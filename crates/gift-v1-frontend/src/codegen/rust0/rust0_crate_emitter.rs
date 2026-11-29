@@ -16,14 +16,14 @@
 //!
 //!   `rustfmt.toml` targeting Rust 2024 with `max_width = 100`;
 //!
-//!   `clippy.toml` pinning `msrv = "1.85.0"`.
+//!   `clippy.toml` pinning the workspace MSRV from Cargo package metadata.
 
 const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-/// Minimum Supported Rust Version pinned in generated `Cargo.toml` and `clippy.toml`.
-pub const CANONICAL_MSRV: &str = "1.85.0";
+/// Minimum Supported Rust Version inherited from the workspace Cargo manifest.
+pub const CANONICAL_MSRV: &str = env!("CARGO_PKG_RUST_VERSION");
 
 /// Canonical Rust edition enforced by the publishable crate emitter.
 pub const CANONICAL_EDITION: &str = "2024";
@@ -432,10 +432,11 @@ mod tests {
         );
         assert!(crate_bundle.cargo_toml.contains("version = \"0.1.0\""));
         assert!(crate_bundle.cargo_toml.contains("edition = \"2024\""));
+        let expected_rust_version = format!("rust-version = \"{CANONICAL_MSRV}\"");
         assert!(
             crate_bundle
                 .cargo_toml
-                .contains("rust-version = \"1.85.0\"")
+                .contains(expected_rust_version.as_str())
         );
         assert!(crate_bundle.cargo_toml.contains("license = \"MPL-2.0\""));
         assert!(
@@ -469,7 +470,10 @@ mod tests {
 
         assert!(crate_bundle.rustfmt_toml.contains("edition = \"2024\""));
         assert!(crate_bundle.rustfmt_toml.contains("max_width = 100"));
-        assert_eq!(crate_bundle.clippy_toml, "msrv = \"1.85.0\"\n");
+        assert_eq!(
+            crate_bundle.clippy_toml,
+            format!("msrv = \"{CANONICAL_MSRV}\"\n")
+        );
     }
 
     #[test]

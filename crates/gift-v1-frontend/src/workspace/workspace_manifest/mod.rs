@@ -157,4 +157,8 @@ pub struct GiftManifest {
     pub workspace: Option<WorkspaceConfig>,
     pub dependencies: BTreeMap<String, DependencySpec>,
     pub limits: LimitsConfig,
+    /// Target profiles explicitly declared in this manifest. `limits.targets`
+    /// also contains built-in default policies, so build-target selection must
+    /// use this set instead of inferring intent from the merged defaults.
+    pub declared_target_profiles: std::collections::BTreeSet<String>,
 }

@@ -45,9 +45,9 @@ fn decode_transcript(bytes: &[u8]) -> Vec<Value> {
 fn dap_168_full_framed_stdio_transcript_with_step_back_and_secret_redaction() {
     let gift_src = "\
 fn settle() -> Int {
-    bind amount: Int = 100
-    bind api_token: Secret<Text> = \"sk-live-9999\"
-    bind fee: Int = 5
+    bind amount = 100
+    bind api_token = \"sk-live-9999\"
+    bind fee = 5
     amount - fee
 }
 ";
@@ -122,6 +122,16 @@ fn settle() -> Int {
         Some(true)
     );
 
+    let launch_resp = msgs
+        .iter()
+        .find(|m| m.get("request_seq").and_then(Value::as_u64) == Some(2))
+        .expect("launch response");
+    assert_eq!(
+        launch_resp.get("success").and_then(Value::as_bool),
+        Some(true),
+        "{launch_resp}"
+    );
+
     // 2. Continue stops on breakpoint line 4
     let stack_at_bp = msgs
         .iter()
@@ -138,7 +148,7 @@ fn settle() -> Int {
         Some(4)
     );
 
-    // 3. Variables redact Secret<Text> api_token while preserving non-secret locals
+    // 3. Variables redact the credential while preserving ordinary locals.
     let vars_resp = msgs
         .iter()
         .find(|m| m.get("request_seq").and_then(Value::as_u64) == Some(7))

@@ -43,7 +43,7 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
 
 - **`WS-39`（命名卫生棘轮）**：严禁在活跃代码、测试与文档路径中新增或回流版本号后缀（如 `_v24`、`_v27`、`_V29`）、时序波次/门禁前缀（如 `wave_*_cmds.rs`、`gate[0-9]+_*.rs`）及已退役仓库标识；命名卫生为单向棘轮，只进不退。
 - **`WS-40`（测试分层 SLA）**：预检与测试必须按耗时与职责严格分层——默认快速静态门禁（`just check`）须控制在亚秒至 `< 1.2s` 端到端反馈，全仓完整验证统一经 `just verify` 执行，重型集成/模糊/DST 套件隔离至专项轨道。
-- **`WS-41`（MSRV 1.85 兼容铁律，禁止 `&& let`）**：文档与示例引用的 Rust 2024 实现必须严格遵守 MSRV `1.85` 语法上限，严禁出现 `if let ... && let ...`（Rust 1.88+ 才稳定）等超 MSRV 语法。
+- **`WS-41`（工作区 MSRV 一致性）**：文档与示例须引用根 `Cargo.toml` 声明的最低支持版本，并要求 `rust-toolchain.toml`、Clippy、Dev Container、CI 与 Rust-0 生成器通过 `scripts/check_ssot.py` Check 35 保持一致。
 - **`WS-42`（容器单线程/低资源构建规范）**：在受限容器与低资源宿主环境中规范声明单线程/低并发构建参数（如 `CARGO_BUILD_JOBS=1`、`--test-threads=1` 配合 `just verify`）以防 OOM 与抖动；在离线智能体环境中严禁调用 `cargo`、`rustc`、`lean`、`lake`，仅允许执行带 `PYTHONDONTWRITEBYTECODE=1` 的纯 Python 离线校验。
 - **`WS-43`（零垃圾测试与零表演式门禁铁律）**：严禁保留或新增无实效的表演式门禁或垃圾测试（如盲 `.is_err()`、纯 `.contains()` 或仅做形式化存在性检查却不验证语义的空壳脚本）；每条门禁与测试必须可证伪且验证真实不变量。
 

@@ -3,7 +3,7 @@
   "image": "mcr.microsoft.com/devcontainers/base:bookworm",
   "features": {
     "ghcr.io/devcontainers/features/rust:1": {
-      "version": "1.85.0",
+      "version": "1.100.0",
       "profile": "minimal"
     },
     "ghcr.io/devcontainers/features/python:1": {
@@ -14,7 +14,7 @@
     "PATH": "${containerEnv:HOME}/.elan/bin:${containerEnv:HOME}/.cargo/bin:${containerEnv:PATH}",
     "CARGO_TERM_COLOR": "always"
   },
-  "postCreateCommand": "bash -euo pipefail -c 'rustup toolchain install 1.85.0 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown && rustup default 1.85.0 && (command -v just >/dev/null 2>&1 || cargo install --locked just --version 1.39.0) && (command -v cargo-deny >/dev/null 2>&1 || cargo install --locked cargo-deny --version 0.18.3) && if ! command -v elan >/dev/null 2>&1; then arch=$(uname -m); case \"$arch\" in x86_64|amd64) elan_pkg=elan-x86_64-unknown-linux-gnu.tar.gz; elan_sha=42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63 ;; aarch64|arm64) elan_pkg=elan-aarch64-unknown-linux-gnu.tar.gz; elan_sha=05febd124d84ebf994b2e7479922a5650b1e950c17ae3bd1ddd776b65bb72bf9 ;; *) echo \"Unsupported architecture for elan: $arch\" >&2; exit 1 ;; esac; tmp=$(mktemp -d); trap \"rm -rf $tmp\" EXIT; curl --proto \"=https\" --tlsv1.2 -fsSL \"https://github.com/leanprover/elan/releases/download/v4.2.4/${elan_pkg}\" -o \"${tmp}/${elan_pkg}\"; printf \"%s  %s\\n\" \"$elan_sha\" \"${tmp}/${elan_pkg}\" | sha256sum -c -; tar -xzf \"${tmp}/${elan_pkg}\" -C \"$tmp\"; \"${tmp}/elan-init\" -y --default-toolchain leanprover/lean4:v4.36.0; fi && export PATH=\"${HOME}/.elan/bin:${PATH}\" && elan toolchain install leanprover/lean4:v4.36.0 && mkdir -p \"${HOME}/.vscode-server/extensions\" && ln -sfn \"${PWD}/editors/vscode-gift\" \"${HOME}/.vscode-server/extensions/gift-lang.gift-lang-0.1.0\"'",
+  "postCreateCommand": "bash -euo pipefail -c 'rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown && rustup default 1.100.0 && (command -v just >/dev/null 2>&1 || cargo install --locked just --version 1.39.0) && (command -v cargo-deny >/dev/null 2>&1 || cargo install --locked cargo-deny --version 0.18.3) && if ! command -v elan >/dev/null 2>&1; then arch=$(uname -m); case \"$arch\" in x86_64|amd64) elan_pkg=elan-x86_64-unknown-linux-gnu.tar.gz; elan_sha=42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63 ;; aarch64|arm64) elan_pkg=elan-aarch64-unknown-linux-gnu.tar.gz; elan_sha=05febd124d84ebf994b2e7479922a5650b1e950c17ae3bd1ddd776b65bb72bf9 ;; *) echo \"Unsupported architecture for elan: $arch\" >&2; exit 1 ;; esac; tmp=$(mktemp -d); trap \"rm -rf $tmp\" EXIT; curl --proto \"=https\" --tlsv1.2 -fsSL \"https://github.com/leanprover/elan/releases/download/v4.2.4/${elan_pkg}\" -o \"${tmp}/${elan_pkg}\"; printf \"%s  %s\\n\" \"$elan_sha\" \"${tmp}/${elan_pkg}\" | sha256sum -c -; tar -xzf \"${tmp}/${elan_pkg}\" -C \"$tmp\"; \"${tmp}/elan-init\" -y --default-toolchain leanprover/lean4:v4.36.0; fi && export PATH=\"${HOME}/.elan/bin:${PATH}\" && elan toolchain install leanprover/lean4:v4.36.0 && mkdir -p \"${HOME}/.vscode-server/extensions\" && ln -sfn \"${PWD}/editors/vscode-gift\" \"${HOME}/.vscode-server/extensions/gift-lang.gift-lang-0.1.0\"'",
   "customizations": {
     "vscode": {
       "extensions": [

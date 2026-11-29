@@ -29,6 +29,8 @@
 //!     major-version namespace isolation for diamond dependencies.
 
 mod lockfile;
+#[cfg(feature = "sota-wheels")]
+mod pubgrub_bridge;
 mod resolver;
 mod sandbox;
 mod semver;
@@ -38,6 +40,10 @@ mod tests;
 pub use lockfile::{
     GiftLockV2, LockedPackage, PackageDigestSnapshot, compute_domain_blake3,
     compute_effect_budget_blake3, compute_source_tree_blake3,
+};
+#[cfg(feature = "sota-wheels")]
+pub use pubgrub_bridge::{
+    GiftOfflinePubGrubProvider, resolve_with_pubgrub, version_req_to_pubgrub_ranges,
 };
 pub use resolver::{
     ConflictClause, DiamondAuditReport, DiamondEntry, PackageManifest, PackageRegistry,

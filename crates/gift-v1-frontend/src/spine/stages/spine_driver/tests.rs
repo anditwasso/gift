@@ -269,7 +269,7 @@ fn settle(o: Order) -> Int {
         assert_eq!(ran.hir_fns, 1);
         assert_eq!(ran.hir_units, 1);
         assert!(ran.rust0_bytes > 0);
-        assert!(ran.vm_steps > 0);
+        assert_eq!(ran.vm_steps, 0, "a library has no executed VM entry");
         assert_eq!(ran.wall2_tag, checked.wall2_tag);
         assert_eq!(ran.rust0_bytes, built_report.rust0_bytes);
         assert_eq!(
@@ -295,6 +295,19 @@ fn settle(o: Order) -> Int {
         );
         assert_eq!(ran.small_stack_maps, checked.small_stack_maps);
         assert_eq!(ran.fused_iter_pipelines, checked.fused_iter_pipelines);
+    }
+
+    #[test]
+    fn spine_p1_run_reports_only_executed_bytecode_steps() {
+        let source = "fn main() -> Int {\n  37\n}\n";
+        let checked = spine_p1_compile_source("executable", source)
+            .expect("the executable source should check");
+        let run = crate::spine_stage6_vm::run_program_on_vm(checked.program(), "main", None)
+            .expect("main should execute");
+        assert_eq!(run.value, crate::vm_full_compiler::VmVal::Int(37));
+        let report = spine_p1_run_source("executable", source).expect("the pipeline should run main");
+        assert_eq!(report.vm_steps, run.steps_executed);
+        assert!(report.vm_steps > 0);
     }
 
     #[test]
@@ -590,8 +603,8 @@ fn compute(p: PaddedOrder) -> Int {
         )
         .expect("build with enable_mir_opt=false must pass");
         assert!(
-            built_unopt.rust_artifact.lib_rs.contains("let dead"),
-            "disabling enable_mir_opt must preserve dead pure binding in Rust-0 output"
+            built_unopt.rust_artifact.lib_rs.contains("let _dead"),
+            "disabling enable_mir_opt must preserve the binding and its RHS; codegen may prefix its name to satisfy Rust warnings"
         );
 
         let p1_no_opt_cfg = SpinePipelineConfig {

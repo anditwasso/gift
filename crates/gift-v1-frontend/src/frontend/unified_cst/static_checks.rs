@@ -386,6 +386,36 @@ fn check_p1_expr_static(
             }
             check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
         }
+        Expr::IndirectCall { callee, args, .. } => {
+            check_p1_expr_static(
+                fn_name,
+                callee,
+                var_types,
+                allowed_effects,
+                ctx,
+                diagnostics,
+            );
+            check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Lambda { params, body, .. } => {
+            let lambda_vars: BTreeMap<String, String> = params
+                .iter()
+                .filter_map(|param| {
+                    param
+                        .ty
+                        .as_ref()
+                        .map(|ty| (param.name.clone(), format_cst_type(ty)))
+                })
+                .collect();
+            check_p1_expr_static(
+                fn_name,
+                body,
+                &lambda_vars,
+                &BTreeSet::new(),
+                ctx,
+                diagnostics,
+            );
+        }
         Expr::Construct { args, .. } => {
             check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
         }

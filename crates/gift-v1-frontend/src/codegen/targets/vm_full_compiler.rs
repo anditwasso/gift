@@ -110,10 +110,8 @@ pub struct EffectTraceEntry {
 
 /// Deterministic, `#![forbid(unsafe_code)]` effect handler table for `gift-vm`.
 ///
-/// Supports explicit per-`(effect, op)` return-value overrides stored in a deterministic
-/// `BTreeMap`, falls back to [`default_effect_evidence_tag`] (bit-exact with Stage 6A
-/// Rust-0 `StaticEvidence::evidence_tag`), and records every invocation in an append-only
-/// `trace`.
+/// Dispatches explicitly registered `(effect, op)` handlers and records successful
+/// calls in order. Evidence tags are metadata and cannot service a runtime call.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EffectHandlerTable {
     pub handlers: BTreeMap<(String, String), VmVal>,
@@ -121,7 +119,7 @@ pub struct EffectHandlerTable {
 }
 
 impl EffectHandlerTable {
-    /// Creates an empty handler table that uses deterministic default evidence tags.
+    /// Creates an empty handler table.
     pub fn new() -> Self {
         Self::default()
     }
@@ -137,21 +135,17 @@ impl EffectHandlerTable {
             .insert((effect.into(), op.into()), return_value);
     }
 
-    /// Invokes `(effect, op)` with `args` (in source argument order), records the
-    /// invocation in `self.trace`, and returns the resulting `VmVal`.
-    pub fn invoke(&mut self, effect: &str, op: &str, args: Vec<VmVal>) -> VmVal {
+    /// Executes a registered operation and records its arguments and result.
+    pub fn invoke(&mut self, effect: &str, op: &str, args: Vec<VmVal>) -> Option<VmVal> {
         let key = (effect.to_owned(), op.to_owned());
-        let result = match self.handlers.get(&key) {
-            Some(val) => val.clone(),
-            None => VmVal::Int(i128::from(default_effect_evidence_tag(effect))),
-        };
+        let result = self.handlers.get(&key)?.clone();
         self.trace.push(EffectTraceEntry {
             effect: key.0,
             op: key.1,
             args,
             result: result.clone(),
         });
-        result
+        Some(result)
     }
 }
 
@@ -764,6 +758,16 @@ pub fn exec_vm_with_effects(
     fuel_limit: u64,
     effects: &mut EffectHandlerTable,
 ) -> VmExecResult {
+    let mut steps_executed = 0;
+    exec_vm_with_effects_counted(prog, fuel_limit, effects, &mut steps_executed)
+}
+
+pub(crate) fn exec_vm_with_effects_counted(
+    prog: &CompiledProgram,
+    fuel_limit: u64,
+    effects: &mut EffectHandlerTable,
+    steps_executed: &mut u64,
+) -> VmExecResult {
     let mut stack: Vec<VmVal> = Vec::new();
     let mut locals: Vec<VmVal> = vec![VmVal::Int(0); prog.num_locals];
     let mut pc: usize = 0;
@@ -782,6 +786,7 @@ pub fn exec_vm_with_effects(
             Some(next) if next <= fuel_limit => fuel_used = next,
             _ => return VmExecResult::OutOfFuel,
         }
+        *steps_executed = steps_executed.saturating_add(1);
 
         match op {
             VmOp::PushInt(v) => {
@@ -1065,7 +1070,12 @@ pub fn exec_vm_with_effects(
                     }
                 }
                 args.reverse();
-                let res = effects.invoke(effect, eff_op, args);
+                let Some(res) = effects.invoke(effect, eff_op, args) else {
+                    let code = crate::diagnostic_catalog_ssot::ERR_E_EFF_UNHANDLED_EFFECT;
+                    return VmExecResult::TypeTrap(format!(
+                        "{code}: no registered provider for `{effect}.{eff_op}`"
+                    ));
+                };
                 stack.push(res);
                 pc += 1;
             }
@@ -1237,28 +1247,6 @@ fn is_rfc9839_assignable_scalar_pure(cp: i128) -> bool {
     }
     let low16 = cp & 0xFFFF;
     low16 != 0xFFFE && low16 != 0xFFFF
-}
-
-fn deterministic_intrinsic_fallback(module: &str, func: &str, args: &[VmVal]) -> VmVal {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in module.as_bytes() {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash ^= u64::from(b'.');
-    hash = hash.wrapping_mul(0x0100_0000_01b3);
-    for &b in func.as_bytes() {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    for arg in args {
-        let repr = format!("{arg}");
-        for &b in repr.as_bytes() {
-            hash ^= u64::from(b);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
-    }
-    VmVal::Int(i128::from(hash & 0x7FFF_FFFF))
 }
 
 /// Executes a pure, deterministic `std.<mod>.<fn>` intrinsic in the Gift VM.
@@ -1709,14 +1697,17 @@ pub fn execute_std_intrinsic(module: &str, func: &str, args: &[VmVal]) -> Result
             Ok(VmVal::Record(rec))
         }
 
-        // ---- Registered RustCrateIntrinsic deterministic fallback ----
+        // ---- Registered RustCrateIntrinsic without a verified VM implementation ----
         _ => {
             if let Some(binding) =
                 crate::std_prelude_registry::std_bindings::lookup_std_binding(module)
                 && binding.kind
                     == crate::std_prelude_registry::std_bindings::StdBindingKind::RustCrateIntrinsic
             {
-                return Ok(deterministic_intrinsic_fallback(module, func, args));
+                return Err(format!(
+                    "{}: `{module}.{func}` is registered as a RustCrateIntrinsic but has no verified Gift VM implementation",
+                    crate::diagnostic_catalog_ssot::ERR_E_VM_STD_UNIMPLEMENTED
+                ));
             }
             Err(format!("unknown std intrinsic `{module}.{func}`"))
         }
@@ -2035,7 +2026,7 @@ mod tests {
     }
 
     #[test]
-    fn test_perform_effect_default_parity_and_custom_handler_trace() {
+    fn test_perform_effect_requires_registration_and_records_handler_trace() {
         // Default tags match spine_effect_evidence_verifier::EFFECT_CATALOG bit-for-bit.
         assert_eq!(default_effect_evidence_tag("Db"), 11);
         assert_eq!(default_effect_evidence_tag("Audit"), 17);
@@ -2061,18 +2052,17 @@ mod tests {
         b.emit(VmOp::Halt);
         let prog = b.build();
 
-        // Backwards-compatible exec_vm uses default evidence tags: 11 + 17 = 28.
-        assert_eq!(
-            exec_vm(&prog, prog.wcf_upper),
-            VmExecResult::Ok {
-                value: VmVal::Int(28),
-                fuel_used: prog.wcf_upper,
-            }
-        );
-
-        // Custom EffectHandlerTable overrides + records ordered args in trace.
         let mut table = EffectHandlerTable::new();
+        assert!(
+            matches!(exec_vm_with_effects(&prog, prog.wcf_upper, &mut table),
+                VmExecResult::TypeTrap(ref detail)
+                if detail.contains(crate::diagnostic_catalog_ssot::ERR_E_EFF_UNHANDLED_EFFECT)
+                    && detail.contains("Db.query"))
+        );
+        assert!(table.trace.is_empty());
+
         table.register("Db", "query", VmVal::Int(40));
+        table.register("Audit", "record", VmVal::Int(17));
         assert_eq!(
             exec_vm_with_effects(&prog, prog.wcf_upper, &mut table),
             VmExecResult::Ok {
@@ -2254,7 +2244,7 @@ mod tests {
             Ok(VmVal::Bool(false))
         );
 
-        // 5. Additional standard intrinsics & deterministic RustCrateIntrinsic fallback
+        // 5. Registered intrinsics without a VM implementation fail closed.
         assert_eq!(
             execute_std_intrinsic("std.encoding", "base64_encoded_len", &[VmVal::Int(5)]),
             Ok(VmVal::Int(8))
@@ -2295,10 +2285,12 @@ mod tests {
             ),
             Ok(VmVal::Bool(true))
         );
-        let fb_a = execute_std_intrinsic("std.codec", "canonical_hash_stub", &[VmVal::Int(42)]);
-        let fb_b = execute_std_intrinsic("std.codec", "canonical_hash_stub", &[VmVal::Int(42)]);
-        assert!(fb_a.is_ok());
-        assert_eq!(fb_a, fb_b);
+        let unimplemented =
+            execute_std_intrinsic("std.codec", "canonical_hash_stub", &[VmVal::Int(42)])
+                .expect_err("unimplemented registered intrinsics must fail closed");
+        assert!(
+            unimplemented.starts_with(crate::diagnostic_catalog_ssot::ERR_E_VM_STD_UNIMPLEMENTED)
+        );
         assert!(execute_std_intrinsic("std.nonexistent", "foo", &[]).is_err());
     }
 }

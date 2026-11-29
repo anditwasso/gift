@@ -24,7 +24,7 @@ impl Default for WireLimits {
         Self {
             max_gfc1_bytes: MAX_GFC1_BYTES,
             max_gfi1_bytes: MAX_GFI1_BYTES,
-            max_gftspan2_bytes: MAX_GFTSPAN1_BYTES,
+            max_gftspan2_bytes: MAX_GFTSPAN2_BYTES,
             max_gsp2_payload_bytes: MAX_GSP2_PAYLOAD_BYTES,
             max_proof_steps: MAX_PROOF_STEPS,
             max_sym_len: MAX_SYM_LEN,
@@ -40,7 +40,7 @@ pub const DOMAIN_TAG_GFTSPAN2: &[u8] = b"GIFT:GFTSPAN2:FILE:V1\0";
 
 pub const MAX_GFC1_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
 pub const MAX_GFI1_BYTES: usize = 4 * 1024 * 1024; // 4 MiB
-pub const MAX_GFTSPAN1_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
+pub const MAX_GFTSPAN2_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
 pub const MAX_GSP2_PAYLOAD_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
 
 pub const MAX_SECTIONS: usize = 16;

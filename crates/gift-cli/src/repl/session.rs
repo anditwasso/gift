@@ -12,15 +12,14 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use gift_v1_frontend::spine_driver::{
-    SpineP1FullReport, spine_p1_build_source, spine_p1_check_source,
+    SpineP1CheckedProgram, spine_p1_build_source, spine_p1_check_source, spine_p1_compile_source,
 };
-use gift_v1_frontend::spine_stage1_cst_hir::lower_p1_source_to_program;
 use gift_v1_frontend::spine_stage6_vm::{
-    P1VmOp, compile_p1_source_to_vm, compile_program_to_vm, run_p1_vm_program, run_program_on_vm,
+    compile_program_to_vm_with_effects, run_program_on_vm_with_effects,
 };
 use gift_v1_frontend::unified_cst;
 use gift_v1_frontend::unified_lexer::lex_strict_p1;
-use gift_v1_frontend::vm_full_compiler::VmVal;
+use gift_v1_frontend::vm_full_compiler::{EffectHandlerTable, VmVal};
 
 /// Default deterministic VM fuel budget per REPL cell.
 pub const DEFAULT_REPL_FUEL: u64 = 100_000;
@@ -311,6 +310,13 @@ impl ReplSession {
         if is_quoted_string_literal(trimmed) {
             return "Text".to_owned();
         }
+        if trimmed.starts_with("Ok(")
+            || trimmed.starts_with("Outcome::Ok(")
+            || trimmed.starts_with("Fail(")
+            || trimmed.starts_with("Outcome::Fail(")
+        {
+            return "Outcome<Int, Text>".to_owned();
+        }
         if has_top_level_bool_op(trimmed) {
             return "Bool".to_owned();
         }
@@ -336,15 +342,30 @@ impl ReplSession {
         module_name: &str,
         expr_or_stmt: &str,
         binding_name: Option<&str>,
-    ) -> Result<(String, String, SpineP1FullReport), Vec<String>> {
+        expected_type: Option<&str>,
+    ) -> Result<(String, String, SpineP1CheckedProgram), Vec<String>> {
+        if let Some(expected_type) = expected_type {
+            let assembled = self.assemble_with_eval_expr(expr_or_stmt, binding_name, expected_type);
+            let checked = spine_p1_compile_source(module_name, &assembled)?;
+            gift_v1_frontend::spine_stage3_thir::check_program_to_thir(checked.program()).map_err(
+                |diags| {
+                    diags
+                        .into_iter()
+                        .map(|diag| diag.to_string())
+                        .collect::<Vec<_>>()
+                },
+            )?;
+            return Ok((expected_type.to_owned(), assembled, checked));
+        }
+
         let type_probe = binding_name
             .and_then(|_| extract_binding_rhs(expr_or_stmt))
             .unwrap_or(expr_or_stmt);
         let inferred = self.infer_expr_return_type(type_probe, 0);
 
-        let mut candidates: Vec<String> = Vec::with_capacity(4);
+        let mut candidates: Vec<String> = Vec::with_capacity(5);
         candidates.push(inferred);
-        for fallback in ["Int", "Bool", "Text"] {
+        for fallback in ["Int", "Bool", "Text", "Outcome<Int, Text>"] {
             if !candidates.iter().any(|c| c == fallback) {
                 candidates.push(fallback.to_owned());
             }
@@ -353,8 +374,8 @@ impl ReplSession {
         let mut first_err: Option<Vec<String>> = None;
         for ret_ty in candidates {
             let assembled = self.assemble_with_eval_expr(expr_or_stmt, binding_name, &ret_ty);
-            match spine_p1_check_source(module_name, &assembled) {
-                Ok(report) => return Ok((ret_ty, assembled, report)),
+            match spine_p1_compile_source(module_name, &assembled) {
+                Ok(checked) => return Ok((ret_ty, assembled, checked)),
                 Err(errs) => {
                     if first_err.is_none() {
                         first_err = Some(errs);
@@ -368,7 +389,7 @@ impl ReplSession {
     }
 
     fn eval_gift_cell(&mut self, trimmed: &str) -> ReplOutput {
-        // 1. Module import: `bind std.decimal.Decimal` (no `=` sign).
+        // 1. Module import: `bind std.decimal.Decimal` (no top-level `=` sign).
         if is_import_line(trimmed) {
             self.imports.insert(trimmed.to_owned());
             let assembled = self.render_checkable_session();
@@ -391,68 +412,59 @@ impl ReplSession {
             return ReplOutput::Value(format!("defined {label}"));
         }
 
-        // 3. Session binding (`bind name = expr`) or standalone expression.
-        let binding_name = extract_local_binding_name(trimmed);
-        let (_ret_ty, assembled, report) =
-            match self.resolve_expr_and_check("repl_cell", trimmed, binding_name.as_deref()) {
-                Ok(res) => res,
-                Err(errs) => return ReplOutput::Diagnostics(errs),
-            };
+        // 3. Session binding (`bind name [: Type] = expr`) or standalone expression.
+        let normalized_binding = normalize_local_binding(trimmed);
+        let expected_type = annotated_local_binding(trimmed).map(|(_, ty, _)| ty);
+        let binding_name = extract_local_binding_name(&normalized_binding);
+        let cell_src = if binding_name.is_some() {
+            normalized_binding.as_str()
+        } else {
+            trimmed
+        };
 
-        let mut vm_prog = match compile_p1_source_to_vm(&assembled) {
-            Ok(prog) => prog,
+        let (_, _, checked) = match self.resolve_expr_and_check(
+            "repl_cell",
+            cell_src,
+            binding_name.as_deref(),
+            expected_type,
+        ) {
+            Ok(res) => res,
             Err(errs) => return ReplOutput::Diagnostics(errs),
         };
-        vm_prog.fuel_budget = self.fuel_budget;
 
-        let vm_res = match run_p1_vm_program(&vm_prog) {
-            Ok(res) => res,
+        let report = checked.report();
+        let mut handlers = EffectHandlerTable::default();
+        let vm_run = match run_program_on_vm_with_effects(
+            checked.program(),
+            "repl_eval",
+            Some(self.fuel_budget),
+            &mut handlers,
+        ) {
+            Ok(run) => run,
             Err(err) => {
                 return ReplOutput::Diagnostics(vec![format!("{ERR_E_REPL_VM}: {err}")]);
             }
         };
-        if !vm_res.halted_cleanly {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_VM}: REPL cell did not halt cleanly"
-            )]);
-        }
 
-        // Evaluate the concrete return value via Stage 1 -> Stage 6B `gift-vm`.
-        let mut rendered_val: Option<String> = None;
-        let mut steps_executed = vm_res.steps_executed;
-        let mut stdout_lines = vm_res.stdout_lines;
-
-        if let Ok(program) = lower_p1_source_to_program(&assembled)
-            && let Ok(vm_run) = run_program_on_vm(&program, "repl_eval", Some(self.fuel_budget))
-        {
-            rendered_val = Some(format_vm_value(&vm_run.value));
-            steps_executed = steps_executed.max(vm_run.fuel_used);
-            if !vm_run.stdout_lines.is_empty() {
-                stdout_lines.extend(vm_run.stdout_lines);
-            }
-        }
-        let val_display = rendered_val.unwrap_or_else(|| extract_fallback_p1_value(&vm_prog.ops));
+        let val_display = format_vm_value(&vm_run.value);
+        let fuel_used = vm_run.fuel_used;
 
         if let Some(name) = binding_name {
-            self.bindings.push((name.clone(), trimmed.to_owned()));
+            self.bindings.push((name.clone(), normalized_binding));
             self.cell_seq = self.cell_seq.saturating_add(1);
             return ReplOutput::Value(format!(
-                "bound `{name}` = {val_display} (cell #{}, steps={}, fuel_budget={}, stack={}B)",
-                self.cell_seq, steps_executed, self.fuel_budget, report.mir_stack_bytes
+                "bound `{name}` = {val_display} (cell #{}, fuel_used={fuel_used}, fuel_budget={}, stack={}B)",
+                self.cell_seq, self.fuel_budget, report.mir_stack_bytes
             ));
         }
 
         self.cell_seq = self.cell_seq.saturating_add(1);
         let mut msg = format!(
-            "=> {val_display} (cell #{}, steps={}, fuel_budget={}, stack={}B, wall2={})",
-            self.cell_seq,
-            steps_executed,
-            self.fuel_budget,
-            report.mir_stack_bytes,
-            report.wall2_tag
+            "=> {val_display} (cell #{}, fuel_used={fuel_used}, fuel_budget={}, stack={}B, wall2={})",
+            self.cell_seq, self.fuel_budget, report.mir_stack_bytes, report.wall2_tag
         );
-        if !stdout_lines.is_empty() {
-            let _ = write!(msg, "\n{}", stdout_lines.join("\n"));
+        if !vm_run.stdout_lines.is_empty() {
+            let _ = write!(msg, "\n{}", vm_run.stdout_lines.join("\n"));
         }
         ReplOutput::Value(msg)
     }
@@ -542,14 +554,17 @@ impl ReplSession {
         {
             return ReplOutput::Info(format!("{expr} : {sig}"));
         }
-        match self.resolve_expr_and_check("repl_type", expr, None) {
-            Ok((resolved_ty, _assembled, report)) => ReplOutput::Info(format!(
-                "{expr} : {resolved_ty} (hir_types={}, hir_fns={}, nll_clean={}, maranget_exhaustive={})",
-                report.hir_types,
-                report.hir_fns,
-                report.nll_borrow_clean,
-                report.maranget_exhaustive
-            )),
+        match self.resolve_expr_and_check("repl_type", expr, None, None) {
+            Ok((resolved_ty, _, checked)) => {
+                let report = checked.report();
+                ReplOutput::Info(format!(
+                    "{expr} : {resolved_ty} (hir_types={}, hir_fns={}, nll_clean={}, maranget_exhaustive={})",
+                    report.hir_types,
+                    report.hir_fns,
+                    report.nll_borrow_clean,
+                    report.maranget_exhaustive
+                ))
+            }
             Err(errs) => ReplOutput::Diagnostics(errs),
         }
     }
@@ -560,8 +575,9 @@ impl ReplSession {
                 "{ERR_E_REPL_META_SYNTAX}: usage `:effects <expr>`"
             )]);
         }
-        match self.resolve_expr_and_check("repl_effects", expr, None) {
-            Ok((_ty, _assembled, report)) => {
+        match self.resolve_expr_and_check("repl_effects", expr, None, None) {
+            Ok((_, _, checked)) => {
+                let report = checked.report();
                 let zone_label = if report.system_spec_summary.zone_a_pure_core {
                     "Pure (Zone A)"
                 } else {
@@ -608,11 +624,11 @@ impl ReplSession {
                 "{ERR_E_REPL_META_SYNTAX}: usage `:ast <expr>`"
             )]);
         }
-        let source = if classify_top_level_decl(snippet).is_some()
-            || is_import_line(snippet)
-            || extract_local_binding_name(snippet).is_some()
-        {
+        let normalized_binding = normalize_local_binding(snippet);
+        let source = if classify_top_level_decl(snippet).is_some() || is_import_line(snippet) {
             snippet.to_owned()
+        } else if extract_local_binding_name(&normalized_binding).is_some() {
+            normalized_binding
         } else {
             let ret_ty = self.infer_expr_return_type(snippet, 0);
             format!("fn repl_ast() -> {ret_ty} {{\n  {snippet}\n}}\n")
@@ -644,11 +660,12 @@ impl ReplSession {
                 "{ERR_E_REPL_META_SYNTAX}: usage `:ir <expr>`"
             )]);
         }
-        let (resolved_ty, assembled, report) =
-            match self.resolve_expr_and_check("repl_ir", expr, None) {
+        let (resolved_ty, _, checked) =
+            match self.resolve_expr_and_check("repl_ir", expr, None, None) {
                 Ok(res) => res,
                 Err(errs) => return ReplOutput::Diagnostics(errs),
             };
+        let report = checked.report();
 
         let mut out = format!(
             "MIR/M0-ANF summary for `{expr}` : {resolved_ty} (stack={}B, sccp_folded={}, gvn_elim={}, licm_hoisted={}, dce_removed={}, fused_iters={})",
@@ -660,31 +677,19 @@ impl ReplSession {
             report.fused_iter_pipelines
         );
 
-        if let Ok(p1_prog) = compile_p1_source_to_vm(&assembled) {
-            let _ = write!(
-                out,
-                "\nP-1 VM bytecode (ops={}, fuel_budget={}):",
-                p1_prog.ops.len(),
-                p1_prog.fuel_budget
-            );
-            for (idx, op) in p1_prog.ops.iter().enumerate() {
-                let _ = write!(out, "\n  {idx:04}: {op:?}");
-            }
-        }
-
-        if let Ok(program) = lower_p1_source_to_program(&assembled)
-            && let Ok(vm_prog) = compile_program_to_vm(&program, "repl_eval")
-        {
-            let _ = write!(
-                out,
-                "\nStage 6B gift-vm bytecode (ops={}, locals={}, wcf_upper={}):",
-                vm_prog.ops.len(),
-                vm_prog.num_locals,
-                vm_prog.wcf_upper
-            );
-            for (idx, op) in vm_prog.ops.iter().enumerate() {
-                let _ = write!(out, "\n  {idx:04}: {op:?}");
-            }
+        let vm_prog = match compile_program_to_vm_with_effects(checked.program(), "repl_eval") {
+            Ok(program) => program,
+            Err(err) => return ReplOutput::Diagnostics(vec![format!("{ERR_E_REPL_VM}: {err}")]),
+        };
+        let _ = write!(
+            out,
+            "\nStage 6B P-1 VM bytecode (ops={}, locals={}, wcf_upper={}):",
+            vm_prog.ops.len(),
+            vm_prog.num_locals,
+            vm_prog.wcf_upper
+        );
+        for (idx, op) in vm_prog.ops.iter().enumerate() {
+            let _ = write!(out, "\n  {idx:04}: {op:?}");
         }
 
         ReplOutput::Info(out)
@@ -696,8 +701,7 @@ impl ReplSession {
                 "{ERR_E_REPL_META_SYNTAX}: usage `:rust0 <expr>`"
             )]);
         }
-        let (_ty, assembled, _report) = match self.resolve_expr_and_check("repl_rust0", expr, None)
-        {
+        let (_, assembled, _) = match self.resolve_expr_and_check("repl_rust0", expr, None, None) {
             Ok(res) => res,
             Err(errs) => return ReplOutput::Diagnostics(errs),
         };
@@ -728,19 +732,35 @@ impl ReplSession {
             )]);
         }
 
+        let mut bindings_to_load = Vec::new();
         for item in &items {
             if is_import_line(item) {
                 self.imports.insert(item.clone());
-            } else if let Some(name) = extract_local_binding_name(item) {
-                self.bindings.push((name, item.clone()));
-            } else if let Some(key) = classify_top_level_decl(item) {
-                self.upsert_decl(key, item.clone());
             } else {
-                self.restore(checkpoint);
-                return ReplOutput::Diagnostics(vec![format!(
-                    "{ERR_E_REPL_IO}: unsupported top-level item in `{raw_path}`"
-                )]);
+                let normalized_binding = normalize_local_binding(item);
+                if let Some(name) = extract_local_binding_name(&normalized_binding) {
+                    let expected_type = annotated_local_binding(item).map(|(_, ty, _)| ty);
+                    bindings_to_load.push((name, normalized_binding, expected_type));
+                } else if let Some(key) = classify_top_level_decl(item) {
+                    self.upsert_decl(key, item.clone());
+                } else {
+                    self.restore(checkpoint);
+                    return ReplOutput::Diagnostics(vec![format!(
+                        "{ERR_E_REPL_IO}: unsupported top-level item in `{raw_path}`"
+                    )]);
+                }
             }
+        }
+
+        for (name, binding, expected_type) in bindings_to_load {
+            if expected_type.is_some()
+                && let Err(errs) =
+                    self.resolve_expr_and_check("repl_load", &binding, Some(&name), expected_type)
+            {
+                self.restore(checkpoint);
+                return ReplOutput::Diagnostics(errs);
+            }
+            self.bindings.push((name, binding));
         }
 
         let assembled = self.render_checkable_session();
@@ -774,13 +794,226 @@ fn format_vm_value(val: &VmVal) -> String {
     }
 }
 
-fn extract_fallback_p1_value(ops: &[P1VmOp]) -> String {
-    for op in ops.iter().rev() {
-        if let P1VmOp::LoadConst(v) = op {
-            return v.to_string();
-        }
+/// Scans a balanced `<...>` generic type argument list starting at `lt_idx` in `src`.
+///
+/// Returns `Some(end_exclusive)` (the byte offset immediately after the matching `>`)
+/// when `<...>` forms a valid generic argument list (such as `Outcome<Int, Text>` or
+/// `BTreeMap<Text, Outcome<Int, Bool>>`), and `None` when `<` is a comparison
+/// operator (such as `1 < 2`, `a < b`, or `x < 10 && y > 0`).
+#[must_use]
+pub fn scan_balanced_generic_args(src: &str, lt_idx: usize) -> Option<usize> {
+    let bytes = src.as_bytes();
+    if bytes.get(lt_idx).copied() != Some(b'<') {
+        return None;
     }
-    "()".to_owned()
+
+    // Generic arguments must be directly attached to an identifier (no whitespace before `<`).
+    let prev_byte = lt_idx.checked_sub(1).and_then(|i| bytes.get(i)).copied()?;
+    if !(prev_byte.is_ascii_alphanumeric() || prev_byte == b'_') {
+        return None;
+    }
+
+    let next_after_lt = bytes.get(lt_idx.saturating_add(1)).copied();
+    if matches!(next_after_lt, Some(b'=' | b'-' | b'<')) {
+        return None;
+    }
+
+    let mut angle_depth: usize = 0;
+    let mut paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+    let mut has_non_ws = false;
+
+    let mut idx = lt_idx;
+    while let Some(&b) = bytes.get(idx) {
+        match b {
+            b'<' => {
+                if bytes.get(idx + 1).copied() == Some(b'=') {
+                    return None;
+                }
+                angle_depth = angle_depth.saturating_add(1);
+            }
+            b'>' => {
+                if bytes.get(idx + 1).copied() == Some(b'=') {
+                    return None;
+                }
+                angle_depth = angle_depth.saturating_sub(1);
+                if angle_depth == 0 {
+                    if !has_non_ws || paren_depth != 0 || bracket_depth != 0 {
+                        return None;
+                    }
+                    return Some(idx.saturating_add(1));
+                }
+            }
+            b'-' => {
+                if bytes.get(idx + 1).copied() == Some(b'>') {
+                    has_non_ws = true;
+                    idx = idx.saturating_add(2);
+                    continue;
+                }
+                return None;
+            }
+            b'(' => {
+                has_non_ws = true;
+                paren_depth = paren_depth.saturating_add(1);
+            }
+            b')' => {
+                has_non_ws = true;
+                if paren_depth == 0 {
+                    return None;
+                }
+                paren_depth = paren_depth.saturating_sub(1);
+            }
+            b'[' => {
+                has_non_ws = true;
+                bracket_depth = bracket_depth.saturating_add(1);
+            }
+            b']' => {
+                has_non_ws = true;
+                if bracket_depth == 0 {
+                    return None;
+                }
+                bracket_depth = bracket_depth.saturating_sub(1);
+            }
+            b' ' | b'\t' => {}
+            c if c.is_ascii_alphanumeric() || matches!(c, b'_' | b',' | b'.' | b':') => {
+                has_non_ws = true;
+            }
+            _ => return None,
+        }
+        idx = idx.saturating_add(1);
+    }
+
+    None
+}
+
+/// Finds the byte index of the first top-level single `=` (excluding `==`, `!=`, `<=`,
+/// `>=`, `=>`) outside string literals, line comments, and balanced delimiters.
+fn find_top_level_assign_eq(src: &str) -> Option<usize> {
+    let bytes = src.as_bytes();
+    let mut depth: i32 = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut idx = 0;
+
+    while let Some(&b) = bytes.get(idx) {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            idx = idx.saturating_add(1);
+            continue;
+        }
+        if b == b'/' && bytes.get(idx + 1).copied() == Some(b'/') {
+            while let Some(&cb) = bytes.get(idx) {
+                idx = idx.saturating_add(1);
+                if cb == b'\n' {
+                    break;
+                }
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'(' | b'[' | b'{' => depth = depth.saturating_add(1),
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1).max(0),
+            b'<' if depth == 0 => {
+                if let Some(end) = scan_balanced_generic_args(src, idx) {
+                    idx = end;
+                    continue;
+                }
+            }
+            b'=' => {
+                let prev = idx.checked_sub(1).and_then(|p| bytes.get(p)).copied();
+                let next = bytes.get(idx + 1).copied();
+                let is_compound = matches!(prev, Some(b'!' | b'<' | b'>' | b'='))
+                    || matches!(next, Some(b'=' | b'>'));
+                if depth == 0 && !is_compound {
+                    return Some(idx);
+                }
+            }
+            _ => {}
+        }
+        idx = idx.saturating_add(1);
+    }
+    None
+}
+
+/// Finds the byte index of the first top-level `:` outside string literals, line
+/// comments, and balanced `()`, `[]`, `{}`, `<...>` delimiters.
+fn find_top_level_colon(src: &str) -> Option<usize> {
+    let bytes = src.as_bytes();
+    let mut depth: i32 = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut idx = 0;
+
+    while let Some(&b) = bytes.get(idx) {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            idx = idx.saturating_add(1);
+            continue;
+        }
+        if b == b'/' && bytes.get(idx + 1).copied() == Some(b'/') {
+            while let Some(&cb) = bytes.get(idx) {
+                idx = idx.saturating_add(1);
+                if cb == b'\n' {
+                    break;
+                }
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'(' | b'[' | b'{' => depth = depth.saturating_add(1),
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1).max(0),
+            b'<' if depth == 0 => {
+                if let Some(end) = scan_balanced_generic_args(src, idx) {
+                    idx = end;
+                    continue;
+                }
+            }
+            b':' if depth == 0 => return Some(idx),
+            _ => {}
+        }
+        idx = idx.saturating_add(1);
+    }
+    None
+}
+
+/// Delimiter-aware local binding normalizer that strips local type annotations
+/// (e.g. `bind x: Int = 5` or `bind res: Outcome<Int, Text> = Ok(5)`) into
+/// canonical inferred `bind <name> = <expr>` form while keeping string literals
+/// and nested expressions completely intact.
+#[must_use]
+pub fn normalize_local_binding(stmt: &str) -> String {
+    if let Some((name, _, rhs)) = annotated_local_binding(stmt) {
+        return format!("bind {name} = {rhs}");
+    }
+    stmt.to_owned()
+}
+
+fn annotated_local_binding(stmt: &str) -> Option<(&str, &str, &str)> {
+    let rest = stmt.trim().strip_prefix("bind")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let eq_idx = find_top_level_assign_eq(rest)?;
+    let lhs = rest.get(..eq_idx)?;
+    let rhs = rest.get(eq_idx.saturating_add(1)..)?.trim();
+    let colon_idx = find_top_level_colon(lhs)?;
+    let name = lhs.get(..colon_idx)?.trim();
+    let ty = lhs.get(colon_idx.saturating_add(1)..)?.trim();
+    (is_valid_ident(name) && !ty.is_empty()).then_some((name, ty, rhs))
 }
 
 fn extract_fn_signature(src: &str) -> Option<String> {
@@ -798,10 +1031,21 @@ fn extract_fn_signature(src: &str) -> Option<String> {
 fn extract_return_type_from_sig(sig: &str) -> Option<String> {
     let (_, after_arrow) = sig.split_once("->")?;
     let trimmed = after_arrow.trim();
-    let end = trimmed
-        .find(|c: char| c == '!' || c == '{' || c.is_whitespace())
-        .unwrap_or(trimmed.len());
-    let ty = trimmed.get(..end)?.trim();
+    let bytes = trimmed.as_bytes();
+    let mut idx = 0;
+    while let Some(&b) = bytes.get(idx) {
+        if b == b'<'
+            && let Some(end) = scan_balanced_generic_args(trimmed, idx)
+        {
+            idx = end;
+            continue;
+        }
+        if b == b'!' || b == b'{' || b.is_ascii_whitespace() {
+            break;
+        }
+        idx = idx.saturating_add(1);
+    }
+    let ty = trimmed.get(..idx)?.trim();
     if ty.is_empty() {
         None
     } else {
@@ -839,38 +1083,51 @@ fn is_quoted_string_literal(s: &str) -> bool {
 }
 
 fn has_top_level_bool_op(s: &str) -> bool {
+    let bytes = s.as_bytes();
     let mut depth: i32 = 0;
     let mut in_string = false;
     let mut escaped = false;
-    let mut chars = s.chars().peekable();
-    while let Some(ch) = chars.next() {
+    let mut idx = 0;
+
+    while let Some(&b) = bytes.get(idx) {
         if in_string {
             if escaped {
                 escaped = false;
-            } else if ch == '\\' {
+            } else if b == b'\\' {
                 escaped = true;
-            } else if ch == '"' {
+            } else if b == b'"' {
                 in_string = false;
             }
+            idx = idx.saturating_add(1);
             continue;
         }
-        match ch {
-            '"' => in_string = true,
-            '(' | '[' | '{' => depth = depth.saturating_add(1),
-            ')' | ']' | '}' => depth = depth.saturating_sub(1).max(0),
-            '=' if depth == 0 && chars.peek() == Some(&'=') => return true,
-            '!' if depth == 0 && chars.peek() == Some(&'=') => return true,
-            '&' if depth == 0 && chars.peek() == Some(&'&') => return true,
-            '|' if depth == 0 && chars.peek() == Some(&'|') => return true,
-            '<' | '>' if depth == 0 => {
-                if ch == '<' && chars.peek() == Some(&'-') {
-                    let _ = chars.next();
-                } else {
-                    return true;
-                }
+        match b {
+            b'"' => in_string = true,
+            b'(' | b'[' | b'{' => depth = depth.saturating_add(1),
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1).max(0),
+            b'=' if depth == 0 && bytes.get(idx + 1).copied() == Some(b'=') => return true,
+            b'!' if depth == 0 && bytes.get(idx + 1).copied() == Some(b'=') => return true,
+            b'&' if depth == 0 && bytes.get(idx + 1).copied() == Some(b'&') => return true,
+            b'|' if depth == 0 && bytes.get(idx + 1).copied() == Some(b'|') => return true,
+            b'-' | b'=' if depth == 0 && bytes.get(idx + 1).copied() == Some(b'>') => {
+                idx = idx.saturating_add(2);
+                continue;
             }
+            b'<' if depth == 0 => {
+                if bytes.get(idx + 1).copied() == Some(b'-') {
+                    idx = idx.saturating_add(2);
+                    continue;
+                }
+                if let Some(end) = scan_balanced_generic_args(s, idx) {
+                    idx = end;
+                    continue;
+                }
+                return true;
+            }
+            b'>' if depth == 0 => return true,
             _ => {}
         }
+        idx = idx.saturating_add(1);
     }
     false
 }
@@ -893,13 +1150,9 @@ fn extract_binding_rhs(stmt: &str) -> Option<&str> {
     if !rest.starts_with(char::is_whitespace) {
         return None;
     }
-    let (_lhs, rhs) = rest.split_once('=')?;
-    let trimmed = rhs.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
-    }
+    let eq_idx = find_top_level_assign_eq(rest)?;
+    let rhs = rest.get(eq_idx.saturating_add(1)..)?.trim();
+    if rhs.is_empty() { None } else { Some(rhs) }
 }
 
 fn validate_io_path(raw_path: &str) -> Result<(), String> {
@@ -922,7 +1175,7 @@ fn validate_io_path(raw_path: &str) -> Result<(), String> {
 
 fn is_import_line(trimmed: &str) -> bool {
     if let Some(rest) = trimmed.strip_prefix("bind") {
-        rest.starts_with(char::is_whitespace) && !rest.contains('=')
+        rest.starts_with(char::is_whitespace) && find_top_level_assign_eq(rest).is_none()
     } else {
         false
     }
@@ -933,7 +1186,8 @@ fn extract_local_binding_name(trimmed: &str) -> Option<String> {
     if !rest.starts_with(char::is_whitespace) {
         return None;
     }
-    let (lhs, _rhs) = rest.split_once('=')?;
+    let eq_idx = find_top_level_assign_eq(rest)?;
+    let lhs = rest.get(..eq_idx)?;
     let name = lhs.trim();
     if is_valid_ident(name) {
         Some(name.to_owned())
@@ -975,31 +1229,75 @@ fn is_valid_ident(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+fn next_significant_trimmed_line<'a>(lines: &[&'a str], start_idx: usize) -> Option<&'a str> {
+    for &line in lines.get(start_idx..)? {
+        let t = line.trim();
+        if !t.is_empty() && !t.starts_with("//") {
+            return Some(t);
+        }
+    }
+    None
+}
+
+fn line_has_trailing_continuation(trimmed: &str) -> bool {
+    let code = match trimmed.split_once("//") {
+        Some((before, _)) => before.trim_end(),
+        None => trimmed.trim_end(),
+    };
+    code.ends_with('=')
+        || code.ends_with('|')
+        || code.ends_with("->")
+        || code.ends_with("=>")
+        || code.ends_with('+')
+        || code.ends_with('-')
+        || code.ends_with('*')
+        || code.ends_with('/')
+        || code.ends_with(',')
+}
+
+fn is_top_level_bind_start(trimmed: &str) -> bool {
+    if let Some(rest) = trimmed.strip_prefix("bind") {
+        rest.starts_with(char::is_whitespace)
+    } else {
+        false
+    }
+}
+
 fn split_top_level_items(source: &str) -> Vec<String> {
+    let lines: Vec<&str> = source.lines().collect();
     let mut items = Vec::new();
     let mut current = String::new();
     let mut depth: i32 = 0;
     let mut in_string = false;
     let mut escaped = false;
 
-    for raw_line in source.lines() {
+    for (idx, &raw_line) in lines.iter().enumerate() {
         let trimmed = raw_line.trim();
-        if depth == 0 && (trimmed.is_empty() || trimmed.starts_with("//")) {
+        if depth == 0 && !in_string && (trimmed.is_empty() || trimmed.starts_with("//")) {
+            let next_sig = next_significant_trimmed_line(&lines, idx.saturating_add(1));
+            let continues_multiline_decl = !current.trim().is_empty()
+                && (line_has_trailing_continuation(current.trim())
+                    || next_sig.is_some_and(|n| {
+                        n.starts_with('|') || n.starts_with("else") || n.starts_with('{')
+                    }));
+            if continues_multiline_decl {
+                continue;
+            }
             if !current.trim().is_empty() {
                 items.push(current.trim().to_owned());
                 current.clear();
             }
             continue;
         }
-        let is_single_line_bind =
-            is_import_line(trimmed) || extract_local_binding_name(trimmed).is_some();
-        if depth == 0
-            && !current.trim().is_empty()
-            && (classify_top_level_decl(trimmed).is_some() || is_single_line_bind)
-        {
+
+        let is_new_decl_or_bind = depth == 0
+            && !in_string
+            && (classify_top_level_decl(trimmed).is_some() || is_top_level_bind_start(trimmed));
+        if is_new_decl_or_bind && !current.trim().is_empty() {
             items.push(current.trim().to_owned());
             current.clear();
         }
+
         if !current.is_empty() {
             current.push('\n');
         }
@@ -1027,9 +1325,17 @@ fn split_top_level_items(source: &str) -> Vec<String> {
                 _ => {}
             }
         }
-        if depth == 0 && is_single_line_bind {
-            items.push(current.trim().to_owned());
-            current.clear();
+
+        if depth == 0 && !in_string && is_top_level_bind_start(current.trim()) {
+            let cur_trimmed = current.trim();
+            let normalized = normalize_local_binding(cur_trimmed);
+            let is_complete_single_bind = (is_import_line(cur_trimmed)
+                || extract_binding_rhs(&normalized).is_some())
+                && !line_has_trailing_continuation(cur_trimmed);
+            if is_complete_single_bind {
+                items.push(cur_trimmed.to_owned());
+                current.clear();
+            }
         }
     }
     if !current.trim().is_empty() {

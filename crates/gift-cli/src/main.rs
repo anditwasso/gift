@@ -37,8 +37,15 @@ use gift_v1_frontend::diagnostic_catalog_ssot::ERR_E_IO_READ;
 use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
 
 use gift_cli::debug;
+#[path = "tools/async_runtime.rs"]
+mod async_runtime;
+#[path = "tools/clap_schema.rs"]
+mod clap_schema;
 #[path = "cmd/feedback_loop_cmds.rs"]
 mod feedback_loop_cmds;
+#[cfg(feature = "sota-wheels")]
+#[path = "tools/miette_diag.rs"]
+mod miette_diag;
 use gift_cli::repl;
 #[path = "cmd/scaffold_cmds.rs"]
 mod scaffold_cmds;
@@ -162,6 +169,7 @@ ALL SPECIALIST SUBCOMMANDS & LEGACY ALIASES:
     ai-skeleton [--max-tokens <N>] <file.gift>  Emit token-bounded AI symbol & contract skeleton
     mutation-gate <mutants.json> [--spec <spec.json>] [--print-policy]
                                                 Evaluate TCB targeted mutation testing gate
+    eject-workspace --source <file> --out <dir> [--lib]
     eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]
                                                 Emit zero-vendor-lock-in 3-zone Rust 2024 Cargo workspace
     lift-repo <repo_dir> [--out <dir>] [--json] Lift a legacy repository into a Gift workspace
@@ -315,6 +323,7 @@ fn dispatch(args: &[String]) -> ExitCode {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },
+        "--cli-schema" | "cli-schema" => handle_cli_schema(rest),
         "new" => scaffold_cmds::cmd_new(rest),
         "init" => scaffold_cmds::cmd_init(rest),
         "watch" => watch_cmds::cmd_watch(rest),
@@ -471,6 +480,92 @@ fn handle_dev(args: &[String]) -> ExitCode {
     }
 }
 
+fn handle_cli_schema(args: &[String]) -> ExitCode {
+    let schema_cmd = clap_schema::build_giftc_command();
+    let schema_name = schema_cmd.get_name().to_string();
+    let schema_consistent = clap_schema::verify_schema_consistency();
+    let manifest = clap_schema::render_subcommand_completion_manifest();
+
+    let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
+    let validated_path = if borrowed.is_empty() {
+        Ok(Vec::new())
+    } else {
+        clap_schema::validate_invocation(&borrowed)
+    };
+
+    let bridge = match async_runtime::GiftAsyncBridge::new_current_thread() {
+        Ok(b) => b,
+        Err(err) => {
+            write_stderr_line(&err);
+            return GiftExitCode::Failure.to_exit_code();
+        }
+    };
+
+    let command_count = match bridge
+        .block_on_timeout(std::time::Duration::from_millis(250), async {
+            manifest.len()
+        }) {
+        Ok(n) => n,
+        Err(err) => {
+            write_stderr_line(&err);
+            return GiftExitCode::Failure.to_exit_code();
+        }
+    };
+
+    let indexed_sizes = match bridge.run_indexed_batch(manifest.clone(), |entry| entry.len()) {
+        Ok(sizes) => sizes,
+        Err(err) => {
+            write_stderr_line(&err);
+            return GiftExitCode::Failure.to_exit_code();
+        }
+    };
+
+    #[cfg(feature = "sota-wheels")]
+    let miette_probe = {
+        let diag = miette_diag::GiftCliMietteDiagnostic::new(
+            ERR_CLI_FAILED,
+            "cli-schema diagnostic probe",
+            "giftc.schema",
+            "giftc --cli-schema\n",
+        )
+        .with_span(0, 5, "binary")
+        .with_help("2-tier clap schema ready");
+        let _narratable = miette_diag::render_narratable_report(&diag);
+        let _json = miette_diag::render_json_report(&diag);
+        let _snippet = miette_diag::render_diagnostic_snippet(
+            ERR_CLI_FAILED,
+            "cli-schema probe",
+            "giftc.schema",
+            "giftc --cli-schema\n",
+        );
+        true
+    };
+    #[cfg(not(feature = "sota-wheels"))]
+    let miette_probe = false;
+
+    let payload = serde_json::json!({
+        "binary": schema_name,
+        "schema_consistent": schema_consistent,
+        "command_count": command_count,
+        "indexed_entry_count": indexed_sizes.len(),
+        "miette_enabled": miette_probe,
+        "validated_path": validated_path.as_ref().ok(),
+        "validation_error": validated_path.as_ref().err(),
+        "commands": manifest,
+    });
+
+    match wrap_json_envelope_ok("cli-schema", payload) {
+        Ok(json) => match write_stdout_line(&json) {
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
+            Err(code) => code,
+        },
+        Err((_, msg)) => {
+            write_stderr_line(&msg);
+            GiftExitCode::Failure.to_exit_code()
+        }
+    }
+}
+
 fn handle_migrate(args: &[String]) -> ExitCode {
     let path = match args {
         [] => {
@@ -502,6 +597,17 @@ fn handle_migrate(args: &[String]) -> ExitCode {
                     Err(code) => code,
                 },
                 Err(errs) => {
+                    #[cfg(feature = "sota-wheels")]
+                    {
+                        let rendered = miette_diag::render_diagnostic_snippet(
+                            ERR_MIGRATE_FAILED,
+                            &errs.join("; "),
+                            path,
+                            &src,
+                        );
+                        write_stderr_line(&rendered);
+                    }
+                    #[cfg(not(feature = "sota-wheels"))]
                     write_stderr_line(&format!("{ERR_MIGRATE_FAILED}: {}", errs.join("; ")));
                     GiftExitCode::Failure.to_exit_code()
                 }

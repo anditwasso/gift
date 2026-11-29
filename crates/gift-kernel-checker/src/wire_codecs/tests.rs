@@ -29,8 +29,11 @@ fn test_22_domain_registry_uniqueness_and_isolation() {
             HashAlgorithm::Blake3NonTcb => non_tcb_count += 1,
         }
     }
-    assert_eq!(tcb_count, 11);
-    assert_eq!(non_tcb_count, 11);
+    assert_eq!(tcb_count, 12);
+    assert_eq!(non_tcb_count, 10);
+    let span_domain = DOMAIN_REGISTRY.iter().find(|spec| spec.id == 18).unwrap();
+    assert_eq!(span_domain.tag, DOMAIN_TAG_GFTSPAN2);
+    assert_eq!(span_domain.algorithm, HashAlgorithm::Sha256Tcb);
 
     // Identical input under different domains must produce distinct digests (cross-domain collision resistance).
     let h1 = domain_sha256(DOMAIN_TAG_01, &[(1, b"payload")]).unwrap();
@@ -138,7 +141,7 @@ fn test_gfc1_v2_roundtrip_and_strict_rejection() {
 }
 
 #[test]
-fn test_gfi1_gftspan1_gsp2_roundtrip() {
+fn test_gfi1_gsp2_roundtrip() {
     // GFI1 v2
     let mut sections = BTreeMap::new();
     sections.insert(GFI1_SEC_PKG_META, b"pkg=gift-ledger@1.0.0".to_vec());
@@ -155,32 +158,6 @@ fn test_gfi1_gftspan1_gsp2_roundtrip() {
     };
     let iface_bytes = iface.encode().unwrap();
     assert_eq!(Gfi1Interface::decode(&iface_bytes).unwrap(), iface);
-
-    // GFTSPAN1
-    let span_tbl = GftSpanTable {
-        flags: GFTSPAN1_FLAG_HAS_DEFSYM,
-        build_hash: [0xB1; 32],
-        files: vec![SpanFileEntry {
-            file_id: 1,
-            kind: 0,
-            path: "src/ledger.gift".to_owned(),
-        }],
-        entries: vec![SpanWireEntry {
-            ir_node_id: 100,
-            file_id: 1,
-            byte_start: 12,
-            byte_end: 48,
-            sugar_origin: 0,
-            pass_origin: 2,
-            zone: 0,
-            kind: 1,
-            reserved: 0,
-            def_sym_id: 0,
-        }],
-        def_syms: vec!["ledger::transfer".to_owned()],
-    };
-    let span_bytes = span_tbl.encode().unwrap();
-    assert_eq!(GftSpanTable::decode(&span_bytes).unwrap(), span_tbl);
 
     // GSP2 + GFCBOR1
     let snap = Gsp2Snapshot {
@@ -208,6 +185,99 @@ fn test_gfi1_gftspan1_gsp2_roundtrip() {
     } else {
         panic!("expected CBOR map");
     }
+}
+
+fn span_table() -> GftSpanTable {
+    GftSpanTable {
+        flags: GFTSPAN2_FLAG_HAS_DEFSYM,
+        build_hash: [0xB1; 32],
+        files: vec![SpanFileEntry {
+            file_id: 1,
+            kind: 0,
+            path: "src/ledger.gift".to_owned(),
+        }],
+        entries: vec![SpanWireEntry {
+            ir_node_id: 100,
+            file_id: 1,
+            byte_start: 12,
+            byte_end: 48,
+            sugar_origin: 7,
+            pass_origin: 2,
+            zone: 1,
+            kind: 1,
+            reserved: 0,
+            def_sym_id: 0,
+        }],
+        def_syms: vec!["ledger::transfer".to_owned()],
+    }
+}
+
+#[test]
+fn gftspan2_matches_independent_wire_bytes_and_domain_vector() {
+    // Header, file table, span, definition symbol table and digest, packed independently with
+    // Python struct and hashlib using the wire schema and Domain 18 field framing.
+    let golden = b"GFTSPAN2\x02\0\x01\0\x01\0\0\0\x01\0\0\0\
+        \xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\
+        \xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\xb1\
+        \x01\0\0\0\0\x0f\0\0\0src/ledger.gift\
+        \x64\0\0\0\0\0\0\0\x01\0\0\0\x0c\0\0\0\x30\0\0\0\
+        \x07\0\0\0\x02\0\0\0\x01\x01\0\0\0\0\0\0\
+        \x01\0\0\0\x10\0\0\0ledger::transfer\
+        \x4d\x6b\x37\x75\xdf\x71\xe5\x31\x1e\x11\xd8\xd5\xd0\xad\xad\x9d\
+        \x2f\xc2\xd6\xc3\x23\x90\x9d\xd9\xd3\x25\xe8\x8e\xa3\x77\xc3\x91";
+    let table = span_table();
+    assert_eq!(table.encode().unwrap().as_slice(), golden.as_slice());
+    assert_eq!(GftSpanTable::decode(golden), Ok(table));
+
+    let source: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../tests/conformance/lean_rust_golden_vectors.json"
+    ))
+    .unwrap();
+    let vector = &source["wall2_contracts"]["gftspan2_domain18_sha256"];
+    let sample = vector["sample_payload_ascii"].as_str().unwrap();
+    let digest = domain_sha256(DOMAIN_TAG_GFTSPAN2, &[(1, sample.as_bytes())]).unwrap();
+    let actual = digest.map(|byte| format!("{byte:02x}")).concat();
+    assert_eq!(
+        actual,
+        vector["expected_framed_field_sha256_hex"].as_str().unwrap()
+    );
+}
+
+#[test]
+fn gftspan2_rejects_invalid_provenance_and_truncated_tables() {
+    let table = span_table();
+    let mut wire = table.encode().unwrap();
+    let body_end = wire.len() - 32;
+    let original = wire.clone();
+    *wire.get_mut(GFTSPAN2_HEADER_LEN).unwrap() ^= 1;
+    assert_eq!(GftSpanTable::decode(&wire), Err(WireError::DigestMismatch));
+
+    // Authenticate an impossible file count to exercise structure checks separately from SHA-256.
+    wire.clone_from(&original);
+    wire.get_mut(12..16)
+        .unwrap()
+        .copy_from_slice(&u32::MAX.to_le_bytes());
+    let digest = domain_sha256(DOMAIN_TAG_GFTSPAN2, &[(1, wire.get(..body_end).unwrap())]).unwrap();
+    wire.get_mut(body_end..).unwrap().copy_from_slice(&digest);
+    assert_eq!(GftSpanTable::decode(&wire), Err(WireError::UnexpectedEof));
+
+    // With a valid digest, an entry still cannot reference a file absent from the table.
+    wire.clone_from(&original);
+    let entry_start = GFTSPAN2_HEADER_LEN + 9 + table.files.first().unwrap().path.len();
+    *wire.get_mut(entry_start + 8).unwrap() = 2;
+    let digest = domain_sha256(DOMAIN_TAG_GFTSPAN2, &[(1, wire.get(..body_end).unwrap())]).unwrap();
+    wire.get_mut(body_end..).unwrap().copy_from_slice(&digest);
+    assert_eq!(
+        GftSpanTable::decode(&wire),
+        Err(WireError::IndexOutOfBounds("GFTSPAN2 file_id"))
+    );
+
+    let mut invalid_range = table;
+    invalid_range.entries.first_mut().unwrap().byte_end = 11;
+    assert_eq!(
+        invalid_range.encode(),
+        Err(WireError::NonCanonicalOrder("GFTSPAN2 byte range"))
+    );
 }
 
 #[test]

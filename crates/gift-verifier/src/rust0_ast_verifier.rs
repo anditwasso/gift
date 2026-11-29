@@ -7,8 +7,8 @@ use crate::error_codes::{
     ERR_LIMIT_STACK_LAW, ERR_W2_ASYNC, ERR_W2_ASYNC_FORBIDDEN, ERR_W2_CALL_CYCLE, ERR_W2_DYN,
     ERR_W2_DYN_TRAIT_FORBIDDEN, ERR_W2_EXTERNAL_MOD, ERR_W2_HASH_COLL, ERR_W2_HEAP_ALLOC,
     ERR_W2_INDEX, ERR_W2_INDEXING_FORBIDDEN, ERR_W2_INDIRECT_CALL, ERR_W2_LIFETIME,
-    ERR_W2_LIFETIME_FORBIDDEN, ERR_W2_MACRO, ERR_W2_MACRO_FORBIDDEN, ERR_W2_PANIC,
-    ERR_W2_PANIC_CALL, ERR_W2_PANIC_CALL_FORBIDDEN, ERR_W2_PARSE, ERR_W2_RECURSION,
+    ERR_W2_LIFETIME_FORBIDDEN, ERR_W2_MACRO, ERR_W2_MACRO_FORBIDDEN, ERR_W2_MODULE_TREE,
+    ERR_W2_PANIC, ERR_W2_PANIC_CALL, ERR_W2_PANIC_CALL_FORBIDDEN, ERR_W2_PARSE, ERR_W2_RECURSION,
     ERR_W2_STACK_OVERFLOW, ERR_W2_UNBOUNDED_LOOP, ERR_W2_UNKNOWN_TYPE_SIZE, ERR_W2_UNSAFE,
     ERR_W2_UNSAFE_FORBIDDEN,
 };
@@ -23,6 +23,9 @@ use syn::{
     UseRename,
 };
 
+#[path = "rust0_ast_verifier/tree_stack.rs"]
+mod tree_stack;
+
 /// Default embedded `core_m0` thread stack size (64 KiB), yielding a 16 KiB
 /// derived step budget under the Class 1 relational law (`thread_stack / 4`).
 pub const EMBEDDED_CORE_M0_THREAD_STACK_BYTES: usize = 64 * 1024;
@@ -36,6 +39,8 @@ const MAX_TYPE_DEPTH: usize = 16;
 
 /// Allowlist of pure compile-time, panic-free macros permitted in Rust-0.
 const ALLOWED_MACROS: &[&str] = &["matches", "cfg", "stringify"];
+/// Output macros permitted only in an explicitly declared native binary root.
+const HOST_MAIN_OUTPUT_MACROS: &[&str] = &["println", "eprintln"];
 
 /// Panicking macro names explicitly flagged with `E-W2-PANIC` in addition to `E-W2-MACRO-FORBIDDEN`.
 const PANIC_MACROS: &[&str] = &[
@@ -222,14 +227,6 @@ pub fn verify_rust0_source(
     source: &str,
     cfg: Rust0Config,
 ) -> Result<AstAuditReport, Vec<AstViolation>> {
-    let effective_max_stack = cfg.effective_max_stack_bytes().map_err(|msg| {
-        vec![AstViolation {
-            code: ERR_LIMIT_STACK_LAW,
-            context: "<policy>".to_owned(),
-            detail: msg.to_owned(),
-        }]
-    })?;
-
     let file = syn::parse_file(source).map_err(|err| {
         vec![AstViolation {
             code: ERR_W2_PARSE,
@@ -238,24 +235,165 @@ pub fn verify_rust0_source(
         }]
     })?;
 
+    verify_rust0_file(&file, cfg, false, false, None)
+}
+
+/// Verifies every Rust source in a generated crate or workspace projection.
+///
+/// The source map is the complete virtual Rust source tree. Every `.rs` file
+/// must be reachable from one of `crate_roots` through normal Rust module
+/// resolution (`name.rs` or `name/mod.rs`). AST rules cover each resolved file,
+/// and one crate-wide model composes the local function frames and call edges.
+/// Frame identities include their module and inherent implementation owner.
+/// Method dispatch conservatively includes matching crate-local methods. The
+/// resulting bound covers this AST frame model, not native ABI stack usage or
+/// external dependency frames. Path overrides are
+/// rejected; conditional modules are still fully verified regardless of the
+/// active cfg. Native `main.rs` crate roots receive only the `println!` and
+/// `eprintln!` allowances needed for the generated host entrypoint.
+/// The single-source [`verify_rust0_source`] API remains closed to external
+/// modules because it has no source tree to resolve against.
+pub fn verify_rust0_crate_tree(
+    sources: &BTreeMap<String, String>,
+    crate_roots: &[String],
+    cfg: Rust0Config,
+) -> Result<Vec<AstAuditReport>, Vec<AstViolation>> {
+    let rust_sources = sources
+        .iter()
+        .filter(|(path, _)| path.ends_with(".rs"))
+        .map(|(path, source)| (path.clone(), source.as_str()))
+        .collect::<BTreeMap<_, _>>();
+
+    let mut parsed_sources = BTreeMap::new();
+    for (path, source) in &rust_sources {
+        validate_virtual_rust_path(path)?;
+        let file = syn::parse_file(source).map_err(|err| {
+            vec![AstViolation {
+                code: ERR_W2_PARSE,
+                context: path.clone(),
+                detail: format!("syn::parse_file failed: {err}"),
+            }]
+        })?;
+        parsed_sources.insert(path.clone(), file);
+    }
+
+    if crate_roots.is_empty() {
+        return Err(vec![module_tree_violation(
+            "<roots>",
+            "the generated source tree has no declared Rust crate roots",
+        )]);
+    }
+
+    let mut seen_roots = BTreeSet::new();
+    let mut reachable_files = BTreeSet::new();
+    let mut reports = Vec::with_capacity(crate_roots.len());
+    for root in crate_roots {
+        validate_virtual_rust_path(root)?;
+        if !seen_roots.insert(root.as_str()) {
+            return Err(vec![module_tree_violation(
+                root,
+                "the crate root was declared more than once",
+            )]);
+        }
+        let root_file = parsed_sources.get(root).ok_or_else(|| {
+            vec![module_tree_violation(
+                root,
+                "the declared crate root is missing from the generated source tree",
+            )]
+        })?;
+        let mut visited_for_root = BTreeSet::new();
+        visited_for_root.insert(root.clone());
+        let module_dir = parent_virtual_path(root);
+        resolve_external_modules(
+            &root_file.items,
+            &module_dir,
+            root,
+            &parsed_sources,
+            &mut visited_for_root,
+        )?;
+
+        let mut aggregate = tree_stack::audit_crate(root, &parsed_sources, cfg)?;
+        for source_path in &visited_for_root {
+            let file = parsed_sources.get(source_path).ok_or_else(|| {
+                vec![module_tree_violation(
+                    source_path,
+                    "resolved Rust source disappeared from the parsed tree",
+                )]
+            })?;
+            let is_host_main =
+                source_path == root && source_path.rsplit('/').next() == Some("main.rs");
+            let mut visitor = tree_stack::rule_visitor(cfg, is_host_main)?;
+            visitor.visit_file(file);
+            if !visitor.violations.is_empty() {
+                for violation in &mut visitor.violations {
+                    violation.context = format!("{source_path}: {}", violation.context);
+                }
+                return Err(visitor.violations);
+            }
+            aggregate.verified_index_calls = aggregate
+                .verified_index_calls
+                .saturating_add(visitor.verified_index_calls);
+        }
+        reachable_files.extend(visited_for_root);
+        reports.push(aggregate);
+    }
+
+    let orphan_paths = rust_sources
+        .keys()
+        .filter(|path| !reachable_files.contains(*path))
+        .map(|path| path.as_str())
+        .collect::<Vec<_>>();
+    if !orphan_paths.is_empty() {
+        return Err(vec![module_tree_violation(
+            "<source-tree>",
+            format!(
+                "Rust source files are not reachable from any crate root: {}",
+                orphan_paths.join(", ")
+            ),
+        )]);
+    }
+
+    Ok(reports)
+}
+
+fn verify_rust0_file(
+    file: &syn::File,
+    cfg: Rust0Config,
+    resolved_external_modules: bool,
+    allow_host_output_macros: bool,
+    shared_type_defs: Option<&BTreeMap<String, TypeDef>>,
+) -> Result<AstAuditReport, Vec<AstViolation>> {
+    let effective_max_stack = cfg.effective_max_stack_bytes().map_err(|msg| {
+        vec![AstViolation {
+            code: ERR_LIMIT_STACK_LAW,
+            context: "<policy>".to_owned(),
+            detail: msg.to_owned(),
+        }]
+    })?;
+
     let mut visitor = Rust0Visitor {
         forbid_heap_alloc: cfg.forbid_heap_alloc,
+        resolved_external_modules,
+        allow_host_output_macros,
         max_stack_limit: effective_max_stack,
         violations: Vec::new(),
         current_fn: "<module>".to_owned(),
         current_self_ty: None,
-        type_defs: BTreeMap::new(),
+        type_defs: shared_type_defs.cloned().unwrap_or_default(),
         fn_local_frames: BTreeMap::new(),
         call_graph: BTreeMap::new(),
         verified_index_calls: 0,
         bounded_for_depth: 0,
     };
 
-    // Pass 1: Collect all `struct`/`enum`/`type` definitions in this file (including nested modules) for the static stack-frame estimator.
-    visitor.collect_type_defs(&file.items);
+    // Pass 1: Collect source-local definitions for standalone checks. Tree checks
+    // pass a duplicate-aware crate symbol set derived from every resolved file.
+    if shared_type_defs.is_none() {
+        visitor.collect_type_defs(&file.items);
+    }
 
     // Pass 2: Full AST rule check (`unsafe` / `union` / macros / lifetimes / `dyn` / `HashMap` / `async` / indexing / loops / `unwrap`).
-    visitor.visit_file(&file);
+    visitor.visit_file(file);
 
     // Pass 3: Per-function static stack-frame estimation (recursing into `mod`, `const`, and `static`) plus local call-graph recursion and transitive stack-depth check.
     visitor.audit_items_pass3(&file.items, effective_max_stack);
@@ -274,8 +412,197 @@ pub fn verify_rust0_source(
     }
 }
 
+fn validate_virtual_rust_path(path: &str) -> Result<(), Vec<AstViolation>> {
+    let components = path.split('/').collect::<Vec<_>>();
+    if path.is_empty()
+        || path.contains('\\')
+        || path.contains(':')
+        || components
+            .iter()
+            .any(|component| component.is_empty() || *component == "." || *component == "..")
+        || !path.ends_with(".rs")
+    {
+        return Err(vec![module_tree_violation(
+            path,
+            "Rust source paths must be normalized relative `.rs` paths using `/` separators",
+        )]);
+    }
+    Ok(())
+}
+
+fn parent_virtual_path(path: &str) -> String {
+    path.rsplit_once('/')
+        .map_or_else(String::new, |(parent, _)| parent.to_owned())
+}
+
+fn join_virtual_path(parent: &str, child: &str) -> String {
+    if parent.is_empty() {
+        child.to_owned()
+    } else {
+        format!("{parent}/{child}")
+    }
+}
+
+fn module_file_candidates(module_dir: &str, ident: &syn::Ident) -> (String, String, String) {
+    let module_name = ident.to_string();
+    let module_name = module_name.strip_prefix("r#").unwrap_or(&module_name);
+    let child_dir = join_virtual_path(module_dir, module_name);
+    (
+        format!("{child_dir}.rs"),
+        join_virtual_path(&child_dir, "mod.rs"),
+        child_dir,
+    )
+}
+
+fn resolve_external_modules(
+    items: &[Item],
+    module_dir: &str,
+    current_file: &str,
+    sources: &BTreeMap<String, syn::File>,
+    visited: &mut BTreeSet<String>,
+) -> Result<(), Vec<AstViolation>> {
+    for item in items {
+        let Item::Mod(module) = item else {
+            continue;
+        };
+        let (file_candidate, mod_candidate, child_dir) =
+            module_file_candidates(module_dir, &module.ident);
+        if let Some((_, child_items)) = &module.content {
+            resolve_external_modules(child_items, &child_dir, current_file, sources, visited)?;
+            continue;
+        }
+
+        if module.attrs.iter().any(|attribute| {
+            attribute.path().is_ident("path") || attribute.path().is_ident("cfg_attr")
+        }) {
+            return Err(vec![module_tree_violation(
+                current_file,
+                format!(
+                    "external module `{}` uses a `path` or `cfg_attr` override that the verified source tree does not interpret",
+                    module.ident
+                ),
+            )]);
+        }
+
+        let has_file = sources.contains_key(&file_candidate);
+        let has_mod = sources.contains_key(&mod_candidate);
+        let child_path = match (has_file, has_mod) {
+            (true, false) => file_candidate,
+            (false, true) => mod_candidate,
+            (false, false) => {
+                return Err(vec![module_tree_violation(
+                    current_file,
+                    format!(
+                        "external module `{}` has no source file; expected `{file_candidate}` or `{mod_candidate}`",
+                        module.ident
+                    ),
+                )]);
+            }
+            (true, true) => {
+                return Err(vec![module_tree_violation(
+                    current_file,
+                    format!(
+                        "external module `{}` is ambiguous because both `{file_candidate}` and `{mod_candidate}` exist",
+                        module.ident
+                    ),
+                )]);
+            }
+        };
+
+        if !visited.insert(child_path.clone()) {
+            return Err(vec![module_tree_violation(
+                current_file,
+                format!(
+                    "external module `{}` resolves to `{child_path}`, which was already included by this crate root",
+                    module.ident
+                ),
+            )]);
+        }
+
+        let child_file = sources.get(&child_path).ok_or_else(|| {
+            vec![module_tree_violation(
+                current_file,
+                format!("resolved module source `{child_path}` disappeared from the source tree"),
+            )]
+        })?;
+        if child_file.shebang.is_some() {
+            return Err(vec![module_tree_violation(
+                &child_path,
+                "a module source file cannot contribute a shebang to an inline module",
+            )]);
+        }
+        resolve_external_modules(&child_file.items, &child_dir, &child_path, sources, visited)?;
+    }
+    Ok(())
+}
+
+fn module_tree_violation(context: &str, detail: impl Into<String>) -> AstViolation {
+    AstViolation {
+        code: ERR_W2_MODULE_TREE,
+        context: context.to_owned(),
+        detail: detail.into(),
+    }
+}
+
+fn path_key(path: &Path) -> String {
+    path.segments
+        .iter()
+        .map(|segment| segment.ident.to_string())
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+fn collect_unique_type_defs(
+    items: &[Item],
+    type_defs: &mut BTreeMap<String, TypeDef>,
+    ambiguous_names: &mut BTreeSet<String>,
+) {
+    for item in items {
+        let definition = match item {
+            Item::Struct(ItemStruct { ident, fields, .. }) => Some((
+                ident.to_string(),
+                TypeDef::Struct(extract_field_types(fields)),
+            )),
+            Item::Enum(ItemEnum {
+                ident, variants, ..
+            }) => Some((
+                ident.to_string(),
+                TypeDef::Enum(
+                    variants
+                        .iter()
+                        .map(|variant| extract_field_types(&variant.fields))
+                        .collect(),
+                ),
+            )),
+            Item::Type(ty_alias) => Some((
+                ty_alias.ident.to_string(),
+                TypeDef::Alias((*ty_alias.ty).clone()),
+            )),
+            _ => None,
+        };
+
+        if let Some((name, definition)) = definition {
+            if !ambiguous_names.contains(&name) {
+                if type_defs.remove(&name).is_some() {
+                    ambiguous_names.insert(name);
+                } else {
+                    type_defs.insert(name, definition);
+                }
+            }
+        }
+
+        if let Item::Mod(module) = item
+            && let Some((_, nested_items)) = &module.content
+        {
+            collect_unique_type_defs(nested_items, type_defs, ambiguous_names);
+        }
+    }
+}
+
 struct Rust0Visitor {
     forbid_heap_alloc: bool,
+    resolved_external_modules: bool,
+    allow_host_output_macros: bool,
     max_stack_limit: usize,
     violations: Vec<AstViolation>,
     current_fn: String,
@@ -551,8 +878,8 @@ impl Rust0Visitor {
                     sum = sum
                         .saturating_add(align8(self.scan_expr_calls_and_temps(&f.expr, callees)));
                 }
-                if let Some(last) = st.path.segments.last() {
-                    let named = self.estimate_named_type(&last.ident.to_string(), 0);
+                if !st.path.segments.is_empty() {
+                    let named = self.estimate_named_type(&path_key(&st.path), 0);
                     sum.max(named)
                 } else {
                     sum
@@ -563,10 +890,18 @@ impl Rust0Visitor {
                     && let Some(last) = ep.path.segments.last()
                 {
                     let ident = last.ident.to_string();
-                    if ep.path.segments.len() >= 2 {
+                    if ep.path.segments.len() == 1 {
+                        callees.insert(ident);
+                    } else if ep
+                        .path
+                        .segments
+                        .first()
+                        .is_some_and(|first| first.ident == "Self")
+                    {
                         callees.insert(format!("impl::{ident}"));
+                    } else {
+                        callees.insert(path_key(&ep.path));
                     }
-                    callees.insert(ident);
                 }
                 for a in args {
                     self.scan_expr_calls_and_temps(a, callees);
@@ -703,7 +1038,7 @@ impl Rust0Visitor {
 
 impl<'ast> Visit<'ast> for Rust0Visitor {
     fn visit_item_mod(&mut self, i: &'ast syn::ItemMod) {
-        if i.content.is_none() {
+        if i.content.is_none() && !self.resolved_external_modules {
             self.violations.push(AstViolation {
                 code: ERR_W2_EXTERNAL_MOD,
                 context: format!("mod {}", i.ident),
@@ -807,11 +1142,11 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     }
 
     fn visit_macro(&mut self, i: &'ast Macro) {
-        let is_allowed = i
-            .path
-            .segments
-            .last()
-            .is_some_and(|s| ALLOWED_MACROS.iter().any(|&m| s.ident == m));
+        let is_allowed = i.path.segments.last().is_some_and(|s| {
+            ALLOWED_MACROS.iter().any(|&m| s.ident == m)
+                || (self.allow_host_output_macros
+                    && HOST_MAIN_OUTPUT_MACROS.iter().any(|&m| s.ident == m))
+        });
         if !is_allowed {
             let name = i
                 .path
@@ -1168,7 +1503,7 @@ fn estimate_type_size_inner(
                         .unwrap_or(8);
                     sa.max(sb).saturating_add(8)
                 } else {
-                    let ident = seg.ident.to_string();
+                    let ident = path_key(&tp.path);
                     estimate_named_type_inner(
                         type_defs,
                         current_self_ty,
@@ -1276,7 +1611,18 @@ fn estimate_named_type_inner(
         "u64" | "i64" | "f64" | "usize" | "isize" | "NonZeroU64" | "NonZeroI64"
         | "NonZeroUsize" | "NonZeroIsize" | "Box" => 8,
         "u128" | "i128" | "NonZeroU128" | "NonZeroI128" => 16,
-        "String" | "Vec" | "BTreeMap" | "BTreeSet" => 24,
+        "String"
+        | "Vec"
+        | "BTreeMap"
+        | "BTreeSet"
+        | "std::string::String"
+        | "alloc::string::String"
+        | "std::vec::Vec"
+        | "alloc::vec::Vec"
+        | "std::collections::BTreeMap"
+        | "alloc::collections::BTreeMap"
+        | "std::collections::BTreeSet"
+        | "alloc::collections::BTreeSet" => 24,
         "PhantomData" => 0,
         "Self" => {
             if let Some(self_ty) = current_self_ty {

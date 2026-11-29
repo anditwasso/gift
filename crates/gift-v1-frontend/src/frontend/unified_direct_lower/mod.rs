@@ -45,8 +45,8 @@ mod tests;
 pub use eb2_zone::{Eb2ExecutionZone, classify_eb2_zone};
 pub use hir_types::{
     BUILTIN_DIVERGING, HirBlock, HirDecide, HirExpr, HirExprKind, HirFnDecl, HirInvariant, HirItem,
-    HirMatchArm, HirModule, HirPattern, HirPort, HirStmt, HirType, HirTypeDecl, HirUnit,
-    LowerDiagnostic, MAX_RECURSION_DEPTH,
+    HirMatchArm, HirModule, HirPattern, HirPort, HirStmt, HirType, HirTypeDecl, HirTypeInvariant,
+    HirUnit, LowerDiagnostic, MAX_RECURSION_DEPTH,
 };
 pub use lowerer::{lower_program, try_lower_program};
 pub use program_lower::{extract_invariant_evidence, lower_cst_to_program, lower_p1_source_direct};
@@ -57,3 +57,5 @@ use lowerer::DirectLowerer;
 #[cfg(test)]
 use program_lower::parse_core_type_str;
 use program_lower::{extract_leading_dot_check_variant, parse_hir_type_str};
+
+pub(super) const ERR_E_LOW_UNKNOWN_CTOR_FIELD: &str = "E-LOW-UNKNOWN-CTOR-FIELD";

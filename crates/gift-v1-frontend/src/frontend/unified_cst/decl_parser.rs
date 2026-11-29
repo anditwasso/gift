@@ -182,7 +182,16 @@ impl<'a> Parser<'a> {
             TokenKind::LBrace => {
                 let mut fields = Vec::new();
                 let mut variants = Vec::new();
-                let close_span = self.parse_type_body_members(&mut fields, &mut variants)?;
+                let mut field_defaults = Vec::new();
+                let mut methods = Vec::new();
+                let mut invariants = Vec::new();
+                let close_span = self.parse_type_body_members(
+                    &mut fields,
+                    &mut variants,
+                    &mut field_defaults,
+                    &mut methods,
+                    &mut invariants,
+                )?;
                 let mut seen_fields: BTreeSet<String> = BTreeSet::new();
                 for (fname, _) in &fields {
                     if !seen_fields.insert(fname.clone()) {
@@ -197,8 +206,11 @@ impl<'a> Parser<'a> {
                     name,
                     type_params,
                     fields,
+                    field_defaults,
                     variants,
                     variant_payloads: Vec::new(),
+                    methods,
+                    invariants,
                     alias_target: None,
                     refinement: None,
                     span: kw.span.merge(close_span),
@@ -207,6 +219,9 @@ impl<'a> Parser<'a> {
             TokenKind::LParen => {
                 self.bump();
                 let mut fields = Vec::new();
+                let mut field_defaults = Vec::new();
+                let mut methods = Vec::new();
+                let mut invariants = Vec::new();
                 let mut seen_fields: BTreeSet<String> = BTreeSet::new();
                 while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
                     let before = self.pos;
@@ -231,9 +246,10 @@ impl<'a> Parser<'a> {
                     };
                     if self.peek_kind() == TokenKind::Eq {
                         self.bump();
-                        if self.parse_expr().is_none() {
+                        let Some(default) = self.parse_expr() else {
                             break;
-                        }
+                        };
+                        field_defaults.push((fname.clone(), default));
                     }
                     fields.push((fname, ty_str));
                     if self.peek_kind() == TokenKind::Comma {
@@ -247,14 +263,23 @@ impl<'a> Parser<'a> {
                 let mut end_span = close.span;
                 if self.peek_kind() == TokenKind::LBrace {
                     let mut ignored_variants = Vec::new();
-                    end_span = self.parse_type_body_members(&mut fields, &mut ignored_variants)?;
+                    end_span = self.parse_type_body_members(
+                        &mut fields,
+                        &mut ignored_variants,
+                        &mut field_defaults,
+                        &mut methods,
+                        &mut invariants,
+                    )?;
                 }
                 Some(CstTypeDecl {
                     name,
                     type_params,
                     fields,
+                    field_defaults,
                     variants: Vec::new(),
                     variant_payloads: Vec::new(),
+                    methods,
+                    invariants,
                     alias_target: None,
                     refinement: None,
                     span: kw.span.merge(end_span),
@@ -290,8 +315,11 @@ impl<'a> Parser<'a> {
                         name,
                         type_params,
                         fields: Vec::new(),
+                        field_defaults: Vec::new(),
                         variants,
                         variant_payloads,
+                        methods: Vec::new(),
+                        invariants: Vec::new(),
                         alias_target: None,
                         refinement: None,
                         span: kw.span.merge(end_span),
@@ -316,8 +344,11 @@ impl<'a> Parser<'a> {
                         name,
                         type_params,
                         fields: Vec::new(),
+                        field_defaults: Vec::new(),
                         variants: Vec::new(),
                         variant_payloads: Vec::new(),
+                        methods: Vec::new(),
+                        invariants: Vec::new(),
                         alias_target: Some(first_str),
                         refinement,
                         span: kw.span.merge(end_span),
@@ -354,8 +385,11 @@ impl<'a> Parser<'a> {
                         name,
                         type_params,
                         fields: Vec::new(),
+                        field_defaults: Vec::new(),
                         variants,
                         variant_payloads,
+                        methods: Vec::new(),
+                        invariants: Vec::new(),
                         alias_target: None,
                         refinement: None,
                         span: kw.span.merge(end_span),
@@ -368,8 +402,11 @@ impl<'a> Parser<'a> {
                         name,
                         type_params,
                         fields: Vec::new(),
+                        field_defaults: Vec::new(),
                         variants: Vec::new(),
                         variant_payloads: Vec::new(),
+                        methods: Vec::new(),
+                        invariants: Vec::new(),
                         alias_target: Some(first_str),
                         refinement: None,
                         span: kw.span.merge(end_span),
@@ -398,16 +435,23 @@ impl<'a> Parser<'a> {
         &mut self,
         fields: &mut Vec<(String, String)>,
         variants: &mut Vec<String>,
+        field_defaults: &mut Vec<(String, Expr)>,
+        methods: &mut Vec<CstFnDecl>,
+        invariants: &mut Vec<TypeInvariantDecl>,
     ) -> Option<Span> {
         self.bump(); // `{`
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
             match self.peek_kind() {
                 TokenKind::KwAlways | TokenKind::KwKeep | TokenKind::KwNever => {
-                    self.parse_inline_invariant_clause();
+                    if let Some(invariant) = self.parse_inline_invariant_clause() {
+                        invariants.push(invariant);
+                    }
                 }
                 TokenKind::KwFn => {
-                    let _ = self.parse_p1_fn_decl();
+                    if let Some(method) = self.parse_p1_fn_decl() {
+                        methods.push(method);
+                    }
                 }
                 TokenKind::Comma | TokenKind::Semicolon => {
                     self.bump();
@@ -438,9 +482,10 @@ impl<'a> Parser<'a> {
                     };
                     if self.peek_kind() == TokenKind::Eq {
                         self.bump();
-                        if self.parse_expr().is_none() {
+                        let Some(default) = self.parse_expr() else {
                             break;
-                        }
+                        };
+                        field_defaults.push((fname.clone(), default));
                     }
                     fields.push((fname, ty_str));
                     if self.peek_kind() == TokenKind::Comma
@@ -459,26 +504,50 @@ impl<'a> Parser<'a> {
     }
 
     /// Parses inline invariant clauses (`always`/`keep`/`never`) inside `unit`/`type`/`port` blocks.
-    pub(super) fn parse_inline_invariant_clause(&mut self) {
-        self.bump();
+    pub(super) fn parse_inline_invariant_clause(&mut self) -> Option<TypeInvariantDecl> {
+        let keyword = self.bump();
+        let kind = match keyword.kind {
+            TokenKind::KwAlways => InvariantKind::Always,
+            TokenKind::KwKeep => InvariantKind::Keep,
+            TokenKind::KwNever => InvariantKind::Never,
+            _ => return None,
+        };
         let prev = self.in_header_expr;
         self.in_header_expr = true;
-        let _ = self.parse_expr();
+        let predicate = self.parse_expr();
         self.in_header_expr = prev;
+        let predicate = predicate?;
+        let mut proof_by = None;
+        let mut proof_body = None;
+        let mut end_span = predicate.span();
         if self.is_contextual("by") {
             self.bump();
-            let _ = self.parse_dotted_path("evidence path");
+            proof_by = self
+                .parse_dotted_path("evidence path")
+                .map(|(path, _span)| path);
         }
         if self.peek_kind() == TokenKind::LBrace {
-            let _ = self.parse_block();
+            proof_body = self.parse_block();
+            if let Some(body) = &proof_body {
+                end_span = body.span;
+            }
         }
         if self.is_contextual("by") {
             self.bump();
-            let _ = self.parse_dotted_path("evidence path");
+            proof_by = self
+                .parse_dotted_path("evidence path")
+                .map(|(path, _span)| path);
         }
         if self.peek_kind() == TokenKind::Semicolon {
-            self.bump();
+            end_span = self.bump().span;
         }
+        Some(TypeInvariantDecl {
+            kind,
+            predicate,
+            proof_by,
+            proof_body,
+            span: keyword.span.merge(end_span),
+        })
     }
 
     /// Parses a P-1 `fn` declaration: `fn f(x: Int) -> Int ! Db { ... }`.

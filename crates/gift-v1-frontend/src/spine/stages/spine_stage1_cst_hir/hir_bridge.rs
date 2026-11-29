@@ -150,15 +150,14 @@ pub fn lower_p1_source_to_stage1_hir(
         return Err(diagnostics);
     }
 
-    // Invoke v27_unified_cst + unified_direct_lower::lower_p1_source_direct to produce strongly typed Program IR.
-    // Never swallow lowering errors with `.ok()`; preserve all diagnostics and propagate them upstream.
+    // Count and lower the same CST so validation and the returned program refer to one parse.
     let cst = crate::unified_cst::parse(&lex_output.tokens);
     let mut type_count: usize = 0;
     let mut fn_count: usize = 0;
     let mut unit_count: usize = 0;
     let mut port_count: usize = 0;
     let mut decide_count: usize = 0;
-    let lowered_program = match crate::unified_direct_lower::lower_p1_source_direct(&normalized) {
+    let lowered_program = match crate::unified_direct_lower::lower_cst_to_program(&cst) {
         Ok(program) => {
             for item in &cst.items {
                 match item {

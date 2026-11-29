@@ -82,14 +82,85 @@ pub enum Operand {
 }
 
 /// Right-hand side of a MIR assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Rvalue {
     Use(Operand),
     Binary(BinOp, Operand, Operand),
+    Call {
+        callee: String,
+        args: Vec<Operand>,
+    },
+    Perform {
+        effect: String,
+        operation: String,
+        args: Vec<Operand>,
+    },
+    Construct {
+        type_name: String,
+        fields: Vec<(String, Operand)>,
+    },
+    Project {
+        target: Operand,
+        field: String,
+    },
+}
+
+impl Rvalue {
+    /// Effects and checked arithmetic failures remain observable until proven absent.
+    pub fn must_preserve(&self) -> bool {
+        matches!(
+            self,
+            Self::Call { .. }
+                | Self::Perform { .. }
+                | Self::Binary(BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div, _, _)
+        )
+    }
+
+    /// Visits every used operand in source evaluation order.
+    pub fn visit_operands(&self, mut visit: impl FnMut(Operand)) {
+        match self {
+            Self::Use(op) | Self::Project { target: op, .. } => visit(*op),
+            Self::Binary(_, lhs, rhs) => {
+                visit(*lhs);
+                visit(*rhs);
+            }
+            Self::Call { args, .. } | Self::Perform { args, .. } => {
+                for arg in args {
+                    visit(*arg);
+                }
+            }
+            Self::Construct { fields, .. } => {
+                for (_, value) in fields {
+                    visit(*value);
+                }
+            }
+        }
+    }
+
+    /// Rewrites operand values without changing the operation or its identity.
+    pub fn visit_operands_mut(&mut self, mut visit: impl FnMut(&mut Operand)) {
+        match self {
+            Self::Use(op) | Self::Project { target: op, .. } => visit(op),
+            Self::Binary(_, lhs, rhs) => {
+                visit(lhs);
+                visit(rhs);
+            }
+            Self::Call { args, .. } | Self::Perform { args, .. } => {
+                for arg in args {
+                    visit(arg);
+                }
+            }
+            Self::Construct { fields, .. } => {
+                for (_, value) in fields {
+                    visit(value);
+                }
+            }
+        }
+    }
 }
 
 /// A single MIR assignment statement (`dst = rhs`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MirStmt {
     pub dst: LocalId,
     pub rhs: Rvalue,
@@ -354,6 +425,13 @@ fn propagate_copies(func: &mut MirFunction, stats: &mut OptStats) -> bool {
                         stmt_changed = true;
                     }
                 }
+                other => other.visit_operands_mut(|op| {
+                    if let Some(replacement) = lookup_copy(*op, &local_copies, &ssa_copies) {
+                        *op = replacement;
+                        stats.copies_propagated += 1;
+                        stmt_changed = true;
+                    }
+                }),
             }
 
             if stmt_changed {
@@ -585,9 +663,9 @@ fn eliminate_dead_code(func: &mut MirFunction, stats: &mut OptStats) -> bool {
             collect_terminator_locals(block.term, &mut in_set);
 
             for stmt in block.stmts.iter().rev() {
-                if in_set.contains(&stmt.dst) {
+                if in_set.contains(&stmt.dst) || stmt.rhs.must_preserve() {
                     in_set.remove(&stmt.dst);
-                    collect_rvalue_locals(stmt.rhs, &mut in_set);
+                    collect_rvalue_locals(&stmt.rhs, &mut in_set);
                 }
             }
 
@@ -615,16 +693,16 @@ fn eliminate_dead_code(func: &mut MirFunction, stats: &mut OptStats) -> bool {
 
         let mut keep = vec![false; block.stmts.len()];
         for (idx, stmt) in block.stmts.iter().enumerate().rev() {
-            if live.contains(&stmt.dst) {
+            if live.contains(&stmt.dst) || stmt.rhs.must_preserve() {
                 keep[idx] = true;
                 live.remove(&stmt.dst);
-                collect_rvalue_locals(stmt.rhs, &mut live);
+                collect_rvalue_locals(&stmt.rhs, &mut live);
             }
         }
 
         let mut new_stmts = Vec::with_capacity(block.stmts.len());
         let mut removed = 0usize;
-        for (idx, stmt) in block.stmts.iter().copied().enumerate() {
+        for (idx, stmt) in block.stmts.iter().cloned().enumerate() {
             if keep[idx] {
                 new_stmts.push(stmt);
             } else {
@@ -664,14 +742,8 @@ fn collect_operand_local(op: Operand, set: &mut BTreeSet<LocalId>) {
     }
 }
 
-fn collect_rvalue_locals(rhs: Rvalue, set: &mut BTreeSet<LocalId>) {
-    match rhs {
-        Rvalue::Use(op) => collect_operand_local(op, set),
-        Rvalue::Binary(_, lhs, rhs_op) => {
-            collect_operand_local(lhs, set);
-            collect_operand_local(rhs_op, set);
-        }
-    }
+fn collect_rvalue_locals(rhs: &Rvalue, set: &mut BTreeSet<LocalId>) {
+    rhs.visit_operands(|operand| collect_operand_local(operand, set));
 }
 
 fn collect_terminator_locals(term: Terminator, set: &mut BTreeSet<LocalId>) {
@@ -970,10 +1042,10 @@ mod tests {
     }
 
     #[test]
-    fn test_backward_liveness_dce_preserves_live_loop_and_removes_dead_stmts() {
+    fn test_backward_liveness_preserves_checked_arithmetic_and_removes_dead_comparisons() {
         // Parameter _0 (runtime local) is used in loop:
-        // bb0: _1 = _0 + 1 (live); _99 = _0 * 2 (dead); goto bb1
-        // bb1: _2 = _1 < 10 (live); _98 = _1 + 5 (dead); branch _2 ? bb2 : bb3
+        // bb0: _1 = _0 + 1 (live); _99 = _0 * 2 (can overflow); _97 = _0 < 1 (dead).
+        // bb1: _2 = _1 < 10 (live); _98 = _1 + 5 (can overflow); _96 = _1 < 5 (dead).
         // bb2: _1 = _1 + 1 (live via loop back-edge); goto bb1
         // bb3: return _1
         let bb0 = BasicBlock {
@@ -995,6 +1067,14 @@ mod tests {
                         Operand::ConstInt(2),
                     ),
                 },
+                MirStmt {
+                    dst: LocalId(97),
+                    rhs: Rvalue::Binary(
+                        BinOp::Lt,
+                        Operand::Local(LocalId(0)),
+                        Operand::ConstInt(1),
+                    ),
+                },
             ],
             term: Terminator::Goto(BlockId(1)),
         };
@@ -1013,6 +1093,14 @@ mod tests {
                     dst: LocalId(98),
                     rhs: Rvalue::Binary(
                         BinOp::Add,
+                        Operand::Local(LocalId(1)),
+                        Operand::ConstInt(5),
+                    ),
+                },
+                MirStmt {
+                    dst: LocalId(96),
+                    rhs: Rvalue::Binary(
+                        BinOp::Lt,
                         Operand::Local(LocalId(1)),
                         Operand::ConstInt(5),
                     ),
@@ -1042,16 +1130,17 @@ mod tests {
         let stats = optimize_mir(&mut func).expect("loop liveness DCE should succeed");
 
         assert_eq!(stats.dead_stmts_removed, 2);
-        assert_eq!(func.blocks.get(&BlockId(0)).unwrap().stmts.len(), 1);
-        assert_eq!(
-            func.blocks.get(&BlockId(0)).unwrap().stmts[0].dst,
-            LocalId(1)
-        );
-        assert_eq!(func.blocks.get(&BlockId(1)).unwrap().stmts.len(), 1);
-        assert_eq!(
-            func.blocks.get(&BlockId(1)).unwrap().stmts[0].dst,
-            LocalId(2)
-        );
+        let destinations = |block_id| {
+            func.blocks
+                .get(&BlockId(block_id))
+                .unwrap()
+                .stmts
+                .iter()
+                .map(|stmt| stmt.dst)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(destinations(0), [LocalId(1), LocalId(99)]);
+        assert_eq!(destinations(1), [LocalId(2), LocalId(98)]);
         assert_eq!(func.blocks.get(&BlockId(2)).unwrap().stmts.len(), 1);
     }
 

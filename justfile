@@ -7,11 +7,11 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 # Primary Human Entrypoints (the only two commands you need day-to-day)
 # ==============================================================================
 
-# Daily fast check (<1 min): core preflight + rustfmt + workspace fast tests
+# Daily static check: SSOT, surface, and hygiene preflight gates
 check *args:
     bash scripts/verify_all.sh --fast {{args}}
 
-# Full pre-merge / release gate: core preflight + fmt/clippy + all tests + Wasm budget + SSOT + Lean 4
+# Full gate: preflight, fmt/clippy, tests, wheel matrix, Wasm, SSOT, Lean, and live workflows
 verify *args:
     bash scripts/verify_all.sh --full {{args}}
 

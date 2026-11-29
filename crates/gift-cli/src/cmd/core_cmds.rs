@@ -2,11 +2,18 @@
 // @spec(SPEC-M5)
 const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 const MANIFEST_GIFT_TOML: &str = "gift.toml";
+const FILE_SRC_LIB_RS: &str = "src/lib.rs";
+const FILE_SRC_MAIN_RS: &str = "src/main.rs";
+const FILE_LIB_GIFT: &str = "lib.gift";
+const ENTRY_SRC_LIB_GIFT: &str = "src/lib.gift";
+const ATTR_NO_STD: &str = "#![no_std]";
+const ATTR_FORBID_UNSAFE: &str = "#![forbid(unsafe_code)]";
 use gift_v1_frontend::diagnostic_catalog_ssot::{
-    ERR_E_IR_LEGACY_REQUIRES_FLAG,
+    ERR_E_IR_LEGACY_REQUIRES_FLAG, ERR_E_VER_WALL2_REJECTED,
 };
 
 const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
+const ERR_E_NOSTD_STD_FORBIDDEN: &str = "E-NOSTD-STD-FORBIDDEN";
 const ERR_PREFIX_INV: &str = "E-INV-";
 const ERR_PREFIX_LEX: &str = "E-LEX-";
 const ERR_PREFIX_LIMIT: &str = "E-LIMIT-";
@@ -28,7 +35,9 @@ fn compact_patch_for_code(code: &str) -> String {
         format!("align declared types and run `giftc explain {code}`")
     } else if code.starts_with(ERR_PREFIX_LIMIT) {
         format!("fix `[limits.*]` Class 1 law in `gift.toml` and run `giftc explain {code}`")
-    } else if code.starts_with(ERR_PREFIX_VER) || code.starts_with(ERR_PREFIX_INV) || code.starts_with(ERR_PREFIX_TOT)
+    } else if code.starts_with(ERR_PREFIX_VER)
+        || code.starts_with(ERR_PREFIX_INV)
+        || code.starts_with(ERR_PREFIX_TOT)
     {
         format!("strengthen guard/invariant and run `giftc explain {code}`")
     } else {
@@ -73,12 +82,15 @@ fn validate_workspace_manifest_file(
     })?;
     let manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(&raw)
         .map_err(|err| vec![format!("{err} (`{}`)", manifest_path.display())])?;
-    manifest.limits.validate_class1_laws().map_err(|violations| {
-        violations
-            .into_iter()
-            .map(|v| format!("{v} (`{}`)", manifest_path.display()))
-            .collect::<Vec<String>>()
-    })?;
+    manifest
+        .limits
+        .validate_class1_laws()
+        .map_err(|violations| {
+            violations
+                .into_iter()
+                .map(|v| format!("{v} (`{}`)", manifest_path.display()))
+                .collect::<Vec<String>>()
+        })?;
     Ok(manifest)
 }
 
@@ -159,7 +171,10 @@ fn collect_real_llm_compact_diagnostics(
     let src = std::fs::read_to_string(file_path).map_err(|e| {
         (
             GiftExitCode::UsageOrIo,
-            format!("{ERR_E_IO_READ}: failed to read `{}`: {e}", file_path.display()),
+            format!(
+                "{ERR_E_IO_READ}: failed to read `{}`: {e}",
+                file_path.display()
+            ),
         )
     })?;
     let file_label = file_path.display().to_string();
@@ -405,10 +420,12 @@ OPTIONS:
     --fuel <N>                    Execution fuel budget (default: 100000)
     --allow-read[=<PATH>,...]     Allow filesystem read access (optional comma-separated paths)
     --allow-write[=<PATH>,...]    Allow filesystem write access (optional comma-separated paths)
+    --allow-fs[=<PATH>,...]       Allow filesystem read & write access (alias for --allow-read + --allow-write)
     --allow-net[=<HOST>,...]      Allow network access (optional comma-separated hosts)
     --allow-env[=<VAR>,...]       Allow environment variable reads (optional comma-separated keys)
     --allow-db[=<TARGET>,...]     Allow database access (optional comma-separated targets)
     --allow-run[=<CMD>,...]       Allow subprocess execution (optional comma-separated binaries)
+    --allow-console               Allow console output access (`std.console` alias)
     --allow-clock                 Allow wall-clock / monotonic time reads
     --allow-entropy               Allow cryptographic entropy reads
     --allow-all                   Allow all host capabilities (path-traversal guards remain active)";
@@ -418,6 +435,7 @@ struct RunCliArgs {
     file: PathBuf,
     fuel: u64,
     policy: gift_security::capability_policy::HostCapabilityPolicy,
+    allow_console: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -431,6 +449,7 @@ fn is_bare_value_capability_flag(flag: &str) -> bool {
         flag,
         "--allow-read"
             | "--allow-write"
+            | "--allow-fs"
             | "--allow-net"
             | "--allow-env"
             | "--allow-db"
@@ -441,10 +460,23 @@ fn is_bare_value_capability_flag(flag: &str) -> bool {
 fn is_equals_capability_flag(flag: &str) -> bool {
     flag.starts_with("--allow-read=")
         || flag.starts_with("--allow-write=")
+        || flag.starts_with("--allow-fs=")
         || flag.starts_with("--allow-net=")
         || flag.starts_with("--allow-env=")
         || flag.starts_with("--allow-db=")
         || flag.starts_with("--allow-run=")
+}
+
+fn push_capability_flag_or_alias(raw_flag: &str, out: &mut Vec<String>) {
+    if raw_flag == "--allow-fs" {
+        out.push("--allow-read".to_string());
+        out.push("--allow-write".to_string());
+    } else if let Some(val) = raw_flag.strip_prefix("--allow-fs=") {
+        out.push(format!("--allow-read={val}"));
+        out.push(format!("--allow-write={val}"));
+    } else {
+        out.push(raw_flag.to_string());
+    }
 }
 
 fn build_host_capability_policy(
@@ -460,6 +492,7 @@ fn parse_run_args(args: &[String]) -> Result<RunCliArgs, RunArgError> {
     let mut path: Option<PathBuf> = None;
     let mut fuel: u64 = DEFAULT_FUEL;
     let mut capability_flags: Vec<String> = Vec::new();
+    let mut allow_console = false;
     let mut idx = 0;
 
     while let Some(arg) = args.get(idx) {
@@ -470,25 +503,34 @@ fn parse_run_args(args: &[String]) -> Result<RunCliArgs, RunArgError> {
                         "error: `--fuel` requires an integer argument".to_string(),
                     ));
                 };
-                fuel = val
-                    .parse::<u64>()
-                    .map_err(|_| RunArgError::Usage(format!("error: invalid `--fuel` value `{val}`")))?;
+                fuel = val.parse::<u64>().map_err(|_| {
+                    RunArgError::Usage(format!("error: invalid `--fuel` value `{val}`"))
+                })?;
                 idx += 2;
             }
             s if s.starts_with("--fuel=") => {
                 let val = s.strip_prefix("--fuel=").unwrap_or("");
-                fuel = val
-                    .parse::<u64>()
-                    .map_err(|_| RunArgError::Usage(format!("error: invalid `--fuel` value `{val}`")))?;
+                fuel = val.parse::<u64>().map_err(|_| {
+                    RunArgError::Usage(format!("error: invalid `--fuel` value `{val}`"))
+                })?;
                 idx += 1;
             }
             "-h" | "--help" => return Err(RunArgError::Help),
-            "--allow-clock" | "--allow-entropy" | "--allow-all" => {
+            "--allow-console" => {
+                allow_console = true;
+                idx += 1;
+            }
+            "--allow-all" => {
+                allow_console = true;
+                capability_flags.push(arg.clone());
+                idx += 1;
+            }
+            "--allow-clock" | "--allow-entropy" => {
                 capability_flags.push(arg.clone());
                 idx += 1;
             }
             s if is_equals_capability_flag(s) => {
-                capability_flags.push(arg.clone());
+                push_capability_flag_or_alias(s, &mut capability_flags);
                 idx += 1;
             }
             s if is_bare_value_capability_flag(s) => {
@@ -500,11 +542,12 @@ fn parse_run_args(args: &[String]) -> Result<RunCliArgs, RunArgError> {
                     && (path.is_some() || has_later_positional)
                     && let Some(val) = args.get(idx + 1)
                 {
-                    capability_flags.push(format!("{s}={val}"));
+                    let combined = format!("{s}={val}");
+                    push_capability_flag_or_alias(&combined, &mut capability_flags);
                     idx += 2;
                     continue;
                 }
-                capability_flags.push(arg.clone());
+                push_capability_flag_or_alias(s, &mut capability_flags);
                 idx += 1;
             }
             s if s.starts_with('-') => {
@@ -533,7 +576,12 @@ fn parse_run_args(args: &[String]) -> Result<RunCliArgs, RunArgError> {
     let policy = build_host_capability_policy(&capability_flags)
         .map_err(|err| RunArgError::Usage(format!("error: {err}")))?;
 
-    Ok(RunCliArgs { file, fuel, policy })
+    Ok(RunCliArgs {
+        file,
+        fuel,
+        policy,
+        allow_console,
+    })
 }
 
 fn run_with_capability_policy(
@@ -577,10 +625,284 @@ fn handle_run(args: &[String]) -> ExitCode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum BuildTargetKind {
+    StdBin,
+    StdLib,
+    NoStdEmbedded,
+    NoStdWasm,
+}
+
+impl BuildTargetKind {
+    fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "std-bin" | "stdbin" | "bin" | "app" | "service" | "native" => Ok(Self::StdBin),
+            "std-lib" | "stdlib" | "lib" | "library" => Ok(Self::StdLib),
+            "embedded" | "nostd-embedded" | "no-std-embedded" | "no_std" | "nostd"
+            | "embedded-nostd" => Ok(Self::NoStdEmbedded),
+            "wasm" | "wasm32" | "nostd-wasm" | "no-std-wasm" | "wasm32-unknown-unknown" => {
+                Ok(Self::NoStdWasm)
+            }
+            other => Err(format!(
+                "error: unknown build target `{other}` (expected `std-bin`, `std-lib`, `embedded`, or `wasm`)"
+            )),
+        }
+    }
+
+    const fn is_no_std(self) -> bool {
+        matches!(self, Self::NoStdEmbedded | Self::NoStdWasm)
+    }
+
+    const fn emits_main_rs(self) -> bool {
+        matches!(self, Self::StdBin)
+    }
+}
+
+fn infer_build_target_kind(
+    manifest: Option<&gift_v1_frontend::workspace_manifest::GiftManifest>,
+    file_path: Option<&Path>,
+    src: Option<&str>,
+) -> Result<BuildTargetKind, String> {
+    if let Some(m) = manifest {
+        let mut declared_kinds = BTreeSet::new();
+        for name in &m.declared_target_profiles {
+            let kind = if name.contains("wasm") {
+                BuildTargetKind::NoStdWasm
+            } else if name.contains("embedded")
+                || m.limits
+                    .targets
+                    .get(name)
+                    .is_some_and(|limits| limits.max_heap_bytes == Some(0))
+            {
+                BuildTargetKind::NoStdEmbedded
+            } else {
+                BuildTargetKind::StdBin
+            };
+            declared_kinds.insert(kind);
+        }
+        if declared_kinds.len() > 1 {
+            return Err(format!(
+                "E-BUILD-TARGET-AMBIGUOUS: `gift.toml` declares multiple target profiles; select one with `--target`"
+            ));
+        }
+        if let Some(kind) = declared_kinds.into_iter().next() {
+            if kind == BuildTargetKind::StdBin
+                && m.package
+                    .as_ref()
+                    .and_then(|package| package.entry.as_deref())
+                    == Some(ENTRY_SRC_LIB_GIFT)
+            {
+                return Ok(BuildTargetKind::StdLib);
+            }
+            return Ok(kind);
+        }
+        if m.package.as_ref().and_then(|p| p.entry.as_deref()) == Some(ENTRY_SRC_LIB_GIFT) {
+            return Ok(BuildTargetKind::StdLib);
+        }
+    }
+    if let Some(path) = file_path
+        && path.file_name().and_then(|n| n.to_str()) == Some(FILE_LIB_GIFT)
+    {
+        let has_main = src.is_some_and(|s| s.contains("fn main(") || s.contains("decide main("));
+        if !has_main {
+            return Ok(BuildTargetKind::StdLib);
+        }
+    }
+    Ok(BuildTargetKind::StdBin)
+}
+
+fn resolve_build_target_kind(
+    explicit_target: Option<BuildTargetKind>,
+    manifest: Option<&gift_v1_frontend::workspace_manifest::GiftManifest>,
+    file_path: Option<&Path>,
+    src: Option<&str>,
+) -> Result<BuildTargetKind, String> {
+    explicit_target.map_or_else(|| infer_build_target_kind(manifest, file_path, src), Ok)
+}
+
+fn verify_nostd_rust0_clean(lib_rs: &str) -> Result<(), String> {
+    if !lib_rs.contains(ATTR_NO_STD) {
+        return Err(format!(
+            "{ERR_E_NOSTD_STD_FORBIDDEN}: `#![no_std]` attribute missing from emitted crate"
+        ));
+    }
+    for (idx, line) in lib_rs.lines().enumerate() {
+        let code = line.split("//").next().unwrap_or(line);
+        if code.contains("std::") {
+            return Err(format!(
+                "{ERR_E_NOSTD_STD_FORBIDDEN}: `#![no_std]` target forbids `std::` on line {}",
+                idx + 1
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn format_lib_rs_for_target(rust_body: &str, target_kind: BuildTargetKind) -> String {
+    let trimmed = rust_body.trim_start();
+    let mut out = String::with_capacity(rust_body.len() + 64);
+    if target_kind.is_no_std() && !trimmed.contains(ATTR_NO_STD) {
+        out.push_str(ATTR_NO_STD);
+        out.push('\n');
+    }
+    if !trimmed.starts_with(ATTR_FORBID_UNSAFE) && !trimmed.contains(ATTR_FORBID_UNSAFE) {
+        out.push_str(ATTR_FORBID_UNSAFE);
+        out.push('\n');
+    }
+    if !out.is_empty() && !trimmed.starts_with(ATTR_FORBID_UNSAFE) {
+        out.push('\n');
+    }
+    out.push_str(trimmed);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+fn verify_build_rust0_wall2(lib_rs: &str) -> Result<(), String> {
+    gift_verifier::rust0_ast_verifier::verify_rust0_source(
+        lib_rs,
+        gift_verifier::rust0_ast_verifier::Rust0Config::default(),
+    )
+    .map(|_| ())
+    .map_err(|violations| {
+        let details = violations
+            .into_iter()
+            .map(|v| format!("[{}] ({}) {}", v.code, v.context, v.detail))
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!("{ERR_E_VER_WALL2_REJECTED}: emitted Rust-0 failed Wall 2 verification: {details}")
+    })
+}
+
+fn strip_bin_section_from_cargo_toml(cargo_src: &str) -> String {
+    let mut out = String::with_capacity(cargo_src.len());
+    let mut skipping_bin = false;
+    for line in cargo_src.lines() {
+        let trimmed = line.trim();
+        if trimmed == "[[bin]]" {
+            skipping_bin = true;
+            continue;
+        }
+        if skipping_bin && trimmed.starts_with('[') {
+            skipping_bin = false;
+        }
+        if !skipping_bin {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn remove_main_rs_if_present(target_dir: &Path) -> Result<(), String> {
+    let main_path = target_dir.join(FILE_SRC_MAIN_RS);
+    if main_path.exists() {
+        std::fs::remove_file(&main_path).map_err(|e| {
+            format!(
+                "error: failed to remove disallowed `{}` for library/no_std target: {e}",
+                main_path.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn finalize_crate_for_target(
+    target_dir: &Path,
+    files: Vec<String>,
+    target_kind: BuildTargetKind,
+) -> Result<Vec<String>, String> {
+    if target_kind.emits_main_rs() {
+        return Ok(files);
+    }
+
+    remove_main_rs_if_present(target_dir)?;
+
+    let cargo_path = target_dir.join(MANIFEST_CARGO_TOML);
+    if cargo_path.is_file() {
+        let raw_cargo = std::fs::read_to_string(&cargo_path).map_err(|e| {
+            format!(
+                "[{ERR_E_IO_READ}] failed to read `{}`: {e}",
+                cargo_path.display()
+            )
+        })?;
+        let stripped = strip_bin_section_from_cargo_toml(&raw_cargo);
+        std::fs::write(&cargo_path, stripped)
+            .map_err(|e| format!("error: failed to write `{}`: {e}", cargo_path.display()))?;
+    }
+
+    let lib_path = target_dir.join(FILE_SRC_LIB_RS);
+    if target_kind.is_no_std() && lib_path.is_file() {
+        let raw_lib = std::fs::read_to_string(&lib_path).map_err(|e| {
+            format!(
+                "[{ERR_E_IO_READ}] failed to read `{}`: {e}",
+                lib_path.display()
+            )
+        })?;
+        let updated_lib = format_lib_rs_for_target(&raw_lib, target_kind);
+        verify_nostd_rust0_clean(&updated_lib)?;
+        verify_build_rust0_wall2(&updated_lib)?;
+        std::fs::write(&lib_path, updated_lib)
+            .map_err(|e| format!("error: failed to write `{}`: {e}", lib_path.display()))?;
+    }
+
+    let main_suffix_unix = FILE_SRC_MAIN_RS;
+    let main_suffix_win = "src\\main.rs";
+    Ok(files
+        .into_iter()
+        .filter(|p| !p.ends_with(main_suffix_unix) && !p.ends_with(main_suffix_win))
+        .collect())
+}
+
+fn build_single_file_for_target(
+    file_path: &Path,
+    target_dir: &Path,
+    target_kind: BuildTargetKind,
+) -> Result<Vec<String>, String> {
+    if target_kind == BuildTargetKind::StdBin {
+        return cmd_build(file_path, target_dir);
+    }
+
+    let src = gift_cli::read_file_to_string_bounded(file_path, gift_cli::MAX_FILE_BYTES as u64)?;
+    match gift_cli::detect_surface(&src) {
+        gift_cli::Surface::Legacy => Err(format!(
+            "[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; migrate to the P-1/v2.4 surface"
+        )),
+        gift_cli::Surface::V24 => {
+            let files = cmd_build(file_path, target_dir)?;
+            finalize_crate_for_target(target_dir, files, target_kind)
+        }
+        gift_cli::Surface::Unified => {
+            let profile = match target_kind {
+                BuildTargetKind::StdBin | BuildTargetKind::StdLib => {
+                    gift_v1_frontend::three_zone_rust0::TargetProfile::Native
+                }
+                BuildTargetKind::NoStdEmbedded => {
+                    gift_v1_frontend::three_zone_rust0::TargetProfile::EmbeddedNoStd
+                }
+                BuildTargetKind::NoStdWasm => {
+                    gift_v1_frontend::three_zone_rust0::TargetProfile::Wasm32
+                }
+            };
+            let entrypoint_override = (target_kind == BuildTargetKind::StdLib)
+                .then_some(gift_v1_frontend::three_zone_rust0::EntrypointDescriptor::LibraryOnly);
+            gift_cli::cmd_build_unified_with_options(
+                file_path,
+                target_dir,
+                gift_v1_frontend::three_zone_rust0::ProjectionTopology::SingleCrateMultiMod,
+                profile,
+                entrypoint_override,
+            )
+        }
+    }
+}
+
 fn handle_build(args: &[String]) -> ExitCode {
     let mut path: Option<PathBuf> = None;
     let mut workspace_manifest: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
+    let mut explicit_target: Option<BuildTargetKind> = None;
     let mut idx = 0;
 
     while let Some(arg) = args.get(idx) {
@@ -601,9 +923,36 @@ fn handle_build(args: &[String]) -> ExitCode {
                 out_dir = Some(PathBuf::from(dir));
                 idx += 2;
             }
+            "--target" => {
+                let Some(raw) = args.get(idx + 1) else {
+                    write_stderr_line(
+                        "error: `--target` requires one of `std-bin`, `std-lib`, `embedded`, `wasm`",
+                    );
+                    return GiftExitCode::UsageOrIo.to_exit_code();
+                };
+                match BuildTargetKind::parse(raw) {
+                    Ok(kind) => explicit_target = Some(kind),
+                    Err(msg) => {
+                        write_stderr_line(&msg);
+                        return GiftExitCode::UsageOrIo.to_exit_code();
+                    }
+                }
+                idx += 2;
+            }
+            s if s.starts_with("--target=") => {
+                let raw = s.strip_prefix("--target=").unwrap_or("");
+                match BuildTargetKind::parse(raw) {
+                    Ok(kind) => explicit_target = Some(kind),
+                    Err(msg) => {
+                        write_stderr_line(&msg);
+                        return GiftExitCode::UsageOrIo.to_exit_code();
+                    }
+                }
+                idx += 1;
+            }
             "-h" | "--help" => {
                 return match write_stdout_line(
-                    "USAGE: giftc build <file.gift> [--out <dir> | -o <dir>]",
+                    "USAGE: giftc build <file.gift> [--out <dir> | -o <dir>] [--target <std-bin|std-lib|embedded|wasm>]",
                 ) {
                     Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
@@ -625,12 +974,25 @@ fn handle_build(args: &[String]) -> ExitCode {
     }
 
     let target_dir = out_dir.unwrap_or_else(|| PathBuf::from("gift_out"));
-    if let Some(manifest) = workspace_manifest {
-        if let Err(manifest_errs) = validate_workspace_manifest_file(&manifest) {
-            write_stderr_line(&manifest_errs.join("\n"));
-            return GiftExitCode::Failure.to_exit_code();
-        }
-        return match cmd_build_workspace(&manifest, &target_dir) {
+    if let Some(manifest_path) = workspace_manifest {
+        let manifest = match validate_workspace_manifest_file(&manifest_path) {
+            Ok(m) => m,
+            Err(manifest_errs) => {
+                write_stderr_line(&manifest_errs.join("\n"));
+                return GiftExitCode::Failure.to_exit_code();
+            }
+        };
+        let target_kind =
+            match resolve_build_target_kind(explicit_target, Some(&manifest), None, None) {
+                Ok(kind) => kind,
+                Err(error) => {
+                    write_stderr_line(&error);
+                    return GiftExitCode::Failure.to_exit_code();
+                }
+            };
+        let built = cmd_build_workspace(&manifest_path, &target_dir)
+            .and_then(|files| finalize_crate_for_target(&target_dir, files, target_kind));
+        return match built {
             Ok(files) => {
                 for f in files {
                     if let Err(code) = write_stdout_line(&f) {
@@ -650,12 +1012,29 @@ fn handle_build(args: &[String]) -> ExitCode {
         return GiftExitCode::UsageOrIo.to_exit_code();
     };
 
-    if let Err(manifest_errs) = validate_nearest_workspace_manifest(&file_path) {
-        write_stderr_line(&manifest_errs.join("\n"));
-        return GiftExitCode::Failure.to_exit_code();
-    }
+    let manifest_opt = match validate_nearest_workspace_manifest(&file_path) {
+        Ok(m) => m,
+        Err(manifest_errs) => {
+            write_stderr_line(&manifest_errs.join("\n"));
+            return GiftExitCode::Failure.to_exit_code();
+        }
+    };
 
-    let build_res = cmd_build(&file_path, &target_dir);
+    let src_opt = std::fs::read_to_string(&file_path).ok();
+    let target_kind = match resolve_build_target_kind(
+        explicit_target,
+        manifest_opt.as_ref(),
+        Some(&file_path),
+        src_opt.as_deref(),
+    ) {
+        Ok(kind) => kind,
+        Err(error) => {
+            write_stderr_line(&error);
+            return GiftExitCode::Failure.to_exit_code();
+        }
+    };
+
+    let build_res = build_single_file_for_target(&file_path, &target_dir, target_kind);
     match build_res {
         Ok(files) => {
             for f in files {
@@ -682,7 +1061,9 @@ fn handle_verify(args: &[String]) -> ExitCode {
         }
         [arg] if !arg.starts_with('-') => arg,
         _ => {
-            write_stderr_line("error: `giftc verify` expects exactly one <proof.gfc1.json> argument");
+            write_stderr_line(
+                "error: `giftc verify` expects exactly one <proof.gfc1.json> argument",
+            );
             return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
@@ -963,9 +1344,8 @@ fn collect_gift_paths_recursive(dir: &Path, out: &mut BTreeSet<PathBuf>) -> Resu
         .map_err(|e| format!("error: failed to read directory `{}`: {e}", dir.display()))?;
     let mut child_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for entry in entries {
-        let entry = entry.map_err(|e| {
-            format!("error: failed to read entry in `{}`: {e}", dir.display())
-        })?;
+        let entry = entry
+            .map_err(|e| format!("error: failed to read entry in `{}`: {e}", dir.display()))?;
         child_paths.insert(entry.path());
     }
     for path in child_paths {
@@ -1042,8 +1422,8 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
         }
     }
 
-    let files = collect_gift_source_files(&parsed.inputs)
-        .map_err(|e| (GiftExitCode::Failure as u8, e))?;
+    let files =
+        collect_gift_source_files(&parsed.inputs).map_err(|e| (GiftExitCode::Failure as u8, e))?;
     let crate_name = parsed
         .out_dir
         .as_ref()
@@ -1052,14 +1432,12 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
         .map(|s| sanitize_identifier(s, "gift_workspace"))
         .unwrap_or_else(|| "gift_workspace".to_string());
 
-    let compiled = gift_v1_frontend::spine_workspace_compiler::compile_workspace_spine(
-        &crate_name,
-        &files,
-    )
-    .map_err(|diags| {
-        let rendered: Vec<String> = diags.iter().map(|d| d.render_human()).collect();
-        (GiftExitCode::Failure as u8, rendered.join("\n"))
-    })?;
+    let compiled =
+        gift_v1_frontend::spine_workspace_compiler::compile_workspace_spine(&crate_name, &files)
+            .map_err(|diags| {
+                let rendered: Vec<String> = diags.iter().map(|d| d.render_human()).collect();
+                (GiftExitCode::Failure as u8, rendered.join("\n"))
+            })?;
 
     match parsed.mode.as_str() {
         "check" => {
@@ -1157,18 +1535,18 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
 /// in IR/spine pipelines (`E-IR-LEGACY-REQUIRES-FLAG`).
 pub fn guard_legacy_ir_mode(src: &str, allow_legacy_ir: bool) -> Result<(), String> {
     if gift_cli::detect_surface(src) == gift_cli::Surface::Legacy && !allow_legacy_ir {
-        return Err(
-            format!("{ERR_E_IR_LEGACY_REQUIRES_FLAG}: legacy IR compatibility mode requires explicit `--allow-legacy-ir` flag; migrate to canonical P-1 syntax via `giftc migrate`"),
-        );
+        return Err(format!(
+            "{ERR_E_IR_LEGACY_REQUIRES_FLAG}: legacy IR compatibility mode requires explicit `--allow-legacy-ir` flag; migrate to canonical P-1 syntax via `giftc migrate`"
+        ));
     }
     Ok(())
 }
 
-/// Runs the unified P-1 Single-Spine end-to-end pipeline (Stages 1 through 6)
+/// Checks and emits Rust-0 through the unified P-1 Single-Spine pipeline
 /// on a P-1 `.gift` source string and returns a deterministic JSON report.
 pub fn cmd_p1_pipeline_check(source: &str) -> Result<String, String> {
     guard_legacy_ir_mode(source, false)?;
-    let report = gift_v1_frontend::spine_driver::spine_p1_run_source("p1_cli_pipeline", source)
+    let (report, _) = gift_v1_frontend::spine_driver::spine_p1_build_source("p1_cli_pipeline", source)
         .map_err(|errs| errs.join("\n"))?;
     let payload = serde_json::json!({
         "ok": true,
@@ -1248,19 +1626,14 @@ fn settle(o: Order) -> Int {
             "unexpected pipeline error: {pipeline_err}"
         );
 
-        let dir = std::env::temp_dir().join(format!(
-            "gift_cli_legacy_ir_guard_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("gift_cli_legacy_ir_guard_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp dir");
         let legacy_file = dir.join("legacy.gift");
         std::fs::write(&legacy_file, legacy_src).expect("write legacy.gift");
         let lp = legacy_file.to_string_lossy().to_string();
-        assert_eq!(
-            handle_spine(&["check".to_string(), lp]),
-            ExitCode::FAILURE
-        );
+        assert_eq!(handle_spine(&["check".to_string(), lp]), ExitCode::FAILURE);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1290,7 +1663,8 @@ ring_cap = 30
         let errs = validate_nearest_workspace_manifest(&gift_file)
             .expect_err("invalid ring_cap must violate Class 1 laws");
         assert!(
-            errs.iter().any(|e| e.contains(ERR_E_LIMIT_CLASS1_VIOLATION)),
+            errs.iter()
+                .any(|e| e.contains(ERR_E_LIMIT_CLASS1_VIOLATION)),
             "expected {ERR_E_LIMIT_CLASS1_VIOLATION}, got: {errs:?}"
         );
         let gp = gift_file.to_string_lossy().to_string();
@@ -1312,8 +1686,8 @@ ring_cap = 128
 
     #[test]
     fn run_args_default_policy_is_deny_all_and_backward_compatible() {
-        let parsed = parse_run_args(&["app.gift".to_string()])
-            .expect("default giftc run <file> must parse");
+        let parsed =
+            parse_run_args(&["app.gift".to_string()]).expect("default giftc run <file> must parse");
         assert_eq!(parsed.file, PathBuf::from("app.gift"));
         assert_eq!(parsed.fuel, DEFAULT_FUEL);
         assert_eq!(
@@ -1325,10 +1699,8 @@ ring_cap = 128
         assert!(parsed.policy.check_clock().is_err());
         assert!(parsed.policy.check_entropy().is_err());
 
-        let dir = std::env::temp_dir().join(format!(
-            "gift_cli_run_default_cap_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("gift_cli_run_default_cap_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp dir");
         let gift_file = dir.join("main.gift");
@@ -1412,28 +1784,31 @@ ring_cap = 128
 
     #[test]
     fn run_with_capability_policy_enforces_cli_allow_flags_end_to_end() {
-        use gift_security::capability_policy::{
-            ERR_E_SEC_CAPABILITY_DENIED, HostCapabilityPolicy,
-        };
+        use gift_security::capability_policy::{ERR_E_SEC_CAPABILITY_DENIED, HostCapabilityPolicy};
 
-        let tmp = std::env::temp_dir().join(format!(
-            "gift_core_cmds_cap_test_{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("gift_core_cmds_cap_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).expect("create temp dir");
 
         let net_file = tmp.join("net_app.gift");
-        std::fs::write(&net_file, "bind std.net
+        std::fs::write(
+            &net_file,
+            "bind std.net
 fn main() -> Int {
   99
 }
-")
-            .expect("write net_app.gift");
+",
+        )
+        .expect("write net_app.gift");
 
-        let denied = run_with_capability_policy(&net_file, DEFAULT_FUEL, &HostCapabilityPolicy::deny_all())
-            .expect_err("default deny_all() must block std.net");
-        assert!(denied.contains(ERR_E_SEC_CAPABILITY_DENIED), "got: {denied}");
+        let denied =
+            run_with_capability_policy(&net_file, DEFAULT_FUEL, &HostCapabilityPolicy::deny_all())
+                .expect_err("default deny_all() must block std.net");
+        assert!(
+            denied.contains(ERR_E_SEC_CAPABILITY_DENIED),
+            "got: {denied}"
+        );
 
         let parsed = parse_run_args(&[
             net_file.display().to_string(),
@@ -1445,5 +1820,194 @@ fn main() -> Int {
         assert_eq!(val, 99);
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn run_args_accepts_allow_fs_and_allow_console_aliases() {
+        use gift_security::capability_policy::{
+            CapabilityScope, ERR_E_SEC_INVALID_CAPABILITY_FLAG,
+        };
+
+        let bare_fs = parse_run_args(&[
+            "app.gift".to_string(),
+            "--allow-fs".to_string(),
+            "--allow-console".to_string(),
+        ])
+        .expect("bare --allow-fs and --allow-console must parse cleanly");
+        assert_eq!(bare_fs.policy.read, CapabilityScope::AllowAll);
+        assert_eq!(bare_fs.policy.write, CapabilityScope::AllowAll);
+        assert!(bare_fs.allow_console);
+
+        let scoped_fs = parse_run_args(&[
+            "app.gift".to_string(),
+            "--allow-fs=/tmp,/var/data".to_string(),
+            "--allow-console".to_string(),
+        ])
+        .expect("scoped --allow-fs=... must parse cleanly");
+        assert!(scoped_fs.policy.check_read("/tmp/a.txt").is_ok());
+        assert!(scoped_fs.policy.check_write("/var/data/b.txt").is_ok());
+        assert!(scoped_fs.policy.check_read("/etc/passwd").is_err());
+        assert!(scoped_fs.policy.check_write("/etc/passwd").is_err());
+        assert!(scoped_fs.allow_console);
+
+        let positional_fs = parse_run_args(&[
+            "--allow-fs".to_string(),
+            "/sandbox".to_string(),
+            "app.gift".to_string(),
+        ])
+        .expect("positional --allow-fs <path> before file must parse");
+        assert!(positional_fs.policy.check_read("/sandbox/in.json").is_ok());
+        assert!(
+            positional_fs
+                .policy
+                .check_write("/sandbox/out.json")
+                .is_ok()
+        );
+        assert!(positional_fs.policy.check_read("/etc/passwd").is_err());
+
+        let traversal =
+            parse_run_args(&["app.gift".to_string(), "--allow-fs=../escape".to_string()])
+                .expect_err("path traversal in --allow-fs must fail closed");
+        match traversal {
+            RunArgError::Usage(msg) => assert!(
+                msg.contains(ERR_E_SEC_INVALID_CAPABILITY_FLAG),
+                "expected {ERR_E_SEC_INVALID_CAPABILITY_FLAG}, got: {msg}"
+            ),
+            RunArgError::Help => panic!("unexpected Help error"),
+        }
+    }
+
+    #[test]
+    fn build_target_kind_emits_nostd_without_main_rs_for_embedded_and_wasm() {
+        let tmp =
+            std::env::temp_dir().join(format!("gift_cli_build_target_kind_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("create temp dir");
+
+        let lib_gift = tmp.join("lib.gift");
+        std::fs::write(
+            &lib_gift,
+            "unit PwmUs\n\nfn clamp_pwm(x: Int) -> Int {\n  when x < 1000 {\n    1000\n  } else when x > 2000 {\n    2000\n  } else {\n    x\n  }\n}\n",
+        )
+        .expect("write lib.gift");
+
+        for (target_flag, expected_kind) in [
+            ("embedded", BuildTargetKind::NoStdEmbedded),
+            ("wasm", BuildTargetKind::NoStdWasm),
+        ] {
+            assert_eq!(
+                BuildTargetKind::parse(target_flag).expect("parse target"),
+                expected_kind
+            );
+            let out_dir = tmp.join(format!("out_{target_flag}"));
+            let exit = handle_build(&[
+                lib_gift.display().to_string(),
+                "--out".to_string(),
+                out_dir.display().to_string(),
+                "--target".to_string(),
+                target_flag.to_string(),
+            ]);
+            assert_eq!(exit, ExitCode::SUCCESS);
+
+            let lib_rs = std::fs::read_to_string(out_dir.join(FILE_SRC_LIB_RS))
+                .expect("src/lib.rs must be emitted");
+            assert!(
+                lib_rs.starts_with(ATTR_NO_STD),
+                "{target_flag} must start with `#![no_std]`, got:\n{lib_rs}"
+            );
+            assert!(
+                !lib_rs.contains("std::"),
+                "{target_flag} must not contain `std::`, got:\n{lib_rs}"
+            );
+            assert!(
+                !out_dir.join(FILE_SRC_MAIN_RS).exists(),
+                "{target_flag} must NOT emit src/main.rs"
+            );
+            let cargo_toml = std::fs::read_to_string(out_dir.join(MANIFEST_CARGO_TOML))
+                .expect("Cargo.toml must be emitted");
+            assert!(
+                !cargo_toml.contains("[[bin]]"),
+                "{target_flag} Cargo.toml must not declare [[bin]]"
+            );
+        }
+
+        let std_lib_out = tmp.join("out_std_lib");
+        assert_eq!(
+            handle_build(&[
+                lib_gift.display().to_string(),
+                "--out".to_string(),
+                std_lib_out.display().to_string(),
+            ]),
+            ExitCode::SUCCESS
+        );
+        assert!(std_lib_out.join(FILE_SRC_LIB_RS).is_file());
+        assert!(!std_lib_out.join(FILE_SRC_MAIN_RS).exists());
+
+        let app_gift = tmp.join("main.gift");
+        std::fs::write(&app_gift, "fn main() -> Int {\n  42\n}\n").expect("write main.gift");
+        let std_bin_out = tmp.join("out_std_bin");
+        assert_eq!(
+            handle_build(&[
+                app_gift.display().to_string(),
+                "--out".to_string(),
+                std_bin_out.display().to_string(),
+            ]),
+            ExitCode::SUCCESS
+        );
+        assert!(std_bin_out.join(FILE_SRC_LIB_RS).is_file());
+        assert!(std_bin_out.join(FILE_SRC_MAIN_RS).is_file());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn build_target_inference_uses_explicit_profiles_not_merged_defaults() {
+        let app_manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nentry = \"src/main.gift\"\n\n[limits.targets.server]\nptr_bytes = 8\nthread_stack_bytes = 2097152\n",
+        )
+        .expect("valid server profile");
+        assert!(app_manifest.limits.targets.contains_key("embedded_ptr4"));
+        assert_eq!(
+            infer_build_target_kind(Some(&app_manifest), None, None),
+            Ok(BuildTargetKind::StdBin)
+        );
+
+        let lib_manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(
+            "[package]\nname = \"lib\"\nversion = \"0.1.0\"\nentry = \"src/lib.gift\"\n\n[limits.targets.server]\nptr_bytes = 8\nthread_stack_bytes = 2097152\n",
+        )
+        .expect("valid library profile");
+        assert_eq!(
+            infer_build_target_kind(Some(&lib_manifest), None, None),
+            Ok(BuildTargetKind::StdLib)
+        );
+
+        let embedded_manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(
+            "[package]\nname = \"embedded\"\nversion = \"0.1.0\"\nentry = \"src/main.gift\"\n\n[limits.targets.embedded]\nptr_bytes = 4\nthread_stack_bytes = 4096\nmax_heap_bytes = 0\n",
+        )
+        .expect("valid embedded profile");
+        assert_eq!(
+            infer_build_target_kind(Some(&embedded_manifest), None, None),
+            Ok(BuildTargetKind::NoStdEmbedded)
+        );
+
+        let wasm_manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(
+            "[package]\nname = \"wasm\"\nversion = \"0.1.0\"\nentry = \"src/main.gift\"\n\n[limits.targets.wasm32]\nptr_bytes = 4\nthread_stack_bytes = 1048576\nmax_heap_bytes = 67108864\n",
+        )
+        .expect("valid Wasm profile");
+        assert_eq!(
+            infer_build_target_kind(Some(&wasm_manifest), None, None),
+            Ok(BuildTargetKind::NoStdWasm)
+        );
+    }
+
+    #[test]
+    fn build_target_inference_rejects_conflicting_explicit_profiles() {
+        let manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(
+            "[package]\nname = \"multi\"\nversion = \"0.1.0\"\nentry = \"src/main.gift\"\n\n[limits.targets.server]\nptr_bytes = 8\nthread_stack_bytes = 2097152\n\n[limits.targets.embedded]\nptr_bytes = 4\nthread_stack_bytes = 4096\nmax_heap_bytes = 0\n",
+        )
+        .expect("valid multi-profile manifest");
+        let error = infer_build_target_kind(Some(&manifest), None, None)
+            .expect_err("native and no-std profiles require an explicit target selection");
+        assert!(error.starts_with("E-BUILD-TARGET-AMBIGUOUS:"));
     }
 }

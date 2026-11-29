@@ -22,8 +22,11 @@
 //! - AI `Untrusted<AgentProposal>` taint isolation and mandatory HITL policy gate (`VerifiedAction`).
 
 pub mod capability_policy;
+pub mod hkdf_hmac_rfc5869;
+pub mod http_sig_rfc9421;
 pub mod merkle_slsa;
 pub mod standards_rfc;
+pub mod unicode_standards;
 #[cfg(feature = "sota-wheels")]
 pub mod wheel_bridges;
 

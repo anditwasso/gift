@@ -44,18 +44,7 @@ impl<'a> VmLowerer<'a> {
                 self.builder.emit(VmOp::CheckedMod);
                 Ok(())
             }
-            BinOp::And => {
-                self.lower_expr(lhs)?;
-                self.lower_expr(rhs)?;
-                self.builder.emit(VmOp::BoolAnd);
-                Ok(())
-            }
-            BinOp::Or => {
-                self.lower_expr(lhs)?;
-                self.lower_expr(rhs)?;
-                self.builder.emit(VmOp::BoolOr);
-                Ok(())
-            }
+            BinOp::And | BinOp::Or => self.lower_short_circuit(op, lhs, rhs).map(|_| ()),
             BinOp::Eq => {
                 self.lower_expr(lhs)?;
                 self.lower_expr(rhs)?;
@@ -116,6 +105,43 @@ impl<'a> VmLowerer<'a> {
         }
     }
 
+    /// Evaluates the right operand only when the left operand cannot determine the result.
+    fn lower_short_circuit(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Result<bool, String> {
+        if !self.lower_expr_checked(lhs)? {
+            return Ok(false);
+        }
+        let jump_false = self.builder.emit(VmOp::JumpIfFalse(0));
+        if op == BinOp::And {
+            let rhs_falls = self.lower_expr_checked(rhs)?;
+            if rhs_falls {
+                self.builder.emit(VmOp::PushBool(true));
+                self.builder.emit(VmOp::BoolAnd);
+            }
+            let jump_end = rhs_falls.then(|| self.builder.emit(VmOp::Jump(0)));
+            let false_pc = self.builder.current_pc();
+            self.builder.patch_jump(jump_false, false_pc);
+            self.builder.emit(VmOp::PushBool(false));
+            let end_pc = self.builder.current_pc();
+            if let Some(jump) = jump_end {
+                self.builder.patch_jump(jump, end_pc);
+            }
+        } else {
+            self.builder.emit(VmOp::PushBool(true));
+            let jump_end = self.builder.emit(VmOp::Jump(0));
+            let rhs_pc = self.builder.current_pc();
+            self.builder.patch_jump(jump_false, rhs_pc);
+            if self.lower_expr_checked(rhs)? {
+                self.builder.emit(VmOp::PushBool(false));
+                self.builder.emit(VmOp::BoolOr);
+            }
+            let end_pc = self.builder.current_pc();
+            self.builder.patch_jump(jump_end, end_pc);
+        }
+        self.last_expr_collection = None;
+        // One branch always supplies the short-circuit Boolean, even if rhs returns.
+        Ok(true)
+    }
+
     pub(super) fn lower_expr(&mut self, expr: &Expr) -> Result<(), String> {
         let _ = self.lower_expr_checked(expr)?;
         Ok(())
@@ -174,6 +200,9 @@ impl<'a> VmLowerer<'a> {
                 Ok(true)
             }
             Expr::BinOp { op, lhs, rhs } => {
+                if matches!(op, BinOp::And | BinOp::Or) {
+                    return self.lower_short_circuit(*op, lhs, rhs);
+                }
                 self.lower_binop(*op, lhs, rhs)?;
                 Ok(true)
             }

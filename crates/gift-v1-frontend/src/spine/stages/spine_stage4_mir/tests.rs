@@ -12,6 +12,137 @@ const ERR_E_MIR_OVERFLOW: &str = "E-MIR-OVERFLOW";
 const ERR_E_MIR_ZONE_A_HEAP_ALLOC: &str = "E-MIR-ZONE-A-HEAP-ALLOC";
 
 #[test]
+fn mir_preserves_calls_effects_and_their_argument_dependencies() {
+    let mut program =
+        parse("fn sample(value: Int) -> Int { value }").expect("function should parse");
+    let function = &mut program.functions[0];
+    function.body.tail = Some(Box::new(crate::Expr::FieldAccess {
+        target: Box::new(crate::Expr::RecordLit {
+            type_name: "Envelope".to_owned(),
+            fields: vec![
+                (
+                    "value".to_owned(),
+                    crate::Expr::Call {
+                        name: "transform".to_owned(),
+                        args: vec![crate::Expr::Var("value".to_owned())],
+                    },
+                ),
+                (
+                    "audit".to_owned(),
+                    crate::Expr::Perform {
+                        effect_name: "Audit".to_owned(),
+                        op: "write".to_owned(),
+                        args: vec![crate::Expr::Var("value".to_owned())],
+                    },
+                ),
+            ],
+        }),
+        field: "value".to_owned(),
+    }));
+    let mut mir = lower_fn_to_mir(function, &BTreeMap::new());
+    run_worklist_sccp_and_dce(&mut mir).expect("SCCP should preserve observable operations");
+    optimize_mir(&mut mir).expect("fixed-point optimization should succeed");
+    let block = &mir.blocks[&mir.entry];
+    assert_eq!(block.stmts.len(), 4);
+    let call = &block.stmts[0];
+    assert_eq!(
+        call.rhs,
+        Rvalue::Call {
+            callee: "transform".to_owned(),
+            args: vec![Operand::Local(LocalId(0))],
+        }
+    );
+    let effect = &block.stmts[1];
+    assert_eq!(
+        effect.rhs,
+        Rvalue::Perform {
+            effect: "Audit".to_owned(),
+            operation: "write".to_owned(),
+            args: vec![Operand::Local(LocalId(0))],
+        }
+    );
+    let construct = &block.stmts[2];
+    assert_eq!(
+        construct.rhs,
+        Rvalue::Construct {
+            type_name: "Envelope".to_owned(),
+            fields: vec![
+                ("value".to_owned(), Operand::Local(call.dst)),
+                ("audit".to_owned(), Operand::Local(effect.dst)),
+            ],
+        }
+    );
+    assert_eq!(
+        block.stmts[3].rhs,
+        Rvalue::Project {
+            target: Operand::Local(construct.dst),
+            field: "value".to_owned(),
+        }
+    );
+    assert_eq!(
+        block.term,
+        Terminator::Return(Operand::Local(block.stmts[3].dst))
+    );
+}
+
+#[test]
+fn mir_retains_unused_call_and_effect_but_removes_unused_pure_projection() {
+    use crate::mir_ssa_optimizer::{BasicBlock, MirStmt};
+    let entry = BlockId(0);
+    let mut mir = MirFunction {
+        name: "observe".to_owned(),
+        entry,
+        blocks: BTreeMap::from([(
+            entry,
+            BasicBlock {
+                id: entry,
+                stmts: vec![
+                    MirStmt {
+                        dst: LocalId(1),
+                        rhs: Rvalue::Binary(
+                            MirBinOp::Add,
+                            Operand::Local(LocalId(0)),
+                            Operand::ConstInt(1),
+                        ),
+                    },
+                    MirStmt {
+                        dst: LocalId(2),
+                        rhs: Rvalue::Call {
+                            callee: "external".to_owned(),
+                            args: vec![Operand::Local(LocalId(1))],
+                        },
+                    },
+                    MirStmt {
+                        dst: LocalId(3),
+                        rhs: Rvalue::Perform {
+                            effect: "Log".to_owned(),
+                            operation: "write".to_owned(),
+                            args: vec![Operand::Local(LocalId(2))],
+                        },
+                    },
+                    MirStmt {
+                        dst: LocalId(4),
+                        rhs: Rvalue::Project {
+                            target: Operand::Local(LocalId(0)),
+                            field: "unused".to_owned(),
+                        },
+                    },
+                ],
+                term: Terminator::Return(Operand::ConstInt(0)),
+            },
+        )]),
+    };
+    run_worklist_sccp_and_dce(&mut mir).expect("SCCP should preserve effect dependencies");
+    optimize_mir(&mut mir).expect("optimizer should preserve effect dependencies");
+    let statements = &mir.blocks[&entry].stmts;
+    assert_eq!(statements.len(), 3);
+    assert_eq!(
+        statements.iter().map(|stmt| stmt.dst).collect::<Vec<_>>(),
+        vec![LocalId(1), LocalId(2), LocalId(3)]
+    );
+}
+
+#[test]
 fn test_stage4_constant_folding_and_dce() {
     let src = r#"
         fn compute() -> Int {

@@ -1,14 +1,14 @@
 {
   "schema": "gift.ssot-sync-lock/1",
   "total_specs": 17,
-  "total_lean_modules": 70,
-  "total_theorems": 1503,
+  "total_lean_modules": 71,
+  "total_theorems": 1546,
   "total_crates": 11,
   "total_gates": 16,
-  "total_adrs": 19,
+  "total_adrs": 20,
   "total_svgs": 24,
   "total_archive_docs": 1,
-  "host_lean_available": false,
+  "host_lean_available": true,
   "specs": {
     "SPEC-CONST-00": {
       "spec_file": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
@@ -34,7 +34,7 @@
         "crates/gift-v1-frontend/src/spine/stages/spine_driver/surface_checks.rs",
         "crates/gift-v1-frontend/src/spine/stages/spine_driver/tests.rs"
       ],
-      "rust_blake3": "b628404a2b57f4704bbd707023bdb9842f9f0ddf9c4d8533bf4ec7356fe1b8da",
+      "rust_blake3": "b3b898e0f1f29e06c17284b544813b84152638818a19387a0bf51fa085c26e1c",
       "theorem_count": 167,
       "sync_state": "IN_SYNC"
     },
@@ -66,7 +66,7 @@
       "rust_files": [
         "crates/gift-cli/src/lib.rs"
       ],
-      "rust_blake3": "d10901457884a2e48bb50c82ab531e367370e21fe94834947441c493ff7ab43a",
+      "rust_blake3": "86245c6661d0ac446fe2091713f5be95b88df2674b9bb982281ec5a3e79546be",
       "theorem_count": 15,
       "sync_state": "IN_SYNC"
     },
@@ -82,7 +82,7 @@
       "rust_files": [
         "crates/gift-cli/src/ssot/ssot_sync.rs"
       ],
-      "rust_blake3": "199c160f94072b9909fe59d4ee363d700ba6d31ed4d0d4351129b55168cca8f5",
+      "rust_blake3": "729ae864182e67609ca6b4bc3564a11dc2f3997767359991c3eae7b965acc505",
       "theorem_count": 9,
       "sync_state": "IN_SYNC"
     },
@@ -99,7 +99,7 @@
       "rust_files": [
         "crates/gift-cli/src/ssot/ssot_sync.rs"
       ],
-      "rust_blake3": "199c160f94072b9909fe59d4ee363d700ba6d31ed4d0d4351129b55168cca8f5",
+      "rust_blake3": "729ae864182e67609ca6b4bc3564a11dc2f3997767359991c3eae7b965acc505",
       "theorem_count": 91,
       "sync_state": "IN_SYNC"
     },
@@ -149,7 +149,7 @@
         "crates/gift-v1-frontend/src/fuzzers/harness/adversarial_lexer_parser_fuzzer.rs",
         "crates/gift-v1-frontend/src/tests_internal/lib_unit_tests.rs"
       ],
-      "rust_blake3": "bb7a4e2c0fad9096a291cd9ce78ce08fb9b6a386c9211265cb4a950eef6b6c7b",
+      "rust_blake3": "0b332b73183959e0c753757d9148b1b5dfcb6ae0f0cfc12d32ed7d32ea6b5af7",
       "theorem_count": 138,
       "sync_state": "IN_SYNC"
     },
@@ -157,7 +157,7 @@
       "spec_file": "docs/spec/M2_SYNTAX_CST_FMT.md",
       "status": "frozen",
       "cell": "I1,I5->O1,O4/Safety+Pareto",
-      "spec_blake3": "79b1e8b6559f66ee57a6594dd37e729b66a8240c4485ce6fbee736965e5712f3",
+      "spec_blake3": "43006919748c3aad5054857bd1fd176274f86940d5dc7412a57200deb5eb05f3",
       "lean_files": [
         "proofs/lean4/Gift/Core/Gift01_CoreSoundness.lean",
         "proofs/lean4/Gift/Core/Gift16_ErgonomicsAndLanguagePitfallFixes.lean",
@@ -229,7 +229,7 @@
         "crates/gift-v1-frontend/src/tests_internal/self_host_crucible_tests.rs",
         "crates/gift-v1-frontend/tests/wave20_21_ergonomics_e2e.rs"
       ],
-      "rust_blake3": "7ef49946bd9ba730e3ca55bba57949b4d786cf4fd01da04693a5dd10e83c5791",
+      "rust_blake3": "1e1a55c6cbc1a479d5e7fb023d47f7fef771620c549fc9a8f691e033cf36544f",
       "theorem_count": 298,
       "sync_state": "IN_SYNC"
     },
@@ -237,7 +237,7 @@
       "spec_file": "docs/spec/M3_SCOPE_MODULE_EDITION.md",
       "status": "frozen",
       "cell": "I1,I5->O1,O3/Safety+Pareto",
-      "spec_blake3": "ed176d9e9028fea943993e513a3c261b531b706af9c15ebe9515cd778d1c23a5",
+      "spec_blake3": "e6f54b1166fab889dd54ac78b2127bf2bdfd72418e212738e97d59033327c0a6",
       "lean_files": [
         "proofs/lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean",
         "proofs/lean4/Gift/Core/Gift11_CoherenceOrphanRuleAndWire.lean",
@@ -252,6 +252,7 @@
       "rust_files": [
         "crates/gift-ops/src/pkg_resolver/lockfile.rs",
         "crates/gift-ops/src/pkg_resolver/mod.rs",
+        "crates/gift-ops/src/pkg_resolver/pubgrub_bridge.rs",
         "crates/gift-ops/src/pkg_resolver/resolver.rs",
         "crates/gift-ops/src/pkg_resolver/sandbox.rs",
         "crates/gift-ops/src/pkg_resolver/semver.rs",
@@ -307,7 +308,7 @@
         "crates/gift-v1-frontend/src/workspace/workspace_manifest/toml_parser.rs",
         "crates/gift-v1-frontend/src/workspace/workspace_manifest/toml_values.rs"
       ],
-      "rust_blake3": "6b7c6689cd77c1e628c027b9bd092af7875119d6d382a9279f964602dbcc26e3",
+      "rust_blake3": "8368b13b9293b5b92ebacca8cf516b927c8dee49d62085db89a142ffaed5db73",
       "theorem_count": 111,
       "sync_state": "IN_SYNC"
     },
@@ -315,7 +316,7 @@
       "spec_file": "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md",
       "status": "frozen",
       "cell": "I1,I3,I4->O1,O2,O3/Safety+Liveness+Hyperproperty",
-      "spec_blake3": "e07dddd049b91dc4c83680dbbcb1e6229783af6164d9f95c567f0ce40b0238d0",
+      "spec_blake3": "f515d972b5a6416205658d91b94f6a2af91cd9ef367d5cf36d9fa45485ab5a0f",
       "lean_files": [
         "proofs/lean4/Gift/Core/Gift01_CoreSoundness.lean",
         "proofs/lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean",
@@ -343,6 +344,7 @@
         "proofs/lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean",
         "proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean",
         "proofs/lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean",
+        "proofs/lean4/Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean",
         "proofs/lean4/Gift/Security/Gift07_SecurityIfcTiniConstantTime.lean",
         "proofs/lean4/Gift/Security/Gift20_ZoneCFfiPanicFirewall.lean",
         "proofs/lean4/Gift/Security/Gift21_AiAgentUntrustedPolicyGate.lean",
@@ -367,7 +369,7 @@
         "proofs/lean4/Gift/Wall2/Gift66_OptimizerAndLspSoundness.lean",
         "proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean"
       ],
-      "lean_blake3": "872c489bd166f4e8e2e402ace3aee505e56ac2218d449689ce4eadc19233c511",
+      "lean_blake3": "2df0b47eca98c7447426ca462bab2785068e632ef555a693913bcf809145437d",
       "rust_files": [
         "crates/gift-codec/src/ciborium_bridge.rs",
         "crates/gift-codec/src/encoding_rfc4648.rs",
@@ -375,6 +377,16 @@
         "crates/gift-codec/src/rfc_data_standards.rs",
         "crates/gift-codec/src/rfc_json_web_standards.rs",
         "crates/gift-codec/src/semver_2.rs",
+        "crates/gift-codec/src/standards/cbor_seq_cddl.rs",
+        "crates/gift-codec/src/standards/cose_sign1_rfc8152.rs",
+        "crates/gift-codec/src/standards/http_rfc9110_9111.rs",
+        "crates/gift-codec/src/standards/json_schema_2020_12.rs",
+        "crates/gift-codec/src/standards/mod.rs",
+        "crates/gift-codec/src/standards/protobuf_v3_wire.rs",
+        "crates/gift-codec/src/standards/sse_whatwg.rs",
+        "crates/gift-codec/src/standards/tzif_tai.rs",
+        "crates/gift-codec/src/standards/websocket_rfc6455.rs",
+        "crates/gift-codec/src/standards/yaml_1_2.rs",
         "crates/gift-codec/src/supply_chain_ids.rs",
         "crates/gift-codec/src/uri_rfc3986.rs",
         "crates/gift-codec/src/uuid_v7.rs",
@@ -389,7 +401,7 @@
         "crates/gift-kernel-checker/src/wire_codecs/gfc1.rs",
         "crates/gift-kernel-checker/src/wire_codecs/gfcbor1.rs",
         "crates/gift-kernel-checker/src/wire_codecs/gfi1.rs",
-        "crates/gift-kernel-checker/src/wire_codecs/gftspan1.rs",
+        "crates/gift-kernel-checker/src/wire_codecs/gftspan.rs",
         "crates/gift-kernel-checker/src/wire_codecs/gsp2.rs",
         "crates/gift-kernel-checker/src/wire_codecs/limits.rs",
         "crates/gift-kernel-checker/src/wire_codecs/mod.rs",
@@ -401,6 +413,7 @@
         "crates/gift-numerics/src/money.rs",
         "crates/gift-numerics/src/rational.rs",
         "crates/gift-numerics/src/rust_decimal_bridge.rs",
+        "crates/gift-numerics/src/ucum.rs",
         "crates/gift-numerics/tests/totalf64_decimal_dim_e2e.rs",
         "crates/gift-runtime-ledger/src/causal/projection.rs",
         "crates/gift-runtime-ledger/src/collections/dbsp_zset.rs",
@@ -430,9 +443,12 @@
         "crates/gift-runtime-ledger/src/temporal/calm_epoch.rs",
         "crates/gift-runtime-ledger/tests/belnap_ledger_dst_e2e.rs",
         "crates/gift-runtime-ledger/tests/det_collections_dst_perf_e2e.rs",
+        "crates/gift-security/src/hkdf_hmac_rfc5869.rs",
+        "crates/gift-security/src/http_sig_rfc9421.rs",
         "crates/gift-security/src/ifc_ct_guard.rs",
         "crates/gift-security/src/lib.rs",
         "crates/gift-security/src/merkle_slsa.rs",
+        "crates/gift-security/src/unicode_standards.rs",
         "crates/gift-security/src/zone_c_firewall.rs",
         "crates/gift-security/tests/mode3_ifc_rls_ai_gate_e2e.rs",
         "crates/gift-v1-frontend/src/analysis/dst/final_paradigm_checker.rs",
@@ -477,6 +493,11 @@
         "crates/gift-v1-frontend/src/codegen/opt/stage6_bitwidth_bridge.rs",
         "crates/gift-v1-frontend/src/codegen/rust0/rust0_emitter.rs",
         "crates/gift-v1-frontend/src/codegen/rust0/rust0_master_backend.rs",
+        "crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs",
+        "crates/gift-v1-frontend/src/codegen/rust0/three_zone/mod.rs",
+        "crates/gift-v1-frontend/src/codegen/rust0/three_zone/tests/mod.rs",
+        "crates/gift-v1-frontend/src/codegen/rust0/three_zone/topology_projector.rs",
+        "crates/gift-v1-frontend/src/codegen/rust0/three_zone/zone_router.rs",
         "crates/gift-v1-frontend/src/codegen/targets/interp.rs",
         "crates/gift-v1-frontend/src/codegen/targets/lean_exporter.rs",
         "crates/gift-v1-frontend/src/codegen/targets/polyglot_sdk_bindgen/emit_openapi.rs",
@@ -578,6 +599,7 @@
         "crates/gift-verifier/src/gfc1_cert.rs",
         "crates/gift-verifier/src/lib.rs",
         "crates/gift-verifier/src/main.rs",
+        "crates/gift-verifier/src/rust0_ast_verifier/tree_stack.rs",
         "crates/gift-verifier/src/rust0_ast_verifier.rs",
         "crates/gift-verifier/src/smt_worker_pool/in_memory.rs",
         "crates/gift-verifier/src/smt_worker_pool/mod.rs",
@@ -592,8 +614,8 @@
         "crates/gift-vm/tests/gift_vm_fuel_isa_e2e.rs",
         "crates/gift-vm/tests/lean_golden_parity_e2e.rs"
       ],
-      "rust_blake3": "d3af947cb28f15b8dfa48787dc4b8701819e82d8d09dca962ee46791f2197f13",
-      "theorem_count": 1047,
+      "rust_blake3": "f88a283f38dc3b88217f7075ccbbe9b4d8a4afee8c9c6b2720df0364084a9044",
+      "theorem_count": 1089,
       "sync_state": "IN_SYNC"
     },
     "SPEC-M5": {
@@ -633,10 +655,13 @@
         "crates/gift-cli/src/ssot/sync_extended.rs",
         "crates/gift-cli/src/ssot/tests/ssot_sync_diagnostics_tests.rs",
         "crates/gift-cli/src/ssot/tests/ssot_sync_goal_ownership_tests.rs",
+        "crates/gift-cli/src/tools/async_runtime.rs",
+        "crates/gift-cli/src/tools/clap_schema.rs",
         "crates/gift-cli/src/tools/cli_dispatch.rs",
         "crates/gift-cli/src/tools/cli_envelope.rs",
         "crates/gift-cli/src/tools/fmt_and_doctor.rs",
         "crates/gift-cli/src/tools/llm_compact_diag.rs",
+        "crates/gift-cli/src/tools/miette_diag.rs",
         "crates/gift-cli/src/tools/ops_repro.rs",
         "crates/gift-cli/tests/integration/atlas_perf_e2e.rs",
         "crates/gift-cli/tests/integration/cli_toolchain_e2e.rs",
@@ -657,6 +682,7 @@
         "crates/gift-ops/src/atomic_publish.rs",
         "crates/gift-ops/src/control_plane_rt.rs",
         "crates/gift-ops/src/lib.rs",
+        "crates/gift-ops/src/otlp_openmetrics.rs",
         "crates/gift-ops/src/pitr_gdpr.rs",
         "crates/gift-ops/src/worktree_settle.rs",
         "crates/gift-ops/tests/chaos_gameday_e2e.rs",
@@ -735,8 +761,8 @@
         "crates/gift-v1-frontend/src/workspace/llm_compact_diag.rs",
         "crates/gift-v1-frontend/tests/zone_c_host_adapters_e2e.rs"
       ],
-      "rust_blake3": "41f1c35091b284c065d9026f2411d3a4a5f9f0a8c313fc87b141ca627063bce4",
-      "theorem_count": 140,
+      "rust_blake3": "10f56bd5ad1049e1706c4f3eb8d36b3eee58c385795171b50e689abda1545634",
+      "theorem_count": 141,
       "sync_state": "IN_SYNC"
     },
     "SPEC-M6": {
@@ -775,7 +801,7 @@
         "crates/gift-v1-frontend/src/diagrams/extra_parts/enterprise_extra_part2.rs",
         "crates/gift-vm/src/debug.rs"
       ],
-      "rust_blake3": "7a96a078431f90bf2c226962d53026f1bda8cda6f63d420973fbd5a31e1fe459",
+      "rust_blake3": "740cc849b9d716446e05b85855eb6d38b694a8ded7e131c4c62dbd118caf11a9",
       "theorem_count": 27,
       "sync_state": "IN_SYNC"
     },
@@ -801,7 +827,7 @@
         "crates/gift-cli/src/repl/tests.rs",
         "crates/gift-verifier/src/rust0_ast_verifier.rs"
       ],
-      "rust_blake3": "308c7a26752e2c26f7a029efe3147a17ae9556f732ee0c86e4f9f62387a98493",
+      "rust_blake3": "950e2fda5b7dd52515a45105a4e9fc26d4b6e1522ed6b67b9564219f12b28556",
       "theorem_count": 77,
       "sync_state": "IN_SYNC"
     },
@@ -846,7 +872,7 @@
       "spec_file": "docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md",
       "status": "active",
       "cell": "I1..I5->O1..O4/Mechanical-Enforcement",
-      "spec_blake3": "5c53b01395dbcf915ef7f66b13ca5c4f7a527649e323b38e4384ec18781c69df",
+      "spec_blake3": "e1e515fb3dfad5686ed89727553f38117178b28066f3087748c3832b4853ae68",
       "lean_files": [
         "proofs/lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean"
       ],

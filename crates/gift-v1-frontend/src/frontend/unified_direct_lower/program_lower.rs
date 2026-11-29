@@ -12,6 +12,7 @@ fn split_top_level_args(s: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth_angle: usize = 0;
     let mut depth_bracket: usize = 0;
+    let mut depth_paren: usize = 0;
     let mut start = 0usize;
     for (idx, ch) in s.char_indices() {
         match ch {
@@ -19,7 +20,9 @@ fn split_top_level_args(s: &str) -> Vec<&str> {
             '>' => depth_angle = depth_angle.saturating_sub(1),
             '[' => depth_bracket += 1,
             ']' => depth_bracket = depth_bracket.saturating_sub(1),
-            ',' if depth_angle == 0 && depth_bracket == 0 => {
+            '(' => depth_paren += 1,
+            ')' => depth_paren = depth_paren.saturating_sub(1),
+            ',' if depth_angle == 0 && depth_bracket == 0 && depth_paren == 0 => {
                 let seg = s[start..idx].trim();
                 if !seg.is_empty() {
                     parts.push(seg);
@@ -70,6 +73,37 @@ fn parse_hir_type_str_depth(raw: &str, depth: usize) -> HirType {
         return HirType::Never;
     }
     if s == "_" || s == "Inferred" {
+        return HirType::Unknown;
+    }
+    if let Some(rest) = s.strip_prefix("Fn(") {
+        let mut paren_depth = 1usize;
+        let mut close_idx = None;
+        for (idx, ch) in rest.char_indices() {
+            match ch {
+                '(' => paren_depth = paren_depth.saturating_add(1),
+                ')' => {
+                    paren_depth = paren_depth.saturating_sub(1);
+                    if paren_depth == 0 {
+                        close_idx = Some(idx);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(close_idx) = close_idx
+            && let Some(ret_src) = rest[close_idx + 1..].trim().strip_prefix("->")
+        {
+            let params = split_top_level_args(&rest[..close_idx])
+                .into_iter()
+                .map(|param| parse_hir_type_str_depth(param, depth + 1))
+                .collect();
+            let ret = parse_hir_type_str_depth(ret_src.trim(), depth + 1);
+            return HirType::Fn {
+                params,
+                ret: Box::new(ret),
+            };
+        }
         return HirType::Unknown;
     }
     if let Some(inner) = s.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
@@ -442,6 +476,20 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
             name: callee.clone(),
             args: lower_cst_call_args_to_core(args, depth)?,
         }),
+        Expr::IndirectCall { callee, args, span } => match callee.as_ref() {
+            Expr::Ident { name, .. } => Ok(crate::Expr::Call {
+                name: name.clone(),
+                args: lower_cst_call_args_to_core(args, depth)?,
+            }),
+            _ => Err(format!(
+                "[E-W2-INDIRECT-CALL] function call target is not a statically named function at {}:{}",
+                span.line, span.col
+            )),
+        },
+        Expr::Lambda { span, .. } => Err(format!(
+            "[E-W2-INDIRECT-CALL] lambda value has no canonical Program lowering yet at {}:{}",
+            span.line, span.col
+        )),
         Expr::Construct {
             type_name, args, ..
         } => {
@@ -1430,6 +1478,18 @@ fn collect_usage_hints_expr(
                 }
             }
         }
+        Expr::IndirectCall { callee, args, .. } => {
+            collect_usage_hints_expr(callee, hints, depth + 1);
+            for arg in args {
+                match arg {
+                    CallArg::Positional(e) => collect_usage_hints_expr(e, hints, depth + 1),
+                    CallArg::Named { value, .. } => {
+                        collect_usage_hints_expr(value, hints, depth + 1)
+                    }
+                }
+            }
+        }
+        Expr::Lambda { .. } => {}
         Expr::FieldAccess { receiver, .. } => {
             collect_usage_hints_expr(receiver, hints, depth + 1);
         }
@@ -1652,6 +1712,14 @@ fn hir_type_to_core_type(ty: &HirType) -> crate::Type {
             name: "BTreeMap".to_string(),
             args: vec![hir_type_to_core_type(k), hir_type_to_core_type(v)],
         },
+        HirType::Fn { params, ret } => {
+            let mut args: Vec<crate::Type> = params.iter().map(hir_type_to_core_type).collect();
+            args.push(hir_type_to_core_type(ret));
+            crate::Type::Generic {
+                name: "Fn".to_string(),
+                args,
+            }
+        }
         HirType::Named(name, args) if args.is_empty() => crate::Type::Named(name.clone()),
         HirType::Named(name, args) => crate::Type::Generic {
             name: name.clone(),
@@ -1677,6 +1745,15 @@ fn hir_type_to_surface_str(ty: &HirType) -> String {
             "Map<{}, {}>",
             hir_type_to_surface_str(k),
             hir_type_to_surface_str(v)
+        ),
+        HirType::Fn { params, ret } => format!(
+            "Fn({}) -> {}",
+            params
+                .iter()
+                .map(hir_type_to_surface_str)
+                .collect::<Vec<_>>()
+                .join(", "),
+            hir_type_to_surface_str(ret)
         ),
         HirType::Named(n, args) if args.is_empty() => n.clone(),
         HirType::Named(n, args) => {
@@ -1862,6 +1939,18 @@ fn expr_collect_try_callees(expr: &Expr, callees: &mut Vec<String>, depth: usize
             }
             found
         }
+        Expr::IndirectCall { callee, args, .. } => {
+            let mut found = expr_collect_try_callees(callee, callees, depth + 1);
+            for arg in args {
+                let expr = match arg {
+                    CallArg::Positional(expr) => expr,
+                    CallArg::Named { value, .. } => value,
+                };
+                found |= expr_collect_try_callees(expr, callees, depth + 1);
+            }
+            found
+        }
+        Expr::Lambda { body, .. } => expr_collect_try_callees(body, callees, depth + 1),
         Expr::Literal(_, _)
         | Expr::Wildcard(_)
         | Expr::Ident { .. }
@@ -2204,6 +2293,14 @@ fn lower_cst_to_program_with_visited(
     for item in &cst.items {
         match item {
             CstItem::Type(t) => {
+                if !t.field_defaults.is_empty() || !t.methods.is_empty() || !t.invariants.is_empty()
+                {
+                    return Err(vec![format!(
+                        "{}: type `{}` contains defaults, methods, or invariants that the canonical Program IR cannot preserve",
+                        crate::diagnostic_catalog_ssot::ERR_E_TYP_UNSUPPORTED_DECL_FEATURE,
+                        t.name
+                    )]);
+                }
                 let span = to_core_span(t.span);
                 let data_fields: Vec<&(String, String)> = t
                     .fields

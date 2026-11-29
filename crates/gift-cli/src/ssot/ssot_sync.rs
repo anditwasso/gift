@@ -822,13 +822,7 @@ fn audit_lean_code_metrics(src: &str) -> (usize, usize) {
     let mut banned_hits = 0usize;
     for line in code_only.lines() {
         let trimmed = line.trim_start();
-        if starts_with_word(trimmed, "theorem")
-            || starts_with_word(trimmed, "lemma")
-            || starts_with_word(trimmed, "private")
-                && (trimmed.contains(" theorem ") || trimmed.contains(" lemma "))
-            || starts_with_word(trimmed, "protected")
-                && (trimmed.contains(" theorem ") || trimmed.contains(" lemma "))
-        {
+        if is_lean_theorem_declaration(trimmed) {
             thms += 1;
         }
         for tok in trimmed.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
@@ -840,11 +834,20 @@ fn audit_lean_code_metrics(src: &str) -> (usize, usize) {
     (thms, banned_hits)
 }
 
-fn starts_with_word(line: &str, word: &str) -> bool {
-    let Some(rest) = line.strip_prefix(word) else {
-        return false;
-    };
-    rest.is_empty() || rest.starts_with(char::is_whitespace)
+fn is_lean_theorem_declaration(mut line: &str) -> bool {
+    while let Some(attribute) = line.strip_prefix("@[") {
+        let Some((_, rest)) = attribute.split_once(']') else {
+            return false;
+        };
+        line = rest.trim_start();
+    }
+    let mut words = line.split_whitespace().skip_while(|word| {
+        matches!(
+            *word,
+            "private" | "protected" | "noncomputable" | "unsafe" | "partial" | "scoped" | "local"
+        )
+    });
+    matches!(words.next(), Some("theorem" | "lemma")) && words.next().is_some()
 }
 
 fn detect_host_lean_binary() -> Option<PathBuf> {
@@ -1266,7 +1269,7 @@ fn render_master_status_table(
     );
     let _ = writeln!(
         out,
-        "| \u{5c42} 2 Lean 4 \u{53f6}\u{8bc1}\u{660e}\u{6a21}\u{5757}\u{6570} (`proofs/lean4/Gift/<Domain>/*.lean`) | **{}** | 68 \u{4e2a}\u{53f6}\u{8bc1}\u{660e}\u{6a21}\u{5757} + 150 LL(1) \u{4ea7}\u{751f}\u{5f0f}\u{673a}\u{68c0}\u{ff08}\u{4e0e} `SSOT_METRICS_SNAPSHOT.md` \u{4e00}\u{81f4}\u{ff09} |",
+        "| \u{5c42} 2 Lean 4 \u{53f6}\u{8bc1}\u{660e}\u{6a21}\u{5757}\u{6570} (`proofs/lean4/Gift/<Domain>/*.lean`) | **{}** | \u{4e0e} `proofs/THEOREM_INDEX.md` \u{4e00}\u{81f4}\u{ff1b}LL(1) \u{4ea7}\u{751f}\u{5f0f}\u{6570}\u{5355}\u{72ec}\u{7531} SSOT_METRICS_SNAPSHOT.md \u{7ba1}\u{7406} |",
         lock.total_lean_modules
     );
     let _ = writeln!(
@@ -2071,6 +2074,18 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static SEQ: AtomicU64 = AtomicU64::new(1);
+
+    #[test]
+    fn lean_metric_counts_attributed_theorems_and_ignores_comment_text() {
+        let source = r#"
+-- @[simp] theorem commented
+/- @[simp] lemma also_commented -/
+@[simp] theorem first : True := trivial
+@[simp] @[inline] private lemma second : True := trivial
+def message := "theorem other"
+"#;
+        assert_eq!(audit_lean_code_metrics(source), (2, 0));
+    }
 
     fn temp_monorepo(label: &str) -> PathBuf {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);

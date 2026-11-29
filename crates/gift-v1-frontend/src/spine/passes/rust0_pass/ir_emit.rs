@@ -37,6 +37,13 @@ impl CoreM0HelperUsage {
     }
 }
 
+struct IrTypeEnv<'a> {
+    enum_variants: &'a BTreeMap<String, Vec<String>>,
+    record_field_types: &'a BTreeMap<String, BTreeMap<String, Type>>,
+    fn_ret_types: &'a BTreeMap<String, Type>,
+    effect_op_ret_types: &'a BTreeMap<(String, String), Type>,
+}
+
 struct IrEmitCtx<'a> {
     state_fields: &'a BTreeSet<String>,
     has_eff: bool,
@@ -49,6 +56,8 @@ struct IrEmitCtx<'a> {
     ret_err_ty: Option<&'a str>,
     enum_variant_payloads: &'a BTreeMap<(String, String), Vec<String>>,
     effectful_fns: &'a BTreeSet<String>,
+    type_env: &'a IrTypeEnv<'a>,
+    var_types: &'a BTreeMap<String, Type>,
 }
 
 fn extract_p1_err_ty(ty: &Type) -> Option<String> {
@@ -940,23 +949,13 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
             }
         }
         Expr::Match { scrutinee, arms } => {
+            let scrutinee_ty = infer_p1_expr_ty(scrutinee, ctx);
+            let resolved_enum_hint = resolve_match_scrutinee_enum(scrutinee_ty.as_ref(), arms, ctx);
             out.push_str("match ");
             emit_p1_ir_expr(scrutinee, ctx, out);
             out.push_str(" { ");
             for arm in arms {
-                if arm.variant == "_" {
-                    out.push_str("_ => ");
-                } else {
-                    let has_payload = ctx
-                        .enum_variant_payloads
-                        .get(&(arm.enum_name.clone(), arm.variant.clone()))
-                        .is_some_and(|v| !v.is_empty());
-                    if has_payload {
-                        let _ = write!(out, "{}::{}(..) => ", arm.enum_name, arm.variant);
-                    } else {
-                        let _ = write!(out, "{}::{} => ", arm.enum_name, arm.variant);
-                    }
-                }
+                emit_match_arm_pattern(arm, resolved_enum_hint.as_deref(), ctx, out);
                 emit_p1_ir_expr(&arm.body, ctx, out);
                 out.push_str(", ");
             }
@@ -970,6 +969,212 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
     }
 }
 
+fn extract_base_type_name(ty: &Type) -> &str {
+    match ty {
+        Type::Int => "Int",
+        Type::Bool => "Bool",
+        Type::Named(name) => name
+            .split_once('<')
+            .map_or(name.as_str(), |(head, _)| head.trim()),
+        Type::Generic { name, .. } => name.as_str(),
+    }
+}
+
+fn find_unique_enum_for_variant(variant: &str, ctx: &IrEmitCtx<'_>) -> Option<String> {
+    let mut found: Option<String> = None;
+    for (enum_name, variants) in ctx.type_env.enum_variants {
+        if variants.iter().any(|v| v == variant) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(enum_name.clone());
+        }
+    }
+    if found.is_some() {
+        return found;
+    }
+    for (enum_name, var_name) in ctx.enum_variant_payloads.keys() {
+        if var_name == variant {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(enum_name.clone());
+        }
+    }
+    found
+}
+
+fn infer_p1_expr_ty(expr: &Expr, ctx: &IrEmitCtx<'_>) -> Option<Type> {
+    match expr {
+        Expr::IntLit(_) | Expr::DecimalLit { .. } | Expr::DurationLit { .. } => Some(Type::Int),
+        Expr::BoolLit(_) => Some(Type::Bool),
+        Expr::StrLit(_) => Some(Type::Named("String".to_owned())),
+        Expr::Var(name) => ctx.var_types.get(name).cloned(),
+        Expr::EnumVariant { enum_name, variant } => {
+            if enum_name != "_" {
+                Some(Type::Named(enum_name.clone()))
+            } else if variant == "Some" || variant == "None" {
+                Some(Type::Named("Option".to_owned()))
+            } else if variant == "Ok" || variant == "Err" || variant == "Fail" {
+                Some(Type::Named("Result".to_owned()))
+            } else {
+                find_unique_enum_for_variant(variant, ctx).map(Type::Named)
+            }
+        }
+        Expr::FieldAccess { target, field } => {
+            let target_ty = infer_p1_expr_ty(target, ctx)?;
+            let rec_name = extract_base_type_name(&target_ty);
+            ctx.type_env
+                .record_field_types
+                .get(rec_name)
+                .and_then(|fields| fields.get(field))
+                .cloned()
+        }
+        Expr::Call { name, .. } => {
+            if name == "Ok" || name == "Outcome::Ok" || name == "Fail" || name == "Outcome::Fail" {
+                Some(Type::Named("Result".to_owned()))
+            } else if name == "Some" {
+                Some(Type::Named("Option".to_owned()))
+            } else {
+                ctx.type_env.fn_ret_types.get(name).cloned()
+            }
+        }
+        Expr::Perform {
+            effect_name, op, ..
+        } => ctx
+            .type_env
+            .effect_op_ret_types
+            .get(&(effect_name.clone(), op.clone()))
+            .cloned(),
+        Expr::RecordLit { type_name, .. } => {
+            if type_name == "Ok"
+                || type_name == "Outcome::Ok"
+                || type_name == "Fail"
+                || type_name == "Outcome::Fail"
+            {
+                Some(Type::Named("Result".to_owned()))
+            } else {
+                Some(Type::Named(type_name.clone()))
+            }
+        }
+        Expr::If {
+            then_expr,
+            else_expr,
+            ..
+        } => infer_p1_expr_ty(then_expr, ctx).or_else(|| infer_p1_expr_ty(else_expr, ctx)),
+        Expr::Block(block) => block
+            .tail
+            .as_deref()
+            .and_then(|tail| infer_p1_expr_ty(tail, ctx)),
+        Expr::Match { arms, .. } => arms.iter().find_map(|arm| infer_p1_expr_ty(&arm.body, ctx)),
+        Expr::UnaryNeg(_) => Some(Type::Int),
+        Expr::UnaryNot(_) => Some(Type::Bool),
+        Expr::BinOp { op, .. } => match op {
+            BinOp::Eq
+            | BinOp::Ne
+            | BinOp::Lt
+            | BinOp::Le
+            | BinOp::Gt
+            | BinOp::Ge
+            | BinOp::And
+            | BinOp::Or => Some(Type::Bool),
+            _ => Some(Type::Int),
+        },
+    }
+}
+
+fn normalize_builtin_enum_name(enum_name: &str) -> &str {
+    match enum_name {
+        "Outcome" | "Result" => "Result",
+        "Option" => "Option",
+        other => other,
+    }
+}
+
+fn normalize_builtin_variant<'a>(norm_enum: &str, variant: &'a str) -> &'a str {
+    if norm_enum == "Result" && variant == "Fail" {
+        "Err"
+    } else {
+        variant
+    }
+}
+
+fn resolve_match_scrutinee_enum(
+    scrutinee_ty: Option<&Type>,
+    arms: &[crate::MatchArm],
+    ctx: &IrEmitCtx<'_>,
+) -> Option<String> {
+    if let Some(ty) = scrutinee_ty {
+        let base = extract_base_type_name(ty);
+        match base {
+            "Outcome" | "Result" => return Some("Result".to_owned()),
+            "Option" => return Some("Option".to_owned()),
+            other => {
+                if ctx.type_env.enum_variants.contains_key(other)
+                    || ctx.enum_variant_payloads.keys().any(|(en, _)| en == other)
+                {
+                    return Some(other.to_owned());
+                }
+            }
+        }
+    }
+    for arm in arms {
+        if arm.enum_name != "_" && arm.variant != "_" {
+            return Some(normalize_builtin_enum_name(&arm.enum_name).to_owned());
+        }
+    }
+    None
+}
+
+fn emit_match_arm_pattern(
+    arm: &crate::MatchArm,
+    resolved_enum_hint: Option<&str>,
+    ctx: &IrEmitCtx<'_>,
+    out: &mut String,
+) {
+    if arm.variant == "_" {
+        out.push_str("_ => ");
+        return;
+    }
+
+    let resolved: Option<(String, String)> = if arm.enum_name != "_" {
+        let norm_enum = normalize_builtin_enum_name(&arm.enum_name);
+        let norm_var = normalize_builtin_variant(norm_enum, &arm.variant);
+        Some((norm_enum.to_owned(), norm_var.to_owned()))
+    } else if let Some(en) = resolved_enum_hint {
+        let norm_enum = normalize_builtin_enum_name(en);
+        let norm_var = normalize_builtin_variant(norm_enum, &arm.variant);
+        Some((norm_enum.to_owned(), norm_var.to_owned()))
+    } else if matches!(arm.variant.as_str(), "Ok" | "Err" | "Fail") {
+        let norm_var = if arm.variant == "Fail" {
+            "Err"
+        } else {
+            arm.variant.as_str()
+        };
+        Some(("Result".to_owned(), norm_var.to_owned()))
+    } else if matches!(arm.variant.as_str(), "Some" | "None") {
+        Some(("Option".to_owned(), arm.variant.clone()))
+    } else {
+        find_unique_enum_for_variant(&arm.variant, ctx).map(|en| (en, arm.variant.clone()))
+    };
+
+    if let Some((enum_name, variant)) = resolved {
+        let builtin_payload = (enum_name == "Result" && matches!(variant.as_str(), "Ok" | "Err"))
+            || (enum_name == "Option" && variant == "Some");
+        let user_payload = ctx
+            .enum_variant_payloads
+            .get(&(enum_name.clone(), variant.clone()))
+            .is_some_and(|v| !v.is_empty());
+        if builtin_payload || user_payload {
+            let _ = write!(out, "{enum_name}::{variant}(..) => ");
+        } else {
+            let _ = write!(out, "{enum_name}::{variant} => ");
+        }
+    } else {
+        let _ = write!(out, "{} => ", arm.variant);
+    }
+}
+
 fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
     let pad = "    ".repeat(indent);
     let mut local_ranges = if ctx.erasure_enabled {
@@ -977,6 +1182,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
     } else {
         BTreeMap::new()
     };
+    let mut local_var_types = ctx.var_types.clone();
 
     for stmt in &block.stmts {
         match stmt {
@@ -999,7 +1205,10 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
+                    type_env: ctx.type_env,
+                    var_types: &local_var_types,
                 };
+                let inferred_ty = ty.clone().or_else(|| infer_p1_expr_ty(value, &inner_ctx));
                 let _ = write!(out, "{pad}let {name}");
                 if let Some(t) = ty {
                     let _ = write!(out, ": {}", format_p1_ir_type(t));
@@ -1010,6 +1219,9 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     out.push_str("; // proof-erased by Wall 2\n");
                 } else {
                     out.push_str(";\n");
+                }
+                if let Some(bound_ty) = inferred_ty {
+                    local_var_types.insert(name.clone(), bound_ty);
                 }
                 if ctx.erasure_enabled
                     && let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges)
@@ -1044,7 +1256,10 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
+                    type_env: ctx.type_env,
+                    var_types: &local_var_types,
                 };
+                let inferred_ty = ty.clone().or_else(|| infer_p1_expr_ty(value, &inner_ctx));
                 let _ = write!(out, "{pad}let mut {name}");
                 if let Some(t) = ty {
                     let _ = write!(out, ": {}", format_p1_ir_type(t));
@@ -1055,6 +1270,9 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     out.push_str("; // proof-erased by Wall 2\n");
                 } else {
                     out.push_str(";\n");
+                }
+                if let Some(bound_ty) = inferred_ty {
+                    local_var_types.insert(name.clone(), bound_ty);
                 }
                 if ctx.erasure_enabled
                     && let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges)
@@ -1087,6 +1305,8 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
+                    type_env: ctx.type_env,
+                    var_types: &local_var_types,
                 };
                 if ctx.state_fields.contains(name) {
                     let _ = write!(out, "{pad}self.{name} = ");
@@ -1122,6 +1342,8 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                 body,
                 ..
             } => {
+                let mut for_var_types = local_var_types.clone();
+                for_var_types.insert(var.clone(), Type::Int);
                 let mut inner_ctx = IrEmitCtx {
                     state_fields: ctx.state_fields,
                     has_eff: ctx.has_eff,
@@ -1138,6 +1360,8 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
+                    type_env: ctx.type_env,
+                    var_types: &for_var_types,
                 };
                 let _ = write!(out, "{pad}for {var} in ");
                 emit_p1_ir_primary(start, &mut inner_ctx, out);
@@ -1164,6 +1388,8 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
+                    type_env: ctx.type_env,
+                    var_types: &local_var_types,
                 };
                 let _ = write!(out, "{pad}return ");
                 emit_p1_ir_expr(value, &mut inner_ctx, out);
@@ -1190,6 +1416,8 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
+                    type_env: ctx.type_env,
+                    var_types: &local_var_types,
                 };
                 let _ = write!(out, "{pad}");
                 emit_p1_ir_expr(expr, &mut inner_ctx, out);
@@ -1219,6 +1447,8 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
             ret_err_ty: ctx.ret_err_ty,
             enum_variant_payloads: ctx.enum_variant_payloads,
             effectful_fns: ctx.effectful_fns,
+            type_env: ctx.type_env,
+            var_types: &local_var_types,
         };
         emit_p1_ir_expr(tail, &mut inner_ctx, &mut tail_buf);
         if inner_ctx.erased_in_stmt {
@@ -1348,6 +1578,34 @@ fn emit_p1_program_to_rust0_internal(
     }
 
     let enum_variant_payloads = collect_cst_enum_variant_payloads(source);
+    let mut enum_variants: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for en in &program.enums {
+        enum_variants.insert(en.name.clone(), en.variants.clone());
+    }
+    let mut record_field_types: BTreeMap<String, BTreeMap<String, Type>> = BTreeMap::new();
+    for rec in &program.records {
+        let mut fields = BTreeMap::new();
+        for f in &rec.fields {
+            fields.insert(f.name.clone(), f.ty.clone());
+        }
+        record_field_types.insert(rec.name.clone(), fields);
+    }
+    let mut fn_ret_types: BTreeMap<String, Type> = BTreeMap::new();
+    for f in &program.functions {
+        fn_ret_types.insert(f.name.clone(), f.ret_ty.clone());
+    }
+    let mut effect_op_ret_types: BTreeMap<(String, String), Type> = BTreeMap::new();
+    for eff in &program.effects {
+        for op in &eff.ops {
+            effect_op_ret_types.insert((eff.name.clone(), op.name.clone()), op.ret_ty.clone());
+        }
+    }
+    let type_env = IrTypeEnv {
+        enum_variants: &enum_variants,
+        record_field_types: &record_field_types,
+        fn_ret_types: &fn_ret_types,
+        effect_op_ret_types: &effect_op_ret_types,
+    };
     let mut effectful_fns = BTreeSet::new();
     for f in &program.functions {
         if !f.effects.is_empty() {
@@ -1613,6 +1871,11 @@ fn emit_p1_program_to_rust0_internal(
         let _ = writeln!(out, "        }}");
         let _ = writeln!(out, "    }}");
 
+        let mut design_var_types: BTreeMap<String, Type> = BTreeMap::new();
+        for st in &ordered_states {
+            design_var_types.insert(st.name.clone(), st.ty.clone());
+        }
+
         let mut inv_clauses = Vec::new();
         for spec in &design.specs {
             match spec {
@@ -1630,6 +1893,8 @@ fn emit_p1_program_to_rust0_internal(
                         ret_err_ty: None,
                         enum_variant_payloads: &enum_variant_payloads,
                         effectful_fns: &empty_effectful_fns,
+                        type_env: &type_env,
+                        var_types: &design_var_types,
                     };
                     emit_p1_ir_expr(expr, &mut inv_ctx, &mut buf);
                     inv_clauses.push(format!("({buf})"));
@@ -1688,6 +1953,10 @@ fn emit_p1_program_to_rust0_internal(
                 tr.param_name,
                 format_p1_ir_type(&tr.param_ty)
             );
+            let mut tr_var_types = design_var_types.clone();
+            if !tr.param_name.is_empty() {
+                tr_var_types.insert(tr.param_name.clone(), tr.param_ty.clone());
+            }
             if let Some(guard) = &tr.guard {
                 let mut gbuf = String::new();
                 let mut guard_ctx = IrEmitCtx {
@@ -1702,6 +1971,8 @@ fn emit_p1_program_to_rust0_internal(
                     ret_err_ty: None,
                     enum_variant_payloads: &enum_variant_payloads,
                     effectful_fns: &empty_effectful_fns,
+                    type_env: &type_env,
+                    var_types: &tr_var_types,
                 };
                 emit_p1_ir_expr(guard, &mut guard_ctx, &mut gbuf);
                 let _ = writeln!(out, "        if !({gbuf}) {{");
@@ -1727,6 +1998,8 @@ fn emit_p1_program_to_rust0_internal(
                     ret_err_ty: None,
                     enum_variant_payloads: &enum_variant_payloads,
                     effectful_fns: &empty_effectful_fns,
+                    type_env: &type_env,
+                    var_types: &tr_var_types,
                 };
                 emit_p1_ir_expr(expr, &mut upd_ctx, &mut ebuf);
                 if upd_ctx.erased_in_stmt {
@@ -1843,6 +2116,10 @@ fn emit_p1_program_to_rust0_internal(
             ret_ty_str
         );
         let fn_err_ty = extract_p1_err_ty(&func.ret_ty);
+        let mut fn_var_types: BTreeMap<String, Type> = BTreeMap::new();
+        for p in &func.params {
+            fn_var_types.insert(p.name.clone(), p.ty.clone());
+        }
         let mut fn_ctx = IrEmitCtx {
             state_fields: &empty_fields,
             has_eff: uses_eff,
@@ -1855,6 +2132,8 @@ fn emit_p1_program_to_rust0_internal(
             ret_err_ty: fn_err_ty.as_deref(),
             enum_variant_payloads: &enum_variant_payloads,
             effectful_fns: &effectful_fns,
+            type_env: &type_env,
+            var_types: &fn_var_types,
         };
         // A pure fn whose whole body is a single string literal is declared `-> &'static str`
         // (zero-allocation path above), so the tail must stay a borrowed literal rather than
@@ -1975,4 +2254,143 @@ fn emit_inline_core_m0_index_helpers(usage: CoreM0HelperUsage, out: &mut String)
         let _ = writeln!(out, "    }}");
     }
     let _ = writeln!(out, "}}");
+}
+
+#[cfg(test)]
+mod match_arm_resolution_tests {
+    use super::*;
+    use crate::{EnumDecl, FnDecl, MatchArm, Param, Program, Span};
+
+    fn make_match_fn(name: &str, param_ty: Type, arms: Vec<MatchArm>) -> FnDecl {
+        FnDecl {
+            name: name.to_owned(),
+            type_params: Vec::new(),
+            params: vec![Param {
+                name: "scrut".to_owned(),
+                ty: param_ty,
+                span: Span::zero(),
+            }],
+            ret_ty: Type::Int,
+            effects: BTreeSet::new(),
+            body: Block {
+                stmts: Vec::new(),
+                tail: Some(Box::new(Expr::Match {
+                    scrutinee: Box::new(Expr::Var("scrut".to_owned())),
+                    arms,
+                })),
+                span: Span::zero(),
+            },
+            span: Span::zero(),
+        }
+    }
+
+    #[test]
+    fn resolves_underscore_enum_arms_across_outcome_option_result_and_user_enums() {
+        let prog = Program {
+            module: None,
+            uses: Vec::new(),
+            records: Vec::new(),
+            enums: vec![EnumDecl {
+                name: "Color".to_owned(),
+                variants: vec!["Red".to_owned(), "Blue".to_owned()],
+                span: Span::zero(),
+            }],
+            specs: Vec::new(),
+            effects: Vec::new(),
+            designs: Vec::new(),
+            functions: vec![
+                make_match_fn(
+                    "check_outcome",
+                    Type::Generic {
+                        name: "Outcome".to_owned(),
+                        args: vec![Type::Int, Type::Int],
+                    },
+                    vec![
+                        MatchArm {
+                            enum_name: "_".to_owned(),
+                            variant: "Ok".to_owned(),
+                            body: Expr::IntLit(1),
+                            span: Span::zero(),
+                        },
+                        MatchArm {
+                            enum_name: "_".to_owned(),
+                            variant: "Fail".to_owned(),
+                            body: Expr::IntLit(0),
+                            span: Span::zero(),
+                        },
+                    ],
+                ),
+                make_match_fn(
+                    "check_option",
+                    Type::Generic {
+                        name: "Option".to_owned(),
+                        args: vec![Type::Int],
+                    },
+                    vec![
+                        MatchArm {
+                            enum_name: "_".to_owned(),
+                            variant: "Some".to_owned(),
+                            body: Expr::IntLit(1),
+                            span: Span::zero(),
+                        },
+                        MatchArm {
+                            enum_name: "_".to_owned(),
+                            variant: "None".to_owned(),
+                            body: Expr::IntLit(0),
+                            span: Span::zero(),
+                        },
+                    ],
+                ),
+                make_match_fn(
+                    "check_result",
+                    Type::Generic {
+                        name: "Result".to_owned(),
+                        args: vec![Type::Int, Type::Int],
+                    },
+                    vec![
+                        MatchArm {
+                            enum_name: "_".to_owned(),
+                            variant: "Ok".to_owned(),
+                            body: Expr::IntLit(2),
+                            span: Span::zero(),
+                        },
+                        MatchArm {
+                            enum_name: "_".to_owned(),
+                            variant: "Err".to_owned(),
+                            body: Expr::IntLit(3),
+                            span: Span::zero(),
+                        },
+                    ],
+                ),
+                make_match_fn(
+                    "check_user_enum",
+                    Type::Named("Color".to_owned()),
+                    vec![
+                        MatchArm {
+                            enum_name: "_".to_owned(),
+                            variant: "Red".to_owned(),
+                            body: Expr::IntLit(10),
+                            span: Span::zero(),
+                        },
+                        MatchArm {
+                            enum_name: "_".to_owned(),
+                            variant: "Blue".to_owned(),
+                            body: Expr::IntLit(20),
+                            span: Span::zero(),
+                        },
+                    ],
+                ),
+            ],
+        };
+
+        let out = emit_p1_program_to_rust0("match_arm_fix", &prog, "")
+            .expect("IR codegen should resolve all `_::Variant` match arms");
+        assert!(!out.rust_source.contains("_::"));
+        assert!(out.rust_source.contains("Result::Ok(..) =>"));
+        assert!(out.rust_source.contains("Result::Err(..) =>"));
+        assert!(out.rust_source.contains("Option::Some(..) =>"));
+        assert!(out.rust_source.contains("Option::None =>"));
+        assert!(out.rust_source.contains("Color::Red =>"));
+        assert!(out.rust_source.contains("Color::Blue =>"));
+    }
 }

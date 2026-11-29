@@ -193,7 +193,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | **`R-OSS-03`** | **`REUSE.toml` 代码/文档双许可一致（`MPL-2.0` + `CC-BY-4.0`）**：全仓代码与机读规范真源（根工作区、全部 11 个 crate、`docs/spec/ref/**`、`editors/vscode-gift/package.json` 及根目录 `LICENSE`）统一适用 `MPL-2.0`（Mozilla Public License 2.0）；Markdown 文档、`docs/**`（`docs/spec/ref/**` 除外）、`NOTICE` 与 `CITATION.cff` 适用 `CC-BY-4.0`（Creative Commons Attribution 4.0 International），并由 `REUSE.toml` 与 `LICENSES/` 机械声明。 | [`REUSE.toml`](../../REUSE.toml)；`Cargo.toml`；`LICENSE`；`LICENSES/`；`NOTICE`；`CITATION.cff` | 已强控 |
 | **`R-OSS-04`** | **中英双语入口、零断链与零孤儿可达性**：根目录及法律合规文件（`README.md`、`LICENSE`、`NOTICE`、`CITATION.cff`、`.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`）保持英文；`docs/` 下规范、架构与指南采用正式简体中文，全部活跃文档须从 [`docs/README.md`](../README.md) 零孤儿可达且零断链。 | [`docs/README.md`](../README.md)；`scripts/check_ssot.py`（Check 3, Check 7, Check 14 Part B） | 已强控 |
 | **`R-OSS-05`** | **源码纯英文注释、纯 ASCII 路径与 100% `@spec(...)` 追溯**：全部 Rust 与 Lean 源码维持纯英文技术注释与标识符；全仓文件路径严格纯 ASCII；`crates/*/src/**/*.rs` 100% 携带 `@spec(...)` 规范锚点注释，且禁止平铺散落与超长 CLI 入口（`main.rs <= 400` 行）。 | `scripts/check_ssot.py`（Check 8, Check 9, Check 11, Check 13） | 已强控 |
-| **`R-OSS-06`** | **Check 15–17 零残留、命名棘轮与资源/MSRV 卫生门禁**：严禁仓内残留 `wave_*_cmds.rs`、`world_apex_cmds.rs`、`gate[0-9]+_*.rs`、本机绝对路径泄露（Check 5）、夸张或营销禁用词（Check 6）、`.github/work-tracking-contract.json` 与 `scripts/__pycache__/*.pyc` 碎片（Check 15d）；同步执行 `WS-39` 历史代号文件棘轮与新建 crate 去版本号门禁（Check 16）及 `WS-41`/`WS-42` MSRV 1.85 与低资源构建档位门禁（Check 17）。 | `scripts/check_ssot.py`（Check 5, Check 6, Check 15, Check 16, Check 17） | 已强控 |
+| **`R-OSS-06`** | **Check 15–17 零残留、命名棘轮与资源/MSRV 卫生门禁**：严禁仓内残留 `wave_*_cmds.rs`、`world_apex_cmds.rs`、`gate[0-9]+_*.rs`、本机绝对路径泄露（Check 5）、夸张或营销禁用词（Check 6）、`.github/work-tracking-contract.json` 与 `scripts/__pycache__/*.pyc` 碎片（Check 15d）；同步执行 `WS-39` 历史代号文件棘轮与新建 crate 去版本号门禁（Check 16）、`WS-41` 工作区 MSRV 声明门禁（Check 17）及 `WS-42` 低资源构建档位门禁（Check 17）。 | `scripts/check_ssot.py`（Check 5, Check 6, Check 15, Check 16, Check 17） | 已强控 |
 
 ### 7.2 四阶段闭环工作流索引与 6 个可执行正交仓内 Skill
 
@@ -212,7 +212,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 
 - **结构与真源门禁**：`check_ssot.py` Check 1–4、Check 11–12 覆盖工作区 11 crate 一致性、规范 H2 编号与图谱尾节、单一概念主表、6 个正交仓内 Skill 与四层 Diátaxis 文档结构。
 - **链接、路径与可追溯门禁**：`check_ssot.py` Check 5–10、Check 13–14 覆盖零本机路径泄露、禁用措辞、零断链、100% `@spec(...)`、纯 ASCII 路径、正负例隔离、Lean 7 域无环 DAG 与文档零孤儿可达性。
-- **发布卫生、命名棘轮与资源/MSRV 门禁**：`check_ssot.py` Check 15（公共卫生零残留）、Check 16（`WS-39` 历史代号 `.rs` 棘轮 `<= 77` 及禁新增版本号 crate）、Check 17（`WS-41`/`WS-42` MSRV 1.85 零 `&& let ` 回归及 `[profile.dev]`/`[profile.test]` 低资源档位）与 [`scripts/preflight.py`](../../scripts/preflight.py) 共同构成提交前与发布前的唯一离线静态阻断入口，全部 17 项均遵循 `WS-43` 可证伪失败模式与非空扫描守卫。
+- **发布卫生、命名棘轮与资源/MSRV 门禁**：`check_ssot.py` Check 15（公共卫生零残留）、Check 16（`WS-39` 历史代号 `.rs` 棘轮 `<= 77` 及禁新增版本号 crate）、Check 17（`WS-41` 根 MSRV 有效性、`WS-42` 低资源档位）与 Check 35（Cargo、Clippy、rustup、Dev Container、CI 和 Rust-0 生成器的工具链一致性）共同构成提交前与发布前的唯一离线静态阻断入口，均遵循 `WS-43` 可证伪失败模式与非空扫描守卫。
 
 ### 7.4 实测工程缺口与国际标准双向强控锚点（`WS-39..WS-43`）
 
@@ -220,7 +220,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | :---: | :--- | :---: | :--- |
 | **`WS-39`** | [源码与测试命名卫生及去历史代号棘轮门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-OSS-05`、`R-OSS-06` | `scripts/check_ssot.py` Check 16：扫描 `crates/` 全部 `.rs`，锁死含 `v27_`/`v28_`/`p1_`/`gate\d+`/`omega` 文件名基线 `<= 77`，并禁止除存量 `gift-v1-frontend` 外任何新增含版本号片段的 crate；任一新增即 FAIL。 |
 | **`WS-40`** | [测试分层与快速反馈 SLA 门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-TEST-04`、`R-TEST-05` | 默认单测秒级反馈；所有 `spawn rustc` 与 50+ 用例重型 fuzzer 须标记 `#[ignore = "slow: ..."]` 与快测隔离，确保默认 `cargo test` 快速通过且 `-- --ignored` 一键可跑全量重型层。 |
-| **`WS-41`** | [严格 MSRV（Rust 1.85）与零编译阻断门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-OSS-01`、`R-OSS-06` | 根 [`Cargo.toml`](../../Cargo.toml) 声明 `rust-version = "1.85"`；`scripts/check_ssot.py` Check 17 扫描 `crates/*/src/**/*.rs`，命中任意非注释 `&& let `（Rust 1.88+ `let`-chain）或缺失 MSRV 声明即 FAIL。 |
+| **`WS-41`** | [严格工作区 MSRV 与零编译阻断门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-OSS-01`、`R-OSS-06` | 根 [`Cargo.toml`](../../Cargo.toml) 的 `rust-version` 是最低支持版本真源，根 [`rust-toolchain.toml`](../../rust-toolchain.toml) 固定开发工具链；`scripts/check_ssot.py` Check 17 校验 MSRV 声明，Check 35 校验 Cargo、Clippy、rustup、Dev Container、CI 与 Rust-0 生成器的版本一致性。 |
 | **`WS-42`** | [容器与 CI 资源预算治理门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-OSS-06` | 根 [`Cargo.toml`](../../Cargo.toml) 强制 `[profile.dev]` 与 `[profile.test]` 关闭调试信息（`debug = 0`/`false`），并约定 `CARGO_TARGET_DIR` 仓外隔离、`CARGO_INCREMENTAL=0` 与单线程安全模式；`scripts/check_ssot.py` Check 17 缺失低资源配置即 FAIL。 |
 | **`WS-43`** | [零垃圾测试与零表演式门禁铁律](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-TEST-01`、`R-TEST-02`、`R-TEST-06` | 严禁保留或新增纯字符串扫描、空断言、永远 PASS 的表演式门禁或占位测试；废弃矩阵（`check_pareto_16cell.py`、`check_language_completeness_matrix.py`、`check_50dim_completeness_matrix.py`）退出权威门禁；`scripts/check_ssot.py` 17/17 每条检查均强制非空扫描基数守卫与可证伪失败模式。 |
 

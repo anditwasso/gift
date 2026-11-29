@@ -29,6 +29,31 @@ const FILE_BASIC_TEST: &str = "tests/basic_test.gift";
 const FILE_VSCODE_SETTINGS: &str = ".vscode/settings.json";
 const FILE_VSCODE_LAUNCH: &str = ".vscode/launch.json";
 
+const DEFAULT_EDITION: &str = "2024";
+const DEFAULT_LICENSE: &str = "MPL-2.0";
+const CAP_SCRATCH_2K: usize = 2_048;
+const CAP_STACK_4K: usize = 4_096;
+const CAP_STACK_16K: usize = 16_384;
+const CAP_STACK_64K: usize = 65_536;
+const CAP_STEP_STACK_EMBEDDED: usize = 512;
+const CAP_STEP_FUEL_HOST: u64 = 1_000_000;
+const CAP_STEP_FUEL_COMPACT: u64 = 100_000;
+const CAP_CALL_DEPTH_HOST: usize = 64;
+const CAP_CALL_DEPTH_WASM: usize = 32;
+const CAP_CALL_DEPTH_EMBEDDED: usize = 16;
+const CAP_THREAD_STACK_SERVER: usize = 2_097_152;
+const CAP_PAYLOAD_16M: usize = 16_777_216;
+const CAP_COLLECTION_256: usize = 256;
+const CAP_INFLIGHT_4K: usize = 4_096;
+const CAP_INFLIGHT_WASM: usize = 256;
+const CAP_INFLIGHT_EMBEDDED: usize = 16;
+const CAP_RETENTION_INBOX_HOST: u64 = 604_800;
+const CAP_RETENTION_BROKER_HOST: u64 = 259_200;
+const CAP_RETENTION_INBOX_COMPACT: u64 = 172_800;
+const CAP_RETENTION_BROKER_COMPACT: u64 = 86_400;
+const CAP_CPS_DEPTH_HOST: u32 = 64;
+const CAP_CPS_DEPTH_COMPACT: u32 = 8;
+
 const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
 const ERR_E_CLI_USAGE: &str = "E-CLI-USAGE";
 const ERR_E_IO_MKDIR: &str = "E-IO-MKDIR";
@@ -41,6 +66,16 @@ const ERR_E_SCAFFOLD_UNKNOWN_TEMPLATE: &str = "E-SCAFFOLD-UNKNOWN-TEMPLATE";
 const USAGE_NEW: &str =
     "Usage: giftc new <name> [--template <app|lib|service|embedded|wasm>] [--force] [--json]";
 const USAGE_INIT: &str = "Usage: giftc init [dir] [--name <name>] [--template <app|lib|service|embedded|wasm>] [--force] [--json]";
+
+/// Target emission profile selected for a Gift project or template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BuildTargetKind {
+    StdBin,
+    StdLib,
+    NoStdEmbedded,
+    NoStdWasm,
+}
 
 /// Supported project scaffolding templates for `giftc new` and `giftc init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -80,6 +115,26 @@ impl ProjectTemplate {
             Self::Service => "service",
             Self::Embedded => "embedded",
             Self::Wasm => "wasm",
+        }
+    }
+
+    /// Returns the canonical [`BuildTargetKind`] for this scaffolding template.
+    #[must_use]
+    pub const fn build_target_kind(self) -> BuildTargetKind {
+        match self {
+            Self::App | Self::Service => BuildTargetKind::StdBin,
+            Self::Lib => BuildTargetKind::StdLib,
+            Self::Embedded => BuildTargetKind::NoStdEmbedded,
+            Self::Wasm => BuildTargetKind::NoStdWasm,
+        }
+    }
+
+    /// Returns the canonical entry `.gift` path for this template.
+    #[must_use]
+    pub const fn entry_rel(self) -> &'static str {
+        match self {
+            Self::App | Self::Service => FILE_SRC_MAIN,
+            Self::Lib | Self::Embedded | Self::Wasm => FILE_SRC_LIB,
         }
     }
 }
@@ -241,34 +296,80 @@ fn write_scaffold_file(root: &Path, rel_path: &str, content: &str) -> Result<(),
 }
 
 fn render_gift_toml(name: &str, template: ProjectTemplate) -> String {
-    let entry = match template {
-        ProjectTemplate::Lib => FILE_SRC_LIB,
-        ProjectTemplate::App
-        | ProjectTemplate::Service
-        | ProjectTemplate::Embedded
-        | ProjectTemplate::Wasm => FILE_SRC_MAIN,
-    };
-    let target_profile = match template {
-        ProjectTemplate::App => "native",
-        ProjectTemplate::Lib => "library",
-        ProjectTemplate::Service => "service",
-        ProjectTemplate::Embedded => "embedded-nostd",
-        ProjectTemplate::Wasm => "wasm32-unknown-unknown",
-    };
-    format!(
+    let entry = template.entry_rel();
+    let header = format!(
         "[package]\n\
          name = \"{name}\"\n\
          version = \"0.1.0\"\n\
-         edition = \"2026\"\n\
-         template = \"{}\"\n\
+         edition = \"{DEFAULT_EDITION}\"\n\
          entry = \"{entry}\"\n\
-         target_profile = \"{target_profile}\"\n\
-         \n\
-         [limits.zone_a]\n\
-         max_loop_bound = 1000000\n\
-         forbid_unsafe = true\n",
-        template.as_str()
-    )
+         license = \"{DEFAULT_LICENSE}\"\n\n"
+    );
+
+    let limits = match template.build_target_kind() {
+        BuildTargetKind::StdBin | BuildTargetKind::StdLib => format!(
+            "[limits.core_m0]\n\
+             max_step_fuel = {CAP_STEP_FUEL_HOST}\n\
+             max_scratch_bytes = {CAP_STACK_64K}\n\
+             max_call_depth = {CAP_CALL_DEPTH_HOST}\n\n\
+             [limits.targets.server]\n\
+             ptr_bytes = 8\n\
+             thread_stack_bytes = {CAP_THREAD_STACK_SERVER}\n\n\
+             [limits.codec]\n\
+             zone_a_max_depth = 32\n\
+             zone_c_max_depth = 256\n\
+             max_payload_bytes = {CAP_PAYLOAD_16M}\n\
+             max_collection_len = {CAP_STACK_64K}\n\n\
+             [limits.runtime]\n\
+             max_cps_recursion_depth = {CAP_CPS_DEPTH_HOST}\n\
+             inbox_retention_secs = {CAP_RETENTION_INBOX_HOST}\n\
+             broker_topic_retention_secs = {CAP_RETENTION_BROKER_HOST}\n\
+             max_inflight_effects = {CAP_INFLIGHT_4K}\n"
+        ),
+        BuildTargetKind::NoStdEmbedded => format!(
+            "[limits.core_m0]\n\
+             max_step_stack_bytes = {CAP_STEP_STACK_EMBEDDED}\n\
+             max_step_fuel = {CAP_STEP_FUEL_COMPACT}\n\
+             max_scratch_bytes = {CAP_SCRATCH_2K}\n\
+             max_call_depth = {CAP_CALL_DEPTH_EMBEDDED}\n\n\
+             [limits.targets.embedded]\n\
+             ptr_bytes = 4\n\
+             thread_stack_bytes = {CAP_STACK_4K}\n\
+             max_step_stack_bytes = {CAP_STEP_STACK_EMBEDDED}\n\
+             max_heap_bytes = 0\n\n\
+             [limits.codec]\n\
+             zone_a_max_depth = 16\n\
+             zone_c_max_depth = 32\n\
+             max_payload_bytes = {CAP_STACK_4K}\n\
+             max_collection_len = {CAP_COLLECTION_256}\n\n\
+             [limits.runtime]\n\
+             max_cps_recursion_depth = {CAP_CPS_DEPTH_COMPACT}\n\
+             inbox_retention_secs = {CAP_RETENTION_INBOX_COMPACT}\n\
+             broker_topic_retention_secs = {CAP_RETENTION_BROKER_COMPACT}\n\
+             max_inflight_effects = {CAP_INFLIGHT_EMBEDDED}\n"
+        ),
+        BuildTargetKind::NoStdWasm => format!(
+            "[limits.core_m0]\n\
+             max_step_fuel = {CAP_STEP_FUEL_COMPACT}\n\
+             max_scratch_bytes = {CAP_STACK_16K}\n\
+             max_call_depth = {CAP_CALL_DEPTH_WASM}\n\n\
+             [limits.targets.wasm32]\n\
+             ptr_bytes = 4\n\
+             thread_stack_bytes = {CAP_STACK_64K}\n\n\
+             [limits.codec]\n\
+             zone_a_max_depth = 16\n\
+             zone_c_max_depth = 64\n\
+             max_payload_bytes = {CAP_STACK_64K}\n\
+             max_collection_len = {CAP_STACK_4K}\n\n\
+             [limits.runtime]\n\
+             max_cps_recursion_depth = {CAP_CPS_DEPTH_COMPACT}\n\
+             inbox_retention_secs = {CAP_RETENTION_INBOX_COMPACT}\n\
+             broker_topic_retention_secs = {CAP_RETENTION_BROKER_COMPACT}\n\
+             max_inflight_effects = {CAP_INFLIGHT_WASM}\n"
+        ),
+    };
+
+    format!("{header}{limits}")
 }
 
 fn render_gitignore() -> String {
@@ -287,21 +388,20 @@ fn render_entry_source(name: &str, template: ProjectTemplate) -> (&'static str, 
             format!(
                 "// Gift application `{name}` (P-1 canonical 22-keyword surface)\n\
                  \n\
+                 type CounterError =\n\
+                   | NegativeValue\n\
+                 \n\
                  type Counter(\n\
                    value: Int,\n\
-                 ) {{\n\
-                   always value >= 0\n\
-                   never value < 0\n\
-                 }}\n\
+                 )\n\
                  \n\
-                 fn step_counter(current: Counter, delta: Int) -> Outcome<Counter, Text> {{\n\
-                   check delta >= 0 else .Err(\"negative_delta\")\n\
-                   Ok(Counter(value: current.value + delta))\n\
+                 fn new_counter(value: Int) -> Outcome<Counter, CounterError> {{\n\
+                 check value >= 0 else .NegativeValue\n\
+                   Ok(Counter(value: value))\n\
                  }}\n\
                  \n\
                  fn main() -> Int {{\n\
-                   bind start = Counter(value: 0)\n\
-                   bind _next = step_counter(start, 1)\n\
+                 bind _start = new_counter(1)\n\
                    0\n\
                  }}\n"
             ),
@@ -311,15 +411,15 @@ fn render_entry_source(name: &str, template: ProjectTemplate) -> (&'static str, 
             format!(
                 "// Gift library `{name}` (P-1 canonical 22-keyword surface)\n\
                  \n\
+                 type BalanceError =\n\
+                   | NegativeCredit\n\
+                 \n\
                  type Balance(\n\
                    cents: Int,\n\
-                 ) {{\n\
-                   always cents >= 0\n\
-                   never cents < 0\n\
-                 }}\n\
+                 )\n\
                  \n\
-                 fn credit(account: Balance, delta: Int) -> Outcome<Balance, Text> {{\n\
-                   check delta >= 0 else .Err(\"negative_credit\")\n\
+                 fn credit(account: Balance, delta: Int) -> Outcome<Balance, BalanceError> {{\n\
+                 check delta >= 0 else .NegativeCredit\n\
                    Ok(Balance(cents: account.cents + delta))\n\
                  }}\n"
             ),
@@ -330,7 +430,7 @@ fn render_entry_source(name: &str, template: ProjectTemplate) -> (&'static str, 
                 "// Gift service `{name}` (Zone A/B pure logic + Zone C port boundary)\n\
                  \n\
                  type ServiceError =\n\
-                   | InvalidAmount(amount: Int)\n\
+                   | InvalidAmount\n\
                    | ClockUnavailable\n\
                  \n\
                  port ServiceClock {{\n\
@@ -338,7 +438,7 @@ fn render_entry_source(name: &str, template: ProjectTemplate) -> (&'static str, 
                  }}\n\
                  \n\
                  fn handle_request(amount: Int) -> Outcome<Int, ServiceError> ! ServiceClock {{\n\
-                   check amount > 0 else .InvalidAmount(amount: amount)\n\
+                 check amount > 0 else .InvalidAmount\n\
                    bind ts = ServiceClock.now_ms()?\n\
                    Ok(ts + amount)\n\
                  }}\n\
@@ -349,48 +449,40 @@ fn render_entry_source(name: &str, template: ProjectTemplate) -> (&'static str, 
             ),
         ),
         ProjectTemplate::Embedded => (
-            FILE_SRC_MAIN,
+            FILE_SRC_LIB,
             format!(
                 "// Gift embedded controller `{name}` (Zone A #![no_std] deterministic core)\n\
                  \n\
                  unit PwmUs\n\
                  \n\
+                 type ActuatorError =\n\
+                   | PulseOutOfRange\n\
+                 \n\
                  type ActuatorState(\n\
                    pulse_us: Int,\n\
-                 ) {{\n\
-                   always pulse_us >= 1000 && pulse_us <= 2000\n\
-                   never pulse_us < 1000 || pulse_us > 2000\n\
-                 }}\n\
+                 )\n\
                  \n\
-                 fn clamp_pulse(cmd_us: Int) -> Outcome<ActuatorState, Text> {{\n\
-                   check cmd_us >= 1000 && cmd_us <= 2000 else .Err(\"pulse_out_of_range\")\n\
+                 fn clamp_pulse(cmd_us: Int) -> Outcome<ActuatorState, ActuatorError> {{\n\
+                 check cmd_us >= 1000 && cmd_us <= 2000 else .PulseOutOfRange\n\
                    Ok(ActuatorState(pulse_us: cmd_us))\n\
-                 }}\n\
-                 \n\
-                 fn main() -> Int {{\n\
-                   bind _state = clamp_pulse(1500)\n\
-                   0\n\
                  }}\n"
             ),
         ),
         ProjectTemplate::Wasm => (
-            FILE_SRC_MAIN,
+            FILE_SRC_LIB,
             format!(
-                "// Gift Wasm validator `{name}` (Zone A deterministic client kernel)\n\
+                "// Gift Wasm validator `{name}` (Zone A #![no_std] deterministic client kernel)\n\
+                 \n\
+                 type ValidationError =\n\
+                   | LengthOutOfBounds\n\
                  \n\
                  type InputPayload(\n\
                    length: Int,\n\
-                 ) {{\n\
-                   always length >= 0 && length <= 1024\n\
-                   never length < 0 || length > 1024\n\
-                 }}\n\
+                 )\n\
                  \n\
-                 fn validate_length(len: Int) -> Bool {{\n\
-                   len >= 0 && len <= 1024\n\
-                 }}\n\
-                 \n\
-                 fn main() -> Int {{\n\
-                   when validate_length(64) {{ 0 }} else {{ 1 }}\n\
+                 fn validate_payload(len: Int) -> Outcome<InputPayload, ValidationError> {{\n\
+                 check len >= 0 && len <= 1024 else .LengthOutOfBounds\n\
+                   Ok(InputPayload(length: len))\n\
                  }}\n"
             ),
         ),
@@ -784,18 +876,31 @@ mod tests {
     fn all_five_templates_generate_valid_p1_sources_and_vscode_configs() {
         let frontend = P1CanonicalFrontend::new();
         let templates = [
-            (ProjectTemplate::App, FILE_SRC_MAIN),
-            (ProjectTemplate::Lib, FILE_SRC_LIB),
-            (ProjectTemplate::Service, FILE_SRC_MAIN),
-            (ProjectTemplate::Embedded, FILE_SRC_MAIN),
-            (ProjectTemplate::Wasm, FILE_SRC_MAIN),
+            (ProjectTemplate::App, FILE_SRC_MAIN, BuildTargetKind::StdBin),
+            (ProjectTemplate::Lib, FILE_SRC_LIB, BuildTargetKind::StdLib),
+            (
+                ProjectTemplate::Service,
+                FILE_SRC_MAIN,
+                BuildTargetKind::StdBin,
+            ),
+            (
+                ProjectTemplate::Embedded,
+                FILE_SRC_LIB,
+                BuildTargetKind::NoStdEmbedded,
+            ),
+            (
+                ProjectTemplate::Wasm,
+                FILE_SRC_LIB,
+                BuildTargetKind::NoStdWasm,
+            ),
         ];
 
-        for (template, expected_entry) in templates {
+        for (template, expected_entry, expected_target) in templates {
             let label = template.as_str();
             let dir = unique_temp_dir(label);
             let _ = fs::remove_dir_all(&dir);
 
+            assert_eq!(template.build_target_kind(), expected_target);
             let project_name = format!("demo_{label}");
             let result = scaffold_project(&dir, &project_name, template, false)
                 .expect("scaffold_project must succeed on fresh dir");
@@ -819,15 +924,37 @@ mod tests {
                     .contains(&FILE_VSCODE_LAUNCH.to_owned())
             );
 
-            // Verify generated entry and test `.gift` files parse cleanly under P-1 CST.
+            // Verify generated gift.toml parses cleanly and obeys all Class-1 laws.
+            let toml_src =
+                fs::read_to_string(dir.join(MANIFEST_GIFT_TOML)).expect("read generated gift.toml");
+            let manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(&toml_src)
+                .expect("generated gift.toml must parse cleanly");
+            manifest
+                .limits
+                .validate_class1_laws()
+                .expect("generated gift.toml must satisfy Class-1 laws");
+
+            // Verify generated entry and test `.gift` files parse and check cleanly under P-1.
             for rel in [expected_entry, FILE_BASIC_TEST] {
                 let src = fs::read_to_string(dir.join(rel)).expect("read generated .gift");
+                assert!(
+                    !src.contains(".Err("),
+                    "template `{label}` file `{rel}` must not emit deprecated `.Err(`"
+                );
                 let cst = frontend.parse_p1_cst(&src).expect("valid P-1 CST");
                 assert!(
                     cst.diagnostics.is_empty(),
                     "template `{label}` file `{rel}` had parse diagnostics: {:?}",
                     cst.diagnostics
                 );
+                frontend
+                    .check_p1_end_to_end(&project_name, &src)
+                    .unwrap_or_else(|diags| {
+                        panic!(
+                            "template `{label}` file `{rel}` failed P-1 end-to-end check: {}",
+                            diags.join("\n")
+                        )
+                    });
             }
 
             let settings =
@@ -842,6 +969,32 @@ mod tests {
 
             let _ = fs::remove_dir_all(&dir);
         }
+
+        // Verify `giftc init` initializes an existing empty directory with valid gift.toml and P-1 source.
+        let init_dir = unique_temp_dir("init_embedded");
+        let _ = fs::remove_dir_all(&init_dir);
+        fs::create_dir_all(&init_dir).expect("create init temp dir");
+        assert_eq!(
+            cmd_init(&[
+                init_dir.display().to_string(),
+                "--name".to_owned(),
+                "init_sensor".to_owned(),
+                "--template".to_owned(),
+                "embedded".to_owned(),
+                "--json".to_owned(),
+            ]),
+            ExitCode::SUCCESS
+        );
+        let init_toml =
+            fs::read_to_string(init_dir.join(MANIFEST_GIFT_TOML)).expect("read init gift.toml");
+        let init_manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(&init_toml)
+            .expect("init gift.toml must parse");
+        init_manifest
+            .limits
+            .validate_class1_laws()
+            .expect("init gift.toml must satisfy Class-1 laws");
+        assert!(init_dir.join(FILE_SRC_LIB).is_file());
+        let _ = fs::remove_dir_all(&init_dir);
     }
 
     #[test]

@@ -16,9 +16,21 @@ use std::fmt::Write as _;
 /// so D4 implicit tail/return `Ok(...)` wrapping never double-wraps a `Result`.
 fn is_already_result_expr(expr: &Expr) -> bool {
     match expr {
-        Expr::Call { name, .. } => name == "Ok" || name == "Err",
+        Expr::Call { name, .. } => {
+            matches!(
+                name.as_str(),
+                "Ok" | "Err" | "Outcome::Ok" | "Outcome::Fail"
+            )
+        }
+        Expr::RecordLit { type_name, .. } => {
+            matches!(
+                type_name.as_str(),
+                "Ok" | "Err" | "Outcome::Ok" | "Outcome::Fail"
+            )
+        }
         Expr::EnumVariant { enum_name, variant } => {
-            (enum_name == "Result" && (variant == "Ok" || variant == "Err"))
+            (matches!(enum_name.as_str(), "Result" | "Outcome")
+                && matches!(variant.as_str(), "Ok" | "Err" | "Fail"))
                 || variant == "Ok"
                 || variant == "Err"
         }

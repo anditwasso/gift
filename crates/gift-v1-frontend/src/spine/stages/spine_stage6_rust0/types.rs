@@ -126,7 +126,7 @@ fn is_type_copy_rust0<'a>(
         },
         Type::Generic { name, args } => match name.as_str() {
             "Decimal" => true,
-            "Option" | "Result" => {
+            "Option" | "Outcome" | "Result" => {
                 !args.is_empty()
                     && args
                         .iter()
@@ -157,7 +157,7 @@ pub(super) fn is_type_copy_resolved(
         }
         Type::Generic { name, args } => match name.as_str() {
             "Decimal" => true,
-            "Option" | "Result" => {
+            "Option" | "Outcome" | "Result" => {
                 !args.is_empty()
                     && args
                         .iter()
@@ -410,9 +410,9 @@ pub(super) fn lower_type(ty: &Type) -> Result<String, String> {
                     lowered.join(", ")
                 ))
             }
-            "Result" => {
+            "Outcome" | "Result" => {
                 if args.is_empty() {
-                    return Err("generic type `Result` requires type arguments".to_owned());
+                    return Err(format!("generic type `{name}` requires type arguments"));
                 }
                 let lowered = lower_type_args(args)?;
                 Ok(format!("Result<{}>", lowered.join(", ")))

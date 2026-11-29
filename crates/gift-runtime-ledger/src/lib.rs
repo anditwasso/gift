@@ -20,6 +20,9 @@
 //! - Exact integer budget conservation (`available + locked + committed == initial_budget`).
 //! - Seeded xorshift64 4-point fault injection (`PreWrite`, `PreSend`, `PreRecv`, `PreCommit`).
 
+#[cfg(all(feature = "production", not(feature = "sota-wheels")))]
+compile_error!("E-NIH-FALLBACK-IN-PROD: feature `production` requires `sota-wheels`");
+
 #[path = "temporal/bitemporal_chisholm.rs"]
 pub mod bitemporal_chisholm;
 #[path = "collections/dbsp_zset.rs"]

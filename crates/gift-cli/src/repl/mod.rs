@@ -18,6 +18,13 @@ pub use completeness::{InputCompleteness, check_input_completeness};
 pub use session::{DEFAULT_REPL_FUEL, DEFAULT_REPL_SEED, ReplOutput, ReplSession};
 
 const ERR_E_REPL_CLI_ARG: &str = "E-REPL-CLI-ARG";
+const ERR_E_REPL_IO_CODE: &str = "E-REPL-IO";
+const ERR_E_REPL_VM_CODE: &str = "E-REPL-VM";
+
+const EXIT_OK: u8 = 0;
+const EXIT_RUNTIME_FAILURE: u8 = 1;
+const EXIT_DIAGNOSTIC_ERROR: u8 = 2;
+const EXIT_CLI_OR_IO_ERROR: u8 = 3;
 
 /// Configuration options for [`run_repl_io`] and [`cmd_repl`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +35,8 @@ pub struct ReplOptions {
     pub rng_seed: u64,
     /// Optional `.gift` file loaded atomically before entering the prompt loop.
     pub load_file: Option<PathBuf>,
+    /// Optional single cell/expression evaluated non-interactively (`--eval <expr>`).
+    pub eval_expr: Option<String>,
     /// When `true`, suppresses interactive banner/prompts for clean piped/CI runs.
     pub batch: bool,
 }
@@ -38,17 +47,19 @@ impl Default for ReplOptions {
             fuel_budget: DEFAULT_REPL_FUEL,
             rng_seed: DEFAULT_REPL_SEED,
             load_file: None,
+            eval_expr: None,
             batch: false,
         }
     }
 }
 
-/// Executes the interactive REPL loop over arbitrary `BufRead` / `Write` streams
-/// (zero TTY requirement, deterministic for piped and in-memory `Cursor` tests).
+/// Executes the interactive REPL loop (or `--eval` single-shot evaluation) over
+/// arbitrary `BufRead` / `Write` streams (zero TTY requirement, deterministic for
+/// piped and in-memory `Cursor` tests).
 pub fn run_repl_io<R: BufRead, W: Write>(reader: R, writer: &mut W, opts: ReplOptions) -> ExitCode {
     let mut session = ReplSession::with_config(opts.fuel_budget, opts.rng_seed);
 
-    if !opts.batch {
+    if !opts.batch && opts.eval_expr.is_none() {
         let _ = writeln!(
             writer,
             "Gift 0.1.0 REPL (fuel={}, seed=0x{:016x}) — type :help for commands, :quit to exit",
@@ -61,18 +72,22 @@ pub fn run_repl_io<R: BufRead, W: Write>(reader: R, writer: &mut W, opts: ReplOp
         let load_cmd = format!(":load {}", path.display());
         match session.eval_input(&load_cmd) {
             ReplOutput::Info(msg) | ReplOutput::Value(msg) => {
-                if !msg.is_empty() {
+                if opts.eval_expr.is_none() && !msg.is_empty() {
                     let _ = writeln!(writer, "{msg}");
                 }
             }
             ReplOutput::Diagnostics(diags) => {
-                for d in diags {
+                for d in &diags {
                     let _ = writeln!(writer, "error: {d}");
                 }
-                return ExitCode::FAILURE;
+                return classify_diagnostics_exit_code(&diags);
             }
-            ReplOutput::Exit => return ExitCode::SUCCESS,
+            ReplOutput::Exit => return ExitCode::from(EXIT_OK),
         }
+    }
+
+    if let Some(ref expr) = opts.eval_expr {
+        return eval_single_expr(&mut session, writer, expr);
     }
 
     let mut buffer = String::new();
@@ -91,8 +106,8 @@ pub fn run_repl_io<R: BufRead, W: Write>(reader: R, writer: &mut W, opts: ReplOp
         let next_line = match lines.next() {
             Some(Ok(line)) => line,
             Some(Err(e)) => {
-                let _ = writeln!(writer, "error: I/O read failure: {e}");
-                return ExitCode::FAILURE;
+                let _ = writeln!(writer, "error: {ERR_E_REPL_IO_CODE}: I/O read failure: {e}");
+                return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
             }
             None => {
                 if !buffer.trim().is_empty() {
@@ -120,7 +135,66 @@ pub fn run_repl_io<R: BufRead, W: Write>(reader: R, writer: &mut W, opts: ReplOp
         }
     }
 
-    ExitCode::SUCCESS
+    ExitCode::from(EXIT_OK)
+}
+
+fn eval_single_expr<W: Write>(session: &mut ReplSession, writer: &mut W, expr: &str) -> ExitCode {
+    if expr.trim().is_empty() {
+        let _ = writeln!(
+            writer,
+            "error: {ERR_E_REPL_CLI_ARG}: `--eval` requires a non-empty expression"
+        );
+        return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
+    }
+
+    match session.eval_input(expr) {
+        ReplOutput::Value(msg) | ReplOutput::Info(msg) => {
+            if !msg.is_empty() && writeln!(writer, "{msg}").is_err() {
+                return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
+            }
+            ExitCode::from(EXIT_OK)
+        }
+        ReplOutput::Exit => ExitCode::from(EXIT_OK),
+        ReplOutput::Diagnostics(diags) => {
+            for d in &diags {
+                if writeln!(writer, "error: {d}").is_err() {
+                    return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
+                }
+            }
+            classify_diagnostics_exit_code(&diags)
+        }
+    }
+}
+
+/// Classifies REPL diagnostics into strict process exit codes:
+/// - `3`: CLI argument or I/O failure
+/// - `1`: VM runtime trap or assertion/invariant failure
+/// - `2`: Lexer, syntax, type, or static verification diagnostic error
+fn classify_diagnostics_exit_code(diags: &[String]) -> ExitCode {
+    if diags.iter().any(|d| {
+        d.contains(ERR_E_REPL_IO_CODE)
+            || d.contains(ERR_E_REPL_CLI_ARG)
+            || d.contains("I/O read failure")
+    }) {
+        return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
+    }
+
+    if diags.iter().any(|d| {
+        d.contains(ERR_E_REPL_VM_CODE)
+            || d.contains("E-VM-")
+            || d.contains("E-ASSERT")
+            || d.contains("INVARIANT-VIOLATED")
+            || d.contains("OutOfFuel")
+            || d.contains("DivisionByZero")
+            || d.contains("ArithmeticOverflow")
+            || d.contains("TypeTrap")
+            || d.contains("did not halt cleanly")
+            || d.contains("assertion failed")
+    }) {
+        return ExitCode::from(EXIT_RUNTIME_FAILURE);
+    }
+
+    ExitCode::from(EXIT_DIAGNOSTIC_ERROR)
 }
 
 /// Returns `true` iff the REPL loop should terminate (`ReplOutput::Exit`).
@@ -142,7 +216,7 @@ fn write_repl_output<W: Write>(writer: &mut W, output: &ReplOutput) -> bool {
     }
 }
 
-/// CLI entrypoint for `giftc repl [--fuel <N>] [--seed <S>] [--load <file.gift>] [--batch]`.
+/// CLI entrypoint for `giftc repl [--fuel <N>] [--seed <S>] [--load <file.gift>] [--eval <expr>] [--batch]`.
 pub fn cmd_repl(args: &[String]) -> ExitCode {
     let mut opts = ReplOptions::default();
     let mut iter = args.iter();
@@ -152,9 +226,9 @@ pub fn cmd_repl(args: &[String]) -> ExitCode {
             "--help" | "-h" => {
                 let _ = writeln!(
                     io::stdout(),
-                    "USAGE: giftc repl [--fuel <N>] [--seed <S>] [--load <file.gift>] [--batch]"
+                    "USAGE: giftc repl [--fuel <N>] [--seed <S>] [--load <file.gift>] [--eval <expr>] [--batch]"
                 );
-                return ExitCode::SUCCESS;
+                return ExitCode::from(EXIT_OK);
             }
             "--batch" => opts.batch = true,
             "--fuel" => {
@@ -163,7 +237,7 @@ pub fn cmd_repl(args: &[String]) -> ExitCode {
                         io::stderr(),
                         "{ERR_E_REPL_CLI_ARG}: `--fuel` requires a positive integer"
                     );
-                    return ExitCode::FAILURE;
+                    return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
                 };
                 match val.parse::<u64>() {
                     Ok(n) if n >= 1 => opts.fuel_budget = n,
@@ -172,7 +246,7 @@ pub fn cmd_repl(args: &[String]) -> ExitCode {
                             io::stderr(),
                             "{ERR_E_REPL_CLI_ARG}: invalid `--fuel` value `{val}`"
                         );
-                        return ExitCode::FAILURE;
+                        return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
                     }
                 }
             }
@@ -182,7 +256,7 @@ pub fn cmd_repl(args: &[String]) -> ExitCode {
                         io::stderr(),
                         "{ERR_E_REPL_CLI_ARG}: `--seed` requires a u64"
                     );
-                    return ExitCode::FAILURE;
+                    return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
                 };
                 let parsed =
                     if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X")) {
@@ -197,7 +271,7 @@ pub fn cmd_repl(args: &[String]) -> ExitCode {
                             io::stderr(),
                             "{ERR_E_REPL_CLI_ARG}: invalid `--seed` value `{val}`"
                         );
-                        return ExitCode::FAILURE;
+                        return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
                     }
                 }
             }
@@ -207,16 +281,44 @@ pub fn cmd_repl(args: &[String]) -> ExitCode {
                         io::stderr(),
                         "{ERR_E_REPL_CLI_ARG}: `--load` requires a file path"
                     );
-                    return ExitCode::FAILURE;
+                    return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
                 };
                 opts.load_file = Some(PathBuf::from(val));
+            }
+            "--eval" => {
+                let Some(val) = iter.next() else {
+                    let _ = writeln!(
+                        io::stderr(),
+                        "{ERR_E_REPL_CLI_ARG}: `--eval` requires an expression"
+                    );
+                    return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
+                };
+                if val.trim().is_empty() {
+                    let _ = writeln!(
+                        io::stderr(),
+                        "{ERR_E_REPL_CLI_ARG}: `--eval` requires a non-empty expression"
+                    );
+                    return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
+                }
+                opts.eval_expr = Some(val.clone());
+            }
+            other if other.starts_with("--eval=") => {
+                let val = other.strip_prefix("--eval=").unwrap_or("");
+                if val.trim().is_empty() {
+                    let _ = writeln!(
+                        io::stderr(),
+                        "{ERR_E_REPL_CLI_ARG}: `--eval` requires a non-empty expression"
+                    );
+                    return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
+                }
+                opts.eval_expr = Some(val.to_owned());
             }
             other => {
                 let _ = writeln!(
                     io::stderr(),
                     "{ERR_E_REPL_CLI_ARG}: unknown flag `{other}` (use `--help`)"
                 );
-                return ExitCode::FAILURE;
+                return ExitCode::from(EXIT_CLI_OR_IO_ERROR);
             }
         }
     }

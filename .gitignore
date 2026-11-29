@@ -34,3 +34,5 @@ docs/generated/atlas/
 # Lean 4 build artifacts
 proofs/lean4/.lake/
 proofs/lean4/lake-manifest.json
+
+.VSCodeCounter

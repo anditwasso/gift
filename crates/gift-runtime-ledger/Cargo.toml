@@ -32,6 +32,7 @@ path = "src/lib.rs"
 
 [features]
 default = []
+production = []
 sota-wheels = [
     "dep:jiff",
     "dep:jsonwebtoken",

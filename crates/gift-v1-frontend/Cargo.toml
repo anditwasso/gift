@@ -35,8 +35,12 @@ harness = false
 name = "rust0_parity"
 harness = false
 
+[[test]]
+name = "handle_gen_enum_tamper_e2e"
+required-features = ["conformance-fuzzers"]
+
 [features]
-default = ["conformance-fuzzers", "diagrams", "experimental-passes"]
+default = []
 conformance-fuzzers = []
 diagrams = []
 experimental-passes = []

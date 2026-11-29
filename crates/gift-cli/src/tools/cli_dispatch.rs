@@ -254,6 +254,10 @@ fn cmd_p1_run(args: &[String]) -> i32 {
     };
 
     match spine_p1_run_source(&module_name, &source) {
+        Ok(report) if report.vm_steps == 0 => {
+            eprintln!("p1-run: source does not declare a runnable `main`");
+            GiftExitCode::Failure.as_i32()
+        }
         Ok(report) => {
             println!(
                 "p1-run ok: module={}, types={}, fns={}, units={}, stack_bytes={}, rust0_bytes={}, vm_steps={}, wall2_tag={}",
@@ -788,6 +792,11 @@ fn settle(o: Order) -> Int {
         );
         assert_eq!(
             try_dispatch_v27_subcommand(&to_args(&["p1-run", "--inline", VALID_P1_INLINE])),
+            Some(1)
+        );
+        let runnable_p1 = "fn main() -> Int {\n    37\n}\n";
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["p1-run", "--inline", runnable_p1])),
             Some(0)
         );
 

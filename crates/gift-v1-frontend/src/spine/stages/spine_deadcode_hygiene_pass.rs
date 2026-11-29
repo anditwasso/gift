@@ -75,7 +75,6 @@ struct ReachabilityState<'a> {
     fn_map: BTreeMap<&'a str, &'a FnDecl>,
     record_map: BTreeMap<&'a str, &'a RecordDecl>,
     enum_names: BTreeSet<&'a str>,
-    effect_map: BTreeMap<&'a str, &'a EffectDecl>,
 
     reachable_functions: BTreeSet<String>,
     reachable_records: BTreeSet<String>,
@@ -98,17 +97,11 @@ impl<'a> ReachabilityState<'a> {
             .map(|r| (r.name.as_str(), r))
             .collect();
         let enum_names: BTreeSet<&'a str> = program.enums.iter().map(|e| e.name.as_str()).collect();
-        let effect_map: BTreeMap<&'a str, &'a EffectDecl> = program
-            .effects
-            .iter()
-            .map(|e| (e.name.as_str(), e))
-            .collect();
 
         Self {
             fn_map,
             record_map,
             enum_names,
-            effect_map,
             reachable_functions: BTreeSet::new(),
             reachable_records: BTreeSet::new(),
             reachable_enums: BTreeSet::new(),
@@ -152,14 +145,12 @@ impl<'a> ReachabilityState<'a> {
         }
     }
 
-    fn visit_effect(&mut self, effect_name: &str) {
-        if let Some(eff) = self.effect_map.get(effect_name).copied() {
-            for op in &eff.ops {
-                for p in &op.params {
-                    self.visit_type(&p.ty);
-                }
-                self.visit_type(&op.ret_ty);
+    fn visit_effect(&mut self, effect: &EffectDecl) {
+        for op in &effect.ops {
+            for param in &op.params {
+                self.visit_type(&param.ty);
             }
+            self.visit_type(&op.ret_ty);
         }
     }
 
@@ -249,10 +240,7 @@ impl<'a> ReachabilityState<'a> {
                     self.visit_expr(arg);
                 }
             }
-            Expr::Perform {
-                effect_name, args, ..
-            } => {
-                self.visit_effect(effect_name);
+            Expr::Perform { args, .. } => {
                 for arg in args {
                     self.visit_expr(arg);
                 }
@@ -287,9 +275,6 @@ impl<'a> ReachabilityState<'a> {
                         self.visit_type(&p.ty);
                     }
                     self.visit_type(&func.ret_ty);
-                    for eff_name in &func.effects {
-                        self.visit_effect(eff_name);
-                    }
                     self.visit_block(&func.body);
                 }
             }
@@ -529,7 +514,7 @@ fn is_var_read_in_expr_scoped(var_name: &str, expr: &Expr, enum_names: &BTreeSet
 /// Performs deterministic Whole-Program Reachability pruning and local `let`
 /// unused-variable sanitization over `program`, rooted at `entry_roots` plus
 /// every `DesignDecl` state machine (state fields, transitions, guards, and
-/// spec invariants).
+/// spec invariants) and the signatures of all retained effect declarations.
 pub fn prune_and_sanitize_program_for_binary(
     program: &Program,
     entry_roots: &[&str],
@@ -541,6 +526,9 @@ pub fn prune_and_sanitize_program_for_binary(
     }
     for design in &program.designs {
         state.visit_design(design);
+    }
+    for effect in &program.effects {
+        state.visit_effect(effect);
     }
     state.drain_closure();
 
@@ -995,6 +983,35 @@ pub fn main() -> Int {
         assert_eq!(report.unused_locals_prefixed, 0);
         assert_eq!(pruned.records.len(), 2);
         assert_eq!(pruned.enums.len(), 1);
+    }
+
+    #[test]
+    fn retained_effect_signatures_keep_transitive_types_without_runtime_calls() {
+        let src = r#"
+type PayloadKind = First | Second;
+type Receipt = Recorded | Rejected;
+type Payload = { kind: PayloadKind };
+type UnusedRecord = { value: Int };
+
+effect Sink {
+    fn put(payload: Payload) -> Receipt;
+}
+
+fn main() -> Int { 1 }
+"#;
+        let program = parse(src).expect("effect signature program must parse");
+        let (pruned, report) = prune_and_sanitize_program_for_binary(&program, &["main"]);
+
+        assert_eq!(pruned.effects, program.effects);
+        assert_eq!(
+            report.reachable_records,
+            BTreeSet::from(["Payload".to_owned()])
+        );
+        assert_eq!(
+            report.reachable_enums,
+            BTreeSet::from(["PayloadKind".to_owned(), "Receipt".to_owned()])
+        );
+        assert_eq!(report.pruned_dead_records, vec!["UnusedRecord".to_owned()]);
     }
 
     #[test]

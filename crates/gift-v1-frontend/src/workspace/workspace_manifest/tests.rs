@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use std::collections::BTreeSet;
 
 #[test]
 fn parses_full_gift_toml_manifest() {
@@ -59,6 +60,30 @@ optional = true
     let crypto = &manifest.dependencies["crypto"];
     assert_eq!(crypto.path.as_deref(), Some("crates/crypto"));
     assert!(crypto.optional);
+}
+
+#[test]
+fn records_only_target_profiles_explicitly_declared_by_the_manifest() {
+    let manifest = parse_gift_toml(
+        r#"
+[package]
+name = "targeted-app"
+version = "0.1.0"
+entry = "src/main.gift"
+
+[limits.targets.server]
+ptr_bytes = 8
+thread_stack_bytes = 2097152
+"#,
+    )
+    .expect("valid target profile should parse");
+
+    assert_eq!(
+        manifest.declared_target_profiles,
+        BTreeSet::from(["server".to_owned()])
+    );
+    assert!(manifest.limits.targets.contains_key("embedded_ptr4"));
+    assert!(!manifest.declared_target_profiles.contains("embedded_ptr4"));
 }
 
 #[test]

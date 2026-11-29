@@ -236,12 +236,16 @@ pub mod rust0_lifetime_elision;
 pub mod rust0_master_backend;
 #[path = "codegen/rust0/rust0_match_niche_emit.rs"]
 pub mod rust0_match_niche_emit;
+#[path = "codegen/rust0/rust0_semantic_outliner.rs"]
+pub mod rust0_semantic_outliner;
 #[path = "codegen/rust0/rust0_workspace_emitter.rs"]
 pub mod rust0_workspace_emitter;
 #[path = "codegen/opt/rust_codegen_quality_auditor.rs"]
 pub mod rust_codegen_quality_auditor;
 #[path = "codegen/opt/stage6_bitwidth_bridge.rs"]
 pub mod stage6_bitwidth_bridge;
+#[path = "codegen/rust0/three_zone/mod.rs"]
+pub mod three_zone_rust0;
 #[path = "codegen/targets/vm_full_compiler.rs"]
 pub mod vm_full_compiler;
 #[path = "codegen/targets/wasm_no_std_targets/mod.rs"]
@@ -456,7 +460,7 @@ pub mod rust0_zero_heap_types;
 #[cfg(feature = "experimental-passes")]
 #[path = "spine/passes/scalable_ag_verifier.rs"]
 pub mod scalable_ag_verifier;
-#[cfg(feature = "experimental-passes")]
+#[cfg(any(feature = "experimental-passes", feature = "sota-wheels"))]
 #[path = "frontend/sota_wheel_bridges.rs"]
 pub mod sota_wheel_bridges;
 #[cfg(feature = "experimental-passes")]

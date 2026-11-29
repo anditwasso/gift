@@ -509,31 +509,60 @@ impl<'a> MirBuilder<'a> {
                     self.emit_stmt(dst, Rvalue::Binary(MirBinOp::Div, arg_ops[0], arg_ops[1]));
                     Operand::Local(dst)
                 } else {
-                    Operand::Local(self.fresh_local())
+                    let dst = self.fresh_local();
+                    self.emit_stmt(
+                        dst,
+                        Rvalue::Call {
+                            callee: name.clone(),
+                            args: arg_ops,
+                        },
+                    );
+                    Operand::Local(dst)
                 }
             }
             Expr::Perform {
-                effect_name: _,
-                op: _,
+                effect_name,
+                op,
                 args,
             } => {
-                for arg in args {
-                    let _ = self.lower_expr(arg);
-                }
-                Operand::Local(self.fresh_local())
+                let args = args.iter().map(|arg| self.lower_expr(arg)).collect();
+                let dst = self.fresh_local();
+                self.emit_stmt(
+                    dst,
+                    Rvalue::Perform {
+                        effect: effect_name.clone(),
+                        operation: op.clone(),
+                        args,
+                    },
+                );
+                Operand::Local(dst)
             }
-            Expr::RecordLit {
-                type_name: _,
-                fields,
-            } => {
-                for (_, field_expr) in fields {
-                    let _ = self.lower_expr(field_expr);
-                }
-                Operand::Local(self.fresh_local())
+            Expr::RecordLit { type_name, fields } => {
+                let fields = fields
+                    .iter()
+                    .map(|(name, value)| (name.clone(), self.lower_expr(value)))
+                    .collect();
+                let dst = self.fresh_local();
+                self.emit_stmt(
+                    dst,
+                    Rvalue::Construct {
+                        type_name: type_name.clone(),
+                        fields,
+                    },
+                );
+                Operand::Local(dst)
             }
-            Expr::FieldAccess { target, field: _ } => {
-                let _ = self.lower_expr(target);
-                Operand::Local(self.fresh_local())
+            Expr::FieldAccess { target, field } => {
+                let target = self.lower_expr(target);
+                let dst = self.fresh_local();
+                self.emit_stmt(
+                    dst,
+                    Rvalue::Project {
+                        target,
+                        field: field.clone(),
+                    },
+                );
+                Operand::Local(dst)
             }
             Expr::EnumVariant { enum_name, variant } => {
                 let disc = self

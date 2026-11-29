@@ -1480,3 +1480,85 @@ mod first_class_fn_type_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod type_member_and_lambda_tests {
+    use super::{CstItem, Expr, InvariantKind, Stmt, parse};
+    use crate::unified_lexer::lex;
+
+    #[test]
+    fn type_body_retains_methods_invariants_and_field_defaults() {
+        let src = r#"
+type Counter {
+    value: Int = 0
+    always value >= 0
+    fn increment(self: Counter, by: Int) -> Counter { Counter(value: self.value + by) }
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let Some(CstItem::Type(decl)) = cst.items.first() else {
+            panic!("expected a type declaration");
+        };
+        assert_eq!(decl.fields, vec![("value".to_string(), "Int".to_string())]);
+        assert_eq!(decl.field_defaults.len(), 1);
+        assert_eq!(decl.field_defaults[0].0, "value");
+        assert_eq!(decl.methods.len(), 1);
+        assert_eq!(decl.methods[0].name, "increment");
+        assert_eq!(decl.invariants.len(), 1);
+        assert_eq!(decl.invariants[0].kind, InvariantKind::Always);
+    }
+
+    #[test]
+    fn parses_typed_and_zero_argument_lambdas_and_indirect_calls() {
+        let src = r#"
+fn inc() -> Fn(Int) -> Int { |x: Int| x + 1 }
+fn one() -> Fn() -> Int { || 1 }
+fn apply(f: Fn(Int) -> Int, x: Int) -> Int { (f)(x) }
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        assert_eq!(cst.items.len(), 3);
+        let CstItem::Fn(inc) = &cst.items[0] else {
+            panic!("expected `inc` function");
+        };
+        let Some(Stmt::Expr(Expr::Lambda { params, .. })) = inc.body.stmts.last() else {
+            panic!("expected a typed lambda expression");
+        };
+        assert_eq!(params.len(), 1);
+        assert_eq!(params[0].name, "x");
+        let CstItem::Fn(one) = &cst.items[1] else {
+            panic!("expected `one` function");
+        };
+        assert!(
+            matches!(one.body.stmts.last(), Some(Stmt::Expr(Expr::Lambda { params, .. })) if params.is_empty())
+        );
+        let CstItem::Fn(apply) = &cst.items[2] else {
+            panic!("expected `apply` function");
+        };
+        assert!(matches!(
+            apply.body.stmts.last(),
+            Some(Stmt::Expr(Expr::IndirectCall { .. }))
+        ));
+    }
+
+    #[test]
+    fn does_not_continue_a_call_across_a_statement_newline() {
+        let src = "decide f() -> Int {\n  bind rate = 20bps\n  (rate)\n}\n";
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let Some(CstItem::Decide(decide)) = cst.items.first() else {
+            panic!("expected a decide declaration");
+        };
+        assert!(matches!(
+            decide.body.stmts.get(1),
+            Some(Stmt::Expr(Expr::Ident { name, .. })) if name == "rate"
+        ));
+    }
+}

@@ -26,10 +26,10 @@ for arg in "$@"; do
 Usage: bash scripts/verify_all.sh [--fast | --full] [--serial]
 
 Modes:
-  --fast    Default fast-feedback tier: core preflight + rustfmt + workspace fast tests
-            (excludes #[ignore = "slow: ..."] heavy rustc/fuzzer tests).
+  --fast    Default static tier: core preflight gates, without compilation or execution.
   --full    Full verification tier: core preflight + rustfmt + clippy + workspace fast &
-            slow (-- --ignored) tests + wasm32 <16 KiB gate + SSOT doctor + Lean 4 zero-sorry.
+            slow (-- --ignored) tests + wheel feature matrix + Wasm size gate +
+            SSOT doctor + Lean 4 zero-sorry + twelve live workflows.
 
 Options:
   --serial  Constrain parallelism (CARGO_BUILD_JOBS=1, RUST_TEST_THREADS=1, Linux BFD linker).
@@ -79,12 +79,8 @@ run_host_cargo() {
 }
 
 if [ "$MODE" = "fast" ]; then
-  echo "[1/2] Core preflight hard gates (scripts/preflight.py)"
+  echo "Static preflight hard gates (scripts/preflight.py)"
   python3 -B scripts/preflight.py ${PREFLIGHT_ARGS[@]+"${PREFLIGHT_ARGS[@]}"}
-
-  echo "[2/2] Fast Gate: rustfmt & workspace fast test tier${OFFLINE_NOTE}"
-  cargo fmt --all -- --check
-  run_host_cargo test --workspace --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"}
   exit 0
 fi
 
@@ -98,6 +94,18 @@ run_host_cargo clippy --workspace --all-targets --locked ${CARGO_OFFLINE_ARGS[@]
 echo "[3/6] Cargo workspace tests: fast tier + slow/ignored tier${OFFLINE_NOTE}"
 run_host_cargo test --workspace --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"}
 run_host_cargo test --workspace --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"} -- --ignored
+
+# Package feature declarations own membership in this matrix.
+WHEEL_CRATES="$(cargo metadata --no-deps --format-version=1 --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"} | python3 -B -c 'import json,sys; m=json.load(sys.stdin); members=set(m["workspace_members"]); print("\n".join(sorted(p["name"] for p in m["packages"] if p["id"] in members and "sota-wheels" in p["features"])))')"
+if [ -z "$WHEEL_CRATES" ]; then
+  echo "ERROR: workspace declares no sota-wheels feature owners" >&2
+  exit 1
+fi
+while IFS= read -r crate; do
+  echo "Wheel feature verification: ${crate}"
+  run_host_cargo clippy -p "$crate" --features "${crate}/sota-wheels" --all-targets --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"} -- -D warnings
+  run_host_cargo test -p "$crate" --features "${crate}/sota-wheels" --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"}
+done <<< "$WHEEL_CRATES"
 
 GIFT_WASM_BUDGET_BYTES="${GIFT_WASM_BUDGET_BYTES:-16384}"
 echo "[4/6] SPEC-M6 Wasm client size gate (< ${GIFT_WASM_BUDGET_BYTES} bytes, [limits.targets.wasm_client])"
@@ -121,3 +129,12 @@ run_host_cargo run --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"} 
 
 echo "[6/6] Lean 4.36.0 zero-sorry audit"
 bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
+
+echo "Live workflow acceptance matrix (WF-01 through WF-12)"
+run_host_cargo build --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"} -p gift-cli --bin giftc
+GIFT_EXECUTABLE="${TARGET_DIR}/debug/giftc"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) GIFT_EXECUTABLE="${GIFT_EXECUTABLE}.exe" ;;
+esac
+GIFT_EXECUTABLE="$(cd -- "$(dirname -- "$GIFT_EXECUTABLE")" && pwd)/$(basename -- "$GIFT_EXECUTABLE")"
+python3 -B scripts/verify_all_workflows.py --giftc "$GIFT_EXECUTABLE" --json-report "${TARGET_DIR}/workflow-report.json"

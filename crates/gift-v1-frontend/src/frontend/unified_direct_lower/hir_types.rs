@@ -22,10 +22,18 @@ pub enum HirType {
     Float,
     Str,
     Duration,
-    Decimal { unit: String, scale: u8 },
+    Decimal {
+        unit: String,
+        scale: u8,
+    },
     List(Box<HirType>),
     Set(Box<HirType>),
     Map(Box<HirType>, Box<HirType>),
+    /// Statically-known, non-capturing function pointer signature.
+    Fn {
+        params: Vec<HirType>,
+        ret: Box<HirType>,
+    },
     Named(String, Vec<HirType>),
     Unknown,
 }
@@ -66,6 +74,7 @@ impl HirType {
             Self::Unknown => true,
             Self::List(t) | Self::Set(t) => t.has_unknown(),
             Self::Map(k, v) => k.has_unknown() || v.has_unknown(),
+            Self::Fn { params, ret } => params.iter().any(Self::has_unknown) || ret.has_unknown(),
             Self::Named(_, args) => args.iter().any(Self::has_unknown),
             _ => false,
         }
@@ -86,6 +95,7 @@ impl HirType {
                 | Self::Float
                 | Self::Duration
                 | Self::Decimal { .. }
+                | Self::Fn { .. }
         )
     }
 
@@ -106,6 +116,10 @@ impl HirType {
                 k.to_rust0(),
                 v.to_rust0()
             ),
+            Self::Fn { params, ret } => {
+                let args: Vec<String> = params.iter().map(Self::to_rust0).collect();
+                format!("fn({}) -> {}", args.join(", "), ret.to_rust0())
+            }
             Self::Named(n, args) if args.is_empty() => n.clone(),
             Self::Named(n, args) => {
                 let inner: Vec<String> = args.iter().map(Self::to_rust0).collect();
@@ -193,7 +207,10 @@ pub struct HirTypeDecl {
     pub name: String,
     pub visibility: Visibility,
     pub fields: Vec<(String, HirType)>,
+    pub field_defaults: Vec<(String, HirExpr)>,
     pub variants: Vec<String>,
+    pub methods: Vec<HirFnDecl>,
+    pub invariants: Vec<HirTypeInvariant>,
     pub alias_target: Option<HirType>,
     pub refinement: Option<String>,
 }
@@ -240,6 +257,14 @@ pub struct HirInvariant {
     pub kind: InvariantKind,
     pub name: String,
     pub body: HirBlock,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HirTypeInvariant {
+    pub kind: InvariantKind,
+    pub predicate: HirExpr,
+    pub proof_by: Option<String>,
+    pub proof_body: Option<HirBlock>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,6 +325,15 @@ pub enum HirExprKind {
     Call {
         callee: String,
         args: Vec<(Option<String>, HirExpr)>,
+    },
+    IndirectCall {
+        callee: Box<HirExpr>,
+        args: Vec<(Option<String>, HirExpr)>,
+    },
+    Lambda {
+        name: String,
+        params: Vec<(String, HirType)>,
+        body: Box<HirExpr>,
     },
     Construct {
         type_name: String,

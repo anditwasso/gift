@@ -5,7 +5,7 @@ import Gift
 /-!
 # Gift Kernel Axiom Whitelist Audit
 
-Verifies that every declaration defined across Gift01..Gift67 + Gift.Core.SharedKernelIr (all 68 modules):
+Verifies that every declaration defined across Gift01..Gift70 + Gift.Core.SharedKernelIr (70+ Gift modules):
 1. introduces no custom `axiom` declarations,
 2. contains no `unsafe` definitions,
 3. depends transitively ONLY on the three standard Lean 4 TCB axioms:
@@ -22,7 +22,7 @@ def allowedAxioms : List Name :=
   [``propext, ``Classical.choice, ``Quot.sound]
 
 def minCheckedDeclarations : Nat := 1700
-def minGiftModules : Nat := 68
+def minGiftModules : Nat := 70
 
 inductive AuditViolation where
   | customAxiom (modName declName : Name)
@@ -104,7 +104,7 @@ def main : IO UInt32 := do
     IO.eprintln s!"[FAIL] Module count floor not met: audited {moduleCount} Gift module(s); expected at least {minGiftModules} (possible dropped barrel import)."
     return 1
   else
-    IO.println s!"[PASS] Audited {checked} declarations across 68 modules ({moduleCount} Gift modules checked, min {minGiftModules})."
+    IO.println s!"[PASS] Audited {checked} declarations ({moduleCount} Gift modules checked, min {minGiftModules})."
     IO.println s!"[PASS] Allowed TCB axioms: {allowedAxioms}"
     return 0
 
@@ -149,5 +149,10 @@ end Gift.Audit
 #print axioms Gift.Core.SharedKernelIr.shared_kernel_ir_master
 #print axioms Gift.TargetQuotient.no_universal_silent_mechanization
 #print axioms Gift.TargetQuotient.mechanization_tier_and_red_line_master
+#print axioms Gift.OutliningAnd3ZoneClosure.outline_preserves_eval
+#print axioms Gift.OutliningAnd3ZoneClosure.naming_deterministic_and_injective
+#print axioms Gift.OutliningAnd3ZoneClosure.zone_a_invariant_under_adapter_swap
+#print axioms Gift.OutliningAnd3ZoneClosure.outline_stack_bound_preserved
+#print axioms Gift.OutliningAnd3ZoneClosure.gftspan1_trace_roundtrip
 
 def main : IO UInt32 := Gift.Audit.main

@@ -75,6 +75,29 @@ pub struct SystemSpecIrSummary {
     pub report_digest_sha256: String,
 }
 
+/// The exact program accepted by Stages 1 through 5.
+///
+/// Consumers may read the program or its report. Only the spine can construct this
+/// result, so a consumer does not need to lower the source again after checking it.
+#[derive(Debug)]
+pub struct SpineP1CheckedProgram {
+    program: Program,
+    report: SpineP1FullReport,
+    erasure_layout_plan: Option<crate::proof_erasure_layout::P1ErasureAndLayoutPlan>,
+}
+
+impl SpineP1CheckedProgram {
+    #[must_use]
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+
+    #[must_use]
+    pub fn report(&self) -> &SpineP1FullReport {
+        &self.report
+    }
+}
+
 /// Reorders record fields and design state fields in a cloned [`Program`] to match
 /// the deterministic zero-padding alignment order computed by [`P1ErasureAndLayoutPlan`].
 fn apply_layout_plan_to_program(
@@ -254,14 +277,14 @@ fn p1_ag_cache() -> &'static std::sync::Mutex<crate::spine_stage5_verify::Assume
 
 fn emit_p1_rust0_with_plan(
     module_name: &str,
-    program_ir: Option<&crate::Program>,
+    program: &Program,
     source: &str,
     erasure_layout_plan: Option<&crate::proof_erasure_layout::P1ErasureAndLayoutPlan>,
     system_spec_summary: &SystemSpecIrSummary,
     config: &SpinePipelineConfig,
 ) -> Result<String, Vec<String>> {
-    let rust0 = match (program_ir, erasure_layout_plan) {
-        (Some(program), Some(plan)) if config.enable_layout_opt && config.enable_proof_erasure => {
+    let rust0 = match erasure_layout_plan {
+        Some(plan) if config.enable_layout_opt && config.enable_proof_erasure => {
             let optimized_program = apply_layout_plan_to_program(program, plan);
             let mut emitted = crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized(
                 module_name,
@@ -272,7 +295,7 @@ fn emit_p1_rust0_with_plan(
             emitted.rust_source = apply_erasure_and_layout_to_rust0(&emitted.rust_source, plan);
             emitted
         }
-        (Some(program), Some(plan)) => {
+        Some(plan) => {
             let lowered_program = if config.enable_layout_opt {
                 apply_layout_plan_to_program(program, plan)
             } else {
@@ -291,7 +314,7 @@ fn emit_p1_rust0_with_plan(
                 &erasure_plan,
             )?
         }
-        (Some(program), None) => {
+        None => {
             let mut erasure_plan =
                 crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
             erasure_plan.enable_layout_opt = config.enable_layout_opt;
@@ -303,7 +326,6 @@ fn emit_p1_rust0_with_plan(
                 &erasure_plan,
             )?
         }
-        (None, _) => crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?,
     };
     if !rust0.forbid_unsafe {
         return Err(vec![
@@ -320,22 +342,12 @@ fn emit_p1_rust0_with_plan(
     Ok(polished)
 }
 
-/// Internal helper running Stages 1 through 5 of the unified P-1 Single-Spine pipeline,
-/// including Maranget/NLL analysis, MIR optimization, target stack budget enforcement,
-/// and Wall 2 proof-erasure/layout planning, returning the summary report, strongly-typed
-/// [`crate::Program`] IR, and [`crate::proof_erasure_layout::P1ErasureAndLayoutPlan`].
-fn spine_p1_check_source_with_ir(
+/// Runs Stages 1 through 5 and retains the accepted program for downstream consumers.
+pub fn spine_p1_compile_source_with_config(
     module_name: &str,
     source: &str,
     config: &SpinePipelineConfig,
-) -> Result<
-    (
-        SpineP1FullReport,
-        Option<crate::Program>,
-        Option<crate::proof_erasure_layout::P1ErasureAndLayoutPlan>,
-    ),
-    Vec<String>,
-> {
+) -> Result<SpineP1CheckedProgram, Vec<String>> {
     config.validate().map_err(|err| vec![err])?;
 
     // Stage 0B: Default Unicode 16 NFC & Trojan Source Bidi Lexer Pre-Gate (#49)
@@ -366,14 +378,13 @@ fn spine_p1_check_source_with_ir(
 
     // Stage 1-2: P-1 Lexer/CST -> Stage 1 HIR (+ strongly-typed Program IR)
     let hir = crate::spine_stage1_cst_hir::lower_p1_source_to_stage1_hir(module_name, source)?;
-    let program_ir = hir.lowered_program;
+    let program_ir = hir.lowered_program.ok_or_else(|| {
+        vec!["E-THIR-P1-MISSING-PROGRAM-IR: P-1 Stage 3 requires lowered Program IR".to_string()]
+    })?;
+    let program = &program_ir;
 
     // Stage 3: P-1 THIR (zone, loop control, decide holes, effect ports)
-    let thir = if let Some(program) = program_ir.as_ref() {
-        crate::spine_stage3_thir::check_p1_program_to_thir(program, source)?
-    } else {
-        crate::spine_stage3_thir::check_p1_source_to_thir(source)?
-    };
+    let thir = crate::spine_stage3_thir::check_p1_program_to_thir(program, source)?;
     if !thir.loop_control_valid {
         return Err(if thir.diagnostics.is_empty() {
             vec!["E-THIR-P1-LOOP-CTRL: P-1 Stage 3 loop control validation failed".to_string()]
@@ -383,12 +394,6 @@ fn spine_p1_check_source_with_ir(
     }
 
     // Stage 3B: P-1 Maranget (2008) Exhaustiveness & MVS-2A NLL Borrow/Move Analysis
-    let Some(program) = program_ir.as_ref() else {
-        return Err(vec![
-            "E-THIR-P1-MISSING-PROGRAM-IR: P-1 Stage 3B Maranget exhaustiveness and NLL borrow analysis requires lowered Program IR"
-                .to_string(),
-        ]);
-    };
     let maranget_nll = crate::maranget_nll::analyze_p1_maranget_and_nll(program);
     let (maranget_exhaustive, nll_borrow_clean) = (
         maranget_nll.maranget_exhaustive,
@@ -589,7 +594,19 @@ fn spine_p1_check_source_with_ir(
         fused_iter_pipelines,
         system_spec_summary,
     };
-    Ok((report, program_ir, erasure_layout_plan))
+    Ok(SpineP1CheckedProgram {
+        program: program_ir,
+        report,
+        erasure_layout_plan,
+    })
+}
+
+/// Compiles P-1 source with the default spine configuration.
+pub fn spine_p1_compile_source(
+    module_name: &str,
+    source: &str,
+) -> Result<SpineP1CheckedProgram, Vec<String>> {
+    spine_p1_compile_source_with_config(module_name, source, &SpinePipelineConfig::default())
 }
 
 /// Runs Stages 1 through 5 of the unified P-1 Single-Spine pipeline on `source` under `config`.
@@ -598,9 +615,7 @@ pub fn spine_p1_check_source_with_config(
     source: &str,
     config: &SpinePipelineConfig,
 ) -> Result<SpineP1FullReport, Vec<String>> {
-    let (report, _program_ir, _erasure_layout_plan) =
-        spine_p1_check_source_with_ir(module_name, source, config)?;
-    Ok(report)
+    spine_p1_compile_source_with_config(module_name, source, config).map(|checked| checked.report)
 }
 
 /// Runs Stages 1 through 5 of the unified P-1 Single-Spine pipeline on `source`.
@@ -618,11 +633,14 @@ pub fn spine_p1_build_source_with_config(
     source: &str,
     config: &SpinePipelineConfig,
 ) -> Result<(SpineP1FullReport, String), Vec<String>> {
-    let (mut report, program_ir, erasure_layout_plan) =
-        spine_p1_check_source_with_ir(module_name, source, config)?;
+    let SpineP1CheckedProgram {
+        program,
+        mut report,
+        erasure_layout_plan,
+    } = spine_p1_compile_source_with_config(module_name, source, config)?;
     let rust_source = emit_p1_rust0_with_plan(
         module_name,
-        program_ir.as_ref(),
+        &program,
         source,
         erasure_layout_plan.as_ref(),
         &report.system_spec_summary,
@@ -642,35 +660,36 @@ pub fn spine_p1_build_source(
     spine_p1_build_source_with_config(module_name, source, &SpinePipelineConfig::default())
 }
 
-/// Runs the complete unified P-1 Single-Spine pipeline (Stages 1 through 6A + 6B VM execution) under `config`.
+/// Builds P-1 source and executes its `main` using the Stage 6 VM under `config`.
+/// A library without `main` reports zero VM steps.
 pub fn spine_p1_run_source_with_config(
     module_name: &str,
     source: &str,
     config: &SpinePipelineConfig,
 ) -> Result<SpineP1FullReport, Vec<String>> {
-    let (mut report, program_ir, erasure_layout_plan) =
-        spine_p1_check_source_with_ir(module_name, source, config)?;
+    let SpineP1CheckedProgram {
+        program,
+        mut report,
+        erasure_layout_plan,
+    } = spine_p1_compile_source_with_config(module_name, source, config)?;
     let rust_source = emit_p1_rust0_with_plan(
         module_name,
-        program_ir.as_ref(),
+        &program,
         source,
         erasure_layout_plan.as_ref(),
         &report.system_spec_summary,
         config,
     )?;
     report.rust0_bytes = rust_source.len();
-    let vm_prog = if let Some(program) = program_ir.as_ref() {
-        crate::spine_stage6_vm::compile_p1_program_to_vm(program, source)?
-    } else {
-        crate::spine_stage6_vm::compile_p1_source_to_vm(source)?
-    };
-    let vm_res = crate::spine_stage6_vm::run_p1_vm_program(&vm_prog).map_err(|err| vec![err])?;
-    if !vm_res.halted_cleanly {
-        return Err(vec![
-            "E-VM-P1-ABNORMAL-HALT: P-1 Stage 6B VM execution did not halt cleanly".to_string(),
-        ]);
+    if program
+        .functions
+        .iter()
+        .any(|function| function.name == "main")
+    {
+        let vm_run = crate::spine_stage6_vm::run_program_on_vm(&program, "main", None)
+            .map_err(|err| vec![err])?;
+        report.vm_steps = vm_run.steps_executed;
     }
-    report.vm_steps = vm_res.steps_executed;
     Ok(report)
 }
 

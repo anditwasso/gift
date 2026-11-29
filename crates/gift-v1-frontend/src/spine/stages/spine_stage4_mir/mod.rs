@@ -286,7 +286,7 @@ pub fn run_worklist_sccp_and_dce(func: &mut MirFunction) -> Result<OptStats, Str
         for stmt in &block.stmts {
             *def_counts.entry(stmt.dst).or_insert(0) += 1;
             all_locals.insert(stmt.dst);
-            sccp_record_rvalue_uses(stmt.rhs, bb_id, &mut use_sites, &mut all_locals);
+            sccp_record_rvalue_uses(&stmt.rhs, bb_id, &mut use_sites, &mut all_locals);
         }
         sccp_record_term_uses(block.term, bb_id, &mut use_sites, &mut all_locals);
     }
@@ -396,6 +396,17 @@ pub fn run_worklist_sccp_and_dce(func: &mut MirFunction) -> Result<OptStats, Str
                         stats.constants_folded += 1;
                     }
                 }
+                other => other.visit_operands_mut(|operand| {
+                    if let Operand::Local(id) = *operand
+                        && let Some(value) = lattice
+                            .get(&id)
+                            .copied()
+                            .and_then(SccpLattice::as_const_operand)
+                    {
+                        *operand = value;
+                        stats.copies_propagated += 1;
+                    }
+                }),
             }
         }
 
@@ -478,13 +489,17 @@ impl SccpWorklistState {
         let mut local_env: BTreeMap<LocalId, SccpLattice> = BTreeMap::new();
 
         for stmt in &block.stmts {
-            let val = match stmt.rhs {
-                Rvalue::Use(op) => sccp_lookup_operand(op, &local_env, &self.lattice),
+            let val = match &stmt.rhs {
+                Rvalue::Use(op) => sccp_lookup_operand(*op, &local_env, &self.lattice),
                 Rvalue::Binary(op, lhs, rhs) => {
-                    let lv = sccp_lookup_operand(lhs, &local_env, &self.lattice);
-                    let rv = sccp_lookup_operand(rhs, &local_env, &self.lattice);
-                    sccp_eval_binary(op, lv, rv, func_name, bb_id, stmt.dst)?
+                    let lv = sccp_lookup_operand(*lhs, &local_env, &self.lattice);
+                    let rv = sccp_lookup_operand(*rhs, &local_env, &self.lattice);
+                    sccp_eval_binary(*op, lv, rv, func_name, bb_id, stmt.dst)?
                 }
+                Rvalue::Call { .. }
+                | Rvalue::Perform { .. }
+                | Rvalue::Construct { .. }
+                | Rvalue::Project { .. } => SccpLattice::Bottom,
             };
 
             local_env.insert(stmt.dst, val);
@@ -664,18 +679,12 @@ fn sccp_record_operand_use(
 }
 
 fn sccp_record_rvalue_uses(
-    rhs: Rvalue,
+    rhs: &Rvalue,
     bb_id: BlockId,
     use_sites: &mut BTreeMap<LocalId, BTreeSet<BlockId>>,
     all_locals: &mut BTreeSet<LocalId>,
 ) {
-    match rhs {
-        Rvalue::Use(op) => sccp_record_operand_use(op, bb_id, use_sites, all_locals),
-        Rvalue::Binary(_, lhs, rhs_op) => {
-            sccp_record_operand_use(lhs, bb_id, use_sites, all_locals);
-            sccp_record_operand_use(rhs_op, bb_id, use_sites, all_locals);
-        }
-    }
+    rhs.visit_operands(|operand| sccp_record_operand_use(operand, bb_id, use_sites, all_locals));
 }
 
 fn sccp_record_term_uses(
@@ -708,21 +717,12 @@ fn sccp_term_succs(term: Terminator) -> Vec<BlockId> {
     }
 }
 
-fn sccp_collect_rvalue_locals(rhs: Rvalue, out: &mut BTreeSet<LocalId>) {
-    match rhs {
-        Rvalue::Use(Operand::Local(id)) => {
+fn sccp_collect_rvalue_locals(rhs: &Rvalue, out: &mut BTreeSet<LocalId>) {
+    rhs.visit_operands(|operand| {
+        if let Operand::Local(id) = operand {
             out.insert(id);
         }
-        Rvalue::Binary(_, lhs, rhs_op) => {
-            if let Operand::Local(id) = lhs {
-                out.insert(id);
-            }
-            if let Operand::Local(id) = rhs_op {
-                out.insert(id);
-            }
-        }
-        Rvalue::Use(_) => {}
-    }
+    });
 }
 
 fn sccp_collect_term_locals(term: Terminator, out: &mut BTreeSet<LocalId>) {
@@ -778,8 +778,8 @@ fn sccp_worklist_dce(func: &mut MirFunction, stats: &mut OptStats) {
         let mut in_set = out_set.clone();
         sccp_collect_term_locals(block.term, &mut in_set);
         for stmt in block.stmts.iter().rev() {
-            if in_set.remove(&stmt.dst) {
-                sccp_collect_rvalue_locals(stmt.rhs, &mut in_set);
+            if in_set.remove(&stmt.dst) || stmt.rhs.must_preserve() {
+                sccp_collect_rvalue_locals(&stmt.rhs, &mut in_set);
             }
         }
 
@@ -803,15 +803,15 @@ fn sccp_worklist_dce(func: &mut MirFunction, stats: &mut OptStats) {
 
         let mut keep = vec![false; block.stmts.len()];
         for (idx, stmt) in block.stmts.iter().enumerate().rev() {
-            if live.remove(&stmt.dst) {
+            if live.remove(&stmt.dst) || stmt.rhs.must_preserve() {
                 keep[idx] = true;
-                sccp_collect_rvalue_locals(stmt.rhs, &mut live);
+                sccp_collect_rvalue_locals(&stmt.rhs, &mut live);
             }
         }
 
         let mut new_stmts = Vec::with_capacity(block.stmts.len());
         let mut removed = 0usize;
-        for (idx, stmt) in block.stmts.iter().copied().enumerate() {
+        for (idx, stmt) in block.stmts.iter().cloned().enumerate() {
             if keep.get(idx).copied().unwrap_or(false) {
                 new_stmts.push(stmt);
             } else {

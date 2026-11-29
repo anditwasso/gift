@@ -143,6 +143,49 @@ fn resolve_std_call_target(name: &str, ctx: &LowerCtx<'_>) -> Result<Option<Stri
     }
 }
 
+fn emit_outcome_error_value(
+    expr: &Expr,
+    indent: usize,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    let (variant, args) = match expr {
+        Expr::EnumVariant { enum_name, variant } if enum_name == "_" => (variant.as_str(), &[][..]),
+        Expr::Call { name, args } if name.starts_with('.') => {
+            (name.trim_start_matches('.'), args.as_slice())
+        }
+        _ => return emit_expr(expr, indent, ctx, state, out),
+    };
+
+    let Some(enum_name) = ctx.result_err_enum.as_deref() else {
+        return Err(format!(
+            "Outcome::Fail variant `.{variant}` has no declared enum error type in function `{}`",
+            ctx.fn_name
+        ));
+    };
+    let variants = ctx
+        .enum_variant_names
+        .get(enum_name)
+        .ok_or_else(|| format!("Outcome error type `{enum_name}` is not a declared enum"))?;
+    if !variants.contains(variant) {
+        return Err(format!(
+            "unknown variant `.{variant}` for Outcome error type `{enum_name}`"
+        ));
+    }
+    if !args.is_empty() {
+        return Err(format!(
+            "enum payload variant `.{variant}` is not preserved by the canonical Program IR"
+        ));
+    }
+    validate_ident(enum_name, "Outcome error enum")?;
+    validate_ident(variant, "Outcome error variant")?;
+    out.push_str(enum_name);
+    out.push_str("::");
+    out.push_str(variant);
+    Ok(())
+}
+
 /// Exhaustively emits a `crate::Expr` as `-D warnings`-clean Rust 2024 code.
 pub(super) fn emit_expr(
     expr: &Expr,
@@ -453,6 +496,30 @@ pub(super) fn emit_expr(
             }
         }
         Expr::Call { name, args } => {
+            if name == "Outcome::Ok" || name == "Ok" {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "Outcome::Ok expects one argument, got {}",
+                        args.len()
+                    ));
+                }
+                out.push_str("Ok(");
+                emit_expr(&args[0], indent, ctx, state, out)?;
+                out.push(')');
+                return Ok(());
+            }
+            if name == "Outcome::Fail" || name == "Fail" {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "Outcome::Fail expects one argument, got {}",
+                        args.len()
+                    ));
+                }
+                out.push_str("Err(");
+                emit_outcome_error_value(&args[0], indent, ctx, state, out)?;
+                out.push(')');
+                return Ok(());
+            }
             // HIR-07 / D4 LOCK (EXPLICIT_HUMAN_CHOICE):
             // Cross-function call-site `?` / `check` is a visible control-flow anchor and MUST
             // NEVER be silently inserted or erased during `Expr::Call` emission. Emit the direct
@@ -544,6 +611,30 @@ pub(super) fn emit_expr(
             out.push(')');
         }
         Expr::RecordLit { type_name, fields } => {
+            if type_name == "Outcome::Ok" || type_name == "Ok" {
+                if fields.len() != 1 {
+                    return Err(format!(
+                        "Outcome::Ok expects one field, got {}",
+                        fields.len()
+                    ));
+                }
+                out.push_str("Ok(");
+                emit_owned_return_expr(&fields[0].1, indent, false, ctx, state, out)?;
+                out.push(')');
+                return Ok(());
+            }
+            if type_name == "Outcome::Fail" || type_name == "Fail" {
+                if fields.len() != 1 {
+                    return Err(format!(
+                        "Outcome::Fail expects one field, got {}",
+                        fields.len()
+                    ));
+                }
+                out.push_str("Err(");
+                emit_outcome_error_value(&fields[0].1, indent, ctx, state, out)?;
+                out.push(')');
+                return Ok(());
+            }
             validate_ident(type_name, "record literal")?;
             let field_tys = ctx.record_field_types.get(type_name);
             out.push_str(type_name);

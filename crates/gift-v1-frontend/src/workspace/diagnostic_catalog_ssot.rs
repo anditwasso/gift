@@ -78,6 +78,7 @@ pub const ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN: &str = "E-MOD-WILDCARD-IMPORT-FOR
 pub const ERR_E_MUT_EXTERNAL_PARAM_FORBIDDEN: &str = "E-MUT-EXTERNAL-PARAM-FORBIDDEN";
 pub const ERR_E_NUM_UNIT_MISMATCH: &str = "E-NUM-UNIT-MISMATCH";
 pub const ERR_E_OBS_UNBOUNDED_CARDINALITY: &str = "E-OBS-UNBOUNDED-CARDINALITY";
+pub const ERR_E_OWN_CAPTURE_ZONE_A: &str = "E-OWN-CAPTURE-ZONE-A";
 pub const ERR_E_OWN_LAYOUT_WIDENED: &str = "E-OWN-LAYOUT-WIDENED";
 pub const ERR_E_PAR_IMMUTABLE_REBIND: &str = "E-PAR-IMMUTABLE-REBIND";
 pub const ERR_E_PAR_INDUCTION_VAR_MUTATED: &str = "E-PAR-INDUCTION-VAR-MUTATED";
@@ -183,6 +184,7 @@ pub const ERR_E_TYP_SLOT_OP_MISMATCH: &str = "E-TYP-SLOT-OP-MISMATCH";
 pub const ERR_E_TYP_STALE_AFTER_SUSPEND: &str = "E-TYP-STALE-AFTER-SUSPEND";
 pub const ERR_E_TYP_UNKNOWN_IDENT: &str = "E-TYP-UNKNOWN-IDENT";
 pub const ERR_E_TYP_UNKNOWN_METHOD: &str = "E-TYP-UNKNOWN-METHOD";
+pub const ERR_E_TYP_UNSUPPORTED_DECL_FEATURE: &str = "E-TYP-UNSUPPORTED-DECL-FEATURE";
 pub const ERR_E_TYP_WHEN_BRANCH_MISMATCH: &str = "E-TYP-WHEN-BRANCH-MISMATCH";
 pub const ERR_E_TYP_WHEN_MISSING_ELSE: &str = "E-TYP-WHEN-MISSING-ELSE";
 pub const ERR_E_TYP_ZONE_A_FLOAT: &str = "E-TYP-ZONE-A-FLOAT";
@@ -199,6 +201,7 @@ pub const ERR_E_VER_PROOF_TIMEOUT: &str = "E-VER-PROOF-TIMEOUT";
 pub const ERR_E_VER_UNBOUNDED_FOR: &str = "E-VER-UNBOUNDED-FOR";
 pub const ERR_E_VER_WALL2_REJECTED: &str = "E-VER-WALL2-REJECTED";
 pub const ERR_E_VIS_ESCAPE: &str = "E-VIS-ESCAPE";
+pub const ERR_E_VM_STD_UNIMPLEMENTED: &str = "E-VM-STD-UNIMPLEMENTED";
 pub const ERR_E_W2_ASYNC: &str = "E-W2-ASYNC";
 pub const ERR_E_W2_ASYNC_FORBIDDEN: &str = "E-W2-ASYNC-FORBIDDEN";
 pub const ERR_E_W2_CALL_CYCLE: &str = "E-W2-CALL-CYCLE";
@@ -604,6 +607,11 @@ pub const ALL_DIAGNOSTIC_TEMPLATES: &[DiagnosticTemplate] = &[
         code: ERR_E_OBS_UNBOUNDED_CARDINALITY,
         status: "implemented",
         summary: "Unbounded dynamic Text/Int field used as observability metric label risks cardinality explosion",
+    },
+    DiagnosticTemplate {
+        code: ERR_E_OWN_CAPTURE_ZONE_A,
+        status: "implemented",
+        summary: "Zone A function values must not capture local variables; use explicit parameters or a higher execution zone",
     },
     DiagnosticTemplate {
         code: ERR_E_OWN_LAYOUT_WIDENED,
@@ -1131,6 +1139,11 @@ pub const ALL_DIAGNOSTIC_TEMPLATES: &[DiagnosticTemplate] = &[
         summary: "Method not found on receiver type",
     },
     DiagnosticTemplate {
+        code: ERR_E_TYP_UNSUPPORTED_DECL_FEATURE,
+        status: "implemented",
+        summary: "Type declaration feature is not yet preserved by the canonical compiler pipeline",
+    },
+    DiagnosticTemplate {
         code: ERR_E_TYP_WHEN_BRANCH_MISMATCH,
         status: "implemented",
         summary: "Then and else branches of 'when' have incompatible types",
@@ -1209,6 +1222,11 @@ pub const ALL_DIAGNOSTIC_TEMPLATES: &[DiagnosticTemplate] = &[
         code: ERR_E_VIS_ESCAPE,
         status: "implemented",
         summary: "Diagnostic `E-VIS-ESCAPE` registered in docs/spec/ref/diagnostics.json.",
+    },
+    DiagnosticTemplate {
+        code: ERR_E_VM_STD_UNIMPLEMENTED,
+        status: "implemented",
+        summary: "Registered standard intrinsic has no verified Gift VM implementation",
     },
     DiagnosticTemplate {
         code: ERR_E_W2_ASYNC,

@@ -283,7 +283,7 @@ impl<'a> Parser<'a> {
         let mut type_name = String::with_capacity(1 + variant.len());
         type_name.push('.');
         type_name.push_str(&variant);
-        if self.peek_kind() == TokenKind::LParen {
+        if self.peek_kind() == TokenKind::LParen && self.peek().span.line == self.prev_line() {
             self.bump();
             let args = self.parse_arg_list();
             let close = self.expect_token(TokenKind::RParen, "`)`")?;
@@ -308,6 +308,23 @@ impl<'a> Parser<'a> {
         let mut expr = self.parse_primary()?;
         loop {
             match self.peek_kind() {
+                TokenKind::LParen => {
+                    // Newlines separate block statements. A parenthesized expression at the
+                    // start of the next line must not become a call on the previous value.
+                    if self.peek().span.line > self.prev_line() {
+                        break;
+                    }
+                    self.bump();
+                    let args = self.parse_arg_list();
+                    let close = self.expect_token(TokenKind::RParen, "`)`")?;
+                    self.reject_trailing_closure_if_present();
+                    let span = expr.span().merge(close.span);
+                    expr = Expr::IndirectCall {
+                        callee: Box::new(expr),
+                        args,
+                        span,
+                    };
+                }
                 TokenKind::Dot => {
                     if self.peek().span.line > self.prev_line() {
                         break;
@@ -327,7 +344,9 @@ impl<'a> Parser<'a> {
                         break;
                     }
                     let (member, mspan) = self.expect_ident("member")?;
-                    if self.peek_kind() == TokenKind::LParen {
+                    if self.peek_kind() == TokenKind::LParen
+                        && self.peek().span.line == self.prev_line()
+                    {
                         self.bump();
                         let args = self.parse_arg_list();
                         let close = self.expect_token(TokenKind::RParen, "`)`")?;
@@ -349,6 +368,9 @@ impl<'a> Parser<'a> {
                     }
                 }
                 TokenKind::LBracket => {
+                    if self.peek().span.line > self.prev_line() {
+                        break;
+                    }
                     self.bump();
                     let index = self.parse_expr()?;
                     let mut extra_indices = Vec::new();
@@ -369,6 +391,9 @@ impl<'a> Parser<'a> {
                     };
                 }
                 TokenKind::Question => {
+                    if self.peek().span.line > self.prev_line() {
+                        break;
+                    }
                     let q = self.bump();
                     let span = expr.span().merge(q.span);
                     expr = Expr::Try {
@@ -452,9 +477,10 @@ impl<'a> Parser<'a> {
             }
             TokenKind::KwWhen => self.parse_when_expr().map(Expr::When),
             TokenKind::KwMatch => self.parse_match_expr().map(Expr::Match),
+            TokenKind::Pipe | TokenKind::OrOr => self.parse_lambda_expr(),
             TokenKind::KwDecide => {
                 let tok = self.bump();
-                if self.peek_kind() == TokenKind::LParen {
+                if self.peek_kind() == TokenKind::LParen && self.peek().span.line == tok.span.line {
                     self.bump();
                     let args = self.parse_arg_list();
                     let close = self.expect_token(TokenKind::RParen, "`)`")?;
@@ -534,7 +560,7 @@ impl<'a> Parser<'a> {
                     };
                 }
 
-                if self.peek_kind() == TokenKind::LParen {
+                if self.peek_kind() == TokenKind::LParen && self.peek().span.line == tok.span.line {
                     self.bump();
                     let mut args = self.parse_arg_list();
                     let close = self.expect_token(TokenKind::RParen, "`)`")?;
@@ -588,6 +614,41 @@ impl<'a> Parser<'a> {
                 None
             }
         }
+    }
+
+    /// Parses the LL(1) prefix forms `|x: T| expr` and `|| expr`.
+    /// A leading pipe cannot start any other expression in P-1, so lambda
+    /// recognition does not conflict with infix pipeline or boolean operators.
+    pub(super) fn parse_lambda_expr(&mut self) -> Option<Expr> {
+        let open = self.bump();
+        let mut params = Vec::new();
+        let close_span = if open.kind == TokenKind::OrOr {
+            open.span
+        } else {
+            while self.peek_kind() != TokenKind::Pipe && self.peek_kind() != TokenKind::Eof {
+                let (name, name_span) = self.expect_ident("lambda parameter")?;
+                self.expect_token(TokenKind::Colon, "`:`")?;
+                let ty = self.parse_type()?;
+                let span = name_span.merge(ty.span());
+                params.push(LambdaParam {
+                    name,
+                    ty: Some(ty),
+                    span,
+                });
+                if self.peek_kind() == TokenKind::Comma {
+                    self.bump();
+                } else {
+                    break;
+                }
+            }
+            self.expect_token(TokenKind::Pipe, "closing `|`")?.span
+        };
+        let body = self.parse_expr()?;
+        Some(Expr::Lambda {
+            params,
+            span: open.span.merge(close_span).merge(body.span()),
+            body: Box::new(body),
+        })
     }
 
     /// Strict LL(1) left-factoring for `[]`, `[:]`, `[a, b]`, and `[k: v]`.

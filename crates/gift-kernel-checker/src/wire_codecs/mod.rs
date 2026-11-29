@@ -8,7 +8,7 @@
 //! Covered formats:
 //! - `GFC1 v2` (`FlexCert` proof certificate: 80B LE header + contiguous ascending section table + trailing SHA-256)
 //! - `GFI1 v2` (`.gift_iface` module interface: 208B LE header + 5-section directory + trailing SHA-256)
-//! - `GFTSPAN1` (`gift_spans.bin` source map: 52B LE header + 36B fixed entries + trailing BLAKE3)
+//! - `GFTSPAN2` (`gift_spans.bin` source map: 52B LE header + 36B fixed entries + trailing SHA-256)
 //! - `GSP2` (`PersistedCps<S>` persisted snapshot: 64B LE header + `GFCBOR1` payload + trailing BLAKE3)
 //! - `GFCBOR1` (strict RFC 8949 Section 4.2 CDE canonical CBOR, iterative parser, 5 hard DoS limits)
 
@@ -18,7 +18,7 @@ mod domains;
 mod gfc1;
 mod gfcbor1;
 mod gfi1;
-mod gftspan1;
+mod gftspan;
 mod gsp2;
 mod limits;
 
@@ -44,15 +44,14 @@ pub use gfi1::{
     GFI1_HEADER_LEN, GFI1_MAGIC, GFI1_SEC_EXPORTS, GFI1_SEC_M0_SURFACE, GFI1_SEC_PKG_META,
     GFI1_SEC_SCHEMA_WIRE_MANIFEST, GFI1_SEC_SPEC_SUMMARIES, GFI1_VERSION_V2, Gfi1Interface,
 };
-pub use gftspan1::{
-    GFTSPAN1_FLAG_HAS_DEFSYM, GFTSPAN1_HEADER_LEN, GFTSPAN1_MAGIC, GFTSPAN1_VERSION, GftSpanTable,
-    SpanFileEntry, SpanWireEntry,
+pub use gftspan::{
+    GFTSPAN2_FLAG_HAS_DEFSYM, GFTSPAN2_HEADER_LEN, GftSpanTable, SpanFileEntry, SpanWireEntry,
 };
 pub use gsp2::{GSP2_HEADER_LEN, GSP2_MAGIC, GSP2_VERSION, Gsp2Snapshot};
 pub use limits::{
     CBOR_PREALLOC_CAP, DOMAIN_TAG_GFTSPAN2, GFTSPAN2_MAGIC, GFTSPAN2_VERSION,
     MAX_CBOR_DEPTH_ZONE_A, MAX_CBOR_DEPTH_ZONE_C, MAX_CBOR_ITEMS, MAX_CLAUSES, MAX_GFC1_BYTES,
-    MAX_GFI1_BYTES, MAX_GFTSPAN1_BYTES, MAX_GSP2_PAYLOAD_BYTES, MAX_LITS_PER_CLAUSE,
+    MAX_GFI1_BYTES, MAX_GFTSPAN2_BYTES, MAX_GSP2_PAYLOAD_BYTES, MAX_LITS_PER_CLAUSE,
     MAX_PROOF_STEPS, MAX_SECTIONS, MAX_SYM_LEN, MAX_TERMS, PREALLOC_CAP, WireLimits,
 };
 

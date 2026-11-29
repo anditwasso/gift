@@ -5,9 +5,10 @@
 
 use super::cursor::WireError;
 use super::digest::{blake3_bytes, sha256_bytes};
+use super::limits::DOMAIN_TAG_GFTSPAN2;
 
 // ============================================================================
-// 2. 22-domain cryptographic separation tag registry (11 Wall 2 SHA-256 + 11 non-TCB BLAKE3).
+// 2. 22-domain cryptographic separation tag registry (12 TCB SHA-256 + 10 non-TCB BLAKE3).
 // ============================================================================
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub struct DomainTagSpec {
     pub purpose: &'static str,
 }
 
-// Wall 2 TCB exclusive (SHA-256 only).
+// TCB domains (SHA-256 only).
 pub const DOMAIN_TAG_01: &[u8] = b"GIFT:SEAM:V1\0";
 pub const DOMAIN_TAG_02: &[u8] = b"GIFT:FN:V1\0";
 pub const DOMAIN_TAG_03: &[u8] = b"GIFT:VC:V1\0";
@@ -36,6 +37,7 @@ pub const DOMAIN_TAG_08: &[u8] = b"GIFT:IFACE:SPEC:V1\0";
 pub const DOMAIN_TAG_09: &[u8] = b"GIFT:GFC1:FILE:V1\0";
 pub const DOMAIN_TAG_10: &[u8] = b"GIFT:GFI1:FILE:V1\0";
 pub const DOMAIN_TAG_11: &[u8] = b"GIFT:SYSROOT:V1\0";
+pub const DOMAIN_TAG_18: &[u8] = DOMAIN_TAG_GFTSPAN2;
 
 // Non-TCB runtime/cache/simulation exclusive (BLAKE3 only).
 pub const DOMAIN_TAG_12: &[u8] = b"GIFT:CPS:SCHEMA:V1\0";
@@ -44,7 +46,6 @@ pub const DOMAIN_TAG_14: &[u8] = b"GIFT:DST:SEED:V1\0";
 pub const DOMAIN_TAG_15: &[u8] = b"GIFT:CAUSAL:NODE:V1\0";
 pub const DOMAIN_TAG_16: &[u8] = b"GIFT:MONO:KEY:V1\0";
 pub const DOMAIN_TAG_17: &[u8] = b"GIFT:BUILD:V1\0";
-pub const DOMAIN_TAG_18: &[u8] = b"GIFT:SPAN:FILE:V1\0";
 pub const DOMAIN_TAG_19: &[u8] = b"GIFT:PCACHE:KEY:V1\0";
 pub const DOMAIN_TAG_20: &[u8] = b"GIFT:PCACHE:HDR:V1\0";
 pub const DOMAIN_TAG_21: &[u8] = b"GIFT:PCACHE:REC:V1\0";
@@ -156,8 +157,8 @@ pub const DOMAIN_REGISTRY: [DomainTagSpec; 22] = [
     DomainTagSpec {
         id: 18,
         tag: DOMAIN_TAG_18,
-        algorithm: HashAlgorithm::Blake3NonTcb,
-        purpose: "GFTSPAN1 file_blake3",
+        algorithm: HashAlgorithm::Sha256Tcb,
+        purpose: "GFTSPAN2 file_sha256",
     },
     DomainTagSpec {
         id: 19,

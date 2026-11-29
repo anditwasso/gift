@@ -42,7 +42,7 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
 ### 2.1 迁移工程硬红线（`WS-39..WS-43`，纳入 `WS-01..WS-43`）
 - **`WS-39` 与 `L7`（永恒语义命名卫生棘轮）**：提升产出的 `.gift` 文件、测试固件与锁文件条目严禁新增 `v27_`/`v28_`/`p1_`/`v1_`/`gate\d+`/`omega` 或版本/波次前后缀（由 [`ARCHITECTURE_STANDARD.md`](../../../docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节与 `scripts/check_ssot.py` `Check 27–28` 机械拦截）。
 - **`WS-40`（测试分层 SLA）**：离线分诊脚本（`scripts/triage_lift_holes.py`）与快速静态门禁（`just check`）须保持秒级反馈；重型 `rustc` 编译对拍、大语料影子测试与 fuzzer 隔离至 `#[ignore = "slow: ..."]` 与完整流水线 `just verify`。
-- **`WS-41`（严格 MSRV Rust 1.85 与零编译告警）**：迁移产出的 Rust-0 候选及对拍测试须严格兼容 Rust `1.85`（严禁 `&& let` 链），并在宿主 CI 通过 `just verify`（含 `cargo clippy --workspace --all-targets --locked -- -D warnings` 零告警）。
+- **`WS-41`（工作区 MSRV 与零编译告警）**：迁移产出的 Rust-0 候选及对拍测试须使用根 `Cargo.toml` 声明的工作区 MSRV，并与 `rust-toolchain.toml` 固定版本保持一致；宿主 CI 须通过 `just verify`（含 `cargo clippy --workspace --all-targets --locked -- -D warnings` 零告警）。
 - **`WS-42`（容器与 CI 低资源构建预算）**：受限宿主机/CI 运行 `giftc` 或 Rust 影子对拍时须隔离 `CARGO_TARGET_DIR`、保持 `debug = 0` 与 `CARGO_INCREMENTAL=0` 并采用单线程安全跑法（`CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1` 配合 `just verify`）；离线沙盒内严禁调用 `cargo`/`rustc`/`lean`/`lake`，Python 脚本强制 `PYTHONDONTWRITEBYTECODE=1`。
 - **`WS-43`（零垃圾测试与零表演式门禁铁律）**：严禁空断言、盲 `.is_err()`/纯 `.contains()` 影子语料、橡皮图章门禁或未实效占位证明；每个差分用例必须验证可证伪的输入/输出等价性或规范缺陷捕获。
 

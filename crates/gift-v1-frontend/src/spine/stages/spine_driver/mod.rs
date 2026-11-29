@@ -47,9 +47,10 @@ use std::fmt::Write as _;
 
 pub use diagnostics::parse_desugar_diagnostic;
 pub use p1_pipeline::{
-    SpineP1FullReport, SystemSpecIrSummary, spine_p1_build_source,
+    SpineP1CheckedProgram, SpineP1FullReport, SystemSpecIrSummary, spine_p1_build_source,
     spine_p1_build_source_with_config, spine_p1_check_source, spine_p1_check_source_with_config,
-    spine_p1_run_source, spine_p1_run_source_with_config,
+    spine_p1_compile_source, spine_p1_compile_source_with_config, spine_p1_run_source,
+    spine_p1_run_source_with_config,
 };
 pub use pipeline::{
     spine_build_program, spine_build_program_with_config, spine_build_source,

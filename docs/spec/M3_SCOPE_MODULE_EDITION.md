@@ -81,7 +81,7 @@ $$\texttt{private} \sqsubset \texttt{pkg} \sqsubset \texttt{workspace} \sqsubset
 
 1. **局部重规划契约（Local Replanning Contract）**：当局部意图或约束发生变更时，编译器通过 `GFI1` 与 Salsa `SyncSet` 界定受影响因果子图半径，仅在失效闭包内触发有界重算，严禁借局部变更绕过全局不变量或扩大写权限。
 2. **两阶段绑定选型与锁定（Selection vs. Binding-Lock）**：原生宿主与外部依赖绑定严格分离为“策略选型（`gift.toml` + MVS 求解）”与“确定性哈希锁定（`gift.lock` + `GFI1` 4-Hash）”，锁文件固定精确版本、ABI 摘要与已审验传递能力集，保障跨机器可复现构建。
-3. **显式目标画像（Target Profile）**：目标运行时约束（`core_m0` 零堆分配与目标派生静态栈界 `<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`（嵌入式默认 `16 KiB` 仅作档位示例）、Zone B 托管运行时、`< 16 KiB` `no_std` Wasm 客户端）通过显式构建 Profile（如 `Cargo.toml [profile.gift-wasm-client]`）声明，禁止用零散隐式 feature flag 拼凑安全边界。
+3. **显式目标画像（Target Profile）**：`gift.toml [limits.targets.<name>]` 中实际声明的目标画像是构建 profile 选择的唯一配置源；解析器保留显式声明集合，并忽略 `LimitsConfig` 合并进来的内建默认值。`giftc build` 根据显式目标画像选择宿主、嵌入式或 Wasm 后端；同一清单声明互相冲突的画像时必须要求 `--target`，不得按资源默认值猜测。目标运行时约束（`core_m0` 零堆分配与目标派生静态栈界 `<= target.thread_stack_bytes / 4`、Zone B 托管运行时、`< 16 KiB` `no_std` Wasm 客户端）仍由对应 limits 和 Cargo profile 固定，禁止用零散隐式 feature flag 拼凑安全边界。
 4. **受控人工豁免逃生舱（Audited Override with TTL）**：针对强证明体系中的紧急运维例外，任何人工豁免必须以结构化契约显式声明五要素——**签发主体、精确作用范围（scope）、硬过期时间（TTL）、审计理由与复核条件**——严禁无期限静默绕过门禁。
 
 ## 知识图谱关联边

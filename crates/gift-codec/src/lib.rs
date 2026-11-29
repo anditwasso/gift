@@ -30,10 +30,17 @@ pub mod protocol_constants;
 pub mod rfc_data_standards;
 pub mod rfc_json_web_standards;
 pub mod semver_2;
+#[path = "standards/mod.rs"]
+pub mod standards;
 pub mod supply_chain_ids;
 pub mod uri_rfc3986;
 pub mod uuid_v7;
 pub mod wire_types;
+
+pub use standards::{
+    cbor_seq_cddl, cose_sign1_rfc8152, http_rfc9110_9111, json_schema_2020_12, protobuf_v3_wire,
+    sse_whatwg, tzif_tai, websocket_rfc6455, yaml_1_2,
+};
 
 #[cfg(feature = "sota-wheels")]
 pub mod ciborium_bridge;

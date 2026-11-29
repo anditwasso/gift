@@ -199,3 +199,35 @@ fn simulate_step_response(setpoint_milli: Int, ticks: Int) -> Outcome<Int, PidEr
 
   Ok(last_cmd + mode_code(.Active))
 }
+
+fn run_pid_horizon(setpoint_milli: Int) -> Outcome<Int, PidError> {
+  bind gains = default_gains()
+  bind int_bounds = integrator_window()
+  bind act_bounds = actuator_window()
+  bind sensor_bounds = safe_sensor_window()
+
+  bind plant_pos = 0
+  bind integral = 0
+  bind prev_err = 0
+  bind last_cmd = 0
+
+  for step in 0..16 {
+    check step < 16 else .ControllerFaulted
+    check std.interval.interval_contains(sensor_bounds, plant_pos) else .SensorOutOfRange(
+      reading_milli: plant_pos,
+    )
+    bind err = setpoint_milli - plant_pos
+    bind candidate_int = clamp_to_interval(integral + (err * gains.dt_ms) / 1000, int_bounds)
+    bind raw_drive = compute_pid_raw(err, prev_err, candidate_int, gains)
+    bind drive = clamp_to_interval(raw_drive, act_bounds)
+
+    when std.interval.interval_contains(act_bounds, raw_drive) {
+      integral <- candidate_int
+    }
+    prev_err <- err
+    last_cmd <- drive
+    plant_pos += (drive - plant_pos) / 8
+  }
+
+  Ok(last_cmd + mode_code(.Active))
+}

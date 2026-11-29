@@ -23,8 +23,11 @@ pub struct CstTypeDecl {
     pub name: String,
     pub type_params: Vec<String>,
     pub fields: Vec<(String, String)>,
+    pub field_defaults: Vec<(String, Expr)>,
     pub variants: Vec<String>,
     pub variant_payloads: Vec<(String, Vec<String>)>,
+    pub methods: Vec<CstFnDecl>,
+    pub invariants: Vec<TypeInvariantDecl>,
     pub alias_target: Option<String>,
     pub refinement: Option<String>,
     pub span: Span,
@@ -113,6 +116,16 @@ pub enum InvariantKind {
     Always,
     Keep,
     Never,
+}
+
+/// Invariant clause retained from a `type` body for semantic checking and lowering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeInvariantDecl {
+    pub kind: InvariantKind,
+    pub predicate: Expr,
+    pub proof_by: Option<String>,
+    pub proof_body: Option<Block>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -359,6 +372,12 @@ pub enum Expr {
         args: Vec<CallArg>,
         span: Span,
     },
+    /// A call through a first-class function value, such as `(f)(x)`.
+    IndirectCall {
+        callee: Box<Expr>,
+        args: Vec<CallArg>,
+        span: Span,
+    },
     /// FE-01 parenthesized constructor syntax: `Vault(k: v)`.
     Construct {
         type_name: String,
@@ -413,6 +432,19 @@ pub enum Expr {
         expr: Box<Expr>,
         span: Span,
     },
+    /// A non-capturing function value. Captures are rejected during semantic lowering.
+    Lambda {
+        params: Vec<LambdaParam>,
+        body: Box<Expr>,
+        span: Span,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LambdaParam {
+    pub name: String,
+    pub ty: Option<CstType>,
+    pub span: Span,
 }
 
 impl Expr {
@@ -426,6 +458,7 @@ impl Expr {
             | Self::Unary { span: s, .. }
             | Self::Binary { span: s, .. }
             | Self::Call { span: s, .. }
+            | Self::IndirectCall { span: s, .. }
             | Self::Construct { span: s, .. }
             | Self::MethodCall { span: s, .. }
             | Self::FieldAccess { span: s, .. }
@@ -435,7 +468,8 @@ impl Expr {
             | Self::SetLit { span: s, .. }
             | Self::IncompleteMemberAccess { span: s, .. }
             | Self::IncompleteLeadingDotVariant { span: s }
-            | Self::Try { span: s, .. } => *s,
+            | Self::Try { span: s, .. }
+            | Self::Lambda { span: s, .. } => *s,
             Self::When(w) => w.span,
             Self::Match(m) => m.span,
         }

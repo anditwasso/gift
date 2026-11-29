@@ -28,7 +28,8 @@ try:
 except ImportError:
     tomllib = None
 
-IGNORED_DIRS: Set[str] = {".git", "target", ".lake", "__pycache__", "node_modules"}
+# Exclude build/cache outputs and workspace-local tool reports ignored by Git.
+IGNORED_DIRS: Set[str] = {".git", "target", ".lake", "__pycache__", "node_modules", ".VSCodeCounter"}
 NON_ADR_ARCHIVE_EXCLUDED_PREFIXES: Tuple[str, ...] = ("docs/adr/", "docs/archive/")
 NON_ADR_ARCHIVE_EXCLUDED_FILES: Set[str] = {"CHANGELOG.md"}
 
@@ -121,8 +122,7 @@ LEGACY_CODENAME_RS_RATCHET_MAX = 77
 RE_VERSIONED_CRATE_NAME = re.compile(r"(?:^|[-_])v\d+(?:$|[-_])", re.IGNORECASE)
 LEGACY_VERSIONED_CRATE_ALLOWLIST: Set[str] = {"gift-v1-frontend"}
 
-# WS-41 & WS-42: Build Resource Budget & Stable MSRV Guard
-EXPECTED_MSRV = "1.100"
+# WS-41 & WS-42: Build Resource Budget & Workspace MSRV Guard
 
 # Code Wave 2: Check 25 & Check 26 constants
 CORE_DETERMINISTIC_CRATES: Tuple[str, ...] = (
@@ -1195,8 +1195,10 @@ def check_17_build_resource_and_msrv_guard(root: Path, cache: Optional[RepoCache
                     else:
                         test_debug = m_sec.group(1)
 
-        if msrv != EXPECTED_MSRV:
-            violations.append(f"[17b] Cargo.toml [workspace.package].rust-version must be '{EXPECTED_MSRV}', got {msrv!r}")
+        if not isinstance(msrv, str) or not re.fullmatch(r"\d+\.\d+", msrv):
+            violations.append(
+                f"[17b] Cargo.toml [workspace.package].rust-version must be a major.minor Rust version, got {msrv!r}"
+            )
 
     # Scan production Rust sources for the non-empty scan guard.
     scanned_rs = 0
@@ -2894,22 +2896,123 @@ def check_35_structural_complexity_and_god_file_ratchet(
         txt = rc.read_text(manifest)
         has_edition = "edition.workspace = true" in txt
         has_lints = bool(re.search(r"\[lints\]\s*\n\s*workspace\s*=\s*true", txt))
+        has_msrv = "rust-version.workspace = true" in txt
         if not has_edition:
             violations.append(f"[35b] {rel} missing `edition.workspace = true`")
         if not has_lints:
             violations.append(f"[35b] {rel} missing `[lints] workspace = true`")
-        if has_edition and has_lints:
+        if not has_msrv:
+            violations.append(f"[35b] {rel} missing `rust-version.workspace = true`")
+        if has_edition and has_lints and has_msrv:
             inherited_ok += 1
 
-    # [35c] Exact MSRV tri-file parity (Cargo.toml == clippy.toml == rust-toolchain.toml)
-    cargo_root_txt = (root / "Cargo.toml").read_text(encoding="utf-8", errors="ignore")
-    clippy_txt = (root / "clippy.toml").read_text(encoding="utf-8", errors="ignore")
-    tc_txt = (root / "rust-toolchain.toml").read_text(encoding="utf-8", errors="ignore")
-    if 'rust-version = "1.100"' not in cargo_root_txt or 'msrv = "1.100"' not in clippy_txt or 'channel = "1.100.0"' not in tc_txt:
-        violations.append("[35c] MSRV mismatch across Cargo.toml / clippy.toml / rust-toolchain.toml")
+    # [35c] Cargo package MSRV must match Clippy, and rustup must pin its exact toolchain.
+    cargo_root_txt = rc.read_text(root / "Cargo.toml")
+    clippy_txt = rc.read_text(root / "clippy.toml")
+    tc_txt = rc.read_text(root / "rust-toolchain.toml")
+    cargo_msrv_match = RE_MSRV_FALLBACK.search(cargo_root_txt)
+    clippy_msrv_match = re.search(r'^\s*msrv\s*=\s*"([^"]+)"', clippy_txt, re.M)
+    toolchain_match = re.search(r'^\s*channel\s*=\s*"([^"]+)"', tc_txt, re.M)
+    workspace_msrv = cargo_msrv_match.group(1) if cargo_msrv_match else None
+    clippy_msrv = clippy_msrv_match.group(1) if clippy_msrv_match else None
+    rust_toolchain = toolchain_match.group(1) if toolchain_match else None
+    toolchain_version_match = re.fullmatch(r"(\d+\.\d+)\.\d+", rust_toolchain or "")
+
+    if workspace_msrv is None:
+        violations.append("[35c] Cargo.toml missing workspace rust-version")
+    if clippy_msrv != workspace_msrv:
+        violations.append(
+            f"[35c] clippy.toml msrv must match Cargo workspace rust-version {workspace_msrv!r}, got {clippy_msrv!r}"
+        )
+    if toolchain_version_match is None:
+        violations.append("[35c] rust-toolchain.toml channel must pin an exact major.minor.patch toolchain")
+    elif toolchain_version_match.group(1) != workspace_msrv:
+        violations.append(
+            f"[35c] rust-toolchain.toml channel {rust_toolchain!r} must match Cargo MSRV {workspace_msrv!r}"
+        )
+
+    # [35c] The standalone fuzz package cannot inherit from the main Cargo workspace.
+    fuzz_manifest = root / "fuzz" / "Cargo.toml"
+    if not fuzz_manifest.is_file():
+        violations.append("[35c] missing standalone fuzz/Cargo.toml")
+    else:
+        fuzz_msrv_match = RE_MSRV_FALLBACK.search(rc.read_text(fuzz_manifest))
+        fuzz_msrv = fuzz_msrv_match.group(1) if fuzz_msrv_match else None
+        if fuzz_msrv != workspace_msrv:
+            violations.append(
+                f"[35c] fuzz/Cargo.toml rust-version must match Cargo workspace rust-version {workspace_msrv!r}, got {fuzz_msrv!r}"
+            )
+
+    # [35d] Dev Container setup must select the rustup source-of-truth toolchain everywhere.
+    devcontainer_path = root / ".devcontainer" / "devcontainer.json"
+    devcontainer_version: Optional[str] = None
+    if not devcontainer_path.is_file():
+        violations.append("[35d] missing .devcontainer/devcontainer.json")
+    else:
+        try:
+            devcontainer = json.loads(rc.read_text(devcontainer_path))
+        except json.JSONDecodeError as exc:
+            devcontainer = None
+            violations.append(f"[35d] invalid .devcontainer/devcontainer.json: {exc}")
+        if isinstance(devcontainer, dict):
+            features = devcontainer.get("features")
+            rust_feature = features.get("ghcr.io/devcontainers/features/rust:1") if isinstance(features, dict) else None
+            devcontainer_version = rust_feature.get("version") if isinstance(rust_feature, dict) else None
+            if devcontainer_version != rust_toolchain:
+                violations.append(
+                    f"[35d] Dev Container Rust feature version must match rust-toolchain.toml {rust_toolchain!r}, got {devcontainer_version!r}"
+                )
+            post_create = devcontainer.get("postCreateCommand")
+            if not isinstance(post_create, str):
+                violations.append("[35d] Dev Container postCreateCommand must install and select the Rust toolchain")
+            elif rust_toolchain:
+                install_versions = re.findall(
+                    r"\brustup\s+toolchain\s+install\s+([0-9]+\.[0-9]+\.[0-9]+)\b",
+                    post_create,
+                )
+                default_versions = re.findall(
+                    r"\brustup\s+default\s+([0-9]+\.[0-9]+\.[0-9]+)\b",
+                    post_create,
+                )
+                if install_versions != [rust_toolchain]:
+                    violations.append(
+                        f"[35d] Dev Container must install exactly rust-toolchain.toml version {rust_toolchain!r}, got {install_versions!r}"
+                    )
+                if default_versions != [rust_toolchain]:
+                    violations.append(
+                        f"[35d] Dev Container must default to rust-toolchain.toml version {rust_toolchain!r}, got {default_versions!r}"
+                    )
+
+    # [35e] Pinned Rust CI jobs must use the same exact toolchain as rustup.
+    rust_ci_files = (".github/workflows/rust-lean-ci.yml", ".github/workflows/release.yml")
+    rust_ci_pins = 0
+    for rel in rust_ci_files:
+        wf_path = root / rel
+        if not wf_path.is_file():
+            violations.append(f"[35e] missing Rust CI workflow: {rel}")
+            continue
+        wf_text = rc.read_text(wf_path)
+        pins = re.findall(r'^\s*toolchain\s*:\s*["\']?([0-9]+\.[0-9]+\.[0-9]+)["\']?\s*$', wf_text, re.M)
+        rust_ci_pins += len(pins)
+        if not pins:
+            violations.append(f"[35e] {rel} has no exact Rust toolchain pin")
+        for pin in pins:
+            if pin != rust_toolchain:
+                violations.append(
+                    f"[35e] {rel} pins Rust {pin}, expected rust-toolchain.toml version {rust_toolchain!r}"
+                )
+    if rust_ci_pins == 0:
+        violations.append("[35e] no exact Rust toolchain pins scanned in CI (non-empty scan guard)")
+
+    # [35f] Rust-0 crate output inherits this package's Cargo MSRV at compile time.
+    emitter_path = root / "crates/gift-v1-frontend/src/codegen/rust0/rust0_crate_emitter.rs"
+    emitter_text = rc.read_text(emitter_path) if emitter_path.is_file() else ""
+    if 'env!("CARGO_PKG_RUST_VERSION")' not in emitter_text:
+        violations.append("[35f] Rust-0 crate emitter must derive CANONICAL_MSRV from Cargo package metadata")
 
     summary = (
-        f"member_lints+edition={inherited_ok}/11, msrv_tri_parity=1.100 "
+        f"member_lints+edition+msrv={inherited_ok}/11, msrv={workspace_msrv or 'missing'}, "
+        f"toolchain={rust_toolchain or 'missing'}, ci_pins={rust_ci_pins} "
         f"({len(violations)} issues)"
     )
     return CheckResult(
@@ -2945,12 +3048,10 @@ def check_36_supply_chain_and_ci_hardening_gate(
         if not fpath.is_file() or not rc.read_text(fpath).strip():
             violations.append(f"[36a] missing or empty governance file: {rel}")
 
-    # 36b. clippy.toml requirements.
+    # 36b. clippy.toml requirements; version parity is enforced in Check 35.
     clippy_path = root / "clippy.toml"
     if clippy_path.is_file():
         ctext = rc.read_text(clippy_path)
-        if not re.search(r'msrv\s*=\s*"1\.100"', ctext):
-            violations.append('[36b] clippy.toml missing `msrv = "1.100"`')
         if "cognitive-complexity-threshold" not in ctext:
             violations.append("[36b] clippy.toml missing `cognitive-complexity-threshold`")
         if "disallowed-methods" not in ctext:
@@ -3031,7 +3132,9 @@ def check_37_secrets_credentials_and_binary_hygiene_gate(
         if not p.is_file():
             continue
         rel_s = p.relative_to(root).as_posix()
-        if rel_s.startswith((".git/", "target/", "docs/generated/")):
+        if rel_s.startswith((".git/", "target/", "docs/generated/")) or "/.lake/" in (
+            f"/{rel_s}/"
+        ):
             continue
         if p.stat().st_size > 512 * 1024:
             violations.append(f"[37d] oversized file >512 KiB: {rel_s} ({p.stat().st_size // 1024} KiB)")
@@ -3429,13 +3532,14 @@ def check_44_ergonomics_and_host_adapter_e2e_coverage_gate(
     root: Path, cache: Optional[RepoCache] = None
 ) -> CheckResult:
     rc = _get_cache(root, cache)
-    name = "Wave 20-21 Ergonomics & Zone C Host-Adapter E2E Coverage Gate"
+    name = "Ergonomics, Zone C Host-Adapter E2E & Fail-Closed VM Intrinsic Gate"
     violations: List[str] = []
     required_files = (
         "examples/basics/00_hello_console.gift",
         "examples/basics/11_path_and_json_cli.gift",
         "crates/gift-v1-frontend/tests/wave20_21_ergonomics_e2e.rs",
         "crates/gift-v1-frontend/tests/zone_c_host_adapters_e2e.rs",
+        "crates/gift-v1-frontend/src/codegen/targets/vm_full_compiler.rs",
     )
     present = 0
     for rel in required_files:
@@ -3447,7 +3551,19 @@ def check_44_ergonomics_and_host_adapter_e2e_coverage_gate(
         else:
             present += 1
 
-    summary = f"{present}/{len(required_files)} ergonomics & host-adapter E2E artifacts present ({len(violations)} issues)"
+    vm_path = root / "crates/gift-v1-frontend/src/codegen/targets/vm_full_compiler.rs"
+    if vm_path.is_file():
+        vm_source = rc.read_text(vm_path)
+        if "deterministic_intrinsic_fallback" in vm_source:
+            violations.append(
+                "[44c] vm_full_compiler.rs contains the forbidden synthetic RustCrateIntrinsic fallback"
+            )
+        if "ERR_E_VM_STD_UNIMPLEMENTED" not in vm_source:
+            violations.append(
+                "[44c] unimplemented registered VM intrinsics must fail with E-VM-STD-UNIMPLEMENTED"
+            )
+
+    summary = f"{present}/{len(required_files)} ergonomics, host-adapter, and VM intrinsic artifacts present ({len(violations)} issues)"
     return CheckResult(44, name, not violations, summary, violations)
 
 

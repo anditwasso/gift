@@ -513,12 +513,12 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 2. **通配重导出向下棘轮**：全仓 `pub use ...::*` 通配重导出总数 **MUST** 满足向下棘轮 `<= 12`（登记于 `[engineering_constitution].glob_pub_use_ratchet_max`），防止公共命名空间污染。
 3. **生产代码零未清债务标记**：非测试生产代码 **MUST NOT** 遗留 `TODO`、`FIXME`、`HACK` 或 `XXX` 注释标记；未决意图须显式转为带追踪编号的 `decide("...")` 空洞或规范 Issue。
 
-## 18. Workspace-Lint Inheritance & Exact MSRV Tri-File Parity（Check 35 — Zero-LOC-Cap Law）
+## 18. Workspace-Lint Inheritance & Rust Toolchain Parity（Check 35 — Zero-LOC-Cap Law）
 
 严格遵循 `P1` 与 `§13.1 (L1)` 的**零任意行数上限律（Zero-LOC-Cap Law，Check 19）**，Check 35 **MUST NOT** 施加任何文件行数上限或按行数机械切分的阈值，而是机械核验以下两项工作区一致性硬契约：
 
-1. **11/11 成员 Crate 统一工作区继承**：全部 11 个工作区成员 `Cargo.toml` **MUST** 显式声明 `[lints] workspace = true` 与 `edition.workspace = true`，确保编译器与 Clippy 严格策略无单点漂移。
-2. **精确 MSRV 三文件一致性（`1.100`）**：根目录 `Cargo.toml`（`workspace.package.rust-version = "1.100"`）、`rust-toolchain.toml` 与规范/治理清单中的 MSRV 声明 **MUST** 保持精确一致，严禁跨文件工具链版本漂移。
+1. **11/11 成员 Crate 统一工作区继承**：全部 11 个工作区成员 `Cargo.toml` **MUST** 显式声明 `[lints] workspace = true`、`edition.workspace = true` 与 `rust-version.workspace = true`，确保编译器、Clippy 策略及最低支持版本无单点漂移。
+2. **Rust 工具链一致性**：根目录 `Cargo.toml` 的 `workspace.package.rust-version` 是最低支持版本真源；`rust-toolchain.toml` 固定精确工具链。Clippy、独立 fuzz 包、Dev Container feature 与安装命令、Rust CI toolchain 输入及 Rust-0 生成器 **MUST** 与这两个来源一致，由 `scripts/check_ssot.py` Check 17 与 Check 35 阻断漂移。
 
 ## 19. Supply-Chain, Security Governance & CI Hardening（Check 36）
 
@@ -533,7 +533,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 1. **零密钥与凭据泄露**：全仓 **MUST NOT** 包含泄露的私钥、API Token、云凭据或高熵硬编码密钥。
 2. **统一 LF 换行符**：所有受控文本文件 **MUST** 使用 Unix `LF` 换行符（`0` 个 `CRLF` 污染文件）。
-3. **零编辑器与构建残留垃圾**：仓库工作树 **MUST NOT** 包含 `.DS_Store`、`*.pyc`、`__pycache__`、`*.bak`、`*.orig` 或 `*.swp` 文件。
+3. **零编辑器与构建残留垃圾**：提交/归档树 **MUST NOT** 包含 `.DS_Store`、`*.pyc`、`__pycache__`、`*.bak`、`*.orig` 或 `*.swp` 文件。已忽略的工具链缓存（如 Lean `**/.lake/build/`）不进入可提交文件卫生与体积扫描；构建缓存不得混入发布归档。
 
 ## 21. Python Automation Script Safety & AST Integrity（Check 38）
 
@@ -572,16 +572,17 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 ## 26. Ergonomics & Zone C Host Adapter E2E Coverage（Check 44）
 
-新手易用性能力与默认 Zone C 宿主适配器 **MUST** 具备端到端集成测试与示例覆盖，由 **Check 44** 机械核验：
+新手易用性能力、默认 Zone C 宿主适配器和已登记的 VM 标准库内建操作 **MUST** 具备端到端集成测试与示例覆盖，由 **Check 44** 机械核验：
 
 1. **默认 Zone C 适配器全覆盖**：`StdConsoleAdapter`、`StdFsAdapter` 与 `StdProcessAdapter` 以及 `std.console`、`std.fs`、`std.float`、`std.path`、`std.regex`、`std.process`、`std.rand`、`std.json` 的核心能力 **MUST** 在集成测试与 `examples/basics/` 正向示例（含 `00_hello_console.gift` 与 `11_path_and_json_cli.gift`）中保持活跃接线。
 2. **新手 Fix-It 与 `TotalF64` 易用性守卫**：核验 `unified_cst` 新手 Fix-It 诊断码与 `TotalF64` 双向字面量收窄测试均已登记且未被静默移除。
+3. **VM 标准内建 fail-closed**：已登记为 `RustCrateIntrinsic`、但没有经过验证的 Gift VM 实现的调用 **MUST** 返回唯一诊断 `E-VM-STD-UNIMPLEMENTED`；不得生成哈希、占位整数或其他成功值。Check 44 同时拒绝重新引入合成 fallback。
 
 ## 27. Release Docs Parity & 45-Check Self-Ratchet Closure（Check 45）
 
 发布文档关键度量与全仓 **45 项机械门禁** **MUST** 形成不可逆自棘轮闭环，由 **Check 45** 机械核验：
 
-1. **发布文档多源一致性**：`docs/guides/RELEASE_NOTES_v0.1.0.md`、`docs/guides/QUICKSTART_HUMAN_5MIN.md`、`examples/README.md`、`docs/DOMAIN_OWNERSHIP.toml` 与 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 中的关键基数（11 Crate、58 `std.*` 模块、69 Lean 模块、45 项机械门禁）**MUST** 保持一致。
+1. **发布文档多源一致性**：`docs/guides/RELEASE_NOTES_v0.1.0.md`、`docs/guides/QUICKSTART_HUMAN_5MIN.md`、`examples/README.md`、`docs/DOMAIN_OWNERSHIP.toml` 与 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 中的关键基数（11 Crate、58 `std.*` 模块、71 Lean 模块、45 项机械门禁）**MUST** 保持一致。
 2. **45/45 自棘轮总控闭合**：核验 `docs/DOMAIN_OWNERSHIP.toml` 中 `world_standards.total_ssot_checks = 45`、`engineering_constitution.total_mechanical_checks = 45`、`constitution_checks = [31..45]` 与 `scripts/check_ssot.py` 实际执行的 45 项检查函数逐项对齐，防止任何门禁被静默摘除或降级。
 
 ## 28. 四层轮子宪法、58 模块标准库与 VM 时间旅行调试架构

@@ -746,3 +746,140 @@ decide answer() -> Int {
         );
     }
 }
+
+mod wave38_type_member_lowering_tests {
+    use super::{HirExprKind, HirItem, HirStmt, emit_rust0, lower_program};
+    use crate::unified_cst::parse;
+    use crate::unified_lexer::lex;
+
+    #[test]
+    fn field_defaults_fill_omitted_constructor_fields() {
+        let src = "\
+type Counter { value: Int = 7 }
+decide make() -> Counter { Counter() }
+";
+        let lexed = lex(src);
+        assert!(lexed.diagnostics.is_empty(), "{:?}", lexed.diagnostics);
+        let cst = parse(&lexed.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let hir = lower_program(&cst);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+
+        let Some(HirItem::Decide(make)) = hir.items.get(1) else {
+            panic!("expected `make` decide item");
+        };
+        let Some(HirStmt::Expr(expr)) = make.body.stmts.last() else {
+            panic!("expected constructor tail expression");
+        };
+        let HirExprKind::Construct { fields, .. } = &expr.kind else {
+            panic!("expected lowered record constructor");
+        };
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].0.as_deref(), Some("value"));
+
+        let rust0 = emit_rust0(&hir);
+        assert!(rust0.contains("Counter { value: 7 }"), "{rust0}");
+    }
+
+    #[test]
+    fn canonical_program_lowering_rejects_type_features_it_cannot_preserve() {
+        let cases = [
+            "type Counter { value: Int = 7 }",
+            "type Counter { value: Int\n    fn inc(self: Counter) -> Int { self.value + 1 }\n}",
+            "type Counter { value: Int\n    always value >= 0\n}",
+        ];
+
+        for source in cases {
+            let errors = crate::unified_direct_lower::lower_p1_source_direct(source)
+                .expect_err("canonical Program lowering must reject unsupported type details");
+            assert!(
+                errors.iter().any(|error| error
+                    .contains(crate::diagnostic_catalog_ssot::ERR_E_TYP_UNSUPPORTED_DECL_FEATURE)),
+                "expected the canonical type-feature diagnostic, got {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn user_type_methods_emit_inherent_impl_and_lower_with_receiver_scope() {
+        let src = "\
+type Counter { value: Int
+    always value >= 0
+    fn increment(self: Counter, by: Int) -> Int { self.value + by }
+}
+decide run() -> Int { Counter(value: 2).increment(3) }
+";
+        let lexed = lex(src);
+        assert!(lexed.diagnostics.is_empty(), "{:?}", lexed.diagnostics);
+        let cst = parse(&lexed.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let hir = lower_program(&cst);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        let rust0 = emit_rust0(&hir);
+        assert!(rust0.contains("impl Counter {"), "{rust0}");
+        assert!(
+            rust0.contains("pub fn __check_invariants(&self) -> bool"),
+            "{rust0}"
+        );
+        assert!(
+            rust0.contains("fn increment(&self, by: i64) -> i64"),
+            "{rust0}"
+        );
+        assert!(
+            rust0.contains("(Counter { value: 2 }).increment(3)"),
+            "{rust0}"
+        );
+    }
+
+    #[test]
+    fn lambda_lowers_as_non_capturing_fn_and_rejects_local_capture() {
+        let valid_src = "\
+fn apply(f: Fn(Int) -> Int, x: Int) -> Int { f(x) }
+decide make() -> Fn(Int) -> Int { |x: Int| x + 1 }
+";
+        let valid_lexed = lex(valid_src);
+        assert!(
+            valid_lexed.diagnostics.is_empty(),
+            "{:?}",
+            valid_lexed.diagnostics
+        );
+        let valid_cst = parse(&valid_lexed.tokens);
+        assert!(
+            valid_cst.diagnostics.is_empty(),
+            "{:?}",
+            valid_cst.diagnostics
+        );
+        let valid_hir = lower_program(&valid_cst);
+        assert!(
+            valid_hir.diagnostics.is_empty(),
+            "{:?}",
+            valid_hir.diagnostics
+        );
+        let valid_rust0 = emit_rust0(&valid_hir);
+        assert!(valid_rust0.contains("fn gift_lambda_"), "{valid_rust0}");
+        assert!(valid_rust0.contains("(f)(x)"), "{valid_rust0}");
+
+        let capture_src = "\
+decide make() -> Fn(Int) -> Int {
+    bind offset = 1
+    |x: Int| x + offset
+}
+";
+        let capture_lexed = lex(capture_src);
+        assert!(
+            capture_lexed.diagnostics.is_empty(),
+            "{:?}",
+            capture_lexed.diagnostics
+        );
+        let capture_cst = parse(&capture_lexed.tokens);
+        assert!(
+            capture_cst.diagnostics.is_empty(),
+            "{:?}",
+            capture_cst.diagnostics
+        );
+        let capture_hir = lower_program(&capture_cst);
+        assert!(capture_hir.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == crate::diagnostic_catalog_ssot::ERR_E_OWN_CAPTURE_ZONE_A
+        }));
+    }
+}

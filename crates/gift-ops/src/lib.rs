@@ -27,6 +27,7 @@ pub mod composition_root_gen;
 pub mod control_plane_rt;
 #[cfg(feature = "sota-wheels")]
 pub mod jiff_bridge;
+pub mod otlp_openmetrics;
 pub mod pitr_gdpr;
 pub mod pkg_resolver;
 pub mod repro_build_cache;

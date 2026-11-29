@@ -93,15 +93,23 @@ fn gate67_zone_c_and_recovery_algebra() {
 
 #[test]
 fn gate68_wire_codecs_22_domains() {
-    assert_eq!(DOMAIN_REGISTRY.len(), 22);
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../docs/spec/ref/wire_formats.schema.json"
+    ))
+    .expect("valid wire format schema");
+    let registry = &schema["domain_separation_registry"];
+    assert_eq!(
+        DOMAIN_REGISTRY.len() as u64,
+        registry["total"].as_u64().unwrap()
+    );
     let tags: BTreeSet<&[u8]> = DOMAIN_REGISTRY.iter().map(|d| d.tag).collect();
-    assert_eq!(tags.len(), 22);
+    assert_eq!(tags.len(), DOMAIN_REGISTRY.len());
     assert_eq!(
         DOMAIN_REGISTRY
             .iter()
             .filter(|d| d.algorithm == HashAlgorithm::Sha256Tcb)
-            .count(),
-        11
+            .count() as u64,
+        registry["tcb_sha256_count"].as_u64().unwrap()
     );
 }
 

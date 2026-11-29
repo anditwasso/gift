@@ -10,6 +10,7 @@ use super::*;
 
 const ERR_E_SYN_P1_FORBIDDEN_SEMICOLON: &str = "E-SYN-P1-FORBIDDEN-SEMICOLON";
 const ERR_E_VM_ARITH_OVERFLOW: &str = "E-VM-ARITH-OVERFLOW";
+const ERR_E_VM_DIV_BY_ZERO: &str = "E-VM-DIV-BY-ZERO";
 const ERR_E_VM_BREAK_OUTSIDE_LOOP: &str = "E-VM-BREAK-OUTSIDE-LOOP";
 const ERR_E_VM_OUT_OF_FUEL: &str = "E-VM-OUT-OF-FUEL";
 const ERR_E_VM_P1_BREAK_OUTSIDE_LOOP: &str = "E-VM-P1-BREAK-OUTSIDE-LOOP";
@@ -18,6 +19,83 @@ const ERR_E_VM_RECURSION_LIMIT: &str = "E-VM-RECURSION-LIMIT";
 const ERR_E_VM_TYPE_TRAP: &str = "E-VM-TYPE-TRAP";
 use crate::vm_full_compiler::VmOp;
 use crate::{BinOp, Block, Expr, FnDecl, Stmt, parse};
+
+#[test]
+fn short_circuit_skips_faulting_right_operand_and_preserves_required_faults() {
+    for (operator, left, expected) in [("&&", false, false), ("||", true, true)] {
+        let source =
+            format!("fn main() -> Bool {{ let left = {left}; left {operator} (1 /? 0 == 0) }}");
+        let program = parse(&source).expect("short-circuit source must parse");
+        let result = run_program_on_vm(&program, "main", None)
+            .expect("skipped operand must not divide by zero");
+        assert_eq!(result.value, VmVal::Bool(expected));
+        assert!(result.fuel_used <= result.wcf_upper);
+    }
+    for (operator, left) in [("&&", true), ("||", false)] {
+        let source =
+            format!("fn main() -> Bool {{ let left = {left}; left {operator} (1 /? 0 == 0) }}");
+        let program = parse(&source).expect("evaluated operand source must parse");
+        let error = run_program_on_vm(&program, "main", None)
+            .expect_err("required operand must preserve its arithmetic fault");
+        assert!(error.starts_with(ERR_E_VM_DIV_BY_ZERO), "{error}");
+    }
+}
+
+#[test]
+fn short_circuit_preserves_boolean_truth_table_and_effect_order() {
+    for left in [false, true] {
+        for right in [false, true] {
+            for (operator, expected) in [("&&", left && right), ("||", left || right)] {
+                let source = format!(
+                    "fn main() -> Bool {{ let left = {left}; let right = {right}; left {operator} right }}"
+                );
+                let program = parse(&source).expect("Boolean source must parse");
+                let result = run_program_on_vm(&program, "main", None)
+                    .expect("Boolean expression must execute");
+                assert_eq!(result.value, VmVal::Bool(expected));
+            }
+        }
+    }
+    let source = r#"
+        effect Console { fn write_line(msg: Str) -> Int; }
+        fn main() -> Bool {
+            let skipped_and = false && (Console.write_line("skipped and") == 0);
+            let skipped_or = true || (Console.write_line("skipped or") == 0);
+            let evaluated_and = true && (Console.write_line("and") == 0);
+            let evaluated_or = false || (Console.write_line("or") == 0);
+            skipped_or
+        }
+    "#;
+    let program = parse(source).expect("short-circuit effect program must parse");
+    let mut effects = EffectHandlerTable::new();
+    effects.register("Console", "write_line", VmVal::Int(0));
+    let result = run_program_on_vm_with_effects(&program, "main", None, &mut effects)
+        .expect("short-circuit effect program must execute");
+    assert_eq!(result.value, VmVal::Bool(true));
+    assert_eq!(
+        result.stdout_lines,
+        vec!["and".to_string(), "or".to_string()]
+    );
+    assert!(result.fuel_used <= result.wcf_upper);
+}
+
+#[test]
+fn short_circuit_preserves_early_return_from_evaluated_operand() {
+    for (expression, expected) in [
+        ("true && { return false; true }", false),
+        ("false || { return true; false }", true),
+        ("false && { return true; true }", false),
+        ("true || { return false; false }", true),
+        ("{ return true; false } && false", true),
+    ] {
+        let source = format!("fn main() -> Bool {{ {expression} }}");
+        let program = parse(&source).expect("early-return operand must parse");
+        let result =
+            run_program_on_vm(&program, "main", None).expect("early-return operand must execute");
+        assert_eq!(result.value, VmVal::Bool(expected), "{expression}");
+        assert!(result.fuel_used <= result.wcf_upper);
+    }
+}
 
 #[test]
 fn test_arithmetic_and_if_else() {
@@ -949,9 +1027,16 @@ fn test_vm_deterministic_console_stdout_and_stderr_capture() {
     "#;
 
     let prog = parse(src).expect("should parse Console stdout/stderr effect program");
+    let capture_handlers = || {
+        let mut handlers = EffectHandlerTable::new();
+        for op in ["write_line", "print", "write_err", "eprint"] {
+            handlers.register("Console", op, VmVal::Int(0));
+        }
+        handlers
+    };
 
     // 1. Capture via explicit EffectHandlerTable (DST replay path)
-    let mut effects_a = EffectHandlerTable::new();
+    let mut effects_a = capture_handlers();
     let run_a = run_program_on_vm_with_effects(&prog, "main", None, &mut effects_a)
         .expect("Console VM run with effects should succeed");
     assert_eq!(run_a.value, VmVal::Int(0));
@@ -965,17 +1050,17 @@ fn test_vm_deterministic_console_stdout_and_stderr_capture() {
     );
 
     // 2. Deterministic replay yields bit-identical stream separation
-    let mut effects_b = EffectHandlerTable::new();
+    let mut effects_b = capture_handlers();
     let run_b = run_program_on_vm_with_effects(&prog, "main", None, &mut effects_b)
         .expect("second Console VM run should succeed");
     assert_eq!(run_a.stdout_lines, run_b.stdout_lines);
     assert_eq!(run_a.stderr_lines, run_b.stderr_lines);
 
-    // 3. Default pure VM run also captures Console streams without touching host stdio
-    let run_default = run_program_on_vm(&prog, "main", None)
-        .expect("default VM run should capture Console streams deterministically");
-    assert_eq!(run_default.stdout_lines, run_a.stdout_lines);
-    assert_eq!(run_default.stderr_lines, run_a.stderr_lines);
+    // 3. Without a provider there is no successful console operation.
+    let err =
+        run_program_on_vm(&prog, "main", None).expect_err("an unbound console operation must fail");
+    assert!(err.contains(crate::diagnostic_catalog_ssot::ERR_E_EFF_UNHANDLED_EFFECT));
+    assert!(err.contains("Console.write_line"));
 
     // 4. Default impls initialize empty capture buffers
     let empty_run = SpineVmRun::default();

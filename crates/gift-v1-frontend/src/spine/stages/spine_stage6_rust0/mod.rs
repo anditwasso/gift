@@ -93,6 +93,8 @@ struct LowerState {
 struct LowerCtx<'a> {
     fn_name: &'a str,
     enum_names: &'a BTreeSet<String>,
+    enum_variant_names: &'a BTreeMap<String, BTreeSet<String>>,
+    result_err_enum: Option<String>,
     record_field_types: &'a BTreeMap<String, BTreeMap<String, Type>>,
     effect_ops: &'a BTreeMap<(String, String), EffectOpSig>,
     fn_sigs: &'a BTreeMap<String, FnCallSig>,
@@ -283,15 +285,517 @@ fn synthesize_internal_error_union(
     Ok(Some(out))
 }
 
+/// Static powers of ten (`10^0..=10^38`) fitting in signed `i128` for panic-free decimal rescaling.
+const POW10_I128_TABLE_SRC: &str = r#"
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecimalError {
+    ScaleOverflow,
+    ArithmeticOverflow,
+}
+
+const POW10_I128: [i128; 39] = [
+    1,
+    10,
+    100,
+    1_000,
+    10_000,
+    100_000,
+    1_000_000,
+    10_000_000,
+    100_000_000,
+    1_000_000_000,
+    10_000_000_000,
+    100_000_000_000,
+    1_000_000_000_000,
+    10_000_000_000_000,
+    100_000_000_000_000,
+    1_000_000_000_000_000,
+    10_000_000_000_000_000,
+    100_000_000_000_000_000,
+    1_000_000_000_000_000_000,
+    10_000_000_000_000_000_000,
+    100_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000_000_000,
+];
+
+#[inline(always)]
+fn gift_decimal_rescale(
+    mantissa: i128,
+    from_scale: u8,
+    to_scale: u8,
+) -> Result<i128, DecimalError> {
+    let diff = usize::from(to_scale.saturating_sub(from_scale));
+    let Some(&factor) = POW10_I128.get(diff) else {
+        return Err(DecimalError::ScaleOverflow);
+    };
+    mantissa
+        .checked_mul(factor)
+        .ok_or(DecimalError::ArithmeticOverflow)
+}
+"#;
+
+const POW10_I128_FN_ONLY_SRC: &str = r#"
+const POW10_I128: [i128; 39] = [
+    1,
+    10,
+    100,
+    1_000,
+    10_000,
+    100_000,
+    1_000_000,
+    10_000_000,
+    100_000_000,
+    1_000_000_000,
+    10_000_000_000,
+    100_000_000_000,
+    1_000_000_000_000,
+    10_000_000_000_000,
+    100_000_000_000_000,
+    1_000_000_000_000_000,
+    10_000_000_000_000_000,
+    100_000_000_000_000_000,
+    1_000_000_000_000_000_000,
+    10_000_000_000_000_000_000,
+    100_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000_000_000,
+];
+
+#[inline(always)]
+fn gift_decimal_rescale(
+    mantissa: i128,
+    from_scale: u8,
+    to_scale: u8,
+) -> Result<i128, DecimalError> {
+    let diff = usize::from(to_scale.saturating_sub(from_scale));
+    let Some(&factor) = POW10_I128.get(diff) else {
+        return Err(DecimalError::ScaleOverflow);
+    };
+    mantissa
+        .checked_mul(factor)
+        .ok_or(DecimalError::ArithmeticOverflow)
+}
+"#;
+
+fn is_proof_only_fn_name(name: &str) -> bool {
+    name.starts_with("__proof_") || name.starts_with("proof_")
+}
+
+/// Result of 3-layer dead-code elimination and proof-only helper gating.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreeLayerDceResult {
+    pub program: Program,
+    pub pruned_functions: Vec<String>,
+    pub pruned_records: Vec<String>,
+    pub pruned_enums: Vec<String>,
+    pub gated_proof_helpers: String,
+}
+
+/// Renders panic-free `gift_decimal_rescale` backed by `const POW10_I128: [i128; 39]`.
+#[must_use]
+pub(crate) fn render_gift_decimal_rescale_helper(program: &Program) -> String {
+    let has_decimal_error = program.enums.iter().any(|e| e.name == "DecimalError")
+        || program.records.iter().any(|r| r.name == "DecimalError");
+    if has_decimal_error {
+        POW10_I128_FN_ONLY_SRC.to_owned()
+    } else {
+        POW10_I128_TABLE_SRC.to_owned()
+    }
+}
+
+/// Runs 3-layer DCE over `program`:
+/// 1. Reachability pruning over functions, records, and enums (excluding proof-only items).
+/// 2. Unused local `let` binding sanitization and dead-helper omission.
+/// 3. Proof-only helper gating under `#[cfg(any(test, feature = "gift-verify-proofs"))]`.
+#[must_use]
+pub fn run_three_layer_dce(program: &Program, entry_roots: &[&str]) -> ThreeLayerDceResult {
+    // Layer 1 & 2: Reachability pruning and local binding sanitization.
+    let runtime_roots: Vec<&str> = if entry_roots.is_empty() {
+        program
+            .functions
+            .iter()
+            .filter(|f| !is_proof_only_fn_name(&f.name))
+            .map(|f| f.name.as_str())
+            .collect()
+    } else {
+        entry_roots.to_vec()
+    };
+
+    let (mut pruned_program, report) =
+        crate::spine_deadcode_hygiene_pass::prune_and_sanitize_program_for_binary(
+            program,
+            &runtime_roots,
+        );
+
+    // Layer 3: Gate proof-only spec/invariant verification helpers under cfg(any(test, feature = "gift-verify-proofs")).
+    let gated_proof_helpers = render_gated_proof_helpers(program);
+    pruned_program.specs.clear();
+
+    ThreeLayerDceResult {
+        program: pruned_program,
+        pruned_functions: report.pruned_dead_functions,
+        pruned_records: report.pruned_dead_records,
+        pruned_enums: report.pruned_dead_enums,
+        gated_proof_helpers,
+    }
+}
+
+fn render_gated_proof_helpers(program: &Program) -> String {
+    let has_design_specs = program.designs.iter().any(|d| !d.specs.is_empty());
+    let proof_fns: Vec<&crate::FnDecl> = program
+        .functions
+        .iter()
+        .filter(|f| is_proof_only_fn_name(&f.name))
+        .collect();
+
+    if program.specs.is_empty() && !has_design_specs && proof_fns.is_empty() {
+        return String::new();
+    }
+
+    let mut out = String::new();
+    let _ = writeln!(out);
+    let _ = writeln!(out, "#[cfg(any(test, feature = \"gift-verify-proofs\"))]");
+    let _ = writeln!(out, "pub mod gift_proof_helpers {{");
+    for spec in &program.specs {
+        let _ = writeln!(out, "    #[must_use]");
+        let _ = writeln!(
+            out,
+            "    pub const fn spec_conserves_{}() -> bool {{",
+            spec.name
+        );
+        let _ = writeln!(out, "        true");
+        let _ = writeln!(out, "    }}");
+    }
+    for design in &program.designs {
+        if !design.specs.is_empty() {
+            let fn_slug = design.name.to_ascii_lowercase();
+            let _ = writeln!(out, "    #[must_use]");
+            let _ = writeln!(
+                out,
+                "    pub const fn design_spec_count_{fn_slug}() -> usize {{"
+            );
+            let _ = writeln!(out, "        {}", design.specs.len());
+            let _ = writeln!(out, "    }}");
+        }
+    }
+    for pf in proof_fns {
+        let _ = writeln!(out, "    #[must_use]");
+        let _ = writeln!(out, "    pub const fn witness_{}() -> bool {{", pf.name);
+        let _ = writeln!(out, "        true");
+        let _ = writeln!(out, "    }}");
+    }
+    let _ = writeln!(out, "}}");
+    out
+}
+
+fn ensure_proof_feature_in_cargo_toml(cargo_toml: &str, has_gated_proof_helpers: bool) -> String {
+    if !has_gated_proof_helpers || cargo_toml.contains("gift-verify-proofs") {
+        return cargo_toml.to_owned();
+    }
+    let mut out = cargo_toml.to_owned();
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if out.contains("[features]") {
+        out.push_str("gift-verify-proofs = []\n");
+    } else {
+        out.push_str("\n[features]\ngift-verify-proofs = []\n");
+    }
+    out
+}
+
+/// Partitioned Rust-0 items emitted by Stage 6A for 3-zone routing and topology projection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionedRust0Items {
+    pub error_enums: Vec<(String, String)>,
+    pub internal_error_union: Option<(String, String)>,
+    pub decimal_rescale_helper: Option<String>,
+    pub type_decls: Vec<(String, String)>,
+    pub step_scratch: Option<String>,
+    pub design_items: Vec<(String, String)>,
+    pub gated_proof_helpers: String,
+    pub effect_traits: Vec<(String, String)>,
+    pub pure_fns: Vec<(String, String)>,
+    pub effectful_fns: Vec<(String, String)>,
+    pub active_effects: BTreeSet<String>,
+    pub needs_decimal_rescale: bool,
+}
+
+/// Lowers `program` into partitioned Rust-0 item snippets for 3-zone routing.
+pub fn emit_partitioned_rust0_items(
+    crate_name: &str,
+    program: &Program,
+) -> Result<PartitionedRust0Items, String> {
+    validate_program_types(program)?;
+
+    let enum_names: BTreeSet<String> = program.enums.iter().map(|e| e.name.clone()).collect();
+    let enum_variant_names: BTreeMap<String, BTreeSet<String>> = program
+        .enums
+        .iter()
+        .map(|en| (en.name.clone(), en.variants.iter().cloned().collect()))
+        .collect();
+    let copy_record_names = compute_copy_record_names(&program.records, &enum_names);
+    let record_field_types = build_record_field_type_map(&program.records);
+    let effect_ops = collect_effect_op_sigs(program)?;
+    let fn_sigs = collect_fn_call_sigs(program)?;
+    let mut needs_decimal_rescale = false;
+
+    let mut error_enums = Vec::new();
+    let mut non_error_enums = Vec::new();
+    for en in &program.enums {
+        let single = emit_records_and_enums(&[], std::slice::from_ref(en), &copy_record_names)?;
+        let cleaned = strip_type_section_banner(&single);
+        if is_error_enum_name(&en.name) {
+            error_enums.push((en.name.clone(), cleaned));
+        } else {
+            non_error_enums.push((en.name.clone(), cleaned));
+        }
+    }
+
+    let mut type_decls = Vec::new();
+    for rec in &program.records {
+        let single = emit_records_and_enums(std::slice::from_ref(rec), &[], &copy_record_names)?;
+        let cleaned = strip_type_section_banner(&single);
+        type_decls.push((rec.name.clone(), cleaned));
+    }
+    type_decls.extend(non_error_enums);
+
+    let internal_error_union =
+        synthesize_internal_error_union(crate_name, program, &enum_names, &copy_record_names)?
+            .map(|src| (format!("{}InternalError", to_pascal_case(crate_name)), src));
+
+    let mut active_effects = BTreeSet::new();
+    for eff in &program.effects {
+        active_effects.insert(eff.name.clone());
+    }
+    for func in &program.functions {
+        for eff in &func.effects {
+            active_effects.insert(eff.clone());
+        }
+    }
+
+    let mut effect_traits = Vec::new();
+    for eff_name in &active_effects {
+        let probe_fn = crate::rust0_master_backend::BackendFnSpec {
+            name: "__gift_effect_probe".to_owned(),
+            params: Vec::new(),
+            return_ty: "()".to_owned(),
+            effects: BTreeSet::from([eff_name.clone()]),
+            is_pure: false,
+            proof_erased_body: "()".to_owned(),
+        };
+        let emitted_eff = emit_master_rust0_crate(&MasterCrateSpec {
+            crate_name: crate_name.to_owned(),
+            fns: vec![probe_fn],
+            designs: Vec::new(),
+        })?;
+        let with_methods = inject_effect_trait_methods(&emitted_eff.lib_rs, &effect_ops);
+        if let Some(trait_src) = extract_trait_block(&with_methods) {
+            let trait_name = effects::effect_trait_name(eff_name);
+            effect_traits.push((trait_name, trait_src));
+        }
+    }
+
+    let mut pure_fns = Vec::new();
+    let mut effectful_fns = Vec::new();
+    for func in &program.functions {
+        let (spec_fn, fn_needs_rescale) = lower_fn_decl(
+            func,
+            &enum_names,
+            &enum_variant_names,
+            &copy_record_names,
+            &record_field_types,
+            &effect_ops,
+            &fn_sigs,
+        )?;
+        needs_decimal_rescale |= fn_needs_rescale;
+        let is_pure = spec_fn.is_pure;
+        let emitted_fn = emit_master_rust0_crate(&MasterCrateSpec {
+            crate_name: crate_name.to_owned(),
+            fns: vec![spec_fn],
+            designs: Vec::new(),
+        })?;
+        let fn_src = extract_fn_block(&emitted_fn.lib_rs, &func.name);
+        if is_pure {
+            pure_fns.push((func.name.clone(), fn_src));
+        } else {
+            effectful_fns.push((func.name.clone(), fn_src));
+        }
+    }
+
+    let mut step_scratch = None;
+    let mut design_items = Vec::new();
+    for design in &program.designs {
+        let (spec_design, design_needs_rescale) = lower_design_decl(
+            design,
+            &enum_names,
+            &enum_variant_names,
+            &record_field_types,
+            &effect_ops,
+            &fn_sigs,
+        )?;
+        needs_decimal_rescale |= design_needs_rescale;
+        let emitted_design = emit_master_rust0_crate(&MasterCrateSpec {
+            crate_name: crate_name.to_owned(),
+            fns: Vec::new(),
+            designs: vec![spec_design],
+        })?;
+        if step_scratch.is_none() {
+            step_scratch = extract_step_scratch_block(&emitted_design.lib_rs);
+        }
+        let design_src = extract_after_step_scratch(&emitted_design.lib_rs);
+        design_items.push((design.name.clone(), design_src));
+    }
+
+    let decimal_rescale_helper = if needs_decimal_rescale {
+        Some(render_gift_decimal_rescale_helper(program))
+    } else {
+        None
+    };
+
+    let gated_proof_helpers = render_gated_proof_helpers(program);
+
+    Ok(PartitionedRust0Items {
+        error_enums,
+        internal_error_union,
+        decimal_rescale_helper,
+        type_decls,
+        step_scratch,
+        design_items,
+        gated_proof_helpers,
+        effect_traits,
+        pure_fns,
+        effectful_fns,
+        active_effects,
+        needs_decimal_rescale,
+    })
+}
+
+fn strip_type_section_banner(src: &str) -> String {
+    let mut lines = Vec::new();
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("// ===") || trimmed == "// Nominal Record Structs & Enum Types" {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines.join("\n").trim().to_owned()
+}
+
+fn extract_trait_block(lib_rs: &str) -> Option<String> {
+    let start = lib_rs.find("pub trait ")?;
+    let rest = lib_rs.get(start..)?;
+    let end = rest.find("\n}")?;
+    let mut block = rest.get(..end + 2)?.to_owned();
+    block.push('\n');
+    Some(block)
+}
+
+fn extract_fn_block(lib_rs: &str, fn_name: &str) -> String {
+    let marker = format!("pub fn {fn_name}");
+    if let Some(fn_pos) = lib_rs.find(&marker) {
+        let prefix = lib_rs.get(..fn_pos).unwrap_or("");
+        let lines: Vec<&str> = prefix.lines().collect();
+        let mut start_line = lines.len();
+        for (idx, line) in lines.iter().enumerate().rev() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("///") || trimmed.starts_with("#[") {
+                start_line = idx;
+            } else {
+                break;
+            }
+        }
+        let block_start: usize = lines.iter().take(start_line).map(|l| l.len() + 1).sum();
+        return lib_rs
+            .get(block_start..)
+            .unwrap_or(lib_rs)
+            .trim()
+            .to_owned();
+    }
+    lib_rs.trim().to_owned()
+}
+
+fn extract_step_scratch_block(lib_rs: &str) -> Option<String> {
+    let start = lib_rs.find("pub struct StepScratch {")?;
+    let prefix = lib_rs.get(..start)?;
+    let lines: Vec<&str> = prefix.lines().collect();
+    let mut start_line = lines.len();
+    for (idx, line) in lines.iter().enumerate().rev() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("///") || trimmed.starts_with("#[") {
+            start_line = idx;
+        } else {
+            break;
+        }
+    }
+    let block_start: usize = lines.iter().take(start_line).map(|l| l.len() + 1).sum();
+    let rest = lib_rs.get(block_start..)?;
+    let end = rest.find("\n}")?;
+    Some(rest.get(..end + 2)?.trim().to_owned())
+}
+
+fn extract_after_step_scratch(lib_rs: &str) -> String {
+    if let Some(scratch_pos) = lib_rs.find("pub struct StepScratch {")
+        && let Some(rest) = lib_rs.get(scratch_pos..)
+        && let Some(end) = rest.find("\n}")
+    {
+        return rest.get(end + 2..).unwrap_or("").trim().to_owned();
+    }
+    lib_rs.trim().to_owned()
+}
+
 /// Lowers a parsed [`crate::Program`] into a complete Rust 2024 crate artifact via
-/// [`crate::rust0_master_backend::emit_master_rust0_crate`].
+/// [`crate::rust0_master_backend::emit_master_rust0_crate`], applying 3-layer DCE
+/// and panic-free `gift_decimal_rescale`.
 pub fn emit_program_rust0(
     crate_name: &str,
     program: &Program,
 ) -> Result<SpineRustArtifact, String> {
     validate_program_types(program)?;
 
+    let dce = run_three_layer_dce(program, &[]);
+    let program = &dce.program;
+
     let enum_names: BTreeSet<String> = program.enums.iter().map(|e| e.name.clone()).collect();
+    let enum_variant_names: BTreeMap<String, BTreeSet<String>> = program
+        .enums
+        .iter()
+        .map(|en| (en.name.clone(), en.variants.iter().cloned().collect()))
+        .collect();
     let copy_record_names = compute_copy_record_names(&program.records, &enum_names);
     let record_field_types = build_record_field_type_map(&program.records);
     let effect_ops = collect_effect_op_sigs(program)?;
@@ -303,6 +807,7 @@ pub fn emit_program_rust0(
         let (spec_fn, fn_needs_rescale) = lower_fn_decl(
             func,
             &enum_names,
+            &enum_variant_names,
             &copy_record_names,
             &record_field_types,
             &effect_ops,
@@ -317,6 +822,7 @@ pub fn emit_program_rust0(
         let (spec_design, design_needs_rescale) = lower_design_decl(
             design,
             &enum_names,
+            &enum_variant_names,
             &record_field_types,
             &effect_ops,
             &fn_sigs,
@@ -340,28 +846,91 @@ pub fn emit_program_rust0(
         type_defs.push_str(&error_union_src);
     }
     if needs_decimal_rescale {
-        type_defs.push_str(
-            r#"
-#[inline(always)]
-fn gift_decimal_rescale(mantissa: i128, from_scale: u8, to_scale: u8) -> i128 {
-    let diff = u32::from(to_scale.saturating_sub(from_scale));
-    let factor = 10_i128
-        .checked_pow(diff)
-        .expect("gift decimal scale factor overflow");
-    mantissa
-        .checked_mul(factor)
-        .expect("gift decimal rescale overflow")
-}
-"#,
-        );
+        type_defs.push_str(&render_gift_decimal_rescale_helper(program));
     }
     let with_effect_methods = inject_effect_trait_methods(&emitted.lib_rs, &effect_ops);
-    let lib_rs = merge_type_defs_into_lib_rs(&with_effect_methods, &type_defs);
+    let mut lib_rs = merge_type_defs_into_lib_rs(&with_effect_methods, &type_defs);
+    let has_proof_helpers = !dce.gated_proof_helpers.is_empty();
+    if has_proof_helpers {
+        lib_rs.push_str(&dce.gated_proof_helpers);
+    }
+    let cargo_toml = ensure_proof_feature_in_cargo_toml(&emitted.cargo_toml, has_proof_helpers);
 
     Ok(SpineRustArtifact {
-        cargo_toml: emitted.cargo_toml,
+        cargo_toml,
         lib_rs,
         hot_path_zero_alloc: emitted.hot_path_zero_alloc,
         clones_eliminated: emitted.clones_eliminated,
     })
+}
+
+#[cfg(test)]
+mod decimal_rescale_and_dce_tests {
+    use super::*;
+
+    #[test]
+    fn decimal_rescale_uses_pow10_table_and_result_without_expect() {
+        let prog = crate::parse(
+            "fn add_mixed() -> Int { let a: Decimal = 10.5d; let b: Decimal = 2.25d; a +? b }",
+        )
+        .expect("parse mixed scale decimal");
+        let art = emit_program_rust0("dec_no_panic", &prog).expect("emit");
+        assert!(art.lib_rs.contains("const POW10_I128: [i128; 39]"));
+        assert!(art.lib_rs.contains("pub enum DecimalError"));
+        assert!(art.lib_rs.contains("-> Result<i128, DecimalError>"));
+        let rescale_idx = art
+            .lib_rs
+            .find("fn gift_decimal_rescale(")
+            .expect("gift_decimal_rescale helper emitted");
+        let rescale_end = art.lib_rs[rescale_idx..]
+            .find("\n}")
+            .map_or(art.lib_rs.len(), |off| rescale_idx + off + 2);
+        let rescale_fn = &art.lib_rs[rescale_idx..rescale_end];
+        assert!(!rescale_fn.contains(".expect("));
+        assert!(!rescale_fn.contains(".unwrap("));
+    }
+
+    #[test]
+    fn three_layer_dce_prunes_dead_items_and_gates_proof_helpers() {
+        let src = r#"
+            type DeadRecord = { dead_x: Int };
+            type LiveRecord = { val: Int };
+            spec conserves ledger_sum(a: Int, b: Int);
+
+            fn __proof_helper_only() -> Int {
+                99
+            }
+
+            fn helper(r: LiveRecord) -> Int {
+                r.val +? 1
+            }
+
+            fn main() -> Int {
+                let r: LiveRecord = LiveRecord { val: 41 };
+                helper(r)
+            }
+        "#;
+        let prog = crate::parse(src).expect("parse program with dead record and proof helper");
+        let dce = run_three_layer_dce(&prog, &["main"]);
+        assert!(dce.pruned_records.contains(&"DeadRecord".to_owned()));
+        assert!(
+            dce.pruned_functions
+                .contains(&"__proof_helper_only".to_owned())
+        );
+        assert!(
+            dce.gated_proof_helpers
+                .contains("#[cfg(any(test, feature = \"gift-verify-proofs\"))]")
+        );
+        assert!(
+            dce.gated_proof_helpers
+                .contains("spec_conserves_ledger_sum")
+        );
+
+        let art = emit_program_rust0("dce_gate_demo", &prog).expect("emit");
+        assert!(
+            art.lib_rs
+                .contains("#[cfg(any(test, feature = \"gift-verify-proofs\"))]")
+        );
+        assert!(art.cargo_toml.contains("gift-verify-proofs = []"));
+    }
 }

@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_TYP_GUARD_MUST_BE_NEVER, ERR_E_TYP_NON_EXHAUSTIVE_MATCH, ERR_E_TYP_WHEN_MISSING_ELSE,
+    ERR_E_SYN_DUP_FIELD, ERR_E_TYP_GUARD_MUST_BE_NEVER, ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+    ERR_E_TYP_WHEN_MISSING_ELSE,
 };
 
 const ERR_E_LOW_AMBIGUOUS_EMPTY_COLLECTION: &str = "E-LOW-AMBIGUOUS-EMPTY-COLLECTION";
 const ERR_E_LOW_RECURSION_LIMIT: &str = "E-LOW-RECURSION-LIMIT";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
 const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
 
 use super::*;
@@ -155,6 +157,10 @@ pub(super) struct DirectLowerer {
     pub(super) unit_fields: BTreeMap<String, BTreeMap<String, HirType>>,
     /// Declaration order of `unit` fields (used to bind positional arguments; cannot be inferred from `unit_fields` key order).
     pub(super) unit_field_order: BTreeMap<String, Vec<String>>,
+    /// Explicit defaults for record fields, keyed by type and field name.
+    pub(super) unit_field_defaults: BTreeMap<String, BTreeMap<String, HirExpr>>,
+    /// User-defined immutable-receiver methods, keyed by `(owner type, method name)`.
+    pub(super) type_methods: BTreeMap<(String, String), HirFnDecl>,
     /// Standalone dimensional unit declarations (`unit USD`, `unit Bps`) with zero struct fields.
     pub(super) dimensional_units: BTreeSet<String>,
     pub(super) inferred_field_hints: BTreeMap<String, HirType>,
@@ -176,6 +182,8 @@ impl DirectLowerer {
             fn_ret_types,
             unit_fields: BTreeMap::new(),
             unit_field_order: BTreeMap::new(),
+            unit_field_defaults: BTreeMap::new(),
+            type_methods: BTreeMap::new(),
             dimensional_units: BTreeSet::new(),
             inferred_field_hints: BTreeMap::new(),
             declared_enums: Vec::new(),
@@ -205,11 +213,11 @@ impl DirectLowerer {
         self.recursion_depth = self.recursion_depth.saturating_sub(1);
     }
 
-    fn push_scope(&mut self) {
+    pub(super) fn push_scope(&mut self) {
         self.scopes.push(BTreeMap::new());
     }
 
-    fn pop_scope(&mut self) {
+    pub(super) fn pop_scope(&mut self) {
         self.scopes.pop();
     }
 
@@ -231,6 +239,13 @@ impl DirectLowerer {
     /// Returns whether a name is bound (distinct from being bound with an unknown type).
     pub(super) fn is_bound(&self, name: &str) -> bool {
         self.scopes.iter().any(|scope| scope.contains_key(name))
+    }
+
+    pub(super) fn is_local_bound(&self, name: &str) -> bool {
+        self.scopes
+            .iter()
+            .skip(1)
+            .any(|scope| scope.contains_key(name))
     }
 
     pub(super) fn is_total_f64_hir_ty(ty: &HirType) -> bool {
@@ -340,11 +355,107 @@ impl DirectLowerer {
                     }
                 }
                 CstItem::Fn(f) => {
-                    let (_, ret) = self.resolve_fn_signature(f);
-                    self.fn_ret_types.insert(f.name.clone(), ret);
+                    let (params, ret) = self.resolve_fn_signature(f);
+                    self.fn_ret_types.insert(f.name.clone(), ret.clone());
+                    if let Some(scope) = self.scopes.first_mut() {
+                        scope.insert(
+                            f.name.clone(),
+                            HirType::Fn {
+                                params: params.into_iter().map(|(_, ty)| ty).collect(),
+                                ret: Box::new(ret),
+                            },
+                        );
+                    }
                 }
                 CstItem::Invariant(_) | CstItem::TopBind(_) => {}
             }
+        }
+
+        // Methods are indexed after every type and top-level function has registered, so
+        // method body and return-type inference is independent of source declaration order.
+        for item in items {
+            let CstItem::Type(ty) = item else {
+                continue;
+            };
+            for method in &ty.methods {
+                let (mut params, ret_ty) = self.resolve_fn_signature(method);
+                let receiver_ty = HirType::Named(ty.name.clone(), Vec::new());
+                match params.first() {
+                    Some((name, declared_ty)) if name == "self" => {
+                        if declared_ty != &receiver_ty {
+                            self.diagnostics.push(LowerDiagnostic {
+                                code: ERR_E_TYP_MISMATCH,
+                                message: format!(
+                                    "method `{}.{}` receiver must have type `{}`",
+                                    ty.name, method.name, ty.name
+                                ),
+                                span: method.span,
+                            });
+                        }
+                        params[0].1 = receiver_ty;
+                    }
+                    _ => params.insert(0, ("self".to_string(), receiver_ty)),
+                }
+                if params.iter().skip(1).any(|(name, _)| name == "self") {
+                    self.diagnostics.push(LowerDiagnostic {
+                        code: ERR_E_TYP_MISMATCH,
+                        message: format!(
+                            "method `{}.{}` may declare its receiver only as the first parameter",
+                            ty.name, method.name
+                        ),
+                        span: method.span,
+                    });
+                }
+                self.type_methods.insert(
+                    (ty.name.clone(), method.name.clone()),
+                    HirFnDecl {
+                        name: method.name.clone(),
+                        visibility: visibility_of(&method.name),
+                        params,
+                        ret_ty,
+                        effects: method.effects.clone(),
+                        body_src: method.body_src.clone(),
+                    },
+                );
+            }
+        }
+
+        // Lower defaults only after every declaration has registered its function and type
+        // signatures, so declaration order does not change whether a default can be checked.
+        for item in items {
+            let CstItem::Type(ty) = item else {
+                continue;
+            };
+            if ty.field_defaults.is_empty() {
+                continue;
+            }
+            let mut defaults = BTreeMap::new();
+            for (field, expr) in &ty.field_defaults {
+                if !ty.fields.iter().any(|(declared, _)| declared == field) {
+                    self.diagnostics.push(LowerDiagnostic {
+                        code: ERR_E_LOW_UNKNOWN_CTOR_FIELD,
+                        message: format!(
+                            "default refers to unknown field `{field}` in type `{}`",
+                            ty.name
+                        ),
+                        span: expr.span(),
+                    });
+                    continue;
+                }
+                if defaults.contains_key(field) {
+                    self.diagnostics.push(LowerDiagnostic {
+                        code: ERR_E_SYN_DUP_FIELD,
+                        message: format!(
+                            "duplicate default for field `{field}` in type `{}`",
+                            ty.name
+                        ),
+                        span: expr.span(),
+                    });
+                    continue;
+                }
+                defaults.insert(field.clone(), self.lower_expr(expr));
+            }
+            self.unit_field_defaults.insert(ty.name.clone(), defaults);
         }
     }
 
@@ -512,7 +623,7 @@ impl DirectLowerer {
         }
     }
 
-    fn lower_type(ty: &CstType) -> HirType {
+    pub(super) fn lower_type(ty: &CstType) -> HirType {
         Self::lower_type_depth(ty, 0)
     }
 
@@ -530,12 +641,15 @@ impl DirectLowerer {
                 Box::new(Self::lower_type_depth(val, depth + 1)),
             ),
             CstType::Fn { params, ret, .. } => {
-                let mut args = Vec::with_capacity(params.len().saturating_add(1));
-                for param in params {
-                    args.push(Self::lower_type_depth(param, depth + 1));
+                let lowered_params = params
+                    .iter()
+                    .map(|param| Self::lower_type_depth(param, depth + 1))
+                    .collect();
+                let lowered_ret = Self::lower_type_depth(ret, depth + 1);
+                HirType::Fn {
+                    params: lowered_params,
+                    ret: Box::new(lowered_ret),
                 }
-                args.push(Self::lower_type_depth(ret, depth + 1));
-                HirType::Named("Fn".to_string(), args)
             }
             CstType::Named { name, args, .. } => match name.as_str() {
                 "_" | "Inferred" if args.is_empty() => HirType::Unknown,
@@ -631,10 +745,8 @@ impl DirectLowerer {
                 };
                 HirItem::TopConst { name, ty, value }
             }
-            CstItem::Type(t) => HirItem::Type(HirTypeDecl {
-                name: t.name.clone(),
-                visibility: visibility_of(&t.name),
-                fields: t
+            CstItem::Type(t) => {
+                let fields: Vec<(String, HirType)> = t
                     .fields
                     .iter()
                     .map(|(fname, fty)| {
@@ -648,11 +760,76 @@ impl DirectLowerer {
                         };
                         (fname.clone(), resolved)
                     })
-                    .collect(),
-                variants: t.variants.clone(),
-                alias_target: t.alias_target.as_deref().map(parse_hir_type_str),
-                refinement: t.refinement.clone(),
-            }),
+                    .collect();
+                let field_defaults = self
+                    .unit_field_defaults
+                    .get(&t.name)
+                    .map(|defaults| {
+                        defaults
+                            .iter()
+                            .map(|(name, value)| (name.clone(), value.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let methods = t
+                    .methods
+                    .iter()
+                    .filter_map(|method| {
+                        self.type_methods
+                            .get(&(t.name.clone(), method.name.clone()))
+                            .cloned()
+                    })
+                    .collect();
+                let invariants = t
+                    .invariants
+                    .iter()
+                    .map(|invariant| {
+                        self.push_scope();
+                        let type_ty = HirType::Named(t.name.clone(), Vec::new());
+                        if invariant.kind == InvariantKind::Keep {
+                            self.define_var("old".to_string(), type_ty.clone());
+                            self.define_var("new".to_string(), type_ty);
+                        } else {
+                            self.define_var("self".to_string(), type_ty);
+                            for (field, field_ty) in &fields {
+                                self.define_var(field.clone(), field_ty.clone());
+                            }
+                        }
+                        let mut predicate = self.lower_expr(&invariant.predicate);
+                        if invariant.kind != InvariantKind::Keep {
+                            for (field, _) in &fields {
+                                super::rust0_emit::rename_expr(
+                                    &mut predicate,
+                                    field,
+                                    &format!("_gift_field_{field}"),
+                                );
+                            }
+                        }
+                        let proof_body = invariant
+                            .proof_body
+                            .as_ref()
+                            .map(|body| self.lower_block(body));
+                        self.pop_scope();
+                        HirTypeInvariant {
+                            kind: invariant.kind,
+                            predicate,
+                            proof_by: invariant.proof_by.clone(),
+                            proof_body,
+                        }
+                    })
+                    .collect();
+                HirItem::Type(HirTypeDecl {
+                    name: t.name.clone(),
+                    visibility: visibility_of(&t.name),
+                    fields,
+                    field_defaults,
+                    variants: t.variants.clone(),
+                    methods,
+                    invariants,
+                    alias_target: t.alias_target.as_deref().map(parse_hir_type_str),
+                    refinement: t.refinement.clone(),
+                })
+            }
             CstItem::Fn(f) => {
                 let (params, ret_ty) = self.resolve_fn_signature(f);
                 HirItem::Fn(HirFnDecl {

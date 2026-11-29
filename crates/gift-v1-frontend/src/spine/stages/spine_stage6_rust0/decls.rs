@@ -69,6 +69,7 @@ pub(super) fn collect_fn_call_sigs(
 pub(super) fn lower_fn_decl(
     func: &FnDecl,
     enum_names: &BTreeSet<String>,
+    enum_variant_names: &BTreeMap<String, BTreeSet<String>>,
     copy_record_names: &BTreeSet<String>,
     record_field_types: &BTreeMap<String, BTreeMap<String, Type>>,
     effect_ops: &BTreeMap<(String, String), EffectOpSig>,
@@ -118,11 +119,24 @@ pub(super) fn lower_fn_decl(
     let mut return_ty = lower_type(&func.ret_ty)?;
     let fn_returns_string = is_owned_string_ty(&return_ty);
     let fn_returns_result = return_ty.starts_with("Result<") && return_ty.ends_with('>');
+    let result_err_enum = match &func.ret_ty {
+        Type::Generic { name, args }
+            if (name == "Outcome" || name == "Result") && args.len() == 2 =>
+        {
+            match &args[1] {
+                Type::Named(name) if enum_variant_names.contains_key(name) => Some(name.clone()),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
     let has_eff = !func.effects.is_empty();
 
     let ctx = LowerCtx {
         fn_name: &func.name,
         enum_names,
+        enum_variant_names,
+        result_err_enum,
         record_field_types,
         effect_ops,
         fn_sigs,
@@ -260,6 +274,7 @@ fn build_fn_borrow_sig(
 pub(super) fn lower_design_decl(
     design: &DesignDecl,
     enum_names: &BTreeSet<String>,
+    enum_variant_names: &BTreeMap<String, BTreeSet<String>>,
     record_field_types: &BTreeMap<String, BTreeMap<String, Type>>,
     effect_ops: &BTreeMap<(String, String), EffectOpSig>,
     fn_sigs: &BTreeMap<String, FnCallSig>,
@@ -299,6 +314,7 @@ pub(super) fn lower_design_decl(
             &design_fields,
             &design_string_fields,
             enum_names,
+            enum_variant_names,
             record_field_types,
             effect_ops,
             fn_sigs,
@@ -323,6 +339,7 @@ fn lower_design_transition(
     design_fields: &BTreeSet<String>,
     design_string_fields: &BTreeSet<&str>,
     enum_names: &BTreeSet<String>,
+    enum_variant_names: &BTreeMap<String, BTreeSet<String>>,
     record_field_types: &BTreeMap<String, BTreeMap<String, Type>>,
     effect_ops: &BTreeMap<(String, String), EffectOpSig>,
     fn_sigs: &BTreeMap<String, FnCallSig>,
@@ -339,6 +356,8 @@ fn lower_design_transition(
     let ctx = LowerCtx {
         fn_name: &tr.cmd_name,
         enum_names,
+        enum_variant_names,
+        result_err_enum: None,
         record_field_types,
         effect_ops,
         fn_sigs,

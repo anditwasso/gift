@@ -769,7 +769,7 @@ impl SqlxDbAdapter {
         sql: &'q str,
         params: &'q [DbValue],
     ) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
-        let mut q = sqlx::query::<sqlx::Postgres>(sql);
+        let mut q = sqlx::query::<sqlx::Postgres>(sqlx::AssertSqlSafe(sql));
         for param in params {
             q = match param {
                 DbValue::Null => q.bind(Option::<String>::None),
@@ -957,6 +957,107 @@ impl DbHostPort for SqlxDbAdapter {
 // 6. AuthHostPort -> `jsonwebtoken` + `rustls`
 // ------------------------------------------------------------------------
 
+struct GiftHs256Signer {
+    secret: Vec<u8>,
+}
+
+impl jsonwebtoken::signature::Signer<Vec<u8>> for GiftHs256Signer {
+    fn try_sign(&self, msg: &[u8]) -> Result<Vec<u8>, jsonwebtoken::signature::Error> {
+        let digest = SotaCryptoAdapter::new()
+            .keyed_mac(HashAlgorithm::Sha256, &self.secret, msg)
+            .map_err(|_| jsonwebtoken::signature::Error::new())?;
+        Ok(digest.bytes.to_vec())
+    }
+}
+
+impl jsonwebtoken::crypto::JwtSigner for GiftHs256Signer {
+    fn algorithm(&self) -> jsonwebtoken::Algorithm {
+        jsonwebtoken::Algorithm::HS256
+    }
+}
+
+struct GiftHs256Verifier {
+    secret: Vec<u8>,
+}
+
+impl jsonwebtoken::signature::Verifier<Vec<u8>> for GiftHs256Verifier {
+    fn verify(
+        &self,
+        msg: &[u8],
+        signature: &Vec<u8>,
+    ) -> Result<(), jsonwebtoken::signature::Error> {
+        let expected = SotaCryptoAdapter::new()
+            .keyed_mac(HashAlgorithm::Sha256, &self.secret, msg)
+            .map_err(|_| jsonwebtoken::signature::Error::new())?;
+        if signature.len() == expected.bytes.len()
+            && bool::from(signature.as_slice().ct_eq(&expected.bytes))
+        {
+            Ok(())
+        } else {
+            Err(jsonwebtoken::signature::Error::new())
+        }
+    }
+}
+
+impl jsonwebtoken::crypto::JwtVerifier for GiftHs256Verifier {
+    fn algorithm(&self) -> jsonwebtoken::Algorithm {
+        jsonwebtoken::Algorithm::HS256
+    }
+}
+
+fn gift_hs256_signer_factory(
+    alg: &jsonwebtoken::Algorithm,
+    key: &jsonwebtoken::EncodingKey,
+) -> jsonwebtoken::errors::Result<Box<dyn jsonwebtoken::crypto::JwtSigner>> {
+    if *alg != jsonwebtoken::Algorithm::HS256 {
+        return Err(jsonwebtoken::errors::new_error(
+            jsonwebtoken::errors::ErrorKind::InvalidAlgorithm,
+        ));
+    }
+    Ok(Box::new(GiftHs256Signer {
+        secret: key.as_bytes().to_vec(),
+    }))
+}
+
+fn gift_hs256_verifier_factory(
+    alg: &jsonwebtoken::Algorithm,
+    key: &jsonwebtoken::DecodingKey,
+) -> jsonwebtoken::errors::Result<Box<dyn jsonwebtoken::crypto::JwtVerifier>> {
+    if *alg != jsonwebtoken::Algorithm::HS256 {
+        return Err(jsonwebtoken::errors::new_error(
+            jsonwebtoken::errors::ErrorKind::InvalidAlgorithm,
+        ));
+    }
+    match key.kind() {
+        jsonwebtoken::DecodingKeyKind::SecretOrDer(secret) => Ok(Box::new(GiftHs256Verifier {
+            secret: secret.clone(),
+        })),
+        jsonwebtoken::DecodingKeyKind::RsaModulusExponent { .. } => Err(
+            jsonwebtoken::errors::new_error(jsonwebtoken::errors::ErrorKind::InvalidKeyFormat),
+        ),
+    }
+}
+
+static GIFT_HS256_CRYPTO_PROVIDER: jsonwebtoken::crypto::CryptoProvider =
+    jsonwebtoken::crypto::CryptoProvider {
+        signer_factory: gift_hs256_signer_factory,
+        verifier_factory: gift_hs256_verifier_factory,
+        key_utils: jsonwebtoken::crypto::KeyUtils::new_unimplemented(),
+    };
+
+fn ensure_jwt_crypto_provider(alg: jsonwebtoken::Algorithm) -> Result<(), AuthPortError> {
+    if jsonwebtoken::crypto::CryptoProvider::try_get_default().is_some() {
+        return Ok(());
+    }
+    if alg == jsonwebtoken::Algorithm::HS256 {
+        let _ = GIFT_HS256_CRYPTO_PROVIDER.install_default();
+        if jsonwebtoken::crypto::CryptoProvider::try_get_default().is_some() {
+            return Ok(());
+        }
+    }
+    Err(AuthPortError::SignatureMismatch)
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 enum JwtAudienceWire {
@@ -1014,12 +1115,17 @@ impl SotaAuthAdapter {
     }
 
     /// Convenience constructor for HMAC-SHA256 symmetric JWT verification.
-    pub fn from_hs256_secret(secret: &[u8], expected_issuer: Option<String>) -> Self {
-        Self::new(
-            jsonwebtoken::DecodingKey::from_secret(secret),
+    pub fn from_hs256_secret(
+        secret: &[u8],
+        expected_issuer: Option<String>,
+    ) -> Result<Self, AuthPortError> {
+        let key = jsonwebtoken::DecodingKey::from_secret(secret)
+            .map_err(|_| AuthPortError::InvalidTokenFormat)?;
+        Ok(Self::new(
+            key,
             jsonwebtoken::Algorithm::HS256,
             expected_issuer,
-        )
+        ))
     }
 
     /// Revokes a JWT by its `jti` identifier.
@@ -1091,6 +1197,7 @@ impl AuthHostPort for SotaAuthAdapter {
         if token.split('.').count() != 3 {
             return Err(AuthPortError::InvalidTokenFormat);
         }
+        ensure_jwt_crypto_provider(self.algorithm)?;
 
         let mut validation = jsonwebtoken::Validation::new(self.algorithm);
         validation.validate_exp = false;
@@ -1205,7 +1312,145 @@ impl AuthHostPort for SotaAuthAdapter {
 }
 
 // ------------------------------------------------------------------------
-// 7. Unified SOTA Registry Constructor
+// 7. `tonic` gRPC Endpoint, Metadata & Status Adapter
+// ------------------------------------------------------------------------
+
+/// Production `tonic` gRPC endpoint, metadata, and status adapter enforcing
+/// SSRF/HTTPS validation, bounded timeouts, and `IngressTainted` wrapping.
+#[derive(Debug, Clone)]
+pub struct TonicGrpcEndpointAdapter {
+    endpoint: tonic::transport::Endpoint,
+    endpoint_uri: String,
+    default_metadata: tonic::metadata::MetadataMap,
+    connect_timeout_ms: u64,
+    request_timeout_ms: u64,
+}
+
+impl TonicGrpcEndpointAdapter {
+    /// Constructs a validated `tonic::transport::Endpoint` rejecting non-HTTPS
+    /// schemes (unless `allow_plain_http` is set) and SSRF-blocked destinations.
+    pub fn new(uri: &str, allow_plain_http: bool) -> Result<Self, HttpPortError> {
+        if !uri.starts_with("https://") && !(allow_plain_http && uri.starts_with("http://")) {
+            return Err(HttpPortError::InvalidScheme(uri.to_string()));
+        }
+        if is_ssrf_blocked_url(uri) {
+            return Err(HttpPortError::SsrfBlocked(uri.to_string()));
+        }
+        let connect_timeout_ms = 5_000;
+        let request_timeout_ms = 30_000;
+        let endpoint = tonic::transport::Endpoint::from_shared(uri.to_string())
+            .map_err(|e| HttpPortError::TransportFailure(format!("invalid gRPC endpoint: {e}")))?
+            .connect_timeout(Duration::from_millis(connect_timeout_ms))
+            .timeout(Duration::from_millis(request_timeout_ms))
+            .tcp_nodelay(true);
+        Ok(Self {
+            endpoint,
+            endpoint_uri: uri.to_string(),
+            default_metadata: tonic::metadata::MetadataMap::new(),
+            connect_timeout_ms,
+            request_timeout_ms,
+        })
+    }
+
+    /// Configures bounded connection and request timeouts on the underlying `tonic::transport::Endpoint`.
+    pub fn with_timeouts(mut self, connect_timeout_ms: u64, request_timeout_ms: u64) -> Self {
+        let conn = connect_timeout_ms.max(1);
+        let req = request_timeout_ms.max(1);
+        self.connect_timeout_ms = conn;
+        self.request_timeout_ms = req;
+        self.endpoint = self
+            .endpoint
+            .connect_timeout(Duration::from_millis(conn))
+            .timeout(Duration::from_millis(req));
+        self
+    }
+
+    /// Inserts an ASCII header entry into `tonic::metadata::MetadataMap`.
+    pub fn insert_metadata(&mut self, key: &str, value: &str) -> Result<(), HttpPortError> {
+        let meta_key = tonic::metadata::MetadataKey::from_bytes(key.as_bytes()).map_err(|e| {
+            HttpPortError::TransportFailure(format!("invalid gRPC metadata key `{key}`: {e}"))
+        })?;
+        let meta_val = tonic::metadata::MetadataValue::try_from(value).map_err(|e| {
+            HttpPortError::TransportFailure(format!("invalid gRPC metadata value: {e}"))
+        })?;
+        self.default_metadata.insert(meta_key, meta_val);
+        Ok(())
+    }
+
+    /// Returns a reference to the configured `tonic::transport::Endpoint`.
+    pub fn endpoint(&self) -> &tonic::transport::Endpoint {
+        &self.endpoint
+    }
+
+    /// Returns the configured canonical endpoint URI string.
+    pub fn endpoint_uri(&self) -> &str {
+        &self.endpoint_uri
+    }
+
+    /// Returns the configured `tonic::metadata::MetadataMap`.
+    pub fn metadata(&self) -> &tonic::metadata::MetadataMap {
+        &self.default_metadata
+    }
+
+    /// Maps a `tonic::Status` into the unified Zone C `HttpPortError`.
+    pub fn map_status_to_port_error(&self, status: &tonic::Status) -> HttpPortError {
+        match status.code() {
+            tonic::Code::DeadlineExceeded => HttpPortError::Timeout {
+                timeout_ms: self.request_timeout_ms,
+            },
+            _ => HttpPortError::TransportFailure(format!(
+                "gRPC {:?}: {}",
+                status.code(),
+                status.message()
+            )),
+        }
+    }
+
+    /// Converts a Zone C `HttpPortError` into a canonical `tonic::Status`.
+    pub fn status_from_port_error(err: &HttpPortError) -> tonic::Status {
+        match err {
+            HttpPortError::InvalidScheme(msg) => {
+                tonic::Status::new(tonic::Code::InvalidArgument, msg.clone())
+            }
+            HttpPortError::SsrfBlocked(msg) => {
+                tonic::Status::new(tonic::Code::PermissionDenied, msg.clone())
+            }
+            HttpPortError::Timeout { timeout_ms } => tonic::Status::new(
+                tonic::Code::DeadlineExceeded,
+                format!("gRPC deadline exceeded after {timeout_ms}ms"),
+            ),
+            HttpPortError::TransportFailure(msg) => {
+                tonic::Status::new(tonic::Code::Unavailable, msg.clone())
+            }
+        }
+    }
+
+    /// Wraps a `tonic::Status` and its metadata in `IngressTainted` stamped with `jiff` UTC nanoseconds.
+    pub fn taint_status_summary(
+        &self,
+        status: &tonic::Status,
+    ) -> IngressTainted<BTreeMap<String, String>> {
+        let mut summary = BTreeMap::new();
+        summary.insert("grpc-code".to_string(), format!("{:?}", status.code()));
+        summary.insert("grpc-message".to_string(), status.message().to_string());
+        for entry in status.metadata().iter() {
+            if let tonic::metadata::KeyAndValueRef::Ascii(k, v) = entry
+                && let Ok(val_str) = v.to_str()
+            {
+                summary.insert(k.as_str().to_string(), val_str.to_string());
+            }
+        }
+        IngressTainted::new(
+            summary,
+            HostPortKind::Http,
+            format!("grpc:{}", self.endpoint.uri()),
+            now_jiff_utc_ns(),
+        )
+    }
+}
+
+// ------------------------------------------------------------------------
+// 8. Unified SOTA Registry Constructor
 // ------------------------------------------------------------------------
 
 /// Constructs a `ZoneCHostAdapterRegistry` wired with all 6 SOTA production
@@ -1319,6 +1564,9 @@ mod sota_tests {
         }
 
         let secret = b"sota-test-hs256-secret";
+        ensure_jwt_crypto_provider(jsonwebtoken::Algorithm::HS256).expect("install hs256 provider");
+        let encoding_key =
+            jsonwebtoken::EncodingKey::from_secret(secret).expect("valid hs256 encoding key");
         let token = jsonwebtoken::encode(
             &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
             &TestClaims {
@@ -1330,11 +1578,13 @@ mod sota_tests {
                 exp: 1_900_000_000,
                 jti: "jti-sota-1",
             },
-            &jsonwebtoken::EncodingKey::from_secret(secret),
+            &encoding_key,
         )
         .expect("encode jwt");
 
-        let mut auth = SotaAuthAdapter::from_hs256_secret(secret, Some("gift-auth".to_string()));
+        let mut auth = SotaAuthAdapter::from_hs256_secret(secret, Some("gift-auth".to_string()))
+            .expect("hs256 auth adapter");
+        assert!(SotaAuthAdapter::from_hs256_secret(b"", None).is_err());
         let tainted = auth
             .verify_jwt_firewalled(&token, "gift-ledger", 1_700_000_100)
             .ok()
@@ -1399,5 +1649,50 @@ mod sota_tests {
             bad_scheme,
             HostAdapterOutcome::TypedErr(HttpPortError::InvalidScheme(_))
         ));
+    }
+
+    #[test]
+    fn test_tonic_grpc_endpoint_adapter_and_sqlx_safe_bind() {
+        let blocked = TonicGrpcEndpointAdapter::new("https://169.254.169.254:443", false);
+        assert!(matches!(blocked, Err(HttpPortError::SsrfBlocked(_))));
+
+        let bad_scheme = TonicGrpcEndpointAdapter::new("http://grpc.example.com:80", false);
+        assert!(matches!(bad_scheme, Err(HttpPortError::InvalidScheme(_))));
+
+        let mut adapter = TonicGrpcEndpointAdapter::new("https://grpc.example.com:443", false)
+            .expect("valid tonic endpoint")
+            .with_timeouts(1_500, 4_500);
+        adapter
+            .insert_metadata("x-gift-tenant", "prod-eu")
+            .expect("valid metadata");
+        assert_eq!(adapter.endpoint_uri(), "https://grpc.example.com:443");
+        assert!(adapter.metadata().get("x-gift-tenant").is_some());
+
+        let deadline = tonic::Status::new(tonic::Code::DeadlineExceeded, "timed out");
+        assert_eq!(
+            adapter.map_status_to_port_error(&deadline),
+            HttpPortError::Timeout { timeout_ms: 4_500 }
+        );
+        let roundtrip_status = TonicGrpcEndpointAdapter::status_from_port_error(
+            &HttpPortError::SsrfBlocked("blocked".to_string()),
+        );
+        assert_eq!(roundtrip_status.code(), tonic::Code::PermissionDenied);
+
+        let tainted = adapter.taint_status_summary(&deadline);
+        let verified = verify_ingress(tainted, "policy:tonic-status", |m| {
+            if m.contains_key("grpc-code") {
+                Ok(())
+            } else {
+                Err("missing grpc-code".to_string())
+            }
+        })
+        .expect("verified status summary");
+        assert_eq!(
+            verified.value().get("grpc-message").map(String::as_str),
+            Some("timed out")
+        );
+
+        let params = [DbValue::Int64(42), DbValue::Text("ok".to_string())];
+        let _query = SqlxDbAdapter::bind_params("SELECT $1, $2", &params);
     }
 }

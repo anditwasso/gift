@@ -88,6 +88,9 @@ fn emit_deterministic_default_expr(
         HirType::List(_) => "Vec::new()".to_string(),
         HirType::Set(_) => "std::collections::BTreeSet::new()".to_string(),
         HirType::Map(_, _) => "std::collections::BTreeMap::new()".to_string(),
+        HirType::Fn { .. } => {
+            "compile_error!(\"function values have no implicit default\")".to_string()
+        }
         HirType::Named(name, args) => {
             if name == "Result" && args.len() == 2 {
                 if zone_c_unbound {
@@ -141,19 +144,27 @@ fn emit_deterministic_default_expr(
                             }
                             if !t.fields.is_empty() {
                                 visited.insert(name.clone());
+                                let field_defaults: BTreeMap<&str, &HirExpr> = t
+                                    .field_defaults
+                                    .iter()
+                                    .map(|(field, value)| (field.as_str(), value))
+                                    .collect();
                                 let fields: Vec<String> = t
                                     .fields
                                     .iter()
                                     .map(|(fname, fty)| {
-                                        format!(
-                                            "{fname}: {}",
-                                            emit_deterministic_default_expr(
-                                                fty,
-                                                module,
-                                                visited,
-                                                zone_c_unbound
-                                            )
-                                        )
+                                        let value = field_defaults.get(fname.as_str()).map_or_else(
+                                            || {
+                                                emit_deterministic_default_expr(
+                                                    fty,
+                                                    module,
+                                                    visited,
+                                                    zone_c_unbound,
+                                                )
+                                            },
+                                            |default| fmt_expr(default),
+                                        );
+                                        format!("{fname}: {value}")
                                     })
                                     .collect();
                                 visited.remove(name);
@@ -203,6 +214,15 @@ fn hir_type_to_gift_surface(ty: &HirType) -> String {
             "Map<{}, {}>",
             hir_type_to_gift_surface(k),
             hir_type_to_gift_surface(v)
+        ),
+        HirType::Fn { params, ret } => format!(
+            "Fn({}) -> {}",
+            params
+                .iter()
+                .map(hir_type_to_gift_surface)
+                .collect::<Vec<_>>()
+                .join(", "),
+            hir_type_to_gift_surface(ret)
         ),
         HirType::Named(n, args) if args.is_empty() => n.clone(),
         HirType::Named(n, args) => {
@@ -261,15 +281,25 @@ fn lower_hir_fn_body_to_block(module: &HirModule, f: &HirFnDecl) -> Option<HirBl
                 lowerer.unit_field_order.insert(u.name.clone(), order);
                 lowerer.unit_fields.insert(u.name.clone(), fields);
             }
-            HirItem::Type(t) if !t.fields.is_empty() => {
-                let mut fields = BTreeMap::new();
-                let mut order = Vec::with_capacity(t.fields.len());
-                for (fname, fty) in &t.fields {
-                    fields.insert(fname.clone(), fty.clone());
-                    order.push(fname.clone());
+            HirItem::Type(t) => {
+                if !t.fields.is_empty() {
+                    let mut fields = BTreeMap::new();
+                    let mut order = Vec::with_capacity(t.fields.len());
+                    for (fname, fty) in &t.fields {
+                        fields.insert(fname.clone(), fty.clone());
+                        order.push(fname.clone());
+                    }
+                    lowerer.unit_field_order.insert(t.name.clone(), order);
+                    lowerer.unit_fields.insert(t.name.clone(), fields);
                 }
-                lowerer.unit_field_order.insert(t.name.clone(), order);
-                lowerer.unit_fields.insert(t.name.clone(), fields);
+                lowerer
+                    .unit_field_defaults
+                    .insert(t.name.clone(), t.field_defaults.iter().cloned().collect());
+                for method in &t.methods {
+                    lowerer
+                        .type_methods
+                        .insert((t.name.clone(), method.name.clone()), method.clone());
+                }
             }
             HirItem::Port(p) => {
                 lowerer
@@ -289,7 +319,7 @@ fn lower_hir_fn_body_to_block(module: &HirModule, f: &HirFnDecl) -> Option<HirBl
             HirItem::TopConst { name, ty, .. } => {
                 lowerer.define_var(name.clone(), ty.clone());
             }
-            HirItem::Type(_) | HirItem::Invariant(_) => {}
+            HirItem::Invariant(_) => {}
         }
     }
 
@@ -460,6 +490,113 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
             } else {
                 let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
                 let _ = writeln!(out, "{}struct {};", vis_prefix(t.visibility), t.name);
+            }
+            if !t.methods.is_empty() || !t.invariants.is_empty() {
+                let _ = writeln!(out, "impl {} {{", t.name);
+                for method in &t.methods {
+                    if !method.effects.is_empty() {
+                        let _ = writeln!(out, "    // effects: {}", method.effects.join(", "));
+                    }
+                    let params: Vec<String> = method
+                        .params
+                        .iter()
+                        .skip(1)
+                        .map(|(name, ty)| format!("{name}: {}", ty.to_rust0()))
+                        .collect();
+                    let ret_rust0 = if method.ret_ty == HirType::Unknown {
+                        "()".to_string()
+                    } else {
+                        method.ret_ty.to_rust0()
+                    };
+                    let _ = writeln!(
+                        out,
+                        "    {}fn {}(&self{}{}) -> {} {{",
+                        vis_prefix(method.visibility),
+                        method.name,
+                        if params.is_empty() { "" } else { ", " },
+                        params.join(", "),
+                        ret_rust0
+                    );
+                    if let Some(mut body) = lower_hir_fn_body_to_block(module, method) {
+                        if (method.ret_ty == HirType::Unit || method.ret_ty == HirType::Unknown)
+                            && !body.ty.is_never()
+                            && body.ty != HirType::Unit
+                        {
+                            body.ty = HirType::Unit;
+                        }
+                        emit_block_body(out, &body, 2);
+                    } else {
+                        if !method.params.is_empty() {
+                            let refs: Vec<String> = method
+                                .params
+                                .iter()
+                                .skip(1)
+                                .map(|(name, _)| format!("&{name}"))
+                                .collect();
+                            if !refs.is_empty() {
+                                let _ = writeln!(out, "        let _ = ({},);", refs.join(", "));
+                            }
+                        }
+                        let mut visited = BTreeSet::new();
+                        let default_ret = emit_deterministic_default_expr(
+                            &method.ret_ty,
+                            module,
+                            &mut visited,
+                            false,
+                        );
+                        let _ = writeln!(out, "        {default_ret}");
+                    }
+                    out.push_str("    }\n");
+                }
+                let state_invariants: Vec<&HirTypeInvariant> = t
+                    .invariants
+                    .iter()
+                    .filter(|invariant| {
+                        matches!(invariant.kind, InvariantKind::Always | InvariantKind::Never)
+                    })
+                    .collect();
+                if !state_invariants.is_empty() {
+                    let _ = writeln!(out, "    pub fn __check_invariants(&self) -> bool {{");
+                    for (field, ty) in &t.fields {
+                        let access = if ty.is_copy() {
+                            format!("self.{field}")
+                        } else {
+                            format!("self.{field}.clone()")
+                        };
+                        let _ = writeln!(out, "        let _gift_field_{field} = {access};");
+                    }
+                    let predicates: Vec<String> = state_invariants
+                        .iter()
+                        .map(|invariant| {
+                            let predicate = fmt_expr(&invariant.predicate);
+                            match invariant.kind {
+                                InvariantKind::Always => format!("({predicate})"),
+                                InvariantKind::Never => format!("!({predicate})"),
+                                InvariantKind::Keep => "true".to_string(),
+                            }
+                        })
+                        .collect();
+                    let _ = writeln!(out, "        {}", predicates.join(" && "));
+                    out.push_str("    }\n");
+                }
+                let keep_invariants: Vec<&HirTypeInvariant> = t
+                    .invariants
+                    .iter()
+                    .filter(|invariant| invariant.kind == InvariantKind::Keep)
+                    .collect();
+                if !keep_invariants.is_empty() {
+                    let _ = writeln!(
+                        out,
+                        "    pub fn __check_keep(old: &Self, new: &Self) -> bool {{"
+                    );
+                    let predicates: Vec<String> = keep_invariants
+                        .iter()
+                        .map(|invariant| format!("({})", fmt_expr(&invariant.predicate)))
+                        .collect();
+                    let _ = writeln!(out, "        {}", predicates.join(" && "));
+                    out.push_str("    }\n");
+                }
+                out.push_str("}\n");
             }
         }
         HirItem::Fn(f) => {
@@ -702,6 +839,11 @@ fn fmt_place(expr: &HirExpr) -> String {
 fn fmt_pure_method(receiver: &HirExpr, method: &str, args: &[(Option<String>, HirExpr)]) -> String {
     let recv = fmt_place(receiver);
     let a0 = args.first().map(|(_, e)| fmt_expr(e)).unwrap_or_default();
+    let rendered_args = args
+        .iter()
+        .map(|(_, arg)| fmt_expr(arg))
+        .collect::<Vec<_>>()
+        .join(", ");
     match (method, &receiver.ty) {
         ("contains", HirType::Map(_, _)) => format!("(&{recv}).contains_key(&{a0})"),
         ("contains", HirType::Str) => format!("((&{recv}).contains(({a0}).as_str()))"),
@@ -719,6 +861,9 @@ fn fmt_pure_method(receiver: &HirExpr, method: &str, args: &[(Option<String>, Hi
             "{{ let __idx = ({a0}) as usize; (&{recv}).get(__idx).cloned().unwrap_or_default() }}"
         ),
         ("to_string", _) => format!("({recv}).to_string()"),
+        // The direct lowerer has already resolved this method against the nominal receiver's
+        // declaration. Preserve that ordinary statically dispatched method call in Rust-0.
+        (_, HirType::Named(_, _)) => format!("({recv}).{method}({rendered_args})"),
         // The registry and emitter must evolve in lockstep; any drift is a bug and fails loudly at compile time.
         _ => format!(
             "compile_error!(\"E-LOW-EMITTER-DRIFT: method `{method}` is registered but missing from emitter\")"
@@ -888,6 +1033,25 @@ fn fmt_expr(expr: &HirExpr) -> String {
                 format!("{}({})", callee, parts.join(", "))
             }
         }
+        HirExprKind::IndirectCall { callee, args } => {
+            let parts: Vec<String> = args.iter().map(|(_, e)| fmt_expr(e)).collect();
+            format!("({})({})", fmt_expr(callee), parts.join(", "))
+        }
+        HirExprKind::Lambda { name, params, body } => {
+            let params_src = params
+                .iter()
+                .map(|(param, ty)| format!("{param}: {}", ty.to_rust0()))
+                .collect::<Vec<String>>()
+                .join(", ");
+            let ret_src = match &expr.ty {
+                HirType::Fn { ret, .. } => ret.to_rust0(),
+                _ => "()".to_string(),
+            };
+            format!(
+                "{{ fn {name}({params_src}) -> {ret_src} {{ {} }} {name} }}",
+                fmt_expr(body)
+            )
+        }
         HirExprKind::Construct { type_name, fields } => {
             let parts: Vec<String> = fields
                 .iter()
@@ -1036,7 +1200,7 @@ fn rename_block(block: &mut HirBlock, from: &str, to: &str) {
     }
 }
 
-fn rename_expr(expr: &mut HirExpr, from: &str, to: &str) {
+pub(super) fn rename_expr(expr: &mut HirExpr, from: &str, to: &str) {
     match &mut expr.kind {
         HirExprKind::Call { callee, args } => {
             if callee == from {
@@ -1045,6 +1209,23 @@ fn rename_expr(expr: &mut HirExpr, from: &str, to: &str) {
             for (_, a) in args {
                 rename_expr(a, from, to);
             }
+        }
+        HirExprKind::IndirectCall { callee, args } => {
+            rename_expr(callee, from, to);
+            for (_, arg) in args {
+                rename_expr(arg, from, to);
+            }
+        }
+        HirExprKind::Lambda { name, params, body } => {
+            if name == from {
+                *name = to.to_string();
+            }
+            for (param, _) in params {
+                if param == from {
+                    *param = to.to_string();
+                }
+            }
+            rename_expr(body, from, to);
         }
         HirExprKind::Construct { fields, .. } => {
             for (_, e) in fields {
@@ -1095,9 +1276,13 @@ fn rename_expr(expr: &mut HirExpr, from: &str, to: &str) {
                 rename_block(&mut arm.body, from, to);
             }
         }
+        HirExprKind::Var(name) => {
+            if name == from {
+                *name = to.to_string();
+            }
+        }
         HirExprKind::Literal(_)
         | HirExprKind::Wildcard
-        | HirExprKind::Var(_)
         | HirExprKind::Break
         | HirExprKind::Continue => {}
     }

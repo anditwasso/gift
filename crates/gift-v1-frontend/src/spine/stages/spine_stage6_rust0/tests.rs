@@ -112,6 +112,78 @@ fn lowers_records_enums_and_exhaustive_match_with_derives() {
 }
 
 #[test]
+fn lowers_canonical_check_fail_to_typed_result_error_variant() {
+    let src = r#"
+        type CounterError = | NegativeDelta
+
+        fn step_counter(delta: Int) -> Outcome<Int, CounterError> {
+            check delta >= 0 else .NegativeDelta
+            Ok(delta)
+        }
+    "#;
+
+    let prog = crate::unified_direct_lower::lower_p1_source_direct(src)
+        .expect("canonical P-1 source should lower to Program IR");
+    let artifact = emit_program_rust0("gift_counter", &prog).expect("rust0 emit");
+
+    assert!(
+        artifact
+            .lib_rs
+            .contains("pub enum CounterError {\n    NegativeDelta,")
+    );
+    assert!(artifact.lib_rs.contains("Err(CounterError::NegativeDelta)"));
+    assert!(
+        !artifact.lib_rs.contains("Ok(Err("),
+        "check failure must not receive an outer success constructor:\n{}",
+        artifact.lib_rs
+    );
+    assert!(
+        !artifact.lib_rs.contains("Ok(Ok("),
+        "Outcome success must not be wrapped twice:\n{}",
+        artifact.lib_rs
+    );
+    assert!(
+        artifact.lib_rs.contains("Ok("),
+        "generated Rust:\n{}",
+        artifact.lib_rs
+    );
+}
+
+#[test]
+fn does_not_double_wrap_success_constructor_and_check_failure() {
+    let src = r#"
+        type CounterError = | NegativeValue
+        type Counter(
+            value: Int,
+        )
+
+        fn new_counter(value: Int) -> Outcome<Counter, CounterError> {
+            check value >= 0 else .NegativeValue
+            Ok(Counter(value: value))
+        }
+    "#;
+
+    let prog = crate::unified_direct_lower::lower_p1_source_direct(src)
+        .expect("canonical Outcome source should lower to Program IR");
+    let artifact = emit_program_rust0("gift_counter", &prog).expect("rust0 emit");
+
+    assert!(
+        artifact
+            .lib_rs
+            .contains("return Err(CounterError::NegativeValue);"),
+        "generated Rust:\n{}",
+        artifact.lib_rs
+    );
+    assert!(
+        artifact.lib_rs.contains("Ok(Counter { value: value })"),
+        "generated Rust:\n{}",
+        artifact.lib_rs
+    );
+    assert!(!artifact.lib_rs.contains("Ok(Err("));
+    assert!(!artifact.lib_rs.contains("Ok(Ok("));
+}
+
+#[test]
 fn lowers_design_state_machine_without_blind_align_64_and_with_guards() {
     let src = r#"
         design EscrowVault {
@@ -251,7 +323,7 @@ fn lowers_function_with_unused_and_shadowed_parameters_cleanly() {
     assert!(artifact.lib_rs.contains("let _ = &unused_a;"));
     assert!(artifact.lib_rs.contains("let _ = &shadowed;"));
     assert!(artifact.lib_rs.contains("let _ = &tag;"));
-    assert!(artifact.lib_rs.contains("let _ = &unused_local;"));
+    assert!(artifact.lib_rs.contains("let _unused_local"));
     assert!(artifact.hot_path_zero_alloc);
 }
 

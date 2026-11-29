@@ -13,7 +13,7 @@ date: 2026-11-27
 
 ## 0. Step 0：安装或源码构建 `giftc 0.1.0`
 
-在开始第一个 `.gift` 程序前，先克隆仓库并通过纯 Python 静态预检（无需安装 Rust/Lean 编译器即可执行全部 8 项静态门禁），或直接构建安装 `giftc 0.1.0` 命令行编译器与独立 Wall 2 核验器 `gift-verifier`（要求 Rust 1.85+ / Edition 2024）：
+在开始第一个 `.gift` 程序前，先克隆仓库并通过纯 Python 静态预检（无需安装 Rust/Lean 编译器即可执行全部 8 项静态门禁），或直接构建安装 `giftc 0.1.0` 命令行编译器与独立 Wall 2 核验器 `gift-verifier`（要求仓库 [`rust-toolchain.toml`](../../rust-toolchain.toml) 所固定的 Rust 工具链 / Edition 2024）：
 
 ```bash
 # 克隆规范仓库并执行纯 Python 零外部依赖静态预检（8/8 门禁，无需编译）

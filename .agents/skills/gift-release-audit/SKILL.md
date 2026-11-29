@@ -13,7 +13,7 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
 ### 1.1 适用场景
 - 执行发布前快速静态校验与全仓验证入口对齐（唯一命令 `just check` / `just verify`，离线打包由本技能脚本执行）。
 - 核验 `docs/DOMAIN_OWNERSHIP.toml`（Thin 3-View 12 域主权）、`TRUST_BOUNDARY.md`（Wall 2 `{syn, sha2}` 纯 SHA-256、`GFC1 v2` 22 操作码、`GFTSPAN2`、目标派生栈界 `<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，无硬编码全局栈红线与任意 LOC 上限）、`OPEN_GAPS.md` 与唯一诊断注册表 `docs/spec/ref/diagnostics.json`（确认无已删除旧诊断 JSON 与无双语镜像残留）。
-- 审计 `WS-01..WS-43`（重点核验 `WS-39..WS-43` 命名卫生、测试分层 SLA、MSRV 1.85、低资源构建预算与零表演式门禁）。
+- 审计 `WS-01..WS-43`（重点核验 `WS-39..WS-43` 命名卫生、测试分层 SLA、工作区 MSRV 一致性、低资源构建预算与零表演式门禁）。
 - 审计 `Cargo.toml` / `Cargo.lock` 11-crate 工作区版本一致性、`REUSE.toml` 与 `LICENSES/` SPDX 覆盖率、`.github/workflows/*.yml` 40 位 Commit SHA 锁定及本机路径/隐私防泄露。
 - 核对 Stage 2 唯一发布证据闸门 `giftc evidence-gate`（四级证据格 `Draft ⊑ Guarded ⊑ Dst ⊑ Proven`：Zone A `Proven` / Zone B `Dst` / Zone C `Guarded`，0 个未闭合 `decide(...)` 空洞）与 `tests/ui/fail/` 负向固件隔离。
 - 核查全仓 `.pyc` 与 `__pycache__` 零残留，并产出确定性、跨平台可复现的双版本交付归档包（`<prefix>-git.zip` 与 `<prefix>-clean.zip`）与 SHA-256 校验和。
@@ -44,7 +44,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-release-audit/scripts/pref
 脚本按顺序执行以下阻断检查：
 1. **统一静态门禁（对齐 `just check` 与 `scripts/check_ssot.py` `28/28`）**：验证 Thin 3-View 12 域 SSOT 投影零漂移、`ADR-072`/`ADR-074` P-1 `22 keywords` 与 `TRAP-1..7` LL(1) 零冲突文法、正向 `.gift` 语料与 `tests/ui/fail/` 负向 `//~ ERROR` 固件隔离（所有诊断码均登记于唯一注册表 `docs/spec/ref/diagnostics.json`）、`11/11` 零 panic crate（`Check 25`）、`L1`–`L7` 代码布局与 10-Pillar 宪法（`Check 27–28`）、全仓断链/DAG/命名卫生检查与 Rust-0 代码生成质量。
 2. **REUSE 3.x 与 SPDX 覆盖审计**：核验 `REUSE.toml` 存在且语法完整、所有声明的 `SPDX-License-Identifier` 在 `LICENSES/<id>.txt` 均有对应纯净许可全文、存在全仓兜底映射或逐文件覆盖。
-3. **11-Crate 版本一致性、11/11 零 Panic 与 Wall 2 / Lockfile 卫生审计**：核验根 `Cargo.toml` 唯一版本真源（`0.1.0`、`edition = "2024"`、`rust-version = "1.85"`）、全部 `11/11` 工作区 crate 版本对齐与零 panic lints、`crates/gift-verifier` 严格维持 Wall 2 `{syn, sha2}` 纯 SHA-256（零 `blake3`）、`Cargo.lock` 在位、不含本机绝对路径泄露。
+3. **11-Crate 版本一致性、11/11 零 Panic 与 Wall 2 / Lockfile 卫生审计**：核验根 `Cargo.toml` 唯一版本真源（`0.1.0`、`edition = "2024"`、工作区 `rust-version`）、`rust-toolchain.toml` 精确工具链与 Dev Container/CI 一致、全部 `11/11` 工作区 crate 版本对齐与零 panic lints、`crates/gift-verifier` 严格维持 Wall 2 `{syn, sha2}` 纯 SHA-256（零 `blake3`）、`Cargo.lock` 在位、不含本机绝对路径泄露。
 4. **GitHub Actions 供应链 SHA 锁定审计**：扫描 `.github/workflows/*.yml` 中全部外部 `uses:` 引用，要求锁定至 40 位不可变十六进制 Commit SHA（阻断浮动 `@main`/`@v4` 供应链篡改风险）。
 5. **零字节码与临时碎片审计**：全仓扫描 `.pyc`、`.pyo` 与 `__pycache__/`，任一残留即阻断（历史残留严禁静默忽略，须先彻底清理）。
 6. **防泄露、正负向隔离与 `evidence-gate` 复核**：阻断宿主机路径、个人隐私、夸张营销词及 `reject_*` 混入 `examples/`；具备工具链主机上的发布流程必须额外执行 `just verify` 与 `giftc evidence-gate <file.gift> --json` 核验三区最低证据格底线并对照 `OPEN_GAPS.md` 如实披露未决项。
@@ -52,7 +52,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-release-audit/scripts/pref
 ### 2.1 发布必核工程红线（`WS-39..WS-43`，纳入 `WS-01..WS-43`）
 - **`WS-39`（源码与测试命名卫生棘轮）**：严禁新增 `v27_`/`v28_`/`p1_`/`gate\d+`/`omega` 前缀、`wave_*_cmds.rs`、`world_apex_cmds.rs` 或遗留仓库 URL；命名卫生只进不退。
 - **`WS-40`（测试分层 SLA）**：默认快速静态门禁（`just check`）须秒级完成；全仓完整验证统一经 `just verify` 执行，重型 `rustc` 编译、fuzzer 与长周期 DST 测试必须标记 `#[ignore = "slow: ..."]` 并隔离至专项轨道。
-- **`WS-41`（严格 MSRV Rust 1.85 与零编译告警）**：全仓锁定 `rust-version = "1.85"`（严禁 `&& let` 链等 Rust 1.88+ 语法）；发布主机必须通过 `just verify` 中的 `cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets --locked -- -D warnings` 零告警。
+- **`WS-41`（工作区 MSRV 一致性与零编译告警）**：根 `Cargo.toml` 声明最低支持版本，根 `rust-toolchain.toml` 固定开发工具链；Dev Container、CI、Clippy 与 Rust-0 生成器须由 Check 35 证明版本一致。发布主机必须通过 `just verify` 中的 `cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets --locked -- -D warnings` 零告警。
 - **`WS-42`（容器与 CI 低资源构建预算）**：根 `Cargo.toml` 固化 `[profile.dev]`/`[profile.test]`/`[profile.release]` `debug = 0`；受限容器/CI 须隔离 `CARGO_TARGET_DIR`、设置 `CARGO_INCREMENTAL=0` 并采用单线程安全跑法（`CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1` 配合 `just verify`）；离线沙盒严禁调用 `cargo`/`rustc`/`lean`/`lake`，所有 Python 脚本强制 `PYTHONDONTWRITEBYTECODE=1`。
 - **`WS-43`（零垃圾测试与零表演式门禁铁律）**：严禁保留或合入空断言、盲 `.is_err()`/纯 `.contains()` 垃圾测试、橡皮图章门禁或未实效占位证明；每道发布门禁必须可证伪且验证真实不变量。
 
@@ -62,7 +62,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-release-audit/scripts/pref
 - **`<prefix>-git.zip`**：完整仓库快照（包含 `.git/` 提交历史，用于内部归档与跨主机续研）。
 - **`<prefix>-clean.zip`**：纯净开源源码发布包（不含 `.git/`，用于公开源码镜像与离线审查）。
 
-> **诚实验证边界（对齐 `TRUST_BOUNDARY.md` 与 `OPEN_GAPS.md`）**：本脚本仅执行零外部依赖的静态预检与打包，不替代具备 Rust 1.85+（2024 edition）与 Lean 4.36.0 工具链主机上的完整 `just verify`（含 `just check`、`cargo fmt`、`cargo clippy -- -D warnings`、`cargo test --workspace --locked`、Wasm `no_std` 最小体积核验、`giftc doctor`、`giftc docs-sync --verify-ssot .` 与 Lean 零 `sorry` 审计）及 `giftc evidence-gate` 实机验证。受限环境中未运行编译或证明命令时，必须在发布报告中明确声明未实机执行范围。
+> **诚实验证边界（对齐 `TRUST_BOUNDARY.md` 与 `OPEN_GAPS.md`）**：本脚本仅执行零外部依赖的静态预检与打包，不替代具备根 `rust-toolchain.toml` 所固定 Rust 工具链（Rust 2024 Edition）与 Lean 4.36.0 的主机上运行完整 `just verify`（含 `just check`、`cargo fmt`、`cargo clippy -- -D warnings`、`cargo test --workspace --locked`、Wasm `no_std` 最小体积核验、`giftc doctor`、`giftc docs-sync --verify-ssot .` 与 Lean 零 `sorry` 审计）及 `giftc evidence-gate` 实机验证。受限环境中未运行编译或证明命令时，必须在发布报告中明确声明未实机执行范围。
 
 ## 4. 随附资源索引
 
@@ -72,7 +72,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-release-audit/scripts/pref
 ## Gotchas
 
 - **跨平台 ZIP SHA-256 漂移**：切勿直接将 `stat().st_mode` 写入 `ZipInfo.external_attr`（不同宿主机 `umask` 会改变归档哈希）；必须归一化为 `0o100644`（普通文件）或 `0o100755`（含可执行位）。
-- **11-Crate 版本与 MSRV 漂移（`WS-41`）**：根 `Cargo.toml` 的 `[workspace.package]`（`version = "0.1.0"`、`rust-version = "1.85"`）是唯一真源，任何成员 crate 版本偏离或引入 `&& let` 链均须阻断。
+- **11-Crate 版本与 MSRV 漂移（`WS-41`）**：根 `Cargo.toml` 的 `[workspace.package]` 是最低支持版本真源，`rust-toolchain.toml` 是精确开发工具链真源；Check 35 阻断 Cargo、Clippy、Dev Container、CI 与生成器之间的版本漂移。
 - **负例与唯一诊断注册表隔离**：`tests/ui/fail/` 下所有负向 `.gift` 固件必须包含登记于 `docs/spec/ref/diagnostics.json` 的 `//~ ERROR <CODE>` 且严禁混入 `examples/`。
 - **禁止字节码污染（`WS-42`）**：运行任何 Python 脚本前必须设置 `PYTHONDONTWRITEBYTECODE=1`，否则生成的 `__pycache__` 会直接导致 `zero_pycache` 门禁失败。
 - **统一验证命令（`WS-40` / `WS-43`）**：日常快检统一使用 `just check`（或在打包脚本中加 `--core-only`），全仓完整验证统一使用 `just verify`。

@@ -15,6 +15,9 @@ pub const ERR_W2_PARSE: &str = "E-W2-PARSE";
 /// Out-of-line external module declaration (`mod foo;`) is forbidden in Wall 2 Rust-0.
 pub const ERR_W2_EXTERNAL_MOD: &str = "E-W2-EXTERNAL-MOD";
 
+/// Generated crate module paths must resolve entirely within the verified source tree.
+pub const ERR_W2_MODULE_TREE: &str = "E-W2-MODULE-TREE";
+
 /// `unsafe` block, fn, trait, impl, union, extern ABI, static mut, or forbidden attribute.
 pub const ERR_W2_UNSAFE: &str = "E-W2-UNSAFE";
 

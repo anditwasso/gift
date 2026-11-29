@@ -371,7 +371,7 @@ pub fn verify_effectful_audit_pipeline() -> Result<FlagshipProgramVerdict, Strin
         }
     }
 
-    // Also verify deterministic effectful VM execution via `EffectHandlerTable::default()`,
+    // Also verify deterministic effectful VM execution via an explicitly registered handler,
     // recording all 3 `Audit.log` invocations and returning the deterministic checksum.
     let _ = verify_effectful_audit_pipeline_with_handler_table()?;
 
@@ -391,7 +391,7 @@ pub fn verify_effectful_audit_pipeline() -> Result<FlagshipProgramVerdict, Strin
 }
 
 /// Verifies `03_effectful_audit_pipeline.gift` executes deterministically on `gift-vm`
-/// with `EffectHandlerTable::default()`, recording 3 `Audit.log` trace entries and
+/// with a registered simulation handler, recording 3 `Audit.log` trace entries and
 /// returning `(checksum, trace_len)`.
 pub fn verify_effectful_audit_pipeline_with_handler_table() -> Result<(i128, usize), String> {
     let file_name = "03_effectful_audit_pipeline.gift";
@@ -403,6 +403,7 @@ pub fn verify_effectful_audit_pipeline_with_handler_table() -> Result<(i128, usi
     })?;
 
     let mut table = EffectHandlerTable::default();
+    table.register("Audit", "log", VmVal::Int(17));
     let vm_run = run_program_on_vm_with_effects(&program, "main", None, &mut table)
         .map_err(|err| format!("{file_name}: effectful VM execution failed: {err}"))?;
 
@@ -814,7 +815,7 @@ mod tests {
     #[test]
     fn flagship_03_effectful_audit_pipeline_executes_deterministically_with_handler_table() {
         let (checksum, trace_len) = verify_effectful_audit_pipeline_with_handler_table()
-            .expect("03_effectful_audit_pipeline.gift must execute deterministically with EffectHandlerTable::default()");
+            .expect("03_effectful_audit_pipeline.gift must execute with the registered handler");
 
         assert_eq!(checksum, EXPECTED_EFFECTFUL_AUDIT_VM);
         assert_eq!(trace_len, EXPECTED_EFFECTFUL_AUDIT_TRACE_LEN);

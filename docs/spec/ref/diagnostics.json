@@ -76,7 +76,7 @@
     "E-MOD": "E-MOD diagnostics",
     "E-NUM": "E-NUM diagnostics",
     "E-OWN": {
-      "description": "Ownership, layout widening, and Zone A representation diagnostics",
+      "description": "Ownership, closure capture, layout widening, and Zone A representation diagnostics",
       "owner_spec": "SPEC-M4"
     },
     "E-PAR": {
@@ -116,6 +116,10 @@
       "owner_spec": "SPEC-M4"
     },
     "E-VIS": "E-VIS diagnostics",
+    "E-VM": {
+      "description": "Gift VM operation and registered standard intrinsic diagnostics",
+      "owner_spec": "SPEC-M7"
+    },
     "E-W2": {
       "description": "Independent Wall 2 Rust-0 AST verifier and GFC1 certificate gate diagnostics",
       "owner_spec": "SPEC-M7"
@@ -149,7 +153,8 @@
     "E-VER",
     "E-COL",
     "E-LIT",
-    "E-PKG"
+    "E-PKG",
+    "E-VM"
   ],
   "codes": [
     {
@@ -981,6 +986,19 @@
       "severity": "error",
       "status": "implemented",
       "summary": "Unbounded dynamic Text/Int field used as observability metric label risks cardinality explosion"
+    },
+    {
+      "code": "E-OWN-CAPTURE-ZONE-A",
+      "declared_in": [
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md"
+      ],
+      "description": "A Zone A lambda captures a local variable instead of being a statically lifted non-capturing function",
+      "domain": "E-OWN",
+      "owner_spec": "SPEC-M4",
+      "prefix": "E-OWN",
+      "severity": "error",
+      "status": "implemented",
+      "summary": "Zone A function values must not capture local variables; use explicit parameters or a higher execution zone"
     },
     {
       "code": "E-OWN-LAYOUT-WIDENED",
@@ -2241,6 +2259,20 @@
       "summary": "Method not found on receiver type"
     },
     {
+      "code": "E-TYP-UNSUPPORTED-DECL-FEATURE",
+      "declared_in": [
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md"
+      ],
+      "description": "Type declaration feature cannot be represented by the canonical compiler IR",
+      "domain": "E-TYP",
+      "owner_spec": "SPEC-M4",
+      "prefix": "E-TYP",
+      "reason": "Type defaults, methods, and invariants are rejected instead of being silently dropped until the canonical Program, proof, VM, and Rust-0 consumers preserve them",
+      "severity": "error",
+      "status": "implemented",
+      "summary": "Type declaration feature is not yet preserved by the canonical compiler pipeline"
+    },
+    {
       "code": "E-TYP-WHEN-BRANCH-MISMATCH",
       "declared_in": [
         "docs/spec/ref/diagnostics.json"
@@ -2431,6 +2463,19 @@
       "severity": "error",
       "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-VM-STD-UNIMPLEMENTED",
+      "declared_in": [
+        "docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md"
+      ],
+      "domain": "E-VM",
+      "owner_spec": "SPEC-M7",
+      "prefix": "E-VM",
+      "reason": "A registered RustCrateIntrinsic has no verified Gift VM implementation; execution must fail closed",
+      "severity": "error",
+      "status": "implemented",
+      "summary": "Registered standard intrinsic has no verified Gift VM implementation"
     },
     {
       "code": "E-W2-ASYNC",
@@ -2873,7 +2918,7 @@
   "schema": "gift.diagnostics/1",
   "spec_alignment": "Gift 0.1.0 (ADR-074)",
   "spec_revision": "ADR-074",
-  "total": 228,
+  "total": 231,
   "version": "0.1.0",
   "zero_internal_leakage": true
 }

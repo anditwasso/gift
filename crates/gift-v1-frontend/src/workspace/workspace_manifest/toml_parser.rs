@@ -65,6 +65,7 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
     let mut limits = LimitsConfig::default();
     let mut seen_limit_sections: BTreeSet<String> = BTreeSet::new();
     let mut seen_limit_keys: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut declared_target_profiles: BTreeSet<String> = BTreeSet::new();
 
     let mut idx = 0usize;
     while idx < lines.len() {
@@ -142,6 +143,7 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                     ));
                 }
                 limits.targets.entry(target_name.clone()).or_default();
+                declared_target_profiles.insert(target_name.clone());
                 section = ActiveSection::LimitsTarget(target_name);
             } else if header == "limits.codec" {
                 if !seen_limit_sections.insert(header.to_string()) {
@@ -957,5 +959,6 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
         workspace,
         dependencies,
         limits,
+        declared_target_profiles,
     })
 }

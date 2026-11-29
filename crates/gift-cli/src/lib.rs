@@ -45,8 +45,6 @@ const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 const MANIFEST_GIFT_TOML: &str = "gift.toml";
 
 // Retained for Check 29 (`unused_ws_deps=0`): `gift-cli` is the sole workspace consumer.
-use clap as _;
-use tokio as _;
 
 /// Validates TOML document syntax using `toml::Value`.
 pub fn validate_toml_syntax(src: &str) -> Result<(), String> {
@@ -459,8 +457,12 @@ pub fn compile_v24(
 /// Checks source on the native pipeline: `v27_unified_lexer` -> `v27_unified_cst` -> `v27_unified_direct_lower`.
 pub fn cmd_check_v24(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
+    check_v24_source(path, &src, json)
+}
+
+fn check_v24_source(path: &Path, src: &str, json: bool) -> Result<String, String> {
     let file_label = path.display().to_string();
-    match compile_v24(&file_label, &src) {
+    match compile_v24(&file_label, src) {
         Ok(_) => {
             let report = CheckReport {
                 ok: true,
@@ -508,8 +510,8 @@ pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
         Surface::Legacy => legacy_surface_removed(&path.display().to_string(), json),
-        Surface::Unified => cmd_check_unified(path, json),
-        Surface::V24 => cmd_check_v24(path, json),
+        Surface::Unified => check_unified_source(path, &src, json),
+        Surface::V24 => check_v24_source(path, &src, json),
     }
 }
 
@@ -527,6 +529,41 @@ fn verify_emitted_rust0_wall2(lib_rs: &str) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join("; ");
         format!("{ERR_E_VER_WALL2_REJECTED}: emitted Rust-0 failed Wall 2 verification: {details}")
+    })
+}
+
+/// Verifies the complete generated Rust crate/workspace source tree before it is written.
+fn verify_emitted_rust0_tree(files: &BTreeMap<String, String>) -> Result<(), String> {
+    let roots = files
+        .keys()
+        .filter(|path| {
+            path.as_str() == "src/lib.rs"
+                || path.as_str() == "src/main.rs"
+                || path.ends_with("/src/lib.rs")
+                || path.ends_with("/src/main.rs")
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    gift_verifier::rust0_ast_verifier::verify_rust0_crate_tree(
+        files,
+        &roots,
+        gift_verifier::rust0_ast_verifier::Rust0Config::default(),
+    )
+    .map(|_| ())
+    .map_err(|violations| {
+        let details = violations
+            .into_iter()
+            .map(|violation| {
+                format!(
+                    "[{}] ({}) {}",
+                    violation.code, violation.context, violation.detail
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!(
+            "{ERR_E_VER_WALL2_REJECTED}: emitted Rust-0 source tree failed Wall 2 verification: {details}"
+        )
     })
 }
 
@@ -586,8 +623,12 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
 /// cannot meter from the Rust side. The interpreter and `emit_rust0` cross-check each other; any divergence is a bug.
 pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
+    run_v24_source(path, &src, fuel)
+}
+
+fn run_v24_source(path: &Path, src: &str, fuel: u64) -> Result<i128, String> {
     let file_label = path.display().to_string();
-    let module = compile_v24(&file_label, &src)?;
+    let module = compile_v24(&file_label, src)?;
 
     if fuel == 0 {
         return Err(format!(
@@ -839,11 +880,11 @@ pub fn cmd_run_with_policy(
         )),
         Surface::Unified => {
             enforce_host_capability_policy(&src, policy)?;
-            cmd_run_unified(path, fuel)
+            run_unified_source(path, &src, fuel)
         }
         Surface::V24 => {
             enforce_host_capability_policy(&src, policy)?;
-            cmd_run_v24(path, fuel)
+            run_v24_source(path, &src, fuel)
         }
     }
 }
@@ -872,9 +913,13 @@ pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
 /// Checks a Gift source file via the canonical P-1 frontend (`p1_canonical` -> Single-Spine Stages 1–5).
 pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
+    check_unified_source(path, &src, json)
+}
+
+fn check_unified_source(path: &Path, src: &str, json: bool) -> Result<String, String> {
     let file_label = path.display().to_string();
     let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
-    match frontend.check_p1_end_to_end(&file_label, &src) {
+    match frontend.check_p1_end_to_end(&file_label, src) {
         Ok(_) => {
             let report = CheckReport {
                 ok: true,
@@ -894,6 +939,17 @@ pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
                         return CheckDiagnostic {
                             code: code.to_string(),
                             message: msg.to_string(),
+                        };
+                    }
+                    if let Some((code, message)) = line.split_once(':')
+                        && gift_v1_frontend::diagnostic_catalog_ssot::lookup_diagnostic_template(
+                            code,
+                        )
+                        .is_some()
+                    {
+                        return CheckDiagnostic {
+                            code: code.to_owned(),
+                            message: message.trim().to_owned(),
                         };
                     }
                     CheckDiagnostic {
@@ -916,13 +972,18 @@ pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
 /// Unified P-1 execution via Single-Spine Stages 1–5 verification and `gift-vm` under `fuel`.
 pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
+    run_unified_source(path, &src, fuel)
+}
+
+fn run_unified_source(path: &Path, src: &str, fuel: u64) -> Result<i128, String> {
     let module_name = sanitize_crate_name(path);
-    gift_v1_frontend::spine_driver::spine_p1_check_source(&module_name, &src)
+    let checked = gift_v1_frontend::spine_driver::spine_p1_compile_source(&module_name, src)
         .map_err(|errs| errs.join("\n"))?;
-    let program = gift_v1_frontend::unified_direct_lower::lower_p1_source_direct(&src)
-        .map_err(|errs| errs.join("\n"))?;
-    let vm_run =
-        gift_v1_frontend::spine_stage6_vm::run_program_on_vm(&program, "main", Some(fuel))?;
+    let vm_run = gift_v1_frontend::spine_stage6_vm::run_program_on_vm(
+        checked.program(),
+        "main",
+        Some(fuel),
+    )?;
     if vm_run.fuel_used > fuel {
         return Err(format!(
             "{ERR_E_VM_FUEL}: execution exhausted fuel budget ({fuel}) after {} step(s)",
@@ -954,54 +1015,95 @@ pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     }
 }
 
-/// Lowers a `.gift` file via the unified Single-Spine Stages 1–6A P-1 pipeline to Rust-0, and emits a
-/// self-contained `#![forbid(unsafe_code)]` Rust 2024 crate (`Cargo.toml`, `src/lib.rs`, `src/main.rs`) into `out_dir`.
+/// Lowers unified P-1 source through Stage 6A and emits a modular Rust-0 crate into `out_dir`.
 pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
+    cmd_build_unified_with_profile(
+        path,
+        out_dir,
+        gift_v1_frontend::three_zone_rust0::ProjectionTopology::SingleCrateMultiMod,
+        gift_v1_frontend::three_zone_rust0::TargetProfile::Native,
+    )
+}
+
+/// Projects unified P-1 source under an explicit topology and target profile.
+pub fn cmd_build_unified_with_profile(
+    path: &Path,
+    out_dir: &Path,
+    topology: gift_v1_frontend::three_zone_rust0::ProjectionTopology,
+    profile: gift_v1_frontend::three_zone_rust0::TargetProfile,
+) -> Result<Vec<String>, String> {
+    cmd_build_unified_with_options(path, out_dir, topology, profile, None)
+}
+
+/// Ejects a unified P-1 program as a standalone three-zone Cargo workspace.
+pub fn cmd_eject_unified_workspace(
+    path: &Path,
+    out_dir: &Path,
+    profile: gift_v1_frontend::three_zone_rust0::TargetProfile,
+) -> Result<Vec<String>, String> {
+    cmd_build_unified_with_profile(
+        path,
+        out_dir,
+        gift_v1_frontend::three_zone_rust0::ProjectionTopology::ThreeZoneWorkspace,
+        profile,
+    )
+}
+
+/// Builds a unified P-1 program with an explicit topology, target, and optional entrypoint policy.
+pub fn cmd_build_unified_with_options(
+    path: &Path,
+    out_dir: &Path,
+    topology: gift_v1_frontend::three_zone_rust0::ProjectionTopology,
+    profile: gift_v1_frontend::three_zone_rust0::TargetProfile,
+    entrypoint_override: Option<gift_v1_frontend::three_zone_rust0::EntrypointDescriptor>,
+) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
     let pkg_name = sanitize_crate_name(path);
-    let (_report, rust_body) =
-        gift_v1_frontend::spine_driver::spine_p1_build_source(&pkg_name, &src)
-            .map_err(|errs| errs.join("\n"))?;
-
-    let lib_rs = if rust_body
-        .trim_start()
-        .starts_with("#![forbid(unsafe_code)]")
-    {
-        rust_body
-    } else {
-        format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
-    };
-    verify_emitted_rust0_wall2(&lib_rs)?;
-
-    let cargo_toml = format!(
-        "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
-    );
-    let main_returns_result = lib_rs.contains("pub fn main() -> Result<");
-    let main_rs = if lib_rs.contains("pub fn gift_main(") {
-        format!(
-            "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {pkg_name}::gift_main();\n    println!(\"{{result:?}}\");\n}}\n"
-        )
-    } else if main_returns_result {
-        format!(
-            "#![forbid(unsafe_code)]\n\nfn main() {{\n    match {pkg_name}::main() {{\n        Ok(result) => println!(\"{{result:?}}\"),\n        Err(err) => {{\n            eprintln!(\"error: {{err:?}}\");\n            std::process::exit(1);\n        }}\n    }}\n}}\n"
-        )
-    } else if lib_rs.contains("pub fn main(") {
-        format!(
-            "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {pkg_name}::main();\n    println!(\"{{result:?}}\");\n}}\n"
-        )
-    } else {
-        "#![forbid(unsafe_code)]\n\nfn main() {\n    let result = 0_i128;\n    println!(\"{result:?}\");\n}\n".to_string()
-    };
-
-    let cargo_toml_path = write_safe_output_file(out_dir, MANIFEST_CARGO_TOML, cargo_toml)?;
-    let lib_rs_path = write_safe_output_file(out_dir, "src/lib.rs", lib_rs)?;
-    let main_rs_path = write_safe_output_file(out_dir, "src/main.rs", main_rs)?;
-
-    Ok(vec![
-        cargo_toml_path.display().to_string(),
-        lib_rs_path.display().to_string(),
-        main_rs_path.display().to_string(),
-    ])
+    let checked = gift_v1_frontend::spine_driver::spine_p1_compile_source(&pkg_name, &src)
+        .map_err(|errs| errs.join("\n"))?;
+    let projection = gift_v1_frontend::three_zone_rust0::project_program_with_entrypoint(
+        &pkg_name,
+        checked.program(),
+        topology,
+        profile,
+        entrypoint_override,
+    )?;
+    if profile != gift_v1_frontend::three_zone_rust0::TargetProfile::Native {
+        let lib_rs = projection
+            .artifacts
+            .files
+            .get("src/lib.rs")
+            .or_else(|| {
+                projection
+                    .artifacts
+                    .files
+                    .get("crates/host_runtime/src/lib.rs")
+            })
+            .ok_or_else(|| {
+                format!("{ERR_E_VER_WALL2_REJECTED}: no_std projection is missing its library root")
+            })?;
+        if !lib_rs.starts_with("#![no_std]") {
+            return Err(format!(
+                "{ERR_E_VER_WALL2_REJECTED}: non-native projection library root must begin with #![no_std]"
+            ));
+        }
+        for (rel_path, content) in &projection.artifacts.files {
+            if contains_std_module_ref(content, "std::") {
+                return Err(format!(
+                    "{ERR_E_VER_WALL2_REJECTED}: non-native projection contains std:: in {rel_path}"
+                ));
+            }
+        }
+    }
+    verify_emitted_rust0_tree(&projection.artifacts.files)?;
+    let paths = gift_v1_frontend::three_zone_rust0::topology_projector::write_projected_artifacts(
+        out_dir,
+        &projection.artifacts,
+    )?;
+    Ok(paths
+        .into_iter()
+        .map(|path| path.display().to_string())
+        .collect())
 }
 
 /// Reads a `GfcProofDag` JSON certificate from `path` and verifies it using the
@@ -1850,20 +1952,23 @@ decide main() -> Int {
         assert_eq!(value, 20, "p.y must equal 20");
 
         let out_dir = dir.join("out_crate");
-        let written = cmd_build(&file_path, &out_dir).expect("v2.4 build must emit crate");
-        assert_eq!(
-            written.len(),
-            3,
-            "must emit Cargo.toml + src/lib.rs + src/main.rs"
-        );
+        cmd_build(&file_path, &out_dir).expect("v2.4 build must emit crate");
         let lib_rs =
             read_file_to_string_bounded(&out_dir.join("src").join("lib.rs"), MAX_FILE_BYTES as u64)
                 .expect("read emitted src/lib.rs");
         assert!(lib_rs.contains("#![forbid(unsafe_code)]"));
-        assert!(lib_rs.contains("pub struct Point"));
+        let types = read_file_to_string_bounded(
+            &out_dir.join("src/domain/types.rs"),
+            MAX_FILE_BYTES as u64,
+        )
+        .expect("read projected domain types");
+        assert!(types.contains("pub struct Point"));
+        let launcher =
+            read_file_to_string_bounded(&out_dir.join("src/main.rs"), MAX_FILE_BYTES as u64)
+                .expect("read executable wrapper");
         assert!(
-            lib_rs.contains("pub fn main"),
-            "entrypoint must be exposed as `main`:\n{lib_rs}"
+            launcher.contains("fn main()") && launcher.contains("::main()"),
+            "entrypoint must invoke the emitted Gift main:\n{launcher}"
         );
 
         let _ = fs::remove_dir_all(&dir);
@@ -1887,12 +1992,31 @@ fn main() -> Int {
         assert!(chk.contains("\"ok\": true"), "json: {chk}");
         assert_eq!(cmd_run(&fp, DEFAULT_FUEL).expect("canonical P-1 run"), 42);
         let out_dir = dir.join("unified_out");
-        let built = cmd_build(&fp, &out_dir).expect("canonical P-1 build");
-        assert_eq!(built.len(), 3);
+        cmd_build(&fp, &out_dir).expect("canonical P-1 build");
+        assert!(out_dir.join("Cargo.toml").is_file());
+        assert!(out_dir.join("src/lib.rs").is_file());
+        assert!(out_dir.join("src/main.rs").is_file());
+        assert!(out_dir.join("src/logic/mod.rs").is_file());
         let fmt_out = cmd_fmt_unified(&fp, false).expect("canonical P-1 fmt");
         assert!(fmt_out.contains("unit Escrow3 {"));
         let dst_out = cmd_test_dst(&fp, 8).expect("canonical P-1 dst");
         assert!(dst_out.contains("\"ok\":true"), "dst: {dst_out}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unified_check_exposes_the_registered_return_type_diagnostic() {
+        let (dir, path) = write_temp_gift(
+            "unified_type_mismatch",
+            "fn wrong(flag: Bool) -> Int {\n    flag\n}\n",
+        );
+        let json = cmd_check_unified(&path, true).expect_err("Bool cannot be returned as Int");
+        let report: CheckReport = serde_json::from_str(&json).expect("structured check report");
+        assert!(!report.ok);
+        assert_eq!(
+            report.diagnostics[0].code,
+            gift_v1_frontend::diagnostic_catalog_ssot::ERR_E_TYP_RET_MISMATCH
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

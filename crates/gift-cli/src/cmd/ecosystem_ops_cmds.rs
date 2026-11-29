@@ -613,17 +613,53 @@ struct EjectWorkspaceSummary {
     files: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct EjectedSourceSummary {
+    file_count: usize,
+    files: Vec<String>,
+}
+
+fn eject_source_workspace(source: &str, out: &str, library_only: bool) -> i32 {
+    use gift_v1_frontend::three_zone_rust0::{
+        EntrypointDescriptor, ProjectionTopology, TargetProfile,
+    };
+
+    match crate::cmd_build_unified_with_options(
+        Path::new(source),
+        Path::new(out),
+        ProjectionTopology::ThreeZoneWorkspace,
+        TargetProfile::Native,
+        library_only.then_some(EntrypointDescriptor::LibraryOnly),
+    ) {
+        Ok(files) => {
+            let summary = EjectedSourceSummary {
+                file_count: files.len(),
+                files,
+            };
+            emit_json_envelope("eject-workspace", true, &summary, Vec::new())
+        }
+        Err(err) => {
+            eprintln!("E-EJECT-WORKSPACE: {err}");
+            GiftExitCode::Failure.as_i32()
+        }
+    }
+}
+
 /// `giftc eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]`
+/// Projects checked Gift source when called with `--source <file> --out <dir> [--lib]`.
 pub fn cmd_eject_workspace(args: &[String]) -> i32 {
     let mut project_name = String::from("gift_ejected_app");
+    let mut explicit_project_name = false;
     let mut active_effects: BTreeSet<String> = BTreeSet::new();
     let mut out_dir: Option<String> = None;
+    let mut source = None;
+    let mut library_only = false;
     let mut i = 0;
     while let Some(arg) = args.get(i) {
         match arg.as_str() {
             "-h" | "--help" => {
                 println!(
-                    "Usage: giftc eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]"
+                    "Usage: giftc eject-workspace --source <file> --out <dir> [--lib]\n       giftc eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]"
                 );
                 return GiftExitCode::Ok.as_i32();
             }
@@ -633,6 +669,18 @@ pub fn cmd_eject_workspace(args: &[String]) -> i32 {
                     return GiftExitCode::UsageOrIo.as_i32();
                 };
                 project_name = val.clone();
+                explicit_project_name = true;
+                i += 2;
+            }
+            "--source" => {
+                let Some(val) = args.get(i + 1).filter(|val| !val.starts_with("--")) else {
+                    eprintln!("E-EJECT-ARGS: missing value after `--source`");
+                    return GiftExitCode::UsageOrIo.as_i32();
+                };
+                if source.replace(val.as_str()).is_some() {
+                    eprintln!("E-EJECT-ARGS: `--source` may be specified only once");
+                    return GiftExitCode::UsageOrIo.as_i32();
+                }
                 i += 2;
             }
             "--effect" => {
@@ -651,15 +699,36 @@ pub fn cmd_eject_workspace(args: &[String]) -> i32 {
                 out_dir = Some(val.clone());
                 i += 2;
             }
+            "--lib" => {
+                library_only = true;
+                i += 1;
+            }
             flag if flag.starts_with('-') => {
                 eprintln!("E-EJECT-ARGS: unknown option `{flag}`");
                 return GiftExitCode::UsageOrIo.as_i32();
             }
             other => {
                 project_name = other.to_owned();
+                explicit_project_name = true;
                 i += 1;
             }
         }
+    }
+
+    if let Some(source) = source {
+        if explicit_project_name || !active_effects.is_empty() {
+            eprintln!("E-EJECT-ARGS: `--source` derives the package and effects from its input");
+            return GiftExitCode::UsageOrIo.as_i32();
+        }
+        let Some(out) = out_dir.as_deref() else {
+            eprintln!("E-EJECT-ARGS: `--source` requires `--out`");
+            return GiftExitCode::UsageOrIo.as_i32();
+        };
+        return eject_source_workspace(source, out, library_only);
+    }
+    if library_only {
+        eprintln!("E-EJECT-ARGS: `--lib` requires `--source`");
+        return GiftExitCode::UsageOrIo.as_i32();
     }
 
     let mut spec = EjectableWorkspaceSpec::minimal_template(project_name.clone());

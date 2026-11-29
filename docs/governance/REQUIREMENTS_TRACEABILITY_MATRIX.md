@@ -56,3 +56,110 @@
 | **`eb2_hybrid_three_zone_self_hosting_optimal`** | `proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean` | `GIFT-REQ-EB-02`, `GIFT-REQ-CLO-01` | `Audit.AxiomCheck`, `scripts/check_pareto_16cell.py` |
 | **`eb3_vertical_spine_monotonic_soundness`** | `proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean` | `GIFT-REQ-EB-03`, `GIFT-REQ-CLO-01` | `Audit.AxiomCheck`, `scripts/check_pareto_16cell.py` |
 | **`grand_full_boundary_and_self_hosting_closure`** | `proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean` | `GIFT-REQ-CLO-01`, `GIFT-REQ-EPI-01`, `GIFT-REQ-EB-01`, `GIFT-REQ-EB-02`, `GIFT-REQ-EB-03` | `Audit.AxiomCheck`, `scripts/verify_lean_zero_sorry.sh`, `scripts/check_pareto_16cell.py` |
+
+## 3. 历史工程义务与现行消费者映射
+
+本节登记历史编号的承接关系、实施所有者和验收义务。每行末列关联 [OPEN_GAPS.md §3.8](../../OPEN_GAPS.md#38-历史义务的现行状态与验收边界) 中的唯一现行状态。历史完成措辞及测试数量保留为当时声明，当前验收须绑定源码内容、依赖锁、工具链、目标、编译参数和产物摘要。一个历史编号涉及多个责任域时，只有各项证据全部成立才能关闭。
+
+### 3.1 来源与历史边界
+
+- `H45` 来自 [历史 45 项台账 §2](./ENGINEERING_ROADMAP_45_CLOSURE.md#2-全部-45-项历史工程条目精要台账)，其路径首次可达提交为 `ffaee6d5`，最近修改提交为 `5b69f340e567d26ca619f0dc9c3979290bd5f7d4`。本矩阵追加前的最近修改提交为 `9a2835f1c5da1ff785d9bf65be9754ccb5c0a421`。这些提交定位记录来源，具体能力首次实现的提交仍按文件历史逐项核对。
+- `W37`、`W38`、`W39` 来自外部执行规格 `Gift_Unified_Monorepo_Wave37_39_Master_Architecture_And_Execution_Spec_20261129.md` 的 §11.2–11.4，内容 SHA-256 为 `5b19b64d564a0421ac4681571cdd2c57d733e688d4efdf10c22778ae46fc2756`。`W39-S1` 至 `W39-S6` 按原规格六个步骤编号。规格中的旧目录名映射到实际所有者，源码映射统一承接现行 `GFTSPAN2`。
+- 本次历史扫描基线为 `6d94d232674f28506e6a784b38f30a195c403a7d`，本地全部 refs 可达提交共 1,581 个，当前 HEAD 可达提交共 372 个。其他端点为 `main` / `origin/main` / `origin/HEAD` 的 `b70912ae61ba27dedbe211205f872e93f7cee46d`，以及 `origin/chore/dedupe-failure-inspection-tests` 的 `139666fef3aeb18fcf6b50128298e43cdf98fa91`。逐提交行为审查的当前状态见 `GIFT-GAP-HISTORY`。
+- 承接的历史锚点包括 `23aac532` 的 GAP-01–03 声明、`2876dcae` 的布局与特性隔离、`0c8fe181` 的验证集、`4c9a5e21` 的 CLI/调试/标准库和 `6d94d232` 的后续执行修复。锚点仅用于检索相关代码和证据。原始 ADR 的取代链由 [ADR_LINEAGE_MASTER.md](../adr/ADR_LINEAGE_MASTER.md) 拥有。
+
+### 3.2 历史 45 项逐项承接
+
+`GIFT-REQ-*` 表示本文件 §1 的现行需求。所有者使用当前 crate 和子域，公开消费者与验收产物必须一同复核。
+
+| 历史 ID | 现行需求与责任所有者 | 公开消费者及必需验收证据 | 状态引用 |
+| :--- | :--- | :--- | :--- |
+| `H45-01` | `GIFT-REQ-EB-03`，frontend 布局与 Cargo 工作区 | 默认依赖闭包、最小公开 IR API、拆分收益与无环图，依现行裁决决定物理拆分 | `GIFT-GAP-TOPOLOGY` |
+| `H45-02` | `GIFT-REQ-SYN-01`，frontend 统一 CST/降级 | 所有公开 check/build/run 调用者迁入主干后，旧文件引用闭包归零 | `GIFT-GAP-SEMANTICS` |
+| `H45-03` | `GIFT-REQ-SYN-01`，frontend 主干 | 原生语料经词法、CST、类型、VM/Rust-0 的正负与边界对拍 | `GIFT-GAP-SEMANTICS` |
+| `H45-04` | `GIFT-REQ-OPS-01/02/03`，gift-ops | 运维 CLI 真实调用、退出码与持久状态读回，原 TS 消费者迁移清单 | `GIFT-GAP-HISTORY` |
+| `H45-05` | `GIFT-REQ-VER-02`，gift-kernel-checker | 旧核退役引用闭包与新核证书拒绝/接受证据，ADR-070 继承链 | `GIFT-GAP-HISTORY` |
+| `H45-06` | `GIFT-REQ-TYP-01`，Stage 3 | 范式错误经 giftc check 的精准诊断和 source span | `GIFT-GAP-SEMANTICS` |
+| `H45-07` | `GIFT-REQ-VER-02`，gift-verifier | giftc build 最终产物独立验证，跨文件调用、同名符号和资源累计 | `GIFT-GAP-WALL2` |
+| `H45-08` | `GIFT-REQ-MEM-01/02/03`，MIR 所有权/优化 | Perceus 唯一所有权复用与索引擦除前后值、效果和内存证据 | `GIFT-GAP-SEMANTICS` |
+| `H45-09` | `GIFT-REQ-BND-01/02/03`，gift-client-wasm | 锁定目标和优化参数下的 Wasm 大小、实际 UI 消费与 ABI 往返 | `GIFT-GAP-TARGETS` |
+| `H45-10` | `GIFT-REQ-SYN-01` / `GIFT-REQ-CLO-01`，Lean Frontend 域 | 文法检查与锁定 Lean 内核构建、声明公理审计的同树证据 | `GIFT-GAP-PROOFS` |
+| `H45-11` | `GIFT-REQ-VER-03`，gift-cli 诊断 | --llm-compact 在失败入口返回精确码、span、修复信息和退出状态 | `GIFT-GAP-TOOLS` |
+| `H45-12` | `GIFT-REQ-CLS-01`，frontend 迁移与 gift-cli | migrate 前后 AST/合同映射及值和效果一致性，歧义失败关闭 | `GIFT-GAP-HISTORY` |
+| `H45-13` | `GIFT-REQ-SYN-03`，workspace_manifest / linker | 跨包别名、可见性、菱形依赖及循环的正负端到端案例 | `GIFT-GAP-SEMANTICS` |
+| `H45-14` | `GIFT-REQ-CMP-01`，gift-ops 解析与 gift-security 能力 | gift.lock 可复现解析、依赖变更失效和运行态预算拒绝 | `GIFT-GAP-CAPABILITIES` |
+| `H45-15` | `GIFT-REQ-STD-01`，docs/spec/ref 所有者 | 文法、符号、诊断及线协议的所有消费者从同源读取，变更触发真实拒绝 | `GIFT-GAP-VERIFICATION` |
+| `H45-16` | `GIFT-REQ-STD-01`，StdBinding / 标准库执行 | 原 30 模块承接至现行标准库，各导出纯值或效果轨迹差分 | `GIFT-GAP-STDLIB` |
+| `H45-17` | `GIFT-REQ-BND-01/02/03`，gift-runtime-ledger 持久化 | WAL 提交确认、fsync、重启及逐提交边界断电恢复读回 | `GIFT-GAP-PERSISTENCE` |
+| `H45-18` | `GIFT-REQ-BND-01/02/03`，runtime 与装配根 | 生产 GSP2 内嵌、SIGTERM 排空与取消后已提交前缀读回 | `GIFT-GAP-PERSISTENCE` |
+| `H45-19` | `GIFT-REQ-CLS-01`，frontend SDK/FFI 与 Zone C | 跨进程多语言实际请求响应、畸形输入、超时和错误传播 | `GIFT-GAP-CAPABILITIES` |
+| `H45-20` | `GIFT-REQ-LSP-01`，gift-cli LSP / 增量引擎 | 100K LOC 编辑冷/热延迟、p95、内存界及关闭回收，绑定机器与语料 | `GIFT-GAP-TOOLS` |
+| `H45-21` | `GIFT-REQ-CLS-01`，统一验收所有者 | 公开入口全语料、Rust 原生产物执行与失败语义差分 | `GIFT-GAP-VERIFICATION` |
+| `H45-22` | `GIFT-REQ-VER-02`，gift-verifier | 历史三依赖合同按现行 {syn, sha2} 承接，Cargo/lock 独立闭包与凭据 | `GIFT-GAP-WALL2` |
+| `H45-23` | `GIFT-REQ-OPS-01/02/03`，图谱投影器 | docs-sync 从工作区元数据生成实际架构及边关系，变更后验证漂移 | `GIFT-GAP-HISTORY` |
+| `H45-24` | `GIFT-REQ-OPS-01/02/03`，文档治理 | 历史流水账的逐条现行承接、日期与证据出处 | `GIFT-GAP-HISTORY` |
+| `H45-25` | `GIFT-REQ-EB-03`，仓库布局治理 | 跟踪文件及产物路径的命名卫生、公开内容扫描 | `GIFT-GAP-HISTORY` |
+| `H45-26` | `GIFT-REQ-VER-02`，SMT worker / 证书检查 | 实际 cvc5/Z3 有界进程池、支持片段 Alethe 导入及伪证书拒绝 | `GIFT-GAP-PROOFS` |
+| `H45-27` | `GIFT-REQ-OPS-01/02/03`，引导构建所有者 | 独立引导编译与同源产物收敛、路径重映射，保留输入和产物摘要 | `GIFT-GAP-SUPPLYCHAIN` |
+| `H45-28` | `GIFT-REQ-BND-01/02/03`，gift-security | zeroize 最终汇编与目标机器 dudect 实测，编译参数与样本绑定 | `GIFT-GAP-SUPPLYCHAIN` |
+| `H45-29` | `GIFT-REQ-CLS-01`，VM/插件与 comptime 所有者 | GFPLG1 规范字节、解码拒绝、气隙执行及资源耗尽合同 | `GIFT-GAP-TARGETS` |
+| `H45-30` | `GIFT-REQ-CMP-01`，gift-ops pkg_resolver | PubGrub 真消费者、不可解解释、离线 sysroot 校验和锁重放 | `GIFT-GAP-STDLIB` |
+| `H45-31` | `GIFT-REQ-LSP-01`，gift-cli 与编辑器集成 | VS Code/Tree-sitter/DAP 的安装产物、文法及真实协议会话 | `GIFT-GAP-TOOLS` |
+| `H45-32` | `GIFT-REQ-BND-01/02/03`，DST 调度/缩例 | .dst.gift 注入失败，确定性重放与 ddmin 后仍复现同一违反 | `GIFT-GAP-PERSISTENCE` |
+| `H45-33` | `GIFT-REQ-MEM-01/02/03`，目标后端与独立验证 | ARM Cortex-M / RISC-V 编译、ELF 栈证据及真实目标预算 | `GIFT-GAP-TARGETS` |
+| `H45-34` | `GIFT-REQ-BND-01/02/03`，关系查询与 Zone C DB | Postgres/SQLite 参数化 SQL、租户隔离、越权拒绝与持久读回 | `GIFT-GAP-CAPABILITIES` |
+| `H45-35` | `GIFT-REQ-OPS-01/02/03`，发布所有者 | cargo-dist 归档、签名/透明日志验证及浏览器 Playground 实际消费者 | `GIFT-GAP-SUPPLYCHAIN` |
+| `H45-36` | `GIFT-REQ-CLS-01`，GFTREC01 recorder/replayer | 生产录制、脱敏、giftc replay 逐步状态及效果顺序对拍 | `GIFT-GAP-PERSISTENCE` |
+| `H45-37` | `GIFT-REQ-MEM-01/02/03`，编译请求/资源计量 | 深度、展开与内存预算在所有入口一致，极值输入确定性拒绝 | `GIFT-GAP-SEMANTICS` |
+| `H45-38` | `GIFT-REQ-OPS-01/02/03`，平台 CI 所有者 | ARM64 / Windows MSVC / Linux musl 的锁定环境构建与执行报告 | `GIFT-GAP-TARGETS` |
+| `H45-39` | `GIFT-REQ-BND-01/02/03`，结构化并发 / Zone C | Tokio/Embassy 实际执行、超时取消、资源回收与四态传播 | `GIFT-GAP-CAPABILITIES` |
+| `H45-40` | `GIFT-REQ-BND-01/02/03`，MIR CPS / 持久化 | PersistedCps 状态机发射与多次重启只重放提交前缀 | `GIFT-GAP-PERSISTENCE` |
+| `H45-41` | `GIFT-REQ-BND-01/02/03`，FFI 防火墙/装配根 | 外部 panic、畸形字节与 Untrusted 校验失败的跨区拒绝 | `GIFT-GAP-CAPABILITIES` |
+| `H45-42` | `GIFT-REQ-BND-01/02/03`，gift-security / KMS 端口 | GFENV1 规范向量、密钥销毁后读回失败、真实 KMS/HSM 权限与审计 | `GIFT-GAP-EXTERNAL` |
+| `H45-43` | `GIFT-REQ-INC-01/02`，Salsa/GFI1 / 磁盘缓存 | 跨进程缓存重用、依赖变化失效、破损恢复及并发提交 | `GIFT-GAP-TOOLS` |
+| `H45-44` | `GIFT-REQ-CLS-01`，fuzz 语料所有者 | cargo-fuzz/libFuzzer 实际预算运行、最小失败语料和回归归档 | `GIFT-GAP-VERIFICATION` |
+| `H45-45` | `GIFT-REQ-CLS-01`，黑盒一致性/DST | 编译器无关测试、72 小时运行及调度种子、事件和失败计数 | `GIFT-GAP-VERIFICATION` |
+
+### 3.3 执行规格逐轨承接
+
+下表使用原规格任务 ID 作为历史检索键。实现路径服从本矩阵的当前所有者。高层函数值和宿主效果属于 Stage 6 VM，现有 GFVM1 的任何扩展须独立完成版本化字节码、Lean 与拒绝语义验收。
+
+| 历史 ID | 现行需求与责任所有者 | 公开消费者及必需验收证据 | 状态引用 |
+| :--- | :--- | :--- | :--- |
+| `W37-T1` | `GIFT-REQ-EB-03`，Cargo feature 所有者 | 默认/无默认/专项特性依赖闭包与对应命令，链接器选择可复现测量 | `GIFT-GAP-TOPOLOGY` |
+| `W37-T2` | `GIFT-REQ-CLS-01`，Rust-0 主干/三区 | 同一计划的单 crate/三区编译执行、原业务算术及正确入口与目标门控 | `GIFT-GAP-SEMANTICS` |
+| `W37-T3` | `GIFT-REQ-MEM-01/02/03`，MIR 外提 | helper 与新调用真实进入产物，效果/早退保持及全图栈重算 | `GIFT-GAP-OUTLINING` |
+| `W37-T4` | `GIFT-REQ-CLO-01`，Lean Integration 域 | Gift70 内核构建、抽象模型至实现的对应及当前字节协议对拍 | `GIFT-GAP-PROOFS` |
+| `W37-T5` | `GIFT-REQ-CMP-01`，CLI/解析器/Zone C | 锁定 wheel 的正常入口真实调用，production 特性组合拒绝/接受 | `GIFT-GAP-STDLIB` |
+| `W37-T6` | `GIFT-REQ-STD-01`，gift-codec standards | 九项标准的支持范围、正式向量、边界/畸形输入及实际消费者 | `GIFT-GAP-STDLIB` |
+| `W37-T7` | `GIFT-REQ-STD-01`，security/numerics/ops | Unicode、HKDF、HTTP 签名、UCUM、观测标准的实际消费与规范向量 | `GIFT-GAP-STDLIB` |
+| `W37-T8` | `GIFT-REQ-CLS-01`，CLI scaffold/build | 五类 new/init、目标编译与执行/库 API harness，四例实际执行 | `GIFT-GAP-VERIFICATION` |
+| `W37-T9` | `GIFT-REQ-LSP-01`，REPL/DAP | 共享类型推断与正式 VM 调试，反向步进、变量脱敏和失败 cell 原子性 | `GIFT-GAP-TOOLS` |
+| `W37-T10` | `GIFT-REQ-CLS-01`，统一验收所有者 | WF-01–12 分项行为与精确诊断，报告绑定输入和产物 | `GIFT-GAP-VERIFICATION` |
+| `W38-T1` | `GIFT-REQ-SYN-01`，统一 CST / canonical Program | 结构化 Fn、Lambda、方法/默认值/不变量贯通，文法恢复和冲突验收 | `GIFT-GAP-SEMANTICS` |
+| `W38-T2` | `GIFT-REQ-TYP-01`，THIR/MIR/Stage 5 | 真实函数类型、显式接收者、捕获拒绝、不变量义务与完整调用语义 | `GIFT-GAP-SEMANTICS` |
+| `W38-T3` | `GIFT-REQ-CLS-01`，Rust-0 发射器 | 由同一签名发射函数值、有限目标间接调用与方法，独立验证最终代码 | `GIFT-GAP-SEMANTICS` |
+| `W38-T4` | `GIFT-REQ-CLS-01`，Stage 6 VM / capability policy | 函数帧、签名拒绝、效果与能力单调衰减，字节码版本边界 | `GIFT-GAP-CAPABILITIES` |
+| `W38-T5` | `GIFT-REQ-STD-01`，VM intrinsic 前半域 | 数学、文本、字节、浮点、路径、JSON、正则等逐符号结果与燃料 | `GIFT-GAP-STDLIB` |
+| `W38-T6` | `GIFT-REQ-STD-01`，VM intrinsic 后半域 | 密码、集合、安全、CPS、内存、观测、Saga 等逐符号结果与燃料 | `GIFT-GAP-STDLIB` |
+| `W38-T7` | `GIFT-REQ-CMP-01`，Rust-0 标准库发射 | 按需裁剪双模式实现、正常/错误返回与依赖闭包 | `GIFT-GAP-STDLIB` |
+| `W38-T8` | `GIFT-REQ-CLS-01`，标准库差分所有者 | 全部模块纯值规范序列化、效果请求/响应轨迹及后端支持范围 | `GIFT-GAP-VERIFICATION` |
+| `W38-T9` | `GIFT-REQ-LSP-01`，正式 VM 调试接口 | 检查点资源界、精确帧/变量表、反向重放和脱敏 | `GIFT-GAP-TOOLS` |
+| `W38-T10` | `GIFT-REQ-CMP-01`，runtime-ledger Zone C | 生产能力注册、真实 provider 调用、默认拒绝、超时与取消 | `GIFT-GAP-CAPABILITIES` |
+| `W39-S1` | `GIFT-REQ-EB-03`，frontend IR 公开接口 | 最小只读 API 闭包与反向依赖测量，形成拆分裁决 | `GIFT-GAP-TOPOLOGY` |
+| `W39-S2` | `GIFT-REQ-OPS-01/02/03`，图谱域 | 图谱公开 API 和消费者迁移证据，再决定独立 crate | `GIFT-GAP-TOPOLOGY` |
+| `W39-S3` | `GIFT-REQ-CLS-01`，fuzz 域 | 专项语料和测试消费者闭包、默认构建隔离与迁移测量 | `GIFT-GAP-TOPOLOGY` |
+| `W39-S4` | `GIFT-REQ-CLS-01`，interop 域 | FFI/lifter/bindgen API 闭包和真实跨进程调用，再决定拆分 | `GIFT-GAP-TOPOLOGY` |
+| `W39-S5` | `GIFT-REQ-EB-03`，工作区治理 | Cargo、boundary manifest、domain ownership、锁与门禁的同一事务 | `GIFT-GAP-TOPOLOGY` |
+| `W39-S6` | `GIFT-REQ-OPS-01/02/03`，发布所有者 | 完整验收、双归档摘要、签发及外部分发读回 | `GIFT-GAP-SUPPLYCHAIN` |
+
+### 3.4 证据结案合同
+
+每项证据记录应包含义务 ID、消费者入口、源码内容摘要、锁文件摘要、工具链版本、目标与参数、产物摘要、执行结果及适用范围。性能证据另含机器、语料、冷/热条件和分位数。失败、超时、跳过与外部阻塞单独记录。纯计算比较规范值，效果比较类型化请求、响应及持久状态。抽象模型定理、静态检查、编译、执行和外部服务接受分别签发其覆盖范围。当前变更只有在对应消费者完成验收后才能更新状态。
+
+## 知识图谱关联边
+
+- [OPEN_GAPS.md](../../OPEN_GAPS.md) — 唯一现行状态与关闭规则。
+- [ENGINEERING_ROADMAP_45_CLOSURE.md](./ENGINEERING_ROADMAP_45_CLOSURE.md) — 历史编号及原始切线。
+- [ADR_LINEAGE_MASTER.md](../adr/ADR_LINEAGE_MASTER.md) — 规范取代链。
+- [WAVE37_39_CLOSEOUT_DECISIONS.md](../architecture/WAVE37_39_CLOSEOUT_DECISIONS.md) — 当前编译数据流、边界与物理拆分前置条件。

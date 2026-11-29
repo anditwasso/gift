@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -37,6 +37,50 @@ SOTA_WHEELS_CRATES: tuple[str, ...] = ("gift-codec", "gift-numerics", "gift-secu
 
 def _has_nextest() -> bool:
     return shutil.which("cargo-nextest") is not None
+
+
+def _has_explicit_linker(rustflags: str) -> bool:
+    return "-fuse-ld=" in rustflags or "linker=" in rustflags
+
+
+def detect_fast_linker_flags(platform: Optional[str] = None) -> Optional[str]:
+    """Detect a portable fast linker on PATH without hardcoded system paths."""
+    plat = (platform if platform is not None else sys.platform).lower()
+    if plat.startswith("win") or (platform is None and os.name == "nt"):
+        # mold is Unix ELF only; skip -fuse-ld=mold cleanly on Windows.
+        if shutil.which("lld-link") is not None:
+            return "-C linker=lld-link"
+        if shutil.which("rust-lld") is not None:
+            return "-C linker-flavor=lld-link -C linker=rust-lld"
+        return None
+    if plat == "darwin":
+        if shutil.which("ld64.lld") is not None or shutil.which("lld") is not None:
+            return "-C link-arg=-fuse-ld=lld"
+        return None
+
+    # Linux / ELF Unix: prefer mold first, then lld / rust-lld.
+    if shutil.which("mold") is not None:
+        return "-C link-arg=-fuse-ld=mold"
+    if shutil.which("ld.lld") is not None or shutil.which("lld") is not None:
+        return "-C link-arg=-fuse-ld=lld"
+    if shutil.which("rust-lld") is not None and shutil.which("clang") is not None:
+        return "-C linker=clang -C link-arg=-fuse-ld=rust-lld"
+    return None
+
+
+def build_cargo_env(
+    base_env: Optional[Mapping[str, str]] = None,
+    platform: Optional[str] = None,
+) -> Dict[str, str]:
+    """Build environment for cargo, preserving existing RUSTFLAGS."""
+    env: Dict[str, str] = dict(os.environ if base_env is None else base_env)
+    existing = env.get("RUSTFLAGS", "").strip()
+    if _has_explicit_linker(existing):
+        return env
+    linker_flags = detect_fast_linker_flags(platform=platform)
+    if linker_flags:
+        env["RUSTFLAGS"] = f"{existing} {linker_flags}" if existing else linker_flags
+    return env
 
 
 def _base_cargo_args(jobs: Optional[int]) -> List[str]:
@@ -237,18 +281,25 @@ def build_commands(
 
 
 def run_commands(commands: Sequence[Sequence[str]], dry_run: bool) -> int:
-    env = os.environ.copy()
+    env = build_cargo_env()
+    rustflags = env.get("RUSTFLAGS", "")
+    if rustflags:
+        print(f"[test_fast] RUSTFLAGS={rustflags}")
     start = time.monotonic()
     for idx, cmd in enumerate(commands, start=1):
         rendered = " ".join(cmd)
         print(f"[test_fast] ({idx}/{len(commands)}) $ {rendered}")
         if dry_run:
             continue
+        cmd_env = env
+        if "--target" in cmd:
+            # Keep cross-target invocations (e.g. wasm32) free of host linker flags.
+            cmd_env = os.environ.copy()
         try:
             proc = subprocess.run(
                 list(cmd),
                 cwd=str(REPO_ROOT),
-                env=env,
+                env=cmd_env,
                 check=False,
             )
         except OSError as exc:

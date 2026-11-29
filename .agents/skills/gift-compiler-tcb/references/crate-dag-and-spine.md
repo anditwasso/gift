@@ -4,7 +4,7 @@ Grounded in root `Cargo.toml`, `BOUNDARY_MANIFEST.json`, `crates/gift-v1-fronten
 
 ## 1. Active 11-Crate Acyclic Dependency DAG
 
-All **11/11** zero-panic crates use Rust 2024 Edition (`rust-version = "1.85"`), `version.workspace = true` (`0.1.0`), `#![forbid(unsafe_code)]`, workspace zero-panic lints (`Check 25`), and deterministic collections (`BTreeMap`/`BTreeSet`).
+All **11/11** zero-panic crates use Rust 2024 Edition (`rust-version.workspace = true`, inherited from root `Cargo.toml`), `version.workspace = true` (`0.1.0`), `#![forbid(unsafe_code)]`, workspace zero-panic lints (`Check 25`), and deterministic collections (`BTreeMap`/`BTreeSet`).
 
 | Layer | Crate | Workspace Dependencies | Primary Responsibility |
 |---|---|---|---|

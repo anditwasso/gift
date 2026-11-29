@@ -301,3 +301,21 @@ add_two(40)
     assert!(rendered.contains("fuel budget set to 42000"));
     assert!(rendered.contains(":verify <unit>"));
 }
+#[test]
+fn annotated_local_binding_checks_the_declared_type_before_committing() {
+    let mut session = ReplSession::new();
+    let mismatch = session.eval_input("bind sample: Bool = 5");
+    assert!(
+        matches!(mismatch, ReplOutput::Diagnostics(_)),
+        "the declared Bool should reject an Int binding: {mismatch:?}"
+    );
+    assert_eq!(session.binding_count(), 0);
+    assert_eq!(session.cell_seq(), 0);
+
+    let accepted = session.eval_input("bind sample: Int = 5");
+    assert!(
+        matches!(accepted, ReplOutput::Value(ref value) if value.contains("= 5")),
+        "a matching declaration should evaluate and commit the actual value: {accepted:?}"
+    );
+    assert_eq!(session.binding_count(), 1);
+}

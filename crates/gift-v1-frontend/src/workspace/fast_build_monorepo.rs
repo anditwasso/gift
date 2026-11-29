@@ -1648,7 +1648,7 @@ mod tests {
         precompiled.insert("libgift_host_rt_cli.rlib".to_owned());
 
         let abi = compute_sysroot_abi_descriptor(
-            "rustc 1.85.0 (pinned)",
+            "rustc 1.100.0 (pinned)",
             "x86_64-unknown-linux-gnu",
             "dev-fast",
             &[
@@ -1702,7 +1702,7 @@ mod tests {
     #[test]
     fn dim39_rejects_cranelift_without_repro_isolation() {
         let abi = compute_sysroot_abi_descriptor(
-            "rustc 1.85.0",
+            "rustc 1.100.0",
             "x86_64-unknown-linux-gnu",
             "dev-fast",
             &[],

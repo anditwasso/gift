@@ -36,6 +36,7 @@ pub mod money;
 pub mod rational;
 #[cfg(feature = "sota-wheels")]
 pub mod rust_decimal_bridge;
+pub mod ucum;
 
 /// Maximum supported base-10 fractional scale for [`Decimal<SCALE>`]
 /// (`10^38 <= i128::MAX < 10^39`).

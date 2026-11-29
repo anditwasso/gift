@@ -1509,7 +1509,7 @@ stack backtrace:
    1: _ZN8gift_gen16http_parse_frame17hfedcba9876543210E
              at src/gen_http.rs:108:11
    2: std::panicking::begin_panic_handler
-             at /rustc/1.85.0/library/std/src/panicking.rs:645:5
+             at /rustc/1.100.0/library/std/src/panicking.rs:645:5
 ";
 
         let remapped = remap_panic_backtrace(&map, raw);
@@ -1522,7 +1522,7 @@ stack backtrace:
    1: http_parse_frame
              at net/http_frame.gift:64:11
    2: std::panicking::begin_panic_handler
-             at /rustc/1.85.0/library/std/src/panicking.rs:645:5
+             at /rustc/1.100.0/library/std/src/panicking.rs:645:5
 ";
         assert_eq!(remapped, expected);
     }

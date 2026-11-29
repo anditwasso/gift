@@ -46,6 +46,7 @@ const ERR_INTERP_DURATION_OP: &str = "E-INTERP-DURATION-OP";
 const ERR_INTERP_EMPTY_SCOPE: &str = "E-INTERP-EMPTY-SCOPE";
 const ERR_INTERP_FIELD_ON_NON_RECORD: &str = "E-INTERP-FIELD-ON-NON-RECORD";
 const ERR_INTERP_FLOAT_REM: &str = "E-INTERP-FLOAT-REM";
+const ERR_INTERP_FUNCTION_VALUE_UNSUPPORTED: &str = "E-INTERP-FUNCTION-VALUE-UNSUPPORTED";
 const ERR_INTERP_FOR_BOUND_NON_INT: &str = "E-INTERP-FOR-BOUND-NON-INT";
 const ERR_INTERP_INDEX_OOB: &str = "E-INTERP-INDEX-OOB";
 const ERR_INTERP_INDEX_TYPE: &str = "E-INTERP-INDEX-TYPE";
@@ -765,6 +766,12 @@ impl<'a> Interp<'a> {
                     evaluated.push(self.eval_expr(a, env)?);
                 }
                 self.call(callee, &evaluated, env).map_err(Flow::Trap)
+            }
+            HirExprKind::IndirectCall { .. } | HirExprKind::Lambda { .. } => {
+                Err(Flow::Trap(Trap::new(
+                    ERR_INTERP_FUNCTION_VALUE_UNSUPPORTED,
+                    "function values are not implemented by the reference interpreter",
+                )))
             }
             HirExprKind::Construct { type_name, fields } => {
                 let order = self.field_order.get(type_name.as_str()).cloned();
