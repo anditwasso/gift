@@ -84,6 +84,8 @@ impl Default for UpqVm {
 struct ExecState {
     stdout: String,
     steps: u64,
+    /// Arena of struct and tuple field vectors indexed by integer handles.
+    aggregates: Vec<Vec<i64>>,
 }
 
 impl UpqVm {
@@ -118,6 +120,7 @@ impl UpqVm {
         let mut state = ExecState {
             stdout: String::new(),
             steps: 0,
+            aggregates: Vec::new(),
         };
         let exit_value = self.exec_fn(module, entry_arena, &[], 0, &mut state)?;
         Ok(VmRunResult {
@@ -141,6 +144,7 @@ impl UpqVm {
         let mut state = ExecState {
             stdout: String::new(),
             steps: 0,
+            aggregates: Vec::new(),
         };
         let exit_value = self.exec_fn(module, arena, args, 0, &mut state)?;
         Ok(VmRunResult {
@@ -377,6 +381,24 @@ impl UpqVm {
                         slots.insert(slot_id, val);
                         values[idx] = 0;
                     }
+                    OpCode::TupleNew | OpCode::StructNew => {
+                        let fields = decode_aggregate_fields(arena, &values, node)?;
+                        let handle = i64::try_from(state.aggregates.len())
+                            .map_err(|_| VmError::Trap(u16::MAX))?;
+                        state.aggregates.push(fields);
+                        values[idx] = handle;
+                    }
+                    OpCode::TupleProj | OpCode::StructProj => {
+                        let handle = read_val(&values, node.a)?;
+                        let field_idx = node.b as usize;
+                        let handle_idx =
+                            usize::try_from(handle).map_err(|_| VmError::Trap(u16::MAX))?;
+                        let fields = state
+                            .aggregates
+                            .get(handle_idx)
+                            .ok_or(VmError::Trap(u16::MAX))?;
+                        values[idx] = fields.get(field_idx).copied().unwrap_or(0);
+                    }
                     OpCode::Assert => {
                         let cond = read_val(&values, node.a)?;
                         if cond == 0 {
@@ -503,7 +525,7 @@ fn eval_phi(
                 return Err(VmError::Trap(u16::MAX));
             }
             let prev_raw = prev_block.raw();
-            for pair in slice.chunks_exact(2) {
+            for pair in slice.as_chunks::<2>().0 {
                 if pair[0] == prev_raw {
                     return read_val(values, pair[1]);
                 }
@@ -533,6 +555,37 @@ fn eval_phi(
     }
 }
 
+fn decode_aggregate_fields(
+    arena: &UpqFunctionArena,
+    values: &[i64],
+    node: UpqNode,
+) -> Result<Vec<i64>, VmError> {
+    match node.meta_decoded().operand_enc() {
+        OperandEnc::ExtSlice => {
+            if node.b == 0 {
+                return Ok(Vec::new());
+            }
+            let raw_fields = arena
+                .ext_slice(node.a, node.b)
+                .ok_or(VmError::Trap(u16::MAX))?;
+            let mut fields = Vec::with_capacity(raw_fields.len());
+            for &field_node in raw_fields {
+                fields.push(read_val(values, field_node)?);
+            }
+            Ok(fields)
+        }
+        _ => {
+            let mut fields = Vec::new();
+            for raw in [node.a, node.b, node.c] {
+                if raw != NodeId::NONE.raw() {
+                    fields.push(read_val(values, raw)?);
+                }
+            }
+            Ok(fields)
+        }
+    }
+}
+
 fn decode_call(
     arena: &UpqFunctionArena,
     values: &[i64],
@@ -540,9 +593,12 @@ fn decode_call(
 ) -> Result<(u64, Vec<i64>), VmError> {
     match node.meta_decoded().operand_enc() {
         OperandEnc::ExtSlice => {
-            let callee_id = u64::from(node.c);
+            let callee_id = u64::from(node.a);
+            if node.c == 0 {
+                return Ok((callee_id, Vec::new()));
+            }
             let raw_args = arena
-                .ext_slice(node.a, node.b)
+                .ext_slice(node.b, node.c)
                 .ok_or(VmError::Trap(u16::MAX))?;
             let mut args = Vec::with_capacity(raw_args.len());
             for &arg_node in raw_args {
@@ -1043,13 +1099,13 @@ mod tests {
         let c6 = mb.emit(const_i64(6), TY_I64, DebugSpan::DUMMY);
         let (call_off, call_len) = mb.push_ext_operands(&[c6.raw()]);
         let fact6 = mb.emit(
-            ext_node(OpCode::Call, call_off, call_len, FN_FACT as u32),
+            ext_node(OpCode::Call, FN_FACT as u32, call_off, call_len),
             TY_I64,
             DebugSpan::DUMMY,
         );
         let (pr_off, pr_len) = mb.push_ext_operands(&[fact6.raw()]);
         mb.emit(
-            ext_node(OpCode::Call, pr_off, pr_len, FN_PRINT as u32),
+            ext_node(OpCode::Call, FN_PRINT as u32, pr_off, pr_len),
             TY_UNIT,
             DebugSpan::DUMMY,
         );
@@ -1146,5 +1202,137 @@ mod tests {
             UpqVm::new().run_module(&m6),
             Err(VmError::UnsupportedOp(OpCode::FAdd.as_u8()))
         );
+    }
+
+    #[test]
+    fn executes_struct_tuple_aggregates_and_both_print_intrinsics() {
+        const FN_MAIN: u64 = 1;
+        const FN_TRANSFER: u64 = 2;
+        const FN_PRINT_SHORT: u64 = 3;
+        const FN_PRINT_CANON: u64 = 4;
+
+        // transfer(ledger, amount) -> StructNew(ledger.0 - amount, ledger.1 + amount, ledger.2)
+        let mut tb = CfgBuilder::new();
+        let t_entry = tb.new_block();
+        tb.switch_to_block(t_entry);
+        let p_ledger = tb.emit(inline_node(OpCode::Param, 0, 0, 0), TY_UNIT, DebugSpan::DUMMY);
+        let p_amt = tb.emit(inline_node(OpCode::Param, 1, 0, 0), TY_I64, DebugSpan::DUMMY);
+        let f_from = tb.emit(
+            inline_node(OpCode::StructProj, p_ledger.raw(), 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let f_to = tb.emit(
+            inline_node(OpCode::StructProj, p_ledger.raw(), 1, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let f_tot = tb.emit(
+            inline_node(OpCode::StructProj, p_ledger.raw(), 2, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let next_from = tb.emit(
+            inline_node(OpCode::ISub, f_from.raw(), p_amt.raw(), 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let next_to = tb.emit(
+            inline_node(OpCode::IAdd, f_to.raw(), p_amt.raw(), 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let (st_off, st_len) =
+            tb.push_ext_operands(&[next_from.raw(), next_to.raw(), f_tot.raw()]);
+        let next_struct = tb.emit(
+            ext_node(OpCode::StructNew, st_off, st_len, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        tb.emit(
+            inline_node(OpCode::Return, next_struct.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        // main(): initial = StructNew(1000, 250, 1250); settled = transfer(initial, 150);
+        // pair = TupleNew(settled.0, settled.1); print_i64(pair.0); __gift_print_i64(pair.1); return pair.1
+        let mut mb = CfgBuilder::new();
+        let m_entry = mb.new_block();
+        mb.switch_to_block(m_entry);
+        let c1000 = mb.emit(const_i64(1000), TY_I64, DebugSpan::DUMMY);
+        let c250 = mb.emit(const_i64(250), TY_I64, DebugSpan::DUMMY);
+        let c1250 = mb.emit(const_i64(1250), TY_I64, DebugSpan::DUMMY);
+        let c150 = mb.emit(const_i64(150), TY_I64, DebugSpan::DUMMY);
+        let (init_off, init_len) = mb.push_ext_operands(&[c1000.raw(), c250.raw(), c1250.raw()]);
+        let initial = mb.emit(
+            ext_node(OpCode::StructNew, init_off, init_len, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        let (tr_off, tr_len) = mb.push_ext_operands(&[initial.raw(), c150.raw()]);
+        let settled = mb.emit(
+            ext_node(OpCode::Call, FN_TRANSFER as u32, tr_off, tr_len),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        let s_from = mb.emit(
+            inline_node(OpCode::StructProj, settled.raw(), 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let s_to = mb.emit(
+            inline_node(OpCode::StructProj, settled.raw(), 1, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let (tup_off, tup_len) = mb.push_ext_operands(&[s_from.raw(), s_to.raw()]);
+        let pair = mb.emit(
+            ext_node(OpCode::TupleNew, tup_off, tup_len, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        let p0 = mb.emit(
+            inline_node(OpCode::TupleProj, pair.raw(), 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let p1 = mb.emit(
+            inline_node(OpCode::TupleProj, pair.raw(), 1, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let (pr0_off, pr0_len) = mb.push_ext_operands(&[p0.raw()]);
+        mb.emit(
+            ext_node(OpCode::Call, FN_PRINT_SHORT as u32, pr0_off, pr0_len),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        let (pr1_off, pr1_len) = mb.push_ext_operands(&[p1.raw()]);
+        mb.emit(
+            ext_node(OpCode::Call, FN_PRINT_CANON as u32, pr1_off, pr1_len),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        mb.emit(
+            inline_node(OpCode::Return, p1.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        let mut module = UpqModule::new("aggregates_and_print");
+        module.fn_sigs.push(sig(FN_MAIN, "main", 0));
+        module.fn_sigs.push(sig(FN_TRANSFER, "transfer", 2));
+        module.fn_sigs.push(sig(FN_PRINT_SHORT, "print_i64", 1));
+        module.fn_sigs.push(sig(FN_PRINT_CANON, "__gift_print_i64", 1));
+        module.functions.push(mb.finish(FN_MAIN, 1));
+        module.functions.push(tb.finish(FN_TRANSFER, 1));
+        module.entry_fn_id = Some(FN_MAIN);
+
+        let res = UpqVm::new()
+            .run_module(&module)
+            .expect("struct/tuple run failed");
+        assert_eq!(res.exit_value, 400);
+        assert_eq!(res.stdout, "850\n400\n");
     }
 }

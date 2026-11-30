@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use gift_ir::hash::sha256;
 use gift_ir::span::LineIndex;
 use gift_syntax::lexer::lex;
+use gift_syntax::parser::parse;
 use gift_syntax::token::TokenKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +101,21 @@ impl WorkspaceIndex {
         interface_changed
     }
 
+    /// Removes a previously indexed document by URI. Returns `true` if the document existed.
+    pub fn remove_document(&mut self, uri: &str) -> bool {
+        if self.docs.remove(uri).is_some() {
+            self.revision += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Returns the full indexed source text for `uri`, if present.
+    pub fn document_text(&self, uri: &str) -> Option<&str> {
+        self.docs.get(uri).map(|d| d.text.as_str())
+    }
+
     pub fn goto_definition(&self, symbol_name: &str) -> Option<&SymbolEntry> {
         self.docs
             .values()
@@ -134,10 +150,61 @@ impl WorkspaceIndex {
             character_utf16: lc.col_utf16,
         })
     }
+
+    /// Converts a 0-based LSP UTF-16 position to a UTF-8 byte offset within `uri`.
+    pub fn lsp_position_to_byte(&self, uri: &str, pos: &LspPosition) -> Option<u32> {
+        let doc = self.docs.get(uri)?;
+        let idx = LineIndex::new(&doc.text);
+        let line_start = idx.line_start(pos.line)? as usize;
+        let tail = doc.text.get(line_start..)?;
+
+        let mut utf16_col: u32 = 0;
+        for (rel_byte, ch) in tail.char_indices() {
+            if utf16_col >= pos.character_utf16 || ch == '\n' {
+                return u32::try_from(line_start + rel_byte).ok();
+            }
+            utf16_col = utf16_col.saturating_add(ch.len_utf16() as u32);
+        }
+        u32::try_from(doc.text.len()).ok()
+    }
+
+    /// Extracts the ASCII identifier word under or immediately before `pos`.
+    pub fn word_at_position(&self, uri: &str, pos: &LspPosition) -> Option<String> {
+        let doc = self.docs.get(uri)?;
+        let byte = self.lsp_position_to_byte(uri, pos)? as usize;
+        let bytes = doc.text.as_bytes();
+
+        let anchor = if byte < bytes.len() && is_ident_byte(bytes[byte]) {
+            byte
+        } else if byte > 0 && byte <= bytes.len() && is_ident_byte(bytes[byte - 1]) {
+            byte - 1
+        } else {
+            return None;
+        };
+
+        let mut start = anchor;
+        while start > 0 && is_ident_byte(bytes[start - 1]) {
+            start -= 1;
+        }
+        let mut end = anchor + 1;
+        while end < bytes.len() && is_ident_byte(bytes[end]) {
+            end += 1;
+        }
+
+        doc.text
+            .get(start..end)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    }
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
 }
 
 fn index_single_document(uri: &str, text: &str) -> (Vec<SymbolEntry>, Vec<LspDiagnostic>, String) {
     let lex_out = lex(text);
+    let parse_out = parse(text);
     let line_idx = LineIndex::new(text);
 
     let mut diagnostics = Vec::new();
@@ -148,6 +215,19 @@ fn index_single_document(uri: &str, text: &str) -> (Vec<SymbolEntry>, Vec<LspDia
             code: format!("{:?}", err.kind),
             line: lc.line,
             message: err.message.clone(),
+            machine_applicable_fix: None,
+        });
+    }
+    for diag in &parse_out.diagnostics {
+        let lc = line_idx.line_col(diag.span.start);
+        let code = diag
+            .code
+            .map_or_else(|| "E-SYN-PARSE".to_string(), |c| c.as_str().to_string());
+        diagnostics.push(LspDiagnostic {
+            uri: uri.to_string(),
+            code,
+            line: lc.line,
+            message: diag.message.clone(),
             machine_applicable_fix: None,
         });
     }
@@ -224,5 +304,33 @@ mod tests {
         let changed = idx.update_document("file:///a.gift", "fn sub() -> I64 { 1 }\n");
         assert!(changed);
         assert_eq!(idx.early_cutoff_hits(), 0);
+    }
+
+    #[test]
+    fn document_lifecycle_position_mapping_and_word_lookup() {
+        let mut idx = WorkspaceIndex::new();
+        let uri = "file:///pos.gift";
+        let src = "// 😀\nfn compute(x: I64) -> I64 { x + 1 }\n";
+        idx.update_document(uri, src);
+        assert_eq!(idx.document_text(uri), Some(src));
+
+        let pos = LspPosition {
+            line: 0,
+            character_utf16: 5,
+        };
+        assert_eq!(idx.lsp_position_to_byte(uri, &pos), Some(7));
+
+        let word_pos = LspPosition {
+            line: 1,
+            character_utf16: 5,
+        };
+        assert_eq!(
+            idx.word_at_position(uri, &word_pos).as_deref(),
+            Some("compute")
+        );
+
+        assert!(idx.remove_document(uri));
+        assert!(!idx.remove_document(uri));
+        assert_eq!(idx.document_text(uri), None);
     }
 }

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Wave 0 Mechanical Gate: Star-11 Acyclic DAG, TCB Isolation, and Attribute Audit.
+"""Wave 0 / Wave 7 Mechanical Gate: Star-11 Acyclic DAG, TCB Isolation, and Attribute Audit.
 
 Invokes `cargo metadata --format-version 1 --no-deps` to verify:
   1. Star-11 workspace dependency graph is strictly acyclic.
   2. `gift-tcb-core`, all `tcb/*` micro-kernels/mux, and `gift-verifier` have
-     literally 0 external dependencies.
+     literally 0 external dependencies; furthermore, `tcb/gift-mk-*` micro-kernels
+     may ONLY depend on `gift-tcb-core` (forbidding lateral micro-kernel-to-micro-kernel
+     and non-TCB workspace dependencies).
   3. `gift-tcb-core` has out-degree 0 (0 workspace and 0 external dependencies).
   4. `gift-mem`, `gift-effect`, and `gift-verify` have 0 lateral dependencies
      (neither direct nor transitive).
-  5. `giftc` and `gift-ops` have 0 dependency paths reaching `gift-tcb-core`
-     (or any `tcb/*` crate).
+  5. ALL non-TCB workspace crates (not just `giftc` and `gift-ops`) have 0
+     dependency paths reaching `tcb_island` (`gift-tcb-core` or any `tcb/*` crate).
   6. `#![forbid(unsafe_code)]` on `gift-tcb-core`, `tcb/*`, and `gift-verifier`;
      `#![no_std]` on `gift-tcb-core` and `tcb/*`; and 0 `unsafe` tokens in their
      `src/**/*.rs`.
@@ -318,6 +320,12 @@ def main() -> int:
         for name, pkg in packages.items()
         if is_under_dir(Path(pkg["manifest_path"]), tcb_dir)
     }
+    tcb_mk_crates: Set[str] = {
+        name
+        for name in tcb_sub_crates
+        if name.startswith("gift-mk-")
+        or Path(packages[name]["manifest_path"]).parent.name.startswith("gift-mk-")
+    }
 
     # Build directed adjacency for normal + build workspace dependencies
     adj: Dict[str, Set[str]] = {name: set() for name in workspace_names}
@@ -337,7 +345,8 @@ def main() -> int:
     if cycle is not None:
         errors.append(f"[Check 1] Cycle detected in workspace DAG: {' -> '.join(cycle)}")
 
-    # Check 2: Zero external dependencies for gift-tcb-core, tcb/*, and gift-verifier
+    # Check 2: Zero external dependencies for gift-tcb-core, tcb/*, and gift-verifier;
+    #          tcb/gift-mk-* micro-kernels may ONLY depend on gift-tcb-core.
     zero_ext_targets: Set[str] = set(tcb_sub_crates)
     for required_pkg in ("gift-tcb-core", "gift-verifier"):
         if required_pkg not in packages:
@@ -355,6 +364,17 @@ def main() -> int:
                     f"[Check 2] `{name}` has forbidden external dependency `{dep_name}` "
                     f"(kind={dep.get('kind') or 'normal'})"
                 )
+            elif name in tcb_mk_crates and dep_name != "gift-tcb-core":
+                if dep_name in tcb_sub_crates:
+                    errors.append(
+                        f"[Check 2] Micro-kernel `{name}` has forbidden lateral TCB dependency "
+                        f"`{dep_name}` (micro-kernels may ONLY depend on `gift-tcb-core`)"
+                    )
+                else:
+                    errors.append(
+                        f"[Check 2] Micro-kernel `{name}` depends on forbidden workspace crate "
+                        f"`{dep_name}` (micro-kernels may ONLY depend on `gift-tcb-core`)"
+                    )
             elif name in tcb_sub_crates and dep_name not in (tcb_sub_crates | {"gift-tcb-core"}):
                 errors.append(
                     f"[Check 2] TCB crate `{name}` depends on non-TCB workspace crate `{dep_name}`"
@@ -389,19 +409,23 @@ def main() -> int:
                     f"[Check 4] Forbidden Layer-2 lateral dependency: {' -> '.join(path)}"
                 )
 
-    # Check 5: giftc and gift-ops have 0 paths reaching gift-tcb-core (or tcb/*)
+    # Check 5: ALL non-TCB workspace crates have 0 paths reaching tcb_island
     tcb_island = {"gift-tcb-core"} | tcb_sub_crates
+    tcb_all = tcb_island | {"gift-verifier"}
     for bin_crate in FORBIDDEN_TCB_REACHERS:
         if bin_crate not in packages:
             errors.append(f"[Check 5] Required binary crate `{bin_crate}` not found in workspace")
-            continue
+
+    non_tcb_crates = sorted(workspace_names - tcb_all)
+    for crate_name in non_tcb_crates:
         for target in sorted(tcb_island):
             if target not in packages:
                 continue
-            path = shortest_path(adj, bin_crate, target)
+            path = shortest_path(adj, crate_name, target)
             if path is not None:
                 errors.append(
-                    f"[Check 5] `{bin_crate}` must not reach `{target}`: {' -> '.join(path)}"
+                    f"[Check 5] Non-TCB crate `{crate_name}` must not reach TCB crate "
+                    f"`{target}`: {' -> '.join(path)}"
                 )
 
     # Check 6: #![forbid(unsafe_code)] and #![no_std] verification
@@ -421,7 +445,9 @@ def main() -> int:
     print(
         f"PASS: Star-11 DAG & TCB isolation verified across {len(workspace_names)} workspace crates "
         f"(0 cycles, gift-tcb-core out-degree=0, {len(zero_ext_targets)} TCB crates 0 external deps, "
-        f"Layer-2 lateral=0, giftc/gift-ops->TCB unreachable, #![forbid(unsafe_code)] & #![no_std] OK)."
+        f"{len(tcb_mk_crates)} micro-kernels restricted to gift-tcb-core only, "
+        f"Layer-2 lateral=0, all {len(non_tcb_crates)} non-TCB crates->tcb_island unreachable, "
+        f"#![forbid(unsafe_code)] & #![no_std] OK)."
     )
     return 0
 

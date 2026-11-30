@@ -900,7 +900,7 @@ fn emit_phi_copies_for_edge(
         if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
             && let Some(pairs) = arena.ext_slice(node.a, node.b)
         {
-            for chunk in pairs.chunks_exact(2) {
+            for chunk in pairs.as_chunks::<2>().0 {
                 if chunk[0] == pred_raw {
                     let src_idx = chunk[1] as usize;
                     if src_idx < arena.nodes.len() {

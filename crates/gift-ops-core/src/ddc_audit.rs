@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use gift_ir::hash::sha256;
 
 /// Six independent compilation/execution paths for Diverse Double-Compiling (DDC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DdcPath {
     CraneliftDev,
     LlvmRelease,
@@ -27,13 +27,22 @@ pub enum DdcVerdict {
     BitExactAgreement { digest: [u8; 32], paths: usize },
     Divergence { expected: [u8; 32], divergent_path: DdcPath, actual: [u8; 32] },
     InsufficientPaths(usize),
+    DuplicatePath(DdcPath),
 }
 
-/// Verify 6-way Diverse Double-Compiling bit-exact agreement across compilation lanes.
+/// Verify 6-way Diverse Double-Compiling bit-exact agreement across all 6 distinct compilation lanes.
 pub fn verify_six_way_ddc(observations: &[DdcObservation]) -> DdcVerdict {
-    if observations.len() < 6 {
-        return DdcVerdict::InsufficientPaths(observations.len());
+    let mut seen_paths: BTreeSet<DdcPath> = BTreeSet::new();
+    for obs in observations {
+        if !seen_paths.insert(obs.path) {
+            return DdcVerdict::DuplicatePath(obs.path);
+        }
     }
+
+    if seen_paths.len() < 6 {
+        return DdcVerdict::InsufficientPaths(seen_paths.len());
+    }
+
     let expected = observations[0].output_digest;
     for obs in &observations[1..] {
         if obs.output_digest != expected {
@@ -44,9 +53,10 @@ pub fn verify_six_way_ddc(observations: &[DdcObservation]) -> DdcVerdict {
             };
         }
     }
+
     DdcVerdict::BitExactAgreement {
         digest: expected,
-        paths: observations.len(),
+        paths: seen_paths.len(),
     }
 }
 
@@ -97,13 +107,46 @@ mod tests {
             DdcVerdict::BitExactAgreement { digest: d, paths: 6 }
         );
         obs[4].output_digest = sha256(b"trojan-output");
-        assert!(matches!(verify_six_way_ddc(&obs), DdcVerdict::Divergence { divergent_path: DdcPath::A64Native, .. }));
+        assert!(matches!(
+            verify_six_way_ddc(&obs),
+            DdcVerdict::Divergence { divergent_path: DdcPath::A64Native, .. }
+        ));
+    }
+
+    #[test]
+    fn six_way_ddc_rejects_duplicate_and_insufficient_lanes() {
+        let d = sha256(b"canonical-output");
+        let dup_obs = vec![
+            DdcObservation { path: DdcPath::CraneliftDev, output_digest: d },
+            DdcObservation { path: DdcPath::CraneliftDev, output_digest: d },
+            DdcObservation { path: DdcPath::WasmDet, output_digest: d },
+            DdcObservation { path: DdcPath::Rv64Native, output_digest: d },
+            DdcObservation { path: DdcPath::A64Native, output_digest: d },
+            DdcObservation { path: DdcPath::ReferenceVm, output_digest: d },
+        ];
+        assert_eq!(
+            verify_six_way_ddc(&dup_obs),
+            DdcVerdict::DuplicatePath(DdcPath::CraneliftDev)
+        );
+
+        let short_obs = vec![
+            DdcObservation { path: DdcPath::CraneliftDev, output_digest: d },
+            DdcObservation { path: DdcPath::LlvmRelease, output_digest: d },
+            DdcObservation { path: DdcPath::WasmDet, output_digest: d },
+        ];
+        assert_eq!(
+            verify_six_way_ddc(&short_obs),
+            DdcVerdict::InsufficientPaths(3)
+        );
     }
 
     #[test]
     fn pitr_shred_tombstones_block_gdpr_resurrection() {
         let restored = BTreeSet::from(["u1".into(), "u2".into()]);
         let tombstones = BTreeSet::from(["u2".into()]);
-        assert_eq!(verify_pitr_shred_tombstones(&restored, &tombstones), Err(vec!["u2".into()]));
+        assert_eq!(
+            verify_pitr_shred_tombstones(&restored, &tombstones),
+            Err(vec!["u2".into()])
+        );
     }
 }

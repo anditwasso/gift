@@ -1,11 +1,52 @@
 /// Self-hosted Gift compiler module (ZoneA)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 21-word deterministic token classification FSM
 
 type LexerState {
-  #1 revision: I64
-  #2 status: I64
+  #1 pos: I64
+  #2 emitted: I64
+  #3 status: I64
+  #4 revision: I64
 }
 
-fn lex_next(s: LexerState) -> LexerState {
-  LexerState { revision: s.revision + 1, status: 0 }
+/// Rejects forbidden single-byte lexemes: semicolon (59) and at-sign (64).
+fn is_forbidden_byte(b: I64) -> I64 {
+  when b == 59 { 1 } else when b == 64 { 1 } else { 0 }
+}
+
+/// Rejects forbidden two-byte lexemes: optional-chain (63, 46) and block comment (47, 42).
+fn is_forbidden_pair(b0: I64, b1: I64) -> I64 {
+  when b0 == 63 {
+    when b1 == 46 { 1 } else { 0 }
+  } else when b0 == 47 {
+    when b1 == 42 { 1 } else { 0 }
+  } else {
+    0
+  }
+}
+
+/// Classifies an ASCII byte (0=EOF, 1=WS, 2=Digit, 3=Upper, 4=Lower, 5=Tag, 6=Punct).
+fn classify_byte(b: I64) -> I64 {
+  when b == 0 { 0 }
+  else when b == 32 { 1 }
+  else when b == 35 { 5 }
+  else when b >= 48 {
+    when b <= 57 { 2 } else when b >= 65 {
+      when b <= 90 { 3 } else when b >= 97 {
+        when b <= 122 { 4 } else { 6 }
+      } else { 6 }
+    } else { 6 }
+  } else { 6 }
+}
+
+/// Advances the Zone A lexer FSM by one byte while enforcing forbidden-lexeme rejection.
+fn lex_next(s: LexerState, b0: I64, b1: I64) -> LexerState {
+  always non_negative_pos: s.pos >= 0
+  always non_negative_emitted: s.emitted >= 0
+  bind bad = is_forbidden_byte(b0) | is_forbidden_pair(b0, b1)
+  bind cls = classify_byte(b0)
+  bind delta = when cls >= 2 { 1 } else { 0 }
+  bind next = LexerState { pos: s.pos + 1, emitted: s.emitted + delta, status: s.status | bad, revision: s.revision + 1 }
+  keep monotonic_pos: next.pos == s.pos + 1
+  keep monotonic_rev: next.revision == s.revision + 1
+  next
 }

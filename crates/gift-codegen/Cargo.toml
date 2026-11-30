@@ -7,8 +7,6 @@ license.workspace = true
 
 [dependencies]
 gift-ir = { path = "../gift-ir" }
-gift-mem = { path = "../gift-mem" }
-gift-effect = { path = "../gift-effect" }
 
 [lints]
 workspace = true

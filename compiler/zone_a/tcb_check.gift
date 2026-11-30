@@ -1,11 +1,48 @@
 /// Self-hosted Gift compiler module (ZoneA)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 Wall 2 GFC3 magic/header and proof-step validator
 
 type Gfc3Cursor {
-  #1 revision: I64
-  #2 status: I64
+  #1 magic: I64
+  #2 version: I64
+  #3 steps: I64
+  #4 hash_acc: I64
+  #5 status: I64
+  #6 revision: I64
 }
 
-fn verify_step(s: Gfc3Cursor) -> Gfc3Cursor {
-  Gfc3Cursor { revision: s.revision + 1, status: 0 }
+/// Validates GFC3 certificate magic (0x47464333 = 1195787059) and format version 3.
+fn validate_gfc3_header(magic: I64, version: I64) -> I64 {
+  when magic == 1195787059 {
+    when version == 3 { 0 } else { 1 }
+  } else {
+    1
+  }
+}
+
+/// Unconditionally rejects trust-hole opcodes (tag 255) to prevent proof laundering.
+fn is_trust_hole_op(op_tag: I64) -> I64 {
+  when op_tag == 255 {
+    1
+  } else {
+    0
+  }
+}
+
+/// Verifies a single GFC3 proof step and updates the deterministic hash accumulator.
+fn verify_step(s: Gfc3Cursor, op_tag: I64, step_hash: I64) -> Gfc3Cursor {
+  always non_negative_steps: s.steps >= 0
+  never exceed_step_cap: s.steps > 65536
+  bind hdr_err = validate_gfc3_header(s.magic, s.version)
+  bind hole_err = is_trust_hole_op(op_tag)
+  bind next = Gfc3Cursor {
+    magic: s.magic,
+    version: s.version,
+    steps: s.steps + 1,
+    hash_acc: s.hash_acc ^ step_hash,
+    status: s.status | hdr_err | hole_err,
+    revision: s.revision + 1
+  }
+  keep monotonic_steps: next.steps == s.steps + 1
+  keep monotonic_rev: next.revision == s.revision + 1
+  next
 }
