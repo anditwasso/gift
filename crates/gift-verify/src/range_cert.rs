@@ -1,20 +1,10 @@
 //! Wall 2 Proof-Driven `VerifiedRange` `i128` Interval Certificate Synthesizer & Checker.
 //!
-//! Performs deterministic, fail-closed `i128` closed-interval propagation over each
-//! [`UpqFunctionArena`] in an [`UpqModule`], tracking constants, bounded arithmetic
-//! (`IAdd`, `ISub`, `IMul`, `IDivS`, `INeg`), bitmasks/shifts (`BitAnd`, `BitOr`,
-//! `BitXor`, `Shl`, `ShrU`, `ShrS`), `Select`, acyclic `Phi`, and branch-guard
-//! (`Branch` / `ICmp` / `Assert` / `Assume`) refinements.
-//!
-//! For every checked-arithmetic node (`IAdd`, `ISub`, `IMul`, `IDivS`) whose proven
-//! closed interval `[lo, hi]` lies within `[i64::MIN as i128, i64::MAX as i128]`
-//! (and for `IDivS`, whose divisor interval strictly excludes `0` and cannot trigger
-//! `i64::MIN / -1`), emits a [`VerifiedRange`] bound by a deterministic
-//! `gift_ir::hash` content digest (`cert_hash`) and `GFC3-RNG-<hex>` identifier.
-//!
-//! Fail-closed: unknown parameters without closed guards, loop-widened values,
-//! division by potentially-zero divisors, or potential `i64` overflows receive NO
-//! erasure certificate.
+//! Performs deterministic, fail-closed `i128` closed-interval propagation (delegating scalar
+//! interval arithmetic to [`gift_ir::unified_kernel::ClosedInterval`]) over each
+//! [`UpqFunctionArena`] in an [`UpqModule`], with on-demand local CEGAR packed-octagon
+//! (`±x ± y <= c`) domain lifting ([`OctagonZone`], [`lift_cegar_octagon_refinement`])
+//! triggered strictly locally when scalar intervals cannot discharge a relational check.
 //!
 //! Zero external dependencies; `#![forbid(unsafe_code)]`; strictly Layer 2 (`gift-ir` only).
 
@@ -23,118 +13,62 @@ use std::fmt::{self, Write as _};
 
 use gift_ir::hash::{HashDomain, ct_eq_digest, domain_hash_fields};
 use gift_ir::module::{CmpPred, TY_I64, UpqModule};
+use gift_ir::unified_kernel::{ClosedInterval, Lattice};
 use gift_ir::upq::{BlockId, NodeId, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
 
 /// Signed 64-bit minimum lifted to `i128`.
 pub const I64_MIN_I128: i128 = i64::MIN as i128;
 /// Signed 64-bit maximum lifted to `i128`.
 pub const I64_MAX_I128: i128 = i64::MAX as i128;
+/// Default deterministic Floyd-Warshall relaxation fuel cap for local CEGAR octagon closure.
+pub const DEFAULT_OCTAGON_FUEL: usize = 4_096;
 
-/// Sub-domain separator mixed into `HashDomain::Gfc3V1` for range certificates.
+const MAX_OCTAGON_VARS: usize = 24;
 const RANGE_CERT_SUBDOMAIN: &[u8] = b"GFC3-RNG-V1\0";
 
 /// Proof-driven `i128` closed-interval erasure certificate for a single arithmetic IR node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VerifiedRange {
-    /// Canonical function name in the owning [`UpqModule`].
     pub func_name: String,
-    /// Dense [`NodeId`] index within the function's [`UpqFunctionArena`].
     pub node_id: u32,
-    /// Proven inclusive lower bound in `i128` (`>= i64::MIN as i128`).
     pub min: i128,
-    /// Proven inclusive upper bound in `i128` (`<= i64::MAX as i128`).
     pub max: i128,
-    /// Deterministic `gift_ir::hash` commitment over module, function, node, and `[min, max]`.
     pub cert_hash: [u8; 32],
-    /// Human-readable certificate identifier (`"GFC3-RNG-<32-hex>"`).
     pub proof_cert_id: String,
 }
 
 /// Deterministic bundle of [`VerifiedRange`] certificates derived for an [`UpqModule`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RangeCertBundle {
-    /// Name of the certified [`UpqModule`].
     pub module_name: String,
-    /// Ordered list of verified arithmetic range certificates.
     pub ranges: Vec<VerifiedRange>,
 }
 
 impl RangeCertBundle {
-    /// Returns the number of certificates in the bundle.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.ranges.len()
-    }
-
-    /// Returns `true` if the bundle contains no certificates.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.ranges.is_empty()
-    }
-
-    /// Looks up a certificate by `(func_name, node_id)`.
+    #[must_use] pub fn len(&self) -> usize { self.ranges.len() }
+    #[must_use] pub fn is_empty(&self) -> bool { self.ranges.is_empty() }
     #[must_use]
     pub fn find(&self, func_name: &str, node_id: u32) -> Option<&VerifiedRange> {
-        self.ranges
-            .iter()
-            .find(|r| r.func_name == func_name && r.node_id == node_id)
+        self.ranges.iter().find(|r| r.func_name == func_name && r.node_id == node_id)
     }
-
-    /// Returns all certificates belonging to `func_name`.
     #[must_use]
     pub fn ranges_for_fn(&self, func_name: &str) -> Vec<&VerifiedRange> {
-        self.ranges
-            .iter()
-            .filter(|r| r.func_name == func_name)
-            .collect()
+        self.ranges.iter().filter(|r| r.func_name == func_name).collect()
     }
 }
 
 /// Soundness or integrity violation detected by [`verify_range_bundle_soundness`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RangeCertError {
-    /// Bundle referenced a function name not present in the [`UpqModule`].
     UnknownFunction { func_name: String },
-    /// Bundle referenced a `node_id` outside `arena.nodes`.
-    NodeOutOfBounds {
-        func_name: String,
-        node_id: u32,
-        node_count: usize,
-    },
-    /// Claimed interval has `min > max`.
-    InvertedInterval {
-        func_name: String,
-        node_id: u32,
-        min: i128,
-        max: i128,
-    },
-    /// Claimed interval falls outside `[i64::MIN, i64::MAX]`.
-    ExceedsI64Range {
-        func_name: String,
-        node_id: u32,
-        min: i128,
-        max: i128,
-    },
-    /// Referenced node is not a certifiable arithmetic opcode (`IAdd`, `ISub`, `IMul`, `IDivS`).
-    UnsupportedOpcode {
-        func_name: String,
-        node_id: u32,
-        opcode: u8,
-    },
-    /// Recomputed `cert_hash` did not match the certificate's stored `cert_hash`.
+    NodeOutOfBounds { func_name: String, node_id: u32, node_count: usize },
+    InvertedInterval { func_name: String, node_id: u32, min: i128, max: i128 },
+    ExceedsI64Range { func_name: String, node_id: u32, min: i128, max: i128 },
+    UnsupportedOpcode { func_name: String, node_id: u32, opcode: u8 },
     CertHashMismatch { func_name: String, node_id: u32 },
-    /// `proof_cert_id` did not match `"GFC3-RNG-<hex>"` derived from `cert_hash`.
-    ProofCertIdMismatch {
-        func_name: String,
-        node_id: u32,
-        expected: String,
-        actual: String,
-    },
-    /// Bundle contained more than one certificate for the same `(func_name, node_id)`.
+    ProofCertIdMismatch { func_name: String, node_id: u32, expected: String, actual: String },
     DuplicateCertificate { func_name: String, node_id: u32 },
-    /// Signed division (`IDivS`) could divide by zero or trigger `i64::MIN / -1`.
     UnsafeDivision { func_name: String, node_id: u32 },
-    /// Claimed `[claimed_min, claimed_max]` does not soundly contain the independently derived interval.
     UnsoundInterval {
         func_name: String,
         node_id: u32,
@@ -148,85 +82,219 @@ pub enum RangeCertError {
 impl fmt::Display for RangeCertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownFunction { func_name } => {
-                write!(
-                    f,
-                    "range certificate references unknown function `{func_name}`"
-                )
+            Self::UnknownFunction { func_name } => write!(f, "unknown function `{func_name}`"),
+            Self::NodeOutOfBounds { func_name, node_id, node_count } => write!(f, "`{func_name}` node {node_id} out of bounds (len {node_count})"),
+            Self::InvertedInterval { func_name, node_id, min, max } => write!(f, "`{func_name}` node {node_id} inverted [{min}, {max}]"),
+            Self::ExceedsI64Range { func_name, node_id, min, max } => write!(f, "`{func_name}` node {node_id} [{min}, {max}] exceeds i64"),
+            Self::UnsupportedOpcode { func_name, node_id, opcode } => write!(f, "`{func_name}` node {node_id} non-arith opcode 0x{opcode:02x}"),
+            Self::CertHashMismatch { func_name, node_id } => write!(f, "`{func_name}` node {node_id} cert hash mismatch"),
+            Self::ProofCertIdMismatch { func_name, node_id, expected, actual } => write!(f, "`{func_name}` node {node_id} ID mismatch: expected `{expected}`, got `{actual}`"),
+            Self::DuplicateCertificate { func_name, node_id } => write!(f, "duplicate cert for `{func_name}` node {node_id}"),
+            Self::UnsafeDivision { func_name, node_id } => write!(f, "`{func_name}` node {node_id} unsafe division"),
+            Self::UnsoundInterval { func_name, node_id, claimed_min, claimed_max, derived_min, derived_max } => {
+                write!(f, "`{func_name}` node {node_id} unsound: claimed [{claimed_min}, {claimed_max}], derived ({derived_min:?}, {derived_max:?})")
             }
-            Self::NodeOutOfBounds {
-                func_name,
-                node_id,
-                node_count,
-            } => write!(
-                f,
-                "range certificate node {node_id} out of bounds for `{func_name}` (len {node_count})"
-            ),
-            Self::InvertedInterval {
-                func_name,
-                node_id,
-                min,
-                max,
-            } => write!(
-                f,
-                "range certificate for `{func_name}` node {node_id} has inverted interval [{min}, {max}]"
-            ),
-            Self::ExceedsI64Range {
-                func_name,
-                node_id,
-                min,
-                max,
-            } => write!(
-                f,
-                "range certificate for `{func_name}` node {node_id} interval [{min}, {max}] exceeds i64 bounds"
-            ),
-            Self::UnsupportedOpcode {
-                func_name,
-                node_id,
-                opcode,
-            } => write!(
-                f,
-                "range certificate for `{func_name}` node {node_id} targets non-arithmetic opcode 0x{opcode:02x}"
-            ),
-            Self::CertHashMismatch { func_name, node_id } => write!(
-                f,
-                "range certificate hash mismatch (tamper detected) for `{func_name}` node {node_id}"
-            ),
-            Self::ProofCertIdMismatch {
-                func_name,
-                node_id,
-                expected,
-                actual,
-            } => write!(
-                f,
-                "range certificate ID mismatch for `{func_name}` node {node_id}: expected `{expected}`, got `{actual}`"
-            ),
-            Self::DuplicateCertificate { func_name, node_id } => write!(
-                f,
-                "duplicate range certificate for `{func_name}` node {node_id}"
-            ),
-            Self::UnsafeDivision { func_name, node_id } => write!(
-                f,
-                "range certificate for `{func_name}` node {node_id} cannot rule out division by zero or i64::MIN / -1"
-            ),
-            Self::UnsoundInterval {
-                func_name,
-                node_id,
-                claimed_min,
-                claimed_max,
-                derived_min,
-                derived_max,
-            } => write!(
-                f,
-                "unsound range certificate for `{func_name}` node {node_id}: claimed [{claimed_min}, {claimed_max}], derived ({derived_min:?}, {derived_max:?})"
-            ),
         }
     }
 }
 
 impl std::error::Error for RangeCertError {}
 
-/// Potentially half-bounded `i128` interval (`None` = unbounded on that side).
+/// Packed-Octagon (`±x ± y <= c`) Difference-Bound Matrix (DBM) over exact lossless `i128`.
+///
+/// For `k` SSA variables `v_0..v_{k-1}`, stores `2k` signed forms (`2i` = `+v_i`, `2i+1` = `-v_i`)
+/// in a flat row-major matrix where `dbm[p * dim + q] = Some(c)` encodes `x_q - x_p <= c` with
+/// coherence `M[p][q] == M[q^1][p^1]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OctagonZone {
+    vars: Vec<u32>,
+    index: BTreeMap<u32, usize>,
+    dim: usize,
+    dbm: Vec<Option<i128>>,
+    unsat: bool,
+    fuel_used: usize,
+}
+
+impl OctagonZone {
+    /// Creates an unconstrained packed-octagon zone over deduplicated, sorted `vars`.
+    #[must_use]
+    pub fn new(vars: &[u32]) -> Self {
+        let mut unique = vars.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        let index = unique.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+        let dim = unique.len() * 2;
+        let mut dbm = vec![None; dim * dim];
+        for i in 0..dim {
+            dbm[i * dim + i] = Some(0);
+        }
+        Self { vars: unique, index, dim, dbm, unsat: false, fuel_used: 0 }
+    }
+    #[must_use] pub fn var_count(&self) -> usize { self.vars.len() }
+    #[must_use] pub const fn is_unsat(&self) -> bool { self.unsat }
+    #[must_use] pub const fn fuel_used(&self) -> usize { self.fuel_used }
+    #[inline] fn cell(&self, p: usize, q: usize) -> Option<i128> { self.dbm[p * self.dim + q] }
+    #[inline]
+    fn tighten(&mut self, p: usize, q: usize, c: i128) {
+        let slot = &mut self.dbm[p * self.dim + q];
+        if slot.is_none_or(|cur| c < cur) {
+            *slot = Some(c);
+        }
+    }
+    #[inline]
+    fn add_coherent(&mut self, p: usize, q: usize, c: i128) {
+        self.tighten(p, q, c);
+        self.tighten(q ^ 1, p ^ 1, c);
+    }
+
+    /// Adds unary interval bounds `lo <= var <= hi` (`±2 * var <= c`).
+    pub fn add_interval(&mut self, var: u32, lo: Option<i128>, hi: Option<i128>) {
+        let Some(&idx) = self.index.get(&var) else { return };
+        let (pos, neg) = (2 * idx, 2 * idx + 1);
+        if let Some(u) = hi && let Some(c) = u.checked_mul(2) {
+            self.tighten(neg, pos, c);
+        }
+        if let Some(l) = lo && let Some(c) = l.checked_neg().and_then(|v| v.checked_mul(2)) {
+            self.tighten(pos, neg, c);
+        }
+    }
+
+    /// Adds difference constraint `lhs - rhs <= c`.
+    pub fn add_diff_le(&mut self, lhs: u32, rhs: u32, c: i128) {
+        if let (Some(&li), Some(&ri)) = (self.index.get(&lhs), self.index.get(&rhs)) {
+            self.add_coherent(2 * ri, 2 * li, c);
+        }
+    }
+
+    /// Adds sum constraint `lhs + rhs <= c`.
+    pub fn add_sum_le(&mut self, lhs: u32, rhs: u32, c: i128) {
+        if let (Some(&li), Some(&ri)) = (self.index.get(&lhs), self.index.get(&rhs)) {
+            self.add_coherent(2 * li + 1, 2 * ri, c);
+        }
+    }
+
+    /// Adds negated sum constraint `-lhs - rhs <= c` (i.e. `lhs + rhs >= -c`).
+    pub fn add_neg_sum_le(&mut self, lhs: u32, rhs: u32, c: i128) {
+        if let (Some(&li), Some(&ri)) = (self.index.get(&lhs), self.index.get(&rhs)) {
+            self.add_coherent(2 * li, 2 * ri + 1, c);
+        }
+    }
+
+    /// Encodes signed comparison `lhs <pred> rhs` into exact integer octagon constraints.
+    pub fn add_cmp(&mut self, lhs: u32, rhs: u32, pred: CmpPred) {
+        match pred {
+            CmpPred::Eq => {
+                self.add_diff_le(lhs, rhs, 0);
+                self.add_diff_le(rhs, lhs, 0);
+            }
+            CmpPred::LtS => self.add_diff_le(lhs, rhs, -1),
+            CmpPred::LeS => self.add_diff_le(lhs, rhs, 0),
+            CmpPred::GtS => self.add_diff_le(rhs, lhs, -1),
+            CmpPred::GeS => self.add_diff_le(rhs, lhs, 0),
+            CmpPred::Ne | CmpPred::LtU | CmpPred::LeU | CmpPred::GtU | CmpPred::GeU => {}
+        }
+    }
+
+    /// Runs exact lossless `i128` Floyd-Warshall + Miné strong integer closure under `fuel_cap`.
+    /// Returns `true` if full closure completed within `fuel_cap`, or `false` if fuel-capped.
+    pub fn close(&mut self, fuel_cap: usize) -> bool {
+        let n = self.dim;
+        for k in 0..n {
+            for i in 0..n {
+                let Some(d_ik) = self.cell(i, k) else { continue };
+                for j in 0..n {
+                    if self.fuel_used >= fuel_cap { return false; }
+                    self.fuel_used += 1;
+                    if let Some(d_kj) = self.cell(k, j) && let Some(cand) = d_ik.checked_add(d_kj) {
+                        self.tighten(i, j, cand);
+                    }
+                }
+            }
+        }
+        for i in 0..self.vars.len() {
+            let (p, q) = (2 * i, 2 * i + 1);
+            for (r, c_idx) in [(q, p), (p, q)] {
+                if let Some(c) = self.cell(r, c_idx) && let Some(t) = c.div_euclid(2).checked_mul(2) {
+                    self.tighten(r, c_idx, t);
+                }
+            }
+        }
+        for p in 0..n {
+            let Some(a) = self.cell(p, p ^ 1) else { continue };
+            let half_a = a.div_euclid(2);
+            for q in 0..n {
+                if self.fuel_used >= fuel_cap { return false; }
+                self.fuel_used += 1;
+                if let Some(b) = self.cell(q ^ 1, q) && let Some(cand) = half_a.checked_add(b.div_euclid(2)) {
+                    self.tighten(p, q, cand);
+                }
+            }
+        }
+        self.unsat = (0..n).any(|i| self.cell(i, i).is_some_and(|v| v < 0));
+        true
+    }
+    #[must_use]
+    pub fn query_interval(&self, var: u32) -> (Option<i128>, Option<i128>) {
+        let Some(&idx) = self.index.get(&var) else { return (None, None) };
+        let (pos, neg) = (2 * idx, 2 * idx + 1);
+        (self.cell(pos, neg).and_then(|c| c.div_euclid(2).checked_neg()), self.cell(neg, pos).map(|c| c.div_euclid(2)))
+    }
+    #[must_use]
+    pub fn query_diff(&self, lhs: u32, rhs: u32) -> (Option<i128>, Option<i128>) {
+        let (Some(&li), Some(&ri)) = (self.index.get(&lhs), self.index.get(&rhs)) else { return (None, None) };
+        (self.cell(2 * li, 2 * ri).and_then(i128::checked_neg), self.cell(2 * ri, 2 * li))
+    }
+    #[must_use]
+    pub fn query_sum(&self, lhs: u32, rhs: u32) -> (Option<i128>, Option<i128>) {
+        let (Some(&li), Some(&ri)) = (self.index.get(&lhs), self.index.get(&rhs)) else { return (None, None) };
+        (self.cell(2 * li, 2 * ri + 1).and_then(i128::checked_neg), self.cell(2 * li + 1, 2 * ri))
+    }
+}
+
+/// On-demand local CEGAR packed-octagon (`±x ± y <= c`) refinement for a relational `ISub` or
+/// `IAdd` check when scalar intervals alone cannot discharge the bound (e.g., `i < n => n - i >= 1`,
+/// `x <= y => y - x >= 0`). Returns `None` if `op` is unsupported or the system is unsatisfiable.
+#[must_use]
+pub fn lift_cegar_octagon_refinement(
+    lhs: u32,
+    rhs: u32,
+    op: OpCode,
+    scalar_bounds: &[(u32, Option<i128>, Option<i128>)],
+    relations: &[(u32, u32, CmpPred)],
+    fuel_cap: usize,
+) -> Option<(Option<i128>, Option<i128>)> {
+    if !matches!(op, OpCode::ISub | OpCode::IAdd) { return None; }
+    let mut active = BTreeSet::from([lhs, rhs]);
+    loop {
+        let before = active.len();
+        for &(u, v, _) in relations {
+            if active.len() >= MAX_OCTAGON_VARS { break; }
+            if active.contains(&u) {
+                active.insert(v);
+            } else if active.contains(&v) {
+                active.insert(u);
+            }
+        }
+        if active.len() == before || active.len() >= MAX_OCTAGON_VARS { break; }
+    }
+    let vars: Vec<u32> = active.iter().copied().collect();
+    let mut zone = OctagonZone::new(&vars);
+    for &(v, lo, hi) in scalar_bounds {
+        if active.contains(&v) {
+            zone.add_interval(v, lo, hi);
+        }
+    }
+    for &(u, v, pred) in relations {
+        if active.contains(&u) && active.contains(&v) {
+            zone.add_cmp(u, v, pred);
+        }
+    }
+    let _ = zone.close(fuel_cap);
+    if zone.is_unsat() { return None; }
+    Some(if op == OpCode::ISub { zone.query_diff(lhs, rhs) } else { zone.query_sum(lhs, rhs) })
+}
+
+/// Potentially half-bounded `i128` interval delegating closed arithmetic/joins to [`ClosedInterval`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct IntervalBounds {
     lo: Option<i128>,
@@ -236,123 +304,95 @@ struct IntervalBounds {
 impl IntervalBounds {
     const UNBOUNDED: Self = Self { lo: None, hi: None };
 
+    #[must_use] const fn closed(lo: i128, hi: i128) -> Self { Self { lo: Some(lo), hi: Some(hi) } }
+    #[must_use] const fn singleton(val: i128) -> Self { Self::closed(val, val) }
     #[must_use]
-    const fn closed(lo: i128, hi: i128) -> Self {
-        Self {
-            lo: Some(lo),
-            hi: Some(hi),
+    const fn to_closed_interval(self) -> ClosedInterval {
+        match (self.lo, self.hi) {
+            (Some(lo), Some(hi)) => ClosedInterval::range(lo, hi),
+            _ => ClosedInterval::Top,
         }
     }
-
-    #[must_use]
-    const fn singleton(val: i128) -> Self {
-        Self::closed(val, val)
-    }
-
     #[must_use]
     const fn as_closed(self) -> Option<(i128, i128)> {
-        match (self.lo, self.hi) {
-            (Some(lo), Some(hi)) if lo <= hi => Some((lo, hi)),
-            _ => None,
+        match self.to_closed_interval() {
+            ClosedInterval::Range(lo, hi) => Some((lo, hi)),
+            ClosedInterval::Bottom | ClosedInterval::Top => None,
         }
     }
-
-    #[must_use]
-    const fn is_empty(self) -> bool {
-        match (self.lo, self.hi) {
-            (Some(lo), Some(hi)) => lo > hi,
-            _ => false,
-        }
-    }
-
-    /// Interval hull (least upper bound in the abstract lattice).
+    #[must_use] const fn is_empty(self) -> bool { matches!(self.to_closed_interval(), ClosedInterval::Bottom) }
     #[must_use]
     fn join(self, other: Self) -> Self {
-        let lo = match (self.lo, other.lo) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            _ => None,
-        };
-        let hi = match (self.hi, other.hi) {
-            (Some(a), Some(b)) => Some(a.max(b)),
-            _ => None,
-        };
-        Self { lo, hi }
+        if let (a @ ClosedInterval::Range(..), b @ ClosedInterval::Range(..)) =
+            (self.to_closed_interval(), other.to_closed_interval())
+            && let ClosedInterval::Range(lo, hi) = a.join(&b)
+        {
+            return Self::closed(lo, hi);
+        }
+        Self {
+            lo: self.lo.zip(other.lo).map(|(a, b)| a.min(b)),
+            hi: self.hi.zip(other.hi).map(|(a, b)| a.max(b)),
+        }
     }
-
-    /// Interval intersection (meet / refinement from branch guards).
     #[must_use]
     fn meet(self, other: Self) -> Self {
-        let lo = match (self.lo, other.lo) {
-            (Some(a), Some(b)) => Some(a.max(b)),
-            (Some(a), None) | (None, Some(a)) => Some(a),
-            (None, None) => None,
-        };
-        let hi = match (self.hi, other.hi) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) | (None, Some(a)) => Some(a),
-            (None, None) => None,
-        };
-        Self { lo, hi }
+        Self {
+            lo: match (self.lo, other.lo) { (Some(a), Some(b)) => Some(a.max(b)), (a, b) => a.or(b) },
+            hi: match (self.hi, other.hi) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) },
+        }
     }
 }
 
-/// Abstract environment mapping `node_id -> IntervalBounds` at a program point.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct IntervalEnv {
     bounds: BTreeMap<u32, IntervalBounds>,
+    relations: Vec<(u32, u32, CmpPred)>,
     unreachable: bool,
 }
 
 impl IntervalEnv {
     #[must_use]
-    fn get(&self, node_id: u32) -> IntervalBounds {
-        self.bounds
-            .get(&node_id)
-            .copied()
-            .unwrap_or(IntervalBounds::UNBOUNDED)
+    fn get(&self, id: u32) -> IntervalBounds {
+        self.bounds.get(&id).copied().unwrap_or(IntervalBounds::UNBOUNDED)
     }
-
-    fn set(&mut self, node_id: u32, b: IntervalBounds) {
-        if b == IntervalBounds::UNBOUNDED {
-            self.bounds.remove(&node_id);
-        } else {
-            self.bounds.insert(node_id, b);
-        }
+    fn set(&mut self, id: u32, b: IntervalBounds) {
+        if b == IntervalBounds::UNBOUNDED { self.bounds.remove(&id); } else { self.bounds.insert(id, b); }
     }
-
-    fn refine(&mut self, node_id: u32, constraint: IntervalBounds) {
-        let merged = self.get(node_id).meet(constraint);
+    fn refine(&mut self, id: u32, constraint: IntervalBounds) {
+        let merged = self.get(id).meet(constraint);
         if merged.is_empty() {
             self.unreachable = true;
         }
-        self.set(node_id, merged);
+        self.set(id, merged);
     }
-
-    /// Sound point-wise join across multiple incoming predecessor environments.
+    fn add_relation(&mut self, lhs: u32, rhs: u32, pred: CmpPred) {
+        let rel = (lhs, rhs, pred);
+        if !self.relations.contains(&rel) {
+            self.relations.push(rel);
+        }
+    }
+    #[must_use]
+    fn has_relation_for(&self, a: u32, b: u32) -> bool {
+        self.relations.iter().any(|&(l, r, _)| l == a || r == a || l == b || r == b)
+    }
     #[must_use]
     fn join_all(envs: &[Self]) -> Self {
         let reachable: Vec<&Self> = envs.iter().filter(|e| !e.unreachable).collect();
         let Some((&first, rest)) = reachable.split_first() else {
-            return Self {
-                bounds: BTreeMap::new(),
-                unreachable: !envs.is_empty(),
-            };
+            return Self { unreachable: !envs.is_empty(), ..Self::default() };
         };
-
         let mut out = first.clone();
         for other in rest {
             let keys: Vec<u32> = out.bounds.keys().copied().collect();
             for key in keys {
-                let lhs = out.get(key);
-                let rhs = other.get(key);
-                out.set(key, lhs.join(rhs));
+                out.set(key, out.get(key).join(other.get(key)));
             }
+            out.relations.retain(|rel| other.relations.contains(rel));
         }
         out
     }
 }
 
-/// Independently derived arithmetic safety verdict for a single IR node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ProvenArith {
     min: i128,
@@ -360,186 +400,75 @@ struct ProvenArith {
 }
 
 /// Derives all sound `VerifiedRange` `i128` interval certificates for `module`.
-///
-/// Runs deterministic, fail-closed closed-interval propagation over every
-/// [`UpqFunctionArena`] in `module`, issuing a [`VerifiedRange`] only for
-/// `IAdd`, `ISub`, `IMul`, and `IDivS` nodes whose proven closed interval
-/// fits within `[i64::MIN, i64::MAX]` (and for `IDivS`, excludes division by
-/// zero and `i64::MIN / -1`).
 #[must_use]
 pub fn derive_verified_ranges(module: &UpqModule) -> RangeCertBundle {
     let mut ranges = Vec::new();
-
     for arena in &module.functions {
         let func_name = resolve_func_name(module, arena);
-        let derived = analyze_function_ranges(arena);
-
-        for (node_id, proven) in derived {
-            let Some(node) = arena.node(NodeId(node_id)) else {
-                continue;
-            };
-            let cert_hash = compute_range_cert_hash(
-                &module.name,
-                &func_name,
-                arena.fn_def_id,
-                node_id,
-                *node,
-                proven.min,
-                proven.max,
-            );
-            let proof_cert_id = format_proof_cert_id(&cert_hash);
+        for (node_id, p) in analyze_function_ranges(arena) {
+            let Some(&node) = arena.node(NodeId(node_id)) else { continue };
+            let cert_hash = compute_range_cert_hash(&module.name, &func_name, arena.fn_def_id, node_id, node, p.min, p.max);
             ranges.push(VerifiedRange {
                 func_name: func_name.clone(),
                 node_id,
-                min: proven.min,
-                max: proven.max,
+                min: p.min,
+                max: p.max,
+                proof_cert_id: format_proof_cert_id(&cert_hash),
                 cert_hash,
-                proof_cert_id,
             });
         }
     }
-
-    RangeCertBundle {
-        module_name: module.name.clone(),
-        ranges,
-    }
+    RangeCertBundle { module_name: module.name.clone(), ranges }
 }
 
 /// Independent soundness and integrity checker for a [`RangeCertBundle`] against `module`.
-///
-/// Re-validates every [`VerifiedRange`] in `bundle`:
-/// - no duplicate `(func_name, node_id)` entries,
-/// - `min <= max` and `[min, max] ⊆ [i64::MIN, i64::MAX]`,
-/// - valid function and `node_id` targeting `IAdd`, `ISub`, `IMul`, or `IDivS`,
-/// - constant-time match of recomputed `cert_hash` and `proof_cert_id`,
-/// - independent closed-interval re-derivation confirming `[derived_min, derived_max] ⊆ [min, max]`
-///   and division safety for `IDivS`.
-///
-/// Returns the verified certificate count on success.
-pub fn verify_range_bundle_soundness(
-    module: &UpqModule,
-    bundle: &RangeCertBundle,
-) -> Result<usize, RangeCertError> {
+pub fn verify_range_bundle_soundness(module: &UpqModule, bundle: &RangeCertBundle) -> Result<usize, RangeCertError> {
     let mut seen: BTreeSet<(&str, u32)> = BTreeSet::new();
-    let mut derived_cache: BTreeMap<u64, BTreeMap<u32, ProvenArith>> = BTreeMap::new();
+    let mut cache: BTreeMap<u64, BTreeMap<u32, ProvenArith>> = BTreeMap::new();
 
     for cert in &bundle.ranges {
-        if !seen.insert((cert.func_name.as_str(), cert.node_id)) {
-            return Err(RangeCertError::DuplicateCertificate {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-            });
-        }
-
-        if cert.min > cert.max {
-            return Err(RangeCertError::InvertedInterval {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-                min: cert.min,
-                max: cert.max,
-            });
-        }
-
-        if cert.min < I64_MIN_I128 || cert.max > I64_MAX_I128 {
-            return Err(RangeCertError::ExceedsI64Range {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-                min: cert.min,
-                max: cert.max,
-            });
-        }
-
-        let Some(arena) = find_arena_by_name(module, &cert.func_name) else {
-            return Err(RangeCertError::UnknownFunction {
-                func_name: cert.func_name.clone(),
-            });
+        let (fn_name, nid) = (&cert.func_name, cert.node_id);
+        if !seen.insert((fn_name.as_str(), nid)) { return Err(RangeCertError::DuplicateCertificate { func_name: fn_name.clone(), node_id: nid }); }
+        if cert.min > cert.max { return Err(RangeCertError::InvertedInterval { func_name: fn_name.clone(), node_id: nid, min: cert.min, max: cert.max }); }
+        if !fits_i64(cert.min, cert.max) { return Err(RangeCertError::ExceedsI64Range { func_name: fn_name.clone(), node_id: nid, min: cert.min, max: cert.max }); }
+        let Some(arena) = find_arena_by_name(module, fn_name) else {
+            return Err(RangeCertError::UnknownFunction { func_name: fn_name.clone() });
+        };
+        let Some(&node) = arena.node(NodeId(nid)) else {
+            return Err(RangeCertError::NodeOutOfBounds { func_name: fn_name.clone(), node_id: nid, node_count: arena.nodes.len() });
+        };
+        let Some(op) = node.opcode().filter(|&op| is_certifiable_arith(op)) else {
+            return Err(RangeCertError::UnsupportedOpcode { func_name: fn_name.clone(), node_id: nid, opcode: node.op });
         };
 
-        let Some(node) = arena.node(NodeId(cert.node_id)) else {
-            return Err(RangeCertError::NodeOutOfBounds {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-                node_count: arena.nodes.len(),
-            });
-        };
-
-        let Some(op) = node.opcode() else {
-            return Err(RangeCertError::UnsupportedOpcode {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-                opcode: node.op,
-            });
-        };
-
-        if !is_certifiable_arith(op) {
-            return Err(RangeCertError::UnsupportedOpcode {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-                opcode: node.op,
-            });
-        }
-
-        let expected_hash = compute_range_cert_hash(
-            &module.name,
-            &cert.func_name,
-            arena.fn_def_id,
-            cert.node_id,
-            *node,
-            cert.min,
-            cert.max,
-        );
-        if !ct_eq_digest(&cert.cert_hash, &expected_hash) {
-            return Err(RangeCertError::CertHashMismatch {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-            });
-        }
-
+        let expected_hash = compute_range_cert_hash(&module.name, fn_name, arena.fn_def_id, nid, node, cert.min, cert.max);
+        if !ct_eq_digest(&cert.cert_hash, &expected_hash) { return Err(RangeCertError::CertHashMismatch { func_name: fn_name.clone(), node_id: nid }); }
         let expected_id = format_proof_cert_id(&expected_hash);
         if cert.proof_cert_id != expected_id {
             return Err(RangeCertError::ProofCertIdMismatch {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-                expected: expected_id,
-                actual: cert.proof_cert_id.clone(),
+                func_name: fn_name.clone(), node_id: nid, expected: expected_id, actual: cert.proof_cert_id.clone(),
             });
         }
 
-        let fn_derived = derived_cache
-            .entry(arena.fn_def_id)
-            .or_insert_with(|| analyze_function_ranges(arena));
-
-        let Some(proven) = fn_derived.get(&cert.node_id) else {
-            if op == OpCode::IDivS {
-                return Err(RangeCertError::UnsafeDivision {
-                    func_name: cert.func_name.clone(),
-                    node_id: cert.node_id,
-                });
-            }
-            return Err(RangeCertError::UnsoundInterval {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-                claimed_min: cert.min,
-                claimed_max: cert.max,
-                derived_min: None,
-                derived_max: None,
+        let fn_derived = cache.entry(arena.fn_def_id).or_insert_with(|| analyze_function_ranges(arena));
+        let Some(proven) = fn_derived.get(&nid) else {
+            return Err(if op == OpCode::IDivS {
+                RangeCertError::UnsafeDivision { func_name: fn_name.clone(), node_id: nid }
+            } else {
+                RangeCertError::UnsoundInterval {
+                    func_name: fn_name.clone(), node_id: nid,
+                    claimed_min: cert.min, claimed_max: cert.max, derived_min: None, derived_max: None,
+                }
             });
         };
-
-        // Sound containment: every runtime value in [proven.min, proven.max]
-        // must lie inside the certified [cert.min, cert.max].
         if cert.min > proven.min || proven.max > cert.max {
             return Err(RangeCertError::UnsoundInterval {
-                func_name: cert.func_name.clone(),
-                node_id: cert.node_id,
-                claimed_min: cert.min,
-                claimed_max: cert.max,
-                derived_min: Some(proven.min),
-                derived_max: Some(proven.max),
+                func_name: fn_name.clone(), node_id: nid,
+                claimed_min: cert.min, claimed_max: cert.max,
+                derived_min: Some(proven.min), derived_max: Some(proven.max),
             });
         }
     }
-
     Ok(bundle.ranges.len())
 }
 
@@ -554,8 +483,6 @@ pub fn compute_range_cert_hash(
     min: i128,
     max: i128,
 ) -> [u8; 32] {
-    let fn_def_bytes = fn_def_id.to_le_bytes();
-    let node_id_bytes = node_id.to_le_bytes();
     let mut node_bytes = [0u8; 16];
     node_bytes[0] = node.op;
     node_bytes[1] = node.meta;
@@ -563,20 +490,17 @@ pub fn compute_range_cert_hash(
     node_bytes[4..8].copy_from_slice(&node.a.to_le_bytes());
     node_bytes[8..12].copy_from_slice(&node.b.to_le_bytes());
     node_bytes[12..16].copy_from_slice(&node.c.to_le_bytes());
-    let min_bytes = min.to_le_bytes();
-    let max_bytes = max.to_le_bytes();
-
     domain_hash_fields(
         HashDomain::Gfc3V1,
         &[
             RANGE_CERT_SUBDOMAIN,
             module_name.as_bytes(),
             func_name.as_bytes(),
-            &fn_def_bytes,
-            &node_id_bytes,
+            &fn_def_id.to_le_bytes(),
+            &node_id.to_le_bytes(),
             &node_bytes,
-            &min_bytes,
-            &max_bytes,
+            &min.to_le_bytes(),
+            &max.to_le_bytes(),
         ],
     )
 }
@@ -584,7 +508,7 @@ pub fn compute_range_cert_hash(
 /// Formats `"GFC3-RNG-<32 lowercase hex chars>"` from the first 16 bytes of `cert_hash`.
 #[must_use]
 pub fn format_proof_cert_id(cert_hash: &[u8; 32]) -> String {
-    let mut out = String::with_capacity(9 + 32);
+    let mut out = String::with_capacity(41);
     out.push_str("GFC3-RNG-");
     for byte in &cert_hash[..16] {
         let _ = write!(&mut out, "{byte:02x}");
@@ -594,10 +518,7 @@ pub fn format_proof_cert_id(cert_hash: &[u8; 32]) -> String {
 
 #[must_use]
 const fn is_certifiable_arith(op: OpCode) -> bool {
-    matches!(
-        op,
-        OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS
-    )
+    matches!(op, OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS)
 }
 
 #[must_use]
@@ -607,136 +528,68 @@ const fn fits_i64(lo: i128, hi: i128) -> bool {
 
 #[must_use]
 fn resolve_func_name(module: &UpqModule, arena: &UpqFunctionArena) -> String {
-    if let Some(sig) = module.find_sig_by_id(arena.fn_def_id) {
-        sig.name.clone()
-    } else {
-        format!("fn_{}", arena.fn_def_id)
-    }
+    module.find_sig_by_id(arena.fn_def_id).map_or_else(|| format!("fn_{}", arena.fn_def_id), |s| s.name.clone())
 }
 
 #[must_use]
 fn find_arena_by_name<'a>(module: &'a UpqModule, func_name: &str) -> Option<&'a UpqFunctionArena> {
-    if let Some(arena) = module.find_fn_by_name(func_name) {
-        return Some(arena);
-    }
-    module
-        .functions
-        .iter()
-        .find(|arena| resolve_func_name(module, arena) == func_name)
+    module.find_fn_by_name(func_name).or_else(|| module.functions.iter().find(|a| resolve_func_name(module, a) == func_name))
 }
 
-/// Runs deterministic `i128` closed-interval propagation over a single [`UpqFunctionArena`]
-/// and returns all provably safe arithmetic nodes (`IAdd`, `ISub`, `IMul`, `IDivS`).
 #[must_use]
 fn analyze_function_ranges(arena: &UpqFunctionArena) -> BTreeMap<u32, ProvenArith> {
     if arena.block_spans.is_empty() {
-        return analyze_linear_arena(arena);
+        let (mut env, mut proven) = (IntervalEnv::default(), BTreeMap::new());
+        for (idx, &node) in arena.nodes.iter().enumerate() {
+            eval_node(arena, idx as u32, node, false, &mut env, &mut proven);
+            if env.unreachable { break; }
+        }
+        return proven;
     }
 
-    let block_count = arena.block_spans.len();
-    let mut block_exit_envs: Vec<Option<IntervalEnv>> = vec![None; block_count];
-    // Incoming edge environments keyed by target block index.
-    let mut incoming_edge_envs: Vec<Vec<IntervalEnv>> = vec![Vec::new(); block_count];
-    let mut proven: BTreeMap<u32, ProvenArith> = BTreeMap::new();
+    let n_blks = arena.block_spans.len();
+    let mut exit_envs: Vec<Option<IntervalEnv>> = vec![None; n_blks];
+    let mut incoming: Vec<Vec<IntervalEnv>> = vec![Vec::new(); n_blks];
+    let mut proven = BTreeMap::new();
 
-    for blk_idx in 0..block_count {
-        let Some(span) = arena.block(BlockId(blk_idx as u32)) else {
-            continue;
-        };
-
-        let has_back_edge = block_has_back_edge(arena, blk_idx, span.pred_start, span.pred_len);
-        let is_loop_header = span.loop_depth() > 0 || has_back_edge;
+    for blk_idx in 0..n_blks {
+        let Some(span) = arena.block(BlockId(blk_idx as u32)) else { continue };
+        let has_back = arena.ext_slice(span.pred_start, span.pred_len).is_some_and(|ps| ps.iter().any(|&p| (p as usize) >= blk_idx));
+        let is_loop_hdr = span.loop_depth() > 0 || has_back;
 
         let mut env = if blk_idx == 0 {
             IntervalEnv::default()
-        } else if !incoming_edge_envs[blk_idx].is_empty() {
-            IntervalEnv::join_all(&incoming_edge_envs[blk_idx])
+        } else if !incoming[blk_idx].is_empty() {
+            IntervalEnv::join_all(&incoming[blk_idx])
         } else {
-            // Fallback to explicit predecessor exit envs if edges weren't populated via terminators.
-            let mut pred_envs = Vec::new();
-            if let Some(preds) = arena.ext_slice(span.pred_start, span.pred_len) {
-                for &pred_raw in preds {
-                    let p_idx = pred_raw as usize;
-                    if p_idx < blk_idx
-                        && let Some(p_env) = &block_exit_envs[p_idx]
-                    {
-                        pred_envs.push(p_env.clone());
-                    }
-                }
-            }
-            if pred_envs.is_empty() {
-                // Unreachable block (not entry and no forward predecessors).
-                IntervalEnv {
-                    bounds: BTreeMap::new(),
-                    unreachable: true,
-                }
+            let preds: Vec<IntervalEnv> = arena
+                .ext_slice(span.pred_start, span.pred_len)
+                .into_iter()
+                .flatten()
+                .filter_map(|&p| ((p as usize) < blk_idx).then(|| exit_envs[p as usize].clone()).flatten())
+                .collect();
+            if preds.is_empty() {
+                IntervalEnv { unreachable: true, ..IntervalEnv::default() }
             } else {
-                IntervalEnv::join_all(&pred_envs)
+                IntervalEnv::join_all(&preds)
             }
         };
 
         if env.unreachable {
-            block_exit_envs[blk_idx] = Some(env);
+            exit_envs[blk_idx] = Some(env);
             continue;
         }
-
         let start = span.node_start as usize;
-        let Some(end) = start.checked_add(span.node_len as usize) else {
-            continue;
-        };
-        let clamped_end = end.min(arena.nodes.len());
-        let Some(block_nodes) = arena.nodes.get(start..clamped_end) else {
-            continue;
-        };
-
-        for (offset, &node) in block_nodes.iter().enumerate() {
-            let node_id = (start + offset) as u32;
-            eval_node(arena, node_id, node, is_loop_header, &mut env, &mut proven);
-            if env.unreachable {
-                break;
-            }
+        let Some(end) = start.checked_add(span.node_len as usize).map(|e| e.min(arena.nodes.len())) else { continue };
+        let Some(nodes) = arena.nodes.get(start..end) else { continue };
+        for (off, &node) in nodes.iter().enumerate() {
+            eval_node(arena, (start + off) as u32, node, is_loop_hdr, &mut env, &mut proven);
+            if env.unreachable { break; }
         }
-
-        // Propagate exit environment along outgoing CFG edges with branch-guard refinements.
-        propagate_block_exit(
-            arena,
-            blk_idx,
-            start,
-            clamped_end,
-            &env,
-            &mut incoming_edge_envs,
-        );
-        block_exit_envs[blk_idx] = Some(env);
-    }
-
-    proven
-}
-
-/// Fallback linear-order analysis for arenas without `block_spans`.
-#[must_use]
-fn analyze_linear_arena(arena: &UpqFunctionArena) -> BTreeMap<u32, ProvenArith> {
-    let mut env = IntervalEnv::default();
-    let mut proven = BTreeMap::new();
-    for (idx, &node) in arena.nodes.iter().enumerate() {
-        eval_node(arena, idx as u32, node, false, &mut env, &mut proven);
-        if env.unreachable {
-            break;
-        }
+        propagate_block_exit(arena, blk_idx, start, end, &env, &mut incoming);
+        exit_envs[blk_idx] = Some(env);
     }
     proven
-}
-
-#[must_use]
-fn block_has_back_edge(
-    arena: &UpqFunctionArena,
-    blk_idx: usize,
-    pred_start: u32,
-    pred_len: u32,
-) -> bool {
-    let Some(preds) = arena.ext_slice(pred_start, pred_len) else {
-        return false;
-    };
-    preds.iter().any(|&p| (p as usize) >= blk_idx)
 }
 
 fn propagate_block_exit(
@@ -745,60 +598,47 @@ fn propagate_block_exit(
     start: usize,
     end: usize,
     exit_env: &IntervalEnv,
-    incoming_edge_envs: &mut [Vec<IntervalEnv>],
+    incoming: &mut [Vec<IntervalEnv>],
 ) {
-    if start >= end {
-        return;
-    }
+    if start >= end { return; }
     let term = arena.nodes[end - 1];
-    let Some(op) = term.opcode() else {
-        return;
-    };
-
-    match op {
-        OpCode::Branch => {
-            let cond_id = term.a;
-            let then_blk = term.b as usize;
-            let else_blk = term.c as usize;
-
-            if then_blk > blk_idx && then_blk < incoming_edge_envs.len() {
-                let mut then_env = exit_env.clone();
-                refine_env_from_cond(arena, cond_id, true, &mut then_env);
-                incoming_edge_envs[then_blk].push(then_env);
-            }
-            if else_blk > blk_idx && else_blk < incoming_edge_envs.len() {
-                let mut else_env = exit_env.clone();
-                refine_env_from_cond(arena, cond_id, false, &mut else_env);
-                incoming_edge_envs[else_blk].push(else_env);
+    match term.opcode() {
+        Some(OpCode::Branch) => {
+            for (target, truth) in [(term.b as usize, true), (term.c as usize, false)] {
+                if target > blk_idx && target < incoming.len() {
+                    let mut edge_env = exit_env.clone();
+                    refine_cond(arena, term.a, truth, &mut edge_env, 0);
+                    incoming[target].push(edge_env);
+                }
             }
         }
-        OpCode::Jump => {
+        Some(OpCode::Jump) => {
             let target = term.a as usize;
-            if target > blk_idx && target < incoming_edge_envs.len() {
-                incoming_edge_envs[target].push(exit_env.clone());
+            if target > blk_idx && target < incoming.len() {
+                incoming[target].push(exit_env.clone());
             }
         }
-        _ => {
+        Some(_) => {
             if let Some(span) = arena.block(BlockId(blk_idx as u32))
                 && let Some(succs) = arena.ext_slice(span.succ_start, span.succ_len)
             {
-                for &succ_raw in succs {
-                    let succ = succ_raw as usize;
-                    if succ > blk_idx && succ < incoming_edge_envs.len() {
-                        incoming_edge_envs[succ].push(exit_env.clone());
+                for &s in succs {
+                    let succ = s as usize;
+                    if succ > blk_idx && succ < incoming.len() {
+                        incoming[succ].push(exit_env.clone());
                     }
                 }
             }
         }
+        None => {}
     }
 }
 
-/// Evaluates a single SSA node in `env`, recording a [`ProvenArith`] entry when provably safe.
 fn eval_node(
     arena: &UpqFunctionArena,
     node_id: u32,
     node: UpqNode,
-    is_loop_header: bool,
+    is_loop_hdr: bool,
     env: &mut IntervalEnv,
     proven: &mut BTreeMap<u32, ProvenArith>,
 ) {
@@ -806,379 +646,181 @@ fn eval_node(
         env.set(node_id, IntervalBounds::UNBOUNDED);
         return;
     };
-
+    let enc = node.meta_decoded().operand_enc();
     match op {
         OpCode::ConstInt => {
-            let val = match node.meta_decoded().operand_enc() {
+            let val = match enc {
                 OperandEnc::Imm64 => node.imm64().map(|v| i128::from(v as i64)),
                 OperandEnc::Inline3 => Some(i128::from(node.a as i32)),
                 _ => None,
             };
-            if let Some(v) = val {
-                env.set(node_id, IntervalBounds::singleton(v));
-            } else {
-                env.set(node_id, IntervalBounds::UNBOUNDED);
-            }
+            env.set(node_id, val.map_or(IntervalBounds::UNBOUNDED, IntervalBounds::singleton));
         }
-        OpCode::ZeroInit => {
-            env.set(node_id, IntervalBounds::singleton(0));
-        }
+        OpCode::ZeroInit => env.set(node_id, IntervalBounds::singleton(0)),
         OpCode::ConstBool => {
-            let val = match node.meta_decoded().operand_enc() {
-                OperandEnc::Inline3 => Some(i128::from(u8::from(node.a != 0))),
-                OperandEnc::Imm64 => node.imm64().map(|v| i128::from(u8::from(v != 0))),
-                _ => None,
-            };
-            if let Some(v) = val {
-                env.set(node_id, IntervalBounds::singleton(v));
-            } else {
-                env.set(node_id, IntervalBounds::UNBOUNDED);
-            }
+            let val = const_bool_value(arena, node_id).map(|b| i128::from(u8::from(b)));
+            env.set(node_id, val.map_or(IntervalBounds::UNBOUNDED, IntervalBounds::singleton));
         }
-        OpCode::Param | OpCode::Call | OpCode::Load => {
-            let bounds = if arena.types.get(node_id as usize).copied() == Some(TY_I64) {
+        OpCode::Param | OpCode::Call | OpCode::Load => env.set(
+            node_id,
+            if arena.types.get(node_id as usize).copied() == Some(TY_I64) {
                 IntervalBounds::closed(I64_MIN_I128, I64_MAX_I128)
             } else {
                 IntervalBounds::UNBOUNDED
-            };
-            env.set(node_id, bounds);
-        }
+            },
+        ),
         OpCode::Assert | OpCode::Assume => {
-            if node.meta_decoded().operand_enc() == OperandEnc::Inline3 {
-                refine_env_from_cond(arena, node.a, true, env);
+            if enc == OperandEnc::Inline3 {
+                refine_cond(arena, node.a, true, env, 0);
             }
             env.set(node_id, IntervalBounds::UNBOUNDED);
         }
-        OpCode::IAdd => {
-            let result = eval_checked_iadd(env, node);
-            record_arith(node_id, result, env, proven);
+        OpCode::IAdd | OpCode::ISub => {
+            let res = eval_checked_add_sub(env, node, op);
+            record_arith(node_id, res, env, proven);
         }
-        OpCode::ISub => {
-            let result = eval_checked_isub(env, node);
-            record_arith(node_id, result, env, proven);
-        }
-        OpCode::IMul => {
-            let result = eval_checked_imul(env, node);
-            record_arith(node_id, result, env, proven);
-        }
-        OpCode::IDivS => {
-            let result = eval_checked_idivs(env, node);
-            record_arith(node_id, result, env, proven);
-        }
+        OpCode::IMul => record_arith(node_id, eval_closed_binop(env, node, ClosedInterval::mul), env, proven),
+        OpCode::IDivS => record_arith(node_id, eval_checked_idivs(env, node), env, proven),
         OpCode::INeg => {
-            let bounds = if node.meta_decoded().operand_enc() == OperandEnc::Inline3 {
-                env.get(node.a)
-                    .as_closed()
-                    .and_then(|(lo, hi)| {
-                        Some(IntervalBounds::closed(hi.checked_neg()?, lo.checked_neg()?))
-                    })
-                    .unwrap_or(IntervalBounds::UNBOUNDED)
-            } else {
-                IntervalBounds::UNBOUNDED
-            };
-            env.set(node_id, bounds);
+            let b = (enc == OperandEnc::Inline3)
+                .then(|| env.get(node.a).as_closed())
+                .flatten()
+                .and_then(|(lo, hi)| Some(IntervalBounds::closed(hi.checked_neg()?, lo.checked_neg()?)))
+                .unwrap_or(IntervalBounds::UNBOUNDED);
+            env.set(node_id, b);
         }
-        OpCode::BitAnd => {
-            let bounds = eval_bitand(env, node);
-            env.set(node_id, bounds);
-        }
-        OpCode::BitOr => {
-            let bounds = eval_bitor(env, node);
-            env.set(node_id, bounds);
-        }
-        OpCode::BitXor => {
-            let bounds = eval_bitxor(env, node);
-            env.set(node_id, bounds);
-        }
-        OpCode::ShrU => {
-            let bounds = eval_shru(env, node);
-            env.set(node_id, bounds);
-        }
-        OpCode::ShrS => {
-            let bounds = eval_shrs(env, node);
-            env.set(node_id, bounds);
-        }
-        OpCode::Shl => {
-            let bounds = eval_shl(env, node);
-            env.set(node_id, bounds);
-        }
-        OpCode::Select => {
-            let bounds = if node.meta_decoded().operand_enc() == OperandEnc::Inline3 {
-                env.get(node.b).join(env.get(node.c))
-            } else {
-                IntervalBounds::UNBOUNDED
-            };
-            env.set(node_id, bounds);
-        }
-        OpCode::Phi => {
-            // Fail-closed: loop-header or back-edge phis widen to UNBOUNDED.
-            let bounds = if is_loop_header
-                || node.meta_decoded().operand_enc() != OperandEnc::Inline3
-            {
-                IntervalBounds::UNBOUNDED
-            } else if node.a < node_id && node.b < node_id {
+        OpCode::BitAnd => env.set(node_id, eval_bitand(env, node)),
+        OpCode::BitOr => env.set(node_id, eval_bitor_xor(env, node, false)),
+        OpCode::BitXor => env.set(node_id, eval_bitor_xor(env, node, true)),
+        OpCode::ShrU | OpCode::ShrS | OpCode::Shl => env.set(node_id, eval_shift(env, node, op)),
+        OpCode::Select => env.set(
+            node_id,
+            if enc == OperandEnc::Inline3 { env.get(node.b).join(env.get(node.c)) } else { IntervalBounds::UNBOUNDED },
+        ),
+        OpCode::Phi => env.set(
+            node_id,
+            if !is_loop_hdr && enc == OperandEnc::Inline3 && node.a < node_id && node.b < node_id {
                 env.get(node.a).join(env.get(node.b))
             } else {
                 IntervalBounds::UNBOUNDED
-            };
-            env.set(node_id, bounds);
-        }
-        // Fail-closed: parameters, calls, loads, casts, and all other ops are unbounded.
-        _ => {
-            env.set(node_id, IntervalBounds::UNBOUNDED);
-        }
+            },
+        ),
+        _ => env.set(node_id, IntervalBounds::UNBOUNDED),
     }
 }
 
-fn record_arith(
-    node_id: u32,
-    result: Option<(i128, i128)>,
-    env: &mut IntervalEnv,
-    proven: &mut BTreeMap<u32, ProvenArith>,
-) {
-    if let Some((lo, hi)) = result {
-        if fits_i64(lo, hi) {
-            env.set(node_id, IntervalBounds::closed(lo, hi));
-            proven.insert(node_id, ProvenArith { min: lo, max: hi });
-        } else {
-            // Potential overflow: fail-closed, emit no certificate and widen downstream.
-            env.set(node_id, IntervalBounds::UNBOUNDED);
-        }
+fn record_arith(node_id: u32, result: Option<(i128, i128)>, env: &mut IntervalEnv, proven: &mut BTreeMap<u32, ProvenArith>) {
+    if let Some((lo, hi)) = result && fits_i64(lo, hi) {
+        env.set(node_id, IntervalBounds::closed(lo, hi));
+        proven.insert(node_id, ProvenArith { min: lo, max: hi });
     } else {
         env.set(node_id, IntervalBounds::UNBOUNDED);
     }
 }
 
 #[must_use]
-fn eval_checked_iadd(env: &IntervalEnv, node: UpqNode) -> Option<(i128, i128)> {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return None;
+fn eval_closed_binop(env: &IntervalEnv, node: UpqNode, op: fn(ClosedInterval, ClosedInterval) -> ClosedInterval) -> Option<(i128, i128)> {
+    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 { return None; }
+    match op(env.get(node.a).to_closed_interval(), env.get(node.b).to_closed_interval()) {
+        ClosedInterval::Range(lo, hi) => Some((lo, hi)),
+        ClosedInterval::Bottom | ClosedInterval::Top => None,
     }
-    let (a_lo, a_hi) = env.get(node.a).as_closed()?;
-    let (b_lo, b_hi) = env.get(node.b).as_closed()?;
-    let lo = a_lo.checked_add(b_lo)?;
-    let hi = a_hi.checked_add(b_hi)?;
-    Some((lo, hi))
 }
 
 #[must_use]
-fn eval_checked_isub(env: &IntervalEnv, node: UpqNode) -> Option<(i128, i128)> {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return None;
+fn eval_checked_add_sub(env: &mut IntervalEnv, node: UpqNode, op: OpCode) -> Option<(i128, i128)> {
+    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 { return None; }
+    let (a, b) = (env.get(node.a).to_closed_interval(), env.get(node.b).to_closed_interval());
+    let mut bounds = match if op == OpCode::IAdd { a.add(b) } else { a.sub(b) } {
+        ClosedInterval::Range(lo, hi) => IntervalBounds::closed(lo, hi),
+        ClosedInterval::Bottom => { env.unreachable = true; return None; }
+        ClosedInterval::Top => IntervalBounds::UNBOUNDED,
+    };
+    let needs_cegar = match bounds.as_closed() {
+        Some((lo, hi)) => !fits_i64(lo, hi) || ((lo..=hi).contains(&0) && lo < hi),
+        None => true,
+    };
+    if needs_cegar && env.has_relation_for(node.a, node.b) {
+        let table: Vec<(u32, Option<i128>, Option<i128>)> = env.bounds.iter().map(|(&id, ib)| (id, ib.lo, ib.hi)).collect();
+        match lift_cegar_octagon_refinement(node.a, node.b, op, &table, &env.relations, DEFAULT_OCTAGON_FUEL) {
+            Some((oct_lo, oct_hi)) => {
+                bounds = bounds.meet(IntervalBounds { lo: oct_lo, hi: oct_hi });
+                if bounds.is_empty() { env.unreachable = true; return None; }
+            }
+            None => { env.unreachable = true; return None; }
+        }
     }
-    let (a_lo, a_hi) = env.get(node.a).as_closed()?;
-    let (b_lo, b_hi) = env.get(node.b).as_closed()?;
-    let lo = a_lo.checked_sub(b_hi)?;
-    let hi = a_hi.checked_sub(b_lo)?;
-    Some((lo, hi))
-}
-
-#[must_use]
-fn eval_checked_imul(env: &IntervalEnv, node: UpqNode) -> Option<(i128, i128)> {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return None;
-    }
-    let (a_lo, a_hi) = env.get(node.a).as_closed()?;
-    let (b_lo, b_hi) = env.get(node.b).as_closed()?;
-    let p1 = a_lo.checked_mul(b_lo)?;
-    let p2 = a_lo.checked_mul(b_hi)?;
-    let p3 = a_hi.checked_mul(b_lo)?;
-    let p4 = a_hi.checked_mul(b_hi)?;
-    let lo = p1.min(p2).min(p3).min(p4);
-    let hi = p1.max(p2).max(p3).max(p4);
-    Some((lo, hi))
+    bounds.as_closed()
 }
 
 #[must_use]
 fn eval_checked_idivs(env: &IntervalEnv, node: UpqNode) -> Option<(i128, i128)> {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return None;
-    }
-    let (a_lo, a_hi) = env.get(node.a).as_closed()?;
-    let (b_lo, b_hi) = env.get(node.b).as_closed()?;
-
-    // Divisor interval must strictly exclude 0.
-    if (b_lo..=b_hi).contains(&0) {
-        return None;
-    }
-    // Explicitly guard against signed overflow `i64::MIN / -1`.
-    if a_lo <= I64_MIN_I128 && (b_lo..=b_hi).contains(&-1) {
-        return None;
-    }
-
-    let q1 = a_lo.checked_div(b_lo)?;
-    let q2 = a_lo.checked_div(b_hi)?;
-    let q3 = a_hi.checked_div(b_lo)?;
-    let q4 = a_hi.checked_div(b_hi)?;
-    let lo = q1.min(q2).min(q3).min(q4);
-    let hi = q1.max(q2).max(q3).max(q4);
-    Some((lo, hi))
+    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 { return None; }
+    let ((a0, a1), (b0, b1)) = (env.get(node.a).as_closed()?, env.get(node.b).as_closed()?);
+    if (b0..=b1).contains(&0) || (a0 <= I64_MIN_I128 && (b0..=b1).contains(&-1)) { return None; }
+    let qs = [a0.checked_div(b0)?, a0.checked_div(b1)?, a1.checked_div(b0)?, a1.checked_div(b1)?];
+    Some((*qs.iter().min()?, *qs.iter().max()?))
 }
 
 #[must_use]
 fn eval_bitand(env: &IntervalEnv, node: UpqNode) -> IntervalBounds {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return IntervalBounds::UNBOUNDED;
+    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 { return IntervalBounds::UNBOUNDED; }
+    match (env.get(node.a).as_closed(), env.get(node.b).as_closed()) {
+        (Some((a0, a1)), Some((b0, b1))) if a0 == a1 && b0 == b1 && fits_i64(a0, a1) && fits_i64(b0, b1) => {
+            IntervalBounds::singleton(i128::from((a0 as i64) & (b0 as i64)))
+        }
+        (Some((a0, a1)), Some((b0, b1))) if a0 >= 0 && b0 >= 0 && a1 <= I64_MAX_I128 && b1 <= I64_MAX_I128 => {
+            IntervalBounds::closed(0, a1.min(b1))
+        }
+        (Some((lo, hi)), _) | (_, Some((lo, hi))) if lo >= 0 && hi <= I64_MAX_I128 => IntervalBounds::closed(0, hi),
+        _ => IntervalBounds::UNBOUNDED,
     }
-    let a = env.get(node.a).as_closed();
-    let b = env.get(node.b).as_closed();
+}
 
-    match (a, b) {
-        (Some((a_lo, a_hi)), Some((b_lo, b_hi))) => {
-            if a_lo == a_hi && b_lo == b_hi && fits_i64(a_lo, a_hi) && fits_i64(b_lo, b_hi) {
-                let exact = i128::from((a_lo as i64) & (b_lo as i64));
-                return IntervalBounds::singleton(exact);
+#[must_use]
+fn eval_bitor_xor(env: &IntervalEnv, node: UpqNode, is_xor: bool) -> IntervalBounds {
+    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 { return IntervalBounds::UNBOUNDED; }
+    let (Some((a0, a1)), Some((b0, b1))) = (env.get(node.a).as_closed(), env.get(node.b).as_closed()) else {
+        return IntervalBounds::UNBOUNDED;
+    };
+    if a0 == a1 && b0 == b1 && fits_i64(a0, a1) && fits_i64(b0, b1) {
+        let exact = if is_xor { (a0 as i64) ^ (b0 as i64) } else { (a0 as i64) | (b0 as i64) };
+        return IntervalBounds::singleton(i128::from(exact));
+    }
+    if a0 >= 0 && b0 >= 0 && a1 <= I64_MAX_I128 && b1 <= I64_MAX_I128 {
+        let bits = (a1 as u64) | (b1 as u64);
+        let max_v = if bits == 0 { 0 } else { u64::MAX >> bits.leading_zeros() };
+        return IntervalBounds::closed(if is_xor { 0 } else { a0.max(b0) }, i128::from(max_v));
+    }
+    IntervalBounds::UNBOUNDED
+}
+
+#[must_use]
+fn eval_shift(env: &IntervalEnv, node: UpqNode, op: OpCode) -> IntervalBounds {
+    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 { return IntervalBounds::UNBOUNDED; }
+    let Some((s0, s1)) = env.get(node.b).as_closed() else { return IntervalBounds::UNBOUNDED };
+    let max_s = if op == OpCode::Shl { 62 } else { 63 };
+    if s0 != s1 || !(0..=max_s).contains(&s0) { return IntervalBounds::UNBOUNDED; }
+    let shift = s0 as u32;
+    match (op, env.get(node.a).as_closed()) {
+        (OpCode::ShrU, Some((a0, a1))) if a0 >= 0 && a1 <= I64_MAX_I128 => IntervalBounds::closed(a0 >> shift, a1 >> shift),
+        (OpCode::ShrU, _) if shift >= 1 => IntervalBounds::closed(0, i128::from(u64::MAX >> shift)),
+        (OpCode::ShrS, Some((a0, a1))) if fits_i64(a0, a1) => IntervalBounds::closed(a0 >> shift, a1 >> shift),
+        (OpCode::Shl, Some((a0, a1))) => {
+            let f = 1_i128 << shift;
+            match (a0.checked_mul(f), a1.checked_mul(f)) {
+                (Some(lo), Some(hi)) if fits_i64(lo, hi) => IntervalBounds::closed(lo, hi),
+                _ => IntervalBounds::UNBOUNDED,
             }
-            if a_lo >= 0 && b_lo >= 0 && a_hi <= I64_MAX_I128 && b_hi <= I64_MAX_I128 {
-                return IntervalBounds::closed(0, a_hi.min(b_hi));
-            }
-            if a_lo >= 0 && a_hi <= I64_MAX_I128 {
-                return IntervalBounds::closed(0, a_hi);
-            }
-            if b_lo >= 0 && b_hi <= I64_MAX_I128 {
-                return IntervalBounds::closed(0, b_hi);
-            }
-            IntervalBounds::UNBOUNDED
-        }
-        // Sound bitmask rule: masking any 64-bit value with a non-negative `i64` mask
-        // clears the sign bit and bounds the result to `[0, mask_hi]`.
-        (Some((a_lo, a_hi)), None) if a_lo >= 0 && a_hi <= I64_MAX_I128 => {
-            IntervalBounds::closed(0, a_hi)
-        }
-        (None, Some((b_lo, b_hi))) if b_lo >= 0 && b_hi <= I64_MAX_I128 => {
-            IntervalBounds::closed(0, b_hi)
         }
         _ => IntervalBounds::UNBOUNDED,
     }
 }
 
 #[must_use]
-fn eval_bitor(env: &IntervalEnv, node: UpqNode) -> IntervalBounds {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return IntervalBounds::UNBOUNDED;
-    }
-    let (Some((a_lo, a_hi)), Some((b_lo, b_hi))) =
-        (env.get(node.a).as_closed(), env.get(node.b).as_closed())
-    else {
-        return IntervalBounds::UNBOUNDED;
-    };
-
-    if a_lo == a_hi && b_lo == b_hi && fits_i64(a_lo, a_hi) && fits_i64(b_lo, b_hi) {
-        return IntervalBounds::singleton(i128::from((a_lo as i64) | (b_lo as i64)));
-    }
-    if a_lo >= 0 && b_lo >= 0 && a_hi <= I64_MAX_I128 && b_hi <= I64_MAX_I128 {
-        let union_bits = (a_hi as u64) | (b_hi as u64);
-        let max_val = fill_lower_bits(union_bits);
-        return IntervalBounds::closed(a_lo.max(b_lo), i128::from(max_val));
-    }
-    IntervalBounds::UNBOUNDED
-}
-
-#[must_use]
-fn eval_bitxor(env: &IntervalEnv, node: UpqNode) -> IntervalBounds {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return IntervalBounds::UNBOUNDED;
-    }
-    let (Some((a_lo, a_hi)), Some((b_lo, b_hi))) =
-        (env.get(node.a).as_closed(), env.get(node.b).as_closed())
-    else {
-        return IntervalBounds::UNBOUNDED;
-    };
-
-    if a_lo == a_hi && b_lo == b_hi && fits_i64(a_lo, a_hi) && fits_i64(b_lo, b_hi) {
-        return IntervalBounds::singleton(i128::from((a_lo as i64) ^ (b_lo as i64)));
-    }
-    if a_lo >= 0 && b_lo >= 0 && a_hi <= I64_MAX_I128 && b_hi <= I64_MAX_I128 {
-        let union_bits = (a_hi as u64) | (b_hi as u64);
-        let max_val = fill_lower_bits(union_bits);
-        return IntervalBounds::closed(0, i128::from(max_val));
-    }
-    IntervalBounds::UNBOUNDED
-}
-
-#[must_use]
-fn eval_shru(env: &IntervalEnv, node: UpqNode) -> IntervalBounds {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return IntervalBounds::UNBOUNDED;
-    }
-    let Some((s_lo, s_hi)) = env.get(node.b).as_closed() else {
-        return IntervalBounds::UNBOUNDED;
-    };
-    if s_lo != s_hi || !(0..=63).contains(&s_lo) {
-        return IntervalBounds::UNBOUNDED;
-    }
-    let shift = s_lo as u32;
-    if let Some((a_lo, a_hi)) = env.get(node.a).as_closed()
-        && a_lo >= 0
-        && a_hi <= I64_MAX_I128
-    {
-        return IntervalBounds::closed(a_lo >> shift, a_hi >> shift);
-    }
-    if shift >= 1 {
-        return IntervalBounds::closed(0, i128::from(u64::MAX >> shift));
-    }
-    IntervalBounds::UNBOUNDED
-}
-
-#[must_use]
-fn eval_shrs(env: &IntervalEnv, node: UpqNode) -> IntervalBounds {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return IntervalBounds::UNBOUNDED;
-    }
-    let Some((a_lo, a_hi)) = env.get(node.a).as_closed() else {
-        return IntervalBounds::UNBOUNDED;
-    };
-    let Some((s_lo, s_hi)) = env.get(node.b).as_closed() else {
-        return IntervalBounds::UNBOUNDED;
-    };
-    if s_lo != s_hi || !(0..=63).contains(&s_lo) || !fits_i64(a_lo, a_hi) {
-        return IntervalBounds::UNBOUNDED;
-    }
-    let shift = s_lo as u32;
-    IntervalBounds::closed(a_lo >> shift, a_hi >> shift)
-}
-
-#[must_use]
-fn eval_shl(env: &IntervalEnv, node: UpqNode) -> IntervalBounds {
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return IntervalBounds::UNBOUNDED;
-    }
-    let Some((a_lo, a_hi)) = env.get(node.a).as_closed() else {
-        return IntervalBounds::UNBOUNDED;
-    };
-    let Some((s_lo, s_hi)) = env.get(node.b).as_closed() else {
-        return IntervalBounds::UNBOUNDED;
-    };
-    if s_lo != s_hi || !(0..=62).contains(&s_lo) {
-        return IntervalBounds::UNBOUNDED;
-    }
-    let factor = 1_i128 << (s_lo as u32);
-    let (Some(lo), Some(hi)) = (a_lo.checked_mul(factor), a_hi.checked_mul(factor)) else {
-        return IntervalBounds::UNBOUNDED;
-    };
-    if fits_i64(lo, hi) {
-        IntervalBounds::closed(lo, hi)
-    } else {
-        IntervalBounds::UNBOUNDED
-    }
-}
-
-/// Returns the smallest `2^k - 1 >= v` for non-negative `u64` bit patterns.
-#[must_use]
-const fn fill_lower_bits(v: u64) -> u64 {
-    if v == 0 {
-        0
-    } else {
-        u64::MAX >> v.leading_zeros()
-    }
-}
-
-#[must_use]
 fn const_bool_value(arena: &UpqFunctionArena, node_id: u32) -> Option<bool> {
     let node = arena.node(NodeId(node_id))?;
-    if node.opcode() != Some(OpCode::ConstBool) {
-        return None;
-    }
+    if node.opcode() != Some(OpCode::ConstBool) { return None; }
     match node.meta_decoded().operand_enc() {
         OperandEnc::Inline3 => Some(node.a != 0),
         OperandEnc::Imm64 => node.imm64().map(|v| v != 0),
@@ -1186,215 +828,73 @@ fn const_bool_value(arena: &UpqFunctionArena, node_id: u32) -> Option<bool> {
     }
 }
 
-/// Refines `env` along a branch edge or contract (`Assert` / `Assume`) where `cond_id` evaluates to `truth`.
-fn refine_env_from_cond(
-    arena: &UpqFunctionArena,
-    cond_id: u32,
-    truth: bool,
-    env: &mut IntervalEnv,
-) {
-    refine_env_from_cond_inner(arena, cond_id, truth, env, 0);
+fn refine_ne_const(env: &mut IntervalEnv, target_id: u32, other: IntervalBounds) {
+    let Some((c0, c1)) = other.as_closed() else { return };
+    if c0 != c1 { return; }
+    let cur = env.get(target_id);
+    if cur.lo == Some(c0) && let Some(next_lo) = c0.checked_add(1) {
+        env.refine(target_id, IntervalBounds { lo: Some(next_lo), hi: None });
+    }
+    if cur.hi == Some(c1) && let Some(next_hi) = c1.checked_sub(1) {
+        env.refine(target_id, IntervalBounds { lo: None, hi: Some(next_hi) });
+    }
 }
 
-fn refine_env_from_cond_inner(
-    arena: &UpqFunctionArena,
-    cond_id: u32,
-    truth: bool,
-    env: &mut IntervalEnv,
-    depth: u8,
-) {
-    if depth >= 8 {
-        return;
+fn refine_order(env: &mut IntervalEnv, lo_id: u32, hi_id: u32, strict: bool) {
+    let delta = i128::from(strict);
+    let (lo_b, hi_b) = (env.get(lo_id), env.get(hi_id));
+    if let Some(r_hi) = hi_b.hi && let Some(bound) = r_hi.checked_sub(delta) {
+        env.refine(lo_id, IntervalBounds { lo: None, hi: Some(bound) });
     }
-    let Some(cond_node) = arena.node(NodeId(cond_id)) else {
-        return;
-    };
+    if let Some(l_lo) = lo_b.lo && let Some(bound) = l_lo.checked_add(delta) {
+        env.refine(hi_id, IntervalBounds { lo: Some(bound), hi: None });
+    }
+}
+
+fn refine_cond(arena: &UpqFunctionArena, cond_id: u32, truth: bool, env: &mut IntervalEnv, depth: u8) {
+    if depth >= 8 { return; }
+    let Some(cond) = arena.node(NodeId(cond_id)) else { return };
     if let Some(const_truth) = const_bool_value(arena, cond_id) {
-        if const_truth != truth {
-            env.unreachable = true;
-        }
+        if const_truth != truth { env.unreachable = true; }
         return;
     }
-    if cond_node.opcode() != Some(OpCode::ICmp)
-        || cond_node.meta_decoded().operand_enc() != OperandEnc::Inline3
-    {
-        return;
-    }
-    let Some(raw_pred) = CmpPred::from_u32(cond_node.c) else {
-        return;
-    };
-    let pred = if truth {
-        raw_pred
-    } else {
-        negate_cmp_pred(raw_pred)
-    };
+    if cond.opcode() != Some(OpCode::ICmp) || cond.meta_decoded().operand_enc() != OperandEnc::Inline3 { return; }
+    let Some(raw_pred) = CmpPred::from_u32(cond.c) else { return };
+    let pred = if truth { raw_pred } else { negate_cmp_pred(raw_pred) };
+    let (lhs_id, rhs_id) = (cond.a, cond.b);
 
-    let lhs_id = cond_node.a;
-    let rhs_id = cond_node.b;
-
-    // Unwrap boolean negation / identity (e.g. `never` lowered as `ICmp(Eq, inner, ConstBool(false))`).
     if matches!(pred, CmpPred::Eq | CmpPred::Ne) {
-        let eq_polarity = pred == CmpPred::Eq;
-        if let Some(rhs_bool) = const_bool_value(arena, rhs_id) {
-            refine_env_from_cond_inner(arena, lhs_id, eq_polarity == rhs_bool, env, depth + 1);
+        let eq_pol = pred == CmpPred::Eq;
+        if let Some(rb) = const_bool_value(arena, rhs_id) {
+            refine_cond(arena, lhs_id, eq_pol == rb, env, depth + 1);
             return;
         }
-        if let Some(lhs_bool) = const_bool_value(arena, lhs_id) {
-            refine_env_from_cond_inner(arena, rhs_id, eq_polarity == lhs_bool, env, depth + 1);
+        if let Some(lb) = const_bool_value(arena, lhs_id) {
+            refine_cond(arena, rhs_id, eq_pol == lb, env, depth + 1);
             return;
         }
     }
-    let lhs = env.get(lhs_id);
-    let rhs = env.get(rhs_id);
 
     match pred {
         CmpPred::Eq => {
+            let (lhs, rhs) = (env.get(lhs_id), env.get(rhs_id));
             env.refine(lhs_id, rhs);
             env.refine(rhs_id, lhs);
+            env.add_relation(lhs_id, rhs_id, CmpPred::Eq);
         }
         CmpPred::Ne => {
-            if let Some((r_lo, r_hi)) = rhs.as_closed()
-                && r_lo == r_hi
-            {
-                if lhs.lo == Some(r_lo)
-                    && let Some(next_lo) = r_lo.checked_add(1)
-                {
-                    env.refine(
-                        lhs_id,
-                        IntervalBounds {
-                            lo: Some(next_lo),
-                            hi: None,
-                        },
-                    );
-                }
-                if lhs.hi == Some(r_hi)
-                    && let Some(next_hi) = r_hi.checked_sub(1)
-                {
-                    env.refine(
-                        lhs_id,
-                        IntervalBounds {
-                            lo: None,
-                            hi: Some(next_hi),
-                        },
-                    );
-                }
-            }
-            if let Some((l_lo, l_hi)) = lhs.as_closed()
-                && l_lo == l_hi
-            {
-                if rhs.lo == Some(l_lo)
-                    && let Some(next_lo) = l_lo.checked_add(1)
-                {
-                    env.refine(
-                        rhs_id,
-                        IntervalBounds {
-                            lo: Some(next_lo),
-                            hi: None,
-                        },
-                    );
-                }
-                if rhs.hi == Some(l_hi)
-                    && let Some(next_hi) = l_hi.checked_sub(1)
-                {
-                    env.refine(
-                        rhs_id,
-                        IntervalBounds {
-                            lo: None,
-                            hi: Some(next_hi),
-                        },
-                    );
-                }
-            }
+            let (lhs, rhs) = (env.get(lhs_id), env.get(rhs_id));
+            refine_ne_const(env, lhs_id, rhs);
+            refine_ne_const(env, rhs_id, lhs);
         }
-        CmpPred::LtS => {
-            if let Some(r_hi) = rhs.hi
-                && let Some(bound) = r_hi.checked_sub(1)
-            {
-                env.refine(
-                    lhs_id,
-                    IntervalBounds {
-                        lo: None,
-                        hi: Some(bound),
-                    },
-                );
-            }
-            if let Some(l_lo) = lhs.lo
-                && let Some(bound) = l_lo.checked_add(1)
-            {
-                env.refine(
-                    rhs_id,
-                    IntervalBounds {
-                        lo: Some(bound),
-                        hi: None,
-                    },
-                );
-            }
+        CmpPred::LtS | CmpPred::LeS => {
+            refine_order(env, lhs_id, rhs_id, pred == CmpPred::LtS);
+            env.add_relation(lhs_id, rhs_id, pred);
         }
-        CmpPred::LeS => {
-            if let Some(r_hi) = rhs.hi {
-                env.refine(
-                    lhs_id,
-                    IntervalBounds {
-                        lo: None,
-                        hi: Some(r_hi),
-                    },
-                );
-            }
-            if let Some(l_lo) = lhs.lo {
-                env.refine(
-                    rhs_id,
-                    IntervalBounds {
-                        lo: Some(l_lo),
-                        hi: None,
-                    },
-                );
-            }
+        CmpPred::GtS | CmpPred::GeS => {
+            refine_order(env, rhs_id, lhs_id, pred == CmpPred::GtS);
+            env.add_relation(lhs_id, rhs_id, pred);
         }
-        CmpPred::GtS => {
-            if let Some(r_lo) = rhs.lo
-                && let Some(bound) = r_lo.checked_add(1)
-            {
-                env.refine(
-                    lhs_id,
-                    IntervalBounds {
-                        lo: Some(bound),
-                        hi: None,
-                    },
-                );
-            }
-            if let Some(l_hi) = lhs.hi
-                && let Some(bound) = l_hi.checked_sub(1)
-            {
-                env.refine(
-                    rhs_id,
-                    IntervalBounds {
-                        lo: None,
-                        hi: Some(bound),
-                    },
-                );
-            }
-        }
-        CmpPred::GeS => {
-            if let Some(r_lo) = rhs.lo {
-                env.refine(
-                    lhs_id,
-                    IntervalBounds {
-                        lo: Some(r_lo),
-                        hi: None,
-                    },
-                );
-            }
-            if let Some(l_hi) = lhs.hi {
-                env.refine(
-                    rhs_id,
-                    IntervalBounds {
-                        lo: None,
-                        hi: Some(l_hi),
-                    },
-                );
-            }
-        }
-        // Unsigned comparisons do not soundly narrow signed i64 ranges without sign knowledge.
         CmpPred::LtU | CmpPred::LeU | CmpPred::GtU | CmpPred::GeU => {}
     }
 }
@@ -1422,577 +922,318 @@ mod tests {
     use gift_ir::span::DebugSpan;
     use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
 
-    fn pure_meta() -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::Inline3,
-        )
-    }
+    struct TestIr { b: CfgBuilder }
 
-    fn term_meta() -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Zero,
-            OperandEnc::Inline3,
-        )
+    impl TestIr {
+        fn new() -> (Self, BlockId) {
+            let mut b = CfgBuilder::new();
+            let entry = b.new_block();
+            b.switch_to_block(entry);
+            (Self { b }, entry)
+        }
+        fn emit(&mut self, op: OpCode, a: u32, b: u32, c: u32, ty: gift_ir::upq::TypeId, is_term: bool) -> NodeId {
+            let (mult, flags) = if is_term {
+                (MultGrade::Zero, NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED))
+            } else {
+                (MultGrade::Unrestricted, NodeFlags::EMPTY.with(NodeFlags::IS_PURE))
+            };
+            let meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, mult, OperandEnc::Inline3);
+            self.b.emit(UpqNode::new(op, meta, flags, a, b, c), ty, DebugSpan::DUMMY)
+        }
+        fn param(&mut self, idx: u32) -> NodeId { self.emit(OpCode::Param, idx, 0, 0, TY_I64, false) }
+        fn cbool(&mut self, v: bool) -> NodeId { self.emit(OpCode::ConstBool, u32::from(v), 0, 0, TY_BOOL, false) }
+        fn bin(&mut self, op: OpCode, l: NodeId, r: NodeId) -> NodeId { self.emit(op, l.raw(), r.raw(), 0, TY_I64, false) }
+        fn icmp(&mut self, l: NodeId, r: NodeId, p: CmpPred) -> NodeId { self.emit(OpCode::ICmp, l.raw(), r.raw(), p.as_u32(), TY_BOOL, false) }
+        fn br(&mut self, c: NodeId, t: BlockId, e: BlockId) { self.emit(OpCode::Branch, c.raw(), t.raw(), e.raw(), TY_UNIT, true); }
+        fn jmp(&mut self, t: BlockId) { self.emit(OpCode::Jump, t.raw(), 0, 0, TY_UNIT, true); }
+        fn ret(&mut self, v: NodeId) { self.emit(OpCode::Return, v.raw(), 0, 0, TY_UNIT, true); }
+        fn c64(&mut self, val: i64) -> NodeId {
+            let n = UpqNode::with_imm64(
+                OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted,
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE), val as u64, 0,
+            );
+            self.b.emit(n, TY_I64, DebugSpan::DUMMY)
+        }
+        fn assert(&mut self, cond: NodeId) {
+            let meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::BoundedAbort, MultGrade::Zero, OperandEnc::Inline3);
+            let n = UpqNode::new(OpCode::Assert, meta, NodeFlags::EMPTY.with(NodeFlags::IS_CFG_PINNED), cond.raw(), 0, 0);
+            self.b.emit(n, TY_UNIT, DebugSpan::DUMMY);
+        }
+        fn finish_mod(self, name: &str, fn_id: u64, params: u32) -> UpqModule {
+            let mut m = UpqModule::new("range_cert_test_mod");
+            m.intern_default_types();
+            m.fn_sigs.push(IrFnSig {
+                fn_def_id: fn_id, name: String::from(name), param_count: params,
+                param_types: vec![TY_I64; params as usize], ret_type: TY_I64,
+                zone: ZoneTag::ZoneA, forbid_cow_clone: true, declared_effects: Vec::new(), unwind_tier: UnwindTier::NoUnwind,
+            });
+            m.functions.push(self.b.finish(fn_id, 1));
+            m
+        }
     }
-
-    fn const_i64(val: i64) -> UpqNode {
-        UpqNode::with_imm64(
-            OpCode::ConstInt,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            val as u64,
-            0,
-        )
-    }
-
-    fn param_node(idx: u32) -> UpqNode {
-        UpqNode::new(
-            OpCode::Param,
-            pure_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            idx,
-            0,
-            0,
-        )
-    }
-
-    fn binop_node(op: OpCode, lhs: NodeId, rhs: NodeId) -> UpqNode {
-        UpqNode::new(
-            op,
-            pure_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            lhs.raw(),
-            rhs.raw(),
-            0,
-        )
-    }
-
-    fn icmp_node(lhs: NodeId, rhs: NodeId, pred: CmpPred) -> UpqNode {
-        UpqNode::new(
-            OpCode::ICmp,
-            pure_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            lhs.raw(),
-            rhs.raw(),
-            pred.as_u32(),
-        )
-    }
-
-    fn branch_node(cond: NodeId, then_blk: BlockId, else_blk: BlockId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Branch,
-            term_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-            cond.raw(),
-            then_blk.raw(),
-            else_blk.raw(),
-        )
-    }
-
-    fn jump_node(target: BlockId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Jump,
-            term_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-            target.raw(),
-            0,
-            0,
-        )
-    }
-
-    fn const_bool(val: bool) -> UpqNode {
-        UpqNode::new(
-            OpCode::ConstBool,
-            pure_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            u32::from(val),
-            0,
-            0,
-        )
-    }
-
-    fn assert_node(cond: NodeId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Assert,
-            NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::BoundedAbort,
-                MultGrade::Zero,
-                OperandEnc::Inline3,
-            ),
-            NodeFlags::EMPTY.with(NodeFlags::IS_CFG_PINNED),
-            cond.raw(),
-            0,
-            0,
-        )
-    }
-
-    fn ret_node(val: NodeId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Return,
-            term_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-            val.raw(),
-            0,
-            0,
-        )
-    }
-
-    fn wrap_single_fn(name: &str, param_count: u32, arena: UpqFunctionArena) -> UpqModule {
-        let mut module = UpqModule::new("range_cert_test_mod");
-        module.intern_default_types();
-        module.fn_sigs.push(IrFnSig {
-            fn_def_id: arena.fn_def_id,
-            name: String::from(name),
-            param_count,
-            param_types: vec![TY_I64; param_count as usize],
-            ret_type: TY_I64,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: true,
-            declared_effects: Vec::new(),
-            unwind_tier: UnwindTier::NoUnwind,
-        });
-        module.functions.push(arena);
-        module
+    fn forge_single(m: &UpqModule, func: &str, nid: NodeId, min: i128, max: i128) -> RangeCertBundle {
+        let a = &m.functions[0];
+        let hash = compute_range_cert_hash(&m.name, func, a.fn_def_id, nid.raw(), a.nodes[nid.index()], min, max);
+        RangeCertBundle {
+            module_name: m.name.clone(),
+            ranges: vec![VerifiedRange {
+                func_name: String::from(func), node_id: nid.raw(), min, max,
+                proof_cert_id: format_proof_cert_id(&hash), cert_hash: hash,
+            }],
+        }
     }
 
     #[test]
     fn provable_constant_and_bitmask_arithmetic_erasure() {
-        let mut builder = CfgBuilder::new();
-        let entry = builder.new_block();
-        builder.switch_to_block(entry);
+        let (mut ir, _) = TestIr::new();
+        let (p0, mask, ten) = (ir.param(0), ir.c64(0xFF), ir.c64(10));
+        let masked = ir.bin(OpCode::BitAnd, p0, mask);
+        let sum = ir.bin(OpCode::IAdd, masked, ten);
+        let prod = ir.bin(OpCode::IMul, sum, ten);
+        let diff = ir.bin(OpCode::ISub, prod, mask);
+        let quot = ir.bin(OpCode::IDivS, diff, ten);
+        ir.ret(quot);
 
-        let p0 = builder.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-        let mask = builder.emit(const_i64(0xFF), TY_I64, DebugSpan::DUMMY);
-        let masked = builder.emit(binop_node(OpCode::BitAnd, p0, mask), TY_I64, DebugSpan::DUMMY);
-        let ten = builder.emit(const_i64(10), TY_I64, DebugSpan::DUMMY);
-        let sum = builder.emit(binop_node(OpCode::IAdd, masked, ten), TY_I64, DebugSpan::DUMMY);
-        let prod = builder.emit(binop_node(OpCode::IMul, sum, ten), TY_I64, DebugSpan::DUMMY);
-        let diff = builder.emit(binop_node(OpCode::ISub, prod, mask), TY_I64, DebugSpan::DUMMY);
-        let quot = builder.emit(binop_node(OpCode::IDivS, diff, ten), TY_I64, DebugSpan::DUMMY);
-        builder.emit(ret_node(quot), TY_UNIT, DebugSpan::DUMMY);
-
-        let module = wrap_single_fn("masked_math", 1, builder.finish(1, 1));
-        let bundle = derive_verified_ranges(&module);
-
-        assert_eq!(bundle.len(), 4);
-        let sum_cert = bundle.find("masked_math", sum.raw()).expect("sum certified");
-        assert_eq!((sum_cert.min, sum_cert.max), (10, 265));
-        assert!(sum_cert.proof_cert_id.starts_with("GFC3-RNG-"));
-
-        let prod_cert = bundle
-            .find("masked_math", prod.raw())
-            .expect("prod certified");
-        assert_eq!((prod_cert.min, prod_cert.max), (100, 2650));
-
-        let diff_cert = bundle
-            .find("masked_math", diff.raw())
-            .expect("diff certified");
-        assert_eq!((diff_cert.min, diff_cert.max), (-155, 2395));
-
-        let quot_cert = bundle
-            .find("masked_math", quot.raw())
-            .expect("quot certified");
-        assert_eq!((quot_cert.min, quot_cert.max), (-15, 239));
-
-        let verified = verify_range_bundle_soundness(&module, &bundle).expect("bundle sound");
-        assert_eq!(verified, 4);
+        let m = ir.finish_mod("masked_math", 1, 1);
+        let b = derive_verified_ranges(&m);
+        assert_eq!(b.len(), 4);
+        for (node, exp) in [(sum, (10, 265)), (prod, (100, 2650)), (diff, (-155, 2395)), (quot, (-15, 239))] {
+            let c = b.find("masked_math", node.raw()).expect("certified");
+            assert_eq!((c.min, c.max), exp);
+            assert!(c.proof_cert_id.starts_with("GFC3-RNG-"));
+        }
+        assert_eq!(verify_range_bundle_soundness(&m, &b), Ok(4));
     }
 
     #[test]
     fn branch_guard_refinement_certifies_bounded_param_and_nonzero_div() {
-        let mut builder = CfgBuilder::new();
-        let b0 = builder.new_block();
-        let b1 = builder.new_block();
-        let b2 = builder.new_block();
-        let b_exit = builder.new_block();
+        let (mut ir, b0) = TestIr::new();
+        let (b1, b2, b_exit) = (ir.b.new_block(), ir.b.new_block(), ir.b.new_block());
+        let (x, zero) = (ir.param(0), ir.c64(0));
+        let ge0 = ir.icmp(x, zero, CmpPred::GeS);
+        ir.br(ge0, b1, b_exit);
+        ir.b.switch_to_block(b1);
+        let hi_lim = ir.c64(1000);
+        let le_hi = ir.icmp(x, hi_lim, CmpPred::LeS);
+        ir.br(le_hi, b2, b_exit);
+        ir.b.switch_to_block(b2);
+        let (one, numer) = (ir.c64(1), ir.c64(10_000));
+        let denom = ir.bin(OpCode::IAdd, x, one);
+        let quot = ir.bin(OpCode::IDivS, numer, denom);
+        ir.ret(quot);
+        ir.b.switch_to_block(b_exit);
+        ir.ret(zero);
+        for (u, v) in [(b0, b1), (b0, b_exit), (b1, b2), (b1, b_exit)] { ir.b.add_edge(u, v); }
 
-        // b0: check x >= 0
-        builder.switch_to_block(b0);
-        let x = builder.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-        let zero = builder.emit(const_i64(0), TY_I64, DebugSpan::DUMMY);
-        let ge0 = builder.emit(icmp_node(x, zero, CmpPred::GeS), TY_BOOL, DebugSpan::DUMMY);
-        builder.emit(branch_node(ge0, b1, b_exit), TY_UNIT, DebugSpan::DUMMY);
-
-        // b1: check x <= 1000
-        builder.switch_to_block(b1);
-        let hi_lim = builder.emit(const_i64(1000), TY_I64, DebugSpan::DUMMY);
-        let le_hi = builder.emit(icmp_node(x, hi_lim, CmpPred::LeS), TY_BOOL, DebugSpan::DUMMY);
-        builder.emit(branch_node(le_hi, b2, b_exit), TY_UNIT, DebugSpan::DUMMY);
-
-        // b2: x in [0, 1000] => x + 1 in [1, 1001] (non-zero!), 10_000 / (x + 1) in [9, 10_000]
-        builder.switch_to_block(b2);
-        let one = builder.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        let denom = builder.emit(binop_node(OpCode::IAdd, x, one), TY_I64, DebugSpan::DUMMY);
-        let numer = builder.emit(const_i64(10_000), TY_I64, DebugSpan::DUMMY);
-        let quot = builder.emit(
-            binop_node(OpCode::IDivS, numer, denom),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        builder.emit(ret_node(quot), TY_UNIT, DebugSpan::DUMMY);
-
-        builder.switch_to_block(b_exit);
-        builder.emit(ret_node(zero), TY_UNIT, DebugSpan::DUMMY);
-
-        builder.add_edge(b0, b1);
-        builder.add_edge(b0, b_exit);
-        builder.add_edge(b1, b2);
-        builder.add_edge(b1, b_exit);
-
-        let module = wrap_single_fn("guarded_div", 1, builder.finish(2, 1));
-        let bundle = derive_verified_ranges(&module);
-
-        assert_eq!(bundle.len(), 2);
-        let denom_cert = bundle
-            .find("guarded_div", denom.raw())
-            .expect("denom certified");
-        assert_eq!((denom_cert.min, denom_cert.max), (1, 1001));
-
-        let quot_cert = bundle
-            .find("guarded_div", quot.raw())
-            .expect("quot certified");
-        assert_eq!((quot_cert.min, quot_cert.max), (9, 10_000));
-
-        assert_eq!(verify_range_bundle_soundness(&module, &bundle), Ok(2));
+        let m = ir.finish_mod("guarded_div", 2, 1);
+        let b = derive_verified_ranges(&m);
+        assert_eq!(b.len(), 2);
+        let d = b.find("guarded_div", denom.raw()).expect("denom certified");
+        let q = b.find("guarded_div", quot.raw()).expect("quot certified");
+        assert_eq!((d.min, d.max), (1, 1001));
+        assert_eq!((q.min, q.max), (9, 10_000));
+        assert_eq!(verify_range_bundle_soundness(&m, &b), Ok(2));
     }
 
     #[test]
     fn fail_closed_on_overflow_and_unbounded_param() {
-        let mut builder = CfgBuilder::new();
-        let entry = builder.new_block();
-        builder.switch_to_block(entry);
+        let (mut ir, _) = TestIr::new();
+        let (max_v, one, p0) = (ir.c64(i64::MAX), ir.c64(1), ir.param(0));
+        let ovf = ir.bin(OpCode::IAdd, max_v, one);
+        let unk = ir.bin(OpCode::IAdd, p0, one);
+        let sum = ir.bin(OpCode::IAdd, ovf, unk);
+        ir.ret(sum);
 
-        let max_v = builder.emit(const_i64(i64::MAX), TY_I64, DebugSpan::DUMMY);
-        let one = builder.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        let overflow_add = builder.emit(
-            binop_node(OpCode::IAdd, max_v, one),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-
-        let p0 = builder.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-        let unknown_add = builder.emit(binop_node(OpCode::IAdd, p0, one), TY_I64, DebugSpan::DUMMY);
-        let final_sum = builder.emit(
-            binop_node(OpCode::IAdd, overflow_add, unknown_add),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        builder.emit(ret_node(final_sum), TY_UNIT, DebugSpan::DUMMY);
-
-        let module = wrap_single_fn("overflow_and_unknown", 1, builder.finish(3, 1));
-        let bundle = derive_verified_ranges(&module);
-
-        // Fail-closed: zero certificates emitted for overflow or unknown param arithmetic.
-        assert!(bundle.is_empty());
-        assert_eq!(verify_range_bundle_soundness(&module, &bundle), Ok(0));
-
-        // Forging a certificate for overflow_add must be rejected by the independent checker.
-        let forged_node = module.functions[0].nodes[overflow_add.index()];
-        let forged_hash = compute_range_cert_hash(
-            &module.name,
-            "overflow_and_unknown",
-            3,
-            overflow_add.raw(),
-            forged_node,
-            0,
-            10,
-        );
-        let forged_bundle = RangeCertBundle {
-            module_name: module.name.clone(),
-            ranges: vec![VerifiedRange {
-                func_name: String::from("overflow_and_unknown"),
-                node_id: overflow_add.raw(),
-                min: 0,
-                max: 10,
-                cert_hash: forged_hash,
-                proof_cert_id: format_proof_cert_id(&forged_hash),
-            }],
-        };
-        assert!(matches!(
-            verify_range_bundle_soundness(&module, &forged_bundle),
-            Err(RangeCertError::UnsoundInterval { .. })
-        ));
+        let m = ir.finish_mod("overflow_and_unknown", 3, 1);
+        let b = derive_verified_ranges(&m);
+        assert!(b.is_empty());
+        assert_eq!(verify_range_bundle_soundness(&m, &b), Ok(0));
+        assert!(matches!(verify_range_bundle_soundness(&m, &forge_single(&m, "overflow_and_unknown", ovf, 0, 10)), Err(RangeCertError::UnsoundInterval { .. })));
     }
 
     #[test]
     fn fail_closed_on_division_by_zero_and_i64_min_div_neg_one() {
-        let mut builder = CfgBuilder::new();
-        let entry = builder.new_block();
-        builder.switch_to_block(entry);
+        let (mut ir, _) = TestIr::new();
+        let (numer, p0, mask) = (ir.c64(100), ir.param(0), ir.c64(0x0F));
+        let maybe_zero = ir.bin(OpCode::BitAnd, p0, mask);
+        let div_zero = ir.bin(OpCode::IDivS, numer, maybe_zero);
+        let (min_v, neg_one) = (ir.c64(i64::MIN), ir.c64(-1));
+        let div_ovf = ir.bin(OpCode::IDivS, min_v, neg_one);
+        ir.ret(div_ovf);
 
-        let numer = builder.emit(const_i64(100), TY_I64, DebugSpan::DUMMY);
-        let p0 = builder.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-        let mask = builder.emit(const_i64(0x0F), TY_I64, DebugSpan::DUMMY);
-        // masked is in [0, 15], which includes 0 -> unsafe divisor!
-        let maybe_zero =
-            builder.emit(binop_node(OpCode::BitAnd, p0, mask), TY_I64, DebugSpan::DUMMY);
-        let div_zero = builder.emit(
-            binop_node(OpCode::IDivS, numer, maybe_zero),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-
-        // i64::MIN / -1 -> signed division overflow!
-        let min_v = builder.emit(const_i64(i64::MIN), TY_I64, DebugSpan::DUMMY);
-        let neg_one = builder.emit(const_i64(-1), TY_I64, DebugSpan::DUMMY);
-        let div_overflow = builder.emit(
-            binop_node(OpCode::IDivS, min_v, neg_one),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        builder.emit(ret_node(div_overflow), TY_UNIT, DebugSpan::DUMMY);
-
-        let module = wrap_single_fn("unsafe_divs", 1, builder.finish(4, 1));
-        let bundle = derive_verified_ranges(&module);
-        assert!(bundle.is_empty());
-
-        // Forging a certificate for div_zero must fail with UnsafeDivision.
-        let node = module.functions[0].nodes[div_zero.index()];
-        let hash = compute_range_cert_hash(
-            &module.name,
-            "unsafe_divs",
-            4,
-            div_zero.raw(),
-            node,
-            0,
-            100,
-        );
-        let forged = RangeCertBundle {
-            module_name: module.name.clone(),
-            ranges: vec![VerifiedRange {
-                func_name: String::from("unsafe_divs"),
-                node_id: div_zero.raw(),
-                min: 0,
-                max: 100,
-                cert_hash: hash,
-                proof_cert_id: format_proof_cert_id(&hash),
-            }],
-        };
+        let m = ir.finish_mod("unsafe_divs", 4, 1);
+        assert!(derive_verified_ranges(&m).is_empty());
         assert_eq!(
-            verify_range_bundle_soundness(&module, &forged),
-            Err(RangeCertError::UnsafeDivision {
-                func_name: String::from("unsafe_divs"),
-                node_id: div_zero.raw(),
-            })
+            verify_range_bundle_soundness(&m, &forge_single(&m, "unsafe_divs", div_zero, 0, 100)),
+            Err(RangeCertError::UnsafeDivision { func_name: String::from("unsafe_divs"), node_id: div_zero.raw() })
         );
     }
 
     #[test]
     fn fail_closed_on_loop_widened_phi() {
-        let mut builder = CfgBuilder::new();
-        let entry = builder.new_block();
-        let loop_hdr = builder.new_block();
+        let (mut ir, entry) = TestIr::new();
+        let hdr = ir.b.new_block();
+        let (zero, one) = (ir.c64(0), ir.c64(1));
+        ir.jmp(hdr);
+        ir.b.switch_to_block(hdr);
+        let phi = ir.bin(OpCode::Phi, zero, zero);
+        let next = ir.bin(OpCode::IAdd, phi, one);
+        ir.ret(next);
+        ir.b.add_edge(entry, hdr);
+        ir.b.add_edge(hdr, hdr);
+        ir.b.set_loop_depth_and_flags(hdr, 1);
 
-        builder.switch_to_block(entry);
-        let zero = builder.emit(const_i64(0), TY_I64, DebugSpan::DUMMY);
-        let one = builder.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        builder.emit(jump_node(loop_hdr), TY_UNIT, DebugSpan::DUMMY);
-
-        builder.switch_to_block(loop_hdr);
-        let phi = builder.emit(
-            binop_node(OpCode::Phi, zero, zero),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        let next = builder.emit(binop_node(OpCode::IAdd, phi, one), TY_I64, DebugSpan::DUMMY);
-        builder.emit(ret_node(next), TY_UNIT, DebugSpan::DUMMY);
-
-        builder.add_edge(entry, loop_hdr);
-        builder.add_edge(loop_hdr, loop_hdr);
-        builder.set_loop_depth_and_flags(loop_hdr, 1);
-
-        let module = wrap_single_fn("loop_widen", 0, builder.finish(6, 1));
-        let bundle = derive_verified_ranges(&module);
-        assert!(bundle.is_empty());
-        assert_eq!(verify_range_bundle_soundness(&module, &bundle), Ok(0));
+        let m = ir.finish_mod("loop_widen", 6, 0);
+        let b = derive_verified_ranges(&m);
+        assert!(b.is_empty());
+        assert_eq!(verify_range_bundle_soundness(&m, &b), Ok(0));
     }
 
     #[test]
     fn tamper_detection_rejects_modified_cert_hash_and_bounds() {
-        let mut builder = CfgBuilder::new();
-        let entry = builder.new_block();
-        builder.switch_to_block(entry);
+        let (mut ir, _) = TestIr::new();
+        let (a, b) = (ir.c64(20), ir.c64(22));
+        let sum = ir.bin(OpCode::IAdd, a, b);
+        ir.ret(sum);
 
-        let a = builder.emit(const_i64(20), TY_I64, DebugSpan::DUMMY);
-        let b = builder.emit(const_i64(22), TY_I64, DebugSpan::DUMMY);
-        let sum = builder.emit(binop_node(OpCode::IAdd, a, b), TY_I64, DebugSpan::DUMMY);
-        builder.emit(ret_node(sum), TY_UNIT, DebugSpan::DUMMY);
+        let m = ir.finish_mod("const_add", 5, 0);
+        let bundle = derive_verified_ranges(&m);
+        assert_eq!(verify_range_bundle_soundness(&m, &bundle), Ok(1));
 
-        let module = wrap_single_fn("const_add", 0, builder.finish(5, 1));
-        let bundle = derive_verified_ranges(&module);
-        assert_eq!(bundle.len(), 1);
-        assert_eq!(verify_range_bundle_soundness(&module, &bundle), Ok(1));
+        let mut bad_hash = bundle.clone();
+        bad_hash.ranges[0].cert_hash[0] ^= 0x01;
+        assert_eq!(verify_range_bundle_soundness(&m, &bad_hash), Err(RangeCertError::CertHashMismatch { func_name: String::from("const_add"), node_id: sum.raw() }));
 
-        // 1. Flip a single bit in cert_hash -> CertHashMismatch.
-        let mut tampered_hash = bundle.clone();
-        tampered_hash.ranges[0].cert_hash[0] ^= 0x01;
+        let mut bad_id = bundle;
+        bad_id.ranges[0].proof_cert_id = String::from("GFC3-RNG-00000000000000000000000000000000");
+        assert!(matches!(verify_range_bundle_soundness(&m, &bad_id), Err(RangeCertError::ProofCertIdMismatch { .. })));
+
         assert_eq!(
-            verify_range_bundle_soundness(&module, &tampered_hash),
-            Err(RangeCertError::CertHashMismatch {
-                func_name: String::from("const_add"),
-                node_id: sum.raw(),
-            })
-        );
-
-        // 2. Alter proof_cert_id while keeping cert_hash intact -> ProofCertIdMismatch.
-        let mut tampered_id = bundle.clone();
-        tampered_id.ranges[0].proof_cert_id =
-            String::from("GFC3-RNG-00000000000000000000000000000000");
-        assert!(matches!(
-            verify_range_bundle_soundness(&module, &tampered_id),
-            Err(RangeCertError::ProofCertIdMismatch { .. })
-        ));
-
-        // 3. Narrow bounds with a freshly recomputed hash -> UnsoundInterval.
-        let node = module.functions[0].nodes[sum.index()];
-        let narrow_hash = compute_range_cert_hash(
-            &module.name,
-            "const_add",
-            5,
-            sum.raw(),
-            node,
-            0,
-            41,
-        );
-        let narrowed = RangeCertBundle {
-            module_name: module.name.clone(),
-            ranges: vec![VerifiedRange {
-                func_name: String::from("const_add"),
-                node_id: sum.raw(),
-                min: 0,
-                max: 41,
-                cert_hash: narrow_hash,
-                proof_cert_id: format_proof_cert_id(&narrow_hash),
-            }],
-        };
-        assert_eq!(
-            verify_range_bundle_soundness(&module, &narrowed),
-            Err(RangeCertError::UnsoundInterval {
-                func_name: String::from("const_add"),
-                node_id: sum.raw(),
-                claimed_min: 0,
-                claimed_max: 41,
-                derived_min: Some(42),
-                derived_max: Some(42),
-            })
+            verify_range_bundle_soundness(&m, &forge_single(&m, "const_add", sum, 0, 41)),
+            Err(RangeCertError::UnsoundInterval { func_name: String::from("const_add"), node_id: sum.raw(), claimed_min: 0, claimed_max: 41, derived_min: Some(42), derived_max: Some(42) })
         );
     }
 
     #[test]
     fn fib_branch_guard_proves_n_ge_2_and_rejects_unproven_add() {
-        let mut builder = CfgBuilder::new();
-        let entry = builder.new_block();
-        let base = builder.new_block();
-        let rec = builder.new_block();
+        let (mut ir, entry) = TestIr::new();
+        let (base, rec) = (ir.b.new_block(), ir.b.new_block());
+        let (n, one) = (ir.param(0), ir.c64(1));
+        let le_one = ir.icmp(n, one, CmpPred::LeS);
+        ir.br(le_one, base, rec);
+        ir.b.switch_to_block(base);
+        ir.ret(n);
+        ir.b.switch_to_block(rec);
+        let two = ir.c64(2);
+        let (n_m1, n_m2, n_p1) = (ir.bin(OpCode::ISub, n, one), ir.bin(OpCode::ISub, n, two), ir.bin(OpCode::IAdd, n, one));
+        ir.ret(n_p1);
+        ir.b.add_edge(entry, base);
+        ir.b.add_edge(entry, rec);
 
-        // entry: branch (n <= 1) -> base else rec
-        builder.switch_to_block(entry);
-        let n = builder.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-        let one = builder.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        let le_one = builder.emit(icmp_node(n, one, CmpPred::LeS), TY_BOOL, DebugSpan::DUMMY);
-        builder.emit(branch_node(le_one, base, rec), TY_UNIT, DebugSpan::DUMMY);
-
-        // base: return n
-        builder.switch_to_block(base);
-        builder.emit(ret_node(n), TY_UNIT, DebugSpan::DUMMY);
-
-        // rec: n >= 2 is proven -> n - 1 in [1, i64::MAX - 1], n - 2 in [0, i64::MAX - 2],
-        // while n + 1 could overflow i64::MAX and must be rejected (fail-closed).
-        builder.switch_to_block(rec);
-        let two = builder.emit(const_i64(2), TY_I64, DebugSpan::DUMMY);
-        let n_minus_1 = builder.emit(binop_node(OpCode::ISub, n, one), TY_I64, DebugSpan::DUMMY);
-        let n_minus_2 = builder.emit(binop_node(OpCode::ISub, n, two), TY_I64, DebugSpan::DUMMY);
-        let n_plus_1 = builder.emit(binop_node(OpCode::IAdd, n, one), TY_I64, DebugSpan::DUMMY);
-        builder.emit(ret_node(n_plus_1), TY_UNIT, DebugSpan::DUMMY);
-
-        builder.add_edge(entry, base);
-        builder.add_edge(entry, rec);
-
-        let module = wrap_single_fn("fib", 1, builder.finish(7, 1));
-        let bundle = derive_verified_ranges(&module);
-
-        assert_eq!(bundle.len(), 2);
-
-        let sub1_cert = bundle
-            .find("fib", n_minus_1.raw())
-            .expect("n - 1 certified in rec branch");
-        assert_eq!((sub1_cert.min, sub1_cert.max), (1, I64_MAX_I128 - 1));
-        assert!(sub1_cert.proof_cert_id.starts_with("GFC3-RNG-"));
-
-        let sub2_cert = bundle
-            .find("fib", n_minus_2.raw())
-            .expect("n - 2 certified in rec branch");
-        assert_eq!((sub2_cert.min, sub2_cert.max), (0, I64_MAX_I128 - 2));
-        assert!(sub2_cert.proof_cert_id.starts_with("GFC3-RNG-"));
-
-        // Fail-closed: n + 1 can overflow i64::MAX when n == i64::MAX.
-        assert!(bundle.find("fib", n_plus_1.raw()).is_none());
-
-        assert_eq!(verify_range_bundle_soundness(&module, &bundle), Ok(2));
+        let m = ir.finish_mod("fib", 7, 1);
+        let b = derive_verified_ranges(&m);
+        assert_eq!(b.len(), 2);
+        let c1 = b.find("fib", n_m1.raw()).expect("n - 1 certified");
+        let c2 = b.find("fib", n_m2.raw()).expect("n - 2 certified");
+        assert_eq!((c1.min, c1.max), (1, I64_MAX_I128 - 1));
+        assert_eq!((c2.min, c2.max), (0, I64_MAX_I128 - 2));
+        assert!(b.find("fib", n_p1.raw()).is_none());
+        assert_eq!(verify_range_bundle_soundness(&m, &b), Ok(2));
     }
 
     #[test]
     fn assert_and_never_contracts_tighten_intervals_and_certify_arith() {
-        let mut builder = CfgBuilder::new();
-        let entry = builder.new_block();
-        builder.switch_to_block(entry);
+        let (mut ir, _) = TestIr::new();
+        let (x, y) = (ir.param(0), ir.param(1));
+        let (one, two, five, twenty, cf) = (ir.c64(1), ir.c64(2), ir.c64(5), ir.c64(20), ir.cbool(false));
+        let (c1, c2, y_le_1) = (ir.icmp(x, five, CmpPred::GeS), ir.icmp(x, twenty, CmpPred::LtS), ir.icmp(y, one, CmpPred::LeS));
+        let not_y = ir.icmp(y_le_1, cf, CmpPred::Eq);
+        for c in [c1, c2, not_y] { ir.assert(c); }
+        let (x_p1, y_m2, y_p1) = (ir.bin(OpCode::IAdd, x, one), ir.bin(OpCode::ISub, y, two), ir.bin(OpCode::IAdd, y, one));
+        ir.ret(y_p1);
 
-        let x = builder.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-        let y = builder.emit(param_node(1), TY_I64, DebugSpan::DUMMY);
-        let one = builder.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        let two = builder.emit(const_i64(2), TY_I64, DebugSpan::DUMMY);
-        let five = builder.emit(const_i64(5), TY_I64, DebugSpan::DUMMY);
-        let twenty = builder.emit(const_i64(20), TY_I64, DebugSpan::DUMMY);
-        let c_false = builder.emit(const_bool(false), TY_BOOL, DebugSpan::DUMMY);
+        let m = ir.finish_mod("contract_tighten", 8, 2);
+        let b = derive_verified_ranges(&m);
+        assert_eq!(b.len(), 2);
+        let xc = b.find("contract_tighten", x_p1.raw()).expect("x + 1 certified");
+        let yc = b.find("contract_tighten", y_m2.raw()).expect("y - 2 certified");
+        assert_eq!((xc.min, xc.max), (6, 20));
+        assert_eq!((yc.min, yc.max), (0, I64_MAX_I128 - 2));
+        assert!(b.find("contract_tighten", y_p1.raw()).is_none());
+        assert_eq!(verify_range_bundle_soundness(&m, &b), Ok(2));
+    }
 
-        // `always x >= 5` and `always x < 20` -> x in [5, 19]
-        let x_ge_5 = builder.emit(icmp_node(x, five, CmpPred::GeS), TY_BOOL, DebugSpan::DUMMY);
-        builder.emit(assert_node(x_ge_5), TY_UNIT, DebugSpan::DUMMY);
-        let x_lt_20 = builder.emit(icmp_node(x, twenty, CmpPred::LtS), TY_BOOL, DebugSpan::DUMMY);
-        builder.emit(assert_node(x_lt_20), TY_UNIT, DebugSpan::DUMMY);
+    #[test]
+    fn cegar_octagon_discharges_relational_diff_and_nonzero_div() {
+        let (mut ir, _) = TestIr::new();
+        let (i, n) = (ir.param(0), ir.param(1));
+        let (zero, hi, numer) = (ir.c64(0), ir.c64(1000), ir.c64(10_000));
+        for c in [ir.icmp(i, zero, CmpPred::GeS), ir.icmp(n, hi, CmpPred::LeS), ir.icmp(i, n, CmpPred::LtS)] {
+            ir.assert(c);
+        }
+        let rem = ir.bin(OpCode::ISub, n, i);
+        let quot = ir.bin(OpCode::IDivS, numer, rem);
+        ir.ret(quot);
 
-        // `never y <= 1` lowers to `Assert(ICmp(Eq, ICmp(LeS, y, 1), ConstBool(false)))` -> y in [2, i64::MAX]
-        let y_le_1 = builder.emit(icmp_node(y, one, CmpPred::LeS), TY_BOOL, DebugSpan::DUMMY);
-        let not_y_le_1 = builder.emit(
-            icmp_node(y_le_1, c_false, CmpPred::Eq),
-            TY_BOOL,
-            DebugSpan::DUMMY,
+        let m = ir.finish_mod("cegar_rel_div", 9, 2);
+        let b = derive_verified_ranges(&m);
+        assert_eq!(b.len(), 2);
+        let rc = b.find("cegar_rel_div", rem.raw()).expect("n - i certified via CEGAR");
+        let qc = b.find("cegar_rel_div", quot.raw()).expect("div certified via CEGAR");
+        assert_eq!((rc.min, rc.max), (1, 1000));
+        assert_eq!((qc.min, qc.max), (10, 10_000));
+        assert_eq!(verify_range_bundle_soundness(&m, &b), Ok(2));
+    }
+
+    #[test]
+    fn cegar_octagon_discharges_le_nonneg_transitive_chain_and_sum_bounds() {
+        let (mut ir, _) = TestIr::new();
+        let (x, y) = (ir.param(0), ir.param(1));
+        let (zero, five_h) = (ir.c64(0), ir.c64(500));
+        for c in [ir.icmp(x, zero, CmpPred::GeS), ir.icmp(y, five_h, CmpPred::LeS), ir.icmp(x, y, CmpPred::LeS)] {
+            ir.assert(c);
+        }
+        let diff = ir.bin(OpCode::ISub, y, x);
+        ir.ret(diff);
+        let m = ir.finish_mod("cegar_le", 10, 2);
+        let b = derive_verified_ranges(&m);
+        let dc = b.find("cegar_le", diff.raw()).expect("y - x certified");
+        assert_eq!((dc.min, dc.max), (0, 500));
+        assert_eq!(verify_range_bundle_soundness(&m, &b), Ok(1));
+
+        let bounds = [(0, Some(0), Some(100)), (1, Some(0), Some(100)), (2, Some(0), Some(100))];
+        let rels = [(0, 1, CmpPred::LeS), (1, 2, CmpPred::LtS)];
+        assert_eq!(
+            lift_cegar_octagon_refinement(2, 0, OpCode::ISub, &bounds, &rels, DEFAULT_OCTAGON_FUEL),
+            Some((Some(1), Some(100)))
         );
-        builder.emit(assert_node(not_y_le_1), TY_UNIT, DebugSpan::DUMMY);
 
-        let x_plus_1 = builder.emit(binop_node(OpCode::IAdd, x, one), TY_I64, DebugSpan::DUMMY);
-        let y_minus_2 = builder.emit(binop_node(OpCode::ISub, y, two), TY_I64, DebugSpan::DUMMY);
-        let y_plus_1 = builder.emit(binop_node(OpCode::IAdd, y, one), TY_I64, DebugSpan::DUMMY);
-        builder.emit(ret_node(y_plus_1), TY_UNIT, DebugSpan::DUMMY);
+        let mut zone = OctagonZone::new(&[0, 1]);
+        zone.add_interval(0, Some(0), Some(100));
+        zone.add_interval(1, Some(0), Some(100));
+        zone.add_sum_le(0, 1, 40);
+        zone.add_neg_sum_le(0, 1, -10);
+        assert_eq!(zone.var_count(), 2);
+        assert!(zone.close(DEFAULT_OCTAGON_FUEL));
+        assert!(!zone.is_unsat());
+        assert_eq!(zone.query_sum(0, 1), (Some(10), Some(40)));
+        assert_eq!(zone.query_interval(0), (Some(0), Some(40)));
 
-        let module = wrap_single_fn("contract_tighten", 2, builder.finish(8, 1));
-        let bundle = derive_verified_ranges(&module);
+        let mut unsat = OctagonZone::new(&[0]);
+        unsat.add_cmp(0, 0, CmpPred::LtS);
+        assert!(unsat.close(DEFAULT_OCTAGON_FUEL));
+        assert!(unsat.is_unsat());
+    }
 
-        assert_eq!(bundle.len(), 2);
-
-        let x_cert = bundle
-            .find("contract_tighten", x_plus_1.raw())
-            .expect("x + 1 certified by always contracts");
-        assert_eq!((x_cert.min, x_cert.max), (6, 20));
-        assert!(x_cert.proof_cert_id.starts_with("GFC3-RNG-"));
-
-        let y_cert = bundle
-            .find("contract_tighten", y_minus_2.raw())
-            .expect("y - 2 certified by never contract");
-        assert_eq!((y_cert.min, y_cert.max), (0, I64_MAX_I128 - 2));
-        assert!(y_cert.proof_cert_id.starts_with("GFC3-RNG-"));
-
-        // Fail-closed: y + 1 has no upper bound below i64::MAX.
-        assert!(bundle.find("contract_tighten", y_plus_1.raw()).is_none());
-
-        assert_eq!(verify_range_bundle_soundness(&module, &bundle), Ok(2));
+    #[test]
+    fn cegar_octagon_respects_fuel_cap_and_remains_sound() {
+        let mut zone = OctagonZone::new(&[0, 1, 2]);
+        zone.add_interval(0, Some(0), Some(50));
+        zone.add_interval(2, Some(0), Some(50));
+        zone.add_cmp(0, 1, CmpPred::LtS);
+        zone.add_cmp(1, 2, CmpPred::LtS);
+        assert!(!zone.close(4));
+        assert_eq!(zone.fuel_used(), 4);
+        assert!(!zone.is_unsat());
     }
 }
