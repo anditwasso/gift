@@ -1,31 +1,14 @@
-# Gift Canonical Line-Ending Policy
-# Default text files to LF across all platforms.
+# Enforce consistent LF line endings across all platforms
 * text=auto eol=lf
 
-# Explicit LF text files
-*.rs        text eol=lf
-*.gift      text eol=lf
-*.lean      text eol=lf
-*.toml      text eol=lf
-*.json      text eol=lf
-*.md        text eol=lf
-*.py        text eol=lf
-*.sh        text eol=lf
-*.yml       text eol=lf
-*.yaml      text eol=lf
-justfile    text eol=lf
-*.ebnf      text eol=lf
-*.sig       text eol=lf
+# Windows scripts keep CRLF
+*.ps1 text eol=crlf
+*.bat text eol=crlf
 
-# Explicit CRLF text files (Windows PowerShell)
-*.ps1       text eol=crlf
-
-# Explicit binary files
-*.png       binary
-*.zip       binary
-*.wasm      binary
-*.pdf       binary
-
-# Generated projections & sync lock (read-only; see docs/generated/README.md)
-docs/generated/** linguist-generated=true -diff
-docs/.sync_lock.json linguist-generated=true
+# Binary formats
+*.wasm binary
+*.spv binary
+*.gfc3 binary
+*.png binary
+*.ico binary
+*.vsix binary

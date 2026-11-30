@@ -1,5 +1,76 @@
-/target
+# ==============================================================================
+# Gift Star-11 Monorepo .gitignore
+# ==============================================================================
+
+# Rust / Cargo build outputs & profiling artifacts
+/target/
+**/target/
 **/*.rs.bk
+*.pdb
+*.rlib
+*.rmeta
+*.profraw
+*.profdata
+perf.data*
+flamegraph.svg
+
+# Gift compiler, verifier & runtime generated artifacts
+a.out
+a.exe
+a.wasm
+a.spv
+a.macho64
+a.aarch64.out
+a.riscv64.out
+a_rust0.rs
+*.gfc3
+*.gfi2
+*.gftrec01
+*.elf64
+*.pe64
+*.sarif
+/ejected_rust0/
+/dist/
+/artifacts/
+
+# Lean 4 / Lake build caches
 proofs/lean4/.lake/
+**/.lake/
+*.olean
+*.ilean
+*.trace
+
+# Python & tooling caches
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# VS Code extension & Node artifacts
+editors/**/node_modules/
+editors/**/*.vsix
+npm-debug.log*
+
+# Archives, logs & temporary scratch files
+*.zip
+*.tar.gz
+*.tgz
+*.log
+*.tmp
+*.bak
+
+# OS & editor metadata
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+.direnv/
+.env
+.env.local

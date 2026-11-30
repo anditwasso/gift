@@ -16,7 +16,7 @@ use gift_ir::module::{
     BuiltinIntrinsic, CmpPred, IrFnSig, IrTypeInfo, TY_BOOL, TY_F64, TY_I64, TY_STR, TY_U64,
     TY_UNIT, UpqModule,
 };
-use gift_ir::upq::{OpCode, TypeId, UpqFunctionArena};
+use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode};
 
 /// Strict and reserved Rust 2024 keywords (including `gen`).
 const RUST_2024_KEYWORDS: &[&str] = &[
@@ -364,6 +364,11 @@ fn emit_single_crate_with_design_name(
     let mut entry_fn_ret_ty = String::from("i64");
     let mut entry_fn_param_count = 0usize;
 
+    let fn_map: BTreeMap<u64, &BorrowElidedSig> = lowered_sigs
+        .iter()
+        .map(|s| (s.fn_def_id, s))
+        .collect();
+
     for sig in &lowered_sigs {
         if sig.is_entry {
             has_entry_fn = true;
@@ -372,7 +377,7 @@ fn emit_single_crate_with_design_name(
             entry_fn_param_count = sig.params.len();
         }
         let arena = module.find_fn_by_id(sig.fn_def_id);
-        emit_lowered_function(&mut out, sig, arena, &cert_index);
+        emit_lowered_function(&mut out, sig, arena, &cert_index, &fn_map);
     }
 
     // Pass 3: Zero-allocation fused fold helper demonstrating O(1) extra space streaming.
@@ -895,16 +900,31 @@ fn pass9_crate_emitter(
     EjectedWorkspace { files }
 }
 
+/// Shared lowering context for emitting a Zone A function body.
+struct FnEmitCtx<'a> {
+    sig: &'a BorrowElidedSig,
+    arena: &'a UpqFunctionArena,
+    certs: &'a BTreeMap<u32, &'a VerifiedRangeCert>,
+    fn_map: &'a BTreeMap<u64, &'a BorrowElidedSig>,
+    used_nodes: &'a BTreeSet<u32>,
+}
+
 /// Emits a lowered Zone A function body from an [`UpqFunctionArena`] with Wall 2
-/// proof-erased or fail-closed checked arithmetic and zero unused bindings.
+/// proof-erased or fail-closed checked arithmetic, multi-block CFG dispatch,
+/// sibling `Call` lowering, and zero unused bindings.
 fn emit_lowered_function(
     out: &mut String,
     sig: &BorrowElidedSig,
     arena: Option<&UpqFunctionArena>,
     certs: &BTreeMap<u32, &VerifiedRangeCert>,
+    fn_map: &BTreeMap<u64, &BorrowElidedSig>,
 ) {
-    let used_nodes = arena.map_or_else(BTreeSet::new, collect_used_node_ids);
-    let used_params = arena.map_or_else(BTreeSet::new, collect_used_param_indices);
+    let used_nodes = arena.map_or_else(BTreeSet::new, |a| {
+        collect_used_node_ids(a, fn_map, &sig.ret_ty)
+    });
+    let used_params = arena.map_or_else(BTreeSet::new, |a| {
+        collect_used_param_indices(a, &used_nodes)
+    });
 
     let mut params_str = String::new();
     for (idx, (pname, pty)) in sig.params.iter().enumerate() {
@@ -936,11 +956,40 @@ fn emit_lowered_function(
         return;
     };
 
+    let ctx = FnEmitCtx {
+        sig,
+        arena,
+        certs,
+        fn_map,
+        used_nodes: &used_nodes,
+    };
+
+    let is_multi_block = arena.block_spans.len() > 1
+        || (!arena.block_spans.is_empty()
+            && arena.nodes.iter().any(|n| {
+                matches!(
+                    n.opcode(),
+                    Some(OpCode::Branch | OpCode::Jump | OpCode::Phi)
+                )
+            }));
+
+    if is_multi_block {
+        emit_multiblock_cfg_body(out, &ctx);
+    } else {
+        emit_straight_line_body(out, &ctx);
+    }
+
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+}
+
+/// Emits a straight-line single-block Zone A function body.
+fn emit_straight_line_body(out: &mut String, ctx: &FnEmitCtx<'_>) {
     let mut emitted_return = false;
 
-    for (idx, node) in arena.nodes.iter().enumerate() {
+    for (idx, &node) in ctx.arena.nodes.iter().enumerate() {
         let node_id = u32::try_from(idx).unwrap_or(u32::MAX);
-        let is_used = used_nodes.contains(&node_id);
+        let is_used = ctx.used_nodes.contains(&node_id);
         let binding = if is_used {
             format!("v{node_id}")
         } else {
@@ -955,7 +1004,7 @@ fn emit_lowered_function(
             OpCode::Nop => {}
             OpCode::Param => {
                 let p_idx = node.a as usize;
-                let p_expr = if p_idx < sig.params.len() {
+                let p_expr = if p_idx < ctx.sig.params.len() {
                     format!("p{p_idx}")
                 } else {
                     String::from("0i64")
@@ -983,71 +1032,44 @@ fn emit_lowered_function(
                 }
             }
             OpCode::ZeroInit => {
-                let ty_id = arena.types.get(idx).copied().unwrap_or(TY_I64);
+                let ty_id = ctx.arena.types.get(idx).copied().unwrap_or(TY_I64);
                 let val = default_value_for_type_id(ty_id);
                 if is_used {
                     let _ = writeln!(out, "    let {binding} = {val};");
                 }
             }
-            OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS => {
-                if let Some(arith_op) = ArithOp::from_opcode(opcode) {
-                    let lhs_expr = format!("v{}", node.a);
-                    let rhs_expr = format!("v{}", node.b);
-                    let lhs_cert = certs.get(&node.a).copied();
-                    let rhs_cert = certs.get(&node.b).copied();
-                    let op_cert_id = certs.get(&node_id).map(|c| c.proof_cert_id.as_str());
-                    let expr = emit_arith_expr(
-                        arith_op,
-                        &lhs_expr,
-                        &rhs_expr,
-                        lhs_cert,
-                        rhs_cert,
-                        op_cert_id,
-                    );
+            OpCode::IAdd
+            | OpCode::ISub
+            | OpCode::IMul
+            | OpCode::IDivS
+            | OpCode::IRemS
+            | OpCode::INeg => {
+                if let Some(expr) = emit_arith_or_neg_expr(ctx, node_id, node, opcode) {
                     let _ = writeln!(out, "    let {binding}: i64 = {expr};");
                 }
             }
-            OpCode::INeg => {
-                let lhs_expr = format!("v{}", node.a);
-                let erased = certs.get(&node.a).and_then(|lc| {
-                    if lc.min > I64_MIN_128 && lc.min <= lc.max && lc.max <= I64_MAX_128 {
-                        let cid = certs
-                            .get(&node_id)
-                            .map_or(lc.proof_cert_id.as_str(), |c| c.proof_cert_id.as_str());
-                        Some(format!(
-                            "{lhs_expr}.wrapping_neg() /* proof_cert: {} */",
-                            sanitize_comment_token(cid)
-                        ))
-                    } else {
-                        None
-                    }
-                });
-                let expr = erased.unwrap_or_else(|| {
-                    format!("{lhs_expr}.checked_neg().ok_or(DomainError::ArithmeticOverflow)?")
-                });
-                let _ = writeln!(out, "    let {binding}: i64 = {expr};");
-            }
             OpCode::BitAnd => {
-                let _ = writeln!(out, "    let {binding}: i64 = v{} & v{};", node.a, node.b);
+                if is_used {
+                    let _ = writeln!(out, "    let {binding}: i64 = v{} & v{};", node.a, node.b);
+                }
             }
             OpCode::BitOr => {
-                let _ = writeln!(out, "    let {binding}: i64 = v{} | v{};", node.a, node.b);
+                if is_used {
+                    let _ = writeln!(out, "    let {binding}: i64 = v{} | v{};", node.a, node.b);
+                }
             }
             OpCode::BitXor => {
-                let _ = writeln!(out, "    let {binding}: i64 = v{} ^ v{};", node.a, node.b);
+                if is_used {
+                    let _ = writeln!(out, "    let {binding}: i64 = v{} ^ v{};", node.a, node.b);
+                }
             }
             OpCode::BitNot => {
-                let _ = writeln!(out, "    let {binding}: i64 = !v{};", node.a);
+                if is_used {
+                    let _ = writeln!(out, "    let {binding}: i64 = !v{};", node.a);
+                }
             }
             OpCode::ICmp => {
-                let cmp_op = match CmpPred::from_u32(node.c) {
-                    Some(CmpPred::Ne) => "!=",
-                    Some(CmpPred::LtS | CmpPred::LtU) => "<",
-                    Some(CmpPred::LeS | CmpPred::LeU) => "<=",
-                    Some(CmpPred::GtS | CmpPred::GtU) => ">",
-                    Some(CmpPred::GeS | CmpPred::GeU) => ">=",
-                    Some(CmpPred::Eq) | None => "==",
-                };
+                let cmp_op = icmp_op_str(node.c);
                 if is_used {
                     let _ = writeln!(
                         out,
@@ -1065,9 +1087,58 @@ fn emit_lowered_function(
                     );
                 }
             }
+            OpCode::Call => {
+                let callee_id = u64::from(node.a);
+                if let Some(callee_sig) = ctx.fn_map.get(&callee_id) {
+                    let args = call_arg_node_ids(ctx.arena, node, callee_sig.params.len());
+                    let call_expr = format_call_expr(callee_sig, &args);
+                    if is_used {
+                        let _ = writeln!(
+                            out,
+                            "    let {binding}: {} = {call_expr}?;",
+                            callee_sig.ret_ty
+                        );
+                    } else {
+                        let _ = writeln!(out, "    let _ = {call_expr}?;");
+                    }
+                } else if is_used {
+                    let _ = writeln!(out, "    let {binding}: i64 = 0i64;");
+                }
+            }
+            OpCode::TailCall => {
+                let callee_id = u64::from(node.a);
+                if let Some(callee_sig) = ctx.fn_map.get(&callee_id) {
+                    let args = call_arg_node_ids(ctx.arena, node, callee_sig.params.len());
+                    let call_expr = format_call_expr(callee_sig, &args);
+                    if callee_sig.ret_ty == ctx.sig.ret_ty {
+                        let _ = writeln!(out, "    {call_expr}");
+                    } else {
+                        let _ = writeln!(out, "    let _ = {call_expr}?;");
+                        let _ = writeln!(
+                            out,
+                            "    Ok({})",
+                            default_value_for_rust_ty(&ctx.sig.ret_ty)
+                        );
+                    }
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "    Ok({})",
+                        default_value_for_rust_ty(&ctx.sig.ret_ty)
+                    );
+                }
+                emitted_return = true;
+                break;
+            }
             OpCode::Return => {
-                if sig.ret_ty == "()" {
+                if ctx.sig.ret_ty == "()" {
                     let _ = writeln!(out, "    Ok(())");
+                } else if node.a == NodeId::NONE.raw() {
+                    let _ = writeln!(
+                        out,
+                        "    Ok({})",
+                        default_value_for_rust_ty(&ctx.sig.ret_ty)
+                    );
                 } else {
                     let _ = writeln!(out, "    Ok(v{})", node.a);
                 }
@@ -1088,11 +1159,411 @@ fn emit_lowered_function(
     }
 
     if !emitted_return {
-        let _ = writeln!(out, "    Ok({})", default_value_for_rust_ty(&sig.ret_ty));
+        let _ = writeln!(
+            out,
+            "    Ok({})",
+            default_value_for_rust_ty(&ctx.sig.ret_ty)
+        );
+    }
+}
+
+/// Emits a deterministic `#![no_std]` CFG state machine (`loop { match __pc { ... } }`)
+/// for multi-block `UpqFunctionArena`s with zero unused variables or unused `mut`s.
+fn emit_multiblock_cfg_body(out: &mut String, ctx: &FnEmitCtx<'_>) {
+    let hoisted = collect_hoisted_nodes(ctx);
+    let has_cfg_transfer = ctx.arena.nodes.iter().any(|n| {
+        matches!(
+            n.opcode(),
+            Some(OpCode::Branch | OpCode::Jump | OpCode::Switch)
+        )
+    });
+    let has_used_phi = ctx.arena.nodes.iter().enumerate().any(|(idx, &node)| {
+        let node_id = u32::try_from(idx).unwrap_or(u32::MAX);
+        node.opcode() == Some(OpCode::Phi)
+            && ctx.used_nodes.contains(&node_id)
+            && !phi_incoming_pairs(ctx.arena, node).is_empty()
+    });
+
+    if has_cfg_transfer {
+        let _ = writeln!(out, "    let mut __pc: u32 = 0u32;");
+    } else {
+        let _ = writeln!(out, "    let __pc: u32 = 0u32;");
+    }
+    if has_used_phi {
+        let _ = writeln!(out, "    let mut __prev_bb: u32 = 0u32;");
     }
 
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
+    for &node_id in &hoisted {
+        let idx = node_id as usize;
+        let Some(&node) = ctx.arena.nodes.get(idx) else {
+            continue;
+        };
+        let rust_ty = node_rust_ty(ctx, idx, node);
+        let default_val = default_value_for_rust_ty(&rust_ty);
+        let _ = writeln!(out, "    let mut v{node_id}: {rust_ty} = {default_val};");
+    }
+
+    let _ = writeln!(out, "    loop {{");
+    let _ = writeln!(out, "        match __pc {{");
+
+    for (bb_idx, span) in ctx.arena.block_spans.iter().enumerate() {
+        let bb_id = u32::try_from(bb_idx).unwrap_or(u32::MAX);
+        let start = span.node_start as usize;
+        let end = start
+            .saturating_add(span.node_len as usize)
+            .min(ctx.arena.nodes.len());
+
+        let _ = writeln!(out, "            {bb_id}u32 => {{");
+        let mut terminated = false;
+
+        // Collect leading used Phi nodes so multi-Phi blocks preserve parallel SSA semantics.
+        let mut phi_end = start;
+        let mut live_phis: Vec<(usize, u32, UpqNode)> = Vec::new();
+        while phi_end < end {
+            let node = ctx.arena.nodes[phi_end];
+            if node.opcode() != Some(OpCode::Phi) {
+                break;
+            }
+            let node_id = u32::try_from(phi_end).unwrap_or(u32::MAX);
+            if ctx.used_nodes.contains(&node_id) {
+                live_phis.push((phi_end, node_id, node));
+            }
+            phi_end += 1;
+        }
+
+        if live_phis.len() == 1 {
+            let (idx, node_id, node) = live_phis[0];
+            emit_phi_binding(out, ctx, idx, node_id, node, hoisted.contains(&node_id));
+        } else if live_phis.len() > 1 {
+            for &(idx, node_id, node) in &live_phis {
+                let rust_ty = node_rust_ty(ctx, idx, node);
+                let expr = format_phi_expr(ctx, idx, node);
+                let _ = writeln!(out, "                let __phi_{node_id}: {rust_ty} = {expr};");
+            }
+            for &(idx, node_id, node) in &live_phis {
+                if hoisted.contains(&node_id) {
+                    let _ = writeln!(out, "                v{node_id} = __phi_{node_id};");
+                } else {
+                    let rust_ty = node_rust_ty(ctx, idx, node);
+                    let _ = writeln!(
+                        out,
+                        "                let v{node_id}: {rust_ty} = __phi_{node_id};"
+                    );
+                }
+            }
+        }
+
+        for idx in phi_end..end {
+            let node = ctx.arena.nodes[idx];
+            let node_id = u32::try_from(idx).unwrap_or(u32::MAX);
+            let is_used = ctx.used_nodes.contains(&node_id);
+            let is_hoisted = hoisted.contains(&node_id);
+
+            let Some(opcode) = node.opcode() else {
+                continue;
+            };
+
+            match opcode {
+                OpCode::Nop => {}
+                OpCode::Phi => {
+                    if is_used {
+                        emit_phi_binding(out, ctx, idx, node_id, node, is_hoisted);
+                    }
+                }
+                OpCode::Param => {
+                    if is_used {
+                        let p_idx = node.a as usize;
+                        let p_expr = if p_idx < ctx.sig.params.len() {
+                            format!("p{p_idx}")
+                        } else {
+                            String::from("0i64")
+                        };
+                        let rust_ty = node_rust_ty(ctx, idx, node);
+                        emit_cfg_assign(out, node_id, &rust_ty, &p_expr, is_hoisted);
+                    }
+                }
+                OpCode::ConstInt => {
+                    if is_used {
+                        let raw_imm = node.imm64().unwrap_or(u64::from(node.a));
+                        let val = i64::from_ne_bytes(raw_imm.to_ne_bytes());
+                        let expr = format!("{val}i64");
+                        emit_cfg_assign(out, node_id, "i64", &expr, is_hoisted);
+                    }
+                }
+                OpCode::ConstBool => {
+                    if is_used {
+                        let val = if node.a != 0 { "true" } else { "false" };
+                        emit_cfg_assign(out, node_id, "bool", val, is_hoisted);
+                    }
+                }
+                OpCode::ConstUnit => {
+                    if is_used {
+                        emit_cfg_assign(out, node_id, "()", "()", is_hoisted);
+                    }
+                }
+                OpCode::ZeroInit => {
+                    if is_used {
+                        let rust_ty = node_rust_ty(ctx, idx, node);
+                        let val = default_value_for_rust_ty(&rust_ty);
+                        emit_cfg_assign(out, node_id, &rust_ty, val, is_hoisted);
+                    }
+                }
+                OpCode::IAdd
+                | OpCode::ISub
+                | OpCode::IMul
+                | OpCode::IDivS
+                | OpCode::IRemS
+                | OpCode::INeg => {
+                    if let Some(expr) = emit_arith_or_neg_expr(ctx, node_id, node, opcode) {
+                        if is_used {
+                            emit_cfg_assign(out, node_id, "i64", &expr, is_hoisted);
+                        } else {
+                            let _ = writeln!(out, "                let _ = {expr};");
+                        }
+                    }
+                }
+                OpCode::BitAnd => {
+                    if is_used {
+                        let expr = format!("v{} & v{}", node.a, node.b);
+                        emit_cfg_assign(out, node_id, "i64", &expr, is_hoisted);
+                    }
+                }
+                OpCode::BitOr => {
+                    if is_used {
+                        let expr = format!("v{} | v{}", node.a, node.b);
+                        emit_cfg_assign(out, node_id, "i64", &expr, is_hoisted);
+                    }
+                }
+                OpCode::BitXor => {
+                    if is_used {
+                        let expr = format!("v{} ^ v{}", node.a, node.b);
+                        emit_cfg_assign(out, node_id, "i64", &expr, is_hoisted);
+                    }
+                }
+                OpCode::BitNot => {
+                    if is_used {
+                        let expr = format!("!v{}", node.a);
+                        emit_cfg_assign(out, node_id, "i64", &expr, is_hoisted);
+                    }
+                }
+                OpCode::ICmp => {
+                    if is_used {
+                        let cmp_op = icmp_op_str(node.c);
+                        let expr = format!("v{} {cmp_op} v{}", node.a, node.b);
+                        emit_cfg_assign(out, node_id, "bool", &expr, is_hoisted);
+                    }
+                }
+                OpCode::Select => {
+                    if is_used {
+                        let rust_ty = node_rust_ty(ctx, idx, node);
+                        let expr = format!("if v{} {{ v{} }} else {{ v{} }}", node.a, node.b, node.c);
+                        emit_cfg_assign(out, node_id, &rust_ty, &expr, is_hoisted);
+                    }
+                }
+                OpCode::Call => {
+                    let callee_id = u64::from(node.a);
+                    if let Some(callee_sig) = ctx.fn_map.get(&callee_id) {
+                        let args = call_arg_node_ids(ctx.arena, node, callee_sig.params.len());
+                        let call_expr = format!("{}?", format_call_expr(callee_sig, &args));
+                        if is_used {
+                            emit_cfg_assign(
+                                out,
+                                node_id,
+                                &callee_sig.ret_ty,
+                                &call_expr,
+                                is_hoisted,
+                            );
+                        } else {
+                            let _ = writeln!(out, "                let _ = {call_expr};");
+                        }
+                    } else if is_used {
+                        emit_cfg_assign(out, node_id, "i64", "0i64", is_hoisted);
+                    }
+                }
+                OpCode::TailCall => {
+                    let callee_id = u64::from(node.a);
+                    if let Some(callee_sig) = ctx.fn_map.get(&callee_id) {
+                        let args = call_arg_node_ids(ctx.arena, node, callee_sig.params.len());
+                        let call_expr = format_call_expr(callee_sig, &args);
+                        if callee_sig.ret_ty == ctx.sig.ret_ty {
+                            let _ = writeln!(out, "                return {call_expr};");
+                        } else {
+                            let _ = writeln!(out, "                let _ = {call_expr}?;");
+                            let _ = writeln!(
+                                out,
+                                "                return Ok({});",
+                                default_value_for_rust_ty(&ctx.sig.ret_ty)
+                            );
+                        }
+                    } else {
+                        let _ = writeln!(
+                            out,
+                            "                return Ok({});",
+                            default_value_for_rust_ty(&ctx.sig.ret_ty)
+                        );
+                    }
+                    terminated = true;
+                    break;
+                }
+                OpCode::Branch => {
+                    if has_used_phi {
+                        let _ = writeln!(out, "                __prev_bb = {bb_id}u32;");
+                    }
+                    let _ = writeln!(
+                        out,
+                        "                __pc = if v{} {{ {}u32 }} else {{ {}u32 }};",
+                        node.a, node.b, node.c
+                    );
+                    terminated = true;
+                    break;
+                }
+                OpCode::Jump => {
+                    if has_used_phi {
+                        let _ = writeln!(out, "                __prev_bb = {bb_id}u32;");
+                    }
+                    let _ = writeln!(out, "                __pc = {}u32;", node.a);
+                    terminated = true;
+                    break;
+                }
+                OpCode::Return => {
+                    if ctx.sig.ret_ty == "()" {
+                        let _ = writeln!(out, "                return Ok(());");
+                    } else if node.a == NodeId::NONE.raw() {
+                        let _ = writeln!(
+                            out,
+                            "                return Ok({});",
+                            default_value_for_rust_ty(&ctx.sig.ret_ty)
+                        );
+                    } else {
+                        let _ = writeln!(out, "                return Ok(v{});", node.a);
+                    }
+                    terminated = true;
+                    break;
+                }
+                OpCode::Trap | OpCode::Unreachable => {
+                    let _ = writeln!(
+                        out,
+                        "                return Err(DomainError::contract_violation());"
+                    );
+                    terminated = true;
+                    break;
+                }
+                _ => {
+                    if is_used {
+                        let rust_ty = node_rust_ty(ctx, idx, node);
+                        let val = default_value_for_rust_ty(&rust_ty);
+                        emit_cfg_assign(out, node_id, &rust_ty, val, is_hoisted);
+                    }
+                }
+            }
+        }
+
+        if !terminated {
+            let _ = writeln!(
+                out,
+                "                return Ok({});",
+                default_value_for_rust_ty(&ctx.sig.ret_ty)
+            );
+        }
+        let _ = writeln!(out, "            }}");
+    }
+
+    let _ = writeln!(
+        out,
+        "            _ => return Err(DomainError::overflow()),"
+    );
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+}
+
+/// Emits either an assignment to a hoisted SSA register or a block-local `let` binding.
+fn emit_cfg_assign(
+    out: &mut String,
+    node_id: u32,
+    rust_ty: &str,
+    expr: &str,
+    is_hoisted: bool,
+) {
+    if is_hoisted {
+        let _ = writeln!(out, "                v{node_id} = {expr};");
+    } else {
+        let _ = writeln!(out, "                let v{node_id}: {rust_ty} = {expr};");
+    }
+}
+
+/// Emits a single `Phi` node binding or assignment inside a CFG block arm.
+fn emit_phi_binding(
+    out: &mut String,
+    ctx: &FnEmitCtx<'_>,
+    idx: usize,
+    node_id: u32,
+    node: UpqNode,
+    is_hoisted: bool,
+) {
+    let rust_ty = node_rust_ty(ctx, idx, node);
+    let expr = format_phi_expr(ctx, idx, node);
+    emit_cfg_assign(out, node_id, &rust_ty, &expr, is_hoisted);
+}
+
+/// Formats a `Phi` node's incoming-edge `match __prev_bb { ... }` expression.
+fn format_phi_expr(ctx: &FnEmitCtx<'_>, idx: usize, node: UpqNode) -> String {
+    let rust_ty = node_rust_ty(ctx, idx, node);
+    let default_val = default_value_for_rust_ty(&rust_ty);
+    let pairs = phi_incoming_pairs(ctx.arena, node);
+    if pairs.is_empty() {
+        return String::from(default_val);
+    }
+    let mut expr = String::from("match __prev_bb { ");
+    for (pred_bb, val_id) in pairs {
+        let _ = write!(expr, "{pred_bb}u32 => v{val_id}, ");
+    }
+    let _ = write!(expr, "_ => {default_val} }}");
+    expr
+}
+
+/// Emits the Wall 2 proof-erased or fail-closed checked expression for integer arithmetic or negation.
+fn emit_arith_or_neg_expr(
+    ctx: &FnEmitCtx<'_>,
+    node_id: u32,
+    node: UpqNode,
+    opcode: OpCode,
+) -> Option<String> {
+    if let Some(arith_op) = ArithOp::from_opcode(opcode) {
+        let lhs_expr = format!("v{}", node.a);
+        let rhs_expr = format!("v{}", node.b);
+        let lhs_cert = ctx.certs.get(&node.a).copied();
+        let rhs_cert = ctx.certs.get(&node.b).copied();
+        let op_cert_id = ctx.certs.get(&node_id).map(|c| c.proof_cert_id.as_str());
+        return Some(emit_arith_expr(
+            arith_op,
+            &lhs_expr,
+            &rhs_expr,
+            lhs_cert,
+            rhs_cert,
+            op_cert_id,
+        ));
+    }
+    if opcode == OpCode::INeg {
+        let lhs_expr = format!("v{}", node.a);
+        let erased = ctx.certs.get(&node.a).and_then(|lc| {
+            if lc.min > I64_MIN_128 && lc.min <= lc.max && lc.max <= I64_MAX_128 {
+                let cid = ctx
+                    .certs
+                    .get(&node_id)
+                    .map_or(lc.proof_cert_id.as_str(), |c| c.proof_cert_id.as_str());
+                Some(format!(
+                    "{lhs_expr}.wrapping_neg() /* proof_cert: {} */",
+                    sanitize_comment_token(cid)
+                ))
+            } else {
+                None
+            }
+        });
+        return Some(erased.unwrap_or_else(|| {
+            format!("{lhs_expr}.checked_neg().ok_or(DomainError::ArithmeticOverflow)?")
+        }));
+    }
+    None
 }
 
 /// Emits the canonical `pub fn main_entry() -> Result<i64, DomainError>` entrypoint.
@@ -1925,42 +2396,297 @@ const fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// Collects all `NodeId` raw indices referenced as operands by any node in `arena`.
-fn collect_used_node_ids(arena: &UpqFunctionArena) -> BTreeSet<u32> {
-    let mut used = BTreeSet::new();
-    for node in &arena.nodes {
-        let Some(op) = node.opcode() else {
-            continue;
-        };
-        match op {
-            OpCode::IAdd
+/// Maps an integer comparison predicate discriminant to its Rust operator token.
+#[must_use]
+const fn icmp_op_str(raw_pred: u32) -> &'static str {
+    match CmpPred::from_u32(raw_pred) {
+        Some(CmpPred::Ne) => "!=",
+        Some(CmpPred::LtS | CmpPred::LtU) => "<",
+        Some(CmpPred::LeS | CmpPred::LeU) => "<=",
+        Some(CmpPred::GtS | CmpPred::GtU) => ">",
+        Some(CmpPred::GeS | CmpPred::GeU) => ">=",
+        Some(CmpPred::Eq) | None => "==",
+    }
+}
+
+/// Extracts `Call`/`TailCall` argument `NodeId` raw indices for both `Inline3` and `ExtSlice`.
+fn call_arg_node_ids(
+    arena: &UpqFunctionArena,
+    node: UpqNode,
+    expected_params: usize,
+) -> Vec<u32> {
+    match node.meta_decoded().operand_enc() {
+        OperandEnc::ExtSlice => arena
+            .ext_slice(node.b, node.c)
+            .map_or_else(Vec::new, |slice| {
+                slice
+                    .iter()
+                    .copied()
+                    .filter(|&id| id != NodeId::NONE.raw())
+                    .collect()
+            }),
+        _ => {
+            let mut args = Vec::with_capacity(expected_params.min(2));
+            if expected_params >= 1 && node.b != NodeId::NONE.raw() {
+                args.push(node.b);
+            }
+            if expected_params >= 2 && node.c != NodeId::NONE.raw() {
+                args.push(node.c);
+            }
+            args
+        }
+    }
+}
+
+/// Formats a sibling function call expression `callee_rust_name(v..., ...)`.
+fn format_call_expr(callee_sig: &BorrowElidedSig, args: &[u32]) -> String {
+    let mut call = String::new();
+    let _ = write!(call, "{}(", callee_sig.rust_name);
+    for (idx, (_, pty)) in callee_sig.params.iter().enumerate() {
+        if idx > 0 {
+            call.push_str(", ");
+        }
+        if let Some(&arg_id) = args.get(idx) {
+            let _ = write!(call, "v{arg_id}");
+        } else {
+            call.push_str(default_value_for_rust_ty(pty));
+        }
+    }
+    call.push(')');
+    call
+}
+
+/// Extracts deduplicated `(pred_block_id, value_node_id)` pairs from an `OpCode::Phi` node.
+fn phi_incoming_pairs(arena: &UpqFunctionArena, node: UpqNode) -> Vec<(u32, u32)> {
+    let mut pairs = Vec::new();
+    let mut seen_preds = BTreeSet::new();
+    if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
+        && let Some(raw) = arena.ext_slice(node.a, node.b)
+    {
+        let (chunks, _) = raw.as_chunks::<2>();
+        for chunk in chunks {
+            let pred_bb = chunk[0];
+            let val_id = chunk[1];
+            if val_id != NodeId::NONE.raw() && seen_preds.insert(pred_bb) {
+                pairs.push((pred_bb, val_id));
+            }
+        }
+    }
+    pairs
+}
+
+/// Resolves the Rust 2024 type string for a lowered SSA node.
+fn node_rust_ty(ctx: &FnEmitCtx<'_>, idx: usize, node: UpqNode) -> String {
+    match node.opcode() {
+        Some(OpCode::ICmp | OpCode::ConstBool) => String::from("bool"),
+        Some(OpCode::ConstUnit) => String::from("()"),
+        Some(OpCode::Param) => ctx
+            .sig
+            .params
+            .get(node.a as usize)
+            .map_or_else(|| String::from("i64"), |(_, ty)| ty.clone()),
+        Some(OpCode::Call | OpCode::TailCall) => ctx
+            .fn_map
+            .get(&u64::from(node.a))
+            .map_or_else(|| String::from("i64"), |callee| callee.ret_ty.clone()),
+        Some(
+            OpCode::ConstInt
+            | OpCode::IAdd
             | OpCode::ISub
             | OpCode::IMul
             | OpCode::IDivS
             | OpCode::IRemS
+            | OpCode::INeg
             | OpCode::BitAnd
             | OpCode::BitOr
-            | OpCode::BitXor => {
-                used.insert(node.a);
-                used.insert(node.b);
-            }
-            OpCode::INeg | OpCode::BitNot | OpCode::Return => {
-                used.insert(node.a);
-            }
-            OpCode::Select => {
-                used.insert(node.a);
-                used.insert(node.b);
-                used.insert(node.c);
-            }
-            _ => {}
+            | OpCode::BitXor
+            | OpCode::BitNot,
+        ) => String::from("i64"),
+        _ => {
+            let ty_id = ctx.arena.types.get(idx).copied().unwrap_or(TY_I64);
+            map_param_type_borrow_first(ty_id)
         }
     }
+}
+
+/// Appends all SSA `NodeId` raw indices read by `node` when lowered to Rust.
+fn push_node_operands(
+    arena: &UpqFunctionArena,
+    node: UpqNode,
+    fn_map: &BTreeMap<u64, &BorrowElidedSig>,
+    ret_ty: &str,
+    out: &mut Vec<u32>,
+) {
+    let Some(op) = node.opcode() else {
+        return;
+    };
+    match op {
+        OpCode::IAdd
+        | OpCode::ISub
+        | OpCode::IMul
+        | OpCode::IDivS
+        | OpCode::IRemS
+        | OpCode::BitAnd
+        | OpCode::BitOr
+        | OpCode::BitXor
+        | OpCode::ICmp => {
+            out.push(node.a);
+            out.push(node.b);
+        }
+        OpCode::INeg | OpCode::BitNot | OpCode::Branch => {
+            out.push(node.a);
+        }
+        OpCode::Return => {
+            if ret_ty != "()" && node.a != NodeId::NONE.raw() {
+                out.push(node.a);
+            }
+        }
+        OpCode::Select => {
+            out.push(node.a);
+            out.push(node.b);
+            out.push(node.c);
+        }
+        OpCode::Phi => {
+            for (_, val_id) in phi_incoming_pairs(arena, node) {
+                out.push(val_id);
+            }
+        }
+        OpCode::Call | OpCode::TailCall => {
+            if let Some(callee_sig) = fn_map.get(&u64::from(node.a)) {
+                let args = call_arg_node_ids(arena, node, callee_sig.params.len());
+                out.extend(args);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Collects all `NodeId` raw indices live-referenced by emitted Rust statements in `arena`.
+fn collect_used_node_ids(
+    arena: &UpqFunctionArena,
+    fn_map: &BTreeMap<u64, &BorrowElidedSig>,
+    ret_ty: &str,
+) -> BTreeSet<u32> {
+    let node_count = u32::try_from(arena.nodes.len()).unwrap_or(u32::MAX);
+    let mut used = BTreeSet::new();
+    let mut worklist = Vec::new();
+    let mut scratch = Vec::new();
+
+    for &node in &arena.nodes {
+        let Some(op) = node.opcode() else {
+            continue;
+        };
+        let is_root = matches!(
+            op,
+            OpCode::Return
+                | OpCode::Branch
+                | OpCode::Call
+                | OpCode::TailCall
+                | OpCode::IAdd
+                | OpCode::ISub
+                | OpCode::IMul
+                | OpCode::IDivS
+                | OpCode::IRemS
+                | OpCode::INeg
+        );
+        if is_root {
+            scratch.clear();
+            push_node_operands(arena, node, fn_map, ret_ty, &mut scratch);
+            for &op_id in &scratch {
+                if op_id < node_count && used.insert(op_id) {
+                    worklist.push(op_id);
+                }
+            }
+        }
+    }
+
+    while let Some(id) = worklist.pop() {
+        let Some(&node) = arena.nodes.get(id as usize) else {
+            continue;
+        };
+        scratch.clear();
+        push_node_operands(arena, node, fn_map, ret_ty, &mut scratch);
+        for &op_id in &scratch {
+            if op_id < node_count && used.insert(op_id) {
+                worklist.push(op_id);
+            }
+        }
+    }
+
     used
 }
 
+/// Identifies SSA nodes that must be hoisted above `loop { match __pc { ... } }`
+/// because they are live-in to at least one basic-block arm (cross-block or back-edge use).
+fn collect_hoisted_nodes(ctx: &FnEmitCtx<'_>) -> BTreeSet<u32> {
+    let mut node_to_block = vec![u32::MAX; ctx.arena.nodes.len()];
+    for (bb_idx, span) in ctx.arena.block_spans.iter().enumerate() {
+        let bb_id = u32::try_from(bb_idx).unwrap_or(u32::MAX);
+        let start = span.node_start as usize;
+        let end = start
+            .saturating_add(span.node_len as usize)
+            .min(ctx.arena.nodes.len());
+        for slot in &mut node_to_block[start..end] {
+            *slot = bb_id;
+        }
+    }
+
+    let mut hoisted = BTreeSet::new();
+    let mut scratch = Vec::new();
+    for (bb_idx, span) in ctx.arena.block_spans.iter().enumerate() {
+        let bb_id = u32::try_from(bb_idx).unwrap_or(u32::MAX);
+        let start = span.node_start as usize;
+        let end = start
+            .saturating_add(span.node_len as usize)
+            .min(ctx.arena.nodes.len());
+        for use_idx in start..end {
+            let use_node_id = u32::try_from(use_idx).unwrap_or(u32::MAX);
+            let node = ctx.arena.nodes[use_idx];
+            let Some(op) = node.opcode() else {
+                continue;
+            };
+            let is_emitted = ctx.used_nodes.contains(&use_node_id)
+                || matches!(
+                    op,
+                    OpCode::Return
+                        | OpCode::Branch
+                        | OpCode::Call
+                        | OpCode::TailCall
+                        | OpCode::IAdd
+                        | OpCode::ISub
+                        | OpCode::IMul
+                        | OpCode::IDivS
+                        | OpCode::IRemS
+                        | OpCode::INeg
+                );
+            if !is_emitted {
+                continue;
+            }
+            scratch.clear();
+            push_node_operands(ctx.arena, node, ctx.fn_map, &ctx.sig.ret_ty, &mut scratch);
+            for &def_id in &scratch {
+                if !ctx.used_nodes.contains(&def_id) {
+                    continue;
+                }
+                let def_bb = node_to_block
+                    .get(def_id as usize)
+                    .copied()
+                    .unwrap_or(u32::MAX);
+                if def_bb != bb_id || (def_id as usize) >= use_idx || op == OpCode::Phi {
+                    hoisted.insert(def_id);
+                }
+            }
+        }
+    }
+
+    hoisted
+}
+
 /// Collects parameter indices referenced by `OpCode::Param` nodes whose outputs are used.
-fn collect_used_param_indices(arena: &UpqFunctionArena) -> BTreeSet<u32> {
-    let used_nodes = collect_used_node_ids(arena);
+fn collect_used_param_indices(
+    arena: &UpqFunctionArena,
+    used_nodes: &BTreeSet<u32>,
+) -> BTreeSet<u32> {
     let mut used_params = BTreeSet::new();
     for (idx, node) in arena.nodes.iter().enumerate() {
         let node_id = u32::try_from(idx).unwrap_or(u32::MAX);
@@ -2007,7 +2733,7 @@ fn default_value_for_rust_ty(rust_ty: &str) -> &'static str {
         "bool" => "false",
         "u64" => "0u64",
         "f64" => "0.0f64",
-        "&'static str" => "\"\"",
+        "&'static str" | "&str" => "\"\"",
         _ => "0i64",
     }
 }
@@ -2148,7 +2874,7 @@ mod tests {
     use super::*;
     use gift_ir::module::CfgBuilder;
     use gift_ir::span::DebugSpan;
-    use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, OperandEnc, UnwindTier, UpqNode, ZoneTag};
+    use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
 
     fn sample_module_with_add() -> (UpqModule, Vec<VerifiedRangeCert>) {
         let mut module = UpqModule::new("clearing_ledger");
@@ -2446,5 +3172,238 @@ pub fn bad(x: Option<i64>) -> i64 {
         assert!(ids.contains("R04"));
         assert!(ids.contains("R07"));
         assert!(ids.contains("R15"));
+    }
+
+    #[test]
+    fn multiblock_cfg_with_icmp_branch_phi_and_recursive_call_passes_10000_bps_audit() {
+        let mut module = UpqModule::new("fib_recursive");
+        module.intern_default_types();
+
+        let inline_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        );
+        let ext_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::ExtSlice,
+        );
+        let pure_flags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // Build recursive `fib(n: i64) -> i64` across 4 basic blocks with ICmp, Branch, Call, Jump, Phi.
+        let mut builder = CfgBuilder::new();
+        let bb_entry = builder.new_block();
+        let bb_base = builder.new_block();
+        let bb_rec = builder.new_block();
+        let bb_merge = builder.new_block();
+
+        // bb0 (entry): if n < 2 { goto bb1 } else { goto bb2 }
+        builder.switch_to_block(bb_entry);
+        let n_param = builder.emit(
+            UpqNode::new(OpCode::Param, inline_meta, pure_flags, 0, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let two_cmp = builder.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                2,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let cond = builder.emit(
+            UpqNode::new(
+                OpCode::ICmp,
+                inline_meta,
+                pure_flags,
+                n_param.raw(),
+                two_cmp.raw(),
+                CmpPred::LtS.as_u32(),
+            ),
+            TY_BOOL,
+            DebugSpan::DUMMY,
+        );
+        builder.emit(
+            UpqNode::new(
+                OpCode::Branch,
+                inline_meta,
+                term_flags,
+                cond.raw(),
+                bb_base.raw(),
+                bb_rec.raw(),
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        builder.add_edge(bb_entry, bb_base);
+        builder.add_edge(bb_entry, bb_rec);
+
+        // bb1 (base): jump to merge carrying `n_param`
+        builder.switch_to_block(bb_base);
+        builder.emit(
+            UpqNode::new(OpCode::Jump, inline_meta, term_flags, bb_merge.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        builder.add_edge(bb_base, bb_merge);
+
+        // bb2 (recursive): fib(n - 1) + fib(n - 2), testing both Inline3 and ExtSlice Call args
+        builder.switch_to_block(bb_rec);
+        let one_const = builder.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                1,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let n_minus_1 = builder.emit(
+            UpqNode::new(
+                OpCode::ISub,
+                inline_meta,
+                pure_flags,
+                n_param.raw(),
+                one_const.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let call_1 = builder.emit(
+            UpqNode::new(
+                OpCode::Call,
+                inline_meta,
+                NodeFlags::EMPTY,
+                1,
+                n_minus_1.raw(),
+                NodeId::NONE.raw(),
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let two_sub = builder.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                2,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let n_minus_2 = builder.emit(
+            UpqNode::new(
+                OpCode::ISub,
+                inline_meta,
+                pure_flags,
+                n_param.raw(),
+                two_sub.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let (arg_off, arg_len) = builder.push_ext_operands(&[n_minus_2.raw()]);
+        let call_2 = builder.emit(
+            UpqNode::new(
+                OpCode::Call,
+                ext_meta,
+                NodeFlags::EMPTY,
+                1,
+                arg_off,
+                arg_len,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let rec_sum = builder.emit(
+            UpqNode::new(
+                OpCode::IAdd,
+                inline_meta,
+                pure_flags,
+                call_1.raw(),
+                call_2.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        builder.emit(
+            UpqNode::new(OpCode::Jump, inline_meta, term_flags, bb_merge.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        builder.add_edge(bb_rec, bb_merge);
+
+        // bb3 (merge): phi [(bb_base, n_param), (bb_rec, rec_sum)] -> return
+        builder.switch_to_block(bb_merge);
+        let (phi_off, phi_len) =
+            builder.push_ext_operands(&[bb_base.raw(), n_param.raw(), bb_rec.raw(), rec_sum.raw()]);
+        let phi_res = builder.emit(
+            UpqNode::new(OpCode::Phi, ext_meta, pure_flags, phi_off, phi_len, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        builder.emit(
+            UpqNode::new(
+                OpCode::Return,
+                inline_meta,
+                term_flags,
+                phi_res.raw(),
+                0,
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        let arena = builder.finish(1, 1);
+        assert!(arena.validate());
+
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id: 1,
+            name: String::from("fib"),
+            param_count: 1,
+            param_types: vec![TY_I64],
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.functions.push(arena);
+        module.entry_fn_id = Some(1);
+
+        let src = emit_single_crate_rust0(&module, &[]);
+        let report = audit_rust0_masterpiece(&src);
+        assert!(report.violations.is_empty(), "{:?}", report.violations);
+        assert_eq!(report.score_bps, MASTERPIECE_MAX_BPS);
+        assert!(report.is_masterpiece());
+
+        assert!(src.contains("let mut __pc: u32 = 0u32;"));
+        assert!(src.contains("let mut __prev_bb: u32 = 0u32;"));
+        assert!(src.contains("loop {\n        match __pc {"));
+        assert!(src.contains("match __prev_bb {"));
+        assert!(src.contains("fib(v"));
+        assert!(src.contains("return Ok(v"));
+        assert!(src.contains("_ => return Err(DomainError::overflow()),"));
     }
 }

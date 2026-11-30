@@ -8,8 +8,11 @@
 
 use std::collections::BTreeMap;
 
+use gift_ir::liveness_layout::plan_pettis_hansen_layout;
 use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
 use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
+
+use crate::regalloc::{Location, allocate_registers};
 
 /// Win64 IAT fixup slot index for `ExitProcess`.
 pub const IAT_SLOT_EXIT_PROCESS: u8 = 0;
@@ -762,8 +765,163 @@ fn slot_disp(node_idx: usize) -> Result<i32, String> {
 }
 
 #[inline]
+fn spill_slot_disp(saved_bytes: usize, spill_idx: usize) -> Result<i32, String> {
+    let offset = (spill_idx + 1)
+        .checked_mul(8)
+        .and_then(|v| v.checked_add(saved_bytes))
+        .ok_or_else(|| String::from("stack slot offset overflow"))?;
+    let disp = i32::try_from(offset).map_err(|_| String::from("stack frame exceeds i32 range"))?;
+    Ok(-disp)
+}
+
+#[inline]
 const fn align_up_16(n: usize) -> usize {
     (n + 15) & !15
+}
+
+/// Maps a non-scratch allocatable hardware register encoding from [`crate::regalloc`]
+/// (`Rbx = 3`, `R8 = 8 .. R15 = 15`) to [`Reg`], never colliding with `Rax`/`Rcx`/`Rdx`.
+#[inline]
+const fn reg_from_enc(enc: u8) -> Option<Reg> {
+    match enc {
+        3 => Some(Reg::Rbx),
+        8 => Some(Reg::R8),
+        9 => Some(Reg::R9),
+        10 => Some(Reg::R10),
+        11 => Some(Reg::R11),
+        12 => Some(Reg::R12),
+        13 => Some(Reg::R13),
+        14 => Some(Reg::R14),
+        15 => Some(Reg::R15),
+        _ => None,
+    }
+}
+
+/// Resolved per-node storage location during x86-64 function lowering.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum StorageLoc {
+    Reg(Reg),
+    Stack(i32),
+    None,
+}
+
+/// Per-function register-allocation and stack-frame storage plan.
+struct FnStorage {
+    locs: Vec<StorageLoc>,
+    saved_regs: Vec<Reg>,
+    sub_rsp_i32: i32,
+}
+
+impl FnStorage {
+    fn build(module: &UpqModule, arena: &UpqFunctionArena, abi: X86Abi) -> Result<Self, String> {
+        let node_count = arena.nodes.len();
+        let reg_plan = allocate_registers(arena);
+        let is_leaf = !arena.nodes.iter().any(|n| {
+            matches!(
+                n.opcode(),
+                Some(OpCode::Call | OpCode::TailCall | OpCode::CallIndirect)
+            )
+        });
+
+        if !is_leaf {
+            let mut locs = Vec::with_capacity(node_count);
+            for idx in 0..node_count {
+                locs.push(StorageLoc::Stack(slot_disp(idx)?));
+            }
+            let max_stack_call_args = compute_max_stack_call_args(module, arena, abi);
+            let call_area = align_up_16(abi.shadow_space_bytes() + max_stack_call_args * 8);
+            let locals_area = align_up_16(node_count * 8);
+            let frame_size = align_up_16(locals_area + call_area);
+            let sub_rsp_i32 = i32::try_from(frame_size)
+                .map_err(|_| String::from("function stack frame too large"))?;
+            return Ok(Self {
+                locs,
+                saved_regs: Vec::new(),
+                sub_rsp_i32,
+            });
+        }
+
+        // Leaf function: keep linear-scan register-assigned values in non-scratch
+        // hardware registers and save/restore `used_callee_saved` in prologue/epilogue.
+        let arg_regs = abi.arg_regs();
+        let has_r8_r9_param = arena.nodes.iter().any(|n| {
+            n.opcode() == Some(OpCode::Param)
+                && arg_regs
+                    .get(n.a as usize)
+                    .is_some_and(|&r| matches!(r, Reg::R8 | Reg::R9))
+        });
+
+        let saved_regs: Vec<Reg> = reg_plan
+            .used_callee_saved
+            .iter()
+            .filter_map(|&enc| reg_from_enc(enc))
+            .collect();
+        let saved_bytes = saved_regs.len() * 8;
+
+        let mut locs = Vec::with_capacity(node_count);
+        let mut spill_count = 0usize;
+        for idx in 0..node_count {
+            let loc = match reg_plan.locations.get(idx).copied().flatten() {
+                Some(Location::Reg(enc)) => match reg_from_enc(enc) {
+                    Some(reg) if !(has_r8_r9_param && matches!(reg, Reg::R8 | Reg::R9)) => {
+                        StorageLoc::Reg(reg)
+                    }
+                    _ => {
+                        let disp = spill_slot_disp(saved_bytes, spill_count)?;
+                        spill_count += 1;
+                        StorageLoc::Stack(disp)
+                    }
+                },
+                Some(Location::SpillSlot(_)) => {
+                    let disp = spill_slot_disp(saved_bytes, spill_count)?;
+                    spill_count += 1;
+                    StorageLoc::Stack(disp)
+                }
+                None => StorageLoc::None,
+            };
+            locs.push(loc);
+        }
+
+        // Keep RSP 16-byte aligned below saved RBP: `saved_bytes + sub_rsp` is a multiple of 16.
+        let total_below_rbp = align_up_16(saved_bytes + spill_count * 8);
+        let sub_rsp = total_below_rbp.saturating_sub(saved_bytes);
+        let sub_rsp_i32 =
+            i32::try_from(sub_rsp).map_err(|_| String::from("function stack frame too large"))?;
+
+        Ok(Self {
+            locs,
+            saved_regs,
+            sub_rsp_i32,
+        })
+    }
+
+    #[inline]
+    fn loc(&self, node_idx: usize) -> StorageLoc {
+        self.locs.get(node_idx).copied().unwrap_or(StorageLoc::None)
+    }
+
+    #[inline]
+    fn reg_of(&self, node_idx: usize) -> Option<Reg> {
+        match self.loc(node_idx) {
+            StorageLoc::Reg(r) => Some(r),
+            StorageLoc::Stack(_) | StorageLoc::None => None,
+        }
+    }
+}
+
+fn emit_epilogue(asm: &mut X86Asm, saved_regs: &[Reg], sub_rsp_i32: i32) {
+    if saved_regs.is_empty() {
+        asm.mov_rr(Reg::Rsp, Reg::Rbp);
+    } else {
+        if sub_rsp_i32 > 0 {
+            asm.add_ri32(Reg::Rsp, sub_rsp_i32);
+        }
+        for &reg in saved_regs.iter().rev() {
+            asm.pop(reg);
+        }
+    }
+    asm.pop(Reg::Rbp);
+    asm.ret();
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -785,20 +943,18 @@ fn lower_function(
     }
 
     let node_count = arena.nodes.len();
-    let max_stack_call_args = compute_max_stack_call_args(module, arena, abi);
-    let call_area = align_up_16(abi.shadow_space_bytes() + max_stack_call_args * 8);
-    let locals_area = align_up_16(node_count * 8);
-    let frame_size = align_up_16(locals_area + call_area);
-    let frame_i32 =
-        i32::try_from(frame_size).map_err(|_| String::from("function stack frame too large"))?;
+    let storage = FnStorage::build(module, arena, abi)?;
 
-    // Function prologue (16-byte aligned RSP after `push rbp` + `sub rsp, frame_size`).
+    // Function prologue (16-byte aligned RSP after `push rbp` + callee-saved pushes + `sub rsp`).
     asm.bind_label(fn_label);
     asm.endbr64();
     asm.push(Reg::Rbp);
     asm.mov_rr(Reg::Rbp, Reg::Rsp);
-    if frame_i32 > 0 {
-        asm.sub_ri32(Reg::Rsp, frame_i32);
+    for &reg in &storage.saved_regs {
+        asm.push(reg);
+    }
+    if storage.sub_rsp_i32 > 0 {
+        asm.sub_ri32(Reg::Rsp, storage.sub_rsp_i32);
     }
 
     let block_count = arena.block_spans.len();
@@ -816,6 +972,8 @@ fn lower_function(
                 abi,
                 node_idx,
                 None,
+                None,
+                &storage,
                 &block_labels,
                 fn_labels,
                 print_i64_label,
@@ -823,18 +981,31 @@ fn lower_function(
             )?;
         }
     } else {
-        for (block_idx, span) in arena.block_spans.iter().enumerate() {
+        // Emit basic blocks in Pettis-Hansen hot-chain order (sinking cold trap blocks to tail)
+        // and elide redundant fall-through jumps targeting the immediately following block.
+        let layout = plan_pettis_hansen_layout(arena);
+        for (pos, &block_raw) in layout.ordered_blocks.iter().enumerate() {
+            let block_idx = block_raw as usize;
+            let span = arena.block_spans[block_idx];
+            let next_block = layout.ordered_blocks.get(pos + 1).map(|&b| b as usize);
             asm.bind_label(block_labels[block_idx]);
             let start = span.node_start as usize;
             let end = start + (span.node_len as usize);
             for node_idx in start..end {
+                let fallthrough_block = if node_idx + 1 == end {
+                    next_block
+                } else {
+                    None
+                };
                 lower_node(
                     asm,
                     module,
                     arena,
                     abi,
                     node_idx,
-                    Some(block_idx as u32),
+                    Some(block_raw),
+                    fallthrough_block,
+                    &storage,
                     &block_labels,
                     fn_labels,
                     print_i64_label,
@@ -846,9 +1017,7 @@ fn lower_function(
 
     // Defensive epilogue in case the last block had no explicit Return terminator.
     asm.xor_rr(Reg::Rax, Reg::Rax);
-    asm.mov_rr(Reg::Rsp, Reg::Rbp);
-    asm.pop(Reg::Rbp);
-    asm.ret();
+    emit_epilogue(asm, &storage.saved_regs, storage.sub_rsp_i32);
 
     Ok(())
 }
@@ -883,6 +1052,7 @@ fn emit_phi_copies_for_edge(
     arena: &UpqFunctionArena,
     from_block: Option<u32>,
     target_block: usize,
+    storage: &FnStorage,
 ) -> Result<(), String> {
     let Some(pred_raw) = from_block else {
         return Ok(());
@@ -892,6 +1062,7 @@ fn emit_phi_copies_for_edge(
     };
     let start = span.node_start as usize;
     let end = start + (span.node_len as usize);
+    let mut copies: Vec<(usize, u32)> = Vec::new();
     for node_idx in start..end {
         let node = arena.nodes[node_idx];
         if node.opcode() != Some(OpCode::Phi) {
@@ -902,13 +1073,45 @@ fn emit_phi_copies_for_edge(
         {
             for chunk in pairs.as_chunks::<2>().0 {
                 if chunk[0] == pred_raw {
-                    let src_idx = chunk[1] as usize;
-                    if src_idx < arena.nodes.len() {
-                        asm.mov_load_rbp(Reg::Rax, slot_disp(src_idx)?);
-                        asm.mov_store_rbp(slot_disp(node_idx)?, Reg::Rax);
+                    let src_raw = chunk[1];
+                    if (src_raw as usize) < arena.nodes.len() {
+                        copies.push((node_idx, src_raw));
                     }
                 }
             }
+        }
+    }
+
+    if copies.is_empty() {
+        return Ok(());
+    }
+
+    if copies.len() == 1 {
+        let (dst_idx, src_raw) = copies[0];
+        if let Some(dst_reg) = storage.reg_of(dst_idx) {
+            load_operand(asm, arena, src_raw, dst_reg, storage)?;
+        } else {
+            load_operand(asm, arena, src_raw, Reg::Rax, storage)?;
+            store_result(asm, dst_idx, Reg::Rax, storage);
+        }
+        return Ok(());
+    }
+
+    // Multiple phi copies on the same edge: stage via push/pop for exact parallel-copy semantics.
+    for &(_, src_raw) in &copies {
+        if let Some(src_reg) = storage.reg_of(src_raw as usize) {
+            asm.push(src_reg);
+        } else {
+            load_operand(asm, arena, src_raw, Reg::Rax, storage)?;
+            asm.push(Reg::Rax);
+        }
+    }
+    for &(dst_idx, _) in copies.iter().rev() {
+        if let Some(dst_reg) = storage.reg_of(dst_idx) {
+            asm.pop(dst_reg);
+        } else {
+            asm.pop(Reg::Rax);
+            store_result(asm, dst_idx, Reg::Rax, storage);
         }
     }
     Ok(())
@@ -922,6 +1125,8 @@ fn lower_node(
     abi: X86Abi,
     node_idx: usize,
     cur_block: Option<u32>,
+    fallthrough_block: Option<usize>,
+    storage: &FnStorage,
     block_labels: &[LabelId],
     fn_labels: &BTreeMap<u64, LabelId>,
     print_i64_label: LabelId,
@@ -931,7 +1136,6 @@ fn lower_node(
     let op = node
         .opcode()
         .ok_or_else(|| format!("invalid UPQ opcode {:#04x} at node {node_idx}", node.op))?;
-    let dst = slot_disp(node_idx)?;
 
     match op {
         OpCode::Nop
@@ -946,67 +1150,83 @@ fn lower_node(
         | OpCode::Fence => {}
 
         OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
-            asm.xor_rr(Reg::Rax, Reg::Rax);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            if let Some(dst_reg) = storage.reg_of(node_idx) {
+                asm.xor_rr(dst_reg, dst_reg);
+            } else {
+                asm.xor_rr(Reg::Rax, Reg::Rax);
+                store_result(asm, node_idx, Reg::Rax, storage);
+            }
         }
 
         OpCode::Param => {
             let param_idx = node.a as usize;
             let arg_regs = abi.arg_regs();
             if param_idx < arg_regs.len() {
-                asm.mov_store_rbp(dst, arg_regs[param_idx]);
+                store_result(asm, node_idx, arg_regs[param_idx], storage);
             } else {
                 // Caller stack arguments sit above saved RBP (8B) + return address (8B)
                 // + Win64 shadow space (32B on Win64, 0B on SysV).
                 let stack_idx = param_idx - arg_regs.len();
                 let caller_disp = 16 + (abi.shadow_space_bytes() as i32) + (stack_idx as i32) * 8;
-                asm.mov_load_rbp(Reg::Rax, caller_disp);
-                asm.mov_store_rbp(dst, Reg::Rax);
+                if let Some(dst_reg) = storage.reg_of(node_idx) {
+                    asm.mov_load_rbp(dst_reg, caller_disp);
+                } else {
+                    asm.mov_load_rbp(Reg::Rax, caller_disp);
+                    store_result(asm, node_idx, Reg::Rax, storage);
+                }
             }
         }
 
         OpCode::ConstInt => {
             let val = node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64;
-            asm.mov_ri64(Reg::Rax, val);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            if let Some(dst_reg) = storage.reg_of(node_idx) {
+                asm.mov_ri64(dst_reg, val);
+            } else {
+                asm.mov_ri64(Reg::Rax, val);
+                store_result(asm, node_idx, Reg::Rax, storage);
+            }
         }
 
         OpCode::ConstBool => {
             let val = i64::from(node.a != 0);
-            asm.mov_ri64(Reg::Rax, val);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            if let Some(dst_reg) = storage.reg_of(node_idx) {
+                asm.mov_ri64(dst_reg, val);
+            } else {
+                asm.mov_ri64(Reg::Rax, val);
+                store_result(asm, node_idx, Reg::Rax, storage);
+            }
         }
 
         OpCode::IAdd => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            asm.add_rr(Reg::Rax, Reg::Rcx);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            let rhs = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.add_rr(Reg::Rax, rhs);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::ISub => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            asm.sub_rr(Reg::Rax, Reg::Rcx);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            let rhs = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.sub_rr(Reg::Rax, rhs);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::IMul => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            asm.imul_rr(Reg::Rax, Reg::Rcx);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            let rhs = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.imul_rr(Reg::Rax, rhs);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::IDivS | OpCode::IRemS => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            let divisor = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
             // Mandatory div-by-zero trap check (R-03).
-            asm.test_rr(Reg::Rcx, Reg::Rcx);
+            asm.test_rr(divisor, divisor);
             asm.jcc(Cc::E, trap_label);
             // Guard against i64::MIN / -1 hardware SIGFPE.
             let safe_div = asm.new_label();
-            asm.cmp_ri32(Reg::Rcx, -1);
+            asm.cmp_ri32(divisor, -1);
             asm.jcc(Cc::Ne, safe_div);
             asm.mov_ri64(Reg::Rdx, i64::MIN);
             asm.cmp_rr(Reg::Rax, Reg::Rdx);
@@ -1014,93 +1234,93 @@ fn lower_node(
             asm.bind_label(safe_div);
 
             asm.cqo();
-            asm.idiv_r(Reg::Rcx);
+            asm.idiv_r(divisor);
             let result_reg = if op == OpCode::IDivS {
                 Reg::Rax
             } else {
                 Reg::Rdx
             };
-            asm.mov_store_rbp(dst, result_reg);
+            store_result(asm, node_idx, result_reg, storage);
         }
 
         OpCode::IDivU | OpCode::IRemU => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            asm.test_rr(Reg::Rcx, Reg::Rcx);
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            let divisor = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            asm.test_rr(divisor, divisor);
             asm.jcc(Cc::E, trap_label);
             asm.xor_rr(Reg::Rdx, Reg::Rdx);
-            asm.div_r(Reg::Rcx);
+            asm.div_r(divisor);
             let result_reg = if op == OpCode::IDivU {
                 Reg::Rax
             } else {
                 Reg::Rdx
             };
-            asm.mov_store_rbp(dst, result_reg);
+            store_result(asm, node_idx, result_reg, storage);
         }
 
         OpCode::INeg => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
             asm.neg_r(Reg::Rax);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::BitAnd => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            asm.and_rr(Reg::Rax, Reg::Rcx);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            let rhs = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.and_rr(Reg::Rax, rhs);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::BitOr => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            asm.or_rr(Reg::Rax, Reg::Rcx);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            let rhs = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.or_rr(Reg::Rax, rhs);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::BitXor => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            asm.xor_rr(Reg::Rax, Reg::Rcx);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            let rhs = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.xor_rr(Reg::Rax, rhs);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::BitNot => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
             asm.not_r(Reg::Rax);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::Shl | OpCode::ShrU | OpCode::ShrS => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            load_operand(asm, arena, node.b, Reg::Rcx, storage)?;
             match op {
                 OpCode::Shl => asm.shl_cl(Reg::Rax),
                 OpCode::ShrU => asm.shr_cl(Reg::Rax),
                 OpCode::ShrS => asm.sar_cl(Reg::Rax),
                 _ => {}
             }
-            asm.mov_store_rbp(dst, Reg::Rax);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::ICmp => {
             let pred = CmpPred::from_u32(node.c)
                 .ok_or_else(|| format!("invalid ICmp predicate {} at node {node_idx}", node.c))?;
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            asm.cmp_rr(Reg::Rax, Reg::Rcx);
+            let rhs = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.cmp_rr(Reg::Rax, rhs);
             asm.setcc_al(Cc::from_cmp_pred(pred));
             asm.movzx_rax_al();
-            asm.mov_store_rbp(dst, Reg::Rax);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::Select | OpCode::CtSelect => {
-            load_operand(asm, arena, node.c, Reg::Rax)?;
-            load_operand(asm, arena, node.b, Reg::Rcx)?;
-            load_operand(asm, arena, node.a, Reg::Rdx)?;
-            asm.test_rr(Reg::Rdx, Reg::Rdx);
-            asm.cmovne_rr(Reg::Rax, Reg::Rcx);
-            asm.mov_store_rbp(dst, Reg::Rax);
+            load_operand(asm, arena, node.c, Reg::Rax, storage)?;
+            let true_reg = operand_reg_or_load(asm, arena, node.b, Reg::Rcx, storage)?;
+            let cond_reg = operand_reg_or_load(asm, arena, node.a, Reg::Rdx, storage)?;
+            asm.test_rr(cond_reg, cond_reg);
+            asm.cmovne_rr(Reg::Rax, true_reg);
+            store_result(asm, node_idx, Reg::Rax, storage);
         }
 
         OpCode::Load
@@ -1109,8 +1329,12 @@ fn lower_node(
         | OpCode::Trunc
         | OpCode::BitCast
         | OpCode::Dup => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            asm.mov_store_rbp(dst, Reg::Rax);
+            if let Some(dst_reg) = storage.reg_of(node_idx) {
+                load_operand(asm, arena, node.a, dst_reg, storage)?;
+            } else {
+                load_operand(asm, arena, node.a, Reg::Rax, storage)?;
+                store_result(asm, node_idx, Reg::Rax, storage);
+            }
         }
 
         OpCode::Store => {
@@ -1118,8 +1342,8 @@ fn lower_node(
             if target_slot >= arena.nodes.len() {
                 return Err(format!("Store target slot {target_slot} out of bounds"));
             }
-            load_operand(asm, arena, node.b, Reg::Rax)?;
-            asm.mov_store_rbp(slot_disp(target_slot)?, Reg::Rax);
+            load_operand(asm, arena, node.b, Reg::Rax, storage)?;
+            store_result(asm, target_slot, Reg::Rax, storage);
         }
 
         OpCode::Jump => {
@@ -1127,8 +1351,10 @@ fn lower_node(
             let target_lbl = *block_labels
                 .get(target_idx)
                 .ok_or_else(|| format!("Jump target block {target_idx} out of bounds"))?;
-            emit_phi_copies_for_edge(asm, arena, cur_block, target_idx)?;
-            asm.jmp(target_lbl);
+            emit_phi_copies_for_edge(asm, arena, cur_block, target_idx, storage)?;
+            if fallthrough_block != Some(target_idx) {
+                asm.jmp(target_lbl);
+            }
         }
 
         OpCode::Branch => {
@@ -1140,22 +1366,38 @@ fn lower_node(
             let else_lbl = *block_labels
                 .get(else_idx)
                 .ok_or_else(|| format!("Branch else-block {else_idx} out of bounds"))?;
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            asm.test_rr(Reg::Rax, Reg::Rax);
-            // If phi copies are needed on either edge, emit trampoline edges only when required.
+            let cond_reg = operand_reg_or_load(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.test_rr(cond_reg, cond_reg);
+            // If phi copies are needed on either edge, emit trampoline edges only when required;
+            // elide the trailing unconditional `jmp` whenever an edge falls through directly.
             let then_has_phi = block_has_phi(arena, then_idx);
             let else_has_phi = block_has_phi(arena, else_idx);
             if !then_has_phi && !else_has_phi {
-                asm.jcc(Cc::Ne, then_lbl);
-                asm.jmp(else_lbl);
+                if fallthrough_block == Some(else_idx) {
+                    asm.jcc(Cc::Ne, then_lbl);
+                } else if fallthrough_block == Some(then_idx) {
+                    asm.jcc(Cc::E, else_lbl);
+                } else {
+                    asm.jcc(Cc::Ne, then_lbl);
+                    asm.jmp(else_lbl);
+                }
+            } else if fallthrough_block == Some(else_idx) {
+                let else_edge = asm.new_label();
+                asm.jcc(Cc::E, else_edge);
+                emit_phi_copies_for_edge(asm, arena, cur_block, then_idx, storage)?;
+                asm.jmp(then_lbl);
+                asm.bind_label(else_edge);
+                emit_phi_copies_for_edge(asm, arena, cur_block, else_idx, storage)?;
             } else {
                 let then_edge = asm.new_label();
                 asm.jcc(Cc::Ne, then_edge);
-                emit_phi_copies_for_edge(asm, arena, cur_block, else_idx)?;
+                emit_phi_copies_for_edge(asm, arena, cur_block, else_idx, storage)?;
                 asm.jmp(else_lbl);
                 asm.bind_label(then_edge);
-                emit_phi_copies_for_edge(asm, arena, cur_block, then_idx)?;
-                asm.jmp(then_lbl);
+                emit_phi_copies_for_edge(asm, arena, cur_block, then_idx, storage)?;
+                if fallthrough_block != Some(then_idx) {
+                    asm.jmp(then_lbl);
+                }
             }
         }
 
@@ -1166,7 +1408,7 @@ fn lower_node(
                 arena,
                 abi,
                 node_idx,
-                dst,
+                storage,
                 fn_labels,
                 print_i64_label,
                 trap_label,
@@ -1178,11 +1420,9 @@ fn lower_node(
             if node.a == NodeId::NONE.raw() {
                 asm.xor_rr(Reg::Rax, Reg::Rax);
             } else {
-                load_operand(asm, arena, node.a, Reg::Rax)?;
+                load_operand(asm, arena, node.a, Reg::Rax, storage)?;
             }
-            asm.mov_rr(Reg::Rsp, Reg::Rbp);
-            asm.pop(Reg::Rbp);
-            asm.ret();
+            emit_epilogue(asm, &storage.saved_regs, storage.sub_rsp_i32);
         }
 
         OpCode::Trap | OpCode::Unreachable => {
@@ -1190,8 +1430,8 @@ fn lower_node(
         }
 
         OpCode::Assert => {
-            load_operand(asm, arena, node.a, Reg::Rax)?;
-            asm.test_rr(Reg::Rax, Reg::Rax);
+            let cond_reg = operand_reg_or_load(asm, arena, node.a, Reg::Rax, storage)?;
+            asm.test_rr(cond_reg, cond_reg);
             asm.jcc(Cc::E, trap_label);
         }
 
@@ -1225,6 +1465,7 @@ fn load_operand(
     arena: &UpqFunctionArena,
     operand: u32,
     reg: Reg,
+    storage: &FnStorage,
 ) -> Result<(), String> {
     let idx = operand as usize;
     if idx >= arena.nodes.len() {
@@ -1233,8 +1474,60 @@ fn load_operand(
             arena.nodes.len()
         ));
     }
-    asm.mov_load_rbp(reg, slot_disp(idx)?);
+    match storage.loc(idx) {
+        StorageLoc::Reg(src) => {
+            if src != reg {
+                asm.mov_rr(reg, src);
+            }
+        }
+        StorageLoc::Stack(disp) => {
+            asm.mov_load_rbp(reg, disp);
+        }
+        StorageLoc::None => {
+            return Err(format!("operand NodeId({operand}) has no assigned storage"));
+        }
+    }
     Ok(())
+}
+
+/// Returns the operand's assigned hardware register directly when register-allocated,
+/// otherwise loads it from its stack slot into `scratch` and returns `scratch`.
+fn operand_reg_or_load(
+    asm: &mut X86Asm,
+    arena: &UpqFunctionArena,
+    operand: u32,
+    scratch: Reg,
+    storage: &FnStorage,
+) -> Result<Reg, String> {
+    let idx = operand as usize;
+    if idx >= arena.nodes.len() {
+        return Err(format!(
+            "operand NodeId({operand}) out of bounds (node_count={})",
+            arena.nodes.len()
+        ));
+    }
+    match storage.loc(idx) {
+        StorageLoc::Reg(src) => Ok(src),
+        StorageLoc::Stack(disp) => {
+            asm.mov_load_rbp(scratch, disp);
+            Ok(scratch)
+        }
+        StorageLoc::None => Err(format!("operand NodeId({operand}) has no assigned storage")),
+    }
+}
+
+fn store_result(asm: &mut X86Asm, node_idx: usize, src: Reg, storage: &FnStorage) {
+    match storage.loc(node_idx) {
+        StorageLoc::Reg(dst) => {
+            if dst != src {
+                asm.mov_rr(dst, src);
+            }
+        }
+        StorageLoc::Stack(disp) => {
+            asm.mov_store_rbp(disp, src);
+        }
+        StorageLoc::None => {}
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1244,7 +1537,7 @@ fn lower_call(
     arena: &UpqFunctionArena,
     abi: X86Abi,
     node_idx: usize,
-    dst: i32,
+    storage: &FnStorage,
     fn_labels: &BTreeMap<u64, LabelId>,
     print_i64_label: LabelId,
     trap_label: LabelId,
@@ -1303,22 +1596,20 @@ fn lower_call(
     // Place overflow stack arguments first using RAX as scratch.
     for (i, &arg_id) in args.iter().enumerate().skip(arg_regs.len()) {
         let stack_off = shadow + ((i - arg_regs.len()) as i32) * 8;
-        load_operand(asm, arena, arg_id, Reg::Rax)?;
+        load_operand(asm, arena, arg_id, Reg::Rax, storage)?;
         asm.mov_store_rsp(stack_off, Reg::Rax);
     }
 
     // Load register arguments directly from local RBP slots.
     for (i, &arg_id) in args.iter().enumerate().take(arg_regs.len()) {
-        load_operand(asm, arena, arg_id, arg_regs[i])?;
+        load_operand(asm, arena, arg_id, arg_regs[i], storage)?;
     }
 
     asm.call(target_label);
-    asm.mov_store_rbp(dst, Reg::Rax);
+    store_result(asm, node_idx, Reg::Rax, storage);
 
     if is_tail {
-        asm.mov_rr(Reg::Rsp, Reg::Rbp);
-        asm.pop(Reg::Rbp);
-        asm.ret();
+        emit_epilogue(asm, &storage.saved_regs, storage.sub_rsp_i32);
     }
 
     Ok(())
@@ -1419,5 +1710,310 @@ mod tests {
         assert!(slots.contains(&IAT_SLOT_EXIT_PROCESS));
         assert!(slots.contains(&IAT_SLOT_GET_STD_HANDLE));
         assert!(slots.contains(&IAT_SLOT_WRITE_FILE));
+    }
+
+    #[test]
+    fn leaf_regalloc_and_pettis_hansen_fallthrough_elision() {
+        let pure_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        );
+        let term_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            OperandEnc::Inline3,
+        );
+        let pure_flags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // 1. Leaf arithmetic function: verify linear-scan callee-saved register allocation
+        //    and compact code emission (far smaller than stack-slot-only lowering).
+        let mut arith_cfg = CfgBuilder::new();
+        let entry = arith_cfg.new_block();
+        arith_cfg.switch_to_block(entry);
+        let c1 = arith_cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                10,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let c2 = arith_cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                20,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let s1 = arith_cfg.emit(
+            UpqNode::new(OpCode::IAdd, pure_meta, pure_flags, c1.raw(), c2.raw(), 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let c3 = arith_cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                30,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let c4 = arith_cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                5,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let s2 = arith_cfg.emit(
+            UpqNode::new(OpCode::ISub, pure_meta, pure_flags, c3.raw(), c4.raw(), 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let prod = arith_cfg.emit(
+            UpqNode::new(OpCode::IMul, pure_meta, pure_flags, s1.raw(), s2.raw(), 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let c5 = arith_cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                7,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let total = arith_cfg.emit(
+            UpqNode::new(OpCode::IAdd, pure_meta, pure_flags, prod.raw(), c5.raw(), 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        arith_cfg.emit(
+            UpqNode::new(OpCode::Return, term_meta, term_flags, total.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        let arith_arena = arith_cfg.finish(1, 1);
+
+        let reg_plan = allocate_registers(&arith_arena);
+        assert!(reg_plan.register_assigned > 0);
+        assert_eq!(reg_plan.register_assigned, reg_plan.total_values);
+        assert!(!reg_plan.used_callee_saved.is_empty());
+        assert_eq!(reg_plan.spill_slots, 0);
+
+        let mut arith_mod = UpqModule::new("leaf_arith");
+        arith_mod.intern_default_types();
+        arith_mod.fn_sigs.push(IrFnSig {
+            fn_def_id: 1,
+            name: String::from("main"),
+            param_count: 0,
+            param_types: Vec::new(),
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        arith_mod.functions.push(arith_arena.clone());
+        arith_mod.entry_fn_id = Some(1);
+
+        let mut arith_asm = X86Asm::new();
+        let fn_lbl = arith_asm.new_label();
+        let print_lbl = arith_asm.new_label();
+        let trap_lbl = arith_asm.new_label();
+        let mut fn_labels = BTreeMap::new();
+        fn_labels.insert(1, fn_lbl);
+        lower_function(
+            &mut arith_asm,
+            &arith_mod,
+            &arith_arena,
+            X86Abi::SysV,
+            fn_lbl,
+            &fn_labels,
+            print_lbl,
+            trap_lbl,
+        )
+        .expect("leaf arithmetic lowering must succeed");
+        arith_asm.bind_label(print_lbl);
+        arith_asm.bind_label(trap_lbl);
+        let arith_img = arith_asm.finish(0).expect("fixups must resolve");
+        // Callee-saved RBX push (0x53) / pop (0x5B) emitted, and compact register-allocated code
+        // (stack-slot lowering of 5 constants + 4 binops exceeds 190 bytes).
+        assert!(arith_img.code.contains(&0x53));
+        assert!(arith_img.code.contains(&0x5B));
+        assert!(
+            arith_img.code.len() < 160,
+            "expected compact register-allocated leaf code, got {} bytes",
+            arith_img.code.len()
+        );
+
+        // 2. Pettis-Hansen layout: cold trap block (b1) sits between b0 and hot chain (b2 -> b3).
+        //    Verify b1 is sunk to tail and redundant fall-through `jmp`s on b0->b2 and b2->b3 are elided.
+        let mut cfg = CfgBuilder::new();
+        let b0 = cfg.new_block();
+        let b1_cold = cfg.new_block();
+        let b2_hot = cfg.new_block();
+        let b3_exit = cfg.new_block();
+
+        cfg.switch_to_block(b0);
+        let cond = cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                1,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        cfg.emit(
+            UpqNode::new(
+                OpCode::Branch,
+                term_meta,
+                term_flags,
+                cond.raw(),
+                b2_hot.raw(),
+                b1_cold.raw(),
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        cfg.add_edge(b0, b1_cold);
+        cfg.add_edge(b0, b2_hot);
+
+        cfg.switch_to_block(b1_cold);
+        cfg.emit(
+            UpqNode::new(OpCode::Trap, term_meta, term_flags, 0, 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        cfg.switch_to_block(b2_hot);
+        let val = cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                42,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        cfg.emit(
+            UpqNode::new(OpCode::Jump, term_meta, term_flags, b3_exit.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        cfg.add_edge(b2_hot, b3_exit);
+
+        cfg.switch_to_block(b3_exit);
+        cfg.emit(
+            UpqNode::new(OpCode::Return, term_meta, term_flags, val.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        let ph_arena = cfg.finish(2, 1);
+        let layout = plan_pettis_hansen_layout(&ph_arena);
+        assert_eq!(layout.cold_blocks, vec![b1_cold.raw()]);
+        assert_eq!(
+            layout.ordered_blocks,
+            vec![b0.raw(), b2_hot.raw(), b3_exit.raw(), b1_cold.raw()]
+        );
+        assert!(layout.fallthrough_edges >= 2);
+
+        let mut ph_mod = UpqModule::new("pettis_hansen_demo");
+        ph_mod.intern_default_types();
+        ph_mod.fn_sigs.push(IrFnSig {
+            fn_def_id: 2,
+            name: String::from("main"),
+            param_count: 0,
+            param_types: Vec::new(),
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        ph_mod.functions.push(ph_arena.clone());
+        ph_mod.entry_fn_id = Some(2);
+
+        let mut ph_asm = X86Asm::new();
+        let ph_fn_lbl = ph_asm.new_label();
+        let ph_print_lbl = ph_asm.new_label();
+        let ph_trap_lbl = ph_asm.new_label();
+        let mut ph_fn_labels = BTreeMap::new();
+        ph_fn_labels.insert(2, ph_fn_lbl);
+        lower_function(
+            &mut ph_asm,
+            &ph_mod,
+            &ph_arena,
+            X86Abi::SysV,
+            ph_fn_lbl,
+            &ph_fn_labels,
+            ph_print_lbl,
+            ph_trap_lbl,
+        )
+        .expect("Pettis-Hansen lowering must succeed");
+
+        // Only the single conditional branch to the cold trap block remains;
+        // both fall-through jumps (b0->b2_hot and b2_hot->b3_exit) were elided.
+        assert_eq!(ph_asm.fixups.len(), 1);
+        ph_asm.bind_label(ph_print_lbl);
+        ph_asm.bind_label(ph_trap_lbl);
+        let ph_img = ph_asm.finish(0).expect("fixups must resolve");
+
+        // Cold `ud2` (`0F 0B`) must be emitted AFTER the hot `ret` (`C3`) of `b3_exit`.
+        let hot_ret_pos = ph_img
+            .code
+            .iter()
+            .position(|&b| b == 0xC3)
+            .expect("hot return must be emitted");
+        let cold_ud2_pos = ph_img
+            .code
+            .windows(2)
+            .position(|w| w == [0x0F, 0x0B])
+            .expect("cold trap ud2 must be emitted");
+        assert!(
+            cold_ud2_pos > hot_ret_pos,
+            "cold trap ud2 at {cold_ud2_pos} must appear after hot ret at {hot_ret_pos}"
+        );
     }
 }
