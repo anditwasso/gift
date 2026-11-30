@@ -11,10 +11,13 @@ use gift_codegen::aarch64::emit_elf64_aarch64;
 use gift_codegen::elf64::compile_upq_to_linux_elf64;
 use gift_codegen::macho64::emit_macho64_aarch64;
 use gift_codegen::pe64::compile_upq_to_windows_pe64;
+use gift_codegen::polyglot_bindgen::{emit_python_typing, emit_typescript_dts, emit_wit_interface};
+use gift_codegen::riscv64::emit_elf64_riscv64;
 use gift_codegen::rust0_masterpiece::{
     VerifiedRangeCert, audit_rust0_masterpiece, emit_masterpiece_rust0, emit_single_crate_rust0,
 };
 use gift_codegen::rust_bindgen::emit_rust_2024_interop;
+use gift_codegen::spirv_emit::{compile_module_spirv, validate_spirv_binary};
 use gift_codegen::wasm_emit::{compile_module_wasm32, validate_wasm_binary};
 use gift_codegen::wasm_spirv::compile_upq_to_wasm_det;
 use gift_effect::check_upq_function_effects;
@@ -117,26 +120,6 @@ impl Subcommand {
         }
     }
 
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Build => "build",
-            Self::Check => "check",
-            Self::Run => "run",
-            Self::Verify => "verify",
-            Self::Doctor => "doctor",
-            Self::Test => "test",
-            Self::Fmt => "fmt",
-            Self::Doc => "doc",
-            Self::Lint => "lint",
-            Self::Fix => "fix",
-            Self::Lsp => "lsp",
-            Self::Pkg => "pkg",
-            Self::CompatCheck => "compat-check",
-            Self::Bindgen => "bindgen",
-            Self::Eject => "eject",
-            Self::Mcp => "mcp",
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,7 +135,9 @@ enum BuildTarget {
     Pe64,
     Aarch64Elf64,
     Aarch64Macho64,
+    Riscv64Elf64,
     Wasm,
+    Spirv,
     Rust0,
 }
 
@@ -163,7 +148,9 @@ impl BuildTarget {
             "pe64" | "win64" => Some(Self::Pe64),
             "aarch64-elf64" | "linux-aarch64" => Some(Self::Aarch64Elf64),
             "aarch64-macho64" | "macho64" | "macos-arm64" => Some(Self::Aarch64Macho64),
+            "riscv64-elf64" | "riscv64" | "rv64" => Some(Self::Riscv64Elf64),
             "wasm" | "wasm32" => Some(Self::Wasm),
+            "spirv" | "spv" => Some(Self::Spirv),
             "rust0" => Some(Self::Rust0),
             _ => None,
         }
@@ -175,7 +162,9 @@ impl BuildTarget {
             Self::Pe64 => "a.exe",
             Self::Aarch64Elf64 => "a.aarch64.out",
             Self::Aarch64Macho64 => "a.macho64",
+            Self::Riscv64Elf64 => "a.riscv64.out",
             Self::Wasm => "a.wasm",
+            Self::Spirv => "a.spv",
             Self::Rust0 => "a_rust0.rs",
         }
     }
@@ -186,7 +175,9 @@ impl BuildTarget {
             Self::Pe64 => "Windows x86-64 PE64",
             Self::Aarch64Elf64 => "Linux AArch64 ELF64",
             Self::Aarch64Macho64 => "macOS ARM64 Mach-O64",
+            Self::Riscv64Elf64 => "Linux RISC-V 64 ELF64",
             Self::Wasm => "Wasm32 1.0",
+            Self::Spirv => "SPIR-V 1.6 Compute",
             Self::Rust0 => "Masterpiece Rust-0",
         }
     }
@@ -599,6 +590,16 @@ fn run_build(rest: &[String]) -> Result<String, String> {
         BuildTarget::Aarch64Macho64 => {
             emit_macho64_aarch64(&front.module).map_err(|e| format!("aarch64 macho64 error: {e}"))?
         }
+        BuildTarget::Riscv64Elf64 => {
+            emit_elf64_riscv64(&front.module).map_err(|e| format!("riscv64 elf64 error: {e}"))?
+        }
+        BuildTarget::Spirv => {
+            let spv = compile_module_spirv(&front.module)
+                .map_err(|e| format!("spirv emit error: {e}"))?;
+            let _ = validate_spirv_binary(&spv)
+                .map_err(|e| format!("spirv validation error: {e}"))?;
+            spv
+        }
         BuildTarget::Wasm => {
             let wasm = compile_module_wasm32(&front.module)
                 .map_err(|e| format!("wasm32 emit error: {e}"))?;
@@ -616,7 +617,7 @@ fn run_build(rest: &[String]) -> Result<String, String> {
     #[cfg(unix)]
     if matches!(
         target,
-        BuildTarget::Elf64 | BuildTarget::Aarch64Elf64 | BuildTarget::Aarch64Macho64
+        BuildTarget::Elf64 | BuildTarget::Aarch64Elf64 | BuildTarget::Aarch64Macho64 | BuildTarget::Riscv64Elf64
     ) {
         use std::os::unix::fs::PermissionsExt;
         let perms = fs::Permissions::from_mode(0o755);
@@ -726,8 +727,11 @@ fn run_doc(rest: &[String]) -> Result<String, String> {
 fn parse_bindgen_lang(rest: &[String]) -> Result<&'static str, String> {
     match flag_value(rest, "--lang").as_deref() {
         None | Some("rust") => Ok("rust"),
+        Some("ts") | Some("typescript") => Ok("ts"),
+        Some("py") | Some("python") => Ok("python"),
+        Some("wit") => Ok("wit"),
         Some(other) => Err(format!(
-            "unsupported bindgen target language `{other}` (expected rust)"
+            "unsupported bindgen target language `{other}` (expected rust, ts, python, or wit)"
         )),
     }
 }
@@ -735,14 +739,20 @@ fn parse_bindgen_lang(rest: &[String]) -> Result<&'static str, String> {
 fn run_bindgen(rest: &[String]) -> Result<String, String> {
     let Some(input) = first_positional(rest, &["--lang", "-o"]) else {
         return Ok(
-            "giftc: routed subcommand `bindgen` (pass [--lang rust] <file.gift> [-o <out.rs>])"
+            "giftc: routed subcommand `bindgen` (pass [--lang rust|ts|python|wit] <file.gift> [-o <out>])"
                 .into(),
         );
     };
     let lang = parse_bindgen_lang(rest)?;
     let src = fs::read_to_string(input).map_err(|e| format!("failed to read {input}: {e}"))?;
     let front = compile_frontend(input, &src)?;
-    let generated = emit_rust_2024_interop(&front.module);
+    let generated = match lang {
+        "rust" => emit_rust_2024_interop(&front.module),
+        "ts" => emit_typescript_dts(&front.module),
+        "python" => emit_python_typing(&front.module),
+        "wit" => emit_wit_interface(&front.module),
+        _ => emit_rust_2024_interop(&front.module),
+    };
 
     if let Some(out_path) = flag_value(rest, "-o") {
         fs::write(&out_path, &generated)
@@ -861,6 +871,146 @@ fn run_doctor() -> Result<String, String> {
     ))
 }
 
+
+fn run_fmt(rest: &[String]) -> Result<String, String> {
+    let Some(path) = first_positional(rest, &[]) else {
+        return Ok("giftc fmt: pass <file.gift> [--write] [--check]".into());
+    };
+    let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let formatted = format_source(&src, &FormatConfig::default())
+        .map_err(|e| format!("fmt error: {e:?}"))?;
+    let check_only = rest.iter().any(|a| a == "--check");
+    let write_in_place = rest.iter().any(|a| a == "--write" || a == "-w");
+    if check_only && formatted != src {
+        return Err(format!("giftc fmt --check FAILED: {path} is not canonically formatted"));
+    }
+    if write_in_place && formatted != src {
+        fs::write(path, &formatted).map_err(|e| format!("failed to write {path}: {e}"))?;
+    }
+    Ok(format!(
+        "giftc fmt OK: {path} ({} bytes formatted{})",
+        formatted.len(),
+        if write_in_place { ", written" } else if check_only { ", clean" } else { "" }
+    ))
+}
+
+fn run_fix(rest: &[String]) -> Result<String, String> {
+    let Some(path) = first_positional(rest, &[]) else {
+        return Ok("giftc fix: pass <file.gift> [--write]".into());
+    };
+    let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let engine = LintEngine::default();
+    let before = engine.check(path, &src).len();
+    let formatted = format_source(&src, &FormatConfig::default())
+        .map_err(|e| format!("fix format error: {e:?}"))?;
+    let after = engine.check(path, &formatted).len();
+    let write_in_place = rest.iter().any(|a| a == "--write" || a == "-w");
+    if write_in_place && formatted != src {
+        fs::write(path, &formatted).map_err(|e| format!("failed to write {path}: {e}"))?;
+    }
+    Ok(format!(
+        "giftc fix OK: {path} (findings {before} -> {after}, {} bytes{})",
+        formatted.len(),
+        if write_in_place { ", applied" } else { ", dry-run" }
+    ))
+}
+
+fn run_pkg(rest: &[String]) -> Result<String, String> {
+    let sub = rest.first().map(String::as_str).unwrap_or("check");
+    let dir = rest.get(1).map(String::as_str).unwrap_or(".");
+    let root = Path::new(dir);
+    let manifest_path = root.join("gift.toml");
+    let lock_path = root.join("gift.lock");
+    match sub {
+        "init" => {
+            if !manifest_path.exists() {
+                let name = root
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("gift_pkg");
+                let content = format!(
+                    "[package]\nname = \"{name}\"\nversion = \"0.2.0\"\nedition = \"2026\"\n"
+                );
+                fs::write(&manifest_path, content)
+                    .map_err(|e| format!("failed to write {}: {e}", manifest_path.display()))?;
+            }
+            Ok(format!("giftc pkg init OK: {}", manifest_path.display()))
+        }
+        "lock" => {
+            let manifest = fs::read(&manifest_path)
+                .map_err(|e| format!("failed to read {}: {e}", manifest_path.display()))?;
+            let mut hasher = Sha256::new();
+            hasher.update(&manifest);
+            let digest = hasher.finalize();
+            let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+            let lock_body = format!(
+                "# Gift deterministic lockfile (v0.2.0)\nmanifest_sha256 = \"{hex}\"\n"
+            );
+            fs::write(&lock_path, lock_body)
+                .map_err(|e| format!("failed to write {}: {e}", lock_path.display()))?;
+            Ok(format!("giftc pkg lock OK: {} (sha256={hex})", lock_path.display()))
+        }
+        _ => {
+            let has_manifest = manifest_path.exists();
+            let has_lock = lock_path.exists();
+            Ok(format!(
+                "giftc pkg check OK: dir={dir} (gift.toml={has_manifest}, gift.lock={has_lock})"
+            ))
+        }
+    }
+}
+
+fn run_compat_check(rest: &[String]) -> Result<String, String> {
+    let positionals: Vec<&str> = rest
+        .iter()
+        .filter(|a| !a.starts_with('-'))
+        .map(String::as_str)
+        .collect();
+    if positionals.len() < 2 {
+        return Ok("giftc compat-check: pass <baseline.gift> <candidate.gift>".into());
+    }
+    let base_src = fs::read_to_string(positionals[0])
+        .map_err(|e| format!("failed to read {}: {e}", positionals[0]))?;
+    let cand_src = fs::read_to_string(positionals[1])
+        .map_err(|e| format!("failed to read {}: {e}", positionals[1]))?;
+    let base = compile_frontend(positionals[0], &base_src)?;
+    let cand = compile_frontend(positionals[1], &cand_src)?;
+
+    let mut breaking = Vec::new();
+    for sig in &base.module.fn_sigs {
+        match cand.module.fn_sigs.iter().find(|c| c.name == sig.name) {
+            None => breaking.push(format!("removed public symbol `{}`", sig.name)),
+            Some(c) => {
+                if c.param_count != sig.param_count {
+                    breaking.push(format!(
+                        "arity changed for `{}` ({} -> {})",
+                        sig.name,
+                        sig.param_count,
+                        c.param_count
+                    ));
+                }
+                if c.ret_type != sig.ret_type {
+                    breaking.push(format!("return type changed for `{}`", sig.name));
+                }
+            }
+        }
+    }
+    if breaking.is_empty() {
+        Ok(format!(
+            "giftc compat-check OK: {} -> {} ({} signature(s) compatible, 0 breaking changes)",
+            positionals[0],
+            positionals[1],
+            base.module.fn_sigs.len()
+        ))
+    } else {
+        Err(format!(
+            "giftc compat-check FAILED: {} breaking change(s): {}",
+            breaking.len(),
+            breaking.join("; ")
+        ))
+    }
+}
+
 fn dispatch(action: CliAction) -> Result<String, String> {
     match action {
         CliAction::Help => Ok(HELP_TEXT.to_owned()),
@@ -872,19 +1022,10 @@ fn dispatch(action: CliAction) -> Result<String, String> {
             Subcommand::Verify => run_verify(&rest),
             Subcommand::Doctor => run_doctor(),
             Subcommand::Doc => run_doc(&rest),
-            Subcommand::Fmt => match first_positional(&rest, &[]) {
-                Some(path) => {
-                    let src = fs::read_to_string(path)
-                        .map_err(|e| format!("failed to read {path}: {e}"))?;
-                    let formatted = format_source(&src, &FormatConfig::default())
-                        .map_err(|e| format!("fmt error: {e:?}"))?;
-                    Ok(format!(
-                        "giftc fmt OK: {path} ({} bytes formatted)",
-                        formatted.len()
-                    ))
-                }
-                None => Ok("giftc: routed subcommand `fmt` (pass <file.gift>)".into()),
-            },
+            Subcommand::Fmt => run_fmt(&rest),
+            Subcommand::Fix => run_fix(&rest),
+            Subcommand::Pkg => run_pkg(&rest),
+            Subcommand::CompatCheck => run_compat_check(&rest),
             Subcommand::Lint => match first_positional(&rest, &[]) {
                 Some(path) => {
                     let src = fs::read_to_string(path)
@@ -896,7 +1037,7 @@ fn dispatch(action: CliAction) -> Result<String, String> {
                         findings.len()
                     ))
                 }
-                None => Ok("giftc: routed subcommand `lint` (pass <file.gift>)".into()),
+                None => Ok("giftc lint: pass <file.gift>".into()),
             },
             Subcommand::Test => {
                 let mut s1 = SimRuntime::new(2026);
@@ -917,11 +1058,6 @@ fn dispatch(action: CliAction) -> Result<String, String> {
             Subcommand::Eject => run_eject(&rest),
             Subcommand::Lsp => run_lsp(&rest),
             Subcommand::Mcp => run_mcp(&rest),
-            _ => Ok(format!(
-                "giftc: routed subcommand `{}` (args: {})",
-                cmd.as_str(),
-                rest.len()
-            )),
         },
     }
 }
