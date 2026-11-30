@@ -7,16 +7,10 @@ use std::fmt;
 use gift_ir::hash::sha256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SemVer {
-    pub major: u32,
-    pub minor: u32,
-    pub patch: u32,
-}
+pub struct SemVer { pub major: u32, pub minor: u32, pub patch: u32 }
 
 impl SemVer {
-    pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
-        Self { major, minor, patch }
-    }
+    pub const fn new(major: u32, minor: u32, patch: u32) -> Self { Self { major, minor, patch } }
 }
 
 impl fmt::Display for SemVer {
@@ -43,134 +37,82 @@ pub enum PkgError {
 }
 
 /// Two-phase Minimal Version Selection (MVS) with cycle guard:
-/// - Phase 1 computes the maximum-minimum satisfying version per `(package_name, major_version)`.
-/// - Phase 2 walks only dependencies reachable from `root_deps` using Phase 1's final versions,
-///   pruning orphaned transitive dependencies from upgraded packages, detecting major-version
-///   diamond conflicts on the reachable graph, and enforcing the supply-chain Effect Manifest.
+/// Phase 1 computes max-minimum per `(name, major)`; Phase 2 walks reachable deps,
+/// pruning orphans, detecting major-version diamond conflicts, and enforcing `allowed_effects`.
 pub fn resolve_mvs(
     root_deps: &[(String, SemVer)],
     registry: &[PackageSpec],
     allowed_effects: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, PackageSpec>, PkgError> {
-    // Phase 1: compute max-minimum version per (name, major) with cycle guard.
-    let mut phase1_selected: BTreeMap<(String, u32), PackageSpec> = BTreeMap::new();
+    let mut phase1: BTreeMap<(String, u32), PackageSpec> = BTreeMap::new();
     let mut expanded: BTreeSet<(String, SemVer)> = BTreeSet::new();
-    let mut worklist: Vec<(String, SemVer)> = root_deps.to_vec();
+    let mut worklist = root_deps.to_vec();
 
     while let Some((name, min_ver)) = worklist.pop() {
-        let candidate = registry
-            .iter()
+        let candidate = registry.iter()
             .filter(|p| p.name == name && p.version.major == min_ver.major && p.version >= min_ver)
             .min_by_key(|p| p.version)
             .cloned()
             .ok_or_else(|| PkgError::MissingPackage(name.clone()))?;
-
         let key = (name, candidate.version.major);
-        if let Some(existing) = phase1_selected.get(&key)
-            && candidate.version <= existing.version
-        {
-            continue;
-        }
-
+        if phase1.get(&key).is_some_and(|e| candidate.version <= e.version) { continue; }
         if expanded.insert((candidate.name.clone(), candidate.version)) {
-            for dep in &candidate.deps {
-                worklist.push(dep.clone());
-            }
+            worklist.extend(candidate.deps.iter().cloned());
         }
-        phase1_selected.insert(key, candidate);
+        phase1.insert(key, candidate);
     }
 
-    // Phase 2: walk reachable deps from root_deps using final Phase-1 versions,
-    // pruning orphaned transitive deps from upgraded packages and guarding against cycles.
     let mut final_selected: BTreeMap<String, PackageSpec> = BTreeMap::new();
     let mut visited: BTreeSet<(String, u32)> = BTreeSet::new();
-    let mut queue: Vec<(String, u32)> = root_deps
-        .iter()
-        .map(|(name, ver)| (name.clone(), ver.major))
-        .collect();
+    let mut queue: Vec<_> = root_deps.iter().map(|(n, v)| (n.clone(), v.major)).collect();
 
     while let Some((name, major)) = queue.pop() {
         let key = (name.clone(), major);
-        if !visited.insert(key.clone()) {
-            continue;
+        if !visited.insert(key.clone()) { continue; }
+        let pkg = phase1.get(&key).cloned().ok_or_else(|| PkgError::MissingPackage(name.clone()))?;
+        if let Some(existing) = final_selected.get(&name) && existing.version.major != pkg.version.major {
+            return Err(PkgError::MajorVersionDiamondConflict { pkg: name, v1: existing.version, v2: pkg.version });
         }
-
-        let pkg = phase1_selected
-            .get(&key)
-            .cloned()
-            .ok_or_else(|| PkgError::MissingPackage(name.clone()))?;
-
-        if let Some(existing) = final_selected.get(&name)
-            && existing.version.major != pkg.version.major
-        {
-            return Err(PkgError::MajorVersionDiamondConflict {
-                pkg: name,
-                v1: existing.version,
-                v2: pkg.version,
-            });
+        if let Some(eff) = pkg.declared_effects.iter().find(|e| !allowed_effects.contains(*e)) {
+            return Err(PkgError::UnauthorizedEffect { pkg: pkg.name.clone(), effect: eff.clone() });
         }
-
-        // Supply-chain Effect Manifest check on reachable final packages.
-        for eff in &pkg.declared_effects {
-            if !allowed_effects.contains(eff) {
-                return Err(PkgError::UnauthorizedEffect {
-                    pkg: pkg.name.clone(),
-                    effect: eff.clone(),
-                });
-            }
-        }
-
-        for (dep_name, dep_ver) in &pkg.deps {
-            let dep_key = (dep_name.clone(), dep_ver.major);
-            if !visited.contains(&dep_key) {
-                queue.push(dep_key);
-            }
-        }
-
+        queue.extend(pkg.deps.iter().map(|(n, v)| (n.clone(), v.major)).filter(|k| !visited.contains(k)));
         final_selected.insert(name, pkg);
     }
-
     Ok(final_selected)
 }
 
+fn push_len_str(buf: &mut Vec<u8>, s: &str) {
+    buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
+    buf.extend_from_slice(s.as_bytes());
+    buf.push(0);
+}
+
+fn push_semver(buf: &mut Vec<u8>, v: SemVer) {
+    for part in [v.major, v.minor, v.patch] { buf.extend_from_slice(&part.to_le_bytes()); }
+}
+
 /// Compute content-addressed `GFCAS2-Pkg` lockfile digest over resolved packages,
-/// including sorted `deps` and sorted `declared_effects` so manifest or effect
-/// tampering deterministically changes the lock digest.
+/// including sorted `deps` and sorted `declared_effects`.
 pub fn compute_gfcas2_lock_digest(resolved: &BTreeMap<String, PackageSpec>) -> [u8; 32] {
     let mut buf = Vec::new();
     buf.extend_from_slice(b"GFCAS2-PKG-V1\0");
     buf.extend_from_slice(&(resolved.len() as u64).to_le_bytes());
-
     for (name, pkg) in resolved {
-        buf.extend_from_slice(&(name.len() as u64).to_le_bytes());
-        buf.extend_from_slice(name.as_bytes());
-        buf.push(0);
-        buf.extend_from_slice(&pkg.version.major.to_le_bytes());
-        buf.extend_from_slice(&pkg.version.minor.to_le_bytes());
-        buf.extend_from_slice(&pkg.version.patch.to_le_bytes());
+        push_len_str(&mut buf, name);
+        push_semver(&mut buf, pkg.version);
         buf.extend_from_slice(&pkg.source_hash);
 
         let mut sorted_deps = pkg.deps.clone();
         sorted_deps.sort();
         buf.extend_from_slice(&(sorted_deps.len() as u64).to_le_bytes());
         for (dep_name, dep_ver) in &sorted_deps {
-            buf.extend_from_slice(&(dep_name.len() as u64).to_le_bytes());
-            buf.extend_from_slice(dep_name.as_bytes());
-            buf.push(0);
-            buf.extend_from_slice(&dep_ver.major.to_le_bytes());
-            buf.extend_from_slice(&dep_ver.minor.to_le_bytes());
-            buf.extend_from_slice(&dep_ver.patch.to_le_bytes());
+            push_len_str(&mut buf, dep_name);
+            push_semver(&mut buf, *dep_ver);
         }
-
-        // BTreeSet iteration is already canonically sorted.
         buf.extend_from_slice(&(pkg.declared_effects.len() as u64).to_le_bytes());
-        for eff in &pkg.declared_effects {
-            buf.extend_from_slice(&(eff.len() as u64).to_le_bytes());
-            buf.extend_from_slice(eff.as_bytes());
-            buf.push(0);
-        }
+        for eff in &pkg.declared_effects { push_len_str(&mut buf, eff); }
     }
-
     sha256(&buf)
 }
 
@@ -178,149 +120,78 @@ pub fn compute_gfcas2_lock_digest(resolved: &BTreeMap<String, PackageSpec>) -> [
 mod tests {
     use super::*;
 
-    fn pkg(
-        name: &str,
-        ver: SemVer,
-        hash_byte: u8,
-        deps: Vec<(&str, SemVer)>,
-        effects: Vec<&str>,
-    ) -> PackageSpec {
+    const fn v(major: u32, minor: u32, patch: u32) -> SemVer { SemVer::new(major, minor, patch) }
+    fn pkg(name: &str, version: SemVer, hash: u8, deps: &[(&str, SemVer)], effs: &[&str]) -> PackageSpec {
         PackageSpec {
-            name: name.to_string(),
-            version: ver,
-            source_hash: [hash_byte; 32],
-            deps: deps
-                .into_iter()
-                .map(|(n, v)| (n.to_string(), v))
-                .collect(),
-            declared_effects: effects.into_iter().map(str::to_string).collect(),
+            name: name.into(), version, source_hash: [hash; 32],
+            deps: deps.iter().map(|(n, ver)| ((*n).into(), *ver)).collect(),
+            declared_effects: effs.iter().map(|e| (*e).into()).collect(),
         }
+    }
+    fn roots(items: &[(&str, SemVer)]) -> Vec<(String, SemVer)> {
+        items.iter().map(|(n, ver)| ((*n).into(), *ver)).collect()
     }
 
     #[test]
     fn mvs_picks_minimum_satisfying_version_and_blocks_unauthorized_net() {
-        let reg = vec![
-            pkg("json", SemVer::new(1, 1, 0), 1, vec![], vec![]),
-            pkg("json", SemVer::new(1, 2, 0), 2, vec![], vec![]),
-            pkg("evil", SemVer::new(1, 0, 0), 9, vec![], vec!["port Net"]),
+        let reg = [
+            pkg("json", v(1, 1, 0), 1, &[], &[]),
+            pkg("json", v(1, 2, 0), 2, &[], &[]),
+            pkg("evil", v(1, 0, 0), 9, &[], &["port Net"]),
         ];
-
         let allowed = BTreeSet::new();
-        let res = resolve_mvs(&[("json".into(), SemVer::new(1, 1, 0))], &reg, &allowed).unwrap();
-        assert_eq!(res["json"].version, SemVer::new(1, 1, 0));
+        let res = resolve_mvs(&roots(&[("json", v(1, 1, 0))]), &reg, &allowed).unwrap();
+        assert_eq!(res["json"].version, v(1, 1, 0));
         let d1 = compute_gfcas2_lock_digest(&res);
         assert_eq!(d1, compute_gfcas2_lock_digest(&res));
-
-        // Supply-chain poisoning with undeclared port Net MUST be blocked
-        let err = resolve_mvs(&[("evil".into(), SemVer::new(1, 0, 0))], &reg, &allowed);
-        assert!(matches!(err, Err(PkgError::UnauthorizedEffect { .. })));
+        assert!(matches!(resolve_mvs(&roots(&[("evil", v(1, 0, 0))]), &reg, &allowed), Err(PkgError::UnauthorizedEffect { .. })));
     }
 
     #[test]
     fn mvs_two_phase_prunes_orphaned_transitive_deps_from_upgraded_package() {
-        // `app_a` requires `mid` 1.0.0, which pulls in `orphan` 1.0.0.
-        // `app_b` requires `mid` 1.2.0, which drops `orphan`.
-        // Phase 2 must select `mid` 1.2.0 and prune `orphan` completely.
-        let reg = vec![
-            pkg("app_a", SemVer::new(1, 0, 0), 1, vec![("mid", SemVer::new(1, 0, 0))], vec![]),
-            pkg("app_b", SemVer::new(1, 0, 0), 2, vec![("mid", SemVer::new(1, 2, 0))], vec![]),
-            pkg("mid", SemVer::new(1, 0, 0), 3, vec![("orphan", SemVer::new(1, 0, 0))], vec![]),
-            pkg("mid", SemVer::new(1, 2, 0), 4, vec![], vec![]),
-            pkg("orphan", SemVer::new(1, 0, 0), 5, vec![], vec!["port Net"]),
+        let reg = [
+            pkg("app_a", v(1, 0, 0), 1, &[("mid", v(1, 0, 0))], &[]),
+            pkg("app_b", v(1, 0, 0), 2, &[("mid", v(1, 2, 0))], &[]),
+            pkg("mid", v(1, 0, 0), 3, &[("orphan", v(1, 0, 0))], &[]),
+            pkg("mid", v(1, 2, 0), 4, &[], &[]),
+            pkg("orphan", v(1, 0, 0), 5, &[], &["port Net"]),
         ];
-
-        let allowed = BTreeSet::new();
-        let res = resolve_mvs(
-            &[
-                ("app_a".into(), SemVer::new(1, 0, 0)),
-                ("app_b".into(), SemVer::new(1, 0, 0)),
-            ],
-            &reg,
-            &allowed,
-        )
-        .unwrap();
-
-        assert_eq!(res["mid"].version, SemVer::new(1, 2, 0));
+        let res = resolve_mvs(&roots(&[("app_a", v(1, 0, 0)), ("app_b", v(1, 0, 0))]), &reg, &BTreeSet::new()).unwrap();
+        assert_eq!(res["mid"].version, v(1, 2, 0));
         assert!(!res.contains_key("orphan"));
         assert_eq!(res.len(), 3);
     }
 
     #[test]
     fn mvs_handles_dependency_cycles_without_infinite_loop() {
-        let reg = vec![
-            pkg("a", SemVer::new(1, 0, 0), 1, vec![("b", SemVer::new(1, 0, 0))], vec![]),
-            pkg("b", SemVer::new(1, 0, 0), 2, vec![("a", SemVer::new(1, 0, 0))], vec![]),
+        let reg = [
+            pkg("a", v(1, 0, 0), 1, &[("b", v(1, 0, 0))], &[]),
+            pkg("b", v(1, 0, 0), 2, &[("a", v(1, 0, 0))], &[]),
         ];
-
-        let allowed = BTreeSet::new();
-        let res = resolve_mvs(&[("a".into(), SemVer::new(1, 0, 0))], &reg, &allowed).unwrap();
-        assert_eq!(res.len(), 2);
-        assert_eq!(res["a"].version, SemVer::new(1, 0, 0));
-        assert_eq!(res["b"].version, SemVer::new(1, 0, 0));
+        let res = resolve_mvs(&roots(&[("a", v(1, 0, 0))]), &reg, &BTreeSet::new()).unwrap();
+        assert_eq!((res.len(), res["a"].version, res["b"].version), (2, v(1, 0, 0), v(1, 0, 0)));
     }
 
     #[test]
     fn mvs_detects_major_version_diamond_conflict() {
-        let reg = vec![
-            pkg("p1", SemVer::new(1, 0, 0), 1, vec![("core", SemVer::new(1, 0, 0))], vec![]),
-            pkg("p2", SemVer::new(1, 0, 0), 2, vec![("core", SemVer::new(2, 0, 0))], vec![]),
-            pkg("core", SemVer::new(1, 0, 0), 3, vec![], vec![]),
-            pkg("core", SemVer::new(2, 0, 0), 4, vec![], vec![]),
+        let reg = [
+            pkg("p1", v(1, 0, 0), 1, &[("core", v(1, 0, 0))], &[]),
+            pkg("p2", v(1, 0, 0), 2, &[("core", v(2, 0, 0))], &[]),
+            pkg("core", v(1, 0, 0), 3, &[], &[]),
+            pkg("core", v(2, 0, 0), 4, &[], &[]),
         ];
-
-        let allowed = BTreeSet::new();
-        let err = resolve_mvs(
-            &[
-                ("p1".into(), SemVer::new(1, 0, 0)),
-                ("p2".into(), SemVer::new(1, 0, 0)),
-            ],
-            &reg,
-            &allowed,
-        );
+        let err = resolve_mvs(&roots(&[("p1", v(1, 0, 0)), ("p2", v(1, 0, 0))]), &reg, &BTreeSet::new());
         assert!(matches!(err, Err(PkgError::MajorVersionDiamondConflict { .. })));
     }
 
     #[test]
     fn lock_digest_changes_on_dep_or_effect_tampering_and_is_order_independent() {
-        let base_pkg = pkg(
-            "svc",
-            SemVer::new(1, 0, 0),
-            7,
-            vec![("b", SemVer::new(1, 0, 0)), ("a", SemVer::new(1, 1, 0))],
-            vec!["port Clock"],
-        );
-        let reordered_deps_pkg = pkg(
-            "svc",
-            SemVer::new(1, 0, 0),
-            7,
-            vec![("a", SemVer::new(1, 1, 0)), ("b", SemVer::new(1, 0, 0))],
-            vec!["port Clock"],
-        );
-        let tampered_dep_pkg = pkg(
-            "svc",
-            SemVer::new(1, 0, 0),
-            7,
-            vec![("a", SemVer::new(1, 2, 0)), ("b", SemVer::new(1, 0, 0))],
-            vec!["port Clock"],
-        );
-        let tampered_effect_pkg = pkg(
-            "svc",
-            SemVer::new(1, 0, 0),
-            7,
-            vec![("a", SemVer::new(1, 1, 0)), ("b", SemVer::new(1, 0, 0))],
-            vec!["port Clock", "port Net"],
-        );
-
-        let d_base = compute_gfcas2_lock_digest(&BTreeMap::from([("svc".into(), base_pkg)]));
-        let d_reordered =
-            compute_gfcas2_lock_digest(&BTreeMap::from([("svc".into(), reordered_deps_pkg)]));
-        let d_dep =
-            compute_gfcas2_lock_digest(&BTreeMap::from([("svc".into(), tampered_dep_pkg)]));
-        let d_eff =
-            compute_gfcas2_lock_digest(&BTreeMap::from([("svc".into(), tampered_effect_pkg)]));
-
-        assert_eq!(d_base, d_reordered);
-        assert_ne!(d_base, d_dep);
-        assert_ne!(d_base, d_eff);
+        let digest = |deps: &[(&str, SemVer)], effs: &[&str]| {
+            compute_gfcas2_lock_digest(&BTreeMap::from([("svc".into(), pkg("svc", v(1, 0, 0), 7, deps, effs))]))
+        };
+        let d_base = digest(&[("b", v(1, 0, 0)), ("a", v(1, 1, 0))], &["port Clock"]);
+        assert_eq!(d_base, digest(&[("a", v(1, 1, 0)), ("b", v(1, 0, 0))], &["port Clock"]));
+        assert_ne!(d_base, digest(&[("a", v(1, 2, 0)), ("b", v(1, 0, 0))], &["port Clock"]));
+        assert_ne!(d_base, digest(&[("a", v(1, 1, 0)), ("b", v(1, 0, 0))], &["port Clock", "port Net"]));
     }
 }
