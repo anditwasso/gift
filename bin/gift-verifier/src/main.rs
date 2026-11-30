@@ -1,35 +1,75 @@
 #![forbid(unsafe_code)]
 
 use std::env;
+use std::fs;
 use std::process::ExitCode;
+
+use gift_tcb_core::gfc3::{
+    GFC3_VERSION, Gfc3Header, OP_RUP_ADD, TERM_VAR, compute_target_sha256, compute_vc_sha256,
+    step_tag, verify_gfc3,
+};
+use gift_tcb_core::sha256::Sha256;
+use gift_tcb_core::{CoreReceipt, EvidenceLevel, MkId};
+use gift_verdict_mux::{
+    CORE_BIT, EXT_VALID_MASK, GateId, GateReport, GateVerdict, MK_VALID_MASK, OverallVerdict,
+    VerdictMux,
+};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Gate {
-    SrcZa,
-    MemIr,
-    MachDomain,
-    VerdictMux,
-    All,
+#[derive(Copy, Clone, Debug)]
+struct MkDescriptor {
+    gate: GateId,
+    mk_id: MkId,
+    name: &'static str,
+    domain_tag: &'static [u8],
 }
+
+/// All 12 Tier-1 TCB micro-kernels wired into the 4-Gate dispatcher.
+const MICROKERNELS: [MkDescriptor; 12] = [
+    MkDescriptor { gate: GateId::Gate2SrcMem, mk_id: gift_mk_src_za::MK_ID, name: "gift-mk-src-za", domain_tag: b"MK01-SRC-ZA" },
+    MkDescriptor { gate: GateId::Gate2SrcMem, mk_id: gift_mk_memir::MK_ID, name: "gift-mk-memir", domain_tag: b"MK02-MEMIR" },
+    MkDescriptor { gate: GateId::Gate3MachSec, mk_id: gift_mk_mach_rv64::MK_ID, name: "gift-mk-mach-rv64", domain_tag: b"MK03-MACH-RV64" },
+    MkDescriptor { gate: GateId::Gate3MachSec, mk_id: gift_mk_mach_a64::MK_ID, name: "gift-mk-mach-a64", domain_tag: b"MK04-MACH-A64" },
+    MkDescriptor { gate: GateId::Gate3MachSec, mk_id: gift_mk_mach_x86::MK_ID, name: "gift-mk-mach-x86", domain_tag: b"MK05-MACH-X86" },
+    MkDescriptor { gate: GateId::Gate3MachSec, mk_id: gift_mk_mach_wasm::MK_ID, name: "gift-mk-mach-wasm", domain_tag: b"MK06-MACH-WASM" },
+    MkDescriptor { gate: GateId::Gate4Domain, mk_id: gift_mk_epoch_lens::MK_ID, name: "gift-mk-epoch-lens", domain_tag: b"MK07-EPOCH-LENS" },
+    MkDescriptor { gate: GateId::Gate4Domain, mk_id: gift_mk_gpu_spirv::MK_ID, name: "gift-mk-gpu-spirv", domain_tag: b"MK08-GPU-SPIRV" },
+    MkDescriptor { gate: GateId::Gate4Domain, mk_id: gift_mk_mmio_svd::MK_ID, name: "gift-mk-mmio-svd", domain_tag: b"MK09-MMIO-SVD" },
+    MkDescriptor { gate: GateId::Gate4Domain, mk_id: gift_mk_rtic_srp::MK_ID, name: "gift-mk-rtic-srp", domain_tag: b"MK10-RTIC-SRP" },
+    MkDescriptor { gate: GateId::Gate3MachSec, mk_id: gift_mk_mpk_x86::MK_ID, name: "gift-mk-mpk-x86", domain_tag: b"MK11-MPK-X86" },
+    MkDescriptor { gate: GateId::Gate3MachSec, mk_id: gift_mk_crypto_ct::MK_ID, name: "gift-mk-crypto-ct", domain_tag: b"MK12-CRYPTO-CT" },
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Action {
     Help,
     Version,
-    Verify { gate: Gate, target: String },
+    Gates,
+    SelfTest,
+    VerifyGfc3 { path: String, artifact_sha256: [u8; 32] },
 }
 
-fn parse_gate(raw: &str) -> Result<Gate, String> {
-    match raw {
-        "1" | "src-za" => Ok(Gate::SrcZa),
-        "2" | "memir" => Ok(Gate::MemIr),
-        "3" | "mach" => Ok(Gate::MachDomain),
-        "4" | "verdict" => Ok(Gate::VerdictMux),
-        "all" => Ok(Gate::All),
-        _ => Err(format!("invalid gate selector: {raw}")),
+fn parse_hex32(raw: &str) -> Result<[u8; 32], String> {
+    if raw.len() != 64 {
+        return Err(format!("expected 64 hex chars for sha256, got {}", raw.len()));
     }
+    let mut out = [0u8; 32];
+    for (i, chunk) in raw.as_bytes().chunks_exact(2).enumerate() {
+        let s = std::str::from_utf8(chunk).map_err(|_| "invalid utf-8 in hex".to_owned())?;
+        out[i] = u8::from_str_radix(s, 16).map_err(|_| format!("invalid hex byte: {s}"))?;
+    }
+    Ok(out)
+}
+
+fn to_hex(bytes: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    out
 }
 
 fn parse_args<I, S>(args: I) -> Result<Action, String>
@@ -37,66 +77,176 @@ where
     I: IntoIterator<Item = S>,
     S: Into<String>,
 {
-    let mut gate = Gate::All;
-    let mut target: Option<String> = None;
     let mut iter = args.into_iter().map(Into::into);
+    let mut gfc3_path: Option<String> = None;
+    let mut artifact_sha256 = [0u8; 32];
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Action::Help),
             "--version" | "-V" => return Ok(Action::Version),
-            "--gate" => {
-                let val = iter.next().ok_or_else(|| "missing value for --gate".to_owned())?;
-                gate = parse_gate(&val)?;
+            "--gates" => return Ok(Action::Gates),
+            "--self-test" => return Ok(Action::SelfTest),
+            "--verify-gfc3" => {
+                let p = iter.next().ok_or_else(|| "missing path for --verify-gfc3".to_owned())?;
+                gfc3_path = Some(p);
             }
-            "--input" => {
-                let val = iter.next().ok_or_else(|| "missing value for --input".to_owned())?;
-                target = Some(val);
+            "--artifact-sha256" => {
+                let h = iter.next().ok_or_else(|| "missing hex for --artifact-sha256".to_owned())?;
+                artifact_sha256 = parse_hex32(&h)?;
             }
-            s if s.starts_with('-') => return Err(format!("unknown flag: {s}")),
-            pos => {
-                if target.is_some() {
-                    return Err(format!("unexpected extra argument: {pos}"));
-                }
-                target = Some(pos.to_owned());
-            }
+            other => return Err(format!("unknown argument: {other}")),
         }
     }
-    match target {
-        Some(path) => Ok(Action::Verify { gate, target: path }),
+    match gfc3_path {
+        Some(path) => Ok(Action::VerifyGfc3 { path, artifact_sha256 }),
         None => Ok(Action::Help),
     }
 }
 
-fn run_gate(gate: Gate, target: &str) -> String {
-    let stages: &[&str] = match gate {
-        Gate::SrcZa => &["gate1:src-za"],
-        Gate::MemIr => &["gate2:memir+epoch-lens"],
-        Gate::MachDomain => &["gate3:mach+hw-domain"],
-        Gate::VerdictMux => &["gate4:verdict-mux"],
-        Gate::All => &[
-            "gate1:src-za",
-            "gate2:memir+epoch-lens",
-            "gate3:mach+hw-domain",
-            "gate4:verdict-mux",
-        ],
-    };
-    format!("gift-verifier: target={target} stages={}", stages.join(","))
+fn format_gates() -> String {
+    let mut lines = vec![
+        "Gate1 (GFC3-v1):        bit=0  gift-tcb-core (GATE1-GFC3-V1)".to_owned(),
+    ];
+    for mk in MICROKERNELS {
+        let tag = std::str::from_utf8(mk.domain_tag).unwrap_or("UNKNOWN");
+        lines.push(format!("{:?}: bit={:<2} {} ({tag})", mk.gate, mk.mk_id.get(), mk.name));
+    }
+    lines.join("\n")
 }
 
-fn dispatch(action: Action) -> String {
-    match action {
-        Action::Help => {
-            "gift-verifier [--gate 1|2|3|4|all] [--input <path> | <path>] [--version]".to_owned()
+fn build_selftest_gfc3(artifact: &[u8; 32]) -> Vec<u8> {
+    // 1 Bool var p; clauses c1=[p], c2=[!p]; step RUP_ADD [] hints=[1,2].
+    let sec1: &[u8] = &[0x03, TERM_VAR, 0, 0x01];
+    let sec2: &[u8] = &[0x05, 0, 0x03, 0x01, 0, 0x03, 0x03];
+    let sec3: &[u8] = &[step_tag(OP_RUP_ADD, 0), 0x01, 0x05, 0x03, 0x05];
+    let vc = compute_vc_sha256(sec1, sec2);
+    let hdr = Gfc3Header {
+        version: GFC3_VERSION,
+        flags: 0,
+        payload_len: (sec1.len() + sec2.len() + sec3.len()) as u32,
+        payload_sha256: compute_target_sha256(artifact, &vc),
+    };
+    let mut out = Vec::with_capacity(48 + hdr.payload_len as usize);
+    out.extend_from_slice(&hdr.to_bytes());
+    out.extend_from_slice(sec1);
+    out.extend_from_slice(sec2);
+    out.extend_from_slice(sec3);
+    out
+}
+
+fn run_self_test() -> Result<String, String> {
+    let artifact = Sha256::digest(b"gift-verifier-self-test-v1");
+    let proof = build_selftest_gfc3(&artifact);
+    let gfc3 = verify_gfc3(&proof, &artifact).map_err(|e| format!("gate1 gfc3 failed: {e:?}"))?;
+
+    let mut mux = VerdictMux::strict_all_gates(MK_VALID_MASK, 0);
+    mux.record(GateReport {
+        gate: GateId::Gate1Gfc3,
+        domain_tag: GateId::Gate1Gfc3.domain_tag(),
+        verdict: GateVerdict::Proven,
+        evidence: EvidenceLevel::Proven,
+        witness_digest: gfc3.vc_sha256,
+        mk_mask: CORE_BIT,
+        invoked_ext_mask: gfc3.invoked_ext_mask,
+    });
+    for mk in MICROKERNELS {
+        let receipt = CoreReceipt::seal(mk.mk_id, EvidenceLevel::Proven, mk.domain_tag);
+        if !receipt.verify_payload(mk.domain_tag) {
+            return Err(format!("receipt self-check failed for {}", mk.name));
         }
-        Action::Version => format!("gift-verifier {VERSION}"),
-        Action::Verify { gate, target } => run_gate(gate, &target),
+        mux.record(GateReport {
+            gate: mk.gate,
+            domain_tag: mk.domain_tag,
+            verdict: GateVerdict::Proven,
+            evidence: receipt.evidence(),
+            witness_digest: *receipt.digest(),
+            mk_mask: 1u16 << mk.mk_id.get(),
+            invoked_ext_mask: 0,
+        });
+    }
+    let att = mux.finalize();
+    if att.overall != OverallVerdict::Accepted || att.mk_mask != MK_VALID_MASK {
+        return Err(format!("mux self-test rejected: {att:?}"));
+    }
+    let mut neg = VerdictMux::strict_all_gates(MK_VALID_MASK, 0);
+    neg.record(GateReport {
+        gate: GateId::Gate1Gfc3,
+        domain_tag: GateId::Gate1Gfc3.domain_tag(),
+        verdict: GateVerdict::Refuted,
+        evidence: EvidenceLevel::Trust,
+        witness_digest: gfc3.vc_sha256,
+        mk_mask: CORE_BIT,
+        invoked_ext_mask: 0,
+    });
+    if neg.finalize().overall != OverallVerdict::Rejected {
+        return Err("fail-closed negative check failed".to_owned());
+    }
+    Ok(format!(
+        "self-test: PASS gates=4 microkernels={} mk_mask=0x{:04x} attestation={}",
+        MICROKERNELS.len(),
+        att.mk_mask,
+        to_hex(&att.attestation_sha256)
+    ))
+}
+
+fn run_verify_gfc3(path: &str, artifact_sha256: &[u8; 32]) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let mut mux = VerdictMux::new(GateId::Gate1Gfc3.bit(), CORE_BIT, EXT_VALID_MASK);
+    match verify_gfc3(&bytes, artifact_sha256) {
+        Ok(v) => {
+            mux.record(GateReport {
+                gate: GateId::Gate1Gfc3,
+                domain_tag: GateId::Gate1Gfc3.domain_tag(),
+                verdict: GateVerdict::Proven,
+                evidence: EvidenceLevel::Proven,
+                witness_digest: v.vc_sha256,
+                mk_mask: CORE_BIT,
+                invoked_ext_mask: v.invoked_ext_mask,
+            });
+            let att = mux.finalize();
+            if att.overall != OverallVerdict::Accepted {
+                return Err(format!("gfc3 mux rejected: {att:?}"));
+            }
+            Ok(format!(
+                "gfc3: ACCEPTED steps={} vc_sha256={} attestation={}",
+                v.steps_executed,
+                to_hex(&v.vc_sha256),
+                to_hex(&att.attestation_sha256)
+            ))
+        }
+        Err(err) => {
+            mux.record(GateReport {
+                gate: GateId::Gate1Gfc3,
+                domain_tag: GateId::Gate1Gfc3.domain_tag(),
+                verdict: GateVerdict::Malformed,
+                evidence: EvidenceLevel::Trust,
+                witness_digest: Sha256::digest(&bytes),
+                mk_mask: CORE_BIT,
+                invoked_ext_mask: 0,
+            });
+            let att = mux.finalize();
+            Err(format!("gfc3: REJECTED ({err:?}) attestation={}", to_hex(&att.attestation_sha256)))
+        }
+    }
+}
+
+fn dispatch(action: Action) -> Result<String, String> {
+    match action {
+        Action::Help => Ok(
+            "gift-verifier [--version] [--help] [--gates] [--self-test] [--verify-gfc3 <path> [--artifact-sha256 <hex64>]]"
+                .to_owned(),
+        ),
+        Action::Version => Ok(format!("gift-verifier {VERSION}")),
+        Action::Gates => Ok(format_gates()),
+        Action::SelfTest => run_self_test(),
+        Action::VerifyGfc3 { path, artifact_sha256 } => run_verify_gfc3(&path, &artifact_sha256),
     }
 }
 
 fn main() -> ExitCode {
-    match parse_args(env::args().skip(1)) {
-        Ok(action) => {
-            println!("{}", dispatch(action));
+    match parse_args(env::args().skip(1)).and_then(dispatch) {
+        Ok(out) => {
+            println!("{out}");
             ExitCode::SUCCESS
         }
         Err(err) => {
@@ -108,29 +258,21 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, Gate, dispatch, parse_args};
+    use super::*;
 
     #[test]
-    fn parses_flags_and_four_gates() {
+    fn cli_flags_and_selftest_pass() {
         assert_eq!(parse_args(Vec::<String>::new()), Ok(Action::Help));
         assert_eq!(parse_args(["--version"]), Ok(Action::Version));
-        let all = parse_args(["bundle.gfc"]).expect("default all gates");
-        assert!(dispatch(all).contains("gate4:verdict-mux"));
-        for (flag, expected) in [
-            ("1", Gate::SrcZa),
-            ("2", Gate::MemIr),
-            ("3", Gate::MachDomain),
-            ("4", Gate::VerdictMux),
-            ("all", Gate::All),
-        ] {
-            let act = parse_args(["--gate", flag, "--input", "a.gfc"]).expect("valid gate");
-            assert_eq!(act, Action::Verify { gate: expected, target: "a.gfc".to_owned() });
-        }
-    }
-
-    #[test]
-    fn rejects_bad_gate_and_unknown_flag() {
-        assert!(parse_args(["--gate", "9", "a.gfc"]).is_err());
+        assert_eq!(parse_args(["--gates"]), Ok(Action::Gates));
+        assert_eq!(parse_args(["--self-test"]), Ok(Action::SelfTest));
+        assert_eq!(
+            parse_args(["--verify-gfc3", "p.gfc3"]),
+            Ok(Action::VerifyGfc3 { path: "p.gfc3".to_owned(), artifact_sha256: [0u8; 32] })
+        );
         assert!(parse_args(["--bogus"]).is_err());
+        let out = run_self_test().expect("self-test passes");
+        assert!(out.contains("PASS") && out.contains("mk_mask=0x1fff"));
+        assert!(format_gates().contains("gift-mk-crypto-ct"));
     }
 }
