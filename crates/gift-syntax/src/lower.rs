@@ -9,13 +9,14 @@
 //! Pure safe Rust (`#![forbid(unsafe_code)]`), zero external crates, resilient on
 //! partial or recovered syntax trees.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gift_ir::diag::{DiagCode, Diagnostic};
 use gift_ir::module::{
     BuiltinIntrinsic, CfgBuilder, CmpPred, ContractDef, IrFnSig, IrTypeInfo, TY_BOOL, TY_F64,
     TY_I64, TY_STR, TY_U64, TY_UNIT, UpqModule,
 };
+use gift_ir::repr_synth::{ReprSynthError, WireFieldSpec, synthesize_wire_tags};
 use gift_ir::span::DebugSpan;
 use gift_ir::upq::{
     BlockId, MultGrade, NodeFlags, NodeId, NodeMeta, OpCode, OperandEnc, TypeId, UnwindTier,
@@ -182,6 +183,44 @@ fn parse_unit_literal_int(raw: &str) -> Option<i64> {
     } else {
         digits.parse::<i64>().ok()
     }
+}
+
+fn extract_wire_tag(node: &CstNode) -> Option<u32> {
+    let tag_node = node
+        .child_nodes()
+        .find(|c| c.kind() == SyntaxKind::WireTag)?;
+    let lit = first_direct_token(tag_node, SyntaxKind::IntLit)?;
+    let val = parse_int_literal(lit.text())?;
+    u32::try_from(val).ok()
+}
+
+fn synthesize_record_wire_tags(
+    record_body: &CstNode,
+) -> Result<(usize, BTreeMap<String, u32>), ReprSynthError> {
+    let mut field_specs = Vec::new();
+    let mut tombstones: BTreeMap<String, u32> = BTreeMap::new();
+
+    for (idx, child) in record_body.child_nodes().enumerate() {
+        match child.kind() {
+            SyntaxKind::FieldDecl => {
+                let field_name = first_lower_ident_token(child)
+                    .map_or_else(|| format!("_f{idx}"), |t| t.text().to_string());
+                let explicit_tag = extract_wire_tag(child);
+                field_specs.push(WireFieldSpec::new(field_name, explicit_tag));
+            }
+            SyntaxKind::FieldTombstone => {
+                if let Some(tag) = extract_wire_tag(child) {
+                    tombstones.insert(format!("__tombstone_{idx}"), tag);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let field_count = field_specs.len();
+    let prior_lock = (!tombstones.is_empty()).then_some(&tombstones);
+    let tags = synthesize_wire_tags(&field_specs, prior_lock)?;
+    Ok((field_count, tags))
 }
 
 /// Collected metadata for a function declaration prior to body lowering.
@@ -380,13 +419,21 @@ impl<'a> ModuleLowerer<'a> {
             .child_nodes()
             .find(|c| c.kind() == SyntaxKind::RecordBody)
         {
-            let field_count = u32::try_from(
-                record_body
-                    .child_nodes()
-                    .filter(|c| c.kind() == SyntaxKind::FieldDecl)
-                    .count(),
-            )
-            .unwrap_or(u32::MAX);
+            let count = match synthesize_record_wire_tags(record_body) {
+                Ok((count, _tags)) => count,
+                Err(err) => {
+                    self.diagnostics.push(Diagnostic::new(
+                        DiagCode::ETypAmbiguous,
+                        to_debug_span(record_body.text_range()),
+                        format!("record `{name}` wire-tag synthesis failed: {err}"),
+                    ));
+                    record_body
+                        .child_nodes()
+                        .filter(|c| c.kind() == SyntaxKind::FieldDecl)
+                        .count()
+                }
+            };
+            let field_count = u32::try_from(count).unwrap_or(u32::MAX);
             let size_bytes = field_count.saturating_mul(8);
             self.intern_named_type(name, false, false, false, field_count, size_bytes, 8);
         } else if let Some(sum_body) = node
@@ -517,6 +564,8 @@ impl<'a> ModuleLowerer<'a> {
         };
 
         let param_count = u32::try_from(param_types.len()).unwrap_or(u32::MAX);
+        let param_names: Vec<String> = params.iter().map(|(pname, _)| pname.clone()).collect();
+        self.module.fn_param_names.insert(fn_def_id, param_names);
         self.module.fn_sigs.push(IrFnSig {
             fn_def_id,
             name: name.clone(),
@@ -2524,5 +2573,130 @@ fn main() -> Int {
         for f in &lowered_broken.module.functions {
             assert!(f.validate());
         }
+    }
+
+    #[test]
+    fn preserves_fn_param_names_for_fib_and_transfer() {
+        let src = r#"type Ledger { from_bal: I64, to_bal: I64 }
+
+fn fib(n: I64) -> I64 {
+  when n <= 1 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+fn transfer(ledger: Ledger, amount: I64) -> I64 {
+  amount
+}
+"#;
+        let parsed = parse(src);
+        assert!(
+            parsed.is_ok(),
+            "parse errors: {:?} {:?}",
+            parsed.diagnostics,
+            parsed.lex_errors
+        );
+
+        let lowered = lower_source_file("param_names", &parsed.cst, src);
+        assert!(
+            lowered.is_ok(),
+            "lowering diagnostics: {:?}",
+            lowered.diagnostics
+        );
+
+        let m = &lowered.module;
+        let fib_id = m.find_sig_by_name("fib").expect("fib present").fn_def_id;
+        assert_eq!(
+            m.fn_param_names.get(&fib_id),
+            Some(&vec![String::from("n")])
+        );
+        assert_eq!(m.param_name(fib_id, 0), Some("n"));
+        assert_eq!(m.param_name(fib_id, 1), None);
+
+        let transfer_id = m
+            .find_sig_by_name("transfer")
+            .expect("transfer present")
+            .fn_def_id;
+        assert_eq!(
+            m.fn_param_names.get(&transfer_id),
+            Some(&vec![String::from("ledger"), String::from("amount")])
+        );
+        assert_eq!(m.param_name(transfer_id, 0), Some("ledger"));
+        assert_eq!(m.param_name(transfer_id, 1), Some("amount"));
+        assert_eq!(m.param_name(transfer_id, 2), None);
+    }
+
+    #[test]
+    fn lowers_untagged_record_fields_with_deterministic_wire_tags() {
+        let src = r#"type Point { x: I64, y: I64 }
+
+type Ledger { from_bal: I64, to_bal: I64 }
+
+type Mixed { #2 second: I64, first: I64, third: I64 }
+"#;
+        let parsed = parse(src);
+        assert!(
+            parsed.is_ok(),
+            "parse errors: {:?} {:?}",
+            parsed.diagnostics,
+            parsed.lex_errors
+        );
+
+        let lowered = lower_source_file("records", &parsed.cst, src);
+        assert!(
+            lowered.is_ok(),
+            "lowering diagnostics: {:?}",
+            lowered.diagnostics
+        );
+
+        let m = &lowered.module;
+        assert!(
+            m.types
+                .iter()
+                .any(|t| t.name == "Point" && t.field_count == 2)
+        );
+        assert!(
+            m.types
+                .iter()
+                .any(|t| t.name == "Ledger" && t.field_count == 2)
+        );
+        assert!(
+            m.types
+                .iter()
+                .any(|t| t.name == "Mixed" && t.field_count == 3)
+        );
+
+        let mut bodies = parsed
+            .cst
+            .child_nodes()
+            .filter(|n| n.kind() == SyntaxKind::TypeDecl)
+            .filter_map(|td| {
+                td.child_nodes()
+                    .find(|c| c.kind() == SyntaxKind::RecordBody)
+            });
+
+        let point_body = bodies.next().expect("Point RecordBody");
+        let (point_count, point_tags) =
+            synthesize_record_wire_tags(point_body).expect("Point wire tags");
+        assert_eq!(point_count, 2);
+        assert_eq!(point_tags.get("x"), Some(&1));
+        assert_eq!(point_tags.get("y"), Some(&2));
+
+        let ledger_body = bodies.next().expect("Ledger RecordBody");
+        let (ledger_count, ledger_tags) =
+            synthesize_record_wire_tags(ledger_body).expect("Ledger wire tags");
+        assert_eq!(ledger_count, 2);
+        assert_eq!(ledger_tags.get("from_bal"), Some(&1));
+        assert_eq!(ledger_tags.get("to_bal"), Some(&2));
+
+        let mixed_body = bodies.next().expect("Mixed RecordBody");
+        let (mixed_count, mixed_tags) =
+            synthesize_record_wire_tags(mixed_body).expect("Mixed wire tags");
+        assert_eq!(mixed_count, 3);
+        assert_eq!(mixed_tags.get("second"), Some(&2));
+        assert_eq!(mixed_tags.get("first"), Some(&1));
+        assert_eq!(mixed_tags.get("third"), Some(&3));
     }
 }

@@ -431,10 +431,26 @@ fn pass1_borrow_elision(module: &UpqModule) -> Vec<BorrowElidedSig> {
             unique
         };
 
+        let mut used_param_names: BTreeSet<String> = BTreeSet::new();
+        used_param_names.insert(rust_name.clone());
         let mut params = Vec::with_capacity(sig.param_types.len());
         for (idx, ty_id) in sig.param_types.iter().enumerate() {
             let rust_ty = map_param_type_borrow_first(*ty_id);
-            params.push((format!("p{idx}"), rust_ty));
+            let base_pname = module
+                .param_name(sig.fn_def_id, idx)
+                .map_or_else(|| format!("p{idx}"), |raw| sanitize_param_ident(raw, idx));
+            let pname = if used_param_names.insert(base_pname.clone()) {
+                base_pname
+            } else {
+                let mut candidate = format!("{base_pname}_{idx}");
+                let mut suffix = 1usize;
+                while !used_param_names.insert(candidate.clone()) {
+                    candidate = format!("{base_pname}_{idx}_{suffix}");
+                    suffix += 1;
+                }
+                candidate
+            };
+            params.push((pname, rust_ty));
         }
 
         let ret_ty = map_ret_type(sig.ret_type);
@@ -2500,6 +2516,40 @@ fn format_phi_expr(ctx: &FnEmitCtx<'_>, idx: usize, node: UpqNode) -> String {
     expr
 }
 
+/// Extracts the signed 64-bit immediate value if `node_id` is an `OpCode::ConstInt`.
+#[must_use]
+fn const_int_value(ctx: &FnEmitCtx<'_>, node_id: u32) -> Option<i64> {
+    let node = ctx.arena.nodes.get(node_id as usize)?;
+    if node.opcode() != Some(OpCode::ConstInt) {
+        return None;
+    }
+    let raw_imm = node.imm64().unwrap_or(u64::from(node.a));
+    Some(i64::from_ne_bytes(raw_imm.to_ne_bytes()))
+}
+
+/// Verifies that a divisor for `Div`/`Rem` is not known to be or include zero.
+#[must_use]
+fn is_div_rem_divisor_safe(
+    op: ArithOp,
+    ctx: &FnEmitCtx<'_>,
+    rhs_id: u32,
+    rhs_cert: Option<&VerifiedRangeCert>,
+) -> bool {
+    if !matches!(op, ArithOp::Div | ArithOp::Rem) {
+        return true;
+    }
+    if const_int_value(ctx, rhs_id) == Some(0) {
+        return false;
+    }
+    if let Some(rc) = rhs_cert
+        && rc.min <= 0
+        && rc.max >= 0
+    {
+        return false;
+    }
+    true
+}
+
 /// Emits the Wall 2 proof-erased or fail-closed checked expression for integer arithmetic or negation.
 fn emit_arith_or_neg_expr(
     ctx: &FnEmitCtx<'_>,
@@ -2512,7 +2562,52 @@ fn emit_arith_or_neg_expr(
         let rhs_expr = val_expr(ctx, node.b);
         let lhs_cert = ctx.certs.get(&node.a).copied();
         let rhs_cert = ctx.certs.get(&node.b).copied();
-        let op_cert_id = ctx.certs.get(&node_id).map(|c| c.proof_cert_id.as_str());
+        let op_cert = ctx.certs.get(&node_id).copied();
+
+        // Direct operation-level Wall 2 proof certificate on `node_id`.
+        if let Some(cert) = op_cert
+            && interval_fits_i64(cert.min, cert.max)
+            && is_div_rem_divisor_safe(arith_op, ctx, node.b, rhs_cert)
+        {
+            let clean_id = sanitize_comment_token(&cert.proof_cert_id);
+            return Some(format!(
+                "{lhs_expr}.{}({rhs_expr}) /* proof_cert: {clean_id} */",
+                arith_op.wrapping_method()
+            ));
+        }
+
+        let op_cert_id = op_cert.map(|c| c.proof_cert_id.as_str());
+
+        // Mixed certified operand + `ConstInt` literal proof erasure.
+        if let Some(lc) = lhs_cert
+            && rhs_cert.is_none()
+            && let Some(rhs_const) = const_int_value(ctx, node.b)
+        {
+            let rhs_val = i128::from(rhs_const);
+            if can_erase_overflow(arith_op, (lc.min, lc.max), (rhs_val, rhs_val)) {
+                let cert_id = op_cert_id.unwrap_or(lc.proof_cert_id.as_str());
+                let clean_id = sanitize_comment_token(cert_id);
+                return Some(format!(
+                    "{lhs_expr}.{}({rhs_expr}) /* proof_cert: {clean_id} */",
+                    arith_op.wrapping_method()
+                ));
+            }
+        }
+        if let Some(rc) = rhs_cert
+            && lhs_cert.is_none()
+            && let Some(lhs_const) = const_int_value(ctx, node.a)
+        {
+            let lhs_val = i128::from(lhs_const);
+            if can_erase_overflow(arith_op, (lhs_val, lhs_val), (rc.min, rc.max)) {
+                let cert_id = op_cert_id.unwrap_or(rc.proof_cert_id.as_str());
+                let clean_id = sanitize_comment_token(cert_id);
+                return Some(format!(
+                    "{lhs_expr}.{}({rhs_expr}) /* proof_cert: {clean_id} */",
+                    arith_op.wrapping_method()
+                ));
+            }
+        }
+
         return Some(emit_arith_expr(
             arith_op,
             &lhs_expr,
@@ -2524,12 +2619,19 @@ fn emit_arith_or_neg_expr(
     }
     if opcode == OpCode::INeg {
         let lhs_expr = val_receiver_expr(ctx, node.a);
+        let op_cert = ctx.certs.get(&node_id).copied();
+        if let Some(cert) = op_cert
+            && interval_fits_i64(cert.min, cert.max)
+            && const_int_value(ctx, node.a) != Some(i64::MIN)
+        {
+            let clean_id = sanitize_comment_token(&cert.proof_cert_id);
+            return Some(format!(
+                "{lhs_expr}.wrapping_neg() /* proof_cert: {clean_id} */"
+            ));
+        }
         let erased = ctx.certs.get(&node.a).and_then(|lc| {
             if lc.min > I64_MIN_128 && lc.min <= lc.max && lc.max <= I64_MAX_128 {
-                let cid = ctx
-                    .certs
-                    .get(&node_id)
-                    .map_or(lc.proof_cert_id.as_str(), |c| c.proof_cert_id.as_str());
+                let cid = op_cert.map_or(lc.proof_cert_id.as_str(), |c| c.proof_cert_id.as_str());
                 Some(format!(
                     "{lhs_expr}.wrapping_neg() /* proof_cert: {} */",
                     sanitize_comment_token(cid)
@@ -3420,8 +3522,8 @@ fn inline_atom_expr(ctx: &FnEmitCtx<'_>, node_id: u32) -> Option<String> {
     match node.opcode()? {
         OpCode::Param => {
             let p_idx = node.a as usize;
-            if p_idx < ctx.sig.params.len() {
-                Some(format!("p{p_idx}"))
+            if let Some((pname, _)) = ctx.sig.params.get(p_idx) {
+                Some(pname.clone())
             } else {
                 Some(String::from("0i64"))
             }
@@ -3955,6 +4057,56 @@ fn sanitize_fn_ident(raw: &str) -> String {
     }
     if RUST_2024_KEYWORDS.contains(&result.as_str()) {
         result.push_str("_fn");
+    }
+    result
+}
+
+/// Returns `true` if `name` collides with an internal SSA temporary binding (`v0`, `v1`, ...).
+#[must_use]
+fn is_reserved_local_name(name: &str) -> bool {
+    if let Some(rest) = name.strip_prefix('v') {
+        return !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
+    }
+    false
+}
+
+/// Converts an arbitrary parameter name into a valid ASCII `snake_case` Rust 2024 identifier,
+/// escaping Rust keywords and falling back to `p{idx}` when empty.
+#[must_use]
+fn sanitize_param_ident(raw: &str, idx: usize) -> String {
+    let mut result = String::new();
+    let mut prev_was_sep = true;
+    let mut prev_was_lower_or_digit = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if ch.is_ascii_uppercase() {
+                if !result.is_empty() && !prev_was_sep && prev_was_lower_or_digit {
+                    result.push('_');
+                }
+                result.push(ch.to_ascii_lowercase());
+                prev_was_lower_or_digit = false;
+            } else {
+                result.push(ch);
+                prev_was_lower_or_digit = true;
+            }
+            prev_was_sep = false;
+        } else if !result.is_empty() && !prev_was_sep {
+            result.push('_');
+            prev_was_sep = true;
+            prev_was_lower_or_digit = false;
+        }
+    }
+    while result.ends_with('_') {
+        result.pop();
+    }
+    if result.is_empty() {
+        return format!("p{idx}");
+    }
+    if result.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+        result.insert_str(0, "p_");
+    }
+    if RUST_2024_KEYWORDS.contains(&result.as_str()) || is_reserved_local_name(&result) {
+        result.push_str("_param");
     }
     result
 }
@@ -4674,5 +4826,281 @@ pub fn bad(x: Option<i64>) -> i64 {
         assert!(src.contains("match __prev_bb { 0u32 => p0,"));
         assert!(src.contains(".checked_sub(1i64).ok_or(DomainError::ArithmeticOverflow)?"));
         assert!(!src.contains("let v0 = p0;"));
+    }
+
+    #[test]
+    fn structured_if_else_uses_human_param_names_and_proof_erased_wrapping_sub() {
+        let mut module = UpqModule::new("fib_proof_erased");
+        module.intern_default_types();
+
+        let inline_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        );
+        let ext_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::ExtSlice,
+        );
+        let pure_flags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        let mut builder = CfgBuilder::new();
+        let bb_entry = builder.new_block();
+        let bb_base = builder.new_block();
+        let bb_rec = builder.new_block();
+        let bb_merge = builder.new_block();
+
+        // bb0 (entry): if n <= 1 { goto bb_base } else { goto bb_rec }
+        builder.switch_to_block(bb_entry);
+        let n_param = builder.emit(
+            UpqNode::new(OpCode::Param, inline_meta, pure_flags, 0, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let one_cmp = builder.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                1,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let cond = builder.emit(
+            UpqNode::new(
+                OpCode::ICmp,
+                inline_meta,
+                pure_flags,
+                n_param.raw(),
+                one_cmp.raw(),
+                CmpPred::LeS.as_u32(),
+            ),
+            TY_BOOL,
+            DebugSpan::DUMMY,
+        );
+        builder.emit(
+            UpqNode::new(
+                OpCode::Branch,
+                inline_meta,
+                term_flags,
+                cond.raw(),
+                bb_base.raw(),
+                bb_rec.raw(),
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        builder.add_edge(bb_entry, bb_base);
+        builder.add_edge(bb_entry, bb_rec);
+
+        // bb1 (base): jump to merge carrying `n`
+        builder.switch_to_block(bb_base);
+        builder.emit(
+            UpqNode::new(OpCode::Jump, inline_meta, term_flags, bb_merge.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        builder.add_edge(bb_base, bb_merge);
+
+        // bb2 (recursive): fib(n - 1) + fib(n - 2)
+        builder.switch_to_block(bb_rec);
+        let one_sub = builder.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                1,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let n_minus_1 = builder.emit(
+            UpqNode::new(
+                OpCode::ISub,
+                inline_meta,
+                pure_flags,
+                n_param.raw(),
+                one_sub.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let call_1 = builder.emit(
+            UpqNode::new(
+                OpCode::Call,
+                inline_meta,
+                NodeFlags::EMPTY,
+                1,
+                n_minus_1.raw(),
+                NodeId::NONE.raw(),
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let two_sub = builder.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                2,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let n_minus_2 = builder.emit(
+            UpqNode::new(
+                OpCode::ISub,
+                inline_meta,
+                pure_flags,
+                n_param.raw(),
+                two_sub.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let call_2 = builder.emit(
+            UpqNode::new(
+                OpCode::Call,
+                inline_meta,
+                NodeFlags::EMPTY,
+                1,
+                n_minus_2.raw(),
+                NodeId::NONE.raw(),
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let rec_sum = builder.emit(
+            UpqNode::new(
+                OpCode::IAdd,
+                inline_meta,
+                pure_flags,
+                call_1.raw(),
+                call_2.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        builder.emit(
+            UpqNode::new(OpCode::Jump, inline_meta, term_flags, bb_merge.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        builder.add_edge(bb_rec, bb_merge);
+
+        // bb3 (merge): phi [(bb_base, n_param), (bb_rec, rec_sum)] -> return
+        builder.switch_to_block(bb_merge);
+        let (phi_off, phi_len) =
+            builder.push_ext_operands(&[bb_base.raw(), n_param.raw(), bb_rec.raw(), rec_sum.raw()]);
+        let phi_res = builder.emit(
+            UpqNode::new(OpCode::Phi, ext_meta, pure_flags, phi_off, phi_len, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        builder.emit(
+            UpqNode::new(
+                OpCode::Return,
+                inline_meta,
+                term_flags,
+                phi_res.raw(),
+                0,
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        let arena = builder.finish(1, 1);
+        assert!(arena.validate());
+
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id: 1,
+            name: String::from("fib"),
+            param_count: 1,
+            param_types: vec![TY_I64],
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.fn_param_names.insert(1, vec![String::from("n")]);
+        module.functions.push(arena);
+        module.entry_fn_id = Some(1);
+
+        let certs = vec![
+            VerifiedRangeCert {
+                node_id: n_minus_1.raw(),
+                min: 0,
+                max: 91,
+                proof_cert_id: String::from("W2-FIB-SUB1"),
+            },
+            VerifiedRangeCert {
+                node_id: n_minus_2.raw(),
+                min: 0,
+                max: 90,
+                proof_cert_id: String::from("W2-FIB-SUB2"),
+            },
+            VerifiedRangeCert {
+                node_id: rec_sum.raw(),
+                min: 0,
+                max: 7_540_113_804_746_346_429,
+                proof_cert_id: String::from("W2-FIB-ADD"),
+            },
+        ];
+
+        let erased_src = emit_single_crate_rust0(&module, &certs);
+        assert!(erased_src.contains("pub fn fib(n: i64) -> Result<i64, DomainError> {"));
+        assert!(erased_src.contains("if n <= 1i64 {"));
+        assert!(erased_src.contains("return Ok(n);"));
+        assert!(erased_src.contains("n.wrapping_sub(1i64) /* proof_cert: W2-FIB-SUB1 */"));
+        assert!(erased_src.contains("n.wrapping_sub(2i64) /* proof_cert: W2-FIB-SUB2 */"));
+        assert!(erased_src.contains(".wrapping_add("));
+        assert!(erased_src.contains("/* proof_cert: W2-FIB-ADD */"));
+        assert!(!erased_src.contains("checked_sub"));
+        assert!(!erased_src.contains("checked_add"));
+        assert!(!erased_src.contains("p0"));
+        assert!(!erased_src.contains("match __pc"));
+
+        let report = audit_rust0_masterpiece(&erased_src);
+        assert!(report.violations.is_empty(), "{:?}", report.violations);
+        assert_eq!(report.score_bps, MASTERPIECE_MAX_BPS);
+        assert!(report.is_masterpiece());
+
+        // Without certs, human param name `n` is still used with fail-closed `checked_sub`.
+        let checked_src = emit_single_crate_rust0(&module, &[]);
+        assert!(checked_src.contains("pub fn fib(n: i64) -> Result<i64, DomainError> {"));
+        assert!(checked_src.contains("n.checked_sub(1i64).ok_or(DomainError::ArithmeticOverflow)?"));
+        assert!(!checked_src.contains("p0"));
+        assert!(audit_rust0_masterpiece(&checked_src).is_masterpiece());
+
+        // Verify Rust 2024 keyword sanitization for parameter names.
+        for kw in ["type", "match", "loop", "ref", "mut", "fn", "in", "mod", "self", "Self"] {
+            let sanitized = sanitize_param_ident(kw, 0);
+            assert!(
+                !RUST_2024_KEYWORDS.contains(&sanitized.as_str()),
+                "keyword `{kw}` was not escaped: `{sanitized}`"
+            );
+            assert!(sanitized.ends_with("_param"));
+        }
+        assert_eq!(sanitize_param_ident("maxCount", 0), "max_count");
+        assert_eq!(sanitize_param_ident("", 2), "p2");
     }
 }

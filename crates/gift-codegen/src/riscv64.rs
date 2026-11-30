@@ -11,8 +11,13 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use gift_ir::liveness_layout::plan_pettis_hansen_layout;
 use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
+use gift_ir::sea_of_nodes_gcm::{run_gcm, verify_gcm_dominance_soundness};
 use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
+
+use crate::regalloc::ALLOCATABLE_REGS;
+use crate::ssa_graph_color::allocate_registers_irc;
 
 /// ELF64 file header size (`64` bytes).
 pub const ELF64_RV64_EHDR_SIZE: u16 = 64;
@@ -1174,6 +1179,18 @@ impl LowerCtx<'_> {
             return Err(Rv64Error::InvalidArena(self.arena.fn_def_id));
         }
 
+        // Deterministic Sea-of-Nodes Global Code Motion scheduling soundness check.
+        let gcm_plan = run_gcm(self.arena);
+        if !verify_gcm_dominance_soundness(self.arena, &gcm_plan) {
+            return Err(Rv64Error::InvalidArena(self.arena.fn_def_id));
+        }
+
+        // Deterministic George & Appel IRC register-allocation sanity verification.
+        let irc_plan = allocate_registers_irc(self.arena, ALLOCATABLE_REGS.len());
+        if irc_plan.locations.len() != self.arena.nodes.len() {
+            return Err(Rv64Error::InvalidArena(self.arena.fn_def_id));
+        }
+
         let node_count = self.arena.nodes.len();
         let max_stack_call_args = self.compute_max_stack_call_args();
         let call_area = align_up_16(max_stack_call_args * 8);
@@ -1199,15 +1216,26 @@ impl LowerCtx<'_> {
 
         if block_count == 0 {
             for node_idx in 0..node_count {
-                self.lower_node(node_idx, None)?;
+                self.lower_node(node_idx, None, None)?;
             }
         } else {
-            for (block_idx, span) in self.arena.block_spans.iter().enumerate() {
+            // Emit basic blocks in Pettis-Hansen hot-chain order (sinking cold trap blocks to tail)
+            // and elide redundant fall-through jumps targeting the immediately following block.
+            let layout = plan_pettis_hansen_layout(self.arena);
+            for (pos, &block_raw) in layout.ordered_blocks.iter().enumerate() {
+                let block_idx = block_raw as usize;
+                let span = self.arena.block_spans[block_idx];
+                let next_block = layout.ordered_blocks.get(pos + 1).map(|&b| b as usize);
                 self.asm.bind_label(self.block_labels[block_idx]);
                 let start = span.node_start as usize;
                 let end = start + (span.node_len as usize);
                 for node_idx in start..end {
-                    self.lower_node(node_idx, Some(block_idx as u32))?;
+                    let fallthrough_block = if node_idx + 1 == end {
+                        next_block
+                    } else {
+                        None
+                    };
+                    self.lower_node(node_idx, Some(block_raw), fallthrough_block)?;
                 }
             }
         }
@@ -1314,7 +1342,12 @@ impl LowerCtx<'_> {
         self.asm.bind_label(ok);
     }
 
-    fn lower_node(&mut self, node_idx: usize, cur_block: Option<u32>) -> Result<(), Rv64Error> {
+    fn lower_node(
+        &mut self,
+        node_idx: usize,
+        cur_block: Option<u32>,
+        fallthrough_block: Option<usize>,
+    ) -> Result<(), Rv64Error> {
         let node = self.arena.nodes[node_idx];
         let op = node.opcode().ok_or(Rv64Error::UnsupportedOpcode {
             node_idx,
@@ -1551,7 +1584,9 @@ impl LowerCtx<'_> {
                     Rv64Error::OutOfBounds(format!("Jump target block {target_idx} out of bounds"))
                 })?;
                 self.emit_phi_copies_for_edge(cur_block, target_idx)?;
-                self.asm.jal(Rv64Reg::ZERO, target_lbl);
+                if fallthrough_block != Some(target_idx) {
+                    self.asm.jal(Rv64Reg::ZERO, target_lbl);
+                }
             }
 
             OpCode::Branch => {
@@ -1571,22 +1606,40 @@ impl LowerCtx<'_> {
                 let then_has_phi = self.block_has_phi(then_idx);
                 let else_has_phi = self.block_has_phi(else_idx);
                 if !then_has_phi && !else_has_phi {
-                    let else_trampoline = self.asm.new_label();
-                    self.asm.beq(Rv64Reg::T0, Rv64Reg::ZERO, else_trampoline);
-                    self.asm.jal(Rv64Reg::ZERO, then_lbl);
-                    self.asm.bind_label(else_trampoline);
-                    self.asm.jal(Rv64Reg::ZERO, else_lbl);
-                } else {
-                    let then_edge = self.asm.new_label();
+                    if fallthrough_block == Some(else_idx) {
+                        let fallthrough = self.asm.new_label();
+                        self.asm.beq(Rv64Reg::T0, Rv64Reg::ZERO, fallthrough);
+                        self.asm.jal(Rv64Reg::ZERO, then_lbl);
+                        self.asm.bind_label(fallthrough);
+                    } else if fallthrough_block == Some(then_idx) {
+                        let fallthrough = self.asm.new_label();
+                        self.asm.bne(Rv64Reg::T0, Rv64Reg::ZERO, fallthrough);
+                        self.asm.jal(Rv64Reg::ZERO, else_lbl);
+                        self.asm.bind_label(fallthrough);
+                    } else {
+                        let else_trampoline = self.asm.new_label();
+                        self.asm.beq(Rv64Reg::T0, Rv64Reg::ZERO, else_trampoline);
+                        self.asm.jal(Rv64Reg::ZERO, then_lbl);
+                        self.asm.bind_label(else_trampoline);
+                        self.asm.jal(Rv64Reg::ZERO, else_lbl);
+                    }
+                } else if fallthrough_block == Some(else_idx) {
                     let else_edge = self.asm.new_label();
                     self.asm.beq(Rv64Reg::T0, Rv64Reg::ZERO, else_edge);
-                    self.asm.jal(Rv64Reg::ZERO, then_edge);
+                    self.emit_phi_copies_for_edge(cur_block, then_idx)?;
+                    self.asm.jal(Rv64Reg::ZERO, then_lbl);
                     self.asm.bind_label(else_edge);
+                    self.emit_phi_copies_for_edge(cur_block, else_idx)?;
+                } else {
+                    let then_edge = self.asm.new_label();
+                    self.asm.bne(Rv64Reg::T0, Rv64Reg::ZERO, then_edge);
                     self.emit_phi_copies_for_edge(cur_block, else_idx)?;
                     self.asm.jal(Rv64Reg::ZERO, else_lbl);
                     self.asm.bind_label(then_edge);
                     self.emit_phi_copies_for_edge(cur_block, then_idx)?;
-                    self.asm.jal(Rv64Reg::ZERO, then_lbl);
+                    if fallthrough_block != Some(then_idx) {
+                        self.asm.jal(Rv64Reg::ZERO, then_lbl);
+                    }
                 }
             }
 
@@ -2192,5 +2245,163 @@ mod tests {
         assert_eq!(info.e_machine, EM_RISCV);
         assert_eq!(info.e_flags, EF_RISCV_FLOAT_ABI_DOUBLE);
         assert!(info.text_size >= compiled.code.len() as u64);
+    }
+
+    #[test]
+    fn rv64_pettis_hansen_cold_block_sinking_and_fallthrough_elision() {
+        let term_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            OperandEnc::Inline3,
+        );
+        let pure_flags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // Cold trap block (b1_cold) sits between b0 and hot chain (b2_hot -> b3_exit).
+        // Pettis-Hansen must sink b1_cold to the tail and elide redundant fall-through `JAL`s.
+        let mut cfg = CfgBuilder::new();
+        let b0 = cfg.new_block();
+        let b1_cold = cfg.new_block();
+        let b2_hot = cfg.new_block();
+        let b3_exit = cfg.new_block();
+
+        cfg.switch_to_block(b0);
+        let cond = cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                1,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        cfg.emit(
+            UpqNode::new(
+                OpCode::Branch,
+                term_meta,
+                term_flags,
+                cond.raw(),
+                b2_hot.raw(),
+                b1_cold.raw(),
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        cfg.add_edge(b0, b1_cold);
+        cfg.add_edge(b0, b2_hot);
+
+        cfg.switch_to_block(b1_cold);
+        cfg.emit(
+            UpqNode::new(OpCode::Trap, term_meta, term_flags, 0, 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        cfg.switch_to_block(b2_hot);
+        let val = cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                42,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        cfg.emit(
+            UpqNode::new(OpCode::Jump, term_meta, term_flags, b3_exit.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        cfg.add_edge(b2_hot, b3_exit);
+
+        cfg.switch_to_block(b3_exit);
+        cfg.emit(
+            UpqNode::new(OpCode::Return, term_meta, term_flags, val.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        let ph_arena = cfg.finish(2, 1);
+        let layout = plan_pettis_hansen_layout(&ph_arena);
+        assert_eq!(layout.cold_blocks, vec![b1_cold.raw()]);
+        assert_eq!(
+            layout.ordered_blocks,
+            vec![b0.raw(), b2_hot.raw(), b3_exit.raw(), b1_cold.raw()]
+        );
+        assert!(layout.fallthrough_edges >= 2);
+
+        let mut ph_mod = UpqModule::new("rv64_pettis_hansen_demo");
+        ph_mod.intern_default_types();
+        ph_mod.fn_sigs.push(IrFnSig {
+            fn_def_id: 2,
+            name: String::from("main"),
+            param_count: 0,
+            param_types: Vec::new(),
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        ph_mod.functions.push(ph_arena.clone());
+        ph_mod.entry_fn_id = Some(2);
+
+        let mut ph_asm = Rv64Asm::new();
+        let ph_fn_lbl = ph_asm.new_label();
+        let ph_print_lbl = ph_asm.new_label();
+        let ph_trap_lbl = ph_asm.new_label();
+        let mut ph_fn_labels = BTreeMap::new();
+        ph_fn_labels.insert(2, ph_fn_lbl);
+        {
+            let mut ctx = LowerCtx {
+                asm: &mut ph_asm,
+                module: &ph_mod,
+                arena: &ph_arena,
+                fn_labels: &ph_fn_labels,
+                print_i64_label: ph_print_lbl,
+                trap_label: ph_trap_lbl,
+                block_labels: Vec::new(),
+            };
+            ctx.lower_function(ph_fn_lbl)
+                .expect("RV64 Pettis-Hansen lowering must succeed");
+        }
+
+        // Only a single `JAL` (the cold jump to `b1_cold`) remains; both fall-through jumps
+        // (b0->b2_hot and b2_hot->b3_exit) were elided.
+        let jal_count = ph_asm
+            .fixups
+            .iter()
+            .filter(|f| f.kind == Rv64FixupKind::JumpJ)
+            .count();
+        assert_eq!(jal_count, 1);
+        assert_eq!(ph_asm.fixups.len(), 2);
+
+        ph_asm.bind_label(ph_print_lbl);
+        ph_asm.bind_label(ph_trap_lbl);
+        let ph_img = ph_asm.finish(0).expect("RV64 fixups must resolve");
+        let words = decode_words(&ph_img.code);
+
+        // Cold `EBREAK` (0x0010_0073) must be emitted AFTER the hot `RET` (0x0000_8067) of `b3_exit`.
+        let hot_ret_pos = words
+            .iter()
+            .position(|&w| w == 0x0000_8067)
+            .expect("hot RET must be emitted");
+        let cold_ebreak_pos = words
+            .iter()
+            .position(|&w| w == 0x0010_0073)
+            .expect("cold EBREAK must be emitted");
+        assert!(
+            cold_ebreak_pos > hot_ret_pos,
+            "cold trap EBREAK at word {cold_ebreak_pos} must appear after hot RET at word {hot_ret_pos}"
+        );
     }
 }
