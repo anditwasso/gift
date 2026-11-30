@@ -67,7 +67,9 @@ pub fn optimize_function(arena: &mut UpqFunctionArena) -> OptStats {
     OptStats {
         folded_constants: sg.sccp.folded_constants + sg.sccp.folded_phis,
         simplified_identities: sg.sccp.branches_simplified
+            + sg.sccp.folded_constants
             + sg.gvn.eliminated_expressions
+            + sg.gvn.rewritten_uses
             + eg.nodes_rewritten,
         eliminated_dead_nodes,
     }

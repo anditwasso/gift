@@ -45,9 +45,11 @@ const OP_BR_IF: u8 = 0x0D;
 const OP_BR_TABLE: u8 = 0x0E;
 const OP_RETURN: u8 = 0x0F;
 const OP_CALL: u8 = 0x10;
+const OP_DROP: u8 = 0x1A;
 const OP_SELECT: u8 = 0x1B;
 const OP_LOCAL_GET: u8 = 0x20;
 const OP_LOCAL_SET: u8 = 0x21;
+const OP_LOCAL_TEE: u8 = 0x22;
 const OP_I32_CONST: u8 = 0x41;
 const OP_I64_CONST: u8 = 0x42;
 const OP_I64_EQ: u8 = 0x51;
@@ -370,6 +372,7 @@ struct FuncLoweringCtx<'a> {
     param_count: u32,
     pc_local: Option<u32>,
     fn_meta_by_id: &'a BTreeMap<u64, CompiledFnMeta>,
+    store_targets: Vec<bool>,
     ops: Vec<u8>,
 }
 
@@ -413,14 +416,49 @@ impl<'a> FuncLoweringCtx<'a> {
         Ok(())
     }
 
+    fn inline_const_i64(&self, idx: usize) -> Option<i64> {
+        if *self.store_targets.get(idx)? {
+            return None;
+        }
+        let node = self.arena.nodes.get(idx)?;
+        match node.opcode()? {
+            OpCode::ConstInt => Some(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64),
+            OpCode::ConstBool => Some(i64::from(node.a != 0)),
+            _ => None,
+        }
+    }
+
+    fn inline_param_local(&self, idx: usize) -> Option<u32> {
+        if *self.store_targets.get(idx)? {
+            return None;
+        }
+        let node = self.arena.nodes.get(idx)?;
+        (node.opcode() == Some(OpCode::Param)).then_some(node.a)
+    }
+
+    fn emit_value(&mut self, idx: usize) {
+        if let Some(val) = self.inline_const_i64(idx) {
+            self.i64_const(val);
+        } else if let Some(param_idx) = self.inline_param_local(idx) {
+            self.op_u32(OP_LOCAL_GET, param_idx);
+        } else {
+            self.op_u32(OP_LOCAL_GET, self.node_local(idx));
+        }
+    }
+
     fn load_op(&mut self, node_idx: usize, operand: u32) -> Result<(), WasmEmitError> {
         let idx = self.check_node(node_idx, operand)?;
-        self.op_u32(OP_LOCAL_GET, self.node_local(idx));
+        self.emit_value(idx);
         Ok(())
     }
 
     fn emit_nz_i64(&mut self, node_idx: usize, operand: u32) -> Result<(), WasmEmitError> {
-        self.load_op(node_idx, operand)?;
+        let idx = self.check_node(node_idx, operand)?;
+        if let Some(val) = self.inline_const_i64(idx) {
+            self.i32_const(i32::from(val != 0));
+            return Ok(());
+        }
+        self.emit_value(idx);
         self.i64_const(0);
         self.ops.push(OP_I64_NE);
         Ok(())
@@ -437,7 +475,7 @@ impl<'a> FuncLoweringCtx<'a> {
             return Ok(());
         };
         let start = span.node_start as usize;
-        let mut copies: Vec<(u32, u32)> = Vec::new();
+        let mut copies: Vec<(usize, u32)> = Vec::new();
         for node_idx in start..start + (span.node_len as usize) {
             let node = self.arena.nodes[node_idx];
             if node.opcode() != Some(OpCode::Phi) {
@@ -449,13 +487,13 @@ impl<'a> FuncLoweringCtx<'a> {
                 for chunk in pairs.as_chunks::<2>().0 {
                     if chunk[0] == from_block {
                         let src_idx = self.check_node(node_idx, chunk[1])?;
-                        copies.push((self.node_local(src_idx), self.node_local(node_idx)));
+                        copies.push((src_idx, self.node_local(node_idx)));
                     }
                 }
             }
         }
-        for &(src, _) in &copies {
-            self.op_u32(OP_LOCAL_GET, src);
+        for &(src_idx, _) in &copies {
+            self.emit_value(src_idx);
         }
         for &(_, dst) in copies.iter().rev() {
             self.op_u32(OP_LOCAL_SET, dst);
@@ -501,12 +539,30 @@ impl<'a> FuncLoweringCtx<'a> {
                 | OpCode::EndLoan | OpCode::Drop | OpCode::Fence => false,
 
                 OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => { self.i64_const(0); true }
-                OpCode::Param => { self.op_u32(OP_LOCAL_GET, node.a); true }
-                OpCode::ConstInt => {
-                    self.i64_const(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64);
-                    true
+                OpCode::Param => {
+                    if self.inline_param_local(node_idx).is_some() {
+                        false
+                    } else {
+                        self.op_u32(OP_LOCAL_GET, node.a);
+                        true
+                    }
                 }
-                OpCode::ConstBool => { self.i64_const(i64::from(node.a != 0)); true }
+                OpCode::ConstInt => {
+                    if self.inline_const_i64(node_idx).is_some() {
+                        false
+                    } else {
+                        self.i64_const(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64);
+                        true
+                    }
+                }
+                OpCode::ConstBool => {
+                    if self.inline_const_i64(node_idx).is_some() {
+                        false
+                    } else {
+                        self.i64_const(i64::from(node.a != 0));
+                        true
+                    }
+                }
                 OpCode::INeg => {
                     self.i64_const(0);
                     self.load_op(node_idx, node.a)?;
@@ -666,7 +722,24 @@ fn compile_function_body(
     let node_count = u32::try_from(arena.nodes.len()).map_err(|_| val_err("node count exceeds u32"))?;
     let use_dispatch = needs_cfg_dispatch(arena);
     let pc_local = use_dispatch.then_some(param_count + node_count);
-    let mut ctx = FuncLoweringCtx { module, arena, param_count, pc_local, fn_meta_by_id, ops: Vec::new() };
+    let mut store_targets = vec![false; arena.nodes.len()];
+    for node in &arena.nodes {
+        if node.opcode() == Some(OpCode::Store) {
+            let target = node.a as usize;
+            if target < store_targets.len() {
+                store_targets[target] = true;
+            }
+        }
+    }
+    let mut ctx = FuncLoweringCtx {
+        module,
+        arena,
+        param_count,
+        pc_local,
+        fn_meta_by_id,
+        store_targets,
+        ops: Vec::new(),
+    };
 
     if !use_dispatch {
         let (range, cur_blk) = match arena.block_spans.first() {
@@ -717,6 +790,7 @@ fn compile_function_body(
     ctx.i64_const(0);
     ctx.ops.push(OP_END);
 
+    let optimized_ops = peephole_optimize_ops(&ctx.ops);
     let mut local_groups: Vec<(u32, u8)> = Vec::new();
     if node_count > 0 {
         local_groups.push((node_count, VALTYPE_I64));
@@ -730,8 +804,163 @@ fn compile_function_body(
         encode_uleb128(count, &mut body);
         body.push(valtype);
     }
-    body.extend_from_slice(&ctx.ops);
+    body.extend_from_slice(&optimized_ops);
     Ok(body)
+}
+
+#[derive(Debug, Clone, Copy)]
+enum WasmInstr {
+    LocalGet(u32),
+    LocalSet(u32),
+    LocalTee(u32),
+    Drop,
+    PurePush { start: usize, end: usize },
+    Raw { start: usize, end: usize },
+}
+
+fn decode_wasm_instrs(ops: &[u8]) -> Option<Vec<WasmInstr>> {
+    let mut c = WasmCursor::new(ops);
+    let mut instrs = Vec::new();
+    while c.remaining() > 0 {
+        let start = c.pos;
+        let op = c.byte("opcode").ok()?;
+        match op {
+            OP_LOCAL_GET => instrs.push(WasmInstr::LocalGet(c.uleb32().ok()?)),
+            OP_LOCAL_SET => instrs.push(WasmInstr::LocalSet(c.uleb32().ok()?)),
+            OP_LOCAL_TEE => instrs.push(WasmInstr::LocalTee(c.uleb32().ok()?)),
+            OP_I32_CONST | OP_I64_CONST => {
+                c.leb64().ok()?;
+                instrs.push(WasmInstr::PurePush { start, end: c.pos });
+            }
+            0x00 | 0x01 | 0x05 | 0x0B | 0x0F | 0x1A | 0x1B | 0x45..=0xC4 => {
+                instrs.push(WasmInstr::Raw { start, end: c.pos });
+            }
+            0x02..=0x04 | 0x0C | 0x0D | 0x10 | 0x23..=0x24 | 0x3F..=0x40 => {
+                c.leb64().ok()?;
+                instrs.push(WasmInstr::Raw { start, end: c.pos });
+            }
+            0x0E => {
+                let count = c.leb64().ok()?;
+                for _ in 0..=count {
+                    c.leb64().ok()?;
+                }
+                instrs.push(WasmInstr::Raw { start, end: c.pos });
+            }
+            0x11 | 0x28..=0x3E => {
+                c.leb64().ok()?;
+                c.leb64().ok()?;
+                instrs.push(WasmInstr::Raw { start, end: c.pos });
+            }
+            0x43 => {
+                c.take(4, "f32.const immediate").ok()?;
+                instrs.push(WasmInstr::PurePush { start, end: c.pos });
+            }
+            0x44 => {
+                c.take(8, "f64.const immediate").ok()?;
+                instrs.push(WasmInstr::PurePush { start, end: c.pos });
+            }
+            _ => return None,
+        }
+    }
+    Some(instrs)
+}
+
+/// Compact Wasm 1.0 stack-machine peephole pass:
+/// - Single-use `local.set $x; local.get $x` (no other reads of `$x`) -> elided (forwarded on stack).
+/// - Multi-use `local.set $x; local.get $x` -> fused into `local.tee $x`.
+/// - Dead `local.set $x` (0 reads of `$x`) -> `drop` (or elided together with a preceding pure push).
+/// - Dead `local.tee $x` (0 reads of `$x`) -> elided.
+fn peephole_optimize_ops(ops: &[u8]) -> Vec<u8> {
+    let Some(mut instrs) = decode_wasm_instrs(ops) else {
+        return ops.to_vec();
+    };
+
+    loop {
+        let mut get_counts: BTreeMap<u32, usize> = BTreeMap::new();
+        for &ins in &instrs {
+            if let WasmInstr::LocalGet(idx) = ins {
+                *get_counts.entry(idx).or_insert(0) += 1;
+            }
+        }
+
+        let mut next: Vec<WasmInstr> = Vec::with_capacity(instrs.len());
+        let mut changed = false;
+        let mut i = 0;
+        while i < instrs.len() {
+            match instrs[i] {
+                WasmInstr::LocalSet(idx) => {
+                    let reads = get_counts.get(&idx).copied().unwrap_or(0);
+                    if let Some(WasmInstr::LocalGet(next_idx)) = instrs.get(i + 1).copied()
+                        && next_idx == idx
+                    {
+                        if reads <= 1 {
+                            changed = true;
+                            i += 2;
+                            continue;
+                        }
+                        next.push(WasmInstr::LocalTee(idx));
+                        changed = true;
+                        i += 2;
+                        continue;
+                    }
+                    if reads == 0 {
+                        if matches!(next.last(), Some(WasmInstr::LocalGet(_) | WasmInstr::PurePush { .. })) {
+                            next.pop();
+                        } else {
+                            next.push(WasmInstr::Drop);
+                        }
+                        changed = true;
+                        i += 1;
+                        continue;
+                    }
+                    next.push(WasmInstr::LocalSet(idx));
+                    i += 1;
+                }
+                WasmInstr::LocalTee(idx) => {
+                    let reads = get_counts.get(&idx).copied().unwrap_or(0);
+                    if reads == 0 {
+                        changed = true;
+                        i += 1;
+                        continue;
+                    }
+                    next.push(WasmInstr::LocalTee(idx));
+                    i += 1;
+                }
+                other => {
+                    next.push(other);
+                    i += 1;
+                }
+            }
+        }
+
+        instrs = next;
+        if !changed {
+            break;
+        }
+    }
+
+    let mut out = Vec::with_capacity(ops.len());
+    for ins in instrs {
+        match ins {
+            WasmInstr::LocalGet(idx) => {
+                out.push(OP_LOCAL_GET);
+                encode_uleb128(idx, &mut out);
+            }
+            WasmInstr::LocalSet(idx) => {
+                out.push(OP_LOCAL_SET);
+                encode_uleb128(idx, &mut out);
+            }
+            WasmInstr::LocalTee(idx) => {
+                out.push(OP_LOCAL_TEE);
+                encode_uleb128(idx, &mut out);
+            }
+            WasmInstr::Drop => out.push(OP_DROP),
+            WasmInstr::PurePush { start, end } | WasmInstr::Raw { start, end } => {
+                out.extend_from_slice(&ops[start..end]);
+            }
+        }
+    }
+    out
 }
 
 const fn is_valid_valtype(b: u8) -> bool {
@@ -1210,7 +1439,7 @@ mod tests {
         let entry = cfg.new_block();
         cfg.switch_to_block(entry);
         let mut prev = emit_c64(&mut cfg, 1);
-        for i in 0..1_200i64 {
+        for i in 0..1_500i64 {
             let c = emit_c64(&mut cfg, i64::MAX - i);
             prev = emit_pure(&mut cfg, OpCode::IAdd, prev.raw(), c.raw(), 0, TY_I64);
         }
@@ -1223,5 +1452,85 @@ mod tests {
             WasmEmitError::ClientBudgetExceeded { actual_bytes, budget_bytes: WASM_CLIENT_BUDGET_BYTES }
                 if actual_bytes >= WASM_CLIENT_BUDGET_BYTES
         ));
+    }
+
+    #[test]
+    fn constant_folding_inlines_int_and_bool_and_shrinks_wasm() {
+        let mut module = make_module("const_fold", &[(1, "main", 0)], 1);
+        let mut cfg = CfgBuilder::new();
+        let entry = cfg.new_block();
+        cfg.switch_to_block(entry);
+        let a = emit_c64(&mut cfg, 40);
+        let b = emit_c64(&mut cfg, 2);
+        let flag = emit_pure(&mut cfg, OpCode::ConstBool, 1, 0, 0, TY_BOOL);
+        let sum = emit_pure(&mut cfg, OpCode::IAdd, a.raw(), b.raw(), 0, TY_I64);
+        let sel = emit_pure(&mut cfg, OpCode::Select, flag.raw(), sum.raw(), b.raw(), TY_I64);
+        emit_ret(&mut cfg, sel);
+        module.functions.push(cfg.finish(1, 1));
+
+        let wasm = compile_module_wasm32(&module).expect("const fold compile should succeed");
+        let info = validate_wasm_binary(&wasm).expect("const fold binary should validate");
+        assert!(info.within_client_budget);
+        assert!(wasm.contains(&OP_I64_CONST));
+        assert!(wasm.contains(&OP_I32_CONST));
+        assert!(wasm.contains(&OP_SELECT));
+        assert!(
+            wasm.len() < 64,
+            "folded constant-only module should be compact (< 64 bytes), got {} bytes",
+            wasm.len()
+        );
+    }
+
+    #[test]
+    fn peephole_fuses_local_tee_forwards_single_use_and_drops_dead_sets() {
+        // Direct peephole bytecode assertions
+        let single_use = [OP_I64_CONST, 7, OP_LOCAL_SET, 2, OP_LOCAL_GET, 2, OP_RETURN, OP_END];
+        let opt_single = peephole_optimize_ops(&single_use);
+        assert_eq!(opt_single, [OP_I64_CONST, 7, OP_RETURN, OP_END]);
+        assert!(opt_single.len() < single_use.len());
+
+        let multi_use = [
+            OP_I64_CONST, 7, OP_LOCAL_SET, 2, OP_LOCAL_GET, 2, OP_LOCAL_GET, 2, OP_I64_ADD, OP_RETURN, OP_END,
+        ];
+        let opt_multi = peephole_optimize_ops(&multi_use);
+        assert_eq!(
+            opt_multi,
+            [OP_I64_CONST, 7, OP_LOCAL_TEE, 2, OP_LOCAL_GET, 2, OP_I64_ADD, OP_RETURN, OP_END]
+        );
+        assert!(opt_multi.contains(&OP_LOCAL_TEE));
+        assert!(opt_multi.len() < multi_use.len());
+
+        let dead_set = [
+            OP_LOCAL_GET, 0, OP_LOCAL_GET, 1, OP_I64_ADD, OP_LOCAL_SET, 3, OP_I64_CONST, 0, OP_END,
+        ];
+        let opt_dead = peephole_optimize_ops(&dead_set);
+        assert_eq!(opt_dead, [OP_LOCAL_GET, 0, OP_LOCAL_GET, 1, OP_I64_ADD, OP_DROP, OP_I64_CONST, 0, OP_END]);
+        assert!(opt_dead.contains(&OP_DROP));
+        assert!(opt_dead.len() < dead_set.len());
+
+        let dead_push = [OP_I64_CONST, 9, OP_LOCAL_SET, 4, OP_I64_CONST, 0, OP_END];
+        let opt_dead_push = peephole_optimize_ops(&dead_push);
+        assert_eq!(opt_dead_push, [OP_I64_CONST, 0, OP_END]);
+        assert!(opt_dead_push.len() < dead_push.len());
+
+        // End-to-end module verifying local.tee + drop + < 16 KiB valid Wasm 1.0
+        let mut module = make_module("peephole_e2e", &[(1, "main", 2)], 1);
+        let mut cfg = CfgBuilder::new();
+        let entry = cfg.new_block();
+        cfg.switch_to_block(entry);
+        let (p0, p1) = (emit_param(&mut cfg, 0), emit_param(&mut cfg, 1));
+        let s = emit_pure(&mut cfg, OpCode::IAdd, p0.raw(), p1.raw(), 0, TY_I64);
+        let sq = emit_pure(&mut cfg, OpCode::IMul, s.raw(), s.raw(), 0, TY_I64);
+        let c5 = emit_c64(&mut cfg, 5);
+        let res = emit_pure(&mut cfg, OpCode::IAdd, sq.raw(), c5.raw(), 0, TY_I64);
+        let _dead = emit_pure(&mut cfg, OpCode::ISub, p0.raw(), p1.raw(), 0, TY_I64);
+        emit_ret(&mut cfg, res);
+        module.functions.push(cfg.finish(1, 1));
+
+        let wasm = compile_module_wasm32(&module).expect("peephole e2e compile should succeed");
+        let info = validate_wasm_binary(&wasm).expect("peephole e2e binary should validate");
+        assert!(info.within_client_budget);
+        assert!(wasm.contains(&OP_LOCAL_TEE));
+        assert!(wasm.contains(&OP_DROP));
     }
 }

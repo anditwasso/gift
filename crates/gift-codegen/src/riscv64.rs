@@ -343,7 +343,6 @@ impl Rv64Asm {
         auipc => OPCODE_AUIPC, "`AUIPC rd, imm20` (adds sign-extended `imm20 << 12` to `PC`).";
     }
     rv64_emitters! { i:
-        addi  => (OPCODE_OP_IMM, 0b000), "`ADDI rd, rs1, imm12` (signed 12-bit `-2048..=2047`).";
         sltiu => (OPCODE_OP_IMM, 0b011), "`SLTIU rd, rs1, imm12` (`sltiu rd, rs1, 1` is `seqz`).";
         xori  => (OPCODE_OP_IMM, 0b100), "`XORI rd, rs1, imm12` (`xori rd, rs1, -1` is `not`).";
         ld    => (OPCODE_LOAD,   0b011), "`LD rd, imm12(rs1)` (load 64-bit doubleword).";
@@ -371,10 +370,12 @@ impl Rv64Asm {
         sb => 0b000, "`SB rs2, imm12(rs1)` (store low byte of `rs2` into `[rs1 + imm12]`).";
     }
     rv64_emitters! { b:
-        beq => 0b000, "`BEQ rs1, rs2, target` (branch if equal, `±4 KiB`).";
-        bne => 0b001, "`BNE rs1, rs2, target` (branch if not equal, `±4 KiB`).";
-        blt => 0b100, "`BLT rs1, rs2, target` (branch if signed less-than, `±4 KiB`).";
-        bge => 0b101, "`BGE rs1, rs2, target` (branch if signed greater-or-equal, `±4 KiB`).";
+        beq  => 0b000, "`BEQ rs1, rs2, target` (branch if equal, `±4 KiB`).";
+        bne  => 0b001, "`BNE rs1, rs2, target` (branch if not equal, `±4 KiB`).";
+        blt  => 0b100, "`BLT rs1, rs2, target` (branch if signed less-than, `±4 KiB`).";
+        bge  => 0b101, "`BGE rs1, rs2, target` (branch if signed greater-or-equal, `±4 KiB`).";
+        bltu => 0b110, "`BLTU rs1, rs2, target` (branch if unsigned less-than, `±4 KiB`).";
+        bgeu => 0b111, "`BGEU rs1, rs2, target` (branch if unsigned greater-or-equal, `±4 KiB`).";
     }
     rv64_emitters! { sys:
         ecall  => 0, "`ECALL` (`0x0000_0073`) — Linux RISC-V system call.";
@@ -394,8 +395,20 @@ impl Rv64Asm {
     /// Emits `RET` (`jalr zero, ra, 0`).
     pub fn ret(&mut self) { self.jalr(Rv64Reg::ZERO, Rv64Reg::RA, 0); }
 
-    /// Emits `MV rd, rs` (`addi rd, rs, 0`).
-    pub fn mv(&mut self, rd: Rv64Reg, rs: Rv64Reg) { self.addi(rd, rs, 0); }
+    /// `ADDI rd, rs1, imm12` (signed 12-bit `-2048..=2047`), eliding redundant `ADDI rd, rd, 0` self-moves.
+    pub fn addi(&mut self, rd: Rv64Reg, rs1: Rv64Reg, imm12: i16) {
+        if rd == rs1 && imm12 == 0 {
+            return;
+        }
+        self.emit_u32(Self::encode_i(OPCODE_OP_IMM, rd, 0b000, rs1, imm12));
+    }
+
+    /// Emits `MV rd, rs` (`addi rd, rs, 0`), eliding redundant `MV rd, rd` self-moves.
+    pub fn mv(&mut self, rd: Rv64Reg, rs: Rv64Reg) {
+        if rd != rs {
+            self.addi(rd, rs, 0);
+        }
+    }
 
     /// Materializes an exact 64-bit integer immediate `val` into `rd` using `RV64I` instructions.
     pub fn li64(&mut self, rd: Rv64Reg, val: u64) {
@@ -481,8 +494,59 @@ impl Rv64Asm {
         self.ret();
     }
 
-    /// Resolves all PC-relative branch and jump fixups and returns a [`CompiledRv64`] image.
-    pub fn finish(mut self, entry_offset: usize) -> Result<CompiledRv64, Rv64Error> {
+    /// Resolves all PC-relative branch and jump fixups (eliding fall-through `JAL x0, +4`)
+    /// and returns a [`CompiledRv64`] image.
+    pub fn finish(mut self, mut entry_offset: usize) -> Result<CompiledRv64, Rv64Error> {
+        for fixup in &self.fixups {
+            if self.labels.get(fixup.target.0 as usize).and_then(|opt| *opt).is_none() {
+                return Err(Rv64Error::UnboundLabel(fixup.target.0));
+            }
+        }
+
+        // Peephole cleanup: elide redundant fall-through `JAL x0, +4` unconditional jumps.
+        loop {
+            let mut drop_offsets: Vec<usize> = Vec::new();
+            for fixup in &self.fixups {
+                if fixup.kind == Rv64FixupKind::JumpJ {
+                    let orig = read_u32_le(&self.code, fixup.inst_offset);
+                    if ((orig >> 7) & 0x1F) == Rv64Reg::ZERO.enc()
+                        && let Some(target_off) = self.labels[fixup.target.0 as usize]
+                        && target_off == fixup.inst_offset + 4
+                    {
+                        drop_offsets.push(fixup.inst_offset);
+                    }
+                }
+            }
+            if drop_offsets.is_empty() {
+                break;
+            }
+            drop_offsets.sort_unstable();
+            drop_offsets.dedup();
+
+            let mut new_code = Vec::with_capacity(self.code.len() - drop_offsets.len() * 4);
+            let mut drop_idx = 0usize;
+            let mut off = 0usize;
+            while off < self.code.len() {
+                if drop_idx < drop_offsets.len() && drop_offsets[drop_idx] == off {
+                    drop_idx += 1;
+                } else {
+                    new_code.extend_from_slice(&self.code[off..off + 4]);
+                }
+                off += 4;
+            }
+            self.code = new_code;
+
+            let shift = |pos: usize| -> usize { pos - drop_offsets.partition_point(|&d| d < pos) * 4 };
+            entry_offset = shift(entry_offset);
+            for pos in self.labels.iter_mut().flatten() {
+                *pos = shift(*pos);
+            }
+            self.fixups.retain(|f| drop_offsets.binary_search(&f.inst_offset).is_err());
+            for fixup in &mut self.fixups {
+                fixup.inst_offset = shift(fixup.inst_offset);
+            }
+        }
+
         for fixup in &self.fixups {
             let target_off = self.labels.get(fixup.target.0 as usize).and_then(|opt| *opt)
                 .ok_or(Rv64Error::UnboundLabel(fixup.target.0))?;
@@ -538,6 +602,7 @@ pub fn compile_module_riscv64(module: &UpqModule) -> Result<CompiledRv64, Rv64Er
             print_i64_label,
             trap_label,
             block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
         }
         .lower_function(fn_labels[&arena.fn_def_id])?;
     }
@@ -776,6 +841,204 @@ const fn binary_r_encoding(op: OpCode) -> Option<(u8, u8)> {
     }
 }
 
+#[inline]
+const fn invert_cmp_pred(pred: CmpPred) -> CmpPred {
+    match pred {
+        CmpPred::Eq => CmpPred::Ne,
+        CmpPred::Ne => CmpPred::Eq,
+        CmpPred::LtS => CmpPred::GeS,
+        CmpPred::GeS => CmpPred::LtS,
+        CmpPred::LeS => CmpPred::GtS,
+        CmpPred::GtS => CmpPred::LeS,
+        CmpPred::LtU => CmpPred::GeU,
+        CmpPred::GeU => CmpPred::LtU,
+        CmpPred::LeU => CmpPred::GtU,
+        CmpPred::GtU => CmpPred::LeU,
+    }
+}
+
+#[inline]
+fn const_int_val(arena: &UpqFunctionArena, mutated_slots: &[bool], operand: u32) -> Option<i64> {
+    let idx = operand as usize;
+    let node = arena.nodes.get(idx)?;
+    if !mutated_slots[idx] && node.opcode() == Some(OpCode::ConstInt) {
+        Some(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64)
+    } else {
+        None
+    }
+}
+
+/// Per-function fusion plan for native B-type compare-branch fusion, `ADDI` immediate fusion,
+/// and immediate-only constant materialization elision.
+#[derive(Debug, Default)]
+struct FusionPlan {
+    skip_node: Vec<bool>,
+    fused_branch_cmp: Vec<Option<usize>>,
+    fused_addi: Vec<Option<(u32, i16)>>,
+    mutated_slots: Vec<bool>,
+}
+
+impl FusionPlan {
+    fn build(arena: &UpqFunctionArena, module: &UpqModule) -> Self {
+        let node_count = arena.nodes.len();
+        let mut mutated_slots = vec![false; node_count];
+        let mut total_uses = vec![0u32; node_count];
+        let mut bump = |id: u32| {
+            let idx = id as usize;
+            if idx < node_count {
+                total_uses[idx] = total_uses[idx].saturating_add(1);
+            }
+        };
+
+        for node in &arena.nodes {
+            let Some(op) = node.opcode() else { continue };
+            match op {
+                OpCode::Phi => {
+                    if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
+                        && let Some(pairs) = arena.ext_slice(node.a, node.b)
+                    {
+                        for chunk in pairs.as_chunks::<2>().0 {
+                            bump(chunk[1]);
+                        }
+                    }
+                }
+                OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::BitAnd | OpCode::BitOr
+                | OpCode::BitXor | OpCode::Shl | OpCode::ShrU | OpCode::ShrS
+                | OpCode::IDivS | OpCode::IRemS | OpCode::IDivU | OpCode::IRemU | OpCode::ICmp => {
+                    bump(node.a);
+                    bump(node.b);
+                }
+                OpCode::INeg | OpCode::BitNot | OpCode::Load | OpCode::SExt | OpCode::ZExt
+                | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::Assert | OpCode::Branch => {
+                    bump(node.a);
+                }
+                OpCode::Select | OpCode::CtSelect => {
+                    bump(node.a);
+                    bump(node.b);
+                    bump(node.c);
+                }
+                OpCode::Store => {
+                    let slot = node.a as usize;
+                    if slot < node_count {
+                        mutated_slots[slot] = true;
+                    }
+                    bump(node.a);
+                    bump(node.b);
+                }
+                OpCode::Call | OpCode::TailCall => {
+                    if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice) {
+                        if let Some(args) = arena.ext_slice(node.b, node.c) {
+                            for &arg in args {
+                                bump(arg);
+                            }
+                        }
+                    } else {
+                        let expected = module.find_sig_by_id(u64::from(node.a))
+                            .map_or(0, |s| s.param_count as usize);
+                        for id in [node.b, node.c].into_iter().take(expected) {
+                            if id != NodeId::NONE.raw() {
+                                bump(id);
+                            }
+                        }
+                    }
+                }
+                OpCode::Return if node.a != NodeId::NONE.raw() => {
+                    bump(node.a);
+                }
+                _ => {}
+            }
+        }
+
+        let mut node_block: Vec<Option<usize>> = if arena.block_spans.is_empty() {
+            vec![Some(0); node_count]
+        } else {
+            vec![None; node_count]
+        };
+        for (blk_idx, span) in arena.block_spans.iter().enumerate() {
+            let start = span.node_start as usize;
+            let end = start.saturating_add(span.node_len as usize).min(node_count);
+            for slot in &mut node_block[start..end] {
+                *slot = Some(blk_idx);
+            }
+        }
+
+        let mut skip_node = vec![false; node_count];
+        let mut fused_branch_cmp = vec![None; node_count];
+        let mut fused_addi = vec![None; node_count];
+        let mut fused_imm_uses = vec![0u32; node_count];
+
+        for (idx, node) in arena.nodes.iter().enumerate() {
+            match node.opcode() {
+                Some(OpCode::Branch) => {
+                    let cmp_idx = node.a as usize;
+                    if cmp_idx < idx
+                        && node_block[cmp_idx].is_some()
+                        && node_block[cmp_idx] == node_block[idx]
+                        && total_uses[cmp_idx] == 1
+                        && !mutated_slots[cmp_idx]
+                    {
+                        let cmp_node = arena.nodes[cmp_idx];
+                        let (a_idx, b_idx) = (cmp_node.a as usize, cmp_node.b as usize);
+                        if cmp_node.opcode() == Some(OpCode::ICmp)
+                            && CmpPred::from_u32(cmp_node.c).is_some()
+                            && a_idx < node_count
+                            && b_idx < node_count
+                            && !mutated_slots[a_idx]
+                            && !mutated_slots[b_idx]
+                        {
+                            fused_branch_cmp[idx] = Some(cmp_idx);
+                            skip_node[cmp_idx] = true;
+                            if const_int_val(arena, &mutated_slots, cmp_node.a) == Some(0) {
+                                fused_imm_uses[a_idx] = fused_imm_uses[a_idx].saturating_add(1);
+                            }
+                            if const_int_val(arena, &mutated_slots, cmp_node.b) == Some(0) {
+                                fused_imm_uses[b_idx] = fused_imm_uses[b_idx].saturating_add(1);
+                            }
+                        }
+                    }
+                }
+                Some(OpCode::IAdd) => {
+                    if let Some(v) = const_int_val(arena, &mutated_slots, node.b)
+                        && (-2048..=2047).contains(&v)
+                    {
+                        fused_addi[idx] = Some((node.a, v as i16));
+                        let b_idx = node.b as usize;
+                        fused_imm_uses[b_idx] = fused_imm_uses[b_idx].saturating_add(1);
+                    } else if let Some(v) = const_int_val(arena, &mutated_slots, node.a)
+                        && (-2048..=2047).contains(&v)
+                    {
+                        fused_addi[idx] = Some((node.b, v as i16));
+                        let a_idx = node.a as usize;
+                        fused_imm_uses[a_idx] = fused_imm_uses[a_idx].saturating_add(1);
+                    }
+                }
+                Some(OpCode::ISub) => {
+                    if let Some(v) = const_int_val(arena, &mutated_slots, node.b)
+                        && (-2047..=2048).contains(&v)
+                    {
+                        fused_addi[idx] = Some((node.a, (-v) as i16));
+                        let b_idx = node.b as usize;
+                        fused_imm_uses[b_idx] = fused_imm_uses[b_idx].saturating_add(1);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        for (idx, node) in arena.nodes.iter().enumerate() {
+            if !mutated_slots[idx]
+                && node.opcode() == Some(OpCode::ConstInt)
+                && fused_imm_uses[idx] > 0
+                && fused_imm_uses[idx] == total_uses[idx]
+            {
+                skip_node[idx] = true;
+            }
+        }
+
+        Self { skip_node, fused_branch_cmp, fused_addi, mutated_slots }
+    }
+}
+
 struct LowerCtx<'a> {
     asm: &'a mut Rv64Asm,
     module: &'a UpqModule,
@@ -784,6 +1047,7 @@ struct LowerCtx<'a> {
     print_i64_label: Rv64Label,
     trap_label: Rv64Label,
     block_labels: Vec<Rv64Label>,
+    fusion: FusionPlan,
 }
 
 impl LowerCtx<'_> {
@@ -797,6 +1061,7 @@ impl LowerCtx<'_> {
             return Err(Rv64Error::InvalidArena(self.arena.fn_def_id));
         }
 
+        self.fusion = FusionPlan::build(self.arena, self.module);
         let node_count = self.arena.nodes.len();
         let body_frame = align_up_16(align_up_16(node_count * 8) + align_up_16(self.compute_max_stack_call_args() * 8));
         let body_frame_u32 = u32::try_from(body_frame).map_err(|_| Rv64Error::FrameTooLarge(body_frame))?;
@@ -907,11 +1172,38 @@ impl LowerCtx<'_> {
         self.asm.bind_label(ok);
     }
 
+    /// Emits a single native RV64 B-type branch instruction for `pred(lhs, rhs)`,
+    /// swapping operands for `Le`/`Gt` -> `BGE`/`BLT` (`BGEU`/`BLTU`).
+    fn emit_cmp_branch(&mut self, pred: CmpPred, lhs: Rv64Reg, rhs: Rv64Reg, target: Rv64Label) {
+        match pred {
+            CmpPred::Eq => self.asm.beq(lhs, rhs, target),
+            CmpPred::Ne => self.asm.bne(lhs, rhs, target),
+            CmpPred::LtS => self.asm.blt(lhs, rhs, target),
+            CmpPred::GeS => self.asm.bge(lhs, rhs, target),
+            CmpPred::GtS => self.asm.blt(rhs, lhs, target),
+            CmpPred::LeS => self.asm.bge(rhs, lhs, target),
+            CmpPred::LtU => self.asm.bltu(lhs, rhs, target),
+            CmpPred::GeU => self.asm.bgeu(lhs, rhs, target),
+            CmpPred::GtU => self.asm.bltu(rhs, lhs, target),
+            CmpPred::LeU => self.asm.bgeu(rhs, lhs, target),
+        }
+    }
+
     fn lower_node(&mut self, node_idx: usize, cur_block: Option<u32>, fallthrough_block: Option<usize>) -> Result<(), Rv64Error> {
         use Rv64Reg as R;
+        if self.fusion.skip_node[node_idx] {
+            return Ok(());
+        }
         let node = self.arena.nodes[node_idx];
         let op = node.opcode().ok_or(Rv64Error::UnsupportedOpcode { node_idx, opcode: node.op, name: "<invalid>" })?;
         let dst = slot_disp(node_idx)?;
+
+        if let Some((reg_op, imm12)) = self.fusion.fused_addi[node_idx] {
+            self.load_operand(reg_op, R::T0)?;
+            self.asm.addi(R::T0, R::T0, imm12);
+            self.asm.sd_fp_slot(R::T0, dst);
+            return Ok(());
+        }
 
         if let Some((f3, f7)) = binary_r_encoding(op) {
             self.load_operand(node.a, R::T0)?;
@@ -1039,18 +1331,43 @@ impl LowerCtx<'_> {
                 let (then_idx, else_idx) = (node.b as usize, node.c as usize);
                 let then_lbl = self.block_label(then_idx, "Branch then-block")?;
                 let else_lbl = self.block_label(else_idx, "Branch else-block")?;
-                self.load_operand(node.a, R::T0)?;
                 let else_first = fallthrough_block == Some(then_idx)
                     || (fallthrough_block != Some(else_idx)
                         && (self.block_has_phi(then_idx) || self.block_has_phi(else_idx)));
                 let edge = self.asm.new_label();
                 let (first_idx, first_lbl, second_idx, second_lbl) = if else_first {
-                    self.asm.bne(R::T0, R::ZERO, edge);
                     (else_idx, else_lbl, then_idx, then_lbl)
                 } else {
-                    self.asm.beq(R::T0, R::ZERO, edge);
                     (then_idx, then_lbl, else_idx, else_lbl)
                 };
+                if let Some(cmp_idx) = self.fusion.fused_branch_cmp[node_idx] {
+                    let cmp_node = self.arena.nodes[cmp_idx];
+                    let pred = CmpPred::from_u32(cmp_node.c).ok_or(Rv64Error::InvalidCmpPredicate {
+                        node_idx: cmp_idx,
+                        pred: cmp_node.c,
+                    })?;
+                    let lhs = if const_int_val(self.arena, &self.fusion.mutated_slots, cmp_node.a) == Some(0) {
+                        R::ZERO
+                    } else {
+                        self.load_operand(cmp_node.a, R::T0)?;
+                        R::T0
+                    };
+                    let rhs = if const_int_val(self.arena, &self.fusion.mutated_slots, cmp_node.b) == Some(0) {
+                        R::ZERO
+                    } else {
+                        self.load_operand(cmp_node.b, R::T1)?;
+                        R::T1
+                    };
+                    let branch_pred = if else_first { pred } else { invert_cmp_pred(pred) };
+                    self.emit_cmp_branch(branch_pred, lhs, rhs, edge);
+                } else {
+                    self.load_operand(node.a, R::T0)?;
+                    if else_first {
+                        self.asm.bne(R::T0, R::ZERO, edge);
+                    } else {
+                        self.asm.beq(R::T0, R::ZERO, edge);
+                    }
+                }
                 self.emit_phi_copies_for_edge(cur_block, first_idx)?;
                 self.asm.jal(R::ZERO, first_lbl);
                 self.asm.bind_label(edge);
@@ -1352,6 +1669,7 @@ mod tests {
         LowerCtx {
             asm: &mut ph_asm, module: &ph_mod, arena: &ph_arena, fn_labels: &ph_fn_labels,
             print_i64_label: ph_print_lbl, trap_label: ph_trap_lbl, block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
         }
         .lower_function(ph_fn_lbl)
         .expect("RV64 Pettis-Hansen lowering must succeed");
@@ -1365,5 +1683,233 @@ mod tests {
         let hot_ret_pos = words.iter().position(|&w| w == 0x0000_8067).expect("hot RET");
         let cold_ebreak_pos = words.iter().position(|&w| w == 0x0010_0073).expect("cold EBREAK");
         assert!(cold_ebreak_pos > hot_ret_pos);
+    }
+
+    #[test]
+    fn rv64_fused_icmp_branch_emits_native_b_type_all_predicates() {
+        use Rv64Reg as R;
+        // Verify direct `BLTU` / `BGEU` encodings first.
+        let mut raw = Rv64Asm::new();
+        let lbl = raw.new_label();
+        raw.bltu(R::A0, R::A1, lbl);
+        raw.bgeu(R::A0, R::A1, lbl);
+        raw.bind_label(lbl);
+        raw.ret();
+        let raw_words = decode_words(&raw.finish(0).expect("bltu/bgeu fixups").code);
+        assert_eq!(raw_words[0], 0x00B5_6463); // bltu a0, a1, +8
+        assert_eq!(raw_words[1], 0x00B5_7263); // bgeu a0, a1, +4
+
+        // For each CmpPred, compile `if p0 <pred> p1 { 1 } else { 0 }` and verify:
+        // 1. No `SLT`/`SLTU`/`SLTIU`/`XOR`/`XORI` compare materialization is emitted.
+        // 2. Exactly one native B-type branch is emitted with the expected funct3 and operand order.
+        let cases: [(CmpPred, u32, bool); 10] = [
+            (CmpPred::Eq,  0b001, false), // inverted -> BNE(T0, T1)
+            (CmpPred::Ne,  0b000, false), // inverted -> BEQ(T0, T1)
+            (CmpPred::LtS, 0b101, false), // inverted -> BGE(T0, T1)
+            (CmpPred::GeS, 0b100, false), // inverted -> BLT(T0, T1)
+            (CmpPred::LeS, 0b100, true),  // inverted GtS -> BLT(T1, T0)
+            (CmpPred::GtS, 0b101, true),  // inverted LeS -> BGE(T1, T0)
+            (CmpPred::LtU, 0b111, false), // inverted -> BGEU(T0, T1)
+            (CmpPred::GeU, 0b110, false), // inverted -> BLTU(T0, T1)
+            (CmpPred::LeU, 0b110, true),  // inverted GtU -> BLTU(T1, T0)
+            (CmpPred::GtU, 0b111, true),  // inverted LeU -> BGEU(T1, T0)
+        ];
+
+        let inl = meta(MultGrade::Unrestricted, OperandEnc::Inline3);
+        let tf = term_flags();
+        for (pred, expected_f3, expect_swapped) in cases {
+            let mut cfg = CfgBuilder::new();
+            let (b_entry, b_then, b_else) = (cfg.new_block(), cfg.new_block(), cfg.new_block());
+            cfg.switch_to_block(b_entry);
+            let p0 = emit_n!(cfg, Param, inl, NodeFlags::EMPTY, 0, 0, 0, TY_I64);
+            let p1 = emit_n!(cfg, Param, inl, NodeFlags::EMPTY, 1, 0, 0, TY_I64);
+            let cmp = emit_n!(cfg, ICmp, inl, NodeFlags::EMPTY, p0.raw(), p1.raw(), pred as u32, TY_BOOL);
+            emit_n!(cfg, Branch, inl, tf, cmp.raw(), b_then.0, b_else.0, TY_UNIT);
+            cfg.add_edge(b_entry, b_then);
+            cfg.add_edge(b_entry, b_else);
+
+            cfg.switch_to_block(b_then);
+            let c1 = emit_const(&mut cfg, 1, NodeFlags::EMPTY);
+            emit_n!(cfg, Return, inl, tf, c1.raw(), 0, 0, TY_UNIT);
+
+            cfg.switch_to_block(b_else);
+            let c0 = emit_const(&mut cfg, 0, NodeFlags::EMPTY);
+            emit_n!(cfg, Return, inl, tf, c0.raw(), 0, 0, TY_UNIT);
+
+            let arena = cfg.finish(1, 1);
+            let mut m = UpqModule::new("rv64_cmp_fusion_test");
+            m.intern_default_types();
+            push_fn(&mut m, 1, "main", 2, arena.clone());
+            m.entry_fn_id = Some(1);
+
+            let mut asm = Rv64Asm::new();
+            let (fn_lbl, print_lbl, trap_lbl) = (asm.new_label(), asm.new_label(), asm.new_label());
+            let fn_labels = BTreeMap::from([(1, fn_lbl)]);
+            LowerCtx {
+                asm: &mut asm, module: &m, arena: &arena, fn_labels: &fn_labels,
+                print_i64_label: print_lbl, trap_label: trap_lbl, block_labels: Vec::new(),
+                fusion: FusionPlan::default(),
+            }
+            .lower_function(fn_lbl)
+            .expect("RV64 fused ICmp+Branch lowering");
+            asm.bind_label(print_lbl);
+            asm.bind_label(trap_lbl);
+
+            let words = decode_words(&asm.finish(0).expect("RV64 fixups").code);
+            // Must NOT emit SLT/SLTU/XOR (OPCODE_OP) or SLTIU/XORI (OPCODE_OP_IMM f3=0b011/0b100).
+            assert!(
+                !words.iter().any(|&w| (w & 0x7F) == u32::from(OPCODE_OP)),
+                "unexpected R-type SLT/SLTU/XOR emitted for fused {pred:?}",
+            );
+            assert!(
+                !words.iter().any(|&w| (w & 0x7F) == u32::from(OPCODE_OP_IMM) && matches!((w >> 12) & 0x7, 0b011 | 0b100)),
+                "unexpected SLTIU/XORI emitted for fused {pred:?}",
+            );
+
+            let branches: Vec<u32> = words.iter().copied().filter(|&w| (w & 0x7F) == u32::from(OPCODE_BRANCH)).collect();
+            assert_eq!(branches.len(), 1, "expected 1 fused B-type branch for {pred:?}");
+            let bword = branches[0];
+            let (f3, rs1, rs2) = ((bword >> 12) & 0x7, (bword >> 15) & 0x1F, (bword >> 20) & 0x1F);
+            // Layout may order either then-first (inverted pred) or else-first (direct pred).
+            let direct_f3 = match pred {
+                CmpPred::Eq => 0b000, CmpPred::Ne => 0b001,
+                CmpPred::LtS | CmpPred::GtS => 0b100, CmpPred::GeS | CmpPred::LeS => 0b101,
+                CmpPred::LtU | CmpPred::GtU => 0b110, CmpPred::GeU | CmpPred::LeU => 0b111,
+            };
+            let direct_swapped = matches!(pred, CmpPred::GtS | CmpPred::LeS | CmpPred::GtU | CmpPred::LeU);
+            let (exp_rs1, exp_rs2) = if expect_swapped { (R::T1.enc(), R::T0.enc()) } else { (R::T0.enc(), R::T1.enc()) };
+            let (dir_rs1, dir_rs2) = if direct_swapped { (R::T1.enc(), R::T0.enc()) } else { (R::T0.enc(), R::T1.enc()) };
+            assert!(
+                (f3 == expected_f3 && rs1 == exp_rs1 && rs2 == exp_rs2)
+                    || (f3 == direct_f3 && rs1 == dir_rs1 && rs2 == dir_rs2),
+                "unexpected B-type encoding for {pred:?}: f3={f3:#05b}, rs1={rs1}, rs2={rs2}",
+            );
+        }
+    }
+
+    #[test]
+    fn rv64_addi_immediate_fusion_and_const_elision() {
+        use Rv64Reg as R;
+        let inl = meta(MultGrade::Unrestricted, OperandEnc::Inline3);
+        let tf = term_flags();
+
+        // Fusable boundaries: IAdd(x, 2047), IAdd(-2048, y), ISub(z, 2048), ISub(w, -2047).
+        let mut cfg = CfgBuilder::new();
+        let entry = cfg.new_block();
+        cfg.switch_to_block(entry);
+        let p0 = emit_n!(cfg, Param, inl, NodeFlags::EMPTY, 0, 0, 0, TY_I64);
+        let c_hi = emit_const(&mut cfg, 2047, NodeFlags::EMPTY);
+        let c_lo = emit_const(&mut cfg, (-2048i64) as u64, NodeFlags::EMPTY);
+        let c_sub_hi = emit_const(&mut cfg, 2048, NodeFlags::EMPTY);
+        let c_sub_lo = emit_const(&mut cfg, (-2047i64) as u64, NodeFlags::EMPTY);
+        let s1 = emit_n!(cfg, IAdd, inl, NodeFlags::EMPTY, p0.raw(), c_hi.raw(), 0, TY_I64);
+        let s2 = emit_n!(cfg, IAdd, inl, NodeFlags::EMPTY, c_lo.raw(), s1.raw(), 0, TY_I64);
+        let s3 = emit_n!(cfg, ISub, inl, NodeFlags::EMPTY, s2.raw(), c_sub_hi.raw(), 0, TY_I64);
+        let s4 = emit_n!(cfg, ISub, inl, NodeFlags::EMPTY, s3.raw(), c_sub_lo.raw(), 0, TY_I64);
+        emit_n!(cfg, Return, inl, tf, s4.raw(), 0, 0, TY_UNIT);
+
+        let arena = cfg.finish(1, 1);
+        let mut m = UpqModule::new("rv64_addi_fusion_test");
+        m.intern_default_types();
+        push_fn(&mut m, 1, "main", 1, arena.clone());
+        m.entry_fn_id = Some(1);
+
+        let mut asm = Rv64Asm::new();
+        let (fn_lbl, print_lbl, trap_lbl) = (asm.new_label(), asm.new_label(), asm.new_label());
+        let fn_labels = BTreeMap::from([(1, fn_lbl)]);
+        LowerCtx {
+            asm: &mut asm, module: &m, arena: &arena, fn_labels: &fn_labels,
+            print_i64_label: print_lbl, trap_label: trap_lbl, block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
+        }
+        .lower_function(fn_lbl)
+        .expect("RV64 ADDI fusion lowering");
+        asm.bind_label(print_lbl);
+        asm.bind_label(trap_lbl);
+
+        let words = decode_words(&asm.finish(0).expect("RV64 fixups").code);
+        // Zero R-type ADD/SUB and zero LUI materializations!
+        assert!(!words.iter().any(|&w| (w & 0x7F) == u32::from(OPCODE_OP)));
+        assert!(!words.iter().any(|&w| (w & 0x7F) == u32::from(OPCODE_LUI)));
+        // Zero `ADDI t0, x0, imm` constant materializations!
+        assert!(!words.iter().any(|&w| {
+            (w & 0x7F) == u32::from(OPCODE_OP_IMM)
+                && ((w >> 12) & 0x7) == 0
+                && ((w >> 7) & 0x1F) == R::T0.enc()
+                && ((w >> 15) & 0x1F) == R::ZERO.enc()
+        }));
+        // Collect all `ADDI t0, t0, imm12` immediates emitted in order.
+        let addi_imms: Vec<i32> = words
+            .iter()
+            .filter_map(|&w| {
+                let is_t0_addi = (w & 0x7F) == u32::from(OPCODE_OP_IMM)
+                    && ((w >> 12) & 0x7) == 0
+                    && ((w >> 7) & 0x1F) == R::T0.enc()
+                    && ((w >> 15) & 0x1F) == R::T0.enc();
+                is_t0_addi.then_some((w as i32) >> 20)
+            })
+            .collect();
+        assert_eq!(addi_imms, vec![2047, -2048, -2048, 2047]);
+
+        // Out-of-range boundaries (`IAdd(p0, 2048)` and `ISub(p0, -2048)`) must still emit R-type ADD/SUB.
+        let mut cfg_oob = CfgBuilder::new();
+        let b0 = cfg_oob.new_block();
+        cfg_oob.switch_to_block(b0);
+        let q0 = emit_n!(cfg_oob, Param, inl, NodeFlags::EMPTY, 0, 0, 0, TY_I64);
+        let c_p2048 = emit_const(&mut cfg_oob, 2048, NodeFlags::EMPTY);
+        let c_m2048 = emit_const(&mut cfg_oob, (-2048i64) as u64, NodeFlags::EMPTY);
+        let o1 = emit_n!(cfg_oob, IAdd, inl, NodeFlags::EMPTY, q0.raw(), c_p2048.raw(), 0, TY_I64);
+        let o2 = emit_n!(cfg_oob, ISub, inl, NodeFlags::EMPTY, o1.raw(), c_m2048.raw(), 0, TY_I64);
+        emit_n!(cfg_oob, Return, inl, tf, o2.raw(), 0, 0, TY_UNIT);
+
+        let oob_arena = cfg_oob.finish(1, 1);
+        let mut m_oob = UpqModule::new("rv64_addi_oob_test");
+        m_oob.intern_default_types();
+        push_fn(&mut m_oob, 1, "main", 1, oob_arena.clone());
+        m_oob.entry_fn_id = Some(1);
+
+        let mut asm_oob = Rv64Asm::new();
+        let (fl, pl, tl) = (asm_oob.new_label(), asm_oob.new_label(), asm_oob.new_label());
+        let fls = BTreeMap::from([(1, fl)]);
+        LowerCtx {
+            asm: &mut asm_oob, module: &m_oob, arena: &oob_arena, fn_labels: &fls,
+            print_i64_label: pl, trap_label: tl, block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
+        }
+        .lower_function(fl)
+        .expect("RV64 out-of-range fallback lowering");
+        asm_oob.bind_label(pl);
+        asm_oob.bind_label(tl);
+
+        let oob_words = decode_words(&asm_oob.finish(0).expect("RV64 oob fixups").code);
+        let r_ops = oob_words.iter().filter(|&&w| (w & 0x7F) == u32::from(OPCODE_OP)).count();
+        assert_eq!(r_ops, 2, "expected R-type ADD + SUB for out-of-range immediates");
+    }
+
+    #[test]
+    fn rv64_peephole_elides_self_mv_and_fallthrough_jal() {
+        use Rv64Reg as R;
+        let mut asm = Rv64Asm::new();
+        let next = asm.new_label();
+        let call_target = asm.new_label();
+        let far = asm.new_label();
+
+        asm.mv(R::T0, R::T0);          // elided self-move
+        asm.addi(R::T1, R::T1, 0);     // elided ADDI rd, rd, 0
+        asm.jal(R::ZERO, next);        // elided fall-through JAL x0, +4
+        asm.bind_label(next);
+        asm.jal(R::RA, call_target);   // kept: rd = RA != x0
+        asm.bind_label(call_target);
+        asm.jal(R::ZERO, far);         // kept: jumps over 1 instruction (+8)
+        asm.mv(R::A0, R::T0);          // kept: rd != rs
+        asm.bind_label(far);
+        asm.ret();
+
+        let words = decode_words(&asm.finish(0).expect("RV64 peephole fixups").code);
+        assert_eq!(words.len(), 4);
+        assert_eq!(words[0], 0x0040_00EF); // jal ra, +4
+        assert_eq!(words[1], 0x0080_006F); // jal x0, +8
+        assert_eq!(words[2], 0x0002_8513); // mv a0, t0 (addi a0, t0, 0)
+        assert_eq!(words[3], 0x0000_8067); // ret
     }
 }

@@ -162,6 +162,36 @@ impl A64Cond {
     pub const fn enc(self) -> u32 { self as u32 }
     #[must_use]
     pub const fn invert_enc(self) -> u32 { (self as u32) ^ 1 }
+    #[must_use]
+    pub const fn invert(self) -> Self {
+        match self {
+            Self::Eq => Self::Ne,
+            Self::Ne => Self::Eq,
+            Self::Cs => Self::Cc,
+            Self::Cc => Self::Cs,
+            Self::Hi => Self::Ls,
+            Self::Ls => Self::Hi,
+            Self::Ge => Self::Lt,
+            Self::Lt => Self::Ge,
+            Self::Gt => Self::Le,
+            Self::Le => Self::Gt,
+        }
+    }
+    #[must_use]
+    pub const fn swap_operands(self) -> Self {
+        match self {
+            Self::Eq => Self::Eq,
+            Self::Ne => Self::Ne,
+            Self::Cs => Self::Ls,
+            Self::Cc => Self::Hi,
+            Self::Hi => Self::Cc,
+            Self::Ls => Self::Cs,
+            Self::Ge => Self::Le,
+            Self::Lt => Self::Gt,
+            Self::Gt => Self::Lt,
+            Self::Le => Self::Ge,
+        }
+    }
 }
 
 /// Opaque code label identifier managed by [`A64Emitter`].
@@ -334,8 +364,16 @@ impl A64Emitter {
         }
     }
 
-    pub fn mov_rr(&mut self, rd: A64Reg, rm: A64Reg) { self.orr(rd, A64Reg::XZR, rm); }
-    pub fn mov_sp(&mut self, rd: A64Reg, rn: A64Reg) { self.add_imm(rd, rn, 0); }
+    pub fn mov_rr(&mut self, rd: A64Reg, rm: A64Reg) {
+        if rd != rm {
+            self.orr(rd, A64Reg::XZR, rm);
+        }
+    }
+    pub fn mov_sp(&mut self, rd: A64Reg, rn: A64Reg) {
+        if rd != rn {
+            self.add_imm(rd, rn, 0);
+        }
+    }
     pub fn neg(&mut self, rd: A64Reg, rm: A64Reg) { self.sub(rd, A64Reg::XZR, rm); }
     pub fn mvn(&mut self, rd: A64Reg, rm: A64Reg) { self.emit_dp_reg(0xAA20_0000, rd, A64Reg::XZR, rm); }
     pub fn cmp(&mut self, rn: A64Reg, rm: A64Reg) { self.emit_dp_reg(0xEB00_0000, A64Reg::XZR, rn, rm); }
@@ -375,8 +413,64 @@ impl A64Emitter {
         self.svc(svc_imm);
     }
 
+    /// Strips fall-through unconditional branches (`B +4`) while remapping labels,
+    /// fixups, and `entry_offset`.
+    fn strip_fallthrough_branches(&mut self, entry_offset: &mut usize) {
+        loop {
+            let mut removed: Vec<usize> = self
+                .fixups
+                .iter()
+                .filter_map(|f| {
+                    if f.kind != BranchFixupKind::Imm26 {
+                        return None;
+                    }
+                    let word = u32::from_le_bytes([
+                        self.code[f.inst_offset],
+                        self.code[f.inst_offset + 1],
+                        self.code[f.inst_offset + 2],
+                        self.code[f.inst_offset + 3],
+                    ]);
+                    if (word >> 26) != 0b000101 {
+                        return None;
+                    }
+                    let target_off = self.labels.get(f.target.0 as usize).and_then(|opt| *opt)?;
+                    (target_off == f.inst_offset + 4).then_some(f.inst_offset)
+                })
+                .collect();
+            if removed.is_empty() {
+                break;
+            }
+            removed.sort_unstable();
+            removed.dedup();
+            let remap = |off: usize| -> usize { off - 4 * removed.partition_point(|&r| r < off) };
+
+            let mut compacted = Vec::with_capacity(self.code.len() - 4 * removed.len());
+            let mut r_idx = 0usize;
+            let mut off = 0usize;
+            while off < self.code.len() {
+                if r_idx < removed.len() && removed[r_idx] == off {
+                    r_idx += 1;
+                    off += 4;
+                    continue;
+                }
+                compacted.extend_from_slice(&self.code[off..off + 4]);
+                off += 4;
+            }
+            self.code = compacted;
+            *entry_offset = remap(*entry_offset);
+            for lbl_off in self.labels.iter_mut().flatten() {
+                *lbl_off = remap(*lbl_off);
+            }
+            self.fixups.retain(|f| removed.binary_search(&f.inst_offset).is_err());
+            for f in &mut self.fixups {
+                f.inst_offset = remap(f.inst_offset);
+            }
+        }
+    }
+
     /// Resolves all PC-relative branch fixups and returns a [`CompiledA64`] image.
-    pub fn finish(mut self, entry_offset: usize, os: A64TargetOs) -> Result<CompiledA64, A64Error> {
+    pub fn finish(mut self, mut entry_offset: usize, os: A64TargetOs) -> Result<CompiledA64, A64Error> {
+        self.strip_fallthrough_branches(&mut entry_offset);
         for fixup in &self.fixups {
             let target_off = self
                 .labels
@@ -436,6 +530,7 @@ pub fn compile_module_aarch64(
             print_i64_label,
             trap_label,
             block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
         };
         ctx.lower_function(fn_labels[&arena.fn_def_id])?;
     }
@@ -557,6 +652,146 @@ const fn binop_dp_opcode(op: OpCode) -> Option<u32> {
     }
 }
 
+#[inline]
+fn const_imm12_in(arena: &UpqFunctionArena, operand: u32) -> Option<u16> {
+    let node = arena.nodes.get(operand as usize)?;
+    if node.opcode() != Some(OpCode::ConstInt) {
+        return None;
+    }
+    let val = node.imm64().unwrap_or_else(|| u64::from(node.a));
+    (val <= 0xFFF).then_some(val as u16)
+}
+
+#[derive(Debug, Default)]
+struct FusionPlan {
+    needs_slot: Vec<bool>,
+    imm_used: Vec<bool>,
+    fused_icmp: Vec<bool>,
+    branch_icmp: Vec<Option<usize>>,
+}
+
+impl FusionPlan {
+    fn analyze(arena: &UpqFunctionArena, module: &UpqModule) -> Self {
+        let n = arena.nodes.len();
+        let mut needs_slot = vec![false; n];
+        let mut imm_used = vec![false; n];
+        let mut fused_icmp = vec![false; n];
+        let mut branch_icmp = vec![None; n];
+        let mut node_block = vec![None; n];
+
+        for (b_idx, span) in arena.block_spans.iter().enumerate() {
+            let start = span.node_start as usize;
+            let end = (start + (span.node_len as usize)).min(n);
+            node_block[start..end].fill(Some(b_idx));
+        }
+
+        let mark = |flags: &mut [bool], op: u32| {
+            if let Some(slot) = flags.get_mut(op as usize) {
+                *slot = true;
+            }
+        };
+
+        for (idx, &node) in arena.nodes.iter().enumerate() {
+            let Some(op) = node.opcode() else { continue };
+            match op {
+                OpCode::Phi => {
+                    if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
+                        && let Some(pairs) = arena.ext_slice(node.a, node.b)
+                    {
+                        for chunk in pairs.as_chunks::<2>().0 {
+                            mark(&mut needs_slot, chunk[1]);
+                        }
+                    }
+                }
+                OpCode::IAdd | OpCode::ICmp => {
+                    if const_imm12_in(arena, node.b).is_some() {
+                        mark(&mut needs_slot, node.a);
+                        mark(&mut imm_used, node.b);
+                    } else if const_imm12_in(arena, node.a).is_some() {
+                        mark(&mut needs_slot, node.b);
+                        mark(&mut imm_used, node.a);
+                    } else {
+                        mark(&mut needs_slot, node.a);
+                        mark(&mut needs_slot, node.b);
+                    }
+                }
+                OpCode::ISub => {
+                    if const_imm12_in(arena, node.b).is_some() {
+                        mark(&mut needs_slot, node.a);
+                        mark(&mut imm_used, node.b);
+                    } else {
+                        mark(&mut needs_slot, node.a);
+                        mark(&mut needs_slot, node.b);
+                    }
+                }
+                OpCode::IMul | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::Shl
+                | OpCode::ShrU | OpCode::ShrS | OpCode::IDivS | OpCode::IRemS | OpCode::IDivU
+                | OpCode::IRemU | OpCode::Store => {
+                    mark(&mut needs_slot, node.a);
+                    mark(&mut needs_slot, node.b);
+                }
+                OpCode::INeg | OpCode::BitNot | OpCode::Load | OpCode::SExt | OpCode::ZExt
+                | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::Assert => {
+                    mark(&mut needs_slot, node.a);
+                }
+                OpCode::Select | OpCode::CtSelect => {
+                    mark(&mut needs_slot, node.a);
+                    mark(&mut needs_slot, node.b);
+                    mark(&mut needs_slot, node.c);
+                }
+                OpCode::Branch => {
+                    let cond_idx = node.a as usize;
+                    let same_block = cond_idx < idx
+                        && node_block[idx].is_some()
+                        && node_block[cond_idx] == node_block[idx];
+                    let can_fuse = same_block
+                        && arena.nodes.get(cond_idx).is_some_and(|c| c.opcode() == Some(OpCode::ICmp))
+                        && {
+                            let icmp = arena.nodes[cond_idx];
+                            !arena.nodes[cond_idx + 1..idx].iter().any(|mid| {
+                                mid.opcode() == Some(OpCode::Store)
+                                    && (mid.a == icmp.a || mid.a == icmp.b)
+                            })
+                        };
+                    if can_fuse {
+                        branch_icmp[idx] = Some(cond_idx);
+                        fused_icmp[cond_idx] = true;
+                    } else {
+                        mark(&mut needs_slot, node.a);
+                    }
+                }
+                OpCode::Call | OpCode::TailCall => match node.meta_decoded().operand_enc() {
+                    OperandEnc::ExtSlice => {
+                        if let Some(args) = arena.ext_slice(node.b, node.c) {
+                            for &arg in args {
+                                mark(&mut needs_slot, arg);
+                            }
+                        }
+                    }
+                    _ => {
+                        let expected = module
+                            .find_sig_by_id(u64::from(node.a))
+                            .map_or(0, |s| s.param_count as usize);
+                        for arg in [node.b, node.c]
+                            .into_iter()
+                            .take(expected)
+                            .filter(|&id| id != NodeId::NONE.raw())
+                        {
+                            mark(&mut needs_slot, arg);
+                        }
+                    }
+                },
+                OpCode::Return if node.a != NodeId::NONE.raw() => {
+                    mark(&mut needs_slot, node.a);
+                }
+                _ => {}
+            }
+        }
+
+        Self { needs_slot, imm_used, fused_icmp, branch_icmp }
+    }
+}
+
 struct LowerCtx<'a> {
     asm: &'a mut A64Emitter,
     module: &'a UpqModule,
@@ -565,9 +800,35 @@ struct LowerCtx<'a> {
     print_i64_label: A64Label,
     trap_label: A64Label,
     block_labels: Vec<A64Label>,
+    fusion: FusionPlan,
 }
 
 impl LowerCtx<'_> {
+    fn const_imm12(&self, operand: u32) -> Option<u16> {
+        const_imm12_in(self.arena, operand)
+    }
+
+    fn emit_icmp_cmp(&mut self, icmp_idx: usize) -> Result<A64Cond, A64Error> {
+        use A64Reg as R;
+        let icmp = self.arena.nodes[icmp_idx];
+        let pred = CmpPred::from_u32(icmp.c)
+            .ok_or(A64Error::InvalidCmpPredicate { node_idx: icmp_idx, pred: icmp.c })?;
+        let cond = A64Cond::from_cmp_pred(pred);
+        if let Some(imm12) = self.const_imm12(icmp.b) {
+            self.load_operand(icmp.a, R::X9)?;
+            self.asm.cmp_imm(R::X9, imm12);
+            Ok(cond)
+        } else if let Some(imm12) = self.const_imm12(icmp.a) {
+            self.load_operand(icmp.b, R::X9)?;
+            self.asm.cmp_imm(R::X9, imm12);
+            Ok(cond.swap_operands())
+        } else {
+            self.load_pair(icmp.a, icmp.b)?;
+            self.asm.cmp(R::X9, R::X10);
+            Ok(cond)
+        }
+    }
+
     fn lower_function(&mut self, fn_label: A64Label) -> Result<(), A64Error> {
         if !self.arena.validate() {
             return Err(A64Error::InvalidArena(self.arena.fn_def_id));
@@ -580,6 +841,7 @@ impl LowerCtx<'_> {
             return Err(A64Error::InvalidArena(self.arena.fn_def_id));
         }
 
+        self.fusion = FusionPlan::analyze(self.arena, self.module);
         let node_count = self.arena.nodes.len();
         let frame_size = align_up_16(
             align_up_16(node_count * 8) + align_up_16(self.compute_max_stack_call_args() * 8),
@@ -721,6 +983,28 @@ impl LowerCtx<'_> {
         })?;
         let dst = slot_disp(node_idx)?;
 
+        if op == OpCode::IAdd {
+            if let Some(imm12) = self.const_imm12(node.b) {
+                self.load_operand(node.a, R::X9)?;
+                self.asm.add_imm(R::X9, R::X9, imm12);
+                self.asm.str_fp_slot(R::X9, dst);
+                return Ok(());
+            }
+            if let Some(imm12) = self.const_imm12(node.a) {
+                self.load_operand(node.b, R::X9)?;
+                self.asm.add_imm(R::X9, R::X9, imm12);
+                self.asm.str_fp_slot(R::X9, dst);
+                return Ok(());
+            }
+        } else if op == OpCode::ISub
+            && let Some(imm12) = self.const_imm12(node.b)
+        {
+            self.load_operand(node.a, R::X9)?;
+            self.asm.sub_imm(R::X9, R::X9, imm12);
+            self.asm.str_fp_slot(R::X9, dst);
+            return Ok(());
+        }
+
         if let Some(dp_op) = binop_dp_opcode(op) {
             self.load_pair(node.a, node.b)?;
             self.asm.emit_dp_reg(dp_op, R::X9, R::X9, R::X10);
@@ -749,6 +1033,11 @@ impl LowerCtx<'_> {
             }
 
             OpCode::ConstInt => {
+                if self.fusion.imm_used.get(node_idx).copied().unwrap_or(false)
+                    && !self.fusion.needs_slot.get(node_idx).copied().unwrap_or(true)
+                {
+                    return Ok(());
+                }
                 self.asm.mov_imm64(R::X9, node.imm64().unwrap_or_else(|| u64::from(node.a)));
                 self.asm.str_fp_slot(R::X9, dst);
             }
@@ -790,11 +1079,13 @@ impl LowerCtx<'_> {
             }
 
             OpCode::ICmp => {
-                let pred = CmpPred::from_u32(node.c)
-                    .ok_or(A64Error::InvalidCmpPredicate { node_idx, pred: node.c })?;
-                self.load_pair(node.a, node.b)?;
-                self.asm.cmp(R::X9, R::X10);
-                self.asm.cset(R::X9, A64Cond::from_cmp_pred(pred));
+                if self.fusion.fused_icmp.get(node_idx).copied().unwrap_or(false)
+                    && !self.fusion.needs_slot.get(node_idx).copied().unwrap_or(true)
+                {
+                    return Ok(());
+                }
+                let cond = self.emit_icmp_cmp(node_idx)?;
+                self.asm.cset(R::X9, cond);
                 self.asm.str_fp_slot(R::X9, dst);
             }
 
@@ -831,31 +1122,60 @@ impl LowerCtx<'_> {
                 let (then_idx, else_idx) = (node.b as usize, node.c as usize);
                 let then_lbl = self.block_label(then_idx, "Branch then-block")?;
                 let else_lbl = self.block_label(else_idx, "Branch else-block")?;
-                self.load_operand(node.a, R::X9)?;
-                if !self.block_has_phi(then_idx) && !self.block_has_phi(else_idx) {
-                    if fallthrough_block == Some(else_idx) {
-                        self.asm.cbnz(R::X9, then_lbl);
-                    } else if fallthrough_block == Some(then_idx) {
-                        self.asm.cbz(R::X9, else_lbl);
+                if let Some(icmp_idx) = self.fusion.branch_icmp.get(node_idx).copied().flatten() {
+                    let cond = self.emit_icmp_cmp(icmp_idx)?;
+                    if !self.block_has_phi(then_idx) && !self.block_has_phi(else_idx) {
+                        if fallthrough_block == Some(else_idx) {
+                            self.asm.b_cond(cond, then_lbl);
+                        } else if fallthrough_block == Some(then_idx) {
+                            self.asm.b_cond(cond.invert(), else_lbl);
+                        } else {
+                            self.asm.b_cond(cond, then_lbl);
+                            self.asm.b(else_lbl);
+                        }
+                    } else if fallthrough_block == Some(else_idx) {
+                        let else_edge = self.asm.new_label();
+                        self.asm.b_cond(cond.invert(), else_edge);
+                        self.emit_phi_copies_for_edge(cur_block, then_idx)?;
+                        self.asm.b(then_lbl);
+                        self.asm.bind_label(else_edge);
+                        self.emit_phi_copies_for_edge(cur_block, else_idx)?;
                     } else {
-                        self.asm.cbnz(R::X9, then_lbl);
+                        let then_edge = self.asm.new_label();
+                        self.asm.b_cond(cond, then_edge);
+                        self.emit_phi_copies_for_edge(cur_block, else_idx)?;
                         self.asm.b(else_lbl);
+                        self.asm.bind_label(then_edge);
+                        self.emit_phi_copies_for_edge(cur_block, then_idx)?;
+                        if fallthrough_block != Some(then_idx) { self.asm.b(then_lbl); }
                     }
-                } else if fallthrough_block == Some(else_idx) {
-                    let else_edge = self.asm.new_label();
-                    self.asm.cbz(R::X9, else_edge);
-                    self.emit_phi_copies_for_edge(cur_block, then_idx)?;
-                    self.asm.b(then_lbl);
-                    self.asm.bind_label(else_edge);
-                    self.emit_phi_copies_for_edge(cur_block, else_idx)?;
                 } else {
-                    let then_edge = self.asm.new_label();
-                    self.asm.cbnz(R::X9, then_edge);
-                    self.emit_phi_copies_for_edge(cur_block, else_idx)?;
-                    self.asm.b(else_lbl);
-                    self.asm.bind_label(then_edge);
-                    self.emit_phi_copies_for_edge(cur_block, then_idx)?;
-                    if fallthrough_block != Some(then_idx) { self.asm.b(then_lbl); }
+                    self.load_operand(node.a, R::X9)?;
+                    if !self.block_has_phi(then_idx) && !self.block_has_phi(else_idx) {
+                        if fallthrough_block == Some(else_idx) {
+                            self.asm.cbnz(R::X9, then_lbl);
+                        } else if fallthrough_block == Some(then_idx) {
+                            self.asm.cbz(R::X9, else_lbl);
+                        } else {
+                            self.asm.cbnz(R::X9, then_lbl);
+                            self.asm.b(else_lbl);
+                        }
+                    } else if fallthrough_block == Some(else_idx) {
+                        let else_edge = self.asm.new_label();
+                        self.asm.cbz(R::X9, else_edge);
+                        self.emit_phi_copies_for_edge(cur_block, then_idx)?;
+                        self.asm.b(then_lbl);
+                        self.asm.bind_label(else_edge);
+                        self.emit_phi_copies_for_edge(cur_block, else_idx)?;
+                    } else {
+                        let then_edge = self.asm.new_label();
+                        self.asm.cbnz(R::X9, then_edge);
+                        self.emit_phi_copies_for_edge(cur_block, else_idx)?;
+                        self.asm.b(else_lbl);
+                        self.asm.bind_label(then_edge);
+                        self.emit_phi_copies_for_edge(cur_block, then_idx)?;
+                        if fallthrough_block != Some(then_idx) { self.asm.b(then_lbl); }
+                    }
                 }
             }
 
@@ -1137,6 +1457,7 @@ mod tests {
             print_i64_label: ph_print_lbl,
             trap_label: ph_trap_lbl,
             block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
         }
         .lower_function(ph_fn_lbl)
         .expect("AArch64 Pettis-Hansen lowering must succeed");
@@ -1152,5 +1473,130 @@ mod tests {
         let hot_ret_pos = words.iter().position(|&w| w == OP_RET).expect("hot RET must be emitted");
         let cold_brk_pos = words.iter().position(|&w| w == 0xD420_0020).expect("cold BRK #1 must be emitted");
         assert!(cold_brk_pos > hot_ret_pos);
+    }
+
+    fn lower_single_fn_words(arena: UpqFunctionArena, param_types: Vec<gift_ir::upq::TypeId>) -> Vec<u32> {
+        let fn_id = arena.fn_def_id;
+        let mut module = UpqModule::new("a64_opt_test");
+        module.intern_default_types();
+        module.fn_sigs.push(mk_sig(fn_id, "main", param_types, TY_I64));
+        module.functions.push(arena.clone());
+        module.entry_fn_id = Some(fn_id);
+
+        let mut asm = A64Emitter::new();
+        let (fn_lbl, print_lbl, trap_lbl) = (asm.new_label(), asm.new_label(), asm.new_label());
+        let fn_labels = BTreeMap::from([(fn_id, fn_lbl)]);
+        LowerCtx {
+            asm: &mut asm,
+            module: &module,
+            arena: &arena,
+            fn_labels: &fn_labels,
+            print_i64_label: print_lbl,
+            trap_label: trap_lbl,
+            block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
+        }
+        .lower_function(fn_lbl)
+        .expect("AArch64 lowering must succeed");
+        asm.bind_label(print_lbl);
+        asm.bind_label(trap_lbl);
+        let img = asm.finish(0, A64TargetOs::Linux).expect("AArch64 fixups must resolve");
+        img.code.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect()
+    }
+
+    #[test]
+    fn a64_fused_cmp_imm12_and_b_cond_elides_cset_cbnz_and_const() {
+        let meta = mk_meta(MultGrade::Unrestricted);
+        let pure = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        let mut cfg = CfgBuilder::new();
+        let (b0, b_then, b_else) = (cfg.new_block(), cfg.new_block(), cfg.new_block());
+        cfg.switch_to_block(b0);
+        let p0 = emit_op(&mut cfg, OpCode::Param, meta, pure, 0, 0, 0, TY_I64);
+        let c10 = emit_const(&mut cfg, 10, pure);
+        let cmp = emit_op(&mut cfg, OpCode::ICmp, meta, pure, p0.raw(), c10.raw(), CmpPred::LtS as u32, TY_BOOL);
+        emit_op(&mut cfg, OpCode::Branch, meta, term, cmp.raw(), b_then.raw(), b_else.raw(), TY_UNIT);
+        cfg.add_edge(b0, b_then);
+        cfg.add_edge(b0, b_else);
+
+        cfg.switch_to_block(b_then);
+        emit_op(&mut cfg, OpCode::Return, meta, term, p0.raw(), 0, 0, TY_UNIT);
+
+        cfg.switch_to_block(b_else);
+        let zero = emit_const(&mut cfg, 0, pure);
+        emit_op(&mut cfg, OpCode::Return, meta, term, zero.raw(), 0, 0, TY_UNIT);
+
+        let words = lower_single_fn_words(cfg.finish(3, 1), vec![TY_I64]);
+
+        // CMP X9, #10 => 0xF100_0000 | (10 << 10) | (9 << 5) | 31 = 0xF100_293F
+        let cmp_pos = words
+            .iter()
+            .position(|&w| w == 0xF100_293F)
+            .expect("fused CMP X9, #10 must be emitted");
+        let b_cond_word = words[cmp_pos + 1];
+        assert_eq!(b_cond_word & 0xFF00_0010, 0x5400_0000, "CMP #10 must be immediately followed by B.<cond>");
+        assert!(
+            [A64Cond::Lt.enc(), A64Cond::Ge.enc()].contains(&(b_cond_word & 0xF)),
+            "B.<cond> must test LT or inverted GE"
+        );
+        assert!(
+            words.iter().all(|&w| (w & 0xFFFF_0FE0) != 0x9A9F_07E0),
+            "CSET must be elided when ICmp is fused with Branch"
+        );
+        assert!(
+            words.iter().all(|&w| (w >> 24) != 0xB4 && (w >> 24) != 0xB5),
+            "CBZ/CBNZ must be elided when ICmp is fused with Branch"
+        );
+        assert!(
+            !words.contains(&0xD280_0149),
+            "immediate-only constant #10 must not be materialized via MOVZ X9, #10"
+        );
+    }
+
+    #[test]
+    fn a64_imm12_alu_fusion_emits_sub_and_add_imm_without_movz() {
+        let meta = mk_meta(MultGrade::Unrestricted);
+        let pure = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        let mut cfg = CfgBuilder::new();
+        let entry = cfg.new_block();
+        cfg.switch_to_block(entry);
+        let p0 = emit_op(&mut cfg, OpCode::Param, meta, pure, 0, 0, 0, TY_I64);
+        let c1 = emit_const(&mut cfg, 1, pure);
+        let sub = emit_op(&mut cfg, OpCode::ISub, meta, pure, p0.raw(), c1.raw(), 0, TY_I64);
+        let c42 = emit_const(&mut cfg, 42, pure);
+        let add = emit_op(&mut cfg, OpCode::IAdd, meta, pure, sub.raw(), c42.raw(), 0, TY_I64);
+        emit_op(&mut cfg, OpCode::Return, meta, term, add.raw(), 0, 0, TY_UNIT);
+
+        let words = lower_single_fn_words(cfg.finish(4, 1), vec![TY_I64]);
+
+        // SUB X9, X9, #1 => 0xD100_0000 | (1 << 10) | (9 << 5) | 9 = 0xD100_0529
+        assert!(words.contains(&0xD100_0529), "SUB X9, X9, #1 must be emitted directly");
+        // ADD X9, X9, #42 => 0x9100_0000 | (42 << 10) | (9 << 5) | 9 = 0x9100_A929
+        assert!(words.contains(&0x9100_A929), "ADD X9, X9, #42 must be emitted directly");
+        assert!(!words.contains(&0xD280_0029), "MOVZ X9, #1 must be skipped for immediate-only constant");
+        assert!(!words.contains(&0xD280_0549), "MOVZ X9, #42 must be skipped for immediate-only constant");
+        assert!(!words.contains(&0xCB0A_0129), "register-register SUB X9, X9, X10 must not be emitted");
+        assert!(!words.contains(&0x8B0A_0129), "register-register ADD X9, X9, X10 must not be emitted");
+    }
+
+    #[test]
+    fn a64_peephole_skips_self_move_and_fallthrough_branch() {
+        use A64Reg as R;
+        let mut asm = A64Emitter::new();
+        let next = asm.new_label();
+
+        asm.mov_rr(R::X9, R::X9);
+        asm.mov_sp(R::SP, R::SP);
+        asm.mov_rr(R::X0, R::X1);
+        asm.b(next);
+        asm.bind_label(next);
+        asm.ret();
+
+        let img = asm.finish(0, A64TargetOs::Linux).expect("peephole finish must succeed");
+        let words: Vec<u32> = img.code.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
+        assert_eq!(words, [0xAA01_03E0, OP_RET]);
     }
 }

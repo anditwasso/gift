@@ -63,6 +63,34 @@ impl Cc {
             CmpPred::GtU => Self::A,  CmpPred::GeU => Self::Ae,
         }
     }
+
+    /// Returns the logical inverse condition code (e.g., `Le` <-> `G`, `E` <-> `Ne`).
+    #[must_use]
+    pub const fn invert(self) -> Self {
+        match self {
+            Self::B => Self::Ae,  Self::Ae => Self::B,
+            Self::E => Self::Ne,  Self::Ne => Self::E,
+            Self::Be => Self::A,  Self::A => Self::Be,
+            Self::L => Self::Ge,  Self::Ge => Self::L,
+            Self::Le => Self::G,  Self::G => Self::Le,
+        }
+    }
+}
+
+#[inline]
+const fn swap_cmp_pred(pred: CmpPred) -> CmpPred {
+    match pred {
+        CmpPred::Eq => CmpPred::Eq,
+        CmpPred::Ne => CmpPred::Ne,
+        CmpPred::LtS => CmpPred::GtS,
+        CmpPred::LeS => CmpPred::GeS,
+        CmpPred::GtS => CmpPred::LtS,
+        CmpPred::GeS => CmpPred::LeS,
+        CmpPred::LtU => CmpPred::GtU,
+        CmpPred::LeU => CmpPred::GeU,
+        CmpPred::GtU => CmpPred::LtU,
+        CmpPred::GeU => CmpPred::LeU,
+    }
 }
 
 /// Target x86-64 calling convention and OS syscall/import ABI.
@@ -113,13 +141,15 @@ pub struct CompiledX86Image {
 }
 
 /// Direct x86-64 machine-code assembler with label binding, `rel32` fixups,
-/// and Win64 RIP-relative IAT call tracking.
+/// peephole redundant-copy elision, and Win64 RIP-relative IAT call tracking.
 #[derive(Debug, Default, Clone)]
 pub struct X86Asm {
     code: Vec<u8>,
     labels: Vec<Option<usize>>,
     fixups: Vec<Rel32Fixup>,
     iat_fixups: Vec<(usize, u8)>,
+    /// Tracks `(code_len_after_mov, dst, src)` for immediately-adjacent `mov` peephole elision.
+    last_mov: Option<(usize, Reg, Reg)>,
 }
 
 macro_rules! def_x86_ops {
@@ -138,8 +168,14 @@ macro_rules! def_x86_ops {
     (ext_r: $($name:ident => ($op:expr, $ext:expr);)*) => {
         $(pub fn $name(&mut self, r: Reg) { self.emit_ext_r($op, $ext, r); })*
     };
+    (ri8: $($name:ident => $ext:expr;)*) => {
+        $(pub fn $name(&mut self, dst: Reg, imm: i8) { self.emit_ri8($ext, dst, imm); })*
+    };
     (ri32: $($name:ident => $ext:expr;)*) => {
         $(pub fn $name(&mut self, dst: Reg, imm: i32) { self.emit_ri32($ext, dst, imm); })*
+    };
+    (ri_smart: $($name:ident => $ext:expr;)*) => {
+        $(pub fn $name(&mut self, dst: Reg, imm: i32) { self.emit_ri($ext, dst, imm); })*
     };
     (disp_load: $($name:ident => ($op:expr, $base:expr);)*) => {
         $(pub fn $name(&mut self, dst: Reg, disp32: i32) {
@@ -172,11 +208,12 @@ impl X86Asm {
         LabelId(id)
     }
 
-    /// Binds `label` to the current code offset.
+    /// Binds `label` to the current code offset (clearing any pending peephole `mov` window).
     pub fn bind_label(&mut self, label: LabelId) {
         let idx = label.0 as usize;
         assert!(idx < self.labels.len(), "X86Asm::bind_label: invalid label");
         self.labels[idx] = Some(self.code.len());
+        self.last_mov = None;
     }
 
     #[inline]
@@ -224,9 +261,24 @@ impl X86Asm {
     }
 
     #[inline]
+    fn emit_ri8(&mut self, ext: u8, dst: Reg, imm: i8) {
+        self.emit_ext_r(0x83, ext, dst);
+        self.code.push(imm as u8);
+    }
+
+    #[inline]
     fn emit_ri32(&mut self, ext: u8, dst: Reg, imm: i32) {
         self.emit_ext_r(0x81, ext, dst);
         self.code.extend_from_slice(&imm.to_le_bytes());
+    }
+
+    #[inline]
+    fn emit_ri(&mut self, ext: u8, dst: Reg, imm: i32) {
+        if let Ok(imm8) = i8::try_from(imm) {
+            self.emit_ri8(ext, dst, imm8);
+        } else {
+            self.emit_ri32(ext, dst, imm);
+        }
     }
 
     #[inline]
@@ -265,7 +317,6 @@ impl X86Asm {
     );
 
     def_x86_ops!(rr:
-        mov_rr => 0x89;
         add_rr => 0x01;
         sub_rr => 0x29;
         and_rr => 0x21;
@@ -290,10 +341,28 @@ impl X86Asm {
         sar_cl => (0xD3, 7);
     );
 
+    def_x86_ops!(ri8:
+        add_ri8 => 0;
+        or_ri8 => 1;
+        and_ri8 => 4;
+        sub_ri8 => 5;
+        xor_ri8 => 6;
+        cmp_ri8 => 7;
+    );
+
     def_x86_ops!(ri32:
         add_ri32 => 0;
         sub_ri32 => 5;
         cmp_ri32 => 7;
+    );
+
+    def_x86_ops!(ri_smart:
+        add_ri => 0;
+        or_ri => 1;
+        and_ri => 4;
+        sub_ri => 5;
+        xor_ri => 6;
+        cmp_ri => 7;
     );
 
     def_x86_ops!(disp_load:
@@ -312,7 +381,31 @@ impl X86Asm {
         call => 0xE8;
     );
 
-    /// `mov dst, imm64` (64-bit immediate load).
+    /// `mov dst, src` with peephole elision for self-copies (`mov r, r`) and
+    /// immediately-adjacent reverse/duplicate copies (`mov a, b; mov b, a`).
+    pub fn mov_rr(&mut self, dst: Reg, src: Reg) {
+        if dst == src {
+            return;
+        }
+        if let Some((end_off, prev_dst, prev_src)) = self.last_mov
+            && end_off == self.code.len()
+            && ((dst == prev_src && src == prev_dst) || (dst == prev_dst && src == prev_src))
+        {
+            return;
+        }
+        self.emit_rr(0x89, dst, src);
+        self.last_mov = Some((self.code.len(), dst, src));
+    }
+
+    /// `xor dst32, src32` (2-3 bytes; zero-extends into 64-bit register when `dst == src`).
+    pub fn xor_r32(&mut self, dst: Reg, src: Reg) {
+        if dst.is_ext() || src.is_ext() {
+            self.code.push(Self::rex(false, src.is_ext(), false, dst.is_ext()));
+        }
+        self.code.extend_from_slice(&[0x31, Self::modrm(3, src.low3(), dst.low3())]);
+    }
+
+    /// `mov dst, imm64` (10-byte 64-bit immediate load).
     pub fn mov_ri64(&mut self, dst: Reg, imm: i64) {
         self.code.extend_from_slice(&[
             Self::rex(true, false, false, dst.is_ext()), 0xB8 | dst.low3(),
@@ -324,6 +417,69 @@ impl X86Asm {
     pub fn mov_ri32_u(&mut self, dst: Reg, imm: u32) {
         self.emit_op_r(0xB8, dst);
         self.code.extend_from_slice(&imm.to_le_bytes());
+    }
+
+    /// `mov dst64, sign_extend(imm32)` (`REX.W C7 /0 id`, 7 bytes).
+    pub fn mov_ri32_sext(&mut self, dst: Reg, imm: i32) {
+        self.emit_ext_r(0xC7, 0, dst);
+        self.code.extend_from_slice(&imm.to_le_bytes());
+    }
+
+    /// Compact 64-bit immediate load: selects `xor r32, r32` (0), `mov r32, imm32`
+    /// (`1..=u32::MAX`), `mov r64, imm32_sext` (`i32::MIN..=-1`), or `movabs`.
+    pub fn mov_imm(&mut self, dst: Reg, imm: i64) {
+        if imm == 0 {
+            self.xor_r32(dst, dst);
+        } else if let Ok(u32_val) = u32::try_from(imm) {
+            self.mov_ri32_u(dst, u32_val);
+        } else if let Ok(i32_val) = i32::try_from(imm) {
+            self.mov_ri32_sext(dst, i32_val);
+        } else {
+            self.mov_ri64(dst, imm);
+        }
+    }
+
+    /// 3-address `lea dst, [base + disp]` using `disp8` (`-128..=127`) when possible.
+    pub fn lea_base_disp(&mut self, dst: Reg, base: Reg, disp: i32) {
+        if disp == 0 {
+            self.mov_rr(dst, base);
+            return;
+        }
+        if let Ok(disp8) = i8::try_from(disp) {
+            self.code.extend_from_slice(&[
+                Self::rex(true, dst.is_ext(), false, base.is_ext()),
+                0x8D,
+                Self::modrm(1, dst.low3(), base.low3()),
+            ]);
+            if base.low3() == 4 {
+                self.code.push(0x24); // SIB: base=RSP/R12, no index
+            }
+            self.code.push(disp8 as u8);
+        } else {
+            self.emit_base_disp32(0x8D, dst, base, disp);
+        }
+    }
+
+    /// 3-address `lea dst, [base + index]` (1-instruction non-destructive addition).
+    pub fn lea_base_index(&mut self, dst: Reg, mut base: Reg, mut index: Reg) {
+        if index == Reg::Rsp || (base.low3() == 5 && index.low3() != 5) {
+            core::mem::swap(&mut base, &mut index);
+        }
+        assert!(index != Reg::Rsp, "X86Asm::lea_base_index: RSP cannot be index register");
+        self.code.push(Self::rex(true, dst.is_ext(), index.is_ext(), base.is_ext()));
+        self.code.push(0x8D);
+        if base.low3() == 5 {
+            self.code.extend_from_slice(&[
+                Self::modrm(1, dst.low3(), 4),
+                Self::modrm(0, index.low3(), base.low3()),
+                0x00,
+            ]);
+        } else {
+            self.code.extend_from_slice(&[
+                Self::modrm(0, dst.low3(), 4),
+                Self::modrm(0, index.low3(), base.low3()),
+            ]);
+        }
     }
 
     /// `mov byte ptr [addr], src_low8`.
@@ -437,7 +593,7 @@ fn emit_start_stub(asm: &mut X86Asm, abi: X86Abi, main_label: LabelId) {
         }
         X86Abi::Win64 => {
             // 32B shadow space + 8B alignment to keep RSP 16-byte aligned.
-            asm.sub_ri32(Reg::Rsp, 40);
+            asm.sub_ri(Reg::Rsp, 40);
             asm.call(main_label);
             asm.mov_rr(Reg::Rcx, Reg::Rax);
             asm.call_rip_rel32(IAT_SLOT_EXIT_PROCESS);
@@ -455,17 +611,17 @@ fn emit_print_i64(asm: &mut X86Asm, abi: X86Abi, label: LabelId) {
     asm.mov_rr(Reg::Rbp, Reg::Rsp);
     // 96B aligned frame: [0..32) Win64 shadow, [32..40) lpOverlapped,
     // [40..48) DWORD written, [48..80) 32B ASCII buffer, [80..96) ptr/len save slots.
-    asm.sub_ri32(Reg::Rsp, 96);
+    asm.sub_ri(Reg::Rsp, 96);
     asm.mov_rr(Reg::Rax, match abi { X86Abi::SysV => Reg::Rdi, X86Abi::Win64 => Reg::Rcx });
 
     // Trailing '\n' at [rsp + 79]; R8 is backward write cursor.
-    asm.lea_rsp(Reg::R8, 79);
+    asm.lea_base_disp(Reg::R8, Reg::Rsp, 79);
     asm.mov_ri32_u(Reg::R9, u32::from(b'\n'));
     asm.mov_store_u8_ind(Reg::R8, Reg::R9);
 
     // Track sign in R11; negate if < 0 (negating i64::MIN yields 2^63 for unsigned div).
     let non_neg = asm.new_label();
-    asm.xor_rr(Reg::R11, Reg::R11);
+    asm.xor_r32(Reg::R11, Reg::R11);
     asm.test_rr(Reg::Rax, Reg::Rax);
     asm.jcc(Cc::Ge, non_neg);
     asm.mov_ri32_u(Reg::R11, 1);
@@ -475,10 +631,10 @@ fn emit_print_i64(asm: &mut X86Asm, abi: X86Abi, label: LabelId) {
     let digit_loop = asm.new_label();
     asm.mov_ri32_u(Reg::R10, 10);
     asm.bind_label(digit_loop);
-    asm.xor_rr(Reg::Rdx, Reg::Rdx);
+    asm.xor_r32(Reg::Rdx, Reg::Rdx);
     asm.div_r(Reg::R10);
-    asm.add_ri32(Reg::Rdx, i32::from(b'0'));
-    asm.sub_ri32(Reg::R8, 1);
+    asm.add_ri(Reg::Rdx, i32::from(b'0'));
+    asm.sub_ri(Reg::R8, 1);
     asm.mov_store_u8_ind(Reg::R8, Reg::Rdx);
     asm.test_rr(Reg::Rax, Reg::Rax);
     asm.jcc(Cc::Ne, digit_loop);
@@ -486,12 +642,12 @@ fn emit_print_i64(asm: &mut X86Asm, abi: X86Abi, label: LabelId) {
     let sign_done = asm.new_label();
     asm.test_rr(Reg::R11, Reg::R11);
     asm.jcc(Cc::E, sign_done);
-    asm.sub_ri32(Reg::R8, 1);
+    asm.sub_ri(Reg::R8, 1);
     asm.mov_ri32_u(Reg::R9, u32::from(b'-'));
     asm.mov_store_u8_ind(Reg::R8, Reg::R9);
     asm.bind_label(sign_done);
 
-    asm.lea_rsp(Reg::R9, 80);
+    asm.lea_base_disp(Reg::R9, Reg::Rsp, 80);
     asm.sub_rr(Reg::R9, Reg::R8);
 
     match abi {
@@ -505,19 +661,19 @@ fn emit_print_i64(asm: &mut X86Asm, abi: X86Abi, label: LabelId) {
         X86Abi::Win64 => {
             asm.mov_store_rsp(80, Reg::R8);
             asm.mov_store_rsp(88, Reg::R9);
-            asm.mov_ri64(Reg::Rcx, -11); // STD_OUTPUT_HANDLE
+            asm.mov_imm(Reg::Rcx, -11); // STD_OUTPUT_HANDLE
             asm.call_rip_rel32(IAT_SLOT_GET_STD_HANDLE);
             asm.mov_rr(Reg::Rcx, Reg::Rax);
             asm.mov_load_rsp(Reg::Rdx, 80);
             asm.mov_load_rsp(Reg::R8, 88);
-            asm.lea_rsp(Reg::R9, 40);
-            asm.xor_rr(Reg::Rax, Reg::Rax);
+            asm.lea_base_disp(Reg::R9, Reg::Rsp, 40);
+            asm.xor_r32(Reg::Rax, Reg::Rax);
             asm.mov_store_rsp(32, Reg::Rax);
             asm.call_rip_rel32(IAT_SLOT_WRITE_FILE);
         }
     }
 
-    asm.xor_rr(Reg::Rax, Reg::Rax);
+    asm.xor_r32(Reg::Rax, Reg::Rax);
     asm.mov_rr(Reg::Rsp, Reg::Rbp);
     asm.pop(Reg::Rbp);
     asm.ret();
@@ -553,6 +709,296 @@ const fn is_callee_saved_reg(reg: Reg) -> bool {
     matches!(reg, Reg::Rbx | Reg::R12 | Reg::R13 | Reg::R14 | Reg::R15)
 }
 
+#[inline]
+const fn is_noop_opcode(op: Option<OpCode>) -> bool {
+    matches!(
+        op,
+        Some(
+            OpCode::Nop | OpCode::Phi | OpCode::Assume | OpCode::ProofWitness
+            | OpCode::GhostEval | OpCode::CostTick | OpCode::PotentialShift
+            | OpCode::EndLoan | OpCode::Drop | OpCode::Fence
+        )
+    )
+}
+
+/// Pre-lowering SSA analysis for immediate-only constant elision, compare-branch
+/// fusion, deferred 3-address `LEA` for `Call`/`Return`, and direct-to-`rax` returns.
+struct FnAnalysis {
+    elided_const: Vec<Option<i64>>,
+    deferred_lea: Vec<Option<(u32, i32)>>,
+    fused_branch_icmp: Vec<Option<usize>>,
+    skip_emit: Vec<bool>,
+    direct_to_rax: Vec<bool>,
+}
+
+impl FnAnalysis {
+    fn analyze(module: &UpqModule, arena: &UpqFunctionArena) -> Self {
+        let n = arena.nodes.len();
+        let use_count = count_node_uses(module, arena);
+        let mut elided_const = vec![None; n];
+        let mut deferred_lea = vec![None; n];
+        let mut fused_branch_icmp = vec![None; n];
+        let mut skip_emit = vec![false; n];
+        let mut direct_to_rax = vec![false; n];
+
+        // 1. Immediate-only constant elision: never materialize i32-range or single-use constants.
+        for (idx, node) in arena.nodes.iter().enumerate() {
+            let const_val = match node.opcode() {
+                Some(OpCode::ConstInt) => {
+                    Some(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64)
+                }
+                Some(OpCode::ConstBool) => Some(i64::from(node.a != 0)),
+                _ => None,
+            };
+            if let Some(val) = const_val
+                && (i32::try_from(val).is_ok() || use_count[idx] <= 1)
+            {
+                elided_const[idx] = Some(val);
+                skip_emit[idx] = true;
+            }
+        }
+
+        // 2. Per-block fusion passes.
+        let ranges: Vec<(usize, usize)> = if arena.block_spans.is_empty() {
+            vec![(0, n)]
+        } else {
+            arena
+                .block_spans
+                .iter()
+                .map(|s| {
+                    let start = s.node_start as usize;
+                    let end = (start + s.node_len as usize).min(n);
+                    (start, end)
+                })
+                .collect()
+        };
+
+        for (start, end) in ranges {
+            if start >= end {
+                continue;
+            }
+
+            // 2a. Compare-Branch Fusion: Branch(cond, then, else) consuming same-block ICmp.
+            let last_idx = end - 1;
+            let last_node = arena.nodes[last_idx];
+            if last_node.opcode() == Some(OpCode::Branch) {
+                let cond_idx = last_node.a as usize;
+                if cond_idx >= start
+                    && cond_idx < last_idx
+                    && arena.nodes[cond_idx].opcode() == Some(OpCode::ICmp)
+                    && CmpPred::from_u32(arena.nodes[cond_idx].c).is_some()
+                    && ((cond_idx + 1)..last_idx)
+                        .all(|k| skip_emit[k] || is_noop_opcode(arena.nodes[k].opcode()))
+                {
+                    fused_branch_icmp[last_idx] = Some(cond_idx);
+                    if use_count[cond_idx] == 1 {
+                        skip_emit[cond_idx] = true;
+                    }
+                }
+            }
+
+            // 2b. Deferred 3-address LEA for single-use IAdd/ISub with i32 immediate
+            //     feeding an immediately following Call/TailCall or Return.
+            for idx in (start..end).rev() {
+                if skip_emit[idx] || use_count[idx] != 1 {
+                    continue;
+                }
+                let node = arena.nodes[idx];
+                let candidate = match node.opcode() {
+                    Some(OpCode::IAdd) => {
+                        let a_idx = node.a as usize;
+                        let b_idx = node.b as usize;
+                        if let Some(imm) = elided_const
+                            .get(b_idx)
+                            .copied()
+                            .flatten()
+                            .and_then(|v| i32::try_from(v).ok())
+                            && a_idx < n
+                            && !skip_emit[a_idx]
+                        {
+                            Some((node.a, imm))
+                        } else if let Some(imm) = elided_const
+                            .get(a_idx)
+                            .copied()
+                            .flatten()
+                            .and_then(|v| i32::try_from(v).ok())
+                            && b_idx < n
+                            && !skip_emit[b_idx]
+                        {
+                            Some((node.b, imm))
+                        } else {
+                            None
+                        }
+                    }
+                    Some(OpCode::ISub) => {
+                        let a_idx = node.a as usize;
+                        let b_idx = node.b as usize;
+                        if let Some(disp) = elided_const
+                            .get(b_idx)
+                            .copied()
+                            .flatten()
+                            .and_then(|v| i32::try_from(v).ok())
+                            .and_then(i32::checked_neg)
+                            && a_idx < n
+                            && !skip_emit[a_idx]
+                        {
+                            Some((node.a, disp))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+
+                let Some((base, disp)) = candidate else { continue; };
+                let Some(next_idx) = ((idx + 1)..end)
+                    .find(|&k| !skip_emit[k] && !is_noop_opcode(arena.nodes[k].opcode()))
+                else {
+                    continue;
+                };
+                let next_node = arena.nodes[next_idx];
+                let idx_raw = idx as u32;
+                let consumed_by_next = match next_node.opcode() {
+                    Some(OpCode::Return) => next_node.a == idx_raw,
+                    Some(OpCode::Call | OpCode::TailCall) => {
+                        call_uses_arg(module, arena, next_node, idx_raw)
+                    }
+                    _ => false,
+                };
+                if consumed_by_next {
+                    deferred_lea[idx] = Some((base, disp));
+                    skip_emit[idx] = true;
+                }
+            }
+
+            // 2c. Direct-to-Rax for single-use arithmetic/bitwise/cmp immediately before Return.
+            if last_node.opcode() == Some(OpCode::Return) && last_node.a != NodeId::NONE.raw() {
+                let val_idx = last_node.a as usize;
+                if val_idx >= start
+                    && val_idx < last_idx
+                    && !skip_emit[val_idx]
+                    && use_count[val_idx] == 1
+                    && ((val_idx + 1)..last_idx)
+                        .all(|k| skip_emit[k] || is_noop_opcode(arena.nodes[k].opcode()))
+                    && matches!(
+                        arena.nodes[val_idx].opcode(),
+                        Some(
+                            OpCode::IAdd | OpCode::ISub | OpCode::IMul
+                            | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor
+                            | OpCode::INeg | OpCode::BitNot
+                            | OpCode::Shl | OpCode::ShrU | OpCode::ShrS
+                            | OpCode::IDivS | OpCode::IDivU | OpCode::IRemS | OpCode::IRemU
+                            | OpCode::ICmp | OpCode::Select | OpCode::CtSelect
+                        )
+                    )
+                {
+                    direct_to_rax[val_idx] = true;
+                }
+            }
+        }
+
+        Self { elided_const, deferred_lea, fused_branch_icmp, skip_emit, direct_to_rax }
+    }
+
+    #[inline]
+    fn needs_storage(&self, node_idx: usize) -> bool {
+        !self.skip_emit.get(node_idx).copied().unwrap_or(false)
+            && !self.direct_to_rax.get(node_idx).copied().unwrap_or(false)
+    }
+}
+
+fn call_uses_arg(
+    module: &UpqModule,
+    arena: &UpqFunctionArena,
+    node: gift_ir::upq::UpqNode,
+    arg_raw: u32,
+) -> bool {
+    match node.meta_decoded().operand_enc() {
+        OperandEnc::ExtSlice => arena
+            .ext_slice(node.b, node.c)
+            .is_some_and(|args| args.contains(&arg_raw)),
+        _ => {
+            let expected = module
+                .find_sig_by_id(u64::from(node.a))
+                .map_or(0, |s| s.param_count as usize);
+            (expected >= 1 && node.b == arg_raw) || (expected >= 2 && node.c == arg_raw)
+        }
+    }
+}
+
+fn count_node_uses(module: &UpqModule, arena: &UpqFunctionArena) -> Vec<u32> {
+    let n = arena.nodes.len();
+    let mut uses = vec![0u32; n];
+    let bump = |uses: &mut [u32], raw: u32| {
+        if let Some(slot) = uses.get_mut(raw as usize) {
+            *slot = slot.saturating_add(1);
+        }
+    };
+
+    for node in &arena.nodes {
+        let Some(op) = node.opcode() else { continue; };
+        match op {
+            OpCode::Phi => {
+                if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
+                    && let Some(pairs) = arena.ext_slice(node.a, node.b)
+                {
+                    for chunk in pairs.as_chunks::<2>().0 {
+                        bump(&mut uses, chunk[1]);
+                    }
+                }
+            }
+            OpCode::IAdd | OpCode::ISub | OpCode::IMul
+            | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor
+            | OpCode::IDivS | OpCode::IRemS | OpCode::IDivU | OpCode::IRemU
+            | OpCode::Shl | OpCode::ShrU | OpCode::ShrS
+            | OpCode::ICmp | OpCode::Store => {
+                bump(&mut uses, node.a);
+                bump(&mut uses, node.b);
+            }
+            OpCode::INeg | OpCode::BitNot
+            | OpCode::Load | OpCode::SExt | OpCode::ZExt
+            | OpCode::Trunc | OpCode::BitCast | OpCode::Dup
+            | OpCode::Branch | OpCode::Assert => {
+                bump(&mut uses, node.a);
+            }
+            OpCode::Select | OpCode::CtSelect => {
+                bump(&mut uses, node.a);
+                bump(&mut uses, node.b);
+                bump(&mut uses, node.c);
+            }
+            OpCode::Return => {
+                if node.a != NodeId::NONE.raw() {
+                    bump(&mut uses, node.a);
+                }
+            }
+            OpCode::Call | OpCode::TailCall => {
+                match node.meta_decoded().operand_enc() {
+                    OperandEnc::ExtSlice => {
+                        if let Some(args) = arena.ext_slice(node.b, node.c) {
+                            for &arg in args {
+                                bump(&mut uses, arg);
+                            }
+                        }
+                    }
+                    _ => {
+                        let expected = module
+                            .find_sig_by_id(u64::from(node.a))
+                            .map_or(0, |s| s.param_count as usize);
+                        if expected >= 1 && node.b != NodeId::NONE.raw() {
+                            bump(&mut uses, node.b);
+                        }
+                        if expected >= 2 && node.c != NodeId::NONE.raw() {
+                            bump(&mut uses, node.c);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    uses
+}
+
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 enum StorageLoc { Reg(Reg), Stack(i32), None }
 
@@ -560,11 +1006,13 @@ struct FnStorage {
     locs: Vec<StorageLoc>,
     saved_regs: Vec<Reg>,
     sub_rsp_i32: i32,
+    analysis: FnAnalysis,
 }
 
 impl FnStorage {
     fn build(module: &UpqModule, arena: &UpqFunctionArena, abi: X86Abi) -> Result<Self, String> {
         let node_count = arena.nodes.len();
+        let analysis = FnAnalysis::analyze(module, arena);
         let irc_plan = allocate_registers_irc(arena, ALLOCATABLE_REGS.len());
         let linear_plan = allocate_registers(arena);
         let is_leaf = !arena.nodes.iter().any(|n| {
@@ -585,20 +1033,41 @@ impl FnStorage {
                     && arg_regs.get(n.a as usize).is_some_and(|&r| matches!(r, Reg::R8 | Reg::R9))
             });
 
-        let saved_regs: Vec<Reg> = plan_callee_saved
-            .iter()
-            .filter_map(|&enc| reg_from_enc(enc))
-            .filter(|&reg| is_leaf || is_callee_saved_reg(reg))
-            .collect();
-        let saved_bytes = saved_regs.len() * 8;
         let reg_allowed = |reg: Reg| {
             if is_leaf { !(has_r8_r9_param && matches!(reg, Reg::R8 | Reg::R9)) }
             else { is_callee_saved_reg(reg) }
         };
 
+        // Determine which physical registers are actually used after eliding
+        // immediate-only constants, fused ICmps, deferred LEAs, and direct-to-rax returns.
+        let mut used_reg_mask = 0u16;
+        for idx in 0..node_count {
+            if !analysis.needs_storage(idx) {
+                continue;
+            }
+            if let Some(Location::Reg(enc)) = plan_locations.get(idx).copied().flatten()
+                && let Some(reg) = reg_from_enc(enc)
+                && reg_allowed(reg)
+            {
+                used_reg_mask |= 1u16 << reg.enc();
+            }
+        }
+
+        let saved_regs: Vec<Reg> = plan_callee_saved
+            .iter()
+            .filter_map(|&enc| reg_from_enc(enc))
+            .filter(|&reg| (used_reg_mask & (1u16 << reg.enc())) != 0)
+            .filter(|&reg| is_leaf || is_callee_saved_reg(reg))
+            .collect();
+        let saved_bytes = saved_regs.len() * 8;
+
         let mut locs = Vec::with_capacity(node_count);
         let mut spill_count = 0usize;
         for idx in 0..node_count {
+            if !analysis.needs_storage(idx) {
+                locs.push(StorageLoc::None);
+                continue;
+            }
             let Some(entry) = plan_locations.get(idx).copied().flatten() else {
                 locs.push(StorageLoc::None);
                 continue;
@@ -625,7 +1094,7 @@ impl FnStorage {
         let sub_rsp_i32 =
             i32::try_from(sub_rsp).map_err(|_| String::from("function stack frame too large"))?;
 
-        Ok(Self { locs, saved_regs, sub_rsp_i32 })
+        Ok(Self { locs, saved_regs, sub_rsp_i32, analysis })
     }
 
     #[inline]
@@ -641,10 +1110,12 @@ impl FnStorage {
 
 fn emit_epilogue(asm: &mut X86Asm, saved_regs: &[Reg], sub_rsp_i32: i32) {
     if saved_regs.is_empty() {
-        asm.mov_rr(Reg::Rsp, Reg::Rbp);
+        if sub_rsp_i32 > 0 {
+            asm.mov_rr(Reg::Rsp, Reg::Rbp);
+        }
     } else {
         if sub_rsp_i32 > 0 {
-            asm.add_ri32(Reg::Rsp, sub_rsp_i32);
+            asm.add_ri(Reg::Rsp, sub_rsp_i32);
         }
         for &reg in saved_regs.iter().rev() {
             asm.pop(reg);
@@ -693,7 +1164,7 @@ fn lower_function(
         asm.push(reg);
     }
     if storage.sub_rsp_i32 > 0 {
-        asm.sub_ri32(Reg::Rsp, storage.sub_rsp_i32);
+        asm.sub_ri(Reg::Rsp, storage.sub_rsp_i32);
     }
 
     let block_count = arena.block_spans.len();
@@ -703,10 +1174,15 @@ fn lower_function(
         fn_labels, print_i64_label, trap_label,
     };
 
-    if block_count == 0 {
+    let ends_with_terminator = if block_count == 0 {
         for node_idx in 0..arena.nodes.len() {
             ctx.lower_node(asm, node_idx, None, None)?;
         }
+        arena
+            .nodes
+            .last()
+            .and_then(|n| n.opcode())
+            .is_some_and(OpCode::is_terminator)
     } else {
         let layout = plan_pettis_hansen_layout(arena);
         for (pos, &block_raw) in layout.ordered_blocks.iter().enumerate() {
@@ -721,10 +1197,20 @@ fn lower_function(
                 ctx.lower_node(asm, node_idx, Some(block_raw), fallthrough)?;
             }
         }
-    }
+        layout
+            .ordered_blocks
+            .last()
+            .and_then(|&b| arena.block_spans.get(b as usize))
+            .filter(|span| span.node_len > 0)
+            .and_then(|span| arena.nodes.get((span.node_start + span.node_len - 1) as usize))
+            .and_then(|n| n.opcode())
+            .is_some_and(OpCode::is_terminator)
+    };
 
-    asm.xor_rr(Reg::Rax, Reg::Rax);
-    emit_epilogue(asm, &storage.saved_regs, storage.sub_rsp_i32);
+    if !ends_with_terminator {
+        asm.xor_r32(Reg::Rax, Reg::Rax);
+        emit_epilogue(asm, &storage.saved_regs, storage.sub_rsp_i32);
+    }
     Ok(())
 }
 
@@ -746,6 +1232,16 @@ fn compute_max_stack_call_args(module: &UpqModule, arena: &UpqFunctionArena, abi
 }
 
 impl LowerCtx<'_> {
+    #[inline]
+    fn elided_const(&self, operand: u32) -> Option<i64> {
+        self.storage.analysis.elided_const.get(operand as usize).copied().flatten()
+    }
+
+    #[inline]
+    fn elided_i32(&self, operand: u32) -> Option<i32> {
+        self.elided_const(operand).and_then(|v| i32::try_from(v).ok())
+    }
+
     fn emit_into(&self, asm: &mut X86Asm, node_idx: usize, f: impl FnOnce(&mut X86Asm, Reg)) {
         if let Some(dst) = self.storage.reg_of(node_idx) {
             f(asm, dst);
@@ -782,6 +1278,14 @@ impl LowerCtx<'_> {
     }
 
     fn load_operand(&self, asm: &mut X86Asm, operand: u32, reg: Reg) -> Result<(), String> {
+        let idx = operand as usize;
+        if let Some(val) = self.elided_const(operand) {
+            asm.mov_imm(reg, val);
+            return Ok(());
+        }
+        if let Some((base, disp)) = self.storage.analysis.deferred_lea.get(idx).copied().flatten() {
+            return self.emit_add_sub_imm(asm, reg, base, disp, true);
+        }
         match self.resolve_operand(operand)? {
             StorageLoc::Reg(src) if src != reg => asm.mov_rr(reg, src),
             StorageLoc::Stack(disp) => asm.mov_load_rbp(reg, disp),
@@ -791,6 +1295,15 @@ impl LowerCtx<'_> {
     }
 
     fn operand_reg_or_load(&self, asm: &mut X86Asm, operand: u32, scratch: Reg) -> Result<Reg, String> {
+        let idx = operand as usize;
+        if let Some(val) = self.elided_const(operand) {
+            asm.mov_imm(scratch, val);
+            return Ok(scratch);
+        }
+        if let Some((base, disp)) = self.storage.analysis.deferred_lea.get(idx).copied().flatten() {
+            self.emit_add_sub_imm(asm, scratch, base, disp, true)?;
+            return Ok(scratch);
+        }
         match self.resolve_operand(operand)? {
             StorageLoc::Reg(src) => Ok(src),
             StorageLoc::Stack(disp) => { asm.mov_load_rbp(scratch, disp); Ok(scratch) }
@@ -804,6 +1317,77 @@ impl LowerCtx<'_> {
             StorageLoc::Stack(disp) => asm.mov_store_rbp(disp, src),
             StorageLoc::Reg(_) | StorageLoc::None => {}
         }
+    }
+
+    /// Emits `dst = src +/- imm` using 3-address `lea dst, [src + disp8/32]` when
+    /// `dst != src`, or in-place `add/sub r64, imm8/32` when `dst == src`.
+    fn emit_add_sub_imm(
+        &self,
+        asm: &mut X86Asm,
+        dst: Reg,
+        src: u32,
+        imm: i32,
+        is_add: bool,
+    ) -> Result<(), String> {
+        if let Some(src_val) = self.elided_const(src) {
+            let res = if is_add {
+                src_val.wrapping_add(i64::from(imm))
+            } else {
+                src_val.wrapping_sub(i64::from(imm))
+            };
+            asm.mov_imm(dst, res);
+            return Ok(());
+        }
+        match self.resolve_operand(src)? {
+            StorageLoc::Reg(src_reg) => {
+                if dst == src_reg {
+                    if imm != 0 {
+                        if is_add { asm.add_ri(dst, imm); } else { asm.sub_ri(dst, imm); }
+                    }
+                } else {
+                    let disp_opt = if is_add { Some(imm) } else { imm.checked_neg() };
+                    if let Some(disp) = disp_opt {
+                        asm.lea_base_disp(dst, src_reg, disp);
+                    } else {
+                        asm.mov_rr(dst, src_reg);
+                        asm.sub_ri(dst, imm);
+                    }
+                }
+            }
+            StorageLoc::Stack(stack_disp) => {
+                asm.mov_load_rbp(dst, stack_disp);
+                if imm != 0 {
+                    if is_add { asm.add_ri(dst, imm); } else { asm.sub_ri(dst, imm); }
+                }
+            }
+            StorageLoc::None => unreachable!(),
+        }
+        Ok(())
+    }
+
+    /// Emits `cmp` for `lhs` vs `rhs` using immediate `cmp r64, imm8/32` whenever
+    /// either operand is an elided `i32` constant, returning the effective [`Cc`].
+    fn emit_cmp(
+        &self,
+        asm: &mut X86Asm,
+        lhs: u32,
+        rhs: u32,
+        pred: CmpPred,
+    ) -> Result<Cc, String> {
+        if let Some(imm) = self.elided_i32(rhs) {
+            let lhs_reg = self.operand_reg_or_load(asm, lhs, Reg::Rax)?;
+            asm.cmp_ri(lhs_reg, imm);
+            return Ok(Cc::from_cmp_pred(pred));
+        }
+        if let Some(imm) = self.elided_i32(lhs) {
+            let rhs_reg = self.operand_reg_or_load(asm, rhs, Reg::Rax)?;
+            asm.cmp_ri(rhs_reg, imm);
+            return Ok(Cc::from_cmp_pred(swap_cmp_pred(pred)));
+        }
+        let rhs_reg = self.operand_reg_or_load(asm, rhs, Reg::Rcx)?;
+        let lhs_reg = self.operand_reg_or_load(asm, lhs, Reg::Rax)?;
+        asm.cmp_rr(lhs_reg, rhs_reg);
+        Ok(Cc::from_cmp_pred(pred))
     }
 
     fn block_has_phi(&self, block_idx: usize) -> bool {
@@ -874,6 +1458,10 @@ impl LowerCtx<'_> {
         cur_block: Option<u32>,
         fallthrough_block: Option<usize>,
     ) -> Result<(), String> {
+        if self.storage.analysis.skip_emit.get(node_idx).copied().unwrap_or(false) {
+            return Ok(());
+        }
+
         let node = self.arena.nodes[node_idx];
         let op = node
             .opcode()
@@ -885,7 +1473,7 @@ impl LowerCtx<'_> {
             | OpCode::EndLoan | OpCode::Drop | OpCode::Fence => {}
 
             OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
-                self.emit_into(asm, node_idx, |a, dst| a.xor_rr(dst, dst));
+                self.emit_into(asm, node_idx, |a, dst| a.xor_r32(dst, dst));
             }
 
             OpCode::Param => {
@@ -906,22 +1494,90 @@ impl LowerCtx<'_> {
                 } else {
                     i64::from(node.a != 0)
                 };
-                self.emit_into(asm, node_idx, |a, dst| a.mov_ri64(dst, val));
+                self.emit_into(asm, node_idx, |a, dst| a.mov_imm(dst, val));
             }
 
-            OpCode::IAdd | OpCode::ISub | OpCode::IMul
-            | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor => {
-                let rhs = self.operand_reg_or_load(asm, node.b, Reg::Rcx)?;
-                self.load_operand(asm, node.a, Reg::Rax)?;
-                match op {
-                    OpCode::IAdd => asm.add_rr(Reg::Rax, rhs),
-                    OpCode::ISub => asm.sub_rr(Reg::Rax, rhs),
-                    OpCode::IMul => asm.imul_rr(Reg::Rax, rhs),
-                    OpCode::BitAnd => asm.and_rr(Reg::Rax, rhs),
-                    OpCode::BitOr => asm.or_rr(Reg::Rax, rhs),
-                    _ => asm.xor_rr(Reg::Rax, rhs),
-                }
-                self.store_result(asm, node_idx, Reg::Rax);
+            OpCode::IAdd => {
+                self.emit_into_try(asm, node_idx, |a, dst| {
+                    if let Some(imm) = self.elided_i32(node.b) {
+                        return self.emit_add_sub_imm(a, dst, node.a, imm, true);
+                    }
+                    if let Some(imm) = self.elided_i32(node.a) {
+                        return self.emit_add_sub_imm(a, dst, node.b, imm, true);
+                    }
+                    if let (Some(ra), Some(rb)) = (
+                        self.storage.reg_of(node.a as usize),
+                        self.storage.reg_of(node.b as usize),
+                    ) {
+                        if dst == ra {
+                            a.add_rr(dst, rb);
+                        } else if dst == rb {
+                            a.add_rr(dst, ra);
+                        } else {
+                            a.lea_base_index(dst, ra, rb);
+                        }
+                        return Ok(());
+                    }
+                    let rhs = self.operand_reg_or_load(a, node.b, Reg::Rcx)?;
+                    if rhs == dst {
+                        let lhs = self.operand_reg_or_load(a, node.a, Reg::Rcx)?;
+                        a.add_rr(dst, lhs);
+                    } else {
+                        self.load_operand(a, node.a, dst)?;
+                        a.add_rr(dst, rhs);
+                    }
+                    Ok(())
+                })?;
+            }
+
+            OpCode::ISub => {
+                self.emit_into_try(asm, node_idx, |a, dst| {
+                    if let Some(imm) = self.elided_i32(node.b) {
+                        return self.emit_add_sub_imm(a, dst, node.a, imm, false);
+                    }
+                    let mut rhs = self.operand_reg_or_load(a, node.b, Reg::Rcx)?;
+                    if rhs == dst {
+                        a.mov_rr(Reg::Rcx, rhs);
+                        rhs = Reg::Rcx;
+                    }
+                    self.load_operand(a, node.a, dst)?;
+                    a.sub_rr(dst, rhs);
+                    Ok(())
+                })?;
+            }
+
+            OpCode::IMul | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor => {
+                self.emit_into_try(asm, node_idx, |a, dst| {
+                    if !matches!(op, OpCode::IMul) {
+                        let imm_pair = self
+                            .elided_i32(node.b)
+                            .map(|imm| (node.a, imm))
+                            .or_else(|| self.elided_i32(node.a).map(|imm| (node.b, imm)));
+                        if let Some((other, imm)) = imm_pair {
+                            self.load_operand(a, other, dst)?;
+                            match op {
+                                OpCode::BitAnd => a.and_ri(dst, imm),
+                                OpCode::BitOr => a.or_ri(dst, imm),
+                                _ => a.xor_ri(dst, imm),
+                            }
+                            return Ok(());
+                        }
+                    }
+                    let rhs = self.operand_reg_or_load(a, node.b, Reg::Rcx)?;
+                    let other = if rhs == dst {
+                        self.operand_reg_or_load(a, node.a, Reg::Rcx)?
+                    } else {
+                        self.load_operand(a, node.a, dst)?;
+                        rhs
+                    };
+                    match op {
+                        OpCode::IMul => a.imul_rr(dst, other),
+                        OpCode::BitAnd => a.and_rr(dst, other),
+                        OpCode::BitOr => a.or_rr(dst, other),
+                        _ => a.xor_rr(dst, other),
+                    }
+                    Ok(())
+                })?;
             }
 
             OpCode::IDivS | OpCode::IRemS | OpCode::IDivU | OpCode::IRemU => {
@@ -932,7 +1588,7 @@ impl LowerCtx<'_> {
                 asm.jcc(Cc::E, self.trap_label);
                 if signed {
                     let safe_div = asm.new_label();
-                    asm.cmp_ri32(divisor, -1);
+                    asm.cmp_ri(divisor, -1);
                     asm.jcc(Cc::Ne, safe_div);
                     asm.mov_ri64(Reg::Rdx, i64::MIN);
                     asm.cmp_rr(Reg::Rax, Reg::Rdx);
@@ -941,17 +1597,25 @@ impl LowerCtx<'_> {
                     asm.cqo();
                     asm.idiv_r(divisor);
                 } else {
-                    asm.xor_rr(Reg::Rdx, Reg::Rdx);
+                    asm.xor_r32(Reg::Rdx, Reg::Rdx);
                     asm.div_r(divisor);
                 }
                 let res = if matches!(op, OpCode::IDivS | OpCode::IDivU) { Reg::Rax } else { Reg::Rdx };
-                self.store_result(asm, node_idx, res);
+                if self.storage.analysis.direct_to_rax.get(node_idx).copied().unwrap_or(false) {
+                    if res != Reg::Rax {
+                        asm.mov_rr(Reg::Rax, res);
+                    }
+                } else {
+                    self.store_result(asm, node_idx, res);
+                }
             }
 
             OpCode::INeg | OpCode::BitNot => {
-                self.load_operand(asm, node.a, Reg::Rax)?;
-                if op == OpCode::INeg { asm.neg_r(Reg::Rax); } else { asm.not_r(Reg::Rax); }
-                self.store_result(asm, node_idx, Reg::Rax);
+                self.emit_into_try(asm, node_idx, |a, dst| {
+                    self.load_operand(a, node.a, dst)?;
+                    if op == OpCode::INeg { a.neg_r(dst); } else { a.not_r(dst); }
+                    Ok(())
+                })?;
             }
 
             OpCode::Shl | OpCode::ShrU | OpCode::ShrS => {
@@ -968,10 +1632,8 @@ impl LowerCtx<'_> {
             OpCode::ICmp => {
                 let pred = CmpPred::from_u32(node.c)
                     .ok_or_else(|| format!("invalid ICmp predicate {} at node {node_idx}", node.c))?;
-                let rhs = self.operand_reg_or_load(asm, node.b, Reg::Rcx)?;
-                self.load_operand(asm, node.a, Reg::Rax)?;
-                asm.cmp_rr(Reg::Rax, rhs);
-                asm.setcc_al(Cc::from_cmp_pred(pred));
+                let cc = self.emit_cmp(asm, node.a, node.b, pred)?;
+                asm.setcc_al(cc);
                 asm.movzx_rax_al();
                 self.store_result(asm, node_idx, Reg::Rax);
             }
@@ -1015,28 +1677,47 @@ impl LowerCtx<'_> {
                     .ok_or_else(|| format!("Branch then-block {then_idx} out of bounds"))?;
                 let else_lbl = *self.block_labels.get(else_idx)
                     .ok_or_else(|| format!("Branch else-block {else_idx} out of bounds"))?;
-                let cond_reg = self.operand_reg_or_load(asm, node.a, Reg::Rax)?;
-                asm.test_rr(cond_reg, cond_reg);
+
+                let true_cc = if let Some(icmp_idx) = self
+                    .storage
+                    .analysis
+                    .fused_branch_icmp
+                    .get(node_idx)
+                    .copied()
+                    .flatten()
+                {
+                    let icmp_node = self.arena.nodes[icmp_idx];
+                    let pred = CmpPred::from_u32(icmp_node.c).ok_or_else(|| {
+                        format!("invalid ICmp predicate {} at node {icmp_idx}", icmp_node.c)
+                    })?;
+                    self.emit_cmp(asm, icmp_node.a, icmp_node.b, pred)?
+                } else {
+                    let cond_reg = self.operand_reg_or_load(asm, node.a, Reg::Rax)?;
+                    asm.test_rr(cond_reg, cond_reg);
+                    Cc::Ne
+                };
+                let false_cc = true_cc.invert();
+
                 let has_phi = self.block_has_phi(then_idx) || self.block_has_phi(else_idx);
                 if !has_phi {
                     if fallthrough_block == Some(else_idx) {
-                        asm.jcc(Cc::Ne, then_lbl);
+                        asm.jcc(true_cc, then_lbl);
                     } else if fallthrough_block == Some(then_idx) {
-                        asm.jcc(Cc::E, else_lbl);
+                        asm.jcc(false_cc, else_lbl);
                     } else {
-                        asm.jcc(Cc::Ne, then_lbl);
+                        asm.jcc(true_cc, then_lbl);
                         asm.jmp(else_lbl);
                     }
                 } else if fallthrough_block == Some(else_idx) {
                     let else_edge = asm.new_label();
-                    asm.jcc(Cc::E, else_edge);
+                    asm.jcc(false_cc, else_edge);
                     self.emit_phi_copies(asm, cur_block, then_idx)?;
                     asm.jmp(then_lbl);
                     asm.bind_label(else_edge);
                     self.emit_phi_copies(asm, cur_block, else_idx)?;
                 } else {
                     let then_edge = asm.new_label();
-                    asm.jcc(Cc::Ne, then_edge);
+                    asm.jcc(true_cc, then_edge);
                     self.emit_phi_copies(asm, cur_block, else_idx)?;
                     asm.jmp(else_lbl);
                     asm.bind_label(then_edge);
@@ -1053,8 +1734,15 @@ impl LowerCtx<'_> {
 
             OpCode::Return => {
                 if node.a == NodeId::NONE.raw() {
-                    asm.xor_rr(Reg::Rax, Reg::Rax);
-                } else {
+                    asm.xor_r32(Reg::Rax, Reg::Rax);
+                } else if !self
+                    .storage
+                    .analysis
+                    .direct_to_rax
+                    .get(node.a as usize)
+                    .copied()
+                    .unwrap_or(false)
+                {
                     self.load_operand(asm, node.a, Reg::Rax)?;
                 }
                 emit_epilogue(asm, &self.storage.saved_regs, self.storage.sub_rsp_i32);
@@ -1349,5 +2037,95 @@ mod tests {
             assert!(img.code.contains(&0x53));
             assert!(img.code.contains(&0x5B));
         }
+    }
+
+    #[test]
+    fn short_imm_lea_and_peephole_mov_elision() {
+        let mut asm = X86Asm::new();
+        asm.cmp_ri(Reg::Rbx, 1);
+        asm.lea_base_disp(Reg::Rdi, Reg::Rbx, -1);
+        asm.lea_base_disp(Reg::Rdi, Reg::R12, -2);
+        asm.mov_rr(Reg::Rax, Reg::Rax); // elided self-copy
+        asm.mov_rr(Reg::R12, Reg::Rax);
+        asm.mov_rr(Reg::Rax, Reg::R12); // elided reverse copy
+        let lbl = asm.new_label();
+        asm.bind_label(lbl);
+        asm.mov_rr(Reg::Rax, Reg::R12); // must NOT be elided across label
+        let img = asm.finish(0).expect("peephole asm");
+
+        assert_eq!(&img.code[0..4], &[0x48, 0x83, 0xFB, 0x01]); // cmp rbx, 1
+        assert_eq!(&img.code[4..8], &[0x48, 0x8D, 0x7B, 0xFF]); // lea rdi, [rbx - 1]
+        assert_eq!(&img.code[8..13], &[0x49, 0x8D, 0x7C, 0x24, 0xFE]); // lea rdi, [r12 - 2]
+        assert_eq!(&img.code[13..16], &[0x49, 0x89, 0xC4]); // mov r12, rax
+        assert_eq!(&img.code[16..19], &[0x4C, 0x89, 0xE0]); // mov rax, r12 (post-label)
+        assert_eq!(img.code.len(), 19);
+    }
+
+    #[test]
+    fn fib_compare_branch_fusion_lea_and_zero_dead_epilogue() {
+        let mut cfg = CfgBuilder::new();
+        let (b_entry, b_base, b_rec) = (cfg.new_block(), cfg.new_block(), cfg.new_block());
+        cfg.switch_to_block(b_entry);
+        let n = emit_pure(&mut cfg, OpCode::Param, 0, 0);
+        let c1_cmp = emit_const(&mut cfg, 1);
+        let cmp = cfg.emit(
+            UpqNode::new(OpCode::ICmp, pure_meta(), NodeFlags::EMPTY.with(NodeFlags::IS_PURE), n.raw(), c1_cmp.raw(), CmpPred::LeS as u32),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        emit_term(&mut cfg, OpCode::Branch, cmp.raw(), b_base.raw(), b_rec.raw());
+        cfg.add_edge(b_entry, b_base);
+        cfg.add_edge(b_entry, b_rec);
+
+        cfg.switch_to_block(b_base);
+        emit_term(&mut cfg, OpCode::Return, n.raw(), 0, 0);
+
+        cfg.switch_to_block(b_rec);
+        let c1 = emit_const(&mut cfg, 1);
+        let n_m1 = emit_pure(&mut cfg, OpCode::ISub, n.raw(), c1.raw());
+        let f1 = cfg.emit(
+            UpqNode::new(OpCode::Call, pure_meta(), NodeFlags::EMPTY, 1, n_m1.raw(), NodeId::NONE.raw()),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let c2 = emit_const(&mut cfg, 2);
+        let n_m2 = emit_pure(&mut cfg, OpCode::ISub, n.raw(), c2.raw());
+        let f2 = cfg.emit(
+            UpqNode::new(OpCode::Call, pure_meta(), NodeFlags::EMPTY, 1, n_m2.raw(), NodeId::NONE.raw()),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let sum = emit_pure(&mut cfg, OpCode::IAdd, f1.raw(), f2.raw());
+        emit_term(&mut cfg, OpCode::Return, sum.raw(), 0, 0);
+
+        let fib_arena = cfg.finish(1, 1);
+        let module = make_module("fib_opt", 1, vec![(make_sig(1, "fib", 1), fib_arena.clone())]);
+        let storage = FnStorage::build(&module, &fib_arena, X86Abi::SysV).expect("fib storage");
+        assert!(!storage.saved_regs.contains(&Reg::R13));
+
+        let n_reg = storage.reg_of(n.raw() as usize).expect("n must be in a callee-saved reg");
+        let (_, img) = lower_single_sysv(&module, &fib_arena);
+
+        let mut cmp_asm = X86Asm::new();
+        cmp_asm.cmp_ri(n_reg, 1);
+        let cmp_bytes = cmp_asm.finish(0).expect("cmp bytes").code;
+        assert!(img.code.windows(cmp_bytes.len()).any(|w| w == cmp_bytes.as_slice()));
+        assert!(!img.code.windows(4).any(|w| w == [0x48, 0x0F, 0xB6, 0xC0]));
+
+        let mut lea1_asm = X86Asm::new();
+        lea1_asm.lea_base_disp(Reg::Rdi, n_reg, -1);
+        let lea1_bytes = lea1_asm.finish(0).expect("lea -1 bytes").code;
+        assert!(img.code.windows(lea1_bytes.len()).any(|w| w == lea1_bytes.as_slice()));
+
+        let mut lea2_asm = X86Asm::new();
+        lea2_asm.lea_base_disp(Reg::Rdi, n_reg, -2);
+        let lea2_bytes = lea2_asm.finish(0).expect("lea -2 bytes").code;
+        assert!(img.code.windows(lea2_bytes.len()).any(|w| w == lea2_bytes.as_slice()));
+
+        // No push r13 (`41 55`) / pop r13 (`41 5D`) and no dead trailing xor eax, eax epilogue.
+        assert!(!img.code.windows(2).any(|w| w == [0x41, 0x55]));
+        assert!(!img.code.windows(2).any(|w| w == [0x41, 0x5D]));
+        assert!(!img.code.windows(2).any(|w| w == [0x31, 0xC0]));
+        assert_eq!(*img.code.last().expect("non-empty code"), 0xC3);
     }
 }
