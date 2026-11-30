@@ -4,6 +4,7 @@
 //! and in-process deterministic `UpqVm`.
 
 pub mod det_collections;
+pub mod diff_oracle;
 pub mod dst_runtime;
 pub mod secret_arena;
 pub mod signal_coord;

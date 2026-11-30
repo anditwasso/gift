@@ -132,8 +132,6 @@ name = "gift-ops-core"
 version = "0.2.0"
 dependencies = [
  "gift-ir",
- "gift-syntax",
- "gift-typeck",
 ]
 
 [[package]]

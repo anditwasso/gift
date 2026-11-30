@@ -7,15 +7,25 @@ use std::mem::size_of;
 use std::path::Path;
 use std::process::ExitCode;
 
+use gift_codegen::aarch64::emit_elf64_aarch64;
 use gift_codegen::elf64::compile_upq_to_linux_elf64;
+use gift_codegen::macho64::emit_macho64_aarch64;
 use gift_codegen::pe64::compile_upq_to_windows_pe64;
+use gift_codegen::rust0_masterpiece::{
+    VerifiedRangeCert, audit_rust0_masterpiece, emit_masterpiece_rust0, emit_single_crate_rust0,
+};
 use gift_codegen::rust_bindgen::emit_rust_2024_interop;
+use gift_codegen::wasm_emit::{compile_module_wasm32, validate_wasm_binary};
 use gift_codegen::wasm_spirv::compile_upq_to_wasm_det;
 use gift_effect::check_upq_function_effects;
 use gift_ir::diag::{DiagSeverity, Diagnostic};
+use gift_ir::egraph::{EGraphConfig, optimize_module_egraph};
 use gift_ir::hash::Sha256;
 use gift_ir::module::UpqModule;
 use gift_ir::opt::optimize_module;
+use gift_ir::sccp_gvn_licm::optimize_module_sccp_gvn;
+use gift_runtime::diff_oracle::run_vm_differential;
+use gift_verify::range_cert::derive_verified_ranges;
 use gift_ir::upq::UpqNode;
 use gift_lsp::{McpTool, WorkspaceIndex, handle_mcp_request, serve_lsp, serve_mcp};
 use gift_mem::check_upq_function_mem;
@@ -46,7 +56,7 @@ USAGE:
     giftc --version | -V
 
 COMMANDS:
-    build         Compile a Gift source file to Linux ELF64, Windows PE64 (.exe), or Wasm-Det (0-rustc)
+    build         Compile a Gift source file to ELF64, PE64, AArch64-ELF64, Mach-O64, Wasm32, or Rust-0
     check         Lex, parse, lower, type/mem/effect-check (and optionally --verify / --emit-gfc3)
     run           Compile and execute a Gift source file in the deterministic UpqVm with CapabilityGate
     verify        Run full frontend checks, SolverPortfolio formal verification, and optional GFC3 emit
@@ -60,6 +70,7 @@ COMMANDS:
     pkg           Manage Gift packages and lockfiles
     compat-check  Check API/ABI compatibility against a baseline
     bindgen       Generate FFI bindings for target ecosystems (--lang rust)
+    eject         Eject a 3-Zone acyclic Rust 2024 workspace with Wall 2 VerifiedRange proof erasure
     mcp           Query Gift AI-Native MCP workspace index (or --stdio server)
 ";
 
@@ -79,6 +90,7 @@ enum Subcommand {
     Pkg,
     CompatCheck,
     Bindgen,
+    Eject,
     Mcp,
 }
 
@@ -99,6 +111,7 @@ impl Subcommand {
             "pkg" => Some(Self::Pkg),
             "compat-check" => Some(Self::CompatCheck),
             "bindgen" => Some(Self::Bindgen),
+            "eject" => Some(Self::Eject),
             "mcp" => Some(Self::Mcp),
             _ => None,
         }
@@ -120,6 +133,7 @@ impl Subcommand {
             Self::Pkg => "pkg",
             Self::CompatCheck => "compat-check",
             Self::Bindgen => "bindgen",
+            Self::Eject => "eject",
             Self::Mcp => "mcp",
         }
     }
@@ -136,15 +150,21 @@ enum CliAction {
 enum BuildTarget {
     Elf64,
     Pe64,
+    Aarch64Elf64,
+    Aarch64Macho64,
     Wasm,
+    Rust0,
 }
 
 impl BuildTarget {
     fn from_str(s: &str) -> Option<Self> {
         match s {
-            "elf64" => Some(Self::Elf64),
-            "pe64" => Some(Self::Pe64),
-            "wasm" => Some(Self::Wasm),
+            "elf64" | "linux-x86_64" => Some(Self::Elf64),
+            "pe64" | "win64" => Some(Self::Pe64),
+            "aarch64-elf64" | "linux-aarch64" => Some(Self::Aarch64Elf64),
+            "aarch64-macho64" | "macho64" | "macos-arm64" => Some(Self::Aarch64Macho64),
+            "wasm" | "wasm32" => Some(Self::Wasm),
+            "rust0" => Some(Self::Rust0),
             _ => None,
         }
     }
@@ -153,7 +173,10 @@ impl BuildTarget {
         match self {
             Self::Elf64 => "a.out",
             Self::Pe64 => "a.exe",
+            Self::Aarch64Elf64 => "a.aarch64.out",
+            Self::Aarch64Macho64 => "a.macho64",
             Self::Wasm => "a.wasm",
+            Self::Rust0 => "a_rust0.rs",
         }
     }
 
@@ -161,7 +184,10 @@ impl BuildTarget {
         match self {
             Self::Elf64 => "Linux x86-64 ELF64",
             Self::Pe64 => "Windows x86-64 PE64",
-            Self::Wasm => "Wasm-Det",
+            Self::Aarch64Elf64 => "Linux AArch64 ELF64",
+            Self::Aarch64Macho64 => "macOS ARM64 Mach-O64",
+            Self::Wasm => "Wasm32 1.0",
+            Self::Rust0 => "Masterpiece Rust-0",
         }
     }
 }
@@ -495,37 +521,103 @@ fn run_verify(rest: &[String]) -> Result<String, String> {
     ))
 }
 
+fn run_supreme_opt_pipeline(module: &mut UpqModule) -> String {
+    let sg_stats = optimize_module_sccp_gvn(module);
+    let eg_stats = optimize_module_egraph(module, EGraphConfig::default());
+    let opt_stats = optimize_module(module);
+    format!(
+        "opt: sccp={}, gvn={}, egraph_rewrites={}, folded={}, dce={}",
+        sg_stats.sccp.total_changes(),
+        sg_stats.gvn.eliminated_expressions,
+        eg_stats.rewrites_applied,
+        opt_stats.folded_constants,
+        opt_stats.eliminated_dead_nodes
+    )
+}
+
+fn collect_range_certs(module: &UpqModule) -> Vec<VerifiedRangeCert> {
+    let bundle = derive_verified_ranges(module);
+    bundle
+        .ranges
+        .into_iter()
+        .map(|r| VerifiedRangeCert {
+            node_id: r.node_id,
+            min: r.min,
+            max: r.max,
+            proof_cert_id: r.proof_cert_id,
+        })
+        .collect()
+}
+
 fn run_build(rest: &[String]) -> Result<String, String> {
     let Some(input) = first_positional(rest, &["-o", "--target"]) else {
         return Ok(
-            "giftc: routed subcommand `build` (pass <file.gift> [-o <out>] [--target elf64|pe64|wasm] [--wasm] [--no-opt])"
+            "giftc: routed subcommand `build` (pass <file.gift> [-o <out>] [--target elf64|pe64|aarch64-elf64|aarch64-macho64|wasm|rust0] [--wasm] [--no-opt] [--verify-diff])"
                 .into(),
         );
-    };
-    let src = fs::read_to_string(input).map_err(|e| format!("failed to read {input}: {e}"))?;
-    let mut front = compile_frontend(input, &src)?;
-    let opt_note = if rest.iter().any(|a| a == "--no-opt") {
-        "opt: disabled".to_owned()
-    } else {
-        let stats = optimize_module(&mut front.module);
-        format!(
-            "opt: folded={}, simplified={}, dce={}",
-            stats.folded_constants, stats.simplified_identities, stats.eliminated_dead_nodes
-        )
     };
     let target = parse_build_target(rest)?;
     let out_path =
         flag_value(rest, "-o").unwrap_or_else(|| target.default_output().to_owned());
+    let verify_diff = rest.iter().any(|a| a == "--verify-diff");
+    let no_opt = rest.iter().any(|a| a == "--no-opt");
+
+    let src = fs::read_to_string(input).map_err(|e| format!("failed to read {input}: {e}"))?;
+    let mut front = compile_frontend(input, &src)?;
+
+    if verify_diff && !no_opt {
+        let diff = run_vm_differential(
+            &front.module,
+            |m| {
+                let _ = run_supreme_opt_pipeline(m);
+            },
+            "main",
+            &[],
+            100_000,
+        )
+        .map_err(|e| format!("differential oracle VM error on {input}: {e}"))?;
+        if !diff.bit_exact_match {
+            return Err(format!(
+                "differential oracle divergence detected on {input}: {}",
+                diff.mismatch_reason.unwrap_or_default()
+            ));
+        }
+    }
+
+    let opt_note = if no_opt {
+        "opt: disabled".to_owned()
+    } else {
+        run_supreme_opt_pipeline(&mut front.module)
+    };
 
     let bytes = match target {
         BuildTarget::Elf64 => compile_upq_to_linux_elf64(&front.module)?,
         BuildTarget::Pe64 => compile_upq_to_windows_pe64(&front.module)?,
-        BuildTarget::Wasm => compile_upq_to_wasm_det(&front.module)?,
+        BuildTarget::Aarch64Elf64 => {
+            emit_elf64_aarch64(&front.module).map_err(|e| format!("aarch64 elf64 error: {e}"))?
+        }
+        BuildTarget::Aarch64Macho64 => {
+            emit_macho64_aarch64(&front.module).map_err(|e| format!("aarch64 macho64 error: {e}"))?
+        }
+        BuildTarget::Wasm => {
+            let wasm = compile_module_wasm32(&front.module)
+                .map_err(|e| format!("wasm32 emit error: {e}"))?;
+            let _ = validate_wasm_binary(&wasm)
+                .map_err(|e| format!("wasm32 validation error: {e}"))?;
+            wasm
+        }
+        BuildTarget::Rust0 => {
+            let certs = collect_range_certs(&front.module);
+            emit_single_crate_rust0(&front.module, &certs).into_bytes()
+        }
     };
 
     fs::write(&out_path, &bytes).map_err(|e| format!("failed to write {out_path}: {e}"))?;
     #[cfg(unix)]
-    if target == BuildTarget::Elf64 {
+    if matches!(
+        target,
+        BuildTarget::Elf64 | BuildTarget::Aarch64Elf64 | BuildTarget::Aarch64Macho64
+    ) {
         use std::os::unix::fs::PermissionsExt;
         let perms = fs::Permissions::from_mode(0o755);
         fs::set_permissions(&out_path, perms)
@@ -536,6 +628,52 @@ fn run_build(rest: &[String]) -> Result<String, String> {
         "giftc build OK (0-rustc): {input} -> {out_path} ({}, {} bytes, {opt_note})",
         target.label(),
         bytes.len()
+    ))
+}
+
+fn run_eject(rest: &[String]) -> Result<String, String> {
+    let Some(input) = first_positional(rest, &["--lang", "-o"]) else {
+        return Ok(
+            "giftc: routed subcommand `eject` (pass [--lang rust] <file.gift> [-o <out_dir>])"
+                .into(),
+        );
+    };
+    let lang = parse_bindgen_lang(rest)?;
+    let out_dir = flag_value(rest, "-o").unwrap_or_else(|| String::from("ejected_rust0"));
+    let src = fs::read_to_string(input).map_err(|e| format!("failed to read {input}: {e}"))?;
+    let mut front = compile_frontend(input, &src)?;
+    let opt_note = run_supreme_opt_pipeline(&mut front.module);
+    let certs = collect_range_certs(&front.module);
+    let ws = emit_masterpiece_rust0(&front.module, &certs);
+
+    let core_src = ws
+        .files
+        .get("core_domain/src/lib.rs")
+        .ok_or_else(|| String::from("ejected workspace missing core_domain/src/lib.rs"))?;
+    let audit = audit_rust0_masterpiece(core_src);
+    if !audit.violations.is_empty() {
+        return Err(format!(
+            "Rust-0 masterpiece audit failed ({} bps): {:?}",
+            audit.score_bps, audit.violations
+        ));
+    }
+
+    let root = Path::new(&out_dir);
+    for (rel, content) in &ws.files {
+        let full = root.join(rel);
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
+        }
+        fs::write(&full, content)
+            .map_err(|e| format!("failed to write {}: {e}", full.display()))?;
+    }
+
+    Ok(format!(
+        "giftc eject OK ({lang}): {input} -> {out_dir}/ ({} files, {} VerifiedRange certs, audit={} bps, {opt_note})",
+        ws.files.len(),
+        certs.len(),
+        audit.score_bps
     ))
 }
 
@@ -776,6 +914,7 @@ fn dispatch(action: CliAction) -> Result<String, String> {
                 ))
             }
             Subcommand::Bindgen => run_bindgen(&rest),
+            Subcommand::Eject => run_eject(&rest),
             Subcommand::Lsp => run_lsp(&rest),
             Subcommand::Mcp => run_mcp(&rest),
             _ => Ok(format!(
