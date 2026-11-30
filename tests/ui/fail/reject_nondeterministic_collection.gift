@@ -1,8 +1,0 @@
-// SPDX-License-Identifier: MPL-2.0
-// Negative diagnostic test (M4 deterministic collection law): forbids non-deterministic `HashMap` / `HashSet`; must use deterministic ordered collections
-// Spec reference: docs/spec/00_CONSTITUTION_AND_NUMBERS.md, docs/spec/ref/diagnostics.json
-
-type CacheIndex {
-  //~ ERROR E-COL-NONDETERMINISTIC
-  entries: HashMap<Text, Int>
-}

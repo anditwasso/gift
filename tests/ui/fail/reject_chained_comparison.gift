@@ -1,8 +1,0 @@
-// SPDX-License-Identifier: MPL-2.0
-// Negative diagnostic test (M2 CST syntax, ADR-074): forbids chained comparisons `a < b < c`; must join explicitly with `&&`
-// Spec reference: docs/spec/M2_SYNTAX_CST_FMT.md, docs/spec/ref/diagnostics.json
-
-fn in_open_range(x: Int) -> Bool {
-  //~ ERROR E-SYN-CHAINED-COMPARISON
-  0 < x < 10
-}

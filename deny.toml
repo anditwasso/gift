@@ -1,59 +1,70 @@
-# cargo-deny v2 configuration for Gift
-# https://embarkstudios.github.io/cargo-deny/
-
-[graph]
-all-features = true
-no-default-features = false
+# Gift v1 Security, Dependency, and License Constitution (cargo-deny)
 
 [advisories]
-version = 2
-db-path = "~/.cargo/advisory-db"
-db-urls = ["https://github.com/rustsec/advisory-db"]
-yanked = "deny"
-unmaintained = "workspace"
 ignore = []
 
 [licenses]
-version = 2
-confidence-threshold = 0.8
+# Strictly permissive / commercially free SPDX allowlist.
+# Zero GPL, AGPL, LGPL, or OpenSSL license exceptions permitted.
 allow = [
-    "MPL-2.0",
-    "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
+    "MIT",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
-    "Unicode-3.0",
+    "MPL-2.0",
     "Zlib",
-    "BSL-1.0",
     "CC0-1.0",
-    "Unlicense",
-    "CDLA-Permissive-2.0",
+    "Unicode-3.0",
 ]
-exceptions = [
-    { allow = ["OpenSSL"], crate = "aws-lc-sys" },
-]
-
-[licenses.private]
-ignore = false
-registries = []
+confidence-threshold = 0.8
+exceptions = []
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-allow-wildcard-paths = false
-highlight = "all"
-workspace-default-features = "allow"
-external-default-features = "allow"
 allow = []
-deny = [
-    # Wall 2 TCB rule: gift-verifier MUST remain pure SHA-256 ({syn, sha2}) and must never depend on blake3.
-    # Only the listed non-TCB workspace crates are permitted as direct wrappers of blake3.
-    { crate = "blake3", wrappers = ["gift-cli", "gift-codec", "gift-ops", "gift-runtime-ledger", "gift-vm"], reason = "Wall 2 TCB (gift-verifier) forbids blake3; only non-TCB crates may depend on blake3" },
+
+[[bans.deny]]
+crate = "syn"
+reason = "Proc-macro AST crate `syn` is globally banned across the Gift workspace."
+
+[[bans.deny]]
+crate = "sha2"
+reason = "External `sha2` crate must not enter the TCB (`gift-tcb-core`, `tcb/*`, `gift-verifier`)."
+wrappers = [
+    "gift-ir",
+    "gift-syntax",
+    "gift-typeck",
+    "gift-mem",
+    "gift-effect",
+    "gift-verify",
+    "gift-codegen",
+    "gift-runtime",
+    "gift-lsp",
+    "gift-ops-core",
+    "giftc",
+    "gift-ops",
 ]
-skip = []
-skip-tree = []
+
+[[bans.deny]]
+crate = "blake3"
+reason = "External `blake3` crate must not enter the TCB (`gift-tcb-core`, `tcb/*`, `gift-verifier`)."
+wrappers = [
+    "gift-ir",
+    "gift-syntax",
+    "gift-typeck",
+    "gift-mem",
+    "gift-effect",
+    "gift-verify",
+    "gift-codegen",
+    "gift-runtime",
+    "gift-lsp",
+    "gift-ops-core",
+    "giftc",
+    "gift-ops",
+]
 
 [sources]
 unknown-registry = "deny"

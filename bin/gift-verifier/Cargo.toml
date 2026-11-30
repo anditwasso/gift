@@ -1,0 +1,26 @@
+[package]
+name = "gift-verifier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Minimal Wall-2 TCB standalone verifier binary"
+
+[dependencies]
+gift-tcb-core = { path = "../../crates/gift-tcb-core" }
+gift-verdict-mux = { path = "../../tcb/gift-verdict-mux" }
+gift-mk-src-za = { path = "../../tcb/gift-mk-src-za" }
+gift-mk-memir = { path = "../../tcb/gift-mk-memir" }
+gift-mk-mach-rv64 = { path = "../../tcb/gift-mk-mach-rv64" }
+gift-mk-mach-a64 = { path = "../../tcb/gift-mk-mach-a64" }
+gift-mk-mach-x86 = { path = "../../tcb/gift-mk-mach-x86" }
+gift-mk-mach-wasm = { path = "../../tcb/gift-mk-mach-wasm" }
+gift-mk-epoch-lens = { path = "../../tcb/gift-mk-epoch-lens" }
+gift-mk-gpu-spirv = { path = "../../tcb/gift-mk-gpu-spirv" }
+gift-mk-mmio-svd = { path = "../../tcb/gift-mk-mmio-svd" }
+gift-mk-rtic-srp = { path = "../../tcb/gift-mk-rtic-srp" }
+gift-mk-mpk-x86 = { path = "../../tcb/gift-mk-mpk-x86" }
+gift-mk-crypto-ct = { path = "../../tcb/gift-mk-crypto-ct" }
+
+[lints]
+workspace = true

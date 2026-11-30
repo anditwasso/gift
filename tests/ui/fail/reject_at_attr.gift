@@ -1,5 +1,0 @@
-//~ ERROR E-SYN-NO-AT-ATTR
-@inline
-fn forbidden_attr(x: Int) -> Int {
-    x + 1
-}

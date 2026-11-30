@@ -1,0 +1,167 @@
+{
+  "source_repo_head": "94d27b90",
+  "trust_boundary_sha256": "913455c17d21e620232d21d7c3904428ceee1e5382da99ebc1ea503a072e587a",
+  "open_gaps_sha256": "a40e30f6a6bb570a8c0408e66bc95fa3bf535eca2349b9307f77e96cf09b838b",
+  "boundary_manifest_sha256": "13c6683b7cf64ff430ae53174bc95065c8c5d1c939d894df9dc2d47dc6bb35ee",
+  "boundary_manifest_snapshot": {
+    "schema": "gift.monorepo-boundary-manifest/4",
+    "edition": "0.1.0",
+    "ssot_authority": {
+      "layer1_specs": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
+      "layer1_spec_refs": "docs/spec/ref/",
+      "layer1_adrs": "docs/adr/README.md",
+      "layer1_adr_lineage": "docs/adr/ADR_LINEAGE_MASTER.md",
+      "layer2_proofs": "proofs/lean4/",
+      "layer3_compiler": "crates/",
+      "layer0_projections": [
+        "llms.txt",
+        "docs/MASTER_STATUS_TABLE.md",
+        "docs/.sync_lock.json",
+        "docs/generated/"
+      ],
+      "governance": "docs/GOVERNANCE.md",
+      "verify_script": "scripts/verify_all.sh",
+      "sync_command": "giftc docs-sync --verify-ssot .",
+      "information_architecture": {
+        "model": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py, 45/45 checks)",
+        "domain_ownership_registry": "docs/DOMAIN_OWNERSHIP.toml",
+        "trust_boundary_handbook": "TRUST_BOUNDARY.md",
+        "open_gaps_ledger": "OPEN_GAPS.md",
+        "diagnostics_ssot": "docs/spec/ref/diagnostics.json"
+      }
+    },
+    "active_compiler_workspace": {
+      "workspace_entry": "Cargo.toml",
+      "status": "ACTIVE_SINGLE_SOURCE_OF_TRUTH",
+      "crate_count": 14,
+      "active_crates": [
+        "crates/gift-numerics",
+        "crates/gift-codec",
+        "crates/gift-security",
+        "crates/gift-kernel-checker",
+        "crates/gift-vm",
+        "crates/gift-runtime-ledger",
+        "crates/gift-v1-frontend",
+        "crates/gift-verifier",
+        "crates/gift-ops",
+        "crates/gift-client-wasm",
+        "crates/gift-cli",
+        "crates/gift-diagrams",
+        "crates/gift-fuzzers",
+        "crates/gift-interop"
+      ],
+      "leaf_extension_crates": [
+        "crates/gift-diagrams",
+        "crates/gift-fuzzers",
+        "crates/gift-interop"
+      ],
+      "default_members_excluded_crates": [
+        "crates/gift-fuzzers"
+      ],
+      "core_deterministic_crates": [
+        "crates/gift-numerics",
+        "crates/gift-codec",
+        "crates/gift-security",
+        "crates/gift-kernel-checker",
+        "crates/gift-vm",
+        "crates/gift-runtime-ledger",
+        "crates/gift-verifier"
+      ],
+      "tier0_wall2_lock": {
+        "verifier_crate": "crates/gift-verifier",
+        "allowed_direct_deps": [
+          "sha2",
+          "syn"
+        ],
+        "forbid_blake3": true,
+        "wasm_client_crate": "crates/gift-client-wasm",
+        "wasm_client_profile": "gift-wasm-client",
+        "wasm_client_max_bytes": 16384
+      },
+      "invariants": [
+        "#![forbid(unsafe_code)] across all 14 active workspace crates on non-wasm32 targets (narrow single-thread wasm32 C-ABI shim in crates/gift-client-wasm/src/wasm_abi.rs)",
+        "#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))] across all 10 core/product crates plus 3-lint zero-panic deny across gift-v1-frontend and extracted leaf crates, plus root deny.toml and [workspace.lints.clippy] baseline (Check 25)",
+        "Physical 14-crate topology extracts leaf crates (crates/gift-diagrams, crates/gift-fuzzers, crates/gift-interop) over the read-only ir_view boundary while excluding crates/gift-fuzzers from workspace default-members",
+        "Tier 0 Wall 2 lock: independent 2-dependency verifier (crates/gift-verifier: syn, sha2, SHA-256 ONLY, zero blake3, zero LOC cap) and crates/gift-client-wasm < 16 KiB (--profile gift-wasm-client)",
+        "diagnostics.json 220+ entries with 0 pending (enforced by Check 26)",
+        "100% active Rust src @spec(...) traceability",
+        "deterministic BTreeMap/BTreeSet serialization",
+        "target-derived stack bound <= target.thread_stack_bytes / 4 + gift.toml [limits.core_m0]",
+        "GFC1 v2 complete 22 opcodes (0x00 fail-closed), GFTSPAN2 debug/span vs GSP2 PersistedCps<S>",
+        "zero non-ASCII paths in entire repository working tree",
+        "zero TypeScript, Bun, Node, or Python dependency in active compiler chain"
+      ]
+    },
+    "retired_legacy_assets": {
+      "governing_adr": "docs/adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md",
+      "retired_paths": [
+        "crates/gift-author-kernel/",
+        "schema/",
+        "legacy/sec-ts-control-plane/",
+        "examples/第一层作者/",
+        "examples/reference-workspace/",
+        "config/external-capabilities/",
+        "config/verification/",
+        "scripts/isolate_legacy_ts_control_plane.sh"
+      ],
+      "git_recovery_anchors": [
+        "2157b750",
+        "1e1258e5",
+        "a691c990"
+      ]
+    },
+    "single_surface_convergence": {
+      "governing_adr": "docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md",
+      "canonical_surface": "Gift 0.1.0 P-1 (16 global + 4 contextual + 2 loop = 22 keywords, TRAP-1..7, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, 150 conflict-free LL(1) productions)",
+      "canonical_grammar": "docs/spec/ref/grammar.ebnf",
+      "diagnostics_coverage": {
+        "total": 220,
+        "implemented": 216,
+        "pending": 0,
+        "deprecated": 4,
+        "enforced_by": "scripts/check_ssot.py (Check 26)"
+      },
+      "closed_gaps": [
+        {
+          "id": "GAP-01",
+          "title": "Surface unit-quantity literals end-to-end lowering",
+          "status": "closed",
+          "source_anchors": [
+            "crates/gift-v1-frontend/src/analysis/decimal_units_lowering.rs",
+            "crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs",
+            "crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs",
+            "crates/gift-v1-frontend/src/frontend/v27_unified_direct_lower.rs",
+            "crates/gift-v1-frontend/src/codegen/v27_interp.rs"
+          ]
+        },
+        {
+          "id": "GAP-02",
+          "title": "Native HIR -> FinalParadigmChecker pipeline wiring",
+          "status": "closed",
+          "source_anchors": [
+            "crates/gift-v1-frontend/src/fuzzers/v27_final_paradigm_checker.rs",
+            "crates/gift-v1-frontend/src/frontend/unified_check_pipeline.rs",
+            "crates/gift-v1-frontend/src/spine/spine_stage3_thir.rs",
+            "crates/gift-cli/src/cmd/core_cmds.rs"
+          ]
+        },
+        {
+          "id": "GAP-03",
+          "title": "Native multi-file file-is-module workspace assembly",
+          "status": "closed",
+          "source_anchors": [
+            "crates/gift-v1-frontend/src/frontend/module_resolver.rs",
+            "crates/gift-v1-frontend/src/workspace/cross_module_linker.rs",
+            "crates/gift-v1-frontend/src/workspace/workspace_builder.rs",
+            "crates/gift-v1-frontend/src/spine/spine_workspace_compiler.rs"
+          ]
+        }
+      ],
+      "open_gaps": [
+        "Single-thread wasm32 C-ABI unsafe shim in crates/gift-client-wasm/src/wasm_abi.rs (non-wasm32 and atomics builds remain #![forbid(unsafe_code)])",
+        "Offline Lean 4.36.0 lake build and Audit/AxiomCheck.lean kernel verification boundary on hosts without a local lean toolchain",
+        "ROADMAP.md To-Be items (external HSM/Sigstore live SLSA L4 signing infrastructure, production PQC key management, and pre-v1.0.0 wire format stabilization)"
+      ]
+    }
+  }
+}

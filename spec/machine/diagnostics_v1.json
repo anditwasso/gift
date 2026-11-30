@@ -1,0 +1,498 @@
+{
+  "schema_version": "gift-diagnostics-v1",
+  "total_codes": 98,
+  "error_count": 95,
+  "warning_count": 3,
+  "diagnostics": {
+    "E-ABI-LINEAR-ZST-FORBIDDEN": {
+      "severity": "error",
+      "subsystem": "02_abi",
+      "summary": "Zero-sized linear type (`Linear + Size==0`) forbidden across ABI."
+    },
+    "E-ABI-SECRET-EXPORT": {
+      "severity": "error",
+      "subsystem": "02_abi",
+      "summary": "`Secret<T>` cannot cross public/FFI ABI boundary."
+    },
+    "E-API-AMBIGUOUS-STR-LEN": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Ambiguous `.len()` on string; must specify `.byte_len()` or `.char_count()`."
+    },
+    "E-CAP-NO-CODEC": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Type requires `Codec` capability for wire/persistence boundary."
+    },
+    "E-CAP-NOT-PERSISTED": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Type lacks persistence capability (`NotPersisted`)."
+    },
+    "E-CAP-NOT-SEND": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Type lacks `Send` capability across concurrency boundary."
+    },
+    "E-COH-CYCLE": {
+      "severity": "error",
+      "subsystem": "02_coherence",
+      "summary": "Cyclic capability/trait coherence dependency."
+    },
+    "E-COH-ORPHAN": {
+      "severity": "error",
+      "subsystem": "02_coherence",
+      "summary": "Orphan `impl`/`give` outside defining package or capability."
+    },
+    "E-COH-OVERLAP": {
+      "severity": "error",
+      "subsystem": "02_coherence",
+      "summary": "Overlapping `give` implementations for the same target/capability."
+    },
+    "E-CONST-CYCLE": {
+      "severity": "error",
+      "subsystem": "02_const",
+      "summary": "Cyclic compile-time constant evaluation."
+    },
+    "E-CT-INDIRECT-CALL": {
+      "severity": "error",
+      "subsystem": "05_ct",
+      "summary": "Opaque indirect call or function pointer prohibited inside `Secret<T>` / `.text.gift_ct` unit."
+    },
+    "E-CT-NO-HW-DIT": {
+      "severity": "error",
+      "subsystem": "05_ct",
+      "summary": "Target CPU lacks hardware Data-Independent Timing (DIT/DOITM) support."
+    },
+    "E-DDC-HASH-MISMATCH": {
+      "severity": "error",
+      "subsystem": "06_ddc",
+      "summary": "Diverse Double-Compiling binary hash mismatch."
+    },
+    "E-DECIDE-AMBIGUOUS": {
+      "severity": "error",
+      "subsystem": "04_decide",
+      "summary": "Strict `decide` failed due to ambiguous witness."
+    },
+    "E-DECIDE-FUEL-EXHAUSTED": {
+      "severity": "error",
+      "subsystem": "04_decide",
+      "summary": "`decide` solver exhausted deterministic fuel budget."
+    },
+    "E-DECIDE-UNSAT": {
+      "severity": "error",
+      "subsystem": "04_decide",
+      "summary": "`decide` obligation is unsatisfiable."
+    },
+    "E-EFF-LINEAR-MULTISHOT": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Linear resource captured in multi-shot or resumable handler."
+    },
+    "E-EFF-NONTERM": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Zone A function failed structural termination check."
+    },
+    "E-GFC3-BAD-HEADER": {
+      "severity": "error",
+      "subsystem": "06_gfc3",
+      "summary": "Malformed GFC3-v1 Raw certificate header."
+    },
+    "E-GFC3-FARKAS-SIGN": {
+      "severity": "error",
+      "subsystem": "06_gfc3",
+      "summary": "Invalid Farkas multiplier sign in GFC3 certificate."
+    },
+    "E-GFC3-MISSING-ANTI-TAUT": {
+      "severity": "error",
+      "subsystem": "06_gfc3",
+      "summary": "Missing required anti-tautology bit (`REQ_ANTI_TAUT`) in GFC3 header."
+    },
+    "E-GFC3-OVERLONG-VARINT": {
+      "severity": "error",
+      "subsystem": "06_gfc3",
+      "summary": "Non-canonical/overlong LEB128 varint in GFC3 stream."
+    },
+    "E-GFC3-QUOTA": {
+      "severity": "error",
+      "subsystem": "06_gfc3",
+      "summary": "GFC3 certificate size or step quota exceeded."
+    },
+    "E-GFC3-RES-CONS": {
+      "severity": "error",
+      "subsystem": "06_gfc3",
+      "summary": "GFC3 resource conservation check failed."
+    },
+    "E-GFC3-VC-MISMATCH": {
+      "severity": "error",
+      "subsystem": "06_gfc3",
+      "summary": "GFC3 verification condition hash mismatch against UPQ/MIR."
+    },
+    "E-LAY-INF-SIZE": {
+      "severity": "error",
+      "subsystem": "02_layout",
+      "summary": "Infinite recursive value type without indirection."
+    },
+    "E-LEX-BIDI": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Prohibited Unicode bidirectional control character in source."
+    },
+    "E-LEX-CR": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Bare carriage return (CR) prohibited; LF-only line endings required."
+    },
+    "E-LEX-DOUBLE-UNDERSCORE": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Double underscore (`__*`) identifiers reserved/prohibited in user code."
+    },
+    "E-LEX-NO-AT": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "`@` attribute token prohibited in Gift Core v1.0."
+    },
+    "E-LEX-NO-BLOCK-COMMENT": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "`/* ... */` block comments prohibited; use `//`."
+    },
+    "E-LEX-NO-OPT-CHAIN": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "`?.` optional chaining operator prohibited; use `?` or `match`."
+    },
+    "E-LEX-NO-SEMI": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Explicit `;` statement separator prohibited; ASI via VS only."
+    },
+    "E-LIC-FORBIDDEN": {
+      "severity": "error",
+      "subsystem": "08_pkg",
+      "summary": "Dependency license not in 100% commercial-free OSS whitelist."
+    },
+    "E-LINT-INVALID-DIRECTIVE": {
+      "severity": "error",
+      "subsystem": "01_lint",
+      "summary": "Unrecognized or malformed lint directive."
+    },
+    "E-MEM-ATOMIC-ZONE": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Disallowed atomic ordering or operation in current Zone."
+    },
+    "E-MEM-DISJOINT-FAIL": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Place Trie disjointness check failed for simultaneous borrows."
+    },
+    "E-MEM-DMA-TIER-VIOLATION": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "DMA buffer tier constraint violated."
+    },
+    "E-MEM-FORK-LINEAR-UNRECOVERABLE": {
+      "severity": "error",
+      "subsystem": "03_concurrency",
+      "summary": "Linear value cannot be recovered across Fork-Join branch."
+    },
+    "E-MEM-FORK-UNINTERRUPTIBLE-FFI": {
+      "severity": "error",
+      "subsystem": "03_concurrency",
+      "summary": "Uninterruptible blocking FFI call disallowed inside Fork-Join task."
+    },
+    "E-MEM-FROZENVIEW-INTERIORMUT": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "`FrozenView` cannot wrap interior-mutable type."
+    },
+    "E-MEM-LINEAR-EARLY-EXIT": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Linear value left unconsumed on early return/`?`/`break` path."
+    },
+    "E-MEM-LINEAR-SPLIT-STATE": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Inconsistent linear consumption state across control-flow merge."
+    },
+    "E-MEM-LOAN-LIMIT": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Active borrow/loan depth exceeded compiler limit."
+    },
+    "E-MEM-LOOP-BORROW-CONFLICT": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Loop-carried borrow conflict across iterations."
+    },
+    "E-MEM-MOVE-WHILE-BORROWED": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Cannot move or mutate value while active borrow exists."
+    },
+    "E-MEM-ORDERING-ILLEGAL": {
+      "severity": "error",
+      "subsystem": "03_concurrency",
+      "summary": "Illegal memory ordering combination."
+    },
+    "E-MEM-PAR-LINEAR-CAPTURE": {
+      "severity": "error",
+      "subsystem": "03_concurrency",
+      "summary": "Parallel/Fork-Join closure illegally captures shared linear/lease handle."
+    },
+    "E-MEM-PARTIAL-LOOP": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Partial move or drop inside loop without re-initialization."
+    },
+    "E-MEM-PROMOTE-FORBIDDEN": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Cannot promote short-lived view/lease to longer lifetime."
+    },
+    "E-MEM-PUREFROZEN-VIOLATION": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Type fails `PureFrozen` structural immutability invariant."
+    },
+    "E-MEM-STACK-BOUND": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Static stack frame bound exceeded."
+    },
+    "E-MEM-VIEW-ESCAPE": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "`FrozenView` or borrowed view escapes its owning scope."
+    },
+    "E-MOD-PKG-CYCLE": {
+      "severity": "error",
+      "subsystem": "02_modules",
+      "summary": "Cyclic package dependency graph."
+    },
+    "E-MONO-LIMIT-EXCEEDED": {
+      "severity": "error",
+      "subsystem": "02_mono",
+      "summary": "Monomorphization depth/count budget exceeded."
+    },
+    "E-MUX-EXT-MASK": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "VerdictMux `invoked_ext_mask` bit set without verified extension or mismatched bit."
+    },
+    "E-OBS-SECRET-LEAK": {
+      "severity": "error",
+      "subsystem": "05_ct",
+      "summary": "Secret value flows into observable timing, memory-access, or I/O sink."
+    },
+    "E-PKG-CAP-ESCAPE": {
+      "severity": "error",
+      "subsystem": "08_pkg",
+      "summary": "Higher-order closure/callback attempts to escape package capability boundary."
+    },
+    "E-PKG-CAP-EXCEEDED": {
+      "severity": "error",
+      "subsystem": "08_pkg",
+      "summary": "Package requests capability outside declared `gift.toml` manifest."
+    },
+    "E-PKG-EFFECT-MISMATCH": {
+      "severity": "error",
+      "subsystem": "08_pkg",
+      "summary": "Package dependency effect signature mismatch."
+    },
+    "E-PKG-KEY-COLLISION": {
+      "severity": "error",
+      "subsystem": "08_pkg",
+      "summary": "Package key or namespace collision."
+    },
+    "E-PORT-NOT-OBJ-SAFE": {
+      "severity": "error",
+      "subsystem": "02_ports",
+      "summary": "`port` interface is not object-safe."
+    },
+    "E-REGR-ORPHAN": {
+      "severity": "error",
+      "subsystem": "08_testing",
+      "summary": "Regression `.gftr` trace not bound to any active `GFTREC01` test/spec target."
+    },
+    "E-RES-MOD-VAL-COLLISION": {
+      "severity": "error",
+      "subsystem": "02_modules",
+      "summary": "Module name collides with value/type binding in same scope."
+    },
+    "E-SEC-EXPOSE-CPS": {
+      "severity": "error",
+      "subsystem": "02_secret",
+      "summary": "`Secret<T>` cannot escape via CPS/closure/effect suspension."
+    },
+    "E-SEC-FORBIDDEN-IMPL": {
+      "severity": "error",
+      "subsystem": "02_secret",
+      "summary": "Forbidden trait/capability impl on `Secret<T>` (e.g., `PureFrozen`, `Display`, `Eq`)."
+    },
+    "E-SEC-PC-PERSIST": {
+      "severity": "error",
+      "subsystem": "02_secret",
+      "summary": "Secret-dependent program counter / branch cannot persist."
+    },
+    "E-STAR11-COUPLING": {
+      "severity": "error",
+      "subsystem": "09_star11",
+      "summary": "Forbidden cross-crate dependency violating Star-11 DAG."
+    },
+    "E-STR-RAW-SLICE": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Raw byte slicing on UTF-8 `Str` prohibited."
+    },
+    "E-SYN-CHAIN-ASSIGN": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "Chained assignment (`a = b = c`) prohibited."
+    },
+    "E-SYN-LOOP-CTRL-OUTSIDE": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "`break`/`continue` used outside enclosing `while` loop."
+    },
+    "E-SYN-NO-MACRO": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "Procedural/syntactic macros prohibited."
+    },
+    "E-SYN-NO-UNSAFE": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "`unsafe` keyword prohibited in Gift Core."
+    },
+    "E-SYN-WILDCARD-IMPORT": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "Wildcard `use ...::*` import prohibited."
+    },
+    "E-TCB-OUT-DEGREE": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "Wall-2 TCB module exceeds allowed dependency out-degree."
+    },
+    "E-TCB-SELF-CERT": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "Untrusted Zone B/C component attempted self-certification."
+    },
+    "E-TCB-UNSAFE": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "`unsafe` or forbidden primitive detected inside Wall-2 TCB."
+    },
+    "E-TEST-DOMAIN-LEAK": {
+      "severity": "error",
+      "subsystem": "08_testing",
+      "summary": "`TestOnly` item or mock leaked into Zone A/B/C production build."
+    },
+    "E-TEST-ORPHAN-WHITEBOX": {
+      "severity": "error",
+      "subsystem": "08_testing",
+      "summary": "Whitebox `*_test.gift` file has nonzero incoming dependency degree or missing target."
+    },
+    "E-TIME-WALL-IN-DEADLINE": {
+      "severity": "error",
+      "subsystem": "05_runtime",
+      "summary": "Wall-clock time used in deterministic deadline context."
+    },
+    "E-TYP-AMBIGUOUS": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Ambiguous type inference requires explicit annotation."
+    },
+    "E-TYP-BREAK-MIX": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Inconsistent `break` value types in loop."
+    },
+    "E-TYP-POLY-RECURSION": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Polymorphic recursion without explicit rank annotation."
+    },
+    "E-UPG-IDEMPOTENCY-EPOCH": {
+      "severity": "error",
+      "subsystem": "05_runtime",
+      "summary": "Idempotency key epoch mismatch during replay/upgrade."
+    },
+    "E-VER-LAUNDER": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "Attempted proof/verdict laundering across Zone boundary."
+    },
+    "E-VER-WALLCLOCK-BANNED": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "Wall-clock syscall banned in Wall-2 verifier."
+    },
+    "E-VIS-EXPORT-COLLISION": {
+      "severity": "error",
+      "subsystem": "02_visibility",
+      "summary": "Duplicate or colliding public export symbol in package facade."
+    },
+    "E-VIS-FACADE-NON-EXPORT": {
+      "severity": "error",
+      "subsystem": "02_visibility",
+      "summary": "`lib.gift`/`workspace.gift` facade re-exports non-public item."
+    },
+    "E-VIS-LEAK": {
+      "severity": "error",
+      "subsystem": "02_visibility",
+      "summary": "Private type leaked in public function/type signature."
+    },
+    "E-VIS-MANIFEST-DRIFT": {
+      "severity": "error",
+      "subsystem": "02_visibility",
+      "summary": "Derived `ExportManifest` hash differs from facade AST."
+    },
+    "E-VIS-PRIVATE-FIELD": {
+      "severity": "error",
+      "subsystem": "02_visibility",
+      "summary": "Access to private struct field outside defining module."
+    },
+    "E-VIS-PRIVATE-ITEM": {
+      "severity": "error",
+      "subsystem": "02_visibility",
+      "summary": "Access to private module item outside defining scope."
+    },
+    "E-ZONE-BOUNDARY": {
+      "severity": "error",
+      "subsystem": "02_zones",
+      "summary": "Illegal cross-zone call or effect escalation (Zone A/B/C)."
+    },
+    "E-ZONE-CAPTURE-VIOLATION": {
+      "severity": "error",
+      "subsystem": "02_zones",
+      "summary": "Zone A closure/region captures disallowed Zone B/C handle."
+    },
+    "E-ZONE-PTRINT-FORBIDDEN": {
+      "severity": "error",
+      "subsystem": "02_zones",
+      "summary": "Pointer-to-integer cast (`ptr2int`) forbidden outside Zone C."
+    },
+    "W-DECIDE-AMBIGUOUS": {
+      "severity": "warning",
+      "subsystem": "04_decide",
+      "summary": "Non-strict `decide` encountered ambiguous solution."
+    },
+    "W-MEM-FALSE-SHARING": {
+      "severity": "warning",
+      "subsystem": "03_memory",
+      "summary": "Adjacent atomic/mutable fields may suffer cache-line false sharing."
+    },
+    "W-SEC-TERMINATION-CHANNEL": {
+      "severity": "warning",
+      "subsystem": "05_ct",
+      "summary": "Potential secret-dependent termination channel."
+    }
+  }
+}

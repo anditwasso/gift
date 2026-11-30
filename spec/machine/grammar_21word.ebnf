@@ -1,0 +1,237 @@
+(* Gift Core v1.0 — Frozen 21-Word Strict LL(1) Machine Grammar *)
+(* Keywords: 17 global + 2 contextual (in, by) + 2 loop-only (break, continue) *)
+(* Zero @, Zero ;, Zero block comments, Zero ?., Zero unsafe, Zero wildcard * *)
+(* Mechanically verified 0 FIRST/FIRST and 0 FIRST/FOLLOW conflicts *)
+
+SourceFile           ::= InnerDoc* TopItemList? EOF ;
+
+TopItemList          ::= TopItem TopItemTail ;
+TopItemTail          ::= VS TopItemList? | ;
+
+TopItem              ::= OuterDoc*
+                         ( TopBindDecl
+                         | TypeDecl
+                         | FnDecl
+                         | PortDecl
+                         | UnitDecl
+                         | AlwaysDecl
+                         | KeepDecl
+                         | NeverDecl
+                         | CheckDecl
+                         ) ;
+
+(* Left-factored TopBindDecl: resolves LowerIdent / TypePath / alias / destructuring *)
+TopBindDecl          ::= 'bind'
+                         ( LowerIdent TopBindIdentTail
+                         | UpperIdent TopBindBareUpperTail
+                         | '_' TypeAnnotOpt '=' Expr
+                         | Literal TypeAnnotOpt '=' Expr
+                         | '(' PatternList? ')' TypeAnnotOpt '=' Expr
+                         ) ;
+
+TypeAnnotOpt         ::= ':' TypeExpr | ;
+
+TopBindIdentTail     ::= ':' TypeExpr '=' Expr
+                       | '=' Expr
+                       | '.' TopBindPathTail ;
+
+TopBindPathTail      ::= LowerIdent TopBindSubTail?
+                       | UpperIdent TopBindPathUpperTail?
+                       | '{' ImportItemList '}' ;
+
+TopBindSubTail       ::= '.' TopBindPathTail
+                       | ':' LowerIdent ;
+
+TopBindBareUpperTail ::= ( '.' UpperIdent )* CtorPatTail? TypeAnnotOpt '=' Expr ;
+
+TopBindPathUpperTail ::= '.' UpperIdent ( '.' UpperIdent )* CtorPatTail? TypeAnnotOpt '=' Expr
+                       | CtorPatTail TypeAnnotOpt '=' Expr
+                       | '=' Expr
+                       | ':' TypeExpr ( '=' Expr )? ;
+
+ImportItemList       ::= ImportItem ImportItemTail ;
+ImportItemTail       ::= ',' ImportItemList? | ;
+
+ImportItem           ::= LowerIdent ( ':' LowerIdent )?
+                       | UpperIdent ( ':' UpperIdent )? ;
+
+(* Left-factored TypeDecl with const-generic/capability TypeParam, leading '|' sum types, OuterDoc* *)
+TypeDecl             ::= 'type' UpperIdent TypeParamList?
+                         ( '=' TypeBody | RecordBody )
+                         DeriveClause? ;
+
+TypeParamList        ::= '<' TypeParamListInner '>' ;
+TypeParamListInner   ::= TypeParam TypeParamTail ;
+TypeParamTail        ::= ',' TypeParamListInner? | ;
+TypeParam            ::= UpperIdent TypeParamBound? ( '=' TypeArg )? ;
+TypeParamBound       ::= ':' TypeExpr
+                       | 'by' TypePath TypeParamBoundMore* ;
+TypeParamBoundMore   ::= '+' TypePath ;
+
+TypeBody             ::= '|' VariantItem ( '|' VariantItem )*
+                       | '{' SumBody '}'
+                       | TypeExpr ;
+
+SumBody              ::= VS? '|' VariantItem SumBodyTail ;
+SumBodyTail          ::= '|' VariantItem SumBodyTail
+                       | VS SumAfterVS
+                       | ;
+SumAfterVS           ::= '|' VariantItem SumBodyTail
+                       | ;
+
+RecordBody           ::= '{' FieldList? '}' ;
+FieldList            ::= FieldOrTombstone FieldListTail ;
+FieldListTail        ::= VS FieldList? | ;
+
+FieldOrTombstone     ::= OuterDoc*
+                         ( WireTag FieldAfterTag
+                         | LowerIdent ':' TypeExpr ( '=' Expr )?
+                         ) ;
+
+FieldAfterTag        ::= ':' '_'
+                       | LowerIdent ':' TypeExpr ( '=' Expr )? ;
+
+VariantItem          ::= OuterDoc*
+                         ( WireTag VariantAfterTag
+                         | VariantPayload
+                         ) ;
+
+VariantAfterTag      ::= ':' '_'
+                       | VariantPayload ;
+
+VariantPayload       ::= UpperIdent
+                         ( '(' TypeExprList ')'
+                         | RecordBody
+                         )? ;
+
+WireTag              ::= '#' IntLit ;
+DeriveClause         ::= 'by' DeriveItem ( ',' DeriveItem )* ;
+DeriveItem           ::= TypePath ( '(' ArgList? ')' )? ;
+TypePath             ::= ( LowerIdent '.' )* UpperIdent ;
+
+FnDecl               ::= 'fn' LowerIdent TypeParamList?
+                         '(' ParamList? ')' ( '->' TypeExpr )?
+                         EffectClause?
+                         ( Block | '=' Expr ) ;
+
+ParamList            ::= Param ParamListTail ;
+ParamListTail        ::= ',' ParamList? | ;
+Param                ::= LowerIdent ':' TypeExpr ( '=' Expr )? ;
+EffectClause         ::= 'by' TypePath ( ',' TypePath )* ;
+
+PortDecl             ::= 'port' UpperIdent TypeParamList?
+                         '{' PortMemberList? '}' ;
+PortMemberList       ::= PortMember PortMemberTail ;
+PortMemberTail       ::= VS PortMemberList? | ;
+
+PortMember           ::= OuterDoc* 'fn' LowerIdent TypeParamList?
+                         '(' ParamList? ')' ( '->' TypeExpr )?
+                         EffectClause? ;
+
+UnitDecl             ::= 'unit' UpperIdent ( '=' TypeExpr )? DeriveClause? ;
+
+AlwaysDecl           ::= 'always' LowerIdent? ':' Expr ;
+KeepDecl             ::= 'keep'   LowerIdent? ':' Expr ;
+NeverDecl            ::= 'never'  LowerIdent? ':' Expr ;
+CheckDecl            ::= 'check'  LowerIdent? ( Block | ':' Expr ) ;
+
+(* Left-factored Block: 0 FIRST/FOLLOW conflict *)
+Block                ::= '{' BlockItemList? '}' ;
+BlockItemList        ::= BlockItem BlockItemTail ;
+BlockItemTail        ::= VS BlockItemList? | ;
+
+BlockItem            ::= LocalBindStmt
+                       | FnDecl
+                       | AlwaysDecl
+                       | KeepDecl
+                       | NeverDecl
+                       | CheckDecl
+                       | Expr ;
+
+LocalBindStmt        ::= 'bind' Pattern TypeAnnotOpt '=' Expr ;
+
+(* Left-factored Pattern: supports enum variant paths (Color.Red, mod.Color.Red) with 0 LL(1) conflict *)
+Pattern              ::= LowerIdent PatternIdentTail?
+                       | UpperIdent ( '.' UpperIdent )* CtorPatTail?
+                       | '_'
+                       | Literal
+                       | '(' PatternList? ')' ;
+
+PatternIdentTail     ::= '.' ( LowerIdent '.' )* UpperIdent ( '.' UpperIdent )* CtorPatTail? ;
+PatternList          ::= Pattern PatternListTail ;
+PatternListTail      ::= ',' PatternList? | ;
+
+CtorPatTail          ::= '(' PatternList? ')'
+                       | '{' FieldPatList? '}' ;
+
+FieldPatList         ::= FieldPat FieldPatListTail ;
+FieldPatListTail     ::= ',' FieldPatList? | ;
+FieldPat             ::= LowerIdent ( ':' Pattern )? ;
+Literal              ::= IntLit | DecLit | UnitLit | StringLit | 'true' | 'false' ;
+
+(* Primary expressions (BreakExpr and LambdaExpr live in Pratt Level-1 prefix nud) *)
+PrimaryExpr          ::= Literal
+                       | LowerIdent
+                       | UpperIdent
+                       | Block
+                       | WhenExpr
+                       | MatchExpr
+                       | ForExpr
+                       | WithinExpr
+                       | DecideExpr
+                       | ContinueExpr
+                       | '(' ExprList? ')'
+                       | '[' ExprList? ']' ;
+
+ExprList             ::= Expr ExprListTail ;
+ExprListTail         ::= ',' ExprList? | ;
+
+LambdaExpr           ::= '||' Expr
+                       | '|' LambdaParamList? '|' Expr ;
+LambdaParamList      ::= LambdaParam LambdaParamTail ;
+LambdaParamTail      ::= ',' LambdaParamList? | ;
+LambdaParam          ::= LowerIdent ( ':' TypeExpr )? ;
+
+WhenExpr             ::= 'when' ExprNoStruct Block ( 'else' ( WhenExpr | Block ) )? ;
+MatchExpr            ::= 'match' ExprNoStruct '{' MatchArmList? '}' ;
+MatchArmList         ::= MatchArm MatchArmTail ;
+MatchArmTail         ::= VS MatchArmList? | ;
+MatchArm             ::= Pattern ( VS? 'when' Expr )? '->' Expr ;
+ForExpr              ::= 'for' Pattern 'in' ExprNoStruct Block ;
+WithinExpr           ::= 'within' ExprNoStruct Block ;
+DecideExpr           ::= 'decide' StringLit? ;
+BreakExpr            ::= 'break' Expr? ;
+BreakNoBlock         ::= 'break' ExprNoBlock? ; (* Used inside ExprNoStruct so '{' starts Block *)
+ContinueExpr         ::= 'continue' ;
+
+(* Strict LL(1) TypeExpr: eliminates '?' ambiguity, 'by' conflict, and ',' conflict *)
+TypeExpr             ::= TypePath ( '<' TypeArgList '>' )? '?'?
+                       | '[' TypeExpr ']' '?'?
+                       | '(' TypeExprList? ')' TypeParenTail ;
+
+TypeParenTail        ::= '->' ( '{' TypePathList '}' )? TypeExpr
+                       | '?'? ;
+
+TypeExprList         ::= TypeExpr TypeExprListTail ;
+TypeExprListTail     ::= ',' TypeExprList? | ;
+
+TypePathList         ::= TypePath TypePathListTail ;
+TypePathListTail     ::= ',' TypePathList? | ;
+
+TypeArgList          ::= TypeArg TypeArgListTail ;
+TypeArgListTail      ::= ',' TypeArgList? | ;
+TypeArg              ::= TypeExpr | IntLit ;
+
+(* Left-factored PostfixOp: supports .UpperIdent & .<T> with 0 LL(1) conflict *)
+PostfixOp            ::= '.' ( '<' TypeArgList '>' | LowerIdent | UpperIdent | IntLit )
+                       | '(' ArgList? ')'
+                       | '[' Expr ']'
+                       | '?' ;
+
+(* Left-factored Arg: eliminates LowerIdent ':' vs Expr LL(1) conflict *)
+ArgList              ::= Arg ArgListTail ;
+ArgListTail          ::= ',' ArgList? | ;
+Arg                  ::= LowerIdent ArgIdentTail?
+                       | NonIdentExpr ;
+ArgIdentTail         ::= ':' Expr
+                       | ExprContAfterIdent ;

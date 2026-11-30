@@ -1239,10 +1239,10 @@ theorem lexRankLt_trans {g : CrossCrateCallGraph} {a b c : Nat}
   rcases hab with hC1 | ⟨hEq1, hF1⟩
   · rcases hbc with hC2 | ⟨hEq2, _⟩
     · exact Or.inl (Nat.lt_trans hC1 hC2)
-    · rw [← hEq2]
+    · unfold LexRankLt; rw [← hEq2]
       exact Or.inl hC1
   · rcases hbc with hC2 | ⟨hEq2, hF2⟩
-    · rw [hEq1]
+    · unfold LexRankLt; rw [hEq1]
       exact Or.inl hC2
     · exact Or.inr ⟨Eq.trans hEq1 hEq2, Nat.lt_trans hF1 hF2⟩
 

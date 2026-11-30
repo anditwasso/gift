@@ -1,0 +1,21 @@
+[package]
+name = "giftc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Gift language compiler, checker, and developer CLI"
+
+[dependencies]
+gift-ir = { path = "../../crates/gift-ir" }
+gift-syntax = { path = "../../crates/gift-syntax" }
+gift-typeck = { path = "../../crates/gift-typeck" }
+gift-mem = { path = "../../crates/gift-mem" }
+gift-effect = { path = "../../crates/gift-effect" }
+gift-verify = { path = "../../crates/gift-verify" }
+gift-codegen = { path = "../../crates/gift-codegen" }
+gift-runtime = { path = "../../crates/gift-runtime" }
+gift-lsp = { path = "../../crates/gift-lsp" }
+
+[lints]
+workspace = true

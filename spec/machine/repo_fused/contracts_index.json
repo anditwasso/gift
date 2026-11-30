@@ -1,0 +1,55 @@
+{
+  "source_repo_head": "94d27b90",
+  "total_contracts": 7,
+  "contracts": [
+    {
+      "name": "README.md",
+      "repo_path": "contracts/README.md",
+      "bytes": 544,
+      "lines": 9,
+      "sha256": "7a0a954ba30cda51fabc60fa0f1653b68c83794e188c1741c10522f08fca916a"
+    },
+    {
+      "name": "client.d.ts",
+      "repo_path": "contracts/client.d.ts",
+      "bytes": 4659,
+      "lines": 207,
+      "sha256": "e5af237073321763e38ba6be264430cd86edbf563394c7a1ae26c574ee53506c"
+    },
+    {
+      "name": "client.py",
+      "repo_path": "contracts/client.py",
+      "bytes": 4785,
+      "lines": 220,
+      "sha256": "088f68d5a5ea1db2c35b618d40314fbd5d03a3a1b739906d284955c920395e27"
+    },
+    {
+      "name": "component.wit",
+      "repo_path": "contracts/component.wit",
+      "bytes": 1473,
+      "lines": 67,
+      "sha256": "2c018231bb79799226f688c66146769e7a3eb00808038aa55b21c5f46b1b9dee"
+    },
+    {
+      "name": "embedded_no_std.rs",
+      "repo_path": "contracts/embedded_no_std.rs",
+      "bytes": 5821,
+      "lines": 204,
+      "sha256": "4d99871ce9806520be4f9ddc7823b3b37514b9784d7dfc313a9f3df444f1e700"
+    },
+    {
+      "name": "openapi_3_1.json",
+      "repo_path": "contracts/openapi_3_1.json",
+      "bytes": 21619,
+      "lines": 740,
+      "sha256": "f46379f63ee0fc39fa839675c2705870927a865a079965ae4ae8806eb319b63c"
+    },
+    {
+      "name": "service.proto",
+      "repo_path": "contracts/service.proto",
+      "bytes": 4416,
+      "lines": 223,
+      "sha256": "19950e8c23f44a87f445a507e6bff389c4bb0aeae1a87001c7df54c6fdd6d7e6"
+    }
+  ]
+}

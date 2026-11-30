@@ -1,0 +1,1618 @@
+{
+  "schema_version": "2.0",
+  "source_repo_head": "94d27b90",
+  "source_file": "docs/spec/ref/diagnostics.json",
+  "repo_diagnostics_count": 231,
+  "v1_diagnostics_count": 98,
+  "summary": {
+    "direct_match_count": 3,
+    "mapped_to_v1_count": 111,
+    "retired_legacy_count": 117,
+    "total_mapped_or_accounted": 231,
+    "new_v1_clean_spec_codes_count": 95
+  },
+  "direct_matches": [
+    "E-LEX-BIDI",
+    "E-LEX-NO-BLOCK-COMMENT",
+    "E-TYP-POLY-RECURSION"
+  ],
+  "new_v1_clean_spec_codes": [
+    "E-ABI-LINEAR-ZST-FORBIDDEN",
+    "E-ABI-SECRET-EXPORT",
+    "E-API-AMBIGUOUS-STR-LEN",
+    "E-CAP-NO-CODEC",
+    "E-CAP-NOT-PERSISTED",
+    "E-CAP-NOT-SEND",
+    "E-COH-CYCLE",
+    "E-COH-ORPHAN",
+    "E-COH-OVERLAP",
+    "E-CONST-CYCLE",
+    "E-CT-INDIRECT-CALL",
+    "E-CT-NO-HW-DIT",
+    "E-DDC-HASH-MISMATCH",
+    "E-DECIDE-AMBIGUOUS",
+    "E-DECIDE-FUEL-EXHAUSTED",
+    "E-DECIDE-UNSAT",
+    "E-EFF-LINEAR-MULTISHOT",
+    "E-EFF-NONTERM",
+    "E-GFC3-BAD-HEADER",
+    "E-GFC3-FARKAS-SIGN",
+    "E-GFC3-MISSING-ANTI-TAUT",
+    "E-GFC3-OVERLONG-VARINT",
+    "E-GFC3-QUOTA",
+    "E-GFC3-RES-CONS",
+    "E-GFC3-VC-MISMATCH",
+    "E-LAY-INF-SIZE",
+    "E-LEX-CR",
+    "E-LEX-DOUBLE-UNDERSCORE",
+    "E-LEX-NO-AT",
+    "E-LEX-NO-OPT-CHAIN",
+    "E-LEX-NO-SEMI",
+    "E-LIC-FORBIDDEN",
+    "E-LINT-INVALID-DIRECTIVE",
+    "E-MEM-ATOMIC-ZONE",
+    "E-MEM-DISJOINT-FAIL",
+    "E-MEM-DMA-TIER-VIOLATION",
+    "E-MEM-FORK-LINEAR-UNRECOVERABLE",
+    "E-MEM-FORK-UNINTERRUPTIBLE-FFI",
+    "E-MEM-FROZENVIEW-INTERIORMUT",
+    "E-MEM-LINEAR-EARLY-EXIT",
+    "E-MEM-LINEAR-SPLIT-STATE",
+    "E-MEM-LOAN-LIMIT",
+    "E-MEM-LOOP-BORROW-CONFLICT",
+    "E-MEM-MOVE-WHILE-BORROWED",
+    "E-MEM-ORDERING-ILLEGAL",
+    "E-MEM-PAR-LINEAR-CAPTURE",
+    "E-MEM-PARTIAL-LOOP",
+    "E-MEM-PROMOTE-FORBIDDEN",
+    "E-MEM-PUREFROZEN-VIOLATION",
+    "E-MEM-STACK-BOUND",
+    "E-MEM-VIEW-ESCAPE",
+    "E-MOD-PKG-CYCLE",
+    "E-MONO-LIMIT-EXCEEDED",
+    "E-MUX-EXT-MASK",
+    "E-OBS-SECRET-LEAK",
+    "E-PKG-CAP-ESCAPE",
+    "E-PKG-CAP-EXCEEDED",
+    "E-PKG-EFFECT-MISMATCH",
+    "E-PKG-KEY-COLLISION",
+    "E-PORT-NOT-OBJ-SAFE",
+    "E-REGR-ORPHAN",
+    "E-RES-MOD-VAL-COLLISION",
+    "E-SEC-EXPOSE-CPS",
+    "E-SEC-FORBIDDEN-IMPL",
+    "E-SEC-PC-PERSIST",
+    "E-STAR11-COUPLING",
+    "E-STR-RAW-SLICE",
+    "E-SYN-CHAIN-ASSIGN",
+    "E-SYN-LOOP-CTRL-OUTSIDE",
+    "E-SYN-NO-MACRO",
+    "E-SYN-NO-UNSAFE",
+    "E-SYN-WILDCARD-IMPORT",
+    "E-TCB-OUT-DEGREE",
+    "E-TCB-SELF-CERT",
+    "E-TCB-UNSAFE",
+    "E-TEST-DOMAIN-LEAK",
+    "E-TEST-ORPHAN-WHITEBOX",
+    "E-TIME-WALL-IN-DEADLINE",
+    "E-TYP-AMBIGUOUS",
+    "E-TYP-BREAK-MIX",
+    "E-UPG-IDEMPOTENCY-EPOCH",
+    "E-VER-LAUNDER",
+    "E-VER-WALLCLOCK-BANNED",
+    "E-VIS-EXPORT-COLLISION",
+    "E-VIS-FACADE-NON-EXPORT",
+    "E-VIS-LEAK",
+    "E-VIS-MANIFEST-DRIFT",
+    "E-VIS-PRIVATE-FIELD",
+    "E-VIS-PRIVATE-ITEM",
+    "E-ZONE-BOUNDARY",
+    "E-ZONE-CAPTURE-VIOLATION",
+    "E-ZONE-PTRINT-FORBIDDEN",
+    "W-DECIDE-AMBIGUOUS",
+    "W-MEM-FALSE-SHARING",
+    "W-SEC-TERMINATION-CHANNEL"
+  ],
+  "mappings": [
+    {
+      "repo_code": "E-CAP-BUDGET-EXCEEDED",
+      "repo_owner_spec": "SPEC-M3",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 capability budget diagnostics",
+      "v1_code": "E-CAP-NO-CODEC"
+    },
+    {
+      "repo_code": "E-CHK-NON-EXHAUSTIVE-MATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-CHK-TYPE-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-CHK-UNKNOWN-TYPE",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-COL-NONDETERMINISTIC",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-COMPARE-REPO-ARGS",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-COMPARE-REPO-DIVERGENCE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-COMPARE-REPO-JSON",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-CONSTRUCT-INVARIANT",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-EFF-CAPABILITY-MISSING",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 5-axis effect/capability diagnostics",
+      "v1_code": "E-EFF-LINEAR-MULTISHOT"
+    },
+    {
+      "repo_code": "E-EFF-CLOSURE-ESCAPE",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 5-axis effect/capability diagnostics",
+      "v1_code": "E-EFF-LINEAR-MULTISHOT"
+    },
+    {
+      "repo_code": "E-EFF-CORE-M0-IMPURE",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 5-axis effect/capability diagnostics",
+      "v1_code": "E-EFF-LINEAR-MULTISHOT"
+    },
+    {
+      "repo_code": "E-EFF-CPS-IN-NONCPS",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 5-axis effect/capability diagnostics",
+      "v1_code": "E-EFF-LINEAR-MULTISHOT"
+    },
+    {
+      "repo_code": "E-EFF-LEASE-ESCAPE",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 5-axis effect/capability diagnostics",
+      "v1_code": "E-EFF-LINEAR-MULTISHOT"
+    },
+    {
+      "repo_code": "E-EFF-ROW-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 5-axis effect/capability diagnostics",
+      "v1_code": "E-EFF-LINEAR-MULTISHOT"
+    },
+    {
+      "repo_code": "E-EFF-UNDECLARED",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 5-axis effect/capability diagnostics",
+      "v1_code": "E-EFF-LINEAR-MULTISHOT"
+    },
+    {
+      "repo_code": "E-EFF-UNHANDLED-EFFECT",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 5-axis effect/capability diagnostics",
+      "v1_code": "E-EFF-LINEAR-MULTISHOT"
+    },
+    {
+      "repo_code": "E-GATE-COVERAGE-LOW",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-GATE-EVIDENCE-INSUFFICIENT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-GATE-INCIDENT-HOLE-OPEN",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-GATE-MISSING-REQ",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-GATE-OPEN-DECIDE-HOLE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-HOLES-TRIAGE-ARGS",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-HOLES-TRIAGE-JSON",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-INV-ALWAYS-UNPROVEN",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-INV-CONFLICT-MUS",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-INV-CONSERVATION-VIOLATED",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-INV-KEEP-FRAME-BROKEN",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-INV-NEVER-REACHABLE",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-IO-PATH",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-IO-READ",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-IO-SYMLINK",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-IR-LEGACY-REQUIRES-FLAG",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-LEX-BIDI",
+      "repo_owner_spec": "",
+      "status": "DIRECT_MATCH",
+      "rationale": "Exact code retained verbatim in Clean Spec v1.0",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-BIDI-CONTROL",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-DEDENT-UNDERFLOW",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-FORBIDDEN-AT",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-INPUT-TOO-LARGE",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-INVALID-EXPONENT",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-INVALID-IDENT",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-INVALID-RADIX-LIT",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-NO-BLOCK-COMMENT",
+      "repo_owner_spec": "",
+      "status": "DIRECT_MATCH",
+      "rationale": "Exact code retained verbatim in Clean Spec v1.0",
+      "v1_code": "E-LEX-NO-BLOCK-COMMENT"
+    },
+    {
+      "repo_code": "E-LEX-NO-FN-KW",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-NO-MANUAL-BITWIDTH",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-NO-MODULE-KW",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LEX-NON-ASCII-IDENT",
+      "repo_owner_spec": "SPEC-M1",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) lexer diagnostics",
+      "v1_code": "E-LEX-BIDI"
+    },
+    {
+      "repo_code": "E-LIFT-DEPTH-EXCEEDED",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LIFT-FILE-COUNT-EXCEEDED",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LIFT-FILE-TOO-LARGE",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LIFT-PATH-TRAVERSAL",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LIFT-REPO-ARGS",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LIFT-REPO-BYTES-EXCEEDED",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LIFT-REPO-PATH",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LIFT-REPO-SCAN",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LIT-DURATION-NO-DAYS",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LOOP-CONTRACT-DRIFT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LOOP-INCIDENT-REPLAY",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LOOP-INVALID-EVENT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LOOP-ROLLBACK-TRIGGER",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LOOP-SHADOW-DIVERGENCE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-LOOP-SLO-BREACH",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-M6-CAUSAL-OUT-OF-ORDER",
+      "repo_owner_spec": "SPEC-M6",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-M6-INFLIGHT-CONFLICT",
+      "repo_owner_spec": "SPEC-M6",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-M6-MUST-RECOVER",
+      "repo_owner_spec": "SPEC-M6",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-M6-SCHEMA-DRIFT",
+      "repo_owner_spec": "SPEC-M6",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-M6-WASM-BUDGET",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-MEM-STACK-OVERFLOW",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 MVS-2A / Perceus diagnostics",
+      "v1_code": "E-MEM-ATOMIC-ZONE"
+    },
+    {
+      "repo_code": "E-MIG-SEMANTIC-DRIFT",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-MOD-WILDCARD-IMPORT-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M3",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 module visibility diagnostics",
+      "v1_code": "E-VIS-LEAK"
+    },
+    {
+      "repo_code": "E-MUT-EXTERNAL-PARAM-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M3",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-NUM-UNIT-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-OBS-UNBOUNDED-CARDINALITY",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated under Clean Spec v1.0 E-OBS-* family",
+      "v1_code": "E-OBS-SECRET-LEAK"
+    },
+    {
+      "repo_code": "E-OWN-CAPTURE-ZONE-A",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-OWN-LAYOUT-WIDENED",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-PAR-IMMUTABLE-REBIND",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-PAR-INDUCTION-VAR-MUTATED",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-PAR-LOOP-CTRL-OUTSIDE-LOOP",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-PAR-MUT-RECEIVER",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-PAR-PURE-CALL-DISCARD",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-PAR-SLOT-CAPTURE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-PAR-SLOT-OUT-OF-SCOPE",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-PAR-SLOT-OUTSIDE-FOR",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-PKG-CYCLIC-DEPENDENCY",
+      "repo_owner_spec": "SPEC-M3",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 package capability/lockfile diagnostics",
+      "v1_code": "E-PKG-CAP-ESCAPE"
+    },
+    {
+      "repo_code": "E-PKG-DIAMOND-CONFLICT",
+      "repo_owner_spec": "SPEC-M3",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 package capability/lockfile diagnostics",
+      "v1_code": "E-PKG-CAP-ESCAPE"
+    },
+    {
+      "repo_code": "E-RANGE-PORT-OVERFLOW",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-REC-COMPENSATE-NON-IDEMPOTENT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-REC-FORBIDDEN-AUTO-RETRY",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-REC-NESTED-COMPENSATE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-REC-NON-MONOTONIC-DEADLINE",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-REC-RETRY-NON-IDEMPOTENT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-REC-TX-IN-PARALLEL",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-REC-UNBOUNDED-RECURSION",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SCOPE-FIELD-SHADOW",
+      "repo_owner_spec": "SPEC-M3",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SEC-FIREWALL-AUDIT-MISSING",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 CT / Secret<T> IFC diagnostics",
+      "v1_code": "E-SEC-EXPOSE-CPS"
+    },
+    {
+      "repo_code": "E-SEC-SECRET-IN-INTERP",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 CT / Secret<T> IFC diagnostics",
+      "v1_code": "E-SEC-EXPOSE-CPS"
+    },
+    {
+      "repo_code": "E-SEC-SECRET-LEAKAGE",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 CT / Secret<T> IFC diagnostics",
+      "v1_code": "E-SEC-EXPOSE-CPS"
+    },
+    {
+      "repo_code": "E-SEC-TAINT-UNVALIDATED-INGRESS",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 CT / Secret<T> IFC diagnostics",
+      "v1_code": "E-SEC-EXPOSE-CPS"
+    },
+    {
+      "repo_code": "E-SEC-ZONE-C-DEADLINE-EXCEEDED",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 CT / Secret<T> IFC diagnostics",
+      "v1_code": "E-SEC-EXPOSE-CPS"
+    },
+    {
+      "repo_code": "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 CT / Secret<T> IFC diagnostics",
+      "v1_code": "E-SEC-EXPOSE-CPS"
+    },
+    {
+      "repo_code": "E-SEC-ZONE-C-FUEL-EXHAUSTED",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 CT / Secret<T> IFC diagnostics",
+      "v1_code": "E-SEC-EXPOSE-CPS"
+    },
+    {
+      "repo_code": "E-SEC-ZONE-C-PANIC-CONTAINED",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 CT / Secret<T> IFC diagnostics",
+      "v1_code": "E-SEC-EXPOSE-CPS"
+    },
+    {
+      "repo_code": "E-SSOT-LEAN-001",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SSOT-LEAN-002",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SSOT-LINK-001",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SSOT-LLMS-001",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SSOT-LOCK-001",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SSOT-REF-001",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SSOT-REF-002",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SSOT-SPEC-001",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SSOT-SPEC-002",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SYN-BIDI-TROJAN",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-BLOCK-BRACE-ONLY",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-BOM",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-CHAINED-COMPARISON",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-CTOR-REQUIRES-PARENS",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-DUP-FIELD",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-EXPECTED-EXPR",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-EXPECTED-IDENT",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-EXPECTED-ITEM",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-EXPECTED-PATTERN",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-EXPECTED-TYPE",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-FOR-IN",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-FORBIDDEN-BLOCK-COMMENT",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-FORBIDDEN-OPT-CHAIN",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-FORBIDDEN-SEMICOLON",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-INVALID-NAMED-ARG",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-INVALID-UTF8",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-LEGACY-IF",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-SYN-LEGACY-LET",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-SYN-LEGACY-PRINTLN",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-SYN-LEGACY-RETURN",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-SYN-LEGACY-VAR",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-SYN-LEGACY-WHILE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-SYN-LEX-INVALID-ESCAPE",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-LEX-UNEXPECTED-CHAR",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-LEX-UNTERMINATED-COMMENT",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-LEX-UNTERMINATED-STRING",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-MAX-DEPTH",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-MIXED-BLOCK-MODE",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-MULTI-PLACEHOLDER",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-NO-AT-ATTR",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-SYN-NO-SEMICOLON",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-NON-NFC",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-STREAM-SAFE-OVERFLOW",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M2",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-UNEXPECTED-TOKEN",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYN-UNIT-BODY",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 21-word LL(1) parser diagnostics",
+      "v1_code": "E-SYN-CHAIN-ASSIGN"
+    },
+    {
+      "repo_code": "E-SYNC-CONFLICT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SYNC-UPSTREAM-ARGS",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SYNC-UPSTREAM-CONFLICT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-SYNC-UPSTREAM-PATH",
+      "repo_owner_spec": "SPEC-M5",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-TYP-AMBIGUOUS-DOT-VARIANT",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-ARG-ARITY",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-ARG-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-CHECK-ELSE-NOT-NEVER",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-COND-NOT-BOOL",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-GUARD-MUST-BE-NEVER",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-GUARD-NOT-BOOL",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-LET-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-MATCH-ARM-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-MISSING-FIELD",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-MISSING-UNIT",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-NON-EXHAUSTIVE",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-NON-EXHAUSTIVE-MATCH",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-OR-PAT-BINDING-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-POLY-RECURSION",
+      "repo_owner_spec": "",
+      "status": "DIRECT_MATCH",
+      "rationale": "Exact code retained verbatim in Clean Spec v1.0",
+      "v1_code": "E-TYP-POLY-RECURSION"
+    },
+    {
+      "repo_code": "E-TYP-REDUNDANT-ARM",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-RET-MISMATCH",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-SLOT-ASSIGN-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-SLOT-INIT-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-SLOT-NON-NUMERIC",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-SLOT-OP-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-STALE-AFTER-SUSPEND",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-UNKNOWN-IDENT",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-UNKNOWN-METHOD",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-UNSUPPORTED-DECL-FEATURE",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-WHEN-BRANCH-MISMATCH",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-WHEN-MISSING-ELSE",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYP-ZONE-A-FLOAT",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 JPI5 / λ_GUA type diagnostics",
+      "v1_code": "E-TYP-AMBIGUOUS"
+    },
+    {
+      "repo_code": "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-VER-COUNTEREXAMPLE-FOUND",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-INDEX-UNPROVED",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-INVARIANT-BROKEN-AT-CALL",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-LOOP-BOUND-EXCEEDED",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-LOOP-NON-TERMINATING",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-MEASURE-NOT-DECREASING",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-NONLINEAR-UNPROVED",
+      "repo_owner_spec": "SPEC-M4",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-PROOF-LAUNDERING",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-PROOF-TIMEOUT",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-UNBOUNDED-FOR",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VER-WALL2-REJECTED",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 Wall 2 GFC3 verifier diagnostics",
+      "v1_code": "E-VER-LAUNDER"
+    },
+    {
+      "repo_code": "E-VIS-ESCAPE",
+      "repo_owner_spec": "SPEC-M3",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 module visibility diagnostics",
+      "v1_code": "E-VIS-LEAK"
+    },
+    {
+      "repo_code": "E-VM-STD-UNIMPLEMENTED",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-ASYNC",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-ASYNC-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-CALL-CYCLE",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-CERT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-DYN",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-DYN-TRAIT-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-GATE-DENIED",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-GATE-EXEC",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-HASH-COLL",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-INDEX",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-INDEXING-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-INDIRECT-CALL",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-IO",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-LIFETIME",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-W2-LIFETIME-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-W2-MACRO",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-W2-MACRO-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-W2-PANIC",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-PANIC-CALL",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-PANIC-CALL-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-PARSE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-RECURSION",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-STACK-OVERFLOW",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-UNBOUNDED-LOOP",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-UNKNOWN-TYPE-SIZE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-W2-UNSAFE",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-W2-UNSAFE-FORBIDDEN",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired in Clean Spec v1.0 (feature/protocol removed by constitution)"
+    },
+    {
+      "repo_code": "E-ZON-RECURSIVE-ADT-ZONE-A",
+      "repo_owner_spec": "SPEC-M7",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "E-ZONEA-RECURSIVE-ADT",
+      "repo_owner_spec": "",
+      "status": "RETIRED_LEGACY",
+      "rationale": "Retired or superseded by Clean Spec v1.0 98-code canonical diagnostic taxonomy"
+    },
+    {
+      "repo_code": "W-DEAD-CODE",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 warning taxonomy",
+      "v1_code": "W-DECIDE-AMBIGUOUS"
+    },
+    {
+      "repo_code": "W-LIFT-FLOAT-TO-DECIMAL",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 warning taxonomy",
+      "v1_code": "W-DECIDE-AMBIGUOUS"
+    },
+    {
+      "repo_code": "W-MONO-QUOTA-FN",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 warning taxonomy",
+      "v1_code": "W-DECIDE-AMBIGUOUS"
+    },
+    {
+      "repo_code": "W-MONO-QUOTA-TOTAL",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 warning taxonomy",
+      "v1_code": "W-DECIDE-AMBIGUOUS"
+    },
+    {
+      "repo_code": "W-OWN-LAYOUT-WIDENED",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 warning taxonomy",
+      "v1_code": "W-DECIDE-AMBIGUOUS"
+    },
+    {
+      "repo_code": "W-PAT-REDUNDANT",
+      "repo_owner_spec": "",
+      "status": "MAPPED_TO_V1",
+      "rationale": "Consolidated into Clean Spec v1.0 warning taxonomy",
+      "v1_code": "W-DECIDE-AMBIGUOUS"
+    }
+  ]
+}

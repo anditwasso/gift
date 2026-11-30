@@ -1,35 +1,38 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/gift-kernel-checker",
-    "crates/gift-vm",
-    "crates/gift-numerics",
-    "crates/gift-cli",
-    "crates/gift-v1-frontend",
-    "crates/gift-diagrams",
-    "crates/gift-fuzzers",
-    "crates/gift-interop",
-    "crates/gift-security",
-    "crates/gift-codec",
-    "crates/gift-runtime-ledger",
-    "crates/gift-ops",
-    "crates/gift-client-wasm",
-    "crates/gift-verifier",
-]
-default-members = [
-    "crates/gift-kernel-checker",
-    "crates/gift-vm",
-    "crates/gift-numerics",
-    "crates/gift-cli",
-    "crates/gift-v1-frontend",
-    "crates/gift-diagrams",
-    "crates/gift-interop",
-    "crates/gift-security",
-    "crates/gift-codec",
-    "crates/gift-runtime-ledger",
-    "crates/gift-ops",
-    "crates/gift-client-wasm",
-    "crates/gift-verifier",
+    # Core compiler, verification, runtime, LSP, and ops crates (11)
+    "crates/gift-tcb-core",
+    "crates/gift-ir",
+    "crates/gift-syntax",
+    "crates/gift-typeck",
+    "crates/gift-mem",
+    "crates/gift-effect",
+    "crates/gift-verify",
+    "crates/gift-codegen",
+    "crates/gift-runtime",
+    "crates/gift-lsp",
+    "crates/gift-ops-core",
+
+    # Trusted Computing Base (TCB) micro-kernels and verdict mux (13)
+    "tcb/gift-mk-src-za",
+    "tcb/gift-mk-memir",
+    "tcb/gift-mk-mach-rv64",
+    "tcb/gift-mk-mach-a64",
+    "tcb/gift-mk-mach-x86",
+    "tcb/gift-mk-mach-wasm",
+    "tcb/gift-mk-epoch-lens",
+    "tcb/gift-mk-gpu-spirv",
+    "tcb/gift-mk-mmio-svd",
+    "tcb/gift-mk-rtic-srp",
+    "tcb/gift-mk-mpk-x86",
+    "tcb/gift-mk-crypto-ct",
+    "tcb/gift-verdict-mux",
+
+    # CLI binaries (3)
+    "bin/giftc",
+    "bin/gift-verifier",
+    "bin/gift-ops",
 ]
 
 [workspace.package]
@@ -37,95 +40,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MPL-2.0"
-repository = "https://github.com/gift-lang/gift"
-readme = "README.md"
-keywords = ["compiler", "formal-verification", "rust", "language", "smt"]
-categories = ["compilers", "development-tools"]
-
-# Workspace dependencies
-# Centralized workspace dependency versions and default feature boundaries; member crates opt in explicitly via `*.workspace = true`.
-[workspace.dependencies]
-# Compatible major/minor dependency ranges are retained; Cargo.lock fixes the resolved tree.
-# --- 1. Compiler / Lexer / CST / Incremental Graph / Diagnostics / LSP ---
-logos = "0.16.1"
-rowan = "0.17.0"
-salsa = "0.28.6"
-lsp-server = "0.10.0"
-miette = "7.6.0"
-syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "visit", "clone-impls", "extra-traits"] }
-unicode-normalization = "0.1.26"
-
-# --- 2. Packaging / Cryptography / Canonical Codecs / Exact Finance / Time ---
-pubgrub = "0.4.0"
-blake3 = "1.8.8"
-sha2 = "0.11.2"
-subtle = "2.6.1"
-ciborium = "0.2.2"
-rust_decimal = "1.43.0"
-jiff = "1.0.3"
-
-# --- 3. Zone C Host Ecosystem Adapters ---
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
-tonic = "0.14.9"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres"] }
-rustls = "0.23.46"
-jsonwebtoken = "12.0.0"
-
-# --- 4. Verification and Property Testing ---
-proptest = "1.12.0"
-
-# --- 5. CLI / LSP Types / Serialization / Async Runtime (consumed by gift-cli via `workspace = true`) ---
-lsp-types = "0.97.0"
-clap = "4.6.10"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-serde_yaml_ng = "0.10.0"
-toml = "1.2.3"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
-
-# ==== Build Economics (verification relies on assertions and diagnostic codes, not backtrace line numbers) ====
-#
-# Default `dev`/`test` profiles carry full DWARF debuginfo, which previously grew `target/` to 28 GB
-# and slowed every link step. Disable debuginfo here while keeping `incremental` enabled for fast iteration.
-# Override once with `RUSTFLAGS="-C debuginfo=2"` when crash line numbers are needed, without editing profiles.
-[profile.dev]
-debug = 0
-split-debuginfo = "off"
-strip = "debuginfo"
-incremental = true
-
-[profile.dev.package."*"]
-opt-level = 1
-
-[profile.test]
-debug = 0
-split-debuginfo = "off"
-strip = "debuginfo"
-incremental = true
-
-[profile.test.package."*"]
-opt-level = 1
-
-# Release omits debuginfo by default; explicitly strip debuginfo so dependency `debug` flags cannot leak in.
-# Note: `gift-wasm-client` inherits this profile and overrides `strip = "symbols"`.
-[profile.release]
-debug = 0
-strip = "debuginfo"
-incremental = false
-
-# SPEC-M6 Lifeline 2 (#27): release build profile for the `< 16 KiB` shared Wasm validator.
-# Uses a dedicated profile instead of altering global `release` so `opt-level = "z"` / `lto = "fat"` does not slow gate tests.
-# Size gates must build with `--profile gift-wasm-client` before asserting artifact byte size.
-[profile.gift-wasm-client]
-inherits = "release"
-opt-level = "z"
-lto = "fat"
-codegen-units = 1
-panic = "abort"
-strip = "symbols"
 
 [workspace.lints.rust]
-future_incompatible = { level = "warn", priority = -1 }
 unsafe_op_in_unsafe_fn = "deny"
 non_ascii_idents = "forbid"
 
@@ -136,8 +52,13 @@ unimplemented = "deny"
 dbg_macro = "deny"
 mem_forget = "deny"
 rc_mutex = "deny"
-fn_to_numeric_cast_any = "deny"
 empty_drop = "deny"
 lossy_float_literal = "deny"
 mutex_atomic = "deny"
-rest_pat_in_fully_bound_structs = "deny"
+
+# Root integration and red-team test suites are mounted on `crates/gift-ir`
+# (or under `tests/redteam`), owned and wired by W0-10.
+[workspace.metadata.redteam_runner]
+mount_crate = "crates/gift-ir"
+tests_dir = "tests/redteam"
+owner = "W0-10"

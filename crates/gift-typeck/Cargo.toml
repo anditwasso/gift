@@ -1,0 +1,13 @@
+[package]
+name = "gift-typeck"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gift-ir = { path = "../gift-ir" }
+gift-syntax = { path = "../gift-syntax" }
+
+[lints]
+workspace = true

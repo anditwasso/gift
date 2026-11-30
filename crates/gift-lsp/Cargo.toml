@@ -1,0 +1,17 @@
+[package]
+name = "gift-lsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gift-ir = { path = "../gift-ir" }
+gift-syntax = { path = "../gift-syntax" }
+gift-typeck = { path = "../gift-typeck" }
+gift-mem = { path = "../gift-mem" }
+gift-effect = { path = "../gift-effect" }
+gift-verify = { path = "../gift-verify" }
+
+[lints]
+workspace = true
