@@ -10,6 +10,7 @@ pub mod e2e_bridge;
 pub mod gfc3_emit;
 pub mod marco_mus;
 pub mod portfolio;
+pub mod range_cert;
 pub mod smtlib;
 
 /// Reason a verification budget was exhausted.

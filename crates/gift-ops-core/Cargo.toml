@@ -7,8 +7,6 @@ license.workspace = true
 
 [dependencies]
 gift-ir = { path = "../gift-ir" }
-gift-syntax = { path = "../gift-syntax" }
-gift-typeck = { path = "../gift-typeck" }
 
 [lints]
 workspace = true
