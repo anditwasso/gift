@@ -141,9 +141,7 @@ impl SecretArena {
             zeroed_bytes += buf.len();
             zeroize_slice(buf);
         }
-        for used in &mut guard.in_use {
-            *used = false;
-        }
+        guard.in_use.fill(false);
         Ok(zeroed_bytes)
     }
 
@@ -160,9 +158,7 @@ impl SecretArena {
 /// Safe explicit byte zeroization with compiler memory fence.
 #[inline(never)]
 pub fn zeroize_slice(bytes: &mut [u8]) {
-    for b in bytes.iter_mut() {
-        *b = 0;
-    }
+    bytes.fill(0);
     compiler_fence(Ordering::SeqCst);
 }
 

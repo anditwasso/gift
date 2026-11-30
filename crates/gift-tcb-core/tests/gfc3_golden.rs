@@ -1,3 +1,4 @@
+#![allow(clippy::needless_range_loop)]
 // SPDX-License-Identifier: MPL-2.0
 //! Golden byte-level test vectors for `GFC3-v1 Raw` (Clean Spec 07 §3.1).
 //!

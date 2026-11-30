@@ -1,5 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![allow(clippy::manual_is_multiple_of)]
 
 //! Gate 3: RV64IMAC machine-code instruction stream verifier micro-kernel.
 

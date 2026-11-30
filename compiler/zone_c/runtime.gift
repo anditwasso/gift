@@ -1,0 +1,11 @@
+/// Self-hosted Gift compiler module (ZoneC)
+/// Clean Spec v1.0 21-word bootstrap component
+
+type ArenaCoord = {
+  #1 revision: I64
+  #2 status: I64
+}
+
+fn quiesce_zero(s: ArenaCoord) -> ArenaCoord {
+  ArenaCoord { revision: s.revision + 1, status: 0 }
+}

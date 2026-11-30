@@ -1,0 +1,11 @@
+/// Self-hosted Gift compiler module (ZoneB)
+/// Clean Spec v1.0 21-word bootstrap component
+
+type Jpi5State = {
+  #1 revision: I64
+  #2 status: I64
+}
+
+fn unify_types(s: Jpi5State) -> Jpi5State {
+  Jpi5State { revision: s.revision + 1, status: 0 }
+}

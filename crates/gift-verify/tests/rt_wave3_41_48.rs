@@ -841,7 +841,7 @@ fn rt_46_prefix_varint_overlong_rejected() {
     );
 
     // 2. Overlong 2-byte, 3-byte, and 4-byte encodings MUST fail with Overlong.
-    let overlong_2b = ((0x00u16 << 2) | 0b0010).to_le_bytes();
+    let overlong_2b = 0b0010u16.to_le_bytes();
     assert_eq!(
         decode_prefix_varint4(&overlong_2b),
         Err(PrefixVarintError::Overlong)
