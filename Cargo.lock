@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "gift-codegen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-effect",
  "gift-ir",
@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "gift-effect"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-ir",
 ]
@@ -24,7 +24,7 @@ version = "0.1.0"
 
 [[package]]
 name = "gift-lsp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-effect",
  "gift-ir",
@@ -36,98 +36,98 @@ dependencies = [
 
 [[package]]
 name = "gift-mem"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-ir",
 ]
 
 [[package]]
 name = "gift-mk-crypto-ct"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-epoch-lens"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-gpu-spirv"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-mach-a64"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-mach-rv64"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-mach-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-mach-x86"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-memir"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-mmio-svd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-mpk-x86"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-rtic-srp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-mk-src-za"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-ops"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-ir",
  "gift-ops-core",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "gift-ops-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-ir",
  "gift-syntax",
@@ -146,25 +146,25 @@ dependencies = [
 
 [[package]]
 name = "gift-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-ir",
 ]
 
 [[package]]
 name = "gift-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-ir",
 ]
 
 [[package]]
 name = "gift-tcb-core"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "gift-typeck"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-ir",
  "gift-syntax",
@@ -172,14 +172,14 @@ dependencies = [
 
 [[package]]
 name = "gift-verdict-mux"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-tcb-core",
 ]
 
 [[package]]
 name = "gift-verifier"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-mk-crypto-ct",
  "gift-mk-epoch-lens",
@@ -199,14 +199,14 @@ dependencies = [
 
 [[package]]
 name = "gift-verify"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-ir",
 ]
 
 [[package]]
 name = "giftc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gift-codegen",
  "gift-effect",

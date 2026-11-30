@@ -55,7 +55,7 @@ fn parse_hex32(raw: &str) -> Result<[u8; 32], String> {
         return Err(format!("expected 64 hex chars for sha256, got {}", raw.len()));
     }
     let mut out = [0u8; 32];
-    for (i, chunk) in raw.as_bytes().chunks_exact(2).enumerate() {
+    for (i, chunk) in raw.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         let s = std::str::from_utf8(chunk).map_err(|_| "invalid utf-8 in hex".to_owned())?;
         out[i] = u8::from_str_radix(s, 16).map_err(|_| format!("invalid hex byte: {s}"))?;
     }

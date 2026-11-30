@@ -186,6 +186,54 @@ impl X86Encoder {
     }
 }
 
+
+/// Emit a minimal, directly runnable Linux x86-64 ELF64 executable (0-`rustc`).
+/// Contains CET `endbr64` + `mov edi, exit_code` + `mov eax, 60 (SYS_exit)` + `syscall`.
+pub fn emit_linux_x86_64_elf64(exit_code: u8) -> Vec<u8> {
+    const VADDR: u64 = 0x0040_0000;
+    const EHDR_SIZE: u16 = 64;
+    const PHDR_SIZE: u16 = 56;
+    const CODE_OFFSET: u64 = (EHDR_SIZE + PHDR_SIZE) as u64;
+    let code: [u8; 16] = [
+        0xF3, 0x0F, 0x1E, 0xFA, // endbr64
+        0xBF, exit_code, 0x00, 0x00, 0x00, // mov edi, exit_code
+        0xB8, 0x3C, 0x00, 0x00, 0x00, // mov eax, 60 (SYS_exit)
+        0x0F, 0x05, // syscall
+    ];
+    let file_size = CODE_OFFSET + code.len() as u64;
+    let mut elf = Vec::with_capacity(file_size as usize);
+
+    // ELF64 Header (64 bytes)
+    elf.extend_from_slice(&[0x7F, b'E', b'L', b'F', 2, 1, 1, 0]);
+    elf.extend_from_slice(&[0u8; 8]);
+    elf.extend_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+    elf.extend_from_slice(&62u16.to_le_bytes()); // EM_X86_64
+    elf.extend_from_slice(&1u32.to_le_bytes()); // EV_CURRENT
+    elf.extend_from_slice(&(VADDR + CODE_OFFSET).to_le_bytes()); // e_entry
+    elf.extend_from_slice(&(EHDR_SIZE as u64).to_le_bytes()); // e_phoff
+    elf.extend_from_slice(&0u64.to_le_bytes()); // e_shoff
+    elf.extend_from_slice(&0u32.to_le_bytes()); // e_flags
+    elf.extend_from_slice(&EHDR_SIZE.to_le_bytes());
+    elf.extend_from_slice(&PHDR_SIZE.to_le_bytes());
+    elf.extend_from_slice(&1u16.to_le_bytes()); // e_phnum
+    elf.extend_from_slice(&0u16.to_le_bytes()); // e_shentsize
+    elf.extend_from_slice(&0u16.to_le_bytes()); // e_shnum
+    elf.extend_from_slice(&0u16.to_le_bytes()); // e_shstrndx
+
+    // Program Header PT_LOAD (56 bytes)
+    elf.extend_from_slice(&1u32.to_le_bytes()); // PT_LOAD
+    elf.extend_from_slice(&5u32.to_le_bytes()); // PF_R | PF_X
+    elf.extend_from_slice(&0u64.to_le_bytes()); // p_offset
+    elf.extend_from_slice(&VADDR.to_le_bytes()); // p_vaddr
+    elf.extend_from_slice(&VADDR.to_le_bytes()); // p_paddr
+    elf.extend_from_slice(&file_size.to_le_bytes()); // p_filesz
+    elf.extend_from_slice(&file_size.to_le_bytes()); // p_memsz
+    elf.extend_from_slice(&0x1000u64.to_le_bytes()); // p_align
+
+    elf.extend_from_slice(&code);
+    elf
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

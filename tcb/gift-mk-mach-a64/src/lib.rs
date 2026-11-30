@@ -110,7 +110,7 @@ pub fn verify_a64_stream(code: &[u8], policy: A64Policy) -> Result<A64Verdict, A
     if code.is_empty() {
         return Err(A64Reject { offset: 0, raw: 0, reason: A64RejectReason::EmptyCode });
     }
-    if code.len() % 4 != 0 {
+    if !code.len().is_multiple_of(4) {
         return Err(A64Reject {
             offset: code.len(),
             raw: 0,
