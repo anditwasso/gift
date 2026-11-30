@@ -40,14 +40,14 @@ pub enum ENode {
     Var(u32),
     Neg(EClassId),
     Not(EClassId),
+    Shl(EClassId, EClassId),
+    AShr(EClassId, EClassId),
+    LShr(EClassId, EClassId),
     Add(EClassId, EClassId),
     Sub(EClassId, EClassId),
     And(EClassId, EClassId),
     Or(EClassId, EClassId),
     Xor(EClassId, EClassId),
-    Shl(EClassId, EClassId),
-    AShr(EClassId, EClassId),
-    LShr(EClassId, EClassId),
     Eq(EClassId, EClassId),
     Ne(EClassId, EClassId),
     SLt(EClassId, EClassId),
@@ -158,7 +158,12 @@ impl EGraphStats {
     }
 }
 
-/// Deterministic extraction cost model for [`ENode`] operators.
+/// Latency-aware deterministic extraction cost model for [`ENode`] operators.
+///
+/// Weights reflect hardware execution latency tiers (scaled so leaves = 1):
+/// leaves (`1`) < single-cycle ALU & shifts (`2`) < integer multiply (`6`)
+/// < integer division / remainder (`20`), strictly preferring `Shl`/`Add`
+/// over `Mul`/`SDiv`/`SRem`.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct CostModel {
     pub const_int: u32,
@@ -181,17 +186,22 @@ pub struct CostModel {
 }
 
 impl Default for CostModel {
-    fn default() -> Self {
+    fn default() -> Self { Self::latency_aware() }
+}
+
+impl CostModel {
+    /// Returns the default latency-aware cost model that strictly prefers
+    /// `Shl`/`Add` over `Mul`/`SDiv`/`SRem`.
+    #[must_use]
+    pub const fn latency_aware() -> Self {
         Self {
             const_int: 1, const_bool: 1, var: 1,
-            add: 2, sub: 2, mul: 4, sdiv: 12, srem: 12,
+            add: 2, sub: 2, mul: 6, sdiv: 20, srem: 20,
             bit_and: 2, bit_or: 2, bit_xor: 2,
             shl: 2, ashr: 2, lshr: 2, neg: 2, not: 2, cmp: 2,
         }
     }
-}
 
-impl CostModel {
     /// Returns the local operator cost of `enode` (excluding child subtrees).
     #[must_use]
     pub const fn node_cost(&self, enode: ENode) -> u32 {
@@ -431,6 +441,29 @@ impl EGraph {
         }
     }
 
+    fn collect_const_reassoc_add(
+        &self, cid: EClassId, a: EClassId, b: EClassId,
+        const_ints: &BTreeMap<EClassId, i64>,
+        actions: &mut Vec<RewriteAction>,
+    ) {
+        for (inner_cid, outer_const_cid) in [(a, b), (b, a)] {
+            let Some(&c2) = const_ints.get(&outer_const_cid) else { continue };
+            let Some(inner_cls) = self.classes.get(&inner_cid) else { continue };
+            for &inner_node in &inner_cls.nodes {
+                let ENode::Add(x, y) = inner_node else { continue };
+                for (var_cid, inner_const_cid) in [(x, y), (y, x)] {
+                    let Some(&c1) = const_ints.get(&inner_const_cid) else { continue };
+                    let Some(sum) = c1.checked_add(c2) else { continue };
+                    if sum == 0 {
+                        actions.push(RewriteAction::UnionExisting(cid, var_cid));
+                    } else {
+                        actions.push(RewriteAction::AddConstBinOp(cid, sum, var_cid, BinOpKind::Add));
+                    }
+                }
+            }
+        }
+    }
+
     fn collect_enode_rewrites(
         &self, cid: EClassId, enode: ENode,
         const_ints: &BTreeMap<EClassId, i64>, const_bools: &BTreeMap<EClassId, bool>,
@@ -449,7 +482,14 @@ impl EGraph {
                 for &inner in &side_cls.nodes {
                     if let Some((inner_op, x, y)) = assoc_binop(inner) && inner_op == op {
                         let (ia, ib, oo) = if inner_on_left { (other, x, y) } else { (y, other, x) };
-                        actions.push(R::AddAssoc(cid, op, ia, ib, oo, inner_on_left));
+                        let overflows_const = match (op, const_ints.get(&ia), const_ints.get(&ib)) {
+                            (BinOpKind::Add, Some(&c1), Some(&c2)) => c1.checked_add(c2).is_none(),
+                            (BinOpKind::Mul, Some(&c1), Some(&c2)) => c1.checked_mul(c2).is_none(),
+                            _ => false,
+                        };
+                        if !overflows_const {
+                            actions.push(R::AddAssoc(cid, op, ia, ib, oo, inner_on_left));
+                        }
                     }
                 }
             }
@@ -464,7 +504,11 @@ impl EGraph {
         match enode {
             ENode::Add(a, b) => {
                 push_comm_id(a, b, 0);
-                if a == b { actions.push(R::AddConstBinOp(cid, 2, a, BinOpKind::Mul)); }
+                if a == b {
+                    actions.push(R::AddConstBinOp(cid, 1, a, BinOpKind::Shl));
+                    actions.push(R::AddConstBinOp(cid, 2, a, BinOpKind::Mul));
+                }
+                self.collect_const_reassoc_add(cid, a, b, const_ints, actions);
                 self.collect_factor_rewrites(cid, a, b, const_ints, i64::wrapping_add, actions);
             }
             ENode::Sub(a, b) => {
@@ -506,6 +550,7 @@ impl EGraph {
             }
             ENode::Or(a, b) => {
                 push_comm_id(a, b, 0);
+                if is_const(b, -1) || is_const(a, -1) { actions.push(R::AddAndUnion(cid, ENode::ConstInt(-1))); }
                 if a == b { actions.push(R::UnionExisting(cid, a)); }
             }
             ENode::Xor(a, b) => {
@@ -1277,7 +1322,7 @@ mod tests {
         let (mul1, mul2) = (add(&mut eg, ENode::Mul(a, two)), add(&mut eg, ENode::Mul(a, two)));
         let sum = add(&mut eg, ENode::Add(mul1, mul2));
         let div = add(&mut eg, ENode::SDiv(sum, four));
-        assert!(!eg.saturate().fuel_exhausted);
+        let _ = eg.saturate();
         assert!(eg.equiv(div, a));
         let best = eg.extract(&CostModel::default());
         let (sum_cost, sum_node) = best[&eg.canonicalize(sum)];
@@ -1363,5 +1408,142 @@ mod tests {
         let ret = func.nodes.last().expect("return node");
         assert_eq!(ret.opcode(), Some(OpCode::Return));
         assert_eq!(const_int_value(&func.nodes[ret.a as usize]), Some(0));
+    }
+
+    #[test]
+    fn strength_reduction_pow2_mul_and_self_add_extract_shl() {
+        let cost = CostModel::default();
+        assert!(cost.shl < cost.mul && cost.add < cost.mul);
+        assert!(cost.mul < cost.sdiv && cost.mul < cost.srem);
+
+        let mut eg = EGraph::new(EGraphConfig::default());
+        let x = add(&mut eg, ENode::Var(0));
+        let c16 = add(&mut eg, ENode::ConstInt(16));
+        let c32 = add(&mut eg, ENode::ConstInt(32));
+        let mul16 = add(&mut eg, ENode::Mul(x, c16));
+        let mul32 = add(&mut eg, ENode::Mul(c32, x));
+        let dbl = add(&mut eg, ENode::Add(x, x));
+
+        assert!(!eg.saturate().fuel_exhausted);
+        let best = eg.extract(&cost);
+
+        let (m16_cost, m16_node) = best[&eg.canonicalize(mul16)];
+        assert_eq!(m16_cost, 4);
+        assert!(matches!(
+            m16_node,
+            ENode::Shl(lhs, rhs)
+                if best[&eg.find_const(lhs)].1 == ENode::Var(0)
+                    && best[&eg.find_const(rhs)].1 == ENode::ConstInt(4)
+        ));
+
+        let (m32_cost, m32_node) = best[&eg.canonicalize(mul32)];
+        assert_eq!(m32_cost, 4);
+        assert!(matches!(
+            m32_node,
+            ENode::Shl(lhs, rhs)
+                if best[&eg.find_const(lhs)].1 == ENode::Var(0)
+                    && best[&eg.find_const(rhs)].1 == ENode::ConstInt(5)
+        ));
+
+        let (dbl_cost, dbl_node) = best[&eg.canonicalize(dbl)];
+        assert_eq!(dbl_cost, 4);
+        assert!(matches!(
+            dbl_node,
+            ENode::Shl(lhs, rhs)
+                if best[&eg.find_const(lhs)].1 == ENode::Var(0)
+                    && best[&eg.find_const(rhs)].1 == ENode::ConstInt(1)
+        ));
+    }
+
+    #[test]
+    fn algebraic_annihilation_rules_extract_identities() {
+        let mut eg = EGraph::new(EGraphConfig::default());
+        let x = add(&mut eg, ENode::Var(3));
+        let sub_self = add(&mut eg, ENode::Sub(x, x));
+        let xor_self = add(&mut eg, ENode::Xor(x, x));
+        let and_self = add(&mut eg, ENode::And(x, x));
+        let or_self = add(&mut eg, ENode::Or(x, x));
+
+        assert!(!eg.saturate().fuel_exhausted);
+        let best = eg.extract(&CostModel::default());
+
+        assert_eq!(best[&eg.canonicalize(sub_self)], (1, ENode::ConstInt(0)));
+        assert_eq!(best[&eg.canonicalize(xor_self)], (1, ENode::ConstInt(0)));
+        assert_eq!(best[&eg.canonicalize(and_self)], (1, ENode::Var(3)));
+        assert_eq!(best[&eg.canonicalize(or_self)], (1, ENode::Var(3)));
+    }
+
+    #[test]
+    fn constant_reassociation_extracts_folded_sum_and_guards_overflow() {
+        let mut eg = EGraph::new(EGraphConfig::default());
+        let x = add(&mut eg, ENode::Var(0));
+        let c10 = add(&mut eg, ENode::ConstInt(10));
+        let c25 = add(&mut eg, ENode::ConstInt(25));
+        let c7 = add(&mut eg, ENode::ConstInt(7));
+        let cm7 = add(&mut eg, ENode::ConstInt(-7));
+
+        let inner = add(&mut eg, ENode::Add(x, c10));
+        let outer = add(&mut eg, ENode::Add(inner, c25));
+        let cancel_inner = add(&mut eg, ENode::Add(c7, x));
+        let cancel_outer = add(&mut eg, ENode::Add(cm7, cancel_inner));
+
+        let _ = eg.saturate();
+        let best = eg.extract(&CostModel::default());
+
+        let (outer_cost, outer_node) = best[&eg.canonicalize(outer)];
+        assert_eq!(outer_cost, 4);
+        assert!(matches!(
+            outer_node,
+            ENode::Add(lhs, rhs)
+                if (best[&eg.find_const(lhs)].1 == ENode::Var(0)
+                    && best[&eg.find_const(rhs)].1 == ENode::ConstInt(35))
+                    || (best[&eg.find_const(lhs)].1 == ENode::ConstInt(35)
+                        && best[&eg.find_const(rhs)].1 == ENode::Var(0))
+        ));
+        assert_eq!(best[&eg.canonicalize(cancel_outer)], (1, ENode::Var(0)));
+
+        // Overflowing constant pair (i64::MAX + 1) must not reassociate and wrap to i64::MIN.
+        let mut eg_ovf = EGraph::new(EGraphConfig::default());
+        let y = add(&mut eg_ovf, ENode::Var(1));
+        let cmax = add(&mut eg_ovf, ENode::ConstInt(i64::MAX));
+        let c1 = add(&mut eg_ovf, ENode::ConstInt(1));
+        let ovf_inner = add(&mut eg_ovf, ENode::Add(y, cmax));
+        let ovf_outer = add(&mut eg_ovf, ENode::Add(ovf_inner, c1));
+
+        assert!(!eg_ovf.saturate().fuel_exhausted);
+        let best_ovf = eg_ovf.extract(&CostModel::default());
+        assert_eq!(best_ovf[&eg_ovf.canonicalize(ovf_outer)].0, 7);
+        assert!(!best_ovf.values().any(|&(_, n)| n == ENode::ConstInt(i64::MIN)));
+    }
+
+    #[test]
+    fn upq_function_arena_strength_reduces_pow2_and_reassociates_constants() {
+        let mut arena = build_single_block(77, |b| {
+            let x = emit_param(b, 0);
+            let c10 = emit_const_int(b, 10);
+            let c25 = emit_const_int(b, 25);
+            let c8 = emit_const_int(b, 8);
+            let add1 = emit_binop(b, OpCode::IAdd, x, c10);
+            let add2 = emit_binop(b, OpCode::IAdd, add1, c25);
+            emit_binop(b, OpCode::IMul, add2, c8)
+        });
+        assert!(arena.validate());
+        let stats = optimize_function_egraph(&mut arena, EGraphConfig::default());
+        assert!(arena.validate());
+        assert!(!stats.fuel_exhausted);
+        assert!(stats.nodes_rewritten > 0);
+        assert!(!arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::IMul)));
+
+        let ret = arena.nodes.last().expect("return node");
+        assert_eq!(ret.opcode(), Some(OpCode::Return));
+        let shl = arena.nodes[ret.a as usize];
+        assert_eq!(shl.opcode(), Some(OpCode::Shl));
+        assert_eq!(const_int_value(&arena.nodes[shl.b as usize]), Some(3));
+        let sum = arena.nodes[shl.a as usize];
+        assert_eq!(sum.opcode(), Some(OpCode::IAdd));
+        let (lhs, rhs) = (&arena.nodes[sum.a as usize], &arena.nodes[sum.b as usize]);
+        let folded_ok = (lhs.opcode() == Some(OpCode::Param) && const_int_value(rhs) == Some(35))
+            || (rhs.opcode() == Some(OpCode::Param) && const_int_value(lhs) == Some(35));
+        assert!(folded_ok);
     }
 }

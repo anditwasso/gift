@@ -17,8 +17,12 @@
 
 use std::collections::BTreeMap;
 
-use gift_codegen::aarch64::{EM_AARCH64, emit_elf64_aarch64};
-use gift_codegen::elf64::compile_upq_to_linux_elf64;
+use gift_codegen::aarch64::{
+    ELF64_A64_TEXT_FILE_OFFSET, ELF64_A64_TEXT_VADDR, EM_AARCH64, emit_elf64_aarch64,
+};
+use gift_codegen::elf64::{
+    ELF64_TEXT_FILE_OFFSET, ELF64_TEXT_VADDR, compile_upq_to_linux_elf64,
+};
 use gift_codegen::macho64::{
     CPU_TYPE_ARM64, MH_EXECUTE, MH_MAGIC_64, emit_macho64_aarch64, validate_macho64,
 };
@@ -35,8 +39,8 @@ use gift_codegen::regalloc::{ALLOCATABLE_REGS, allocate_registers};
 use gift_codegen::riscv64::{EM_RISCV, emit_elf64_riscv64, validate_elf64_riscv64};
 use gift_codegen::rust_bindgen::{emit_rust_2024_interop, has_balanced_braces};
 use gift_codegen::rust0_masterpiece::{
-    MASTERPIECE_MAX_BPS, audit_rust0_masterpiece, emit_masterpiece_rust0, emit_single_crate_rust0,
-    verify_three_zone_acyclic_deps,
+    MASTERPIECE_MAX_BPS, MASTERPIECE_RULE_COUNT, VerifiedRangeCert, audit_rust0_masterpiece,
+    emit_masterpiece_rust0, emit_single_crate_rust0, verify_three_zone_acyclic_deps,
 };
 use gift_codegen::simd_native::{emit_slp_packs_a64_neon, emit_slp_packs_x86_avx2};
 use gift_codegen::spirv_emit::{
@@ -1166,4 +1170,521 @@ fn test_persisted_cps_and_simd_native_avx2_neon() {
         neon_bytes.len().is_multiple_of(4),
         "AArch64 NEON machine code must be 4-byte instruction-aligned"
     );
+}
+
+// ============================================================================
+// Wave 20 Machine-Code & Rust-0 Quality Regression Gates (02_fib_compute.gift)
+// ============================================================================
+
+/// Builds the optimized `02_fib_compute.gift` module with semantic parameter
+/// names (`add_pair(a, b)`, `fib(n)`) preserved for Rust-0 and multi-target gates.
+fn build_named_fib_compute_module() -> UpqModule {
+    let mut module = build_fib_compute_module();
+    module
+        .fn_param_names
+        .insert(1, vec![String::from("a"), String::from("b")]);
+    module.fn_param_names.insert(2, vec![String::from("n")]);
+    run_full_optimization_and_analysis_pipeline(&mut module);
+    module
+}
+
+fn contains_byte_seq(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Wall 2 x86-64 machine-code micro-kernel checks: CET `endbr64` entry landing
+/// pad and zero forbidden legacy/timing gadgets (`sysenter`, `int 0x80`, `rdtsc`, `rdtscp`).
+fn verify_wall2_x86_64_text(text: &[u8]) {
+    const ENDBR64: [u8; 4] = [0xF3, 0x0F, 0x1E, 0xFA];
+    assert!(
+        text.len() >= ENDBR64.len() && text[..4] == ENDBR64,
+        "x86-64 .text must start with CET endbr64 (F3 0F 1E FA)"
+    );
+    assert!(
+        !contains_byte_seq(text, &[0x0F, 0x34]),
+        "x86-64 .text must not contain sysenter (0F 34)"
+    );
+    assert!(
+        !contains_byte_seq(text, &[0xCD, 0x80]),
+        "x86-64 .text must not contain int 0x80 (CD 80)"
+    );
+    assert!(
+        !contains_byte_seq(text, &[0x0F, 0x31]),
+        "x86-64 .text must not contain rdtsc (0F 31)"
+    );
+    assert!(
+        !contains_byte_seq(text, &[0x0F, 0x01, 0xF9]),
+        "x86-64 .text must not contain rdtscp (0F 01 F9)"
+    );
+}
+
+/// Wall 2 AArch64 ELF64 + instruction-stream micro-kernel checks (mirroring `gift-mk-mach-a64`).
+fn verify_wall2_aarch64_elf64(elf: &[u8]) {
+    const EXC_MASK: u32 = 0xFFE0_001F;
+    const EXC_SVC: u32 = 0xD400_0001;
+    const EXC_HVC: u32 = 0xD400_0002;
+    const EXC_SMC: u32 = 0xD400_0003;
+    const EXC_BRK: u32 = 0xD420_0000;
+    const EXC_HLT: u32 = 0xD440_0000;
+
+    let text_off = usize::try_from(ELF64_A64_TEXT_FILE_OFFSET).expect("text offset fits usize");
+    assert!(elf.len() > text_off, "AArch64 ELF64 must contain non-empty .text");
+    assert_eq!(&elf[0..4], b"\x7fELF", "AArch64 ELF64 magic");
+    assert_eq!((elf[4], elf[5]), (2, 1), "AArch64 ELFCLASS64 + ELFDATA2LSB");
+    assert_eq!(u16::from_le_bytes([elf[16], elf[17]]), 2, "AArch64 ET_EXEC");
+    assert_eq!(
+        u16::from_le_bytes([elf[18], elf[19]]),
+        EM_AARCH64,
+        "AArch64 EM_AARCH64"
+    );
+    let e_entry = u64::from_le_bytes(elf[24..32].try_into().expect("8B e_entry"));
+    assert_eq!(
+        e_entry, ELF64_A64_TEXT_VADDR,
+        "AArch64 e_entry must point to .text start"
+    );
+    // PT_LOAD (RX = 5) and PT_GNU_STACK (RW = 6, non-executable stack).
+    assert_eq!(
+        u32::from_le_bytes(elf[68..72].try_into().expect("4B p_flags")),
+        5,
+        "AArch64 PT_LOAD must be PF_R|PF_X"
+    );
+    assert_eq!(
+        u32::from_le_bytes(elf[120..124].try_into().expect("4B PT_GNU_STACK")),
+        0x6474_E551,
+        "AArch64 must emit PT_GNU_STACK"
+    );
+    assert_eq!(
+        u32::from_le_bytes(elf[124..128].try_into().expect("4B stack flags")),
+        6,
+        "AArch64 PT_GNU_STACK must be non-executable PF_R|PF_W"
+    );
+
+    let text = &elf[text_off..];
+    assert!(
+        text.len().is_multiple_of(4),
+        "AArch64 .text must be 4-byte instruction-aligned"
+    );
+    let (chunks, rem) = text.as_chunks::<4>();
+    assert!(rem.is_empty(), "AArch64 .text must have no trailing partial word");
+
+    let mut svc_count = 0usize;
+    let mut brk_count = 0usize;
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let word = u32::from_le_bytes(*chunk);
+        assert_ne!(word, 0, "AArch64 illegal zero UDF word at insn {idx}");
+        let masked = word & EXC_MASK;
+        assert_ne!(masked, EXC_HVC, "AArch64 forbidden HVC trap at insn {idx}");
+        assert_ne!(masked, EXC_SMC, "AArch64 forbidden SMC trap at insn {idx}");
+        assert_ne!(masked, EXC_HLT, "AArch64 forbidden HLT trap at insn {idx}");
+        if masked == EXC_SVC {
+            svc_count += 1;
+        } else if masked == EXC_BRK {
+            brk_count += 1;
+        }
+    }
+    assert!(
+        svc_count <= 2,
+        "AArch64 SVC count ({svc_count}) must be bounded to Linux _start/print stubs"
+    );
+    assert!(
+        brk_count <= 2,
+        "AArch64 BRK count ({brk_count}) must be bounded to _start/__gift_trap stubs"
+    );
+}
+
+const fn decode_rv64_b_imm(insn: u32) -> i64 {
+    let imm12 = (insn >> 31) & 1;
+    let imm11 = (insn >> 7) & 1;
+    let imm10_5 = (insn >> 25) & 0x3F;
+    let imm4_1 = (insn >> 8) & 0xF;
+    let raw = (imm12 << 12) | (imm11 << 11) | (imm10_5 << 5) | (imm4_1 << 1);
+    ((raw.cast_signed() << 19) >> 19) as i64
+}
+
+const fn decode_rv64_j_imm(insn: u32) -> i64 {
+    let imm20 = (insn >> 31) & 1;
+    let imm19_12 = (insn >> 12) & 0xFF;
+    let imm11 = (insn >> 20) & 1;
+    let imm10_1 = (insn >> 21) & 0x3FF;
+    let raw = (imm20 << 20) | (imm19_12 << 12) | (imm11 << 11) | (imm10_1 << 1);
+    ((raw.cast_signed() << 11) >> 11) as i64
+}
+
+/// Wall 2 RV64IM ELF64 + instruction-stream micro-kernel checks (mirroring `gift-mk-mach-rv64`).
+fn verify_wall2_rv64_elf64(elf: &[u8]) {
+    const OPCODE_BRANCH: u32 = 0x63;
+    const OPCODE_JAL: u32 = 0x6F;
+    const OPCODE_SYSTEM: u32 = 0x73;
+    const INSN_ECALL: u32 = 0x0000_0073;
+    const INSN_EBREAK: u32 = 0x0010_0073;
+
+    let info = validate_elf64_riscv64(elf)
+        .unwrap_or_else(|e| panic!("RV64 ELF64 structural validation failed: {e:?}"));
+    assert_eq!(info.e_machine, EM_RISCV, "RV64 e_machine must be EM_RISCV");
+    let text_off = usize::try_from(info.text_file_offset).expect("RV64 text_file_offset fits usize");
+    let text_len = usize::try_from(info.text_size).expect("RV64 text_size fits usize");
+    assert!(text_len > 0 && text_len.is_multiple_of(4), "RV64 .text must be non-empty and 4-byte aligned");
+
+    let text = &elf[text_off..text_off + text_len];
+    let (chunks, rem) = text.as_chunks::<4>();
+    assert!(rem.is_empty(), "RV64 .text must have no trailing partial word");
+
+    let mut ecall_count = 0usize;
+    let mut ebreak_count = 0usize;
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let pc = idx * 4;
+        let word = u32::from_le_bytes(*chunk);
+        assert_ne!(word, u32::MAX, "RV64 illegal all-ones word at pc {pc:#x}");
+        assert_eq!(word & 0b11, 0b11, "RV64 word must use 32-bit encoding at pc {pc:#x}");
+        assert_ne!(word & 0x1F, 0x1F, "RV64 illegal >32-bit encoding at pc {pc:#x}");
+
+        let opcode = word & 0x7F;
+        if opcode == OPCODE_SYSTEM {
+            if word == INSN_ECALL {
+                ecall_count += 1;
+            } else if word == INSN_EBREAK {
+                ebreak_count += 1;
+            } else {
+                panic!("RV64 forbidden privileged SYSTEM op {word:#010x} at pc {pc:#x}");
+            }
+        } else if opcode == OPCODE_BRANCH || opcode == OPCODE_JAL {
+            let rel = if opcode == OPCODE_BRANCH {
+                decode_rv64_b_imm(word)
+            } else {
+                decode_rv64_j_imm(word)
+            };
+            let pc_i64 = i64::try_from(pc).expect("pc fits i64");
+            let target = pc_i64.checked_add(rel).expect("RV64 branch target overflow");
+            let target_usize = usize::try_from(target).unwrap_or_else(|_| {
+                panic!("RV64 branch target {target} underflows .text at pc {pc:#x}")
+            });
+            assert!(
+                target_usize < text_len && target_usize.is_multiple_of(4),
+                "RV64 branch target {target_usize:#x} out of bounds or misaligned at pc {pc:#x}"
+            );
+        }
+    }
+    assert!(
+        ecall_count <= 2,
+        "RV64 ecall count ({ecall_count}) must be bounded to Linux _start/print stubs"
+    );
+    assert!(
+        ebreak_count <= 2,
+        "RV64 ebreak count ({ebreak_count}) must be bounded to _start/__gift_trap stubs"
+    );
+}
+
+fn read_uleb128_u32(bytes: &[u8], pos: &mut usize) -> u32 {
+    let mut result = 0u32;
+    let mut shift = 0u32;
+    loop {
+        let byte = *bytes
+            .get(*pos)
+            .expect("Wasm ULEB128 must not truncate before terminator");
+        *pos += 1;
+        let low = u32::from(byte & 0x7F);
+        assert!(shift < 35, "Wasm ULEB128 overflow");
+        if shift == 28 {
+            assert!(low <= 0x0F, "Wasm ULEB128 exceeds u32::MAX");
+        }
+        result |= low << shift;
+        if (byte & 0x80) == 0 {
+            return result;
+        }
+        shift += 7;
+    }
+}
+
+/// Wall 2 Wasm-Det 1.0 binary validator micro-kernel checks (mirroring `gift-mk-mach-wasm`).
+fn verify_wall2_wasm32_det(wasm: &[u8]) {
+    const DEFAULT_MAX_PAGES: u32 = 256;
+
+    let info = validate_wasm_binary(wasm)
+        .unwrap_or_else(|e| panic!("Wasm32 structural validation failed: {e:?}"));
+    assert_eq!(&wasm[0..4], &WASM_MAGIC, "Wasm32 magic header");
+    assert_eq!(info.version, WASM_VERSION, "Wasm32 version 1");
+    assert!(info.within_client_budget, "Wasm32 within client budget");
+    assert!(
+        info.exports.iter().any(|e| e == "main"),
+        "Wasm32 must export `main`"
+    );
+
+    let mut pos = 8usize;
+    let mut last_rank = 0u8;
+    let mut code_bodies = 0usize;
+    while pos < wasm.len() {
+        let sec_id = wasm[pos];
+        pos += 1;
+        let rank = match sec_id {
+            0..=9 => sec_id,
+            12 => 10,
+            10 => 11,
+            11 => 12,
+            other => panic!("Wasm32 unknown section ID {other}"),
+        };
+        if rank != 0 {
+            assert!(
+                rank > last_rank,
+                "Wasm32 section ID {sec_id} out of ascending order"
+            );
+            last_rank = rank;
+        }
+        let sec_len = usize::try_from(read_uleb128_u32(wasm, &mut pos)).expect("sec_len fits usize");
+        let sec_end = pos.checked_add(sec_len).expect("Wasm32 section length overflow");
+        assert!(sec_end <= wasm.len(), "Wasm32 truncated section {sec_id}");
+
+        let payload = &wasm[pos..sec_end];
+        if sec_id == 5 {
+            // Memory section: enforce deterministic non-shared bounded linear memory.
+            let mut mpos = 0usize;
+            let count = read_uleb128_u32(payload, &mut mpos);
+            for _ in 0..count {
+                let flags = payload[mpos];
+                mpos += 1;
+                assert_eq!(flags & 0x02, 0, "Wasm-Det forbids shared memory");
+                let min_pages = read_uleb128_u32(payload, &mut mpos);
+                assert!(
+                    min_pages <= DEFAULT_MAX_PAGES,
+                    "Wasm-Det min memory pages ({min_pages}) exceed {DEFAULT_MAX_PAGES}"
+                );
+                if (flags & 0x01) != 0 {
+                    let max_pages = read_uleb128_u32(payload, &mut mpos);
+                    assert!(
+                        max_pages <= DEFAULT_MAX_PAGES,
+                        "Wasm-Det max memory pages ({max_pages}) exceed {DEFAULT_MAX_PAGES}"
+                    );
+                }
+            }
+        } else if sec_id == 10 {
+            // Code section: verify every body is well-framed and free of atomic 0xFE prefix.
+            let mut cpos = 0usize;
+            let count = read_uleb128_u32(payload, &mut cpos);
+            for _ in 0..count {
+                let body_len =
+                    usize::try_from(read_uleb128_u32(payload, &mut cpos)).expect("body_len fits usize");
+                let body_end = cpos.checked_add(body_len).expect("Wasm32 body length overflow");
+                assert!(body_end <= payload.len(), "Wasm32 truncated code body");
+                let body = &payload[cpos..body_end];
+                assert!(
+                    !body.contains(&0xFE),
+                    "Wasm-Det forbids atomic prefix opcode 0xFE"
+                );
+                code_bodies += 1;
+                cpos = body_end;
+            }
+        }
+        pos = sec_end;
+    }
+    assert!(code_bodies >= 1, "Wasm32 module must contain at least one code body");
+}
+
+#[test]
+fn test_fib_compute_x86_64_elf64_size_and_native_upqvm_parity() {
+    let fib_mod = build_named_fib_compute_module();
+    let expected_val = eval_upq_module(&fib_mod);
+    assert_eq!(expected_val, 42, "02_fib_compute UpqVm oracle must return 42");
+
+    let elf_x64 = compile_upq_to_linux_elf64(&fib_mod)
+        .expect("02_fib_compute Linux x86-64 ELF64 compilation must succeed");
+    assert!(
+        elf_x64.len() <= 4_513,
+        "02_fib_compute x86-64 ELF64 binary size ({} B) exceeded 4,513 B regression gate",
+        elf_x64.len()
+    );
+
+    let text_off = usize::try_from(ELF64_TEXT_FILE_OFFSET).expect("ELF64 text offset fits usize");
+    assert!(
+        elf_x64.len() > text_off,
+        "02_fib_compute x86-64 ELF64 must contain executable .text"
+    );
+    let text = &elf_x64[text_off..];
+    assert!(
+        text.len() <= 417,
+        "02_fib_compute x86-64 .text size ({} B) exceeded tight 417 B budget",
+        text.len()
+    );
+
+    let e_entry = u64::from_le_bytes(elf_x64[24..32].try_into().expect("8B e_entry"));
+    assert_eq!(
+        e_entry, ELF64_TEXT_VADDR,
+        "x86-64 ELF64 e_entry must point to .text start"
+    );
+    verify_wall2_x86_64_text(text);
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+
+        let tmp_path = std::env::temp_dir().join(format!(
+            "gift_god_tier_fib_parity_{}.elf",
+            std::process::id()
+        ));
+        std::fs::write(&tmp_path, &elf_x64).expect("write temporary x86-64 ELF64 binary");
+        let mut perms = std::fs::metadata(&tmp_path)
+            .expect("stat temporary x86-64 ELF64 binary")
+            .permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&tmp_path, perms).expect("chmod +x temporary x86-64 ELF64 binary");
+
+        let exec_res = Command::new(&tmp_path).output();
+        let _ = std::fs::remove_file(&tmp_path);
+
+        if let Ok(output) = exec_res {
+            let native_exit = output
+                .status
+                .code()
+                .expect("native x86-64 ELF64 must exit normally without signal");
+            assert_eq!(
+                i64::from(native_exit),
+                expected_val,
+                "native Linux x86-64 ELF64 exit status must match UpqVm bit-for-bit"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_fib_compute_aarch64_rv64_wasm32_compact_and_wall2_microkernels() {
+    let fib_mod = build_named_fib_compute_module();
+
+    // 1. AArch64 ELF64 compactness + Wall 2 micro-kernel
+    let elf_a64 = emit_elf64_aarch64(&fib_mod)
+        .unwrap_or_else(|e| panic!("02_fib_compute AArch64 ELF64 failed: {e:?}"));
+    assert!(
+        elf_a64.len() <= 6_144,
+        "02_fib_compute AArch64 ELF64 binary ({} B) exceeded 6 KiB compactness gate",
+        elf_a64.len()
+    );
+    verify_wall2_aarch64_elf64(&elf_a64);
+
+    // 2. RV64 ELF64 compactness + Wall 2 micro-kernel
+    let elf_rv64 = emit_elf64_riscv64(&fib_mod)
+        .unwrap_or_else(|e| panic!("02_fib_compute RV64 ELF64 failed: {e:?}"));
+    assert!(
+        elf_rv64.len() <= 6_144,
+        "02_fib_compute RV64 ELF64 binary ({} B) exceeded 6 KiB compactness gate",
+        elf_rv64.len()
+    );
+    verify_wall2_rv64_elf64(&elf_rv64);
+
+    // 3. Wasm32 1.0 compactness (<= 252 bytes) + Wall 2 micro-kernel
+    let wasm = compile_module_wasm32(&fib_mod)
+        .unwrap_or_else(|e| panic!("02_fib_compute Wasm32 failed: {e:?}"));
+    assert!(
+        wasm.len() <= 252,
+        "02_fib_compute Wasm32 1.0 binary ({} B) exceeded 252 B regression gate",
+        wasm.len()
+    );
+    verify_wall2_wasm32_det(&wasm);
+}
+
+#[test]
+fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate() {
+    let fib_mod = build_named_fib_compute_module();
+    let fib_arena = fib_mod
+        .find_fn_by_name("fib")
+        .expect("02_fib_compute module must retain recursive `fib` arena");
+
+    // Attach Wall 2 VerifiedRange certificates to live arithmetic nodes in `fib`.
+    let certs: Vec<VerifiedRangeCert> = fib_arena
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| {
+            (node.flags & NodeFlags::IS_DEAD_OR_ERASED) == 0
+                && matches!(node.opcode(), Some(OpCode::IAdd | OpCode::ISub))
+        })
+        .map(|(idx, _)| VerifiedRangeCert {
+            node_id: u32::try_from(idx).expect("node index fits u32"),
+            min: 0,
+            max: 1_000_000,
+            proof_cert_id: String::from("wall2_fib_range_ok"),
+        })
+        .collect();
+    assert!(
+        !certs.is_empty(),
+        "02_fib_compute `fib` arena must expose live arithmetic nodes for VerifiedRange erasure"
+    );
+
+    let workspace = emit_masterpiece_rust0(&fib_mod, &certs);
+    assert!(
+        verify_three_zone_acyclic_deps(&workspace),
+        "02_fib_compute 3-Zone Rust-0 workspace must remain strictly acyclic"
+    );
+
+    let core_lib = workspace
+        .files
+        .get("core_domain/src/lib.rs")
+        .expect("3-Zone Rust-0 workspace must emit core_domain/src/lib.rs");
+
+    // 1. Semantic signature preservation (`pub fn fib(n: i64)`, not fallback `p0`).
+    assert!(
+        core_lib.contains("pub fn fib(n: i64) -> Result<i64, DomainError>"),
+        "core_domain/src/lib.rs must preserve semantic `pub fn fib(n: i64)` signature"
+    );
+    assert!(
+        !core_lib.contains("pub fn fib(p0: i64)"),
+        "core_domain/src/lib.rs must not regress to generic `p0` parameter name"
+    );
+
+    // 2. Wall 2 VerifiedRange proof erasure comments + branchless wrapping arithmetic.
+    assert!(
+        core_lib.contains("/* proof_cert: wall2_fib_range_ok */"),
+        "core_domain/src/lib.rs must emit VerifiedRange proof erasure comments"
+    );
+    assert!(
+        core_lib.contains(".wrapping_sub(") || core_lib.contains(".wrapping_add("),
+        "core_domain/src/lib.rs must erase proven overflow checks into wrapping arithmetic"
+    );
+
+    // 3. 10,000 bps R01-R16 Masterpiece audit.
+    let report = audit_rust0_masterpiece(core_lib);
+    assert_eq!(
+        report.score_bps, MASTERPIECE_MAX_BPS,
+        "core_domain/src/lib.rs R01-R16 audit violations: {:?}",
+        report.violations
+    );
+    assert_eq!(
+        report.rules_passed, MASTERPIECE_RULE_COUNT,
+        "core_domain/src/lib.rs must pass all 16 R01-R16 rules"
+    );
+    assert_eq!(
+        report.total_rules, MASTERPIECE_RULE_COUNT,
+        "R01-R16 auditor must evaluate all 16 rules"
+    );
+    assert!(report.is_masterpiece(), "core_domain/src/lib.rs must be 10,000 bps masterpiece");
+
+    // 4. Zero unnecessary dead boilerplate (DCE, structured CFG, no_std hygiene).
+    assert!(core_lib.contains("#![no_std]"), "core_domain/src/lib.rs must be #![no_std]");
+    assert!(
+        core_lib.contains("#![forbid(unsafe_code)]"),
+        "core_domain/src/lib.rs must forbid unsafe_code"
+    );
+    assert!(
+        (core_lib.contains("if n <= 1 {") || core_lib.contains("if n <= 1i64")),
+        "core_domain/src/lib.rs must emit structured `if n <= 1i64` control flow for `fib`"
+    );
+    for forbidden in [
+        "77i64",
+        "99i64",
+        "match __pc",
+        "__prev_bb",
+        "use std::",
+        "#[allow(",
+        "#![allow(",
+        "todo!(",
+        "unimplemented!(",
+        "panic!(",
+        "unreachable!(",
+        ".unwrap(",
+        ".expect(",
+        "HashMap",
+        "HashSet",
+    ] {
+        assert!(
+            !core_lib.contains(forbidden),
+            "core_domain/src/lib.rs must not contain dead or forbidden boilerplate `{forbidden}`"
+        );
+    }
 }

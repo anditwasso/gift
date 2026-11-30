@@ -2,14 +2,17 @@
 //! Maximal-Munch DAG Instruction Selector (`LEA` / Shift-Add / `MADD` fusion)
 //! and Critical-Path Latency-Aware List Scheduler for `GPQ-SSA` (`UpqFunctionArena`).
 //!
-//! Two deterministic, zero-`unsafe` backend passes operating per basic block:
-//! 1. [`select_instructions`]: Bottom-up Maximal-Munch pattern fusion (`LeaScaled`
+//! Deterministic, zero-`unsafe` backend passes operating per basic block:
+//! 1. [`detect_fusion_patterns`]: Deterministic two-node fusion recognition
+//!    (`CompareBranch`, `LeaAddImm`, `ShiftAdd`, `MulAdd`) for backend lowering.
+//! 2. [`select_instructions`]: Bottom-up Maximal-Munch pattern fusion (`LeaScaled`
 //!    for `IMul(x, 2|4|8)` or `Shl(x, 1|2|3)` folded into `IAdd`, then `Madd` for
 //!    `IMul(a, b)` folded into `IAdd`) plus 1-to-1 lowering for remaining ops.
-//! 2. [`schedule_block_list`]: Builds the intra-block RAW/WAR/WAW + memory +
-//!    control-pinning DAG, computes bottom-up critical-path heights, schedules
-//!    ready instructions by maximum `(height, -orig_idx)`, and verifies soundness
-//!    via [`verify_schedule_soundness`].
+//! 3. [`schedule_block_list`] / [`schedule_block_list_for_target`]: Builds the
+//!    intra-block RAW/WAR/WAW + memory + control-pinning DAG, computes bottom-up
+//!    critical-path heights (with optional `x86_64` / `aarch64` / `riscv64`
+//!    target latency tuning), schedules ready instructions by maximum
+//!    `(height, -orig_idx)`, and verifies soundness via [`verify_schedule_soundness`].
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
@@ -83,6 +86,93 @@ pub const fn op_latency(op: &MachineOp) -> u32 {
     }
 }
 
+/// Target microarchitecture latency profile for critical-path scheduling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TargetProfile {
+    /// `x86_64` (modern OoO: 1c `LEA`, 3c `IMUL`, 4c `Madd` decomposition, 4c L1 load, 14c `IDIV`).
+    X86_64,
+    /// `aarch64` (modern OoO: 1c shifted-add, 3c `MUL`/`MADD`, 2c `FADD`, 4c L1 load, 10c `SDIV`).
+    AArch64,
+    /// `riscv64` (`RV64GC+Zba`: 1c `SH1/2/3ADD`, 4c `MUL`, 5c `Madd`, 5c load/FP, 20c `DIV`).
+    RiscV64,
+}
+
+impl TargetProfile {
+    /// Resolves a canonical architecture identifier (`"x86_64"`, `"aarch64"`, `"riscv64"`).
+    #[must_use]
+    pub fn from_arch_name(arch: &str) -> Option<Self> {
+        match arch {
+            "x86_64" | "amd64" => Some(Self::X86_64),
+            "aarch64" | "arm64" => Some(Self::AArch64),
+            "riscv64" | "rv64" => Some(Self::RiscV64),
+            _ => None,
+        }
+    }
+}
+
+/// Target-specific hardware execution latency table (in cycles) for
+/// `x86_64`, `aarch64`, and `riscv64`.
+#[must_use]
+pub const fn op_latency_for_target(op: &MachineOp, target: TargetProfile) -> u32 {
+    use MachineOp as M;
+    match target {
+        TargetProfile::X86_64 => match op {
+            M::Mul { .. } | M::FAdd { .. } | M::FSub { .. } => 3,
+            M::Madd { .. }
+            | M::Load { .. }
+            | M::FMul { .. }
+            | M::Fence
+            | M::Generic { op: OpCode::VecLoad | OpCode::SliceGet, .. } => 4,
+            M::Call { .. } => 5,
+            M::Div { .. }
+            | M::Rem { .. }
+            | M::FDiv { .. }
+            | M::Generic { op: OpCode::FRem, .. } => 14,
+            _ => 1,
+        },
+        TargetProfile::AArch64 => match op {
+            M::FAdd { .. } | M::FSub { .. } => 2,
+            M::Mul { .. } | M::Madd { .. } | M::FMul { .. } => 3,
+            M::Load { .. }
+            | M::Call { .. }
+            | M::Generic { op: OpCode::VecLoad | OpCode::SliceGet, .. } => 4,
+            M::Fence => 5,
+            M::Div { .. }
+            | M::Rem { .. }
+            | M::FDiv { .. }
+            | M::Generic { op: OpCode::FRem, .. } => 10,
+            _ => 1,
+        },
+        TargetProfile::RiscV64 => match op {
+            M::Mul { .. } => 4,
+            M::Madd { .. }
+            | M::Load { .. }
+            | M::FAdd { .. }
+            | M::FSub { .. }
+            | M::FMul { .. }
+            | M::Call { .. }
+            | M::Generic { op: OpCode::VecLoad | OpCode::SliceGet, .. } => 5,
+            M::Fence => 6,
+            M::Div { .. } | M::Rem { .. } => 20,
+            M::FDiv { .. } | M::Generic { op: OpCode::FRem, .. } => 22,
+            _ => 1,
+        },
+    }
+}
+
+/// Recognized two-node target fusion patterns in `GPQ-SSA` (`UpqFunctionArena`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FusionPattern {
+    /// Macro-op fusion of `ICmp` feeding `Branch` (`CMP+JCC`, `CMP+B.cc`, or RV64 `Bcc`).
+    CompareBranch,
+    /// Immediate displacement folding (`IAdd`/`ISub` with a `ConstInt` operand).
+    LeaAddImm,
+    /// Scaled shift-add fusion (`Shl` with constant shift feeding `IAdd`).
+    ShiftAdd,
+    /// Multiply-accumulate fusion (`IMul` feeding `IAdd`).
+    MulAdd,
+}
+
 /// A selected machine instruction emitted for a basic block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineInst {
@@ -101,6 +191,18 @@ impl MachineInst {
     #[must_use]
     pub const fn new(origin: NodeId, dst: Option<NodeId>, op: MachineOp) -> Self {
         let latency = op_latency(&op);
+        Self { origin, dst, op, latency }
+    }
+
+    /// Constructs a [`MachineInst`] with latency populated from [`op_latency_for_target`].
+    #[must_use]
+    pub const fn new_for_target(
+        origin: NodeId,
+        dst: Option<NodeId>,
+        op: MachineOp,
+        target: TargetProfile,
+    ) -> Self {
+        let latency = op_latency_for_target(&op, target);
         Self { origin, dst, op, latency }
     }
 
@@ -231,6 +333,125 @@ pub struct IselPlan {
     pub madd_fusions: usize,
     /// Total number of machine instructions emitted across all blocks.
     pub total_insts: usize,
+}
+
+/// Recognizes two-node target fusion patterns across `arena` in deterministic
+/// block-and-node order.
+///
+/// Returned tuples are `(producer, consumer, pattern)`:
+/// - `(icmp, branch, FusionPattern::CompareBranch)` for single-use in-block `ICmp -> Branch`
+/// - `(shl, add, FusionPattern::ShiftAdd)` for single-use in-block `Shl(x, const) -> IAdd`
+/// - `(mul, add, FusionPattern::MulAdd)` for single-use in-block `IMul -> IAdd`
+/// - `(const_int, arith, FusionPattern::LeaAddImm)` for `IAdd`/`ISub` with a `ConstInt` operand
+#[must_use]
+pub fn detect_fusion_patterns(arena: &UpqFunctionArena) -> Vec<(NodeId, NodeId, FusionPattern)> {
+    let num_nodes = arena.nodes.len();
+    if num_nodes == 0 {
+        return Vec::new();
+    }
+
+    let use_counts = compute_global_use_counts(arena);
+    let mut out = Vec::new();
+    let mut scan_block = |start: usize, end: usize| {
+        detect_block_fusions(arena, start, end, &use_counts, &mut out);
+    };
+
+    if arena.block_spans.is_empty() {
+        scan_block(0, num_nodes);
+        return out;
+    }
+    for span in &arena.block_spans {
+        let start = span.node_start as usize;
+        if let Some(end) = start.checked_add(span.node_len as usize)
+            && end <= num_nodes
+        {
+            scan_block(start, end);
+        }
+    }
+    out
+}
+
+fn is_live_in_block_single_use(
+    arena: &UpqFunctionArena,
+    id: NodeId,
+    block_start: usize,
+    block_end: usize,
+    use_counts: &[u32],
+    expected_op: OpCode,
+) -> bool {
+    if id.is_none() {
+        return false;
+    }
+    let idx = id.index();
+    if !(block_start..block_end).contains(&idx)
+        || use_counts.get(idx).copied().unwrap_or(0) != 1
+    {
+        return false;
+    }
+    let Some(node) = arena.nodes.get(idx) else {
+        return false;
+    };
+    (node.flags & NodeFlags::IS_DEAD_OR_ERASED) == 0 && node.opcode() == Some(expected_op)
+}
+
+fn is_live_const_int(arena: &UpqFunctionArena, id: NodeId) -> bool {
+    let Some(node) = arena.node(id) else {
+        return false;
+    };
+    (node.flags & NodeFlags::IS_DEAD_OR_ERASED) == 0 && const_int_value(node).is_some()
+}
+
+fn detect_block_fusions(
+    arena: &UpqFunctionArena,
+    start: usize,
+    end: usize,
+    use_counts: &[u32],
+    out: &mut Vec<(NodeId, NodeId, FusionPattern)>,
+) {
+    for idx in start..end {
+        let node = &arena.nodes[idx];
+        if (node.flags & NodeFlags::IS_DEAD_OR_ERASED) != 0 {
+            continue;
+        }
+        let (Some(op), Ok(raw_id)) = (node.opcode(), u32::try_from(idx)) else {
+            continue;
+        };
+        let consumer = NodeId(raw_id);
+        match op {
+            OpCode::Branch => {
+                let cond = NodeId(node.a);
+                if is_live_in_block_single_use(arena, cond, start, end, use_counts, OpCode::ICmp) {
+                    out.push((cond, consumer, FusionPattern::CompareBranch));
+                }
+            }
+            OpCode::IAdd => {
+                let (lhs, rhs) = (NodeId(node.a), NodeId(node.b));
+                if let Some(shl_id) = [lhs, rhs].into_iter().find(|&cand| {
+                    is_live_in_block_single_use(arena, cand, start, end, use_counts, OpCode::Shl)
+                        && arena
+                            .node(cand)
+                            .is_some_and(|shl| is_live_const_int(arena, NodeId(shl.b)))
+                }) {
+                    out.push((shl_id, consumer, FusionPattern::ShiftAdd));
+                } else if let Some(mul_id) = [lhs, rhs].into_iter().find(|&cand| {
+                    is_live_in_block_single_use(arena, cand, start, end, use_counts, OpCode::IMul)
+                }) {
+                    out.push((mul_id, consumer, FusionPattern::MulAdd));
+                } else if let Some(const_id) =
+                    [rhs, lhs].into_iter().find(|&cand| is_live_const_int(arena, cand))
+                {
+                    out.push((const_id, consumer, FusionPattern::LeaAddImm));
+                }
+            }
+            OpCode::ISub => {
+                let rhs = NodeId(node.b);
+                if is_live_const_int(arena, rhs) {
+                    out.push((rhs, consumer, FusionPattern::LeaAddImm));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Runs Maximal-Munch pattern-fusing instruction selection over `arena`.
@@ -702,6 +923,24 @@ pub fn compute_critical_path_heights(insts: &[MachineInst], dag: &DependencyDag)
     heights
 }
 
+/// Computes bottom-up critical-path heights using the target-specific latency profile:
+/// `height[u] = op_latency_for_target(&insts[u].op, target) + max_{v in succ(u)} height[v]`.
+#[must_use]
+pub fn compute_critical_path_heights_for_target(
+    insts: &[MachineInst],
+    dag: &DependencyDag,
+    target: TargetProfile,
+) -> Vec<u32> {
+    let n = insts.len();
+    let mut heights = vec![0u32; n];
+    for u in (0..n).rev() {
+        let max_succ = dag.succs[u].iter().map(|&v| heights[v]).max().unwrap_or(0);
+        let lat = op_latency_for_target(&insts[u].op, target);
+        heights[u] = lat.saturating_add(max_succ);
+    }
+    heights
+}
+
 /// Priority-queue entry ordering by maximum `(height, -orig_idx)`.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 struct ReadyEntry {
@@ -738,6 +977,29 @@ pub struct ScheduleResult {
 /// picking ready instructions by maximum `(height, -orig_idx)` and verifying soundness.
 #[must_use]
 pub fn schedule_block_list(insts: &[MachineInst]) -> ScheduleResult {
+    schedule_block_list_inner(insts)
+}
+
+/// Runs deterministic Critical-Path Latency-Aware List Scheduling on `insts`
+/// using target-specific latencies from [`op_latency_for_target`] (`x86_64` /
+/// `aarch64` / `riscv64`).
+#[must_use]
+pub fn schedule_block_list_for_target(
+    insts: &[MachineInst],
+    target: TargetProfile,
+) -> ScheduleResult {
+    let tuned: Vec<MachineInst> = insts
+        .iter()
+        .cloned()
+        .map(|mut inst| {
+            inst.latency = op_latency_for_target(&inst.op, target);
+            inst
+        })
+        .collect();
+    schedule_block_list_inner(&tuned)
+}
+
+fn schedule_block_list_inner(insts: &[MachineInst]) -> ScheduleResult {
     let n = insts.len();
     if n == 0 {
         return ScheduleResult {
@@ -841,6 +1103,22 @@ fn estimate_makespan(insts: &[MachineInst], dag: &DependencyDag, order: &[usize]
 pub fn select_and_schedule(arena: &UpqFunctionArena) -> (IselPlan, Vec<ScheduleResult>) {
     let plan = select_instructions(arena);
     let schedules = plan.blocks.iter().map(|b| schedule_block_list(&b.insts)).collect();
+    (plan, schedules)
+}
+
+/// Runs Maximal-Munch instruction selection followed by target-tuned Critical-Path
+/// list scheduling (`x86_64` / `aarch64` / `riscv64`) on every basic block of `arena`.
+#[must_use]
+pub fn select_and_schedule_for_target(
+    arena: &UpqFunctionArena,
+    target: TargetProfile,
+) -> (IselPlan, Vec<ScheduleResult>) {
+    let plan = select_instructions(arena);
+    let schedules = plan
+        .blocks
+        .iter()
+        .map(|b| schedule_block_list_for_target(&b.insts, target))
+        .collect();
     (plan, schedules)
 }
 
@@ -1026,5 +1304,111 @@ mod tests {
         assert_eq!((plan_a.lea_fusions, plan_a.madd_fusions, plan_a.fused_patterns), (1, 1, 2));
         assert_eq!(sched_a.len(), 1);
         assert!(sched_a[0].soundness_verified);
+    }
+
+    #[test]
+    fn detects_compare_branch_fusion_deterministically() {
+        let mut arena = UpqFunctionArena::new(100, 1);
+        let [x, y] = push_params(&mut arena);
+        let cmp = push_op(&mut arena, OpCode::ICmp, x.raw(), y.raw(), 0);
+        let br = push_op(&mut arena, OpCode::Branch, cmp.raw(), 1, 2);
+        seal_block(&mut arena);
+
+        let first = detect_fusion_patterns(&arena);
+        let second = detect_fusion_patterns(&arena);
+        assert_eq!(first, second);
+        assert_eq!(first, vec![(cmp, br, FusionPattern::CompareBranch)]);
+
+        // Multi-use ICmp must not be fused into CompareBranch.
+        let mut shared = UpqFunctionArena::new(101, 1);
+        let [sx, sy] = push_params(&mut shared);
+        let scmp = push_op(&mut shared, OpCode::ICmp, sx.raw(), sy.raw(), 0);
+        let _sel = push_op(&mut shared, OpCode::Select, scmp.raw(), sx.raw(), sy.raw());
+        let _sbr = push_op(&mut shared, OpCode::Branch, scmp.raw(), 1, 2);
+        seal_block(&mut shared);
+
+        assert!(detect_fusion_patterns(&shared).is_empty());
+    }
+
+    #[test]
+    fn detects_lea_add_imm_shift_add_and_mul_add_deterministically() {
+        let mut arena = UpqFunctionArena::new(102, 1);
+        let [x, y] = push_params(&mut arena);
+        let c16 = push_const_int(&mut arena, 16);
+        let c2 = push_const_int(&mut arena, 2);
+        let add_imm = push_op(&mut arena, OpCode::IAdd, x.raw(), c16.raw(), 0);
+        let sub_imm = push_op(&mut arena, OpCode::ISub, add_imm.raw(), c16.raw(), 0);
+        let shl = push_op(&mut arena, OpCode::Shl, y.raw(), c2.raw(), 0);
+        let shift_add = push_op(&mut arena, OpCode::IAdd, sub_imm.raw(), shl.raw(), 0);
+        let mul = push_op(&mut arena, OpCode::IMul, x.raw(), y.raw(), 0);
+        let mul_add = push_op(&mut arena, OpCode::IAdd, mul.raw(), shift_add.raw(), 0);
+        push_op(&mut arena, OpCode::Return, mul_add.raw(), 0, 0);
+        seal_block(&mut arena);
+
+        let first = detect_fusion_patterns(&arena);
+        let second = detect_fusion_patterns(&arena);
+        assert_eq!(first, second);
+        assert_eq!(
+            first,
+            vec![
+                (c16, add_imm, FusionPattern::LeaAddImm),
+                (c16, sub_imm, FusionPattern::LeaAddImm),
+                (shl, shift_add, FusionPattern::ShiftAdd),
+                (mul, mul_add, FusionPattern::MulAdd),
+            ]
+        );
+    }
+
+    #[test]
+    fn target_latency_profiles_tune_critical_path_scheduler() {
+        assert_eq!(TargetProfile::from_arch_name("x86_64"), Some(TargetProfile::X86_64));
+        assert_eq!(TargetProfile::from_arch_name("aarch64"), Some(TargetProfile::AArch64));
+        assert_eq!(TargetProfile::from_arch_name("riscv64"), Some(TargetProfile::RiscV64));
+        assert_eq!(TargetProfile::from_arch_name("unknown"), None);
+
+        let (r0, r1, r2) = (NodeId(0), NodeId(1), NodeId(2));
+        let (r10, r11) = (NodeId(10), NodeId(11));
+        let insts = vec![
+            mi(10, true, MachineOp::Madd { a: r0, b: r1, c: r2 }),
+            mi(11, true, MachineOp::Div { lhs: r10, rhs: r1, signed: true }),
+            mi(12, true, MachineOp::Load { addr: r2, offset: 0 }),
+            mi(13, false, MachineOp::Return { value: Some(r11) }),
+        ];
+
+        let dag = build_dependency_dag(&insts);
+        assert_eq!(
+            compute_critical_path_heights_for_target(&insts, &dag, TargetProfile::AArch64),
+            vec![14, 11, 5, 1]
+        );
+        assert_eq!(
+            compute_critical_path_heights_for_target(&insts, &dag, TargetProfile::X86_64),
+            vec![19, 15, 5, 1]
+        );
+        assert_eq!(
+            compute_critical_path_heights_for_target(&insts, &dag, TargetProfile::RiscV64),
+            vec![26, 21, 6, 1]
+        );
+
+        let x86 = schedule_block_list_for_target(&insts, TargetProfile::X86_64);
+        let a64 = schedule_block_list_for_target(&insts, TargetProfile::AArch64);
+        let rv64 = schedule_block_list_for_target(&insts, TargetProfile::RiscV64);
+
+        for res in [&x86, &a64, &rv64] {
+            assert!(res.soundness_verified && verify_schedule_soundness(&insts, &res.order));
+        }
+        // Madd + Div + Return critical path: AArch64 (3+10+1=14) < x86_64 (4+14+1=19) < RV64 (5+20+1=26).
+        assert_eq!(a64.critical_path_cycles, 14);
+        assert_eq!(x86.critical_path_cycles, 19);
+        assert_eq!(rv64.critical_path_cycles, 26);
+
+        let mut arena = UpqFunctionArena::new(103, 1);
+        let [p0, p1] = push_params(&mut arena);
+        let div = push_op(&mut arena, OpCode::IDivS, p0.raw(), p1.raw(), 0);
+        push_op(&mut arena, OpCode::Return, div.raw(), 0, 0);
+        seal_block(&mut arena);
+        let (_plan, rv_sched) = select_and_schedule_for_target(&arena, TargetProfile::RiscV64);
+        assert_eq!(rv_sched.len(), 1);
+        assert!(rv_sched[0].soundness_verified);
+        assert_eq!(rv_sched[0].critical_path_cycles, 23);
     }
 }

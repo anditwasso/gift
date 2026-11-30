@@ -118,6 +118,18 @@ impl IrcAllocPlan {
         }
         u32::try_from(self.register_assigned.saturating_mul(100) / self.total_values).unwrap_or(100)
     }
+
+    /// Returns the number of distinct physical registers used across `locations`.
+    #[must_use]
+    pub fn distinct_registers_used(&self) -> usize {
+        let mut regs = BTreeSet::new();
+        for loc in self.locations.iter().flatten() {
+            if let Location::Reg(r) = *loc {
+                regs.insert(r);
+            }
+        }
+        regs.len()
+    }
 }
 
 /// Builds the exact SSA interference graph and move-affinity edges for `arena`
@@ -330,6 +342,24 @@ impl DenseGraph {
         }
         true
     }
+
+    /// Computes exact `chi(G) == omega(G)` of a certified chordal graph in `O(|V| + |E|)`.
+    fn chordal_chromatic_number(&self, peo: &[usize]) -> usize {
+        let n = self.verts.len();
+        if n == 0 {
+            return 0;
+        }
+        let mut rank = vec![0usize; n];
+        for (pos, &v) in peo.iter().enumerate() {
+            rank[v] = pos;
+        }
+        let mut max_clique = 1usize;
+        for (pos, &v) in peo.iter().enumerate() {
+            let later_nbrs = self.adj[v].iter().filter(|&&w| rank[w] > pos).count();
+            max_clique = max_clique.max(later_nbrs + 1);
+        }
+        max_clique
+    }
 }
 
 /// Computes a deterministic candidate Perfect Elimination Ordering (PEO) of
@@ -356,25 +386,140 @@ pub fn is_perfect_elimination_order(graph: &InterferenceGraph, peo: &[u32]) -> b
     dense.is_peo_idx(&peo_idx)
 }
 
-/// Exact linear-time `O(|V| + |E|)` chordal SSA graph coloring via LexBFS-PEO
-/// with move-affinity color biasing.
-///
-/// Returns `Some(plan)` with zero spills and exact chromatic number `chi(G)`
-/// when `graph` is chordal and `chi(G) <= effective_k`; returns `None` for
-/// non-chordal or spill-requiring (`chi(G) > effective_k`) graphs.
-#[must_use]
-pub fn color_chordal_ssa_peo(
+/// Extracts ABI-friendly color preferences for `Param` and `Return` values so
+/// `Param(0)` and `Return` values prefer `ALLOCATABLE_REGS[0]` without extra copies.
+fn collect_abi_preferences(
+    arena: &UpqFunctionArena,
+    graph: &InterferenceGraph,
+    effective_k: usize,
+) -> (BTreeMap<u32, usize>, Option<u32>) {
+    let mut prefs = BTreeMap::new();
+    let mut primary_param0 = None;
+    let mut primary_ret = None;
+    if effective_k == 0 {
+        return (prefs, None);
+    }
+    for (idx, node) in arena.nodes.iter().enumerate() {
+        if (node.flags & NodeFlags::IS_DEAD_OR_ERASED) != 0 {
+            continue;
+        }
+        let Some(op) = node.opcode() else { continue };
+        match op {
+            OpCode::Param => {
+                if let Ok(id) = u32::try_from(idx)
+                    && graph.nodes.contains(&id)
+                    && let Ok(param_idx) = usize::try_from(node.a)
+                    && param_idx < effective_k
+                {
+                    prefs.insert(id, param_idx);
+                    if param_idx == 0 && primary_param0.is_none() {
+                        primary_param0 = Some(id);
+                    }
+                }
+            }
+            OpCode::Return => {
+                let ret_val = node.a;
+                if ret_val != NodeId::NONE.raw() && graph.nodes.contains(&ret_val) {
+                    prefs.entry(ret_val).or_insert(0);
+                    if primary_ret.is_none() {
+                        primary_ret = Some(ret_val);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (prefs, primary_param0.or(primary_ret))
+}
+
+fn pick_chordal_color(
+    v: usize,
+    chromatic_number: usize,
+    dense: &DenseGraph,
+    move_adj: &[Vec<usize>],
+    color_of: &[Option<usize>],
+    dense_pref: &[Option<usize>],
+) -> Option<usize> {
+    let mut used = [false; ALLOCATABLE_REGS.len()];
+    let mut reserved = [false; ALLOCATABLE_REGS.len()];
+    for &w in &dense.adj[v] {
+        if let Some(c) = color_of[w] {
+            used[c] = true;
+        } else if let Some(p) = dense_pref[w]
+            && p < chromatic_number
+        {
+            reserved[p] = true;
+        }
+    }
+
+    let mut move_votes = [0usize; ALLOCATABLE_REGS.len()];
+    for &w in &move_adj[v] {
+        if let Some(c) = color_of[w]
+            && c < chromatic_number
+            && !used[c]
+        {
+            move_votes[c] += 1;
+        }
+    }
+
+    let pref = dense_pref[v].filter(|&p| p < chromatic_number && !used[p]);
+
+    let mut best_move: Option<(usize, usize, bool)> = None;
+    for (c, &votes) in move_votes[..chromatic_number].iter().enumerate() {
+        if votes == 0 {
+            continue;
+        }
+        let matches_pref = pref == Some(c);
+        let better = match best_move {
+            None => true,
+            Some((_, best_votes, best_pref)) => {
+                votes > best_votes || (votes == best_votes && matches_pref && !best_pref)
+            }
+        };
+        if better {
+            best_move = Some((c, votes, matches_pref));
+        }
+    }
+    if let Some((c, _, _)) = best_move {
+        return Some(c);
+    }
+
+    if let Some(p) = pref {
+        return Some(p);
+    }
+
+    if let Some(c) = used[..chromatic_number]
+        .iter()
+        .enumerate()
+        .find_map(|(c, &is_used)| (!is_used && !reserved[c]).then_some(c))
+    {
+        return Some(c);
+    }
+
+    used[..chromatic_number].iter().position(|&is_used| !is_used)
+}
+
+fn color_chordal_ssa_peo_with_prefs(
     graph: &InterferenceGraph,
     arena_node_count: usize,
     k_regs: usize,
+    abi_prefs: &BTreeMap<u32, usize>,
+    primary_abi_node: Option<u32>,
 ) -> Option<IrcAllocPlan> {
     let effective_k = k_regs.min(ALLOCATABLE_REGS.len());
     if graph.nodes.is_empty() {
         return Some(finalize_plan(vec![None; arena_node_count], effective_k, PlanStats::default()));
     }
+    if effective_k == 0 {
+        return None;
+    }
     let dense = DenseGraph::from_graph(graph);
     let peo_idx = dense.lex_bfs_peo_idx();
     if !dense.is_peo_idx(&peo_idx) {
+        return None;
+    }
+    let chromatic_number = dense.chordal_chromatic_number(&peo_idx);
+    if chromatic_number > effective_k {
         return None;
     }
 
@@ -392,14 +537,37 @@ pub fn color_chordal_ssa_peo(
         }
     }
 
+    let mut dense_pref: Vec<Option<usize>> = vec![None; n];
+    for (&node_id, &pref_color) in abi_prefs {
+        if pref_color < chromatic_number && let Ok(idx) = dense.verts.binary_search(&node_id) {
+            dense_pref[idx] = Some(pref_color);
+        }
+    }
+
     let mut color_of: Vec<Option<usize>> = vec![None; n];
     for &v in peo_idx.iter().rev() {
-        let mut used = [false; ALLOCATABLE_REGS.len()];
-        for &w in &dense.adj[v] {
-            if let Some(c) = color_of[w] { used[c] = true; }
+        color_of[v] = Some(pick_chordal_color(
+            v,
+            chromatic_number,
+            &dense,
+            &move_adj,
+            &color_of,
+            &dense_pref,
+        )?);
+    }
+
+    if let Some(primary_id) = primary_abi_node
+        && let Ok(p_idx) = dense.verts.binary_search(&primary_id)
+        && let Some(p_color) = color_of[p_idx]
+        && p_color != 0
+    {
+        for slot in &mut color_of {
+            if *slot == Some(p_color) {
+                *slot = Some(0);
+            } else if *slot == Some(0) {
+                *slot = Some(p_color);
+            }
         }
-        let biased = move_adj[v].iter().filter_map(|&w| color_of[w]).find(|&c| c < effective_k && !used[c]);
-        color_of[v] = Some(biased.or_else(|| used[..effective_k].iter().position(|&u| !u))?);
     }
 
     let moves_coalesced = active_moves.iter().filter(|&&(u, v)| color_of[u] == color_of[v]).count();
@@ -414,18 +582,49 @@ pub fn color_chordal_ssa_peo(
     Some(finalize_plan(
         locations,
         effective_k,
-        PlanStats { total_values: n, moves_coalesced, moves_constrained, moves_frozen, ..PlanStats::default() },
+        PlanStats {
+            spill_slots: 0,
+            total_values: n,
+            moves_coalesced,
+            moves_constrained,
+            moves_frozen,
+            potential_spills: 0,
+            actual_spills: 0,
+        },
     ))
+}
+
+/// Exact linear-time `O(|V| + |E|)` chordal SSA graph coloring via LexBFS-PEO
+/// with max-gain move-affinity color biasing.
+///
+/// Returns `Some(plan)` with zero spills and exact chromatic number `chi(G)`
+/// when `graph` is chordal and `chi(G) <= effective_k`; returns `None` for
+/// non-chordal or spill-requiring (`chi(G) > effective_k`) graphs.
+#[must_use]
+pub fn color_chordal_ssa_peo(
+    graph: &InterferenceGraph,
+    arena_node_count: usize,
+    k_regs: usize,
+) -> Option<IrcAllocPlan> {
+    color_chordal_ssa_peo_with_prefs(graph, arena_node_count, k_regs, &BTreeMap::new(), None)
 }
 
 /// Allocates physical registers from [`ALLOCATABLE_REGS`] for `arena` targeting
 /// `k_regs` registers: runs exact `O(|V| + |E|)` LexBFS-PEO chordal coloring
-/// when `graph` is chordal and `chi(G) <= K`, falling back to George-Appel IRC.
+/// with move-coalescing and `Param(0)`/`Return` ABI-register preferences when
+/// `graph` is chordal and `chi(G) <= K`, falling back to George-Appel IRC.
 #[must_use]
 pub fn allocate_registers_irc(arena: &UpqFunctionArena, k_regs: usize) -> IrcAllocPlan {
     let graph = build_interference_graph(arena);
     let effective_k = k_regs.min(ALLOCATABLE_REGS.len());
-    if let Some(plan) = color_chordal_ssa_peo(&graph, arena.nodes.len(), effective_k) {
+    let (abi_prefs, primary_abi_node) = collect_abi_preferences(arena, &graph, effective_k);
+    if let Some(plan) = color_chordal_ssa_peo_with_prefs(
+        &graph,
+        arena.nodes.len(),
+        effective_k,
+        &abi_prefs,
+        primary_abi_node,
+    ) {
         return plan;
     }
     let mut state = IrcState::new(&graph, effective_k);
@@ -1137,5 +1336,65 @@ mod tests {
         let exact = color_chordal_ssa_peo(&k5, 5, 5).expect("K_5 fits k=5");
         assert_eq!((exact.spill_slots, exact.register_assigned), (0, 5));
         assert!(verify_irc_coloring(&k5, &exact));
+    }
+
+    #[test]
+    fn allocate_registers_irc_uses_chordal_fast_path_with_abi_coalescing() {
+        let mut cfg = CfgBuilder::new();
+        let (b0, b1, b2, b3) = (cfg.new_block(), cfg.new_block(), cfg.new_block(), cfg.new_block());
+        for (src, dst) in [(b0, b1), (b0, b2), (b1, b3), (b2, b3)] {
+            cfg.add_edge(src, dst);
+        }
+        cfg.switch_to_block(b0);
+        let p0 = emit_pure(&mut cfg, OpCode::Param, 0, 0, 0);
+        let cond = emit_const(&mut cfg, 1);
+        emit_term(&mut cfg, OpCode::Branch, cond.raw(), b1.raw(), b2.raw());
+
+        cfg.switch_to_block(b1);
+        let k1 = emit_const(&mut cfg, 7);
+        let v1 = emit_pure(&mut cfg, OpCode::IAdd, p0.raw(), k1.raw(), 0);
+        emit_term(&mut cfg, OpCode::Jump, b3.raw(), 0, 0);
+
+        cfg.switch_to_block(b2);
+        let k2 = emit_const(&mut cfg, 9);
+        let v2 = emit_pure(&mut cfg, OpCode::ISub, p0.raw(), k2.raw(), 0);
+        emit_term(&mut cfg, OpCode::Jump, b3.raw(), 0, 0);
+
+        cfg.switch_to_block(b3);
+        let (phi_off, phi_len) = cfg.push_ext_operands(&[b1.raw(), v1.raw(), b2.raw(), v2.raw()]);
+        let phi = cfg.emit(
+            UpqNode::new(
+                OpCode::Phi,
+                meta(MultGrade::Unrestricted, OperandEnc::ExtSlice),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                phi_off,
+                phi_len,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        emit_term(&mut cfg, OpCode::Return, phi.raw(), 0, 0);
+
+        let arena = cfg.finish(16, 1);
+        let graph = build_interference_graph(&arena);
+        assert!(is_perfect_elimination_order(&graph, &lex_bfs_peo(&graph)));
+
+        for k in [ALLOCATABLE_REGS.len(), 2] {
+            let plan = allocate_registers_irc(&arena, k);
+            assert_eq!(
+                (plan.spill_slots, plan.actual_spills, plan.potential_spills),
+                (0, 0, 0)
+            );
+            assert_eq!(plan.register_assigned, plan.total_values);
+            assert_eq!(plan.register_hit_rate_pct(), 100);
+            assert_eq!(plan.distinct_registers_used(), 2);
+            assert_eq!(plan.moves_coalesced, 2);
+            assert_eq!(plan.locations[p0.index()], Some(Location::Reg(ALLOCATABLE_REGS[0])));
+            assert_eq!(plan.locations[phi.index()], Some(Location::Reg(ALLOCATABLE_REGS[0])));
+            assert_eq!(plan.locations[v1.index()], plan.locations[phi.index()]);
+            assert_eq!(plan.locations[v2.index()], plan.locations[phi.index()]);
+            assert!(verify_irc_coloring(&graph, &plan));
+        }
     }
 }
