@@ -19,6 +19,7 @@ use gift_codegen::rust0_masterpiece::{
     VerifiedRangeCert, audit_rust0_masterpiece, emit_masterpiece_rust0, emit_single_crate_rust0,
 };
 use gift_codegen::rust_bindgen::emit_rust_2024_interop;
+use gift_codegen::sota_wheels_synth::plan_zone_c_wheels;
 use gift_codegen::spirv_emit::{compile_module_spirv, validate_spirv_binary};
 use gift_codegen::ssa_graph_color::allocate_registers_irc;
 use gift_codegen::wasm_emit::{compile_module_wasm32, validate_wasm_binary};
@@ -702,7 +703,17 @@ fn run_eject(rest: &[String]) -> Result<String, String> {
     let mut front = compile_frontend(input, &src)?;
     let opt_note = run_supreme_opt_pipeline(&mut front.module);
     let certs = collect_range_certs(&front.module);
-    let ws = emit_masterpiece_rust0(&front.module, &certs);
+    let mut ws = emit_masterpiece_rust0(&front.module, &certs);
+    let enable_wheels = rest.iter().any(|a| a == "--sota-wheels");
+    let wheel_plan = plan_zone_c_wheels(&front.module);
+    if enable_wheels
+        && !wheel_plan.cargo_toml_dependencies.is_empty()
+        && let Some(host_toml) = ws.files.get_mut("host_runtime/Cargo.toml")
+    {
+        host_toml.push_str("# Effect-pruned Tier-3 sota-wheels (Anti-NIH)
+");
+        host_toml.push_str(&wheel_plan.cargo_toml_dependencies);
+    }
 
     let core_src = ws
         .files

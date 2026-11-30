@@ -6,6 +6,7 @@
 pub mod det_collections;
 pub mod diff_oracle;
 pub mod dst_runtime;
+pub mod jepsen_linearizability;
 pub mod secret_arena;
 pub mod signal_coord;
 pub mod std_registry;

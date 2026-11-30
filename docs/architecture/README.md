@@ -39,3 +39,5 @@
 - 文档治理与四层权威链：[`docs/GOVERNANCE.md`](../GOVERNANCE.md)
 - 全仓实现与验证状态总表：[`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)
 - 命令行接口与运维操作指南：[`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md) · [`docs/guides/README.md`](../guides/README.md)
+
+- [`COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md`](./COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md) — Complete 95-algorithm master ledger across all 27 Star-11 crates.

@@ -6,6 +6,7 @@
 //! Enforces deterministic verification budgets strictly via `op_count` and solver `rlimit`
 //! (wall-clock timers are intentionally excluded from budget types).
 
+pub mod congruence_euf_arith;
 pub mod e2e_bridge;
 pub mod gfc3_emit;
 pub mod marco_mus;
