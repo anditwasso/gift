@@ -4,13 +4,13 @@
 //! and verifies direct 0-`rustc` binary emission across:
 //! - Linux x86-64 ELF64 (`compile_upq_to_linux_elf64`)
 //! - Windows x86-64 PE32+ `.exe` (`compile_upq_to_windows_pe64`)
-//! - Deterministic WebAssembly v1 (`compile_upq_to_wasm_det`)
+//! - Deterministic WebAssembly v1 (`compile_module_wasm32`)
 
 #![forbid(unsafe_code)]
 
 use gift_codegen::elf64::compile_upq_to_linux_elf64;
 use gift_codegen::pe64::compile_upq_to_windows_pe64;
-use gift_codegen::wasm_spirv::compile_upq_to_wasm_det;
+use gift_codegen::wasm_emit::compile_module_wasm32;
 use gift_ir::module::{CfgBuilder, IrFnSig, TY_I64, TY_UNIT, UpqModule};
 use gift_ir::span::DebugSpan;
 use gift_ir::upq::{
@@ -183,8 +183,8 @@ fn e2e_upq_to_windows_pe64_valid_headers_and_kernel32_imports() {
 #[test]
 fn e2e_upq_to_wasm_det_valid_v1_module() {
     let module = build_add_20_22_module();
-    let wasm = compile_upq_to_wasm_det(&module)
-        .expect("compile_upq_to_wasm_det should emit a valid Wasm-Det v1 module");
+    let wasm = compile_module_wasm32(&module)
+        .expect("compile_module_wasm32 should emit a valid Wasm-Det v1 module");
 
     assert!(wasm.len() >= 8, "Wasm-Det binary must contain 8-byte header");
     assert_eq!(&wasm[0..4], b"\0asm", "Wasm magic bytes must be \\0asm");

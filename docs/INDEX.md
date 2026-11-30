@@ -40,9 +40,9 @@
 
 ---
 
-## 2. Architectural Research Papers (`docs/architecture/` — 15 Documents)
+## 2. Architectural Research Papers (`docs/architecture/` — 17 Documents)
 
-All 15 preserved engineering architecture and compiler-theory documents under [`docs/architecture/`](./architecture/):
+All 17 preserved engineering architecture and compiler-theory documents under [`docs/architecture/`](./architecture/):
 
 | # | Document | Focus |
 | :-: | :--- | :--- |
@@ -61,6 +61,8 @@ All 15 preserved engineering architecture and compiler-theory documents under [`
 | 13 | [`docs/architecture/WAVE37_39_CLOSEOUT_DECISIONS.md`](./architecture/WAVE37_39_CLOSEOUT_DECISIONS.md) | Wave 37–39 closeout architecture decisions and component ownership invariants |
 | 14 | [`docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](./architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) | Selective Control Axiom, pure human intent vs. compiler representation plumbing (`ReprSynth`, `VerifiedRange`), and Observability Symmetry (`giftc inspect`) |
 | 15 | [`docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](./architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) | Multi-target 0-`rustc` codegen quality standard across x86-64/AArch64/RV64, Wasm32, SPIR-V, and Handcrafted Rust-0 with 12-pass optimization & Wall 2 TCB closure |
+| 16 | [`docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md`](./architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md) | Complete 95-algorithm master ledger across all 27 Star-11 crates |
+| 17 | [`docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md`](./architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) | Grand Unification & Radical Subtraction Manifesto: collapsing 95 algorithms into 5 irreducible algebraic kernels, 4-tier `sota-wheels` pruning, Wave 14 subtraction ledger, and `< 25k LOC` consolidation roadmap |
 
 ---
 
@@ -124,5 +126,3 @@ Pinned to `leanprover/lean4:v4.36.0` with `0` external `lake` dependencies, `aut
 | **Developer & AI Guides** | [`docs/guides/README.md`](./guides/README.md) · [`docs/guides/QUICKSTART_HUMAN_5MIN.md`](./guides/QUICKSTART_HUMAN_5MIN.md) · [`docs/guides/EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md`](./guides/EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md) · [`docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md) · [`docs/reference/CLI_REFERENCE.md`](./reference/CLI_REFERENCE.md) · [`llms.txt`](../llms.txt) · [`AGENTS.md`](../AGENTS.md) |
 | **Subsystem Entry Points** | [`std/README.md`](../std/README.md) (`58` modules) · [`compiler/README.md`](../compiler/README.md) (`9` bootstrap files) · [`examples/README.md`](../examples/README.md) · [`playground/README.md`](../playground/README.md) · [`rfcs/README.md`](../rfcs/README.md) |
 | **Historical `v0.1` Reference** | [`docs/README.md`](./README.md) · [`docs/MASTER_STATUS_TABLE.md`](./MASTER_STATUS_TABLE.md) · [`docs/DOMAIN_OWNERSHIP.toml`](./DOMAIN_OWNERSHIP.toml) · [`docs/spec/README.md`](./spec/README.md) · [`docs/governance/`](./governance/) · [`docs/archive/00_ARCHIVE_INDEX.md`](./archive/00_ARCHIVE_INDEX.md) |
-
-- [`COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md`](./architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md) — Complete 95-algorithm master ledger across all 27 Star-11 crates.
