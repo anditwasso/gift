@@ -10,13 +10,17 @@
 
 #![forbid(unsafe_code)]
 
+pub mod alias_escape_sroa;
+pub mod cytron_ssa;
 pub mod diag;
 pub mod dom;
 pub mod hash;
 pub mod ipo_inliner;
 pub mod module;
 pub mod egraph;
+pub mod jump_table_match;
 pub mod liveness_layout;
+pub mod loop_opt;
 pub mod opt;
 pub mod polyhedral_vec;
 pub mod repr_synth;
