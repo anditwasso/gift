@@ -1,24 +1,12 @@
-//! Rust-0 Architectural Synthesis Engines (`codegen/arch/` from
-//! `docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md` §2.5).
+//! Rust-0 Architectural Synthesis Engines (`codegen/arch/`, §2.5).
 //!
-//! Deterministically synthesizes high-cohesion, low-coupling, SemVer-safe
-//! Rust 2024 architecture skeletons across six orthogonal engines:
-//! 1. [`plan_module_topology`]: acyclic Zone A/B/C module layering, thin
-//!    `mod.rs` facade exports, and `pub(crate)` visibility tightening.
-//! 2. [`emit_parse_dont_validate`]: `#[repr(transparent)]` zero-cost newtypes
-//!    with boundary `try_new(raw) -> Result<Self, DomainError>` and
-//!    `const fn get(self)`.
-//! 3. [`emit_typestate_machine`]: zero-size `PhantomData<S>` compile-time
-//!    typestate machines with sealed state markers and `step_in_place`.
-//! 4. [`emit_dispatch_synth`]: closed static-monomorphized `enum` dispatch by
-//!    default, with controlled `port` trait adapters only for open plugin ports.
-//! 5. [`emit_semver_evolution_guard`]: `#[non_exhaustive]` structs, controlled
-//!    constructors, getter accessors, and `GFCBOR1` tombstone assertions.
-//! 6. [`emit_macro_skeletons`]: zero-runtime-cost `core::fmt::Display` and
-//!    `core::error::Error` skeletons with zero proc-macros.
-//!
-//! Strictly adheres to Gift's `#![forbid(unsafe_code)]`, zero-external-crate,
-//! deterministic `BTreeMap`/`BTreeSet`, and zero-`#[allow(...)]` standards.
+//! Deterministically synthesizes Rust 2024 architecture skeletons across six engines:
+//! 1. [`plan_module_topology`]: acyclic Zone A/B/C layering, thin `mod.rs`, `pub(crate)` tightening.
+//! 2. [`emit_parse_dont_validate`]: `#[repr(transparent)]` newtypes with `try_new` and `const fn get`.
+//! 3. [`emit_typestate_machine`]: `PhantomData<S>` typestate machines with sealed markers and `step_in_place`.
+//! 4. [`emit_dispatch_synth`]: closed `enum` dispatch by default; `port` adapter only for open ports.
+//! 5. [`emit_semver_evolution_guard`]: `#[non_exhaustive]` structs, constructors, getters, `GFCBOR1` tombstones.
+//! 6. [`emit_macro_skeletons`]: zero-proc-macro `core::fmt::Display` and `core::error::Error` skeletons.
 
 use core::fmt::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,7 +14,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use gift_ir::module::UpqModule;
 use gift_ir::upq::ZoneTag;
 
-/// Strict and reserved Rust 2024 keywords (including `gen`).
 const RUST_2024_KEYWORDS: &[&str] = &[
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
@@ -34,103 +21,143 @@ const RUST_2024_KEYWORDS: &[&str] = &[
     "unsafe", "use", "where", "while", "abstract", "become", "box", "do", "final", "macro",
     "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
 ];
+const INTERNAL_PREFIXES: &[&str] = &["_", "helper_", "internal_", "priv_"];
+const DERIVE_COPY_ORD: &str = "#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]";
+const LAYER_META: [(&str, u8); 4] = [
+    ("poly_shared", 0), ("zone_a_core", 1), ("zone_b_orchestration", 2), ("zone_c_ffi_boundary", 3),
+];
 
-// ============================================================================
-// Identifier & Literal Hygiene Helpers
-// ============================================================================
+// --- Template Tables for Engines 2-6 ---
 
-/// Returns `true` if `ident` is a strict or reserved Rust 2024 keyword.
-#[must_use]
-fn is_rust_keyword(ident: &str) -> bool {
-    RUST_2024_KEYWORDS.contains(&ident)
-}
+const TPL_DOMAIN_ERROR: &str = concat!(
+    "/// Explicit boundary validation error preserving failure visibility (`HIR-07`).\n",
+    "#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]\n",
+    "pub enum DomainError {\n    /// Raw value fell below the inclusive lower bound.\n    BelowMin { min: i128 },\n",
+    "    /// Raw value exceeded the inclusive upper bound.\n    AboveMax { max: i128 },\n}\n\n",
+    "impl core::fmt::Display for DomainError {\n",
+    "    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {\n        match *self {\n",
+    "            Self::BelowMin { min } => write!(f, \"value below minimum bound {min}\"),\n",
+    "            Self::AboveMax { max } => write!(f, \"value above maximum bound {max}\"),\n        }\n    }\n}\n\n",
+    "impl core::error::Error for DomainError {}\n\n",
+);
 
-/// Sanitizes an arbitrary identifier into a valid ASCII Rust snake/value identifier.
+const TPL_TYPESTATE_PREAMBLE: &str = concat!(
+    "use core::marker::PhantomData;\n\nmod sealed {\n    pub trait Sealed {}\n}\n\n",
+    "/// Sealed state marker trait for `$M`.\npub trait $ST: sealed::Sealed {}\n\n",
+    "/// Sealed compile-time witness permitting transition `Self -> Next`.\n",
+    "pub trait $TR<Next: $ST>: $ST {}\n\n",
+);
+
+const TPL_TYPESTATE_BODY: &str = concat!(
+    "/// Zero-allocation typestate machine carrying zero-size `PhantomData<S>`.\n",
+    "#[derive(Debug, Eq, PartialEq)]\npub struct $M<S: $ST> {\n    payload: u64,\n    _state: PhantomData<S>,\n}\n\n",
+);
+
+const TPL_TYPESTATE_INIT: &str = concat!(
+    "impl $M<$INIT> {\n    /// Initializes `$M` in its canonical entry state `$INIT`.\n    #[must_use]\n",
+    "    pub const fn new(payload: u64) -> Self {\n        Self {\n            payload,\n            _state: PhantomData,\n        }\n    }\n}\n\n",
+);
+
+const TPL_TYPESTATE_STEP: &str = concat!(
+    "impl<S: $ST> $M<S> {\n    /// Reads the state machine payload.\n    #[must_use]\n",
+    "    pub const fn payload(&self) -> u64 {\n        self.payload\n    }\n\n",
+    "    /// In-place zero-allocation transition statically guarded by `$TR`.\n    #[must_use]\n",
+    "    pub const fn step_in_place<Next>(self) -> $M<Next>\n    where\n        S: $TR<Next>,\n        Next: $ST,\n    {\n",
+    "        $M {\n            payload: self.payload,\n            _state: PhantomData,\n        }\n    }\n}\n",
+);
+
+const TPL_OPEN_PORT: &str = concat!(
+    "\n/// Explicitly gated Zone C open plugin port contract (`HIR-08`/`HIR-09`).\n",
+    "pub trait $PT {\n    /// Returns the stable numeric port dispatch identifier.\n    fn port_id(&self) -> u32;\n",
+    "    /// Returns the stable symbolic port name.\n    fn port_name(&self) -> &'static str;\n}\n\n",
+    "impl $PT for $TY {\n    fn port_id(&self) -> u32 {\n        self.dispatch_id()\n    }\n\n",
+    "    fn port_name(&self) -> &'static str {\n        self.variant_name()\n    }\n}\n\n",
+    "/// Controlled boundary adapter shell for open plugin implementations.\n",
+    "pub struct $AD<'a> {\n    inner: &'a dyn $PT,\n}\n\n",
+    "impl<'a> $AD<'a> {\n    /// Wraps an open plugin port implementation.\n    #[must_use]\n",
+    "    pub const fn new(inner: &'a dyn $PT) -> Self {\n        Self { inner }\n    }\n\n",
+    "    /// Forwards dispatch identifier lookup through the port.\n    #[must_use]\n",
+    "    pub fn dispatch_id(&self) -> u32 {\n        self.inner.port_id()\n    }\n\n",
+    "    /// Forwards symbolic name lookup through the port.\n    #[must_use]\n",
+    "    pub fn port_name(&self) -> &'static str {\n        self.inner.port_name()\n    }\n}\n",
+);
+
+const TPL_SEMVER_TAIL: &str = concat!(
+    "\n    /// Returns `true` if `tag` is permanently retired in `TOMBSTONE_TAGS`.\n    #[must_use]\n",
+    "    pub const fn is_tombstone_tag(tag: u32) -> bool {\n        let mut idx = 0;\n",
+    "        while idx < Self::TOMBSTONE_TAGS.len() {\n            if Self::TOMBSTONE_TAGS[idx] == tag {\n",
+    "                return true;\n            }\n            idx += 1;\n        }\n        false\n    }\n}\n\n",
+    "const _: () = {\n    let mut i = 0;\n    while i < $TY::ACTIVE_FIELD_TAGS.len() {\n",
+    "        let tag = $TY::ACTIVE_FIELD_TAGS[i];\n        let mut j = 0;\n",
+    "        while j < $TY::TOMBSTONE_TAGS.len() {\n",
+    "            assert!(tag != $TY::TOMBSTONE_TAGS[j], \"GFCBOR1 active tag collides with tombstone\");\n",
+    "            j += 1;\n        }\n        let mut k = i + 1;\n",
+    "        while k < $TY::ACTIVE_FIELD_TAGS.len() {\n",
+    "            assert!(tag != $TY::ACTIVE_FIELD_TAGS[k], \"GFCBOR1 duplicate active field tag\");\n",
+    "            k += 1;\n        }\n        i += 1;\n    }\n};\n",
+);
+
+// --- Identifier, Literal & Shared Emission Helpers ---
+
 #[must_use]
 fn sanitize_value_ident(raw: &str, fallback: &str) -> String {
     let mut out = String::with_capacity(raw.len() + 2);
     for (idx, ch) in raw.chars().enumerate() {
-        if ch.is_ascii_alphanumeric() || ch == '_' {
-            if idx == 0 && ch.is_ascii_digit() {
-                out.push('_');
-            }
-            out.push(ch);
-        } else {
-            out.push('_');
-        }
+        if idx == 0 && ch.is_ascii_digit() { out.push('_'); }
+        out.push(if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '_' });
     }
     if out.is_empty() || out.chars().all(|c| c == '_') {
         out.clear();
         out.push_str(fallback);
     }
-    if is_rust_keyword(&out) {
-        out.push_str("_ident");
-    }
+    if RUST_2024_KEYWORDS.contains(&out.as_str()) { out.push_str("_ident"); }
     out
 }
 
-/// Sanitizes an arbitrary identifier into a valid ASCII Rust type/variant identifier.
 #[must_use]
 fn sanitize_type_ident(raw: &str, fallback: &str) -> String {
     let mut out = String::with_capacity(raw.len() + 2);
-    let mut capitalize_next = false;
+    let mut cap = false;
     for ch in raw.chars() {
-        if ch.is_ascii_alphanumeric() {
-            if out.is_empty() {
-                if ch.is_ascii_digit() {
-                    out.push('T');
-                    out.push(ch);
-                } else {
-                    out.push(ch.to_ascii_uppercase());
-                }
-            } else if capitalize_next {
-                out.push(ch.to_ascii_uppercase());
-                capitalize_next = false;
-            } else {
-                out.push(ch);
-            }
+        if !ch.is_ascii_alphanumeric() { cap = true; continue; }
+        if out.is_empty() && ch.is_ascii_digit() {
+            out.push('T');
+            out.push(ch);
+        } else if out.is_empty() || cap {
+            out.push(ch.to_ascii_uppercase());
+            cap = false;
         } else {
-            capitalize_next = true;
+            out.push(ch);
         }
     }
-    if out.is_empty() {
-        out.push_str(fallback);
-    }
-    if is_rust_keyword(&out) {
-        out.push_str("Type");
-    }
+    if out.is_empty() { out.push_str(fallback); }
+    if RUST_2024_KEYWORDS.contains(&out.as_str()) { out.push_str("Type"); }
     out
 }
 
-/// Converts a CamelCase or raw identifier into a valid Rust 2024 `snake_case` identifier.
 #[must_use]
 fn to_snake_case(raw: &str, fallback: &str) -> String {
     let mut out = String::with_capacity(raw.len() + 4);
-    let mut prev_is_lower_or_digit = false;
+    let mut prev_ld = false;
     for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() {
             if ch.is_ascii_uppercase() {
-                if prev_is_lower_or_digit && !out.ends_with('_') {
-                    out.push('_');
-                }
+                if prev_ld && !out.ends_with('_') { out.push('_'); }
                 out.push(ch.to_ascii_lowercase());
-                prev_is_lower_or_digit = false;
+                prev_ld = false;
             } else {
                 out.push(ch);
-                prev_is_lower_or_digit = true;
+                prev_ld = true;
             }
         } else if !out.is_empty() && !out.ends_with('_') {
             out.push('_');
-            prev_is_lower_or_digit = false;
+            prev_ld = false;
         }
     }
-    while out.ends_with('_') {
-        out.pop();
-    }
+    while out.ends_with('_') { out.pop(); }
     sanitize_value_ident(&out, fallback)
 }
 
-/// Escapes a string for safe inclusion inside a Rust double-quoted string literal.
 #[must_use]
 fn escape_rust_str(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len() + 4);
@@ -147,26 +174,49 @@ fn escape_rust_str(raw: &str) -> String {
     out
 }
 
-/// Returns `true` if a function name denotes an internal helper whose visibility
-/// should be tightened to `pub(crate)`.
 #[must_use]
-fn is_internal_helper_name(name: &str) -> bool {
-    name.starts_with('_')
-        || name.starts_with("helper_")
-        || name.starts_with("internal_")
-        || name.starts_with("priv_")
+fn rust0_header(doc: &str) -> String { format!("#![forbid(unsafe_code)]\n//! {doc}\n\n") }
+
+fn push_tpl(out: &mut String, tpl: &str, subs: &[(&str, &str)]) {
+    let mut rendered = String::from(tpl);
+    for &(k, v) in subs { rendered = rendered.replace(k, v); }
+    out.push_str(&rendered);
 }
 
-// ============================================================================
-// Engine 1: Topology Planner (`topology_planner.rs`)
-// ============================================================================
+#[must_use]
+fn dedup_type_idents(items: &[&str], fallback: &str) -> (Vec<String>, BTreeSet<String>) {
+    let (mut unique, mut seen) = (Vec::with_capacity(items.len()), BTreeSet::new());
+    for &raw in items {
+        let ident = sanitize_type_ident(raw, fallback);
+        if seen.insert(ident.clone()) { unique.push(ident); }
+    }
+    (unique, seen)
+}
+
+fn emit_unit_enum(out: &mut String, ty: &str, variants: &[String]) {
+    out.push_str(DERIVE_COPY_ORD);
+    let _ = writeln!(out, "\npub enum {ty} {{");
+    for v in variants { let _ = writeln!(out, "    {v},"); }
+    out.push_str("}\n\n");
+}
+
+fn emit_match_method(out: &mut String, doc: &str, sig: &str, arms: impl IntoIterator<Item = (String, String)>) {
+    let _ = write!(out, "    /// {doc}\n    #[must_use]\n    {sig} {{\n        match self {{\n");
+    for (variant, expr) in arms { let _ = writeln!(out, "            Self::{variant} => {expr},"); }
+    out.push_str("        }\n    }\n");
+}
+
+fn emit_u32_const_slice(out: &mut String, doc: &str, name: &str, vals: impl IntoIterator<Item = u32>) {
+    let csv = vals.into_iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
+    let _ = write!(out, "    /// {doc}\n    pub const {name}: &[u32] = &[{csv}];\n\n");
+}
+
+// --- Engine 1: Topology Planner (`topology_planner.rs`) ---
 
 /// Synthesized Rust visibility level for a planned module symbol.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum SymbolVisibility {
-    /// Exported outside the crate through the thin `mod.rs` facade.
     Pub,
-    /// Tightened to crate-internal visibility for internal helpers.
     PubCrate,
 }
 
@@ -174,27 +224,16 @@ impl SymbolVisibility {
     /// Returns the Rust 2024 visibility modifier keyword.
     #[must_use]
     pub const fn as_rust_keyword(self) -> &'static str {
-        match self {
-            Self::Pub => "pub",
-            Self::PubCrate => "pub(crate)",
-        }
+        match self { Self::Pub => "pub", Self::PubCrate => "pub(crate)" }
     }
 }
 
 /// Acyclic architectural layer ordered strictly from lowest to highest rank.
-///
-/// Dependencies are permitted strictly from higher-rank layers to lower-rank
-/// layers (`PolyShared < ZoneACore < ZoneBOrchestration < ZoneCFfiBoundary`),
-/// guaranteeing an acyclic module DAG by construction.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum ArchLayer {
-    /// Rank 0: zone-polymorphic shared pure helpers.
     PolyShared,
-    /// Rank 1: Zone A deterministic zero-alloc core kernel.
     ZoneACore,
-    /// Rank 2: Zone B effectful orchestration and persisted state machines.
     ZoneBOrchestration,
-    /// Rank 3: Zone C external FFI and open plugin port boundary.
     ZoneCFfiBoundary,
 }
 
@@ -212,75 +251,45 @@ impl ArchLayer {
 
     /// Returns the deterministic Rust submodule name for this layer.
     #[must_use]
-    pub const fn module_name(self) -> &'static str {
-        match self {
-            Self::PolyShared => "poly_shared",
-            Self::ZoneACore => "zone_a_core",
-            Self::ZoneBOrchestration => "zone_b_orchestration",
-            Self::ZoneCFfiBoundary => "zone_c_ffi_boundary",
-        }
-    }
+    pub const fn module_name(self) -> &'static str { LAYER_META[self as usize].0 }
 
     /// Returns the strict topological rank (`0..=3`) of this layer.
     #[must_use]
-    pub const fn rank(self) -> u8 {
-        match self {
-            Self::PolyShared => 0,
-            Self::ZoneACore => 1,
-            Self::ZoneBOrchestration => 2,
-            Self::ZoneCFfiBoundary => 3,
-        }
-    }
+    pub const fn rank(self) -> u8 { LAYER_META[self as usize].1 }
 }
 
 /// Planned symbol placement and visibility decision within a submodule.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct PlannedSymbol {
-    /// Canonical `fn_def_id` from [`UpqModule`].
     pub fn_def_id: u64,
-    /// Sanitized Rust function identifier.
     pub name: String,
-    /// Assigned architectural layer.
     pub layer: ArchLayer,
-    /// Tightened visibility (`pub` vs `pub(crate)`).
     pub visibility: SymbolVisibility,
-    /// Whether this symbol is the module entry point.
     pub is_entry: bool,
 }
 
 /// Planned Rust submodule with strictly acyclic downward layer dependencies.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct PlannedSubmodule {
-    /// Canonical submodule identifier.
     pub name: String,
-    /// Assigned architectural layer.
     pub layer: ArchLayer,
-    /// Symbols placed in this submodule in deterministic order.
     pub symbols: Vec<PlannedSymbol>,
-    /// Allowed lower-rank submodule dependencies (strictly acyclic).
     pub allowed_deps: Vec<String>,
 }
 
 /// Complete acyclic module topology plan and thin `mod.rs` facade output.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct TopologyPlan {
-    /// Sanitized root module name.
     pub root_module: String,
-    /// Ordered list of non-empty layer submodules (rank ascending).
     pub submodules: Vec<PlannedSubmodule>,
-    /// Thin `mod.rs` public re-export items (`pub use <submod>::<sym>;`).
     pub public_exports: Vec<String>,
-    /// Qualified names of internal helpers tightened to `pub(crate)`.
     pub internal_helpers: Vec<String>,
-    /// Verified acyclicity flag over the planned submodule DAG.
     pub is_acyclic: bool,
-    /// Synthesized thin `mod.rs` facade source code.
     pub facade_mod_rs: String,
 }
 
 /// Engine 1 (`topology_planner.rs`): plans acyclic Zone A/B/C module layering,
-/// thin `mod.rs` facade exports, and `pub(crate)` visibility tightening for
-/// internal helpers.
+/// thin `mod.rs` facade exports, and `pub(crate)` visibility tightening.
 #[must_use]
 pub fn plan_module_topology(module: &UpqModule) -> TopologyPlan {
     let root_module = to_snake_case(&module.name, "gift_module");
@@ -290,773 +299,274 @@ pub fn plan_module_topology(module: &UpqModule) -> TopologyPlan {
     for sig in &module.fn_sigs {
         let layer = ArchLayer::from_zone(sig.zone);
         let is_entry = module.entry_fn_id == Some(sig.fn_def_id) || sig.name == "main";
+        let is_internal = INTERNAL_PREFIXES.iter().any(|p| sig.name.starts_with(p));
         let visibility = if is_entry || sig.zone == ZoneTag::ZoneC {
             SymbolVisibility::Pub
-        } else if is_internal_helper_name(&sig.name)
-            || (module.entry_fn_id.is_some() && sig.zone == ZoneTag::PolyZone)
-        {
+        } else if is_internal || (module.entry_fn_id.is_some() && sig.zone == ZoneTag::PolyZone) {
             SymbolVisibility::PubCrate
         } else {
             SymbolVisibility::Pub
         };
-
-        let sanitized_name = sanitize_value_ident(&sig.name, "fn_item");
+        let name = sanitize_value_ident(&sig.name, "fn_item");
         if visibility == SymbolVisibility::PubCrate {
-            internal_helpers.push(format!("{}::{sanitized_name}", layer.module_name()));
+            internal_helpers.push(format!("{}::{name}", layer.module_name()));
         }
-
         by_layer.entry(layer).or_default().push(PlannedSymbol {
-            fn_def_id: sig.fn_def_id,
-            name: sanitized_name,
-            layer,
-            visibility,
-            is_entry,
+            fn_def_id: sig.fn_def_id, name, layer, visibility, is_entry,
         });
     }
 
     let mut submodules = Vec::with_capacity(by_layer.len());
-    let mut present_layers: Vec<ArchLayer> = Vec::with_capacity(by_layer.len());
-
+    let mut present: Vec<ArchLayer> = Vec::with_capacity(by_layer.len());
     for (layer, mut symbols) in by_layer {
         symbols.sort_by(|a, b| a.fn_def_id.cmp(&b.fn_def_id).then_with(|| a.name.cmp(&b.name)));
-        let allowed_deps: Vec<String> = present_layers
+        let allowed_deps = present
             .iter()
             .filter(|prev| prev.rank() < layer.rank())
             .map(|prev| String::from(prev.module_name()))
             .collect();
-        present_layers.push(layer);
-        submodules.push(PlannedSubmodule {
-            name: String::from(layer.module_name()),
-            layer,
-            symbols,
-            allowed_deps,
-        });
+        present.push(layer);
+        submodules.push(PlannedSubmodule { name: String::from(layer.module_name()), layer, symbols, allowed_deps });
     }
 
-    // Verify strict topological rank ordering across all planned dependency edges.
-    let rank_by_name: BTreeMap<&str, u8> = submodules
-        .iter()
-        .map(|sub| (sub.name.as_str(), sub.layer.rank()))
-        .collect();
+    let rank_by_name: BTreeMap<&str, u8> = submodules.iter().map(|s| (s.name.as_str(), s.layer.rank())).collect();
     let is_acyclic = submodules.iter().all(|sub| {
-        sub.allowed_deps.iter().all(|dep| {
-            rank_by_name
-                .get(dep.as_str())
-                .is_some_and(|&dep_rank| dep_rank < sub.layer.rank())
-        })
+        sub.allowed_deps.iter().all(|dep| rank_by_name.get(dep.as_str()).is_some_and(|&r| r < sub.layer.rank()))
     });
 
     let mut public_exports = Vec::new();
-    let mut facade_mod_rs = String::new();
-    let _ = writeln!(facade_mod_rs, "#![forbid(unsafe_code)]");
-    let _ = writeln!(
-        facade_mod_rs,
-        "//! Thin acyclic facade for module `{root_module}`."
-    );
-    let _ = writeln!(facade_mod_rs);
-
+    let mut facade_mod_rs = rust0_header(&format!("Thin acyclic facade for module `{root_module}`."));
     for sub in &submodules {
-        let has_public_symbol = sub
-            .symbols
-            .iter()
-            .any(|sym| sym.visibility == SymbolVisibility::Pub);
-        let mod_vis = if has_public_symbol {
-            "pub"
-        } else {
-            "pub(crate)"
-        };
-        let _ = writeln!(facade_mod_rs, "{mod_vis} mod {};", sub.name);
+        let vis = if sub.symbols.iter().any(|s| s.visibility == SymbolVisibility::Pub) { "pub" } else { "pub(crate)" };
+        let _ = writeln!(facade_mod_rs, "{vis} mod {};", sub.name);
     }
-
-    if !submodules.is_empty() {
-        let _ = writeln!(facade_mod_rs);
-    }
-
+    if !submodules.is_empty() { let _ = writeln!(facade_mod_rs); }
     for sub in &submodules {
-        for sym in &sub.symbols {
-            if sym.visibility == SymbolVisibility::Pub {
-                let reexport = format!("pub use {}::{};", sub.name, sym.name);
-                let _ = writeln!(facade_mod_rs, "{reexport}");
-                public_exports.push(reexport);
-            }
+        for sym in sub.symbols.iter().filter(|s| s.visibility == SymbolVisibility::Pub) {
+            let reexport = format!("pub use {}::{};", sub.name, sym.name);
+            let _ = writeln!(facade_mod_rs, "{reexport}");
+            public_exports.push(reexport);
         }
     }
 
-    TopologyPlan {
-        root_module,
-        submodules,
-        public_exports,
-        internal_helpers,
-        is_acyclic,
-        facade_mod_rs,
-    }
+    TopologyPlan { root_module, submodules, public_exports, internal_helpers, is_acyclic, facade_mod_rs }
 }
 
-// ============================================================================
-// Engine 2: Parse-Don't-Validate Newtype Synthesizer (`parse_dont_validate.rs`)
-// ============================================================================
+// --- Engine 2: Parse-Don't-Validate Newtype Synthesizer (`parse_dont_validate.rs`) ---
 
 /// Engine 2 (`parse_dont_validate.rs`): synthesizes a `#[repr(transparent)]`
-/// zero-cost newtype with boundary `try_new(raw) -> Result<Self, DomainError>`
-/// and `const fn get(self)`.
+/// zero-cost newtype with boundary `try_new(raw) -> Result<Self, DomainError>` and `const fn get(self)`.
 #[must_use]
-pub fn emit_parse_dont_validate(
-    unit_name: &str,
-    inner_ty: &str,
-    min: Option<i128>,
-    max: Option<i128>,
-) -> String {
-    let ty_ident = sanitize_type_ident(unit_name, "DomainUnit");
-    let inner = inner_ty.trim();
-    let inner = if inner.is_empty() { "i64" } else { inner };
-
-    let mut out = String::new();
-    let _ = writeln!(out, "#![forbid(unsafe_code)]");
-    let _ = writeln!(
+pub fn emit_parse_dont_validate(unit_name: &str, inner_ty: &str, min: Option<i128>, max: Option<i128>) -> String {
+    let ty = sanitize_type_ident(unit_name, "DomainUnit");
+    let inner = match inner_ty.trim() { "" => "i64", t => t };
+    let mut out = rust0_header(&format!("Parse-don't-validate zero-cost newtype for `{ty}`."));
+    out.push_str(TPL_DOMAIN_ERROR);
+    let _ = write!(
         out,
-        "//! Parse-don't-validate zero-cost newtype for `{ty_ident}`."
+        concat!(
+            "/// Zero-cost validated domain newtype wrapping `{inner}`.\n#[repr(transparent)]\n",
+            "#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]\n",
+            "pub struct {ty}({inner});\n\nimpl {ty} {{\n",
+            "    /// Validates `raw` once at the boundary and constructs a `{ty}`.\n",
+            "    pub const fn try_new(raw: {inner}) -> Result<Self, DomainError> {{\n",
+        ),
+        ty = ty,
+        inner = inner,
     );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "/// Explicit boundary validation error preserving failure visibility (`HIR-07`)."
-    );
-    let _ = writeln!(
-        out,
-        "#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]"
-    );
-    let _ = writeln!(out, "pub enum DomainError {{");
-    let _ = writeln!(out, "    /// Raw value fell below the inclusive lower bound.");
-    let _ = writeln!(out, "    BelowMin {{ min: i128 }},");
-    let _ = writeln!(out, "    /// Raw value exceeded the inclusive upper bound.");
-    let _ = writeln!(out, "    AboveMax {{ max: i128 }},");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "impl core::fmt::Display for DomainError {{");
-    let _ = writeln!(
-        out,
-        "    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{"
-    );
-    let _ = writeln!(out, "        match *self {{");
-    let _ = writeln!(
-        out,
-        "            Self::BelowMin {{ min }} => write!(f, \"value below minimum bound {{min}}\"),"
-    );
-    let _ = writeln!(
-        out,
-        "            Self::AboveMax {{ max }} => write!(f, \"value above maximum bound {{max}}\"),"
-    );
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "impl core::error::Error for DomainError {{}}");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "/// Zero-cost validated domain newtype wrapping `{inner}`."
-    );
-    let _ = writeln!(out, "#[repr(transparent)]");
-    let _ = writeln!(
-        out,
-        "#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]"
-    );
-    let _ = writeln!(out, "pub struct {ty_ident}({inner});");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "impl {ty_ident} {{");
-    let _ = writeln!(
-        out,
-        "    /// Validates `raw` once at the boundary and constructs a `{ty_ident}`."
-    );
-    let _ = writeln!(
-        out,
-        "    pub const fn try_new(raw: {inner}) -> Result<Self, DomainError> {{"
-    );
-    if let Some(lo) = min {
-        let _ = writeln!(out, "        if raw < {lo} {{");
-        let _ = writeln!(out, "            return Err(DomainError::BelowMin {{ min: {lo} }});");
-        let _ = writeln!(out, "        }}");
+    for (bound, op, variant, field) in [(min, "<", "BelowMin", "min"), (max, ">", "AboveMax", "max")] {
+        if let Some(val) = bound {
+            let _ = write!(
+                out,
+                "        if raw {op} {val} {{\n            return Err(DomainError::{variant} {{ {field}: {val} }});\n        }}\n"
+            );
+        }
     }
-    if let Some(hi) = max {
-        let _ = writeln!(out, "        if raw > {hi} {{");
-        let _ = writeln!(out, "            return Err(DomainError::AboveMax {{ max: {hi} }});");
-        let _ = writeln!(out, "        }}");
-    }
-    let _ = writeln!(out, "        Ok(Self(raw))");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "    /// Returns the validated underlying `{inner}` value.");
-    let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(out, "    pub const fn get(self) -> {inner} {{");
-    let _ = writeln!(out, "        self.0");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-
+    let _ = write!(
+        out,
+        "        Ok(Self(raw))\n    }}\n\n    /// Returns the validated underlying `{inner}` value.\n    #[must_use]\n    pub const fn get(self) -> {inner} {{\n        self.0\n    }}\n}}\n",
+    );
     out
 }
 
-// ============================================================================
-// Engine 3: Compile-Time Typestate Machine Synthesizer (`typestate_synth.rs`)
-// ============================================================================
+// --- Engine 3: Compile-Time Typestate Machine Synthesizer (`typestate_synth.rs`) ---
 
 /// Engine 3 (`typestate_synth.rs`): synthesizes zero-size `PhantomData<S>`
-/// compile-time typestate structs, sealed state markers, and `step_in_place`
-/// so illegal state transitions are statically unrepresentable.
+/// compile-time typestate structs, sealed state markers, and `step_in_place`.
 #[must_use]
-pub fn emit_typestate_machine(
-    machine_name: &str,
-    states: &[&str],
-    transitions: &[(&str, &str, &str)],
-) -> String {
-    let machine_ty = sanitize_type_ident(machine_name, "StateMachine");
-    let state_trait = format!("{machine_ty}State");
-    let transition_trait = format!("{machine_ty}Transition");
+pub fn emit_typestate_machine(machine_name: &str, states: &[&str], transitions: &[(&str, &str, &str)]) -> String {
+    let m = sanitize_type_ident(machine_name, "StateMachine");
+    let (st, tr) = (format!("{m}State"), format!("{m}Transition"));
+    let raw_states: BTreeSet<&str> = states.iter().copied().collect();
+    let (mut unique_states, mut seen) = dedup_type_idents(states, "State");
 
-    let mut unique_states: Vec<String> = Vec::new();
-    let mut seen_states: BTreeSet<String> = BTreeSet::new();
-    let raw_state_set: BTreeSet<&str> = states.iter().copied().collect();
-
-    for &raw_state in states {
-        let sanitized = sanitize_type_ident(raw_state, "State");
-        if seen_states.insert(sanitized.clone()) {
-            unique_states.push(sanitized);
-        }
-    }
-
-    // Resolve each transition tuple cleanly whether supplied as
-    // `(from, event, to)` or `(from, to, event)`.
-    let mut resolved_transitions: Vec<(String, String, String)> = Vec::new();
     let mut valid_edges: BTreeSet<(String, String)> = BTreeSet::new();
-
+    let mut by_from: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for &(a, b, c) in transitions {
-        let (raw_from, raw_event, raw_to) =
-            if raw_state_set.contains(b) && !raw_state_set.contains(c) {
-                (a, c, b)
-            } else {
-                (a, b, c)
-            };
-        let from_ty = sanitize_type_ident(raw_from, "FromState");
-        let to_ty = sanitize_type_ident(raw_to, "ToState");
-        let event_fn = to_snake_case(raw_event, "advance");
-
-        if seen_states.insert(from_ty.clone()) {
-            unique_states.push(from_ty.clone());
+        let (rf, re, rt) = if raw_states.contains(b) && !raw_states.contains(c) { (a, c, b) } else { (a, b, c) };
+        let (from_ty, to_ty, event_fn) = (
+            sanitize_type_ident(rf, "FromState"),
+            sanitize_type_ident(rt, "ToState"),
+            to_snake_case(re, "advance"),
+        );
+        for s in [&from_ty, &to_ty] {
+            if seen.insert(s.clone()) { unique_states.push(s.clone()); }
         }
-        if seen_states.insert(to_ty.clone()) {
-            unique_states.push(to_ty.clone());
-        }
-
         valid_edges.insert((from_ty.clone(), to_ty.clone()));
-        resolved_transitions.push((from_ty, event_fn, to_ty));
+        by_from.entry(from_ty).or_default().push((event_fn, to_ty));
     }
 
-    let mut out = String::new();
-    let _ = writeln!(out, "#![forbid(unsafe_code)]");
-    let _ = writeln!(
-        out,
-        "//! Compile-time typestate machine `{machine_ty}` with sealed state markers."
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(out, "use core::marker::PhantomData;");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "mod sealed {{");
-    let _ = writeln!(out, "    pub trait Sealed {{}}");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "/// Sealed state marker trait for `{machine_ty}`."
-    );
-    let _ = writeln!(out, "pub trait {state_trait}: sealed::Sealed {{}}");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "/// Sealed compile-time witness permitting transition `Self -> Next`."
-    );
-    let _ = writeln!(
-        out,
-        "pub trait {transition_trait}<Next: {state_trait}>: {state_trait} {{}}"
-    );
-    let _ = writeln!(out);
-
-    for state_ty in &unique_states {
-        let _ = writeln!(out, "/// Zero-size state marker `{state_ty}`.");
-        let _ = writeln!(
+    let subs = [("$M", m.as_str()), ("$ST", st.as_str()), ("$TR", tr.as_str())];
+    let mut out = rust0_header(&format!("Compile-time typestate machine `{m}` with sealed state markers."));
+    push_tpl(&mut out, TPL_TYPESTATE_PREAMBLE, &subs);
+    for s in &unique_states {
+        let _ = write!(
             out,
-            "#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default)]"
+            "/// Zero-size state marker `{s}`.\n#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default)]\npub struct {s};\nimpl sealed::Sealed for {s} {{}}\nimpl {st} for {s} {{}}\n\n",
         );
-        let _ = writeln!(out, "pub struct {state_ty};");
-        let _ = writeln!(out, "impl sealed::Sealed for {state_ty} {{}}");
-        let _ = writeln!(out, "impl {state_trait} for {state_ty} {{}}");
-        let _ = writeln!(out);
     }
-
     for (from_ty, to_ty) in &valid_edges {
-        let _ = writeln!(out, "impl {transition_trait}<{to_ty}> for {from_ty} {{}}");
+        let _ = writeln!(out, "impl {tr}<{to_ty}> for {from_ty} {{}}");
     }
-    if !valid_edges.is_empty() {
-        let _ = writeln!(out);
+    if !valid_edges.is_empty() { let _ = writeln!(out); }
+    push_tpl(&mut out, TPL_TYPESTATE_BODY, &subs);
+    if let Some(init) = unique_states.first() {
+        push_tpl(&mut out, TPL_TYPESTATE_INIT, &[("$M", &m), ("$INIT", init)]);
     }
-
-    let _ = writeln!(
-        out,
-        "/// Zero-allocation typestate machine carrying zero-size `PhantomData<S>`."
-    );
-    let _ = writeln!(out, "#[derive(Debug, Eq, PartialEq)]");
-    let _ = writeln!(out, "pub struct {machine_ty}<S: {state_trait}> {{");
-    let _ = writeln!(out, "    payload: u64,");
-    let _ = writeln!(out, "    _state: PhantomData<S>,");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-
-    if let Some(initial_state) = unique_states.first() {
-        let _ = writeln!(out, "impl {machine_ty}<{initial_state}> {{");
-        let _ = writeln!(
-            out,
-            "    /// Initializes `{machine_ty}` in its canonical entry state `{initial_state}`."
-        );
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(out, "    pub const fn new(payload: u64) -> Self {{");
-        let _ = writeln!(out, "        Self {{");
-        let _ = writeln!(out, "            payload,");
-        let _ = writeln!(out, "            _state: PhantomData,");
-        let _ = writeln!(out, "        }}");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out, "}}");
-        let _ = writeln!(out);
-    }
-
-    let _ = writeln!(out, "impl<S: {state_trait}> {machine_ty}<S> {{");
-    let _ = writeln!(out, "    /// Reads the state machine payload.");
-    let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(out, "    pub const fn payload(&self) -> u64 {{");
-    let _ = writeln!(out, "        self.payload");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "    /// In-place zero-allocation transition statically guarded by `{transition_trait}`."
-    );
-    let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(
-        out,
-        "    pub const fn step_in_place<Next>(self) -> {machine_ty}<Next>"
-    );
-    let _ = writeln!(out, "    where");
-    let _ = writeln!(out, "        S: {transition_trait}<Next>,");
-    let _ = writeln!(out, "        Next: {state_trait},");
-    let _ = writeln!(out, "    {{");
-    let _ = writeln!(out, "        {machine_ty} {{");
-    let _ = writeln!(out, "            payload: self.payload,");
-    let _ = writeln!(out, "            _state: PhantomData,");
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-
-    // Group named transitions by source state for clean idiomatic impl blocks.
-    let mut transitions_by_from: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
-    for (from_ty, event_fn, to_ty) in resolved_transitions {
-        transitions_by_from
-            .entry(from_ty)
-            .or_default()
-            .push((event_fn, to_ty));
-    }
-
-    for (from_ty, edges) in transitions_by_from {
-        let _ = writeln!(out);
-        let _ = writeln!(out, "impl {machine_ty}<{from_ty}> {{");
-        let mut used_methods: BTreeSet<String> = BTreeSet::new();
+    push_tpl(&mut out, TPL_TYPESTATE_STEP, &subs);
+    for (from_ty, edges) in by_from {
+        let _ = write!(out, "\nimpl {m}<{from_ty}> {{\n");
+        let mut used: BTreeSet<String> = BTreeSet::new();
         for (event_fn, to_ty) in edges {
-            let method_name = if used_methods.insert(event_fn.clone()) {
+            let method = if used.insert(event_fn.clone()) {
                 event_fn
             } else {
-                let disambiguated = format!("{event_fn}_to_{}", to_snake_case(&to_ty, "next"));
-                used_methods.insert(disambiguated.clone());
-                disambiguated
+                let dis = format!("{event_fn}_to_{}", to_snake_case(&to_ty, "next"));
+                used.insert(dis.clone());
+                dis
             };
-            let _ = writeln!(
+            let _ = write!(
                 out,
-                "    /// Transitions `{from_ty}` -> `{to_ty}` in place."
+                "    /// Transitions `{from_ty}` -> `{to_ty}` in place.\n    #[must_use]\n    pub const fn {method}(self) -> {m}<{to_ty}> {{\n        self.step_in_place::<{to_ty}>()\n    }}\n",
             );
-            let _ = writeln!(out, "    #[must_use]");
-            let _ = writeln!(
-                out,
-                "    pub const fn {method_name}(self) -> {machine_ty}<{to_ty}> {{"
-            );
-            let _ = writeln!(out, "        self.step_in_place::<{to_ty}>()");
-            let _ = writeln!(out, "    }}");
         }
         let _ = writeln!(out, "}}");
     }
-
     out
 }
 
-// ============================================================================
-// Engine 4: Static vs. Open-Port Dispatch Synthesizer (`dispatch_synth.rs`)
-// ============================================================================
+// --- Engine 4: Static vs. Open-Port Dispatch Synthesizer (`dispatch_synth.rs`) ---
 
 /// Engine 4 (`dispatch_synth.rs`): emits closed static-monomorphized `enum`
-/// dispatch by default (zero virtual dispatch), and a controlled `port` trait
-/// adapter shell ONLY when `is_open_plugin_port == true`.
+/// dispatch by default, and a controlled `port` trait adapter shell ONLY when `is_open_plugin_port`.
 #[must_use]
-pub fn emit_dispatch_synth(
-    enum_name: &str,
-    variants: &[&str],
-    is_open_plugin_port: bool,
-) -> String {
-    let enum_ty = sanitize_type_ident(enum_name, "DispatchKind");
-    let mut unique_variants: Vec<String> = Vec::new();
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-
-    for &raw_variant in variants {
-        let variant_ty = sanitize_type_ident(raw_variant, "Variant");
-        if seen.insert(variant_ty.clone()) {
-            unique_variants.push(variant_ty);
-        }
-    }
-
-    let mut out = String::new();
-    let _ = writeln!(out, "#![forbid(unsafe_code)]");
-    let _ = writeln!(
-        out,
-        "//! Closed static-monomorphized dispatch enum `{enum_ty}`."
+pub fn emit_dispatch_synth(enum_name: &str, variants: &[&str], is_open_plugin_port: bool) -> String {
+    let ty = sanitize_type_ident(enum_name, "DispatchKind");
+    let (unique, _) = dedup_type_idents(variants, "Variant");
+    let mut out = rust0_header(&format!("Closed static-monomorphized dispatch enum `{ty}`."));
+    emit_unit_enum(&mut out, &ty, &unique);
+    let _ = writeln!(out, "impl {ty} {{");
+    emit_match_method(
+        &mut out,
+        "Static monomorphized dispatch tag with zero vtable overhead.",
+        "pub const fn dispatch_id(self) -> u32",
+        unique.iter().enumerate().map(|(i, v)| (v.clone(), i.to_string())),
     );
     let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]"
+    emit_match_method(
+        &mut out,
+        "Static monomorphized variant label.",
+        "pub const fn variant_name(self) -> &'static str",
+        unique.iter().map(|v| (v.clone(), format!("\"{v}\""))),
     );
-    let _ = writeln!(out, "pub enum {enum_ty} {{");
-    for variant in &unique_variants {
-        let _ = writeln!(out, "    {variant},");
-    }
     let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "impl {enum_ty} {{");
-    let _ = writeln!(
-        out,
-        "    /// Static monomorphized dispatch tag with zero vtable overhead."
-    );
-    let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(out, "    pub const fn dispatch_id(self) -> u32 {{");
-    let _ = writeln!(out, "        match self {{");
-    for (idx, variant) in unique_variants.iter().enumerate() {
-        let _ = writeln!(out, "            Self::{variant} => {idx},");
-    }
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "    /// Static monomorphized variant label.");
-    let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(out, "    pub const fn variant_name(self) -> &'static str {{");
-    let _ = writeln!(out, "        match self {{");
-    for variant in &unique_variants {
-        let _ = writeln!(out, "            Self::{variant} => \"{variant}\",");
-    }
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-
     if is_open_plugin_port {
-        let port_trait = format!("{enum_ty}Port");
-        let adapter_ty = format!("{enum_ty}PortAdapter");
-        let _ = writeln!(out);
-        let _ = writeln!(
-            out,
-            "/// Explicitly gated Zone C open plugin port contract (`HIR-08`/`HIR-09`)."
-        );
-        let _ = writeln!(out, "pub trait {port_trait} {{");
-        let _ = writeln!(out, "    /// Returns the stable numeric port dispatch identifier.");
-        let _ = writeln!(out, "    fn port_id(&self) -> u32;");
-        let _ = writeln!(out, "    /// Returns the stable symbolic port name.");
-        let _ = writeln!(out, "    fn port_name(&self) -> &'static str;");
-        let _ = writeln!(out, "}}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "impl {port_trait} for {enum_ty} {{");
-        let _ = writeln!(out, "    fn port_id(&self) -> u32 {{");
-        let _ = writeln!(out, "        self.dispatch_id()");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "    fn port_name(&self) -> &'static str {{");
-        let _ = writeln!(out, "        self.variant_name()");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out, "}}");
-        let _ = writeln!(out);
-        let _ = writeln!(
-            out,
-            "/// Controlled boundary adapter shell for open plugin implementations."
-        );
-        let _ = writeln!(out, "pub struct {adapter_ty}<'a> {{");
-        let _ = writeln!(out, "    inner: &'a dyn {port_trait},");
-        let _ = writeln!(out, "}}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "impl<'a> {adapter_ty}<'a> {{");
-        let _ = writeln!(out, "    /// Wraps an open plugin port implementation.");
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(
-            out,
-            "    pub const fn new(inner: &'a dyn {port_trait}) -> Self {{"
-        );
-        let _ = writeln!(out, "        Self {{ inner }}");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "    /// Forwards dispatch identifier lookup through the port.");
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(out, "    pub fn dispatch_id(&self) -> u32 {{");
-        let _ = writeln!(out, "        self.inner.port_id()");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "    /// Forwards symbolic name lookup through the port.");
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(out, "    pub fn port_name(&self) -> &'static str {{");
-        let _ = writeln!(out, "        self.inner.port_name()");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out, "}}");
+        let (port, adapter) = (format!("{ty}Port"), format!("{ty}PortAdapter"));
+        push_tpl(&mut out, TPL_OPEN_PORT, &[("$TY", &ty), ("$PT", &port), ("$AD", &adapter)]);
     }
-
     out
 }
 
-// ============================================================================
-// Engine 5: SemVer & GFCBOR1 Evolution Guard (`semver_evolution.rs`)
-// ============================================================================
+// --- Engine 5: SemVer & GFCBOR1 Evolution Guard (`semver_evolution.rs`) ---
 
 /// Engine 5 (`semver_evolution.rs`): emits `#[non_exhaustive]`, controlled
-/// constructors, getter accessors, and `GFCBOR1` tombstone assertions
-/// (`const TOMBSTONE_TAGS: &[u32]`).
+/// constructors, getter accessors, and `GFCBOR1` tombstone assertions.
 #[must_use]
-pub fn emit_semver_evolution_guard(
-    type_name: &str,
-    fields: &[(&str, &str, u32)],
-    tombstones: &[u32],
-) -> String {
-    let ty_ident = sanitize_type_ident(type_name, "VersionedRecord");
-
-    let mut sanitized_fields: Vec<(String, String, u32)> = Vec::with_capacity(fields.len());
-    let mut seen_fields: BTreeSet<String> = BTreeSet::new();
-    for &(raw_name, raw_ty, cbor_tag) in fields {
-        let mut field_ident = to_snake_case(raw_name, "field");
-        if !seen_fields.insert(field_ident.clone()) {
-            field_ident = format!("{field_ident}_{cbor_tag}");
-            seen_fields.insert(field_ident.clone());
+pub fn emit_semver_evolution_guard(type_name: &str, fields: &[(&str, &str, u32)], tombstones: &[u32]) -> String {
+    let ty = sanitize_type_ident(type_name, "VersionedRecord");
+    let mut sanitized: Vec<(String, String, u32)> = Vec::with_capacity(fields.len());
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for &(raw_name, raw_ty, tag) in fields {
+        let mut ident = to_snake_case(raw_name, "field");
+        if !seen.insert(ident.clone()) {
+            ident = format!("{ident}_{tag}");
+            seen.insert(ident.clone());
         }
-        let ty_str = raw_ty.trim();
-        let ty_str = if ty_str.is_empty() { "u64" } else { ty_str };
-        sanitized_fields.push((field_ident, String::from(ty_str), cbor_tag));
+        let ty_str = match raw_ty.trim() { "" => "u64", t => t };
+        sanitized.push((ident, String::from(ty_str), tag));
     }
-
     let sorted_tombstones: BTreeSet<u32> = tombstones.iter().copied().collect();
 
-    let mut out = String::new();
-    let _ = writeln!(out, "#![forbid(unsafe_code)]");
-    let _ = writeln!(
+    let mut out = rust0_header(&format!("SemVer-hardened `GFCBOR1` evolution guard for `{ty}`."));
+    let _ = write!(
         out,
-        "//! SemVer-hardened `GFCBOR1` evolution guard for `{ty_ident}`."
+        "/// Backward-compatible `GFCBOR1` record guarded against breaking field additions.\n#[non_exhaustive]\n#[derive(Debug, Clone, Eq, PartialEq)]\npub struct {ty} {{\n",
     );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "/// Backward-compatible `GFCBOR1` record guarded against breaking field additions."
-    );
-    let _ = writeln!(out, "#[non_exhaustive]");
-    let _ = writeln!(out, "#[derive(Debug, Clone, Eq, PartialEq)]");
-    let _ = writeln!(out, "pub struct {ty_ident} {{");
-    for (field_ident, field_ty, cbor_tag) in &sanitized_fields {
-        let _ = writeln!(out, "    /// `GFCBOR1` field tag `{cbor_tag}`.");
-        let _ = writeln!(out, "    {field_ident}: {field_ty},");
+    for (ident, fty, tag) in &sanitized {
+        let _ = write!(out, "    /// `GFCBOR1` field tag `{tag}`.\n    {ident}: {fty},\n");
     }
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "impl {ty_ident} {{");
-    let _ = writeln!(out, "    /// `GFCBOR1` schema protocol version.");
-    let _ = writeln!(out, "    pub const GFCBOR1_SCHEMA_VERSION: u32 = 1;");
-    let _ = writeln!(out);
+    let _ = write!(out, "}}\n\nimpl {ty} {{\n    /// `GFCBOR1` schema protocol version.\n    pub const GFCBOR1_SCHEMA_VERSION: u32 = 1;\n\n");
+    emit_u32_const_slice(&mut out, "Active `GFCBOR1` field tags in declaration order.", "ACTIVE_FIELD_TAGS", sanitized.iter().map(|(_, _, t)| *t));
+    emit_u32_const_slice(&mut out, "Permanently retired `GFCBOR1` field tags forbidden from reuse.", "TOMBSTONE_TAGS", sorted_tombstones.iter().copied());
 
-    let active_tags_csv: Vec<String> = sanitized_fields
-        .iter()
-        .map(|(_, _, tag)| tag.to_string())
-        .collect();
-    let _ = writeln!(out, "    /// Active `GFCBOR1` field tags in declaration order.");
-    let _ = writeln!(
+    let params = sanitized.iter().map(|(n, t, _)| format!("{n}: {t}")).collect::<Vec<_>>().join(", ");
+    let _ = write!(
         out,
-        "    pub const ACTIVE_FIELD_TAGS: &[u32] = &[{}];",
-        active_tags_csv.join(", ")
+        "    /// Controlled constructor preserving `#[non_exhaustive]` SemVer evolution.\n    #[must_use]\n    pub const fn new({params}) -> Self {{\n        Self {{\n",
     );
-    let _ = writeln!(out);
-
-    let tombstone_tags_csv: Vec<String> = sorted_tombstones
-        .iter()
-        .map(u32::to_string)
-        .collect();
-    let _ = writeln!(
-        out,
-        "    /// Permanently retired `GFCBOR1` field tags forbidden from reuse."
-    );
-    let _ = writeln!(
-        out,
-        "    pub const TOMBSTONE_TAGS: &[u32] = &[{}];",
-        tombstone_tags_csv.join(", ")
-    );
-    let _ = writeln!(out);
-
-    // Controlled constructor.
-    let params_csv: Vec<String> = sanitized_fields
-        .iter()
-        .map(|(name, ty, _)| format!("{name}: {ty}"))
-        .collect();
-    let _ = writeln!(
-        out,
-        "    /// Controlled constructor preserving `#[non_exhaustive]` SemVer evolution."
-    );
-    let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(
-        out,
-        "    pub const fn new({}) -> Self {{",
-        params_csv.join(", ")
-    );
-    let _ = writeln!(out, "        Self {{");
-    for (field_ident, _, _) in &sanitized_fields {
-        let _ = writeln!(out, "            {field_ident},");
-    }
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "    }}");
-
-    // Getter accessors.
-    for (field_ident, field_ty, cbor_tag) in &sanitized_fields {
-        let _ = writeln!(out);
-        let _ = writeln!(
+    for (ident, _, _) in &sanitized { let _ = writeln!(out, "            {ident},"); }
+    out.push_str("        }\n    }\n");
+    for (ident, fty, tag) in &sanitized {
+        let _ = write!(
             out,
-            "    /// Read-only accessor for `{field_ident}` (`GFCBOR1` tag `{cbor_tag}`)."
+            "\n    /// Read-only accessor for `{ident}` (`GFCBOR1` tag `{tag}`).\n    #[must_use]\n    pub const fn {ident}(&self) -> &{fty} {{\n        &self.{ident}\n    }}\n",
         );
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(
-            out,
-            "    pub const fn {field_ident}(&self) -> &{field_ty} {{"
-        );
-        let _ = writeln!(out, "        &self.{field_ident}");
-        let _ = writeln!(out, "    }}");
     }
-
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "    /// Returns `true` if `tag` is permanently retired in `TOMBSTONE_TAGS`."
-    );
-    let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(out, "    pub const fn is_tombstone_tag(tag: u32) -> bool {{");
-    let _ = writeln!(out, "        let mut idx = 0;");
-    let _ = writeln!(out, "        while idx < Self::TOMBSTONE_TAGS.len() {{");
-    let _ = writeln!(out, "            if Self::TOMBSTONE_TAGS[idx] == tag {{");
-    let _ = writeln!(out, "                return true;");
-    let _ = writeln!(out, "            }}");
-    let _ = writeln!(out, "            idx += 1;");
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "        false");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-
-    // Compile-time GFCBOR1 tombstone & duplicate-tag assertion.
-    let _ = writeln!(
-        out,
-        "const _: () = {{"
-    );
-    let _ = writeln!(out, "    let mut i = 0;");
-    let _ = writeln!(out, "    while i < {ty_ident}::ACTIVE_FIELD_TAGS.len() {{");
-    let _ = writeln!(out, "        let tag = {ty_ident}::ACTIVE_FIELD_TAGS[i];");
-    let _ = writeln!(out, "        let mut j = 0;");
-    let _ = writeln!(out, "        while j < {ty_ident}::TOMBSTONE_TAGS.len() {{");
-    let _ = writeln!(
-        out,
-        "            assert!(tag != {ty_ident}::TOMBSTONE_TAGS[j], \"GFCBOR1 active tag collides with tombstone\");"
-    );
-    let _ = writeln!(out, "            j += 1;");
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "        let mut k = i + 1;");
-    let _ = writeln!(out, "        while k < {ty_ident}::ACTIVE_FIELD_TAGS.len() {{");
-    let _ = writeln!(
-        out,
-        "            assert!(tag != {ty_ident}::ACTIVE_FIELD_TAGS[k], \"GFCBOR1 duplicate active field tag\");"
-    );
-    let _ = writeln!(out, "            k += 1;");
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "        i += 1;");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}};");
-
+    push_tpl(&mut out, TPL_SEMVER_TAIL, &[("$TY", &ty)]);
     out
 }
 
-// ============================================================================
-// Engine 6: Zero-Proc-Macro Display & Error Skeletons (`macro_skeletons.rs`)
-// ============================================================================
+// --- Engine 6: Zero-Proc-Macro Display & Error Skeletons (`macro_skeletons.rs`) ---
 
-/// Engine 6 (`macro_skeletons.rs`): emits zero-runtime-cost
-/// `core::fmt::Display` and `core::error::Error` skeletons with zero
-/// proc-macros and zero `#[allow(...)]`.
+/// Engine 6 (`macro_skeletons.rs`): emits zero-runtime-cost `core::fmt::Display`
+/// and `core::error::Error` skeletons with zero proc-macros and zero `#[allow(...)]`.
 #[must_use]
 pub fn emit_macro_skeletons(type_name: &str, error_variants: &[(&str, &str)]) -> String {
-    let ty_ident = sanitize_type_ident(type_name, "AppError");
-    let mut unique_variants: Vec<(String, String)> = Vec::with_capacity(error_variants.len());
+    let ty = sanitize_type_ident(type_name, "AppError");
+    let mut unique: Vec<(String, String)> = Vec::with_capacity(error_variants.len());
     let mut seen: BTreeSet<String> = BTreeSet::new();
-
-    for &(raw_variant, raw_msg) in error_variants {
-        let variant_ty = sanitize_type_ident(raw_variant, "Variant");
-        if seen.insert(variant_ty.clone()) {
-            unique_variants.push((variant_ty, escape_rust_str(raw_msg)));
-        }
+    for &(raw_v, raw_msg) in error_variants {
+        let v = sanitize_type_ident(raw_v, "Variant");
+        if seen.insert(v.clone()) { unique.push((v, escape_rust_str(raw_msg))); }
     }
-
-    let mut out = String::new();
-    let _ = writeln!(out, "#![forbid(unsafe_code)]");
-    let _ = writeln!(
-        out,
-        "//! Zero-proc-macro `Display` and `Error` skeleton for `{ty_ident}`."
+    let mut out = rust0_header(&format!("Zero-proc-macro `Display` and `Error` skeleton for `{ty}`."));
+    let names: Vec<String> = unique.iter().map(|(v, _)| v.clone()).collect();
+    emit_unit_enum(&mut out, &ty, &names);
+    let _ = writeln!(out, "impl {ty} {{");
+    emit_match_method(
+        &mut out,
+        "Returns the static zero-allocation diagnostic message.",
+        "pub const fn message(self) -> &'static str",
+        unique.into_iter().map(|(v, msg)| (v, format!("\"{msg}\""))),
     );
-    let _ = writeln!(out);
-    let _ = writeln!(
+    let _ = write!(
         out,
-        "#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]"
+        "}}\n\nimpl core::fmt::Display for {ty} {{\n    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{\n        f.write_str(self.message())\n    }}\n}}\n\nimpl core::error::Error for {ty} {{}}\n",
     );
-    let _ = writeln!(out, "pub enum {ty_ident} {{");
-    for (variant, _) in &unique_variants {
-        let _ = writeln!(out, "    {variant},");
-    }
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "impl {ty_ident} {{");
-    let _ = writeln!(
-        out,
-        "    /// Returns the static zero-allocation diagnostic message."
-    );
-    let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(out, "    pub const fn message(self) -> &'static str {{");
-    let _ = writeln!(out, "        match self {{");
-    for (variant, escaped_msg) in &unique_variants {
-        let _ = writeln!(out, "            Self::{variant} => \"{escaped_msg}\",");
-    }
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "impl core::fmt::Display for {ty_ident} {{");
-    let _ = writeln!(
-        out,
-        "    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{"
-    );
-    let _ = writeln!(out, "        f.write_str(self.message())");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "impl core::error::Error for {ty_ident} {{}}");
-
     out
 }
 
-// ============================================================================
-// Unit Tests
-// ============================================================================
+// --- Unit Tests ---
 
 #[cfg(test)]
 mod tests {
@@ -1069,84 +579,48 @@ mod tests {
         plan_module_topology,
     };
 
-    /// Verifies that synthesized Rust 2024 source has balanced `()`, `[]`, `{}`
-    /// delimiters (respecting string literals and line comments), starts with
-    /// `#![forbid(unsafe_code)]`, has zero `#[allow(`, zero `#![allow(`, zero
-    /// `unsafe` blocks/items, and optionally zero `dyn ` occurrences.
-    fn assert_rust0_hygiene(src: &str, forbid_dyn: bool) {
-        assert!(
-            src.starts_with("#![forbid(unsafe_code)]"),
-            "missing #![forbid(unsafe_code)] header:\n{src}"
-        );
-        assert!(
-            !src.contains("#[allow(") && !src.contains("#![allow("),
-            "unexpected allow attribute in synthesized source:\n{src}"
-        );
-        assert!(
-            !src.contains("unsafe {")
-                && !src.contains("unsafe fn")
-                && !src.contains("unsafe impl")
-                && !src.contains("unsafe trait"),
-            "unexpected unsafe construct in synthesized source:\n{src}"
-        );
-        if forbid_dyn {
-            assert!(
-                !src.contains("dyn "),
-                "unexpected dynamic dispatch in closed synthesized source:\n{src}"
-            );
-        }
+    const FORBIDDEN: &[&str] = &["#[allow(", "#![allow(", "unsafe {", "unsafe fn", "unsafe impl", "unsafe trait"];
 
+    fn assert_rust0_hygiene(src: &str, forbid_dyn: bool) {
+        assert!(src.starts_with("#![forbid(unsafe_code)]"), "missing forbid header:\n{src}");
+        for bad in FORBIDDEN { assert!(!src.contains(bad), "forbidden `{bad}` in:\n{src}"); }
+        if forbid_dyn { assert!(!src.contains("dyn "), "unexpected `dyn ` in:\n{src}"); }
         let mut stack: Vec<char> = Vec::new();
         for line in src.lines() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") {
-                continue;
-            }
-            let mut in_string = false;
-            let mut escaped = false;
-            let mut chars = line.chars().peekable();
+            if line.trim_start().starts_with("//") { continue; }
+            let (mut in_str, mut esc, mut chars) = (false, false, line.chars().peekable());
             while let Some(ch) = chars.next() {
-                if in_string {
-                    if escaped {
-                        escaped = false;
-                    } else if ch == '\\' {
-                        escaped = true;
-                    } else if ch == '"' {
-                        in_string = false;
-                    }
+                if in_str {
+                    if esc { esc = false; } else if ch == '\\' { esc = true; } else if ch == '"' { in_str = false; }
                     continue;
                 }
-                if ch == '/' && chars.peek() == Some(&'/') {
-                    break;
-                }
+                if ch == '/' && chars.peek() == Some(&'/') { break; }
                 match ch {
-                    '"' => in_string = true,
+                    '"' => in_str = true,
                     '(' | '[' | '{' => stack.push(ch),
-                    ')' => assert_eq!(stack.pop(), Some('('), "unmatched `)` in:\n{src}"),
-                    ']' => assert_eq!(stack.pop(), Some('['), "unmatched `]` in:\n{src}"),
-                    '}' => assert_eq!(stack.pop(), Some('{'), "unmatched `}}` in:\n{src}"),
+                    ')' | ']' | '}' => {
+                        let open = match ch { ')' => '(', ']' => '[', _ => '{' };
+                        assert_eq!(stack.pop(), Some(open), "unmatched `{ch}` in:\n{src}");
+                    }
                     _ => {}
                 }
             }
-            assert!(!in_string, "unterminated string literal in:\n{src}");
+            assert!(!in_str, "unterminated string literal in:\n{src}");
         }
-        assert!(
-            stack.is_empty(),
-            "unclosed delimiters {stack:?} in:\n{src}"
-        );
+        assert!(stack.is_empty(), "unclosed delimiters {stack:?} in:\n{src}");
+    }
+
+    fn assert_snippets(src: &str, forbid_dyn: bool, must_have: &[&str], must_omit: &[&str]) {
+        assert_rust0_hygiene(src, forbid_dyn);
+        for n in must_have { assert!(src.contains(n), "missing `{n}` in:\n{src}"); }
+        for n in must_omit { assert!(!src.contains(n), "unexpected `{n}` in:\n{src}"); }
     }
 
     fn make_sig(id: u64, name: &str, zone: ZoneTag) -> IrFnSig {
         IrFnSig {
-            fn_def_id: id,
-            name: String::from(name),
-            param_count: 0,
-            param_types: Vec::new(),
-            ret_type: if name == "main" { TY_UNIT } else { TY_I64 },
-            zone,
-            forbid_cow_clone: zone == ZoneTag::ZoneA,
-            declared_effects: Vec::new(),
-            unwind_tier: UnwindTier::NoUnwind,
+            fn_def_id: id, name: String::from(name), param_count: 0, param_types: Vec::new(),
+            ret_type: if name == "main" { TY_UNIT } else { TY_I64 }, zone,
+            forbid_cow_clone: zone == ZoneTag::ZoneA, declared_effects: Vec::new(), unwind_tier: UnwindTier::NoUnwind,
         }
     }
 
@@ -1154,185 +628,109 @@ mod tests {
     fn test_plan_module_topology_acyclic_zones_and_visibility() {
         let mut module = UpqModule::new("OrderLedger");
         module.entry_fn_id = Some(2);
-        module.fn_sigs.push(make_sig(4, "ffi_export_order", ZoneTag::ZoneC));
-        module.fn_sigs.push(make_sig(2, "main", ZoneTag::ZoneB));
-        module.fn_sigs.push(make_sig(1, "compute_fee", ZoneTag::ZoneA));
-        module.fn_sigs.push(make_sig(3, "_helper_round", ZoneTag::ZoneA));
-        module.fn_sigs.push(make_sig(5, "shared_hash", ZoneTag::PolyZone));
-
+        for (id, name, zone) in [
+            (4, "ffi_export_order", ZoneTag::ZoneC), (2, "main", ZoneTag::ZoneB),
+            (1, "compute_fee", ZoneTag::ZoneA), (3, "_helper_round", ZoneTag::ZoneA),
+            (5, "shared_hash", ZoneTag::PolyZone),
+        ] { module.fn_sigs.push(make_sig(id, name, zone)); }
         let plan = plan_module_topology(&module);
         assert_eq!(plan.root_module, "order_ledger");
         assert!(plan.is_acyclic);
         assert_eq!(plan.submodules.len(), 4);
 
-        // Layers must be ordered strictly by ascending topological rank.
-        assert_eq!(plan.submodules[0].layer, ArchLayer::PolyShared);
-        assert_eq!(plan.submodules[1].layer, ArchLayer::ZoneACore);
-        assert_eq!(plan.submodules[2].layer, ArchLayer::ZoneBOrchestration);
-        assert_eq!(plan.submodules[3].layer, ArchLayer::ZoneCFfiBoundary);
-
-        // Lower layers cannot depend on higher layers.
-        assert!(plan.submodules[0].allowed_deps.is_empty());
-        assert_eq!(plan.submodules[1].allowed_deps, vec!["poly_shared"]);
-        assert_eq!(
-            plan.submodules[2].allowed_deps,
-            vec!["poly_shared", "zone_a_core"]
-        );
-        assert_eq!(
-            plan.submodules[3].allowed_deps,
-            vec!["poly_shared", "zone_a_core", "zone_b_orchestration"]
-        );
-
-        // Internal helpers are tightened to pub(crate) and excluded from public facade exports.
-        assert!(
-            plan.internal_helpers
-                .contains(&String::from("zone_a_core::_helper_round"))
-        );
-        assert!(
-            plan.internal_helpers
-                .contains(&String::from("poly_shared::shared_hash"))
-        );
-        assert!(
-            plan.public_exports
-                .contains(&String::from("pub use zone_a_core::compute_fee;"))
-        );
-        assert!(
-            plan.public_exports
-                .contains(&String::from("pub use zone_b_orchestration::main;"))
-        );
-        assert!(
-            plan.public_exports
-                .contains(&String::from("pub use zone_c_ffi_boundary::ffi_export_order;"))
-        );
-        assert!(!plan.facade_mod_rs.contains("pub use zone_a_core::_helper_round;"));
-        assert!(plan.facade_mod_rs.contains("pub(crate) mod poly_shared;"));
-
-        let helper_sym = plan.submodules[1]
-            .symbols
-            .iter()
-            .find(|s| s.name == "_helper_round")
-            .expect("helper symbol present");
-        assert_eq!(helper_sym.visibility, SymbolVisibility::PubCrate);
-        assert_eq!(helper_sym.visibility.as_rust_keyword(), "pub(crate)");
-
-        assert_rust0_hygiene(&plan.facade_mod_rs, true);
+        let expected: [(ArchLayer, &[&str]); 4] = [
+            (ArchLayer::PolyShared, &[]),
+            (ArchLayer::ZoneACore, &["poly_shared"]),
+            (ArchLayer::ZoneBOrchestration, &["poly_shared", "zone_a_core"]),
+            (ArchLayer::ZoneCFfiBoundary, &["poly_shared", "zone_a_core", "zone_b_orchestration"]),
+        ];
+        for (sub, (layer, deps)) in plan.submodules.iter().zip(expected) {
+            assert_eq!(sub.layer, layer);
+            assert_eq!(sub.allowed_deps, deps);
+        }
+        for h in ["zone_a_core::_helper_round", "poly_shared::shared_hash"] {
+            assert!(plan.internal_helpers.contains(&String::from(h)));
+        }
+        for e in ["pub use zone_a_core::compute_fee;", "pub use zone_b_orchestration::main;", "pub use zone_c_ffi_boundary::ffi_export_order;"] {
+            assert!(plan.public_exports.contains(&String::from(e)));
+        }
+        assert_snippets(&plan.facade_mod_rs, true, &["pub(crate) mod poly_shared;"], &["pub use zone_a_core::_helper_round;"]);
+        let sym = plan.submodules[1].symbols.iter().find(|s| s.name == "_helper_round").expect("helper");
+        assert_eq!(sym.visibility, SymbolVisibility::PubCrate);
+        assert_eq!(sym.visibility.as_rust_keyword(), "pub(crate)");
     }
 
     #[test]
     fn test_emit_parse_dont_validate_bounded_and_unbounded() {
         let bounded = emit_parse_dont_validate("TcpPort", "u16", Some(1), Some(65_535));
-        assert_rust0_hygiene(&bounded, true);
-        assert!(bounded.contains("#[repr(transparent)]"));
-        assert!(bounded.contains("pub struct TcpPort(u16);"));
-        assert!(bounded.contains("pub const fn try_new(raw: u16) -> Result<Self, DomainError>"));
-        assert!(bounded.contains("if raw < 1"));
-        assert!(bounded.contains("if raw > 65535"));
-        assert!(bounded.contains("pub const fn get(self) -> u16"));
-        assert!(bounded.contains("impl core::fmt::Display for DomainError"));
-        assert!(bounded.contains("impl core::error::Error for DomainError {}"));
-
+        assert_snippets(&bounded, true, &[
+            "#[repr(transparent)]", "pub struct TcpPort(u16);",
+            "pub const fn try_new(raw: u16) -> Result<Self, DomainError>",
+            "if raw < 1", "if raw > 65535", "pub const fn get(self) -> u16",
+            "impl core::fmt::Display for DomainError", "impl core::error::Error for DomainError {}",
+        ], &[]);
         let unbounded = emit_parse_dont_validate("OpaqueHandle", "u64", None, None);
-        assert_rust0_hygiene(&unbounded, true);
-        assert!(unbounded.contains("pub struct OpaqueHandle(u64);"));
-        assert!(!unbounded.contains("if raw <"));
-        assert!(!unbounded.contains("if raw >"));
+        assert_snippets(&unbounded, true, &["pub struct OpaqueHandle(u64);"], &["if raw <", "if raw >"]);
     }
 
     #[test]
     fn test_emit_typestate_machine_sealed_and_step_in_place() {
         let code = emit_typestate_machine(
-            "PaymentFlow",
-            &["Draft", "Authorized", "Captured"],
-            &[
-                ("Draft", "authorize", "Authorized"),
-                ("Authorized", "capture", "Captured"),
-            ],
+            "PaymentFlow", &["Draft", "Authorized", "Captured"],
+            &[("Draft", "authorize", "Authorized"), ("Authorized", "capture", "Captured")],
         );
-        assert_rust0_hygiene(&code, true);
-        assert!(code.contains("use core::marker::PhantomData;"));
-        assert!(code.contains("mod sealed {"));
-        assert!(code.contains("pub trait PaymentFlowState: sealed::Sealed {}"));
-        assert!(code.contains("pub struct Draft;"));
-        assert!(code.contains("pub struct Authorized;"));
-        assert!(code.contains("pub struct Captured;"));
-        assert!(code.contains("impl PaymentFlowTransition<Authorized> for Draft {}"));
-        assert!(code.contains("impl PaymentFlowTransition<Captured> for Authorized {}"));
-        assert!(!code.contains("impl PaymentFlowTransition<Captured> for Draft {}"));
-        assert!(code.contains("_state: PhantomData<S>,"));
-        assert!(code.contains("pub const fn step_in_place<Next>(self) -> PaymentFlow<Next>"));
-        assert!(code.contains("pub const fn authorize(self) -> PaymentFlow<Authorized>"));
-        assert!(code.contains("pub const fn capture(self) -> PaymentFlow<Captured>"));
+        assert_snippets(&code, true, &[
+            "use core::marker::PhantomData;", "mod sealed {", "pub trait PaymentFlowState: sealed::Sealed {}",
+            "pub struct Draft;", "pub struct Authorized;", "pub struct Captured;",
+            "impl PaymentFlowTransition<Authorized> for Draft {}", "impl PaymentFlowTransition<Captured> for Authorized {}",
+            "_state: PhantomData<S>,", "pub const fn step_in_place<Next>(self) -> PaymentFlow<Next>",
+            "pub const fn authorize(self) -> PaymentFlow<Authorized>", "pub const fn capture(self) -> PaymentFlow<Captured>",
+        ], &["impl PaymentFlowTransition<Captured> for Draft {}"]);
 
-        // Also verify `(from, to, event)` argument order auto-detection.
-        let alt = emit_typestate_machine(
-            "Lease",
-            &["Open", "Closed"],
-            &[("Open", "Closed", "close_lease")],
-        );
-        assert_rust0_hygiene(&alt, true);
-        assert!(alt.contains("impl LeaseTransition<Closed> for Open {}"));
-        assert!(alt.contains("pub const fn close_lease(self) -> Lease<Closed>"));
+        let alt = emit_typestate_machine("Lease", &["Open", "Closed"], &[("Open", "Closed", "close_lease")]);
+        assert_snippets(&alt, true, &[
+            "impl LeaseTransition<Closed> for Open {}", "pub const fn close_lease(self) -> Lease<Closed>",
+        ], &[]);
     }
 
     #[test]
     fn test_emit_dispatch_synth_closed_vs_open_port() {
         let closed = emit_dispatch_synth("CodecStrategy", &["Json", "Cbor", "Binary"], false);
-        assert_rust0_hygiene(&closed, true);
-        assert!(closed.contains("pub enum CodecStrategy {"));
-        assert!(closed.contains("Self::Json => 0,"));
-        assert!(closed.contains("Self::Cbor => 1,"));
-        assert!(closed.contains("Self::Binary => 2,"));
-        assert!(!closed.contains("CodecStrategyPort"));
-        assert!(!closed.contains("PortAdapter"));
-
+        assert_snippets(&closed, true, &[
+            "pub enum CodecStrategy {", "Self::Json => 0,", "Self::Cbor => 1,", "Self::Binary => 2,",
+        ], &["CodecStrategyPort", "PortAdapter"]);
         let open = emit_dispatch_synth("CodecStrategy", &["Json", "Cbor"], true);
-        assert_rust0_hygiene(&open, false);
-        assert!(open.contains("pub trait CodecStrategyPort {"));
-        assert!(open.contains("pub struct CodecStrategyPortAdapter<'a> {"));
-        assert!(open.contains("inner: &'a dyn CodecStrategyPort,"));
-        assert!(open.contains("impl CodecStrategyPort for CodecStrategy {"));
+        assert_snippets(&open, false, &[
+            "pub trait CodecStrategyPort {", "pub struct CodecStrategyPortAdapter<'a> {",
+            "inner: &'a dyn CodecStrategyPort,", "impl CodecStrategyPort for CodecStrategy {",
+        ], &[]);
     }
 
     #[test]
     fn test_emit_semver_evolution_guard_non_exhaustive_and_tombstones() {
         let code = emit_semver_evolution_guard(
-            "AccountSnapshot",
-            &[("account_id", "u64", 1), ("balance_cents", "i64", 3)],
-            &[2, 7],
+            "AccountSnapshot", &[("account_id", "u64", 1), ("balance_cents", "i64", 3)], &[2, 7],
         );
-        assert_rust0_hygiene(&code, true);
-        assert!(code.contains("#[non_exhaustive]"));
-        assert!(code.contains("pub struct AccountSnapshot {"));
-        assert!(!code.contains("pub account_id:"));
-        assert!(code.contains("pub const ACTIVE_FIELD_TAGS: &[u32] = &[1, 3];"));
-        assert!(code.contains("pub const TOMBSTONE_TAGS: &[u32] = &[2, 7];"));
-        assert!(code.contains("pub const fn new(account_id: u64, balance_cents: i64) -> Self"));
-        assert!(code.contains("pub const fn account_id(&self) -> &u64"));
-        assert!(code.contains("pub const fn balance_cents(&self) -> &i64"));
-        assert!(code.contains("pub const fn is_tombstone_tag(tag: u32) -> bool"));
-        assert!(code.contains("GFCBOR1 active tag collides with tombstone"));
+        assert_snippets(&code, true, &[
+            "#[non_exhaustive]", "pub struct AccountSnapshot {",
+            "pub const ACTIVE_FIELD_TAGS: &[u32] = &[1, 3];", "pub const TOMBSTONE_TAGS: &[u32] = &[2, 7];",
+            "pub const fn new(account_id: u64, balance_cents: i64) -> Self",
+            "pub const fn account_id(&self) -> &u64", "pub const fn balance_cents(&self) -> &i64",
+            "pub const fn is_tombstone_tag(tag: u32) -> bool", "GFCBOR1 active tag collides with tombstone",
+        ], &["pub account_id:"]);
     }
 
     #[test]
     fn test_emit_macro_skeletons_display_and_error() {
         let code = emit_macro_skeletons(
-            "LedgerError",
-            &[
-                ("InvalidAmount", "amount must be \"positive\""),
-                ("DuplicateEntry", "duplicate ledger entry"),
-            ],
+            "LedgerError", &[("InvalidAmount", "amount must be \"positive\""), ("DuplicateEntry", "duplicate ledger entry")],
         );
-        assert_rust0_hygiene(&code, true);
-        assert!(code.contains("pub enum LedgerError {"));
-        assert!(code.contains("Self::InvalidAmount => \"amount must be \\\"positive\\\"\","));
-        assert!(code.contains("Self::DuplicateEntry => \"duplicate ledger entry\","));
-        assert!(code.contains("impl core::fmt::Display for LedgerError {"));
-        assert!(code.contains("impl core::error::Error for LedgerError {}"));
-        assert!(!code.contains("macro_rules!"));
-        assert!(!code.contains("proc_macro"));
-
+        assert_snippets(&code, true, &[
+            "pub enum LedgerError {", "Self::InvalidAmount => \"amount must be \\\"positive\\\"\",",
+            "Self::DuplicateEntry => \"duplicate ledger entry\",",
+            "impl core::fmt::Display for LedgerError {", "impl core::error::Error for LedgerError {}",
+        ], &["macro_rules!", "proc_macro"]);
         let empty = emit_macro_skeletons("NeverError", &[]);
-        assert_rust0_hygiene(&empty, true);
-        assert!(empty.contains("impl core::error::Error for NeverError {}"));
+        assert_snippets(&empty, true, &["impl core::error::Error for NeverError {}"], &[]);
     }
 }
