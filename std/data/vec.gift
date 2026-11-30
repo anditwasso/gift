@@ -1,0 +1,17 @@
+/// std.vec — Growable heap vector with Perceus reuse
+/// Zone: ZoneB | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type VecHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port VecPort {
+  fn version() -> I64
+  fn check_ready(h: VecHandle) -> Bool
+}
+
+fn default_handle() -> VecHandle {
+  VecHandle { id: 1, epoch: 1 }
+}

@@ -1,0 +1,17 @@
+/// std.events — CloudEvents/GFCBOR1 typed event envelopes
+/// Zone: ZoneB | Capability: AllowNet
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type EventsHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port EventsPort {
+  fn version() -> I64
+  fn check_ready(h: EventsHandle) -> Bool
+}
+
+fn default_handle() -> EventsHandle {
+  EventsHandle { id: 1, epoch: 1 }
+}

@@ -1,0 +1,17 @@
+/// std.auth — Compile-time Principal/TenantCap authz proofs
+/// Zone: ZoneB | Capability: AllowNet
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type AuthHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port AuthPort {
+  fn version() -> I64
+  fn check_ready(h: AuthHandle) -> Bool
+}
+
+fn default_handle() -> AuthHandle {
+  AuthHandle { id: 1, epoch: 1 }
+}

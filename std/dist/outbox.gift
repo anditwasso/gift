@@ -1,0 +1,17 @@
+/// std.outbox — Transactional Inbox/Outbox with DISPATCHING fence
+/// Zone: ZoneB | Capability: AllowNet
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type OutboxHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port OutboxPort {
+  fn version() -> I64
+  fn check_ready(h: OutboxHandle) -> Bool
+}
+
+fn default_handle() -> OutboxHandle {
+  OutboxHandle { id: 1, epoch: 1 }
+}

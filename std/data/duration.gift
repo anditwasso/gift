@@ -1,0 +1,17 @@
+/// std.duration — Checked nanosecond duration arithmetic
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type DurationHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port DurationPort {
+  fn version() -> I64
+  fn check_ready(h: DurationHandle) -> Bool
+}
+
+fn default_handle() -> DurationHandle {
+  DurationHandle { id: 1, epoch: 1 }
+}

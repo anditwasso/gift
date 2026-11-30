@@ -1,0 +1,17 @@
+/// std.bytes — Immutable byte slice and buffer utilities
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type BytesHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port BytesPort {
+  fn version() -> I64
+  fn check_ready(h: BytesHandle) -> Bool
+}
+
+fn default_handle() -> BytesHandle {
+  BytesHandle { id: 1, epoch: 1 }
+}

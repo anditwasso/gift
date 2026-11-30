@@ -1,0 +1,17 @@
+/// std.time — Monotonic and civil timestamps
+/// Zone: ZoneB | Capability: AllowClock
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type TimeHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port TimePort {
+  fn version() -> I64
+  fn check_ready(h: TimeHandle) -> Bool
+}
+
+fn default_handle() -> TimeHandle {
+  TimeHandle { id: 1, epoch: 1 }
+}

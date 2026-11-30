@@ -1,0 +1,17 @@
+/// std.cache — Bounded deterministic cache port
+/// Zone: ZoneB | Capability: AllowNet
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type CacheHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port CachePort {
+  fn version() -> I64
+  fn check_ready(h: CacheHandle) -> Bool
+}
+
+fn default_handle() -> CacheHandle {
+  CacheHandle { id: 1, epoch: 1 }
+}

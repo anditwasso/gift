@@ -1,0 +1,17 @@
+/// std.net — Capability-gated TCP/UDP sockets
+/// Zone: ZoneC | Capability: AllowNet
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type NetHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port NetPort {
+  fn version() -> I64
+  fn check_ready(h: NetHandle) -> Bool
+}
+
+fn default_handle() -> NetHandle {
+  NetHandle { id: 1, epoch: 1 }
+}

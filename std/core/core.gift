@@ -1,0 +1,17 @@
+/// std.core — Core identity, ordering, and fundamental invariants
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type CoreHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port CorePort {
+  fn version() -> I64
+  fn check_ready(h: CoreHandle) -> Bool
+}
+
+fn default_handle() -> CoreHandle {
+  CoreHandle { id: 1, epoch: 1 }
+}

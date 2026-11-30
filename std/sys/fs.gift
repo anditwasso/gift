@@ -1,0 +1,17 @@
+/// std.fs — Capability-gated filesystem operations
+/// Zone: ZoneC | Capability: AllowFs
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type FsHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port FsPort {
+  fn version() -> I64
+  fn check_ready(h: FsHandle) -> Bool
+}
+
+fn default_handle() -> FsHandle {
+  FsHandle { id: 1, epoch: 1 }
+}

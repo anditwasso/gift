@@ -1,0 +1,17 @@
+/// std.signal — Dedicated SIGTERM coordinator and quiesce drain
+/// Zone: ZoneC | Capability: AllowEnv
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type SignalHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port SignalPort {
+  fn version() -> I64
+  fn check_ready(h: SignalHandle) -> Bool
+}
+
+fn default_handle() -> SignalHandle {
+  SignalHandle { id: 1, epoch: 1 }
+}

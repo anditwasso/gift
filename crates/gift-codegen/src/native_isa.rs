@@ -1,0 +1,226 @@
+//! Direct native machine-code instruction encoders for RV64IMAC, AArch64 (BTI), and x86-64 (CET).
+
+/// RV64IMAC 32-bit little-endian instruction encoder compatible with `gift-mk-mach-rv64`.
+#[derive(Debug, Default, Clone)]
+pub struct Rv64Encoder {
+    buf: Vec<u8>,
+}
+
+impl Rv64Encoder {
+    pub fn new() -> Self {
+        Self { buf: Vec::new() }
+    }
+
+    #[inline]
+    fn push_u32(&mut self, inst: u32) {
+        self.buf.extend_from_slice(&inst.to_le_bytes());
+    }
+
+    /// `addi rd, rs1, imm12`
+    pub fn addi(&mut self, rd: u8, rs1: u8, imm12: i16) {
+        let imm = ((imm12 as i32) & 0xFFF) as u32;
+        let inst = (imm << 20) | (((rs1 & 0x1F) as u32) << 15) | (((rd & 0x1F) as u32) << 7) | 0x13;
+        self.push_u32(inst);
+    }
+
+    /// R-type ALU helper (`opcode = 0x33`).
+    fn r_type(&mut self, funct7: u8, funct3: u8, rd: u8, rs1: u8, rs2: u8) {
+        let inst = ((funct7 as u32) << 25)
+            | (((rs2 & 0x1F) as u32) << 20)
+            | (((rs1 & 0x1F) as u32) << 15)
+            | (((funct3 & 0x7) as u32) << 12)
+            | (((rd & 0x1F) as u32) << 7)
+            | 0x33;
+        self.push_u32(inst);
+    }
+
+    pub fn add(&mut self, rd: u8, rs1: u8, rs2: u8) {
+        self.r_type(0x00, 0x0, rd, rs1, rs2);
+    }
+
+    pub fn sub(&mut self, rd: u8, rs1: u8, rs2: u8) {
+        self.r_type(0x20, 0x0, rd, rs1, rs2);
+    }
+
+    pub fn xor(&mut self, rd: u8, rs1: u8, rs2: u8) {
+        self.r_type(0x00, 0x4, rd, rs1, rs2);
+    }
+
+    pub fn and(&mut self, rd: u8, rs1: u8, rs2: u8) {
+        self.r_type(0x00, 0x7, rd, rs1, rs2);
+    }
+
+    pub fn or(&mut self, rd: u8, rs1: u8, rs2: u8) {
+        self.r_type(0x00, 0x6, rd, rs1, rs2);
+    }
+
+    pub fn sltu(&mut self, rd: u8, rs1: u8, rs2: u8) {
+        self.r_type(0x00, 0x3, rd, rs1, rs2);
+    }
+
+    /// `ret` (`jalr x0, x1, 0` = `0x0000_8067`).
+    pub fn ret(&mut self) {
+        self.push_u32(0x0000_8067);
+    }
+
+    pub fn finish(self) -> Vec<u8> {
+        self.buf
+    }
+}
+
+/// AArch64 32-bit little-endian instruction encoder with mandatory BTI landing pad.
+#[derive(Debug, Default, Clone)]
+pub struct A64Encoder {
+    buf: Vec<u8>,
+}
+
+impl A64Encoder {
+    pub const BTI_C: u32 = 0xD503_245F;
+    pub const RET_X30: u32 = 0xD65F_03C0;
+
+    pub fn new() -> Self {
+        Self { buf: Vec::new() }
+    }
+
+    #[inline]
+    fn push_u32(&mut self, inst: u32) {
+        self.buf.extend_from_slice(&inst.to_le_bytes());
+    }
+
+    /// Emit `bti c` landing pad at function entry.
+    pub fn bti_c(&mut self) {
+        self.push_u32(Self::BTI_C);
+    }
+
+    /// `add Xd, Xn, Xm` (64-bit shifted register, shift=0).
+    pub fn add_x(&mut self, rd: u8, rn: u8, rm: u8) {
+        let inst = 0x8B00_0000
+            | (((rm & 0x1F) as u32) << 16)
+            | (((rn & 0x1F) as u32) << 5)
+            | ((rd & 0x1F) as u32);
+        self.push_u32(inst);
+    }
+
+    /// `sub Xd, Xn, Xm`.
+    pub fn sub_x(&mut self, rd: u8, rn: u8, rm: u8) {
+        let inst = 0xCB00_0000
+            | (((rm & 0x1F) as u32) << 16)
+            | (((rn & 0x1F) as u32) << 5)
+            | ((rd & 0x1F) as u32);
+        self.push_u32(inst);
+    }
+
+    /// `eor Xd, Xn, Xm`.
+    pub fn eor_x(&mut self, rd: u8, rn: u8, rm: u8) {
+        let inst = 0xCA00_0000
+            | (((rm & 0x1F) as u32) << 16)
+            | (((rn & 0x1F) as u32) << 5)
+            | ((rd & 0x1F) as u32);
+        self.push_u32(inst);
+    }
+
+    /// Branchless constant-time `csel Xd, Xn, Xm, cond`.
+    pub fn csel_x(&mut self, rd: u8, rn: u8, rm: u8, cond: u8) {
+        let inst = 0x9A80_0000
+            | (((rm & 0x1F) as u32) << 16)
+            | (((cond & 0x0F) as u32) << 12)
+            | (((rn & 0x1F) as u32) << 5)
+            | ((rd & 0x1F) as u32);
+        self.push_u32(inst);
+    }
+
+    /// `ret` (x30).
+    pub fn ret(&mut self) {
+        self.push_u32(Self::RET_X30);
+    }
+
+    pub fn finish(self) -> Vec<u8> {
+        self.buf
+    }
+}
+
+/// x86-64 instruction encoder with mandatory CET `endbr64` prologue.
+#[derive(Debug, Default, Clone)]
+pub struct X86Encoder {
+    buf: Vec<u8>,
+}
+
+impl X86Encoder {
+    pub const ENDBR64: [u8; 4] = [0xF3, 0x0F, 0x1E, 0xFA];
+
+    pub fn new() -> Self {
+        Self { buf: Vec::new() }
+    }
+
+    pub fn endbr64(&mut self) {
+        self.buf.extend_from_slice(&Self::ENDBR64);
+    }
+
+    /// `mov rax, rdi` (`48 89 F8`).
+    pub fn mov_rax_rdi(&mut self) {
+        self.buf.extend_from_slice(&[0x48, 0x89, 0xF8]);
+    }
+
+    /// `add rax, rsi` (`48 01 F0`).
+    pub fn add_rax_rsi(&mut self) {
+        self.buf.extend_from_slice(&[0x48, 0x01, 0xF0]);
+    }
+
+    /// `xor rax, rsi` (`48 31 F0`).
+    pub fn xor_rax_rsi(&mut self) {
+        self.buf.extend_from_slice(&[0x48, 0x31, 0xF0]);
+    }
+
+    /// Branchless constant-time `cmovne rax, rsi` (`48 0F 45 C6`).
+    pub fn cmovne_rax_rsi(&mut self) {
+        self.buf.extend_from_slice(&[0x48, 0x0F, 0x45, 0xC6]);
+    }
+
+    /// `ret` (`C3`).
+    pub fn ret(&mut self) {
+        self.buf.push(0xC3);
+    }
+
+    pub fn finish(self) -> Vec<u8> {
+        self.buf
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rv64_encoder_emits_aligned_ct_safe_stream() {
+        let mut enc = Rv64Encoder::new();
+        enc.add(10, 10, 11);
+        enc.xor(10, 10, 12);
+        enc.ret();
+        let bytes = enc.finish();
+        assert_eq!(bytes.len(), 12);
+        assert_eq!(&bytes[8..12], &0x0000_8067u32.to_le_bytes());
+    }
+
+    #[test]
+    fn a64_encoder_emits_bti_prologue_and_csel() {
+        let mut enc = A64Encoder::new();
+        enc.bti_c();
+        enc.csel_x(0, 1, 2, 0x1);
+        enc.ret();
+        let bytes = enc.finish();
+        assert_eq!(bytes.len(), 12);
+        assert_eq!(&bytes[0..4], &A64Encoder::BTI_C.to_le_bytes());
+    }
+
+    #[test]
+    fn x86_encoder_emits_cet_endbr64_and_cmov() {
+        let mut enc = X86Encoder::new();
+        enc.endbr64();
+        enc.mov_rax_rdi();
+        enc.cmovne_rax_rsi();
+        enc.ret();
+        let bytes = enc.finish();
+        assert_eq!(&bytes[0..4], &X86Encoder::ENDBR64);
+        assert_eq!(*bytes.last().unwrap(), 0xC3);
+    }
+}

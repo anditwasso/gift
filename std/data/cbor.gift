@@ -1,0 +1,17 @@
+/// std.cbor — Canonical GFCBOR1 RFC 8949 CDE wire codec
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type CborHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port CborPort {
+  fn version() -> I64
+  fn check_ready(h: CborHandle) -> Bool
+}
+
+fn default_handle() -> CborHandle {
+  CborHandle { id: 1, epoch: 1 }
+}

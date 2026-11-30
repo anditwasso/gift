@@ -1,0 +1,17 @@
+/// std.math — Deterministic mathematical primitives
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type MathHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port MathPort {
+  fn version() -> I64
+  fn check_ready(h: MathHandle) -> Bool
+}
+
+fn default_handle() -> MathHandle {
+  MathHandle { id: 1, epoch: 1 }
+}

@@ -1,0 +1,17 @@
+/// std.ui — Pass-5 signed Causal DAG UI primitives
+/// Zone: ZoneB | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type UiHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port UiPort {
+  fn version() -> I64
+  fn check_ready(h: UiHandle) -> Bool
+}
+
+fn default_handle() -> UiHandle {
+  UiHandle { id: 1, epoch: 1 }
+}

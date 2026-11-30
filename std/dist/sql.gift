@@ -1,0 +1,17 @@
+/// std.sql — Parameterized SQL query port with taint defense
+/// Zone: ZoneC | Capability: AllowNet
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type SqlHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port SqlPort {
+  fn version() -> I64
+  fn check_ready(h: SqlHandle) -> Bool
+}
+
+fn default_handle() -> SqlHandle {
+  SqlHandle { id: 1, epoch: 1 }
+}

@@ -1,0 +1,17 @@
+/// std.option — Optional value representation without null
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type OptionHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port OptionPort {
+  fn version() -> I64
+  fn check_ready(h: OptionHandle) -> Bool
+}
+
+fn default_handle() -> OptionHandle {
+  OptionHandle { id: 1, epoch: 1 }
+}

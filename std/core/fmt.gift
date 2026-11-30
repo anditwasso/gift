@@ -1,0 +1,17 @@
+/// std.fmt — Deterministic bounded text formatting
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type FmtHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port FmtPort {
+  fn version() -> I64
+  fn check_ready(h: FmtHandle) -> Bool
+}
+
+fn default_handle() -> FmtHandle {
+  FmtHandle { id: 1, epoch: 1 }
+}

@@ -1,0 +1,17 @@
+/// std.process — Capability-gated subprocess spawning
+/// Zone: ZoneC | Capability: AllowSubproc
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type ProcessHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port ProcessPort {
+  fn version() -> I64
+  fn check_ready(h: ProcessHandle) -> Bool
+}
+
+fn default_handle() -> ProcessHandle {
+  ProcessHandle { id: 1, epoch: 1 }
+}
