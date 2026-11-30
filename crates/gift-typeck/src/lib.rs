@@ -4,8 +4,17 @@
 //!
 //! Defines the three-zone isolation lattice (`ZoneA <= ZoneB <= ZoneC`),
 //! four-tier visibility lattice (`Priv < Pkg < Workspace < Pub`),
-//! five-axis negative capability lattice (`CapVec5`), and SI 7-dimensional
-//! plus nominal unit tags (`UnitTag`, isolating `USD != EUR`).
+//! five-axis negative capability lattice (`CapVec5`), SI 7-dimensional
+//! plus nominal unit tags (`UnitTag`, isolating `USD != EUR`), and exposes
+//! the modular type-checking subsystems (`decimal_unit`, `exhaustiveness`,
+//! `jpi5`, `lattice`, `module_graph`, `visibility`).
+
+pub mod decimal_unit;
+pub mod exhaustiveness;
+pub mod jpi5;
+pub mod lattice;
+pub mod module_graph;
+pub mod visibility;
 
 use gift_syntax::is_file_private_ident;
 
