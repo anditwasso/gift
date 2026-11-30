@@ -10,9 +10,11 @@ use std::collections::BTreeMap;
 
 use gift_ir::liveness_layout::plan_pettis_hansen_layout;
 use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
+use gift_ir::sea_of_nodes_gcm::{run_gcm, verify_gcm_dominance_soundness};
 use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
 
-use crate::regalloc::{Location, allocate_registers};
+use crate::regalloc::{ALLOCATABLE_REGS, Location, allocate_registers};
+use crate::ssa_graph_color::allocate_registers_irc;
 
 /// Win64 IAT fixup slot index for `ExitProcess`.
 pub const IAT_SLOT_EXIT_PROCESS: u8 = 0;
@@ -756,15 +758,6 @@ fn emit_print_i64(asm: &mut X86Asm, abi: X86Abi, label: LabelId) {
 }
 
 #[inline]
-fn slot_disp(node_idx: usize) -> Result<i32, String> {
-    let offset = (node_idx + 1)
-        .checked_mul(8)
-        .ok_or_else(|| String::from("stack slot offset overflow"))?;
-    let disp = i32::try_from(offset).map_err(|_| String::from("stack frame exceeds i32 range"))?;
-    Ok(-disp)
-}
-
-#[inline]
 fn spill_slot_disp(saved_bytes: usize, spill_idx: usize) -> Result<i32, String> {
     let offset = (spill_idx + 1)
         .checked_mul(8)
@@ -797,6 +790,13 @@ const fn reg_from_enc(enc: u8) -> Option<Reg> {
     }
 }
 
+/// Returns `true` if `reg` is callee-saved under both System V AMD64 and Windows x64 ABIs
+/// (`Rbx`, `R12`, `R13`, `R14`, `R15`).
+#[inline]
+const fn is_callee_saved_reg(reg: Reg) -> bool {
+    matches!(reg, Reg::Rbx | Reg::R12 | Reg::R13 | Reg::R14 | Reg::R15)
+}
+
 /// Resolved per-node storage location during x86-64 function lowering.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 enum StorageLoc {
@@ -815,7 +815,8 @@ struct FnStorage {
 impl FnStorage {
     fn build(module: &UpqModule, arena: &UpqFunctionArena, abi: X86Abi) -> Result<Self, String> {
         let node_count = arena.nodes.len();
-        let reg_plan = allocate_registers(arena);
+        let irc_plan = allocate_registers_irc(arena, ALLOCATABLE_REGS.len());
+        let linear_plan = allocate_registers(arena);
         let is_leaf = !arena.nodes.iter().any(|n| {
             matches!(
                 n.opcode(),
@@ -824,25 +825,65 @@ impl FnStorage {
         });
 
         if !is_leaf {
+            // Non-leaf function: keep George & Appel IRC coalesced assignments in
+            // callee-saved registers (`Rbx`, `R12`..`R15`), which are preserved across
+            // both System V AMD64 and Windows x64 ABI calls; spill volatile-colored or
+            // spilled values to RBP-relative stack slots while preserving 16-byte RSP alignment.
+            let saved_regs: Vec<Reg> = irc_plan
+                .used_callee_saved
+                .iter()
+                .filter_map(|&enc| reg_from_enc(enc))
+                .filter(|&reg| is_callee_saved_reg(reg))
+                .collect();
+            let saved_bytes = saved_regs.len() * 8;
+
             let mut locs = Vec::with_capacity(node_count);
+            let mut spill_count = 0usize;
             for idx in 0..node_count {
-                locs.push(StorageLoc::Stack(slot_disp(idx)?));
+                let loc = match irc_plan.locations.get(idx).copied().flatten() {
+                    Some(Location::Reg(enc)) => match reg_from_enc(enc) {
+                        Some(reg) if is_callee_saved_reg(reg) => StorageLoc::Reg(reg),
+                        _ => {
+                            let disp = spill_slot_disp(saved_bytes, spill_count)?;
+                            spill_count += 1;
+                            StorageLoc::Stack(disp)
+                        }
+                    },
+                    Some(Location::SpillSlot(_)) => {
+                        let disp = spill_slot_disp(saved_bytes, spill_count)?;
+                        spill_count += 1;
+                        StorageLoc::Stack(disp)
+                    }
+                    None => StorageLoc::None,
+                };
+                locs.push(loc);
             }
+
             let max_stack_call_args = compute_max_stack_call_args(module, arena, abi);
             let call_area = align_up_16(abi.shadow_space_bytes() + max_stack_call_args * 8);
-            let locals_area = align_up_16(node_count * 8);
-            let frame_size = align_up_16(locals_area + call_area);
-            let sub_rsp_i32 = i32::try_from(frame_size)
+            // Keep RSP 16-byte aligned below saved RBP (`saved_bytes + sub_rsp` is a multiple of 16)
+            // and keep `[rsp .. rsp + call_area)` disjoint from `[rbp - saved_bytes - spill_count * 8 .. rbp)`.
+            let total_below_rbp = align_up_16(saved_bytes + spill_count * 8 + call_area);
+            let sub_rsp = total_below_rbp.saturating_sub(saved_bytes);
+            let sub_rsp_i32 = i32::try_from(sub_rsp)
                 .map_err(|_| String::from("function stack frame too large"))?;
             return Ok(Self {
                 locs,
-                saved_regs: Vec::new(),
+                saved_regs,
                 sub_rsp_i32,
             });
         }
 
-        // Leaf function: keep linear-scan register-assigned values in non-scratch
-        // hardware registers and save/restore `used_callee_saved` in prologue/epilogue.
+        // Leaf function: prefer George & Appel IRC coalesced assignments whenever IRC
+        // places at least as many values in hardware registers as linear-scan, saving
+        // and restoring `used_callee_saved` in the prologue/epilogue.
+        let use_irc = irc_plan.register_assigned >= linear_plan.register_assigned;
+        let (plan_locations, plan_callee_saved): (&[Option<Location>], &[u8]) = if use_irc {
+            (&irc_plan.locations, &irc_plan.used_callee_saved)
+        } else {
+            (&linear_plan.locations, &linear_plan.used_callee_saved)
+        };
+
         let arg_regs = abi.arg_regs();
         let has_r8_r9_param = arena.nodes.iter().any(|n| {
             n.opcode() == Some(OpCode::Param)
@@ -851,8 +892,7 @@ impl FnStorage {
                     .is_some_and(|&r| matches!(r, Reg::R8 | Reg::R9))
         });
 
-        let saved_regs: Vec<Reg> = reg_plan
-            .used_callee_saved
+        let saved_regs: Vec<Reg> = plan_callee_saved
             .iter()
             .filter_map(|&enc| reg_from_enc(enc))
             .collect();
@@ -861,7 +901,7 @@ impl FnStorage {
         let mut locs = Vec::with_capacity(node_count);
         let mut spill_count = 0usize;
         for idx in 0..node_count {
-            let loc = match reg_plan.locations.get(idx).copied().flatten() {
+            let loc = match plan_locations.get(idx).copied().flatten() {
                 Some(Location::Reg(enc)) => match reg_from_enc(enc) {
                     Some(reg) if !(has_r8_r9_param && matches!(reg, Reg::R8 | Reg::R9)) => {
                         StorageLoc::Reg(reg)
@@ -938,6 +978,15 @@ fn lower_function(
     if !arena.validate() {
         return Err(format!(
             "UpqFunctionArena fn_def_id={} failed structural validation",
+            arena.fn_def_id
+        ));
+    }
+
+    // Deterministic Sea-of-Nodes Global Code Motion scheduling sanity check.
+    let gcm_plan = run_gcm(arena);
+    if !verify_gcm_dominance_soundness(arena, &gcm_plan) {
+        return Err(format!(
+            "UpqFunctionArena fn_def_id={} failed GCM dominance soundness check",
             arena.fn_def_id
         ));
     }
@@ -2015,5 +2064,183 @@ mod tests {
             cold_ud2_pos > hot_ret_pos,
             "cold trap ud2 at {cold_ud2_pos} must appear after hot ret at {hot_ret_pos}"
         );
+    }
+
+    #[test]
+    fn non_leaf_irc_callee_saved_regalloc_and_stack_alignment() {
+        let pure_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        );
+        let term_meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            OperandEnc::Inline3,
+        );
+        let pure_flags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // Callee: helper(x: i64) -> i64 { x + 1 }
+        let mut helper_cfg = CfgBuilder::new();
+        let h_entry = helper_cfg.new_block();
+        helper_cfg.switch_to_block(h_entry);
+        let hx = helper_cfg.emit(
+            UpqNode::new(OpCode::Param, pure_meta, pure_flags, 0, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let h1 = helper_cfg.emit(
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags,
+                1,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let hsum = helper_cfg.emit(
+            UpqNode::new(OpCode::IAdd, pure_meta, pure_flags, hx.raw(), h1.raw(), 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        helper_cfg.emit(
+            UpqNode::new(OpCode::Return, term_meta, term_flags, hsum.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        let helper_arena = helper_cfg.finish(2, 1);
+
+        // Non-leaf caller: caller(a: i64, b: i64) -> i64 { helper(a) + a + b }
+        // Both `a` and `b` stay live across `Call(helper, a)` and must be placed
+        // in callee-saved IRC registers (`Rbx`/`R12`..`R15`).
+        let mut caller_cfg = CfgBuilder::new();
+        let c_entry = caller_cfg.new_block();
+        caller_cfg.switch_to_block(c_entry);
+        let p0 = caller_cfg.emit(
+            UpqNode::new(OpCode::Param, pure_meta, pure_flags, 0, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let p1 = caller_cfg.emit(
+            UpqNode::new(OpCode::Param, pure_meta, pure_flags, 1, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let call_res = caller_cfg.emit(
+            UpqNode::new(
+                OpCode::Call,
+                pure_meta,
+                NodeFlags::EMPTY,
+                2,
+                p0.raw(),
+                NodeId::NONE.raw(),
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let sum1 = caller_cfg.emit(
+            UpqNode::new(
+                OpCode::IAdd,
+                pure_meta,
+                pure_flags,
+                call_res.raw(),
+                p0.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let sum2 = caller_cfg.emit(
+            UpqNode::new(OpCode::IAdd, pure_meta, pure_flags, sum1.raw(), p1.raw(), 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        caller_cfg.emit(
+            UpqNode::new(OpCode::Return, term_meta, term_flags, sum2.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+        let caller_arena = caller_cfg.finish(1, 1);
+
+        let gcm_plan = run_gcm(&caller_arena);
+        assert!(verify_gcm_dominance_soundness(&caller_arena, &gcm_plan));
+
+        let mut module = UpqModule::new("non_leaf_irc");
+        module.intern_default_types();
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id: 1,
+            name: String::from("main"),
+            param_count: 2,
+            param_types: vec![TY_I64, TY_I64],
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id: 2,
+            name: String::from("helper"),
+            param_count: 1,
+            param_types: vec![TY_I64],
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.functions.push(caller_arena.clone());
+        module.functions.push(helper_arena);
+        module.entry_fn_id = Some(1);
+
+        for abi in [X86Abi::SysV, X86Abi::Win64] {
+            let storage = FnStorage::build(&module, &caller_arena, abi)
+                .expect("non-leaf FnStorage build must succeed");
+            assert!(
+                !storage.saved_regs.is_empty(),
+                "non-leaf function must allocate callee-saved IRC registers"
+            );
+            assert!(
+                storage.saved_regs.iter().all(|&r| is_callee_saved_reg(r)),
+                "non-leaf saved_regs must only contain callee-saved registers"
+            );
+            for node_id in [p0, p1, call_res] {
+                let reg = storage
+                    .reg_of(node_id.raw() as usize)
+                    .expect("live-across-call value must reside in a callee-saved register");
+                assert!(
+                    is_callee_saved_reg(reg),
+                    "expected callee-saved register for node {}, got {reg:?}",
+                    node_id.raw()
+                );
+            }
+
+            let sub_rsp = usize::try_from(storage.sub_rsp_i32).expect("non-negative sub_rsp");
+            let total_below_rbp = storage.saved_regs.len() * 8 + sub_rsp;
+            assert_eq!(
+                total_below_rbp % 16,
+                0,
+                "stack frame below saved RBP must remain 16-byte aligned (got {total_below_rbp})"
+            );
+            if abi == X86Abi::Win64 {
+                assert!(
+                    sub_rsp >= 32,
+                    "Win64 non-leaf frame must reserve 32-byte shadow space (got {sub_rsp})"
+                );
+            }
+
+            let img = compile_upq_module_x86_64(&module, abi)
+                .expect("non-leaf module compilation must succeed");
+            // Callee-saved RBX push (0x53) / pop (0x5B) must be emitted in prologue/epilogue.
+            assert!(img.code.contains(&0x53));
+            assert!(img.code.contains(&0x5B));
+        }
     }
 }

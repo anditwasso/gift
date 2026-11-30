@@ -23,6 +23,7 @@ use gift_codegen::wasm_spirv::compile_upq_to_wasm_det;
 use gift_effect::check_upq_function_effects;
 use gift_ir::diag::{DiagSeverity, Diagnostic};
 use gift_ir::egraph::{EGraphConfig, optimize_module_egraph};
+use gift_ir::ipo_inliner::{IpoConfig, inline_small_callees};
 use gift_ir::hash::Sha256;
 use gift_ir::module::UpqModule;
 use gift_ir::opt::optimize_module;
@@ -513,11 +514,13 @@ fn run_verify(rest: &[String]) -> Result<String, String> {
 }
 
 fn run_supreme_opt_pipeline(module: &mut UpqModule) -> String {
+    let ipo_stats = inline_small_callees(module, IpoConfig::default());
     let sg_stats = optimize_module_sccp_gvn(module);
     let eg_stats = optimize_module_egraph(module, EGraphConfig::default());
     let opt_stats = optimize_module(module);
     format!(
-        "opt: sccp={}, gvn={}, egraph_rewrites={}, folded={}, dce={}",
+        "opt: ipo_inlined={}, sccp={}, gvn={}, egraph_rewrites={}, folded={}, dce={}",
+        ipo_stats.inlined_calls,
         sg_stats.sccp.total_changes(),
         sg_stats.gvn.eliminated_expressions,
         eg_stats.rewrites_applied,
