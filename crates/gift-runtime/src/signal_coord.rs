@@ -4,20 +4,10 @@
 use crate::secret_arena::{SecretArena, SecretArenaError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShutdownSignal {
-    SigTerm,
-    SigInt,
-    ManualShutdown,
-}
+pub enum ShutdownSignal { SigTerm, SigInt, ManualShutdown }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CoordinatorPhase {
-    Running,
-    DrainingFrames,
-    QuiescingCt,
-    ZeroizingSecrets,
-    Halted,
-}
+pub enum CoordinatorPhase { Running, DrainingFrames, QuiescingCt, ZeroizingSecrets, Halted }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShutdownReport {
@@ -29,28 +19,16 @@ pub struct ShutdownReport {
 
 /// Coordinates deterministic, deadlock-free shutdown:
 /// `Running -> DrainingFrames -> QuiescingCt -> ZeroizingSecrets -> Halted`.
-pub struct SignalCoordinator {
-    phase: CoordinatorPhase,
-    in_flight_frames: usize,
-}
+pub struct SignalCoordinator { phase: CoordinatorPhase, in_flight_frames: usize }
 
 impl Default for SignalCoordinator {
-    fn default() -> Self {
-        Self::new()
-    }
+    fn default() -> Self { Self::new() }
 }
 
 impl SignalCoordinator {
-    pub fn new() -> Self {
-        Self {
-            phase: CoordinatorPhase::Running,
-            in_flight_frames: 0,
-        }
-    }
-
-    pub fn phase(&self) -> CoordinatorPhase {
-        self.phase
-    }
+    pub fn new() -> Self { Self { phase: CoordinatorPhase::Running, in_flight_frames: 0 } }
+    pub fn phase(&self) -> CoordinatorPhase { self.phase }
+    pub fn complete_frame(&mut self) { self.in_flight_frames = self.in_flight_frames.saturating_sub(1); }
 
     pub fn register_frame(&mut self) -> Result<(), &'static str> {
         if self.phase != CoordinatorPhase::Running {
@@ -60,8 +38,9 @@ impl SignalCoordinator {
         Ok(())
     }
 
-    pub fn complete_frame(&mut self) {
-        self.in_flight_frames = self.in_flight_frames.saturating_sub(1);
+    fn transition(&mut self, trace: &mut Vec<CoordinatorPhase>, next: CoordinatorPhase) {
+        self.phase = next;
+        trace.push(next);
     }
 
     /// Execute the ordered coordinator shutdown sequence (outside any raw POSIX signal handler).
@@ -71,31 +50,19 @@ impl SignalCoordinator {
         arena: &SecretArena,
     ) -> Result<ShutdownReport, SecretArenaError> {
         let mut trace = vec![self.phase];
+        self.transition(&mut trace, CoordinatorPhase::DrainingFrames);
+        let drained_frames = std::mem::take(&mut self.in_flight_frames);
 
-        self.phase = CoordinatorPhase::DrainingFrames;
-        trace.push(self.phase);
-        let drained = self.in_flight_frames;
-        self.in_flight_frames = 0;
-
-        self.phase = CoordinatorPhase::QuiescingCt;
-        trace.push(self.phase);
-        if arena.active_readers() > 0 {
-            return Err(SecretArenaError::ActiveCtReaders(arena.active_readers()));
+        self.transition(&mut trace, CoordinatorPhase::QuiescingCt);
+        let readers = arena.active_readers();
+        if readers > 0 {
+            return Err(SecretArenaError::ActiveCtReaders(readers));
         }
 
-        self.phase = CoordinatorPhase::ZeroizingSecrets;
-        trace.push(self.phase);
-        let zeroed = arena.quiesce_and_zeroize_all()?;
-
-        self.phase = CoordinatorPhase::Halted;
-        trace.push(self.phase);
-
-        Ok(ShutdownReport {
-            trigger: signal,
-            drained_frames: drained,
-            zeroed_secret_bytes: zeroed,
-            phase_trace: trace,
-        })
+        self.transition(&mut trace, CoordinatorPhase::ZeroizingSecrets);
+        let zeroed_secret_bytes = arena.quiesce_and_zeroize_all()?;
+        self.transition(&mut trace, CoordinatorPhase::Halted);
+        Ok(ShutdownReport { trigger: signal, drained_frames, zeroed_secret_bytes, phase_trace: trace })
     }
 }
 
@@ -107,18 +74,12 @@ mod tests {
     fn sigterm_coordinator_drains_quiesces_and_zeroizes_in_order() {
         let arena = SecretArena::new(2, 64);
         let _slot = arena.alloc_secret(b"session-key").unwrap();
-
         let mut coord = SignalCoordinator::new();
         coord.register_frame().unwrap();
         coord.register_frame().unwrap();
         coord.complete_frame();
-
-        let report = coord
-            .handle_shutdown(ShutdownSignal::SigTerm, &arena)
-            .unwrap();
-        assert_eq!(report.drained_frames, 1);
-        assert_eq!(report.zeroed_secret_bytes, 128);
-        assert_eq!(coord.phase(), CoordinatorPhase::Halted);
+        let report = coord.handle_shutdown(ShutdownSignal::SigTerm, &arena).unwrap();
+        assert_eq!((report.drained_frames, report.zeroed_secret_bytes, coord.phase()), (1, 128, CoordinatorPhase::Halted));
         assert!(arena.all_bytes_zero());
         assert!(coord.register_frame().is_err());
     }
