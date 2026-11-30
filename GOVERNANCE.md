@@ -1,17 +1,17 @@
 # Gift Project Governance
 
-This charter is the **sole authoritative governance document** (`governance_compliance` domain in [`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml)) for the Gift project (`https://github.com/gift-lang/gift`). It unifies open-source community stewardship, decision-making procedures, maintainer lifecycle, and internal repository/documentation sovereignty under a single authority. The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** in this document are to be interpreted as described in RFC 2119 and RFC 8174.
+This charter is the **sole authoritative governance document** for the Gift project (`https://github.com/gift-lang/gift`, current release **`v0.2.0`**). It unifies open-source community stewardship, decision-making procedures, maintainer lifecycle, and internal repository/documentation sovereignty under a single authority. The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** in this document are to be interpreted as described in RFC 2119 and RFC 8174.
 
 ## 1. Scope and Unified Governance Authority
 
-This document governs both **community stewardship** (decision authority, consensus, RFCs, maintainer lifecycle, security/conduct escalation) and **repository engineering and documentation sovereignty** (the Thin 3-View information architecture, 12-domain single-sovereignty rules, anti-entropy mechanical ratchets, change closure, and CI/release discipline). It supersedes the historical split between root `GOVERNANCE.md` and `docs/GOVERNANCE.md` and eliminates the conflicting `Layer 0–3` vs. `Layer 1–4` numbering schemes.
+This document governs both **community stewardship** (decision authority, consensus, RFCs, maintainer lifecycle, security/conduct escalation) and **repository engineering and documentation sovereignty** across the **Star-11 27-crate workspace**.
 
 Companion governance and operational pointers:
 
-- [`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml) — Machine-readable **12-domain single-sovereignty registry** binding every normative domain to its canonical file and machine-readable SSOTs.
-- [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md) — Thin compatibility redirect pointer (`thin_view`) retained for existing `docs/` links and static checks; it carries no independent normative authority.
+- [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md) — Thin compatibility redirect pointer retained for existing `docs/` links.
 - [`MAINTAINERS.md`](./MAINTAINERS.md) — Current subsystem ownership mapping and code-review escalation aligned with [`.github/CODEOWNERS`](./.github/CODEOWNERS).
-- [`STABILITY.md`](./STABILITY.md) — Semantic Versioning 2.0.0 guarantees, frozen vs. experimental surfaces at `v0.1.0`, and post-`1.0.0` edition evolution rules.
+- [`STABILITY.md`](./STABILITY.md) — Semantic Versioning 2.0.0 guarantees, frozen vs. experimental surfaces at `v0.2.0`, and post-`1.0.0` edition evolution rules.
+- [`SECURITY.md`](./SECURITY.md) — Private vulnerability disclosure and TCB security response policy.
 - [`rfcs/README.md`](./rfcs/README.md) — Community Request for Comments (RFC) process for substantial language, compiler, TCB, and formal-verification changes.
 - [`TRADEMARK.md`](./TRADEMARK.md) — Trademark and brand usage policy.
 
@@ -22,10 +22,10 @@ Source code and executable artifacts (including machine-readable normative refer
 Governance decisions MUST uphold the project's foundational engineering invariants:
 
 1. **Deterministic Verification Sovereignty**: Language legality, type/effect soundness, and safety guarantees are decided exclusively by deterministic static analysis, independent verification, and explicit human review. Non-deterministic heuristics or external LLM inference MUST NOT enter the compiler hot path or Trusted Computing Base (TCB).
-2. **Minimal Orthogonal Surface (`P-1`)**: The user-facing language surface remains anchored at the frozen zero-overload 22-keyword LL(1) grammar (`16` global + `4` contextual + `2` loop-domain keywords; zero `;`, `?.`, `@`, `/*`) defined in [`docs/spec/ref/tokens.json`](./docs/spec/ref/tokens.json) and [`docs/spec/ref/grammar.ebnf`](./docs/spec/ref/grammar.ebnf).
-3. **Minimal Independent TCB**: The Wall 2 verifier (`crates/gift-verifier/`) MUST remain dependency-minimal (2 direct dependencies `{syn, sha2}`, SHA-256 only, zero LOC cap), `#![forbid(unsafe_code)]` MUST hold across all active workspace crates, and the four-tier evidence lattice (`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`) MUST prevent proof laundering.
-4. **Mechanized Formal Soundness**: Formal proofs in [`proofs/`](./proofs/README.md) MUST maintain `0 sorry`, `0 admit`, `0 custom axiom`, and 7-domain DAG acyclicity as audited by [`proofs/lean4/Audit/AxiomCheck.lean`](./proofs/lean4/Audit/AxiomCheck.lean).
-5. **Engineering Honesty**: Public claims MUST distinguish verified implementations, frozen specifications, decidability limits, and open gaps.
+2. **Minimal Orthogonal Surface (`Clean Spec v1.0`)**: The user-facing language surface remains anchored at the frozen zero-overload **21-keyword** LL(1) grammar (`17` global + `2` contextual + `2` loop-domain keywords; zero `@`, `;`, `/* */`, `?.`, `usize`, `unsafe`, or `rustc` on the primary compilation path).
+3. **Zero-Dependency Independent TCB (`tcb_island`)**: The independent TCB (`crates/gift-tcb-core/` `<= 2,000 SLOC`, `crates/gift-verdict-mux/` `<= 220 SLOC`, `bin/gift-verifier/` `<= 400 SLOC`, and 12 `#![no_std]` microkernels in `tcb/gift-mk-*` `<= 450 SLOC` each) MUST maintain **zero external crate dependencies**, `#![forbid(unsafe_code)]`, and complete reachability isolation from all 12 non-TCB compiler/runtime crates.
+4. **Mechanized Formal Soundness**: Formal proofs in [`proofs/`](./proofs/README.md) MUST maintain `0 sorry`, `0 admit`, `0 custom axiom`, and acyclic domain structure as audited by [`proofs/lean4/Audit/AxiomCheck.lean`](./proofs/lean4/Audit/AxiomCheck.lean).
+5. **Engineering Honesty**: Public claims MUST distinguish verified implementations, frozen specifications, decidability limits, and open gaps (`OPEN_GAPS.md`, `PROJECT_STATUS.md`).
 
 ## 3. Community Roles
 
@@ -47,12 +47,12 @@ Maintainers (`@gift-lang/maintainers`) are the stewards of the repository and ho
 
 - Reviewing and approving pull requests across covered paths in [`.github/CODEOWNERS`](./.github/CODEOWNERS) and [`MAINTAINERS.md`](./MAINTAINERS.md).
 - Shepherding RFCs, initiating Final Comment Periods (FCPs), and recording formal dispositions.
-- Enforcing stability guarantees ([`STABILITY.md`](./STABILITY.md)), security boundaries ([`BOUNDARY_MANIFEST.json`](./BOUNDARY_MANIFEST.json)), documentation sovereignty ([`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml)), and static/formal CI gates.
-- Coordinating private security advisories under [`.github/SECURITY.md`](./.github/SECURITY.md) and enforcing [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md).
+- Enforcing stability guarantees ([`STABILITY.md`](./STABILITY.md)), security boundaries ([`BOUNDARY_MANIFEST.json`](./BOUNDARY_MANIFEST.json)), and static/formal CI gates.
+- Coordinating private security advisories under [`SECURITY.md`](./SECURITY.md) and enforcing [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md).
 
 ### 3.5 Bootstrap Phase and Future Working Groups
 
-During the pre-`1.0.0` (`v0.1.x`) baseline, `@gift-lang/maintainers` operates as a single unified steering and subsystem-maintenance team. As contributor diversity grows toward `v1.0.0`, Maintainers MAY charter dedicated Working Groups or Sub-Teams (for example: Language, Compiler, Formal Proofs, Security/TCB, and Tooling) by consensus, delegating subsystem review authority while retaining cross-cutting constitutional oversight.
+During the pre-`1.0.0` (`v0.2.x`) baseline, `@gift-lang/maintainers` operates as a single unified steering and subsystem-maintenance team. As contributor diversity grows toward `v1.0.0`, Maintainers MAY charter dedicated Working Groups or Sub-Teams (Language, Compiler, Formal Proofs, Security/TCB, Tooling) by consensus, delegating subsystem review authority while retaining cross-cutting constitutional oversight.
 
 ## 4. Decision-Making Process
 
@@ -63,12 +63,12 @@ Gift uses a tiered, consensus-seeking model modeled after Rust and CNCF project 
 Bug fixes, test additions, documentation updates, internal refactorings that preserve semantics, and non-breaking improvements to experimental tooling are decided by **lazy consensus** among relevant subsystem reviewers and require:
 
 1. Approval from at least one member of `@gift-lang/maintainers` (and a second review for changes touching core compiler semantics or proofs whenever two or more maintainers are active).
-2. Passing all 5 core static verification gates (`just gates`, or `just gates-all` for all 8 including the 3 legacy matrix/Pareto audits) and applicable Rust 2024 / Lean 4.36.0 checks defined in [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md).
-3. Cross-layer change closure and Thin 3-View admission compliance per §6.
+2. Passing all Star-11 constitutional gates (`python3 scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`).
+3. Cross-layer closure across code, tests, and documentation.
 
 ### 4.2 Substantive Language, TCB, Proof, and Architecture Changes
 
-Changes that alter the P-1 keyword budget or LL(1) grammar, modify Wall 2 TCB bounds or `BOUNDARY_MANIFEST.json`, change Lean 4 soundness obligations, alter frozen surfaces in [`STABILITY.md`](./STABILITY.md), or introduce new public wire/ABI contracts MUST follow the RFC process in [`rfcs/README.md`](./rfcs/README.md):
+Changes that alter the 21-keyword grammar, modify `tcb_island` bounds or `BOUNDARY_MANIFEST.json`, change Lean 4 soundness obligations, alter frozen surfaces in [`STABILITY.md`](./STABILITY.md), or introduce new public wire/ABI contracts (`GFC3-v1`, `GFABI1`, `GFTREC01`) MUST follow the RFC process in [`rfcs/README.md`](./rfcs/README.md):
 
 1. A complete RFC proposal is opened using [`rfcs/0000-template.md`](./rfcs/0000-template.md).
 2. Once technical review converges, a Maintainer initiates a **10-calendar-day Final Comment Period (FCP)** announcing the proposed disposition (merge, close, or postpone).
@@ -80,9 +80,10 @@ Changes that alter the P-1 keyword budget or LL(1) grammar, modify Wall 2 TCB bo
 Routine pull requests and standard lazy consensus MUST NOT:
 
 - Bypass or remove `#![forbid(unsafe_code)]` in active workspace crates.
+- Introduce external crate dependencies into the 27-crate workspace or violate `tcb_island` DAG isolation (`scripts/check_star11_dag.py`) or SLOC ceilings (`scripts/check_tcb_sloc.py`).
 - Introduce `sorry`, `admit`, or custom axioms in `proofs/lean4/`.
 - Weaken the four-tier evidence lattice (`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`) or permit proof laundering.
-- Collapse Zone A/B/C isolation or bypass Wall 2 independent verification (`crates/gift-verifier/`).
+- Collapse Zone A/B/C isolation or bypass independent `GFC3-v1` verification (`crates/gift-tcb-core/`, `tcb/gift-mk-*`, `bin/gift-verifier/`).
 
 Any proposal seeking to modify these constitutional invariants requires a formal RFC, a minimum **14-calendar-day FCP**, and **unanimous approval** of all active Maintainers.
 
@@ -114,47 +115,19 @@ If a Maintainer has had no visible project activity (commits, reviews, RFC parti
 
 ### 5.4 Removal
 
-A Maintainer may be removed for serious violations of [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md), willful breach of private vulnerability disclosure in [`.github/SECURITY.md`](./.github/SECURITY.md), or sustained actions contrary to the project's technical integrity. Removal requires a two-thirds (2/3) supermajority vote of all other active Maintainers.
+A Maintainer may be removed for serious violations of [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md), willful breach of private vulnerability disclosure in [`SECURITY.md`](./SECURITY.md), or sustained actions contrary to the project's technical integrity. Removal requires a two-thirds (2/3) supermajority vote of all other active Maintainers.
 
-## 6. Thin 3-View Documentation Sovereignty and Admission Rules
+## 6. Executable Truth & Repository Hygiene
 
-To eliminate dual governance and historical `Layer 0–3` vs. `Layer 1–4` numbering drift, the repository enforces the **Dual-Core Truth + Thin 3-View + In-Repo Deterministic Projections + Anti-Entropy Mechanical Ratchets** information architecture registered in [`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml) (`architecture_model = "thin-3-view"`, `single_monorepo_zero_loss = true`, `deletion_rules_allowed = false`).
+All repository knowledge is anchored to the **Dual-Core Executable Truth** (the **27-crate Star-11 Rust 2024 workspace** in [`Cargo.toml`](./Cargo.toml) and the Lean 4 proof suite in [`proofs/lean4/Gift.lean`](./proofs/lean4/Gift.lean)):
 
-### 6.1 Thin 3-View Tiers and 12-Domain Single Sovereignty
-
-All repository knowledge is partitioned into three strictly ordered views anchored to the **Dual-Core Executable Truth** (the 11-crate Rust 2024 workspace in [`Cargo.toml`](./Cargo.toml) and the 7-domain Lean 4.36.0 proof suite in [`proofs/lean4/Gift.lean`](./proofs/lean4/Gift.lean)):
-
-| View Tier | Normative | Scope & Representative Paths | Sovereignty & Change Rule |
-| :--- | :---: | :--- | :--- |
-| **`core`** | Yes | Exactly **12 authoritative domains** registered in [`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml) (`constitution`, `lexer_syntax`, `semantics_modules`, `toolchain_client`, `wall2_rust0`, `formal_proofs`, `interop_supply_chain`, `system_architecture`, `compiler_pipeline`, `cli_reference`, `governance_compliance`, `decision_ledger`) and their bound machine-readable SSOTs (`Cargo.toml`, `docs/spec/ref/*`, `proofs/lean4/lakefile.toml`, `BOUNDARY_MANIFEST.json`, `REUSE.toml`, `deny.toml`). | `max_authoritative_domains = 12`. Machine-readable SSOTs arbitrate prose; each normative concept has exactly one canonical owner. |
-| **`thin_view`** | No | Thin navigation indexes, Diátaxis Explanation/Tutorial/How-to guides, READMEs, theorem indexes, and AI entrypoints (`README.md`, `ARCHITECTURE.md`, `AGENTS.md`, `llms.txt`, `docs/README.md`, `docs/GOVERNANCE.md`, `docs/MASTER_STATUS_TABLE.md`, `docs/guides/*`, `proofs/THEOREM_INDEX.md`). | MUST link to `core` via relative paths; MUST NOT duplicate normative master tables, invent parallel authority tiers, or hardcode volatile counts. |
-| **`in_repo_projection`** | No | Deterministic generated projections preserved in-repo (`docs/generated/` including all 24 SVGs, `contracts/`, `docs/.sync_lock.json`). | Read-only and regenerable via `giftc docs-sync`; MUST NOT be hand-edited or depended upon upstream by `core`. |
-
-### 6.2 Three First-Principles Meta-Judgment Laws
-
-Every documentation, architecture, and repository-organization decision MUST satisfy three first-principles meta-judgment laws:
-
-1. **Executability Supremacy (Executable Truth over Prose)**: Machine-checked artifacts (Rust 2024 compiler/tests, Lean 4 proof kernel, `Cargo.toml`, EBNF/JSON schemas, `BOUNDARY_MANIFEST.json`) hold ultimate arbitration over prose. Whenever prose diverges from executable truth, prose MUST be corrected to match.
-2. **Single Sovereignty & Zero-Duplication**: Every normative concept, frozen numeric ledger, and master table MUST belong to exactly one canonical owner among the 12 domains in [`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml). All other files MUST reference that owner by relative link rather than duplicating tables or hardcoding volatile metrics.
-3. **Deep Fusion over File Sprawl & Zero-Loss Preservation**: New design conclusions MUST be fused into the owning domain's canonical document rather than creating parallel or version-suffixed files. Superseded decisions and historical assets MUST be preserved in-repo (`docs/adr/superseded/`, `docs/archive/`, or thin redirect pointers) with zero knowledge loss.
-
-### 6.3 Six Anti-Entropy Mechanical Ratchets
-
-The following six mechanical ratchets are enforced offline and in CI via `python3 scripts/check_ssot.py` and `giftc docs-sync --verify-ssot .`:
-
-1. **12-Domain Registry & Zero Duplicate Master Tables**: Normative ownership is capped at the 12 domains in [`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml); duplicate `LLM-*` or `T-*` master tables outside their canonical owners are rejected (`check_ssot.py` Check 4).
-2. **Pure ASCII Paths & Unversioned Naming Hygiene**: All active paths MUST be pure ASCII (`check_ssot.py` Check 9), free of versioned filename suffixes (such as `_V29` or `_v24`) and new versioned crates, with legacy codename `.rs` counts locked to a strictly non-increasing ratchet (`check_ssot.py` Checks 13, 15, 16).
-3. **Zero Broken Links & Zero Unreachable Docs Orphans**: Every internal Markdown relative link MUST resolve (`check_ssot.py` Check 7) and every active `docs/**/*.md` file outside `docs/archive/` MUST be reachable from [`docs/README.md`](./docs/README.md) (`check_ssot.py` Check 14).
-4. **Deterministic BLAKE3 Projection Freshness**: Derived projections (`docs/MASTER_STATUS_TABLE.md`, `llms.txt`, `docs/generated/`, `docs/.sync_lock.json`) MUST remain BLAKE3 hash-synchronized with upstream sources via `giftc docs-sync --verify-ssot .`.
-5. **Structural, Traceability & Public-Prose Discipline**: Specs under `docs/spec/` MUST use sequential Arabic H2 headings (`## 1.`..`## N.`) ending with `## 知识图谱关联边` (`check_ssot.py` Check 3); active Rust sources MUST maintain 100% `@spec(...)` traceability (`check_ssot.py` Check 8); active files MUST contain zero local path leaks (`check_ssot.py` Check 5), zero banned promotional or colloquial terms (`check_ssot.py` Check 6), and zero stale crate-count or retired-crate claims (`check_ssot.py` Checks 1, 2).
-6. **Cross-Layer Closure, Single-Writer Integration & CI Resource Discipline**:
-   - **Cross-Layer Closure**: Code changes MUST update corresponding tests, specs/ADRs, and `docs/MASTER_STATUS_TABLE.md` in the same change set. Retiring any module requires 100% invariant absorption and zero active consumers prior to removal (per [`ADR-070`](./docs/adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)).
-   - **Single-Writer Integration**: Broad audits and drafting MAY run in parallel, while all disk writes, static gate executions, and Conventional Commits atomic commits MUST be serialized by a single integrator.
-   - **Language & Release Hygiene**: Specifications, ADRs, and engineering guides use formal Simplified Chinese; legal, compliance, and community governance charters remain in English. Default PR gates stay lightweight (formatting, `clippy -D warnings`, core tests, `check_ssot.py`), decoupling heavy fuzzing; constrained containers MUST use `CARGO_BUILD_JOBS=1` and `RUST_TEST_THREADS=1` with shared build caches and MSRV/low-resource profile guards (`check_ssot.py` Check 17). Release archives MUST NOT contain `target/` or untracked temporary files.
+1. **Executability Supremacy**: Machine-checked artifacts (Rust 2024 workspace, Lean 4 proof kernel, `BOUNDARY_MANIFEST.json`, `scripts/verify_v02_world_standard.py`) arbitrate prose. Whenever prose diverges from executable truth, prose MUST be corrected to match.
+2. **Zero-Loss Research Preservation**: Historical architecture research papers (`docs/architecture/*`) and ADRs (`docs/adr/*`) are preserved in-repo with zero knowledge loss while active root/index documents accurately reflect the current `v0.2.0` implementation.
+3. **Mechanical Verification Ratchets**: Every PR MUST pass `scripts/check_star11_dag.py`, `scripts/check_tcb_sloc.py`, `scripts/check_no_legacy_syntax.py`, `scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`.
 
 ## 7. Security, Conduct, and Brand Authority
 
-- **Security**: Vulnerability intake, embargo coordination, and advisory publication follow [`.github/SECURITY.md`](./.github/SECURITY.md). Security advisories MAY be developed privately prior to public disclosure.
+- **Security**: Vulnerability intake, embargo coordination, and advisory publication follow [`SECURITY.md`](./SECURITY.md). Security advisories MAY be developed privately prior to public disclosure.
 - **Code of Conduct**: Enforcement follows [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md). Maintainers recuse themselves from any conduct matter in which they have a direct conflict of interest.
 - **Trademarks**: Use of the Gift name, `giftc` mark, and official logos is governed by [`TRADEMARK.md`](./TRADEMARK.md).
 

@@ -1,11 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: MPL-2.0
-# Gift (giftc & gift-verifier) one-line installer for Linux and macOS (POSIX sh).
+# Gift v0.2.0 Star-11 (giftc, gift-verifier & gift-ops) one-line installer
+# for Linux and macOS (POSIX sh).
 # Verifies SHA-256 against release SHA256SUMS and optional Cosign .sigstore.json
-# bundles before extracting and atomically installing both binaries.
+# bundles before extracting and atomically installing all three binaries.
 #
 # Environment overrides:
-#   GIFT_VERSION      Release tag to install (default: v0.1.0)
+#   GIFT_VERSION      Release tag to install (default: v0.2.0)
 #   GIFT_REPO         GitHub owner/repo (default: gift-lang/gift)
 #   GIFT_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
 #   GIFT_RELEASE_URL  Optional HTTPS base URL overriding GitHub Releases download path
@@ -28,7 +29,7 @@ cleanup() {
 }
 
 main() {
-    version="${GIFT_VERSION:-v0.1.0}"
+    version="${GIFT_VERSION:-v0.2.0}"
     case "$version" in
         v*) ;;
         *) version="v${version}" ;;
@@ -47,7 +48,7 @@ main() {
     done
 
     target="$(detect_target)"
-    archive="giftc-${version}-${target}.tar.gz"
+    archive="gift-${version}-${target}.tar.gz"
 
     if [ -n "${GIFT_RELEASE_URL:-}" ]; then
         base_url="${GIFT_RELEASE_URL%/}"
@@ -59,12 +60,12 @@ main() {
     archive_url="${base_url}/${archive}"
     sums_url="${base_url}/SHA256SUMS"
 
-    tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t giftc-install)"
+    tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t gift-install)"
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
-    printf 'Installing giftc and gift-verifier %s (%s)...\n' "$version" "$target"
+    printf 'Installing giftc, gift-verifier, and gift-ops %s (%s)...\n' "$version" "$target"
     download_file "$sums_url" "${tmp_dir}/SHA256SUMS"
     download_file "$archive_url" "${tmp_dir}/${archive}"
 
@@ -80,7 +81,7 @@ main() {
     fi
     mkdir -p "$install_dir"
 
-    for bin_name in giftc gift-verifier; do
+    for bin_name in giftc gift-verifier gift-ops; do
         src_bin="${extract_dir}/${bin_name}"
         dst_bin="${install_dir}/${bin_name}"
 
@@ -131,7 +132,7 @@ validate_version() {
             ;;
     esac
     if ! printf '%s\n' "$ver" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
-        die "Invalid GIFT_VERSION '${ver}': expected SemVer tag such as v0.1.0."
+        die "Invalid GIFT_VERSION '${ver}': expected SemVer tag such as v0.2.0."
     fi
 }
 
@@ -285,13 +286,13 @@ print_path_guidance() {
     dir="$1"
     case ":${PATH:-}:" in
         *":${dir}:"*)
-            printf 'PATH already includes %s. Run `giftc --version`, `giftc doctor`, or `gift-verifier --help` to verify.\n' "$dir"
+            printf 'PATH already includes %s. Run `giftc --version`, `gift-verifier --help`, or `gift-ops --help` to verify.\n' "$dir"
             ;;
         *)
             printf '\nAdd %s to your PATH:\n' "$dir"
             printf '  export PATH="%s:$PATH"\n\n' "$dir"
             printf 'To persist this, append the line above to ~/.profile, ~/.bashrc, or ~/.zshrc,\n'
-            printf 'then restart your shell and run `giftc --version` or `giftc doctor`.\n'
+            printf 'then restart your shell and run `giftc --version`, `gift-verifier --help`, or `gift-ops --help`.\n'
             ;;
     esac
 }
