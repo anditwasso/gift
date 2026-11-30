@@ -5,7 +5,7 @@
 //! Freezes the 21-word keyword vocabulary (`17 global + 2 contextual + 2 loop-only`),
 //! strict ASCII identifier classification (rejecting `__*` with `E-LEX-DOUBLE-UNDERSCORE`),
 //! the delimiter-aware ASI Mealy state machine, lossless CST, 18-level Pratt parser,
-//! and formatting/doc/lint/migration toolchains.
+//! CST-to-UPQ IR lowering, and formatting/doc/lint/migration toolchains.
 
 pub mod asi;
 pub mod cst;
@@ -13,6 +13,7 @@ pub mod doc;
 pub mod fmt;
 pub mod lexer;
 pub mod lint;
+pub mod lower;
 pub mod migrate;
 pub mod parser;
 pub mod token;

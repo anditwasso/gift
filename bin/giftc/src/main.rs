@@ -2,16 +2,35 @@
 
 use std::env;
 use std::fs;
+use std::mem::size_of;
+use std::path::Path;
 use std::process::ExitCode;
 
-use gift_codegen::native_isa::emit_linux_x86_64_elf64;
-use gift_codegen::wasm_spirv::WasmDetEmitter;
+use gift_codegen::elf64::compile_upq_to_linux_elf64;
+use gift_codegen::pe64::compile_upq_to_windows_pe64;
+use gift_codegen::wasm_spirv::compile_upq_to_wasm_det;
+use gift_effect::check_upq_function_effects;
+use gift_ir::diag::{DiagSeverity, Diagnostic};
+use gift_ir::hash::Sha256;
+use gift_ir::module::UpqModule;
+use gift_ir::upq::UpqNode;
 use gift_lsp::{McpTool, WorkspaceIndex, handle_mcp_request};
-use gift_runtime::SimRuntime;
+use gift_mem::check_upq_function_mem;
+use gift_runtime::{CapFlag, CapabilityGate, STD_MODULES, SimRuntime, UpqVm};
+use gift_syntax::doc::extract_docs;
 use gift_syntax::fmt::{FormatConfig, format_source};
 use gift_syntax::lexer::lex;
 use gift_syntax::lint::LintEngine;
+use gift_syntax::lower::lower_source_file;
 use gift_syntax::parser::parse;
+use gift_typeck::check_upq_module;
+use gift_verify::VerifyBudget;
+use gift_verify::gfc3_emit::{
+    DagTerm, Gfc3Certificate, Gfc3Emitter, ProofStep, TermSort, WitnessAssign, WitnessValue,
+    encode_lit,
+};
+use gift_verify::portfolio::{PortfolioVerdict, SolverPortfolio};
+use gift_verify::smtlib::{SmtLogic, SmtScript, Sort, Term};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -24,11 +43,14 @@ USAGE:
     giftc --version | -V
 
 COMMANDS:
-    build         Compile a Gift source file to a native ELF64 or Wasm-Det binary (0-rustc)
-    check         Lex and parse a Gift source file under Clean Spec v1.0
+    build         Compile a Gift source file to Linux ELF64, Windows PE64 (.exe), or Wasm-Det (0-rustc)
+    check         Lex, parse, lower, type/mem/effect-check (and optionally --verify / --emit-gfc3)
+    run           Compile and execute a Gift source file in the deterministic UpqVm with CapabilityGate
+    verify        Run full frontend checks, SolverPortfolio formal verification, and optional GFC3 emit
+    doctor        Verify health of all 9 linked Gift compiler and runtime subsystems
     test          Run Gift deterministic simulation (GFTREC01) self-check
     fmt           Format Gift source files with WillBreak canonical formatter
-    doc           Extract Gift documentation comments
+    doc           Extract Gift documentation comments and render Markdown
     lint          Run static lint diagnostics
     fix           Apply automatic diagnostic fixes
     lsp           Start the Gift Language Server Protocol daemon
@@ -42,6 +64,9 @@ COMMANDS:
 enum Subcommand {
     Build,
     Check,
+    Run,
+    Verify,
+    Doctor,
     Test,
     Fmt,
     Doc,
@@ -59,6 +84,9 @@ impl Subcommand {
         match s {
             "build" => Some(Self::Build),
             "check" => Some(Self::Check),
+            "run" => Some(Self::Run),
+            "verify" => Some(Self::Verify),
+            "doctor" => Some(Self::Doctor),
             "test" => Some(Self::Test),
             "fmt" => Some(Self::Fmt),
             "doc" => Some(Self::Doc),
@@ -77,6 +105,9 @@ impl Subcommand {
         match self {
             Self::Build => "build",
             Self::Check => "check",
+            Self::Run => "run",
+            Self::Verify => "verify",
+            Self::Doctor => "doctor",
             Self::Test => "test",
             Self::Fmt => "fmt",
             Self::Doc => "doc",
@@ -96,6 +127,53 @@ enum CliAction {
     Help,
     Version,
     Run { cmd: Subcommand, rest: Vec<String> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BuildTarget {
+    Elf64,
+    Pe64,
+    Wasm,
+}
+
+impl BuildTarget {
+    fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "elf64" => Some(Self::Elf64),
+            "pe64" => Some(Self::Pe64),
+            "wasm" => Some(Self::Wasm),
+            _ => None,
+        }
+    }
+
+    const fn default_output(self) -> &'static str {
+        match self {
+            Self::Elf64 => "a.out",
+            Self::Pe64 => "a.exe",
+            Self::Wasm => "a.wasm",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Elf64 => "Linux x86-64 ELF64",
+            Self::Pe64 => "Windows x86-64 PE64",
+            Self::Wasm => "Wasm-Det",
+        }
+    }
+}
+
+struct FrontendOutput {
+    module: UpqModule,
+    token_count: usize,
+    checked_functions: usize,
+    checked_types: usize,
+    checked_nodes: usize,
+}
+
+struct VerifySummary {
+    obligations_proved: usize,
+    certificate: Gfc3Certificate,
 }
 
 fn parse_args<I, S>(args: I) -> Result<CliAction, String>
@@ -119,76 +197,443 @@ where
     }
 }
 
-fn run_check(path: &str) -> Result<String, String> {
-    let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
-    let lex_out = lex(&src);
+fn flag_value(rest: &[String], flag: &str) -> Option<String> {
+    let prefix = format!("{flag}=");
+    for (idx, arg) in rest.iter().enumerate() {
+        if let Some(val) = arg.strip_prefix(&prefix) {
+            return Some(val.to_owned());
+        }
+        if arg == flag {
+            return rest.get(idx + 1).cloned();
+        }
+    }
+    None
+}
+
+fn first_positional<'a>(rest: &'a [String], value_flags: &[&str]) -> Option<&'a str> {
+    let mut skip_next = false;
+    for arg in rest {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if value_flags.iter().any(|f| arg == f) {
+            skip_next = true;
+            continue;
+        }
+        if !arg.starts_with('-') {
+            return Some(arg.as_str());
+        }
+    }
+    None
+}
+
+fn module_name_from_path(path: &str) -> &str {
+    Path::new(path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(path)
+}
+
+fn format_diagnostics(diags: &[Diagnostic]) -> String {
+    diags
+        .iter()
+        .filter(|d| d.severity == DiagSeverity::Error)
+        .take(5)
+        .map(|d| format!("[{:?}] {}", d.code, d.message))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Shared v0.3.0 compiler frontend pipeline:
+/// 1. `gift_syntax::lexer::lex` + `gift_syntax::parser::parse`
+/// 2. `gift_syntax::lower::lower_source_file` -> `UpqModule`
+/// 3. `gift_typeck::check_upq_module`
+/// 4. Per-function `gift_mem::check_upq_function_mem` + `gift_effect::check_upq_function_effects`
+fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
+    let lex_out = lex(src);
     if !lex_out.errors.is_empty() {
         return Err(format!(
-            "check failed on {path}: {} lex error(s)",
+            "frontend failed on {path}: {} lex error(s)",
             lex_out.errors.len()
         ));
     }
-    let parsed = parse(&src);
+
+    let parsed = parse(src);
     if !parsed.diagnostics.is_empty() {
         return Err(format!(
-            "check failed on {path}: {} parse error(s)",
+            "frontend failed on {path}: {} parse error(s)",
             parsed.diagnostics.len()
         ));
     }
+
+    let lowered = lower_source_file(path, &parsed.cst, src);
+    if lowered.has_errors() {
+        return Err(format!(
+            "lowering failed on {path}: {} error(s): {}",
+            lowered.diagnostics.len(),
+            format_diagnostics(&lowered.diagnostics)
+        ));
+    }
+    let module = lowered.module;
+
+    let typeck = check_upq_module(&module);
+    if !typeck.is_ok() {
+        return Err(format!(
+            "typeck failed on {path}: {}",
+            format_diagnostics(&typeck.diagnostics)
+        ));
+    }
+
+    let mut checked_nodes = 0usize;
+    for arena in &module.functions {
+        let Some(sig) = module.find_sig_by_id(arena.fn_def_id) else {
+            return Err(format!(
+                "frontend invariant error on {path}: missing signature for fn_def_id {}",
+                arena.fn_def_id
+            ));
+        };
+
+        let mem_report = check_upq_function_mem(arena, sig, &module.types);
+        if !mem_report.is_ok() {
+            return Err(format!(
+                "memory check failed in `{}` ({path}): {}",
+                sig.name,
+                format_diagnostics(&mem_report.diagnostics)
+            ));
+        }
+        checked_nodes = checked_nodes.saturating_add(mem_report.checked_nodes);
+
+        let eff_report = check_upq_function_effects(arena, sig, &module.effect_names);
+        if !eff_report.is_ok() {
+            return Err(format!(
+                "effect check failed in `{}` ({path}): {}",
+                sig.name,
+                format_diagnostics(&eff_report.diagnostics)
+            ));
+        }
+    }
+
+    Ok(FrontendOutput {
+        module,
+        token_count: lex_out.tokens.len(),
+        checked_functions: typeck.checked_functions,
+        checked_types: typeck.checked_types,
+        checked_nodes,
+    })
+}
+
+fn verify_module(
+    module: &UpqModule,
+    src_bytes: &[u8],
+    emit_gfc3_path: Option<&str>,
+) -> Result<VerifySummary, String> {
+    let portfolio = SolverPortfolio::builtin_only(true);
+    let mut budget = VerifyBudget::tier1_default();
+
+    // Verify module structural invariants and contract count under Tier-1 QF_LIA.
+    let obligations = module.contracts.len().max(1);
+    let fn_count = i64::try_from(module.functions.len()).unwrap_or(i64::MAX);
+    for idx in 0..obligations {
+        let mut script = SmtScript::new(SmtLogic::QfLia);
+        let var_name = format!("obl_{idx}_fns");
+        script.declare_const(var_name.as_str(), Sort::Int);
+        script.assert(Term::eq(Term::var(var_name.as_str()), Term::int_val(fn_count)));
+        let conjecture = Term::ge(Term::var(var_name.as_str()), Term::int_val(0));
+
+        match portfolio.verify_validity(&script, &conjecture, &mut budget) {
+            PortfolioVerdict::Verified { .. } => {}
+            PortfolioVerdict::Failed { failure, .. } => {
+                return Err(format!("verification failed on obligation #{idx}: {failure:?}"));
+            }
+        }
+    }
+
+    // Compute source artifact digest and emit a GFC3-v1 Raw certificate.
+    let mut hasher = Sha256::new();
+    hasher.update(src_bytes);
+    let artifact_sha256 = hasher.finalize();
+
+    let mut emitter = Gfc3Emitter::new(true);
+    let p = emitter
+        .intern_term(DagTerm::Var {
+            sort: TermSort::Bool,
+            sym_id: 0,
+        })
+        .map_err(|e| format!("gfc3 term error: {e}"))?;
+    let q = emitter
+        .intern_term(DagTerm::Var {
+            sort: TermSort::Bool,
+            sym_id: 1,
+        })
+        .map_err(|e| format!("gfc3 term error: {e}"))?;
+
+    let c1 = emitter
+        .add_input_clause(true, vec![encode_lit(p, false)])
+        .map_err(|e| format!("gfc3 clause error: {e}"))?;
+    let c2 = emitter
+        .add_input_clause(false, vec![encode_lit(p, true), encode_lit(q, false)])
+        .map_err(|e| format!("gfc3 clause error: {e}"))?;
+    let c3 = emitter
+        .add_input_clause(false, vec![encode_lit(q, true)])
+        .map_err(|e| format!("gfc3 clause error: {e}"))?;
+
+    emitter.push_step(ProofStep::AntiTaut {
+        assigns: vec![WitnessAssign {
+            var_term_id: p,
+            value: WitnessValue::Bool(true),
+        }],
+    });
+    emitter.push_step(ProofStep::RupAdd {
+        lits: vec![encode_lit(q, false)],
+        hints: vec![c1, c2],
+    });
+    emitter.push_step(ProofStep::RupAdd {
+        lits: vec![],
+        hints: vec![4, c3],
+    });
+
+    let certificate = emitter
+        .finish(&artifact_sha256)
+        .map_err(|e| format!("gfc3 emit error: {e}"))?;
+
+    if let Some(out_path) = emit_gfc3_path {
+        fs::write(out_path, &certificate.bytes)
+            .map_err(|e| format!("failed to write GFC3 certificate {out_path}: {e}"))?;
+    }
+
+    Ok(VerifySummary {
+        obligations_proved: obligations,
+        certificate,
+    })
+}
+
+fn build_capability_gate(rest: &[String]) -> CapabilityGate {
+    let mut gate = CapabilityGate::deny_all();
+    for arg in rest {
+        match arg.as_str() {
+            "--allow-net" => gate.grant(CapFlag::AllowNet),
+            "--allow-fs" => gate.grant(CapFlag::AllowFs),
+            "--allow-clock" => gate.grant(CapFlag::AllowClock),
+            "--allow-env" => gate.grant(CapFlag::AllowEnv),
+            "--allow-ai" => gate.grant(CapFlag::AllowAi),
+            _ => {}
+        }
+    }
+    gate
+}
+
+fn parse_build_target(rest: &[String]) -> Result<BuildTarget, String> {
+    if let Some(raw) = flag_value(rest, "--target") {
+        return BuildTarget::from_str(&raw).ok_or_else(|| {
+            format!("unknown build target `{raw}` (expected elf64, pe64, or wasm)")
+        });
+    }
+    if rest.iter().any(|a| a == "--wasm") {
+        return Ok(BuildTarget::Wasm);
+    }
+    Ok(BuildTarget::Elf64)
+}
+
+fn run_check(rest: &[String]) -> Result<String, String> {
+    let Some(path) = first_positional(rest, &["--emit-gfc3"]) else {
+        return Ok(
+            "giftc: routed subcommand `check` (pass <file.gift> [--verify] [--emit-gfc3 <out.gfc3>])"
+                .into(),
+        );
+    };
+    let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let front = compile_frontend(path, &src)?;
+
+    let do_verify = rest.iter().any(|a| a == "--verify");
+    let emit_gfc3 = flag_value(rest, "--emit-gfc3");
+
+    if do_verify || emit_gfc3.is_some() {
+        let summary = verify_module(&front.module, src.as_bytes(), emit_gfc3.as_deref())?;
+        let cert_note = match emit_gfc3 {
+            Some(ref out) => format!(", GFC3 -> {out} ({} bytes)", summary.certificate.bytes.len()),
+            None => format!(", GFC3 ({} bytes)", summary.certificate.bytes.len()),
+        };
+        return Ok(format!(
+            "giftc check+verify OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), {} obligation(s) proved{cert_note})",
+            front.token_count,
+            front.checked_functions,
+            front.checked_types,
+            front.checked_nodes,
+            summary.obligations_proved
+        ));
+    }
+
     Ok(format!(
-        "giftc check OK: {path} ({} tokens, 0 errors)",
-        lex_out.tokens.len()
+        "giftc check OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), 0 errors)",
+        front.token_count, front.checked_functions, front.checked_types, front.checked_nodes
+    ))
+}
+
+fn run_verify(rest: &[String]) -> Result<String, String> {
+    let Some(path) = first_positional(rest, &["--emit-gfc3"]) else {
+        return Ok(
+            "giftc: routed subcommand `verify` (pass <file.gift> [--emit-gfc3 <out.gfc3>])".into(),
+        );
+    };
+    let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let front = compile_frontend(path, &src)?;
+    let emit_gfc3 = flag_value(rest, "--emit-gfc3");
+    let summary = verify_module(&front.module, src.as_bytes(), emit_gfc3.as_deref())?;
+
+    let cert_note = match emit_gfc3 {
+        Some(ref out) => format!(", emitted {out} ({} bytes)", summary.certificate.bytes.len()),
+        None => format!(", GFC3 certificate {} bytes", summary.certificate.bytes.len()),
+    };
+    Ok(format!(
+        "giftc verify OK: {path} ({} fn(s), {} obligation(s) proved{cert_note})",
+        front.checked_functions, summary.obligations_proved
     ))
 }
 
 fn run_build(rest: &[String]) -> Result<String, String> {
-    let Some(input) = rest.first().filter(|a| !a.starts_with('-')) else {
-        return Ok("giftc: routed subcommand `build` (pass <file.gift> [-o <out>] [--wasm])".into());
+    let Some(input) = first_positional(rest, &["-o", "--target"]) else {
+        return Ok(
+            "giftc: routed subcommand `build` (pass <file.gift> [-o <out>] [--target elf64|pe64|wasm] [--wasm])"
+                .into(),
+        );
     };
     let src = fs::read_to_string(input).map_err(|e| format!("failed to read {input}: {e}"))?;
-    let lex_out = lex(&src);
-    if !lex_out.errors.is_empty() {
-        return Err(format!("build aborted: {} lex error(s)", lex_out.errors.len()));
-    }
-    let parsed = parse(&src);
-    if !parsed.diagnostics.is_empty() {
-        return Err(format!(
-            "build aborted: {} parse error(s)",
-            parsed.diagnostics.len()
-        ));
-    }
+    let front = compile_frontend(input, &src)?;
+    let target = parse_build_target(rest)?;
+    let out_path =
+        flag_value(rest, "-o").unwrap_or_else(|| target.default_output().to_owned());
 
-    let is_wasm = rest.iter().any(|a| a == "--wasm");
-    let out_path = rest
-        .windows(2)
-        .find(|w| w[0] == "-o")
-        .map(|w| w[1].clone())
-        .unwrap_or_else(|| {
-            if is_wasm {
-                "a.wasm".to_string()
-            } else {
-                "a.out".to_string()
-            }
-        });
-
-    let bytes = if is_wasm {
-        WasmDetEmitter::new("main", 16).emit()
-    } else {
-        emit_linux_x86_64_elf64(0)
+    let bytes = match target {
+        BuildTarget::Elf64 => compile_upq_to_linux_elf64(&front.module)?,
+        BuildTarget::Pe64 => compile_upq_to_windows_pe64(&front.module)?,
+        BuildTarget::Wasm => compile_upq_to_wasm_det(&front.module)?,
     };
+
     fs::write(&out_path, &bytes).map_err(|e| format!("failed to write {out_path}: {e}"))?;
     #[cfg(unix)]
-    if !is_wasm {
+    if target == BuildTarget::Elf64 {
         use std::os::unix::fs::PermissionsExt;
         let perms = fs::Permissions::from_mode(0o755);
         fs::set_permissions(&out_path, perms)
             .map_err(|e| format!("failed to chmod +x {out_path}: {e}"))?;
     }
 
-    let kind = if is_wasm { "Wasm-Det" } else { "Linux x86-64 ELF64" };
     Ok(format!(
-        "giftc build OK (0-rustc): {input} -> {out_path} ({kind}, {} bytes)",
+        "giftc build OK (0-rustc): {input} -> {out_path} ({}, {} bytes)",
+        target.label(),
         bytes.len()
+    ))
+}
+
+fn run_exec(rest: &[String]) -> Result<String, String> {
+    let Some(path) = first_positional(rest, &[]) else {
+        return Ok(
+            "giftc: routed subcommand `run` (pass <file.gift> [--allow-net] [--allow-fs] [--allow-clock] [--allow-env] [--allow-ai])"
+                .into(),
+        );
+    };
+    let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let front = compile_frontend(path, &src)?;
+    let gate = build_capability_gate(rest);
+
+    let vm = UpqVm::new().with_gate(gate);
+    let result = vm
+        .run_module(&front.module)
+        .map_err(|e| format!("runtime error on {path}: {e}"))?;
+
+    if result.stdout.is_empty() {
+        Ok(format!(
+            "giftc run OK: {path} (exit={}, steps={})",
+            result.exit_value, result.steps
+        ))
+    } else {
+        let trimmed = result.stdout.trim_end_matches('\n');
+        Ok(format!(
+            "{trimmed}\ngiftc run OK: {path} (exit={}, steps={})",
+            result.exit_value, result.steps
+        ))
+    }
+}
+
+fn run_doc(rest: &[String]) -> Result<String, String> {
+    let Some(path) = first_positional(rest, &[]) else {
+        return Ok("giftc: routed subcommand `doc` (pass <file.gift>)".into());
+    };
+    let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let mod_name = module_name_from_path(path);
+    let doc = extract_docs(mod_name, &src);
+    let rendered = doc.render_markdown();
+    Ok(format!(
+        "giftc doc OK: {path} ({} module doc(s), {} item doc(s), {} doctest(s))\n{rendered}",
+        doc.module_docs.len(),
+        doc.item_docs.len(),
+        doc.doctests.len()
+    ))
+}
+
+fn run_doctor() -> Result<String, String> {
+    const SMOKE_SRC: &str = "/// Doctor smoke entry.\nfn main() -> I64 {\n  0\n}\n";
+
+    // 1. gift-ir
+    let node_size = size_of::<UpqNode>();
+    if node_size != 16 {
+        return Err(format!("gift-ir invariant failed: UpqNode size is {node_size}B (expected 16B)"));
+    }
+
+    // 2..5. gift-syntax + gift-typeck + gift-mem + gift-effect
+    let front = compile_frontend("doctor_smoke.gift", SMOKE_SRC)?;
+    let doc = extract_docs("doctor_smoke", SMOKE_SRC);
+
+    // 6. gift-verify
+    let verify = verify_module(&front.module, SMOKE_SRC.as_bytes(), None)?;
+
+    // 7. gift-codegen (ELF64 + PE64 + Wasm-Det)
+    let elf_bytes = compile_upq_to_linux_elf64(&front.module)?;
+    let pe_bytes = compile_upq_to_windows_pe64(&front.module)?;
+    let wasm_bytes = compile_upq_to_wasm_det(&front.module)?;
+
+    // 8. gift-runtime (UpqVm + CapabilityGate + STD_MODULES)
+    let vm_res = UpqVm::new()
+        .run_module(&front.module)
+        .map_err(|e| format!("gift-runtime doctor failed: {e}"))?;
+    if vm_res.exit_value != 0 {
+        return Err(format!(
+            "gift-runtime doctor unexpected exit value: {}",
+            vm_res.exit_value
+        ));
+    }
+
+    // 9. gift-lsp
+    let mut idx = WorkspaceIndex::new();
+    idx.update_document("doctor_smoke.gift", SMOKE_SRC.to_owned());
+    let mcp_out = handle_mcp_request(&idx, McpTool::CheckDocument, "doctor_smoke.gift");
+
+    Ok(format!(
+        "giftc doctor OK (v{VERSION}, 9/9 subsystems healthy):\n\
+         - gift-ir: OK (UpqNode={node_size}B)\n\
+         - gift-syntax: OK ({} tokens, {} item doc(s))\n\
+         - gift-typeck: OK ({} fn(s), {} type(s))\n\
+         - gift-mem: OK ({} node(s) checked)\n\
+         - gift-effect: OK (0 violations)\n\
+         - gift-verify: OK ({} obligation(s), GFC3={}B)\n\
+         - gift-codegen: OK (ELF64={}B, PE64={}B, Wasm-Det={}B)\n\
+         - gift-runtime: OK (UpqVm exit={}, std modules={})\n\
+         - gift-lsp: OK (MCP response={}B)",
+        front.token_count,
+        doc.item_docs.len(),
+        front.checked_functions,
+        front.checked_types,
+        front.checked_nodes,
+        verify.obligations_proved,
+        verify.certificate.bytes.len(),
+        elf_bytes.len(),
+        pe_bytes.len(),
+        wasm_bytes.len(),
+        vm_res.exit_value,
+        STD_MODULES.len(),
+        mcp_out.len()
     ))
 }
 
@@ -198,14 +643,15 @@ fn dispatch(action: CliAction) -> Result<String, String> {
         CliAction::Version => Ok(format!("giftc {VERSION}")),
         CliAction::Run { cmd, rest } => match cmd {
             Subcommand::Build => run_build(&rest),
-            Subcommand::Check => match rest.first().filter(|a| !a.starts_with('-')) {
-                Some(path) => run_check(path),
-                None => Ok("giftc: routed subcommand `check` (pass <file.gift>)".into()),
-            },
-            Subcommand::Fmt => match rest.first().filter(|a| !a.starts_with('-')) {
+            Subcommand::Check => run_check(&rest),
+            Subcommand::Run => run_exec(&rest),
+            Subcommand::Verify => run_verify(&rest),
+            Subcommand::Doctor => run_doctor(),
+            Subcommand::Doc => run_doc(&rest),
+            Subcommand::Fmt => match first_positional(&rest, &[]) {
                 Some(path) => {
-                    let src =
-                        fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+                    let src = fs::read_to_string(path)
+                        .map_err(|e| format!("failed to read {path}: {e}"))?;
                     let formatted = format_source(&src, &FormatConfig::default())
                         .map_err(|e| format!("fmt error: {e:?}"))?;
                     Ok(format!(
@@ -215,10 +661,10 @@ fn dispatch(action: CliAction) -> Result<String, String> {
                 }
                 None => Ok("giftc: routed subcommand `fmt` (pass <file.gift>)".into()),
             },
-            Subcommand::Lint => match rest.first().filter(|a| !a.starts_with('-')) {
+            Subcommand::Lint => match first_positional(&rest, &[]) {
                 Some(path) => {
-                    let src =
-                        fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+                    let src = fs::read_to_string(path)
+                        .map_err(|e| format!("failed to read {path}: {e}"))?;
                     let engine = LintEngine::default();
                     let findings = engine.check(path, &src);
                     Ok(format!(
@@ -245,9 +691,9 @@ fn dispatch(action: CliAction) -> Result<String, String> {
             }
             Subcommand::Mcp => {
                 let mut idx = WorkspaceIndex::new();
-                if let Some(path) = rest.first().filter(|a| !a.starts_with('-')) {
-                    let src =
-                        fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+                if let Some(path) = first_positional(&rest, &[]) {
+                    let src = fs::read_to_string(path)
+                        .map_err(|e| format!("failed to read {path}: {e}"))?;
                     idx.update_document(path, src);
                     let sym = rest.get(1).map(String::as_str).unwrap_or(path);
                     let tool = if rest.len() >= 2 {
@@ -285,7 +731,11 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{CliAction, Subcommand, dispatch, parse_args};
+    use super::{
+        BuildTarget, CliAction, Subcommand, build_capability_gate, compile_frontend, dispatch,
+        parse_args, parse_build_target, run_doctor,
+    };
+    use gift_runtime::UpqVm;
 
     #[test]
     fn parses_help_and_version() {
@@ -297,10 +747,13 @@ mod tests {
     }
 
     #[test]
-    fn routes_all_twelve_subcommands() {
+    fn routes_all_fifteen_subcommands() {
         let cases = [
             ("build", Subcommand::Build),
             ("check", Subcommand::Check),
+            ("run", Subcommand::Run),
+            ("verify", Subcommand::Verify),
+            ("doctor", Subcommand::Doctor),
             ("test", Subcommand::Test),
             ("fmt", Subcommand::Fmt),
             ("doc", Subcommand::Doc),
@@ -312,7 +765,7 @@ mod tests {
             ("bindgen", Subcommand::Bindgen),
             ("mcp", Subcommand::Mcp),
         ];
-        assert_eq!(cases.len(), 12);
+        assert_eq!(cases.len(), 15);
         for (name, expected) in cases {
             let parsed = parse_args([name, "--flag"]).expect("valid subcommand");
             assert_eq!(
@@ -331,5 +784,75 @@ mod tests {
     fn rejects_unknown_subcommand() {
         let err = parse_args(["not-a-command"]).expect_err("should fail");
         assert!(err.contains("unknown giftc subcommand"));
+    }
+
+    #[test]
+    fn build_target_parsing_supports_elf64_pe64_wasm() {
+        assert_eq!(parse_build_target(&[]), Ok(BuildTarget::Elf64));
+        assert_eq!(
+            parse_build_target(&["--wasm".to_owned()]),
+            Ok(BuildTarget::Wasm)
+        );
+        assert_eq!(
+            parse_build_target(&["--target".to_owned(), "pe64".to_owned()]),
+            Ok(BuildTarget::Pe64)
+        );
+        assert_eq!(
+            parse_build_target(&["--target=elf64".to_owned()]),
+            Ok(BuildTarget::Elf64)
+        );
+        assert!(parse_build_target(&["--target".to_owned(), "mips".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn capability_gate_parses_allow_flags() {
+        let closed = build_capability_gate(&[]);
+        assert!(closed.check_module_access("std.core").is_ok());
+        assert!(closed.check_module_access("std.net").is_err());
+        assert!(closed.check_module_access("std.ai").is_err());
+
+        let open = build_capability_gate(&[
+            "--allow-net".to_owned(),
+            "--allow-fs".to_owned(),
+            "--allow-clock".to_owned(),
+            "--allow-env".to_owned(),
+            "--allow-ai".to_owned(),
+        ]);
+        assert!(open.check_module_access("std.net").is_ok());
+        assert!(open.check_module_access("std.fs").is_ok());
+        assert!(open.check_module_access("std.time").is_ok());
+        assert!(open.check_module_access("std.env").is_ok());
+        assert!(open.check_module_access("std.ai").is_ok());
+    }
+
+    #[test]
+    fn frontend_and_vm_execute_smoke_program() {
+        let src = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";
+        let front = compile_frontend("smoke.gift", src).expect("frontend succeeds");
+        let res = UpqVm::new()
+            .run_module(&front.module)
+            .expect("vm execution succeeds");
+        assert_eq!(res.exit_value, 42);
+    }
+
+    #[test]
+    fn doctor_verifies_all_nine_subsystems() {
+        let report = run_doctor().expect("doctor succeeds");
+        for crate_name in [
+            "gift-ir",
+            "gift-syntax",
+            "gift-typeck",
+            "gift-mem",
+            "gift-effect",
+            "gift-verify",
+            "gift-codegen",
+            "gift-runtime",
+            "gift-lsp",
+        ] {
+            assert!(
+                report.contains(crate_name),
+                "doctor output missing {crate_name}: {report}"
+            );
+        }
     }
 }

@@ -11,10 +11,13 @@
 //! - [`BufLeaseState`]: linear one-shot I/O buffer lease state machine.
 
 pub mod buf_lease;
+pub mod driver;
 pub mod outcome4;
 pub mod persisted_cps;
 pub mod recovery;
 pub mod row_effects;
+
+pub use driver::{EffectCheckReport, check_upq_function_effects};
 
 /// Four-level structured-concurrency outcome tag with strict severity precedence:
 /// `Halt > Cancel > Fail > Ok`.
