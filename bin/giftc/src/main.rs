@@ -23,7 +23,6 @@ use gift_codegen::sota_wheels_synth::plan_zone_c_wheels;
 use gift_codegen::spirv_emit::{compile_module_spirv, validate_spirv_binary};
 use gift_codegen::ssa_graph_color::allocate_registers_irc;
 use gift_codegen::wasm_emit::{compile_module_wasm32, validate_wasm_binary};
-use gift_codegen::wasm_spirv::compile_upq_to_wasm_det;
 use gift_effect::check_upq_function_effects;
 use gift_ir::diag::{DiagSeverity, Diagnostic};
 use gift_ir::egraph::{EGraphConfig, optimize_module_egraph};
@@ -894,7 +893,7 @@ fn run_doctor() -> Result<String, String> {
     // 7. gift-codegen (ELF64 + PE64 + Wasm-Det)
     let elf_bytes = compile_upq_to_linux_elf64(&front.module)?;
     let pe_bytes = compile_upq_to_windows_pe64(&front.module)?;
-    let wasm_bytes = compile_upq_to_wasm_det(&front.module)?;
+    let wasm_bytes = compile_module_wasm32(&front.module).map_err(|e| e.to_string())?;
 
     // 8. gift-runtime (UpqVm + CapabilityGate + STD_MODULES)
     let vm_res = UpqVm::new()
