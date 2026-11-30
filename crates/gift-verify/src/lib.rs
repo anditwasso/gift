@@ -6,6 +6,11 @@
 //! Enforces deterministic verification budgets strictly via `op_count` and solver `rlimit`
 //! (wall-clock timers are intentionally excluded from budget types).
 
+pub mod gfc3_emit;
+pub mod marco_mus;
+pub mod portfolio;
+pub mod smtlib;
+
 /// Reason a verification budget was exhausted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BudgetExhausted {
