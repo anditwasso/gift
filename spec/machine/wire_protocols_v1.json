@@ -1,0 +1,985 @@
+{
+  "spec": "Gift Core v1.0 Wire Protocols & ABI Seams Machine Schema",
+  "endianness": "little_endian_except_GFCBOR1_rfc8949",
+  "crypto_domains": {
+    "code_proof_sha256": [
+      "GFC3-v1\\0",
+      "GFC3-VC\\0",
+      "GFUPQ1\\0",
+      "GFI2-GUA-SLOT\\0",
+      "GFI2-GUA-MOD\\0",
+      "GFI2-PRIV\\0"
+    ],
+    "causal_cas_blake3": [
+      "CAUSAL-M64\\0",
+      "GSP2-SM\\0",
+      "GSP2-MAC\\0",
+      "GFTREC01\\0",
+      "GFCAS2-PKG\\0",
+      "GFCAS2-BLD\\0"
+    ]
+  },
+  "prefix_varint_4": {
+    "encoding": "lsb_tag_little_endian",
+    "decode_len_expr": "(b0.trailing_zeros() + 1) <= 4",
+    "reject_low4_zero": true,
+    "reject_overlong": true,
+    "max_value": 268435455
+  },
+  "gfc3_v1_raw_sections": {
+    "header_flags_bits": {
+      "0": "REQ_ANTI_TAUT",
+      "reserved_zero_mask": "0xFFFE"
+    },
+    "vc_sha256_preimage": "SHA-256(\"GFC3-VC\\0\" || u64_le(|sec1|) || sec1 || u64_le(|sec2|) || sec2), where sec1 starts at term_count and sec2 starts at input_clause_count",
+    "id_base": {
+      "term_id": "0-based (0..term_count-1)",
+      "clause_id": "1-based (1..input_clause_count, monotonic +1 on derived clauses)"
+    },
+    "section1_term_tags": {
+      "0x00": {
+        "name": "BOOL_CONST",
+        "operands": "val:u8 (0|1)"
+      },
+      "0x01": {
+        "name": "I256_CONST",
+        "operands": "val_le:[u8;32]"
+      },
+      "0x02": {
+        "name": "I64_CONST",
+        "operands": "val_le:[u8;8] (sign-extended to I256)"
+      },
+      "0x03": {
+        "name": "VAR",
+        "operands": "sort:u8 (0=Bool,1=Int,2=Adt), sym_id:PV4"
+      },
+      "0x04": {
+        "name": "NOT",
+        "operands": "a:PV4"
+      },
+      "0x05": {
+        "name": "EQ",
+        "operands": "a:PV4, b:PV4"
+      },
+      "0x06": {
+        "name": "LE",
+        "operands": "a:PV4, b:PV4"
+      },
+      "0x07": {
+        "name": "ADD",
+        "operands": "a:PV4, b:PV4"
+      },
+      "0x08": {
+        "name": "MUL_CONST",
+        "operands": "coeff_le:[u8;32], a:PV4"
+      },
+      "0x09": {
+        "name": "APP",
+        "operands": "fn_id:PV4, arity:PV4, args:[PV4;arity]"
+      },
+      "0x0A": {
+        "name": "ADT_CTOR",
+        "operands": "type_id:PV4, ctor_tag:PV4, arity:PV4, fields:[PV4;arity]"
+      },
+      "0x0B": {
+        "name": "ADT_PROJ",
+        "operands": "ctor_tag:PV4, field_idx:PV4, arg:PV4"
+      }
+    },
+    "section2_clause": {
+      "record_layout": "[clause_flags:u8][lit_count:PV4][lit:PV4; lit_count]",
+      "clause_flags_bits": {
+        "0": "IS_PREMISE",
+        "reserved_zero_mask": "0xFE"
+      },
+      "lit_encoding": "(term_id << 1) | polarity (polarity 0=pos, 1=neg; no zero-termination)"
+    },
+    "section3_opcodes_3bit": {
+      "0b000": {
+        "name": "RUP_ADD",
+        "sub5": "0",
+        "operands": "lit_count:PV4, lits:[PV4;lit_count], hint_count:PV4, hints:[PV4;hint_count]"
+      },
+      "0b001": {
+        "name": "EQ_CHAIN",
+        "sub5": "bit0=0(TRANS)|1(CONG), bits4..1=0",
+        "operands": "target_eq_term:PV4, hop_count:PV4, hops:[just_clause_id:PV4]"
+      },
+      "0b010": {
+        "name": "ADT_RULE",
+        "sub5": "bit0=0(DISJOINT)|1(INJECT), bits4..1=0",
+        "operands": "lhs_term:PV4, rhs_term:PV4[, field_idx:PV4]"
+      },
+      "0b011": {
+        "name": "FARKAS_I256",
+        "sub5": "bit0=0(DERIVE_EMPTY)|1(DERIVE_LE), bits4..1=0",
+        "operands": "term_count:PV4, pairs:[(clause_id:PV4, coeff_le:[u8;32])][, out_le_term:PV4]"
+      },
+      "0b100": {
+        "name": "ANTI_TAUT",
+        "sub5": "0",
+        "operands": "assign_count:PV4, assigns:[(var_term_id:PV4, val_kind:u8, val_bytes)]"
+      },
+      "0b101": {
+        "name": "DEL",
+        "sub5": "0",
+        "operands": "del_count:PV4, clause_ids:[PV4;del_count]"
+      },
+      "0b110": {
+        "name": "EXT_CALL",
+        "sub5": "ext_slot_id (0..15, 16..31 illegal)",
+        "operands": "arg_len:PV4, args:[u8;arg_len], out_lit_count:PV4, out_lits:[PV4;out_lit_count]"
+      },
+      "0b111": {
+        "name": "RES_CONS",
+        "sub5": "bits2..0=res_mask_3b (nonzero), bits4..3=0",
+        "operands": "in_count:PV4, in_terms:[PV4;in_count], out_count:PV4, out_terms:[PV4;out_count], budget_term:PV4, proof_clause_id:PV4"
+      }
+    },
+    "termination_invariant": "remaining == 0 && derived_empty_clause == true && (!REQ_ANTI_TAUT || seen_valid_anti_taut)"
+  },
+  "enums": {
+    "BudgetEntryV1_resource_kind": {
+      "0x0001": "CPU_FUEL",
+      "0x0002": "HEAP_BYTES",
+      "0x0003": "IO_OPS",
+      "0x0004": "IO_BYTES",
+      "0x0005": "LOGICAL_TIME_NS",
+      "0x0006": "PROOF_STEPS",
+      "0x0007": "SPAWN_TASKS",
+      "0x0008": "GFTREC_BYTES",
+      "reserved_core_range": "0x0009..=0x7FFF",
+      "extension_custom_range": "0x8000..=0xFFFF"
+    },
+    "BudgetEntryV1_flags_bits": {
+      "0": "HARD_LIMIT",
+      "1": "MONOTONIC_STRICT",
+      "2": "EXT_CUSTOM",
+      "3": "SOFT_TELEMETRY_ONLY",
+      "reserved_zero_mask": "0xFFF0"
+    },
+    "GFTREC01_frame_kind": {
+      "0x0001": "SESSION_START",
+      "0x0002": "PORT_REQ",
+      "0x0003": "PORT_RESP",
+      "0x0004": "TIMER_TICK",
+      "0x0005": "TASK_SPAWN",
+      "0x0006": "TASK_CANCEL",
+      "0x0007": "SNAPSHOT_COMMIT",
+      "0x0008": "EPOCH_LENS_MIGRATE",
+      "0x0009": "FAULT_OR_HALT",
+      "0x000A": "SESSION_END",
+      "0x000B": "REPRO_META",
+      "0x000C": "CHOICE_TAPE",
+      "reserved_core_range": "0x000D..=0x7FFF",
+      "extension_diag_range": "0x8000..=0xFFFF"
+    },
+    "GFPORT1_op_flags_bits": {
+      "0": "IDEMPOTENT_RETRY",
+      "1": "READ_ONLY",
+      "2": "DETERMINISTIC_REPLAY",
+      "reserved_zero_mask": "0xFFF8"
+    },
+    "VWT_v1_cap_flags_bits": {
+      "0": "IS_SEND",
+      "1": "IS_PURE_FROZEN",
+      "2": "IS_TRIVIAL_COPY",
+      "3": "IS_ZST_IMMORTAL",
+      "4": "HAS_LINEAR (MUST be 0 across GFABI1)",
+      "5": "HAS_ARENA",
+      "6": "HAS_INTERIOR_MUT",
+      "7": "HAS_FINALIZER",
+      "reserved_zero_mask": "0xFF00"
+    },
+    "GFI2_GUA_flags_bits": {
+      "0": "HAS_PRIV_TRAILER",
+      "1": "HAS_GFABI1_EXPORTS",
+      "2": "HAS_EPOCH_LENS",
+      "reserved_zero_mask": "0xFFFFFFF8"
+    },
+    "GFI2_slot_kind": {
+      "1": "Type",
+      "2": "Fn",
+      "3": "Port",
+      "4": "Trait",
+      "5": "Const",
+      "6": "Lens"
+    },
+    "GFI2_visibility": {
+      "0": "Private (GFI2-PRIV only)",
+      "1": "Package",
+      "2": "Workspace",
+      "3": "Public"
+    },
+    "ext_mask_bits": {
+      "0": "ext-interval-pade",
+      "1": "ext-polycone-sos",
+      "2": "ext-lyapunov-cbf",
+      "3": "ext-aara-log",
+      "reserved_zero_mask": "0xFFF0"
+    }
+  },
+  "structs": {
+    "GFC3_v1_Raw_header": {
+      "size": 48,
+      "fields": [
+        {
+          "name": "magic",
+          "offset": 0,
+          "size": 8,
+          "const_ascii": "GFC3RAW\\0"
+        },
+        {
+          "name": "version",
+          "offset": 8,
+          "size": 2,
+          "const_u16": 1
+        },
+        {
+          "name": "flags",
+          "offset": 10,
+          "size": 2
+        },
+        {
+          "name": "payload_len",
+          "offset": 12,
+          "size": 4,
+          "max_u32": 67108864
+        },
+        {
+          "name": "target_sha256",
+          "offset": 16,
+          "size": 32
+        }
+      ]
+    },
+    "GFUPQ1_header": {
+      "size": 64,
+      "fields": [
+        {
+          "name": "magic",
+          "offset": 0,
+          "size": 8,
+          "const_ascii": "GFUPQ1\\0\\0"
+        },
+        {
+          "name": "version",
+          "offset": 8,
+          "size": 2,
+          "const_u16": 1
+        },
+        {
+          "name": "flags",
+          "offset": 10,
+          "size": 2,
+          "const_u16": 0
+        },
+        {
+          "name": "section_count",
+          "offset": 12,
+          "size": 4,
+          "const_u32": 10
+        },
+        {
+          "name": "spine_epoch",
+          "offset": 16,
+          "size": 8
+        },
+        {
+          "name": "fn_def_id",
+          "offset": 24,
+          "size": 8
+        },
+        {
+          "name": "content_sha256",
+          "offset": 32,
+          "size": 32
+        }
+      ]
+    },
+    "GFUPQ1_section_entry": {
+      "size": 16,
+      "fields": [
+        {
+          "name": "section_kind",
+          "offset": 0,
+          "size": 2
+        },
+        {
+          "name": "elem_align",
+          "offset": 2,
+          "size": 2
+        },
+        {
+          "name": "elem_count",
+          "offset": 4,
+          "size": 4
+        },
+        {
+          "name": "byte_offset",
+          "offset": 8,
+          "size": 4
+        },
+        {
+          "name": "byte_len",
+          "offset": 12,
+          "size": 4
+        }
+      ]
+    },
+    "GFI2_GUA": {
+      "size": 256,
+      "fields": [
+        {
+          "name": "magic",
+          "offset": 0,
+          "size": 8,
+          "const_ascii": "GFI2GUA\\0"
+        },
+        {
+          "name": "format_version",
+          "offset": 8,
+          "size": 2,
+          "const_u16": 2
+        },
+        {
+          "name": "abi_epoch",
+          "offset": 10,
+          "size": 2,
+          "const_u16": 1
+        },
+        {
+          "name": "flags",
+          "offset": 12,
+          "size": 4
+        },
+        {
+          "name": "code_epoch",
+          "offset": 16,
+          "size": 8
+        },
+        {
+          "name": "export_slot_count",
+          "offset": 24,
+          "size": 4
+        },
+        {
+          "name": "import_dep_count",
+          "offset": 28,
+          "size": 4
+        },
+        {
+          "name": "module_id_sha256",
+          "offset": 32,
+          "size": 32
+        },
+        {
+          "name": "nominal_slot_root_sha256",
+          "offset": 64,
+          "size": 32
+        },
+        {
+          "name": "abi_layout_root_sha256",
+          "offset": 96,
+          "size": 32
+        },
+        {
+          "name": "proof_contract_root_sha256",
+          "offset": 128,
+          "size": 32
+        },
+        {
+          "name": "dep_closure_sha256",
+          "offset": 160,
+          "size": 32
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 192,
+          "size": 32,
+          "const_zero": true
+        },
+        {
+          "name": "export_digest_sha256",
+          "offset": 224,
+          "size": 32
+        }
+      ]
+    },
+    "GFI2_slot_entry": {
+      "size": 144,
+      "fields": [
+        {
+          "name": "slot_kind",
+          "offset": 0,
+          "size": 2
+        },
+        {
+          "name": "visibility",
+          "offset": 2,
+          "size": 2
+        },
+        {
+          "name": "flags",
+          "offset": 4,
+          "size": 4
+        },
+        {
+          "name": "wire_tag_or_zero",
+          "offset": 8,
+          "size": 8
+        },
+        {
+          "name": "slot_key_sha256",
+          "offset": 16,
+          "size": 32
+        },
+        {
+          "name": "nominal_sig_sha256",
+          "offset": 48,
+          "size": 32
+        },
+        {
+          "name": "abi_layout_sha256",
+          "offset": 80,
+          "size": 32
+        },
+        {
+          "name": "proof_contract_sha256",
+          "offset": 112,
+          "size": 32
+        }
+      ]
+    },
+    "GFI2_import_entry": {
+      "size": 64,
+      "fields": [
+        {
+          "name": "dep_module_id_sha256",
+          "offset": 0,
+          "size": 32
+        },
+        {
+          "name": "dep_export_digest_sha256",
+          "offset": 32,
+          "size": 32
+        }
+      ]
+    },
+    "GFI2_PRIV_header": {
+      "size": 48,
+      "fields": [
+        {
+          "name": "magic",
+          "offset": 0,
+          "size": 8,
+          "const_ascii": "GFI2PRV\\0"
+        },
+        {
+          "name": "priv_slot_count",
+          "offset": 8,
+          "size": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 12,
+          "size": 4,
+          "const_u32": 0,
+          "const_zero": true
+        },
+        {
+          "name": "priv_root_sha256",
+          "offset": 16,
+          "size": 32
+        }
+      ]
+    },
+    "Outcome4": {
+      "size": 24,
+      "fields": [
+        {
+          "name": "tag",
+          "offset": 0,
+          "size": 1
+        },
+        {
+          "name": "pad0",
+          "offset": 1,
+          "size": 7,
+          "const_zero": true
+        },
+        {
+          "name": "code_or_meta",
+          "offset": 8,
+          "size": 8
+        },
+        {
+          "name": "payload_or_ptr",
+          "offset": 16,
+          "size": 8
+        }
+      ]
+    },
+    "VWT_v1": {
+      "size": 64,
+      "fields": [
+        {
+          "name": "abi_version",
+          "offset": 0,
+          "size": 2,
+          "const_u16": 1
+        },
+        {
+          "name": "cap_flags",
+          "offset": 2,
+          "size": 2
+        },
+        {
+          "name": "align",
+          "offset": 4,
+          "size": 4
+        },
+        {
+          "name": "size",
+          "offset": 8,
+          "size": 8
+        },
+        {
+          "name": "stride",
+          "offset": 16,
+          "size": 8
+        },
+        {
+          "name": "type_id",
+          "offset": 24,
+          "size": 8
+        },
+        {
+          "name": "clone_fn",
+          "offset": 32,
+          "size": 8
+        },
+        {
+          "name": "drop_fn",
+          "offset": 40,
+          "size": 8
+        },
+        {
+          "name": "move_fn",
+          "offset": 48,
+          "size": 8
+        },
+        {
+          "name": "zero_pad_fn",
+          "offset": 56,
+          "size": 8
+        }
+      ]
+    },
+    "PWT_v1": {
+      "size": 48,
+      "fields": [
+        {
+          "name": "abi_version",
+          "offset": 0,
+          "size": 2,
+          "const_u16": 1
+        },
+        {
+          "name": "flags",
+          "offset": 2,
+          "size": 2,
+          "const_u16": 0
+        },
+        {
+          "name": "method_count",
+          "offset": 4,
+          "size": 4
+        },
+        {
+          "name": "super_pwt_count",
+          "offset": 8,
+          "size": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 12,
+          "size": 4,
+          "const_u32": 0,
+          "const_zero": true
+        },
+        {
+          "name": "trait_id",
+          "offset": 16,
+          "size": 8
+        },
+        {
+          "name": "vwt_ptr",
+          "offset": 24,
+          "size": 8
+        },
+        {
+          "name": "methods_ptr",
+          "offset": 32,
+          "size": 8
+        },
+        {
+          "name": "super_pwts_ptr",
+          "offset": 40,
+          "size": 8
+        }
+      ]
+    },
+    "GFTREC01_file_header": {
+      "size": 32,
+      "fields": [
+        {
+          "name": "magic",
+          "offset": 0,
+          "size": 8,
+          "const_ascii": "GFTREC01"
+        },
+        {
+          "name": "version",
+          "offset": 8,
+          "size": 2,
+          "const_u16": 1
+        },
+        {
+          "name": "flags",
+          "offset": 10,
+          "size": 2,
+          "const_u16": 0
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 12,
+          "size": 4,
+          "const_u32": 0,
+          "const_zero": true
+        },
+        {
+          "name": "trace_id",
+          "offset": 16,
+          "size": 16
+        }
+      ]
+    },
+    "GFTREC01_frame_header": {
+      "size": 48,
+      "fields": [
+        {
+          "name": "seq_no",
+          "offset": 0,
+          "size": 8
+        },
+        {
+          "name": "frame_kind",
+          "offset": 8,
+          "size": 2
+        },
+        {
+          "name": "flags",
+          "offset": 10,
+          "size": 2,
+          "const_u16": 0
+        },
+        {
+          "name": "payload_len",
+          "offset": 12,
+          "size": 4
+        },
+        {
+          "name": "causal_frame_m64",
+          "offset": 16,
+          "size": 32
+        }
+      ]
+    },
+    "GSP2_header": {
+      "size": 64,
+      "fields": [
+        {
+          "name": "magic",
+          "offset": 0,
+          "size": 4,
+          "const_ascii": "GSP2"
+        },
+        {
+          "name": "version",
+          "offset": 4,
+          "size": 2,
+          "const_u16": 2
+        },
+        {
+          "name": "flags",
+          "offset": 6,
+          "size": 2,
+          "const_u16": 0
+        },
+        {
+          "name": "epoch_id",
+          "offset": 8,
+          "size": 8
+        },
+        {
+          "name": "fence_token",
+          "offset": 16,
+          "size": 8
+        },
+        {
+          "name": "state_machine_blake3",
+          "offset": 24,
+          "size": 32
+        },
+        {
+          "name": "state_tag",
+          "offset": 56,
+          "size": 4
+        },
+        {
+          "name": "payload_len",
+          "offset": 60,
+          "size": 4
+        }
+      ]
+    },
+    "GFPORT1": {
+      "size": 96,
+      "fields": [
+        {
+          "name": "magic",
+          "offset": 0,
+          "size": 4,
+          "const_ascii": "GFP1"
+        },
+        {
+          "name": "version",
+          "offset": 4,
+          "size": 2,
+          "const_u16": 1
+        },
+        {
+          "name": "op_flags",
+          "offset": 6,
+          "size": 2
+        },
+        {
+          "name": "port_id",
+          "offset": 8,
+          "size": 4
+        },
+        {
+          "name": "op_id",
+          "offset": 12,
+          "size": 4
+        },
+        {
+          "name": "req_ptr",
+          "offset": 16,
+          "size": 8
+        },
+        {
+          "name": "req_len",
+          "offset": 24,
+          "size": 4
+        },
+        {
+          "name": "resp_cap",
+          "offset": 28,
+          "size": 4
+        },
+        {
+          "name": "resp_ptr",
+          "offset": 32,
+          "size": 8
+        },
+        {
+          "name": "resp_len",
+          "offset": 40,
+          "size": 4
+        },
+        {
+          "name": "budget_count",
+          "offset": 44,
+          "size": 4
+        },
+        {
+          "name": "budget_ptr",
+          "offset": 48,
+          "size": 8
+        },
+        {
+          "name": "causal_seq",
+          "offset": 56,
+          "size": 8
+        },
+        {
+          "name": "outcome",
+          "offset": 64,
+          "size": 24
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 88,
+          "size": 8,
+          "const_zero": true
+        }
+      ]
+    },
+    "BudgetEntryV1": {
+      "size": 24,
+      "fields": [
+        {
+          "name": "resource_kind",
+          "offset": 0,
+          "size": 2
+        },
+        {
+          "name": "flags",
+          "offset": 2,
+          "size": 2
+        },
+        {
+          "name": "pad0",
+          "offset": 4,
+          "size": 4,
+          "const_u32": 0,
+          "const_zero": true
+        },
+        {
+          "name": "limit",
+          "offset": 8,
+          "size": 8
+        },
+        {
+          "name": "consumed",
+          "offset": 16,
+          "size": 8
+        }
+      ]
+    },
+    "UpqSliceRef": {
+      "size": 16,
+      "fields": [
+        {
+          "name": "ptr",
+          "offset": 0,
+          "size": 8
+        },
+        {
+          "name": "len",
+          "offset": 8,
+          "size": 4
+        },
+        {
+          "name": "elem_stride",
+          "offset": 12,
+          "size": 4
+        }
+      ]
+    },
+    "UpqViewV1": {
+      "size": 208,
+      "fields": [
+        {
+          "name": "magic",
+          "offset": 0,
+          "size": 4,
+          "const_ascii": "UPQV"
+        },
+        {
+          "name": "version",
+          "offset": 4,
+          "size": 2,
+          "const_u16": 1
+        },
+        {
+          "name": "flags",
+          "offset": 6,
+          "size": 2,
+          "const_u16": 0
+        },
+        {
+          "name": "struct_size",
+          "offset": 8,
+          "size": 4,
+          "const_u32": 208
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 12,
+          "size": 4,
+          "const_u32": 0,
+          "const_zero": true
+        },
+        {
+          "name": "spine_epoch",
+          "offset": 16,
+          "size": 8
+        },
+        {
+          "name": "fn_def_id",
+          "offset": 24,
+          "size": 8
+        },
+        {
+          "name": "nodes",
+          "offset": 32,
+          "size": 16
+        },
+        {
+          "name": "ext_operands",
+          "offset": 48,
+          "size": 16
+        },
+        {
+          "name": "block_spans",
+          "offset": 64,
+          "size": 16
+        },
+        {
+          "name": "types",
+          "offset": 80,
+          "size": 16
+        },
+        {
+          "name": "quant_weights",
+          "offset": 96,
+          "size": 16
+        },
+        {
+          "name": "res_cons",
+          "offset": 112,
+          "size": 16
+        },
+        {
+          "name": "debug_spans",
+          "offset": 128,
+          "size": 16
+        },
+        {
+          "name": "proof_obls",
+          "offset": 144,
+          "size": 16
+        },
+        {
+          "name": "unwind_edges",
+          "offset": 160,
+          "size": 16
+        },
+        {
+          "name": "cov_hooks",
+          "offset": 176,
+          "size": 16
+        },
+        {
+          "name": "reserved_ext",
+          "offset": 192,
+          "size": 16,
+          "const_zero": true
+        }
+      ]
+    }
+  }
+}

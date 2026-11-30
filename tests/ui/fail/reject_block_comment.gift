@@ -1,9 +1,0 @@
-// Negative diagnostic test (P-1 lexer): forbids C-style `/* ... */` block comments; only `//`, `///`, `//!` line comments are allowed
-// Expected diagnostic: E-SYN-FORBIDDEN-BLOCK-COMMENT
-// Spec reference: docs/spec/M1_LEXER_PHYSICAL.md §3.2, docs/spec/ref/diagnostics.json
-
-//~ ERROR E-SYN-FORBIDDEN-BLOCK-COMMENT
-/* intentional block comment triggering lexer hard rejection */
-fn main() -> Int {
-  0
-}

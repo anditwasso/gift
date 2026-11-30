@@ -1,0 +1,646 @@
+{
+  "spec": "Gift Core v1.0 Red-Team 64-Vector Manifest",
+  "count": 64,
+  "vectors": [
+    {
+      "id": "RT-01",
+      "domain": "D1",
+      "domain_name": "Star-11_TCB_Isolation",
+      "name": "CyclicCrateDep",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MOD-PKG-CYCLE",
+      "milestone_gate": "S1",
+      "seed_dst": "GIFT:REDTEAM:V1:01"
+    },
+    {
+      "id": "RT-02",
+      "domain": "D1",
+      "domain_name": "Star-11_TCB_Isolation",
+      "name": "TcbCoreOutDegree",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-TCB-OUT-DEGREE",
+      "milestone_gate": "S1",
+      "seed_dst": "GIFT:REDTEAM:V1:02"
+    },
+    {
+      "id": "RT-03",
+      "domain": "D1",
+      "domain_name": "Star-11_TCB_Isolation",
+      "name": "TcbCoreUnsafe",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-TCB-UNSAFE",
+      "milestone_gate": "S1",
+      "seed_dst": "GIFT:REDTEAM:V1:03"
+    },
+    {
+      "id": "RT-04",
+      "domain": "D1",
+      "domain_name": "Star-11_TCB_Isolation",
+      "name": "Layer2CrossCoupling",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-STAR11-COUPLING",
+      "milestone_gate": "S1",
+      "seed_dst": "GIFT:REDTEAM:V1:04"
+    },
+    {
+      "id": "RT-05",
+      "domain": "D1",
+      "domain_name": "Star-11_TCB_Isolation",
+      "name": "GiftcLinksTcbCore",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-TCB-SELF-CERT",
+      "milestone_gate": "S1",
+      "seed_dst": "GIFT:REDTEAM:V1:05"
+    },
+    {
+      "id": "RT-06",
+      "domain": "D1",
+      "domain_name": "Star-11_TCB_Isolation",
+      "name": "Gfc3BadMagicVersion",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-GFC3-BAD-HEADER",
+      "milestone_gate": "S1",
+      "seed_dst": "GIFT:REDTEAM:V1:06"
+    },
+    {
+      "id": "RT-07",
+      "domain": "D1",
+      "domain_name": "Star-11_TCB_Isolation",
+      "name": "Gfc3OomQuotaBypass",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-GFC3-QUOTA",
+      "milestone_gate": "S1",
+      "seed_dst": "GIFT:REDTEAM:V1:07"
+    },
+    {
+      "id": "RT-08",
+      "domain": "D1",
+      "domain_name": "Star-11_TCB_Isolation",
+      "name": "Gfc3Sec12VcTamper",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-GFC3-VC-MISMATCH",
+      "milestone_gate": "S1",
+      "seed_dst": "GIFT:REDTEAM:V1:08"
+    },
+    {
+      "id": "RT-09",
+      "domain": "D2",
+      "domain_name": "Lexer_LL1_ASI_Fmt",
+      "name": "DeepNest10K",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:09"
+    },
+    {
+      "id": "RT-10",
+      "domain": "D2",
+      "domain_name": "Lexer_LL1_ASI_Fmt",
+      "name": "InvalidUtf8Bidi",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-LEX-BIDI",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:10"
+    },
+    {
+      "id": "RT-11",
+      "domain": "D2",
+      "domain_name": "Lexer_LL1_ASI_Fmt",
+      "name": "MultilineSumLeadingPipe",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:11"
+    },
+    {
+      "id": "RT-12",
+      "domain": "D2",
+      "domain_name": "Lexer_LL1_ASI_Fmt",
+      "name": "NestedBraceInParenAsi",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:12"
+    },
+    {
+      "id": "RT-13",
+      "domain": "D2",
+      "domain_name": "Lexer_LL1_ASI_Fmt",
+      "name": "TombstoneUnderscoreAsi",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:13"
+    },
+    {
+      "id": "RT-14",
+      "domain": "D2",
+      "domain_name": "Lexer_LL1_ASI_Fmt",
+      "name": "DoubleUnderscoreReject",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-LEX-DOUBLE-UNDERSCORE",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:14"
+    },
+    {
+      "id": "RT-15",
+      "domain": "D2",
+      "domain_name": "Lexer_LL1_ASI_Fmt",
+      "name": "FmtTripleGateIdempotent",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:15"
+    },
+    {
+      "id": "RT-16",
+      "domain": "D2",
+      "domain_name": "Lexer_LL1_ASI_Fmt",
+      "name": "Gftspan1DwarfLineSync",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:16"
+    },
+    {
+      "id": "RT-17",
+      "domain": "D3",
+      "domain_name": "Types_Vis_5Axis_6Gates",
+      "name": "ZoneAEscapeToZoneBC",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-ZONE-BOUNDARY",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:17"
+    },
+    {
+      "id": "RT-18",
+      "domain": "D3",
+      "domain_name": "Types_Vis_5Axis_6Gates",
+      "name": "EvidenceLaundering",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-VER-LAUNDER",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:18"
+    },
+    {
+      "id": "RT-19",
+      "domain": "D3",
+      "domain_name": "Types_Vis_5Axis_6Gates",
+      "name": "ExposeScopedCpsYield",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-SEC-EXPOSE-CPS",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:19"
+    },
+    {
+      "id": "RT-20",
+      "domain": "D3",
+      "domain_name": "Types_Vis_5Axis_6Gates",
+      "name": "PcSecretPersist",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-SEC-PC-PERSIST",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:20"
+    },
+    {
+      "id": "RT-21",
+      "domain": "D3",
+      "domain_name": "Types_Vis_5Axis_6Gates",
+      "name": "PureFrozenGenericLeak",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MEM-PUREFROZEN-VIOLATION",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:21"
+    },
+    {
+      "id": "RT-22",
+      "domain": "D3",
+      "domain_name": "Types_Vis_5Axis_6Gates",
+      "name": "CrossFilePrivateItem",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-VIS-PRIVATE-ITEM",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:22"
+    },
+    {
+      "id": "RT-23",
+      "domain": "D3",
+      "domain_name": "Types_Vis_5Axis_6Gates",
+      "name": "WhiteboxGfi2PrivRetest",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:23"
+    },
+    {
+      "id": "RT-24",
+      "domain": "D3",
+      "domain_name": "Types_Vis_5Axis_6Gates",
+      "name": "FacadeNonExportReject",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-VIS-FACADE-NON-EXPORT",
+      "milestone_gate": "S2",
+      "seed_dst": "GIFT:REDTEAM:V1:24"
+    },
+    {
+      "id": "RT-25",
+      "domain": "D4",
+      "domain_name": "MVS2A_Linear_Concurrency",
+      "name": "StackBoundExceeded",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MEM-STACK-BOUND",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:25"
+    },
+    {
+      "id": "RT-26",
+      "domain": "D4",
+      "domain_name": "MVS2A_Linear_Concurrency",
+      "name": "ZoneACowCloneDenied",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MEM-PROMOTE-FORBIDDEN",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:26"
+    },
+    {
+      "id": "RT-27",
+      "domain": "D4",
+      "domain_name": "MVS2A_Linear_Concurrency",
+      "name": "NestedNonLifoFrozenView",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:27"
+    },
+    {
+      "id": "RT-28",
+      "domain": "D4",
+      "domain_name": "MVS2A_Linear_Concurrency",
+      "name": "ZstLinearAcrossGfabi1",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-ABI-LINEAR-ZST-FORBIDDEN",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:28"
+    },
+    {
+      "id": "RT-29",
+      "domain": "D4",
+      "domain_name": "MVS2A_Linear_Concurrency",
+      "name": "PlaceTriePartialMoveShell",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:29"
+    },
+    {
+      "id": "RT-30",
+      "domain": "D4",
+      "domain_name": "MVS2A_Linear_Concurrency",
+      "name": "RcWord32BitSatGuard",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:30"
+    },
+    {
+      "id": "RT-31",
+      "domain": "D4",
+      "domain_name": "MVS2A_Linear_Concurrency",
+      "name": "LinearSplitStateStrict",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MEM-LINEAR-SPLIT-STATE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:31"
+    },
+    {
+      "id": "RT-32",
+      "domain": "D4",
+      "domain_name": "MVS2A_Linear_Concurrency",
+      "name": "BorrowMoveWhileActive",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MEM-MOVE-WHILE-BORROWED",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:32"
+    },
+    {
+      "id": "RT-33",
+      "domain": "D5",
+      "domain_name": "AsyncIO_ForkJoin_HotUpgrade",
+      "name": "BufLease1000EarlyCancel",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:33"
+    },
+    {
+      "id": "RT-34",
+      "domain": "D5",
+      "domain_name": "AsyncIO_ForkJoin_HotUpgrade",
+      "name": "IoFlightInTierLStrict",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MEM-DMA-TIER-VIOLATION",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:34"
+    },
+    {
+      "id": "RT-35",
+      "domain": "D5",
+      "domain_name": "AsyncIO_ForkJoin_HotUpgrade",
+      "name": "ForkJoinMixedOutcome4",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:35"
+    },
+    {
+      "id": "RT-36",
+      "domain": "D5",
+      "domain_name": "AsyncIO_ForkJoin_HotUpgrade",
+      "name": "ForkJoinUninterruptibleFfi",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MEM-FORK-UNINTERRUPTIBLE-FFI",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:36"
+    },
+    {
+      "id": "RT-37",
+      "domain": "D5",
+      "domain_name": "AsyncIO_ForkJoin_HotUpgrade",
+      "name": "ZoneARawAtomicReject",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MEM-ATOMIC-ZONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:37"
+    },
+    {
+      "id": "RT-38",
+      "domain": "D5",
+      "domain_name": "AsyncIO_ForkJoin_HotUpgrade",
+      "name": "IdempotencyKeyCodeEpoch",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-UPG-IDEMPOTENCY-EPOCH",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:38"
+    },
+    {
+      "id": "RT-39",
+      "domain": "D5",
+      "domain_name": "AsyncIO_ForkJoin_HotUpgrade",
+      "name": "SigtermSecretArenaQuiesce",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:39"
+    },
+    {
+      "id": "RT-40",
+      "domain": "D5",
+      "domain_name": "AsyncIO_ForkJoin_HotUpgrade",
+      "name": "WasmDetV1ColdDrain",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:40"
+    },
+    {
+      "id": "RT-41",
+      "domain": "D6",
+      "domain_name": "Solver_AntiTaut_Wall2",
+      "name": "VacuousPremiseAntiTaut",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-GFC3-MISSING-ANTI-TAUT",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:41"
+    },
+    {
+      "id": "RT-42",
+      "domain": "D6",
+      "domain_name": "Solver_AntiTaut_Wall2",
+      "name": "WallClockTimeoutBanned",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-VER-WALLCLOCK-BANNED",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:42"
+    },
+    {
+      "id": "RT-43",
+      "domain": "D6",
+      "domain_name": "Solver_AntiTaut_Wall2",
+      "name": "Wall2NegativeFarkasTamper",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-GFC3-FARKAS-SIGN",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:43"
+    },
+    {
+      "id": "RT-44",
+      "domain": "D6",
+      "domain_name": "Solver_AntiTaut_Wall2",
+      "name": "ResCons0b111Overlap",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-GFC3-RES-CONS",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:44"
+    },
+    {
+      "id": "RT-45",
+      "domain": "D6",
+      "domain_name": "Solver_AntiTaut_Wall2",
+      "name": "ExtCallUnauthorizedMask",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-MUX-EXT-MASK",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:45"
+    },
+    {
+      "id": "RT-46",
+      "domain": "D6",
+      "domain_name": "Solver_AntiTaut_Wall2",
+      "name": "PrefixVarintOverlong",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-GFC3-OVERLONG-VARINT",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:46"
+    },
+    {
+      "id": "RT-47",
+      "domain": "D6",
+      "domain_name": "Solver_AntiTaut_Wall2",
+      "name": "DecideHoleStrictReject",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-DECIDE-AMBIGUOUS",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:47"
+    },
+    {
+      "id": "RT-48",
+      "domain": "D6",
+      "domain_name": "Solver_AntiTaut_Wall2",
+      "name": "ParallelSolverBitDet",
+      "expected_oracle": "O-DIFF",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S3",
+      "seed_dst": "GIFT:REDTEAM:V1:48"
+    },
+    {
+      "id": "RT-49",
+      "domain": "D7",
+      "domain_name": "ZeroRustc_6Backends_CT",
+      "name": "CoreMathSubnormalNan",
+      "expected_oracle": "O-DIFF",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S4",
+      "seed_dst": "GIFT:REDTEAM:V1:49"
+    },
+    {
+      "id": "RT-50",
+      "domain": "D7",
+      "domain_name": "ZeroRustc_6Backends_CT",
+      "name": "ArithFault0x0010To0x0015",
+      "expected_oracle": "O-DIFF",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S4",
+      "seed_dst": "GIFT:REDTEAM:V1:50"
+    },
+    {
+      "id": "RT-51",
+      "domain": "D7",
+      "domain_name": "ZeroRustc_6Backends_CT",
+      "name": "Shift128K0K64K128",
+      "expected_oracle": "O-DIFF",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S4",
+      "seed_dst": "GIFT:REDTEAM:V1:51"
+    },
+    {
+      "id": "RT-52",
+      "domain": "D7",
+      "domain_name": "ZeroRustc_6Backends_CT",
+      "name": "Outcome4ZeroPad24B",
+      "expected_oracle": "O-DIFF",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S4",
+      "seed_dst": "GIFT:REDTEAM:V1:52"
+    },
+    {
+      "id": "RT-53",
+      "domain": "D7",
+      "domain_name": "ZeroRustc_6Backends_CT",
+      "name": "DetRngChaCha12Vectors",
+      "expected_oracle": "O-DIFF",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S4",
+      "seed_dst": "GIFT:REDTEAM:V1:53"
+    },
+    {
+      "id": "RT-54",
+      "domain": "D7",
+      "domain_name": "ZeroRustc_6Backends_CT",
+      "name": "CtIndirectCallReject",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-CT-INDIRECT-CALL",
+      "milestone_gate": "S4",
+      "seed_dst": "GIFT:REDTEAM:V1:54"
+    },
+    {
+      "id": "RT-55",
+      "domain": "D7",
+      "domain_name": "ZeroRustc_6Backends_CT",
+      "name": "StripDebugTextByteEq",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S4",
+      "seed_dst": "GIFT:REDTEAM:V1:55"
+    },
+    {
+      "id": "RT-56",
+      "domain": "D7",
+      "domain_name": "ZeroRustc_6Backends_CT",
+      "name": "WheelGlueUnder3000Loc",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S4",
+      "seed_dst": "GIFT:REDTEAM:V1:56"
+    },
+    {
+      "id": "RT-57",
+      "domain": "D8",
+      "domain_name": "DDC_SupplyChain_Compliance",
+      "name": "SixWayDdc1BitTamper",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-DDC-HASH-MISMATCH",
+      "milestone_gate": "S5",
+      "seed_dst": "GIFT:REDTEAM:V1:57"
+    },
+    {
+      "id": "RT-58",
+      "domain": "D8",
+      "domain_name": "DDC_SupplyChain_Compliance",
+      "name": "PkgDiamondCapClosure",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-PKG-CAP-EXCEEDED",
+      "milestone_gate": "S5",
+      "seed_dst": "GIFT:REDTEAM:V1:58"
+    },
+    {
+      "id": "RT-59",
+      "domain": "D8",
+      "domain_name": "DDC_SupplyChain_Compliance",
+      "name": "PkgZeroExecEffectTamper",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-PKG-EFFECT-MISMATCH",
+      "milestone_gate": "S5",
+      "seed_dst": "GIFT:REDTEAM:V1:59"
+    },
+    {
+      "id": "RT-60",
+      "domain": "D8",
+      "domain_name": "DDC_SupplyChain_Compliance",
+      "name": "PkgWasmDetSchemaBuild",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S5",
+      "seed_dst": "GIFT:REDTEAM:V1:60"
+    },
+    {
+      "id": "RT-61",
+      "domain": "D8",
+      "domain_name": "DDC_SupplyChain_Compliance",
+      "name": "GiftVerifierStepMemoryQuota",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-GFC3-QUOTA",
+      "milestone_gate": "S5",
+      "seed_dst": "GIFT:REDTEAM:V1:61"
+    },
+    {
+      "id": "RT-62",
+      "domain": "D8",
+      "domain_name": "DDC_SupplyChain_Compliance",
+      "name": "Lean4ZeroSorryAxiomCheck",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S5",
+      "seed_dst": "GIFT:REDTEAM:V1:62"
+    },
+    {
+      "id": "RT-63",
+      "domain": "D8",
+      "domain_name": "DDC_SupplyChain_Compliance",
+      "name": "SpdxWhitelistUnicode3",
+      "expected_oracle": "O-PASS",
+      "expected_error_code": "NONE",
+      "milestone_gate": "S5",
+      "seed_dst": "GIFT:REDTEAM:V1:63"
+    },
+    {
+      "id": "RT-64",
+      "domain": "D8",
+      "domain_name": "DDC_SupplyChain_Compliance",
+      "name": "GplTransitiveDepReject",
+      "expected_oracle": "O-FAIL-CLOSED",
+      "expected_error_code": "E-LIC-FORBIDDEN",
+      "milestone_gate": "S5",
+      "seed_dst": "GIFT:REDTEAM:V1:64"
+    }
+  ]
+}

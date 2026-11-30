@@ -1,0 +1,12 @@
+[package]
+name = "gift-mk-mmio-svd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gift-tcb-core = { path = "../../crates/gift-tcb-core" }
+
+[lints]
+workspace = true

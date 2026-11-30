@@ -11,7 +11,7 @@ warningAsError = true
 # Core Standalone Fast-Build Targets (Zero External Network Dependencies)
 # ---------------------------------------------------------------------------
 # Preserved as self-contained Lean 4.36.0 targets so that:
-#   1. The 68-module Gift proof suite and Audit.AxiomCheck verify against the
+#   1. The 82-leaf-module unified Gift proof suite (incl. Gift.V1) and Audit.AxiomCheck verify against the
 #      minimal Lean 4.36.0 kernel TCB without external downloads.
 #   2. Static import gates (`scripts/check_pareto_16cell.py`) remain intact.
 
@@ -44,7 +44,7 @@ root = "Audit.AxiomCheck"
 #     core `Gift` and `Audit` builds stay offline-reproducible and never trigger
 #     implicit network fetches or disturb `scripts/check_pareto_16cell.py`.
 #   - Proof checkers implemented outside Lean (e.g., Carcara in Rust) integrate
-#     through Wall 2 Alethe/GFC1 certificate exchange rather than inside the
+#     through Wall 2 Alethe/GFC3-v1 Raw certificate exchange rather than inside the
 #     Lean 4 kernel TCB.
 #
 # 1. Batteries (extended standard library & data structures, Lean v4.36.0)
@@ -75,4 +75,4 @@ root = "Audit.AxiomCheck"
 #    Upstream: https://github.com/ufmg-smite/carcara
 #    Bridge:   External Wall 2 certificate checker (not a Lake `[[require]]`
 #              dependency); validates Alethe proof certificates emitted by SMT
-#              solvers (e.g., cvc5) prior to Wall 2 GFC1 ingestion.
+#              solvers (e.g., cvc5) prior to Wall 2 GFC3-v1 Raw ingestion.

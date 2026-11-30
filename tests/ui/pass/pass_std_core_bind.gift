@@ -1,7 +1,0 @@
-// SPDX-License-Identifier: MPL-2.0
-//~ PASS
-bind std.core
-
-fn clamp_non_neg(x: Int) -> Int {
-    when x < 0 { 0 } else { x }
-}

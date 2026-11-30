@@ -1,0 +1,141 @@
+{
+  "schema_version": "1.0",
+  "source_root": "/working_dir/c_b3247c47b179469f/clean_spec_v1",
+  "generated_at_utc": "2026-11-30T13:46:32Z",
+  "total_files": 25,
+  "total_bytes": 397595,
+  "bundle_sha256": "7c98b33181790c93c4c36839575aef15eab0120f30397597d3f02b6f4d71b43f",
+  "adaptations": [
+    {
+      "path": "machine/check_clean_spec.py",
+      "change": "LEAN_DIR falls back to ROOT.parent / 'proofs' / 'lean4' when ROOT / 'lean4' does not exist"
+    }
+  ],
+  "files": [
+    {
+      "path": "00_CONSTITUTION_AND_BOUNDARIES.md",
+      "bytes": 22473,
+      "sha256": "9da8c690f2f8fe264a1c4173fab2fe3733e7d8ce714db52c81557994cf7be4df"
+    },
+    {
+      "path": "01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
+      "bytes": 22238,
+      "sha256": "4a9b35402e37086cf8f89ed1c980e60c86e2a6e35f75ede36e8394627883e657"
+    },
+    {
+      "path": "02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md",
+      "bytes": 18060,
+      "sha256": "2bd0b50337146a647f036876a55ec7e84a23314ac3c123bb8569f9480584a76a"
+    },
+    {
+      "path": "03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md",
+      "bytes": 17200,
+      "sha256": "95a0641e66e825a59cc9a6c2ab3d805eb3a7be45929b5a1f123dc6edcb3da2d5"
+    },
+    {
+      "path": "04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md",
+      "bytes": 12689,
+      "sha256": "05732974649c17a3c074113c87b8b8b363fcf8c3cd02006d9add23e39c9794f5"
+    },
+    {
+      "path": "05_DIRECT_IR_BACKENDS_AND_ABI.md",
+      "bytes": 12373,
+      "sha256": "b456d04040a6a27b7adaf82f442c463b05b63ccf4761b6668de43acee3f33129"
+    },
+    {
+      "path": "06_VERIFICATION_AND_WALL2_TCB.md",
+      "bytes": 13089,
+      "sha256": "d3c32344b36d9a65473d79bd830ea777f8e3b86972ee425489baad85dd4f08da"
+    },
+    {
+      "path": "07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md",
+      "bytes": 12903,
+      "sha256": "ed38f9578dec9d864626c353353d74ac1eb24a661985866c17a76041764f8a61"
+    },
+    {
+      "path": "08_TOOLCHAIN_TESTING_LSP_AND_PKG.md",
+      "bytes": 9165,
+      "sha256": "76cae2b8c59f1070c8028a8cb68be6c50d5792e616e55c7e8e843f13521830be"
+    },
+    {
+      "path": "09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md",
+      "bytes": 13062,
+      "sha256": "31ac924ad09f766d5893a4e1a6cf311d6547ba2dbef57439a5d185c0830e9a2f"
+    },
+    {
+      "path": "appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md",
+      "bytes": 6368,
+      "sha256": "b00d1ff7332f1fca2c2587acf8b2deacd7e8104f40cab799aa3683e8c66a7aa6"
+    },
+    {
+      "path": "appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md",
+      "bytes": 7601,
+      "sha256": "0b2c0251cac07c15fa6c4cbdf46b1a12ad51066a800da2faa3b390187eb8a3b6"
+    },
+    {
+      "path": "appendices/C_REPO_REALITY_DELTA_94D27B90.md",
+      "bytes": 3978,
+      "sha256": "2f1448c5a19c108b7ac715a8edd90361199ce0f4d1480133cefeb019db2e10ee"
+    },
+    {
+      "path": "machine/check_clean_spec.py",
+      "bytes": 21117,
+      "sha256": "306adb4550655de2c789c45cd0f33d1a66d194482dd524aa1291f3ff7605d81e"
+    },
+    {
+      "path": "machine/diagnostics_v1.json",
+      "bytes": 16774,
+      "sha256": "f7e409b541f2abbb54c83d9c825682ed9ab65c340ac1a17a54f4e8ac8d9eba78"
+    },
+    {
+      "path": "machine/grammar_21word.ebnf",
+      "bytes": 9658,
+      "sha256": "d48e4510e90ec014cb8f86ff362d6b7a2871720cfcfbd016fd18b423d3f7575a"
+    },
+    {
+      "path": "machine/proof_registry_v1.json",
+      "bytes": 25091,
+      "sha256": "89ba81f1609e6f7b1bbdbf75206d9076641ee670ef36842eb08ac78b554c557e"
+    },
+    {
+      "path": "machine/redteam_64_manifest.json",
+      "bytes": 19039,
+      "sha256": "961c5d3e82a4be6f5a75fb9a4471a9f2a1c874a67af4f3884072ab1e31532023"
+    },
+    {
+      "path": "machine/repo_fused/contracts_index.json",
+      "bytes": 1572,
+      "sha256": "247f56c779b09eacf8028dfcf1a526850215ee6a69e301b13227ea50021e9977"
+    },
+    {
+      "path": "machine/repo_fused/repo_diagnostics_crosswalk.json",
+      "bytes": 56788,
+      "sha256": "b9821e56f4120d1cc6af21aa6aca5b553b2b22eaf996e16bf97146feeedce793"
+    },
+    {
+      "path": "machine/repo_fused/repo_extra_anchors.json",
+      "bytes": 4039,
+      "sha256": "fbfe46a8c205b8e366ec2f9a24a18d0fe65d2d0b3ac59c1213af482557e43fbd"
+    },
+    {
+      "path": "machine/repo_fused/repo_governance_fusion.json",
+      "bytes": 7708,
+      "sha256": "ca78c366ee08aa08962ad2b1b719118be7299db16faa8f167297fe832f0bc232"
+    },
+    {
+      "path": "machine/repo_fused/stdlib_58_manifest.json",
+      "bytes": 37022,
+      "sha256": "5b9135f4ea8e43ca46ae4b6d94db33d8df5d00a4c1a63c7ce9d7dbe39902a97c"
+    },
+    {
+      "path": "machine/upq_spine_v1.json",
+      "bytes": 6204,
+      "sha256": "b11882b7427078ad3b042c2db615a0aaf29979829657b5811b5365576b62dcc1"
+    },
+    {
+      "path": "machine/wire_protocols_v1.json",
+      "bytes": 21384,
+      "sha256": "4ccae587ed086aeb8f179da10fe97d74460be22cf98e52a74aaf5eb882f469b5"
+    }
+  ]
+}

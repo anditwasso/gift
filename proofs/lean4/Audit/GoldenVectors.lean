@@ -3,6 +3,9 @@ import Gift.Core.SharedKernelIr
 import Gift.Semantics.Gift23_GiftVmBytecodeIsaAndFuel
 import Gift.Wall2.Gift02_Wall2Gfc1Kernel
 import Gift.Wall2.Gift54_Wall2Rust0AndEvidenceLattice
+import Gift.V1
+
+set_option autoImplicit false
 
 /-!
 # Lean 4 ↔ Rust Mechanized Golden Test Vector Bridge (`Audit.GoldenVectors`)
@@ -833,5 +836,83 @@ private def renderVectorJson (v : GoldenVector) : String :=
 def renderGoldenVectorsJson : String :=
   let body := String.intercalate ",\n" (goldenVectors.map renderVectorJson)
   s!"\{\"schema_version\":\"gift-lean-rust-golden-v1\",\"lean_source\":\"proofs/lean4/Audit/GoldenVectors.lean\",\"vector_count\":{goldenVectors.length},\"vectors\":[\n{body}\n]}"
+
+/-! ## Clean Spec v1.0 Golden Vectors (GV-31..GV-38) -/
+
+theorem gv31_lexicon_21_partition :
+    Gift.V1.Grammar21Word.allKeywords21.length = 21 ∧
+    Gift.V1.Grammar21Word.classifyIdent ['_', '_', 'x'] = .doubleUnderscoreError :=
+  ⟨Gift.V1.Grammar21Word.lexicon_total_is_21,
+   Gift.V1.Grammar21Word.double_underscore_always_rejected ['x'] (by decide)⟩
+
+theorem gv32_usd_eur_nominal_isolation :
+    Gift.V1.LambdaGuaCore.UnitTag.addCompatible
+      Gift.V1.LambdaGuaCore.usdTag Gift.V1.LambdaGuaCore.eurTag = false :=
+  Gift.V1.LambdaGuaCore.usd_eur_isolated
+
+theorem gv33_atomic_drop_neg1_terminal :
+    Gift.V1.MemoryPerceus.atomicDrop ⟨-1, 0, -100, by decide⟩ = .freeWithAcq :=
+  Gift.V1.MemoryPerceus.atomicDrop_neg1_is_terminal_free ⟨-1, 0, -100, by decide⟩ rfl
+
+theorem gv34_gfc3_section2_lit_zero_preserved :
+    let c : Gift.V1.UpqSpineAndWire.Section2Clause := ⟨0x01, [0, 3]⟩
+    Gift.V1.UpqSpineAndWire.decodeClauseFlat (Gift.V1.UpqSpineAndWire.encodeClauseFlat c) = some (c, []) :=
+  Gift.V1.UpqSpineAndWire.section2_preserves_lit_zero
+
+theorem gv35_vwt_rejects_has_linear :
+    ((0x0010 : UInt16) ||| 0xFF00) = Gift.V1.UpqSpineAndWire.vwtRejectMask :=
+  Gift.V1.UpqSpineAndWire.vwt_reject_mask_covers_linear_and_reserved.1
+
+theorem gv36_wall2_verdict_mux_rejects_missing_bit0 :
+    Gift.V1.Wall2AndCT.verdictMuxAccept ⟨0x0002, 0x0000, 0x0002, 0x0000⟩ = false := by decide
+
+theorem gv37_wall2_no_evidence_laundering :
+    Gift.V1.Wall2AndCT.aggregateVerdict [.proven, .dst, .proven] ≠ .proven :=
+  Gift.V1.Wall2AndCT.no_evidence_laundering [.proven, .dst, .proven] (Or.inl (by decide))
+
+theorem gv38_star11_tcb_isolation :
+    ¬ Gift.V1.ToolchainCapsAndDDC.WsReach .binGiftc .tcbCore ∧
+    ¬ Gift.V1.ToolchainCapsAndDDC.WsReach .binGiftOps .tcbCore :=
+  Gift.V1.ToolchainCapsAndDDC.giftc_and_giftops_cannot_depend_on_tcb_core
+
+
+/-- Clean Spec v1.0 Golden Vector descriptor exported to Rust conformance suites. -/
+structure V1GoldenVector where
+  vectorId    : String
+  v1Module    : String
+  theoremName : String
+  description : String
+  expectedOk  : Bool
+  deriving DecidableEq, Repr
+
+def v1GoldenVectors : List V1GoldenVector :=
+  [ ⟨"GV-31", "Gift.V1.Grammar21WordLL1", "gv31_lexicon_21_partition",
+      "21-word lexicon partition and __* double-underscore rejection", true⟩
+  , ⟨"GV-32", "Gift.V1.LambdaGuaPurifiedCore", "gv32_usd_eur_nominal_isolation",
+      "Nominal currency isolation (USD vs EUR incompatible)", true⟩
+  , ⟨"GV-33", "Gift.V1.MemoryPerceusAndForkJoin", "gv33_atomic_drop_neg1_terminal",
+      "AtomicShared rc_word = -1 terminal free with Acquire fence", true⟩
+  , ⟨"GV-34", "Gift.V1.UpqSpineAndWireABI", "gv34_gfc3_section2_lit_zero_preserved",
+      "GFC3-v1 Raw Section 2 length-prefixed encoding preserves lit == 0", true⟩
+  , ⟨"GV-35", "Gift.V1.UpqSpineAndWireABI", "gv35_vwt_rejects_has_linear",
+      "VWT_v1 cross-ABI reject mask 0xFF10 covers HAS_LINEAR + reserved bits", true⟩
+  , ⟨"GV-36", "Gift.V1.Wall2TCBAndCTSignal", "gv36_wall2_verdict_mux_rejects_missing_bit0",
+      "Wall 2 VerdictMux rejects missing mandatory Bit 0 (gift-tcb-core)", true⟩
+  , ⟨"GV-37", "Gift.V1.Wall2TCBAndCTSignal", "gv37_wall2_no_evidence_laundering",
+      "3-level EvidenceLevel infimum prevents Dst/Trust laundering into Proven", true⟩
+  , ⟨"GV-38", "Gift.V1.ToolchainCapsAndDDC", "gv38_star11_tcb_isolation",
+      "Star-11 DAG isolates gift-tcb-core from giftc and gift-ops", true⟩ ]
+
+theorem v1GoldenVectors_count : v1GoldenVectors.length = 8 := by decide
+
+theorem total_golden_vectors_count : goldenVectors.length + v1GoldenVectors.length = 38 := by decide
+
+private def renderV1VectorJson (v : V1GoldenVector) : String :=
+  s!"\{\"vector_id\":{jsonStr v.vectorId},\"v1_module\":{jsonStr v.v1Module},\"theorem\":{jsonStr v.theoremName},\"description\":{jsonStr v.description},\"expected_ok\":{v.expectedOk}}"
+
+/-- Renders Clean Spec v1.0 Golden Vectors (GV-31..GV-38) as deterministic JSON. -/
+def renderV1GoldenVectorsJson : String :=
+  let body := String.intercalate ",\n" (v1GoldenVectors.map renderV1VectorJson)
+  s!"\{\"schema_version\":\"gift-clean-spec-v1-golden-v1\",\"lean_source\":\"proofs/lean4/Audit/GoldenVectors.lean\",\"vector_count\":{v1GoldenVectors.length},\"vectors\":[\n{body}\n]}"
 
 end Gift.Audit.GoldenVectors

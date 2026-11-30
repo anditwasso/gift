@@ -1,7 +1,0 @@
-// SPDX-License-Identifier: MPL-2.0
-// Negative diagnostic test (M2 CST syntax): forbids colon-indented blocks; blocks must use `{ ... }`
-// Spec reference: docs/spec/M2_SYNTAX_CST_FMT.md, docs/spec/ref/diagnostics.json
-
-//~ ERROR E-SYN-BLOCK-BRACE-ONLY
-fn colon_block(x: Int) -> Int:
-  x + 1

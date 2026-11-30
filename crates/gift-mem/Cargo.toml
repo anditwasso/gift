@@ -1,0 +1,13 @@
+[package]
+name = "gift-mem"
+description = "Layer 2 memory and ownership micro-kernel: 2-bit InitState lattice, PerceusHeader tri-state rc_word, scoped freeze, and deterministic drop planning"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gift-ir = { path = "../gift-ir" }
+
+[lints]
+workspace = true

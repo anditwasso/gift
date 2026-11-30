@@ -1,0 +1,793 @@
+{
+  "schema_version": "2.1",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "machine_verified_lake_build": true,
+  "machine_verified_axiom_check": {
+    "status": "PASS",
+    "audited_declarations": 26731,
+    "audited_modules": 83,
+    "audited_gift_modules": 82,
+    "audited_extra_modules": [
+      "Audit.GoldenVectors"
+    ],
+    "allowed_axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
+  },
+  "repo_fused_summary": {
+    "source_commit": "94d27b90",
+    "modules": 81,
+    "theorems": 1545,
+    "patched_on_fusion_count": 4,
+    "patched_on_fusion_files": [
+      "Audit/AxiomCheck.lean",
+      "Audit/GoldenVectors.lean",
+      "Gift.lean",
+      "Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean"
+    ],
+    "sorry": 0
+  },
+  "v1_core_summary": {
+    "modules": 12,
+    "theorems": 191,
+    "sorry": 0
+  },
+  "total_modules_indexed": 93,
+  "total_theorems_indexed": 1736,
+  "modules": [
+    {
+      "path": "Audit/AxiomCheck.lean",
+      "origin": "repo_94d27b90",
+      "lines": 221,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "c402797e7040c66438f47cca37c5fd05308d700045347d3838d76410c20a6043",
+      "patched_on_fusion": true,
+      "fusion_patch_note": "Tightened minCheckedDeclarations=24500, minGiftModules=83, added requiredV1Modules (11 Gift.V1.*), audited Audit.GoldenVectors, updated #print axioms."
+    },
+    {
+      "path": "Audit/GoldenVectors.lean",
+      "origin": "repo_94d27b90",
+      "lines": 918,
+      "theorems": 35,
+      "sorry": 0,
+      "sha256": "450d196ee3affd4732abd00cff30c820318b3d372b8f71bb5fcd5689fcfdbf10",
+      "patched_on_fusion": true,
+      "fusion_patch_note": "Added GV-31..GV-38 golden vector theorems covering Gift.V1.* modules."
+    },
+    {
+      "path": "Gift/Core/Gift01_CoreSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 1003,
+      "theorems": 34,
+      "sorry": 0,
+      "sha256": "336d06e82355f98eaee48b1f6ed56c645417335b22bf2a4a0a40b3a354137a99"
+    },
+    {
+      "path": "Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean",
+      "origin": "repo_94d27b90",
+      "lines": 551,
+      "theorems": 25,
+      "sorry": 0,
+      "sha256": "3ec240dc9e197c7e287fe7860d9419ad45bb0ed37ac1810a6cae98091946ef58"
+    },
+    {
+      "path": "Gift/Core/Gift11_CoherenceOrphanRuleAndWire.lean",
+      "origin": "repo_94d27b90",
+      "lines": 608,
+      "theorems": 19,
+      "sorry": 0,
+      "sha256": "2f82e075036bfd60af6d03a8862427c3f8500c02954c34290f81733ba77b3848"
+    },
+    {
+      "path": "Gift/Core/Gift16_ErgonomicsAndLanguagePitfallFixes.lean",
+      "origin": "repo_94d27b90",
+      "lines": 602,
+      "theorems": 36,
+      "sorry": 0,
+      "sha256": "c80a85024f8d47f77fd7739d3b53034040ff3d00a53f677249d71c2a12436d3f"
+    },
+    {
+      "path": "Gift/Core/Gift36_CoreM0DoubleBufferAndBumpArena.lean",
+      "origin": "repo_94d27b90",
+      "lines": 110,
+      "theorems": 6,
+      "sorry": 0,
+      "sha256": "27e7343e6584aba405279985e1d412521b97f39d93c05eca2a0c6d8896c7a37c"
+    },
+    {
+      "path": "Gift/Core/Gift37_VarianceSubtypingInvariance.lean",
+      "origin": "repo_94d27b90",
+      "lines": 613,
+      "theorems": 35,
+      "sorry": 0,
+      "sha256": "dc57ac29687fc391264443312316aba171914846c3595d79c0f0983e0e34694d"
+    },
+    {
+      "path": "Gift/Core/Gift38_LogicalRelationsStrongNorm.lean",
+      "origin": "repo_94d27b90",
+      "lines": 332,
+      "theorems": 36,
+      "sorry": 0,
+      "sha256": "495eb1ddd93986d9b2a1ff32daa8e9ef68eb959d89c362102d3fbecb8296cd18"
+    },
+    {
+      "path": "Gift/Core/Gift39_SeparationLogicFrameRule.lean",
+      "origin": "repo_94d27b90",
+      "lines": 266,
+      "theorems": 36,
+      "sorry": 0,
+      "sha256": "ec587a13c844d31a142cc073a6a5d41a697bbdd312f85cf1858adba2aa23183d"
+    },
+    {
+      "path": "Gift/Core/Gift41_HaltingRiceDiagonalizationLaw1.lean",
+      "origin": "repo_94d27b90",
+      "lines": 197,
+      "theorems": 11,
+      "sorry": 0,
+      "sha256": "a287b91018a8baab4866c7575b5403716d981ecfd8f9713094e8e4bfbab27877"
+    },
+    {
+      "path": "Gift/Core/Gift46_ReynoldsParametricityFreeTheorems.lean",
+      "origin": "repo_94d27b90",
+      "lines": 210,
+      "theorems": 22,
+      "sorry": 0,
+      "sha256": "e271159b65c33b13e55648b8cca6c1152e73c7a82c7d6dbd4e92b4b1c6ce3482"
+    },
+    {
+      "path": "Gift/Core/Gift47_LinearAffineTypesAndSessionDuality.lean",
+      "origin": "repo_94d27b90",
+      "lines": 114,
+      "theorems": 8,
+      "sorry": 0,
+      "sha256": "6ec1552bca65288aebfaf6bf663c36a691c467f6c5588c4c34d4a48ccea19965"
+    },
+    {
+      "path": "Gift/Core/Gift57_PerceusAndZoneCSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 240,
+      "theorems": 9,
+      "sorry": 0,
+      "sha256": "8afe559537b85b4e1280dd648769e25d594805db7b12d48d3fb503646e29bbc0"
+    },
+    {
+      "path": "Gift/Core/Gift59_ParetoOptimalityFoundations.lean",
+      "origin": "repo_94d27b90",
+      "lines": 351,
+      "theorems": 18,
+      "sorry": 0,
+      "sha256": "d6a94804e82d99495b778879c756311b735db43df87ad2e5da9153168fc85c69"
+    },
+    {
+      "path": "Gift/Core/SharedKernelIr.lean",
+      "origin": "repo_94d27b90",
+      "lines": 416,
+      "theorems": 30,
+      "sorry": 0,
+      "sha256": "5741d092ff0d92417ecbe605d97c157f7a67a22d6a257dd689e8b366b97a8a18"
+    },
+    {
+      "path": "Gift/Core.lean",
+      "origin": "repo_94d27b90",
+      "lines": 16,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "5ef47035a1a5f04269473d422d0c80a4d838814bdcfa0b9088a0ad387acb4af9"
+    },
+    {
+      "path": "Gift/Distributed/Gift06_DistributedCalmMpstLocks.lean",
+      "origin": "repo_94d27b90",
+      "lines": 450,
+      "theorems": 29,
+      "sorry": 0,
+      "sha256": "7a3b66c37478d24f5a782d49f673ea1c0ac5df984fbbdb8339ac69928ff97356"
+    },
+    {
+      "path": "Gift/Distributed/Gift17_StructuredConcurrencyCancelDst.lean",
+      "origin": "repo_94d27b90",
+      "lines": 785,
+      "theorems": 47,
+      "sorry": 0,
+      "sha256": "f8763677ef1a5ebc2da86e6607c5bd04739ed6025dd6c431f72e8099571468e4"
+    },
+    {
+      "path": "Gift/Distributed/Gift26_LivenessWellFoundedAndFairness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 423,
+      "theorems": 19,
+      "sorry": 0,
+      "sha256": "7dcbc29f270bc52573473ddddc3006a5bf542394eb494e841c805512b7777486"
+    },
+    {
+      "path": "Gift/Distributed/Gift29_EscrowCrdtZeroCoordSafety.lean",
+      "origin": "repo_94d27b90",
+      "lines": 553,
+      "theorems": 25,
+      "sorry": 0,
+      "sha256": "efbcaedf2e21e328e33697296e0ac9351e5690fd99b862c01abca67149c83a22"
+    },
+    {
+      "path": "Gift/Distributed/Gift30_QuorumConsensusRaftSafety.lean",
+      "origin": "repo_94d27b90",
+      "lines": 358,
+      "theorems": 15,
+      "sorry": 0,
+      "sha256": "913ca9354cdac5422e53b23b08226d6bbd3508e9cb5ffa6a95e6f8911fed1f21"
+    },
+    {
+      "path": "Gift/Distributed/Gift42_CapTheoremAndBft3fPlus1Law5.lean",
+      "origin": "repo_94d27b90",
+      "lines": 642,
+      "theorems": 26,
+      "sorry": 0,
+      "sha256": "7e0eeca4cccbc2c9145db3a30d4e62c3d36294a7aa4963c3c840cbc6cc88505b"
+    },
+    {
+      "path": "Gift/Distributed/Gift43_LamportClocksAndVectorCausality.lean",
+      "origin": "repo_94d27b90",
+      "lines": 394,
+      "theorems": 19,
+      "sorry": 0,
+      "sha256": "730d1fcde068e636082634c176899e4241988ff768e80c344b1871cc2df064b0"
+    },
+    {
+      "path": "Gift/Distributed/Gift53_NoetherFrameAndAtomicityProof.lean",
+      "origin": "repo_94d27b90",
+      "lines": 164,
+      "theorems": 10,
+      "sorry": 0,
+      "sha256": "a2be1d27695dd97b8153cb6482a0686614f48746c7697afdaf211151e67ce8c3"
+    },
+    {
+      "path": "Gift/Distributed/Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean",
+      "origin": "repo_94d27b90",
+      "lines": 665,
+      "theorems": 21,
+      "sorry": 0,
+      "sha256": "c4644f4d00ac77c52539628ae6fad6b4d44b5b6af2b1ad18ac3949c2922e2176"
+    },
+    {
+      "path": "Gift/Distributed.lean",
+      "origin": "repo_94d27b90",
+      "lines": 11,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "704c33200e4db534d697c0f651295845a40ab646dfb984e384f37cd580bd9c24"
+    },
+    {
+      "path": "Gift/Frontend/Gift12_CausalUiPass5AndGrammarLL2.lean",
+      "origin": "repo_94d27b90",
+      "lines": 444,
+      "theorems": 24,
+      "sorry": 0,
+      "sha256": "8a9b05c98b42dc24f77411296e538b8785a9d0c3dcd96b2f9fd8f1c54aaf5b46"
+    },
+    {
+      "path": "Gift/Frontend/Gift14_Complete44LL1Grammar.lean",
+      "origin": "repo_94d27b90",
+      "lines": 391,
+      "theorems": 17,
+      "sorry": 0,
+      "sha256": "f0bfa91deb73878f586f1d11186708369a8b2af0516e7bf97194511d270b6a51"
+    },
+    {
+      "path": "Gift/Frontend/Gift28_MarangetPatternMatrixSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 1504,
+      "theorems": 44,
+      "sorry": 0,
+      "sha256": "c0385d0584591429301daaff913857bcd796ddc54b26c2fa4408ff3a798447b9"
+    },
+    {
+      "path": "Gift/Frontend/Gift32_BidirectionalUnificationMgu.lean",
+      "origin": "repo_94d27b90",
+      "lines": 462,
+      "theorems": 24,
+      "sorry": 0,
+      "sha256": "5c073432f282d0503a3b49d6f18cd1ef0ef88230ddb0e5497dc8de22ccbb1f82"
+    },
+    {
+      "path": "Gift/Frontend/Gift49_OmegaElaborationSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 249,
+      "theorems": 14,
+      "sorry": 0,
+      "sha256": "247fb942cf8f68f92e38f5d1d9662509220ae773007164268ce0683ae7c5cbed"
+    },
+    {
+      "path": "Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean",
+      "origin": "repo_94d27b90",
+      "lines": 100,
+      "theorems": 5,
+      "sorry": 0,
+      "sha256": "af622bac6fb5dfa078007fc36a19fc52e991460b24ffc27ee0a37c74ee1c62c4"
+    },
+    {
+      "path": "Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean",
+      "origin": "repo_94d27b90",
+      "lines": 141,
+      "theorems": 10,
+      "sorry": 0,
+      "sha256": "7554c5f6abae3d88f4d4143a02e5f19031e9d4511b49c55b1bc6250e353a3fff"
+    },
+    {
+      "path": "Gift/Frontend/Gift56_Complete44LL1AndShannonProof.lean",
+      "origin": "repo_94d27b90",
+      "lines": 292,
+      "theorems": 23,
+      "sorry": 0,
+      "sha256": "6b9efb639bb743036e8a4916f6ca3eaf03e251b8f186e669b171d42891553304"
+    },
+    {
+      "path": "Gift/Frontend/Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean",
+      "origin": "repo_94d27b90",
+      "lines": 647,
+      "theorems": 34,
+      "sorry": 0,
+      "sha256": "58ba091dcd2d3ff3855df593b6ba38f05eac441676bb9e9a066e89281f461382"
+    },
+    {
+      "path": "Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean",
+      "origin": "repo_94d27b90",
+      "lines": 1345,
+      "theorems": 66,
+      "sorry": 0,
+      "sha256": "a0fa10a178fe3a5e5cda8f193990de979b44e5fef6cd41e639056a3d88c2fcfb"
+    },
+    {
+      "path": "Gift/Frontend.lean",
+      "origin": "repo_94d27b90",
+      "lines": 12,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "243ff9339703cc6120ab819b5a935134ace7b78a15fb5d9a2ea48342929b591c"
+    },
+    {
+      "path": "Gift/Integration/Gift13_UnifiedCrossFeatureSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 804,
+      "theorems": 41,
+      "sorry": 0,
+      "sha256": "9f5f50319be2ae194c35f66c66522568a35a0d74f102d67e4efec98415cb8fde"
+    },
+    {
+      "path": "Gift/Integration/Gift15_FourTracksUnifiedPillar.lean",
+      "origin": "repo_94d27b90",
+      "lines": 727,
+      "theorems": 21,
+      "sorry": 0,
+      "sha256": "7f31919f1c3b711859063bb169970d1676aec3066182140ae1268bbdeea56bf8"
+    },
+    {
+      "path": "Gift/Integration/Gift48_EndToEndWholeStackFusion.lean",
+      "origin": "repo_94d27b90",
+      "lines": 255,
+      "theorems": 5,
+      "sorry": 0,
+      "sha256": "0043ae124d1370881f88cc1e667e0b1e8dad401cd4aced38f1618577ce4407db"
+    },
+    {
+      "path": "Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean",
+      "origin": "repo_94d27b90",
+      "lines": 280,
+      "theorems": 14,
+      "sorry": 0,
+      "sha256": "c139e7091d876e741fa31502216ac7ca0fd28ba23ab8ca13e9c43446734e66e0"
+    },
+    {
+      "path": "Gift/Integration/Gift55_Grand16CellCompositionalFusion.lean",
+      "origin": "repo_94d27b90",
+      "lines": 368,
+      "theorems": 9,
+      "sorry": 0,
+      "sha256": "8ed8df9ea9c47a5459e2469a5745a1a7452b5abf2fa1a0b1edc6ca0068e9b0e9"
+    },
+    {
+      "path": "Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 251,
+      "theorems": 15,
+      "sorry": 0,
+      "sha256": "a98d8b58233d705757857b1e06db45683b6bee26c6a1e721e510cd29cad78e30"
+    },
+    {
+      "path": "Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean",
+      "origin": "repo_94d27b90",
+      "lines": 236,
+      "theorems": 11,
+      "sorry": 0,
+      "sha256": "74c4735fdc68076e9ff26733853d5706274910faaa62467b13e4c99cdf6fdf0a"
+    },
+    {
+      "path": "Gift/Integration/Gift65_Rust0SpeedPareto.lean",
+      "origin": "repo_94d27b90",
+      "lines": 321,
+      "theorems": 16,
+      "sorry": 0,
+      "sha256": "06299808ae4d071a485fd83785874c9e29e3e53f5a4f47e844ec4635da79f219"
+    },
+    {
+      "path": "Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean",
+      "origin": "repo_94d27b90",
+      "lines": 1421,
+      "theorems": 48,
+      "sorry": 0,
+      "sha256": "2b8905f14a2ecb8d97c9255239194515321d83161836570ee077bb0429750933",
+      "patched_on_fusion": true,
+      "fusion_patch_note": "Fixed Lean 4.36.0 elaboration failure at L1242/L1245 by unfolding LexRankLt before rw."
+    },
+    {
+      "path": "Gift/Integration.lean",
+      "origin": "repo_94d27b90",
+      "lines": 11,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "720145fad9c85d1d68ed0fda426f893021a80cca071c7645d814388c63117d7c"
+    },
+    {
+      "path": "Gift/Security/Gift07_SecurityIfcTiniConstantTime.lean",
+      "origin": "repo_94d27b90",
+      "lines": 515,
+      "theorems": 32,
+      "sorry": 0,
+      "sha256": "cd7a551bf01837448b1e28fbe6aff31aef2a333d3683ec0ba150b11c7b80f9bb"
+    },
+    {
+      "path": "Gift/Security/Gift19_SupplyChainCapabilitySandbox.lean",
+      "origin": "repo_94d27b90",
+      "lines": 258,
+      "theorems": 17,
+      "sorry": 0,
+      "sha256": "5dc61444b9d556dbf63a97a894264ce2e273be2e3d685e729ce0606c041ea87c"
+    },
+    {
+      "path": "Gift/Security/Gift20_ZoneCFfiPanicFirewall.lean",
+      "origin": "repo_94d27b90",
+      "lines": 311,
+      "theorems": 20,
+      "sorry": 0,
+      "sha256": "392eed87c6cb3104537b7efd04f73bf1955ee595ec535ad46de9d13d036626fd"
+    },
+    {
+      "path": "Gift/Security/Gift21_AiAgentUntrustedPolicyGate.lean",
+      "origin": "repo_94d27b90",
+      "lines": 264,
+      "theorems": 13,
+      "sorry": 0,
+      "sha256": "9e28141c36fb4077786cca73fc8cc0e420d8ea44f1655439b27f46203895ea8c"
+    },
+    {
+      "path": "Gift/Security/Gift27_ZanzibarRebacAndZedToken.lean",
+      "origin": "repo_94d27b90",
+      "lines": 139,
+      "theorems": 11,
+      "sorry": 0,
+      "sha256": "a9859439a7e41275a88bac5f150a7a8d9ae96e117f6536cc790de25b4bae0a0a"
+    },
+    {
+      "path": "Gift/Security/Gift35_ObservabilityObsSafeCardinality.lean",
+      "origin": "repo_94d27b90",
+      "lines": 135,
+      "theorems": 5,
+      "sorry": 0,
+      "sha256": "7e677d5d00ce030f34ae2154292d6e2ccea508c869943ce0a655ebe7043defcd"
+    },
+    {
+      "path": "Gift/Security/Gift44_MerkleTreeBlake3AndSlsaBinding.lean",
+      "origin": "repo_94d27b90",
+      "lines": 343,
+      "theorems": 14,
+      "sorry": 0,
+      "sha256": "ba3fcf23bcec286b5cf32c38bfcfe35112f7d881052b5599625263de367a4ab9"
+    },
+    {
+      "path": "Gift/Security/Gift69_CapabilityAndTimeTravel.lean",
+      "origin": "repo_94d27b90",
+      "lines": 103,
+      "theorems": 9,
+      "sorry": 0,
+      "sha256": "dfd1828ba1a478a6330e26408a0bc09be6177ad52f36f6dbb853752244862dd4"
+    },
+    {
+      "path": "Gift/Security.lean",
+      "origin": "repo_94d27b90",
+      "lines": 10,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "23017a2f3f18f111de035607c39cb73281fcce8ef53e1c987ff7ab3ba438001d"
+    },
+    {
+      "path": "Gift/Semantics/Gift04_EffectRowHandlerSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 373,
+      "theorems": 29,
+      "sorry": 0,
+      "sha256": "e34d61842eb2d0b34f668da0a44d51fd955b00272f46b4ad6fd54c71f5925b67"
+    },
+    {
+      "path": "Gift/Semantics/Gift05_PersistedCpsCrashBisim.lean",
+      "origin": "repo_94d27b90",
+      "lines": 371,
+      "theorems": 20,
+      "sorry": 0,
+      "sha256": "6b71069881ff16497c9ee1ca6018d2382e1e619ebb3783f02fc8bce67326a454"
+    },
+    {
+      "path": "Gift/Semantics/Gift08_TotalF64OrderAndDecimalDim.lean",
+      "origin": "repo_94d27b90",
+      "lines": 314,
+      "theorems": 19,
+      "sorry": 0,
+      "sha256": "13d6645925d1b27daa2b61c80f1f8203934ee813fffde1ca607fd279cfe0125f"
+    },
+    {
+      "path": "Gift/Semantics/Gift09_RelPlanQueryAlgebraRls.lean",
+      "origin": "repo_94d27b90",
+      "lines": 195,
+      "theorems": 10,
+      "sorry": 0,
+      "sha256": "fe62ac5516ad79e740fd8f7aab4dd954ad810a0fa93febdebc7318cc4af509bf"
+    },
+    {
+      "path": "Gift/Semantics/Gift10_CompilerPassSimulation.lean",
+      "origin": "repo_94d27b90",
+      "lines": 543,
+      "theorems": 19,
+      "sorry": 0,
+      "sha256": "c5769a0923c9affda6799fdc3356fadf96c648819b68d17ecfec6acb06fafb48"
+    },
+    {
+      "path": "Gift/Semantics/Gift18_IncrementalSalsaAndCacheSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 796,
+      "theorems": 22,
+      "sorry": 0,
+      "sha256": "777abc9cc3f209550b41fd8f129c050e527c509373fc2734389ad30657ce72f9"
+    },
+    {
+      "path": "Gift/Semantics/Gift23_GiftVmBytecodeIsaAndFuel.lean",
+      "origin": "repo_94d27b90",
+      "lines": 282,
+      "theorems": 12,
+      "sorry": 0,
+      "sha256": "0c170c9b727374fa627fd8248aa37e7ddeaaa9568615c35a49da57c1b1954109"
+    },
+    {
+      "path": "Gift/Semantics/Gift24_StreamingBackpressureAndCronTz.lean",
+      "origin": "repo_94d27b90",
+      "lines": 157,
+      "theorems": 8,
+      "sorry": 0,
+      "sha256": "f8f874598a550497d7ea61d5e5d64a6fd6f0fa57bcdc3698951f2459d30ce7f1"
+    },
+    {
+      "path": "Gift/Semantics/Gift25_DbspIncrementalViewZSet.lean",
+      "origin": "repo_94d27b90",
+      "lines": 253,
+      "theorems": 24,
+      "sorry": 0,
+      "sha256": "852f676ea26e6ecf9f21a1064c98bd0703075586311fa6d603847573b5a478ef"
+    },
+    {
+      "path": "Gift/Semantics/Gift33_BidirectionalSchemaLensMigration.lean",
+      "origin": "repo_94d27b90",
+      "lines": 152,
+      "theorems": 11,
+      "sorry": 0,
+      "sha256": "5dce710552502f7190cf9b35220f74836221eb1772f423bc052a462e3086fef7"
+    },
+    {
+      "path": "Gift/Semantics/Gift34_SimdLaneEquivAndUndoJournal.lean",
+      "origin": "repo_94d27b90",
+      "lines": 177,
+      "theorems": 13,
+      "sorry": 0,
+      "sha256": "3894a5767163f7a06195f860fe8e7c0ab70b5e0f3efd56dbb3f13d7bb522e610"
+    },
+    {
+      "path": "Gift/Semantics/Gift45_SsaDominanceAndLivenessPass.lean",
+      "origin": "repo_94d27b90",
+      "lines": 398,
+      "theorems": 18,
+      "sorry": 0,
+      "sha256": "2d88da7d6e4cd7f796033376ff1c315e977d285d8304f994472eb60ff405e7b0"
+    },
+    {
+      "path": "Gift/Semantics/Gift61_Hop2_StaticSemanticsParetoAndFullChain.lean",
+      "origin": "repo_94d27b90",
+      "lines": 632,
+      "theorems": 33,
+      "sorry": 0,
+      "sha256": "6adaff04b50aa0d6b6e8d80887978b125a990425a98a13bde97243c79476b0a0"
+    },
+    {
+      "path": "Gift/Semantics.lean",
+      "origin": "repo_94d27b90",
+      "lines": 15,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "10cd2bd605176d8da7679ea6b10e8d70ff858e1283469054aede59b4226002b7"
+    },
+    {
+      "path": "Gift/V1/AdjointEffectCalculus.lean",
+      "origin": "clean_spec_v1",
+      "lines": 238,
+      "theorems": 10,
+      "sorry": 0,
+      "sha256": "b038a8c2b614d6358ffc926b0a411688fb87c09570cc802af9365b8690498d20"
+    },
+    {
+      "path": "Gift/V1/EpochMigrationL1.lean",
+      "origin": "clean_spec_v1",
+      "lines": 129,
+      "theorems": 4,
+      "sorry": 0,
+      "sha256": "84e9e954d76aa51ee63ae140d641599415f6daf23927465bc2d2352489fcba38"
+    },
+    {
+      "path": "Gift/V1/GaloisMBSEReflection.lean",
+      "origin": "clean_spec_v1",
+      "lines": 64,
+      "theorems": 5,
+      "sorry": 0,
+      "sha256": "b6db006b900929e0e5067c02ed647bd27fe6871ca62128f7038b3b58c34cdac4"
+    },
+    {
+      "path": "Gift/V1/Grammar21WordLL1.lean",
+      "origin": "clean_spec_v1",
+      "lines": 371,
+      "theorems": 24,
+      "sorry": 0,
+      "sha256": "42b645f5271958ccf901ed06570ca949ad999cfa8cd8ce4131d954817f7fa01e"
+    },
+    {
+      "path": "Gift/V1/LambdaGuaPurifiedCore.lean",
+      "origin": "clean_spec_v1",
+      "lines": 392,
+      "theorems": 37,
+      "sorry": 0,
+      "sha256": "99bb0f9268eef089a8eb113cb36adf56dca192c7cfdd39e924fd0c1000618f56"
+    },
+    {
+      "path": "Gift/V1/MemoryPerceusAndForkJoin.lean",
+      "origin": "clean_spec_v1",
+      "lines": 370,
+      "theorems": 22,
+      "sorry": 0,
+      "sha256": "140dd4b3b6c598973767592755477010f96f5ba5e6f771126b78aabdcb361388"
+    },
+    {
+      "path": "Gift/V1/Round15CoreTheorems.lean",
+      "origin": "clean_spec_v1",
+      "lines": 229,
+      "theorems": 11,
+      "sorry": 0,
+      "sha256": "4361d521b81ace3e3b2b018074e7f411dee7074418fff1ed966d9bfd02dfa912"
+    },
+    {
+      "path": "Gift/V1/SpacetimeAdjoint.lean",
+      "origin": "clean_spec_v1",
+      "lines": 229,
+      "theorems": 12,
+      "sorry": 0,
+      "sha256": "0d27f44de32970da2c77f198d1085d5f4d78bad08e277636af06d5e049bb3373"
+    },
+    {
+      "path": "Gift/V1/ToolchainCapsAndDDC.lean",
+      "origin": "clean_spec_v1",
+      "lines": 252,
+      "theorems": 17,
+      "sorry": 0,
+      "sha256": "c3b1054156fdc6d131e52962a248b1ef8c88ada7db2044e6d3cdbe4be2a46414"
+    },
+    {
+      "path": "Gift/V1/UpqSpineAndWireABI.lean",
+      "origin": "clean_spec_v1",
+      "lines": 453,
+      "theorems": 30,
+      "sorry": 0,
+      "sha256": "5a17a6e213d2f58223e1376c8a292aa3d7f4a5853bb23326c25cd9bd53d653d8"
+    },
+    {
+      "path": "Gift/V1/Wall2TCBAndCTSignal.lean",
+      "origin": "clean_spec_v1",
+      "lines": 412,
+      "theorems": 19,
+      "sorry": 0,
+      "sha256": "f06ddf8f8b9a76759de302ec39415688b90bcfac321a074d4ee692ebb1d7bf24"
+    },
+    {
+      "path": "Gift/V1.lean",
+      "origin": "clean_spec_v1",
+      "lines": 12,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "3823bda007076d1976144804f661b7cb76686e2ea1aadd8472beac302eb046b2"
+    },
+    {
+      "path": "Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean",
+      "origin": "repo_94d27b90",
+      "lines": 689,
+      "theorems": 32,
+      "sorry": 0,
+      "sha256": "5a9b9d99a780ee25d60525a2f000b6b6b16faa881244d5205b529d7c0d61e50d"
+    },
+    {
+      "path": "Gift/Wall2/Gift22_NonlinearPolyConeIntervalCert.lean",
+      "origin": "repo_94d27b90",
+      "lines": 224,
+      "theorems": 19,
+      "sorry": 0,
+      "sha256": "36f0d925319121792f6703161114edc25ba7e0b0db36b86e05675b455c2d6547"
+    },
+    {
+      "path": "Gift/Wall2/Gift31_MarcoMusAndWitnessSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 409,
+      "theorems": 25,
+      "sorry": 0,
+      "sha256": "e327cb503bc1c170945b5f54f20a5611140fc6042a688da258e502dc76fbfa90"
+    },
+    {
+      "path": "Gift/Wall2/Gift40_ChcFixedPointAndAssumeGuarantee.lean",
+      "origin": "repo_94d27b90",
+      "lines": 188,
+      "theorems": 21,
+      "sorry": 0,
+      "sha256": "2cc6fbc9792d3a3eb5d0c40de6ed154106089106e1b058d796e0cad397ae3202"
+    },
+    {
+      "path": "Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean",
+      "origin": "repo_94d27b90",
+      "lines": 183,
+      "theorems": 15,
+      "sorry": 0,
+      "sha256": "000ba15731a85e0417c3c98472218a32de40a16e499cb77ca93b0adceba694de"
+    },
+    {
+      "path": "Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean",
+      "origin": "repo_94d27b90",
+      "lines": 580,
+      "theorems": 30,
+      "sorry": 0,
+      "sha256": "32659bd84e6e27c08c8177d2bde4cd6937c831c0371cb21158d848ac509653d4"
+    },
+    {
+      "path": "Gift/Wall2/Gift66_OptimizerAndLspSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 155,
+      "theorems": 14,
+      "sorry": 0,
+      "sha256": "37a84b8f3936ca0d82dee58a817510068e89523b0b5b9fea87a1a857f7f87a77"
+    },
+    {
+      "path": "Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean",
+      "origin": "repo_94d27b90",
+      "lines": 309,
+      "theorems": 18,
+      "sorry": 0,
+      "sha256": "8310b699f01fba1491fa17973e17d502d9116f6ab740e03e8bf3fe517afc9c70"
+    },
+    {
+      "path": "Gift/Wall2.lean",
+      "origin": "repo_94d27b90",
+      "lines": 10,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "edb61dcc1998553519ba9be4a7f18ac7fcc51dc23533ac67f16b068c0a7cdbec"
+    },
+    {
+      "path": "Gift.lean",
+      "origin": "repo_94d27b90",
+      "lines": 11,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "2ad10b937f7441c596a08e03a35e6d6fcd3a577323ddbcd89dfd3ab7768254d0",
+      "patched_on_fusion": true,
+      "fusion_patch_note": "Added `import Gift.V1` to unify Clean Spec v1.0 formalizations into the root library."
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "spec": "Gift Core v1.0 Clean Spec SSOT (v1.2 Engineering-Grade)",
+  "ir_name": "GPQ-SSA",
+  "node_struct": {
+    "name": "UpqNode",
+    "repr": "C, align(16)",
+    "size_bytes": 16,
+    "align_bytes": 16,
+    "total_bits": 128,
+    "fields": [
+      {"name": "op", "offset_bits": 0, "width_bits": 8, "used_slots": 101, "reserved_slots": 155, "max_slots": 256},
+      {"name": "meta.ZoneTag", "offset_bits": 8, "width_bits": 2, "mask_lsb0": "0x03", "values": ["ZoneA", "ZoneB", "ZoneC", "PolyZone"]},
+      {"name": "meta.UnwindTier", "offset_bits": 10, "width_bits": 2, "mask_lsb0": "0x0C", "values": ["NoUnwind", "TypedErr", "BoundedAbort", "HostPanic"]},
+      {"name": "meta.MultGrade", "offset_bits": 12, "width_bits": 2, "mask_lsb0": "0x30", "values": ["Zero", "Linear", "Affine", "Unrestricted"]},
+      {"name": "meta.OperandEnc", "offset_bits": 14, "width_bits": 2, "mask_lsb0": "0xC0", "values": ["Inline3", "Imm64", "ExtSlice", "VecDesc"]},
+      {"name": "flags", "offset_bits": 16, "width_bits": 16, "used_bits": 15, "reserved_zero_bits": 1},
+      {"name": "a", "offset_bits": 32, "width_bits": 32},
+      {"name": "b", "offset_bits": 64, "width_bits": 32},
+      {"name": "c", "offset_bits": 96, "width_bits": 32}
+    ]
+  },
+  "vec_desc_u32_bits": [
+    {"name": "elem", "offset_bits": 0, "width_bits": 4, "mask": "0x0000000F"},
+    {"name": "width", "offset_bits": 4, "width_bits": 2, "mask": "0x00000030"},
+    {"name": "mode", "offset_bits": 6, "width_bits": 4, "mask": "0x000003C0"},
+    {"name": "tile_log2", "offset_bits": 10, "width_bits": 6, "mask": "0x0000FC00"},
+    {"name": "mask_delta", "offset_bits": 16, "width_bits": 16, "mask": "0xFFFF0000"}
+  ],
+  "opcode_families": [
+    {"name": "ControlFlowAndSSA", "start": 0, "end": 11, "count": 12, "opcodes": ["Nop", "Param", "Phi", "Jump", "Branch", "Switch", "Return", "Call", "TailCall", "CallIndirect", "Trap", "Unreachable"]},
+    {"name": "ConstAndScalarCast", "start": 12, "end": 23, "count": 12, "opcodes": ["ConstInt", "ConstFloat", "ConstBool", "ConstSym", "ConstUnit", "ZeroInit", "SExt", "ZExt", "Trunc", "BitCast", "IntToFloat", "FloatToInt"]},
+    {"name": "ArithBitwiseCmp", "start": 24, "end": 47, "count": 24, "opcodes": ["IAdd", "ISub", "IMul", "IDivS", "IDivU", "IRemS", "IRemU", "INeg", "FAdd", "FSub", "FMul", "FDiv", "FNeg", "FRem", "BitAnd", "BitOr", "BitXor", "BitNot", "Shl", "ShrU", "ShrS", "ICmp", "FCmp", "Select"]},
+    {"name": "MemoryBorrowPerceus", "start": 48, "end": 63, "count": 16, "opcodes": ["StackSlot", "Load", "Store", "FieldAddr", "IndexAddr", "BorrowShared", "BorrowMut", "EndLoan", "Alloc", "Dup", "Drop", "DropReuse", "ReuseConstruct", "CowCheck", "MemCopy", "Fence"]},
+    {"name": "AdtAndSlice", "start": 64, "end": 75, "count": 12, "opcodes": ["TupleNew", "TupleProj", "StructNew", "StructProj", "EnumNew", "EnumTag", "EnumPayload", "ArrayNew", "SliceNew", "SliceLen", "SliceGet", "SliceSet"]},
+    {"name": "EffectsAndCps", "start": 76, "end": 85, "count": 10, "opcodes": ["EffPerform", "EffHandle", "EffResume", "EffAbort", "EvidenceGet", "EvidencePush", "EvidencePop", "ClosureNew", "ClosureEnv", "EpochBarrier"]},
+    {"name": "ProofCostInfoFlow", "start": 86, "end": 94, "count": 9, "opcodes": ["Assert", "Assume", "ProofWitness", "GhostEval", "CostTick", "PotentialShift", "CtDeclassify", "CtSelect", "ZoneBridge"]},
+    {"name": "VectorAndAggregate", "start": 95, "end": 100, "count": 6, "opcodes": ["VecSplat", "VecLoad", "VecStore", "VecBinOp", "VecReduce", "VecShuffle"]}
+  ],
+  "soa_side_tables": [
+    {"name": "ext_operands", "tier": "hot", "elem_size": 4, "align": 4},
+    {"name": "block_spans", "tier": "hot", "elem_size": 32, "align": 16},
+    {"name": "types", "tier": "hot", "elem_size": 4, "align": 4},
+    {"name": "quant_weights", "tier": "warm", "elem_size": 16, "align": 4},
+    {"name": "res_cons", "tier": "warm", "elem_size": 24, "align": 4},
+    {"name": "debug_spans", "tier": "cold", "elem_size": 8, "align": 8},
+    {"name": "proof_obls", "tier": "cold", "elem_size": 24, "align": 8},
+    {"name": "unwind_edges", "tier": "cold", "elem_size": 16, "align": 4},
+    {"name": "cov_hooks", "tier": "cold", "elem_size": 12, "align": 4}
+  ],
+  "flags_bits": [
+    "IS_PURE", "IS_COMMUTATIVE", "IS_ASSOCIATIVE", "IS_TERMINATOR",
+    "IS_CFG_PINNED", "IS_CT_SECRET", "IS_REUSE_CANDIDATE", "IS_ZERO_ALLOC",
+    "IS_LOOP_INVARIANT", "IS_DEAD_OR_ERASED", "HAS_PROOF_OBL",
+    "HAS_QUANT_WEIGHT", "HAS_RES_CONS", "HAS_UNWIND_EDGE", "HAS_COV_HOOK",
+    "RESERVED_ZERO"
+  ],
+  "keywords_21": {
+    "global_17": ["type", "fn", "port", "unit", "bind", "always", "keep", "never", "when", "else", "check", "match", "for", "decide", "true", "false", "within"],
+    "contextual_2": ["in", "by"],
+    "loop_only_2": ["break", "continue"]
+  },
+  "wire_headers_bytes": {
+    "GFC3_v1_Raw_header": 48,
+    "GFUPQ1_header": 64,
+    "GFUPQ1_section_entry": 16,
+    "GFI2_GUA": 256,
+    "GFI2_slot_entry": 144,
+    "GFI2_import_entry": 64,
+    "GFI2_PRIV_header": 48,
+    "Outcome4": 24,
+    "VWT_v1": 64,
+    "PWT_v1": 48,
+    "GFTREC01_file_header": 32,
+    "GFTREC01_frame_header": 48,
+    "GSP2_header": 64,
+    "GSP2_tail_mac": 32,
+    "GFPORT1": 96,
+    "BudgetEntryV1": 24,
+    "UpqSliceRef": 16,
+    "UpqViewV1": 208
+  },
+  "wall2_tcb_limits": {
+    "gift_tcb_core_target_sloc": 1480,
+    "gift_tcb_core_max_sloc": 2000,
+    "gift_tcb_core_external_deps": 0,
+    "tier1_microkernel_count": 12,
+    "gift_verdict_mux_max_sloc": 220,
+    "gift_verifier_driver_max_sloc": 400,
+    "trust_dag_max_depth": 2,
+    "mk_mask_bits": {
+      "0": "gift-tcb-core",
+      "1": "gift-mk-src-za",
+      "2": "gift-mk-memir",
+      "3": "gift-mk-mach-rv64",
+      "4": "gift-mk-mach-a64",
+      "5": "gift-mk-mach-x86",
+      "6": "gift-mk-mach-wasm",
+      "7": "gift-mk-epoch-lens",
+      "8": "gift-mk-gpu-spirv",
+      "9": "gift-mk-mmio-svd",
+      "10": "gift-mk-rtic-srp",
+      "11": "gift-mk-mpk-x86",
+      "12": "gift-mk-crypto-ct",
+      "reserved_zero_mask": "0xE000"
+    },
+    "ext_mask_bits": {
+      "0": "ext-interval-pade",
+      "1": "ext-polycone-sos",
+      "2": "ext-lyapunov-cbf",
+      "3": "ext-aara-log",
+      "reserved_zero_mask": "0xFFF0"
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "schema_version": "1.0",
+  "source_repo_head": "94d27b90",
+  "reference_specs": [
+    {
+      "repo_path": "docs/spec/ref/stdlib.sig",
+      "role": "Authoritative 58-module standard library signature index",
+      "bytes": 12443,
+      "lines": 228,
+      "sha256": "aafb086a78dd6eaecb9b095fa98cf4ec68180a761e197b7b4c9429fedaad888e"
+    },
+    {
+      "repo_path": "docs/spec/ref/wire_formats.schema.json",
+      "role": "Legacy wire format JSON schema anchor for migration crosswalk",
+      "bytes": 15983,
+      "lines": 576,
+      "sha256": "930d60a5d36b40ec47d898836852ee6486a70450bedb512740b48883edcf1799"
+    },
+    {
+      "repo_path": "docs/spec/ref/self_host_crucible_manifest.json",
+      "role": "Self-hosting compiler crucible milestone manifest",
+      "bytes": 3562,
+      "lines": 94,
+      "sha256": "d2d033f96ac87e11c70f807bb0284728853af83f99180ea5e1c8edb4943e33c6"
+    }
+  ],
+  "self_host_compiler_sources": [
+    {
+      "repo_path": "compiler/zone_a/lexer_fsm.gift",
+      "role": "Self-host compiler source (zone_a)",
+      "bytes": 9045,
+      "lines": 314,
+      "sha256": "c94d2bd8af91178f07c6ea38b1e0dcd60f6b83f206c09bae4da41305ba44a463",
+      "zone": "zone_a"
+    },
+    {
+      "repo_path": "compiler/zone_a/ll1_parser_core.gift",
+      "role": "Self-host compiler source (zone_a)",
+      "bytes": 4996,
+      "lines": 181,
+      "sha256": "48ffc7ee40f34f53b685dd313a89de933620bc7c549436f43f68112ea2c8a6cb",
+      "zone": "zone_a"
+    },
+    {
+      "repo_path": "compiler/zone_a/type_invariant_kernel.gift",
+      "role": "Self-host compiler source (zone_a)",
+      "bytes": 5572,
+      "lines": 178,
+      "sha256": "db1164f2e6e7d90100c0b0e07b90464f8e0455da1a66d33ced79dcaaebef1cba",
+      "zone": "zone_a"
+    },
+    {
+      "repo_path": "compiler/zone_a/wall2_gfc1_verifier.gift",
+      "role": "Self-host compiler source (zone_a)",
+      "bytes": 4530,
+      "lines": 136,
+      "sha256": "9906be55aaf0d3a251be96f015aeef036d7a14989df8c9de86fba9fcecaa1d06",
+      "zone": "zone_a"
+    },
+    {
+      "repo_path": "compiler/zone_b/ast_hir_arena.gift",
+      "role": "Self-host compiler source (zone_b)",
+      "bytes": 5019,
+      "lines": 174,
+      "sha256": "19183efdcb46d4cdb53d346820ecba5aaac2280f280c80da9b2130ba838b7f31",
+      "zone": "zone_b"
+    },
+    {
+      "repo_path": "compiler/zone_b/salsa_query_graph.gift",
+      "role": "Self-host compiler source (zone_b)",
+      "bytes": 5228,
+      "lines": 182,
+      "sha256": "58a2426e00b1bdd28bbaf6a33952e2b57cfe65baddd1db329c2717fe1bdec6ee",
+      "zone": "zone_b"
+    },
+    {
+      "repo_path": "compiler/zone_c/host_io_bridge.gift",
+      "role": "Self-host compiler source (zone_c)",
+      "bytes": 4663,
+      "lines": 127,
+      "sha256": "90d4919bf2e1bfae8c1f33978d961f8f04a0d4e024286ad9e74a73dd4d576b5f",
+      "zone": "zone_c"
+    },
+    {
+      "repo_path": "compiler/zone_c/llvm_rust0_emitter_port.gift",
+      "role": "Self-host compiler source (zone_c)",
+      "bytes": 4664,
+      "lines": 107,
+      "sha256": "12d20228ba1dbaf27d83848df107684030a9d1a0bc82a5b5e4765e41d8a6a55d",
+      "zone": "zone_c"
+    },
+    {
+      "repo_path": "compiler/zone_c/smt_process_port.gift",
+      "role": "Self-host compiler source (zone_c)",
+      "bytes": 5104,
+      "lines": 119,
+      "sha256": "bf459903cf34698bcc578fb37ebd0597e5b0a982a812537508c52aa569b93012",
+      "zone": "zone_c"
+    }
+  ],
+  "reality_delta_remediation_anchors": [
+    {
+      "repo_path": "crates/gift-verifier/src/smt_worker_pool/subprocess.rs",
+      "role": "GAP-P0-1: Real SMT worker subprocess boundary anchor",
+      "bytes": 14271,
+      "lines": 394,
+      "sha256": "796f9f6d5bad32cad1aba8846cd637e37a78b9ba8ee821e903b1d350708cd49f"
+    },
+    {
+      "repo_path": "crates/gift-runtime-ledger/src/collections/det_collections.rs",
+      "role": "GAP-P0-2: Zone A deterministic zero-heap collection remediation anchor",
+      "bytes": 34181,
+      "lines": 1097,
+      "sha256": "d2766c351280b98f5180326aeb3dc2cfa07ec43949eea5ec2f47310416034fb7"
+    }
+  ]
+}

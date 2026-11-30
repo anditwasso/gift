@@ -1,9 +1,0 @@
-// SPDX-License-Identifier: MPL-2.0
-//~ PASS
-fn sum_small() -> Int {
-    bind acc = 0
-    for i in 0..10 {
-        when i == 5 { continue }
-    }
-    acc
-}

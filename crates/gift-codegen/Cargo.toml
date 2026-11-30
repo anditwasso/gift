@@ -1,0 +1,14 @@
+[package]
+name = "gift-codegen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gift-ir = { path = "../gift-ir" }
+gift-mem = { path = "../gift-mem" }
+gift-effect = { path = "../gift-effect" }
+
+[lints]
+workspace = true

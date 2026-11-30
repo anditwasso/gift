@@ -1,8 +1,0 @@
-// EXPECT-ERROR: E-LIT-DURATION-NO-DAYS
-// Negative test: `1d` (days) is not an exact SI/clock duration unit (only ns|us|ms|s|min|h allowed); rejected at lex time.
-
-fn main() -> Int {
-  //~ ERROR E-LIT-DURATION-NO-DAYS
-  bind bad = 1d
-  bad
-}

@@ -1,8 +1,0 @@
-port AuditLog {
-    fn record(msg: Text) -> Bool
-}
-
-fn pure_fn(log: AuditLog) -> Bool {
-    //~ ERROR E-EFF-CAPABILITY-MISSING
-    log.record("event")
-}

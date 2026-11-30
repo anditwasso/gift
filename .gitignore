@@ -1,38 +1,5 @@
-# Dependencies
-node_modules
+/target
+**/*.rs.bk
+proofs/lean4/.lake/
 __pycache__/
 *.pyc
-
-.venv/
-venv/
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Build
-dist/
-build/
-.next/
-test-results/
-*.egg-info/
-.shared-deps/
-.tmp/
-report/
-*.zip
-/target/
-
-# Generated interactive HTML engineering atlas (rebuild via giftc docs-sync)
-docs/generated/atlas/
-
-# Lean 4 build artifacts
-proofs/lean4/.lake/
-proofs/lean4/lake-manifest.json
-
-.VSCodeCounter
