@@ -47,7 +47,11 @@ enum Action {
     Version,
     Gates,
     SelfTest,
-    VerifyGfc3 { path: String, artifact_sha256: [u8; 32] },
+    VerifyGfc3 {
+        path: String,
+        artifact_sha256: [u8; 32],
+        artifact_path: Option<String>,
+    },
 }
 
 fn parse_hex32(raw: &str) -> Result<[u8; 32], String> {
@@ -79,7 +83,8 @@ where
 {
     let mut iter = args.into_iter().map(Into::into);
     let mut gfc3_path: Option<String> = None;
-    let mut artifact_sha256 = [0u8; 32];
+    let mut artifact_sha256: Option<[u8; 32]> = None;
+    let mut artifact_path: Option<String> = None;
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Action::Help),
@@ -90,15 +95,26 @@ where
                 let p = iter.next().ok_or_else(|| "missing path for --verify-gfc3".to_owned())?;
                 gfc3_path = Some(p);
             }
+            "--artifact" => {
+                let p = iter.next().ok_or_else(|| "missing path for --artifact".to_owned())?;
+                artifact_path = Some(p);
+            }
             "--artifact-sha256" => {
                 let h = iter.next().ok_or_else(|| "missing hex for --artifact-sha256".to_owned())?;
-                artifact_sha256 = parse_hex32(&h)?;
+                artifact_sha256 = Some(parse_hex32(&h)?);
             }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
+    if artifact_path.is_some() && artifact_sha256.is_some() {
+        return Err("cannot specify both --artifact and --artifact-sha256".to_owned());
+    }
     match gfc3_path {
-        Some(path) => Ok(Action::VerifyGfc3 { path, artifact_sha256 }),
+        Some(path) => Ok(Action::VerifyGfc3 {
+            path,
+            artifact_sha256: artifact_sha256.unwrap_or([0u8; 32]),
+            artifact_path,
+        }),
         None => Ok(Action::Help),
     }
 }
@@ -233,13 +249,23 @@ fn run_verify_gfc3(path: &str, artifact_sha256: &[u8; 32]) -> Result<String, Str
 fn dispatch(action: Action) -> Result<String, String> {
     match action {
         Action::Help => Ok(
-            "gift-verifier [--version] [--help] [--gates] [--self-test] [--verify-gfc3 <path> [--artifact-sha256 <hex64>]]"
+            "gift-verifier [--version] [--help] [--gates] [--self-test] [--verify-gfc3 <path> [--artifact <path> | --artifact-sha256 <hex64>]]"
                 .to_owned(),
         ),
         Action::Version => Ok(format!("gift-verifier {VERSION}")),
         Action::Gates => Ok(format_gates()),
         Action::SelfTest => run_self_test(),
-        Action::VerifyGfc3 { path, artifact_sha256 } => run_verify_gfc3(&path, &artifact_sha256),
+        Action::VerifyGfc3 { path, artifact_sha256, artifact_path } => {
+            let digest = match artifact_path {
+                Some(ap) => {
+                    let artifact_bytes =
+                        fs::read(&ap).map_err(|e| format!("failed to read artifact {ap}: {e}"))?;
+                    Sha256::digest(&artifact_bytes)
+                }
+                None => artifact_sha256,
+            };
+            run_verify_gfc3(&path, &digest)
+        }
     }
 }
 
@@ -268,11 +294,43 @@ mod tests {
         assert_eq!(parse_args(["--self-test"]), Ok(Action::SelfTest));
         assert_eq!(
             parse_args(["--verify-gfc3", "p.gfc3"]),
-            Ok(Action::VerifyGfc3 { path: "p.gfc3".to_owned(), artifact_sha256: [0u8; 32] })
+            Ok(Action::VerifyGfc3 { path: "p.gfc3".to_owned(), artifact_sha256: [0u8; 32], artifact_path: None })
         );
+        assert_eq!(
+            parse_args(["--verify-gfc3", "out.gfc3", "--artifact", "foo.gift"]),
+            Ok(Action::VerifyGfc3 {
+                path: "out.gfc3".to_owned(),
+                artifact_sha256: [0u8; 32],
+                artifact_path: Some("foo.gift".to_owned()),
+            })
+        );
+        assert!(parse_args(["--verify-gfc3", "p.gfc3", "--artifact", "a.gift", "--artifact-sha256", &"00".repeat(32)]).is_err());
         assert!(parse_args(["--bogus"]).is_err());
         let out = run_self_test().expect("self-test passes");
         assert!(out.contains("PASS") && out.contains("mk_mask=0x1fff"));
         assert!(format_gates().contains("gift-mk-crypto-ct"));
+    }
+
+    #[test]
+    fn verify_gfc3_with_artifact_file_pass() {
+        let dir = env::temp_dir();
+        let pid = std::process::id();
+        let art_path = dir.join(format!("gift_verifier_test_{pid}.gift"));
+        let gfc_path = dir.join(format!("gift_verifier_test_{pid}.gfc3"));
+        let art_bytes = b"fn main() -> Int { 0 }\n";
+        let proof = build_selftest_gfc3(&Sha256::digest(art_bytes));
+        fs::write(&art_path, art_bytes).expect("write artifact");
+        fs::write(&gfc_path, &proof).expect("write gfc3");
+        let act = parse_args([
+            "--verify-gfc3",
+            gfc_path.to_str().expect("utf8 gfc3 path"),
+            "--artifact",
+            art_path.to_str().expect("utf8 artifact path"),
+        ])
+        .expect("parse args");
+        let res = dispatch(act);
+        let _ = fs::remove_file(&art_path);
+        let _ = fs::remove_file(&gfc_path);
+        assert!(res.expect("verify passes").starts_with("gfc3: ACCEPTED"));
     }
 }

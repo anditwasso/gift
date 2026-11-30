@@ -6,9 +6,7 @@ version = 4
 name = "gift-codegen"
 version = "0.2.0"
 dependencies = [
- "gift-effect",
  "gift-ir",
- "gift-mem",
 ]
 
 [[package]]
@@ -26,12 +24,8 @@ version = "0.2.0"
 name = "gift-lsp"
 version = "0.2.0"
 dependencies = [
- "gift-effect",
  "gift-ir",
- "gift-mem",
  "gift-syntax",
- "gift-typeck",
- "gift-verify",
 ]
 
 [[package]]
@@ -131,8 +125,6 @@ version = "0.2.0"
 dependencies = [
  "gift-ir",
  "gift-ops-core",
- "gift-syntax",
- "gift-typeck",
 ]
 
 [[package]]

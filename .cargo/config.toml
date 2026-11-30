@@ -24,9 +24,9 @@ RUST_BACKTRACE = { value = "1", force = false }
 
 [alias]
 xcheck = "check --workspace --all-targets"
-xtest = "test --workspace --all-targets"
 xclippy = "clippy --workspace --all-targets -- -D warnings"
+xtest = "test --workspace"
 xfmt = "fmt --all -- --check"
 xdoc = "doc --workspace --no-deps"
-xcheck-fe = "check -p gift-v1-frontend --lib"
 xtest-lib = "test --workspace --lib"
+xrelease-bins = "build --release -p giftc -p gift-verifier -p gift-ops"

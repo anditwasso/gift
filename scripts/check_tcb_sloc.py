@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Wave 0 Mechanical Gate: TCB SLOC Hard Budget Audit.
+"""Wave 0 / Wave 7 Mechanical Gate: TCB SLOC Hard Budget Audit.
 
 Counts non-empty, non-comment Rust source lines (SLOC) under `src/**/*.rs`
-and enforces the hard Wave 0 / Gift Core v1.0 ceilings:
+and enforces the constitutional Wave 0 / Gift Core v1.0 ceilings:
   - gift-tcb-core    <= 2000 SLOC
   - gift-verdict-mux <= 220  SLOC
   - gift-verifier    <= 400  SLOC
+  - all 12 `tcb/gift-mk-*` micro-kernels <= 450 SLOC each
 """
 
 from __future__ import annotations
@@ -23,6 +24,9 @@ SLOC_BUDGETS: Dict[str, int] = {
     "gift-verdict-mux": 220,
     "gift-verifier": 400,
 }
+
+MICROKERNEL_SLOC_BUDGET: int = 450
+EXPECTED_MICROKERNEL_COUNT: int = 12
 
 FALLBACK_PATHS: Dict[str, Tuple[str, ...]] = {
     "gift-tcb-core": ("crates/gift-tcb-core", "tcb/gift-tcb-core"),
@@ -185,6 +189,20 @@ def locate_crate_dirs(workspace_root: Path) -> Dict[str, Path]:
     return found
 
 
+def locate_microkernel_dirs(workspace_root: Path) -> Dict[str, Path]:
+    found: Dict[str, Path] = {}
+    tcb_dir = workspace_root / "tcb"
+    if not tcb_dir.is_dir():
+        return found
+    for entry in sorted(tcb_dir.iterdir()):
+        if not entry.is_dir() or not entry.name.startswith("gift-mk-"):
+            continue
+        cargo_toml = entry / "Cargo.toml"
+        pkg_name = parse_package_name(cargo_toml) if cargo_toml.is_file() else entry.name
+        found[pkg_name or entry.name] = entry
+    return found
+
+
 def measure_crate_sloc(crate_dir: Path) -> Tuple[int, List[Tuple[Path, int]]]:
     src_dir = crate_dir / "src"
     if not src_dir.is_dir():
@@ -226,7 +244,7 @@ def main() -> int:
         total, per_file = measure_crate_sloc(crate_dir)
         rel_dir = crate_dir.relative_to(workspace_root)
         status = "OK" if total <= budget else "OVER"
-        print(f"  [{status:4s}] {pkg_name:<18s} {total:5d} / {budget:<4d} SLOC  ({len(per_file)} files, {rel_dir})")
+        print(f"  [{status:4s}] {pkg_name:<20s} {total:5d} / {budget:<4d} SLOC  ({len(per_file)} files, {rel_dir})")
         if args.verbose:
             for fpath, cnt in per_file:
                 print(f"         - {fpath.relative_to(workspace_root)}: {cnt}")
@@ -235,13 +253,45 @@ def main() -> int:
                 f"{pkg_name}: SLOC {total} exceeds hard budget <= {budget} (+{total - budget})"
             )
 
+    mk_dirs = locate_microkernel_dirs(workspace_root)
+    if len(mk_dirs) != EXPECTED_MICROKERNEL_COUNT:
+        errors.append(
+            f"tcb/gift-mk-*: expected {EXPECTED_MICROKERNEL_COUNT} micro-kernel crates, "
+            f"found {len(mk_dirs)}"
+        )
+
+    for pkg_name in sorted(mk_dirs.keys()):
+        crate_dir = mk_dirs[pkg_name]
+        if not (crate_dir / "src").is_dir():
+            errors.append(f"{pkg_name}: micro-kernel `src/` directory not found")
+            continue
+
+        total, per_file = measure_crate_sloc(crate_dir)
+        rel_dir = crate_dir.relative_to(workspace_root)
+        status = "OK" if total <= MICROKERNEL_SLOC_BUDGET else "OVER"
+        print(
+            f"  [{status:4s}] {pkg_name:<20s} {total:5d} / {MICROKERNEL_SLOC_BUDGET:<4d} SLOC  "
+            f"({len(per_file)} files, {rel_dir})"
+        )
+        if args.verbose:
+            for fpath, cnt in per_file:
+                print(f"         - {fpath.relative_to(workspace_root)}: {cnt}")
+        if total > MICROKERNEL_SLOC_BUDGET:
+            errors.append(
+                f"{pkg_name}: SLOC {total} exceeds per-microkernel ceiling <= "
+                f"{MICROKERNEL_SLOC_BUDGET} (+{total - MICROKERNEL_SLOC_BUDGET})"
+            )
+
     if errors:
         print(f"FAIL: TCB SLOC gate failed ({len(errors)} error(s)):", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    print("PASS: All TCB SLOC hard budgets satisfied.")
+    print(
+        f"PASS: All TCB SLOC hard budgets satisfied "
+        f"(3 constitutional TCB crates + {len(mk_dirs)} micro-kernels <= {MICROKERNEL_SLOC_BUDGET} SLOC)."
+    )
     return 0
 
 

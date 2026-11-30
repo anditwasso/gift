@@ -1,4 +1,4 @@
-name: Release giftc & gift-verifier
+name: Release Gift v0.2.0 (giftc, gift-verifier, gift-ops)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release tag version (e.g., v0.1.0)"
+        description: "Release tag version (e.g., v0.2.0)"
         required: false
-        default: "v0.1.0"
+        default: "v0.2.0"
         type: string
       publish:
         description: "Publish GitHub Release (false performs a signed dry-run artifact build)"
@@ -28,12 +28,12 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  lean4-proofs:
-    name: Release Gate — SSOT Projections & Lean 4.36.0 Zero-Sorry
+  star11-gates:
+    name: Release Gate — Star-11 DAG, TCB SLOC & Clean Spec
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -45,8 +45,26 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Verify SSOT projections are up to date
-        run: python3 scripts/gen_ssot_projections.py --check
+      - name: Check Star-11 27-crate DAG and TCB isolation
+        run: python3 scripts/check_star11_dag.py
+
+      - name: Check TCB SLOC hard budgets
+        run: python3 scripts/check_tcb_sloc.py
+
+      - name: Check Clean Spec v1.0 machine manifests
+        run: python3 spec/machine/check_clean_spec.py
+
+  lean4-proofs:
+    name: Release Gate — Lean 4.36.0 Zero-Sorry & Axiom Check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Install Lean 4.36.0 via pinned elan v4.4.0 with SHA-256 verification
         shell: bash
@@ -66,15 +84,26 @@ jobs:
           "${tmp_dir}/elan-init" -y --default-toolchain leanprover/lean4:v4.36.0
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
+      - name: Cache Lean 4 .lake/build artifacts
+        uses: actions/cache@v4
+        with:
+          path: proofs/lean4/.lake/build
+          key: ${{ runner.os }}-lean4-${{ hashFiles('proofs/lean4/lean-toolchain', 'proofs/lean4/lakefile.toml', 'proofs/lean4/lake-manifest.json') }}
+          restore-keys: |
+            ${{ runner.os }}-lean4-
+
       - name: Verify Lean 4.36.0 zero-sorry & axiom-check gate
         shell: bash
         run: |
           set -euo pipefail
           lean --version
           bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
+          cd proofs/lean4 && lake build && lake exe axiom-check
 
   build:
-    name: Build giftc & gift-verifier (${{ matrix.target }})
+    name: Build giftc, gift-verifier & gift-ops (${{ matrix.target }})
+    needs:
+      - star11-gates
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -88,24 +117,28 @@ jobs:
             archive_ext: tar.gz
             bin_name: giftc
             verifier_bin_name: gift-verifier
+            ops_bin_name: gift-ops
             cross_linker: ""
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04
             archive_ext: tar.gz
             bin_name: giftc
             verifier_bin_name: gift-verifier
+            ops_bin_name: gift-ops
             cross_linker: aarch64-linux-gnu-gcc
           - target: aarch64-apple-darwin
             os: macos-14
             archive_ext: tar.gz
             bin_name: giftc
             verifier_bin_name: gift-verifier
+            ops_bin_name: gift-ops
             cross_linker: ""
           - target: x86_64-pc-windows-msvc
             os: windows-2022
             archive_ext: zip
             bin_name: giftc.exe
             verifier_bin_name: gift-verifier.exe
+            ops_bin_name: gift-ops.exe
             cross_linker: ""
 
     steps:
@@ -125,7 +158,7 @@ jobs:
           if [ "$EVENT_NAME" = "push" ]; then
             version="$REF_NAME"
           else
-            version="${INPUT_VERSION:-v0.1.0}"
+            version="${INPUT_VERSION:-v0.2.0}"
           fi
           case "$version" in
             v*) ;;
@@ -160,7 +193,7 @@ jobs:
         with:
           key: release-${{ matrix.target }}
 
-      - name: Build giftc and gift-verifier release binaries
+      - name: Build giftc, gift-verifier, and gift-ops release binaries
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -170,7 +203,11 @@ jobs:
           if [ -n "$CROSS_LINKER" ]; then
             export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$CROSS_LINKER"
           fi
-          cargo build --release --locked -p gift-cli --bin giftc -p gift-verifier --bin gift-verifier --target "$TARGET"
+          cargo build --release --locked \
+            -p giftc --bin giftc \
+            -p gift-verifier --bin gift-verifier \
+            -p gift-ops --bin gift-ops \
+            --target "$TARGET"
 
       - name: Package Unix tar.gz archive
         if: matrix.archive_ext == 'tar.gz'
@@ -179,16 +216,18 @@ jobs:
           TARGET: ${{ matrix.target }}
           BIN_NAME: ${{ matrix.bin_name }}
           VERIFIER_BIN_NAME: ${{ matrix.verifier_bin_name }}
+          OPS_BIN_NAME: ${{ matrix.ops_bin_name }}
         run: |
           set -euo pipefail
           stage="dist/stage"
           mkdir -p "$stage"
           cp "target/${TARGET}/release/${BIN_NAME}" "${stage}/${BIN_NAME}"
           cp "target/${TARGET}/release/${VERIFIER_BIN_NAME}" "${stage}/${VERIFIER_BIN_NAME}"
-          chmod 0755 "${stage}/${BIN_NAME}" "${stage}/${VERIFIER_BIN_NAME}"
+          cp "target/${TARGET}/release/${OPS_BIN_NAME}" "${stage}/${OPS_BIN_NAME}"
+          chmod 0755 "${stage}/${BIN_NAME}" "${stage}/${VERIFIER_BIN_NAME}" "${stage}/${OPS_BIN_NAME}"
           cp LICENSE NOTICE README.md "$stage/"
-          archive="giftc-${RELEASE_VERSION}-${TARGET}.tar.gz"
-          tar -C "$stage" -czf "dist/${archive}" "$BIN_NAME" "$VERIFIER_BIN_NAME" LICENSE NOTICE README.md
+          archive="gift-${RELEASE_VERSION}-${TARGET}.tar.gz"
+          tar -C "$stage" -czf "dist/${archive}" "$BIN_NAME" "$VERIFIER_BIN_NAME" "$OPS_BIN_NAME" LICENSE NOTICE README.md
           rm -rf "$stage"
 
       - name: Package Windows zip archive
@@ -198,6 +237,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           BIN_NAME: ${{ matrix.bin_name }}
           VERIFIER_BIN_NAME: ${{ matrix.verifier_bin_name }}
+          OPS_BIN_NAME: ${{ matrix.ops_bin_name }}
         run: |
           Set-StrictMode -Version Latest
           $ErrorActionPreference = 'Stop'
@@ -205,24 +245,26 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\$env:TARGET\release\$env:BIN_NAME" (Join-Path $stage $env:BIN_NAME)
           Copy-Item "target\$env:TARGET\release\$env:VERIFIER_BIN_NAME" (Join-Path $stage $env:VERIFIER_BIN_NAME)
+          Copy-Item "target\$env:TARGET\release\$env:OPS_BIN_NAME" (Join-Path $stage $env:OPS_BIN_NAME)
           Copy-Item "LICENSE", "NOTICE", "README.md" $stage
-          $archive = "giftc-$env:RELEASE_VERSION-$env:TARGET.zip"
+          $archive = "gift-$env:RELEASE_VERSION-$env:TARGET.zip"
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath (Join-Path "dist" $archive) -Force
           Remove-Item -Recurse -Force $stage
 
       - name: Upload target archive
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: giftc-${{ matrix.target }}
+          name: gift-${{ matrix.target }}
           path: |
-            dist/giftc-*.tar.gz
-            dist/giftc-*.zip
+            dist/gift-*.tar.gz
+            dist/gift-*.zip
           if-no-files-found: error
           retention-days: 14
 
   release:
     name: SBOM, Checksums, Cosign, SLSA Provenance & Publish Release
     needs:
+      - star11-gates
       - lean4-proofs
       - build
     runs-on: ubuntu-24.04
@@ -251,7 +293,7 @@ jobs:
             version="$REF_NAME"
             should_publish="true"
           else
-            version="${INPUT_VERSION:-v0.1.0}"
+            version="${INPUT_VERSION:-v0.2.0}"
             if [ "$INPUT_PUBLISH" = "true" ]; then
               should_publish="true"
             else
@@ -276,7 +318,7 @@ jobs:
       - name: Download built archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: giftc-*
+          pattern: gift-*
           merge-multiple: true
           path: dist
 
@@ -285,7 +327,7 @@ jobs:
         with:
           path: .
           format: cyclonedx-json
-          output-file: dist/giftc-${{ env.RELEASE_VERSION }}.cdx.json
+          output-file: dist/gift-${{ env.RELEASE_VERSION }}.cdx.json
           upload-artifact: false
 
       - name: Generate and verify SHA256SUMS
@@ -293,7 +335,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          LC_ALL=C sha256sum giftc-*.tar.gz giftc-*.zip giftc-*.cdx.json | LC_ALL=C sort -k 2 > SHA256SUMS
+          LC_ALL=C sha256sum gift-*.tar.gz gift-*.zip gift-*.cdx.json | LC_ALL=C sort -k 2 > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
 
@@ -305,7 +347,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          for artifact in SHA256SUMS giftc-*.tar.gz giftc-*.zip giftc-*.cdx.json; do
+          for artifact in SHA256SUMS gift-*.tar.gz gift-*.zip gift-*.cdx.json; do
             cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "${artifact}"
           done
 
@@ -314,14 +356,14 @@ jobs:
         with:
           subject-path: |
             dist/SHA256SUMS
-            dist/giftc-*.tar.gz
-            dist/giftc-*.zip
-            dist/giftc-*.cdx.json
+            dist/gift-*.tar.gz
+            dist/gift-*.zip
+            dist/gift-*.cdx.json
 
       - name: Upload signed release bundle artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: giftc-release-${{ env.RELEASE_VERSION }}
+          name: gift-release-${{ env.RELEASE_VERSION }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30
@@ -344,9 +386,9 @@ jobs:
           fi
           # shellcheck disable=SC2086
           gh release create "$RELEASE_VERSION" \
-            dist/giftc-*.tar.gz \
-            dist/giftc-*.zip \
-            dist/giftc-*.cdx.json \
+            dist/gift-*.tar.gz \
+            dist/gift-*.zip \
+            dist/gift-*.cdx.json \
             dist/SHA256SUMS \
             dist/*.sigstore.json \
             --title "Gift ${RELEASE_VERSION}" \

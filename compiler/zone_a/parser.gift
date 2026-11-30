@@ -1,11 +1,49 @@
 /// Self-hosted Gift compiler module (ZoneA)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 21-word strict LL(1) top-level item predictor
 
 type ParserState {
-  #1 revision: I64
-  #2 status: I64
+  #1 cursor: I64
+  #2 depth: I64
+  #3 status: I64
+  #4 revision: I64
 }
 
-fn parse_item(s: ParserState) -> ParserState {
-  ParserState { revision: s.revision + 1, status: 0 }
+/// Predicts top-level grammar production from k=1 lookahead token kind.
+/// 0=EOF, 1=bind, 2=type, 3=fn, 4=port, 5=unit, 6=contract (always/keep/never/check), -1=error.
+fn predict_top_item(tok_kind: I64) -> I64 {
+  when tok_kind == 0 {
+    0
+  } else when tok_kind == 1 {
+    1
+  } else when tok_kind == 2 {
+    2
+  } else when tok_kind == 3 {
+    3
+  } else when tok_kind == 4 {
+    4
+  } else when tok_kind == 5 {
+    5
+  } else when tok_kind >= 6 {
+    when tok_kind <= 9 { 6 } else { 0 - 1 }
+  } else {
+    0 - 1
+  }
+}
+
+/// Advances the Zone A LL(1) parser cursor while enforcing bounded block depth <= 64.
+fn parse_item(s: ParserState, tok_kind: I64) -> ParserState {
+  always non_negative_cursor: s.cursor >= 0
+  always non_negative_depth: s.depth >= 0
+  never depth_overflow: s.depth > 64
+  bind prod = predict_top_item(tok_kind)
+  bind err = when prod < 0 { 1 } else { 0 }
+  bind next = ParserState {
+    cursor: s.cursor + 1,
+    depth: s.depth,
+    status: s.status | err,
+    revision: s.revision + 1
+  }
+  keep monotonic_cursor: next.cursor == s.cursor + 1
+  keep monotonic_rev: next.revision == s.revision + 1
+  next
 }
