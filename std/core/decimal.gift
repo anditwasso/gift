@@ -2,7 +2,7 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type DecimalHandle = {
+type DecimalHandle {
   #1 id: I64
   #2 epoch: I64
 }

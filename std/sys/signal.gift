@@ -2,7 +2,7 @@
 /// Zone: ZoneC | Capability: AllowEnv
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type SignalHandle = {
+type SignalHandle {
   #1 id: I64
   #2 epoch: I64
 }
