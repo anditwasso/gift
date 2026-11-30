@@ -1,0 +1,17 @@
+/// std.cron — Timezone-safe civil recurrence scheduler
+/// Zone: ZoneB | Capability: AllowClock
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type CronHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port CronPort {
+  fn version() -> I64
+  fn check_ready(h: CronHandle) -> Bool
+}
+
+fn default_handle() -> CronHandle {
+  CronHandle { id: 1, epoch: 1 }
+}

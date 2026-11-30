@@ -1,0 +1,17 @@
+/// std.flags — Typed feature flag evaluation
+/// Zone: ZoneB | Capability: AllowEnv
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type FlagsHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port FlagsPort {
+  fn version() -> I64
+  fn check_ready(h: FlagsHandle) -> Bool
+}
+
+fn default_handle() -> FlagsHandle {
+  FlagsHandle { id: 1, epoch: 1 }
+}

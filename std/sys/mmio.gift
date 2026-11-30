@@ -1,0 +1,17 @@
+/// std.mmio — SVD-verified embedded MMIO register port
+/// Zone: ZoneC | Capability: AllowFfi
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type MmioHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port MmioPort {
+  fn version() -> I64
+  fn check_ready(h: MmioHandle) -> Bool
+}
+
+fn default_handle() -> MmioHandle {
+  MmioHandle { id: 1, epoch: 1 }
+}

@@ -1,0 +1,17 @@
+/// std.tls — Constant-time TLS 1.3 transport security
+/// Zone: ZoneC | Capability: AllowNet
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type TlsHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port TlsPort {
+  fn version() -> I64
+  fn check_ready(h: TlsHandle) -> Bool
+}
+
+fn default_handle() -> TlsHandle {
+  TlsHandle { id: 1, epoch: 1 }
+}

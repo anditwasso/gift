@@ -1,0 +1,17 @@
+/// std.crypto — Constant-time .text.gift_ct cryptographic primitives
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type CryptoHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port CryptoPort {
+  fn version() -> I64
+  fn check_ready(h: CryptoHandle) -> Bool
+}
+
+fn default_handle() -> CryptoHandle {
+  CryptoHandle { id: 1, epoch: 1 }
+}

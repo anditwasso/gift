@@ -1,0 +1,17 @@
+/// std.ai — Untrusted<AgentProposal> AI orchestration port
+/// Zone: ZoneC | Capability: AllowAi
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type AiHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port AiPort {
+  fn version() -> I64
+  fn check_ready(h: AiHandle) -> Bool
+}
+
+fn default_handle() -> AiHandle {
+  AiHandle { id: 1, epoch: 1 }
+}

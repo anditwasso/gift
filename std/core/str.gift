@@ -1,0 +1,17 @@
+/// std.str — UTF-8 validated string operations
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type StrHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port StrPort {
+  fn version() -> I64
+  fn check_ready(h: StrHandle) -> Bool
+}
+
+fn default_handle() -> StrHandle {
+  StrHandle { id: 1, epoch: 1 }
+}

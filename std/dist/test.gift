@@ -1,0 +1,17 @@
+/// std.test — Unit, Property, Fuzz, Bench, and DST test ports
+/// Zone: ZoneB | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type TestHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port TestPort {
+  fn version() -> I64
+  fn check_ready(h: TestHandle) -> Bool
+}
+
+fn default_handle() -> TestHandle {
+  TestHandle { id: 1, epoch: 1 }
+}

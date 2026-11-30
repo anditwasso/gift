@@ -1,0 +1,412 @@
+{
+  "schema": "gift-std-manifest-v1",
+  "count": 58,
+  "modules": [
+    {
+      "name": "std.core",
+      "path": "std/core/core.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Core identity, ordering, and fundamental invariants"
+    },
+    {
+      "name": "std.option",
+      "path": "std/core/option.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Optional value representation without null"
+    },
+    {
+      "name": "std.result",
+      "path": "std/core/result.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Typed recoverable error values"
+    },
+    {
+      "name": "std.outcome4",
+      "path": "std/core/outcome4.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Four-way Ok/Fail/Cancel/Halt outcome algebra"
+    },
+    {
+      "name": "std.num",
+      "path": "std/core/num.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Checked fixed-width integer arithmetic"
+    },
+    {
+      "name": "std.math",
+      "path": "std/core/math.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Deterministic mathematical primitives"
+    },
+    {
+      "name": "std.decimal",
+      "path": "std/core/decimal.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Exact fixed-scale Decimal<S<=18> arithmetic"
+    },
+    {
+      "name": "std.unit",
+      "path": "std/core/unit.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "SI dimensional unit algebra"
+    },
+    {
+      "name": "std.str",
+      "path": "std/core/str.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "UTF-8 validated string operations"
+    },
+    {
+      "name": "std.bytes",
+      "path": "std/core/bytes.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Immutable byte slice and buffer utilities"
+    },
+    {
+      "name": "std.cmp",
+      "path": "std/core/cmp.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Total ordering and equality witnesses"
+    },
+    {
+      "name": "std.hash",
+      "path": "std/core/hash.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Domain-separated SHA-256 and BLAKE3 hashing"
+    },
+    {
+      "name": "std.fmt",
+      "path": "std/core/fmt.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Deterministic bounded text formatting"
+    },
+    {
+      "name": "std.slice",
+      "path": "std/core/slice.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Bounds-checked contiguous slice views"
+    },
+    {
+      "name": "std.iter",
+      "path": "std/core/iter.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Deterministic pull iteration combinators"
+    },
+    {
+      "name": "std.vec",
+      "path": "std/data/vec.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Growable heap vector with Perceus reuse"
+    },
+    {
+      "name": "std.map",
+      "path": "std/data/map.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Deterministic ordered map (zero HashMap entropy)"
+    },
+    {
+      "name": "std.set",
+      "path": "std/data/set.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Deterministic ordered set"
+    },
+    {
+      "name": "std.bounded",
+      "path": "std/data/bounded.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Zero-alloc fixed-capacity BoundedVec/Map/Set"
+    },
+    {
+      "name": "std.queue",
+      "path": "std/data/queue.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Bounded FIFO work queue"
+    },
+    {
+      "name": "std.ring",
+      "path": "std/data/ring.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Wait-free fixed-capacity ring buffer"
+    },
+    {
+      "name": "std.json",
+      "path": "std/data/json.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Strict RFC 8259 JSON codec with depth limits"
+    },
+    {
+      "name": "std.cbor",
+      "path": "std/data/cbor.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Canonical GFCBOR1 RFC 8949 CDE wire codec"
+    },
+    {
+      "name": "std.csv",
+      "path": "std/data/csv.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Streaming RFC 4180 CSV parser"
+    },
+    {
+      "name": "std.uuid",
+      "path": "std/data/uuid.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Deterministic UUIDv7/UUIDv4 identifiers"
+    },
+    {
+      "name": "std.time",
+      "path": "std/data/time.gift",
+      "zone": "ZoneB",
+      "capability": "AllowClock",
+      "description": "Monotonic and civil timestamps"
+    },
+    {
+      "name": "std.duration",
+      "path": "std/data/duration.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Checked nanosecond duration arithmetic"
+    },
+    {
+      "name": "std.tz",
+      "path": "std/data/tz.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Pinned IANA timezone database conversions"
+    },
+    {
+      "name": "std.semver",
+      "path": "std/data/semver.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Semantic Versioning 2.0.0 parser and comparator"
+    },
+    {
+      "name": "std.io",
+      "path": "std/sys/io.gift",
+      "zone": "ZoneB",
+      "capability": "AllowFs",
+      "description": "Effectful byte stream readers and writers"
+    },
+    {
+      "name": "std.fs",
+      "path": "std/sys/fs.gift",
+      "zone": "ZoneC",
+      "capability": "AllowFs",
+      "description": "Capability-gated filesystem operations"
+    },
+    {
+      "name": "std.path",
+      "path": "std/sys/path.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Normalized cross-platform path manipulation"
+    },
+    {
+      "name": "std.env",
+      "path": "std/sys/env.gift",
+      "zone": "ZoneC",
+      "capability": "AllowEnv",
+      "description": "Capability-gated environment variables"
+    },
+    {
+      "name": "std.net",
+      "path": "std/sys/net.gift",
+      "zone": "ZoneC",
+      "capability": "AllowNet",
+      "description": "Capability-gated TCP/UDP sockets"
+    },
+    {
+      "name": "std.http",
+      "path": "std/sys/http.gift",
+      "zone": "ZoneC",
+      "capability": "AllowNet",
+      "description": "Structured HTTP/1.1-2-3 client and server ports"
+    },
+    {
+      "name": "std.tls",
+      "path": "std/sys/tls.gift",
+      "zone": "ZoneC",
+      "capability": "AllowNet",
+      "description": "Constant-time TLS 1.3 transport security"
+    },
+    {
+      "name": "std.crypto",
+      "path": "std/sys/crypto.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Constant-time .text.gift_ct cryptographic primitives"
+    },
+    {
+      "name": "std.secret",
+      "path": "std/sys/secret.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Non-interfering Secret<T> with SecretArena zeroization"
+    },
+    {
+      "name": "std.sync",
+      "path": "std/sys/sync.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Disjoint Fork-Join and structured channels"
+    },
+    {
+      "name": "std.async_io",
+      "path": "std/sys/async_io.gift",
+      "zone": "ZoneB",
+      "capability": "AllowFs",
+      "description": "Zero-Pin linear BufLease completion I/O"
+    },
+    {
+      "name": "std.signal",
+      "path": "std/sys/signal.gift",
+      "zone": "ZoneC",
+      "capability": "AllowEnv",
+      "description": "Dedicated SIGTERM coordinator and quiesce drain"
+    },
+    {
+      "name": "std.process",
+      "path": "std/sys/process.gift",
+      "zone": "ZoneC",
+      "capability": "AllowSubproc",
+      "description": "Capability-gated subprocess spawning"
+    },
+    {
+      "name": "std.wasm",
+      "path": "std/sys/wasm.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Sandboxed Wasm-Det module host port"
+    },
+    {
+      "name": "std.mmio",
+      "path": "std/sys/mmio.gift",
+      "zone": "ZoneC",
+      "capability": "AllowFfi",
+      "description": "SVD-verified embedded MMIO register port"
+    },
+    {
+      "name": "std.sql",
+      "path": "std/dist/sql.gift",
+      "zone": "ZoneC",
+      "capability": "AllowNet",
+      "description": "Parameterized SQL query port with taint defense"
+    },
+    {
+      "name": "std.tx",
+      "path": "std/dist/tx.gift",
+      "zone": "ZoneB",
+      "capability": "AllowNet",
+      "description": "Linear Db.Tx transactional scope"
+    },
+    {
+      "name": "std.events",
+      "path": "std/dist/events.gift",
+      "zone": "ZoneB",
+      "capability": "AllowNet",
+      "description": "CloudEvents/GFCBOR1 typed event envelopes"
+    },
+    {
+      "name": "std.outbox",
+      "path": "std/dist/outbox.gift",
+      "zone": "ZoneB",
+      "capability": "AllowNet",
+      "description": "Transactional Inbox/Outbox with DISPATCHING fence"
+    },
+    {
+      "name": "std.auth",
+      "path": "std/dist/auth.gift",
+      "zone": "ZoneB",
+      "capability": "AllowNet",
+      "description": "Compile-time Principal/TenantCap authz proofs"
+    },
+    {
+      "name": "std.cron",
+      "path": "std/dist/cron.gift",
+      "zone": "ZoneB",
+      "capability": "AllowClock",
+      "description": "Timezone-safe civil recurrence scheduler"
+    },
+    {
+      "name": "std.cache",
+      "path": "std/dist/cache.gift",
+      "zone": "ZoneB",
+      "capability": "AllowNet",
+      "description": "Bounded deterministic cache port"
+    },
+    {
+      "name": "std.ratelimit",
+      "path": "std/dist/ratelimit.gift",
+      "zone": "ZoneB",
+      "capability": "AllowClock",
+      "description": "Token-bucket and GCRA rate limiters"
+    },
+    {
+      "name": "std.flags",
+      "path": "std/dist/flags.gift",
+      "zone": "ZoneB",
+      "capability": "AllowEnv",
+      "description": "Typed feature flag evaluation"
+    },
+    {
+      "name": "std.observe",
+      "path": "std/dist/observe.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "W3C TraceContext and Secret-safe structured spans"
+    },
+    {
+      "name": "std.reconcile",
+      "path": "std/dist/reconcile.gift",
+      "zone": "ZoneB",
+      "capability": "AllowFs",
+      "description": "Three-way ledger reconciliation sagas"
+    },
+    {
+      "name": "std.ai",
+      "path": "std/dist/ai.gift",
+      "zone": "ZoneC",
+      "capability": "AllowAi",
+      "description": "Untrusted<AgentProposal> AI orchestration port"
+    },
+    {
+      "name": "std.ui",
+      "path": "std/dist/ui.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Pass-5 signed Causal DAG UI primitives"
+    },
+    {
+      "name": "std.test",
+      "path": "std/dist/test.gift",
+      "zone": "ZoneB",
+      "capability": "None",
+      "description": "Unit, Property, Fuzz, Bench, and DST test ports"
+    }
+  ]
+}

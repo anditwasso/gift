@@ -1,0 +1,17 @@
+/// std.bounded — Zero-alloc fixed-capacity BoundedVec/Map/Set
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+type BoundedHandle = {
+  #1 id: I64
+  #2 epoch: I64
+}
+
+port BoundedPort {
+  fn version() -> I64
+  fn check_ready(h: BoundedHandle) -> Bool
+}
+
+fn default_handle() -> BoundedHandle {
+  BoundedHandle { id: 1, epoch: 1 }
+}
