@@ -1,24 +1,16 @@
 #![forbid(unsafe_code)]
-//! George & Appel Iterated Register Coalescing (IRC) Graph-Coloring Register Allocator
-//! for `GPQ-SSA` (`UpqFunctionArena`).
+//! SSA Chordal LexBFS-PEO Exact Coloring + George & Appel Iterated Register
+//! Coalescing (IRC) Register Allocator for `GPQ-SSA` (`UpqFunctionArena`).
 //!
-//! Builds an exact SSA interference graph from sparse backward CFG liveness
-//! (`gift_ir::liveness_layout::compute_liveness_and_last_uses`) together with
-//! move-affinity edges from `Phi`, `Select`/`CtSelect`, and scalar cast
-//! instructions, then runs the full five-phase IRC worklist engine:
-//! 1. **Simplify**: removes low-degree (`deg < K`) non-move-related nodes.
-//! 2. **Coalesce**: conservatively merges non-interfering move-related pairs
-//!    satisfying either the **Briggs** or **George** criterion.
-//! 3. **Freeze**: freezes move edges on a low-degree move-related node when
-//!    neither simplify nor coalesce applies.
-//! 4. **PotentialSpill**: pushes the minimum spill-cost (`use_count / degree`)
-//!    high-degree node onto the select stack.
-//! 5. **Select**: pops nodes in LIFO order and assigns the lowest available
-//!    register from [`ALLOCATABLE_REGS`], or a deterministic
-//!    [`Location::SpillSlot`] when all `K` colors are occupied.
+//! 1. **Exact Chordal Fast-Path (`O(|V| + |E|)`)**: LexBFS Perfect Elimination
+//!    Ordering ([`lex_bfs_peo`]), linear-time chordality certification
+//!    ([`is_perfect_elimination_order`]), and move-biased reverse-PEO coloring
+//!    ([`color_chordal_ssa_peo`]), achieving exact `chi(G)` with zero heuristic
+//!    spilling whenever `chi(G) <= K`.
+//! 2. **George & Appel IRC Fallback**: Simplify / Coalesce (Briggs + George) /
+//!    Freeze / PotentialSpill / Select for non-chordal or `chi(G) > K` graphs.
 //!
-//! Zero external crates; `#![forbid(unsafe_code)]`; strictly deterministic
-//! (`BTreeMap`/`BTreeSet`/`Vec` only).
+//! Zero external crates; `#![forbid(unsafe_code)]`; strictly deterministic.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,20 +26,16 @@ pub struct InterferenceGraph {
     pub nodes: BTreeSet<u32>,
     /// Undirected interference adjacency sets (`u -> {v | u interferes with v}`).
     pub adj: BTreeMap<u32, BTreeSet<u32>>,
-    /// Canonical undirected move-affinity pairs `(min(u, v), max(u, v))` extracted
-    /// from `Phi` copies, `Select`/`CtSelect`, and scalar cast instructions.
+    /// Canonical undirected move-affinity pairs `(min(u, v), max(u, v))`.
     pub move_edges: BTreeSet<(u32, u32)>,
-    /// Static operand use count per SSA node (used for spill-cost `use_count / degree`).
+    /// Static operand use count per SSA node (for spill-cost `use_count / degree`).
     pub use_counts: BTreeMap<u32, u32>,
 }
 
 impl InterferenceGraph {
-    /// Builds an exact [`InterferenceGraph`] for `arena` using
-    /// [`compute_liveness_and_last_uses`].
+    /// Builds an exact [`InterferenceGraph`] for `arena`.
     #[must_use]
-    pub fn build(arena: &UpqFunctionArena) -> Self {
-        build_interference_graph(arena)
-    }
+    pub fn build(arena: &UpqFunctionArena) -> Self { build_interference_graph(arena) }
 
     /// Registers `node` as a vertex in the interference graph.
     pub fn add_node(&mut self, node: u32) {
@@ -58,24 +46,21 @@ impl InterferenceGraph {
 
     /// Adds an undirected interference edge between `u` and `v` (`u != v`).
     pub fn add_interference(&mut self, u: u32, v: u32) {
-        if u == v {
-            return;
+        if u != v {
+            self.add_node(u);
+            self.add_node(v);
+            self.adj.entry(u).or_default().insert(v);
+            self.adj.entry(v).or_default().insert(u);
         }
-        self.add_node(u);
-        self.add_node(v);
-        self.adj.entry(u).or_default().insert(v);
-        self.adj.entry(v).or_default().insert(u);
     }
 
     /// Adds a canonical undirected move-affinity edge `(min(u, v), max(u, v))` (`u != v`).
     pub fn add_move_edge(&mut self, u: u32, v: u32) {
-        if u == v {
-            return;
+        if u != v {
+            self.add_node(u);
+            self.add_node(v);
+            self.move_edges.insert(if u < v { (u, v) } else { (v, u) });
         }
-        self.add_node(u);
-        self.add_node(v);
-        let pair = if u < v { (u, v) } else { (v, u) };
-        self.move_edges.insert(pair);
     }
 
     /// Returns `true` if `u` and `v` interfere in this graph.
@@ -86,25 +71,18 @@ impl InterferenceGraph {
 
     /// Returns the interference degree of `u`.
     #[must_use]
-    pub fn degree(&self, u: u32) -> usize {
-        self.adj.get(&u).map_or(0, BTreeSet::len)
-    }
+    pub fn degree(&self, u: u32) -> usize { self.adj.get(&u).map_or(0, BTreeSet::len) }
 
     /// Returns the total number of SSA value nodes in the graph.
     #[must_use]
-    pub fn node_count(&self) -> usize {
-        self.nodes.len()
-    }
+    pub fn node_count(&self) -> usize { self.nodes.len() }
 
     /// Returns the total number of undirected interference edges in the graph.
     #[must_use]
-    pub fn edge_count(&self) -> usize {
-        let directed: usize = self.adj.values().map(BTreeSet::len).sum();
-        directed / 2
-    }
+    pub fn edge_count(&self) -> usize { self.adj.values().map(BTreeSet::len).sum::<usize>() / 2 }
 }
 
-/// Complete register-allocation plan produced by the George & Appel IRC allocator.
+/// Complete register-allocation plan produced by the chordal PEO / IRC allocator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IrcAllocPlan {
     /// Dense 1:1 per-node assignment (`None` for non-value or dead/erased nodes).
@@ -119,11 +97,11 @@ pub struct IrcAllocPlan {
     pub register_assigned: usize,
     /// Total number of value-producing nodes considered by the allocator.
     pub total_values: usize,
-    /// Number of move-affinity edges coalesced via Briggs/George criteria.
+    /// Number of move-affinity edges coalesced via PEO bias or Briggs/George criteria.
     pub moves_coalesced: usize,
     /// Number of move-affinity edges constrained by interference.
     pub moves_constrained: usize,
-    /// Number of move-affinity edges frozen during IRC.
+    /// Number of move-affinity edges frozen during coloring.
     pub moves_frozen: usize,
     /// Number of high-degree nodes pushed as potential spills before Select coloring.
     pub potential_spills: usize,
@@ -133,15 +111,12 @@ pub struct IrcAllocPlan {
 
 impl IrcAllocPlan {
     /// Returns the integer percentage (`0..=100`) of values assigned to hardware registers.
-    ///
-    /// Returns `100` when `total_values == 0`.
     #[must_use]
     pub fn register_hit_rate_pct(&self) -> u32 {
         if self.total_values == 0 {
             return 100;
         }
-        let scaled = self.register_assigned.saturating_mul(100) / self.total_values;
-        u32::try_from(scaled).unwrap_or(100)
+        u32::try_from(self.register_assigned.saturating_mul(100) / self.total_values).unwrap_or(100)
     }
 }
 
@@ -150,185 +125,379 @@ impl IrcAllocPlan {
 #[must_use]
 pub fn build_interference_graph(arena: &UpqFunctionArena) -> InterferenceGraph {
     let mut graph = InterferenceGraph::default();
-    let num_nodes = arena.nodes.len();
-    if num_nodes == 0 {
+    let n = arena.nodes.len();
+    if n == 0 {
         return graph;
     }
 
-    let mut is_value = vec![false; num_nodes];
+    let mut is_value = vec![false; n];
     for (idx, node) in arena.nodes.iter().enumerate() {
-        if (node.flags & NodeFlags::IS_DEAD_OR_ERASED) != 0 {
-            continue;
-        }
-        if let Some(op) = node.opcode()
+        if (node.flags & NodeFlags::IS_DEAD_OR_ERASED) == 0
+            && let Some(op) = node.opcode()
             && defines_value(op)
-            && let Ok(raw_id) = u32::try_from(idx)
+            && let Ok(id) = u32::try_from(idx)
         {
             is_value[idx] = true;
-            graph.add_node(raw_id);
+            graph.add_node(id);
         }
     }
 
-    // Collect static use counts and move-affinity edges across all live instructions.
+    let is_live_val = |raw: u32| raw != NodeId::NONE.raw() && (raw as usize) < n && is_value[raw as usize];
     for (idx, node) in arena.nodes.iter().enumerate() {
         if (node.flags & NodeFlags::IS_DEAD_OR_ERASED) != 0 {
             continue;
         }
-        let Some(op) = node.opcode() else {
-            continue;
-        };
-        let Ok(node_id) = u32::try_from(idx) else {
-            continue;
-        };
-
+        let (Some(op), Ok(id)) = (node.opcode(), u32::try_from(idx)) else { continue };
         if op == OpCode::Phi {
             visit_phi_operands(arena, node, |src| {
-                if (src as usize) < num_nodes && is_value[src as usize] {
-                    let count = graph.use_counts.entry(src).or_insert(0);
-                    *count = count.saturating_add(1);
-                    if is_value[idx] && src != node_id {
-                        graph.add_move_edge(node_id, src);
+                if is_live_val(src) {
+                    let c = graph.use_counts.entry(src).or_insert(0);
+                    *c = c.saturating_add(1);
+                    if is_value[idx] && src != id {
+                        graph.add_move_edge(id, src);
                     }
                 }
             });
             continue;
         }
-
         visit_non_phi_operands(arena, node, |src| {
-            if (src as usize) < num_nodes && is_value[src as usize] {
-                let count = graph.use_counts.entry(src).or_insert(0);
-                *count = count.saturating_add(1);
+            if is_live_val(src) {
+                let c = graph.use_counts.entry(src).or_insert(0);
+                *c = c.saturating_add(1);
             }
         });
-
         if is_value[idx] {
-            match op {
-                OpCode::Select | OpCode::CtSelect => {
-                    for src in [node.b, node.c] {
-                        if src != NodeId::NONE.raw()
-                            && (src as usize) < num_nodes
-                            && is_value[src as usize]
-                            && src != node_id
-                        {
-                            graph.add_move_edge(node_id, src);
-                        }
-                    }
+            let srcs: &[u32] = match op {
+                OpCode::Select | OpCode::CtSelect => &[node.b, node.c],
+                OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast
+                | OpCode::IntToFloat | OpCode::FloatToInt => &[node.a],
+                _ => &[],
+            };
+            for &src in srcs {
+                if is_live_val(src) && src != id {
+                    graph.add_move_edge(id, src);
                 }
-                OpCode::SExt
-                | OpCode::ZExt
-                | OpCode::Trunc
-                | OpCode::BitCast
-                | OpCode::IntToFloat
-                | OpCode::FloatToInt => {
-                    let src = node.a;
-                    if src != NodeId::NONE.raw()
-                        && (src as usize) < num_nodes
-                        && is_value[src as usize]
-                        && src != node_id
-                    {
-                        graph.add_move_edge(node_id, src);
-                    }
-                }
-                _ => {}
             }
         }
     }
 
     let liveness = compute_liveness_and_last_uses(arena);
-
-    // Add pairwise interference across overlapping block live-in and live-out sets.
     for live_set in liveness.live_in.iter().chain(liveness.live_out.iter()) {
-        add_clique_for_live_set(&mut graph, live_set, &is_value);
+        let vals: Vec<u32> = live_set
+            .iter()
+            .copied()
+            .filter(|&v| (v as usize) < n && is_value[v as usize])
+            .collect();
+        add_clique(&mut graph, &vals);
     }
-
     if arena.block_spans.is_empty() {
-        // Fallback for flat arenas without block spans: backward scan over 0..num_nodes.
-        let empty_live = BTreeSet::new();
-        scan_block_interference(&mut graph, arena, 0, num_nodes, &empty_live, &is_value);
-        return graph;
-    }
-
-    for (b_idx, span) in arena.block_spans.iter().enumerate() {
-        let start = span.node_start as usize;
-        let Some(end) = start.checked_add(span.node_len as usize) else {
-            continue;
-        };
-        if end > num_nodes {
-            continue;
+        scan_block_interference(&mut graph, arena, 0, n, &BTreeSet::new(), &is_value);
+    } else {
+        for (b_idx, span) in arena.block_spans.iter().enumerate() {
+            let start = span.node_start as usize;
+            if let Some(end) = start.checked_add(span.node_len as usize)
+                && end <= n
+            {
+                let live_out = liveness.live_out.get(b_idx).cloned().unwrap_or_default();
+                scan_block_interference(&mut graph, arena, start, end, &live_out, &is_value);
+            }
         }
-        let live_out = liveness
-            .live_out
-            .get(b_idx)
-            .cloned()
-            .unwrap_or_default();
-        scan_block_interference(&mut graph, arena, start, end, &live_out, &is_value);
     }
-
     graph
 }
 
-/// Runs the George & Appel Iterated Register Coalescing (IRC) graph-coloring
-/// allocator over `arena` targeting `k_regs` physical registers from
-/// [`ALLOCATABLE_REGS`].
+// ============================================================================
+// O(|V| + |E|) LexBFS-PEO Chordal Exact Coloring Fast-Path
+// ============================================================================
+
+struct DenseGraph {
+    verts: Vec<u32>,
+    adj: Vec<Vec<usize>>,
+}
+
+struct PClass {
+    start: usize,
+    end: usize,
+    prev: Option<usize>,
+    next: Option<usize>,
+    epoch: usize,
+    child: usize,
+}
+
+fn unlink_class(classes: &mut [PClass], head: &mut Option<usize>, idx: usize) {
+    let (prev, next) = (classes[idx].prev, classes[idx].next);
+    if let Some(p) = prev { classes[p].next = next; } else { *head = next; }
+    if let Some(n) = next { classes[n].prev = prev; }
+}
+
+impl DenseGraph {
+    fn from_graph(graph: &InterferenceGraph) -> Self {
+        let verts: Vec<u32> = graph.nodes.iter().copied().collect();
+        let mut adj = vec![Vec::new(); verts.len()];
+        for (i, &u) in verts.iter().enumerate() {
+            for &v in graph.adj.get(&u).into_iter().flatten() {
+                if v != u && let Ok(j) = verts.binary_search(&v) {
+                    adj[i].push(j);
+                }
+            }
+        }
+        Self { verts, adj }
+    }
+
+    /// Rose-Tarjan-Lueker `O(|V| + |E|)` partition-refinement LexBFS, reversed to a candidate PEO.
+    fn lex_bfs_peo_idx(&self) -> Vec<usize> {
+        let n = self.verts.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let mut order: Vec<usize> = (0..n).collect();
+        let mut pos: Vec<usize> = (0..n).collect();
+        let (mut class_of, mut visited) = (vec![0usize; n], vec![false; n]);
+        let mut classes = Vec::with_capacity(n.saturating_mul(2));
+        classes.push(PClass { start: 0, end: n, prev: None, next: None, epoch: 0, child: 0 });
+        let (mut head, mut lex, mut touched) = (Some(0usize), Vec::with_capacity(n), Vec::new());
+
+        for step in 1..=n {
+            let Some(h) = head else { break };
+            let v = order[classes[h].start];
+            classes[h].start += 1;
+            if classes[h].start == classes[h].end {
+                unlink_class(&mut classes, &mut head, h);
+            }
+            visited[v] = true;
+            lex.push(v);
+
+            for &u in &self.adj[v] {
+                if visited[u] { continue; }
+                let c = class_of[u];
+                if classes[c].epoch != step {
+                    let (child, c_prev, c_start) = (classes.len(), classes[c].prev, classes[c].start);
+                    classes.push(PClass { start: c_start, end: c_start, prev: c_prev, next: Some(c), epoch: 0, child: 0 });
+                    if let Some(p) = c_prev { classes[p].next = Some(child); } else { head = Some(child); }
+                    classes[c].prev = Some(child);
+                    classes[c].epoch = step;
+                    classes[c].child = child;
+                    touched.push(c);
+                }
+                let (child, p, front) = (classes[c].child, pos[u], classes[c].start);
+                let w = order[front];
+                order.swap(p, front);
+                pos[u] = front;
+                pos[w] = p;
+                classes[child].end += 1;
+                classes[c].start += 1;
+                class_of[u] = child;
+            }
+            for c in touched.drain(..) {
+                if classes[c].start == classes[c].end {
+                    unlink_class(&mut classes, &mut head, c);
+                }
+            }
+        }
+        lex.reverse();
+        lex
+    }
+
+    /// `O(|V| + |E|)` Rose-Tarjan-Lueker PEO certification via earliest-later-neighbor checks.
+    fn is_peo_idx(&self, peo: &[usize]) -> bool {
+        let n = self.verts.len();
+        if peo.len() != n {
+            return false;
+        }
+        let mut rank = vec![usize::MAX; n];
+        for (pos, &v) in peo.iter().enumerate() {
+            if v >= n || rank[v] != usize::MAX { return false; }
+            rank[v] = pos;
+        }
+        let mut deferred = vec![Vec::new(); n];
+        for (i, &v) in peo.iter().enumerate() {
+            if let Some(m) = self.adj[v].iter().map(|&w| rank[w]).filter(|&rw| rw > i).min() {
+                for &w in &self.adj[v] {
+                    if rank[w] > i && rank[w] != m {
+                        deferred[m].push(w);
+                    }
+                }
+            }
+        }
+        let mut stamp = vec![0usize; n];
+        for (m, &v) in peo.iter().enumerate() {
+            if deferred[m].is_empty() { continue; }
+            let mark = m + 1;
+            for &w in &self.adj[v] { stamp[w] = mark; }
+            if deferred[m].iter().any(|&req| stamp[req] != mark) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Computes a deterministic candidate Perfect Elimination Ordering (PEO) of
+/// `graph` in `O(|V| + |E|)` time using partition-refinement Lexicographic BFS.
+#[must_use]
+pub fn lex_bfs_peo(graph: &InterferenceGraph) -> Vec<u32> {
+    let dense = DenseGraph::from_graph(graph);
+    dense.lex_bfs_peo_idx().into_iter().map(|i| dense.verts[i]).collect()
+}
+
+/// Verifies in `O(|V| + |E|)` time whether `peo` is a valid Perfect Elimination
+/// Ordering of `graph` (every vertex's later neighbors form a clique).
+#[must_use]
+pub fn is_perfect_elimination_order(graph: &InterferenceGraph, peo: &[u32]) -> bool {
+    if peo.len() != graph.nodes.len() {
+        return false;
+    }
+    let dense = DenseGraph::from_graph(graph);
+    let mut peo_idx = Vec::with_capacity(peo.len());
+    for &node in peo {
+        let Ok(idx) = dense.verts.binary_search(&node) else { return false };
+        peo_idx.push(idx);
+    }
+    dense.is_peo_idx(&peo_idx)
+}
+
+/// Exact linear-time `O(|V| + |E|)` chordal SSA graph coloring via LexBFS-PEO
+/// with move-affinity color biasing.
+///
+/// Returns `Some(plan)` with zero spills and exact chromatic number `chi(G)`
+/// when `graph` is chordal and `chi(G) <= effective_k`; returns `None` for
+/// non-chordal or spill-requiring (`chi(G) > effective_k`) graphs.
+#[must_use]
+pub fn color_chordal_ssa_peo(
+    graph: &InterferenceGraph,
+    arena_node_count: usize,
+    k_regs: usize,
+) -> Option<IrcAllocPlan> {
+    let effective_k = k_regs.min(ALLOCATABLE_REGS.len());
+    if graph.nodes.is_empty() {
+        return Some(finalize_plan(vec![None; arena_node_count], effective_k, PlanStats::default()));
+    }
+    let dense = DenseGraph::from_graph(graph);
+    let peo_idx = dense.lex_bfs_peo_idx();
+    if !dense.is_peo_idx(&peo_idx) {
+        return None;
+    }
+
+    let n = dense.verts.len();
+    let (mut move_adj, mut active_moves, mut moves_constrained) = (vec![Vec::new(); n], Vec::new(), 0usize);
+    for &(u, v) in &graph.move_edges {
+        if u != v && let (Ok(iu), Ok(iv)) = (dense.verts.binary_search(&u), dense.verts.binary_search(&v)) {
+            if graph.interferes(u, v) {
+                moves_constrained += 1;
+            } else {
+                move_adj[iu].push(iv);
+                move_adj[iv].push(iu);
+                active_moves.push((iu, iv));
+            }
+        }
+    }
+
+    let mut color_of: Vec<Option<usize>> = vec![None; n];
+    for &v in peo_idx.iter().rev() {
+        let mut used = [false; ALLOCATABLE_REGS.len()];
+        for &w in &dense.adj[v] {
+            if let Some(c) = color_of[w] { used[c] = true; }
+        }
+        let biased = move_adj[v].iter().filter_map(|&w| color_of[w]).find(|&c| c < effective_k && !used[c]);
+        color_of[v] = Some(biased.or_else(|| used[..effective_k].iter().position(|&u| !u))?);
+    }
+
+    let moves_coalesced = active_moves.iter().filter(|&&(u, v)| color_of[u] == color_of[v]).count();
+    let moves_frozen = active_moves.len() - moves_coalesced;
+    let palette = &ALLOCATABLE_REGS[..effective_k];
+    let mut locations = vec![None; arena_node_count];
+    for (i, &node_id) in dense.verts.iter().enumerate() {
+        if let (Some(c), Some(slot)) = (color_of[i], locations.get_mut(node_id as usize)) {
+            *slot = Some(Location::Reg(palette[c]));
+        }
+    }
+    Some(finalize_plan(
+        locations,
+        effective_k,
+        PlanStats { total_values: n, moves_coalesced, moves_constrained, moves_frozen, ..PlanStats::default() },
+    ))
+}
+
+/// Allocates physical registers from [`ALLOCATABLE_REGS`] for `arena` targeting
+/// `k_regs` registers: runs exact `O(|V| + |E|)` LexBFS-PEO chordal coloring
+/// when `graph` is chordal and `chi(G) <= K`, falling back to George-Appel IRC.
 #[must_use]
 pub fn allocate_registers_irc(arena: &UpqFunctionArena, k_regs: usize) -> IrcAllocPlan {
     let graph = build_interference_graph(arena);
     let effective_k = k_regs.min(ALLOCATABLE_REGS.len());
+    if let Some(plan) = color_chordal_ssa_peo(&graph, arena.nodes.len(), effective_k) {
+        return plan;
+    }
     let mut state = IrcState::new(&graph, effective_k);
     state.run();
     state.build_plan(arena.nodes.len(), effective_k)
 }
 
-/// Independently verifies that `plan` is a sound coloring of `graph`:
-/// every value node in `graph` has an assigned location, every hardware register
-/// lies within `ALLOCATABLE_REGS[..k]`, and no two interfering nodes share the
-/// same [`Location::Reg`].
+/// Independently verifies that `plan` is a sound coloring of `graph`.
 #[must_use]
 pub fn verify_irc_coloring(graph: &InterferenceGraph, plan: &IrcAllocPlan) -> bool {
-    let effective_k = plan.k_regs.min(ALLOCATABLE_REGS.len());
-    let allowed_regs = &ALLOCATABLE_REGS[..effective_k];
-
+    let allowed = &ALLOCATABLE_REGS[..plan.k_regs.min(ALLOCATABLE_REGS.len())];
     for &u in &graph.nodes {
-        let Some(Some(loc_u)) = plan.locations.get(u as usize) else {
-            return false;
-        };
-        if let Location::Reg(reg_u) = *loc_u
-            && !allowed_regs.contains(&reg_u)
-        {
+        let Some(Some(loc_u)) = plan.locations.get(u as usize) else { return false };
+        if let Location::Reg(reg_u) = *loc_u && !allowed.contains(&reg_u) {
             return false;
         }
     }
-
     for (&u, nbrs) in &graph.adj {
-        let Some(Some(Location::Reg(reg_u))) = plan.locations.get(u as usize) else {
-            continue;
-        };
-        for &v in nbrs {
-            if u == v {
-                continue;
-            }
-            if let Some(Some(Location::Reg(reg_v))) = plan.locations.get(v as usize)
-                && reg_u == reg_v
-            {
-                return false;
-            }
+        let Some(Some(Location::Reg(reg_u))) = plan.locations.get(u as usize) else { continue };
+        if nbrs.iter().any(|&v| {
+            u != v && matches!(plan.locations.get(v as usize), Some(Some(Location::Reg(r))) if *r == *reg_u)
+        }) {
+            return false;
         }
     }
-
     true
 }
 
+#[derive(Default)]
+struct PlanStats {
+    spill_slots: u32,
+    total_values: usize,
+    moves_coalesced: usize,
+    moves_constrained: usize,
+    moves_frozen: usize,
+    potential_spills: usize,
+    actual_spills: usize,
+}
+
+fn finalize_plan(locations: Vec<Option<Location>>, k_regs: usize, s: PlanStats) -> IrcAllocPlan {
+    let register_assigned = locations.iter().filter(|l| matches!(l, Some(Location::Reg(_)))).count();
+    let used_callee_saved = CALLEE_SAVED_REGS
+        .iter()
+        .copied()
+        .filter(|&reg| locations.contains(&Some(Location::Reg(reg))))
+        .collect();
+    IrcAllocPlan {
+        locations,
+        k_regs,
+        spill_slots: s.spill_slots,
+        used_callee_saved,
+        register_assigned,
+        total_values: s.total_values,
+        moves_coalesced: s.moves_coalesced,
+        moves_constrained: s.moves_constrained,
+        moves_frozen: s.moves_frozen,
+        potential_spills: s.potential_spills,
+        actual_spills: s.actual_spills,
+    }
+}
+
 // ============================================================================
-// IRC Worklist Engine State Machine
+// George & Appel IRC Worklist Engine State Machine (Fallback)
 // ============================================================================
 
+#[derive(Default)]
 struct IrcState {
     k: usize,
     all_nodes: BTreeSet<u32>,
     adj_list: BTreeMap<u32, BTreeSet<u32>>,
     degree: BTreeMap<u32, usize>,
     use_counts: BTreeMap<u32, u32>,
-
     simplify_worklist: BTreeSet<u32>,
     freeze_worklist: BTreeSet<u32>,
     spill_worklist: BTreeSet<u32>,
@@ -336,7 +505,6 @@ struct IrcState {
     select_stack: Vec<u32>,
     in_select_stack: BTreeSet<u32>,
     alias: BTreeMap<u32, u32>,
-
     moves: Vec<(u32, u32)>,
     move_list: BTreeMap<u32, BTreeSet<usize>>,
     worklist_moves: BTreeSet<usize>,
@@ -344,83 +512,47 @@ struct IrcState {
     coalesced_moves: BTreeSet<usize>,
     constrained_moves: BTreeSet<usize>,
     frozen_moves: BTreeSet<usize>,
-
     potential_spills: usize,
 }
 
 impl IrcState {
     fn new(graph: &InterferenceGraph, k: usize) -> Self {
-        let mut adj_list = BTreeMap::new();
-        let mut degree = BTreeMap::new();
-        let mut use_counts = BTreeMap::new();
-        let mut move_list: BTreeMap<u32, BTreeSet<usize>> = BTreeMap::new();
-
-        for &n in &graph.nodes {
-            let nbrs = graph.adj.get(&n).cloned().unwrap_or_default();
-            degree.insert(n, nbrs.len());
-            adj_list.insert(n, nbrs);
-            use_counts.insert(n, graph.use_counts.get(&n).copied().unwrap_or(0));
-            move_list.insert(n, BTreeSet::new());
-        }
-
-        let mut moves = Vec::new();
-        let mut worklist_moves = BTreeSet::new();
-        let mut constrained_moves = BTreeSet::new();
-
-        for &(u, v) in &graph.move_edges {
-            if !graph.nodes.contains(&u) || !graph.nodes.contains(&v) || u == v {
-                continue;
-            }
-            let m_idx = moves.len();
-            moves.push((u, v));
-            if graph.interferes(u, v) {
-                constrained_moves.insert(m_idx);
-            } else {
-                move_list.entry(u).or_default().insert(m_idx);
-                move_list.entry(v).or_default().insert(m_idx);
-                worklist_moves.insert(m_idx);
-            }
-        }
-
-        let mut state = Self {
+        let mut s = Self {
             k,
             all_nodes: graph.nodes.clone(),
-            adj_list,
-            degree,
-            use_counts,
-            simplify_worklist: BTreeSet::new(),
-            freeze_worklist: BTreeSet::new(),
-            spill_worklist: BTreeSet::new(),
-            coalesced_nodes: BTreeSet::new(),
             select_stack: Vec::with_capacity(graph.nodes.len()),
-            in_select_stack: BTreeSet::new(),
-            alias: BTreeMap::new(),
-            moves,
-            move_list,
-            worklist_moves,
-            active_moves: BTreeSet::new(),
-            coalesced_moves: BTreeSet::new(),
-            constrained_moves,
-            frozen_moves: BTreeSet::new(),
-            potential_spills: 0,
+            ..Self::default()
         };
-
-        state.make_worklist();
-        state
-    }
-
-    fn make_worklist(&mut self) {
-        let nodes: Vec<u32> = self.all_nodes.iter().copied().collect();
-        for n in nodes {
-            let deg = self.degree.get(&n).copied().unwrap_or(0);
-            if deg >= self.k {
-                self.spill_worklist.insert(n);
-            } else if self.move_related(n) {
-                self.freeze_worklist.insert(n);
+        for &n in &graph.nodes {
+            let nbrs = graph.adj.get(&n).cloned().unwrap_or_default();
+            s.degree.insert(n, nbrs.len());
+            s.adj_list.insert(n, nbrs);
+            s.use_counts.insert(n, graph.use_counts.get(&n).copied().unwrap_or(0));
+        }
+        for &(u, v) in &graph.move_edges {
+            if !graph.nodes.contains(&u) || !graph.nodes.contains(&v) || u == v { continue; }
+            let m_idx = s.moves.len();
+            s.moves.push((u, v));
+            if graph.interferes(u, v) {
+                s.constrained_moves.insert(m_idx);
             } else {
-                self.simplify_worklist.insert(n);
+                s.move_list.entry(u).or_default().insert(m_idx);
+                s.move_list.entry(v).or_default().insert(m_idx);
+                s.worklist_moves.insert(m_idx);
             }
         }
+        for n in s.all_nodes.iter().copied().collect::<Vec<_>>() {
+            if s.deg(n) >= s.k { s.spill_worklist.insert(n); }
+            else if s.move_related(n) { s.freeze_worklist.insert(n); }
+            else { s.simplify_worklist.insert(n); }
+        }
+        s
+    }
+
+    fn deg(&self, n: u32) -> usize { self.degree.get(&n).copied().unwrap_or(0) }
+
+    fn has_edge(&self, u: u32, v: u32) -> bool {
+        self.adj_list.get(&u).is_some_and(|nbrs| nbrs.contains(&v))
     }
 
     fn run(&mut self) {
@@ -429,66 +561,51 @@ impl IrcState {
             || !self.freeze_worklist.is_empty()
             || !self.spill_worklist.is_empty()
         {
-            if !self.simplify_worklist.is_empty() {
-                self.simplify();
+            if let Some(n) = self.simplify_worklist.pop_first() {
+                self.select_stack.push(n);
+                self.in_select_stack.insert(n);
+                for m in self.adjacent(n) { self.decrement_degree(m); }
             } else if !self.worklist_moves.is_empty() {
                 self.coalesce();
-            } else if !self.freeze_worklist.is_empty() {
-                self.freeze();
-            } else if !self.spill_worklist.is_empty() {
+            } else if let Some(u) = self.freeze_worklist.pop_first() {
+                self.simplify_worklist.insert(u);
+                self.freeze_moves(u);
+            } else {
                 self.select_spill();
             }
         }
     }
 
     fn adjacent(&self, n: u32) -> Vec<u32> {
-        let Some(nbrs) = self.adj_list.get(&n) else {
-            return Vec::new();
-        };
-        nbrs.iter()
-            .copied()
+        self.adj_list.get(&n).into_iter().flatten().copied()
             .filter(|t| !self.in_select_stack.contains(t) && !self.coalesced_nodes.contains(t))
             .collect()
     }
 
     fn node_moves(&self, n: u32) -> Vec<usize> {
-        let Some(ms) = self.move_list.get(&n) else {
-            return Vec::new();
-        };
-        ms.iter()
-            .copied()
+        self.move_list.get(&n).into_iter().flatten().copied()
             .filter(|m| self.active_moves.contains(m) || self.worklist_moves.contains(m))
             .collect()
     }
 
     fn move_related(&self, n: u32) -> bool {
-        let Some(ms) = self.move_list.get(&n) else {
-            return false;
-        };
-        ms.iter()
-            .any(|m| self.active_moves.contains(m) || self.worklist_moves.contains(m))
+        self.move_list.get(&n).is_some_and(|ms| {
+            ms.iter().any(|m| self.active_moves.contains(m) || self.worklist_moves.contains(m))
+        })
     }
 
     fn get_alias(&self, mut n: u32) -> u32 {
         while self.coalesced_nodes.contains(&n) {
-            if let Some(&parent) = self.alias.get(&n) {
-                if parent == n {
-                    break;
-                }
-                n = parent;
-            } else {
-                break;
+            match self.alias.get(&n) {
+                Some(&p) if p != n => n = p,
+                _ => break,
             }
         }
         n
     }
 
     fn add_edge(&mut self, u: u32, v: u32) {
-        if u == v {
-            return;
-        }
-        let inserted = self.adj_list.entry(u).or_default().insert(v);
-        if inserted {
+        if u != v && self.adj_list.entry(u).or_default().insert(v) {
             self.adj_list.entry(v).or_default().insert(u);
             *self.degree.entry(u).or_insert(0) += 1;
             *self.degree.entry(v).or_insert(0) += 1;
@@ -498,105 +615,56 @@ impl IrcState {
     fn enable_moves(&mut self, nodes: &[u32]) {
         for &n in nodes {
             for m in self.node_moves(n) {
-                if self.active_moves.remove(&m) {
-                    self.worklist_moves.insert(m);
-                }
+                if self.active_moves.remove(&m) { self.worklist_moves.insert(m); }
             }
         }
     }
 
     fn decrement_degree(&mut self, m: u32) {
-        let d = self.degree.get(&m).copied().unwrap_or(0);
+        let d = self.deg(m);
         self.degree.insert(m, d.saturating_sub(1));
         if d == self.k {
             let mut to_enable = self.adjacent(m);
             to_enable.push(m);
             self.enable_moves(&to_enable);
             self.spill_worklist.remove(&m);
-            if self.move_related(m) {
-                self.freeze_worklist.insert(m);
-            } else {
-                self.simplify_worklist.insert(m);
-            }
-        }
-    }
-
-    fn simplify(&mut self) {
-        let Some(n) = self.simplify_worklist.pop_first() else {
-            return;
-        };
-        self.select_stack.push(n);
-        self.in_select_stack.insert(n);
-        let nbrs = self.adjacent(n);
-        for m in nbrs {
-            self.decrement_degree(m);
+            if self.move_related(m) { self.freeze_worklist.insert(m); }
+            else { self.simplify_worklist.insert(m); }
         }
     }
 
     fn add_worklist(&mut self, u: u32) {
-        let deg = self.degree.get(&u).copied().unwrap_or(0);
-        if !self.move_related(u) && deg < self.k {
+        if !self.move_related(u) && self.deg(u) < self.k {
             self.freeze_worklist.remove(&u);
             self.simplify_worklist.insert(u);
         }
     }
 
-    /// Briggs conservative coalescing criterion: the number of distinct active
-    /// neighbors in `adjacent(u) U adjacent(v)` with `degree >= K` is strictly `< K`.
-    fn briggs_ok(&self, u: u32, v: u32) -> bool {
-        let mut combined = BTreeSet::new();
-        for t in self.adjacent(u) {
-            combined.insert(t);
+    /// Briggs or symmetric George conservative coalescing criterion.
+    fn can_coalesce(&self, u: u32, v: u32) -> bool {
+        let (adj_u, adj_v) = (self.adjacent(u), self.adjacent(v));
+        let george = |a: u32, nbrs: &[u32]| nbrs.iter().all(|&t| self.deg(t) < self.k || self.has_edge(a, t));
+        if george(u, &adj_v) || george(v, &adj_u) {
+            return true;
         }
-        for t in self.adjacent(v) {
-            combined.insert(t);
-        }
-        let mut high_deg_count = 0usize;
-        for t in combined {
-            if self.degree.get(&t).copied().unwrap_or(0) >= self.k {
-                high_deg_count += 1;
-            }
-        }
-        high_deg_count < self.k
-    }
-
-    /// George conservative coalescing criterion: every active neighbor `t` of `v`
-    /// either already interferes with `u` or has insignificant degree (`deg(t) < K`).
-    fn george_ok(&self, u: u32, v: u32) -> bool {
-        let u_nbrs = self.adj_list.get(&u);
-        for t in self.adjacent(v) {
-            let deg_t = self.degree.get(&t).copied().unwrap_or(0);
-            let already_interferes = u_nbrs.is_some_and(|nbrs| nbrs.contains(&t));
-            if deg_t >= self.k && !already_interferes {
-                return false;
-            }
-        }
-        true
+        let combined: BTreeSet<u32> = adj_u.into_iter().chain(adj_v).collect();
+        combined.into_iter().filter(|&t| self.deg(t) >= self.k).count() < self.k
     }
 
     fn coalesce(&mut self) {
-        let Some(m) = self.worklist_moves.pop_first() else {
-            return;
-        };
-        let (raw_x, raw_y) = self.moves[m];
-        let x = self.get_alias(raw_x);
-        let y = self.get_alias(raw_y);
+        let Some(m) = self.worklist_moves.pop_first() else { return };
+        let (rx, ry) = self.moves[m];
+        let (x, y) = (self.get_alias(rx), self.get_alias(ry));
         let (u, v) = if x <= y { (x, y) } else { (y, x) };
 
         if u == v {
             self.coalesced_moves.insert(m);
             self.add_worklist(u);
-        } else if self
-            .adj_list
-            .get(&u)
-            .is_some_and(|nbrs| nbrs.contains(&v))
-        {
+        } else if self.has_edge(u, v) {
             self.constrained_moves.insert(m);
             self.add_worklist(u);
             self.add_worklist(v);
-        } else if self.k > 0
-            && (self.briggs_ok(u, v) || self.george_ok(u, v) || self.george_ok(v, u))
-        {
+        } else if self.k > 0 && self.can_coalesce(u, v) {
             self.coalesced_moves.insert(m);
             self.combine(u, v);
             self.add_worklist(u);
@@ -606,114 +674,68 @@ impl IrcState {
     }
 
     fn combine(&mut self, u: u32, v: u32) {
-        if !self.freeze_worklist.remove(&v) {
-            self.spill_worklist.remove(&v);
-        }
+        if !self.freeze_worklist.remove(&v) { self.spill_worklist.remove(&v); }
         self.coalesced_nodes.insert(v);
         self.alias.insert(v, u);
-
-        let v_uses = self.use_counts.get(&v).copied().unwrap_or(0);
-        let u_uses = self.use_counts.get(&u).copied().unwrap_or(0);
-        self.use_counts.insert(u, u_uses.saturating_add(v_uses));
-
-        let v_moves: Vec<usize> = self
-            .move_list
-            .get(&v)
-            .map(|s| s.iter().copied().collect())
-            .unwrap_or_default();
+        let sum = self.use_counts.get(&u).copied().unwrap_or(0)
+            .saturating_add(self.use_counts.get(&v).copied().unwrap_or(0));
+        self.use_counts.insert(u, sum);
+        let v_moves: Vec<usize> = self.move_list.get(&v).into_iter().flatten().copied().collect();
         self.move_list.entry(u).or_default().extend(v_moves);
         self.enable_moves(&[v]);
-
-        let v_adj = self.adjacent(v);
-        for t in v_adj {
+        for t in self.adjacent(v) {
             self.add_edge(t, u);
             self.decrement_degree(t);
         }
-
-        let deg_u = self.degree.get(&u).copied().unwrap_or(0);
-        if deg_u >= self.k && self.freeze_worklist.remove(&u) {
+        if self.deg(u) >= self.k && self.freeze_worklist.remove(&u) {
             self.spill_worklist.insert(u);
         }
-    }
-
-    fn freeze(&mut self) {
-        let Some(u) = self.freeze_worklist.pop_first() else {
-            return;
-        };
-        self.simplify_worklist.insert(u);
-        self.freeze_moves(u);
     }
 
     fn freeze_moves(&mut self, u: u32) {
         let u_alias = self.get_alias(u);
         for m in self.node_moves(u) {
-            let (raw_x, raw_y) = self.moves[m];
-            let x = self.get_alias(raw_x);
-            let y = self.get_alias(raw_y);
+            let (rx, ry) = self.moves[m];
+            let (x, y) = (self.get_alias(rx), self.get_alias(ry));
             let v = if y == u_alias { x } else { y };
-
             self.active_moves.remove(&m);
             self.worklist_moves.remove(&m);
             self.frozen_moves.insert(m);
-
-            let deg_v = self.degree.get(&v).copied().unwrap_or(0);
-            if !self.move_related(v) && deg_v < self.k && self.freeze_worklist.remove(&v) {
+            if !self.move_related(v) && self.deg(v) < self.k && self.freeze_worklist.remove(&v) {
                 self.simplify_worklist.insert(v);
             }
         }
     }
 
     fn select_spill(&mut self) {
-        // Choose high-degree node minimizing `use_count / degree` via exact
-        // integer cross-multiplication, breaking ties by lowest node ID.
-        let mut best: Option<(u32, u128, u128)> = None;
-        for &n in &self.spill_worklist {
-            let uses = u128::from(self.use_counts.get(&n).copied().unwrap_or(0));
-            let deg = u128::try_from(self.degree.get(&n).copied().unwrap_or(0).max(1))
-                .unwrap_or(1);
-            let replace = match best {
-                None => true,
-                Some((best_n, best_uses, best_deg)) => {
-                    let lhs = uses.saturating_mul(best_deg);
-                    let rhs = best_uses.saturating_mul(deg);
-                    lhs < rhs || (lhs == rhs && n < best_n)
-                }
-            };
-            if replace {
-                best = Some((n, uses, deg));
-            }
+        let victim = self.spill_worklist.iter().copied().min_by(|&a, &b| {
+            let ua = u128::from(self.use_counts.get(&a).copied().unwrap_or(0));
+            let da = u128::try_from(self.deg(a).max(1)).unwrap_or(1);
+            let ub = u128::from(self.use_counts.get(&b).copied().unwrap_or(0));
+            let db = u128::try_from(self.deg(b).max(1)).unwrap_or(1);
+            ua.saturating_mul(db).cmp(&ub.saturating_mul(da)).then_with(|| a.cmp(&b))
+        });
+        if let Some(victim) = victim {
+            self.spill_worklist.remove(&victim);
+            self.simplify_worklist.insert(victim);
+            self.freeze_moves(victim);
+            self.potential_spills += 1;
         }
-
-        let Some((victim, _, _)) = best else {
-            return;
-        };
-        self.spill_worklist.remove(&victim);
-        self.simplify_worklist.insert(victim);
-        self.freeze_moves(victim);
-        self.potential_spills += 1;
     }
 
     fn build_plan(mut self, arena_node_count: usize, k_regs: usize) -> IrcAllocPlan {
-        let mut locations: Vec<Option<Location>> = vec![None; arena_node_count];
-        let mut colors: BTreeMap<u32, Location> = BTreeMap::new();
-        let mut next_spill_slot: u32 = 0;
-        let mut actual_spills: usize = 0;
+        let (mut colors, mut next_spill_slot, mut actual_spills) = (BTreeMap::new(), 0u32, 0usize);
         let palette = &ALLOCATABLE_REGS[..self.k];
-
         while let Some(n) = self.select_stack.pop() {
-            let mut used_regs = [false; ALLOCATABLE_REGS.len()];
-            if let Some(nbrs) = self.adj_list.get(&n) {
-                for &w in nbrs {
-                    let rep = self.get_alias(w);
-                    if let Some(Location::Reg(r)) = colors.get(&rep)
-                        && let Some(pos) = palette.iter().position(|&cand| cand == *r)
-                    {
-                        used_regs[pos] = true;
-                    }
+            let mut used = [false; ALLOCATABLE_REGS.len()];
+            for &w in self.adj_list.get(&n).into_iter().flatten() {
+                if let Some(Location::Reg(r)) = colors.get(&self.get_alias(w))
+                    && let Some(pos) = palette.iter().position(|&cand| cand == *r)
+                {
+                    used[pos] = true;
                 }
             }
-
-            if let Some(pos) = used_regs[..self.k].iter().position(|&used| !used) {
+            if let Some(pos) = used[..self.k].iter().position(|&u| !u) {
                 colors.insert(n, Location::Reg(palette[pos]));
             } else {
                 colors.insert(n, Location::SpillSlot(next_spill_slot));
@@ -721,46 +743,26 @@ impl IrcState {
                 actual_spills += 1;
             }
         }
-
-        // Propagate representative color (or spill slot) to all coalesced nodes.
         for &n in &self.coalesced_nodes {
-            let rep = self.get_alias(n);
-            if let Some(&loc) = colors.get(&rep) {
-                colors.insert(n, loc);
-            }
+            if let Some(&loc) = colors.get(&self.get_alias(n)) { colors.insert(n, loc); }
         }
-
+        let mut locations = vec![None; arena_node_count];
         for (&n, &loc) in &colors {
-            if let Some(slot) = locations.get_mut(n as usize) {
-                *slot = Some(loc);
-            }
+            if let Some(slot) = locations.get_mut(n as usize) { *slot = Some(loc); }
         }
-
-        let register_assigned = locations
-            .iter()
-            .filter(|loc| matches!(loc, Some(Location::Reg(_))))
-            .count();
-
-        let mut used_callee_saved = Vec::with_capacity(CALLEE_SAVED_REGS.len());
-        for &reg in &CALLEE_SAVED_REGS {
-            if locations.contains(&Some(Location::Reg(reg))) {
-                used_callee_saved.push(reg);
-            }
-        }
-
-        IrcAllocPlan {
+        finalize_plan(
             locations,
             k_regs,
-            spill_slots: next_spill_slot,
-            used_callee_saved,
-            register_assigned,
-            total_values: self.all_nodes.len(),
-            moves_coalesced: self.coalesced_moves.len(),
-            moves_constrained: self.constrained_moves.len(),
-            moves_frozen: self.frozen_moves.len(),
-            potential_spills: self.potential_spills,
-            actual_spills,
-        }
+            PlanStats {
+                spill_slots: next_spill_slot,
+                total_values: self.all_nodes.len(),
+                moves_coalesced: self.coalesced_moves.len(),
+                moves_constrained: self.constrained_moves.len(),
+                moves_frozen: self.frozen_moves.len(),
+                potential_spills: self.potential_spills,
+                actual_spills,
+            },
+        )
     }
 }
 
@@ -768,16 +770,7 @@ impl IrcState {
 // Block Interference Scanning & Operand Extraction Helpers
 // ============================================================================
 
-fn add_clique_for_live_set(
-    graph: &mut InterferenceGraph,
-    live_set: &BTreeSet<u32>,
-    is_value: &[bool],
-) {
-    let vals: Vec<u32> = live_set
-        .iter()
-        .copied()
-        .filter(|&v| (v as usize) < is_value.len() && is_value[v as usize])
-        .collect();
+fn add_clique(graph: &mut InterferenceGraph, vals: &[u32]) {
     for (i, &u) in vals.iter().enumerate() {
         for &v in &vals[(i + 1)..] {
             graph.add_interference(u, v);
@@ -798,280 +791,118 @@ fn scan_block_interference(
         .copied()
         .filter(|&v| (v as usize) < is_value.len() && is_value[v as usize])
         .collect();
-
-    let mut phi_defs: Vec<u32> = Vec::new();
-
+    let mut phi_defs = Vec::new();
     for idx in (start..end).rev() {
         let node = &arena.nodes[idx];
-        if (node.flags & NodeFlags::IS_DEAD_OR_ERASED) != 0 {
-            continue;
-        }
-        let Some(op) = node.opcode() else {
-            continue;
-        };
-        let Ok(node_id) = u32::try_from(idx) else {
-            continue;
-        };
-
+        if (node.flags & NodeFlags::IS_DEAD_OR_ERASED) != 0 { continue; }
+        let (Some(op), Ok(id)) = (node.opcode(), u32::try_from(idx)) else { continue };
         if op == OpCode::Phi {
-            if is_value[idx] {
-                phi_defs.push(node_id);
-            }
+            if is_value[idx] { phi_defs.push(id); }
             continue;
         }
-
         if is_value[idx] {
-            for &live_val in &live_now {
-                if live_val != node_id {
-                    graph.add_interference(node_id, live_val);
-                }
-            }
-            live_now.remove(&node_id);
+            for &live_val in &live_now { graph.add_interference(id, live_val); }
+            live_now.remove(&id);
         }
-
         visit_non_phi_operands(arena, node, |src| {
-            if (src as usize) < is_value.len() && is_value[src as usize] {
-                live_now.insert(src);
-            }
+            if (src as usize) < is_value.len() && is_value[src as usize] { live_now.insert(src); }
         });
     }
-
-    // All Phi definitions at a block entry are defined simultaneously and
-    // interfere with each other as well as every value live immediately after them.
-    for (i, &p) in phi_defs.iter().enumerate() {
-        for &live_val in &live_now {
-            if live_val != p {
-                graph.add_interference(p, live_val);
-            }
-        }
-        for &other in &phi_defs[(i + 1)..] {
-            graph.add_interference(p, other);
-        }
+    for &p in &phi_defs {
+        for &live_val in &live_now { graph.add_interference(p, live_val); }
     }
+    add_clique(graph, &phi_defs);
 }
 
-/// Returns `true` if `op` produces a runtime SSA value requiring a register or spill slot.
 const fn defines_value(op: OpCode) -> bool {
     !matches!(
         op,
-        OpCode::Nop
-            | OpCode::Jump
-            | OpCode::Branch
-            | OpCode::Switch
-            | OpCode::Return
-            | OpCode::Trap
-            | OpCode::Unreachable
-            | OpCode::Store
-            | OpCode::EndLoan
-            | OpCode::Drop
-            | OpCode::MemCopy
-            | OpCode::Fence
-            | OpCode::SliceSet
-            | OpCode::EffAbort
-            | OpCode::EvidencePush
-            | OpCode::EvidencePop
-            | OpCode::EpochBarrier
-            | OpCode::Assert
-            | OpCode::Assume
-            | OpCode::ProofWitness
-            | OpCode::GhostEval
-            | OpCode::CostTick
-            | OpCode::PotentialShift
-            | OpCode::VecStore
+        OpCode::Nop | OpCode::Jump | OpCode::Branch | OpCode::Switch | OpCode::Return
+            | OpCode::Trap | OpCode::Unreachable | OpCode::Store | OpCode::EndLoan | OpCode::Drop
+            | OpCode::MemCopy | OpCode::Fence | OpCode::SliceSet | OpCode::EffAbort
+            | OpCode::EvidencePush | OpCode::EvidencePop | OpCode::EpochBarrier | OpCode::Assert
+            | OpCode::Assume | OpCode::ProofWitness | OpCode::GhostEval | OpCode::CostTick
+            | OpCode::PotentialShift | OpCode::VecStore
     )
 }
 
-/// Visits every incoming SSA value operand of an `OpCode::Phi` node.
 fn visit_phi_operands(arena: &UpqFunctionArena, node: &UpqNode, mut visit: impl FnMut(u32)) {
-    let num_nodes = arena.nodes.len();
-    let enc = node.meta_decoded().operand_enc();
-    if enc == OperandEnc::ExtSlice {
+    let n = arena.nodes.len();
+    let mut emit = |raw: u32| {
+        if raw != NodeId::NONE.raw() && (raw as usize) < n { visit(raw); }
+    };
+    if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
         if let Some(slice) = arena.ext_slice(node.a, node.b) {
             let (chunks, _) = slice.as_chunks::<2>();
-            for chunk in chunks {
-                let val_raw = chunk[1];
-                if val_raw != NodeId::NONE.raw() && (val_raw as usize) < num_nodes {
-                    visit(val_raw);
-                }
-            }
+            for chunk in chunks { emit(chunk[1]); }
         }
     } else {
-        for raw in [node.a, node.b, node.c] {
-            if raw != NodeId::NONE.raw() && (raw as usize) < num_nodes {
-                visit(raw);
-            }
-        }
+        for raw in [node.a, node.b, node.c] { emit(raw); }
     }
 }
 
-/// Visits every SSA value operand referenced by a non-`Phi` node.
 fn visit_non_phi_operands(arena: &UpqFunctionArena, node: &UpqNode, mut visit: impl FnMut(u32)) {
-    let Some(op) = node.opcode() else {
-        return;
-    };
-    let enc = node.meta_decoded().operand_enc();
-    let num_nodes = arena.nodes.len();
+    let Some(op) = node.opcode() else { return };
+    let (enc, n) = (node.meta_decoded().operand_enc(), arena.nodes.len());
     let mut emit = |raw: u32| {
-        if raw != NodeId::NONE.raw() && (raw as usize) < num_nodes {
-            visit(raw);
-        }
+        if raw != NodeId::NONE.raw() && (raw as usize) < n { visit(raw); }
     };
-
     match op {
-        OpCode::Nop
-        | OpCode::Param
-        | OpCode::Phi
-        | OpCode::Jump
-        | OpCode::Trap
-        | OpCode::Unreachable
-        | OpCode::ConstInt
-        | OpCode::ConstFloat
-        | OpCode::ConstBool
-        | OpCode::ConstSym
-        | OpCode::ConstUnit
-        | OpCode::ZeroInit
-        | OpCode::StackSlot
-        | OpCode::Fence
-        | OpCode::EvidenceGet
-        | OpCode::EvidencePop
-        | OpCode::EpochBarrier
-        | OpCode::CostTick
-        | OpCode::PotentialShift => {}
+        OpCode::Nop | OpCode::Param | OpCode::Phi | OpCode::Jump | OpCode::Trap
+        | OpCode::Unreachable | OpCode::ConstInt | OpCode::ConstFloat | OpCode::ConstBool
+        | OpCode::ConstSym | OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot
+        | OpCode::Fence | OpCode::EvidenceGet | OpCode::EvidencePop | OpCode::EpochBarrier
+        | OpCode::CostTick | OpCode::PotentialShift => {}
 
-        OpCode::Branch
-        | OpCode::Switch
-        | OpCode::Return
-        | OpCode::SExt
-        | OpCode::ZExt
-        | OpCode::Trunc
-        | OpCode::BitCast
-        | OpCode::IntToFloat
-        | OpCode::FloatToInt
-        | OpCode::INeg
-        | OpCode::FNeg
-        | OpCode::BitNot
-        | OpCode::Load
-        | OpCode::FieldAddr
-        | OpCode::BorrowShared
-        | OpCode::BorrowMut
-        | OpCode::EndLoan
-        | OpCode::Alloc
-        | OpCode::Dup
-        | OpCode::Drop
-        | OpCode::DropReuse
-        | OpCode::CowCheck
-        | OpCode::TupleProj
-        | OpCode::StructProj
-        | OpCode::EnumTag
-        | OpCode::EnumPayload
-        | OpCode::SliceLen
-        | OpCode::EffResume
-        | OpCode::EffAbort
-        | OpCode::ClosureEnv
-        | OpCode::Assert
-        | OpCode::Assume
-        | OpCode::ProofWitness
-        | OpCode::GhostEval
-        | OpCode::CtDeclassify
-        | OpCode::ZoneBridge
-        | OpCode::VecSplat
-        | OpCode::VecLoad
-        | OpCode::VecReduce => {
-            emit(node.a);
-        }
+        OpCode::Branch | OpCode::Switch | OpCode::Return | OpCode::SExt | OpCode::ZExt
+        | OpCode::Trunc | OpCode::BitCast | OpCode::IntToFloat | OpCode::FloatToInt
+        | OpCode::INeg | OpCode::FNeg | OpCode::BitNot | OpCode::Load | OpCode::FieldAddr
+        | OpCode::BorrowShared | OpCode::BorrowMut | OpCode::EndLoan | OpCode::Alloc
+        | OpCode::Dup | OpCode::Drop | OpCode::DropReuse | OpCode::CowCheck
+        | OpCode::TupleProj | OpCode::StructProj | OpCode::EnumTag | OpCode::EnumPayload
+        | OpCode::SliceLen | OpCode::EffResume | OpCode::EffAbort | OpCode::ClosureEnv
+        | OpCode::Assert | OpCode::Assume | OpCode::ProofWitness | OpCode::GhostEval
+        | OpCode::CtDeclassify | OpCode::ZoneBridge | OpCode::VecSplat | OpCode::VecLoad
+        | OpCode::VecReduce => emit(node.a),
 
-        OpCode::IAdd
-        | OpCode::ISub
-        | OpCode::IMul
-        | OpCode::IDivS
-        | OpCode::IDivU
-        | OpCode::IRemS
-        | OpCode::IRemU
-        | OpCode::FAdd
-        | OpCode::FSub
-        | OpCode::FMul
-        | OpCode::FDiv
-        | OpCode::FRem
-        | OpCode::BitAnd
-        | OpCode::BitOr
-        | OpCode::BitXor
-        | OpCode::Shl
-        | OpCode::ShrU
-        | OpCode::ShrS
-        | OpCode::ICmp
-        | OpCode::FCmp
-        | OpCode::Store
-        | OpCode::IndexAddr
-        | OpCode::SliceNew
-        | OpCode::SliceGet
-        | OpCode::EvidencePush
-        | OpCode::VecStore
-        | OpCode::VecBinOp
-        | OpCode::VecShuffle => {
+        OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IDivU
+        | OpCode::IRemS | OpCode::IRemU | OpCode::FAdd | OpCode::FSub | OpCode::FMul
+        | OpCode::FDiv | OpCode::FRem | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor
+        | OpCode::Shl | OpCode::ShrU | OpCode::ShrS | OpCode::ICmp | OpCode::FCmp
+        | OpCode::Store | OpCode::IndexAddr | OpCode::SliceNew | OpCode::SliceGet
+        | OpCode::EvidencePush | OpCode::VecStore | OpCode::VecBinOp | OpCode::VecShuffle => {
             emit(node.a);
             emit(node.b);
         }
 
-        OpCode::Select
-        | OpCode::CtSelect
-        | OpCode::MemCopy
-        | OpCode::ReuseConstruct
+        OpCode::Select | OpCode::CtSelect | OpCode::MemCopy | OpCode::ReuseConstruct
         | OpCode::SliceSet => {
             emit(node.a);
             emit(node.b);
             emit(node.c);
         }
 
-        OpCode::Call | OpCode::TailCall | OpCode::EffPerform | OpCode::EffHandle => {
+        OpCode::Call | OpCode::TailCall | OpCode::EffPerform | OpCode::EffHandle
+        | OpCode::CallIndirect => {
+            if op == OpCode::CallIndirect { emit(node.a); }
             if enc == OperandEnc::ExtSlice {
-                if let Some(slice) = arena.ext_slice(node.b, node.c) {
-                    for &slot in slice {
-                        emit(slot);
-                    }
-                }
+                for &slot in arena.ext_slice(node.b, node.c).into_iter().flatten() { emit(slot); }
             } else {
                 emit(node.b);
                 emit(node.c);
             }
         }
 
-        OpCode::CallIndirect => {
-            emit(node.a);
+        OpCode::TupleNew | OpCode::StructNew | OpCode::ArrayNew | OpCode::ClosureNew
+        | OpCode::EnumNew => {
             if enc == OperandEnc::ExtSlice {
-                if let Some(slice) = arena.ext_slice(node.b, node.c) {
-                    for &slot in slice {
-                        emit(slot);
-                    }
-                }
-            } else {
+                for &slot in arena.ext_slice(node.a, node.b).into_iter().flatten() { emit(slot); }
+            } else if op == OpCode::EnumNew {
                 emit(node.b);
-                emit(node.c);
-            }
-        }
-
-        OpCode::TupleNew | OpCode::StructNew | OpCode::ArrayNew | OpCode::ClosureNew => {
-            if enc == OperandEnc::ExtSlice {
-                if let Some(slice) = arena.ext_slice(node.a, node.b) {
-                    for &slot in slice {
-                        emit(slot);
-                    }
-                }
             } else {
                 emit(node.a);
                 emit(node.b);
                 emit(node.c);
-            }
-        }
-
-        OpCode::EnumNew => {
-            if enc == OperandEnc::ExtSlice {
-                if let Some(slice) = arena.ext_slice(node.a, node.b) {
-                    for &slot in slice {
-                        emit(slot);
-                    }
-                }
-            } else {
-                emit(node.b);
             }
         }
     }
@@ -1082,117 +913,48 @@ mod tests {
     use super::*;
     use gift_ir::module::{CfgBuilder, TY_I64, TY_UNIT};
     use gift_ir::span::DebugSpan;
-    use gift_ir::upq::{BlockId, MultGrade, NodeMeta, UnwindTier, ZoneTag};
+    use gift_ir::upq::{MultGrade, NodeMeta, UnwindTier, ZoneTag};
 
-    fn pure_inline_meta() -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::Inline3,
-        )
+    fn meta(mult: MultGrade, enc: OperandEnc) -> NodeMeta {
+        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, mult, enc)
     }
 
-    fn terminator_meta() -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Zero,
-            OperandEnc::Inline3,
-        )
+    fn emit_pure(cfg: &mut CfgBuilder, op: OpCode, a: u32, b: u32, c: u32) -> NodeId {
+        let node = UpqNode::new(op, meta(MultGrade::Unrestricted, OperandEnc::Inline3), NodeFlags::EMPTY.with(NodeFlags::IS_PURE), a, b, c);
+        cfg.emit(node, TY_I64, DebugSpan::DUMMY)
     }
 
-    fn const_i64(val: u64) -> UpqNode {
-        UpqNode::with_imm64(
-            OpCode::ConstInt,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            val,
-            0,
-        )
+    fn emit_const(cfg: &mut CfgBuilder, val: u64) -> NodeId {
+        let node = UpqNode::with_imm64(
+            OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted,
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE), val, 0,
+        );
+        cfg.emit(node, TY_I64, DebugSpan::DUMMY)
     }
 
-    fn binop(op: OpCode, lhs: NodeId, rhs: NodeId) -> UpqNode {
-        UpqNode::new(
-            op,
-            pure_inline_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            lhs.raw(),
-            rhs.raw(),
-            0,
-        )
+    fn emit_term(cfg: &mut CfgBuilder, op: OpCode, a: u32, b: u32, c: u32) -> NodeId {
+        let node = UpqNode::new(
+            op, meta(MultGrade::Zero, OperandEnc::Inline3),
+            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED), a, b, c,
+        );
+        cfg.emit(node, TY_UNIT, DebugSpan::DUMMY)
     }
 
-    fn unop(op: OpCode, src: NodeId) -> UpqNode {
-        UpqNode::new(
-            op,
-            pure_inline_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            src.raw(),
-            0,
-            0,
-        )
-    }
-
-    fn select_node(cond: NodeId, t_val: NodeId, f_val: NodeId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Select,
-            pure_inline_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            cond.raw(),
-            t_val.raw(),
-            f_val.raw(),
-        )
-    }
-
-    fn ret_node(val: NodeId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Return,
-            terminator_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-            val.raw(),
-            0,
-            0,
-        )
-    }
-
-    fn jump_node(target: BlockId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Jump,
-            terminator_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-            target.raw(),
-            0,
-            0,
-        )
-    }
-
-    fn branch_node(cond: NodeId, t_blk: BlockId, f_blk: BlockId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Branch,
-            terminator_meta(),
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-            cond.raw(),
-            t_blk.raw(),
-            f_blk.raw(),
-        )
+    fn graph_from_edges(nodes: &[u32], edges: &[(u32, u32)]) -> InterferenceGraph {
+        let mut g = InterferenceGraph::default();
+        for &n in nodes { g.add_node(n); }
+        for &(u, v) in edges { g.add_interference(u, v); }
+        g
     }
 
     #[test]
     fn empty_arena_returns_empty_verified_plan() {
         let arena = UpqFunctionArena::new(1, 1);
         let graph = build_interference_graph(&arena);
-        assert_eq!(graph.node_count(), 0);
-        assert_eq!(graph.edge_count(), 0);
-
+        assert_eq!((graph.node_count(), graph.edge_count()), (0, 0));
         let plan = allocate_registers_irc(&arena, ALLOCATABLE_REGS.len());
         assert!(plan.locations.is_empty());
-        assert_eq!(plan.total_values, 0);
-        assert_eq!(plan.spill_slots, 0);
-        assert_eq!(plan.moves_coalesced, 0);
-        assert_eq!(plan.register_hit_rate_pct(), 100);
+        assert_eq!((plan.total_values, plan.spill_slots, plan.moves_coalesced, plan.register_hit_rate_pct()), (0, 0, 0, 100));
         assert!(verify_irc_coloring(&graph, &plan));
     }
 
@@ -1201,110 +963,50 @@ mod tests {
         let mut cfg = CfgBuilder::new();
         let b0 = cfg.new_block();
         cfg.switch_to_block(b0);
-
-        let p0 = cfg.emit(
-            UpqNode::new(
-                OpCode::Param,
-                pure_inline_meta(),
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                0,
-                0,
-                0,
-            ),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        let c1 = cfg.emit(const_i64(10), TY_I64, DebugSpan::DUMMY);
-        let c2 = cfg.emit(const_i64(32), TY_I64, DebugSpan::DUMMY);
-        let sum = cfg.emit(binop(OpCode::IAdd, p0, c1), TY_I64, DebugSpan::DUMMY);
-        let prod = cfg.emit(binop(OpCode::IMul, sum, c2), TY_I64, DebugSpan::DUMMY);
-        let ret = cfg.emit(ret_node(prod), TY_UNIT, DebugSpan::DUMMY);
+        let p0 = emit_pure(&mut cfg, OpCode::Param, 0, 0, 0);
+        let (c1, c2) = (emit_const(&mut cfg, 10), emit_const(&mut cfg, 32));
+        let sum = emit_pure(&mut cfg, OpCode::IAdd, p0.raw(), c1.raw(), 0);
+        let prod = emit_pure(&mut cfg, OpCode::IMul, sum.raw(), c2.raw(), 0);
+        let ret = emit_term(&mut cfg, OpCode::Return, prod.raw(), 0, 0);
 
         let arena = cfg.finish(10, 1);
         let graph = build_interference_graph(&arena);
         let plan = allocate_registers_irc(&arena, ALLOCATABLE_REGS.len());
-
-        assert_eq!(plan.total_values, 5);
-        assert_eq!(plan.register_assigned, 5);
-        assert_eq!(plan.spill_slots, 0);
-        assert_eq!(plan.actual_spills, 0);
-        assert_eq!(plan.register_hit_rate_pct(), 100);
-        assert_eq!(plan.locations[ret.index()], None);
+        assert_eq!((plan.total_values, plan.register_assigned, plan.spill_slots, plan.actual_spills), (5, 5, 0, 0));
+        assert_eq!((plan.register_hit_rate_pct(), plan.locations[ret.index()]), (100, None));
         assert!(verify_irc_coloring(&graph, &plan));
     }
 
     #[test]
     fn briggs_george_coalesces_phi_and_cast_moves() {
         let mut cfg = CfgBuilder::new();
-        let b0 = cfg.new_block();
-        let b1 = cfg.new_block();
-        let b2 = cfg.new_block();
-        let b3 = cfg.new_block();
-
-        cfg.add_edge(b0, b1);
-        cfg.add_edge(b0, b2);
-        cfg.add_edge(b1, b3);
-        cfg.add_edge(b2, b3);
-
+        let (b0, b1, b2, b3) = (cfg.new_block(), cfg.new_block(), cfg.new_block(), cfg.new_block());
+        for (src, dst) in [(b0, b1), (b0, b2), (b1, b3), (b2, b3)] { cfg.add_edge(src, dst); }
         cfg.switch_to_block(b0);
-        let cond = cfg.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        cfg.emit(branch_node(cond, b1, b2), TY_UNIT, DebugSpan::DUMMY);
-
+        let cond = emit_const(&mut cfg, 1);
+        emit_term(&mut cfg, OpCode::Branch, cond.raw(), b1.raw(), b2.raw());
         cfg.switch_to_block(b1);
-        let v_left = cfg.emit(const_i64(100), TY_I64, DebugSpan::DUMMY);
-        cfg.emit(jump_node(b3), TY_UNIT, DebugSpan::DUMMY);
-
+        let v_left = emit_const(&mut cfg, 100);
+        emit_term(&mut cfg, OpCode::Jump, b3.raw(), 0, 0);
         cfg.switch_to_block(b2);
-        let v_right = cfg.emit(const_i64(200), TY_I64, DebugSpan::DUMMY);
-        cfg.emit(jump_node(b3), TY_UNIT, DebugSpan::DUMMY);
-
+        let v_right = emit_const(&mut cfg, 200);
+        emit_term(&mut cfg, OpCode::Jump, b3.raw(), 0, 0);
         cfg.switch_to_block(b3);
-        let (phi_off, phi_len) =
-            cfg.push_ext_operands(&[b1.raw(), v_left.raw(), b2.raw(), v_right.raw()]);
+        let (phi_off, phi_len) = cfg.push_ext_operands(&[b1.raw(), v_left.raw(), b2.raw(), v_right.raw()]);
         let phi = cfg.emit(
-            UpqNode::new(
-                OpCode::Phi,
-                NodeMeta::pack(
-                    ZoneTag::ZoneA,
-                    UnwindTier::NoUnwind,
-                    MultGrade::Unrestricted,
-                    OperandEnc::ExtSlice,
-                ),
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                phi_off,
-                phi_len,
-                0,
-            ),
-            TY_I64,
-            DebugSpan::DUMMY,
+            UpqNode::new(OpCode::Phi, meta(MultGrade::Unrestricted, OperandEnc::ExtSlice), NodeFlags::EMPTY.with(NodeFlags::IS_PURE), phi_off, phi_len, 0),
+            TY_I64, DebugSpan::DUMMY,
         );
-        let widened = cfg.emit(unop(OpCode::SExt, phi), TY_I64, DebugSpan::DUMMY);
-        cfg.emit(ret_node(widened), TY_UNIT, DebugSpan::DUMMY);
+        let widened = emit_pure(&mut cfg, OpCode::SExt, phi.raw(), 0, 0);
+        emit_term(&mut cfg, OpCode::Return, widened.raw(), 0, 0);
 
         let arena = cfg.finish(11, 1);
         let graph = build_interference_graph(&arena);
-        assert!(
-            graph.move_edges.len() >= 3,
-            "expected Phi + SExt move-affinity edges, got {}",
-            graph.move_edges.len()
-        );
-
+        assert!(graph.move_edges.len() >= 3);
         let plan = allocate_registers_irc(&arena, ALLOCATABLE_REGS.len());
-        assert!(
-            plan.moves_coalesced > 0,
-            "expected Briggs/George coalescing on Phi/SExt moves"
-        );
-        assert_eq!(plan.spill_slots, 0);
-        assert_eq!(
-            plan.locations[v_left.index()],
-            plan.locations[phi.index()],
-            "non-interfering Phi incoming value should coalesce with Phi"
-        );
-        assert_eq!(
-            plan.locations[phi.index()],
-            plan.locations[widened.index()],
-            "non-interfering SExt source should coalesce with SExt result"
-        );
+        assert!(plan.moves_coalesced > 0 && plan.spill_slots == 0);
+        assert_eq!(plan.locations[v_left.index()], plan.locations[phi.index()]);
+        assert_eq!(plan.locations[phi.index()], plan.locations[widened.index()]);
         assert!(verify_irc_coloring(&graph, &plan));
     }
 
@@ -1313,20 +1015,15 @@ mod tests {
         let mut cfg = CfgBuilder::new();
         let b0 = cfg.new_block();
         cfg.switch_to_block(b0);
-
-        let cond = cfg.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        let a = cfg.emit(const_i64(7), TY_I64, DebugSpan::DUMMY);
-        let b = cfg.emit(const_i64(9), TY_I64, DebugSpan::DUMMY);
-        let sel = cfg.emit(select_node(cond, a, b), TY_I64, DebugSpan::DUMMY);
-        let cast = cfg.emit(unop(OpCode::BitCast, sel), TY_I64, DebugSpan::DUMMY);
-        cfg.emit(ret_node(cast), TY_UNIT, DebugSpan::DUMMY);
+        let (cond, a, b) = (emit_const(&mut cfg, 1), emit_const(&mut cfg, 7), emit_const(&mut cfg, 9));
+        let sel = emit_pure(&mut cfg, OpCode::Select, cond.raw(), a.raw(), b.raw());
+        let cast = emit_pure(&mut cfg, OpCode::BitCast, sel.raw(), 0, 0);
+        emit_term(&mut cfg, OpCode::Return, cast.raw(), 0, 0);
 
         let arena = cfg.finish(12, 1);
         let graph = build_interference_graph(&arena);
         let plan = allocate_registers_irc(&arena, ALLOCATABLE_REGS.len());
-
-        assert!(plan.moves_coalesced > 0);
-        assert_eq!(plan.spill_slots, 0);
+        assert!(plan.moves_coalesced > 0 && plan.spill_slots == 0);
         assert_eq!(plan.locations[sel.index()], plan.locations[cast.index()]);
         assert!(verify_irc_coloring(&graph, &plan));
     }
@@ -1336,46 +1033,19 @@ mod tests {
         let mut cfg = CfgBuilder::new();
         let b0 = cfg.new_block();
         cfg.switch_to_block(b0);
-
-        // Define 12 constants all simultaneously live until summed together:
-        // forms a K_12 interference clique requiring at least 3 spills on K=9.
-        let mut vals = Vec::with_capacity(12);
-        for i in 0u64..12 {
-            vals.push(cfg.emit(const_i64(i + 1), TY_I64, DebugSpan::DUMMY));
-        }
-
+        let vals: Vec<NodeId> = (1u64..=12).map(|i| emit_const(&mut cfg, i)).collect();
         let mut acc = vals[0];
-        for &v in vals.iter().skip(1) {
-            acc = cfg.emit(binop(OpCode::IAdd, acc, v), TY_I64, DebugSpan::DUMMY);
-        }
-        cfg.emit(ret_node(acc), TY_UNIT, DebugSpan::DUMMY);
+        for &v in &vals[1..] { acc = emit_pure(&mut cfg, OpCode::IAdd, acc.raw(), v.raw(), 0); }
+        emit_term(&mut cfg, OpCode::Return, acc.raw(), 0, 0);
 
         let arena = cfg.finish(13, 1);
         let graph = build_interference_graph(&arena);
-
-        // Verify the 12 constants indeed form a K_12 clique in the interference graph.
         for (i, &u) in vals.iter().enumerate() {
-            for &v in &vals[(i + 1)..] {
-                assert!(
-                    graph.interferes(u.raw(), v.raw()),
-                    "expected clique edge between {} and {}",
-                    u.raw(),
-                    v.raw()
-                );
-            }
+            for &v in &vals[(i + 1)..] { assert!(graph.interferes(u.raw(), v.raw())); }
         }
-
         let plan = allocate_registers_irc(&arena, 9);
-        let plan_repeat = allocate_registers_irc(&arena, 9);
-        assert_eq!(plan, plan_repeat, "IRC allocation must be deterministic");
-
-        assert!(
-            plan.spill_slots >= 3,
-            "expected at least 3 spills for K_12 on K=9, got {}",
-            plan.spill_slots
-        );
-        assert!(plan.actual_spills >= 3);
-        assert!(plan.potential_spills >= 3);
+        assert_eq!(plan, allocate_registers_irc(&arena, 9));
+        assert!(plan.spill_slots >= 3 && plan.actual_spills >= 3 && plan.potential_spills >= 3);
         assert_eq!(plan.register_assigned + plan.actual_spills, plan.total_values);
         assert_eq!(plan.used_callee_saved, CALLEE_SAVED_REGS.to_vec());
         assert!(verify_irc_coloring(&graph, &plan));
@@ -1386,20 +1056,15 @@ mod tests {
         let mut cfg = CfgBuilder::new();
         let b0 = cfg.new_block();
         cfg.switch_to_block(b0);
-
-        let mut vals = Vec::with_capacity(6);
-        for i in 0u64..6 {
-            vals.push(cfg.emit(const_i64(i + 10), TY_I64, DebugSpan::DUMMY));
-        }
-        let s0 = cfg.emit(select_node(vals[0], vals[1], vals[2]), TY_I64, DebugSpan::DUMMY);
-        let s1 = cfg.emit(select_node(vals[3], vals[4], vals[5]), TY_I64, DebugSpan::DUMMY);
-        let sum = cfg.emit(binop(OpCode::IAdd, s0, s1), TY_I64, DebugSpan::DUMMY);
-        cfg.emit(ret_node(sum), TY_UNIT, DebugSpan::DUMMY);
+        let v: Vec<NodeId> = (10u64..16).map(|i| emit_const(&mut cfg, i)).collect();
+        let s0 = emit_pure(&mut cfg, OpCode::Select, v[0].raw(), v[1].raw(), v[2].raw());
+        let s1 = emit_pure(&mut cfg, OpCode::Select, v[3].raw(), v[4].raw(), v[5].raw());
+        let sum = emit_pure(&mut cfg, OpCode::IAdd, s0.raw(), s1.raw(), 0);
+        emit_term(&mut cfg, OpCode::Return, sum.raw(), 0, 0);
 
         let arena = cfg.finish(14, 1);
         let graph = build_interference_graph(&arena);
         let plan = allocate_registers_irc(&arena, 3);
-
         assert!(plan.spill_slots >= 1);
         assert!(verify_irc_coloring(&graph, &plan));
     }
@@ -1409,22 +1074,68 @@ mod tests {
         let mut cfg = CfgBuilder::new();
         let b0 = cfg.new_block();
         cfg.switch_to_block(b0);
-
-        let a = cfg.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        let b = cfg.emit(const_i64(2), TY_I64, DebugSpan::DUMMY);
-        let sum = cfg.emit(binop(OpCode::IAdd, a, b), TY_I64, DebugSpan::DUMMY);
-        cfg.emit(ret_node(sum), TY_UNIT, DebugSpan::DUMMY);
+        let (a, b) = (emit_const(&mut cfg, 1), emit_const(&mut cfg, 2));
+        let sum = emit_pure(&mut cfg, OpCode::IAdd, a.raw(), b.raw(), 0);
+        emit_term(&mut cfg, OpCode::Return, sum.raw(), 0, 0);
 
         let arena = cfg.finish(15, 1);
         let graph = build_interference_graph(&arena);
         let mut plan = allocate_registers_irc(&arena, ALLOCATABLE_REGS.len());
         assert!(verify_irc_coloring(&graph, &plan));
-
-        // Intentionally assign interfering nodes `a` and `b` to the same register.
         plan.locations[b.index()] = plan.locations[a.index()];
-        assert!(
-            !verify_irc_coloring(&graph, &plan),
-            "verifier must detect register conflict on interfering pair"
-        );
+        assert!(!verify_irc_coloring(&graph, &plan));
+    }
+
+    #[test]
+    fn lex_bfs_peo_exact_coloring_on_chordal_ssa_graph() {
+        let graph = graph_from_edges(&[0, 1, 2, 3, 4], &[(0, 1), (0, 2), (1, 2), (1, 3), (2, 3), (2, 4)]);
+        let peo = lex_bfs_peo(&graph);
+        assert_eq!(peo.len(), 5);
+        assert!(is_perfect_elimination_order(&graph, &peo));
+        let plan = color_chordal_ssa_peo(&graph, 5, 3).expect("chordal chi=3 fits k=3");
+        assert_eq!((plan.spill_slots, plan.actual_spills, plan.register_assigned), (0, 0, 5));
+        assert!(verify_irc_coloring(&graph, &plan));
+        assert!(color_chordal_ssa_peo(&graph, 5, 2).is_none());
+    }
+
+    #[test]
+    fn lex_bfs_peo_rejects_non_chordal_cycles_and_irc_falls_back() {
+        let c4 = graph_from_edges(&[0, 1, 2, 3], &[(0, 1), (1, 2), (2, 3), (3, 0)]);
+        assert!(!is_perfect_elimination_order(&c4, &lex_bfs_peo(&c4)));
+        assert!(color_chordal_ssa_peo(&c4, 4, 4).is_none());
+
+        let c5 = graph_from_edges(&[0, 1, 2, 3, 4], &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)]);
+        assert!(!is_perfect_elimination_order(&c5, &lex_bfs_peo(&c5)));
+        assert!(color_chordal_ssa_peo(&c5, 5, 4).is_none());
+
+        let mut irc = IrcState::new(&c5, 3);
+        irc.run();
+        let plan = irc.build_plan(5, 3);
+        assert_eq!(plan.spill_slots, 0);
+        assert!(verify_irc_coloring(&c5, &plan));
+    }
+
+    #[test]
+    fn chordal_peo_achieves_exact_chromatic_number_and_coalesces_moves() {
+        let mut p4 = graph_from_edges(&[0, 1, 2, 3], &[(0, 2), (2, 3), (3, 1)]);
+        p4.add_move_edge(0, 3);
+        assert!(is_perfect_elimination_order(&p4, &lex_bfs_peo(&p4)));
+        let plan = color_chordal_ssa_peo(&p4, 4, 2).expect("P_4 has chi=2");
+        assert_eq!((plan.spill_slots, plan.moves_coalesced), (0, 1));
+        assert_eq!(plan.locations[0], plan.locations[3]);
+        assert!(verify_irc_coloring(&p4, &plan));
+    }
+
+    #[test]
+    fn chordal_clique_exceeding_k_triggers_none_for_irc_fallback() {
+        let mut k5 = InterferenceGraph::default();
+        for u in 0u32..5 {
+            for v in (u + 1)..5 { k5.add_interference(u, v); }
+        }
+        assert!(is_perfect_elimination_order(&k5, &lex_bfs_peo(&k5)));
+        assert!(color_chordal_ssa_peo(&k5, 5, 4).is_none());
+        let exact = color_chordal_ssa_peo(&k5, 5, 5).expect("K_5 fits k=5");
+        assert_eq!((exact.spill_slots, exact.register_assigned), (0, 5));
+        assert!(verify_irc_coloring(&k5, &exact));
     }
 }
