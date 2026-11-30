@@ -4,7 +4,7 @@
 //! [`UpqFunctionArena`] in an [`UpqModule`], tracking constants, bounded arithmetic
 //! (`IAdd`, `ISub`, `IMul`, `IDivS`, `INeg`), bitmasks/shifts (`BitAnd`, `BitOr`,
 //! `BitXor`, `Shl`, `ShrU`, `ShrS`), `Select`, acyclic `Phi`, and branch-guard
-//! (`Branch` / `ICmp` / `Assume`) refinements.
+//! (`Branch` / `ICmp` / `Assert` / `Assume`) refinements.
 //!
 //! For every checked-arithmetic node (`IAdd`, `ISub`, `IMul`, `IDivS`) whose proven
 //! closed interval `[lo, hi]` lies within `[i64::MIN as i128, i64::MAX as i128]`
@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use gift_ir::hash::{HashDomain, ct_eq_digest, domain_hash_fields};
-use gift_ir::module::{CmpPred, UpqModule};
+use gift_ir::module::{CmpPred, TY_I64, UpqModule};
 use gift_ir::upq::{BlockId, NodeId, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
 
 /// Signed 64-bit minimum lifted to `i128`.
@@ -692,6 +692,9 @@ fn analyze_function_ranges(arena: &UpqFunctionArena) -> BTreeMap<u32, ProvenArit
         for (offset, &node) in block_nodes.iter().enumerate() {
             let node_id = (start + offset) as u32;
             eval_node(arena, node_id, node, is_loop_header, &mut env, &mut proven);
+            if env.unreachable {
+                break;
+            }
         }
 
         // Propagate exit environment along outgoing CFG edges with branch-guard refinements.
@@ -716,6 +719,9 @@ fn analyze_linear_arena(arena: &UpqFunctionArena) -> BTreeMap<u32, ProvenArith> 
     let mut proven = BTreeMap::new();
     for (idx, &node) in arena.nodes.iter().enumerate() {
         eval_node(arena, idx as u32, node, false, &mut env, &mut proven);
+        if env.unreachable {
+            break;
+        }
     }
     proven
 }
@@ -829,7 +835,15 @@ fn eval_node(
                 env.set(node_id, IntervalBounds::UNBOUNDED);
             }
         }
-        OpCode::Assume => {
+        OpCode::Param | OpCode::Call | OpCode::Load => {
+            let bounds = if arena.types.get(node_id as usize).copied() == Some(TY_I64) {
+                IntervalBounds::closed(I64_MIN_I128, I64_MAX_I128)
+            } else {
+                IntervalBounds::UNBOUNDED
+            };
+            env.set(node_id, bounds);
+        }
+        OpCode::Assert | OpCode::Assume => {
             if node.meta_decoded().operand_enc() == OperandEnc::Inline3 {
                 refine_env_from_cond(arena, node.a, true, env);
             }
@@ -1159,16 +1173,48 @@ const fn fill_lower_bits(v: u64) -> u64 {
     }
 }
 
-/// Refines `env` along a branch edge where `cond_id` evaluates to `truth`.
+#[must_use]
+fn const_bool_value(arena: &UpqFunctionArena, node_id: u32) -> Option<bool> {
+    let node = arena.node(NodeId(node_id))?;
+    if node.opcode() != Some(OpCode::ConstBool) {
+        return None;
+    }
+    match node.meta_decoded().operand_enc() {
+        OperandEnc::Inline3 => Some(node.a != 0),
+        OperandEnc::Imm64 => node.imm64().map(|v| v != 0),
+        _ => None,
+    }
+}
+
+/// Refines `env` along a branch edge or contract (`Assert` / `Assume`) where `cond_id` evaluates to `truth`.
 fn refine_env_from_cond(
     arena: &UpqFunctionArena,
     cond_id: u32,
     truth: bool,
     env: &mut IntervalEnv,
 ) {
+    refine_env_from_cond_inner(arena, cond_id, truth, env, 0);
+}
+
+fn refine_env_from_cond_inner(
+    arena: &UpqFunctionArena,
+    cond_id: u32,
+    truth: bool,
+    env: &mut IntervalEnv,
+    depth: u8,
+) {
+    if depth >= 8 {
+        return;
+    }
     let Some(cond_node) = arena.node(NodeId(cond_id)) else {
         return;
     };
+    if let Some(const_truth) = const_bool_value(arena, cond_id) {
+        if const_truth != truth {
+            env.unreachable = true;
+        }
+        return;
+    }
     if cond_node.opcode() != Some(OpCode::ICmp)
         || cond_node.meta_decoded().operand_enc() != OperandEnc::Inline3
     {
@@ -1185,6 +1231,19 @@ fn refine_env_from_cond(
 
     let lhs_id = cond_node.a;
     let rhs_id = cond_node.b;
+
+    // Unwrap boolean negation / identity (e.g. `never` lowered as `ICmp(Eq, inner, ConstBool(false))`).
+    if matches!(pred, CmpPred::Eq | CmpPred::Ne) {
+        let eq_polarity = pred == CmpPred::Eq;
+        if let Some(rhs_bool) = const_bool_value(arena, rhs_id) {
+            refine_env_from_cond_inner(arena, lhs_id, eq_polarity == rhs_bool, env, depth + 1);
+            return;
+        }
+        if let Some(lhs_bool) = const_bool_value(arena, lhs_id) {
+            refine_env_from_cond_inner(arena, rhs_id, eq_polarity == lhs_bool, env, depth + 1);
+            return;
+        }
+    }
     let lhs = env.get(lhs_id);
     let rhs = env.get(rhs_id);
 
@@ -1359,7 +1418,7 @@ const fn negate_cmp_pred(pred: CmpPred) -> CmpPred {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gift_ir::module::{CfgBuilder, IrFnSig, TY_BOOL, TY_I64, TY_UNIT};
+    use gift_ir::module::{CfgBuilder, IrFnSig, TY_BOOL, TY_UNIT};
     use gift_ir::span::DebugSpan;
     use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
 
@@ -1443,6 +1502,33 @@ mod tests {
             term_meta(),
             NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
             target.raw(),
+            0,
+            0,
+        )
+    }
+
+    fn const_bool(val: bool) -> UpqNode {
+        UpqNode::new(
+            OpCode::ConstBool,
+            pure_meta(),
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+            u32::from(val),
+            0,
+            0,
+        )
+    }
+
+    fn assert_node(cond: NodeId) -> UpqNode {
+        UpqNode::new(
+            OpCode::Assert,
+            NodeMeta::pack(
+                ZoneTag::ZoneA,
+                UnwindTier::BoundedAbort,
+                MultGrade::Zero,
+                OperandEnc::Inline3,
+            ),
+            NodeFlags::EMPTY.with(NodeFlags::IS_CFG_PINNED),
+            cond.raw(),
             0,
             0,
         )
@@ -1798,5 +1884,115 @@ mod tests {
                 derived_max: Some(42),
             })
         );
+    }
+
+    #[test]
+    fn fib_branch_guard_proves_n_ge_2_and_rejects_unproven_add() {
+        let mut builder = CfgBuilder::new();
+        let entry = builder.new_block();
+        let base = builder.new_block();
+        let rec = builder.new_block();
+
+        // entry: branch (n <= 1) -> base else rec
+        builder.switch_to_block(entry);
+        let n = builder.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
+        let one = builder.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
+        let le_one = builder.emit(icmp_node(n, one, CmpPred::LeS), TY_BOOL, DebugSpan::DUMMY);
+        builder.emit(branch_node(le_one, base, rec), TY_UNIT, DebugSpan::DUMMY);
+
+        // base: return n
+        builder.switch_to_block(base);
+        builder.emit(ret_node(n), TY_UNIT, DebugSpan::DUMMY);
+
+        // rec: n >= 2 is proven -> n - 1 in [1, i64::MAX - 1], n - 2 in [0, i64::MAX - 2],
+        // while n + 1 could overflow i64::MAX and must be rejected (fail-closed).
+        builder.switch_to_block(rec);
+        let two = builder.emit(const_i64(2), TY_I64, DebugSpan::DUMMY);
+        let n_minus_1 = builder.emit(binop_node(OpCode::ISub, n, one), TY_I64, DebugSpan::DUMMY);
+        let n_minus_2 = builder.emit(binop_node(OpCode::ISub, n, two), TY_I64, DebugSpan::DUMMY);
+        let n_plus_1 = builder.emit(binop_node(OpCode::IAdd, n, one), TY_I64, DebugSpan::DUMMY);
+        builder.emit(ret_node(n_plus_1), TY_UNIT, DebugSpan::DUMMY);
+
+        builder.add_edge(entry, base);
+        builder.add_edge(entry, rec);
+
+        let module = wrap_single_fn("fib", 1, builder.finish(7, 1));
+        let bundle = derive_verified_ranges(&module);
+
+        assert_eq!(bundle.len(), 2);
+
+        let sub1_cert = bundle
+            .find("fib", n_minus_1.raw())
+            .expect("n - 1 certified in rec branch");
+        assert_eq!((sub1_cert.min, sub1_cert.max), (1, I64_MAX_I128 - 1));
+        assert!(sub1_cert.proof_cert_id.starts_with("GFC3-RNG-"));
+
+        let sub2_cert = bundle
+            .find("fib", n_minus_2.raw())
+            .expect("n - 2 certified in rec branch");
+        assert_eq!((sub2_cert.min, sub2_cert.max), (0, I64_MAX_I128 - 2));
+        assert!(sub2_cert.proof_cert_id.starts_with("GFC3-RNG-"));
+
+        // Fail-closed: n + 1 can overflow i64::MAX when n == i64::MAX.
+        assert!(bundle.find("fib", n_plus_1.raw()).is_none());
+
+        assert_eq!(verify_range_bundle_soundness(&module, &bundle), Ok(2));
+    }
+
+    #[test]
+    fn assert_and_never_contracts_tighten_intervals_and_certify_arith() {
+        let mut builder = CfgBuilder::new();
+        let entry = builder.new_block();
+        builder.switch_to_block(entry);
+
+        let x = builder.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
+        let y = builder.emit(param_node(1), TY_I64, DebugSpan::DUMMY);
+        let one = builder.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
+        let two = builder.emit(const_i64(2), TY_I64, DebugSpan::DUMMY);
+        let five = builder.emit(const_i64(5), TY_I64, DebugSpan::DUMMY);
+        let twenty = builder.emit(const_i64(20), TY_I64, DebugSpan::DUMMY);
+        let c_false = builder.emit(const_bool(false), TY_BOOL, DebugSpan::DUMMY);
+
+        // `always x >= 5` and `always x < 20` -> x in [5, 19]
+        let x_ge_5 = builder.emit(icmp_node(x, five, CmpPred::GeS), TY_BOOL, DebugSpan::DUMMY);
+        builder.emit(assert_node(x_ge_5), TY_UNIT, DebugSpan::DUMMY);
+        let x_lt_20 = builder.emit(icmp_node(x, twenty, CmpPred::LtS), TY_BOOL, DebugSpan::DUMMY);
+        builder.emit(assert_node(x_lt_20), TY_UNIT, DebugSpan::DUMMY);
+
+        // `never y <= 1` lowers to `Assert(ICmp(Eq, ICmp(LeS, y, 1), ConstBool(false)))` -> y in [2, i64::MAX]
+        let y_le_1 = builder.emit(icmp_node(y, one, CmpPred::LeS), TY_BOOL, DebugSpan::DUMMY);
+        let not_y_le_1 = builder.emit(
+            icmp_node(y_le_1, c_false, CmpPred::Eq),
+            TY_BOOL,
+            DebugSpan::DUMMY,
+        );
+        builder.emit(assert_node(not_y_le_1), TY_UNIT, DebugSpan::DUMMY);
+
+        let x_plus_1 = builder.emit(binop_node(OpCode::IAdd, x, one), TY_I64, DebugSpan::DUMMY);
+        let y_minus_2 = builder.emit(binop_node(OpCode::ISub, y, two), TY_I64, DebugSpan::DUMMY);
+        let y_plus_1 = builder.emit(binop_node(OpCode::IAdd, y, one), TY_I64, DebugSpan::DUMMY);
+        builder.emit(ret_node(y_plus_1), TY_UNIT, DebugSpan::DUMMY);
+
+        let module = wrap_single_fn("contract_tighten", 2, builder.finish(8, 1));
+        let bundle = derive_verified_ranges(&module);
+
+        assert_eq!(bundle.len(), 2);
+
+        let x_cert = bundle
+            .find("contract_tighten", x_plus_1.raw())
+            .expect("x + 1 certified by always contracts");
+        assert_eq!((x_cert.min, x_cert.max), (6, 20));
+        assert!(x_cert.proof_cert_id.starts_with("GFC3-RNG-"));
+
+        let y_cert = bundle
+            .find("contract_tighten", y_minus_2.raw())
+            .expect("y - 2 certified by never contract");
+        assert_eq!((y_cert.min, y_cert.max), (0, I64_MAX_I128 - 2));
+        assert!(y_cert.proof_cert_id.starts_with("GFC3-RNG-"));
+
+        // Fail-closed: y + 1 has no upper bound below i64::MAX.
+        assert!(bundle.find("contract_tighten", y_plus_1.raw()).is_none());
+
+        assert_eq!(verify_range_bundle_soundness(&module, &bundle), Ok(2));
     }
 }

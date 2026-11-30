@@ -13,13 +13,16 @@
 pub mod diag;
 pub mod dom;
 pub mod hash;
+pub mod ipo_inliner;
 pub mod module;
 pub mod egraph;
 pub mod liveness_layout;
 pub mod opt;
 pub mod polyhedral_vec;
+pub mod repr_synth;
 pub mod sccp_gvn_licm;
 pub mod sea_of_nodes_gcm;
 pub mod span;
+pub mod structurizer;
 pub mod upq;
 pub mod wire;
