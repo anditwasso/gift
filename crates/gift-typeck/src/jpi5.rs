@@ -1,66 +1,33 @@
 #![forbid(unsafe_code)]
 
 //! Unified $\mathbf{JPI}_5$ bidirectional Hindley-Milner + refinement + capability
-//! inference solver (`Jpi5Solver`) for Gift Core v1.0.
-//!
-//! Implements:
-//! - Rank-1 Hindley-Milner unification with occurs check, generalization, and instantiation.
-//! - Bidirectional `infer` / `check` over core expressions with `Secret<T>` non-leakage.
-//! - Five-axis capability inference (`CapMask`) integrated with unification bounds.
-//! - `when` refinement predicate attachment and interval consistency checking.
-//! - Polymorphic recursion depth guard (`E-TYP-POLY-RECURSION`).
-//! - Deterministic `MonoKey × ShapeKey` canonicalization using `gift_ir::hash::Sha256`.
+//! inference solver (`Jpi5Solver`) and $\lambda_{\mathrm{GUA}}$ Zero-Proof-Tax
+//! Principal Inference for Gift Core v1.0.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use gift_ir::hash::Sha256;
+use gift_ir::unified_kernel::{ClosedInterval, Lattice, UnionFind};
 
 use crate::lattice::{
     CapLattice, CapMask, CapViolation, E_SEC_FORBIDDEN_IMPL, TypeModifiers, derive_struct_caps,
 };
 
-/// Diagnostic code: polymorphic recursion exceeded depth/growth guard.
 pub const E_TYP_POLY_RECURSION: &str = "E-TYP-POLY-RECURSION";
-
-/// Diagnostic code: type inference could not determine a principal type.
 pub const E_TYP_AMBIGUOUS: &str = "E-TYP-AMBIGUOUS";
-
-/// Diagnostic code: `Secret<T>::expose_scoped` attempted a CPS/persisted effect or leaked secret.
 pub const E_SEC_EXPOSE_CPS: &str = "E-SEC-EXPOSE-CPS";
-
-/// Default maximum polymorphic recursion depth before rejecting with `E-TYP-POLY-RECURSION`.
 pub const DEFAULT_MAX_POLY_REC_DEPTH: usize = 16;
 
 /// Core type representation for the $\mathbf{JPI}_5$ solver.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Ty {
-    /// Unit type `()`.
-    Unit,
-    /// Boolean type `Bool`.
-    Bool,
-    /// Signed 64-bit integer `I64`.
-    I64,
-    /// Unsigned 64-bit integer `U64`.
-    U64,
-    /// IEEE 754-2019 64-bit float `F64`.
-    F64,
-    /// Fixed-point decimal `Decimal<scale>`.
-    Decimal(u8),
-    /// Immutable UTF-8 string `Str`.
-    Str,
-    /// Constant-time secret wrapper `Secret<T>`.
+    Unit, Bool, I64, U64, F64, Decimal(u8), Str, Never,
     Secret(Box<Ty>),
-    /// Unification type variable `?v`.
     Var(u32),
-    /// Nominal type constructor with generic arguments `Name<T0, T1, ...>`.
     Named(String, Vec<Ty>),
-    /// Function type `(P0, P1, ...) -> Ret by Eff0, Eff1, ...`.
     Fn(Vec<Ty>, Box<Ty>, Vec<String>),
-    /// Tuple type `(T0, T1, ...)`.
     Tuple(Vec<Ty>),
-    /// Bottom / uninhabited type `!`.
-    Never,
 }
 
 impl Ty {
@@ -68,35 +35,28 @@ impl Ty {
     #[must_use]
     pub fn free_vars(&self) -> BTreeSet<u32> {
         let mut out = BTreeSet::new();
-        self.collect_vars(&mut out);
+        self.visit_vars(&mut |v| { out.insert(v); });
         out
     }
 
-    fn collect_vars(&self, out: &mut BTreeSet<u32>) {
+    fn visit_vars(&self, f: &mut impl FnMut(u32)) {
         match self {
-            Self::Unit
-            | Self::Bool
-            | Self::I64
-            | Self::U64
-            | Self::F64
-            | Self::Decimal(_)
-            | Self::Str
-            | Self::Never => {}
-            Self::Var(v) => {
-                out.insert(*v);
-            }
-            Self::Secret(inner) => inner.collect_vars(out),
-            Self::Named(_, args) | Self::Tuple(args) => {
-                for a in args {
-                    a.collect_vars(out);
-                }
-            }
-            Self::Fn(params, ret, _) => {
-                for p in params {
-                    p.collect_vars(out);
-                }
-                ret.collect_vars(out);
-            }
+            Self::Var(v) => f(*v),
+            Self::Secret(i) => i.visit_vars(f),
+            Self::Named(_, a) | Self::Tuple(a) => a.iter().for_each(|t| t.visit_vars(f)),
+            Self::Fn(p, r, _) => { p.iter().for_each(|t| t.visit_vars(f)); r.visit_vars(f); }
+            _ => {}
+        }
+    }
+
+    fn map_vars(&self, f: &mut impl FnMut(u32) -> Self) -> Self {
+        match self {
+            Self::Var(v) => f(*v),
+            Self::Secret(i) => Self::Secret(Box::new(i.map_vars(f))),
+            Self::Named(n, a) => Self::Named(n.clone(), a.iter().map(|t| t.map_vars(f)).collect()),
+            Self::Fn(p, r, e) => Self::Fn(p.iter().map(|t| t.map_vars(f)).collect(), Box::new(r.map_vars(f)), e.clone()),
+            Self::Tuple(e) => Self::Tuple(e.iter().map(|t| t.map_vars(f)).collect()),
+            other => other.clone(),
         }
     }
 
@@ -105,19 +65,9 @@ impl Ty {
     pub fn contains_secret(&self) -> bool {
         match self {
             Self::Secret(_) => true,
-            Self::Unit
-            | Self::Bool
-            | Self::I64
-            | Self::U64
-            | Self::F64
-            | Self::Decimal(_)
-            | Self::Str
-            | Self::Var(_)
-            | Self::Never => false,
-            Self::Named(_, args) | Self::Tuple(args) => args.iter().any(Self::contains_secret),
-            Self::Fn(params, ret, _) => {
-                params.iter().any(Self::contains_secret) || ret.contains_secret()
-            }
+            Self::Named(_, a) | Self::Tuple(a) => a.iter().any(Self::contains_secret),
+            Self::Fn(p, r, _) => p.iter().any(Self::contains_secret) || r.contains_secret(),
+            _ => false,
         }
     }
 
@@ -125,25 +75,20 @@ impl Ty {
     #[must_use]
     pub fn structural_depth(&self) -> usize {
         match self {
-            Self::Unit
-            | Self::Bool
-            | Self::I64
-            | Self::U64
-            | Self::F64
-            | Self::Decimal(_)
-            | Self::Str
-            | Self::Var(_)
-            | Self::Never => 1,
-            Self::Secret(inner) => 1 + inner.structural_depth(),
-            Self::Named(_, args) | Self::Tuple(args) => {
-                1 + args.iter().map(Self::structural_depth).max().unwrap_or(0)
-            }
-            Self::Fn(params, ret, _) => {
-                let max_p = params.iter().map(Self::structural_depth).max().unwrap_or(0);
-                1 + max_p.max(ret.structural_depth())
-            }
+            Self::Secret(i) => 1 + i.structural_depth(),
+            Self::Named(_, a) | Self::Tuple(a) => 1 + a.iter().map(Self::structural_depth).max().unwrap_or(0),
+            Self::Fn(p, r, _) => 1 + p.iter().map(Self::structural_depth).max().unwrap_or(0).max(r.structural_depth()),
+            _ => 1,
         }
     }
+}
+
+fn fmt_joined<T: fmt::Display>(f: &mut fmt::Formatter<'_>, items: &[T], sep: &str) -> fmt::Result {
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 { f.write_str(sep)?; }
+        write!(f, "{item}")?;
+    }
+    Ok(())
 }
 
 impl fmt::Display for Ty {
@@ -158,92 +103,38 @@ impl fmt::Display for Ty {
             Self::Str => f.write_str("Str"),
             Self::Secret(inner) => write!(f, "Secret<{inner}>"),
             Self::Var(v) => write!(f, "?{v}"),
+            Self::Never => f.write_str("!"),
             Self::Named(name, args) => {
                 f.write_str(name)?;
-                if !args.is_empty() {
-                    f.write_str("<")?;
-                    for (i, a) in args.iter().enumerate() {
-                        if i > 0 {
-                            f.write_str(", ")?;
-                        }
-                        write!(f, "{a}")?;
-                    }
-                    f.write_str(">")?;
-                }
+                if !args.is_empty() { f.write_str("<")?; fmt_joined(f, args, ", ")?; f.write_str(">")?; }
                 Ok(())
             }
             Self::Fn(params, ret, effs) => {
-                f.write_str("(")?;
-                for (i, p) in params.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(", ")?;
-                    }
-                    write!(f, "{p}")?;
-                }
-                write!(f, ") -> {ret}")?;
-                if !effs.is_empty() {
-                    f.write_str(" by ")?;
-                    for (i, e) in effs.iter().enumerate() {
-                        if i > 0 {
-                            f.write_str(", ")?;
-                        }
-                        f.write_str(e)?;
-                    }
-                }
+                f.write_str("(")?; fmt_joined(f, params, ", ")?; write!(f, ") -> {ret}")?;
+                if !effs.is_empty() { f.write_str(" by ")?; fmt_joined(f, effs, ", ")?; }
                 Ok(())
             }
-            Self::Tuple(elems) => {
-                f.write_str("(")?;
-                for (i, e) in elems.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(", ")?;
-                    }
-                    write!(f, "{e}")?;
-                }
-                f.write_str(")")
-            }
-            Self::Never => f.write_str("!"),
+            Self::Tuple(elems) => { f.write_str("(")?; fmt_joined(f, elems, ", ")?; f.write_str(")") }
         }
     }
 }
 
 /// Relational operator for `when` refinement predicates (`QF_IDL` / Octagon slice).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RefinementOp {
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-}
+pub enum RefinementOp { Eq, Ne, Lt, Le, Gt, Ge }
 
 impl fmt::Display for RefinementOp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let s = match self {
-            Self::Eq => "==",
-            Self::Ne => "!=",
-            Self::Lt => "<",
-            Self::Le => "<=",
-            Self::Gt => ">",
-            Self::Ge => ">=",
-        };
-        f.write_str(s)
+        f.write_str(match self {
+            Self::Eq => "==", Self::Ne => "!=", Self::Lt => "<",
+            Self::Le => "<=", Self::Gt => ">", Self::Ge => ">=",
+        })
     }
 }
 
 /// Right-hand-side term in a `when` refinement predicate.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum RefinementTerm {
-    /// Integer constant.
-    IntConst(i64),
-    /// Named variable reference.
-    Var(String),
-    /// Slice/array length `len(x)`.
-    Len(String),
-    /// Affine offset `term + delta`.
-    Add(Box<RefinementTerm>, i64),
-}
+pub enum RefinementTerm { IntConst(i64), Var(String), Len(String), Add(Box<RefinementTerm>, i64) }
 
 impl fmt::Display for RefinementTerm {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -251,110 +142,62 @@ impl fmt::Display for RefinementTerm {
             Self::IntConst(c) => write!(f, "{c}"),
             Self::Var(v) => f.write_str(v),
             Self::Len(v) => write!(f, "len({v})"),
-            Self::Add(base, delta) => {
-                if *delta >= 0 {
-                    write!(f, "{base} + {delta}")
-                } else {
-                    write!(f, "{base} - {}", delta.unsigned_abs())
-                }
-            }
+            Self::Add(base, d) if *d >= 0 => write!(f, "{base} + {d}"),
+            Self::Add(base, d) => write!(f, "{base} - {}", d.unsigned_abs()),
         }
     }
 }
 
 /// A `when` refinement predicate attached to a binding or type.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RefinementPred {
-    pub lhs: String,
-    pub op: RefinementOp,
-    pub rhs: RefinementTerm,
-}
+pub struct RefinementPred { pub lhs: String, pub op: RefinementOp, pub rhs: RefinementTerm }
 
 impl RefinementPred {
-    /// Creates a new `when` predicate `lhs <op> rhs`.
     #[must_use]
     pub fn new(lhs: impl Into<String>, op: RefinementOp, rhs: RefinementTerm) -> Self {
-        Self {
-            lhs: lhs.into(),
-            op,
-            rhs,
-        }
+        Self { lhs: lhs.into(), op, rhs }
     }
 }
 
 impl fmt::Display for RefinementPred {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {} {}", self.lhs, self.op, self.rhs)
-    }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{} {} {}", self.lhs, self.op, self.rhs) }
 }
 
 /// Rank-1 polymorphic type scheme (`forall vars. ty where caps, refinements`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scheme {
-    /// Universally quantified type variable IDs.
     pub quantified: Vec<u32>,
-    /// Underlying monotype body.
     pub ty: Ty,
-    /// Capability bounds attached to quantified type variables.
     pub required_caps: BTreeMap<u32, CapMask>,
-    /// Attached `when` refinement predicates.
     pub refinements: Vec<RefinementPred>,
 }
 
 impl Scheme {
-    /// Wraps a monomorphic type as a scheme with no quantified variables.
     #[must_use]
     pub fn mono(ty: Ty) -> Self {
-        Self {
-            quantified: Vec::new(),
-            ty,
-            required_caps: BTreeMap::new(),
-            refinements: Vec::new(),
-        }
+        Self { quantified: Vec::new(), ty, required_caps: BTreeMap::new(), refinements: Vec::new() }
     }
 }
 
 /// Lexical typing environment mapping variable names to Rank-1 schemes.
 #[derive(Debug, Clone, Default)]
-pub struct TypeEnv {
-    bindings: BTreeMap<String, Scheme>,
-}
+pub struct TypeEnv { bindings: BTreeMap<String, Scheme> }
 
 impl TypeEnv {
-    /// Creates an empty typing environment.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Inserts or shadows a binding in the environment.
-    pub fn insert(&mut self, name: impl Into<String>, scheme: Scheme) {
-        self.bindings.insert(name.into(), scheme);
-    }
-
-    /// Looks up a binding by name.
-    #[must_use]
-    pub fn get(&self, name: &str) -> Option<&Scheme> {
-        self.bindings.get(name)
-    }
-
-    /// Returns a cloned environment with an additional binding.
-    #[must_use]
-    pub fn extend(&self, name: impl Into<String>, scheme: Scheme) -> Self {
+    #[must_use] pub fn new() -> Self { Self::default() }
+    pub fn insert(&mut self, name: impl Into<String>, scheme: Scheme) { self.bindings.insert(name.into(), scheme); }
+    #[must_use] pub fn get(&self, name: &str) -> Option<&Scheme> { self.bindings.get(name) }
+    #[must_use] pub fn extend(&self, name: impl Into<String>, scheme: Scheme) -> Self {
         let mut next = self.clone();
         next.insert(name, scheme);
         next
     }
-
-    /// Collects all free (non-quantified) type variables across the environment.
     #[must_use]
     pub fn free_vars(&self) -> BTreeSet<u32> {
         let mut out = BTreeSet::new();
-        for scheme in self.bindings.values() {
-            let mut fvs = scheme.ty.free_vars();
-            for q in &scheme.quantified {
-                fvs.remove(q);
-            }
+        for s in self.bindings.values() {
+            let mut fvs = s.ty.free_vars();
+            for q in &s.quantified { fvs.remove(q); }
             out.extend(fvs);
         }
         out
@@ -364,50 +207,16 @@ impl TypeEnv {
 /// Core expression AST for bidirectional `Jpi5Solver::infer` / `Jpi5Solver::check`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
-    LitUnit,
-    LitBool(bool),
-    LitI64(i64),
-    LitU64(u64),
-    /// IEEE 754 `f64` stored as `to_bits()` for deterministic `Eq`.
-    LitF64(u64),
-    LitDecimal { scale: u8 },
-    LitStr(String),
+    LitUnit, LitBool(bool), LitI64(i64), LitU64(u64), LitF64(u64), LitDecimal { scale: u8 }, LitStr(String),
     Var(String),
     Tuple(Vec<Expr>),
-    Lam {
-        params: Vec<(String, Option<Ty>)>,
-        body: Box<Expr>,
-        effects: Vec<String>,
-    },
-    App {
-        callee: Box<Expr>,
-        args: Vec<Expr>,
-    },
-    Let {
-        name: String,
-        ann: Option<Ty>,
-        when_preds: Vec<RefinementPred>,
-        value: Box<Expr>,
-        body: Box<Expr>,
-    },
-    If {
-        cond: Box<Expr>,
-        then_branch: Box<Expr>,
-        else_branch: Box<Expr>,
-    },
-    /// Wraps a value into `Secret<T>`.
+    Lam { params: Vec<(String, Option<Ty>)>, body: Box<Expr>, effects: Vec<String> },
+    App { callee: Box<Expr>, args: Vec<Expr> },
+    Let { name: String, ann: Option<Ty>, when_preds: Vec<RefinementPred>, value: Box<Expr>, body: Box<Expr> },
+    If { cond: Box<Expr>, then_branch: Box<Expr>, else_branch: Box<Expr> },
     WrapSecret(Box<Expr>),
-    /// Built-in Rank-2 `Secret<T>::expose_scoped(|plain| body)` (Gate 3).
-    ExposeScoped {
-        secret: Box<Expr>,
-        param: String,
-        body: Box<Expr>,
-    },
-    /// Explicit type annotation switching bidirectional mode to `check`.
-    Ann {
-        expr: Box<Expr>,
-        ty: Ty,
-    },
+    ExposeScoped { secret: Box<Expr>, param: String, body: Box<Expr> },
+    Ann { expr: Box<Expr>, ty: Ty },
 }
 
 /// Result of bidirectional $\mathbf{JPI}_5$ inference for an expression.
@@ -420,73 +229,83 @@ pub struct Inferred {
     pub pc_secret: bool,
 }
 
-/// Canonical monomorphization key uniquely identifying a generic specialization.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct MonoKey {
-    pub item: String,
-    pub canonical_args: Vec<String>,
-    pub digest: [u8; 32],
+/// Graded `{0, 1, ω}` linear/affine multiplicity semiring for $\lambda_{\mathrm{GUA}}$
+/// Zero-Proof-Tax Principal Inference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Multiplicity { Zero, One, Omega }
+
+impl Multiplicity {
+    /// Graded semiring addition (`0 + x = x`, `1 + 1 = ω`, `ω + _ = ω`).
+    #[must_use]
+    pub const fn add(self, rhs: Self) -> Self {
+        match (self, rhs) { (Self::Zero, x) | (x, Self::Zero) => x, _ => Self::Omega }
+    }
+    /// Graded semiring multiplication (`0 * _ = 0`, `1 * x = x`, `ω * ω = ω`).
+    #[must_use]
+    pub const fn mul(self, rhs: Self) -> Self {
+        match (self, rhs) {
+            (Self::Zero, _) | (_, Self::Zero) => Self::Zero,
+            (Self::One, x) | (x, Self::One) => x,
+            (Self::Omega, Self::Omega) => Self::Omega,
+        }
+    }
+    /// Lattice join across control-flow branches (`0 < 1 < ω`).
+    #[must_use]
+    pub const fn join(self, rhs: Self) -> Self {
+        match (self, rhs) {
+            (Self::Omega, _) | (_, Self::Omega) => Self::Omega,
+            (Self::One, _) | (_, Self::One) => Self::One,
+            (Self::Zero, Self::Zero) => Self::Zero,
+        }
+    }
 }
 
-/// Canonical ABI/layout erasure shape key shared across layout-isomorphic specializations.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ShapeKey {
-    pub shape_sig: String,
-    pub digest: [u8; 32],
+impl fmt::Display for Multiplicity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self { Self::Zero => "0", Self::One => "1", Self::Omega => "ω" })
+    }
 }
 
-/// Combined `MonoKey × ShapeKey` canonicalization pair.
+/// Single deterministic judgment unifying HM principal types, `{0, 1, ω}` multiplicity grades,
+/// `ClosedInterval` refinement bounds, 5-axis capabilities, and AARA linear fuel potential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrincipalJudgment {
+    pub ty: Ty,
+    pub caps: CapMask,
+    pub effects: Vec<String>,
+    pub refinements: Vec<RefinementPred>,
+    pub pc_secret: bool,
+    pub multiplicity: Multiplicity,
+    pub var_multiplicities: BTreeMap<String, Multiplicity>,
+    pub interval: ClosedInterval,
+    pub fuel_potential: u64,
+    pub zero_annotations: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MonoKey { pub item: String, pub canonical_args: Vec<String>, pub digest: [u8; 32] }
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ShapeKey { pub shape_sig: String, pub digest: [u8; 32] }
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CanonicalPair {
-    pub mono: MonoKey,
-    pub shape: ShapeKey,
-}
+pub struct CanonicalPair { pub mono: MonoKey, pub shape: ShapeKey }
 
 /// Errors produced by `Jpi5Solver`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Jpi5Error {
     UnboundVariable(String),
-    TypeMismatch {
-        expected: Ty,
-        found: Ty,
-    },
-    OccursCheck {
-        var: u32,
-        ty: Ty,
-    },
-    ArityMismatch {
-        expected: usize,
-        found: usize,
-    },
+    TypeMismatch { expected: Ty, found: Ty },
+    OccursCheck { var: u32, ty: Ty },
+    ArityMismatch { expected: usize, found: usize },
     NotCallable(Ty),
-    /// Attempted to leak `Secret<T>` into a non-secret type or across `expose_scoped`.
-    SecretLeak {
-        context: String,
-        ty: Ty,
-    },
-    /// Attempted to run a CPS/persisted effect inside `Secret<T>::expose_scoped`.
-    SecretExposeCps {
-        effect: String,
-    },
-    /// Capability bound violation (including `E-SEC-FORBIDDEN-IMPL`).
+    SecretLeak { context: String, ty: Ty },
+    SecretExposeCps { effect: String },
     CapabilityViolation(CapViolation),
-    /// Polymorphic recursion depth or structural growth limit exceeded.
-    PolyRecursion {
-        fn_name: String,
-        depth: usize,
-        max_depth: usize,
-    },
-    /// Contradictory `when` refinement predicates on a binding.
-    RefinementContradiction {
-        symbol: String,
-        detail: String,
-    },
-    /// Expected a `Secret<T>` receiver for `expose_scoped`.
+    PolyRecursion { fn_name: String, depth: usize, max_depth: usize },
+    RefinementContradiction { symbol: String, detail: String },
     ExpectedSecret(Ty),
 }
 
 impl Jpi5Error {
-    /// Returns the canonical diagnostic code for this solver error.
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
@@ -494,13 +313,7 @@ impl Jpi5Error {
             Self::SecretExposeCps { .. } => E_SEC_EXPOSE_CPS,
             Self::SecretLeak { .. } => E_SEC_FORBIDDEN_IMPL,
             Self::CapabilityViolation(v) => v.code,
-            Self::UnboundVariable(_)
-            | Self::TypeMismatch { .. }
-            | Self::OccursCheck { .. }
-            | Self::ArityMismatch { .. }
-            | Self::NotCallable(_)
-            | Self::RefinementContradiction { .. }
-            | Self::ExpectedSecret(_) => E_TYP_AMBIGUOUS,
+            _ => E_TYP_AMBIGUOUS,
         }
     }
 }
@@ -509,48 +322,40 @@ impl fmt::Display for Jpi5Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnboundVariable(v) => write!(f, "unbound variable `{v}`"),
-            Self::TypeMismatch { expected, found } => {
-                write!(f, "type mismatch: expected `{expected}`, found `{found}`")
-            }
-            Self::OccursCheck { var, ty } => {
-                write!(f, "occurs check failed: infinite type `?{var} = {ty}`")
-            }
-            Self::ArityMismatch { expected, found } => {
-                write!(f, "arity mismatch: expected {expected} argument(s), found {found}")
-            }
+            Self::TypeMismatch { expected, found } => write!(f, "type mismatch: expected `{expected}`, found `{found}`"),
+            Self::OccursCheck { var, ty } => write!(f, "occurs check failed: infinite type `?{var} = {ty}`"),
+            Self::ArityMismatch { expected, found } => write!(f, "arity mismatch: expected {expected} argument(s), found {found}"),
             Self::NotCallable(ty) => write!(f, "type `{ty}` is not callable"),
-            Self::SecretLeak { context, ty } => {
-                write!(f, "secret non-leakage violation in {context}: `{ty}`")
-            }
-            Self::SecretExposeCps { effect } => {
-                write!(
-                    f,
-                    "[{E_SEC_EXPOSE_CPS}] CPS/persisted effect `{effect}` forbidden inside expose_scoped"
-                )
-            }
+            Self::SecretLeak { context, ty } => write!(f, "secret non-leakage violation in {context}: `{ty}`"),
+            Self::SecretExposeCps { effect } => write!(f, "[{E_SEC_EXPOSE_CPS}] CPS/persisted effect `{effect}` forbidden inside expose_scoped"),
             Self::CapabilityViolation(v) => write!(f, "{v}"),
-            Self::PolyRecursion {
-                fn_name,
-                depth,
-                max_depth,
-            } => write!(
-                f,
-                "[{E_TYP_POLY_RECURSION}] polymorphic recursion in `{fn_name}` exceeded depth {depth}/{max_depth}"
-            ),
-            Self::RefinementContradiction { symbol, detail } => {
-                write!(f, "contradictory `when` refinement on `{symbol}`: {detail}")
+            Self::PolyRecursion { fn_name, depth, max_depth } => {
+                write!(f, "[{E_TYP_POLY_RECURSION}] polymorphic recursion in `{fn_name}` exceeded depth {depth}/{max_depth}")
             }
-            Self::ExpectedSecret(ty) => {
-                write!(f, "expected `Secret<T>` for `expose_scoped`, found `{ty}`")
-            }
+            Self::RefinementContradiction { symbol, detail } => write!(f, "contradictory `when` refinement on `{symbol}`: {detail}"),
+            Self::ExpectedSecret(ty) => write!(f, "expected `Secret<T>` for `expose_scoped`, found `{ty}`"),
         }
     }
 }
 
+const fn nom_mods(has_linear: bool, has_arena: bool, has_interior_mut: bool, is_ptr_int: bool, is_frozen_view: bool, non_copy: bool) -> TypeModifiers {
+    TypeModifiers { has_linear, has_arena, has_interior_mut, has_finalizer: false, is_secret: false, is_ptr_int, is_frozen_view, non_copy }
+}
+
+const BUILTIN_NOMINALS: &[(&str, TypeModifiers)] = &[
+    ("PtrInt", nom_mods(false, false, false, true, false, false)),
+    ("FrozenView", nom_mods(false, false, false, false, true, false)),
+    ("BufLease", nom_mods(true, false, false, false, false, false)),
+    ("Cell", nom_mods(false, false, true, false, false, true)),
+    ("Atomic", nom_mods(false, false, true, false, false, true)),
+    ("Mutex", nom_mods(false, false, true, false, false, true)),
+    ("Arena", nom_mods(false, true, false, false, false, true)),
+];
+
 /// Unified $\mathbf{JPI}_5$ bidirectional Hindley-Milner + refinement + capability solver.
 #[derive(Debug, Clone)]
 pub struct Jpi5Solver {
-    next_var: u32,
+    uf: UnionFind,
     subst: BTreeMap<u32, Ty>,
     var_caps: BTreeMap<u32, CapMask>,
     nominal_modifiers: BTreeMap<String, TypeModifiers>,
@@ -560,111 +365,35 @@ pub struct Jpi5Solver {
 }
 
 impl Default for Jpi5Solver {
-    fn default() -> Self {
-        Self::new()
-    }
+    fn default() -> Self { Self::new() }
 }
 
 impl Jpi5Solver {
-    /// Creates a new `Jpi5Solver` pre-populated with built-in Gift nominal type modifiers.
     #[must_use]
     pub fn new() -> Self {
-        let mut nominal_modifiers = BTreeMap::new();
-        nominal_modifiers.insert(
-            "PtrInt".to_owned(),
-            TypeModifiers {
-                is_ptr_int: true,
-                ..TypeModifiers::default()
-            },
-        );
-        nominal_modifiers.insert(
-            "FrozenView".to_owned(),
-            TypeModifiers {
-                is_frozen_view: true,
-                ..TypeModifiers::default()
-            },
-        );
-        nominal_modifiers.insert(
-            "BufLease".to_owned(),
-            TypeModifiers {
-                has_linear: true,
-                ..TypeModifiers::default()
-            },
-        );
-        nominal_modifiers.insert(
-            "Cell".to_owned(),
-            TypeModifiers {
-                has_interior_mut: true,
-                non_copy: true,
-                ..TypeModifiers::default()
-            },
-        );
-        nominal_modifiers.insert(
-            "Atomic".to_owned(),
-            TypeModifiers {
-                has_interior_mut: true,
-                non_copy: true,
-                ..TypeModifiers::default()
-            },
-        );
-        nominal_modifiers.insert(
-            "Mutex".to_owned(),
-            TypeModifiers {
-                has_interior_mut: true,
-                non_copy: true,
-                ..TypeModifiers::default()
-            },
-        );
-        nominal_modifiers.insert(
-            "Arena".to_owned(),
-            TypeModifiers {
-                has_arena: true,
-                non_copy: true,
-                ..TypeModifiers::default()
-            },
-        );
-
         Self {
-            next_var: 0,
+            uf: UnionFind::default(),
             subst: BTreeMap::new(),
             var_caps: BTreeMap::new(),
-            nominal_modifiers,
+            nominal_modifiers: BUILTIN_NOMINALS.iter().map(|&(n, m)| (n.to_owned(), m)).collect(),
             refinements: BTreeMap::new(),
             poly_rec_stacks: BTreeMap::new(),
             max_poly_rec_depth: DEFAULT_MAX_POLY_REC_DEPTH,
         }
     }
 
-    /// Configures a custom maximum polymorphic recursion depth.
     #[must_use]
-    pub const fn with_max_poly_rec_depth(mut self, max_depth: usize) -> Self {
-        self.max_poly_rec_depth = max_depth;
-        self
-    }
+    pub const fn with_max_poly_rec_depth(mut self, max_depth: usize) -> Self { self.max_poly_rec_depth = max_depth; self }
+    pub fn register_nominal_modifiers(&mut self, name: impl Into<String>, mods: TypeModifiers) { self.nominal_modifiers.insert(name.into(), mods); }
+    fn ensure_var(&mut self, var: u32) { while self.uf.len() <= var as usize { self.uf.push(); } }
+    pub fn fresh_var(&mut self) -> Ty { Ty::Var(self.uf.push()) }
 
-    /// Registers capability modifiers for a user-defined nominal type.
-    pub fn register_nominal_modifiers(&mut self, name: impl Into<String>, mods: TypeModifiers) {
-        self.nominal_modifiers.insert(name.into(), mods);
-    }
-
-    /// Allocates a fresh unification type variable `?n`.
-    pub fn fresh_var(&mut self) -> Ty {
-        let id = self.next_var;
-        self.next_var += 1;
-        Ty::Var(id)
-    }
-
-    /// Allocates a fresh unification type variable with a required capability bound.
     pub fn fresh_var_with_caps(&mut self, required: CapMask) -> Ty {
-        let id = self.next_var;
-        self.next_var += 1;
-        if required.bits() != 0 {
-            self.var_caps.insert(id, required);
-        }
+        let id = self.uf.push();
+        if required.bits() != 0 { self.var_caps.insert(id, required); }
         Ty::Var(id)
     }
 
-    /// Attaches a required capability bound to type variable `var`.
     pub fn require_var_caps(&mut self, var: u32, required: CapMask) -> Result<(), Jpi5Error> {
         let resolved = self.resolve(&Ty::Var(var));
         if let Ty::Var(v) = resolved {
@@ -676,124 +405,45 @@ impl Jpi5Solver {
         }
     }
 
-    /// Fully resolves a type through the current substitution map.
     #[must_use]
     pub fn resolve(&self, ty: &Ty) -> Ty {
-        match ty {
-            Ty::Var(v) => {
-                if let Some(bound) = self.subst.get(v) {
-                    self.resolve(bound)
-                } else {
-                    Ty::Var(*v)
-                }
-            }
-            Ty::Secret(inner) => Ty::Secret(Box::new(self.resolve(inner))),
-            Ty::Named(name, args) => {
-                Ty::Named(name.clone(), args.iter().map(|a| self.resolve(a)).collect())
-            }
-            Ty::Fn(params, ret, effs) => Ty::Fn(
-                params.iter().map(|p| self.resolve(p)).collect(),
-                Box::new(self.resolve(ret)),
-                effs.clone(),
-            ),
-            Ty::Tuple(elems) => Ty::Tuple(elems.iter().map(|e| self.resolve(e)).collect()),
-            other => other.clone(),
-        }
+        ty.map_vars(&mut |v| {
+            let root = self.uf.find_const(v);
+            self.subst.get(&root).map_or(Ty::Var(root), |bound| self.resolve(bound))
+        })
     }
 
-    /// Occurs check: returns `true` if `var` occurs freely inside `ty` after resolution.
     #[must_use]
     pub fn occurs(&self, var: u32, ty: &Ty) -> bool {
-        match self.resolve(ty) {
-            Ty::Var(v) => v == var,
-            Ty::Secret(inner) => self.occurs(var, &inner),
-            Ty::Named(_, args) | Ty::Tuple(args) => args.iter().any(|a| self.occurs(var, a)),
-            Ty::Fn(params, ret, _) => {
-                params.iter().any(|p| self.occurs(var, p)) || self.occurs(var, &ret)
-            }
-            Ty::Unit
-            | Ty::Bool
-            | Ty::I64
-            | Ty::U64
-            | Ty::F64
-            | Ty::Decimal(_)
-            | Ty::Str
-            | Ty::Never => false,
-        }
+        self.resolve(ty).free_vars().contains(&self.uf.find_const(var))
     }
 
-    /// Unifies two types with occurs check, `Secret<T>` isolation, and capability bound checks.
+    fn unify_slice(&mut self, lhs: &[Ty], rhs: &[Ty]) -> Result<(), Jpi5Error> {
+        if lhs.len() != rhs.len() { return Err(Jpi5Error::ArityMismatch { expected: lhs.len(), found: rhs.len() }); }
+        for (x, y) in lhs.iter().zip(rhs.iter()) { self.unify(x, y)?; }
+        Ok(())
+    }
+
     pub fn unify(&mut self, lhs: &Ty, rhs: &Ty) -> Result<(), Jpi5Error> {
-        let a = self.resolve(lhs);
-        let b = self.resolve(rhs);
-
-        if a == b {
-            return Ok(());
-        }
-
+        let (a, b) = (self.resolve(lhs), self.resolve(rhs));
+        if a == b { return Ok(()); }
         match (a, b) {
             (Ty::Never, _) | (_, Ty::Never) => Ok(()),
             (Ty::Var(v), other) | (other, Ty::Var(v)) => self.bind_var(v, other),
             (Ty::Secret(i1), Ty::Secret(i2)) => self.unify(&i1, &i2),
-            (s @ Ty::Secret(_), other) | (other, s @ Ty::Secret(_)) => {
-                Err(Jpi5Error::SecretLeak {
-                    context: format!("cannot unify `{s}` with non-secret `{other}`"),
-                    ty: s,
-                })
+            (s @ Ty::Secret(_), other) | (other, s @ Ty::Secret(_)) => Err(Jpi5Error::SecretLeak {
+                context: format!("cannot unify `{s}` with non-secret `{other}`"), ty: s,
+            }),
+            (Ty::Named(n1, a1), Ty::Named(n2, a2)) if n1 != n2 => {
+                Err(Jpi5Error::TypeMismatch { expected: Ty::Named(n1, a1), found: Ty::Named(n2, a2) })
             }
-            (Ty::Named(n1, a1), Ty::Named(n2, a2)) => {
-                if n1 != n2 {
-                    return Err(Jpi5Error::TypeMismatch {
-                        expected: Ty::Named(n1, a1),
-                        found: Ty::Named(n2, a2),
-                    });
-                }
-                if a1.len() != a2.len() {
-                    return Err(Jpi5Error::ArityMismatch {
-                        expected: a1.len(),
-                        found: a2.len(),
-                    });
-                }
-                for (x, y) in a1.iter().zip(a2.iter()) {
-                    self.unify(x, y)?;
-                }
-                Ok(())
-            }
-            (Ty::Tuple(e1), Ty::Tuple(e2)) => {
-                if e1.len() != e2.len() {
-                    return Err(Jpi5Error::ArityMismatch {
-                        expected: e1.len(),
-                        found: e2.len(),
-                    });
-                }
-                for (x, y) in e1.iter().zip(e2.iter()) {
-                    self.unify(x, y)?;
-                }
-                Ok(())
-            }
-            (Ty::Fn(p1, r1, e1), Ty::Fn(p2, r2, e2)) => {
-                if p1.len() != p2.len() {
-                    return Err(Jpi5Error::ArityMismatch {
-                        expected: p1.len(),
-                        found: p2.len(),
-                    });
-                }
-                for (x, y) in p1.iter().zip(p2.iter()) {
-                    self.unify(x, y)?;
-                }
+            (Ty::Named(_, a1), Ty::Named(_, a2)) | (Ty::Tuple(a1), Ty::Tuple(a2)) => self.unify_slice(&a1, &a2),
+            (Ty::Fn(p1, r1, mut s1), Ty::Fn(p2, r2, mut s2)) => {
+                self.unify_slice(&p1, &p2)?;
                 self.unify(&r1, &r2)?;
-                let mut s1 = e1;
-                let mut s2 = e2;
-                s1.sort();
-                s1.dedup();
-                s2.sort();
-                s2.dedup();
-                if s1 != s2 {
-                    return Err(Jpi5Error::TypeMismatch {
-                        expected: Ty::Fn(p1, r1, s1),
-                        found: Ty::Fn(p2, r2, s2),
-                    });
-                }
+                dedup_effects(&mut s1);
+                dedup_effects(&mut s2);
+                if s1 != s2 { return Err(Jpi5Error::TypeMismatch { expected: Ty::Fn(p1, r1, s1), found: Ty::Fn(p2, r2, s2) }); }
                 Ok(())
             }
             (expected, found) => Err(Jpi5Error::TypeMismatch { expected, found }),
@@ -801,187 +451,85 @@ impl Jpi5Solver {
     }
 
     fn bind_var(&mut self, var: u32, ty: Ty) -> Result<(), Jpi5Error> {
+        self.ensure_var(var);
+        let r_var = self.uf.find(var);
         if let Ty::Var(other_v) = ty {
-            if other_v == var {
-                return Ok(());
-            }
-            if let Some(req) = self.var_caps.get(&var).copied() {
-                let merged = self
-                    .var_caps
-                    .get(&other_v)
-                    .copied()
-                    .unwrap_or(CapMask::EMPTY)
-                    .join(req);
-                self.var_caps.insert(other_v, merged);
-            }
-            self.subst.insert(var, Ty::Var(other_v));
+            self.ensure_var(other_v);
+            let r_other = self.uf.find(other_v);
+            if r_var == r_other { return Ok(()); }
+            let merged = self.var_caps.remove(&r_var).unwrap_or(CapMask::EMPTY)
+                .join(self.var_caps.remove(&r_other).unwrap_or(CapMask::EMPTY));
+            let root = self.uf.union(r_var, r_other);
+            if merged.bits() != 0 { self.var_caps.insert(root, merged); }
             return Ok(());
         }
-
-        if self.occurs(var, &ty) {
-            return Err(Jpi5Error::OccursCheck { var, ty });
-        }
-
-        if let Some(req) = self.var_caps.get(&var).copied() {
-            self.check_type_caps(&ty, req)?;
-        }
-
-        self.subst.insert(var, ty);
+        if self.occurs(r_var, &ty) { return Err(Jpi5Error::OccursCheck { var: r_var, ty }); }
+        if let Some(req) = self.var_caps.get(&r_var).copied() { self.check_type_caps(&ty, req)?; }
+        self.subst.insert(r_var, ty);
         Ok(())
     }
 
-    /// Infers the 5-axis capability mask of `ty` after resolving substitutions.
     #[must_use]
     pub fn infer_caps(&self, ty: &Ty) -> CapMask {
         match self.resolve(ty) {
-            Ty::Unit
-            | Ty::Bool
-            | Ty::I64
-            | Ty::U64
-            | Ty::F64
-            | Ty::Decimal(_)
-            | Ty::Never => CapMask::ALL,
+            Ty::Unit | Ty::Bool | Ty::I64 | Ty::U64 | Ty::F64 | Ty::Decimal(_) | Ty::Never => CapMask::ALL,
             Ty::Str => CapMask::SEND | CapMask::CODEC | CapMask::PERSISTED | CapMask::PURE_FROZEN,
-            Ty::Secret(inner) => {
-                let inner_caps = self.infer_caps(&inner);
-                derive_struct_caps(
-                    &[inner_caps],
-                    &[],
-                    TypeModifiers {
-                        is_secret: true,
-                        ..TypeModifiers::default()
-                    },
-                )
-            }
+            Ty::Secret(inner) => derive_struct_caps(&[self.infer_caps(&inner)], &[], TypeModifiers { is_secret: true, ..TypeModifiers::default() }),
             Ty::Tuple(elems) => {
-                let elem_caps: Vec<CapMask> = elems.iter().map(|e| self.infer_caps(e)).collect();
-                derive_struct_caps(&elem_caps, &[], TypeModifiers::default())
+                let caps: Vec<CapMask> = elems.iter().map(|e| self.infer_caps(e)).collect();
+                derive_struct_caps(&caps, &[], TypeModifiers::default())
             }
             Ty::Named(name, args) => {
-                let arg_caps: Vec<CapMask> = args.iter().map(|a| self.infer_caps(a)).collect();
-                let mods = self
-                    .nominal_modifiers
-                    .get(&name)
-                    .copied()
-                    .unwrap_or_default();
-                derive_struct_caps(&[], &arg_caps, mods)
+                let caps: Vec<CapMask> = args.iter().map(|a| self.infer_caps(a)).collect();
+                derive_struct_caps(&[], &caps, self.nominal_modifiers.get(&name).copied().unwrap_or_default())
             }
             Ty::Fn(_, _, _) => CapMask::COPY | CapMask::SEND | CapMask::PURE_FROZEN,
             Ty::Var(v) => self.var_caps.get(&v).copied().unwrap_or(CapMask::EMPTY),
         }
     }
 
-    /// Verifies that `ty` satisfies `required` capabilities, enforcing `E-SEC-FORBIDDEN-IMPL`
-    /// on `Secret<T>`.
     pub fn check_type_caps(&self, ty: &Ty, required: CapMask) -> Result<(), Jpi5Error> {
         let resolved = self.resolve(ty);
         if resolved.contains_secret() {
-            CapLattice::check_secret_bound(&resolved.to_string(), required)
-                .map_err(Jpi5Error::CapabilityViolation)?;
+            CapLattice::check_secret_bound(&resolved.to_string(), required).map_err(Jpi5Error::CapabilityViolation)?;
         }
-        let actual = self.infer_caps(&resolved);
-        CapLattice::check_satisfies(&resolved.to_string(), actual, required)
+        CapLattice::check_satisfies(&resolved.to_string(), self.infer_caps(&resolved), required)
             .map_err(Jpi5Error::CapabilityViolation)
     }
 
-    /// Generalizes `ty` into a Rank-1 `Scheme` by quantifying all free variables not in `env`.
     #[must_use]
     pub fn generalize(&self, env: &TypeEnv, ty: &Ty) -> Scheme {
         let resolved = self.resolve(ty);
         let mut env_fvs = BTreeSet::new();
-        for v in env.free_vars() {
-            env_fvs.extend(self.resolve(&Ty::Var(v)).free_vars());
-        }
-        let quantified: Vec<u32> = resolved
-            .free_vars()
-            .into_iter()
-            .filter(|v| !env_fvs.contains(v))
-            .collect();
-        let mut required_caps = BTreeMap::new();
-        for &q in &quantified {
-            if let Some(&caps) = self.var_caps.get(&q) {
-                required_caps.insert(q, caps);
-            }
-        }
-        Scheme {
-            quantified,
-            ty: resolved,
-            required_caps,
-            refinements: Vec::new(),
-        }
+        for v in env.free_vars() { env_fvs.extend(self.resolve(&Ty::Var(v)).free_vars()); }
+        let quantified: Vec<u32> = resolved.free_vars().into_iter().filter(|v| !env_fvs.contains(v)).collect();
+        let required_caps = quantified.iter().filter_map(|&q| self.var_caps.get(&q).map(|&c| (q, c))).collect();
+        Scheme { quantified, ty: resolved, required_caps, refinements: Vec::new() }
     }
 
-    /// Instantiates a Rank-1 `Scheme` with fresh unification variables and copies its
-    /// capability bounds onto the fresh variables.
     pub fn instantiate(&mut self, scheme: &Scheme) -> Ty {
         let mut mapping = BTreeMap::new();
         for &q in &scheme.quantified {
-            let fresh = if let Some(&req) = scheme.required_caps.get(&q) {
-                self.fresh_var_with_caps(req)
-            } else {
-                self.fresh_var()
-            };
+            let fresh = if let Some(&r) = scheme.required_caps.get(&q) { self.fresh_var_with_caps(r) } else { self.fresh_var() };
             mapping.insert(q, fresh);
         }
-        substitute_vars(&scheme.ty, &mapping)
+        scheme.ty.map_vars(&mut |v| mapping.get(&v).cloned().unwrap_or(Ty::Var(v)))
     }
 
-    /// Attaches a `when` refinement predicate to `symbol` and checks simple integer interval
-    /// consistency.
-    pub fn attach_when(
-        &mut self,
-        symbol: impl Into<String>,
-        pred: RefinementPred,
-    ) -> Result<(), Jpi5Error> {
+    pub fn attach_when(&mut self, symbol: impl Into<String>, pred: RefinementPred) -> Result<(), Jpi5Error> {
         let sym = symbol.into();
         self.refinements.entry(sym.clone()).or_default().push(pred);
         self.check_refinement_consistency(&sym)
     }
 
-    /// Returns all `when` refinement predicates attached to `symbol`.
     #[must_use]
     pub fn refinements_for(&self, symbol: &str) -> &[RefinementPred] {
         self.refinements.get(symbol).map_or(&[], Vec::as_slice)
     }
 
-    /// Checks whether integer constant bounds attached to `symbol` are mutually consistent.
     pub fn check_refinement_consistency(&self, symbol: &str) -> Result<(), Jpi5Error> {
-        let Some(preds) = self.refinements.get(symbol) else {
-            return Ok(());
-        };
-        let mut lower: Option<i64> = None;
-        let mut upper: Option<i64> = None;
-        for p in preds {
-            if p.lhs != symbol {
-                continue;
-            }
-            if let RefinementTerm::IntConst(c) = p.rhs {
-                match p.op {
-                    RefinementOp::Eq => {
-                        lower = Some(lower.map_or(c, |l| l.max(c)));
-                        upper = Some(upper.map_or(c, |u| u.min(c)));
-                    }
-                    RefinementOp::Ge => {
-                        lower = Some(lower.map_or(c, |l| l.max(c)));
-                    }
-                    RefinementOp::Gt => {
-                        let inc = c.saturating_add(1);
-                        lower = Some(lower.map_or(inc, |l| l.max(inc)));
-                    }
-                    RefinementOp::Le => {
-                        upper = Some(upper.map_or(c, |u| u.min(c)));
-                    }
-                    RefinementOp::Lt => {
-                        let dec = c.saturating_sub(1);
-                        upper = Some(upper.map_or(dec, |u| u.min(dec)));
-                    }
-                    RefinementOp::Ne => {}
-                }
-            }
-        }
-        if let (Some(l), Some(u)) = (lower, upper)
-            && l > u
-        {
+        let Some(preds) = self.refinements.get(symbol) else { return Ok(()); };
+        if let Err((l, u)) = refinement_bounds_i64(symbol, preds) {
             return Err(Jpi5Error::RefinementContradiction {
                 symbol: symbol.to_owned(),
                 detail: format!("unsatisfiable integer bounds: lower {l} > upper {u}"),
@@ -990,493 +538,417 @@ impl Jpi5Solver {
         Ok(())
     }
 
-    /// Enters a polymorphic instantiation frame for `fn_name`, enforcing the polymorphic
-    /// recursion depth and structural-growth guard (`E-TYP-POLY-RECURSION`).
-    pub fn enter_poly_instantiation(
-        &mut self,
-        fn_name: &str,
-        type_args: &[Ty],
-    ) -> Result<(), Jpi5Error> {
-        let max_arg_depth = type_args
-            .iter()
-            .map(|t| self.resolve(t).structural_depth())
-            .max()
-            .unwrap_or(0);
+    pub fn enter_poly_instantiation(&mut self, fn_name: &str, type_args: &[Ty]) -> Result<(), Jpi5Error> {
+        let max_depth = type_args.iter().map(|t| self.resolve(t).structural_depth()).max().unwrap_or(0);
         let stack = self.poly_rec_stacks.entry(fn_name.to_owned()).or_default();
-        let next_depth = stack.len() + 1;
-        if next_depth > self.max_poly_rec_depth {
-            return Err(Jpi5Error::PolyRecursion {
-                fn_name: fn_name.to_owned(),
-                depth: next_depth,
-                max_depth: self.max_poly_rec_depth,
-            });
+        let next = stack.len() + 1;
+        let growing = stack.len() >= 3
+            && stack.windows(2).all(|w| w[1] > w[0])
+            && stack.last().is_some_and(|&prev| max_depth > prev);
+        if next > self.max_poly_rec_depth || growing {
+            return Err(Jpi5Error::PolyRecursion { fn_name: fn_name.to_owned(), depth: next, max_depth: self.max_poly_rec_depth });
         }
-        // Detect unbounded strictly-growing polymorphic recursion (e.g. f<T> -> f<Box<T>>)
-        if stack.len() >= 3
-            && stack
-                .windows(2)
-                .all(|w| w[1] > w[0])
-            && stack.last().is_some_and(|&prev| max_arg_depth > prev)
-        {
-            return Err(Jpi5Error::PolyRecursion {
-                fn_name: fn_name.to_owned(),
-                depth: next_depth,
-                max_depth: self.max_poly_rec_depth,
-            });
-        }
-        stack.push(max_arg_depth);
+        stack.push(max_depth);
         Ok(())
     }
 
-    /// Exits the most recent polymorphic instantiation frame for `fn_name`.
     pub fn exit_poly_instantiation(&mut self, fn_name: &str) {
         if let Some(stack) = self.poly_rec_stacks.get_mut(fn_name) {
             stack.pop();
-            if stack.is_empty() {
-                self.poly_rec_stacks.remove(fn_name);
-            }
+            if stack.is_empty() { self.poly_rec_stacks.remove(fn_name); }
         }
     }
 
-    /// Bidirectional synthesis mode ($\Gamma \vdash e \Rightarrow \tau$).
-    pub fn infer(&mut self, env: &TypeEnv, expr: &Expr) -> Result<Inferred, Jpi5Error> {
-        self.infer_inner(env, expr, false)
+    pub fn infer(&mut self, env: &TypeEnv, expr: &Expr) -> Result<Inferred, Jpi5Error> { self.infer_inner(env, expr, false) }
+    pub fn check(&mut self, env: &TypeEnv, expr: &Expr, expected: &Ty) -> Result<Inferred, Jpi5Error> { self.check_inner(env, expr, expected, false) }
+    pub fn infer_zero_tax_principal(&mut self, env: &TypeEnv, expr: &Expr) -> Result<PrincipalJudgment, Jpi5Error> {
+        infer_zero_tax_principal(self, env, expr)
     }
 
-    /// Bidirectional checking mode ($\Gamma \vdash e \Leftarrow \tau$).
-    pub fn check(
-        &mut self,
-        env: &TypeEnv,
-        expr: &Expr,
-        expected: &Ty,
-    ) -> Result<Inferred, Jpi5Error> {
-        self.check_inner(env, expr, expected, false)
+    fn infer_list(&mut self, env: &TypeEnv, exprs: &[Expr], pc_secret: bool) -> Result<(Vec<Ty>, Vec<String>, bool), Jpi5Error> {
+        let (mut tys, mut effs, mut tainted) = (Vec::with_capacity(exprs.len()), Vec::new(), pc_secret);
+        for e in exprs {
+            let inf = self.infer_inner(env, e, pc_secret)?;
+            tys.push(inf.ty);
+            effs.extend(inf.effects);
+            tainted |= inf.pc_secret;
+        }
+        Ok((tys, effs, tainted))
     }
 
-    fn infer_inner(
-        &mut self,
-        env: &TypeEnv,
-        expr: &Expr,
-        pc_secret: bool,
-    ) -> Result<Inferred, Jpi5Error> {
+    fn infer_inner(&mut self, env: &TypeEnv, expr: &Expr, pc_secret: bool) -> Result<Inferred, Jpi5Error> {
+        if let Some(ty) = lit_ty(expr) {
+            return Ok(self.mk_inferred(ty, Vec::new(), Vec::new(), pc_secret));
+        }
         match expr {
-            Expr::LitUnit => Ok(self.mk_inferred(Ty::Unit, Vec::new(), Vec::new(), pc_secret)),
-            Expr::LitBool(_) => Ok(self.mk_inferred(Ty::Bool, Vec::new(), Vec::new(), pc_secret)),
-            Expr::LitI64(_) => Ok(self.mk_inferred(Ty::I64, Vec::new(), Vec::new(), pc_secret)),
-            Expr::LitU64(_) => Ok(self.mk_inferred(Ty::U64, Vec::new(), Vec::new(), pc_secret)),
-            Expr::LitF64(_) => Ok(self.mk_inferred(Ty::F64, Vec::new(), Vec::new(), pc_secret)),
-            Expr::LitDecimal { scale } => {
-                Ok(self.mk_inferred(Ty::Decimal(*scale), Vec::new(), Vec::new(), pc_secret))
-            }
-            Expr::LitStr(_) => Ok(self.mk_inferred(Ty::Str, Vec::new(), Vec::new(), pc_secret)),
             Expr::Var(name) => {
-                let scheme = env
-                    .get(name)
-                    .ok_or_else(|| Jpi5Error::UnboundVariable(name.clone()))?
-                    .clone();
+                let scheme = env.get(name).ok_or_else(|| Jpi5Error::UnboundVariable(name.clone()))?.clone();
                 let ty = self.instantiate(&scheme);
-                let refs = self.refinements_for(name).to_vec();
-                Ok(self.mk_inferred(ty, Vec::new(), refs, pc_secret))
+                Ok(self.mk_inferred(ty, Vec::new(), self.refinements_for(name).to_vec(), pc_secret))
             }
             Expr::Tuple(elems) => {
-                let mut tys = Vec::with_capacity(elems.len());
-                let mut effs = Vec::new();
-                let mut tainted = pc_secret;
-                for e in elems {
-                    let inf = self.infer_inner(env, e, pc_secret)?;
-                    tys.push(inf.ty);
-                    effs.extend(inf.effects);
-                    tainted |= inf.pc_secret;
-                }
+                let (tys, mut effs, tainted) = self.infer_list(env, elems, pc_secret)?;
                 dedup_effects(&mut effs);
                 Ok(self.mk_inferred(Ty::Tuple(tys), effs, Vec::new(), tainted))
             }
-            Expr::Lam {
-                params,
-                body,
-                effects,
-            } => {
+            Expr::Lam { params, body, effects } => {
                 let mut body_env = env.clone();
                 let mut param_tys = Vec::with_capacity(params.len());
                 for (name, ann) in params {
-                    let pty = match ann {
-                        Some(t) => t.clone(),
-                        None => self.fresh_var(),
-                    };
+                    let pty = ann.clone().unwrap_or_else(|| self.fresh_var());
                     body_env.insert(name.clone(), Scheme::mono(pty.clone()));
                     param_tys.push(pty);
                 }
                 let body_inf = self.infer_inner(&body_env, body, pc_secret)?;
                 let mut all_effs = effects.clone();
-                all_effs.extend(body_inf.effects);
-                dedup_effects(&mut all_effs);
-                let fn_ty = Ty::Fn(
-                    param_tys.into_iter().map(|t| self.resolve(&t)).collect(),
-                    Box::new(self.resolve(&body_inf.ty)),
-                    all_effs,
-                );
+                merge_effects(&mut all_effs, body_inf.effects);
+                let fn_ty = Ty::Fn(param_tys.into_iter().map(|t| self.resolve(&t)).collect(), Box::new(self.resolve(&body_inf.ty)), all_effs);
                 Ok(self.mk_inferred(fn_ty, Vec::new(), Vec::new(), pc_secret))
             }
             Expr::App { callee, args } => {
                 let callee_inf = self.infer_inner(env, callee, pc_secret)?;
-                let mut arg_tys = Vec::with_capacity(args.len());
+                let (arg_tys, arg_effs, arg_tainted) = self.infer_list(env, args, pc_secret)?;
                 let mut effs = callee_inf.effects;
-                let mut tainted = pc_secret | callee_inf.pc_secret;
-                for arg in args {
-                    let a = self.infer_inner(env, arg, pc_secret)?;
-                    arg_tys.push(a.ty);
-                    effs.extend(a.effects);
-                    tainted |= a.pc_secret;
-                }
+                effs.extend(arg_effs);
+                let tainted = pc_secret | callee_inf.pc_secret | arg_tainted;
                 let ret_var = self.fresh_var();
-                let callee_resolved = self.resolve(&callee_inf.ty);
-                match callee_resolved {
+                match self.resolve(&callee_inf.ty) {
                     Ty::Fn(param_tys, ret_ty, fn_effs) => {
-                        if param_tys.len() != arg_tys.len() {
-                            return Err(Jpi5Error::ArityMismatch {
-                                expected: param_tys.len(),
-                                found: arg_tys.len(),
-                            });
-                        }
-                        for (pt, at) in param_tys.iter().zip(arg_tys.iter()) {
-                            self.unify(pt, at)?;
-                        }
-                        effs.extend(fn_effs);
-                        dedup_effects(&mut effs);
+                        self.unify_slice(&param_tys, &arg_tys)?;
+                        merge_effects(&mut effs, fn_effs);
                         Ok(self.mk_inferred(self.resolve(&ret_ty), effs, Vec::new(), tainted))
                     }
-                    Ty::Var(_) => {
-                        let expected_fn = Ty::Fn(arg_tys, Box::new(ret_var.clone()), Vec::new());
-                        self.unify(&callee_resolved, &expected_fn)?;
+                    callee_var @ Ty::Var(_) => {
+                        self.unify(&callee_var, &Ty::Fn(arg_tys, Box::new(ret_var.clone()), Vec::new()))?;
                         dedup_effects(&mut effs);
                         Ok(self.mk_inferred(self.resolve(&ret_var), effs, Vec::new(), tainted))
                     }
                     other => Err(Jpi5Error::NotCallable(other)),
                 }
             }
-            Expr::Let {
-                name,
-                ann,
-                when_preds,
-                value,
-                body,
-            } => {
+            Expr::Let { name, ann, when_preds, value, body } => {
                 let val_inf = match ann {
-                    Some(expected) => self.check_inner(env, value, expected, pc_secret)?,
+                    Some(exp) => self.check_inner(env, value, exp, pc_secret)?,
                     None => self.infer_inner(env, value, pc_secret)?,
                 };
-                for pred in when_preds {
-                    self.attach_when(name.clone(), pred.clone())?;
-                }
+                for pred in when_preds { self.attach_when(name.clone(), pred.clone())?; }
                 let mut scheme = self.generalize(env, &val_inf.ty);
                 scheme.refinements = when_preds.clone();
-                let next_env = env.extend(name.clone(), scheme);
-                let mut body_inf =
-                    self.infer_inner(&next_env, body, pc_secret | val_inf.pc_secret)?;
-                body_inf.effects.extend(val_inf.effects);
-                dedup_effects(&mut body_inf.effects);
+                let mut body_inf = self.infer_inner(&env.extend(name.clone(), scheme), body, pc_secret | val_inf.pc_secret)?;
+                merge_effects(&mut body_inf.effects, val_inf.effects);
                 Ok(body_inf)
             }
-            Expr::If {
-                cond,
-                then_branch,
-                else_branch,
-            } => {
+            Expr::If { cond, then_branch, else_branch } => {
                 let cond_inf = self.check_inner(env, cond, &Ty::Bool, pc_secret)?;
-                let branch_secret = pc_secret | cond_inf.pc_secret | cond_inf.ty.contains_secret();
-                let then_inf = self.infer_inner(env, then_branch, branch_secret)?;
-                let else_inf = self.check_inner(env, else_branch, &then_inf.ty, branch_secret)?;
+                let branch_sec = pc_secret | cond_inf.pc_secret | cond_inf.ty.contains_secret();
+                let then_inf = self.infer_inner(env, then_branch, branch_sec)?;
+                let else_inf = self.check_inner(env, else_branch, &then_inf.ty, branch_sec)?;
                 let mut effs = cond_inf.effects;
                 effs.extend(then_inf.effects);
-                effs.extend(else_inf.effects);
-                dedup_effects(&mut effs);
-                Ok(self.mk_inferred(
-                    self.resolve(&then_inf.ty),
-                    effs,
-                    Vec::new(),
-                    branch_secret | then_inf.pc_secret | else_inf.pc_secret,
-                ))
+                merge_effects(&mut effs, else_inf.effects);
+                Ok(self.mk_inferred(self.resolve(&then_inf.ty), effs, Vec::new(), branch_sec | then_inf.pc_secret | else_inf.pc_secret))
             }
             Expr::WrapSecret(inner) => {
-                let inner_inf = self.infer_inner(env, inner, pc_secret)?;
-                let wrapped = Ty::Secret(Box::new(self.resolve(&inner_inf.ty)));
-                Ok(self.mk_inferred(wrapped, inner_inf.effects, Vec::new(), true))
+                let inf = self.infer_inner(env, inner, pc_secret)?;
+                Ok(self.mk_inferred(Ty::Secret(Box::new(self.resolve(&inf.ty))), inf.effects, Vec::new(), true))
             }
-            Expr::ExposeScoped {
-                secret,
-                param,
-                body,
-            } => {
+            Expr::ExposeScoped { secret, param, body } => {
                 let sec_inf = self.infer_inner(env, secret, pc_secret)?;
-                let sec_ty = self.resolve(&sec_inf.ty);
-                let inner_ty = match sec_ty {
-                    Ty::Secret(inner) => *inner,
-                    other => return Err(Jpi5Error::ExpectedSecret(other)),
+                let Ty::Secret(inner_box) = self.resolve(&sec_inf.ty) else {
+                    return Err(Jpi5Error::ExpectedSecret(self.resolve(&sec_inf.ty)));
                 };
-                // Gate 3: scoped exposure binds `param` to inner `T`, sets `pc_secret = true`,
-                // forbids CPS/persisted effects, and prevents leaking unmasked `Secret` or
-                // escaping secret-tainted raw values unless re-wrapped in `Secret<_>` or `Bool`/`Unit`.
-                let scoped_env = env.extend(param.clone(), Scheme::mono(inner_ty.clone()));
-                let body_inf = self.infer_inner(&scoped_env, body, true)?;
-                for eff in &body_inf.effects {
-                    if is_cps_or_persist_effect(eff) {
-                        return Err(Jpi5Error::SecretExposeCps {
-                            effect: eff.clone(),
-                        });
-                    }
+                let inner_ty = *inner_box;
+                let body_inf = self.infer_inner(&env.extend(param.clone(), Scheme::mono(inner_ty.clone())), body, true)?;
+                if let Some(eff) = body_inf.effects.iter().find(|e| is_cps_or_persist_effect(e)) {
+                    return Err(Jpi5Error::SecretExposeCps { effect: eff.clone() });
                 }
                 let out_ty = self.resolve(&body_inf.ty);
-                // Non-leakage: returning the exposed raw plaintext type directly escapes the scope
-                // unless explicitly re-wrapped in `Secret<_>` or reduced to `Unit`.
                 if out_ty == inner_ty && !matches!(out_ty, Ty::Unit | Ty::Secret(_)) {
                     return Err(Jpi5Error::SecretLeak {
-                        context: "expose_scoped return value cannot leak unwrapped secret plaintext"
-                            .to_owned(),
-                        ty: out_ty,
+                        context: "expose_scoped return value cannot leak unwrapped secret plaintext".to_owned(), ty: out_ty,
                     });
                 }
                 let mut effs = sec_inf.effects;
-                effs.extend(body_inf.effects);
-                dedup_effects(&mut effs);
+                merge_effects(&mut effs, body_inf.effects);
                 Ok(self.mk_inferred(out_ty, effs, Vec::new(), true))
             }
             Expr::Ann { expr: inner, ty } => self.check_inner(env, inner, ty, pc_secret),
+            _ => unreachable!("handled by lit_ty"),
         }
     }
 
-    fn check_inner(
-        &mut self,
-        env: &TypeEnv,
-        expr: &Expr,
-        expected: &Ty,
-        pc_secret: bool,
-    ) -> Result<Inferred, Jpi5Error> {
-        let expected_resolved = self.resolve(expected);
-        if let (
-            Expr::Lam {
-                params,
-                body,
-                effects,
-            },
-            Ty::Fn(exp_params, exp_ret, exp_effs),
-        ) = (expr, &expected_resolved)
-        {
-            if params.len() != exp_params.len() {
-                return Err(Jpi5Error::ArityMismatch {
-                    expected: exp_params.len(),
-                    found: params.len(),
-                });
+    fn check_inner(&mut self, env: &TypeEnv, expr: &Expr, expected: &Ty, pc_secret: bool) -> Result<Inferred, Jpi5Error> {
+        let exp_res = self.resolve(expected);
+        if let (Expr::Lam { params, body, effects }, Ty::Fn(exp_p, exp_r, exp_e)) = (expr, &exp_res) {
+            if params.len() != exp_p.len() {
+                return Err(Jpi5Error::ArityMismatch { expected: exp_p.len(), found: params.len() });
             }
             let mut body_env = env.clone();
-            for ((name, ann), exp_p) in params.iter().zip(exp_params.iter()) {
-                if let Some(a) = ann {
-                    self.unify(a, exp_p)?;
-                }
-                body_env.insert(name.clone(), Scheme::mono(self.resolve(exp_p)));
+            for ((name, ann), ep) in params.iter().zip(exp_p.iter()) {
+                if let Some(a) = ann { self.unify(a, ep)?; }
+                body_env.insert(name.clone(), Scheme::mono(self.resolve(ep)));
             }
-            let body_inf = self.check_inner(&body_env, body, exp_ret, pc_secret)?;
+            let body_inf = self.check_inner(&body_env, body, exp_r, pc_secret)?;
             let mut all_effs = effects.clone();
-            all_effs.extend(body_inf.effects);
-            dedup_effects(&mut all_effs);
-            let mut want_effs = exp_effs.clone();
+            merge_effects(&mut all_effs, body_inf.effects);
+            let mut want_effs = exp_e.clone();
             dedup_effects(&mut want_effs);
             if all_effs != want_effs {
-                let found_fn = Ty::Fn(exp_params.clone(), Box::new(body_inf.ty), all_effs);
-                return Err(Jpi5Error::TypeMismatch {
-                    expected: expected_resolved,
-                    found: found_fn,
-                });
+                let found = Ty::Fn(exp_p.clone(), Box::new(body_inf.ty), all_effs);
+                return Err(Jpi5Error::TypeMismatch { expected: exp_res.clone(), found });
             }
-            return Ok(self.mk_inferred(
-                self.resolve(&expected_resolved),
-                Vec::new(),
-                Vec::new(),
-                pc_secret,
-            ));
+            return Ok(self.mk_inferred(self.resolve(&exp_res), Vec::new(), Vec::new(), pc_secret));
         }
-
         let inf = self.infer_inner(env, expr, pc_secret)?;
-        self.unify(&expected_resolved, &inf.ty)?;
-        Ok(self.mk_inferred(
-            self.resolve(&expected_resolved),
-            inf.effects,
-            inf.refinements,
-            inf.pc_secret,
-        ))
+        self.unify(&exp_res, &inf.ty)?;
+        Ok(self.mk_inferred(self.resolve(&exp_res), inf.effects, inf.refinements, inf.pc_secret))
     }
 
-    fn mk_inferred(
-        &self,
-        ty: Ty,
-        effects: Vec<String>,
-        refinements: Vec<RefinementPred>,
-        pc_secret: bool,
-    ) -> Inferred {
+    fn mk_inferred(&self, ty: Ty, effects: Vec<String>, refinements: Vec<RefinementPred>, pc_secret: bool) -> Inferred {
         let resolved = self.resolve(&ty);
-        let caps = self.infer_caps(&resolved);
-        Inferred {
-            ty: resolved,
-            caps,
-            effects,
-            refinements,
-            pc_secret,
-        }
+        Inferred { caps: self.infer_caps(&resolved), ty: resolved, effects, refinements, pc_secret }
     }
 
-    /// Computes deterministic `MonoKey × ShapeKey` canonicalization for `item<type_args...>`.
-    ///
-    /// Alpha-normalizes any remaining free type variables left-to-right (`?0`, `?1`, ...)
-    /// and sorts/deduplicates effect rows so that equivalent specializations always hash
-    /// to identical `MonoKey` and `ShapeKey` digests.
     #[must_use]
     pub fn canonicalize(&self, item: &str, type_args: &[Ty]) -> CanonicalPair {
-        let mut alpha_map = BTreeMap::new();
-        let mut next_alpha = 0u32;
-        let mut canonical_args = Vec::with_capacity(type_args.len());
-        let mut shape_parts = Vec::with_capacity(type_args.len());
-
+        let (mut alpha_map, mut next_alpha) = (BTreeMap::new(), 0u32);
+        let (mut canonical_args, mut shape_parts) = (Vec::with_capacity(type_args.len()), Vec::with_capacity(type_args.len()));
         for arg in type_args {
             let resolved = self.resolve(arg);
             canonical_args.push(canonical_ty_string(&resolved, &mut alpha_map, &mut next_alpha));
             shape_parts.push(shape_ty_string(&resolved));
         }
-
-        let mut mono_hasher = Sha256::new();
-        mono_hasher.update(b"GIFT-MONO-KEY-V1:");
-        mono_hasher.update_len_prefixed(item.as_bytes());
-        for ca in &canonical_args {
-            mono_hasher.update_len_prefixed(ca.as_bytes());
-        }
-        let mono_digest = mono_hasher.finalize();
-
+        let mono_digest = hash_len_prefixed(b"GIFT-MONO-KEY-V1:", std::iter::once(item).chain(canonical_args.iter().map(String::as_str)));
         let shape_sig = format!("({})", shape_parts.join(","));
-        let mut shape_hasher = Sha256::new();
-        shape_hasher.update(b"GIFT-SHAPE-KEY-V1:");
-        shape_hasher.update_len_prefixed(shape_sig.as_bytes());
-        let shape_digest = shape_hasher.finalize();
-
+        let shape_digest = hash_len_prefixed(b"GIFT-SHAPE-KEY-V1:", std::iter::once(shape_sig.as_str()));
         CanonicalPair {
-            mono: MonoKey {
-                item: item.to_owned(),
-                canonical_args,
-                digest: mono_digest,
-            },
-            shape: ShapeKey {
-                shape_sig,
-                digest: shape_digest,
-            },
+            mono: MonoKey { item: item.to_owned(), canonical_args, digest: mono_digest },
+            shape: ShapeKey { shape_sig, digest: shape_digest },
         }
     }
 }
 
-fn substitute_vars(ty: &Ty, mapping: &BTreeMap<u32, Ty>) -> Ty {
-    match ty {
-        Ty::Var(v) => mapping.get(v).cloned().unwrap_or(Ty::Var(*v)),
-        Ty::Secret(inner) => Ty::Secret(Box::new(substitute_vars(inner, mapping))),
-        Ty::Named(name, args) => Ty::Named(
-            name.clone(),
-            args.iter().map(|a| substitute_vars(a, mapping)).collect(),
-        ),
-        Ty::Fn(params, ret, effs) => Ty::Fn(
-            params.iter().map(|p| substitute_vars(p, mapping)).collect(),
-            Box::new(substitute_vars(ret, mapping)),
-            effs.clone(),
-        ),
-        Ty::Tuple(elems) => Ty::Tuple(elems.iter().map(|e| substitute_vars(e, mapping)).collect()),
-        other => other.clone(),
+/// Zero-Proof-Tax Principal Inference ($\lambda_{\mathrm{GUA}}$): unifies Rank-1 HM principal
+/// types, `{0, 1, ω}` linear/affine multiplicity grades, `ClosedInterval` refinement bounds,
+/// and AARA linear fuel potential into a single deterministic [`PrincipalJudgment`] without
+/// requiring user annotations.
+pub fn infer_zero_tax_principal(solver: &mut Jpi5Solver, env: &TypeEnv, expr: &Expr) -> Result<PrincipalJudgment, Jpi5Error> {
+    let inferred = solver.infer(env, expr)?;
+    let mut ctx = PrincipalCtx {
+        solver, var_intervals: BTreeMap::new(), recorded_mults: BTreeMap::new(), has_annotation: false,
+    };
+    let (expr_mult, usage, interval, fuel_potential) = ctx.analyze(expr);
+    let mut var_multiplicities = ctx.recorded_mults;
+    for (name, m) in &usage {
+        var_multiplicities.entry(name.clone()).and_modify(|c| *c = c.join(*m)).or_insert(*m);
+    }
+    let multiplicity = usage.values().copied().fold(expr_mult, Multiplicity::join);
+    Ok(PrincipalJudgment {
+        ty: inferred.ty, caps: inferred.caps, effects: inferred.effects, refinements: inferred.refinements,
+        pc_secret: inferred.pc_secret, multiplicity, var_multiplicities, interval, fuel_potential,
+        zero_annotations: !ctx.has_annotation,
+    })
+}
+
+struct PrincipalCtx<'a> {
+    solver: &'a Jpi5Solver,
+    var_intervals: BTreeMap<String, ClosedInterval>,
+    recorded_mults: BTreeMap<String, Multiplicity>,
+    has_annotation: bool,
+}
+
+impl PrincipalCtx<'_> {
+    fn analyze_many(&mut self, exprs: &[Expr]) -> (Multiplicity, BTreeMap<String, Multiplicity>, u64) {
+        let (mut mult, mut usage, mut fuel) = (Multiplicity::Zero, BTreeMap::new(), 0u64);
+        for e in exprs {
+            let (em, eu, _, ef) = self.analyze(e);
+            mult = mult.join(em);
+            add_usage(&mut usage, &eu);
+            fuel = fuel.saturating_add(ef);
+        }
+        (mult, usage, fuel)
+    }
+
+    fn analyze(&mut self, expr: &Expr) -> (Multiplicity, BTreeMap<String, Multiplicity>, ClosedInterval, u64) {
+        match expr {
+            Expr::LitUnit => (Multiplicity::Zero, BTreeMap::new(), ClosedInterval::singleton(0), 1),
+            Expr::LitBool(b) => (Multiplicity::One, BTreeMap::new(), ClosedInterval::singleton(i128::from(*b)), 1),
+            Expr::LitI64(n) => (Multiplicity::One, BTreeMap::new(), ClosedInterval::singleton(i128::from(*n)), 1),
+            Expr::LitU64(n) => (Multiplicity::One, BTreeMap::new(), ClosedInterval::singleton(i128::from(*n)), 1),
+            Expr::LitF64(_) | Expr::LitDecimal { .. } | Expr::LitStr(_) => (Multiplicity::One, BTreeMap::new(), ClosedInterval::Top, 1),
+            Expr::Var(name) => {
+                let mut usage = BTreeMap::new();
+                usage.insert(name.clone(), Multiplicity::One);
+                let bound_iv = self.var_intervals.get(name).copied().unwrap_or(ClosedInterval::Top);
+                let ref_iv = preds_to_interval(name, self.solver.refinements_for(name));
+                (Multiplicity::One, usage, intersect_intervals(bound_iv, ref_iv), 1)
+            }
+            Expr::Tuple(elems) => {
+                let (mult, usage, fuel) = self.analyze_many(elems);
+                (mult, usage, ClosedInterval::Top, 1u64.saturating_add(fuel))
+            }
+            Expr::Lam { params, body, .. } => {
+                self.has_annotation |= params.iter().any(|(_, ann)| ann.is_some());
+                let saved: Vec<_> = params.iter().map(|(p, _)| (p.clone(), self.var_intervals.insert(p.clone(), ClosedInterval::Top))).collect();
+                let (body_mult, mut body_usage, body_iv, body_fuel) = self.analyze(body);
+                for (p, prev) in saved { restore_interval(&mut self.var_intervals, p, prev); }
+                let mut param_mult = if params.is_empty() { body_mult } else { Multiplicity::Zero };
+                for (p, _) in params {
+                    let pm = body_usage.remove(p).unwrap_or(Multiplicity::Zero);
+                    self.recorded_mults.insert(p.clone(), pm);
+                    param_mult = param_mult.join(pm);
+                }
+                (param_mult, body_usage, body_iv, 1u64.saturating_add(body_fuel))
+            }
+            Expr::App { callee, args } => {
+                let (cm, mut usage, _, cf) = self.analyze(callee);
+                let (am, au, af) = self.analyze_many(args);
+                add_usage(&mut usage, &au);
+                (cm.join(am), usage, ClosedInterval::Top, 1u64.saturating_add(cf).saturating_add(af))
+            }
+            Expr::Let { name, ann, when_preds, value, body } => {
+                self.has_annotation |= ann.is_some();
+                let (_, val_usage, val_iv, val_fuel) = self.analyze(value);
+                let narrowed = intersect_intervals(val_iv, preds_to_interval(name, when_preds));
+                let prev = self.var_intervals.insert(name.clone(), narrowed);
+                let (body_mult, mut body_usage, body_iv, body_fuel) = self.analyze(body);
+                restore_interval(&mut self.var_intervals, name.clone(), prev);
+                let bound_mult = body_usage.remove(name).unwrap_or(Multiplicity::Zero);
+                self.recorded_mults.insert(name.clone(), bound_mult);
+                for (k, v) in val_usage {
+                    let scaled = bound_mult.mul(v);
+                    if scaled != Multiplicity::Zero {
+                        body_usage.entry(k).and_modify(|c| *c = c.add(scaled)).or_insert(scaled);
+                    }
+                }
+                (bound_mult.join(body_mult), body_usage, body_iv, 1u64.saturating_add(val_fuel).saturating_add(body_fuel))
+            }
+            Expr::If { cond, then_branch, else_branch } => {
+                let (cm, mut usage, _, cf) = self.analyze(cond);
+                let (tm, mut bu, ti, tf) = self.analyze(then_branch);
+                let (em, eu, ei, ef) = self.analyze(else_branch);
+                for (k, v) in eu { bu.entry(k).and_modify(|c| *c = c.join(v)).or_insert(v); }
+                add_usage(&mut usage, &bu);
+                (cm.join(tm.join(em)), usage, ti.join(&ei), 1u64.saturating_add(cf).saturating_add(tf.max(ef)))
+            }
+            Expr::WrapSecret(inner) => {
+                let (m, u, _, f) = self.analyze(inner);
+                (m, u, ClosedInterval::Top, 1u64.saturating_add(f))
+            }
+            Expr::ExposeScoped { secret, param, body } => {
+                let (sm, mut usage, _, sf) = self.analyze(secret);
+                let prev = self.var_intervals.insert(param.clone(), ClosedInterval::Top);
+                let (bm, mut bu, _, bf) = self.analyze(body);
+                restore_interval(&mut self.var_intervals, param.clone(), prev);
+                let pm = bu.remove(param).unwrap_or(Multiplicity::Zero);
+                self.recorded_mults.insert(param.clone(), pm);
+                add_usage(&mut usage, &bu);
+                (sm.join(bm).join(pm), usage, ClosedInterval::Top, 1u64.saturating_add(sf).saturating_add(bf))
+            }
+            Expr::Ann { expr: inner, .. } => { self.has_annotation = true; self.analyze(inner) }
+        }
     }
 }
 
-fn dedup_effects(effs: &mut Vec<String>) {
-    effs.sort();
-    effs.dedup();
+fn lit_ty(expr: &Expr) -> Option<Ty> {
+    Some(match expr {
+        Expr::LitUnit => Ty::Unit, Expr::LitBool(_) => Ty::Bool, Expr::LitI64(_) => Ty::I64,
+        Expr::LitU64(_) => Ty::U64, Expr::LitF64(_) => Ty::F64,
+        Expr::LitDecimal { scale } => Ty::Decimal(*scale), Expr::LitStr(_) => Ty::Str,
+        _ => return None,
+    })
 }
 
-fn is_cps_or_persist_effect(eff: &str) -> bool {
-    matches!(eff, "Cps" | "CPS" | "Persist" | "Persisted" | "Yield" | "Snapshot")
+fn hash_len_prefixed<'a>(tag: &[u8], parts: impl IntoIterator<Item = &'a str>) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(tag);
+    for p in parts { h.update_len_prefixed(p.as_bytes()); }
+    h.finalize()
 }
 
-fn canonical_ty_string(
-    ty: &Ty,
-    alpha_map: &mut BTreeMap<u32, u32>,
-    next_alpha: &mut u32,
-) -> String {
-    match ty {
-        Ty::Unit => "Unit".to_owned(),
-        Ty::Bool => "Bool".to_owned(),
-        Ty::I64 => "I64".to_owned(),
-        Ty::U64 => "U64".to_owned(),
-        Ty::F64 => "F64".to_owned(),
-        Ty::Decimal(s) => format!("Decimal<{s}>"),
-        Ty::Str => "Str".to_owned(),
-        Ty::Never => "Never".to_owned(),
-        Ty::Var(v) => {
-            let norm = *alpha_map.entry(*v).or_insert_with(|| {
-                let id = *next_alpha;
-                *next_alpha += 1;
-                id
-            });
-            format!("?{norm}")
-        }
-        Ty::Secret(inner) => format!(
-            "Secret<{}>",
-            canonical_ty_string(inner, alpha_map, next_alpha)
-        ),
-        Ty::Named(name, args) => {
-            if args.is_empty() {
-                name.clone()
-            } else {
-                let parts: Vec<String> = args
-                    .iter()
-                    .map(|a| canonical_ty_string(a, alpha_map, next_alpha))
-                    .collect();
-                format!("{name}<{}>", parts.join(","))
+fn add_usage(dst: &mut BTreeMap<String, Multiplicity>, src: &BTreeMap<String, Multiplicity>) {
+    for (k, &v) in src { dst.entry(k.clone()).and_modify(|c| *c = c.add(v)).or_insert(v); }
+}
+
+fn restore_interval(map: &mut BTreeMap<String, ClosedInterval>, key: String, prev: Option<ClosedInterval>) {
+    if let Some(iv) = prev { map.insert(key, iv); } else { map.remove(&key); }
+}
+
+fn refinement_bounds_i64(symbol: &str, preds: &[RefinementPred]) -> Result<(Option<i64>, Option<i64>), (i64, i64)> {
+    let (mut lower, mut upper): (Option<i64>, Option<i64>) = (None, None);
+    for p in preds {
+        if p.lhs != symbol { continue; }
+        if let RefinementTerm::IntConst(c) = p.rhs {
+            match p.op {
+                RefinementOp::Eq => { lower = Some(lower.map_or(c, |l| l.max(c))); upper = Some(upper.map_or(c, |u| u.min(c))); }
+                RefinementOp::Ge => lower = Some(lower.map_or(c, |l| l.max(c))),
+                RefinementOp::Gt => lower = Some(lower.map_or(c.saturating_add(1), |l| l.max(c.saturating_add(1)))),
+                RefinementOp::Le => upper = Some(upper.map_or(c, |u| u.min(c))),
+                RefinementOp::Lt => upper = Some(upper.map_or(c.saturating_sub(1), |u| u.min(c.saturating_sub(1)))),
+                RefinementOp::Ne => {}
             }
         }
-        Ty::Tuple(elems) => {
-            let parts: Vec<String> = elems
-                .iter()
-                .map(|e| canonical_ty_string(e, alpha_map, next_alpha))
-                .collect();
-            format!("({})", parts.join(","))
+    }
+    if let (Some(l), Some(u)) = (lower, upper) && l > u { return Err((l, u)); }
+    Ok((lower, upper))
+}
+
+fn preds_to_interval(symbol: &str, preds: &[RefinementPred]) -> ClosedInterval {
+    match refinement_bounds_i64(symbol, preds) {
+        Err(_) => ClosedInterval::Bottom,
+        Ok((None, None)) => ClosedInterval::Top,
+        Ok((lo, hi)) => ClosedInterval::range(i128::from(lo.unwrap_or(i64::MIN)), i128::from(hi.unwrap_or(i64::MAX))),
+    }
+}
+
+const fn intersect_intervals(a: ClosedInterval, b: ClosedInterval) -> ClosedInterval {
+    match (a, b) {
+        (ClosedInterval::Bottom, _) | (_, ClosedInterval::Bottom) => ClosedInterval::Bottom,
+        (ClosedInterval::Top, x) | (x, ClosedInterval::Top) => x,
+        (ClosedInterval::Range(a0, a1), ClosedInterval::Range(b0, b1)) => {
+            ClosedInterval::range(if a0 > b0 { a0 } else { b0 }, if a1 < b1 { a1 } else { b1 })
         }
-        Ty::Fn(params, ret, effs) => {
-            let p_parts: Vec<String> = params
-                .iter()
-                .map(|p| canonical_ty_string(p, alpha_map, next_alpha))
-                .collect();
-            let r_str = canonical_ty_string(ret, alpha_map, next_alpha);
-            let mut sorted_effs = effs.clone();
-            dedup_effects(&mut sorted_effs);
-            format!("fn({})->{r_str}[{}]", p_parts.join(","), sorted_effs.join(","))
+    }
+}
+
+fn dedup_effects(effs: &mut Vec<String>) { effs.sort(); effs.dedup(); }
+fn merge_effects(dst: &mut Vec<String>, extra: Vec<String>) { dst.extend(extra); dedup_effects(dst); }
+fn is_cps_or_persist_effect(eff: &str) -> bool { matches!(eff, "Cps" | "CPS" | "Persist" | "Persisted" | "Yield" | "Snapshot") }
+fn join_mapped<T>(items: &[T], mut f: impl FnMut(&T) -> String) -> String { items.iter().map(&mut f).collect::<Vec<_>>().join(",") }
+
+fn canonical_ty_string(ty: &Ty, alpha_map: &mut BTreeMap<u32, u32>, next_alpha: &mut u32) -> String {
+    match ty {
+        Ty::Unit => "Unit".into(), Ty::Bool => "Bool".into(), Ty::I64 => "I64".into(), Ty::U64 => "U64".into(),
+        Ty::F64 => "F64".into(), Ty::Decimal(s) => format!("Decimal<{s}>"), Ty::Str => "Str".into(), Ty::Never => "Never".into(),
+        Ty::Var(v) => {
+            let norm = *alpha_map.entry(*v).or_insert_with(|| { let id = *next_alpha; *next_alpha += 1; id });
+            format!("?{norm}")
+        }
+        Ty::Secret(i) => format!("Secret<{}>", canonical_ty_string(i, alpha_map, next_alpha)),
+        Ty::Named(n, a) if a.is_empty() => n.clone(),
+        Ty::Named(n, a) => format!("{n}<{}>", join_mapped(a, |t| canonical_ty_string(t, alpha_map, next_alpha))),
+        Ty::Tuple(e) => format!("({})", join_mapped(e, |t| canonical_ty_string(t, alpha_map, next_alpha))),
+        Ty::Fn(p, r, e) => {
+            let p_str = join_mapped(p, |t| canonical_ty_string(t, alpha_map, next_alpha));
+            let r_str = canonical_ty_string(r, alpha_map, next_alpha);
+            let mut sorted = e.clone();
+            dedup_effects(&mut sorted);
+            format!("fn({p_str})->{r_str}[{}]", sorted.join(","))
         }
     }
 }
 
 fn shape_ty_string(ty: &Ty) -> String {
     match ty {
-        Ty::Unit | Ty::Never => "ZST".to_owned(),
-        Ty::Bool => "B8".to_owned(),
-        Ty::I64 | Ty::U64 | Ty::F64 => "W64".to_owned(),
-        Ty::Decimal(_) => "W128".to_owned(),
-        Ty::Str => "SLICE_PTR".to_owned(),
-        Ty::Var(_) => "OPAQUE".to_owned(),
-        Ty::Secret(inner) => format!("CT({})", shape_ty_string(inner)),
-        Ty::Fn(_, _, _) => "FN_PTR".to_owned(),
-        Ty::Tuple(elems) => {
-            let parts: Vec<String> = elems.iter().map(shape_ty_string).collect();
-            format!("TUP({})", parts.join(","))
-        }
-        Ty::Named(name, args) => {
-            if matches!(name.as_str(), "Box" | "View" | "FrozenView") {
-                "PTR".to_owned()
-            } else if args.is_empty() {
-                format!("NOM({name})")
-            } else {
-                let parts: Vec<String> = args.iter().map(shape_ty_string).collect();
-                format!("NOM({name};{})", parts.join(","))
-            }
-        }
+        Ty::Unit | Ty::Never => "ZST".into(), Ty::Bool => "B8".into(),
+        Ty::I64 | Ty::U64 | Ty::F64 => "W64".into(), Ty::Decimal(_) => "W128".into(),
+        Ty::Str => "SLICE_PTR".into(), Ty::Var(_) => "OPAQUE".into(),
+        Ty::Secret(i) => format!("CT({})", shape_ty_string(i)),
+        Ty::Fn(_, _, _) => "FN_PTR".into(),
+        Ty::Tuple(e) => format!("TUP({})", join_mapped(e, shape_ty_string)),
+        Ty::Named(n, _) if matches!(n.as_str(), "Box" | "View" | "FrozenView") => "PTR".into(),
+        Ty::Named(n, a) if a.is_empty() => format!("NOM({n})"),
+        Ty::Named(n, a) => format!("NOM({n};{})", join_mapped(a, shape_ty_string)),
     }
 }
 
@@ -1484,34 +956,23 @@ fn shape_ty_string(ty: &Ty) -> String {
 mod tests {
     use super::*;
 
+    fn var(name: &str) -> Expr { Expr::Var(name.to_owned()) }
+    fn lam(params: &[&str], body: Expr) -> Expr {
+        Expr::Lam { params: params.iter().map(|&p| (p.to_owned(), None)).collect(), body: Box::new(body), effects: Vec::new() }
+    }
+    fn app(callee: Expr, args: Vec<Expr>) -> Expr { Expr::App { callee: Box::new(callee), args } }
+    fn let_e(name: &str, when_preds: Vec<RefinementPred>, value: Expr, body: Expr) -> Expr {
+        Expr::Let { name: name.to_owned(), ann: None, when_preds, value: Box::new(value), body: Box::new(body) }
+    }
+
     #[test]
     fn hm_inference_and_generic_instantiation() {
         let mut solver = Jpi5Solver::new();
-        let env = TypeEnv::new();
-
-        // let id = |x| x in (id(42_i64), id(true))
-        let expr = Expr::Let {
-            name: "id".to_owned(),
-            ann: None,
-            when_preds: Vec::new(),
-            value: Box::new(Expr::Lam {
-                params: vec![("x".to_owned(), None)],
-                body: Box::new(Expr::Var("x".to_owned())),
-                effects: Vec::new(),
-            }),
-            body: Box::new(Expr::Tuple(vec![
-                Expr::App {
-                    callee: Box::new(Expr::Var("id".to_owned())),
-                    args: vec![Expr::LitI64(42)],
-                },
-                Expr::App {
-                    callee: Box::new(Expr::Var("id".to_owned())),
-                    args: vec![Expr::LitBool(true)],
-                },
-            ])),
-        };
-
-        let inferred = solver.infer(&env, &expr).expect("HM let-polymorphism should infer");
+        let expr = let_e(
+            "id", Vec::new(), lam(&["x"], var("x")),
+            Expr::Tuple(vec![app(var("id"), vec![Expr::LitI64(42)]), app(var("id"), vec![Expr::LitBool(true)])]),
+        );
+        let inferred = solver.infer(&TypeEnv::new(), &expr).expect("HM let-polymorphism");
         assert_eq!(inferred.ty, Ty::Tuple(vec![Ty::I64, Ty::Bool]));
         assert_eq!(inferred.caps, CapMask::ALL);
     }
@@ -1520,144 +981,113 @@ mod tests {
     fn occurs_check_rejects_infinite_type() {
         let mut solver = Jpi5Solver::new();
         let v = solver.fresh_var();
-        let recursive_fn = Ty::Fn(vec![v.clone()], Box::new(Ty::I64), Vec::new());
-
-        let err = solver
-            .unify(&v, &recursive_fn)
-            .expect_err("occurs check must reject ?0 = (?0) -> I64");
-        assert!(matches!(err, Jpi5Error::OccursCheck { var: 0, .. }));
-
-        // Also via self-application lambda: |x| x(x)
-        let self_app = Expr::Lam {
-            params: vec![("x".to_owned(), None)],
-            body: Box::new(Expr::App {
-                callee: Box::new(Expr::Var("x".to_owned())),
-                args: vec![Expr::Var("x".to_owned())],
-            }),
-            effects: Vec::new(),
-        };
-        let err2 = solver
-            .infer(&TypeEnv::new(), &self_app)
-            .expect_err("self-application must fail occurs check");
-        assert!(matches!(err2, Jpi5Error::OccursCheck { .. }));
+        let rec = Ty::Fn(vec![v.clone()], Box::new(Ty::I64), Vec::new());
+        assert!(matches!(solver.unify(&v, &rec), Err(Jpi5Error::OccursCheck { var: 0, .. })));
+        let self_app = lam(&["x"], app(var("x"), vec![var("x")]));
+        assert!(matches!(solver.infer(&TypeEnv::new(), &self_app), Err(Jpi5Error::OccursCheck { .. })));
     }
 
     #[test]
     fn secret_non_leakage_and_expose_scoped_gate() {
         let mut solver = Jpi5Solver::new();
-
-        // 1. Secret<I64> cannot unify with bare I64
-        let leak_err = solver
-            .unify(&Ty::Secret(Box::new(Ty::I64)), &Ty::I64)
-            .expect_err("Secret<I64> must not unify with I64");
-        assert!(matches!(leak_err, Jpi5Error::SecretLeak { .. }));
-        assert_eq!(leak_err.code(), E_SEC_FORBIDDEN_IMPL);
-
-        // 2. Type variable bounded by PureFrozen rejects Secret<I64>
+        let leak_err = solver.unify(&Ty::Secret(Box::new(Ty::I64)), &Ty::I64).expect_err("Secret leak");
+        assert!(matches!(leak_err, Jpi5Error::SecretLeak { .. }) && leak_err.code() == E_SEC_FORBIDDEN_IMPL);
         let pf_var = solver.fresh_var_with_caps(CapMask::PURE_FROZEN);
-        let cap_err = solver
-            .unify(&pf_var, &Ty::Secret(Box::new(Ty::I64)))
-            .expect_err("Secret<I64> must fail PureFrozen bound");
-        assert_eq!(cap_err.code(), E_SEC_FORBIDDEN_IMPL);
+        assert_eq!(solver.unify(&pf_var, &Ty::Secret(Box::new(Ty::I64))).expect_err("PureFrozen").code(), E_SEC_FORBIDDEN_IMPL);
 
-        // 3. expose_scoped rejects leaking raw plaintext out of closure
         let mut env = TypeEnv::new();
-        env.insert("key".to_owned(), Scheme::mono(Ty::Secret(Box::new(Ty::I64))));
-        let bad_expose = Expr::ExposeScoped {
-            secret: Box::new(Expr::Var("key".to_owned())),
-            param: "plain".to_owned(),
-            body: Box::new(Expr::Var("plain".to_owned())),
-        };
-        let expose_err = solver
-            .infer(&env, &bad_expose)
-            .expect_err("expose_scoped must reject returning raw plaintext");
-        assert!(matches!(expose_err, Jpi5Error::SecretLeak { .. }));
-
-        // 4. expose_scoped allows re-wrapping in Secret or returning Unit
-        let good_expose = Expr::ExposeScoped {
-            secret: Box::new(Expr::Var("key".to_owned())),
-            param: "plain".to_owned(),
-            body: Box::new(Expr::WrapSecret(Box::new(Expr::Var("plain".to_owned())))),
-        };
-        let ok = solver
-            .infer(&env, &good_expose)
-            .expect("re-wrapping inside expose_scoped is sound");
+        env.insert("key", Scheme::mono(Ty::Secret(Box::new(Ty::I64))));
+        let bad = Expr::ExposeScoped { secret: Box::new(var("key")), param: "plain".into(), body: Box::new(var("plain")) };
+        assert!(matches!(solver.infer(&env, &bad), Err(Jpi5Error::SecretLeak { .. })));
+        let good = Expr::ExposeScoped { secret: Box::new(var("key")), param: "plain".into(), body: Box::new(Expr::WrapSecret(Box::new(var("plain")))) };
+        let ok = solver.infer(&env, &good).expect("re-wrapping inside expose_scoped");
         assert_eq!(ok.ty, Ty::Secret(Box::new(Ty::I64)));
-        assert!(ok.pc_secret);
-        assert!(!ok.caps.is_pure_frozen());
-        assert!(!ok.caps.is_codec());
+        assert!(ok.pc_secret && !ok.caps.is_pure_frozen() && !ok.caps.is_codec());
     }
 
     #[test]
     fn monokey_and_shapekey_stability() {
         let mut solver = Jpi5Solver::new();
-
-        // Two distinct fresh type variables alpha-normalize to identical MonoKey & ShapeKey
-        let v1 = solver.fresh_var();
-        let v2 = solver.fresh_var();
-        let p1 = solver.canonicalize("std::vec::push", &[v1, Ty::I64]);
-        let p2 = solver.canonicalize("std::vec::push", &[v2, Ty::I64]);
+        let (v1, v2) = (solver.fresh_var(), solver.fresh_var());
+        let (p1, p2) = (solver.canonicalize("std::vec::push", &[v1, Ty::I64]), solver.canonicalize("std::vec::push", &[v2, Ty::I64]));
         assert_eq!(p1.mono, p2.mono);
         assert_eq!(p1.shape, p2.shape);
-
-        // I64 vs U64: distinct MonoKey, identical W64 ShapeKey!
-        let m_i64 = solver.canonicalize("core::swap", &[Ty::I64]);
-        let m_u64 = solver.canonicalize("core::swap", &[Ty::U64]);
+        let (m_i64, m_u64) = (solver.canonicalize("core::swap", &[Ty::I64]), solver.canonicalize("core::swap", &[Ty::U64]));
         assert_ne!(m_i64.mono, m_u64.mono);
         assert_eq!(m_i64.shape, m_u64.shape);
         assert_eq!(m_i64.shape.shape_sig, "(W64)");
-
-        // Effect ordering in Fn type does not change MonoKey digest
-        let fn_a = Ty::Fn(
-            vec![Ty::I64],
-            Box::new(Ty::Unit),
-            vec!["Net".to_owned(), "Clock".to_owned()],
-        );
-        let fn_b = Ty::Fn(
-            vec![Ty::I64],
-            Box::new(Ty::Unit),
-            vec!["Clock".to_owned(), "Net".to_owned()],
-        );
-        assert_eq!(
-            solver.canonicalize("run_task", &[fn_a]).mono,
-            solver.canonicalize("run_task", &[fn_b]).mono
-        );
+        let fn_a = Ty::Fn(vec![Ty::I64], Box::new(Ty::Unit), vec!["Net".into(), "Clock".into()]);
+        let fn_b = Ty::Fn(vec![Ty::I64], Box::new(Ty::Unit), vec!["Clock".into(), "Net".into()]);
+        assert_eq!(solver.canonicalize("run_task", &[fn_a]).mono, solver.canonicalize("run_task", &[fn_b]).mono);
     }
 
     #[test]
     fn poly_recursion_guard_and_when_refinements() {
         let mut solver = Jpi5Solver::new().with_max_poly_rec_depth(4);
-
-        // Strictly growing polymorphic recursion: f<I64> -> f<Box<I64>> -> f<Box<Box<I64>>> -> ...
         let t0 = Ty::I64;
-        let t1 = Ty::Named("Box".to_owned(), vec![t0.clone()]);
-        let t2 = Ty::Named("Box".to_owned(), vec![t1.clone()]);
-        let t3 = Ty::Named("Box".to_owned(), vec![t2.clone()]);
-
+        let t1 = Ty::Named("Box".into(), vec![t0.clone()]);
+        let t2 = Ty::Named("Box".into(), vec![t1.clone()]);
+        let t3 = Ty::Named("Box".into(), vec![t2.clone()]);
         assert!(solver.enter_poly_instantiation("grow", &[t0]).is_ok());
         assert!(solver.enter_poly_instantiation("grow", &[t1]).is_ok());
         assert!(solver.enter_poly_instantiation("grow", &[t2]).is_ok());
-        let err = solver
-            .enter_poly_instantiation("grow", &[t3])
-            .expect_err("strictly growing polymorphic recursion must be rejected");
-        assert_eq!(err.code(), E_TYP_POLY_RECURSION);
+        assert_eq!(solver.enter_poly_instantiation("grow", &[t3]).expect_err("growing poly rec").code(), E_TYP_POLY_RECURSION);
 
-        // `when` refinement attachment and contradiction detection
-        assert!(
-            solver
-                .attach_when("idx", RefinementPred::new("idx", RefinementOp::Ge, RefinementTerm::IntConst(0)))
-                .is_ok()
-        );
-        assert!(
-            solver
-                .attach_when("idx", RefinementPred::new("idx", RefinementOp::Lt, RefinementTerm::IntConst(10)))
-                .is_ok()
-        );
+        assert!(solver.attach_when("idx", RefinementPred::new("idx", RefinementOp::Ge, RefinementTerm::IntConst(0))).is_ok());
+        assert!(solver.attach_when("idx", RefinementPred::new("idx", RefinementOp::Lt, RefinementTerm::IntConst(10))).is_ok());
         assert_eq!(solver.refinements_for("idx").len(), 2);
+        assert!(matches!(solver.attach_when("idx", RefinementPred::new("idx", RefinementOp::Gt, RefinementTerm::IntConst(20))), Err(Jpi5Error::RefinementContradiction { .. })));
+    }
 
-        let contra = solver
-            .attach_when("idx", RefinementPred::new("idx", RefinementOp::Gt, RefinementTerm::IntConst(20)))
-            .expect_err("contradictory bounds must be rejected");
-        assert!(matches!(contra, Jpi5Error::RefinementContradiction { .. }));
+    #[test]
+    fn zero_tax_principal_inference_pure_erased_linear_omega() {
+        let mut solver = Jpi5Solver::new();
+        let env = TypeEnv::new();
+
+        // 1. Pure expression: zero annotations + ClosedInterval join + AARA linear fuel potential
+        let pure_if = Expr::If { cond: Box::new(Expr::LitBool(true)), then_branch: Box::new(Expr::LitI64(10)), else_branch: Box::new(Expr::LitI64(42)) };
+        let j_pure = infer_zero_tax_principal(&mut solver, &env, &pure_if).expect("pure if");
+        assert!(j_pure.ty == Ty::I64 && j_pure.effects.is_empty() && j_pure.zero_annotations);
+        assert_eq!(j_pure.interval, ClosedInterval::Range(10, 42));
+        assert_eq!(j_pure.fuel_potential, 3);
+
+        // 2. Erased (0) binding: |ghost| ()
+        let j_zero = infer_zero_tax_principal(&mut solver, &env, &lam(&["ghost"], Expr::LitUnit)).expect("erased");
+        assert!(j_zero.zero_annotations && j_zero.multiplicity == Multiplicity::Zero);
+        assert_eq!(j_zero.var_multiplicities.get("ghost"), Some(&Multiplicity::Zero));
+        assert_eq!(j_zero.interval, ClosedInterval::singleton(0));
+
+        // 3. Linear (1) binding: |x| x and single-use BufLease
+        let j_one = infer_zero_tax_principal(&mut solver, &env, &lam(&["x"], var("x"))).expect("linear");
+        assert!(j_one.zero_annotations && j_one.multiplicity == Multiplicity::One);
+        assert_eq!(j_one.var_multiplicities.get("x"), Some(&Multiplicity::One));
+        assert_eq!(j_one.fuel_potential, 2);
+
+        let mut lease_env = TypeEnv::new();
+        lease_env.insert("buf", Scheme::mono(Ty::Named("BufLease".into(), Vec::new())));
+        let j_lease = infer_zero_tax_principal(&mut solver, &lease_env, &var("buf")).expect("linear lease");
+        assert!(j_lease.multiplicity == Multiplicity::One && !j_lease.caps.is_copy());
+
+        // 4. Unrestricted (ω) binding: |x| (x, x)
+        let dup = lam(&["x"], Expr::Tuple(vec![var("x"), var("x")]));
+        let j_omega = infer_zero_tax_principal(&mut solver, &env, &dup).expect("omega dup");
+        assert!(j_omega.zero_annotations && j_omega.multiplicity == Multiplicity::Omega);
+        assert_eq!(j_omega.var_multiplicities.get("x"), Some(&Multiplicity::Omega));
+        assert_eq!(j_omega.fuel_potential, 4);
+
+        // 5. Refinement narrowing into ClosedInterval via let + when without type annotation
+        let refined = let_e(
+            "n",
+            vec![
+                RefinementPred::new("n", RefinementOp::Ge, RefinementTerm::IntConst(0)),
+                RefinementPred::new("n", RefinementOp::Le, RefinementTerm::IntConst(100)),
+            ],
+            Expr::LitI64(25),
+            var("n"),
+        );
+        let j_ref = infer_zero_tax_principal(&mut solver, &env, &refined).expect("refined let");
+        assert!(j_ref.zero_annotations && j_ref.ty == Ty::I64 && j_ref.multiplicity == Multiplicity::One);
+        assert_eq!(j_ref.interval, ClosedInterval::singleton(25));
+        assert_eq!(j_ref.fuel_potential, 3);
     }
 }

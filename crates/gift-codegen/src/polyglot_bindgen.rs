@@ -1,11 +1,7 @@
 //! Deterministic Polyglot SDK & Interface Bindgen for Gift `UpqModule` IR.
 //!
-//! Emits idiomatic, zero-drift bindings directly from [`gift_ir::module::UpqModule`]
-//! across three target ecosystems without external crate dependencies or nondeterministic
-//! map iteration:
-//! 1. TypeScript declaration files (`.d.ts`) via [`emit_typescript_dts`].
-//! 2. Python 3.11+ typed modules (`.py`) via [`emit_python_typing`].
-//! 3. WebAssembly Component Model WIT interfaces (`.wit`) via [`emit_wit_interface`].
+//! Emits zero-drift bindings directly from [`gift_ir::module::UpqModule`] without external
+//! dependencies across TypeScript (`.d.ts`), Python 3.11+ (`.py`), and WIT (`.wit`).
 
 use core::fmt::Write as _;
 
@@ -15,74 +11,17 @@ use gift_ir::module::{
 };
 use gift_ir::upq::{TypeId, UnwindTier, ZoneTag};
 
+const PRIM_IDS: [TypeId; 6] = [TY_UNIT, TY_BOOL, TY_I64, TY_U64, TY_F64, TY_STR];
+
 /// Reserved TypeScript / ECMAScript keywords and built-in primitive type names.
 const TS_KEYWORDS: &[&str] = &[
-    "abstract",
-    "any",
-    "as",
-    "async",
-    "await",
-    "bigint",
-    "boolean",
-    "break",
-    "case",
-    "catch",
-    "class",
-    "const",
-    "continue",
-    "debugger",
-    "declare",
-    "default",
-    "delete",
-    "do",
-    "else",
-    "enum",
-    "export",
-    "extends",
-    "false",
-    "finally",
-    "for",
-    "from",
-    "function",
-    "if",
-    "implements",
-    "import",
-    "in",
-    "instanceof",
-    "interface",
-    "let",
-    "module",
-    "namespace",
-    "never",
-    "new",
-    "null",
-    "number",
-    "object",
-    "of",
-    "package",
-    "private",
-    "protected",
-    "public",
-    "readonly",
-    "return",
-    "static",
-    "string",
-    "super",
-    "switch",
-    "symbol",
-    "this",
-    "throw",
-    "true",
-    "try",
-    "type",
-    "typeof",
-    "undefined",
-    "unknown",
-    "var",
-    "void",
-    "while",
-    "with",
-    "yield",
+    "abstract", "any", "as", "async", "await", "bigint", "boolean", "break", "case", "catch",
+    "class", "const", "continue", "debugger", "declare", "default", "delete", "do", "else", "enum",
+    "export", "extends", "false", "finally", "for", "from", "function", "if", "implements",
+    "import", "in", "instanceof", "interface", "let", "module", "namespace", "never", "new",
+    "null", "number", "object", "of", "package", "private", "protected", "public", "readonly",
+    "return", "static", "string", "super", "switch", "symbol", "this", "throw", "true", "try",
+    "type", "typeof", "undefined", "unknown", "var", "void", "while", "with", "yield",
 ];
 
 /// Reserved Python 3.11+ keywords and soft keywords.
@@ -95,375 +34,356 @@ const PYTHON_KEYWORDS: &[&str] = &[
 
 /// Reserved WebAssembly Component Model WIT keywords and built-in types.
 const WIT_KEYWORDS: &[&str] = &[
-    "as",
-    "async",
-    "bool",
-    "borrow",
-    "char",
-    "constructor",
-    "enum",
-    "error-context",
-    "export",
-    "f32",
-    "f64",
-    "flags",
-    "from",
-    "func",
-    "future",
-    "import",
-    "include",
-    "interface",
-    "list",
-    "option",
-    "own",
-    "package",
-    "record",
-    "resource",
-    "result",
-    "s8",
-    "s16",
-    "s32",
-    "s64",
-    "static",
-    "stream",
-    "string",
-    "tuple",
-    "type",
-    "u8",
-    "u16",
-    "u32",
-    "u64",
-    "use",
-    "variant",
-    "with",
-    "world",
+    "as", "async", "bool", "borrow", "char", "constructor", "enum", "error-context", "export",
+    "f32", "f64", "flags", "from", "func", "future", "import", "include", "interface", "list",
+    "option", "own", "package", "record", "resource", "result", "s8", "s16", "s32", "s64",
+    "static", "stream", "string", "tuple", "type", "u8", "u16", "u32", "u64", "use", "variant",
+    "with", "world",
 ];
 
+#[derive(Clone, Copy)]
+enum IdentCase {
+    UpperCamel,
+    LowerCamel,
+    Snake,
+    WitKebab,
+}
+
+#[derive(Clone, Copy)]
+struct IdentSpec {
+    case: IdentCase,
+    fallback: &'static str,
+    digit_prefix: &'static str,
+    keywords: &'static [&'static str],
+    kw_suffix: &'static str,
+}
+
+#[derive(Clone, Copy)]
+enum ReturnStyle {
+    Wrap(&'static str, &'static str),
+    WitClause,
+}
+
+#[derive(Clone, Copy)]
+struct TargetSpec {
+    prims: [&'static str; 7],
+    type_ident: IdentSpec,
+    fn_ident: IdentSpec,
+    type_dedup_prefix: &'static str,
+    fn_dedup_prefix: &'static str,
+    dedup_sep: &'static str,
+    reserved_types: &'static [&'static str],
+    escape_backslash: bool,
+    doc_replace: Option<(&'static str, &'static str)>,
+    return_style: ReturnStyle,
+}
+
+const fn ident_spec(
+    case: IdentCase,
+    fallback: &'static str,
+    digit_prefix: &'static str,
+    keywords: &'static [&'static str],
+    kw_suffix: &'static str,
+) -> IdentSpec {
+    IdentSpec { case, fallback, digit_prefix, keywords, kw_suffix }
+}
+
+const TS_TYPE_IDENT: IdentSpec = ident_spec(IdentCase::UpperCamel, "GiftType", "Gift", TS_KEYWORDS, "Type");
+const TS_CAMEL_IDENT: IdentSpec = ident_spec(IdentCase::LowerCamel, "giftFn", "fn", TS_KEYWORDS, "Fn");
+const PY_TYPE_IDENT: IdentSpec = ident_spec(IdentCase::UpperCamel, "GiftType", "Gift", PYTHON_KEYWORDS, "Type");
+const PY_SNAKE_IDENT: IdentSpec = ident_spec(IdentCase::Snake, "gift_fn", "fn_", PYTHON_KEYWORDS, "_fn");
+const WIT_KEBAB_IDENT: IdentSpec = ident_spec(IdentCase::WitKebab, "gift-item", "g", WIT_KEYWORDS, "-item");
+
+const TS_SPEC: TargetSpec = TargetSpec {
+    prims: ["void", "boolean", "bigint", "bigint", "number", "string", "bigint"],
+    type_ident: TS_TYPE_IDENT,
+    fn_ident: TS_CAMEL_IDENT,
+    type_dedup_prefix: "T",
+    fn_dedup_prefix: "Fn",
+    dedup_sep: "_",
+    reserved_types: &["Outcome4Tag", "Outcome4Error", "Outcome4"],
+    escape_backslash: false,
+    doc_replace: Some(("*/", "* /")),
+    return_style: ReturnStyle::Wrap("Outcome4<", ">"),
+};
+
+const PY_SPEC: TargetSpec = TargetSpec {
+    prims: ["None", "bool", "int", "int", "float", "str", "int"],
+    type_ident: PY_TYPE_IDENT,
+    fn_ident: PY_SNAKE_IDENT,
+    type_dedup_prefix: "T",
+    fn_dedup_prefix: "_",
+    dedup_sep: "_",
+    reserved_types: &[
+        "T", "E", "Outcome4Tag", "Outcome4Error", "OutcomeOk", "OutcomeFail", "OutcomeCancel",
+        "OutcomeHalt", "Outcome4",
+    ],
+    escape_backslash: true,
+    doc_replace: Some(("\"\"\"", "'''")),
+    return_style: ReturnStyle::Wrap("Outcome4[", ", Outcome4Error]"),
+};
+
+const WIT_SPEC: TargetSpec = TargetSpec {
+    prims: ["u8", "bool", "s64", "u64", "f64", "string", "u64"],
+    type_ident: WIT_KEBAB_IDENT,
+    fn_ident: WIT_KEBAB_IDENT,
+    type_dedup_prefix: "-t",
+    fn_dedup_prefix: "-f",
+    dedup_sep: "-n",
+    reserved_types: &["outcome4-error", "outcome4"],
+    escape_backslash: false,
+    doc_replace: None,
+    return_style: ReturnStyle::WitClause,
+};
+
+const TS_OUTCOME4: &str = concat!(
+    "/** Canonical 4-state `GFABI1` outcome discriminant tag. */\n",
+    "export type Outcome4Tag = \"ok\" | \"fail\" | \"cancel\" | \"halt\";\n\n",
+    "/** Typed failure payload carried by `Outcome4` when `tag === \"fail\"`. */\n",
+    "export interface Outcome4Error {\n",
+    "  readonly code: number;\n  readonly message: string;\n",
+    "  readonly payloadLo: bigint;\n  readonly payloadHi: bigint;\n}\n\n",
+    "/** Canonical `GFABI1` 4-state discriminated outcome union. */\n",
+    "export type Outcome4<T, E = Outcome4Error> =\n",
+    "  | { readonly tag: \"ok\"; readonly value: T }\n",
+    "  | { readonly tag: \"fail\"; readonly error: E }\n",
+    "  | { readonly tag: \"cancel\"; readonly reason: string }\n",
+    "  | { readonly tag: \"halt\"; readonly code: number; readonly message: string };\n\n",
+);
+
+const PY_OUTCOME4: &str = concat!(
+    "T = TypeVar(\"T\")\nE = TypeVar(\"E\")\n\n",
+    "Outcome4Tag = Literal[\"ok\", \"fail\", \"cancel\", \"halt\"]\n\n\n",
+    "class Outcome4Error(TypedDict):\n",
+    "    \"\"\"Typed failure payload carried by `OutcomeFail`.\"\"\"\n\n",
+    "    code: int\n    message: str\n    payload_lo: int\n    payload_hi: int\n\n\n",
+    "@dataclass(frozen=True)\nclass OutcomeOk(Generic[T]):\n",
+    "    \"\"\"Normal successful completion.\"\"\"\n\n    tag: Literal[\"ok\"]\n    value: T\n\n\n",
+    "@dataclass(frozen=True)\nclass OutcomeFail(Generic[E]):\n",
+    "    \"\"\"Typed recoverable domain failure.\"\"\"\n\n    tag: Literal[\"fail\"]\n    error: E\n\n\n",
+    "@dataclass(frozen=True)\nclass OutcomeCancel:\n",
+    "    \"\"\"Cooperative cancellation.\"\"\"\n\n    tag: Literal[\"cancel\"]\n    reason: str\n\n\n",
+    "@dataclass(frozen=True)\nclass OutcomeHalt:\n",
+    "    \"\"\"Deterministic trap, bounded abort, or contained host panic.\"\"\"\n\n",
+    "    tag: Literal[\"halt\"]\n    code: int\n    message: str\n\n\n",
+    "Outcome4 = OutcomeOk[T] | OutcomeFail[E] | OutcomeCancel | OutcomeHalt\n\n",
+);
+
+const WIT_TYPES_PREAMBLE: &str = concat!(
+    "interface types {\n",
+    "    /// Typed failure payload carried by `outcome4::fail`.\n",
+    "    record outcome4-error {\n",
+    "        code: u32,\n        message: string,\n",
+    "        payload-lo: u64,\n        payload-hi: u64,\n    }\n\n",
+    "    /// Canonical `GFABI1` 4-state outcome envelope (`ok`, `fail`, `cancel`, `halt`).\n",
+    "    variant outcome4 {\n",
+    "        ok(list<u8>),\n        fail(outcome4-error),\n",
+    "        cancel(string),\n        halt(u32),\n    }\n",
+);
+
+struct PreparedBindings<'a> {
+    mod_clean: String,
+    records: Vec<(&'a IrTypeInfo, String)>,
+    type_name_map: Vec<(TypeId, String)>,
+    non_builtin_sigs: Vec<&'a IrFnSig>,
+    fn_names: Vec<String>,
+    module_contracts: Vec<&'a ContractDef>,
+}
+
 /// Emits a deterministic TypeScript `.d.ts` declaration file for `module`.
-///
-/// The generated declaration includes:
-/// - `Outcome4Tag`, `Outcome4Error`, and the `Outcome4<T, E>` discriminated union
-///   (`"ok" | "fail" | "cancel" | "halt"`).
-/// - `readonly` interfaces for every non-primitive [`IrTypeInfo`] in `module.types`.
-/// - A typed `<Module>HostAdapter` interface with JSDoc comments covering Zone,
-///   Unwind tier, effects, and contracts.
-/// - Exported function declarations (`export declare function ...`) with JSDoc comments
-///   for every non-builtin [`IrFnSig`] in `module.fn_sigs`.
 #[must_use]
 pub fn emit_typescript_dts(module: &UpqModule) -> String {
     let mut out = String::with_capacity(4096);
-    let mod_display = module_display_name(module);
-    let mod_clean = sanitize_jsdoc_inline(mod_display);
-    let adapter_name = format!("{}HostAdapter", sanitize_ts_type_ident(mod_display));
+    let adapter = format!("{}HostAdapter", sanitize_ts_type_ident(module_display_name(module)));
+    let prep = prepare_bindings(module, &TS_SPEC, Some(&adapter));
 
-    let _ = writeln!(out, "/**");
-    let _ = writeln!(
+    let _ = write!(
         out,
-        " * Auto-generated Gift TypeScript bindings for `{mod_clean}`."
+        "/**\n * Auto-generated Gift TypeScript bindings for `{}`.\n \
+         * ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n */\n\n",
+        prep.mod_clean
     );
-    let _ = writeln!(
-        out,
-        " * ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen."
-    );
-    let _ = writeln!(out, " */");
-    let _ = writeln!(out);
+    out.push_str(TS_OUTCOME4);
 
-    emit_ts_outcome4(&mut out);
-
-    let mut used_types = vec![
-        String::from("Outcome4Tag"),
-        String::from("Outcome4Error"),
-        String::from("Outcome4"),
-        adapter_name.clone(),
-    ];
-    let mut type_name_map: Vec<(TypeId, String)> = Vec::new();
-
-    for info in &module.types {
-        if is_primitive_type(info) {
-            continue;
+    for (info, ident) in &prep.records {
+        let (eff_size, eff_align, is_zst) = effective_layout(info);
+        let raw = sanitize_doc_inline(&info.name, &TS_SPEC);
+        let _ = write!(
+            out,
+            "/**\n * `GFABI1` record view for Gift type `{raw}` (`TypeId({})`).\n \
+             * Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n \
+             * Qualifiers: copy={}, linear={}, secret={}\n */\nexport interface {ident} {{\n",
+            info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret
+        );
+        if is_zst {
+            out.push_str(
+                "  /** Mandatory 1-byte `GFABI1` ZST sentinel (`ZERO-PAD-INVARIANT`). */\n  \
+                 readonly zstSentinel: 0;\n",
+            );
+        } else {
+            let _ = write!(
+                out,
+                "  /** Declaration-order `GFABI1` payload bytes (`ZERO-PAD-INVARIANT`). */\n  \
+                 readonly rawBytes: Readonly<Uint8Array>;\n  \
+                 /** Canonical `GFABI1` byte size. */\n  readonly byteLength: {eff_size};\n  \
+                 /** Canonical `GFABI1` byte alignment. */\n  readonly byteAlign: {eff_align};\n"
+            );
         }
-        let ident = unique_ts_type_ident(&info.name, info.id, &mut used_types);
-        emit_ts_record_interface(&mut out, info, &ident);
-        type_name_map.push((info.id, ident));
+        out.push_str("}\n\n");
     }
 
-    let non_builtin_sigs = collect_non_builtin_sigs(module);
-    let mut fn_names: Vec<String> = Vec::with_capacity(non_builtin_sigs.len());
-    let mut used_fn_names: Vec<String> = Vec::with_capacity(non_builtin_sigs.len());
-    for sig in &non_builtin_sigs {
-        let name = unique_ts_camel_ident(&sig.name, sig.fn_def_id, &mut used_fn_names);
-        fn_names.push(name);
-    }
-
-    emit_ts_host_adapter(
-        &mut out,
-        module,
-        mod_display,
-        &adapter_name,
-        &non_builtin_sigs,
-        &fn_names,
-        &type_name_map,
+    let _ = write!(
+        out,
+        "/**\n * Typed Zone B/C TypeScript host adapter for Gift module `{}`.\n \
+         * Exposes {} non-builtin function binding(s) under `GFABI1`.\n",
+        prep.mod_clean, prep.non_builtin_sigs.len()
     );
-
-    emit_ts_exported_functions(
-        &mut out,
-        module,
-        &non_builtin_sigs,
-        &fn_names,
-        &type_name_map,
-    );
-
+    emit_contracts(&mut out, " * - ", &prep.module_contracts, &TS_SPEC);
+    let _ = writeln!(out, " */\nexport interface {adapter} {{");
+    emit_ts_fn_list(&mut out, module, &prep, "  ", "");
+    out.push_str("}\n\n");
+    emit_ts_fn_list(&mut out, module, &prep, "", "export declare function ");
     out
 }
 
 /// Emits a deterministic Python 3.11+ typed module for `module`.
-///
-/// The generated module includes:
-/// - `from __future__ import annotations` and standard `typing` / `dataclasses` imports.
-/// - `Outcome4Tag` (`Literal["ok", "fail", "cancel", "halt"]`), `Outcome4Error` (`TypedDict`),
-///   frozen `@dataclass(frozen=True)` outcome variants, and the `Outcome4[T, E]` type alias.
-/// - `@dataclass(frozen=True)` classes for every non-primitive [`IrTypeInfo`] in `module.types`.
-/// - A `@runtime_checkable` typed host adapter `Protocol` and module-level function stubs
-///   for every non-builtin [`IrFnSig`] in `module.fn_sigs`.
 #[must_use]
 pub fn emit_python_typing(module: &UpqModule) -> String {
     let mut out = String::with_capacity(4096);
-    let mod_display = module_display_name(module);
-    let mod_clean = sanitize_py_doc_inline(mod_display);
-    let adapter_name = format!("{}HostAdapter", sanitize_py_type_ident(mod_display));
+    let adapter = format!("{}HostAdapter", sanitize_py_type_ident(module_display_name(module)));
+    let prep = prepare_bindings(module, &PY_SPEC, Some(&adapter));
 
-    let _ = writeln!(
+    let _ = write!(
         out,
-        "\"\"\"Auto-generated Gift Python 3.11+ typed bindings for `{mod_clean}`."
+        "\"\"\"Auto-generated Gift Python 3.11+ typed bindings for `{}`.\n\n\
+         ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n\"\"\"\n\n\
+         from __future__ import annotations\n\n\
+         from dataclasses import dataclass\n\
+         from typing import Generic, Literal, Protocol, TypedDict, TypeVar, runtime_checkable\n\n",
+        prep.mod_clean
     );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen."
-    );
-    let _ = writeln!(out, "\"\"\"");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "from __future__ import annotations");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "from dataclasses import dataclass");
-    let _ = writeln!(
-        out,
-        "from typing import Generic, Literal, Protocol, TypedDict, TypeVar, runtime_checkable"
-    );
-    let _ = writeln!(out);
+    out.push_str(PY_OUTCOME4);
 
-    emit_py_outcome4(&mut out);
-
-    let mut used_types = vec![
-        String::from("T"),
-        String::from("E"),
-        String::from("Outcome4Tag"),
-        String::from("Outcome4Error"),
-        String::from("OutcomeOk"),
-        String::from("OutcomeFail"),
-        String::from("OutcomeCancel"),
-        String::from("OutcomeHalt"),
-        String::from("Outcome4"),
-        adapter_name.clone(),
-    ];
-    let mut type_name_map: Vec<(TypeId, String)> = Vec::new();
-
-    for info in &module.types {
-        if is_primitive_type(info) {
-            continue;
+    for (info, ident) in &prep.records {
+        let (eff_size, eff_align, is_zst) = effective_layout(info);
+        let raw = sanitize_doc_inline(&info.name, &PY_SPEC);
+        let _ = write!(
+            out,
+            "\n@dataclass(frozen=True)\nclass {ident}:\n    \
+             \"\"\"GFABI1 record for Gift type `{raw}` (TypeId({})).\n    \
+             Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n    \
+             Qualifiers: copy={}, linear={}, secret={}\n    \"\"\"\n\n",
+            info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret
+        );
+        if is_zst {
+            out.push_str("    zst_sentinel: int = 0\n\n");
+        } else {
+            let _ = write!(
+                out,
+                "    raw_bytes: bytes\n    byte_length: int = {eff_size}\n    \
+                 byte_align: int = {eff_align}\n\n"
+            );
         }
-        let ident = unique_py_type_ident(&info.name, info.id, &mut used_types);
-        emit_py_record_dataclass(&mut out, info, &ident);
-        type_name_map.push((info.id, ident));
     }
 
-    let non_builtin_sigs = collect_non_builtin_sigs(module);
-    let mut fn_names: Vec<String> = Vec::with_capacity(non_builtin_sigs.len());
-    let mut used_fn_names: Vec<String> = Vec::with_capacity(non_builtin_sigs.len());
-    for sig in &non_builtin_sigs {
-        let name = unique_py_snake_ident(&sig.name, sig.fn_def_id, &mut used_fn_names);
-        fn_names.push(name);
+    let _ = write!(
+        out,
+        "\n@runtime_checkable\nclass {adapter}(Protocol):\n    \
+         \"\"\"Typed Zone B/C Python host adapter for Gift module `{}`.\n    \
+         Exposes {} non-builtin function binding(s) under GFABI1.\n",
+        prep.mod_clean, prep.non_builtin_sigs.len()
+    );
+    emit_contracts(&mut out, "    - ", &prep.module_contracts, &PY_SPEC);
+    out.push_str("    \"\"\"\n");
+
+    if prep.non_builtin_sigs.is_empty() {
+        out.push_str("    ...\n\n");
+    } else {
+        emit_py_fn_list(&mut out, module, &prep, true);
+        out.push('\n');
     }
-
-    emit_py_host_adapter(
-        &mut out,
-        module,
-        mod_display,
-        &adapter_name,
-        &non_builtin_sigs,
-        &fn_names,
-        &type_name_map,
-    );
-
-    emit_py_function_stubs(
-        &mut out,
-        module,
-        &non_builtin_sigs,
-        &fn_names,
-        &type_name_map,
-    );
-
+    emit_py_fn_list(&mut out, module, &prep, false);
     out
 }
 
 /// Emits a deterministic WebAssembly Component Model WIT (`.wit`) package for `module`.
-///
-/// The generated WIT file includes:
-/// - `package gift:<mod>@0.2.0;`
-/// - `interface types` containing `record outcome4-error`, `variant outcome4`, and
-///   kebab-case `record` definitions for every non-primitive [`IrTypeInfo`] in `module.types`.
-/// - `world <mod>-world` importing shared types from `interface types` and exporting
-///   every non-builtin [`IrFnSig`] in `module.fn_sigs`.
 #[must_use]
 pub fn emit_wit_interface(module: &UpqModule) -> String {
     let mut out = String::with_capacity(4096);
-    let mod_display = module_display_name(module);
-    let mod_clean = sanitize_wit_doc_inline(mod_display);
-    let pkg_mod = sanitize_wit_kebab_ident(mod_display);
+    let pkg_mod = sanitize_wit_kebab_ident(module_display_name(module));
+    let prep = prepare_bindings(module, &WIT_SPEC, None);
 
-    let _ = writeln!(
+    let _ = write!(
         out,
-        "// Auto-generated Gift WebAssembly Component Model WIT interface for `{mod_clean}`."
+        "// Auto-generated Gift WebAssembly Component Model WIT interface for `{}`.\n\
+         // ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n\n\
+         package gift:{pkg_mod}@0.2.0;\n\n",
+        prep.mod_clean
     );
-    let _ = writeln!(
-        out,
-        "// ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen."
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(out, "package gift:{pkg_mod}@0.2.0;");
-    let _ = writeln!(out);
 
-    let mut used_types = vec![String::from("outcome4-error"), String::from("outcome4")];
-    let mut type_name_map: Vec<(TypeId, String)> = Vec::new();
-    let mut record_entries: Vec<(&IrTypeInfo, String)> = Vec::new();
-
-    for info in &module.types {
-        if is_primitive_type(info) {
-            continue;
-        }
-        let ident = unique_wit_type_ident(&info.name, info.id, &mut used_types);
-        type_name_map.push((info.id, ident.clone()));
-        record_entries.push((info, ident));
+    out.push_str(WIT_TYPES_PREAMBLE);
+    for (info, ident) in &prep.records {
+        let (eff_size, eff_align, is_zst) = effective_layout(info);
+        let raw = sanitize_doc_inline(&info.name, &WIT_SPEC);
+        let _ = write!(
+            out,
+            "\n    /// `GFABI1` record for Gift type `{raw}` (`TypeId({})`).\n    \
+             /// Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes | copy={}, linear={}, secret={}\n    \
+             record {ident} {{\n",
+            info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret
+        );
+        out.push_str(if is_zst {
+            "        zst-sentinel: u8,\n    }\n"
+        } else {
+            "        raw-bytes: list<u8>,\n        byte-length: u32,\n        byte-align: u32,\n    }\n"
+        });
     }
+    out.push_str("}\n\n");
 
-    emit_wit_types_interface(&mut out, &record_entries);
+    let _ = writeln!(out, "/// WebAssembly Component Model world exporting `{pkg_mod}` functions.");
+    emit_contracts(&mut out, "/// - ", &prep.module_contracts, &WIT_SPEC);
+    let _ = writeln!(out, "world {pkg_mod}-world {{");
 
-    let non_builtin_sigs = collect_non_builtin_sigs(module);
-    let mut fn_names: Vec<String> = Vec::with_capacity(non_builtin_sigs.len());
-    let mut used_fn_names: Vec<String> = Vec::with_capacity(non_builtin_sigs.len());
-    for sig in &non_builtin_sigs {
-        let name = unique_wit_fn_ident(&sig.name, sig.fn_def_id, &mut used_fn_names);
-        fn_names.push(name);
+    let mut use_items = vec!["outcome4"];
+    use_items.extend(prep.type_name_map.iter().map(|(_, ident)| ident.as_str()));
+    let _ = writeln!(out, "    use types.{{{}}};", use_items.join(", "));
+
+    for (sig, name) in prep.non_builtin_sigs.iter().zip(prep.fn_names.iter()) {
+        let (raw, zone, unwind, effects) = fn_doc_meta(module, sig, &WIT_SPEC);
+        let _ = write!(
+            out,
+            "\n    /// Gift export for `{raw}` (`fn_def_id = {}`).\n    \
+             /// Zone: `{zone}` | Unwind: `{unwind}` | Forbid CoW Clone: `{}` | Effects: {effects}\n",
+            sig.fn_def_id, sig.forbid_cow_clone
+        );
+        emit_contracts(&mut out, "    /// - ", &collect_fn_contracts(module, sig), &WIT_SPEC);
+        let params = format_params(module, sig, &prep.type_name_map, &WIT_SPEC, false);
+        let ret = format_return(module, sig, &prep.type_name_map, &WIT_SPEC);
+        let _ = writeln!(out, "    export {name}: func({params}){ret};");
     }
-
-    emit_wit_world(
-        &mut out,
-        module,
-        &pkg_mod,
-        &non_builtin_sigs,
-        &fn_names,
-        &type_name_map,
-    );
-
+    out.push_str("}\n");
     out
 }
 
 /// Converts an arbitrary identifier into a valid ASCII `UpperCamelCase` TypeScript type name.
 #[must_use]
-pub fn sanitize_ts_type_ident(raw: &str) -> String {
-    let words = split_ident_words(raw);
-    let mut ident = join_upper_camel(&words);
-    if ident.is_empty() {
-        return String::from("GiftType");
-    }
-    if ident.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-        ident.insert_str(0, "Gift");
-    }
-    if is_ts_keyword(&ident) {
-        ident.push_str("Type");
-    }
-    ident
-}
+pub fn sanitize_ts_type_ident(raw: &str) -> String { sanitize_ident(raw, &TS_TYPE_IDENT) }
 
 /// Converts an arbitrary identifier into a valid ASCII `lowerCamelCase` TypeScript function name.
 #[must_use]
-pub fn sanitize_ts_camel_ident(raw: &str) -> String {
-    let words = split_ident_words(raw);
-    let mut ident = join_lower_camel(&words);
-    if ident.is_empty() {
-        return String::from("giftFn");
-    }
-    if ident.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-        ident.insert_str(0, "fn");
-    }
-    if is_ts_keyword(&ident) {
-        ident.push_str("Fn");
-    }
-    ident
-}
+pub fn sanitize_ts_camel_ident(raw: &str) -> String { sanitize_ident(raw, &TS_CAMEL_IDENT) }
 
 /// Converts an arbitrary identifier into a valid ASCII `UpperCamelCase` Python class name.
 #[must_use]
-pub fn sanitize_py_type_ident(raw: &str) -> String {
-    let words = split_ident_words(raw);
-    let mut ident = join_upper_camel(&words);
-    if ident.is_empty() {
-        return String::from("GiftType");
-    }
-    if ident.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-        ident.insert_str(0, "Gift");
-    }
-    if is_python_keyword(&ident) {
-        ident.push_str("Type");
-    }
-    ident
-}
+pub fn sanitize_py_type_ident(raw: &str) -> String { sanitize_ident(raw, &PY_TYPE_IDENT) }
 
 /// Converts an arbitrary identifier into a valid ASCII `snake_case` Python identifier.
 #[must_use]
-pub fn sanitize_py_snake_ident(raw: &str) -> String {
-    let words = split_ident_words(raw);
-    let mut ident = words.join("_");
-    if ident.is_empty() {
-        return String::from("gift_fn");
-    }
-    if ident.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-        ident.insert_str(0, "fn_");
-    }
-    if is_python_keyword(&ident) {
-        ident.push_str("_fn");
-    }
-    ident
-}
+pub fn sanitize_py_snake_ident(raw: &str) -> String { sanitize_ident(raw, &PY_SNAKE_IDENT) }
 
-/// Converts an arbitrary identifier into a valid WebAssembly Component Model WIT
-/// `kebab-case` identifier (`[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*`).
+/// Converts an arbitrary identifier into a valid WebAssembly Component Model WIT `kebab-case` identifier.
 #[must_use]
-pub fn sanitize_wit_kebab_ident(raw: &str) -> String {
-    let words = split_ident_words(raw);
-    if words.is_empty() {
-        return String::from("gift-item");
-    }
-
-    let mut segments: Vec<String> = Vec::with_capacity(words.len());
-    for word in words {
-        if word.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-            if let Some(prev) = segments.last_mut() {
-                prev.push_str(&word);
-            } else {
-                segments.push(format!("g{word}"));
-            }
-        } else {
-            segments.push(word);
-        }
-    }
-
-    let mut ident = segments.join("-");
-    if is_wit_keyword(&ident) {
-        ident.push_str("-item");
-    }
-    ident
-}
+pub fn sanitize_wit_kebab_ident(raw: &str) -> String { sanitize_ident(raw, &WIT_KEBAB_IDENT) }
 
 /// Returns `true` if all `{}` / `()` / `[]` delimiters in `src` are balanced
 /// outside string literals and comments (`//` + `/* */` or `#` + `"""..."""`).
@@ -471,94 +391,41 @@ pub fn sanitize_wit_kebab_ident(raw: &str) -> String {
 pub fn has_balanced_delimiters(src: &str, line_comment: &str) -> bool {
     let mut stack: Vec<char> = Vec::new();
     let chars: Vec<char> = src.chars().collect();
+    let (is_c, is_hash) = (line_comment == "//", line_comment == "#");
     let mut idx = 0usize;
-    let is_c_style = line_comment == "//";
-    let is_hash_style = line_comment == "#";
 
     while idx < chars.len() {
-        let ch = chars[idx];
-
-        if is_c_style && ch == '/' && idx + 1 < chars.len() && chars[idx + 1] == '/' {
-            idx += 2;
+        let rest = &chars[idx..];
+        let ch = rest[0];
+        if (is_c && rest.starts_with(&['/', '/'])) || (is_hash && ch == '#') {
+            idx += if is_c { 2 } else { 1 };
             while idx < chars.len() && chars[idx] != '\n' {
                 idx += 1;
             }
             continue;
         }
-
-        if is_c_style && ch == '/' && idx + 1 < chars.len() && chars[idx + 1] == '*' {
+        if is_c && rest.starts_with(&['/', '*']) {
             idx += 2;
-            let mut closed = false;
-            while idx + 1 < chars.len() {
-                if chars[idx] == '*' && chars[idx + 1] == '/' {
-                    idx += 2;
-                    closed = true;
-                    break;
-                }
-                idx += 1;
-            }
-            if !closed {
+            let Some(rel) = chars[idx..].windows(2).position(|w| w == ['*', '/']) else {
                 return false;
-            }
+            };
+            idx += rel + 2;
             continue;
         }
-
-        if is_hash_style && ch == '#' {
-            idx += 1;
-            while idx < chars.len() && chars[idx] != '\n' {
-                idx += 1;
-            }
-            continue;
-        }
-
-        if is_hash_style
-            && ch == '"'
-            && idx + 2 < chars.len()
-            && chars[idx + 1] == '"'
-            && chars[idx + 2] == '"'
-        {
+        if is_hash && rest.starts_with(&['"', '"', '"']) {
             idx += 3;
-            let mut closed = false;
-            while idx + 2 < chars.len() {
-                if chars[idx] == '\\' {
-                    idx += 2;
-                    continue;
-                }
-                if chars[idx] == '"' && chars[idx + 1] == '"' && chars[idx + 2] == '"' {
-                    idx += 3;
-                    closed = true;
-                    break;
-                }
-                idx += 1;
-            }
-            if !closed {
+            if !skip_escaped_delim(&chars, &mut idx, &['"', '"', '"']) {
                 return false;
             }
             continue;
         }
-
         if ch == '"' || ch == '\'' {
-            let quote = ch;
             idx += 1;
-            let mut closed = false;
-            while idx < chars.len() {
-                if chars[idx] == '\\' {
-                    idx += 2;
-                    continue;
-                }
-                if chars[idx] == quote {
-                    idx += 1;
-                    closed = true;
-                    break;
-                }
-                idx += 1;
-            }
-            if !closed {
+            if !skip_escaped_delim(&chars, &mut idx, &[ch]) {
                 return false;
             }
             continue;
         }
-
         match ch {
             '{' | '(' | '[' => stack.push(ch),
             '}' if stack.pop() != Some('{') => return false,
@@ -566,438 +433,168 @@ pub fn has_balanced_delimiters(src: &str, line_comment: &str) -> bool {
             ']' if stack.pop() != Some('[') => return false,
             _ => {}
         }
-
         idx += 1;
     }
-
     stack.is_empty()
 }
 
-// ---------------------------------------------------------------------------
-// TypeScript `.d.ts` emission helpers
-// ---------------------------------------------------------------------------
-
-fn emit_ts_outcome4(out: &mut String) {
-    let _ = writeln!(
-        out,
-        "/** Canonical 4-state `GFABI1` outcome discriminant tag. */"
-    );
-    let _ = writeln!(
-        out,
-        "export type Outcome4Tag = \"ok\" | \"fail\" | \"cancel\" | \"halt\";"
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "/** Typed failure payload carried by `Outcome4` when `tag === \"fail\"`. */"
-    );
-    let _ = writeln!(out, "export interface Outcome4Error {{");
-    let _ = writeln!(out, "  readonly code: number;");
-    let _ = writeln!(out, "  readonly message: string;");
-    let _ = writeln!(out, "  readonly payloadLo: bigint;");
-    let _ = writeln!(out, "  readonly payloadHi: bigint;");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "/** Canonical `GFABI1` 4-state discriminated outcome union. */"
-    );
-    let _ = writeln!(out, "export type Outcome4<T, E = Outcome4Error> =");
-    let _ = writeln!(out, "  | {{ readonly tag: \"ok\"; readonly value: T }}");
-    let _ = writeln!(out, "  | {{ readonly tag: \"fail\"; readonly error: E }}");
-    let _ = writeln!(
-        out,
-        "  | {{ readonly tag: \"cancel\"; readonly reason: string }}"
-    );
-    let _ = writeln!(
-        out,
-        "  | {{ readonly tag: \"halt\"; readonly code: number; readonly message: string }};"
-    );
-    let _ = writeln!(out);
+fn skip_escaped_delim(chars: &[char], idx: &mut usize, delim: &[char]) -> bool {
+    let dlen = delim.len();
+    while *idx + dlen <= chars.len() {
+        if chars[*idx] == '\\' {
+            *idx += 2;
+            continue;
+        }
+        if &chars[*idx..*idx + dlen] == delim {
+            *idx += dlen;
+            return true;
+        }
+        *idx += 1;
+    }
+    false
 }
 
-fn emit_ts_record_interface(out: &mut String, info: &IrTypeInfo, ident: &str) {
-    let (eff_size, eff_align, is_zst) = effective_layout(info);
-    let raw_name = sanitize_jsdoc_inline(&info.name);
+// ---------------------------------------------------------------------------
+// Shared target-driven emission, type-mapping, signature & identifier helpers
+// ---------------------------------------------------------------------------
 
-    let _ = writeln!(out, "/**");
-    let _ = writeln!(
-        out,
-        " * `GFABI1` record view for Gift type `{raw_name}` (`TypeId({})`).",
-        info.id.raw()
-    );
-    let _ = writeln!(
-        out,
-        " * Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes",
-        info.field_count
-    );
-    let _ = writeln!(
-        out,
-        " * Qualifiers: copy={}, linear={}, secret={}",
-        info.is_copy, info.is_linear, info.is_secret
-    );
-    let _ = writeln!(out, " */");
-    let _ = writeln!(out, "export interface {ident} {{");
-    if is_zst {
-        let _ = writeln!(
+fn emit_ts_fn_list(
+    out: &mut String,
+    module: &UpqModule,
+    prep: &PreparedBindings<'_>,
+    indent: &str,
+    decl_prefix: &str,
+) {
+    let contract_prefix = format!("{indent} * - ");
+    for (idx, (sig, name)) in prep.non_builtin_sigs.iter().zip(prep.fn_names.iter()).enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let (raw, zone, unwind, effects) = fn_doc_meta(module, sig, &TS_SPEC);
+        let _ = write!(
             out,
-            "  /** Mandatory 1-byte `GFABI1` ZST sentinel (`ZERO-PAD-INVARIANT`). */"
+            "{indent}/**\n{indent} * Gift binding for `{raw}` (`fn_def_id = {}`).\n\
+             {indent} * Zone: `{zone}` | Unwind: `{unwind}` | Forbid CoW Clone: `{}`\n\
+             {indent} * Effects: {effects}\n",
+            sig.fn_def_id, sig.forbid_cow_clone
         );
-        let _ = writeln!(out, "  readonly zstSentinel: 0;");
+        emit_contracts(out, &contract_prefix, &collect_fn_contracts(module, sig), &TS_SPEC);
+        let params = format_params(module, sig, &prep.type_name_map, &TS_SPEC, false);
+        let ret = format_return(module, sig, &prep.type_name_map, &TS_SPEC);
+        let _ = writeln!(out, "{indent} */\n{indent}{decl_prefix}{name}({params}): {ret};");
+    }
+}
+
+fn emit_py_fn_list(
+    out: &mut String,
+    module: &UpqModule,
+    prep: &PreparedBindings<'_>,
+    in_protocol: bool,
+) {
+    let (def_ind, doc_ind, tail) = if in_protocol {
+        ("    ", "        ", "        ...\n")
     } else {
-        let _ = writeln!(
+        ("", "    ", "    ...\n\n")
+    };
+    let contract_prefix = format!("{doc_ind}- ");
+    for (sig, name) in prep.non_builtin_sigs.iter().zip(prep.fn_names.iter()) {
+        let params = format_params(module, sig, &prep.type_name_map, &PY_SPEC, in_protocol);
+        let ret = format_return(module, sig, &prep.type_name_map, &PY_SPEC);
+        let (raw, zone, unwind, effects) = fn_doc_meta(module, sig, &PY_SPEC);
+        let _ = write!(
             out,
-            "  /** Declaration-order `GFABI1` payload bytes (`ZERO-PAD-INVARIANT`). */"
+            "\n{def_ind}def {name}({params}) -> {ret}:\n\
+             {doc_ind}\"\"\"Gift binding for `{raw}` (fn_def_id = {}).\n\
+             {doc_ind}Zone: {zone} | Unwind: {unwind} | Forbid CoW Clone: {}\n\
+             {doc_ind}Effects: {effects}\n",
+            sig.fn_def_id, sig.forbid_cow_clone
         );
-        let _ = writeln!(out, "  readonly rawBytes: Readonly<Uint8Array>;");
-        let _ = writeln!(out, "  /** Canonical `GFABI1` byte size. */");
-        let _ = writeln!(out, "  readonly byteLength: {eff_size};");
-        let _ = writeln!(out, "  /** Canonical `GFABI1` byte alignment. */");
-        let _ = writeln!(out, "  readonly byteAlign: {eff_align};");
+        emit_contracts(out, &contract_prefix, &collect_fn_contracts(module, sig), &PY_SPEC);
+        let _ = write!(out, "{doc_ind}\"\"\"\n{tail}");
     }
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
 }
 
-fn emit_ts_host_adapter(
-    out: &mut String,
-    module: &UpqModule,
-    mod_display: &str,
-    adapter_name: &str,
-    non_builtin_sigs: &[&IrFnSig],
-    fn_names: &[String],
-    type_name_map: &[(TypeId, String)],
-) {
-    let clean_mod = sanitize_jsdoc_inline(mod_display);
-    let module_contracts = collect_module_contracts(module, non_builtin_sigs);
-
-    let _ = writeln!(out, "/**");
-    let _ = writeln!(
-        out,
-        " * Typed Zone B/C TypeScript host adapter for Gift module `{clean_mod}`."
-    );
-    let _ = writeln!(
-        out,
-        " * Exposes {} non-builtin function binding(s) under `GFABI1`.",
-        non_builtin_sigs.len()
-    );
-    for contract in module_contracts {
-        let line = format_contract_text(contract, sanitize_jsdoc_inline);
-        let _ = writeln!(out, " * - {line}");
+fn prepare_bindings<'a>(
+    module: &'a UpqModule,
+    spec: &TargetSpec,
+    extra_reserved: Option<&str>,
+) -> PreparedBindings<'a> {
+    let mod_clean = sanitize_doc_inline(module_display_name(module), spec);
+    let mut used_types: Vec<String> = spec.reserved_types.iter().map(|&s| String::from(s)).collect();
+    if let Some(extra) = extra_reserved {
+        used_types.push(String::from(extra));
     }
-    let _ = writeln!(out, " */");
-    let _ = writeln!(out, "export interface {adapter_name} {{");
 
-    for (idx, (sig, method_name)) in non_builtin_sigs.iter().zip(fn_names.iter()).enumerate() {
-        if idx > 0 {
-            let _ = writeln!(out);
+    let (mut records, mut type_name_map) = (Vec::new(), Vec::new());
+    for info in &module.types {
+        if PRIM_IDS.contains(&info.id) {
+            continue;
         }
-        emit_ts_fn_jsdoc(out, "  ", module, sig);
-        let params = format_ts_params(module, sig, type_name_map);
-        let ret = format_ts_return(module, sig, type_name_map);
-        let _ = writeln!(out, "  {method_name}({params}): {ret};");
+        let base = sanitize_ident(&info.name, &spec.type_ident);
+        let ident = dedup_ident(
+            base,
+            &format!("{}{}", spec.type_dedup_prefix, info.id.raw()),
+            spec.dedup_sep,
+            &mut used_types,
+        );
+        type_name_map.push((info.id, ident.clone()));
+        records.push((info, ident));
     }
 
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
+    let non_builtin_sigs: Vec<&IrFnSig> = module
+        .fn_sigs
+        .iter()
+        .filter(|s| BuiltinIntrinsic::from_name(&s.name).is_none() && !s.name.starts_with("__gift_"))
+        .collect();
+    let mut used_fn_names = Vec::with_capacity(non_builtin_sigs.len());
+    let fn_names = non_builtin_sigs
+        .iter()
+        .map(|sig| {
+            dedup_ident(
+                sanitize_ident(&sig.name, &spec.fn_ident),
+                &format!("{}{}", spec.fn_dedup_prefix, sig.fn_def_id),
+                spec.dedup_sep,
+                &mut used_fn_names,
+            )
+        })
+        .collect();
+
+    let module_contracts = module
+        .contracts
+        .iter()
+        .filter(|c| {
+            c.name
+                .as_deref()
+                .is_none_or(|target| !non_builtin_sigs.iter().any(|s| s.name == target))
+        })
+        .collect();
+
+    PreparedBindings { mod_clean, records, type_name_map, non_builtin_sigs, fn_names, module_contracts }
 }
 
-fn emit_ts_exported_functions(
-    out: &mut String,
-    module: &UpqModule,
-    non_builtin_sigs: &[&IrFnSig],
-    fn_names: &[String],
-    type_name_map: &[(TypeId, String)],
-) {
-    for (idx, (sig, fn_name)) in non_builtin_sigs.iter().zip(fn_names.iter()).enumerate() {
-        if idx > 0 {
-            let _ = writeln!(out);
-        }
-        emit_ts_fn_jsdoc(out, "", module, sig);
-        let params = format_ts_params(module, sig, type_name_map);
-        let ret = format_ts_return(module, sig, type_name_map);
-        let _ = writeln!(out, "export declare function {fn_name}({params}): {ret};");
-    }
-}
-
-fn emit_ts_fn_jsdoc(out: &mut String, indent: &str, module: &UpqModule, sig: &IrFnSig) {
-    let raw_name = sanitize_jsdoc_inline(&sig.name);
-    let zone = zone_tag_label(sig.zone);
-    let unwind = unwind_tier_label(sig.unwind_tier);
-    let effects = format_effects(module, &sig.declared_effects, sanitize_jsdoc_inline);
-
-    let _ = writeln!(out, "{indent}/**");
-    let _ = writeln!(
-        out,
-        "{indent} * Gift binding for `{raw_name}` (`fn_def_id = {}`).",
-        sig.fn_def_id
-    );
-    let _ = writeln!(
-        out,
-        "{indent} * Zone: `{zone}` | Unwind: `{unwind}` | Forbid CoW Clone: `{}`",
-        sig.forbid_cow_clone
-    );
-    let _ = writeln!(out, "{indent} * Effects: {effects}");
-    for contract in collect_fn_contracts(module, sig) {
-        let line = format_contract_text(contract, sanitize_jsdoc_inline);
-        let _ = writeln!(out, "{indent} * - {line}");
-    }
-    let _ = writeln!(out, "{indent} */");
-}
-
-fn format_ts_params(
-    module: &UpqModule,
-    sig: &IrFnSig,
-    type_name_map: &[(TypeId, String)],
-) -> String {
-    let mut parts = Vec::with_capacity(sig.param_types.len());
-    for (p_idx, &param_ty) in sig.param_types.iter().enumerate() {
-        let ts_ty = ts_type_for_id(module, param_ty, type_name_map);
-        parts.push(format!("arg{p_idx}: {ts_ty}"));
-    }
-    parts.join(", ")
-}
-
-fn format_ts_return(
-    module: &UpqModule,
-    sig: &IrFnSig,
-    type_name_map: &[(TypeId, String)],
-) -> String {
-    let base = ts_type_for_id(module, sig.ret_type, type_name_map);
-    match sig.unwind_tier {
-        UnwindTier::NoUnwind => base,
-        UnwindTier::TypedErr | UnwindTier::BoundedAbort | UnwindTier::HostPanic => {
-            format!("Outcome4<{base}>")
-        }
-    }
-}
-
-fn ts_type_for_id(
+fn type_for_id(
     module: &UpqModule,
     ty_id: TypeId,
     type_name_map: &[(TypeId, String)],
+    spec: &TargetSpec,
 ) -> String {
-    if ty_id == TY_UNIT {
-        return String::from("void");
-    }
-    if ty_id == TY_BOOL {
-        return String::from("boolean");
-    }
-    if ty_id == TY_I64 || ty_id == TY_U64 {
-        return String::from("bigint");
-    }
-    if ty_id == TY_F64 {
-        return String::from("number");
-    }
-    if ty_id == TY_STR {
-        return String::from("string");
+    if let Some(idx) = PRIM_IDS.iter().position(|&id| id == ty_id) {
+        return String::from(spec.prims[idx]);
     }
     if let Some((_, ident)) = type_name_map.iter().find(|(id, _)| *id == ty_id) {
         return ident.clone();
     }
     if let Some(info) = module.type_by_id(ty_id) {
-        return sanitize_ts_type_ident(&info.name);
+        return sanitize_ident(&info.name, &spec.type_ident);
     }
-    String::from("bigint")
+    String::from(spec.prims[6])
 }
 
-// ---------------------------------------------------------------------------
-// Python 3.11+ typing emission helpers
-// ---------------------------------------------------------------------------
-
-fn emit_py_outcome4(out: &mut String) {
-    let _ = writeln!(out, "T = TypeVar(\"T\")");
-    let _ = writeln!(out, "E = TypeVar(\"E\")");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "Outcome4Tag = Literal[\"ok\", \"fail\", \"cancel\", \"halt\"]"
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(out);
-    let _ = writeln!(out, "class Outcome4Error(TypedDict):");
-    let _ = writeln!(
-        out,
-        "    \"\"\"Typed failure payload carried by `OutcomeFail`.\"\"\""
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(out, "    code: int");
-    let _ = writeln!(out, "    message: str");
-    let _ = writeln!(out, "    payload_lo: int");
-    let _ = writeln!(out, "    payload_hi: int");
-    let _ = writeln!(out);
-    let _ = writeln!(out);
-    let _ = writeln!(out, "@dataclass(frozen=True)");
-    let _ = writeln!(out, "class OutcomeOk(Generic[T]):");
-    let _ = writeln!(out, "    \"\"\"Normal successful completion.\"\"\"");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "    tag: Literal[\"ok\"]");
-    let _ = writeln!(out, "    value: T");
-    let _ = writeln!(out);
-    let _ = writeln!(out);
-    let _ = writeln!(out, "@dataclass(frozen=True)");
-    let _ = writeln!(out, "class OutcomeFail(Generic[E]):");
-    let _ = writeln!(out, "    \"\"\"Typed recoverable domain failure.\"\"\"");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "    tag: Literal[\"fail\"]");
-    let _ = writeln!(out, "    error: E");
-    let _ = writeln!(out);
-    let _ = writeln!(out);
-    let _ = writeln!(out, "@dataclass(frozen=True)");
-    let _ = writeln!(out, "class OutcomeCancel:");
-    let _ = writeln!(out, "    \"\"\"Cooperative cancellation.\"\"\"");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "    tag: Literal[\"cancel\"]");
-    let _ = writeln!(out, "    reason: str");
-    let _ = writeln!(out);
-    let _ = writeln!(out);
-    let _ = writeln!(out, "@dataclass(frozen=True)");
-    let _ = writeln!(out, "class OutcomeHalt:");
-    let _ = writeln!(
-        out,
-        "    \"\"\"Deterministic trap, bounded abort, or contained host panic.\"\"\""
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(out, "    tag: Literal[\"halt\"]");
-    let _ = writeln!(out, "    code: int");
-    let _ = writeln!(out, "    message: str");
-    let _ = writeln!(out);
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "Outcome4 = OutcomeOk[T] | OutcomeFail[E] | OutcomeCancel | OutcomeHalt"
-    );
-    let _ = writeln!(out);
-}
-
-fn emit_py_record_dataclass(out: &mut String, info: &IrTypeInfo, ident: &str) {
-    let (eff_size, eff_align, is_zst) = effective_layout(info);
-    let raw_name = sanitize_py_doc_inline(&info.name);
-
-    let _ = writeln!(out);
-    let _ = writeln!(out, "@dataclass(frozen=True)");
-    let _ = writeln!(out, "class {ident}:");
-    let _ = writeln!(
-        out,
-        "    \"\"\"GFABI1 record for Gift type `{raw_name}` (TypeId({})).",
-        info.id.raw()
-    );
-    let _ = writeln!(
-        out,
-        "    Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes",
-        info.field_count
-    );
-    let _ = writeln!(
-        out,
-        "    Qualifiers: copy={}, linear={}, secret={}",
-        info.is_copy, info.is_linear, info.is_secret
-    );
-    let _ = writeln!(out, "    \"\"\"");
-    let _ = writeln!(out);
-    if is_zst {
-        let _ = writeln!(out, "    zst_sentinel: int = 0");
-    } else {
-        let _ = writeln!(out, "    raw_bytes: bytes");
-        let _ = writeln!(out, "    byte_length: int = {eff_size}");
-        let _ = writeln!(out, "    byte_align: int = {eff_align}");
-    }
-    let _ = writeln!(out);
-}
-
-fn emit_py_host_adapter(
-    out: &mut String,
-    module: &UpqModule,
-    mod_display: &str,
-    adapter_name: &str,
-    non_builtin_sigs: &[&IrFnSig],
-    fn_names: &[String],
-    type_name_map: &[(TypeId, String)],
-) {
-    let clean_mod = sanitize_py_doc_inline(mod_display);
-    let module_contracts = collect_module_contracts(module, non_builtin_sigs);
-
-    let _ = writeln!(out);
-    let _ = writeln!(out, "@runtime_checkable");
-    let _ = writeln!(out, "class {adapter_name}(Protocol):");
-    let _ = writeln!(
-        out,
-        "    \"\"\"Typed Zone B/C Python host adapter for Gift module `{clean_mod}`."
-    );
-    let _ = writeln!(
-        out,
-        "    Exposes {} non-builtin function binding(s) under GFABI1.",
-        non_builtin_sigs.len()
-    );
-    for contract in module_contracts {
-        let line = format_contract_text(contract, sanitize_py_doc_inline);
-        let _ = writeln!(out, "    - {line}");
-    }
-    let _ = writeln!(out, "    \"\"\"");
-
-    if non_builtin_sigs.is_empty() {
-        let _ = writeln!(out, "    ...");
-        let _ = writeln!(out);
-        return;
-    }
-
-    for (sig, method_name) in non_builtin_sigs.iter().zip(fn_names.iter()) {
-        let _ = writeln!(out);
-        let params = format_py_params(module, sig, type_name_map, true);
-        let ret = format_py_return(module, sig, type_name_map);
-        let _ = writeln!(out, "    def {method_name}({params}) -> {ret}:");
-        emit_py_fn_docstring(out, "        ", module, sig);
-        let _ = writeln!(out, "        ...");
-    }
-
-    let _ = writeln!(out);
-}
-
-fn emit_py_function_stubs(
-    out: &mut String,
-    module: &UpqModule,
-    non_builtin_sigs: &[&IrFnSig],
-    fn_names: &[String],
-    type_name_map: &[(TypeId, String)],
-) {
-    for (sig, fn_name) in non_builtin_sigs.iter().zip(fn_names.iter()) {
-        let _ = writeln!(out);
-        let params = format_py_params(module, sig, type_name_map, false);
-        let ret = format_py_return(module, sig, type_name_map);
-        let _ = writeln!(out, "def {fn_name}({params}) -> {ret}:");
-        emit_py_fn_docstring(out, "    ", module, sig);
-        let _ = writeln!(out, "    ...");
-        let _ = writeln!(out);
-    }
-}
-
-fn emit_py_fn_docstring(out: &mut String, indent: &str, module: &UpqModule, sig: &IrFnSig) {
-    let raw_name = sanitize_py_doc_inline(&sig.name);
-    let zone = zone_tag_label(sig.zone);
-    let unwind = unwind_tier_label(sig.unwind_tier);
-    let effects = format_effects(module, &sig.declared_effects, sanitize_py_doc_inline);
-
-    let _ = writeln!(
-        out,
-        "{indent}\"\"\"Gift binding for `{raw_name}` (fn_def_id = {}).",
-        sig.fn_def_id
-    );
-    let _ = writeln!(
-        out,
-        "{indent}Zone: {zone} | Unwind: {unwind} | Forbid CoW Clone: {}",
-        sig.forbid_cow_clone
-    );
-    let _ = writeln!(out, "{indent}Effects: {effects}");
-    for contract in collect_fn_contracts(module, sig) {
-        let line = format_contract_text(contract, sanitize_py_doc_inline);
-        let _ = writeln!(out, "{indent}- {line}");
-    }
-    let _ = writeln!(out, "{indent}\"\"\"");
-}
-
-fn format_py_params(
+fn format_params(
     module: &UpqModule,
     sig: &IrFnSig,
     type_name_map: &[(TypeId, String)],
+    spec: &TargetSpec,
     include_self: bool,
 ) -> String {
     let mut parts = Vec::with_capacity(sig.param_types.len() + usize::from(include_self));
@@ -1005,346 +602,84 @@ fn format_py_params(
         parts.push(String::from("self"));
     }
     for (p_idx, &param_ty) in sig.param_types.iter().enumerate() {
-        let py_ty = py_type_for_id(module, param_ty, type_name_map);
-        parts.push(format!("arg{p_idx}: {py_ty}"));
+        parts.push(format!("arg{p_idx}: {}", type_for_id(module, param_ty, type_name_map, spec)));
     }
     parts.join(", ")
 }
 
-fn format_py_return(
+fn format_return(
     module: &UpqModule,
     sig: &IrFnSig,
     type_name_map: &[(TypeId, String)],
+    spec: &TargetSpec,
 ) -> String {
-    let base = py_type_for_id(module, sig.ret_type, type_name_map);
-    match sig.unwind_tier {
-        UnwindTier::NoUnwind => base,
-        UnwindTier::TypedErr | UnwindTier::BoundedAbort | UnwindTier::HostPanic => {
-            format!("Outcome4[{base}, Outcome4Error]")
+    let no_unwind = matches!(sig.unwind_tier, UnwindTier::NoUnwind);
+    match spec.return_style {
+        ReturnStyle::Wrap(pre, suf) => {
+            let base = type_for_id(module, sig.ret_type, type_name_map, spec);
+            if no_unwind { base } else { format!("{pre}{base}{suf}") }
         }
-    }
-}
-
-fn py_type_for_id(
-    module: &UpqModule,
-    ty_id: TypeId,
-    type_name_map: &[(TypeId, String)],
-) -> String {
-    if ty_id == TY_UNIT {
-        return String::from("None");
-    }
-    if ty_id == TY_BOOL {
-        return String::from("bool");
-    }
-    if ty_id == TY_I64 || ty_id == TY_U64 {
-        return String::from("int");
-    }
-    if ty_id == TY_F64 {
-        return String::from("float");
-    }
-    if ty_id == TY_STR {
-        return String::from("str");
-    }
-    if let Some((_, ident)) = type_name_map.iter().find(|(id, _)| *id == ty_id) {
-        return ident.clone();
-    }
-    if let Some(info) = module.type_by_id(ty_id) {
-        return sanitize_py_type_ident(&info.name);
-    }
-    String::from("int")
-}
-
-// ---------------------------------------------------------------------------
-// WebAssembly Component Model WIT emission helpers
-// ---------------------------------------------------------------------------
-
-fn emit_wit_types_interface(out: &mut String, record_entries: &[(&IrTypeInfo, String)]) {
-    let _ = writeln!(out, "interface types {{");
-    let _ = writeln!(
-        out,
-        "    /// Typed failure payload carried by `outcome4::fail`."
-    );
-    let _ = writeln!(out, "    record outcome4-error {{");
-    let _ = writeln!(out, "        code: u32,");
-    let _ = writeln!(out, "        message: string,");
-    let _ = writeln!(out, "        payload-lo: u64,");
-    let _ = writeln!(out, "        payload-hi: u64,");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "    /// Canonical `GFABI1` 4-state outcome envelope (`ok`, `fail`, `cancel`, `halt`)."
-    );
-    let _ = writeln!(out, "    variant outcome4 {{");
-    let _ = writeln!(out, "        ok(list<u8>),");
-    let _ = writeln!(out, "        fail(outcome4-error),");
-    let _ = writeln!(out, "        cancel(string),");
-    let _ = writeln!(out, "        halt(u32),");
-    let _ = writeln!(out, "    }}");
-
-    for (info, ident) in record_entries {
-        let (eff_size, eff_align, is_zst) = effective_layout(info);
-        let raw_name = sanitize_wit_doc_inline(&info.name);
-        let _ = writeln!(out);
-        let _ = writeln!(
-            out,
-            "    /// `GFABI1` record for Gift type `{raw_name}` (`TypeId({})`).",
-            info.id.raw()
-        );
-        let _ = writeln!(
-            out,
-            "    /// Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes | copy={}, linear={}, secret={}",
-            info.field_count, info.is_copy, info.is_linear, info.is_secret
-        );
-        let _ = writeln!(out, "    record {ident} {{");
-        if is_zst {
-            let _ = writeln!(out, "        zst-sentinel: u8,");
-        } else {
-            let _ = writeln!(out, "        raw-bytes: list<u8>,");
-            let _ = writeln!(out, "        byte-length: u32,");
-            let _ = writeln!(out, "        byte-align: u32,");
-        }
-        let _ = writeln!(out, "    }}");
-    }
-
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-}
-
-fn emit_wit_world(
-    out: &mut String,
-    module: &UpqModule,
-    pkg_mod: &str,
-    non_builtin_sigs: &[&IrFnSig],
-    fn_names: &[String],
-    type_name_map: &[(TypeId, String)],
-) {
-    let module_contracts = collect_module_contracts(module, non_builtin_sigs);
-    let _ = writeln!(
-        out,
-        "/// WebAssembly Component Model world exporting `{pkg_mod}` functions."
-    );
-    for contract in module_contracts {
-        let line = format_contract_text(contract, sanitize_wit_doc_inline);
-        let _ = writeln!(out, "/// - {line}");
-    }
-    let _ = writeln!(out, "world {pkg_mod}-world {{");
-
-    let mut use_items = vec![String::from("outcome4")];
-    for (_, ident) in type_name_map {
-        use_items.push(ident.clone());
-    }
-    let _ = writeln!(out, "    use types.{{{}}};", use_items.join(", "));
-
-    for (sig, fn_name) in non_builtin_sigs.iter().zip(fn_names.iter()) {
-        let _ = writeln!(out);
-        let raw_name = sanitize_wit_doc_inline(&sig.name);
-        let zone = zone_tag_label(sig.zone);
-        let unwind = unwind_tier_label(sig.unwind_tier);
-        let effects = format_effects(module, &sig.declared_effects, sanitize_wit_doc_inline);
-
-        let _ = writeln!(
-            out,
-            "    /// Gift export for `{raw_name}` (`fn_def_id = {}`).",
-            sig.fn_def_id
-        );
-        let _ = writeln!(
-            out,
-            "    /// Zone: `{zone}` | Unwind: `{unwind}` | Forbid CoW Clone: `{}` | Effects: {effects}",
-            sig.forbid_cow_clone
-        );
-        for contract in collect_fn_contracts(module, sig) {
-            let line = format_contract_text(contract, sanitize_wit_doc_inline);
-            let _ = writeln!(out, "    /// - {line}");
-        }
-
-        let params = format_wit_params(module, sig, type_name_map);
-        let ret_clause = format_wit_return_clause(module, sig, type_name_map);
-        let _ = writeln!(out, "    export {fn_name}: func({params}){ret_clause};");
-    }
-
-    let _ = writeln!(out, "}}");
-}
-
-fn format_wit_params(
-    module: &UpqModule,
-    sig: &IrFnSig,
-    type_name_map: &[(TypeId, String)],
-) -> String {
-    let mut parts = Vec::with_capacity(sig.param_types.len());
-    for (p_idx, &param_ty) in sig.param_types.iter().enumerate() {
-        let wit_ty = wit_type_for_id(module, param_ty, type_name_map);
-        parts.push(format!("arg{p_idx}: {wit_ty}"));
-    }
-    parts.join(", ")
-}
-
-fn format_wit_return_clause(
-    module: &UpqModule,
-    sig: &IrFnSig,
-    type_name_map: &[(TypeId, String)],
-) -> String {
-    match sig.unwind_tier {
-        UnwindTier::NoUnwind => {
-            if sig.ret_type == TY_UNIT {
-                String::new()
-            } else {
-                let ret_ty = wit_type_for_id(module, sig.ret_type, type_name_map);
-                format!(" -> {ret_ty}")
+        ReturnStyle::WitClause => match (no_unwind, sig.ret_type == TY_UNIT) {
+            (true, true) => String::new(),
+            (true, false) => format!(" -> {}", type_for_id(module, sig.ret_type, type_name_map, spec)),
+            (false, true) => String::from(" -> result<_, outcome4>"),
+            (false, false) => {
+                format!(" -> result<{}, outcome4>", type_for_id(module, sig.ret_type, type_name_map, spec))
             }
-        }
-        UnwindTier::TypedErr | UnwindTier::BoundedAbort | UnwindTier::HostPanic => {
-            if sig.ret_type == TY_UNIT {
-                String::from(" -> result<_, outcome4>")
-            } else {
-                let ret_ty = wit_type_for_id(module, sig.ret_type, type_name_map);
-                format!(" -> result<{ret_ty}, outcome4>")
-            }
-        }
+        },
     }
 }
 
-fn wit_type_for_id(
+fn fn_doc_meta(
     module: &UpqModule,
-    ty_id: TypeId,
-    type_name_map: &[(TypeId, String)],
-) -> String {
-    if ty_id == TY_UNIT {
-        return String::from("u8");
-    }
-    if ty_id == TY_BOOL {
-        return String::from("bool");
-    }
-    if ty_id == TY_I64 {
-        return String::from("s64");
-    }
-    if ty_id == TY_U64 {
-        return String::from("u64");
-    }
-    if ty_id == TY_F64 {
-        return String::from("f64");
-    }
-    if ty_id == TY_STR {
-        return String::from("string");
-    }
-    if let Some((_, ident)) = type_name_map.iter().find(|(id, _)| *id == ty_id) {
-        return ident.clone();
-    }
-    if let Some(info) = module.type_by_id(ty_id) {
-        return sanitize_wit_kebab_ident(&info.name);
-    }
-    String::from("u64")
-}
-
-// ---------------------------------------------------------------------------
-// Shared deterministic IR & identifier helpers
-// ---------------------------------------------------------------------------
-
-fn module_display_name(module: &UpqModule) -> &str {
-    let trimmed = module.name.trim();
-    if trimmed.is_empty() {
-        "gift_module"
+    sig: &IrFnSig,
+    spec: &TargetSpec,
+) -> (String, &'static str, &'static str, String) {
+    let effects = if sig.declared_effects.is_empty() {
+        String::from("none (pure)")
     } else {
-        trimmed
+        sig.declared_effects
+            .iter()
+            .map(|&idx| {
+                module
+                    .effect_names
+                    .get(idx as usize)
+                    .map_or_else(|| format!("effect_{idx}"), |s| sanitize_doc_inline(s, spec))
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    (sanitize_doc_inline(&sig.name, spec), zone_tag_label(sig.zone), unwind_tier_label(sig.unwind_tier), effects)
+}
+
+fn emit_contracts(out: &mut String, prefix: &str, contracts: &[&ContractDef], spec: &TargetSpec) {
+    for c in contracts {
+        let (kind, expr) = (sanitize_doc_inline(&c.kind, spec), sanitize_doc_inline(&c.expr_src, spec));
+        if let Some(target) = &c.name {
+            let _ = writeln!(out, "{prefix}Contract (`{kind}` on `{}`): `{expr}`", sanitize_doc_inline(target, spec));
+        } else {
+            let _ = writeln!(out, "{prefix}Contract (`{kind}`): `{expr}`");
+        }
     }
-}
-
-fn is_primitive_type(info: &IrTypeInfo) -> bool {
-    matches!(
-        info.id,
-        TY_UNIT | TY_BOOL | TY_I64 | TY_U64 | TY_F64 | TY_STR
-    )
-}
-
-fn is_builtin_sig(sig: &IrFnSig) -> bool {
-    BuiltinIntrinsic::from_name(&sig.name).is_some() || sig.name.starts_with("__gift_")
-}
-
-fn collect_non_builtin_sigs(module: &UpqModule) -> Vec<&IrFnSig> {
-    module
-        .fn_sigs
-        .iter()
-        .filter(|sig| !is_builtin_sig(sig))
-        .collect()
-}
-
-fn collect_module_contracts<'a>(
-    module: &'a UpqModule,
-    non_builtin_sigs: &[&IrFnSig],
-) -> Vec<&'a ContractDef> {
-    module
-        .contracts
-        .iter()
-        .filter(|c| match c.name.as_deref() {
-            None => true,
-            Some(target) => !non_builtin_sigs.iter().any(|s| s.name == target),
-        })
-        .collect()
 }
 
 fn collect_fn_contracts<'a>(module: &'a UpqModule, sig: &IrFnSig) -> Vec<&'a ContractDef> {
-    module
-        .contracts
-        .iter()
-        .filter(|c| c.name.as_deref() == Some(sig.name.as_str()))
-        .collect()
+    module.contracts.iter().filter(|c| c.name.as_deref() == Some(sig.name.as_str())).collect()
 }
 
-fn format_contract_text(contract: &ContractDef, sanitize: fn(&str) -> String) -> String {
-    let kind = sanitize(&contract.kind);
-    let expr = sanitize(&contract.expr_src);
-    if let Some(target) = &contract.name {
-        let target_clean = sanitize(target);
-        format!("Contract (`{kind}` on `{target_clean}`): `{expr}`")
-    } else {
-        format!("Contract (`{kind}`): `{expr}`")
-    }
-}
-
-fn format_effects(
-    module: &UpqModule,
-    declared_effects: &[u32],
-    sanitize: fn(&str) -> String,
-) -> String {
-    if declared_effects.is_empty() {
-        return String::from("none (pure)");
-    }
-    let mut parts = Vec::with_capacity(declared_effects.len());
-    for &idx in declared_effects {
-        let name = module
-            .effect_names
-            .get(idx as usize)
-            .map_or_else(|| format!("effect_{idx}"), |s| sanitize(s));
-        parts.push(name);
-    }
-    parts.join(", ")
+fn module_display_name(module: &UpqModule) -> &str {
+    let trimmed = module.name.trim();
+    if trimmed.is_empty() { "gift_module" } else { trimmed }
 }
 
 const fn effective_layout(info: &IrTypeInfo) -> (u32, u32, bool) {
     if info.size_bytes == 0 {
-        (1, 1, true)
-    } else {
-        let eff_align = normalize_align(info.align_bytes);
-        let eff_size = align_up_pow2(info.size_bytes, eff_align);
-        (eff_size, eff_align, false)
+        return (1, 1, true);
     }
-}
-
-const fn normalize_align(align: u32) -> u32 {
-    if align <= 1 {
-        1
-    } else if align.is_power_of_two() {
-        align
-    } else if align > (1u32 << 30) {
-        1u32 << 30
-    } else {
-        align.next_power_of_two()
-    }
-}
-
-const fn align_up_pow2(size: u32, align: u32) -> u32 {
+    let a = info.align_bytes;
+    let align = if a <= 1 { 1 } else if a.is_power_of_two() { a } else if a > (1u32 << 30) { 1u32 << 30 } else { a.next_power_of_two() };
     let mask = align.saturating_sub(1);
-    size.saturating_add(mask) & !mask
+    (info.size_bytes.saturating_add(mask) & !mask, align, false)
 }
 
 const fn zone_tag_label(zone: ZoneTag) -> &'static str {
@@ -1365,11 +700,45 @@ const fn unwind_tier_label(tier: UnwindTier) -> &'static str {
     }
 }
 
+fn sanitize_ident(raw: &str, spec: &IdentSpec) -> String {
+    let words = split_ident_words(raw);
+    if words.is_empty() {
+        return String::from(spec.fallback);
+    }
+    let mut ident = match spec.case {
+        IdentCase::UpperCamel => join_camel(&words, true),
+        IdentCase::LowerCamel => join_camel(&words, false),
+        IdentCase::Snake => words.join("_"),
+        IdentCase::WitKebab => {
+            let mut segments: Vec<String> = Vec::with_capacity(words.len());
+            for word in words {
+                if word.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+                    if let Some(prev) = segments.last_mut() {
+                        prev.push_str(&word);
+                    } else {
+                        segments.push(format!("{}{word}", spec.digit_prefix));
+                    }
+                } else {
+                    segments.push(word);
+                }
+            }
+            segments.join("-")
+        }
+    };
+    if !matches!(spec.case, IdentCase::WitKebab)
+        && ident.as_bytes().first().is_some_and(u8::is_ascii_digit)
+    {
+        ident.insert_str(0, spec.digit_prefix);
+    }
+    if spec.keywords.contains(&ident.as_str()) {
+        ident.push_str(spec.kw_suffix);
+    }
+    ident
+}
+
 fn split_ident_words(raw: &str) -> Vec<String> {
     let chars: Vec<char> = raw.chars().collect();
-    let mut words: Vec<String> = Vec::new();
-    let mut current = String::new();
-
+    let (mut words, mut current) = (Vec::new(), String::new());
     for (idx, &ch) in chars.iter().enumerate() {
         if !ch.is_ascii_alphanumeric() {
             if !current.is_empty() {
@@ -1377,106 +746,35 @@ fn split_ident_words(raw: &str) -> Vec<String> {
             }
             continue;
         }
-
         if ch.is_ascii_uppercase() && !current.is_empty() {
             let prev = chars[idx - 1];
-            let next_is_lower = chars
-                .get(idx + 1)
-                .is_some_and(char::is_ascii_lowercase);
-            let prev_is_lower_or_digit = prev.is_ascii_lowercase() || prev.is_ascii_digit();
-            let prev_is_upper = prev.is_ascii_uppercase();
-
-            if prev_is_lower_or_digit || (prev_is_upper && next_is_lower) {
+            let next_lower = chars.get(idx + 1).is_some_and(char::is_ascii_lowercase);
+            if prev.is_ascii_lowercase() || prev.is_ascii_digit() || (prev.is_ascii_uppercase() && next_lower) {
                 words.push(core::mem::take(&mut current));
             }
         }
-
         current.push(ch.to_ascii_lowercase());
     }
-
     if !current.is_empty() {
         words.push(current);
     }
-
     words
 }
 
-fn join_upper_camel(words: &[String]) -> String {
-    let mut out = String::new();
-    for word in words {
-        let mut chars = word.chars();
-        if let Some(first) = chars.next() {
-            out.push(first.to_ascii_uppercase());
-            out.push_str(chars.as_str());
-        }
-    }
-    out
-}
-
-fn join_lower_camel(words: &[String]) -> String {
+fn join_camel(words: &[String], upper_first: bool) -> String {
     let mut out = String::new();
     for (idx, word) in words.iter().enumerate() {
-        if idx == 0 {
+        if idx == 0 && !upper_first {
             out.push_str(word);
-        } else {
-            let mut chars = word.chars();
-            if let Some(first) = chars.next() {
-                out.push(first.to_ascii_uppercase());
-                out.push_str(chars.as_str());
-            }
+        } else if let Some(first) = word.chars().next() {
+            out.push(first.to_ascii_uppercase());
+            out.push_str(&word[first.len_utf8()..]);
         }
     }
     out
 }
 
-fn is_ts_keyword(ident: &str) -> bool {
-    TS_KEYWORDS.contains(&ident)
-}
-
-fn is_python_keyword(ident: &str) -> bool {
-    PYTHON_KEYWORDS.contains(&ident)
-}
-
-fn is_wit_keyword(ident: &str) -> bool {
-    WIT_KEYWORDS.contains(&ident)
-}
-
-fn unique_ts_type_ident(raw: &str, id: TypeId, used: &mut Vec<String>) -> String {
-    let base = sanitize_ts_type_ident(raw);
-    dedup_ident(base, &format!("T{}", id.raw()), "_", used)
-}
-
-fn unique_ts_camel_ident(raw: &str, fn_def_id: u64, used: &mut Vec<String>) -> String {
-    let base = sanitize_ts_camel_ident(raw);
-    dedup_ident(base, &format!("Fn{fn_def_id}"), "_", used)
-}
-
-fn unique_py_type_ident(raw: &str, id: TypeId, used: &mut Vec<String>) -> String {
-    let base = sanitize_py_type_ident(raw);
-    dedup_ident(base, &format!("T{}", id.raw()), "_", used)
-}
-
-fn unique_py_snake_ident(raw: &str, fn_def_id: u64, used: &mut Vec<String>) -> String {
-    let base = sanitize_py_snake_ident(raw);
-    dedup_ident(base, &format!("_{fn_def_id}"), "_", used)
-}
-
-fn unique_wit_type_ident(raw: &str, id: TypeId, used: &mut Vec<String>) -> String {
-    let base = sanitize_wit_kebab_ident(raw);
-    dedup_ident(base, &format!("-t{}", id.raw()), "-n", used)
-}
-
-fn unique_wit_fn_ident(raw: &str, fn_def_id: u64, used: &mut Vec<String>) -> String {
-    let base = sanitize_wit_kebab_ident(raw);
-    dedup_ident(base, &format!("-f{fn_def_id}"), "-n", used)
-}
-
-fn dedup_ident(
-    base: String,
-    primary_suffix: &str,
-    counter_sep: &str,
-    used: &mut Vec<String>,
-) -> String {
+fn dedup_ident(base: String, primary_suffix: &str, counter_sep: &str, used: &mut Vec<String>) -> String {
     if !used.contains(&base) {
         used.push(base.clone());
         return base;
@@ -1497,317 +795,209 @@ fn dedup_ident(
     }
 }
 
-fn sanitize_jsdoc_inline(raw: &str) -> String {
+fn sanitize_doc_inline(raw: &str, spec: &TargetSpec) -> String {
     let collapsed: String = raw
         .chars()
         .map(|ch| match ch {
             '\n' | '\r' | '\t' => ' ',
+            '\\' if spec.escape_backslash => '/',
             _ => ch,
         })
         .collect();
-    collapsed.replace("*/", "* /")
-}
-
-fn sanitize_py_doc_inline(raw: &str) -> String {
-    let collapsed: String = raw
-        .chars()
-        .map(|ch| match ch {
-            '\n' | '\r' | '\t' => ' ',
-            '\\' => '/',
-            _ => ch,
-        })
-        .collect();
-    collapsed.replace("\"\"\"", "'''")
-}
-
-fn sanitize_wit_doc_inline(raw: &str) -> String {
-    raw.chars()
-        .map(|ch| match ch {
-            '\n' | '\r' | '\t' => ' ',
-            _ => ch,
-        })
-        .collect()
+    match spec.doc_replace {
+        Some((from, to)) => collapsed.replace(from, to),
+        None => collapsed,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn mk_ty(id: u32, name: &str, flags: (bool, bool, bool), layout: (u32, u32, u32)) -> IrTypeInfo {
+        IrTypeInfo {
+            id: TypeId(id), name: String::from(name),
+            is_copy: flags.0, is_linear: flags.1, is_secret: flags.2,
+            field_count: layout.0, size_bytes: layout.1, align_bytes: layout.2,
+        }
+    }
+
+    fn mk_fn(
+        fn_def_id: u64,
+        name: &str,
+        params: &[TypeId],
+        ret_type: TypeId,
+        effects: &[u32],
+        meta: (ZoneTag, bool, UnwindTier),
+    ) -> IrFnSig {
+        IrFnSig {
+            fn_def_id, name: String::from(name),
+            param_count: u32::try_from(params.len()).unwrap_or(0),
+            param_types: params.to_vec(), ret_type,
+            zone: meta.0, forbid_cow_clone: meta.1,
+            declared_effects: effects.to_vec(), unwind_tier: meta.2,
+        }
+    }
+
+    fn assert_contains_all(haystack: &str, needles: &[&str]) {
+        for &needle in needles {
+            assert!(haystack.contains(needle), "missing expected fragment: {needle}");
+        }
+    }
+
     fn sample_module() -> UpqModule {
         let mut module = UpqModule::new("order_book-v2");
         module.intern_default_types();
-        module.effect_names.push(String::from("net.http"));
-        module.effect_names.push(String::from("clock.mono"));
-
-        module.types.push(IrTypeInfo {
-            id: TypeId(10),
-            name: String::from("OrderEntry"),
-            is_copy: true,
-            is_linear: false,
-            is_secret: false,
-            field_count: 3,
-            size_bytes: 24,
-            align_bytes: 8,
-        });
-        module.types.push(IrTypeInfo {
-            id: TypeId(11),
-            name: String::from("SecretToken"),
-            is_copy: false,
-            is_linear: true,
-            is_secret: true,
-            field_count: 1,
-            size_bytes: 32,
-            align_bytes: 8,
-        });
-        module.types.push(IrTypeInfo {
-            id: TypeId(12),
-            name: String::from("ZeroMarker"),
-            is_copy: true,
-            is_linear: false,
-            is_secret: false,
-            field_count: 0,
-            size_bytes: 0,
-            align_bytes: 1,
-        });
-
-        module.fn_sigs.push(IrFnSig {
-            fn_def_id: 1,
-            name: String::from("submit_order"),
-            param_count: 2,
-            param_types: vec![TypeId(10), TY_STR],
-            ret_type: TY_U64,
-            zone: ZoneTag::ZoneB,
-            forbid_cow_clone: true,
-            declared_effects: vec![0, 1],
-            unwind_tier: UnwindTier::TypedErr,
-        });
-        module.fn_sigs.push(IrFnSig {
-            fn_def_id: 2,
-            name: String::from("computeSpread"),
-            param_count: 2,
-            param_types: vec![TY_F64, TY_F64],
-            ret_type: TY_F64,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: false,
-            declared_effects: vec![],
-            unwind_tier: UnwindTier::NoUnwind,
-        });
-        module.fn_sigs.push(IrFnSig {
-            fn_def_id: 3,
-            name: String::from("reset_book"),
-            param_count: 0,
-            param_types: vec![],
-            ret_type: TY_UNIT,
-            zone: ZoneTag::ZoneC,
-            forbid_cow_clone: false,
-            declared_effects: vec![0],
-            unwind_tier: UnwindTier::HostPanic,
-        });
-        module.fn_sigs.push(IrFnSig {
-            fn_def_id: 99,
-            name: String::from("__gift_print_i64"),
-            param_count: 1,
-            param_types: vec![TY_I64],
-            ret_type: TY_UNIT,
-            zone: ZoneTag::ZoneB,
-            forbid_cow_clone: false,
-            declared_effects: vec![],
-            unwind_tier: UnwindTier::NoUnwind,
-        });
-
-        module.contracts.push(ContractDef {
-            kind: String::from("invariant"),
-            name: None,
-            expr_src: String::from("bids.len() <= MAX_DEPTH"),
-        });
-        module.contracts.push(ContractDef {
-            kind: String::from("requires"),
-            name: Some(String::from("submit_order")),
-            expr_src: String::from("arg0.byte_length == 24"),
-        });
-
+        module.effect_names.extend([String::from("net.http"), String::from("clock.mono")]);
+        module.types.extend([
+            mk_ty(10, "OrderEntry", (true, false, false), (3, 24, 8)),
+            mk_ty(11, "SecretToken", (false, true, true), (1, 32, 8)),
+            mk_ty(12, "ZeroMarker", (true, false, false), (0, 0, 1)),
+        ]);
+        module.fn_sigs.extend([
+            mk_fn(1, "submit_order", &[TypeId(10), TY_STR], TY_U64, &[0, 1], (ZoneTag::ZoneB, true, UnwindTier::TypedErr)),
+            mk_fn(2, "computeSpread", &[TY_F64, TY_F64], TY_F64, &[], (ZoneTag::ZoneA, false, UnwindTier::NoUnwind)),
+            mk_fn(3, "reset_book", &[], TY_UNIT, &[0], (ZoneTag::ZoneC, false, UnwindTier::HostPanic)),
+            mk_fn(99, "__gift_print_i64", &[TY_I64], TY_UNIT, &[], (ZoneTag::ZoneB, false, UnwindTier::NoUnwind)),
+        ]);
+        module.contracts.extend([
+            ContractDef { kind: String::from("invariant"), name: None, expr_src: String::from("bids.len() <= MAX_DEPTH") },
+            ContractDef { kind: String::from("requires"), name: Some(String::from("submit_order")), expr_src: String::from("arg0.byte_length == 24") },
+        ]);
         module
     }
 
     #[test]
     fn deterministic_output_across_all_three_targets() {
         let module = sample_module();
-
-        let ts_a = emit_typescript_dts(&module);
-        let ts_b = emit_typescript_dts(&module);
-        assert_eq!(ts_a, ts_b);
-
-        let py_a = emit_python_typing(&module);
-        let py_b = emit_python_typing(&module);
-        assert_eq!(py_a, py_b);
-
-        let wit_a = emit_wit_interface(&module);
-        let wit_b = emit_wit_interface(&module);
-        assert_eq!(wit_a, wit_b);
+        assert_eq!(emit_typescript_dts(&module), emit_typescript_dts(&module));
+        assert_eq!(emit_python_typing(&module), emit_python_typing(&module));
+        assert_eq!(emit_wit_interface(&module), emit_wit_interface(&module));
     }
 
     #[test]
     fn typescript_dts_contains_outcome4_records_adapter_and_exports() {
-        let module = sample_module();
-        let ts = emit_typescript_dts(&module);
-
+        let ts = emit_typescript_dts(&sample_module());
         assert!(has_balanced_delimiters(&ts, "//"));
-        assert!(ts.contains("export type Outcome4Tag = \"ok\" | \"fail\" | \"cancel\" | \"halt\";"));
-        assert!(ts.contains("export type Outcome4<T, E = Outcome4Error> ="));
-        assert!(ts.contains("export interface OrderEntry {"));
-        assert!(ts.contains("readonly rawBytes: Readonly<Uint8Array>;"));
-        assert!(ts.contains("export interface ZeroMarker {"));
-        assert!(ts.contains("readonly zstSentinel: 0;"));
-        assert!(ts.contains("export interface OrderBookV2HostAdapter {"));
-        assert!(ts.contains("submitOrder(arg0: OrderEntry, arg1: string): Outcome4<bigint>;"));
-        assert!(ts.contains("computeSpread(arg0: number, arg1: number): number;"));
-        assert!(ts.contains("resetBook(): Outcome4<void>;"));
-        assert!(ts.contains("export declare function submitOrder("));
-        assert!(ts.contains("export declare function computeSpread("));
+        assert_contains_all(&ts, &[
+            "export type Outcome4Tag = \"ok\" | \"fail\" | \"cancel\" | \"halt\";",
+            "export type Outcome4<T, E = Outcome4Error> =",
+            "export interface OrderEntry {",
+            "readonly rawBytes: Readonly<Uint8Array>;",
+            "export interface ZeroMarker {",
+            "readonly zstSentinel: 0;",
+            "export interface OrderBookV2HostAdapter {",
+            "submitOrder(arg0: OrderEntry, arg1: string): Outcome4<bigint>;",
+            "computeSpread(arg0: number, arg1: number): number;",
+            "resetBook(): Outcome4<void>;",
+            "export declare function submitOrder(",
+            "export declare function computeSpread(",
+        ]);
         assert!(!ts.contains("__gift_print_i64"));
     }
 
     #[test]
     fn python_typing_contains_outcome4_dataclasses_protocol_and_stubs() {
-        let module = sample_module();
-        let py = emit_python_typing(&module);
-
+        let py = emit_python_typing(&sample_module());
         assert!(has_balanced_delimiters(&py, "#"));
-        assert!(py.contains("from __future__ import annotations"));
-        assert!(py.contains("Outcome4Tag = Literal[\"ok\", \"fail\", \"cancel\", \"halt\"]"));
-        assert!(py.contains("class Outcome4Error(TypedDict):"));
-        assert!(py.contains("@dataclass(frozen=True)"));
-        assert!(py.contains("Outcome4 = OutcomeOk[T] | OutcomeFail[E] | OutcomeCancel | OutcomeHalt"));
-        assert!(py.contains("class OrderEntry:"));
-        assert!(py.contains("class SecretToken:"));
-        assert!(py.contains("class ZeroMarker:"));
-        assert!(py.contains("zst_sentinel: int = 0"));
-        assert!(py.contains("class OrderBookV2HostAdapter(Protocol):"));
-        assert!(py.contains("def submit_order(self, arg0: OrderEntry, arg1: str) -> Outcome4[int, Outcome4Error]:"));
-        assert!(py.contains("def compute_spread(arg0: float, arg1: float) -> float:"));
-        assert!(py.contains("def reset_book() -> Outcome4[None, Outcome4Error]:"));
+        assert_contains_all(&py, &[
+            "from __future__ import annotations",
+            "Outcome4Tag = Literal[\"ok\", \"fail\", \"cancel\", \"halt\"]",
+            "class Outcome4Error(TypedDict):",
+            "@dataclass(frozen=True)",
+            "Outcome4 = OutcomeOk[T] | OutcomeFail[E] | OutcomeCancel | OutcomeHalt",
+            "class OrderEntry:",
+            "class SecretToken:",
+            "class ZeroMarker:",
+            "zst_sentinel: int = 0",
+            "class OrderBookV2HostAdapter(Protocol):",
+            "def submit_order(self, arg0: OrderEntry, arg1: str) -> Outcome4[int, Outcome4Error]:",
+            "def compute_spread(arg0: float, arg1: float) -> float:",
+            "def reset_book() -> Outcome4[None, Outcome4Error]:",
+        ]);
         assert!(!py.contains("__gift_print_i64"));
     }
 
     #[test]
     fn wit_interface_contains_package_types_outcome4_records_and_world() {
-        let module = sample_module();
-        let wit = emit_wit_interface(&module);
-
+        let wit = emit_wit_interface(&sample_module());
         assert!(has_balanced_delimiters(&wit, "//"));
-        assert!(wit.contains("package gift:order-book-v2@0.2.0;"));
-        assert!(wit.contains("interface types {"));
-        assert!(wit.contains("record outcome4-error {"));
-        assert!(wit.contains("variant outcome4 {"));
-        assert!(wit.contains("record order-entry {"));
-        assert!(wit.contains("record secret-token {"));
-        assert!(wit.contains("record zero-marker {"));
-        assert!(wit.contains("zst-sentinel: u8,"));
-        assert!(wit.contains("world order-book-v2-world {"));
-        assert!(wit.contains("use types.{outcome4, order-entry, secret-token, zero-marker};"));
-        assert!(wit.contains(
-            "export submit-order: func(arg0: order-entry, arg1: string) -> result<u64, outcome4>;"
-        ));
-        assert!(wit.contains("export compute-spread: func(arg0: f64, arg1: f64) -> f64;"));
-        assert!(wit.contains("export reset-book: func() -> result<_, outcome4>;"));
+        assert_contains_all(&wit, &[
+            "package gift:order-book-v2@0.2.0;",
+            "interface types {",
+            "record outcome4-error {",
+            "variant outcome4 {",
+            "record order-entry {",
+            "record secret-token {",
+            "record zero-marker {",
+            "zst-sentinel: u8,",
+            "world order-book-v2-world {",
+            "use types.{outcome4, order-entry, secret-token, zero-marker};",
+            "export submit-order: func(arg0: order-entry, arg1: string) -> result<u64, outcome4>;",
+            "export compute-spread: func(arg0: f64, arg1: f64) -> f64;",
+            "export reset-book: func() -> result<_, outcome4>;",
+        ]);
         assert!(!wit.contains("__gift_print_i64"));
     }
 
     #[test]
     fn identifier_sanitization_handles_casing_digits_and_keywords() {
-        assert_eq!(sanitize_ts_type_ident("HTTPServer"), "HttpServer");
-        assert_eq!(sanitize_ts_type_ident("123_order"), "Gift123Order");
-        assert_eq!(sanitize_ts_type_ident("interface"), "Interface");
-        assert_eq!(sanitize_ts_type_ident(""), "GiftType");
-
-        assert_eq!(sanitize_ts_camel_ident("HTTPServer"), "httpServer");
-        assert_eq!(sanitize_ts_camel_ident("submit_order"), "submitOrder");
-        assert_eq!(sanitize_ts_camel_ident("class"), "classFn");
-        assert_eq!(sanitize_ts_camel_ident("42_run"), "fn42Run");
-
-        assert_eq!(sanitize_py_type_ident("order-entry"), "OrderEntry");
-        assert_eq!(sanitize_py_type_ident("None"), "NoneType");
-        assert_eq!(sanitize_py_snake_ident("computeSpread"), "compute_spread");
-        assert_eq!(sanitize_py_snake_ident("async"), "async_fn");
-        assert_eq!(sanitize_py_snake_ident("9_lives"), "fn_9_lives");
-
-        assert_eq!(sanitize_wit_kebab_ident("HTTPServer"), "http-server");
-        assert_eq!(sanitize_wit_kebab_ident("order_2_book"), "order2-book");
-        assert_eq!(sanitize_wit_kebab_ident("123_start"), "g123-start");
-        assert_eq!(sanitize_wit_kebab_ident("record"), "record-item");
-        assert_eq!(sanitize_wit_kebab_ident("!!!"), "gift-item");
+        let cases: &[(fn(&str) -> String, &[(&str, &str)])] = &[
+            (sanitize_ts_type_ident, &[("HTTPServer", "HttpServer"), ("123_order", "Gift123Order"), ("interface", "Interface"), ("", "GiftType")]),
+            (sanitize_ts_camel_ident, &[("HTTPServer", "httpServer"), ("submit_order", "submitOrder"), ("class", "classFn"), ("42_run", "fn42Run")]),
+            (sanitize_py_type_ident, &[("order-entry", "OrderEntry"), ("None", "NoneType")]),
+            (sanitize_py_snake_ident, &[("computeSpread", "compute_spread"), ("async", "async_fn"), ("9_lives", "fn_9_lives")]),
+            (sanitize_wit_kebab_ident, &[("HTTPServer", "http-server"), ("order_2_book", "order2-book"), ("123_start", "g123-start"), ("record", "record-item"), ("!!!", "gift-item")]),
+        ];
+        for &(f, pairs) in cases {
+            for &(raw, expected) in pairs {
+                assert_eq!(f(raw), expected);
+            }
+        }
     }
 
     #[test]
     fn deduplicates_colliding_names_and_handles_empty_module() {
         let mut module = UpqModule::new("");
         module.intern_default_types();
-        module.types.push(IrTypeInfo {
-            id: TypeId(20),
-            name: String::from("user_data"),
-            is_copy: true,
-            is_linear: false,
-            is_secret: false,
-            field_count: 1,
-            size_bytes: 8,
-            align_bytes: 8,
-        });
-        module.types.push(IrTypeInfo {
-            id: TypeId(21),
-            name: String::from("user-data"),
-            is_copy: true,
-            is_linear: false,
-            is_secret: false,
-            field_count: 2,
-            size_bytes: 16,
-            align_bytes: 8,
-        });
-        module.fn_sigs.push(IrFnSig {
-            fn_def_id: 10,
-            name: String::from("run_step"),
-            param_count: 0,
-            param_types: vec![],
-            ret_type: TY_BOOL,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: false,
-            declared_effects: vec![],
-            unwind_tier: UnwindTier::NoUnwind,
-        });
-        module.fn_sigs.push(IrFnSig {
-            fn_def_id: 11,
-            name: String::from("runStep"),
-            param_count: 0,
-            param_types: vec![],
-            ret_type: TY_BOOL,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: false,
-            declared_effects: vec![],
-            unwind_tier: UnwindTier::NoUnwind,
-        });
+        module.types.extend([
+            mk_ty(20, "user_data", (true, false, false), (1, 8, 8)),
+            mk_ty(21, "user-data", (true, false, false), (2, 16, 8)),
+        ]);
+        module.fn_sigs.extend([
+            mk_fn(10, "run_step", &[], TY_BOOL, &[], (ZoneTag::ZoneA, false, UnwindTier::NoUnwind)),
+            mk_fn(11, "runStep", &[], TY_BOOL, &[], (ZoneTag::ZoneA, false, UnwindTier::NoUnwind)),
+        ]);
 
         let ts = emit_typescript_dts(&module);
         assert!(has_balanced_delimiters(&ts, "//"));
-        assert!(ts.contains("export interface GiftModuleHostAdapter {"));
-        assert!(ts.contains("export interface UserData {"));
-        assert!(ts.contains("export interface UserDataT21 {"));
-        assert!(ts.contains("runStep(): boolean;"));
-        assert!(ts.contains("runStepFn11(): boolean;"));
+        assert_contains_all(&ts, &[
+            "export interface GiftModuleHostAdapter {",
+            "export interface UserData {",
+            "export interface UserDataT21 {",
+            "runStep(): boolean;",
+            "runStepFn11(): boolean;",
+        ]);
 
         let py = emit_python_typing(&module);
         assert!(has_balanced_delimiters(&py, "#"));
-        assert!(py.contains("class GiftModuleHostAdapter(Protocol):"));
-        assert!(py.contains("class UserData:"));
-        assert!(py.contains("class UserDataT21:"));
-        assert!(py.contains("def run_step() -> bool:"));
-        assert!(py.contains("def run_step_11() -> bool:"));
+        assert_contains_all(&py, &[
+            "class GiftModuleHostAdapter(Protocol):",
+            "class UserData:",
+            "class UserDataT21:",
+            "def run_step() -> bool:",
+            "def run_step_11() -> bool:",
+        ]);
 
         let wit = emit_wit_interface(&module);
         assert!(has_balanced_delimiters(&wit, "//"));
-        assert!(wit.contains("package gift:gift-module@0.2.0;"));
-        assert!(wit.contains("record user-data {"));
-        assert!(wit.contains("record user-data-t21 {"));
-        assert!(wit.contains("export run-step: func() -> bool;"));
-        assert!(wit.contains("export run-step-f11: func() -> bool;"));
+        assert_contains_all(&wit, &[
+            "package gift:gift-module@0.2.0;",
+            "record user-data {",
+            "record user-data-t21 {",
+            "export run-step: func() -> bool;",
+            "export run-step-f11: func() -> bool;",
+        ]);
     }
 
     #[test]
