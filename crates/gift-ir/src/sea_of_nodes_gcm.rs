@@ -24,8 +24,13 @@
 //! Zero external dependencies; `#![forbid(unsafe_code)]`; strictly deterministic
 //! (`BTreeMap`/`BTreeSet`/`Vec` only, zero randomized hash tables).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::dom::{CfgView, DomTree};
-use crate::upq::{BlockId, NodeFlags, NodeId, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
+use crate::module::UpqModule;
+use crate::upq::{
+    BlockId, BlockSpan, NodeFlags, NodeId, OpCode, OperandEnc, SpanId, UpqFunctionArena, UpqNode,
+};
 
 /// Final placement plan and movement statistics produced by [`run_gcm`].
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
@@ -43,6 +48,31 @@ pub struct GcmPlan {
     pub pinned_nodes: usize,
     /// Number of floating (schedulable pure) nodes.
     pub floating_nodes: usize,
+}
+
+/// Deterministic summary statistics returned by [`apply_gcm_to_function`] and
+/// [`apply_gcm_to_module`].
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq)]
+pub struct GcmStats {
+    /// Number of functions scheduled by Global Code Motion.
+    pub functions_scheduled: usize,
+    /// Total number of floating pure nodes hoisted to a strictly lower loop depth.
+    pub hoisted_out_of_loops: usize,
+    /// Total number of floating pure nodes sunk into a strictly dominated branch.
+    pub sunk_into_branches: usize,
+    /// `true` iff every scheduled function passed [`verify_gcm_dominance_soundness`]
+    /// and [`UpqFunctionArena::validate`].
+    pub soundness_verified: bool,
+}
+
+impl GcmStats {
+    /// Accumulates statistics from `other` into `self`.
+    pub fn merge(&mut self, other: Self) {
+        self.functions_scheduled += other.functions_scheduled;
+        self.hoisted_out_of_loops += other.hoisted_out_of_loops;
+        self.sunk_into_branches += other.sunk_into_branches;
+        self.soundness_verified = self.soundness_verified && other.soundness_verified;
+    }
 }
 
 /// Directed use edge recorded during Schedule-Late def-use graph construction.
@@ -602,6 +632,571 @@ pub fn verify_gcm_dominance_soundness(arena: &UpqFunctionArena, plan: &GcmPlan) 
     true
 }
 
+/// Computes Cliff Click's Global Code Motion schedule ([`GcmPlan`]) over
+/// `arena` without mutating it.
+#[must_use]
+pub fn schedule_gcm(arena: &UpqFunctionArena) -> GcmPlan {
+    run_gcm(arena)
+}
+
+/// Runs Global Code Motion ([`schedule_gcm`]) on `arena`, verifies dominance
+/// soundness via [`verify_gcm_dominance_soundness`], and safely applies the
+/// verified schedule to `arena` (reordering floating pure nodes within and
+/// across blocks in topological def-before-use order and marking hoisted nodes
+/// with [`NodeFlags::IS_LOOP_INVARIANT`]) while preserving CFG structure and
+/// [`UpqFunctionArena::validate`].
+pub fn apply_gcm_to_function(arena: &mut UpqFunctionArena) -> GcmStats {
+    let plan = schedule_gcm(arena);
+    let soundness_verified = verify_gcm_dominance_soundness(arena, &plan);
+    if !soundness_verified || !arena.validate() {
+        return GcmStats {
+            functions_scheduled: 1,
+            hoisted_out_of_loops: 0,
+            sunk_into_branches: 0,
+            soundness_verified: false,
+        };
+    }
+
+    let num_nodes = arena.node_count();
+    let num_blocks = arena.block_count();
+    if num_nodes == 0 || num_blocks == 0 {
+        return GcmStats {
+            functions_scheduled: 1,
+            hoisted_out_of_loops: 0,
+            sunk_into_branches: 0,
+            soundness_verified: true,
+        };
+    }
+
+    let cfg = build_cfg_from_arena(arena);
+    let dom = DomTree::compute(&cfg);
+    let loop_depth = compute_natural_loop_depths(&cfg, &dom);
+    let orig_block = map_nodes_to_blocks(arena);
+
+    let any_moved = plan.hoisted_out_of_loops > 0 || plan.sunk_into_branches > 0;
+    if any_moved
+        && let Some(candidate) =
+            try_apply_gcm_reorder(arena, &plan, &dom, &loop_depth, &orig_block)
+        && candidate.validate()
+    {
+        *arena = candidate;
+        return GcmStats {
+            functions_scheduled: 1,
+            hoisted_out_of_loops: plan.hoisted_out_of_loops,
+            sunk_into_branches: plan.sunk_into_branches,
+            soundness_verified: true,
+        };
+    }
+
+    update_block_metadata_and_flags(arena, &plan, &dom, &loop_depth, &orig_block);
+
+    GcmStats {
+        functions_scheduled: 1,
+        hoisted_out_of_loops: plan.hoisted_out_of_loops,
+        sunk_into_branches: plan.sunk_into_branches,
+        soundness_verified: arena.validate(),
+    }
+}
+
+/// Applies Global Code Motion ([`apply_gcm_to_function`]) to every function
+/// arena in `module` and returns aggregated deterministic [`GcmStats`].
+pub fn apply_gcm_to_module(module: &mut UpqModule) -> GcmStats {
+    let mut total = GcmStats {
+        functions_scheduled: 0,
+        hoisted_out_of_loops: 0,
+        sunk_into_branches: 0,
+        soundness_verified: true,
+    };
+    for func in &mut module.functions {
+        let stats = apply_gcm_to_function(func);
+        total.merge(stats);
+    }
+    total
+}
+
+// ============================================================================
+// Internal IR Reordering & Operand Remapping Helpers
+// ============================================================================
+
+fn is_terminator_node(node: &UpqNode) -> bool {
+    (node.flags & NodeFlags::IS_TERMINATOR) != 0
+        || node.opcode().is_some_and(OpCode::is_terminator)
+}
+
+fn remap_node_id(raw: u32, old_to_new: &[u32]) -> u32 {
+    if raw == NodeId::NONE.raw() {
+        return raw;
+    }
+    old_to_new.get(raw as usize).copied().unwrap_or(raw)
+}
+
+fn append_remapped_ext_slice(
+    old_ext: &[u32],
+    new_ext: &mut Vec<u32>,
+    offset: u32,
+    len: u32,
+    old_to_new: &[u32],
+) -> Option<(u32, u32)> {
+    let start = offset as usize;
+    let end = start.checked_add(len as usize)?;
+    let slice = old_ext.get(start..end)?;
+    let new_off = u32::try_from(new_ext.len()).ok()?;
+    let new_len = u32::try_from(slice.len()).ok()?;
+    new_ext.extend(slice.iter().map(|&raw| remap_node_id(raw, old_to_new)));
+    Some((new_off, new_len))
+}
+
+fn remap_node_operands(
+    node: &mut UpqNode,
+    old_ext: &[u32],
+    new_ext: &mut Vec<u32>,
+    old_to_new: &[u32],
+) -> Option<()> {
+    let Some(op) = node.opcode() else {
+        return Some(());
+    };
+    let enc = node.meta_decoded().operand_enc();
+    if enc == OperandEnc::Imm64 {
+        return Some(());
+    }
+
+    match op {
+        OpCode::Nop
+        | OpCode::Param
+        | OpCode::Jump
+        | OpCode::Trap
+        | OpCode::Unreachable
+        | OpCode::ConstInt
+        | OpCode::ConstFloat
+        | OpCode::ConstBool
+        | OpCode::ConstSym
+        | OpCode::ConstUnit
+        | OpCode::ZeroInit
+        | OpCode::StackSlot
+        | OpCode::Fence
+        | OpCode::EvidenceGet
+        | OpCode::EvidencePop
+        | OpCode::EpochBarrier
+        | OpCode::CostTick
+        | OpCode::PotentialShift => {}
+
+        OpCode::Phi => {
+            if enc == OperandEnc::ExtSlice {
+                let start = node.a as usize;
+                let end = start.checked_add(node.b as usize)?;
+                let slice = old_ext.get(start..end)?;
+                let new_off = u32::try_from(new_ext.len()).ok()?;
+                let new_len = u32::try_from(slice.len()).ok()?;
+                let (pairs, rem) = slice.as_chunks::<2>();
+                for &[pred_raw, val_raw] in pairs {
+                    new_ext.push(pred_raw);
+                    new_ext.push(remap_node_id(val_raw, old_to_new));
+                }
+                new_ext.extend_from_slice(rem);
+                node.a = new_off;
+                node.b = new_len;
+            } else {
+                node.a = remap_node_id(node.a, old_to_new);
+                node.b = remap_node_id(node.b, old_to_new);
+                node.c = remap_node_id(node.c, old_to_new);
+            }
+        }
+
+        OpCode::Branch
+        | OpCode::Switch
+        | OpCode::Return
+        | OpCode::SExt
+        | OpCode::ZExt
+        | OpCode::Trunc
+        | OpCode::BitCast
+        | OpCode::IntToFloat
+        | OpCode::FloatToInt
+        | OpCode::INeg
+        | OpCode::FNeg
+        | OpCode::BitNot
+        | OpCode::Load
+        | OpCode::FieldAddr
+        | OpCode::BorrowShared
+        | OpCode::BorrowMut
+        | OpCode::EndLoan
+        | OpCode::Alloc
+        | OpCode::Dup
+        | OpCode::Drop
+        | OpCode::DropReuse
+        | OpCode::CowCheck
+        | OpCode::TupleProj
+        | OpCode::StructProj
+        | OpCode::EnumTag
+        | OpCode::EnumPayload
+        | OpCode::SliceLen
+        | OpCode::EffResume
+        | OpCode::EffAbort
+        | OpCode::ClosureEnv
+        | OpCode::Assert
+        | OpCode::Assume
+        | OpCode::ProofWitness
+        | OpCode::GhostEval
+        | OpCode::CtDeclassify
+        | OpCode::ZoneBridge
+        | OpCode::VecSplat
+        | OpCode::VecLoad
+        | OpCode::VecReduce => {
+            node.a = remap_node_id(node.a, old_to_new);
+        }
+
+        OpCode::IAdd
+        | OpCode::ISub
+        | OpCode::IMul
+        | OpCode::IDivS
+        | OpCode::IDivU
+        | OpCode::IRemS
+        | OpCode::IRemU
+        | OpCode::FAdd
+        | OpCode::FSub
+        | OpCode::FMul
+        | OpCode::FDiv
+        | OpCode::FRem
+        | OpCode::BitAnd
+        | OpCode::BitOr
+        | OpCode::BitXor
+        | OpCode::Shl
+        | OpCode::ShrU
+        | OpCode::ShrS
+        | OpCode::ICmp
+        | OpCode::FCmp
+        | OpCode::Store
+        | OpCode::IndexAddr
+        | OpCode::SliceNew
+        | OpCode::SliceGet
+        | OpCode::EvidencePush
+        | OpCode::VecStore
+        | OpCode::VecBinOp
+        | OpCode::VecShuffle => {
+            node.a = remap_node_id(node.a, old_to_new);
+            node.b = remap_node_id(node.b, old_to_new);
+        }
+
+        OpCode::Select
+        | OpCode::CtSelect
+        | OpCode::MemCopy
+        | OpCode::ReuseConstruct
+        | OpCode::SliceSet => {
+            node.a = remap_node_id(node.a, old_to_new);
+            node.b = remap_node_id(node.b, old_to_new);
+            node.c = remap_node_id(node.c, old_to_new);
+        }
+
+        OpCode::Call | OpCode::TailCall | OpCode::EffPerform | OpCode::EffHandle => {
+            if enc == OperandEnc::ExtSlice {
+                let (new_off, new_len) =
+                    append_remapped_ext_slice(old_ext, new_ext, node.b, node.c, old_to_new)?;
+                node.b = new_off;
+                node.c = new_len;
+            } else {
+                node.b = remap_node_id(node.b, old_to_new);
+                node.c = remap_node_id(node.c, old_to_new);
+            }
+        }
+
+        OpCode::CallIndirect => {
+            node.a = remap_node_id(node.a, old_to_new);
+            if enc == OperandEnc::ExtSlice {
+                let (new_off, new_len) =
+                    append_remapped_ext_slice(old_ext, new_ext, node.b, node.c, old_to_new)?;
+                node.b = new_off;
+                node.c = new_len;
+            } else {
+                node.b = remap_node_id(node.b, old_to_new);
+                node.c = remap_node_id(node.c, old_to_new);
+            }
+        }
+
+        OpCode::TupleNew | OpCode::StructNew | OpCode::ArrayNew | OpCode::ClosureNew => {
+            if enc == OperandEnc::ExtSlice {
+                let (new_off, new_len) =
+                    append_remapped_ext_slice(old_ext, new_ext, node.a, node.b, old_to_new)?;
+                node.a = new_off;
+                node.b = new_len;
+            } else {
+                node.a = remap_node_id(node.a, old_to_new);
+                node.b = remap_node_id(node.b, old_to_new);
+                node.c = remap_node_id(node.c, old_to_new);
+            }
+        }
+
+        OpCode::EnumNew => {
+            if enc == OperandEnc::ExtSlice {
+                let (new_off, new_len) =
+                    append_remapped_ext_slice(old_ext, new_ext, node.a, node.b, old_to_new)?;
+                node.a = new_off;
+                node.b = new_len;
+            } else {
+                node.b = remap_node_id(node.b, old_to_new);
+            }
+        }
+    }
+
+    Some(())
+}
+
+/// Topologically orders the non-prologue, non-terminator nodes assigned to a
+/// single basic block so that every intra-block SSA def precedes its uses and
+/// all pinned nodes retain their original relative order.
+fn topo_sort_block_body(arena: &UpqFunctionArena, body: &[usize]) -> Option<Vec<usize>> {
+    let m = body.len();
+    if m <= 1 {
+        return Some(body.to_vec());
+    }
+
+    let mut local_pos: BTreeMap<usize, usize> = BTreeMap::new();
+    for (pos, &old_idx) in body.iter().enumerate() {
+        local_pos.insert(old_idx, pos);
+    }
+
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); m];
+    let mut in_deg: Vec<usize> = vec![0; m];
+
+    for (pos, &old_idx) in body.iter().enumerate() {
+        visit_non_phi_operands(arena, &arena.nodes[old_idx], |op_raw| {
+            if let Some(&def_pos) = local_pos.get(&(op_raw as usize))
+                && def_pos != pos
+            {
+                adj[def_pos].push(pos);
+                in_deg[pos] += 1;
+            }
+        });
+    }
+
+    let mut prev_pinned: Option<usize> = None;
+    for (pos, &old_idx) in body.iter().enumerate() {
+        if is_pinned(&arena.nodes[old_idx]) {
+            if let Some(prev) = prev_pinned {
+                adj[prev].push(pos);
+                in_deg[pos] += 1;
+            }
+            prev_pinned = Some(pos);
+        }
+    }
+
+    let mut ready: BTreeSet<usize> = BTreeSet::new();
+    for (pos, &deg) in in_deg.iter().enumerate() {
+        if deg == 0 {
+            ready.insert(pos);
+        }
+    }
+
+    let mut ordered = Vec::with_capacity(m);
+    while let Some(pos) = ready.pop_first() {
+        ordered.push(body[pos]);
+        for &next in &adj[pos] {
+            in_deg[next] -= 1;
+            if in_deg[next] == 0 {
+                ready.insert(next);
+            }
+        }
+    }
+
+    if ordered.len() == m {
+        Some(ordered)
+    } else {
+        None
+    }
+}
+
+/// Transactionally builds a reordered [`UpqFunctionArena`] according to `plan`,
+/// returning `None` if any structural precondition fails.
+fn try_apply_gcm_reorder(
+    arena: &UpqFunctionArena,
+    plan: &GcmPlan,
+    dom: &DomTree,
+    loop_depth: &[u32],
+    orig_block: &[BlockId],
+) -> Option<UpqFunctionArena> {
+    let num_nodes = arena.node_count();
+    let num_blocks = arena.block_count();
+    if plan.placement.len() != num_nodes {
+        return None;
+    }
+    if plan.placement.iter().any(|&b| (b as usize) >= num_blocks) {
+        return None;
+    }
+    if arena
+        .nodes
+        .iter()
+        .any(|n| n.meta_decoded().operand_enc() == OperandEnc::VecDesc)
+    {
+        return None;
+    }
+
+    // Verify block spans cleanly partition `0..num_nodes`.
+    let mut coverage = vec![0u8; num_nodes];
+    for span in &arena.block_spans {
+        let start = span.node_start as usize;
+        let end = start.checked_add(span.node_len as usize)?;
+        if end > num_nodes {
+            return None;
+        }
+        for slot in &mut coverage[start..end] {
+            if *slot != 0 {
+                return None;
+            }
+            *slot = 1;
+        }
+    }
+    if coverage.contains(&0) {
+        return None;
+    }
+
+    let mut prologues: Vec<Vec<usize>> = vec![Vec::new(); num_blocks];
+    let mut bodies: Vec<Vec<usize>> = vec![Vec::new(); num_blocks];
+    let mut terminators: Vec<Vec<usize>> = vec![Vec::new(); num_blocks];
+
+    for (idx, node) in arena.nodes.iter().enumerate() {
+        let target_b = plan.placement[idx] as usize;
+        if matches!(node.opcode(), Some(OpCode::Param | OpCode::Phi)) {
+            prologues[target_b].push(idx);
+        } else if is_terminator_node(node) {
+            terminators[target_b].push(idx);
+        } else {
+            bodies[target_b].push(idx);
+        }
+    }
+
+    let mut new_order: Vec<usize> = Vec::with_capacity(num_nodes);
+    let mut new_block_spans: Vec<BlockSpan> = Vec::with_capacity(num_blocks);
+
+    for b_idx in 0..num_blocks {
+        let node_start = u32::try_from(new_order.len()).ok()?;
+        new_order.extend_from_slice(&prologues[b_idx]);
+        let sorted_body = topo_sort_block_body(arena, &bodies[b_idx])?;
+        new_order.extend_from_slice(&sorted_body);
+        new_order.extend_from_slice(&terminators[b_idx]);
+        let node_len = u32::try_from(new_order.len() - node_start as usize).ok()?;
+
+        let mut span = arena.block_spans[b_idx];
+        span.node_start = node_start;
+        span.node_len = node_len;
+        let b_raw = u32::try_from(b_idx).ok()?;
+        span.idom = dom.idom(BlockId(b_raw));
+        let depth_u16 = u16::try_from(loop_depth[b_idx]).unwrap_or(u16::MAX);
+        span.loop_depth_and_flags =
+            (span.loop_depth_and_flags & 0xFFFF_0000) | u32::from(depth_u16);
+        new_block_spans.push(span);
+    }
+
+    if new_order.len() != num_nodes {
+        return None;
+    }
+
+    let mut old_to_new = vec![NodeId::NONE.raw(); num_nodes];
+    for (new_idx, &old_idx) in new_order.iter().enumerate() {
+        old_to_new[old_idx] = u32::try_from(new_idx).ok()?;
+    }
+
+    let mut new_nodes = Vec::with_capacity(num_nodes);
+    let mut new_types = Vec::with_capacity(num_nodes);
+    let mut new_debug_spans = Vec::with_capacity(num_nodes);
+    let mut new_ext_operands = arena.ext_operands.clone();
+
+    for &old_idx in &new_order {
+        let mut node = arena.nodes[old_idx];
+        remap_node_operands(
+            &mut node,
+            &arena.ext_operands,
+            &mut new_ext_operands,
+            &old_to_new,
+        )?;
+
+        let orig = orig_block[old_idx];
+        let placed = BlockId(plan.placement[old_idx]);
+        if !is_pinned(&node)
+            && orig.is_some()
+            && placed.is_some()
+            && loop_depth[placed.index()] < loop_depth[orig.index()]
+        {
+            node.flags = (node.flags | NodeFlags::IS_LOOP_INVARIANT) & NodeFlags::VALID_MASK;
+        }
+
+        new_nodes.push(node);
+        new_types.push(arena.types[old_idx]);
+        new_debug_spans.push(arena.debug_spans[old_idx]);
+    }
+
+    let mut new_quant_weights = arena.quant_weights.clone();
+    for w in &mut new_quant_weights {
+        w.node = NodeId(remap_node_id(w.node.raw(), &old_to_new));
+    }
+    let mut new_res_cons = arena.res_cons.clone();
+    for r in &mut new_res_cons {
+        r.node = NodeId(remap_node_id(r.node.raw(), &old_to_new));
+    }
+    let mut new_proof_obls = arena.proof_obls.clone();
+    for p in &mut new_proof_obls {
+        p.node = NodeId(remap_node_id(p.node.raw(), &old_to_new));
+    }
+    let mut new_unwind_edges = arena.unwind_edges.clone();
+    for u in &mut new_unwind_edges {
+        u.node = NodeId(remap_node_id(u.node.raw(), &old_to_new));
+        if u.handler_node.is_some() {
+            u.handler_node = NodeId(remap_node_id(u.handler_node.raw(), &old_to_new));
+        }
+    }
+    let mut new_cov_hooks = arena.cov_hooks.clone();
+    for c in &mut new_cov_hooks {
+        c.node = NodeId(remap_node_id(c.node.raw(), &old_to_new));
+        if c.span_id.is_some() {
+            c.span_id = SpanId(remap_node_id(c.span_id.raw(), &old_to_new));
+        }
+    }
+
+    Some(UpqFunctionArena {
+        spine_epoch: arena.spine_epoch.saturating_add(1),
+        fn_def_id: arena.fn_def_id,
+        nodes: new_nodes,
+        ext_operands: new_ext_operands,
+        block_spans: new_block_spans,
+        types: new_types,
+        quant_weights: new_quant_weights,
+        res_cons: new_res_cons,
+        debug_spans: new_debug_spans,
+        proof_obls: new_proof_obls,
+        unwind_edges: new_unwind_edges,
+        cov_hooks: new_cov_hooks,
+    })
+}
+
+fn update_block_metadata_and_flags(
+    arena: &mut UpqFunctionArena,
+    plan: &GcmPlan,
+    dom: &DomTree,
+    loop_depth: &[u32],
+    orig_block: &[BlockId],
+) {
+    for (b_idx, span) in arena.block_spans.iter_mut().enumerate() {
+        if let Ok(b_raw) = u32::try_from(b_idx) {
+            span.idom = dom.idom(BlockId(b_raw));
+        }
+        let depth_u16 = u16::try_from(loop_depth[b_idx]).unwrap_or(u16::MAX);
+        span.loop_depth_and_flags =
+            (span.loop_depth_and_flags & 0xFFFF_0000) | u32::from(depth_u16);
+    }
+    for ((node, &orig), &placed_raw) in arena
+        .nodes
+        .iter_mut()
+        .zip(orig_block)
+        .zip(&plan.placement)
+    {
+        let placed = BlockId(placed_raw);
+        if !is_pinned(node)
+            && orig.is_some()
+            && placed.is_some()
+            && loop_depth[placed.index()] < loop_depth[orig.index()]
+        {
+            node.flags = (node.flags | NodeFlags::IS_LOOP_INVARIANT) & NodeFlags::VALID_MASK;
+        }
+    }
+}
+
 // ============================================================================
 // Internal CFG, Block-Mapping, and Operand Extraction Helpers
 // ============================================================================
@@ -891,7 +1486,7 @@ fn visit_non_phi_operands(arena: &UpqFunctionArena, node: &UpqNode, mut visit: i
 mod tests {
     use super::*;
     use crate::span::DebugSpan;
-    use crate::upq::{BlockSpan, MultGrade, NodeMeta, TypeId, UnwindTier, ZoneTag};
+    use crate::upq::{MultGrade, NodeMeta, TypeId, UnwindTier, ZoneTag};
 
     const TY_I64: TypeId = TypeId(1);
     const TY_BOOL: TypeId = TypeId(2);
@@ -1384,5 +1979,152 @@ mod tests {
         let mut bad_len = valid_plan;
         bad_len.placement.pop();
         assert!(!verify_gcm_dominance_soundness(&arena, &bad_len));
+    }
+
+    #[test]
+    fn apply_gcm_to_module_hoists_sinks_and_preserves_validity() {
+        // Function 1: loop-invariant pure chain in B2 hoisted to preheader B0.
+        let mut fn_hoist = UpqFunctionArena::new(10, 1);
+        let b0 = BlockId(0);
+        let b1 = BlockId(1);
+        let b2 = BlockId(2);
+        let b3 = BlockId(3);
+
+        let b0_start = fn_hoist.node_count();
+        let p0 = fn_hoist.push_node(param_node(0), TY_I64, DebugSpan::DUMMY);
+        let p1 = fn_hoist.push_node(param_node(1), TY_I64, DebugSpan::DUMMY);
+        let cond = fn_hoist.push_node(param_node(2), TY_BOOL, DebugSpan::DUMMY);
+        fn_hoist.push_node(jump_node(b1), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut fn_hoist, b0_start, &[b1], &[]);
+
+        let b1_start = fn_hoist.node_count();
+        fn_hoist.push_node(branch_node(cond, b2, b3), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut fn_hoist, b1_start, &[b2, b3], &[b0, b2]);
+
+        let b2_start = fn_hoist.node_count();
+        let inv1 = fn_hoist.push_node(bin_pure(OpCode::IAdd, p0, p1), TY_I64, DebugSpan::DUMMY);
+        let inv2 = fn_hoist.push_node(bin_pure(OpCode::IMul, inv1, p0), TY_I64, DebugSpan::DUMMY);
+        fn_hoist.push_node(store_node(p1, inv2), TY_UNIT, DebugSpan::DUMMY);
+        fn_hoist.push_node(jump_node(b1), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut fn_hoist, b2_start, &[b1], &[b1]);
+
+        let b3_start = fn_hoist.node_count();
+        fn_hoist.push_node(ret_node(p0), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut fn_hoist, b3_start, &[], &[b1]);
+
+        // Function 2: cold expression in B0 sunk into single-consumer branch B1.
+        let mut fn_sink = UpqFunctionArena::new(11, 1);
+        let s0_start = fn_sink.node_count();
+        let sp0 = fn_sink.push_node(param_node(0), TY_I64, DebugSpan::DUMMY);
+        let sp1 = fn_sink.push_node(param_node(1), TY_I64, DebugSpan::DUMMY);
+        let scond = fn_sink.push_node(param_node(2), TY_BOOL, DebugSpan::DUMMY);
+        let cold_expr =
+            fn_sink.push_node(bin_pure(OpCode::IMul, sp0, sp1), TY_I64, DebugSpan::DUMMY);
+        fn_sink.push_node(branch_node(scond, b1, b2), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut fn_sink, s0_start, &[b1, b2], &[]);
+
+        let s1_start = fn_sink.node_count();
+        fn_sink.push_node(store_node(sp0, cold_expr), TY_UNIT, DebugSpan::DUMMY);
+        fn_sink.push_node(jump_node(b3), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut fn_sink, s1_start, &[b3], &[b0]);
+
+        let s2_start = fn_sink.node_count();
+        fn_sink.push_node(jump_node(b3), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut fn_sink, s2_start, &[b3], &[b0]);
+
+        let s3_start = fn_sink.node_count();
+        fn_sink.push_node(ret_node(sp0), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut fn_sink, s3_start, &[], &[b1, b2]);
+
+        let mut module = UpqModule::new("gcm_module_test");
+        module.functions.push(fn_hoist);
+        module.functions.push(fn_sink);
+
+        let stats = apply_gcm_to_module(&mut module);
+        assert_eq!(stats.functions_scheduled, 2);
+        assert_eq!(stats.hoisted_out_of_loops, 2);
+        assert_eq!(stats.sunk_into_branches, 1);
+        assert!(stats.soundness_verified);
+
+        assert!(module.functions[0].validate());
+        assert!(module.functions[1].validate());
+
+        // Function 0: B0 grew from 4 to 6 nodes (inv1, inv2 hoisted before Jump); B2 shrank to 2.
+        assert_eq!(module.functions[0].block_spans[0].node_len, 6);
+        assert_eq!(module.functions[0].block_spans[2].node_len, 2);
+        let b0_nodes = module.functions[0].block_nodes(b0).expect("B0 exists");
+        assert_eq!(b0_nodes[3].opcode(), Some(OpCode::IAdd));
+        assert_eq!(b0_nodes[4].opcode(), Some(OpCode::IMul));
+        assert_ne!(b0_nodes[3].flags & NodeFlags::IS_LOOP_INVARIANT, 0);
+        assert_ne!(b0_nodes[4].flags & NodeFlags::IS_LOOP_INVARIANT, 0);
+        assert_eq!(b0_nodes[5].opcode(), Some(OpCode::Jump));
+
+        // Function 1: B0 shrank from 5 to 4 nodes; B1 grew from 2 to 3 with IMul before Store.
+        assert_eq!(module.functions[1].block_spans[0].node_len, 4);
+        assert_eq!(module.functions[1].block_spans[1].node_len, 3);
+        let s1_nodes = module.functions[1].block_nodes(b1).expect("B1 exists");
+        assert_eq!(s1_nodes[0].opcode(), Some(OpCode::IMul));
+        assert_eq!(s1_nodes[1].opcode(), Some(OpCode::Store));
+        assert_eq!(s1_nodes[2].opcode(), Some(OpCode::Jump));
+
+        // Idempotence: a second module-wide GCM pass moves 0 nodes and stays valid.
+        let second = apply_gcm_to_module(&mut module);
+        assert_eq!(second.functions_scheduled, 2);
+        assert_eq!(second.hoisted_out_of_loops, 0);
+        assert_eq!(second.sunk_into_branches, 0);
+        assert!(second.soundness_verified);
+        assert!(module.functions[0].validate());
+        assert!(module.functions[1].validate());
+    }
+
+    #[test]
+    fn apply_gcm_to_function_remaps_phi_ext_slice_and_stays_valid() {
+        let mut arena = UpqFunctionArena::new(12, 1);
+        let b0 = BlockId(0);
+        let b1 = BlockId(1);
+        let b2 = BlockId(2);
+        let b3 = BlockId(3);
+
+        let b0_start = arena.node_count();
+        let p0 = arena.push_node(param_node(0), TY_I64, DebugSpan::DUMMY);
+        let p1 = arena.push_node(param_node(1), TY_I64, DebugSpan::DUMMY);
+        let cond = arena.push_node(param_node(2), TY_BOOL, DebugSpan::DUMMY);
+        let only_b1 = arena.push_node(bin_pure(OpCode::IAdd, p0, p1), TY_I64, DebugSpan::DUMMY);
+        let both_preds = arena.push_node(bin_pure(OpCode::IMul, p0, p1), TY_I64, DebugSpan::DUMMY);
+        arena.push_node(branch_node(cond, b1, b2), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut arena, b0_start, &[b1, b2], &[]);
+
+        let b1_start = arena.node_count();
+        arena.push_node(jump_node(b3), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut arena, b1_start, &[b3], &[b0]);
+
+        let b2_start = arena.node_count();
+        arena.push_node(jump_node(b3), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut arena, b2_start, &[b3], &[b0]);
+
+        let b3_start = arena.node_count();
+        let phi1 = push_phi_ext(&mut arena, &[(b1, only_b1), (b2, p0)], TY_I64);
+        let phi2 = push_phi_ext(&mut arena, &[(b1, both_preds), (b2, both_preds)], TY_I64);
+        let sum = arena.push_node(bin_pure(OpCode::IAdd, phi1, phi2), TY_I64, DebugSpan::DUMMY);
+        arena.push_node(ret_node(sum), TY_UNIT, DebugSpan::DUMMY);
+        finalize_block(&mut arena, b3_start, &[], &[b1, b2]);
+
+        let stats = apply_gcm_to_function(&mut arena);
+        assert_eq!(stats.functions_scheduled, 1);
+        assert_eq!(stats.hoisted_out_of_loops, 0);
+        assert_eq!(stats.sunk_into_branches, 1);
+        assert!(stats.soundness_verified);
+        assert!(arena.validate());
+
+        // B1 now contains the sunk IAdd followed by Jump.
+        let b1_nodes = arena.block_nodes(b1).expect("B1 exists");
+        assert_eq!(b1_nodes.len(), 2);
+        assert_eq!(b1_nodes[0].opcode(), Some(OpCode::IAdd));
+        assert_eq!(b1_nodes[1].opcode(), Some(OpCode::Jump));
+
+        let recheck = schedule_gcm(&arena);
+        assert!(verify_gcm_dominance_soundness(&arena, &recheck));
+        assert_eq!(recheck.hoisted_out_of_loops, 0);
+        assert_eq!(recheck.sunk_into_branches, 0);
     }
 }

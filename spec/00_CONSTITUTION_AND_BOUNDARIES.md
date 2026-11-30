@@ -11,7 +11,7 @@
 
 Gift Core v1.0 以 **Selective Control（选择性控制）** 为最高设计原则：
 
-1. **人类控制意图，编译器承担机械细节**：开发者 `MUST` 仅声明不可由机器自动推导的业务与安全意图（领域数据结构、状态迁移、不变量 `always`/`keep`/`never`、守恒律、信任域与 `port` 边界）；所有可机械化推导的系统工程细节（所有权与生命周期分析、MVS-2A 原位复用与写时复制、区间与边界证明、持久续体状态机切分、协调屏障插入、验证条件生成与求解器编排）均 `MUST` 下沉至编译器与验证后端。
+1. **人类控制意图，编译器承担机械细节**：开发者 `MUST` 仅声明不可由机器自动推导的业务与安全意图（领域数据结构、状态迁移、不变量 `always`/`keep`/`never`、守恒律、信任域与 `port` 边界）；所有可机械化推导的系统工程细节（所有权与生命周期分析、MVS-2A 原位复用与写时复制、自动机器位宽与稳定线缆标签合成、区间与边界证明擦除、缓存行结构体布局、持久续体状态机切分、协调屏障插入、验证条件生成与求解器编排）均 `MUST` 下沉至编译器与验证后端（详参见 [`docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](../docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md)）。
 2. **最小描述长度原则（MDL）**：表面语言的每一项语法或词法构造均 `MUST` 满足最小描述长度约束：
    $$\Delta L(G) + \Delta \sum_{p \in \mathcal{P}} L(p \mid G) < 0$$
    其中 $L(G)$ 为语法与规则集描述长度，$L(p \mid G)$ 为典型程序在该语法下的编码长度。任何仅为局部语法糖而引入、导致词汇熵上升或破坏 `LL(1)` 单遍确定性解析的扩展，`MUST NOT` 纳入核心语言。
@@ -116,8 +116,8 @@ $$\text{Proven} > \text{Dst} > \text{Trust}$$
 | 编译器隐藏机制 | 默认自动行为 | 强制确定性投影视图 | 严格模式门控能力 |
 | :--- | :--- | :--- | :--- |
 | **MVS-2A 就地复用与写时复制** | 静态唯一性判定后原位覆写，共享时退化为 `CowFallback` | 逐表达式标注 `ReuseHit` / `CowFallback` 及拷贝字节估算 | $Z_A$ 默认 `never: CowClone`，强制编译期硬拒绝 |
-| **整数范围与位宽合成** | Octagon/区间分析消除冗余溢出与越界检查 | 逐算术节点标注推导区间 `[lo, hi]` 与残留 `ArithFault` 检查点 | 支持要求零运行时溢出检查断言 |
-| **持久续体与挂起帧切分** | 将长程编排函数降级为可序列化 `GSP2` 状态机 | 投影全部挂起点、5 轴负能力检查结果与单帧字节上界 | 违反 `Persisted` 或挂起帧超限时编译失败 |
+| **整数范围、位宽合成与证明擦除** | `VerifiedRange` 精确 `i128` 区间证明（`crates/gift-verify/src/range_cert.rs`）与自动位宽/线缆标签合成（`crates/gift-ir/src/repr_synth.rs`）消除冗余溢出与越界检查 | 逐算术节点标注推导区间 `[lo, hi]`、合成位宽与残留 `ArithFault` 检查点 | 支持要求零运行时溢出检查断言 |
+| **持久续体与挂起帧切分** | 将长程编排函数降级为可序列化 `GSP2` / `GFCPS1`（`crates/gift-codegen/src/persisted_cps_emit.rs`）零堆状态机与 Axiom A2 跨纪元迁移透镜 | 投影全部挂起点、5 轴负能力检查结果与单帧字节上界 | 违反 `Persisted` 或挂起帧超限时编译失败 |
 | **CALM 无协调与定时仿射会话（Tier 2）** | 挂载于 Tier 2 `profile-distributed-ops`：单调 ACI 操作无锁执行，非单调区插入同步屏障；Timed Affine MPST 护航会话 | 投影无协调区 vs 屏障切点与超时孤儿清理帧 | 支持禁止热路径隐式跨区同步屏障 |
 | **求解预算与 MUS 诊断** | 自动归约至 Tier 1/2 求解器并在确定性 `Op-Count`/`rlimit` 下收敛 | 投影收窄边界；失败时输出 `QuickXplain`/`MARCO` MUS（`max_mus=3`） | `--strict` 下预算耗尽 `MUST` 失败关闭 |
 | **污点、机密与能力预算** | 追踪 `Untrusted<T>`、`Secret<T>` 与 `EffectManifest` 衰减 | 投影跨 $Z_C \leftrightarrow Z_B \leftrightarrow Z_A$ 审计图与未授权 `port` 链路 | 未经校验脱壳、机密路由违规或越权能力一律阻断 |
@@ -159,4 +159,16 @@ $$\text{Proven} > \text{Dst} > \text{Trust}$$
 | **PT-07** | **Rank-1 零特化与静态单态化上限** | 高阶类型（HKT/GAT/Rank-N）与用户特化 | 换取 $\mathbf{JPI}_5$ 唯一主推断、全局相干性与可控单态化体积（`Class 1` 协议硬界 vs `Class 2` `gift.toml [limits.*]` 可配预算分离） |
 | **PT-08** | **`SIGTERM` `LEAK_ON_EXIT` 与硬件 `DIT` Fail-Closed** | 进程退出期运行普通全局析构器 / 老旧无 DIT CPU 静默运行密码学 | 换取确定性退出尾延迟（`SecretArena` 永久免疫先零化后 `_exit(0)`）与硬件侧信道零妥协 |
 
-> **全量机器索引锚点**：完整诊断码注册表见 `machine/diagnostics_v1.json`，原仓深度融合资产见 `machine/repo_fused/`，统一可构建 Lean 4.36.0 证明工程（原仓融合 81 模块 / 1,545 条定理［含 4 个融合适配补丁文件及 `GV-31..GV-38`］ + Clean Spec v1.0 核心 12 模块 / 191 条定理，共 93 文件 / 1,736 条定理，`lake build` 与 `axiom-check` 26,731 条声明 / 83 个模块实机全绿）见 `lean4/` 与 `machine/proof_registry_v1.json`。
+## 11. `v0.2.0` Star-11 实现锚点映射（Wave 8–12 算法与规范闭环）
+
+为保证 Clean Spec v1.0 宪法与 `v0.2.0` Star-11 27-Crate（`MSRV 1.100`，`resolver = "3"`，0 外部 Cargo 依赖，`#![forbid(unsafe_code)]`）活体实现零漂移对齐，Wave 8–12 已实装的核心算法与研究规范映射如下：
+
+| 归属 Crate / 规范层 | 仓内实装路径 | 宪法职责与可验证契约 |
+| :--- | :--- | :--- |
+| **`gift-ir`** | `crates/gift-ir/src/{egraph,sccp_gvn_licm,sea_of_nodes_gcm,liveness_layout,polyhedral_vec,ipo_inliner,structurizer,repr_synth}.rs` | Fuel-Bounded E-Graph、SCCP/GVN/LICM、Cliff Click GCM、稀疏活跃度 + Pettis-Hansen + 64B 缓存行紧排、GCD/Banerjee + SLP、Tarjan SCC + 32 KiB L1i IPO、CFG-to-AST 结构化、自动位宽与稳定线缆标签合成 |
+| **`gift-codegen`** | `crates/gift-codegen/src/{regalloc,ssa_graph_color,simd_native,persisted_cps_emit,x86_64,elf64,pe64,aarch64,macho64,riscv64,wasm_emit,spirv_emit,rust0_masterpiece,rust_bindgen,polyglot_bindgen}.rs` | Linear-Scan 与 George-Appel IRC 寄存器分配、AVX2/NEON 原生 SIMD、`GFCPS1`+Axiom A2 持久续体、0-`rustc` x86-64（ELF64/PE32+）/ AArch64（ELF64/Mach-O64）/ RV64（ELF64）/ Wasm-Det / SPIR-V 1.6 发射器、可选 9 遍 3-Zone Rust-0 弹射与 Rust/TS/Python/WIT 绑定 |
+| **`gift-verify`** | `crates/gift-verify/src/range_cert.rs` | Wall 2 `VerifiedRange` 精确 `i128` 区间证书合成与核验（支撑证明驱动的溢出/越界检查擦除） |
+| **`gift-runtime`** | `crates/gift-runtime/src/diff_oracle.rs` | 3 路逐比特差分等价预言机（未优化 `UpqVm` / 优化 `UpqVm` / 外部原生车道）+ 确定性 `ddmin` 缩减 |
+| **Wave 11 架构研究规范** | [`docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](../docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) · [`docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](../docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) | 详述 Selective Control 纯意图与表示分离定律及六目标 0-`rustc` 代码生成质量标准（统一索引于 [`docs/architecture/README.md`](../docs/architecture/README.md)） |
+
+> **全量机器索引锚点**：完整诊断码注册表见 `machine/diagnostics_v1.json`，原仓深度融合资产见 `machine/repo_fused/`，统一可构建 Lean 4.36.0 证明工程（原仓融合 81 模块 / 1,545 条定理［含 4 个融合适配补丁文件及 `GV-31..GV-38`］ + Clean Spec v1.0 核心 12 模块 / 191 条定理，共 **93 个 Lean 4 文件 / 1,736 条定理 / `0 sorry`**，`lake build` 与 `axiom-check` 26,731 条声明 / 83 个模块实机全绿）见 `proofs/lean4/` 与 `machine/proof_registry_v1.json`。

@@ -5,6 +5,8 @@
 //! `BlockSpan`, `NodeId`, `BlockId`, `TypeId`, `ZoneTag`, `UnwindTier`) with
 //! zero external dependencies and `#![forbid(unsafe_code)]`.
 
+use std::collections::BTreeMap;
+
 use crate::span::DebugSpan;
 use crate::upq::{
     BlockId, BlockSpan, NodeId, OpCode, TypeId, UnwindTier, UpqFunctionArena, UpqNode, ZoneTag,
@@ -183,6 +185,8 @@ pub struct UpqModule {
     pub contracts: Vec<ContractDef>,
     /// Optional entry-point `fn_def_id` (e.g., `main`).
     pub entry_fn_id: Option<u64>,
+    /// Human-readable formal parameter names keyed by `fn_def_id`.
+    pub fn_param_names: BTreeMap<u64, Vec<String>>,
 }
 
 impl UpqModule {
@@ -197,6 +201,7 @@ impl UpqModule {
             functions: Vec::new(),
             contracts: Vec::new(),
             entry_fn_id: None,
+            fn_param_names: BTreeMap::new(),
         }
     }
 
@@ -302,6 +307,15 @@ impl UpqModule {
     #[must_use]
     pub fn type_by_id(&self, id: TypeId) -> Option<&IrTypeInfo> {
         self.types.iter().find(|t| t.id == id)
+    }
+
+    /// Looks up the human-readable parameter name for `fn_def_id` at 0-based `idx`.
+    #[must_use]
+    pub fn param_name(&self, fn_def_id: u64, idx: usize) -> Option<&str> {
+        self.fn_param_names
+            .get(&fn_def_id)
+            .and_then(|names| names.get(idx))
+            .map(String::as_str)
     }
 }
 
@@ -682,6 +696,15 @@ mod tests {
         assert!(module.find_fn_by_id(999).is_none());
         assert_eq!(module.find_sig_by_name("main").map(|s| s.ret_type), Some(TY_I64));
         assert_eq!(module.find_sig_by_id(7).map(|s| s.name.as_str()), Some("main"));
+
+        assert!(module.fn_param_names.is_empty());
+        assert_eq!(module.param_name(7, 0), None);
+        module
+            .fn_param_names
+            .insert(7, vec![String::from("lhs"), String::from("rhs")]);
+        assert_eq!(module.param_name(7, 0), Some("lhs"));
+        assert_eq!(module.param_name(7, 1), Some("rhs"));
+        assert_eq!(module.param_name(7, 2), None);
     }
 
     #[test]

@@ -5,26 +5,26 @@
 | **文档编号** | `GIFT-CLEAN-SPEC-05` |
 | **规范版本** | `Gift Core v1.0`（Clean Spec v1.0 SSOT） |
 | **规范状态** | `Normative` |
-| **适用范围** | 6 车道 Direct-IR 后端矩阵、语义等价红线 `R-01`..`R-04`、Wheel-First 基础设施（`< 3,000 LOC` 胶水）、OS 生存语义与 Tier 2 垂直后端挂载点 |
+| **适用范围** | 6 车道 Direct-IR 后端矩阵、语义等价红线 `R-01`..`R-04`、Wheel-First 基础设施（`< 3,000 LOC` 胶水）、OS 生存语义、Tier 2 垂直后端挂载点与 `v0.2.0` Star-11 Wave 8–12 实装优化/发射/差分验证矩阵 |
 | **规范用语** | 本文档中的 `MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY` 按 [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) 解释 |
 
 ## 1. 零 `rustc` 主路径原则与 `Rust-0` 降级定位
 
 1. **零 `rustc` 主编译路径**：Gift Core v1.0 编译器 `MUST` 直接从 `GPQ-SSA` / MemIR 降级至目标后端 IR 或机器码，主编译、优化、链接与验证路径 `MUST NOT` 依赖 `rustc` 或 `cargo`。
-2. **`Rust-0` 降级定位**：`Rust-0` `SHALL NOT` 作为 Core 编译后端，仅降级为可选 Zone C FFI 胶水生成器（`gift bindgen --rust-ffi`），用于桥接既有 Rust 生态库，并强制受 Zone C 污点边界与 Panic 防火墙约束。
+2. **`Rust-0` 降级定位**：`Rust-0` `SHALL NOT` 作为 Core 编译后端，仅降级为可选 Zone C FFI 胶水生成器（`gift bindgen --rust-ffi`）及显式可选弹射目标（`crates/gift-codegen/src/rust0_masterpiece.rs`），用于桥接既有 Rust 生态库或导出可读三区 Rust 2024 源码，并强制受 Zone C 污点边界与 Panic 防火墙约束。
 3. **单一语义真源与可观测性对称**：全部 6 个主路径后端 `MUST` 在 `R-01`..`R-04` 语义红线下保持可观测行为逐比特等价；所有隐式插入的检查与转换 `MUST` 经 `DebugSideTable` 精确映射回 `GFTSPAN1` 源码跨度。
 
 ## 2. 零 `rustc` 主路径 Direct-IR 多车道后端矩阵
 
 | 后端车道 | 目标定位与适用域 | 输入与降级路径 | 关键契约与限制 |
 | :--- | :--- | :--- | :--- |
-| **`GFVM1`** | 字节码 VM / 确定性仿真（`port Sim`） / 差分预言机 | `GPQ-SSA` → 16B 寄存器字节码 | 强制 Fuel 计量与确定性调度；作为 6 端差分参考预言机；严禁运行生产 `Secret<T>`（`R-01`） |
+| **`GFVM1`** | 字节码 VM / 确定性仿真（`port Sim`） / 差分预言机 | `GPQ-SSA` → 16B 寄存器字节码 | 强制 Fuel 计量与确定性调度；作为 6 端差分参考预言机（配合 `crates/gift-runtime/src/diff_oracle.rs`）；严禁运行生产 `Secret<T>`（`R-01`） |
 | **`Cranelift CLIF`** | v1.0 默认 Dev 后端（本地开发与增量构建） | `GPQ-SSA` → [Cranelift](https://cranelift.dev/) CLIF → `cranelift-object` | 支持可选 **[`TPDE`](https://arxiv.org/html/2505.22610v1)** 亚 10ms 热重载车道；二者均严禁处理 `Secret<T>`（`R-01`） |
 | **`Direct LLVM IR`** | Prod 生产优化后端 | `GPQ-SSA` → Safe-LLVM IR → 目标机器码 | `MUST` 严格遵守 2.1 节 6 条 Safe-LLVM 硬契约；严禁处理 `Secret<T>`（`R-01`） |
-| **`Direct Wasm-Det`** | Tiny / Zone A / 确定性沙盒与冷排空后端 | `GPQ-SSA` → Wasm 2.0 确定性子集 | 锁死 Wasm 2.0 `trunc_sat`、规范 Quiet NaN、禁松弛 SIMD；全模式（含 AOT/JIT）严禁 `Secret<T>`（`R-01`） |
-| **`Direct RV64IMAC`** | Zone A 嵌入式与形式化认证后端 | `GPQ-SSA` → RV64IMAC 机器码 | 无 `Zicclsm` 强制逐字节非对齐读写、无 FPU 强制 `SoftFloat-Det`（`R-02`）；极低代码生成复杂度 |
+| **`Direct Wasm-Det`** | Tiny / Zone A / 确定性沙盒与冷排空后端 | `GPQ-SSA` → Wasm 2.0 确定性子集（`crates/gift-codegen/src/wasm_emit.rs`） | 锁死 Wasm 2.0 `trunc_sat`、规范 Quiet NaN、禁松弛 SIMD；全模式（含 AOT/JIT）严禁 `Secret<T>`（`R-01`） |
+| **`Direct RV64IMAC`** | Zone A 嵌入式与形式化认证后端 | `GPQ-SSA` → RV64IMAC 机器码（`crates/gift-codegen/src/riscv64.rs`） | 无 `Zicclsm` 强制逐字节非对齐读写、无 FPU 强制 `SoftFloat-Det`（`R-02`）；极低代码生成复杂度 |
 | **`Direct x86_64-CT` / `AArch64-CT` / `RV64-CT`** | 密码学与机密计算专用车道 | `GPQ-SSA`（`Secret<T>` 域）→ 恒定时间机器码 / 受审 CT 汇编核 | 唯一允许处理生产 `Secret<T>` 的原生执行车道（配合 `gift-mk-crypto-ct` `Wall 2C v2` `G-CT-1..4` 门禁） |
-| **`Rust-0`（降级）** | 可选 Zone C FFI 胶水（`gift bindgen --rust-ffi`） | 接口清单 → Zone C 边界绑定 | 非 Core 后端；受 Zone C Panic 防火墙与污点约束 |
+| **`Rust-0`（降级/可选弹射）** | 可选 Zone C FFI 胶水（`rust_bindgen.rs`）与 9 遍 3-Zone 可弹射源码（`rust0_masterpiece.rs`） | 接口清单 / `UpqModule` → Zone B/C 边界绑定或三区 Rust 2024 | 非 Core 后端；受 Zone C Panic 防火墙与污点约束 |
 
 ### 2.1 `Direct LLVM IR` 的 6 条 Safe-LLVM 硬契约（`SL-01`..`SL-06`）
 
@@ -85,5 +85,46 @@
 ## 6. Tier 2 垂直后端挂载点（Profile 隔离）
 
 以下后端挂载点严格归属 Tier 2 Profile，`MUST NOT` 污染 Tier 0 Core：
-1. **`profile-compute`（VLA-SIMD / GPU SPIR-V & WGSL）**：面向 ARM SVE/RVV 的向量宽度无关降级，以及基于 `naga` 的 SPIR-V/WGSL GPU 计算核降级（无动态堆分配、禁传 `Secret<T>`）。
+1. **`profile-compute`（VLA-SIMD / GPU SPIR-V & WGSL）**：面向 ARM SVE/RVV 的向量宽度无关降级，以及基于 `naga` / 零依赖 `crates/gift-codegen/src/spirv_emit.rs` 的 SPIR-V 1.6 / WGSL GPU 计算核降级（无动态堆分配、禁传 `Secret<T>`）。
 2. **`profile-embedded`（`port Mmio` + [`RTIC`](https://rtic.rs/)/SRP）**：类型化内存映射 I/O 端口（精确位宽、不可合并、硬件屏障保护）与基于堆栈资源协议（SRP）的单栈静态优先级抢占调度。
+
+## 7. `v0.2.0` Star-11 实装优化管线、多目标原生发射器与差分验证矩阵（Wave 8–12）
+
+在 `v0.2.0` Star-11（27 Crates，`MSRV 1.100`，`resolver = "3"`，0 外部 Cargo 依赖，`#![forbid(unsafe_code)]`，配合 `93` 个 Lean 4.36.0 证明文件 / `1,736` 条定理 / `0 sorry`）中，Direct-IR 中端优化、多目标 0-`rustc` 代码生成、Wall 2 证明擦除与 3 路逐比特差分预言机已按以下模块实装，详细质量标准见 [`docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](../docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) 与 [`docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](../docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md)：
+
+### 7.1 `gift-ir` GPQ-SSA 中端优化与表示合成管线（8 模块）
+
+| 实装模块 | 算法与确定性契约 |
+| :--- | :--- |
+| `crates/gift-ir/src/egraph.rs` | **Fuel-Bounded E-Graph**：路径压缩 Union-Find + `BTreeMap` 哈希合并 + 同余闭包（`rebuild`），消除纯整数/位运算/比较表达式的阶段顺序问题 |
+| `crates/gift-ir/src/sccp_gvn_licm.rs` | **SCCP / GVN / LICM**：Wegman-Zadeck 稀疏条件常量传播（溢出/除零 Fail-Closed）、全局值编号与循环不变量外提 |
+| `crates/gift-ir/src/sea_of_nodes_gcm.rs` | **Click GCM**：Cliff Click Sea-of-Nodes 全局代码移动（支配树深度 + 自然循环深度下的 Schedule-Early / Schedule-Late / 最小循环深度放置） |
+| `crates/gift-ir/src/liveness_layout.rs` | **Sparse Liveness + Pettis-Hansen + Cache-Line Packer**：稀疏逆向活跃度与 `.clone() -> move` 降级、Pettis-Hansen 基本块热路径布局与 64B 缓存行结构体紧排 |
+| `crates/gift-ir/src/polyhedral_vec.rs` | **GCD / Banerjee + SLP**：精确 `i128` 欧几里得 GCD 与 Banerjee 不等式仿射循环依赖分析 + 确定性超字级并行（SLP）向量化规划 |
+| `crates/gift-ir/src/ipo_inliner.rs` | **Tarjan SCC + 32 KiB L1i IPO**：确定性调用图 Tarjan 强连通分量检测（识别直接/互递归）与 32 KiB L1i 指令缓存预算内联器 |
+| `crates/gift-ir/src/structurizer.rs` | **CFG-to-AST Structurizer**：基于支配树、后支配汇合点与自然循环的扁平 `GPQ-SSA` 基本块结构化重构 |
+| `crates/gift-ir/src/repr_synth.rs` | **Auto Bit-Width & Wire-Tag Synthesis**：基于已证明闭区间 `[lo, hi]` 自动收窄最小健全机器整数位宽，并确定性合成稳定线缆标签 |
+
+### 7.2 `gift-codegen` 0-`rustc` 多目标代码生成、分配与绑定矩阵（15 模块）
+
+| 实装模块 | 目标平台 / 算法与契约 |
+| :--- | :--- |
+| `crates/gift-codegen/src/regalloc.rs` | **Poletto-Sarkar Linear-Scan**：x86-64 9 个非 ABI/非暂存通用寄存器（`rbx`, `r12`–`r15`, `r8`–`r11`）线性扫描分配 |
+| `crates/gift-codegen/src/ssa_graph_color.rs` | **George-Appel IRC**：基于稀疏逆向活跃度的精确 SSA 冲突图构建与五阶段迭代寄存器合并（Iterated Register Coalescing） |
+| `crates/gift-codegen/src/simd_native.rs` | **x86 AVX2 / AArch64 NEON**：x86-64 SSE2 与 2B/3B VEX 编码 256-bit AVX2 + AArch64 NEON 128-bit 原生机器码发射及 `SlpPack` 直接降级桥 |
+| `crates/gift-codegen/src/persisted_cps_emit.rs` | **`GFCPS1` + Axiom A2**：零堆 `#![no_std]` `PersistedCps` 可恢复状态机发射器，`b"GFCPS1\0\0"` 魔数 + 纪元标签 + IEEE CRC-32 + Axiom A2 跨纪元迁移透镜 |
+| `crates/gift-codegen/src/x86_64.rs` + `elf64.rs` + `pe64.rs` | **x86-64 Native（Linux ELF64 / Windows PE32+）**：SysV AMD64 / Win64 汇编器与独立 ELF64、Windows CUI PE32+（`.exe`）可执行文件发射器 |
+| `crates/gift-codegen/src/aarch64.rs` + `macho64.rs` | **AArch64 Native（Linux ELF64 / macOS ARM64 Mach-O64）**：ARMv8-A 32-bit 定宽指令发射器 + Linux ELF64 与 16 KiB 页对齐 Apple Silicon Mach-O64 发射器 |
+| `crates/gift-codegen/src/riscv64.rs` | **RISC-V 64 Native（Linux ELF64）**：`RV64IM` 32-bit 定宽编码器、Linux RV64 ELF64 发射器与结构校验器 |
+| `crates/gift-codegen/src/wasm_emit.rs` | **Wasm-Det（`.wasm`）**：零依赖确定性 WebAssembly 1.0 二进制模块编译器（Type/Function/Export/Code 节与确定性 Relooper） |
+| `crates/gift-codegen/src/spirv_emit.rs` | **SPIR-V 1.6（`.spv`）**：零依赖确定性 SPIR-V 1.6（`0x07230203` / `0x00010600`）计算着色器编译器与结构校验器 |
+| `crates/gift-codegen/src/rust0_masterpiece.rs` | **9-Pass 3-Zone Rust-0**：可选三区可弹射 Rust 2024 代码生成器、Wall 2 `VerifiedRange` 证明擦除集成与 `R01`–`R16`（`10,000 bps`）静态质量审计器 |
+| `crates/gift-codegen/src/rust_bindgen.rs` | **Rust 2024 `GFABI1` Bindgen**：Zone B/C `#![forbid(unsafe_code)]` 宿主互操作绑定生成 |
+| `crates/gift-codegen/src/polyglot_bindgen.rs` | **Polyglot Bindgen（TS / Python / WIT）**：确定性生成 TypeScript `.d.ts`、Python 3.11+ 类型模块 `.py` 与 Wasm Component Model `.wit` 接口 |
+
+### 7.3 Wall 2 证明擦除与 3 路逐比特差分验证（2 模块）
+
+| 实装模块 | 验证与差分契约 |
+| :--- | :--- |
+| `crates/gift-verify/src/range_cert.rs` | **Wall 2 `VerifiedRange` `i128` Proof Erasure**：在 `UpqFunctionArena` 上执行确定性 Fail-Closed 精确 `i128` 闭区间传播与分支守卫精化，生成可供后端安全擦除冗余溢出/越界检查的 `VerifiedRange` 证书 |
+| `crates/gift-runtime/src/diff_oracle.rs` | **3-Way Bit-Exact Differential Oracle + `ddmin`**：跨未优化 `UpqVm`、优化后 `UpqVm` 与可选第三路外部原生执行车道（如 ELF64）逐比特比对 `exit_code` 与 `stdout`，并对任意分歧反例执行确定性 `ddmin` 最小化 |

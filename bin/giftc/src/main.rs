@@ -11,23 +11,29 @@ use gift_codegen::aarch64::emit_elf64_aarch64;
 use gift_codegen::elf64::compile_upq_to_linux_elf64;
 use gift_codegen::macho64::emit_macho64_aarch64;
 use gift_codegen::pe64::compile_upq_to_windows_pe64;
+use gift_codegen::persisted_cps_emit::{CpsEmitConfig, analyze_live_across_yield};
 use gift_codegen::polyglot_bindgen::{emit_python_typing, emit_typescript_dts, emit_wit_interface};
+use gift_codegen::regalloc::ALLOCATABLE_REGS;
 use gift_codegen::riscv64::emit_elf64_riscv64;
 use gift_codegen::rust0_masterpiece::{
     VerifiedRangeCert, audit_rust0_masterpiece, emit_masterpiece_rust0, emit_single_crate_rust0,
 };
 use gift_codegen::rust_bindgen::emit_rust_2024_interop;
 use gift_codegen::spirv_emit::{compile_module_spirv, validate_spirv_binary};
+use gift_codegen::ssa_graph_color::allocate_registers_irc;
 use gift_codegen::wasm_emit::{compile_module_wasm32, validate_wasm_binary};
 use gift_codegen::wasm_spirv::compile_upq_to_wasm_det;
 use gift_effect::check_upq_function_effects;
 use gift_ir::diag::{DiagSeverity, Diagnostic};
 use gift_ir::egraph::{EGraphConfig, optimize_module_egraph};
 use gift_ir::ipo_inliner::{IpoConfig, inline_small_callees};
+use gift_ir::liveness_layout::plan_pettis_hansen_layout;
 use gift_ir::hash::Sha256;
 use gift_ir::module::UpqModule;
 use gift_ir::opt::optimize_module;
+use gift_ir::polyhedral_vec::plan_slp_vectorization;
 use gift_ir::sccp_gvn_licm::optimize_module_sccp_gvn;
+use gift_ir::sea_of_nodes_gcm::run_gcm;
 use gift_runtime::diff_oracle::run_vm_differential;
 use gift_verify::range_cert::derive_verified_ranges;
 use gift_ir::upq::UpqNode;
@@ -76,6 +82,7 @@ COMMANDS:
     bindgen       Generate FFI bindings for target ecosystems (--lang rust)
     eject         Eject a 3-Zone acyclic Rust 2024 workspace with Wall 2 VerifiedRange proof erasure
     mcp           Query Gift AI-Native MCP workspace index (or --stdio server)
+    inspect       Inspect IR, optimizer, IRC regalloc, Pettis-Hansen layout, VerifiedRange, and PersistedCps
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +103,7 @@ enum Subcommand {
     Bindgen,
     Eject,
     Mcp,
+    Inspect,
 }
 
 impl Subcommand {
@@ -117,6 +125,7 @@ impl Subcommand {
             "bindgen" => Some(Self::Bindgen),
             "eject" => Some(Self::Eject),
             "mcp" => Some(Self::Mcp),
+            "inspect" => Some(Self::Inspect),
             _ => None,
         }
     }
@@ -513,19 +522,64 @@ fn run_verify(rest: &[String]) -> Result<String, String> {
     ))
 }
 
-fn run_supreme_opt_pipeline(module: &mut UpqModule) -> String {
+struct SupremeOptStats {
+    ipo_inlined: usize,
+    sccp_changes: usize,
+    gvn_eliminated: usize,
+    egraph_rewrites: usize,
+    gcm_hoisted: usize,
+    gcm_sunk: usize,
+    slp_packs: usize,
+    slp_lanes: usize,
+    folded_constants: usize,
+    dce_eliminated: usize,
+}
+
+fn run_supreme_opt_stats(module: &mut UpqModule) -> SupremeOptStats {
     let ipo_stats = inline_small_callees(module, IpoConfig::default());
     let sg_stats = optimize_module_sccp_gvn(module);
     let eg_stats = optimize_module_egraph(module, EGraphConfig::default());
+    let mut gcm_hoisted = 0usize;
+    let mut gcm_sunk = 0usize;
+    let mut slp_packs = 0usize;
+    let mut slp_lanes = 0usize;
+    for func in &module.functions {
+        let gcm_plan = run_gcm(func);
+        gcm_hoisted = gcm_hoisted.saturating_add(gcm_plan.hoisted_out_of_loops);
+        gcm_sunk = gcm_sunk.saturating_add(gcm_plan.sunk_into_branches);
+        let packs = plan_slp_vectorization(func);
+        slp_packs = slp_packs.saturating_add(packs.len());
+        for pack in &packs {
+            slp_lanes = slp_lanes.saturating_add(pack.width.lanes());
+        }
+    }
     let opt_stats = optimize_module(module);
+    SupremeOptStats {
+        ipo_inlined: ipo_stats.inlined_calls,
+        sccp_changes: sg_stats.sccp.total_changes(),
+        gvn_eliminated: sg_stats.gvn.eliminated_expressions,
+        egraph_rewrites: eg_stats.rewrites_applied,
+        gcm_hoisted,
+        gcm_sunk,
+        slp_packs,
+        slp_lanes,
+        folded_constants: opt_stats.folded_constants,
+        dce_eliminated: opt_stats.eliminated_dead_nodes,
+    }
+}
+
+fn run_supreme_opt_pipeline(module: &mut UpqModule) -> String {
+    let stats = run_supreme_opt_stats(module);
     format!(
-        "opt: ipo_inlined={}, sccp={}, gvn={}, egraph_rewrites={}, folded={}, dce={}",
-        ipo_stats.inlined_calls,
-        sg_stats.sccp.total_changes(),
-        sg_stats.gvn.eliminated_expressions,
-        eg_stats.rewrites_applied,
-        opt_stats.folded_constants,
-        opt_stats.eliminated_dead_nodes
+        "opt: ipo_inlined={}, sccp={}, gvn={}, egraph_rewrites={}, gcm_hoisted={}, slp_packs={}, folded={}, dce={}",
+        stats.ipo_inlined,
+        stats.sccp_changes,
+        stats.gvn_eliminated,
+        stats.egraph_rewrites,
+        stats.gcm_hoisted,
+        stats.slp_packs,
+        stats.folded_constants,
+        stats.dce_eliminated
     )
 }
 
@@ -1014,6 +1068,98 @@ fn run_compat_check(rest: &[String]) -> Result<String, String> {
     }
 }
 
+fn inspect_module(path: &str, src: &str) -> Result<String, String> {
+    let mut front = compile_frontend(path, src)?;
+    let opt = run_supreme_opt_stats(&mut front.module);
+
+    let fn_count = front.module.functions.len();
+    let node_count: usize = front.module.functions.iter().map(|f| f.node_count()).sum();
+    let block_count: usize = front.module.functions.iter().map(|f| f.block_count()).sum();
+
+    let k_regs = ALLOCATABLE_REGS.len();
+    let mut irc_reg_assigned = 0usize;
+    let mut irc_total_values = 0usize;
+    let mut irc_spill_slots = 0u64;
+    let mut irc_moves_coalesced = 0usize;
+    let mut irc_actual_spills = 0usize;
+
+    let mut ph_fallthrough_edges = 0usize;
+    let mut ph_cold_blocks = 0usize;
+    let mut ph_ordered_blocks = 0usize;
+
+    let mut cps_ready_fns = 0usize;
+    let mut cps_suspension_points = 0usize;
+    let mut cps_live_fields = 0usize;
+    let mut cps_max_frame_bytes = 0u32;
+
+    for func in &front.module.functions {
+        let irc = allocate_registers_irc(func, k_regs);
+        irc_reg_assigned = irc_reg_assigned.saturating_add(irc.register_assigned);
+        irc_total_values = irc_total_values.saturating_add(irc.total_values);
+        irc_spill_slots = irc_spill_slots.saturating_add(u64::from(irc.spill_slots));
+        irc_moves_coalesced = irc_moves_coalesced.saturating_add(irc.moves_coalesced);
+        irc_actual_spills = irc_actual_spills.saturating_add(irc.actual_spills);
+
+        let layout = plan_pettis_hansen_layout(func);
+        ph_fallthrough_edges = ph_fallthrough_edges.saturating_add(layout.fallthrough_edges);
+        ph_cold_blocks = ph_cold_blocks.saturating_add(layout.cold_blocks.len());
+        ph_ordered_blocks = ph_ordered_blocks.saturating_add(layout.ordered_blocks.len());
+
+        let fn_name = front
+            .module
+            .find_sig_by_id(func.fn_def_id)
+            .map_or("anon", |sig| sig.name.as_str());
+        let cps_cfg = CpsEmitConfig::new(fn_name, 1);
+        if let Ok(frame) = analyze_live_across_yield(func, &cps_cfg)
+            && frame.liveness_converged
+        {
+            cps_ready_fns = cps_ready_fns.saturating_add(1);
+            cps_suspension_points =
+                cps_suspension_points.saturating_add(frame.suspension_points.len());
+            cps_live_fields = cps_live_fields.saturating_add(frame.live_fields.len());
+            cps_max_frame_bytes = cps_max_frame_bytes.max(frame.struct_size_bytes);
+        }
+    }
+
+    let irc_hit_rate_pct = irc_reg_assigned
+        .saturating_mul(100)
+        .checked_div(irc_total_values)
+        .unwrap_or(100);
+
+    let range_certs = collect_range_certs(&front.module);
+
+    Ok(format!(
+        "giftc inspect OK: {path}\n\
+         - IR Spine: {fn_count} fn(s), {block_count} block(s), {node_count} UpqNode(s) ({} type(s), {} token(s))\n\
+         - Optimizer: ipo_inlined={}, sccp={}, gvn={}, egraph_rewrites={}, gcm_hoisted={}, gcm_sunk={}, slp_packs={} ({} lanes), folded={}, dce={}\n\
+         - George-Appel IRC: hit_rate={irc_hit_rate_pct}% ({irc_reg_assigned}/{irc_total_values} values in {k_regs} regs), spill_slots={irc_spill_slots}, actual_spills={irc_actual_spills}, moves_coalesced={irc_moves_coalesced}\n\
+         - Pettis-Hansen Layout: hot_fallthroughs={ph_fallthrough_edges}, cold_blocks_sunk={ph_cold_blocks}, ordered_blocks={ph_ordered_blocks}\n\
+         - Wall 2 VerifiedRange: {} proof-erasure certificate(s)\n\
+         - PersistedCps: {cps_ready_fns}/{fn_count} fn(s) resumable-ready (suspension_points={cps_suspension_points}, live_fields={cps_live_fields}, max_frame={cps_max_frame_bytes}B)",
+        front.checked_types,
+        front.token_count,
+        opt.ipo_inlined,
+        opt.sccp_changes,
+        opt.gvn_eliminated,
+        opt.egraph_rewrites,
+        opt.gcm_hoisted,
+        opt.gcm_sunk,
+        opt.slp_packs,
+        opt.slp_lanes,
+        opt.folded_constants,
+        opt.dce_eliminated,
+        range_certs.len()
+    ))
+}
+
+fn run_inspect(rest: &[String]) -> Result<String, String> {
+    let Some(path) = first_positional(rest, &[]) else {
+        return Ok("giftc: routed subcommand `inspect` (pass <file.gift>)".into());
+    };
+    let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    inspect_module(path, &src)
+}
+
 fn dispatch(action: CliAction) -> Result<String, String> {
     match action {
         CliAction::Help => Ok(HELP_TEXT.to_owned()),
@@ -1061,6 +1207,7 @@ fn dispatch(action: CliAction) -> Result<String, String> {
             Subcommand::Eject => run_eject(&rest),
             Subcommand::Lsp => run_lsp(&rest),
             Subcommand::Mcp => run_mcp(&rest),
+            Subcommand::Inspect => run_inspect(&rest),
         },
     }
 }
@@ -1085,8 +1232,8 @@ fn main() -> ExitCode {
 mod tests {
     use super::{
         BuildTarget, CliAction, Subcommand, build_capability_gate, compile_frontend, dispatch,
-        emit_rust_2024_interop, optimize_module, parse_args, parse_bindgen_lang,
-        parse_build_target, run_doctor,
+        emit_rust_2024_interop, inspect_module, optimize_module, parse_args,
+        parse_bindgen_lang, parse_build_target, run_doctor, run_supreme_opt_pipeline,
     };
     use gift_runtime::UpqVm;
 
@@ -1238,5 +1385,56 @@ mod tests {
             .run_module(&front.module)
             .expect("vm execution succeeds");
         assert_eq!(res.exit_value, 42);
+    }
+
+    #[test]
+    fn inspect_subcommand_parses_routes_and_reports() {
+        assert_eq!(Subcommand::from_str("inspect"), Some(Subcommand::Inspect));
+        let parsed = parse_args(["inspect", "--flag"]).expect("valid inspect subcommand");
+        assert_eq!(
+            parsed,
+            CliAction::Run {
+                cmd: Subcommand::Inspect,
+                rest: vec!["--flag".to_owned()],
+            }
+        );
+        let routed = dispatch(parsed).expect("inspect dispatch succeeds");
+        assert!(routed.contains("inspect"));
+
+        let src = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";
+        let mut front = compile_frontend("inspect_opt.gift", src).expect("frontend succeeds");
+        let opt_report = run_supreme_opt_pipeline(&mut front.module);
+        for key in [
+            "ipo_inlined=",
+            "sccp=",
+            "gvn=",
+            "egraph_rewrites=",
+            "gcm_hoisted=",
+            "slp_packs=",
+            "folded=",
+            "dce=",
+        ] {
+            assert!(
+                opt_report.contains(key),
+                "opt pipeline report missing `{key}`: {opt_report}"
+            );
+        }
+
+        let report = inspect_module("inspect_smoke.gift", src).expect("inspect report succeeds");
+        for section in [
+            "giftc inspect OK:",
+            "UpqNode(s)",
+            "gcm_hoisted=",
+            "slp_packs=",
+            "George-Appel IRC:",
+            "Pettis-Hansen Layout:",
+            "Wall 2 VerifiedRange:",
+            "PersistedCps:",
+        ] {
+            assert!(
+                report.contains(section),
+                "inspect report missing `{section}`: {report}"
+            );
+        }
     }
 }

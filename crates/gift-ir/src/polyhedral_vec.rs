@@ -25,6 +25,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::module::UpqModule;
 use crate::upq::{
     BlockId, NodeFlags, NodeId, OpCode, OperandEnc, TypeId, UnwindTier, UpqFunctionArena, UpqNode,
     ZoneTag,
@@ -894,6 +895,57 @@ pub fn plan_slp_vectorization(arena: &UpqFunctionArena) -> Vec<SlpPack> {
     all_packs
 }
 
+/// Aggregated deterministic SLP auto-vectorization summary across all functions
+/// in an [`UpqModule`].
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct ModuleSlpSummary {
+    /// Total number of profitable SLP vector packs discovered across the module.
+    pub total_packs: usize,
+    /// Total number of scalar lanes vectorized across all profitable packs.
+    pub total_vectorized_lanes: usize,
+    /// Estimated aggregate throughput speedup over scalar execution in basis
+    /// points (`0` when no profitable packs exist; `10_000` represents a
+    /// `+100%` / `2.0x` speedup across vectorized packs).
+    pub estimated_speedup_bps: u32,
+}
+
+/// Analyzes every function arena in `module` with [`plan_slp_vectorization`]
+/// and aggregates pack counts, vectorized lanes, and estimated speedup in
+/// basis points into a deterministic [`ModuleSlpSummary`].
+#[must_use]
+pub fn analyze_module_slp(module: &UpqModule) -> ModuleSlpSummary {
+    let mut total_packs = 0usize;
+    let mut total_vectorized_lanes = 0usize;
+    let mut total_scalar_cost = 0u64;
+    let mut total_vector_cost = 0u64;
+
+    for func in &module.functions {
+        let packs = plan_slp_vectorization(func);
+        total_packs += packs.len();
+        for pack in &packs {
+            total_vectorized_lanes += pack.width.lanes();
+            total_scalar_cost =
+                total_scalar_cost.saturating_add(u64::from(pack.cost.scalar_cost));
+            total_vector_cost =
+                total_vector_cost.saturating_add(u64::from(pack.cost.total_vector_cost()));
+        }
+    }
+
+    let estimated_speedup_bps = if total_scalar_cost > total_vector_cost && total_vector_cost > 0 {
+        let savings = total_scalar_cost - total_vector_cost;
+        let bps = savings.saturating_mul(10_000) / total_vector_cost;
+        u32::try_from(bps).unwrap_or(u32::MAX)
+    } else {
+        0
+    };
+
+    ModuleSlpSummary {
+        total_packs,
+        total_vectorized_lanes,
+        estimated_speedup_bps,
+    }
+}
+
 // ============================================================================
 // Unit Tests
 // ============================================================================
@@ -1143,5 +1195,67 @@ mod tests {
         assert_eq!(packs[0].lanes, vec![mul0, mul1]);
         assert!(packs[0].cost.is_profitable());
         assert_eq!(packs[0].cost.net_savings(), 2);
+    }
+
+    #[test]
+    fn test_analyze_module_slp_aggregates_across_functions() {
+        let empty = UpqModule::new("empty_slp");
+        assert_eq!(analyze_module_slp(&empty), ModuleSlpSummary::default());
+
+        let ty_i64 = TypeId(1);
+        let span = DebugSpan::default();
+
+        // Function 1: 4-wide IAdd (scalar 16, vec 14) + 4-wide IMul (scalar 24, vec 13)
+        let mut f1 = UpqFunctionArena::new(10, 1);
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        for idx in 0..4u32 {
+            a.push(f1.push_node(make_param(idx), ty_i64, span));
+        }
+        for idx in 4..8u32 {
+            b.push(f1.push_node(make_param(idx), ty_i64, span));
+        }
+        let mut sums = Vec::new();
+        for k in 0..4 {
+            sums.push(f1.push_node(make_pure_binop(OpCode::IAdd, a[k], b[k]), ty_i64, span));
+        }
+        for k in 0..4 {
+            f1.push_node(make_pure_binop(OpCode::IMul, sums[k], a[k]), ty_i64, span);
+        }
+        let f1_len = u32::try_from(f1.node_count()).expect("fits in u32");
+        f1.push_block(BlockSpan::new(0, f1_len));
+
+        // Function 2: 2-wide IMul (scalar 12, vec 10)
+        let mut f2 = UpqFunctionArena::new(11, 1);
+        let a0 = f2.push_node(make_param(0), ty_i64, span);
+        let a1 = f2.push_node(make_param(1), ty_i64, span);
+        let b0 = f2.push_node(make_param(2), ty_i64, span);
+        let b1 = f2.push_node(make_param(3), ty_i64, span);
+        f2.push_node(make_pure_binop(OpCode::IMul, a0, b0), ty_i64, span);
+        f2.push_node(make_pure_binop(OpCode::IMul, a1, b1), ty_i64, span);
+        let f2_len = u32::try_from(f2.node_count()).expect("fits in u32");
+        f2.push_block(BlockSpan::new(0, f2_len));
+
+        // Function 3: dependent scalar chain (0 packs)
+        let mut f3 = UpqFunctionArena::new(12, 1);
+        let p0 = f3.push_node(make_param(0), ty_i64, span);
+        let p1 = f3.push_node(make_param(1), ty_i64, span);
+        let n0 = f3.push_node(make_pure_binop(OpCode::IAdd, p0, p1), ty_i64, span);
+        let _n1 = f3.push_node(make_pure_binop(OpCode::IAdd, n0, p1), ty_i64, span);
+        let f3_len = u32::try_from(f3.node_count()).expect("fits in u32");
+        f3.push_block(BlockSpan::new(0, f3_len));
+
+        let mut module = UpqModule::new("slp_module_test");
+        module.functions.push(f1);
+        module.functions.push(f2);
+        module.functions.push(f3);
+
+        let summary = analyze_module_slp(&module);
+        assert_eq!(summary.total_packs, 3);
+        assert_eq!(summary.total_vectorized_lanes, 10);
+        // Total scalar cost = 16 + 24 + 12 = 52; total vector cost = 14 + 13 + 10 = 37;
+        // savings = 15 => 15 * 10_000 / 37 = 4_054 bps.
+        assert_eq!(summary.estimated_speedup_bps, 4_054);
+        assert_eq!(summary, analyze_module_slp(&module));
     }
 }

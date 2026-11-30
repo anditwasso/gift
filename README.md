@@ -9,7 +9,7 @@
 [![External Crates](https://img.shields.io/badge/external%20crates-0-brightgreen.svg)](./Cargo.toml)
 [![Lean 4](https://img.shields.io/badge/Lean%204.36.0-93%20modules%20%7C%201%2C736%20theorems%20%7C%200%20sorry-blueviolet.svg)](./proofs/lean4/)
 
-Gift pairs a **21-word LL(1) surface language** with a **0-`rustc` multi-architecture Direct-IR compiler** (Linux x86-64 ELF64, Windows x86-64 PE64, Linux AArch64 ELF64, macOS ARM64 Mach-O64, Wasm32, plus an optional **3-Zone ejectable Rust 2024 workspace**). Every optimization and proof obligation is audited by an **independent, zero-dependency Wall 2 verifier** (`gift-tcb-core <= 2,000 SLOC` + 12 `#![no_std]` microkernels), backed by **93 Lean 4.36.0 proof modules** (`1,736` theorems, `0 sorry`).
+Gift pairs a **21-word LL(1) surface language** with a **0-`rustc` 8-target Direct-IR compiler** (Linux x86-64 ELF64, Windows x86-64 PE64, Linux AArch64 ELF64, macOS ARM64 Mach-O64, Linux RISC-V 64 ELF64, Wasm32, SPIR-V, plus **Handcrafted Rust-0** and a **3-Zone ejectable Rust 2024 workspace** via `giftc eject`, alongside **4-language polyglot bindgen** for `rust`, `ts`, `python`, and `wit`). Every optimization and proof obligation is audited by an **independent, zero-dependency Wall 2 verifier** (`gift-tcb-core <= 2,000 SLOC` + 12 `#![no_std]` microkernels), backed by **93 Lean 4.36.0 proof modules** (`1,736` theorems, `0 sorry`).
 
 ---
 
@@ -27,7 +27,9 @@ Gift enforces a strict, mechanically checked acyclic DAG across **27 Rust 2024 c
                                                   ▼
                                           crates/gift-ir
                     (128-bit UpqNode GPQ-SSA · 101 opcodes · 98 diagnostics)
-                    [SCCP / GVN / LICM · Fuel-Bounded E-Graph · Liveness / Opt]
+      [12-Pass Pipeline: IPO L1i Inliner -> SCCP/GVN/LICM -> E-Graph -> Click GCM ->
+       Polyhedral GCD/Banerjee + SLP -> Pettis-Hansen -> Linear-Scan & George-Appel IRC ->
+       ReprSynth -> VerifiedRange Proof Erasure -> Native AVX2/NEON + PersistedCps + Handcrafted Rust-0]
                                                   │
              ┌────────────────────┬───────────────┴───────────────┬────────────────────┐
              ▼                    ▼                               ▼                    ▼
@@ -37,13 +39,14 @@ Gift enforces a strict, mechanically checked acyclic DAG across **27 Rust 2024 c
                                                   │
                        ┌──────────────────────────┴──────────────────────────┐
                        ▼                                                     ▼
-          Track A: 0-rustc Direct-IR                               Track B: Ejectable & Interop
+          Track A: 0-rustc Direct-IR (7 Binary Targets)       Track B: Ejectable & Polyglot Interop
             (crates/gift-codegen)                                      (crates/gift-codegen)
      ┌───────────────────────────────────┐                     ┌───────────────────────────────────┐
-     │ • x86-64 Linux ELF64 / Win PE64   │                     │ • 3-Zone Ejectable Rust-0 (2024)  │
-     │ • AArch64 Linux ELF64 / Mach-O64  │                     │   with VerifiedRange proof erasure│
-     │ • Wasm32 1.0 (Wasm-Det)           │                     │ • Rust 2024 Interop Bindgen       │
-     │ • RV64 ISA & SPIR-V emitter mods  │                     │   (+ polyglot_bindgen module)     │
+     │ • x86-64 Linux ELF64 / Win PE64   │                     │ • Handcrafted Rust-0 (2024) &     │
+     │ • AArch64 Linux ELF64 / Mach-O64  │                     │   3-Zone Ejectable Workspace      │
+     │ • RV64 Linux ELF64                │                     │   (`giftc eject`, VerifiedRange)  │
+     │ • Wasm32 1.0 (Wasm-Det)           │                     │ • 4-Language Polyglot Bindgen     │
+     │ • SPIR-V GPU Bytecode (.spv)      │                     │   (`rust` | `ts` | `python` | `wit`)│
      └─────────────────┬─────────────────┘                     └───────────────────────────────────┘
                        │
                        ▼ (untrusted artifact + GFC3-v1 certificate)
@@ -57,6 +60,16 @@ Gift enforces a strict, mechanically checked acyclic DAG across **27 Rust 2024 c
      │ Gate 4 (Domain):   tcb/gift-mk-epoch-lens · gpu-spirv · mmio-svd · rtic-srp             │
      │ Verdict Mux:       tcb/gift-verdict-mux (158 / 220 SLOC, #![no_std], fail-closed)       │
      └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Complete 12-Pass Optimization & Synthesis Pipeline
+
+Every release build executes a deterministic, `BTreeMap`/`BTreeSet`-backed 12-pass pipeline with zero `HashMap`/`RandomState` nondeterminism (see [`MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](./docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) and [`PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](./docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md)):
+
+```text
+IPO L1i Inliner -> SCCP/GVN/LICM -> E-Graph -> Click GCM -> Polyhedral GCD/Banerjee + SLP
+  -> Pettis-Hansen -> Linear-Scan & George-Appel IRC -> ReprSynth
+  -> VerifiedRange Proof Erasure -> Native AVX2/NEON + PersistedCps + Handcrafted Rust-0
 ```
 
 ---
@@ -147,7 +160,7 @@ just wave0-gate
 just release-bins
 ```
 
-### 2. Compile, Execute, Eject, and Audit
+### 2. Compile, Inspect, Execute, Eject, and Audit
 
 ```bash
 # Health check across all 9 linked compiler/runtime subsystems
@@ -156,22 +169,30 @@ just release-bins
 # Frontend check + formal verification + GFC3-v1 proof certificate emission
 ./target/release/giftc check examples/v1_showcase/01_payment_ledger.gift --verify --emit-gfc3 target/ledger.gfc3
 
+# Inspect compiler-synthesized representations (ReprSynth), VerifiedRange certs, and optimization passes
+./target/release/giftc inspect examples/v1_showcase/02_fib_compute.gift
+
 # Execute in the deterministic UpqVm with deny-by-default CapabilityGate
 ./target/release/giftc run examples/v1_showcase/02_fib_compute.gift
 
-# 0-rustc native, Wasm32, and Rust-0 builds with differential VM oracle verification (--verify-diff)
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target elf64           -o target/fib.elf     --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target pe64            -o target/fib.exe     --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target aarch64-elf64   -o target/fib.a64.elf --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target aarch64-macho64 -o target/fib.macho64 --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target wasm32          -o target/fib.wasm    --verify-diff
+# 0-rustc builds across all 8 targets with differential UpqVm oracle verification (--verify-diff)
+./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target elf64           -o target/fib.elf      --verify-diff
+./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target pe64            -o target/fib.exe      --verify-diff
+./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target aarch64-elf64   -o target/fib.a64.elf  --verify-diff
+./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target aarch64-macho64 -o target/fib.macho64  --verify-diff
+./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target riscv64-elf64   -o target/fib.rv64.elf --verify-diff
+./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target wasm32          -o target/fib.wasm     --verify-diff
+./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target spirv           -o target/fib.spv      --verify-diff
 ./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target rust0           -o target/fib_rust0.rs --verify-diff
 
 # Eject a 3-Zone acyclic Rust 2024 workspace with Wall 2 VerifiedRange proof erasure
 ./target/release/giftc eject --lang rust examples/v1_showcase/01_payment_ledger.gift -o target/ejected_ledger
 
-# Generate Rust 2024 host interop bindings
-./target/release/giftc bindgen --lang rust examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.rs
+# Generate polyglot FFI bindings across all 4 supported languages (rust | ts | python | wit)
+./target/release/giftc bindgen --lang rust   examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.rs
+./target/release/giftc bindgen --lang ts     examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.d.ts
+./target/release/giftc bindgen --lang python examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.pyi
+./target/release/giftc bindgen --lang wit    examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.wit
 
 # Independent Wall 2 4-Gate TCB audit (separate binary, zero shared path with giftc)
 ./target/release/gift-verifier --gates
@@ -189,7 +210,7 @@ just release-bins
 
 ## Verified Metrics & Engineering Invariants (`v0.2.0`)
 
-Every metric below is mechanically enforced in CI via [`justfile`](./justfile) and verified against the current repository:
+Every metric below is mechanically enforced in CI via [`justfile`](./justfile) and verified against the current repository (full per-target footprints and SLOC tables in [`BENCHMARKS.md`](./BENCHMARKS.md)):
 
 | Invariant | Verified Value (`v0.2.0`) | Mechanical Gate / Source |
 | :--- | :--- | :--- |
@@ -197,6 +218,8 @@ Every metric below is mechanically enforced in CI via [`justfile`](./justfile) a
 | **External Cargo Dependencies** | **`0`** across all 27 crates (`resolver = "3"`, Rust 2024, MSRV `1.100`) | [`Cargo.toml`](./Cargo.toml), `just dag` |
 | **Memory-Safety Posture** | **`27 / 27`** `#![forbid(unsafe_code)]` (`0` exceptions) | [`scripts/check_star11_dag.py`](./scripts/check_star11_dag.py) |
 | **Star-11 DAG Integrity** | **`0` cycles**, **`0` Layer-2 lateral edges**, **`0` Wall 1 → Wall 2 paths** | [`BOUNDARY_MANIFEST.json`](./BOUNDARY_MANIFEST.json), `just dag` |
+| **Build Targets & Bindgen** | **8 build targets** (`elf64`, `pe64`, `aarch64-elf64`, `aarch64-macho64`, `riscv64-elf64`, `wasm`, `spirv`, `rust0`) · **4 bindgen languages** (`rust`, `ts`, `python`, `wit`) | [`BENCHMARKS.md`](./BENCHMARKS.md), `bin/giftc` |
+| **Measured Footprints (`02_fib_compute.gift`)** | **ELF64 `4,513 B`** · **PE64 `2,048 B`** · **AArch64 ELF64 `4,608 B`** · **Mach-O64 `49,152 B`** · **RV64 ELF64 `4,700 B`** · **Wasm32 `252 B`** · **SPIR-V `876 B`** · **Handcrafted Rust-0 `2,843 B`** (`2` `VerifiedRange` certs, real parameter names) | [`BENCHMARKS.md`](./BENCHMARKS.md), `giftc build --verify-diff` |
 | **Wall 2 TCB Core SLOC** | **`1,695 / 2,000 SLOC`** (`crates/gift-tcb-core`, `#![no_std]`, out-degree `0`) | [`scripts/check_tcb_sloc.py`](./scripts/check_tcb_sloc.py), `just sloc` |
 | **Wall 2 Microkernels & Mux** | **12 `#![no_std]` microkernels** (each `<= 450 SLOC`), `gift-verdict-mux` (`158 / 220 SLOC`), `bin/gift-verifier` (`315 / 400 SLOC`) | [`TRUST_BOUNDARY.md`](./TRUST_BOUNDARY.md), `just sloc` |
 | **Formal Proofs (Lean 4.36.0)** | **93 modules**, **1,736 public theorems**, **`0 sorry` / `0 admit` / `0 custom axiom`** | [`proofs/lean4/`](./proofs/lean4/), `just proofs` |
@@ -204,7 +227,7 @@ Every metric below is mechanically enforced in CI via [`justfile`](./justfile) a
 | **Red-Team Adversarial Suite** | **`64 / 64` vectors** verified | [`tests/redteam/manifest_check.rs`](./tests/redteam/manifest_check.rs), `just test` |
 | **Standard Library & Bootstrap** | **`58` `std/*.gift`** modules · **`9` `compiler/zone_{a,b,c}/*.gift`** bootstrap files | [`std/`](./std/), [`compiler/`](./compiler/) |
 
-Honest boundaries and remaining `v0.3 -> v1.0` work (such as live external Z3/cvc5 solver CI integration, Stage-2 self-hosting bootstrap, full register allocation, and wiring RV64/SPIR-V/polyglot targets into the `giftc` CLI) are tracked transparently in [`OPEN_GAPS.md`](./OPEN_GAPS.md).
+Honest boundaries and remaining `v0.3 -> v1.0` work (such as live external Z3/cvc5 solver CI integration and Stage-2 self-hosting bootstrap) are tracked transparently in [`OPEN_GAPS.md`](./OPEN_GAPS.md).
 
 ---
 
@@ -213,8 +236,11 @@ Honest boundaries and remaining `v0.3 -> v1.0` work (such as live external Z3/cv
 | Path | Description |
 | :--- | :--- |
 | [`spec/`](./spec/) | **Clean Spec v1.0 SSOT** — 10 normative specification chapters (`00`–`09`), 3 appendices (incl. [64 Red-Team Vectors & Benchmarks](./spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md)), and machine-checked manifests. |
-| [`docs/INDEX.md`](./docs/INDEX.md) | **Master Documentation Hub** — unified index of Clean Spec v1.0, all 13 preserved architectural research papers (`docs/architecture/`), all 21 ADRs (`docs/adr/`), Lean 4 proofs, and engineering guides. |
+| [`docs/INDEX.md`](./docs/INDEX.md) | **Master Documentation Hub** — unified index of Clean Spec v1.0, all 15 preserved architectural research papers (`docs/architecture/`), all 21 ADRs (`docs/adr/`), Lean 4 proofs, and engineering guides. |
+| [`docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](./docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) | **Pure Intent vs. Representation Separation** — Selective Control Axiom, `ReprSynth` compiler representation synthesis, `VerifiedRange` proof erasure, and Observability Symmetry (`giftc inspect`). |
+| [`docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](./docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) | **Multi-Target Codegen Standard** — 12-pass optimization & synthesis spine across all 8 build targets (`x86-64`, `AArch64`, `RV64`, `Wasm32`, `SPIR-V`, `Handcrafted Rust-0`) with Wall 2 TCB closure. |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Star-11 27-crate layered topology, trust boundaries, and domain ownership links. |
+| [`BENCHMARKS.md`](./BENCHMARKS.md) | Reproducible 8-target binary footprints, 12-pass pipeline inventory, and Wall 2 TCB SLOC audit. |
 | [`TRUST_BOUNDARY.md`](./TRUST_BOUNDARY.md) | `<10`-minute read-only security auditor runbook for Wall 1 / Wall 2 isolation, TCB SLOC caps, and Lean 4 axiom checks. |
 | [`PROJECT_STATUS.md`](./PROJECT_STATUS.md) · [`OPEN_GAPS.md`](./OPEN_GAPS.md) | Live `v0.2.0` engineering snapshot and honest `v0.3 -> v1.0` gap tracker. |
 | [`GOVERNANCE.md`](./GOVERNANCE.md) · [`CONTRIBUTING.md`](./CONTRIBUTING.md) | Project governance, Trunk-Based development workflow, and `just` verification gates. |

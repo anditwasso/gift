@@ -40,9 +40,9 @@
 
 ---
 
-## 2. Architectural Research Papers (`docs/architecture/` — 13 Documents)
+## 2. Architectural Research Papers (`docs/architecture/` — 15 Documents)
 
-All 13 preserved engineering architecture and compiler-theory documents under [`docs/architecture/`](./architecture/):
+All 15 preserved engineering architecture and compiler-theory documents under [`docs/architecture/`](./architecture/):
 
 | # | Document | Focus |
 | :-: | :--- | :--- |
@@ -59,6 +59,8 @@ All 13 preserved engineering architecture and compiler-theory documents under [`
 | 11 | [`docs/architecture/PLANETARY_SCALE_AND_FULL_COMPILER_AUTOMATION.md`](./architecture/PLANETARY_SCALE_AND_FULL_COMPILER_AUTOMATION.md) | 10 LOC to 100M LOC scaling, boilerplate-free automation, and compile-time privacy/energy guardrails |
 | 12 | [`docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`](./architecture/V01_VERTICAL_SPINE_CHECKLIST.md) | Historical `v0.1` vertical spine (`EB-3`) falsifiable acceptance ledger |
 | 13 | [`docs/architecture/WAVE37_39_CLOSEOUT_DECISIONS.md`](./architecture/WAVE37_39_CLOSEOUT_DECISIONS.md) | Wave 37–39 closeout architecture decisions and component ownership invariants |
+| 14 | [`docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](./architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) | Selective Control Axiom, pure human intent vs. compiler representation plumbing (`ReprSynth`, `VerifiedRange`), and Observability Symmetry (`giftc inspect`) |
+| 15 | [`docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](./architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) | Multi-target 0-`rustc` codegen quality standard across x86-64/AArch64/RV64, Wasm32, SPIR-V, and Handcrafted Rust-0 with 12-pass optimization & Wall 2 TCB closure |
 
 ---
 
@@ -116,7 +118,7 @@ Pinned to `leanprover/lean4:v4.36.0` with `0` external `lake` dependencies, `aut
 
 | Category | Documents |
 | :--- | :--- |
-| **Overview & Status** | [`README.md`](../README.md) · [`ARCHITECTURE.md`](../ARCHITECTURE.md) · [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) · [`OPEN_GAPS.md`](../OPEN_GAPS.md) · [`ROADMAP.md`](../ROADMAP.md) · [`CHANGELOG.md`](../CHANGELOG.md) |
+| **Overview & Status** | [`README.md`](../README.md) · [`ARCHITECTURE.md`](../ARCHITECTURE.md) · [`BENCHMARKS.md`](../BENCHMARKS.md) · [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) · [`OPEN_GAPS.md`](../OPEN_GAPS.md) · [`ROADMAP.md`](../ROADMAP.md) · [`CHANGELOG.md`](../CHANGELOG.md) |
 | **Trust & Security** | [`TRUST_BOUNDARY.md`](../TRUST_BOUNDARY.md) · [`SECURITY.md`](../SECURITY.md) · [`BOUNDARY_MANIFEST.json`](../BOUNDARY_MANIFEST.json) · [`deny.toml`](../deny.toml) |
 | **Governance & Legal** | [`GOVERNANCE.md`](../GOVERNANCE.md) · [`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`MAINTAINERS.md`](../MAINTAINERS.md) · [`STABILITY.md`](../STABILITY.md) · [`TRADEMARK.md`](../TRADEMARK.md) · [`LICENSE`](../LICENSE) · [`REUSE.toml`](../REUSE.toml) · [`CITATION.cff`](../CITATION.cff) |
 | **Developer & AI Guides** | [`docs/guides/README.md`](./guides/README.md) · [`docs/guides/QUICKSTART_HUMAN_5MIN.md`](./guides/QUICKSTART_HUMAN_5MIN.md) · [`docs/guides/EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md`](./guides/EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md) · [`docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md) · [`docs/reference/CLI_REFERENCE.md`](./reference/CLI_REFERENCE.md) · [`llms.txt`](../llms.txt) · [`AGENTS.md`](../AGENTS.md) |
