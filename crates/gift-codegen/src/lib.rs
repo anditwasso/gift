@@ -7,6 +7,8 @@ pub mod elf64;
 pub mod lanes;
 pub mod native_isa;
 pub mod pe64;
+pub mod regalloc;
+pub mod rust_bindgen;
 pub mod wasm_spirv;
 pub mod x86_64;
 

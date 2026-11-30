@@ -2,19 +2,22 @@
 
 use std::env;
 use std::fs;
+use std::io;
 use std::mem::size_of;
 use std::path::Path;
 use std::process::ExitCode;
 
 use gift_codegen::elf64::compile_upq_to_linux_elf64;
 use gift_codegen::pe64::compile_upq_to_windows_pe64;
+use gift_codegen::rust_bindgen::emit_rust_2024_interop;
 use gift_codegen::wasm_spirv::compile_upq_to_wasm_det;
 use gift_effect::check_upq_function_effects;
 use gift_ir::diag::{DiagSeverity, Diagnostic};
 use gift_ir::hash::Sha256;
 use gift_ir::module::UpqModule;
+use gift_ir::opt::optimize_module;
 use gift_ir::upq::UpqNode;
-use gift_lsp::{McpTool, WorkspaceIndex, handle_mcp_request};
+use gift_lsp::{McpTool, WorkspaceIndex, handle_mcp_request, serve_lsp, serve_mcp};
 use gift_mem::check_upq_function_mem;
 use gift_runtime::{CapFlag, CapabilityGate, STD_MODULES, SimRuntime, UpqVm};
 use gift_syntax::doc::extract_docs;
@@ -53,11 +56,11 @@ COMMANDS:
     doc           Extract Gift documentation comments and render Markdown
     lint          Run static lint diagnostics
     fix           Apply automatic diagnostic fixes
-    lsp           Start the Gift Language Server Protocol daemon
+    lsp           Start the Gift Language Server Protocol daemon (--stdio)
     pkg           Manage Gift packages and lockfiles
     compat-check  Check API/ABI compatibility against a baseline
-    bindgen       Generate FFI bindings for target ecosystems
-    mcp           Query Gift AI-Native MCP workspace index
+    bindgen       Generate FFI bindings for target ecosystems (--lang rust)
+    mcp           Query Gift AI-Native MCP workspace index (or --stdio server)
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -495,12 +498,21 @@ fn run_verify(rest: &[String]) -> Result<String, String> {
 fn run_build(rest: &[String]) -> Result<String, String> {
     let Some(input) = first_positional(rest, &["-o", "--target"]) else {
         return Ok(
-            "giftc: routed subcommand `build` (pass <file.gift> [-o <out>] [--target elf64|pe64|wasm] [--wasm])"
+            "giftc: routed subcommand `build` (pass <file.gift> [-o <out>] [--target elf64|pe64|wasm] [--wasm] [--no-opt])"
                 .into(),
         );
     };
     let src = fs::read_to_string(input).map_err(|e| format!("failed to read {input}: {e}"))?;
-    let front = compile_frontend(input, &src)?;
+    let mut front = compile_frontend(input, &src)?;
+    let opt_note = if rest.iter().any(|a| a == "--no-opt") {
+        "opt: disabled".to_owned()
+    } else {
+        let stats = optimize_module(&mut front.module);
+        format!(
+            "opt: folded={}, simplified={}, dce={}",
+            stats.folded_constants, stats.simplified_identities, stats.eliminated_dead_nodes
+        )
+    };
     let target = parse_build_target(rest)?;
     let out_path =
         flag_value(rest, "-o").unwrap_or_else(|| target.default_output().to_owned());
@@ -521,7 +533,7 @@ fn run_build(rest: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "giftc build OK (0-rustc): {input} -> {out_path} ({}, {} bytes)",
+        "giftc build OK (0-rustc): {input} -> {out_path} ({}, {} bytes, {opt_note})",
         target.label(),
         bytes.len()
     ))
@@ -571,6 +583,80 @@ fn run_doc(rest: &[String]) -> Result<String, String> {
         doc.item_docs.len(),
         doc.doctests.len()
     ))
+}
+
+fn parse_bindgen_lang(rest: &[String]) -> Result<&'static str, String> {
+    match flag_value(rest, "--lang").as_deref() {
+        None | Some("rust") => Ok("rust"),
+        Some(other) => Err(format!(
+            "unsupported bindgen target language `{other}` (expected rust)"
+        )),
+    }
+}
+
+fn run_bindgen(rest: &[String]) -> Result<String, String> {
+    let Some(input) = first_positional(rest, &["--lang", "-o"]) else {
+        return Ok(
+            "giftc: routed subcommand `bindgen` (pass [--lang rust] <file.gift> [-o <out.rs>])"
+                .into(),
+        );
+    };
+    let lang = parse_bindgen_lang(rest)?;
+    let src = fs::read_to_string(input).map_err(|e| format!("failed to read {input}: {e}"))?;
+    let front = compile_frontend(input, &src)?;
+    let generated = emit_rust_2024_interop(&front.module);
+
+    if let Some(out_path) = flag_value(rest, "-o") {
+        fs::write(&out_path, &generated)
+            .map_err(|e| format!("failed to write {out_path}: {e}"))?;
+        Ok(format!(
+            "giftc bindgen OK ({lang}): {input} -> {out_path} ({} bytes)",
+            generated.len()
+        ))
+    } else {
+        Ok(generated.trim_end_matches('\n').to_owned())
+    }
+}
+
+fn run_lsp(rest: &[String]) -> Result<String, String> {
+    if rest.is_empty() || rest.iter().any(|a| a == "--stdio") {
+        let mut idx = WorkspaceIndex::new();
+        let code = serve_lsp(io::stdin().lock(), io::stdout().lock(), &mut idx);
+        if code == 0 {
+            Ok(String::new())
+        } else {
+            Err(format!("giftc lsp exited with status {code}"))
+        }
+    } else {
+        Ok(
+            "giftc: routed subcommand `lsp` (pass --stdio or no args to start LSP 3.17 stdio server)"
+                .into(),
+        )
+    }
+}
+
+fn run_mcp(rest: &[String]) -> Result<String, String> {
+    let mut idx = WorkspaceIndex::new();
+    if rest.iter().any(|a| a == "--stdio") {
+        let code = serve_mcp(io::stdin().lock(), io::stdout().lock(), &mut idx);
+        if code == 0 {
+            Ok(String::new())
+        } else {
+            Err(format!("giftc mcp exited with status {code}"))
+        }
+    } else if let Some(path) = first_positional(rest, &[]) {
+        let src = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+        idx.update_document(path, src);
+        let sym = rest.get(1).map(String::as_str).unwrap_or(path);
+        let tool = if rest.len() >= 2 {
+            McpTool::HoverSymbol
+        } else {
+            McpTool::CheckDocument
+        };
+        Ok(handle_mcp_request(&idx, tool, sym))
+    } else {
+        Ok("giftc: routed subcommand `mcp` (pass --stdio or <file.gift> [symbol])".into())
+    }
 }
 
 fn run_doctor() -> Result<String, String> {
@@ -689,23 +775,9 @@ fn dispatch(action: CliAction) -> Result<String, String> {
                     trace.len()
                 ))
             }
-            Subcommand::Mcp => {
-                let mut idx = WorkspaceIndex::new();
-                if let Some(path) = first_positional(&rest, &[]) {
-                    let src = fs::read_to_string(path)
-                        .map_err(|e| format!("failed to read {path}: {e}"))?;
-                    idx.update_document(path, src);
-                    let sym = rest.get(1).map(String::as_str).unwrap_or(path);
-                    let tool = if rest.len() >= 2 {
-                        McpTool::HoverSymbol
-                    } else {
-                        McpTool::CheckDocument
-                    };
-                    Ok(handle_mcp_request(&idx, tool, sym))
-                } else {
-                    Ok("giftc: routed subcommand `mcp` (pass <file.gift> [symbol])".into())
-                }
-            }
+            Subcommand::Bindgen => run_bindgen(&rest),
+            Subcommand::Lsp => run_lsp(&rest),
+            Subcommand::Mcp => run_mcp(&rest),
             _ => Ok(format!(
                 "giftc: routed subcommand `{}` (args: {})",
                 cmd.as_str(),
@@ -719,7 +791,9 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match parse_args(args).and_then(dispatch) {
         Ok(out) => {
-            println!("{out}");
+            if !out.is_empty() {
+                println!("{out}");
+            }
             ExitCode::SUCCESS
         }
         Err(err) => {
@@ -733,7 +807,8 @@ fn main() -> ExitCode {
 mod tests {
     use super::{
         BuildTarget, CliAction, Subcommand, build_capability_gate, compile_frontend, dispatch,
-        parse_args, parse_build_target, run_doctor,
+        emit_rust_2024_interop, optimize_module, parse_args, parse_bindgen_lang,
+        parse_build_target, run_doctor,
     };
     use gift_runtime::UpqVm;
 
@@ -854,5 +929,36 @@ mod tests {
                 "doctor output missing {crate_name}: {report}"
             );
         }
+    }
+
+    #[test]
+    fn bindgen_lang_parsing_and_rust_2024_emit() {
+        assert_eq!(parse_bindgen_lang(&[]), Ok("rust"));
+        assert_eq!(
+            parse_bindgen_lang(&["--lang".to_owned(), "rust".to_owned()]),
+            Ok("rust")
+        );
+        assert_eq!(
+            parse_bindgen_lang(&["--lang=rust".to_owned()]),
+            Ok("rust")
+        );
+        assert!(parse_bindgen_lang(&["--lang".to_owned(), "cobol".to_owned()]).is_err());
+
+        let src = "fn add_one(x: I64) -> I64 {\n  x + 1\n}\n";
+        let front = compile_frontend("interop.gift", src).expect("frontend succeeds");
+        let rust_code = emit_rust_2024_interop(&front.module);
+        assert!(rust_code.contains("add_one"));
+    }
+
+    #[test]
+    fn optimizer_preserves_vm_semantics() {
+        let src = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";
+        let mut front = compile_frontend("opt_smoke.gift", src).expect("frontend succeeds");
+        let stats = optimize_module(&mut front.module);
+        assert!(stats.folded_constants >= 1);
+        let res = UpqVm::new()
+            .run_module(&front.module)
+            .expect("vm execution succeeds");
+        assert_eq!(res.exit_value, 42);
     }
 }

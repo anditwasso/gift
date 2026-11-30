@@ -1,102 +1,82 @@
-# Gift 唯一单仓全系统状态总表（只读自动投影）
+# Gift `v0.2.0` 全系统状态总表（Star-11 27-Crate · Clean Spec v1.0）
 
-> **重要声明**：本文件一至三节由纯 Rust 引擎 `giftc docs-sync`（`@spec(SPEC-M5)`）依据规范 YAML Frontmatter、Lean/Rust `@spec` 标签及 `blake3` 哈希实时计算生成，**严禁人工手写或静态篡改数字**；第四节为 Wave 2 Track 10（Phase L）同步自 [OPEN_GAPS.md](../OPEN_GAPS.md#38-历史义务的现行状态与验收边界wave-2-track-10-精准回写) 与 [REQUIREMENTS_TRACEABILITY_MATRIX.md](governance/REQUIREMENTS_TRACEABILITY_MATRIX.md#3-历史工程义务与现行消费者映射wave-2-track-10-精准回写) 的历史义务、架构缺口与具名外部阻塞总览。
+> **权威口径声明**：本状态总表严格对齐 **Gift `v0.2.0` Star-11 27-Crate · Clean Spec v1.0** 现行基线，唯一规范事实源为根目录 [**`spec/`**](../spec/00_CONSTITUTION_AND_BOUNDARIES.md)（锁定于 [`spec/SSOT_LOCK.json`](../spec/SSOT_LOCK.json)），实时工程状态与开放缺口分别以 [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) 和 [`OPEN_GAPS.md`](../OPEN_GAPS.md) 为准。所有数值均可通过 [`justfile`](../justfile) 中的机械门禁离线复验。`docs/adr/` 下的 `v0.1` ADR 与 `docs/spec/` 历史文档仅作为历史演进背景保留，不再作为 `v0.2.0` 现行裁决源。
 
-## 一、外部系统完备性矩阵（$I_5 \times O_4 \times 4$ 性质基 = 20 格可证区 $\sqcup$ 显式边界 100% 零空格）
+## 一、`v0.2.0` 全仓实测基线与机械门禁总览
 
-> 性质基覆写坐标：**Alpern–Schneider Safety / Liveness + Clarkson–Schneider Hyperproperty + Pareto 最优**。
+| 核验维度 | `v0.2.0` 实测状态 | 唯一真源 / 机械门禁 |
+| :--- | :--- | :--- |
+| **工作区 Crate 拓扑** | **27 个 Rust 2024 Crate**（`MSRV 1.100`，`resolver = "3"`，**0 外部 Cargo 依赖**）：`11` 个 Core（`crates/`）+ `13` 个 Wall 2 TCB（`tcb/`）+ `3` 个 CLI 二进制（`bin/`）；`0` 环路、`0` Layer-2 横向边、非 TCB 侧完全不可达 TCB 孤岛；全仓 27 Crate 强制 `#![forbid(unsafe_code)]`。 | [`Cargo.toml`](../Cargo.toml) · `just dag`（[`scripts/check_star11_dag.py`](../scripts/check_star11_dag.py)） |
+| **Clean Spec v1.0 规范集** | **25 份锁定文件**：`10` 份核心规范（`00`–`09`）+ `3` 份附录（`A`–`C`）+ `12` 份机读清单；**21 词**严格 LL(1) 文法（`202` 条展开 BNF 规则，`0` 冲突）、**128-bit `UpqNode`**（`101` 条操作码）、`17` 个字节精确线结构、`98` 条诊断码。 | [`spec/SSOT_LOCK.json`](../spec/SSOT_LOCK.json) · `just spec-check`（[`spec/machine/check_clean_spec.py`](../spec/machine/check_clean_spec.py)） |
+| **Wall 2 TCB 硬 SLOC 上限** | `crates/gift-tcb-core`：**`1,695 / 2,000 SLOC`**（`#![no_std]`，出度 `0`）；`tcb/gift-verdict-mux`：**`158 / 220 SLOC`**；`bin/gift-verifier`：**`315 / 400 SLOC`**；12 个 `#![no_std]` 微核（`tcb/gift-mk-*`）全部 **`<= 450 SLOC`**（实测 `182`–`349 SLOC`）。 | `just sloc`（[`scripts/check_tcb_sloc.py`](../scripts/check_tcb_sloc.py)） |
+| **0-`rustc` 代码生成与运行时** | [`crates/gift-codegen`](../crates/gift-codegen) 直接从 `UpqModule` 发射 **Linux x86-64 ELF64**、**Windows x86-64 PE32+ (`.exe`)** 与 **Wasm-Det**；[`crates/gift-runtime`](../crates/gift-runtime) 提供确定性 `UpqVm`、`SimRuntime`（`GFTREC01`）与默认拒绝 `CapabilityGate`（`--allow-*`）。 | [`crates/gift-codegen`](../crates/gift-codegen) · [`crates/gift-runtime`](../crates/gift-runtime) · [`bin/giftc`](../bin/giftc) |
+| **Lean 4.36.0 形式化证明** | **93 个 Lean 4.36.0 证明模块**，**1,736 条公开定理**，**`0 sorry` / `0 admit` / `0 custom axiom`**；`gift-verify` 导出 `GFC3-v1` 证书并由 `gift-tcb-core` / `bin/gift-verifier` 独立验真。 | `just proofs` · [`proofs/lean4/`](../proofs/lean4/) · [`proofs/THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md) |
+| **红队对抗、标准库与自举** | **64/64** 红队对抗向量（[`tests/redteam/manifest_check.rs`](../tests/redteam/manifest_check.rs)）、**58 个**嵌入式标准库模块（[`std/`](../std/)）与 **9 份**三区自举编译器源码（[`compiler/`](../compiler/)：`zone_a`/`zone_b`/`zone_c`）。 | `just test` · [`tests/redteam/`](../tests/redteam/) · [`std/`](../std/) · [`compiler/`](../compiler/) |
 
-| 输入空间 \ 输出面 | **$O_1$ 编译产物 / 证书** | **$O_2$ 运行期足迹** | **$O_3$ 故障与安全表现** | **$O_4$ 人机认知投影** |
-|---|---|---|---|---|
-| **$I_1$ 源码与编辑流** | **已证**: `SPEC-CONST-00, SPEC-HB-01, SPEC-INFO-01, SPEC-M1, SPEC-M2, SPEC-M3, SPEC-M4, SPEC-RULEBOOK-01, SPEC-M8, SPEC-LIFT-01` <br> **边界**: `HB-04` 多态递归停机截断 | **已证**: `SPEC-CONST-00, SPEC-M4, SPEC-RULEBOOK-01, SPEC-M8` <br> **边界**: `HB-05` 编译期常量与目标派生栈界(<=thread_stack/4) | **已证**: `SPEC-CONST-00, SPEC-HB-01, SPEC-M1, SPEC-M3, SPEC-M4, SPEC-RULEBOOK-01, SPEC-M8, SPEC-LIFT-01` <br> **边界**: `HB-01` QF_NIA 非线性须显式守卫 | **已证**: `SPEC-CONST-00, SPEC-INFO-01, SPEC-M2, SPEC-RULEBOOK-01, SPEC-M8, SPEC-INDEX-00, SPEC-INFO-02` <br> **边界**: `DEL-01` 仅支持统一语法主风格投影 |
-| **$I_2$ 构建与硬件环境** | **已证**: `SPEC-CONST-00, SPEC-WORKFLOW-01, SPEC-M5, SPEC-RULEBOOK-01, SPEC-PQC-01, SPEC-M8` <br> **边界**: `DEL-02` 目标锁死 Rust 2024 零 unsafe | **已证**: `SPEC-CONST-00, SPEC-M5, SPEC-RULEBOOK-01, SPEC-M8` <br> **边界**: `HB-06` SIMD/ALU 时钟周期依赖宿主机 | **已证**: `SPEC-CONST-00, SPEC-RULEBOOK-01, SPEC-PQC-01, SPEC-M8` <br> **边界**: `HB-03` ECC/物理比特翻转交硬件边界 | **已证**: `SPEC-CONST-00, SPEC-WORKFLOW-01, SPEC-M5, SPEC-RULEBOOK-01, SPEC-M8, SPEC-INDEX-00, SPEC-INFO-02` <br> **边界**: `DEL-03` 未安装 `lean` 时诚实报静态 audit |
-| **$I_3$ 运行时外部世界** | **已证**: `SPEC-CONST-00, SPEC-HB-01, SPEC-M4, SPEC-RULEBOOK-01, SPEC-M8, SPEC-LIFT-01` <br> **边界**: `HB-02` Zone-C 外部 FFI 不透明原子契约 | **已证**: `SPEC-CONST-00, SPEC-M4, SPEC-M6, SPEC-RULEBOOK-01, SPEC-M8` <br> **边界**: `HB-07` 外部网络 RTT 非编译器可控 | **已证**: `SPEC-CONST-00, SPEC-HB-01, SPEC-M4, SPEC-RULEBOOK-01, SPEC-M8, SPEC-LIFT-01` <br> **边界**: `HB-01` 外部实时非线性需 runtime guard | **已证**: `SPEC-CONST-00, SPEC-M6, SPEC-RULEBOOK-01, SPEC-M8, SPEC-INDEX-00, SPEC-INFO-02` <br> **边界**: `DEL-05` 端口观测仅暴露类型化遥测 |
-| **$I_4$ 物理故障与对抗** | **已证**: `SPEC-CONST-00, SPEC-HB-01, SPEC-M1, SPEC-M4, SPEC-RULEBOOK-01, SPEC-PQC-01, SPEC-M8` <br> **边界**: `HB-08` 对抗样本畸形 CST 回退 ErrorNode | **已证**: `SPEC-CONST-00, SPEC-M4, SPEC-RULEBOOK-01, SPEC-M8` <br> **边界**: `DEL-04` 4 态恢复格 (`FatalUnknown` 禁重试) | **已证**: `SPEC-CONST-00, SPEC-HB-01, SPEC-M1, SPEC-M4, SPEC-RULEBOOK-01, SPEC-PQC-01, SPEC-M8, SPEC-M7` <br> **边界**: `DEL-06` Trojan Source Bidi 零宽容拒止 | **已证**: `SPEC-CONST-00, SPEC-RULEBOOK-01, SPEC-M8, SPEC-INDEX-00, SPEC-M7, SPEC-INFO-02` <br> **边界**: `DEL-07` 故障反例直达悬停与诊断流 |
-| **$I_5$ 时间与版本演化** | **已证**: `SPEC-CONST-00, SPEC-WORKFLOW-01, SPEC-INFO-01, SPEC-M2, SPEC-M3, SPEC-M5, SPEC-RULEBOOK-01, SPEC-PQC-01, SPEC-M8, SPEC-LIFT-01` <br> **边界**: `DEL-08` `edition` + `schema.lock` 防崖告警 | **已证**: `SPEC-CONST-00, SPEC-M5, SPEC-M6, SPEC-RULEBOOK-01, SPEC-M8` <br> **边界**: `DEL-09` 热字段禁止静默超 64B 缓存行 | **已证**: `SPEC-CONST-00, SPEC-M3, SPEC-RULEBOOK-01, SPEC-PQC-01, SPEC-M8, SPEC-M7, SPEC-LIFT-01` <br> **边界**: `DEL-10` 跨版迁移禁止静默语义降级 | **已证**: `SPEC-CONST-00, SPEC-WORKFLOW-01, SPEC-INFO-01, SPEC-M2, SPEC-M5, SPEC-M6, SPEC-RULEBOOK-01, SPEC-M8, SPEC-INDEX-00, SPEC-M7, SPEC-INFO-02` <br> **边界**: `DEL-10` `giftc docs-sync --verify-ssot` |
+## 二、Star-11 27-Crate 工作区拓扑与 TCB 隔离台账
 
-## 二、内部理论完备性矩阵（6 大 CS 学科 $\times$ 7 轴性质 + 2 现实维）
+### 2.1 Core Star-11（`crates/`，11 Crates）
 
-| CS 学科域 | Lean 4 模块数 | 实测定理/引理总数 | 覆盖 7 轴性质（`@axis`） | 归属 Lean 模块清单 |
-|---|---|---|---|---|
-| **DataAndTooling** | 8 | 136 | `DeterminismAndNumerics`, `GrammarAndTooling`, `SecurityAndIsolation` | `Gift35_ObservabilityObsSafeCardinality`(5)、`Gift08_TotalF64OrderAndDecimalDim`(25)、`Gift09_RelPlanQueryAlgebraRls`(15)、`Gift18_IncrementalSalsaAndCacheSoundness`(24)、`Gift25_DbspIncrementalViewZSet`(24)、`Gift33_BidirectionalSchemaLensMigration`(11)、`Gift66_OptimizerAndLspSoundness`(14)、`Gift67_SemanticLiftingAndSourceMapSoundness`(18) |
-| **DistributedSystems** | 11 | 252 | `ConcurrencyAndDistribution` | `Gift06_DistributedCalmMpstLocks`(29)、`Gift17_StructuredConcurrencyCancelDst`(47)、`Gift26_LivenessWellFoundedAndFairness`(19)、`Gift29_EscrowCrdtZeroCoordSafety`(33)、`Gift30_QuorumConsensusRaftSafety`(15)、`Gift42_CapTheoremAndBft3fPlus1Law5`(26)、`Gift43_LamportClocksAndVectorCausality`(20)、`Gift53_NoetherFrameAndAtomicityProof`(10)、`Gift62_Hop3_LoweringDistributedParetoAndFullChain`(25)、`Gift05_PersistedCpsCrashBisim`(20)、`Gift24_StreamingBackpressureAndCronTz`(8) |
-| **FormalVerificationAndLogic** | 16 | 331 | `DeterminismAndNumerics`, `MemoryAndResourceSafety`, `TypeAndEffectSoundness`, `VerificationAndTCB` | `Gift38_LogicalRelationsStrongNorm`(36)、`Gift39_SeparationLogicFrameRule`(36)、`Gift41_HaltingRiceDiagonalizationLaw1`(11)、`Gift59_ParetoOptimalityFoundations`(18)、`Gift49_OmegaElaborationSoundness`(14)、`Gift13_UnifiedCrossFeatureSoundness`(41)、`Gift15_FourTracksUnifiedPillar`(21)、`Gift48_EndToEndWholeStackFusion`(5)、`Gift55_Grand16CellCompositionalFusion`(9)、`Gift58_UnifiedV3ClosureAndSoundness`(15)、`Gift64_Grand16CellAndParetoMasterTheorem`(11)、`Gift02_Wall2Gfc1Kernel`(32)、`Gift22_NonlinearPolyConeIntervalCert`(19)、`Gift31_MarcoMusAndWitnessSoundness`(27)、`Gift40_ChcFixedPointAndAssumeGuarantee`(21)、`Gift54_Wall2Rust0AndEvidenceLattice`(15) |
-| **SecurityAndCryptography** | 7 | 116 | `SecurityAndIsolation` | `Gift07_SecurityIfcTiniConstantTime`(32)、`Gift19_SupplyChainCapabilitySandbox`(17)、`Gift20_ZoneCFfiPanicFirewall`(20)、`Gift21_AiAgentUntrustedPolicyGate`(13)、`Gift27_ZanzibarRebacAndZedToken`(11)、`Gift44_MerkleTreeBlake3AndSlsaBinding`(14)、`Gift69_CapabilityAndTimeTravel`(9) |
-| **SystemsAndMemory** | 10 | 186 | `DeterminismAndNumerics`, `MemoryAndResourceSafety`, `SecurityAndIsolation`, `VerificationAndTCB` | `Gift03_Mvs2aOwnershipPerceus`(25)、`Gift36_CoreM0DoubleBufferAndBumpArena`(6)、`Gift57_PerceusAndZoneCSoundness`(9)、`Gift65_Rust0SpeedPareto`(16)、`Gift70_OutliningAnd3ZoneClosure`(34)、`Gift10_CompilerPassSimulation`(19)、`Gift23_GiftVmBytecodeIsaAndFuel`(12)、`Gift34_SimdLaneEquivAndUndoJournal`(13)、`Gift45_SsaDominanceAndLivenessPass`(22)、`Gift63_Hop4_MachineWall2ParetoAndFullChain`(30) |
-| **TypeTheoryAndPL** | 19 | 525 | `DeterminismAndNumerics`, `GrammarAndTooling`, `MemoryAndResourceSafety`, `TypeAndEffectSoundness` | `Gift01_CoreSoundness`(34)、`Gift11_CoherenceOrphanRuleAndWire`(20)、`Gift16_ErgonomicsAndLanguagePitfallFixes`(37)、`Gift37_VarianceSubtypingInvariance`(35)、`Gift46_ReynoldsParametricityFreeTheorems`(22)、`Gift47_LinearAffineTypesAndSessionDuality`(8)、`SharedKernelIr`(30)、`Gift12_CausalUiPass5AndGrammarLL2`(27)、`Gift14_Complete44LL1Grammar`(23)、`Gift28_MarangetPatternMatrixSoundness`(44)、`Gift32_BidirectionalUnificationMgu`(24)、`Gift50_FrontEndLocalityAndContracts`(5)、`Gift51_FinalFrontendSyntaxProof`(10)、`Gift56_Complete44LL1AndShannonProof`(23)、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`(35)、`Gift68_TargetDerivedSyntaxQuotient`(68)、`Gift52_ParadigmSeamAndControlClosure`(14)、`Gift04_EffectRowHandlerSoundness`(30)、`Gift61_Hop2_StaticSemanticsParetoAndFullChain`(36) |
+| 分层 | Crate | 路径 | 核心职责与隔离约束 |
+| :---: | :--- | :--- | :--- |
+| **Layer 0 (TCB)** | `gift-tcb-core` | [`crates/gift-tcb-core`](../crates/gift-tcb-core) | 独立验真核（`1,695 / 2,000 SLOC`，`#![no_std]`，出度 `0`，`GFC3-v1` + 内联 SHA-256） |
+| **Layer 1 (IR)** | `gift-ir` | [`crates/gift-ir`](../crates/gift-ir) | 128-bit `UpqNode` / `GPQ-SSA` IR、线结构与统一诊断模型 |
+| **Layer 2** | `gift-syntax` | [`crates/gift-syntax`](../crates/gift-syntax) | 21 词词法/LL(1) 解析器、无损 CST、`fmt`/`doc`/`lint`（Layer-2 横向依赖 = 0） |
+| **Layer 2** | `gift-typeck` | [`crates/gift-typeck`](../crates/gift-typeck) | 类型推断、相干性、3-Zone 边界与负能力格检查 |
+| **Layer 2** | `gift-mem` | [`crates/gift-mem`](../crates/gift-mem) | MVS-2A 所有权、线性资源、借用与静态内存分析 |
+| **Layer 2** | `gift-effect` | [`crates/gift-effect`](../crates/gift-effect) | 效应行/处理器、持久续体与因果帧降级 |
+| **Layer 2** | `gift-verify` | [`crates/gift-verify`](../crates/gift-verify) | Wall 1 求解器组合、SMT-LIB2 与 `GFC3-v1` 证书导出 |
+| **Layer 2** | `gift-codegen` | [`crates/gift-codegen`](../crates/gift-codegen) | 0-`rustc` 原生 ELF64 / PE32+ / Wasm-Det 直接代码生成 |
+| **Layer 2** | `gift-runtime` | [`crates/gift-runtime`](../crates/gift-runtime) | 确定性 `UpqVm`、`SimRuntime`（`GFTREC01`）与 `CapabilityGate` |
+| **Layer 2** | `gift-lsp` | [`crates/gift-lsp`](../crates/gift-lsp) | 增量分析库、LSP 3.17 与 `gift fix` |
+| **Layer 2** | `gift-ops-core` | [`crates/gift-ops-core`](../crates/gift-ops-core) | 包管理、密封 Sysroot、DDC、SBOM、混沌测试与遥测核心 |
 
-### 两个正交现实维度覆写
-- **现实维 1 · 人机认知与交互 UX 维**：`FE-01..FE-07`、双模式无损 `rowan` CST、`pretty` 88 列幂等排版、LSP `textDocument/inlayHint`（`lsp-types` 透视合成位宽 `: u8` 与 `✓ Wall2`）及 `< 800` Token `llms.txt` 同义词表。
-- **现实维 2 · 物理运维与全生命周期演化维**：`gift.toml` Edition、`giftc migrate` 无损迁移、`schema.lock` 防崖告警（`E-RANGE-PORT-OVERFLOW` / `W-OWN-LAYOUT-WIDENED`）、`ops_repro`、`blake3` 失步引擎与 24 张 ISO/IEC/IEEE 42010 SVG 图谱。
+### 2.2 Wall 2 TCB 微核与裁决复用器（`tcb/`，13 Crates，`#![no_std]`）
 
-## 三、三方 BLAKE3 同步台账（`docs/.sync_lock.json`）与全仓实测总表
+| 门禁分组 | Crate（全部 `#![forbid(unsafe_code)]`、0 外部依赖） | 实测 SLOC / 上限 |
+| :--- | :--- | :---: |
+| **Gate 2（源码/内存）** | [`gift-mk-src-za`](../tcb/gift-mk-src-za)（`251/450`） · [`gift-mk-memir`](../tcb/gift-mk-memir)（`293/450`） | `<= 450` |
+| **Gate 3（机器码/安全）** | [`gift-mk-mach-rv64`](../tcb/gift-mk-mach-rv64)（`332/450`） · [`gift-mk-mach-a64`](../tcb/gift-mk-mach-a64)（`182/450`） · [`gift-mk-mach-x86`](../tcb/gift-mk-mach-x86)（`324/450`） · [`gift-mk-mach-wasm`](../tcb/gift-mk-mach-wasm)（`322/450`） · [`gift-mk-mpk-x86`](../tcb/gift-mk-mpk-x86)（`241/450`） · [`gift-mk-crypto-ct`](../tcb/gift-mk-crypto-ct)（`343/450`） | `<= 450` |
+| **Gate 4（领域硬件/协议）** | [`gift-mk-epoch-lens`](../tcb/gift-mk-epoch-lens)（`272/450`） · [`gift-mk-gpu-spirv`](../tcb/gift-mk-gpu-spirv)（`349/450`） · [`gift-mk-mmio-svd`](../tcb/gift-mk-mmio-svd)（`259/450`） · [`gift-mk-rtic-srp`](../tcb/gift-mk-rtic-srp)（`336/450`） | `<= 450` |
+| **裁决复用器** | [`gift-verdict-mux`](../tcb/gift-verdict-mux) | `158 / 220` |
 
-| 规范 ID | 权威正文 (`Spec`) | 学科 / 轴 (`YAML`) | Spec `blake3` (前12位) | Lean4 模块 / 定理数 | Lean `blake3` | Rust 绑定文件数 | Rust `blake3` | 状态 |
-|---|---|---|---|---|---|---|---|---|
-| `SPEC-CONST-00` | `docs/spec/00_CONSTITUTION_AND_NUMBERS.md` | `Meta/Foundations` / `Constitutional-SSOT` | `4b2be448d80b` | 6 模块 / **167** 定理 | `8da0bb058b19` | 8 | `b3b898e0f1f2` | `IN_SYNC` |
-| `SPEC-HB-01` | `docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md` | `Formal-Methods/Decidability` / `Honest-Boundary-Constitution` | `07a6c4d592e2` | 1 模块 / **15** 定理 | `7fab3147f5dd` | 1 | `45d1aa063b2b` | `IN_SYNC` |
-| `SPEC-INDEX-00` | `docs/spec/README.md` | `Meta/Information-Org` / `Canonical-Spec-Index` | `56726c4863e1` | 1 模块 / **15** 定理 | `7fab3147f5dd` | 1 | `86245c6661d0` | `IN_SYNC` |
-| `SPEC-INFO-01` | `docs/spec/INFORMATION_REPRESENTATION_STANDARD.md` | `Meta/Information-Org` / `Zero-Drift-Projection` | `04e4e9521f58` | 1 模块 / **9** 定理 | `2a134b701588` | 1 | `729ae864182e` | `IN_SYNC` |
-| `SPEC-INFO-02` | `docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md` | `Information-Architecture` / `6Dim-Zero-Drift` | `2ad4b6fc6903` | 2 模块 / **91** 定理 | `470e2d81fcfe` | 1 | `729ae864182e` | `IN_SYNC` |
-| `SPEC-LIFT-01` | `docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md` | `Compiler/Interop-Lifting` / `Differential-Lifter-Boundary` | `8203460d1b99` | 1 模块 / **15** 定理 | `7fab3147f5dd` | 1 | `f264f4384a8f` | `IN_SYNC` |
-| `SPEC-M1` | `docs/spec/M1_LEXER_PHYSICAL.md` | `PL/Lexing-Security` / `Physical-Determinism` | `edfe9b5c0b0a` | 4 模块 / **138** 定理 | `1b9e9b98b788` | 16 | `0b332b731839` | `IN_SYNC` |
-| `SPEC-M2` | `docs/spec/M2_SYNTAX_CST_FMT.md` | `PL/Grammar-CST` / `Orthogonal-Syntax` | `43006919748c` | 11 模块 / **298** 定理 | `6a710bafbdd8` | 55 | `1e1a55c6cbc1` | `IN_SYNC` |
-| `SPEC-M3` | `docs/spec/M3_SCOPE_MODULE_EDITION.md` | `Compiler/Modularity` / `Referential-Locality` | `e6f54b1166fa` | 8 模块 / **111** 定理 | `2d8b112a0f2a` | 57 | `8368b13b9293` | `IN_SYNC` |
-| `SPEC-M4` | `docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` | `Verification/TypeTheory-Numerics-Security` / `Soundness-Honesty` | `f515d972b5a6` | 50 模块 / **1089** 定理 | `2df0b47eca98` | 242 | `f88a283f38dc` | `IN_SYNC` |
-| `SPEC-M5` | `docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md` | `Toolchain/Systems-UX` / `Zero-Drift-Projection` | `f457194d9d6e` | 9 模块 / **141** 定理 | `22b5de8fdc18` | 124 | `10f56bd5ad10` | `IN_SYNC` |
-| `SPEC-M6` | `docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md` | `Client-Boundary/Incremental-DBSP` / `Wasm-StaleView-Projection` | `2ecca89b20cf` | 1 模块 / **27** 定理 | `2668103712a1` | 25 | `740cc849b9d7` | `IN_SYNC` |
-| `SPEC-M7` | `docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md` | `Compilation/Formal-TCB` / `Rust0-Wall2-Constitution` | `9d682318d995` | 4 模块 / **77** 定理 | `e6faba2df9c5` | 8 | `950e2fda5b7d` | `IN_SYNC` |
-| `SPEC-M8` | `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` | `Formal-Methods/Info-Theory` / `4Hop-4Axiom-Completeness` | `7ba888bdaefb` | 5 模块 / **58** 定理 | `36eec163024e` | 2 | `de76c68a9afe` | `IN_SYNC` |
-| `SPEC-PQC-01` | `docs/spec/PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT.md` | `Security/Supply-Chain-Crypto` / `SLSA-PQC-Agility` | `c8d88a15b35e` | 1 模块 / **15** 定理 | `7fab3147f5dd` | 1 | `829e0b6cde58` | `IN_SYNC` |
-| `SPEC-RULEBOOK-01` | `docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md` | `Governance/Verification` / `Rulebook-Enforcement-Matrix` | `e1e515fb3dfa` | 1 模块 / **15** 定理 | `7fab3147f5dd` | 3 | `af3377cb73bf` | `IN_SYNC` |
-| `SPEC-WORKFLOW-01` | `docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md` | `Software-Engineering/Workflow` / `Closed-Loop-Verification` | `882826c0c10f` | 1 模块 / **15** 定理 | `7fab3147f5dd` | 1 | `45d1aa063b2b` | `IN_SYNC` |
+### 2.3 三进制发布切分（`bin/`，3 Binaries）
 
-### 全仓实测动态统计快照（禁止手工填写）
+| 二进制 | 路径 | 角色与物理隔离边界 |
+| :--- | :--- | :--- |
+| **`giftc`** | [`bin/giftc`](../bin/giftc) | 编译器、VM、0-`rustc` 构建、格式化与 LSP/MCP 宿主（严禁链接 TCB 微核） |
+| **`gift-verifier`** | [`bin/gift-verifier`](../bin/gift-verifier) | 独立 Wall 2 四门禁离线终审器（`315 / 400 SLOC`，唯一链接 `tcb/` 微核的二进制） |
+| **`gift-ops`** | [`bin/gift-ops`](../bin/gift-ops) | 供应链、Sysroot、DDC、SBOM、PITR 与混沌运维 CLI（严禁链接 TCB 微核） |
 
-| 实测维度 | 自动统计数值 | 说明 / 诚实边界 |
-|---|---|---|
-| 层 1 规范文件数 (`docs/spec/*.md`) | **17** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |
-| 层 1 架构裁决记录 (`docs/adr/`) | **20** | 16 Active (`ADR-056..074`) + 3 Superseded = 19 ADRs（不含 `ADR-000` 模板） |
-| 层 2 Lean 4 叶证明模块数 (`proofs/lean4/Gift/<Domain>/*.lean`) | **71** | 与 `proofs/THEOREM_INDEX.md` 一致；LL(1) 产生式数单独由 SSOT_METRICS_SNAPSHOT.md 管理 |
-| 层 2 实测 `theorem`/`lemma` 总数 | **1546** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |
-| 宿主机 Lean 4.36.0 工具链实测状态 | **在位可用** | `已探测到 `lean` 可执行文件，可执行实机 typecheck` |
-| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **11** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |
-| 层 3 集成门禁测试套件 (`gate*.rs` / `integration/*_e2e.rs`) | **16** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
-| ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
-| Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |
-| 历史只读归档区 (`docs/archive/`) | **1** 文件 | 含 `Vol0–9`、原 `sec` 正文 (0) 与替代草案 (0) |
+## 三、Clean Spec v1.0（`spec/`）权威规范清单
 
-## 四、Wave 2 Track 10 历史义务、架构缺口与具名外部阻塞状态总览（Phase L 精准回写）
+| 编号 | 权威文件（SSOT） | 核心主题 |
+| :---: | :--- | :--- |
+| `00` | [`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../spec/00_CONSTITUTION_AND_BOUNDARIES.md) | 宪法不变量、信任边界与诚实可判定性边界 |
+| `01` | [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) | 21 词词法、LL(1) 文法与确定性格式化 |
+| `02` | [`spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md`](../spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md) | 类型系统、效应、相干性与静态语义 |
+| `03` | [`spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md`](../spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md) | MVS-2A 内存模型、线性资源与结构化并发 |
+| `04` | [`spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md`](../spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md) | 128-bit `UpqNode` / `GPQ-SSA` IR 与核心算法 |
+| `05` | [`spec/05_DIRECT_IR_BACKENDS_AND_ABI.md`](../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md) | 0-`rustc` Direct-IR 后端与目标平台 ABI |
+| `06` | [`spec/06_VERIFICATION_AND_WALL2_TCB.md`](../spec/06_VERIFICATION_AND_WALL2_TCB.md) | Wall 1/2 分层验证与 12 微核 TCB 架构 |
+| `07` | [`spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md`](../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md) | 17 项字节精确线协议与 ABI 接缝 |
+| `08` | [`spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md`](../spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md) | 工具链、测试、LSP 与零执行包管理 |
+| `09` | [`spec/09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md`](../spec/09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md) | Star-11 工作区拓扑、性能预算与落地蓝图 |
+| `A–C` | [`Appendix A`](../spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md) · [`Appendix B`](../spec/appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md) · [`Appendix C`](../spec/appendices/C_REPO_REALITY_DELTA_94D27B90.md) | 64 向量红队清单、24 扩展算法、仓内实盘差距 |
 
-> **停止条件铁律**：本节基于提交 `e25fdf2ddec9631b24502afb98f68ac2ebda59f1` 及工作树内 Wave 2 落盘资产的纯文档审计回写，**未执行任何编译或测试验收链**，因此**不签发任何「已验证」条目（`已验证 = 0`）**，且**彻底清零全部状态不明项（`状态不明 = 0`）**。权威明细见 [OPEN_GAPS.md §3.8](../OPEN_GAPS.md#38-历史义务的现行状态与验收边界wave-2-track-10-精准回写) 与 [REQUIREMENTS_TRACEABILITY_MATRIX.md §3](governance/REQUIREMENTS_TRACEABILITY_MATRIX.md#3-历史工程义务与现行消费者映射wave-2-track-10-精准回写)。
+## 四、`v0.3 -> v1.0` 现行诚实缺口总览（同步自 `OPEN_GAPS.md`）
 
-### 4.1 14 个架构缺口（`GIFT-GAP-*`）状态分布
+以下 6 项为 `v0.2.0` 之后的诚实演进缺口（完整细节与验证边界见 [`OPEN_GAPS.md`](../OPEN_GAPS.md)）：
 
-| 状态分类 | 数量 | 覆盖 ID 清单 |
+| Gap ID | 目标版本 | 摘要 |
 | :--- | :---: | :--- |
-| **已验证** | **0** | （无；待单线程终极验收链同树实跑后按结果签发） |
-| **待验证（代码已落盘，待单线程终极验收链实跑）** | **10** | `GIFT-GAP-HISTORY`、`GIFT-GAP-SEMANTICS`、`GIFT-GAP-WALL2`、`GIFT-GAP-PROOFS`、`GIFT-GAP-STDLIB`、`GIFT-GAP-CAPABILITIES`、`GIFT-GAP-PERSISTENCE`、`GIFT-GAP-TOOLS`、`GIFT-GAP-VERIFICATION`、`GIFT-GAP-TOPOLOGY` |
-| **待实现（明确源码残余缺口）** | **1** | `GIFT-GAP-OUTLINING`（`three_zone/mod.rs:97-98` 尚未消费 `outlining.outlined_program`） |
-| **具名外部阻塞** | **3** | `GIFT-GAP-TARGETS`、`GIFT-GAP-SUPPLYCHAIN`、`GIFT-GAP-EXTERNAL` |
-| **状态不明** | **0** | （已 100% 清零） |
-| **合计** | **14** | 100% 明确落位 |
+| **`GAP-V3-01`** | `v0.3` | CI 中接入真实锁定版本 Z3 / cvc5 外部求解器运行与 `gift-verifier` 端到端证书复验 |
+| **`GAP-V3-02`** | `v0.3` | Stage-2 自举编译器编译（9 份 `compiler/zone_*/*.gift`）及 Stage-2 vs Stage-3 逐 bit 固定点复现 |
+| **`GAP-V3-03`** | `v0.3` | 原生代码生成全量寄存器分配器（线性扫描/图着色）与指令调度优化（保持 `gift-mk-mach-*` 可检） |
+| **`GAP-V3-04`** | `v0.4` | `bin/gift-ops` 全部 9 个子命令接入生产级持久化存储、注册表发布与实时遥测后端 |
+| **`GAP-V1-01`** | `v1.0` | ARM64、RISC-V 64 与 Windows MSVC 实机/CI 交叉验证及原生 AArch64/RV64 发射器补齐 |
+| **`GAP-V1-02`** | `v1.0` | 外部 KMS/HSM 签名、Sigstore/Rekor 透明日志接入与 `v1.0.0` 线协议冻结（[`STABILITY.md`](../STABILITY.md)） |
 
-### 4.2 71 项历史义务（`H45×45` + `W37×10` + `W38×10` + `W39×6`）状态分布
+## 五、历史 `v0.1` 演进背景说明
 
-| 义务分组 | 总数 | 已验证 | 待验证（代码已落盘，待单线程终极验收链实跑） | 待实现 | 具名外部阻塞 | 状态不明 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`H45`（`H45-01`–`H45-45`）** | **45** | **0** | **39** | **0** | **6** (`H45-27/28/33/35/38/42`) | **0** |
-| **`W37`（`W37-T1`–`W37-T10`）** | **10** | **0** | **9** | **1** (`W37-T3`) | **0** | **0** |
-| **`W38`（`W38-T1`–`W38-T10`）** | **10** | **0** | **10** | **0** | **0** | **0** |
-| **`W39`（`W39-S1`–`W39-S6`）** | **6** | **0** | **5** | **0** | **1** (`W39-S6`) | **0** |
-| **合计** | **71** | **0** | **63** | **1** | **7** | **0** |
-
-### 4.3 具名外部阻塞清单（7 项义务 / 3 个架构缺口）
-
-| 阻塞项 | 关联义务 / Gap ID | 缺失的外部设备 / 凭据 / 服务 | 已完成的本地部分 |
-| :--- | :--- | :--- | :--- |
-| **真实 KMS / HSM 服务** | `H45-42` / `GIFT-GAP-EXTERNAL` | 真实外部 KMS/HSM 硬件或云托管密钥服务及有效凭据（AWS/GCP KMS、PKCS#11 HSM） | `SecretBuf` 零化、常量时间比较、HKDF/HMAC-SHA256 与加密信封原语（`crates/gift-security/src/lib.rs:242-314`、`hkdf_hmac_rfc5869.rs:96-133`） |
-| **签名链与透明日志** | `H45-35`、`W39-S6` / `GIFT-GAP-SUPPLYCHAIN` | 发布签名私钥/OIDC 凭据、Sigstore/Fulcio/Rekor 透明日志与公网 Playground/分发托管 | SLSA/DSSE/CycloneDX 结构（`merkle_slsa.rs`）、`ops_repro.rs`、`playground/index.html`、`scripts/verify_all_workflows.py` |
-| **独立重建机与 `dudect` 硬件** | `H45-27`、`H45-28` / `GIFT-GAP-SUPPLYCHAIN` | 跨环境独立引导重建宿主与物理隔离目标硬件 `dudect` 实测机 | `repro_build_cache.rs`、`spine_repro_determinism_verifier.rs`、`zeroize` 擦除实现 |
-| **ARM / RISC-V 物理实机** | `H45-33` / `GIFT-GAP-TARGETS` | ARM Cortex-M / RISC-V 物理实机或锁定硬件仿真器 | `#![no_std]` 后端发射（`nostd_backend.rs`）与跨 crate 栈界静态模型（`cross_crate.rs:42-219`） |
-| **多平台独立构建机** | `H45-38` / `GIFT-GAP-TARGETS` | Windows MSVC（`x86_64-pc-windows-msvc`）、Linux musl（`x86_64-unknown-linux-musl`）与 ARM64 独立构建机 | Linux x86_64 GNU 锁定构建配置与 CI 工作流定义（`.github/workflows/rust-lean-ci.yml`、`Cargo.lock`） |
+本仓 [`docs/adr/`](./adr/README.md)（`ADR-056..075` 与 `superseded/`）、[`docs/spec/`](./spec/README.md) 及 [`docs/archive/`](./archive/00_ARCHIVE_INDEX.md) 完整保留了 Gift `v0.1` 时代（旧 11-Crate 外部依赖工作区与 Rust-0 单发射路径）的设计演进记录。上述历史资料**仅作演进溯源与决策背景参考**；所有已退役的 `v0.1` Crate 均已由本表第二节的 `v0.2.0` Star-11 27-Crate 工作区取代。

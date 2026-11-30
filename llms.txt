@@ -1,23 +1,19 @@
-# Gift 语言唯一单仓导航图 (giftc docs-sync 自动投影，严禁手写)
-> 规模快照: 17 份规范(SSOT) | 71 个 Lean4 模块(1546 定理) | 11 Rust Crates | 16 Gates | 20 ADRs | 24 SVG
+# Gift v0.2.0 单仓 AI 导航图（Star-11 27-Crate SSOT）
+> 实态快照: Gift v0.2.0 | 27 Rust 2024 Crates (0 外部依赖, 27/27 `#![forbid(unsafe_code)]`) | 93 Lean 4.36.0 文件 (1,736 公开定理, 0 sorry) | 58 `std.*` 模块 | 9 `compiler/zone_*/*.gift` | 64/64 Red-Team 向量
 
-## 单向主从权威链
-- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): P-1 22 词(16全局+4上下文+2循环), 150 LL(1), 目标派生栈界(<=thread_stack/4), 零LOC上限
-- [M1 词法物理](docs/spec/M1_LEXER_PHYSICAL.md): NFC+StreamSafe(K<=30)+Bidi拦截+FE-02续行律
-- [M2 句法CST](docs/spec/M2_SYNTAX_CST_FMT.md): FE-01圆括号构造/`{}`块, rowan CST, pretty幂等排版
-- [M3 模块作用域](docs/spec/M3_SCOPE_MODULE_EDITION.md): FE-03零遮蔽/`<-`/`+=`/`-=`局部性, Tarjan DAG
-- [M4 语义证明](docs/spec/M4_SEMANTICS_TYPES_PROOFS.md): FE-04边界契约, FE-05 N元守恒位宽, QF_NIA诚实边界
-- [M5 工具链同步](docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md): FE-06统一CLI, FE-07 InlayHints, blake3 docs-sync
-- [M6 客户端边界](docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md): <16KiB Wasm, StaleView 4态, DbspZSet 增量UI
-- [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立2依赖{syn,sha2}纯SHA-256 gift-verifier, GFC1v2(22操作码)
-- [M8 16格闭包](docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md): 4x4=16格闭环, 30理论, 自举坩埚
-- [信息架构](docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md) | [ADR索引](docs/adr/README.md) | [层2 Lean4](proofs/lean4/) | [层3 Rust](crates/)
-- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/architecture/ARCHITECTURE_STANDARD.md)
+## 核心权威入口
+- [架构总入口](ARCHITECTURE.md): 27-Crate Star-11 无环拓扑（11 `crates/gift-*` + 12 `tcb/gift-mk-*` + `tcb/gift-verdict-mux` + 3 `bin/{giftc,gift-verifier,gift-ops}`），0 外部依赖
+- [信任边界手册](TRUST_BOUNDARY.md): Wall 2 TCB 硬上限 — `gift-tcb-core` (1,695/2,000 SLOC, `#![no_std]`, 0 deps)、`gift-verdict-mux` (158/220 SLOC)、`bin/gift-verifier` (315/400 SLOC)、12 微内核 (<= 450 SLOC/核)
+- [边界清单 JSON](BOUNDARY_MANIFEST.json): 27 个 Crate 的机读 Star-11 层级、依赖与 Wall 1/Wall 2 边界契约
+- [项目实态](PROJECT_STATUS.md) | [开放缺口](OPEN_GAPS.md) | [路线图](ROADMAP.md) | [稳定性契约](STABILITY.md) | [Agent 索引](AGENTS.md)
 
-## 术语同义词映射表
-- `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)
-- `fn` 规则 => `fn f(x: T) -> R { ... }` (禁 `;`/`@`/`/*`/`?.`/`let`/`var`/`pub`/`if`/`while`/`return`) | `if` => `when`/`else`
-- `effect`/`capability`/`interface` => `port`/`bind` | `u8..i128` => `always`自动合成
-- 常用门禁: `cargo test --offline` | `giftc docs-sync --verify-ssot .` | `giftc doctor`
+## 规范、代码生成与证明真源
+- [21 词 Clean Spec v1.0](spec/): `spec/machine/check_clean_spec.py` 机械校验（202 BNF 规则、0 LL(1) 冲突、`128-bit` `UpqNode` 101 操作码、17 线缆结构、98 诊断、64/64 Red-Team）
+- [0-`rustc` 6 通道 Direct-IR](crates/gift-codegen/): 主路径直接发射 ELF64、Windows PE32+ `.exe`、Wasm-Det、RV64、A64、SPIR-V；可选 `giftc bindgen --lang rust` Rust 2024 互操作
+- [形式化证明](proofs/lean4/): 93 份 Lean 4.36.0 文件、1,736 条公开定理、`0 sorry` / `0 admit` / `0 custom axiom`（[公理白名单](proofs/lean4/Audit/AxiomCheck.lean)）
+- [标准库与自举](std/): 58 个 `std.*` 模块；[三区自举编译器](compiler/): 9 份 `compiler/zone_{a,b,c}/*.gift`
+- [文档治理](docs/DOMAIN_OWNERSHIP.toml) | [宪法与数字](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | [ADR 索引](docs/adr/README.md)
 
-!! 历史隔离: docs/archive/ (含 Vol0-9 与 sec_original_design 0 / sec_alternatives 0) 与 legacy/sec-ts-control-plane/ 仅作只读溯源，严禁作为现行规范 !!
+## 机械门禁与工作区入口
+- `just wave0-gate` | `just dag` (`scripts/check_star11_dag.py`) | `just sloc` (`scripts/check_tcb_sloc.py`) | `just spec-check` | `just proofs`
+- CLI 三分隔离: `bin/giftc`（编译/UpqVm/6 通道 Direct-IR/LSP/MCP/bindgen）| `bin/gift-verifier`（独立 Wall 2 4-Gate 核验）| `bin/gift-ops`（SBOM/DDC/MVS/PITR/chaos）

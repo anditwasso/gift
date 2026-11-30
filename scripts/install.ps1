@@ -2,17 +2,17 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Gift (giftc & gift-verifier) one-line installer for Windows x86_64.
+    Gift v0.2.0 Star-11 (giftc, gift-verifier & gift-ops) one-line installer for Windows x86_64.
 .DESCRIPTION
-    Downloads the Windows x86_64 giftc release archive and SHA256SUMS over HTTPS,
+    Downloads the Windows x86_64 Gift release archive and SHA256SUMS over HTTPS,
     verifies SHA-256 with Get-FileHash (and Cosign .sigstore.json bundles when cosign
-    is available on PATH) before extracting, installs both giftc.exe and gift-verifier.exe
-    to $env:LOCALAPPDATA\gift\bin, and prints PATH guidance.
+    is available on PATH) before extracting, installs giftc.exe, gift-verifier.exe,
+    and gift-ops.exe to $env:LOCALAPPDATA\gift\bin, and prints PATH guidance.
 #>
 
 [CmdletBinding()]
 param(
-    [string]$Version = $(if ($env:GIFT_VERSION) { $env:GIFT_VERSION } else { 'v0.1.0' }),
+    [string]$Version = $(if ($env:GIFT_VERSION) { $env:GIFT_VERSION } else { 'v0.2.0' }),
     [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'gift-lang/gift' }),
     [string]$InstallDir = $(if ($env:GIFT_INSTALL_DIR) { $env:GIFT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'gift\bin' }),
     [string]$ReleaseUrl = $env:GIFT_RELEASE_URL
@@ -38,7 +38,7 @@ function Assert-SafeVersion {
         throw "Invalid GIFT_VERSION '$Value': path traversal characters are forbidden."
     }
     if ($Value -notmatch '\Av[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?\z') {
-        throw "Invalid GIFT_VERSION '$Value': expected SemVer tag such as v0.1.0."
+        throw "Invalid GIFT_VERSION '$Value': expected SemVer tag such as v0.2.0."
     }
 }
 
@@ -226,7 +226,7 @@ Assert-SafeVersion -Value $Version
 Assert-SafeRepo -Value $Repo
 
 $target = 'x86_64-pc-windows-msvc'
-$archiveName = "giftc-$Version-$target.zip"
+$archiveName = "gift-$Version-$target.zip"
 
 if ($ReleaseUrl) {
     $baseUrl = $ReleaseUrl.TrimEnd('/')
@@ -242,7 +242,7 @@ Assert-HttpsUrl -Url $sumsUrl
 
 Enable-ModernTls
 
-$tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("giftc-install-" + [Guid]::NewGuid().ToString('N'))
+$tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gift-install-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
 
 try {
@@ -250,7 +250,7 @@ try {
     $archivePath = Join-Path $tempDir $archiveName
     $extractDir = Join-Path $tempDir 'extract'
 
-    Write-Host "Installing giftc and gift-verifier $Version ($target)..."
+    Write-Host "Installing giftc, gift-verifier, and gift-ops $Version ($target)..."
     Invoke-HttpsDownload -Uri $sumsUrl -OutFile $sumsPath
     Invoke-HttpsDownload -Uri $archiveUrl -OutFile $archivePath
 
@@ -269,7 +269,7 @@ try {
     Assert-NotReparsePoint -Path $InstallDir
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-    foreach ($binName in @('giftc.exe', 'gift-verifier.exe')) {
+    foreach ($binName in @('giftc.exe', 'gift-verifier.exe', 'gift-ops.exe')) {
         $binarySource = Join-Path $extractDir $binName
         if (-not (Test-Path -LiteralPath $binarySource -PathType Leaf)) {
             throw "Archive '$archiveName' did not contain expected binary '$binName'."
@@ -289,7 +289,7 @@ try {
     }
 
     if ($pathEntries -contains $InstallDir) {
-        Write-Host "User PATH already includes $InstallDir. Run 'giftc --version', 'giftc doctor', or 'gift-verifier --help' to verify."
+        Write-Host "User PATH already includes $InstallDir. Run 'giftc --version', 'gift-verifier --help', or 'gift-ops --help' to verify."
     } else {
         Write-Host ""
         Write-Host "Add $InstallDir to your PATH:"
@@ -297,7 +297,7 @@ try {
         Write-Host ""
         Write-Host "To persist for your user account, run:"
         Write-Host "  [Environment]::SetEnvironmentVariable('Path', `"$InstallDir;`" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
-        Write-Host "Then open a new terminal and run 'giftc --version' or 'giftc doctor'."
+        Write-Host "Then open a new terminal and run 'giftc --version', 'gift-verifier --help', or 'gift-ops --help'."
     }
 } finally {
     if (Test-Path -LiteralPath $tempDir) {

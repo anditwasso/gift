@@ -1,24 +1,27 @@
 {
-  "schema": "gift.monorepo-boundary-manifest/4",
-  "edition": "0.1.0",
+  "schema": "gift.monorepo-boundary-manifest/5",
+  "edition": "0.2.0",
   "ssot_authority": {
-    "layer1_specs": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
+    "layer1_specs": "spec/",
+    "layer1_constitution": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
     "layer1_spec_refs": "docs/spec/ref/",
     "layer1_adrs": "docs/adr/README.md",
     "layer1_adr_lineage": "docs/adr/ADR_LINEAGE_MASTER.md",
     "layer2_proofs": "proofs/lean4/",
     "layer3_compiler": "crates/",
+    "layer3_tcb": "tcb/",
+    "layer3_bins": "bin/",
     "layer0_projections": [
       "llms.txt",
       "docs/MASTER_STATUS_TABLE.md",
       "docs/.sync_lock.json",
       "docs/generated/"
     ],
-    "governance": "docs/GOVERNANCE.md",
-    "verify_script": "scripts/verify_all.sh",
-    "sync_command": "giftc docs-sync --verify-ssot .",
+    "governance": "GOVERNANCE.md",
+    "verify_script": "scripts/verify_v02_world_standard.py",
+    "sync_command": "just wave0-gate",
     "information_architecture": {
-      "model": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py, 45/45 checks)",
+      "model": "Dual-Core Truth (27-Crate Star-11 Rust 2024 + 93 Lean 4.36.0 files) + Thin 3-View + Deterministic In-Repo Projections + Mechanical Star-11/TCB/Spec Gates",
       "domain_ownership_registry": "docs/DOMAIN_OWNERSHIP.toml",
       "trust_boundary_handbook": "TRUST_BOUNDARY.md",
       "open_gaps_ledger": "OPEN_GAPS.md",
@@ -28,134 +31,523 @@
   "active_compiler_workspace": {
     "workspace_entry": "Cargo.toml",
     "status": "ACTIVE_SINGLE_SOURCE_OF_TRUTH",
-    "crate_count": 14,
+    "topology": "Star-11",
+    "rust_edition": "2024",
+    "msrv": "1.100",
+    "external_crate_dependencies": 0,
+    "crate_count": 27,
     "active_crates": [
-      "crates/gift-numerics",
-      "crates/gift-codec",
-      "crates/gift-security",
-      "crates/gift-kernel-checker",
-      "crates/gift-vm",
-      "crates/gift-runtime-ledger",
-      "crates/gift-v1-frontend",
-      "crates/gift-verifier",
-      "crates/gift-ops",
-      "crates/gift-client-wasm",
-      "crates/gift-cli",
-      "crates/gift-diagrams",
-      "crates/gift-fuzzers",
-      "crates/gift-interop"
+      "crates/gift-tcb-core",
+      "crates/gift-ir",
+      "crates/gift-syntax",
+      "crates/gift-typeck",
+      "crates/gift-mem",
+      "crates/gift-effect",
+      "crates/gift-verify",
+      "crates/gift-codegen",
+      "crates/gift-runtime",
+      "crates/gift-lsp",
+      "crates/gift-ops-core",
+      "tcb/gift-mk-src-za",
+      "tcb/gift-mk-memir",
+      "tcb/gift-mk-mach-rv64",
+      "tcb/gift-mk-mach-a64",
+      "tcb/gift-mk-mach-x86",
+      "tcb/gift-mk-mach-wasm",
+      "tcb/gift-mk-epoch-lens",
+      "tcb/gift-mk-gpu-spirv",
+      "tcb/gift-mk-mmio-svd",
+      "tcb/gift-mk-rtic-srp",
+      "tcb/gift-mk-mpk-x86",
+      "tcb/gift-mk-crypto-ct",
+      "tcb/gift-verdict-mux",
+      "bin/giftc",
+      "bin/gift-verifier",
+      "bin/gift-ops"
     ],
-    "leaf_extension_crates": [
-      "crates/gift-diagrams",
-      "crates/gift-fuzzers",
-      "crates/gift-interop"
-    ],
-    "default_members_excluded_crates": [
-      "crates/gift-fuzzers"
-    ],
-    "core_deterministic_crates": [
-      "crates/gift-numerics",
-      "crates/gift-codec",
-      "crates/gift-security",
-      "crates/gift-kernel-checker",
-      "crates/gift-vm",
-      "crates/gift-runtime-ledger",
-      "crates/gift-verifier"
-    ],
-    "tier0_wall2_lock": {
-      "verifier_crate": "crates/gift-verifier",
-      "allowed_direct_deps": [
-        "sha2",
-        "syn"
+    "default_members_excluded_crates": [],
+    "wall2_tcb_lock": {
+      "external_crate_dependencies": 0,
+      "tcb_core_crate": "crates/gift-tcb-core",
+      "tcb_core_sloc": 1695,
+      "tcb_core_sloc_budget": 2000,
+      "verdict_mux_crate": "tcb/gift-verdict-mux",
+      "verdict_mux_sloc": 158,
+      "verdict_mux_sloc_budget": 220,
+      "verifier_bin_crate": "bin/gift-verifier",
+      "verifier_bin_sloc": 315,
+      "verifier_bin_sloc_budget": 400,
+      "microkernel_count": 12,
+      "microkernel_sloc_budget_each": 450,
+      "all_tcb_libs_no_std": true,
+      "all_workspace_forbid_unsafe_code": true,
+      "tcb_isolation_enforcer": "scripts/check_star11_dag.py",
+      "tcb_sloc_enforcer": "scripts/check_tcb_sloc.py"
+    },
+    "codegen_architecture": {
+      "primary_pipeline": "0-rustc 6-lane Direct-IR (crates/gift-codegen)",
+      "direct_ir_lanes": [
+        "ELF64",
+        "Windows PE32+ (.exe)",
+        "Wasm-Det",
+        "RV64",
+        "A64",
+        "SPIR-V"
       ],
-      "forbid_blake3": true,
-      "wasm_client_crate": "crates/gift-client-wasm",
-      "wasm_client_profile": "gift-wasm-client",
-      "wasm_client_max_bytes": 16384
+      "optional_interop": "giftc bindgen --lang rust (Rust 2024 host interop bindings)"
+    },
+    "verification_metrics": {
+      "lean_toolchain": "leanprover/lean4:v4.36.0",
+      "lean_files": 93,
+      "lean_public_theorems": 1736,
+      "lean_sorry_count": 0,
+      "lean_admit_count": 0,
+      "lean_custom_axioms": 0,
+      "std_modules": 58,
+      "bootstrap_compiler_zone_files": 9,
+      "redteam_vectors_total": 64,
+      "redteam_vectors_passing": 64
     },
     "invariants": [
-      "#![forbid(unsafe_code)] across all 14 active workspace crates on non-wasm32 targets (narrow single-thread wasm32 C-ABI shim in crates/gift-client-wasm/src/wasm_abi.rs)",
-      "#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))] across all 10 core/product crates plus 3-lint zero-panic deny across gift-v1-frontend and extracted leaf crates, plus root deny.toml and [workspace.lints.clippy] baseline (Check 25)",
-      "Physical 14-crate topology extracts leaf crates (crates/gift-diagrams, crates/gift-fuzzers, crates/gift-interop) over the read-only ir_view boundary while excluding crates/gift-fuzzers from workspace default-members",
-      "Tier 0 Wall 2 lock: independent 2-dependency verifier (crates/gift-verifier: syn, sha2, SHA-256 ONLY, zero blake3, zero LOC cap) and crates/gift-client-wasm < 16 KiB (--profile gift-wasm-client)",
-      "diagnostics.json 220+ entries with 0 pending (enforced by Check 26)",
-      "100% active Rust src @spec(...) traceability",
-      "deterministic BTreeMap/BTreeSet serialization",
-      "target-derived stack bound <= target.thread_stack_bytes / 4 + gift.toml [limits.core_m0]",
-      "GFC1 v2 complete 22 opcodes (0x00 fail-closed), GFTSPAN2 debug/span vs GSP2 PersistedCps<S>",
-      "zero non-ASCII paths in entire repository working tree",
-      "zero TypeScript, Bun, Node, or Python dependency in active compiler chain"
+      "27-crate Star-11 acyclic workspace: 11 crates/gift-*, 12 tcb/gift-mk-*, tcb/gift-verdict-mux, 3 bin/{giftc,gift-verifier,gift-ops}",
+      "0 external crate dependencies across the entire 27-crate workspace",
+      "#![forbid(unsafe_code)] enforced across all 27/27 workspace crates (0 unsafe blocks or overrides)",
+      "Wall 2 TCB hard SLOC ceilings: gift-tcb-core 1695/2000 SLOC (#![no_std], 0 deps), gift-verdict-mux 158/220 SLOC (#![no_std]), bin/gift-verifier 315/400 SLOC, 12 microkernels <= 450 SLOC each (#![no_std])",
+      "Strict TCB island isolation: zero dependency paths from Wall 1 crates (including bin/giftc and bin/gift-ops) to gift-tcb-core or tcb/*",
+      "Zero Layer-2 lateral edges between gift-mem, gift-effect, and gift-verify",
+      "Primary 0-rustc 6-lane Direct-IR codegen (ELF64, Windows PE32+ .exe, Wasm-Det, RV64, A64, SPIR-V) plus optional giftc bindgen --lang rust Rust 2024 interop",
+      "93 Lean 4.36.0 proof files (1736 public theorems, 0 sorry, 0 admit, 0 custom axiom)",
+      "58 std.* embedded modules, 9 compiler/zone_*/*.gift bootstrap sources, and 64/64 Red-Team adversarial vectors"
     ]
   },
-  "retired_legacy_assets": {
-    "governing_adr": "docs/adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md",
-    "retired_paths": [
-      "crates/gift-author-kernel/",
-      "schema/",
-      "legacy/sec-ts-control-plane/",
-      "examples/第一层作者/",
-      "examples/reference-workspace/",
-      "config/external-capabilities/",
-      "config/verification/",
-      "scripts/isolate_legacy_ts_control_plane.sh"
-    ],
-    "git_recovery_anchors": [
-      "2157b750",
-      "1e1258e5",
-      "a691c990"
-    ]
-  },
-  "single_surface_convergence": {
-    "governing_adr": "docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md",
-    "canonical_surface": "Gift 0.1.0 P-1 (16 global + 4 contextual + 2 loop = 22 keywords, TRAP-1..7, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, 150 conflict-free LL(1) productions)",
-    "canonical_grammar": "docs/spec/ref/grammar.ebnf",
-    "diagnostics_coverage": {
-      "total": 220,
-      "implemented": 216,
-      "pending": 0,
-      "deprecated": 4,
-      "enforced_by": "scripts/check_ssot.py (Check 26)"
+  "star11_crates": [
+    {
+      "name": "gift-tcb-core",
+      "path": "crates/gift-tcb-core",
+      "group": "crates",
+      "star11_tier": "Layer 0 (TCB Root)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 1 (Core/GFC3)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [],
+      "sloc": 1695,
+      "sloc_budget": 2000
     },
-    "closed_gaps": [
-      {
-        "id": "GAP-01",
-        "title": "Surface unit-quantity literals end-to-end lowering",
-        "status": "closed",
-        "source_anchors": [
-          "crates/gift-v1-frontend/src/analysis/decimal_units_lowering.rs",
-          "crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs",
-          "crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs",
-          "crates/gift-v1-frontend/src/frontend/v27_unified_direct_lower.rs",
-          "crates/gift-v1-frontend/src/codegen/v27_interp.rs"
-        ]
-      },
-      {
-        "id": "GAP-02",
-        "title": "Native HIR -> FinalParadigmChecker pipeline wiring",
-        "status": "closed",
-        "source_anchors": [
-          "crates/gift-v1-frontend/src/fuzzers/v27_final_paradigm_checker.rs",
-          "crates/gift-v1-frontend/src/frontend/unified_check_pipeline.rs",
-          "crates/gift-v1-frontend/src/spine/spine_stage3_thir.rs",
-          "crates/gift-cli/src/cmd/core_cmds.rs"
-        ]
-      },
-      {
-        "id": "GAP-03",
-        "title": "Native multi-file file-is-module workspace assembly",
-        "status": "closed",
-        "source_anchors": [
-          "crates/gift-v1-frontend/src/frontend/module_resolver.rs",
-          "crates/gift-v1-frontend/src/workspace/cross_module_linker.rs",
-          "crates/gift-v1-frontend/src/workspace/workspace_builder.rs",
-          "crates/gift-v1-frontend/src/spine/spine_workspace_compiler.rs"
-        ]
-      }
-    ],
+    {
+      "name": "gift-ir",
+      "path": "crates/gift-ir",
+      "group": "crates",
+      "star11_tier": "Layer 1 (IR Hub)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": []
+    },
+    {
+      "name": "gift-syntax",
+      "path": "crates/gift-syntax",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Compiler/Frontend)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir"
+      ]
+    },
+    {
+      "name": "gift-typeck",
+      "path": "crates/gift-typeck",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Compiler/Typeck)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir",
+        "gift-syntax"
+      ]
+    },
+    {
+      "name": "gift-mem",
+      "path": "crates/gift-mem",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Compiler/MemIR)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir"
+      ]
+    },
+    {
+      "name": "gift-effect",
+      "path": "crates/gift-effect",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Compiler/Effect)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir"
+      ]
+    },
+    {
+      "name": "gift-verify",
+      "path": "crates/gift-verify",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Compiler/Verify)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir"
+      ]
+    },
+    {
+      "name": "gift-codegen",
+      "path": "crates/gift-codegen",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Compiler/6-Lane Direct-IR & Bindgen)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir"
+      ]
+    },
+    {
+      "name": "gift-runtime",
+      "path": "crates/gift-runtime",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Runtime/UpqVm)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir"
+      ]
+    },
+    {
+      "name": "gift-lsp",
+      "path": "crates/gift-lsp",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Tooling/LSP-MCP)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir",
+        "gift-syntax"
+      ]
+    },
+    {
+      "name": "gift-ops-core",
+      "path": "crates/gift-ops-core",
+      "group": "crates",
+      "star11_tier": "Layer 2 (Tooling/Ops-SRE)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir",
+        "gift-syntax",
+        "gift-typeck"
+      ]
+    },
+    {
+      "name": "gift-mk-src-za",
+      "path": "tcb/gift-mk-src-za",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 2)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 2 (Src/Mem)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 251,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-memir",
+      "path": "tcb/gift-mk-memir",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 2)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 2 (Src/Mem)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 293,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-mach-rv64",
+      "path": "tcb/gift-mk-mach-rv64",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 3)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 3 (Mach/Sec)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 332,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-mach-a64",
+      "path": "tcb/gift-mk-mach-a64",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 3)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 3 (Mach/Sec)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 182,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-mach-x86",
+      "path": "tcb/gift-mk-mach-x86",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 3)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 3 (Mach/Sec)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 324,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-mach-wasm",
+      "path": "tcb/gift-mk-mach-wasm",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 3)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 3 (Mach/Sec)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 322,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-mpk-x86",
+      "path": "tcb/gift-mk-mpk-x86",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 3)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 3 (Mach/Sec)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 241,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-crypto-ct",
+      "path": "tcb/gift-mk-crypto-ct",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 3)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 3 (Mach/Sec)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 343,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-epoch-lens",
+      "path": "tcb/gift-mk-epoch-lens",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 4)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 4 (Domain)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 272,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-gpu-spirv",
+      "path": "tcb/gift-mk-gpu-spirv",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 4)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 4 (Domain)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 349,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-mmio-svd",
+      "path": "tcb/gift-mk-mmio-svd",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 4)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 4 (Domain)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 259,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-mk-rtic-srp",
+      "path": "tcb/gift-mk-rtic-srp",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Microkernel (Gate 4)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Gate 4 (Domain)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 336,
+      "sloc_budget": 450
+    },
+    {
+      "name": "gift-verdict-mux",
+      "path": "tcb/gift-verdict-mux",
+      "group": "tcb",
+      "star11_tier": "Wall 2 TCB Verdict Mux",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "Mux (4-Gate Fail-Closed)",
+      "no_std": true,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core"
+      ],
+      "sloc": 158,
+      "sloc_budget": 220
+    },
+    {
+      "name": "giftc",
+      "path": "bin/giftc",
+      "group": "bin",
+      "star11_tier": "Layer 3 (CLI Binary \u2014 Compiler/VM/LSP/Bindgen)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir",
+        "gift-syntax",
+        "gift-typeck",
+        "gift-mem",
+        "gift-effect",
+        "gift-verify",
+        "gift-codegen",
+        "gift-runtime",
+        "gift-lsp"
+      ]
+    },
+    {
+      "name": "gift-verifier",
+      "path": "bin/gift-verifier",
+      "group": "bin",
+      "star11_tier": "Layer 3 (CLI Binary \u2014 Independent Wall 2 Verifier)",
+      "trust_boundary": "Wall 2 (TCB)",
+      "gate": "4-Gate CLI Entry",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-tcb-core",
+        "gift-verdict-mux",
+        "gift-mk-src-za",
+        "gift-mk-memir",
+        "gift-mk-mach-rv64",
+        "gift-mk-mach-a64",
+        "gift-mk-mach-x86",
+        "gift-mk-mach-wasm",
+        "gift-mk-epoch-lens",
+        "gift-mk-gpu-spirv",
+        "gift-mk-mmio-svd",
+        "gift-mk-rtic-srp",
+        "gift-mk-mpk-x86",
+        "gift-mk-crypto-ct"
+      ],
+      "sloc": 315,
+      "sloc_budget": 400
+    },
+    {
+      "name": "gift-ops",
+      "path": "bin/gift-ops",
+      "group": "bin",
+      "star11_tier": "Layer 3 (CLI Binary \u2014 Supply-Chain/SRE Ops)",
+      "trust_boundary": "Wall 1 (Untrusted)",
+      "no_std": false,
+      "forbid_unsafe_code": true,
+      "external_deps": 0,
+      "workspace_deps": [
+        "gift-ir",
+        "gift-ops-core"
+      ]
+    }
+  ],
+  "clean_spec_v1": {
+    "canonical_surface": "21-word Clean Spec v1.0 (202 expanded BNF rules, 0 LL(1) conflicts, 128-bit UpqNode IR with 101 opcodes, 17 byte-exact wire structs, 98 diagnostics)",
+    "checker": "spec/machine/check_clean_spec.py",
     "open_gaps": [
-      "Single-thread wasm32 C-ABI unsafe shim in crates/gift-client-wasm/src/wasm_abi.rs (non-wasm32 and atomics builds remain #![forbid(unsafe_code)])",
-      "Offline Lean 4.36.0 lake build and Audit/AxiomCheck.lean kernel verification boundary on hosts without a local lean toolchain",
-      "ROADMAP.md To-Be items (external HSM/Sigstore live SLSA L4 signing infrastructure, production PQC key management, and pre-v1.0.0 wire format stabilization)"
+      "Live external Z3/cvc5 SMT solver CI execution for Tier-2/3 discharge",
+      "Stage-2 self-hosting bootstrap compilation over compiler/zone_*/*.gift",
+      "Full graph-coloring/linear-scan register allocator across all 6 Direct-IR native lanes",
+      "Hosted external HSM/Sigstore release signing and public package registry infrastructure (ROADMAP.md v0.3 -> v1.0)"
     ]
   }
 }
