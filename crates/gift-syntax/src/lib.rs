@@ -1,10 +1,23 @@
 #![forbid(unsafe_code)]
 
-//! Layer 1 syntax frontend skeleton for Gift Core v1.0 (`gift-syntax`).
+//! Layer 1 syntax frontend for Gift Core v1.0 (`gift-syntax`).
 //!
 //! Freezes the 21-word keyword vocabulary (`17 global + 2 contextual + 2 loop-only`),
 //! strict ASCII identifier classification (rejecting `__*` with `E-LEX-DOUBLE-UNDERSCORE`),
-//! and the delimiter-aware ASI Mealy state machine.
+//! the delimiter-aware ASI Mealy state machine, lossless CST, 18-level Pratt parser,
+//! and formatting/doc/lint/migration toolchains.
+
+pub mod asi;
+pub mod cst;
+pub mod doc;
+pub mod fmt;
+pub mod lexer;
+pub mod lint;
+pub mod migrate;
+pub mod parser;
+pub mod token;
+
+pub use parser::{ParseResult, parse};
 
 /// Diagnostic code emitted when an identifier starts with a double underscore (`__*`).
 pub const E_LEX_DOUBLE_UNDERSCORE: &str = "E-LEX-DOUBLE-UNDERSCORE";
