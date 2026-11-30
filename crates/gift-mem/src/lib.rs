@@ -9,6 +9,11 @@
 //!   and `scoped_freeze_cnt: u16`.
 //! - [`drop_plan`]: deterministic LIFO drop-plan synthesis from initialization and freeze states.
 
+pub mod bounded;
+pub mod nll;
+pub mod perceus;
+pub mod place_trie;
+
 /// Bit 0 (`0b01`): value may be initialized (`I_may`).
 pub const INIT_MAY_BIT: u8 = 0b01;
 

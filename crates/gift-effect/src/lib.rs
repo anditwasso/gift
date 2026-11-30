@@ -10,6 +10,12 @@
 //!   cleanup outcomes without heap allocation.
 //! - [`BufLeaseState`]: linear one-shot I/O buffer lease state machine.
 
+pub mod buf_lease;
+pub mod outcome4;
+pub mod persisted_cps;
+pub mod recovery;
+pub mod row_effects;
+
 /// Four-level structured-concurrency outcome tag with strict severity precedence:
 /// `Halt > Cancel > Fail > Ok`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
