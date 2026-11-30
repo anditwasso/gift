@@ -10,11 +10,14 @@
 //! `jpi5`, `lattice`, `module_graph`, `visibility`).
 
 pub mod decimal_unit;
+pub mod driver;
 pub mod exhaustiveness;
 pub mod jpi5;
 pub mod lattice;
 pub mod module_graph;
 pub mod visibility;
+
+pub use driver::{TypeckReport, check_upq_module};
 
 use gift_syntax::is_file_private_ident;
 

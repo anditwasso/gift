@@ -10,9 +10,12 @@
 //! - [`drop_plan`]: deterministic LIFO drop-plan synthesis from initialization and freeze states.
 
 pub mod bounded;
+pub mod driver;
 pub mod nll;
 pub mod perceus;
 pub mod place_trie;
+
+pub use driver::{MemCheckReport, check_upq_function_mem};
 
 /// Bit 0 (`0b01`): value may be initialized (`I_may`).
 pub const INIT_MAY_BIT: u8 = 0b01;
