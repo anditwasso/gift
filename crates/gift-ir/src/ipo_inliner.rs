@@ -1,18 +1,13 @@
 //! Interprocedural Optimization (IPO) over [`UpqModule`]:
 //!
-//! 1. **Deterministic Call-Graph & Tarjan SCC Analysis** ([`CallGraph`],
-//!    [`CallScc`], [`CallGraph::compute_call_sccs`]): builds a deterministic
-//!    module call graph over [`UpqModule::functions`] and partitions it into
-//!    strongly connected components in bottom-up (reverse topological) order to
-//!    detect direct and mutual recursion.
-//! 2. **32 KiB L1i Budget Function Inliner** ([`inline_small_callees`]):
-//!    inlines small, single-block, pure, non-recursive callees into caller
-//!    blocks with exact SSA [`NodeId`] and [`OpCode::Param`] argument remapping
-//!    while enforcing the 32 KiB L1 instruction-cache budget (`HIR-07`).
-//! 3. **Reachability & Dead Function Elimination (DFE)**
-//!    ([`eliminate_dead_functions`]): computes reachability from
-//!    [`UpqModule::entry_fn_id`] and public exported signatures to prune
-//!    unreachable private functions.
+//! 1. **Deterministic Call-Graph & Tarjan SCC Analysis** ([`CallGraph`], [`CallScc`],
+//!    [`CallGraph::compute_call_sccs`]): partitions [`UpqModule::functions`] into bottom-up
+//!    strongly connected components to detect direct and mutual recursion.
+//! 2. **32 KiB L1i Budget Function Inliner** ([`inline_small_callees`]): inlines small,
+//!    single-block, pure, non-recursive callees with exact SSA [`NodeId`] and [`OpCode::Param`]
+//!    remapping within the `HIR-07` 32 KiB L1i budget.
+//! 3. **Reachability & Dead Function Elimination (DFE)** ([`eliminate_dead_functions`]):
+//!    prunes unreachable private functions from [`UpqModule::entry_fn_id`] and exported roots.
 //!
 //! Zero external dependencies; `#![forbid(unsafe_code)]`; strictly deterministic
 //! (`BTreeMap`/`BTreeSet`/`Vec`/`VecDeque` only, zero randomized hash tables).
@@ -36,8 +31,7 @@ pub const BYTES_PER_UPQ_NODE: usize = 12;
 pub struct CallScc {
     /// Sorted `fn_def_id`s belonging to this component.
     pub members: Vec<u64>,
-    /// `true` if `members.len() > 1` (mutual recursion) or the single member
-    /// has a self-edge (direct recursion).
+    /// `true` if `members.len() > 1` (mutual recursion) or the single member has a self-edge.
     pub is_cyclic: bool,
 }
 
@@ -56,15 +50,15 @@ impl CallGraph {
     /// Builds a deterministic [`CallGraph`] from all function arenas in `module`.
     #[must_use]
     pub fn build(module: &UpqModule) -> Self {
-        let mut nodes = BTreeSet::new();
-        let mut edges: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
-        let mut call_site_counts: BTreeMap<(u64, u64), usize> = BTreeMap::new();
-
+        let (mut nodes, mut edges, mut call_site_counts) = (
+            BTreeSet::new(),
+            BTreeMap::<u64, BTreeSet<u64>>::new(),
+            BTreeMap::<(u64, u64), usize>::new(),
+        );
         for func in &module.functions {
             let caller_id = func.fn_def_id;
             nodes.insert(caller_id);
             let callees = edges.entry(caller_id).or_default();
-
             for node in &func.nodes {
                 if matches!(node.opcode(), Some(OpCode::Call | OpCode::TailCall)) {
                     let callee_id = u64::from(node.a);
@@ -73,87 +67,71 @@ impl CallGraph {
                 }
             }
         }
-
-        Self {
-            nodes,
-            edges,
-            call_site_counts,
-        }
+        Self { nodes, edges, call_site_counts }
     }
 
     /// Returns `true` if a direct call edge `caller -> callee` exists.
     #[must_use]
     pub fn has_edge(&self, caller: u64, callee: u64) -> bool {
-        self.edges
-            .get(&caller)
-            .is_some_and(|targets| targets.contains(&callee))
+        self.edges.get(&caller).is_some_and(|targets| targets.contains(&callee))
     }
 
     /// Computes exact strongly connected components using iterative Tarjan's
     /// algorithm in deterministic bottom-up (callees-before-callers) order.
     #[must_use]
     pub fn compute_call_sccs(&self) -> Vec<CallScc> {
-        let mut index_counter: usize = 0;
-        let mut indices: BTreeMap<u64, usize> = BTreeMap::new();
-        let mut lowlink: BTreeMap<u64, usize> = BTreeMap::new();
-        let mut on_stack: BTreeSet<u64> = BTreeSet::new();
-        let mut tarjan_stack: Vec<u64> = Vec::new();
-        let mut sccs: Vec<CallScc> = Vec::new();
+        let (mut next_index, mut sccs) = (0usize, Vec::new());
+        let (mut meta, mut on_stack) = (BTreeMap::<u64, (usize, usize)>::new(), BTreeSet::new());
+        let (mut stack, mut dfs) = (Vec::new(), Vec::<(u64, Vec<u64>, usize)>::new());
+
+        macro_rules! enter {
+            ($v:expr) => {{
+                let (v, idx) = ($v, next_index);
+                next_index += 1;
+                meta.insert(v, (idx, idx));
+                stack.push(v);
+                on_stack.insert(v);
+                dfs.push((v, self.defined_neighbors(v), 0));
+            }};
+        }
 
         for &start in &self.nodes {
-            if indices.contains_key(&start) {
+            if meta.contains_key(&start) {
                 continue;
             }
-
-            indices.insert(start, index_counter);
-            lowlink.insert(start, index_counter);
-            index_counter += 1;
-            tarjan_stack.push(start);
-            on_stack.insert(start);
-
-            let mut dfs_stack: Vec<(u64, Vec<u64>, usize)> =
-                vec![(start, self.defined_neighbors(start), 0)];
-
-            while let Some((v, neighbors, next_idx)) = dfs_stack.last_mut() {
-                if *next_idx < neighbors.len() {
-                    let w = neighbors[*next_idx];
-                    *next_idx += 1;
-
-                    if let std::collections::btree_map::Entry::Vacant(e) = indices.entry(w) {
-                        e.insert(index_counter);
-                        lowlink.insert(w, index_counter);
-                        index_counter += 1;
-                        tarjan_stack.push(w);
-                        on_stack.insert(w);
-
-                        let w_neighbors = self.defined_neighbors(w);
-                        dfs_stack.push((w, w_neighbors, 0));
+            enter!(start);
+            while let Some((v, next_w)) = dfs.last_mut().map(|(v, nbrs, i)| {
+                let w = nbrs.get(*i).copied();
+                if w.is_some() {
+                    *i += 1;
+                }
+                (*v, w)
+            }) {
+                if let Some(w) = next_w {
+                    if !meta.contains_key(&w) {
+                        enter!(w);
                     } else if on_stack.contains(&w)
-                        && let Some(&w_idx) = indices.get(&w)
-                        && let Some(lv) = lowlink.get_mut(v)
-                        && w_idx < *lv
+                        && let Some(&(w_idx, _)) = meta.get(&w)
+                        && let Some((_, lv)) = meta.get_mut(&v)
                     {
-                        *lv = w_idx;
+                        *lv = (*lv).min(w_idx);
                     }
                 } else {
-                    let Some((finished_v, _, _)) = dfs_stack.pop() else {
-                        break;
-                    };
-
-                    if let Some((parent, _, _)) = dfs_stack.last()
-                        && let Some(&lv) = lowlink.get(&finished_v)
-                        && let Some(lp) = lowlink.get_mut(parent)
-                        && lv < *lp
+                    dfs.pop();
+                    if let Some((parent, _, _)) = dfs.last()
+                        && let Some(&(_, lv)) = meta.get(&v)
+                        && let Some((_, lp)) = meta.get_mut(parent)
                     {
-                        *lp = lv;
+                        *lp = (*lp).min(lv);
                     }
-
-                    if lowlink.get(&finished_v) == indices.get(&finished_v) {
+                    if let Some(&(v_idx, v_low)) = meta.get(&v)
+                        && v_idx == v_low
+                    {
                         let mut members = Vec::new();
-                        while let Some(w) = tarjan_stack.pop() {
+                        while let Some(w) = stack.pop() {
                             on_stack.remove(&w);
                             members.push(w);
-                            if w == finished_v {
+                            if w == v {
                                 break;
                             }
                         }
@@ -165,34 +143,28 @@ impl CallGraph {
                 }
             }
         }
-
         sccs
     }
 
     /// Returns the set of all `fn_def_id`s participating in direct or mutual recursion.
     #[must_use]
     pub fn recursive_functions(&self) -> BTreeSet<u64> {
-        let mut recursive = BTreeSet::new();
-        for scc in self.compute_call_sccs() {
-            if scc.is_cyclic {
-                recursive.extend(scc.members);
-            }
-        }
-        recursive
+        self.compute_call_sccs()
+            .into_iter()
+            .filter(|scc| scc.is_cyclic)
+            .flat_map(|scc| scc.members)
+            .collect()
     }
 
     /// Computes all defined `fn_def_id`s reachable from `roots` via deterministic BFS.
     #[must_use]
     pub fn reachable_from(&self, roots: &BTreeSet<u64>) -> BTreeSet<u64> {
-        let mut visited = BTreeSet::new();
-        let mut queue = VecDeque::new();
-
+        let (mut visited, mut queue) = (BTreeSet::new(), VecDeque::new());
         for &root in roots {
             if self.nodes.contains(&root) && visited.insert(root) {
                 queue.push_back(root);
             }
         }
-
         while let Some(cur) = queue.pop_front() {
             if let Some(callees) = self.edges.get(&cur) {
                 for &callee in callees {
@@ -202,21 +174,13 @@ impl CallGraph {
                 }
             }
         }
-
         visited
     }
 
     fn defined_neighbors(&self, fn_def_id: u64) -> Vec<u64> {
-        self.edges
-            .get(&fn_def_id)
-            .map(|targets| {
-                targets
-                    .iter()
-                    .copied()
-                    .filter(|callee| self.nodes.contains(callee))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.edges.get(&fn_def_id).map_or_else(Vec::new, |targets| {
+            targets.iter().copied().filter(|c| self.nodes.contains(c)).collect()
+        })
     }
 }
 
@@ -233,11 +197,7 @@ pub struct IpoConfig {
 
 impl Default for IpoConfig {
     fn default() -> Self {
-        Self {
-            max_callee_nodes: 16,
-            l1i_budget_bytes: L1I_BUDGET_BYTES,
-            eliminate_dead_fns: true,
-        }
+        Self { max_callee_nodes: 16, l1i_budget_bytes: L1I_BUDGET_BYTES, eliminate_dead_fns: true }
     }
 }
 
@@ -274,9 +234,7 @@ pub fn inline_small_callees(module: &mut UpqModule, cfg: IpoConfig) -> IpoStats 
         return stats;
     }
 
-    let call_graph = CallGraph::build(module);
-    let sccs = call_graph.compute_call_sccs();
-
+    let sccs = CallGraph::build(module).compute_call_sccs();
     let mut recursive_fns = BTreeSet::new();
     let mut bottom_up_order = Vec::with_capacity(module.functions.len());
     for scc in &sccs {
@@ -287,244 +245,154 @@ pub fn inline_small_callees(module: &mut UpqModule, cfg: IpoConfig) -> IpoStats 
     }
 
     let mut current_bytes = estimate_module_code_bytes(module);
+    let id_to_pos: BTreeMap<u64, usize> = module
+        .functions
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.fn_def_id, i))
+        .collect();
 
-    // Map `fn_def_id -> index in module.functions` for O(log N) lookup.
-    let mut id_to_pos: BTreeMap<u64, usize> = BTreeMap::new();
-    for (idx, func) in module.functions.iter().enumerate() {
-        id_to_pos.insert(func.fn_def_id, idx);
-    }
-
-    // Process callers in bottom-up SCC order so leaf helpers are inlined first.
     for caller_id in bottom_up_order {
-        let Some(&caller_pos) = id_to_pos.get(&caller_id) else {
-            continue;
-        };
-
-        // Snapshot eligible single-block callees referenced by this caller.
+        let Some(&caller_pos) = id_to_pos.get(&caller_id) else { continue; };
         let mut callee_snapshots: BTreeMap<u64, UpqFunctionArena> = BTreeMap::new();
-        {
-            let caller = &module.functions[caller_pos];
-            for node in &caller.nodes {
-                if node.opcode() == Some(OpCode::Call) {
-                    let callee_id = u64::from(node.a);
-                    if callee_id == caller_id
-                        || recursive_fns.contains(&callee_id)
-                        || callee_snapshots.contains_key(&callee_id)
-                    {
-                        continue;
-                    }
-                    if let Some(&callee_pos) = id_to_pos.get(&callee_id) {
-                        let callee = &module.functions[callee_pos];
-                        if is_inlineable_callee(callee, cfg.max_callee_nodes) {
-                            callee_snapshots.insert(callee_id, callee.clone());
-                        }
+        for node in &module.functions[caller_pos].nodes {
+            if node.opcode() == Some(OpCode::Call) {
+                let callee_id = u64::from(node.a);
+                if callee_id != caller_id
+                    && !recursive_fns.contains(&callee_id)
+                    && !callee_snapshots.contains_key(&callee_id)
+                    && let Some(&callee_pos) = id_to_pos.get(&callee_id)
+                {
+                    let callee = &module.functions[callee_pos];
+                    if is_inlineable_callee(callee, cfg.max_callee_nodes) {
+                        callee_snapshots.insert(callee_id, callee.clone());
                     }
                 }
             }
         }
-
-        let caller_ref = &module.functions[caller_pos];
-        let outcome = inline_into_caller(
-            caller_ref,
+        if let Some(rebuilt) = inline_into_caller(
+            &module.functions[caller_pos],
             &callee_snapshots,
             &recursive_fns,
             cfg.l1i_budget_bytes,
             &mut current_bytes,
             &mut stats,
-        );
-
-        if let Some(rebuilt) = outcome {
+        ) {
             module.functions[caller_pos] = rebuilt;
         }
     }
 
     if cfg.eliminate_dead_fns {
-        let empty_extra = BTreeSet::new();
-        stats.dead_fns_removed = eliminate_dead_functions(module, &empty_extra);
+        stats.dead_fns_removed = eliminate_dead_functions(module, &BTreeSet::new());
     }
-
     stats.final_estimated_bytes = estimate_module_code_bytes(module);
     stats
 }
 
 /// Removes functions unreachable from [`UpqModule::entry_fn_id`], public
-/// exported signatures, and `extra_roots`.
-///
-/// If no roots are present at all, no functions are removed (fail-closed).
+/// exported signatures, and `extra_roots`. Fail-closed if no roots exist.
 pub fn eliminate_dead_functions(module: &mut UpqModule, extra_roots: &BTreeSet<u64>) -> usize {
-    let mut roots: BTreeSet<u64> = extra_roots.clone();
-    if let Some(entry_id) = module.entry_fn_id {
-        roots.insert(entry_id);
-    }
-    for sig in &module.fn_sigs {
-        if is_public_exported_name(&sig.name) {
-            roots.insert(sig.fn_def_id);
-        }
-    }
-
+    let mut roots = extra_roots.clone();
+    roots.extend(module.entry_fn_id);
+    roots.extend(
+        module
+            .fn_sigs
+            .iter()
+            .filter(|s| {
+                s.name.starts_with("pub_")
+                    || s.name.starts_with("export_")
+                    || s.name.starts_with("__gift_")
+            })
+            .map(|s| s.fn_def_id),
+    );
     if roots.is_empty() {
         return 0;
     }
 
-    let cg = CallGraph::build(module);
-    let reachable = cg.reachable_from(&roots);
-
-    let mut removed_ids = BTreeSet::new();
-    for func in &module.functions {
-        if !reachable.contains(&func.fn_def_id) {
-            removed_ids.insert(func.fn_def_id);
-        }
-    }
-
-    if removed_ids.is_empty() {
-        return 0;
-    }
-
-    module
+    let reachable = CallGraph::build(module).reachable_from(&roots);
+    let removed_ids: BTreeSet<u64> = module
         .functions
-        .retain(|f| !removed_ids.contains(&f.fn_def_id));
-    module
-        .fn_sigs
-        .retain(|s| !removed_ids.contains(&s.fn_def_id));
-
+        .iter()
+        .map(|f| f.fn_def_id)
+        .filter(|id| !reachable.contains(id))
+        .collect();
+    if !removed_ids.is_empty() {
+        module.functions.retain(|f| !removed_ids.contains(&f.fn_def_id));
+        module.fn_sigs.retain(|s| !removed_ids.contains(&s.fn_def_id));
+    }
     removed_ids.len()
 }
 
-fn is_public_exported_name(name: &str) -> bool {
-    name.starts_with("pub_") || name.starts_with("export_") || name.starts_with("__gift_")
-}
-
-/// Checks whether `callee` is a single-block, pure, small function safe for inlining.
 fn is_inlineable_callee(callee: &UpqFunctionArena, max_callee_nodes: usize) -> bool {
-    if callee.nodes.is_empty() || callee.nodes.len() > max_callee_nodes {
+    use OpCode as O;
+    if callee.nodes.len() > max_callee_nodes
+        || !callee.validate()
+        || !callee.unwind_edges.is_empty()
+        || callee.block_spans.len() != 1
+    {
         return false;
     }
-    if !callee.validate() || !callee.unwind_edges.is_empty() {
-        return false;
-    }
-    if callee.block_spans.len() != 1 {
-        return false;
-    }
-
     let blk = callee.block_spans[0];
     if blk.node_start != 0 || blk.node_len as usize != callee.nodes.len() {
         return false;
     }
-
-    let last_idx = callee.nodes.len() - 1;
-    let mut saw_return = false;
-
-    for (idx, node) in callee.nodes.iter().enumerate() {
-        let Some(op) = node.opcode() else {
-            return false;
-        };
-        if matches!(
-            op,
-            OpCode::Branch
-                | OpCode::Jump
-                | OpCode::Switch
-                | OpCode::Phi
-                | OpCode::TailCall
-                | OpCode::CallIndirect
-                | OpCode::Trap
-                | OpCode::Unreachable
-                | OpCode::EffPerform
-                | OpCode::EffHandle
-                | OpCode::EffResume
-                | OpCode::EffAbort
-        ) {
-            return false;
-        }
-        if op == OpCode::Return {
-            if idx != last_idx || saw_return {
-                return false;
-            }
-            saw_return = true;
-            continue;
-        }
-        if !op.is_pure() {
-            return false;
-        }
-    }
-
-    saw_return
+    let Some((last, init)) = callee.nodes.split_last() else { return false; };
+    last.opcode() == Some(O::Return)
+        && init.iter().all(|node| {
+            node.opcode().is_some_and(|op| {
+                op != O::Return
+                    && op.is_pure()
+                    && !matches!(
+                        op,
+                        O::Branch | O::Jump | O::Switch | O::Phi | O::TailCall | O::CallIndirect
+                        | O::Trap | O::Unreachable | O::EffPerform | O::EffHandle
+                        | O::EffResume | O::EffAbort
+                    )
+            })
+        })
 }
 
-/// Counts body nodes that will actually be cloned from `callee` (excluding `Param` and `Return`).
-fn count_clonable_body_nodes(callee: &UpqFunctionArena) -> usize {
-    callee
+fn try_charge_l1i_budget(current_bytes: usize, callee: &UpqFunctionArena, budget: usize) -> Option<usize> {
+    let body_nodes = callee
         .nodes
         .iter()
         .filter(|n| !matches!(n.opcode(), Some(OpCode::Param | OpCode::Return)))
-        .count()
+        .count();
+    let projected =
+        current_bytes.saturating_add(body_nodes.saturating_sub(1).saturating_mul(BYTES_PER_UPQ_NODE));
+    (projected <= budget).then(|| {
+        if body_nodes >= 1 { projected } else { current_bytes.saturating_sub(BYTES_PER_UPQ_NODE) }
+    })
 }
 
-/// Extracts caller argument [`NodeId`]s for a `Call` node given the callee's required param count.
 fn extract_call_args(
     caller: &UpqFunctionArena,
     call_node: &UpqNode,
     callee: &UpqFunctionArena,
 ) -> Option<Vec<NodeId>> {
-    let mut max_param_idx: Option<usize> = None;
-    for node in &callee.nodes {
-        if node.opcode() == Some(OpCode::Param) {
-            let idx = node.a as usize;
-            max_param_idx = Some(match max_param_idx {
-                Some(prev) => prev.max(idx),
-                None => idx,
-            });
-        }
-    }
-
-    let needed = match max_param_idx {
-        Some(m) => m.checked_add(1)?,
-        None => 0,
-    };
-
+    let needed = callee
+        .nodes
+        .iter()
+        .filter(|n| n.opcode() == Some(OpCode::Param))
+        .map(|n| n.a as usize)
+        .max()
+        .map_or(Some(0), |m| m.checked_add(1))?;
     if needed == 0 {
         return Some(Vec::new());
     }
-
-    match call_node.meta_decoded().operand_enc() {
-        OperandEnc::ExtSlice => {
-            let slice = caller.ext_slice(call_node.b, call_node.c)?;
-            if slice.len() < needed {
-                return None;
-            }
-            let mut args = Vec::with_capacity(needed);
-            for &raw in &slice[..needed] {
-                if raw == NodeId::NONE.raw() || (raw as usize) >= caller.nodes.len() {
-                    return None;
-                }
-                args.push(NodeId(raw));
-            }
-            Some(args)
-        }
-        OperandEnc::Inline3 => {
-            if needed > 2 {
-                return None;
-            }
-            let mut args = Vec::with_capacity(needed);
-            let raw0 = call_node.b;
-            if raw0 == NodeId::NONE.raw() || (raw0 as usize) >= caller.nodes.len() {
-                return None;
-            }
-            args.push(NodeId(raw0));
-            if needed == 2 {
-                let raw1 = call_node.c;
-                if raw1 == NodeId::NONE.raw() || (raw1 as usize) >= caller.nodes.len() {
-                    return None;
-                }
-                args.push(NodeId(raw1));
-            }
-            Some(args)
-        }
-        OperandEnc::Imm64 | OperandEnc::VecDesc => None,
-    }
+    let inline = [call_node.b, call_node.c];
+    let raw_args: &[u32] = match call_node.meta_decoded().operand_enc() {
+        OperandEnc::ExtSlice => caller.ext_slice(call_node.b, call_node.c)?,
+        OperandEnc::Inline3 => &inline,
+        OperandEnc::Imm64 | OperandEnc::VecDesc => return None,
+    };
+    raw_args
+        .get(..needed)?
+        .iter()
+        .map(|&raw| (raw != NodeId::NONE.raw() && (raw as usize) < caller.nodes.len()).then_some(NodeId(raw)))
+        .collect()
 }
 
-/// Rebuilds `caller` by inlining eligible `Call` sites within `l1i_budget_bytes`.
-/// Returns `Some(new_arena)` if at least one call site was inlined, or `None` if unchanged.
 fn inline_into_caller(
     caller: &UpqFunctionArena,
     callees: &BTreeMap<u64, UpqFunctionArena>,
@@ -537,7 +405,6 @@ fn inline_into_caller(
         return None;
     }
 
-    // Quick scan: count skipped recursive calls and check if any eligible call exists.
     let mut has_candidate = false;
     for node in &caller.nodes {
         if node.opcode() == Some(OpCode::Call) {
@@ -549,110 +416,61 @@ fn inline_into_caller(
             }
         }
     }
-
     if !has_candidate {
         return None;
     }
 
-    let mut new_arena =
-        UpqFunctionArena::new(caller.fn_def_id, caller.spine_epoch.saturating_add(1));
-    let mut old_to_new: Vec<NodeId> = vec![NodeId::NONE; caller.nodes.len()];
-    let mut needs_caller_remap: Vec<bool> = Vec::with_capacity(caller.nodes.len());
-    let mut inlined_old_nodes: BTreeSet<u32> = BTreeSet::new();
-    let mut local_inlined_count: usize = 0;
+    let mut new_arena = UpqFunctionArena::new(caller.fn_def_id, caller.spine_epoch.saturating_add(1));
+    let mut old_to_new = vec![NodeId::NONE; caller.nodes.len()];
+    let mut needs_caller_remap = Vec::with_capacity(caller.nodes.len());
+    let mut inlined_old_nodes = BTreeSet::new();
+    let mut local_inlined_count = 0usize;
 
     for blk in &caller.block_spans {
-        let new_node_start =
-            u32::try_from(new_arena.nodes.len()).expect("inlined arena node_start overflow");
+        let new_node_start = u32::try_from(new_arena.nodes.len()).expect("inlined arena node_start overflow");
         let start = blk.node_start as usize;
         let end = start.saturating_add(blk.node_len as usize);
 
         for old_idx in start..end {
             let old_node = caller.nodes[old_idx];
-            let old_ty = caller.types[old_idx];
-            let old_span = caller.debug_spans[old_idx];
-
             if old_node.opcode() == Some(OpCode::Call)
                 && let Some(callee) = callees.get(&u64::from(old_node.a))
                 && let Some(old_args) = extract_call_args(caller, &old_node, callee)
+                && let Some(resolved_args) = old_args
+                    .into_iter()
+                    .map(|a| { let m = old_to_new[a.index()]; m.is_some().then_some(m) })
+                    .collect::<Option<Vec<_>>>()
             {
-                // Verify all call arguments have already been emitted in dominating blocks.
-                let mut resolved_args = Vec::with_capacity(old_args.len());
-                let mut all_resolved = true;
-                for arg in old_args {
-                    let mapped = old_to_new[arg.index()];
-                    if mapped.is_none() {
-                        all_resolved = false;
-                        break;
-                    }
-                    resolved_args.push(mapped);
-                }
-
-                if all_resolved {
-                    let body_nodes = count_clonable_body_nodes(callee);
-                    let added_nodes = body_nodes.saturating_sub(1);
-                    let added_bytes = added_nodes.saturating_mul(BYTES_PER_UPQ_NODE);
-                    let projected_bytes = current_bytes.saturating_add(added_bytes);
-
-                    if projected_bytes > l1i_budget_bytes {
-                        stats.skipped_budget_calls += 1;
-                    } else if let Some(ret_new_id) = clone_callee_body(
-                        &mut new_arena,
-                        &mut needs_caller_remap,
-                        callee,
-                        &resolved_args,
-                    ) {
-                        old_to_new[old_idx] = ret_new_id;
-                        if let Ok(raw_old) = u32::try_from(old_idx) {
-                            inlined_old_nodes.insert(raw_old);
+                match try_charge_l1i_budget(*current_bytes, callee, l1i_budget_bytes) {
+                    None => stats.skipped_budget_calls += 1,
+                    Some(next_bytes) => {
+                        if let Some(ret_new_id) =
+                            clone_callee_body(&mut new_arena, &mut needs_caller_remap, callee, &resolved_args)
+                        {
+                            old_to_new[old_idx] = ret_new_id;
+                            if let Ok(raw_old) = u32::try_from(old_idx) {
+                                inlined_old_nodes.insert(raw_old);
+                            }
+                            *current_bytes = next_bytes;
+                            local_inlined_count += 1;
+                            stats.inlined_calls += 1;
+                            continue;
                         }
-                        if body_nodes >= 1 {
-                            *current_bytes = projected_bytes;
-                        } else {
-                            *current_bytes = current_bytes.saturating_sub(BYTES_PER_UPQ_NODE);
-                        }
-                        local_inlined_count += 1;
-                        stats.inlined_calls += 1;
-                        continue;
                     }
                 }
             }
-
-            // Emit non-inlined caller node (copying any ExtSlice operands into `new_arena`).
             let copied = copy_node_with_ext(&mut new_arena, caller, old_node);
-            let new_id = new_arena.push_node(copied, old_ty, old_span);
-            old_to_new[old_idx] = new_id;
+            old_to_new[old_idx] = new_arena.push_node(copied, caller.types[old_idx], caller.debug_spans[old_idx]);
             needs_caller_remap.push(true);
         }
 
         let new_node_len = u32::try_from(new_arena.nodes.len() - new_node_start as usize)
             .expect("inlined arena block node_len overflow");
-
-        let (pred_start, pred_len) = if blk.pred_len > 0
-            && let Some(preds) = caller.ext_slice(blk.pred_start, blk.pred_len)
-        {
-            new_arena.push_ext_operands(preds)
-        } else {
-            (0, 0)
-        };
-
-        let (succ_start, succ_len) = if blk.succ_len > 0
-            && let Some(succs) = caller.ext_slice(blk.succ_start, blk.succ_len)
-        {
-            new_arena.push_ext_operands(succs)
-        } else {
-            (0, 0)
-        };
-
+        let (pred_start, pred_len) = copy_ext_slice(&mut new_arena, caller, blk.pred_start, blk.pred_len);
+        let (succ_start, succ_len) = copy_ext_slice(&mut new_arena, caller, blk.succ_start, blk.succ_len);
         new_arena.push_block(BlockSpan {
-            node_start: new_node_start,
-            node_len: new_node_len,
-            pred_start,
-            pred_len,
-            succ_start,
-            succ_len,
-            idom: blk.idom,
-            loop_depth_and_flags: blk.loop_depth_and_flags,
+            node_start: new_node_start, node_len: new_node_len,
+            pred_start, pred_len, succ_start, succ_len, ..*blk
         });
     }
 
@@ -660,243 +478,133 @@ fn inline_into_caller(
         return None;
     }
 
-    // Post-pass: remap all caller-originated node operands using `old_to_new`.
-    remap_arena_operands(&mut new_arena, &old_to_new, &needs_caller_remap);
-
-    // Remap sparse side tables from `caller`.
+    for (idx, &should_remap) in needs_caller_remap.iter().enumerate() {
+        if should_remap {
+            let mut node = new_arena.nodes[idx];
+            remap_single_node_operands(&mut node, &mut new_arena.ext_operands, &old_to_new);
+            new_arena.nodes[idx] = node;
+        }
+    }
     remap_sparse_tables(&mut new_arena, caller, &old_to_new, &inlined_old_nodes);
-
     Some(new_arena)
 }
 
-/// Clones a single-block `callee` into `dst`, remapping `Param`s to `arg_new_ids`
-/// and returning the new [`NodeId`] of the callee's `Return` value.
 fn clone_callee_body(
     dst: &mut UpqFunctionArena,
     needs_caller_remap: &mut Vec<bool>,
     callee: &UpqFunctionArena,
     arg_new_ids: &[NodeId],
 ) -> Option<NodeId> {
-    let mut callee_map: Vec<NodeId> = vec![NodeId::NONE; callee.nodes.len()];
+    let mut callee_map = vec![NodeId::NONE; callee.nodes.len()];
     let mut ret_val_new = NodeId::NONE;
-
     for (ci, &cnode) in callee.nodes.iter().enumerate() {
-        let op = cnode.opcode()?;
-        match op {
-            OpCode::Param => {
-                let arg = *arg_new_ids.get(cnode.a as usize)?;
-                callee_map[ci] = arg;
-            }
+        match cnode.opcode()? {
+            OpCode::Param => callee_map[ci] = *arg_new_ids.get(cnode.a as usize)?,
             OpCode::Return => {
-                let raw_ret = cnode.a;
-                if raw_ret == NodeId::NONE.raw() {
-                    ret_val_new = NodeId::NONE;
+                ret_val_new = if cnode.a == NodeId::NONE.raw() {
+                    NodeId::NONE
                 } else {
-                    let mapped = *callee_map.get(raw_ret as usize)?;
-                    ret_val_new = mapped;
-                }
+                    *callee_map.get(cnode.a as usize)?
+                };
             }
             _ => {
                 let mut cloned = copy_node_with_ext(dst, callee, cnode);
                 remap_single_node_operands(&mut cloned, &mut dst.ext_operands, &callee_map);
-                let new_id = dst.push_node(cloned, callee.types[ci], callee.debug_spans[ci]);
-                callee_map[ci] = new_id;
+                callee_map[ci] = dst.push_node(cloned, callee.types[ci], callee.debug_spans[ci]);
                 needs_caller_remap.push(false);
             }
         }
     }
-
     Some(ret_val_new)
 }
 
-/// Copies `node` from `src` and duplicates any `OperandEnc::ExtSlice` payload into `dst.ext_operands`.
-fn copy_node_with_ext(
-    dst: &mut UpqFunctionArena,
-    src: &UpqFunctionArena,
-    mut node: UpqNode,
-) -> UpqNode {
+fn copy_ext_slice(dst: &mut UpqFunctionArena, src: &UpqFunctionArena, off: u32, len: u32) -> (u32, u32) {
+    if len > 0 && let Some(slice) = src.ext_slice(off, len) {
+        dst.push_ext_operands(slice)
+    } else {
+        (0, 0)
+    }
+}
+
+fn copy_node_with_ext(dst: &mut UpqFunctionArena, src: &UpqFunctionArena, mut node: UpqNode) -> UpqNode {
+    use OpCode as O;
     if node.meta_decoded().operand_enc() != OperandEnc::ExtSlice {
         return node;
     }
-    let Some(op) = node.opcode() else {
-        return node;
+    let Some(op) = node.opcode() else { return node; };
+    let (off, len) = match op {
+        O::Call | O::TailCall | O::CallIndirect | O::EffPerform | O::EffHandle => (&mut node.b, &mut node.c),
+        O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew | O::EnumNew => (&mut node.a, &mut node.b),
+        _ => return node,
     };
-    match op {
-        OpCode::Call
-        | OpCode::TailCall
-        | OpCode::CallIndirect
-        | OpCode::EffPerform
-        | OpCode::EffHandle => {
-            if node.c > 0
-                && let Some(slice) = src.ext_slice(node.b, node.c)
-            {
-                let (off, len) = dst.push_ext_operands(slice);
-                node.b = off;
-                node.c = len;
-            }
-        }
-        OpCode::Phi
-        | OpCode::TupleNew
-        | OpCode::StructNew
-        | OpCode::ArrayNew
-        | OpCode::ClosureNew
-        | OpCode::EnumNew => {
-            if node.b > 0
-                && let Some(slice) = src.ext_slice(node.a, node.b)
-            {
-                let (off, len) = dst.push_ext_operands(slice);
-                node.a = off;
-                node.b = len;
-            }
-        }
-        _ => {}
+    if *len > 0 && let Some(slice) = src.ext_slice(*off, *len) {
+        (*off, *len) = dst.push_ext_operands(slice);
     }
     node
 }
 
 fn remap_raw(raw: u32, map: &[NodeId]) -> u32 {
-    if raw == NodeId::NONE.raw() {
-        return raw;
-    }
-    match map.get(raw as usize).copied() {
-        Some(mapped) if mapped.is_some() => mapped.raw(),
-        _ => raw,
+    if raw == NodeId::NONE.raw() { return raw; }
+    map.get(raw as usize).copied().and_then(|m| m.is_some().then_some(m.raw())).unwrap_or(raw)
+}
+
+fn remap_ext_slice(ext: &mut [u32], offset: u32, len: u32, map: &[NodeId], phi_pairs: bool) {
+    let start = offset as usize;
+    if let Some(end) = start.checked_add(len as usize)
+        && let Some(slice) = ext.get_mut(start..end)
+    {
+        if phi_pairs {
+            for pair in slice.as_chunks_mut::<2>().0 { pair[1] = remap_raw(pair[1], map); }
+        } else {
+            for slot in slice { *slot = remap_raw(*slot, map); }
+        }
     }
 }
 
-/// Remaps all SSA node operands of a single `UpqNode` (and its `ExtSlice` in `ext_operands`).
 fn remap_single_node_operands(node: &mut UpqNode, ext_operands: &mut [u32], map: &[NodeId]) {
-    let Some(op) = node.opcode() else {
-        return;
-    };
-    let enc = node.meta_decoded().operand_enc();
-
+    use OpCode as O;
+    let Some(op) = node.opcode() else { return; };
+    let is_ext = node.meta_decoded().operand_enc() == OperandEnc::ExtSlice;
     match op {
-        OpCode::Nop
-        | OpCode::Param
-        | OpCode::Jump
-        | OpCode::Trap
-        | OpCode::Unreachable
-        | OpCode::ConstInt
-        | OpCode::ConstFloat
-        | OpCode::ConstBool
-        | OpCode::ConstSym
-        | OpCode::ConstUnit
-        | OpCode::ZeroInit
-        | OpCode::StackSlot
-        | OpCode::Fence
-        | OpCode::EvidenceGet
-        | OpCode::EvidencePop
-        | OpCode::EpochBarrier
-        | OpCode::CostTick
-        | OpCode::PotentialShift => {}
+        O::Nop | O::Param | O::Jump | O::Trap | O::Unreachable | O::ConstInt | O::ConstFloat
+        | O::ConstBool | O::ConstSym | O::ConstUnit | O::ZeroInit | O::StackSlot | O::Fence
+        | O::EvidenceGet | O::EvidencePop | O::EpochBarrier | O::CostTick | O::PotentialShift => {}
 
-        OpCode::Branch
-        | OpCode::Switch
-        | OpCode::Return
-        | OpCode::SExt
-        | OpCode::ZExt
-        | OpCode::Trunc
-        | OpCode::BitCast
-        | OpCode::IntToFloat
-        | OpCode::FloatToInt
-        | OpCode::INeg
-        | OpCode::FNeg
-        | OpCode::BitNot
-        | OpCode::Load
-        | OpCode::FieldAddr
-        | OpCode::BorrowShared
-        | OpCode::BorrowMut
-        | OpCode::EndLoan
-        | OpCode::Alloc
-        | OpCode::Dup
-        | OpCode::Drop
-        | OpCode::DropReuse
-        | OpCode::CowCheck
-        | OpCode::TupleProj
-        | OpCode::StructProj
-        | OpCode::EnumTag
-        | OpCode::EnumPayload
-        | OpCode::SliceLen
-        | OpCode::EffResume
-        | OpCode::EffAbort
-        | OpCode::ClosureEnv
-        | OpCode::Assert
-        | OpCode::Assume
-        | OpCode::ProofWitness
-        | OpCode::GhostEval
-        | OpCode::CtDeclassify
-        | OpCode::ZoneBridge
-        | OpCode::VecSplat
-        | OpCode::VecLoad
-        | OpCode::VecReduce => {
-            node.a = remap_raw(node.a, map);
-        }
+        O::Branch | O::Switch | O::Return | O::SExt | O::ZExt | O::Trunc | O::BitCast
+        | O::IntToFloat | O::FloatToInt | O::INeg | O::FNeg | O::BitNot | O::Load
+        | O::FieldAddr | O::BorrowShared | O::BorrowMut | O::EndLoan | O::Alloc | O::Dup
+        | O::Drop | O::DropReuse | O::CowCheck | O::TupleProj | O::StructProj | O::EnumTag
+        | O::EnumPayload | O::SliceLen | O::EffResume | O::EffAbort | O::ClosureEnv | O::Assert
+        | O::Assume | O::ProofWitness | O::GhostEval | O::CtDeclassify | O::ZoneBridge
+        | O::VecSplat | O::VecLoad | O::VecReduce => node.a = remap_raw(node.a, map),
 
-        OpCode::IAdd
-        | OpCode::ISub
-        | OpCode::IMul
-        | OpCode::IDivS
-        | OpCode::IDivU
-        | OpCode::IRemS
-        | OpCode::IRemU
-        | OpCode::FAdd
-        | OpCode::FSub
-        | OpCode::FMul
-        | OpCode::FDiv
-        | OpCode::FRem
-        | OpCode::BitAnd
-        | OpCode::BitOr
-        | OpCode::BitXor
-        | OpCode::Shl
-        | OpCode::ShrU
-        | OpCode::ShrS
-        | OpCode::ICmp
-        | OpCode::FCmp
-        | OpCode::Store
-        | OpCode::IndexAddr
-        | OpCode::SliceNew
-        | OpCode::SliceGet
-        | OpCode::EvidencePush
-        | OpCode::VecStore
-        | OpCode::VecBinOp
-        | OpCode::VecShuffle => {
+        O::IAdd | O::ISub | O::IMul | O::IDivS | O::IDivU | O::IRemS | O::IRemU | O::FAdd
+        | O::FSub | O::FMul | O::FDiv | O::FRem | O::BitAnd | O::BitOr | O::BitXor | O::Shl
+        | O::ShrU | O::ShrS | O::ICmp | O::FCmp | O::Store | O::IndexAddr | O::SliceNew
+        | O::SliceGet | O::EvidencePush | O::VecStore | O::VecBinOp | O::VecShuffle => {
             node.a = remap_raw(node.a, map);
             node.b = remap_raw(node.b, map);
         }
 
-        OpCode::Select
-        | OpCode::CtSelect
-        | OpCode::MemCopy
-        | OpCode::ReuseConstruct
-        | OpCode::SliceSet => {
+        O::Select | O::CtSelect | O::MemCopy | O::ReuseConstruct | O::SliceSet => {
             node.a = remap_raw(node.a, map);
             node.b = remap_raw(node.b, map);
             node.c = remap_raw(node.c, map);
         }
 
-        OpCode::Call | OpCode::TailCall | OpCode::EffPerform | OpCode::EffHandle => {
-            if enc == OperandEnc::ExtSlice {
-                remap_ext_all(ext_operands, node.b, node.c, map);
+        O::Call | O::TailCall | O::EffPerform | O::EffHandle | O::CallIndirect => {
+            if op == O::CallIndirect { node.a = remap_raw(node.a, map); }
+            if is_ext {
+                remap_ext_slice(ext_operands, node.b, node.c, map, false);
             } else {
                 node.b = remap_raw(node.b, map);
                 node.c = remap_raw(node.c, map);
             }
         }
 
-        OpCode::CallIndirect => {
-            node.a = remap_raw(node.a, map);
-            if enc == OperandEnc::ExtSlice {
-                remap_ext_all(ext_operands, node.b, node.c, map);
-            } else {
-                node.b = remap_raw(node.b, map);
-                node.c = remap_raw(node.c, map);
-            }
-        }
-
-        OpCode::Phi => {
-            if enc == OperandEnc::ExtSlice {
-                remap_ext_phi_pairs(ext_operands, node.a, node.b, map);
+        O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew => {
+            if is_ext {
+                remap_ext_slice(ext_operands, node.a, node.b, map, op == O::Phi);
             } else {
                 node.a = remap_raw(node.a, map);
                 node.b = remap_raw(node.b, map);
@@ -904,60 +612,10 @@ fn remap_single_node_operands(node: &mut UpqNode, ext_operands: &mut [u32], map:
             }
         }
 
-        OpCode::TupleNew | OpCode::StructNew | OpCode::ArrayNew | OpCode::ClosureNew => {
-            if enc == OperandEnc::ExtSlice {
-                remap_ext_all(ext_operands, node.a, node.b, map);
-            } else {
-                node.a = remap_raw(node.a, map);
-                node.b = remap_raw(node.b, map);
-                node.c = remap_raw(node.c, map);
-            }
+        O::EnumNew => {
+            if is_ext { remap_ext_slice(ext_operands, node.a, node.b, map, false); }
+            else { node.b = remap_raw(node.b, map); }
         }
-
-        OpCode::EnumNew => {
-            if enc == OperandEnc::ExtSlice {
-                remap_ext_all(ext_operands, node.a, node.b, map);
-            } else {
-                node.b = remap_raw(node.b, map);
-            }
-        }
-    }
-}
-
-fn remap_ext_all(ext_operands: &mut [u32], offset: u32, len: u32, map: &[NodeId]) {
-    let start = offset as usize;
-    if let Some(end) = start.checked_add(len as usize)
-        && let Some(slice) = ext_operands.get_mut(start..end)
-    {
-        for slot in slice {
-            *slot = remap_raw(*slot, map);
-        }
-    }
-}
-
-fn remap_ext_phi_pairs(ext_operands: &mut [u32], offset: u32, len: u32, map: &[NodeId]) {
-    let start = offset as usize;
-    if let Some(end) = start.checked_add(len as usize)
-        && let Some(slice) = ext_operands.get_mut(start..end)
-    {
-        for pair in slice.as_chunks_mut::<2>().0 {
-            pair[1] = remap_raw(pair[1], map);
-        }
-    }
-}
-
-fn remap_arena_operands(
-    arena: &mut UpqFunctionArena,
-    old_to_new: &[NodeId],
-    needs_caller_remap: &[bool],
-) {
-    for (idx, &should_remap) in needs_caller_remap.iter().enumerate() {
-        if !should_remap {
-            continue;
-        }
-        let mut node = arena.nodes[idx];
-        remap_single_node_operands(&mut node, &mut arena.ext_operands, old_to_new);
-        arena.nodes[idx] = node;
     }
 }
 
@@ -967,58 +625,33 @@ fn remap_sparse_tables(
     old_to_new: &[NodeId],
     inlined_old_nodes: &BTreeSet<u32>,
 ) {
-    for &w in &src.quant_weights {
-        if !inlined_old_nodes.contains(&w.node.raw())
-            && let Some(&mapped) = old_to_new.get(w.node.index())
-            && mapped.is_some()
-        {
-            dst.quant_weights.push(QuantWeight { node: mapped, ..w });
-        }
+    let map_live = |id: NodeId| {
+        (!inlined_old_nodes.contains(&id.raw()))
+            .then(|| old_to_new.get(id.index()).copied())
+            .flatten()
+            .and_then(|m| m.is_some().then_some(m))
+    };
+    macro_rules! remap_table {
+        ($field:ident, $ty:ident) => {
+            dst.$field.extend(
+                src.$field.iter().filter_map(|&item| map_live(item.node).map(|node| $ty { node, ..item })),
+            );
+        };
     }
-    for &rc in &src.res_cons {
-        if !inlined_old_nodes.contains(&rc.node.raw())
-            && let Some(&mapped) = old_to_new.get(rc.node.index())
-            && mapped.is_some()
-        {
-            dst.res_cons.push(ResCons { node: mapped, ..rc });
-        }
-    }
-    for &obl in &src.proof_obls {
-        if !inlined_old_nodes.contains(&obl.node.raw())
-            && let Some(&mapped) = old_to_new.get(obl.node.index())
-            && mapped.is_some()
-        {
-            dst.proof_obls.push(ProofObl { node: mapped, ..obl });
-        }
-    }
-    for &edge in &src.unwind_edges {
-        if !inlined_old_nodes.contains(&edge.node.raw())
-            && let Some(&mapped) = old_to_new.get(edge.node.index())
-            && mapped.is_some()
-        {
-            let mapped_handler = if edge.handler_node.is_none() {
+    remap_table!(quant_weights, QuantWeight);
+    remap_table!(res_cons, ResCons);
+    remap_table!(proof_obls, ProofObl);
+    remap_table!(cov_hooks, CovHook);
+    dst.unwind_edges.extend(src.unwind_edges.iter().filter_map(|&edge| {
+        map_live(edge.node).map(|node| {
+            let handler_node = if edge.handler_node.is_none() {
                 NodeId::NONE
             } else {
-                old_to_new
-                    .get(edge.handler_node.index())
-                    .copied()
-                    .unwrap_or(NodeId::NONE)
+                old_to_new.get(edge.handler_node.index()).copied().unwrap_or(NodeId::NONE)
             };
-            dst.unwind_edges.push(UnwindEdge {
-                node: mapped,
-                handler_node: mapped_handler,
-                ..edge
-            });
-        }
-    }
-    for &hook in &src.cov_hooks {
-        if !inlined_old_nodes.contains(&hook.node.raw())
-            && let Some(&mapped) = old_to_new.get(hook.node.index())
-            && mapped.is_some()
-        {
-            dst.cov_hooks.push(CovHook { node: mapped, ..hook });
-        }
-    }
+            UnwindEdge { node, handler_node, ..edge }
+        })
+    }));
 }
 
 #[cfg(test)]
@@ -1026,358 +659,170 @@ mod tests {
     use super::*;
     use crate::module::{CfgBuilder, IrFnSig, TY_I64, TY_UNIT};
     use crate::span::DebugSpan;
-    use crate::upq::{MultGrade, NodeFlags, NodeMeta, TypeId, UnwindTier, ZoneTag};
+    use crate::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
 
-    fn make_sig(fn_def_id: u64, name: &str, param_count: u32, ret_type: TypeId) -> IrFnSig {
-        IrFnSig {
-            fn_def_id,
-            name: String::from(name),
-            param_count,
-            param_types: vec![TY_I64; param_count as usize],
-            ret_type,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: false,
-            declared_effects: Vec::new(),
-            unwind_tier: UnwindTier::NoUnwind,
-        }
+    fn meta(grade: MultGrade, enc: OperandEnc) -> NodeMeta {
+        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, grade, enc)
     }
-
     fn const_i64(val: i64) -> UpqNode {
         UpqNode::with_imm64(
-            OpCode::ConstInt,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            val as u64,
-            0,
+            OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted,
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE), val as u64, 0,
         )
     }
-
-    fn param_node(idx: u32) -> UpqNode {
+    fn pure_node(op: OpCode, a: u32, b: u32) -> UpqNode {
         UpqNode::new(
-            OpCode::Param,
-            NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                OperandEnc::Inline3,
-            ),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            idx,
-            0,
-            0,
+            op, meta(MultGrade::Unrestricted, OperandEnc::Inline3),
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE), a, b, 0,
         )
     }
-
-    fn pure_binop(op: OpCode, a: NodeId, b: NodeId) -> UpqNode {
-        UpqNode::new(
-            op,
-            NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                OperandEnc::Inline3,
-            ),
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            a.raw(),
-            b.raw(),
-            0,
-        )
+    fn call_node(enc: OperandEnc, callee_id: u32, b: u32, c: u32) -> UpqNode {
+        UpqNode::new(OpCode::Call, meta(MultGrade::Unrestricted, enc), NodeFlags::EMPTY, callee_id, b, c)
     }
-
     fn call_inline(callee_id: u32, arg0: NodeId, arg1: NodeId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Call,
-            NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                OperandEnc::Inline3,
-            ),
-            NodeFlags::EMPTY,
-            callee_id,
-            arg0.raw(),
-            arg1.raw(),
-        )
+        call_node(OperandEnc::Inline3, callee_id, arg0.raw(), arg1.raw())
     }
-
-    fn call_ext(callee_id: u32, offset: u32, len: u32) -> UpqNode {
-        UpqNode::new(
-            OpCode::Call,
-            NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                OperandEnc::ExtSlice,
-            ),
-            NodeFlags::EMPTY,
-            callee_id,
-            offset,
-            len,
-        )
+    fn emit(b: &mut CfgBuilder, node: UpqNode) -> NodeId { b.emit(node, TY_I64, DebugSpan::DUMMY) }
+    fn new_module(name: &str) -> UpqModule {
+        let mut m = UpqModule::new(name);
+        m.intern_default_types();
+        m.entry_fn_id = Some(1);
+        m
     }
-
-    fn ret_node(val: NodeId) -> UpqNode {
-        UpqNode::new(
-            OpCode::Return,
-            NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Zero,
-                OperandEnc::Inline3,
-            ),
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-            val.raw(),
-            0,
-            0,
-        )
-    }
-
-    fn build_add_pair(fn_def_id: u64) -> UpqFunctionArena {
+    fn add_fn(
+        module: &mut UpqModule,
+        fn_def_id: u64,
+        name: &str,
+        param_count: u32,
+        build: impl FnOnce(&mut CfgBuilder) -> NodeId,
+    ) {
         let mut b = CfgBuilder::new();
         let entry = b.new_block();
         b.switch_to_block(entry);
-        let p0 = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-        let p1 = b.emit(param_node(1), TY_I64, DebugSpan::DUMMY);
-        let sum = b.emit(pure_binop(OpCode::IAdd, p0, p1), TY_I64, DebugSpan::DUMMY);
-        let _ret = b.emit(ret_node(sum), TY_UNIT, DebugSpan::DUMMY);
-        b.finish(fn_def_id, 0)
+        let ret_val = build(&mut b);
+        let ret = UpqNode::new(
+            OpCode::Return, meta(MultGrade::Zero, OperandEnc::Inline3),
+            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+            ret_val.raw(), 0, 0,
+        );
+        let _ = b.emit(ret, TY_UNIT, DebugSpan::DUMMY);
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id, name: String::from(name), param_count,
+            param_types: vec![TY_I64; param_count as usize], ret_type: TY_I64,
+            zone: ZoneTag::ZoneA, forbid_cow_clone: false, declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.functions.push(b.finish(fn_def_id, 0));
     }
-
+    fn add_pair_fn(module: &mut UpqModule, id: u64, name: &str) {
+        add_fn(module, id, name, 2, |b| {
+            let (p0, p1) = (emit(b, pure_node(OpCode::Param, 0, 0)), emit(b, pure_node(OpCode::Param, 1, 0)));
+            emit(b, pure_node(OpCode::IAdd, p0.raw(), p1.raw()))
+        });
+    }
+    fn add_chain_fn(module: &mut UpqModule, id: u64, name: &str, ops: usize) {
+        add_fn(module, id, name, 1, |b| {
+            let mut acc = emit(b, pure_node(OpCode::Param, 0, 0));
+            for _ in 0..ops { acc = emit(b, pure_node(OpCode::IAdd, acc.raw(), acc.raw())); }
+            acc
+        });
+    }
     fn count_calls(arena: &UpqFunctionArena) -> usize {
-        arena
-            .nodes
-            .iter()
-            .filter(|n| n.opcode() == Some(OpCode::Call))
-            .count()
+        arena.nodes.iter().filter(|n| n.opcode() == Some(OpCode::Call)).count()
     }
 
     #[test]
     fn inlines_small_add_pair_and_drops_call_count() {
-        let mut module = UpqModule::new("ipo_add_pair");
-        module.intern_default_types();
-        module.entry_fn_id = Some(1);
-
-        // Callee: add_pair(a, b) = a + b
-        module.fn_sigs.push(make_sig(2, "add_pair", 2, TY_I64));
-        module.functions.push(build_add_pair(2));
-
-        // Callee: sum_triple(a, b, c) = (a + b) + c (tests ExtSlice argument remapping)
-        let sum_triple = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let p0 = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            let p1 = b.emit(param_node(1), TY_I64, DebugSpan::DUMMY);
-            let p2 = b.emit(param_node(2), TY_I64, DebugSpan::DUMMY);
-            let s01 = b.emit(pure_binop(OpCode::IAdd, p0, p1), TY_I64, DebugSpan::DUMMY);
-            let s012 = b.emit(pure_binop(OpCode::IAdd, s01, p2), TY_I64, DebugSpan::DUMMY);
-            let _ret = b.emit(ret_node(s012), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(3, 0)
-        };
-        module.fn_sigs.push(make_sig(3, "sum_triple", 3, TY_I64));
-        module.functions.push(sum_triple);
-
-        // Caller: main() -> add_pair(10, 32) + sum_triple(1, 2, 3)
-        let caller = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let c10 = b.emit(const_i64(10), TY_I64, DebugSpan::DUMMY);
-            let c32 = b.emit(const_i64(32), TY_I64, DebugSpan::DUMMY);
-            let call_pair = b.emit(call_inline(2, c10, c32), TY_I64, DebugSpan::DUMMY);
-
-            let c1 = b.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-            let c2 = b.emit(const_i64(2), TY_I64, DebugSpan::DUMMY);
-            let c3 = b.emit(const_i64(3), TY_I64, DebugSpan::DUMMY);
-            let (off, len) = b.push_ext_operands(&[c1.raw(), c2.raw(), c3.raw()]);
-            let call_triple = b.emit(call_ext(3, off, len), TY_I64, DebugSpan::DUMMY);
-
-            let total = b.emit(
-                pure_binop(OpCode::IAdd, call_pair, call_triple),
-                TY_I64,
-                DebugSpan::DUMMY,
+        let mut module = new_module("ipo_add_pair");
+        add_pair_fn(&mut module, 2, "add_pair");
+        add_fn(&mut module, 3, "sum_triple", 3, |b| {
+            let (p0, p1, p2) = (
+                emit(b, pure_node(OpCode::Param, 0, 0)),
+                emit(b, pure_node(OpCode::Param, 1, 0)),
+                emit(b, pure_node(OpCode::Param, 2, 0)),
             );
-            let _ret = b.emit(ret_node(total), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(1, 0)
-        };
-        module.fn_sigs.push(make_sig(1, "main", 0, TY_I64));
-        module.functions.push(caller);
+            let s01 = emit(b, pure_node(OpCode::IAdd, p0.raw(), p1.raw()));
+            emit(b, pure_node(OpCode::IAdd, s01.raw(), p2.raw()))
+        });
+        add_fn(&mut module, 1, "main", 0, |b| {
+            let (c10, c32) = (emit(b, const_i64(10)), emit(b, const_i64(32)));
+            let call_pair = emit(b, call_inline(2, c10, c32));
+            let (c1, c2, c3) = (emit(b, const_i64(1)), emit(b, const_i64(2)), emit(b, const_i64(3)));
+            let (off, len) = b.push_ext_operands(&[c1.raw(), c2.raw(), c3.raw()]);
+            let call_triple = emit(b, call_node(OperandEnc::ExtSlice, 3, off, len));
+            emit(b, pure_node(OpCode::IAdd, call_pair.raw(), call_triple.raw()))
+        });
 
         assert_eq!(count_calls(module.find_fn_by_id(1).expect("main")), 2);
-
         let stats = inline_small_callees(
             &mut module,
-            IpoConfig {
-                max_callee_nodes: 16,
-                l1i_budget_bytes: L1I_BUDGET_BYTES,
-                eliminate_dead_fns: false,
-            },
+            IpoConfig { max_callee_nodes: 16, l1i_budget_bytes: L1I_BUDGET_BYTES, eliminate_dead_fns: false },
         );
-
-        assert_eq!(stats.inlined_calls, 2);
-        assert_eq!(stats.skipped_recursive_calls, 0);
-        assert_eq!(stats.skipped_budget_calls, 0);
+        assert_eq!((stats.inlined_calls, stats.skipped_recursive_calls, stats.skipped_budget_calls), (2, 0, 0));
 
         let main_fn = module.find_fn_by_id(1).expect("main preserved");
         assert!(main_fn.validate());
         assert_eq!(count_calls(main_fn), 0);
-
-        // Verify the final Return points to the outer IAdd, whose operands are the two inlined results.
         let ret = main_fn.nodes.last().expect("return node");
         assert_eq!(ret.opcode(), Some(OpCode::Return));
         let total_node = main_fn.nodes[ret.a as usize];
         assert_eq!(total_node.opcode(), Some(OpCode::IAdd));
-
-        let lhs_inlined = main_fn.nodes[total_node.a as usize];
-        let rhs_inlined = main_fn.nodes[total_node.b as usize];
-        assert_eq!(lhs_inlined.opcode(), Some(OpCode::IAdd));
-        assert_eq!(rhs_inlined.opcode(), Some(OpCode::IAdd));
-        // `add_pair(10, 32)` remapped directly to `c10` (0) and `c32` (1).
-        assert_eq!(lhs_inlined.a, 0);
-        assert_eq!(lhs_inlined.b, 1);
+        let (lhs, rhs) = (main_fn.nodes[total_node.a as usize], main_fn.nodes[total_node.b as usize]);
+        assert_eq!((lhs.opcode(), rhs.opcode()), (Some(OpCode::IAdd), Some(OpCode::IAdd)));
+        assert_eq!((lhs.a, lhs.b), (0, 1));
     }
 
     #[test]
     fn recursive_fib_and_mutual_recursion_detected_in_cyclic_scc_and_not_inlined() {
-        let mut module = UpqModule::new("ipo_recursive");
-        module.intern_default_types();
-        module.entry_fn_id = Some(1);
+        let mut module = new_module("ipo_recursive");
+        add_fn(&mut module, 10, "fib", 1, |b| {
+            let (n, c1) = (emit(b, pure_node(OpCode::Param, 0, 0)), emit(b, const_i64(1)));
+            let n_minus_1 = emit(b, pure_node(OpCode::ISub, n.raw(), c1.raw()));
+            emit(b, call_inline(10, n_minus_1, NodeId::NONE))
+        });
+        add_fn(&mut module, 20, "is_even", 1, |b| {
+            let n = emit(b, pure_node(OpCode::Param, 0, 0));
+            emit(b, call_inline(21, n, NodeId::NONE))
+        });
+        add_fn(&mut module, 21, "is_odd", 1, |b| {
+            let n = emit(b, pure_node(OpCode::Param, 0, 0));
+            emit(b, call_inline(20, n, NodeId::NONE))
+        });
+        add_fn(&mut module, 1, "main", 0, |b| {
+            let (c5, c4) = (emit(b, const_i64(5)), emit(b, const_i64(4)));
+            let r1 = emit(b, call_inline(10, c5, NodeId::NONE));
+            let r2 = emit(b, call_inline(20, c4, NodeId::NONE));
+            emit(b, pure_node(OpCode::IAdd, r1.raw(), r2.raw()))
+        });
 
-        // Direct self-recursive `fib(n)` (fn_def_id = 10)
-        let fib = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let n = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            let c1 = b.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-            let n_minus_1 = b.emit(pure_binop(OpCode::ISub, n, c1), TY_I64, DebugSpan::DUMMY);
-            let rec = b.emit(
-                call_inline(10, n_minus_1, NodeId::NONE),
-                TY_I64,
-                DebugSpan::DUMMY,
-            );
-            let _ret = b.emit(ret_node(rec), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(10, 0)
-        };
-        module.fn_sigs.push(make_sig(10, "fib", 1, TY_I64));
-        module.functions.push(fib);
-
-        // Mutually recursive pair: `is_even` (20) <-> `is_odd` (21)
-        let is_even = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let n = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            let res = b.emit(call_inline(21, n, NodeId::NONE), TY_I64, DebugSpan::DUMMY);
-            let _ret = b.emit(ret_node(res), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(20, 0)
-        };
-        let is_odd = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let n = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            let res = b.emit(call_inline(20, n, NodeId::NONE), TY_I64, DebugSpan::DUMMY);
-            let _ret = b.emit(ret_node(res), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(21, 0)
-        };
-        module.fn_sigs.push(make_sig(20, "is_even", 1, TY_I64));
-        module.functions.push(is_even);
-        module.fn_sigs.push(make_sig(21, "is_odd", 1, TY_I64));
-        module.functions.push(is_odd);
-
-        // Caller `main` (1) calls `fib(5)` and `is_even(4)`
-        let main_fn = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let c5 = b.emit(const_i64(5), TY_I64, DebugSpan::DUMMY);
-            let r1 = b.emit(call_inline(10, c5, NodeId::NONE), TY_I64, DebugSpan::DUMMY);
-            let c4 = b.emit(const_i64(4), TY_I64, DebugSpan::DUMMY);
-            let r2 = b.emit(call_inline(20, c4, NodeId::NONE), TY_I64, DebugSpan::DUMMY);
-            let sum = b.emit(pure_binop(OpCode::IAdd, r1, r2), TY_I64, DebugSpan::DUMMY);
-            let _ret = b.emit(ret_node(sum), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(1, 0)
-        };
-        module.fn_sigs.push(make_sig(1, "main", 0, TY_I64));
-        module.functions.push(main_fn);
-
-        let cg = CallGraph::build(&module);
-        let sccs = cg.compute_call_sccs();
+        let sccs = CallGraph::build(&module).compute_call_sccs();
         assert!(sccs.iter().any(|s| s.is_cyclic && s.members == [10]));
         assert!(sccs.iter().any(|s| s.is_cyclic && s.members == [20, 21]));
         assert!(sccs.iter().any(|s| !s.is_cyclic && s.members == [1]));
 
-        let stats = inline_small_callees(
-            &mut module,
-            IpoConfig {
-                max_callee_nodes: 16,
-                l1i_budget_bytes: L1I_BUDGET_BYTES,
-                eliminate_dead_fns: true,
-            },
-        );
-
-        assert_eq!(stats.inlined_calls, 0);
-        assert_eq!(stats.skipped_recursive_calls, 5);
-        assert_eq!(stats.dead_fns_removed, 0);
+        let stats = inline_small_callees(&mut module, IpoConfig::default());
+        assert_eq!((stats.inlined_calls, stats.skipped_recursive_calls, stats.dead_fns_removed), (0, 5, 0));
         assert_eq!(count_calls(module.find_fn_by_id(1).expect("main")), 2);
         assert_eq!(count_calls(module.find_fn_by_id(10).expect("fib")), 1);
     }
 
     #[test]
     fn l1i_32kib_budget_cap_stops_inlining_cleanly() {
-        let mut module = UpqModule::new("ipo_l1i_budget");
-        module.intern_default_types();
-        module.entry_fn_id = Some(1);
-
-        // Helper `mix10(x)` with 10 pure body ops -> net growth per inline = (10 - 1) * 12 = 108 B.
-        let mix10 = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let mut acc = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            for _ in 0..10 {
-                acc = b.emit(pure_binop(OpCode::IAdd, acc, acc), TY_I64, DebugSpan::DUMMY);
-            }
-            let _ret = b.emit(ret_node(acc), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(2, 0)
-        };
-        module.fn_sigs.push(make_sig(2, "mix10", 1, TY_I64));
-        module.functions.push(mix10);
-
-        // Caller with 400 sequential calls to `mix10`:
-        // Initial bytes = (402 + 12) * 12 = 4,968 B.
-        // Inlining all 400 calls would add 400 * 108 = 43,200 B (> 32,768 B L1i budget).
-        let caller = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let mut cur = b.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-            for _ in 0..400 {
-                cur = b.emit(call_inline(2, cur, NodeId::NONE), TY_I64, DebugSpan::DUMMY);
-            }
-            let _ret = b.emit(ret_node(cur), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(1, 0)
-        };
-        module.fn_sigs.push(make_sig(1, "main", 0, TY_I64));
-        module.functions.push(caller);
+        let mut module = new_module("ipo_l1i_budget");
+        add_chain_fn(&mut module, 2, "mix10", 10);
+        add_fn(&mut module, 1, "main", 0, |b| {
+            let mut cur = emit(b, const_i64(1));
+            for _ in 0..400 { cur = emit(b, call_inline(2, cur, NodeId::NONE)); }
+            cur
+        });
 
         let stats = inline_small_callees(
             &mut module,
-            IpoConfig {
-                max_callee_nodes: 16,
-                l1i_budget_bytes: L1I_BUDGET_BYTES,
-                eliminate_dead_fns: false,
-            },
+            IpoConfig { max_callee_nodes: 16, l1i_budget_bytes: L1I_BUDGET_BYTES, eliminate_dead_fns: false },
         );
-
-        assert!(stats.inlined_calls > 0);
-        assert!(stats.skipped_budget_calls > 0);
+        assert!(stats.inlined_calls > 0 && stats.skipped_budget_calls > 0);
         assert_eq!(stats.inlined_calls + stats.skipped_budget_calls, 400);
         assert!(stats.final_estimated_bytes <= L1I_BUDGET_BYTES);
-
         let main_fn = module.find_fn_by_id(1).expect("main");
         assert!(main_fn.validate());
         assert_eq!(count_calls(main_fn), stats.skipped_budget_calls);
@@ -1385,113 +830,32 @@ mod tests {
 
     #[test]
     fn dfe_removes_unreachable_private_helpers_and_keeps_exported_roots() {
-        let mut module = UpqModule::new("ipo_dfe");
-        module.intern_default_types();
-        module.entry_fn_id = Some(1);
-
-        // 2: small `add_pair` (inlined into `main`, then pruned by DFE as unreachable).
-        module.fn_sigs.push(make_sig(2, "add_pair", 2, TY_I64));
-        module.functions.push(build_add_pair(2));
-
-        // 3: larger helper `live_big_helper` (> max_callee_nodes, stays called by `main`).
-        let live_big = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let mut acc = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            for _ in 0..10 {
-                acc = b.emit(pure_binop(OpCode::IAdd, acc, acc), TY_I64, DebugSpan::DUMMY);
-            }
-            let _ret = b.emit(ret_node(acc), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(3, 0)
-        };
-        module
-            .fn_sigs
-            .push(make_sig(3, "live_big_helper", 1, TY_I64));
-        module.functions.push(live_big);
-
-        // 4 & 5: unreachable private helper chain `dead_a -> dead_b`.
-        let dead_b = build_add_pair(5);
-        let dead_a = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let p0 = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            let res = b.emit(call_inline(5, p0, p0), TY_I64, DebugSpan::DUMMY);
-            let _ret = b.emit(ret_node(res), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(4, 0)
-        };
-        module.fn_sigs.push(make_sig(4, "dead_private_a", 1, TY_I64));
-        module.functions.push(dead_a);
-        module.fn_sigs.push(make_sig(5, "dead_private_b", 2, TY_I64));
-        module.functions.push(dead_b);
-
-        // 6 & 7: public exported function `pub_exported_api` calling `export_dep` (large).
-        let export_dep = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let mut acc = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            for _ in 0..10 {
-                acc = b.emit(pure_binop(OpCode::IAdd, acc, acc), TY_I64, DebugSpan::DUMMY);
-            }
-            let _ret = b.emit(ret_node(acc), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(7, 0)
-        };
-        let pub_api = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let p0 = b.emit(param_node(0), TY_I64, DebugSpan::DUMMY);
-            let res = b.emit(call_inline(7, p0, NodeId::NONE), TY_I64, DebugSpan::DUMMY);
-            let _ret = b.emit(ret_node(res), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(6, 0)
-        };
-        module
-            .fn_sigs
-            .push(make_sig(6, "pub_exported_api", 1, TY_I64));
-        module.functions.push(pub_api);
-        module.fn_sigs.push(make_sig(7, "export_dep", 1, TY_I64));
-        module.functions.push(export_dep);
-
-        // 1: `main` calls `add_pair(2, 3)` and `live_big_helper(...)`.
-        let main_fn = {
-            let mut b = CfgBuilder::new();
-            let entry = b.new_block();
-            b.switch_to_block(entry);
-            let c2 = b.emit(const_i64(2), TY_I64, DebugSpan::DUMMY);
-            let c3 = b.emit(const_i64(3), TY_I64, DebugSpan::DUMMY);
-            let sum = b.emit(call_inline(2, c2, c3), TY_I64, DebugSpan::DUMMY);
-            let big = b.emit(call_inline(3, sum, NodeId::NONE), TY_I64, DebugSpan::DUMMY);
-            let _ret = b.emit(ret_node(big), TY_UNIT, DebugSpan::DUMMY);
-            b.finish(1, 0)
-        };
-        module.fn_sigs.push(make_sig(1, "main", 0, TY_I64));
-        module.functions.push(main_fn);
+        let mut module = new_module("ipo_dfe");
+        add_pair_fn(&mut module, 2, "add_pair");
+        add_chain_fn(&mut module, 3, "live_big_helper", 10);
+        add_fn(&mut module, 4, "dead_private_a", 1, |b| {
+            let p0 = emit(b, pure_node(OpCode::Param, 0, 0));
+            emit(b, call_inline(5, p0, p0))
+        });
+        add_pair_fn(&mut module, 5, "dead_private_b");
+        add_fn(&mut module, 6, "pub_exported_api", 1, |b| {
+            let p0 = emit(b, pure_node(OpCode::Param, 0, 0));
+            emit(b, call_inline(7, p0, NodeId::NONE))
+        });
+        add_chain_fn(&mut module, 7, "export_dep", 10);
+        add_fn(&mut module, 1, "main", 0, |b| {
+            let (c2, c3) = (emit(b, const_i64(2)), emit(b, const_i64(3)));
+            let sum = emit(b, call_inline(2, c2, c3));
+            emit(b, call_inline(3, sum, NodeId::NONE))
+        });
 
         let stats = inline_small_callees(
             &mut module,
-            IpoConfig {
-                max_callee_nodes: 6,
-                l1i_budget_bytes: L1I_BUDGET_BYTES,
-                eliminate_dead_fns: true,
-            },
+            IpoConfig { max_callee_nodes: 6, l1i_budget_bytes: L1I_BUDGET_BYTES, eliminate_dead_fns: true },
         );
-
-        // Inlined: `add_pair` (2) into `main` (1), and `dead_private_b` (5) into `dead_private_a` (4).
-        assert_eq!(stats.inlined_calls, 2);
-        // Removed: `add_pair` (2), `dead_private_a` (4), `dead_private_b` (5).
-        assert_eq!(stats.dead_fns_removed, 3);
-
-        assert!(module.find_fn_by_id(1).is_some());
-        assert!(module.find_fn_by_id(3).is_some());
-        assert!(module.find_fn_by_id(6).is_some());
-        assert!(module.find_fn_by_id(7).is_some());
-
-        assert!(module.find_fn_by_id(2).is_none());
-        assert!(module.find_fn_by_id(4).is_none());
-        assert!(module.find_fn_by_id(5).is_none());
-        assert_eq!(module.functions.len(), 4);
-        assert_eq!(module.fn_sigs.len(), 4);
+        assert_eq!((stats.inlined_calls, stats.dead_fns_removed), (2, 3));
+        for live in [1, 3, 6, 7] { assert!(module.find_fn_by_id(live).is_some()); }
+        for dead in [2, 4, 5] { assert!(module.find_fn_by_id(dead).is_none()); }
+        assert_eq!((module.functions.len(), module.fn_sigs.len()), (4, 4));
     }
 }
