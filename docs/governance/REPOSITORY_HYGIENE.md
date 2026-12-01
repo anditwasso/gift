@@ -41,7 +41,7 @@ All 17 open legacy issues were assessed against the [active Gift baseline](https
 
 - [PR #905](https://github.com/sec-platform/gift/pull/905) closed after confirming that its Bun files had left Gift main. Its branch was removed.
 - [PR #906](https://github.com/sec-platform/gift/pull/906) updates Actions. The governance change adopts the retained action updates, pins the cache SHA and removes the retired release actions.
-- [PR #907](https://github.com/sec-platform/gift/pull/907) tracks current Rust dependencies. It needs its own exact-head verification.
+- [PR #907](https://github.com/sec-platform/gift/pull/907) tracks current Rust dependencies. The exact head `567f934980977e144775cb0bf8af535db27aea4b` failed `cargo check --workspace --locked` with Cargo 1.100.0. `gift-ops-core` could not resolve `toml::from_str` or `toml::to_string_pretty` under the proposed dependency configuration. The PR remains open for a compatible dependency change and separate CI.
 
 The baseline inventory contained 204 issues, 703 PRs, 2,025 discussion comments, 586 reviews, 1,071 review threads, 1,318 inline review comments, and no commit comments. Closeout added one comment to each of the 17 legacy issues and one to PR #905. The six unused GitHub labels were removed after checking historic attachments and current consumers, leaving 14 labels. Historical conversations and review content remain available.
 
@@ -59,3 +59,5 @@ GitHub Release immutability was enabled and read back. `v0.2.0` remains tag-only
 GitHub accepted retirement of all 131 old repository-defined workflows. It still reports three GitHub-managed entries for Dependabot updates, the dependency graph, and default CodeQL. The repository workflow API rejects disabling those entries. The three workflows defined on `main` are CI, CodeQL, and Release. Private code scanning returned an entitlement error. The existing `main-code-scanning` rule is retained.
 
 The ARM-host CI test command enables the existing `cranelift-cross` feature because its object tests exercise x86 ELF. Release builds keep their default feature set. The Linux ARM release runner installs the target's cross compiler and libc development headers together.
+
+CI and release both install the checksum-pinned elan asset through the same GitHub release download step. The step retries failed downloads before verifying the checksum and uses the Lean version from the proof workspace.

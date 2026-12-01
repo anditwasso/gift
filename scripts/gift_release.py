@@ -105,21 +105,22 @@ def verify_source(repo, tag, signers, *, remote):
             for run in result["workflow_runs"]),
         "A successful main CI run for the exact commit is required",
     )
-    return commit
+    return commit, tag_object
 
 
 def source():
     commit = git("rev-parse", "HEAD")
     tag = release_version(workspace_version(commit))
+    tag_object = ""
     if os.environ["GITHUB_EVENT_NAME"] == "push":
         require(os.environ["GITHUB_REF"] == f"refs/tags/{tag}", "Tag differs from workspace version")
         with tempfile.TemporaryDirectory() as temp:
             signers = Path(temp) / "allowed_signers"
             signers.write_text(trusted_signers(repository()), encoding="utf-8")
-            require(verify_source(repository(), tag, signers, remote=False) == commit,
-                    "The checked-out revision differs from the signed tag")
+            verified_commit, tag_object = verify_source(repository(), tag, signers, remote=False)
+            require(verified_commit == commit, "The checked-out revision differs from the signed tag")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        print(f"version={tag}\ncommit={commit}", file=out)
+        print(f"version={tag}\ncommit={commit}\ntag_object={tag_object}", file=out)
 
 
 def artifact_names(tag):
@@ -135,7 +136,7 @@ def manifest(folder, names):
     return "".join(f"{digest(folder / name)}  {name}\n" for name in sorted(names))
 
 
-def bundle(folder, tag, commit):
+def bundle(folder, tag, commit, tag_object):
     paths = artifact_names(release_version(tag))
     require(workspace_version(commit) == tag, "Build version differs from workspace version")
     require(sorted(path.name for path in folder.iterdir()) == paths, "Unexpected release asset set")
@@ -144,6 +145,7 @@ def bundle(folder, tag, commit):
         "repository": repo,
         "commit": commit,
         "version": tag,
+        "tag_object": tag_object,
         "ref": os.environ["GITHUB_REF"],
         "workflow": RELEASE_WORKFLOW,
         "run_id": int(os.environ["GITHUB_RUN_ID"]),
@@ -154,7 +156,7 @@ def bundle(folder, tag, commit):
     (folder / SUMS).write_bytes(manifest(folder, [*paths, PROVENANCE]).encode("utf-8"))
 
 
-def verify_bundle(folder, repo, tag, commit, run_id):
+def verify_bundle(folder, repo, tag, commit, tag_object, run_id, run_attempt):
     paths = artifact_names(tag)
     require(
         (folder / SUMS).read_bytes() == manifest(folder, [*paths, PROVENANCE]).encode("utf-8"),
@@ -163,7 +165,8 @@ def verify_bundle(folder, repo, tag, commit, run_id):
     record = json.loads((folder / PROVENANCE).read_text(encoding="utf-8"))
     expected = {
         "repository": repo, "commit": commit, "version": tag, "ref": f"refs/tags/{tag}",
-        "workflow": RELEASE_WORKFLOW, "run_id": run_id,
+        "workflow": RELEASE_WORKFLOW, "tag_object": tag_object,
+        "run_id": run_id, "run_attempt": run_attempt,
         "sha256": {name: digest(folder / name) for name in paths},
     }
     require(all(record.get(key) == value for key, value in expected.items()),
@@ -197,7 +200,7 @@ def publish(tag, run_id, key):
         folder = Path(temp)
         signers = folder / "allowed_signers"
         signers.write_text(trusted_signers(repo), encoding="utf-8")
-        commit = verify_source(repo, tag, signers, remote=True)
+        commit, tag_object = verify_source(repo, tag, signers, remote=True)
         run = api(f"repos/{repo}/actions/runs/{run_id}")
         require(
             run["path"].split("@", 1)[0] == RELEASE_WORKFLOW and run["event"] == "push"
@@ -205,9 +208,10 @@ def publish(tag, run_id, key):
             and run["conclusion"] == "success" and run["head_repository"]["full_name"] == repo,
             "A successful tagged release workflow run from this repository is required",
         )
+        run_attempt = run["run_attempt"]
         build = folder / "build"
         output("gh", "run", "download", str(run_id), "-R", repo, "-n", f"gift-release-{tag}", "-D", str(build))
-        verify_bundle(build, repo, tag, commit, run_id)
+        verify_bundle(build, repo, tag, commit, tag_object, run_id, run_attempt)
         names = [*artifact_names(tag), PROVENANCE, SUMS, SIGNATURE]
         release = existing_release(repo, tag)
         if release is None:
@@ -228,15 +232,18 @@ def publish(tag, run_id, key):
                 output("gh", "release", "upload", tag, *missing, "-R", repo)
             draft = folder / "draft"
             verify_draft(repo, tag, draft, signers, names, published=False)
-            verify_bundle(draft, repo, tag, commit, run_id)
+            verify_bundle(draft, repo, tag, commit, tag_object, run_id, run_attempt)
             require(digest(draft / SUMS) == digest(build / SUMS), "Draft differs from the verified build")
             require(api(setting)["enabled"] is True, "Enable immutable releases. The draft is intact.")
-            require(verify_source(repo, tag, signers, remote=True) == commit, "The release tag moved")
+            require(verify_source(repo, tag, signers, remote=True) == (commit, tag_object),
+                    "The release tag moved")
             output("gh", "release", "edit", tag, "-R", repo, "--draft=false")
         published = folder / "published"
         verify_draft(repo, tag, published, signers, names, published=True)
-        verify_bundle(published, repo, tag, commit, run_id)
+        verify_bundle(published, repo, tag, commit, tag_object, run_id, run_attempt)
         require(digest(published / SUMS) == digest(build / SUMS), "Published assets differ from the verified build")
+        require(verify_source(repo, tag, signers, remote=True) == (commit, tag_object),
+                "The published tag differs from the verified source")
         print(f"Verified immutable release {repo} {tag} at {commit}")
 
 
@@ -248,6 +255,7 @@ def main():
     pack.add_argument("folder", type=Path)
     pack.add_argument("tag")
     pack.add_argument("commit")
+    pack.add_argument("tag_object")
     ship = sub.add_parser("publish")
     ship.add_argument("tag")
     ship.add_argument("run_id", type=int)
@@ -257,7 +265,7 @@ def main():
         if args.command == "source":
             source()
         elif args.command == "bundle":
-            bundle(args.folder, args.tag, args.commit)
+            bundle(args.folder, args.tag, args.commit, args.tag_object)
         else:
             publish(args.tag, args.run_id, args.key)
     except (OSError, subprocess.CalledProcessError, ValueError) as error:

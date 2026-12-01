@@ -51,7 +51,7 @@ class ReleaseGateTest(unittest.TestCase):
     def test_signed_main_commit_with_exact_ci(self):
         self.signed_tag(self.tag)
         with patch.object(release, "api", return_value=self.run):
-            self.assertEqual(self.verify_tag(self.tag), self.commit)
+            self.assertEqual(self.verify_tag(self.tag), (self.commit, release.git("rev-parse", self.tag)))
 
     def test_unsigned_tag(self):
         release.git("tag", "-a", self.tag, "-m", "Unsigned fixture")
@@ -85,10 +85,11 @@ class ReleaseGateTest(unittest.TestCase):
         files = self.root / "dist"
         files.mkdir()
         names = release.artifact_names(self.tag)
+        tag_object = "1" * 40
         for name in names[:-1]:
             (files / name).write_bytes(name.encode("utf-8"))
         with self.assertRaisesRegex(ValueError, "Unexpected release asset set"):
-            release.bundle(files, self.tag, self.commit)
+            release.bundle(files, self.tag, self.commit, tag_object)
         (files / names[-1]).write_bytes(b"fixture")
         with patch.object(os, "environ", {
             **os.environ,
@@ -97,11 +98,15 @@ class ReleaseGateTest(unittest.TestCase):
             "GITHUB_RUN_ID": "12",
             "GITHUB_RUN_ATTEMPT": "1",
         }):
-            release.bundle(files, self.tag, self.commit)
-        release.verify_bundle(files, "fixture/gift", self.tag, self.commit, 12)
+            release.bundle(files, self.tag, self.commit, tag_object)
+        release.verify_bundle(files, "fixture/gift", self.tag, self.commit, tag_object, 12, 1)
+        with self.assertRaisesRegex(ValueError, "Build provenance"):
+            release.verify_bundle(files, "fixture/gift", self.tag, self.commit, "2" * 40, 12, 1)
+        with self.assertRaisesRegex(ValueError, "Build provenance"):
+            release.verify_bundle(files, "fixture/gift", self.tag, self.commit, tag_object, 12, 2)
         (files / names[-1]).write_bytes(b"modified")
         with self.assertRaisesRegex(ValueError, "checksum manifest"):
-            release.verify_bundle(files, "fixture/gift", self.tag, self.commit, 12)
+            release.verify_bundle(files, "fixture/gift", self.tag, self.commit, tag_object, 12, 1)
 
 
 if __name__ == "__main__":
