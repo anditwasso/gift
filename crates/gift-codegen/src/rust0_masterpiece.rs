@@ -1,5 +1,5 @@
-//! Full 9-Pass Ejectable Masterpiece Rust-0 Code Generator, Wall 2
-//! `VerifiedRange` Proof-Erasure Engine, and 16-Rule (`R01`–`R16`) `10,000 bps`
+//! Ejectable Rust-0 code generation, compiler-derived range analysis,
+//! and 16-rule (`R01`–`R16`) `10,000 bps`
 //! Static Quality Auditor.
 //!
 //! Strictly adheres to `docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md`:
@@ -7,7 +7,7 @@
 //! - Zero external crate dependencies (`std` + `gift_ir` only).
 //! - Deterministic `BTreeMap` / `BTreeSet` symbol & file ordering (zero `HashMap`).
 //! - Zero `#[allow(...)]` or `#![allow(...)]` suppression attributes.
-//! - Fail-closed `i128` interval arithmetic for Wall 2 overflow proof erasure.
+//! - Checked `i128` interval arithmetic for overflow-check erasure.
 
 use core::fmt::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,10 +37,10 @@ pub const MASTERPIECE_MAX_BPS: u32 = 10_000;
 pub const MASTERPIECE_RULE_COUNT: u32 = 16;
 
 // ============================================================================
-// 1. Wall 2 VerifiedRange Proof-Erasure & Sound i128 Interval Arithmetic
+// 1. Compiler-derived range records and checked i128 interval arithmetic
 // ============================================================================
 
-/// Wall 2 verified closed integer interval certificate attached to a GPQ-SSA node.
+/// Compiler-supplied closed integer interval metadata attached to a GPQ-SSA node.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct VerifiedRangeCert {
     pub node_id: u32,
@@ -49,7 +49,7 @@ pub struct VerifiedRangeCert {
     pub proof_cert_id: String,
 }
 
-/// Signed 64-bit integer arithmetic operations eligible for Wall 2 proof erasure.
+/// Signed 64-bit integer arithmetic operations eligible for check erasure.
 #[repr(u8)]
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum ArithOp {
@@ -96,7 +96,7 @@ const fn interval_fits_i64(lo: i128, hi: i128) -> bool {
     lo <= hi && lo >= I64_MIN_128 && hi <= I64_MAX_128
 }
 
-/// Sound, fail-closed `i128` interval arithmetic check for Wall 2 overflow erasure.
+/// Fail-closed `i128` interval arithmetic check for overflow-check erasure.
 #[must_use]
 pub fn can_erase_overflow(op: ArithOp, lhs: (i128, i128), rhs: (i128, i128)) -> bool {
     if lhs.0 > lhs.1 || rhs.0 > rhs.1 {

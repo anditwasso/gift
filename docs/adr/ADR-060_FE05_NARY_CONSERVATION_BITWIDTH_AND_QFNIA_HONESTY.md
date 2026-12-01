@@ -9,7 +9,7 @@ axis: Soundness-Honesty
 # ADR-060：`FE-05` $N$ 元守恒位宽收缩、防崖哨兵与诚实 `QF_NIA` 边界
 
 - **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md) · 机检定理位于 `Gift49_OmegaElaborationSoundness.lean`
+- **精化规范**：[SPEC-M4](../archive/README.md#v01-corpus-disposition) · 机检定理位于 `Gift49_OmegaElaborationSoundness.lean`
 
 ## 背景与核心冲突
 1. 传统单变量区间分析面对 3 方或 4 方资金守恒律（`keep a + b + c <= 250`）退化为无穷上界 `[0, +∞)`，迫使结构体全部膨大为 `i64`/`i128`。
@@ -30,6 +30,6 @@ axis: Soundness-Honesty
 `Gift49` 正式证毕 $n \ge 3$ 守恒收缩及 3 方 `u8` / 4 方 `u16` 定理，活体 `rustc -O3 -D warnings` 实测省内存达 `7500`–`9375 bps`，同时彻底杜绝隐式 ABI 破裂与虚假非线性证明。
 
 ## 知识图谱关联边（Knowledge Graph Edges）
-- `[refines]` $\to$ [SPEC-M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md)
+- `[refines]` $\to$ [SPEC-M4](../archive/README.md#v01-corpus-disposition)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift49_OmegaElaborationSoundness.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/omega_stage6_bitwidth_bridge.rs`

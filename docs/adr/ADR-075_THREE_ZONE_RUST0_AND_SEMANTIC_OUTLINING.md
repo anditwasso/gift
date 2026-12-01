@@ -18,8 +18,8 @@ depends_on:
 
 - **状态**：`已采纳（Accepted）`
 - **日期**：2026-11-29
-- **裁决范围**：[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md)、[`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)、[`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md)、[`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md)、[`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md)、[`docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](../architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md)
-- **前序承接关系**：直接承接 [`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)（Zone A/B/C 三区边界）、[`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 关键字与单主干架构）、[`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)（`EB-2` 三区边界与词典序帕累托约束）、[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)（人/AI/LSP 三方帕累托与生态迁移边界）
+- **裁决范围**：[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../archive/README.md#v01-corpus-disposition)、[`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../archive/README.md#v01-corpus-disposition)、[`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../archive/README.md#v01-corpus-disposition)、[`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../archive/README.md#v01-corpus-disposition)、[`docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](../architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md)
+- **前序承接关系**：直接承接 [`ADR-065`](ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)（Zone A/B/C 三区边界）、[`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 关键字与单主干架构）、[`ADR-073`](ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)（`EB-2` 三区边界与词典序帕累托约束）、[`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)（人/AI/LSP 三方帕累托与生态迁移边界）
 
 ## 1. 背景与问题
 
@@ -88,16 +88,16 @@ depends_on:
 
 ### 2.6 `GFTSPAN2` 双向源码追溯与局部变量重映射
 
-外提保留原始来源、变换后的符号和局部变量到参数及返回槽的结构化关联。最终发射器记录准确的生成字节范围。可持久化的跨度表须按 [线协议规范](../spec/ref/wire_formats.schema.json) 编码为 GFTSPAN2 并绑定对应产物。早期注释仅记录调试信息。只有编码器、独立解码器和实际 DAP/LSP 消费者对同一产物完成往返，才可以验收端到端追溯。
+外提保留原始来源、变换后的符号和局部变量到参数及返回槽的结构化关联。最终发射器记录准确的生成字节范围。可持久化的跨度表须按 [线协议规范](../archive/README.md#v01-corpus-disposition) 编码为 GFTSPAN2 并绑定对应产物。早期注释仅记录调试信息。只有编码器、独立解码器和实际 DAP/LSP 消费者对同一产物完成往返，才可以验收端到端追溯。
 
 ## 3. 被否决方案与反例
 
 1. **按任意行数上限（如 `> 40 LOC`）机械切分函数**：
-   - **否决依据**：与 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[code_layout].forbid_loc_based_splitting = true` 及 Parnas 变更轴原则相悖；在 Gift 中已证反例为：跨循环内部早退边机械截断会导致局部可变借用生命期逃逸，迫使代码生成器退化为 `Rc<RefCell<_>>` 或 `.clone()`，同时生成 `helper_1`、`helper_2` 等破坏 AI/人类可读性的无意义符号。
+   - **否决依据**：与 [`docs/DOMAIN_OWNERSHIP.toml`](../archive/README.md#v01-corpus-disposition) `[code_layout].forbid_loc_based_splitting = true` 及 Parnas 变更轴原则相悖；在 Gift 中已证反例为：跨循环内部早退边机械截断会导致局部可变借用生命期逃逸，迫使代码生成器退化为 `Rc<RefCell<_>>` 或 `.clone()`，同时生成 `helper_1`、`helper_2` 等破坏 AI/人类可读性的无意义符号。
 2. **多级递归嵌套外提（Multi-Level Outlining）**：
    - **否决依据**：多级外提使栈帧深度增量不可预测（`+k` 随代码结构增长），在 `Embedded`（64 KiB 线程栈 -> 16 KiB `core_m0` 步预算）等受限目标上可能突破 `thread_stack_bytes / 4` 硬边界，且增加冷热指令跳转惩罚。
 3. **无条件在所有外提函数名后追加哈希后缀**：
-   - **否决依据**：无碰撞时追加 `_a3f1` 属于典型的信息熵噪音，直接劣化 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定的人类审查可读性与 LSP 联想友好度；仅在确定性碰撞时启用 FNV-1a-64 `_<hex4>` 线性探测方可兼顾唯一性与零噪音。
+   - **否决依据**：无碰撞时追加 `_a3f1` 属于典型的信息熵噪音，直接劣化 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定的人类审查可读性与 LSP 联想友好度；仅在确定性碰撞时启用 FNV-1a-64 `_<hex4>` 线性探测方可兼顾唯一性与零噪音。
 
 ## 4. 权衡、影响与边界
 
@@ -107,6 +107,6 @@ depends_on:
 
 ## 5. 知识图谱关联边
 
-- **前序承接**：[`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) · [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) · [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) · [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
-- **约束规范**：[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md) · [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) · [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) · [`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) · [`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md)
+- **前序承接**：[`ADR-065`](ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) · [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) · [`ADR-073`](ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) · [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
+- **约束规范**：[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../archive/README.md#v01-corpus-disposition) · [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../archive/README.md#v01-corpus-disposition) · [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../archive/README.md#v01-corpus-disposition) · [`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../archive/README.md#v01-corpus-disposition) · [`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../archive/README.md#v01-corpus-disposition)
 - **实现锚点**：[`crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs) · [`crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs) · [`crates/gift-v1-frontend/src/analysis/security/stack_bound.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/analysis/security/stack_bound.rs)

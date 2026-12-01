@@ -26,20 +26,20 @@ related:
 
 - **状态**：`已采纳（Gen 6 架构收敛基线；v1.0 统一表层语法与 Outcome4 格由 ADR-072 / ADR-074 正式承接）`
 - **日期**：2026-11-26（2026-11-27 对齐 11-Crate 基线、零 `@` 词法表面与 `ADR-072`/`ADR-074` 谱系）
-- **后续承接**：统一 v1.0 极简正交表层（`16+4+2=22` 词）、单一 `Outcome4<T, E>` 恢复格与 16 格封闭证明收敛见 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
+- **后续承接**：统一 v1.0 极简正交表层（`16+4+2=22` 词）、单一 `Outcome4<T, E>` 恢复格与 16 格封闭证明收敛见 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
 
 ## 1. 背景与决策动因（Context）
 
 在 Gift 从 v2.4 迈向 v2.7 的全仓收敛阶段，代码库与规范体系面临六类结构性张力：
 
 1. **前端语法与双轨冗余**：历史上单体 `crates/gift-v1-frontend/` 混杂编译器核心、图表投影、组合 Fuzzer 与历史双轨前端文件，且早期旧版 `crates/gift-author-kernel/` 曾并存于工作区（后已按 [`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 物理退役），导致受限容器下链接峰值内存高与认知漂移。
-2. **表面极简与底层高性能的张力**：Gift v2.4+ 曾冻结表面语法为 `14` 个全局关键字（后续已由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 收敛至 `16+4+2=22` 词）、单一 `{ ... }` 块模式、无生命周期 `'a`、无 `async/await` 染色、无 `unsafe`、无可变接收者方法；但运行时仍需实现零堆分配 `core_m0`、原地复用、结构化并发与目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`）。
+2. **表面极简与底层高性能的张力**：Gift v2.4+ 曾冻结表面语法为 `14` 个全局关键字（后续已由 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 收敛至 `16+4+2=22` 词）、单一 `{ ... }` 块模式、无生命周期 `'a`、无 `async/await` 染色、无 `unsafe`、无可变接收者方法；但运行时仍需实现零堆分配 `core_m0`、原地复用、结构化并发与目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`）。
 3. **外部原生生态互操作与零污染矛盾**：业务系统不可避免地需要调用 Rust crate、C/Zig FFI、内联汇编或 CUDA 核（Zone C），但外部代码的 Panic、未校验载荷或 `Secret<T>` 泄漏绝不能污染 `core_m0`（Zone A）与 `dist_m2`（Zone B）。
 4. **验证信任根（TCB）膨胀风险**：若 Wall 2 验证器与主编译器共享重型依赖（`serde`/`tokio`/`clap`/`anyhow`）或在同进程执行，编译器缺陷可能同时绕过自检。
 5. **前后端契约漂移与过度造轮子风险**：客户端需要同源校验、乐观并发防重提与增量状态投影，但 Gift 不应重造 CSS、DOM 或视图框架。
 6. **双语言控制面运维割裂**：遗留 TypeScript 控制面导致工具链依赖 Node/TS 运行时，难以提供纯 Rust 原子发布、Git worktree 隔离结算、5 阶段优雅排空与 GDPR 防复活 PITR。
 
-本 ADR 正式锁定 Gift v2.7 全量 45 项（`#1`–`#45`）的架构收敛约束，作为领域集成验收（统一收归 `crates/gift-cli/tests/integration/`）与长期演进的权威决策记录之一；其中 v1.0 统一表层语法、`Outcome4<T, E>` 恢复格唯一归属与 16 格证明闭环由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 正式承接收口。
+本 ADR 正式锁定 Gift v2.7 全量 45 项（`#1`–`#45`）的架构收敛约束，作为领域集成验收（统一收归 `crates/gift-cli/tests/integration/`）与长期演进的权威决策记录之一；其中 v1.0 统一表层语法、`Outcome4<T, E>` 恢复格唯一归属与 16 格证明闭环由 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 正式承接收口。
 
 ## 2. 决策一：v2.7 全量 45 项收敛与 11-Crate 无环 DAG 架构（#1–#45）
 
@@ -47,24 +47,24 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix）与 4 �
 
 ### 2.1 前端语法与形式化对齐（Track01 / Track02 / Track06 / Track06-Fix）
 
-- **历史 14 个冻结全局关键字（#3, #10，已由 `ADR-072` 收敛至 `22` 词）**：历史基线为 `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `port`, `bind`, `unit`, `decide`, `true`, `false` 辅以 `3` 个上下文关键字（`by`, `within`, `round`）与 `2` 个循环域关键字（`break`, `continue`）；现行统一 v1.0 极简正交表层已由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 正式收敛至 `16+4+2=22` 词。
+- **历史 14 个冻结全局关键字（#3, #10，已由 `ADR-072` 收敛至 `22` 词）**：历史基线为 `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `port`, `bind`, `unit`, `decide`, `true`, `false` 辅以 `3` 个上下文关键字（`by`, `within`, `round`）与 `2` 个循环域关键字（`break`, `continue`）；现行统一 v1.0 极简正交表层已由 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 正式收敛至 `16+4+2=22` 词。
 - **真 LL(1) 单一主干与单一 `{ ... }` 块（#6, #11, #12）**：严格单 Token 前瞻（零回溯、零 `peek2()`），`<= 44` 条 CST 产生式，与 [`Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean)（Lean 4 Core 零 `sorry`/`admit`/自定义 `axiom`/`native_decide`）完全对齐；词法层硬拒绝 `?.` 与 `@` 属性前缀（`N-04` 零 `@` 语法表面，模式标注、标签与校验契约一律由零 `@` 模式元数据与清单承载）；`FE-04` 明确区分通配符 `_` 与模块私有标识符 `_helper`（降级为 `pub(crate)`）。
 - **范式与诊断统一（#13–#16）**：零可变接收者方法、MVS-2A 槽位跃迁（`<-`/`+=`/`-=`）、Maranget 模式矩阵完备性、有界 `for` 终止性与 `check ... else { Never }` 发散性；统一 8 前缀错误码（`E-SYN`/`E-TYP`/`E-PAR`/`E-EFF`/`E-REC`/`E-INV`/`E-SEC`/`E-VER`）、MARCO MUS 最小冲突核与 `--llm-compact` 低 Token 输出。
-- **Lean 4 机械化与多目标导出（#24–#26）**：全量 Lean `4.36.0` 零 `sorry` 模块（实测模块数与定理统计见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)，含 `Gift57_PerceusAndZoneCSoundness.lean`）及生产级 HIR -> Lean 4 / Quint (TLA+) 导出器。
+- **Lean 4 机械化与多目标导出（#24–#26）**：全量 Lean `4.36.0` 零 `sorry` 模块（实测模块数与定理统计见 [`SSOT_METRICS_SNAPSHOT.md`](../archive/README.md#v01-corpus-disposition)，含 `Gift57_PerceusAndZoneCSoundness.lean`）及生产级 HIR -> Lean 4 / Quint (TLA+) 导出器。
 
 ### 2.2 11-Crate 现役工作区拓扑与历史兼容核退役（对齐 `Cargo.toml` 与 `ADR-070`）
 
-工作区严格收敛为根目录 [`Cargo.toml`](../../Cargo.toml) 与 [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)（`N-10`）锁定的 **11 个现役纯 Rust 2024 Crate** 无环 DAG（早期规划草案中的独立 `gift-diagrams`/`gift-conformance` Crate 未落地为独立工作区成员，图表投影与一致性测试模块分别以领域子目录收归于 `crates/gift-v1-frontend/src/` 与 `crates/gift-cli/tests/integration/`）：
+工作区严格收敛为根目录 [`Cargo.toml`](../../Cargo.toml) 与 [`00_CONSTITUTION_AND_NUMBERS.md`](../archive/README.md#v01-corpus-disposition)（`N-10`）锁定的 **11 个现役纯 Rust 2024 Crate** 无环 DAG（早期规划草案中的独立 `gift-diagrams`/`gift-conformance` Crate 未落地为独立工作区成员，图表投影与一致性测试模块分别以领域子目录收归于 `crates/gift-v1-frontend/src/` 与 `crates/gift-cli/tests/integration/`）：
 
 - **Tier 0–1（基础数值、编解码、安全、核验、虚拟机、账本、Wasm 与控制面）**：`gift-numerics`、`gift-codec`、`gift-security`、`gift-verifier`、`gift-kernel-checker`、`gift-vm`、`gift-runtime-ledger`、`gift-client-wasm`、`gift-ops`（共 9 个 Crate）。
 - **Tier 2（编译前端与内部分域子模块）**：`gift-v1-frontend`（按领域子目录隔离编译器前端、分析、代码生成与测试辅助）。
 - **Tier 3（命令行入口与领域集成测试）**：`gift-cli`（单一二进制入口与 `crates/gift-cli/tests/integration/` 领域集成套件）。
-- **历史兼容核退役**：旧版 `crates/gift-author-kernel/` 已在确认零活跃跨 Crate 消费者且全部有效不变量被吸收后，依据 [`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 完成物理退役；双轨前端文件清理路线由 [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P1–P3 治理。
+- **历史兼容核退役**：旧版 `crates/gift-author-kernel/` 已在确认零活跃跨 Crate 消费者且全部有效不变量被吸收后，依据 [`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 完成物理退役；双轨前端文件清理路线由 [`ADR-068`](superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P1–P3 治理。
 - **低内存确定性构建**：通过 `.cargo/config.toml` 与 `Cargo.toml` Profile 锁定 `jobs = 1`、关闭默认 DWARF 调试信息与确定性链接参数。
 
 ### 2.3 工具链治理、数据语义与 Wire 协议闭环（Track10 / Track11 / Track12：#35–#45）
 
-- **SSOT 与迁移工具（#35–#38）**：`ssot_sync.rs` 与 `scripts/check_ssot.py` 执行硬失败门禁（Rust 源码 `@spec(...)` 追溯 100%、文档 0 死链、Lean 全量模块 0-`sorry`（口径见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)）、`docs/spec/ref/` 4 件套 + `.sync_lock.json` 与 `<= 800` Token `llms.txt`）；`migrate_v24.rs` 无损迁移 v2.3 -> v2.4；`fmt_and_doctor.rs` 提供 100 列 / 2 空格零配置格式化（侧车 `TriviaMap`）与 `giftc doctor`。
+- **SSOT 与迁移工具（#35–#38）**：`ssot_sync.rs` 与 `scripts/check_ssot.py` 执行硬失败门禁（Rust 源码 `@spec(...)` 追溯 100%、文档 0 死链、Lean 全量模块 0-`sorry`（口径见 [`SSOT_METRICS_SNAPSHOT.md`](../archive/README.md#v01-corpus-disposition)）、`docs/spec/ref/` 4 件套 + `.sync_lock.json` 与 `<= 800` Token `llms.txt`）；`migrate_v24.rs` 无损迁移 v2.3 -> v2.4；`fmt_and_doctor.rs` 提供 100 列 / 2 空格零配置格式化（侧车 `TriviaMap`）与 `giftc doctor`。
 - **双时态、零 `@` 模式演化与 CALM（#39–#41）**：追加式双时态账本 + Belnap FOUR 四值逻辑 + Chisholm 义务追踪；采用**零 `@` 双向模式透镜元数据**（schema lens metadata，通过 `gift.toml` 与 `GFI1` 模式清单声明字段映射、线缆标签与校验契约，不在 Gift 源码表层引入任何 `@` 语法记号）保障 N-1/N+1 混合集群无损往返与非阻塞 PostgreSQL DDL；CALM 单调性静态分析自动插入最小 Epoch Seal 屏障。
 - **Wire 协议与端到端门禁（#42–#45）**：零 `unsafe` 字节级编解码器覆盖 `GFC1 v2`、`GFI1 v2`、`GFTSPAN2`、`GSP2`、`GFCBOR1`（含 5 重防 DoS 硬限）及 22 域密码学域分离注册表（11 项 Wall 2 SHA-256 + 11 项非 TCB BLAKE3）；领域集成测试套件（`crates/gift-cli/tests/integration/`）与 `scripts/verify_all.sh` 构成全链路发布闸口。
 
@@ -78,7 +78,7 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix）与 4 �
 | 2 | 零堆分配确定性集合 + 双缓冲 `step()` ABI | `det_collections.rs` | 用户直接使用 `[k: v]` / `Set([...])` | `no_std` SoA 布局 `DetIndexMap`/`DetIndexSet`，FNV-1a+SplitMix64 确定性哈希（禁用 `HashMap`/`RandomState`），最坏固定 N 步探测，`&State` / `&mut StepScratch` 零堆分配 |
 | 3 | 无生命周期零拷贝视图 `SliceRef<T>` + `ContiguousArena` | `slice_ref.rs` | 顶层类型系统零 `'a` 生命周期参数 | 16 字节 `'static + Copy` 句柄 `{ arena_id, generation, offset, len }`，O(1) 子切片、防跨 Arena 误用与防悬垂代数校验 |
 | 4 | 无染色直线 CPS 降级 + 三端等价桥接 | `cps_async_bridge.rs` | 用户写直线代码与 `within`，零 `async/await` 函数染色 | `StraightLineExpr` 降级为显式 `PersistedCps` 状态机，纯数据 `HostCall`/`HostReply` 接缝，Tokio / Embassy `no_std` / DST 三端位等价，确定性 `GSP2` 检查点与败者排空 |
-| 5 | 4 态结果格 `Outcome4<T, E>` + 5 级幂等格 + R1–R8 恢复代数与 6×6 矩阵 | `recovery_algebra.rs` | 声明式 `within` / `check` / 恢复策略 | `Outcome4<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`，其与表层四态语义的统一收口见 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）与 `L0..L4` 静态组合；仅可重试态允许重试/降级，取消与未知停机态绝对穿透；6×6 矩阵编译期阻断 `!CPS` 内嵌套 CPS（`E-EFF-CPS-IN-NONCPS`）与非幂等重试（`E-REC-RETRY-NON-IDEMPOTENT`） |
+| 5 | 4 态结果格 `Outcome4<T, E>` + 5 级幂等格 + R1–R8 恢复代数与 6×6 矩阵 | `recovery_algebra.rs` | 声明式 `within` / `check` / 恢复策略 | `Outcome4<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`，其与表层四态语义的统一收口见 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）与 `L0..L4` 静态组合；仅可重试态允许重试/降级，取消与未知停机态绝对穿透；6×6 矩阵编译期阻断 `!CPS` 内嵌套 CPS（`E-EFF-CPS-IN-NONCPS`）与非幂等重试（`E-REC-RETRY-NON-IDEMPOTENT`） |
 | 6 | 确定性零 `unsafe` / 零 Panic / 目标派生静态栈界 `core_m0` 后端 | `rust0_ast_verifier.rs` | 用户无需关心底层栈帧与算术溢出陷阱 | 禁止 `unsafe`、显式生命周期、`dyn`、非白名单宏、`unwrap`/`expect` 与裸索引；仅允许 `checked_*`、`.get()` 与 `{matches!, cfg!, stringify!}`；静态传递调用图栈深严格满足目标派生栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`） |
 
 ## 4. 决策三：Zone C 防火墙边界（Zone C Firewall Boundary）
@@ -126,7 +126,7 @@ SPEC-M6 明确划定 Gift 与前端生态的职责边界：绝不重造 CSS 布�
 
 - **单一语言与单一主干**：编译前端、形式化证明、Wall 2 审计、Wasm 客户端校验与 Day-2 控制面全栈统一于零 `unsafe` Rust 2024（11 个现役 Crate）+ Lean `4.36.0`，彻底消除 Node/TS 运行时依赖与双轨语法漂移。
 - **可证明的安全与确定性**：Zone C 零污染与 Perceus 原地复用均具 Lean 4 机械化证明；1,000-seed DST、22 域密码学域分离与独立 2 依赖 `{syn, sha2}` 纯 SHA-256 Wall 2 构建起纵深防御闭环。
-- **向 v1.0 极简正交表层平滑演进**：本 ADR 确立的底层机制与边界约束无缝承接至 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 的统一表层语法、`Outcome4<T, E>` 唯一格定义与 16 格证明闭环。
+- **向 v1.0 极简正交表层平滑演进**：本 ADR 确立的底层机制与边界约束无缝承接至 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 的统一表层语法、`Outcome4<T, E>` 唯一格定义与 16 格证明闭环。
 
 ### 8.2 强制领域验收门禁（统一收归 `crates/gift-cli/tests/integration/`）
 
@@ -139,4 +139,4 @@ SPEC-M6 明确划定 Gift 与前端生态的职责边界：绝不重造 CSS 布�
 - **验收项 7（迁移与 SSOT）**：`giftc migrate` + `docs-sync --verify-ssot` 与 `scripts/check_ssot.py` 100% 覆盖与零死链门禁；
 - **验收项 8（双时态与零 `@` 模式透镜）**：双时态 Chisholm + 零 `@` 模式透镜元数据（schema lens metadata）N-1/N+1 双向往返无损验证。
 
-本决策自 2026-11-26 起生效，作为 Gift v2.7 全量 45 项架构收敛与 Zone C 防火墙边界的权威架构契约，并由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 承接 v1.0 统一表层与 `Outcome4<T, E>` 闭环。
+本决策自 2026-11-26 起生效，作为 Gift v2.7 全量 45 项架构收敛与 Zone C 防火墙边界的权威架构契约，并由 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 承接 v1.0 统一表层与 `Outcome4<T, E>` 闭环。

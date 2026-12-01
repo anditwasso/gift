@@ -56,6 +56,8 @@ The baseline inventory contained 204 issues, 703 PRs, 2,025 discussion comments,
 
 GitHub Release immutability was enabled and read back. `v0.2.0` remains tag-only. The maintainer signs the release asset record. GitHub private Actions build attestations require an eligible plan.
 
+Reproducibility evidence records the source revision, locked dependencies, toolchain, host, target, features, profile and observable environment. For archives, record how entry order, paths, times and modes are normalized. Compare independently built outputs by digest and verify readback at the distribution boundary. Signature, checksum verification and independent rebuild equality answer separate questions. [Reproducibility obligations](../../OPEN_GAPS.md#historical-obligation-routing)
+
 ## Actions inventory
 
 GitHub accepted retirement of all 131 old repository-defined workflows. It still reports three GitHub-managed entries for Dependabot updates, the dependency graph, and default CodeQL. The repository workflow API rejects disabling those entries. The three workflows defined on `main` are CI, CodeQL, and Release. Private code scanning returned an entitlement error. The existing `main-code-scanning` rule is retained.

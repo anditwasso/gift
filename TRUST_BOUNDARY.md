@@ -1,36 +1,37 @@
-# Gift 信任边界与复核手册
+# Gift Trust Boundary & Security Audit Manual
 
-Wall 1 负责解析、编译、执行和运维，可以引入工作区外依赖。Wall 2 独立核验证书和领域证据，由 `gift-tcb-core`、`tcb/` 的微内核与裁决汇聚器以及 `gift-verifier` 组成。当前成员与依赖以各 [Cargo 清单](Cargo.toml)为准，核验模型见[验证规范](spec/06_VERIFICATION_AND_WALL2_TCB.md)。
+Gift separates **untrusted compiler/runtime convenience (Wall 1)** from **independent cryptographic/semantic verification (Wall 2)**. Wall 1 MAY use audited external dependencies behind feature gates in [Cargo.lock](Cargo.lock). Wall 2 MUST remain isolated, dependency-free, `#![forbid(unsafe_code)]`, and bounded by hard SLOC ceilings ([Clean Spec §6](spec/06_VERIFICATION_AND_WALL2_TCB.md)).
 
-## 1. 依赖与预算
+## 1. Dependencies and SLOC Ceilings
 
-- `just dag` 检查工作区依赖图无环、Wall 1 到 Wall 2 不可达、`gift-tcb-core` 出度为零，以及 Wall 2 不含第三方依赖。检查器同时验证 Wall 2 crate 的 `#![forbid(unsafe_code)]` 和 Wall 2 库的 `#![no_std]`。见 [DAG 检查器](scripts/check_star11_dag.py)。
-- `just sloc` 对 `gift-tcb-core`、裁决汇聚器、验证器以及每个微内核分别执行 SLOC 预算。限值和计数规则见 [SLOC 检查器](scripts/check_tcb_sloc.py)。
+Two mechanical CI checks enforce Wall 2 boundaries on every change (see [SYSTEM_SNAPSHOT.md](docs/generated/SYSTEM_SNAPSHOT.md#workspace-topology) for exact measured SLOC):
 
-| 范围 | SLOC 上限 |
-| --- | ---: |
-| `gift-tcb-core` | 2,000 |
-| `gift-verdict-mux` | 220 |
-| `gift-verifier` | 400 |
-| 每个领域微内核 | 450 |
+- **`just dag` (`scripts/check_star11_dag.py`)**: Inspects `cargo metadata --no-deps` to verify zero workspace cycles, zero dependency paths from Wall 1 (including `giftc` and `gift-ops`) into Wall 2, zero out-degree on `gift-tcb-core`, **zero third-party crate dependencies on Wall 2**, `#![forbid(unsafe_code)]` on every Wall 2 crate, and `#![no_std]` on every Wall 2 library crate.
+- **`just sloc` (`scripts/check_tcb_sloc.py`)**: Counts non-empty, non-comment Rust source lines across all 15 Wall 2 crates and rejects any breach of the constitutional budgets below:
 
-## 2. 证书与独立验证
+| Wall 2 Component | Crate Path(s) | Hard SLOC Ceiling | Runtime Attribute |
+| --- | --- | ---: | --- |
+| TCB Root & `GFC3-v1` Core | [`crates/gift-tcb-core`](crates/gift-tcb-core/) | `<= 2,000` | `#![no_std]`, `#![forbid(unsafe_code)]` |
+| 4-Gate Fail-Closed Verdict Mux | [`tcb/gift-verdict-mux`](tcb/gift-verdict-mux/) | `<= 220` | `#![no_std]`, `#![forbid(unsafe_code)]` |
+| Standalone Verifier CLI | [`bin/gift-verifier`](bin/gift-verifier/) | `<= 400` | `std` CLI, `#![forbid(unsafe_code)]` |
+| 12 Domain Microkernels | `tcb/gift-mk-*` | `<= 450` each (`<= 5,400` combined) | `#![no_std]`, `#![forbid(unsafe_code)]` |
 
-使用[快速上手](docs/guides/QUICKSTART_HUMAN_5MIN.md)中的命令复现证书生成、Gate 1 核验和四门自测。当前 `giftc verify` 提取演示义务并输出布尔证明，证书承诺绑定 Gift 源文件字节。向 `gift-verifier --verify-gfc3` 显式传递 `--artifact` 或 `--artifact-sha256`，可将核验绑定到调用者提供的输入。
+## 2. Certificate and Verifier Modes
 
-| 关卡 | 责任与组件 |
-| --- | --- |
-| Gate 1 | `gift-tcb-core` 核验 GFC3 证书和输入承诺。 |
-| Gate 2 | 源码与内存。`gift-mk-src-za`、`gift-mk-memir`。 |
-| Gate 3 | 机器码与安全。`gift-mk-mach-{rv64,a64,x86,wasm}`、`gift-mk-mpk-x86`、`gift-mk-crypto-ct`。 |
-| Gate 4 | 领域。`gift-mk-epoch-lens`、`gift-mk-gpu-spirv`、`gift-mk-mmio-svd`、`gift-mk-rtic-srp`。 |
+`gift-verifier` ([bin/gift-verifier/src/main.rs](bin/gift-verifier/src/main.rs)) implements three distinct execution modes with explicit, non-inflated claim boundaries:
 
-`gift-verifier --gates` 列出关卡和微内核。`--self-test` 检查内置 GFC3 证书，同时为 12 个微内核构造收据、核对收据并送入四路裁决汇聚器，覆盖接受和拒绝分支。各领域微内核的实际输入由本身的实现和测试覆盖。`--verify-gfc3` 运行 Gate 1，并输出验收状态与摘要。该命令的参数、输入绑定和成功路径见[验证器实现](bin/gift-verifier/src/main.rs)。
+| Mode / Gate | Scope & What Is Actually Verified | Evidence Boundary (`v0.2.0`) |
+| --- | --- | --- |
+| **`gift-verifier --gates`** | Enumerates the 4 gates and 12 microkernels (`src-za`, `memir`, `mach-{rv64,a64,x86,wasm}`, `mpk-x86`, `crypto-ct`, `epoch-lens`, `gpu-spirv`, `mmio-svd`, `rtic-srp`). | Static inventory only; does not inspect source or binary artifacts. |
+| **`gift-verifier --self-test`** | Exercises `gift-tcb-core` on an embedded GFC3 certificate and tests all 12 microkernels + `gift-verdict-mux` across synthetic accept/reject receipts. | Proves verifier internal logic & mux fail-closed behavior on built-in fixtures. |
+| **`gift-verifier --verify-gfc3 <cert> [--artifact <file> \| --artifact-sha256 <hex64>]`** | Runs **Gate 1** (`gift-tcb-core`): checks `GFC3` certificate well-formedness, bans trust-hole opcodes (`GfcRule::TrustHole`), and checks SHA-256 input commitment when caller supplies `--artifact` or `--artifact-sha256`. | Currently `giftc verify` lowers a demonstration obligation bound to source bytes rather than full source-contract obligations or native machine-code receipts (`GAP-V3-01`). |
 
-编译产物与源码契约的端到端证明仍由[开放缺口](OPEN_GAPS.md)跟踪。`giftc build --verify-diff` 的 VM 对拍条件见[工具链参考](docs/reference/TOOLCHAIN.md#构建目标)。
+Individual domain microkernels (`tcb/gift-mk-*`) carry their own unit tests covering real gate inputs, while end-to-end wiring from `giftc` into Gates 2–4 remains tracked in [OPEN_GAPS.md](OPEN_GAPS.md).
 
-## 3. 形式化模型与静态规范检查
+## 3. Formal Models and Static Checks
 
-`python -B spec/machine/check_clean_spec.py` 进行静态规范、注册表和证明源码一致性检查。Lean 内核构建与公理审计使用 [Lean 工程入口](proofs/lean4/README.md)中的 `lake build` 和 `lake exe axiom-check`，由 [CI](.github/workflows/ci.yml)运行。
+Gift tracks three distinct assurance levels (see [`VERIFICATION_AND_PROOF_MATRIX.md`](docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md) for the unified `Law -> HB -> Hop -> L1/L2/L3` causal spine) so Level 1 proofs are never conflated with end-to-end Level 3 compiler soundness:
 
-报告安全问题时，使用[私密披露渠道](SECURITY.md)。
+- **Level 1 (Abstract Formal Models — Lean 4)**: `proofs/lean4/` formalizes Gift's surface grammar, type/effect soundness, MVS-2A memory rules, distributed CALM/consensus safety, and Wall 2 model guarantees under `0 sorry` / `0 admit` / standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`). Audited by `just proofs` ([AxiomCheck.lean](proofs/lean4/Audit/AxiomCheck.lean)) and indexed in [THEOREM_INDEX.md](proofs/THEOREM_INDEX.md).
+- **Level 2 (Independent Artifact & Cross-Check Verification)**: `gift-verifier` (`GFC3-v1`), `giftc build --verify-diff` (`UpqVm` pre/post-opt oracle), Red-Team 64-vector suite (`just spec-check`), and mechanical Star-11/Clean-Spec/Doc CI gates (`just wave0-gate`).
+- **Level 3 (Certified Compiler Bisimulation — Planned)**: Full machine-checked refinement from `.gift` source semantics through optimized IR to emitted native machine code is **not claimed in `v0.2.0`** and is tracked in [OPEN_GAPS.md](OPEN_GAPS.md).

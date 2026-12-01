@@ -5,8 +5,8 @@ description: Audit Gift release sources, artifact provenance, checksums, and the
 
 # gift-release-audit
 
-1. Start with the [private release procedure](../../../docs/governance/REPOSITORY_HYGIENE.md#release-procedure), [release workflow](../../../.github/workflows/release.yml), and [release contract](../../../scripts/gift_release.py). Verify the requested tag, exact revision, and available build evidence through their owners.
-2. Use `python -B scripts/test_gift_release.py` to verify the local release contract. Use `python -B scripts/check_repository_hygiene.py` for action pins and preserved refs when authenticated access is available. Follow the [repository gates](../../../scripts/README.md) for verification evidence.
-3. Check that publication, artifact signing and immutability claims match provider readback and the release procedure. Publishing and any external changes require authorization for the specific operation.
+1. Start with the [private release procedure](../../../docs/governance/REPOSITORY_HYGIENE.md#release-procedure), [security ops & supply-chain guide](../../../docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md), [release workflow](../../../.github/workflows/release.yml), and [release contract](../../../scripts/gift_release.py).
+2. Run `python -B scripts/test_gift_release.py` to test the local release contract and `python -B scripts/check_repository_hygiene.py` (when authenticated `gh` CLI access is available) for action SHA pins and preserved refs. Follow [scripts/README.md](../../../scripts/README.md) for gate scope.
+3. Verify release publication, checksum (`SHA256SUMS`), and CycloneDX SBOM claims against provider readback. Do not confuse `gift-ops` built-in sample exercises (`GAP-V3-04`) with live release artifacts. Publishing or external mutations require explicit user authorization.
 
-Routine documentation changes belong to [gift-ssot-docs](../gift-ssot-docs/SKILL.md). The earlier dual-archive scripts and [gate matrix](references/release-gate-matrix.md) are historical.
+Documentation changes belong to [gift-ssot-docs](../gift-ssot-docs/SKILL.md). Gate triggers and release procedures live in [scripts/README.md](../../../scripts/README.md) and [REPOSITORY_HYGIENE.md](../../../docs/governance/REPOSITORY_HYGIENE.md).

@@ -1,7 +1,0 @@
-#!/usr/bin/env sh
-set -eu
-
-# shellcheck disable=SC2086
-cargo test ${CARGO_OFFLINE:-}
-# shellcheck disable=SC2086
-cargo run ${CARGO_OFFLINE:-} -p gift-cli --bin giftc -- docs-sync --verify-ssot .

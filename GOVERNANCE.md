@@ -8,7 +8,7 @@ This document governs both **community stewardship** (decision authority, consen
 
 Companion governance and operational pointers:
 
-- [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md) — Thin compatibility redirect pointer retained for existing `docs/` links.
+- [`docs/governance/DOCS_ARCHITECTURE.md`](./docs/governance/DOCS_ARCHITECTURE.md) & [`docs/ARCHITECTURE.toml`](./docs/ARCHITECTURE.toml) — Five-plane documentation standard and single-owner registry.
 - [`MAINTAINERS.md`](./MAINTAINERS.md) — Current subsystem ownership mapping and code-review escalation aligned with [`.github/CODEOWNERS`](./.github/CODEOWNERS).
 - [`STABILITY.md`](./STABILITY.md) — Semantic Versioning 2.0.0 guarantees, frozen vs. experimental surfaces at `v0.2.0`, and post-`1.0.0` edition evolution rules.
 - [`SECURITY.md`](./SECURITY.md) — Private vulnerability disclosure and TCB security response policy.
@@ -63,12 +63,12 @@ Gift uses a tiered, consensus-seeking model modeled after Rust and CNCF project 
 Bug fixes, test additions, documentation updates, internal refactorings that preserve semantics, and non-breaking improvements to experimental tooling are decided by **lazy consensus** among relevant subsystem reviewers and require:
 
 1. Approval from at least one maintainer, with a second review for changes to core compiler semantics or proofs when at least two maintainers are active. A sole maintainer MUST record their review and exact-revision CI evidence in the pull request before merging. The record MUST identify any review that could not be independent.
-2. Passing all Star-11 constitutional gates (`python3 scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`).
-3. Cross-layer closure across code, tests, and documentation.
+2. Passing all Star-11 constitutional gates (`python -B scripts/verify_v02_world_standard.py`, `just docs-check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`).
+3. Cross-layer closure across code, tests, and documentation ([documentation registry](./docs/ARCHITECTURE.toml)).
 
 ### 4.2 Substantive Language, TCB, Proof, and Architecture Changes
 
-Changes that alter the 21-keyword grammar, modify `tcb_island` bounds or `BOUNDARY_MANIFEST.json`, change Lean 4 soundness obligations, alter frozen surfaces in [`STABILITY.md`](./STABILITY.md), or introduce new public wire/ABI contracts (`GFC3-v1`, `GFABI1`, `GFTREC01`) MUST follow the RFC process in [`rfcs/README.md`](./rfcs/README.md):
+Changes that alter the 21-keyword grammar, modify `tcb_island` bounds or `BOUNDARY_MANIFEST.json`, change Lean 4 soundness obligations, alter frozen surfaces in [`STABILITY.md`](./STABILITY.md), or introduce new public wire/ABI contracts (`GFC3-v1`, `GFI2`, `GFTSPAN1`, `GFABI1`) MUST follow the RFC process in [`rfcs/README.md`](./rfcs/README.md):
 
 1. A complete RFC proposal is opened using [`rfcs/0000-template.md`](./rfcs/0000-template.md).
 2. Once technical review converges, a Maintainer initiates a **10-calendar-day Final Comment Period (FCP)** announcing the proposed disposition (merge, close, or postpone).
@@ -80,9 +80,9 @@ Changes that alter the 21-keyword grammar, modify `tcb_island` bounds or `BOUNDA
 Routine pull requests and standard lazy consensus MUST NOT:
 
 - Bypass or remove `#![forbid(unsafe_code)]` in active workspace crates.
-- Introduce external crate dependencies into the 27-crate workspace or violate `tcb_island` DAG isolation (`scripts/check_star11_dag.py`) or SLOC ceilings (`scripts/check_tcb_sloc.py`).
+- Introduce external crate dependencies into **Wall 2** (`crates/gift-tcb-core`, `tcb/`, `bin/gift-verifier`), introduce unreviewed external crates into Wall 1 outside explicit Cargo feature gates in `Cargo.toml`, or violate `tcb_island` DAG isolation (`scripts/check_star11_dag.py`) or SLOC ceilings (`scripts/check_tcb_sloc.py`).
 - Introduce `sorry`, `admit`, or custom axioms in `proofs/lean4/`.
-- Weaken the four-tier evidence lattice (`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`) or permit proof laundering.
+- Weaken the three-tier evidence lattice (`Trust ⊑ Dst ⊑ Proven` in `crates/gift-tcb-core` & Clean Spec `06`) or permit proof laundering.
 - Collapse Zone A/B/C isolation or bypass independent `GFC3-v1` verification (`crates/gift-tcb-core/`, `tcb/gift-mk-*`, `bin/gift-verifier/`).
 
 Any proposal seeking to modify these constitutional invariants requires a formal RFC, a minimum **14-calendar-day FCP**, and **unanimous approval** of all active Maintainers.
@@ -122,7 +122,7 @@ A Maintainer may be removed for serious violations of [`.github/CODE_OF_CONDUCT.
 All repository knowledge is anchored to the **Dual-Core Executable Truth** (the **27-crate Star-11 Rust 2024 workspace** in [`Cargo.toml`](./Cargo.toml) and the Lean 4 proof suite in [`proofs/lean4/Gift.lean`](./proofs/lean4/Gift.lean)):
 
 1. **Documentation authority**. [Clean Spec](spec/README.md) defines normative behavior. Cargo manifests, CLI implementations, the Lean project, and executable checks provide implementation evidence. Record gaps between specification and implementation in [OPEN_GAPS.md](OPEN_GAPS.md). The [documentation index](docs/README.md) describes the lifecycle of preserved records.
-2. **Zero-Loss Research Preservation**: Historical architecture research papers (`docs/architecture/*`) and ADRs (`docs/adr/*`) are preserved in-repo with zero knowledge loss while active root/index documents accurately reflect the current `v0.2.0` implementation.
+2. **Research and decision provenance.** Preserve exact source revisions and paths for retired material. Carry applicable decisions and unverified obligations forward under current owners. [Documentation architecture](docs/governance/DOCS_ARCHITECTURE.md) · [Git provenance](docs/archive/README.md)
 3. **Mechanical Verification Ratchets**: Every PR MUST pass `scripts/check_star11_dag.py`, `scripts/check_tcb_sloc.py`, `spec/machine/check_clean_spec.py`, `scripts/check_documentation.py`, `scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`.
 
 ### 6.1 Branches, Git tags, and releases

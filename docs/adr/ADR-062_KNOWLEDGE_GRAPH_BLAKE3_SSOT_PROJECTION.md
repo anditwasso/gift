@@ -9,7 +9,7 @@ axis: Zero-Drift-Projection
 # ADR-062：Obsidian 知识图谱、纯 Rust BLAKE3 `docs-sync` 与双正交完备尺子
 
 - **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M5](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) · [宪法总纲](../spec/00_CONSTITUTION_AND_NUMBERS.md)
+- **精化规范**：[SPEC-M5](../archive/README.md#v01-corpus-disposition) · [宪法总纲](../archive/README.md#v01-corpus-disposition)
 
 ## 背景与核心冲突
 大块单一巨型规约文件会导致一处改动全身标黄和海量 Token 浪费；历史归档混入活跃检索目录会毒化 AI 上下文；手写状态总表几乎在提交瞬间即与代码及 Lean 证明脱节；引入 Python/Node 构建脚本又违反单引擎零重型运行时铁律。
@@ -30,5 +30,5 @@ axis: Zero-Drift-Projection
 零外部运行时、密码学级 Spec-Lean-Rust 三方对齐、Obsidian 原生可视化图谱及诚实反映真机 `lean` 工具链在位情况。
 
 ## 知识图谱关联边（Knowledge Graph Edges）
-- `[refines]` $\to$ [SPEC-M5](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)
+- `[refines]` $\to$ [SPEC-M5](../archive/README.md#v01-corpus-disposition)
 - `[refines]` $\to$ `crates/gift-cli/src/docs_publisher.rs`

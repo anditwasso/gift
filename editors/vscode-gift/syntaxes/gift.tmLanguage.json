@@ -525,7 +525,7 @@
         },
         {
           "name": "punctuation.separator.arrow.gift",
-          "match": "=>|->"
+          "match": "->"
         },
         {
           "name": "keyword.operator.range.gift",

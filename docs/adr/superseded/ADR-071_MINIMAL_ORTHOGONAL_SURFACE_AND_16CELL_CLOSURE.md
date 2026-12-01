@@ -13,8 +13,8 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 - **状态**：`部分取代（Partially Superseded by ADR-072 / ADR-074：保留 Class A 8 项 LL(1)/健全性修复，取代 Class B 28 词扩张）`
 - **日期**：2026-11-27
-- **裁决范围**：[`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)、[`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md)、[`docs/spec/M3_SCOPE_MODULE_EDITION.md`](../../spec/M3_SCOPE_MODULE_EDITION.md)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../../spec/M4_SEMANTICS_TYPES_PROOFS.md)、[`proofs/lean4/Gift.lean`](../../../proofs/lean4/Gift.lean)
-- **前序承接**：[`ADR-056`](../ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md)、[`ADR-057`](../ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)、[`ADR-058`](../ADR-058_FE03_LEXICAL_ZERO_SHADOW_ENTITY_LOCALITY.md)、[`ADR-063`](../ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)、[`ADR-067`](../ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-068`](./ADR-068_SINGLE_SURFACE_NO_LEGACY.md)、[`ADR-070`](../ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
+- **裁决范围**：[`docs/spec/ref/grammar.ebnf`](../../archive/README.md#v01-corpus-disposition)、[`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../../archive/README.md#v01-corpus-disposition)、[`docs/spec/M3_SCOPE_MODULE_EDITION.md`](../../archive/README.md#v01-corpus-disposition)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../../archive/README.md#v01-corpus-disposition)、[`proofs/lean4/Gift.lean`](../../../proofs/lean4/Gift.lean)
+- **前序承接**：[`ADR-056`](../ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md)、[`ADR-057`](../ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)、[`ADR-058`](../ADR-058_FE03_LEXICAL_ZERO_SHADOW_ENTITY_LOCALITY.md)、[`ADR-063`](../ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)、[`ADR-067`](../ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-068`](ADR-068_SINGLE_SURFACE_NO_LEGACY.md)、[`ADR-070`](../ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
 - **后续取代**：[`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
 
 ## 1. 背景与问题陈述
@@ -66,7 +66,7 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 ## 4. 机械验证与 16 单元闭环对齐
 
-1. **机械 LL(1) 检验门禁**：新增纯 Python 零外部依赖分析器 [`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)，直接解析 [`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)，以不动点算法计算全部产生式及子表达式的 `NULLABLE`、`FIRST` 与 `FOLLOW` 集合，并强制断言：
+1. **机械 LL(1) 检验门禁**：新增纯 Python 零外部依赖分析器 [`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)，直接解析 [`docs/spec/ref/grammar.ebnf`](../../archive/README.md#v01-corpus-disposition)，以不动点算法计算全部产生式及子表达式的 `NULLABLE`、`FIRST` 与 `FOLLOW` 集合，并强制断言：
    - 未定义非终结符数量 = `0`；
    - 自起始符号 `Program` 不可达规则数量 = `0`；
    - 禁用终结符 `';'` 出现次数 = `0`；
@@ -79,7 +79,7 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 ## 5. 帕累托前沿与 16 单元全链形式化证明映射（`Gift59`–`Gift64`）
 
-为将 [`ADR-067`](../ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) 确立的帕累托权衡拐点（`P-1`–`P-10`）与 [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md) 定义的 4 跳 × 4 公理证明矩阵（`G-01`–`G-20`）统一纳入机械化证明基线，Lean 4 形式化证明库扩展至 **64 个模块（`Gift01`–`Gift64`）**。其中 `Gift59`–`Gift64` 构成帕累托最优与 16 单元全链形式化闭环专章，后续由 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4 将其从有限样本比较性检验升级为 8 轴 `O1..O8` 无限空间全称不可能性下界证明体系：
+为将 [`ADR-067`](../ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) 确立的帕累托权衡拐点（`P-1`–`P-10`）与 [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../../archive/README.md#v01-corpus-disposition) 定义的 4 跳 × 4 公理证明矩阵（`G-01`–`G-20`）统一纳入机械化证明基线，Lean 4 形式化证明库扩展至 **64 个模块（`Gift01`–`Gift64`）**。其中 `Gift59`–`Gift64` 构成帕累托最优与 16 单元全链形式化闭环专章，后续由 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4 将其从有限样本比较性检验升级为 8 轴 `O1..O8` 无限空间全称不可能性下界证明体系：
 
 | Lean 4 模块 | 证明域与核心命题 | 覆盖 16 单元 / 元目标 | 对接规范与帕累托拐点 |
 | :--- | :--- | :--- | :--- |
@@ -97,8 +97,8 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 - `[superseded_in_part_by]` $\to$ [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)（取代 Class B 28 词扩张并收束至 `16+4+2=22` 词；完整保留 Class A 8 项 LL(1) 与健全性修复）
 - `[supersedes]` $\to$ [`ADR-063`](../ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)（表层文法产生式部分，继承其 16 单元闭环公理）
 - `[refines]` $\to$ [`ADR-067`](../ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)（将帕累托拐点 `P-1`–`P-10` 映射至 `Gift59`–`Gift64` 形式化闭环）
-- `[refines]` $\to$ [`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md)
-- `[refines]` $\to$ [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
-- `[governs]` $\to$ [`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)
+- `[refines]` $\to$ [`docs/spec/M2_SYNTAX_CST_FMT.md`](../../archive/README.md#v01-corpus-disposition)
+- `[refines]` $\to$ [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/spec/ref/grammar.ebnf`](../../archive/README.md#v01-corpus-disposition)
 - `[verified_by]` $\to$ [`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)
 - `[verified_by]` $\to$ [`proofs/lean4/Gift.lean`](../../../proofs/lean4/Gift.lean)

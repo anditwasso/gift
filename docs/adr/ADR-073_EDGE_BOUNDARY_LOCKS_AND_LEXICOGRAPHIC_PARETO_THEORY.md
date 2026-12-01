@@ -22,12 +22,12 @@ depends_on:
 
 - **状态**：`已采纳（Accepted）`
 - **日期**：2026-11-27
-- **裁决范围**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md)、[`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)、[`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md)、[`docs/architecture/ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md)、[`llms.txt`](../../llms.txt)
-- **前序承接关系**：直接承接 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 关键字自举拐点、8 轴目标向量 `O1`–`O8` 与无限空间全局帕累托框架）、[`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)（语法帕累托拐点与 `P-1`/`P-3` 原则）、[`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)（Zone A/B/C 三区边界）与 [`ADR-064`](./ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md)（香农意图槽位模型）
+- **裁决范围**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/M1_LEXER_PHYSICAL.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../archive/README.md#v01-corpus-disposition)、[`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../archive/README.md#v01-corpus-disposition)、[`docs/architecture/ARCHITECTURE_STANDARD.md`](../archive/README.md#v01-corpus-disposition)、[`llms.txt`](../../llms.txt)
+- **前序承接关系**：直接承接 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 关键字自举拐点、8 轴目标向量 `O1`–`O8` 与无限空间全局帕累托框架）、[`ADR-067`](ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)（语法帕累托拐点与 `P-1`/`P-3` 原则）、[`ADR-065`](ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)（Zone A/B/C 三区边界）与 [`ADR-064`](ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md)（香农意图槽位模型）
 
 ## 1. 背景与待解边缘问题
 
-[`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 已锁定 Gift 的第一性原理核心基座：以选择性控制（人只控制必要意图）为公理，确立 P-1 零重载 `16 + 4 + 2 = 22` 关键字自举拐点、8 轴目标向量 $\mathbf{O}(L) = (O_1, \dots, O_8)$、正交四层零漂移信息架构及无限可行空间上的全局帕累托最优证明框架。然而，在核心硬约束集合 $F$ 确定之后，编译器与语言生态的工程落地仍存在三项典型的**边缘边界（Edge Boundary, EB）权衡问题**，若不以统一数学框架显式锁定，极易在实现阶段诱发目标漂移或范围失控：
+[`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 已锁定 Gift 的第一性原理核心基座：以选择性控制（人只控制必要意图）为公理，确立 P-1 零重载 `16 + 4 + 2 = 22` 关键字自举拐点、8 轴目标向量 $\mathbf{O}(L) = (O_1, \dots, O_8)$、正交四层零漂移信息架构及无限可行空间上的全局帕累托最优证明框架。然而，在核心硬约束集合 $F$ 确定之后，编译器与语言生态的工程落地仍存在三项典型的**边缘边界（Edge Boundary, EB）权衡问题**，若不以统一数学框架显式锁定，极易在实现阶段诱发目标漂移或范围失控：
 
 1. **硬约束基座与边缘帕累托权衡的理论统一问题**：形式化不可能性硬约束（如 LL(1) 无歧义、停机与 Rice 边界诚实性、最小 TCB）与连续/离散工程权衡（如 LLM 先验适配成本、自举覆盖比例、分阶段交付切线）之间缺乏显式的层级耦合定义，容易导致“用工程妥协侵蚀硬约束”或“用僵化教条阻塞工程落地”两类极端偏差。
 2. **EB-1（原生最优语法 vs 通用 LLM 预训练先验）**：通用大语言模型在海量历史语料上对 `if`、`let`、`var`、`pub`、`use`、`while` 等传统语法具有更强的零样本先验概率；是否应当为迎合既有预训练分布而放宽 `ADR-072` 的 22 关键字 P-1 零重载表层，必须给出渐近信息论判据。
@@ -59,7 +59,7 @@ $$\operatorname{lex-min}_{L \in \mathcal{U}} \Big( V_1(L),\ \mathbf{J}_2(L) \Big
 
 $$R(D) = \min_{p(\hat{x} \mid x) :\, \mathbb{E}[d(x, \hat{x})] \le D} I(X; \hat{X})$$
 
-其中失真度 $d(x, \hat{x})$ 度量意图到机器执行语义的偏差（包含歧义解析、隐式语义重载、未声明效应泄漏与伪验证）。结合 [`ADR-064`](./ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md) 与 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 的 MDL 准则：
+其中失真度 $d(x, \hat{x})$ 度量意图到机器执行语义的偏差（包含歧义解析、隐式语义重载、未声明效应泄漏与伪验证）。结合 [`ADR-064`](ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md) 与 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 的 MDL 准则：
 
 1. **Priority-1 对应零语义失真约束（$D_{\text{sem}} = 0$）**：在可行域 $F$ 内，语言编码必须对声明意图保持无损可逆（`OverloadEntropy(G) = 0`、LL(1) 唯一解析树与声称证据格无空洞），此时所需最小信息率下界为香农意图熵 $H(X)$。
 2. **Priority-2 对应零失真流形上的 MDL + 先验散度总码长极小化**：在 $D_{\text{sem}} = 0$ 的约束流形 $F$ 上，给定包含 $|\mathcal{C}|$ 份程序的长期语料 $\mathcal{C}$ 及外部通用模型先验分布 $P_{\text{LLM}}$，系统全生命周期总编码代价可精确分解为两项：
@@ -87,7 +87,7 @@ $$L_{\text{life}}(G, \mathcal{C}) = \underbrace{L(G) + L_{\text{adapter}}(G, P_{
 ```
 
 - **上半圆（Core Human Intent $\to$ Edge Pareto Trade-off）**：从选择性控制公理与 `O1`–`O8` 硬约束出发，先锁定 Priority-1 可行域 $F$，再识别 $F$ 上尚未被硬约束唯一决定的 Priority-2 工程自由度（形成边缘权衡候选集）。
-- **下半圆（Edge Pareto Trade-off $\to$ Precise Boundary）**：对候选集施加四类可证伪压力测试——（a）渐近码长 $O(1)$ vs $O(|\mathcal{C}|)$ 支配性检验、（b）三区物理资源与递归数据结构反例、（c）最小可行纵向闭环依赖拓扑分析、（d）Stage 4 实证基准（`Gift-Eval-50`）遥测。凡被反例证伪或被严格支配的候选方案立即剔除，余下的非支配前沿即锁定为精确边缘边界，并将新发现的边界反例回流至 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4 的四阶段闭环管线。
+- **下半圆（Edge Pareto Trade-off $\to$ Precise Boundary）**：对候选集施加四类可证伪压力测试——（a）渐近码长 $O(1)$ vs $O(|\mathcal{C}|)$ 支配性检验、（b）三区物理资源与递归数据结构反例、（c）最小可行纵向闭环依赖拓扑分析、（d）Stage 4 实证基准（`Gift-Eval-50`）遥测。凡被反例证伪或被严格支配的候选方案立即剔除，余下的非支配前沿即锁定为精确边缘边界，并将新发现的边界反例回流至 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4 的四阶段闭环管线。
 
 ## 3. 边缘边界锁定 EB-1：原生最优语法 vs 通用 LLM 预训练先验
 
@@ -97,7 +97,7 @@ $$L_{\text{life}}(G, \mathcal{C}) = \underbrace{L(G) + L_{\text{adapter}}(G, P_{
 
 1. **原生最优语法的摊销 $O(1)$ KL 散度税**：由于通用 LLM 的预训练分布 $P_{\text{LLM}}$ 偏向 C/Rust/Python 历史语法，初次生成 Gift 源码时存在先验分布偏移 $D_{\text{KL}}(P_{\text{Gift}} \| P_{\text{LLM}}) > 0$。然而，该偏移可由两项固定长度的外部机制在会话级一次摊销：
    - **紧凑上下文协议 `llms.txt`（严格 $< 450$ Token）**：以结构化极简规格注入 22 关键字表、核心产生式与零重载约束，使条件先验分布 $P_{\text{LLM}}(\cdot \mid H_{\text{llms}})$ 快速收敛至 $P_{\text{Gift}}$；
-   - **单步确定性 JSON 修复回路（1-step JSON Repair）**：借助 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) 的 `giftc check --json` / `--llm-compact` 机器可应用修复补丁（`MachineApplicable` span edits），在 0 冲突 LL(1) 文法保障下将偶发词法/句法先验滑移在常数步（$\le 1$ 步）内确定性收敛。
+   - **单步确定性 JSON 修复回路（1-step JSON Repair）**：借助 [`SPEC-M5`](../archive/README.md#v01-corpus-disposition) 的 `giftc check --json` / `--llm-compact` 机器可应用修复补丁（`MachineApplicable` span edits），在 0 冲突 LL(1) 文法保障下将偶发词法/句法先验滑移在常数步（$\le 1$ 步）内确定性收敛。
    - **渐近复杂度**：由于 $|H_{\text{llms}}| < 450$ Token 与单步修复补丁长度均与仓库总规模 $|\mathcal{C}|$ 无关，其全语料总开销为 $O(1)$（按单文件或单函数摊销为 $O(1 / |\mathcal{C}|) \to 0$）。
 2. **迎合预训练先验的永久 $O(|\mathcal{C}|)$ 结构税**：若为降低零样本先验偏移而引入 `if`/`let`/`var`/`pub`/`use`/`while` 等历史样板词，或允许 `type`/`unit`/`fn`/`decide` 跨语义域重载，则每份源文件、每条声明与每条分支均须永久支付额外的词元编码长度、解析歧义消解开销与认知重载熵。该代价随语料规模呈线性永久累积，总开销为 $\Omega(|\mathcal{C}|)$，无法通过工具或后训练消除。
 
@@ -146,7 +146,7 @@ $$L_{\text{life}}(G, \mathcal{C}) = \underbrace{L(G) + L_{\text{adapter}}(G, P_{
 
 ## 5. 边缘边界锁定 EB-3：分阶段工程切线（Phased Engineering Cutline）
 
-为防止单主干编译器在早期研发阶段陷入“横向特性蔓延导致纵向闭环迟迟无法跑通”的工程失效，本裁决结合 [`SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) 的 6 阶段单主干管线与 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4 的四阶段闭环研发管线，正式锁定 **EB-3 三阶段工程切线**：
+为防止单主干编译器在早期研发阶段陷入“横向特性蔓延导致纵向闭环迟迟无法跑通”的工程失效，本裁决结合 [`SINGLE_SPINE_COMPILER_SPEC.md`](../archive/README.md#v01-corpus-disposition) 的 6 阶段单主干管线与 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4 的四阶段闭环研发管线，正式锁定 **EB-3 三阶段工程切线**：
 
 | 里程碑阶段 | 阶段定位 | 必须闭合的交付范围（In-Scope Cutline） | 显式延后边界（Explicitly Deferred） | 强制退出门禁（Exit Gate） |
 | :--- | :--- | :--- | :--- | :--- |
@@ -174,14 +174,14 @@ $$L_{\text{life}}(G, \mathcal{C}) = \underbrace{L(G) + L_{\text{adapter}}(G, P_{
 
 ## 7. 知识图谱关联边（Knowledge Graph Edges）
 
-- `[refines]` $\to$ [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（将无限空间帕累托框架统一为词典序约束多目标优化与双半圆证伪闭环，并锁定 EB-1/EB-2/EB-3）
-- `[refines]` $\to$ [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)（以 $O(1)$ KL 税 vs $O(|\mathcal{C}|)$ 结构税深化 `P-1`/`P-3` 语法拐点论证）
-- `[refines]` $\to$ [`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)（将 Zone A/B/C 边界具体化为编译器混合自举 60% / 30% / 10% 切分）
-- `[refines]` $\to$ [`ADR-064`](./ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md)（将香农意图槽位与率失真/MDL 码长分解统一耦合）
-- `[governs]` $\to$ [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)
-- `[governs]` $\to$ [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)
-- `[governs]` $\to$ [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
-- `[governs]` $\to$ [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md)
-- `[governs]` $\to$ [`docs/architecture/ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md)
+- `[refines]` $\to$ [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（将无限空间帕累托框架统一为词典序约束多目标优化与双半圆证伪闭环，并锁定 EB-1/EB-2/EB-3）
+- `[refines]` $\to$ [`ADR-067`](ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)（以 $O(1)$ KL 税 vs $O(|\mathcal{C}|)$ 结构税深化 `P-1`/`P-3` 语法拐点论证）
+- `[refines]` $\to$ [`ADR-065`](ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)（将 Zone A/B/C 边界具体化为编译器混合自举 60% / 30% / 10% 切分）
+- `[refines]` $\to$ [`ADR-064`](ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md)（将香农意图槽位与率失真/MDL 码长分解统一耦合）
+- `[governs]` $\to$ [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/architecture/ARCHITECTURE_STANDARD.md`](../archive/README.md#v01-corpus-disposition)
 - `[governs]` $\to$ [`llms.txt`](../../llms.txt)
 - `[verified_by]` $\to$ [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)

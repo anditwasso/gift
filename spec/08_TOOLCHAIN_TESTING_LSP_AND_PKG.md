@@ -81,4 +81,4 @@
 | 确定性伪随机数 | `rand_chacha`（锁定 **`ChaCha12`**） | 唯一实现 `port DetRng`，全 6 端逐比特一致 |
 | 密码学安全随机源 | `getrandom` | 仅通过 `port CryptoRng` 在 Zone B/C 暴露，Zone A 禁止调用 |
 
-> **原仓诊断与工具链锚点**：原仓 `94d27b90` 全部 231 条历史诊断码至 Clean Spec v1.0 98 条规范码的逐条映射见 `machine/repo_fused/repo_diagnostics_crosswalk.json`；`stdlib.sig` 与 `wire_formats.schema.json` 哈希锚点见 `machine/repo_fused/repo_extra_anchors.json`。
+> **原仓诊断与工具链锚点**。历史交叉表 `machine/repo_fused/repo_diagnostics_crosswalk.json` 保留原仓 `94d27b90` 的导入记录，含原样匹配、导入时匹配和退役标记。现行诊断的意义由 `machine/diagnostics_v1.json` 和实际发出诊断的阶段定义。沿用历史处理策略前，须核对原触发条件、现行诊断和实际输出。`stdlib.sig` 与 `wire_formats.schema.json` 的原件摘要保存在 `machine/repo_fused/repo_extra_anchors.json`。

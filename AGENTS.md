@@ -1,22 +1,25 @@
 # Gift Monorepo Agent Operating Index
 
-Use the [documentation index](docs/README.md) to find the current owners. The [Clean Spec](spec/README.md) defines normative behavior. [Cargo.toml](Cargo.toml), member manifests and CLI dispatch define the checkout. [Trust boundary](TRUST_BOUNDARY.md) and [open gaps](OPEN_GAPS.md) explain the scope of evidence.
+Start from [docs/README.md](docs/README.md) (5-Plane + Diátaxis portal) and [docs/ARCHITECTURE.toml](docs/ARCHITECTURE.toml) (single-owner registry). Normative semantics live in [Clean Spec v1.0](spec/README.md); live metrics and theorem indices are generated in [SYSTEM_SNAPSHOT.md](docs/generated/SYSTEM_SNAPSHOT.md) and [THEOREM_INDEX.md](proofs/THEOREM_INDEX.md). Never guess volatile counts from prose or duplicate facts across planes.
 
-## Working by domain
+Integrate every useful knowledge increment into its current repository owner as part of the change. Apply the [knowledge change rules](docs/governance/DOCS_ARCHITECTURE.md#knowledge-changes) for semantic extraction, preservation, evidence and retirement.
 
-| Task | Current owners |
-| --- | --- |
-| Write or check Gift source | [gift-author](.agents/skills/gift-author/SKILL.md), [Clean Spec grammar](spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md), [showcase examples](examples/README.md) |
-| Change compiler, runtime, or verifier | [gift-compiler-tcb](.agents/skills/gift-compiler-tcb/SKILL.md), [architecture](ARCHITECTURE.md), [trust boundary](TRUST_BOUNDARY.md) |
-| Work on Lean proofs | [gift-formal-proofs](.agents/skills/gift-formal-proofs/SKILL.md), [Lean project](proofs/lean4/README.md), [axiom audit](proofs/lean4/Audit/AxiomCheck.lean) |
-| Migrate existing code or generate language bindings | [gift-polyglot-migration](.agents/skills/gift-polyglot-migration/SKILL.md), [contracts](contracts/README.md), [toolchain](docs/reference/TOOLCHAIN.md) |
-| Maintain docs or specs | [gift-ssot-docs](.agents/skills/gift-ssot-docs/SKILL.md), [documentation index](docs/README.md), `just docs-check` |
-| Verify or publish release artifacts | [gift-release-audit](.agents/skills/gift-release-audit/SKILL.md), [private release procedure](docs/governance/REPOSITORY_HYGIENE.md#release-procedure), [release workflow](.github/workflows/release.yml) |
+## Domain Ownership & Skill Entrypoints
 
-The linked `SKILL.md` files are the current skill entrypoints. Their bundled legacy helpers and references retain the assumptions of their original snapshots. The [prior skill texts](https://github.com/sec-platform/gift/tree/b7aface05e46c96a46e43a36a5a80bfc287d09b0/.agents/skills) are preserved in Git.
+| Domain Task | Skill Entrypoint | Authoritative Workspace Owners |
+| --- | --- | --- |
+| Author or check Gift programs | [gift-author](.agents/skills/gift-author/SKILL.md) | [Clean Spec Grammar](spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) · [examples/](examples/README.md) · [std/](std/MANIFEST.json) |
+| Modify compiler, runtime, CLI, or Wall 2 TCB | [gift-compiler-tcb](.agents/skills/gift-compiler-tcb/SKILL.md) | [ARCHITECTURE.md](ARCHITECTURE.md) · [TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) · [Cargo.toml](Cargo.toml) · [CLI_REFERENCE.md](docs/reference/CLI_REFERENCE.md) |
+| Work on Lean 4 proofs & axiom audit | [gift-formal-proofs](.agents/skills/gift-formal-proofs/SKILL.md) | [proofs/README.md](proofs/README.md) · [proofs/lean4/README.md](proofs/lean4/README.md) · [AxiomCheck.lean](proofs/lean4/Audit/AxiomCheck.lean) |
+| Migrate code or generate FFI bindings | [gift-polyglot-migration](.agents/skills/gift-polyglot-migration/SKILL.md) | [contracts/](contracts/README.md) · [TOOLCHAIN.md](docs/reference/TOOLCHAIN.md) · [OPEN_GAPS.md](OPEN_GAPS.md) |
+| Maintain docs, specs, or ADRs | [gift-ssot-docs](.agents/skills/gift-ssot-docs/SKILL.md) | [docs/README.md](docs/README.md) · [docs/ARCHITECTURE.toml](docs/ARCHITECTURE.toml) · `just docs-sync` · `just docs-check` |
+| Audit or execute private releases | [gift-release-audit](.agents/skills/gift-release-audit/SKILL.md) | [REPOSITORY_HYGIENE.md](docs/governance/REPOSITORY_HYGIENE.md#release-procedure) · [release.yml](.github/workflows/release.yml) |
 
-## Mechanical checks
+All skill workflows live in the 6 maintained `SKILL.md` entrypoints above; authoritative references, templates, and gates live in `docs/`, `rfcs/0000-template.md`, `docs/adr/ADR-000_TEMPLATE.md`, `spec/`, and `scripts/`.
 
-[justfile](justfile) and [CI](.github/workflows/ci.yml) define check entrypoints. Use `just dag` and `just sloc` for Wall 2 boundaries. Keep all workspace crate entry points under `#![forbid(unsafe_code)]`. The Wall 2 island must remain independent and free of third-party crate dependencies. The policy for new dependencies is in [GOVERNANCE.md](GOVERNANCE.md#43-constitutional-floor-non-waivable-invariants).
+## Non-Negotiable Mechanical Gates
 
-Use `just spec-check` for normative manifests and red-team inventory, `just proofs` for the Lean workflow, and `just wave0-gate` for the combined gate. See [scripts/README.md](scripts/README.md) for standalone checks and their evidence. Use `python -B` for standalone Python commands.
+[justfile](justfile) and [ci.yml](.github/workflows/ci.yml) define all verification entrypoints. Use `python -B` for standalone Python invocations:
+
+- **Wall 2 TCB & Safety**: Every workspace crate MUST keep `#![forbid(unsafe_code)]`; Wall 2 (`crates/gift-tcb-core`, `tcb/`, `bin/gift-verifier`) MUST keep `0` third-party dependencies, `0` Wall 1 incoming edges, and SLOC within budget (`just dag`, `just sloc`). Wall 1 third-party dependency policy is governed by [GOVERNANCE.md](GOVERNANCE.md#43-constitutional-floor-non-waivable-invariants).
+- **Spec, Proofs & Docs**: Run `just spec-check` for Clean Spec + 64 Red-Team vectors, `just proofs` for Lean kernel build + axiom check, `just docs-sync` to refresh generated snapshots, `just docs-check` for link/reachability/registry/parity verification, and `just wave0-gate` for the complete gate suite. See [scripts/README.md](scripts/README.md).

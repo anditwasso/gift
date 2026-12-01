@@ -5,8 +5,8 @@ description: Develop or audit the Gift Rust compiler, runtime, CLI, LSP, wire fo
 
 # gift-compiler-tcb
 
-1. Locate the owner in [architecture](../../../ARCHITECTURE.md), the [workspace manifest](../../../Cargo.toml), and [Clean Spec](../../../spec/README.md). Follow the normal CLI or library entrypoint to its implementation and tests.
-2. Use the [trust boundary](../../../TRUST_BOUNDARY.md) and [wire registry](../../../spec/machine/wire_protocols_v1.json) for isolation, dependency, budget, and wire constraints. Keep all first-party crate entry points under `#![forbid(unsafe_code)]` and keep Wall 2 independent of Wall 1 and third-party crates.
-3. Run `just dag` and `just sloc` for the static trust-boundary checks. Use the Rust CI jobs in [CI](../../../.github/workflows/ci.yml) for compiler behavior on the exact revision. Report static and executable evidence separately.
+1. Locate the owning crate in [ARCHITECTURE.md](../../../ARCHITECTURE.md), [Cargo.toml](../../../Cargo.toml), [SYSTEM_SNAPSHOT.md](../../../docs/generated/SYSTEM_SNAPSHOT.md), [docs/architecture/](../../../docs/architecture/README.md), and [Clean Spec](../../../spec/README.md). Check exact CLI dispatch and flags in [CLI_REFERENCE.md](../../../docs/reference/CLI_REFERENCE.md).
+2. Use [TRUST_BOUNDARY.md](../../../TRUST_BOUNDARY.md) and [wire registry](../../../spec/machine/wire_protocols_v1.json) for isolation, dependency, budget, and wire constraints. Keep all first-party crate entrypoints under `#![forbid(unsafe_code)]`, keep Wall 2 (`crates/gift-tcb-core`, `tcb/`, `bin/gift-verifier`) free of third-party crates and `#![no_std]` for libraries, and keep compiler hot paths free of `HashMap`/`HashSet`.
+3. Run `just dag`, `just sloc`, and `python -B scripts/verify_v02_world_standard.py` for static trust-boundary checks. Use the Rust CI jobs in [CI](../../../.github/workflows/ci.yml) (`just check`, `just clippy`, `just test`) for executable compiler verification.
 
-Use [gift-author](../gift-author/SKILL.md) for Gift source and [gift-formal-proofs](../gift-formal-proofs/SKILL.md) for Lean. The bundled [former crate topology](references/crate-dag-and-spine.md) and Rust scanner describe earlier workspace assumptions.
+Use [gift-author](../gift-author/SKILL.md) for Gift source and [gift-formal-proofs](../gift-formal-proofs/SKILL.md) for Lean. All wire, DAG, and security invariants live in [docs/architecture/](../../../docs/architecture/README.md) and [TRUST_BOUNDARY.md](../../../TRUST_BOUNDARY.md).

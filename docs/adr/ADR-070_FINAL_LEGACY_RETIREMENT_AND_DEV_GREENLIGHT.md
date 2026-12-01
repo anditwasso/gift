@@ -21,8 +21,8 @@ axis: Zero-Residue-Dev-Readiness
 | 历史资产来源 | 吸收的唯一核心精华 | 现役落位 |
 | :--- | :--- | :--- |
 | `crates/gift-author-kernel/`（51 源码 / 32.1K LOC） | `core_closure_lock`、`merkle_slsa`、`dbsp_zset`、`escrow_crdt`、`epoch_migration_4d`、`pass5_causal_ui`、`lean_exporter`、`quint_exporter`、`bitemporal_chisholm` | 已 100% 吸收入 `gift-kernel-checker`、`gift-security`、`gift-runtime-ledger`、`gift-v1-frontend` |
-| `schema/`（72 文件 / 908 KB） | 局部重规划契约、两阶段绑定选型/锁定、显式目标画像、需求结构化追溯槽位 | [`SPEC-M3`](../spec/M3_SCOPE_MODULE_EDITION.md)（§4）与 [`SPEC-INFO-01`](../spec/INFORMATION_REPRESENTATION_STANDARD.md)（§5） |
-| `examples/reference-workspace/`（3 YAML） | 受控人工豁免 TTL 逃生舱契约（签发主体/作用范围/TTL/审计理由/复核） | [`SPEC-M3`](../spec/M3_SCOPE_MODULE_EDITION.md)（§4 第 4 项） |
+| `schema/`（72 文件 / 908 KB） | 局部重规划契约、两阶段绑定选型/锁定、显式目标画像、需求结构化追溯槽位 | [`SPEC-M3`](../archive/README.md#v01-corpus-disposition)（§4）与 [`SPEC-INFO-01`](../archive/README.md#v01-corpus-disposition)（§5） |
+| `examples/reference-workspace/`（3 YAML） | 受控人工豁免 TTL 逃生舱契约（签发主体/作用范围/TTL/审计理由/复核） | [`SPEC-M3`](../archive/README.md#v01-corpus-disposition)（§4 第 4 项） |
 | `config/external-capabilities/` & `scripts/verify_and_package_v27.sh` | 外部能力边界登记与串行低内存验证流程 | [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json) 与 `scripts/verify_all.sh` |
 
 ## 2. 物理清零清单（零活跃消费者）
@@ -35,6 +35,6 @@ axis: Zero-Residue-Dev-Readiness
 
 ## 3. 正式开发前工作区基线（11-Crate 纯净单仓）与 `ADR-072`/`ADR-074` 谱系承接
 
-工作区收敛为 **11 个现役纯 Rust 2024 Crate**（全部 `#![forbid(unsafe_code)]`、100% 活跃源码 `@spec(...)` 覆盖、全仓 0 非 ASCII 路径、57 个 Lean `4.36.0` 模块 0 `sorry`），与 [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)（`N-10`）及根目录 [`Cargo.toml`](../../Cargo.toml) 完全一致，正式进入编译器主干开发阶段。
+工作区收敛为 **11 个现役纯 Rust 2024 Crate**（全部 `#![forbid(unsafe_code)]`、100% 活跃源码 `@spec(...)` 覆盖、全仓 0 非 ASCII 路径、57 个 Lean `4.36.0` 模块 0 `sorry`），与 [`00_CONSTITUTION_AND_NUMBERS.md`](../archive/README.md#v01-corpus-disposition)（`N-10`）及根目录 [`Cargo.toml`](../../Cargo.toml) 完全一致，正式进入编译器主干开发阶段。
 
-- **v1.0 统一表层与 16 格封闭证明后续承接**：在 `ADR-070` 确立的 11-Crate 零残留基线之上，由 **[`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)**（取代历史过渡稿 `ADR-071`）作为统一 v1.0 极简正交表层、单一 `Outcome4<T, E>` 恢复格与 16 格封闭证明收敛的正式后继决策，规范层闭合 [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) §5 登记的 `GAP-01..03`，指导后续按 [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P2–P3 完成剩余兼容用例迁移与唯一主干归一。
+- **v1.0 统一表层与 16 格封闭证明后续承接**：在 `ADR-070` 确立的 11-Crate 零残留基线之上，由 **[`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)**（取代历史过渡稿 `ADR-071`）作为统一 v1.0 极简正交表层、单一 `Outcome4<T, E>` 恢复格与 16 格封闭证明收敛的正式后继决策，规范层闭合 [`ADR-068`](superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) §5 登记的 `GAP-01..03`，指导后续按 [`ADR-068`](superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P2–P3 完成剩余兼容用例迁移与唯一主干归一。

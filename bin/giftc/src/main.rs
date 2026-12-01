@@ -61,7 +61,7 @@ COMMANDS:
     pkg           Manage Gift packages and lockfiles
     compat-check  Check API/ABI compatibility against a baseline
     bindgen       Generate FFI bindings for target ecosystems (--lang rust)
-    eject         Eject a 3-Zone acyclic Rust 2024 workspace with Wall 2 VerifiedRange proof erasure
+    eject         Eject a three-zone Rust 2024 workspace with compiler-derived range analysis
     mcp           Query Gift AI-Native MCP workspace index (or --stdio server)
     inspect       Inspect IR, optimizer, IRC regalloc, Pettis-Hansen layout, VerifiedRange, and PersistedCps
 ";
@@ -149,7 +149,7 @@ enum GiftcClapSubcommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Eject a 3-Zone acyclic Rust 2024 workspace with Wall 2 VerifiedRange proof erasure
+    /// Eject a three-zone Rust 2024 workspace with compiler-derived range analysis
     Eject {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -882,7 +882,7 @@ fn inspect_module(path: &str, src: &str) -> Result<String, String> {
          - Optimizer: ipo_inlined={}, sccp={}, gvn={}, egraph_rewrites={}, gcm_hoisted={}, gcm_sunk={}, slp_packs={} ({} lanes), folded={}, dce={}\n\
          - George-Appel IRC: hit_rate={irc_hit_rate_pct}% ({irc_reg}/{irc_tot} values in {k_regs} regs), spill_slots={irc_spills}, actual_spills={irc_act}, moves_coalesced={irc_coal}\n\
          - Pettis-Hansen Layout: hot_fallthroughs={ph_fall}, cold_blocks_sunk={ph_cold}, ordered_blocks={ph_ord}\n\
-         - Wall 2 VerifiedRange: {} proof-erasure certificate(s)\n\
+         - Compiler-derived ranges (Wall 1): {} range record(s)\n\
          - PersistedCps: {cps_ready}/{fn_count} fn(s) resumable-ready (suspension_points={cps_pts}, live_fields={cps_fields}, max_frame={cps_max_b}B)",
         front.checked_types, front.token_count, opt.ipo_inlined, opt.sccp_changes, opt.gvn_eliminated,
         opt.egraph_rewrites, opt.gcm_hoisted, opt.gcm_sunk, opt.slp_packs, opt.slp_lanes,
@@ -1041,7 +1041,7 @@ mod tests {
         }
 
         let report = inspect_module("inspect_smoke.gift", SMOKE_42).expect("inspect succeeds");
-        for s in ["giftc inspect OK:", "UpqNode(s)", "gcm_hoisted=", "slp_packs=", "George-Appel IRC:", "Pettis-Hansen Layout:", "Wall 2 VerifiedRange:", "PersistedCps:"] {
+        for s in ["giftc inspect OK:", "UpqNode(s)", "gcm_hoisted=", "slp_packs=", "George-Appel IRC:", "Pettis-Hansen Layout:", "Compiler-derived ranges (Wall 1):", "PersistedCps:"] {
             assert!(report.contains(s), "inspect report missing `{s}`: {report}");
         }
     }

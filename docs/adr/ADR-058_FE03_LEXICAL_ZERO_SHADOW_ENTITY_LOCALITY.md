@@ -9,7 +9,7 @@ axis: Referential-Locality
 # ADR-058：`FE-03` 词法级零字段遮蔽与仅实体可变局部性
 
 - **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M3](../spec/M3_SCOPE_MODULE_EDITION.md) · 机检定理位于 `Gift50_FrontEndLocalityAndContracts.lean`
+- **精化规范**：[SPEC-M3](../archive/README.md#v01-corpus-disposition) · 机检定理位于 `Gift50_FrontEndLocalityAndContracts.lean`
 
 ## 背景与核心冲突
 免除 `self.` 前缀后，`always buyer + seller == total` 等规律极大提升了可读性；但如果实体内函数参数或局部变量允许与字段重名，或外部普通函数能任意原地修改共享引用，则会同时遭遇静默遮蔽（Shadowing）与跨函数别名远距破坏（Hickey 反驳攻击）。
@@ -26,6 +26,6 @@ axis: Referential-Locality
 同时达成“零 `self.` 噪音”与“零静默遮蔽 / 零跨函数别名破坏”，无缝降级为 MVS-2A 零别名借用（`Gift03`、`Gift50`）。代价边界：实体内部参数须采用区分性命名（如 `delta`、`recv_buyer`）。
 
 ## 知识图谱关联边（Knowledge Graph Edges）
-- `[refines]` $\to$ [SPEC-M3](../spec/M3_SCOPE_MODULE_EDITION.md)
+- `[refines]` $\to$ [SPEC-M3](../archive/README.md#v01-corpus-disposition)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/unified_direct_lower.rs`

@@ -30,7 +30,7 @@ You may use the Gift Marks without prior written permission in the following way
 
 You MUST obtain prior written permission from the Gift project stewards (see §6) before using any Gift Mark in the following ways:
 
-1. **Modified Compilers, Verifiers, or Language Dialects**: You MAY fork and modify Gift under [`LICENSE`](./LICENSE), including altering the P-1 grammar, compiler passes, Wall 2 verifier (`crates/gift-verifier/`), or Lean 4 proof assumptions. However, you MUST NOT distribute modified binaries, modified compilers, or modified dialects under the name "Gift" or `giftc` in a manner that suggests they are official Gift releases or satisfy official Gift verification invariants.
+1. **Modified Compilers, Verifiers, or Language Dialects**: You MAY fork and modify Gift under [`LICENSE`](./LICENSE), including altering the Clean Spec grammar, compiler passes, Wall 2 verifier (`crates/gift-tcb-core/`, `tcb/`, `bin/gift-verifier/`), or Lean 4 proof assumptions. However, you MUST NOT distribute modified binaries, modified compilers, or modified dialects under the name "Gift" or `giftc` in a manner that suggests they are official Gift releases or satisfy official Gift verification invariants.
 2. **Implied Official Endorsement or Affiliation**: Using Gift Marks in a way that suggests your company, product, service, training course, or publication is officially endorsed, sponsored, certified, or operated by the Gift project or `@QzCrane`.
 3. **Domains, Organization Names, and Social Handles**: Registering domain names, GitHub organizations, package-registry namespaces, or social media handles that use "Gift" or `gift-lang` as the primary brand in a way likely to confuse users into believing the channel is official.
 4. **Commercial Products, Paid Services, and Merchandise**: Using Gift Marks as part of the primary brand of a commercial software product, paid hosting or verification service, paid certification program, or commercial merchandise.
@@ -38,9 +38,9 @@ You MUST obtain prior written permission from the Gift project stewards (see §6
 
 ## 5. Conformance and Verification Claims
 
-Because Gift centers on deterministic compilation, frozen P-1 syntax, `#![forbid(unsafe_code)]`, and independent Wall 2 verification, accurate conformance claims are critical to users:
+Because Gift centers on deterministic compilation, frozen Clean Spec syntax, `#![forbid(unsafe_code)]`, and independent Wall 2 verification, accurate conformance claims are critical to users:
 
-- A toolchain, fork, or implementation MUST NOT claim to be **"Gift P-1 Conformant"** or **"Gift Wall 2 Verified"** unless it satisfies the normative language specification in [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md), the frozen invariants in [`STABILITY.md`](./STABILITY.md), and the corresponding verification gates without weakening the evidence lattice (`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`) or Wall 2 TCB boundaries.
+- A toolchain, fork, or implementation MUST NOT claim to be **"Gift Conformant"** or **"Gift Wall 2 Verified"** unless it satisfies [Clean Spec v1.0](./spec/00_CONSTITUTION_AND_BOUNDARIES.md), the frozen invariants in [`STABILITY.md`](./STABILITY.md), and the corresponding verification gates without weakening the evidence lattice or [Wall 2 TCB boundaries](./TRUST_BOUNDARY.md).
 - Partial implementations or experimental prototypes SHOULD clearly label their scope (for example, "Experimental partial parser for Gift P-1").
 
 ## 6. Permissions, Questions, and Reporting Misuse

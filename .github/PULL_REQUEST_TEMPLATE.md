@@ -13,6 +13,7 @@
 ## 提交前核对清单
 
 - [ ] 本次改动未混入无关代码或他人未提交工作。
-- [ ] 涉及稳定行为或架构边界的改动已同步更新对应规范。文档可通过 `just docs-check` 核验。
+- [ ] 涉及稳定行为或架构边界的改动已同步更新唯一规范或关系脊梁（`docs/ARCHITECTURE.toml` `[ownership]`/`[spines]`），严禁拆表/重复粘贴易变统计，并通过 `just docs-sync` 与 `just docs-check` 核验。
+- [ ] 新增、合并、替代或退役涉及的一切仍作为标准工程文档的有用信息均已直接重构写入现行 Plane 1–3 权威正文或可执行规则，未残留于 Git 历史中。按[知识变更规则](../docs/governance/DOCS_ARCHITECTURE.md#knowledge-changes)双向核对原件、语义、适用条件、边界和实际验收证据。
 - [ ] 未提交任何密钥、个人隐私数据、凭证缓存或构建机本机绝对路径。
 - [ ] 新增代码与文档符合 `REUSE.toml` 与 `LICENSES/` 许可要求。

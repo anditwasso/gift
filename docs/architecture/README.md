@@ -1,43 +1,75 @@
-# Gift 系统与编译器架构文档索引（`docs/architecture/`）
+# Gift 编译器、执行与独立验证架构总图（ISO 42010 Architecture Atlas）
 
-本目录保存架构研究、早期工程蓝图和 v0.2.0 阶段性后端记录。当前工作区和依赖见[根架构入口](../../ARCHITECTURE.md)，现行规范见 [Clean Spec](../../spec/README.md)。
+本页是 **Plane 3 架构视点总图**，将端到端编译/运行时数据流与隔离边界串接为单一权威导览。语言规范以 [Clean Spec v1.0](../../spec/README.md) 为准，工作区边界与依赖闭包见[根架构](../../ARCHITECTURE.md)，实测 Crate/SLOC/CLI 清单由[实时系统快照](../generated/SYSTEM_SNAPSHOT.md)投影，完整门禁入口见 [`scripts/README.md`](../../scripts/README.md)。
 
-- **v0.2.0 后端演进记录**。[工业后端设计](ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md)记录 Wave 22 采用外部库的工作。可用特性以各 Cargo 清单为准。
-- **v0.1 设计依据**。[早期规范](../spec/README.md)与 [ADR 谱系](../adr/README.md)记录当时的裁决。
+---
 
-## 1. 早期核心蓝图
+## 1. 端到端 Star-11 编译管线与双墙信任边界
 
-下表保留历史蓝图及其原有职责说明。
+```text
+  [.gift Source (21-word LL(1), Zero @/; / /* */)]
+        │
+        ▼  gift-syntax (SWAR Lexer + AsiMachine + Pratt/LL(1) + CST + Lowering)
+  [UpqModule: 128-bit (16B) UpqNode SSA Spine, 101 Opcodes, BTreeMap/BTreeSet]
+        │
+        ├──► gift-typeck (HM/Jpi5 + B^5 CapMask + Decimal<S>/unit + Maranget + Tarjan SCC)
+        ├──► gift-mem    (PlaceTrie + 64-loan NLL + 3-state Perceus + Bounded collections)
+        ├──► gift-effect (EffectRow + BufLease DMA + Outcome4 + R1..R8 + PersistedCps/CALM)
+        │
+        ▼  gift-ir Middle-End (unified_kernel + PassManager: IPO -> SCCP/GVN/LICM -> E-Graph -> GCM -> Polyhedral/SLP -> Pettis-Hansen -> ReprSynth -> Structurizer)
+        │
+        ├──────────────────────────────┬──────────────────────────────┬──────────────────────────┐
+        ▼                              ▼                              ▼                          ▼
+  [gift-codegen]                 [gift-runtime]                 [gift-verify (Wall 1)]     [gift-lsp / gift-ops]
+  • Tier 1 Direct (7 targets)    • UpqVm (deny-by-default       • range_cert (i128 +       • GFI2-GUA early cutoff
+  • Tier 2A Cranelift + Wasm       CapabilityGate)                CEGAR Octagon)           • LSP 3.17 & MCP stdio
+  • Tier 2B Rust-0 (9-pass,      • SimRuntime (GFTREC01)        • Nelson-Oppen + AARA LP   • MVS, GFCAS2, DDC, SBOM
+    3-Zone, R01-R16 10,000bps)   • --verify-diff + ddmin        • MARCO MUS + GFC3 emit
+        │                                                             │
+        └──────────────(Untrusted Artifact + GFC3-v1 Cert)────────────┘
+ ══════════════════════════════ WALL 1 / WALL 2 AIR-GAP (0 External Deps) ══════════════════════════════
+                                        │
+                                        ▼
+  [Wall 2 TCB Island (`15` crates, `#![forbid(unsafe_code)]`, `#![no_std]` libs)]
+  • Gate 1: gift-tcb-core (GFC3-v1 + I256 + SHA-256, <= 2,000 SLOC)
+  • Gates 2–4: 12 × tcb/gift-mk-* microkernels (<= 450 SLOC each) + gift-verdict-mux (<= 220 SLOC)
+  • Standalone CLI: bin/gift-verifier (<= 400 SLOC)
+```
 
-| 序号 | 核心主文 | 文档标识 | 唯一权威管辖范围 |
-| :---: | :--- | :--- | :--- |
-| 1 | [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) | `GIFT-STD-ARCH-42010-2026` | **系统全局工程蓝图**：`#![forbid(unsafe_code)]` Rust 2024 工作区 DAG 拓扑、单主干类型化 IR、Zone A / B / C 三区安全边界与 `EB-2` 混合自举分区、6 轴 24 图正交投影矩阵及线协议规范。 |
-| 2 | [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) | `GIFT-SPEC-SPINE-2026` | **6 阶段单主干编译器规范**：强制不可旁路的 6 阶段编译管线数据流、零兜底降级不变量、诊断变异审计、文法引导模糊测试与差分预言机、统一默认 CLI 路由与加固构建门禁。 |
-| 3 | [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) | `GIFT-ARCH-COMPLETENESS-MATRIX-2026` | **50 维完备性总索引**：涵盖基础 10 维机械完备性矩阵（Gate 7）与全生命周期 40 维正交扩展矩阵（#11–#50，Gate 8），将编译器、运行时、安全边界与工具链契约统一映射至静态 CI 校验门禁。 |
+---
 
-## 2. 专题深度规范（12 份）
+## 2. 编译、执行与跨切核心路径
 
-以下 12 份专题文档分别承接核心主文与 `spec/` 中的单一纵深子域（含 Wave 11–14 新增的架构规范与减法统一宣言）。各文档严格遵守单一职责边界，不重复声明工作区 Crate 总表或表层文法定义：
+| 管线阶段 / 职责 | 输入 -> 输出变换 | 现行权威入口与证据边界 |
+| :--- | :--- | :--- |
+| **前端与语义检查** | `.gift` 源码 -> Token / 无损 CST -> `UpqModule` -> 类型、借用与效应静态检查 | [`compile_frontend`](../../bin/giftc/src/main.rs) · [词法与文法](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) · [意图与表述分离](PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) |
+| **中端共享核与优化** | 已检 `UpqModule` -> 确定性支配树/格/同余闭合/GCM/向量化/布局优化 IR | [双轨后端与 PassManager](ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md) · [4+1 母代数与 5 大共享核](UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) · [95 算法全景总账](COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md) |
+| **VM 执行与差分预言机** | `UpqModule` -> 确定性 `UpqVm` 执行结果；`--verify-diff` 比对优化前后输出（`100,000` 步预算） | [CLI 当前行为](../reference/CLI_REFERENCE.md#giftc-commands) · [因果验证与 16 单元证明矩阵](../concepts/VERIFICATION_AND_PROOF_MATRIX.md) |
+| **多目标原生与字节码发射** | 优化后 `UpqModule` -> Direct-IR 7 目标 / Cranelift ELF 对象 / 4 语言 `bindgen` | [构建目标](../reference/CLI_REFERENCE.md#build-targets) · [6 大目标统一代码生成标准](MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) |
+| **Rust-0 与三区工作区弹射** | `UpqModule` + Wall 1 `VerifiedRange` -> 单文件 `rust0` 或三区无环工作区 (`core_domain` / `app_workflow` / `host_runtime`) | [Rust-0 标准与实机边界](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary) · [渐近复杂度与 Zone C 21/21 轮子](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) · [可判定性与 HIR-01..09](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) |
+| **独立 Wall 2 TCB 验证** | 候选 `GFC3-v1` 证书 + 工件 SHA-256 -> 独立 Gate 1 核验 verdict；微核覆盖各自单元测试与 `--self-test` | [信任边界](../../TRUST_BOUNDARY.md) · [全链路 Gate 2–4 接线缺口](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10) |
+| **编辑服务、运维与发布** | 源码/查询 -> LSP/MCP 诊断与 `inspect` 摘要；`gift-ops` 样例核验与私钥签发发布资产 | [测试、诊断与 IDE 指南](../guides/TESTING_AND_DIAGNOSTICS.md) · [安全运维指南](../guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md) · [发布流程](../governance/REPOSITORY_HYGIENE.md#release-procedure) |
 
-| 专题归类 | 文档链接 | 专属职责与分工边界（杜绝多头 SSOT 误读） | 关联主文 / SSOT |
-| :--- | :--- | :--- | :--- |
-| **极简编译器代数与大一统减法宣言（Wave 14）** | [`UNIFIED_MINIMAL_COMPILER_ALGEBRA.md`](./UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) | `GIFT-ARCH-UNIFIED-MINIMAL-ALGEBRA-2026`：专责从第一性原理证明 95 项算法坍缩为 5 个不可约代数核（单调格不动点引擎、同余闭包并查集、支配树结构脊柱、干涉与依赖 DAG、可靠性/差分预言机与 4-Tier `sota-wheels` 21/21 反 NIH 边界），并记录 Wave 14 减法账本（删除 `opt.rs`/`regalloc.rs`/`wasm_spirv.rs` 与 `rust0_masterpiece.rs` 去重）及 `< 25k LOC` 超密核心收口路线。 | [`COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md`](./COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md) · [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) |
-| **全仓 95 算法总账本（Wave 13）** | [`COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md`](./COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md) | 专责 27 个 Star-11 Crate 中全部 95 项已实现算法的七域总表、复杂度契约与确定性/可靠性不变量索引。 | [`spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md`](../../spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md) · [`UNIFIED_MINIMAL_COMPILER_ALGEBRA.md`](./UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) |
-| **纯意图与表示分离规范（Wave 11）** | [`PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](./PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) | `GIFT-ARCH-PURE-INTENT-REPR-2026`：专责 Selective Control 公理下的纯人类意图与编译器自动表示分离、自动位宽与稳定线缆标签合成（`crates/gift-ir/src/repr_synth.rs`）、Wall 2 `VerifiedRange` `i128` 证明擦除（`crates/gift-verify/src/range_cert.rs`）、缓存行布局与活跃度分析（`crates/gift-ir/src/liveness_layout.rs`）、多面体/SLP 向量化（`crates/gift-ir/src/polyhedral_vec.rs`）及可观测性对称门禁。 | [`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [`LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](./LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md) |
-| **多目标代码生成质量标准（Wave 11）** | [`MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](./MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) | `GIFT-ARCH-MULTI-TARGET-CODEGEN-STD-2026`：专责 `v0.2.0` Star-11 六大目标 0-`rustc` 代码生成质量标准，完整锚定中端优化（`egraph.rs`、`sccp_gvn_licm.rs`、`sea_of_nodes_gcm.rs`、`liveness_layout.rs`、`polyhedral_vec.rs`、`ipo_inliner.rs`、`structurizer.rs`）、原生多目标发射与分配（`ssa_graph_color.rs`、`simd_native.rs`、`persisted_cps_emit.rs`、`x86_64.rs`+`elf64.rs`+`pe64.rs`、`aarch64.rs`+`macho64.rs`、`riscv64.rs`、`wasm_emit.rs`、`spirv_emit.rs`）、9 遍 3-Zone Rust-0（`rust0_masterpiece.rs`）、多语言绑定（`rust_bindgen.rs`、`polyglot_bindgen.rs`）及 3 路差分预言机 + `ddmin`（`crates/gift-runtime/src/diff_oracle.rs`）。 | [`spec/05_DIRECT_IR_BACKENDS_AND_ABI.md`](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md) · [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) |
-| **代码生成与优化管线** | [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md) | 专责 Stage 6A 终态 9 遍 3-Zone 可弹射 Rust-0 代码生成优化管线（`crates/gift-codegen/src/rust0_masterpiece.rs`）、16 条静态质量审计规则（`R01`–`R16`、`10,000 bps`）与 Wall 2 闭环边界；不涵盖前端语法或工作区拓扑。 | [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) |
-| **可计算性与算法边界** | [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) | 专责从图灵停机问题、Rice 定理与非线性整数算术不可判定性出发，界定代码质量的三层可判定性谱系，以及从文本级窥孔向 SSA/CFG/E-Graph 算法优化演进的理论边界。 | [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) |
-| **生命周期、性能与可弹射性** | [`LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](./LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md) | 专责表层零 `'a` 生命周期消除策略、将原生运行速度纳入一等帕累托前沿的 Lean 4 量化代价模型，以及三区无环可弹射 Rust 2024 工程组织规范。 | [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) |
-| **复杂度合约与生态轮子接入** | [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) | 专责编译器全阶段渐近时间/空间复杂度合约、Rust-0 零开销代码质量指标、外部生态轮子接入矩阵与 Zone C 宿主隔离契约。 | [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) |
-| **生态复用与形式化证明边界** | [`WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md`](./WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md) | 专责零历史包袱纪律、全栈成熟开源依赖复用边界（映射根目录 `Cargo.toml` 零外部依赖核心约束）、核心自研边界，以及上游形式化证明复用与 Gift 独有定理的界定。 | [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) |
-| **装配根与工程图零漂移投影** | [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](./SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) | 专责单一装配根机制（`gift.toml` `[bind]`、默认轮子与编译期 Coherence 门禁）、Code-as-SSOT 下的 24 种工程图零漂移投影、全目标后端闭环、增量 LSP 与 `GFTREC01` 回放。 | [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) |
-| **超大规模工程与编译期自动化** | [`PLANETARY_SCALE_AND_FULL_COMPILER_AUTOMATION.md`](./PLANETARY_SCALE_AND_FULL_COMPILER_AUTOMATION.md) | 专责从 10 LOC 到 10M–100M LOC 的任意规模工程支持、零样板编译器自动化策略，以及隐私、能耗与可解释性编译期审计护栏。 | [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) |
-| **阶段性纵贯验收清单** | [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md) | 专责 `v0.1` 最小活体纵贯闭环（`EB-3`）的五项可证伪验收目标、逐文件对齐契约与静态/实机核验命令；属于阶段性实施验收账本，不替代常设架构规范。 | [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) |
+---
 
-## 3. 关联导航
+## 3. ISO 42010 利益相关方视点路由
 
-- Clean Spec v1.0 核心宪法与后端规范：[`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [`spec/05_DIRECT_IR_BACKENDS_AND_ABI.md`](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md)
-- 返回文档总枢纽：[`docs/README.md`](../README.md)
-- 文档治理与四层权威链：[`docs/GOVERNANCE.md`](../GOVERNANCE.md)
-- 全仓实现与验证状态总表：[`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)
-- 命令行接口与运维操作指南：[`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md) · [`docs/guides/README.md`](../guides/README.md)
+| 利益相关方 / 工程关切 | 关注的核心问题 | 首选 Plane 3 架构规范 & 证据权威 |
+| :--- | :--- | :--- |
+| **语言架构师与规范作者** | 人类意图与机器表述如何正交切分？哪些决策绝不能静默自动化？ | [`PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) · [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) (`HIR-01`–`HIR-09`) |
+| **中端优化与算法工程师** | 哪些pass复用同一代数核？`#001`–`#095` 各归属哪个模块与复杂度边界？ | [`UNIFIED_MINIMAL_COMPILER_ALGEBRA.md`](UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) · [`COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md`](COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md) |
+| **后端与 Rust-0 代码生成工程师** | Tier 1/2A/2B 如何分层？`R01`–`R16`、`R-01`–`R-03` 与 21/21 Zone C 轮子如何门控？ | [`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md) · [`MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) · [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](RUST0_MASTERPIECE_CODEGEN_STANDARD.md) · [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) |
+| **安全审计员与验证工程师** | Wall 1 与 Wall 2 如何物理隔离？L1/L2/L3 证据边界与形式化定理在哪？ | [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) · [`VERIFICATION_AND_PROOF_MATRIX.md`](../concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [`THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md) |
+| **系统集成与运维工程师** | 27 Crate 依赖图、CLI 表面、恢复验收与历史视图如何溯源？ | [`ARCHITECTURE.md`](../../ARCHITECTURE.md) · [`SYSTEM_SNAPSHOT.md`](../generated/SYSTEM_SNAPSHOT.md) · [运维与恢复](../guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md#4-production-recovery-and-shutdown-acceptance) · [历史视图清单](../archive/README.md#retired-file-inventory) |
+
+---
+
+## 4. 跨视点建模与取证纪律
+
+每个视点必须显式声明关切、语义实体与证据边界（历史静态 DOT/Mermaid/SVG/SysML/PNML/PLCopen 图谱归档于 [`docs/archive/README.md`](../archive/README.md#retired-file-inventory)）：
+
+- **实体与边不混层**：系统上下文、模块源码依赖、Cargo Crate DAG、运行进程拓扑各有独立节点与边类型；调用边源自解析符号，控制流边源自块终结指令，部署边必须由真实配置与读回确认。
+- **行为与恢复属性保留**：重建状态机、序列或补偿视图时，显式保留守卫条件、超时预算、幂等键、补偿次序、资源上限与故障假设。
+- **四类证据不可混称**：Clean Spec 规范语义、Lean L1 抽象模型、真实执行/回放轨迹、独立 Wall 2 工件验真各自归属对应的权威入口。
+
+[文档门户](../README.md) · [架构决策目录](../adr/README.md) · [Lean 定理索引](../../proofs/THEOREM_INDEX.md)

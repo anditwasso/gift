@@ -1,7 +1,7 @@
 {
   "name": "gift-lang",
   "displayName": "Gift Language Support",
-  "description": "TextMate syntax highlighting, bracket/comment editing configuration, snippets, problem matchers, a zero-dependency stdio LSP client (giftc lsp), and a DAP 1.68 + GFTREC01 time-travel debug adapter (giftc debug --dap) for the Gift programming language.",
+  "description": "Gift syntax highlighting, editing support, snippets, problem matchers, and a stdio language server client.",
   "version": "0.1.0",
   "publisher": "gift-lang",
   "license": "MPL-2.0",
@@ -157,7 +157,7 @@
         "gift.dap.path": {
           "type": "string",
           "default": "",
-          "description": "Path to the giftc executable used to launch the Gift DAP 1.68 debugger (defaults to gift.lsp.path or giftc)."
+          "description": "Set this to a compatible external debug adapter. The compiler in this repository does not provide a DAP command."
         },
         "gift.dap.args": {
           "type": "array",
@@ -168,7 +168,7 @@
             "debug",
             "--dap"
           ],
-          "description": "Command-line arguments passed to giftc to start the DAP 1.68 debug adapter over stdio."
+          "description": "Arguments for the configured external debug adapter."
         }
       }
     },
@@ -235,7 +235,7 @@
         "configurationSnippets": [
           {
             "label": "Gift: Launch Live VM Debug",
-            "description": "Debug a .gift program via giftc debug --dap (DAP 1.68 with reverse stepping)",
+            "description": "Debug a Gift program with a configured external adapter.",
             "body": {
               "type": "gift",
               "request": "launch",
@@ -247,7 +247,7 @@
           },
           {
             "label": "Gift: Launch GFTREC01 Time-Travel Replay",
-            "description": "Replay a recorded GFTREC01 trace file with forward/reverse stepping via giftc debug --dap",
+            "description": "Replay a GFTREC01 trace with a configured external adapter that supports this format.",
             "body": {
               "type": "gift",
               "request": "launch",

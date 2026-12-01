@@ -16,7 +16,7 @@
 ## 4. 机器融合锚点清单（`machine/repo_fused/` 全量索引）
 - `machine/repo_fused/stdlib_58_manifest.json`：原仓 58 个 `std/*.gift` 标准库模块（6,342 行）全量签名与哈希索引。
 - `machine/repo_fused/contracts_index.json`：原仓 7 份 `contracts/*` 契约索引。
-- `machine/repo_fused/repo_diagnostics_crosswalk.json`：原仓 231 条诊断码逐条状态映射（`DIRECT_MATCH` 3 / `MAPPED_TO_V1` 111 / `RETIRED_LEGACY` 117）至 Clean Spec v1.0 98 条规范码。
+- `machine/repo_fused/repo_diagnostics_crosswalk.json` 保留原仓 231 条诊断的导入状态（`DIRECT_MATCH` 3 / `MAPPED_TO_V1` 111 / `RETIRED_LEGACY` 117）。这些计数覆盖导入记录。诊断语义须按各自版本与触发条件核对。
 - `machine/repo_fused/repo_governance_fusion.json`：融合 `TRUST_BOUNDARY.md`、`OPEN_GAPS.md`、`BOUNDARY_MANIFEST.json` 治理快照。
 - `machine/repo_fused/repo_extra_anchors.json`：索引 `docs/spec/ref/{stdlib.sig,wire_formats.schema.json,self_host_crucible_manifest.json}`、9 份自举编译器源码 `compiler/zone_*/*.gift` 以及 `GAP-P0-1`/`GAP-P0-2` 修复锚点（`subprocess.rs`、`det_collections.rs`）。
 - `machine/proof_registry_v1.json`（schema `2.1`）：索引 93 个统一 Lean 4.36.0 模块 / 1,736 条公开定理（含 4 个标注 `patched_on_fusion: true` 的融合适配文件，实机 `lake build` + `axiom-check` 26,731 条声明 / 83 个模块全绿）。

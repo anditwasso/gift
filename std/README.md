@@ -1,12 +1,18 @@
-# Gift 标准库
+# Gift Standard Library (`std/`)
 
-[MANIFEST.json](MANIFEST.json)登记本分支的标准库模块、文件位置、分区与能力声明。模块路径分布在以下目录：
+[MANIFEST.json](MANIFEST.json) is the single source of truth for all embedded `std.*` modules, their disk paths, Three-Zone tier (`ZoneA` / `ZoneB` / `ZoneC`), capability requirements, and descriptions. See [SYSTEM_SNAPSHOT.md](../docs/generated/SYSTEM_SNAPSHOT.md) for the live module count.
 
-| 目录 | 内容 |
+## Module Families
+
+| Directory | Responsibility |
 | --- | --- |
-| [`core/`](core/) | 基础类型、数值、量纲、结果和切片 |
-| [`data/`](data/) | 集合、编码、标识符和时间 |
-| [`sys/`](sys/) | 网络、文件、进程、同步和宿主能力 |
-| [`dist/`](dist/) | 事务、缓存、遥测、限流和分布式工作流 |
+| [`core/`](core/) | Core identity/ordering primitives, option/result/outcome types, numerics, units, slices |
+| [`data/`](data/) | Collections, canonical encodings, identifiers, and deterministic time utilities |
+| [`sys/`](sys/) | Capability-gated host ports for filesystem, networking, processes, clocks, and synchronization |
+| [`dist/`](dist/) | Distributed workflows, escrow/CRDT state, rate limiters, telemetry, and transaction helpers |
 
-以清单定位模块源码。语言规则见 [Clean Spec](../spec/README.md)，可运行的命令与样例见[工具链参考](../docs/reference/TOOLCHAIN.md)与[示例](../examples/README.md)。
+Language rules live in [Clean Spec v1.0](../spec/README.md); runnable programs live in [examples/](../examples/README.md); CLI commands live in [TOOLCHAIN.md](../docs/reference/TOOLCHAIN.md).
+
+## Behavioral acceptance
+
+When adding a library operation, bind its signature, effects and capability requirements to a single owning contract. Where an intrinsic has several implementations, assess each real consumer against that contract, including failure behavior and the specified per-operation fuel. Compare encoded values and ordered external effect traces separately. Track coverage by symbol and supported provider or backend. Source inventory and successful parsing cover different properties than cross-backend or provider execution. [Inherited acceptance](../OPEN_GAPS.md#historical-obligation-routing)

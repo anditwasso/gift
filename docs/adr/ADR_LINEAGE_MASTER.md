@@ -1,43 +1,23 @@
-# 架构决策谱系总览（ADR-056..ADR-074）
+# 架构决策谱系总览（ADR-056 .. ADR-077）
 
-本文档保存 v0.1 时期的架构决策谱系和规范绑定。完整目录及各 ADR 原始状态见 [ADR 索引](README.md)，其中还包括此谱系快照之后记录的 ADR-075。现行规范见 [Clean Spec](../../spec/README.md)。
+本页提供早期编号的来源，以及现存决策的演化线索。当前编号与记录查阅[决策目录](README.md)，现行语言契约见 [Clean Spec](../../spec/README.md)。
 
-## 1. 代际演进总览（Gen 1 – Gen 6）
+## 1. 历史编号与现存裁决
 
-| 代际 | 编号区间 | 阶段定位 | 当前治理状态 | 核心议题与归宿说明 |
-| :--- | :--- | :--- | :--- | :--- |
-| **Gen 1** | `ADR-001..ADR-015` | 单仓前语言内核、类型系统与区域执行模型奠基 | 已合并入 `docs/spec/` | 确立三区执行模型、值语义与基础效应模型；Zone C 边界由 [`ADR-059`](./ADR-059_FE04_BOUNDARY_CONTRACT_FIREWALL.md)、[`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) 收束。 |
-| **Gen 2** | `ADR-016..ADR-028` | 单仓前早期表层语法、定界符与模块解析探索 | 已合并入 `docs/spec/` 并由后继取代 | 早期语法探索方案均由 `ADR-056..ADR-058`、[`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md) 及 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)..[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 取代。 |
-| **Gen 3** | `ADR-029..ADR-042` | 单仓前形式化验证前沿、诊断规范与工具链原型 | 已合并入 `docs/spec/` | 早期 SMT/CHC 契约与 CLI/LSP 原型由 [`ADR-060`](./ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md)、[`ADR-064`](./ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md) 与 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) 承接固化。 |
-| **Gen 4** | `ADR-043..ADR-055` | 单仓前帕累托语法降噪与隐式推理收敛实验 | 已合并入 `docs/spec/` | 收敛结果固化为 Gen 5 前端正交规则与 Gen 6 [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) 帕累托拐点裁决。 |
-| **Gen 5** | `ADR-056..ADR-063` | 前端正交化、确定性规则与 SSOT 图谱投影 | **7 份 `accepted` + 1 份 `superseded`** | 锁定 `FE-01..FE-05`、[`ADR-062`](./ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md) BLAKE3 投影与 [`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md) 16 单元证明闭环；[`ADR-061`](./superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md) 已标记 `superseded` 并归档至 `./superseded/`。 |
-| **Gen 6** | `ADR-064..ADR-074` | 意图槽位建模、全域收敛、P-1 22 词自举拐点、边缘边界锁与人/AI/LSP 帕累托精炼 | **9 份 `accepted` + 2 份 `superseded`** | 完成 [`ADR-064`](./ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md) 20 项证明目标、[`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) Zone C 边界、[`ADR-066`](./ADR-066_TRUTH_ALIGNMENT_AND_CONFLICT_RESOLUTION.md) 事实对齐、[`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) 帕累托拐点、[`ADR-069`](./ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md) 跨规范统一、[`ADR-070`](./ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 历史模块退役、[`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) P-1 22 词零重载自举拐点与无限空间全局帕累托框架、[`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 词典序帕累托理论与 `EB-1`/`EB-2`/`EB-3` 边缘边界锁定，以及 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 全域语法精炼与人/AI/LSP 三方帕累托边界；[`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) 与 [`ADR-071`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 已标记 `superseded` 并归档至 `./superseded/`。 |
+同一数字在早期研究和工程编号中可能有不同含义。引用时带上命名空间和 Git 版本。
+
+| 编号命名空间 | 原始范围 | 查阅权威 |
+| --- | --- | --- |
+| `HIST-ADR` | 早期研究 `001–134` | [历史命名空间索引](https://github.com/sec-platform/gift/blob/c2c3374bfda5dc15207fe225610cc3b05104b138/docs/adr/ADR_LINEAGE.md)及其列出的研究治理卷。 |
+| `ENG-ADR` | 早期工程 `001–055` | [工程裁决原始注册表](https://github.com/sec-platform/gift/blob/c2c3374bfda5dc15207fe225610cc3b05104b138/docs/engineering/00_constitution_and_adrs/ADR_REGISTRY.md)。 |
+| `ADR` | 现存逐篇裁决 `056–077` | [当前决策目录](README.md#adr-catalog)，按条目查询状态和取代关系。 |
 
 ## 2. 已取代裁决清单（`superseded`）
 
-以下 3 份 ADR 已物理隔离至 [`./superseded/`](./superseded/)，仅保留用于历史谱系审计，不再作为现行实现依据：
+各裁决的状态及取代去向见[决策目录](README.md#adr-catalog)。
 
-| 编号 | 状态 | 归档路径 | 取代承接说明 |
-| :--- | :---: | :--- | :--- |
-| `ADR-061` | `superseded` | [`./superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md`](./superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md) | 原 `--legacy-ir` 兼容标志已废止；现行 CLI/LSP 契约统一收口于 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) 与 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)。 |
-| `ADR-068` | `superseded` | [`./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) | 单一表层收口与 `GAP-01..03` 规范闭合统一由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 承接取代。 |
-| `ADR-071` | `superseded` | [`./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) | 其 Class B 28 关键字扩张由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 正式废止并收束至 `16+4+2=22` 词；全部 8 项 Class A LL(1) 与健全性修复完整吸收并锁定于 `ADR-072`/`ADR-074`。 |
+## 3. 核心演化链（Gen 5 -> Gen 7）
 
-## 3. 核心取代链
-
-- **语法与单一表层**：`ADR-016..024`（已合并入 `docs/spec/`）-> `ADR-043..050` -> `ADR-056..058` -> `ADR-063` -> `ADR-067` -> `ADR-068`（`superseded`）-> `ADR-069` -> `ADR-070` -> `ADR-071`（`superseded`）-> [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) -> [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) -> [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
-- **区域隔离与 Zone C**：`ADR-001..010`（已合并入 `docs/spec/`）-> `ADR-029..034` -> [`ADR-059`](./ADR-059_FE04_BOUNDARY_CONTRACT_FIREWALL.md) -> [`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) -> [`ADR-070`](./ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) -> [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
-- **形式化验证与证明矩阵**：`ADR-011..015`（已合并入 `docs/spec/`）-> `ADR-035..040` -> `ADR-051..055` -> [`ADR-060`](./ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md) -> [`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md) -> [`ADR-064`](./ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md) -> `ADR-071`（`superseded`）-> [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) -> [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
-- **工具链与 SSOT 治理**：`ADR-025..028`（已合并入 `docs/spec/`）-> `ADR-041..042` -> `ADR-061`（`superseded`）+ [`ADR-062`](./ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md) -> [`ADR-066`](./ADR-066_TRUTH_ALIGNMENT_AND_CONFLICT_RESOLUTION.md) -> [`ADR-069`](./ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md) / [`ADR-070`](./ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) -> [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) / [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
-
-## 4. 规范域绑定矩阵
-
-| 规范域 | 现行主控 ADR（`accepted`） | 核心约束对象 |
-| :--- | :--- | :--- |
-| 词法与表层语法 | [`ADR-056`](./ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md), [`ADR-057`](./ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md), [`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md), [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md), [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md), [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md), [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) | 构造/块定界符、三律续行、P-1 22 关键字 0 冲突 LL(1) 文法、`EB-1`/`EB-2`/`EB-3` 边缘边界与人/AI/LSP 三方帕累托精炼 |
-| 作用域与名称解析 | [`ADR-058`](./ADR-058_FE03_LEXICAL_ZERO_SHADOW_ENTITY_LOCALITY.md), [`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md), [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) | 词法零遮蔽、实体局部性、显式非通配符导入与绑定解析确定性 |
-| 边界契约与区域隔离 | [`ADR-059`](./ADR-059_FE04_BOUNDARY_CONTRACT_FIREWALL.md), [`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md), [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) | 边界契约防火墙、Zone A/B/C 隔离、`port` 边界接口与 `EB-1`/`EB-2`/`EB-3` 边缘边界 |
-| 形式化验证与证明目标 | [`ADR-060`](./ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md), [`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md), [`ADR-064`](./ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md), [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md), [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) | $N$ 元守恒、位宽语义、QF_NIA 诚实性、20 项证明目标、无限空间全局帕累托框架与双半圆证伪闭环 |
-| 工具链、诊断与人/AI 交互 | [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md), [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)（取代 [`ADR-061`](./superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md)） | 统一 CLI 命令面、LSP 内嵌提示、结构化诊断与全球生态迁移硬边界（规范收口于 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)） |
-| 知识图谱与 SSOT 治理 | [`ADR-062`](./ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md), [`ADR-066`](./ADR-066_TRUTH_ALIGNMENT_AND_CONFLICT_RESOLUTION.md), [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) | BLAKE3 投影、四层零漂移信息架构、跨文档事实对齐与冲突仲裁 |
-| 版本收敛与实现准入 | [`ADR-069`](./ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md), [`ADR-070`](./ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md), [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（取代 [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) 与 [`ADR-071`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)） | 历史兼容模块退役、零兼容层约束、11-Crate 工作区基线与 P-1 22 词自举表层锁定 |
+- **表层语法与规范核心**：`ADR-056..058` -> `ADR-063` -> `ADR-067` -> `ADR-072` / `ADR-073` / `ADR-074` -> [**Clean Spec v1.0 & Star-11 (`ADR-076`)**](ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md)
+- **工作区拓扑、代码生成与 TCB**：`ADR-059` / `ADR-065` -> `ADR-075` -> [**Dual-Lane Anti-NIH & Wall 2 (`ADR-076`)**](ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md)
+- **信息架构与文档治理**：`ADR-062` / `ADR-066` / `ADR-069` / `ADR-070` / `ADR-072` -> [**五平面正交 SSOT 与 Diátaxis 架构 (`ADR-077`)**](ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md)

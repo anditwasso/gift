@@ -12,7 +12,8 @@
 
 在提交新问题之前，建议优先查阅仓库内的现有资料：
 
-- 规范文档：[`docs/spec/`](../docs/spec/00_CONSTITUTION_AND_NUMBERS.md)
+- 语言与工具链规范：[Clean Spec v1.0](../spec/README.md)
+- 工程知识与文档枢纽：[`docs/README.md`](../docs/README.md)
 - 架构决策记录：[`docs/adr/`](../docs/adr/README.md)
 - 形式化证明模块：[`proofs/`](../proofs/README.md)
 

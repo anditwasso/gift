@@ -1,8 +1,27 @@
-# Gift 文档入口
+# Gift (`v0.2.0` Star-11) — Machine-Ingestible Truth Index
 
-- [文档首页](docs/README.md)记录现行权威、文档维护和历史档案入口。
-- [Clean Spec v1.0](spec/README.md)定义语言、IR、后端、验证和协议。
-- [工作区清单](Cargo.toml)及各成员清单定义构建拓扑。[信任边界](TRUST_BOUNDARY.md)记录 Wall 2 依赖隔离与证书核验范围。
-- [项目状态](PROJECT_STATUS.md)与[开放缺口](OPEN_GAPS.md)描述当前实现及其证据。
-- [快速上手](docs/guides/QUICKSTART_HUMAN_5MIN.md)和[命令参考](docs/reference/TOOLCHAIN.md)说明当前二进制的用法。
-- [本地验证](scripts/README.md)、[CI](.github/workflows/ci.yml)和[Agent 索引](AGENTS.md)记录执行入口。
+> Five-Plane Single-Source-of-Truth map. Read links rather than caching stale prose counts.
+
+## Plane 1 — Executable & Normative Truth
+- [Clean Spec v1.0](spec/README.md) — 10 normative chapters, 3 appendices, `spec/machine/` registries (`check_clean_spec.py`)
+- [Cargo.toml](Cargo.toml) & [Cargo.lock](Cargo.lock) — 27-crate Star-11 workspace (Wall 1 industrial crates vs Wall 2 zero-dep TCB)
+- [proofs/lean4/Gift.lean](proofs/lean4/Gift.lean) & [Audit/AxiomCheck.lean](proofs/lean4/Audit/AxiomCheck.lean) — Lean 4.36.0 abstract formal models (`0 sorry`)
+- [examples/v1_showcase/](examples/README.md) · [std/MANIFEST.json](std/MANIFEST.json) · [compiler/](compiler/README.md) · [contracts/](contracts/README.md)
+
+## Plane 2 — Architecture, Trust Boundary & Status
+- [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) · [PROJECT_STATUS.md](PROJECT_STATUS.md)
+- [OPEN_GAPS.md](OPEN_GAPS.md) · [ROADMAP.md](ROADMAP.md) · [STABILITY.md](STABILITY.md) · [GOVERNANCE.md](GOVERNANCE.md) · [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)
+
+## Plane 3 — Knowledge Base (`docs/`, Diátaxis)
+- [docs/README.md](docs/README.md) — 5-Plane + Relational Spine + Diátaxis + ISO 42010 portal
+- [docs/ARCHITECTURE.toml](docs/ARCHITECTURE.toml) — Machine-enforced file ownership, `[spines]` uniqueness & plane registry
+- [Docs Architecture](docs/governance/DOCS_ARCHITECTURE.md) — Six constitutional MECE/info-theory laws & CI verification gates
+- [Quickstart Tutorial](docs/tutorials/QUICKSTART.md) · [CLI Reference](docs/reference/CLI_REFERENCE.md) · [Toolchain Reference](docs/reference/TOOLCHAIN.md)
+- [Codegen & Targets Guide](docs/guides/CODEGEN_AND_TARGETS.md) · [Testing & Diagnostics Guide](docs/guides/TESTING_AND_DIAGNOSTICS.md)
+
+## Plane 4 — Deterministic Generated Projections (`python -B scripts/sync_docs.py`)
+- [docs/generated/SYSTEM_SNAPSHOT.md](docs/generated/SYSTEM_SNAPSHOT.md) — Live crate matrix, Wall 2 SLOC, CLI surface summary
+- [proofs/THEOREM_INDEX.md](proofs/THEOREM_INDEX.md) — Live index across all 93 `.lean` modules & theorem counts
+
+## Plane 5 — Historical Provenance Portal
+- [docs/archive/README.md](docs/archive/README.md) — Single Git provenance portal (`52b3fa86`, `b7aface0`, `v0.1` -> Plane 1–4 disposition map)

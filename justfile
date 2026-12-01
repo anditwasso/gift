@@ -52,7 +52,11 @@ clean-spec:
 # Run all Star-11 Python mechanical gates (DAG, TCB SLOC, Clean Spec)
 gates: dag sloc clean-spec
 
-# Check repository-local documentation links and navigation
+# Regenerate deterministic documentation snapshots (docs/generated/SYSTEM_SNAPSHOT.md, proofs/THEOREM_INDEX.md)
+docs-sync:
+    {{python}} -B scripts/sync_docs.py
+
+# Check repository-local documentation links, registry, CLI parity, sync freshness, and navigation
 docs-check:
     {{python}} -B scripts/test_check_documentation.py
     {{python}} -B scripts/check_documentation.py

@@ -1,17 +1,29 @@
-# Gift 形式化证明
+# Gift Formal Proofs (`proofs/`)
 
-[Lean 工程](lean4/README.md)保存 Clean Spec 和前代模型融合后的证明源码。当前模块和定理目录见[证明注册表](../spec/machine/proof_registry_v1.json)，[定理索引](THEOREM_INDEX.md)保存较早的快照。
+The [`lean4/`](lean4/README.md) project houses all mechanized **Level 1 (L1) abstract formal models** under [`proofs/lean4/Gift/`](lean4/Gift.lean). The live generated catalog of every `.lean` module, theorem count, line count, and pinned axiom audit baseline lives in [THEOREM_INDEX.md](THEOREM_INDEX.md) (regenerated via `just docs-sync` / `python -B scripts/sync_docs.py`).
 
-## 验证
+## Running Live Kernel & Axiom Verification
 
-在 [lean4/](lean4/) 下使用 [lean-toolchain](lean4/lean-toolchain)指定的版本：
+Use the pinned Lean toolchain recorded in [`lean4/lean-toolchain`](lean4/lean-toolchain):
 
 ```sh
-cd proofs/lean4
-lake build
-lake exe axiom-check
+just proofs
+# Equivalent inside proofs/lean4/:
+cd proofs/lean4 && lake build && lake exe axiom-check
 ```
 
-[公理审计](lean4/Audit/AxiomCheck.lean)实现声明和模块检查。[CI](../.github/workflows/ci.yml)安装锁定工具链并运行上述命令。仓库根目录的 `python -B spec/machine/check_clean_spec.py` 核对源码与登记信息。其证据为静态检查。
+- **Axiom & Kernel Gate**: [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean) verifies declarations across active modules allow only standard axioms (`propext`, `Classical.choice`, `Quot.sound`) with zero `sorry` or `admit`.
+- **Static Registry Consistency**: `python -B spec/machine/check_clean_spec.py` verifies `spec/machine/proof_registry_v1.json` and `Gift/V1/*.lean` header invariants (`autoImplicit false`). Static checks do **not** substitute for `lake build`.
+- **Golden Vectors & Evidence Boundary**: [`lean4/Audit/GoldenVectors.lean`](lean4/Audit/GoldenVectors.lean) and [`crates/gift-tcb-core/tests/gfc3_golden.rs`](../crates/gift-tcb-core/tests/gfc3_golden.rs) test aligned golden vectors across Lean and Rust. See [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md#3-formal-models-and-static-checks) and [OPEN_GAPS.md](../OPEN_GAPS.md) for L1 vs L2/L3 assurance boundaries.
 
-[Lean 黄金向量](lean4/Audit/GoldenVectors.lean)和 [Rust GFC3 向量](../crates/gift-tcb-core/tests/gfc3_golden.rs)分别提供对应工具链的测试入口。对于生产编译路径的证据边界，见[信任边界](../TRUST_BOUNDARY.md)和[开放缺口](../OPEN_GAPS.md)。
+## Acyclic Domain Architecture & Proof Intake Contract
+
+Modules under `proofs/lean4/Gift/` follow a strict acyclic layer order imported at [`lean4/Gift.lean`](lean4/Gift.lean):
+
+- **Layer hierarchy**: `Core` (halting/Rice, MVS-2A, separation logic, Pareto foundations) -> `Frontend` (21-word LL(1), Shannon bounds, Maranget, bidirectional unification) -> `Semantics` (effects, `PersistedCps`, `Decimal`/units, incremental cache) -> `Distributed` (CALM, MPST, structured cancel/DST, CAP/BFT `3f+1`) -> `Security` (TINI/`@ct`, Zone C firewall, ReBAC, capability/time-travel) -> `Wall2` (`GFC1`/`GFC3`, poly-cones, MARCO MUS, CHC) -> `Integration` (16-cell closure & end-to-end fusion), paired with the distilled Clean Spec v1.0 core (`V1`) and mechanical audit gate (`Audit`). Never introduce upward or cyclic imports back into `Core` or `Wall2`.
+- **New theorem module requirements**:
+  1. Declare `set_option autoImplicit false` (mechanically enforced on `Gift/V1/*.lean` by `check_clean_spec.py`) and explicitly map `Theorem -> Target Model -> Concrete Rust Correspondence` in the module header.
+  2. Supply a constructive **non-vacuousness witness** (`example` or satisfiability lemma) whenever a theorem takes nontrivial hypotheses, proving the premises are jointly satisfiable.
+  3. Maintain zero `sorry`, `admit`, `native_decide`, `unsafe`, and custom `axiom` declarations (`scripts/verify_lean_zero_sorry.sh`).
+
+Record a theorem's objects, assumptions, scope, and implementation correspondence explicitly. Identify which sources are imported into the Lean model, which external tools generate independent evidence, and which papers contribute a design technique. Use the actual import graph and axiom audit to report kernel dependencies; implementation refinement requires an additional correspondence relation and its own evidence.

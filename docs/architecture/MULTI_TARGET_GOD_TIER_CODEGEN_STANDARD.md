@@ -1,9 +1,9 @@
 # Gift v0.2.0 Multi-Target Code Generation Quality Standard (`MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD`)
 
 - **Document ID**: `GIFT-ARCH-MULTI-TARGET-CODEGEN-STD-2026` · **Version `v0.2.0`**
-- **Architecture Layer**: Normative Engineering Blueprint (`docs/architecture/`) grounded in the **Gift v0.2.0 Star-11** workspace (`Cargo.toml`: 27 Rust 2024 crates, `MSRV 1.100`, `resolver = "3"`, zero external Cargo dependencies, `#![forbid(unsafe_code)]` workspace-wide).
+- **Architecture scope.** Design for the [current workspace](../generated/SYSTEM_SNAPSHOT.md#workspace-topology). [Toolchain profiles](../reference/TOOLCHAIN.md) define package features, and the [trust boundary](../../TRUST_BOUNDARY.md) defines assurance for emitted artifacts.
 - **Normative Language**: RFC 2119 / RFC 8174 (`MUST`, `MUST NOT`, `SHALL`, `SHOULD`, `MAY`).
-- **Scope & Honesty Axis**: Every crate path, type name, constant, algorithm, and Wall 2 TCB microkernel below is grounded in the live Star-11 tree. Modules already implemented in-tree are marked **`[Implemented]`**; Wave 11 structural extractions or backend extensions whose contracts are locked by this standard are explicitly marked **`[Wave 11 Extension]`**. No runtime benchmarks or execution metrics are fabricated.
+- **Scope & Honesty Axis**: Every crate path, type name, constant, algorithm, and Wall 2 TCB microkernel below is grounded in the live Star-11 tree (planned extensions remain flagged inline; no fabricated runtime benchmarks).
 
 ---
 
@@ -14,10 +14,10 @@ All six Gift compilation targets consume the same canonical SSA intermediate rep
 1. **0-`rustc` Primary Path (`crates/gift-codegen/src/lanes.rs`)**: All six `BackendLane` values (`CraneliftDev`, `LlvmRelease`, `WasmDet`, `Rv64Native`, `A64Native`, `SpirvGpu`) set `uses_rustc = false`. Rust 2024 ejection (Target 2) is an explicit opt-in target (`giftc build --target rust0`), never a hidden dependency of native, Wasm, or SPIR-V builds.
 2. **Bit-Exact Determinism**: Every IR pass, code emitter, bindgen emitter, and TCB microkernel **MUST** use deterministic ordered collections (`BTreeMap`, `BTreeSet`, dense `u32` arenas) and **MUST NOT** depend on `HashMap`, `HashSet`, `RandomState`, or wall-clock time.
 3. **Cross-Target Semantic Laws (`R-01..R-03` in `crates/gift-codegen/src/lanes.rs`)**:
-   - **R-01 (`OverflowPolicy`)**: `TrapOnOverflow` (default fail-closed), `Saturating`, or `WrappingExplicit` (only when explicitly requested or discharged by a Wall 2 `VerifiedRange` certificate).
+   - **R-01 (`OverflowPolicy`)**: The design distinguishes trapped overflow, saturation and explicit wrapping. The [Rust-0 evidence boundary](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary) explains where the current compiler uses range information.
    - **R-02 (Deterministic NaN Canonicalization)**: Observable IEEE-754 bit boundaries **MUST** canonicalize any NaN to `CANONICAL_F64_NAN_BITS = 0x7FF8_0000_0000_0000` (`canonicalize_f64_bits`) and `CANONICAL_F32_NAN_BITS = 0x7FC0_0000` (`canonicalize_f32_bits`).
    - **R-03 (`TrapCode`)**: Canonical trap codes `0x0010..=0x0015` (`IntOverflow = 0x0010`, `DivByZero = 0x0011`, `NullOrUninit = 0x0012`, `StackOverflow = 0x0013`, `ContractViolation = 0x0014`, `BoundsFault = 0x0015`).
-4. **Fail-Closed Wall 2 TCB Closure**: Every emitted target artifact is independently auditable by a `#![no_std]`, `#![forbid(unsafe_code)]`, zero-external-dependency microkernel in `tcb/gift-mk-*`, aggregated by `tcb/gift-verdict-mux` (`Gate1Gfc3`, `Gate2SrcMem`, `Gate3MachSec`, `Gate4Domain`).
+4. **Independent validation design.** Target artifacts have designated microkernel checks. The current standalone certificate CLI executes Gate 1. The [artifact integration gap](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10) owns binding real compiler outputs to the full applicable check chain.
 5. **Zone & Constant-Time Isolation**: Optimizations **MUST NOT** cross `ZoneTag` boundaries illegally, float pinned/side-effecting or secret-tainted operations, or break `.text.gift_ct` constant-time isolation.
 
 ---
@@ -131,7 +131,7 @@ Target 2 (`giftc build --target rust0`, `crates/gift-codegen/src/rust0_masterpie
 2. **Single-Use Constant & Expression Inlining**:
    - Single-use pure SSA temporaries and constants **MUST** be inlined directly into their consuming expressions rather than emitting redundant `let v_12: i64 = 42;` chains.
    - Dead variables, unused parameters, and unreachable boilerplate **MUST** be stripped before emission (`collect_used_node_ids`, `collect_used_param_indices`).
-3. **Wall 2 `VerifiedRange` Proof-Erased Arithmetic (`crates/gift-verify/src/range_cert.rs` + `rust0_masterpiece.rs`)** `[Implemented]`:
+3. **Compiler-side `VerifiedRange` erasure (`crates/gift-verify/src/range_cert.rs` + `rust0_masterpiece.rs`)**. Today the emitter consumes Wall 1-derived range material. Independent checking and binding to emitted artifacts are tracked under `GAP-V3-01`.
    - `derive_verified_ranges` propagates exact `i128` closed intervals (`[I64_MIN_I128, I64_MAX_I128]`) and mints content-addressed `VerifiedRange` certificates with `proof_cert_id` formatted as `GFC3-RNG-<32-hex>`.
    - `can_erase_overflow` + `emit_arith_expr` downgrade checked arithmetic to branchless `wrapping_add` / `wrapping_sub` / `wrapping_mul` annotated with inline `/* GFC3-RNG-<hex> */` audit comments **if and only if** the `i128` result interval is proven in-bounds. Missing or out-of-range proofs **MUST** fail closed to `checked_*` with `#[cold]` error paths.
 4. **Automatic Bit-Width Narrowing & Representation Synthesis (`repr_synth.rs`)** `[Wave 11 Extension; unit/record/design layout implemented in rust0_masterpiece.rs::pass5_zero_heap_types]`:
@@ -142,28 +142,9 @@ Target 2 (`giftc build --target rust0`, `crates/gift-codegen/src/rust0_masterpie
    - Pure constructors lift to `pub const fn new(...)` paired with `impl Default`.
    - Domain errors implement `core::fmt::Display` + `core::error::Error` (`#![no_std]`-clean) with `#[cold]` rejection constructors (`pass7_error_ergonomics`).
 
-### 2.3 The `10,000 bps` `R01–R16` Masterpiece Audit Matrix (`audit_rust0_masterpiece`)
+### 2.3 The `10,000 bps` `R01–R16` Masterpiece Audit Gate (`audit_rust0_masterpiece`)
 
-Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rules passed)** in `crates/gift-codegen/src/rust0_masterpiece.rs::audit_rust0_masterpiece` (comment- and string-literal-stripped scan):
-
-| Rule | Diagnostic Code | Mandatory Invariant (RFC 2119) |
-| :-: | :--- | :--- |
-| **R01** | `E-CGN-P1-UNSAFE` | Crate header **MUST** declare `#![forbid(unsafe_code)]`. |
-| **R02** | `E-CGN-P1-UNSAFE-BLOCK` | Output **MUST NOT** contain any `unsafe` keyword token. |
-| **R03** | `E-CGN-P1-SUPPRESSED-WARNING` | Output **MUST NOT** contain `#[allow(...)]` or `#![allow(...)]`. |
-| **R04** | `E-CGN-P1-UNWRAP-PANIC` | Output **MUST NOT** call `.unwrap(` or `.expect(`. |
-| **R05** | `E-CGN-P1-INCOMPLETE-STUB` | Output **MUST NOT** contain `todo!(`, `unimplemented!(`, `panic!(`, or `unreachable!(`. |
-| **R06** | `E-CGN-P1-TRANSMUTE` | Output **MUST NOT** contain `transmute` or `dyn` dynamic dispatch tokens. |
-| **R07** | `E-CGN-P1-NONDET-HASH` | Output **MUST NOT** reference `HashMap`, `HashSet`, or `RandomState`. |
-| **R08** | `E-CGN-P1-INTERMEDIATE-VEC` | Iterator pipelines **MUST NOT** emit `.collect::<Vec<` intermediate allocations. |
-| **R09** | `E-CGN-P1-LINEAR-SCAN` | Hot paths **MUST NOT** emit unbounded `.iter().find(` linear scans. |
-| **R10** | `E-CGN-P1-REDUNDANT-CLONE` | Output **MUST NOT** emit `.iter().cloned()`. |
-| **R11** | `E-CGN-P1-ENUM-REPR` | Fieldless enums **MUST** carry `#[repr(u8)]`. |
-| **R12** | `E-CGN-P1-LAYOUT-CONTRACT` | `unit` newtypes **MUST** carry `#[repr(transparent)]`; `design` structs **MUST** carry `#[repr(C, align(64))]`. |
-| **R13** | `E-CGN-P1-CONST-FN-MISSED` | Pure zero-arg `pub fn new(` constructors **MUST** be `pub const fn new(`. |
-| **R14** | `E-CGN-P1-ERROR-NOSTD` | Error enums **MUST** implement `core::error::Error` + `core::fmt::Display` with `#[cold]` paths. |
-| **R15** | `E-CGN-P1-PEDANTIC-ATTR` | Pure/`Result` `pub fn`s **MUST** carry `#[must_use]`; `pub const fn new()` **MUST** pair with `impl Default`. |
-| **R16** | `E-CGN-P1-UNBALANCED-RUST` | Delimiters `()`/`[]`/`{}` **MUST** be balanced with zero trailing whitespace. |
+Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rules passed)** in `crates/gift-codegen/src/rust0_masterpiece.rs::audit_rust0_masterpiece` (comment- and string-literal-stripped scan). The canonical rule-by-rule specification for **`R01`–`R16`** (`E-CGN-P1-UNSAFE` through `E-CGN-P1-UNBALANCED-RUST`, covering `#![forbid(unsafe_code)]`, zero `#[allow]`, zero panic/transmute/`HashMap`/intermediate `Vec`/linear scan/cloned loops, layout `#[repr(...)]`, `const fn`/`#[must_use]`, `#![no_std]` `core::error::Error`, and balanced formatting) is maintained in a single place: [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md §3`](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#3-16-%E6%9D%A1-clippy-pedantic-%E4%B8%8E-rustc--d-warnings-%E7%BB%88%E6%80%81%E8%BE%93%E5%87%BA%E5%A5%91%E7%BA%A6).
 
 ### 2.4 Rust-0 Mechanical Verification Gates
 1. `audit_rust0_masterpiece(src).score_bps == 10_000` (`16/16` rules, `violations.is_empty()`).
@@ -186,7 +167,7 @@ Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rul
 1. **`< 16 KiB` Client Budget**: `compile_module_wasm32` **MUST** reject any client Wasm module whose encoded byte length meets or exceeds `WASM_CLIENT_BUDGET_BYTES = 16_384` (fail-closed `WasmEmitError`).
 2. **Zero-Alloc Linear Determinism**: Zone A client modules **MUST NOT** import ambient host allocators, clocks, or RNGs; linear memory growth is strictly capped by `WasmDetPolicy::max_pages` (`DEFAULT_MAX_PAGES = 256` pages = `16 MiB` ceiling in `tcb/gift-mk-mach-wasm`).
 3. **NaN Canonicalization (R-02)**: Floating-point operations crossing observable bit boundaries **MUST** canonicalize NaN payloads to `CANONICAL_F64_NAN_BITS` (`0x7FF8_0000_0000_0000`) / `CANONICAL_F32_NAN_BITS` (`0x7FC0_0000`).
-4. **Forbidden Nondeterministic Proposals**: Relaxed SIMD, threads/atomics, and nondeterministic host imports are **MUST NOT** be emitted in `WasmDet` mode.
+4. **Forbidden Nondeterministic Proposals**: Relaxed SIMD, threads/atomics, and nondeterministic host imports **MUST NOT** be emitted in `WasmDet` mode.
 
 ### 3.3 Wasm Mechanical Verification Gates
 1. `validate_wasm_binary(&bytes)` (`crates/gift-codegen/src/wasm_emit.rs`) succeeds and reports `within_client_budget == true` (`total_bytes < 16_384`).

@@ -28,7 +28,7 @@ def verify(repo):
          "@gift-lang/maintainers", "--", "GOVERNANCE.md", "MAINTAINERS.md",
          "CONTRIBUTING.md", "NOTICE", "TRADEMARK.md", "CITATION.cff",
          ".github", "editors", "rfcs", "scripts/install.sh", "scripts/install.ps1",
-         "docs/guides/QUICKSTART_HUMAN_5MIN.md"],
+         "docs/README.md", "docs/tutorials", "docs/guides", "docs/reference", "docs/concepts"],
         cwd=ROOT, text=True, capture_output=True,
     )
     if stale.returncode not in (0, 1):

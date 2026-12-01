@@ -75,8 +75,8 @@
     "prefix": "match",
     "body": [
       "match ${1:value} {",
-      "  .${2:VariantA} => ${3:result_a}",
-      "  .${4:VariantB}(${5:x}) => ${0:x}",
+      "  .${2:VariantA} -> ${3:result_a}",
+      "  .${4:VariantB}(${5:x}) -> ${0:x}",
       "}"
     ],
     "description": "Gift P-1 exhaustive pattern match expression"

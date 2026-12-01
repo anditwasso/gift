@@ -1,12 +1,13 @@
 ---
 name: gift-ssot-docs
-description: Maintain Gift documentation, Clean Spec and machine-reference documentation, ADR and RFC navigation, project status and trust-boundary prose, and historical projections.
+description: Maintain Gift documentation, 5-Plane SSOT architecture registry, [spines] relational uniqueness, Clean Spec and Diataxis knowledge base, ADRs, and deterministic projections.
 ---
 
 # gift-ssot-docs
 
-1. Start at the [documentation index](../../../docs/README.md). Follow [Clean Spec](../../../spec/README.md) for normative behavior and the Cargo, CLI, and CI sources referenced there for current implementation. Record discrepancies in [open gaps](../../../OPEN_GAPS.md).
-2. Keep user-facing instructions tied to the current implementation. Retain older decisions and generated snapshots with provenance. Link retired sources to the verified Git revision. Use the [current RFC template](../../../rfcs/0000-template.md) for new proposals.
-3. Run `python -B scripts/check_documentation.py` for repository-local links and navigation. Run `python -B spec/machine/check_clean_spec.py` for affected specifications. Run `git diff --check`. Report Lean or Rust checks separately when the change requires live evidence. These static Python commands require Python 3.11 or later.
+1. Follow [ADR-077](../../../docs/adr/ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md), [DOCS_ARCHITECTURE.md](../../../docs/governance/DOCS_ARCHITECTURE.md), and both `[ownership]` and `[spines]` in [docs/ARCHITECTURE.toml](../../../docs/ARCHITECTURE.toml). Start browsing from [docs/README.md](../../../docs/README.md) and [Clean Spec](../../../spec/README.md).
+2. For a classification, identify the entity key, finite scope, and assignment rule. Follow the [relation and MECE rules](../../../docs/governance/DOCS_ARCHITECTURE.md#2-relations-and-mece-review) for membership, independent axes and owner tables. Verify sources and gap evidence before making semantic claims. Use `[spines]` for cross-cutting relations and declared `partitions` for exact inventory coverage.
+3. Regenerate measured facts with `just docs-sync` (`python -B scripts/sync_docs.py`). Record exact revisions and paths under [historical provenance](../../../docs/archive/README.md), route applicable design to current owners, and carry unfinished acceptance to [open gaps](../../../OPEN_GAPS.md).
+4. Always run `just docs-check` (`python -B scripts/test_check_documentation.py` + `python -B scripts/check_documentation.py`), `python -B scripts/verify_v02_world_standard.py`, `python -B spec/machine/check_clean_spec.py`, and `git diff --check` before finishing. Report live Lean or Rust checks separately when applicable.
 
-Compiler implementation, Gift source, proofs, and releases have separate owners in [AGENTS.md](../../../AGENTS.md). The former [ownership matrix](references/ssot-ownership-matrix.md) and projection synchronization wrapper belong to the legacy snapshot.
+Domain owners live in [AGENTS.md](../../../AGENTS.md); canonical RFC/ADR templates live in [rfcs/0000-template.md](../../../rfcs/0000-template.md) and [ADR-000_TEMPLATE.md](../../../docs/adr/ADR-000_TEMPLATE.md).

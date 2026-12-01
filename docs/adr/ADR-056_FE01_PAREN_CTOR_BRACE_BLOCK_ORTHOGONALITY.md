@@ -9,7 +9,7 @@ axis: Orthogonal-Syntax
 # ADR-056：`FE-01` 具名实体圆括号构造与 `{ ... }` 代码块正交分离
 
 - **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M2](../spec/M2_SYNTAX_CST_FMT.md) · 机检定理位于 `Gift14_Complete44LL1Grammar.lean`
+- **精化规范**：[SPEC-M2](../archive/README.md#v01-corpus-disposition) · 机检定理位于 `Gift14_Complete44LL1Grammar.lean`
 
 ## 背景与核心冲突
 在 C 家族与 Rust 等语言中，`{ ... }` 同时用于表示代码块和具名结构体字面量（`UpperIdent { field: val }`），导致控制流条件位出现经典 LL(1)/LR 移进-归约冲突（如 `when x { ... }`），被迫强加条件小括号 `if (cond)` 或脆弱的解析回溯启发式。
@@ -27,5 +27,5 @@ axis: Orthogonal-Syntax
 实现严格 LL(1) 零冲突（`ll1ConflictCount = 0`）、零新增关键字、条件位彻底免除冗余圆括号。诚实代价：从 Rust 花括号构造迁移的源码遵循诊断附带的 `MachineApplicable` 修复提示将 `Vault { ... }` 替换为 `Vault(...)`。
 
 ## 知识图谱关联边（Knowledge Graph Edges）
-- `[refines]` $\to$ [SPEC-M2](../spec/M2_SYNTAX_CST_FMT.md)
+- `[refines]` $\to$ [SPEC-M2](../archive/README.md#v01-corpus-disposition)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`

@@ -10,12 +10,12 @@ axis: P1-Zero-Overload-22Kw-4Layer-SSOT-4Stage-ClosedLoop-Universal-Pareto
 
 - **状态**：`已采纳（Accepted）`
 - **日期**：2026-11-27
-- **裁决范围**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md)、[`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)、[`docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md`](../spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)、[`docs/GOVERNANCE.md`](../GOVERNANCE.md)、[`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)、[`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)
-- **前序承接与取代关系**：取代历史归档的 [`ADR-071`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)（废止其 Class B 28 全局关键字机械扩张，完整吸收其 8 项 Class A LL(1) 与健全性修复）与 [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)（收口单一表层治理）；承接 [`ADR-062`](./ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)、[`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)、[`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-070`](./ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
+- **裁决范围**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/M1_LEXER_PHYSICAL.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../archive/README.md#v01-corpus-disposition)、[`docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md`](../archive/README.md#v01-corpus-disposition)、[`docs/GOVERNANCE.md`](../../GOVERNANCE.md)、[`docs/MASTER_STATUS_TABLE.md`](../archive/README.md#v01-corpus-disposition)、[`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)
+- **前序承接与取代关系**：取代历史归档的 [`ADR-071`](superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)（废止其 Class B 28 全局关键字机械扩张，完整吸收其 8 项 Class A LL(1) 与健全性修复）与 [`ADR-068`](superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)（收口单一表层治理）；承接 [`ADR-062`](ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)、[`ADR-063`](ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)、[`ADR-067`](ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
 
 ## 1. 背景、历史设计考古与 Class A / Class B 剥离
 
-在历史裁决 [`ADR-071`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 收口阶段，系统修复了早期双表层文法中的 LL(1) 冲突与健全性缺口，但同时也引入了未通过最小描述长度（MDL）净收益检验的全局词表扩张（将词表膨胀至 28 个全局保留关键字，引入 `let`/`var`/`pub`/`use`/`entity`/`if`/`while`/`decreases`/`with_lease` 等机械冗余词，并误删 [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-3` 锁定的 `never` 与 `bind`）。另一方面，早期 `14+3+2` 极简方案虽压低了词表总量，却迫使顶层数据结构、有状态实体与纯函数规则仅靠标识符大小写区分，并使 `decide` 在规则声明与未决类型洞之间产生潜在语义纠缠，触及 [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-1` 一词一义正交律的边界。此外，早期 `Gift59`–`Gift64` 的帕累托定理仅覆盖有限枚举样本上的手工评分表，尚不足以等价于无限可行语言设计空间上的全称全局帕累托最优证明。
+在历史裁决 [`ADR-071`](superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 收口阶段，系统修复了早期双表层文法中的 LL(1) 冲突与健全性缺口，但同时也引入了未通过最小描述长度（MDL）净收益检验的全局词表扩张（将词表膨胀至 28 个全局保留关键字，引入 `let`/`var`/`pub`/`use`/`entity`/`if`/`while`/`decreases`/`with_lease` 等机械冗余词，并误删 [`ADR-067`](ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-3` 锁定的 `never` 与 `bind`）。另一方面，早期 `14+3+2` 极简方案虽压低了词表总量，却迫使顶层数据结构、有状态实体与纯函数规则仅靠标识符大小写区分，并使 `decide` 在规则声明与未决类型洞之间产生潜在语义纠缠，触及 [`ADR-067`](ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-1` 一词一义正交律的边界。此外，早期 `Gift59`–`Gift64` 的帕累托定理仅覆盖有限枚举样本上的手工评分表，尚不足以等价于无限可行语言设计空间上的全称全局帕累托最优证明。
 
 依据历史设计考古与第一性原理审查，本裁决将 `ADR-071` 的全部改动严格剥离为以下两类，并确立三大不可变架构锁定项：**（1）P-1 零重载 22 关键字自举拐点（`16+4+2`）**、**（2）正交四层零漂移信息架构**、**（3）规范化四阶段闭环研发管线**：
 
@@ -28,7 +28,7 @@ axis: P1-Zero-Overload-22Kw-4Layer-SSOT-4Stage-ClosedLoop-Universal-Pareto
 
 ### 2.1 `16 + 4 + 2 = 22` 冻结词表与 `type`/`unit`/`fn`/`decide` 严格正交律
 
-依据 [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-1`（一词一义、禁止跨正交语义域重载）与 `TR-28`（总描述长度极小化），本裁决正式锁定 **P-1 零重载 22 关键字自举拐点（`16` 全局 + `4` 上下文 + `2` 循环域，0 机械冗余扩张）**：
+依据 [`ADR-067`](ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-1`（一词一义、禁止跨正交语义域重载）与 `TR-28`（总描述长度极小化），本裁决正式锁定 **P-1 零重载 22 关键字自举拐点（`16` 全局 + `4` 上下文 + `2` 循环域，0 机械冗余扩张）**：
 
 1. **16 个全局保留关键字（Global Keywords）**：
    - **4 项严格正交的顶层声明与未决洞原语（Zero-Overload Core）**：
@@ -56,7 +56,7 @@ axis: P1-Zero-Overload-22Kw-4Layer-SSOT-4Stage-ClosedLoop-Universal-Pareto
 
 ### 2.3 严格最小描述长度（MDL）与 `P-1` 正交性综合对比
 
-依据 [`SPEC-M8`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md) `TR-28`，任何语法增删的唯一客观判据是总描述长度变化量与 `P-1` 零重载约束的联合最优性：
+依据 [`SPEC-M8`](../archive/README.md#v01-corpus-disposition) `TR-28`，任何语法增删的唯一客观判据是总描述长度变化量与 `P-1` 零重载约束的联合最优性：
 
 $$\Delta L_{\text{total}}(G, \mathcal{C}) = \Delta L(G) + \Delta \sum_{p \in \mathcal{C}} L(p \mid G) < 0 \quad \wedge \quad \text{OverloadEntropy}(G) = 0$$
 
@@ -64,12 +64,12 @@ $$\Delta L_{\text{total}}(G, \mathcal{C}) = \Delta L(G) + \Delta \sum_{p \in \ma
 | :--- | :---: | :---: | :--- | :---: | :--- |
 | 历史 `v2.4` 双表层 | `14 + 3 + 2`（含双模式冲突） | $> 0$ | 不满足（`:` 缩进与左值歧义） | `0` | 不可行（违反 LL(1) 与自举约束） |
 | 过渡 `14+3+2` 极简版 | `14 + 3 + 2`（`+ in`） | `0` | 边界紧绷（声明依赖大小写，易引发 `decide`/规则语义混淆） | `0` | `P-1` 次优（顶层声明辨识熵偏高） |
-| 归档 [`ADR-071`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 扩张版 | `28` 全局词 | `0` | 满足顶层区分但误删 `never`/`bind` | $> 10$ | 严格被支配：$L(G)$ 机械膨胀且 $\Delta L_{\text{total}} > 0$ |
+| 归档 [`ADR-071`](superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 扩张版 | `28` 全局词 | `0` | 满足顶层区分但误删 `never`/`bind` | $> 10$ | 严格被支配：$L(G)$ 机械膨胀且 $\Delta L_{\text{total}} > 0$ |
 | **`ADR-072` P-1 零重载 22 词拐点** | **`16` 全局 + `4` 上下文 + `2` 循环（`22`）** | **`0`** | **完全正交（`type`/`unit`/`fn`/`decide` 零重载，保留全部 8 项 Class A 修复）** | **`0`** | **帕累托拐点最优（零机械冗余且 `OverloadEntropy = 0`）** |
 
 ## 3. 正交四层零漂移信息架构（Orthogonal 4-Layer Zero-Drift Information Architecture）
 
-为根除大型编译器与形式化验证单仓中“文档与源码脱节、跨文件重复抄表、过时裁决污染活跃规范”的结构性漂移，本裁决结合 [`SPEC-INFO-02`](../spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)、[`docs/GOVERNANCE.md`](../GOVERNANCE.md) 与 [`ADR-062`](./ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)，正式锁定**正交四层零漂移信息架构**：
+为根除大型编译器与形式化验证单仓中“文档与源码脱节、跨文件重复抄表、过时裁决污染活跃规范”的结构性漂移，本裁决结合 [`SPEC-INFO-02`](../archive/README.md#v01-corpus-disposition)、[`docs/GOVERNANCE.md`](../../GOVERNANCE.md) 与 [`ADR-062`](ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)，正式锁定**正交四层零漂移信息架构**：
 
 | 权威层级 | 名称与职责定位 | 唯一载体与路径 | 变更法则与零漂移约束 |
 | :--- | :--- | :--- | :--- |
@@ -137,24 +137,24 @@ $$\forall L : \text{UniversalDesign},\quad \text{Feasible}(L) \longrightarrow \n
 
 ## 7. $\mathcal{T}_{11}$ 人机可用性经验边界的显式尊重
 
-本裁决严格遵守 [`SPEC-M8`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md) §6 确立的 **$\mathcal{T}_{11}$ 人机可用性诚实划界**：
+本裁决严格遵守 [`SPEC-M8`](../archive/README.md#v01-corpus-disposition) §6 确立的 **$\mathcal{T}_{11}$ 人机可用性诚实划界**：
 
 - **可形式化与可机检侧**：0 冲突 LL(1) 解析（$k = 1$）、`16+4+2` 22 词表熵与 `P-1` 零重载约束、单行工作记忆组块与 AST 深度上界、诊断 $\varepsilon$-半径 $= 1$、`--llm-compact` 单条诊断 $\le 40$ Token 及 `llms.txt` $< 800$ Token，均纳入机械门禁与形式化不变量。
 - **不可证明的经验侧**：真实人类工程师与大语言模型的实际认知负荷、零样本生成准确率、诊断首次修复率以及“易读性”主观排序，**不属于数学定理范畴**，严禁将其包装为形式化证明结论；该部分唯一通过 Stage 4 中的 v1.1+ `Gift-Eval-50` 盲测基准获取经验证据。
 
 ## 8. 知识图谱关联边（Knowledge Graph Edges）
 
-- `[supersedes]` $\to$ [`ADR-071`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)（废止其 Class B 28 关键字机械扩张，完整吸收其 8 项 Class A LL(1) 与健全性修复）
-- `[supersedes]` $\to$ [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)（收口单一表层治理与去遗留约束）
-- `[refines]` $\to$ [`ADR-062`](./ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)
-- `[refines]` $\to$ [`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)
-- `[refines]` $\to$ [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)
-- `[governs]` $\to$ [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)
-- `[governs]` $\to$ [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)
-- `[governs]` $\to$ [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md)
-- `[governs]` $\to$ [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
-- `[governs]` $\to$ [`docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md`](../spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)
-- `[governs]` $\to$ [`docs/GOVERNANCE.md`](../GOVERNANCE.md)
-- `[refines]` $\to$ [`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)
+- `[supersedes]` $\to$ [`ADR-071`](superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)（废止其 Class B 28 关键字机械扩张，完整吸收其 8 项 Class A LL(1) 与健全性修复）
+- `[supersedes]` $\to$ [`ADR-068`](superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)（收口单一表层治理与去遗留约束）
+- `[refines]` $\to$ [`ADR-062`](ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)
+- `[refines]` $\to$ [`ADR-063`](ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)
+- `[refines]` $\to$ [`ADR-067`](ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)
+- `[governs]` $\to$ [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/spec/M1_LEXER_PHYSICAL.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/spec/M2_SYNTAX_CST_FMT.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md`](../archive/README.md#v01-corpus-disposition)
+- `[governs]` $\to$ [`docs/GOVERNANCE.md`](../../GOVERNANCE.md)
+- `[refines]` $\to$ [`docs/MASTER_STATUS_TABLE.md`](../archive/README.md#v01-corpus-disposition)
 - `[verified_by]` $\to$ [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)
 - `[verified_by]` $\to$ [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)

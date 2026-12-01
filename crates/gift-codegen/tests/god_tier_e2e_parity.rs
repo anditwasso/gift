@@ -1586,7 +1586,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
         .find_fn_by_name("fib")
         .expect("02_fib_compute module must retain recursive `fib` arena");
 
-    // Attach Wall 2 VerifiedRange certificates to live arithmetic nodes in `fib`.
+    // Attach compiler-side range metadata to arithmetic nodes in `fib`.
     let certs: Vec<VerifiedRangeCert> = fib_arena
         .nodes
         .iter()
@@ -1628,7 +1628,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
         "core_domain/src/lib.rs must not regress to generic `p0` parameter name"
     );
 
-    // 2. Wall 2 VerifiedRange proof erasure comments + branchless wrapping arithmetic.
+    // 2. Range annotations and branchless wrapping arithmetic.
     assert!(
         core_lib.contains("/* proof_cert: wall2_fib_range_ok */"),
         "core_domain/src/lib.rs must emit VerifiedRange proof erasure comments"

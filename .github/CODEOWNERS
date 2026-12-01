@@ -7,9 +7,9 @@
 # Lean 4 formal specifications and mechanized proofs
 /proofs/            @QzCrane
 
-# Normative specifications and architecture decision records
-/docs/spec/         @QzCrane
-/docs/adr/          @QzCrane
+# Normative specifications, knowledge base, and architecture decision records
+/spec/              @QzCrane
+/docs/              @QzCrane
 
 # CI workflows, repository governance, and security policy
 /.github/           @QzCrane

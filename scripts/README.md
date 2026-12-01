@@ -1,58 +1,30 @@
-# Gift verification and release tools
+# Gift Verification, Documentation & Release Tooling (`scripts/`)
 
-Run these commands from the repository root. The [justfile](../justfile) defines the local command groups, and [CI](../.github/workflows/ci.yml) defines the hosted checks.
+Run these commands from the repository root. This page is the **single authoritative repository gate matrix** unifying all recipes from [`justfile`](../justfile) and [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) by **change scope -> executable command -> enforced invariant**.
 
-## Local tool setup
+## Local Tool Setup
 
-Use Git, Python 3.11 or later, Cargo and rustc selected by [rust-toolchain.toml](../rust-toolchain.toml), and the linker for the installed Rust host target. Use Elan for the Lean and Lake version selected by the [proof workspace](../proofs/lean4/lean-toolchain). GitHub CLI with repository access is required for the remote-ref check. The release-contract test uses `ssh-keygen`. On Windows, it can use OpenSSH or Git for Windows' bundled copy.
+- **Required**: Git, Python 3.11+ (`python -B` recommended), Rust/Cargo matching [`rust-toolchain.toml`](../rust-toolchain.toml) (`clippy`, `rustfmt`, optional `wasm32-unknown-unknown`), and Lean/Elan matching [`proofs/lean4/lean-toolchain`](../proofs/lean4/lean-toolchain).
+- **Optional**: GitHub CLI (`gh`) for `check_repository_hygiene.py`, OpenSSH `ssh-keygen` for `test_gift_release.py`, and [`just`](../.devcontainer/devcontainer.json) (`1.39.0`). Detailed install & Windows Elan notes live in [`TOOLCHAIN.md`](../docs/reference/TOOLCHAIN.md).
 
-Install missing Rust components or the Lean version using their existing toolchain managers. Run the version checks from the directories that select the relevant pins.
+## Verification Commands
 
-```sh
-cargo --version
-rustup component add clippy rustfmt
-rustup target add wasm32-unknown-unknown
-cd proofs/lean4
-elan toolchain install "$(cat lean-toolchain)"
-lean --version
-lake --version
-```
-
-From the repository root, Windows users can install Just into the ignored project output directory. Use the version declared by the [Dev Container](../.devcontainer/devcontainer.json).
-
-```powershell
-cargo install --locked --version 1.39.0 --root target/tools --target-dir target/tool-build just
-& ./target/tools/bin/just.exe wave0-gate
-```
-
-Just uses Windows PowerShell and `python` on Windows. Linux and macOS use Bash and `python3`. Native Windows GNU and Windows MSVC are separate Rust host targets. Consult the [release workflow](../.github/workflows/release.yml) for the published target matrix. `just release-bins` builds all three binaries from source under `target/release`.
-
-For a shared developer installation, use the existing global tool directory on `PATH`. To relocate Elan's managed installation, set `ELAN_HOME` to the new managed directory and update the Elan shim entry on `PATH`. Confirm `lean --print-prefix` from the proof project resolves to the new installation.
-
-## Verification commands
-
-| Command | Evidence |
-| --- | --- |
-| `just docs-check` or `python -B scripts/check_documentation.py` | Repository-local Markdown targets and anchors, plus reachability of documents under `docs/` and `spec/` from the [documentation index](../docs/README.md). |
-| `just dag` | The [DAG checker](check_star11_dag.py) uses `cargo metadata --no-deps`. It checks workspace acyclicity, Wall 2 dependency isolation, and Wall 2 crate attributes. |
-| `just sloc` | The [SLOC checker](check_tcb_sloc.py) counts source lines and enforces Wall 2 budgets. |
-| `python -B spec/machine/check_clean_spec.py` | [Static specification checks](../spec/machine/check_clean_spec.py) for grammar, registries, red-team inventory and Lean sources. |
-| `just spec-check` | Runs the static specification checks and the [Rust red-team manifest check](../tests/redteam/manifest_check.rs). |
-| `just proofs` | Runs the Lean kernel build and [axiom audit](../proofs/lean4/Audit/AxiomCheck.lean) from the pinned proof workspace. Missing Lake is a gate failure. |
-| `bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version` | Adds the [strict Lean source scan](verify_lean_zero_sorry.sh) and checks the selected toolchain version before the kernel build and audit. Use Git Bash for this shell script on native Windows. |
-| `just gates` | Runs DAG, SLOC, and static Clean Spec checks. |
-| `just wave0-gate` | Runs locked Cargo check, Clippy and workspace tests, the red-team manifest test, DAG, SLOC, Clean Spec, documentation, and the live Lean proof gate. |
-| `just fmt` | Reports Rust source formatting drift separately. The pre-existing layout requires a dedicated formatting-only change before this check can become mandatory. |
-| `python -B scripts/check_repository_hygiene.py` | [Hygiene check](check_repository_hygiene.py) for pinned actions, current repository identity links, and preserved tags read through GitHub CLI. Requires repository access. |
-| `python -B scripts/test_gift_release.py` | Tests the [release contract tool](gift_release.py). |
-
-On Arm64 CI hosts, the Rust test job enables `gift-codegen/cranelift-cross` because its object tests exercise x86 ELF. The standalone red-team harness checks manifest registration, metadata and references. Behavioral evidence comes from the corresponding tests.
-
-## Private release installers
-
-The installers use authenticated GitHub CLI to download and verify published private release assets and check the archive against `SHA256SUMS`. Follow the [release procedure](../docs/governance/REPOSITORY_HYGIENE.md#release-procedure) for publication status and artifact validation.
-
-| Script | Platform | Default install directory |
+| Change Scope / Purpose | Authoritative Command | Mechanical Invariants Enforced |
 | --- | --- | --- |
-| [`install.sh`](install.sh) | Linux x86-64 or AArch64, macOS Arm64 | `$HOME/.local/bin` |
+| **Docs structure, snapshots & hygiene** | `just docs-sync` (`python -B scripts/sync_docs.py`)<br>`just docs-check` (`python -B scripts/check_documentation.py`)<br>`python -B scripts/verify_v02_world_standard.py` | Regenerates [system](../docs/generated/SYSTEM_SNAPSHOT.md) and [theorem](../proofs/THEOREM_INDEX.md) projections. Checks registered page, relation and partition coverage, referenced anchors, generated freshness and selected source-owned fields. [Scope of evidence](../docs/governance/DOCS_ARCHITECTURE.md#3-enforcement-and-evidence) |
+| **Star-11 DAG & Wall 2 TCB SLOC** | `just dag` (`python -B scripts/check_star11_dag.py`)<br>`just sloc` (`python -B scripts/check_tcb_sloc.py`) | Enforces acyclicity across all 27 crates, `gift-tcb-core` out-degree 0, `0` Wall 2 external crates, Wall 1 -> Wall 2 air-gap, `#![forbid(unsafe_code)]`, Wall 2 `#![no_std]`, and hard Wall 2 SLOC ceilings. |
+| **Clean Spec v1.0 & Red-Team Vectors** | `just clean-spec` (`python -B spec/machine/check_clean_spec.py`)<br>`just redteam` · `just spec-check` | Verifies Clean Spec chapters, 202 BNF rules / 0 LL(1) conflicts, 98 diagnostic codes, 101 opcodes, 64 red-team vectors (`manifest_check.rs`), and Lean registry headers. |
+| **Lean 4 Kernel & Zero-Sorry Proofs** | `just proofs` (`lake build && lake exe axiom-check` in `proofs/lean4/`)<br>`bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version` | Verifies zero `sorry`/`admit`, pinned Lean `v4.36.0` toolchain, clean kernel elaboration across 93 `.lean` modules, and standard-axiom-only audit (`26,731` decls). |
+| **Rust Compiler, Runtime & Release Gate** | `just default` · `just fmt` · `just check` · `just clippy`<br>`just test` · `just workspace-test` · `just release-bins`<br>`just gates` (`dag` + `sloc` + `clean-spec`) · `just wave0-gate` | Full formatting (`cargo fmt --check`), `-D warnings` lint, workspace unit/integration tests (`gift-codegen/cranelift-cross` on ARM64), release binary build (`release-bins`), plus full pre-merge closure (`wave0-gate`). |
+| **Release Provenance & Script Tests** | `python -B scripts/check_repository_hygiene.py`<br>`python -B scripts/test_gift_release.py` | Checks pinned GitHub Action SHAs, canonical repo identity, preserved Git tags (requires `gh` auth), and unit-tests [`gift_release.py`](gift_release.py) (`ssh-keygen` required). |
+
+For a constrained build host, lower Cargo build parallelism with `CARGO_BUILD_JOBS=1` and test parallelism with `RUST_TEST_THREADS=1` in the shell running the same gate. Use a dedicated `CARGO_TARGET_DIR` when the checkout volume is constrained, and record any configuration that affects build or test coverage. Keep fast feedback and expensive target, fuzz, or soak testing separately identifiable. Every gate MUST enforce a non-empty scan-cardinality guard (fail closed when zero targets are scanned) and demonstrate a concrete falsifiable failure mode tied to its stated property—never always-pass string-presence theater (`WS-43` anti-theatrical gate rule). [Testing and diagnostics](../docs/guides/TESTING_AND_DIAGNOSTICS.md)
+
+## Private Release Installers
+
+Installers fetch authenticated private GitHub release assets via `gh` and verify `SHA256SUMS` against [the release procedure](../docs/governance/REPOSITORY_HYGIENE.md#release-procedure):
+
+| Script | Platform | Default Install Path |
+| --- | --- | --- |
+| [`install.sh`](install.sh) | Linux x86-64 / AArch64, macOS ARM64 | `$HOME/.local/bin` |
 | [`install.ps1`](install.ps1) | Windows x86-64 | `%LOCALAPPDATA%\gift\bin` |

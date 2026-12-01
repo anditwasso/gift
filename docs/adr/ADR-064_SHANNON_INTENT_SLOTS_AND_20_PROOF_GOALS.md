@@ -9,7 +9,7 @@ axis: Shannon-Intent-Optimality
 # ADR-064：香农信源–信道最优、6 意图槽位完备基、20 证明目标与 `TD-1`–`TD-5` 最终裁决
 
 - **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[宪法总纲](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [M1](../spec/M1_LEXER_PHYSICAL.md) · [M2](../spec/M2_SYNTAX_CST_FMT.md) · [M3](../spec/M3_SCOPE_MODULE_EDITION.md) · [M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md) · [M5](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)
+- **精化规范**：[宪法总纲](../archive/README.md#v01-corpus-disposition) · [M1](../archive/README.md#v01-corpus-disposition) · [M2](../archive/README.md#v01-corpus-disposition) · [M3](../archive/README.md#v01-corpus-disposition) · [M4](../archive/README.md#v01-corpus-disposition) · [M5](../archive/README.md#v01-corpus-disposition)
 
 ## 核心裁决
 1. **6 正交意图槽位**：语言语法不硬编码任何业务意图，仅提供 6 个正交意图槽位（本体、因果、法则、量纲、边界/时间、未知洞），一切条件熵 $H(\text{Detail} \mid \text{Intent}) = 0$ 的机械细节（位宽、对齐、借用、溢出擦除、异步着色）编码长度严格为 0 bit。

@@ -9,7 +9,7 @@ axis: Soundness-Honesty
 # ADR-059：`FE-04` 边界契约防火墙与私有规则零标注推导
 
 - **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md) · 机检定理位于 `Gift32` 与 `Gift50_FrontEndLocalityAndContracts.lean`
+- **精化规范**：[SPEC-M4](../archive/README.md#v01-corpus-disposition) · 机检定理位于 `Gift32` 与 `Gift50_FrontEndLocalityAndContracts.lean`
 
 ## 背景与核心冲突
 全程序无界 Hindley–Milner 推导存在两大致命缺陷（Wadler 攻击 2）：内部辅助函数的微小实现改动会使错误报告漂移至数十行外的调用点，并摧毁 Salsa `GFI1` `sig_hash` 增量编译早停缓存；但若仿照传统语言强制每个函数标注完整类型，又丧失脚本级简洁体验。
@@ -27,6 +27,6 @@ axis: Soundness-Honesty
 在 `Gift50`（桥接 `Gift32` MGU）中严格锁定跨边界错误半径 $= 1$，兼具亚 50ms 增量编译命中率与内部规则零样板流畅体验。诚实边界（`HB-01`）：多态递归因不可静态单态化闭环被明确拒绝。
 
 ## 知识图谱关联边（Knowledge Graph Edges）
-- `[refines]` $\to$ [SPEC-M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md)
+- `[refines]` $\to$ [SPEC-M4](../archive/README.md#v01-corpus-disposition)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean`
 - `[depends_on]` $\to$ `proofs/lean4/Gift/Frontend/Gift32_BidirectionalUnificationMgu.lean`

@@ -16,8 +16,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   5. **Zero-Proof-Tax Principal Inference** (`crates/gift-typeck/src/jpi5.rs`: `Multiplicity::{Zero, One, Omega}`, `PrincipalJudgment`, `infer_zero_tax_principal`).
 - **Shared `gift-ir::unified_kernel` (`crates/gift-ir/src/unified_kernel.rs`, `501` LOC)**:
   - Unified `UnionFind`, `MonotoneLattice` (`Lattice` + `solve_monotone_fixed_point` / `FixedPointOutcome`), `ClosedInterval`, and `node_operand_ids` across `egraph`, `sccp_gvn_licm`, `alias_escape_sroa`, `liveness_layout`, `structurizer`, `sea_of_nodes_gcm`, `loop_opt`, `ipo_inliner`, `polyhedral_vec`, `persisted_cps_emit`, `jpi5`, and `congruence_euf_arith` (plus `isel_sched` and `range_cert`).
-- **Star-11 Clean Spec v1.0 Overhaul Across 27 Zero-Dependency Crates**:
-  - Re-architected the workspace into 27 Rust 2024 crates (`MSRV 1.100`, `resolver = "3"`, `0` external Cargo dependencies, `#![forbid(unsafe_code)]`, deterministic `BTreeMap`/`BTreeSet` data structures with zero `HashMap`/`RandomState`):
+- **Star-11 Clean Spec v1.0 Overhaul Across 27 Crates**:
+  - Re-architected the workspace into 27 Rust 2024 crates (`MSRV 1.100`, `resolver = "3"`, `#![forbid(unsafe_code)]`, deterministic `BTreeMap`/`BTreeSet` data structures with zero `HashMap`/`RandomState`), pairing a strict zero-external-dep Wall 2 TCB (`15` crates) with Wall 1 (`12` crates, supporting both `--no-default-features` self-contained builds and feature-gated Cranelift/Wasm/CLI libraries in `Cargo.lock`):
     - **11 Core Crates (`crates/`)**: `gift-tcb-core`, `gift-ir`, `gift-syntax`, `gift-typeck`, `gift-mem`, `gift-effect`, `gift-verify`, `gift-codegen`, `gift-runtime`, `gift-lsp`, and `gift-ops-core`.
     - **13 Wall 2 TCB Crates (`tcb/`)**: 12 `#![no_std]` microkernels (`gift-mk-src-za`, `gift-mk-memir`, `gift-mk-mach-rv64`, `gift-mk-mach-a64`, `gift-mk-mach-x86`, `gift-mk-mach-wasm`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mmio-svd`, `gift-mk-rtic-srp`, `gift-mk-mpk-x86`, `gift-mk-crypto-ct`) plus `gift-verdict-mux`.
     - **3 CLI Binaries (`bin/`)**: `giftc`, `gift-verifier`, and `gift-ops`.
@@ -53,7 +53,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 - **Cumulative Waves 14–18 Net Code Reduction (`121,597 -> 81,962` LOC across `crates+bin`, `-39,635` net LOC, `-32.6%`)**:
   - Unified duplicate lattice, union-find, interval, and operand-extraction paths onto `gift-ir::unified_kernel`, compressed `opt.rs` (`1,396 -> 344` LOC), `regalloc.rs` (`924 -> 249` LOC), and `wasm_spirv.rs` (`610 -> 159` LOC) into thin compatibility facades, deduplicated `rust0_masterpiece.rs` (`5,106 -> 3,654` LOC), and applied table-driven ISA/frontend compression while keeping Wall 2 `tcb/` untouched. Wave 19 (`wave19/batch-42file-sweep`) batch compression sweep is currently in progress.
-- Eliminated all third-party Cargo dependencies across all 27 workspace crates (`0` external crates in `Cargo.toml` / `Cargo.lock`) for supply-chain reproducibility and zero-dependency Wall 2 TCB auditing.
+- Isolated Wall 2 (`crates/gift-tcb-core`, `tcb/*`, `bin/gift-verifier`) with `0` external Cargo dependencies while enabling feature-gated third-party libraries (Cranelift, Wasm encoder/parser, `egg`, `blake3`, `clap`, `miette`, `lsp-types`, `serde`, `toml`) on Wall 1 (`Cargo.toml`, `Cargo.lock`).
+- Consolidated repository documentation under the [five-plane documentation architecture](docs/governance/DOCS_ARCHITECTURE.md), with deterministic projections and [Git provenance for retired material](docs/archive/README.md).
 - Consolidated preflight enforcement under [scripts/verify_v02_world_standard.py](scripts/verify_v02_world_standard.py) and [justfile](justfile) (`just wave0-gate`).
 
 ### Removed / Archived
