@@ -12,7 +12,7 @@ industrial-ops = ["dep:serde", "dep:toml"]
 [dependencies]
 gift-ir = { path = "../gift-ir" }
 serde = { version = "1", default-features = false, features = ["derive", "std"], optional = true }
-toml = { version = "0.8", default-features = false, features = ["parse", "display"], optional = true }
+toml = { version = "1.2", default-features = false, features = ["parse", "display"], optional = true }
 
 [lints]
 workspace = true
