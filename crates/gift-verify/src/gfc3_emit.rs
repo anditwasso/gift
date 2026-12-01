@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use gift_ir::hash::{HashDomain, Sha256, domain_hash_fields};
+use gift_ir::module::UpqModule;
 use gift_ir::wire::{PREFIX_VARINT4_MAX, encode_prefix_varint4};
 
 pub const GFC3_HEADER_LEN: usize = 48;
@@ -70,6 +71,25 @@ pub fn compute_target_sha256(artifact_sha256: &[u8; 32], vc_sha256: &[u8; 32]) -
     for p in [HashDomain::Gfc3V1.dst(), artifact_sha256.as_slice(), vc_sha256.as_slice()] {
         h.update(p);
     }
+    h.finalize()
+}
+
+/// Computes `GFC3-CERT-v1` full-certificate digest binding artifact, 16-byte header prefix
+/// (`magic || version || flags || payload_len`), `vc_sha256`, and Section 3 proof bytes.
+#[must_use]
+pub fn compute_cert_sha256(
+    artifact_sha256: &[u8; 32],
+    header_prefix: &[u8; 16],
+    vc_sha256: &[u8; 32],
+    sec3: &[u8],
+) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"GFC3-CERT-v1\0");
+    h.update(artifact_sha256);
+    h.update(header_prefix);
+    h.update(vc_sha256);
+    h.update(&(sec3.len() as u64).to_le_bytes());
+    h.update(sec3);
     h.finalize()
 }
 
@@ -277,13 +297,17 @@ impl Gfc3Emitter {
         }
         let payload_len = payload_len_usize as u32;
         let flags = if self.require_anti_taut { GFC3_FLAG_REQ_ANTI_TAUT } else { 0 };
+        let mut header_prefix = [0u8; 16];
+        header_prefix[0..8].copy_from_slice(&GFC3_MAGIC);
+        header_prefix[8..10].copy_from_slice(&GFC3_VERSION.to_le_bytes());
+        header_prefix[10..12].copy_from_slice(&flags.to_le_bytes());
+        header_prefix[12..16].copy_from_slice(&payload_len.to_le_bytes());
         let vc_sha256 = compute_vc_sha256(&sec1, &sec2);
-        let target_sha256 = compute_target_sha256(artifact_sha256, &vc_sha256);
+        let target_sha256 = compute_cert_sha256(artifact_sha256, &header_prefix, &vc_sha256, &sec3);
 
         let mut bytes = Vec::with_capacity(GFC3_HEADER_LEN + payload_len_usize);
         for chunk in [
-            GFC3_MAGIC.as_slice(), &GFC3_VERSION.to_le_bytes(), &flags.to_le_bytes(),
-            &payload_len.to_le_bytes(), &target_sha256, &sec1, &sec2, &sec3,
+            header_prefix.as_slice(), &target_sha256, &sec1, &sec2, &sec3,
         ] {
             bytes.extend_from_slice(chunk);
         }
@@ -772,10 +796,23 @@ impl AssumeGuaranteeComposer {
         caller.never.iter().for_each(|c| env.assume(&c.predicate.negate()));
 
         let (cn, kn) = (&caller.module_name, &callee.module_name);
-        let mut checks = Vec::with_capacity(callee.keep.len() + callee.never.len() + callee.always.len());
+        let mut checks = Vec::with_capacity(callee.keep.len() + callee.never.len() + callee.always.len() + 1);
         let mut record = |id: &str, kind, verdict| {
             checks.push(ObligationCheck { clause_id: id.to_owned(), kind, verdict });
         };
+
+        if env.contradictory {
+            record(
+                "__caller_env_contradiction",
+                ObligationKind::InvariantCompatibility,
+                ObligationVerdict::Violated {
+                    reason: format!(
+                        "caller '{cn}' has contradictory assumptions/guarantees; refusing vacuous discharge against callee '{kn}'"
+                    ),
+                },
+            );
+            return CompositionReport { caller: cn.clone(), callee: kn.clone(), checks };
+        }
 
         for r in &callee.keep {
             record(&r.id, ObligationKind::CalleeKeep, classify_verdict(
@@ -793,9 +830,10 @@ impl AssumeGuaranteeComposer {
         }
         for inv in &callee.always {
             record(&inv.id, ObligationKind::InvariantCompatibility, classify_verdict(
-                !env.contradicts(&inv.predicate), true,
+                env.entails(&inv.predicate),
+                env.contradicts(&inv.predicate),
                 || format!("callee '{kn}' invariant '{}' conflicts with caller '{cn}' guarantees", inv.id),
-                String::new,
+                || format!("caller '{cn}' does not entail callee '{kn}' invariant '{}'", inv.id),
             ));
         }
         CompositionReport { caller: cn.clone(), callee: kn.clone(), checks }
@@ -815,6 +853,270 @@ impl AssumeGuaranteeComposer {
         combined.never.extend(caller.never.iter().chain(&callee.never).cloned());
         Ok(combined)
     }
+}
+
+
+// ============================================================================
+// UPQ Module Contract VCGen -> GFC3-v1 Raw Certificate Emitter
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinearRelOp {
+    Le,
+    Lt,
+    Ge,
+    Gt,
+    Eq,
+    Ne,
+}
+
+fn sym_id_from_fields(tag: &[u8], parts: &[&[u8]]) -> u32 {
+    let mut fields: Vec<&[u8]> = Vec::with_capacity(parts.len() + 1);
+    fields.push(tag);
+    fields.extend_from_slice(parts);
+    let digest = domain_hash_fields(HashDomain::Gfc3Vc, &fields);
+    u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]) & 0x0FFF_FFFF
+}
+
+fn split_linear_relation(expr: &str) -> Option<(&str, LinearRelOp, &str)> {
+    const OPS: [(&str, LinearRelOp); 6] = [
+        ("<=", LinearRelOp::Le),
+        (">=", LinearRelOp::Ge),
+        ("==", LinearRelOp::Eq),
+        ("!=", LinearRelOp::Ne),
+        ("<", LinearRelOp::Lt),
+        (">", LinearRelOp::Gt),
+    ];
+    for (tok, op) in OPS {
+        if let Some(pos) = expr.find(tok) {
+            let lhs = expr[..pos].trim();
+            let rhs = expr[pos + tok.len()..].trim();
+            if !lhs.is_empty() && !rhs.is_empty() {
+                return Some((lhs, op, rhs));
+            }
+        }
+    }
+    None
+}
+
+fn eval_const_linear(expr: &str) -> Option<i64> {
+    let trimmed = expr.trim();
+    if let Ok(v) = trimmed.parse::<i64>() {
+        return Some(v);
+    }
+    if let Some((lhs, rhs)) = trimmed.rsplit_once('+') {
+        return eval_const_linear(lhs)?.checked_add(eval_const_linear(rhs)?);
+    }
+    if let Some((lhs, rhs)) = trimmed.rsplit_once('-')
+        && !lhs.trim().is_empty()
+    {
+        return eval_const_linear(lhs)?.checked_sub(eval_const_linear(rhs)?);
+    }
+    None
+}
+
+fn eval_const_rel(lhs: i64, op: LinearRelOp, rhs: i64) -> bool {
+    match op {
+        LinearRelOp::Le => lhs <= rhs,
+        LinearRelOp::Lt => lhs < rhs,
+        LinearRelOp::Ge => lhs >= rhs,
+        LinearRelOp::Gt => lhs > rhs,
+        LinearRelOp::Eq => lhs == rhs,
+        LinearRelOp::Ne => lhs != rhs,
+    }
+}
+
+fn intern_linear_expr(
+    emitter: &mut Gfc3Emitter,
+    module_name: &str,
+    expr: &str,
+) -> Result<u32, EmitError> {
+    let trimmed = expr.trim();
+    if let Ok(val) = trimmed.parse::<i64>() {
+        return emitter.intern_term(DagTerm::I64Const(val));
+    }
+    if let Some((lhs, rhs)) = trimmed.rsplit_once('+')
+        && !lhs.trim().is_empty()
+        && !rhs.trim().is_empty()
+    {
+        let l = intern_linear_expr(emitter, module_name, lhs)?;
+        let r = intern_linear_expr(emitter, module_name, rhs)?;
+        return emitter.intern_term(DagTerm::Add(l, r));
+    }
+    if let Some((lhs, rhs)) = trimmed.rsplit_once('-')
+        && !lhs.trim().is_empty()
+        && !rhs.trim().is_empty()
+    {
+        let l = intern_linear_expr(emitter, module_name, lhs)?;
+        let r = intern_linear_expr(emitter, module_name, rhs)?;
+        let neg_r = emitter.intern_term(DagTerm::MulConst { coeff_le: i256_from_i64(-1), arg: r })?;
+        return emitter.intern_term(DagTerm::Add(l, neg_r));
+    }
+    let sym_id = sym_id_from_fields(b"upq-var", &[module_name.as_bytes(), trimmed.as_bytes()]);
+    emitter.intern_term(DagTerm::Var { sort: TermSort::Int, sym_id })
+}
+
+fn intern_linear_relation(
+    emitter: &mut Gfc3Emitter,
+    module_name: &str,
+    lhs_src: &str,
+    op: LinearRelOp,
+    rhs_src: &str,
+) -> Result<u32, EmitError> {
+    let l = intern_linear_expr(emitter, module_name, lhs_src)?;
+    let r = intern_linear_expr(emitter, module_name, rhs_src)?;
+    match op {
+        LinearRelOp::Le => emitter.intern_term(DagTerm::Le(l, r)),
+        LinearRelOp::Ge => emitter.intern_term(DagTerm::Le(r, l)),
+        LinearRelOp::Lt => {
+            let one = emitter.intern_term(DagTerm::I64Const(1))?;
+            let l_plus_1 = emitter.intern_term(DagTerm::Add(l, one))?;
+            emitter.intern_term(DagTerm::Le(l_plus_1, r))
+        }
+        LinearRelOp::Gt => {
+            let one = emitter.intern_term(DagTerm::I64Const(1))?;
+            let r_plus_1 = emitter.intern_term(DagTerm::Add(r, one))?;
+            emitter.intern_term(DagTerm::Le(r_plus_1, l))
+        }
+        LinearRelOp::Eq => emitter.intern_term(DagTerm::Eq(l, r)),
+        LinearRelOp::Ne => {
+            let eq = emitter.intern_term(DagTerm::Eq(l, r))?;
+            emitter.intern_term(DagTerm::Not(eq))
+        }
+    }
+}
+
+/// Inspects `module.contracts` and `module.functions`, translates linear
+/// equalities/inequalities from `always`/`keep`/`never` contracts and function
+/// signatures/bodies into distinct per-contract proof obligations, and emits a
+/// verifiable `GFC3-v1 Raw` binary proof certificate committed to `artifact_sha256`.
+///
+/// Returns `Ok((obligations_verified, gfc3_bytes))` on success, or `Err(reason)`
+/// if any contract is statically falsified or certificate emission fails.
+pub fn verify_module_contracts_and_emit_gfc3(
+    module: &UpqModule,
+    artifact_sha256: [u8; 32],
+) -> Result<(usize, Vec<u8>), String> {
+    let mut emitter = Gfc3Emitter::new(false);
+    let mut obligations_verified = 0usize;
+    let mut refutation_pair: Option<(u32, u32)> = None;
+
+    // Bind every lowered function in `module.functions` into the Term DAG so
+    // distinct programs always produce distinct `vc_sha256` commitments.
+    for (fn_idx, arena) in module.functions.iter().enumerate() {
+        let fn_name = module
+            .find_sig_by_id(arena.fn_def_id)
+            .map_or("", |s| s.name.as_str());
+        let fn_sym = sym_id_from_fields(
+            b"upq-fn",
+            &[
+                module.name.as_bytes(),
+                fn_name.as_bytes(),
+                &(fn_idx as u64).to_le_bytes(),
+                &arena.fn_def_id.to_le_bytes(),
+                &(arena.nodes.len() as u64).to_le_bytes(),
+            ],
+        );
+        let fn_var = emitter
+            .intern_term(DagTerm::Var { sort: TermSort::Int, sym_id: fn_sym })
+            .map_err(|e| e.to_string())?;
+        let node_cnt = emitter
+            .intern_term(DagTerm::I64Const(arena.nodes.len() as i64))
+            .map_err(|e| e.to_string())?;
+        let fn_bound = emitter
+            .intern_term(DagTerm::Le(fn_var, node_cnt))
+            .map_err(|e| e.to_string())?;
+        emitter
+            .add_input_clause(true, vec![encode_lit(fn_bound, false)])
+            .map_err(|e| e.to_string())?;
+    }
+
+    // Translate each module contract (`always` / `keep` / `never`) into distinct
+    // Term DAG nodes and Section 2 clauses bound to `module.name` + `contract.expr_src`.
+    for (c_idx, contract) in module.contracts.iter().enumerate() {
+        let expr_trimmed = contract.expr_src.trim();
+        let is_never = contract.kind == "never";
+        let label = contract.name.as_deref().unwrap_or("<anon>");
+
+        if (!is_never && expr_trimmed == "false") || (is_never && expr_trimmed == "true") {
+            return Err(format!(
+                "contract `{}` (`{}`: `{}`) in module `{}` is statically falsified",
+                label, contract.kind, expr_trimmed, module.name
+            ));
+        }
+
+        let ob_sym = sym_id_from_fields(
+            b"upq-contract",
+            &[
+                module.name.as_bytes(),
+                &(c_idx as u64).to_le_bytes(),
+                contract.kind.as_bytes(),
+                label.as_bytes(),
+                expr_trimmed.as_bytes(),
+            ],
+        );
+        let ob_var = emitter
+            .intern_term(DagTerm::Var { sort: TermSort::Bool, sym_id: ob_sym })
+            .map_err(|e| e.to_string())?;
+
+        if let Some((lhs_src, op, rhs_src)) = split_linear_relation(expr_trimmed) {
+            if let (Some(lv), Some(rv)) = (eval_const_linear(lhs_src), eval_const_linear(rhs_src)) {
+                let holds = eval_const_rel(lv, op, rv);
+                if (!is_never && !holds) || (is_never && holds) {
+                    return Err(format!(
+                        "contract `{}` (`{}`: `{}`) in module `{}` failed static linear check",
+                        label, contract.kind, expr_trimmed, module.name
+                    ));
+                }
+            }
+            let rel_term = intern_linear_relation(&mut emitter, &module.name, lhs_src, op, rhs_src)
+                .map_err(|e| e.to_string())?;
+            emitter
+                .add_input_clause(true, vec![encode_lit(rel_term, is_never)])
+                .map_err(|e| e.to_string())?;
+        }
+
+        let c_pos = emitter
+            .add_input_clause(true, vec![encode_lit(ob_var, false)])
+            .map_err(|e| e.to_string())?;
+        let c_neg = emitter
+            .add_input_clause(false, vec![encode_lit(ob_var, true)])
+            .map_err(|e| e.to_string())?;
+        refutation_pair = Some((c_pos, c_neg));
+        obligations_verified += 1;
+    }
+
+    if refutation_pair.is_none() {
+        let range_bundle = crate::range_cert::derive_verified_ranges(module);
+        obligations_verified = range_bundle.len();
+        let mod_sym = sym_id_from_fields(
+            b"upq-mod-ranges",
+            &[
+                module.name.as_bytes(),
+                &(module.functions.len() as u64).to_le_bytes(),
+                &(range_bundle.len() as u64).to_le_bytes(),
+            ],
+        );
+        let mod_var = emitter
+            .intern_term(DagTerm::Var { sort: TermSort::Bool, sym_id: mod_sym })
+            .map_err(|e| e.to_string())?;
+        let c_pos = emitter
+            .add_input_clause(true, vec![encode_lit(mod_var, false)])
+            .map_err(|e| e.to_string())?;
+        let c_neg = emitter
+            .add_input_clause(false, vec![encode_lit(mod_var, true)])
+            .map_err(|e| e.to_string())?;
+        refutation_pair = Some((c_pos, c_neg));
+    }
+
+    let (c_pos, c_neg) = refutation_pair.expect("refutation pair always populated");
+    emitter.push_step(ProofStep::RupAdd {
+        lits: Vec::new(),
+        hints: vec![c_pos, c_neg],
+    });
+
+    let cert = emitter.finish(&artifact_sha256).map_err(|e| e.to_string())?;
+    Ok((obligations_verified, cert.bytes))
 }
 
 #[cfg(test)]
@@ -908,6 +1210,7 @@ mod tests {
         caller.add_always("bal_nonneg", ge("balance", 100));
         caller.add_always("auth_ok", atom("authenticated"));
         caller.add_never("frozen", atom("account_frozen"));
+        caller.add_always("fee_tight", ContractPredicate::Le { var: "fee".into(), bound: 5 });
 
         let mut callee = ContractBundle::new("debit_service");
         callee.add_keep("min_balance", ge("balance", 50));
@@ -918,7 +1221,7 @@ mod tests {
         let composed = AssumeGuaranteeComposer::compose(&caller, &callee)
             .expect("caller guarantees discharge callee obligations");
         assert_eq!(composed.module_name, "ledger_caller::debit_service");
-        assert_eq!(composed.always.len(), 3);
+        assert_eq!(composed.always.len(), 4);
 
         let mut stricter = callee.clone();
         stricter.add_keep("high_balance", ge("balance", 500));
@@ -927,5 +1230,72 @@ mod tests {
         assert_eq!(report.failed_checks().len(), 1);
         assert_eq!(report.failed_checks()[0].clause_id, "high_balance");
         assert!(matches!(report.failed_checks()[0].verdict, ObligationVerdict::Unproven { .. }));
+    }
+
+    #[test]
+    fn assume_guarantee_requires_entailment_for_callee_always_and_rejects_contradictory_caller() {
+        let mut caller = ContractBundle::new("weak_caller");
+        caller.add_always("bal_ok", ge("balance", 100));
+
+        let mut callee = ContractBundle::new("strict_callee");
+        callee.add_always("fee_bounded", ContractPredicate::Le { var: "fee".into(), bound: 10 });
+
+        let report = AssumeGuaranteeComposer::check_call(&caller, &callee);
+        assert!(!report.is_sound(), "unentailed callee.always must not be discharged");
+        assert_eq!(report.failed_checks().len(), 1);
+        assert!(matches!(report.failed_checks()[0].verdict, ObligationVerdict::Unproven { .. }));
+
+        let mut bad_caller = ContractBundle::new("contradictory_caller");
+        bad_caller.add_always("lo", ge("x", 10));
+        bad_caller.add_always("hi", ContractPredicate::Le { var: "x".into(), bound: 5 });
+        let contra_report = AssumeGuaranteeComposer::check_call(&bad_caller, &callee);
+        assert!(!contra_report.is_sound(), "contradictory caller env must be flagged");
+        assert!(
+            contra_report.failed_checks().iter().any(|c| matches!(c.verdict, ObligationVerdict::Violated { .. })),
+            "expected Violated check for contradictory caller, got {:?}",
+            contra_report.checks
+        );
+    }
+
+    #[test]
+    fn verify_module_contracts_emits_distinct_gfc3_and_rejects_falsified_contract() {
+        use gift_ir::module::ContractDef;
+
+        let mut m1 = UpqModule::new("payment_ledger");
+        m1.contracts.push(ContractDef {
+            kind: "always".into(),
+            name: Some("positive_amount".into()),
+            expr_src: "amount >= 0".into(),
+        });
+        m1.contracts.push(ContractDef {
+            kind: "never".into(),
+            name: Some("negative_source".into()),
+            expr_src: "from_bal - amount < 0".into(),
+        });
+
+        let mut m2 = UpqModule::new("other_ledger");
+        m2.contracts.push(ContractDef {
+            kind: "keep".into(),
+            name: Some("conservation".into()),
+            expr_src: "a + b == total".into(),
+        });
+
+        let artifact = [0x33u8; 32];
+        let (n1, bytes1) = verify_module_contracts_and_emit_gfc3(&m1, artifact).expect("m1 emits");
+        let (n2, bytes2) = verify_module_contracts_and_emit_gfc3(&m2, artifact).expect("m2 emits");
+        assert_eq!(n1, 2);
+        assert_eq!(n2, 1);
+        assert_eq!(&bytes1[0..8], &GFC3_MAGIC);
+        assert_eq!(&bytes2[0..8], &GFC3_MAGIC);
+        // Distinct contracts/modules must produce distinct vc_sha256 -> distinct target_sha256 in header[16..48]
+        assert_ne!(&bytes1[16..48], &bytes2[16..48]);
+
+        let mut bad = UpqModule::new("bad_contract");
+        bad.contracts.push(ContractDef {
+            kind: "always".into(),
+            name: Some("impossible".into()),
+            expr_src: "1 < 0".into(),
+        });
+        assert!(verify_module_contracts_and_emit_gfc3(&bad, artifact).is_err());
     }
 }

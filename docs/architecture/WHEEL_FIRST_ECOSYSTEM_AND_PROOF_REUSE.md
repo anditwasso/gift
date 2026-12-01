@@ -120,7 +120,7 @@ Gift 工程体系遵循严格的 **轮子优先（Wheel-First）** 架构纪律�
 ### 3.1 形式化证明复用原则与离线可复现 TCB 边界
 
 1. **证明复用与反重复构造**：Gift 的机械化验证工程（[`proofs/README.md`](../../proofs/README.md)）严格遵循“上游结论复用、独有边界自证”原则——通用数学基础、标准容器引理、SMT 证书细化与经典编译/并发/分布式验证范式直接引用成熟上游生态或权威文献结论，避免在仓库内重复构造基础数学库或重新验证通用工业后端。
-2. **极小公理可信基与离线可复现性（Lean 4.36.0）**：[`proofs/lean4/lakefile.toml`](../../proofs/lean4/lakefile.toml) 全局强制 `autoImplicit = false`、`relaxedAutoImplicit = false` 与 `warningAsError = true`。全部 64 个叶子证明模块经由 [`proofs/lean4/Audit/AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean) 执行传递公理白名单审计，仅依赖 Lean 4.36.0 校验内核及三项标准公理（`propext`、`Classical.choice`、`Quot.sound`），`sorry`、`admit`、`unsafe`、`partial` 与自定义 `axiom` 计数均为 **0**。可选外部 Lean 4 依赖（`batteries`、`mathlib`、`smt`）在 [`proofs/lean4/lakefile.toml`](../../proofs/lean4/lakefile.toml) 中以工具链对齐注册表形式保留注释，以确保默认核心构建 `Gift` 与 `Audit` 零网络依赖、完全离线可复现。
+2. **极小公理可信基与离线可复现性（Lean 4.36.0）**：[`proofs/lean4/lakefile.toml`](../../proofs/lean4/lakefile.toml) 全局强制 `autoImplicit = false`、`relaxedAutoImplicit = false` 与 `warningAsError = true`。全部 **93 个模块（1,790 条机检定理：1,745 条 public + 45 条 private）** 经由 [`proofs/lean4/Audit/AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean) 执行传递公理白名单审计，仅依赖 Lean 4.36.0 校验内核及三项标准公理（`propext`、`Classical.choice`、`Quot.sound`），`sorry`、`admit`、`unsafe`、`partial` 与自定义 `axiom` 计数均为 **0**。可选外部 Lean 4 依赖（`Mathlib4`、`Batteries`、`lean-smt`）在 [`proofs/lean4/lakefile.toml`](../../proofs/lean4/lakefile.toml) 中仅为**默认注释关闭的可选块（optional commented-out blocks，未在默认构建中启用）**，以确保默认核心构建 `Gift` 与 `Audit` 零网络依赖、完全离线可复现。
 
 ### 3.2 上游权威形式化证明库与经典验证框架复用矩阵
 
@@ -128,30 +128,32 @@ Gift 工程体系遵循严格的 **轮子优先（Wheel-First）** 架构纪律�
 
 | # | 上游证明生态 / 框架 | 生态定位与语言 | 集成方式（对应 `lakefile.toml` / 架构契约） | 直接引用的上游结论或架构范式 | 与 Gift 本地证明/工具链的衔接边界 |
 | :-: | :--- | :--- | :---: | :--- | :--- |
-| 1 | **`Mathlib4`** | Lean 4 综合数学库 | `lakefile.toml` 可选桥接注册（`rev = "v4.36.0"`） | `Mathlib.Order.Minimal`、`PartialOrder` / 格理论、有限集合基数与有序域代数基础。 | 支撑多目标帕雷托偏序、$\mathbb{Z}^7$ 量纲群结构与 Shannon 熵下界对照；隔离于独立桥接工作区，不破坏核心 `Gift` 离线构建。 |
-| 2 | **`Batteries`** | Lean 4 标准库扩展 | `lakefile.toml` 可选桥接注册（`rev = "v4.36.0"`） | 通用不可变容器（`Array`、`RBMap`、`ByteArray`）、可判定谓词与标准集合引理。 | 避免在扩展桥接目标中重复编写基础数据结构归纳引理，确保证明工作聚焦于领域不变量。 |
-| 3 | **`lean-smt`** | Lean 4 SMT 证明桥接 | `lakefile.toml` 可选桥接注册（`ufmg-smite/lean-smt`） | 将 `cvc5`/`z3` 产出的外部 Alethe/SMT 证明重构为 Lean 4 内核可检查证明项的策略管线。 | 严格限定于不可信证明搜索与辅助重构侧，不向 Lean 内核或 Wall 2 引入任何外部信任公理。 |
+| 1 | **`Mathlib4`** | Lean 4 综合数学库 | `lakefile.toml` 可选注释块（默认注释关闭，未启用；`rev = "v4.36.0"`） | `Mathlib.Order.Minimal`、`PartialOrder` / 格理论、有限集合基数与有序域代数基础。 | 支撑多目标帕雷托偏序、$\mathbb{Z}^7$ 量纲群结构与 Shannon 熵下界对照；隔离于独立桥接工作区，不破坏核心 `Gift` 离线构建。 |
+| 2 | **`Batteries`** | Lean 4 标准库扩展 | `lakefile.toml` 可选注释块（默认注释关闭，未启用；`rev = "v4.36.0"`） | 通用不可变容器（`Array`、`RBMap`、`ByteArray`）、可判定谓词与标准集合引理。 | 避免在扩展桥接目标中重复编写基础数据结构归纳引理，确保证明工作聚焦于领域不变量。 |
+| 3 | **`lean-smt`** | Lean 4 SMT 证明桥接 | `lakefile.toml` 可选注释块（默认注释关闭，未启用；`ufmg-smite/lean-smt`） | 将 `cvc5`/`z3` 产出的外部 Alethe/SMT 证明重构为 Lean 4 内核可检查证明项的策略管线。 | 严格限定于不可信证明搜索与辅助重构侧，不向 Lean 内核或 Wall 2 引入任何外部信任公理。 |
 | 4 | **`Carcara`** | Rust 独立 Alethe SMT 证明检查与细化器 | 外部 Wall 2 证书细化前置器（非 Lake 依赖） | Alethe 证书语法解析、多步规则细化与 `lia_generic` 线性整数算术消解。 | 替代自研大型 Alethe 检查器，在进入 Wall 2 极小 `GFC1` 内核前完成外部 SMT 证书细化与预检。 |
 | 5 | **CompCert** | Coq 机检验证 C 编译器 | 文献级语义契约与模拟范式复用 | 多遍编译前向/后向语义模拟（Forward/Backward Simulation）与可观测事件迹等价框架。 | `Gift10_CompilerPassSimulation` 与 `Gift45_SsaDominanceAndLivenessPass` 直接沿用其模拟图分解范式；底层机器码生成复用工业后端并通过三路差分编译对冲后端风险。 |
 | 6 | **Iris** | Coq 高阶并发分离逻辑框架 | 文献级语义契约与框架规则复用 | 堆局部性框架规则（Frame Rule）、资源代数（RA）与并发不变量协议公理化方法。 | `Gift39_SeparationLogicFrameRule` 与 `Gift03_Mvs2aOwnershipPerceus` 直接对齐其所有权与局部性接口，避免重复建设通用步进索引高阶并发模型。 |
 | 7 | **Verdi** | Coq 分布式系统验证框架 | 文献级故障模型与分解范式复用 | 网络故障变换器（丢包、乱序、分区、重启）与 Raft 日志匹配安全性状态机分解范式。 | `Gift30_QuorumConsensusRaftSafety` 与 `Gift42_CapTheoremAndBft3fPlus1Law5` 对齐其故障模型边界；Gift 聚焦于自身 CALM/Escrow/Belnap 断连与 DST 确定性复现证明。 |
 
-### 3.3 Gift 独有的 1,714 条帕雷托与三区边界机检定理边界
+### 3.3 Gift 独有的 1,790 条帕雷托与三区边界机检定理边界
 
-在复用上述上游数学基础、证明细化器与经典验证范式的基础上，Gift 本地 Lean 4.36.0 证明套件（完整逐模块清单见 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)，实时统计见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)）聚焦于 **64 个叶子模块、1,714 条 `theorem`（0 `lemma`、0 `sorry`）** 的独有核心定理：
+在复用上述上游数学基础、证明细化器与经典验证范式的基础上，Gift 本地 Lean 4.36.0 证明套件（完整逐模块清单见 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)，实时统计见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)）聚焦于 **93 个模块、1,790 条机检定理（1,745 条 `public` + 45 条 `private`，0 `sorry`）** 的独有核心定理：
 
-| 验证域 | 叶子模块数 | 机检定理数 | Gift 独有核心证明对象（不可由通用上游库替代） | 对应规范与主定理标识 |
+| 验证域 | 模块数 | 机检定理数（public + private） | Gift 独有核心证明对象（不可由通用上游库替代） | 对应规范与主定理标识 |
 | :--- | :---: | :---: | :--- | :--- |
-| **Core** | 12 | 332 | $\lambda_{\text{Gift}}$ 核心演算健全性、MVS-2A 非词法借用与 Perceus 复用安全、`core_m0` 双缓冲/Arena 释放、停机/Rice 对角化下界（`Gift41`）及 Perceus × Zone C 联合健全性（`Gift57`）。 | `SPEC-CONST-00`, `SPEC-M1`, `SPEC-M2` |
-| **Frontend** | 9 | 234 | 完整 44 产生式 LL(1) 无冲突性、Maranget 模式矩阵完备性、表层繁化保义与无损格式化往返，以及 Hop 1 全链与基于 LL(1)/基底维度下界的全域 $\forall L$ Pareto 最优性（`Gift60`）。 | `SPEC-M1`, `SPEC-M7` (`G-01`–`G-04`) |
-| **Semantics** | 13 | 344 | 代数效应行多态与处理器安全、持久化 CPS 崩溃双模拟、全序 `TotalF64` 与 $\mathbb{Z}^7$ SI 量纲、Salsa 缓存等价、`gift-vm` 燃料终止性、双向 Schema Lens，以及 Hop 2 基于 Rice/停机下界的全域 $\forall L$ Pareto 最优性（`Gift61`）。 | `SPEC-M3`, `SPEC-M6` (`G-05`–`G-08`) |
-| **Distributed** | 9 | 293 | CALM 单调性与多方会话类型、结构化并发协作取消与 DST 确定性复现、Escrow/CRDT 零协调安全、CAP/FLP/$3f+1$ 下界（`Gift42`），以及 Hop 3 基于 CAP/FLP 下界的全域 $\forall L$ Pareto 最优性（`Gift62`）。 | `SPEC-M4` (`G-09`–`G-12`) |
-| **Security** | 7 | 149 | Mode 3 信息流控制（IFC/TINI）与恒定时间执行、零 RCE 供应链能力沙箱、Zone C FFI 防火墙、AI 不可信代理 HITL 门禁、Zanzibar ReBAC 与 BLAKE3 Merkle/SLSA 绑定。 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
-| **Wall2** | 6 | 180 | 三原语 `GFC1` 证明检查内核、非线性多面体锥与区间证书、MARCO MUS、CHC 不动点、`Rust-0` 证据格单调性与反空洞防伪升，以及 Hop 4 基于双墙 TCB 分离下界的全域 $\forall L$ Pareto 最优性（`Gift63`）。 | `SPEC-M6`, `SPEC-M8` (`G-13`–`G-16`) |
-| **Integration** | 8 | 182 | 跨特性正交兼容、端到端全栈保义定理（`Gift48` / `G-17`）、统一闭环定理（`Gift58` / `G-18`）、无限可行设计空间全域 Pareto 前沿（`Gift59` / `G-20`）与顶层联合主定理 `Gift.Grand16Cell.grand_16cell_full_chain_and_pareto_master`（`Gift64`）。 | `SPEC-M1..M8`, `SPEC-CONST-00` (`G-17`, `G-18`, `G-20`) |
-| **合计** | **64** | **1,714** | **全域 $\forall L$ 帕雷托非支配性 + 三区（A/B/C）与 `EB-1..EB-3` 边界 + 双墙 TCB 闭环** | **0 `sorry`，仅依赖 3 项标准公理** |
+| **Core** | 14 | 327（325 + 2） | $\lambda_{\text{Gift}}$ 核心演算健全性、MVS-2A 非词法借用与 Perceus 复用安全、`core_m0` 双缓冲/Arena 释放、停机/Rice 对角化下界（`Gift41`）及 Perceus × Zone C 联合健全性（`Gift57`）。 | `SPEC-CONST-00`, `SPEC-M1`, `SPEC-M2` |
+| **Frontend** | 10 | 273（261 + 12） | 完整 44 产生式 LL(1) 无冲突性、Maranget 模式矩阵完备性、表层繁化保义与无损格式化往返，以及 Hop 1 全链与基于 LL(1)/基底维度下界的全域 $\forall L$ Pareto 最优性（`Gift60`）。 | `SPEC-M1`, `SPEC-M7` (`G-01`–`G-04`) |
+| **Semantics** | 13 | 259（239 + 20） | 代数效应行多态与处理器安全、持久化 CPS 崩溃双模拟（**L1 抽象模型**：证明对象为 Lean 抽象转换语义模型，非 Rust 生产运行时机器码级精化）、全序 `TotalF64` 与 $\mathbb{Z}^7$ SI 量纲、Salsa 缓存等价、`gift-vm` 燃料终止性、双向 Schema Lens，以及 Hop 2 基于 Rice/停机下界的全域 $\forall L$ Pareto 最优性（`Gift61`）。 | `SPEC-M3`, `SPEC-M6` (`G-05`–`G-08`) |
+| **Distributed** | 9 | 224（219 + 5） | CALM 单调性与多方会话类型、结构化并发协作取消与 DST 确定性复现、Escrow/CRDT 零协调安全、CAP/FLP/$3f+1$ 下界（`Gift42`），以及 Hop 3 基于 CAP/FLP 下界的全域 $\forall L$ Pareto 最优性（`Gift62`）。 | `SPEC-M4` (`G-09`–`G-12`) |
+| **Security** | 8 | 121（121 + 0） | Mode 3 信息流控制（IFC/TINI）与恒定时间执行、零 RCE 供应链能力沙箱、Zone C FFI 防火墙、AI 不可信代理 HITL 门禁、Zanzibar ReBAC 与 BLAKE3 Merkle/SLSA 绑定。 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
+| **Wall2** | 8 | 176（174 + 2） | 三原语 `GFC1` 证明检查内核、非线性多面体锥与区间证书、MARCO MUS、CHC 不动点、`Rust-0` 证据格单调性与反空洞防伪升，以及 Hop 4 基于双墙 TCB 分离下界的全域 $\forall L$ Pareto 最优性（`Gift63`）。 | `SPEC-M6`, `SPEC-M8` (`G-13`–`G-16`) |
+| **Integration** | 9 | 180（180 + 0） | 跨特性正交兼容、端到端全栈保义定理（`Gift48` / `G-17`，**L1 抽象模型**：证明对象为 Lean 端到端抽象模型链，非 Rust 编译器源码级精化）、统一闭环定理（`Gift58` / `G-18`）、无限可行设计空间全域 Pareto 前沿（`Gift59` / `G-20`）与顶层联合主定理 `Gift.Grand16Cell.grand_16cell_full_chain_and_pareto_master`（`Gift64`）。 | `SPEC-M1..M8`, `SPEC-CONST-00` (`G-17`, `G-18`, `G-20`) |
+| **V1** | 11 | 195（191 + 4） | Gift v1.0 冻结核心演算、三区隔离与 P-1 22 词语法/语义收敛机检定理套件（`Gift.V1.*`）。 | `SPEC-CONST-00`, `ADR-072`, `ADR-074` |
+| **Audit 与根聚合模块** | 11（2 Audit + 9 聚合） | 35（35 + 0） | 传递公理白名单审计（`Audit.AxiomCheck`）、黄金向量校验（`Audit.GoldenVectors`）及 `Gift` / 域级根聚合入口模块。 | `Audit.AxiomCheck`, `Audit.GoldenVectors` |
+| **合计** | **93** | **1,790（1,745 public + 45 private）** | **全域 $\forall L$ 帕雷托非支配性 + 三区（A/B/C）与 `EB-1..EB-3` 边界 + 双墙 TCB 闭环** | **0 `sorry`，仅依赖 3 项标准公理** |
 
 ### 3.4 形式化边界与诚实性声明
 
 1. **无限空间全域量化（$\forall L$）而非有限评分表**：`Gift59`–`Gift64` 的全域帕雷托定理均以选择性控制（Selective Control，即开发者仅声明必要领域意图与不变量，编译器自动推断内存、并发、持久化与证明搜索等机械细节）及四类形式化不可能性下界（LL(1) 预测与正交基底维度、Rice/停机不可判定性、CAP/FLP 不可能性、双墙 TCB 分离）界定可行语言设计空间，在全称量化 $\forall L$ 上证明不存在严格 Pareto 支配者；主定理不依赖任何有限竞品手工评分表。
-2. **形式证明与实证评估的严格分界**：上述 1,714 条机检定理严格证明的是给定形式公理与不可能性下界内的逻辑健全性、可判定边界、三区隔离不变量与多目标前沿非支配性；涉及人类认知负荷、存量团队工程迁移成本、第三方外部预言机漂移率或大语言模型代码生成通过率等经验性指标，均不属于形式证明的前提或结论，必须通过独立实证基准（如 `Gift-Eval-50` 与生产灰度观测）持续评估。
+2. **形式证明、L1 抽象模型边界与实证评估的严格分界**：上述 1,790 条机检定理（1,745 条 `public` + 45 条 `private`）严格证明的是给定形式公理与不可能性下界内的逻辑健全性、可判定边界、三区隔离不变量与多目标前沿非支配性；其中 `Gift48` 端到端全栈保义定理与持久化 CPS 崩溃双模拟均属于 **L1 抽象模型（Abstract Model）** 级机械化证明，而非对 Rust 编译器/运行时源码的机器码级精化验证；涉及人类认知负荷、存量团队工程迁移成本、第三方外部预言机漂移率或大语言模型代码生成通过率等经验性指标，均不属于形式证明的前提或结论，必须通过独立实证基准（如 `Gift-Eval-50` 与生产灰度观测）持续评估。

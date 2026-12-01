@@ -2329,4 +2329,47 @@ mod tests {
             assert_masterpiece(&ws.files[rs]);
         }
     }
+
+    #[test]
+    fn domain_design_state_omitted_in_standalone_and_struct_assert_passes_audit() {
+        let mut module = UpqModule::new("payment_ledger");
+        module.intern_default_types();
+        let ledger_ty = TypeId(20);
+        module.types.push(IrTypeInfo {
+            id: ledger_ty, name: String::from("Ledger"),
+            is_copy: true, is_linear: false, is_secret: false,
+            field_count: 2, size_bytes: 16, align_bytes: 8,
+        });
+        module.type_fields.insert(ledger_ty.raw(), vec![
+            (String::from("from_bal"), TY_I64),
+            (String::from("to_bal"), TY_I64),
+        ]);
+
+        let mut b = CfgBuilder::new();
+        let entry = b.new_block();
+        b.switch_to_block(entry);
+        let c100 = emit_i64(&mut b, 100);
+        let c25 = emit_i64(&mut b, 25);
+        let zero = emit_i64(&mut b, 0);
+        let ok_cond = emit_inline(&mut b, OpCode::ICmp, PURE, c25.raw(), zero.raw(), CmpPred::GeS.as_u32(), TY_BOOL);
+        emit_inline(&mut b, OpCode::Assert, NodeFlags::EMPTY, ok_cond.raw(), 0, 0, TY_UNIT);
+        let (off, len) = b.push_ext_operands(&[c100.raw(), c25.raw()]);
+        let rec = b.emit(UpqNode::new(OpCode::StructNew, meta(OperandEnc::ExtSlice), PURE, off, len, 0), ledger_ty, DebugSpan::DUMMY);
+        let proj = emit_inline(&mut b, OpCode::StructProj, PURE, rec.raw(), 1, 0, TY_I64);
+        emit_inline(&mut b, OpCode::Return, TERM, proj.raw(), 0, 0, TY_UNIT);
+        push_i64_fn(&mut module, "main", 0, b.finish(1, 1));
+        module.fn_local_names.insert(1, BTreeMap::from([(rec.raw(), String::from("initial"))]));
+
+        let single = emit_single_crate_rust0(&module, &[]);
+        assert_masterpiece(&single);
+        assert_has(&single, &["pub struct Ledger {", "let initial = Ledger { from_bal: 100, to_bal: 25 };", "Ok(initial.to_bal)"]);
+        assert_lacks(&single, &["DomainDesignState"]);
+
+        let ws = emit_masterpiece_rust0(&module, &[]);
+        assert!(verify_three_zone_acyclic_deps(&ws));
+        assert_has(&ws.files["core_domain/src/lib.rs"], &["pub struct DomainDesignState"]);
+        for rs in ["core_domain/src/lib.rs", "app_workflow/src/lib.rs", "host_runtime/src/main.rs"] {
+            assert_masterpiece(&ws.files[rs]);
+        }
+    }
 }

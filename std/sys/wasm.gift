@@ -2,16 +2,108 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type WasmHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Linear Wasm32 memory descriptor in 64 KiB pages (0 <= min <= cur <= max <= 65536).
+type WasmMemory {
+  #1 min_pages: I64
+  #2 max_pages: I64
+  #3 cur_pages: I64
 }
 
+/// Deterministic instruction fuel meter for sandboxed Wasm execution.
+type WasmFuel {
+  #1 budget: I64
+  #2 consumed: I64
+  #3 halted: I64
+}
+
+/// Active sandboxed Wasm module instance descriptor.
+type WasmInstance {
+  #1 mod_id: I64
+  #2 mem_pages: I64
+  #3 fuel_left: I64
+  #4 deterministic: I64
+}
+
+/// Sandboxed deterministic WebAssembly host port.
 port WasmPort {
-  fn version() -> I64
-  fn check_ready(h: WasmHandle) -> Bool
+  fn load_module(hash_hi: I64, hash_lo: I64) -> I64
+  fn instantiate(mod_id: I64, mem: WasmMemory, fuel_budget: I64) -> WasmInstance
+  fn invoke_export(inst: WasmInstance, export_id: I64, arg: I64) -> I64
+  fn read_linear_mem(inst: WasmInstance, addr: I64, len: I64) -> I64
+  fn drop_instance(inst: WasmInstance) -> I64
 }
 
-fn default_handle() -> WasmHandle {
-  WasmHandle { id: 1, epoch: 1 }
+/// Returns the standard WebAssembly linear memory page size in bytes (65536).
+fn wasm_page_bytes() -> I64 {
+  65536
+}
+
+/// Returns true iff `mem` satisfies Wasm32 page bounds (0 <= min <= cur <= max <= 65536).
+fn is_valid_wasm_memory(mem: WasmMemory) -> Bool {
+  when mem.min_pages < 0 {
+    false
+  } else when mem.cur_pages < mem.min_pages {
+    false
+  } else when mem.max_pages < mem.cur_pages {
+    false
+  } else {
+    mem.max_pages <= 65536
+  }
+}
+
+/// Returns the current linear memory size in bytes.
+fn memory_byte_size(mem: WasmMemory) -> I64 {
+  always non_neg_pages: mem.cur_pages >= 0
+  always within_wasm32: mem.cur_pages <= 65536
+  bind bytes = mem.cur_pages * 65536
+  keep non_neg_bytes: bytes >= 0
+  bytes
+}
+
+/// Grows Wasm linear memory by `delta_pages` without exceeding `mem.max_pages`.
+fn grow_memory(mem: WasmMemory, delta_pages: I64) -> WasmMemory {
+  always non_neg_delta: delta_pages >= 0
+  always valid_cur: mem.cur_pages >= mem.min_pages
+  always within_max: mem.cur_pages + delta_pages <= mem.max_pages
+  always within_wasm32: mem.max_pages <= 65536
+  never exceeds_max_pages: mem.cur_pages + delta_pages > mem.max_pages
+  bind next = WasmMemory {
+    min_pages: mem.min_pages,
+    max_pages: mem.max_pages,
+    cur_pages: mem.cur_pages + delta_pages
+  }
+  keep preserves_max: next.cur_pages <= next.max_pages
+  next
+}
+
+/// Charges `cost` fuel units to a deterministic Wasm fuel meter, setting `halted` on exhaustion.
+fn consume_fuel(fuel: WasmFuel, cost: I64) -> WasmFuel {
+  always non_neg_budget: fuel.budget >= 0
+  always non_neg_consumed: fuel.consumed >= 0
+  always non_neg_cost: cost >= 0
+  never negative_cost: cost < 0
+  bind next_consumed = fuel.consumed + cost
+  bind is_halted = when next_consumed >= fuel.budget { 1 } else { fuel.halted }
+  bind next = WasmFuel {
+    budget: fuel.budget,
+    consumed: next_consumed,
+    halted: is_halted
+  }
+  keep monotonic_consumed: next.consumed >= fuel.consumed
+  next
+}
+
+/// Returns true iff linear memory access [addr, addr + len) lies within `mem`.
+fn is_linear_access_in_bounds(mem: WasmMemory, addr: I64, len: I64) -> Bool {
+  when is_valid_wasm_memory(mem) {
+    when addr < 0 {
+      false
+    } else when len < 0 {
+      false
+    } else {
+      addr + len <= mem.cur_pages * 65536
+    }
+  } else {
+    false
+  }
 }

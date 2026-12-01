@@ -498,7 +498,31 @@ mod tests {
         let gvn_b = b_main.emit(pure_binop(OpCode::IAdd, p0, p1), TY_I64, DebugSpan::DUMMY);
         let gvn_sum = b_main.emit(pure_binop(OpCode::IAdd, gvn_a, gvn_b), TY_I64, DebugSpan::DUMMY);
         let zero = b_main.emit(pure_const(0), TY_I64, DebugSpan::DUMMY);
-        let id_add0 = b_main.emit(pure_binop(OpCode::IAdd, p0, zero), TY_I64, DebugSpan::DUMMY);
+        let _id_add0 = b_main.emit(pure_binop(OpCode::IAdd, p0, zero), TY_I64, DebugSpan::DUMMY);
+        let not1 = b_main.emit(
+            UpqNode::new(
+                OpCode::BitNot,
+                NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                p0.raw(),
+                0,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let id_add0 = b_main.emit(
+            UpqNode::new(
+                OpCode::BitNot,
+                NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                not1.raw(),
+                0,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
         let dead_c1 = b_main.emit(pure_const(777), TY_I64, DebugSpan::DUMMY);
         let dead_c2 = b_main.emit(pure_const(888), TY_I64, DebugSpan::DUMMY);
         let _dead_mul = b_main.emit(pure_binop(OpCode::IMul, dead_c1, dead_c2), TY_I64, DebugSpan::DUMMY);

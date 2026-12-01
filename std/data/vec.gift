@@ -2,16 +2,113 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type VecHandle {
-  #1 id: I64
-  #2 epoch: I64
+type VecHeader {
+  #1 ptr: I64
+  #2 len: I64
+  #3 cap: I64
+  #4 refcount: I64
 }
 
-port VecPort {
-  fn version() -> I64
-  fn check_ready(h: VecHandle) -> Bool
+type VecSliceView {
+  #1 ptr: I64
+  #2 start: I64
+  #3 len: I64
 }
 
-fn default_handle() -> VecHandle {
-  VecHandle { id: 1, epoch: 1 }
+port VecAllocPort {
+  fn alloc_vec(cap: I64) -> VecHeader
+  fn grow_vec(v: VecHeader, min_cap: I64) -> VecHeader
+  fn drop_vec(v: VecHeader) -> I64
+}
+
+/// Returns an empty uniquely-owned vector header with zero heap allocation.
+fn vec_empty() -> VecHeader {
+  bind v = VecHeader { ptr: 0, len: 0, cap: 0, refcount: 1 }
+  keep zero_len: v.len == 0
+  keep unique_rc: v.refcount == 1
+  v
+}
+
+/// Returns the active element count of the vector.
+fn vec_len(v: VecHeader) -> I64 {
+  always non_neg_len: v.len >= 0
+  always within_cap: v.len <= v.cap
+  keep non_neg_out: v.len >= 0
+  v.len
+}
+
+/// Returns the allocated element capacity of the vector.
+fn vec_cap(v: VecHeader) -> I64 {
+  always non_neg_cap: v.cap >= 0
+  v.cap
+}
+
+/// Returns true iff the vector contains zero elements.
+fn vec_is_empty(v: VecHeader) -> Bool {
+  v.len == 0
+}
+
+/// Returns true iff Perceus reference counting permits in-place mutation without cloning.
+fn vec_can_reuse_inplace(v: VecHeader) -> Bool {
+  always pos_rc: v.refcount >= 1
+  v.refcount == 1
+}
+
+/// Computes the next deterministic geometric capacity (>= min_cap and >= 8).
+fn vec_next_cap(cap: I64, min_cap: I64) -> I64 {
+  always non_neg_cap: cap >= 0
+  always pos_min: min_cap > 0
+  bind doubled = when cap < 4 { 8 } else { cap * 2 }
+  bind out = when doubled >= min_cap { doubled } else { min_cap }
+  keep meets_min: out >= min_cap
+  out
+}
+
+/// Updates vector metadata for an in-place push on a uniquely-owned vector with spare capacity.
+fn vec_push_meta(v: VecHeader) -> VecHeader {
+  always unique_owner: v.refcount == 1
+  always non_neg_len: v.len >= 0
+  always has_cap: v.len < v.cap
+  never cap_exceeded: v.len >= v.cap
+  bind out = VecHeader {
+    ptr: v.ptr,
+    len: v.len + 1,
+    cap: v.cap,
+    refcount: 1
+  }
+  keep len_inc: out.len == v.len + 1
+  keep still_unique: out.refcount == 1
+  out
+}
+
+/// Updates vector metadata for an in-place pop on a uniquely-owned non-empty vector.
+fn vec_pop_meta(v: VecHeader) -> VecHeader {
+  always unique_owner: v.refcount == 1
+  always non_empty: v.len > 0
+  always within_cap: v.len <= v.cap
+  never empty_pop: v.len <= 0
+  bind out = VecHeader {
+    ptr: v.ptr,
+    len: v.len - 1,
+    cap: v.cap,
+    refcount: 1
+  }
+  keep len_dec: out.len == v.len - 1
+  keep non_neg_len: out.len >= 0
+  out
+}
+
+/// Produces a bounds-checked contiguous slice view [start, start + len) over the vector.
+fn vec_subview(v: VecHeader, start: I64, len: I64) -> VecSliceView {
+  always non_neg_start: start >= 0
+  always non_neg_len: len >= 0
+  always within_vec: start + len <= v.len
+  never oob_view: start + len > v.len
+  bind view = VecSliceView {
+    ptr: v.ptr,
+    start: start,
+    len: len
+  }
+  keep valid_len: view.len == len
+  view
 }

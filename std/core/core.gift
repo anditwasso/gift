@@ -2,16 +2,78 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type CoreHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Canonical zero-information unit witness (tag is always 0).
+type Unit {
+  #1 tag: I64
 }
 
-port CorePort {
-  fn version() -> I64
-  fn check_ready(h: CoreHandle) -> Bool
+/// Ordered pair of 64-bit signed integers.
+type PairI64 {
+  #1 first: I64
+  #2 second: I64
 }
 
-fn default_handle() -> CoreHandle {
-  CoreHandle { id: 1, epoch: 1 }
+/// Witness certifying a verified positive invariant value.
+type PositiveWitness {
+  #1 value: I64
+}
+
+/// Returns the canonical Unit value.
+fn unit_value() -> Unit {
+  bind u = Unit { tag: 0 }
+  keep zero_tag: u.tag == 0
+  u
+}
+
+/// Pure identity function on I64.
+fn identity_i64(x: I64) -> I64 {
+  bind out = x
+  keep preserves_value: out == x
+  out
+}
+
+/// Constant combinator returning `x` and ignoring `ignored`.
+fn const_i64(x: I64, ignored: I64) -> I64 {
+  bind out = x
+  keep returns_first: out == x
+  out
+}
+
+/// Swaps the two components of a PairI64.
+fn swap_pair(p: PairI64) -> PairI64 {
+  bind out = PairI64 { first: p.second, second: p.first }
+  keep swapped_first: out.first == p.second
+  keep swapped_second: out.second == p.first
+  out
+}
+
+/// Selects `when_true` if `cond` holds, otherwise `when_false`.
+fn select_i64(cond: Bool, when_true: I64, when_false: I64) -> I64 {
+  when cond {
+    when_true
+  } else {
+    when_false
+  }
+}
+
+/// Converts a Bool to its canonical integer indicator (0 or 1).
+fn bool_to_i64(flag: Bool) -> I64 {
+  bind res = when flag { 1 } else { 0 }
+  keep binary_lo: res >= 0
+  keep binary_hi: res <= 1
+  res
+}
+
+/// Converts an integer indicator to Bool (true iff non-zero).
+fn i64_to_bool(v: I64) -> Bool {
+  v != 0
+}
+
+/// Certifies that `v` is strictly positive and wraps it in a PositiveWitness.
+fn certify_positive(v: I64) -> PositiveWitness {
+  always strictly_positive: v > 0
+  never non_positive: v <= 0
+  bind w = PositiveWitness { value: v }
+  keep positive_out: w.value > 0
+  w
 }

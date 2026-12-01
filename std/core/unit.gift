@@ -2,16 +2,114 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type UnitHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Z^7 SI base dimension exponent vector: (m, kg, s, A, K, mol, cd).
+type SiDim {
+  #1 m: I64
+  #2 kg: I64
+  #3 s: I64
+  #4 amp: I64
+  #5 kelvin: I64
+  #6 mol: I64
+  #7 cd: I64
 }
 
-port UnitPort {
-  fn version() -> I64
-  fn check_ready(h: UnitHandle) -> Bool
+/// Integer-scaled physical quantity paired with its SI dimension vector.
+type Quantity {
+  #1 value: I64
+  #2 dim: SiDim
 }
 
-fn default_handle() -> UnitHandle {
-  UnitHandle { id: 1, epoch: 1 }
+/// Dimensionless scalar identity in the Z^7 SI group.
+fn dim_scalar() -> SiDim {
+  SiDim { m: 0, kg: 0, s: 0, amp: 0, kelvin: 0, mol: 0, cd: 0 }
+}
+
+/// Base SI length dimension (meter, m^1).
+fn dim_meter() -> SiDim {
+  SiDim { m: 1, kg: 0, s: 0, amp: 0, kelvin: 0, mol: 0, cd: 0 }
+}
+
+/// Base SI mass dimension (kilogram, kg^1).
+fn dim_kilogram() -> SiDim {
+  SiDim { m: 0, kg: 1, s: 0, amp: 0, kelvin: 0, mol: 0, cd: 0 }
+}
+
+/// Base SI time dimension (second, s^1).
+fn dim_second() -> SiDim {
+  SiDim { m: 0, kg: 0, s: 1, amp: 0, kelvin: 0, mol: 0, cd: 0 }
+}
+
+/// Returns true iff two SI dimension vectors have identical exponents across all 7 axes.
+fn dim_eq(a: SiDim, b: SiDim) -> Bool {
+  when a.m != b.m {
+    false
+  } else when a.kg != b.kg {
+    false
+  } else when a.s != b.s {
+    false
+  } else when a.amp != b.amp {
+    false
+  } else when a.kelvin != b.kelvin {
+    false
+  } else when a.mol != b.mol {
+    false
+  } else {
+    a.cd == b.cd
+  }
+}
+
+/// Multiplies two SI dimensions by adding their Z^7 exponent vectors.
+fn dim_mul(a: SiDim, b: SiDim) -> SiDim {
+  SiDim {
+    m: a.m + b.m,
+    kg: a.kg + b.kg,
+    s: a.s + b.s,
+    amp: a.amp + b.amp,
+    kelvin: a.kelvin + b.kelvin,
+    mol: a.mol + b.mol,
+    cd: a.cd + b.cd
+  }
+}
+
+/// Divides two SI dimensions by subtracting their Z^7 exponent vectors.
+fn dim_div(a: SiDim, b: SiDim) -> SiDim {
+  SiDim {
+    m: a.m - b.m,
+    kg: a.kg - b.kg,
+    s: a.s - b.s,
+    amp: a.amp - b.amp,
+    kelvin: a.kelvin - b.kelvin,
+    mol: a.mol - b.mol,
+    cd: a.cd - b.cd
+  }
+}
+
+/// Raises an SI dimension to integer power `exp` by scaling every exponent.
+fn dim_pow(d: SiDim, exp: I64) -> SiDim {
+  SiDim {
+    m: d.m * exp,
+    kg: d.kg * exp,
+    s: d.s * exp,
+    amp: d.amp * exp,
+    kelvin: d.kelvin * exp,
+    mol: d.mol * exp,
+    cd: d.cd * exp
+  }
+}
+
+/// Adds two dimensionally compatible quantities.
+fn quantity_add(a: Quantity, b: Quantity) -> Quantity {
+  always same_m: a.dim.m == b.dim.m
+  always same_kg: a.dim.kg == b.dim.kg
+  always same_s: a.dim.s == b.dim.s
+  always same_amp: a.dim.amp == b.dim.amp
+  always same_kelvin: a.dim.kelvin == b.dim.kelvin
+  always same_mol: a.dim.mol == b.dim.mol
+  always same_cd: a.dim.cd == b.dim.cd
+  Quantity { value: a.value + b.value, dim: a.dim }
+}
+
+/// Multiplies two physical quantities and combines their SI dimensions.
+fn quantity_mul(a: Quantity, b: Quantity) -> Quantity {
+  Quantity { value: a.value * b.value, dim: dim_mul(a.dim, b.dim) }
 }

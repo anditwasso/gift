@@ -2,16 +2,84 @@
 /// Zone: ZoneC | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type SqlHandle {
-  #1 id: I64
-  #2 epoch: I64
+type SqlQuery {
+  #1 query_id: I64
+  #2 param_count: I64
+  #3 bound_params: I64
+  #4 has_raw_taint: I64
+  #5 read_only: I64
+  #6 timeout_ms: I64
+}
+
+type SqlResultMeta {
+  #1 rows_affected: I64
+  #2 row_count: I64
+  #3 status_code: I64
 }
 
 port SqlPort {
-  fn version() -> I64
-  fn check_ready(h: SqlHandle) -> Bool
+  fn prepare(query_hash: I64, param_count: I64) -> SqlQuery
+  fn execute_query(q: SqlQuery) -> SqlResultMeta
+  fn execute_write(q: SqlQuery) -> SqlResultMeta
+  fn close_cursor(query_id: I64) -> Bool
 }
 
-fn default_handle() -> SqlHandle {
-  SqlHandle { id: 1, epoch: 1 }
+/// Returns true iff the query carries zero raw untrusted string interpolation taint.
+fn is_taint_clean(q: SqlQuery) -> Bool {
+  q.has_raw_taint == 0
+}
+
+/// Returns true iff every declared SQL placeholder parameter has been bound.
+fn are_params_complete(q: SqlQuery) -> Bool {
+  when q.param_count < 0 {
+    false
+  } else {
+    q.bound_params == q.param_count
+  }
+}
+
+/// Returns true iff the query is taint-free, fully bound, and has a positive timeout.
+fn can_execute_safe(q: SqlQuery) -> Bool {
+  when q.has_raw_taint != 0 {
+    false
+  } else when q.param_count < 0 {
+    false
+  } else when q.bound_params != q.param_count {
+    false
+  } else {
+    q.timeout_ms > 0
+  }
+}
+
+/// Binds one additional typed parameter to a parameterized SQL query.
+fn bind_next_param(q: SqlQuery) -> SqlQuery {
+  always clean_query: q.has_raw_taint == 0
+  always non_neg_bound: q.bound_params >= 0
+  always has_unbound_slot: q.bound_params < q.param_count
+  never tainted_bind: q.has_raw_taint != 0
+  never overflow_params: q.bound_params >= q.param_count
+  bind next = SqlQuery {
+    query_id: q.query_id,
+    param_count: q.param_count,
+    bound_params: q.bound_params + 1,
+    has_raw_taint: 0,
+    read_only: q.read_only,
+    timeout_ms: q.timeout_ms
+  }
+  keep stays_clean: next.has_raw_taint == 0
+  keep within_param_count: next.bound_params <= next.param_count
+  next
+}
+
+/// Returns true iff a write query is permitted under the active transaction's write flag.
+fn is_write_permitted(q: SqlQuery, tx_writable: I64) -> Bool {
+  when can_execute_safe(q) {
+    when q.read_only == 1 {
+      true
+    } else {
+      tx_writable == 1
+    }
+  } else {
+    false
+  }
 }

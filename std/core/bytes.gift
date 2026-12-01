@@ -2,16 +2,75 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type BytesHandle {
-  #1 id: I64
-  #2 epoch: I64
+type ByteSlice {
+  #1 base: I64
+  #2 offset: I64
+  #3 len: I64
+  #4 cap: I64
 }
 
-port BytesPort {
-  fn version() -> I64
-  fn check_ready(h: BytesHandle) -> Bool
+type ByteRange {
+  #1 start: I64
+  #2 end: I64
 }
 
-fn default_handle() -> BytesHandle {
-  BytesHandle { id: 1, epoch: 1 }
+/// Returns true iff [start, end) is a valid sub-range within slice.
+fn is_valid_range(slice: ByteSlice, start: I64, end: I64) -> Bool {
+  when start < 0 {
+    false
+  } else when end < start {
+    false
+  } else when end > slice.len {
+    false
+  } else {
+    true
+  }
+}
+
+/// Returns the byte length of the slice.
+fn byte_len(slice: ByteSlice) -> I64 {
+  always non_neg_len: slice.len >= 0
+  keep non_neg_out: slice.len >= 0
+  slice.len
+}
+
+/// Returns true iff the byte slice has zero length.
+fn is_empty_bytes(slice: ByteSlice) -> Bool {
+  slice.len == 0
+}
+
+/// Returns remaining trailing capacity in the underlying buffer beyond this slice.
+fn remaining_cap(slice: ByteSlice) -> I64 {
+  always non_neg_offset: slice.offset >= 0
+  always non_neg_len: slice.len >= 0
+  always within_cap: slice.offset + slice.len <= slice.cap
+  bind rem = slice.cap - (slice.offset + slice.len)
+  keep non_neg_rem: rem >= 0
+  rem
+}
+
+/// Creates a verified immutable sub-slice covering [start, end) relative to slice.
+fn slice_sub(slice: ByteSlice, start: I64, end: I64) -> ByteSlice {
+  always non_neg_offset: slice.offset >= 0
+  always valid_start: start >= 0
+  always ordered_bounds: start <= end
+  always within_len: end <= slice.len
+  always within_cap: slice.offset + slice.len <= slice.cap
+  never negative_sublen: end - start < 0
+  bind next = ByteSlice {
+    base: slice.base,
+    offset: slice.offset + start,
+    len: end - start,
+    cap: slice.cap
+  }
+  keep exact_sublen: next.len == end - start
+  keep bounded_cap: next.offset + next.len <= next.cap
+  next
+}
+
+/// Splits the byte slice at `mid` and returns the suffix slice [mid, len).
+fn slice_tail(slice: ByteSlice, mid: I64) -> ByteSlice {
+  always valid_mid_lo: mid >= 0
+  always valid_mid_hi: mid <= slice.len
+  slice_sub(slice, mid, slice.len)
 }

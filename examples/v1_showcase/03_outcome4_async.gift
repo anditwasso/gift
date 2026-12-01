@@ -58,19 +58,7 @@ fn dispatch_frame(len: I64, epoch: I64) -> I64 {
 
 /// Entry point executing a deterministic BufLease -> Outcome4 workflow (returns 64).
 fn main() -> I64 {
-  bind handle = 7
   bind len = 64
   bind epoch = 1
-  always positive_epoch: epoch > 0
-  bind e_ok = 0 - ((0 - epoch) >> 63)
-  bind h_ok = 0 - ((0 - handle) >> 63)
-  bind l_ok = 0 - ((0 - len) >> 63)
-  bind tag = 4 - e_ok - (e_ok * h_ok) - (e_ok * h_ok * l_ok)
-  bind is_ok = 0 - ((0 - (2 - tag)) >> 63)
-  bind is_le2 = 0 - ((0 - (3 - tag)) >> 63)
-  bind is_le3 = 0 - ((0 - (4 - tag)) >> 63)
-  bind payload = (is_ok * len) + ((1 - is_ok) * 1)
-  bind code = (is_ok * payload) + ((is_le2 - is_ok) * (0 - payload)) + ((is_le3 - is_le2) * 125) + ((1 - is_le3) * 126)
-  keep non_negative_ok: code >= 0
-  code
+  dispatch_frame(len, epoch)
 }

@@ -14,7 +14,7 @@ gift-ir = { path = "../gift-ir" }
 gift-syntax = { path = "../gift-syntax" }
 serde = { version = "1", default-features = false, features = ["derive", "std"], optional = true }
 serde_json = { version = "1", default-features = false, features = ["std"], optional = true }
-lsp-types = { version = "0.97", optional = true }
+lsp-types = { version = "0.97", default-features = false, optional = true }
 
 [lints]
 workspace = true

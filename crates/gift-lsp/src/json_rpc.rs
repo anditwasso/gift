@@ -335,13 +335,16 @@ pub fn json_rpc_notification(method: impl Into<String>, params: JsonVal) -> Json
 #[cfg(feature = "industrial-lsp")]
 pub fn build_initialize_result_json(server_name: &str, server_version: &str) -> Result<String, String> {
     use lsp_types::{
-        InitializeResult, ServerCapabilities, ServerInfo, TextDocumentSyncCapability,
-        TextDocumentSyncKind,
+        HoverProviderCapability, InitializeResult, OneOf, ServerCapabilities, ServerInfo,
+        TextDocumentSyncCapability, TextDocumentSyncKind,
     };
 
     let result = InitializeResult {
         capabilities: ServerCapabilities {
             text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+            hover_provider: Some(HoverProviderCapability::Simple(true)),
+            definition_provider: Some(OneOf::Left(true)),
+            document_formatting_provider: Some(OneOf::Left(true)),
             ..ServerCapabilities::default()
         },
         server_info: Some(ServerInfo {

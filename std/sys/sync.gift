@@ -2,16 +2,110 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type SyncHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Bounded structured channel state tracking capacity, queued items, closed flag, and epoch.
+type ChannelState {
+  #1 cap: I64
+  #2 len: I64
+  #3 closed: I64
+  #4 epoch: I64
 }
 
+/// Disjoint half-open index ranges [left_lo, left_hi) and [right_lo, right_hi) for Fork-Join.
+type ForkJoinSpan {
+  #1 parent_epoch: I64
+  #2 left_lo: I64
+  #3 left_hi: I64
+  #4 right_lo: I64
+  #5 right_hi: I64
+}
+
+/// Structured concurrency channel and disjoint Fork-Join port.
 port SyncPort {
-  fn version() -> I64
-  fn check_ready(h: SyncHandle) -> Bool
+  fn chan_send(ch_id: I64, msg: I64) -> I64
+  fn chan_recv(ch_id: I64) -> I64
+  fn chan_close(ch_id: I64) -> I64
+  fn fork_join(span: ForkJoinSpan) -> I64
 }
 
-fn default_handle() -> SyncHandle {
-  SyncHandle { id: 1, epoch: 1 }
+/// Returns true iff `ch` maintains 0 <= len <= cap, closed in {0, 1}, and positive epoch.
+fn is_valid_channel(ch: ChannelState) -> Bool {
+  when ch.cap <= 0 {
+    false
+  } else when ch.len < 0 {
+    false
+  } else when ch.len > ch.cap {
+    false
+  } else when ch.closed < 0 {
+    false
+  } else when ch.closed > 1 {
+    false
+  } else {
+    ch.epoch > 0
+  }
+}
+
+/// Returns true iff an item can be enqueued into `ch` without blocking or overflowing.
+fn can_send(ch: ChannelState) -> Bool {
+  when ch.closed == 0 {
+    ch.len < ch.cap
+  } else {
+    false
+  }
+}
+
+/// Returns true iff at least one buffered item is ready to be received from `ch`.
+fn can_recv(ch: ChannelState) -> Bool {
+  ch.len > 0
+}
+
+/// Enqueues one item into an open, non-full bounded channel.
+fn push_item(ch: ChannelState) -> ChannelState {
+  always is_open: ch.closed == 0
+  always has_space: ch.len < ch.cap
+  always non_neg_len: ch.len >= 0
+  never send_on_closed: ch.closed != 0
+  bind next = ChannelState {
+    cap: ch.cap,
+    len: ch.len + 1,
+    closed: ch.closed,
+    epoch: ch.epoch
+  }
+  keep within_cap: next.len <= next.cap
+  keep incremented: next.len == ch.len + 1
+  next
+}
+
+/// Dequeues one item from a non-empty bounded channel.
+fn pop_item(ch: ChannelState) -> ChannelState {
+  always non_empty: ch.len > 0
+  always within_cap: ch.len <= ch.cap
+  never underflow: ch.len <= 0
+  bind next = ChannelState {
+    cap: ch.cap,
+    len: ch.len - 1,
+    closed: ch.closed,
+    epoch: ch.epoch
+  }
+  keep non_neg_len: next.len >= 0
+  keep decremented: next.len == ch.len - 1
+  next
+}
+
+/// Returns true iff both Fork-Join sub-spans are well-ordered and non-overlapping.
+fn is_disjoint_span(span: ForkJoinSpan) -> Bool {
+  when span.parent_epoch <= 0 {
+    false
+  } else when span.left_lo < 0 {
+    false
+  } else when span.left_hi < span.left_lo {
+    false
+  } else when span.right_lo < 0 {
+    false
+  } else when span.right_hi < span.right_lo {
+    false
+  } else when span.left_hi <= span.right_lo {
+    true
+  } else {
+    span.right_hi <= span.left_lo
+  }
 }

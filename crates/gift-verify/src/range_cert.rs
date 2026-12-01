@@ -669,8 +669,16 @@ fn eval_node(
                 IntervalBounds::UNBOUNDED
             },
         ),
-        OpCode::Assert | OpCode::Assume => {
+        OpCode::Assume => {
             if enc == OperandEnc::Inline3 {
+                refine_cond(arena, node.a, true, env, 0);
+            }
+            env.set(node_id, IntervalBounds::UNBOUNDED);
+        }
+        OpCode::Assert => {
+            // Do not blindly treat unproved `Assert` as `Assume`; only refine when
+            // explicitly marked as a proven precondition/guard (`node.b != 0`).
+            if enc == OperandEnc::Inline3 && node.b != 0 {
                 refine_cond(arena, node.a, true, env, 0);
             }
             env.set(node_id, IntervalBounds::UNBOUNDED);
@@ -959,6 +967,11 @@ mod tests {
             let n = UpqNode::new(OpCode::Assert, meta, NodeFlags::EMPTY.with(NodeFlags::IS_CFG_PINNED), cond.raw(), 0, 0);
             self.b.emit(n, TY_UNIT, DebugSpan::DUMMY);
         }
+        fn assume(&mut self, cond: NodeId) {
+            let meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3);
+            let n = UpqNode::new(OpCode::Assume, meta, NodeFlags::EMPTY.with(NodeFlags::IS_CFG_PINNED), cond.raw(), 0, 0);
+            self.b.emit(n, TY_UNIT, DebugSpan::DUMMY);
+        }
         fn finish_mod(self, name: &str, fn_id: u64, params: u32) -> UpqModule {
             let mut m = UpqModule::new("range_cert_test_mod");
             m.intern_default_types();
@@ -1148,7 +1161,7 @@ mod tests {
         let (one, two, five, twenty, cf) = (ir.c64(1), ir.c64(2), ir.c64(5), ir.c64(20), ir.cbool(false));
         let (c1, c2, y_le_1) = (ir.icmp(x, five, CmpPred::GeS), ir.icmp(x, twenty, CmpPred::LtS), ir.icmp(y, one, CmpPred::LeS));
         let not_y = ir.icmp(y_le_1, cf, CmpPred::Eq);
-        for c in [c1, c2, not_y] { ir.assert(c); }
+        for c in [c1, c2, not_y] { ir.assume(c); }
         let (x_p1, y_m2, y_p1) = (ir.bin(OpCode::IAdd, x, one), ir.bin(OpCode::ISub, y, two), ir.bin(OpCode::IAdd, y, one));
         ir.ret(y_p1);
 
@@ -1169,7 +1182,7 @@ mod tests {
         let (i, n) = (ir.param(0), ir.param(1));
         let (zero, hi, numer) = (ir.c64(0), ir.c64(1000), ir.c64(10_000));
         for c in [ir.icmp(i, zero, CmpPred::GeS), ir.icmp(n, hi, CmpPred::LeS), ir.icmp(i, n, CmpPred::LtS)] {
-            ir.assert(c);
+            ir.assume(c);
         }
         let rem = ir.bin(OpCode::ISub, n, i);
         let quot = ir.bin(OpCode::IDivS, numer, rem);
@@ -1191,7 +1204,7 @@ mod tests {
         let (x, y) = (ir.param(0), ir.param(1));
         let (zero, five_h) = (ir.c64(0), ir.c64(500));
         for c in [ir.icmp(x, zero, CmpPred::GeS), ir.icmp(y, five_h, CmpPred::LeS), ir.icmp(x, y, CmpPred::LeS)] {
-            ir.assert(c);
+            ir.assume(c);
         }
         let diff = ir.bin(OpCode::ISub, y, x);
         ir.ret(diff);
@@ -1235,5 +1248,22 @@ mod tests {
         assert!(!zone.close(4));
         assert_eq!(zone.fuel_used(), 4);
         assert!(!zone.is_unsat());
+    }
+
+    #[test]
+    fn unproved_assert_does_not_refine_ranges() {
+        let (mut ir, _) = TestIr::new();
+        let (x, zero, hundred, one) = (ir.param(0), ir.c64(0), ir.c64(100), ir.c64(1));
+        let ge0 = ir.icmp(x, zero, CmpPred::GeS);
+        let le100 = ir.icmp(x, hundred, CmpPred::LeS);
+        // Unproved runtime asserts (node.b == 0) must NOT be treated as proven assumptions.
+        ir.assert(ge0);
+        ir.assert(le100);
+        let x_p1 = ir.bin(OpCode::IAdd, x, one);
+        ir.ret(x_p1);
+
+        let m = ir.finish_mod("unproved_assert_mod", 11, 1);
+        let b = derive_verified_ranges(&m);
+        assert!(b.find("unproved_assert_mod", x_p1.raw()).is_none(), "unproved Assert must not certify x + 1");
     }
 }

@@ -2,16 +2,111 @@
 /// Zone: ZoneC | Capability: AllowSubproc
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type ProcessHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Subprocess launch specification bounding arguments, environment entries, timeout, and memory.
+type ProcSpec {
+  #1 arg_count: I64
+  #2 env_count: I64
+  #3 timeout_ms: I64
+  #4 max_mem_mb: I64
 }
 
+/// Subprocess handle: state 1=Running, 2=Exited, 3=Signaled, 4=TimedOut.
+type ProcHandle {
+  #1 pid: I64
+  #2 state: I64
+  #3 exit_code: I64
+}
+
+/// Capability ceiling governing subprocess resource envelopes.
+type ProcLimits {
+  #1 max_args: I64
+  #2 max_env: I64
+  #3 max_timeout_ms: I64
+  #4 max_mem_mb: I64
+}
+
+/// Capability-gated subprocess execution port.
 port ProcessPort {
-  fn version() -> I64
-  fn check_ready(h: ProcessHandle) -> Bool
+  fn spawn_proc(spec: ProcSpec) -> ProcHandle
+  fn wait_proc(handle: ProcHandle) -> ProcHandle
+  fn kill_proc(handle: ProcHandle, sig_num: I64) -> I64
+  fn poll_proc(handle: ProcHandle) -> ProcHandle
 }
 
-fn default_handle() -> ProcessHandle {
-  ProcessHandle { id: 1, epoch: 1 }
+/// Returns default resource ceilings for capability-gated subprocesses.
+fn default_proc_limits() -> ProcLimits {
+  bind lim = ProcLimits {
+    max_args: 128,
+    max_env: 64,
+    max_timeout_ms: 60000,
+    max_mem_mb: 1024
+  }
+  keep pos_timeout: lim.max_timeout_ms > 0
+  keep pos_mem: lim.max_mem_mb > 0
+  lim
+}
+
+/// Returns true iff `spec` stays strictly within all `lim` ceilings.
+fn is_valid_proc_spec(spec: ProcSpec, lim: ProcLimits) -> Bool {
+  when spec.arg_count < 0 {
+    false
+  } else when spec.arg_count > lim.max_args {
+    false
+  } else when spec.env_count < 0 {
+    false
+  } else when spec.env_count > lim.max_env {
+    false
+  } else when spec.timeout_ms <= 0 {
+    false
+  } else when spec.timeout_ms > lim.max_timeout_ms {
+    false
+  } else when spec.max_mem_mb <= 0 {
+    false
+  } else {
+    spec.max_mem_mb <= lim.max_mem_mb
+  }
+}
+
+/// Returns true iff `code` is a valid POSIX 8-bit exit status (0..255).
+fn is_valid_exit_code(code: I64) -> Bool {
+  when code < 0 {
+    false
+  } else {
+    code <= 255
+  }
+}
+
+/// Returns true iff the subprocess has exited normally with status code 0.
+fn is_exited_cleanly(handle: ProcHandle) -> Bool {
+  when handle.state == 2 {
+    handle.exit_code == 0
+  } else {
+    false
+  }
+}
+
+/// Returns true iff the subprocess carries a positive PID and is currently running.
+fn is_running(handle: ProcHandle) -> Bool {
+  when handle.pid > 0 {
+    handle.state == 1
+  } else {
+    false
+  }
+}
+
+/// Transitions a running subprocess handle to the Exited state with a validated exit code.
+fn mark_exited(handle: ProcHandle, code: I64) -> ProcHandle {
+  always valid_pid: handle.pid > 0
+  always currently_running: handle.state == 1
+  always code_lo: code >= 0
+  always code_hi: code <= 255
+  never invalid_code: code < 0
+  bind next = ProcHandle {
+    pid: handle.pid,
+    state: 2,
+    exit_code: code
+  }
+  keep is_exited_state: next.state == 2
+  keep same_pid: next.pid == handle.pid
+  next
 }

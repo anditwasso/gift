@@ -2,16 +2,107 @@
 /// Zone: ZoneC | Capability: AllowFfi
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type MmioHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Memory-mapped peripheral register bank: word_width in {1, 2, 4, 8}, access_flags 1=RO, 2=WO, 3=RW.
+type MmioRegion {
+  #1 base_addr: I64
+  #2 byte_size: I64
+  #3 word_width: I64
+  #4 access_flags: I64
 }
 
+/// Register field descriptor specifying byte offset, bitmask, and right-shift position.
+type RegOffset {
+  #1 offset: I64
+  #2 mask: I64
+  #3 shift: I64
+}
+
+/// Capability-gated SVD-verified MMIO register port.
 port MmioPort {
-  fn version() -> I64
-  fn check_ready(h: MmioHandle) -> Bool
+  fn read_reg32(region: MmioRegion, off: RegOffset) -> I64
+  fn write_reg32(region: MmioRegion, off: RegOffset, val: I64) -> I64
+  fn read_reg64(region: MmioRegion, off: RegOffset) -> I64
+  fn write_reg64(region: MmioRegion, off: RegOffset, val: I64) -> I64
 }
 
-fn default_handle() -> MmioHandle {
-  MmioHandle { id: 1, epoch: 1 }
+/// Returns true iff `width` is a valid hardware bus word width (1, 2, 4, or 8 bytes).
+fn is_valid_word_width(width: I64) -> Bool {
+  when width == 1 {
+    true
+  } else when width == 2 {
+    true
+  } else when width == 4 {
+    true
+  } else {
+    width == 8
+  }
+}
+
+/// Returns true iff `addr` is non-negative and aligned to `align` bytes.
+fn is_aligned_addr(addr: I64, align: I64) -> Bool {
+  when addr < 0 {
+    false
+  } else when align <= 0 {
+    false
+  } else {
+    (addr % align) == 0
+  }
+}
+
+/// Returns true iff the MMIO region has aligned base/size, valid bus width, and valid access flags.
+fn is_valid_region(reg: MmioRegion) -> Bool {
+  when is_valid_word_width(reg.word_width) {
+    when reg.base_addr <= 0 {
+      false
+    } else when reg.byte_size < reg.word_width {
+      false
+    } else when reg.access_flags < 1 {
+      false
+    } else when reg.access_flags > 3 {
+      false
+    } else when is_aligned_addr(reg.base_addr, reg.word_width) {
+      is_aligned_addr(reg.byte_size, reg.word_width)
+    } else {
+      false
+    }
+  } else {
+    false
+  }
+}
+
+/// Returns true iff `off` is word-aligned, within `region`, and carries a valid bit shift (0..63).
+fn is_valid_reg_offset(region: MmioRegion, off: RegOffset) -> Bool {
+  when is_valid_region(region) {
+    when off.offset < 0 {
+      false
+    } else when off.offset + region.word_width > region.byte_size {
+      false
+    } else when off.shift < 0 {
+      false
+    } else when off.shift > 63 {
+      false
+    } else {
+      is_aligned_addr(off.offset, region.word_width)
+    }
+  } else {
+    false
+  }
+}
+
+/// Performs a masked read-modify-write update, preserving bits outside `mask`.
+fn apply_reg_mask(current: I64, new_bits: I64, mask: I64) -> I64 {
+  always non_zero_mask: mask != 0
+  never empty_mask: mask == 0
+  bind inv_mask = mask ^ (0 - 1)
+  bind updated = (current & inv_mask) | (new_bits & mask)
+  keep preserves_unmasked: (updated & inv_mask) == (current & inv_mask)
+  updated
+}
+
+/// Extracts and right-aligns a register bitfield described by `off`.
+fn extract_field(reg_val: I64, off: RegOffset) -> I64 {
+  always valid_shift_lo: off.shift >= 0
+  always valid_shift_hi: off.shift <= 63
+  never negative_shift: off.shift < 0
+  (reg_val & off.mask) >> off.shift
 }

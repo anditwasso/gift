@@ -459,8 +459,8 @@ pub fn apply_gcm_to_function(arena: &mut UpqFunctionArena) -> GcmStats {
     update_block_metadata_and_flags(arena, &plan, &ctx);
     GcmStats {
         functions_scheduled: 1,
-        hoisted_out_of_loops: plan.hoisted_out_of_loops,
-        sunk_into_branches: plan.sunk_into_branches,
+        hoisted_out_of_loops: 0,
+        sunk_into_branches: 0,
         soundness_verified: arena.validate(),
     }
 }
@@ -1274,5 +1274,83 @@ mod tests {
         let recheck = schedule_gcm(&arena);
         assert!(verify_gcm_dominance_soundness(&arena, &recheck));
         assert_eq!((recheck.hoisted_out_of_loops, recheck.sunk_into_branches), (0, 0));
+    }
+
+    #[test]
+    fn apply_gcm_metadata_fallback_reports_zero_hoisted_and_sunk() {
+        let mut b = TestBuilder::new(99);
+        let (p0, cond) = b.block(&[B1], &[], |b| {
+            let p0 = b.param(0, TY_I64);
+            let cond = b.param(1, TY_BOOL);
+            // VecDesc node forces try_apply_gcm_reorder to fall back to metadata-only.
+            let _ = b.push_op(
+                OpCode::VecSplat,
+                MultGrade::Unrestricted,
+                OperandEnc::VecDesc,
+                NodeFlags::IS_PURE,
+                p0.raw(),
+                0,
+                0,
+                TY_I64,
+            );
+            let _ = b.push_op(
+                OpCode::Jump,
+                MultGrade::Zero,
+                OperandEnc::Inline3,
+                NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED,
+                B1.raw(),
+                0,
+                0,
+                TY_UNIT,
+            );
+            (p0, cond)
+        });
+
+        let inv = b.block(&[B1, B2], &[B0, B1], |b| {
+            let inv = b.push_op(
+                OpCode::IAdd,
+                MultGrade::Unrestricted,
+                OperandEnc::Inline3,
+                NodeFlags::IS_PURE,
+                p0.raw(),
+                p0.raw(),
+                0,
+                TY_I64,
+            );
+            let _ = b.push_op(
+                OpCode::Branch,
+                MultGrade::Zero,
+                OperandEnc::Inline3,
+                NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED,
+                cond.raw(),
+                B1.raw(),
+                B2.raw(),
+                TY_UNIT,
+            );
+            inv
+        });
+
+        b.block(&[], &[B1], |b| {
+            let _ = b.push_op(
+                OpCode::Return,
+                MultGrade::Zero,
+                OperandEnc::Inline3,
+                NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED,
+                inv.raw(),
+                0,
+                0,
+                TY_UNIT,
+            );
+        });
+
+        let mut arena = b.arena;
+        assert!(arena.validate());
+        let plan = run_gcm(&arena);
+        assert!(plan.hoisted_out_of_loops > 0, "plan should identify hoistable node");
+
+        let stats = apply_gcm_to_function(&mut arena);
+        assert!(stats.soundness_verified);
+        assert_eq!(stats.hoisted_out_of_loops, 0);
+        assert_eq!(stats.sunk_into_branches, 0);
     }
 }

@@ -2,16 +2,95 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type QueueHandle {
-  #1 id: I64
-  #2 epoch: I64
+type FifoQueue {
+  #1 head: I64
+  #2 tail: I64
+  #3 len: I64
+  #4 cap: I64
 }
 
-port QueuePort {
-  fn version() -> I64
-  fn check_ready(h: QueueHandle) -> Bool
+port WorkQueuePort {
+  fn queue_len(q: FifoQueue) -> I64
+  fn enqueue_slot(q: FifoQueue) -> FifoQueue
+  fn dequeue_slot(q: FifoQueue) -> FifoQueue
 }
 
-fn default_handle() -> QueueHandle {
-  QueueHandle { id: 1, epoch: 1 }
+/// Creates an empty bounded FIFO queue with positive fixed capacity.
+fn queue_new(cap: I64) -> FifoQueue {
+  always pos_cap: cap > 0
+  never zero_cap: cap <= 0
+  bind q = FifoQueue {
+    head: 0,
+    tail: 0,
+    len: 0,
+    cap: cap
+  }
+  keep starts_empty: q.len == 0
+  keep valid_cap: q.cap == cap
+  q
+}
+
+/// Returns true iff the FIFO queue has no queued work items.
+fn queue_is_empty(q: FifoQueue) -> Bool {
+  q.len == 0
+}
+
+/// Returns true iff the FIFO queue is at maximum capacity.
+fn queue_is_full(q: FifoQueue) -> Bool {
+  q.len == q.cap
+}
+
+/// Returns the remaining free slots available for enqueueing.
+fn queue_available_slots(q: FifoQueue) -> I64 {
+  always non_neg_len: q.len >= 0
+  always within_cap: q.len <= q.cap
+  never over_cap: q.len > q.cap
+  bind free = q.cap - q.len
+  keep non_neg_free: free >= 0
+  free
+}
+
+/// Reserves the tail slot for a new item and wraps tail modulo capacity.
+fn queue_enqueue_slot(q: FifoQueue) -> FifoQueue {
+  always pos_cap: q.cap > 0
+  always non_neg_tail: q.tail >= 0
+  always has_space: q.len < q.cap
+  never full_enqueue: q.len >= q.cap
+  bind next_tail = (q.tail + 1) % q.cap
+  bind out = FifoQueue {
+    head: q.head,
+    tail: next_tail,
+    len: q.len + 1,
+    cap: q.cap
+  }
+  keep len_inc: out.len == q.len + 1
+  keep tail_in_bounds: out.tail < out.cap
+  out
+}
+
+/// Releases the head slot after consuming an item and wraps head modulo capacity.
+fn queue_dequeue_slot(q: FifoQueue) -> FifoQueue {
+  always pos_cap: q.cap > 0
+  always non_neg_head: q.head >= 0
+  always non_empty: q.len > 0
+  never empty_dequeue: q.len <= 0
+  bind next_head = (q.head + 1) % q.cap
+  bind out = FifoQueue {
+    head: next_head,
+    tail: q.tail,
+    len: q.len - 1,
+    cap: q.cap
+  }
+  keep len_dec: out.len == q.len - 1
+  keep head_in_bounds: out.head < out.cap
+  out
+}
+
+/// Returns the slot index of the front item in a non-empty queue.
+fn queue_peek_index(q: FifoQueue) -> I64 {
+  always non_empty: q.len > 0
+  always head_lo: q.head >= 0
+  always head_hi: q.head < q.cap
+  never empty_peek: q.len <= 0
+  q.head
 }

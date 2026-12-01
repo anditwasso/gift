@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use gift_ir::diag::{DiagCode, DiagSeverity, Diagnostic};
 use gift_ir::module::{IrFnSig, IrTypeInfo};
 use gift_ir::span::Span;
-use gift_ir::upq::{MultGrade, NodeFlags, OpCode, TypeId, UpqFunctionArena, ZoneTag};
+use gift_ir::upq::{MultGrade, NodeFlags, NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode, ZoneTag};
 
 use crate::nll::{
     BasicBlock, BorrowCfg, BorrowChecker, BorrowError, BorrowKind, MAX_LOANS, Point, Stmt,
@@ -61,6 +61,8 @@ struct MemDriver<'a> {
     types: &'a [IrTypeInfo],
     fn_forbid_cow: bool,
     declared_slots: BTreeSet<u32>,
+    linear_params: BTreeSet<u32>,
+    loan_holders: BTreeSet<u32>,
     slot_types: BTreeMap<u32, TypeId>,
     slot_places: BTreeMap<u32, Place>,
     uniqueness: BTreeMap<u32, Uniqueness>,
@@ -77,6 +79,8 @@ impl<'a> MemDriver<'a> {
             types,
             fn_forbid_cow: sig.forbid_cow_clone || sig.zone == ZoneTag::ZoneA,
             declared_slots: BTreeSet::new(),
+            linear_params: BTreeSet::new(),
+            loan_holders: BTreeSet::new(),
             slot_types: BTreeMap::new(),
             slot_places: BTreeMap::new(),
             uniqueness: BTreeMap::new(),
@@ -119,7 +123,27 @@ impl<'a> MemDriver<'a> {
                             borrow_cfg.declare_local(node_id);
                         }
                     }
-                    OpCode::Param | OpCode::Alloc | OpCode::ReuseConstruct => {
+                    OpCode::Param => {
+                        self.uniqueness.insert(node_id, Uniqueness::Unique);
+                        let param_ty = self
+                            .arena
+                            .types
+                            .get(node_idx)
+                            .copied()
+                            .filter(|ty| !ty.is_none())
+                            .or_else(|| self.sig.param_types.get(node.a as usize).copied());
+                        let is_linear = node.meta_decoded().mult_grade() == MultGrade::Linear
+                            || param_ty.and_then(|ty| self.lookup_type(ty)).is_some_and(|info| info.is_linear);
+                        if is_linear {
+                            self.linear_params.insert(node_id);
+                            if let Some(ty) = param_ty {
+                                self.slot_types.insert(node_id, ty);
+                            }
+                            init_trie.declare_local(node_id);
+                            let _ = init_trie.mark_init(&Place::local(node_id));
+                        }
+                    }
+                    OpCode::Alloc | OpCode::ReuseConstruct => {
                         self.uniqueness.insert(node_id, Uniqueness::Unique);
                     }
                     OpCode::FieldAddr | OpCode::IndexAddr => {
@@ -127,12 +151,131 @@ impl<'a> MemDriver<'a> {
                         let p = if op == OpCode::FieldAddr { base.field(node.b) } else { base.index() };
                         self.slot_places.insert(node_id, p);
                     }
-                    OpCode::BorrowShared | OpCode::BorrowMut => borrow_cfg.declare_local(node_id),
+                    OpCode::BorrowShared | OpCode::BorrowMut => {
+                        self.loan_holders.insert(node_id);
+                        borrow_cfg.declare_local(node_id);
+                    }
                     _ => {}
                 }
             }
         }
         (init_trie, borrow_cfg)
+    }
+
+    /// Collects SSA `NodeId` operands read/consumed by `node` (excluding `EndLoan` kill operand
+    /// and non-node immediate/block-id/callee-id fields).
+    fn operand_node_refs(&self, op: OpCode, node: &UpqNode) -> Vec<u32> {
+        let none = NodeId::NONE.raw();
+        let mut refs = Vec::new();
+        let push = |out: &mut Vec<u32>, raw: u32| {
+            if raw != none && !out.contains(&raw) {
+                out.push(raw);
+            }
+        };
+        match node.meta_decoded().operand_enc() {
+            OperandEnc::ExtSlice => match op {
+                OpCode::Call | OpCode::TailCall => {
+                    if let Some(args) = self.arena.ext_slice(node.b, node.c) {
+                        for &a in args {
+                            push(&mut refs, a);
+                        }
+                    }
+                }
+                OpCode::Phi => {
+                    if let Some(pairs) = self.arena.ext_slice(node.a, node.b) {
+                        for pair in pairs.as_chunks::<2>().0 {
+                            push(&mut refs, pair[1]);
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(args) = self.arena.ext_slice(node.b, node.c) {
+                        for &a in args {
+                            push(&mut refs, a);
+                        }
+                    }
+                }
+            },
+            OperandEnc::Inline3 => match op {
+                OpCode::Nop
+                | OpCode::Param
+                | OpCode::Jump
+                | OpCode::Trap
+                | OpCode::Unreachable
+                | OpCode::ConstInt
+                | OpCode::ConstFloat
+                | OpCode::ConstBool
+                | OpCode::ConstSym
+                | OpCode::ConstUnit
+                | OpCode::ZeroInit
+                | OpCode::StackSlot
+                | OpCode::Alloc
+                | OpCode::EndLoan
+                | OpCode::Fence
+                | OpCode::EffPerform
+                | OpCode::EffHandle
+                | OpCode::EpochBarrier => {}
+                OpCode::Call | OpCode::TailCall => {
+                    push(&mut refs, node.b);
+                    push(&mut refs, node.c);
+                }
+                OpCode::Branch
+                | OpCode::Switch
+                | OpCode::Return
+                | OpCode::INeg
+                | OpCode::FNeg
+                | OpCode::BitNot
+                | OpCode::SExt
+                | OpCode::ZExt
+                | OpCode::Trunc
+                | OpCode::BitCast
+                | OpCode::IntToFloat
+                | OpCode::FloatToInt
+                | OpCode::Load
+                | OpCode::FieldAddr
+                | OpCode::BorrowShared
+                | OpCode::BorrowMut
+                | OpCode::Dup
+                | OpCode::Drop
+                | OpCode::DropReuse
+                | OpCode::CowCheck
+                | OpCode::TupleProj
+                | OpCode::StructProj
+                | OpCode::EnumTag
+                | OpCode::EnumPayload
+                | OpCode::SliceLen
+                | OpCode::Assert
+                | OpCode::Assume
+                | OpCode::CtDeclassify => {
+                    push(&mut refs, node.a);
+                }
+                OpCode::Select | OpCode::CtSelect | OpCode::MemCopy | OpCode::SliceSet => {
+                    push(&mut refs, node.a);
+                    push(&mut refs, node.b);
+                    push(&mut refs, node.c);
+                }
+                _ => {
+                    push(&mut refs, node.a);
+                    push(&mut refs, node.b);
+                }
+            },
+            OperandEnc::Imm64 | OperandEnc::VecDesc => {}
+        }
+        refs
+    }
+
+    /// Returns `true` when `op` moves/consumes an SSA linear parameter passed as an operand
+    /// (as opposed to merely borrowing or inspecting it).
+    const fn op_consumes_linear_param(op: OpCode) -> bool {
+        !matches!(op, OpCode::BorrowShared | OpCode::BorrowMut | OpCode::EndLoan | OpCode::CowCheck)
+    }
+
+    fn is_linear_slot(&self, root: u32) -> bool {
+        self.slot_types
+            .get(&root)
+            .and_then(|&ty| self.lookup_type(ty))
+            .is_some_and(|info| info.is_linear)
+            || self.linear_params.contains(&root)
     }
 
     fn solve_entry_tries(
@@ -168,6 +311,13 @@ impl<'a> MemDriver<'a> {
                 let mut out_state = in_state;
                 for &node in &self.arena.nodes[blk.node_start..blk.node_end] {
                     let Some(op) = node.opcode() else { continue };
+                    if Self::op_consumes_linear_param(op) {
+                        for op_ref in self.operand_node_refs(op, &node) {
+                            if self.linear_params.contains(&op_ref) {
+                                let _ = out_state.mark_moved(&Place::local(op_ref));
+                            }
+                        }
+                    }
                     match op {
                         OpCode::Store => {
                             let _ = out_state.mark_init(&self.resolve_place(node.a));
@@ -206,6 +356,22 @@ impl<'a> MemDriver<'a> {
             let span = self.span_for_node(node_idx);
             let Some(op) = node.opcode() else { continue };
 
+            // Emit `Stmt::UseHolder` for any loan holder referenced by this node so
+            // `BorrowChecker::analyze` populates `live_loans_before` across basic blocks,
+            // and track consumption of linear `Param`s.
+            let op_refs = self.operand_node_refs(op, &node);
+            for &op_ref in &op_refs {
+                if self.loan_holders.contains(&op_ref) {
+                    self.record_stmt(blk.id, node_idx, &mut stmts, Stmt::UseHolder { holder: op_ref });
+                }
+                if Self::op_consumes_linear_param(op)
+                    && self.linear_params.contains(&op_ref)
+                    && let Err(err) = trie.mark_moved(&Place::local(op_ref))
+                {
+                    self.emit_place_error(span, &err);
+                }
+            }
+
             match op {
                 OpCode::Store | OpCode::Drop | OpCode::DropReuse => {
                     let place = self.resolve_place(node.a);
@@ -214,10 +380,24 @@ impl<'a> MemDriver<'a> {
                         let act = if is_store { "cannot store to" } else { "cannot drop" };
                         self.check_conflicts(&active_loans, &place, false, (DiagCode::EMemMoveWhileBorrowed, span, act));
                         let stmt = if is_store {
-                            let _ = trie.mark_init(&place);
+                            if self.is_linear_slot(place.root) && trie.check_readable(&place).is_ok() {
+                                self.push_diag(
+                                    DiagCode::EMemLinearEarlyExit,
+                                    span,
+                                    format!(
+                                        "cannot overwrite live unconsumed linear stack slot {} in `{}`",
+                                        place.root, self.sig.name
+                                    ),
+                                );
+                            }
+                            if let Err(err) = trie.mark_init(&place) {
+                                self.emit_place_error(span, &err);
+                            }
                             Stmt::Assign { place }
                         } else {
-                            let _ = trie.mark_moved(&place);
+                            if let Err(err) = trie.mark_moved(&place) {
+                                self.emit_place_error(span, &err);
+                            }
                             Stmt::Move { place }
                         };
                         self.record_stmt(blk.id, node_idx, &mut stmts, stmt);
@@ -326,8 +506,19 @@ impl<'a> MemDriver<'a> {
 
     fn check_linear_exits(&mut self, exit_trie: &PlaceTrie) -> usize {
         let lifo_drops = exit_trie.compute_lifo_drops();
+        let mut stack_drop_count = 0usize;
         for drop_ob in &lifo_drops {
             let root = drop_ob.place.root;
+            if self.linear_params.contains(&root) {
+                let span = self.span_for_node(root as usize);
+                self.push_diag(
+                    DiagCode::EMemLinearEarlyExit,
+                    span,
+                    format!("linear parameter (node {root}) left unconsumed on exit of `{}`", self.sig.name),
+                );
+                continue;
+            }
+            stack_drop_count += 1;
             if let Some(&ty) = self.slot_types.get(&root)
                 && self.lookup_type(ty).is_some_and(|info| info.is_linear)
             {
@@ -339,7 +530,7 @@ impl<'a> MemDriver<'a> {
                 );
             }
         }
-        lifo_drops.len()
+        stack_drop_count
     }
 
     fn check_conflicts(
@@ -510,7 +701,7 @@ fn index_to_u32(idx: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use gift_ir::module::{TY_I64, TY_UNIT, UpqModule};
+    use gift_ir::module::{CfgBuilder, TY_I64, TY_UNIT, UpqModule};
     use gift_ir::span::DebugSpan;
     use gift_ir::upq::{BlockSpan, NodeMeta, OperandEnc, UnwindTier, UpqNode};
 
@@ -556,6 +747,19 @@ mod tests {
             module.intern_default_types();
             self.arena.push_block(BlockSpan::new(0, self.next_span));
             check_upq_function_mem(&self.arena, &self.sig, &module.types)
+        }
+    }
+
+    fn linear_lease_type() -> IrTypeInfo {
+        IrTypeInfo {
+            id: TypeId(6),
+            name: String::from("BufLease"),
+            is_copy: false,
+            is_linear: true,
+            is_secret: false,
+            field_count: 0,
+            size_bytes: 8,
+            align_bytes: 8,
         }
     }
 
@@ -626,5 +830,120 @@ mod tests {
             "expected E-MEM-MOVE-WHILE-BORROWED diagnostic, got {:?}",
             report.diagnostics
         );
+    }
+
+    #[test]
+    fn cross_block_loan_holder_use_catches_mutation_while_borrowed() {
+        let mut b = CfgBuilder::new();
+        let b0 = b.new_block();
+        let b1 = b.new_block();
+        let meta = NodeMeta::pack(ZoneTag::ZoneB, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3);
+        let term_meta = NodeMeta::pack(ZoneTag::ZoneB, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3);
+        let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        b.switch_to_block(b0);
+        let slot = b.emit(UpqNode::new(OpCode::StackSlot, meta, NodeFlags::EMPTY, 0, 0, 0), TY_I64, DebugSpan::new(0, 4).unwrap());
+        let val = b.emit(UpqNode::new(OpCode::ConstInt, meta, NodeFlags::EMPTY, 1, 0, 0), TY_I64, DebugSpan::new(5, 9).unwrap());
+        b.emit(UpqNode::new(OpCode::Store, meta, NodeFlags::EMPTY, slot.raw(), val.raw(), 0), TY_UNIT, DebugSpan::new(10, 14).unwrap());
+        let loan = b.emit(UpqNode::new(OpCode::BorrowMut, meta, NodeFlags::EMPTY, slot.raw(), 0, 0), TY_I64, DebugSpan::new(15, 19).unwrap());
+        b.emit(UpqNode::new(OpCode::Jump, term_meta, term_flags, b1.raw(), 0, 0), TY_UNIT, DebugSpan::new(20, 24).unwrap());
+        b.add_edge(b0, b1);
+
+        b.switch_to_block(b1);
+        // Mutates `slot` in b1 while `loan` from b0 is still demanded by the subsequent Load(loan)!
+        b.emit(UpqNode::new(OpCode::Store, meta, NodeFlags::EMPTY, slot.raw(), val.raw(), 0), TY_UNIT, DebugSpan::new(25, 29).unwrap());
+        b.emit(UpqNode::new(OpCode::Load, meta, NodeFlags::EMPTY, loan.raw(), 0, 0), TY_I64, DebugSpan::new(30, 34).unwrap());
+
+        let arena = b.finish(10, 1);
+        let sig = IrFnSig {
+            fn_def_id: 10,
+            name: String::from("cross_block_borrow"),
+            param_count: 0,
+            param_types: Vec::new(),
+            ret_type: TY_UNIT,
+            zone: ZoneTag::ZoneB,
+            forbid_cow_clone: false,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        };
+        let mut module = UpqModule::new("nll_mod");
+        module.intern_default_types();
+        let report = check_upq_function_mem(&arena, &sig, &module.types);
+        assert!(!report.is_ok(), "expected cross-block NLL borrow error");
+        assert!(
+            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemMoveWhileBorrowed && d.message.contains("while loan")),
+            "expected NLL cross-block MutWhileBorrowed diagnostic, got {:?}",
+            report.diagnostics
+        );
+    }
+
+    #[test]
+    fn store_overwrite_on_live_linear_slot_and_double_drop_emit_diagnostics() {
+        let mut module = UpqModule::new("linear_slot_mod");
+        module.intern_default_types();
+        let lease_ty = linear_lease_type();
+        let lease_id = lease_ty.id;
+        module.types.push(lease_ty);
+
+        let mut f = TestFn::new(11, "linear_overwrite_and_double_drop", ZoneTag::ZoneB, false);
+        let slot = f.op(OpCode::StackSlot, (0, 0, 0), lease_id);
+        let v1 = f.op(OpCode::Alloc, (0, 0, 0), lease_id);
+        let v2 = f.op(OpCode::Alloc, (0, 0, 0), lease_id);
+        f.op(OpCode::Store, (slot, v1, 0), TY_UNIT);
+        // Overwriting live unconsumed linear slot
+        f.op(OpCode::Store, (slot, v2, 0), TY_UNIT);
+        f.op(OpCode::Drop, (slot, 0, 0), TY_UNIT);
+        // Double drop on already-moved slot
+        f.op(OpCode::Drop, (slot, 0, 0), TY_UNIT);
+
+        f.arena.push_block(BlockSpan::new(0, f.next_span));
+        let report = check_upq_function_mem(&f.arena, &f.sig, &module.types);
+        assert!(!report.is_ok());
+        assert!(
+            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemLinearEarlyExit && d.message.contains("cannot overwrite live unconsumed linear")),
+            "expected linear overwrite diagnostic, got {:?}",
+            report.diagnostics
+        );
+        assert!(
+            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemLinearSplitState && d.message.contains("use after move")),
+            "expected double-drop use-after-move diagnostic, got {:?}",
+            report.diagnostics
+        );
+    }
+
+    #[test]
+    fn linear_param_must_be_consumed_before_return() {
+        let mut module = UpqModule::new("linear_param_mod");
+        module.intern_default_types();
+        let lease_ty = linear_lease_type();
+        let lease_id = lease_ty.id;
+        module.types.push(lease_ty);
+
+        // Unconsumed linear param -> error
+        let mut f_bad = TestFn::new(12, "leak_param", ZoneTag::ZoneB, false);
+        f_bad.sig.param_count = 1;
+        f_bad.sig.param_types = vec![lease_id];
+        let _p = f_bad.op(OpCode::Param, (0, 0, 0), lease_id);
+        let c = f_bad.op(OpCode::ConstInt, (0, 0, 0), TY_I64);
+        f_bad.op(OpCode::Return, (c, 0, 0), TY_UNIT);
+        f_bad.arena.push_block(BlockSpan::new(0, f_bad.next_span));
+        let bad_report = check_upq_function_mem(&f_bad.arena, &f_bad.sig, &module.types);
+        assert!(!bad_report.is_ok());
+        assert!(
+            bad_report.diagnostics.iter().any(|d| d.code == DiagCode::EMemLinearEarlyExit && d.message.contains("linear parameter")),
+            "expected unconsumed linear param diagnostic, got {:?}",
+            bad_report.diagnostics
+        );
+
+        // Consumed linear param (returned) -> ok
+        let mut f_ok = TestFn::new(13, "consume_param", ZoneTag::ZoneB, false);
+        f_ok.sig.param_count = 1;
+        f_ok.sig.param_types = vec![lease_id];
+        f_ok.sig.ret_type = lease_id;
+        let p = f_ok.op(OpCode::Param, (0, 0, 0), lease_id);
+        f_ok.op(OpCode::Return, (p, 0, 0), TY_UNIT);
+        f_ok.arena.push_block(BlockSpan::new(0, f_ok.next_span));
+        let ok_report = check_upq_function_mem(&f_ok.arena, &f_ok.sig, &module.types);
+        assert!(ok_report.is_ok(), "unexpected diagnostics: {:?}", ok_report.diagnostics);
     }
 }

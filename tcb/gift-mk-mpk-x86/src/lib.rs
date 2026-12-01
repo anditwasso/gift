@@ -16,6 +16,7 @@ pub const MK_ID: MkId = match MkId::new(11) {
 pub const WRPKRU_BYTES: [u8; 3] = [0x0F, 0x01, 0xEF];
 pub const RDPKRU_BYTES: [u8; 3] = [0x0F, 0x01, 0xEE];
 pub const XRSTOR_PREFIX: [u8; 2] = [0x0F, 0xAE];
+pub const XRSTORS_PREFIX: [u8; 2] = [0x0F, 0xC7];
 /// Required byte alignment for whitelisted MPK trampoline entry points.
 pub const TRAMPOLINE_ALIGN: usize = 16;
 
@@ -95,14 +96,23 @@ pub fn has_valid_pkru_check(bytes: &[u8]) -> bool {
         return false;
     }
     let after_cmp = &rest[5..];
-    (after_cmp.len() >= 2 && after_cmp[0] == 0x75)
-        || (after_cmp.len() >= 6 && after_cmp[0] == 0x0F && after_cmp[1] == 0x85)
+    (after_cmp.len() >= 2 && after_cmp[0] == 0x75 && after_cmp[1] != 0)
+        || (after_cmp.len() >= 6
+            && after_cmp[0] == 0x0F
+            && after_cmp[1] == 0x85
+            && after_cmp[2..6] != [0, 0, 0, 0])
 }
 
 /// `XRSTOR` is `0F AE /5` with a memory operand (`mod != 0b11`, distinguishing from `LFENCE` `0F AE E8`).
 #[must_use]
 const fn is_xrstor_modrm(modrm: u8) -> bool {
     (modrm & 0xC0) != 0xC0 && ((modrm >> 3) & 0x07) == 5
+}
+
+/// `XRSTORS` is `0F C7 /3` with a memory operand (`mod != 0b11`).
+#[must_use]
+const fn is_xrstors_modrm(modrm: u8) -> bool {
+    (modrm & 0xC0) != 0xC0 && ((modrm >> 3) & 0x07) == 3
 }
 
 /// Scans an x86-64 `.text` section for unauthorized `WRPKRU` and `XRSTOR` gadgets.
@@ -150,7 +160,9 @@ pub fn verify_mpk_binary(
                 }
                 whitelisted_wrpkru += 1;
             }
-            if [tri[0], tri[1]] == XRSTOR_PREFIX && is_xrstor_modrm(tri[2]) {
+            let is_xrstor = ([tri[0], tri[1]] == XRSTOR_PREFIX && is_xrstor_modrm(tri[2]))
+                || ([tri[0], tri[1]] == XRSTORS_PREFIX && is_xrstors_modrm(tri[2]));
+            if is_xrstor {
                 let allowed = config.trusted_ctx_switch.is_some_and(|c| c.contains_span(pos, 3));
                 if !allowed {
                     return Err(MpkViolation::RogueXrstor { offset: pos });
@@ -285,6 +297,20 @@ mod tests {
         assert_eq!(
             verify_mpk_binary(&no_check, &cfg),
             Err(MpkViolation::MissingPkruCheck { index: 0, offset: 20 })
+        );
+
+        let mut jne_zero = build_clean_image();
+        jne_zero[26] = 0x00; // JNE +0 bypass
+        assert_eq!(
+            verify_mpk_binary(&jne_zero, &cfg),
+            Err(MpkViolation::MissingPkruCheck { index: 0, offset: 20 })
+        );
+
+        let mut xrstors = build_clean_image();
+        xrstors[36..39].copy_from_slice(&[0x0F, 0xC7, 0x1F]); // XRSTORS [RDI]
+        assert_eq!(
+            verify_mpk_binary(&xrstors, &cfg),
+            Err(MpkViolation::RogueXrstor { offset: 36 })
         );
     }
 }

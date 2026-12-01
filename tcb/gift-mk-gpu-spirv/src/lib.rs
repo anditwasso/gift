@@ -48,6 +48,7 @@ const MAX_CONSTS: usize = 64;
 const MAX_FUNCS: usize = 64;
 const MAX_CALL_EDGES: usize = 256;
 const MAX_MERGE_DEPTH: usize = 32;
+const MAX_MERGE_TARGETS: usize = 128;
 
 /// Resource limits enforced during SPIR-V audit.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -194,6 +195,7 @@ pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, 
     let (mut funcs, mut func_len) = ([0u32; MAX_FUNCS], 0usize);
     let (mut edges, mut edge_len) = ([(0usize, 0u32); MAX_CALL_EDGES], 0usize);
     let (mut merge_stack, mut merge_depth, mut pending_merge) = ([0u32; MAX_MERGE_DEPTH], 0usize, None::<u32>);
+    let (mut merge_targets, mut mt_len) = ([(0usize, 0u32); MAX_MERGE_TARGETS], 0usize);
     let (mut cur_fn, mut wg_bytes, mut inst_cnt, mut barrier_cnt) = (None::<usize>, 0u64, 0usize, 0usize);
     let wg_ovf = SpirvError::WorkgroupMemoryExceeded { used_bytes: u64::MAX, max_bytes: limits.max_workgroup_bytes };
 
@@ -271,12 +273,12 @@ pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, 
                 check_id(inst[2], bound)?;
                 let idx = func_len;
                 push(&mut funcs, &mut func_len, inst[2])?;
-                (cur_fn, merge_depth, pending_merge) = (Some(idx), 0, None);
+                (cur_fn, merge_depth, pending_merge, mt_len) = (Some(idx), 0, None, 0);
             }
             OP_FUNCTION_END => {
                 require_len(wc == 1, off, op, wc)?;
                 if cur_fn.is_none() { return Err(SpirvError::UnmatchedFunctionEnd { word_offset: off }); }
-                (cur_fn, merge_depth, pending_merge) = (None, 0, None);
+                (cur_fn, merge_depth, pending_merge, mt_len) = (None, 0, None, 0);
             }
             OP_FUNCTION_CALL => {
                 require_len(wc >= 4, off, op, wc)?;
@@ -289,7 +291,17 @@ pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, 
                 require_len(wc == 2, off, op, wc)?;
                 require_fn(cur_fn, off, op)?;
                 check_id(inst[1], bound)?;
-                if merge_depth > 0 && merge_stack[merge_depth - 1] == inst[1] { merge_depth -= 1; }
+                let mut w = 0usize;
+                for r in 0..mt_len {
+                    if merge_targets[r].1 != inst[1] { merge_targets[w] = merge_targets[r]; w += 1; }
+                }
+                mt_len = w;
+                if merge_depth > 0
+                    && merge_stack[merge_depth - 1] == inst[1]
+                    && !merge_targets[..mt_len].iter().any(|&(d, _)| d >= merge_depth - 1)
+                {
+                    merge_depth -= 1;
+                }
             }
             OP_SELECTION_MERGE | OP_LOOP_MERGE => {
                 require_len(wc == if op == OP_SELECTION_MERGE { 3 } else { 4 }, off, op, wc)?;
@@ -297,15 +309,36 @@ pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, 
                 check_id(inst[1], bound)?;
                 pending_merge = Some(inst[1]);
             }
-            OP_BRANCH_CONDITIONAL | OP_SWITCH => {
+            OP_BRANCH_CONDITIONAL => {
+                require_len(wc >= 4, off, op, wc)?;
                 require_fn(cur_fn, off, op)?;
                 let m = pending_merge.take().ok_or(SpirvError::UnstructuredDivergentBranch { word_offset: off })?;
+                for &tgt in &[inst[2], inst[3]] {
+                    check_id(tgt, bound)?;
+                    if tgt != m { push(&mut merge_targets, &mut mt_len, (merge_depth, tgt))?; }
+                }
+                push(&mut merge_stack, &mut merge_depth, m)?;
+            }
+            OP_SWITCH => {
+                require_len(wc >= 3, off, op, wc)?;
+                require_fn(cur_fn, off, op)?;
+                let m = pending_merge.take().ok_or(SpirvError::UnstructuredDivergentBranch { word_offset: off })?;
+                check_id(inst[2], bound)?;
+                if inst[2] != m { push(&mut merge_targets, &mut mt_len, (merge_depth, inst[2]))?; }
+                for idx in (4..wc).step_by(2) {
+                    check_id(inst[idx], bound)?;
+                    if inst[idx] != m { push(&mut merge_targets, &mut mt_len, (merge_depth, inst[idx]))?; }
+                }
                 push(&mut merge_stack, &mut merge_depth, m)?;
             }
             OP_BRANCH => {
                 require_len(wc == 2, off, op, wc)?;
                 require_fn(cur_fn, off, op)?;
-                if let Some(m) = pending_merge.take() { push(&mut merge_stack, &mut merge_depth, m)?; }
+                check_id(inst[1], bound)?;
+                if let Some(m) = pending_merge.take() {
+                    if inst[1] != m { push(&mut merge_targets, &mut mt_len, (merge_depth, inst[1]))?; }
+                    push(&mut merge_stack, &mut merge_depth, m)?;
+                }
             }
             OP_RETURN | OP_RETURN_VALUE | OP_UNREACHABLE => { require_fn(cur_fn, off, op)?; pending_merge = None; }
             OP_CONTROL_BARRIER => {
@@ -387,5 +420,17 @@ mod tests {
             op(OP_BRANCH, 2), 6, op(OP_LABEL, 2), 6, op(OP_RETURN, 1), op(OP_FUNCTION_END, 1),
         ];
         assert_eq!(verify_spirv(non_unif, SpirvLimits::DEFAULT), Err(SpirvError::NonUniformBarrier { word_offset: 21, merge_depth: 1 }));
+
+        // Out-of-order merge OpLabel %6 before branch target %4 must NOT pop merge_depth.
+        #[rustfmt::skip]
+        let ooo_bypass: &[u32] = &[
+            SPIRV_MAGIC, 0x0001_0500, 0, 16, 0,
+            op(OP_FUNCTION, 5), 1, 2, 0, 1, op(OP_LABEL, 2), 3,
+            op(OP_SELECTION_MERGE, 3), 6, 0, op(OP_BRANCH_CONDITIONAL, 4), 1, 4, 5,
+            op(OP_LABEL, 2), 6, op(OP_RETURN, 1),
+            op(OP_LABEL, 2), 4, op(OP_CONTROL_BARRIER, 4), 2, 2, 0x108, op(OP_BRANCH, 2), 6,
+            op(OP_LABEL, 2), 5, op(OP_BRANCH, 2), 6, op(OP_FUNCTION_END, 1),
+        ];
+        assert_eq!(verify_spirv(ooo_bypass, SpirvLimits::DEFAULT), Err(SpirvError::NonUniformBarrier { word_offset: 24, merge_depth: 1 }));
     }
 }

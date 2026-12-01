@@ -1086,9 +1086,13 @@ fn visit_non_phi_operands(arena: &UpqFunctionArena, node: &UpqNode, mut visit: i
             if op == OpCode::CallIndirect { emit(node.a); }
             if enc == OperandEnc::ExtSlice {
                 for &slot in arena.ext_slice(node.b, node.c).into_iter().flatten() { emit(slot); }
-            } else {
+            } else if node.b != 0 || node.c != 0 {
+                // Unused Inline3 Call/TailCall slots may be 0-padded; only emit 0 when
+                // the paired slot is non-zero (e.g., NodeId::NONE sentinel or second arg).
                 emit(node.b);
-                emit(node.c);
+                if node.c != 0 {
+                    emit(node.c);
+                }
             }
         }
 
@@ -1098,10 +1102,13 @@ fn visit_non_phi_operands(arena: &UpqFunctionArena, node: &UpqNode, mut visit: i
                 for &slot in arena.ext_slice(node.a, node.b).into_iter().flatten() { emit(slot); }
             } else if op == OpCode::EnumNew {
                 emit(node.b);
-            } else {
-                emit(node.a);
+            } else if node.b != 0 || node.c != 0 {
+                // Inline3 StructNew/TupleNew/ArrayNew/ClosureNew store arity/type tag in `node.a`,
+                // never a live NodeId operand.
                 emit(node.b);
-                emit(node.c);
+                if node.c != 0 {
+                    emit(node.c);
+                }
             }
         }
     }
@@ -1396,5 +1403,33 @@ mod tests {
             assert_eq!(plan.locations[v2.index()], plan.locations[phi.index()]);
             assert!(verify_irc_coloring(&graph, &plan));
         }
+    }
+
+    #[test]
+    fn operand_extraction_ignores_inline_agg_tag_and_unused_call_zero_slots() {
+        let mut cfg = CfgBuilder::new();
+        let b0 = cfg.new_block();
+        cfg.switch_to_block(b0);
+        // Node 0 is a constant; we will emit an Inline3 0-arg Call(callee=5, 0, 0)
+        // and an Inline3 StructNew(tag=0, v1, 0) where node.a=0 is a tag, NOT NodeId(0).
+        let n0 = emit_const(&mut cfg, 11);
+        let n1 = emit_const(&mut cfg, 22);
+        let call0 = cfg.emit(
+            UpqNode::new(OpCode::Call, meta(MultGrade::Unrestricted, OperandEnc::Inline3), NodeFlags::EMPTY, 5, 0, 0),
+            TY_I64, DebugSpan::DUMMY,
+        );
+        let agg = cfg.emit(
+            UpqNode::new(OpCode::StructNew, meta(MultGrade::Unrestricted, OperandEnc::Inline3), NodeFlags::EMPTY.with(NodeFlags::IS_PURE), 0, n1.raw(), 0),
+            TY_I64, DebugSpan::DUMMY,
+        );
+        let sum = emit_pure(&mut cfg, OpCode::IAdd, call0.raw(), agg.raw(), 0);
+        emit_term(&mut cfg, OpCode::Return, sum.raw(), 0, 0);
+
+        let arena = cfg.finish(99, 1);
+        let graph = build_interference_graph(&arena);
+        // Node 0 (n0) must have 0 uses — neither Call(5, 0, 0) nor StructNew(0, n1, 0) uses it.
+        assert_eq!(graph.use_counts.get(&n0.raw()).copied().unwrap_or(0), 0);
+        // Node 1 (n1) IS used once by StructNew(0, n1, 0).
+        assert_eq!(graph.use_counts.get(&n1.raw()).copied().unwrap_or(0), 1);
     }
 }

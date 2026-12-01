@@ -537,11 +537,53 @@ pub fn run_sccp(arena: &mut UpqFunctionArena) -> SccpStats {
             (arena.block_spans[b_idx].succ_start, arena.block_spans[b_idx].succ_len) = (s, l);
         }
         if untaken != taken && untaken.is_some() && untaken.index() < num_blocks {
+            let dead_pred = b_idx as u32;
             let u = arena.block_spans[untaken.index()];
-            if let Some(old) = arena.ext_slice(u.pred_start, u.pred_len) {
-                let kept: Vec<u32> = old.iter().copied().filter(|&p| p != b_idx as u32).collect();
+            let old_preds: Vec<u32> = arena
+                .ext_slice(u.pred_start, u.pred_len)
+                .map(<[u32]>::to_vec)
+                .unwrap_or_default();
+            if !old_preds.is_empty() {
+                let kept: Vec<u32> = old_preds.iter().copied().filter(|&p| p != dead_pred).collect();
                 let (s, l) = if kept.is_empty() { (0, 0) } else { arena.push_ext_operands(&kept) };
                 (arena.block_spans[untaken.index()].pred_start, arena.block_spans[untaken.index()].pred_len) = (s, l);
+            }
+            for phi_idx in block_range(arena.block_spans[untaken.index()], n) {
+                let phi = arena.nodes[phi_idx];
+                if phi.opcode() != Some(OpCode::Phi) {
+                    continue;
+                }
+                if phi.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
+                    if let Some(slice) = arena.ext_slice(phi.a, phi.b) {
+                        let mut kept_pairs = Vec::with_capacity(slice.len());
+                        for &[pred_raw, val_raw] in slice.as_chunks::<2>().0 {
+                            if pred_raw != dead_pred {
+                                kept_pairs.push(pred_raw);
+                                kept_pairs.push(val_raw);
+                            }
+                        }
+                        let (new_a, new_b) = if kept_pairs.is_empty() {
+                            (0, 0)
+                        } else {
+                            arena.push_ext_operands(&kept_pairs)
+                        };
+                        arena.nodes[phi_idx].a = new_a;
+                        arena.nodes[phi_idx].b = new_b;
+                    }
+                } else if !old_preds.is_empty() {
+                    let inline_vals = [phi.a, phi.b, phi.c];
+                    let mut compacted = [NodeId::NONE.raw(); 3];
+                    let mut out_i = 0usize;
+                    for (&pred_raw, &val_raw) in old_preds.iter().zip(inline_vals.iter()) {
+                        if pred_raw != dead_pred && out_i < 3 {
+                            compacted[out_i] = val_raw;
+                            out_i += 1;
+                        }
+                    }
+                    arena.nodes[phi_idx].a = compacted[0];
+                    arena.nodes[phi_idx].b = compacted[1];
+                    arena.nodes[phi_idx].c = compacted[2];
+                }
             }
         }
     }
@@ -1742,5 +1784,55 @@ mod tests {
         assert_eq!(arena.node(v1).and_then(|n| n.opcode()), Some(OpCode::Nop));
         assert_eq!(arena.node(phi).and_then(|n| n.opcode()), Some(OpCode::Nop));
         assert_eq!(arena.node(ret).map(|n| n.a), Some(x.raw()));
+    }
+
+    #[test]
+    fn sccp_removes_dead_phi_incoming_edge_on_branch_simplification() {
+        let mut b = IrB::new();
+        let (b0, b1, b2, b3, b4) = (b.blk(), b.blk(), b.blk(), b.blk(), b.blk());
+        b.switch(b0);
+        let cond = b.param(0);
+        let x = b.param(1);
+        let y = b.param(2);
+        let z = b.param(3);
+        let _ = b.br(cond, b1, b2);
+
+        // b1 has a constant-true branch: jumps to b4, never to b3 (untaken).
+        b.switch(b1);
+        let ct = b.cb(true);
+        let _ = b.br(ct, b4, b3);
+
+        // b2 jumps to b3 (live) and b4 also jumps to b3 (live), so b3's Phi keeps 2 live edges.
+        b.switch(b2);
+        b.jmp(b3);
+
+        b.switch(b4);
+        b.jmp(b3);
+
+        b.switch(b3);
+        let phi = b.phi(&[(b1, x), (b2, y), (b4, z)]);
+        let _ = b.ret(phi);
+        b.edges(&[(b0, b1), (b0, b2), (b1, b4), (b1, b3), (b2, b3), (b4, b3)]);
+
+        let mut arena = b.finish(14, 1);
+        assert!(arena.validate());
+        let stats = run_sccp(&mut arena);
+        assert!(arena.validate());
+        assert_eq!(stats.branches_simplified, 1);
+
+        // b3's predecessor list must no longer contain b1.
+        let b3_span = arena.block_spans[b3.index()];
+        let preds = arena.ext_slice(b3_span.pred_start, b3_span.pred_len).expect("b3 preds");
+        assert!(!preds.contains(&b1.raw()));
+        assert_eq!(preds.len(), 2);
+
+        let _ = phi;
+        // b3's Phi must no longer contain the dead (b1, x) incoming pair.
+        let phi_node = block_range(b3_span, arena.nodes.len())
+            .map(|i| arena.nodes[i])
+            .find(|node| node.opcode() == Some(OpCode::Phi))
+            .expect("phi node in b3");
+        let pairs = arena.ext_slice(phi_node.a, phi_node.b).expect("phi ext slice");
+        assert_eq!(pairs, &[b2.raw(), y.raw(), b4.raw(), z.raw()]);
     }
 }

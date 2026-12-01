@@ -161,136 +161,160 @@ impl UpqVm {
         if depth >= MAX_CALL_DEPTH {
             return Err(VmError::StepLimitExceeded);
         }
-        if let Some(sig) = module.find_sig_by_id(arena.fn_def_id) {
-            for &eff_idx in &sig.declared_effects {
-                if let Some(eff_name) = module.effect_names.get(eff_idx as usize) {
-                    check_capability(&self.gate, eff_name)?;
+
+        let mut cur_arena = arena;
+        let mut cur_args: Cow<'_, [i64]> = Cow::Borrowed(args);
+
+        'frame: loop {
+            if let Some(sig) = module.find_sig_by_id(cur_arena.fn_def_id) {
+                for &eff_idx in &sig.declared_effects {
+                    if let Some(eff_name) = module.effect_names.get(eff_idx as usize) {
+                        check_capability(&self.gate, eff_name)?;
+                    }
                 }
             }
-        }
-        if arena.nodes.is_empty() {
-            return Ok(0);
-        }
-
-        let mut values = vec![0i64; arena.nodes.len()];
-        let mut slots: BTreeMap<u32, i64> = BTreeMap::new();
-        let (mut cur_block, mut prev_block) = (BlockId(0), BlockId::NONE);
-
-        loop {
-            let (node_start, node_end, preds) = block_span(arena, cur_block)?;
-
-            // Evaluate leading SSA Phi nodes in parallel before committing so
-            // mutually-dependent loop-carried Phis observe previous-iteration values.
-            let mut cursor = node_start;
-            let mut phi_updates = Vec::new();
-            while cursor < node_end && arena.nodes[cursor].opcode() == Some(OpCode::Phi) {
-                state.tick(self.max_steps)?;
-                phi_updates.push((cursor, eval_phi(arena, &values, arena.nodes[cursor], prev_block, preds)?));
-                cursor += 1;
-            }
-            for (idx, val) in phi_updates {
-                values[idx] = val;
+            if cur_arena.nodes.is_empty() {
+                return Ok(0);
             }
 
-            let mut branched = false;
-            for idx in cursor..node_end {
-                state.tick(self.max_steps)?;
-                let node = arena.nodes[idx];
-                let op = node.opcode().ok_or(VmError::UnsupportedOp(node.op))?;
+            let mut values = vec![0i64; cur_arena.nodes.len()];
+            let mut slots: BTreeMap<u32, i64> = BTreeMap::new();
+            let (mut cur_block, mut prev_block) = (BlockId(0), BlockId::NONE);
 
-                match op {
-                    OpCode::Nop | OpCode::ConstUnit | OpCode::ZeroInit | OpCode::Assume
-                    | OpCode::ProofWitness | OpCode::GhostEval | OpCode::CostTick
-                    | OpCode::PotentialShift | OpCode::ZoneBridge => values[idx] = 0,
-                    OpCode::ConstInt => {
-                        values[idx] = match node.meta_decoded().operand_enc() {
-                            OperandEnc::Imm64 => node.imm64().unwrap_or(0) as i64,
-                            _ => i64::from(node.a as i32),
-                        };
-                    }
-                    OpCode::ConstBool => values[idx] = i64::from(node.a != 0),
-                    OpCode::Param => values[idx] = args.get(node.a as usize).copied().unwrap_or(0),
-                    OpCode::Phi => values[idx] = eval_phi(arena, &values, node, prev_block, preds)?,
-                    OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IDivU
-                    | OpCode::IRemS | OpCode::IRemU | OpCode::BitAnd | OpCode::BitOr
-                    | OpCode::BitXor | OpCode::Shl | OpCode::ShrS | OpCode::ShrU => {
-                        let (lhs, rhs) = (read_val(&values, node.a)?, read_val(&values, node.b)?);
-                        values[idx] = eval_binop(op, lhs, rhs)?;
-                    }
-                    OpCode::INeg => {
-                        values[idx] = read_val(&values, node.a)?.checked_neg().ok_or(VmError::IntOverflow)?;
-                    }
-                    OpCode::BitNot => values[idx] = !read_val(&values, node.a)?,
-                    OpCode::ICmp => {
-                        let (lhs, rhs) = (read_val(&values, node.a)?, read_val(&values, node.b)?);
-                        let pred = CmpPred::from_u32(node.c).ok_or(VmError::UnsupportedOp(node.op))?;
-                        values[idx] = i64::from(eval_icmp(pred, lhs, rhs));
-                    }
-                    OpCode::Select | OpCode::CtSelect => {
-                        let (c, t, f) = (read_val(&values, node.a)?, read_val(&values, node.b)?, read_val(&values, node.c)?);
-                        values[idx] = if c != 0 { t } else { f };
-                    }
-                    OpCode::StackSlot => {
-                        let slot_id = u32::try_from(idx).unwrap_or(0);
-                        slots.entry(slot_id).or_insert(0);
-                        values[idx] = i64::from(slot_id);
-                    }
-                    OpCode::Load => {
-                        let slot_id = read_val(&values, node.a)? as u32;
-                        values[idx] = slots.get(&slot_id).copied().unwrap_or(0);
-                    }
-                    OpCode::Store => {
-                        let slot_id = read_val(&values, node.a)? as u32;
-                        slots.insert(slot_id, read_val(&values, node.b)?);
-                        values[idx] = 0;
-                    }
-                    OpCode::TupleNew | OpCode::StructNew => {
-                        let fields = decode_operands(arena, &values, node, node.a, node.b, &[node.a, node.b, node.c])?;
-                        let h = i64::try_from(state.aggregates.len()).map_err(|_| VmError::Trap(u16::MAX))?;
-                        state.aggregates.push(fields);
-                        values[idx] = h;
-                    }
-                    OpCode::TupleProj | OpCode::StructProj => {
-                        let h = usize::try_from(read_val(&values, node.a)?).map_err(|_| VmError::Trap(u16::MAX))?;
-                        let fields = state.aggregates.get(h).ok_or(VmError::Trap(u16::MAX))?;
-                        values[idx] = fields.get(node.b as usize).copied().unwrap_or(0);
-                    }
-                    OpCode::Assert => {
-                        if read_val(&values, node.a)? == 0 {
-                            let code = if node.b == 0 || node.b == NodeId::NONE.raw() { 1 } else { (node.b & 0xFFFF) as u16 };
-                            return Err(VmError::Trap(code));
-                        }
-                        values[idx] = 0;
-                    }
-                    OpCode::Trap => return Err(VmError::Trap((node.a & 0xFFFF) as u16)),
-                    OpCode::Unreachable => return Err(VmError::Trap(u16::MAX)),
-                    OpCode::Jump => {
-                        (prev_block, cur_block, branched) = (cur_block, BlockId(node.a), true);
-                        break;
-                    }
-                    OpCode::Branch => {
-                        let target = BlockId(if read_val(&values, node.a)? != 0 { node.b } else { node.c });
-                        (prev_block, cur_block, branched) = (cur_block, target, true);
-                        break;
-                    }
-                    OpCode::Call | OpCode::TailCall => {
-                        let call_args = decode_operands(arena, &values, node, node.b, node.c, &[node.b, node.c])?;
-                        let ret = self.dispatch_call(module, u64::from(node.a), &call_args, depth, state)?;
-                        values[idx] = ret;
-                        if op == OpCode::TailCall {
-                            return Ok(ret);
-                        }
-                    }
-                    OpCode::Return => {
-                        return if node.a == NodeId::NONE.raw() { Ok(0) } else { read_val(&values, node.a) };
-                    }
-                    _ => return Err(VmError::UnsupportedOp(node.op)),
+            loop {
+                let (node_start, node_end, preds) = block_span(cur_arena, cur_block)?;
+
+                // Evaluate leading SSA Phi nodes in parallel before committing so
+                // mutually-dependent loop-carried Phis observe previous-iteration values.
+                let mut cursor = node_start;
+                let mut phi_updates = Vec::new();
+                while cursor < node_end && cur_arena.nodes[cursor].opcode() == Some(OpCode::Phi) {
+                    state.tick(self.max_steps)?;
+                    phi_updates.push((
+                        cursor,
+                        eval_phi(cur_arena, &values, cur_arena.nodes[cursor], prev_block, preds)?,
+                    ));
+                    cursor += 1;
                 }
-            }
+                for (idx, val) in phi_updates {
+                    values[idx] = val;
+                }
 
-            if !branched {
-                // Fallthrough without explicit terminator returns the last computed value.
-                return Ok(node_end.checked_sub(1).and_then(|i| values.get(i).copied()).unwrap_or(0));
+                let mut branched = false;
+                for idx in cursor..node_end {
+                    state.tick(self.max_steps)?;
+                    let node = cur_arena.nodes[idx];
+                    let op = node.opcode().ok_or(VmError::UnsupportedOp(node.op))?;
+
+                    match op {
+                        OpCode::Nop | OpCode::ConstUnit | OpCode::ZeroInit | OpCode::Assume
+                        | OpCode::ProofWitness | OpCode::GhostEval | OpCode::CostTick
+                        | OpCode::PotentialShift | OpCode::ZoneBridge => values[idx] = 0,
+                        OpCode::ConstInt => {
+                            values[idx] = match node.meta_decoded().operand_enc() {
+                                OperandEnc::Imm64 => node.imm64().unwrap_or(0) as i64,
+                                _ => i64::from(node.a as i32),
+                            };
+                        }
+                        OpCode::ConstBool => values[idx] = i64::from(node.a != 0),
+                        OpCode::Param => values[idx] = cur_args.get(node.a as usize).copied().unwrap_or(0),
+                        OpCode::Phi => values[idx] = eval_phi(cur_arena, &values, node, prev_block, preds)?,
+                        OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IDivU
+                        | OpCode::IRemS | OpCode::IRemU | OpCode::BitAnd | OpCode::BitOr
+                        | OpCode::BitXor | OpCode::Shl | OpCode::ShrS | OpCode::ShrU => {
+                            let (lhs, rhs) = (read_val(&values, node.a)?, read_val(&values, node.b)?);
+                            values[idx] = eval_binop(op, lhs, rhs)?;
+                        }
+                        OpCode::INeg => {
+                            values[idx] = read_val(&values, node.a)?.checked_neg().ok_or(VmError::IntOverflow)?;
+                        }
+                        OpCode::BitNot => values[idx] = !read_val(&values, node.a)?,
+                        OpCode::ICmp => {
+                            let (lhs, rhs) = (read_val(&values, node.a)?, read_val(&values, node.b)?);
+                            let pred = CmpPred::from_u32(node.c).ok_or(VmError::UnsupportedOp(node.op))?;
+                            values[idx] = i64::from(eval_icmp(pred, lhs, rhs));
+                        }
+                        OpCode::Select | OpCode::CtSelect => {
+                            let (c, t, f) = (read_val(&values, node.a)?, read_val(&values, node.b)?, read_val(&values, node.c)?);
+                            let mask = 0i64.wrapping_sub(i64::from(c != 0));
+                            values[idx] = (t & mask) | (f & !mask);
+                        }
+                        OpCode::StackSlot => {
+                            let slot_id = u32::try_from(idx).unwrap_or(0);
+                            slots.entry(slot_id).or_insert(0);
+                            values[idx] = i64::from(slot_id);
+                        }
+                        OpCode::Load => {
+                            let slot_id = u32::try_from(read_val(&values, node.a)?).map_err(|_| VmError::Trap(u16::MAX))?;
+                            values[idx] = slots.get(&slot_id).copied().ok_or(VmError::Trap(u16::MAX))?;
+                        }
+                        OpCode::Store => {
+                            let slot_id = u32::try_from(read_val(&values, node.a)?).map_err(|_| VmError::Trap(u16::MAX))?;
+                            slots.insert(slot_id, read_val(&values, node.b)?);
+                            values[idx] = 0;
+                        }
+                        OpCode::TupleNew | OpCode::StructNew => {
+                            let fields = decode_operands(cur_arena, &values, node, node.a, node.b, &[node.a, node.b, node.c])?;
+                            let h = i64::try_from(state.aggregates.len()).map_err(|_| VmError::Trap(u16::MAX))?;
+                            state.aggregates.push(fields);
+                            values[idx] = h;
+                        }
+                        OpCode::TupleProj | OpCode::StructProj => {
+                            let h = usize::try_from(read_val(&values, node.a)?).map_err(|_| VmError::Trap(u16::MAX))?;
+                            let fields = state.aggregates.get(h).ok_or(VmError::Trap(u16::MAX))?;
+                            values[idx] = fields.get(node.b as usize).copied().ok_or(VmError::Trap(u16::MAX))?;
+                        }
+                        OpCode::Assert => {
+                            if read_val(&values, node.a)? == 0 {
+                                let code = if node.b == 0 || node.b == NodeId::NONE.raw() { 1 } else { (node.b & 0xFFFF) as u16 };
+                                return Err(VmError::Trap(code));
+                            }
+                            values[idx] = 0;
+                        }
+                        OpCode::Trap => return Err(VmError::Trap((node.a & 0xFFFF) as u16)),
+                        OpCode::Unreachable => return Err(VmError::Trap(u16::MAX)),
+                        OpCode::Jump => {
+                            (prev_block, cur_block, branched) = (cur_block, BlockId(node.a), true);
+                            break;
+                        }
+                        OpCode::Branch => {
+                            let target = BlockId(if read_val(&values, node.a)? != 0 { node.b } else { node.c });
+                            (prev_block, cur_block, branched) = (cur_block, target, true);
+                            break;
+                        }
+                        OpCode::Call => {
+                            let call_args = decode_operands(cur_arena, &values, node, node.b, node.c, &[node.b, node.c])?;
+                            values[idx] = self.dispatch_call(module, u64::from(node.a), &call_args, depth, state)?;
+                        }
+                        OpCode::TailCall => {
+                            let call_args = decode_operands(cur_arena, &values, node, node.b, node.c, &[node.b, node.c])?;
+                            let callee_id = u64::from(node.a);
+                            if let Some(sig) = module.find_sig_by_id(callee_id) {
+                                if let Some(intrinsic) = BuiltinIntrinsic::from_name(&sig.name) {
+                                    return exec_builtin(intrinsic, &call_args, state);
+                                }
+                                if sig.name.starts_with("std.") {
+                                    check_capability(&self.gate, &sig.name)?;
+                                    if module.find_fn_by_id(callee_id).is_none() {
+                                        return Ok(0);
+                                    }
+                                }
+                            }
+                            cur_arena = module.find_fn_by_id(callee_id).ok_or(VmError::EntryNotFound)?;
+                            cur_args = Cow::Owned(call_args);
+                            continue 'frame;
+                        }
+                        OpCode::Return => {
+                            return if node.a == NodeId::NONE.raw() { Ok(0) } else { read_val(&values, node.a) };
+                        }
+                        _ => return Err(VmError::UnsupportedOp(node.op)),
+                    }
+                }
+
+                if !branched {
+                    // Fallthrough without explicit terminator returns the last computed value.
+                    return Ok(node_end.checked_sub(1).and_then(|i| values.get(i).copied()).unwrap_or(0));
+                }
             }
         }
     }
@@ -463,16 +487,24 @@ fn check_capability(gate: &CapabilityGate, name: &str) -> Result<(), VmError> {
         (&["ffi", "Ffi", "mmio", "Mmio"], "std.mmio"),
         (&["process", "Process", "subproc", "Subproc"], "std.process"),
     ];
-    let target: Option<Cow<'_, str>> = if let Some(rest) = name.strip_prefix("std.") {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("pure") {
+        return Ok(());
+    }
+    let target: Option<Cow<'_, str>> = if let Some(rest) = trimmed.strip_prefix("std.") {
         Some(format!("std.{}", rest.split('.').next().unwrap_or(rest)).into())
-    } else if lookup_std_module(name).is_some() {
-        Some(name.into())
+    } else if lookup_std_module(trimmed).is_some() {
+        Some(trimmed.into())
     } else {
-        ALIASES.iter().find_map(|&(names, std_mod)| names.contains(&name).then_some(std_mod.into()))
+        ALIASES.iter().find_map(|&(names, std_mod)| names.contains(&trimmed).then_some(std_mod.into()))
     };
-    target.map_or(Ok(()), |std_mod| {
-        gate.check_module_access(&std_mod).map(|_| ()).map_err(VmError::CapabilityDenied)
-    })
+    match target {
+        Some(std_mod) => {
+            gate.check_module_access(&std_mod).map(|_| ()).map_err(VmError::CapabilityDenied)
+        }
+        None if gate.is_allow_all() => Ok(()),
+        None => Err(VmError::CapabilityDenied(format!("unrecognized effect `{trimmed}`"))),
+    }
 }
 
 #[cfg(test)]
@@ -796,5 +828,118 @@ mod tests {
         let res = UpqVm::new().run_module(&module).expect("struct/tuple run failed");
         assert_eq!(res.exit_value, 400);
         assert_eq!(res.stdout, "850\n400\n");
+    }
+
+    #[test]
+    fn capability_gate_fails_closed_on_unrecognized_effects_and_allows_pure() {
+        let vm_deny = UpqVm::new();
+        let vm_allow = UpqVm::new().with_gate(CapabilityGate::allow_all());
+
+        // Unrecognized non-empty effect fails closed under deny_all, allowed under allow_all.
+        let mut m_unknown = one_bb_mod("unknown_eff", |t, _| {
+            let v = t.c(7);
+            t.ret(v.raw());
+        });
+        m_unknown.effect_names.push(String::from("CustomVaultEffect"));
+        m_unknown.fn_sigs[0].declared_effects.push(0);
+        assert!(matches!(vm_deny.run_module(&m_unknown), Err(VmError::CapabilityDenied(_))));
+        assert_eq!(vm_allow.run_module(&m_unknown).unwrap().exit_value, 7);
+
+        // Pure and empty effect names are always allowed.
+        for eff in ["", "pure", "Pure"] {
+            let mut m_pure = one_bb_mod("pure_eff", |t, _| {
+                let v = t.c(11);
+                t.ret(v.raw());
+            });
+            m_pure.effect_names.push(String::from(eff));
+            m_pure.fn_sigs[0].declared_effects.push(0);
+            assert_eq!(vm_deny.run_module(&m_pure).unwrap().exit_value, 11);
+        }
+    }
+
+    #[test]
+    fn tail_call_tco_runs_deep_recursion_in_constant_stack() {
+        const FN_MAIN: u64 = 1;
+        const FN_SUM_TAIL: u64 = 2;
+
+        // sum_tail(n, acc): if n <= 0 { acc } else { tailcall sum_tail(n - 1, acc + n) }
+        let mut f = Tb::new();
+        let (entry, base, rec) = (f.0.new_block(), f.0.new_block(), f.0.new_block());
+        f.0.switch_to_block(entry);
+        let n = f.i64(OpCode::Param, 0, 0, 0);
+        let acc = f.i64(OpCode::Param, 1, 0, 0);
+        let zero = f.c(0);
+        let one = f.c(1);
+        let cmp = f.bool(OpCode::ICmp, n.raw(), zero.raw(), CmpPred::LeS.as_u32());
+        f.unit(OpCode::Branch, cmp.raw(), base.raw(), rec.raw());
+        f.0.switch_to_block(base);
+        f.ret(acc.raw());
+        f.0.switch_to_block(rec);
+        let n_next = f.i64(OpCode::ISub, n.raw(), one.raw(), 0);
+        let acc_next = f.i64(OpCode::IAdd, acc.raw(), n.raw(), 0);
+        let (off, len) = f.0.push_ext_operands(&[n_next.raw(), acc_next.raw()]);
+        f.0.emit(ext_node(OpCode::TailCall, FN_SUM_TAIL as u32, off, len), TY_I64, DebugSpan::DUMMY);
+
+        // main(): sum_tail(2000, 0) -> 2000 * 2001 / 2 = 2_001_000 (depth > MAX_CALL_DEPTH = 1024)
+        let (mut m, _) = Tb::entry();
+        let c2000 = m.c(2000);
+        let c0 = m.c(0);
+        let r = m.call_ext(FN_SUM_TAIL, &[c2000.raw(), c0.raw()], false);
+        m.ret(r.raw());
+
+        let mut module = UpqModule::new("tco_deep");
+        module.fn_sigs.extend([sig(FN_MAIN, "main", 0), sig(FN_SUM_TAIL, "sum_tail", 2)]);
+        module.functions.extend([m.0.finish(FN_MAIN, 1), f.0.finish(FN_SUM_TAIL, 1)]);
+        module.entry_fn_id = Some(FN_MAIN);
+
+        let res = UpqVm::new().run_module(&module).expect("deep tail call failed");
+        assert_eq!(res.exit_value, 2_001_000);
+    }
+
+    #[test]
+    fn ct_select_and_oob_projection_and_invalid_load_trap() {
+        let vm = UpqVm::new();
+
+        // Branchless CtSelect for true/false and extreme values.
+        for (cond, t_v, f_v, expected) in [
+            (1, i64::MIN, i64::MAX, i64::MIN),
+            (0, i64::MIN, i64::MAX, i64::MAX),
+            (-42, 123, 456, 123),
+        ] {
+            let m = one_bb_mod("ct_select", |t, _| {
+                let c = t.c(cond);
+                let tv = t.c(t_v);
+                let fv = t.c(f_v);
+                let out = t.i64(OpCode::CtSelect, c.raw(), tv.raw(), fv.raw());
+                t.ret(out.raw());
+            });
+            assert_eq!(vm.run_module(&m).unwrap().exit_value, expected);
+        }
+
+        // OOB StructProj traps instead of silently returning 0.
+        let m_oob_struct = one_bb_mod("oob_struct", |t, _| {
+            let v1 = t.c(10);
+            let s = t.agg(OpCode::StructNew, &[v1.raw()]);
+            let bad = t.i64(OpCode::StructProj, s.raw(), 1, 0);
+            t.ret(bad.raw());
+        });
+        assert_eq!(vm.run_module(&m_oob_struct), Err(VmError::Trap(u16::MAX)));
+
+        // OOB TupleProj traps instead of silently returning 0.
+        let m_oob_tuple = one_bb_mod("oob_tuple", |t, _| {
+            let v1 = t.c(10);
+            let tup = t.agg(OpCode::TupleNew, &[v1.raw()]);
+            let bad = t.i64(OpCode::TupleProj, tup.raw(), 5, 0);
+            t.ret(bad.raw());
+        });
+        assert_eq!(vm.run_module(&m_oob_tuple), Err(VmError::Trap(u16::MAX)));
+
+        // Invalid Load on unallocated stack slot traps instead of returning 0.
+        let m_bad_load = one_bb_mod("bad_load", |t, _| {
+            let bogus_slot = t.c(999);
+            let val = t.i64(OpCode::Load, bogus_slot.raw(), 0, 0);
+            t.ret(val.raw());
+        });
+        assert_eq!(vm.run_module(&m_bad_load), Err(VmError::Trap(u16::MAX)));
     }
 }

@@ -2,16 +2,118 @@
 /// Zone: ZoneC | Capability: AllowFs
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type FsHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Open file descriptor: mode_flags bit 1=Read, 2=Write, 4=Append, 8=Create.
+type FileDesc {
+  #1 fd: I64
+  #2 mode_flags: I64
+  #3 size_bytes: I64
+  #4 cursor: I64
 }
 
+/// Filesystem metadata: kind 1=Regular, 2=Dir, 3=Symlink.
+type FileStat {
+  #1 size_bytes: I64
+  #2 kind: I64
+  #3 perm_mode: I64
+  #4 mtime_ns: I64
+}
+
+/// Capability-enforced open policy bounding write/create rights and maximum file size.
+type OpenPolicy {
+  #1 allow_write: I64
+  #2 allow_create: I64
+  #3 max_file_bytes: I64
+}
+
+/// Capability-gated filesystem port.
 port FsPort {
-  fn version() -> I64
-  fn check_ready(h: FsHandle) -> Bool
+  fn open_file(path_id: I64, mode_flags: I64) -> FileDesc
+  fn stat_file(path_id: I64) -> FileStat
+  fn read_at(desc: FileDesc, offset: I64, len: I64) -> I64
+  fn write_at(desc: FileDesc, offset: I64, len: I64) -> I64
+  fn sync_file(desc: FileDesc) -> I64
+  fn close_file(desc: FileDesc) -> I64
 }
 
-fn default_handle() -> FsHandle {
-  FsHandle { id: 1, epoch: 1 }
+/// Returns true iff the file descriptor carries a valid handle, mode, size, and cursor.
+fn is_valid_fd(desc: FileDesc) -> Bool {
+  when desc.fd < 0 {
+    false
+  } else when desc.mode_flags <= 0 {
+    false
+  } else when desc.size_bytes < 0 {
+    false
+  } else when desc.cursor < 0 {
+    false
+  } else {
+    desc.cursor <= desc.size_bytes
+  }
+}
+
+/// Returns true iff the file descriptor was opened with read permission (bit 1).
+fn is_readable(desc: FileDesc) -> Bool {
+  (desc.mode_flags & 1) == 1
+}
+
+/// Returns true iff the file descriptor was opened with write permission (bit 2).
+fn is_writable(desc: FileDesc) -> Bool {
+  (desc.mode_flags & 2) == 2
+}
+
+/// Returns true iff [offset, offset + len) is a readable range within the open file.
+fn can_read_range(desc: FileDesc, offset: I64, len: I64) -> Bool {
+  when is_valid_fd(desc) {
+    when is_readable(desc) {
+      when offset < 0 {
+        false
+      } else when len < 0 {
+        false
+      } else {
+        offset + len <= desc.size_bytes
+      }
+    } else {
+      false
+    }
+  } else {
+    false
+  }
+}
+
+/// Returns the number of unread bytes remaining from cursor to end-of-file.
+fn remaining_file_bytes(desc: FileDesc) -> I64 {
+  always non_neg_cursor: desc.cursor >= 0
+  always cursor_within_size: desc.cursor <= desc.size_bytes
+  bind rem = desc.size_bytes - desc.cursor
+  keep non_neg_rem: rem >= 0
+  rem
+}
+
+/// Moves the file descriptor cursor to `target` within [0, size_bytes].
+fn seek_cursor(desc: FileDesc, target: I64) -> FileDesc {
+  always valid_fd_num: desc.fd >= 0
+  always non_neg_target: target >= 0
+  always bounded_target: target <= desc.size_bytes
+  never target_past_eof: target > desc.size_bytes
+  bind next = FileDesc {
+    fd: desc.fd,
+    mode_flags: desc.mode_flags,
+    size_bytes: desc.size_bytes,
+    cursor: target
+  }
+  keep cursor_in_bounds: next.cursor <= next.size_bytes
+  keep cursor_non_neg: next.cursor >= 0
+  next
+}
+
+/// Returns true iff the file stat describes a regular file within the open policy size cap.
+fn is_within_size_limit(stat: FileStat, policy: OpenPolicy) -> Bool {
+  when stat.kind != 1 {
+    false
+  } else when stat.size_bytes < 0 {
+    false
+  } else when policy.max_file_bytes < 0 {
+    false
+  } else {
+    stat.size_bytes <= policy.max_file_bytes
+  }
 }

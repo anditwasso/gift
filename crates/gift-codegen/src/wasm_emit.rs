@@ -1,10 +1,15 @@
-//! Real, zero-dependency, deterministic WebAssembly 1.0 (`.wasm`) binary compiler
-//! from [`gift_ir::module::UpqModule`].
+//! Real, deterministic WebAssembly 1.0 (`.wasm`) binary compiler from
+//! [`gift_ir::module::UpqModule`].
 //!
-//! Emits standard WebAssembly 1.0 binary modules (`\0asm` v1) with Section 1 (Type),
-//! Section 3 (Function), Section 7 (Export), and Section 10 (Code), enforcing the
-//! `< 16 KiB` client budget ([`WASM_CLIENT_BUDGET_BYTES`]) and structural validation
-//! ([`validate_wasm_binary`]).
+//! Under the default `wasm-wheels` feature, every production Wasm32 binary is
+//! emitted via the Bytecode Alliance `wasm-encoder` crate (`Module`,
+//! `TypeSection`, `FunctionSection`, `MemorySection`, `GlobalSection`,
+//! `ExportSection`, `CodeSection`, `Function`, `Instruction`) and validated by
+//! `wasmparser::validate`. A zero-dependency hand-rolled fallback encoder is
+//! retained under `#[cfg(not(feature = "wasm-wheels"))]`.
+//!
+//! Enforces the `< 16 KiB` client budget ([`WASM_CLIENT_BUDGET_BYTES`]) and
+//! structural validation ([`validate_wasm_binary`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -18,70 +23,151 @@ pub const WASM_CLIENT_BUDGET_BYTES: usize = 16_384;
 pub const WASM_MAGIC: [u8; 4] = *b"\0asm";
 /// WebAssembly 1.0 binary format version (`1`).
 pub const WASM_VERSION: u32 = 1;
+/// Initial linear-memory bump-pointer offset for aggregate allocations (`$heap_ptr`).
+const HEAP_PTR_INIT: i32 = 16;
 
 // Section IDs & value/signature tags
 const SEC_CUSTOM: u8 = 0;
 const SEC_TYPE: u8 = 1;
 const SEC_FUNCTION: u8 = 3;
+#[cfg(not(feature = "wasm-wheels"))]
+const SEC_MEMORY: u8 = 5;
+#[cfg(not(feature = "wasm-wheels"))]
+const SEC_GLOBAL: u8 = 6;
 const SEC_EXPORT: u8 = 7;
 const SEC_CODE: u8 = 10;
 const FUNC_TYPE_TAG: u8 = 0x60;
+#[cfg(not(feature = "wasm-wheels"))]
 const BLOCKTYPE_VOID: u8 = 0x40;
 const VALTYPE_I32: u8 = 0x7F;
 const VALTYPE_I64: u8 = 0x7E;
 const VALTYPE_F32: u8 = 0x7D;
 const VALTYPE_F64: u8 = 0x7C;
+#[cfg(not(feature = "wasm-wheels"))]
 const EXPORT_KIND_FUNC: u8 = 0x00;
 
-// Wasm 1.0 opcodes referenced directly in lowering or tests
+// Wasm 1.0 opcodes referenced directly in lowering, fallback encoding, or tests
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_UNREACHABLE: u8 = 0x00;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_BLOCK: u8 = 0x02;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_LOOP: u8 = 0x03;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_IF: u8 = 0x04;
+#[cfg(not(feature = "wasm-wheels"))]
 const OP_ELSE: u8 = 0x05;
 const OP_END: u8 = 0x0B;
+#[cfg(not(feature = "wasm-wheels"))]
 const OP_BR: u8 = 0x0C;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_BR_IF: u8 = 0x0D;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_BR_TABLE: u8 = 0x0E;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_RETURN: u8 = 0x0F;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_CALL: u8 = 0x10;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_DROP: u8 = 0x1A;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_SELECT: u8 = 0x1B;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_LOCAL_GET: u8 = 0x20;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_LOCAL_SET: u8 = 0x21;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_LOCAL_TEE: u8 = 0x22;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
+const OP_GLOBAL_GET: u8 = 0x23;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
+const OP_GLOBAL_SET: u8 = 0x24;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
+const OP_I64_LOAD: u8 = 0x29;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
+const OP_I64_STORE: u8 = 0x37;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_I32_CONST: u8 = 0x41;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_I64_CONST: u8 = 0x42;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
+const OP_I32_EQZ: u8 = 0x45;
+#[cfg(not(feature = "wasm-wheels"))]
 const OP_I64_EQ: u8 = 0x51;
+#[cfg(not(feature = "wasm-wheels"))]
 const OP_I64_NE: u8 = 0x52;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_I64_GE_S: u8 = 0x59;
+#[cfg(not(feature = "wasm-wheels"))]
+const OP_I32_ADD: u8 = 0x6A;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_I64_ADD: u8 = 0x7C;
+#[cfg(not(feature = "wasm-wheels"))]
 const OP_I64_SUB: u8 = 0x7D;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_I64_DIV_S: u8 = 0x7F;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_I64_REM_S: u8 = 0x81;
+#[cfg(not(feature = "wasm-wheels"))]
 const OP_I64_XOR: u8 = 0x85;
+#[cfg(not(feature = "wasm-wheels"))]
+const OP_I32_WRAP_I64: u8 = 0xA7;
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 const OP_I64_EXTEND_I32_U: u8 = 0xAD;
 
-/// Table-driven UPQ binary opcode -> Wasm `i64` binary opcode mapping.
-const BINOP_TABLE: &[(OpCode, u8)] = &[
-    (OpCode::IAdd, OP_I64_ADD), (OpCode::ISub, OP_I64_SUB), (OpCode::IMul, 0x7E),
-    (OpCode::IDivS, OP_I64_DIV_S), (OpCode::IDivU, 0x80), (OpCode::IRemS, OP_I64_REM_S),
-    (OpCode::IRemU, 0x82), (OpCode::BitAnd, 0x83), (OpCode::BitOr, 0x84),
-    (OpCode::BitXor, OP_I64_XOR), (OpCode::Shl, 0x86), (OpCode::ShrS, 0x87),
-    (OpCode::ShrU, 0x88),
-];
-
-fn binop_wasm(op: OpCode) -> Option<u8> {
-    BINOP_TABLE.iter().find(|&&(k, _)| k == op).map(|&(_, v)| v)
+/// Returns `true` if `op` maps directly to a binary `i64` Wasm instruction.
+const fn is_i64_binop(op: OpCode) -> bool {
+    matches!(
+        op,
+        OpCode::IAdd
+            | OpCode::ISub
+            | OpCode::IMul
+            | OpCode::IDivS
+            | OpCode::IDivU
+            | OpCode::IRemS
+            | OpCode::IRemU
+            | OpCode::BitAnd
+            | OpCode::BitOr
+            | OpCode::BitXor
+            | OpCode::Shl
+            | OpCode::ShrS
+            | OpCode::ShrU
+    )
 }
 
-const fn cmp_wasm(pred: CmpPred) -> u8 {
+#[cfg(not(feature = "wasm-wheels"))]
+const fn binop_wasm_byte(op: OpCode) -> u8 {
+    match op {
+        OpCode::IAdd => OP_I64_ADD,
+        OpCode::ISub => OP_I64_SUB,
+        OpCode::IMul => 0x7E,
+        OpCode::IDivS => OP_I64_DIV_S,
+        OpCode::IDivU => 0x80,
+        OpCode::IRemS => OP_I64_REM_S,
+        OpCode::IRemU => 0x82,
+        OpCode::BitAnd => 0x83,
+        OpCode::BitOr => 0x84,
+        OpCode::BitXor => OP_I64_XOR,
+        OpCode::Shl => 0x86,
+        OpCode::ShrS => 0x87,
+        OpCode::ShrU => 0x88,
+        _ => OP_UNREACHABLE,
+    }
+}
+
+#[cfg(not(feature = "wasm-wheels"))]
+const fn cmp_wasm_byte(pred: CmpPred) -> u8 {
     match pred {
-        CmpPred::Eq => OP_I64_EQ, CmpPred::Ne => OP_I64_NE,
-        CmpPred::LtS => 0x53, CmpPred::LtU => 0x54,
-        CmpPred::GtS => 0x55, CmpPred::GtU => 0x56,
-        CmpPred::LeS => 0x57, CmpPred::LeU => 0x58,
-        CmpPred::GeS => OP_I64_GE_S, CmpPred::GeU => 0x5A,
+        CmpPred::Eq => OP_I64_EQ,
+        CmpPred::Ne => OP_I64_NE,
+        CmpPred::LtS => 0x53,
+        CmpPred::LtU => 0x54,
+        CmpPred::GtS => 0x55,
+        CmpPred::GtU => 0x56,
+        CmpPred::LeS => 0x57,
+        CmpPred::LeU => 0x58,
+        CmpPred::GeS => OP_I64_GE_S,
+        CmpPred::GeU => 0x5A,
     }
 }
 
@@ -221,16 +307,19 @@ pub fn encode_sleb128_i64(mut val: i64, out: &mut Vec<u8>) {
     }
 }
 
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 fn encode_len_prefixed(payload: &[u8], out: &mut Vec<u8>) {
     encode_uleb128(u32::try_from(payload.len()).expect("Wasm payload exceeds u32"), out);
     out.extend_from_slice(payload);
 }
 
+#[cfg(any(test, not(feature = "wasm-wheels")))]
 fn push_section(id: u8, payload: &[u8], out: &mut Vec<u8>) {
     out.push(id);
     encode_len_prefixed(payload, out);
 }
 
+#[cfg(not(feature = "wasm-wheels"))]
 fn emit_vec_section<E>(
     id: u8,
     count: usize,
@@ -244,6 +333,48 @@ fn emit_vec_section<E>(
     Ok(())
 }
 
+/// Backend-independent lowered Wasm 1.0 instruction stream, peephole-optimized
+/// and emitted via Bytecode Alliance `wasm-encoder` (production) or the
+/// zero-dependency fallback encoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WasmOp {
+    Unreachable,
+    BlockVoid,
+    LoopVoid,
+    IfVoid,
+    Else,
+    End,
+    Br(u32),
+    BrIf(u32),
+    BrTable(Vec<u32>, u32),
+    Return,
+    Call(u32),
+    Drop,
+    Select,
+    LocalGet(u32),
+    LocalSet(u32),
+    LocalTee(u32),
+    GlobalGet(u32),
+    GlobalSet(u32),
+    I64Load { offset: u64, align: u32 },
+    I64Store { offset: u64, align: u32 },
+    I32Const(i32),
+    I64Const(i64),
+    I32Eqz,
+    I32Add,
+    I32WrapI64,
+    I64ExtendI32U,
+    I64Cmp(CmpPred),
+    I64Binop(OpCode),
+}
+
+#[derive(Debug, Clone)]
+struct LoweredBody {
+    i64_locals: u32,
+    i32_locals: u32,
+    ops: Vec<WasmOp>,
+}
+
 #[derive(Debug, Clone)]
 struct CompiledFnMeta {
     func_idx: u32,
@@ -252,8 +383,22 @@ struct CompiledFnMeta {
     export_name: Option<String>,
 }
 
+fn module_uses_linear_memory(module: &UpqModule) -> bool {
+    module.functions.iter().any(|arena| {
+        arena.nodes.iter().any(|n| {
+            matches!(
+                n.opcode(),
+                Some(OpCode::StructNew | OpCode::StructProj | OpCode::TupleNew | OpCode::TupleProj)
+            )
+        })
+    })
+}
+
 /// Compiles an [`UpqModule`] into a deterministic, self-validated WebAssembly 1.0
 /// (`.wasm`) binary enforcing the `< 16 KiB` client budget ([`WASM_CLIENT_BUDGET_BYTES`]).
+///
+/// Under the default `wasm-wheels` feature, binary encoding is performed directly
+/// by Bytecode Alliance `wasm-encoder` and validated by `wasmparser::validate`.
 pub fn compile_module_wasm32(module: &UpqModule) -> Result<Vec<u8>, WasmEmitError> {
     if module.functions.is_empty() {
         return Err(WasmEmitError::EmptyModule);
@@ -295,12 +440,179 @@ pub fn compile_module_wasm32(module: &UpqModule) -> Result<Vec<u8>, WasmEmitErro
         fn_metas.push(meta);
     }
 
+    let needs_memory = module_uses_linear_memory(module);
+    let mut bodies = Vec::with_capacity(module.functions.len());
+    for (arena, meta) in module.functions.iter().zip(&fn_metas) {
+        bodies.push(lower_function_body(module, arena, meta.param_count, &fn_meta_by_id)?);
+    }
+
+    #[cfg(feature = "wasm-wheels")]
+    let out = encode_module_with_wasm_encoder(&type_arities, &fn_metas, needs_memory, &bodies);
+    #[cfg(not(feature = "wasm-wheels"))]
+    let out = encode_module_fallback(&type_arities, &fn_metas, needs_memory, &bodies)?;
+
+    if out.len() >= WASM_CLIENT_BUDGET_BYTES {
+        return Err(WasmEmitError::ClientBudgetExceeded {
+            actual_bytes: out.len(),
+            budget_bytes: WASM_CLIENT_BUDGET_BYTES,
+        });
+    }
+    validate_wasm_binary(&out)?;
+    Ok(out)
+}
+
+#[cfg(feature = "wasm-wheels")]
+fn encode_module_with_wasm_encoder(
+    type_arities: &[u32],
+    fn_metas: &[CompiledFnMeta],
+    needs_memory: bool,
+    bodies: &[LoweredBody],
+) -> Vec<u8> {
+    use std::borrow::Cow;
+    use wasm_encoder::{
+        BlockType, CodeSection, ConstExpr, ExportKind, ExportSection, Function, FunctionSection,
+        GlobalSection, GlobalType, Instruction, MemArg, MemorySection, MemoryType, Module,
+        TypeSection, ValType,
+    };
+
+    let mut types = TypeSection::new();
+    for &arity in type_arities {
+        types.ty().function(std::iter::repeat_n(ValType::I64, arity as usize), [ValType::I64]);
+    }
+
+    let mut functions = FunctionSection::new();
+    for meta in fn_metas {
+        functions.function(meta.type_idx);
+    }
+
+    let mut exports = ExportSection::new();
+    let mut has_exports = false;
+    for meta in fn_metas {
+        if let Some(name) = meta.export_name.as_deref() {
+            exports.export(name, ExportKind::Func, meta.func_idx);
+            has_exports = true;
+        }
+    }
+
+    let mut codes = CodeSection::new();
+    for body in bodies {
+        let mut local_groups: Vec<(u32, ValType)> = Vec::new();
+        if body.i64_locals > 0 {
+            local_groups.push((body.i64_locals, ValType::I64));
+        }
+        if body.i32_locals > 0 {
+            local_groups.push((body.i32_locals, ValType::I32));
+        }
+        let mut func = Function::new(local_groups);
+        for op in &body.ops {
+            let instr = match op {
+                WasmOp::Unreachable => Instruction::Unreachable,
+                WasmOp::BlockVoid => Instruction::Block(BlockType::Empty),
+                WasmOp::LoopVoid => Instruction::Loop(BlockType::Empty),
+                WasmOp::IfVoid => Instruction::If(BlockType::Empty),
+                WasmOp::Else => Instruction::Else,
+                WasmOp::End => Instruction::End,
+                WasmOp::Br(depth) => Instruction::Br(*depth),
+                WasmOp::BrIf(depth) => Instruction::BrIf(*depth),
+                WasmOp::BrTable(targets, default) => {
+                    Instruction::BrTable(Cow::Borrowed(targets.as_slice()), *default)
+                }
+                WasmOp::Return => Instruction::Return,
+                WasmOp::Call(idx) => Instruction::Call(*idx),
+                WasmOp::Drop => Instruction::Drop,
+                WasmOp::Select => Instruction::Select,
+                WasmOp::LocalGet(idx) => Instruction::LocalGet(*idx),
+                WasmOp::LocalSet(idx) => Instruction::LocalSet(*idx),
+                WasmOp::LocalTee(idx) => Instruction::LocalTee(*idx),
+                WasmOp::GlobalGet(idx) => Instruction::GlobalGet(*idx),
+                WasmOp::GlobalSet(idx) => Instruction::GlobalSet(*idx),
+                WasmOp::I64Load { offset, align } => {
+                    Instruction::I64Load(MemArg { offset: *offset, align: *align, memory_index: 0 })
+                }
+                WasmOp::I64Store { offset, align } => {
+                    Instruction::I64Store(MemArg { offset: *offset, align: *align, memory_index: 0 })
+                }
+                WasmOp::I32Const(val) => Instruction::I32Const(*val),
+                WasmOp::I64Const(val) => Instruction::I64Const(*val),
+                WasmOp::I32Eqz => Instruction::I32Eqz,
+                WasmOp::I32Add => Instruction::I32Add,
+                WasmOp::I32WrapI64 => Instruction::I32WrapI64,
+                WasmOp::I64ExtendI32U => Instruction::I64ExtendI32U,
+                WasmOp::I64Cmp(pred) => match pred {
+                    CmpPred::Eq => Instruction::I64Eq,
+                    CmpPred::Ne => Instruction::I64Ne,
+                    CmpPred::LtS => Instruction::I64LtS,
+                    CmpPred::LtU => Instruction::I64LtU,
+                    CmpPred::GtS => Instruction::I64GtS,
+                    CmpPred::GtU => Instruction::I64GtU,
+                    CmpPred::LeS => Instruction::I64LeS,
+                    CmpPred::LeU => Instruction::I64LeU,
+                    CmpPred::GeS => Instruction::I64GeS,
+                    CmpPred::GeU => Instruction::I64GeU,
+                },
+                WasmOp::I64Binop(binop) => match binop {
+                    OpCode::IAdd => Instruction::I64Add,
+                    OpCode::ISub => Instruction::I64Sub,
+                    OpCode::IMul => Instruction::I64Mul,
+                    OpCode::IDivS => Instruction::I64DivS,
+                    OpCode::IDivU => Instruction::I64DivU,
+                    OpCode::IRemS => Instruction::I64RemS,
+                    OpCode::IRemU => Instruction::I64RemU,
+                    OpCode::BitAnd => Instruction::I64And,
+                    OpCode::BitOr => Instruction::I64Or,
+                    OpCode::BitXor => Instruction::I64Xor,
+                    OpCode::Shl => Instruction::I64Shl,
+                    OpCode::ShrS => Instruction::I64ShrS,
+                    OpCode::ShrU => Instruction::I64ShrU,
+                    _ => Instruction::Unreachable,
+                },
+            };
+            func.instruction(&instr);
+        }
+        codes.function(&func);
+    }
+
+    let mut wasm_mod = Module::new();
+    wasm_mod.section(&types);
+    wasm_mod.section(&functions);
+    if needs_memory {
+        let mut memories = MemorySection::new();
+        memories.memory(MemoryType {
+            minimum: 1,
+            maximum: None,
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        });
+        wasm_mod.section(&memories);
+
+        let mut globals = GlobalSection::new();
+        globals.global(
+            GlobalType { val_type: ValType::I32, mutable: true, shared: false },
+            &ConstExpr::i32_const(HEAP_PTR_INIT),
+        );
+        wasm_mod.section(&globals);
+    }
+    if has_exports {
+        wasm_mod.section(&exports);
+    }
+    wasm_mod.section(&codes);
+    wasm_mod.finish()
+}
+
+#[cfg(not(feature = "wasm-wheels"))]
+fn encode_module_fallback(
+    type_arities: &[u32],
+    fn_metas: &[CompiledFnMeta],
+    needs_memory: bool,
+    bodies: &[LoweredBody],
+) -> Result<Vec<u8>, WasmEmitError> {
     let mut out = Vec::new();
     out.extend_from_slice(&WASM_MAGIC);
     out.extend_from_slice(&WASM_VERSION.to_le_bytes());
 
     emit_vec_section::<WasmEmitError>(SEC_TYPE, type_arities.len(), &mut out, |s| {
-        for &arity in &type_arities {
+        for &arity in type_arities {
             s.push(FUNC_TYPE_TAG);
             encode_uleb128(arity, s);
             s.extend(std::iter::repeat_n(VALTYPE_I64, arity as usize));
@@ -309,11 +621,26 @@ pub fn compile_module_wasm32(module: &UpqModule) -> Result<Vec<u8>, WasmEmitErro
         Ok(())
     })?;
     emit_vec_section::<WasmEmitError>(SEC_FUNCTION, fn_metas.len(), &mut out, |s| {
-        for meta in &fn_metas {
+        for meta in fn_metas {
             encode_uleb128(meta.type_idx, s);
         }
         Ok(())
     })?;
+    if needs_memory {
+        emit_vec_section::<WasmEmitError>(SEC_MEMORY, 1, &mut out, |s| {
+            s.push(0x00);
+            encode_uleb128(1, s);
+            Ok(())
+        })?;
+        emit_vec_section::<WasmEmitError>(SEC_GLOBAL, 1, &mut out, |s| {
+            s.push(VALTYPE_I32);
+            s.push(0x01);
+            s.push(OP_I32_CONST);
+            encode_sleb128_i32(HEAP_PTR_INIT, s);
+            s.push(OP_END);
+            Ok(())
+        })?;
+    }
 
     let exports: Vec<(&str, u32)> = fn_metas
         .iter()
@@ -330,22 +657,77 @@ pub fn compile_module_wasm32(module: &UpqModule) -> Result<Vec<u8>, WasmEmitErro
         })?;
     }
 
-    emit_vec_section(SEC_CODE, module.functions.len(), &mut out, |s| {
-        for (arena, meta) in module.functions.iter().zip(&fn_metas) {
-            let body = compile_function_body(module, arena, meta.param_count, &fn_meta_by_id)?;
-            encode_len_prefixed(&body, s);
+    emit_vec_section::<WasmEmitError>(SEC_CODE, bodies.len(), &mut out, |s| {
+        for body in bodies {
+            let encoded = encode_body_fallback(body);
+            encode_len_prefixed(&encoded, s);
         }
         Ok(())
     })?;
-
-    if out.len() >= WASM_CLIENT_BUDGET_BYTES {
-        return Err(WasmEmitError::ClientBudgetExceeded {
-            actual_bytes: out.len(),
-            budget_bytes: WASM_CLIENT_BUDGET_BYTES,
-        });
-    }
-    validate_wasm_binary(&out)?;
     Ok(out)
+}
+
+#[cfg(not(feature = "wasm-wheels"))]
+fn encode_body_fallback(body: &LoweredBody) -> Vec<u8> {
+    let mut local_groups: Vec<(u32, u8)> = Vec::new();
+    if body.i64_locals > 0 {
+        local_groups.push((body.i64_locals, VALTYPE_I64));
+    }
+    if body.i32_locals > 0 {
+        local_groups.push((body.i32_locals, VALTYPE_I32));
+    }
+    let mut out = Vec::new();
+    encode_uleb128(local_groups.len() as u32, &mut out);
+    for (count, vt) in local_groups {
+        encode_uleb128(count, &mut out);
+        out.push(vt);
+    }
+    for op in &body.ops {
+        match op {
+            WasmOp::Unreachable => out.push(OP_UNREACHABLE),
+            WasmOp::BlockVoid => out.extend_from_slice(&[OP_BLOCK, BLOCKTYPE_VOID]),
+            WasmOp::LoopVoid => out.extend_from_slice(&[OP_LOOP, BLOCKTYPE_VOID]),
+            WasmOp::IfVoid => out.extend_from_slice(&[OP_IF, BLOCKTYPE_VOID]),
+            WasmOp::Else => out.push(OP_ELSE),
+            WasmOp::End => out.push(OP_END),
+            WasmOp::Br(d) => { out.push(OP_BR); encode_uleb128(*d, &mut out); }
+            WasmOp::BrIf(d) => { out.push(OP_BR_IF); encode_uleb128(*d, &mut out); }
+            WasmOp::BrTable(targets, default) => {
+                out.push(OP_BR_TABLE);
+                encode_uleb128(targets.len() as u32, &mut out);
+                for &t in targets { encode_uleb128(t, &mut out); }
+                encode_uleb128(*default, &mut out);
+            }
+            WasmOp::Return => out.push(OP_RETURN),
+            WasmOp::Call(idx) => { out.push(OP_CALL); encode_uleb128(*idx, &mut out); }
+            WasmOp::Drop => out.push(OP_DROP),
+            WasmOp::Select => out.push(OP_SELECT),
+            WasmOp::LocalGet(idx) => { out.push(OP_LOCAL_GET); encode_uleb128(*idx, &mut out); }
+            WasmOp::LocalSet(idx) => { out.push(OP_LOCAL_SET); encode_uleb128(*idx, &mut out); }
+            WasmOp::LocalTee(idx) => { out.push(OP_LOCAL_TEE); encode_uleb128(*idx, &mut out); }
+            WasmOp::GlobalGet(idx) => { out.push(OP_GLOBAL_GET); encode_uleb128(*idx, &mut out); }
+            WasmOp::GlobalSet(idx) => { out.push(OP_GLOBAL_SET); encode_uleb128(*idx, &mut out); }
+            WasmOp::I64Load { offset, align } => {
+                out.push(OP_I64_LOAD);
+                encode_uleb128(*align, &mut out);
+                encode_uleb128(*offset as u32, &mut out);
+            }
+            WasmOp::I64Store { offset, align } => {
+                out.push(OP_I64_STORE);
+                encode_uleb128(*align, &mut out);
+                encode_uleb128(*offset as u32, &mut out);
+            }
+            WasmOp::I32Const(val) => { out.push(OP_I32_CONST); encode_sleb128_i32(*val, &mut out); }
+            WasmOp::I64Const(val) => { out.push(OP_I64_CONST); encode_sleb128_i64(*val, &mut out); }
+            WasmOp::I32Eqz => out.push(OP_I32_EQZ),
+            WasmOp::I32Add => out.push(OP_I32_ADD),
+            WasmOp::I32WrapI64 => out.push(OP_I32_WRAP_I64),
+            WasmOp::I64ExtendI32U => out.push(OP_I64_EXTEND_I32_U),
+            WasmOp::I64Cmp(pred) => out.push(cmp_wasm_byte(*pred)),
+            WasmOp::I64Binop(binop) => out.push(binop_wasm_byte(*binop)),
+        }
+    }
+    out
 }
 
 fn resolve_param_count(module: &UpqModule, arena: &UpqFunctionArena) -> u32 {
@@ -371,29 +753,15 @@ struct FuncLoweringCtx<'a> {
     arena: &'a UpqFunctionArena,
     param_count: u32,
     pc_local: Option<u32>,
+    alloc_local: Option<u32>,
     fn_meta_by_id: &'a BTreeMap<u64, CompiledFnMeta>,
     store_targets: Vec<bool>,
-    ops: Vec<u8>,
+    ops: Vec<WasmOp>,
 }
 
 impl<'a> FuncLoweringCtx<'a> {
     fn node_local(&self, node_idx: usize) -> u32 {
         self.param_count + (node_idx as u32)
-    }
-
-    fn op_u32(&mut self, op: u8, imm: u32) {
-        self.ops.push(op);
-        encode_uleb128(imm, &mut self.ops);
-    }
-
-    fn i32_const(&mut self, val: i32) {
-        self.ops.push(OP_I32_CONST);
-        encode_sleb128_i32(val, &mut self.ops);
-    }
-
-    fn i64_const(&mut self, val: i64) {
-        self.ops.push(OP_I64_CONST);
-        encode_sleb128_i64(val, &mut self.ops);
     }
 
     fn check_node(&self, node_idx: usize, operand: u32) -> Result<usize, WasmEmitError> {
@@ -438,11 +806,11 @@ impl<'a> FuncLoweringCtx<'a> {
 
     fn emit_value(&mut self, idx: usize) {
         if let Some(val) = self.inline_const_i64(idx) {
-            self.i64_const(val);
+            self.ops.push(WasmOp::I64Const(val));
         } else if let Some(param_idx) = self.inline_param_local(idx) {
-            self.op_u32(OP_LOCAL_GET, param_idx);
+            self.ops.push(WasmOp::LocalGet(param_idx));
         } else {
-            self.op_u32(OP_LOCAL_GET, self.node_local(idx));
+            self.ops.push(WasmOp::LocalGet(self.node_local(idx)));
         }
     }
 
@@ -455,18 +823,18 @@ impl<'a> FuncLoweringCtx<'a> {
     fn emit_nz_i64(&mut self, node_idx: usize, operand: u32) -> Result<(), WasmEmitError> {
         let idx = self.check_node(node_idx, operand)?;
         if let Some(val) = self.inline_const_i64(idx) {
-            self.i32_const(i32::from(val != 0));
+            self.ops.push(WasmOp::I32Const(i32::from(val != 0)));
             return Ok(());
         }
         self.emit_value(idx);
-        self.i64_const(0);
-        self.ops.push(OP_I64_NE);
+        self.ops.push(WasmOp::I64Const(0));
+        self.ops.push(WasmOp::I64Cmp(CmpPred::Ne));
         Ok(())
     }
 
     fn set_pc(&mut self, pc_local: u32, block_idx: usize) {
-        self.i32_const(block_idx as i32);
-        self.op_u32(OP_LOCAL_SET, pc_local);
+        self.ops.push(WasmOp::I32Const(block_idx as i32));
+        self.ops.push(WasmOp::LocalSet(pc_local));
     }
 
     /// Simultaneous parallel-copy phi assignments along `from_block -> target_block`.
@@ -496,7 +864,7 @@ impl<'a> FuncLoweringCtx<'a> {
             self.emit_value(src_idx);
         }
         for &(_, dst) in copies.iter().rev() {
-            self.op_u32(OP_LOCAL_SET, dst);
+            self.ops.push(WasmOp::LocalSet(dst));
         }
         Ok(())
     }
@@ -515,7 +883,7 @@ impl<'a> FuncLoweringCtx<'a> {
         self.emit_phi_copies(from, target)?;
         let pc_local = self.pc_local.expect("dispatch loop requires $pc local");
         self.set_pc(pc_local, target);
-        self.op_u32(OP_BR, depth);
+        self.ops.push(WasmOp::Br(depth));
         Ok(())
     }
 
@@ -527,10 +895,10 @@ impl<'a> FuncLoweringCtx<'a> {
             .ok_or(WasmEmitError::InvalidOpCode { fn_def_id, node_idx, raw_op: node.op })?;
         let dst = self.node_local(node_idx);
 
-        let store_dst = if let Some(wasm_op) = binop_wasm(op) {
+        let store_dst = if is_i64_binop(op) {
             self.load_op(node_idx, node.a)?;
             self.load_op(node_idx, node.b)?;
-            self.ops.push(wasm_op);
+            self.ops.push(WasmOp::I64Binop(op));
             true
         } else {
             match op {
@@ -538,12 +906,15 @@ impl<'a> FuncLoweringCtx<'a> {
                 | OpCode::GhostEval | OpCode::CostTick | OpCode::PotentialShift
                 | OpCode::EndLoan | OpCode::Drop | OpCode::Fence => false,
 
-                OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => { self.i64_const(0); true }
+                OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
+                    self.ops.push(WasmOp::I64Const(0));
+                    true
+                }
                 OpCode::Param => {
                     if self.inline_param_local(node_idx).is_some() {
                         false
                     } else {
-                        self.op_u32(OP_LOCAL_GET, node.a);
+                        self.ops.push(WasmOp::LocalGet(node.a));
                         true
                     }
                 }
@@ -551,7 +922,7 @@ impl<'a> FuncLoweringCtx<'a> {
                     if self.inline_const_i64(node_idx).is_some() {
                         false
                     } else {
-                        self.i64_const(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64);
+                        self.ops.push(WasmOp::I64Const(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64));
                         true
                     }
                 }
@@ -559,20 +930,20 @@ impl<'a> FuncLoweringCtx<'a> {
                     if self.inline_const_i64(node_idx).is_some() {
                         false
                     } else {
-                        self.i64_const(i64::from(node.a != 0));
+                        self.ops.push(WasmOp::I64Const(i64::from(node.a != 0)));
                         true
                     }
                 }
                 OpCode::INeg => {
-                    self.i64_const(0);
+                    self.ops.push(WasmOp::I64Const(0));
                     self.load_op(node_idx, node.a)?;
-                    self.ops.push(OP_I64_SUB);
+                    self.ops.push(WasmOp::I64Binop(OpCode::ISub));
                     true
                 }
                 OpCode::BitNot => {
                     self.load_op(node_idx, node.a)?;
-                    self.i64_const(-1);
-                    self.ops.push(OP_I64_XOR);
+                    self.ops.push(WasmOp::I64Const(-1));
+                    self.ops.push(WasmOp::I64Binop(OpCode::BitXor));
                     true
                 }
                 OpCode::ICmp => {
@@ -580,14 +951,50 @@ impl<'a> FuncLoweringCtx<'a> {
                         .ok_or(WasmEmitError::InvalidCmpPred { fn_def_id, node_idx, raw_pred: node.c })?;
                     self.load_op(node_idx, node.a)?;
                     self.load_op(node_idx, node.b)?;
-                    self.ops.extend_from_slice(&[cmp_wasm(pred), OP_I64_EXTEND_I32_U]);
+                    self.ops.push(WasmOp::I64Cmp(pred));
+                    self.ops.push(WasmOp::I64ExtendI32U);
                     true
                 }
                 OpCode::Select | OpCode::CtSelect => {
                     self.load_op(node_idx, node.b)?;
                     self.load_op(node_idx, node.c)?;
                     self.emit_nz_i64(node_idx, node.a)?;
-                    self.ops.push(OP_SELECT);
+                    self.ops.push(WasmOp::Select);
+                    true
+                }
+                OpCode::StructNew | OpCode::TupleNew => {
+                    let fields: Vec<u32> = match node.meta_decoded().operand_enc() {
+                        OperandEnc::ExtSlice => self
+                            .arena
+                            .ext_slice(node.a, node.b)
+                            .ok_or(WasmEmitError::InvalidExtSlice { fn_def_id, offset: node.a, len: node.b })?
+                            .to_vec(),
+                        _ => [node.a, node.b, node.c]
+                            .into_iter()
+                            .filter(|&id| id != NodeId::NONE.raw())
+                            .collect(),
+                    };
+                    let alloc_local = self.alloc_local.expect("StructNew/TupleNew requires $alloc_ptr local");
+                    let alloc_bytes = i32::try_from(fields.len().max(1).saturating_mul(8))
+                        .map_err(|_| val_err("aggregate allocation size exceeds i32"))?;
+                    self.ops.push(WasmOp::GlobalGet(0));
+                    self.ops.push(WasmOp::LocalTee(alloc_local));
+                    self.ops.push(WasmOp::I32Const(alloc_bytes));
+                    self.ops.push(WasmOp::I32Add);
+                    self.ops.push(WasmOp::GlobalSet(0));
+                    for (field_idx, field_node) in fields.into_iter().enumerate() {
+                        self.ops.push(WasmOp::LocalGet(alloc_local));
+                        self.load_op(node_idx, field_node)?;
+                        self.ops.push(WasmOp::I64Store { offset: (field_idx as u64) * 8, align: 3 });
+                    }
+                    self.ops.push(WasmOp::LocalGet(alloc_local));
+                    self.ops.push(WasmOp::I64ExtendI32U);
+                    true
+                }
+                OpCode::StructProj | OpCode::TupleProj => {
+                    self.load_op(node_idx, node.a)?;
+                    self.ops.push(WasmOp::I32WrapI64);
+                    self.ops.push(WasmOp::I64Load { offset: u64::from(node.b) * 8, align: 3 });
                     true
                 }
                 OpCode::Load | OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast | OpCode::Dup => {
@@ -597,10 +1004,13 @@ impl<'a> FuncLoweringCtx<'a> {
                 OpCode::Store => {
                     let target_idx = self.check_node(node_idx, node.a)?;
                     self.load_op(node_idx, node.b)?;
-                    self.op_u32(OP_LOCAL_SET, self.node_local(target_idx));
+                    self.ops.push(WasmOp::LocalSet(self.node_local(target_idx)));
                     false
                 }
-                OpCode::Jump => { self.emit_transition(cur_block.unwrap_or(0), node.a as usize, depth)?; false }
+                OpCode::Jump => {
+                    self.emit_transition(cur_block.unwrap_or(0), node.a as usize, depth)?;
+                    false
+                }
                 OpCode::Branch => {
                     let from = cur_block.unwrap_or(0);
                     let (then_idx, else_idx) = (node.b as usize, node.c as usize);
@@ -610,16 +1020,16 @@ impl<'a> FuncLoweringCtx<'a> {
                     if !self.block_has_phi(then_idx) && !self.block_has_phi(else_idx) {
                         self.set_pc(pc_local, then_idx);
                         self.emit_nz_i64(node_idx, node.a)?;
-                        self.op_u32(OP_BR_IF, depth);
+                        self.ops.push(WasmOp::BrIf(depth));
                         self.set_pc(pc_local, else_idx);
-                        self.op_u32(OP_BR, depth);
+                        self.ops.push(WasmOp::Br(depth));
                     } else {
                         self.emit_nz_i64(node_idx, node.a)?;
-                        self.ops.extend_from_slice(&[OP_IF, BLOCKTYPE_VOID]);
+                        self.ops.push(WasmOp::IfVoid);
                         self.emit_transition(from, then_idx, depth + 1)?;
-                        self.ops.push(OP_ELSE);
+                        self.ops.push(WasmOp::Else);
                         self.emit_transition(from, else_idx, depth + 1)?;
-                        self.ops.push(OP_END);
+                        self.ops.push(WasmOp::End);
                     }
                     false
                 }
@@ -632,35 +1042,47 @@ impl<'a> FuncLoweringCtx<'a> {
                         .ok_or(WasmEmitError::InvalidExtSlice { fn_def_id, offset: node.b, len: node.c })?;
                     for pair in slice[1..].as_chunks::<2>().0 {
                         self.load_op(node_idx, node.a)?;
-                        self.i64_const(i64::from(pair[0]));
-                        self.ops.extend_from_slice(&[OP_I64_EQ, OP_IF, BLOCKTYPE_VOID]);
+                        self.ops.push(WasmOp::I64Const(i64::from(pair[0])));
+                        self.ops.push(WasmOp::I64Cmp(CmpPred::Eq));
+                        self.ops.push(WasmOp::IfVoid);
                         self.emit_transition(from, pair[1] as usize, depth + 1)?;
-                        self.ops.push(OP_END);
+                        self.ops.push(WasmOp::End);
                     }
                     self.emit_transition(from, slice[0] as usize, depth)?;
                     false
                 }
-                OpCode::Call | OpCode::TailCall => { self.lower_call(node_idx, dst, op == OpCode::TailCall)?; false }
+                OpCode::Call | OpCode::TailCall => {
+                    self.lower_call(node_idx, dst, op == OpCode::TailCall)?;
+                    false
+                }
                 OpCode::Return => {
-                    if node.a == NodeId::NONE.raw() { self.i64_const(0); } else { self.load_op(node_idx, node.a)?; }
-                    self.ops.push(OP_RETURN);
+                    if node.a == NodeId::NONE.raw() {
+                        self.ops.push(WasmOp::I64Const(0));
+                    } else {
+                        self.load_op(node_idx, node.a)?;
+                    }
+                    self.ops.push(WasmOp::Return);
                     false
                 }
                 OpCode::Assert => {
-                    self.ops.extend_from_slice(&[OP_BLOCK, BLOCKTYPE_VOID]);
                     self.emit_nz_i64(node_idx, node.a)?;
-                    self.op_u32(OP_BR_IF, 0);
-                    self.ops.extend_from_slice(&[OP_UNREACHABLE, OP_END]);
+                    self.ops.push(WasmOp::I32Eqz);
+                    self.ops.push(WasmOp::IfVoid);
+                    self.ops.push(WasmOp::Unreachable);
+                    self.ops.push(WasmOp::End);
                     false
                 }
-                OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => { self.ops.push(OP_UNREACHABLE); false }
+                OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => {
+                    self.ops.push(WasmOp::Unreachable);
+                    false
+                }
                 other => {
                     return Err(WasmEmitError::UnsupportedOpCode { fn_def_id, node_idx, opcode: other.name() });
                 }
             }
         };
         if store_dst {
-            self.op_u32(OP_LOCAL_SET, dst);
+            self.ops.push(WasmOp::LocalSet(dst));
         }
         Ok(())
     }
@@ -673,10 +1095,10 @@ impl<'a> FuncLoweringCtx<'a> {
         let Some(callee_meta) = self.fn_meta_by_id.get(&callee_id) else {
             if let Some(sig) = self.module.find_sig_by_id(callee_id) {
                 if BuiltinIntrinsic::from_name(&sig.name) == Some(BuiltinIntrinsic::Trap) {
-                    self.ops.push(OP_UNREACHABLE);
+                    self.ops.push(WasmOp::Unreachable);
                 } else {
-                    self.i64_const(0);
-                    self.op_u32(OP_LOCAL_SET, dst);
+                    self.ops.push(WasmOp::I64Const(0));
+                    self.ops.push(WasmOp::LocalSet(dst));
                 }
                 return Ok(());
             }
@@ -703,25 +1125,31 @@ impl<'a> FuncLoweringCtx<'a> {
         for arg_id in args {
             self.load_op(node_idx, arg_id)?;
         }
-        self.op_u32(OP_CALL, callee_meta.func_idx);
-        self.op_u32(OP_LOCAL_SET, dst);
+        self.ops.push(WasmOp::Call(callee_meta.func_idx));
+        self.ops.push(WasmOp::LocalSet(dst));
         if is_tail {
-            self.op_u32(OP_LOCAL_GET, dst);
-            self.ops.push(OP_RETURN);
+            self.ops.push(WasmOp::LocalGet(dst));
+            self.ops.push(WasmOp::Return);
         }
         Ok(())
     }
 }
 
-fn compile_function_body(
+fn lower_function_body(
     module: &UpqModule,
     arena: &UpqFunctionArena,
     param_count: u32,
     fn_meta_by_id: &BTreeMap<u64, CompiledFnMeta>,
-) -> Result<Vec<u8>, WasmEmitError> {
+) -> Result<LoweredBody, WasmEmitError> {
     let node_count = u32::try_from(arena.nodes.len()).map_err(|_| val_err("node count exceeds u32"))?;
     let use_dispatch = needs_cfg_dispatch(arena);
+    let uses_alloc = arena
+        .nodes
+        .iter()
+        .any(|n| matches!(n.opcode(), Some(OpCode::StructNew | OpCode::TupleNew)));
     let pc_local = use_dispatch.then_some(param_count + node_count);
+    let alloc_local = uses_alloc.then_some(param_count + node_count + u32::from(use_dispatch));
+
     let mut store_targets = vec![false; arena.nodes.len()];
     for node in &arena.nodes {
         if node.opcode() == Some(OpCode::Store) {
@@ -736,6 +1164,7 @@ fn compile_function_body(
         arena,
         param_count,
         pc_local,
+        alloc_local,
         fn_meta_by_id,
         store_targets,
         ops: Vec::new(),
@@ -751,19 +1180,16 @@ fn compile_function_body(
         }
     } else {
         let block_count = arena.block_spans.len();
-        ctx.ops.extend_from_slice(&[OP_LOOP, BLOCKTYPE_VOID]);
+        ctx.ops.push(WasmOp::LoopVoid);
         for _ in 0..block_count {
-            ctx.ops.extend_from_slice(&[OP_BLOCK, BLOCKTYPE_VOID]);
+            ctx.ops.push(WasmOp::BlockVoid);
         }
-        ctx.op_u32(OP_LOCAL_GET, pc_local.expect("dispatch loop requires $pc local"));
-        ctx.op_u32(OP_BR_TABLE, block_count as u32);
-        for blk_idx in 0..block_count {
-            encode_uleb128(blk_idx as u32, &mut ctx.ops);
-        }
-        encode_uleb128((block_count - 1) as u32, &mut ctx.ops);
+        ctx.ops.push(WasmOp::LocalGet(pc_local.expect("dispatch loop requires $pc local")));
+        let targets: Vec<u32> = (0..block_count as u32).collect();
+        ctx.ops.push(WasmOp::BrTable(targets, (block_count - 1) as u32));
 
         for (blk_idx, span) in arena.block_spans.iter().enumerate() {
-            ctx.ops.push(OP_END);
+            ctx.ops.push(WasmOp::End);
             let depth = (block_count - 1 - blk_idx) as u32;
             let (start, end) = (span.node_start as usize, (span.node_start + span.node_len) as usize);
             for node_idx in start..end {
@@ -779,35 +1205,100 @@ fn compile_function_body(
                 if blk_idx + 1 < block_count {
                     ctx.emit_transition(blk_idx as u32, blk_idx + 1, depth)?;
                 } else {
-                    ctx.i64_const(0);
-                    ctx.ops.push(OP_RETURN);
+                    ctx.ops.push(WasmOp::I64Const(0));
+                    ctx.ops.push(WasmOp::Return);
                 }
             }
         }
-        ctx.ops.push(OP_END);
+        ctx.ops.push(WasmOp::End);
     }
 
-    ctx.i64_const(0);
-    ctx.ops.push(OP_END);
+    ctx.ops.push(WasmOp::I64Const(0));
+    ctx.ops.push(WasmOp::End);
 
-    let optimized_ops = peephole_optimize_ops(&ctx.ops);
-    let mut local_groups: Vec<(u32, u8)> = Vec::new();
-    if node_count > 0 {
-        local_groups.push((node_count, VALTYPE_I64));
-    }
-    if pc_local.is_some() {
-        local_groups.push((1, VALTYPE_I32));
-    }
-    let mut body = Vec::new();
-    encode_uleb128(local_groups.len() as u32, &mut body);
-    for (count, valtype) in local_groups {
-        encode_uleb128(count, &mut body);
-        body.push(valtype);
-    }
-    body.extend_from_slice(&optimized_ops);
-    Ok(body)
+    peephole_optimize_wasm_ops(&mut ctx.ops);
+    Ok(LoweredBody {
+        i64_locals: node_count,
+        i32_locals: u32::from(use_dispatch) + u32::from(uses_alloc),
+        ops: ctx.ops,
+    })
 }
 
+/// Compact Wasm 1.0 stack-machine peephole pass on structured [`WasmOp`] streams:
+/// - Single-use `local.set $x; local.get $x` (no other reads of `$x`) -> elided (forwarded on stack).
+/// - Multi-use `local.set $x; local.get $x` -> fused into `local.tee $x`.
+/// - Dead `local.set $x` (0 reads of `$x`) -> `drop` (or elided together with a preceding pure push).
+/// - Dead `local.tee $x` (0 reads of `$x`) -> elided.
+fn peephole_optimize_wasm_ops(instrs: &mut Vec<WasmOp>) {
+    loop {
+        let mut get_counts: BTreeMap<u32, usize> = BTreeMap::new();
+        for ins in instrs.iter() {
+            if let WasmOp::LocalGet(idx) = *ins {
+                *get_counts.entry(idx).or_insert(0) += 1;
+            }
+        }
+
+        let mut next: Vec<WasmOp> = Vec::with_capacity(instrs.len());
+        let mut changed = false;
+        let mut i = 0;
+        while i < instrs.len() {
+            match instrs[i] {
+                WasmOp::LocalSet(idx) => {
+                    let reads = get_counts.get(&idx).copied().unwrap_or(0);
+                    if let Some(&WasmOp::LocalGet(next_idx)) = instrs.get(i + 1)
+                        && next_idx == idx
+                    {
+                        if reads <= 1 {
+                            changed = true;
+                            i += 2;
+                            continue;
+                        }
+                        next.push(WasmOp::LocalTee(idx));
+                        changed = true;
+                        i += 2;
+                        continue;
+                    }
+                    if reads == 0 {
+                        if matches!(
+                            next.last(),
+                            Some(WasmOp::LocalGet(_) | WasmOp::I32Const(_) | WasmOp::I64Const(_))
+                        ) {
+                            next.pop();
+                        } else {
+                            next.push(WasmOp::Drop);
+                        }
+                        changed = true;
+                        i += 1;
+                        continue;
+                    }
+                    next.push(WasmOp::LocalSet(idx));
+                    i += 1;
+                }
+                WasmOp::LocalTee(idx) => {
+                    let reads = get_counts.get(&idx).copied().unwrap_or(0);
+                    if reads == 0 {
+                        changed = true;
+                        i += 1;
+                        continue;
+                    }
+                    next.push(WasmOp::LocalTee(idx));
+                    i += 1;
+                }
+                _ => {
+                    next.push(instrs[i].clone());
+                    i += 1;
+                }
+            }
+        }
+
+        *instrs = next;
+        if !changed {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
 #[derive(Debug, Clone, Copy)]
 enum WasmInstr {
     LocalGet(u32),
@@ -818,6 +1309,7 @@ enum WasmInstr {
     Raw { start: usize, end: usize },
 }
 
+#[cfg(test)]
 fn decode_wasm_instrs(ops: &[u8]) -> Option<Vec<WasmInstr>> {
     let mut c = WasmCursor::new(ops);
     let mut instrs = Vec::new();
@@ -865,11 +1357,7 @@ fn decode_wasm_instrs(ops: &[u8]) -> Option<Vec<WasmInstr>> {
     Some(instrs)
 }
 
-/// Compact Wasm 1.0 stack-machine peephole pass:
-/// - Single-use `local.set $x; local.get $x` (no other reads of `$x`) -> elided (forwarded on stack).
-/// - Multi-use `local.set $x; local.get $x` -> fused into `local.tee $x`.
-/// - Dead `local.set $x` (0 reads of `$x`) -> `drop` (or elided together with a preceding pure push).
-/// - Dead `local.tee $x` (0 reads of `$x`) -> elided.
+#[cfg(test)]
 fn peephole_optimize_ops(ops: &[u8]) -> Vec<u8> {
     let Some(mut instrs) = decode_wasm_instrs(ops) else {
         return ops.to_vec();
@@ -1326,6 +1814,12 @@ mod tests {
         cfg.emit(UpqNode::new(OpCode::Call, meta(enc), NodeFlags::EMPTY, callee, b, c), TY_I64, DebugSpan::DUMMY)
     }
 
+    fn emit_agg(cfg: &mut CfgBuilder, op: OpCode, fields: &[u32]) -> NodeId {
+        let (off, len) = cfg.push_ext_operands(fields);
+        let f = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        cfg.emit(UpqNode::new(op, meta(OperandEnc::ExtSlice), f, off, len, 0), TY_I64, DebugSpan::DUMMY)
+    }
+
     fn make_module(name: &str, sigs: &[(u64, &str, u32)], entry_id: u64) -> UpqModule {
         let mut module = UpqModule::new(name);
         module.intern_default_types();
@@ -1495,6 +1989,54 @@ mod tests {
         assert_eq!(info.exports, ["add2", "sum3", "main"]);
         assert!(wasm.contains(&OP_CALL));
         assert!(info.within_client_budget);
+    }
+
+    #[test]
+    fn compile_struct_tuple_and_assert_in_linear_memory() {
+        let mut module = make_module("agg_assert", &[(1, "transfer", 2), (2, "main", 0)], 2);
+
+        // transfer(ledger, amount) -> StructNew(ledger.0 - amount, ledger.1 + amount, ledger.2)
+        let mut tr = CfgBuilder::new();
+        let b_tr = tr.new_block();
+        tr.switch_to_block(b_tr);
+        let (p_ledger, p_amount) = (emit_param(&mut tr, 0), emit_param(&mut tr, 1));
+        let zero = emit_c64(&mut tr, 0);
+        let pos_cond = emit_pure(&mut tr, OpCode::ICmp, p_amount.raw(), zero.raw(), CmpPred::GeS.as_u32(), TY_BOOL);
+        tr.emit(UpqNode::new(OpCode::Assert, meta(OperandEnc::Inline3), NodeFlags::EMPTY, pos_cond.raw(), 0, 0), TY_UNIT, DebugSpan::DUMMY);
+        let f0 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 0, 0, TY_I64);
+        let f1 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 1, 0, TY_I64);
+        let f2 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 2, 0, TY_I64);
+        let nf0 = emit_pure(&mut tr, OpCode::ISub, f0.raw(), p_amount.raw(), 0, TY_I64);
+        let nf1 = emit_pure(&mut tr, OpCode::IAdd, f1.raw(), p_amount.raw(), 0, TY_I64);
+        let next = emit_agg(&mut tr, OpCode::StructNew, &[nf0.raw(), nf1.raw(), f2.raw()]);
+        emit_ret(&mut tr, next);
+        module.functions.push(tr.finish(1, 1));
+
+        // main() -> TupleNew/TupleProj + StructNew/StructProj
+        let mut m = CfgBuilder::new();
+        let b_m = m.new_block();
+        m.switch_to_block(b_m);
+        let (c1000, c250, c1250, c150) = (emit_c64(&mut m, 1000), emit_c64(&mut m, 250), emit_c64(&mut m, 1250), emit_c64(&mut m, 150));
+        let init = emit_agg(&mut m, OpCode::StructNew, &[c1000.raw(), c250.raw(), c1250.raw()]);
+        let settled = emit_call(&mut m, OperandEnc::Inline3, 1, init.raw(), c150.raw());
+        let s_from = emit_pure(&mut m, OpCode::StructProj, settled.raw(), 0, 0, TY_I64);
+        let s_to = emit_pure(&mut m, OpCode::StructProj, settled.raw(), 1, 0, TY_I64);
+        let pair = emit_agg(&mut m, OpCode::TupleNew, &[s_from.raw(), s_to.raw()]);
+        let res = emit_pure(&mut m, OpCode::TupleProj, pair.raw(), 1, 0, TY_I64);
+        emit_ret(&mut m, res);
+        module.functions.push(m.finish(2, 1));
+
+        let wasm = compile_module_wasm32(&module).expect("struct/tuple/assert compile should succeed");
+        let info = validate_wasm_binary(&wasm).expect("struct/tuple/assert binary should validate");
+        assert!(info.within_client_budget);
+        assert_eq!(info.exports, ["transfer", "main"]);
+        assert!(info.section_ids.contains(&5), "must emit MemorySection (5)");
+        assert!(info.section_ids.contains(&6), "must emit GlobalSection (6)");
+        for op in [OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I64_STORE, OP_I64_LOAD, OP_I32_EQZ, OP_IF, OP_UNREACHABLE] {
+            assert!(wasm.contains(&op), "expected opcode {op:#04x} in emitted wasm");
+        }
+        #[cfg(feature = "wasm-wheels")]
+        assert!(wasmparser::validate(&wasm).is_ok());
     }
 
     #[test]

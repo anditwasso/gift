@@ -2,16 +2,83 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type IterHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Deterministic half-open stepped range iterator over [current, end) with step > 0.
+type RangeIter {
+  #1 current: I64
+  #2 end: I64
+  #3 step: I64
 }
 
-port IterPort {
-  fn version() -> I64
-  fn check_ready(h: IterHandle) -> Bool
+/// Single pull step outcome: has_item 1 = yielded `item`, 0 = exhausted.
+type IterStep {
+  #1 has_item: I64
+  #2 item: I64
+  #3 next_current: I64
 }
 
-fn default_handle() -> IterHandle {
-  IterHandle { id: 1, epoch: 1 }
+/// Constructs a stepped range iterator over [start, end) with positive step.
+fn range_iter(start: I64, end: I64, step: I64) -> RangeIter {
+  always pos_step: step > 0
+  never non_pos_step: step <= 0
+  bind it = RangeIter { current: start, end: end, step: step }
+  keep valid_step: it.step > 0
+  it
+}
+
+/// Returns true iff the iterator has no remaining elements.
+fn iter_is_done(it: RangeIter) -> Bool {
+  always pos_step: it.step > 0
+  it.current >= it.end
+}
+
+/// Computes the exact number of remaining elements to be yielded.
+fn iter_remaining(it: RangeIter) -> I64 {
+  always pos_step: it.step > 0
+  bind count = when it.current >= it.end {
+    0
+  } else {
+    (it.end - it.current + it.step - 1) / it.step
+  }
+  keep non_neg_count: count >= 0
+  count
+}
+
+/// Pulls the next element from `it` without mutating the input iterator.
+fn iter_next(it: RangeIter) -> IterStep {
+  always pos_step: it.step > 0
+  bind step_out = when it.current >= it.end {
+    IterStep { has_item: 0, item: 0, next_current: it.current }
+  } else {
+    IterStep {
+      has_item: 1,
+      item: it.current,
+      next_current: it.current + it.step
+    }
+  }
+  keep valid_flag_lo: step_out.has_item >= 0
+  keep valid_flag_hi: step_out.has_item <= 1
+  step_out
+}
+
+/// Advances the iterator by `n` steps (or until exhaustion).
+fn iter_skip(it: RangeIter, n: I64) -> RangeIter {
+  always pos_step: it.step > 0
+  always non_neg_n: n >= 0
+  bind adv = it.current + n * it.step
+  bind next_cur = when adv > it.end { it.end } else { adv }
+  bind out = RangeIter { current: next_cur, end: it.end, step: it.step }
+  keep same_step: out.step == it.step
+  out
+}
+
+/// Bounds the iterator to yield at most `limit` elements.
+fn iter_take(it: RangeIter, limit: I64) -> RangeIter {
+  always pos_step: it.step > 0
+  always non_neg_limit: limit >= 0
+  bind cap_end = it.current + limit * it.step
+  bind next_end = when cap_end < it.end { cap_end } else { it.end }
+  bind out = RangeIter { current: it.current, end: next_end, step: it.step }
+  keep bounded_end: out.end <= it.end
+  keep same_step: out.step == it.step
+  out
 }

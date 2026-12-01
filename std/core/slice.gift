@@ -2,16 +2,104 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type SliceHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Contiguous immutable view over `len` elements of size `elem_size` starting at `start`.
+type SliceView {
+  #1 base: I64
+  #2 start: I64
+  #3 len: I64
+  #4 elem_size: I64
 }
 
-port SlicePort {
-  fn version() -> I64
-  fn check_ready(h: SliceHandle) -> Bool
+/// Result of splitting a slice at `mid` into [0, mid) and [mid, len).
+type SplitView {
+  #1 left_len: I64
+  #2 right_start: I64
+  #3 right_len: I64
 }
 
-fn default_handle() -> SliceHandle {
-  SliceHandle { id: 1, epoch: 1 }
+/// Constructs a validated contiguous SliceView.
+fn slice_new(base: I64, start: I64, len: I64, elem_size: I64) -> SliceView {
+  always non_neg_start: start >= 0
+  always non_neg_len: len >= 0
+  always pos_elem: elem_size > 0
+  never zero_elem: elem_size <= 0
+  bind s = SliceView { base: base, start: start, len: len, elem_size: elem_size }
+  keep valid_len: s.len >= 0
+  keep valid_elem: s.elem_size > 0
+  s
+}
+
+/// Returns the element count of `s`.
+fn slice_len(s: SliceView) -> I64 {
+  always non_neg_len: s.len >= 0
+  keep non_neg_out: s.len >= 0
+  s.len
+}
+
+/// Returns true iff `s` contains zero elements.
+fn slice_is_empty(s: SliceView) -> Bool {
+  s.len == 0
+}
+
+/// Returns total byte span covered by `s`.
+fn slice_byte_size(s: SliceView) -> I64 {
+  always non_neg_len: s.len >= 0
+  always pos_elem: s.elem_size > 0
+  bind total = s.len * s.elem_size
+  keep non_neg_total: total >= 0
+  total
+}
+
+/// Returns true iff element index `idx` is strictly within [0, s.len).
+fn slice_in_bounds(s: SliceView, idx: I64) -> Bool {
+  when idx < 0 {
+    false
+  } else when idx >= s.len {
+    false
+  } else {
+    true
+  }
+}
+
+/// Computes the byte address of element `idx` with static bounds verification.
+fn slice_elem_addr(s: SliceView, idx: I64) -> I64 {
+  always non_neg_start: s.start >= 0
+  always valid_lo: idx >= 0
+  always valid_hi: idx < s.len
+  always pos_elem: s.elem_size > 0
+  never out_of_bounds_lo: idx < 0
+  never out_of_bounds_hi: idx >= s.len
+  s.base + (s.start + idx) * s.elem_size
+}
+
+/// Creates a sub-window covering `count` elements starting at relative `offset`.
+fn slice_window(s: SliceView, offset: I64, count: I64) -> SliceView {
+  always non_neg_start: s.start >= 0
+  always non_neg_offset: offset >= 0
+  always non_neg_count: count >= 0
+  always within_bounds: offset + count <= s.len
+  always pos_elem: s.elem_size > 0
+  bind w = SliceView {
+    base: s.base,
+    start: s.start + offset,
+    len: count,
+    elem_size: s.elem_size
+  }
+  keep exact_len: w.len == count
+  keep preserved_elem: w.elem_size == s.elem_size
+  w
+}
+
+/// Splits `s` at `mid` and returns the left/right lengths and right start index.
+fn slice_split_at(s: SliceView, mid: I64) -> SplitView {
+  always non_neg_start: s.start >= 0
+  always valid_mid_lo: mid >= 0
+  always valid_mid_hi: mid <= s.len
+  bind res = SplitView {
+    left_len: mid,
+    right_start: s.start + mid,
+    right_len: s.len - mid
+  }
+  keep preserves_total: res.left_len + res.right_len == s.len
+  res
 }

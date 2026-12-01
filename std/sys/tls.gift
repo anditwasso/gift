@@ -2,16 +2,84 @@
 /// Zone: ZoneC | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type TlsHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// TLS 1.3 session descriptor: version_hex 772=0x0304; cipher_suite 4865..4867; phase 0..4.
+type TlsSession {
+  #1 version_hex: I64
+  #2 cipher_suite: I64
+  #3 cert_verified: I64
+  #4 handshake_phase: I64
 }
 
+/// TLS record layer header: content_type 20..23; max plaintext payload 16384 bytes (RFC 8446).
+type TlsRecordHeader {
+  #1 content_type: I64
+  #2 legacy_ver: I64
+  #3 payload_len: I64
+}
+
+/// Capability-gated TLS 1.3 transport port.
 port TlsPort {
-  fn version() -> I64
-  fn check_ready(h: TlsHandle) -> Bool
+  fn handshake_client(sock_fd: I64, sni_id: I64) -> TlsSession
+  fn handshake_server(sock_fd: I64, cert_id: I64) -> TlsSession
+  fn send_record(sess: TlsSession, hdr: TlsRecordHeader) -> I64
+  fn recv_record(sess: TlsSession) -> TlsRecordHeader
+  fn shutdown_tls(sess: TlsSession) -> I64
 }
 
-fn default_handle() -> TlsHandle {
-  TlsHandle { id: 1, epoch: 1 }
+/// Returns true iff `version_hex` is strictly TLS 1.3 (0x0304 = 772).
+fn is_tls13_version(version_hex: I64) -> Bool {
+  version_hex == 772
+}
+
+/// Returns true iff `suite` is an approved TLS 1.3 AEAD cipher suite (0x1301..0x1303 = 4865..4867).
+fn is_allowed_cipher_suite(suite: I64) -> Bool {
+  when suite == 4865 {
+    true
+  } else when suite == 4866 {
+    true
+  } else {
+    suite == 4867
+  }
+}
+
+/// Returns true iff the session completed a verified TLS 1.3 handshake with an approved cipher.
+fn is_session_established(sess: TlsSession) -> Bool {
+  when is_tls13_version(sess.version_hex) {
+    when is_allowed_cipher_suite(sess.cipher_suite) {
+      when sess.cert_verified == 1 {
+        sess.handshake_phase == 3
+      } else {
+        false
+      }
+    } else {
+      false
+    }
+  } else {
+    false
+  }
+}
+
+/// Returns true iff `hdr` has a valid TLS record content type (20..23) and RFC 8446 length bound.
+fn is_valid_record_header(hdr: TlsRecordHeader) -> Bool {
+  when hdr.content_type < 20 {
+    false
+  } else when hdr.content_type > 23 {
+    false
+  } else when hdr.payload_len < 0 {
+    false
+  } else {
+    hdr.payload_len <= 16384
+  }
+}
+
+/// Computes the AEAD ciphertext length (plaintext + 1-byte inner content type + AEAD tag).
+fn record_ciphertext_len(plaintext_len: I64, tag_bytes: I64) -> I64 {
+  always non_neg_plain: plaintext_len >= 0
+  always max_rfc8446_plain: plaintext_len <= 16384
+  always valid_tag_bytes: tag_bytes == 16
+  never exceeds_record_max: plaintext_len > 16384
+  bind total = plaintext_len + 1 + tag_bytes
+  keep bounded_ciphertext: total <= 16640
+  keep greater_than_plain: total > plaintext_len
+  total
 }

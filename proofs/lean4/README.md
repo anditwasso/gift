@@ -3,7 +3,7 @@
 本目录为完整可独立 `lake build` 与 `lake exe axiom-check` 的 Lean 4.36.0 统一证明工程（`autoImplicit = false`、`relaxedAutoImplicit = false`、`warningAsError = true`、0 外部网络依赖、0 `sorry`、0 自定义 `axiom`、0 `unsafe`、0 `partial`）。
 
 ## 1. 实机验证状态（Lean 4.36.0 / Lake 5.0.0）
-- **`lake build`**：全部 93 个 `.lean` 文件（原仓 `94d27b90` 融合 81 文件 / 1,545 条公开定理（含 4 个融合适配补丁文件 `Gift.lean`、`Audit/AxiomCheck.lean`、`Audit/GoldenVectors.lean`、`Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean`，并新增 `GV-31..GV-38` 黄金向量定理） + Clean Spec v1.0 核心 `Gift/V1/` 12 文件 / 191 条公开定理，共 **1,736** 条公开定理）100% 编译通过（已修复原仓 `Gift70_OutliningAnd3ZoneClosure.lean` 的 `LexRankLt` 编译缺陷及本地 4 个 L1 模块在 `autoImplicit=false` 下的严格模式缺陷）。
+- **`lake build`**：全部 93 个 `.lean` 文件（原仓 `94d27b90` 融合 81 文件（含 4 个融合适配补丁文件 `Gift.lean`、`Audit/AxiomCheck.lean`、`Audit/GoldenVectors.lean`、`Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean`，并新增 `GV-31..GV-38` 黄金向量定理） + Clean Spec v1.0 核心 `Gift/V1/` 12 文件，共 **1,790** 条定理：**1,745** 条公开定理 + **45** 条私有定理，0 `sorry`，0 自定义 `axiom`）100% 编译通过（已修复原仓 `Gift70_OutliningAnd3ZoneClosure.lean` 的 `LexRankLt` 编译缺陷及本地 4 个 L1 模块在 `autoImplicit=false` 下的严格模式缺陷）。
 - **`lake exe axiom-check`**：实机审计 **26,731** 条声明、**83** 个模块（82 个 `Gift.*` 叶模块 + `Audit.GoldenVectors`，强制门限 `minCheckedDeclarations = 24,500`、`minGiftModules = 83` 与全部 11 个 `Gift.V1.*` 必检白名单），全部仅依赖 Lean 4 标准三公理 `[propext, Classical.choice, Quot.sound]`。
 
 ## 2. `Gift/V1/` Clean Spec v1.0 核心与重绑定模块（11 叶模块 + 1 桶）
