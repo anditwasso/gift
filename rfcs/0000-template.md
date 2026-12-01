@@ -2,8 +2,8 @@
 
 - **Feature Name**: `<short_snake_case_identifier>`
 - **Start Date**: `YYYY-MM-DD`
-- **RFC PR**: `https://github.com/gift-lang/gift/pull/0000` (leave placeholder until PR is opened)
-- **Tracking Issue**: `https://github.com/gift-lang/gift/issues/0000` (assigned upon acceptance)
+- **RFC PR**: `https://github.com/sec-platform/gift/pull/0000` (leave placeholder until PR is opened)
+- **Tracking Issue**: `https://github.com/sec-platform/gift/issues/0000` (assigned upon acceptance)
 - **Status**: `Draft` (`Draft` | `FCP` | `Accepted` | `Implemented` | `Postponed` | `Rejected` | `Superseded`)
 - **Affected Surface(s)**: `<P-1 Syntax | Compiler | Wall 2 TCB | Lean 4 Proofs | CLI / LSP | Wire ABI | Governance>`
 - **Stability Tier**: `<Frozen | Experimental>` (per [`STABILITY.md`](../STABILITY.md))

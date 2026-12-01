@@ -1,21 +1,10 @@
-name: Release Gift v0.2.0 (giftc, gift-verifier, gift-ops)
+name: Release Gift
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Release tag version (e.g., v0.2.0)"
-        required: false
-        default: "v0.2.0"
-        type: string
-      publish:
-        description: "Publish GitHub Release (false performs a signed dry-run artifact build)"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -28,7 +17,30 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  source:
+    name: Validate release source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate tag, version and exact main CI
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIFT_RELEASE_ALLOWED_SIGNERS: ${{ vars.GIFT_RELEASE_ALLOWED_SIGNERS }}
+        run: python3 -B scripts/gift_release.py source
+
   star11-gates:
+    needs: source
     name: Release Gate — Star-11 DAG, TCB SLOC & Clean Spec
     runs-on: ubuntu-24.04
     permissions:
@@ -39,9 +51,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          ref: ${{ needs.source.outputs.commit }}
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
@@ -55,6 +68,7 @@ jobs:
         run: python3 spec/machine/check_clean_spec.py
 
   lean4-proofs:
+    needs: source
     name: Release Gate — Lean 4.36.0 Zero-Sorry & Axiom Check
     runs-on: ubuntu-24.04
     permissions:
@@ -65,6 +79,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          ref: ${{ needs.source.outputs.commit }}
 
       - name: Install Lean 4.36.0 via pinned elan v4.4.0 with SHA-256 verification
         shell: bash
@@ -85,7 +100,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Cache Lean 4 .lake/build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: proofs/lean4/.lake/build
           key: ${{ runner.os }}-lean4-${{ hashFiles('proofs/lean4/lean-toolchain', 'proofs/lean4/lakefile.toml', 'proofs/lean4/lake-manifest.json') }}
@@ -102,8 +117,9 @@ jobs:
 
   build:
     name: Build giftc, gift-verifier & gift-ops (${{ matrix.target }})
-    needs:
-      - star11-gates
+    needs: [source, star11-gates]
+    env:
+      RELEASE_VERSION: ${{ needs.source.outputs.version }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -127,7 +143,7 @@ jobs:
             ops_bin_name: gift-ops
             cross_linker: aarch64-linux-gnu-gcc
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
             archive_ext: tar.gz
             bin_name: giftc
             verifier_bin_name: gift-verifier
@@ -146,33 +162,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Resolve release version
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "push" ]; then
-            version="$REF_NAME"
-          else
-            version="${INPUT_VERSION:-v0.2.0}"
-          fi
-          case "$version" in
-            v*) ;;
-            *) version="v${version}" ;;
-          esac
-          if [[ "$version" == *$'\n'* || "$version" == *$'\r'* ]]; then
-            echo "Invalid release version: newline characters are forbidden" >&2
-            exit 1
-          fi
-          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
-            echo "Invalid release version: $version" >&2
-            exit 1
-          fi
-          printf 'RELEASE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          ref: ${{ needs.source.outputs.commit }}
 
       - name: Install Linux aarch64 cross-linker
         if: matrix.cross_linker != ''
@@ -252,146 +242,54 @@ jobs:
           Remove-Item -Recurse -Force $stage
 
       - name: Upload target archive
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gift-${{ matrix.target }}
+          name: gift-target-${{ matrix.target }}
+          overwrite: true
           path: |
             dist/gift-*.tar.gz
             dist/gift-*.zip
           if-no-files-found: error
           retention-days: 14
 
-  release:
-    name: SBOM, Checksums, Cosign, SLSA Provenance & Publish Release
-    needs:
-      - star11-gates
-      - lean4-proofs
-      - build
+  bundle:
+    name: Package verified release inputs
+    needs: [source, star11-gates, lean4-proofs, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-
+    env:
+      RELEASE_VERSION: ${{ needs.source.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.source.outputs.commit }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          ref: ${{ needs.source.outputs.commit }}
 
-      - name: Resolve release version and publish mode
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_PUBLISH: ${{ inputs.publish }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "push" ]; then
-            version="$REF_NAME"
-            should_publish="true"
-          else
-            version="${INPUT_VERSION:-v0.2.0}"
-            if [ "$INPUT_PUBLISH" = "true" ]; then
-              should_publish="true"
-            else
-              should_publish="false"
-            fi
-          fi
-          case "$version" in
-            v*) ;;
-            *) version="v${version}" ;;
-          esac
-          if [[ "$version" == *$'\n'* || "$version" == *$'\r'* ]]; then
-            echo "Invalid release version: newline characters are forbidden" >&2
-            exit 1
-          fi
-          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
-            echo "Invalid release version: $version" >&2
-            exit 1
-          fi
-          printf 'RELEASE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
-          printf 'SHOULD_PUBLISH=%s\n' "$should_publish" >> "$GITHUB_ENV"
-
-      - name: Download built archives
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Download exact target archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: gift-*
+          pattern: gift-target-*
           merge-multiple: true
           path: dist
 
       - name: Generate CycloneDX SBOM
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
           format: cyclonedx-json
           output-file: dist/gift-${{ env.RELEASE_VERSION }}.cdx.json
           upload-artifact: false
+          upload-release-assets: false
 
-      - name: Generate and verify SHA256SUMS
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd dist
-          LC_ALL=C sha256sum gift-*.tar.gz gift-*.zip gift-*.cdx.json | LC_ALL=C sort -k 2 > SHA256SUMS
-          sha256sum -c SHA256SUMS
-          cat SHA256SUMS
+      - name: Record build provenance and checksums
+        run: python3 -B scripts/gift_release.py bundle dist "$RELEASE_VERSION" "$RELEASE_COMMIT"
 
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
-
-      - name: Sign release artifacts and SHA256SUMS with Cosign keyless OIDC
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd dist
-          for artifact in SHA256SUMS gift-*.tar.gz gift-*.zip gift-*.cdx.json; do
-            cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "${artifact}"
-          done
-
-      - name: Generate SLSA build provenance attestations
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
-        with:
-          subject-path: |
-            dist/SHA256SUMS
-            dist/gift-*.tar.gz
-            dist/gift-*.zip
-            dist/gift-*.cdx.json
-
-      - name: Upload signed release bundle artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Upload the release candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gift-release-${{ env.RELEASE_VERSION }}
           path: dist/*
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
-
-      - name: Publish GitHub Release
-        if: env.SHOULD_PUBLISH == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          prerelease_flag=""
-          if printf '%s\n' "$RELEASE_VERSION" | grep -Eq '-'; then
-            prerelease_flag="--prerelease"
-          fi
-          verify_tag_flag=""
-          if [ "$EVENT_NAME" = "push" ]; then
-            verify_tag_flag="--verify-tag"
-          fi
-          # shellcheck disable=SC2086
-          gh release create "$RELEASE_VERSION" \
-            dist/gift-*.tar.gz \
-            dist/gift-*.zip \
-            dist/gift-*.cdx.json \
-            dist/SHA256SUMS \
-            dist/*.sigstore.json \
-            --title "Gift ${RELEASE_VERSION}" \
-            --generate-notes \
-            $prerelease_flag \
-            $verify_tag_flag

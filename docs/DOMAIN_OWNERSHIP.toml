@@ -219,6 +219,7 @@ machine_ssot = [
 owns = [
   "open_source_project_governance_and_stewardship",
   "maintainer_lifecycle_and_amendment_rules",
+  "repository_reference_preservation_and_operational_closeout",
   "world_standards_compliance_and_traceability",
   "licensing_spdx_reuse_and_dependency_policy",
 ]

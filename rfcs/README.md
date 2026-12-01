@@ -22,7 +22,7 @@ An RFC is **not required** for:
 - Additional positive examples, diagnostic tests, benchmarks, or Lean 4 lemmas strengthening existing theorems without altering axiom policy.
 - Documentation clarifications and non-normative tooling improvements.
 
-If you are unsure whether a change requires an RFC, open an issue to consult `@gift-lang/maintainers` (see [`MAINTAINERS.md`](../MAINTAINERS.md)).
+If you are unsure whether a change requires an RFC, open an issue to consult `@QzCrane` (see [`MAINTAINERS.md`](../MAINTAINERS.md)).
 
 ## 2. RFC Lifecycle
 
@@ -32,7 +32,7 @@ If you are unsure whether a change requires an RFC, open an issue to consult `@g
    - Complete every required section, including the four mandatory architectural gate assessments (§3 below).
    - Open a Pull Request against the default branch with the title `RFC: <concise title>`.
 3. **Technical Review**:
-   - Community participants and `@gift-lang/maintainers` review the proposal for technical soundness, minimality, orthogonality, and alignment with the project's Lexicographic Pareto hard feasibility rules.
+   - Community participants and `@QzCrane` review the proposal for technical soundness, minimality, orthogonality, and alignment with the project's Lexicographic Pareto hard feasibility rules.
    - Authors update the PR in response to feedback and record unresolved questions transparently.
 4. **Final Comment Period (FCP)**:
    - When review converges on a disposition (**merge**, **close**, or **postpone**), a Maintainer initiates a **10-calendar-day FCP** (or **14 calendar days** for governance or constitutional changes per [`GOVERNANCE.md`](../GOVERNANCE.md)).

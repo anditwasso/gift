@@ -2,7 +2,7 @@
 
 Thank you for contributing to Gift (`v0.2.0`). Before opening a pull request, please review [GOVERNANCE.md](GOVERNANCE.md), [STABILITY.md](STABILITY.md), and [.github/CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md). To report a security vulnerability, **do not** open a public issue; follow [SECURITY.md](SECURITY.md) instead.
 
-Repository: [`https://github.com/gift-lang/gift`](https://github.com/gift-lang/gift) · Toolchain: Rust `1.100.0` (Edition `2024`, MSRV `1.100`, `0` external crates) & Lean `4.36.0`
+Repository: [`https://github.com/sec-platform/gift`](https://github.com/sec-platform/gift) · Toolchain: Rust `1.100.0` (Edition `2024`, MSRV `1.100`, `0` external crates) & Lean `4.36.0`
 
 ---
 

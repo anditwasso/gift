@@ -2,12 +2,11 @@
 # SPDX-License-Identifier: MPL-2.0
 # Gift v0.2.0 Star-11 (giftc, gift-verifier & gift-ops) one-line installer
 # for Linux and macOS (POSIX sh).
-# Verifies SHA-256 against release SHA256SUMS and optional Cosign .sigstore.json
-# bundles before extracting and atomically installing all three binaries.
+# Verifies immutable GitHub Release assets and SHA-256 before installing.
 #
 # Environment overrides:
-#   GIFT_VERSION      Release tag to install (default: v0.2.0)
-#   GIFT_REPO         GitHub owner/repo (default: gift-lang/gift)
+#   GIFT_VERSION      Release tag to install (default: latest GitHub release)
+#   GIFT_REPO         GitHub owner/repo (default: sec-platform/gift)
 #   GIFT_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
 #   GIFT_RELEASE_URL  Optional HTTPS base URL overriding GitHub Releases download path
 
@@ -29,15 +28,24 @@ cleanup() {
 }
 
 main() {
-    version="${GIFT_VERSION:-v0.2.0}"
+    repo="${GIFT_REPO:-sec-platform/gift}"
+    validate_repo "$repo"
+
+    version="${GIFT_VERSION:-}"
+    if [ -z "${GIFT_RELEASE_URL:-}" ]; then
+        command -v gh >/dev/null 2>&1 || die "Install and authenticate GitHub CLI to access $repo."
+        if [ -z "$version" ]; then
+            version="$(gh release view -R "$repo" --json tagName --jq .tagName)" ||
+                die "No accessible published release was found in $repo."
+        fi
+    else
+        version="${version:-v0.2.0}"
+    fi
     case "$version" in
         v*) ;;
         *) version="v${version}" ;;
     esac
     validate_version "$version"
-
-    repo="${GIFT_REPO:-gift-lang/gift}"
-    validate_repo "$repo"
 
     install_dir="${GIFT_INSTALL_DIR:-${HOME}/.local/bin}"
     while [ "$install_dir" != "/" ]; do
@@ -50,27 +58,27 @@ main() {
     target="$(detect_target)"
     archive="gift-${version}-${target}.tar.gz"
 
-    if [ -n "${GIFT_RELEASE_URL:-}" ]; then
-        base_url="${GIFT_RELEASE_URL%/}"
-        validate_https_url "$base_url"
-    else
-        base_url="https://github.com/${repo}/releases/download/${version}"
-    fi
-
-    archive_url="${base_url}/${archive}"
-    sums_url="${base_url}/SHA256SUMS"
-
     tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t gift-install)"
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
     printf 'Installing giftc, gift-verifier, and gift-ops %s (%s)...\n' "$version" "$target"
-    download_file "$sums_url" "${tmp_dir}/SHA256SUMS"
-    download_file "$archive_url" "${tmp_dir}/${archive}"
+    if [ -n "${GIFT_RELEASE_URL:-}" ]; then
+        base_url="${GIFT_RELEASE_URL%/}"
+        validate_https_url "$base_url"
+        download_file "${base_url}/SHA256SUMS" "${tmp_dir}/SHA256SUMS"
+        download_file "${base_url}/${archive}" "${tmp_dir}/${archive}"
+    else
+        gh release download "$version" -R "$repo" -p SHA256SUMS -p "$archive" -D "$tmp_dir"
+        gh release verify-asset "$version" "${tmp_dir}/SHA256SUMS" -R "$repo"
+        gh release verify-asset "$version" "${tmp_dir}/${archive}" -R "$repo"
+    fi
 
     verify_sha256 "${tmp_dir}/SHA256SUMS" "${tmp_dir}/${archive}" "$archive"
-    verify_cosign_if_available "$base_url" "$tmp_dir" "$archive" "$repo" "$version"
+    if [ -n "${GIFT_RELEASE_URL:-}" ]; then
+        verify_cosign_if_available "$base_url" "$tmp_dir" "$archive" "$repo" "$version"
+    fi
 
     extract_dir="${tmp_dir}/extract"
     mkdir -p "$extract_dir"

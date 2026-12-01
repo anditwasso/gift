@@ -1,15 +1,15 @@
 # Default ownership across the Gift monorepo
-*                   @gift-lang/maintainers
+*                   @QzCrane
 
 # Rust 2024 compiler, runtime, and CLI crates
-/crates/            @gift-lang/maintainers
+/crates/            @QzCrane
 
 # Lean 4 formal specifications and mechanized proofs
-/proofs/            @gift-lang/maintainers
+/proofs/            @QzCrane
 
 # Normative specifications and architecture decision records
-/docs/spec/         @gift-lang/maintainers
-/docs/adr/          @gift-lang/maintainers
+/docs/spec/         @QzCrane
+/docs/adr/          @QzCrane
 
 # CI workflows, repository governance, and security policy
-/.github/           @gift-lang/maintainers
+/.github/           @QzCrane
