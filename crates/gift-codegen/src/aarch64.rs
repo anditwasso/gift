@@ -15,7 +15,7 @@ use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
 use gift_ir::sea_of_nodes_gcm::{run_gcm, verify_gcm_dominance_soundness};
 use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
 
-use crate::regalloc::ALLOCATABLE_REGS;
+use crate::regalloc::{ALLOCATABLE_REGS, Location};
 use crate::ssa_graph_color::allocate_registers_irc;
 
 /// ELF64 file header size (`64` bytes).
@@ -531,6 +531,7 @@ pub fn compile_module_aarch64(
             trap_label,
             block_labels: Vec::new(),
             fusion: FusionPlan::default(),
+            leaf_regs: None,
         };
         ctx.lower_function(fn_labels[&arena.fn_def_id])?;
     }
@@ -792,6 +793,106 @@ impl FusionPlan {
     }
 }
 
+const LEAF_BASE_REGS: [A64Reg; 6] = [
+    A64Reg::X13,
+    A64Reg::X14,
+    A64Reg::X15,
+    A64Reg::X16,
+    A64Reg::X17,
+    A64Reg::X8,
+];
+
+const LEAF_EXTRA_ARG_REGS: [A64Reg; 7] = [
+    A64Reg::X7,
+    A64Reg::X6,
+    A64Reg::X5,
+    A64Reg::X4,
+    A64Reg::X3,
+    A64Reg::X2,
+    A64Reg::X1,
+];
+
+fn try_plan_leaf_elision(
+    arena: &UpqFunctionArena,
+    fusion: &FusionPlan,
+    full_irc_plan: &crate::ssa_graph_color::IrcAllocPlan,
+) -> Option<Vec<Option<A64Reg>>> {
+    let mut max_param_idx: Option<usize> = None;
+    for node in &arena.nodes {
+        let op = node.opcode()?;
+        match op {
+            OpCode::Call
+            | OpCode::TailCall
+            | OpCode::CallIndirect
+            | OpCode::StackSlot
+            | OpCode::Load
+            | OpCode::Store => return None,
+            OpCode::Param => {
+                let idx = node.a as usize;
+                if idx >= A64Reg::ARG_REGS.len() {
+                    return None;
+                }
+                max_param_idx = Some(max_param_idx.map_or(idx, |m| m.max(idx)));
+            }
+            _ => {}
+        }
+    }
+
+    for span in &arena.block_spans {
+        let start = span.node_start as usize;
+        let end = (start + (span.node_len as usize)).min(arena.nodes.len());
+        let phi_count = arena.nodes[start..end]
+            .iter()
+            .filter(|n| n.opcode() == Some(OpCode::Phi))
+            .count();
+        if phi_count > 1 {
+            return None;
+        }
+    }
+
+    let mut pool: Vec<A64Reg> = LEAF_BASE_REGS.to_vec();
+    for reg in LEAF_EXTRA_ARG_REGS {
+        if pool.len() >= ALLOCATABLE_REGS.len() {
+            break;
+        }
+        let reg_idx = reg.enc() as usize;
+        if max_param_idx.is_none_or(|m| reg_idx > m) {
+            pool.push(reg);
+        }
+    }
+
+    let owned_plan;
+    let irc_plan = if pool.len() == ALLOCATABLE_REGS.len() {
+        full_irc_plan
+    } else {
+        owned_plan = allocate_registers_irc(arena, pool.len());
+        &owned_plan
+    };
+
+    if irc_plan.locations.len() != arena.nodes.len()
+        || irc_plan.spill_slots != 0
+        || irc_plan.actual_spills != 0
+    {
+        return None;
+    }
+
+    let mut reg_map = vec![None; arena.nodes.len()];
+    for (idx, loc) in irc_plan.locations.iter().enumerate() {
+        if let Some(Location::Reg(r)) = *loc {
+            let color_idx = ALLOCATABLE_REGS.iter().position(|&x| x == r)?;
+            reg_map[idx] = Some(*pool.get(color_idx)?);
+        }
+    }
+
+    for (idx, &needs) in fusion.needs_slot.iter().enumerate() {
+        if needs && reg_map[idx].is_none() {
+            return None;
+        }
+    }
+
+    Some(reg_map)
+}
+
 struct LowerCtx<'a> {
     asm: &'a mut A64Emitter,
     module: &'a UpqModule,
@@ -801,6 +902,7 @@ struct LowerCtx<'a> {
     trap_label: A64Label,
     block_labels: Vec<A64Label>,
     fusion: FusionPlan,
+    leaf_regs: Option<Vec<Option<A64Reg>>>,
 }
 
 impl LowerCtx<'_> {
@@ -842,16 +944,20 @@ impl LowerCtx<'_> {
         }
 
         self.fusion = FusionPlan::analyze(self.arena, self.module);
+        self.leaf_regs = try_plan_leaf_elision(self.arena, &self.fusion, &irc_plan);
         let node_count = self.arena.nodes.len();
-        let frame_size = align_up_16(
-            align_up_16(node_count * 8) + align_up_16(self.compute_max_stack_call_args() * 8),
-        );
-        let frame_u32 = u32::try_from(frame_size).map_err(|_| A64Error::FrameTooLarge(frame_size))?;
 
         self.asm.bind_label(fn_label);
-        self.asm.stp_pre(A64Reg::FP, A64Reg::LR, A64Reg::SP, -2);
-        self.asm.mov_sp(A64Reg::FP, A64Reg::SP);
-        self.asm.sub_sp(frame_u32);
+        if self.leaf_regs.is_none() {
+            let frame_size = align_up_16(
+                align_up_16(node_count * 8) + align_up_16(self.compute_max_stack_call_args() * 8),
+            );
+            let frame_u32 =
+                u32::try_from(frame_size).map_err(|_| A64Error::FrameTooLarge(frame_size))?;
+            self.asm.stp_pre(A64Reg::FP, A64Reg::LR, A64Reg::SP, -2);
+            self.asm.mov_sp(A64Reg::FP, A64Reg::SP);
+            self.asm.sub_sp(frame_u32);
+        }
 
         let block_count = self.arena.block_spans.len();
         self.block_labels.clear();
@@ -882,9 +988,15 @@ impl LowerCtx<'_> {
         Ok(())
     }
 
+    fn emit_epilogue_restore(&mut self) {
+        if self.leaf_regs.is_none() {
+            self.asm.mov_sp(A64Reg::SP, A64Reg::FP);
+            self.asm.ldp_post(A64Reg::FP, A64Reg::LR, A64Reg::SP, 2);
+        }
+    }
+
     fn emit_epilogue(&mut self) {
-        self.asm.mov_sp(A64Reg::SP, A64Reg::FP);
-        self.asm.ldp_post(A64Reg::FP, A64Reg::LR, A64Reg::SP, 2);
+        self.emit_epilogue_restore();
         self.asm.ret();
     }
 
@@ -913,7 +1025,25 @@ impl LowerCtx<'_> {
                 self.arena.nodes.len()
             )));
         }
-        self.asm.ldr_fp_slot(reg, slot_disp(idx)?);
+        if let Some(leaf_regs) = &self.leaf_regs {
+            let src = leaf_regs[idx].ok_or_else(|| {
+                A64Error::OutOfBounds(format!("missing leaf register for NodeId({operand})"))
+            })?;
+            self.asm.mov_rr(reg, src);
+        } else {
+            self.asm.ldr_fp_slot(reg, slot_disp(idx)?);
+        }
+        Ok(())
+    }
+
+    fn store_result(&mut self, node_idx: usize, reg: A64Reg) -> Result<(), A64Error> {
+        if let Some(leaf_regs) = &self.leaf_regs {
+            if let Some(dst_reg) = leaf_regs[node_idx] {
+                self.asm.mov_rr(dst_reg, reg);
+            }
+        } else {
+            self.asm.str_fp_slot(reg, slot_disp(node_idx)?);
+        }
         Ok(())
     }
 
@@ -959,8 +1089,8 @@ impl LowerCtx<'_> {
                 for chunk in pairs.as_chunks::<2>().0 {
                     let src_idx = chunk[1] as usize;
                     if chunk[0] == pred_raw && src_idx < self.arena.nodes.len() {
-                        self.asm.ldr_fp_slot(A64Reg::X9, slot_disp(src_idx)?);
-                        self.asm.str_fp_slot(A64Reg::X9, slot_disp(node_idx)?);
+                        self.load_operand(chunk[1], A64Reg::X9)?;
+                        self.store_result(node_idx, A64Reg::X9)?;
                     }
                 }
             }
@@ -981,19 +1111,17 @@ impl LowerCtx<'_> {
             opcode: node.op,
             name: "<invalid>",
         })?;
-        let dst = slot_disp(node_idx)?;
-
         if op == OpCode::IAdd {
             if let Some(imm12) = self.const_imm12(node.b) {
                 self.load_operand(node.a, R::X9)?;
                 self.asm.add_imm(R::X9, R::X9, imm12);
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
                 return Ok(());
             }
             if let Some(imm12) = self.const_imm12(node.a) {
                 self.load_operand(node.b, R::X9)?;
                 self.asm.add_imm(R::X9, R::X9, imm12);
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
                 return Ok(());
             }
         } else if op == OpCode::ISub
@@ -1001,14 +1129,14 @@ impl LowerCtx<'_> {
         {
             self.load_operand(node.a, R::X9)?;
             self.asm.sub_imm(R::X9, R::X9, imm12);
-            self.asm.str_fp_slot(R::X9, dst);
+            self.store_result(node_idx, R::X9)?;
             return Ok(());
         }
 
         if let Some(dp_op) = binop_dp_opcode(op) {
             self.load_pair(node.a, node.b)?;
             self.asm.emit_dp_reg(dp_op, R::X9, R::X9, R::X10);
-            self.asm.str_fp_slot(R::X9, dst);
+            self.store_result(node_idx, R::X9)?;
             return Ok(());
         }
 
@@ -1019,16 +1147,16 @@ impl LowerCtx<'_> {
 
             OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
                 self.asm.movz(R::X9, 0, 0);
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
             }
 
             OpCode::Param => {
                 let param_idx = node.a as usize;
                 if param_idx < R::ARG_REGS.len() {
-                    self.asm.str_fp_slot(R::ARG_REGS[param_idx], dst);
+                    self.store_result(node_idx, R::ARG_REGS[param_idx])?;
                 } else {
                     self.asm.ldr_fp_slot(R::X9, 16 + ((param_idx - R::ARG_REGS.len()) as i32) * 8);
-                    self.asm.str_fp_slot(R::X9, dst);
+                    self.store_result(node_idx, R::X9)?;
                 }
             }
 
@@ -1039,12 +1167,12 @@ impl LowerCtx<'_> {
                     return Ok(());
                 }
                 self.asm.mov_imm64(R::X9, node.imm64().unwrap_or_else(|| u64::from(node.a)));
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
             }
 
             OpCode::ConstBool => {
                 self.asm.movz(R::X9, u16::from(node.a != 0), 0);
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
             }
 
             OpCode::IDivS | OpCode::IRemS | OpCode::IDivU | OpCode::IRemU => {
@@ -1069,13 +1197,13 @@ impl LowerCtx<'_> {
                 } else {
                     R::X11
                 };
-                self.asm.str_fp_slot(res, dst);
+                self.store_result(node_idx, res)?;
             }
 
             OpCode::INeg | OpCode::BitNot => {
                 self.load_operand(node.a, R::X9)?;
                 if op == OpCode::INeg { self.asm.neg(R::X9, R::X9); } else { self.asm.mvn(R::X9, R::X9); }
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
             }
 
             OpCode::ICmp => {
@@ -1086,20 +1214,21 @@ impl LowerCtx<'_> {
                 }
                 let cond = self.emit_icmp_cmp(node_idx)?;
                 self.asm.cset(R::X9, cond);
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
             }
 
             OpCode::Select | OpCode::CtSelect => {
+                // Branchless conditional select: CMP cond, #0; CSEL Xd, Xtrue, Xfalse, NE.
                 self.load_pair(node.a, node.b)?;
                 self.load_operand(node.c, R::X11)?;
                 self.asm.cmp_imm(R::X9, 0);
                 self.asm.csel(R::X9, R::X10, R::X11, A64Cond::Ne);
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
             }
 
             OpCode::Load | OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast | OpCode::Dup => {
                 self.load_operand(node.a, R::X9)?;
-                self.asm.str_fp_slot(R::X9, dst);
+                self.store_result(node_idx, R::X9)?;
             }
 
             OpCode::Store => {
@@ -1179,7 +1308,7 @@ impl LowerCtx<'_> {
                 }
             }
 
-            OpCode::Call | OpCode::TailCall => self.lower_call(node_idx, dst, op == OpCode::TailCall)?,
+            OpCode::Call | OpCode::TailCall => self.lower_call(node_idx, op == OpCode::TailCall)?,
 
             OpCode::Return => {
                 if node.a == NodeId::NONE.raw() { self.asm.movz(R::X0, 0, 0); } else { self.load_operand(node.a, R::X0)?; }
@@ -1204,7 +1333,7 @@ impl LowerCtx<'_> {
         Ok(())
     }
 
-    fn lower_call(&mut self, node_idx: usize, dst: i32, is_tail: bool) -> Result<(), A64Error> {
+    fn lower_call(&mut self, node_idx: usize, is_tail: bool) -> Result<(), A64Error> {
         let node = self.arena.nodes[node_idx];
         let callee_id = u64::from(node.a);
 
@@ -1240,6 +1369,15 @@ impl LowerCtx<'_> {
         };
 
         let reg_cap = A64Reg::ARG_REGS.len();
+        if is_tail && args.len() <= reg_cap {
+            for (i, &arg_id) in args.iter().enumerate() {
+                self.load_operand(arg_id, A64Reg::ARG_REGS[i])?;
+            }
+            self.emit_epilogue_restore();
+            self.asm.b(target_label);
+            return Ok(());
+        }
+
         for (i, &arg_id) in args.iter().enumerate().skip(reg_cap) {
             self.load_operand(arg_id, A64Reg::X9)?;
             self.asm.str_uoff(A64Reg::X9, A64Reg::SP, ((i - reg_cap) * 8) as u32);
@@ -1249,7 +1387,7 @@ impl LowerCtx<'_> {
         }
 
         self.asm.bl(target_label);
-        self.asm.str_fp_slot(A64Reg::X0, dst);
+        self.store_result(node_idx, A64Reg::X0)?;
         if is_tail { self.emit_epilogue(); }
         Ok(())
     }
@@ -1458,6 +1596,7 @@ mod tests {
             trap_label: ph_trap_lbl,
             block_labels: Vec::new(),
             fusion: FusionPlan::default(),
+            leaf_regs: None,
         }
         .lower_function(ph_fn_lbl)
         .expect("AArch64 Pettis-Hansen lowering must succeed");
@@ -1495,6 +1634,7 @@ mod tests {
             trap_label: trap_lbl,
             block_labels: Vec::new(),
             fusion: FusionPlan::default(),
+            leaf_regs: None,
         }
         .lower_function(fn_lbl)
         .expect("AArch64 lowering must succeed");
@@ -1598,5 +1738,220 @@ mod tests {
         let img = asm.finish(0, A64TargetOs::Linux).expect("peephole finish must succeed");
         let words: Vec<u32> = img.code.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
         assert_eq!(words, [0xAA01_03E0, OP_RET]);
+    }
+
+    /// Mirrors `gift-mk-mach-a64::verify_a64_stream` instruction invariants
+    /// (non-empty, non-zero encodings, no supervisor/debug traps, and optional CT div ban).
+    fn assert_mk_mach_a64_clean(words: &[u32], ct_mode: bool) {
+        const EXC_MASK: u32 = 0xFFE0_001F;
+        const EXC_TRAPS: [u32; 5] = [
+            0xD400_0001, // SVC
+            0xD400_0002, // HVC
+            0xD400_0003, // SMC
+            0xD420_0000, // BRK
+            0xD440_0000, // HLT
+        ];
+        const DIV_MASK: u32 = 0x7FE0_F800;
+        const DIV_PATTERN: u32 = 0x1AC0_0800;
+
+        assert!(!words.is_empty(), "AArch64 instruction stream must be non-empty");
+        for (idx, &word) in words.iter().enumerate() {
+            assert_ne!(word, 0, "illegal zero UDF word at instruction {idx}");
+            let masked = word & EXC_MASK;
+            assert!(
+                !EXC_TRAPS.contains(&masked),
+                "forbidden supervisor/debug trap {word:#010x} at instruction {idx}"
+            );
+            if ct_mode {
+                assert_ne!(
+                    word & DIV_MASK,
+                    DIV_PATTERN,
+                    "forbidden variable-latency div {word:#010x} at instruction {idx}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a64_branchless_csel_for_select_encoding_and_lowering() {
+        use A64Reg as R;
+        let mut asm = A64Emitter::new();
+        asm.cmp_imm(R::X9, 0);
+        asm.csel(R::X0, R::X1, R::X2, A64Cond::Ne);
+        asm.csel(R::X9, R::X10, R::X11, A64Cond::Ne);
+        asm.ret();
+        let img = asm.finish(0, A64TargetOs::Linux).expect("CSEL emitter finish must succeed");
+        let direct_words: Vec<u32> =
+            img.code.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
+        // CMP X9, #0 => 0xF100_013F
+        // CSEL X0, X1, X2, NE => 0x9A80_1000 | (2 << 16) | (1 << 5) | 0 = 0x9A82_1020
+        // CSEL X9, X10, X11, NE => 0x9A80_1000 | (11 << 16) | (10 << 5) | 9 = 0x9A8B_1149
+        assert_eq!(direct_words, [0xF100_013F, 0x9A82_1020, 0x9A8B_1149, OP_RET]);
+        assert_mk_mach_a64_clean(&direct_words, true);
+
+        let meta = mk_meta(MultGrade::Unrestricted);
+        let pure = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        let mut cfg = CfgBuilder::new();
+        let entry = cfg.new_block();
+        cfg.switch_to_block(entry);
+        let cond = emit_op(&mut cfg, OpCode::Param, meta, pure, 0, 0, 0, TY_I64);
+        let t_val = emit_op(&mut cfg, OpCode::Param, meta, pure, 1, 0, 0, TY_I64);
+        let f_val = emit_op(&mut cfg, OpCode::Param, meta, pure, 2, 0, 0, TY_I64);
+        let sel = emit_op(&mut cfg, OpCode::Select, meta, pure, cond.raw(), t_val.raw(), f_val.raw(), TY_I64);
+        emit_op(&mut cfg, OpCode::Return, meta, term, sel.raw(), 0, 0, TY_UNIT);
+
+        let words = lower_single_fn_words(cfg.finish(10, 1), vec![TY_I64, TY_I64, TY_I64]);
+        let cmp_pos = words
+            .iter()
+            .position(|&w| w == 0xF100_013F)
+            .expect("Select must emit CMP X9, #0");
+        assert_eq!(
+            words[cmp_pos + 1],
+            0x9A8B_1149,
+            "CMP X9, #0 must be immediately followed by CSEL X9, X10, X11, NE"
+        );
+        assert!(
+            words.iter().all(|&w| {
+                let top6 = w >> 26;
+                let top8 = w >> 24;
+                top6 != 0b000101 && top8 != 0x54 && top8 != 0xB4 && top8 != 0xB5
+            }),
+            "branchless Select must emit zero branch instructions"
+        );
+        assert_mk_mach_a64_clean(&words, true);
+    }
+
+    #[test]
+    fn a64_tail_call_lowers_to_epilogue_restore_and_unconditional_b() {
+        let meta = mk_meta(MultGrade::Unrestricted);
+        let pure = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // Callee (fn_def_id = 2): fn add1(x: i64) -> i64 { x + 1 }
+        let mut callee_cfg = CfgBuilder::new();
+        let callee_entry = callee_cfg.new_block();
+        callee_cfg.switch_to_block(callee_entry);
+        let cp0 = emit_op(&mut callee_cfg, OpCode::Param, meta, pure, 0, 0, 0, TY_I64);
+        let c1 = emit_const(&mut callee_cfg, 1, pure);
+        let res = emit_op(&mut callee_cfg, OpCode::IAdd, meta, pure, cp0.raw(), c1.raw(), 0, TY_I64);
+        emit_op(&mut callee_cfg, OpCode::Return, meta, term, res.raw(), 0, 0, TY_UNIT);
+        let callee_arena = callee_cfg.finish(2, 1);
+
+        // Caller (fn_def_id = 1): fn main(x: i64) -> i64 { tail_call add1(x) }
+        let mut caller_cfg = CfgBuilder::new();
+        let caller_entry = caller_cfg.new_block();
+        caller_cfg.switch_to_block(caller_entry);
+        let p0 = emit_op(&mut caller_cfg, OpCode::Param, meta, pure, 0, 0, 0, TY_I64);
+        emit_op(&mut caller_cfg, OpCode::TailCall, meta, term, 2, p0.raw(), NodeId::NONE.raw(), TY_I64);
+        let caller_arena = caller_cfg.finish(1, 1);
+
+        let mut module = UpqModule::new("a64_tailcall_test");
+        module.intern_default_types();
+        module.fn_sigs.push(mk_sig(1, "main", vec![TY_I64], TY_I64));
+        module.fn_sigs.push(mk_sig(2, "add1", vec![TY_I64], TY_I64));
+        module.functions.push(caller_arena.clone());
+        module.functions.push(callee_arena.clone());
+        module.entry_fn_id = Some(1);
+
+        let mut asm = A64Emitter::new();
+        let (caller_lbl, callee_lbl, print_lbl, trap_lbl) =
+            (asm.new_label(), asm.new_label(), asm.new_label(), asm.new_label());
+        let fn_labels = BTreeMap::from([(1, caller_lbl), (2, callee_lbl)]);
+
+        LowerCtx {
+            asm: &mut asm,
+            module: &module,
+            arena: &caller_arena,
+            fn_labels: &fn_labels,
+            print_i64_label: print_lbl,
+            trap_label: trap_lbl,
+            block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
+            leaf_regs: None,
+        }
+        .lower_function(caller_lbl)
+        .expect("caller lowering must succeed");
+        let callee_byte_off = asm.offset();
+
+        LowerCtx {
+            asm: &mut asm,
+            module: &module,
+            arena: &callee_arena,
+            fn_labels: &fn_labels,
+            print_i64_label: print_lbl,
+            trap_label: trap_lbl,
+            block_labels: Vec::new(),
+            fusion: FusionPlan::default(),
+            leaf_regs: None,
+        }
+        .lower_function(callee_lbl)
+        .expect("callee lowering must succeed");
+
+        asm.bind_label(print_lbl);
+        asm.bind_label(trap_lbl);
+        let img = asm.finish(0, A64TargetOs::Linux).expect("tail-call fixups must resolve");
+        let words: Vec<u32> =
+            img.code.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
+        let callee_word_off = callee_byte_off / 4;
+        let caller_words = &words[..callee_word_off];
+
+        // TailCall must emit epilogue restore (MOV SP, FP; LDP FP, LR, [SP], #16) + B callee, with zero BL.
+        assert!(
+            caller_words.iter().all(|&w| (w >> 26) != 0b100101),
+            "TailCall must not emit BL"
+        );
+        let b_pos = caller_words
+            .iter()
+            .position(|&w| (w >> 26) == 0b000101)
+            .expect("TailCall must emit unconditional B");
+        assert!(b_pos >= 2, "B must be preceded by epilogue restore");
+        assert_eq!(caller_words[b_pos - 2], 0x9100_03BF, "MOV SP, FP must precede LDP");
+        assert_eq!(caller_words[b_pos - 1], 0xA8C1_7BFD, "LDP FP, LR, [SP], #16 must precede B");
+
+        let imm26 = (caller_words[b_pos] & 0x03FF_FFFF) as i32;
+        let delta_words = ((imm26 << 6) >> 6) as isize;
+        assert_eq!((b_pos as isize + delta_words) as usize, callee_word_off);
+        assert_mk_mach_a64_clean(&words, true);
+    }
+
+    #[test]
+    fn a64_leaf_frame_elision_skips_stp_ldp_and_preserves_non_leaf_frame() {
+        let meta = mk_meta(MultGrade::Unrestricted);
+        let pure = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // 1) Pure leaf function with 0 calls and 0 stack spills: fn add(a, b) -> a + b
+        let mut leaf_cfg = CfgBuilder::new();
+        let leaf_entry = leaf_cfg.new_block();
+        leaf_cfg.switch_to_block(leaf_entry);
+        let lp0 = emit_op(&mut leaf_cfg, OpCode::Param, meta, pure, 0, 0, 0, TY_I64);
+        let lp1 = emit_op(&mut leaf_cfg, OpCode::Param, meta, pure, 1, 0, 0, TY_I64);
+        let sum = emit_op(&mut leaf_cfg, OpCode::IAdd, meta, pure, lp0.raw(), lp1.raw(), 0, TY_I64);
+        emit_op(&mut leaf_cfg, OpCode::Return, meta, term, sum.raw(), 0, 0, TY_UNIT);
+        let leaf_words = lower_single_fn_words(leaf_cfg.finish(20, 1), vec![TY_I64, TY_I64]);
+
+        assert!(!leaf_words.contains(&0xA9BF_7BFD), "leaf function must skip STP x29, x30");
+        assert!(!leaf_words.contains(&0xA8C1_7BFD), "leaf function must skip LDP x29, x30");
+        assert!(!leaf_words.contains(&0x9100_03FD), "leaf function must skip MOV x29, sp");
+        assert!(!leaf_words.contains(&0x9100_03BF), "leaf function must skip MOV sp, x29");
+        assert!(leaf_words.contains(&OP_RET), "leaf function must return directly via RET");
+        assert_mk_mach_a64_clean(&leaf_words, true);
+
+        // 2) Function with a stack slot must retain STP/LDP frame setup and teardown.
+        let mut spill_cfg = CfgBuilder::new();
+        let spill_entry = spill_cfg.new_block();
+        spill_cfg.switch_to_block(spill_entry);
+        let sp0 = emit_op(&mut spill_cfg, OpCode::Param, meta, pure, 0, 0, 0, TY_I64);
+        let slot = emit_op(&mut spill_cfg, OpCode::StackSlot, meta, NodeFlags::EMPTY, 0, 0, 0, TY_I64);
+        emit_op(&mut spill_cfg, OpCode::Store, meta, NodeFlags::EMPTY, slot.raw(), sp0.raw(), 0, TY_UNIT);
+        let loaded = emit_op(&mut spill_cfg, OpCode::Load, meta, NodeFlags::EMPTY, slot.raw(), 0, 0, TY_I64);
+        emit_op(&mut spill_cfg, OpCode::Return, meta, term, loaded.raw(), 0, 0, TY_UNIT);
+        let spill_words = lower_single_fn_words(spill_cfg.finish(21, 1), vec![TY_I64]);
+
+        assert!(spill_words.contains(&0xA9BF_7BFD), "stack-using function must emit STP x29, x30");
+        assert!(spill_words.contains(&0xA8C1_7BFD), "stack-using function must emit LDP x29, x30");
+        assert_mk_mach_a64_clean(&spill_words, true);
     }
 }

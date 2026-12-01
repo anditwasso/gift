@@ -4,6 +4,8 @@
 pub mod aarch64;
 pub mod abi_gfabi1;
 pub mod arch_synth;
+pub mod backend_common;
+pub mod cranelift_backend;
 pub mod ct_closure;
 pub mod elf64;
 pub mod macho64;
@@ -23,7 +25,6 @@ pub mod sota_wheels_synth;
 pub mod spirv_emit;
 pub mod ssa_graph_color;
 pub mod wasm_emit;
-pub mod wasm_spirv;
 pub mod x86_64;
 
 pub use lanes::{BackendLane, CodegenConfig, TrapCode};
