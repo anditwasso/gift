@@ -1,12 +1,77 @@
 //! Wave 4 Red-Team Integration Tests: RT-49 .. RT-52 (6-Lane Direct-IR, NaN, CT, GFABI1).
 
+#![forbid(unsafe_code)]
+
 use gift_codegen::abi_gfabi1::{AbiField, build_vwt, compute_struct_layout, outcome4_canonical_layout};
 use gift_codegen::ct_closure::{CtFunction, CtOp, CtViolation, run_ct_closure_pass};
 use gift_codegen::lanes::{
     BackendLane, CANONICAL_F64_NAN_BITS, TrapCode, canonicalize_f64_bits,
 };
 use gift_codegen::native_isa::{A64Encoder, Rv64Encoder, X86Encoder};
-use gift_codegen::wasm_spirv::{SpirvEmitter, WasmDetEmitter};
+use gift_codegen::spirv_emit::{SPIRV_MAGIC, compile_module_spirv, validate_spirv_binary};
+use gift_codegen::wasm_emit::{
+    WASM_MAGIC, WASM_VERSION, compile_module_wasm32, validate_wasm_binary,
+};
+use gift_ir::module::{CfgBuilder, IrFnSig, TY_I64, TY_UNIT, UpqModule};
+use gift_ir::span::DebugSpan;
+use gift_ir::upq::{
+    MultGrade, NodeFlags, NodeMeta, OpCode, OperandEnc, UnwindTier, UpqNode, ZoneTag,
+};
+
+fn build_minimal_entry_module() -> UpqModule {
+    const ENTRY_FN_ID: u64 = 1;
+
+    let mut module = UpqModule::new("rt52_minimal");
+    module.intern_default_types();
+    module.fn_sigs.push(IrFnSig {
+        fn_def_id: ENTRY_FN_ID,
+        name: String::from("entry"),
+        param_count: 0,
+        param_types: Vec::new(),
+        ret_type: TY_I64,
+        zone: ZoneTag::ZoneA,
+        forbid_cow_clone: true,
+        declared_effects: Vec::new(),
+        unwind_tier: UnwindTier::NoUnwind,
+    });
+
+    let mut cfg = CfgBuilder::new();
+    let entry_blk = cfg.new_block();
+    cfg.switch_to_block(entry_blk);
+    let zero = cfg.emit(
+        UpqNode::with_imm64(
+            OpCode::ConstInt,
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+            0,
+            0,
+        ),
+        TY_I64,
+        DebugSpan::DUMMY,
+    );
+    cfg.emit(
+        UpqNode::new(
+            OpCode::Return,
+            NodeMeta::pack(
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Zero,
+                OperandEnc::Inline3,
+            ),
+            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+            zero.raw(),
+            0,
+            0,
+        ),
+        TY_UNIT,
+        DebugSpan::DUMMY,
+    );
+    module.functions.push(cfg.finish(ENTRY_FN_ID, 0));
+    module.entry_fn_id = Some(ENTRY_FN_ID);
+    module
+}
 
 #[test]
 fn rt_49_six_lane_zero_rustc_and_r02_nan_canonicalization() {
@@ -87,10 +152,25 @@ fn rt_52_direct_native_wasm_and_spirv_emitters_enforce_hardening() {
     rv.ret();
     assert_eq!(rv.finish().len(), 8);
 
-    let mut wasm = WasmDetEmitter::new("entry", 32);
-    assert!(wasm.set_body_ops(vec![0xFE, 0x00, 0x0B]).is_err());
-    assert_eq!(&wasm.emit()[..4], b"\0asm");
+    // Wasm-Det hardening: reject forbidden atomic opcode prefix 0xFE in code section
+    let mut atomic_wasm = Vec::new();
+    atomic_wasm.extend_from_slice(&WASM_MAGIC);
+    atomic_wasm.extend_from_slice(&WASM_VERSION.to_le_bytes());
+    atomic_wasm.extend_from_slice(&[0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7E]);
+    atomic_wasm.extend_from_slice(&[0x03, 0x02, 0x01, 0x00]);
+    atomic_wasm.extend_from_slice(&[0x0A, 0x06, 0x01, 0x04, 0x00, 0xFE, 0x00, 0x0B]);
+    assert!(validate_wasm_binary(&atomic_wasm).is_err());
 
-    let spv = SpirvEmitter::emit_minimal_compute_kernel();
-    assert_eq!(spv[0], SpirvEmitter::MAGIC);
+    let module = build_minimal_entry_module();
+    let wasm = compile_module_wasm32(&module).expect("minimal Wasm-Det module must compile");
+    assert_eq!(&wasm[..4], &WASM_MAGIC);
+    let wasm_info = validate_wasm_binary(&wasm).expect("emitted Wasm binary must validate");
+    assert_eq!(wasm_info.version, WASM_VERSION);
+    assert!(wasm_info.within_client_budget);
+    assert_eq!(wasm_info.exports, ["entry"]);
+
+    let spv = compile_module_spirv(&module).expect("minimal SPIR-V compute kernel must compile");
+    assert_eq!(u32::from_le_bytes([spv[0], spv[1], spv[2], spv[3]]), SPIRV_MAGIC);
+    let spv_info = validate_spirv_binary(&spv).expect("emitted SPIR-V binary must validate");
+    assert_eq!(spv_info.entry_point_count, 1);
 }

@@ -92,7 +92,7 @@ enum CliAction { Help, Version, Run { cmd: Subcommand, rest: Vec<String> } }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 enum BuildTarget {
-    Elf64, Pe64, Aarch64Elf64, Aarch64Macho64, Riscv64Elf64, Wasm, Spirv, Rust0,
+    Elf64, Pe64, Aarch64Elf64, Aarch64Macho64, Riscv64Elf64, Wasm, Spirv, Rust0, CraneliftX64, CraneliftA64, CraneliftRv64,
 }
 
 const TARGET_TABLE: &[(BuildTarget, &[&str], &str, &str)] = &[
@@ -104,6 +104,9 @@ const TARGET_TABLE: &[(BuildTarget, &[&str], &str, &str)] = &[
     (BuildTarget::Wasm, &["wasm", "wasm32"], "a.wasm", "Wasm32 1.0"),
     (BuildTarget::Spirv, &["spirv", "spv"], "a.spv", "SPIR-V 1.6 Compute"),
     (BuildTarget::Rust0, &["rust0"], "a_rust0.rs", "Masterpiece Rust-0"),
+    (BuildTarget::CraneliftX64, &["cranelift", "cranelift-x86_64"], "a.cranelift.o", "Cranelift x86-64 ELF64 Object"),
+    (BuildTarget::CraneliftA64, &["cranelift-aarch64"], "a.cranelift.a64.o", "Cranelift AArch64 ELF64 Object"),
+    (BuildTarget::CraneliftRv64, &["cranelift-riscv64"], "a.cranelift.rv64.o", "Cranelift RISC-V 64 ELF64 Object"),
 ];
 
 impl BuildTarget {
@@ -371,6 +374,9 @@ fn emit_target_bytes(target: BuildTarget, module: &UpqModule) -> Result<Vec<u8>,
             Ok(wasm)
         }
         BuildTarget::Rust0 => Ok(emit_single_crate_rust0(module, &collect_range_certs(module)).into_bytes()),
+        BuildTarget::CraneliftX64 => gift_codegen::cranelift_backend::compile_module_cranelift(module, gift_codegen::cranelift_backend::CraneliftTarget::X86_64Linux).map(|r| r.object_bytes),
+        BuildTarget::CraneliftA64 => gift_codegen::cranelift_backend::compile_module_cranelift(module, gift_codegen::cranelift_backend::CraneliftTarget::AArch64Linux).map(|r| r.object_bytes),
+        BuildTarget::CraneliftRv64 => gift_codegen::cranelift_backend::compile_module_cranelift(module, gift_codegen::cranelift_backend::CraneliftTarget::Riscv64Linux).map(|r| r.object_bytes),
     }
 }
 

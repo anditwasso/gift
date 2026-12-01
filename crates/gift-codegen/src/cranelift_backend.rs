@@ -1,0 +1,935 @@
+#![forbid(unsafe_code)]
+//! Gift Tier-2 Anti-NIH Industrial Compiler Backend powered by Bytecode Alliance Cranelift.
+//!
+//! Lowers [`gift_ir::module::UpqModule`] GPQ-SSA functions through Cranelift's
+//! ISLE instruction selector, `regalloc2` register allocator, and e-graph/LICM
+//! mid-end optimizer (`opt_level = "speed"`) to emit native ELF64 `.o` object bytes.
+//!
+//! When built without `--features cranelift-backend`, a zero-dependency stub is
+//! compiled so default 0-dep builds remain warning-free.
+
+use gift_ir::module::UpqModule;
+
+/// Target architecture and OS triple for Cranelift ELF64 object emission.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum CraneliftTarget {
+    /// Current host platform triple (`target_lexicon::Triple::host()`).
+    Host,
+    /// Linux x86-64 ELF64 (`x86_64-unknown-linux-gnu`).
+    X86_64Linux,
+    /// Linux AArch64 ELF64 (`aarch64-unknown-linux-gnu`).
+    AArch64Linux,
+    /// Linux RISC-V 64-bit GC ELF64 (`riscv64gc-unknown-linux-gnu`).
+    Riscv64Linux,
+}
+
+/// Output of a Cranelift module compilation into relocatable object bytes.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct CraneliftEmitResult {
+    /// Emitted ELF64 (or host-native) relocatable `.o` object bytes.
+    pub object_bytes: Vec<u8>,
+    /// Canonical target triple string used to configure the Cranelift ISA.
+    pub target_triple: String,
+    /// Number of function bodies defined and lowered into the object file.
+    pub functions_compiled: usize,
+    /// Cranelift optimization level configured on the ISA (`"speed"`).
+    pub opt_level: &'static str,
+}
+
+/// Compiles a [`UpqModule`] into relocatable object bytes using Cranelift (`opt_level = "speed"`).
+#[cfg(feature = "cranelift-backend")]
+pub fn compile_module_cranelift(
+    module: &UpqModule,
+    target: CraneliftTarget,
+) -> Result<CraneliftEmitResult, String> {
+    imp::compile_module(module, target)
+}
+
+/// Zero-dependency stub returned when the `cranelift-backend` feature is disabled.
+#[cfg(not(feature = "cranelift-backend"))]
+pub fn compile_module_cranelift(
+    _module: &UpqModule,
+    _target: CraneliftTarget,
+) -> Result<CraneliftEmitResult, String> {
+    Err("cranelift-backend feature is not enabled; rebuild with --features cranelift-backend"
+        .to_string())
+}
+
+#[cfg(feature = "cranelift-backend")]
+mod imp {
+    use std::collections::BTreeMap;
+    use std::str::FromStr;
+
+    use cranelift_codegen::ir::condcodes::IntCC;
+    use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, TrapCode, Value, types};
+    use cranelift_codegen::isa;
+    use cranelift_codegen::settings::{self, Configurable};
+    use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+    use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
+    use cranelift_object::{ObjectBuilder, ObjectModule};
+    use gift_ir::module::{CmpPred, TY_UNIT, UpqModule};
+    use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
+    use target_lexicon::Triple;
+
+    use super::{CraneliftEmitResult, CraneliftTarget};
+
+    const OPT_LEVEL: &str = "speed";
+
+    #[derive(Debug, Clone)]
+    struct DeclaredFn {
+        func_id: FuncId,
+        name: String,
+        param_count: usize,
+        returns_value: bool,
+    }
+
+    pub(super) fn compile_module(
+        module: &UpqModule,
+        target: CraneliftTarget,
+    ) -> Result<CraneliftEmitResult, String> {
+        if module.functions.is_empty() {
+            return Err("UpqModule contains no functions to compile".to_string());
+        }
+
+        let triple = resolve_triple(target)?;
+        let target_triple = triple.to_string();
+
+        let mut flag_builder = settings::builder();
+        flag_builder
+            .set("opt_level", OPT_LEVEL)
+            .map_err(|e| format!("failed to set Cranelift opt_level={OPT_LEVEL}: {e}"))?;
+        flag_builder
+            .set("is_pic", "true")
+            .map_err(|e| format!("failed to set Cranelift is_pic=true: {e}"))?;
+        let flags = settings::Flags::new(flag_builder);
+
+        let isa_builder = isa::lookup(triple)
+            .map_err(|e| format!("unsupported Cranelift target `{target_triple}`: {e}"))?;
+        let target_isa = isa_builder
+            .finish(flags)
+            .map_err(|e| format!("failed to build Cranelift ISA `{target_triple}`: {e}"))?;
+
+        let obj_name = if module.name.is_empty() {
+            "gift_module".to_string()
+        } else {
+            module.name.clone()
+        };
+        let obj_builder = ObjectBuilder::new(target_isa, obj_name, default_libcall_names())
+            .map_err(|e| format!("failed to create Cranelift ObjectBuilder: {e}"))?;
+        let mut obj_module = ObjectModule::new(obj_builder);
+
+        let declared = declare_all_functions(module, &mut obj_module)?;
+
+        let mut ctx = obj_module.make_context();
+        let mut fn_builder_ctx = FunctionBuilderContext::new();
+        let mut functions_compiled = 0usize;
+
+        for arena in &module.functions {
+            if !arena.validate() {
+                return Err(format!(
+                    "UpqFunctionArena fn_def_id={} failed structural validation",
+                    arena.fn_def_id
+                ));
+            }
+            let decl = declared.get(&arena.fn_def_id).ok_or_else(|| {
+                format!("missing Cranelift declaration for fn_def_id={}", arena.fn_def_id)
+            })?;
+
+            ctx.func.signature = build_signature(&obj_module, decl.param_count, decl.returns_value);
+
+            lower_function(
+                arena,
+                decl,
+                &declared,
+                &mut obj_module,
+                &mut ctx.func,
+                &mut fn_builder_ctx,
+            )?;
+
+            obj_module
+                .define_function(decl.func_id, &mut ctx)
+                .map_err(|e| format!("Cranelift failed to define `{}`: {e}", decl.name))?;
+            obj_module.clear_context(&mut ctx);
+            functions_compiled += 1;
+        }
+
+        let product = obj_module.finish();
+        let object_bytes = product
+            .emit()
+            .map_err(|e| format!("failed to emit Cranelift object bytes: {e}"))?;
+
+        Ok(CraneliftEmitResult {
+            object_bytes,
+            target_triple,
+            functions_compiled,
+            opt_level: OPT_LEVEL,
+        })
+    }
+
+    fn resolve_triple(target: CraneliftTarget) -> Result<Triple, String> {
+        match target {
+            CraneliftTarget::Host => Ok(Triple::host()),
+            CraneliftTarget::X86_64Linux => Triple::from_str("x86_64-unknown-linux-gnu")
+                .map_err(|e| format!("invalid x86_64 Linux triple: {e}")),
+            CraneliftTarget::AArch64Linux => Triple::from_str("aarch64-unknown-linux-gnu")
+                .map_err(|e| format!("invalid aarch64 Linux triple: {e}")),
+            CraneliftTarget::Riscv64Linux => Triple::from_str("riscv64gc-unknown-linux-gnu")
+                .map_err(|e| format!("invalid riscv64 Linux triple: {e}")),
+        }
+    }
+
+    fn build_signature(
+        obj_module: &ObjectModule,
+        param_count: usize,
+        returns_value: bool,
+    ) -> cranelift_codegen::ir::Signature {
+        let mut sig = obj_module.make_signature();
+        for _ in 0..param_count {
+            sig.params.push(AbiParam::new(types::I64));
+        }
+        if returns_value {
+            sig.returns.push(AbiParam::new(types::I64));
+        }
+        sig
+    }
+
+    fn resolve_param_count(sig_param_count: u32, arena: Option<&UpqFunctionArena>) -> usize {
+        let mut count = sig_param_count;
+        if let Some(a) = arena {
+            for node in &a.nodes {
+                if node.opcode() == Some(OpCode::Param) {
+                    count = count.max(node.a.saturating_add(1));
+                }
+            }
+        }
+        count as usize
+    }
+
+    fn declare_all_functions(
+        module: &UpqModule,
+        obj_module: &mut ObjectModule,
+    ) -> Result<BTreeMap<u64, DeclaredFn>, String> {
+        let mut declared = BTreeMap::new();
+
+        for fn_sig in &module.fn_sigs {
+            let arena = module.find_fn_by_id(fn_sig.fn_def_id);
+            let param_count = resolve_param_count(fn_sig.param_count, arena);
+            let returns_value = fn_sig.ret_type != TY_UNIT;
+            let linkage = if arena.is_some() {
+                Linkage::Export
+            } else {
+                Linkage::Import
+            };
+            let clif_sig = build_signature(obj_module, param_count, returns_value);
+            let func_id = obj_module
+                .declare_function(&fn_sig.name, linkage, &clif_sig)
+                .map_err(|e| format!("failed to declare function `{}`: {e}", fn_sig.name))?;
+            declared.insert(
+                fn_sig.fn_def_id,
+                DeclaredFn {
+                    func_id,
+                    name: fn_sig.name.clone(),
+                    param_count,
+                    returns_value,
+                },
+            );
+        }
+
+        for arena in &module.functions {
+            if declared.contains_key(&arena.fn_def_id) {
+                continue;
+            }
+            let name = format!("gift_fn_{}", arena.fn_def_id);
+            let param_count = resolve_param_count(0, Some(arena));
+            let returns_value = true;
+            let clif_sig = build_signature(obj_module, param_count, returns_value);
+            let func_id = obj_module
+                .declare_function(&name, Linkage::Export, &clif_sig)
+                .map_err(|e| format!("failed to declare function `{name}`: {e}"))?;
+            declared.insert(
+                arena.fn_def_id,
+                DeclaredFn {
+                    func_id,
+                    name,
+                    param_count,
+                    returns_value,
+                },
+            );
+        }
+
+        Ok(declared)
+    }
+
+    fn map_cmp_pred(pred: CmpPred) -> IntCC {
+        match pred {
+            CmpPred::Eq => IntCC::Equal,
+            CmpPred::Ne => IntCC::NotEqual,
+            CmpPred::LtS => IntCC::SignedLessThan,
+            CmpPred::LeS => IntCC::SignedLessThanOrEqual,
+            CmpPred::GtS => IntCC::SignedGreaterThan,
+            CmpPred::GeS => IntCC::SignedGreaterThanOrEqual,
+            CmpPred::LtU => IntCC::UnsignedLessThan,
+            CmpPred::LeU => IntCC::UnsignedLessThanOrEqual,
+            CmpPred::GtU => IntCC::UnsignedGreaterThan,
+            CmpPred::GeU => IntCC::UnsignedGreaterThanOrEqual,
+        }
+    }
+
+    fn node_var(arena: &UpqFunctionArena, node_idx: usize, operand: u32) -> Result<Variable, String> {
+        let idx = operand as usize;
+        if idx >= arena.nodes.len() {
+            return Err(format!(
+                "operand NodeId({operand}) out of bounds (node_count={}) at fn_def_id={} node {node_idx}",
+                arena.nodes.len(),
+                arena.fn_def_id
+            ));
+        }
+        Ok(Variable::from_u32(operand))
+    }
+
+    fn collect_phi_copies(
+        arena: &UpqFunctionArena,
+        from_block: u32,
+        target_block: usize,
+    ) -> Result<Vec<(Variable, Variable)>, String> {
+        let Some(span) = arena.block_spans.get(target_block) else {
+            return Ok(Vec::new());
+        };
+        let start = span.node_start as usize;
+        let end = start + (span.node_len as usize);
+        let mut copies = Vec::new();
+        for node_idx in start..end {
+            let node = arena.nodes[node_idx];
+            if node.opcode() != Some(OpCode::Phi) {
+                break;
+            }
+            if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
+                && let Some(pairs) = arena.ext_slice(node.a, node.b)
+            {
+                let dst_var = Variable::from_u32(
+                    u32::try_from(node_idx).map_err(|_| "node index exceeds u32".to_string())?,
+                );
+                for pair in pairs.as_chunks::<2>().0 {
+                    if pair[0] == from_block {
+                        let src_var = node_var(arena, node_idx, pair[1])?;
+                        copies.push((dst_var, src_var));
+                    }
+                }
+            }
+        }
+        Ok(copies)
+    }
+
+    fn emit_parallel_phi_copies(
+        builder: &mut FunctionBuilder<'_>,
+        copies: &[(Variable, Variable)],
+    ) {
+        if copies.is_empty() {
+            return;
+        }
+        let values: Vec<(Variable, Value)> = copies
+            .iter()
+            .map(|&(dst, src)| (dst, builder.use_var(src)))
+            .collect();
+        for (dst, val) in values {
+            builder.def_var(dst, val);
+        }
+    }
+
+    fn lower_function(
+        arena: &UpqFunctionArena,
+        decl: &DeclaredFn,
+        declared: &BTreeMap<u64, DeclaredFn>,
+        obj_module: &mut ObjectModule,
+        func: &mut cranelift_codegen::ir::Function,
+        fn_builder_ctx: &mut FunctionBuilderContext,
+    ) -> Result<(), String> {
+        let mut builder = FunctionBuilder::new(func, fn_builder_ctx);
+
+        let block_count = if arena.block_spans.is_empty() {
+            1
+        } else {
+            arena.block_spans.len()
+        };
+        let clif_blocks: Vec<Block> = (0..block_count).map(|_| builder.create_block()).collect();
+
+        builder.append_block_params_for_function_params(clif_blocks[0]);
+        let entry_params: Vec<Value> = builder.block_params(clif_blocks[0]).to_vec();
+
+        let node_count = u32::try_from(arena.nodes.len())
+            .map_err(|_| format!("node count exceeds u32 in `{}`", decl.name))?;
+        for idx in 0..node_count {
+            builder.declare_var(Variable::from_u32(idx), types::I64);
+        }
+
+        let block_ranges: Vec<(usize, usize)> = if arena.block_spans.is_empty() {
+            vec![(0, arena.nodes.len())]
+        } else {
+            arena
+                .block_spans
+                .iter()
+                .map(|span| {
+                    let start = span.node_start as usize;
+                    (start, start + (span.node_len as usize))
+                })
+                .collect()
+        };
+
+        for (blk_idx, &(start, end)) in block_ranges.iter().enumerate() {
+            builder.switch_to_block(clif_blocks[blk_idx]);
+            let cur_block = u32::try_from(blk_idx)
+                .map_err(|_| format!("block index exceeds u32 in `{}`", decl.name))?;
+            let mut terminated = false;
+
+            for node_idx in start..end {
+                if terminated {
+                    break;
+                }
+                let node = arena.nodes[node_idx];
+                let op = node.opcode().ok_or_else(|| {
+                    format!(
+                        "invalid UPQ opcode {:#04x} in `{}` node {node_idx}",
+                        node.op, decl.name
+                    )
+                })?;
+                let dst_var = Variable::from_u32(
+                    u32::try_from(node_idx)
+                        .map_err(|_| format!("node index exceeds u32 in `{}`", decl.name))?,
+                );
+
+                match op {
+                    OpCode::Nop
+                    | OpCode::Phi
+                    | OpCode::Assume
+                    | OpCode::ProofWitness
+                    | OpCode::GhostEval
+                    | OpCode::CostTick
+                    | OpCode::PotentialShift
+                    | OpCode::EndLoan
+                    | OpCode::Drop
+                    | OpCode::Fence => {}
+
+                    OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
+                        let z = builder.ins().iconst(types::I64, 0);
+                        builder.def_var(dst_var, z);
+                    }
+
+                    OpCode::Param => {
+                        let param_idx = node.a as usize;
+                        let &val = entry_params.get(param_idx).ok_or_else(|| {
+                            format!(
+                                "Param({param_idx}) out of bounds (param_count={}) in `{}`",
+                                entry_params.len(),
+                                decl.name
+                            )
+                        })?;
+                        builder.def_var(dst_var, val);
+                    }
+
+                    OpCode::ConstInt => {
+                        let imm = node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64;
+                        let val = builder.ins().iconst(types::I64, imm);
+                        builder.def_var(dst_var, val);
+                    }
+
+                    OpCode::ConstBool => {
+                        let imm = i64::from(node.a != 0);
+                        let val = builder.ins().iconst(types::I64, imm);
+                        builder.def_var(dst_var, val);
+                    }
+
+                    OpCode::IAdd
+                    | OpCode::ISub
+                    | OpCode::IMul
+                    | OpCode::IDivS
+                    | OpCode::IDivU
+                    | OpCode::IRemS
+                    | OpCode::IRemU
+                    | OpCode::BitAnd
+                    | OpCode::BitOr
+                    | OpCode::BitXor
+                    | OpCode::Shl
+                    | OpCode::ShrS
+                    | OpCode::ShrU => {
+                        let lhs_var = node_var(arena, node_idx, node.a)?;
+                        let rhs_var = node_var(arena, node_idx, node.b)?;
+                        let lhs = builder.use_var(lhs_var);
+                        let rhs = builder.use_var(rhs_var);
+                        let res = match op {
+                            OpCode::IAdd => builder.ins().iadd(lhs, rhs),
+                            OpCode::ISub => builder.ins().isub(lhs, rhs),
+                            OpCode::IMul => builder.ins().imul(lhs, rhs),
+                            OpCode::IDivS => builder.ins().sdiv(lhs, rhs),
+                            OpCode::IDivU => builder.ins().udiv(lhs, rhs),
+                            OpCode::IRemS => builder.ins().srem(lhs, rhs),
+                            OpCode::IRemU => builder.ins().urem(lhs, rhs),
+                            OpCode::BitAnd => builder.ins().band(lhs, rhs),
+                            OpCode::BitOr => builder.ins().bor(lhs, rhs),
+                            OpCode::BitXor => builder.ins().bxor(lhs, rhs),
+                            OpCode::Shl => builder.ins().ishl(lhs, rhs),
+                            OpCode::ShrS => builder.ins().sshr(lhs, rhs),
+                            OpCode::ShrU => builder.ins().ushr(lhs, rhs),
+                            _ => unreachable!(),
+                        };
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::INeg => {
+                        let src_var = node_var(arena, node_idx, node.a)?;
+                        let src = builder.use_var(src_var);
+                        let res = builder.ins().ineg(src);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::BitNot => {
+                        let src_var = node_var(arena, node_idx, node.a)?;
+                        let src = builder.use_var(src_var);
+                        let res = builder.ins().bnot(src);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::Load
+                    | OpCode::SExt
+                    | OpCode::ZExt
+                    | OpCode::Trunc
+                    | OpCode::BitCast
+                    | OpCode::Dup => {
+                        let src_var = node_var(arena, node_idx, node.a)?;
+                        let src = builder.use_var(src_var);
+                        builder.def_var(dst_var, src);
+                    }
+
+                    OpCode::Store => {
+                        let target_var = node_var(arena, node_idx, node.a)?;
+                        let val_var = node_var(arena, node_idx, node.b)?;
+                        let val = builder.use_var(val_var);
+                        builder.def_var(target_var, val);
+                    }
+
+                    OpCode::ICmp => {
+                        let pred = CmpPred::from_u32(node.c).ok_or_else(|| {
+                            format!(
+                                "invalid ICmp predicate {} in `{}` node {node_idx}",
+                                node.c, decl.name
+                            )
+                        })?;
+                        let lhs_var = node_var(arena, node_idx, node.a)?;
+                        let rhs_var = node_var(arena, node_idx, node.b)?;
+                        let lhs = builder.use_var(lhs_var);
+                        let rhs = builder.use_var(rhs_var);
+                        let cmp_i8 = builder.ins().icmp(map_cmp_pred(pred), lhs, rhs);
+                        let res = builder.ins().uextend(types::I64, cmp_i8);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::Select | OpCode::CtSelect => {
+                        let cond_var = node_var(arena, node_idx, node.a)?;
+                        let then_var = node_var(arena, node_idx, node.b)?;
+                        let else_var = node_var(arena, node_idx, node.c)?;
+                        let cond = builder.use_var(cond_var);
+                        let then_val = builder.use_var(then_var);
+                        let else_val = builder.use_var(else_var);
+                        let cond_bool = builder.ins().icmp_imm(IntCC::NotEqual, cond, 0);
+                        let res = builder.ins().select(cond_bool, then_val, else_val);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::Jump => {
+                        let target_idx = node.a as usize;
+                        let &target_blk = clif_blocks.get(target_idx).ok_or_else(|| {
+                            format!(
+                                "Jump target BlockId({target_idx}) out of bounds in `{}`",
+                                decl.name
+                            )
+                        })?;
+                        let copies = collect_phi_copies(arena, cur_block, target_idx)?;
+                        emit_parallel_phi_copies(&mut builder, &copies);
+                        builder.ins().jump(target_blk, &[]);
+                        terminated = true;
+                    }
+
+                    OpCode::Branch => {
+                        let cond_var = node_var(arena, node_idx, node.a)?;
+                        let then_idx = node.b as usize;
+                        let else_idx = node.c as usize;
+                        let &then_blk = clif_blocks.get(then_idx).ok_or_else(|| {
+                            format!(
+                                "Branch then target BlockId({then_idx}) out of bounds in `{}`",
+                                decl.name
+                            )
+                        })?;
+                        let &else_blk = clif_blocks.get(else_idx).ok_or_else(|| {
+                            format!(
+                                "Branch else target BlockId({else_idx}) out of bounds in `{}`",
+                                decl.name
+                            )
+                        })?;
+
+                        let then_copies = collect_phi_copies(arena, cur_block, then_idx)?;
+                        let else_copies = collect_phi_copies(arena, cur_block, else_idx)?;
+                        let cond = builder.use_var(cond_var);
+
+                        let then_edge = if then_copies.is_empty() {
+                            then_blk
+                        } else {
+                            builder.create_block()
+                        };
+                        let else_edge = if else_copies.is_empty() {
+                            else_blk
+                        } else {
+                            builder.create_block()
+                        };
+
+                        builder.ins().brif(cond, then_edge, &[], else_edge, &[]);
+
+                        if !then_copies.is_empty() {
+                            builder.switch_to_block(then_edge);
+                            emit_parallel_phi_copies(&mut builder, &then_copies);
+                            builder.ins().jump(then_blk, &[]);
+                        }
+                        if !else_copies.is_empty() {
+                            builder.switch_to_block(else_edge);
+                            emit_parallel_phi_copies(&mut builder, &else_copies);
+                            builder.ins().jump(else_blk, &[]);
+                        }
+                        terminated = true;
+                    }
+
+                    OpCode::Call | OpCode::TailCall => {
+                        let callee_id = u64::from(node.a);
+                        let callee = declared.get(&callee_id).ok_or_else(|| {
+                            format!(
+                                "unresolved callee fn_def_id={callee_id} called from `{}`",
+                                decl.name
+                            )
+                        })?;
+                        let arg_ids: Vec<u32> = match node.meta_decoded().operand_enc() {
+                            OperandEnc::ExtSlice => arena
+                                .ext_slice(node.b, node.c)
+                                .ok_or_else(|| {
+                                    format!(
+                                        "invalid ext_operands slice ({}, {}) in `{}`",
+                                        node.b, node.c, decl.name
+                                    )
+                                })?
+                                .to_vec(),
+                            _ => [node.b, node.c]
+                                .into_iter()
+                                .take(callee.param_count)
+                                .filter(|&id| id != NodeId::NONE.raw())
+                                .collect(),
+                        };
+                        if arg_ids.len() != callee.param_count {
+                            return Err(format!(
+                                "call arity mismatch in `{}` calling `{}`: expected {}, got {}",
+                                decl.name,
+                                callee.name,
+                                callee.param_count,
+                                arg_ids.len()
+                            ));
+                        }
+                        let mut arg_vals = Vec::with_capacity(arg_ids.len());
+                        for arg_id in arg_ids {
+                            let arg_var = node_var(arena, node_idx, arg_id)?;
+                            arg_vals.push(builder.use_var(arg_var));
+                        }
+                        let local_callee =
+                            obj_module.declare_func_in_func(callee.func_id, builder.func);
+                        let call_inst = builder.ins().call(local_callee, &arg_vals);
+                        let ret_val = match builder.inst_results(call_inst).first().copied() {
+                            Some(v) => v,
+                            None => builder.ins().iconst(types::I64, 0),
+                        };
+                        builder.def_var(dst_var, ret_val);
+
+                        if op == OpCode::TailCall {
+                            if decl.returns_value {
+                                builder.ins().return_(&[ret_val]);
+                            } else {
+                                builder.ins().return_(&[]);
+                            }
+                            terminated = true;
+                        }
+                    }
+
+                    OpCode::Return => {
+                        if decl.returns_value {
+                            let ret_val = if node.a == NodeId::NONE.raw() {
+                                builder.ins().iconst(types::I64, 0)
+                            } else {
+                                let ret_var = node_var(arena, node_idx, node.a)?;
+                                builder.use_var(ret_var)
+                            };
+                            builder.ins().return_(&[ret_val]);
+                        } else {
+                            builder.ins().return_(&[]);
+                        }
+                        terminated = true;
+                    }
+
+                    OpCode::Assert => {
+                        let cond_var = node_var(arena, node_idx, node.a)?;
+                        let cond = builder.use_var(cond_var);
+                        builder.ins().trapz(cond, TrapCode::unwrap_user(1));
+                    }
+
+                    OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => {
+                        builder.ins().trap(TrapCode::unwrap_user(1));
+                        terminated = true;
+                    }
+
+                    other => {
+                        return Err(format!(
+                            "unsupported UPQ opcode {} in `{}` node {node_idx}",
+                            other.name(),
+                            decl.name
+                        ));
+                    }
+                }
+            }
+
+            if !terminated {
+                if blk_idx + 1 < clif_blocks.len() {
+                    let copies = collect_phi_copies(arena, cur_block, blk_idx + 1)?;
+                    emit_parallel_phi_copies(&mut builder, &copies);
+                    builder.ins().jump(clif_blocks[blk_idx + 1], &[]);
+                } else if decl.returns_value {
+                    let zero = builder.ins().iconst(types::I64, 0);
+                    builder.ins().return_(&[zero]);
+                } else {
+                    builder.ins().return_(&[]);
+                }
+            }
+        }
+
+        builder.seal_all_blocks();
+        builder.finalize();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gift_ir::module::{CfgBuilder, CmpPred, IrFnSig, TY_BOOL, TY_I64, TY_UNIT, UpqModule};
+    use gift_ir::span::DebugSpan;
+    use gift_ir::upq::{
+        MultGrade, NodeFlags, NodeMeta, OpCode, OperandEnc, UnwindTier, UpqNode, ZoneTag,
+    };
+
+    use super::{CraneliftTarget, compile_module_cranelift};
+
+    fn pure_meta(enc: OperandEnc) -> NodeMeta {
+        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, enc)
+    }
+
+    fn term_meta() -> NodeMeta {
+        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3)
+    }
+
+    fn const_i64(val: i64) -> UpqNode {
+        UpqNode::with_imm64(
+            OpCode::ConstInt,
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+            val as u64,
+            0,
+        )
+    }
+
+    fn build_fib_module() -> UpqModule {
+        let mut module = UpqModule::new("fib_cranelift_test");
+        module.intern_default_types();
+
+        let fn_id: u64 = 1;
+        let mut cfg = CfgBuilder::new();
+        let b_entry = cfg.new_block();
+        let b_base = cfg.new_block();
+        let b_rec = cfg.new_block();
+
+        cfg.switch_to_block(b_entry);
+        let n = cfg.emit(
+            UpqNode::new(
+                OpCode::Param,
+                pure_meta(OperandEnc::Inline3),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                0,
+                0,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let c1 = cfg.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
+        let cmp = cfg.emit(
+            UpqNode::new(
+                OpCode::ICmp,
+                pure_meta(OperandEnc::Inline3),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                n.raw(),
+                c1.raw(),
+                CmpPred::LeS.as_u32(),
+            ),
+            TY_BOOL,
+            DebugSpan::DUMMY,
+        );
+        cfg.emit(
+            UpqNode::new(
+                OpCode::Branch,
+                term_meta(),
+                NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+                cmp.raw(),
+                b_base.raw(),
+                b_rec.raw(),
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        cfg.switch_to_block(b_base);
+        cfg.emit(
+            UpqNode::new(
+                OpCode::Return,
+                term_meta(),
+                NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+                n.raw(),
+                0,
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        cfg.switch_to_block(b_rec);
+        let n1 = cfg.emit(
+            UpqNode::new(
+                OpCode::ISub,
+                pure_meta(OperandEnc::Inline3),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                n.raw(),
+                c1.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let f1 = cfg.emit(
+            UpqNode::new(
+                OpCode::Call,
+                NodeMeta::pack(
+                    ZoneTag::ZoneA,
+                    UnwindTier::NoUnwind,
+                    MultGrade::Unrestricted,
+                    OperandEnc::Inline3,
+                ),
+                NodeFlags::EMPTY,
+                fn_id as u32,
+                n1.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let c2 = cfg.emit(const_i64(2), TY_I64, DebugSpan::DUMMY);
+        let n2 = cfg.emit(
+            UpqNode::new(
+                OpCode::ISub,
+                pure_meta(OperandEnc::Inline3),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                n.raw(),
+                c2.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let f2 = cfg.emit(
+            UpqNode::new(
+                OpCode::Call,
+                NodeMeta::pack(
+                    ZoneTag::ZoneA,
+                    UnwindTier::NoUnwind,
+                    MultGrade::Unrestricted,
+                    OperandEnc::Inline3,
+                ),
+                NodeFlags::EMPTY,
+                fn_id as u32,
+                n2.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let sum = cfg.emit(
+            UpqNode::new(
+                OpCode::IAdd,
+                pure_meta(OperandEnc::Inline3),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                f1.raw(),
+                f2.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        cfg.emit(
+            UpqNode::new(
+                OpCode::Return,
+                term_meta(),
+                NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+                sum.raw(),
+                0,
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        cfg.add_edge(b_entry, b_base);
+        cfg.add_edge(b_entry, b_rec);
+        let arena = cfg.finish(fn_id, 1);
+
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id: fn_id,
+            name: String::from("fib"),
+            param_count: 1,
+            param_types: vec![TY_I64],
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.functions.push(arena);
+        module.entry_fn_id = Some(fn_id);
+        module
+    }
+
+    #[cfg(feature = "cranelift-backend")]
+    #[test]
+    fn cranelift_emits_elf64_object_for_fib() {
+        let module = build_fib_module();
+        let result = compile_module_cranelift(&module, CraneliftTarget::X86_64Linux)
+            .expect("Cranelift x86_64 compilation should succeed");
+
+        assert!(
+            result.object_bytes.starts_with(b"\x7fELF"),
+            "emitted object must begin with ELF64 magic"
+        );
+        assert_eq!(result.functions_compiled, 1);
+        assert_eq!(result.opt_level, "speed");
+        assert!(result.target_triple.contains("x86_64"));
+    }
+
+    #[cfg(not(feature = "cranelift-backend"))]
+    #[test]
+    fn cranelift_stub_reports_disabled_feature_cleanly() {
+        let module = build_fib_module();
+        let err = compile_module_cranelift(&module, CraneliftTarget::X86_64Linux)
+            .expect_err("stub must return Err when cranelift-backend feature is disabled");
+
+        assert!(err.contains("cranelift-backend"));
+        assert!(err.contains("--features cranelift-backend"));
+    }
+}

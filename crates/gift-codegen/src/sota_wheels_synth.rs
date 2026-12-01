@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
-//! Effect-driven Zone C `sota-wheels` (21/21 world-standard Rust crate) synthesizer.
-//! Enforces Gift's 4-Tier Anti-NIH Constitution: Tier 0/1 stays zero-dep; Tier 3 (Zone C)
-//! prunes dependencies strictly by declared static effect rows.
+//! Effect-driven Zone C `sota-wheels` (21/21 world-standard Rust crate) synthesizer
+//! plus the 5 audited Bytecode Alliance Cranelift Tier-2 compiler backend wheels
+//! (26 audited wheels total).
+//! Enforces Gift's 4-Tier Anti-NIH Constitution: Tier 0/1 stays zero-dep; Tier 2
+//! tooling/compiler-backend wheels remain quarantined from Zone C runtime manifests;
+//! Tier 3 (Zone C) prunes dependencies strictly by declared static effect rows.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -17,7 +20,7 @@ pub enum WheelTier {
     DevTest,
 }
 
-/// Static catalog entry for one of Gift's 21 audited `sota-wheels` crates.
+/// Static catalog entry for one of Gift's audited `sota-wheels` crates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SotaWheelSpec {
     pub crate_name: &'static str,
@@ -69,6 +72,27 @@ pub const SOTA_WHEELS_REGISTRY: [SotaWheelSpec; 21] = [
     wheel!("proptest", "1.5", "", true, DevTest, "property-testing", ["Test"]),
 ];
 
+/// Optional Tier-2 Bytecode Alliance Cranelift industrial compiler backend wheels
+/// gated behind the explicit `CompilerBackend` effect/category.
+pub const COMPILER_BACKEND_WHEELS: [SotaWheelSpec; 5] = [
+    wheel!("cranelift-codegen", "0.116", "", true, Tier2Tooling, "compiler-backend-codegen", ["CompilerBackend"]),
+    wheel!("cranelift-frontend", "0.116", "", true, Tier2Tooling, "compiler-backend-frontend", ["CompilerBackend"]),
+    wheel!("cranelift-module", "0.116", "", true, Tier2Tooling, "compiler-backend-module", ["CompilerBackend"]),
+    wheel!("cranelift-object", "0.116", "", true, Tier2Tooling, "compiler-backend-object", ["CompilerBackend"]),
+    wheel!("target-lexicon", "0.13", "", true, Tier2Tooling, "compiler-backend-target", ["CompilerBackend"]),
+];
+
+/// Total count of audited wheels across the 21 runtime/tooling registry and 5 Cranelift backend wheels.
+pub const AUDITED_WHEELS_TOTAL: usize =
+    SOTA_WHEELS_REGISTRY.len() + COMPILER_BACKEND_WHEELS.len();
+
+/// Iterates over all 26 audited wheels (21 core `sota-wheels` + 5 Cranelift compiler backend wheels).
+pub fn all_audited_wheels() -> impl Iterator<Item = &'static SotaWheelSpec> {
+    SOTA_WHEELS_REGISTRY
+        .iter()
+        .chain(COMPILER_BACKEND_WHEELS.iter())
+}
+
 /// Pruned Zone C wheel manifest synthesized from a [`UpqModule`]'s declared effect rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneCWheelPlan {
@@ -115,6 +139,32 @@ pub fn plan_zone_c_wheels(module: &UpqModule) -> ZoneCWheelPlan {
         selected_wheels: selected,
         cargo_toml_dependencies: deps,
         dev_dependencies: dev_deps,
+    }
+}
+
+/// Computes the optional Tier-2 Cranelift compiler backend wheel set when `module`
+/// declares the `CompilerBackend` effect.
+#[must_use]
+pub fn plan_compiler_backend_wheels(module: &UpqModule) -> ZoneCWheelPlan {
+    let active_effects: BTreeSet<String> =
+        module.effect_names.iter().map(|e| e.to_ascii_lowercase()).collect();
+
+    let (mut selected, mut deps) = (Vec::new(), String::new());
+    for spec in &COMPILER_BACKEND_WHEELS {
+        if spec
+            .trigger_effects
+            .iter()
+            .any(|t| active_effects.contains(&t.to_ascii_lowercase()))
+        {
+            selected.push(spec);
+            format_cargo_dep_line(&mut deps, spec);
+        }
+    }
+
+    ZoneCWheelPlan {
+        selected_wheels: selected,
+        cargo_toml_dependencies: deps,
+        dev_dependencies: String::new(),
     }
 }
 
@@ -171,5 +221,56 @@ mod tests {
         assert!(!names.contains("tonic"));
         assert!(!names.contains("ciborium"));
         assert!(plan.cargo_toml_dependencies.contains("default-features = false"));
+    }
+
+    #[test]
+    fn compiler_backend_catalog_contains_5_cranelift_wheels_and_26_total() {
+        assert_eq!(COMPILER_BACKEND_WHEELS.len(), 5);
+        assert_eq!(AUDITED_WHEELS_TOTAL, 26);
+
+        let backend_names: Vec<&str> = COMPILER_BACKEND_WHEELS.iter().map(|s| s.crate_name).collect();
+        for expected in [
+            "cranelift-codegen",
+            "cranelift-frontend",
+            "cranelift-module",
+            "cranelift-object",
+            "target-lexicon",
+        ] {
+            assert!(backend_names.contains(&expected));
+        }
+
+        for spec in &COMPILER_BACKEND_WHEELS {
+            assert_eq!(spec.tier, WheelTier::Tier2Tooling);
+            assert!(spec.trigger_effects.contains(&"CompilerBackend"));
+        }
+
+        let all_unique: BTreeSet<&str> = all_audited_wheels().map(|s| s.crate_name).collect();
+        assert_eq!(all_unique.len(), 26);
+    }
+
+    #[test]
+    fn compiler_backend_wheels_stay_quarantined_from_zone_c() {
+        let pure_plan = plan_compiler_backend_wheels(&UpqModule::new("pure_math"));
+        assert!(pure_plan.selected_wheels.is_empty());
+        assert!(pure_plan.cargo_toml_dependencies.is_empty());
+
+        let mut backend_mod = UpqModule::new("gift_cranelift_jit");
+        backend_mod.effect_names.push(String::from("CompilerBackend"));
+
+        let zone_c = plan_zone_c_wheels(&backend_mod);
+        assert!(zone_c.selected_wheels.is_empty());
+        assert!(zone_c.cargo_toml_dependencies.is_empty());
+
+        let backend_plan = plan_compiler_backend_wheels(&backend_mod);
+        assert_eq!(backend_plan.selected_wheels.len(), 5);
+        for expected in [
+            "cranelift-codegen",
+            "cranelift-frontend",
+            "cranelift-module",
+            "cranelift-object",
+            "target-lexicon",
+        ] {
+            assert!(backend_plan.cargo_toml_dependencies.contains(expected));
+        }
     }
 }

@@ -1006,6 +1006,7 @@ struct FnStorage {
     locs: Vec<StorageLoc>,
     saved_regs: Vec<Reg>,
     sub_rsp_i32: i32,
+    omit_fp: bool,
     analysis: FnAnalysis,
 }
 
@@ -1027,6 +1028,9 @@ impl FnStorage {
         };
 
         let arg_regs = abi.arg_regs();
+        let has_stack_params = arena.nodes.iter().any(|n| {
+            n.opcode() == Some(OpCode::Param) && (n.a as usize) >= arg_regs.len()
+        });
         let has_r8_r9_param = is_leaf
             && arena.nodes.iter().any(|n| {
                 n.opcode() == Some(OpCode::Param)
@@ -1089,12 +1093,17 @@ impl FnStorage {
             let max_stack = compute_max_stack_call_args(module, arena, abi);
             align_up_16(abi.shadow_space_bytes() + max_stack * 8)
         };
-        let total_below_rbp = align_up_16(saved_bytes + spill_count * 8 + call_area);
-        let sub_rsp = total_below_rbp.saturating_sub(saved_bytes);
+        let omit_fp = is_leaf && spill_count == 0 && !has_stack_params;
+        let sub_rsp = if omit_fp {
+            0
+        } else {
+            let total_below_rbp = align_up_16(saved_bytes + spill_count * 8 + call_area);
+            total_below_rbp.saturating_sub(saved_bytes)
+        };
         let sub_rsp_i32 =
             i32::try_from(sub_rsp).map_err(|_| String::from("function stack frame too large"))?;
 
-        Ok(Self { locs, saved_regs, sub_rsp_i32, analysis })
+        Ok(Self { locs, saved_regs, sub_rsp_i32, omit_fp, analysis })
     }
 
     #[inline]
@@ -1108,10 +1117,14 @@ impl FnStorage {
     }
 }
 
-fn emit_epilogue(asm: &mut X86Asm, saved_regs: &[Reg], sub_rsp_i32: i32) {
+fn emit_epilogue_no_ret(asm: &mut X86Asm, saved_regs: &[Reg], sub_rsp_i32: i32, omit_fp: bool) {
     if saved_regs.is_empty() {
         if sub_rsp_i32 > 0 {
-            asm.mov_rr(Reg::Rsp, Reg::Rbp);
+            if omit_fp {
+                asm.add_ri(Reg::Rsp, sub_rsp_i32);
+            } else {
+                asm.mov_rr(Reg::Rsp, Reg::Rbp);
+            }
         }
     } else {
         if sub_rsp_i32 > 0 {
@@ -1121,7 +1134,13 @@ fn emit_epilogue(asm: &mut X86Asm, saved_regs: &[Reg], sub_rsp_i32: i32) {
             asm.pop(reg);
         }
     }
-    asm.pop(Reg::Rbp);
+    if !omit_fp {
+        asm.pop(Reg::Rbp);
+    }
+}
+
+fn emit_epilogue(asm: &mut X86Asm, saved_regs: &[Reg], sub_rsp_i32: i32, omit_fp: bool) {
+    emit_epilogue_no_ret(asm, saved_regs, sub_rsp_i32, omit_fp);
     asm.ret();
 }
 
@@ -1130,6 +1149,7 @@ struct LowerCtx<'a> {
     arena: &'a UpqFunctionArena,
     abi: X86Abi,
     storage: &'a FnStorage,
+    body_label: LabelId,
     block_labels: &'a [LabelId],
     fn_labels: &'a BTreeMap<u64, LabelId>,
     print_i64_label: LabelId,
@@ -1158,8 +1178,10 @@ fn lower_function(
     let storage = FnStorage::build(module, arena, abi)?;
     asm.bind_label(fn_label);
     asm.endbr64();
-    asm.push(Reg::Rbp);
-    asm.mov_rr(Reg::Rbp, Reg::Rsp);
+    if !storage.omit_fp {
+        asm.push(Reg::Rbp);
+        asm.mov_rr(Reg::Rbp, Reg::Rsp);
+    }
     for &reg in &storage.saved_regs {
         asm.push(reg);
     }
@@ -1169,8 +1191,15 @@ fn lower_function(
 
     let block_count = arena.block_spans.len();
     let block_labels: Vec<LabelId> = (0..block_count).map(|_| asm.new_label()).collect();
+    let body_label = if block_count > 0 {
+        block_labels[0]
+    } else {
+        let lbl = asm.new_label();
+        asm.bind_label(lbl);
+        lbl
+    };
     let ctx = LowerCtx {
-        module, arena, abi, storage: &storage, block_labels: &block_labels,
+        module, arena, abi, storage: &storage, body_label, block_labels: &block_labels,
         fn_labels, print_i64_label, trap_label,
     };
 
@@ -1209,7 +1238,7 @@ fn lower_function(
 
     if !ends_with_terminator {
         asm.xor_r32(Reg::Rax, Reg::Rax);
-        emit_epilogue(asm, &storage.saved_regs, storage.sub_rsp_i32);
+        emit_epilogue(asm, &storage.saved_regs, storage.sub_rsp_i32, storage.omit_fp);
     }
     Ok(())
 }
@@ -1639,12 +1668,20 @@ impl LowerCtx<'_> {
             }
 
             OpCode::Select | OpCode::CtSelect => {
-                self.load_operand(asm, node.c, Reg::Rax)?;
+                // Branchless `CMOVNE` (`REX.W 0F 45 /r`):
+                // load `false_val` into `dst`, `test cond, cond`, `cmovne dst, true_val`.
                 let true_reg = self.operand_reg_or_load(asm, node.b, Reg::Rcx)?;
                 let cond_reg = self.operand_reg_or_load(asm, node.a, Reg::Rdx)?;
+                let dst = match self.storage.reg_of(node_idx) {
+                    Some(r) if r != true_reg && r != cond_reg => r,
+                    _ => Reg::Rax,
+                };
+                self.load_operand(asm, node.c, dst)?;
                 asm.test_rr(cond_reg, cond_reg);
-                asm.cmovne_rr(Reg::Rax, true_reg);
-                self.store_result(asm, node_idx, Reg::Rax);
+                asm.cmovne_rr(dst, true_reg);
+                if self.storage.reg_of(node_idx) != Some(dst) {
+                    self.store_result(asm, node_idx, dst);
+                }
             }
 
             OpCode::Load | OpCode::SExt | OpCode::ZExt
@@ -1745,7 +1782,12 @@ impl LowerCtx<'_> {
                 {
                     self.load_operand(asm, node.a, Reg::Rax)?;
                 }
-                emit_epilogue(asm, &self.storage.saved_regs, self.storage.sub_rsp_i32);
+                emit_epilogue(
+                    asm,
+                    &self.storage.saved_regs,
+                    self.storage.sub_rsp_i32,
+                    self.storage.omit_fp,
+                );
             }
 
             OpCode::Trap | OpCode::Unreachable => asm.ud2(),
@@ -1797,6 +1839,28 @@ impl LowerCtx<'_> {
         };
 
         let arg_regs = self.abi.arg_regs();
+
+        // Tail-Call Elimination (TCE) when all arguments fit in ABI registers:
+        // self-recursive tail calls move args and `jmp` back to `body_label` (O(1) stack);
+        // sibling tail calls move args, tear down the frame, and `jmp target_label`.
+        if is_tail && args.len() <= arg_regs.len() {
+            for (i, &arg_id) in args.iter().enumerate() {
+                self.load_operand(asm, arg_id, arg_regs[i])?;
+            }
+            if callee_id == self.arena.fn_def_id {
+                asm.jmp(self.body_label);
+            } else {
+                emit_epilogue_no_ret(
+                    asm,
+                    &self.storage.saved_regs,
+                    self.storage.sub_rsp_i32,
+                    self.storage.omit_fp,
+                );
+                asm.jmp(target_label);
+            }
+            return Ok(());
+        }
+
         let shadow = self.abi.shadow_space_bytes() as i32;
         for (i, &arg_id) in args.iter().enumerate().skip(arg_regs.len()) {
             let stack_off = shadow + ((i - arg_regs.len()) as i32) * 8;
@@ -1810,7 +1874,12 @@ impl LowerCtx<'_> {
         asm.call(target_label);
         self.store_result(asm, node_idx, Reg::Rax);
         if is_tail {
-            emit_epilogue(asm, &self.storage.saved_regs, self.storage.sub_rsp_i32);
+            emit_epilogue(
+                asm,
+                &self.storage.saved_regs,
+                self.storage.sub_rsp_i32,
+                self.storage.omit_fp,
+            );
         }
         Ok(())
     }
@@ -2127,5 +2196,223 @@ mod tests {
         assert!(!img.code.windows(2).any(|w| w == [0x41, 0x5D]));
         assert!(!img.code.windows(2).any(|w| w == [0x31, 0xC0]));
         assert_eq!(*img.code.last().expect("non-empty code"), 0xC3);
+    }
+
+    #[test]
+    fn branchless_select_emits_cmovne_without_jumps() {
+        let mut asm = X86Asm::new();
+        asm.cmovne_rr(Reg::Rax, Reg::Rcx);
+        asm.cmovne_rr(Reg::R8, Reg::R9);
+        let enc_img = asm.finish(0).expect("cmovne encoding");
+        assert_eq!(&enc_img.code[0..4], &[0x48, 0x0F, 0x45, 0xC1]);
+        assert_eq!(&enc_img.code[4..8], &[0x4D, 0x0F, 0x45, 0xC1]);
+
+        let mut cfg = CfgBuilder::new();
+        let entry = cfg.new_block();
+        cfg.switch_to_block(entry);
+        let cond = emit_pure(&mut cfg, OpCode::Param, 0, 0);
+        let t_val = emit_pure(&mut cfg, OpCode::Param, 1, 0);
+        let f_val = emit_pure(&mut cfg, OpCode::Param, 2, 0);
+        let sel = cfg.emit(
+            UpqNode::new(
+                OpCode::Select,
+                pure_meta(),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                cond.raw(),
+                t_val.raw(),
+                f_val.raw(),
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        emit_term(&mut cfg, OpCode::Return, sel.raw(), 0, 0);
+
+        let arena = cfg.finish(1, 1);
+        let module = make_module("select_cmovne", 1, vec![(make_sig(1, "sel", 3), arena.clone())]);
+        let (fixup_count, img) = lower_single_sysv(&module, &arena);
+
+        assert_eq!(fixup_count, 0, "Select must lower branchlessly with zero jumps");
+        assert!(img.code.windows(2).any(|w| w == [0x0F, 0x45]), "must emit CMOVNE (0F 45)");
+        assert!(!img.code.windows(2).any(|w| w == [0x0F, 0x84] || w == [0x0F, 0x85]));
+        assert_eq!(&img.code[0..4], &[0xF3, 0x0F, 0x1E, 0xFA]);
+        assert_eq!(*img.code.last().expect("non-empty code"), 0xC3);
+    }
+
+    #[test]
+    fn leaf_function_omits_frame_pointer_prologue_and_epilogue() {
+        let mut const_cfg = CfgBuilder::new();
+        let cb0 = const_cfg.new_block();
+        const_cfg.switch_to_block(cb0);
+        let c42 = emit_const(&mut const_cfg, 42);
+        emit_term(&mut const_cfg, OpCode::Return, c42.raw(), 0, 0);
+        let const_arena = const_cfg.finish(1, 1);
+        let const_mod = make_module(
+            "leaf_const",
+            1,
+            vec![(make_sig(1, "const42", 0), const_arena.clone())],
+        );
+
+        for abi in [X86Abi::SysV, X86Abi::Win64] {
+            let st = FnStorage::build(&const_mod, &const_arena, abi).expect("leaf storage");
+            assert!(st.omit_fp);
+            assert_eq!(st.sub_rsp_i32, 0);
+            assert!(st.saved_regs.is_empty());
+        }
+        let (_, const_img) = lower_single_sysv(&const_mod, &const_arena);
+        // Exact minimal leaf sequence: `endbr64; mov eax, 42; ret` (10 bytes, zero RBP traffic).
+        assert_eq!(
+            const_img.code,
+            vec![0xF3, 0x0F, 0x1E, 0xFA, 0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3]
+        );
+
+        let mut add_cfg = CfgBuilder::new();
+        let ab0 = add_cfg.new_block();
+        add_cfg.switch_to_block(ab0);
+        let pa = emit_pure(&mut add_cfg, OpCode::Param, 0, 0);
+        let pb = emit_pure(&mut add_cfg, OpCode::Param, 1, 0);
+        let sum = emit_pure(&mut add_cfg, OpCode::IAdd, pa.raw(), pb.raw());
+        emit_term(&mut add_cfg, OpCode::Return, sum.raw(), 0, 0);
+        let add_arena = add_cfg.finish(2, 1);
+        let add_mod = make_module(
+            "leaf_add",
+            2,
+            vec![(make_sig(2, "add_pair", 2), add_arena.clone())],
+        );
+
+        let add_st = FnStorage::build(&add_mod, &add_arena, X86Abi::SysV).expect("add storage");
+        assert!(add_st.omit_fp);
+        assert_eq!(add_st.sub_rsp_i32, 0);
+        let (_, add_img) = lower_single_sysv(&add_mod, &add_arena);
+        assert_eq!(&add_img.code[0..4], &[0xF3, 0x0F, 0x1E, 0xFA]);
+        assert!(!add_img.code.windows(4).any(|w| w == [0x55, 0x48, 0x89, 0xE5]));
+        assert!(!add_img.code.contains(&0x55));
+        assert!(!add_img.code.contains(&0x5D));
+        assert_eq!(*add_img.code.last().expect("non-empty code"), 0xC3);
+    }
+
+    #[test]
+    fn tail_call_elimination_self_recursive_and_sibcall() {
+        // 1. Self-recursive tail call: `sum_down(n, acc)` loops via `jmp body_label` with zero `call`.
+        let mut self_cfg = CfgBuilder::new();
+        let (b_entry, b_base, b_rec) = (self_cfg.new_block(), self_cfg.new_block(), self_cfg.new_block());
+        self_cfg.switch_to_block(b_entry);
+        let n = emit_pure(&mut self_cfg, OpCode::Param, 0, 0);
+        let acc = emit_pure(&mut self_cfg, OpCode::Param, 1, 0);
+        let c0 = emit_const(&mut self_cfg, 0);
+        let cmp = self_cfg.emit(
+            UpqNode::new(
+                OpCode::ICmp,
+                pure_meta(),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                n.raw(),
+                c0.raw(),
+                CmpPred::Eq as u32,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        emit_term(&mut self_cfg, OpCode::Branch, cmp.raw(), b_base.raw(), b_rec.raw());
+        self_cfg.add_edge(b_entry, b_base);
+        self_cfg.add_edge(b_entry, b_rec);
+
+        self_cfg.switch_to_block(b_base);
+        emit_term(&mut self_cfg, OpCode::Return, acc.raw(), 0, 0);
+
+        self_cfg.switch_to_block(b_rec);
+        let c1 = emit_const(&mut self_cfg, 1);
+        let n1 = emit_pure(&mut self_cfg, OpCode::ISub, n.raw(), c1.raw());
+        let acc1 = emit_pure(&mut self_cfg, OpCode::IAdd, acc.raw(), n.raw());
+        emit_term(&mut self_cfg, OpCode::TailCall, 1, n1.raw(), acc1.raw());
+
+        let self_arena = self_cfg.finish(1, 1);
+        let self_mod = make_module(
+            "tco_self",
+            1,
+            vec![(make_sig(1, "sum_down", 2), self_arena.clone())],
+        );
+
+        let mut asm = X86Asm::new();
+        let (fn_lbl, print_lbl, trap_lbl) = (asm.new_label(), asm.new_label(), asm.new_label());
+        let fn_labels = BTreeMap::from([(1u64, fn_lbl)]);
+        lower_function(
+            &mut asm, &self_mod, &self_arena, X86Abi::SysV, fn_lbl, &fn_labels, print_lbl, trap_lbl,
+        )
+        .expect("self tail-call lowering");
+        let call_fixups = asm
+            .fixups
+            .iter()
+            .filter(|f| asm.code[f.patch_offset - 1] == 0xE8)
+            .count();
+        let jmp_fixups: Vec<Rel32Fixup> = asm
+            .fixups
+            .iter()
+            .copied()
+            .filter(|f| asm.code[f.patch_offset - 1] == 0xE9)
+            .collect();
+        assert_eq!(call_fixups, 0, "self-recursive TailCall must not emit `call` (0xE8)");
+        assert_eq!(jmp_fixups.len(), 1, "self-recursive TailCall must emit a `jmp` back to body");
+        let body_off = asm.labels[jmp_fixups[0].target.0 as usize].expect("bound body_label");
+        assert!(body_off > 4, "self-recursive jump must skip prologue and land at function body");
+        asm.bind_label(print_lbl);
+        asm.bind_label(trap_lbl);
+        let self_img = asm.finish(0).expect("self tco fixups");
+        assert_eq!(&self_img.code[0..4], &[0xF3, 0x0F, 0x1E, 0xFA]);
+
+        // 2. Sibling tail call (sibcall): `wrapper(x)` tears down its frame and `jmp`s to `helper`.
+        let mut helper_cfg = CfgBuilder::new();
+        let hb0 = helper_cfg.new_block();
+        helper_cfg.switch_to_block(hb0);
+        let hx = emit_pure(&mut helper_cfg, OpCode::Param, 0, 0);
+        let h1 = emit_const(&mut helper_cfg, 1);
+        let hsum = emit_pure(&mut helper_cfg, OpCode::IAdd, hx.raw(), h1.raw());
+        emit_term(&mut helper_cfg, OpCode::Return, hsum.raw(), 0, 0);
+        let helper_arena = helper_cfg.finish(2, 1);
+
+        let mut wrap_cfg = CfgBuilder::new();
+        let wb0 = wrap_cfg.new_block();
+        wrap_cfg.switch_to_block(wb0);
+        let wx = emit_pure(&mut wrap_cfg, OpCode::Param, 0, 0);
+        emit_term(&mut wrap_cfg, OpCode::TailCall, 2, wx.raw(), NodeId::NONE.raw());
+        let wrap_arena = wrap_cfg.finish(1, 1);
+
+        let sib_mod = make_module(
+            "tco_sibcall",
+            1,
+            vec![
+                (make_sig(1, "wrapper", 1), wrap_arena.clone()),
+                (make_sig(2, "helper", 1), helper_arena),
+            ],
+        );
+
+        let mut sib_asm = X86Asm::new();
+        let (wrap_lbl, help_lbl, s_print, s_trap) = (
+            sib_asm.new_label(),
+            sib_asm.new_label(),
+            sib_asm.new_label(),
+            sib_asm.new_label(),
+        );
+        let sib_labels = BTreeMap::from([(1u64, wrap_lbl), (2u64, help_lbl)]);
+        lower_function(
+            &mut sib_asm, &sib_mod, &wrap_arena, X86Abi::SysV, wrap_lbl, &sib_labels, s_print, s_trap,
+        )
+        .expect("sibcall lowering");
+        assert!(
+            sib_asm.fixups.iter().all(|f| sib_asm.code[f.patch_offset - 1] != 0xE8),
+            "sibcall must not emit `call` (0xE8)"
+        );
+        assert_eq!(sib_asm.fixups.len(), 1);
+        let sib_fix = sib_asm.fixups[0];
+        assert_eq!(sib_asm.code[sib_fix.patch_offset - 1], 0xE9);
+        assert_eq!(sib_fix.target, help_lbl);
+        assert_eq!(sib_asm.code[sib_fix.patch_offset - 2], 0x5D, "epilogue `pop rbp` must precede sibcall `jmp`");
+        sib_asm.bind_label(help_lbl);
+        sib_asm.bind_label(s_print);
+        sib_asm.bind_label(s_trap);
+        let _ = sib_asm.finish(0).expect("sibcall fixups");
+
+        for abi in [X86Abi::SysV, X86Abi::Win64] {
+            let full = compile_upq_module_x86_64(&sib_mod, abi).expect("full sibcall module");
+            assert_eq!(&full.code[0..4], &[0xF3, 0x0F, 0x1E, 0xFA]);
+        }
     }
 }
