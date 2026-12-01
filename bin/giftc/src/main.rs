@@ -37,6 +37,7 @@ use gift_verify::{
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(not(feature = "industrial-cli"))]
 const HELP_TEXT: &str = "\
 giftc - Gift language compiler and developer CLI
 
@@ -64,6 +65,151 @@ COMMANDS:
     mcp           Query Gift AI-Native MCP workspace index (or --stdio server)
     inspect       Inspect IR, optimizer, IRC regalloc, Pettis-Hansen layout, VerifiedRange, and PersistedCps
 ";
+
+#[cfg(feature = "industrial-cli")]
+#[allow(dead_code)]
+#[derive(Debug, clap::Parser)]
+#[command(
+    name = "giftc",
+    version = VERSION,
+    about = "Gift language compiler and developer CLI",
+    long_about = None
+)]
+struct GiftcClapMeta {
+    #[command(subcommand)]
+    command: Option<GiftcClapSubcommand>,
+}
+
+#[cfg(feature = "industrial-cli")]
+#[allow(dead_code)]
+#[derive(Debug, clap::Subcommand)]
+enum GiftcClapSubcommand {
+    /// Compile a Gift source file to ELF64, PE64, AArch64-ELF64, Mach-O64, Wasm32, or Rust-0
+    Build {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Lex, parse, lower, type/mem/effect-check (and optionally --verify / --emit-gfc3)
+    Check {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Compile and execute a Gift source file in the deterministic UpqVm with CapabilityGate
+    Run {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Run full frontend checks, SolverPortfolio formal verification, and optional GFC3 emit
+    Verify {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Verify health of all 9 linked Gift compiler and runtime subsystems
+    Doctor,
+    /// Run Gift deterministic simulation (GFTREC01) self-check
+    Test,
+    /// Format Gift source files with WillBreak canonical formatter
+    Fmt {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Extract Gift documentation comments and render Markdown
+    Doc {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Run static lint diagnostics
+    Lint {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Apply automatic diagnostic fixes
+    Fix {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Start the Gift Language Server Protocol daemon (--stdio)
+    Lsp {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Manage Gift packages and lockfiles
+    Pkg {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Check API/ABI compatibility against a baseline
+    #[command(name = "compat-check")]
+    CompatCheck {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Generate FFI bindings for target ecosystems (--lang rust)
+    Bindgen {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Eject a 3-Zone acyclic Rust 2024 workspace with Wall 2 VerifiedRange proof erasure
+    Eject {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Query Gift AI-Native MCP workspace index (or --stdio server)
+    Mcp {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Inspect IR, optimizer, IRC regalloc, Pettis-Hansen layout, VerifiedRange, and PersistedCps
+    Inspect {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+}
+
+#[cfg(feature = "industrial-cli")]
+fn render_clap_help() -> String {
+    use clap::CommandFactory as _;
+    let mut cmd = GiftcClapMeta::command();
+    cmd.render_help().to_string()
+}
+
+fn render_help() -> String {
+    #[cfg(feature = "industrial-cli")]
+    {
+        render_clap_help()
+    }
+    #[cfg(not(feature = "industrial-cli"))]
+    {
+        HELP_TEXT.to_owned()
+    }
+}
+
+#[cfg(feature = "industrial-cli")]
+fn render_miette_diagnostic(
+    file_name: &str,
+    src: &str,
+    start: usize,
+    len: usize,
+    code: &str,
+    msg: &str,
+) -> String {
+    use miette::{GraphicalReportHandler, LabeledSpan, NamedSource, miette};
+
+    let clamped_start = start.min(src.len());
+    let clamped_len = len.min(src.len().saturating_sub(clamped_start));
+    let clamped_end = clamped_start.saturating_add(clamped_len);
+    let report = miette!(
+        labels = vec![LabeledSpan::at(clamped_start..clamped_end, msg.to_owned())],
+        code = code,
+        "{msg}"
+    )
+    .with_source_code(NamedSource::new(file_name, src.to_owned()));
+
+    let mut rendered = String::new();
+    let handler = GraphicalReportHandler::new();
+    let _ = handler.render_report(&mut rendered, report.as_ref());
+    rendered
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Subcommand {
@@ -191,10 +337,28 @@ fn module_name_from_path(path: &str) -> &str {
     Path::new(path).file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or(path)
 }
 
-fn format_diagnostics(diags: &[Diagnostic]) -> String {
-    diags.iter().filter(|d| d.severity == DiagSeverity::Error).take(5)
-        .map(|d| format!("[{:?}] {}", d.code, d.message))
-        .collect::<Vec<_>>().join("; ")
+fn format_diagnostics(path: &str, src: &str, diags: &[Diagnostic]) -> String {
+    #[cfg(feature = "industrial-cli")]
+    {
+        diags
+            .iter()
+            .filter(|d| d.severity == DiagSeverity::Error)
+            .take(5)
+            .map(|d| {
+                let start = usize::try_from(d.span.start).unwrap_or(0);
+                let len = usize::try_from(d.span.end.saturating_sub(d.span.start)).unwrap_or(0);
+                render_miette_diagnostic(path, src, start, len, d.code.code_str(), &d.message)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    #[cfg(not(feature = "industrial-cli"))]
+    {
+        let _ = (path, src);
+        diags.iter().filter(|d| d.severity == DiagSeverity::Error).take(5)
+            .map(|d| format!("[{:?}] {}", d.code, d.message))
+            .collect::<Vec<_>>().join("; ")
+    }
 }
 
 fn sha256_bytes(data: &[u8]) -> [u8; 32] {
@@ -217,13 +381,13 @@ fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
     if lowered.has_errors() {
         return Err(format!(
             "lowering failed on {path}: {} error(s): {}",
-            lowered.diagnostics.len(), format_diagnostics(&lowered.diagnostics)
+            lowered.diagnostics.len(), format_diagnostics(path, src, &lowered.diagnostics)
         ));
     }
     let module = lowered.module;
     let typeck = check_upq_module(&module);
     if !typeck.is_ok() {
-        return Err(format!("typeck failed on {path}: {}", format_diagnostics(&typeck.diagnostics)));
+        return Err(format!("typeck failed on {path}: {}", format_diagnostics(path, src, &typeck.diagnostics)));
     }
 
     let mut checked_nodes = 0usize;
@@ -233,12 +397,12 @@ fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
         };
         let mem = check_upq_function_mem(arena, sig, &module.types);
         if !mem.is_ok() {
-            return Err(format!("memory check failed in `{}` ({path}): {}", sig.name, format_diagnostics(&mem.diagnostics)));
+            return Err(format!("memory check failed in `{}` ({path}): {}", sig.name, format_diagnostics(path, src, &mem.diagnostics)));
         }
         checked_nodes = checked_nodes.saturating_add(mem.checked_nodes);
         let eff = check_upq_function_effects(arena, sig, &module.effect_names);
         if !eff.is_ok() {
-            return Err(format!("effect check failed in `{}` ({path}): {}", sig.name, format_diagnostics(&eff.diagnostics)));
+            return Err(format!("effect check failed in `{}` ({path}): {}", sig.name, format_diagnostics(path, src, &eff.diagnostics)));
         }
     }
 
@@ -728,7 +892,7 @@ fn inspect_module(path: &str, src: &str) -> Result<String, String> {
 
 fn dispatch(action: CliAction) -> Result<String, String> {
     match action {
-        CliAction::Help => Ok(HELP_TEXT.to_owned()),
+        CliAction::Help => Ok(render_help()),
         CliAction::Version => Ok(format!("giftc {VERSION}")),
         CliAction::Run { cmd, rest } => match cmd {
             Subcommand::Build => run_build(&rest),
@@ -880,5 +1044,49 @@ mod tests {
         for s in ["giftc inspect OK:", "UpqNode(s)", "gcm_hoisted=", "slp_packs=", "George-Appel IRC:", "Pettis-Hansen Layout:", "Wall 2 VerifiedRange:", "PersistedCps:"] {
             assert!(report.contains(s), "inspect report missing `{s}`: {report}");
         }
+    }
+
+    #[cfg(feature = "industrial-cli")]
+    #[test]
+    fn clap_command_factory_builds_valid_cli_schema() {
+        use super::{GiftcClapMeta, SUBCOMMANDS, VERSION, render_clap_help};
+        use clap::CommandFactory as _;
+
+        let mut cmd = GiftcClapMeta::command();
+        assert_eq!(cmd.get_name(), "giftc");
+        assert_eq!(cmd.get_version(), Some(VERSION));
+        let sub_names: Vec<&str> = cmd.get_subcommands().map(clap::Command::get_name).collect();
+        for &(name, _) in SUBCOMMANDS {
+            assert!(sub_names.contains(&name), "clap schema missing subcommand `{name}`");
+        }
+        let help = cmd.render_help().to_string();
+        for expected in ["giftc", "check", "compat-check", "inspect"] {
+            assert!(help.contains(expected), "clap help missing `{expected}`: {help}");
+        }
+        assert!(render_clap_help().contains("Gift language compiler"));
+        cmd.debug_assert();
+    }
+
+    #[cfg(feature = "industrial-cli")]
+    #[test]
+    fn miette_renders_graphical_source_span_diagnostic() {
+        use super::render_miette_diagnostic;
+
+        let src = "fn main() -> I64 {\n  bind x = unknown_var\n  x\n}\n";
+        let start = src.find("unknown_var").expect("span anchor present");
+        let rendered = render_miette_diagnostic(
+            "demo.gift",
+            src,
+            start,
+            "unknown_var".len(),
+            "E-TYP-UNBOUND",
+            "unbound identifier `unknown_var`",
+        );
+        for expected in ["E-TYP-UNBOUND", "demo.gift", "unbound identifier `unknown_var`", "unknown_var"] {
+            assert!(rendered.contains(expected), "miette output missing `{expected}`: {rendered}");
+        }
+
+        let clamped = render_miette_diagnostic("empty.gift", "", 999, 50, "E-SYN-EOF", "unexpected end of input");
+        assert!(clamped.contains("E-SYN-EOF") && clamped.contains("unexpected end of input"));
     }
 }

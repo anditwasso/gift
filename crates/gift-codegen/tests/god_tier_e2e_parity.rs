@@ -1688,3 +1688,100 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
         );
     }
 }
+
+// ============================================================================
+// Wave 22 Full Anti-NIH Industrial Wheel Stack Parity Gate (02_fib_compute.gift)
+// ============================================================================
+
+#[cfg(all(feature = "cranelift-backend", feature = "wasm-wheels"))]
+#[test]
+fn test_fib_compute_full_industrial_wheel_stack() {
+    use gift_codegen::cranelift_backend::{
+        CraneliftTarget, compile_module_cranelift, inspect_cranelift_object,
+    };
+    use gift_codegen::wasm_emit::validate_wasm_with_wasmparser;
+    use gift_ir::egraph::simplify_sexpr_with_egg;
+    use gift_ir::hash::blake3_256;
+
+    const BLAKE3_EMPTY_VECTOR: [u8; 32] = [
+        0xaf, 0x13, 0x49, 0xb9, 0xf5, 0xf9, 0xa1, 0xa6,
+        0xa0, 0x40, 0x4d, 0xea, 0x36, 0xdc, 0xc9, 0x49,
+        0x9b, 0xcb, 0x25, 0xc9, 0xad, 0xc1, 0x12, 0xb7,
+        0xcc, 0x9a, 0x93, 0xca, 0xe4, 0x1f, 0x32, 0x62,
+    ];
+
+    assert!(
+        FIB_COMPUTE_GIFT_SRC.contains("fn fib(") && FIB_COMPUTE_GIFT_SRC.contains("fn main("),
+        "02_fib_compute.gift must declare fib and main"
+    );
+
+    let fib_mod = build_named_fib_compute_module();
+    assert_eq!(
+        eval_upq_module(&fib_mod),
+        42,
+        "02_fib_compute UpqVm oracle must evaluate to 42"
+    );
+
+    // 1. Cranelift Tier-2 x86-64 ELF64 `.o` emission + `object` crate inspection
+    let clif = compile_module_cranelift(&fib_mod, CraneliftTarget::X86_64Linux)
+        .unwrap_or_else(|e| panic!("Cranelift x86-64 compilation failed for 02_fib_compute: {e}"));
+    assert!(
+        clif.object_bytes.starts_with(b"\x7fELF"),
+        "Cranelift output must start with ELF64 magic"
+    );
+    assert_eq!(
+        clif.opt_level, "speed",
+        "Cranelift ISA must use opt_level=speed"
+    );
+    assert!(
+        clif.target_triple.contains("x86_64"),
+        "Cranelift target triple must be x86_64, got {}",
+        clif.target_triple
+    );
+
+    let obj_summary = inspect_cranelift_object(&clif.object_bytes)
+        .unwrap_or_else(|e| panic!("inspect_cranelift_object failed for 02_fib_compute: {e}"));
+    assert_eq!(
+        obj_summary.architecture, "X86_64",
+        "Cranelift ELF64 object architecture must be X86_64"
+    );
+    assert!(
+        obj_summary.text_bytes > 0,
+        "Cranelift ELF64 .text section must be non-empty"
+    );
+    assert!(
+        obj_summary.exported_symbols.contains(&String::from("fib")),
+        "Cranelift ELF64 object must export `fib`, got {:?}",
+        obj_summary.exported_symbols
+    );
+    assert!(
+        obj_summary.exported_symbols.contains(&String::from("main")),
+        "Cranelift ELF64 object must export `main`, got {:?}",
+        obj_summary.exported_symbols
+    );
+
+    // 2. Wasm32 1.0 emission + official Bytecode Alliance `wasmparser` validation + <= 252 B budget
+    let wasm = compile_module_wasm32(&fib_mod)
+        .unwrap_or_else(|e| panic!("02_fib_compute Wasm32 compilation failed: {e:?}"));
+    assert!(
+        wasm.len() <= 252,
+        "02_fib_compute Wasm32 1.0 binary ({} B) exceeded 252 B regression gate",
+        wasm.len()
+    );
+    validate_wasm_with_wasmparser(&wasm)
+        .unwrap_or_else(|e| panic!("wasmparser validation failed for 02_fib_compute: {e}"));
+
+    // 3. `egg` equality saturation industrial wheel
+    assert_eq!(
+        simplify_sexpr_with_egg("(* (+ n 0) 2)"),
+        Ok("(<< n 1)".to_string()),
+        "egg equality saturation must simplify `(* (+ n 0) 2)` to `(<< n 1)`"
+    );
+
+    // 4. `blake3` industrial cryptographic hash wheel (official empty-input vector)
+    assert_eq!(
+        blake3_256(b""),
+        BLAKE3_EMPTY_VECTOR,
+        "blake3_256(b\"\") must match the official BLAKE3 test vector"
+    );
+}

@@ -1120,6 +1120,8 @@ pub fn validate_wasm_binary(bytes: &[u8]) -> Result<WasmModuleInfo, WasmEmitErro
             "function section count ({function_count}) != code section count ({code_body_count})"
         )));
     }
+    #[cfg(feature = "wasm-wheels")]
+    validate_wasm_with_wasmparser(bytes).map_err(val_err)?;
     Ok(WasmModuleInfo {
         version,
         total_bytes: bytes.len(),
@@ -1197,6 +1199,88 @@ fn validate_code_section(payload: &[u8]) -> Result<u32, WasmEmitError> {
     }
     c.expect_eof("code")?;
     Ok(count)
+}
+
+/// Validates a WebAssembly binary using the Bytecode Alliance `wasmparser` crate.
+#[cfg(feature = "wasm-wheels")]
+pub fn validate_wasm_with_wasmparser(bytes: &[u8]) -> Result<(), String> {
+    wasmparser::validate(bytes)
+        .map(|_| ())
+        .map_err(|err| format!("wasmparser validation failed: {err}"))
+}
+
+/// Emits a minimal WebAssembly 1.0 `i64 -> i64` identity module using the Bytecode Alliance
+/// `wasm-encoder` crate and validates it with `wasmparser::validate`.
+#[cfg(feature = "wasm-wheels")]
+pub fn emit_i64_identity_module_with_wasm_encoder() -> Vec<u8> {
+    use wasm_encoder::{
+        CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction, Module,
+        TypeSection, ValType,
+    };
+
+    let mut types = TypeSection::new();
+    types.ty().function([ValType::I64], [ValType::I64]);
+
+    let mut functions = FunctionSection::new();
+    functions.function(0);
+
+    let mut exports = ExportSection::new();
+    exports.export("identity", ExportKind::Func, 0);
+
+    let mut func = Function::new(std::iter::empty::<(u32, ValType)>());
+    func.instruction(&Instruction::LocalGet(0));
+    func.instruction(&Instruction::End);
+
+    let mut codes = CodeSection::new();
+    codes.function(&func);
+
+    let mut module = Module::new();
+    module.section(&types);
+    module.section(&functions);
+    module.section(&exports);
+    module.section(&codes);
+
+    let bytes = module.finish();
+    wasmparser::validate(&bytes)
+        .expect("wasm_encoder i64 identity module must pass wasmparser::validate");
+    bytes
+}
+
+/// Emits a minimal WebAssembly 1.0 `() -> i64` constant-returning module using the Bytecode
+/// Alliance `wasm-encoder` crate and validates it with `wasmparser::validate`.
+#[cfg(feature = "wasm-wheels")]
+pub fn encode_minimal_wasm_module(export_name: &str, const_ret: i64) -> Vec<u8> {
+    use wasm_encoder::{
+        CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction, Module,
+        TypeSection, ValType,
+    };
+
+    let mut types = TypeSection::new();
+    types.ty().function(std::iter::empty::<ValType>(), [ValType::I64]);
+
+    let mut functions = FunctionSection::new();
+    functions.function(0);
+
+    let mut exports = ExportSection::new();
+    exports.export(export_name, ExportKind::Func, 0);
+
+    let mut func = Function::new(std::iter::empty::<(u32, ValType)>());
+    func.instruction(&Instruction::I64Const(const_ret));
+    func.instruction(&Instruction::End);
+
+    let mut codes = CodeSection::new();
+    codes.function(&func);
+
+    let mut module = Module::new();
+    module.section(&types);
+    module.section(&functions);
+    module.section(&exports);
+    module.section(&codes);
+
+    let bytes = module.finish();
+    wasmparser::validate(&bytes)
+        .expect("wasm_encoder minimal module must pass wasmparser::validate");
+    bytes
 }
 
 #[cfg(test)]
@@ -1532,5 +1616,50 @@ mod tests {
         assert!(info.within_client_budget);
         assert!(wasm.contains(&OP_LOCAL_TEE));
         assert!(wasm.contains(&OP_DROP));
+    }
+
+    #[cfg(feature = "wasm-wheels")]
+    #[test]
+    fn wasm_wheels_compile_module_wasm32_passes_wasmparser() {
+        let mut module = make_module("wasmparser_check", &[(1, "add_one", 1)], 1);
+        let mut cfg = CfgBuilder::new();
+        let entry = cfg.new_block();
+        cfg.switch_to_block(entry);
+        let p0 = emit_param(&mut cfg, 0);
+        let one = emit_c64(&mut cfg, 1);
+        let sum = emit_pure(&mut cfg, OpCode::IAdd, p0.raw(), one.raw(), 0, TY_I64);
+        emit_ret(&mut cfg, sum);
+        module.functions.push(cfg.finish(1, 1));
+
+        let wasm = compile_module_wasm32(&module).expect("compile_module_wasm32 should succeed");
+        assert!(validate_wasm_with_wasmparser(&wasm).is_ok());
+        assert!(wasmparser::validate(&wasm).is_ok());
+        assert!(validate_wasm_with_wasmparser(b"not-valid-wasm").is_err());
+    }
+
+    #[cfg(feature = "wasm-wheels")]
+    #[test]
+    fn wasm_wheels_encoder_outputs_pass_wasmparser_and_validator() {
+        let id_wasm = emit_i64_identity_module_with_wasm_encoder();
+        assert!(wasmparser::validate(&id_wasm).is_ok());
+        assert!(validate_wasm_with_wasmparser(&id_wasm).is_ok());
+        let id_info = validate_wasm_binary(&id_wasm).expect("identity module should validate");
+        assert_eq!(
+            (id_info.version, id_info.type_count, id_info.function_count, id_info.code_body_count),
+            (1, 1, 1, 1)
+        );
+        assert_eq!(id_info.exports, ["identity"]);
+        assert!(id_info.within_client_budget);
+
+        let min_wasm = encode_minimal_wasm_module("answer", 42);
+        assert!(wasmparser::validate(&min_wasm).is_ok());
+        assert!(validate_wasm_with_wasmparser(&min_wasm).is_ok());
+        let min_info = validate_wasm_binary(&min_wasm).expect("minimal module should validate");
+        assert_eq!(
+            (min_info.version, min_info.type_count, min_info.function_count, min_info.code_body_count),
+            (1, 1, 1, 1)
+        );
+        assert_eq!(min_info.exports, ["answer"]);
+        assert!(min_info.within_client_budget);
     }
 }

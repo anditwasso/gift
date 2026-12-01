@@ -1,4 +1,6 @@
-//! Pure-Rust FIPS 180-4 SHA-256 and Gift Core v1.0 domain-separated hashing.
+//! Pure-Rust FIPS 180-4 SHA-256, BLAKE3, and Gift Core v1.0 domain-separated hashing.
+
+#![forbid(unsafe_code)]
 
 const H_INIT: [u32; 8] = [
     0x6a09_e667, 0xbb67_ae85, 0x3c6e_f372, 0xa54f_f53a,
@@ -114,6 +116,45 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(bytes);
     h.finalize()
+}
+
+/// Computes a 256-bit BLAKE3 digest using the industrial `blake3` crate.
+#[cfg(feature = "industrial-wheels")]
+#[must_use]
+pub fn blake3_256(data: &[u8]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(data);
+    *hasher.finalize().as_bytes()
+}
+
+/// Deterministic fallback for 256-bit hashing when `industrial-wheels` is disabled.
+#[cfg(not(feature = "industrial-wheels"))]
+#[must_use]
+pub fn blake3_256(data: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"GIFT-BLAKE3-FALLBACK-V1\0");
+    hasher.update(data);
+    hasher.finalize()
+}
+
+/// Computes a domain-separated 256-bit BLAKE3 digest using `blake3::Hasher::new_derive_key`.
+#[cfg(feature = "industrial-wheels")]
+#[must_use]
+pub fn blake3_domain_hash(domain: &str, data: &[u8]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new_derive_key(domain);
+    hasher.update(data);
+    *hasher.finalize().as_bytes()
+}
+
+/// Deterministic domain-separated fallback when `industrial-wheels` is disabled.
+#[cfg(not(feature = "industrial-wheels"))]
+#[must_use]
+pub fn blake3_domain_hash(domain: &str, data: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"GIFT-BLAKE3-DOMAIN-FALLBACK-V1\0");
+    hasher.update_len_prefixed(domain.as_bytes());
+    hasher.update_len_prefixed(data);
+    hasher.finalize()
 }
 
 #[must_use]
@@ -233,6 +274,32 @@ mod tests {
         assert_ne!(
             domain_hash_fields(HashDomain::Gfc3Vc, &[b"ab", b"c"]),
             domain_hash_fields(HashDomain::Gfc3Vc, &[b"a", b"bc"])
+        );
+    }
+
+    #[cfg(feature = "industrial-wheels")]
+    #[test]
+    fn blake3_empty_vector_matches_official_spec() {
+        assert_eq!(
+            to_hex(&blake3_256(b"")),
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
+    }
+
+    #[test]
+    fn blake3_domain_hash_separates_domains() {
+        let payload = b"gift-v1-blake3-domain-separation";
+        let d1 = blake3_domain_hash("gift-ir.v1.domain-a", payload);
+        let d2 = blake3_domain_hash("gift-ir.v1.domain-b", payload);
+        let raw = blake3_256(payload);
+
+        assert_eq!(d1, blake3_domain_hash("gift-ir.v1.domain-a", payload));
+        assert_ne!(d1, d2);
+        assert_ne!(d1, raw);
+        assert_ne!(d2, raw);
+        assert_ne!(
+            blake3_domain_hash("ab", b"c"),
+            blake3_domain_hash("a", b"bc")
         );
     }
 }

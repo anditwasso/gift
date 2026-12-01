@@ -116,6 +116,39 @@ pub fn compute_gfcas2_lock_digest(resolved: &BTreeMap<String, PackageSpec>) -> [
     sha256(&buf)
 }
 
+/// `[package]` metadata table inside a `gift.toml` manifest.
+#[cfg(feature = "industrial-ops")]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GiftPackageMeta {
+    pub name: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declared_effects: Vec<String>,
+}
+
+/// Structured `gift.toml` manifest backed by `toml` and `serde`.
+#[cfg(feature = "industrial-ops")]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GiftTomlManifest {
+    pub package: GiftPackageMeta,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, String>,
+}
+
+/// Parse a `gift.toml` manifest document using `toml::from_str`.
+#[cfg(feature = "industrial-ops")]
+pub fn parse_gift_toml(src: &str) -> Result<GiftTomlManifest, String> {
+    toml::from_str(src).map_err(|e| e.to_string())
+}
+
+/// Serialize a `GiftTomlManifest` to pretty-printed TOML using `toml::to_string_pretty`.
+#[cfg(feature = "industrial-ops")]
+pub fn serialize_gift_toml(m: &GiftTomlManifest) -> Result<String, String> {
+    toml::to_string_pretty(m).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,5 +226,58 @@ mod tests {
         assert_eq!(d_base, digest(&[("a", v(1, 1, 0)), ("b", v(1, 0, 0))], &["port Clock"]));
         assert_ne!(d_base, digest(&[("a", v(1, 2, 0)), ("b", v(1, 0, 0))], &["port Clock"]));
         assert_ne!(d_base, digest(&[("a", v(1, 1, 0)), ("b", v(1, 0, 0))], &["port Clock", "port Net"]));
+    }
+
+    #[cfg(feature = "industrial-ops")]
+    #[test]
+    fn gift_toml_manifest_roundtrip_with_package_and_dependencies() {
+        let raw = r#"
+[package]
+name = "ledger-svc"
+version = "1.0.0"
+edition = "2026"
+declared_effects = ["port Clock", "port Db"]
+
+[dependencies]
+gift-json = "1.2.0"
+gift-std = "1.0.0"
+"#;
+        let parsed = parse_gift_toml(raw).unwrap();
+        assert_eq!(parsed.package.name, "ledger-svc");
+        assert_eq!(parsed.package.version, "1.0.0");
+        assert_eq!(parsed.package.edition.as_deref(), Some("2026"));
+        assert!(parsed.package.declared_effects.contains(&String::from("port Clock")));
+        assert!(parsed.package.declared_effects.contains(&String::from("port Db")));
+        assert_eq!(parsed.dependencies.get("gift-json").map(String::as_str), Some("1.2.0"));
+        assert_eq!(parsed.dependencies.get("gift-std").map(String::as_str), Some("1.0.0"));
+
+        let serialized = serialize_gift_toml(&parsed).unwrap();
+        assert!(serialized.contains("[package]"));
+        assert!(serialized.contains("[dependencies]"));
+
+        let reparsed = parse_gift_toml(&serialized).unwrap();
+        assert_eq!(reparsed, parsed);
+    }
+
+    #[cfg(feature = "industrial-ops")]
+    #[test]
+    fn gift_toml_manifest_defaults_optional_fields_and_rejects_malformed() {
+        let minimal = r#"
+[package]
+name = "pure-math"
+version = "0.1.0"
+"#;
+        let parsed = parse_gift_toml(minimal).unwrap();
+        assert_eq!(parsed.package.name, "pure-math");
+        assert_eq!(parsed.package.version, "0.1.0");
+        assert!(parsed.package.edition.is_none());
+        assert!(parsed.package.declared_effects.is_empty());
+        assert!(parsed.dependencies.is_empty());
+
+        let serialized = serialize_gift_toml(&parsed).unwrap();
+        assert_eq!(parse_gift_toml(&serialized).unwrap(), parsed);
+
+        assert!(parse_gift_toml("[package\nname = \"broken\"").is_err());
+        assert!(parse_gift_toml("[dependencies]\ngift-std = \"1.0.0\"\n").is_err());
     }
 }

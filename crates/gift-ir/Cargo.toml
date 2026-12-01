@@ -6,7 +6,13 @@ rust-version.workspace = true
 license.workspace = true
 description = "Gift Core v1.0 Layer 0 IR: 16B UpqNode GPQ-SSA, GFTSPAN1, diagnostics, and frozen wire schemas"
 
+[features]
+default = ["industrial-wheels"]
+industrial-wheels = ["dep:egg", "dep:blake3"]
+
 [dependencies]
+egg = { version = "0.9", optional = true }
+blake3 = { version = "1.5", optional = true }
 
 [lints]
 workspace = true
