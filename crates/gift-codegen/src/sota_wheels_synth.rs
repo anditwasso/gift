@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Effect-driven Zone C `sota-wheels` (21/21 world-standard Rust crate) synthesizer
 //! plus the 5 audited Bytecode Alliance Cranelift Tier-2 compiler backend wheels
-//! (26 audited wheels total).
+//! (26 audited wheels total) and the 16 live-wired workspace industrial crates.
 //! Enforces Gift's 4-Tier Anti-NIH Constitution: Tier 0/1 stays zero-dep; Tier 2
 //! tooling/compiler-backend wheels remain quarantined from Zone C runtime manifests;
 //! Tier 3 (Zone C) prunes dependencies strictly by declared static effect rows.
@@ -80,6 +80,93 @@ pub const COMPILER_BACKEND_WHEELS: [SotaWheelSpec; 5] = [
     wheel!("cranelift-module", "0.116", "", true, Tier2Tooling, "compiler-backend-module", ["CompilerBackend"]),
     wheel!("cranelift-object", "0.116", "", true, Tier2Tooling, "compiler-backend-object", ["CompilerBackend"]),
     wheel!("target-lexicon", "0.13", "", true, Tier2Tooling, "compiler-backend-target", ["CompilerBackend"]),
+];
+
+/// Registry of all 16 live-wired industrial crates currently integrated in the
+/// Gift workspace (`(crate_name, workspace_crate, tier_and_role)`).
+/// Every entry is strictly quarantined outside Wall 2 TCB (`gift-tcb-core`,
+/// `gift-verifier`, and `tcb/gift-mk-*`).
+pub const LIVE_WORKSPACE_WHEELS: &[(&str, &str, &str)] = &[
+    (
+        "cranelift-codegen",
+        "gift-codegen",
+        "Tier2Tooling: Cranelift IR code generation & machine ISA lowering (feature: cranelift-backend)",
+    ),
+    (
+        "cranelift-frontend",
+        "gift-codegen",
+        "Tier2Tooling: SSA function builder frontend for Cranelift IR (feature: cranelift-backend)",
+    ),
+    (
+        "cranelift-module",
+        "gift-codegen",
+        "Tier2Tooling: Cranelift module linkage & symbol management (feature: cranelift-backend)",
+    ),
+    (
+        "cranelift-object",
+        "gift-codegen",
+        "Tier2Tooling: Native ELF/Mach-O/COFF object emission via Cranelift (feature: cranelift-backend)",
+    ),
+    (
+        "target-lexicon",
+        "gift-codegen",
+        "Tier2Tooling: Target triple parsing & ABI/ISA identification (feature: cranelift-backend)",
+    ),
+    (
+        "object",
+        "gift-codegen",
+        "Tier2Tooling: Object file inspection & symbol/section verification (feature: cranelift-backend)",
+    ),
+    (
+        "wasm-encoder",
+        "gift-codegen",
+        "Tier2Tooling: Spec-compliant WebAssembly binary module encoding (feature: wasm-wheels)",
+    ),
+    (
+        "wasmparser",
+        "gift-codegen",
+        "Tier2Tooling: WebAssembly binary decoding & validation (feature: wasm-wheels)",
+    ),
+    (
+        "egg",
+        "gift-ir",
+        "Tier2Tooling: Equality saturation e-graph optimization pass (feature: industrial-wheels)",
+    ),
+    (
+        "blake3",
+        "gift-ir",
+        "Tier1Bridge: BLAKE3 cryptographic hashing for IR & audit digests (feature: industrial-wheels)",
+    ),
+    (
+        "serde",
+        "gift-lsp, gift-ops-core",
+        "Tier2Tooling: Derive-based structured serialization for LSP & ops manifests (features: industrial-lsp, industrial-ops)",
+    ),
+    (
+        "serde_json",
+        "gift-lsp",
+        "Tier2Tooling: JSON-RPC wire serialization for Language Server Protocol (feature: industrial-lsp)",
+    ),
+    (
+        "lsp-types",
+        "gift-lsp",
+        "Tier2Tooling: Canonical LSP protocol data structures & capabilities (feature: industrial-lsp)",
+    ),
+    (
+        "toml",
+        "gift-ops-core",
+        "Tier2Tooling: TOML manifest parsing & serialization for gift-ops (feature: industrial-ops)",
+    ),
+    (
+        "clap",
+        "giftc",
+        "Tier2Tooling: Derive-based CLI argument parsing for giftc (feature: industrial-cli)",
+    ),
+    (
+        "miette",
+        "giftc",
+        "Tier2Tooling: Fancy diagnostic rendering & source-span reporting for giftc (feature: industrial-cli)",
+    ),
 ];
 
 /// Total count of audited wheels across the 21 runtime/tooling registry and 5 Cranelift backend wheels.
@@ -271,6 +358,65 @@ mod tests {
             "target-lexicon",
         ] {
             assert!(backend_plan.cargo_toml_dependencies.contains(expected));
+        }
+    }
+
+    #[test]
+    fn live_workspace_wheels_registry_is_complete_and_quarantined_from_wall2_tcb() {
+        assert_eq!(LIVE_WORKSPACE_WHEELS.len(), 16);
+
+        let names: Vec<&str> = LIVE_WORKSPACE_WHEELS.iter().map(|&(name, _, _)| name).collect();
+        let unique: BTreeSet<&str> = names.iter().copied().collect();
+        assert_eq!(unique.len(), 16);
+
+        for expected in [
+            "cranelift-codegen",
+            "cranelift-frontend",
+            "cranelift-module",
+            "cranelift-object",
+            "target-lexicon",
+            "object",
+            "wasm-encoder",
+            "wasmparser",
+            "egg",
+            "blake3",
+            "serde",
+            "serde_json",
+            "lsp-types",
+            "toml",
+            "clap",
+            "miette",
+        ] {
+            assert!(names.contains(&expected), "missing live workspace wheel: {expected}");
+        }
+
+        let forbidden_tcb = ["gift-tcb-core", "gift-verifier", "gift-verdict-mux"];
+        let allowed_hosts = [
+            "gift-codegen",
+            "gift-ir",
+            "gift-lsp",
+            "gift-ops-core",
+            "giftc",
+        ];
+
+        for &(wheel_crate, workspace_crate, tier_role) in LIVE_WORKSPACE_WHEELS {
+            assert!(!wheel_crate.is_empty());
+            assert!(!workspace_crate.is_empty());
+            assert!(
+                tier_role.starts_with("Tier1Bridge:") || tier_role.starts_with("Tier2Tooling:"),
+                "unexpected tier prefix for {wheel_crate}: {tier_role}"
+            );
+
+            for host in workspace_crate.split(',').map(str::trim) {
+                assert!(
+                    !forbidden_tcb.contains(&host) && !host.starts_with("gift-mk-"),
+                    "live workspace wheel {wheel_crate} must not touch Wall 2 TCB crate {host}"
+                );
+                assert!(
+                    allowed_hosts.contains(&host),
+                    "unexpected host workspace crate {host} for {wheel_crate}"
+                );
+            }
         }
     }
 }

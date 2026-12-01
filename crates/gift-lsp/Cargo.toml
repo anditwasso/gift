@@ -5,9 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["industrial-lsp"]
+industrial-lsp = ["dep:serde", "dep:serde_json", "dep:lsp-types"]
+
 [dependencies]
 gift-ir = { path = "../gift-ir" }
 gift-syntax = { path = "../gift-syntax" }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+lsp-types = { version = "0.97", optional = true }
 
 [lints]
 workspace = true

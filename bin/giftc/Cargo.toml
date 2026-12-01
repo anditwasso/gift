@@ -6,6 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 description = "Gift language compiler, checker, and developer CLI"
 
+[features]
+default = ["industrial-cli"]
+industrial-cli = ["dep:clap", "dep:miette"]
+
 [dependencies]
 gift-ir = { path = "../../crates/gift-ir" }
 gift-syntax = { path = "../../crates/gift-syntax" }
@@ -16,6 +20,8 @@ gift-verify = { path = "../../crates/gift-verify" }
 gift-codegen = { path = "../../crates/gift-codegen" }
 gift-runtime = { path = "../../crates/gift-runtime" }
 gift-lsp = { path = "../../crates/gift-lsp" }
+clap = { version = "4", features = ["derive"], optional = true }
+miette = { version = "7", features = ["fancy"], optional = true }
 
 [lints]
 workspace = true

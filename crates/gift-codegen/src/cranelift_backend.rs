@@ -55,6 +55,24 @@ pub fn compile_module_cranelift(
         .to_string())
 }
 
+/// Verified structural summary parsed from a Cranelift-emitted ELF64 relocatable object.
+#[cfg(feature = "cranelift-backend")]
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct VerifiedObjectSummary {
+    /// Canonical architecture reported by `object::File::architecture` (e.g. `"X86_64"`).
+    pub architecture: String,
+    /// Size in bytes of the executable `.text` section.
+    pub text_bytes: usize,
+    /// Sorted list of globally defined (exported) symbol names in the object file.
+    pub exported_symbols: Vec<String>,
+}
+
+/// Parses and inspects a Cranelift-emitted ELF64 `.o` object file using the `object` crate.
+#[cfg(feature = "cranelift-backend")]
+pub fn inspect_cranelift_object(bytes: &[u8]) -> Result<VerifiedObjectSummary, String> {
+    imp::inspect_object(bytes)
+}
+
 #[cfg(feature = "cranelift-backend")]
 mod imp {
     use std::collections::BTreeMap;
@@ -69,9 +87,10 @@ mod imp {
     use cranelift_object::{ObjectBuilder, ObjectModule};
     use gift_ir::module::{CmpPred, TY_UNIT, UpqModule};
     use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
+    use object::{Object, ObjectSection, ObjectSymbol};
     use target_lexicon::Triple;
 
-    use super::{CraneliftEmitResult, CraneliftTarget};
+    use super::{CraneliftEmitResult, CraneliftTarget, VerifiedObjectSummary};
 
     const OPT_LEVEL: &str = "speed";
 
@@ -706,6 +725,39 @@ mod imp {
         builder.finalize();
         Ok(())
     }
+
+    pub(super) fn inspect_object(bytes: &[u8]) -> Result<VerifiedObjectSummary, String> {
+        let obj_file = object::File::parse(bytes)
+            .map_err(|e| format!("failed to parse Cranelift object bytes: {e}"))?;
+
+        let architecture = format!("{:?}", obj_file.architecture());
+
+        let text_section = obj_file
+            .section_by_name(".text")
+            .or_else(|| obj_file.section_by_name("__text"))
+            .ok_or_else(|| "emitted object is missing `.text` section".to_string())?;
+        let text_bytes = usize::try_from(text_section.size())
+            .map_err(|_| "`.text` section size exceeds usize".to_string())?;
+
+        let mut exported_symbols = Vec::new();
+        for sym in obj_file.symbols() {
+            if sym.is_definition()
+                && sym.is_global()
+                && let Ok(name) = sym.name()
+                && !name.is_empty()
+            {
+                exported_symbols.push(name.to_string());
+            }
+        }
+        exported_symbols.sort();
+        exported_symbols.dedup();
+
+        Ok(VerifiedObjectSummary {
+            architecture,
+            text_bytes,
+            exported_symbols,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -717,6 +769,8 @@ mod tests {
     };
 
     use super::{CraneliftTarget, compile_module_cranelift};
+    #[cfg(feature = "cranelift-backend")]
+    use super::inspect_cranelift_object;
 
     fn pure_meta(enc: OperandEnc) -> NodeMeta {
         NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, enc)
@@ -920,6 +974,36 @@ mod tests {
         assert_eq!(result.functions_compiled, 1);
         assert_eq!(result.opt_level, "speed");
         assert!(result.target_triple.contains("x86_64"));
+    }
+
+    #[cfg(feature = "cranelift-backend")]
+    #[test]
+    fn inspect_cranelift_object_verifies_text_arch_and_fib_symbol() {
+        let module = build_fib_module();
+        let result = compile_module_cranelift(&module, CraneliftTarget::X86_64Linux)
+            .expect("Cranelift x86_64 compilation should succeed");
+
+        let summary = inspect_cranelift_object(&result.object_bytes)
+            .expect("object::File::parse should inspect emitted Cranelift ELF64 object");
+
+        assert!(
+            summary.text_bytes > 0,
+            "emitted .text section must be non-empty"
+        );
+        assert!(
+            ["X86_64", "Aarch64", "Riscv64"].contains(&summary.architecture.as_str()),
+            "expected X86_64, Aarch64, or Riscv64 architecture, got {}",
+            summary.architecture
+        );
+        assert!(
+            summary.exported_symbols.contains(&String::from("fib")),
+            "exported symbols must include `fib`, got {:?}",
+            summary.exported_symbols
+        );
+        assert!(
+            inspect_cranelift_object(b"invalid-object-bytes").is_err(),
+            "corrupted object bytes must return an error"
+        );
     }
 
     #[cfg(not(feature = "cranelift-backend"))]

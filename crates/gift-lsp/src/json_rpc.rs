@@ -1,4 +1,5 @@
-//! Zero-dependency JSON parser/serializer and JSON-RPC 2.0 `Content-Length` framing.
+//! Zero-dependency JSON parser/serializer and JSON-RPC 2.0 `Content-Length` framing,
+//! with optional typed `serde_json` + `lsp-types` helpers under the `industrial-lsp` feature.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -330,6 +331,55 @@ pub fn json_rpc_notification(method: impl Into<String>, params: JsonVal) -> Json
     rpc_obj([("jsonrpc", JsonVal::Str("2.0".into())), ("method", JsonVal::Str(method.into())), ("params", params)])
 }
 
+/// Constructs a typed `lsp_types::InitializeResult` and serializes it to JSON via `serde_json`.
+#[cfg(feature = "industrial-lsp")]
+pub fn build_initialize_result_json(server_name: &str, server_version: &str) -> Result<String, String> {
+    use lsp_types::{
+        InitializeResult, ServerCapabilities, ServerInfo, TextDocumentSyncCapability,
+        TextDocumentSyncKind,
+    };
+
+    let result = InitializeResult {
+        capabilities: ServerCapabilities {
+            text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+            ..ServerCapabilities::default()
+        },
+        server_info: Some(ServerInfo {
+            name: server_name.to_string(),
+            version: Some(server_version.to_string()),
+        }),
+    };
+    serde_json::to_string(&result).map_err(|err| err.to_string())
+}
+
+/// Parses a JSON-RPC payload into a `serde_json::Value`.
+#[cfg(feature = "industrial-lsp")]
+pub fn parse_jsonrpc_value(payload: &str) -> Result<serde_json::Value, String> {
+    serde_json::from_str(payload).map_err(|err| err.to_string())
+}
+
+/// Constructs a typed `lsp_types::Diagnostic` and serializes it to JSON via `serde_json`.
+#[cfg(feature = "industrial-lsp")]
+pub fn encode_lsp_diagnostic_json(
+    line: u32,
+    col: u32,
+    message: &str,
+    code: &str,
+) -> Result<String, String> {
+    use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
+
+    let pos = Position::new(line, col);
+    let diagnostic = Diagnostic {
+        range: Range::new(pos, pos),
+        severity: Some(DiagnosticSeverity::ERROR),
+        code: Some(NumberOrString::String(code.to_string())),
+        source: Some("gift-lsp".to_string()),
+        message: message.to_string(),
+        ..Diagnostic::default()
+    };
+    serde_json::to_string(&diagnostic).map_err(|err| err.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,5 +401,47 @@ mod tests {
         let mut cursor = Cursor::new(buf);
         assert_eq!(read_lsp_frame(&mut cursor).expect("read frame").as_deref(), Some("{\"jsonrpc\":\"2.0\"}"));
         assert_eq!(read_lsp_frame(&mut cursor).expect("eof"), None);
+    }
+
+    #[cfg(feature = "industrial-lsp")]
+    #[test]
+    fn industrial_lsp_initialize_result_roundtrip() {
+        use lsp_types::{InitializeResult, TextDocumentSyncCapability, TextDocumentSyncKind};
+
+        let json = build_initialize_result_json("gift-lsp", "0.2.0")
+            .expect("serialize InitializeResult");
+        let value = parse_jsonrpc_value(&json).expect("parse InitializeResult as serde_json::Value");
+        assert_eq!(value["serverInfo"]["name"], "gift-lsp");
+        assert_eq!(value["serverInfo"]["version"], "0.2.0");
+
+        let decoded: InitializeResult =
+            serde_json::from_str(&json).expect("deserialize InitializeResult");
+        assert_eq!(
+            decoded.capabilities.text_document_sync,
+            Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+        );
+        let info = decoded.server_info.expect("server_info present");
+        assert_eq!(info.name, "gift-lsp");
+        assert_eq!(info.version.as_deref(), Some("0.2.0"));
+    }
+
+    #[cfg(feature = "industrial-lsp")]
+    #[test]
+    fn industrial_lsp_diagnostic_roundtrip() {
+        use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
+
+        let json = encode_lsp_diagnostic_json(12, 4, "type mismatch", "E-TYPE-001")
+            .expect("serialize Diagnostic");
+        let value = parse_jsonrpc_value(&json).expect("parse Diagnostic as serde_json::Value");
+        assert_eq!(value["message"], "type mismatch");
+        assert_eq!(value["code"], "E-TYPE-001");
+
+        let decoded: Diagnostic = serde_json::from_str(&json).expect("deserialize Diagnostic");
+        let expected_pos = Position::new(12, 4);
+        assert_eq!(decoded.range, Range::new(expected_pos, expected_pos));
+        assert_eq!(decoded.severity, Some(DiagnosticSeverity::ERROR));
+        assert_eq!(decoded.code, Some(NumberOrString::String("E-TYPE-001".to_string())));
+        assert_eq!(decoded.source.as_deref(), Some("gift-lsp"));
+        assert_eq!(decoded.message, "type mismatch");
     }
 }

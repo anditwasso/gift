@@ -5,8 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["industrial-ops"]
+industrial-ops = ["dep:serde", "dep:toml"]
+
 [dependencies]
 gift-ir = { path = "../gift-ir" }
+serde = { version = "1", features = ["derive"], optional = true }
+toml = { version = "0.8", optional = true }
 
 [lints]
 workspace = true

@@ -6,7 +6,8 @@
 //! explicit fuel bounds (`EGraphConfig`), sound algebraic rewrites, and
 //! Bellman-Ford cost-model extraction.
 //!
-//! Zero external dependencies; `#![forbid(unsafe_code)]`; zero `HashMap`/`HashSet`.
+//! Core UPQ pass has zero external dependencies; `#![forbid(unsafe_code)]`; zero `HashMap`/`HashSet`.
+//! Under the `industrial-wheels` feature, exposes an `egg` equality-saturation bridge.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -1267,6 +1268,72 @@ fn remap_sparse_tables(orig: &UpqFunctionArena, rebuilt: &mut UpqFunctionArena, 
     }
 }
 
+// ============================================================================
+// Industrial `egg` Equality Saturation Bridge (`industrial-wheels`)
+// ============================================================================
+
+#[cfg(feature = "industrial-wheels")]
+mod egg_bridge {
+    use egg::{AstSize, Extractor, Id, RecExpr, Rewrite, Runner, Symbol, define_language, rewrite};
+
+    define_language! {
+        enum ArithShiftLang {
+            Num(i64),
+            "<<" = Shl([Id; 2]),
+            "+" = Add([Id; 2]),
+            "-" = Sub([Id; 2]),
+            "*" = Mul([Id; 2]),
+            Symbol(Symbol),
+        }
+    }
+
+    pub(super) fn simplify_sexpr(expr: &str) -> Result<String, String> {
+        let parsed: RecExpr<ArithShiftLang> = expr
+            .parse()
+            .map_err(|err| format!("invalid s-expression `{expr}`: {err}"))?;
+        let rules: &[Rewrite<ArithShiftLang, ()>] = &[
+            rewrite!("add-zero"; "(+ ?a 0)" => "?a"),
+            rewrite!("mul-one"; "(* ?a 1)" => "?a"),
+            rewrite!("mul-zero"; "(* ?a 0)" => "0"),
+            rewrite!("sub-self"; "(- ?a ?a)" => "0"),
+            rewrite!("mul-two"; "(* ?a 2)" => "(<< ?a 1)"),
+            rewrite!("add-self"; "(+ ?a ?a)" => "(<< ?a 1)"),
+        ];
+        let runner = Runner::default().with_expr(&parsed).run(rules);
+        let root = runner
+            .roots
+            .first()
+            .copied()
+            .ok_or_else(|| "egg runner produced no root e-class".to_string())?;
+        let extractor = Extractor::new(&runner.egraph, AstSize);
+        let (_, best) = extractor.find_best(root);
+        Ok(best.to_string())
+    }
+}
+
+/// Simplifies an arithmetic/shift S-expression via `egg` equality saturation
+/// (`egg::Runner` + `egg::Extractor` with `egg::AstSize`) when the
+/// `industrial-wheels` feature is enabled.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if `expr` is not a valid arithmetic/shift S-expression
+/// or if the `industrial-wheels` feature is disabled.
+#[cfg(feature = "industrial-wheels")]
+pub fn simplify_sexpr_with_egg(expr: &str) -> Result<String, String> {
+    egg_bridge::simplify_sexpr(expr)
+}
+
+/// Fallback when the `industrial-wheels` feature is disabled.
+///
+/// # Errors
+///
+/// Always returns `Err(String)` indicating that `industrial-wheels` is required.
+#[cfg(not(feature = "industrial-wheels"))]
+pub fn simplify_sexpr_with_egg(_expr: &str) -> Result<String, String> {
+    Err("egg equality saturation requires the `industrial-wheels` feature".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1545,5 +1612,30 @@ mod tests {
         let folded_ok = (lhs.opcode() == Some(OpCode::Param) && const_int_value(rhs) == Some(35))
             || (rhs.opcode() == Some(OpCode::Param) && const_int_value(lhs) == Some(35));
         assert!(folded_ok);
+    }
+
+    #[cfg(feature = "industrial-wheels")]
+    #[test]
+    fn egg_bridge_simplifies_arithmetic_and_shift_identities() {
+        assert_eq!(
+            simplify_sexpr_with_egg("(* (+ x 0) 2)"),
+            Ok("(<< x 1)".to_string())
+        );
+        assert_eq!(simplify_sexpr_with_egg("(- y y)"), Ok("0".to_string()));
+        assert_eq!(
+            simplify_sexpr_with_egg("(+ z z)"),
+            Ok("(<< z 1)".to_string())
+        );
+        assert_eq!(
+            simplify_sexpr_with_egg("(* (+ a 0) 1)"),
+            Ok("a".to_string())
+        );
+        assert_eq!(simplify_sexpr_with_egg("(* x 0)"), Ok("0".to_string()));
+    }
+
+    #[cfg(not(feature = "industrial-wheels"))]
+    #[test]
+    fn egg_bridge_fallback_reports_missing_feature() {
+        assert!(simplify_sexpr_with_egg("(* (+ x 0) 2)").is_err());
     }
 }
