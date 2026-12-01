@@ -16,7 +16,7 @@
 
 ## 2. Verification & Environment Boundaries
 
-- **Lean 4 kernel and axiom evidence**. `just proofs` runs the Lean build and audit when `lake` is available. It reports only static results on hosts without `lake`. The [CI proof job](.github/workflows/ci.yml) defines the required independent build and audit.
+- **Lean 4 kernel and axiom evidence**. `just proofs` requires `lake` and runs the build and audit in the proof workspace. `just clean-spec` provides static source and registry evidence. The [CI proof job](.github/workflows/ci.yml) defines the hosted build and audit.
 - **Pre-`1.0.0` Compatibility**: Until `v1.0.0`, wire formats (`GFC3-v1`, `GFTREC01`), internal `UpqNode` opcodes, and `gift-ops` CLI flags may evolve between minor releases (`0.2.x -> 0.3.x`).
 
 ## 3. Closed Historical Gaps (Archived from `v0.1.0`)

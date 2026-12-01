@@ -60,7 +60,7 @@ All developer and CI gates are also available via [justfile](justfile):
 | `just dag` | Run [scripts/check_star11_dag.py](scripts/check_star11_dag.py) to verify the 27-crate Star-11 DAG, zero third-party Wall 2 dependencies, `tcb_island` isolation, and Wall 2 source attributes. |
 | `just sloc` | Run [scripts/check_tcb_sloc.py](scripts/check_tcb_sloc.py) to verify hard Wall 2 TCB SLOC budgets. |
 | `just spec-check` | Run [spec/machine/check_clean_spec.py](spec/machine/check_clean_spec.py) and the 64-vector Red-Team consistency check. |
-| `just proofs` | Verify all `93` Lean 4.36.0 modules contain `0 sorry`/`admit` and run `lake build && lake exe axiom-check` when `lake` is installed. |
+| `just proofs` | Run the Lean build and axiom audit in the pinned proof workspace. Use the [local setup instructions](scripts/README.md#local-tool-setup) to prepare the tools. |
 | `just release-bins` | Build the three release binaries (`giftc`, `gift-verifier`, `gift-ops`). |
 | `just docs-check` | Verify repository-local Markdown targets and reachability from the [documentation index](docs/README.md). |
 | `just wave0-gate` | Run check, Clippy, tests, DAG, TCB SLOC, Clean Spec, documentation, and proof checks. |

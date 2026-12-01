@@ -4,7 +4,9 @@ The extension provides [TextMate highlighting](syntaxes/gift.tmLanguage.json), [
 
 ## Language server
 
-The bundled [LSP endpoint](../../crates/gift-lsp/src/stdio_servers.rs) provides full-text synchronization, lexer and parser diagnostics, hover, definition lookup, and formatting. **Gift: Restart Language Server** restarts the server. The extension registers completion, signature help, and code actions for a server that provides those methods.
+The bundled [LSP endpoint](../../crates/gift-lsp/src/stdio_servers.rs) provides full-text synchronization, lexer and parser diagnostics in **Problems**, hover, definition lookup, and formatting. The client uses JSON-RPC with `Content-Length` framing. **Gift: Restart Language Server** restarts the server. The client also defines providers for completion, signature help, code actions, document symbols, references, inlay hints, and rename. Those providers require a server that implements the corresponding methods.
+
+VS Code tasks can select the `giftc` or `giftc-multiline` problem matcher defined in [package.json](package.json).
 
 The debugger entries in [package.json](package.json) require a compatible DAP executable. The current `giftc` command table does not include the default `debug --dap` invocation. Configure the executable and its arguments before using the debugger entries.
 
@@ -13,15 +15,15 @@ The debugger entries in [package.json](package.json) require a compatible DAP ex
 For a development checkout on Linux or macOS, link the directory into VS Code and then reload the editor:
 
 ```sh
-ln -s "$(pwd)/editors/vscode-gift" "$HOME/.vscode/extensions/gift-lang-0.2.0"
+ln -s "$(pwd)/editors/vscode-gift" "$HOME/.vscode/extensions/gift-lang-local"
 ```
 
 To build and install a VSIX package:
 
 ```sh
 cd editors/vscode-gift
-npx @vscode/vsce package --no-dependencies
-code --install-extension gift-lang-0.2.0.vsix
+npx @vscode/vsce package --no-dependencies --out gift-lang-local.vsix
+code --install-extension gift-lang-local.vsix
 ```
 
 ## Configuration

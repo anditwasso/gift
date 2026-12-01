@@ -337,16 +337,6 @@ def check_lean4(errors: list[str]) -> tuple[int, int]:
         total_theorems += len(re.findall(r"^\s*theorem\s+", stripped, flags=re.M))
     if total_theorems < 1730:
         errors.append(f"Unified Lean 4 theorem count expected >= 1730, got {total_theorems}")
-    # Check .olean freshness when local build cache exists
-    olean_root = LEAN_DIR / ".lake" / "build" / "lib" / "lean"
-    if olean_root.exists():
-        for name in expected_v1:
-            src_fp = LEAN_DIR / name
-            olean_fp = olean_root / Path(name).with_suffix(".olean")
-            if not olean_fp.exists():
-                errors.append(f"Missing compiled .olean for {name}")
-            elif olean_fp.stat().st_mtime + 1.0 < src_fp.stat().st_mtime:
-                errors.append(f"Stale .olean for {name} (rebuild required)")
     return len(all_lean), total_theorems
 
 

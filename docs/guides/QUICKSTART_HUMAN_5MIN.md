@@ -1,6 +1,6 @@
 # Gift 快速上手
 
-需要私有仓库的读取权限，以及 [rust-toolchain.toml](../../rust-toolchain.toml)指定的 Rust 工具链。正式安装包的发布和验证见[私有发行流程](../governance/REPOSITORY_HYGIENE.md#release-procedure)。
+需要私有仓库的读取权限，以及 [rust-toolchain.toml](../../rust-toolchain.toml)指定的 Rust 工具链。安装和核对本地开发工具见[本地工具准备](../../scripts/README.md#local-tool-setup)。正式安装包的发布和验证见[私有发行流程](../governance/REPOSITORY_HYGIENE.md#release-procedure)。
 
 ## 1. 从源码构建
 
@@ -31,7 +31,7 @@ cargo run --locked -p gift-verifier -- --verify-gfc3 target/fib.gfc3 --artifact 
 cargo run --locked -p gift-verifier -- --self-test
 ```
 
-证书绑定示例的 Gift 源文件。独立核验命令执行 Gate 1。自测使用内置样本演练四道关卡。源码契约与机器产物的证明范围见[信任边界](../../TRUST_BOUNDARY.md)。
+证书绑定示例的 Gift 源文件。独立核验命令执行 Gate 1，自测使用内置证书和构造的收据检验四路裁决。源码契约与机器产物的证明范围见[信任边界](../../TRUST_BOUNDARY.md)。
 
 ## 4. 查阅可用命令
 

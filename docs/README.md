@@ -24,6 +24,7 @@
 
 ## 历史设计与工程记录
 
+- [文档整理前原件](archive/DOCUMENTATION_BASELINE.md)逐项保留被改写文档的原始内容、引用与本地恢复方式。
 - [架构研究和工业后端演进](architecture/README.md)、[ADR 谱系](adr/README.md)、[早期规范](spec/README.md)和[旧工具链参考](reference/CLI_REFERENCE.md)。
 - [研究与历史指南](guides/README.md)、[历史工程路线图](governance/ENGINEERING_ROADMAP_45_CLOSURE.md)、[历史验证清单](governance/LOCAL_VERIFICATION_CHECKLIST.md)、[需求追踪矩阵](governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)和[历史标准矩阵](governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)。
 - [历史状态总表](MASTER_STATUS_TABLE.md)、[历史域归属注册表](DOMAIN_OWNERSHIP.toml)、[投影目录](generated/README.md)和[归档台账](archive/00_ARCHIVE_INDEX.md)。

@@ -23,6 +23,6 @@ The [quickstart](docs/guides/QUICKSTART_HUMAN_5MIN.md) covers source builds, cer
 
 ## Documentation and contribution
 
-See the [documentation index](docs/README.md), [contribution guide](CONTRIBUTING.md), [stability policy](STABILITY.md), and [security reporting process](SECURITY.md).
+See the [documentation index](docs/README.md), [example catalogue](examples/README.md), [command reference](docs/reference/TOOLCHAIN.md), and [benchmark record](BENCHMARKS.md). For development and release work, see the [local tool setup](scripts/README.md#local-tool-setup), [contribution guide](CONTRIBUTING.md), [stability policy](STABILITY.md), and [security reporting process](SECURITY.md).
 
 Code and executable artifacts use MPL-2.0. Documentation uses CC-BY-4.0 as mapped in [REUSE.toml](REUSE.toml). See [NOTICE](NOTICE) and [CITATION.cff](CITATION.cff).

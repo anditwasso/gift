@@ -132,7 +132,7 @@ if [[ "${STRICT_VERSION}" == "1" ]]; then
     echo "ERROR: lean is not available in PATH and --strict-version was set (expected ${expected_version})." >&2
     exit 1
   fi
-  actual_version="$(lean --version)"
+  actual_version="$(cd "${LEAN_DIR}" && lean --version)"
   if [[ "${actual_version}" != *"${expected_version}"* ]]; then
     echo "ERROR: Lean version mismatch: expected '${expected_version}' (from ${TOOLCHAIN_FILE}), got '${actual_version}'." >&2
     exit 1

@@ -1,20 +1,24 @@
-# 历史资产归档总索引与退役台账（`docs/archive/00_ARCHIVE_INDEX.md`）
+# 历史资产归档总索引与退役台账
 
-> 此台账保存早期处置记录。表中的提交缩写来自原记录，当前克隆无法解析 `2157b750`、`1e1258e5` 和 `a691c990`。当前文档入口见[文档首页](../README.md)。
+> 此台账保存早期处置记录。早期记录中的 `2157b750`、`1e1258e5` 和 `a691c990` 在当前克隆无法解析。下表列出已核实可读取的剪枝前版本。当前文档入口见[文档首页](../README.md)。
+
+[文档整理前原件](DOCUMENTATION_BASELINE.md)逐项提供被改写文件的原始 Git 对象和本地恢复方法。
 
 ## 历史资产处置总表
 
-| 资产路径 | 历史规模 | 处置结论 | 现役权威落位 | Git 无损溯源 |
-| :--- | :--- | :---: | :--- | :--- |
-| `crates/gift-author-kernel/` | 51 源码 + 40 测试（32.1K LOC） | **已退役** | 核心引擎已吸收至 `gift-kernel-checker` / `gift-security` / `gift-runtime-ledger` / `gift-v1-frontend` | `git show a691c990:<path>` |
-| `schema/` | 72 JSON Schema（908 KB） | **已退役** | 核心契约概念已吸收至 [`SPEC-M3`](../spec/M3_SCOPE_MODULE_EDITION.md)（§6）与 [`SPEC-INFO-01`](../spec/INFORMATION_REPRESENTATION_STANDARD.md)（§2） | `git show a691c990:<path>` |
-| `legacy/sec-ts-control-plane/` | 1,040 TS 文件 + 夹具（15 MB） | **已退役** | `crates/gift-ops/` + [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](../reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)（§8–§9） | `git show 1e1258e5:<path>` |
-| `examples/历史作者内核/` & `examples/reference-workspace/` | 14 文件（中文夹具 + 旧 YAML） | **已退役** | TTL 人工豁免契约已吸收至 [`SPEC-M3`](../spec/M3_SCOPE_MODULE_EDITION.md)（§6.4） | `git show a691c990:<path>` |
-| `docs/archive/sec_control_plane_design/` 等原始归档 | 11 份设计稿（850 KB）+ 中文治理 + 过渡台账 | **已剪枝归档至 Git** | [`docs/GOVERNANCE.md`](../GOVERNANCE.md) + [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](../reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md) + [`ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md) | `git show 1e1258e5:<path>` |
-| `target/`、`.workbuddy/`、`.codex/`、`INTEGRATION_MANIFEST.json`、`ADR_LINEAGE.md`、一次性迁移脚本 | 构建缓存、IDE 日志与过期脚本 | **已清理删除** | 历史处置见 [`ADR-070`](../adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) | — |
+| 资产路径 | 可核实的历史范围 | 当期承接记录 | 可读取的 Git 原件 |
+| --- | --- | --- | --- |
+| `crates/gift-author-kernel/` | 51 个源码 Rust 文件、39 个测试 Rust 文件，另有 `build.rs` | `gift-kernel-checker` / `gift-security` / `gift-runtime-ledger` / `gift-v1-frontend` | [退役前目录](https://github.com/sec-platform/gift/tree/982d941b509322e345e9c42e16ebed36190e476c/crates/gift-author-kernel) |
+| `schema/` | 66 个 JSON 与 6 个 Markdown | [SPEC-M3](../spec/M3_SCOPE_MODULE_EDITION.md) §6 和 [SPEC-INFO-01](../spec/INFORMATION_REPRESENTATION_STANDARD.md) §2 | [退役前目录](https://github.com/sec-platform/gift/tree/982d941b509322e345e9c42e16ebed36190e476c/schema) |
+| `legacy/sec-ts-control-plane/` | 较早版本 2,008 个文件，最后一次剪枝前 1,058 个文件 | `crates/gift-ops/` 和[产品运行约束](../reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md) §8–§9 | [首次剪枝前](https://github.com/sec-platform/gift/tree/f7b10b6482cac21511120769a35357ac4ba57396/legacy/sec-ts-control-plane) · [最后一次剪枝前](https://github.com/sec-platform/gift/tree/c2c3374bfda5dc15207fe225610cc3b05104b138/legacy/sec-ts-control-plane) |
+| `examples/第一层作者/` 和 `examples/reference-workspace/` | 退役前分别为 11 和 3 个文件，更早版本保留 181 个中文示例文件 | [SPEC-M3](../spec/M3_SCOPE_MODULE_EDITION.md) §6.4 | [早期中文示例](https://github.com/sec-platform/gift/tree/f7b10b6482cac21511120769a35357ac4ba57396/examples/%E7%AC%AC%E4%B8%80%E5%B1%82%E4%BD%9C%E8%80%85) · [退役前中文示例](https://github.com/sec-platform/gift/tree/982d941b509322e345e9c42e16ebed36190e476c/examples/%E7%AC%AC%E4%B8%80%E5%B1%82%E4%BD%9C%E8%80%85) · [参考工作区](https://github.com/sec-platform/gift/tree/982d941b509322e345e9c42e16ebed36190e476c/examples/reference-workspace) |
+| 控制面设计、研究档案与过渡台账 | 11 份控制面设计加索引，多卷档案，三份过渡台账 | [产品运行约束](../reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)与[架构规范](../architecture/ARCHITECTURE_STANDARD.md) | [剪枝前多卷档案](https://github.com/sec-platform/gift/tree/f7b10b6482cac21511120769a35357ac4ba57396/docs/archive) · [控制面设计](https://github.com/sec-platform/gift/tree/c2c3374bfda5dc15207fe225610cc3b05104b138/docs/archive/sec_control_plane_design) · [工程台账](https://github.com/sec-platform/gift/tree/c2c3374bfda5dc15207fe225610cc3b05104b138/docs/engineering) |
+| `.codex/`、`INTEGRATION_MANIFEST.json`、`docs/adr/ADR_LINEAGE.md`、退役脚本 | 旧工具配置、迁移材料与脚本 | [ADR-070](../adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) | [旧工具配置](https://github.com/sec-platform/gift/tree/c2c3374bfda5dc15207fe225610cc3b05104b138/.codex) · [集成清单](https://github.com/sec-platform/gift/blob/c2c3374bfda5dc15207fe225610cc3b05104b138/INTEGRATION_MANIFEST.json) · [ADR 谱系](https://github.com/sec-platform/gift/blob/c2c3374bfda5dc15207fe225610cc3b05104b138/docs/adr/ADR_LINEAGE.md) · [退役前脚本](https://github.com/sec-platform/gift/tree/982d941b509322e345e9c42e16ebed36190e476c/scripts) |
 
-> 当前仓内 Agent 工作流见 [AGENTS.md](../../AGENTS.md)。本地检查入口见 [justfile](../../justfile)。
+`target/` 和 `.workbuddy/` 属于当时的缓存或日志清理记录。可达 Git 历史中没有这两个路径的跟踪对象。
 
-## 权威入口（零断链）
+当前仓内 Agent 工作流见 [AGENTS.md](../../AGENTS.md)。本地检查入口见 [justfile](../../justfile)。
 
-- [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`docs/adr/README.md`](../adr/README.md) · [`docs/adr/ADR_LINEAGE_MASTER.md`](../adr/ADR_LINEAGE_MASTER.md) · [`docs/GOVERNANCE.md`](../GOVERNANCE.md) · [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json)
+## 相关文档
+
+- [早期宪法与数字](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [ADR 索引](../adr/README.md) · [ADR 谱系](../adr/ADR_LINEAGE_MASTER.md) · [治理入口](../GOVERNANCE.md) · [边界清单](../../BOUNDARY_MANIFEST.json)
