@@ -7,22 +7,17 @@ namespace Gift16
 
 section ZeroFunctionColoring
 abbrev EffTag := Nat
-
 abbrev EffRow := List EffTag
 
-def SubRow (E₁ E₂ : EffRow) : Prop :=
-  ∀ e : EffTag, e ∈ E₁ → e ∈ E₂
+def SubRow (E₁ E₂ : EffRow) : Prop := ∀ e : EffTag, e ∈ E₁ → e ∈ E₂
 
-theorem SubRow.refl (E : EffRow) : SubRow E E :=
-  fun _ h => h
+theorem SubRow.refl (E : EffRow) : SubRow E E := fun _ h => h
 
 theorem SubRow.trans {E₁ E₂ E₃ : EffRow} (h₁ : SubRow E₁ E₂) (h₂ : SubRow E₂ E₃) :
-    SubRow E₁ E₃ :=
-  fun e he => h₂ e (h₁ e he)
+    SubRow E₁ E₃ := fun e he => h₂ e (h₁ e he)
 
 /-- The empty effect row `[]` (pure functions) is a sub-row of ANY effect/async context `E`. -/
-theorem SubRow.nil_sub (E : EffRow) : SubRow [] E :=
-  fun _ h => nomatch h
+theorem SubRow.nil_sub (E : EffRow) : SubRow [] E := fun _ h => nomatch h
 
 /-- Free effectful / async / CPS computation tree indexed by its permitted effect row `E`. -/
 inductive Comp (E : EffRow) (α : Type) : Type where
@@ -42,12 +37,10 @@ def Comp.liftRow {E₁ E₂ : EffRow} {α : Type} (h : SubRow E₁ E₂) : Comp 
 
 abbrev GiftFn (E : EffRow) (α β : Type) := α → Comp E β
 
-def toPureFn {α β : Type} (f : α → β) : GiftFn [] α β :=
-  fun x => .pure (f x)
+def toPureFn {α β : Type} (f : α → β) : GiftFn [] α β := fun x => .pure (f x)
 
 def liftFn {E₁ E₂ : EffRow} {α β : Type} (h : SubRow E₁ E₂) (f : GiftFn E₁ α β) :
-    GiftFn E₂ α β :=
-  fun x => Comp.liftRow h (f x)
+    GiftFn E₂ α β := fun x => Comp.liftRow h (f x)
 
 def composePoly {E₁ E₂ E : EffRow} {α β γ : Type}
     (h₁ : SubRow E₁ E) (h₂ : SubRow E₂ E)
@@ -57,104 +50,78 @@ def composePoly {E₁ E₂ E : EffRow} {α β γ : Type}
 def runWith {E : EffRow} {α : Type} (env : EffTag → Nat → Nat) : Comp E α → α
   | .pure a => a
   | .perform e _ req k => runWith env (k (env e req))
+
 theorem Comp.bind_pure_right {E : EffRow} {α : Type} (c : Comp E α) :
     Comp.bind c Comp.pure = c := by
   induction c with
-  | pure a => rfl
-  | perform e h req k ih =>
-    simp only [Comp.bind]
-    congr 1
-    funext resp
-    exact ih resp
+  | pure _ => rfl
+  | perform _ _ _ _ ih => simp only [Comp.bind]; congr 1; funext resp; exact ih resp
 
 theorem Comp.bind_assoc {E : EffRow} {α β γ : Type}
     (c : Comp E α) (f : α → Comp E β) (g : β → Comp E γ) :
     Comp.bind (Comp.bind c f) g = Comp.bind c (fun x => Comp.bind (f x) g) := by
   induction c with
-  | pure a => rfl
-  | perform e h req k ih =>
-    simp only [Comp.bind]
-    congr 1
-    funext resp
-    exact ih resp
+  | pure _ => rfl
+  | perform _ _ _ _ ih => simp only [Comp.bind]; congr 1; funext resp; exact ih resp
 
 theorem Comp.liftRow_id {E : EffRow} {α : Type} (c : Comp E α) :
     Comp.liftRow (SubRow.refl E) c = c := by
   induction c with
-  | pure a => rfl
-  | perform e h req k ih =>
-    simp only [Comp.liftRow]
-    congr 1
-    funext resp
-    exact ih resp
+  | pure _ => rfl
+  | perform _ _ _ _ ih => simp only [Comp.liftRow]; congr 1; funext resp; exact ih resp
 
 theorem Comp.liftRow_comp {E₁ E₂ E₃ : EffRow} {α : Type}
     (h₁ : SubRow E₁ E₂) (h₂ : SubRow E₂ E₃) (c : Comp E₁ α) :
     Comp.liftRow h₂ (Comp.liftRow h₁ c) = Comp.liftRow (SubRow.trans h₁ h₂) c := by
   induction c with
-  | pure a => rfl
-  | perform e h req k ih =>
-    simp only [Comp.liftRow]
-    congr 1
-    funext resp
-    exact ih resp
+  | pure _ => rfl
+  | perform _ _ _ _ ih => simp only [Comp.liftRow]; congr 1; funext resp; exact ih resp
 
 theorem Comp.liftRow_bind {E₁ E₂ : EffRow} {α β : Type}
     (h : SubRow E₁ E₂) (c : Comp E₁ α) (f : α → Comp E₁ β) :
     Comp.liftRow h (Comp.bind c f) = Comp.bind (Comp.liftRow h c) (fun x => Comp.liftRow h (f x)) := by
   induction c with
-  | pure a => rfl
-  | perform e he req k ih =>
-    simp only [Comp.bind, Comp.liftRow]
-    congr 1
-    funext resp
-    exact ih resp
+  | pure _ => rfl
+  | perform _ _ _ _ ih => simp only [Comp.bind, Comp.liftRow]; congr 1; funext resp; exact ih resp
 
 /-- Lifting a computation into any wider effect/async row preserves its exact return value. -/
 theorem liftRow_preserves_runWith {E₁ E₂ : EffRow} {α : Type}
     (env : EffTag → Nat → Nat) (h : SubRow E₁ E₂) (c : Comp E₁ α) :
     runWith env (Comp.liftRow h c) = runWith env c := by
   induction c with
-  | pure a => rfl
-  | perform e he req k ih =>
-    simp only [Comp.liftRow, runWith]
-    exact ih (env e req)
+  | pure _ => rfl
+  | perform e _ req _ ih => simp only [Comp.liftRow, runWith]; exact ih (env e req)
 
-/-- **Zero Function Coloring — Universal Pure Lift (`pure_universal_lift`)**: Any pure function (`Eff... -/
+/-- **Zero Function Coloring — Universal Pure Lift (`pure_universal_lift`)**. -/
 theorem pure_universal_lift {α β : Type} (f : α → β) (E : EffRow) (x : α)
     (env : EffTag → Nat → Nat) :
     liftFn (SubRow.nil_sub E) (toPureFn f) x = Comp.pure (f x) ∧
     runWith env (liftFn (SubRow.nil_sub E) (toPureFn f) x) = f x := by
   constructor <;> rfl
 
-/-- Composing a pure function on the left with an arbitrary effectful/async function `g` via `compose... -/
+/-- Composing a pure function on the left with an arbitrary effectful/async function `g`. -/
 theorem composePoly_pure_left {E : EffRow} {α β γ : Type}
     (f : α → β) (g : GiftFn E β γ) (x : α) (env : EffTag → Nat → Nat) :
     composePoly (SubRow.nil_sub E) (SubRow.refl E) (toPureFn f) g x = g (f x) ∧
     runWith env (composePoly (SubRow.nil_sub E) (SubRow.refl E) (toPureFn f) g x) =
       runWith env (g (f x)) := by
   have hEq : composePoly (SubRow.nil_sub E) (SubRow.refl E) (toPureFn f) g x = g (f x) := by
-    simp only [composePoly, toPureFn, Comp.liftRow, Comp.bind]
-    exact Comp.liftRow_id (g (f x))
+    simp only [composePoly, toPureFn, Comp.liftRow, Comp.bind]; exact Comp.liftRow_id (g (f x))
   exact ⟨hEq, by rw [hEq]⟩
 
-/-- Composing an arbitrary effectful/async function `f` on the left with a pure function `g` via `com... -/
+/-- Execution of `Comp.bind` under `runWith`. -/
 theorem runWith_bind {E : EffRow} {α β : Type}
     (env : EffTag → Nat → Nat) (c : Comp E α) (g : α → Comp E β) :
     runWith env (Comp.bind c g) = runWith env (g (runWith env c)) := by
   induction c with
-  | pure a => rfl
-  | perform e h req k ih =>
-    simp only [Comp.bind, runWith]
-    exact ih (env e req)
+  | pure _ => rfl
+  | perform e _ req _ ih => simp only [Comp.bind, runWith]; exact ih (env e req)
 
 theorem composePoly_pure_right {E : EffRow} {α β γ : Type}
     (f : GiftFn E α β) (g : β → γ) (x : α) (env : EffTag → Nat → Nat) :
     runWith env (composePoly (SubRow.refl E) (SubRow.nil_sub E) f (toPureFn g) x) =
       g (runWith env (f x)) := by
-  simp only [composePoly, toPureFn, Comp.liftRow]
-  rw [runWith_bind, liftRow_preserves_runWith]
-  rfl
+  simp only [composePoly, toPureFn, Comp.liftRow]; rw [runWith_bind, liftRow_preserves_runWith]; rfl
 
 /-- Associativity of effect-polymorphic composition across nested effect rows. -/
 theorem composePoly_assoc {E₁ E₂ E₃ E₁₂ E₂₃ E : EffRow} {α β γ δ : Type}
@@ -165,30 +132,20 @@ theorem composePoly_assoc {E₁ E₂ E₃ E₁₂ E₂₃ E : EffRow} {α β γ 
     composePoly h₁₂ h₃E (composePoly h₁ h₂ f g) k x =
     composePoly h₁E h₂₃ f (composePoly h₂' h₃ g k) x := by
   simp only [composePoly]
-  rw [Comp.liftRow_bind, Comp.bind_assoc]
-  rw [Comp.liftRow_comp]
-  have hSub1 : SubRow.trans h₁ h₁₂ = h₁E := funext (fun _ => funext (fun _ => rfl))
-  rw [hSub1]
-  congr 1
-  funext y
+  rw [Comp.liftRow_bind, Comp.bind_assoc, Comp.liftRow_comp]
+  have hSub1 : SubRow.trans h₁ h₁₂ = h₁E := funext fun _ => funext fun _ => rfl
+  rw [hSub1]; congr 1; funext y
   rw [Comp.liftRow_comp, Comp.liftRow_bind, Comp.liftRow_comp]
-  have hSub2 : SubRow.trans h₂ h₁₂ = SubRow.trans h₂' h₂₃ :=
-    funext (fun _ => funext (fun _ => rfl))
-  rw [hSub2]
-  congr 1
-  funext z
-  rw [Comp.liftRow_comp]
+  have hSub2 : SubRow.trans h₂ h₁₂ = SubRow.trans h₂' h₂₃ := funext fun _ => funext fun _ => rfl
+  rw [hSub2]; congr 1; funext z; rw [Comp.liftRow_comp]
 end ZeroFunctionColoring
 
 /-! SECTION 2: Checked-Propagation Arithmetic (`+?`, `-?`, `*?`, `/?`) -/
 
 section CheckedPropagationArithmetic
 def minI64 : Int := -(2 ^ 63 : Int)
-
 def maxI64 : Int := (2 ^ 63 : Int) - 1
-
-def inBoundsI64 (x : Int) : Prop :=
-  minI64 ≤ x ∧ x ≤ maxI64
+def inBoundsI64 (x : Int) : Prop := minI64 ≤ x ∧ x ≤ maxI64
 
 /-- Bounded 64-bit signed integer carrying its machine-checked range invariant. -/
 structure I64 where
@@ -201,62 +158,32 @@ theorem I64.ext {a b : I64} (h : a.val = b.val) : a = b := by
   cases a; cases b; simp only at h; subst h; rfl
 
 def mkI64 (x : Int) : Option I64 :=
-  if h : minI64 ≤ x ∧ x ≤ maxI64 then
-    some ⟨x, h.1, h.2⟩
-  else
-    none
+  if h : minI64 ≤ x ∧ x ≤ maxI64 then some ⟨x, h.1, h.2⟩ else none
 
 theorem mkI64_exact (x : Int) (c : I64) :
     mkI64 x = some c ↔ (minI64 ≤ x ∧ x ≤ maxI64 ∧ c.val = x) := by
-  unfold mkI64
-  split
+  unfold mkI64; split
   · rename_i h
-    constructor
-    · intro heq
-      injection heq with hc
-      subst hc
-      exact ⟨h.1, h.2, rfl⟩
-    · rintro ⟨_, _, hval⟩
-      congr 1
-      exact I64.ext hval.symm
+    exact ⟨fun heq => by injection heq with hc; subst hc; exact ⟨h.1, h.2, rfl⟩,
+           fun ⟨_, _, hval⟩ => congrArg some (I64.ext hval.symm)⟩
   · rename_i h
-    constructor
-    · intro heq; cases heq
-    · rintro ⟨hlo, hhi, _⟩
-      exact absurd ⟨hlo, hhi⟩ h
+    exact ⟨(fun heq => by cases heq), fun ⟨hlo, hhi, _⟩ => absurd ⟨hlo, hhi⟩ h⟩
 
 theorem mkI64_none_iff (x : Int) :
     mkI64 x = none ↔ (x < minI64 ∨ maxI64 < x) := by
-  unfold mkI64
-  split
+  unfold mkI64; split
   · rename_i h
-    constructor
-    · intro heq; cases heq
-    · intro hbad
-      rcases hbad with hlt | hgt
-      · omega
-      · omega
+    exact ⟨(fun heq => by cases heq), (fun hbad => by cases hbad <;> omega)⟩
   · rename_i h
-    constructor
-    · intro _
-      by_cases h1 : minI64 ≤ x
-      · right
-        have h2 : ¬(x ≤ maxI64) := fun hle => h ⟨h1, hle⟩
-        omega
-      · left; omega
-    · intro _; rfl
+    refine ⟨fun _ => ?_, fun _ => rfl⟩
+    by_cases h1 : minI64 ≤ x
+    · right; have : ¬(x ≤ maxI64) := fun hle => h ⟨h1, hle⟩; omega
+    · left; omega
 
-def checkedAdd (a b : I64) : Option I64 :=
-  mkI64 (a.val + b.val)
-
-def checkedSub (a b : I64) : Option I64 :=
-  mkI64 (a.val - b.val)
-
-def checkedMul (a b : I64) : Option I64 :=
-  mkI64 (a.val * b.val)
-
-def checkedDiv (a b : I64) : Option I64 :=
-  if b.val = 0 then none else mkI64 (Int.tdiv a.val b.val)
+def checkedAdd (a b : I64) : Option I64 := mkI64 (a.val + b.val)
+def checkedSub (a b : I64) : Option I64 := mkI64 (a.val - b.val)
+def checkedMul (a b : I64) : Option I64 := mkI64 (a.val * b.val)
+def checkedDiv (a b : I64) : Option I64 := if b.val = 0 then none else mkI64 (Int.tdiv a.val b.val)
 
 infixl:65 " +? " => checkedAdd
 infixl:65 " -? " => checkedSub
@@ -286,41 +213,29 @@ theorem checkedDiv_exact (a b c : I64) :
     checkedDiv a b = some c ↔
       (b.val ≠ 0 ∧ minI64 ≤ Int.tdiv a.val b.val ∧
        Int.tdiv a.val b.val ≤ maxI64 ∧ c.val = Int.tdiv a.val b.val) := by
-  unfold checkedDiv
-  split
-  · rename_i hzero
-    constructor
-    · intro h; cases h
-    · rintro ⟨hne, _⟩; exact absurd hzero hne
-  · rename_i hne
-    rw [mkI64_exact]
-    constructor
-    · rintro ⟨h1, h2, h3⟩; exact ⟨hne, h1, h2, h3⟩
-    · rintro ⟨_, h1, h2, h3⟩; exact ⟨h1, h2, h3⟩
+  unfold checkedDiv; split
+  · rename_i hzero; exact ⟨(fun h => by cases h), fun ⟨hne, _⟩ => absurd hzero hne⟩
+  · rename_i hne; rw [mkI64_exact]
+    exact ⟨fun ⟨h1, h2, h3⟩ => ⟨hne, h1, h2, h3⟩, fun ⟨_, h1, h2, h3⟩ => ⟨h1, h2, h3⟩⟩
 
 /-- Zero silent wraparound: out-of-range addition ALWAYS returns `none`. -/
 theorem checkedAdd_overflow_none (a b : I64)
     (h : a.val + b.val < minI64 ∨ maxI64 < a.val + b.val) :
-    checkedAdd a b = none :=
-  (mkI64_none_iff (a.val + b.val)).mpr h
+    checkedAdd a b = none := (mkI64_none_iff (a.val + b.val)).mpr h
 
 /-- Zero silent wraparound: out-of-range subtraction ALWAYS returns `none`. -/
 theorem checkedSub_overflow_none (a b : I64)
     (h : a.val - b.val < minI64 ∨ maxI64 < a.val - b.val) :
-    checkedSub a b = none :=
-  (mkI64_none_iff (a.val - b.val)).mpr h
+    checkedSub a b = none := (mkI64_none_iff (a.val - b.val)).mpr h
 
 /-- Zero silent wraparound: out-of-range multiplication ALWAYS returns `none`. -/
 theorem checkedMul_overflow_none (a b : I64)
     (h : a.val * b.val < minI64 ∨ maxI64 < a.val * b.val) :
-    checkedMul a b = none :=
-  (mkI64_none_iff (a.val * b.val)).mpr h
+    checkedMul a b = none := (mkI64_none_iff (a.val * b.val)).mpr h
 
 /-- Zero division-by-zero panic: dividing by zero ALWAYS returns `none`. -/
 theorem checkedDiv_zero_none (a b : I64) (h : b.val = 0) :
-    checkedDiv a b = none := by
-  unfold checkedDiv
-  simp [h]
+    checkedDiv a b = none := by unfold checkedDiv; simp [h]
 end CheckedPropagationArithmetic
 
 /-! SECTION 3: Null-Free Option/Result & Exhaustive Pattern Matching -/
@@ -332,8 +247,7 @@ structure AdtVal (tags : List Nat) (Payload : Nat → Type) where
   valid : tag ∈ tags
   payload : Payload tag
 
-abbrev MatchArm (Payload : Nat → Type) (R : Type) :=
-  Σ t : Nat, (Payload t → R)
+abbrev MatchArm (Payload : Nat → Type) (R : Type) := Σ t : Nat, (Payload t → R)
 
 def Exhaustive {Payload : Nat → Type} {R : Type}
     (tags : List Nat) (arms : List (MatchArm Payload R)) : Prop :=
@@ -343,34 +257,23 @@ def evalMatch {tags : List Nat} {Payload : Nat → Type} {R : Type}
     (arms : List (MatchArm Payload R)) (v : AdtVal tags Payload) : Option R :=
   match arms with
   | [] => none
-  | ⟨t, handler⟩ :: rest =>
-    if h : t = v.tag then
-      some (handler (h ▸ v.payload))
-    else
-      evalMatch rest v
+  | ⟨t, handler⟩ :: rest => if h : t = v.tag then some (handler (h ▸ v.payload)) else evalMatch rest v
 
 private theorem evalMatch_some_of_mem {tags : List Nat} {Payload : Nat → Type} {R : Type}
     (arms : List (MatchArm Payload R)) (v : AdtVal tags Payload)
     (hmem : ∃ arm ∈ arms, arm.1 = v.tag) :
     ∃ r : R, evalMatch arms v = some r := by
   induction arms with
-  | nil =>
-    rcases hmem with ⟨_, hcontra, _⟩
-    cases hcontra
+  | nil => rcases hmem with ⟨_, hcontra, _⟩; cases hcontra
   | cons hd tl ih =>
-    rcases hd with ⟨t, handler⟩
-    simp only [evalMatch]
-    split
-    · rename_i h
-      exact ⟨handler (h ▸ v.payload), rfl⟩
-    · rename_i h
-      apply ih
-      rcases hmem with ⟨arm, hIn, hTag⟩
+    rcases hd with ⟨t, handler⟩; simp only [evalMatch]; split
+    · rename_i h; exact ⟨handler (h ▸ v.payload), rfl⟩
+    · rename_i h; apply ih; rcases hmem with ⟨arm, hIn, hTag⟩
       cases hIn with
       | head => exact absurd hTag h
       | tail _ hTail => exact ⟨arm, hTail, hTag⟩
 
-/-- **Total Match Guarantee**: An exhaustive pattern match over a closed ADT ALWAYS selects a valid b... -/
+/-- **Total Match Guarantee**: An exhaustive pattern match over a closed ADT always succeeds. -/
 theorem exhaustive_match_total {tags : List Nat} {Payload : Nat → Type} {R : Type}
     (arms : List (MatchArm Payload R)) (hExh : Exhaustive tags arms)
     (v : AdtVal tags Payload) :
@@ -390,15 +293,11 @@ inductive GiftResult (α ε : Type) : Type where
   deriving DecidableEq
 
 def GiftOption.matchTotal {α R : Type} (o : GiftOption α) (onNone : R) (onSome : α → R) : R :=
-  match o with
-  | .none => onNone
-  | .some a => onSome a
+  match o with | .none => onNone | .some a => onSome a
 
 def GiftResult.matchTotal {α ε R : Type} (res : GiftResult α ε)
     (onOk : α → R) (onErr : ε → R) : R :=
-  match res with
-  | .ok a => onOk a
-  | .err e => onErr e
+  match res with | .ok a => onOk a | .err e => onErr e
 end NullFreeExhaustiveMatch
 
 /-! SECTION 4: Zero-Ceremony Error Sum Lifting (`| ..SubErr`) -/
@@ -415,50 +314,32 @@ theorem ErrVal.ext {S : List Nat} {Payload : Nat → Type}
     (htag : e₁.tag = e₂.tag)
     (hpay : htag ▸ e₁.payload = e₂.payload) :
     e₁ = e₂ := by
-  cases e₁ with
-  | mk t₁ m₁ p₁ =>
-    cases e₂ with
-    | mk t₂ m₂ p₂ =>
-      simp only at htag
-      subst htag
-      simp only at hpay
-      subst hpay
-      rfl
+  cases e₁; cases e₂; simp only at htag; subst htag; simp only at hpay; subst hpay; rfl
 
-def SubErrSet (S₁ S₂ : List Nat) : Prop :=
-  ∀ t : Nat, t ∈ S₁ → t ∈ S₂
+def SubErrSet (S₁ S₂ : List Nat) : Prop := ∀ t : Nat, t ∈ S₁ → t ∈ S₂
 
-theorem SubErrSet.refl (S : List Nat) : SubErrSet S S :=
-  fun _ h => h
+theorem SubErrSet.refl (S : List Nat) : SubErrSet S S := fun _ h => h
 
 theorem SubErrSet.trans {S₁ S₂ S₃ : List Nat}
     (h₁ : SubErrSet S₁ S₂) (h₂ : SubErrSet S₂ S₃) : SubErrSet S₁ S₃ :=
   fun t ht => h₂ t (h₁ t ht)
+
 def liftErr {S₁ S₂ : List Nat} {Payload : Nat → Type}
     (h : SubErrSet S₁ S₂) (e : ErrVal S₁ Payload) : ErrVal S₂ Payload :=
   ⟨e.tag, h e.tag e.mem, e.payload⟩
 
-/-- **Lossless Injective Error Lifting**: Lifting `SubErr` into `SuperErr` is strictly injective — di... -/
+/-- **Lossless Injective Error Lifting**: Lifting `SubErr` into `SuperErr` is strictly injective. -/
 theorem liftErr_injective {S₁ S₂ : List Nat} {Payload : Nat → Type}
     (h : SubErrSet S₁ S₂) {e₁ e₂ : ErrVal S₁ Payload}
     (heq : liftErr h e₁ = liftErr h e₂) : e₁ = e₂ := by
-  cases e₁ with
-  | mk t₁ m₁ p₁ =>
-    cases e₂ with
-    | mk t₂ m₂ p₂ =>
-      unfold liftErr at heq
-      injection heq with ht hp
-      simp only at ht
-      subst ht
-      have hp' : p₁ = p₂ := eq_of_heq hp
-      subst hp'
-      rfl
+  cases e₁; cases e₂; unfold liftErr at heq
+  injection heq with ht hp; simp only at ht; subst ht
+  have hp' := eq_of_heq hp; subst hp'; rfl
 
-/-- **Functorial Composition Law for Error Lifting**: Chained lifts `lift₂ (lift₁ e)` are definitiona... -/
+/-- **Functorial Composition Law for Error Lifting**. -/
 theorem liftErr_comp {S₁ S₂ S₃ : List Nat} {Payload : Nat → Type}
     (h₁ : SubErrSet S₁ S₂) (h₂ : SubErrSet S₂ S₃) (e : ErrVal S₁ Payload) :
-    liftErr h₂ (liftErr h₁ e) = liftErr (SubErrSet.trans h₁ h₂) e := by
-  cases e; rfl
+    liftErr h₂ (liftErr h₁ e) = liftErr (SubErrSet.trans h₁ h₂) e := by cases e; rfl
 
 def liftResult {α : Type} {S₁ S₂ : List Nat} {Payload : Nat → Type}
     (h : SubErrSet S₁ S₂) : GiftResult α (ErrVal S₁ Payload) → GiftResult α (ErrVal S₂ Payload)
@@ -468,33 +349,17 @@ def liftResult {α : Type} {S₁ S₂ : List Nat} {Payload : Nat → Type}
 theorem liftResult_injective {α : Type} {S₁ S₂ : List Nat} {Payload : Nat → Type}
     (h : SubErrSet S₁ S₂) {r₁ r₂ : GiftResult α (ErrVal S₁ Payload)}
     (heq : liftResult h r₁ = liftResult h r₂) : r₁ = r₂ := by
-  cases r₁ with
-  | ok a₁ =>
-    cases r₂ with
-    | ok a₂ =>
-      simp only [liftResult] at heq
-      injection heq with ha
-      rw [ha]
-    | err e₂ =>
-      simp only [liftResult] at heq
-      cases heq
-  | err e₁ =>
-    cases r₂ with
-    | ok a₂ =>
-      simp only [liftResult] at heq
-      cases heq
-    | err e₂ =>
-      simp only [liftResult] at heq
-      injection heq with he
-      rw [liftErr_injective h he]
+  cases r₁ <;> cases r₂ <;> simp only [liftResult] at heq
+  · injection heq with ha; rw [ha]
+  · cases heq
+  · cases heq
+  · injection heq with he; rw [liftErr_injective h he]
 
 theorem liftResult_comp {α : Type} {S₁ S₂ S₃ : List Nat} {Payload : Nat → Type}
     (h₁ : SubErrSet S₁ S₂) (h₂ : SubErrSet S₂ S₃)
     (r : GiftResult α (ErrVal S₁ Payload)) :
     liftResult h₂ (liftResult h₁ r) = liftResult (SubErrSet.trans h₁ h₂) r := by
-  cases r with
-  | ok a => rfl
-  | err e => simp only [liftResult, liftErr_comp]
+  cases r with | ok _ => rfl | err _ => simp only [liftResult, liftErr_comp]
 end ZeroCeremonyErrorSumLifting
 
 /-! SECTION 5: No Implicit Coercion / Structural Equality Symmetry -/
@@ -502,12 +367,8 @@ end ZeroCeremonyErrorSumLifting
 section NoImplicitCoercionStructuralEq
 /-- Gift static value types. -/
 inductive GTy : Type where
-  | int : GTy
-  | bool : GTy
-  | str : GTy
-  | unit : GTy
-  | pair : GTy → GTy → GTy
-  | list : GTy → GTy
+  | int : GTy | bool : GTy | str : GTy | unit : GTy
+  | pair : GTy → GTy → GTy | list : GTy → GTy
   deriving DecidableEq, Repr
 
 /-- Strictly typed Gift runtime values indexed by their static type `GTy`. -/
@@ -533,62 +394,32 @@ def eqv : {t : GTy} → GVal t → GVal t → Bool
 
 /-- Exact structural soundness & completeness: `eqv a b = true ↔ a = b`. -/
 theorem eqv_iff_eq : {t : GTy} → (a b : GVal t) → (eqv a b = true ↔ a = b)
-  | .int, .vInt x, .vInt y => by
-    simp only [eqv, decide_eq_true_eq]
-    exact ⟨fun h => by rw [h], fun h => by injection h⟩
-  | .bool, .vBool x, .vBool y => by
-    simp only [eqv, decide_eq_true_eq]
-    exact ⟨fun h => by rw [h], fun h => by injection h⟩
-  | .str, .vStr x, .vStr y => by
-    simp only [eqv, decide_eq_true_eq]
-    exact ⟨fun h => by rw [h], fun h => by injection h⟩
-  | .unit, .vUnit, .vUnit => by
-    simp [eqv]
+  | .int, .vInt _, .vInt _ => by simp only [eqv, decide_eq_true_eq]; exact ⟨fun h => by rw [h], fun h => by injection h⟩
+  | .bool, .vBool _, .vBool _ => by simp only [eqv, decide_eq_true_eq]; exact ⟨fun h => by rw [h], fun h => by injection h⟩
+  | .str, .vStr _, .vStr _ => by simp only [eqv, decide_eq_true_eq]; exact ⟨fun h => by rw [h], fun h => by injection h⟩
+  | .unit, .vUnit, .vUnit => by simp [eqv]
   | .pair _ _, .vPair a₁ a₂, .vPair b₁ b₂ => by
-    simp only [eqv, Bool.and_eq_true]
-    rw [eqv_iff_eq a₁ b₁, eqv_iff_eq a₂ b₂]
-    constructor
-    · rintro ⟨h₁, h₂⟩; rw [h₁, h₂]
-    · intro h; cases h; exact ⟨rfl, rfl⟩
-  | .list _, .vNil, .vNil => by
-    simp [eqv]
-  | .list _, .vNil, .vCons _ _ => by
-    simp [eqv]
-  | .list _, .vCons _ _, .vNil => by
-    simp [eqv]
+    simp only [eqv, Bool.and_eq_true]; rw [eqv_iff_eq a₁ b₁, eqv_iff_eq a₂ b₂]
+    exact ⟨fun ⟨h₁, h₂⟩ => by rw [h₁, h₂], fun h => by cases h; exact ⟨rfl, rfl⟩⟩
+  | .list _, .vNil, .vNil => by simp [eqv]
+  | .list _, .vNil, .vCons _ _ => by simp [eqv]
+  | .list _, .vCons _ _, .vNil => by simp [eqv]
   | .list _, .vCons x xs, .vCons y ys => by
-    simp only [eqv, Bool.and_eq_true]
-    rw [eqv_iff_eq x y, eqv_iff_eq xs ys]
-    constructor
-    · rintro ⟨hx, hxs⟩; rw [hx, hxs]
-    · intro h; cases h; exact ⟨rfl, rfl⟩
+    simp only [eqv, Bool.and_eq_true]; rw [eqv_iff_eq x y, eqv_iff_eq xs ys]
+    exact ⟨fun ⟨hx, hxs⟩ => by rw [hx, hxs], fun h => by cases h; exact ⟨rfl, rfl⟩⟩
 
 abbrev DynVal := Σ t : GTy, GVal t
 
 def dynEqv (x y : DynVal) : Bool :=
-  if h : x.1 = y.1 then
-    eqv (h ▸ x.2) y.2
-  else
-    false
+  if h : x.1 = y.1 then eqv (h ▸ x.2) y.2 else false
 
 theorem dynEqv_iff_eq (x y : DynVal) : dynEqv x y = true ↔ x = y := by
-  rcases x with ⟨tx, vx⟩
-  rcases y with ⟨ty, vy⟩
-  unfold dynEqv
-  split
+  rcases x with ⟨tx, vx⟩; rcases y with ⟨ty, vy⟩; unfold dynEqv; split
+  · rename_i h; simp only at h; subst h; simp only [eqv_iff_eq]
+    exact ⟨fun hv => by rw [hv], fun heq => by cases heq; rfl⟩
   · rename_i h
-    simp only at h
-    subst h
-    simp only [eqv_iff_eq]
-    constructor
-    · intro hv; rw [hv]
-    · intro heq; cases heq; rfl
-  · rename_i h
-    constructor
-    · intro hc; cases hc
-    · intro heq
-      cases heq
-      exact absurd rfl h
+    exact ⟨(fun hc => by cases hc), (fun heq => by cases heq; exact absurd rfl h)⟩
+
 /-- Eliminates Python truthiness pitfall (`0 == False`, `1 == True`) and JS `"" == 0`, `"0" == 0`. -/
 theorem no_implicit_coercion_pitfalls :
     dynEqv ⟨.int, .vInt 0⟩ ⟨.bool, .vBool false⟩ = false ∧
@@ -598,5 +429,3 @@ theorem no_implicit_coercion_pitfalls :
     dynEqv ⟨.list .int, .vNil⟩ ⟨.bool, .vBool false⟩ = false := by decide
 end NoImplicitCoercionStructuralEq
 end Gift16
-
-/-! AXIOM AUDIT: Verify ZERO `sorry`, ZERO custom axioms, ZERO `admit` -/

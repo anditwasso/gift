@@ -1,11 +1,4 @@
-/-
-  Gift Core v1.0 L1 Formal Proofs — Multi-Hop Diamond Call-Graph Transitive Capability Attenuation,
-  Unconditional `!Escape(C)` Closure Isolation, Transitive TestOnly / Whitebox Module-Graph Isolation,
-  Operational Two-Stage Wheeler DDC Backdoor Detection, and Star-11 + TCB Island DAG Acyclicity.
-  Proof Tier: Level 1 (Abstract Specification Model; aligns with 08 & 09).
-  Strictly: autoImplicit = false, warningAsError = true, 0 sorry, 0 custom axioms.
-  Machine-checked on Lean 4.36.0.
--/
+-- Gift Core v1.0 L1: Diamond capability attenuation, TestOnly isolation, Wheeler DDC, Star-11 DAG.
 set_option autoImplicit false
 
 namespace Gift.V1.ToolchainCapsAndDDC
@@ -13,29 +6,19 @@ namespace Gift.V1.ToolchainCapsAndDDC
 /-! ## 1. Bitwise Capability Subset Lattice & Multi-Hop Diamond Call-Graph Attenuation -/
 
 abbrev EffSet := Nat
-
 def effSubset (a b : EffSet) : Prop := (a &&& b) = a
 
 theorem effSubset_refl (a : EffSet) : effSubset a a := Nat.and_self a
 
 theorem effSubset_trans {a b c : EffSet} (hab : effSubset a b) (hbc : effSubset b c) :
     effSubset a c := by
-  unfold effSubset at *
-  calc a &&& c = (a &&& b) &&& c := by rw [hab]
-    _ = a &&& (b &&& c) := Nat.and_assoc a b c
-    _ = a &&& b := by rw [hbc]
-    _ = a := hab
+  unfold effSubset at *; rw [← hab, Nat.and_assoc, hbc]
 
 theorem effSubset_and_left (a b : EffSet) : effSubset (a &&& b) a := by
-  unfold effSubset
-  calc (a &&& b) &&& a = a &&& (b &&& a) := Nat.and_assoc a b a
-    _ = a &&& (a &&& b) := by rw [Nat.and_comm b a]
-    _ = (a &&& a) &&& b := (Nat.and_assoc a a b).symm
-    _ = a &&& b := by rw [Nat.and_self]
+  unfold effSubset; rw [Nat.and_assoc, Nat.and_comm b a, ← Nat.and_assoc, Nat.and_self]
 
 theorem effSubset_and_right (a b : EffSet) : effSubset (a &&& b) b := by
-  unfold effSubset
-  rw [Nat.and_assoc, Nat.and_self]
+  unfold effSubset; rw [Nat.and_assoc, Nat.and_self]
 
 structure PkgGraph (Pkg FnId : Type) where
   root       : Pkg
@@ -43,10 +26,7 @@ structure PkgGraph (Pkg FnId : Type) where
   edgeBudget : Pkg → Pkg → EffSet
   fnEffOwn   : Pkg → FnId → EffSet
 
-/-- Inductively defined valid call paths enforcing `08` §4.3:
-    1. `effOwn(c::f) ⊆ bP ∩ edgeBudget(p, c)`
-    2. `effOwn(c::f) ∪ effArg ⊆ bP`
-    3. Unconditional `!Escape(C)` for any non-pure capability closure (`effArg ≠ 0 → escapes = false`). -/
+-- Inductively defined valid call paths enforcing `08` §4.3 (`!Escape(C)` for non-pure closures).
 inductive CallPath {Pkg FnId : Type} (G : PkgGraph Pkg FnId) : Pkg → EffSet → Prop where
   | root : CallPath G G.root G.rootBudget
   | hop {p c : Pkg} {bP : EffSet} (f : FnId) (effArg : EffSet) (escapes : Bool) :
@@ -63,8 +43,6 @@ theorem callPath_bounded_by_root {Pkg FnId : Type} (G : PkgGraph Pkg FnId)
   | root => exact effSubset_refl _
   | hop _ _ _ _ _ _ _ ih => exact effSubset_trans (effSubset_and_left _ _) ih
 
-/-- Diamond branch isolation: on `Root -> B -> C`, `C`'s path budget is strictly bounded by
-    `rootBudget &&& edgeBudget Root B &&& edgeBudget B C`, independent of any high-privilege sibling `A`. -/
 theorem diamond_branch_isolation {Pkg FnId : Type} (G : PkgGraph Pkg FnId)
     (bPkg cPkg : Pkg) (fB fC : FnId) (effArgB effArgC : EffSet)
     (hOwnB : effSubset (G.fnEffOwn bPkg fB) (G.rootBudget &&& G.edgeBudget G.root bPkg))
@@ -72,12 +50,10 @@ theorem diamond_branch_isolation {Pkg FnId : Type} (G : PkgGraph Pkg FnId)
     (hOwnC : effSubset (G.fnEffOwn cPkg fC) ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg))
     (hTotC : effSubset (G.fnEffOwn cPkg fC ||| effArgC) (G.rootBudget &&& G.edgeBudget G.root bPkg)) :
     CallPath G cPkg ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg) ∧
-    effSubset ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg) (G.edgeBudget bPkg cPkg) := by
-  have hB : CallPath G bPkg (G.rootBudget &&& G.edgeBudget G.root bPkg) :=
-    CallPath.hop fB effArgB false CallPath.root hOwnB hTotB (fun _ => rfl)
-  have hC : CallPath G cPkg ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg) :=
-    CallPath.hop fC effArgC false hB hOwnC hTotC (fun _ => rfl)
-  exact ⟨hC, effSubset_and_right _ _⟩
+    effSubset ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg) (G.edgeBudget bPkg cPkg) :=
+  ⟨CallPath.hop fC effArgC false
+    (CallPath.hop fB effArgB false CallPath.root hOwnB hTotB (fun _ => rfl))
+    hOwnC hTotC (fun _ => rfl), effSubset_and_right _ _⟩
 
 /-! ## 2. Transitive `TestOnly` & Whitebox `*_test.gift` Module-Graph Isolation -/
 
@@ -114,7 +90,7 @@ theorem whitebox_zero_indegree_never_imported {Mod : Type}
   | @step x y z hImp hRest ih =>
     cases hRest with
     | refl _ => exact hNoIn x y hWb hImp
-    | step hImp2 hRest2 =>
+    | step _ _ =>
       by_cases hyz : y = z
       · subst hyz; exact hNoIn x y hWb hImp
       · exact ih hyz hWb
@@ -133,21 +109,14 @@ def Faithful {Src Bin In Out : Type} (S : CompSystem Src Bin In Out) (b : Bin) (
 def FaithfulComp {Src Bin In Out : Type} (S : CompSystem Src Bin In Out) (b : Bin) (s_c : Src) : Prop :=
   ∀ s : Src, S.runComp b s = S.specComp s_c s
 
-/-- Non-tautological Wheeler 2-Stage DDC Soundness:
-    Allows heterogeneous `stage1A ≠ stage1B` (`rustc+LLVM` vs `rustc_codegen_cranelift`).
-    If Path A is trusted (`FaithfulComp stage1A s_c`), `s_c` specifies a clean self-compiler,
-    and Stage-2 outputs match bit-for-bit (`stage2A = stage2B`), then `stage2B` is guaranteed clean! -/
 theorem wheeler_ddc_soundness {Src Bin In Out : Type} (S : CompSystem Src Bin In Out)
     (cTrusted cUntrusted : Bin) (s_c : Src)
     (hTrusted : FaithfulComp S (S.runComp cTrusted s_c) s_c)
     (hCleanSelf : Faithful S (S.specComp s_c s_c) s_c)
     (hStage2Eq : S.runComp (S.runComp cTrusted s_c) s_c = S.runComp (S.runComp cUntrusted s_c) s_c) :
     Faithful S (S.runComp (S.runComp cUntrusted s_c) s_c) s_c := by
-  rw [← hStage2Eq, hTrusted s_c]
-  exact hCleanSelf
+  rw [← hStage2Eq, hTrusted s_c]; exact hCleanSelf
 
-/-- Ken Thompson Trusting-Trust Backdoor Detection (Contrapositive):
-    Any observable semantic backdoor in `stage2B` MUST break Stage-2 SHA-256 equality! -/
 theorem ken_thompson_backdoor_detected {Src Bin In Out Hash : Type}
     (S : CompSystem Src Bin In Out) (sha256 : Bin → Hash)
     (cTrusted cUntrusted : Bin) (s_c : Src)
@@ -157,13 +126,9 @@ theorem ken_thompson_backdoor_detected {Src Bin In Out Hash : Type}
     (hCR : ∀ b1 b2, sha256 b1 = sha256 b2 → b1 = b2) :
     sha256 (S.runComp (S.runComp cTrusted s_c) s_c) ≠
     sha256 (S.runComp (S.runComp cUntrusted s_c) s_c) := by
-  intro hHashEq
-  have hBinEq := hCR _ _ hHashEq
-  have hFaith := wheeler_ddc_soundness S cTrusted cUntrusted s_c hTrusted hCleanSelf hBinEq
-  rcases hBackdoor with ⟨x, hx⟩
-  exact hx (hFaith x)
+  intro hHashEq; rcases hBackdoor with ⟨x, hx⟩
+  exact hx (wheeler_ddc_soundness S cTrusted cUntrusted s_c hTrusted hCleanSelf (hCR _ _ hHashEq) x)
 
-/-- Six-way (2 paths × 3 heterogeneous hosts) DDC soundness from ONE trusted anchor `(h0, false)`. -/
 theorem six_way_host_ddc_soundness {Src Bin In Out Hash : Type}
     (S : CompSystem Src Bin In Out) (sha256 : Bin → Hash)
     (stage2 : Fin 3 → Bool → Bin) (anchor : Bin) (s_c : Src)
@@ -171,17 +136,13 @@ theorem six_way_host_ddc_soundness {Src Bin In Out Hash : Type}
     (hAllMatch : ∀ (h : Fin 3) (isPathB : Bool), sha256 (stage2 h isPathB) = sha256 anchor)
     (hCR : ∀ b1 b2, sha256 b1 = sha256 b2 → b1 = b2) :
     ∀ (h : Fin 3) (isPathB : Bool), Faithful S (stage2 h isPathB) s_c := by
-  intro h isPathB
-  have hEq : stage2 h isPathB = anchor := hCR _ _ (hAllMatch h isPathB)
-  rw [hEq]
-  exact hAnchorClean
+  intro h isPathB; rw [hCR _ _ (hAllMatch h isPathB)]; exact hAnchorClean
 
 /-! ## 4. `Star-11` + 12 Microkernels + 3 Binaries DAG Acyclicity & TCB Isolation (`09` §2) -/
 
 inductive WorkspaceUnit where
   | tcbCore | ir | syntax | typeck | mem | effect | verify
-  | codegen | runtime | lsp | opsCore
-  | mkDomain (i : Fin 12) | verdictMux
+  | codegen | runtime | lsp | opsCore | mkDomain (i : Fin 12) | verdictMux
   | binGiftc | binGiftVerifier | binGiftOps
   deriving DecidableEq, Repr
 
@@ -197,20 +158,15 @@ def isTcbIsland : WorkspaceUnit → Bool
   | _ => false
 
 def wsDep : WorkspaceUnit → WorkspaceUnit → Bool
-  | .syntax, .ir => true
-  | .typeck, .ir | .typeck, .syntax => true
-  | .mem, .ir | .mem, .syntax => true
-  | .effect, .ir | .effect, .syntax => true
-  | .verify, .ir | .verify, .syntax => true
-  | .codegen, .ir | .codegen, .typeck | .codegen, .mem | .codegen, .effect | .codegen, .verify => true
-  | .runtime, .ir => true
-  | .lsp, .ir | .lsp, .syntax | .lsp, .typeck | .lsp, .mem | .lsp, .effect | .lsp, .verify => true
-  | .opsCore, .ir | .opsCore, .syntax | .opsCore, .typeck => true
-  | .mkDomain _, .tcbCore => true
-  | .verdictMux, .tcbCore => true
+  | .syntax, .ir | .typeck, .ir | .typeck, .syntax | .mem, .ir | .mem, .syntax
+  | .effect, .ir | .effect, .syntax | .verify, .ir | .verify, .syntax
+  | .codegen, .ir | .codegen, .typeck | .codegen, .mem | .codegen, .effect | .codegen, .verify
+  | .runtime, .ir | .lsp, .ir | .lsp, .syntax | .lsp, .typeck | .lsp, .mem | .lsp, .effect | .lsp, .verify
+  | .opsCore, .ir | .opsCore, .syntax | .opsCore, .typeck
+  | .mkDomain _, .tcbCore | .verdictMux, .tcbCore
   | .binGiftc, .ir | .binGiftc, .syntax | .binGiftc, .typeck | .binGiftc, .mem
-  | .binGiftc, .effect | .binGiftc, .verify | .binGiftc, .codegen | .binGiftc, .runtime | .binGiftc, .lsp => true
-  | .binGiftVerifier, .tcbCore | .binGiftVerifier, .mkDomain _ | .binGiftVerifier, .verdictMux => true
+  | .binGiftc, .effect | .binGiftc, .verify | .binGiftc, .codegen | .binGiftc, .runtime | .binGiftc, .lsp
+  | .binGiftVerifier, .tcbCore | .binGiftVerifier, .mkDomain _ | .binGiftVerifier, .verdictMux
   | .binGiftOps, .opsCore | .binGiftOps, .ir | .binGiftOps, .syntax | .binGiftOps, .typeck => true
   | _, _ => false
 
@@ -231,8 +187,7 @@ theorem wsReach_strictly_decreases_rank {u v : WorkspaceUnit} (h : WsReach u v) 
 theorem star11_dag_acyclic (u : WorkspaceUnit) : ¬ WsReach u u := fun h =>
   Nat.lt_irrefl u.rank (wsReach_strictly_decreases_rank h)
 
-theorem tcb_core_zero_out_degree (v : WorkspaceUnit) : wsDep .tcbCore v = false := by
-  cases v <;> rfl
+theorem tcb_core_zero_out_degree (v : WorkspaceUnit) : wsDep .tcbCore v = false := by cases v <;> rfl
 
 theorem non_tcb_never_reaches_tcb_island {u v : WorkspaceUnit}
     (hNonTcb : isTcbIsland u = false) (hR : WsReach u v) :

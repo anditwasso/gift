@@ -23,12 +23,8 @@ structure Cell where
 abbrev Heap := Addr → Option Cell
 abbrev Env  := Var → Addr
 
-def updateHeap (h : Heap) (a : Addr) (c : Option Cell) : Heap :=
-  fun x => if x = a then c else h x
-
-def updateEnv (env : Env) (x : Var) (a : Addr) : Env :=
-  fun v => if v = x then a else env v
-
+def updateHeap (h : Heap) (a : Addr) (c : Option Cell) : Heap := fun x => if x = a then c else h x
+def updateEnv (env : Env) (x : Var) (a : Addr) : Env := fun v => if v = x then a else env v
 def readVal (h : Heap) (a : Addr) : Option Val := (h a).map Cell.payload
 def observe (env : Env) (h : Heap) (v : Var) : Option Val := readVal h (env v)
 
@@ -44,9 +40,7 @@ def IsFresh (env : Env) (h : Heap) (aFresh : Addr) : Prop :=
 def dropOldCell (h : Heap) (a : Addr) : Heap :=
   match h a with
   | none => h
-  | some c =>
-    if c.rc ≤ 1 then updateHeap h a none
-    else updateHeap h a (some { c with rc := c.rc - 1 })
+  | some c => if c.rc ≤ 1 then updateHeap h a none else updateHeap h a (some { c with rc := c.rc - 1 })
 
 def evalPureUpdate (env : Env) (h : Heap) (x : Var) (newVal : Val) (aFresh : Addr) :
     Env × Heap × Nat :=
@@ -57,15 +51,13 @@ def evalPerceusUpdate (env : Env) (h : Heap) (x : Var) (newVal : Val) (aFresh : 
     Env × Heap × Nat :=
   match h (env x) with
   | some c =>
-    if c.rc = 1 then
-      (env, updateHeap h (env x) (some { payload := newVal, rc := 1 }), 0)
+    if c.rc = 1 then (env, updateHeap h (env x) (some { payload := newVal, rc := 1 }), 0)
     else evalPureUpdate env h x newVal aFresh
   | none => evalPureUpdate env h x newVal aFresh
 
 theorem dropOldCell_other (h : Heap) (a b : Addr) (hne : b ≠ a) :
     dropOldCell h a b = h b := by
-  unfold dropOldCell
-  cases h a with
+  unfold dropOldCell; cases h a with
   | none => rfl
   | some c => by_cases hle : c.rc ≤ 1 <;> simp [hle, updateHeap, hne]
 
@@ -81,11 +73,8 @@ theorem perceus_reuse_obs_equiv
   intro v; unfold observe readVal
   by_cases hv : v = x
   · subst hv; simp [updateHeap, updateEnv]
-  · have hNoAlias : env v ≠ env x := hSound x v c hCell hRc1 hv
-    have hNotFresh : env v ≠ aFresh := hFresh.1 v
-    have hDrop : dropOldCell h (env x) (env v) = h (env v) :=
-      dropOldCell_other h (env x) (env v) hNoAlias
-    simp [updateHeap, updateEnv, hv, hNoAlias, hNotFresh, hDrop]
+  · have hNoAlias := hSound x v c hCell hRc1 hv
+    simp [updateHeap, updateEnv, hv, hNoAlias, hFresh.1 v, dropOldCell_other h (env x) (env v) hNoAlias]
 
 /-- Perceus `rc == 1` in-place reuse performs strictly zero heap allocations. -/
 theorem perceus_reuse_zero_alloc
@@ -103,10 +92,7 @@ theorem perceus_reuse_preserves_rc_sound
   simp only [evalPerceusUpdate, hCell, hRc1, ite_true]
   intro u w cu hcu hrc hw
   by_cases hu : env u = env x
-  · have hux : u = x := by
-      by_cases hneq : u = x
-      · exact hneq
-      · exact False.elim (hSound x u c hCell hRc1 hneq hu)
+  · have hux : u = x := if hneq : u = x then hneq else False.elim (hSound x u c hCell hRc1 hneq hu)
     subst hux; exact hSound u w c hCell hRc1 hw
   · exact hSound u w cu (by simpa [updateHeap, hu] using hcu) hrc hw
 
@@ -153,8 +139,7 @@ def catchUnwindFirewall {α β : Type} {Safe : β → Prop}
     | none       => .rejected "zone_c_taint_validation_failed"
     | some clean => .admitted clean
 
-def coreM0Step {S β : Type} (applySafe : S → β → S)
-    (st : S) (res : BoundaryResult β) : S :=
+def coreM0Step {S β : Type} (applySafe : S → β → S) (st : S) (res : BoundaryResult β) : S :=
   match res with
   | .rejected _ => st
   | .admitted b => applySafe st b
@@ -172,9 +157,7 @@ theorem zoneC_firewall_invariant_preservation {S α β : Type}
     simp only [catchUnwindFirewall]
     cases hVal : v.validate u.raw with
     | none => simpa [coreM0Step] using hInv
-    | some clean =>
-      simp only [coreM0Step]
-      exact hSafePres st clean hInv (v.sound u.raw clean hVal)
+    | some clean => exact hSafePres st clean hInv (v.sound u.raw clean hVal)
 
 def coreM0RunTrace {S α β : Type} {Safe : β → Prop}
     (v : BoundaryValidator α β Safe) (applySafe : S → β → S) :
@@ -207,16 +190,12 @@ def SafeTransfer (amt : Nat) : Prop := amt > 0 ∧ amt ≤ 1000000
 
 def transferValidator : BoundaryValidator Int Nat SafeTransfer where
   validate raw :=
-    if raw > 0 then
-      let n := raw.toNat
-      if n ≤ 1000000 then some n else none
-    else none
+    if raw > 0 then let n := raw.toNat; if n ≤ 1000000 then some n else none else none
   sound raw n h := by
     by_cases hPos : raw > 0
     · simp only [hPos, ite_true] at h
       by_cases hBound : raw.toNat ≤ 1000000
-      · simp only [hBound, ite_true, Option.some.injEq] at h
-        subst h; refine ⟨?_, hBound⟩; omega
+      · simp only [hBound, ite_true, Option.some.injEq] at h; subst h; exact ⟨by omega, hBound⟩
       · simp [hBound] at h
     · simp [hPos] at h
 

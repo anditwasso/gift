@@ -1,8 +1,4 @@
-/-
-  Gift Invention 3 — Code-as-Certified-MBSE
-  Proof Tier: L1 (Abstract Galois Reflection & Multi-Viewpoint Soundness)
-  Zero sorry, zero custom axioms, autoImplicit = false.
--/
+/-! Gift Invention 3 — Code-as-Certified-MBSE (L1 Galois Reflection & Multi-Viewpoint Soundness). -/
 set_option autoImplicit false
 
 namespace Gift.MBSE.Galois
@@ -26,22 +22,18 @@ namespace GaloisConnection
 variable {C : Type u} {A : Type v} [Poset C] [Poset A]
 
 theorem extensive (gc : GaloisConnection C A) (c : C) :
-    c ⊑ gc.gamma (gc.alpha c) :=
-  (gc.adj c (gc.alpha c)).mp (Poset.le_refl (gc.alpha c))
+    c ⊑ gc.gamma (gc.alpha c) := (gc.adj c (gc.alpha c)).mp (Poset.le_refl (gc.alpha c))
 
 theorem alpha_mono (gc : GaloisConnection C A) {c₁ c₂ : C} (h : c₁ ⊑ c₂) :
-    gc.alpha c₁ ⊑ gc.alpha c₂ :=
-  (gc.adj c₁ (gc.alpha c₂)).mpr (Poset.le_trans h (gc.extensive c₂))
+    gc.alpha c₁ ⊑ gc.alpha c₂ := (gc.adj c₁ (gc.alpha c₂)).mpr (Poset.le_trans h (gc.extensive c₂))
 
 theorem safety_reflection (gc : GaloisConnection C A)
     (c : C) (safeView : A) (hView : gc.alpha c ⊑ safeView) :
-    c ⊑ gc.gamma safeView :=
-  (gc.adj c safeView).mp hView
+    c ⊑ gc.gamma safeView := (gc.adj c safeView).mp hView
 
 theorem forward_safety_preservation (gc : GaloisConnection C A)
     (c safeConc : C) (hConc : c ⊑ safeConc) :
-    gc.alpha c ⊑ gc.alpha safeConc :=
-  gc.alpha_mono hConc
+    gc.alpha c ⊑ gc.alpha safeConc := gc.alpha_mono hConc
 
 end GaloisConnection
 
@@ -57,8 +49,7 @@ theorem multi_view_safety_reflection
     (sys : Trace → Prop)
     (safeView : ∀ i, Views i)
     (hAll : ∀ i, (gc i).alpha sys ⊑ safeView i) :
-    ∀ t, sys t → ∀ i, (gc i).gamma (safeView i) t := by
-  intro t ht i
-  exact (gc i).safety_reflection sys (safeView i) (hAll i) t ht
+    ∀ t, sys t → ∀ i, (gc i).gamma (safeView i) t :=
+  fun t ht i => (gc i).safety_reflection sys (safeView i) (hAll i) t ht
 
 end Gift.MBSE.Galois

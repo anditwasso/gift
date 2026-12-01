@@ -9,11 +9,11 @@ This document is mechanically generated from the live Gift monorepo by `python3 
 
 | Domain | Metric | Verified Live Value |
 | --- | --- | --- |
-| Formal Proofs (Lean 4) | Modules / Theorems (Public + Private) | `95` modules / `1,810` total (`1,761` public + `49` private) |
+| Formal Proofs (Lean 4) | Modules / Theorems (Public + Private) | `95` modules / `1,829` total (`1,761` public + `68` private) |
 | Formal Proofs (Lean 4) | Soundness (`sorry` / custom `axiom`) | `0` `sorry`, `0` custom `axiom` (toolchain `leanprover/lean4:v4.36.0`) |
 | Wall 2 TCB | Crates / Live SLOC vs Budget | `15` crates (`1` core + `1` mux + `1` verifier + `12` micro-kernels), `6,020` / `8,020` SLOC (`PASS`) |
 | Wall 2 TCB Air-Gap | External Dependencies / Unsafe Code | `0` external deps (`AIR-GAPPED`), `#![forbid(unsafe_code)]` = `True`, `#![no_std]` libs = `True` |
-| Cargo Workspace | Total Crates (Wall 1 / Wall 2) | `27` crates (`12` Wall 1 + `15` Wall 2), `80,271` total Rust SLOC |
+| Cargo Workspace | Total Crates (Wall 1 / Wall 2) | `27` crates (`12` Wall 1 + `15` Wall 2), `77,332` total Rust SLOC |
 | Tier-2 Rust Wheels | Direct Optional External Crates | `16` crates (Wall 1 `--no-default-features` bootstrap = `0` external crates) |
 | Gift v1.0 Surface | Lexicon / IR / Wire / Diagnostics | `21` keywords (`17+2+2`), `128`-bit `UpqNode` (`101` opcodes), `17` wire structs, `98` diagnostics, `64` red-team vectors |
 | Live `.gift` Corpus | `std` / `compiler` / `examples/v1_showcase` | `58` stdlib modules, `10` compiler modules, `6` showcase apps |
@@ -22,7 +22,7 @@ This document is mechanically generated from the live Gift monorepo by `python3 
 ## 2. Lean 4 Formal Verification Inventory
 
 - **Toolchain**: `leanprover/lean4:v4.36.0` (`machine_verified_lake_build=True`)
-- **Totals**: `95` `.lean` modules, `34,856` lines, `1,761` public theorems, `49` private theorems, `1,810` total theorems
+- **Totals**: `95` `.lean` modules, `27,428` lines, `1,761` public theorems, `68` private theorems, `1,829` total theorems
 - **Zero-Trust Axiom & Sorry Audit**: `0` `sorry`/`admit`, `0` custom `axiom`, allowed axioms = `propext, Classical.choice, Quot.sound`, audited declarations = `26,731`
 - **Registry Parity (`spec/machine/proof_registry_v1.json`)**: `95` modules / `1,761` public theorems indexed
 
@@ -31,15 +31,15 @@ This document is mechanically generated from the live Gift monorepo by `python3 
 | `(root)` | 1 | 0 | 0 | 0 | 13 |
 | `Audit` | 2 | 35 | 0 | 35 | 1,139 |
 | `Gift` | 8 | 0 | 0 | 0 | 97 |
-| `Gift/Core` | 14 | 325 | 2 | 327 | 5,613 |
-| `Gift/Distributed` | 9 | 211 | 5 | 216 | 4,434 |
-| `Gift/Frontend` | 10 | 261 | 12 | 273 | 5,575 |
-| `Gift/Integration` | 9 | 180 | 0 | 180 | 4,663 |
-| `Gift/Refinement` | 2 | 25 | 4 | 29 | 735 |
-| `Gift/Security` | 8 | 121 | 0 | 121 | 2,068 |
-| `Gift/Semantics` | 13 | 238 | 20 | 258 | 4,643 |
-| `Gift/V1` | 11 | 191 | 4 | 195 | 3,139 |
-| `Gift/Wall2` | 8 | 174 | 2 | 176 | 2,737 |
+| `Gift/Core` | 14 | 325 | 9 | 334 | 4,299 |
+| `Gift/Distributed` | 9 | 211 | 7 | 218 | 3,107 |
+| `Gift/Frontend` | 10 | 261 | 15 | 276 | 4,276 |
+| `Gift/Integration` | 9 | 180 | 0 | 180 | 3,552 |
+| `Gift/Refinement` | 2 | 25 | 4 | 29 | 503 |
+| `Gift/Security` | 8 | 121 | 1 | 122 | 1,640 |
+| `Gift/Semantics` | 13 | 238 | 23 | 261 | 3,943 |
+| `Gift/V1` | 11 | 191 | 4 | 195 | 2,568 |
+| `Gift/Wall2` | 8 | 174 | 5 | 179 | 2,291 |
 
 ## 3. Wall 2 TCB SLOC Budgets, Live SLOC, and 0-Dep Air-Gap
 
@@ -65,13 +65,13 @@ All 15 Wall 2 TCB crates enforce `0` external dependencies, `#![forbid(unsafe_co
 
 ## 4. Workspace Crate Inventory (27 Crates) and Tier-2 Rust Wheels
 
-Total workspace members: `27` (`12` Wall 1 + `15` Wall 2), `80,271` total Rust SLOC.
+Total workspace members: `27` (`12` Wall 1 + `15` Wall 2), `77,332` total Rust SLOC.
 
 | Crate | Path | Kind | Trust Wall | Edition | Live SLOC | Files | Workspace Deps | Direct Ext Deps |
 | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
-| `gift-codegen` | `crates/gift-codegen` | `lib` | Wall 1 (Untrusted) | `2024` | 22,354 | 26 | `gift-ir` | `cranelift-codegen`, `cranelift-frontend`, `cranelift-module`, `cranelift-object`, `object`, `target-lexicon`, `wasm-encoder`, `wasmparser` |
+| `gift-codegen` | `crates/gift-codegen` | `lib` | Wall 1 (Untrusted) | `2024` | 21,488 | 26 | `gift-ir` | `cranelift-codegen`, `cranelift-frontend`, `cranelift-module`, `cranelift-object`, `object`, `target-lexicon`, `wasm-encoder`, `wasmparser` |
 | `gift-effect` | `crates/gift-effect` | `lib` | Wall 1 (Untrusted) | `2024` | 2,888 | 7 | `gift-ir` | `0` |
-| `gift-ir` | `crates/gift-ir` | `lib` | Wall 1 (Untrusted) | `2024` | 17,129 | 24 | — | `blake3`, `egg` |
+| `gift-ir` | `crates/gift-ir` | `lib` | Wall 1 (Untrusted) | `2024` | 16,342 | 24 | — | `blake3`, `egg` |
 | `gift-lsp` | `crates/gift-lsp` | `lib` | Wall 1 (Untrusted) | `2024` | 2,107 | 6 | `gift-ir`, `gift-syntax` | `lsp-types`, `serde`, `serde_json` |
 | `gift-mem` | `crates/gift-mem` | `lib` | Wall 1 (Untrusted) | `2024` | 2,716 | 6 | `gift-ir` | `0` |
 | `gift-mk-crypto-ct` | `tcb/gift-mk-crypto-ct` | `lib` | Wall 2 (TCB) | `2024` | 387 | 1 | `gift-tcb-core` | `0` |
@@ -88,13 +88,13 @@ Total workspace members: `27` (`12` Wall 1 + `15` Wall 2), `80,271` total Rust S
 | `gift-mk-src-za` | `tcb/gift-mk-src-za` | `lib` | Wall 2 (TCB) | `2024` | 251 | 1 | `gift-tcb-core` | `0` |
 | `gift-ops` | `bin/gift-ops` | `bin` | Wall 1 (Untrusted) | `2024` | 552 | 1 | `gift-ir`, `gift-ops-core` | `0` |
 | `gift-ops-core` | `crates/gift-ops-core` | `lib` | Wall 1 (Untrusted) | `2024` | 1,930 | 7 | `gift-ir` | `serde`, `toml` |
-| `gift-runtime` | `crates/gift-runtime` | `lib` | Wall 1 (Untrusted) | `2024` | 5,802 | 12 | `gift-ir` | `0` |
-| `gift-syntax` | `crates/gift-syntax` | `lib` | Wall 1 (Untrusted) | `2024` | 8,561 | 12 | `gift-ir` | `0` |
+| `gift-runtime` | `crates/gift-runtime` | `lib` | Wall 1 (Untrusted) | `2024` | 5,056 | 12 | `gift-ir` | `0` |
+| `gift-syntax` | `crates/gift-syntax` | `lib` | Wall 1 (Untrusted) | `2024` | 8,299 | 12 | `gift-ir` | `0` |
 | `gift-tcb-core` | `crates/gift-tcb-core` | `lib` | Wall 2 (TCB) | `2024` | 1,830 | 5 | — | `0` |
 | `gift-typeck` | `crates/gift-typeck` | `lib` | Wall 1 (Untrusted) | `2024` | 3,977 | 8 | `gift-ir`, `gift-syntax` | `0` |
 | `gift-verdict-mux` | `tcb/gift-verdict-mux` | `lib` | Wall 2 (TCB) | `2024` | 158 | 1 | `gift-tcb-core` | `0` |
 | `gift-verifier` | `bin/gift-verifier` | `bin` | Wall 2 (TCB) | `2024` | 367 | 1 | `gift-mk-crypto-ct`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mach-a64`, `gift-mk-mach-rv64`, `gift-mk-mach-wasm`, `gift-mk-mach-x86`, `gift-mk-memir`, `gift-mk-mmio-svd`, `gift-mk-mpk-x86`, `gift-mk-rtic-srp`, `gift-mk-src-za`, `gift-tcb-core`, `gift-verdict-mux` | `0` |
-| `gift-verify` | `crates/gift-verify` | `lib` | Wall 1 (Untrusted) | `2024` | 5,088 | 8 | `gift-ir` | `0` |
+| `gift-verify` | `crates/gift-verify` | `lib` | Wall 1 (Untrusted) | `2024` | 4,810 | 8 | `gift-ir` | `0` |
 | `giftc` | `bin/giftc` | `bin` | Wall 1 (Untrusted) | `2024` | 1,147 | 1 | `gift-codegen`, `gift-effect`, `gift-ir`, `gift-lsp`, `gift-mem`, `gift-runtime`, `gift-syntax`, `gift-typeck`, `gift-verify` | `clap`, `miette` |
 
 ### 4.1 Tier-2 Industrial Rust Wheels (Wall 1 Optional Feature-Gated)

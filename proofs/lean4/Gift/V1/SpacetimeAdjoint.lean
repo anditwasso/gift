@@ -1,13 +1,10 @@
--- File: Gift/V1/SpacetimeAdjoint.lean
--- Level-1 Mechanized Core Skeleton in Lean 4 (0 sorry, 0 custom axioms, 0 external deps).
+-- File: Gift/V1/SpacetimeAdjoint.lean — Level-1 Mechanized Core Skeleton (0 sorry, 0 axioms, 0 deps).
 set_option autoImplicit false
 
 namespace Gift.SpacetimeAdjoint
 
 inductive Grade where
-  | isoLocal   : Grade
-  | adjAsync   : Grade
-  | irrevHoriz : Grade
+  | isoLocal | adjAsync | irrevHoriz
   deriving DecidableEq, Repr
 
 def Grade.rank : Grade → Nat
@@ -36,8 +33,7 @@ inductive Outcome (α : Type) where
   deriving DecidableEq, Repr
 
 inductive Scope where
-  | cancellable    : Scope
-  | nonCancellable : Scope
+  | cancellable | nonCancellable
   deriving DecidableEq, Repr
 
 def AllowedInScope : Scope → Grade → Prop
@@ -63,13 +59,10 @@ theorem local_iso_conservation (amt : Nat) (s : LocalState) (h_bal : amt ≤ s.f
     localReserveAdj amt (localReserve amt s) = s ∧
     (localReserveAdj amt (localReserve amt s)).total = s.total := by
   have h_eq : localReserveAdj amt (localReserve amt s) = s := by
-    cases s with
-    | mk free reserved =>
+    cases s with | mk free reserved =>
       have h_res : amt ≤ reserved + amt := Nat.le_add_left amt reserved
       simp only [localReserve, localReserveAdj, h_bal, h_res, ite_true]
-      congr 1
-      · exact Nat.sub_add_cancel h_bal
-      · exact Nat.add_sub_cancel reserved amt
+      rw [Nat.sub_add_cancel h_bal, Nat.add_sub_cancel reserved amt]
   exact ⟨h_eq, congrArg LocalState.total h_eq⟩
 
 structure RemoteState where
@@ -103,9 +96,7 @@ theorem applyAdjoint_idempotent (amt compEpoch : Nat) (r : RemoteState) :
   by_cases h1 : compEpoch < r.fence
   · simp [applyAdjoint, h1]
   · by_cases h2 : r.committed = true
-    · by_cases h3 : amt ≤ r.escrowed
-      · simp [applyAdjoint, h1, h2, h3]
-      · simp [applyAdjoint, h1, h2, h3]
+    · by_cases h3 : amt ≤ r.escrowed <;> simp [applyAdjoint, h1, h2, h3]
     · simp [applyAdjoint, h1, h2]
 
 theorem tombstone_rejects_zombie_forward
@@ -114,9 +105,7 @@ theorem tombstone_rejects_zombie_forward
   have h_not_lt : ¬ (epoch + 1 < r.fence) := Nat.not_lt.mpr h_fence
   have h_not_le : ¬ (epoch + 1 ≤ epoch) := Nat.not_succ_le_self epoch
   by_cases h2 : r.committed = true
-  · by_cases h3 : amt ≤ r.escrowed
-    · simp [applyAdjoint, applyForward, h_not_lt, h2, h3, h_not_le]
-    · simp [applyAdjoint, applyForward, h_not_lt, h2, h3, h_not_le]
+  · by_cases h3 : amt ≤ r.escrowed <;> simp [applyAdjoint, applyForward, h_not_lt, h2, h3, h_not_le]
   · simp [applyAdjoint, applyForward, h_not_lt, h2, h_not_le]
 
 theorem cross_lightcone_normal_conservation
@@ -129,8 +118,8 @@ theorem cross_lightcone_normal_conservation
   have h_esc    : amt ≤ r.escrowed + amt := Nat.le_add_left amt r.escrowed
   simp only [applyForward, applyAdjoint, h_fence, h_uncomm, h_bal, h_not_lt, h_esc,
              ite_true, ite_false, RemoteState.total]
-  refine ⟨Nat.sub_add_cancel h_bal, Nat.add_sub_cancel r.escrowed amt, trivial, ?_⟩
-  rw [Nat.sub_add_cancel h_bal, Nat.add_sub_cancel r.escrowed amt]
+  exact ⟨Nat.sub_add_cancel h_bal, Nat.add_sub_cancel r.escrowed amt, trivial,
+         by rw [Nat.sub_add_cancel h_bal, Nat.add_sub_cancel r.escrowed amt]⟩
 
 structure LightConeNet where
   distDelay : Nat
@@ -139,9 +128,7 @@ structure LightConeNet where
   h_phys    : distDelay ≤ delta
 
 inductive ForwardHistory where
-  | committedBefore    : ForwardHistory
-  | droppedInPartition : ForwardHistory
-  | delayedZombieAfter : ForwardHistory
+  | committedBefore | droppedInPartition | delayedZombieAfter
   deriving DecidableEq, Repr
 
 def execHistory (amt epoch : Nat) (r0 : RemoteState) : ForwardHistory → RemoteState
@@ -185,8 +172,7 @@ theorem allowed_join {sc : Scope} {g1 g2 : Grade}
 theorem typedOp_respects_scope {sc : Scope} {g : Grade} {lv : Nat}
     (op : TypedOp sc g lv) : AllowedInScope sc g := by
   induction op with
-  | isoOp sc _ => cases sc <;> trivial
-  | adjOp sc _ _ _ => cases sc <;> trivial
+  | isoOp sc _ | adjOp sc _ _ _ => cases sc <;> trivial
   | irrevOp _ _ => trivial
   | seq _ _ ih1 ih2 => exact allowed_join ih1 ih2
 
@@ -220,10 +206,10 @@ theorem spacetime_adjoint_conservation
         r_final.free = r0.free ∧ r_final.escrowed = r0.escrowed ∧
         r_final.committed = false ∧ r_final.total = r0.total)) ∧
     ((∀ {lv : Nat}, TypedOp .cancellable .irrevHoriz lv → False) ∧
-     stepIrrevHorizon opId .unknownPartition = .halt opId) := by
-  refine ⟨local_iso_conservation amt s h_local, ?_, ?_⟩
-  · exact ⟨fun r => applyAdjoint_idempotent amt (epoch + 1) r,
-           post_gst_eventual_conservation net t_abort amt epoch r0 hist h_uncomm h_fence h_remote⟩
-  · exact ⟨fun op => irrev_forbidden_in_cancellable_cone op, rfl⟩
+     stepIrrevHorizon opId .unknownPartition = .halt opId) :=
+  ⟨local_iso_conservation amt s h_local,
+   ⟨applyAdjoint_idempotent amt (epoch + 1),
+    post_gst_eventual_conservation net t_abort amt epoch r0 hist h_uncomm h_fence h_remote⟩,
+   ⟨fun op => irrev_forbidden_in_cancellable_cone op, rfl⟩⟩
 
 end Gift.SpacetimeAdjoint

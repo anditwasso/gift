@@ -62,25 +62,19 @@ impl OsCapabilities {
     /// Returns a fail-closed capability set with all capabilities denied.
     #[must_use]
     pub const fn deny_all() -> Self {
-        Self {
-            net_loopback: false,
-            fs_read: false,
-            fs_write: false,
-            clock_monotonic: false,
-            clock_wall: false,
-        }
+        Self::from_bits(0)
     }
 
     /// Returns a capability set with all OS host capabilities granted.
     #[must_use]
     pub const fn allow_all() -> Self {
-        Self {
-            net_loopback: true,
-            fs_read: true,
-            fs_write: true,
-            clock_monotonic: true,
-            clock_wall: true,
-        }
+        Self::from_bits(
+            CAP_BIT_NET_LOOPBACK
+                | CAP_BIT_FS_READ
+                | CAP_BIT_FS_WRITE
+                | CAP_BIT_CLOCK_MONOTONIC
+                | CAP_BIT_CLOCK_WALL,
+        )
     }
 
     /// Decodes a 5-bit capability bitmask into [`OsCapabilities`].
@@ -98,21 +92,19 @@ impl OsCapabilities {
     /// Encodes [`OsCapabilities`] into its canonical 5-bit bitmask.
     #[must_use]
     pub const fn to_bits(self) -> u8 {
-        let mut bits = 0u8;
-        if self.net_loopback {
-            bits |= CAP_BIT_NET_LOOPBACK;
-        }
-        if self.fs_read {
-            bits |= CAP_BIT_FS_READ;
-        }
-        if self.fs_write {
-            bits |= CAP_BIT_FS_WRITE;
-        }
-        if self.clock_monotonic {
-            bits |= CAP_BIT_CLOCK_MONOTONIC;
-        }
-        if self.clock_wall {
-            bits |= CAP_BIT_CLOCK_WALL;
+        let flags = [
+            (self.net_loopback, CAP_BIT_NET_LOOPBACK),
+            (self.fs_read, CAP_BIT_FS_READ),
+            (self.fs_write, CAP_BIT_FS_WRITE),
+            (self.clock_monotonic, CAP_BIT_CLOCK_MONOTONIC),
+            (self.clock_wall, CAP_BIT_CLOCK_WALL),
+        ];
+        let (mut bits, mut i) = (0u8, 0);
+        while i < flags.len() {
+            if flags[i].0 {
+                bits |= flags[i].1;
+            }
+            i += 1;
         }
         bits
     }
@@ -136,14 +128,14 @@ impl OsCapabilities {
     #[must_use]
     pub fn to_capability_gate(self) -> CapabilityGate {
         let mut gate = CapabilityGate::deny_all();
-        if self.net_loopback {
-            gate.grant(CapFlag::AllowNet);
-        }
-        if self.fs_read || self.fs_write {
-            gate.grant(CapFlag::AllowFs);
-        }
-        if self.clock_monotonic || self.clock_wall {
-            gate.grant(CapFlag::AllowClock);
+        for (enabled, flag) in [
+            (self.net_loopback, CapFlag::AllowNet),
+            (self.fs_read || self.fs_write, CapFlag::AllowFs),
+            (self.clock_monotonic || self.clock_wall, CapFlag::AllowClock),
+        ] {
+            if enabled {
+                gate.grant(flag);
+            }
         }
         gate
     }
@@ -430,6 +422,41 @@ impl OsIoHost {
         self.audit_log.push_back(entry);
     }
 
+    fn audit_op<T>(
+        &mut self,
+        effect: OsEffectKind,
+        target: impl Into<String>,
+        res: Result<(T, usize), OsIoError>,
+    ) -> Result<T, OsIoError> {
+        match res {
+            Ok((val, bytes)) => {
+                self.record_audit(effect, AuditDecision::Allowed, target, bytes, None);
+                Ok(val)
+            }
+            Err(err) => {
+                let bytes = match &err {
+                    OsIoError::PayloadTooLarge { actual, .. } => *actual,
+                    _ => 0,
+                };
+                self.record_audit(
+                    effect,
+                    AuditDecision::Denied,
+                    target,
+                    bytes,
+                    Some(err.to_string()),
+                );
+                Err(err)
+            }
+        }
+    }
+
+    fn connect_loopback_stream(&self, addr: SocketAddr) -> Result<TcpStream, OsIoError> {
+        let stream = TcpStream::connect_timeout(&addr, self.limits.tcp_connect_timeout)?;
+        stream.set_read_timeout(Some(self.limits.tcp_read_timeout))?;
+        stream.set_write_timeout(Some(self.limits.tcp_write_timeout))?;
+        Ok(stream)
+    }
+
     /// Reads a file strictly inside `sandbox_root`.
     ///
     /// Rejects missing `fs_read` capability, `..` traversal, absolute paths,
@@ -437,123 +464,29 @@ impl OsIoHost {
     pub fn fs_read_file(&mut self, rel_path: impl AsRef<Path>) -> Result<Vec<u8>, OsIoError> {
         let rel = rel_path.as_ref();
         let target_label = rel.display().to_string();
-        if !self.capabilities.fs_read {
-            self.record_audit(
-                OsEffectKind::FsReadFile,
-                AuditDecision::Denied,
-                target_label,
-                0,
-                Some(String::from("fs_read capability denied")),
-            );
-            return Err(OsIoError::CapabilityDenied("fs_read"));
-        }
-
-        let clean_rel = match sanitize_relative_path(rel) {
-            Ok(p) => p,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::FsReadFile,
-                    AuditDecision::Denied,
-                    target_label,
-                    0,
-                    Some(err.to_string()),
-                );
-                return Err(err);
+        let res = (|| -> Result<(Vec<u8>, usize), OsIoError> {
+            require_cap(self.capabilities.fs_read, "fs_read")?;
+            let clean_rel = sanitize_relative_path(rel)?;
+            let canon_root = canonical_sandbox_root(&self.sandbox_root)?;
+            let canon_target = fs::canonicalize(canon_root.join(&clean_rel))?;
+            if !canon_target.starts_with(&canon_root) {
+                return Err(OsIoError::PathTraversal(format!(
+                    "canonical path `{}` escapes sandbox root",
+                    rel.display()
+                )));
             }
-        };
-
-        let canon_root = match canonical_sandbox_root(&self.sandbox_root) {
-            Ok(root) => root,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::FsReadFile,
-                    AuditDecision::Denied,
-                    target_label,
-                    0,
-                    Some(err.to_string()),
-                );
-                return Err(err);
+            let limit = self.limits.max_file_bytes;
+            let mut buf = Vec::new();
+            fs::File::open(&canon_target)?
+                .take((limit as u64).saturating_add(1))
+                .read_to_end(&mut buf)?;
+            if buf.len() > limit {
+                return Err(OsIoError::PayloadTooLarge { limit, actual: buf.len() });
             }
-        };
-
-        let candidate = canon_root.join(&clean_rel);
-        let canon_target = match fs::canonicalize(&candidate) {
-            Ok(path) => path,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::FsReadFile,
-                    AuditDecision::Denied,
-                    target_label,
-                    0,
-                    Some(err.to_string()),
-                );
-                return Err(OsIoError::Io(err));
-            }
-        };
-
-        if !canon_target.starts_with(&canon_root) {
-            let err = OsIoError::PathTraversal(format!(
-                "canonical path `{}` escapes sandbox root",
-                rel.display()
-            ));
-            self.record_audit(
-                OsEffectKind::FsReadFile,
-                AuditDecision::Denied,
-                target_label,
-                0,
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        let file = match fs::File::open(&canon_target) {
-            Ok(f) => f,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::FsReadFile,
-                    AuditDecision::Denied,
-                    target_label,
-                    0,
-                    Some(err.to_string()),
-                );
-                return Err(OsIoError::Io(err));
-            }
-        };
-
-        let limit = self.limits.max_file_bytes;
-        let mut buf = Vec::new();
-        let read_res = file.take((limit as u64).saturating_add(1)).read_to_end(&mut buf);
-        if let Err(err) = read_res {
-            self.record_audit(
-                OsEffectKind::FsReadFile,
-                AuditDecision::Denied,
-                target_label,
-                0,
-                Some(err.to_string()),
-            );
-            return Err(OsIoError::Io(err));
-        }
-
-        if buf.len() > limit {
-            let err = OsIoError::PayloadTooLarge { limit, actual: buf.len() };
-            self.record_audit(
-                OsEffectKind::FsReadFile,
-                AuditDecision::Denied,
-                target_label,
-                buf.len(),
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        self.record_audit(
-            OsEffectKind::FsReadFile,
-            AuditDecision::Allowed,
-            target_label,
-            buf.len(),
-            None,
-        );
-        Ok(buf)
+            let len = buf.len();
+            Ok((buf, len))
+        })();
+        self.audit_op(OsEffectKind::FsReadFile, target_label, res)
     }
 
     /// Atomically writes `data` to `rel_path` strictly inside `sandbox_root`.
@@ -569,320 +502,69 @@ impl OsIoHost {
     ) -> Result<usize, OsIoError> {
         let rel = rel_path.as_ref();
         let target_label = rel.display().to_string();
-        if !self.capabilities.fs_write {
-            self.record_audit(
-                OsEffectKind::FsWriteFileAtomic,
-                AuditDecision::Denied,
-                target_label,
-                0,
-                Some(String::from("fs_write capability denied")),
-            );
-            return Err(OsIoError::CapabilityDenied("fs_write"));
-        }
-
-        if data.len() > self.limits.max_file_bytes {
-            let err = OsIoError::PayloadTooLarge {
-                limit: self.limits.max_file_bytes,
-                actual: data.len(),
-            };
-            self.record_audit(
-                OsEffectKind::FsWriteFileAtomic,
-                AuditDecision::Denied,
-                target_label,
-                data.len(),
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        let clean_rel = match sanitize_relative_path(rel) {
-            Ok(p) => p,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::FsWriteFileAtomic,
-                    AuditDecision::Denied,
-                    target_label,
-                    0,
-                    Some(err.to_string()),
-                );
-                return Err(err);
+        let res = (|| -> Result<(usize, usize), OsIoError> {
+            require_cap(self.capabilities.fs_write, "fs_write")?;
+            let limit = self.limits.max_file_bytes;
+            if data.len() > limit {
+                return Err(OsIoError::PayloadTooLarge { limit, actual: data.len() });
             }
-        };
-
-        let Some(file_name) = clean_rel.file_name().map(std::ffi::OsStr::to_os_string) else {
-            let err = OsIoError::PathTraversal(String::from("target path has no file name"));
-            self.record_audit(
-                OsEffectKind::FsWriteFileAtomic,
-                AuditDecision::Denied,
-                target_label,
-                0,
-                Some(err.to_string()),
-            );
-            return Err(err);
-        };
-
-        let canon_root = match canonical_sandbox_root(&self.sandbox_root) {
-            Ok(root) => root,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::FsWriteFileAtomic,
-                    AuditDecision::Denied,
-                    target_label,
-                    0,
-                    Some(err.to_string()),
-                );
-                return Err(err);
+            let clean_rel = sanitize_relative_path(rel)?;
+            let file_name = clean_rel.file_name().ok_or_else(|| {
+                OsIoError::PathTraversal(String::from("target path has no file name"))
+            })?;
+            let canon_root = canonical_sandbox_root(&self.sandbox_root)?;
+            let canon_parent = resolve_or_create_parent(&canon_root, &clean_rel, rel)?;
+            let final_path = canon_parent.join(file_name);
+            if fs::symlink_metadata(&final_path).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(OsIoError::PathTraversal(format!(
+                    "refusing atomic write over symlink target `{}`",
+                    rel.display()
+                )));
             }
-        };
-
-        // Walk and verify every ancestor directory component before creating missing ones.
-        let mut cur_dir = canon_root.clone();
-        if let Some(parent_rel) = clean_rel.parent() {
-            for comp in parent_rel.components() {
-                if let Component::Normal(seg) = comp {
-                    cur_dir.push(seg);
-                    match fs::symlink_metadata(&cur_dir) {
-                        Ok(meta) => {
-                            if meta.file_type().is_symlink() {
-                                let resolved = fs::canonicalize(&cur_dir).map_err(|_| {
-                                    OsIoError::PathTraversal(format!(
-                                        "dangling symlink ancestor in `{}`",
-                                        rel.display()
-                                    ))
-                                });
-                                match resolved {
-                                    Ok(p) if p.starts_with(&canon_root) => {
-                                        cur_dir = p;
-                                    }
-                                    Ok(_) | Err(_) => {
-                                        let err = OsIoError::PathTraversal(format!(
-                                            "symlink ancestor escapes sandbox root in `{}`",
-                                            rel.display()
-                                        ));
-                                        self.record_audit(
-                                            OsEffectKind::FsWriteFileAtomic,
-                                            AuditDecision::Denied,
-                                            target_label,
-                                            0,
-                                            Some(err.to_string()),
-                                        );
-                                        return Err(err);
-                                    }
-                                }
-                            }
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                            if let Err(err) = fs::create_dir(&cur_dir) {
-                                self.record_audit(
-                                    OsEffectKind::FsWriteFileAtomic,
-                                    AuditDecision::Denied,
-                                    target_label,
-                                    0,
-                                    Some(err.to_string()),
-                                );
-                                return Err(OsIoError::Io(err));
-                            }
-                        }
-                        Err(err) => {
-                            self.record_audit(
-                                OsEffectKind::FsWriteFileAtomic,
-                                AuditDecision::Denied,
-                                target_label,
-                                0,
-                                Some(err.to_string()),
-                            );
-                            return Err(OsIoError::Io(err));
-                        }
-                    }
-                }
-            }
-        }
-
-        let canon_parent = match fs::canonicalize(&cur_dir) {
-            Ok(p) => p,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::FsWriteFileAtomic,
-                    AuditDecision::Denied,
-                    target_label,
-                    0,
-                    Some(err.to_string()),
-                );
+            let seq = TMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let tmp_path = canon_parent.join(format!(".gift_tmp_{}_{}", std::process::id(), seq));
+            let write_res = (|| -> io::Result<()> {
+                let mut tmp_file =
+                    OpenOptions::new().write(true).create_new(true).open(&tmp_path)?;
+                tmp_file.write_all(data)?;
+                tmp_file.sync_all()?;
+                drop(tmp_file);
+                fs::rename(&tmp_path, &final_path)
+            })();
+            if let Err(err) = write_res {
+                let _ = fs::remove_file(&tmp_path);
                 return Err(OsIoError::Io(err));
             }
-        };
-
-        if !canon_parent.starts_with(&canon_root) {
-            let err = OsIoError::PathTraversal(format!(
-                "canonical parent escapes sandbox root for `{}`",
-                rel.display()
-            ));
-            self.record_audit(
-                OsEffectKind::FsWriteFileAtomic,
-                AuditDecision::Denied,
-                target_label,
-                0,
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        let final_path = canon_parent.join(&file_name);
-        if let Ok(meta) = fs::symlink_metadata(&final_path)
-            && meta.file_type().is_symlink()
-        {
-            let err = OsIoError::PathTraversal(format!(
-                "refusing atomic write over symlink target `{}`",
-                rel.display()
-            ));
-            self.record_audit(
-                OsEffectKind::FsWriteFileAtomic,
-                AuditDecision::Denied,
-                target_label,
-                0,
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        let seq = TMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tmp_name = format!(".gift_tmp_{}_{}", std::process::id(), seq);
-        let tmp_path = canon_parent.join(tmp_name);
-
-        let write_result = (|| -> io::Result<()> {
-            let mut tmp_file =
-                OpenOptions::new().write(true).create_new(true).open(&tmp_path)?;
-            tmp_file.write_all(data)?;
-            tmp_file.sync_all()?;
-            drop(tmp_file);
-            fs::rename(&tmp_path, &final_path)?;
-            Ok(())
+            Ok((data.len(), data.len()))
         })();
-
-        if let Err(err) = write_result {
-            let _ = fs::remove_file(&tmp_path);
-            self.record_audit(
-                OsEffectKind::FsWriteFileAtomic,
-                AuditDecision::Denied,
-                target_label,
-                0,
-                Some(err.to_string()),
-            );
-            return Err(OsIoError::Io(err));
-        }
-
-        self.record_audit(
-            OsEffectKind::FsWriteFileAtomic,
-            AuditDecision::Allowed,
-            target_label,
-            data.len(),
-            None,
-        );
-        Ok(data.len())
+        self.audit_op(OsEffectKind::FsWriteFileAtomic, target_label, res)
     }
 
     /// Binds a real TCP listener strictly on `127.0.0.1:<port>`.
     pub fn tcp_bind_loopback(&mut self, port: u16) -> Result<TcpListener, OsIoError> {
         let req_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        if !self.capabilities.net_loopback {
-            self.record_audit(
-                OsEffectKind::NetBindLoopback,
-                AuditDecision::Denied,
-                req_addr.to_string(),
-                0,
-                Some(String::from("net_loopback capability denied")),
-            );
-            return Err(OsIoError::CapabilityDenied("net_loopback"));
-        }
-
-        match TcpListener::bind(req_addr) {
-            Ok(listener) => {
-                let bound_label = listener
-                    .local_addr()
-                    .map_or_else(|_| req_addr.to_string(), |a| a.to_string());
-                self.record_audit(
-                    OsEffectKind::NetBindLoopback,
-                    AuditDecision::Allowed,
-                    bound_label,
-                    0,
-                    None,
-                );
-                Ok(listener)
+        let mut target = req_addr.to_string();
+        let res = (|| -> Result<(TcpListener, usize), OsIoError> {
+            require_cap(self.capabilities.net_loopback, "net_loopback")?;
+            let listener = TcpListener::bind(req_addr)?;
+            if let Ok(bound) = listener.local_addr() {
+                target = bound.to_string();
             }
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::NetBindLoopback,
-                    AuditDecision::Denied,
-                    req_addr.to_string(),
-                    0,
-                    Some(err.to_string()),
-                );
-                Err(OsIoError::Io(err))
-            }
-        }
+            Ok((listener, 0))
+        })();
+        self.audit_op(OsEffectKind::NetBindLoopback, target, res)
     }
 
     /// Connects a real TCP stream strictly to a loopback [`SocketAddr`] with bounded timeouts.
     pub fn tcp_connect_loopback(&mut self, addr: SocketAddr) -> Result<TcpStream, OsIoError> {
-        if !self.capabilities.net_loopback {
-            self.record_audit(
-                OsEffectKind::NetConnectLoopback,
-                AuditDecision::Denied,
-                addr.to_string(),
-                0,
-                Some(String::from("net_loopback capability denied")),
-            );
-            return Err(OsIoError::CapabilityDenied("net_loopback"));
-        }
-
-        if !addr.ip().is_loopback() {
-            let err = OsIoError::NonLoopbackAddress(addr);
-            self.record_audit(
-                OsEffectKind::NetConnectLoopback,
-                AuditDecision::Denied,
-                addr.to_string(),
-                0,
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        let stream = match TcpStream::connect_timeout(&addr, self.limits.tcp_connect_timeout) {
-            Ok(s) => s,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::NetConnectLoopback,
-                    AuditDecision::Denied,
-                    addr.to_string(),
-                    0,
-                    Some(err.to_string()),
-                );
-                return Err(OsIoError::Io(err));
+        let res = (|| -> Result<(TcpStream, usize), OsIoError> {
+            require_cap(self.capabilities.net_loopback, "net_loopback")?;
+            if !addr.ip().is_loopback() {
+                return Err(OsIoError::NonLoopbackAddress(addr));
             }
-        };
-
-        if let Err(err) = stream
-            .set_read_timeout(Some(self.limits.tcp_read_timeout))
-            .and_then(|()| stream.set_write_timeout(Some(self.limits.tcp_write_timeout)))
-        {
-            self.record_audit(
-                OsEffectKind::NetConnectLoopback,
-                AuditDecision::Denied,
-                addr.to_string(),
-                0,
-                Some(err.to_string()),
-            );
-            return Err(OsIoError::Io(err));
-        }
-
-        self.record_audit(
-            OsEffectKind::NetConnectLoopback,
-            AuditDecision::Allowed,
-            addr.to_string(),
-            0,
-            None,
-        );
-        Ok(stream)
+            Ok((self.connect_loopback_stream(addr)?, 0))
+        })();
+        self.audit_op(OsEffectKind::NetConnectLoopback, addr.to_string(), res)
     }
 
     /// Executes a bounded loopback TCP request/response exchange.
@@ -894,164 +576,58 @@ impl OsIoHost {
         addr: SocketAddr,
         request: &[u8],
     ) -> Result<Vec<u8>, OsIoError> {
-        if !self.capabilities.net_loopback {
-            self.record_audit(
-                OsEffectKind::NetExchange,
-                AuditDecision::Denied,
-                addr.to_string(),
-                0,
-                Some(String::from("net_loopback capability denied")),
-            );
-            return Err(OsIoError::CapabilityDenied("net_loopback"));
-        }
-
-        if !addr.ip().is_loopback() {
-            let err = OsIoError::NonLoopbackAddress(addr);
-            self.record_audit(
-                OsEffectKind::NetExchange,
-                AuditDecision::Denied,
-                addr.to_string(),
-                0,
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        let cap = self.limits.max_tcp_payload_bytes;
-        if request.len() > cap {
-            let err = OsIoError::PayloadTooLarge { limit: cap, actual: request.len() };
-            self.record_audit(
-                OsEffectKind::NetExchange,
-                AuditDecision::Denied,
-                addr.to_string(),
-                request.len(),
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        let mut stream = match TcpStream::connect_timeout(&addr, self.limits.tcp_connect_timeout) {
-            Ok(s) => s,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::NetExchange,
-                    AuditDecision::Denied,
-                    addr.to_string(),
-                    0,
-                    Some(err.to_string()),
-                );
-                return Err(OsIoError::Io(err));
+        let res = (|| -> Result<(Vec<u8>, usize), OsIoError> {
+            require_cap(self.capabilities.net_loopback, "net_loopback")?;
+            if !addr.ip().is_loopback() {
+                return Err(OsIoError::NonLoopbackAddress(addr));
             }
-        };
-
-        let exchange_res = (|| -> io::Result<Vec<u8>> {
-            stream.set_read_timeout(Some(self.limits.tcp_read_timeout))?;
-            stream.set_write_timeout(Some(self.limits.tcp_write_timeout))?;
+            let cap = self.limits.max_tcp_payload_bytes;
+            if request.len() > cap {
+                return Err(OsIoError::PayloadTooLarge { limit: cap, actual: request.len() });
+            }
+            let mut stream = self.connect_loopback_stream(addr)?;
             stream.write_all(request)?;
             stream.flush()?;
             stream.shutdown(Shutdown::Write)?;
 
             let mut response = Vec::new();
             stream.take((cap as u64).saturating_add(1)).read_to_end(&mut response)?;
-            Ok(response)
-        })();
-
-        let response = match exchange_res {
-            Ok(resp) => resp,
-            Err(err) => {
-                self.record_audit(
-                    OsEffectKind::NetExchange,
-                    AuditDecision::Denied,
-                    addr.to_string(),
-                    request.len(),
-                    Some(err.to_string()),
-                );
-                return Err(OsIoError::Io(err));
+            if response.len() > cap {
+                return Err(OsIoError::PayloadTooLarge { limit: cap, actual: response.len() });
             }
-        };
-
-        if response.len() > cap {
-            let err = OsIoError::PayloadTooLarge { limit: cap, actual: response.len() };
-            self.record_audit(
-                OsEffectKind::NetExchange,
-                AuditDecision::Denied,
-                addr.to_string(),
-                response.len(),
-                Some(err.to_string()),
-            );
-            return Err(err);
-        }
-
-        self.record_audit(
-            OsEffectKind::NetExchange,
-            AuditDecision::Allowed,
-            addr.to_string(),
-            request.len().saturating_add(response.len()),
-            None,
-        );
-        Ok(response)
+            let total = request.len().saturating_add(response.len());
+            Ok((response, total))
+        })();
+        self.audit_op(OsEffectKind::NetExchange, addr.to_string(), res)
     }
 
     /// Queries the real OS monotonic clock (`Instant::now`).
     pub fn clock_monotonic_now(&mut self) -> Result<Instant, OsIoError> {
-        if !self.capabilities.clock_monotonic {
-            self.record_audit(
-                OsEffectKind::ClockMonotonic,
-                AuditDecision::Denied,
-                "clock.monotonic",
-                0,
-                Some(String::from("clock_monotonic capability denied")),
-            );
-            return Err(OsIoError::CapabilityDenied("clock_monotonic"));
-        }
-
-        let now = Instant::now();
-        self.record_audit(
-            OsEffectKind::ClockMonotonic,
-            AuditDecision::Allowed,
-            "clock.monotonic",
-            0,
-            None,
-        );
-        Ok(now)
+        let res = require_cap(self.capabilities.clock_monotonic, "clock_monotonic")
+            .map(|()| (Instant::now(), 0));
+        self.audit_op(OsEffectKind::ClockMonotonic, "clock.monotonic", res)
     }
 
     /// Returns monotonic elapsed [`Duration`] since [`OsIoHost`] creation.
     pub fn clock_monotonic_elapsed(&mut self) -> Result<Duration, OsIoError> {
-        let now = self.clock_monotonic_now()?;
-        Ok(now.saturating_duration_since(self.boot_instant))
+        Ok(self.clock_monotonic_now()?.saturating_duration_since(self.boot_instant))
     }
 
     /// Queries the real OS wall clock (`SystemTime::now`).
     pub fn clock_wall_now(&mut self) -> Result<SystemTime, OsIoError> {
-        if !self.capabilities.clock_wall {
-            self.record_audit(
-                OsEffectKind::ClockWall,
-                AuditDecision::Denied,
-                "clock.wall",
-                0,
-                Some(String::from("clock_wall capability denied")),
-            );
-            return Err(OsIoError::CapabilityDenied("clock_wall"));
-        }
-
-        let now = SystemTime::now();
-        self.record_audit(
-            OsEffectKind::ClockWall,
-            AuditDecision::Allowed,
-            "clock.wall",
-            0,
-            None,
-        );
-        Ok(now)
+        let res =
+            require_cap(self.capabilities.clock_wall, "clock_wall").map(|()| (SystemTime::now(), 0));
+        self.audit_op(OsEffectKind::ClockWall, "clock.wall", res)
     }
 
     /// Returns wall-clock nanoseconds elapsed since `UNIX_EPOCH`.
     pub fn clock_wall_unix_nanos(&mut self) -> Result<u128, OsIoError> {
-        let now = self.clock_wall_now()?;
-        let dur = now.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO);
-        Ok(dur.as_nanos())
+        Ok(self.clock_wall_now()?.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_nanos())
     }
+}
+
+const fn require_cap(allowed: bool, cap: &'static str) -> Result<(), OsIoError> {
+    if allowed { Ok(()) } else { Err(OsIoError::CapabilityDenied(cap)) }
 }
 
 fn canonical_sandbox_root(root: &Path) -> Result<PathBuf, OsIoError> {
@@ -1063,6 +639,45 @@ fn canonical_sandbox_root(root: &Path) -> Result<PathBuf, OsIoError> {
         )));
     }
     Ok(canon)
+}
+
+fn resolve_or_create_parent(
+    canon_root: &Path,
+    clean_rel: &Path,
+    orig_rel: &Path,
+) -> Result<PathBuf, OsIoError> {
+    let mut cur_dir = canon_root.to_path_buf();
+    if let Some(parent_rel) = clean_rel.parent() {
+        for comp in parent_rel.components() {
+            let Component::Normal(seg) = comp else {
+                continue;
+            };
+            cur_dir.push(seg);
+            match fs::symlink_metadata(&cur_dir) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    let resolved =
+                        fs::canonicalize(&cur_dir).ok().filter(|p| p.starts_with(canon_root));
+                    cur_dir = resolved.ok_or_else(|| {
+                        OsIoError::PathTraversal(format!(
+                            "symlink ancestor escapes sandbox root in `{}`",
+                            orig_rel.display()
+                        ))
+                    })?;
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => fs::create_dir(&cur_dir)?,
+                Err(err) => return Err(OsIoError::Io(err)),
+            }
+        }
+    }
+    let canon_parent = fs::canonicalize(&cur_dir)?;
+    if !canon_parent.starts_with(canon_root) {
+        return Err(OsIoError::PathTraversal(format!(
+            "canonical parent escapes sandbox root for `{}`",
+            orig_rel.display()
+        )));
+    }
+    Ok(canon_parent)
 }
 
 fn sanitize_relative_path(path: &Path) -> Result<PathBuf, OsIoError> {

@@ -12,22 +12,17 @@ def hSingle (l : Nat) (v : Int) : Heap := fun l' => if l' = l then some v else n
 def hUpdate (h : Heap) (l : Nat) (ov : Option Int) : Heap := fun l' => if l' = l then ov else h l'
 def Disjoint (h₁ h₂ : Heap) : Prop := ∀ l, h₁ l = none ∨ h₂ l = none
 
-def hUnion (h₁ h₂ : Heap) : Heap := fun l =>
-  match h₁ l with
-  | some v => some v
-  | none   => h₂ l
+def hUnion (h₁ h₂ : Heap) : Heap := fun l => match h₁ l with | some v => some v | none => h₂ l
 
-theorem disjoint_symm {h₁ h₂ : Heap} (hd : Disjoint h₁ h₂) : Disjoint h₂ h₁ := fun l =>
-  match hd l with | .inl h => .inr h | .inr h => .inl h
+theorem disjoint_symm {h₁ h₂ : Heap} (hd : Disjoint h₁ h₂) : Disjoint h₂ h₁ :=
+  fun l => match hd l with | .inl h => .inr h | .inr h => .inl h
 
 theorem disjoint_empty_left (h : Heap) : Disjoint hEmpty h := fun _ => .inl rfl
 theorem hUnion_empty_left (h : Heap) : hUnion hEmpty h = h := funext fun _ => rfl
 
 theorem hUnion_comm {h₁ h₂ : Heap} (hd : Disjoint h₁ h₂) : hUnion h₁ h₂ = hUnion h₂ h₁ := by
   funext l; simp only [hUnion]
-  cases hd l with
-  | inl h1 => rw [h1]; cases h₂ l <;> rfl
-  | inr h2 => rw [h2]; cases h₁ l <;> rfl
+  cases hd l with | inl h => rw [h]; cases h₂ l <;> rfl | inr h => rw [h]; cases h₁ l <;> rfl
 
 theorem hUnion_assoc (h₁ h₂ h₃ : Heap) : hUnion (hUnion h₁ h₂) h₃ = hUnion h₁ (hUnion h₂ h₃) := by
   funext l; simp only [hUnion]; cases h₁ l <;> rfl
@@ -37,10 +32,7 @@ theorem disjoint_union_left {h₁ h₂ h₃ : Heap}
   intro l
   cases h12 l with
   | inl h1 => exact .inl h1
-  | inr h2 =>
-    cases h13 l with
-    | inl h1 => exact .inl h1
-    | inr h3 => right; simp only [hUnion, h2, h3]
+  | inr h2 => cases h13 l with | inl h1 => exact .inl h1 | inr h3 => exact .inr (by simp only [hUnion, h2, h3])
 
 theorem disjoint_union_right {h₁ h₂ h₃ : Heap}
     (h13 : Disjoint h₁ h₃) (h23 : Disjoint h₂ h₃) : Disjoint (hUnion h₁ h₂) h₃ :=
@@ -48,24 +40,14 @@ theorem disjoint_union_right {h₁ h₂ h₃ : Heap}
 
 theorem disjoint_of_union_left {h₁ h₂ h₃ : Heap}
     (hd : Disjoint (hUnion h₁ h₂) h₃) : Disjoint h₁ h₃ := by
-  intro l
-  cases hd l with
-  | inl hu =>
-    simp only [hUnion] at hu
-    cases h1 : h₁ l with
-    | none => exact .inl rfl
-    | some _ => rw [h1] at hu; cases hu
+  intro l; cases hd l with
+  | inl hu => simp only [hUnion] at hu; cases h1 : h₁ l with | none => exact .inl rfl | some _ => rw [h1] at hu; cases hu
   | inr h3 => exact .inr h3
 
 theorem disjoint_of_union_right {h₁ h₂ h₃ : Heap}
     (hd : Disjoint (hUnion h₁ h₂) h₃) : Disjoint h₂ h₃ := by
-  intro l
-  cases hd l with
-  | inl hu =>
-    simp only [hUnion] at hu
-    cases h1 : h₁ l with
-    | none => rw [h1] at hu; exact .inl hu
-    | some _ => rw [h1] at hu; cases hu
+  intro l; cases hd l with
+  | inl hu => simp only [hUnion] at hu; cases h1 : h₁ l with | none => rw [h1] at hu; exact .inl hu | some _ => rw [h1] at hu; cases hu
   | inr h3 => exact .inr h3
 
 theorem disjoint_some_none {h₁ h₂ : Heap} {l : Nat} {v : Int}
@@ -90,8 +72,7 @@ theorem hUpdate_union_left {h₁ h₂ : Heap} {l : Nat} (ov : Option Int) (h2non
 
 theorem disjoint_update_left {h₁ h₂ : Heap} {l : Nat} (ov : Option Int)
     (hd : Disjoint h₁ h₂) (h2none : h₂ l = none) : Disjoint (hUpdate h₁ l ov) h₂ := by
-  intro l'
-  by_cases hEq : l' = l
+  intro l'; by_cases hEq : l' = l
   · subst hEq; exact .inr h2none
   · simp only [hUpdate, hEq, ↓reduceIte]; exact hd l'
 
@@ -119,21 +100,17 @@ theorem sepConj_comm (P Q : HProp) : (P ∗ Q) = (Q ∗ P) := by
 
 theorem sepConj_assoc (P Q R : HProp) : ((P ∗ Q) ∗ R) = (P ∗ (Q ∗ R)) := by
   funext h; apply propext; constructor
-  · rintro ⟨h₁₂, h₃, hd12_3, hu1, ⟨h₁, h₂, hd12, hu2, hp, hq⟩, hr⟩
-    subst hu2
+  · rintro ⟨_, h₃, hd12_3, hu1, ⟨h₁, h₂, hd12, rfl, hp, hq⟩, hr⟩
     exact ⟨h₁, hUnion h₂ h₃, disjoint_union_left hd12 (disjoint_of_union_left hd12_3),
-           by rw [hu1, hUnion_assoc], hp, ⟨h₂, h₃, disjoint_of_union_right hd12_3, rfl, hq, hr⟩⟩
-  · rintro ⟨h₁, h₂₃, hd1_23, hu1, hp, ⟨h₂, h₃, hd23, hu2, hq, hr⟩⟩
-    subst hu2
-    have hd12 := disjoint_symm (disjoint_of_union_left (disjoint_symm hd1_23))
-    have hd13 := disjoint_symm (disjoint_of_union_right (disjoint_symm hd1_23))
-    exact ⟨hUnion h₁ h₂, h₃, disjoint_union_right hd13 hd23, by rw [hu1, hUnion_assoc],
-           ⟨h₁, h₂, hd12, rfl, hp, hq⟩, hr⟩
+      by rw [hu1, hUnion_assoc], hp, ⟨h₂, h₃, disjoint_of_union_right hd12_3, rfl, hq, hr⟩⟩
+  · rintro ⟨h₁, _, hd1_23, hu1, hp, ⟨h₂, h₃, hd23, rfl, hq, hr⟩⟩
+    exact ⟨hUnion h₁ h₂, h₃, disjoint_union_right (disjoint_symm (disjoint_of_union_right (disjoint_symm hd1_23))) hd23,
+      by rw [hu1, hUnion_assoc], ⟨h₁, h₂, disjoint_symm (disjoint_of_union_left (disjoint_symm hd1_23)), rfl, hp, hq⟩, hr⟩
 
 theorem sepConj_emp_left (P : HProp) : (emp ∗ P) = P := by
   funext h; apply propext; constructor
-  · rintro ⟨h₁, h₂, _, hu, hemp, hp⟩; rw [emp] at hemp; subst hemp; rw [hu, hUnion_empty_left]; exact hp
-  · intro hp; exact ⟨hEmpty, h, disjoint_empty_left h, (hUnion_empty_left h).symm, rfl, hp⟩
+  · rintro ⟨_, h₂, _, hu, hemp, hp⟩; rw [emp] at hemp; subst hemp; rw [hu, hUnion_empty_left]; exact hp
+  · exact fun hp => ⟨hEmpty, h, disjoint_empty_left h, (hUnion_empty_left h).symm, rfl, hp⟩
 
 theorem sepConj_emp_right (P : HProp) : (P ∗ emp) = P := by rw [sepConj_comm, sepConj_emp_left]
 
@@ -148,7 +125,7 @@ theorem wand_modus_ponens (P Q : HProp) : ((P -∗ Q) ∗ P) ⊢ Q :=
 
 /-- Exclusive ownership: no heap simultaneously satisfies `l ↦ v₁ ∗ l ↦ v₂`. -/
 theorem ptsTo_disjoint (l : Nat) (v₁ v₂ : Int) (h : Heap) : ((l ↦ v₁) ∗ (l ↦ v₂)) h → False := by
-  rintro ⟨h₁, h₂, hd, _, hp1, hp2⟩; rw [ptsTo] at hp1 hp2; subst hp1; subst hp2
+  rintro ⟨_, _, hd, _, hp1, hp2⟩; rw [ptsTo] at hp1 hp2; subst hp1; subst hp2
   cases hd l with | inl h1 => simp [hSingle] at h1 | inr h2 => simp [hSingle] at h2
 
 /-! ## 3. Heap Commands, Locality & Non-Locality of Fixed-Address Alloc -/
@@ -181,9 +158,8 @@ theorem isLocal_write (l : Nat) (v : Int) : IsLocal (.write l v) := by
   | none => rw [h1l] at hstep; cases hstep
   | some _ =>
     rw [h1l] at hstep; simp only [Option.some.injEq] at hstep; subst hstep
-    have h2l : h₂ l = none := disjoint_some_none hd h1l
-    refine ⟨disjoint_update_left (some v) hd h2l, ?_⟩
-    simp only [HStep, hUnion, h1l]; rw [hUpdate_union_left (some v) h2l]
+    have h2l := disjoint_some_none hd h1l
+    exact ⟨disjoint_update_left (some v) hd h2l, by simp only [HStep, hUnion, h1l]; rw [hUpdate_union_left (some v) h2l]⟩
 
 theorem isLocal_free (l : Nat) : IsLocal (.free l) := by
   intro h₁ h₂ h₁' hd hstep; simp only [HStep] at hstep
@@ -191,9 +167,8 @@ theorem isLocal_free (l : Nat) : IsLocal (.free l) := by
   | none => rw [h1l] at hstep; cases hstep
   | some _ =>
     rw [h1l] at hstep; simp only [Option.some.injEq] at hstep; subst hstep
-    have h2l : h₂ l = none := disjoint_some_none hd h1l
-    refine ⟨disjoint_update_left none hd h2l, ?_⟩
-    simp only [HStep, hUnion, h1l]; rw [hUpdate_union_left none h2l]
+    have h2l := disjoint_some_none hd h1l
+    exact ⟨disjoint_update_left none hd h2l, by simp only [HStep, hUnion, h1l]; rw [hUpdate_union_left none h2l]⟩
 
 theorem isLocal_seq {c₁ c₂ : HCmd} (hloc₁ : IsLocal c₁) (hloc₂ : IsLocal c₂) : IsLocal (.seq c₁ c₂) := by
   intro h₁ h₂ h₁' hd hstep; simp only [HStep] at hstep
@@ -203,19 +178,18 @@ theorem isLocal_seq {c₁ c₂ : HCmd} (hloc₁ : IsLocal c₁) (hloc₂ : IsLoc
     rw [h1] at hstep
     have ⟨hdm, hstep1⟩ := hloc₁ h₁ h₂ hm hd h1
     have ⟨hd', hstep2⟩ := hloc₂ hm h₂ h₁' hdm hstep
-    refine ⟨hd', ?_⟩; simp only [HStep, hstep1, hstep2]
+    exact ⟨hd', by simp only [HStep, hstep1, hstep2]⟩
 
 /-- Fixed-address `alloc l v` is not unconditionally local. -/
 theorem alloc_not_local (l : Nat) (v : Int) : ¬ IsLocal (.alloc l v) := by
   intro hloc
-  have hstep : HStep (.alloc l v) hEmpty = some (hSingle l v) := by simp only [HStep, hEmpty, hUpdate_empty_some]
-  have ⟨hd', _⟩ := hloc hEmpty (hSingle l 0) (hSingle l v) (disjoint_empty_left _) hstep
+  have ⟨hd', _⟩ := hloc hEmpty (hSingle l 0) (hSingle l v) (disjoint_empty_left _)
+    (by simp only [HStep, hEmpty, hUpdate_empty_some])
   cases hd' l with | inl h1 => simp [hSingle] at h1 | inr h2 => simp [hSingle] at h2
 
 /-! ## 4. Hoare Triples & Soundness of the Frame Rule -/
 
-def Triple (P : HProp) (c : HCmd) (Q : HProp) : Prop :=
-  ∀ h, P h → ∃ h', HStep c h = some h' ∧ Q h'
+def Triple (P : HProp) (c : HCmd) (Q : HProp) : Prop := ∀ h, P h → ∃ h', HStep c h = some h' ∧ Q h'
 
 /-- Reynolds/O'Hearn Frame Rule Soundness. -/
 theorem frame_rule_sound (c : HCmd) (P Q R : HProp) (hloc : IsLocal c) (ht : Triple P c Q) :
@@ -227,25 +201,24 @@ theorem frame_rule_sound (c : HCmd) (P Q R : HProp) (hloc : IsLocal c) (ht : Tri
 
 theorem write_rule_sound (l : Nat) (v v' : Int) : Triple (ptsTo l v) (.write l v') (ptsTo l v') := by
   intro h hp; rw [ptsTo] at hp; subst hp
-  refine ⟨hSingle l v', ?_, rfl⟩; simp only [HStep, hSingle, ↓reduceIte]; rw [hUpdate_single]
+  exact ⟨hSingle l v', by simp only [HStep, hSingle, ↓reduceIte]; rw [hUpdate_single], rfl⟩
 
 theorem free_rule_sound (l : Nat) (v : Int) : Triple (ptsTo l v) (.free l) emp := by
   intro h hp; rw [ptsTo] at hp; subst hp
-  refine ⟨hEmpty, ?_, rfl⟩; simp only [HStep, hSingle, ↓reduceIte]; rw [hUpdate_single_none]
+  exact ⟨hEmpty, by simp only [HStep, hSingle, ↓reduceIte]; rw [hUpdate_single_none], rfl⟩
 
 theorem alloc_rule_sound (l : Nat) (v : Int) : Triple emp (.alloc l v) (ptsTo l v) := by
   intro h hp; rw [emp] at hp; subst hp
-  refine ⟨hSingle l v, ?_, rfl⟩; simp only [HStep, hEmpty]; rw [hUpdate_empty_some]
+  exact ⟨hSingle l v, by simp only [HStep, hEmpty]; rw [hUpdate_empty_some], rfl⟩
 
 theorem alloc_frame_fresh_sound (l : Nat) (v : Int) (R : HProp) (hfresh : ∀ h, R h → h l = none) :
     Triple (emp ∗ R) (.alloc l v) ((ptsTo l v) ∗ R) := by
-  intro _ ⟨_, h₂, _, hu, hemp, hr⟩
-  rw [emp] at hemp; subst hemp
-  have h2l : h₂ l = none := hfresh h₂ hr
+  intro _ ⟨_, h₂, _, hu, hemp, hr⟩; rw [emp] at hemp; subst hemp
+  have h2l := hfresh h₂ hr
   have hd' : Disjoint (hSingle l v) h₂ := fun l' => by
     by_cases hEq : l' = l
     · subst hEq; exact .inr h2l
-    · left; simp [hSingle, hEq]
+    · exact .inl (by simp [hSingle, hEq])
   refine ⟨hUnion (hSingle l v) h₂, ?_, ⟨hSingle l v, h₂, hd', rfl, rfl, hr⟩⟩
   rw [hu, hUnion_empty_left]; simp only [HStep, h2l]; congr 1
   funext l'; simp only [hUpdate, hUnion, hSingle]; split <;> rfl
@@ -254,9 +227,7 @@ theorem skip_rule_sound (P : HProp) : Triple P .skip P := fun h hp => ⟨h, rfl,
 
 theorem seq_rule_sound {P Q R : HProp} {c₁ c₂ : HCmd}
     (ht₁ : Triple P c₁ Q) (ht₂ : Triple Q c₂ R) : Triple P (.seq c₁ c₂) R := by
-  intro h hp
-  obtain ⟨h₁, hstep1, hq⟩ := ht₁ h hp
-  obtain ⟨h₂, hstep2, hr⟩ := ht₂ h₁ hq
+  intro h hp; obtain ⟨h₁, hstep1, hq⟩ := ht₁ h hp; obtain ⟨h₂, hstep2, hr⟩ := ht₂ h₁ hq
   exact ⟨h₂, by simp only [HStep, hstep1, hstep2], hr⟩
 
 theorem conseq_rule_sound {P P' Q Q' : HProp} {c : HCmd}

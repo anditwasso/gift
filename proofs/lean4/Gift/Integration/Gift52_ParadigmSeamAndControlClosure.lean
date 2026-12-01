@@ -1,13 +1,9 @@
 -- SPDX-License-Identifier: MPL-2.0
--- @spec(SPEC-M2)
--- @spec(SPEC-M3)
--- @spec(SPEC-M4)
--- @discipline(TypeTheoryAndPL)
--- @axis(TypeAndEffectSoundness)
+-- @spec(SPEC-M2) @spec(SPEC-M3) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 
 namespace Gift52_ParadigmSeamAndControlClosure
 
-/-! ## 1. `check cond else { e : Never }` & Statement `when` Soundness (`G-09`) -/
+-- 1. check cond else { e : Never } & Statement when Soundness (G-09)
 
 inductive CtrlTy where
   | neverTy | unitTy | valTy
@@ -40,17 +36,13 @@ def ctrlBlockNoValWhen : CtrlBlock → Prop
 theorem ctrlBlock_valid_sound (b : CtrlBlock) :
     ctrlBlockValid b = true ↔ ctrlBlockGuardsNever b ∧ ctrlBlockNoValWhen b := by
   induction b with
-  | flatGuard t =>
-    cases t <;> simp [ctrlBlockValid, ctrlBlockGuardsNever, ctrlBlockNoValWhen, validFlatGuardElse]
-  | whenNoElse t =>
-    cases t <;> simp [ctrlBlockValid, ctrlBlockGuardsNever, ctrlBlockNoValWhen, validWhenWithoutElse]
-  | seq b₁ b₂ ih₁ ih₂ =>
+  | flatGuard t => cases t <;> simp [ctrlBlockValid, ctrlBlockGuardsNever, ctrlBlockNoValWhen, validFlatGuardElse]
+  | whenNoElse t => cases t <;> simp [ctrlBlockValid, ctrlBlockGuardsNever, ctrlBlockNoValWhen, validWhenWithoutElse]
+  | seq _ _ ih₁ ih₂ =>
     simp only [ctrlBlockValid, Bool.and_eq_true, ctrlBlockGuardsNever, ctrlBlockNoValWhen, ih₁, ih₂]
-    constructor
-    · rintro ⟨⟨hg₁, hw₁⟩, ⟨hg₂, hw₂⟩⟩; exact ⟨⟨hg₁, hg₂⟩, ⟨hw₁, hw₂⟩⟩
-    · rintro ⟨⟨hg₁, hg₂⟩, ⟨hw₁, hw₂⟩⟩; exact ⟨⟨hg₁, hw₁⟩, ⟨hg₂, hw₂⟩⟩
+    exact ⟨fun ⟨⟨a, b⟩, ⟨c, d⟩⟩ => ⟨⟨a, c⟩, ⟨b, d⟩⟩, fun ⟨⟨a, c⟩, ⟨b, d⟩⟩ => ⟨⟨a, b⟩, ⟨c, d⟩⟩⟩
 
-/-! ## 2. Scoped `port` Closure Non-Escape & Cross-Suspend `StaleView` (`G-10`) -/
+-- 2. Scoped port Closure Non-Escape & Cross-Suspend StaleView (G-10)
 
 structure ClosureCap where
   capturesScopedPort : Bool
@@ -66,22 +58,19 @@ def allClosuresSafe : List ClosureCap → Bool
 theorem scoped_port_closure_cannot_escape (c : ClosureCap)
     (h_cap : c.capturesScopedPort = true) (h_safe : closureSafe c = true) :
     c.escapesScope = false := by
-  cases he : c.escapesScope
-  · rfl
-  · simp [closureSafe, h_cap, he] at h_safe
+  cases he : c.escapesScope <;> simp_all [closureSafe]
 
 theorem allClosuresSafe_forbids_scoped_escape (cs : List ClosureCap)
     (h_all : allClosuresSafe cs = true) :
     ∀ c ∈ cs, c.capturesScopedPort = true → c.escapesScope = false := by
   induction cs with
-  | nil => intro c hc; cases hc
-  | cons x xs ih =>
+  | nil => intro _ hc; cases hc
+  | cons _ _ ih =>
     simp only [allClosuresSafe, Bool.and_eq_true] at h_all
     intro c hc h_cap
-    simp only [List.mem_cons] at hc
-    cases hc with
-    | inl hEq => subst hEq; exact scoped_port_closure_cannot_escape c h_cap h_all.1
-    | inr hMem => exact ih h_all.2 c hMem h_cap
+    rcases List.mem_cons.mp hc with rfl | hMem
+    · exact scoped_port_closure_cannot_escape c h_cap h_all.1
+    · exact ih h_all.2 c hMem h_cap
 
 structure EntityBinding where
   crossedSuspend : Bool
@@ -97,24 +86,21 @@ def allBindingsSafe : List EntityBinding → Bool
 theorem suspended_binding_forbids_mutation (b : EntityBinding)
     (h_sus : b.crossedSuspend = true) (h_safe : staleViewSafe b = true) :
     b.attemptsMutate = false := by
-  cases hm : b.attemptsMutate
-  · rfl
-  · simp [staleViewSafe, h_sus, hm] at h_safe
+  cases hm : b.attemptsMutate <;> simp_all [staleViewSafe]
 
 theorem allBindingsSafe_forbids_suspended_mutation (bs : List EntityBinding)
     (h_all : allBindingsSafe bs = true) :
     ∀ b ∈ bs, b.crossedSuspend = true → b.attemptsMutate = false := by
   induction bs with
-  | nil => intro b hb; cases hb
-  | cons x xs ih =>
+  | nil => intro _ hb; cases hb
+  | cons _ _ ih =>
     simp only [allBindingsSafe, Bool.and_eq_true] at h_all
     intro b hb h_sus
-    simp only [List.mem_cons] at hb
-    cases hb with
-    | inl hEq => subst hEq; exact suspended_binding_forbids_mutation b h_sus h_all.1
-    | inr hMem => exact ih h_all.2 b hMem h_sus
+    rcases List.mem_cons.mp hb with rfl | hMem
+    · exact suspended_binding_forbids_mutation b h_sus h_all.1
+    · exact ih h_all.2 b hMem h_sus
 
-/-! ## 3. String Interpolation Taint Homomorphism (`G-11`) -/
+-- 3. String Interpolation Taint Homomorphism (G-11)
 
 inductive Taint where
   | clean | untrusted | secret
@@ -127,10 +113,7 @@ def interpJoin : Taint → Taint → Option Taint
 
 def interpFold : List Taint → Option Taint
   | [] => some .clean
-  | t :: ts =>
-    match interpFold ts with
-    | none => none
-    | some acc => interpJoin t acc
+  | t :: ts => match interpFold ts with | none => none | some acc => interpJoin t acc
 
 theorem interpJoin_secret_absorbs_and_comm (a b : Taint) :
     interpJoin a b = interpJoin b a ∧
@@ -158,14 +141,9 @@ theorem interpFold_none_iff_secret_mem (ts : List Taint) :
   | cons t rest ih =>
     simp only [interpFold, List.mem_cons]
     cases hrest : interpFold rest with
-    | none =>
-      have hmem : .secret ∈ rest := ih.mp hrest
-      simp [hmem]
+    | none => simp [ih.mp hrest]
     | some acc =>
-      have hnot : .secret ∉ rest := by
-        intro hmem
-        have hnone := ih.mpr hmem
-        rw [hrest] at hnone; cases hnone
+      have hnot : .secret ∉ rest := fun hmem => by rw [ih.mpr hmem] at hrest; cases hrest
       cases acc with
       | secret => exact False.elim (interpFold_never_some_secret rest hrest)
       | clean => cases t <;> simp [interpJoin, hnot]
@@ -179,41 +157,21 @@ theorem interpFold_some_clean_iff_all_clean (ts : List Taint) :
     simp only [interpFold, List.mem_cons]
     cases hrest : interpFold rest with
     | none =>
-      constructor
-      · intro h; cases h
-      · intro hall
-        have hsec : .secret ∈ rest := (interpFold_none_iff_secret_mem rest).mp hrest
-        have hEq := hall .secret (Or.inr hsec); cases hEq
+      exact ⟨fun h => (by cases h), fun hall => by cases hall .secret (Or.inr ((interpFold_none_iff_secret_mem rest).mp hrest))⟩
     | some acc =>
       cases acc with
       | secret => exact False.elim (interpFold_never_some_secret rest hrest)
       | untrusted =>
-        constructor
-        · intro h; cases t <;> simp [interpJoin] at h
-        · intro hall
-          have hclean : interpFold rest = some .clean := ih.mpr (fun x hx => hall x (Or.inr hx))
-          rw [hrest] at hclean; cases hclean
+        refine ⟨fun h => by cases t <;> simp [interpJoin] at h, fun hall => ?_⟩
+        have hclean := ih.mpr (fun x hx => hall x (Or.inr hx)); rw [hrest] at hclean; cases hclean
       | clean =>
-        have hrest_clean : ∀ x ∈ rest, x = .clean := ih.mp hrest
+        have hrc := ih.mp hrest
         cases t with
-        | clean =>
-          dsimp only
-          rw [show interpJoin Taint.clean Taint.clean = some Taint.clean from rfl]
-          exact ⟨fun _ x hx => hx.elim id (hrest_clean x), fun _ => rfl⟩
-        | untrusted =>
-          dsimp only
-          rw [show interpJoin Taint.untrusted Taint.clean = some Taint.untrusted from rfl]
-          constructor
-          · intro h; cases h
-          · intro hall; have h := hall .untrusted (Or.inl rfl); cases h
-        | secret =>
-          dsimp only
-          rw [show interpJoin Taint.secret Taint.clean = none from rfl]
-          constructor
-          · intro h; cases h
-          · intro hall; have h := hall .secret (Or.inl rfl); cases h
+        | clean => exact ⟨fun _ _ hx => hx.elim id (hrc _), fun _ => rfl⟩
+        | untrusted => exact ⟨fun h => by simp [interpJoin] at h, fun hall => by cases hall .untrusted (Or.inl rfl)⟩
+        | secret => exact ⟨fun h => by simp [interpJoin] at h, fun hall => by cases hall .secret (Or.inl rfl)⟩
 
-/-! ## 4. Bounded Semilattice Join Properties & List-Fold Monotonicity -/
+-- 4. Bounded Semilattice Join Properties & List-Fold Monotonicity
 
 inductive Zone where
   | zA | zB | zC
@@ -238,41 +196,32 @@ theorem zoneJoin_semilattice_laws (a b c : Zone) :
     zoneJoin (zoneJoin a b) c = zoneJoin a (zoneJoin b c) ∧
     zoneJoin a a = a ∧
     zoneJoin .zA a = a ∧
-    zoneJoin .zC a = .zC := by
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · cases a <;> cases b <;> rfl
-  · cases a <;> cases b <;> cases c <;> rfl
-  · cases a <;> rfl
-  · cases a <;> rfl
-  · cases a <;> rfl
+    zoneJoin .zC a = .zC :=
+  ⟨by cases a <;> cases b <;> rfl, by cases a <;> cases b <;> cases c <;> rfl,
+   by cases a <;> rfl, by cases a <;> rfl, by cases a <;> rfl⟩
 
 theorem zoneJoin_is_lub (a b u : Zone) :
     zoneLe a (zoneJoin a b) ∧
     zoneLe b (zoneJoin a b) ∧
-    (zoneLe a u → zoneLe b u → zoneLe (zoneJoin a b) u) := by
-  refine ⟨?_, ?_, ?_⟩
-  · cases a <;> cases b <;> simp [zoneLe, zoneJoin, zoneRank]
-  · cases a <;> cases b <;> simp [zoneLe, zoneJoin, zoneRank]
-  · intro ha hb; cases a <;> cases b <;> cases u <;> simp [zoneLe, zoneJoin, zoneRank] at ha hb ⊢
+    (zoneLe a u → zoneLe b u → zoneLe (zoneJoin a b) u) :=
+  ⟨by cases a <;> cases b <;> simp [zoneLe, zoneJoin, zoneRank],
+   by cases a <;> cases b <;> simp [zoneLe, zoneJoin, zoneRank],
+   fun ha hb => by cases a <;> cases b <;> cases u <;> simp [zoneLe, zoneJoin, zoneRank] at ha hb ⊢⟩
 
 theorem zoneFold_upper_bound (zs : List Zone) :
     ∀ z ∈ zs, zoneLe z (zoneFold zs) := by
   induction zs with
-  | nil => intro z hz; cases hz
+  | nil => intro _ hz; cases hz
   | cons x xs ih =>
     intro z hz
-    simp only [zoneFold, List.mem_cons] at hz ⊢
-    cases hz with
-    | inl hEq => subst hEq; exact (zoneJoin_is_lub z (zoneFold xs) .zC).1
-    | inr hMem =>
-      exact Nat.le_trans (ih z hMem) (zoneJoin_is_lub x (zoneFold xs) .zC).2.1
+    rcases List.mem_cons.mp hz with rfl | hMem
+    · exact (zoneJoin_is_lub z (zoneFold xs) .zC).1
+    · exact Nat.le_trans (ih z hMem) (zoneJoin_is_lub x (zoneFold xs) .zC).2.1
 
 theorem zoneFold_append_homomorphism (xs ys : List Zone) :
     zoneFold (xs ++ ys) = zoneJoin (zoneFold xs) (zoneFold ys) := by
   induction xs with
-  | nil =>
-    simp only [List.nil_append, zoneFold]
-    exact ((zoneJoin_semilattice_laws (zoneFold ys) .zA .zA).2.2.2.1).symm
+  | nil => exact ((zoneJoin_semilattice_laws (zoneFold ys) .zA .zA).2.2.2.1).symm
   | cons x rest ih =>
     simp only [List.cons_append, zoneFold, ih]
     exact ((zoneJoin_semilattice_laws x (zoneFold rest) (zoneFold ys)).2.1).symm

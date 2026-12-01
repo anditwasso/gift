@@ -11,17 +11,13 @@ structure DoubleBuf (State : Type) where
   bank1 : State
   active : Bool
 
-def DoubleBuf.readActive {State : Type} (db : DoubleBuf State) : State :=
-  if db.active then db.bank1 else db.bank0
-
-def DoubleBuf.readScratch {State : Type} (db : DoubleBuf State) : State :=
-  if db.active then db.bank0 else db.bank1
+def DoubleBuf.readActive {State : Type} (db : DoubleBuf State) : State := if db.active then db.bank1 else db.bank0
+def DoubleBuf.readScratch {State : Type} (db : DoubleBuf State) : State := if db.active then db.bank0 else db.bank1
 
 def DoubleBuf.writeScratch {State : Type} (db : DoubleBuf State) (next : State) : DoubleBuf State :=
   if db.active then { db with bank0 := next } else { db with bank1 := next }
 
-def DoubleBuf.commitFlip {State : Type} (db : DoubleBuf State) : DoubleBuf State :=
-  { db with active := !db.active }
+def DoubleBuf.commitFlip {State : Type} (db : DoubleBuf State) : DoubleBuf State := { db with active := !db.active }
 
 def coreM0Step {State Cmd : Type} (stepFn : State → Cmd → Option State)
     (db : DoubleBuf State) (cmd : Cmd) : DoubleBuf State :=
@@ -62,13 +58,11 @@ structure BumpHandle where
   size : Nat
   deriving Repr, DecidableEq
 
-def BumpArena.init (cap : Nat) : BumpArena cap :=
-  { epoch := 0, used := 0, bounded := Nat.zero_le cap }
+def BumpArena.init (cap : Nat) : BumpArena cap := { epoch := 0, used := 0, bounded := Nat.zero_le cap }
 
 def BumpArena.alloc {cap : Nat} (a : BumpArena cap) (sz : Nat) : Option (BumpHandle × BumpArena cap) :=
   if h : a.used + sz ≤ cap then
-    some ({ epoch := a.epoch, offset := a.used, size := sz },
-          { epoch := a.epoch, used := a.used + sz, bounded := h })
+    some ({ epoch := a.epoch, offset := a.used, size := sz }, { epoch := a.epoch, used := a.used + sz, bounded := h })
   else none
 
 def BumpArena.reset {cap : Nat} (a : BumpArena cap) : BumpArena cap :=
@@ -81,9 +75,8 @@ def BumpHandle.validIn {cap : Nat} (h : BumpHandle) (a : BumpArena cap) : Prop :
 theorem bumpArena_alloc_valid {cap : Nat} (a a' : BumpArena cap) (sz : Nat) (h : BumpHandle)
     (hal : a.alloc sz = some (h, a')) : h.validIn a' := by
   unfold BumpArena.alloc at hal
-  split at hal
-  · cases hal; exact ⟨rfl, Nat.le_refl _⟩
-  · cases hal
+  split at hal <;> cases hal
+  exact ⟨rfl, Nat.le_refl _⟩
 
 /-- Two sequential allocations in the same epoch occupy strictly disjoint byte ranges. -/
 theorem bumpArena_alloc_disjoint {cap : Nat} (a a₁ a₂ : BumpArena cap) (sz₁ sz₂ : Nat)
@@ -92,19 +85,13 @@ theorem bumpArena_alloc_disjoint {cap : Nat} (a a₁ a₂ : BumpArena cap) (sz�
     (hal₂ : a₁.alloc sz₂ = some (h₂, a₂)) :
     h₁.offset + h₁.size ≤ h₂.offset := by
   unfold BumpArena.alloc at hal₁ hal₂
-  split at hal₁
-  · cases hal₁
-    split at hal₂
-    · cases hal₂; exact Nat.le_refl _
-    · cases hal₂
-  · cases hal₁
+  split at hal₁ <;> cases hal₁
+  split at hal₂ <;> cases hal₂
+  exact Nat.le_refl _
 
 /-- O(1) reset invalidates all pre-reset handles (zero dangling use-after-reset). -/
 theorem bumpArena_reset_invalidates_old {cap : Nat} (a : BumpArena cap) (h : BumpHandle)
-    (hv : h.validIn a) : ¬ h.validIn a.reset := by
-  intro hnew
-  have _ : h.epoch = a.epoch := hv.1
-  have _ : h.epoch = a.epoch + 1 := hnew.1
-  omega
+    (hv : h.validIn a) : ¬ h.validIn a.reset :=
+  fun hnew => Nat.ne_of_lt (Nat.lt_succ_self a.epoch) (hv.1.symm.trans hnew.1)
 
 end Gift36

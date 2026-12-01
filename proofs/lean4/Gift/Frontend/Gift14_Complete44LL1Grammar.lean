@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
-/-! # Gift14 — Frozen 44-Production LL(1) Grammar & Kernel Completeness Proof -/
+-- Gift14: Frozen 44-Production LL(1) Grammar & Kernel Completeness Proof
 
 namespace Gift14.Complete44LL1Grammar
 
@@ -19,8 +19,7 @@ def allTerminals : List Terminal :=
     .lbrace, .rbrace, .lparen, .rparen, .lbrack, .rbrack, .colon, .comma,
     .eq, .arrow, .larrow, .plusEq, .minusEq, .binOp, .eof ]
 
-theorem mem_allTerminals (t : Terminal) : t ∈ allTerminals := by
-  cases t <;> simp [allTerminals]
+theorem mem_allTerminals (t : Terminal) : t ∈ allTerminals := by cases t <;> simp [allTerminals]
 
 inductive NonTerminal where
   | Program | Block | StmtList | Stmt | StmtIdentTail | ElseOpt
@@ -33,8 +32,7 @@ def allNonTerminals : List NonTerminal :=
     .MatchArmList, .Expr, .ExprTail, .Atom, .Lit, .CallOpt,
     .EntryListOpt, .EntryListTail, .ColonExprOpt, .BracketBody ]
 
-theorem mem_allNonTerminals (nt : NonTerminal) : nt ∈ allNonTerminals := by
-  cases nt <;> simp [allNonTerminals]
+theorem mem_allNonTerminals (nt : NonTerminal) : nt ∈ allNonTerminals := by cases nt <;> simp [allNonTerminals]
 
 inductive Symbol where
   | term (t : Terminal)
@@ -54,18 +52,15 @@ def grammar : List ProdRule :=
     ⟨ 4, .StmtList,      []⟩,
     ⟨ 5, .Stmt,          [.term .kwUnit, .term .ident, .nonterm .Block]⟩,
     ⟨ 6, .Stmt,          [.term .kwPort, .term .ident, .nonterm .Block]⟩,
-    ⟨ 7, .Stmt,          [.term .kwDecide, .term .ident, .term .lparen,
-                          .nonterm .EntryListOpt, .term .rparen, .nonterm .Block]⟩,
+    ⟨ 7, .Stmt,          [.term .kwDecide, .term .ident, .term .lparen, .nonterm .EntryListOpt, .term .rparen, .nonterm .Block]⟩,
     ⟨ 8, .Stmt,          [.term .kwAlways, .nonterm .Expr]⟩,
     ⟨ 9, .Stmt,          [.term .kwKeep, .nonterm .Expr]⟩,
     ⟨10, .Stmt,          [.term .kwNever, .nonterm .Expr]⟩,
     ⟨11, .Stmt,          [.term .kwBind, .term .ident, .term .eq, .nonterm .Expr]⟩,
     ⟨12, .Stmt,          [.term .kwCheck, .nonterm .Expr, .term .kwElse, .nonterm .Block]⟩,
-    ⟨13, .Stmt,          [.term .kwFor, .term .ident, .term .ctxIn,
-                          .nonterm .Expr, .nonterm .Block]⟩,
+    ⟨13, .Stmt,          [.term .kwFor, .term .ident, .term .ctxIn, .nonterm .Expr, .nonterm .Block]⟩,
     ⟨14, .Stmt,          [.term .kwWhen, .nonterm .Expr, .nonterm .Block, .nonterm .ElseOpt]⟩,
-    ⟨15, .Stmt,          [.term .kwMatch, .nonterm .Expr, .term .lbrace,
-                          .nonterm .MatchArmList, .term .rbrace]⟩,
+    ⟨15, .Stmt,          [.term .kwMatch, .nonterm .Expr, .term .lbrace, .nonterm .MatchArmList, .term .rbrace]⟩,
     ⟨16, .Stmt,          [.term .ident, .nonterm .StmtIdentTail]⟩,
     ⟨17, .StmtIdentTail, [.term .larrow, .nonterm .Expr]⟩,
     ⟨18, .StmtIdentTail, [.term .plusEq, .nonterm .Expr]⟩,
@@ -89,8 +84,7 @@ def grammar : List ProdRule :=
     ⟨36, .CallOpt,       []⟩,
     ⟨37, .EntryListOpt,  [.nonterm .Expr, .nonterm .ColonExprOpt, .nonterm .EntryListTail]⟩,
     ⟨38, .EntryListOpt,  []⟩,
-    ⟨39, .EntryListTail, [.term .comma, .nonterm .Expr,
-                          .nonterm .ColonExprOpt, .nonterm .EntryListTail]⟩,
+    ⟨39, .EntryListTail, [.term .comma, .nonterm .Expr, .nonterm .ColonExprOpt, .nonterm .EntryListTail]⟩,
     ⟨40, .EntryListTail, []⟩,
     ⟨41, .ColonExprOpt,  [.term .colon, .nonterm .Expr]⟩,
     ⟨42, .ColonExprOpt,  []⟩,
@@ -105,21 +99,16 @@ def listAny {α : Type} (p : α → Bool) : List α → Bool
   | []      => false
   | a :: as => p a || listAny p as
 
-def memTerm (t : Terminal) (ts : List Terminal) : Bool :=
-  listAny (fun x => decide (x = t)) ts
+def memTerm (t : Terminal) (ts : List Terminal) : Bool := listAny (fun x => decide (x = t)) ts
 
 private theorem listAll_mem {α : Type} {p : α → Bool} :
     ∀ {xs : List α}, listAll p xs = true → ∀ x, x ∈ xs → p x = true
   | [], _, _, h => nomatch h
   | a :: as, hall, x, hx => by
-      unfold listAll at hall
-      cases hpa : p a with
-      | false => simp [hpa] at hall
-      | true  =>
-          simp [hpa] at hall
-          cases hx with
-          | head => exact hpa
-          | tail _ hmem => exact listAll_mem hall x hmem
+    unfold listAll at hall; cases hpa : p a <;> simp [hpa] at hall
+    cases hx with
+    | head => exact hpa
+    | tail _ hmem => exact listAll_mem hall x hmem
 
 private theorem of_bool_and {a b : Bool} (h : (a && b) = true) : a = true ∧ b = true := by
   cases a <;> cases b <;> simp at h ⊢
@@ -128,15 +117,12 @@ private theorem of_bool_imp {a b : Bool} (h : (!a || b) = true) (ha : a = true) 
   subst ha; simpa using h
 
 private theorem of_bool_disjoint {a b : Bool} (h : (!(a && b)) = true)
-    (ha : a = true) (hb : b = true) : False := by
-  subst ha; subst hb; simp at h
+    (ha : a = true) (hb : b = true) : False := by subst ha; subst hb; simp at h
 
 private theorem of_bool_or {a b : Bool} (h : a = true ∨ b = true) : (a || b) = true := by
-  cases h with
-  | inl ha => simp [ha]
-  | inr hb => simp [hb]
+  rcases h with h | h <;> simp [h]
 
-/-! ## Inductive Semantics: `Nullable` / `First` / `Follow` / `Predict` -/
+-- Inductive Semantics: Nullable / First / Follow / Predict
 
 mutual
   inductive Nullable : NonTerminal → Prop where
@@ -170,7 +156,7 @@ inductive Follow : NonTerminal → Terminal → Prop where
 def Predict (p : ProdRule) (t : Terminal) : Prop :=
   FirstSeq p.rhs t ∨ (SeqNullable p.rhs ∧ Follow p.lhs t)
 
-/-! ## Static LL(1) Tables & Soundness -/
+-- Static LL(1) Tables & Soundness
 
 def nullableTab : NonTerminal → Bool
   | .Program | .Block | .Stmt | .Expr | .Atom | .Lit | .BracketBody => false
@@ -185,7 +171,6 @@ def seqNullableTab : List Symbol → Bool
 private def stmtFirstList : List Terminal :=
   [ .kwUnit, .kwPort, .kwDecide, .kwAlways, .kwKeep, .kwNever,
     .kwBind, .kwCheck, .kwFor, .kwWhen, .kwMatch, .ident ]
-
 private def litFirstList : List Terminal := [ .lit, .kwTrue, .kwFalse ]
 private def atomFirstList : List Terminal := [ .ident, .lit, .kwTrue, .kwFalse, .lparen, .lbrack ]
 
@@ -215,11 +200,9 @@ def seqFirstTab : List Symbol → Terminal → Bool
   | .nonterm nt :: xs, t => firstTab nt t || (nullableTab nt && seqFirstTab xs t)
 
 private def stmtFollowList : List Terminal := .eof :: .rbrace :: stmtFirstList
-private def exprFollowList : List Terminal :=
-  .kwElse :: .lbrace :: .colon :: .comma :: .rparen :: .rbrack :: stmtFollowList
+private def exprFollowList : List Terminal := .kwElse :: .lbrace :: .colon :: .comma :: .rparen :: .rbrack :: stmtFollowList
 private def atomFollowList : List Terminal := .arrow :: .binOp :: exprFollowList
-private def blockFollowList : List Terminal :=
-  .kwElse :: .lit :: .kwTrue :: .kwFalse :: .lparen :: .lbrack :: stmtFollowList
+private def blockFollowList : List Terminal := .kwElse :: .lit :: .kwTrue :: .kwFalse :: .lparen :: .lbrack :: stmtFollowList
 
 def followList : NonTerminal → List Terminal
   | .Program       => [.eof]
@@ -251,26 +234,22 @@ theorem checkNullableClosed_true : checkNullableClosed = true := by decide
 
 mutual
   theorem nullable_sound {nt : NonTerminal} : Nullable nt → nullableTab nt = true
-    | .rule p hp hseq =>
-        of_bool_imp (listAll_mem checkNullableClosed_true p hp) (seqNullable_sound hseq)
+    | .rule p hp hseq => of_bool_imp (listAll_mem checkNullableClosed_true p hp) (seqNullable_sound hseq)
 
   theorem seqNullable_sound {xs : List Symbol} : SeqNullable xs → seqNullableTab xs = true
     | .nil => rfl
-    | .cons nt rest hnt hrest => by
-        simp [seqNullableTab, nullable_sound hnt, seqNullable_sound hrest]
+    | .cons _ _ hnt hrest => by simp [seqNullableTab, nullable_sound hnt, seqNullable_sound hrest]
 end
 
 def checkFirstClosed : Bool :=
-  listAll (fun p =>
-    listAll (fun t => !(seqFirstTab p.rhs t) || firstTab p.lhs t) allTerminals) grammar
+  listAll (fun p => listAll (fun t => !(seqFirstTab p.rhs t) || firstTab p.lhs t) allTerminals) grammar
 
 theorem checkFirstClosed_true : checkFirstClosed = true := by decide
 
 mutual
   theorem first_sound {nt : NonTerminal} {t : Terminal} : First nt t → firstTab nt t = true
     | .rule p _ hp hseq =>
-        of_bool_imp (listAll_mem (listAll_mem checkFirstClosed_true p hp) t (mem_allTerminals t))
-          (firstSeq_sound hseq)
+        of_bool_imp (listAll_mem (listAll_mem checkFirstClosed_true p hp) t (mem_allTerminals t)) (firstSeq_sound hseq)
 
   theorem firstSeq_sound {xs : List Symbol} {t : Terminal} : FirstSeq xs t → seqFirstTab xs t = true
     | .headTerm _ _ => by simp [seqFirstTab]
@@ -286,11 +265,10 @@ def nonTermSuffixes : List Symbol → List (NonTerminal × List Symbol)
 private theorem mem_nonTermSuffixes_of_append :
     ∀ (pre suf : List Symbol) (B : NonTerminal),
       (B, suf) ∈ nonTermSuffixes (pre ++ [.nonterm B] ++ suf)
-  | [], suf, B => by simp [nonTermSuffixes]
+  | [], _, _ => by simp [nonTermSuffixes]
   | .term _ :: pre, suf, B => by simpa [nonTermSuffixes] using mem_nonTermSuffixes_of_append pre suf B
   | .nonterm _ :: pre, suf, B => by
-      simp [nonTermSuffixes]
-      exact Or.inr (by simpa [List.append_assoc] using mem_nonTermSuffixes_of_append pre suf B)
+      simp [nonTermSuffixes]; exact Or.inr (by simpa [List.append_assoc] using mem_nonTermSuffixes_of_append pre suf B)
 
 def checkFollowClosed : Bool :=
   followTab .Program .eof &&
@@ -308,25 +286,20 @@ theorem checkFollowClosed_true : checkFollowClosed = true := by decide
 theorem follow_sound {B : NonTerminal} {t : Terminal} : Follow B t → followTab B t = true
   | .startEof => (of_bool_and checkFollowClosed_true).1
   | .nextFirst p pre suf B t hp hrhs hfirst => by
-      have hp_ok := listAll_mem (of_bool_and checkFollowClosed_true).2 p hp
       have hmem : (B, suf) ∈ nonTermSuffixes p.rhs := by rw [hrhs]; exact mem_nonTermSuffixes_of_append pre suf B
-      have ht := listAll_mem (listAll_mem hp_ok (B, suf) hmem) t (mem_allTerminals t)
+      have ht := listAll_mem (listAll_mem (listAll_mem (of_bool_and checkFollowClosed_true).2 p hp) (B, suf) hmem) t (mem_allTerminals t)
       exact of_bool_imp (of_bool_and ht).1 (firstSeq_sound hfirst)
   | .propagate p pre suf B t hp hrhs hnull hfol => by
-      have hp_ok := listAll_mem (of_bool_and checkFollowClosed_true).2 p hp
       have hmem : (B, suf) ∈ nonTermSuffixes p.rhs := by rw [hrhs]; exact mem_nonTermSuffixes_of_append pre suf B
-      have ht := listAll_mem (listAll_mem hp_ok (B, suf) hmem) t (mem_allTerminals t)
-      have hcond : (seqNullableTab suf && followTab p.lhs t) = true := by
-        simp [seqNullable_sound hnull, follow_sound hfol]
-      exact of_bool_imp (of_bool_and ht).2 hcond
+      have ht := listAll_mem (listAll_mem (listAll_mem (of_bool_and checkFollowClosed_true).2 p hp) (B, suf) hmem) t (mem_allTerminals t)
+      exact of_bool_imp (of_bool_and ht).2 (by simp [seqNullable_sound hnull, follow_sound hfol])
 
 theorem predict_sound {p : ProdRule} {t : Terminal} (h : Predict p t) : predictTab p t = true := by
-  unfold predictTab
-  cases h with
-  | inl hf => exact of_bool_or (Or.inl (firstSeq_sound hf))
-  | inr hnf => apply of_bool_or; apply Or.inr; simp [seqNullable_sound hnf.1, follow_sound hnf.2]
+  unfold predictTab; rcases h with hf | hnf
+  · exact of_bool_or (Or.inl (firstSeq_sound hf))
+  · exact of_bool_or (Or.inr (by simp [seqNullable_sound hnf.1, follow_sound hnf.2]))
 
-/-! ## Main LL(1) Theorems: FIRST/FOLLOW Disjointness & Predict-Table Uniqueness -/
+-- Main LL(1) Theorems: FIRST/FOLLOW Disjointness & Predict-Table Uniqueness
 
 def checkFirstFollowDisjoint : Bool :=
   listAll (fun nt =>
@@ -373,13 +346,10 @@ theorem grammar_ll1_predict_unique
 def predictCandidates (lhs : NonTerminal) (t : Terminal) : List ProdRule :=
   grammar.filter fun p => decide (p.lhs = lhs) && predictTab p t
 
-def ll1Lookup (lhs : NonTerminal) (t : Terminal) : Option ProdRule :=
-  (predictCandidates lhs t).head?
+def ll1Lookup (lhs : NonTerminal) (t : Terminal) : Option ProdRule := (predictCandidates lhs t).head?
 
 def checkPredictTableAtMostOne : Bool :=
-  listAll (fun lhs =>
-    listAll (fun t => decide ((predictCandidates lhs t).length ≤ 1)) allTerminals
-  ) allNonTerminals
+  listAll (fun lhs => listAll (fun t => decide ((predictCandidates lhs t).length ≤ 1)) allTerminals) allNonTerminals
 
 theorem checkPredictTableAtMostOne_true : checkPredictTableAtMostOne = true := by decide
 

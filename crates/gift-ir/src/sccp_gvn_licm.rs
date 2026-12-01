@@ -9,6 +9,7 @@
 //!
 //! Zero external dependencies; `#![forbid(unsafe_code)]`; strictly deterministic.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 
@@ -25,8 +26,7 @@ const PINNED_MASK: u16 = NodeFlags::IS_TERMINATOR
     | NodeFlags::IS_CFG_PINNED
     | NodeFlags::HAS_UNWIND_EDGE
     | NodeFlags::HAS_COV_HOOK;
-const GVN_FORBIDDEN_MASK: u16 =
-    PINNED_MASK | NodeFlags::HAS_PROOF_OBL | NodeFlags::HAS_RES_CONS;
+const GVN_FORBIDDEN_MASK: u16 = PINNED_MASK | NodeFlags::HAS_PROOF_OBL | NodeFlags::HAS_RES_CONS;
 
 // ============================================================================
 // Public Lattice, Key, and Report Types
@@ -34,12 +34,7 @@ const GVN_FORBIDDEN_MASK: u16 =
 
 /// Wegman-Zadeck SCCP flat constant-propagation lattice.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub enum SccpVal {
-    Top,
-    ConstInt(i64),
-    ConstBool(bool),
-    Overdefined,
-}
+pub enum SccpVal { Top, ConstInt(i64), ConstBool(bool), Overdefined }
 
 impl SccpVal {
     /// Lattice meet (`⊓`): `Top` is identity, `Overdefined` is absorbing.
@@ -55,9 +50,7 @@ impl SccpVal {
 
     /// Returns `true` if this lattice element represents a concrete constant.
     #[must_use]
-    pub const fn is_const(self) -> bool {
-        matches!(self, Self::ConstInt(_) | Self::ConstBool(_))
-    }
+    pub const fn is_const(self) -> bool { matches!(self, Self::ConstInt(_) | Self::ConstBool(_)) }
 }
 
 /// Deterministic summary counters returned by [`run_sccp`].
@@ -74,7 +67,6 @@ impl SccpStats {
     pub const fn total_changes(self) -> usize {
         self.folded_constants + self.folded_phis + self.branches_simplified
     }
-
     pub fn merge(&mut self, other: Self) {
         self.folded_constants += other.folded_constants;
         self.folded_phis += other.folded_phis;
@@ -95,9 +87,8 @@ pub struct GvnKey {
 }
 
 impl GvnKey {
-    /// Builds a canonical [`GvnKey`] for an eligible pure computation,
-    /// resolving operands through `aliases` and canonicalizing commutative
-    /// operands by smaller `NodeId`.
+    /// Builds a canonical [`GvnKey`] for an eligible pure computation, resolving operands
+    /// through `aliases` and canonicalizing commutative operands by smaller `NodeId`.
     pub fn from_node(node: &UpqNode, ty: TypeId, aliases: &[u32]) -> Option<Self> {
         use OpCode as O;
         if (node.flags & NodeFlags::IS_PURE) == 0 || (node.flags & GVN_FORBIDDEN_MASK) != 0 {
@@ -108,36 +99,37 @@ impl GvnKey {
             return None;
         }
         let ct_secret = (node.flags & NodeFlags::IS_CT_SECRET) != 0;
-        if op == O::ConstInt {
-            let v = const_int_value(node)? as u64;
-            return Some(Self { op, ty, a: v as u32, b: (v >> 32) as u32, c: 0, ct_secret });
-        }
-        if op == O::ConstBool {
-            let b = const_bool_value(node)?;
-            return Some(Self { op, ty, a: u32::from(b), b: 0, c: 0, ct_secret });
-        }
-        if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-            return None;
-        }
-        let (ra, rb) = (resolve_alias(aliases, node.a), resolve_alias(aliases, node.b));
         let (a, b, c) = match op {
-            O::INeg | O::FNeg | O::BitNot | O::SExt | O::ZExt | O::Trunc | O::BitCast
-            | O::IntToFloat | O::FloatToInt | O::FieldAddr | O::TupleProj | O::StructProj
-            | O::EnumTag | O::EnumPayload | O::SliceLen => (ra, node.b, node.c),
-            O::IAdd | O::IMul | O::BitAnd | O::BitOr | O::BitXor => {
-                if ra <= rb { (ra, rb, node.c) } else { (rb, ra, node.c) }
+            O::ConstInt => {
+                let v = const_int_value(node)? as u64;
+                (v as u32, (v >> 32) as u32, 0)
             }
-            O::ICmp => {
-                if ra > rb && let Some(pred) = CmpPred::from_u32(node.c) {
-                    (rb, ra, flip_cmp_pred(pred).as_u32())
-                } else {
-                    (ra, rb, node.c)
+            O::ConstBool => (u32::from(const_bool_value(node)?), 0, 0),
+            _ => {
+                if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
+                    return None;
+                }
+                let (ra, rb) = (resolve_alias(aliases, node.a), resolve_alias(aliases, node.b));
+                match op {
+                    O::INeg | O::FNeg | O::BitNot | O::SExt | O::ZExt | O::Trunc | O::BitCast
+                    | O::IntToFloat | O::FloatToInt | O::FieldAddr | O::TupleProj
+                    | O::StructProj | O::EnumTag | O::EnumPayload | O::SliceLen => (ra, node.b, node.c),
+                    O::IAdd | O::IMul | O::BitAnd | O::BitOr | O::BitXor => {
+                        if ra <= rb { (ra, rb, node.c) } else { (rb, ra, node.c) }
+                    }
+                    O::ICmp => {
+                        if ra > rb && let Some(pred) = CmpPred::from_u32(node.c) {
+                            (rb, ra, flip_cmp_pred(pred).as_u32())
+                        } else {
+                            (ra, rb, node.c)
+                        }
+                    }
+                    O::ISub | O::FAdd | O::FSub | O::FMul | O::FDiv | O::FRem
+                    | O::Shl | O::ShrU | O::ShrS | O::FCmp | O::IndexAddr => (ra, rb, node.c),
+                    O::Select | O::CtSelect => (ra, rb, resolve_alias(aliases, node.c)),
+                    _ => return None,
                 }
             }
-            O::ISub | O::FAdd | O::FSub | O::FMul | O::FDiv | O::FRem | O::Shl | O::ShrU
-            | O::ShrS | O::FCmp | O::IndexAddr => (ra, rb, node.c),
-            O::Select | O::CtSelect => (ra, rb, resolve_alias(aliases, node.c)),
-            _ => return None,
         };
         Some(Self { op, ty, a, b, c, ct_secret })
     }
@@ -153,10 +145,7 @@ pub struct GvnStats {
 
 impl GvnStats {
     #[must_use]
-    pub const fn total_changes(self) -> usize {
-        self.eliminated_expressions
-    }
-
+    pub const fn total_changes(self) -> usize { self.eliminated_expressions }
     pub fn merge(&mut self, other: Self) {
         self.eliminated_expressions += other.eliminated_expressions;
         self.rewritten_uses += other.rewritten_uses;
@@ -167,30 +156,17 @@ impl GvnStats {
 /// Combined summary counters returned by [`optimize_function_sccp_gvn`] and
 /// [`optimize_module_sccp_gvn`].
 #[derive(Debug, Default, Copy, Clone, Eq, PartialEq)]
-pub struct SccpGvnStats {
-    pub sccp: SccpStats,
-    pub gvn: GvnStats,
-}
+pub struct SccpGvnStats { pub sccp: SccpStats, pub gvn: GvnStats }
 
 impl SccpGvnStats {
     #[must_use]
-    pub const fn total_changes(self) -> usize {
-        self.sccp.total_changes() + self.gvn.total_changes()
-    }
-
-    pub fn merge(&mut self, other: Self) {
-        self.sccp.merge(other.sccp);
-        self.gvn.merge(other.gvn);
-    }
+    pub const fn total_changes(self) -> usize { self.sccp.total_changes() + self.gvn.total_changes() }
+    pub fn merge(&mut self, other: Self) { self.sccp.merge(other.sccp); self.gvn.merge(other.gvn); }
 }
 
 /// Sound closed-interval abstract domain over `i128` for integer range analysis.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub enum Interval {
-    Bottom,
-    Range { lo: i128, hi: i128 },
-    Top,
-}
+pub enum Interval { Bottom, Range { lo: i128, hi: i128 }, Top }
 
 impl Interval {
     const fn to_closed(self) -> ClosedInterval {
@@ -200,7 +176,6 @@ impl Interval {
             Self::Top => ClosedInterval::Top,
         }
     }
-
     const fn from_closed(c: ClosedInterval) -> Self {
         match c {
             ClosedInterval::Bottom => Self::Bottom,
@@ -273,11 +248,7 @@ pub type IntervalBounds = BTreeMap<u32, (i128, i128)>;
 
 /// A pure loop-invariant node proven safe to hoist out of its natural loop.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct LicmCandidate {
-    pub node: NodeId,
-    pub block: BlockId,
-    pub loop_header: BlockId,
-}
+pub struct LicmCandidate { pub node: NodeId, pub block: BlockId, pub loop_header: BlockId }
 
 /// Deterministic report produced by [`analyze_intervals_and_licm`].
 #[derive(Debug, Default, Clone, Eq, PartialEq)]
@@ -326,10 +297,7 @@ impl<'a> SccpState<'a> {
     }
 
     fn mark_edge(&mut self, from: BlockId, to: BlockId) {
-        if to.is_some()
-            && to.index() < self.exec_blocks.len()
-            && !self.exec_edges.contains(&(from, to))
-        {
+        if to.is_some() && to.index() < self.exec_blocks.len() && !self.exec_edges.contains(&(from, to)) {
             self.cfg_worklist.push_back((from, to));
         }
     }
@@ -337,30 +305,14 @@ impl<'a> SccpState<'a> {
     fn eval_node(&mut self, blk: BlockId, nid: NodeId, node: &UpqNode, is_phi: bool) {
         if is_phi {
             let mut acc = SccpVal::Top;
-            if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
-                if let Some(slice) = self.arena.ext_slice(node.a, node.b) {
-                    for pair in slice.as_chunks::<2>().0 {
-                        if self.exec_edges.contains(&(BlockId(pair[0]), blk)) {
-                            acc = acc.meet(sccp_lookup(&self.values, pair[1]));
-                        }
-                    }
-                } else {
-                    acc = SccpVal::Overdefined;
-                }
-            } else {
-                for (&pred, &raw) in self.cfg.preds(blk).iter().zip([node.a, node.b, node.c].iter()) {
-                    if raw != NodeId::NONE.raw() && self.exec_edges.contains(&(pred, blk)) {
-                        acc = acc.meet(sccp_lookup(&self.values, raw));
-                    }
-                }
-            }
-            self.update(nid, acc);
+            let ok = visit_exec_phi_operands(self.arena, &self.cfg, &self.exec_edges, blk, node, |raw| {
+                acc = acc.meet(sccp_lookup(&self.values, raw));
+                true
+            });
+            self.update(nid, ok.map_or(SccpVal::Overdefined, |_| acc));
             return;
         }
-        let Some(op) = node.opcode() else {
-            self.update(nid, SccpVal::Overdefined);
-            return;
-        };
+        let Some(op) = node.opcode() else { self.update(nid, SccpVal::Overdefined); return; };
         match op {
             OpCode::Jump => self.mark_edge(blk, BlockId(node.a)),
             OpCode::Branch => match sccp_lookup(&self.values, node.a) {
@@ -392,9 +344,7 @@ impl<'a> SccpState<'a> {
 pub fn run_sccp(arena: &mut UpqFunctionArena) -> SccpStats {
     let mut stats = SccpStats::default();
     let (n, num_blocks) = (arena.nodes.len(), arena.block_spans.len());
-    if n == 0 || num_blocks == 0 {
-        return stats;
-    }
+    if n == 0 || num_blocks == 0 { return stats; }
 
     let (mut values, exec_blocks, exec_edges, cfg) = {
         let (cfg, node_to_block, uses) =
@@ -404,10 +354,7 @@ pub fn run_sccp(arena: &mut UpqFunctionArena) -> SccpStats {
 
         while !st.cfg_worklist.is_empty() || !st.ssa_worklist.is_empty() {
             while let Some((pred, blk)) = st.cfg_worklist.pop_front() {
-                if blk.is_none()
-                    || blk.index() >= num_blocks
-                    || (pred.is_some() && !st.exec_edges.insert((pred, blk)))
-                {
+                if blk.is_none() || blk.index() >= num_blocks || (pred.is_some() && !st.exec_edges.insert((pred, blk))) {
                     continue;
                 }
                 let first_visit = !st.exec_blocks[blk.index()];
@@ -415,9 +362,7 @@ pub fn run_sccp(arena: &mut UpqFunctionArena) -> SccpStats {
                 for idx in block_range(arena.block_spans[blk.index()], n) {
                     let node = arena.nodes[idx];
                     let is_phi = node.opcode() == Some(OpCode::Phi);
-                    if is_phi || first_visit {
-                        st.eval_node(blk, NodeId(idx as u32), &node, is_phi);
-                    }
+                    if is_phi || first_visit { st.eval_node(blk, NodeId(idx as u32), &node, is_phi); }
                 }
             }
             while let Some(def_id) = st.ssa_worklist.pop_front() {
@@ -449,9 +394,7 @@ pub fn run_sccp(arena: &mut UpqFunctionArena) -> SccpStats {
                 let target = match values.get(cond_raw as usize).copied() {
                     Some(SccpVal::ConstBool(true)) => Some((BlockId(node.b), BlockId(node.c))),
                     Some(SccpVal::ConstBool(false)) => Some((BlockId(node.c), BlockId(node.b))),
-                    _ if node.b == node.c && BlockId(node.b).is_some() => {
-                        Some((BlockId(node.b), BlockId(node.b)))
-                    }
+                    _ if node.b == node.c && BlockId(node.b).is_some() => Some((BlockId(node.b), BlockId(node.b))),
                     _ => None,
                 };
                 if let Some((taken, untaken)) = target {
@@ -462,20 +405,14 @@ pub fn run_sccp(arena: &mut UpqFunctionArena) -> SccpStats {
                 continue;
             }
             if !can_sccp_rewrite(op, &node) { continue; }
-            let replacement = match values[idx] {
-                SccpVal::ConstInt(v) => Some(make_const_int(&node, v)),
-                SccpVal::ConstBool(b) => Some(make_const_bool(&node, b)),
-                SccpVal::Top | SccpVal::Overdefined => None,
-            };
-            if let Some(new_node) = replacement {
+            if let Some(new_node) = make_const_node(&node, values[idx]) {
                 arena.nodes[idx] = new_node;
                 if op == OpCode::Phi { stats.folded_phis += 1; } else { stats.folded_constants += 1; }
                 continue;
             }
             if op == OpCode::Phi {
                 if (node.flags & GVN_FORBIDDEN_MASK) == 0
-                    && let Some(target) =
-                        single_executable_phi_operand(arena, &cfg, &exec_edges, blk, idx as u32, &aliases)
+                    && let Some(target) = single_executable_phi_operand(arena, &cfg, &exec_edges, blk, idx as u32, &aliases)
                     && (target as usize) < n
                 {
                     aliases[idx] = target;
@@ -485,43 +422,24 @@ pub fn run_sccp(arena: &mut UpqFunctionArena) -> SccpStats {
                 }
                 continue;
             }
-            if node.meta_decoded().operand_enc() == OperandEnc::Inline3
-                && (node.flags & NodeFlags::IS_PURE) != 0
-                && (node.flags & GVN_FORBIDDEN_MASK) == 0
-            {
-                let ra = resolve_alias(&aliases, node.a);
-                let rb = resolve_alias(&aliases, node.b);
-                let rc = resolve_alias(&aliases, node.c);
-                let ops = ResolvedOps {
-                    ra,
-                    rb,
-                    rc,
-                    va: sccp_lookup(&values, ra),
-                    vb: sccp_lookup(&values, rb),
-                    vc: sccp_lookup(&values, rc),
-                };
-                let ty = arena.types.get(idx).copied().unwrap_or(TypeId::UNIT);
-                match simplify_algebraic(op, &node, ty, ops) {
-                    Some(AlgSimplify::Alias(target))
-                        if target != NodeId::NONE.raw() && (target as usize) < n && target != idx as u32 =>
-                    {
-                        aliases[idx] = target;
-                        any_alias = true;
-                        arena.nodes[idx] = make_nop(&node);
-                        stats.folded_constants += 1;
-                    }
-                    Some(AlgSimplify::ConstInt(v)) => {
-                        values[idx] = SccpVal::ConstInt(v);
-                        arena.nodes[idx] = make_const_int(&node, v);
-                        stats.folded_constants += 1;
-                    }
-                    Some(AlgSimplify::ConstBool(b)) => {
-                        values[idx] = SccpVal::ConstBool(b);
-                        arena.nodes[idx] = make_const_bool(&node, b);
-                        stats.folded_constants += 1;
-                    }
-                    _ => {}
+            let ty = arena.types.get(idx).copied().unwrap_or(TypeId::UNIT);
+            match try_simplify_pure(op, &node, ty, &aliases, |r| sccp_lookup(&values, r)) {
+                Some(AlgSimplify::Alias(target))
+                    if target != NodeId::NONE.raw() && (target as usize) < n && target != idx as u32 =>
+                {
+                    aliases[idx] = target;
+                    any_alias = true;
+                    arena.nodes[idx] = make_nop(&node);
+                    stats.folded_constants += 1;
                 }
+                Some(AlgSimplify::Const(c)) => {
+                    if let Some(cnode) = make_const_node(&node, c) {
+                        values[idx] = c;
+                        arena.nodes[idx] = cnode;
+                        stats.folded_constants += 1;
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -530,209 +448,166 @@ pub fn run_sccp(arena: &mut UpqFunctionArena) -> SccpStats {
         compress_aliases(&mut aliases);
         let _ = rewrite_all_operands(arena, &aliases);
     }
-
     for (b_idx, taken, untaken) in branch_rewrites {
-        if taken.is_some() && taken.index() < num_blocks {
-            let (s, l) = arena.push_ext_operands(&[taken.raw()]);
-            (arena.block_spans[b_idx].succ_start, arena.block_spans[b_idx].succ_len) = (s, l);
-        }
-        if untaken != taken && untaken.is_some() && untaken.index() < num_blocks {
-            let dead_pred = b_idx as u32;
-            let u = arena.block_spans[untaken.index()];
-            let old_preds: Vec<u32> = arena
-                .ext_slice(u.pred_start, u.pred_len)
-                .map(<[u32]>::to_vec)
-                .unwrap_or_default();
-            if !old_preds.is_empty() {
-                let kept: Vec<u32> = old_preds.iter().copied().filter(|&p| p != dead_pred).collect();
-                let (s, l) = if kept.is_empty() { (0, 0) } else { arena.push_ext_operands(&kept) };
-                (arena.block_spans[untaken.index()].pred_start, arena.block_spans[untaken.index()].pred_len) = (s, l);
-            }
-            for phi_idx in block_range(arena.block_spans[untaken.index()], n) {
-                let phi = arena.nodes[phi_idx];
-                if phi.opcode() != Some(OpCode::Phi) {
-                    continue;
-                }
-                if phi.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
-                    if let Some(slice) = arena.ext_slice(phi.a, phi.b) {
-                        let mut kept_pairs = Vec::with_capacity(slice.len());
-                        for &[pred_raw, val_raw] in slice.as_chunks::<2>().0 {
-                            if pred_raw != dead_pred {
-                                kept_pairs.push(pred_raw);
-                                kept_pairs.push(val_raw);
-                            }
-                        }
-                        let (new_a, new_b) = if kept_pairs.is_empty() {
-                            (0, 0)
-                        } else {
-                            arena.push_ext_operands(&kept_pairs)
-                        };
-                        arena.nodes[phi_idx].a = new_a;
-                        arena.nodes[phi_idx].b = new_b;
-                    }
-                } else if !old_preds.is_empty() {
-                    let inline_vals = [phi.a, phi.b, phi.c];
-                    let mut compacted = [NodeId::NONE.raw(); 3];
-                    let mut out_i = 0usize;
-                    for (&pred_raw, &val_raw) in old_preds.iter().zip(inline_vals.iter()) {
-                        if pred_raw != dead_pred && out_i < 3 {
-                            compacted[out_i] = val_raw;
-                            out_i += 1;
-                        }
-                    }
-                    arena.nodes[phi_idx].a = compacted[0];
-                    arena.nodes[phi_idx].b = compacted[1];
-                    arena.nodes[phi_idx].c = compacted[2];
-                }
-            }
-        }
+        prune_dead_branch_edge(arena, b_idx, taken, untaken);
     }
-
-    if stats.total_changes() > 0 {
-        arena.spine_epoch = arena.spine_epoch.saturating_add(1);
-    }
+    if stats.total_changes() > 0 { arena.spine_epoch = arena.spine_epoch.saturating_add(1); }
     stats
+}
+
+fn prune_dead_branch_edge(arena: &mut UpqFunctionArena, b_idx: usize, taken: BlockId, untaken: BlockId) {
+    let (n, num_blocks) = (arena.nodes.len(), arena.block_spans.len());
+    if taken.is_some() && taken.index() < num_blocks {
+        let (s, l) = arena.push_ext_operands(&[taken.raw()]);
+        (arena.block_spans[b_idx].succ_start, arena.block_spans[b_idx].succ_len) = (s, l);
+    }
+    if untaken == taken || untaken.is_none() || untaken.index() >= num_blocks { return; }
+    let dead_pred = b_idx as u32;
+    let u = arena.block_spans[untaken.index()];
+    let old_preds: Vec<u32> = arena.ext_slice(u.pred_start, u.pred_len).map(<[u32]>::to_vec).unwrap_or_default();
+    if !old_preds.is_empty() {
+        let kept: Vec<u32> = old_preds.iter().copied().filter(|&p| p != dead_pred).collect();
+        let (s, l) = if kept.is_empty() { (0, 0) } else { arena.push_ext_operands(&kept) };
+        (arena.block_spans[untaken.index()].pred_start, arena.block_spans[untaken.index()].pred_len) = (s, l);
+    }
+    for phi_idx in block_range(arena.block_spans[untaken.index()], n) {
+        let phi = arena.nodes[phi_idx];
+        if phi.opcode() != Some(OpCode::Phi) { continue; }
+        if phi.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
+            if let Some(slice) = arena.ext_slice(phi.a, phi.b) {
+                let kept_pairs: Vec<u32> = slice
+                    .as_chunks::<2>().0.iter()
+                    .filter(|&&[p, _]| p != dead_pred)
+                    .copied()
+                    .flatten()
+                    .collect();
+                let (a, b) = if kept_pairs.is_empty() { (0, 0) } else { arena.push_ext_operands(&kept_pairs) };
+                (arena.nodes[phi_idx].a, arena.nodes[phi_idx].b) = (a, b);
+            }
+        } else if !old_preds.is_empty() {
+            let mut compacted = [NodeId::NONE.raw(); 3];
+            let mut out_i = 0usize;
+            for (&pred_raw, val_raw) in old_preds.iter().zip([phi.a, phi.b, phi.c]) {
+                if pred_raw != dead_pred && out_i < 3 { compacted[out_i] = val_raw; out_i += 1; }
+            }
+            (arena.nodes[phi_idx].a, arena.nodes[phi_idx].b, arena.nodes[phi_idx].c) =
+                (compacted[0], compacted[1], compacted[2]);
+        }
+    }
 }
 
 fn sccp_lookup(values: &[SccpVal], raw: u32) -> SccpVal {
     if raw == NodeId::NONE.raw() { SccpVal::Overdefined } else { values.get(raw as usize).copied().unwrap_or(SccpVal::Overdefined) }
 }
 
-enum AlgSimplify {
-    Alias(u32),
-    ConstInt(i64),
-    ConstBool(bool),
+enum AlgSimplify { Alias(u32), Const(SccpVal) }
+
+fn eval_const_unary(op: OpCode, va: SccpVal) -> Option<SccpVal> {
+    match (op, va) {
+        (OpCode::INeg, SccpVal::ConstInt(v)) => v.checked_neg().map(SccpVal::ConstInt),
+        (OpCode::BitNot, SccpVal::ConstInt(v)) => Some(SccpVal::ConstInt(!v)),
+        (OpCode::BitNot, SccpVal::ConstBool(b)) => Some(SccpVal::ConstBool(!b)),
+        _ => None,
+    }
 }
 
-struct ResolvedOps {
-    ra: u32,
-    rb: u32,
-    rc: u32,
-    va: SccpVal,
-    vb: SccpVal,
-    vc: SccpVal,
-}
-
-fn simplify_algebraic(
-    op: OpCode,
-    node: &UpqNode,
-    ty: TypeId,
-    ops: ResolvedOps,
-) -> Option<AlgSimplify> {
+fn eval_const_binop(op: OpCode, pred_raw: u32, va: SccpVal, vb: SccpVal) -> Option<SccpVal> {
     use OpCode as O;
-    let same_ab = ops.ra == ops.rb && ops.ra != NodeId::NONE.raw();
-    match op {
-        O::INeg => match ops.va {
-            SccpVal::ConstInt(v) => v.checked_neg().map(AlgSimplify::ConstInt),
-            _ => None,
-        },
-        O::BitNot => match ops.va {
-            SccpVal::ConstInt(v) => Some(AlgSimplify::ConstInt(!v)),
-            SccpVal::ConstBool(b) => Some(AlgSimplify::ConstBool(!b)),
-            _ => None,
-        },
-        O::IAdd => match (ops.va, ops.vb) {
-            (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => l.checked_add(r).map(AlgSimplify::ConstInt),
-            (_, SccpVal::ConstInt(0)) => Some(AlgSimplify::Alias(ops.ra)),
-            (SccpVal::ConstInt(0), _) => Some(AlgSimplify::Alias(ops.rb)),
-            _ => None,
-        },
-        O::ISub => match (ops.va, ops.vb) {
-            (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => l.checked_sub(r).map(AlgSimplify::ConstInt),
-            _ if same_ab => Some(AlgSimplify::ConstInt(0)),
-            (_, SccpVal::ConstInt(0)) => Some(AlgSimplify::Alias(ops.ra)),
-            _ => None,
-        },
-        O::IMul => match (ops.va, ops.vb) {
-            (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => l.checked_mul(r).map(AlgSimplify::ConstInt),
-            (SccpVal::ConstInt(0), _) | (_, SccpVal::ConstInt(0)) => Some(AlgSimplify::ConstInt(0)),
-            (_, SccpVal::ConstInt(1)) => Some(AlgSimplify::Alias(ops.ra)),
-            (SccpVal::ConstInt(1), _) => Some(AlgSimplify::Alias(ops.rb)),
-            _ => None,
-        },
-        O::BitAnd => match (ops.va, ops.vb) {
-            (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => Some(AlgSimplify::ConstInt(l & r)),
-            (SccpVal::ConstBool(l), SccpVal::ConstBool(r)) => Some(AlgSimplify::ConstBool(l & r)),
-            (SccpVal::ConstInt(0), _) | (_, SccpVal::ConstInt(0)) => Some(AlgSimplify::ConstInt(0)),
-            (SccpVal::ConstBool(false), _) | (_, SccpVal::ConstBool(false)) => {
-                Some(AlgSimplify::ConstBool(false))
+    match (va, vb) {
+        (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => {
+            if op == O::ICmp {
+                return CmpPred::from_u32(pred_raw).map(|p| SccpVal::ConstBool(eval_icmp(p, l, r)));
             }
-            (_, SccpVal::ConstInt(-1)) | (_, SccpVal::ConstBool(true)) => {
-                Some(AlgSimplify::Alias(ops.ra))
-            }
-            (SccpVal::ConstInt(-1), _) | (SccpVal::ConstBool(true), _) => {
-                Some(AlgSimplify::Alias(ops.rb))
-            }
-            _ if same_ab => Some(AlgSimplify::Alias(ops.ra)),
-            _ => None,
-        },
-        O::BitOr => match (ops.va, ops.vb) {
-            (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => Some(AlgSimplify::ConstInt(l | r)),
-            (SccpVal::ConstBool(l), SccpVal::ConstBool(r)) => Some(AlgSimplify::ConstBool(l | r)),
-            (SccpVal::ConstInt(-1), _) | (_, SccpVal::ConstInt(-1)) => Some(AlgSimplify::ConstInt(-1)),
-            (SccpVal::ConstBool(true), _) | (_, SccpVal::ConstBool(true)) => {
-                Some(AlgSimplify::ConstBool(true))
-            }
-            (_, SccpVal::ConstInt(0)) | (_, SccpVal::ConstBool(false)) => {
-                Some(AlgSimplify::Alias(ops.ra))
-            }
-            (SccpVal::ConstInt(0), _) | (SccpVal::ConstBool(false), _) => {
-                Some(AlgSimplify::Alias(ops.rb))
-            }
-            _ if same_ab => Some(AlgSimplify::Alias(ops.ra)),
-            _ => None,
-        },
-        O::BitXor => match (ops.va, ops.vb) {
-            (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => Some(AlgSimplify::ConstInt(l ^ r)),
-            (SccpVal::ConstBool(l), SccpVal::ConstBool(r)) => Some(AlgSimplify::ConstBool(l ^ r)),
-            _ if same_ab => Some(if ty == TY_BOOL {
-                AlgSimplify::ConstBool(false)
-            } else {
-                AlgSimplify::ConstInt(0)
-            }),
-            (_, SccpVal::ConstInt(0)) | (_, SccpVal::ConstBool(false)) => {
-                Some(AlgSimplify::Alias(ops.ra))
-            }
-            (SccpVal::ConstInt(0), _) | (SccpVal::ConstBool(false), _) => {
-                Some(AlgSimplify::Alias(ops.rb))
-            }
-            _ => None,
-        },
-        O::Shl | O::ShrU | O::ShrS => match ops.vb {
-            SccpVal::ConstInt(0) => Some(AlgSimplify::Alias(ops.ra)),
-            _ => None,
-        },
-        O::ICmp => {
-            let pred = CmpPred::from_u32(node.c)?;
-            match (ops.va, ops.vb) {
-                (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => {
-                    Some(AlgSimplify::ConstBool(eval_icmp(pred, l, r)))
-                }
-                (SccpVal::ConstBool(l), SccpVal::ConstBool(r)) => {
-                    Some(AlgSimplify::ConstBool(eval_icmp(pred, i64::from(l), i64::from(r))))
-                }
-                _ if same_ab => Some(AlgSimplify::ConstBool(eval_icmp(pred, 0, 0))),
+            let sh = (0..64).contains(&r).then_some(r as u32);
+            match op {
+                O::IAdd => l.checked_add(r),
+                O::ISub => l.checked_sub(r),
+                O::IMul => l.checked_mul(r),
+                O::IDivS => l.checked_div(r),
+                O::IDivU => (l as u64).checked_div(r as u64).map(|v| v as i64),
+                O::IRemS => l.checked_rem(r),
+                O::IRemU => (l as u64).checked_rem(r as u64).map(|v| v as i64),
+                O::BitAnd => Some(l & r),
+                O::BitOr => Some(l | r),
+                O::BitXor => Some(l ^ r),
+                O::Shl => sh.map(|s| l.wrapping_shl(s)),
+                O::ShrU => sh.map(|s| ((l as u64).wrapping_shr(s)) as i64),
+                O::ShrS => sh.map(|s| l.wrapping_shr(s)),
                 _ => None,
             }
+            .map(SccpVal::ConstInt)
         }
-        O::Select | O::CtSelect => {
-            if op == O::CtSelect && (node.flags & NodeFlags::IS_CT_SECRET) != 0 {
-                return None;
+        (SccpVal::ConstBool(l), SccpVal::ConstBool(r)) => match op {
+            O::BitAnd => Some(SccpVal::ConstBool(l & r)),
+            O::BitOr => Some(SccpVal::ConstBool(l | r)),
+            O::BitXor => Some(SccpVal::ConstBool(l ^ r)),
+            O::ICmp => CmpPred::from_u32(pred_raw).map(|p| SccpVal::ConstBool(eval_icmp(p, i64::from(l), i64::from(r)))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn eval_absorbing_or_refl(
+    op: OpCode, pred_raw: u32, ty: TypeId, va: SccpVal, vb: SccpVal, same_ab: bool,
+) -> Option<SccpVal> {
+    use OpCode as O;
+    let either = |target: SccpVal| va == target || vb == target;
+    match op {
+        O::IMul | O::BitAnd if either(SccpVal::ConstInt(0)) => Some(SccpVal::ConstInt(0)),
+        O::BitAnd if either(SccpVal::ConstBool(false)) => Some(SccpVal::ConstBool(false)),
+        O::BitOr if either(SccpVal::ConstInt(-1)) => Some(SccpVal::ConstInt(-1)),
+        O::BitOr if either(SccpVal::ConstBool(true)) => Some(SccpVal::ConstBool(true)),
+        O::ISub if same_ab => Some(SccpVal::ConstInt(0)),
+        O::BitXor if same_ab => Some(if ty == TY_BOOL { SccpVal::ConstBool(false) } else { SccpVal::ConstInt(0) }),
+        O::ICmp if same_ab => CmpPred::from_u32(pred_raw).map(|p| SccpVal::ConstBool(eval_icmp(p, 0, 0))),
+        _ => None,
+    }
+}
+
+fn try_simplify_pure(
+    op: OpCode, node: &UpqNode, ty: TypeId, aliases: &[u32], val_of: impl Fn(u32) -> SccpVal,
+) -> Option<AlgSimplify> {
+    use OpCode as O;
+    if node.meta_decoded().operand_enc() != OperandEnc::Inline3
+        || (node.flags & NodeFlags::IS_PURE) == 0
+        || (node.flags & GVN_FORBIDDEN_MASK) != 0
+        || !op.is_pure()
+        || op.is_terminator()
+    {
+        return None;
+    }
+    let (ra, rb, rc) = (resolve_alias(aliases, node.a), resolve_alias(aliases, node.b), resolve_alias(aliases, node.c));
+    let (va, vb, vc) = (val_of(ra), val_of(rb), val_of(rc));
+    let same_ab = ra == rb && ra != NodeId::NONE.raw();
+    match op {
+        O::INeg | O::BitNot => eval_const_unary(op, va).map(AlgSimplify::Const),
+        O::IAdd | O::ISub | O::IMul | O::BitAnd | O::BitOr | O::BitXor | O::ICmp => {
+            if let Some(c) = eval_const_binop(op, node.c, va, vb)
+                .or_else(|| eval_absorbing_or_refl(op, node.c, ty, va, vb, same_ab))
+            {
+                return Some(AlgSimplify::Const(c));
             }
-            match ops.va {
-                SccpVal::ConstBool(true) => match ops.vb {
-                    SccpVal::ConstInt(v) => Some(AlgSimplify::ConstInt(v)),
-                    SccpVal::ConstBool(b) => Some(AlgSimplify::ConstBool(b)),
-                    _ => Some(AlgSimplify::Alias(ops.rb)),
-                },
-                SccpVal::ConstBool(false) => match ops.vc {
-                    SccpVal::ConstInt(v) => Some(AlgSimplify::ConstInt(v)),
-                    SccpVal::ConstBool(b) => Some(AlgSimplify::ConstBool(b)),
-                    _ => Some(AlgSimplify::Alias(ops.rc)),
-                },
-                _ if ops.rb == ops.rc && ops.rb != NodeId::NONE.raw() => {
-                    Some(AlgSimplify::Alias(ops.rb))
-                }
+            let is_identity = |v: SccpVal| match op {
+                O::IAdd | O::ISub => v == SccpVal::ConstInt(0),
+                O::IMul => v == SccpVal::ConstInt(1),
+                O::BitAnd => matches!(v, SccpVal::ConstInt(-1) | SccpVal::ConstBool(true)),
+                O::BitOr | O::BitXor => matches!(v, SccpVal::ConstInt(0) | SccpVal::ConstBool(false)),
+                _ => false,
+            };
+            if is_identity(vb) { Some(AlgSimplify::Alias(ra)) }
+            else if op != O::ISub && is_identity(va) { Some(AlgSimplify::Alias(rb)) }
+            else if same_ab && matches!(op, O::BitAnd | O::BitOr) { Some(AlgSimplify::Alias(ra)) }
+            else { None }
+        }
+        O::Shl | O::ShrU | O::ShrS if vb == SccpVal::ConstInt(0) => Some(AlgSimplify::Alias(ra)),
+        O::Select | O::CtSelect => {
+            if op == O::CtSelect && (node.flags & NodeFlags::IS_CT_SECRET) != 0 { return None; }
+            let pick = |v: SccpVal, r: u32| if v.is_const() { AlgSimplify::Const(v) } else { AlgSimplify::Alias(r) };
+            match va {
+                SccpVal::ConstBool(true) => Some(pick(vb, rb)),
+                SccpVal::ConstBool(false) => Some(pick(vc, rc)),
+                _ if rb == rc && rb != NodeId::NONE.raw() => Some(AlgSimplify::Alias(rb)),
                 _ => None,
             }
         }
@@ -740,66 +615,48 @@ fn simplify_algebraic(
     }
 }
 
+fn visit_exec_phi_operands(
+    arena: &UpqFunctionArena, cfg: &CfgView, exec_edges: &BTreeSet<(BlockId, BlockId)>,
+    blk: BlockId, node: &UpqNode, mut f: impl FnMut(u32) -> bool,
+) -> Option<bool> {
+    if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
+        for &[pred, raw] in arena.ext_slice(node.a, node.b)?.as_chunks::<2>().0 {
+            if exec_edges.contains(&(BlockId(pred), blk)) && !f(raw) { return Some(false); }
+        }
+    } else {
+        for (&pred, raw) in cfg.preds(blk).iter().zip([node.a, node.b, node.c]) {
+            if raw != NodeId::NONE.raw() && exec_edges.contains(&(pred, blk)) && !f(raw) { return Some(false); }
+        }
+    }
+    Some(true)
+}
+
 fn single_executable_phi_operand(
-    arena: &UpqFunctionArena,
-    cfg: &CfgView,
-    exec_edges: &BTreeSet<(BlockId, BlockId)>,
-    blk: BlockId,
-    self_idx: u32,
-    aliases: &[u32],
+    arena: &UpqFunctionArena, cfg: &CfgView, exec_edges: &BTreeSet<(BlockId, BlockId)>,
+    blk: BlockId, self_idx: u32, aliases: &[u32],
 ) -> Option<u32> {
     let node = arena.nodes.get(self_idx as usize)?;
     let mut unique: Option<u32> = None;
-    let mut consider = |raw: u32| -> bool {
-        if raw == NodeId::NONE.raw() {
-            return true;
-        }
+    let ok = visit_exec_phi_operands(arena, cfg, exec_edges, blk, node, |raw| {
+        if raw == NodeId::NONE.raw() { return true; }
         let resolved = resolve_alias(aliases, raw);
-        if resolved == self_idx {
-            return true;
-        }
+        if resolved == self_idx { return true; }
         match unique {
-            None => {
-                unique = Some(resolved);
-                true
-            }
+            None => { unique = Some(resolved); true }
             Some(prev) => prev == resolved,
         }
-    };
-    if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
-        let slice = arena.ext_slice(node.a, node.b)?;
-        for pair in slice.as_chunks::<2>().0 {
-            if exec_edges.contains(&(BlockId(pair[0]), blk)) && !consider(pair[1]) {
-                return None;
-            }
-        }
-    } else {
-        for (&pred, &raw) in cfg.preds(blk).iter().zip([node.a, node.b, node.c].iter()) {
-            if exec_edges.contains(&(pred, blk)) && !consider(raw) {
-                return None;
-            }
-        }
-    }
-    unique
+    })?;
+    if ok { unique } else { None }
 }
 
 fn eval_sccp_expr(op: OpCode, node: &UpqNode, ty: TypeId, values: &[SccpVal]) -> SccpVal {
     use OpCode as O;
-    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 {
-        return SccpVal::Overdefined;
-    }
+    if node.meta_decoded().operand_enc() != OperandEnc::Inline3 { return SccpVal::Overdefined; }
     let val = |raw: u32| sccp_lookup(values, raw);
     match op {
-        O::INeg => match val(node.a) {
+        O::INeg | O::BitNot => match val(node.a) {
             SccpVal::Top => SccpVal::Top,
-            SccpVal::ConstInt(v) => v.checked_neg().map_or(SccpVal::Overdefined, SccpVal::ConstInt),
-            SccpVal::ConstBool(_) | SccpVal::Overdefined => SccpVal::Overdefined,
-        },
-        O::BitNot => match val(node.a) {
-            SccpVal::Top => SccpVal::Top,
-            SccpVal::ConstInt(v) => SccpVal::ConstInt(!v),
-            SccpVal::ConstBool(b) => SccpVal::ConstBool(!b),
-            SccpVal::Overdefined => SccpVal::Overdefined,
+            va => eval_const_unary(op, va).unwrap_or(SccpVal::Overdefined),
         },
         O::Select | O::CtSelect => match val(node.a) {
             SccpVal::Top => SccpVal::Top,
@@ -811,79 +668,11 @@ fn eval_sccp_expr(op: OpCode, node: &UpqNode, ty: TypeId, values: &[SccpVal]) ->
         | O::BitOr | O::BitXor | O::Shl | O::ShrU | O::ShrS | O::ICmp => {
             let (va, vb) = (val(node.a), val(node.b));
             let same_ab = node.a == node.b && node.a != NodeId::NONE.raw();
-            match op {
-                O::IMul if matches!(va, SccpVal::ConstInt(0)) || matches!(vb, SccpVal::ConstInt(0)) => {
-                    return SccpVal::ConstInt(0);
-                }
-                O::BitAnd if matches!(va, SccpVal::ConstInt(0)) || matches!(vb, SccpVal::ConstInt(0)) => {
-                    return SccpVal::ConstInt(0);
-                }
-                O::BitAnd
-                    if matches!(va, SccpVal::ConstBool(false))
-                        || matches!(vb, SccpVal::ConstBool(false)) =>
-                {
-                    return SccpVal::ConstBool(false);
-                }
-                O::BitOr if matches!(va, SccpVal::ConstInt(-1)) || matches!(vb, SccpVal::ConstInt(-1)) => {
-                    return SccpVal::ConstInt(-1);
-                }
-                O::BitOr
-                    if matches!(va, SccpVal::ConstBool(true))
-                        || matches!(vb, SccpVal::ConstBool(true)) =>
-                {
-                    return SccpVal::ConstBool(true);
-                }
-                O::ISub if same_ab => return SccpVal::ConstInt(0),
-                O::BitXor if same_ab => {
-                    return if ty == TY_BOOL {
-                        SccpVal::ConstBool(false)
-                    } else {
-                        SccpVal::ConstInt(0)
-                    };
-                }
-                O::ICmp if same_ab => {
-                    return CmpPred::from_u32(node.c)
-                        .map_or(SccpVal::Overdefined, |p| SccpVal::ConstBool(eval_icmp(p, 0, 0)));
-                }
-                _ => {}
-            }
+            if let Some(v) = eval_absorbing_or_refl(op, node.c, ty, va, vb, same_ab) { return v; }
+            if op == O::ICmp && same_ab { return SccpVal::Overdefined; }
             match (va, vb) {
                 (SccpVal::Top, _) | (_, SccpVal::Top) => SccpVal::Top,
-                (SccpVal::Overdefined, _) | (_, SccpVal::Overdefined) => SccpVal::Overdefined,
-                (SccpVal::ConstInt(l), SccpVal::ConstInt(r)) => {
-                    if op == O::ICmp {
-                        return CmpPred::from_u32(node.c)
-                            .map_or(SccpVal::Overdefined, |p| SccpVal::ConstBool(eval_icmp(p, l, r)));
-                    }
-                    let sh = (0..64).contains(&r).then_some(r as u32);
-                    let res = match op {
-                        O::IAdd => l.checked_add(r),
-                        O::ISub => l.checked_sub(r),
-                        O::IMul => l.checked_mul(r),
-                        O::IDivS => l.checked_div(r),
-                        O::IDivU => (l as u64).checked_div(r as u64).map(|v| v as i64),
-                        O::IRemS => l.checked_rem(r),
-                        O::IRemU => (l as u64).checked_rem(r as u64).map(|v| v as i64),
-                        O::BitAnd => Some(l & r),
-                        O::BitOr => Some(l | r),
-                        O::BitXor => Some(l ^ r),
-                        O::Shl => sh.map(|s| l.wrapping_shl(s)),
-                        O::ShrU => sh.map(|s| ((l as u64).wrapping_shr(s)) as i64),
-                        O::ShrS => sh.map(|s| l.wrapping_shr(s)),
-                        _ => None,
-                    };
-                    res.map_or(SccpVal::Overdefined, SccpVal::ConstInt)
-                }
-                (SccpVal::ConstBool(l), SccpVal::ConstBool(r)) => match op {
-                    O::BitAnd => SccpVal::ConstBool(l & r),
-                    O::BitOr => SccpVal::ConstBool(l | r),
-                    O::BitXor => SccpVal::ConstBool(l ^ r),
-                    O::ICmp => CmpPred::from_u32(node.c).map_or(SccpVal::Overdefined, |p| {
-                        SccpVal::ConstBool(eval_icmp(p, i64::from(l), i64::from(r)))
-                    }),
-                    _ => SccpVal::Overdefined,
-                },
-                _ => SccpVal::Overdefined,
+                _ => eval_const_binop(op, node.c, va, vb).unwrap_or(SccpVal::Overdefined),
             }
         }
         _ => SccpVal::Overdefined,
@@ -891,9 +680,7 @@ fn eval_sccp_expr(op: OpCode, node: &UpqNode, ty: TypeId, values: &[SccpVal]) ->
 }
 
 fn can_sccp_rewrite(op: OpCode, node: &UpqNode) -> bool {
-    if op.is_terminator()
-        || matches!(op, OpCode::Nop | OpCode::Param | OpCode::ConstInt | OpCode::ConstBool)
-    {
+    if op.is_terminator() || matches!(op, OpCode::Nop | OpCode::Param | OpCode::ConstInt | OpCode::ConstBool) {
         return false;
     }
     op == OpCode::Phi
@@ -906,25 +693,17 @@ fn can_sccp_rewrite(op: OpCode, node: &UpqNode) -> bool {
 // Pass 2: Dominator-Tree Scoped Global Value Numbering (GVN)
 // ============================================================================
 
-struct GvnFrame {
-    block: BlockId,
-    next_child: usize,
-    inserted_keys: Vec<GvnKey>,
-}
+struct GvnFrame { block: BlockId, next_child: usize, inserted_keys: Vec<GvnKey> }
 
 /// Runs dominator-tree scoped Global Value Numbering on `arena` in place.
 pub fn run_gvn(arena: &mut UpqFunctionArena) -> GvnStats {
     let mut stats = GvnStats::default();
     let n = arena.nodes.len();
-    if n == 0 || arena.block_spans.is_empty() {
-        return stats;
-    }
+    if n == 0 || arena.block_spans.is_empty() { return stats; }
     let cfg = build_cfg_view(arena);
     let dom = DomTree::compute(&cfg);
     let entry = cfg.entry();
-    if !dom.is_reachable(entry) {
-        return stats;
-    }
+    if !dom.is_reachable(entry) { return stats; }
 
     let mut aliases: Vec<u32> = (0..n).map(|i| i as u32).collect();
     let mut table: BTreeMap<GvnKey, NodeId> = BTreeMap::new();
@@ -950,27 +729,16 @@ pub fn run_gvn(arena: &mut UpqFunctionArena) -> GvnStats {
 }
 
 fn arena_const_val(arena: &UpqFunctionArena, raw: u32) -> SccpVal {
-    if raw == NodeId::NONE.raw() {
-        return SccpVal::Overdefined;
-    }
-    let Some(node) = arena.nodes.get(raw as usize) else {
-        return SccpVal::Overdefined;
-    };
-    if let Some(v) = const_int_value(node) {
-        SccpVal::ConstInt(v)
-    } else if let Some(b) = const_bool_value(node) {
-        SccpVal::ConstBool(b)
-    } else {
-        SccpVal::Overdefined
-    }
+    if raw == NodeId::NONE.raw() { return SccpVal::Overdefined; }
+    let Some(node) = arena.nodes.get(raw as usize) else { return SccpVal::Overdefined; };
+    const_int_value(node).map(SccpVal::ConstInt)
+        .or_else(|| const_bool_value(node).map(SccpVal::ConstBool))
+        .unwrap_or(SccpVal::Overdefined)
 }
 
 fn enter_gvn_block(
-    blk: BlockId,
-    arena: &mut UpqFunctionArena,
-    aliases: &mut [u32],
-    table: &mut BTreeMap<GvnKey, NodeId>,
-    stats: &mut GvnStats,
+    blk: BlockId, arena: &mut UpqFunctionArena, aliases: &mut [u32],
+    table: &mut BTreeMap<GvnKey, NodeId>, stats: &mut GvnStats,
 ) -> GvnFrame {
     stats.blocks_visited += 1;
     let mut inserted_keys = Vec::new();
@@ -979,25 +747,8 @@ fn enter_gvn_block(
         for idx in block_range(span, n) {
             let node = arena.nodes[idx];
             let ty = arena.types.get(idx).copied().unwrap_or(TypeId::UNIT);
-            if node.meta_decoded().operand_enc() == OperandEnc::Inline3
-                && (node.flags & NodeFlags::IS_PURE) != 0
-                && (node.flags & GVN_FORBIDDEN_MASK) == 0
-                && let Some(op) = node.opcode()
-                && op.is_pure()
-                && !op.is_terminator()
-            {
-                let ra = resolve_alias(aliases, node.a);
-                let rb = resolve_alias(aliases, node.b);
-                let rc = resolve_alias(aliases, node.c);
-                let ops = ResolvedOps {
-                    ra,
-                    rb,
-                    rc,
-                    va: arena_const_val(arena, ra),
-                    vb: arena_const_val(arena, rb),
-                    vc: arena_const_val(arena, rc),
-                };
-                match simplify_algebraic(op, &node, ty, ops) {
+            if let Some(op) = node.opcode() {
+                match try_simplify_pure(op, &node, ty, aliases, |r| arena_const_val(arena, r)) {
                     Some(AlgSimplify::Alias(target))
                         if target != NodeId::NONE.raw() && (target as usize) < n && target != idx as u32 =>
                     {
@@ -1006,29 +757,18 @@ fn enter_gvn_block(
                         stats.eliminated_expressions += 1;
                         continue;
                     }
-                    Some(AlgSimplify::ConstInt(v)) => {
-                        let cnode = make_const_int(&node, v);
-                        arena.nodes[idx] = cnode;
-                        stats.eliminated_expressions += 1;
-                        if let Some(key) = GvnKey::from_node(&cnode, ty, aliases)
-                            && let std::collections::btree_map::Entry::Vacant(slot) = table.entry(key)
-                        {
-                            slot.insert(NodeId(idx as u32));
-                            inserted_keys.push(key);
+                    Some(AlgSimplify::Const(c)) => {
+                        if let Some(cnode) = make_const_node(&node, c) {
+                            arena.nodes[idx] = cnode;
+                            stats.eliminated_expressions += 1;
+                            if let Some(key) = GvnKey::from_node(&cnode, ty, aliases)
+                                && let Entry::Vacant(slot) = table.entry(key)
+                            {
+                                slot.insert(NodeId(idx as u32));
+                                inserted_keys.push(key);
+                            }
+                            continue;
                         }
-                        continue;
-                    }
-                    Some(AlgSimplify::ConstBool(b)) => {
-                        let cnode = make_const_bool(&node, b);
-                        arena.nodes[idx] = cnode;
-                        stats.eliminated_expressions += 1;
-                        if let Some(key) = GvnKey::from_node(&cnode, ty, aliases)
-                            && let std::collections::btree_map::Entry::Vacant(slot) = table.entry(key)
-                        {
-                            slot.insert(NodeId(idx as u32));
-                            inserted_keys.push(key);
-                        }
-                        continue;
                     }
                     _ => {}
                 }
@@ -1090,41 +830,31 @@ pub fn analyze_intervals_and_licm(arena: &UpqFunctionArena) -> LicmReport {
                 } else {
                     old_iv.join(eval_iv)
                 };
-                if next_iv != old_iv {
-                    intervals[idx] = next_iv;
-                    changed = true;
-                }
+                if next_iv != old_iv { intervals[idx] = next_iv; changed = true; }
             }
         }
         report.iterations += 1;
-        if !changed {
-            report.converged = true;
-            break;
-        }
+        if !changed { report.converged = true; break; }
     }
 
     if !report.converged {
         for &blk in dom.rpo() {
-            if let Some(&span) = arena.block(blk) {
-                for idx in block_range(span, n) {
-                    let ev = eval_interval_node(arena, &arena.nodes[idx], &intervals);
-                    if intervals[idx].join(ev) != intervals[idx] { intervals[idx] = Interval::Top; }
-                }
+            let Some(&span) = arena.block(blk) else { continue };
+            for idx in block_range(span, n) {
+                let ev = eval_interval_node(arena, &arena.nodes[idx], &intervals);
+                if intervals[idx].join(ev) != intervals[idx] { intervals[idx] = Interval::Top; }
             }
         }
     }
 
-    for (idx, &iv) in intervals.iter().enumerate() {
-        if let Interval::Range { lo, hi } = iv {
-            report.intervals.insert(idx as u32, (lo, hi));
-        }
-    }
+    report.intervals = intervals.iter().enumerate().filter_map(|(idx, &iv)| match iv {
+        Interval::Range { lo, hi } => Some((idx as u32, (lo, hi))),
+        Interval::Bottom | Interval::Top => None,
+    }).collect();
 
     let (mut candidates, mut ops) = (Vec::new(), Vec::new());
     for nat_loop in &loop_forest.loops {
-        if !nat_loop.back_edges.iter().any(|&l| dom.dominates(nat_loop.header, l)) {
-            continue;
-        }
+        if !nat_loop.back_edges.iter().any(|&l| dom.dominates(nat_loop.header, l)) { continue; }
         let loop_blocks: BTreeSet<BlockId> = nat_loop.blocks.iter().copied().collect();
         let mut inv_nodes: BTreeSet<NodeId> = BTreeSet::new();
         loop {
@@ -1142,10 +872,7 @@ pub fn analyze_intervals_and_licm(arena: &UpqFunctionArena) -> LicmReport {
                                 || is_constant_op(arena.nodes[oi].opcode())
                                 || inv_nodes.contains(&NodeId(raw)))
                     });
-                    if all_inv {
-                        inv_nodes.insert(nid);
-                        added = true;
-                    }
+                    if all_inv { inv_nodes.insert(nid); added = true; }
                 }
             }
             if !added { break; }
@@ -1162,9 +889,7 @@ pub fn analyze_intervals_and_licm(arena: &UpqFunctionArena) -> LicmReport {
 
 fn eval_interval_node(arena: &UpqFunctionArena, node: &UpqNode, intervals: &[Interval]) -> Interval {
     let Some(op) = node.opcode() else { return Interval::Top };
-    let iv = |raw: u32| {
-        if raw == NodeId::NONE.raw() { Interval::Top } else { intervals.get(raw as usize).copied().unwrap_or(Interval::Top) }
-    };
+    let iv = |raw: u32| if raw == NodeId::NONE.raw() { Interval::Top } else { intervals.get(raw as usize).copied().unwrap_or(Interval::Top) };
     let is_inline = node.meta_decoded().operand_enc() == OperandEnc::Inline3;
 
     match op {
@@ -1195,10 +920,7 @@ fn eval_interval_node(arena: &UpqFunctionArena, node: &UpqNode, intervals: &[Int
 }
 
 fn is_constant_op(op: Option<OpCode>) -> bool {
-    matches!(
-        op,
-        Some(OpCode::ConstInt | OpCode::ConstBool | OpCode::ConstFloat | OpCode::ConstSym | OpCode::ConstUnit | OpCode::ZeroInit)
-    )
+    matches!(op, Some(OpCode::ConstInt | OpCode::ConstBool | OpCode::ConstFloat | OpCode::ConstSym | OpCode::ConstUnit | OpCode::ZeroInit))
 }
 
 fn is_licm_eligible(node: &UpqNode) -> bool {
@@ -1327,12 +1049,18 @@ fn inline_meta(orig: &UpqNode, grade: MultGrade) -> NodeMeta {
     NodeMeta::pack(orig.meta_decoded().zone(), UnwindTier::NoUnwind, grade, OperandEnc::Inline3)
 }
 
-fn make_const_int(orig: &UpqNode, val: i64) -> UpqNode {
-    UpqNode::with_imm64(OpCode::ConstInt, orig.meta_decoded().zone(), UnwindTier::NoUnwind, MultGrade::Unrestricted, pure_const_flags(orig), val as u64, 0)
-}
-
-fn make_const_bool(orig: &UpqNode, val: bool) -> UpqNode {
-    UpqNode::new(OpCode::ConstBool, inline_meta(orig, MultGrade::Unrestricted), pure_const_flags(orig), u32::from(val), 0, 0)
+fn make_const_node(orig: &UpqNode, val: SccpVal) -> Option<UpqNode> {
+    match val {
+        SccpVal::ConstInt(v) => Some(UpqNode::with_imm64(
+            OpCode::ConstInt, orig.meta_decoded().zone(), UnwindTier::NoUnwind,
+            MultGrade::Unrestricted, pure_const_flags(orig), v as u64, 0,
+        )),
+        SccpVal::ConstBool(b) => Some(UpqNode::new(
+            OpCode::ConstBool, inline_meta(orig, MultGrade::Unrestricted),
+            pure_const_flags(orig), u32::from(b), 0, 0,
+        )),
+        SccpVal::Top | SccpVal::Overdefined => None,
+    }
 }
 
 fn make_jump(orig: &UpqNode, target: BlockId) -> UpqNode {
@@ -1344,41 +1072,43 @@ fn make_nop(orig: &UpqNode) -> UpqNode {
 }
 
 const fn flip_cmp_pred(pred: CmpPred) -> CmpPred {
+    use CmpPred as P;
+    const FLIPPED: [CmpPred; 10] = [P::Eq, P::Ne, P::GtS, P::GeS, P::LtS, P::LeS, P::GtU, P::GeU, P::LtU, P::LeU];
+    FLIPPED[pred as usize]
+}
+
+fn eval_icmp(pred: CmpPred, l: i64, r: i64) -> bool {
+    use CmpPred as P;
     match pred {
-        CmpPred::Eq => CmpPred::Eq,
-        CmpPred::Ne => CmpPred::Ne,
-        CmpPred::LtS => CmpPred::GtS,
-        CmpPred::LeS => CmpPred::GeS,
-        CmpPred::GtS => CmpPred::LtS,
-        CmpPred::GeS => CmpPred::LeS,
-        CmpPred::LtU => CmpPred::GtU,
-        CmpPred::LeU => CmpPred::GeU,
-        CmpPred::GtU => CmpPred::LtU,
-        CmpPred::GeU => CmpPred::LeU,
+        P::Eq => l == r, P::Ne => l != r,
+        P::LtS => l < r, P::LeS => l <= r, P::GtS => l > r, P::GeS => l >= r,
+        P::LtU => (l as u64) < (r as u64), P::LeU => (l as u64) <= (r as u64),
+        P::GtU => (l as u64) > (r as u64), P::GeU => (l as u64) >= (r as u64),
     }
 }
 
-fn eval_icmp(pred: CmpPred, lhs: i64, rhs: i64) -> bool {
-    match pred {
-        CmpPred::Eq => lhs == rhs,
-        CmpPred::Ne => lhs != rhs,
-        CmpPred::LtS => lhs < rhs,
-        CmpPred::LeS => lhs <= rhs,
-        CmpPred::GtS => lhs > rhs,
-        CmpPred::GeS => lhs >= rhs,
-        CmpPred::LtU => (lhs as u64) < (rhs as u64),
-        CmpPred::LeU => (lhs as u64) <= (rhs as u64),
-        CmpPred::GtU => (lhs as u64) > (rhs as u64),
-        CmpPred::GeU => (lhs as u64) >= (rhs as u64),
+fn remap_ext_slice(
+    ext_operands: &mut [u32], off: u32, len: u32, is_phi: bool, aliases: &[u32], rewritten: &mut usize,
+) {
+    let start = off as usize;
+    if len > 0
+        && let Some(end) = start.checked_add(len as usize)
+        && let Some(slice) = ext_operands.get_mut(start..end)
+    {
+        if is_phi {
+            for pair in slice.as_chunks_mut::<2>().0 { pair[1] = remap_raw(pair[1], aliases, rewritten); }
+        } else {
+            for slot in slice { *slot = remap_raw(*slot, aliases, rewritten); }
+        }
     }
 }
 
 fn rewrite_all_operands(arena: &mut UpqFunctionArena, aliases: &[u32]) -> usize {
     use OpCode as O;
     let mut rewritten = 0usize;
-    let mut ext_slots: Vec<(u32, u32, bool)> = Vec::new();
+    let (nodes, ext_operands) = (&mut arena.nodes, &mut arena.ext_operands);
 
-    for node in &mut arena.nodes {
+    for node in nodes {
         let Some(op) = node.opcode() else { continue };
         let is_ext = node.meta_decoded().operand_enc() == OperandEnc::ExtSlice;
         let mask: u8 = match op {
@@ -1398,38 +1128,26 @@ fn rewrite_all_operands(arena: &mut UpqFunctionArena, aliases: &[u32]) -> usize 
             | O::ShrU | O::ShrS | O::ICmp | O::FCmp | O::Store | O::IndexAddr | O::SliceNew
             | O::SliceGet | O::EvidencePush | O::VecStore | O::VecBinOp | O::VecShuffle => 0b011,
             O::Select | O::CtSelect | O::MemCopy | O::ReuseConstruct | O::SliceSet => 0b111,
-            O::Call | O::TailCall | O::EffPerform | O::EffHandle => {
-                if is_ext { if node.c > 0 { ext_slots.push((node.b, node.c, false)); } 0 } else { 0b110 }
+            O::Call | O::TailCall | O::EffPerform | O::EffHandle if is_ext => {
+                remap_ext_slice(ext_operands, node.b, node.c, false, aliases, &mut rewritten); 0
             }
-            O::CallIndirect => {
-                if is_ext { if node.c > 0 { ext_slots.push((node.b, node.c, false)); } 0b001 } else { 0b111 }
+            O::Call | O::TailCall | O::EffPerform | O::EffHandle => 0b110,
+            O::CallIndirect if is_ext => {
+                remap_ext_slice(ext_operands, node.b, node.c, false, aliases, &mut rewritten); 0b001
             }
-            O::Phi => {
-                if is_ext { if node.b > 0 { ext_slots.push((node.a, node.b, true)); } 0 } else { 0b111 }
+            O::CallIndirect => 0b111,
+            O::Phi if is_ext => {
+                remap_ext_slice(ext_operands, node.a, node.b, true, aliases, &mut rewritten); 0
             }
-            O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew => {
-                if is_ext { if node.b > 0 { ext_slots.push((node.a, node.b, false)); } 0 } else { 0b111 }
+            O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew | O::EnumNew if is_ext => {
+                remap_ext_slice(ext_operands, node.a, node.b, false, aliases, &mut rewritten); 0
             }
-            O::EnumNew => {
-                if is_ext { if node.b > 0 { ext_slots.push((node.a, node.b, false)); } 0 } else { 0b010 }
-            }
+            O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew => 0b111,
+            O::EnumNew => 0b010,
         };
         if (mask & 0b001) != 0 { node.a = remap_raw(node.a, aliases, &mut rewritten); }
         if (mask & 0b010) != 0 { node.b = remap_raw(node.b, aliases, &mut rewritten); }
         if (mask & 0b100) != 0 { node.c = remap_raw(node.c, aliases, &mut rewritten); }
-    }
-
-    for (off, len, is_phi) in ext_slots {
-        let start = off as usize;
-        if let Some(end) = start.checked_add(len as usize)
-            && let Some(slice) = arena.ext_operands.get_mut(start..end)
-        {
-            if is_phi {
-                for pair in slice.as_chunks_mut::<2>().0 { pair[1] = remap_raw(pair[1], aliases, &mut rewritten); }
-            } else {
-                for slot in slice { *slot = remap_raw(*slot, aliases, &mut rewritten); }
-            }
-        }
     }
     rewritten
 }
@@ -1469,12 +1187,8 @@ mod tests {
             );
             self.0.emit(n, TY_I64, DebugSpan::DUMMY)
         }
-        fn cb(&mut self, v: bool) -> NodeId {
-            self.emit_pure(OpCode::ConstBool, OperandEnc::Inline3, u32::from(v), 0, 0, TY_BOOL)
-        }
-        fn sel(&mut self, c: NodeId, t: NodeId, f: NodeId, ty: TypeId) -> NodeId {
-            self.emit_pure(OpCode::Select, OperandEnc::Inline3, c.raw(), t.raw(), f.raw(), ty)
-        }
+        fn cb(&mut self, v: bool) -> NodeId { self.emit_pure(OpCode::ConstBool, OperandEnc::Inline3, u32::from(v), 0, 0, TY_BOOL) }
+        fn sel(&mut self, c: NodeId, t: NodeId, f: NodeId, ty: TypeId) -> NodeId { self.emit_pure(OpCode::Select, OperandEnc::Inline3, c.raw(), t.raw(), f.raw(), ty) }
         fn param(&mut self, idx: u32) -> NodeId { self.emit_pure(OpCode::Param, OperandEnc::Inline3, idx, 0, 0, TY_I64) }
         fn bin(&mut self, op: OpCode, l: NodeId, r: NodeId) -> NodeId { self.emit_pure(op, OperandEnc::Inline3, l.raw(), r.raw(), 0, TY_I64) }
         fn un(&mut self, op: OpCode, s: NodeId) -> NodeId { self.emit_pure(op, OperandEnc::Inline3, s.raw(), 0, 0, TY_I64) }
@@ -1488,6 +1202,8 @@ mod tests {
             self.emit_pure(OpCode::Phi, OperandEnc::ExtSlice, off, len, 0, TY_I64)
         }
     }
+
+    fn op_of(arena: &UpqFunctionArena, id: NodeId) -> Option<OpCode> { arena.node(id).and_then(|n| n.opcode()) }
 
     #[test]
     fn sccp_eliminates_dead_branch_and_folds_phi_across_executable_edge() {
@@ -1540,10 +1256,9 @@ mod tests {
         let stats = run_sccp(&mut arena);
         assert!(arena.validate());
         assert_eq!(stats.folded_constants, 1);
-        assert_eq!(arena.node(ovf_add).and_then(|n| n.opcode()), Some(OpCode::IAdd));
-        assert_eq!(arena.node(ovf_neg).and_then(|n| n.opcode()), Some(OpCode::INeg));
-        assert_eq!(arena.node(div_zero).and_then(|n| n.opcode()), Some(OpCode::IDivS));
-        assert_eq!(arena.node(bad_shl).and_then(|n| n.opcode()), Some(OpCode::Shl));
+        for (id, expected) in [(ovf_add, OpCode::IAdd), (ovf_neg, OpCode::INeg), (div_zero, OpCode::IDivS), (bad_shl, OpCode::Shl)] {
+            assert_eq!(op_of(&arena, id), Some(expected));
+        }
         assert_eq!(arena.node(safe_add).and_then(const_int_value), Some(2));
     }
 
@@ -1570,9 +1285,9 @@ mod tests {
         let stats = run_gvn(&mut arena);
         assert!(arena.validate());
         assert_eq!((stats.blocks_visited, stats.eliminated_expressions, stats.rewritten_uses), (3, 1, 1));
-        assert_eq!(arena.node(e2).and_then(|n| n.opcode()), Some(OpCode::Nop));
+        assert_eq!(op_of(&arena, e2), Some(OpCode::Nop));
         assert_eq!(arena.node(sum1).map(|n| n.a), Some(e1.raw()));
-        assert_eq!(arena.node(e4).and_then(|n| n.opcode()), Some(OpCode::IMul));
+        assert_eq!(op_of(&arena, e4), Some(OpCode::IMul));
     }
 
     #[test]
@@ -1651,22 +1366,11 @@ mod tests {
         let b0 = b.blk();
         b.switch(b0);
         let (x, y) = (b.param(0), b.param(1));
-        let a1 = b.bin(OpCode::IAdd, x, y);
-        let a2 = b.bin(OpCode::IAdd, y, x);
-        let m1 = b.bin(OpCode::IMul, x, y);
-        let m2 = b.bin(OpCode::IMul, y, x);
-        let and1 = b.bin(OpCode::BitAnd, x, y);
-        let and2 = b.bin(OpCode::BitAnd, y, x);
-        let or1 = b.bin(OpCode::BitOr, x, y);
-        let or2 = b.bin(OpCode::BitOr, y, x);
-        let xor1 = b.bin(OpCode::BitXor, x, y);
-        let xor2 = b.bin(OpCode::BitXor, y, x);
-        let eq1 = b.icmp(CmpPred::Eq, x, y);
-        let eq2 = b.icmp(CmpPred::Eq, y, x);
-        let ne1 = b.icmp(CmpPred::Ne, x, y);
-        let ne2 = b.icmp(CmpPred::Ne, y, x);
-        let lt1 = b.icmp(CmpPred::LtS, x, y);
-        let gt2 = b.icmp(CmpPred::GtS, y, x);
+        let ops = [OpCode::IAdd, OpCode::IMul, OpCode::BitAnd, OpCode::BitOr, OpCode::BitXor];
+        let [a1, m1, and1, or1, xor1] = ops.map(|op| b.bin(op, x, y));
+        let [a2, m2, and2, or2, xor2] = ops.map(|op| b.bin(op, y, x));
+        let [eq1, ne1, lt1] = [CmpPred::Eq, CmpPred::Ne, CmpPred::LtS].map(|p| b.icmp(p, x, y));
+        let [eq2, ne2, gt2] = [CmpPred::Eq, CmpPred::Ne, CmpPred::GtS].map(|p| b.icmp(p, y, x));
         let u1 = b.bin(OpCode::IAdd, a2, m2);
         let u2 = b.bin(OpCode::BitOr, and2, or2);
         let u3 = b.bin(OpCode::IAdd, u1, xor2);
@@ -1690,14 +1394,14 @@ mod tests {
         assert!(arena.validate());
         assert_eq!((stats.eliminated_expressions, stats.rewritten_uses), (8, 8));
         for dup in [a2, m2, and2, or2, xor2, eq2, ne2, gt2] {
-            assert_eq!(arena.node(dup).and_then(|n| n.opcode()), Some(OpCode::Nop));
+            assert_eq!(op_of(&arena, dup), Some(OpCode::Nop));
         }
         assert_eq!(arena.node(u1).map(|n| (n.a, n.b)), Some((a1.raw(), m1.raw())));
         assert_eq!(arena.node(u2).map(|n| (n.a, n.b)), Some((and1.raw(), or1.raw())));
         assert_eq!(arena.node(u3).map(|n| n.b), Some(xor1.raw()));
-        assert_eq!(arena.node(s1).map(|n| n.a), Some(eq1.raw()));
-        assert_eq!(arena.node(s2).map(|n| n.a), Some(ne1.raw()));
-        assert_eq!(arena.node(s3).map(|n| n.a), Some(lt1.raw()));
+        for (sel, expected) in [(s1, eq1), (s2, ne1), (s3, lt1)] {
+            assert_eq!(arena.node(sel).map(|n| n.a), Some(expected.raw()));
+        }
     }
 
     #[test]
@@ -1728,14 +1432,12 @@ mod tests {
         };
 
         let (mut sccp_arena, ids) = build();
-        let sccp_stats = run_sccp(&mut sccp_arena);
+        assert_eq!(run_sccp(&mut sccp_arena).folded_constants, 10);
         assert!(sccp_arena.validate());
-        assert_eq!(sccp_stats.folded_constants, 10);
 
         let (mut gvn_arena, _) = build();
-        let gvn_stats = run_gvn(&mut gvn_arena);
+        assert_eq!(run_gvn(&mut gvn_arena).eliminated_expressions, 10);
         assert!(gvn_arena.validate());
-        assert_eq!(gvn_stats.eliminated_expressions, 10);
 
         let [x, y, add0, sub0, mul1, mul0, sub_self, and0, or0, xor_self, sel_t, sel_f, use_id, use_sel] = ids;
         for arena in [&sccp_arena, &gvn_arena] {
@@ -1743,7 +1445,7 @@ mod tests {
                 assert_eq!(arena.node(zeroed).and_then(const_int_value), Some(0));
             }
             for erased in [add0, sub0, mul1, or0, sel_t, sel_f] {
-                assert_eq!(arena.node(erased).and_then(|n| n.opcode()), Some(OpCode::Nop));
+                assert_eq!(op_of(arena, erased), Some(OpCode::Nop));
             }
             assert_eq!(arena.node(use_id).map(|n| (n.a, n.b)), Some((x.raw(), x.raw())));
             assert_eq!(arena.node(use_sel).map(|n| (n.a, n.b)), Some((x.raw(), y.raw())));
@@ -1776,13 +1478,13 @@ mod tests {
         let stats = run_sccp(&mut arena);
         assert!(arena.validate());
         assert_eq!((stats.branches_simplified, stats.unreachable_blocks, stats.folded_phis), (1, 1, 1));
-        assert_eq!(arena.node(cmp_const).and_then(const_bool_value), Some(true));
-        assert_eq!(arena.node(cmp_refl).and_then(const_bool_value), Some(true));
-        assert_eq!(arena.node(sel_cond).and_then(const_bool_value), Some(true));
+        for n in [cmp_const, cmp_refl, sel_cond] {
+            assert_eq!(arena.node(n).and_then(const_bool_value), Some(true));
+        }
         let br_node = arena.node(br).expect("branch node");
         assert_eq!((br_node.opcode(), br_node.a), (Some(OpCode::Jump), b1.raw()));
-        assert_eq!(arena.node(v1).and_then(|n| n.opcode()), Some(OpCode::Nop));
-        assert_eq!(arena.node(phi).and_then(|n| n.opcode()), Some(OpCode::Nop));
+        assert_eq!(op_of(&arena, v1), Some(OpCode::Nop));
+        assert_eq!(op_of(&arena, phi), Some(OpCode::Nop));
         assert_eq!(arena.node(ret).map(|n| n.a), Some(x.raw()));
     }
 
@@ -1791,27 +1493,22 @@ mod tests {
         let mut b = IrB::new();
         let (b0, b1, b2, b3, b4) = (b.blk(), b.blk(), b.blk(), b.blk(), b.blk());
         b.switch(b0);
-        let cond = b.param(0);
-        let x = b.param(1);
-        let y = b.param(2);
-        let z = b.param(3);
-        let _ = b.br(cond, b1, b2);
+        let (cond, x, y, z) = (b.param(0), b.param(1), b.param(2), b.param(3));
+        b.br(cond, b1, b2);
 
         // b1 has a constant-true branch: jumps to b4, never to b3 (untaken).
         b.switch(b1);
         let ct = b.cb(true);
-        let _ = b.br(ct, b4, b3);
+        b.br(ct, b4, b3);
 
-        // b2 jumps to b3 (live) and b4 also jumps to b3 (live), so b3's Phi keeps 2 live edges.
+        // b2 and b4 both jump to b3 (live), so b3's Phi keeps 2 live edges.
         b.switch(b2);
         b.jmp(b3);
-
         b.switch(b4);
         b.jmp(b3);
-
         b.switch(b3);
         let phi = b.phi(&[(b1, x), (b2, y), (b4, z)]);
-        let _ = b.ret(phi);
+        b.ret(phi);
         b.edges(&[(b0, b1), (b0, b2), (b1, b4), (b1, b3), (b2, b3), (b4, b3)]);
 
         let mut arena = b.finish(14, 1);
@@ -1826,7 +1523,6 @@ mod tests {
         assert!(!preds.contains(&b1.raw()));
         assert_eq!(preds.len(), 2);
 
-        let _ = phi;
         // b3's Phi must no longer contain the dead (b1, x) incoming pair.
         let phi_node = block_range(b3_span, arena.nodes.len())
             .map(|i| arena.nodes[i])

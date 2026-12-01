@@ -11,13 +11,9 @@ theorem never_always_duality_and_monotonicity {S : Type} (P Q : S → Prop)
     (reach₁ reach₂ : S → Prop) :
     (neverLaw P reach₁ ↔ alwaysLaw (fun s => ¬ P s) reach₁) ∧
     ((∀ s, reach₂ s → reach₁ s) → neverLaw P reach₁ → neverLaw P reach₂) ∧
-    (neverLaw P reach₁ → neverLaw Q reach₁ → neverLaw (fun s => P s ∨ Q s) reach₁) := by
-  refine ⟨Iff.rfl, ?_, ?_⟩
-  · intro hsub hnev s hr₂; exact hnev s (hsub s hr₂)
-  · intro hP hQ s hr hor
-    cases hor with
-    | inl hp => exact hP s hr hp
-    | inr hq => exact hQ s hr hq
+    (neverLaw P reach₁ → neverLaw Q reach₁ → neverLaw (fun s => P s ∨ Q s) reach₁) :=
+  ⟨Iff.rfl, fun hsub hnev s hr₂ => hnev s (hsub s hr₂),
+   fun hP hQ s hr hor => hor.elim (hP s hr) (hQ s hr)⟩
 
 inductive LookaheadTok where
   | lparen | lbrace | lbracket | kwElse | kwCheck | kwWhen
@@ -28,46 +24,31 @@ inductive ProductionKind where
   deriving DecidableEq, Repr
 
 def dispatchLL1 : LookaheadTok → ProductionKind
-  | .lparen   => .ctorCall
-  | .lbrace   => .blockExpr
-  | .lbracket => .listLit
-  | .kwElse   => .elseClause
-  | .kwCheck  => .checkGuard
-  | .kwWhen   => .whenBranch
+  | .lparen => .ctorCall | .lbrace => .blockExpr | .lbracket => .listLit
+  | .kwElse => .elseClause | .kwCheck => .checkGuard | .kwWhen => .whenBranch
 
 theorem dispatchLL1_injective (t₁ t₂ : LookaheadTok)
     (h : dispatchLL1 t₁ = dispatchLL1 t₂) : t₁ = t₂ := by
   cases t₁ <;> cases t₂ <;> first | rfl | cases h
 
 theorem dispatchLL1_surjective (p : ProductionKind) :
-    ∃ t : LookaheadTok, dispatchLL1 t = p := by
-  cases p with
-  | ctorCall   => exact ⟨.lparen, rfl⟩
-  | blockExpr  => exact ⟨.lbrace, rfl⟩
-  | listLit    => exact ⟨.lbracket, rfl⟩
-  | elseClause => exact ⟨.kwElse, rfl⟩
-  | checkGuard => exact ⟨.kwCheck, rfl⟩
-  | whenBranch => exact ⟨.kwWhen, rfl⟩
+    ∃ t : LookaheadTok, dispatchLL1 t = p :=
+  match p with
+  | .ctorCall => ⟨.lparen, rfl⟩ | .blockExpr => ⟨.lbrace, rfl⟩ | .listLit => ⟨.lbracket, rfl⟩
+  | .elseClause => ⟨.kwElse, rfl⟩ | .checkGuard => ⟨.kwCheck, rfl⟩ | .whenBranch => ⟨.kwWhen, rfl⟩
 
 inductive StmtOp where
   | bindEq | mutateAssign | mutateAdd | mutateSub
   deriving DecidableEq, Repr
 
-def isPureBinding : StmtOp → Bool
-  | .bindEq => true
-  | _       => false
-
-def isStateMutation : StmtOp → Bool
-  | .bindEq => false
-  | _       => true
+def isPureBinding : StmtOp → Bool | .bindEq => true | _ => false
+def isStateMutation : StmtOp → Bool | .bindEq => false | _ => true
 
 def countMutations : List StmtOp → Nat
-  | []         => 0
-  | op :: rest => (if isStateMutation op then 1 else 0) + countMutations rest
+  | [] => 0 | op :: rest => (if isStateMutation op then 1 else 0) + countMutations rest
 
 def allPureBindings : List StmtOp → Bool
-  | []         => true
-  | op :: rest => isPureBinding op && allPureBindings rest
+  | [] => true | op :: rest => isPureBinding op && allPureBindings rest
 
 theorem binding_and_mutation_exact_partition (op : StmtOp) :
     (isPureBinding op = true ↔ op = .bindEq) ∧
@@ -79,11 +60,7 @@ theorem allPureBindings_iff_zero_mutations (ops : List StmtOp) :
     allPureBindings ops = true ↔ countMutations ops = 0 := by
   induction ops with
   | nil => simp [allPureBindings, countMutations]
-  | cons op rest ih =>
-    cases op with
-    | bindEq => simp [allPureBindings, countMutations, isPureBinding, isStateMutation, ih]
-    | mutateAssign | mutateAdd | mutateSub =>
-      simp [allPureBindings, countMutations, isPureBinding, isStateMutation]
+  | cons op rest ih => cases op <;> simp [allPureBindings, countMutations, isPureBinding, isStateMutation, ih]
 
 structure ArgExpr where
   placeholderCount : Nat
@@ -92,8 +69,7 @@ structure ArgExpr where
 def validPlaceholderArg (a : ArgExpr) : Prop := a.placeholderCount ≤ 1
 
 def totalPlaceholders : List ArgExpr → Nat
-  | []        => 0
-  | a :: rest => a.placeholderCount + totalPlaceholders rest
+  | [] => 0 | a :: rest => a.placeholderCount + totalPlaceholders rest
 
 theorem totalPlaceholders_le_length (args : List ArgExpr)
     (h : ∀ a ∈ args, validPlaceholderArg a) :
@@ -102,40 +78,33 @@ theorem totalPlaceholders_le_length (args : List ArgExpr)
   | nil => simp [totalPlaceholders]
   | cons a rest ih =>
     have ha : a.placeholderCount ≤ 1 := h a (by simp)
-    have hrest : totalPlaceholders rest ≤ rest.length :=
-      ih (fun x hx => h x (by simp [hx]))
-    simp only [totalPlaceholders, List.length_cons]
-    omega
+    have hrest := ih (fun x hx => h x (by simp [hx]))
+    simp only [totalPlaceholders, List.length_cons]; omega
 
 def sumList : List Nat → Nat
-  | []      => 0
-  | x :: xs => x + sumList xs
+  | [] => 0 | x :: xs => x + sumList xs
 
 theorem elem_le_sumList : ∀ (xs : List Nat) (x : Nat), x ∈ xs → x ≤ sumList xs
   | [], _, h => by cases h
   | y :: ys, x, h => by
-      simp only [List.mem_cons] at h
-      simp only [sumList]
-      cases h with
-      | inl hxy => subst hxy; omega
-      | inr hmem => have ih := elem_le_sumList ys x hmem; omega
+    simp only [List.mem_cons] at h; simp only [sumList]
+    rcases h with rfl | hmem
+    · omega
+    · have := elem_le_sumList ys x hmem; omega
 
 theorem nary_conservation_field_upper_bound (fields : List Nat) (cap : Nat)
-    (h_conserve : sumList fields ≤ cap) : ∀ f ∈ fields, f ≤ cap := by
-  intro f hf
-  have hle := elem_le_sumList fields f hf
-  omega
+    (h_conserve : sumList fields ≤ cap) : ∀ f ∈ fields, f ≤ cap := fun f hf =>
+  Nat.le_trans (elem_le_sumList fields f hf) h_conserve
 
 theorem sumList_append (xs ys : List Nat) :
     sumList (xs ++ ys) = sumList xs + sumList ys := by
   induction xs with
   | nil => simp [sumList]
-  | cons x rest ih => simp only [List.cons_append, sumList, ih]; omega
+  | cons _ _ ih => simp only [List.cons_append, sumList, ih]; omega
 
 theorem nary_conservation_sublist_cap (xs ys : List Nat) (cap : Nat)
     (h : sumList (xs ++ ys) ≤ cap) :
     sumList xs ≤ cap ∧ sumList ys ≤ cap := by
-  rw [sumList_append] at h
-  exact ⟨by omega, by omega⟩
+  rw [sumList_append] at h; exact ⟨by omega, by omega⟩
 
 end Gift51_FinalFrontendSyntaxProof

@@ -1,5 +1,4 @@
--- File: Gift/V1/EpochMigrationL1.lean
--- Proof Tier: Level 1 (Abstract Meta-Theory; zero sorry, zero custom axiom)
+-- Gift/V1/EpochMigrationL1.lean — Level 1 Abstract Meta-Theory (0 sorry, 0 custom axiom).
 set_option autoImplicit false
 
 namespace Gift.EpochMigrationL1
@@ -18,8 +17,7 @@ def WellBehavedLens.comp {A B C : Type}
   getPut := fun a => by rw [L2.getPut (L1.get a)]; exact L1.getPut a
   putGet := fun c a => by rw [L1.putGet (L2.put c (L1.get a)) a]; exact L2.putGet c (L1.get a)
   putPut := fun c1 c2 a => by
-    rw [L1.putGet (L2.put c1 (L1.get a)) a]
-    rw [L2.putPut c1 c2 (L1.get a)]
+    rw [L1.putGet (L2.put c1 (L1.get a)) a, L2.putPut c1 c2 (L1.get a)]
     exact L1.putPut (L2.put c1 (L1.get a)) (L2.put c2 (L1.get a)) a
 
 structure EpochLens (S1 S2 : Type) where
@@ -39,11 +37,9 @@ theorem rollback_lossless_under_guard {S1 S2 : Type} (L : EpochLens S1 S2)
     (s2 : S2) (s1 : S1)
     (hMust2 : L.must2 s2) (hGuard : L.rollingGuard s2)
     (hDown : L.downcast s2 = some s1) :
-    L.must1 s1 ∧ L.upcast s1 = s2 ∧ L.downcast (L.upcast s1) = some s1 := by
-  have hM1 : L.must1 s1 := L.preserveDown s2 s1 hMust2 hGuard hDown
-  have hPG : L.upcast s1 = s2 := L.putGetGuarded s2 s1 hMust2 hGuard hDown
-  have hGP : L.downcast (L.upcast s1) = some s1 := L.getPut s1 hM1
-  exact ⟨hM1, hPG, hGP⟩
+    L.must1 s1 ∧ L.upcast s1 = s2 ∧ L.downcast (L.upcast s1) = some s1 :=
+  let hM1 := L.preserveDown s2 s1 hMust2 hGuard hDown
+  ⟨hM1, L.putGetGuarded s2 s1 hMust2 hGuard hDown, L.getPut s1 hM1⟩
 
 structure EpochSTS (S Obs : Type) where
   must : S → Prop
@@ -78,25 +74,15 @@ theorem axiom_a2_single_step_bisim {S1 S2 Obs : Type}
     (∀ s1 s2 s2' o, bisimRel L s1 s2 → M2.step s2 o s2' →
       ∃ s1', M1.step s1 o s1' ∧ bisimRel L s1' s2') := by
   constructor
-  · intro s1 s2 s1' o ⟨hM1, _, _, hEq⟩ hStep1
-    subst hEq
-    have hM1' : L.must1 s1' := by
-      have h1 : M1.must s1 := by rw [W.mustEq1]; exact hM1
-      have h2 : M1.must s1' := M1.stepPreservesMust s1 s1' o h1 hStep1
-      rw [W.mustEq1] at h2; exact h2
+  · intro s1 s2 s1' o ⟨hM1, _, _, hEq⟩ hStep1; subst hEq
+    have hM1' : L.must1 s1' := by rw [← W.mustEq1] at hM1 ⊢; exact M1.stepPreservesMust s1 s1' o hM1 hStep1
     have hUp' := L.preserveUp s1' hM1'
     exact ⟨L.upcast s1', W.simForward s1 s1' o hM1 hStep1, ⟨hM1', hUp'.1, hUp'.2, rfl⟩⟩
   · intro s1 s2 s2' o ⟨hM1, hM2, hG2, hEq⟩ hStep2
-    have hDown : L.downcast s2 = some s1 := by rw [← hEq]; exact L.getPut s1 hM1
-    obtain ⟨s1', hDown', hStep1⟩ := W.simBackward s2 s2' s1 o hM2 hG2 hDown hStep2
-    have hM2' : L.must2 s2' := by
-      have h1 : M2.must s2 := by rw [W.mustEq2]; exact hM2
-      have h2 : M2.must s2' := M2.stepPreservesMust s2 s2' o h1 hStep2
-      rw [W.mustEq2] at h2; exact h2
-    have hG2' : L.rollingGuard s2' := W.stepPreservesGuard s2 s2' o hM2 hG2 hStep2
-    have hM1' : L.must1 s1' := L.preserveDown s2' s1' hM2' hG2' hDown'
-    have hUpEq : L.upcast s1' = s2' := L.putGetGuarded s2' s1' hM2' hG2' hDown'
-    exact ⟨s1', hStep1, ⟨hM1', hM2', hG2', hUpEq⟩⟩
+    obtain ⟨s1', hDown', hStep1⟩ := W.simBackward s2 s2' s1 o hM2 hG2 (by rw [← hEq]; exact L.getPut s1 hM1) hStep2
+    have hM2' : L.must2 s2' := by rw [← W.mustEq2] at hM2 ⊢; exact M2.stepPreservesMust s2 s2' o hM2 hStep2
+    have hG2' := W.stepPreservesGuard s2 s2' o hM2 hG2 hStep2
+    exact ⟨s1', hStep1, ⟨L.preserveDown s2' s1' hM2' hG2' hDown', hM2', hG2', L.putGetGuarded s2' s1' hM2' hG2' hDown'⟩⟩
 
 theorem axiom_a2_trace_forward {S1 S2 Obs : Type}
     {M1 : EpochSTS S1 Obs} {M2 : EpochSTS S2 Obs} {L : EpochLens S1 S2}
@@ -104,13 +90,13 @@ theorem axiom_a2_trace_forward {S1 S2 Obs : Type}
     ∀ {s1 s1' : S1} {s2 : S2} {tr : List Obs},
       bisimRel L s1 s2 → MultiStep M1 s1 tr s1' →
       ∃ s2', MultiStep M2 s2 tr s2' ∧ bisimRel L s1' s2' := by
-  intro s1 s1' s2 tr hRel hMulti
+  intro _ _ s2 _ hRel hMulti
   induction hMulti generalizing s2 with
-  | refl s => exact ⟨s2, MultiStep.refl s2, hRel⟩
-  | cons hStep hRest ih =>
-    obtain ⟨s2_mid, hStep2, hRelMid⟩ := (axiom_a2_single_step_bisim W).1 _ _ _ _ hRel hStep
+  | refl _ => exact ⟨s2, .refl s2, hRel⟩
+  | cons hStep _ ih =>
+    obtain ⟨_, hStep2, hRelMid⟩ := (axiom_a2_single_step_bisim W).1 _ _ _ _ hRel hStep
     obtain ⟨s2_end, hRest2, hRelEnd⟩ := ih hRelMid
-    exact ⟨s2_end, MultiStep.cons hStep2 hRest2, hRelEnd⟩
+    exact ⟨s2_end, .cons hStep2 hRest2, hRelEnd⟩
 
 theorem axiom_a2_trace_backward {S1 S2 Obs : Type}
     {M1 : EpochSTS S1 Obs} {M2 : EpochSTS S2 Obs} {L : EpochLens S1 S2}
@@ -118,12 +104,12 @@ theorem axiom_a2_trace_backward {S1 S2 Obs : Type}
     ∀ {s2 s2' : S2} {s1 : S1} {tr : List Obs},
       bisimRel L s1 s2 → MultiStep M2 s2 tr s2' →
       ∃ s1', MultiStep M1 s1 tr s1' ∧ bisimRel L s1' s2' := by
-  intro s2 s2' s1 tr hRel hMulti
+  intro _ _ s1 _ hRel hMulti
   induction hMulti generalizing s1 with
-  | refl s => exact ⟨s1, MultiStep.refl s1, hRel⟩
-  | cons hStep hRest ih =>
-    obtain ⟨s1_mid, hStep1, hRelMid⟩ := (axiom_a2_single_step_bisim W).2 _ _ _ _ hRel hStep
+  | refl _ => exact ⟨s1, .refl s1, hRel⟩
+  | cons hStep _ ih =>
+    obtain ⟨_, hStep1, hRelMid⟩ := (axiom_a2_single_step_bisim W).2 _ _ _ _ hRel hStep
     obtain ⟨s1_end, hRest1, hRelEnd⟩ := ih hRelMid
-    exact ⟨s1_end, MultiStep.cons hStep1 hRest1, hRelEnd⟩
+    exact ⟨s1_end, .cons hStep1 hRest1, hRelEnd⟩
 
 end Gift.EpochMigrationL1
