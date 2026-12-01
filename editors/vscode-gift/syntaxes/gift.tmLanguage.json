@@ -16,13 +16,22 @@
       "include": "#strings"
     },
     {
+      "include": "#wire-tags"
+    },
+    {
       "include": "#numbers"
+    },
+    {
+      "include": "#imports"
     },
     {
       "include": "#declarations"
     },
     {
-      "include": "#invariants"
+      "include": "#contracts"
+    },
+    {
+      "include": "#effects"
     },
     {
       "include": "#keywords"
@@ -37,6 +46,9 @@
       "include": "#dot-variant"
     },
     {
+      "include": "#builtin-types"
+    },
+    {
       "include": "#operators"
     },
     {
@@ -49,6 +61,10 @@
   "repository": {
     "comments": {
       "patterns": [
+        {
+          "name": "comment.line.documentation.inner.gift",
+          "match": "//!.*$"
+        },
         {
           "name": "comment.line.documentation.gift",
           "match": "///.*$"
@@ -173,12 +189,12 @@
       "patterns": [
         {
           "name": "constant.character.escape.gift",
-          "match": "\\\\([nrt\"\\\\{]|u\\{[0-9a-fA-F]{1,6}\\})"
+          "match": "\\\\([nrt\"\\\\0{}]|x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F]{1,6}\\})"
         }
       ]
     },
     "string-interpolation": {
-      "name": "meta.interpolation.gift",
+      "name": "meta.embedded.expression.gift",
       "begin": "\\{",
       "beginCaptures": {
         "0": {
@@ -212,27 +228,35 @@
         }
       ]
     },
+    "wire-tags": {
+      "patterns": [
+        {
+          "name": "entity.other.attribute-name.wire-tag.gift",
+          "match": "#[0-9]+\\b"
+        }
+      ]
+    },
     "numbers": {
       "patterns": [
         {
           "name": "constant.numeric.hex.gift",
-          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*\\b"
+          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*(?:_[iu](?:8|16|32|64|128))?\\b"
         },
         {
           "name": "constant.numeric.binary.gift",
-          "match": "\\b0[bB][01][01_]*\\b"
+          "match": "\\b0[bB][01][01_]*(?:_[iu](?:8|16|32|64|128))?\\b"
         },
         {
           "name": "constant.numeric.octal.gift",
-          "match": "\\b0[oO][0-7][0-7_]*\\b"
-        },
-        {
-          "name": "constant.numeric.duration.gift",
-          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?(?:ns|us|ms|min|s|h)\\b"
+          "match": "\\b0[oO][0-7][0-7_]*(?:_[iu](?:8|16|32|64|128))?\\b"
         },
         {
           "name": "constant.numeric.scientific.gift",
           "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?[eE][+-]?[0-9][0-9_]*\\b"
+        },
+        {
+          "name": "constant.numeric.duration.gift",
+          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?(?:ns|us|ms|min|s|h|d)\\b"
         },
         {
           "name": "constant.numeric.unit.gift",
@@ -245,6 +269,34 @@
         {
           "name": "constant.numeric.integer.gift",
           "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "imports": {
+      "patterns": [
+        {
+          "name": "meta.import.gift",
+          "match": "\\b(bind|use)\\s+(std)(?=\\.)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.gift"
+            },
+            "2": {
+              "name": "entity.name.namespace.stdlib.gift"
+            }
+          }
+        },
+        {
+          "name": "meta.import.gift",
+          "match": "\\b(use)\\s+([a-z][a-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.gift"
+            },
+            "2": {
+              "name": "entity.name.namespace.gift"
+            }
+          }
         }
       ]
     },
@@ -273,10 +325,16 @@
               "include": "#declaration-params"
             },
             {
+              "include": "#effects"
+            },
+            {
               "include": "#keywords"
             },
             {
               "include": "#numbers"
+            },
+            {
+              "include": "#builtin-types"
             },
             {
               "include": "#operators"
@@ -291,7 +349,7 @@
         },
         {
           "name": "meta.type.declaration.gift",
-          "begin": "\\b(type|port|unit)\\s+(_?[A-Z][A-Za-z0-9_]*)",
+          "begin": "\\b(type|struct|port|unit|effect)\\s+(_?[A-Z][A-Za-z0-9_]*)",
           "beginCaptures": {
             "1": {
               "name": "keyword.declaration.type.gift"
@@ -310,6 +368,12 @@
             },
             {
               "include": "#declaration-params"
+            },
+            {
+              "include": "#effects"
+            },
+            {
+              "include": "#builtin-types"
             },
             {
               "include": "#operators"
@@ -372,6 +436,9 @@
           "include": "#dot-variant"
         },
         {
+          "include": "#builtin-types"
+        },
+        {
           "include": "#operators"
         },
         {
@@ -382,32 +449,74 @@
         }
       ]
     },
-    "invariants": {
+    "contracts": {
       "patterns": [
         {
-          "name": "meta.invariant.always.gift",
+          "name": "meta.contract.named.gift",
+          "match": "\\b(always|keep|never|require|ensure|invariant)\\s+([a-z][a-z0-9_]*)\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.contract.gift"
+            },
+            "2": {
+              "name": "entity.name.label.contract.gift"
+            },
+            "3": {
+              "name": "punctuation.separator.colon.gift"
+            }
+          }
+        },
+        {
+          "name": "meta.contract.always.gift",
           "match": "\\b(always)\\b",
           "captures": {
             "1": {
-              "name": "keyword.control.invariant.always.gift"
+              "name": "keyword.control.contract.always.gift"
             }
           }
         },
         {
-          "name": "meta.invariant.keep.gift",
+          "name": "meta.contract.keep.gift",
           "match": "\\b(keep)\\b",
           "captures": {
             "1": {
-              "name": "keyword.control.invariant.keep.gift"
+              "name": "keyword.control.contract.keep.gift"
             }
           }
         },
         {
-          "name": "meta.invariant.never.gift",
+          "name": "meta.contract.never.gift",
           "match": "\\b(never)\\b",
           "captures": {
             "1": {
-              "name": "keyword.control.invariant.never.gift"
+              "name": "keyword.control.contract.never.gift"
+            }
+          }
+        },
+        {
+          "name": "meta.contract.require.gift",
+          "match": "\\b(require)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.contract.require.gift"
+            }
+          }
+        },
+        {
+          "name": "meta.contract.ensure.gift",
+          "match": "\\b(ensure)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.contract.ensure.gift"
+            }
+          }
+        },
+        {
+          "name": "meta.contract.invariant.gift",
+          "match": "\\b(invariant)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.contract.invariant.gift"
             }
           }
         },
@@ -421,11 +530,54 @@
         }
       ]
     },
+    "effects": {
+      "patterns": [
+        {
+          "name": "meta.effect.row.gift",
+          "begin": "(->)\\s*(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.separator.arrow.gift"
+            },
+            "2": {
+              "name": "punctuation.section.effect.begin.gift"
+            }
+          },
+          "end": "\\}",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.effect.end.gift"
+            }
+          },
+          "patterns": [
+            {
+              "name": "entity.name.type.effect.gift",
+              "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+            },
+            {
+              "include": "#punctuation"
+            }
+          ]
+        },
+        {
+          "name": "meta.effect.clause.gift",
+          "match": "\\b(by)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.effect.gift"
+            },
+            "2": {
+              "name": "entity.name.type.effect.gift"
+            }
+          }
+        }
+      ]
+    },
     "keywords": {
       "patterns": [
         {
           "name": "keyword.declaration.gift",
-          "match": "\\b(type|fn|port|unit|bind)\\b"
+          "match": "\\b(type|struct|fn|port|unit|bind|use|effect)\\b"
         },
         {
           "name": "keyword.control.verification.gift",
@@ -433,7 +585,7 @@
         },
         {
           "name": "keyword.control.gift",
-          "match": "\\b(when|else|check|match|for|break|continue)\\b"
+          "match": "\\b(when|else|check|match|for|break|continue|return)\\b"
         },
         {
           "name": "keyword.control.contextual.gift",
@@ -445,9 +597,29 @@
         }
       ]
     },
+    "builtin-types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.gift",
+          "match": "\\b(I8|I16|I32|I64|I128|U8|U16|U32|U64|U128|Int|UInt|F32|F64|Float|Bool|Char|Unit|Never|Text|Str|String|Bytes|Decimal)\\b"
+        },
+        {
+          "name": "support.type.builtin.gift",
+          "match": "\\b(Secret|Outcome|Outcome4|Option|Result|BufLease|OneShotLease|Duration|Instant|Timestamp|Vec|Map|Set|BoundedVec|BoundedMap|BoundedSet|BoundedStr|BoundedBytes|Untrusted|Span|Uuid|Hash|Digest)\\b"
+        },
+        {
+          "name": "support.type.effect.gift",
+          "match": "\\b(IO|StdIo|Net|Fs|Clock|Time|Rng|Env|Async|Db|Http|Crypto|Log|Audit|Alloc|Panic|Pure|PureFrozen|Ct|Storage|Console|Process|Signal|Metrics|Trace)\\b"
+        },
+        {
+          "name": "constant.language.variant.gift",
+          "match": "\\b(Ok|Err|Fail|Cancel|Halt|Some|None)\\b"
+        }
+      ]
+    },
     "generics": {
       "name": "meta.generic.arguments.gift",
-      "begin": "(?<=[A-Za-z0-9_\\.])(<)(?=[A-Z_\\(\\[])",
+      "begin": "(?<=[A-Za-z0-9_\\.])(<)(?=[A-Z0-9_\\(\\[])",
       "beginCaptures": {
         "1": {
           "name": "punctuation.definition.typeparameters.begin.gift"
@@ -462,6 +634,9 @@
       "patterns": [
         {
           "include": "#generics"
+        },
+        {
+          "include": "#builtin-types"
         },
         {
           "name": "entity.name.type.parameter.gift",
@@ -493,7 +668,7 @@
           }
         },
         {
-          "match": "\\b(?!(?:type|fn|port|unit|bind|always|keep|never|when|else|check|match|for|decide|true|false|in|by|within|round|break|continue|pub)\\b)(_?[a-z][a-z0-9_]*)(?=\\s*(?:\\.<[^>]+>)?\\s*\\()",
+          "match": "\\b(?!(?:type|struct|fn|port|unit|bind|use|effect|always|keep|never|require|ensure|invariant|when|else|check|match|for|decide|true|false|in|by|within|round|break|continue|return|pub)\\b)(_?[a-z][a-z0-9_]*)(?=\\s*(?:\\.<[^>]+>)?\\s*\\()",
           "captures": {
             "1": {
               "name": "entity.name.function.call.gift"
@@ -521,7 +696,7 @@
         },
         {
           "name": "keyword.operator.assignment.state.gift",
-          "match": "<-|\\+=|-="
+          "match": "<-|\\+=|-=|\\*=|/=|%="
         },
         {
           "name": "punctuation.separator.arrow.gift",
@@ -530,6 +705,10 @@
         {
           "name": "keyword.operator.range.gift",
           "match": "\\.\\.=|\\.\\."
+        },
+        {
+          "name": "keyword.operator.bitwise.shift.gift",
+          "match": "<<|>>"
         },
         {
           "name": "keyword.operator.comparison.gift",
@@ -548,8 +727,8 @@
           "match": "\\?"
         },
         {
-          "name": "keyword.operator.pipe.gift",
-          "match": "\\|"
+          "name": "keyword.operator.bitwise.gift",
+          "match": "&|\\^|~|\\|"
         },
         {
           "name": "keyword.operator.assignment.gift",

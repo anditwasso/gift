@@ -31,12 +31,16 @@ pub const ELF64_RV64_TEXT_FILE_OFFSET: u64 = 0x1000;
 pub const ELF64_RV64_PAGE_ALIGN: u64 = 0x1000;
 /// ELF `e_machine` constant for RISC-V (`EM_RISCV = 243`).
 pub const EM_RISCV: u16 = 243;
+/// ELF `e_flags` constant for RISC-V soft-float ABI (`EF_RISCV_FLOAT_ABI_SOFT`, integer-only).
+pub const EF_RISCV_FLOAT_ABI_SOFT: u32 = 0x0000_0000;
 /// ELF `e_flags` constant for RISC-V double-precision float ABI (`EF_RISCV_FLOAT_ABI_DOUBLE`).
 pub const EF_RISCV_FLOAT_ABI_DOUBLE: u32 = 0x0000_0004;
 /// Linux RISC-V 64-bit `SYS_write` syscall number (`a7 = 64`).
 pub const LINUX_RV64_SYS_WRITE: i16 = 64;
 /// Linux RISC-V 64-bit `SYS_exit` syscall number (`a7 = 93`).
 pub const LINUX_RV64_SYS_EXIT: i16 = 93;
+/// Linux RISC-V 64-bit `SYS_exit_group` syscall number (`a7 = 94`).
+pub const LINUX_RV64_SYS_EXIT_GROUP: i16 = 94;
 
 const PT_LOAD: u32 = 1;
 const PT_GNU_STACK: u32 = 0x6474_E551;
@@ -200,6 +204,8 @@ pub struct CompiledRv64 {
     pub code: Vec<u8>,
     /// Byte offset of `_start` within `code` (normally `0`).
     pub entry_offset: usize,
+    /// Instruction byte offsets of `AUIPC + ADDI` pairs targeting the 64 KiB BSS aggregate arena.
+    pub bss_fixups: Vec<usize>,
 }
 
 /// Verified structural metadata extracted from a Linux RISC-V 64-bit ELF64 image.
@@ -227,6 +233,7 @@ pub struct Rv64Asm {
     code: Vec<u8>,
     labels: Vec<Option<usize>>,
     fixups: Vec<Rv64Fixup>,
+    bss_fixups: Vec<usize>,
 }
 
 macro_rules! rv64_emitters {
@@ -493,6 +500,14 @@ impl Rv64Asm {
         self.addi(R::SP, R::SP, base_frame);
     }
 
+    /// Emits a placeholder `AUIPC rd, 0; ADDI rd, rd, 0` pair for BSS aggregate-arena relocation.
+    /// Encodes the `ADDI` placeholder directly so `addi`'s self-move elision cannot drop the 4-byte slot.
+    pub fn load_bss_addr(&mut self, rd: Rv64Reg) {
+        self.bss_fixups.push(self.code.len());
+        self.auipc(rd, 0);
+        self.emit_u32(Self::encode_i(OPCODE_OP_IMM, rd, 0b000, rd, 0));
+    }
+
     fn emit_frame_epilogue(&mut self, base_frame: i16, reset_sp_from_s0: bool) {
         self.emit_frame_restore(base_frame, reset_sp_from_s0);
         self.ret();
@@ -549,6 +564,9 @@ impl Rv64Asm {
             for fixup in &mut self.fixups {
                 fixup.inst_offset = shift(fixup.inst_offset);
             }
+            for b in &mut self.bss_fixups {
+                *b = shift(*b);
+            }
         }
 
         for fixup in &self.fixups {
@@ -578,7 +596,7 @@ impl Rv64Asm {
             };
             self.code[idx..idx + 4].copy_from_slice(&patched.to_le_bytes());
         }
-        Ok(CompiledRv64 { code: self.code, entry_offset })
+        Ok(CompiledRv64 { code: self.code, entry_offset, bss_fixups: self.bss_fixups })
     }
 }
 
@@ -604,10 +622,26 @@ pub fn compile_module_riscv64(module: &UpqModule) -> Result<CompiledRv64, Rv64Er
     asm.finish(entry_offset)
 }
 
-fn push_phdr(out: &mut Vec<u8>, ty: u32, flags: u32, off: u64, vaddr: u64, sz: u64, align: u64) {
+const ELF64_RV64_BSS_ARENA_SIZE: u64 = 0x1_0000;
+
+const fn align_up_u64(val: u64, align: u64) -> u64 {
+    (val + align - 1) & !(align - 1)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_phdr(
+    out: &mut Vec<u8>,
+    ty: u32,
+    flags: u32,
+    off: u64,
+    vaddr: u64,
+    filesz: u64,
+    memsz: u64,
+    align: u64,
+) {
     out.extend_from_slice(&ty.to_le_bytes());
     out.extend_from_slice(&flags.to_le_bytes());
-    for v in [off, vaddr, vaddr, sz, sz, align] {
+    for v in [off, vaddr, vaddr, filesz, memsz, align] {
         out.extend_from_slice(&v.to_le_bytes());
     }
 }
@@ -615,9 +649,29 @@ fn push_phdr(out: &mut Vec<u8>, ty: u32, flags: u32, off: u64, vaddr: u64, sz: u
 /// Emits a complete Linux RISC-V 64-bit ELF64 executable (`EM_RISCV = 243`) from `image`.
 #[must_use]
 pub fn emit_elf64_riscv64_from_image(image: &CompiledRv64) -> Vec<u8> {
-    let code_len = image.code.len() as u64;
+    let mut code = image.code.clone();
+    let code_len = code.len() as u64;
+    let has_bss = !image.bss_fixups.is_empty();
+    let phnum: u16 = if has_bss { 3 } else { 2 };
+    let bss_vaddr = align_up_u64(ELF64_RV64_TEXT_VADDR + code_len.max(1), ELF64_RV64_PAGE_ALIGN);
+    if has_bss {
+        for &inst_offset in &image.bss_fixups {
+            if inst_offset + 8 <= code.len() {
+                let auipc_orig = read_u32_le(&code, inst_offset);
+                let rd = Rv64Reg::from_index(((auipc_orig >> 7) & 0x1F) as u8);
+                let pc_vaddr = ELF64_RV64_TEXT_VADDR + (inst_offset as u64);
+                let delta = (bss_vaddr as i64) - (pc_vaddr as i64);
+                let lo12 = ((delta << 52) >> 52) as i16;
+                let hi20 = (((delta - i64::from(lo12)) >> 12) as u32) & 0xF_FFFF;
+                let auipc_word = Rv64Asm::encode_u(OPCODE_AUIPC, rd, hi20);
+                let addi_word = Rv64Asm::encode_i(OPCODE_OP_IMM, rd, 0b000, rd, lo12);
+                code[inst_offset..inst_offset + 4].copy_from_slice(&auipc_word.to_le_bytes());
+                code[inst_offset + 4..inst_offset + 8].copy_from_slice(&addi_word.to_le_bytes());
+            }
+        }
+    }
     let entry_vaddr = ELF64_RV64_TEXT_VADDR + (image.entry_offset as u64);
-    let mut out = Vec::with_capacity((ELF64_RV64_TEXT_FILE_OFFSET as usize) + image.code.len());
+    let mut out = Vec::with_capacity((ELF64_RV64_TEXT_FILE_OFFSET as usize) + code.len());
 
     out.extend_from_slice(&[0x7F, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     for v in [ET_EXEC, EM_RISCV] { out.extend_from_slice(&v.to_le_bytes()); }
@@ -625,19 +679,25 @@ pub fn emit_elf64_riscv64_from_image(image: &CompiledRv64) -> Vec<u8> {
     for v in [entry_vaddr, u64::from(ELF64_RV64_EHDR_SIZE), 0] {
         out.extend_from_slice(&v.to_le_bytes());
     }
-    out.extend_from_slice(&EF_RISCV_FLOAT_ABI_DOUBLE.to_le_bytes());
-    for v in [ELF64_RV64_EHDR_SIZE, ELF64_RV64_PHDR_SIZE, 2, 0, 0, 0] {
+    out.extend_from_slice(&EF_RISCV_FLOAT_ABI_SOFT.to_le_bytes());
+    for v in [ELF64_RV64_EHDR_SIZE, ELF64_RV64_PHDR_SIZE, phnum, 0, 0, 0] {
         out.extend_from_slice(&v.to_le_bytes());
     }
 
     push_phdr(
         &mut out, PT_LOAD, PF_R | PF_X, ELF64_RV64_TEXT_FILE_OFFSET,
-        ELF64_RV64_TEXT_VADDR, code_len, ELF64_RV64_PAGE_ALIGN,
+        ELF64_RV64_TEXT_VADDR, code_len, code_len, ELF64_RV64_PAGE_ALIGN,
     );
-    push_phdr(&mut out, PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 16);
+    if has_bss {
+        push_phdr(
+            &mut out, PT_LOAD, PF_R | PF_W, 0,
+            bss_vaddr, 0, ELF64_RV64_BSS_ARENA_SIZE, ELF64_RV64_PAGE_ALIGN,
+        );
+    }
+    push_phdr(&mut out, PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 0, 16);
 
     out.resize(ELF64_RV64_TEXT_FILE_OFFSET as usize, 0);
-    out.extend_from_slice(&image.code);
+    out.extend_from_slice(&code);
     out
 }
 
@@ -744,14 +804,14 @@ fn resolve_entry_fn_id(module: &UpqModule) -> Result<u64, Rv64Error> {
     Err(Rv64Error::MissingEntryFunction)
 }
 
-/// Emits `_start`: calls `main`, prints decimal result via `__gift_print_i64`, and exits via `SYS_exit`.
+/// Emits `_start`: calls `main`, prints decimal result via `__gift_print_i64`, and exits via `SYS_exit_group`.
 fn emit_start_stub(asm: &mut Rv64Asm, main_label: Rv64Label, print_i64_label: Rv64Label) {
     use Rv64Reg as R;
     asm.jal(R::RA, main_label);
     asm.mv(R::S1, R::A0);
     asm.jal(R::RA, print_i64_label);
     asm.mv(R::A0, R::S1);
-    asm.addi(R::A7, R::ZERO, LINUX_RV64_SYS_EXIT);
+    asm.addi(R::A7, R::ZERO, LINUX_RV64_SYS_EXIT_GROUP);
     asm.ecall();
     asm.ebreak();
 }
@@ -917,8 +977,25 @@ impl FusionPlan {
                     bump(node.b);
                 }
                 OpCode::INeg | OpCode::BitNot | OpCode::Load | OpCode::SExt | OpCode::ZExt
-                | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::Assert | OpCode::Branch => {
+                | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::StructProj
+                | OpCode::TupleProj | OpCode::Assert | OpCode::Branch => {
                     bump(node.a);
+                }
+                OpCode::StructNew | OpCode::TupleNew => {
+                    if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice) {
+                        if let Some(fields) = arena.ext_slice(node.a, node.b) {
+                            for &f in fields {
+                                bump(f);
+                            }
+                        }
+                    } else if node.b != 0 || node.c != 0 {
+                        if node.b != NodeId::NONE.raw() {
+                            bump(node.b);
+                        }
+                        if node.c != 0 && node.c != NodeId::NONE.raw() {
+                            bump(node.c);
+                        }
+                    }
                 }
                 OpCode::Select | OpCode::CtSelect => {
                     bump(node.a);
@@ -1145,7 +1222,19 @@ fn try_plan_leaf_regs(arena: &UpqFunctionArena, fusion: &FusionPlan) -> Option<V
                 has_reg(node.a) && has_reg(node.b)
             }
             OpCode::INeg | OpCode::BitNot | OpCode::SExt | OpCode::ZExt
-            | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::Assert => has_reg(node.a),
+            | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::StructProj
+            | OpCode::TupleProj | OpCode::Assert => has_reg(node.a),
+            OpCode::StructNew | OpCode::TupleNew => {
+                if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice) {
+                    arena.ext_slice(node.a, node.b).is_some_and(|fs| fs.iter().all(|&f| has_reg(f)))
+                } else if node.b != 0 || node.c != 0 {
+                    let b_ok = node.b == NodeId::NONE.raw() || has_reg(node.b);
+                    let c_ok = node.c == 0 || node.c == NodeId::NONE.raw() || has_reg(node.c);
+                    b_ok && c_ok
+                } else {
+                    true
+                }
+            }
             OpCode::Select | OpCode::CtSelect => has_reg(node.a) && has_reg(node.b) && has_reg(node.c),
             OpCode::Branch => {
                 if let Some(cmp_idx) = fusion.fused_branch_cmp[idx] {
@@ -1234,7 +1323,9 @@ impl<'a> LowerCtx<'a> {
 
         self.asm.bind_label(fn_label);
         if !self.is_leaf_frameless {
-            let body_frame = align_up_16(align_up_16(node_count * 8) + align_up_16(self.compute_max_stack_call_args() * 8));
+            let max_phi = self.compute_max_phis_per_block();
+            let phi_scratch = if max_phi > 1 { max_phi } else { 0 };
+            let body_frame = align_up_16(align_up_16((node_count + phi_scratch) * 8) + align_up_16(self.compute_max_stack_call_args() * 8));
             let body_frame_u32 = u32::try_from(body_frame).map_err(|_| Rv64Error::FrameTooLarge(body_frame))?;
             self.asm.emit_frame_prologue(16, body_frame_u32);
         }
@@ -1369,6 +1460,7 @@ impl<'a> LowerCtx<'a> {
             }
             return Ok(());
         }
+        let mut copies: Vec<(usize, usize)> = Vec::new();
         for node_idx in start..start + (span.node_len as usize) {
             let node = self.arena.nodes[node_idx];
             if node.opcode() != Some(OpCode::Phi) {
@@ -1379,14 +1471,49 @@ impl<'a> LowerCtx<'a> {
             {
                 for chunk in pairs.as_chunks::<2>().0 {
                     let src_idx = chunk[1] as usize;
-                    if chunk[0] == pred_raw && src_idx < self.arena.nodes.len() {
-                        self.asm.ld_fp_slot(Rv64Reg::T0, slot_disp(src_idx)?);
-                        self.asm.sd_fp_slot(Rv64Reg::T0, slot_disp(node_idx)?);
+                    if chunk[0] == pred_raw && src_idx < self.arena.nodes.len() && src_idx != node_idx {
+                        copies.push((node_idx, src_idx));
                     }
                 }
             }
         }
+        match copies.as_slice() {
+            [] => {}
+            &[(dst_idx, src_idx)] => {
+                self.asm.ld_fp_slot(Rv64Reg::T0, slot_disp(src_idx)?);
+                self.asm.sd_fp_slot(Rv64Reg::T0, slot_disp(dst_idx)?);
+            }
+            _ => {
+                // Stage all source values into dedicated frame scratch slots first so
+                // swapped/dependent parallel loop phis (`a, b = b, a`) never clobber.
+                let scratch_base = self.arena.nodes.len();
+                for (i, &(_, src_idx)) in copies.iter().enumerate() {
+                    self.asm.ld_fp_slot(Rv64Reg::T0, slot_disp(src_idx)?);
+                    self.asm.sd_fp_slot(Rv64Reg::T0, slot_disp(scratch_base + i)?);
+                }
+                for (i, &(dst_idx, _)) in copies.iter().enumerate() {
+                    self.asm.ld_fp_slot(Rv64Reg::T0, slot_disp(scratch_base + i)?);
+                    self.asm.sd_fp_slot(Rv64Reg::T0, slot_disp(dst_idx)?);
+                }
+            }
+        }
         Ok(())
+    }
+
+    fn compute_max_phis_per_block(&self) -> usize {
+        self.arena
+            .block_spans
+            .iter()
+            .map(|span| {
+                let start = span.node_start as usize;
+                let end = (start + (span.node_len as usize)).min(self.arena.nodes.len());
+                self.arena.nodes[start..end]
+                    .iter()
+                    .take_while(|n| n.opcode() == Some(OpCode::Phi))
+                    .count()
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     /// Emits a long-range (`±1 MiB`) conditional trap when `reg == 0`.
@@ -1548,6 +1675,70 @@ impl<'a> LowerCtx<'a> {
                 }
                 self.load_operand(node.b, R::T0)?;
                 self.asm.sd_fp_slot(R::T0, slot_disp(target_slot)?);
+            }
+
+            OpCode::StructNew | OpCode::TupleNew => {
+                let field_ids: Vec<u32> = match node.meta_decoded().operand_enc() {
+                    OperandEnc::ExtSlice => self
+                        .arena
+                        .ext_slice(node.a, node.b)
+                        .ok_or_else(|| {
+                            Rv64Error::OutOfBounds(format!(
+                                "aggregate ext_operands slice ({}, {}) out of bounds at node {node_idx}",
+                                node.a, node.b
+                            ))
+                        })?
+                        .to_vec(),
+                    _ => {
+                        let mut inline = Vec::new();
+                        if node.b != 0 || node.c != 0 {
+                            if node.b != NodeId::NONE.raw() {
+                                inline.push(node.b);
+                            }
+                            if node.c != 0 && node.c != NodeId::NONE.raw() {
+                                inline.push(node.c);
+                            }
+                        }
+                        inline
+                    }
+                };
+                let alloc_bytes = (field_ids.len().max(1) as u64).saturating_mul(8);
+                self.asm.load_bss_addr(R::T1);
+                self.asm.ld(R::T2, R::T1, 0);
+                self.asm.li64(R::T3, alloc_bytes);
+                self.asm.add(R::T3, R::T2, R::T3);
+                self.asm.sd(R::T3, R::T1, 0);
+                self.asm.addi(R::T1, R::T1, 8);
+                self.asm.add(R::T1, R::T1, R::T2);
+                for (i, field_id) in field_ids.into_iter().enumerate() {
+                    self.load_operand(field_id, R::T0)?;
+                    let byte_off = i.saturating_mul(8);
+                    if let Ok(imm12) = i16::try_from(byte_off)
+                        && (-2048..=2047).contains(&imm12)
+                    {
+                        self.asm.sd(R::T0, R::T1, imm12);
+                    } else {
+                        self.asm.li64(R::T2, byte_off as u64);
+                        self.asm.add(R::T2, R::T1, R::T2);
+                        self.asm.sd(R::T0, R::T2, 0);
+                    }
+                }
+                self.store_result(node_idx, R::T1, dst);
+            }
+
+            OpCode::StructProj | OpCode::TupleProj => {
+                let byte_off = (node.b as usize).saturating_mul(8);
+                self.load_operand(node.a, R::T0)?;
+                if let Ok(imm12) = i16::try_from(byte_off)
+                    && (-2048..=2047).contains(&imm12)
+                {
+                    self.asm.ld(R::T0, R::T0, imm12);
+                } else {
+                    self.asm.li64(R::T1, byte_off as u64);
+                    self.asm.add(R::T0, R::T0, R::T1);
+                    self.asm.ld(R::T0, R::T0, 0);
+                }
+                self.store_result(node_idx, R::T0, dst);
             }
 
             OpCode::Jump => {
@@ -1803,13 +1994,13 @@ mod tests {
         let info = validate_elf64_riscv64(&elf).expect("RV64 ELF64 validation");
         assert_eq!(
             (info.e_machine, info.e_flags, info.entry_vaddr, info.phnum, info.text_file_offset, info.text_vaddr, info.text_size),
-            (EM_RISCV, EF_RISCV_FLOAT_ABI_DOUBLE, ELF64_RV64_TEXT_VADDR, 2, ELF64_RV64_TEXT_FILE_OFFSET, ELF64_RV64_TEXT_VADDR, (elf.len() as u64) - ELF64_RV64_TEXT_FILE_OFFSET)
+            (EM_RISCV, EF_RISCV_FLOAT_ABI_SOFT, ELF64_RV64_TEXT_VADDR, 2, ELF64_RV64_TEXT_FILE_OFFSET, ELF64_RV64_TEXT_VADDR, (elf.len() as u64) - ELF64_RV64_TEXT_FILE_OFFSET)
         );
         let words = decode_words(&elf[ELF64_RV64_TEXT_FILE_OFFSET as usize..]);
         for idx in [0, 2] {
             assert_eq!((words[idx] & 0x7F, (words[idx] >> 7) & 0x1F), (u32::from(OPCODE_JAL), Rv64Reg::RA.enc()));
         }
-        assert_eq!(&words[4..7], &[0x05D0_0893, 0x0000_0073, 0x0010_0073]);
+        assert_eq!(&words[4..7], &[0x05E0_0893, 0x0000_0073, 0x0010_0073]);
 
         let mut bad = elf;
         bad[18..20].copy_from_slice(&62u16.to_le_bytes()); // EM_X86_64
@@ -1867,7 +2058,7 @@ mod tests {
         assert_eq!(compiled.entry_offset, 0);
         assert!(compiled.code.len().is_multiple_of(4));
         let info = validate_elf64_riscv64(&emit_elf64_riscv64(&m).expect("RV64 ELF64")).expect("RV64 validation");
-        assert_eq!((info.e_machine, info.e_flags), (EM_RISCV, EF_RISCV_FLOAT_ABI_DOUBLE));
+        assert_eq!((info.e_machine, info.e_flags), (EM_RISCV, EF_RISCV_FLOAT_ABI_SOFT));
         assert!(info.text_size >= compiled.code.len() as u64);
     }
 
@@ -2404,5 +2595,380 @@ mod tests {
         let spill_words = lower_one(&spill_arena, 3);
         assert!(has_sd_ra(&spill_words) && has_sd_s0(&spill_words), "spilled leaf must save ra/s0");
     }
-}
 
+    #[test]
+    fn rv64_parallel_phi_swap_and_struct_bss_emit_soft_float_elf() {
+        let mut m = UpqModule::new("rv64_phi_struct");
+        m.intern_default_types();
+        let m_ext = meta(MultGrade::Unrestricted, OperandEnc::ExtSlice);
+        let m_in = meta(MultGrade::Unrestricted, OperandEnc::Inline3);
+        let pf = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+
+        let mut cfg = CfgBuilder::new();
+        let (b0, b1, b2) = (cfg.new_block(), cfg.new_block(), cfg.new_block());
+        for (s, d) in [(b0, b1), (b1, b1), (b1, b2)] { cfg.add_edge(s, d); }
+        cfg.switch_to_block(b0);
+        let c1 = emit_const(&mut cfg, 10, pf);
+        let c2 = emit_const(&mut cfg, 20, pf);
+        let c0 = emit_const(&mut cfg, 0, pf);
+        // Force non-leaf frame mode via a StackSlot so stack-frame parallel phi staging is exercised.
+        let _slot = emit_n!(cfg, StackSlot, m_in, NodeFlags::EMPTY, 8, 8, 0, TY_I64);
+        emit_n!(cfg, Jump, m_in, term_flags(), b1.raw(), 0, 0, TY_UNIT);
+
+        cfg.switch_to_block(b1);
+        let (o1, l1) = cfg.push_ext_operands(&[b0.raw(), c1.raw(), b1.raw(), 6]);
+        let phi_a = emit_n!(cfg, Phi, m_ext, pf, o1, l1, 0, TY_I64);
+        let (o2, l2) = cfg.push_ext_operands(&[b0.raw(), c2.raw(), b1.raw(), phi_a.raw()]);
+        let phi_b = emit_n!(cfg, Phi, m_ext, pf, o2, l2, 0, TY_I64);
+        emit_n!(cfg, Branch, m_in, term_flags(), c0.raw(), b1.raw(), b2.raw(), TY_UNIT);
+
+        cfg.switch_to_block(b2);
+        let (so, sl) = cfg.push_ext_operands(&[phi_a.raw(), phi_b.raw()]);
+        let st = emit_n!(cfg, StructNew, m_ext, pf, so, sl, 0, TY_I64);
+        let p = emit_n!(cfg, StructProj, m_in, pf, st.raw(), 1, 0, TY_I64);
+        emit_n!(cfg, Return, m_in, term_flags(), p.raw(), 0, 0, TY_UNIT);
+
+        push_fn(&mut m, 1, "main", 0, cfg.finish(1, 1));
+        m.entry_fn_id = Some(1);
+
+        let img = compile_module_riscv64(&m).expect("rv64 compile");
+        assert_eq!(img.bss_fixups.len(), 1);
+        let elf = emit_elf64_riscv64_from_image(&img);
+        let info = validate_elf64_riscv64(&elf).expect("rv64 validate");
+        assert_eq!(info.e_flags, EF_RISCV_FLOAT_ABI_SOFT);
+        assert_eq!(info.phnum, 3);
+    }
+
+    fn eval_auipc_addi_pair(pc_vaddr: u64, auipc_word: u32, addi_word: u32) -> u64 {
+        assert_eq!(auipc_word & 0x7F, u32::from(OPCODE_AUIPC), "expected AUIPC opcode");
+        assert_eq!(addi_word & 0x7F, u32::from(OPCODE_OP_IMM), "expected ADDI opcode");
+        assert_eq!((addi_word >> 12) & 0x7, 0b000, "expected ADDI funct3");
+        let rd_auipc = (auipc_word >> 7) & 0x1F;
+        let rd_addi = (addi_word >> 7) & 0x1F;
+        let rs1_addi = (addi_word >> 15) & 0x1F;
+        assert_eq!((rd_addi, rs1_addi), (rd_auipc, rd_auipc), "AUIPC/ADDI must share destination register");
+        let hi_signed = ((auipc_word & 0xFFFF_F000) as i32) as i64;
+        let lo_signed = ((addi_word as i32) >> 20) as i64;
+        (pc_vaddr as i64).wrapping_add(hi_signed).wrapping_add(lo_signed) as u64
+    }
+
+    #[test]
+    fn rv64_auipc_addi_bss_relocation_math_and_no_slot_overwrite() {
+        use Rv64Reg as R;
+        // Direct check: load_bss_addr must emit exactly 8 bytes (AUIPC + ADDI placeholder), never 4.
+        let mut raw = Rv64Asm::new();
+        raw.load_bss_addr(R::T1);
+        assert_eq!(raw.offset(), 8, "load_bss_addr must reserve 8 bytes for AUIPC + ADDI");
+
+        let mut m = UpqModule::new("rv64_bss_reloc_check");
+        m.intern_default_types();
+        let m_ext = meta(MultGrade::Unrestricted, OperandEnc::ExtSlice);
+        let m_in = meta(MultGrade::Unrestricted, OperandEnc::Inline3);
+        let pf = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+
+        let mut cfg = CfgBuilder::new();
+        let b0 = cfg.new_block();
+        cfg.switch_to_block(b0);
+        let c1 = emit_const(&mut cfg, 111, pf);
+        let c2 = emit_const(&mut cfg, 222, pf);
+        let (so, sl) = cfg.push_ext_operands(&[c1.raw(), c2.raw()]);
+        let st = emit_n!(cfg, StructNew, m_ext, pf, so, sl, 0, TY_I64);
+        let p = emit_n!(cfg, StructProj, m_in, pf, st.raw(), 1, 0, TY_I64);
+        emit_n!(cfg, Return, m_in, term_flags(), p.raw(), 0, 0, TY_UNIT);
+        push_fn(&mut m, 1, "main", 0, cfg.finish(1, 1));
+        m.entry_fn_id = Some(1);
+
+        let img = compile_module_riscv64(&m).expect("rv64 bss compile");
+        assert_eq!(img.bss_fixups.len(), 1);
+        let elf = emit_elf64_riscv64_from_image(&img);
+        let info = validate_elf64_riscv64(&elf).expect("rv64 bss validate");
+        assert_eq!(info.phnum, 3);
+
+        let bss_vaddr = read_u64_le(&elf, 64 + 56 + 16);
+        let text_off = info.text_file_offset as usize;
+        let fix_off = img.bss_fixups[0];
+        let auipc_word = read_u32_le(&elf, text_off + fix_off);
+        let addi_word = read_u32_le(&elf, text_off + fix_off + 4);
+        let ld_word = read_u32_le(&elf, text_off + fix_off + 8);
+        let pc_vaddr = info.text_vaddr + (fix_off as u64);
+
+        assert_eq!(eval_auipc_addi_pair(pc_vaddr, auipc_word, addi_word), bss_vaddr);
+        // The instruction immediately after AUIPC+ADDI must be intact `LD t2, 0(t1)`.
+        assert_eq!(
+            ld_word,
+            Rv64Asm::encode_i(OPCODE_LOAD, R::T2, 0b011, R::T1, 0),
+            "AUIPC+ADDI patching must not overwrite the following LD t2, 0(t1) instruction"
+        );
+    }
+
+    #[test]
+    fn rv64_ct_select_branchless_sltu_encoding_and_abi_invariants() {
+        use Rv64Reg as R;
+        let inl = meta(MultGrade::Unrestricted, OperandEnc::Inline3);
+        let pf = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+
+        let mut cfg = CfgBuilder::new();
+        let entry = cfg.new_block();
+        cfg.switch_to_block(entry);
+        let cond = emit_n!(cfg, Param, inl, pf, 0, 0, 0, TY_I64);
+        let t_val = emit_n!(cfg, Param, inl, pf, 1, 0, 0, TY_I64);
+        let f_val = emit_n!(cfg, Param, inl, pf, 2, 0, 0, TY_I64);
+        let sel = emit_n!(cfg, CtSelect, inl, pf, cond.raw(), t_val.raw(), f_val.raw(), TY_I64);
+        emit_n!(cfg, Return, inl, term_flags(), sel.raw(), 0, 0, TY_UNIT);
+        let arena = cfg.finish(1, 1);
+
+        let mut m = UpqModule::new("rv64_ct_select_test");
+        m.intern_default_types();
+        push_fn(&mut m, 1, "main", 3, arena.clone());
+        m.entry_fn_id = Some(1);
+
+        let mut asm = Rv64Asm::new();
+        let (fl, pl, tl) = (asm.new_label(), asm.new_label(), asm.new_label());
+        let fls = BTreeMap::from([(1, fl)]);
+        LowerCtx::new(&mut asm, &m, &arena, &fls, pl, tl)
+            .lower_function(fl)
+            .expect("RV64 CtSelect lowering");
+        asm.bind_label(pl);
+        asm.bind_label(tl);
+
+        let words = decode_words(&asm.finish(0).expect("RV64 CtSelect fixups").code);
+        let expected_ct_seq = [
+            Rv64Asm::encode_r(OPCODE_OP, R::T0, 0b011, R::ZERO, R::T0, 0x00), // sltu t0, zero, t0
+            Rv64Asm::encode_r(OPCODE_OP, R::T0, 0b000, R::ZERO, R::T0, 0x20), // sub  t0, zero, t0
+            Rv64Asm::encode_r(OPCODE_OP, R::T3, 0b100, R::T1,   R::T2, 0x00), // xor  t3, t1, t2
+            Rv64Asm::encode_r(OPCODE_OP, R::T3, 0b111, R::T3,   R::T0, 0x00), // and  t3, t3, t0
+            Rv64Asm::encode_r(OPCODE_OP, R::T0, 0b100, R::T2,   R::T3, 0x00), // xor  t0, t2, t3
+        ];
+        assert!(
+            words.windows(5).any(|w| w == expected_ct_seq),
+            "CtSelect must emit exact branchless SLTU/SUB/XOR/AND/XOR sequence"
+        );
+        assert!(
+            words.iter().all(|&w| (w & 0x7F) != u32::from(OPCODE_BRANCH)),
+            "branchless CtSelect must emit zero B-type branch instructions"
+        );
+        // Zero writes to callee-saved S0..S11 (x8, x9, x18..=x27) in leaf function.
+        for &w in &words {
+            let op = (w & 0x7F) as u8;
+            if !matches!(op, OPCODE_STORE | OPCODE_BRANCH) {
+                let rd = (w >> 7) & 0x1F;
+                assert!(
+                    !(rd == 8 || rd == 9 || (18..=27).contains(&rd)),
+                    "leaf CtSelect word {w:#010x} must not write callee-saved x{rd}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rv64_four_showcases_elf64_headers_relocations_and_sp_alignment() {
+        use Rv64Reg as R;
+        let m_in = meta(MultGrade::Unrestricted, OperandEnc::Inline3);
+        let m_ext = meta(MultGrade::Unrestricted, OperandEnc::ExtSlice);
+        let pf = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let tf = term_flags();
+
+        // Showcase 01: Payment Ledger (StructNew + StructProj + Assert + Call).
+        let s01 = {
+            let mut m = UpqModule::new("01_payment_ledger");
+            m.intern_default_types();
+            let mut tcfg = CfgBuilder::new();
+            let tb = tcfg.new_block();
+            tcfg.switch_to_block(tb);
+            let led = emit_n!(tcfg, Param, m_in, pf, 0, 0, 0, TY_I64);
+            let amt = emit_n!(tcfg, Param, m_in, pf, 1, 0, 0, TY_I64);
+            let from_bal = emit_n!(tcfg, StructProj, m_in, pf, led.raw(), 0, 0, TY_I64);
+            let to_bal = emit_n!(tcfg, StructProj, m_in, pf, led.raw(), 1, 0, TY_I64);
+            let tot = emit_n!(tcfg, StructProj, m_in, pf, led.raw(), 2, 0, TY_I64);
+            let ok = emit_n!(tcfg, ICmp, m_in, pf, from_bal.raw(), amt.raw(), CmpPred::GeS as u32, TY_BOOL);
+            emit_n!(tcfg, Assert, m_in, NodeFlags::EMPTY, ok.raw(), 0, 0, TY_UNIT);
+            let nf = emit_n!(tcfg, ISub, m_in, pf, from_bal.raw(), amt.raw(), 0, TY_I64);
+            let nt = emit_n!(tcfg, IAdd, m_in, pf, to_bal.raw(), amt.raw(), 0, TY_I64);
+            let (so, sl) = tcfg.push_ext_operands(&[nf.raw(), nt.raw(), tot.raw()]);
+            let next = emit_n!(tcfg, StructNew, m_ext, pf, so, sl, 0, TY_I64);
+            emit_n!(tcfg, Return, m_in, tf, next.raw(), 0, 0, TY_UNIT);
+            push_fn(&mut m, 2, "transfer", 2, tcfg.finish(2, 1));
+
+            let mut mcfg = CfgBuilder::new();
+            let mb = mcfg.new_block();
+            mcfg.switch_to_block(mb);
+            let c1000 = emit_const(&mut mcfg, 1000, pf);
+            let c250 = emit_const(&mut mcfg, 250, pf);
+            let c1250 = emit_const(&mut mcfg, 1250, pf);
+            let (io, il) = mcfg.push_ext_operands(&[c1000.raw(), c250.raw(), c1250.raw()]);
+            let init = emit_n!(mcfg, StructNew, m_ext, pf, io, il, 0, TY_I64);
+            let c150 = emit_const(&mut mcfg, 150, pf);
+            let settled = emit_n!(mcfg, Call, m_in, NodeFlags::EMPTY, 2, init.raw(), c150.raw(), TY_I64);
+            let out = emit_n!(mcfg, StructProj, m_in, pf, settled.raw(), 1, 0, TY_I64);
+            emit_n!(mcfg, Return, m_in, tf, out.raw(), 0, 0, TY_UNIT);
+            push_fn(&mut m, 1, "main", 0, mcfg.finish(1, 1));
+            m.entry_fn_id = Some(1);
+            m
+        };
+
+        // Showcase 02: Fib Compute (recursion + Branch + print_i64).
+        let s02 = {
+            let mut m = UpqModule::new("02_fib_compute");
+            m.intern_default_types();
+            m.fn_sigs.push(IrFnSig {
+                fn_def_id: 100, name: String::from("print_i64"), param_count: 1,
+                param_types: vec![TY_I64], ret_type: TY_UNIT, zone: ZoneTag::ZoneA,
+                forbid_cow_clone: true, declared_effects: Vec::new(), unwind_tier: UnwindTier::NoUnwind,
+            });
+            let mut fcfg = CfgBuilder::new();
+            let (b0, b_base, b_rec) = (fcfg.new_block(), fcfg.new_block(), fcfg.new_block());
+            fcfg.add_edge(b0, b_base);
+            fcfg.add_edge(b0, b_rec);
+            fcfg.switch_to_block(b0);
+            let n = emit_n!(fcfg, Param, m_in, pf, 0, 0, 0, TY_I64);
+            let c1 = emit_const(&mut fcfg, 1, pf);
+            let cmp = emit_n!(fcfg, ICmp, m_in, pf, n.raw(), c1.raw(), CmpPred::LeS as u32, TY_BOOL);
+            emit_n!(fcfg, Branch, m_in, tf, cmp.raw(), b_base.raw(), b_rec.raw(), TY_UNIT);
+            fcfg.switch_to_block(b_base);
+            emit_n!(fcfg, Return, m_in, tf, n.raw(), 0, 0, TY_UNIT);
+            fcfg.switch_to_block(b_rec);
+            let c2 = emit_const(&mut fcfg, 2, pf);
+            let n1 = emit_n!(fcfg, ISub, m_in, pf, n.raw(), c1.raw(), 0, TY_I64);
+            let n2 = emit_n!(fcfg, ISub, m_in, pf, n.raw(), c2.raw(), 0, TY_I64);
+            let r1 = emit_n!(fcfg, Call, m_in, NodeFlags::EMPTY, 2, n1.raw(), NodeId::NONE.raw(), TY_I64);
+            let r2 = emit_n!(fcfg, Call, m_in, NodeFlags::EMPTY, 2, n2.raw(), NodeId::NONE.raw(), TY_I64);
+            let sum = emit_n!(fcfg, IAdd, m_in, pf, r1.raw(), r2.raw(), 0, TY_I64);
+            emit_n!(fcfg, Return, m_in, tf, sum.raw(), 0, 0, TY_UNIT);
+            push_fn(&mut m, 2, "fib", 1, fcfg.finish(2, 1));
+
+            let mut mcfg = CfgBuilder::new();
+            let mb = mcfg.new_block();
+            mcfg.switch_to_block(mb);
+            let c8 = emit_const(&mut mcfg, 8, pf);
+            let half = emit_n!(mcfg, Call, m_in, NodeFlags::EMPTY, 2, c8.raw(), NodeId::NONE.raw(), TY_I64);
+            let ans = emit_n!(mcfg, IAdd, m_in, pf, half.raw(), half.raw(), 0, TY_I64);
+            emit_n!(mcfg, Call, m_in, NodeFlags::EMPTY, 100, ans.raw(), NodeId::NONE.raw(), TY_UNIT);
+            emit_n!(mcfg, Return, m_in, tf, ans.raw(), 0, 0, TY_UNIT);
+            push_fn(&mut m, 1, "main", 0, mcfg.finish(1, 1));
+            m.entry_fn_id = Some(1);
+            m
+        };
+
+        // Showcase 03: Outcome4 Async (branchless arithmetic + ShrS + Assert).
+        let s03 = {
+            let mut m = UpqModule::new("03_outcome4_async");
+            m.intern_default_types();
+            let mut dcfg = CfgBuilder::new();
+            let db = dcfg.new_block();
+            dcfg.switch_to_block(db);
+            let len = emit_n!(dcfg, Param, m_in, pf, 0, 0, 0, TY_I64);
+            let epoch = emit_n!(dcfg, Param, m_in, pf, 1, 0, 0, TY_I64);
+            let c0 = emit_const(&mut dcfg, 0, pf);
+            let c63 = emit_const(&mut dcfg, 63, pf);
+            let pos = emit_n!(dcfg, ICmp, m_in, pf, epoch.raw(), c0.raw(), CmpPred::GtS as u32, TY_BOOL);
+            emit_n!(dcfg, Assert, m_in, NodeFlags::EMPTY, pos.raw(), 0, 0, TY_UNIT);
+            let neg_len = emit_n!(dcfg, ISub, m_in, pf, c0.raw(), len.raw(), 0, TY_I64);
+            let sign = emit_n!(dcfg, ShrS, m_in, pf, neg_len.raw(), c63.raw(), 0, TY_I64);
+            let is_ok = emit_n!(dcfg, ISub, m_in, pf, c0.raw(), sign.raw(), 0, TY_I64);
+            let code = emit_n!(dcfg, IMul, m_in, pf, is_ok.raw(), len.raw(), 0, TY_I64);
+            emit_n!(dcfg, Return, m_in, tf, code.raw(), 0, 0, TY_UNIT);
+            push_fn(&mut m, 2, "dispatch_frame", 2, dcfg.finish(2, 1));
+
+            let mut mcfg = CfgBuilder::new();
+            let mb = mcfg.new_block();
+            mcfg.switch_to_block(mb);
+            let c64 = emit_const(&mut mcfg, 64, pf);
+            let c1 = emit_const(&mut mcfg, 1, pf);
+            let res = emit_n!(mcfg, Call, m_in, NodeFlags::EMPTY, 2, c64.raw(), c1.raw(), TY_I64);
+            emit_n!(mcfg, Return, m_in, tf, res.raw(), 0, 0, TY_UNIT);
+            push_fn(&mut m, 1, "main", 0, mcfg.finish(1, 1));
+            m.entry_fn_id = Some(1);
+            m
+        };
+
+        // Showcase 04: CT MAC (StructNew + StructProj + BitXor + BitOr + CtSelect).
+        let s04 = {
+            let mut m = UpqModule::new("04_ct_mac");
+            m.intern_default_types();
+            let mut vcfg = CfgBuilder::new();
+            let vb = vcfg.new_block();
+            vcfg.switch_to_block(vb);
+            let exp = emit_n!(vcfg, Param, m_in, pf, 0, 0, 0, TY_I64);
+            let act = emit_n!(vcfg, Param, m_in, pf, 1, 0, 0, TY_I64);
+            let e0 = emit_n!(vcfg, StructProj, m_in, pf, exp.raw(), 0, 0, TY_I64);
+            let a0 = emit_n!(vcfg, StructProj, m_in, pf, act.raw(), 0, 0, TY_I64);
+            let e1 = emit_n!(vcfg, StructProj, m_in, pf, exp.raw(), 1, 0, TY_I64);
+            let a1 = emit_n!(vcfg, StructProj, m_in, pf, act.raw(), 1, 0, TY_I64);
+            let d0 = emit_n!(vcfg, BitXor, m_in, pf, e0.raw(), a0.raw(), 0, TY_I64);
+            let d1 = emit_n!(vcfg, BitXor, m_in, pf, e1.raw(), a1.raw(), 0, TY_I64);
+            let diff = emit_n!(vcfg, BitOr, m_in, pf, d0.raw(), d1.raw(), 0, TY_I64);
+            let c0 = emit_const(&mut vcfg, 0, pf);
+            let c1 = emit_const(&mut vcfg, 1, pf);
+            let sel = emit_n!(vcfg, CtSelect, m_in, pf, diff.raw(), c0.raw(), c1.raw(), TY_I64);
+            emit_n!(vcfg, Return, m_in, tf, sel.raw(), 0, 0, TY_UNIT);
+            push_fn(&mut m, 2, "ct_verify_mac", 2, vcfg.finish(2, 1));
+
+            let mut mcfg = CfgBuilder::new();
+            let mb = mcfg.new_block();
+            mcfg.switch_to_block(mb);
+            let w0 = emit_const(&mut mcfg, 101, pf);
+            let w1 = emit_const(&mut mcfg, 202, pf);
+            let (eo, el) = mcfg.push_ext_operands(&[w0.raw(), w1.raw()]);
+            let t_exp = emit_n!(mcfg, StructNew, m_ext, pf, eo, el, 0, TY_I64);
+            let (ao, al) = mcfg.push_ext_operands(&[w0.raw(), w1.raw()]);
+            let t_act = emit_n!(mcfg, StructNew, m_ext, pf, ao, al, 0, TY_I64);
+            let ok = emit_n!(mcfg, Call, m_in, NodeFlags::EMPTY, 2, t_exp.raw(), t_act.raw(), TY_I64);
+            emit_n!(mcfg, Return, m_in, tf, ok.raw(), 0, 0, TY_UNIT);
+            push_fn(&mut m, 1, "main", 0, mcfg.finish(1, 1));
+            m.entry_fn_id = Some(1);
+            m
+        };
+
+        for (name, module, expect_bss, expect_sltu) in [
+            ("01_payment_ledger", s01, true, false),
+            ("02_fib_compute", s02, false, false),
+            ("03_outcome4_async", s03, false, false),
+            ("04_ct_mac", s04, true, true),
+        ] {
+            let img = compile_module_riscv64(&module)
+                .unwrap_or_else(|e| panic!("RV64 compile failed for {name}: {e}"));
+            let elf = emit_elf64_riscv64_from_image(&img);
+            let info = validate_elf64_riscv64(&elf)
+                .unwrap_or_else(|e| panic!("RV64 ELF64 validate failed for {name}: {e}"));
+            assert_eq!(info.e_machine, EM_RISCV, "{name}: EM_RISCV");
+            assert_eq!(info.e_flags, EF_RISCV_FLOAT_ABI_SOFT, "{name}: EF_RISCV_FLOAT_ABI_SOFT");
+            assert_eq!(info.phnum, if expect_bss { 3 } else { 2 }, "{name}: phnum");
+
+            let text_off = info.text_file_offset as usize;
+            let words = decode_words(&elf[text_off..]);
+            // _start must invoke SYS_exit_group (94 => ADDI a7, zero, 94 = 0x05E0_0893) + ECALL.
+            assert_eq!(&words[4..7], &[0x05E0_0893, 0x0000_0073, 0x0010_0073], "{name}: SYS_exit_group=94");
+
+            // Every ADDI sp, sp, imm12 must keep SP 16-byte aligned.
+            for &w in &words {
+                if (w & 0x7F) == u32::from(OPCODE_OP_IMM)
+                    && ((w >> 12) & 0x7) == 0b000
+                    && ((w >> 7) & 0x1F) == R::SP.enc()
+                    && ((w >> 15) & 0x1F) == R::SP.enc()
+                {
+                    let imm = (w as i32) >> 20;
+                    assert_eq!(imm % 16, 0, "{name}: ADDI sp, sp, {imm} violates 16-byte SP alignment");
+                }
+            }
+
+            if expect_bss {
+                assert!(!img.bss_fixups.is_empty(), "{name}: expected BSS AUIPC+ADDI fixups");
+                let bss_vaddr = read_u64_le(&elf, 64 + 56 + 16);
+                for &fix_off in &img.bss_fixups {
+                    let pc_vaddr = info.text_vaddr + (fix_off as u64);
+                    let auipc_w = read_u32_le(&elf, text_off + fix_off);
+                    let addi_w = read_u32_le(&elf, text_off + fix_off + 4);
+                    assert_eq!(
+                        eval_auipc_addi_pair(pc_vaddr, auipc_w, addi_w),
+                        bss_vaddr,
+                        "{name}: AUIPC+ADDI relocation must target bss_vaddr"
+                    );
+                }
+            }
+            if expect_sltu {
+                let sltu_word = Rv64Asm::encode_r(OPCODE_OP, R::T0, 0b011, R::ZERO, R::T0, 0x00);
+                assert!(words.contains(&sltu_word), "{name}: expected branchless SLTU t0, zero, t0");
+            }
+        }
+    }
+}

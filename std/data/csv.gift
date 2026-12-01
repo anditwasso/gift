@@ -2,16 +2,129 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type CsvHandle {
-  #1 id: I64
-  #2 epoch: I64
+type CsvConfig {
+  #1 delimiter: I64
+  #2 quote_byte: I64
+  #3 max_columns: I64
+  #4 max_field_bytes: I64
 }
 
-port CsvPort {
-  fn version() -> I64
-  fn check_ready(h: CsvHandle) -> Bool
+type CsvCursor {
+  #1 row_index: I64
+  #2 col_index: I64
+  #3 field_bytes: I64
+  #4 in_quotes: I64
 }
 
-fn default_handle() -> CsvHandle {
-  CsvHandle { id: 1, epoch: 1 }
+type CsvFieldSpan {
+  #1 row: I64
+  #2 col: I64
+  #3 start: I64
+  #4 len: I64
+}
+
+port CsvReaderPort {
+  fn config() -> CsvConfig
+  fn commit_field(cur: CsvCursor, cfg: CsvConfig) -> CsvCursor
+  fn finish_row(cur: CsvCursor) -> CsvCursor
+}
+
+/// Returns the standard RFC 4180 CSV configuration (comma 44, double-quote 34).
+fn csv_default_config() -> CsvConfig {
+  bind cfg = CsvConfig {
+    delimiter: 44,
+    quote_byte: 34,
+    max_columns: 256,
+    max_field_bytes: 65536
+  }
+  keep valid_cols: cfg.max_columns > 0
+  keep valid_field: cfg.max_field_bytes > 0
+  cfg
+}
+
+/// Creates a fresh cursor positioned at row 0, column 0, outside quotes.
+fn csv_cursor_start() -> CsvCursor {
+  bind cur = CsvCursor {
+    row_index: 0,
+    col_index: 0,
+    field_bytes: 0,
+    in_quotes: 0
+  }
+  keep clean_state: cur.in_quotes == 0
+  cur
+}
+
+/// Returns true iff byte matches the configured field delimiter.
+fn csv_is_delimiter(byte: I64, cfg: CsvConfig) -> Bool {
+  byte == cfg.delimiter
+}
+
+/// Returns true iff byte matches the configured quote character.
+fn csv_is_quote(byte: I64, cfg: CsvConfig) -> Bool {
+  byte == cfg.quote_byte
+}
+
+/// Returns true iff byte is CR (13) or LF (10).
+fn csv_is_line_break(byte: I64) -> Bool {
+  when byte == 10 { true } else { byte == 13 }
+}
+
+/// Toggles the RFC 4180 quoted-field state bit (0 <-> 1).
+fn csv_toggle_quote(cur: CsvCursor) -> CsvCursor {
+  always valid_quote_lo: cur.in_quotes >= 0
+  never invalid_quote_hi: cur.in_quotes > 1
+  bind next_q = when cur.in_quotes == 0 { 1 } else { 0 }
+  bind out = CsvCursor {
+    row_index: cur.row_index,
+    col_index: cur.col_index,
+    field_bytes: cur.field_bytes,
+    in_quotes: next_q
+  }
+  keep valid_out_q: out.in_quotes <= 1
+  out
+}
+
+/// Appends one byte to the current field while enforcing max_field_bytes.
+fn csv_append_byte(cur: CsvCursor, cfg: CsvConfig) -> CsvCursor {
+  always non_neg_bytes: cur.field_bytes >= 0
+  always within_limit: cur.field_bytes < cfg.max_field_bytes
+  never field_overflow: cur.field_bytes >= cfg.max_field_bytes
+  bind out = CsvCursor {
+    row_index: cur.row_index,
+    col_index: cur.col_index,
+    field_bytes: cur.field_bytes + 1,
+    in_quotes: cur.in_quotes
+  }
+  keep bounded_field: out.field_bytes <= cfg.max_field_bytes
+  out
+}
+
+/// Advances to the next column in the current row when outside quotes.
+fn csv_next_column(cur: CsvCursor, cfg: CsvConfig) -> CsvCursor {
+  always unquoted: cur.in_quotes == 0
+  always non_neg_col: cur.col_index >= 0
+  always col_within_cap: cur.col_index + 1 < cfg.max_columns
+  never col_overflow: cur.col_index + 1 >= cfg.max_columns
+  bind out = CsvCursor {
+    row_index: cur.row_index,
+    col_index: cur.col_index + 1,
+    field_bytes: 0,
+    in_quotes: 0
+  }
+  keep reset_field: out.field_bytes == 0
+  out
+}
+
+/// Finishes the current row and resets column and field counters.
+fn csv_next_row(cur: CsvCursor) -> CsvCursor {
+  always unquoted: cur.in_quotes == 0
+  always non_neg_row: cur.row_index >= 0
+  bind out = CsvCursor {
+    row_index: cur.row_index + 1,
+    col_index: 0,
+    field_bytes: 0,
+    in_quotes: 0
+  }
+  keep col_zero: out.col_index == 0
+  out
 }

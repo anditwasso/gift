@@ -2,16 +2,107 @@
 /// Zone: ZoneC | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type NetHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Network endpoint address: family 4=IPv4, 6=IPv6, port_num 1..65535.
+type SocketAddr {
+  #1 family: I64
+  #2 addr_hi: I64
+  #3 addr_lo: I64
+  #4 port_num: I64
 }
 
+/// Active socket descriptor: proto 1=TCP, 2=UDP; state 0=Closed, 1=Bound, 2=Listening, 3=Connected.
+type SocketDesc {
+  #1 sock_fd: I64
+  #2 proto: I64
+  #3 state: I64
+  #4 mtu: I64
+}
+
+/// Network budget constraining datagram sizes, connect timeout, and listen backlog.
+type NetBudget {
+  #1 max_payload: I64
+  #2 connect_timeout_ms: I64
+  #3 max_backlog: I64
+}
+
+/// Capability-gated TCP/UDP socket port.
 port NetPort {
-  fn version() -> I64
-  fn check_ready(h: NetHandle) -> Bool
+  fn tcp_connect(addr: SocketAddr, timeout_ms: I64) -> SocketDesc
+  fn tcp_listen(addr: SocketAddr, backlog: I64) -> SocketDesc
+  fn tcp_accept(listener: SocketDesc) -> SocketDesc
+  fn udp_bind(addr: SocketAddr) -> SocketDesc
+  fn sock_send(sock: SocketDesc, len: I64) -> I64
+  fn sock_recv(sock: SocketDesc, max_len: I64) -> I64
+  fn sock_close(sock: SocketDesc) -> I64
 }
 
-fn default_handle() -> NetHandle {
-  NetHandle { id: 1, epoch: 1 }
+/// Returns true iff `port_num` is a valid non-zero TCP/UDP port number (1..65535).
+fn is_valid_port(port_num: I64) -> Bool {
+  when port_num < 1 {
+    false
+  } else {
+    port_num <= 65535
+  }
+}
+
+/// Returns true iff `port_num` lies in the IANA ephemeral range (49152..65535).
+fn is_ephemeral_port(port_num: I64) -> Bool {
+  when port_num < 49152 {
+    false
+  } else {
+    port_num <= 65535
+  }
+}
+
+/// Returns true iff the socket address specifies IPv4 or IPv6 with a valid port number.
+fn is_valid_socket_addr(addr: SocketAddr) -> Bool {
+  when is_valid_port(addr.port_num) {
+    when addr.family == 4 {
+      addr.addr_hi == 0
+    } else {
+      addr.family == 6
+    }
+  } else {
+    false
+  }
+}
+
+/// Returns true iff `mtu` satisfies IPv4/IPv6 minimum (68) and 16-bit packet maximum (65535).
+fn is_valid_mtu(mtu: I64) -> Bool {
+  when mtu < 68 {
+    false
+  } else {
+    mtu <= 65535
+  }
+}
+
+/// Returns true iff `sock` is open and `payload_len` fits within the socket MTU.
+fn can_send_datagram(sock: SocketDesc, payload_len: I64) -> Bool {
+  when sock.sock_fd < 0 {
+    false
+  } else when sock.state <= 0 {
+    false
+  } else when payload_len < 0 {
+    false
+  } else when is_valid_mtu(sock.mtu) {
+    payload_len <= sock.mtu
+  } else {
+    false
+  }
+}
+
+/// Clamps a requested TCP listen backlog to [1, budget.max_backlog].
+fn clamp_backlog(requested: I64, budget: NetBudget) -> I64 {
+  always pos_max_backlog: budget.max_backlog >= 1
+  never zero_max_backlog: budget.max_backlog < 1
+  bind res = when requested < 1 {
+    1
+  } else when requested > budget.max_backlog {
+    budget.max_backlog
+  } else {
+    requested
+  }
+  keep at_least_one: res >= 1
+  keep within_budget: res <= budget.max_backlog
+  res
 }

@@ -241,14 +241,12 @@ fn verify_ct_function(
         }
     }
 
-    if !func.epilogue.is_empty() {
-        let mut phase = EpiloguePhase::Active;
-        for &op in func.epilogue {
-            phase = step_epilogue(phase, op).ok_or(CtViolation::InvalidEpilogueOrder { func_id: func.id })?;
-        }
-        if phase != EpiloguePhase::Returned {
-            return Err(CtViolation::InvalidEpilogueOrder { func_id: func.id });
-        }
+    let mut phase = EpiloguePhase::Active;
+    for &op in func.epilogue {
+        phase = step_epilogue(phase, op).ok_or(CtViolation::InvalidEpilogueOrder { func_id: func.id })?;
+    }
+    if phase != EpiloguePhase::Returned {
+        return Err(CtViolation::InvalidEpilogueOrder { func_id: func.id });
     }
     Ok(())
 }
@@ -263,6 +261,30 @@ fn compute_binding(module: &CtModule<'_>, total_instrs: usize) -> [u8; 32] {
         h.update(&f.id.to_le_bytes());
         h.update(&f.secret_param_mask.to_le_bytes());
         h.update(&(f.instrs.len() as u64).to_le_bytes());
+        for &instr in f.instrs {
+            match instr {
+                CtInstr::ConstTimeAlu { dst, lhs, rhs } => h.update(&[1, dst.0, lhs.0, rhs.0]),
+                CtInstr::ConstTimeUnary { dst, src } => h.update(&[2, dst.0, src.0]),
+                CtInstr::LoadImm { dst } => h.update(&[3, dst.0]),
+                CtInstr::MarkSecret { dst } => h.update(&[4, dst.0]),
+                CtInstr::Branch { cond } => h.update(&[5, cond.0]),
+                CtInstr::MemLoad { dst, base, index, loads_secret } => {
+                    h.update(&[6, dst.0, base.0, index.map_or(0xFF, |r| r.0), u8::from(loads_secret)]);
+                }
+                CtInstr::MemStore { base, index, val } => {
+                    h.update(&[7, base.0, index.map_or(0xFF, |r| r.0), val.0]);
+                }
+                CtInstr::VarLatencyOp { kind, dst, lhs, rhs } => h.update(&[8, kind as u8, dst.0, lhs.0, rhs.0]),
+                CtInstr::DirectCall { callee_id, dst, returns_secret } => {
+                    h.update(&[9, dst.map_or(0xFF, |r| r.0), u8::from(returns_secret)]);
+                    h.update(&callee_id.to_le_bytes());
+                }
+                CtInstr::IndirectCall => h.update(&[10]),
+                CtInstr::PortDispatch { port_id } => { h.update(&[11]); h.update(&port_id.to_le_bytes()); }
+            }
+        }
+        h.update(&(f.epilogue.len() as u64).to_le_bytes());
+        for &op in f.epilogue { h.update(&[op as u8]); }
     }
     h.finalize()
 }
@@ -388,5 +410,28 @@ mod tests {
                 Err(CtViolation::IndirectOrPortDispatch { func_id: 1, instr_idx: 0 })
             );
         }
+    }
+
+    #[test]
+    fn rejects_empty_epilogue_and_binds_instrs_to_receipt() {
+        let empty_epi = CtFunction {
+            id: 1, in_gift_ct_section: true, secret_param_mask: 0,
+            instrs: &[CtInstr::LoadImm { dst: Reg(0) }], epilogue: &[],
+        };
+        assert_eq!(
+            verify_ct_module(&CtModule { functions: &[empty_epi], ct_abi_taint_sha256: [0; 32] }),
+            Err(CtViolation::InvalidEpilogueOrder { func_id: 1 })
+        );
+        let f1 = CtFunction {
+            id: 1, in_gift_ct_section: true, secret_param_mask: 0,
+            instrs: &[CtInstr::LoadImm { dst: Reg(0) }], epilogue: &VALID_EPILOGUE,
+        };
+        let f2 = CtFunction {
+            id: 1, in_gift_ct_section: true, secret_param_mask: 0,
+            instrs: &[CtInstr::LoadImm { dst: Reg(1) }], epilogue: &VALID_EPILOGUE,
+        };
+        let v1 = verify_ct_module(&CtModule { functions: &[f1], ct_abi_taint_sha256: [0; 32] }).unwrap();
+        let v2 = verify_ct_module(&CtModule { functions: &[f2], ct_abi_taint_sha256: [0; 32] }).unwrap();
+        assert_ne!(v1.receipt.digest(), v2.receipt.digest());
     }
 }

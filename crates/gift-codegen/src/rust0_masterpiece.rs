@@ -529,6 +529,17 @@ fn emit_lowered_function(
     };
     let empty_hoisted = BTreeSet::new();
     ctx.inlined_exprs = collect_inlined_exprs(&ctx, &empty_hoisted, true);
+    for (s_idx, &s_node) in arena.nodes.iter().enumerate() {
+        if s_node.opcode() == Some(OpCode::StackSlot) {
+            let sid = idx_u32(s_idx);
+            let slot_used = arena.nodes.iter().any(|n| {
+                matches!(n.opcode(), Some(OpCode::Load | OpCode::Store)) && n.a == sid
+            });
+            if slot_used {
+                let _ = writeln!(out, "    let mut __slot_{sid}: i64 = 0;");
+            }
+        }
+    }
     let multi = arena.block_spans.len() > 1
         || (!arena.block_spans.is_empty() && arena.nodes.iter().any(|n| matches!(n.opcode(), Some(OpCode::Branch | OpCode::Jump | OpCode::Phi))));
     if multi {
@@ -695,6 +706,14 @@ fn emit_non_term_stmt(out: &mut String, ctx: &FnEmitCtx<'_>, idx: usize, node: U
         }
         OpCode::StructProj if is_used => {
             emit_struct_proj_expr(ctx, idx, node).map(|(ty, expr)| (ty, expr, false, true))
+        }
+        OpCode::StackSlot => None,
+        OpCode::Store => {
+            let _ = writeln!(out, "{indent}__slot_{} = {};", node.a, val_expr(ctx, node.b));
+            None
+        }
+        OpCode::Load if is_used => {
+            Some((node_rust_ty(ctx, idx, node), format!("__slot_{}", node.a), false, true))
         }
         OpCode::Assert => {
             let cond = val_expr(ctx, node.a);
@@ -1457,7 +1476,7 @@ const fn is_terminator_op(op: OpCode) -> bool {
 
 #[must_use]
 const fn is_root_op(op: OpCode) -> bool {
-    matches!(op, OpCode::Return | OpCode::Branch | OpCode::Call | OpCode::TailCall | OpCode::Assert | OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg)
+    matches!(op, OpCode::Return | OpCode::Branch | OpCode::Call | OpCode::TailCall | OpCode::Assert | OpCode::Store | OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg)
 }
 
 #[must_use]
@@ -1784,6 +1803,7 @@ fn push_node_operands(arena: &UpqFunctionArena, node: UpqNode, fn_map: &BTreeMap
     match op {
         OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::Shl | OpCode::ShrS | OpCode::ShrU | OpCode::ICmp => out.extend([node.a, node.b]),
         OpCode::INeg | OpCode::BitNot | OpCode::Branch | OpCode::StructProj | OpCode::Assert => out.push(node.a),
+        OpCode::Store => out.push(node.b),
         OpCode::StructNew => {
             if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
                 && let Some(raw) = arena.ext_slice(node.a, node.b)
@@ -2325,6 +2345,49 @@ mod tests {
 
         let ws = emit_masterpiece_rust0(&module, &[]);
         assert_has(&ws.files["core_domain/src/lib.rs"], &["pub fn fused_checked_sum(values: &[i64])"]);
+        for rs in ["core_domain/src/lib.rs", "app_workflow/src/lib.rs", "host_runtime/src/main.rs"] {
+            assert_masterpiece(&ws.files[rs]);
+        }
+    }
+
+    #[test]
+    fn domain_design_state_omitted_in_standalone_and_struct_assert_passes_audit() {
+        let mut module = UpqModule::new("payment_ledger");
+        module.intern_default_types();
+        let ledger_ty = TypeId(20);
+        module.types.push(IrTypeInfo {
+            id: ledger_ty, name: String::from("Ledger"),
+            is_copy: true, is_linear: false, is_secret: false,
+            field_count: 2, size_bytes: 16, align_bytes: 8,
+        });
+        module.type_fields.insert(ledger_ty.raw(), vec![
+            (String::from("from_bal"), TY_I64),
+            (String::from("to_bal"), TY_I64),
+        ]);
+
+        let mut b = CfgBuilder::new();
+        let entry = b.new_block();
+        b.switch_to_block(entry);
+        let c100 = emit_i64(&mut b, 100);
+        let c25 = emit_i64(&mut b, 25);
+        let zero = emit_i64(&mut b, 0);
+        let ok_cond = emit_inline(&mut b, OpCode::ICmp, PURE, c25.raw(), zero.raw(), CmpPred::GeS.as_u32(), TY_BOOL);
+        emit_inline(&mut b, OpCode::Assert, NodeFlags::EMPTY, ok_cond.raw(), 0, 0, TY_UNIT);
+        let (off, len) = b.push_ext_operands(&[c100.raw(), c25.raw()]);
+        let rec = b.emit(UpqNode::new(OpCode::StructNew, meta(OperandEnc::ExtSlice), PURE, off, len, 0), ledger_ty, DebugSpan::DUMMY);
+        let proj = emit_inline(&mut b, OpCode::StructProj, PURE, rec.raw(), 1, 0, TY_I64);
+        emit_inline(&mut b, OpCode::Return, TERM, proj.raw(), 0, 0, TY_UNIT);
+        push_i64_fn(&mut module, "main", 0, b.finish(1, 1));
+        module.fn_local_names.insert(1, BTreeMap::from([(rec.raw(), String::from("initial"))]));
+
+        let single = emit_single_crate_rust0(&module, &[]);
+        assert_masterpiece(&single);
+        assert_has(&single, &["pub struct Ledger {", "let initial = Ledger { from_bal: 100, to_bal: 25 };", "Ok(initial.to_bal)"]);
+        assert_lacks(&single, &["DomainDesignState"]);
+
+        let ws = emit_masterpiece_rust0(&module, &[]);
+        assert!(verify_three_zone_acyclic_deps(&ws));
+        assert_has(&ws.files["core_domain/src/lib.rs"], &["pub struct DomainDesignState"]);
         for rs in ["core_domain/src/lib.rs", "app_workflow/src/lib.rs", "host_runtime/src/main.rs"] {
             assert_masterpiece(&ws.files[rs]);
         }

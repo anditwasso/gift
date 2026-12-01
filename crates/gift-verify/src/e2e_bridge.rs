@@ -5,6 +5,8 @@
 //! `gift_tcb_core::gfc3::verify_gfc3` without introducing any Cargo dependency
 //! on `gift-tcb-core` or external crates.
 
+pub use crate::gfc3_emit::verify_module_contracts_and_emit_gfc3;
+
 use crate::gfc3_emit::{
     DagTerm, Gfc3Emitter, ProofStep, TermSort, encode_lit, i256_from_i64,
 };
@@ -94,7 +96,7 @@ pub fn emit_verified_farkas_certificate(artifact_sha256: [u8; 32]) -> Result<Vec
 mod tests {
     use super::{emit_verified_farkas_certificate, emit_verified_rup_certificate};
     use crate::gfc3_emit::{
-        GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_VERSION, OP_FARKAS_I256, compute_target_sha256,
+        GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_VERSION, OP_FARKAS_I256, compute_cert_sha256,
         compute_vc_sha256, step_tag,
     };
 
@@ -128,7 +130,9 @@ mod tests {
         assert_eq!(sec3, &expected_sec3);
 
         let expected_vc = compute_vc_sha256(sec1, sec2);
-        let expected_target = compute_target_sha256(&artifact, &expected_vc);
+        let mut hdr_prefix = [0u8; 16];
+        hdr_prefix.copy_from_slice(&bytes[0..16]);
+        let expected_target = compute_cert_sha256(&artifact, &hdr_prefix, &expected_vc, sec3);
         assert_eq!(&bytes[16..48], &expected_target);
     }
 
@@ -163,7 +167,9 @@ mod tests {
         assert_eq!(sec3[1], 0x05);
 
         let expected_vc = compute_vc_sha256(sec1, sec2);
-        let expected_target = compute_target_sha256(&artifact, &expected_vc);
+        let mut hdr_prefix = [0u8; 16];
+        hdr_prefix.copy_from_slice(&bytes[0..16]);
+        let expected_target = compute_cert_sha256(&artifact, &hdr_prefix, &expected_vc, sec3);
         assert_eq!(&bytes[16..48], &expected_target);
     }
 

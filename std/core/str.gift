@@ -2,16 +2,78 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type StrHandle {
-  #1 id: I64
-  #2 epoch: I64
+type StrSlice {
+  #1 ptr: I64
+  #2 byte_len: I64
+  #3 char_count: I64
+  #4 utf8_valid: I64
 }
 
-port StrPort {
-  fn version() -> I64
-  fn check_ready(h: StrHandle) -> Bool
+/// Returns the UTF-8 byte length of the string slice.
+fn str_len(s: StrSlice) -> I64 {
+  always non_neg_bytes: s.byte_len >= 0
+  keep non_neg_len: s.byte_len >= 0
+  s.byte_len
 }
 
-fn default_handle() -> StrHandle {
-  StrHandle { id: 1, epoch: 1 }
+/// Returns true iff the string slice contains zero bytes.
+fn is_empty(s: StrSlice) -> Bool {
+  s.byte_len == 0
+}
+
+/// Returns true iff b is a valid 7-bit ASCII byte (0..127).
+fn is_ascii_byte(b: I64) -> Bool {
+  when b >= 0 {
+    b <= 127
+  } else {
+    false
+  }
+}
+
+/// Returns true iff b is a UTF-8 continuation byte (0x80..0xBF = 128..191).
+fn is_utf8_continuation(b: I64) -> Bool {
+  when b >= 128 {
+    b <= 191
+  } else {
+    false
+  }
+}
+
+/// Returns the expected UTF-8 sequence width (1..4) from a lead byte, or 0 if invalid.
+fn utf8_char_width(lead: I64) -> I64 {
+  when lead < 0 {
+    0
+  } else when lead <= 127 {
+    1
+  } else when lead >= 194 {
+    when lead <= 223 {
+      2
+    } else when lead <= 239 {
+      3
+    } else when lead <= 244 {
+      4
+    } else {
+      0
+    }
+  } else {
+    0
+  }
+}
+
+/// Slices a validated ASCII-aligned sub-string [start, start + len).
+fn str_sub_ascii(s: StrSlice, start: I64, len: I64) -> StrSlice {
+  always valid_utf8: s.utf8_valid == 1
+  always non_neg_start: start >= 0
+  always non_neg_len: len >= 0
+  always within_bounds: start + len <= s.byte_len
+  never exceeds_source: start + len > s.byte_len
+  bind next = StrSlice {
+    ptr: s.ptr + start,
+    byte_len: len,
+    char_count: len,
+    utf8_valid: 1
+  }
+  keep preserves_utf8: next.utf8_valid == 1
+  keep exact_len: next.byte_len == len
+  next
 }

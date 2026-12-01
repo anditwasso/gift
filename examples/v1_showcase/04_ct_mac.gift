@@ -19,10 +19,12 @@ fn ct_tag_diff(expected: MacTag, actual: MacTag) -> I64 {
 }
 
 /// Returns 1 when `expected` and `actual` match, 0 otherwise, using constant-time bit ops.
+/// Safe for all `I64` values including `i64::MIN` under checked arithmetic.
 fn ct_verify_mac(expected: MacTag, actual: MacTag) -> I64 {
   bind diff = ct_tag_diff(expected, actual)
-  bind folded = (diff | (0 - diff)) >> 63
-  1 + folded
+  bind folded = ((diff >> 1) & 9223372036854775807) | (diff & 1)
+  bind sign = (0 - folded) >> 63
+  1 + sign
 }
 
 /// Entry point verifying a matching 256-bit MAC tag (returns 1).

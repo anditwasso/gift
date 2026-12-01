@@ -444,11 +444,10 @@ fn scan_string(src: &str, start: usize) -> Result<usize, FormatError> {
             match bytes[i] {
                 b'\\' => {
                     if i + 1 >= bytes.len() { return Err(FormatError::UnterminatedString { offset: start }); }
-                    if bytes[i + 1] == b'{' { interp_depth += 1; }
-                    i += 2;
+                    i += 1 + src[i + 1..].chars().next().map_or(0, char::len_utf8);
                 }
+                b'{' => { interp_depth += 1; i += 1; }
                 b'"' => return Ok(i + 1),
-                b'\n' => return Err(FormatError::UnterminatedString { offset: start }),
                 _ => i += 1,
             }
         } else {
@@ -485,7 +484,23 @@ fn scan_number_or_unit(src: &str, start: usize) -> usize {
         i += 1;
         while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') { i += 1; }
     }
-    if i < len && bytes[i].is_ascii_lowercase() {
+    let mut is_float = false;
+    if i < len
+        && matches!(bytes[i], b'e' | b'E')
+        && !bytes.get(i + 1).is_some_and(|&c| c.is_ascii_alphabetic() || c == b'_')
+    {
+        let mut j = i + 1;
+        if j < len && matches!(bytes[j], b'+' | b'-') {
+            j += 1;
+        }
+        let exp_start = j;
+        while j < len && (bytes[j].is_ascii_digit() || bytes[j] == b'_') { j += 1; }
+        if bytes[exp_start..j].iter().any(u8::is_ascii_digit) {
+            i = j;
+            is_float = true;
+        }
+    }
+    if !is_float && i < len && bytes[i].is_ascii_lowercase() {
         while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') { i += 1; }
     }
     i
@@ -1261,5 +1276,22 @@ mod tests {
         for width in [28, 40, 60, 80, 100, 140] {
             assert!(verify(src, &cfg_w(width)).formatted.contains("Option<Option<OrderState>>"));
         }
+    }
+
+    #[test]
+    fn formats_scientific_notation_and_v1_interpolated_multiline_strings() {
+        let src = concat!(
+            "fn demo(name: String) -> String {\n",
+            "  bind a = 2.5e-3 + 1E+10 + 1e5\n",
+            "  bind s = \"hello {name} and \\{literal}\"\n",
+            "  bind m = \"line one\nline two\"\n",
+            "  s\n",
+            "}\n",
+        );
+        let formatted = format_source(src, &FormatConfig::default()).expect("should format cleanly");
+        assert!(formatted.contains("2.5e-3 + 1E+10 + 1e5"), "got: {formatted}");
+        assert!(formatted.contains("\"hello {name} and \\{literal}\""), "got: {formatted}");
+        assert!(formatted.contains("\"line one\nline two\""), "got: {formatted}");
+        assert_eq!(format_source(&formatted, &FormatConfig::default()).expect("idempotent"), formatted);
     }
 }

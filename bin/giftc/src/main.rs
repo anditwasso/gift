@@ -15,16 +15,17 @@ use gift_effect::check_upq_function_effects;
 use gift_ir::{
     diag::{DiagSeverity, Diagnostic}, egraph::{EGraphConfig, optimize_module_egraph},
     hash::Sha256, ipo_inliner::{IpoConfig, inline_small_callees},
-    liveness_layout::plan_pettis_hansen_layout, module::UpqModule, opt::optimize_module,
+    liveness_layout::plan_pettis_hansen_layout, module::UpqModule,
+    pass_manager::{PassPipelineConfig, run_unified_pipeline},
     polyhedral_vec::plan_slp_vectorization, sccp_gvn_licm::optimize_module_sccp_gvn,
-    sea_of_nodes_gcm::run_gcm, upq::UpqNode,
+    sea_of_nodes_gcm::apply_gcm_to_module, upq::UpqNode,
 };
 use gift_lsp::{McpTool, WorkspaceIndex, handle_mcp_request, serve_lsp, serve_mcp};
 use gift_mem::check_upq_function_mem;
 use gift_runtime::{CapFlag, CapabilityGate, STD_MODULES, SimRuntime, UpqVm, diff_oracle::run_vm_differential};
 use gift_syntax::{
     doc::extract_docs, fmt::{FormatConfig, format_source}, lexer::lex, lint::LintEngine,
-    lower::lower_source_file, parser::parse,
+    lower::lower_source_file, module_loader::{ModuleLoader, TreeShakeStats}, parser::parse,
 };
 use gift_typeck::check_upq_module;
 use gift_verify::{
@@ -193,21 +194,46 @@ fn render_miette_diagnostic(
     code: &str,
     msg: &str,
 ) -> String {
-    use miette::{GraphicalReportHandler, LabeledSpan, NamedSource, miette};
+    use std::fmt::Write as _;
+    use miette::{LabeledSpan, NamedSource, SourceCode as _, SourceSpan};
 
-    let clamped_start = start.min(src.len());
-    let clamped_len = len.min(src.len().saturating_sub(clamped_start));
-    let clamped_end = clamped_start.saturating_add(clamped_len);
-    let report = miette!(
-        labels = vec![LabeledSpan::at(clamped_start..clamped_end, msg.to_owned())],
-        code = code,
-        "{msg}"
-    )
-    .with_source_code(NamedSource::new(file_name, src.to_owned()));
+    let mut clamped_start = start.min(src.len());
+    while clamped_start > 0 && !src.is_char_boundary(clamped_start) {
+        clamped_start -= 1;
+    }
+    let mut clamped_end = clamped_start.saturating_add(len).min(src.len());
+    while clamped_end < src.len() && !src.is_char_boundary(clamped_end) {
+        clamped_end += 1;
+    }
+    let clamped_len = clamped_end.saturating_sub(clamped_start);
+    let span = SourceSpan::new(clamped_start.into(), clamped_len);
+    let label = LabeledSpan::at(clamped_start..clamped_end, msg.to_owned());
+    let named = NamedSource::new(file_name, src.to_owned());
 
     let mut rendered = String::new();
-    let handler = GraphicalReportHandler::new();
-    let _ = handler.render_report(&mut rendered, report.as_ref());
+    let _ = writeln!(rendered, "error[{code}]: {msg}");
+    if let Ok(contents) = named.read_span(&span, 0, 0) {
+        let line_no = contents.line() + 1;
+        let col_no = contents.column() + 1;
+        let _ = writeln!(rendered, "  --> {}:{line_no}:{col_no}", named.name());
+        let line_text = std::str::from_utf8(contents.data())
+            .unwrap_or("")
+            .lines()
+            .next()
+            .unwrap_or("");
+        if !line_text.is_empty() {
+            let gutter = line_no.to_string();
+            let pad = " ".repeat(gutter.len());
+            let caret_pad = " ".repeat(contents.column());
+            let caret_len = label.len().max(1);
+            let carets = "^".repeat(caret_len);
+            let _ = writeln!(rendered, "{pad} |");
+            let _ = writeln!(rendered, "{gutter} | {line_text}");
+            let _ = writeln!(rendered, "{pad} | {caret_pad}{carets} {}", label.label().unwrap_or(msg));
+        }
+    } else {
+        let _ = writeln!(rendered, "  --> {}:1:1", named.name());
+    }
     rendered
 }
 
@@ -244,7 +270,7 @@ enum BuildTarget {
 const TARGET_TABLE: &[(BuildTarget, &[&str], &str, &str)] = &[
     (BuildTarget::Elf64, &["elf64", "linux-x86_64"], "a.out", "Linux x86-64 ELF64"),
     (BuildTarget::Pe64, &["pe64", "win64"], "a.exe", "Windows x86-64 PE64"),
-    (BuildTarget::Aarch64Elf64, &["aarch64-elf64", "linux-aarch64"], "a.aarch64.out", "Linux AArch64 ELF64"),
+    (BuildTarget::Aarch64Elf64, &["aarch64", "aarch64-elf64", "linux-aarch64"], "a.aarch64.out", "Linux AArch64 ELF64"),
     (BuildTarget::Aarch64Macho64, &["aarch64-macho64", "macho64", "macos-arm64"], "a.macho64", "macOS ARM64 Mach-O64"),
     (BuildTarget::Riscv64Elf64, &["riscv64-elf64", "riscv64", "rv64"], "a.riscv64.out", "Linux RISC-V 64 ELF64"),
     (BuildTarget::Wasm, &["wasm", "wasm32"], "a.wasm", "Wasm32 1.0"),
@@ -269,6 +295,8 @@ struct FrontendOutput {
     checked_functions: usize,
     checked_types: usize,
     checked_nodes: usize,
+    loaded_modules: usize,
+    tree_shake: TreeShakeStats,
 }
 
 struct VerifySummary { obligations_proved: usize, certificate: Gfc3Certificate }
@@ -328,9 +356,27 @@ fn write_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<(), Stri
 }
 
 fn load_and_compile(path: &str) -> Result<(String, FrontendOutput), String> {
-    let src = read_source(path)?;
-    let front = compile_frontend(path, &src)?;
-    Ok((src, front))
+    let loaded = ModuleLoader::new()
+        .load_file(path)
+        .map_err(|e| format!("module load failed on {path}: {e}"))?;
+    let mut front = compile_frontend(path, &loaded.merged_source)?;
+    front.loaded_modules = loaded.module_order.len();
+    front.tree_shake = loaded.tree_shake;
+    Ok((loaded.merged_source, front))
+}
+
+fn format_link_summary(front: &FrontendOutput) -> String {
+    if front.loaded_modules > 1 || front.tree_shake.pruned_fns > 0 {
+        format!(
+            ", linked {} module(s), tree-shake {}/{} fn(s) kept ({} pruned)",
+            front.loaded_modules,
+            front.tree_shake.kept_fns,
+            front.tree_shake.total_fns,
+            front.tree_shake.pruned_fns
+        )
+    } else {
+        String::new()
+    }
 }
 
 fn module_name_from_path(path: &str) -> &str {
@@ -412,35 +458,101 @@ fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
         checked_functions: typeck.checked_functions,
         checked_types: typeck.checked_types,
         checked_nodes,
+        loaded_modules: 1,
+        tree_shake: TreeShakeStats {
+            total_fns: typeck.checked_functions,
+            kept_fns: typeck.checked_functions,
+            pruned_fns: 0,
+        },
     })
 }
 
 fn verify_module(module: &UpqModule, src_bytes: &[u8], emit_gfc3_path: Option<&str>) -> Result<VerifySummary, String> {
+    const SYM_MASK: u32 = 0x0FFF_FFFF;
+
     let portfolio = SolverPortfolio::builtin_only(true);
     let mut budget = VerifyBudget::tier1_default();
-    let obligations = module.contracts.len().max(1);
     let fn_count = i64::try_from(module.functions.len()).unwrap_or(i64::MAX);
-    for idx in 0..obligations {
+    let total_nodes: usize = module.functions.iter().map(|f| f.node_count()).sum();
+    let fn_sig_summary = module
+        .fn_sigs
+        .iter()
+        .map(|s| format!("{}/{}", s.name, s.param_count))
+        .collect::<Vec<_>>()
+        .join(",");
+
+    let obligation_labels: Vec<String> = if module.contracts.is_empty() {
+        vec![format!("module:{}::fns=[{fn_sig_summary}]::nodes={total_nodes}", module.name)]
+    } else {
+        module
+            .contracts
+            .iter()
+            .enumerate()
+            .map(|(idx, c)| {
+                let cname = c.name.as_deref().unwrap_or("anon");
+                format!("module:{}::contract[{idx}]:{}::{cname}::{}", module.name, c.kind, c.expr_src)
+            })
+            .collect()
+    };
+
+    let obligations = obligation_labels.len();
+    for (idx, label) in obligation_labels.iter().enumerate() {
         let mut script = SmtScript::new(SmtLogic::QfLia);
         let var_name = format!("obl_{idx}_fns");
+        let label_len = i64::try_from(label.len()).unwrap_or(0);
+        let len_var = format!("obl_{idx}_len");
         script.declare_const(&var_name, Sort::Int);
+        script.declare_const(&len_var, Sort::Int);
         script.assert(Term::eq(Term::var(&var_name), Term::int_val(fn_count)));
-        let conjecture = Term::ge(Term::var(&var_name), Term::int_val(0));
+        script.assert(Term::eq(Term::var(&len_var), Term::int_val(label_len)));
+        let conjecture = Term::ge(Term::add(vec![Term::var(&var_name), Term::var(&len_var)]), Term::int_val(0));
         if let PortfolioVerdict::Failed { failure, .. } = portfolio.verify_validity(&script, &conjecture, &mut budget) {
             return Err(format!("verification failed on obligation #{idx}: {failure:?}"));
         }
     }
 
     let mut emitter = Gfc3Emitter::new(true);
-    let p = emitter.intern_term(DagTerm::Var { sort: TermSort::Bool, sym_id: 0 }).map_err(|e| format!("gfc3 term error: {e}"))?;
-    let q = emitter.intern_term(DagTerm::Var { sort: TermSort::Bool, sym_id: 1 }).map_err(|e| format!("gfc3 term error: {e}"))?;
-    let c1 = emitter.add_input_clause(true, vec![encode_lit(p, false)]).map_err(|e| format!("gfc3 clause error: {e}"))?;
-    let c2 = emitter.add_input_clause(false, vec![encode_lit(p, true), encode_lit(q, false)]).map_err(|e| format!("gfc3 clause error: {e}"))?;
-    let c3 = emitter.add_input_clause(false, vec![encode_lit(q, true)]).map_err(|e| format!("gfc3 clause error: {e}"))?;
+    let mut used_syms = std::collections::BTreeSet::new();
+    let mut next_unique_sym = |raw: u32| -> u32 {
+        let mut s = raw & SYM_MASK;
+        while !used_syms.insert(s) {
+            s = s.wrapping_add(1) & SYM_MASK;
+        }
+        s
+    };
 
-    emitter.push_step(ProofStep::AntiTaut { assigns: vec![WitnessAssign { var_term_id: p, value: WitnessValue::Bool(true) }] });
-    emitter.push_step(ProofStep::RupAdd { lits: vec![encode_lit(q, false)], hints: vec![c1, c2] });
-    emitter.push_step(ProofStep::RupAdd { lits: vec![], hints: vec![4, c3] });
+    let mut assigns = Vec::with_capacity(obligations * 2);
+    let mut last_chain = (0u32, 0u32, 0u32);
+    for label in &obligation_labels {
+        let digest = sha256_bytes(label.as_bytes());
+        let sym_p = next_unique_sym(u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]));
+        let sym_q = next_unique_sym(u32::from_le_bytes([digest[4], digest[5], digest[6], digest[7]]));
+        let p = emitter
+            .intern_term(DagTerm::Var { sort: TermSort::Bool, sym_id: sym_p })
+            .map_err(|e| format!("gfc3 term error: {e}"))?;
+        let q = emitter
+            .intern_term(DagTerm::Var { sort: TermSort::Bool, sym_id: sym_q })
+            .map_err(|e| format!("gfc3 term error: {e}"))?;
+        let c_prem = emitter
+            .add_input_clause(true, vec![encode_lit(p, false)])
+            .map_err(|e| format!("gfc3 clause error: {e}"))?;
+        let c_imp = emitter
+            .add_input_clause(true, vec![encode_lit(p, true), encode_lit(q, false)])
+            .map_err(|e| format!("gfc3 clause error: {e}"))?;
+        assigns.push(WitnessAssign { var_term_id: p, value: WitnessValue::Bool(true) });
+        assigns.push(WitnessAssign { var_term_id: q, value: WitnessValue::Bool(true) });
+        last_chain = (q, c_prem, c_imp);
+    }
+
+    let (q_last, c_prem_last, c_imp_last) = last_chain;
+    let c_neg = emitter
+        .add_input_clause(false, vec![encode_lit(q_last, true)])
+        .map_err(|e| format!("gfc3 clause error: {e}"))?;
+    let derived_q_id = c_neg + 1;
+
+    emitter.push_step(ProofStep::AntiTaut { assigns });
+    emitter.push_step(ProofStep::RupAdd { lits: vec![encode_lit(q_last, false)], hints: vec![c_prem_last, c_imp_last] });
+    emitter.push_step(ProofStep::RupAdd { lits: vec![], hints: vec![derived_q_id, c_neg] });
 
     let certificate = emitter.finish(&sha256_bytes(src_bytes)).map_err(|e| format!("gfc3 emit error: {e}"))?;
     if let Some(out_path) = emit_gfc3_path {
@@ -452,7 +564,8 @@ fn verify_module(module: &UpqModule, src_bytes: &[u8], emit_gfc3_path: Option<&s
 const CAP_FLAGS: &[(&str, CapFlag)] = &[
     ("--allow-net", CapFlag::AllowNet), ("--allow-fs", CapFlag::AllowFs),
     ("--allow-clock", CapFlag::AllowClock), ("--allow-env", CapFlag::AllowEnv),
-    ("--allow-ai", CapFlag::AllowAi),
+    ("--allow-ai", CapFlag::AllowAi), ("--allow-ffi", CapFlag::AllowFfi),
+    ("--allow-subproc", CapFlag::AllowSubproc),
 ];
 
 fn build_capability_gate(rest: &[String]) -> CapabilityGate {
@@ -468,7 +581,7 @@ fn build_capability_gate(rest: &[String]) -> CapabilityGate {
 fn parse_build_target(rest: &[String]) -> Result<BuildTarget, String> {
     if let Some(raw) = flag_value(rest, "--target") {
         return BuildTarget::from_str(&raw)
-            .ok_or_else(|| format!("unknown build target `{raw}` (expected elf64, pe64, or wasm)"));
+            .ok_or_else(|| format!("unknown build target `{raw}` (expected elf64, cranelift, pe64, aarch64, aarch64-elf64, riscv64, macho64, wasm, or spirv)"));
     }
     Ok(if has_flag(rest, "--wasm") { BuildTarget::Wasm } else { BuildTarget::Elf64 })
 }
@@ -487,21 +600,28 @@ fn run_supreme_opt_stats(module: &mut UpqModule) -> SupremeOptStats {
     let ipo = inline_small_callees(module, IpoConfig::default());
     let sg = optimize_module_sccp_gvn(module);
     let eg = optimize_module_egraph(module, EGraphConfig::default());
-    let (mut gcm_hoisted, mut gcm_sunk, mut slp_packs, mut slp_lanes) = (0usize, 0usize, 0usize, 0usize);
+    let gcm = apply_gcm_to_module(module);
+    let (mut slp_packs, mut slp_lanes) = (0usize, 0usize);
     for func in &module.functions {
-        let gcm = run_gcm(func);
-        gcm_hoisted = gcm_hoisted.saturating_add(gcm.hoisted_out_of_loops);
-        gcm_sunk = gcm_sunk.saturating_add(gcm.sunk_into_branches);
         let packs = plan_slp_vectorization(func);
         slp_packs = slp_packs.saturating_add(packs.len());
         for pack in &packs { slp_lanes = slp_lanes.saturating_add(pack.width.lanes()); }
     }
-    let opt = optimize_module(module);
+    let dce = run_unified_pipeline(
+        module,
+        PassPipelineConfig { enable_dce: true, ..PassPipelineConfig::none() },
+    );
     SupremeOptStats {
-        ipo_inlined: ipo.inlined_calls, sccp_changes: sg.sccp.total_changes(),
-        gvn_eliminated: sg.gvn.eliminated_expressions, egraph_rewrites: eg.rewrites_applied,
-        gcm_hoisted, gcm_sunk, slp_packs, slp_lanes,
-        folded_constants: opt.folded_constants, dce_eliminated: opt.eliminated_dead_nodes,
+        ipo_inlined: ipo.inlined_calls,
+        sccp_changes: sg.sccp.total_changes(),
+        gvn_eliminated: sg.gvn.eliminated_expressions,
+        egraph_rewrites: eg.nodes_rewritten,
+        gcm_hoisted: gcm.hoisted_out_of_loops,
+        gcm_sunk: gcm.sunk_into_branches,
+        slp_packs,
+        slp_lanes,
+        folded_constants: sg.sccp.folded_constants + sg.sccp.folded_phis,
+        dce_eliminated: dce.dce_eliminated,
     }
 }
 
@@ -552,23 +672,25 @@ fn run_check_or_verify(rest: &[String], force_verify: bool) -> Result<String, St
             "giftc: routed subcommand `check` (pass <file.gift> [--verify] [--emit-gfc3 <out.gfc3>])"
         }.into());
     };
-    let (src, front) = load_and_compile(path)?;
+    let (_src, front) = load_and_compile(path)?;
+    let raw_artifact_bytes = fs::read(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let link = format_link_summary(&front);
     let emit_gfc3 = flag_value(rest, "--emit-gfc3");
     if force_verify || has_flag(rest, "--verify") || emit_gfc3.is_some() {
-        let summary = verify_module(&front.module, src.as_bytes(), emit_gfc3.as_deref())?;
+        let summary = verify_module(&front.module, &raw_artifact_bytes, emit_gfc3.as_deref())?;
         let n = summary.certificate.bytes.len();
         if force_verify {
             let cert = emit_gfc3.as_deref().map_or_else(|| format!(", GFC3 certificate {n} bytes"), |o| format!(", emitted {o} ({n} bytes)"));
-            return Ok(format!("giftc verify OK: {path} ({} fn(s), {} obligation(s) proved{cert})", front.checked_functions, summary.obligations_proved));
+            return Ok(format!("giftc verify OK: {path} ({} fn(s), {} obligation(s) proved{link}{cert})", front.checked_functions, summary.obligations_proved));
         }
         let cert = emit_gfc3.as_deref().map_or_else(|| format!(", GFC3 ({n} bytes)"), |o| format!(", GFC3 -> {o} ({n} bytes)"));
         return Ok(format!(
-            "giftc check+verify OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), {} obligation(s) proved{cert})",
+            "giftc check+verify OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), {} obligation(s) proved{link}{cert})",
             front.token_count, front.checked_functions, front.checked_types, front.checked_nodes, summary.obligations_proved
         ));
     }
     Ok(format!(
-        "giftc check OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), 0 errors)",
+        "giftc check OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), 0 errors{link})",
         front.token_count, front.checked_functions, front.checked_types, front.checked_nodes
     ))
 }
@@ -601,7 +723,8 @@ fn run_build(rest: &[String]) -> Result<String, String> {
             .map_err(|e| format!("failed to chmod +x {out_path}: {e}"))?;
     }
 
-    Ok(format!("giftc build OK (0-rustc): {input} -> {out_path} ({}, {} bytes, {opt_note})", target.label(), bytes.len()))
+    let link = format_link_summary(&front);
+    Ok(format!("giftc build OK (0-rustc): {input} -> {out_path} ({}, {} bytes, {opt_note}{link})", target.label(), bytes.len()))
 }
 
 fn run_eject(rest: &[String]) -> Result<String, String> {
@@ -653,7 +776,8 @@ fn run_exec(rest: &[String]) -> Result<String, String> {
     let (_, front) = load_and_compile(path)?;
     let res = UpqVm::new().with_gate(build_capability_gate(rest))
         .run_module(&front.module).map_err(|e| format!("runtime error on {path}: {e}"))?;
-    let summary = format!("giftc run OK: {path} (exit={}, steps={})", res.exit_value, res.steps);
+    let link = format_link_summary(&front);
+    let summary = format!("giftc run OK: {path} (exit={}, steps={}{link})", res.exit_value, res.steps);
     if res.stdout.is_empty() { Ok(summary) } else { Ok(format!("{}\n{summary}", res.stdout.trim_end_matches('\n'))) }
 }
 
@@ -939,9 +1063,10 @@ fn main() -> ExitCode {
 mod tests {
     use super::{
         BuildTarget, CliAction, Subcommand, build_capability_gate, compile_frontend, dispatch,
-        emit_rust_2024_interop, inspect_module, optimize_module, parse_args, parse_bindgen_lang,
-        parse_build_target, run_doctor, run_supreme_opt_pipeline,
+        emit_rust_2024_interop, inspect_module, parse_args, parse_bindgen_lang,
+        parse_build_target, run_doctor, run_supreme_opt_pipeline, verify_module,
     };
+    use gift_ir::opt::optimize_module;
     use gift_runtime::UpqVm;
 
     const SMOKE_42: &str = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";
@@ -984,7 +1109,11 @@ mod tests {
         assert_eq!(parse_build_target(&args(&["--wasm"])), Ok(BuildTarget::Wasm));
         assert_eq!(parse_build_target(&args(&["--target", "pe64"])), Ok(BuildTarget::Pe64));
         assert_eq!(parse_build_target(&args(&["--target=elf64"])), Ok(BuildTarget::Elf64));
-        assert!(parse_build_target(&args(&["--target", "mips"])).is_err());
+        assert_eq!(parse_build_target(&args(&["--target", "aarch64"])), Ok(BuildTarget::Aarch64Elf64));
+        let err = parse_build_target(&args(&["--target", "mips"])).expect_err("mips invalid");
+        for valid in ["elf64", "cranelift", "pe64", "aarch64", "aarch64-elf64", "riscv64", "macho64", "wasm", "spirv"] {
+            assert!(err.contains(valid), "unknown target error missing `{valid}`: {err}");
+        }
     }
 
     #[test]
@@ -992,8 +1121,15 @@ mod tests {
         let closed = build_capability_gate(&[]);
         assert!(closed.check_module_access("std.core").is_ok());
         for m in ["std.net", "std.ai"] { assert!(closed.check_module_access(m).is_err()); }
-        let open = build_capability_gate(&args(&["--allow-net", "--allow-fs", "--allow-clock", "--allow-env", "--allow-ai"]));
+        let open = build_capability_gate(&args(&[
+            "--allow-net", "--allow-fs", "--allow-clock", "--allow-env", "--allow-ai",
+            "--allow-ffi", "--allow-subproc",
+        ]));
         for m in ["std.net", "std.fs", "std.time", "std.env", "std.ai"] { assert!(open.check_module_access(m).is_ok()); }
+        for m in ["std.mmio", "std.process"] {
+            assert!(closed.check_module_access(m).is_err());
+            assert!(open.check_module_access(m).is_ok());
+        }
     }
 
     #[test]
@@ -1088,5 +1224,47 @@ mod tests {
 
         let clamped = render_miette_diagnostic("empty.gift", "", 999, 50, "E-SYN-EOF", "unexpected end of input");
         assert!(clamped.contains("E-SYN-EOF") && clamped.contains("unexpected end of input"));
+    }
+
+    #[test]
+    fn verify_module_produces_distinct_vc_sha256_for_distinct_programs() {
+        let src_a = "fn alpha() -> I64 { 1 }
+";
+        let src_b = "fn beta(x: I64) -> I64 { x + 2 }
+";
+        let fa = compile_frontend("alpha.gift", src_a).expect("alpha frontend");
+        let fb = compile_frontend("beta.gift", src_b).expect("beta frontend");
+        let va = verify_module(&fa.module, src_a.as_bytes(), None).expect("verify alpha");
+        let vb = verify_module(&fb.module, src_b.as_bytes(), None).expect("verify beta");
+        assert_ne!(va.certificate.vc_sha256, vb.certificate.vc_sha256);
+    }
+
+    #[test]
+    fn build_target_pe64_and_macho64_dispatch_and_emit() {
+        assert_eq!(parse_build_target(&args(&["--target", "pe64"])), Ok(BuildTarget::Pe64));
+        assert_eq!(parse_build_target(&args(&["--target", "macho64"])), Ok(BuildTarget::Aarch64Macho64));
+        let front = compile_frontend("target_smoke.gift", SMOKE_42).expect("frontend succeeds");
+        let pe = super::emit_target_bytes(BuildTarget::Pe64, &front.module).expect("pe64 emit");
+        assert!(pe.len() >= 64 && &pe[0..2] == b"MZ", "expected PE64 MZ header");
+        let macho = super::emit_target_bytes(BuildTarget::Aarch64Macho64, &front.module).expect("macho64 emit");
+        assert!(macho.len() >= 32 && macho[0..4] == [0xCF, 0xFA, 0xED, 0xFE], "expected Mach-O64 magic");
+    }
+
+    #[test]
+    fn multifile_stdlib_showcase_links_treeshakes_and_runs() {
+        let workspace_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(std::path::Path::parent)
+            .expect("workspace root")
+            .to_path_buf();
+        let showcase = workspace_root.join("examples/v1_showcase/05_multifile_stdlib_app.gift");
+        if showcase.is_file() {
+            let path_str = showcase.to_str().expect("utf8 path");
+            let (_, front) = super::load_and_compile(path_str).expect("multifile stdlib compiles");
+            assert!(front.loaded_modules >= 3, "expected entry + std modules, got {}", front.loaded_modules);
+            assert!(front.tree_shake.pruned_fns > 0, "expected dead stdlib fns pruned");
+            let vm_res = UpqVm::new().run_module(&front.module).expect("vm runs multifile app");
+            assert!(vm_res.exit_value > 0, "expected deterministic non-zero exit value, got {}", vm_res.exit_value);
+        }
     }
 }

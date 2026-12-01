@@ -2,16 +2,106 @@
 /// Zone: ZoneB | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type TxHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Isolation: 1 = ReadCommitted, 2 = RepeatableRead, 3 = Serializable.
+/// State: 0 = Open, 1 = Committed, 2 = Aborted.
+type TxScope {
+  #1 tx_id: I64
+  #2 isolation_level: I64
+  #3 state: I64
+  #4 write_count: I64
+  #5 savepoint_depth: I64
+  #6 deadline_ms: I64
+}
+
+type TxOutcome {
+  #1 tx_id: I64
+  #2 final_state: I64
+  #3 writes_applied: I64
 }
 
 port TxPort {
-  fn version() -> I64
-  fn check_ready(h: TxHandle) -> Bool
+  fn begin_tx(isolation_level: I64, deadline_ms: I64) -> TxScope
+  fn commit_tx(tx: TxScope) -> TxOutcome
+  fn abort_tx(tx: TxScope) -> TxOutcome
+  fn create_savepoint(tx: TxScope) -> TxScope
+  fn rollback_savepoint(tx: TxScope) -> TxScope
 }
 
-fn default_handle() -> TxHandle {
-  TxHandle { id: 1, epoch: 1 }
+/// Returns true iff the transaction is still Open and before its deadline.
+fn is_tx_open(tx: TxScope, now_ms: I64) -> Bool {
+  when tx.state != 0 {
+    false
+  } else {
+    now_ms < tx.deadline_ms
+  }
+}
+
+/// Returns true iff the transaction runs at Serializable isolation (level 3).
+fn is_serializable(tx: TxScope) -> Bool {
+  tx.isolation_level == 3
+}
+
+/// Records a write inside an open, non-expired transaction scope.
+fn record_write(tx: TxScope, now_ms: I64) -> TxScope {
+  always must_be_open: tx.state == 0
+  always before_deadline: now_ms < tx.deadline_ms
+  always non_neg_writes: tx.write_count >= 0
+  never write_after_close: tx.state != 0
+  bind next = TxScope {
+    tx_id: tx.tx_id,
+    isolation_level: tx.isolation_level,
+    state: 0,
+    write_count: tx.write_count + 1,
+    savepoint_depth: tx.savepoint_depth,
+    deadline_ms: tx.deadline_ms
+  }
+  keep writes_increased: next.write_count == tx.write_count + 1
+  next
+}
+
+/// Pushes a nested savepoint onto an open transaction without exceeding `max_depth`.
+fn push_savepoint(tx: TxScope, max_depth: I64) -> TxScope {
+  always must_be_open: tx.state == 0
+  always non_neg_depth: tx.savepoint_depth >= 0
+  always below_max_depth: tx.savepoint_depth < max_depth
+  never depth_overflow: tx.savepoint_depth >= max_depth
+  bind next = TxScope {
+    tx_id: tx.tx_id,
+    isolation_level: tx.isolation_level,
+    state: 0,
+    write_count: tx.write_count,
+    savepoint_depth: tx.savepoint_depth + 1,
+    deadline_ms: tx.deadline_ms
+  }
+  keep within_depth: next.savepoint_depth <= max_depth
+  next
+}
+
+/// Consumes an open transaction into a Committed outcome before its deadline.
+fn commit_scope(tx: TxScope, now_ms: I64) -> TxOutcome {
+  always must_be_open: tx.state == 0
+  always before_deadline: now_ms < tx.deadline_ms
+  always non_neg_writes: tx.write_count >= 0
+  never double_commit: tx.state == 1
+  bind out = TxOutcome {
+    tx_id: tx.tx_id,
+    final_state: 1,
+    writes_applied: tx.write_count
+  }
+  keep is_committed: out.final_state == 1
+  out
+}
+
+/// Consumes an open transaction into an Aborted outcome with zero applied writes.
+fn abort_scope(tx: TxScope) -> TxOutcome {
+  always must_be_open: tx.state == 0
+  never abort_committed: tx.state == 1
+  bind out = TxOutcome {
+    tx_id: tx.tx_id,
+    final_state: 2,
+    writes_applied: 0
+  }
+  keep is_aborted: out.final_state == 2
+  keep zero_applied: out.writes_applied == 0
+  out
 }

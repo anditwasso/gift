@@ -2,6 +2,16 @@
 //!
 //! Emits zero-drift bindings directly from [`gift_ir::module::UpqModule`] without external
 //! dependencies across TypeScript (`.d.ts`), Python 3.11+ (`.py`), and WIT (`.wit`).
+//!
+//! # Security & Type Invariants
+//! - **Fail-closed `Secret` redaction**: `Secret`-tainted types and `Secret`-typed struct/enum
+//!   fields are NEVER emitted into public JSON/TypeScript/Python/WIT DTO serializers. Secret types
+//!   lower to opaque redacted markers (`toJSON(): never`, `PermissionError`, `redacted-handle: u64`),
+//!   and secret fields are omitted from public DTO projections.
+//! - **Fixed-precision `Decimal`**: `Decimal` / `FixedDecimal` types lower to exact base-10
+//!   representations (`value: string` + `scale`), never IEEE-754 binary floating-point.
+//! - **Canonical `Outcome4`**: All fallible/unwinding functions wrap returns in the 4-state
+//!   `GFABI1` `Outcome4` envelope (`ok` | `fail` | `cancel` | `halt`).
 
 use core::fmt::Write as _;
 
@@ -12,6 +22,19 @@ use gift_ir::module::{
 use gift_ir::upq::{TypeId, UnwindTier, ZoneTag};
 
 const PRIM_IDS: [TypeId; 6] = [TY_UNIT, TY_BOOL, TY_I64, TY_U64, TY_F64, TY_STR];
+const VARIANT_PREFIX: &str = "variant:";
+const SECRET_REDACTED_LITERAL: &str = "<REDACTED:SECRET>";
+
+/// Security audit finding produced when inspecting a module's polyglot FFI/wire boundary.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct SecretRedactionViolation {
+    /// Machine-readable category (`"secret_return"`, `"secret_field_redacted"`, `"secret_variant_redacted"`).
+    pub kind: &'static str,
+    /// Enclosing function or type name.
+    pub owner: String,
+    /// Human-readable description of the redaction or fail-closed rejection.
+    pub detail: String,
+}
 
 /// Reserved TypeScript / ECMAScript keywords and built-in primitive type names.
 const TS_KEYWORDS: &[&str] = &[
@@ -101,7 +124,7 @@ const TS_SPEC: TargetSpec = TargetSpec {
     type_dedup_prefix: "T",
     fn_dedup_prefix: "Fn",
     dedup_sep: "_",
-    reserved_types: &["Outcome4Tag", "Outcome4Error", "Outcome4"],
+    reserved_types: &["Outcome4Tag", "Outcome4Error", "Outcome4", "GIFT_SECRET_REDACTED"],
     escape_backslash: false,
     doc_replace: Some(("*/", "* /")),
     return_style: ReturnStyle::Wrap("Outcome4<", ">"),
@@ -116,7 +139,7 @@ const PY_SPEC: TargetSpec = TargetSpec {
     dedup_sep: "_",
     reserved_types: &[
         "T", "E", "Outcome4Tag", "Outcome4Error", "OutcomeOk", "OutcomeFail", "OutcomeCancel",
-        "OutcomeHalt", "Outcome4",
+        "OutcomeHalt", "Outcome4", "PyDecimal", "Enum", "NoReturn",
     ],
     escape_backslash: true,
     doc_replace: Some(("\"\"\"", "'''")),
@@ -181,13 +204,131 @@ const WIT_TYPES_PREAMBLE: &str = concat!(
     "        cancel(string),\n        halt(u32),\n    }\n",
 );
 
+enum TypeKind<'a> {
+    SecretOpaque,
+    FixedDecimal,
+    SumEnum {
+        variants: Vec<(&'a str, TypeId)>,
+        is_unit_only: bool,
+    },
+    TypedRecord {
+        fields: &'a [(String, TypeId)],
+        has_secret_field: bool,
+    },
+    ZstSentinel,
+    RawLayout,
+}
+
 struct PreparedBindings<'a> {
     mod_clean: String,
-    records: Vec<(&'a IrTypeInfo, String)>,
+    records: Vec<(&'a IrTypeInfo, String, TypeKind<'a>)>,
     type_name_map: Vec<(TypeId, String)>,
     non_builtin_sigs: Vec<&'a IrFnSig>,
     fn_names: Vec<String>,
     module_contracts: Vec<&'a ContractDef>,
+    has_secret_opaque: bool,
+    has_fixed_decimal: bool,
+    has_unit_enum: bool,
+}
+
+/// Audits `module` for fail-closed `Secret` boundary violations and redactions.
+///
+/// - Functions returning a `Secret` type are flagged with `kind == "secret_return"`.
+/// - Struct fields or enum variants carrying a `Secret` type are recorded as
+///   `"secret_field_redacted"` / `"secret_variant_redacted"`.
+#[must_use]
+pub fn audit_polyglot_secret_boundary(module: &UpqModule) -> Vec<SecretRedactionViolation> {
+    let mut findings = Vec::new();
+    for info in &module.types {
+        if PRIM_IDS.contains(&info.id) || is_secret_type_info(info) {
+            continue;
+        }
+        if let Some(fields) = module.type_fields.get(&info.id.raw()) {
+            let is_enum = !fields.is_empty() && fields.iter().all(|(n, _)| n.starts_with(VARIANT_PREFIX));
+            for (fname, fty) in fields {
+                if is_secret_type_id(module, *fty) {
+                    if is_enum {
+                        let vname = fname.strip_prefix(VARIANT_PREFIX).unwrap_or(fname);
+                        findings.push(SecretRedactionViolation {
+                            kind: "secret_variant_redacted",
+                            owner: info.name.clone(),
+                            detail: format!(
+                                "enum variant `{vname}` carries Secret payload (TypeId({})) and is redacted from public DTOs",
+                                fty.raw()
+                            ),
+                        });
+                    } else {
+                        findings.push(SecretRedactionViolation {
+                            kind: "secret_field_redacted",
+                            owner: info.name.clone(),
+                            detail: format!(
+                                "struct field `{fname}` carries Secret type (TypeId({})) and is redacted from public DTOs",
+                                fty.raw()
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    for sig in &module.fn_sigs {
+        if BuiltinIntrinsic::from_name(&sig.name).is_some() || sig.name.starts_with("__gift_") {
+            continue;
+        }
+        if is_secret_type_id(module, sig.ret_type) {
+            findings.push(SecretRedactionViolation {
+                kind: "secret_return",
+                owner: sig.name.clone(),
+                detail: format!(
+                    "function `{}` returns Secret type (TypeId({})) across public FFI/wire boundary",
+                    sig.name,
+                    sig.ret_type.raw()
+                ),
+            });
+        }
+    }
+    findings
+}
+
+/// Fail-closed TypeScript `.d.ts` emission: rejects modules whose exported functions return
+/// a `Secret` type directly across the FFI/wire boundary.
+///
+/// # Errors
+/// Returns all `"secret_return"` [`SecretRedactionViolation`] entries if any exported function
+/// attempts to return a `Secret`-tainted type.
+pub fn emit_typescript_dts_checked(module: &UpqModule) -> Result<String, Vec<SecretRedactionViolation>> {
+    reject_secret_returns(module)?;
+    Ok(emit_typescript_dts(module))
+}
+
+/// Fail-closed Python 3.11+ emission: rejects modules whose exported functions return
+/// a `Secret` type directly across the FFI/wire boundary.
+///
+/// # Errors
+/// Returns all `"secret_return"` [`SecretRedactionViolation`] entries if any exported function
+/// attempts to return a `Secret`-tainted type.
+pub fn emit_python_typing_checked(module: &UpqModule) -> Result<String, Vec<SecretRedactionViolation>> {
+    reject_secret_returns(module)?;
+    Ok(emit_python_typing(module))
+}
+
+/// Fail-closed WIT emission: rejects modules whose exported functions return
+/// a `Secret` type directly across the FFI/wire boundary.
+///
+/// # Errors
+/// Returns all `"secret_return"` [`SecretRedactionViolation`] entries if any exported function
+/// attempts to return a `Secret`-tainted type.
+pub fn emit_wit_interface_checked(module: &UpqModule) -> Result<String, Vec<SecretRedactionViolation>> {
+    reject_secret_returns(module)?;
+    Ok(emit_wit_interface(module))
+}
+
+fn reject_secret_returns(module: &UpqModule) -> Result<(), Vec<SecretRedactionViolation>> {
+    let blocking: Vec<SecretRedactionViolation> = audit_polyglot_secret_boundary(module)
+        .into_iter()
+        .filter(|v| v.kind == "secret_return")
+        .collect();
+    if blocking.is_empty() { Ok(()) } else { Err(blocking) }
 }
 
 /// Emits a deterministic TypeScript `.d.ts` declaration file for `module`.
@@ -200,36 +341,20 @@ pub fn emit_typescript_dts(module: &UpqModule) -> String {
     let _ = write!(
         out,
         "/**\n * Auto-generated Gift TypeScript bindings for `{}`.\n \
-         * ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n */\n\n",
+         * ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n \
+         * Security: Fail-closed Secret redaction enforced (no secret bytes in public DTO/JSON).\n */\n\n",
         prep.mod_clean
     );
     out.push_str(TS_OUTCOME4);
-
-    for (info, ident) in &prep.records {
-        let (eff_size, eff_align, is_zst) = effective_layout(info);
-        let raw = sanitize_doc_inline(&info.name, &TS_SPEC);
-        let _ = write!(
-            out,
-            "/**\n * `GFABI1` record view for Gift type `{raw}` (`TypeId({})`).\n \
-             * Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n \
-             * Qualifiers: copy={}, linear={}, secret={}\n */\nexport interface {ident} {{\n",
-            info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret
+    if prep.has_secret_opaque {
+        out.push_str(
+            "/** Unique brand preventing `Secret` handles from leaking into public JSON/DTOs. */\n\
+             declare const GIFT_SECRET_REDACTED: unique symbol;\n\n",
         );
-        if is_zst {
-            out.push_str(
-                "  /** Mandatory 1-byte `GFABI1` ZST sentinel (`ZERO-PAD-INVARIANT`). */\n  \
-                 readonly zstSentinel: 0;\n",
-            );
-        } else {
-            let _ = write!(
-                out,
-                "  /** Declaration-order `GFABI1` payload bytes (`ZERO-PAD-INVARIANT`). */\n  \
-                 readonly rawBytes: Readonly<Uint8Array>;\n  \
-                 /** Canonical `GFABI1` byte size. */\n  readonly byteLength: {eff_size};\n  \
-                 /** Canonical `GFABI1` byte alignment. */\n  readonly byteAlign: {eff_align};\n"
-            );
-        }
-        out.push_str("}\n\n");
+    }
+
+    for (info, ident, kind) in &prep.records {
+        emit_ts_type(&mut out, module, info, ident, kind, &prep.type_name_map);
     }
 
     let _ = write!(
@@ -256,34 +381,25 @@ pub fn emit_python_typing(module: &UpqModule) -> String {
     let _ = write!(
         out,
         "\"\"\"Auto-generated Gift Python 3.11+ typed bindings for `{}`.\n\n\
-         ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n\"\"\"\n\n\
+         ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n\
+         Security: Fail-closed Secret redaction enforced (no secret bytes in public DTO/JSON).\n\"\"\"\n\n\
          from __future__ import annotations\n\n\
-         from dataclasses import dataclass\n\
-         from typing import Generic, Literal, Protocol, TypedDict, TypeVar, runtime_checkable\n\n",
+         from dataclasses import dataclass\n",
         prep.mod_clean
+    );
+    if prep.has_fixed_decimal {
+        out.push_str("from decimal import Decimal as PyDecimal\n");
+    }
+    if prep.has_unit_enum {
+        out.push_str("from enum import Enum\n");
+    }
+    out.push_str(
+        "from typing import Generic, Literal, NoReturn, Protocol, TypedDict, TypeVar, runtime_checkable\n\n",
     );
     out.push_str(PY_OUTCOME4);
 
-    for (info, ident) in &prep.records {
-        let (eff_size, eff_align, is_zst) = effective_layout(info);
-        let raw = sanitize_doc_inline(&info.name, &PY_SPEC);
-        let _ = write!(
-            out,
-            "\n@dataclass(frozen=True)\nclass {ident}:\n    \
-             \"\"\"GFABI1 record for Gift type `{raw}` (TypeId({})).\n    \
-             Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n    \
-             Qualifiers: copy={}, linear={}, secret={}\n    \"\"\"\n\n",
-            info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret
-        );
-        if is_zst {
-            out.push_str("    zst_sentinel: int = 0\n\n");
-        } else {
-            let _ = write!(
-                out,
-                "    raw_bytes: bytes\n    byte_length: int = {eff_size}\n    \
-                 byte_align: int = {eff_align}\n\n"
-            );
-        }
+    for (info, ident, kind) in &prep.records {
+        emit_py_type(&mut out, module, info, ident, kind, &prep.type_name_map);
     }
 
     let _ = write!(
@@ -316,27 +432,15 @@ pub fn emit_wit_interface(module: &UpqModule) -> String {
     let _ = write!(
         out,
         "// Auto-generated Gift WebAssembly Component Model WIT interface for `{}`.\n\
-         // ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n\n\
+         // ABI: GFABI1 | Invariant: ZERO-PAD-INVARIANT | Deterministic polyglot bindgen.\n\
+         // Security: Fail-closed Secret redaction enforced (no raw secret bytes across WIT).\n\n\
          package gift:{pkg_mod}@0.2.0;\n\n",
         prep.mod_clean
     );
 
     out.push_str(WIT_TYPES_PREAMBLE);
-    for (info, ident) in &prep.records {
-        let (eff_size, eff_align, is_zst) = effective_layout(info);
-        let raw = sanitize_doc_inline(&info.name, &WIT_SPEC);
-        let _ = write!(
-            out,
-            "\n    /// `GFABI1` record for Gift type `{raw}` (`TypeId({})`).\n    \
-             /// Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes | copy={}, linear={}, secret={}\n    \
-             record {ident} {{\n",
-            info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret
-        );
-        out.push_str(if is_zst {
-            "        zst-sentinel: u8,\n    }\n"
-        } else {
-            "        raw-bytes: list<u8>,\n        byte-length: u32,\n        byte-align: u32,\n    }\n"
-        });
+    for (info, ident, kind) in &prep.records {
+        emit_wit_type(&mut out, module, info, ident, kind, &prep.type_name_map);
     }
     out.push_str("}\n\n");
 
@@ -455,8 +559,567 @@ fn skip_escaped_delim(chars: &[char], idx: &mut usize, delim: &[char]) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Shared target-driven emission, type-mapping, signature & identifier helpers
+// Per-target type emitters (Structs, Enums/Sum Types, Decimal, SecretOpaque)
 // ---------------------------------------------------------------------------
+
+fn emit_ts_type(
+    out: &mut String,
+    module: &UpqModule,
+    info: &IrTypeInfo,
+    ident: &str,
+    kind: &TypeKind<'_>,
+    type_name_map: &[(TypeId, String)],
+) {
+    let (eff_size, eff_align, _) = effective_layout(info);
+    let raw = sanitize_doc_inline(&info.name, &TS_SPEC);
+
+    match kind {
+        TypeKind::SecretOpaque => {
+            let _ = write!(
+                out,
+                "/**\n * `GFABI1` opaque secret handle for Gift type `{raw}` (`TypeId({})`).\n \
+                 * FAIL-CLOSED REDACTION: raw secret bytes are forbidden from public TS/JSON DTOs.\n \
+                 * Qualifiers: copy={}, linear={}, secret=true\n */\n\
+                 export interface {ident} {{\n  \
+                 /** Opaque brand preventing accidental JSON/wire leakage. */\n  \
+                 readonly [GIFT_SECRET_REDACTED]: true;\n  \
+                 /** Explicit fail-closed redaction marker. */\n  \
+                 readonly redacted: \"{SECRET_REDACTED_LITERAL}\";\n  \
+                 /** Fail-closed JSON serialization guard: secrets cannot be serialized to JSON. */\n  \
+                 toJSON(): never;\n}}\n\n",
+                info.id.raw(), info.is_copy, info.is_linear,
+            );
+        }
+        TypeKind::FixedDecimal => {
+            let _ = write!(
+                out,
+                "/**\n * `GFABI1` fixed-precision decimal for Gift type `{raw}` (`TypeId({})`).\n \
+                 * Exact base-10 wire representation (never IEEE-754 floating-point `number`).\n */\n\
+                 export interface {ident} {{\n  \
+                 /** Exact base-10 fixed-precision decimal string (e.g. `\"123.45\"`). */\n  \
+                 readonly value: string;\n  \
+                 /** Fixed decimal scale (fractional digits, `0..=28`). */\n  \
+                 readonly scale: number;\n}}\n\n",
+                info.id.raw(),
+            );
+        }
+        TypeKind::SumEnum { variants, is_unit_only } => {
+            let _ = write!(
+                out,
+                "/**\n * `GFABI1` sum type for Gift enum `{raw}` (`TypeId({})`).\n \
+                 * Variants: {} | Qualifiers: copy={}, linear={}, secret={}\n */\n",
+                info.id.raw(), variants.len(), info.is_copy, info.is_linear, info.is_secret,
+            );
+            let mut used_tags = Vec::with_capacity(variants.len());
+            if *is_unit_only {
+                let members: Vec<String> = variants
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, (vname, _))| {
+                        let tag = dedup_ident(
+                            sanitize_ts_type_ident(vname),
+                            &format!("V{idx}"),
+                            "_",
+                            &mut used_tags,
+                        );
+                        format!("\"{tag}\"")
+                    })
+                    .collect();
+                let _ = writeln!(out, "export type {ident} = {};\n", members.join(" | "));
+            } else {
+                let _ = writeln!(out, "export type {ident} =");
+                for (idx, (vname, payload_ty)) in variants.iter().enumerate() {
+                    let tag = dedup_ident(
+                        sanitize_ts_type_ident(vname),
+                        &format!("V{idx}"),
+                        "_",
+                        &mut used_tags,
+                    );
+                    if *payload_ty == TY_UNIT {
+                        let _ = writeln!(out, "  | {{ readonly tag: \"{tag}\" }}");
+                    } else if is_secret_type_id(module, *payload_ty) {
+                        let _ = writeln!(
+                            out,
+                            "  | {{ readonly tag: \"{tag}\"; readonly redacted: \"{SECRET_REDACTED_LITERAL}\" }}"
+                        );
+                    } else {
+                        let ty_str = type_for_id(module, *payload_ty, type_name_map, &TS_SPEC);
+                        let _ = writeln!(
+                            out,
+                            "  | {{ readonly tag: \"{tag}\"; readonly value: {ty_str} }}"
+                        );
+                    }
+                }
+                let _ = writeln!(out, ";\n");
+            }
+        }
+        TypeKind::TypedRecord { fields, .. } => {
+            let _ = write!(
+                out,
+                "/**\n * `GFABI1` typed record DTO for Gift struct `{raw}` (`TypeId({})`).\n \
+                 * Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n \
+                 * Qualifiers: copy={}, linear={}, secret={}\n */\nexport interface {ident} {{\n",
+                info.id.raw(), fields.len(), info.is_copy, info.is_linear, info.is_secret,
+            );
+            let mut used_fields = Vec::with_capacity(fields.len());
+            let mut emitted_public = 0usize;
+            for (idx, (fname, fty)) in fields.iter().enumerate() {
+                if is_secret_type_id(module, *fty) {
+                    let clean_f = sanitize_doc_inline(fname, &TS_SPEC);
+                    let _ = writeln!(
+                        out,
+                        "  /** REDACTED: Secret field `{clean_f}` omitted from public TS/JSON DTO (fail-closed). */"
+                    );
+                    continue;
+                }
+                let prop = dedup_ident(
+                    sanitize_ts_camel_ident(fname),
+                    &format!("F{idx}"),
+                    "_",
+                    &mut used_fields,
+                );
+                let ty_str = type_for_id(module, *fty, type_name_map, &TS_SPEC);
+                let _ = writeln!(out, "  readonly {prop}: {ty_str};");
+                emitted_public += 1;
+            }
+            if emitted_public == 0 {
+                let _ = write!(
+                    out,
+                    "  readonly [GIFT_SECRET_REDACTED]: true;\n  \
+                     readonly redacted: \"{SECRET_REDACTED_LITERAL}\";\n  \
+                     toJSON(): never;\n"
+                );
+            }
+            out.push_str("}\n\n");
+        }
+        TypeKind::ZstSentinel => {
+            let _ = write!(
+                out,
+                "/**\n * `GFABI1` record view for Gift type `{raw}` (`TypeId({})`).\n \
+                 * Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n \
+                 * Qualifiers: copy={}, linear={}, secret={}\n */\nexport interface {ident} {{\n  \
+                 /** Mandatory 1-byte `GFABI1` ZST sentinel (`ZERO-PAD-INVARIANT`). */\n  \
+                 readonly zstSentinel: 0;\n}}\n\n",
+                info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret,
+            );
+        }
+        TypeKind::RawLayout => {
+            let _ = write!(
+                out,
+                "/**\n * `GFABI1` record view for Gift type `{raw}` (`TypeId({})`).\n \
+                 * Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n \
+                 * Qualifiers: copy={}, linear={}, secret={}\n */\nexport interface {ident} {{\n  \
+                 /** Declaration-order `GFABI1` payload bytes (`ZERO-PAD-INVARIANT`). */\n  \
+                 readonly rawBytes: Readonly<Uint8Array>;\n  \
+                 /** Canonical `GFABI1` byte size. */\n  readonly byteLength: {eff_size};\n  \
+                 /** Canonical `GFABI1` byte alignment. */\n  readonly byteAlign: {eff_align};\n}}\n\n",
+                info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret,
+            );
+        }
+    }
+}
+
+fn emit_py_type(
+    out: &mut String,
+    module: &UpqModule,
+    info: &IrTypeInfo,
+    ident: &str,
+    kind: &TypeKind<'_>,
+    type_name_map: &[(TypeId, String)],
+) {
+    let (eff_size, eff_align, _) = effective_layout(info);
+    let raw = sanitize_doc_inline(&info.name, &PY_SPEC);
+
+    match kind {
+        TypeKind::SecretOpaque => {
+            let _ = write!(
+                out,
+                "\n@dataclass(frozen=True, repr=False, eq=False)\nclass {ident}:\n    \
+                 \"\"\"GFABI1 opaque secret handle for Gift type `{raw}` (TypeId({})).\n    \
+                 Fail-closed redaction: raw secret bytes are omitted from public Python/JSON DTOs.\n    \
+                 Qualifiers: copy={}, linear={}, secret=true\n    \"\"\"\n\n    \
+                 redacted: Literal[\"{SECRET_REDACTED_LITERAL}\"] = \"{SECRET_REDACTED_LITERAL}\"\n\n    \
+                 def __repr__(self) -> str:\n        return \"{ident}({SECRET_REDACTED_LITERAL})\"\n\n    \
+                 def to_public_dict(self) -> NoReturn:\n        \
+                 raise PermissionError(\"Fail-closed: Secret type `{ident}` cannot be serialized to public JSON/DTO\")\n\n",
+                info.id.raw(), info.is_copy, info.is_linear,
+            );
+        }
+        TypeKind::FixedDecimal => {
+            let dto = format!("{ident}Dto");
+            let _ = write!(
+                out,
+                "\nclass {dto}(TypedDict):\n    \
+                 \"\"\"Public JSON-safe fixed-precision decimal DTO for `{raw}` (never float).\"\"\"\n\n    \
+                 value: str\n    scale: int\n\n\n\
+                 @dataclass(frozen=True)\nclass {ident}:\n    \
+                 \"\"\"GFABI1 fixed-precision decimal for Gift type `{raw}` (TypeId({})).\n    \
+                 Exact base-10 representation (never IEEE-754 float).\n    \"\"\"\n\n    \
+                 value: str\n    scale: int\n\n    \
+                 def to_decimal(self) -> PyDecimal:\n        return PyDecimal(self.value)\n\n    \
+                 def to_public_dict(self) -> {dto}:\n        return {{\"value\": self.value, \"scale\": self.scale}}\n\n",
+                info.id.raw(),
+            );
+        }
+        TypeKind::SumEnum { variants, is_unit_only } => {
+            let mut used_tags = Vec::with_capacity(variants.len());
+            if *is_unit_only {
+                let _ = write!(
+                    out,
+                    "\nclass {ident}(str, Enum):\n    \
+                     \"\"\"GFABI1 enum for Gift type `{raw}` (TypeId({})).\n    \
+                     Variants: {} | Qualifiers: copy={}, linear={}, secret={}\n    \"\"\"\n\n",
+                    info.id.raw(), variants.len(), info.is_copy, info.is_linear, info.is_secret,
+                );
+                for (idx, (vname, _)) in variants.iter().enumerate() {
+                    let member = dedup_ident(
+                        sanitize_py_snake_ident(vname).to_ascii_uppercase(),
+                        &format!("_{idx}"),
+                        "_",
+                        &mut used_tags,
+                    );
+                    let tag = sanitize_py_type_ident(vname);
+                    let _ = writeln!(out, "    {member} = \"{tag}\"");
+                }
+                out.push('\n');
+            } else {
+                let mut variant_classes = Vec::with_capacity(variants.len());
+                for (idx, (vname, payload_ty)) in variants.iter().enumerate() {
+                    let tag = dedup_ident(
+                        sanitize_py_type_ident(vname),
+                        &format!("V{idx}"),
+                        "_",
+                        &mut used_tags,
+                    );
+                    let cls = format!("{ident}{tag}");
+                    if *payload_ty == TY_UNIT {
+                        let _ = write!(
+                            out,
+                            "\n@dataclass(frozen=True)\nclass {cls}:\n    \
+                             \"\"\"Variant `{tag}` of Gift sum type `{raw}`.\"\"\"\n\n    \
+                             tag: Literal[\"{tag}\"] = \"{tag}\"\n\n"
+                        );
+                    } else if is_secret_type_id(module, *payload_ty) {
+                        let _ = write!(
+                            out,
+                            "\n@dataclass(frozen=True, repr=False, eq=False)\nclass {cls}:\n    \
+                             \"\"\"Variant `{tag}` of Gift sum type `{raw}` (Secret payload redacted).\"\"\"\n\n    \
+                             tag: Literal[\"{tag}\"] = \"{tag}\"\n    \
+                             redacted: Literal[\"{SECRET_REDACTED_LITERAL}\"] = \"{SECRET_REDACTED_LITERAL}\"\n\n    \
+                             def __repr__(self) -> str:\n        return \"{cls}({SECRET_REDACTED_LITERAL})\"\n\n"
+                        );
+                    } else {
+                        let ty_str = type_for_id(module, *payload_ty, type_name_map, &PY_SPEC);
+                        let _ = write!(
+                            out,
+                            "\n@dataclass(frozen=True)\nclass {cls}:\n    \
+                             \"\"\"Variant `{tag}` of Gift sum type `{raw}`.\"\"\"\n\n    \
+                             tag: Literal[\"{tag}\"]\n    value: {ty_str}\n\n"
+                        );
+                    }
+                    variant_classes.push(cls);
+                }
+                let _ = writeln!(out, "\n{ident} = {}\n", variant_classes.join(" | "));
+            }
+        }
+        TypeKind::TypedRecord { fields, has_secret_field } => {
+            let mut public_fields: Vec<(String, String)> = Vec::new();
+            let mut redacted_names: Vec<String> = Vec::new();
+            let mut used_fields = Vec::with_capacity(fields.len());
+            for (idx, (fname, fty)) in fields.iter().enumerate() {
+                if is_secret_type_id(module, *fty) {
+                    redacted_names.push(sanitize_doc_inline(fname, &PY_SPEC));
+                    continue;
+                }
+                let py_field = dedup_ident(
+                    sanitize_py_snake_ident(fname),
+                    &format!("_{idx}"),
+                    "_",
+                    &mut used_fields,
+                );
+                let ty_str = type_for_id(module, *fty, type_name_map, &PY_SPEC);
+                public_fields.push((py_field, ty_str));
+            }
+
+            let dto = format!("{ident}Dto");
+            let _ = write!(
+                out,
+                "\nclass {dto}(TypedDict):\n    \
+                 \"\"\"Public JSON-safe DTO for Gift struct `{raw}` (Secret fields excluded).\"\"\"\n\n"
+            );
+            for rname in &redacted_names {
+                let _ = writeln!(
+                    out,
+                    "    # REDACTED: Secret field `{rname}` omitted from public Python/JSON DTO (fail-closed)."
+                );
+            }
+            if public_fields.is_empty() {
+                out.push_str("    pass\n\n");
+            } else {
+                for (fname, fty) in &public_fields {
+                    let _ = writeln!(out, "    {fname}: {fty}");
+                }
+                out.push('\n');
+            }
+
+            let dc_attr = if *has_secret_field {
+                "@dataclass(frozen=True, repr=False)"
+            } else {
+                "@dataclass(frozen=True)"
+            };
+            let _ = write!(
+                out,
+                "\n{dc_attr}\nclass {ident}:\n    \
+                 \"\"\"GFABI1 typed record for Gift struct `{raw}` (TypeId({})).\n    \
+                 Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n    \
+                 Qualifiers: copy={}, linear={}, secret={}\n    \"\"\"\n\n",
+                info.id.raw(), fields.len(), info.is_copy, info.is_linear, info.is_secret,
+            );
+            for rname in &redacted_names {
+                let _ = writeln!(
+                    out,
+                    "    # REDACTED: Secret field `{rname}` omitted from public Python DTO (fail-closed)."
+                );
+            }
+            if public_fields.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "    redacted: Literal[\"{SECRET_REDACTED_LITERAL}\"] = \"{SECRET_REDACTED_LITERAL}\""
+                );
+            } else {
+                for (fname, fty) in &public_fields {
+                    let _ = writeln!(out, "    {fname}: {fty}");
+                }
+            }
+            if *has_secret_field {
+                let _ = write!(
+                    out,
+                    "\n    def __repr__(self) -> str:\n        \
+                     return \"{ident}(secret_fields={SECRET_REDACTED_LITERAL})\"\n"
+                );
+            }
+            let dict_items: Vec<String> = public_fields
+                .iter()
+                .map(|(fname, _)| format!("\"{fname}\": self.{fname}"))
+                .collect();
+            let _ = write!(
+                out,
+                "\n    def to_public_dict(self) -> {dto}:\n        return {{{}}}\n\n",
+                dict_items.join(", ")
+            );
+        }
+        TypeKind::ZstSentinel => {
+            let _ = write!(
+                out,
+                "\n@dataclass(frozen=True)\nclass {ident}:\n    \
+                 \"\"\"GFABI1 record for Gift type `{raw}` (TypeId({})).\n    \
+                 Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n    \
+                 Qualifiers: copy={}, linear={}, secret={}\n    \"\"\"\n\n    \
+                 zst_sentinel: int = 0\n\n",
+                info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret,
+            );
+        }
+        TypeKind::RawLayout => {
+            let _ = write!(
+                out,
+                "\n@dataclass(frozen=True)\nclass {ident}:\n    \
+                 \"\"\"GFABI1 record for Gift type `{raw}` (TypeId({})).\n    \
+                 Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes\n    \
+                 Qualifiers: copy={}, linear={}, secret={}\n    \"\"\"\n\n    \
+                 raw_bytes: bytes\n    byte_length: int = {eff_size}\n    \
+                 byte_align: int = {eff_align}\n\n",
+                info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret,
+            );
+        }
+    }
+}
+
+fn emit_wit_type(
+    out: &mut String,
+    module: &UpqModule,
+    info: &IrTypeInfo,
+    ident: &str,
+    kind: &TypeKind<'_>,
+    type_name_map: &[(TypeId, String)],
+) {
+    let (eff_size, eff_align, _) = effective_layout(info);
+    let raw = sanitize_doc_inline(&info.name, &WIT_SPEC);
+
+    match kind {
+        TypeKind::SecretOpaque => {
+            let _ = write!(
+                out,
+                "\n    /// `GFABI1` opaque secret handle for Gift type `{raw}` (`TypeId({})`).\n    \
+                 /// FAIL-CLOSED REDACTION: raw secret bytes are forbidden across WIT/Wasm FFI boundaries.\n    \
+                 record {ident} {{\n        redacted-handle: u64,\n    }}\n",
+                info.id.raw(),
+            );
+        }
+        TypeKind::FixedDecimal => {
+            let _ = write!(
+                out,
+                "\n    /// `GFABI1` fixed-precision decimal for Gift type `{raw}` (`TypeId({})`).\n    \
+                 /// Exact base-10 wire representation (never f64).\n    \
+                 record {ident} {{\n        value: string,\n        scale: u8,\n    }}\n",
+                info.id.raw(),
+            );
+        }
+        TypeKind::SumEnum { variants, is_unit_only } => {
+            let mut used_cases = Vec::with_capacity(variants.len());
+            if *is_unit_only {
+                let _ = write!(
+                    out,
+                    "\n    /// `GFABI1` enum for Gift type `{raw}` (`TypeId({})`).\n    \
+                     enum {ident} {{\n",
+                    info.id.raw(),
+                );
+                for (idx, (vname, _)) in variants.iter().enumerate() {
+                    let case = dedup_ident(
+                        sanitize_wit_kebab_ident(vname),
+                        &format!("-v{idx}"),
+                        "-n",
+                        &mut used_cases,
+                    );
+                    let _ = writeln!(out, "        {case},");
+                }
+                out.push_str("    }\n");
+            } else {
+                let _ = write!(
+                    out,
+                    "\n    /// `GFABI1` sum type for Gift enum `{raw}` (`TypeId({})`).\n    \
+                     variant {ident} {{\n",
+                    info.id.raw(),
+                );
+                for (idx, (vname, payload_ty)) in variants.iter().enumerate() {
+                    let case = dedup_ident(
+                        sanitize_wit_kebab_ident(vname),
+                        &format!("-v{idx}"),
+                        "-n",
+                        &mut used_cases,
+                    );
+                    if *payload_ty == TY_UNIT {
+                        let _ = writeln!(out, "        {case},");
+                    } else if is_secret_type_id(module, *payload_ty) {
+                        let _ = writeln!(
+                            out,
+                            "        /// REDACTED: Secret payload replaced with opaque handle (fail-closed).\n        {case}(u64),"
+                        );
+                    } else {
+                        let ty_str = type_for_id(module, *payload_ty, type_name_map, &WIT_SPEC);
+                        let _ = writeln!(out, "        {case}({ty_str}),");
+                    }
+                }
+                out.push_str("    }\n");
+            }
+        }
+        TypeKind::TypedRecord { fields, .. } => {
+            let _ = write!(
+                out,
+                "\n    /// `GFABI1` typed record for Gift struct `{raw}` (`TypeId({})`).\n    \
+                 /// Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes | copy={}, linear={}, secret={}\n    \
+                 record {ident} {{\n",
+                info.id.raw(), fields.len(), info.is_copy, info.is_linear, info.is_secret,
+            );
+            let mut used_fields = Vec::with_capacity(fields.len());
+            let mut emitted_public = 0usize;
+            for (idx, (fname, fty)) in fields.iter().enumerate() {
+                if is_secret_type_id(module, *fty) {
+                    let clean_f = sanitize_doc_inline(fname, &WIT_SPEC);
+                    let _ = writeln!(
+                        out,
+                        "        /// REDACTED: Secret field `{clean_f}` omitted from WIT FFI boundary (fail-closed)."
+                    );
+                    continue;
+                }
+                let field = dedup_ident(
+                    sanitize_wit_kebab_ident(fname),
+                    &format!("-f{idx}"),
+                    "-n",
+                    &mut used_fields,
+                );
+                let ty_str = type_for_id(module, *fty, type_name_map, &WIT_SPEC);
+                let _ = writeln!(out, "        {field}: {ty_str},");
+                emitted_public += 1;
+            }
+            if emitted_public == 0 {
+                out.push_str("        redacted-handle: u64,\n");
+            }
+            out.push_str("    }\n");
+        }
+        TypeKind::ZstSentinel => {
+            let _ = write!(
+                out,
+                "\n    /// `GFABI1` record for Gift type `{raw}` (`TypeId({})`).\n    \
+                 /// Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes | copy={}, linear={}, secret={}\n    \
+                 record {ident} {{\n        zst-sentinel: u8,\n    }}\n",
+                info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret,
+            );
+        }
+        TypeKind::RawLayout => {
+            let _ = write!(
+                out,
+                "\n    /// `GFABI1` record for Gift type `{raw}` (`TypeId({})`).\n    \
+                 /// Fields: {} | Size: {eff_size} bytes | Align: {eff_align} bytes | copy={}, linear={}, secret={}\n    \
+                 record {ident} {{\n        raw-bytes: list<u8>,\n        byte-length: u32,\n        byte-align: u32,\n    }}\n",
+                info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret,
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared target-driven emission, type-classification, signature & ident helpers
+// ---------------------------------------------------------------------------
+
+fn classify_type<'a>(module: &'a UpqModule, info: &'a IrTypeInfo) -> TypeKind<'a> {
+    if is_secret_type_info(info) {
+        return TypeKind::SecretOpaque;
+    }
+    if is_decimal_type_name(&info.name) {
+        return TypeKind::FixedDecimal;
+    }
+    if let Some(fields) = module.type_fields.get(&info.id.raw())
+        && !fields.is_empty()
+    {
+        if fields.iter().all(|(name, _)| name.starts_with(VARIANT_PREFIX)) {
+            let variants: Vec<(&'a str, TypeId)> = fields
+                .iter()
+                .map(|(name, ty)| (name.strip_prefix(VARIANT_PREFIX).unwrap_or(name.as_str()), *ty))
+                .collect();
+            let is_unit_only = variants.iter().all(|(_, ty)| *ty == TY_UNIT);
+            return TypeKind::SumEnum { variants, is_unit_only };
+        }
+        let has_secret_field = fields.iter().any(|(_, ty)| is_secret_type_id(module, *ty));
+        return TypeKind::TypedRecord { fields, has_secret_field };
+    }
+    if info.size_bytes == 0 {
+        TypeKind::ZstSentinel
+    } else {
+        TypeKind::RawLayout
+    }
+}
+
+fn strip_type_base_name(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let without_generics = trimmed.split('<').next().unwrap_or(trimmed).trim();
+    without_generics.rsplit("::").next().unwrap_or(without_generics).trim()
+}
+
+fn is_secret_type_name(raw: &str) -> bool {
+    strip_type_base_name(raw) == "Secret"
+}
+
+fn is_secret_type_info(info: &IrTypeInfo) -> bool {
+    info.is_secret || is_secret_type_name(&info.name)
+}
+
+fn is_secret_type_id(module: &UpqModule, ty_id: TypeId) -> bool {
+    module.type_by_id(ty_id).is_some_and(is_secret_type_info)
+}
+
+fn is_decimal_type_name(raw: &str) -> bool {
+    matches!(strip_type_base_name(raw), "Decimal" | "FixedDecimal")
+}
 
 fn emit_ts_fn_list(
     out: &mut String,
@@ -526,6 +1189,7 @@ fn prepare_bindings<'a>(
     }
 
     let (mut records, mut type_name_map) = (Vec::new(), Vec::new());
+    let (mut has_secret_opaque, mut has_fixed_decimal, mut has_unit_enum) = (false, false, false);
     for info in &module.types {
         if PRIM_IDS.contains(&info.id) {
             continue;
@@ -537,8 +1201,20 @@ fn prepare_bindings<'a>(
             spec.dedup_sep,
             &mut used_types,
         );
+        let kind = classify_type(module, info);
+        match &kind {
+            TypeKind::SecretOpaque => has_secret_opaque = true,
+            TypeKind::FixedDecimal => has_fixed_decimal = true,
+            TypeKind::SumEnum { is_unit_only: true, .. } => has_unit_enum = true,
+            TypeKind::TypedRecord { fields, .. }
+                if fields.iter().all(|(_, ty)| is_secret_type_id(module, *ty)) =>
+            {
+                has_secret_opaque = true;
+            }
+            _ => {}
+        }
         type_name_map.push((info.id, ident.clone()));
-        records.push((info, ident));
+        records.push((info, ident, kind));
     }
 
     let non_builtin_sigs: Vec<&IrFnSig> = module
@@ -569,7 +1245,17 @@ fn prepare_bindings<'a>(
         })
         .collect();
 
-    PreparedBindings { mod_clean, records, type_name_map, non_builtin_sigs, fn_names, module_contracts }
+    PreparedBindings {
+        mod_clean,
+        records,
+        type_name_map,
+        non_builtin_sigs,
+        fn_names,
+        module_contracts,
+        has_secret_opaque,
+        has_fixed_decimal,
+        has_unit_enum,
+    }
 }
 
 fn type_for_id(
@@ -867,12 +1553,79 @@ mod tests {
         module
     }
 
+    fn rich_schema_module() -> UpqModule {
+        let mut m = UpqModule::new("payments_sdk");
+        m.intern_default_types();
+        m.effect_names.extend([String::from("ledger.write"), String::from("vault.sign")]);
+
+        const TY_DECIMAL: TypeId = TypeId(20);
+        const TY_API_SECRET: TypeId = TypeId(21);
+        const TY_SIDE: TypeId = TypeId(22);
+        const TY_EVENT: TypeId = TypeId(23);
+        const TY_ACCOUNT: TypeId = TypeId(24);
+        const TY_ALL_SECRET: TypeId = TypeId(25);
+
+        m.types.extend([
+            mk_ty(20, "Decimal", (true, false, false), (2, 16, 8)),
+            mk_ty(21, "ApiSecret", (false, true, true), (1, 32, 8)),
+            mk_ty(22, "OrderSide", (true, false, false), (2, 4, 4)),
+            mk_ty(23, "PaymentEvent", (false, false, false), (4, 24, 8)),
+            mk_ty(24, "MerchantAccount", (false, false, false), (4, 48, 8)),
+            mk_ty(25, "VaultEnvelope", (false, false, false), (1, 32, 8)),
+        ]);
+
+        // Unit enum
+        m.type_fields.insert(
+            TY_SIDE.raw(),
+            vec![
+                (String::from("variant:Buy"), TY_UNIT),
+                (String::from("variant:Sell"), TY_UNIT),
+            ],
+        );
+        // Tagged sum type with Decimal, String, and a Secret variant
+        m.type_fields.insert(
+            TY_EVENT.raw(),
+            vec![
+                (String::from("variant:Pending"), TY_UNIT),
+                (String::from("variant:Settled"), TY_DECIMAL),
+                (String::from("variant:Rejected"), TY_STR),
+                (String::from("variant:RotatedKey"), TY_API_SECRET),
+            ],
+        );
+        // Struct with public + Decimal + Secret fields
+        m.type_fields.insert(
+            TY_ACCOUNT.raw(),
+            vec![
+                (String::from("account_id"), TY_U64),
+                (String::from("display_name"), TY_STR),
+                (String::from("balance"), TY_DECIMAL),
+                (String::from("signing_key"), TY_API_SECRET),
+            ],
+        );
+        // Struct whose ONLY field is Secret
+        m.type_fields.insert(
+            TY_ALL_SECRET.raw(),
+            vec![(String::from("master_seed"), TY_API_SECRET)],
+        );
+
+        m.fn_sigs.extend([
+            mk_fn(10, "settle_payment", &[TY_ACCOUNT, TY_SIDE, TY_DECIMAL], TY_EVENT, &[0], (ZoneTag::ZoneB, true, UnwindTier::TypedErr)),
+            mk_fn(11, "quote_fee", &[TY_DECIMAL], TY_DECIMAL, &[], (ZoneTag::ZoneA, false, UnwindTier::NoUnwind)),
+        ]);
+        m
+    }
+
     #[test]
     fn deterministic_output_across_all_three_targets() {
         let module = sample_module();
         assert_eq!(emit_typescript_dts(&module), emit_typescript_dts(&module));
         assert_eq!(emit_python_typing(&module), emit_python_typing(&module));
         assert_eq!(emit_wit_interface(&module), emit_wit_interface(&module));
+
+        let rich = rich_schema_module();
+        assert_eq!(emit_typescript_dts(&rich), emit_typescript_dts(&rich));
+        assert_eq!(emit_python_typing(&rich), emit_python_typing(&rich));
+        assert_eq!(emit_wit_interface(&rich), emit_wit_interface(&rich));
     }
 
     #[test]
@@ -882,8 +1635,13 @@ mod tests {
         assert_contains_all(&ts, &[
             "export type Outcome4Tag = \"ok\" | \"fail\" | \"cancel\" | \"halt\";",
             "export type Outcome4<T, E = Outcome4Error> =",
+            "declare const GIFT_SECRET_REDACTED: unique symbol;",
             "export interface OrderEntry {",
             "readonly rawBytes: Readonly<Uint8Array>;",
+            "export interface SecretToken {",
+            "readonly [GIFT_SECRET_REDACTED]: true;",
+            "readonly redacted: \"<REDACTED:SECRET>\";",
+            "toJSON(): never;",
             "export interface ZeroMarker {",
             "readonly zstSentinel: 0;",
             "export interface OrderBookV2HostAdapter {",
@@ -894,6 +1652,9 @@ mod tests {
             "export declare function computeSpread(",
         ]);
         assert!(!ts.contains("__gift_print_i64"));
+        // Fail-closed: SecretToken must never expose rawBytes
+        let secret_block = ts.split("export interface SecretToken {").nth(1).unwrap().split('}').next().unwrap();
+        assert!(!secret_block.contains("rawBytes"), "SecretToken leaked rawBytes in TS");
     }
 
     #[test]
@@ -907,7 +1668,10 @@ mod tests {
             "@dataclass(frozen=True)",
             "Outcome4 = OutcomeOk[T] | OutcomeFail[E] | OutcomeCancel | OutcomeHalt",
             "class OrderEntry:",
+            "@dataclass(frozen=True, repr=False, eq=False)",
             "class SecretToken:",
+            "def to_public_dict(self) -> NoReturn:",
+            "raise PermissionError(",
             "class ZeroMarker:",
             "zst_sentinel: int = 0",
             "class OrderBookV2HostAdapter(Protocol):",
@@ -916,6 +1680,9 @@ mod tests {
             "def reset_book() -> Outcome4[None, Outcome4Error]:",
         ]);
         assert!(!py.contains("__gift_print_i64"));
+        // Fail-closed: SecretToken must never expose raw_bytes
+        let secret_block = py.split("class SecretToken:").nth(1).unwrap().split("class ZeroMarker:").next().unwrap();
+        assert!(!secret_block.contains("raw_bytes"), "SecretToken leaked raw_bytes in Python");
     }
 
     #[test]
@@ -929,6 +1696,7 @@ mod tests {
             "variant outcome4 {",
             "record order-entry {",
             "record secret-token {",
+            "redacted-handle: u64,",
             "record zero-marker {",
             "zst-sentinel: u8,",
             "world order-book-v2-world {",
@@ -938,6 +1706,119 @@ mod tests {
             "export reset-book: func() -> result<_, outcome4>;",
         ]);
         assert!(!wit.contains("__gift_print_i64"));
+        // Fail-closed: secret-token must never expose raw-bytes
+        let secret_block = wit.split("record secret-token {").nth(1).unwrap().split('}').next().unwrap();
+        assert!(!secret_block.contains("raw-bytes"), "secret-token leaked raw-bytes in WIT");
+    }
+
+    #[test]
+    fn multi_type_schema_maps_structs_enums_decimal_and_redacts_secrets_across_ts_py_wit() {
+        let m = rich_schema_module();
+
+        // 1. TypeScript
+        let ts = emit_typescript_dts_checked(&m).expect("no secret return");
+        assert!(has_balanced_delimiters(&ts, "//"));
+        assert_contains_all(&ts, &[
+            "export interface Decimal {",
+            "readonly value: string;",
+            "readonly scale: number;",
+            "export type OrderSide = \"Buy\" | \"Sell\";",
+            "export type PaymentEvent =",
+            "| { readonly tag: \"Pending\" }",
+            "| { readonly tag: \"Settled\"; readonly value: Decimal }",
+            "| { readonly tag: \"Rejected\"; readonly value: string }",
+            "| { readonly tag: \"RotatedKey\"; readonly redacted: \"<REDACTED:SECRET>\" }",
+            "export interface MerchantAccount {",
+            "readonly accountId: bigint;",
+            "readonly displayName: string;",
+            "readonly balance: Decimal;",
+            "REDACTED: Secret field `signing_key` omitted from public TS/JSON DTO (fail-closed).",
+            "export interface VaultEnvelope {",
+            "settlePayment(arg0: MerchantAccount, arg1: OrderSide, arg2: Decimal): Outcome4<PaymentEvent>;",
+            "quoteFee(arg0: Decimal): Decimal;",
+        ]);
+        assert!(!ts.contains("readonly signingKey:"), "Secret field leaked into TS interface");
+        assert!(!ts.contains("readonly masterSeed:"), "All-secret struct leaked field in TS");
+        assert!(!ts.contains("readonly value: ApiSecret"), "Secret variant payload leaked in TS");
+
+        // 2. Python
+        let py = emit_python_typing_checked(&m).expect("no secret return");
+        assert!(has_balanced_delimiters(&py, "#"));
+        assert_contains_all(&py, &[
+            "from decimal import Decimal as PyDecimal",
+            "from enum import Enum",
+            "class DecimalDto(TypedDict):",
+            "def to_decimal(self) -> PyDecimal:",
+            "class OrderSide(str, Enum):",
+            "BUY = \"Buy\"",
+            "SELL = \"Sell\"",
+            "class PaymentEventPending:",
+            "class PaymentEventSettled:",
+            "value: Decimal",
+            "class PaymentEventRotatedKey:",
+            "PaymentEvent = PaymentEventPending | PaymentEventSettled | PaymentEventRejected | PaymentEventRotatedKey",
+            "class MerchantAccountDto(TypedDict):",
+            "account_id: int",
+            "display_name: str",
+            "balance: Decimal",
+            "REDACTED: Secret field `signing_key` omitted from public Python/JSON DTO (fail-closed).",
+            "def to_public_dict(self) -> MerchantAccountDto:",
+            "def settle_payment(self, arg0: MerchantAccount, arg1: OrderSide, arg2: Decimal) -> Outcome4[PaymentEvent, Outcome4Error]:",
+            "def quote_fee(arg0: Decimal) -> Decimal:",
+        ]);
+        assert!(!py.contains("signing_key: ApiSecret"), "Secret field leaked into Python DTO");
+        assert!(!py.contains("master_seed: ApiSecret"), "All-secret struct leaked into Python DTO");
+        assert!(!py.contains("value: ApiSecret"), "Secret variant payload leaked in Python");
+
+        // 3. WIT
+        let wit = emit_wit_interface_checked(&m).expect("no secret return");
+        assert!(has_balanced_delimiters(&wit, "//"));
+        assert_contains_all(&wit, &[
+            "record decimal {",
+            "value: string,",
+            "scale: u8,",
+            "enum order-side {",
+            "buy,",
+            "sell,",
+            "variant payment-event {",
+            "pending,",
+            "settled(decimal),",
+            "rejected(string),",
+            "rotated-key(u64),",
+            "record merchant-account {",
+            "account-id: u64,",
+            "display-name: string,",
+            "balance: decimal,",
+            "REDACTED: Secret field `signing_key` omitted from WIT FFI boundary (fail-closed).",
+            "record vault-envelope {",
+            "export settle-payment: func(arg0: merchant-account, arg1: order-side, arg2: decimal) -> result<payment-event, outcome4>;",
+            "export quote-fee: func(arg0: decimal) -> decimal;",
+        ]);
+        assert!(!wit.contains("signing-key: api-secret"), "Secret field leaked into WIT record");
+        assert!(!wit.contains("master-seed: api-secret"), "All-secret struct leaked into WIT record");
+        assert!(!wit.contains("rotated-key(api-secret)"), "Secret variant payload leaked into WIT");
+    }
+
+    #[test]
+    fn fail_closed_checked_emitters_reject_secret_returning_exports() {
+        let mut m = rich_schema_module();
+        m.fn_sigs.push(mk_fn(
+            99,
+            "export_raw_secret",
+            &[],
+            TypeId(21), // ApiSecret
+            &[1],
+            (ZoneTag::ZoneC, false, UnwindTier::TypedErr),
+        ));
+
+        let audit = audit_polyglot_secret_boundary(&m);
+        assert!(audit.iter().any(|v| v.kind == "secret_return" && v.owner == "export_raw_secret"));
+        assert!(audit.iter().any(|v| v.kind == "secret_field_redacted" && v.owner == "MerchantAccount"));
+        assert!(audit.iter().any(|v| v.kind == "secret_variant_redacted" && v.owner == "PaymentEvent"));
+
+        assert!(emit_typescript_dts_checked(&m).is_err());
+        assert!(emit_python_typing_checked(&m).is_err());
+        assert!(emit_wit_interface_checked(&m).is_err());
     }
 
     #[test]

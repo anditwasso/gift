@@ -5,7 +5,7 @@ use std::fs;
 use std::process::ExitCode;
 
 use gift_tcb_core::gfc3::{
-    GFC3_VERSION, Gfc3Header, OP_RUP_ADD, TERM_VAR, compute_target_sha256, compute_vc_sha256,
+    GFC3_VERSION, Gfc3Header, OP_RUP_ADD, TERM_VAR, compute_cert_sha256, compute_vc_sha256,
     step_tag, verify_gfc3,
 };
 use gift_tcb_core::sha256::Sha256;
@@ -110,11 +110,14 @@ where
         return Err("cannot specify both --artifact and --artifact-sha256".to_owned());
     }
     match gfc3_path {
-        Some(path) => Ok(Action::VerifyGfc3 {
-            path,
-            artifact_sha256: artifact_sha256.unwrap_or([0u8; 32]),
-            artifact_path,
-        }),
+        Some(path) => match (artifact_path, artifact_sha256) {
+            (None, None) => Err("--verify-gfc3 requires --artifact <path> or --artifact-sha256 <hex64>".to_owned()),
+            (artifact_path, sha) => Ok(Action::VerifyGfc3 {
+                path,
+                artifact_sha256: sha.unwrap_or([0u8; 32]),
+                artifact_path,
+            }),
+        },
         None => Ok(Action::Help),
     }
 }
@@ -136,12 +139,13 @@ fn build_selftest_gfc3(artifact: &[u8; 32]) -> Vec<u8> {
     let sec2: &[u8] = &[0x05, 0, 0x03, 0x01, 0, 0x03, 0x03];
     let sec3: &[u8] = &[step_tag(OP_RUP_ADD, 0), 0x01, 0x05, 0x03, 0x05];
     let vc = compute_vc_sha256(sec1, sec2);
-    let hdr = Gfc3Header {
+    let mut hdr = Gfc3Header {
         version: GFC3_VERSION,
         flags: 0,
         payload_len: (sec1.len() + sec2.len() + sec3.len()) as u32,
-        payload_sha256: compute_target_sha256(artifact, &vc),
+        payload_sha256: [0u8; 32],
     };
+    hdr.payload_sha256 = compute_cert_sha256(artifact, &hdr.prefix_bytes(), &vc, sec3);
     let mut out = Vec::with_capacity(48 + hdr.payload_len as usize);
     out.extend_from_slice(&hdr.to_bytes());
     out.extend_from_slice(sec1);
@@ -165,9 +169,9 @@ fn run_self_test() -> Result<String, String> {
         mk_mask: CORE_BIT,
         invoked_ext_mask: gfc3.invoked_ext_mask,
     });
-    for mk in MICROKERNELS {
-        let receipt = CoreReceipt::seal(mk.mk_id, EvidenceLevel::Proven, mk.domain_tag);
-        if !receipt.verify_payload(mk.domain_tag) {
+    let receipts = invoke_all_microkernels()?;
+    for (mk, receipt) in MICROKERNELS.iter().zip(receipts) {
+        if receipt.mk_id() != mk.mk_id || receipt.evidence() != EvidenceLevel::Proven {
             return Err(format!("receipt self-check failed for {}", mk.name));
         }
         mux.record(GateReport {
@@ -203,6 +207,58 @@ fn run_self_test() -> Result<String, String> {
         att.mk_mask,
         to_hex(&att.attestation_sha256)
     ))
+}
+
+fn invoke_all_microkernels() -> Result<[CoreReceipt; 12], String> {
+    let za = gift_mk_src_za::verify_zone_a(&gift_mk_src_za::ZoneATransition {
+        source_bytes: b"fn f()->u64{0}", purity: gift_mk_src_za::ZoneAPurityFlags::PURE_TOTAL,
+        inputs: &[1], outputs: &[1], termination_steps: &[],
+    });
+    if !za.is_accepted() { return Err("mk01 src-za rejected".to_owned()); }
+    let memir = gift_mk_memir::verify_memir(&gift_mk_memir::MemIrCertificate {
+        box1_resources: &[1], cfg_paths: &[gift_mk_memir::CfgPath { path_id: 0, box1_uses: &[1] }],
+        active_borrows: &[], stack_frame_bytes: 64, reuse_tokens: &[], cow_fallback_count: 0,
+    });
+    if !memir.is_accepted() { return Err("mk02 memir rejected".to_owned()); }
+    let rv64 = gift_mk_mach_rv64::verify_rv64_stream(&0x0000_8067u32.to_le_bytes(), gift_mk_mach_rv64::Rv64Policy::CONSTANT_TIME)
+        .map_err(|e| format!("mk03 rv64: {e:?}"))?.receipt;
+    let a64_code = [gift_mk_mach_a64::INSN_BTI_C.to_le_bytes(), 0xD65F_03C0u32.to_le_bytes()].concat();
+    let a64 = gift_mk_mach_a64::verify_a64_stream(&a64_code, gift_mk_mach_a64::A64Policy::CONSTANT_TIME)
+        .map_err(|e| format!("mk04 a64: {e:?}"))?.receipt;
+    let x86 = gift_mk_mach_x86::verify_x86_64(&[0xF3, 0x0F, 0x1E, 0xFA, 0xC3], gift_mk_mach_x86::X86VerifyPolicy::constant_time())
+        .map_err(|e| format!("mk05 x86: {e:?}"))?.receipt;
+    let wasm = gift_mk_mach_wasm::verify_wasm_det(
+        &[0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 5, 4, 1, 1, 1, 4, 10, 5, 1, 3, 0, 1, 0x0B],
+        gift_mk_mach_wasm::WasmDetPolicy::standard(),
+    ).map_err(|e| format!("mk06 wasm: {e:?}"))?.receipt;
+    let lens = gift_mk_epoch_lens::EpochLens::<(), ()>::new(
+        1, 2, &[1], &[], &[1], &[], &[gift_mk_epoch_lens::TagTransition::Map { from: 1, to: 1 }], [1; 32], [1; 32],
+    );
+    let epoch = gift_mk_epoch_lens::verify_epoch_lens(&lens).map_err(|e| format!("mk07 epoch: {e:?}"))?.receipt;
+    let spirv = gift_mk_gpu_spirv::verify_spirv(
+        &[gift_mk_gpu_spirv::SPIRV_MAGIC, 0x0001_0500, 0, 8, 0, (5 << 16) | 54, 1, 2, 0, 1, (2 << 16) | 248, 3, (1 << 16) | 253, (1 << 16) | 56],
+        gift_mk_gpu_spirv::SpirvLimits::DEFAULT,
+    ).map_err(|e| format!("mk08 spirv: {e:?}"))?.receipt;
+    let mmio = gift_mk_mmio_svd::verify_mmio(
+        &[gift_mk_mmio_svd::SvdRegister { base: 0x4000_0000, offset: 0, width: 4, access: gift_mk_mmio_svd::RegAccess::ReadOnly }],
+        &[gift_mk_mmio_svd::MmioAccess { addr: 0x4000_0000, width: 4, kind: gift_mk_mmio_svd::AccessKind::Read }],
+    ).map_err(|e| format!("mk09 mmio: {e:?}"))?.receipt;
+    let srp = gift_mk_rtic_srp::verify_srp(&gift_mk_rtic_srp::SrpSystem {
+        tasks: &[gift_mk_rtic_srp::SrpTask { id: 0, priority: 1, wcet: 1, period: 10, deadline: 10, accesses: &[] }],
+        resources: &[], lock_edges: &[],
+    }).map_err(|e| format!("mk10 srp: {e:?}"))?.receipt;
+    let mpk = gift_mk_mpk_x86::verify_mpk_binary(&[0x90; 16], &gift_mk_mpk_x86::MpkScanConfig { trampolines: &[], trusted_ctx_switch: None })
+        .map_err(|e| format!("mk11 mpk: {e:?}"))?.receipt;
+    use gift_mk_crypto_ct::EpilogueOp as EO;
+    let ct = gift_mk_crypto_ct::verify_ct_module(&gift_mk_crypto_ct::CtModule {
+        functions: &[gift_mk_crypto_ct::CtFunction {
+            id: 1, in_gift_ct_section: true, secret_param_mask: 0,
+            instrs: &[gift_mk_crypto_ct::CtInstr::LoadImm { dst: gift_mk_crypto_ct::Reg(0) }],
+            epilogue: &[EO::ZeroSimdAndFlags, EO::ZeroCallerSaved, EO::ZeroLocalSlots, EO::RestoreCalleeSaved, EO::ZeroCalleeSaveSlots, EO::PopStackFrame, EO::RetInstr],
+        }],
+        ct_abi_taint_sha256: [1; 32],
+    }).map_err(|e| format!("mk12 ct: {e:?}"))?.receipt;
+    Ok([za.receipt, memir.receipt, rv64, a64, x86, wasm, epoch, spirv, mmio, srp, mpk, ct])
 }
 
 fn run_verify_gfc3(path: &str, artifact_sha256: &[u8; 32]) -> Result<String, String> {
@@ -292,10 +348,7 @@ mod tests {
         assert_eq!(parse_args(["--version"]), Ok(Action::Version));
         assert_eq!(parse_args(["--gates"]), Ok(Action::Gates));
         assert_eq!(parse_args(["--self-test"]), Ok(Action::SelfTest));
-        assert_eq!(
-            parse_args(["--verify-gfc3", "p.gfc3"]),
-            Ok(Action::VerifyGfc3 { path: "p.gfc3".to_owned(), artifact_sha256: [0u8; 32], artifact_path: None })
-        );
+        assert!(parse_args(["--verify-gfc3", "p.gfc3"]).is_err());
         assert_eq!(
             parse_args(["--verify-gfc3", "out.gfc3", "--artifact", "foo.gift"]),
             Ok(Action::VerifyGfc3 {

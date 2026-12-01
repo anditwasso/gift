@@ -331,17 +331,49 @@ pub fn json_rpc_notification(method: impl Into<String>, params: JsonVal) -> Json
     rpc_obj([("jsonrpc", JsonVal::Str("2.0".into())), ("method", JsonVal::Str(method.into())), ("params", params)])
 }
 
-/// Constructs a typed `lsp_types::InitializeResult` and serializes it to JSON via `serde_json`.
+/// Constructs a typed `lsp_types::InitializeResult` with full LSP 3.17 IDE capabilities
+/// and serializes it to JSON via `serde_json`.
 #[cfg(feature = "industrial-lsp")]
 pub fn build_initialize_result_json(server_name: &str, server_version: &str) -> Result<String, String> {
     use lsp_types::{
-        InitializeResult, ServerCapabilities, ServerInfo, TextDocumentSyncCapability,
-        TextDocumentSyncKind,
+        CodeActionKind, CodeActionOptions, CodeActionProviderCapability, CompletionOptions,
+        HoverProviderCapability, InitializeResult, OneOf, RenameOptions,
+        SemanticTokensFullOptions, SemanticTokensOptions, SemanticTokensServerCapabilities,
+        ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind,
+        WorkDoneProgressOptions,
     };
 
     let result = InitializeResult {
         capabilities: ServerCapabilities {
             text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+            hover_provider: Some(HoverProviderCapability::Simple(true)),
+            definition_provider: Some(OneOf::Left(true)),
+            document_formatting_provider: Some(OneOf::Left(true)),
+            completion_provider: Some(CompletionOptions {
+                trigger_characters: Some(vec![".".to_string()]),
+                ..CompletionOptions::default()
+            }),
+            references_provider: Some(OneOf::Left(true)),
+            rename_provider: Some(OneOf::Right(RenameOptions {
+                prepare_provider: Some(true),
+                work_done_progress_options: WorkDoneProgressOptions::default(),
+            })),
+            code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
+                code_action_kinds: Some(vec![
+                    CodeActionKind::QUICKFIX,
+                    CodeActionKind::REFACTOR_REWRITE,
+                    CodeActionKind::SOURCE_FIX_ALL,
+                ]),
+                ..CodeActionOptions::default()
+            })),
+            semantic_tokens_provider: Some(
+                SemanticTokensServerCapabilities::SemanticTokensOptions(SemanticTokensOptions {
+                    legend: crate::ide_features::semantic_tokens_legend(),
+                    full: Some(SemanticTokensFullOptions::Bool(true)),
+                    range: Some(false),
+                    ..SemanticTokensOptions::default()
+                }),
+            ),
             ..ServerCapabilities::default()
         },
         server_info: Some(ServerInfo {
@@ -420,6 +452,11 @@ mod tests {
             decoded.capabilities.text_document_sync,
             Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         );
+        assert!(decoded.capabilities.completion_provider.is_some());
+        assert!(decoded.capabilities.references_provider.is_some());
+        assert!(decoded.capabilities.rename_provider.is_some());
+        assert!(decoded.capabilities.code_action_provider.is_some());
+        assert!(decoded.capabilities.semantic_tokens_provider.is_some());
         let info = decoded.server_info.expect("server_info present");
         assert_eq!(info.name, "gift-lsp");
         assert_eq!(info.version.as_deref(), Some("0.2.0"));
