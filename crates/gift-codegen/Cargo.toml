@@ -15,18 +15,24 @@ cranelift-backend = [
     "dep:target-lexicon",
     "dep:object",
 ]
+cranelift-cross = [
+    "cranelift-backend",
+    "cranelift-codegen/x86",
+    "cranelift-codegen/arm64",
+    "cranelift-codegen/riscv64",
+]
 wasm-wheels = ["dep:wasm-encoder", "dep:wasmparser"]
 
 [dependencies]
 gift-ir = { path = "../gift-ir" }
-cranelift-codegen = { version = "0.116", features = ["x86", "arm64", "riscv64"], optional = true }
-cranelift-frontend = { version = "0.116", optional = true }
-cranelift-module = { version = "0.116", optional = true }
-cranelift-object = { version = "0.116", optional = true }
-target-lexicon = { version = "0.13", optional = true }
-object = { version = "0.36", optional = true }
-wasm-encoder = { version = "0.225", optional = true }
-wasmparser = { version = "0.225", optional = true }
+cranelift-codegen = { version = "0.116", default-features = false, features = ["std", "host-arch"], optional = true }
+cranelift-frontend = { version = "0.116", default-features = false, features = ["std"], optional = true }
+cranelift-module = { version = "0.116", default-features = false, optional = true }
+cranelift-object = { version = "0.116", default-features = false, optional = true }
+target-lexicon = { version = "0.13", default-features = false, features = ["std"], optional = true }
+object = { version = "0.36", default-features = false, features = ["read_core", "write_core", "elf", "std"], optional = true }
+wasm-encoder = { version = "0.225", default-features = false, optional = true }
+wasmparser = { version = "0.225", default-features = false, features = ["std", "validate"], optional = true }
 
 [lints]
 workspace = true

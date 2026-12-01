@@ -12,8 +12,8 @@ industrial-lsp = ["dep:serde", "dep:serde_json", "dep:lsp-types"]
 [dependencies]
 gift-ir = { path = "../gift-ir" }
 gift-syntax = { path = "../gift-syntax" }
-serde = { version = "1", features = ["derive"], optional = true }
-serde_json = { version = "1", optional = true }
+serde = { version = "1", default-features = false, features = ["derive", "std"], optional = true }
+serde_json = { version = "1", default-features = false, features = ["std"], optional = true }
 lsp-types = { version = "0.97", optional = true }
 
 [lints]
