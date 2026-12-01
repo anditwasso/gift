@@ -1,33 +1,23 @@
-# `scripts/` — Star-11 Verification Gates & Release Installers (`v0.2.0`)
+# Gift verification and release tools
 
-This directory contains the mechanical verification gates and cross-platform release installers for the **Gift `v0.2.0` Star-11** workspace (`giftc`, `gift-verifier`, and `gift-ops`). All Python gate scripts have zero third-party dependencies.
+Run these commands from the repository root. The [justfile](../justfile) defines the local command groups, and [CI](../.github/workflows/ci.yml) defines the hosted checks.
 
-## Quick Start
+| Command | Evidence |
+| --- | --- |
+| `just docs-check` or `python -B scripts/check_documentation.py` | Repository-local Markdown targets and anchors, plus reachability of documents under `docs/` and `spec/` from the [documentation index](../docs/README.md). |
+| `just dag` | The [DAG checker](check_star11_dag.py) uses `cargo metadata --no-deps`. It checks workspace acyclicity, Wall 2 dependency isolation, and Wall 2 crate attributes. |
+| `just sloc` | The [SLOC checker](check_tcb_sloc.py) counts source lines and enforces Wall 2 budgets. |
+| `python -B spec/machine/check_clean_spec.py` | [Static specification checks](../spec/machine/check_clean_spec.py) for grammar, registries, red-team inventory and Lean sources. |
+| `just spec-check` | Runs the static specification checks and the [Rust red-team manifest check](../tests/redteam/manifest_check.rs). |
+| `just proofs` | Checks Lean source files and runs the Lean build and axiom audit where `lake` is installed. See the [Lean build instructions](../proofs/lean4/README.md) for mandatory live evidence. |
+| `python -B scripts/check_repository_hygiene.py` | [Hygiene check](check_repository_hygiene.py) for pinned actions, current repository identity links, and preserved tags read through GitHub CLI. Requires repository access. |
+| `python -B scripts/test_gift_release.py` | Tests the [release contract tool](gift_release.py). |
 
-```bash
-# 1. Verify Star-11 27-crate acyclic DAG, TCB isolation, #![forbid(unsafe_code)], and #![no_std]
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_star11_dag.py
+## Private release installers
 
-# 2. Verify hard TCB SLOC budgets
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_tcb_sloc.py
+The installers use authenticated GitHub CLI to download and verify published private release assets and check the archive against `SHA256SUMS`. Follow the [release procedure](../docs/governance/REPOSITORY_HYGIENE.md#release-procedure) for publication status and artifact validation.
 
-# 3. Verify Lean 4.36.0 zero-sorry & axiom audit
-bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
-```
-
-## Verification Gates
-
-| Script | Runtime | Purpose |
-|---|---|---|
-| `check_star11_dag.py` | Python 3.11+ | Audits `cargo metadata` to enforce the Star-11 acyclic workspace DAG, zero external dependencies on `gift-tcb-core`, `tcb/*`, and `gift-verifier`, lateral isolation of `gift-mem`/`gift-effect`/`gift-verify`, zero non-TCB paths into `tcb_island`, `#![forbid(unsafe_code)]`, and `#![no_std]`. |
-| `check_tcb_sloc.py` | Python 3.11+ | Enforces hard TCB SLOC ceilings: `gift-tcb-core <= 2000`, `gift-verdict-mux <= 220`, `gift-verifier <= 400`, and each of the 12 `tcb/gift-mk-*` micro-kernels `<= 450` SLOC. |
-| `verify_lean_zero_sorry.sh` | `bash` | Scans `proofs/lean4` for zero `sorry` / forbidden axioms and runs the Lean 4.36.0 Lake build and axiom audit (`--require-lean`, `--strict-version`). |
-
-## Release Installers (`v0.2.0`)
-
-Both installers download the signed `gift-v0.2.0-<target>` release archive, verify `SHA256SUMS` (plus optional Cosign `.sigstore.json` bundles when `cosign` is on `PATH`), and install all three Star-11 binaries: **`giftc`**, **`gift-verifier`**, and **`gift-ops`**.
-
-| Script | Platform | Default Install Directory |
-|---|---|---|
-| `install.sh` | Linux (`x86_64`, `aarch64`) / macOS (`arm64`) — POSIX `sh` | `$HOME/.local/bin` |
-| `install.ps1` | Windows `x86_64` — PowerShell 5.1+ | `%LOCALAPPDATA%\gift\bin` |
+| Script | Platform | Default install directory |
+| --- | --- | --- |
+| [`install.sh`](install.sh) | Linux x86-64 or AArch64, macOS Arm64 | `$HOME/.local/bin` |
+| [`install.ps1`](install.ps1) | Windows x86-64 | `%LOCALAPPDATA%\gift\bin` |

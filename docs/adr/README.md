@@ -1,8 +1,8 @@
 # 架构决策记录（ADR）治理索引
 
-本目录共维护 **17 Active + 3 Superseded = 20 ADRs（不含模板与索引）**，包含 Gift 项目现行生效的 17 份架构决策记录（Architecture Decision Records, ADR），以及物理隔离至 [`superseded/`](./superseded/) 子目录的 3 份历史 ADR。新增或修订 ADR 须使用 [`ADR-000_TEMPLATE.md`](./ADR-000_TEMPLATE.md)；历史代际 `ADR-001..ADR-055` 的演进脉络与取代链见 [`ADR_LINEAGE_MASTER.md`](./ADR_LINEAGE_MASTER.md)。
+本目录保存 v0.1 的架构决策及其原始裁决状态。当前规范见 [Clean Spec](../../spec/README.md)。新提案使用 [RFC 模板](../../rfcs/0000-template.md)。早期取代关系见 [ADR 谱系](ADR_LINEAGE_MASTER.md)，原有结构见 [ADR 模板](ADR-000_TEMPLATE.md)。
 
-## 1. 现行生效 ADR 索引（Active ADRs，17 份）
+## 1. 原版本采纳的 ADR
 
 | 编号 | 文件名 | 裁决主题 | 代际 | 状态 |
 | :--- | :--- | :--- | :---: | :---: |

@@ -82,7 +82,7 @@ covers_goals: []
 
 ### 2.2 无限空间全称不可能性下界与扩展健全性证明族（`Gift59`–`Gift68` + `Gift41`/`Gift42`）
 
-依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4，本规范严格区分**有限样本比较性非支配检验**（仅覆盖有限枚举候选）与**无限可行设计空间的全称不可能性下界定理**（$\forall L : \text{UniversalDesign},\ \text{Feasible}(L) \to \neg\,\text{StrictlyDominates}_{O_1..O_8}(L, \text{Gift})$）。`Gift59`–`Gift64` 结合 `Gift41`/`Gift42` 构成 16 格 + `G-17`–`G-20` 的统一形式化证明族（由 [`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py) 静态巡检）：
+依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4，本规范严格区分**有限样本比较性非支配检验**（仅覆盖有限枚举候选）与**无限可行设计空间的全称不可能性下界定理**（$\forall L : \text{UniversalDesign},\ \text{Feasible}(L) \to \neg\,\text{StrictlyDominates}_{O_1..O_8}(L, \text{Gift})$）。`Gift59`–`Gift64` 结合 `Gift41`/`Gift42` 构成 16 格 + `G-17`–`G-20` 的统一形式化证明族（由 [`scripts/check_pareto_16cell.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_pareto_16cell.py) 静态巡检）：
 
 1. **`Gift59_ParetoOptimalityFoundations`（词典序约束帕累托偏序、率失真/MDL 与 8 轴 `O1..O8` 全局前沿框架）**：形式化严格多目标帕累托偏序与正权重标量化定理，承载有限样本比较性非支配检验与无限空间全称量化 $\forall L$ 8 轴 `O1..O8` 非支配主框架，并通过 `core_ground_is_lexicographic_pareto_special_case` 与 `amortized_kl_tax_dominated_by_permanent_structural_gain` 将不可妥协的硬底座统一为词典序约束多目标优化第一优先级特例，同时证明有限摊销 KL 先验失配税在率失真/MDL 意义下严格受永久结构收益支配。
 2. **`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`（Hop-1 全链与下界前沿，闭合 $\mathcal{T}_2$/$\mathcal{T}_3$）**：覆盖 `G-01`–`G-04`，机械化 0 冲突 LL(1) 分派、展开保真与正交基不可约性，并对接 $k \ge 1$ 前瞻下界与 P-1 零重载 22 关键字自举拐点（`16+4+2`）严格 MDL 前沿。
@@ -280,5 +280,5 @@ $$I \text{（意图）} \xrightarrow{\;f_1\;} S \text{（源码字节）} \xrigh
 - `[realizes]` $\to$ [ADR-072 外科级 14+3+2 / P-1 22 词自举拐点与无限空间全称帕累托](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
 - `[realizes]` $\to$ [ADR-074 全局语法精炼、TRAP-1..7 封禁与人机 LSP 帕累托决策](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
 - `[realizes]` $\to$ [ADR-072 外科手术式自举表层与无限空间全局帕累托](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
-- `[verified_by]` $\to$ [scripts/check_ll1_grammar.py](../../scripts/check_ll1_grammar.py)
-- `[verified_by]` $\to$ [scripts/check_pareto_16cell.py](../../scripts/check_pareto_16cell.py)
+- `[verified_by]` $\to$ [scripts/check_ll1_grammar.py](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)
+- `[verified_by]` $\to$ [scripts/check_pareto_16cell.py](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_pareto_16cell.py)

@@ -2,7 +2,7 @@
 
 Thank you for contributing to Gift (`v0.2.0`). Before opening a pull request, please review [GOVERNANCE.md](GOVERNANCE.md), [STABILITY.md](STABILITY.md), and [.github/CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md). To report a security vulnerability, **do not** open a public issue; follow [SECURITY.md](SECURITY.md) instead.
 
-Repository: [`https://github.com/sec-platform/gift`](https://github.com/sec-platform/gift) · Toolchain: Rust `1.100.0` (Edition `2024`, MSRV `1.100`, `0` external crates) & Lean `4.36.0`
+The [Rust toolchain](rust-toolchain.toml) and [Lean toolchain](proofs/lean4/lean-toolchain) are pinned in the repository.
 
 ---
 
@@ -20,7 +20,7 @@ Pull requests are mechanically rejected by CI if they violate any of the followi
    - Every workspace crate MUST enforce `#![forbid(unsafe_code)]`, `unsafe_op_in_unsafe_fn = "deny"`, `non_ascii_idents = "forbid"`, and the workspace Clippy lints (`undocumented_unsafe_blocks`, `todo`, `unimplemented`, `dbg_macro`, `mem_forget`, `rc_mutex`, `empty_drop`, `lossy_float_literal`, `mutex_atomic` denied in root `Cargo.toml`).
    - `crates/gift-tcb-core`, all 12 `tcb/gift-mk-*` microkernels, and `tcb/gift-verdict-mux` MUST remain `#![no_std]` with `0` `unsafe` tokens in `src/**/*.rs`.
 3. **Zero External Dependencies**:
-   - The `v0.2.0` workspace maintains **`0` external third-party crates** across all 27 members (`Cargo.toml` / `Cargo.lock`). In particular, all 15 Wall 2 TCB crates (`gift-tcb-core`, 12 `tcb/gift-mk-*`, `tcb/gift-verdict-mux`, `bin/gift-verifier`) are mechanically locked to `0` external dependencies.
+   - The `Cargo.lock` dependencies include approved Wall 1 libraries. All 15 Wall 2 members remain isolated from third-party dependencies. Requirements for introducing dependencies are in [governance](GOVERNANCE.md#43-constitutional-floor-non-waivable-invariants).
 4. **Bit-for-Bit Determinism (Zero `HashMap` / `RandomState`)**:
    - Do **not** use `std::collections::HashMap`, `std::collections::HashSet`, or `std::collections::hash_map::RandomState` in compiler passes, IR transforms, optimizers, codegen emitters, runtime tables, or TCB crates.
    - Use ordered deterministic collections (`BTreeMap`, `BTreeSet`, sorted `Vec`) or explicitly seeded deterministic hashers so IR hashes, `GFC3-v1` certificates, and emitted binaries are bit-for-bit identical across platforms and runs.
@@ -57,12 +57,13 @@ All developer and CI gates are also available via [justfile](justfile):
 | `just check` | Type-check all 27 workspace crates and targets (`cargo check --workspace --all-targets`). |
 | `just clippy` | Run Clippy with `-D warnings` across all 27 crates and targets. |
 | `just test` | Run `cargo test --workspace` plus the 64-vector Red-Team manifest check (`tests/redteam/manifest_check.rs`). |
-| `just dag` | Run [scripts/check_star11_dag.py](scripts/check_star11_dag.py) to verify the 27-crate Star-11 DAG, `0` external deps, `tcb_island` isolation, and `#![forbid(unsafe_code)]` / `#![no_std]`. |
+| `just dag` | Run [scripts/check_star11_dag.py](scripts/check_star11_dag.py) to verify the 27-crate Star-11 DAG, zero third-party Wall 2 dependencies, `tcb_island` isolation, and Wall 2 source attributes. |
 | `just sloc` | Run [scripts/check_tcb_sloc.py](scripts/check_tcb_sloc.py) to verify hard Wall 2 TCB SLOC budgets. |
 | `just spec-check` | Run [spec/machine/check_clean_spec.py](spec/machine/check_clean_spec.py) and the 64-vector Red-Team consistency check. |
 | `just proofs` | Verify all `93` Lean 4.36.0 modules contain `0 sorry`/`admit` and run `lake build && lake exe axiom-check` when `lake` is installed. |
-| `just release-bins` | Build the 3 zero-dependency release binaries (`giftc`, `gift-verifier`, `gift-ops`). |
-| `just wave0-gate` | Execute all 7 mechanical gates end-to-end (`check`, `clippy`, `test`, `dag`, `sloc`, `spec-check`, `proofs`). |
+| `just release-bins` | Build the three release binaries (`giftc`, `gift-verifier`, `gift-ops`). |
+| `just docs-check` | Verify repository-local Markdown targets and reachability from the [documentation index](docs/README.md). |
+| `just wave0-gate` | Run check, Clippy, tests, DAG, TCB SLOC, Clean Spec, documentation, and proof checks. |
 
 ---
 
@@ -78,7 +79,7 @@ Gift uses **Trunk-Based Development** with small, focused, short-lived topic bra
 
 Before marking a PR ready for review, confirm every item below:
 
-- [ ] `python3 scripts/verify_v02_world_standard.py` passes with exit code `0`.
+- [ ] `just docs-check` and `python3 -B scripts/verify_v02_world_standard.py` pass.
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings` passes with `0` warnings.
 - [ ] `cargo test --workspace` passes (and `just wave0-gate` passes if touching specs, TCB, or proofs).
 - [ ] Zero `unsafe`, zero external crate dependencies, and zero `HashMap`/`RandomState` introduced.

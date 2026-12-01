@@ -15,7 +15,7 @@ Companion governance and operational pointers:
 - [`rfcs/README.md`](./rfcs/README.md) — Community Request for Comments (RFC) process for substantial language, compiler, TCB, and formal-verification changes.
 - [`TRADEMARK.md`](./TRADEMARK.md) — Trademark and brand usage policy.
 
-Source code and executable artifacts (including machine-readable normative reference assets under `docs/spec/ref/**`) are licensed under MPL-2.0 ([`LICENSE`](./LICENSE)); documentation and prose specifications are licensed under CC-BY-4.0, as mapped in [`REUSE.toml`](./REUSE.toml) and summarized in [`NOTICE`](./NOTICE).
+Code and executable artifacts use MPL-2.0. Documentation and prose specifications use CC-BY-4.0. See [REUSE.toml](REUSE.toml) for path-specific terms and [NOTICE](NOTICE) for notices.
 
 ## 2. Guiding Technical Principles
 
@@ -23,7 +23,7 @@ Governance decisions MUST uphold the project's foundational engineering invarian
 
 1. **Deterministic Verification Sovereignty**: Language legality, type/effect soundness, and safety guarantees are decided exclusively by deterministic static analysis, independent verification, and explicit human review. Non-deterministic heuristics or external LLM inference MUST NOT enter the compiler hot path or Trusted Computing Base (TCB).
 2. **Minimal Orthogonal Surface (`Clean Spec v1.0`)**: The user-facing language surface remains anchored at the frozen zero-overload **21-keyword** LL(1) grammar (`17` global + `2` contextual + `2` loop-domain keywords; zero `@`, `;`, `/* */`, `?.`, `usize`, `unsafe`, or `rustc` on the primary compilation path).
-3. **Zero-Dependency Independent TCB (`tcb_island`)**: The independent TCB (`crates/gift-tcb-core/` `<= 2,000 SLOC`, `crates/gift-verdict-mux/` `<= 220 SLOC`, `bin/gift-verifier/` `<= 400 SLOC`, and 12 `#![no_std]` microkernels in `tcb/gift-mk-*` `<= 450 SLOC` each) MUST maintain **zero external crate dependencies**, `#![forbid(unsafe_code)]`, and complete reachability isolation from all 12 non-TCB compiler/runtime crates.
+3. **Zero-Dependency Independent TCB (`tcb_island`)**: The independent TCB (`crates/gift-tcb-core/` `<= 2,000 SLOC`, `tcb/gift-verdict-mux/` `<= 220 SLOC`, `bin/gift-verifier/` `<= 400 SLOC`, and 12 `#![no_std]` microkernels in `tcb/gift-mk-*` `<= 450 SLOC` each) MUST maintain **zero external crate dependencies**, `#![forbid(unsafe_code)]`, and complete reachability isolation from all 12 non-TCB compiler/runtime crates.
 4. **Mechanized Formal Soundness**: Formal proofs in [`proofs/`](./proofs/README.md) MUST maintain `0 sorry`, `0 admit`, `0 custom axiom`, and acyclic domain structure as audited by [`proofs/lean4/Audit/AxiomCheck.lean`](./proofs/lean4/Audit/AxiomCheck.lean).
 5. **Engineering Honesty**: Public claims MUST distinguish verified implementations, frozen specifications, decidability limits, and open gaps (`OPEN_GAPS.md`, `PROJECT_STATUS.md`).
 
@@ -121,9 +121,9 @@ A Maintainer may be removed for serious violations of [`.github/CODE_OF_CONDUCT.
 
 All repository knowledge is anchored to the **Dual-Core Executable Truth** (the **27-crate Star-11 Rust 2024 workspace** in [`Cargo.toml`](./Cargo.toml) and the Lean 4 proof suite in [`proofs/lean4/Gift.lean`](./proofs/lean4/Gift.lean)):
 
-1. **Executability Supremacy**: Machine-checked artifacts (Rust 2024 workspace, Lean 4 proof kernel, `BOUNDARY_MANIFEST.json`, `scripts/verify_v02_world_standard.py`) arbitrate prose. Whenever prose diverges from executable truth, prose MUST be corrected to match.
+1. **Documentation authority**. [Clean Spec](spec/README.md) defines normative behavior. Cargo manifests, CLI implementations, the Lean project, and executable checks provide implementation evidence. Record gaps between specification and implementation in [OPEN_GAPS.md](OPEN_GAPS.md). The [documentation index](docs/README.md) describes the lifecycle of preserved records.
 2. **Zero-Loss Research Preservation**: Historical architecture research papers (`docs/architecture/*`) and ADRs (`docs/adr/*`) are preserved in-repo with zero knowledge loss while active root/index documents accurately reflect the current `v0.2.0` implementation.
-3. **Mechanical Verification Ratchets**: Every PR MUST pass `scripts/check_star11_dag.py`, `scripts/check_tcb_sloc.py`, `scripts/check_no_legacy_syntax.py`, `scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`.
+3. **Mechanical Verification Ratchets**: Every PR MUST pass `scripts/check_star11_dag.py`, `scripts/check_tcb_sloc.py`, `spec/machine/check_clean_spec.py`, `scripts/check_documentation.py`, `scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`.
 
 ### 6.1 Branches, Git tags, and releases
 

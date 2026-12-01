@@ -169,4 +169,4 @@ $$\mathbf{J}_{\text{tri}}(L) = \big( J_{\text{human}}(L),\ J_{\text{AI}}(L),\ J_
 - `[governs]` $\to$ [`docs/spec/ref/stdlib.sig`](../spec/ref/stdlib.sig)
 - `[governs]` $\to$ [`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md)
 - `[governs]` $\to$ [`docs/architecture/WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md`](../architecture/WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md)
-- `[verified_by]` $\to$ [`scripts/check_ssot.py`](../../scripts/check_ssot.py)
+- `[verified_by]` $\to$ [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)

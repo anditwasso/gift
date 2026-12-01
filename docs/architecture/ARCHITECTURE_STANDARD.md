@@ -411,13 +411,13 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 ## 13. 代码文件拆解、目录层级与归位宪法（Code Layout, Placement & Anti-Sprawl Constitution）
 
-为防止大型 Rust 2024 编译器工作区随功能演进发生平面目录膨胀、跨信任域耦合与无语义碎片化，Gift 工作区所有源码树（以 `crates/gift-v1-frontend/src/` 为核心范式）**MUST** 遵守以下六项正交代码布局律（`L1`–`L6`）。所有机读约束统一登记于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) 的 `[code_layout]` 表，并由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) 机械执行。
+为防止大型 Rust 2024 编译器工作区随功能演进发生平面目录膨胀、跨信任域耦合与无语义碎片化，Gift 工作区所有源码树（以 `crates/gift-v1-frontend/src/` 为核心范式）**MUST** 遵守以下六项正交代码布局律（`L1`–`L6`）。所有机读约束统一登记于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) 的 `[code_layout]` 表，并由 [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) 机械执行。
 
 ### 13.1 六项代码布局与归位宪法（L1–L6）
 
 1. **L1 变化轴内聚拆解律（Parnas Change-Axis Cohesion — 严禁按 LOC 盲拆）**
    - 仅当单一源码文件同时混杂 **$\ge 2$ 条正交变化轴**、**不同信任边界**（Zone A/B/C 或 TCB/非 TCB）、**不同编译阶段**（词法/解析/类型/降级/验证/代码生成）或**生产与测试边界**时，方 **MAY** 对其执行模块拆解。
-   - **MUST NOT** 以任意固定行数阈值（LOC Cap）作为拆解依据，严禁将单一高内聚算法或状态机按行数机械切分为无语义分片；本条款与 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 19**（`Zero Arbitrary LOC-Cap Backflow Guard`）互为交叉约束，任何在脚本中回流 `MAX_LOC` / `LOC_LIMIT` 等硬编码行数红线的行为均 **SHALL** 被 CI 阻断。
+   - **MUST NOT** 以任意固定行数阈值（LOC Cap）作为拆解依据，严禁将单一高内聚算法或状态机按行数机械切分为无语义分片；本条款与 [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) **Check 19**（`Zero Arbitrary LOC-Cap Backflow Guard`）互为交叉约束，任何在脚本中回流 `MAX_LOC` / `LOC_LIMIT` 等硬编码行数红线的行为均 **SHALL** 被 CI 阻断。
 
 2. **L2 信任域与特性门归位律（Trust-Boundary & Feature-Gate Strict Placement）**
    - 源码文件的物理目录归属 **MUST** 唯一决定其信任层级与 Cargo Feature 边界；同一目录内 **MUST NOT** 混放默认核心编译路径与可选特性门（Feature-Gated）代码。
@@ -441,7 +441,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
    - 源码中的每一条 `#[path = "..."]` 属性、每一条 `mod foo;` 声明与磁盘上存在的每一个 `.rs` 文件之间 **MUST** 满足 100% 双向闭合（Bijective Closure）：零断链路径、零缺失模块声明、零磁盘孤儿 `.rs` 文件。
 
 6. **L6 机械固化防熵增棘轮（Check 27 Mechanical Enforcement）**
-   - 上述 `L1`–`L5` 约束 **SHALL** 在每次本地 Preflight 与 CI 门禁中由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 27** 读取 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[code_layout]` 表自动执行校验。
+   - 上述 `L1`–`L5` 约束 **SHALL** 在每次本地 Preflight 与 CI 门禁中由 [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) **Check 27** 读取 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[code_layout]` 表自动执行校验。
    - 任何违反目录扇出上限、核心域反向导入可选域、生产目录平铺测试文件或模块路径双向闭合的提交，**MUST** 在合并前被门禁自动拒绝。
 
 ### 13.2 六律机械验证映射矩阵
@@ -453,7 +453,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 | **L3** | 生产代码与测试代码物理目录严格隔离 | 在生产域目录中平铺 `*_tests.rs` | `[code_layout].forbid_flat_test_files_in_prod_dirs` · `check_ssot.py` **Check 27** |
 | **L4** | 单目录直接平铺 `.rs` 文件 `<= 16`，按正交子域分层 | 目录平铺 `> 16` 个 `.rs` 或引入 ad-hoc `parts/` 碎片目录 | `[code_layout].max_direct_rs_per_dir` · `[code_layout.allowed_frontend_subdomains]` · **Check 27** |
 | **L5** | `mod.rs` 薄路由门面；声明与磁盘 `.rs` 100% 双向闭合 | 失效 `#[path]`、缺失子模块、磁盘孤儿 `.rs` 文件 | `check_ssot.py` **Check 27** |
-| **L6** | Preflight 与 CI 每次运行自动执行防熵增棘轮 | 绕过 `[code_layout]` 登记表或人工口头约定替代机械门禁 | [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) · [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 27** |
+| **L6** | Preflight 与 CI 每次运行自动执行防熵增棘轮 | 绕过 `[code_layout]` 登记表或人工口头约定替代机械门禁 | [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) · [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) **Check 27** |
 
 ### 13.7 L7 永恒语义命名律（Timeless Semantic File Naming）
 
@@ -464,7 +464,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 ## 14. 全仓十大世界最优工程支柱总纲与机械棘轮映射（10-Pillar Engineering Constitution & Ratchet Map）
 
-为将 Gift 单仓跨语言理论、编译器架构、可信计算基、形式化证明、测试门禁与信息架构的全部现行硬约束收敛为单一可审计总纲，全仓 **MUST** 共同遵守以下 **十大工程支柱（`P1`–`P10`）**。其机读参数统一固化于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]`、`[dependency_governance]`、`[source_hygiene_and_constants]` 与 `[engineering_constitution]` 表，并由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 1–45** 与单一薄预检入口 [`scripts/preflight.py`](../../scripts/preflight.py) 执行机械防熵增棘轮校验。
+为将 Gift 单仓跨语言理论、编译器架构、可信计算基、形式化证明、测试门禁与信息架构的全部现行硬约束收敛为单一可审计总纲，全仓 **MUST** 共同遵守以下 **十大工程支柱（`P1`–`P10`）**。其机读参数统一固化于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]`、`[dependency_governance]`、`[source_hygiene_and_constants]` 与 `[engineering_constitution]` 表，并由 [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) **Check 1–45** 与单一薄预检入口 [`scripts/preflight.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/preflight.py) 执行机械防熵增棘轮校验。
 
 | 支柱编号 | 支柱名称与核心不变量 | 权威规范真源（SSOT） | 机械 CI 棘轮映射（`check_ssot.py`） |
 | :---: | :--- | :--- | :--- |
@@ -477,11 +477,11 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 | **P7** | **WS-43 零垃圾测试与全链路一致性验证**（WS-43 Zero-Junk-Test & Full-Chain Conformance）：正向示例与负向测试物理隔离、单一 CLI 集成测试入口与零垃圾断言上限（`ws43_junk_assertions_ceiling = 0`）；严禁纯 `.contains()` 代码生成断言、盲 `.is_err()` 负向断言与表演式门禁，强制语义级可执行与三路差分一致性校验。 | [`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md) (`R-TEST-01..06`)、[`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) (`WS-40`/`WS-43`) | **Check 10、Check 12、Check 28** |
 | **P8** | **单一诊断、集中常量与全英文源码真源**（Single Diagnostics, Centralized Constants & English-Only Source SSOT）：全仓诊断码、修复提示与 SARIF/LSP 语义契约唯一收口于 `docs/spec/ref/diagnostics.json` 并集中投影至 `diagnostic_catalog_ssot.rs` 与 Wall 2 `error_codes.rs`；全部可调阈值收口于 `workspace_manifest/limits.rs`（`[limits.*]`）；全部 `.rs`/`.gift`/`.lean`/`.py` 源码、注释、标识符与面向用户字符串 **MUST** 为 100% 标准英文（0 原始 CJK 字符）；严禁未闭合 `Pending` 诊断、双语混杂诊断与非公开级夸张措辞。 | [`docs/spec/ref/diagnostics.json`](../spec/ref/diagnostics.json)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) (`[source_hygiene_and_constants]`)、[`M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)、本文档 **§14.1** | **Check 6、Check 22、Check 26、Check 31** |
 | **P9** | **薄三视图信息架构与单仓零丢失**（Thin 3-View IA & Single-Monorepo Zero-Loss）：严格实施 `thin-3-view` 与至多 12 个单一主权权威域（`docs/DOMAIN_OWNERSHIP.toml`），并坚守单仓零丢失策略（24 张原生 `<svg>`、全量 Lean 4 模块、规范与活跃/替代 ADR 全部留存仓内），实现零断链、零孤儿文档与零本机路径泄露。 | [`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml)、[`GOVERNANCE.md`](../../GOVERNANCE.md)、本文档 **§5、§11** | **Check 3、Check 5、Check 7、Check 12、Check 14、Check 20、Check 24** |
-| **P10** | **防熵增机械 CI 棘轮总控（Checks 1–45）**（Anti-Entropy Mechanical CI Ratchets Checks 1–45）：将 `P1`–`P9` 及 §15–§27 工程约束宪法全部规范化为 **45 项**具备可证伪失败模式与非空扫描基数守卫的只紧不松机械棘轮（`total_ssot_checks = 45`），统一经由 `scripts/preflight.py` 与 `scripts/check_ssot.py` 在本地预检与 CI 合并前自动执行阻断。 | [`scripts/check_ssot.py`](../../scripts/check_ssot.py)、[`scripts/preflight.py`](../../scripts/preflight.py)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]` & `[engineering_constitution]` | **Check 1–45（全量 45 项机械棘轮）** |
+| **P10** | **防熵增机械 CI 棘轮总控（Checks 1–45）**（Anti-Entropy Mechanical CI Ratchets Checks 1–45）：将 `P1`–`P9` 及 §15–§27 工程约束宪法全部规范化为 **45 项**具备可证伪失败模式与非空扫描基数守卫的只紧不松机械棘轮（`total_ssot_checks = 45`），统一经由 `scripts/preflight.py` 与 `scripts/check_ssot.py` 在本地预检与 CI 合并前自动执行阻断。 | [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)、[`scripts/preflight.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/preflight.py)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]` & `[engineering_constitution]` | **Check 1–45（全量 45 项机械棘轮）** |
 
 ### 14.1 源码全英文与集中常量/诊断真源规则（English-Only Source & Centralized Constants/Diagnostics SSOT — Check 31）
 
-作为支柱 `P8` 的永久机械治理条款，全仓源码树 **MUST** 满足以下两项硬性不变量，并由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 31** 结合 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[source_hygiene_and_constants]` 强制执行：
+作为支柱 `P8` 的永久机械治理条款，全仓源码树 **MUST** 满足以下两项硬性不变量，并由 [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) **Check 31** 结合 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[source_hygiene_and_constants]` 强制执行：
 
 1. **100% 标准英文源码卫生（English-Only Source Hygiene）**：仓库内所有 `.rs`、`.gift`、`.lean` 与 `.py` 文件的源码逻辑、注释、标识符及面向用户的诊断/输出字符串 **MUST** 使用 100% 标准英文书写（`require_english_only_code_and_comments = true`，`0` 原始 CJK 字符）；涉及多字节 UTF-8 边界的测试用例 **MUST** 采用显式 `\u{...}` Unicode 转义序列，不得直接嵌入裸 CJK 字面量。
 2. **集中诊断与可调阈值单一真源（Centralized Diagnostics & Thresholds SSOT）**：

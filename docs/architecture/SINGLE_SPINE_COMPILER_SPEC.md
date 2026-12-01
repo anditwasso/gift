@@ -373,7 +373,7 @@ Zone A 与 `#![no_std]` 目标禁止堆分配闭包与特征对象虚表。`spin
 | **SMT 常驻池 + Alethe→`GFC1`** | Zone C 求解器适配 + Zone A `gift-kernel-checker` | 已落地有界 SMT 常驻工作进程池及 Alethe 证明项至 `GFC1` 证书转换桥接；外部求解产物须经 Zone A Wall 2 独立核验，不扩大 TCB 且维持零 `GfcRule::TrustHole`。 |
 | **`std/` 核心 7 模块** | [`std/README.md`](../../std/README.md) | 已落地采用 P-1 零重载 22 词语法编写的核心 7 模块标准库源码，并纳入 `scripts/check_examples_p1.py` 全仓正向 `.gift` 零违规门禁。 |
 | **`compiler/` 混合自举源码** | [`compiler/README.md`](../../compiler/README.md) | 已落地遵循 `EB-2` 三区切分（`ADR-073`）的 `.gift` 混合自举源码，同步纳入 `scripts/check_examples_p1.py` 静态门禁校验。 |
-| **`Gift-Eval-50` 套件** | [`tests/eval/README.md`](../../tests/eval/README.md) | 已建立 `Gift-Eval-50` 端到端评测套件，用于系统化回归评估单主干编译、形式化验证、证明级诊断与代码生成质量。 |
+| **`Gift-Eval-50` 套件** | [`tests/eval/README.md`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/tests/eval/README.md) | 已建立 `Gift-Eval-50` 端到端评测套件，用于系统化回归评估单主干编译、形式化验证、证明级诊断与代码生成质量。 |
 ### 9.1 `ADR-074` 语法升级与常驻 LSP 联想恢复索引
 
 - **`ADR-074` 语法精炼与十域图谱索引**：6 项人类/AI/编译器三方双赢表层语法优化在 Stage 0–2（`unified_lexer.rs`、`unified_cst.rs`、`surface_desugarer.rs`）完成规范化降级，保持 P-1 零重载 22 词表、LL(1) 零冲突及零 Wall 2 TCB 扩充；完整裁决与十域范式见 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 与 [`docs/guides/GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](../guides/GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md)。

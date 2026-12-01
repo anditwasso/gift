@@ -60,6 +60,11 @@ jobs:
       - name: Check Clean Spec v1.0 machine manifests
         run: python3 spec/machine/check_clean_spec.py
 
+      - name: Check local documentation links and navigation
+        run: |
+          python3 -B scripts/test_check_documentation.py
+          python3 -B scripts/check_documentation.py
+
   rust-workspace:
     if: github.event_name != 'schedule'
     name: Rust 27-Crate Workspace (${{ matrix.os }})

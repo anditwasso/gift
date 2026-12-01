@@ -1,5 +1,7 @@
 # Gift Single-Monorepo Information Architecture — 12-Domain Single-Sovereignty Registry
-# Authority: IA-1 (thin-3-view unification; supersedes conflicting Layer 0-3 vs Layer 1-4 numbering)
+# Historical registry for the v0.1 documentation and 14-crate topology.
+# For current documentation ownership, see docs/README.md and spec/README.md.
+# Original authority: IA-1 (thin-3-view unification).
 # Policy: Single-monorepo zero-loss preservation (all 24 SVGs in docs/generated/, 68 Lean 4 leaf
 # modules under proofs/lean4/, all specs, and all active/superseded ADRs remain in-repo).
 

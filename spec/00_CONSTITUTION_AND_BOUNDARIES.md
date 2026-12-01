@@ -161,7 +161,7 @@ $$\text{Proven} > \text{Dst} > \text{Trust}$$
 
 ## 11. `v0.2.0` Star-11 实现锚点映射（Wave 8–12 算法与规范闭环）
 
-为保证 Clean Spec v1.0 宪法与 `v0.2.0` Star-11 27-Crate（`MSRV 1.100`，`resolver = "3"`，0 外部 Cargo 依赖，`#![forbid(unsafe_code)]`）活体实现零漂移对齐，Wave 8–12 已实装的核心算法与研究规范映射如下：
+以下保留早期 Star-11 算法与研究规范的对应关系。当前工作区及实现证据见 [Cargo.toml](../Cargo.toml)、[架构](../ARCHITECTURE.md)和[项目状态](../PROJECT_STATUS.md)。
 
 | 归属 Crate / 规范层 | 仓内实装路径 | 宪法职责与可验证契约 |
 | :--- | :--- | :--- |

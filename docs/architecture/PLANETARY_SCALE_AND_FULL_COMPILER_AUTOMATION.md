@@ -10,7 +10,7 @@
   - **生命周期哲学、运行速度 Pareto 与可弹射架构**：[`LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](./LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md)
   - **编译器复杂度、代码生成质量与单一装配根**：[`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) · [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](./SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md)
   - **单主干编译器架构与 Wall 2 宪法**：[`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) · [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
-  - **关联核心实现底座**：[`p1_fast_build_monorepo.rs`](../../crates/gift-v1-frontend/src/workspace/fast_build_monorepo.rs) · [`p1_epoch_migration_checker.rs`](../../crates/gift-runtime-ledger/src/schema/epoch_migration_checker.rs) · [`p1_ifc_ct_guard.rs`](../../crates/gift-security/src/ifc_ct_guard.rs)
+  - **关联核心实现底座**：[`p1_fast_build_monorepo.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/workspace/fast_build_monorepo.rs) · [`p1_epoch_migration_checker.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-runtime-ledger/src/schema/epoch_migration_checker.rs) · [`p1_ifc_ct_guard.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-security/src/ifc_ct_guard.rs)
 
 ## 1. 架构总纲：任意规模工程支持与零样板自动化原则
 
@@ -32,7 +32,7 @@ Gift 拒绝在“轻量脚本模式”与“重型企业级构建系统”之间
 传统编译器与语言服务器在打开大型 Monorepo 时，倾向于将全仓 AST/CST 与符号表全量驻留内存，导致内存占用呈 $O(\text{total\_repo\_LOC})$ 线性甚至超线性膨胀。`p1_planetary_scale_index.rs` 通过三层正交机制将常驻内存严格锁定在 $O(\text{active\_working\_set})$：
 
 1. **128 字节固定宽度 `GFI1` 二进制接口桩（Interface Stub）**：
-   - 在 [`p1_fast_build_monorepo.rs`](../../crates/gift-v1-frontend/src/workspace/fast_build_monorepo.rs) 确立的 `GFI1` 4-摘要早截断协议基础上，`p1_planetary_scale_index.rs` 将每个模块的冷态公开接口压缩为严格对齐的 **128 字节定长 `GFI1` 二进制桩**，在不加载模块源码与 CST 的前提下支撑跨模块类型检查、符号跳转与效应核验。
+   - 在 [`p1_fast_build_monorepo.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/workspace/fast_build_monorepo.rs) 确立的 `GFI1` 4-摘要早截断协议基础上，`p1_planetary_scale_index.rs` 将每个模块的冷态公开接口压缩为严格对齐的 **128 字节定长 `GFI1` 二进制桩**，在不加载模块源码与 CST 的前提下支撑跨模块类型检查、符号跳转与效应核验。
    - **空间上界测算**：即便在 100M LOC 行星级 Monorepo（按均值 200 LOC/模块计，约 $5 \times 10^5$ 个模块）下，全仓 `GFI1` 桩的连续内存占用仅约 $5 \times 10^5 \times 128\text{ B} \approx 64\text{ MiB}$，可由单机工作站轻松常驻。
 
 | 字节偏移 | 长度（B） | 字段标识 | 语义与不变量 |
@@ -62,7 +62,7 @@ Gift 拒绝在“轻量脚本模式”与“重型企业级构建系统”之间
 2. **内容寻址 `GFC1` 证明摘要（Content-Addressed Certificate Digest）**：
    - 每次通过 Wall 2 独立核验器验证的函数级证明均生成确定性 `GFC1` 证书摘要：
      $$\text{digest}_{\text{GFC1}}(f) = \text{SHA256}\Big(\text{domain} \parallel \text{hash}(\text{MIR}_f) \parallel \text{hash}(A_f, G_f, E_f) \parallel \bigoplus_{d \in \text{direct\_deps}(f)} \text{gfi1\_interface\_hash}(d)\Big)$$
-   - 摘要直接复用本地与 REAPI v2 远程内容寻址缓存（CAS，参见 [`p1_fast_build_monorepo.rs`](../../crates/gift-v1-frontend/src/workspace/fast_build_monorepo.rs) 维度 `#40`），在团队成员与 CI 节点间实现零重复证明计算。
+   - 摘要直接复用本地与 REAPI v2 远程内容寻址缓存（CAS，参见 [`p1_fast_build_monorepo.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/workspace/fast_build_monorepo.rs) 维度 `#40`），在团队成员与 CI 节点间实现零重复证明计算。
 3. **1-hop 早截断传播律（1-Hop Early-Cutoff）**：
    - **0-hop 截断（私有体变更）**：若编辑仅修改函数 $f$ 的内部实现体而未改变其公开契约与 `gfi1_interface_hash`，则仅重验 $f$ 自身（$O(|F|)$），全仓其余所有调用方 0 次重验。
    - **1-hop 截断（契约强化或等价重构）**：若上游模块 $m$ 的公开接口桩发生变更，验证调度器仅沿反向依赖边通知 $m$ 的**直接 1-hop 消费方**集合 $\text{Users}_1(m)$。当任一直接消费方 $u \in \text{Users}_1(m)$ 在新契约下重新证成与其原先完全一致的 `gfi1_interface_hash(u)` 与 `gfc1_contract_root(u)` 时，失效传播于 1-hop 边界立即截断，绝不向 2-hop 及更深层下游扩散。
@@ -99,7 +99,7 @@ Gift 拒绝在“轻量脚本模式”与“重型企业级构建系统”之间
 | :--- | :--- | :--- |
 | **1. 确定性 Codec** | `record` / `enum` 字段序、量纲与区间约束 | 自动生成 `GFCBOR1` 规范二进制与 Canonical JSON 编解码器；解码端自带长度/嵌套深度 DoS 上限与区间不变量复核，零 `unsafe`、零反射。 |
 | **2. SQL DDL** | 领域聚合根、主键/唯一索引属性、`ScaledI64` 与 `BoundedStr<N>` | 生成强类型 SQL DDL（`CHECK` 约束直接映射 Gift 区间与非空约束、定点十进制映射精确 `NUMERIC`/`BIGINT` 标度），杜绝应用层与数据库约束脱节。 |
-| **3. 零停机迁移脚本** | 相邻 Schema 纪元差异（协同 [`p1_epoch_migration_checker.rs`](../../crates/gift-runtime-ledger/src/schema/epoch_migration_checker.rs)） | 自动生成两阶段 **Expand-Contract** 零停机迁移脚本（新增可空/默认值列 → 双写回填 → 切换读路径 → 清理旧列）；若检测到破坏性字段删改或类型收窄且缺失双向透镜，发射 `E-SYNTH-UNSAFE-MIGRATION` 阻断发布。 |
+| **3. 零停机迁移脚本** | 相邻 Schema 纪元差异（协同 [`p1_epoch_migration_checker.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-runtime-ledger/src/schema/epoch_migration_checker.rs)） | 自动生成两阶段 **Expand-Contract** 零停机迁移脚本（新增可空/默认值列 → 双写回填 → 切换读路径 → 清理旧列）；若检测到破坏性字段删改或类型收窄且缺失双向透镜，发射 `E-SYNTH-UNSAFE-MIGRATION` 阻断发布。 |
 | **4. OpenAPI 3.1 契约** | 公开 HTTP 效应端口、请求/响应类型与错误枚举 | 确定性输出键序规范的 OpenAPI 3.1 JSON/YAML，所有枚举变体、字段最小/最大长度与数值区间自动映射为 JSON Schema 约束。 |
 | **5. Protobuf v3 Schema** | 跨服务 RPC 端口与显式稳定字段编号（Field Tag） | 合成带保留编号（`reserved`）防复用保护的 `.proto` 定义，阻断跨版本线缆号碰撞。 |
 | **6. 性质测试生成器** | 领域类型结构、Wall 2 区间约束与不变量谓词 | 自动合成满足类型前置条件的确定性 `Arbitrary` / `proptest` 生成器与边界值（最小值、最大值、零点、溢出邻域）缩减策略，直接接入模糊测试与差分预言机。 |
@@ -153,7 +153,7 @@ Gift 拒绝在“轻量脚本模式”与“重型企业级构建系统”之间
 
 工程系统的卓越不仅体现在吞吐、内存与构建速度，更体现在系统对个体隐私权、地球物理能耗边界以及关键公共领域决策透明度的结构性尊重。传统研发流程将隐私合规（如 GDPR）、绿色计算与算法可解释性推迟至上线后的法务抽查与人工审计，成本高昂且极易随代码迭代失效。
 
-`p1_world_betterment_audit.rs` 将三类核心人类价值约束编码为**编译期一等静态护栏**，协同 [`p1_ifc_ct_guard.rs`](../../crates/gift-security/src/ifc_ct_guard.rs) 与 Wall 2 独立核验器共同形成不可旁路的机械防线：
+`p1_world_betterment_audit.rs` 将三类核心人类价值约束编码为**编译期一等静态护栏**，协同 [`p1_ifc_ct_guard.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-security/src/ifc_ct_guard.rs) 与 Wall 2 独立核验器共同形成不可旁路的机械防线：
 
 ### 4.1 隐私保护：PII / GDPR 加密碎纸（Crypto-Shredding）与强制 TTL
 
@@ -163,7 +163,7 @@ Gift 拒绝在“轻量脚本模式”与“重型企业级构建系统”之间
      1. **显式有界 TTL**：声明明确的数据保留期上限（`ttl_seconds`），禁止无界永久留存（缺失或超限触发 `E-ETHICS-PII-UNBOUNDED-TTL`）；
      2. **主体级加密碎纸密钥域（Crypto-Shredding Key Domain）**：数据落盘前 **MUST** 经由按数据主体（Subject ID）隔离的密钥封装域加密；当用户行使 GDPR“被遗忘权”时，系统仅需销毁对应主体密钥即可在 $O(1)$ 时间内使全链路主库、备份与历史日志中的关联密文在密码学意义上不可逆失效（未绑定密钥域触发 `E-ETHICS-PII-NO-SHRED-KEY`）。
 2. **日志与遥测零泄露守卫**：
-   - `p1_world_betterment_audit.rs` 协同 [`p1_ifc_ct_guard.rs`](../../crates/gift-security/src/ifc_ct_guard.rs) 静态拦截一切未经显式脱敏/单向哈希净化即流向标准输出、诊断日志、Prometheus 标签或错误字符串的 `Pii<T>` 数据流（`E-ETHICS-PII-LEAK`）。
+   - `p1_world_betterment_audit.rs` 协同 [`p1_ifc_ct_guard.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-security/src/ifc_ct_guard.rs) 静态拦截一切未经显式脱敏/单向哈希净化即流向标准输出、诊断日志、Prometheus 标签或错误字符串的 `Pii<T>` 数据流（`E-ETHICS-PII-LEAK`）。
 
 ### 4.2 绿色计算：微焦耳（$\mu\text{J}$）能耗与碳排静态预算
 
@@ -241,7 +241,7 @@ Gift 拒绝在“轻量脚本模式”与“重型企业级构建系统”之间
 
 ### 6.2 本地静态校验与实机复核命令
 
-在不依赖编译器的轻量环境中，可通过仓库内置纯 Python 静态门禁（[`scripts/check_ssot.py`](../../scripts/check_ssot.py)）核验文档链接完整性、禁用词卫生与无本地路径泄漏；在具备完整 Rust 2024 与 Lean 4 工具链的构建机上再执行全工作区实机编译测试：
+在不依赖编译器的轻量环境中，可通过仓库内置纯 Python 静态门禁（[`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)）核验文档链接完整性、禁用词卫生与无本地路径泄漏；在具备完整 Rust 2024 与 Lean 4 工具链的构建机上再执行全工作区实机编译测试：
 
 ```bash
 # 1. 纯 Python 静态卫生、SSOT 与内部相对链接完整性核验（零外部依赖）

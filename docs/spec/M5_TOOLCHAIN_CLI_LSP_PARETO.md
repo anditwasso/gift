@@ -44,7 +44,7 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
 
 ### 1.5 四级快速测试分层运行器（`scripts/test_fast.py`）
 
-- 仓库提供四级快速测试分层运行器（[`scripts/test_fast.py`](../../scripts/test_fast.py)，由 [`justfile`](../../justfile) 封装为 `test-t0`..`test-t3` 与 `test-sota-wheels`）：
+- 仓库提供四级快速测试分层运行器（[`scripts/test_fast.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/test_fast.py)，由 [`justfile`](../../justfile) 封装为 `test-t0`..`test-t3` 与 `test-sota-wheels`）：
   - **T0（静态 SSOT 门禁）**：仅运行纯 Python `scripts/check_ssot.py` 宪法级静态检查，零 Rust 编译开销；
   - **T1（快速增量单测）**：针对核心变更 crate 运行轻量级单元测试；
   - **T2（全工作区与 `--sota-wheels` 桥接验证）**：覆盖全工作区测试及 `--sota-wheels` 特性下编解码、高精度数值与密码安全桥接一致性校验；

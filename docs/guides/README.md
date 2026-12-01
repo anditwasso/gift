@@ -2,14 +2,14 @@
 
 本目录按 **Diátaxis 四象限**（**Tutorial** 学习导向 / **How-To** 任务导向 / **Explanation** 理解导向 / **Reference** 参考指向）组织全部现存指南，作为 Thin View 导航层面向人类开发者、AI 编码代理与语言研究者提供无歧义的阅读路径。
 
-> **权威边界说明**：本目录侧重上手教程、工程实操与原理解析，不作为文法、诊断码或架构拓扑的最终裁决源。规范性定义以 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) 登记的 12 个 Core 权威域为准（核心入口：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/adr/README.md`](../adr/README.md)、[`docs/architecture/README.md`](../architecture/README.md)）。
+> [快速上手](QUICKSTART_HUMAN_5MIN.md)适用于当前分支。下列专题指南和 P-1 教程保存早期技术背景。现行规范见 [Clean Spec](../../spec/README.md)。
 
 ## 1. Tutorial · 学习导向（从零上手与成品直觉，2 份）
 
 面向首次接触 Gift 的开发者，建议按以下顺序完成从 5 分钟闭环到真实系统内核代码生成的直觉建立：
 
-1. **第一步 · 5 分钟快速上手**：[`QUICKSTART_HUMAN_5MIN.md`](./QUICKSTART_HUMAN_5MIN.md)
-   - 涵盖 `giftc 0.1.0` 安装构建与零编译静态预检、物理量纲与纯函数、Zone A 可验证状态实体（`type` / `always` / `keep`）、四阶段闭环命令流（`spec-trace` → `evidence-gate` → `build` → `feedback-ingest`）、Zone B 单一装配根（`port` + `gift.toml` `[bind]`）及常驻 LSP 体验。
+1. **历史 P-1 教程**。[早期快速上手](P1_QUICKSTART.md)
+   - 保存 v0.1 的安装、示例和闭环命令。
 2. **第二步 · 端到端成品对照（Gift P-1 → 零开销 Rust 2024）**：[`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)
    - 以**三大非金融系统内核**直观对照 Gift P-1 22 词表层源码经单主干 6 阶段编译器默认热路径生成的零开销 Rust 2024 成品代码：
      - **场景一 · 无人机 PID 姿态看门狗**（`#![no_std]` 零堆分配 + `Millis`/`MilliDeg` 物理量纲 + Wall 2 证明擦除）；

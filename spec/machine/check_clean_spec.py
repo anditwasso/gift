@@ -331,7 +331,7 @@ def check_lean4(errors: list[str]) -> tuple[int, int]:
     for fp in all_lean:
         rel = str(fp.relative_to(LEAN_DIR))
         stripped = _strip_lean_comments(fp.read_text(encoding="utf-8"))
-        for bad in [r"\bsorry\b", r"^\s*axiom\b", r"^\s*unsafe\b", r"^\s*partial\b"]:
+        for bad in [r"\b(?:sorry|admit)\b", r"^\s*axiom\b", r"^\s*unsafe\b", r"^\s*partial\b"]:
             if re.search(bad, stripped, flags=re.M):
                 errors.append(f"lean4/{rel} contains forbidden keyword `{bad}` outside comments")
         total_theorems += len(re.findall(r"^\s*theorem\s+", stripped, flags=re.M))
@@ -464,7 +464,7 @@ def main() -> int:
 
     print(
         f"PASS: All {len(SPECS)} Clean Spec v1.0 files + {len(APPENDICES)} Appendices + "
-        f"{lean_files_cnt} Unified Lean 4 proofs ({lean_thms_cnt:,} public theorems, 0 sorry, lake build + axiom-check PASS) + "
+        f"{lean_files_cnt} Lean source files ({lean_thms_cnt:,} public theorems, static source and registry checks) + "
         f"EBNF ({expanded_nts} expanded BNF rules, 0 LL(1) conflicts) + 128-bit UpqNode (101 opcodes) + "
         f"17 byte-exact Wire Structs + 98 Diagnostics + 64 Red-Team Vectors + 5 Repo-Fused Manifests verified with 0 errors."
     )

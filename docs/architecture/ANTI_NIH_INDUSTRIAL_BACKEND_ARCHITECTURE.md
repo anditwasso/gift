@@ -1,4 +1,6 @@
-# Gift Dual-Lane Anti-NIH Industrial Backend Architecture (`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE`)
+# Gift Dual-Lane Anti-NIH Industrial Backend Architecture
+
+> This record describes the Wave 22 design and reported measurements. For current feature resolution, see the [compiler manifest](../../bin/giftc/Cargo.toml) and [codegen manifest](../../crates/gift-codegen/Cargo.toml). Disabling a package's default features leaves dependency defaults in effect unless those edges disable them. Certificate and differential coverage are described in the [trust boundary](../../TRUST_BOUNDARY.md).
 
 - **Document ID**: `GIFT-ARCH-DUAL-LANE-ANTI-NIH-2026` · **Version**: `v0.2.0` (Wave 22 — Full Anti-NIH Industrial Wheel Stack)
 - **Architecture Layer**: Engineering Architecture Specification (`docs/architecture/`)

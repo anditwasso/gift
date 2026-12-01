@@ -148,11 +148,11 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | **`R-TEST-03`** | **18 项负例 `//~ ERROR` 指令驱动校验**：`tests/ui/fail/` 下全部 `18` 份负向 `.gift` 固件须携带显式错误码断言指令（统一 `//~ ERROR <CODE>` 指令语法，兼容既有 `// EXPECT-ERROR:` 标头），由测试驱动逐项校验精确错误码命中，并与纯正向目录 `examples/` 严格物理隔离。 | `tests/ui/fail/`（18 份固件）；`scripts/check_ssot.py`（Check 10） | 已强控 |
 | **`R-TEST-04`** | **核心 TCB/VM/Codec/Numerics 内联对抗单测**：`gift-verifier`、`gift-vm`、`gift-codec` 与 `gift-numerics` 四大底层高危 crate 必须保留内联对抗单元测试，覆盖畸形字节流、未知外部类型、燃料耗尽、定点数舍入/溢出与伪造证书，并配合 `mutation-gate` 维持 `>= 85%` 变异击杀率目标。 | `crates/gift-verifier/src/`、`crates/gift-vm/src/`、`crates/gift-codec/src/`、`crates/gift-numerics/src/` | 已强控 |
 | **`R-TEST-05`** | **真实编译器驱动基准测试与快慢分层**：性能吞吐、零分配守恒与足迹基准（`giftc perf` 百万步零分配、`giftc nostd-check`、`giftc cross-crate` 3 引擎逐比特对拍）必须驱动真实编译管线与活体 `rustc -O3 -D warnings`，禁止硬编码估算或跳编译伪基准；重型 `spawn rustc` 与 50+ 用例 fuzzer 须按 `WS-40` 通过 `#[ignore = "slow: ..."]` 与秒级默认快测隔离。 | `crates/gift-cli/src/cmd/audit_ops_cmds.rs`；`tests/conformance/crucible/` | 已强控 |
-| **`R-TEST-06`** | **`scripts/preflight.py` 单一薄预检入口与零表演式门禁铁律（`WS-43`）**：全仓离线静态预检统一收口至单一薄入口 [`scripts/preflight.py`](../../scripts/preflight.py) 与 [`scripts/check_ssot.py`](../../scripts/check_ssot.py)（17/17 可证伪静态门禁）；历史宽泛矩阵脚本 `scripts/check_pareto_16cell.py`、`scripts/check_50dim_completeness_matrix.py` 与 `scripts/check_language_completeness_matrix.py` 正式声明废弃，严禁在其中堆砌无实效检查或作为权威发布门禁。 | [`scripts/preflight.py`](../../scripts/preflight.py)；[`scripts/check_ssot.py`](../../scripts/check_ssot.py) | 已强控 |
+| **`R-TEST-06`** | **`scripts/preflight.py` 单一薄预检入口与零表演式门禁铁律（`WS-43`）**：全仓离线静态预检统一收口至单一薄入口 [`scripts/preflight.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/preflight.py) 与 [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)（17/17 可证伪静态门禁）；历史宽泛矩阵脚本 `scripts/check_pareto_16cell.py`、`scripts/check_50dim_completeness_matrix.py` 与 `scripts/check_language_completeness_matrix.py` 正式声明废弃，严禁在其中堆砌无实效检查或作为权威发布门禁。 | [`scripts/preflight.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/preflight.py)；[`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) | 已强控 |
 
 ### 5.2 废弃脚本声明与单一预检收敛边界（`WS-43`）
 
-历史宽泛核对表脚本（`check_pareto_16cell.py`、`check_50dim_completeness_matrix.py`、`check_language_completeness_matrix.py`）仅保留作演进回溯参照，不得写入 CI 阻断门槛、不得新增表演式字符串扫描项或作为功能完备性证明；所有离线静态预检必须通过 [`scripts/preflight.py`](../../scripts/preflight.py) 单一入口调度执行，每条门禁必须具备可证伪失败模式与非空扫描守卫，所有运行时与编译正确性必须由 Cargo 语义测试与 `gift-verifier` 独立复验承接。
+历史宽泛核对表脚本（`check_pareto_16cell.py`、`check_50dim_completeness_matrix.py`、`check_language_completeness_matrix.py`）仅保留作演进回溯参照，不得写入 CI 阻断门槛、不得新增表演式字符串扫描项或作为功能完备性证明；所有离线静态预检必须通过 [`scripts/preflight.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/preflight.py) 单一入口调度执行，每条门禁必须具备可证伪失败模式与非空扫描守卫，所有运行时与编译正确性必须由 Cargo 语义测试与 `gift-verifier` 独立复验承接。
 
 ## 6. 形式化证明与反编译器诚实边界规则（R-FORMAL-01..06）
 
@@ -237,6 +237,6 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 - `[references]` $\to$ [`ref/tokens.json`](./ref/tokens.json)
 - `[references]` $\to$ [`ref/grammar.ebnf`](./ref/grammar.ebnf)
 - `[references]` $\to$ [`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)
-- `[enforced_by]` $\to$ [`preflight.py`](../../scripts/preflight.py)
-- `[enforced_by]` $\to$ [`check_ssot.py`](../../scripts/check_ssot.py)
+- `[enforced_by]` $\to$ [`preflight.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/preflight.py)
+- `[enforced_by]` $\to$ [`check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)
 - `[proved_by]` $\to$ [`AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean)

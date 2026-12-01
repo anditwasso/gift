@@ -1,19 +1,8 @@
-# Gift v0.2.0 单仓 AI 导航图（Star-11 27-Crate SSOT）
-> 实态快照: Gift v0.2.0 | 27 Rust 2024 Crates (0 外部依赖, 27/27 `#![forbid(unsafe_code)]`) | 93 Lean 4.36.0 文件 (1,736 公开定理, 0 sorry) | 58 `std.*` 模块 | 9 `compiler/zone_*/*.gift` | 64/64 Red-Team 向量
+# Gift 文档入口
 
-## 核心权威入口
-- [架构总入口](ARCHITECTURE.md): 27-Crate Star-11 无环拓扑（11 `crates/gift-*` + 12 `tcb/gift-mk-*` + `tcb/gift-verdict-mux` + 3 `bin/{giftc,gift-verifier,gift-ops}`），0 外部依赖
-- [信任边界手册](TRUST_BOUNDARY.md): Wall 2 TCB 硬上限 — `gift-tcb-core` (1,695/2,000 SLOC, `#![no_std]`, 0 deps)、`gift-verdict-mux` (158/220 SLOC)、`bin/gift-verifier` (315/400 SLOC)、12 微内核 (<= 450 SLOC/核)
-- [边界清单 JSON](BOUNDARY_MANIFEST.json): 27 个 Crate 的机读 Star-11 层级、依赖与 Wall 1/Wall 2 边界契约
-- [项目实态](PROJECT_STATUS.md) | [开放缺口](OPEN_GAPS.md) | [路线图](ROADMAP.md) | [稳定性契约](STABILITY.md) | [Agent 索引](AGENTS.md)
-
-## 规范、代码生成与证明真源
-- [21 词 Clean Spec v1.0](spec/): `spec/machine/check_clean_spec.py` 机械校验（202 BNF 规则、0 LL(1) 冲突、`128-bit` `UpqNode` 101 操作码、17 线缆结构、98 诊断、64/64 Red-Team）
-- [0-`rustc` 6 通道 Direct-IR](crates/gift-codegen/): 主路径直接发射 ELF64、Windows PE32+ `.exe`、Wasm-Det、RV64、A64、SPIR-V；可选 `giftc bindgen --lang rust` Rust 2024 互操作
-- [形式化证明](proofs/lean4/): 93 份 Lean 4.36.0 文件、1,736 条公开定理、`0 sorry` / `0 admit` / `0 custom axiom`（[公理白名单](proofs/lean4/Audit/AxiomCheck.lean)）
-- [标准库与自举](std/): 58 个 `std.*` 模块；[三区自举编译器](compiler/): 9 份 `compiler/zone_{a,b,c}/*.gift`
-- [文档治理](docs/DOMAIN_OWNERSHIP.toml) | [宪法与数字](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | [ADR 索引](docs/adr/README.md)
-
-## 机械门禁与工作区入口
-- `just wave0-gate` | `just dag` (`scripts/check_star11_dag.py`) | `just sloc` (`scripts/check_tcb_sloc.py`) | `just spec-check` | `just proofs`
-- CLI 三分隔离: `bin/giftc`（编译/UpqVm/6 通道 Direct-IR/LSP/MCP/bindgen）| `bin/gift-verifier`（独立 Wall 2 4-Gate 核验）| `bin/gift-ops`（SBOM/DDC/MVS/PITR/chaos）
+- [文档首页](docs/README.md)记录现行权威、文档维护和历史档案入口。
+- [Clean Spec v1.0](spec/README.md)定义语言、IR、后端、验证和协议。
+- [工作区清单](Cargo.toml)及各成员清单定义构建拓扑。[信任边界](TRUST_BOUNDARY.md)记录 Wall 2 依赖隔离与证书核验范围。
+- [项目状态](PROJECT_STATUS.md)与[开放缺口](OPEN_GAPS.md)描述当前实现及其证据。
+- [快速上手](docs/guides/QUICKSTART_HUMAN_5MIN.md)和[命令参考](docs/reference/TOOLCHAIN.md)说明当前二进制的用法。
+- [本地验证](scripts/README.md)、[CI](.github/workflows/ci.yml)和[Agent 索引](AGENTS.md)记录执行入口。

@@ -37,7 +37,7 @@ axis: Conflict-Resolution
 ### 冲突 3：原 TypeScript 资产处置与纯 Rust 迁移范围
 - **实测代码盘点**：原 TS 源码明确分成两类不同性质的资产：
   1. **语言前端 / 语义分析 / 业务目录 / 文档脚本**：已被纯 Rust 工作区与 `57` 个 Lean `4.36.0` 模块彻底重写替代；
-  2. **自托管研发控制面 + GitHub CI 会话编排 + 宿主/环境管理**：纯 Rust 侧 [`crates/gift-ops`](../../crates/gift-ops/src/lib.rs) 已实现核心控制面原语（`atomic_publish`、`worktree_settle`、`control_plane_rt`、`pitr_gdpr`），其余分期迁移参考已提炼归档。
+  2. **自托管研发控制面 + GitHub CI 会话编排 + 宿主/环境管理**：纯 Rust 侧 [`crates/gift-ops`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-ops/src/lib.rs) 已实现核心控制面原语（`atomic_publish`、`worktree_settle`、`control_plane_rt`、`pitr_gdpr`），其余分期迁移参考已提炼归档。
 - **裁决结果**：**保持活跃工作树 100% 纯 Rust + Lean**：
   - 过渡期曾作为只读参考隔离的 `legacy/` 目录及其 TS 控制面副本，在设计不变量提炼入 [`docs/archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md) 与现役规范后，已按 [`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 从活跃工作树物理退役（完整只读历史保留于 Git 提交 `2157b750`、`1e1258e5` 与 `a691c990`）；
   - 彻底剪枝已被替代的旧 TS 语言编译器/业务目录/TS 测试，活跃 `.github/workflows/` 仅保留纯 Rust + Lean CI，严禁任何 Bun/TS 执行。

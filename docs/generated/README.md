@@ -1,11 +1,11 @@
-# gift_project — Engineering Documentation & Diagram Atlas
+# Historical Engineering Diagram Atlas
 
-Structured per **ISO/IEC/IEEE 42010** (Architecture Description) and generated deterministically by `giftc docs-sync`.
+This atlas preserves projections from the earlier `giftc docs-sync` pipeline. The current branch retains the atlas and [.sync_lock.json](../.sync_lock.json) as historical records.
 
 - **Source files scanned**: `80`
 - **Standalone SVG diagrams**: `24`
 - **SVG layout engine**: `Built-in deterministic pure-Rust SVG engine`
-- **Interactive Offline Atlas**: `atlas/engineering_graphs.html` (on-demand, `.gitignore`-excluded)
+- **Former interactive atlas**. `atlas/engineering_graphs.html` was generated on demand.
 - **Deterministic Inventory**: [engineering_manifest.json](engineering_manifest.json)
 
 ## ISO/IEC/IEEE 42010 Viewpoint Categories

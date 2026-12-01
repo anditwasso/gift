@@ -22,7 +22,7 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 #### 静态门禁已验项（`[x]`）
 
 - [x] **全量 Lean 4 证明模块与定理静态闭环**：`proofs/lean4/Gift/` 下全部叶证明模块及定理（连同总伞模块、7 个领域聚合模块与 `AxiomCheck`，实时精确模块数与定理总数见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）完成静态零逃逸扫描（`0 sorry`、`0 sorryAx`、`0 admit`、`0 unsafe`、`0 custom axiom`）与 16 格证明矩阵导入连通性校验。
-- [x] **4 项静态 Python 门禁 + `examples/` P-1 门禁**：[`scripts/check_ssot.py`](../../scripts/check_ssot.py)、[`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py)、[`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py)、[`scripts/gen_ssot_projections.py`](../../scripts/gen_ssot_projections.py) 及新增 `scripts/check_examples_p1.py` 全部就绪并在零编译依赖环境下完成静态验收。
+- [x] **4 项静态 Python 门禁 + `examples/` P-1 门禁**：[`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)、[`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)、[`scripts/check_pareto_16cell.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_pareto_16cell.py)、[`scripts/gen_ssot_projections.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/gen_ssot_projections.py) 及新增 `scripts/check_examples_p1.py` 全部就绪并在零编译依赖环境下完成静态验收。
 - [x] **`llms.txt <= 450` 词预算收敛**：根目录 [`llms.txt`](../../llms.txt) 词数严格收敛于 `<= 450` 词阈值内，所有权威索引路径与仓库结构零漂移。
 - [x] **Rust 前端 P-1 契约与单元测试对齐**：`crates/gift-v1-frontend` 词法、CST、降级契约与单元测试完成 P-1 22 词零重载规范（16 全局 + 4 上下文 + 2 循环域）静态对齐，同时保持下游接口编译兼容。
 - [x] **19 份正向示例 + 6 份 Golden Crucibles 对齐**：`examples/` 下 **19 份正向示例**与 `tests/conformance/crucible/` 下 **6 份 Golden Crucibles** 全部完成 P-1 22 词表层语法对齐，且严格维持正向示例与负向测试物理隔离。
@@ -57,7 +57,7 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 
 ## 2. 目标一：Rust 词法分析器与 CST 解析器 P-1 22 词契约对齐
 
-前端核心源码 [`crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`](../../crates/gift-v1-frontend/src/frontend/unified_lexer.rs) 与 [`crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`](../../crates/gift-v1-frontend/src/frontend/unified_cst/mod.rs) 已完成与 [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json)（`version: "5.0.0"`，P-1 零重载 22 词拐点）及 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) 的静态契约与单元测试对齐（`[x]` 静态门禁已验；`[ ]` 全量工具链实机回归 `cargo test --workspace --locked`）。逐文件规范契约如下：
+前端核心源码 [`crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/frontend/unified_lexer.rs) 与 [`crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/frontend/unified_cst/mod.rs) 已完成与 [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json)（`version: "5.0.0"`，P-1 零重载 22 词拐点）及 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) 的静态契约与单元测试对齐（`[x]` 静态门禁已验；`[ ]` 全量工具链实机回归 `cargo test --workspace --locked`）。逐文件规范契约如下：
 
 ### 2.1 `crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`
 
@@ -100,16 +100,16 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 
 | 序号 | 样例文件（相对路径） | 覆盖的 P-1 语法与核心验证特征 |
 | :--- | :--- | :--- |
-| **#1** | [`tests/conformance/crucible/wall2_gfc1_verifier.gift`](../../tests/conformance/crucible/wall2_gfc1_verifier.gift) | Zone A 有界 `for`、代数和类型（`GfcRule`/`GfcVerifyError`）、`when` 臂守卫、`Outcome<T, E>` 与 `?` 早退、零 `unsafe` 边界 |
-| **#2** | [`tests/conformance/crucible/workspace_governance.gift`](../../tests/conformance/crucible/workspace_governance.gift) | `type`、`fn`、`bind`、`when`/`else`、状态跃迁 `<-`/`+=`、`WriteLease(..base, f: v)` 记录更新、良基条件循环 `for cond by rank` |
-| **#3** | [`tests/conformance/crucible/escrow_clearing_noether.gift`](../../tests/conformance/crucible/escrow_clearing_noether.gift) | 物理/货币量纲 `unit USD`、`Untrusted<USD>` 污点追踪、`always`/`keep`/`never` 守恒不变式、`round(..., HalfEven)`、`within 3s` |
-| **#4** | [`tests/conformance/crucible/lexer_fsm.gift`](../../tests/conformance/crucible/lexer_fsm.gift) | `type LexerFsm` 非空洞状态不变式、`TokenKind`/`LexState`/`LexError` 代数和类型、`for cond by rank`、`within` 端口截止期限 |
-| **#5** | [`tests/conformance/crucible/ledger_transition.gift`](../../tests/conformance/crucible/ledger_transition.gift) | `type LedgerPair` 双向守恒不变式、`Vault(..base, f: v)` 记录更新、`SettlementStatus`/`LedgerError` 和类型、`within 100ms` |
-| **#6** | [`tests/conformance/crucible/risk_rule_engine.gift`](../../tests/conformance/crucible/risk_rule_engine.gift) | `type RiskEngine` 重入与罚则不变式、线性租约 `GuardLease`、`Verdict`/`SanctionTier`/`RiskRule`/`RiskError` 和类型、Zone C 超时边界 |
+| **#1** | [`tests/conformance/crucible/wall2_gfc1_verifier.gift`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/tests/conformance/crucible/wall2_gfc1_verifier.gift) | Zone A 有界 `for`、代数和类型（`GfcRule`/`GfcVerifyError`）、`when` 臂守卫、`Outcome<T, E>` 与 `?` 早退、零 `unsafe` 边界 |
+| **#2** | [`tests/conformance/crucible/workspace_governance.gift`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/tests/conformance/crucible/workspace_governance.gift) | `type`、`fn`、`bind`、`when`/`else`、状态跃迁 `<-`/`+=`、`WriteLease(..base, f: v)` 记录更新、良基条件循环 `for cond by rank` |
+| **#3** | [`tests/conformance/crucible/escrow_clearing_noether.gift`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/tests/conformance/crucible/escrow_clearing_noether.gift) | 物理/货币量纲 `unit USD`、`Untrusted<USD>` 污点追踪、`always`/`keep`/`never` 守恒不变式、`round(..., HalfEven)`、`within 3s` |
+| **#4** | [`tests/conformance/crucible/lexer_fsm.gift`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/tests/conformance/crucible/lexer_fsm.gift) | `type LexerFsm` 非空洞状态不变式、`TokenKind`/`LexState`/`LexError` 代数和类型、`for cond by rank`、`within` 端口截止期限 |
+| **#5** | [`tests/conformance/crucible/ledger_transition.gift`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/tests/conformance/crucible/ledger_transition.gift) | `type LedgerPair` 双向守恒不变式、`Vault(..base, f: v)` 记录更新、`SettlementStatus`/`LedgerError` 和类型、`within 100ms` |
+| **#6** | [`tests/conformance/crucible/risk_rule_engine.gift`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/tests/conformance/crucible/risk_rule_engine.gift) | `type RiskEngine` 重入与罚则不变式、线性租约 `GuardLease`、`Verdict`/`SanctionTier`/`RiskRule`/`RiskError` 和类型、Zone C 超时边界 |
 
 ### 3.2 Wall 2 独立核验入口与验收标准（`crates/gift-verifier/src/lib.rs`）
 
-依据 [`crates/gift-verifier/src/lib.rs`](../../crates/gift-verifier/src/lib.rs)（强制 `#![forbid(unsafe_code)]`、`#![deny(clippy::indexing_slicing)]`、`#![deny(clippy::unwrap_used)]`、`#![deny(clippy::expect_used)]`）与 [`crates/gift-verifier/src/main.rs`](../../crates/gift-verifier/src/main.rs)，每项样例在全量工具链实机回归时均 **MUST** 通过两阶段 Wall 2 核验：
+依据 [`crates/gift-verifier/src/lib.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-verifier/src/lib.rs)（强制 `#![forbid(unsafe_code)]`、`#![deny(clippy::indexing_slicing)]`、`#![deny(clippy::unwrap_used)]`、`#![deny(clippy::expect_used)]`）与 [`crates/gift-verifier/src/main.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-verifier/src/main.rs)，每项样例在全量工具链实机回归时均 **MUST** 通过两阶段 Wall 2 核验：
 
 1. **阶段 A（Rust-0 AST 与栈帧上界核验）**：调用 `rust0_ast_verifier::verify_rust0_source(rust0_src, ast_cfg)`，验证生成的 Rust-0 源码无违禁结构且最大调用链估算栈深不超过 `CORE_M0_MAX_STACK_BYTES`（默认 `16384` 字节）；违规返回 `Wall2Error::Ast`（CLI 退出码 `10`）。
 2. **阶段 B（`GFC1 v2` 证书与三重哈希绑定核验）**：调用 `Gfc1V2Cert::parse_and_verify(raw_cert, strict)` 与 `cert.verify_bindings(&BindingInputs { gift_src, rust0_src, target_bin })`，并强制检查 `cert.meta.max_stack_bytes as usize <= ast_cfg.max_stack_bytes`；违规返回 `Wall2Error::Cert`（CLI 退出码 `11`）。
@@ -180,7 +180,7 @@ cd proofs/lean4 && lake build && lake exe axiom-check
 | 10 | `crates/gift-client-wasm` | 共享 Wasm 客户端校验器（独立 `gift-wasm-client` 档位，`< 16 KiB` 体积门禁） |
 | 11 | `crates/gift-verifier` | 最小 TCB Wall 2 核验器（Rust-0 AST + 16 KiB 栈界 + `GFC1 v2` 证书） |
 
-- [ ] **全量工具链实机回归工作区编译与全量测试**（对齐 [`.github/workflows/rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml)）：
+- [ ] **全量工具链实机回归工作区编译与全量测试**（对齐 [`.github/workflows/rust-lean-ci.yml`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/.github/workflows/rust-lean-ci.yml)）：
 
 ```bash
 cargo check --workspace --all-targets --locked
@@ -198,10 +198,10 @@ cargo run -p gift-cli --bin giftc --locked -- docs-sync --verify-ssot .
 
 | 序号 | 门禁脚本 | 核查对象与核心断言 | 执行命令 | 状态 |
 | :---: | :--- | :--- | :--- | :---: |
-| **G1** | [`scripts/check_ssot.py`](../../scripts/check_ssot.py) | 13 项 SSOT 与公开发布卫生门禁：11-Crate 清单一致、零本地路径泄漏、公开发布文风禁词拦截、内部 Markdown 断链清零、概念表单一所有权、正负示例隔离与目录树规范 | `python3 scripts/check_ssot.py` | `[x]` |
-| **G2** | [`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py) | `docs/spec/ref/grammar.ebnf` 机械化 LL(1) 文法分析：不动点求解 `NULLABLE`/`FIRST`/`FOLLOW`，验证 0 未定义非终结符、0 不可达非终结符、0 FIRST/FIRST 冲突、0 FIRST/FOLLOW 冲突、0 禁用 `;` 终结符 | `python3 scripts/check_ll1_grammar.py` | `[x]` |
-| **G3** | [`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py) | 16 格证明矩阵与全局帕累托前沿门禁：全量 Lean 4 叶模块与定理（实时统计见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）零逃逸扫描（`sorry`/`sorryAx`/`axiom`/`admit`/`partial` 均为 0）、`Gift59`–`Gift64` 与 `Gift42` 主定理声明核验、13/13 跨模块导入连通性核验 | `python3 scripts/check_pareto_16cell.py` | `[x]` |
-| **G4** | [`scripts/gen_ssot_projections.py`](../../scripts/gen_ssot_projections.py) | 确定性 SSOT 投影同步：从 `Cargo.toml`、`proofs/lean4/Gift/`、`docs/spec/ref/tokens.json`、`docs/spec/ref/grammar.ebnf` 与 `docs/` 重新生成 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 与 `proofs/THEOREM_INDEX.md` 并核验零漂移 | `python3 scripts/gen_ssot_projections.py` | `[x]` |
+| **G1** | [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) | 13 项 SSOT 与公开发布卫生门禁：11-Crate 清单一致、零本地路径泄漏、公开发布文风禁词拦截、内部 Markdown 断链清零、概念表单一所有权、正负示例隔离与目录树规范 | `python3 scripts/check_ssot.py` | `[x]` |
+| **G2** | [`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py) | `docs/spec/ref/grammar.ebnf` 机械化 LL(1) 文法分析：不动点求解 `NULLABLE`/`FIRST`/`FOLLOW`，验证 0 未定义非终结符、0 不可达非终结符、0 FIRST/FIRST 冲突、0 FIRST/FOLLOW 冲突、0 禁用 `;` 终结符 | `python3 scripts/check_ll1_grammar.py` | `[x]` |
+| **G3** | [`scripts/check_pareto_16cell.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_pareto_16cell.py) | 16 格证明矩阵与全局帕累托前沿门禁：全量 Lean 4 叶模块与定理（实时统计见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）零逃逸扫描（`sorry`/`sorryAx`/`axiom`/`admit`/`partial` 均为 0）、`Gift59`–`Gift64` 与 `Gift42` 主定理声明核验、13/13 跨模块导入连通性核验 | `python3 scripts/check_pareto_16cell.py` | `[x]` |
+| **G4** | [`scripts/gen_ssot_projections.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/gen_ssot_projections.py) | 确定性 SSOT 投影同步：从 `Cargo.toml`、`proofs/lean4/Gift/`、`docs/spec/ref/tokens.json`、`docs/spec/ref/grammar.ebnf` 与 `docs/` 重新生成 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 与 `proofs/THEOREM_INDEX.md` 并核验零漂移 | `python3 scripts/gen_ssot_projections.py` | `[x]` |
 | **G5** | `scripts/check_examples_p1.py` | `examples/` 19 份正向示例与 `tests/conformance/crucible/` 6 份 Golden Crucibles 的 P-1 22 词语法合规门禁：拦截禁用词法（`;`、`/*`、`?.`、`@`）与旧表层关键字漂移，核验示例目录完整性 | `python3 scripts/check_examples_p1.py` | `[x]` |
 
 附加静态预算断言（`[x]`）：根目录 [`llms.txt`](../../llms.txt) 词数满足 `wc -w llms.txt <= 450`。

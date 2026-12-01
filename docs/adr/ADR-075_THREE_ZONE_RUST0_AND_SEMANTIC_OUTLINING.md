@@ -50,7 +50,7 @@ depends_on:
 
 ### 2.3 SEME-Result CFG / 支配树割集语义外提（Semantic Outlining）
 
-自动语义外提器实现于 [`rust0_semantic_outliner.rs`](../../crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs)（状态封装于 `OutlinePassCtx<'a>`，全部辅助函数参数严格 `<= 4`），**MUST** 满足以下数学与工程约束：
+自动语义外提器实现于 [`rust0_semantic_outliner.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs)（状态封装于 `OutlinePassCtx<'a>`，全部辅助函数参数严格 `<= 4`），**MUST** 满足以下数学与工程约束：
 
 1. **SEME-Result 割集合法性判据**：对过程内控制流图（CFG）计算精确前向支配集 `dom` 与后向后支配集 `pdom`。候选区域 $C$ 锚定于 `(entry, merge)` 为合法 SEME-Result 割集，当且仅当：
    - **单入口不变量（Single Entry）**：`entry` 支配全部 $u \in C$，且 $C \setminus \{\text{entry}\}$ 不存在来自 $C$ 外部的前驱边；
@@ -84,7 +84,7 @@ depends_on:
 语义外提 **MUST** 保持严格单层扁平（Flat Single-Level）：
 - 原函数 `depth == 0`，被外提的辅助函数标记为 `nesting_depth == 1`；
 - 外提器 **MUST NOT** 对已外提的辅助函数（`already_outlined == true`）执行二次嵌套外提（触发 `ERR_OUTLINE_REENTRY_FORBIDDEN` 确定性拒绝）；
-- 一次外提至多在单个被替换区域增加一层调用。跨函数调用链可经过多个各自外提的区域，因此整个调用图的深度可增加多层。对最终调用图按目标重新累计栈字节，并用 [`stack_bound.rs`](../../crates/gift-v1-frontend/src/analysis/security/stack_bound.rs) 的目标派生预算 `<= target.thread_stack_bytes / 4` 验证。资源无法证明时，该外提方案没有发布资格。AST 模型结果和机器栈结果分别保存证据。
+- 一次外提至多在单个被替换区域增加一层调用。跨函数调用链可经过多个各自外提的区域，因此整个调用图的深度可增加多层。对最终调用图按目标重新累计栈字节，并用 [`stack_bound.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/analysis/security/stack_bound.rs) 的目标派生预算 `<= target.thread_stack_bytes / 4` 验证。资源无法证明时，该外提方案没有发布资格。AST 模型结果和机器栈结果分别保存证据。
 
 ### 2.6 `GFTSPAN2` 双向源码追溯与局部变量重映射
 
@@ -109,4 +109,4 @@ depends_on:
 
 - **前序承接**：[`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) · [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) · [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) · [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
 - **约束规范**：[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md) · [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) · [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) · [`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) · [`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md)
-- **实现锚点**：[`crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs`](../../crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs) · [`crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs`](../../crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs) · [`crates/gift-v1-frontend/src/analysis/security/stack_bound.rs`](../../crates/gift-v1-frontend/src/analysis/security/stack_bound.rs)
+- **实现锚点**：[`crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs) · [`crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs) · [`crates/gift-v1-frontend/src/analysis/security/stack_bound.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/analysis/security/stack_bound.rs)

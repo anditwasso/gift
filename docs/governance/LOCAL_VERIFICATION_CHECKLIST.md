@@ -1,4 +1,6 @@
-# 本地实机验证执行指南
+# v0.1 本地验证清单
+
+> 本文保存早期验证流程与命令。当前分支的验证入口见[脚本说明](../../scripts/README.md)和 [CI](../../.github/workflows/ci.yml)。
 
 本指南用于离线解压或重型容器会话启动后的静态 Python 门禁核查、Rust 2024 工作区全量编译与测试、`docs/generated` 只读投影刷新、Lean 4.36.0 内核构建与公理审计，以及 6 份 Golden Crucibles 的 Wall 2 严格核验。状态映射以 [`docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`](../architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 为准。
 
@@ -8,10 +10,10 @@
 
 | 序号 | 脚本路径 | 核查内容 |
 | :---: | :--- | :--- |
-| 1 | [`scripts/check_ssot.py`](../../scripts/check_ssot.py) | 13 项 SSOT 与仓库卫生门禁（11-Crate 清单一致、零本机路径泄漏、零断链、100% Rust `@spec(...)` 追溯与目录树规范） |
-| 2 | [`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py) | `docs/spec/ref/grammar.ebnf` 机械化 LL(1) 文法分析（0 FIRST/FIRST 与 0 FIRST/FOLLOW 冲突、0 禁用 `;`） |
-| 3 | [`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py) | 64 个 Lean 4 叶模块（1,714 条定理）零逃逸扫描与 16 格证明矩阵导入连通性核验 |
-| 4 | [`scripts/gen_ssot_projections.py`](../../scripts/gen_ssot_projections.py) | 重新生成 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 与 `proofs/THEOREM_INDEX.md` 并确认投影零漂移 |
+| 1 | [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py) | 13 项 SSOT 与仓库卫生门禁（11-Crate 清单一致、零本机路径泄漏、零断链、100% Rust `@spec(...)` 追溯与目录树规范） |
+| 2 | [`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py) | `docs/spec/ref/grammar.ebnf` 机械化 LL(1) 文法分析（0 FIRST/FIRST 与 0 FIRST/FOLLOW 冲突、0 禁用 `;`） |
+| 3 | [`scripts/check_pareto_16cell.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_pareto_16cell.py) | 64 个 Lean 4 叶模块（1,714 条定理）零逃逸扫描与 16 格证明矩阵导入连通性核验 |
+| 4 | [`scripts/gen_ssot_projections.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/gen_ssot_projections.py) | 重新生成 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 与 `proofs/THEOREM_INDEX.md` 并确认投影零漂移 |
 | 5 | `scripts/check_examples_p1.py` | 校验 `examples/` 19 份正向示例与 `tests/conformance/crucible/` 6 份 Golden Crucibles 严格对齐 P-1 22 词语法 |
 
 依次执行全部 5 项静态门禁与 `llms.txt` 词数预算检查（`<= 450` 词）：
@@ -93,7 +95,7 @@ cargo run -p gift-verifier --bin gift-verifier --locked -- \
 
 ## 6. 一键全量端到端验证入口
 
-在重型容器中可通过 [`justfile`](../../justfile) 或 [`scripts/verify_all.sh`](../../scripts/verify_all.sh) 串联全量门禁：
+在重型容器中可通过 [`justfile`](../../justfile) 或 [`scripts/verify_all.sh`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/verify_all.sh) 串联全量门禁：
 
 ```bash
 # 完整静态门禁 + 重型容器全量工具链验证

@@ -11,7 +11,7 @@
 ## 1. 架构硬不变量
 
 1. **零 `rustc` 主编译路径**：`giftc` `MUST NOT` 将源码转译为 Rust 再调用 `rustc`；本地机器码生成 `MUST` 经由 0-`rustc` Direct-IR 路径完成。
-2. **TCB 零出度与物理隔离**：`gift-tcb-core`（以及位于 `tcb/mk-*` 的 12 个独立领域微核与 `gift-verdict-mux`）的工作区编译侧依赖出度 `MUST` 恒为 `0`，启用 `#![no_std]` 与 `#![forbid(unsafe_code)]`，字面 0 外部依赖。
+2. **TCB 零出度与物理隔离**。`gift-tcb-core` 的依赖出度 `MUST` 为零。`tcb/` 的微内核和裁决汇聚器只能依赖该核心。Wall 2 不得引入第三方 crate，Wall 2 库须声明 `#![no_std]` 和 `#![forbid(unsafe_code)]`。
 3. **证明层级诚实性**：明确区分 `L1`、`L2`、`L2.5`（Aeneas/Lean 4 机械源码提取）与 `L3`（目标码翻译验证），严禁越级宣称。
 
 ## 2. `Star-11` 11-Crate 无环工作区拓扑与 3-Binary 切分
@@ -34,11 +34,11 @@ Core 编译器与运维工作区严格划分为 **11 个无环 Crate（`crates/*
 | 10 | `gift-lsp` | Layer 3 | Salsa 2022 增量库、`fst` + 64B `IdentBloom`、LSP 3.17 重构与 `gift fix` | `gift-ir`, `gift-syntax`, `gift-typeck`, `gift-mem`, `gift-effect`, `gift-verify` | `gift-tcb-core`、`gift-codegen`/`runtime`/`ops-core` |
 | 11 | `gift-ops-core` | Layer 4 | `GFCAS2-Pkg`/`Build`、MVS、`EffectManifest` 零执行审计、密封 Sysroot（含 `sysroot/gift-libm`）、6 路 DDC | `gift-ir`, `gift-syntax`, `gift-typeck` | `gift-tcb-core`、Layer 2–3（`gift-mem`/`effect`/`verify`/`codegen`/`runtime`/`lsp`） |
 
-- **机械门禁与物理目录边界**：`Star-11` 指 `crates/*` 下的 11 个 Core Crate；12 个按需领域微核与 `gift-verdict-mux` 物理位于 `tcb/` 目录且仅由 `bin/gift-verifier` 链接。CI 每次提交解析 `cargo metadata --format-version 1 --no-deps`，强制校验零环路、`gift-tcb-core` 出度 = 0、Layer 2 三微核横向零依赖、且除 `bin/gift-verifier` 外任何二进制严禁链接 `gift-tcb-core`；`gift-ir` 与 `gift-tcb-core` 的 `GFC3-v1 Raw` 独立实现通过共享黄金二进制向量双向验证零漂移。
+- **机械门禁与物理目录边界**。`Star-11` 指 `crates/` 中的核心工作区。当前依赖边以 [Cargo 清单](../Cargo.toml)及各成员清单为准。[DAG 检查](../scripts/check_star11_dag.py)读取 `cargo metadata --no-deps` 的结果，验证无环、核心零出度、层间隔离与 Wall 2 零第三方依赖。上表保留原设计关系。
 
 ### 2.2 3-Binary 独立发布切分
 
-1. **`giftc`**（`bin/giftc`）：开发/构建/测试/格式化/LSP 编译器，链接 `02..10`（除 `gift-tcb-core` 与 `gift-ops-core` 外的编译器 Crate），`--strict` 模式通过独立子进程调用 `gift-verifier` 终审。
+1. **`giftc`**（`bin/giftc`）负责开发、构建、测试、格式化与 LSP。独立终审是严格模式的设计要求。当前二进制的核验入口与执行范围见[信任边界](../TRUST_BOUNDARY.md)。
 2. **`gift-verifier`**（`bin/gift-verifier`）：独立离线/CI 4-Gate 终审器，外壳 `<= 400 SLOC`、`#![forbid(unsafe_code)]`、字面 0 外部第三方依赖，静态链接 `gift-tcb-core` + `tcb/mk-*`（12 微核）+ `gift-verdict-mux`（传递 `&[MkEntry; 12]` 与 `S3 &[ExtCheckerFn]`），按 16-bit Profile 掩码运行期派发。
 3. **`gift-ops`**（`bin/gift-ops`）：包管理、密封 Sysroot、6 路跨架构 DDC、SBOM 与 P2 标定驱动，链接 `gift-ops-core` 与 `gift-ir`/`gift-syntax`/`gift-typeck`（共享单一前端消除解析器差异）。
 

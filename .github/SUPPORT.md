@@ -6,7 +6,7 @@
 
 **请勿**在公开的 GitHub Issue、Pull Request 或 Discussion 中披露任何潜在的安全漏洞。
 
-如发现编译器、运行时、验证器或构建链中的安全缺陷，请遵循 [`.github/SECURITY.md`](SECURITY.md) 中的流程进行私密报告。
+如发现编译器、运行时、验证器或构建链中的安全缺陷，请遵循 [SECURITY.md](../SECURITY.md) 中的流程进行私密报告。
 
 ## 2. 查阅文档与规范
 

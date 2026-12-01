@@ -146,4 +146,4 @@ covers_goals: []
 - **语义与证明规范**：[`M4_SEMANTICS_TYPES_PROOFS.md`](./M4_SEMANTICS_TYPES_PROOFS.md)
 - **工具链与可复现构建**：[`M5_TOOLCHAIN_CLI_LSP_PARETO.md`](./M5_TOOLCHAIN_CLI_LSP_PARETO.md)
 - **50 维完备性全景矩阵**：[`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](../architecture/COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md)
-- **工程实现模块**：[`p1_supply_chain_pqc.rs`](../../crates/gift-v1-frontend/src/analysis/security/supply_chain_pqc.rs)
+- **工程实现模块**：[`p1_supply_chain_pqc.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/analysis/security/supply_chain_pqc.rs)

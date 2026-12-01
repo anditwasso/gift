@@ -47,6 +47,10 @@ gates:
     python3 scripts/check_tcb_sloc.py
     python3 spec/machine/check_clean_spec.py
 
+# Check repository-local documentation links and navigation
+docs-check:
+    python3 -B scripts/check_documentation.py
+
 # Build the 3 Star-11 v0.2.0 release binaries (giftc, gift-verifier, gift-ops)
 release-bins:
     cargo build --release -p giftc -p gift-verifier -p gift-ops
@@ -57,5 +61,5 @@ proofs:
     @if command -v lake >/dev/null 2>&1; then (cd proofs/lean4 && lake build && lake exe axiom-check); else echo "INFO: lake not installed in PATH; static 0-sorry check passed."; fi
 
 # Run all Star-11 mechanical gates end-to-end
-wave0-gate: check clippy test dag sloc spec-check proofs
+wave0-gate: check clippy test dag sloc spec-check docs-check proofs
     @echo "PASS: Star-11 gate completed cleanly."

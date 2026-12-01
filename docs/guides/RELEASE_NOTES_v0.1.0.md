@@ -54,7 +54,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
   - `2` 个循环域控制词：`break`、`continue`（类型为 `Never`，仅限有界 `for` 循环体内）。
 - **无冲突 LL(1) 文法**：`80` 项词元定义、`150` 条 0 冲突 LL(1) 产生式、`73` 个唯一终结符、3 种词法模式（`Normal`、`Str`、`Interp`），支持一等函数类型 `Fn(A) -> B`（`CstType`）；硬禁 `;`、`?.`、`@`、`/*`，采用单 `{ ... }` 块定界与状态跃迁算子（`<-`、`+=`、`-=`）。
 - **扩展字面量与输入安全**：覆盖 `0x`/`0b`/`0o` 进制整数、精确十进制 `DecLit`、科学计数 `SciLit`、时长字面量（`ns|us|ms|s|min|h`）、量纲后缀字面量以及原始/字节/三引号/插值字符串；词法预检内置 Unicode 16 NFC 规范化与 Bidi 控制字符拦截。
-- **标准库与正向示例**：内置 **`58` 个 `std/*.gift`（`std.*`）标准库模块**（在 `surface_checks.rs` 与 `program_lower.rs` 中完成真实 `bind std.*` 内置解析与链接，由 `gift-vm` `VmOp::CallStdIntrinsic` 分派并支持 Rust-0 `std.*` 发射与具体 `impl <Name>Effect` 宿主适配器；升级覆盖 `RFC 3339` 时区偏移、`ISO 8601` 时长、`RFC 9557` IXDTF、45+ `ISO 4217` 币种、`IEEE 1788` 区间除法与空区间、`BigInt`、`RFC 6902` `Move`/`Copy`/`Test`、多行 `RFC 4180` CSV、严格 `RFC 8259`/`7493` I-JSON、`SPDX`、`PURL` 与 `RFC 9839`，总览见 [`std/README.md`](../../std/README.md)），以及 `27` 个基础/系统/蓝图 `.gift` 示例（含 [`00_hello_console.gift`](../../examples/basics/00_hello_console.gift)）和 `4` 个 100% Gift 端到端旗舰应用（`examples/showcase/{01_logfmt_cli,02_ledger_api_service,03_wasm_form_validator,04_embedded_pid_controller}`，全部在 `conformance_e2e.rs` 中经完整 `spine_p1_check_source` 核验，总览见 [`examples/README.md`](../../examples/README.md)）。
+- **标准库与正向示例**：内置 **`58` 个 `std/*.gift`（`std.*`）标准库模块**（在 `surface_checks.rs` 与 `program_lower.rs` 中完成真实 `bind std.*` 内置解析与链接，由 `gift-vm` `VmOp::CallStdIntrinsic` 分派并支持 Rust-0 `std.*` 发射与具体 `impl <Name>Effect` 宿主适配器；升级覆盖 `RFC 3339` 时区偏移、`ISO 8601` 时长、`RFC 9557` IXDTF、45+ `ISO 4217` 币种、`IEEE 1788` 区间除法与空区间、`BigInt`、`RFC 6902` `Move`/`Copy`/`Test`、多行 `RFC 4180` CSV、严格 `RFC 8259`/`7493` I-JSON、`SPDX`、`PURL` 与 `RFC 9839`，总览见 [`std/README.md`](../../std/README.md)），以及 `27` 个基础/系统/蓝图 `.gift` 示例（含 [`00_hello_console.gift`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/examples/basics/00_hello_console.gift)）和 `4` 个 100% Gift 端到端旗舰应用（`examples/showcase/{01_logfmt_cli,02_ledger_api_service,03_wasm_form_validator,04_embedded_pid_controller}`，全部在 `conformance_e2e.rs` 中经完整 `spine_p1_check_source` 核验，总览见 [`examples/README.md`](../../examples/README.md)）。
 
 ### 2.2 11-Crate Rust 2024 工作区
 
@@ -80,7 +80,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
 
 完整命令契约与退出码规范见 [`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)（共 `58` 个独立子命令入口，含 `new`/`init`/`watch`/`repl`/`debug`，连同 `workspace` 双模式共 `59` 项）：
 
-- **核心编译、校验与日常开发（[`core_commands.md`](../reference/cli/core_commands.md)）**：两级 `--help`/`--help-all`、`new`/`init`（5 套工程模板 + `.vscode` 配置）、`watch`（Salsa 增量 `GFI1` 监听）、`repl`（真实求值输出、真实 `:type`/`:ir` 检视、`:save`/`:load` 绑定持久化、原子回滚 + 13 条元命令）、`debug --dap`（`gift-vm::debug::VmSession` 真实字节码单步 + `K=256` 时间旅行 + Mode B 原生 `lldb-dap`/`gdb -i=dap` `GFTSPAN1` 源码映射代理）、`giftc run` 真实运行态强制执行的 Deno 风格 `--allow-*` 能力标志、4 级快速测试运行器（[`scripts/test_fast.py`](../../scripts/test_fast.py)），以及 `check`、`run`、`build`、`fmt`、`doc`、`verify`、`doctor`、`test`、`lsp`、`migrate`、`spine`、`explain`。
+- **核心编译、校验与日常开发（[`core_commands.md`](../reference/cli/core_commands.md)）**：两级 `--help`/`--help-all`、`new`/`init`（5 套工程模板 + `.vscode` 配置）、`watch`（Salsa 增量 `GFI1` 监听）、`repl`（真实求值输出、真实 `:type`/`:ir` 检视、`:save`/`:load` 绑定持久化、原子回滚 + 13 条元命令）、`debug --dap`（`gift-vm::debug::VmSession` 真实字节码单步 + `K=256` 时间旅行 + Mode B 原生 `lldb-dap`/`gdb -i=dap` `GFTSPAN1` 源码映射代理）、`giftc run` 真实运行态强制执行的 Deno 风格 `--allow-*` 能力标志、4 级快速测试运行器（[`scripts/test_fast.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/test_fast.py)），以及 `check`、`run`、`build`、`fmt`、`doc`、`verify`、`doctor`、`test`、`lsp`、`migrate`、`spine`、`explain`。
 - **工作区管理、多目标发射与运维（14 项，[`workspace_and_ops.md`](../reference/cli/workspace_and_ops.md)）**：`workspace`（清单校验 / 多文件单主干双模式）、`repro`、`project`、`docs-sync`、`bindgen`、`multitarget`、`pkg-resolve`、`compose-root`、`emit-targets`、`replay`、`dev-fast`、`fix-edition`、`eject-workspace`、`sync-upstream`。
 - **分析、验证、互操作与闭环工程（27 项，[`analysis_and_interop.md`](../reference/cli/analysis_and_interop.md) 及主参考 §4）**：`lift`、`lift-repo`、`compare-repo`、`remap-trace`、`smt-verify`、`smt-check`、`dst`、`dst-1000`、`fuzz`、`audit`、`eval-50`、`mutation-gate`、`ai-skeleton`、`test-doc`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`bitwidth`、`pareto`、`p1-canonical`、`p1-atlas`、`holes-triage`、`feedback-ingest`、`spec-trace`、`evidence-gate`。
 - **统一安全与输出契约**：`16 MiB`（`16,777,216` 字节）有界文件与 LSP 帧读取上限；路径穿越与符号链接拦截；`stdout` 结构化机器输出（JSON / SARIF 2.1.0 / `GiftCliJsonEnvelope`）与 `stderr` 人类错误流分离；标准退出码 `0`（通过）/ `1`（业务或门禁失败）/ `2`（参数或输入边界错误）。
@@ -117,7 +117,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
   - 按 7 个无环领域组织，共 **`70` 个叶子模块**（在 `69` 模块 / `1,503` 条机械化定理 / `28,209` 行 Lean 基线上新增 `Gift69_CapabilityAndTimeTravel.lean`）；
   - 启用 `autoImplicit = false` 与 `warningAsError = true`，配置公理白名单审计入口（[`proofs/lean4/Audit/AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean)），全库保持 **`0 sorry`、`0 admit`、`0 custom axiom`**。
 - **36 组 Lean–Rust 黄金测试向量**：
-  - 固化于 [`tests/conformance/lean_rust_golden_vectors.json`](../../tests/conformance/lean_rust_golden_vectors.json)（`schema_version: "gift-lean-rust-golden-v1"`，共 `36` 组向量），与 `proofs/lean4/Audit/GoldenVectors.lean` 逐项对齐，用于交叉核验 VM 燃料执行、Wall 2 证明步骤、证据格单调性与 `Outcome` 语义等价性。
+  - 固化于 [`tests/conformance/lean_rust_golden_vectors.json`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/tests/conformance/lean_rust_golden_vectors.json)（`schema_version: "gift-lean-rust-golden-v1"`，共 `36` 组向量），与 `proofs/lean4/Audit/GoldenVectors.lean` 逐项对齐，用于交叉核验 VM 燃料执行、Wall 2 证明步骤、证据格单调性与 `Outcome` 语义等价性。
 
 ### 2.7 6 个可执行正交 Agent Skill
 
@@ -144,7 +144,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
 
 ### 2.9 29/29 SHA 固定 CI 与 SLSA Provenance 供应链安全
 
-全部 GitHub Actions 工作流（[`.github/workflows/rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml)、[`.github/workflows/release.yml`](../../.github/workflows/release.yml)、[`.github/workflows/codeql-analysis.yml`](../../.github/workflows/codeql-analysis.yml)）严格落实供应链加固：
+全部 GitHub Actions 工作流（[`.github/workflows/rust-lean-ci.yml`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/.github/workflows/rust-lean-ci.yml)、[`.github/workflows/release.yml`](../../.github/workflows/release.yml)、[`.github/workflows/codeql-analysis.yml`](../../.github/workflows/codeql-analysis.yml)）严格落实供应链加固：
 
 - **29/29 Commit SHA 固定**：全部 `29` 处第三方 Action `uses:` 引用均固定至完整 40 位 Git Commit SHA，无浮动标签引用。
 - **静态门禁与依赖/许可证审计**：CI 运行 `5` 项零外部依赖核心 Python 静态门禁（`scripts/preflight.py`）、`EmbarkStudios/cargo-deny-action`、`rustsec/audit-check`、`fsfe/reuse-action`（SPDX/REUSE 合规）与 GitHub CodeQL 扫描。
@@ -200,4 +200,4 @@ just verify
 - 文档总索引：[`docs/README.md`](../README.md) · 指南总索引：[`docs/guides/README.md`](./README.md)
 - 快速上手：[`QUICKSTART_HUMAN_5MIN.md`](./QUICKSTART_HUMAN_5MIN.md)
 - 规范与状态：[`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md) · [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md) · [`ROADMAP.md`](../../ROADMAP.md)
-- 安全与治理：[`GOVERNANCE.md`](../../GOVERNANCE.md) · [`MAINTAINERS.md`](../../MAINTAINERS.md) · [`.github/SECURITY.md`](../../.github/SECURITY.md)
+- 安全与治理：[`GOVERNANCE.md`](../../GOVERNANCE.md) · [`MAINTAINERS.md`](../../MAINTAINERS.md) · [`.github/SECURITY.md`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/.github/SECURITY.md)

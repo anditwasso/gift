@@ -156,5 +156,5 @@ $$\forall L : \text{UniversalDesign},\quad \text{Feasible}(L) \longrightarrow \n
 - `[governs]` $\to$ [`docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md`](../spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)
 - `[governs]` $\to$ [`docs/GOVERNANCE.md`](../GOVERNANCE.md)
 - `[refines]` $\to$ [`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)
-- `[verified_by]` $\to$ [`scripts/check_ssot.py`](../../scripts/check_ssot.py)
+- `[verified_by]` $\to$ [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)
 - `[verified_by]` $\to$ [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)

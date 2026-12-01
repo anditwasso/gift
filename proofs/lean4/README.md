@@ -2,7 +2,9 @@
 
 本目录为完整可独立 `lake build` 与 `lake exe axiom-check` 的 Lean 4.36.0 统一证明工程（`autoImplicit = false`、`relaxedAutoImplicit = false`、`warningAsError = true`、0 外部网络依赖、0 `sorry`、0 自定义 `axiom`、0 `unsafe`、0 `partial`）。
 
-## 1. 实机验证状态（Lean 4.36.0 / Lake 5.0.0）
+## 1. 导入时的验证记录
+
+以下结果记录融合时的证明构建。当前检出可用 `lake build` 和 `lake exe axiom-check` 重新核验。
 - **`lake build`**：全部 93 个 `.lean` 文件（原仓 `94d27b90` 融合 81 文件 / 1,545 条公开定理（含 4 个融合适配补丁文件 `Gift.lean`、`Audit/AxiomCheck.lean`、`Audit/GoldenVectors.lean`、`Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean`，并新增 `GV-31..GV-38` 黄金向量定理） + Clean Spec v1.0 核心 `Gift/V1/` 12 文件 / 191 条公开定理，共 **1,736** 条公开定理）100% 编译通过（已修复原仓 `Gift70_OutliningAnd3ZoneClosure.lean` 的 `LexRankLt` 编译缺陷及本地 4 个 L1 模块在 `autoImplicit=false` 下的严格模式缺陷）。
 - **`lake exe axiom-check`**：实机审计 **26,731** 条声明、**83** 个模块（82 个 `Gift.*` 叶模块 + `Audit.GoldenVectors`，强制门限 `minCheckedDeclarations = 24,500`、`minGiftModules = 83` 与全部 11 个 `Gift.V1.*` 必检白名单），全部仅依赖 Lean 4 标准三公理 `[propext, Classical.choice, Quot.sound]`。
 
@@ -16,4 +18,4 @@
 7. `Gift/V1/AdjointEffectCalculus.lean`、`Gift/V1/SpacetimeAdjoint.lean`、`Gift/V1/Round15CoreTheorems.lean`、`Gift/V1/GaloisMBSEReflection.lean`、`Gift/V1/EpochMigrationL1.lean`：L1 伴随效应、时空光锥守恒、`NoAllocGate`/`Lex4`/`PolyCone`/`PO-8`、Galois MBSE 与热升级双模拟。
 
 ## 3. 诚实边界说明
-- 本工程属于 **Level 1 抽象元理论机械证明**；面向未来 `Star-11` Rust 源码的 **Level 2.5（Charon/Aeneas）** 与 **Level 3 翻译验证** 需在 `gift-tcb-core` 源码落地后继续闭合。
+- 本工程提供 Level 1 抽象元理论机械证明。Rust 源码、后端和机器产物的证据范围见[信任边界](../../TRUST_BOUNDARY.md)与[开放缺口](../../OPEN_GAPS.md)。

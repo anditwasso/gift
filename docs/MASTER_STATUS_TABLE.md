@@ -1,6 +1,6 @@
 # Gift `v0.2.0` 全系统状态总表（Star-11 27-Crate · Clean Spec v1.0）
 
-> **权威口径声明**：本状态总表严格对齐 **Gift `v0.2.0` Star-11 27-Crate · Clean Spec v1.0** 现行基线，唯一规范事实源为根目录 [**`spec/`**](../spec/00_CONSTITUTION_AND_BOUNDARIES.md)（锁定于 [`spec/SSOT_LOCK.json`](../spec/SSOT_LOCK.json)），实时工程状态与开放缺口分别以 [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) 和 [`OPEN_GAPS.md`](../OPEN_GAPS.md) 为准。所有数值均可通过 [`justfile`](../justfile) 中的机械门禁离线复验。`docs/adr/` 下的 `v0.1` ADR 与 `docs/spec/` 历史文档仅作为历史演进背景保留，不再作为 `v0.2.0` 现行裁决源。
+> 本表保存 v0.2.0 早期工程快照和当期测量记录。当前实现见[项目状态](../PROJECT_STATUS.md)，当前证据缺口见[开放缺口](../OPEN_GAPS.md)。
 
 ## 一、`v0.2.0` 全仓实测基线与机械门禁总览
 

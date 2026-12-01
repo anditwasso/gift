@@ -28,13 +28,13 @@ examples/
 The `v0.2.0` Star-11 release ships three binaries: `giftc`, `gift-verifier`, and `gift-ops`.
 
 ```bash
-# Type-check and verify contracts
+# Check the ledger source
 giftc check examples/v1_showcase/01_payment_ledger.gift
 
 # Execute via the reference interpreter / runtime
 giftc run examples/v1_showcase/02_fib_compute.gift
 
-# Build verified artifacts
+# Build target artifacts
 giftc build examples/v1_showcase/03_outcome4_async.gift
 giftc build examples/v1_showcase/04_ct_mac.gift
 

@@ -9,7 +9,7 @@
   - **轮子优先生态与证明复用宪法**：[`WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md`](./WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md)
   - **语言宪法、语义规范与 Wall 2 宪法**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md) · [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) · [`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md) · [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
   - **关键架构决策记录**：[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) · [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
-  - **核心实现参考源码**：[`perf_zero_alloc_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) · `idiomatic_rust_optimizer.rs` *(superseded & removed)* · [`proof_erased_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/proof_erased_codegen.rs) · [`mir_ssa_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/opt/mir_ssa_optimizer.rs) · [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) · [`zone_c_ffi_gate.rs`](../../crates/gift-v1-frontend/src/analysis/security/zone_c_ffi_gate.rs) · [`zone_c_firewall.rs`](../../crates/gift-security/src/zone_c_firewall.rs) · [`det_collections.rs`](../../crates/gift-runtime-ledger/src/collections/det_collections.rs)
+  - **核心实现参考源码**：[`perf_zero_alloc_codegen.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) · `idiomatic_rust_optimizer.rs` *(superseded & removed)* · [`proof_erased_codegen.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/proof_erased_codegen.rs) · [`mir_ssa_optimizer.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/mir_ssa_optimizer.rs) · [`rust_codegen_quality_auditor.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) · [`zone_c_ffi_gate.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/analysis/security/zone_c_ffi_gate.rs) · [`zone_c_firewall.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-security/src/zone_c_firewall.rs) · [`det_collections.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-runtime-ledger/src/collections/det_collections.rs)
 
 ---
 
@@ -45,11 +45,11 @@ Gift 单主干编译器（Stage 0–6）以**逐字节确定性**与**可预测�
 
 ## 2. 生成 Rust-0 零开销代码质量标准
 
-经由 Stage 5 Wall 2 核验后，Stage 6A（`spine_stage6_rust0`、`p1_rust0_pass`、`perf_zero_alloc_codegen`、`idiomatic_rust_optimizer`）产出的 Rust-0 目标代码 **MUST** 同时满足语义等价与底层系统级零开销标准，并通过 [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) 的 8 项静态质量门禁（满分 `10,000 bps`，每项 `1,250 bps`）。
+经由 Stage 5 Wall 2 核验后，Stage 6A（`spine_stage6_rust0`、`p1_rust0_pass`、`perf_zero_alloc_codegen`、`idiomatic_rust_optimizer`）产出的 Rust-0 目标代码 **MUST** 同时满足语义等价与底层系统级零开销标准，并通过 [`rust_codegen_quality_auditor.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) 的 8 项静态质量门禁（满分 `10,000 bps`，每项 `1,250 bps`）。
 
 ### 2.1 Wall 2 证明擦除（Proof-Driven Check Erasure）
 
-1. **精确 `i128` 区间算术判定**：[`proof_erased_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/proof_erased_codegen.rs) 接收 Stage 5 Wall 2 签发的 `VerifiedRange { var, min, max, proof_cert_id }` 集合，在编译期使用无损 `i128` 区间算术计算二元运算（`Add`、`Sub`、`Mul`）的精确闭区间 $[L, U]$。
+1. **精确 `i128` 区间算术判定**：[`proof_erased_codegen.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/proof_erased_codegen.rs) 接收 Stage 5 Wall 2 签发的 `VerifiedRange { var, min, max, proof_cert_id }` 集合，在编译期使用无损 `i128` 区间算术计算二元运算（`Add`、`Sub`、`Mul`）的精确闭区间 $[L, U]$。
 2. **条件降级与失效封闭**：
    - 当且仅当 $[L, U] \subseteq [\text{i64::MIN}, \text{i64::MAX}]$ 且输入区间非倒置（$\text{min} \le \text{max}$）时，发射器 **SHALL** 将受检算术降级为无分支的 `wrapping_add` / `wrapping_sub` / `wrapping_mul`，并在生成代码中附带内联 `proof_cert_id` 审计注释。
    - 若操作数缺乏 Wall 2 证书、区间上界越出目标位宽或 `i128` 边界计算本身溢出，发射器 **MUST** 失效封闭保留 `checked_add` / `checked_sub` / `checked_mul` 与显式错误返回，严禁凭启发式猜测省略运行期检查。
@@ -76,16 +76,16 @@ Gift 单主干编译器（Stage 0–6）以**逐字节确定性**与**可预测�
 | 属性提示 | 适用目标与静态触发条件 | 工程目标与约束 |
 | :--- | :--- | :--- |
 | **`#[inline]`** | 跨模块可见的小体量纯辅助函数（`idiomatic_rust_optimizer.rs` *(superseded & removed)* 约束：`is_pure && body_lines.len() <= 8`） | 允许跨 Crate 边界内联，同时保留后端在代码体积受限时的决策权。 |
-| **`#[inline(always)]`** | Zone A 热路径单步转移入口（`step_in_place`）与低指令数算术叶子核（[`perf_zero_alloc_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) 约束：`inline_leaf_threshold = 12`） | 消除高频状态机循环中的调用帧开销，暴露更多跨过程常量传播与寄存器分配机会。 |
+| **`#[inline(always)]`** | Zone A 热路径单步转移入口（`step_in_place`）与低指令数算术叶子核（[`perf_zero_alloc_codegen.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) 约束：`inline_leaf_threshold = 12`） | 消除高频状态机循环中的调用帧开销，暴露更多跨过程常量传播与寄存器分配机会。 |
 | **`#[cold]`** | 算术溢出/除零陷阱构造器、Wall 2 运行期守卫拒绝分支、Maranget 异常回退与 Zone C `HostFailure` 错误转换路径 | 指示后端将低概率错误处理块移出热路径指令流，降低分支预测失误率并缩小热循环指令足迹。 |
 
 ### 2.5 Zone A 零堆分配 `&mut StepScratch` ABI 与八项质量审计门禁
 
-1. **双缓冲零回滚 ABI**：Zone A（`core_m0`）状态机执行引擎遵循 [`det_collections.rs`](../../crates/gift-runtime-ledger/src/collections/det_collections.rs) 与 [`perf_zero_alloc_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) 定义的双缓冲 ABI：
+1. **双缓冲零回滚 ABI**：Zone A（`core_m0`）状态机执行引擎遵循 [`det_collections.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-runtime-ledger/src/collections/det_collections.rs) 与 [`perf_zero_alloc_codegen.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) 定义的双缓冲 ABI：
    - 状态转移签名为 `step_in_place(&mut self, ev: Event, scratch: &mut StepScratch)`（通用双缓冲执行器为 `DoubleBufferedRunner::execute_step`），只读暴露当前已提交状态 `&S`，所有候选状态变更与出站事件写入预分配的 `&mut StepScratch`。
    - 转移决议为 `Commit` 或 `Park` 时以 $O(1)$ 指针/值交换提交；决议为 `Reject` 时仅重置 `scratch` 计数，实现**零堆分配、零回滚深拷贝**。
 2. **静态栈帧红线**：Zone A 单次调用链静态栈占用 **MUST** 满足 `<= 16,384` 字节（16 KiB，定义于 `p1_mir_pass.rs::P1_MIR_MAX_STACK_BYTES`）且最大调用深度受限。
-3. **八项静态质量门禁（`10,000 bps`）**：所有生成的 Rust-0 Crate **MUST** 在 [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) 中全部通过以下八项硬不变量（缺一即阻断发布）：
+3. **八项静态质量门禁（`10,000 bps`）**：所有生成的 Rust-0 Crate **MUST** 在 [`rust_codegen_quality_auditor.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) 中全部通过以下八项硬不变量（缺一即阻断发布）：
    1. 存在 Crate 级 `#![forbid(unsafe_code)]`；
    2. 全文零 `unsafe` 词元；
    3. 热路径零堆分配原语（禁用 `Box::new`、`Vec::new`、`Vec::with_capacity`、`String::new`、`String::from`、`.to_string()`、`.to_owned()`、`format!`、`vec![`）且只读字符串参数采用 `&str`；
@@ -109,7 +109,7 @@ Gift 的物理与金融量纲类型（`unit`）在编译期提供强名义量纲
 
 ### 2.7 Rust-0 顶级代码质量清单与 CI Gate 6 门禁锚点
 
-为将生成的 Rust-0 代码锁定在系统级零开销基线，全仓除运行期/单元级审计器 [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) 外，另在 CI 快速静态门禁中建立 **CI Gate 6**，强制核验以下七项顶级代码质量不变量：
+为将生成的 Rust-0 代码锁定在系统级零开销基线，全仓除运行期/单元级审计器 [`rust_codegen_quality_auditor.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) 外，另在 CI 快速静态门禁中建立 **CI Gate 6**，强制核验以下七项顶级代码质量不变量：
 
 | 质量维度 | 强制规范要求（RFC 2119） | 工程目的与退化防线 |
 | :--- | :--- | :--- |
@@ -123,9 +123,9 @@ Gift 的物理与金融量纲类型（`unit`）在编译期提供强名义量纲
 
 #### CI Gate 6 门禁锚点
 
-- **工作流与任务锚点**：[`.github/workflows/rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml) $	o$ `jobs.ssot-and-p1-static-gates`（快速静态门禁任务）第 6 项门禁步骤 **`Run Rust-0 codegen quality static gate (Gate 6)`**。
+- **工作流与任务锚点**：[`.github/workflows/rust-lean-ci.yml`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/.github/workflows/rust-lean-ci.yml) $	o$ `jobs.ssot-and-p1-static-gates`（快速静态门禁任务）第 6 项门禁步骤 **`Run Rust-0 codegen quality static gate (Gate 6)`**。
 - **执行入口**：`python3 scripts/check_rust0_codegen_quality.py`（紧随 `gen_ssot_projections.py`、`check_ll1_grammar.py`、`check_pareto_16cell.py`、`check_examples_p1.py`、`check_ssot.py` 之后执行）。
-- **阻断语义**：Gate 6 属于前置快速阻断门禁；任一上述 7 项代码质量不变量违规即直接失败并阻断下游 `rust-workspace` 与 `lean4-proofs` 任务执行，与内建 [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) 共同构成静态与编译期双层防线。
+- **阻断语义**：Gate 6 属于前置快速阻断门禁；任一上述 7 项代码质量不变量违规即直接失败并阻断下游 `rust-workspace` 与 `lean4-proofs` 任务执行，与内建 [`rust_codegen_quality_auditor.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) 共同构成静态与编译期双层防线。
 
 ---
 
@@ -165,7 +165,7 @@ Gift 严格执行轮子优先（Wheel-First）与四层依赖隔离纪律（总�
 
 ### 3.2 Zone C 宿主适配器 Panic 隔离与污点净化契约
 
-所有落位于 Tier 3（Zone C）的外部生态轮子（含第 15–20 项异步网络/存储/TLS/认证 Crate 及任意外部 C/Zig/Rust/GPU FFI 后端）**MUST** 经由编译期门禁（[`zone_c_ffi_gate.rs`](../../crates/gift-v1-frontend/src/analysis/security/zone_c_ffi_gate.rs)）与运行期防火墙（[`zone_c_firewall.rs`](../../crates/gift-security/src/zone_c_firewall.rs)）双层隔离，满足以下四项刚性契约：
+所有落位于 Tier 3（Zone C）的外部生态轮子（含第 15–20 项异步网络/存储/TLS/认证 Crate 及任意外部 C/Zig/Rust/GPU FFI 后端）**MUST** 经由编译期门禁（[`zone_c_ffi_gate.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/analysis/security/zone_c_ffi_gate.rs)）与运行期防火墙（[`zone_c_firewall.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-security/src/zone_c_firewall.rs)）双层隔离，满足以下四项刚性契约：
 
 #### 1. 静态跨区准入与零裸指针门禁（`HostAdapterContract`）
 

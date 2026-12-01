@@ -1,4 +1,6 @@
-# `giftc` 命令行工具参考规范（CLI Reference）
+# 历史 `giftc` 命令行参考
+
+> 本文保存 v0.1 CLI 契约。当前二进制用法见[工具链参考](TOOLCHAIN.md)。
 
 - **文档标识**：`GIFT-RFC-CLI-2026`
 - **遵循标准**：POSIX.1-2017 Utility Conventions、RFC 2119 / RFC 8174、SARIF 2.1.0、JSON-RPC 2.0 / LSP 3.17、DAP 1.68
@@ -194,7 +196,7 @@ giftc evidence-gate <file.gift> [--zone-a-min <draft|guarded|dst|proven>] [--jso
 
 ### 5.3 4 层分级快速测试运行器（`scripts/test_fast.py` / `just test-t0..t3`）
 
-面向受限开发容器与高频本地迭代，仓库提供统一 4 层分级测试入口（[`scripts/test_fast.py`](../../scripts/test_fast.py) · [`justfile`](../../justfile)）：
+面向受限开发容器与高频本地迭代，仓库提供统一 4 层分级测试入口（[`scripts/test_fast.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/test_fast.py) · [`justfile`](../../justfile)）：
 
 | 档位 | `just` 入口 | 覆盖范围与执行特征 |
 | :-: | :--- | :--- |

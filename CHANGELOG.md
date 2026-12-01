@@ -2,7 +2,7 @@
 
 All notable changes to Gift are documented in this file.
 
-The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/). Live engineering status is tracked in [PROJECT_STATUS.md](PROJECT_STATUS.md), measured footprints are tracked in [BENCHMARKS.md](BENCHMARKS.md), and remaining `v0.3 -> v1.0` work is tracked in [OPEN_GAPS.md](OPEN_GAPS.md).
+The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/). Version entries record changes at the time. See [project status](PROJECT_STATUS.md) for the current checkout and the [release procedure](docs/governance/REPOSITORY_HYGIENE.md#release-procedure) for publication status.
 
 ## [0.2.0] - 2026-11-30
 

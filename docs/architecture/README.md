@@ -1,13 +1,13 @@
 # Gift 系统与编译器架构文档索引（`docs/architecture/`）
 
-本目录属于 Gift 正交四层信息架构中的**工程实现蓝图层（Engineering Architecture Layer）**，依据 ISO/IEC/IEEE 42010:2022 体系结构描述标准组织。为避免多头真源（Multi-SSOT）造成的导航歧义与权威冲突，本索引严格区分 **3 份核心权威主文**与 **12 份专题深度规范**的职责边界：
+本目录保存架构研究、早期工程蓝图和 v0.2.0 阶段性后端记录。当前工作区和依赖见[根架构入口](../../ARCHITECTURE.md)，现行规范见 [Clean Spec](../../spec/README.md)。
 
-- **上游约束**：`v0.2.0` Star-11 27-Crate 现行最高规范事实源为根目录 [**`spec/`**](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md)（[`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md)、[`spec/05_DIRECT_IR_BACKENDS_AND_ABI.md`](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md) 与 [`spec/SSOT_LOCK.json`](../../spec/SSOT_LOCK.json)），形式化证明基线为 `93` 个 Lean 4.36.0 模块 / `1,736` 条定理 / `0 sorry`；工作区成员定义以根目录 [`Cargo.toml`](../../Cargo.toml)（27 个 Rust 2024 Crate、`MSRV 1.100`、`resolver = "3"`、0 外部 Cargo 依赖、`#![forbid(unsafe_code)]`）为机器可读真源；历史 `v0.1` 表层文法与决策溯源见 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 与 [`docs/adr/README.md`](../adr/README.md)。
-- **主次裁决原则**：当专题深度规范与核心权威主文在全局拓扑、阶段划分或门禁索引上存在表述细化时，全局结构与边界口径以根目录 `spec/` 及**核心权威主文**为准，专题文档仅在其划定的单一纵深议题内展开细化契约。
+- **v0.2.0 后端演进记录**。[工业后端设计](ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md)记录 Wave 22 采用外部库的工作。可用特性以各 Cargo 清单为准。
+- **v0.1 设计依据**。[早期规范](../spec/README.md)与 [ADR 谱系](../adr/README.md)记录当时的裁决。
 
-## 1. 核心权威主文（3 份）
+## 1. 早期核心蓝图
 
-初次阅读 Gift 架构体系或需要核对全局工程基线时，应按以下顺序阅读三份核心主文：
+下表保留历史蓝图及其原有职责说明。
 
 | 序号 | 核心主文 | 文档标识 | 唯一权威管辖范围 |
 | :---: | :--- | :--- | :--- |

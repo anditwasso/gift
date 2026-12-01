@@ -90,13 +90,13 @@ date: 2026-11-27
 
 ## 4. 持续运行 LSP 实时联想与低延迟编辑设计准则
 
-在大型多文件工作区中，语言服务器（[`crates/gift-cli/src/lsp/server.rs`](../../crates/gift-cli/src/lsp/server/mod.rs)，协议规范见 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) §2 与 [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) §3.2）不是一次性批处理程序，而是需要持续运行数小时乃至数日、并在高频击键与未闭合语法态下稳定维持亚 50 ms 交互响应的常驻增量引擎。其核心架构建立在三项相互咬合的设计准则之上。
+在大型多文件工作区中，语言服务器（[`crates/gift-cli/src/lsp/server.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-cli/src/lsp/server/mod.rs)，协议规范见 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) §2 与 [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) §3.2）不是一次性批处理程序，而是需要持续运行数小时乃至数日、并在高频击键与未闭合语法态下稳定维持亚 50 ms 交互响应的常驻增量引擎。其核心架构建立在三项相互咬合的设计准则之上。
 
 ### 4.1 锚点关键字与 `{}` 平衡块错误恢复
 
-1. **利用 P-1 零重载锚点实现 $O(N)$ 线性同步**：由于 Gift 物理移除 `;` 终结符与缩进敏感块，全语言唯一采用 `{ ... }` 块定界且顶层构造严格由 5 个零重载关键字（`type`、`fn`、`port`、`unit`、`bind`）引导，词法与语法器（[`error_recovering_cst.rs`](../../crates/gift-v1-frontend/src/frontend/error_recovering_cst.rs)）在遭遇任意不完整输入时均不回溯、不崩溃（0-panic），而是构建 `rowan` 红绿无损 CST 并向前线性同步至最近的顶层锚点关键字、实体内部子句锚点（`always`、`keep`、`never`、`fn`）或闭合 `}`。
+1. **利用 P-1 零重载锚点实现 $O(N)$ 线性同步**：由于 Gift 物理移除 `;` 终结符与缩进敏感块，全语言唯一采用 `{ ... }` 块定界且顶层构造严格由 5 个零重载关键字（`type`、`fn`、`port`、`unit`、`bind`）引导，词法与语法器（[`error_recovering_cst.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/frontend/error_recovering_cst.rs)）在遭遇任意不完整输入时均不回溯、不崩溃（0-panic），而是构建 `rowan` 红绿无损 CST 并向前线性同步至最近的顶层锚点关键字、实体内部子句锚点（`always`、`keep`、`never`、`fn`）或闭合 `}`。
 2. **`{}` 嵌套平衡隔离单函数体错误**：在块级解析中，恢复器维护显式 `{` / `}` 嵌套深度计数器与最大递归深度兜底阈值；单个正在编辑中的未闭合表达式或残缺 `match`/`when` 分支被严格限定在当前 `{ ... }` 作用域内部作为 `ErrorNode` 包裹，绝不级联破坏同一文件后续函数或类型的符号抽取（`recovered_symbols`），确保文件下半区的跳转定义、悬停提示与内联提示持续有效。
-3. **事务快照隔离（Last-Known-Good Preservation）**：依据 [`SpineIncrementalSession::check_workspace_incremental`](../../crates/gift-v1-frontend/src/spine/stages/spine_incremental_salsa_bridge.rs)，每次编辑试算均在克隆快照 `next_db` 上执行；若当前文件尚处于语法残缺状态，LSP 仅发布局部恢复诊断与修复建议，**严禁**破坏最近一次通过类型/效应检查的基准语义状态 `last_report`，从而保证正在输入的表达式仍可查询到完整的模块导出签名与实体字段表。
+3. **事务快照隔离（Last-Known-Good Preservation）**：依据 [`SpineIncrementalSession::check_workspace_incremental`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/spine/stages/spine_incremental_salsa_bridge.rs)，每次编辑试算均在克隆快照 `next_db` 上执行；若当前文件尚处于语法残缺状态，LSP 仅发布局部恢复诊断与修复建议，**严禁**破坏最近一次通过类型/效应检查的基准语义状态 `last_report`，从而保证正在输入的表达式仍可查询到完整的模块导出签名与实体字段表。
 
 ### 4.2 `.` 与 `else .` 精确类型驱动补全
 
@@ -140,6 +140,6 @@ date: 2026-11-27
 - `[references]` $\to$ [`WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md`](../architecture/WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md)
 - `[references]` $\to$ [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md)
 - `[references]` $\to$ [`Gift41_HaltingRiceDiagonalizationLaw1.lean`](../../proofs/lean4/Gift/Core/Gift41_HaltingRiceDiagonalizationLaw1.lean)
-- `[references]` $\to$ [`error_recovering_cst.rs`](../../crates/gift-v1-frontend/src/frontend/error_recovering_cst.rs)
-- `[references]` $\to$ [`spine_incremental_salsa_bridge.rs`](../../crates/gift-v1-frontend/src/spine/stages/spine_incremental_salsa_bridge.rs)
-- `[references]` $\to$ [`server.rs`](../../crates/gift-cli/src/lsp/server/mod.rs)
+- `[references]` $\to$ [`error_recovering_cst.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/frontend/error_recovering_cst.rs)
+- `[references]` $\to$ [`spine_incremental_salsa_bridge.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/spine/stages/spine_incremental_salsa_bridge.rs)
+- `[references]` $\to$ [`server.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-cli/src/lsp/server/mod.rs)

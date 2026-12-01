@@ -1,8 +1,8 @@
 # Gift `v0.2.0` Benchmarks & Artifact Footprints
 
-Reproducible engineering benchmark, 8-target binary & Rust-0 footprint, Wall 2 Trusted Computing Base (TCB) SLOC, and 12-pass compiler optimization & synthesis report for **Gift `v0.2.0`** (Star-11 27-crate Rust 2024 workspace, MSRV `1.100`, `0` external crate dependencies).
+This report preserves recorded v0.2.0 measurements for direct emitters, Rust-0 output, release binaries, and Wall 2 SLOC.
 
-Every number in this report corresponds directly to the checked-in `v0.2.0` Star-11 workspace and can be reproduced locally with the commands in [Reproducible Verification Commands](#5-reproducible-verification-commands).
+Use the [measurement commands](#5-reproducible-verification-commands) to collect results for another revision. Record the revision, target, build profile, feature set, and toolchain alongside new figures. Current capabilities are described in [project status](PROJECT_STATUS.md).
 
 ---
 

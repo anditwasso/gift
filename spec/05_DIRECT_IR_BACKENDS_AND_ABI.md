@@ -90,7 +90,7 @@
 
 ## 7. `v0.2.0` Star-11 实装优化管线、多目标原生发射器与差分验证矩阵（Wave 8–12）
 
-在 `v0.2.0` Star-11（27 Crates，`MSRV 1.100`，`resolver = "3"`，0 外部 Cargo 依赖，`#![forbid(unsafe_code)]`，配合 `93` 个 Lean 4.36.0 证明文件 / `1,736` 条定理 / `0 sorry`）中，Direct-IR 中端优化、多目标 0-`rustc` 代码生成、Wall 2 证明擦除与 3 路逐比特差分预言机已按以下模块实装，详细质量标准见 [`docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](../docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) 与 [`docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](../docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md)：
+下表保存早期设计映射，其中的端到端验真与跨后端差分属于目标。当前命令和构建目标见[工具链参考](../docs/reference/TOOLCHAIN.md)，已接通的差分及证书范围见[信任边界](../TRUST_BOUNDARY.md)。
 
 ### 7.1 `gift-ir` GPQ-SSA 中端优化与表示合成管线（8 模块）
 

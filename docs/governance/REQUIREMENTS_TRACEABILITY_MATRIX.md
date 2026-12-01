@@ -1,4 +1,6 @@
-# Gift 端到端需求可追溯矩阵（`GIFT-REQ-*` SSOT）
+# Gift 历史需求追溯矩阵
+
+> 本文记录 v0.1 要求及其当期验收状态。当前实施状态见[项目状态](../../PROJECT_STATUS.md)与[开放缺口](../../OPEN_GAPS.md)。
 
 - **文档编号**：`GIFT-RTM-SSOT-2026`
 - **遵循标准**：ISO/IEC/IEEE 42010:2022 Clause 5.7、ISO/IEC/IEEE 29148:2018、RFC 2119
@@ -59,7 +61,7 @@
 
 ## 3. 历史工程义务与现行消费者映射（Wave 2 Track 10 精准回写）
 
-本节登记全部 **71 项历史工程义务**（`H45×45` + `W37×10` + `W38×10` + `W39×6`）的承接关系、实施所有者、现行状态与精确 `file:line` 证据或具名外部阻塞明细。每行末列关联 [OPEN_GAPS.md §3.8](../../OPEN_GAPS.md#38-历史义务的现行状态与验收边界wave-2-track-10-精准回写) 中的 14 个 `GIFT-GAP-*` ID，并与 [MASTER_STATUS_TABLE.md §四](../MASTER_STATUS_TABLE.md#四wave-2-track-10-历史义务架构缺口与具名外部阻塞状态总览phase-l-精准回写) 保持 100% 数值一致。
+本节登记全部 **71 项历史工程义务**（`H45×45` + `W37×10` + `W38×10` + `W39×6`）的承接关系、实施所有者、现行状态与精确 `file:line` 证据或具名外部阻塞明细。每行末列关联 [OPEN_GAPS.md §3.8](https://github.com/sec-platform/gift/blob/0c76c5d9ed936102d1040ff886584a94343d1bb4/OPEN_GAPS.md#38-%E5%8E%86%E5%8F%B2%E4%B9%89%E5%8A%A1%E7%9A%84%E7%8E%B0%E8%A1%8C%E7%8A%B6%E6%80%81%E4%B8%8E%E9%AA%8C%E6%94%B6%E8%BE%B9%E7%95%8C) 中的 14 个 `GIFT-GAP-*` ID，并与 [MASTER_STATUS_TABLE.md §四](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/docs/MASTER_STATUS_TABLE.md#%E5%9B%9Bwave-2-track-10-%E5%8E%86%E5%8F%B2%E4%B9%89%E5%8A%A1%E6%9E%B6%E6%9E%84%E7%BC%BA%E5%8F%A3%E4%B8%8E%E5%85%B7%E5%90%8D%E5%A4%96%E9%83%A8%E9%98%BB%E5%A1%9E%E7%8A%B6%E6%80%81%E6%80%BB%E8%A7%88phase-l-%E7%B2%BE%E5%87%86%E5%9B%9E%E5%86%99) 保持 100% 数值一致。
 
 > **严格停止条件铁律**：本轮未执行任何编译或测试验收链，因此**已验证 = 0**、**状态不明 = 0**。凡代码与单测已落盘者均标为「**待验证（代码已落盘，待单线程终极验收链实跑）**」；凡存在明确未接通代码缺口者标为「**待实现**」；凡受外部设备/凭据/构建机限制者标为「**具名外部阻塞**」并逐项披露缺失外部资源及已完成本地部分。
 

@@ -13,7 +13,7 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 - **状态**：`部分取代（Partially Superseded by ADR-072 / ADR-074：保留 Class A 8 项 LL(1)/健全性修复，取代 Class B 28 词扩张）`
 - **日期**：2026-11-27
-- **裁决范围**：[`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)、[`scripts/check_ll1_grammar.py`](../../../scripts/check_ll1_grammar.py)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md)、[`docs/spec/M3_SCOPE_MODULE_EDITION.md`](../../spec/M3_SCOPE_MODULE_EDITION.md)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../../spec/M4_SEMANTICS_TYPES_PROOFS.md)、[`proofs/lean4/Gift.lean`](../../../proofs/lean4/Gift.lean)
+- **裁决范围**：[`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)、[`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md)、[`docs/spec/M3_SCOPE_MODULE_EDITION.md`](../../spec/M3_SCOPE_MODULE_EDITION.md)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../../spec/M4_SEMANTICS_TYPES_PROOFS.md)、[`proofs/lean4/Gift.lean`](../../../proofs/lean4/Gift.lean)
 - **前序承接**：[`ADR-056`](../ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md)、[`ADR-057`](../ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)、[`ADR-058`](../ADR-058_FE03_LEXICAL_ZERO_SHADOW_ENTITY_LOCALITY.md)、[`ADR-063`](../ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)、[`ADR-067`](../ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-068`](./ADR-068_SINGLE_SURFACE_NO_LEGACY.md)、[`ADR-070`](../ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
 - **后续取代**：[`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
 
@@ -66,7 +66,7 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 ## 4. 机械验证与 16 单元闭环对齐
 
-1. **机械 LL(1) 检验门禁**：新增纯 Python 零外部依赖分析器 [`scripts/check_ll1_grammar.py`](../../../scripts/check_ll1_grammar.py)，直接解析 [`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)，以不动点算法计算全部产生式及子表达式的 `NULLABLE`、`FIRST` 与 `FOLLOW` 集合，并强制断言：
+1. **机械 LL(1) 检验门禁**：新增纯 Python 零外部依赖分析器 [`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)，直接解析 [`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)，以不动点算法计算全部产生式及子表达式的 `NULLABLE`、`FIRST` 与 `FOLLOW` 集合，并强制断言：
    - 未定义非终结符数量 = `0`；
    - 自起始符号 `Program` 不可达规则数量 = `0`；
    - 禁用终结符 `';'` 出现次数 = `0`；
@@ -100,5 +100,5 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 - `[refines]` $\to$ [`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md)
 - `[refines]` $\to$ [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
 - `[governs]` $\to$ [`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)
-- `[verified_by]` $\to$ [`scripts/check_ll1_grammar.py`](../../../scripts/check_ll1_grammar.py)
+- `[verified_by]` $\to$ [`scripts/check_ll1_grammar.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ll1_grammar.py)
 - `[verified_by]` $\to$ [`proofs/lean4/Gift.lean`](../../../proofs/lean4/Gift.lean)

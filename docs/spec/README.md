@@ -2,7 +2,7 @@
 spec_id: SPEC-INDEX-00
 id: SPEC-INDEX-00
 title: Gift 规范文档总索引
-status: active
+status: historical
 version: 0.1.0
 canonical_owner: docs/spec/README.md
 cell: I1..I5->O4/Spec-Index
@@ -12,7 +12,9 @@ owns_goals: []
 covers_goals: []
 ---
 
-# Gift 规范文档总索引（`docs/spec/`）
+# Gift 早期规范索引
+
+> 本目录保留 v0.1 P-1 规范及其当期引用。现行语言和工具链规范见 [Clean Spec v1.0](../../spec/README.md)。
 
 本目录为 Gift 单仓正交四层信息架构中的 **Layer 1 规范性权威文档层**，收录冻结语言宪法、词法与文法规范、类型与证明语义、Wall 2 可信计算基契约、四阶段闭环软件工程主循环规范及边界宪法。机器可读基准（`tokens.json`、`grammar.ebnf`、`stdlib.sig`、`wire_formats.schema.json` 等）存放于 `docs/spec/ref/`，具有高于 Markdown 文本的最终裁决权。
 

@@ -1,6 +1,6 @@
 # Gift Self-Hosted Compiler Architecture (Clean Spec v1.0)
 
-This directory contains the 9 live `.gift` self-hosted compiler modules organized across Gift's three orthogonal trust and execution zones (`zone_a`, `zone_b`, `zone_c`). Every module strictly conforms to the frozen **Clean Spec v1.0 21-word strict LL(1) grammar** defined in [`spec/machine/grammar_21word.ebnf`](../spec/machine/grammar_21word.ebnf) (17 global keywords + 2 contextual keywords `in`/`by` + 2 loop-only keywords `break`/`continue`; zero `@`, zero `;`, zero `/* */` block comments, zero `?.`, zero `unsafe`, zero `usize`, wire-tagged records `type Foo { #1 ... }`) and passes `giftc check` with 0 errors.
+This directory contains the Gift-language bootstrap source for Zones A, B, and C. The source inventory below describes the intended responsibilities. The [Clean Spec grammar](../spec/machine/grammar_21word.ebnf) governs new source. Stage-2 self-hosting remains an [open gap](../OPEN_GAPS.md).
 
 ## 1. Three-Zone Hybrid Self-Hosting Topology (3 + 3 + 3 = 9 Modules)
 

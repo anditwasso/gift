@@ -18,4 +18,4 @@ This standard applies to repository issues, pull requests, reviews, discussions,
 
 Maintainers may edit or remove contributions, lock conversations, reject changes, or temporarily or permanently restrict participation when behavior violates this standard. Enforcement decisions should consider context, severity, repetition, correction, and the safety of affected participants.
 
-Use GitHub's built-in content-reporting tools for abusive content or account behavior. Report security vulnerabilities through the private process in [SECURITY.md](SECURITY.md). Do not publish another person's private information while reporting conduct.
+Use GitHub's built-in content-reporting tools for abusive content or account behavior. Report security vulnerabilities through the private process in [SECURITY.md](../SECURITY.md). Do not publish another person's private information while reporting conduct.

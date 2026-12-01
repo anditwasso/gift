@@ -1,6 +1,6 @@
 # 架构决策谱系总览（ADR-056..ADR-074）
 
-本文档记录 Gift 单仓现行生效与已取代架构决策记录（`ADR-056..ADR-074`）的代际演进脉络、核心取代链及规范域绑定矩阵。`ADR-001..ADR-055` 为单仓建立前的奠基性历史裁决，其有效语义已整体沉淀并固化于 [`docs/spec/`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 规范体系中。当前仓库在 `docs/adr/` 下共维护 **16 Active + 3 Superseded = 19 ADRs（不含模板与索引）**：其中 **16 份现行生效 ADR（`accepted`）**位于 `docs/adr/`，**3 份已取代历史 ADR（`superseded`：`ADR-061`、`ADR-068`、`ADR-071`）**物理隔离于 [`./superseded/`](./superseded/)（完整目录索引见 [`docs/adr/README.md`](./README.md)）。
+本文档保存 v0.1 时期的架构决策谱系和规范绑定。完整目录及各 ADR 原始状态见 [ADR 索引](README.md)，其中还包括此谱系快照之后记录的 ADR-075。现行规范见 [Clean Spec](../../spec/README.md)。
 
 ## 1. 代际演进总览（Gen 1 – Gen 6）
 

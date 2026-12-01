@@ -184,4 +184,4 @@ $$L_{\text{life}}(G, \mathcal{C}) = \underbrace{L(G) + L_{\text{adapter}}(G, P_{
 - `[governs]` $\to$ [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md)
 - `[governs]` $\to$ [`docs/architecture/ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md)
 - `[governs]` $\to$ [`llms.txt`](../../llms.txt)
-- `[verified_by]` $\to$ [`scripts/check_ssot.py`](../../scripts/check_ssot.py)
+- `[verified_by]` $\to$ [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)

@@ -42,7 +42,7 @@ The following trust boundaries and mechanical invariants are explicitly in scope
    - **`bin/gift-verifier`** (`<= 400 SLOC`, `#![forbid(unsafe_code)]`): standalone Wall 2 CLI auditor, strictly isolated from `bin/giftc` and `bin/gift-ops`.
    - Any bypass of `GFC3-v1` proof verification, microkernel gate checks, `VerdictMux` fail-closed aggregation, or TCB isolation is a **critical** security issue.
 2. **Zero-External-Dep & `#![forbid(unsafe_code)]` Invariants**:
-   - All 27 workspace crates enforce `#![forbid(unsafe_code)]` and `non_ascii_idents = "forbid"`, with `0` third-party Cargo dependencies across the workspace (`just dag` + `just sloc`).
+   - All first-party crate entry points declare `#![forbid(unsafe_code)]`. The [DAG gate](scripts/check_star11_dag.py) enforces isolation and Wall 2 dependency and source-attribute requirements. The [trust boundary](TRUST_BOUNDARY.md) records which verifier modes execute which checks.
    - Any smuggling of `unsafe`, ambient I/O, or external dependencies into the Wall 2 TCB is in scope.
 3. **Three-Zone Isolation & `CapabilityGate` Enforcement**:
    - **Zone A**: pure, deterministic, zero-I/O execution with static resource bounds.
