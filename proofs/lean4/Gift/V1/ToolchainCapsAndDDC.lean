@@ -47,10 +47,13 @@ theorem diamond_branch_isolation {Pkg FnId : Type} (G : PkgGraph Pkg FnId)
     (bPkg cPkg : Pkg) (fB fC : FnId) (effArgB effArgC : EffSet)
     (hOwnB : effSubset (G.fnEffOwn bPkg fB) (G.rootBudget &&& G.edgeBudget G.root bPkg))
     (hTotB : effSubset (G.fnEffOwn bPkg fB ||| effArgB) G.rootBudget)
-    (hOwnC : effSubset (G.fnEffOwn cPkg fC) ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg))
-    (hTotC : effSubset (G.fnEffOwn cPkg fC ||| effArgC) (G.rootBudget &&& G.edgeBudget G.root bPkg)) :
+    (hOwnC : effSubset (G.fnEffOwn cPkg fC)
+      ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg))
+    (hTotC : effSubset (G.fnEffOwn cPkg fC ||| effArgC)
+      (G.rootBudget &&& G.edgeBudget G.root bPkg)) :
     CallPath G cPkg ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg) ∧
-    effSubset ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg) (G.edgeBudget bPkg cPkg) :=
+    effSubset ((G.rootBudget &&& G.edgeBudget G.root bPkg) &&& G.edgeBudget bPkg cPkg)
+      (G.edgeBudget bPkg cPkg) :=
   ⟨CallPath.hop fC effArgC false
     (CallPath.hop fB effArgB false CallPath.root hOwnB hTotB (fun _ => rfl))
     hOwnC hTotC (fun _ => rfl), effSubset_and_right _ _⟩
@@ -106,14 +109,16 @@ structure CompSystem (Src Bin In Out : Type) where
 def Faithful {Src Bin In Out : Type} (S : CompSystem Src Bin In Out) (b : Bin) (s : Src) : Prop :=
   ∀ x : In, S.execBin b x = S.specBin s x
 
-def FaithfulComp {Src Bin In Out : Type} (S : CompSystem Src Bin In Out) (b : Bin) (s_c : Src) : Prop :=
+def FaithfulComp {Src Bin In Out : Type} (S : CompSystem Src Bin In Out)
+    (b : Bin) (s_c : Src) : Prop :=
   ∀ s : Src, S.runComp b s = S.specComp s_c s
 
 theorem wheeler_ddc_soundness {Src Bin In Out : Type} (S : CompSystem Src Bin In Out)
     (cTrusted cUntrusted : Bin) (s_c : Src)
     (hTrusted : FaithfulComp S (S.runComp cTrusted s_c) s_c)
     (hCleanSelf : Faithful S (S.specComp s_c s_c) s_c)
-    (hStage2Eq : S.runComp (S.runComp cTrusted s_c) s_c = S.runComp (S.runComp cUntrusted s_c) s_c) :
+    (hStage2Eq : S.runComp (S.runComp cTrusted s_c) s_c =
+      S.runComp (S.runComp cUntrusted s_c) s_c) :
     Faithful S (S.runComp (S.runComp cUntrusted s_c) s_c) s_c := by
   rw [← hStage2Eq, hTrusted s_c]; exact hCleanSelf
 
@@ -161,11 +166,13 @@ def wsDep : WorkspaceUnit → WorkspaceUnit → Bool
   | .syntax, .ir | .typeck, .ir | .typeck, .syntax | .mem, .ir | .mem, .syntax
   | .effect, .ir | .effect, .syntax | .verify, .ir | .verify, .syntax
   | .codegen, .ir | .codegen, .typeck | .codegen, .mem | .codegen, .effect | .codegen, .verify
-  | .runtime, .ir | .lsp, .ir | .lsp, .syntax | .lsp, .typeck | .lsp, .mem | .lsp, .effect | .lsp, .verify
+  | .runtime, .ir | .lsp, .ir | .lsp, .syntax | .lsp, .typeck
+  | .lsp, .mem | .lsp, .effect | .lsp, .verify
   | .opsCore, .ir | .opsCore, .syntax | .opsCore, .typeck
   | .mkDomain _, .tcbCore | .verdictMux, .tcbCore
   | .binGiftc, .ir | .binGiftc, .syntax | .binGiftc, .typeck | .binGiftc, .mem
-  | .binGiftc, .effect | .binGiftc, .verify | .binGiftc, .codegen | .binGiftc, .runtime | .binGiftc, .lsp
+  | .binGiftc, .effect | .binGiftc, .verify | .binGiftc, .codegen
+  | .binGiftc, .runtime | .binGiftc, .lsp
   | .binGiftVerifier, .tcbCore | .binGiftVerifier, .mkDomain _ | .binGiftVerifier, .verdictMux
   | .binGiftOps, .opsCore | .binGiftOps, .ir | .binGiftOps, .syntax | .binGiftOps, .typeck => true
   | _, _ => false
@@ -187,7 +194,8 @@ theorem wsReach_strictly_decreases_rank {u v : WorkspaceUnit} (h : WsReach u v) 
 theorem star11_dag_acyclic (u : WorkspaceUnit) : ¬ WsReach u u := fun h =>
   Nat.lt_irrefl u.rank (wsReach_strictly_decreases_rank h)
 
-theorem tcb_core_zero_out_degree (v : WorkspaceUnit) : wsDep .tcbCore v = false := by cases v <;> rfl
+theorem tcb_core_zero_out_degree (v : WorkspaceUnit) : wsDep .tcbCore v = false := by
+  cases v <;> rfl
 
 theorem non_tcb_never_reaches_tcb_island {u v : WorkspaceUnit}
     (hNonTcb : isTcbIsland u = false) (hR : WsReach u v) :

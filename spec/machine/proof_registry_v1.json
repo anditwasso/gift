@@ -35,12 +35,12 @@
     "sorry": 0
   },
   "l2_refinement_summary": {
-    "modules": 2,
-    "theorems": 25,
+    "modules": 3,
+    "theorems": 33,
     "sorry": 0
   },
-  "total_modules_indexed": 95,
-  "total_theorems_indexed": 1761,
+  "total_modules_indexed": 96,
+  "total_theorems_indexed": 1769,
   "modules": [
     {
       "path": "Audit/AxiomCheck.lean",
@@ -457,6 +457,14 @@
       "theorems": 16,
       "sorry": 0,
       "sha256": "77887db623013e4dbb63e0ab22ebb0cc82e065810c1609f1761b780273d94d5c"
+    },
+    {
+      "path": "Gift/Refinement/TcbRustEquivalence.lean",
+      "origin": "wave26_l25_tcb_equivalence",
+      "lines": 244,
+      "theorems": 8,
+      "sorry": 0,
+      "sha256": "a0a0043c03e989d448a09b77e7a2c875359b304a8dd727eb80cb09770e9925f4"
     },
     {
       "path": "Gift/Security.lean",

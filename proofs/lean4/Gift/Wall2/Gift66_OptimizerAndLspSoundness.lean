@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
--- Scope Note (Honest Boundary): Standalone algebraic rewrite and bounded-state soundness lemmas over pure Nat/List models; Rust bounded-integer overflow parity is verified separately.
+-- Scope Note (Honest Boundary): Standalone algebraic rewrite and bounded-state soundness
+-- lemmas over pure Nat/List models; Rust bounded-integer overflow parity is verified separately.
 -- @spec(SPEC-M4) @spec(SPEC-M5) @spec(SPEC-M7) @discipline(DataAndTooling) @axis(GrammarAndTooling)
 
 namespace Gift.OptimizerAndLspSoundness
@@ -59,7 +60,10 @@ theorem dma_no_user_access_until_complete (s : DmaBufState) (es : List DmaEvent)
     (h_act : DmaActive s) (h_nc : ∀ e ∈ es, e ≠ .complete) :
     DmaActive (dmaRun s es) ∧ ¬ UserReadable (dmaRun s es) ∧ ¬ UserWritable (dmaRun s es) := by
   induction es generalizing s with
-  | nil => exact ⟨h_act, by rcases h_act with rfl | rfl <;> decide, by rcases h_act with rfl | rfl <;> decide⟩
+  | nil =>
+      exact ⟨h_act,
+        by rcases h_act with rfl | rfl <;> decide,
+        by rcases h_act with rfl | rfl <;> decide⟩
   | cons e rest ih =>
     exact ih (dmaStep s e) (dma_active_step_no_complete s e h_act (h_nc e (List.Mem.head rest)))
       (fun x hx => h_nc x (List.Mem.tail e hx))
@@ -83,7 +87,9 @@ theorem lsp_lru_evict_preserves_cap (n cap : Nat) (hit : Bool)
 
 def lruInsertList {α : Type} (entries : List α) (cap : Nat) (x : α) : List α :=
   if entries.length = cap then
-    match entries with | [] => [x] | _ :: rest => x :: rest
+    match entries with
+    | [] => [x]
+    | _ :: rest => x :: rest
   else x :: entries
 
 theorem lsp_lru_list_insert_preserves_cap {α : Type} (entries : List α) (cap : Nat) (x : α)
@@ -98,7 +104,8 @@ theorem lsp_lru_list_insert_preserves_cap {α : Type} (entries : List α) (cap :
 
 -- 5. Monotonic Additive ABI Evolution Preservation
 
-theorem monotonic_abi_preserves_prefix {α : Type} (v1 extra : List α) (i : Nat) (h : i < v1.length) :
+theorem monotonic_abi_preserves_prefix {α : Type} (v1 extra : List α)
+    (i : Nat) (h : i < v1.length) :
     (v1 ++ extra)[i]'(by rw [List.length_append]; omega) = v1[i] := by
   induction v1 generalizing i with
   | nil => simp only [List.length_nil] at h; omega

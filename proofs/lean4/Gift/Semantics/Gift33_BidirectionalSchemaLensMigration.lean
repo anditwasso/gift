@@ -12,7 +12,8 @@ structure Lens (S V : Type) where
 
 def GetPut {S V : Type} (L : Lens S V) : Prop := ∀ s : S, L.put (L.get s) s = s
 def PutGet {S V : Type} (L : Lens S V) : Prop := ∀ (v : V) (s : S), L.get (L.put v s) = v
-def PutPut {S V : Type} (L : Lens S V) : Prop := ∀ (v₁ v₂ : V) (s : S), L.put v₂ (L.put v₁ s) = L.put v₂ s
+def PutPut {S V : Type} (L : Lens S V) : Prop :=
+  ∀ (v₁ v₂ : V) (s : S), L.put v₂ (L.put v₁ s) = L.put v₂ s
 
 structure VeryWellBehaved {S V : Type} (L : Lens S V) : Prop where
   getPut : GetPut L
@@ -51,7 +52,8 @@ def extLens (V Extra : Type) : Lens (V × Extra) V := ⟨fun p => p.1, fun v p =
 theorem extLens_vwb (V Extra : Type) : VeryWellBehaved (extLens V Extra) :=
   ⟨fun ⟨_, _⟩ => rfl, fun _ ⟨_, _⟩ => rfl, fun _ _ ⟨_, _⟩ => rfl⟩
 
-def isoLens {S V : Type} (toView : S → V) (fromView : V → S) : Lens S V := ⟨toView, fun v _ => fromView v⟩
+def isoLens {S V : Type} (toView : S → V) (fromView : V → S) : Lens S V :=
+  ⟨toView, fun v _ => fromView v⟩
 
 theorem isoLens_vwb {S V : Type} (toView : S → V) (fromView : V → S)
     (hLeft : ∀ s, fromView (toView s) = s)
@@ -83,20 +85,31 @@ structure SchemaV3 where
   deriving Repr, DecidableEq
 
 def v2ToV1Lens : Lens SchemaV2 SchemaV1 where
-  get := fun s => { userId := s.userId, displayName := s.displayName, balanceCents := s.balanceCents }
-  put := fun v s => { userId := v.userId, displayName := v.displayName, balanceCents := v.balanceCents, extraField := s.extraField }
+  get := fun s =>
+    { userId := s.userId, displayName := s.displayName, balanceCents := s.balanceCents }
+  put := fun v s =>
+    { userId := v.userId, displayName := v.displayName,
+      balanceCents := v.balanceCents, extraField := s.extraField }
 
 def v3ToV2Lens : Lens SchemaV3 SchemaV2 where
-  get := fun s => { userId := s.userId, displayName := s.displayName, balanceCents := s.balanceCents, extraField := s.extraField }
-  put := fun v s => { userId := v.userId, displayName := v.displayName, balanceCents := v.balanceCents, extraField := v.extraField, auditEpoch := s.auditEpoch }
+  get := fun s =>
+    { userId := s.userId, displayName := s.displayName,
+      balanceCents := s.balanceCents, extraField := s.extraField }
+  put := fun v s =>
+    { userId := v.userId, displayName := v.displayName, balanceCents := v.balanceCents,
+      extraField := v.extraField, auditEpoch := s.auditEpoch }
 
 def v3ToV1Lens : Lens SchemaV3 SchemaV1 := compLens v3ToV2Lens v2ToV1Lens
 
 theorem concrete_v2_to_v1_lens_vwb : VeryWellBehaved v2ToV1Lens :=
-  ⟨fun ⟨_, _, _, _⟩ => rfl, fun ⟨_, _, _⟩ ⟨_, _, _, _⟩ => rfl, fun ⟨_, _, _⟩ ⟨_, _, _⟩ ⟨_, _, _, _⟩ => rfl⟩
+  ⟨fun ⟨_, _, _, _⟩ => rfl,
+   fun ⟨_, _, _⟩ ⟨_, _, _, _⟩ => rfl,
+   fun ⟨_, _, _⟩ ⟨_, _, _⟩ ⟨_, _, _, _⟩ => rfl⟩
 
 theorem concrete_v3_to_v2_lens_vwb : VeryWellBehaved v3ToV2Lens :=
-  ⟨fun ⟨_, _, _, _, _⟩ => rfl, fun ⟨_, _, _, _⟩ ⟨_, _, _, _, _⟩ => rfl, fun ⟨_, _, _, _⟩ ⟨_, _, _, _⟩ ⟨_, _, _, _, _⟩ => rfl⟩
+  ⟨fun ⟨_, _, _, _, _⟩ => rfl,
+   fun ⟨_, _, _, _⟩ ⟨_, _, _, _, _⟩ => rfl,
+   fun ⟨_, _, _, _⟩ ⟨_, _, _, _⟩ ⟨_, _, _, _, _⟩ => rfl⟩
 
 theorem concrete_v3_to_v1_lens_vwb : VeryWellBehaved v3ToV1Lens :=
   compLens_vwb v3ToV2Lens v2ToV1Lens concrete_v3_to_v2_lens_vwb concrete_v2_to_v1_lens_vwb
@@ -126,6 +139,7 @@ theorem rolling_v1_batch_preserves_extraField
     (applyV1Batch ops s).extraField = s.extraField := by
   induction ops generalizing s with
   | nil => rfl
-  | cons f _ ih => exact (ih (lensModify v2ToV1Lens f s)).trans (zero_downtime_no_new_field_loss f s)
+  | cons f _ ih =>
+    exact (ih (lensModify v2ToV1Lens f s)).trans (zero_downtime_no_new_field_loss f s)
 
 end Gift33

@@ -79,16 +79,41 @@ pub struct MemIrCertificate<'a> {
 /// Fail-closed rejection reason emitted by `verify_memir`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum MemIrRejectReason {
-    DuplicateLinearResource { resource_id: u32 },
+    DuplicateLinearResource {
+        resource_id: u32,
+    },
     EmptyCfgPaths,
-    UndeclaredLinearResource { resource_id: u32, path_id: u32 },
-    LinearResourceLeak { resource_id: u32, path_id: u32 },
-    LinearResourceDoubleUse { resource_id: u32, path_id: u32, count: u32 },
-    InvalidBorrowSpan { borrow_id: u32 },
-    MutableAliasing { region_id: u32, first_borrow: u32, second_borrow: u32 },
-    StackFrameExceedsBound { bytes: u32, limit: u32 },
-    ReuseTokenMismatch { token_id: u32 },
-    ForbiddenCowFallback { count: u32 },
+    UndeclaredLinearResource {
+        resource_id: u32,
+        path_id: u32,
+    },
+    LinearResourceLeak {
+        resource_id: u32,
+        path_id: u32,
+    },
+    LinearResourceDoubleUse {
+        resource_id: u32,
+        path_id: u32,
+        count: u32,
+    },
+    InvalidBorrowSpan {
+        borrow_id: u32,
+    },
+    MutableAliasing {
+        region_id: u32,
+        first_borrow: u32,
+        second_borrow: u32,
+    },
+    StackFrameExceedsBound {
+        bytes: u32,
+        limit: u32,
+    },
+    ReuseTokenMismatch {
+        token_id: u32,
+    },
+    ForbiddenCowFallback {
+        count: u32,
+    },
 }
 
 /// Attested Gate 2 verification verdict with SHA-256 witness digest and Layer 0 mux header.
@@ -180,10 +205,17 @@ fn check_linear_resources(cert: &MemIrCertificate<'_>) -> Result<(), MemIrReject
                 }
             }
             if count == 0 {
-                return Err(MemIrRejectReason::LinearResourceLeak { resource_id: res, path_id: path.path_id });
+                return Err(MemIrRejectReason::LinearResourceLeak {
+                    resource_id: res,
+                    path_id: path.path_id,
+                });
             }
             if count > 1 {
-                return Err(MemIrRejectReason::LinearResourceDoubleUse { resource_id: res, path_id: path.path_id, count });
+                return Err(MemIrRejectReason::LinearResourceDoubleUse {
+                    resource_id: res,
+                    path_id: path.path_id,
+                    count,
+                });
             }
         }
     }
@@ -193,12 +225,15 @@ fn check_linear_resources(cert: &MemIrCertificate<'_>) -> Result<(), MemIrReject
 fn check_borrows(borrows: &[ActiveBorrow]) -> Result<(), MemIrRejectReason> {
     for b in borrows {
         if b.start_pc > b.end_pc {
-            return Err(MemIrRejectReason::InvalidBorrowSpan { borrow_id: b.borrow_id });
+            return Err(MemIrRejectReason::InvalidBorrowSpan {
+                borrow_id: b.borrow_id,
+            });
         }
     }
     for (i, a) in borrows.iter().enumerate() {
         for b in &borrows[i + 1..] {
-            let overlaps = a.region_id == b.region_id && a.start_pc <= b.end_pc && b.start_pc <= a.end_pc;
+            let overlaps =
+                a.region_id == b.region_id && a.start_pc <= b.end_pc && b.start_pc <= a.end_pc;
             let has_mut = a.kind == BorrowKind::Mutable || b.kind == BorrowKind::Mutable;
             if overlaps && has_mut {
                 return Err(MemIrRejectReason::MutableAliasing {
@@ -225,12 +260,19 @@ fn check_certificate(cert: &MemIrCertificate<'_>) -> Result<(), MemIrRejectReaso
         let valid_align = tok.source_align_bytes.is_power_of_two()
             && tok.target_align_bytes.is_power_of_two()
             && tok.source_align_bytes == tok.target_align_bytes;
-        if tok.source_size_bytes == 0 || tok.source_size_bytes != tok.target_size_bytes || !valid_align {
-            return Err(MemIrRejectReason::ReuseTokenMismatch { token_id: tok.token_id });
+        if tok.source_size_bytes == 0
+            || tok.source_size_bytes != tok.target_size_bytes
+            || !valid_align
+        {
+            return Err(MemIrRejectReason::ReuseTokenMismatch {
+                token_id: tok.token_id,
+            });
         }
     }
     if cert.cow_fallback_count != 0 {
-        return Err(MemIrRejectReason::ForbiddenCowFallback { count: cert.cow_fallback_count });
+        return Err(MemIrRejectReason::ForbiddenCowFallback {
+            count: cert.cow_fallback_count,
+        });
     }
     Ok(())
 }
@@ -244,8 +286,21 @@ pub fn verify_memir(cert: &MemIrCertificate<'_>) -> MicrokernelVerdict {
         Err(reason) => (EvidenceLevel::Trust, false, Some(reason)),
     };
     let receipt = CoreReceipt::seal(MK_ID, evidence, &witness_digest);
-    let mux_header = MuxHeader { channel: MUX_CHANNEL, kind: MuxFrameKind::Receipt, seq: 0, payload_len: 32 };
-    MicrokernelVerdict { mk_id: MK_ID, evidence, accepted, reject_reason, witness_digest, receipt, mux_header }
+    let mux_header = MuxHeader {
+        channel: MUX_CHANNEL,
+        kind: MuxFrameKind::Receipt,
+        seq: 0,
+        payload_len: 32,
+    };
+    MicrokernelVerdict {
+        mk_id: MK_ID,
+        evidence,
+        accepted,
+        reject_reason,
+        witness_digest,
+        receipt,
+        mux_header,
+    }
 }
 
 /// Fail-closed legacy byte-slice entry point; returns `EvidenceLevel::Trust`.
@@ -262,17 +317,45 @@ mod tests {
         MemIrCertificate {
             box1_resources: &[1, 2],
             cfg_paths: &[
-                CfgPath { path_id: 0, box1_uses: &[1, 2] },
-                CfgPath { path_id: 1, box1_uses: &[2, 1] },
+                CfgPath {
+                    path_id: 0,
+                    box1_uses: &[1, 2],
+                },
+                CfgPath {
+                    path_id: 1,
+                    box1_uses: &[2, 1],
+                },
             ],
             active_borrows: &[
-                ActiveBorrow { borrow_id: 10, region_id: 1, kind: BorrowKind::Shared, start_pc: 0, end_pc: 4 },
-                ActiveBorrow { borrow_id: 11, region_id: 1, kind: BorrowKind::Shared, start_pc: 2, end_pc: 6 },
-                ActiveBorrow { borrow_id: 12, region_id: 1, kind: BorrowKind::Mutable, start_pc: 7, end_pc: 10 },
+                ActiveBorrow {
+                    borrow_id: 10,
+                    region_id: 1,
+                    kind: BorrowKind::Shared,
+                    start_pc: 0,
+                    end_pc: 4,
+                },
+                ActiveBorrow {
+                    borrow_id: 11,
+                    region_id: 1,
+                    kind: BorrowKind::Shared,
+                    start_pc: 2,
+                    end_pc: 6,
+                },
+                ActiveBorrow {
+                    borrow_id: 12,
+                    region_id: 1,
+                    kind: BorrowKind::Mutable,
+                    start_pc: 7,
+                    end_pc: 10,
+                },
             ],
             stack_frame_bytes: MAX_STACK_FRAME_BYTES,
             reuse_tokens: &[ReuseTokenCheck {
-                token_id: 1, source_size_bytes: 64, target_size_bytes: 64, source_align_bytes: 8, target_align_bytes: 8,
+                token_id: 1,
+                source_size_bytes: 64,
+                target_size_bytes: 64,
+                source_align_bytes: 8,
+                target_align_bytes: 8,
             }],
             cow_fallback_count: 0,
         }
@@ -297,17 +380,30 @@ mod tests {
     #[test]
     fn rejects_double_use_and_leak() {
         let mut double_use = valid_cert();
-        double_use.cfg_paths = &[CfgPath { path_id: 1, box1_uses: &[1, 1, 2] }];
+        double_use.cfg_paths = &[CfgPath {
+            path_id: 1,
+            box1_uses: &[1, 1, 2],
+        }];
         assert_eq!(
             verify_memir(&double_use).reject_reason,
-            Some(MemIrRejectReason::LinearResourceDoubleUse { resource_id: 1, path_id: 1, count: 2 })
+            Some(MemIrRejectReason::LinearResourceDoubleUse {
+                resource_id: 1,
+                path_id: 1,
+                count: 2
+            })
         );
 
         let mut leak = valid_cert();
-        leak.cfg_paths = &[CfgPath { path_id: 2, box1_uses: &[1] }];
+        leak.cfg_paths = &[CfgPath {
+            path_id: 2,
+            box1_uses: &[1],
+        }];
         assert_eq!(
             verify_memir(&leak).reject_reason,
-            Some(MemIrRejectReason::LinearResourceLeak { resource_id: 2, path_id: 2 })
+            Some(MemIrRejectReason::LinearResourceLeak {
+                resource_id: 2,
+                path_id: 2
+            })
         );
     }
 
@@ -317,22 +413,45 @@ mod tests {
         big_stack.stack_frame_bytes = MAX_STACK_FRAME_BYTES + 1;
         assert_eq!(
             verify_memir(&big_stack).reject_reason,
-            Some(MemIrRejectReason::StackFrameExceedsBound { bytes: 16_385, limit: 16_384 })
+            Some(MemIrRejectReason::StackFrameExceedsBound {
+                bytes: 16_385,
+                limit: 16_384
+            })
         );
 
         let mut alias = valid_cert();
         alias.active_borrows = &[
-            ActiveBorrow { borrow_id: 20, region_id: 5, kind: BorrowKind::Shared, start_pc: 0, end_pc: 5 },
-            ActiveBorrow { borrow_id: 21, region_id: 5, kind: BorrowKind::Mutable, start_pc: 5, end_pc: 9 },
+            ActiveBorrow {
+                borrow_id: 20,
+                region_id: 5,
+                kind: BorrowKind::Shared,
+                start_pc: 0,
+                end_pc: 5,
+            },
+            ActiveBorrow {
+                borrow_id: 21,
+                region_id: 5,
+                kind: BorrowKind::Mutable,
+                start_pc: 5,
+                end_pc: 9,
+            },
         ];
         assert_eq!(
             verify_memir(&alias).reject_reason,
-            Some(MemIrRejectReason::MutableAliasing { region_id: 5, first_borrow: 20, second_borrow: 21 })
+            Some(MemIrRejectReason::MutableAliasing {
+                region_id: 5,
+                first_borrow: 20,
+                second_borrow: 21
+            })
         );
 
         let mut bad_reuse = valid_cert();
         bad_reuse.reuse_tokens = &[ReuseTokenCheck {
-            token_id: 9, source_size_bytes: 64, target_size_bytes: 32, source_align_bytes: 8, target_align_bytes: 8,
+            token_id: 9,
+            source_size_bytes: 64,
+            target_size_bytes: 32,
+            source_align_bytes: 8,
+            target_align_bytes: 8,
         }];
         assert_eq!(
             verify_memir(&bad_reuse).reject_reason,

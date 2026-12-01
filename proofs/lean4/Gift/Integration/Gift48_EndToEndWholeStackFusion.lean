@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: MPL-2.0
--- Scope Note (Honest Boundary): Abstract interface composition lemma over assumed per-layer VerifiedContracts; not a mechanically extracted certified compiler proof.
--- @spec(SPEC-CONST-00) @spec(SPEC-M8) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
+-- Scope Note (Honest Boundary): Abstract interface composition lemma over assumed per-layer
+-- VerifiedContracts; not a mechanically extracted certified compiler proof.
+-- @spec(SPEC-CONST-00) @spec(SPEC-M8)
+-- @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 -- Gift48: End-to-End Whole-Stack Fusion & Concrete Non-Vacuous Instantiation
 
 namespace Gift48
@@ -31,7 +33,8 @@ structure VerifiedContracts (S : GiftStack) : Prop where
   static_safe : ∀ a w, S.staticCheck a = true → S.SafeTrace (S.specEval a w)
   static_noninterference : ∀ a, S.staticCheck a = true → S.HighSecretIndep (S.specEval a)
   checked_eq_spec : ∀ a w, S.staticCheck a = true → S.checkedEval a w = S.specEval a w
-  compile_erasure_equiv : ∀ a w, S.staticCheck a = true → S.erasedNativeEval (S.compile a) w = S.checkedEval a w
+  compile_erasure_equiv : ∀ a w,
+    S.staticCheck a = true → S.erasedNativeEval (S.compile a) w = S.checkedEval a w
   crash_recovery_bisim : ∀ b w k, S.durableCrashEval b w k = S.erasedNativeEval b w
 
 def strictBuild (S : GiftStack) (src : S.Source) (cert : S.Cert) : Option S.NativeBin :=
@@ -72,7 +75,8 @@ theorem gift_whole_stack_end_to_end_theorem
         simp [hchk, hw2] at hbuild; subst hbuild
         refine ⟨ast, rfl, C.wall2_sound ast cert hw2, ?_, fun w k => ?_⟩
         · have hfun : (fun w => S.erasedNativeEval (S.compile ast) w) = S.specEval ast :=
-            funext fun w => (C.compile_erasure_equiv ast w hchk).trans (C.checked_eq_spec ast w hchk)
+            funext fun w =>
+              (C.compile_erasure_equiv ast w hchk).trans (C.checked_eq_spec ast w hchk)
           rw [hfun]; exact C.static_noninterference ast hchk
         · have heq : S.durableCrashEval (S.compile ast) w k = S.specEval ast w :=
             (C.crash_recovery_bisim (S.compile ast) w k).trans
@@ -200,7 +204,8 @@ theorem concrete_stack_end_to_end_safe
       (∀ (w : ConcreteWorld) (k : Nat),
         concreteGiftStack.durableCrashEval bin w k = concreteGiftStack.specEval ast w ∧
         concreteGiftStack.SafeTrace (concreteGiftStack.durableCrashEval bin w k)) :=
-  gift_whole_stack_end_to_end_theorem concreteGiftStack concreteVerifiedContracts src cert bin hbuild
+  gift_whole_stack_end_to_end_theorem concreteGiftStack
+    concreteVerifiedContracts src cert bin hbuild
 
 def sampleSource : ConcreteSource := { validSyntax := true, body := .addPublic 10 32 }
 def sampleCert : ConcreteCert := { certifiedExpr := .addPublic 10 32, proofTag := 1 }
@@ -210,8 +215,12 @@ theorem concrete_sample_end_to_end_witness (w : ConcreteWorld) (k : Nat) :
     concreteGiftStack.durableCrashEval sampleBin w k =
       concreteGiftStack.specEval (.addPublic 10 32) w ∧
     concreteGiftStack.SafeTrace (concreteGiftStack.durableCrashEval sampleBin w k) := by
-  obtain ⟨ast, hp, _, _, hall⟩ := concrete_stack_end_to_end_safe sampleSource sampleCert sampleBin rfl
-  have hast : ast = .addPublic 10 32 := by dsimp [concreteGiftStack, sampleSource] at hp; cases hp; rfl
+  obtain ⟨ast, hp, _, _, hall⟩ :=
+    concrete_stack_end_to_end_safe sampleSource sampleCert sampleBin rfl
+  have hast : ast = .addPublic 10 32 := by
+    dsimp [concreteGiftStack, sampleSource] at hp
+    cases hp
+    rfl
   rw [← hast]; exact hall w k
 
 end Gift48

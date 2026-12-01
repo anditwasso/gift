@@ -25,8 +25,15 @@ pub struct SequentialSpec<S, I, O> {
 }
 
 impl<S, I, O> SequentialSpec<S, I, O> {
-    pub fn new(initial_state: S, step: fn(&S, &I) -> (S, O)) -> Self { Self { initial_state, step } }
-    pub fn apply(&self, state: &S, input: &I) -> (S, O) { (self.step)(state, input) }
+    pub fn new(initial_state: S, step: fn(&S, &I) -> (S, O)) -> Self {
+        Self {
+            initial_state,
+            step,
+        }
+    }
+    pub fn apply(&self, state: &S, input: &I) -> (S, O) {
+        (self.step)(state, input)
+    }
 }
 
 /// Outcome of deterministic Wing & Gong / Porcupine linearizability verification.
@@ -41,8 +48,12 @@ pub enum LinearizabilityVerdict {
 struct BitMask(Vec<u64>);
 
 impl BitMask {
-    fn new(bits: usize) -> Self { Self(vec![0u64; bits.div_ceil(64)]) }
-    fn is_set(&self, i: usize) -> bool { (self.0[i / 64] & (1u64 << (i % 64))) != 0 }
+    fn new(bits: usize) -> Self {
+        Self(vec![0u64; bits.div_ceil(64)])
+    }
+    fn is_set(&self, i: usize) -> bool {
+        (self.0[i / 64] & (1u64 << (i % 64))) != 0
+    }
     fn with_set(&self, i: usize) -> Self {
         let mut next = self.clone();
         next.0[i / 64] |= 1u64 << (i % 64);
@@ -58,10 +69,20 @@ struct SearchFrame<S> {
     next_candidate_pos: usize,
 }
 
-fn eligible_candidates<I, O>(ops: &[HistoryOp<I, O>], order: &[usize], mask: &BitMask) -> Vec<usize> {
-    let Some(&first) = order.iter().find(|&&i| !mask.is_set(i)) else { return Vec::new(); };
+fn eligible_candidates<I, O>(
+    ops: &[HistoryOp<I, O>],
+    order: &[usize],
+    mask: &BitMask,
+) -> Vec<usize> {
+    let Some(&first) = order.iter().find(|&&i| !mask.is_set(i)) else {
+        return Vec::new();
+    };
     let min_ret = ops[first].return_time;
-    order.iter().copied().filter(|&i| !mask.is_set(i) && ops[i].call_time <= min_ret).collect()
+    order
+        .iter()
+        .copied()
+        .filter(|&i| !mask.is_set(i) && ops[i].call_time <= min_ret)
+        .collect()
 }
 
 /// Checks whether `ops` is linearizable with respect to `spec` using Wing & Gong /
@@ -77,7 +98,9 @@ where
 {
     let n = ops.len();
     if n == 0 {
-        return LinearizabilityVerdict::Linearizable { witness_order: Vec::new() };
+        return LinearizabilityVerdict::Linearizable {
+            witness_order: Vec::new(),
+        };
     }
     if ops.iter().any(|op| op.call_time > op.return_time) {
         return LinearizabilityVerdict::NonLinearizable { explored_states: 0 };
@@ -96,8 +119,11 @@ where
     let mut explored_states = 1usize;
     let mut witness = Vec::with_capacity(n);
     let mut stack = vec![SearchFrame {
-        mask: init_mask, state: init_state, linearized_count: 0,
-        candidates: init_candidates, next_candidate_pos: 0,
+        mask: init_mask,
+        state: init_state,
+        linearized_count: 0,
+        candidates: init_candidates,
+        next_candidate_pos: 0,
     }];
 
     while let Some(frame) = stack.last_mut() {
@@ -116,7 +142,9 @@ where
         let next_count = frame.linearized_count + 1;
         if next_count == n {
             witness.push(op_idx);
-            return LinearizabilityVerdict::Linearizable { witness_order: witness };
+            return LinearizabilityVerdict::Linearizable {
+                witness_order: witness,
+            };
         }
         let next_mask = frame.mask.with_set(op_idx);
         if !visited.insert((next_mask.clone(), next_state.clone())) {
@@ -129,8 +157,11 @@ where
         let candidates = eligible_candidates(ops, &order, &next_mask);
         witness.push(op_idx);
         stack.push(SearchFrame {
-            mask: next_mask, state: next_state, linearized_count: next_count,
-            candidates, next_candidate_pos: 0,
+            mask: next_mask,
+            state: next_state,
+            linearized_count: next_count,
+            candidates,
+            next_candidate_pos: 0,
         });
     }
     LinearizabilityVerdict::NonLinearizable { explored_states }
@@ -181,9 +212,14 @@ pub struct PartitionMatrix {
 
 impl PartitionMatrix {
     pub fn fully_connected(node_count: usize) -> Self {
-        Self { node_count, blocked: vec![false; node_count.saturating_mul(node_count)] }
+        Self {
+            node_count,
+            blocked: vec![false; node_count.saturating_mul(node_count)],
+        }
     }
-    pub fn node_count(&self) -> usize { self.node_count }
+    pub fn node_count(&self) -> usize {
+        self.node_count
+    }
     pub fn can_deliver(&self, from: usize, to: usize) -> bool {
         from < self.node_count && to < self.node_count && !self.blocked[from * self.node_count + to]
     }
@@ -205,7 +241,9 @@ impl PartitionMatrix {
             }
         }
     }
-    pub fn heal_all(&mut self) { self.blocked.fill(false); }
+    pub fn heal_all(&mut self) {
+        self.blocked.fill(false);
+    }
     pub fn is_asymmetric(&self) -> bool {
         (0..self.node_count).any(|i| {
             ((i + 1)..self.node_count).any(|j| self.can_deliver(i, j) != self.can_deliver(j, i))
@@ -268,11 +306,18 @@ pub struct JepsenChaosConfig {
 impl Default for JepsenChaosConfig {
     fn default() -> Self {
         Self {
-            node_count: 5, duration_ns: 10_000_000_000, epoch_count: 4,
-            asymmetric_link_drop_bps: 2_500, max_clock_skew_ns: 50_000_000,
-            drop_bps: 500, reorder_bps: 1_500, duplicate_bps: 500,
-            max_reorder_delay_ns: 20_000_000, max_crash_windows: 3,
-            min_crash_duration_ns: 500_000_000, max_crash_duration_ns: 2_000_000_000,
+            node_count: 5,
+            duration_ns: 10_000_000_000,
+            epoch_count: 4,
+            asymmetric_link_drop_bps: 2_500,
+            max_clock_skew_ns: 50_000_000,
+            drop_bps: 500,
+            reorder_bps: 1_500,
+            duplicate_bps: 500,
+            max_reorder_delay_ns: 20_000_000,
+            max_crash_windows: 3,
+            min_crash_duration_ns: 500_000_000,
+            max_crash_duration_ns: 2_000_000_000,
         }
     }
 }
@@ -316,7 +361,9 @@ impl JepsenChaosSchedule {
     }
 
     pub fn has_asymmetric_partition(&self) -> bool {
-        self.partition_epochs.iter().any(|e| e.matrix.is_asymmetric())
+        self.partition_epochs
+            .iter()
+            .any(|e| e.matrix.is_asymmetric())
     }
 
     pub fn node_clock_ns(&self, node: usize, true_time_ns: u64) -> u64 {
@@ -334,7 +381,9 @@ impl JepsenChaosSchedule {
             && to < self.node_count
             && !self.is_node_crashed(from, time_ns)
             && !self.is_node_crashed(to, time_ns)
-            && self.partition_at(time_ns).is_none_or(|m| m.can_deliver(from, to))
+            && self
+                .partition_at(time_ns)
+                .is_none_or(|m| m.can_deliver(from, to))
     }
 
     pub fn inject_message_fault(
@@ -361,7 +410,10 @@ impl JepsenChaosSchedule {
                 } else {
                     1 + rng.next_range(self.config.max_reorder_delay_ns)
                 };
-                (MessageFault::Reorder { extra_delay_ns }, vec![base_arrive.saturating_add(extra_delay_ns)])
+                (
+                    MessageFault::Reorder { extra_delay_ns },
+                    vec![base_arrive.saturating_add(extra_delay_ns)],
+                )
             } else if roll < dup_end {
                 let copies = 2 + (rng.next_range(2) as u8);
                 let spacing_ns = 1 + rng.next_range(self.config.max_reorder_delay_ns.max(1));
@@ -370,10 +422,21 @@ impl JepsenChaosSchedule {
                     .collect();
                 (MessageFault::Duplicate { copies, spacing_ns }, times)
             } else {
-                (MessageFault::Deliver { delay_ns: base_latency_ns }, vec![base_arrive])
+                (
+                    MessageFault::Deliver {
+                        delay_ns: base_latency_ns,
+                    },
+                    vec![base_arrive],
+                )
             }
         };
-        ScheduledPacket { from, to, send_time_ns, fault, delivery_times_ns }
+        ScheduledPacket {
+            from,
+            to,
+            send_time_ns,
+            fault,
+            delivery_times_ns,
+        }
     }
 }
 
@@ -381,7 +444,10 @@ fn build_partition_epochs(cfg: &JepsenChaosConfig, rng: &mut DetRng) -> Vec<Part
     if cfg.epoch_count == 0 || cfg.duration_ns == 0 {
         return Vec::new();
     }
-    let (count, thresh) = (cfg.epoch_count as u64, u64::from(cfg.asymmetric_link_drop_bps));
+    let (count, thresh) = (
+        cfg.epoch_count as u64,
+        u64::from(cfg.asymmetric_link_drop_bps),
+    );
     (0..cfg.epoch_count)
         .map(|idx| {
             let start_time_ns = cfg.duration_ns.saturating_mul(idx as u64) / count;
@@ -398,7 +464,11 @@ fn build_partition_epochs(cfg: &JepsenChaosConfig, rng: &mut DetRng) -> Vec<Part
                     }
                 }
             }
-            PartitionEpoch { start_time_ns, end_time_ns, matrix }
+            PartitionEpoch {
+                start_time_ns,
+                end_time_ns,
+                matrix,
+            }
         })
         .collect()
 }
@@ -408,7 +478,9 @@ fn build_clock_skews(cfg: &JepsenChaosConfig, rng: &mut DetRng) -> Vec<i64> {
     let span = max_skew.saturating_mul(2).saturating_add(1);
     (0..cfg.node_count)
         .map(|_| {
-            if max_skew == 0 { return 0; }
+            if max_skew == 0 {
+                return 0;
+            }
             let raw = rng.next_range(span);
             if raw >= max_skew {
                 i64::try_from(raw - max_skew).unwrap_or(i64::MAX)
@@ -424,7 +496,11 @@ fn build_crash_windows(cfg: &JepsenChaosConfig, rng: &mut DetRng) -> Vec<CrashWi
         return Vec::new();
     }
     let min_d = cfg.min_crash_duration_ns.min(cfg.max_crash_duration_ns);
-    let span = cfg.min_crash_duration_ns.max(cfg.max_crash_duration_ns).saturating_sub(min_d).saturating_add(1);
+    let span = cfg
+        .min_crash_duration_ns
+        .max(cfg.max_crash_duration_ns)
+        .saturating_sub(min_d)
+        .saturating_add(1);
     let mut windows: Vec<CrashWindow> = (0..cfg.max_crash_windows)
         .map(|_| {
             let node = rng.next_range(cfg.node_count as u64) as usize;
@@ -432,7 +508,11 @@ fn build_crash_windows(cfg: &JepsenChaosConfig, rng: &mut DetRng) -> Vec<CrashWi
             let restart_time_ns = crash_time_ns
                 .saturating_add(min_d.saturating_add(rng.next_range(span)))
                 .min(cfg.duration_ns);
-            CrashWindow { node, crash_time_ns, restart_time_ns }
+            CrashWindow {
+                node,
+                crash_time_ns,
+                restart_time_ns,
+            }
         })
         .collect();
     windows.sort_by_key(|w| (w.crash_time_ns, w.node, w.restart_time_ns));
@@ -444,9 +524,15 @@ mod tests {
     use super::*;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
-    enum RegisterInput { Write(u64), Read }
+    enum RegisterInput {
+        Write(u64),
+        Read,
+    }
     #[derive(Debug, Clone, PartialEq, Eq)]
-    enum RegisterOutput { Ack, Value(u64) }
+    enum RegisterOutput {
+        Ack,
+        Value(u64),
+    }
 
     fn register_step(state: &u64, input: &RegisterInput) -> (u64, RegisterOutput) {
         match *input {
@@ -456,20 +542,41 @@ mod tests {
     }
 
     fn write_op(cid: u32, call: u64, ret: u64, v: u64) -> HistoryOp<RegisterInput, RegisterOutput> {
-        HistoryOp { client_id: cid, call_time: call, return_time: ret, input: RegisterInput::Write(v), output: RegisterOutput::Ack }
+        HistoryOp {
+            client_id: cid,
+            call_time: call,
+            return_time: ret,
+            input: RegisterInput::Write(v),
+            output: RegisterOutput::Ack,
+        }
     }
     fn read_op(cid: u32, call: u64, ret: u64, v: u64) -> HistoryOp<RegisterInput, RegisterOutput> {
-        HistoryOp { client_id: cid, call_time: call, return_time: ret, input: RegisterInput::Read, output: RegisterOutput::Value(v) }
+        HistoryOp {
+            client_id: cid,
+            call_time: call,
+            return_time: ret,
+            input: RegisterInput::Read,
+            output: RegisterOutput::Value(v),
+        }
     }
 
     #[test]
     fn concurrent_register_history_is_linearizable_with_valid_witness() {
         let spec = SequentialSpec::new(0u64, register_step);
-        let history = vec![write_op(1, 0, 10, 10), write_op(2, 2, 12, 20), read_op(3, 3, 9, 20), read_op(4, 11, 15, 10)];
+        let history = vec![
+            write_op(1, 0, 10, 10),
+            write_op(2, 2, 12, 20),
+            read_op(3, 3, 9, 20),
+            read_op(4, 11, 15, 10),
+        ];
         match check_linearizability(&history, &spec, 1_000) {
             LinearizabilityVerdict::Linearizable { witness_order } => {
                 assert_eq!(witness_order, vec![1, 2, 0, 3]);
-                assert!(verify_linearization_witness(&history, &spec, &witness_order));
+                assert!(verify_linearization_witness(
+                    &history,
+                    &spec,
+                    &witness_order
+                ));
             }
             other => panic!("expected Linearizable verdict, got {other:?}"),
         }
@@ -478,9 +585,15 @@ mod tests {
     #[test]
     fn stale_read_history_is_caught_as_non_linearizable() {
         let spec = SequentialSpec::new(0u64, register_step);
-        let history = vec![write_op(1, 0, 5, 1), write_op(2, 6, 10, 2), read_op(3, 11, 15, 1)];
+        let history = vec![
+            write_op(1, 0, 5, 1),
+            write_op(2, 6, 10, 2),
+            read_op(3, 11, 15, 1),
+        ];
         match check_linearizability(&history, &spec, 1_000) {
-            LinearizabilityVerdict::NonLinearizable { explored_states } => assert!(explored_states >= 1),
+            LinearizabilityVerdict::NonLinearizable { explored_states } => {
+                assert!(explored_states >= 1)
+            }
             other => panic!("expected NonLinearizable verdict, got {other:?}"),
         }
     }
@@ -488,25 +601,47 @@ mod tests {
     #[test]
     fn linearizability_checker_respects_step_budget_and_empty_history() {
         let spec = SequentialSpec::new(0u64, register_step);
-        assert_eq!(check_linearizability(&[], &spec, 0), LinearizabilityVerdict::Linearizable { witness_order: Vec::new() });
-        let history = vec![write_op(1, 0, 10, 1), write_op(2, 0, 10, 2), read_op(3, 11, 15, 99)];
-        assert_eq!(check_linearizability(&history, &spec, 1), LinearizabilityVerdict::BudgetExhausted);
+        assert_eq!(
+            check_linearizability(&[], &spec, 0),
+            LinearizabilityVerdict::Linearizable {
+                witness_order: Vec::new()
+            }
+        );
+        let history = vec![
+            write_op(1, 0, 10, 1),
+            write_op(2, 0, 10, 2),
+            read_op(3, 11, 15, 99),
+        ];
+        assert_eq!(
+            check_linearizability(&history, &spec, 1),
+            LinearizabilityVerdict::BudgetExhausted
+        );
     }
 
     #[test]
     fn jepsen_asymmetric_partition_schedule_is_deterministic_across_identical_seeds() {
         let config = JepsenChaosConfig {
-            node_count: 5, duration_ns: 12_000_000_000, epoch_count: 6,
-            asymmetric_link_drop_bps: 3_500, max_clock_skew_ns: 25_000_000,
-            drop_bps: 1_000, reorder_bps: 2_000, duplicate_bps: 1_000,
-            max_reorder_delay_ns: 15_000_000, max_crash_windows: 4,
-            min_crash_duration_ns: 250_000_000, max_crash_duration_ns: 1_000_000_000,
+            node_count: 5,
+            duration_ns: 12_000_000_000,
+            epoch_count: 6,
+            asymmetric_link_drop_bps: 3_500,
+            max_clock_skew_ns: 25_000_000,
+            drop_bps: 1_000,
+            reorder_bps: 2_000,
+            duplicate_bps: 1_000,
+            max_reorder_delay_ns: 15_000_000,
+            max_crash_windows: 4,
+            min_crash_duration_ns: 250_000_000,
+            max_crash_duration_ns: 1_000_000_000,
         };
         let seed = 0xCAFE_BABE_1234_5678;
         let sched_a = JepsenChaosSchedule::generate(seed, config.clone());
         let sched_b = JepsenChaosSchedule::generate(seed, config.clone());
         assert_eq!(sched_a, sched_b);
-        assert_ne!(sched_a, JepsenChaosSchedule::generate(seed.wrapping_add(1), config.clone()));
+        assert_ne!(
+            sched_a,
+            JepsenChaosSchedule::generate(seed.wrapping_add(1), config.clone())
+        );
         assert!(sched_a.has_asymmetric_partition());
         assert_eq!(sched_a.clock_skew_ns.len(), config.node_count);
         for &skew in &sched_a.clock_skew_ns {
@@ -517,7 +652,13 @@ mod tests {
             (0..25u64)
                 .map(|s| {
                     let from = (s as usize) % config.node_count;
-                    sched.inject_message_fault(from, (from + 1) % config.node_count, s.saturating_mul(400_000_000), 5_000_000, &mut rng)
+                    sched.inject_message_fault(
+                        from,
+                        (from + 1) % config.node_count,
+                        s.saturating_mul(400_000_000),
+                        5_000_000,
+                        &mut rng,
+                    )
                 })
                 .collect()
         };

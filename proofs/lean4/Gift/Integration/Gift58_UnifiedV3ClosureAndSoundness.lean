@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
--- @spec(SPEC-WORKFLOW-01) @spec(SPEC-HB-01) @spec(SPEC-RULEBOOK-01) @spec(SPEC-OVERVIEW-EN) @spec(SPEC-PQC-01) @spec(SPEC-INDEX-00) @spec(SPEC-LIFT-01)
+-- @spec(SPEC-WORKFLOW-01) @spec(SPEC-HB-01) @spec(SPEC-RULEBOOK-01)
+-- @spec(SPEC-OVERVIEW-EN) @spec(SPEC-PQC-01) @spec(SPEC-INDEX-00) @spec(SPEC-LIFT-01)
 -- @spec(SPEC-M8)
 -- @spec(SPEC-M1)
 -- @spec(SPEC-M2)
@@ -18,9 +19,13 @@ namespace Gift58_UnifiedV3ClosureAndSoundness
 
 abbrev Outcome4 := Gift.Hop3.Outcome4
 def canAutoRetry : Outcome4 → Bool
-  | .fail => true | _ => false
+  | .fail => true
+  | _ => false
 def outcomeRank : Outcome4 → Nat
-  | .ok => 0 | .fail => 1 | .cancel => 2 | .halt => 3
+  | .ok => 0
+  | .fail => 1
+  | .cancel => 2
+  | .halt => 3
 def outcomeLe (a b : Outcome4) : Prop := outcomeRank a ≤ outcomeRank b
 
 def outcomeJoin : Outcome4 → Outcome4 → Outcome4
@@ -38,11 +43,14 @@ theorem outcome4_cancel_and_halt_never_retry :
 theorem outcomeJoin_monotone (a₁ a₂ b₁ b₂ : Outcome4)
     (ha : outcomeLe a₁ a₂) (hb : outcomeLe b₁ b₂) :
     outcomeLe (outcomeJoin a₁ b₁) (outcomeJoin a₂ b₂) := by
-  cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;> (dsimp [outcomeLe, outcomeRank, outcomeJoin] at ha hb ⊢; omega)
+  cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;>
+    (dsimp [outcomeLe, outcomeRank, outcomeJoin] at ha hb ⊢; omega)
 
 /-! ## 2. `with_lease` Exact-Once Linearity Under Early Exit -/
 
-inductive StepRes where | normal (v : Int) | earlyExit (code : Nat)
+inductive StepRes where
+  | normal (v : Int)
+  | earlyExit (code : Nat)
   deriving DecidableEq, Repr
 
 structure LeaseState where
@@ -54,7 +62,8 @@ structure LeaseState where
 def acquireLease : LeaseState := { acquired := true, leaseCleanupCount := 0, result := none }
 
 def releaseLease (st : LeaseState) (res : StepRes) : LeaseState :=
-  if st.acquired then { acquired := false, leaseCleanupCount := st.leaseCleanupCount + 1, result := some res }
+  if st.acquired then
+    { acquired := false, leaseCleanupCount := st.leaseCleanupCount + 1, result := some res }
   else { st with result := some res }
 
 def execWithLease (body : Unit → StepRes) : LeaseState := releaseLease acquireLease (body ())
@@ -82,48 +91,75 @@ abbrev Integ := Gift.Hop2.Integ
 abbrev SecQual := Gift.Hop2.SecQual
 
 def confJoin : Conf → Conf → Conf
-  | .secret, _ | _, .secret => .secret | .pub, .pub => .pub
+  | .secret, _ | _, .secret => .secret
+  | .pub, .pub => .pub
 def confMeet : Conf → Conf → Conf
-  | .pub, _ | _, .pub => .pub | .secret, .secret => .secret
+  | .pub, _ | _, .pub => .pub
+  | .secret, .secret => .secret
 def integJoin : Integ → Integ → Integ
-  | .untrusted, _ | _, .untrusted => .untrusted | .trusted, .trusted => .trusted
+  | .untrusted, _ | _, .untrusted => .untrusted
+  | .trusted, .trusted => .trusted
 def integMeet : Integ → Integ → Integ
-  | .trusted, _ | _, .trusted => .trusted | .untrusted, .untrusted => .untrusted
-def qualJoin (a b : SecQual) : SecQual := { conf := confJoin a.conf b.conf, integ := integJoin a.integ b.integ }
-def qualMeet (a b : SecQual) : SecQual := { conf := confMeet a.conf b.conf, integ := integMeet a.integ b.integ }
+  | .trusted, _ | _, .trusted => .trusted
+  | .untrusted, .untrusted => .untrusted
+def qualJoin (a b : SecQual) : SecQual :=
+  { conf := confJoin a.conf b.conf, integ := integJoin a.integ b.integ }
+def qualMeet (a b : SecQual) : SecQual :=
+  { conf := confMeet a.conf b.conf, integ := integMeet a.integ b.integ }
 
 theorem qualJoin_comm (a b : SecQual) : qualJoin a b = qualJoin b a := by
-  cases a with | mk ac ai => cases b with | mk bc bi => cases ac <;> cases ai <;> cases bc <;> cases bi <;> rfl
+  cases a with
+  | mk ac ai =>
+    cases b with
+    | mk bc bi => cases ac <;> cases ai <;> cases bc <;> cases bi <;> rfl
 
 theorem qualMeet_comm (a b : SecQual) : qualMeet a b = qualMeet b a := by
-  cases a with | mk ac ai => cases b with | mk bc bi => cases ac <;> cases ai <;> cases bc <;> cases bi <;> rfl
+  cases a with
+  | mk ac ai =>
+    cases b with
+    | mk bc bi => cases ac <;> cases ai <;> cases bc <;> cases bi <;> rfl
 
 theorem qual_secret_no_downgrade (a b : SecQual) (h : a.conf = .secret) :
     (qualJoin a b).conf = .secret ∧
     (qualJoin b a).conf = .secret ∧
     (qualJoin a b).conf ≠ .pub := by
-  cases a with | mk ac _ => cases b with | mk bc _ =>
+  cases a with
+  | mk ac _ =>
+    cases b with
+    | mk bc _ =>
     dsimp at h; subst h; cases bc <;> refine ⟨rfl, rfl, ?_⟩ <;> (intro hc; cases hc)
 
 theorem qual_untrusted_no_upgrade (a b : SecQual) (h : a.integ = .untrusted) :
     (qualJoin a b).integ = .untrusted ∧
     (qualJoin b a).integ = .untrusted ∧
     (qualJoin a b).integ ≠ .trusted := by
-  cases a with | mk _ ai => cases b with | mk _ bi =>
+  cases a with
+  | mk _ ai =>
+    cases b with
+    | mk _ bi =>
     dsimp at h; subst h; cases bi <;> refine ⟨rfl, rfl, ?_⟩ <;> (intro hi; cases hi)
 
 /-! ## 4. Nominal `Currency` & SI `UnitKind` Isolation -/
 
-inductive Currency where | USD | EUR | CNY | SGD
+inductive Currency where
+  | USD
+  | EUR
+  | CNY
+  | SGD
   deriving DecidableEq, Repr
 structure Money (c : Currency) (scale : Nat) where
   minorUnits : Int
   deriving DecidableEq, Repr
-def addMoney {c : Currency} {scale : Nat} (a b : Money c scale) : Money c scale := { minorUnits := a.minorUnits + b.minorUnits }
+def addMoney {c : Currency} {scale : Nat} (a b : Money c scale) : Money c scale :=
+  { minorUnits := a.minorUnits + b.minorUnits }
 
 theorem currency_usd_ne_eur : Currency.USD ≠ Currency.EUR := by intro h; cases h
 
-inductive UnitKind where | minute | meter | second | kilogram
+inductive UnitKind where
+  | minute
+  | meter
+  | second
+  | kilogram
   deriving DecidableEq, Repr
 structure Quantity (u : UnitKind) where
   value : Int

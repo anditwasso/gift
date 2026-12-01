@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
-/-! Gift36: Zero-Allocation `core_m0` Double-Buffered Step ABI & Pooled Bump Arena Epoch Soundness. -/
+/-! Gift36: Zero-Allocation `core_m0` Double-Buffered Step ABI &
+    Pooled Bump Arena Epoch Soundness. -/
 
 namespace Gift36
 
@@ -11,13 +12,17 @@ structure DoubleBuf (State : Type) where
   bank1 : State
   active : Bool
 
-def DoubleBuf.readActive {State : Type} (db : DoubleBuf State) : State := if db.active then db.bank1 else db.bank0
-def DoubleBuf.readScratch {State : Type} (db : DoubleBuf State) : State := if db.active then db.bank0 else db.bank1
+def DoubleBuf.readActive {State : Type} (db : DoubleBuf State) : State :=
+  if db.active then db.bank1 else db.bank0
+
+def DoubleBuf.readScratch {State : Type} (db : DoubleBuf State) : State :=
+  if db.active then db.bank0 else db.bank1
 
 def DoubleBuf.writeScratch {State : Type} (db : DoubleBuf State) (next : State) : DoubleBuf State :=
   if db.active then { db with bank0 := next } else { db with bank1 := next }
 
-def DoubleBuf.commitFlip {State : Type} (db : DoubleBuf State) : DoubleBuf State := { db with active := !db.active }
+def DoubleBuf.commitFlip {State : Type} (db : DoubleBuf State) : DoubleBuf State :=
+  { db with active := !db.active }
 
 def coreM0Step {State Cmd : Type} (stepFn : State → Cmd → Option State)
     (db : DoubleBuf State) (cmd : Cmd) : DoubleBuf State :=
@@ -26,7 +31,8 @@ def coreM0Step {State Cmd : Type} (stepFn : State → Cmd → Option State)
   | none      => db
 
 /-- Writing to scratch never mutates the active read-only state (`&State`). -/
-theorem doubleBuf_writeScratch_preserves_active {State : Type} (db : DoubleBuf State) (next : State) :
+theorem doubleBuf_writeScratch_preserves_active {State : Type}
+    (db : DoubleBuf State) (next : State) :
     (db.writeScratch next).readActive = db.readActive := by
   cases ha : db.active <;> simp [DoubleBuf.writeScratch, DoubleBuf.readActive, ha]
 
@@ -36,7 +42,8 @@ theorem coreM0Step_success_publishes_next {State Cmd : Type}
     (hok : stepFn db.readActive cmd = some next) :
     (coreM0Step stepFn db cmd).readActive = next := by
   unfold coreM0Step; rw [hok]
-  cases ha : db.active <;> simp [DoubleBuf.writeScratch, DoubleBuf.commitFlip, DoubleBuf.readActive, ha]
+  cases ha : db.active <;>
+    simp [DoubleBuf.writeScratch, DoubleBuf.commitFlip, DoubleBuf.readActive, ha]
 
 /-- On failed transition, the active state is preserved bit-for-bit. -/
 theorem coreM0Step_failure_preserves_active {State Cmd : Type}
@@ -58,11 +65,14 @@ structure BumpHandle where
   size : Nat
   deriving Repr, DecidableEq
 
-def BumpArena.init (cap : Nat) : BumpArena cap := { epoch := 0, used := 0, bounded := Nat.zero_le cap }
+def BumpArena.init (cap : Nat) : BumpArena cap :=
+  { epoch := 0, used := 0, bounded := Nat.zero_le cap }
 
-def BumpArena.alloc {cap : Nat} (a : BumpArena cap) (sz : Nat) : Option (BumpHandle × BumpArena cap) :=
+def BumpArena.alloc {cap : Nat} (a : BumpArena cap) (sz : Nat) :
+    Option (BumpHandle × BumpArena cap) :=
   if h : a.used + sz ≤ cap then
-    some ({ epoch := a.epoch, offset := a.used, size := sz }, { epoch := a.epoch, used := a.used + sz, bounded := h })
+    some ({ epoch := a.epoch, offset := a.used, size := sz },
+          { epoch := a.epoch, used := a.used + sz, bounded := h })
   else none
 
 def BumpArena.reset {cap : Nat} (a : BumpArena cap) : BumpArena cap :=

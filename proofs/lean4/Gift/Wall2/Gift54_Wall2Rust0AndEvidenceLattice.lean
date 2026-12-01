@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
--- @spec(SPEC-M4) @spec(SPEC-M5) @spec(SPEC-M7) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
+-- @spec(SPEC-M4) @spec(SPEC-M5) @spec(SPEC-M7)
+-- @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 
 import Gift.Semantics.Gift61_Hop2_StaticSemanticsParetoAndFullChain
 
@@ -10,16 +11,22 @@ namespace Gift54_Wall2Rust0AndEvidenceLattice
 abbrev Evidence := Gift.Hop2.Evidence
 
 def evRank : Evidence → Nat
-  | .draft => 0 | .guarded => 1 | .dst => 2 | .proven => 3
+  | .draft => 0
+  | .guarded => 1
+  | .dst => 2
+  | .proven => 3
 
 def evMeet (a b : Evidence) : Evidence := if evRank a ≤ evRank b then a else b
 def evJoin (a b : Evidence) : Evidence := if evRank a ≤ evRank b then b else a
 
 theorem evMeet_comm (a b : Evidence) : evMeet a b = evMeet b a := by cases a <;> cases b <;> rfl
-theorem evMeet_assoc (a b c : Evidence) : evMeet (evMeet a b) c = evMeet a (evMeet b c) := by cases a <;> cases b <;> cases c <;> rfl
+theorem evMeet_assoc (a b c : Evidence) : evMeet (evMeet a b) c = evMeet a (evMeet b c) := by
+  cases a <;> cases b <;> cases c <;> rfl
 theorem evMeet_idem (a : Evidence) : evMeet a a = a := by cases a <;> rfl
-theorem evMeet_absorb_join (a b : Evidence) : evMeet a (evJoin a b) = a := by cases a <;> cases b <;> rfl
-theorem evJoin_absorb_meet (a b : Evidence) : evJoin a (evMeet a b) = a := by cases a <;> cases b <;> rfl
+theorem evMeet_absorb_join (a b : Evidence) : evMeet a (evJoin a b) = a := by
+  cases a <;> cases b <;> rfl
+theorem evJoin_absorb_meet (a b : Evidence) : evJoin a (evMeet a b) = a := by
+  cases a <;> cases b <;> rfl
 theorem evMeet_anti_vacuity : evMeet .draft .proven = .draft := rfl
 theorem decide_hole_blocks_proven_laundering (caller : Evidence) :
     evMeet caller .draft = .draft := by cases caller <;> rfl

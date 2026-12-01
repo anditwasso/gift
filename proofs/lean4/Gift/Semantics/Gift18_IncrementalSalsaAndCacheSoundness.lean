@@ -33,17 +33,32 @@ theorem evalFreshAux_fuel_indep (G : QueryGraph) (inputs : Inputs) :
   intro n; induction n with
   | zero =>
     intro q f₁ f₂ hq hf₁ hf₂
-    cases f₁ with | zero => omega | succ _ => cases f₂ with | zero => omega | succ _ =>
-      simp only [evalFreshAux]; split
-      · rfl
-      · exact G.compute_ext _ _ _ fun d hd => by have := G.acyclic q d hd; omega
+    cases f₁ with
+    | zero => omega
+    | succ _ =>
+      cases f₂ with
+      | zero => omega
+      | succ _ =>
+        simp only [evalFreshAux]
+        split
+        · rfl
+        · exact G.compute_ext _ _ _ fun d hd => by
+            have := G.acyclic q d hd
+            omega
   | succ n ih =>
     intro q f₁ f₂ hq hf₁ hf₂
-    cases f₁ with | zero => omega | succ f₁' => cases f₂ with | zero => omega | succ f₂' =>
-      simp only [evalFreshAux]; split
-      · rfl
-      · exact G.compute_ext _ _ _ fun d hd => by
-          have := G.acyclic q d hd; exact ih d f₁' f₂' (by omega) (by omega) (by omega)
+    cases f₁ with
+    | zero => omega
+    | succ f₁' =>
+      cases f₂ with
+      | zero => omega
+      | succ f₂' =>
+        simp only [evalFreshAux]
+        split
+        · rfl
+        · exact G.compute_ext _ _ _ fun d hd => by
+            have := G.acyclic q d hd
+            exact ih d f₁' f₂' (by omega) (by omega) (by omega)
 
 theorem evalFresh_input (G : QueryGraph) (inputs : Inputs) (q : QueryId)
     (h : G.isInput q = true) : evalFresh G inputs q = inputs q := by
@@ -99,7 +114,9 @@ def setInput {G : QueryGraph} (db : MemoDb G) (q : QueryId) (newVal : Int) : Mem
     memo := db.memo }
 
 def readMemoVal {G : QueryGraph} (db : MemoDb G) (q : QueryId) : Int :=
-  match db.memo q with | some e => e.val | none => 0
+  match db.memo q with
+  | some e => e.val
+  | none => 0
 
 def allDepsUnchanged {G : QueryGraph} (db : MemoDb G) : List QueryId → Nat → Bool
   | [], _ => true
@@ -246,13 +263,18 @@ theorem setInput_valid (G : QueryGraph) (hist : RevHistory) (db : MemoDb G)
 theorem setMemo_input_valid (G : QueryGraph) (hist : RevHistory) (db : MemoDb G)
     (q : QueryId) (hValid : DbValid G hist db) (hIn : G.isInput q = true) :
     DbValid G hist
-      (db.setMemo q { val := db.inputs q, verifiedAt := db.rev, changedAt := db.inputChangedAt q }) := by
-  let eNew : MemoEntry := { val := db.inputs q, verifiedAt := db.rev, changedAt := db.inputChangedAt q }
+      (db.setMemo q
+        { val := db.inputs q, verifiedAt := db.rev, changedAt := db.inputChangedAt q }) := by
+  let eNew : MemoEntry :=
+    { val := db.inputs q, verifiedAt := db.rev, changedAt := db.inputChangedAt q }
   obtain ⟨hInLe, hInStab⟩ := hValid.input_stable q hIn
   refine ⟨hValid.hist_curr, hValid.input_stable, ?_, ?_, ?_, ?_⟩
   · intro x e hm; simp only [setMemo] at hm
     by_cases hxq : x = q
-    · subst hxq; simp only [↓reduceIte, Option.some.injEq] at hm; subst hm; exact ⟨hInLe, Nat.le_refl _⟩
+    · subst hxq
+      simp only [↓reduceIte, Option.some.injEq] at hm
+      subst hm
+      exact ⟨hInLe, Nat.le_refl _⟩
     · simp only [hxq, ↓reduceIte] at hm; exact hValid.memo_bounds x e hm
   · intro x e hm; simp only [setMemo] at hm
     by_cases hxq : x = q
@@ -275,7 +297,8 @@ theorem setMemo_input_valid (G : QueryGraph) (hist : RevHistory) (db : MemoDb G)
       · subst hdq; simp only [↓reduceIte, Option.some.injEq] at hmd; subst hmd
         rw [evalFresh_input G (hist e_p.verifiedAt) d hIn]
         exact hInStab e_p.verifiedAt hle (hValid.memo_bounds p e_p hmp).2
-      · simp only [hdq, ↓reduceIte] at hmd; exact hValid.memo_backdate_stable p e_p d e_d hmp hd hmd hle
+      · simp only [hdq, ↓reduceIte] at hmd
+        exact hValid.memo_backdate_stable p e_p d e_d hmp hd hmd hle
 
 private theorem setMemo_derived_valid (G : QueryGraph) (hist : RevHistory) (db₁ : MemoDb G)
     (q : QueryId) (eNew : MemoEntry) (hValid1 : DbValid G hist db₁)
@@ -288,7 +311,11 @@ private theorem setMemo_derived_valid (G : QueryGraph) (hist : RevHistory) (db�
   refine ⟨hValid1.hist_curr, hValid1.input_stable, ?_, ?_, ?_, ?_⟩
   · intro x e' hm; simp only [setMemo] at hm
     by_cases hxq : x = q
-    · subst hxq; simp only [↓reduceIte, Option.some.injEq] at hm; subst hm; rw [hVer]; exact ⟨hChg, Nat.le_refl _⟩
+    · subst hxq
+      simp only [↓reduceIte, Option.some.injEq] at hm
+      subst hm
+      rw [hVer]
+      exact ⟨hChg, Nat.le_refl _⟩
     · simp only [hxq, ↓reduceIte] at hm; exact hValid1.memo_bounds x e' hm
   · intro x e' hm; simp only [setMemo] at hm
     by_cases hxq : x = q
@@ -303,7 +330,8 @@ private theorem setMemo_derived_valid (G : QueryGraph) (hist : RevHistory) (db�
     · simp only [hxq, ↓reduceIte] at hm
       obtain ⟨e_d, hmd, hle⟩ := hValid1.memo_dep_verified x e' d hm hd
       by_cases hdq : d = q
-      · subst hdq; exact ⟨eNew, by simp [setMemo], by rw [hVer]; exact (hValid1.memo_bounds x e' hm).2⟩
+      · subst hdq
+        exact ⟨eNew, by simp [setMemo], by rw [hVer]; exact (hValid1.memo_bounds x e' hm).2⟩
       · exact ⟨e_d, by simp [setMemo, hdq, hmd], hle⟩
   · intro p e_p d e_d hmp hd hmd hle; simp only [setMemo] at hmp hmd
     by_cases hpq : p = q
@@ -316,10 +344,12 @@ private theorem setMemo_derived_valid (G : QueryGraph) (hist : RevHistory) (db�
       by_cases hdq : d = q
       · subst hdq; simp only [↓reduceIte, Option.some.injEq] at hmd; subst hmd
         exact hBack p e_p hpq hmp hd hle
-      · simp only [hdq, ↓reduceIte] at hmd; exact hValid1.memo_backdate_stable p e_p d e_d hmp hd hmd hle
+      · simp only [hdq, ↓reduceIte] at hmd
+        exact hValid1.memo_backdate_stable p e_p d e_d hmp hd hmd hle
 
 private theorem setMemo_frame {G : QueryGraph} (db db₁ : MemoDb G) (q : QueryId) (eNew : MemoEntry)
-    (hr : db₁.rev = db.rev) (hi : db₁.inputs = db.inputs) (hc : db₁.inputChangedAt = db.inputChangedAt)
+    (hr : db₁.rev = db.rev) (hi : db₁.inputs = db.inputs)
+    (hc : db₁.inputChangedAt = db.inputChangedAt)
     (hrank : ∀ x, G.rank q < G.rank x → db₁.memo x = db.memo x)
     (hver : ∀ x e', db.memo x = some e' → e'.verifiedAt = db.rev → db₁.memo x = some e')
     (hneVer : ∀ e', db.memo q = some e' → e'.verifiedAt ≠ db.rev) :
@@ -358,7 +388,8 @@ theorem validateAux_frame (G : QueryGraph) :
         obtain ⟨hr2, hi2, hc2, hrank2, hver2⟩ :=
           ihds (validateAux G fuel db d) (fun d' hd' => hbound d' (List.mem_cons_of_mem d hd'))
         exact ⟨by rw [hr2, hr1], by rw [hi2, hi1], by rw [hc2, hc1],
-          fun x hx => by rw [hrank2 x hx, hrank1 x (Nat.lt_of_lt_of_le (hbound d List.mem_cons_self) hx)],
+          fun x hx => by
+            rw [hrank2 x hx, hrank1 x (Nat.lt_of_lt_of_le (hbound d List.mem_cons_self) hx)],
           fun x e hmx hve => hver2 x e (hver1 x e hmx hve) (by rw [hr1]; exact hve)⟩
     intro db q; simp only [validateAux]
     cases hmq : db.memo q with
@@ -366,7 +397,10 @@ theorem validateAux_frame (G : QueryGraph) :
       by_cases hveq : e.verifiedAt = db.rev
       · simp [hveq]; exact fun _ _ h _ => h
       · have hbeq : (e.verifiedAt == db.rev) = false := beq_false_of_ne hveq
-        have hneVer : ∀ e', db.memo q = some e' → e'.verifiedAt ≠ db.rev := fun _ h => by rw [hmq] at h; cases h; exact hveq
+        have hneVer : ∀ e', db.memo q = some e' → e'.verifiedAt ≠ db.rev := fun _ h => by
+          rw [hmq] at h
+          cases h
+          exact hveq
         simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
         cases G.isInput q with
         | true =>
@@ -376,9 +410,13 @@ theorem validateAux_frame (G : QueryGraph) :
           simp only [Bool.false_eq_true, ↓reduceIte]
           obtain ⟨hr1, hi1, hc1, hrank1, hver1⟩ :=
             ihDeps db (G.deps q) (G.rank q) (fun d hd => G.acyclic q d hd)
-          split <;> exact setMemo_frame db _ q _ hr1 hi1 hc1 (fun x hx => hrank1 x (Nat.le_of_lt hx)) hver1 hneVer
+          split <;>
+            exact setMemo_frame db _ q _ hr1 hi1 hc1
+              (fun x hx => hrank1 x (Nat.le_of_lt hx)) hver1 hneVer
     | none =>
-      have hneVer : ∀ e', db.memo q = some e' → e'.verifiedAt ≠ db.rev := fun _ h => by rw [hmq] at h; cases h
+      have hneVer : ∀ e', db.memo q = some e' → e'.verifiedAt ≠ db.rev := fun _ h => by
+        rw [hmq] at h
+        cases h
       cases G.isInput q with
       | true =>
         simp only [↓reduceIte]
@@ -387,7 +425,8 @@ theorem validateAux_frame (G : QueryGraph) :
         simp only [Bool.false_eq_true, ↓reduceIte]
         obtain ⟨hr1, hi1, hc1, hrank1, hver1⟩ :=
           ihDeps db (G.deps q) (G.rank q) (fun d hd => G.acyclic q d hd)
-        exact setMemo_frame db _ q _ hr1 hi1 hc1 (fun x hx => hrank1 x (Nat.le_of_lt hx)) hver1 hneVer
+        exact setMemo_frame db _ q _ hr1 hi1 hc1
+          (fun x hx => hrank1 x (Nat.le_of_lt hx)) hver1 hneVer
 
 theorem validateDeps_frame (G : QueryGraph) (fuel : Nat) (db : MemoDb G) (ds : List QueryId)
     (bound : Nat) (hbound : ∀ d, d ∈ ds → G.rank d < bound) :
@@ -403,12 +442,14 @@ theorem validateDeps_frame (G : QueryGraph) (fuel : Nat) (db : MemoDb G) (ds : L
     obtain ⟨hr2, hi2, hc2, hrank2, hver2⟩ :=
       ihds (validateAux G fuel db d) (fun d' hd' => hbound d' (List.mem_cons_of_mem d hd'))
     exact ⟨by rw [hr2, hr1], by rw [hi2, hi1], by rw [hc2, hc1],
-      fun x hx => by rw [hrank2 x hx, hrank1 x (Nat.lt_of_lt_of_le (hbound d List.mem_cons_self) hx)],
+      fun x hx => by
+        rw [hrank2 x hx, hrank1 x (Nat.lt_of_lt_of_le (hbound d List.mem_cons_self) hx)],
       fun x e hmx hve => hver2 x e (hver1 x e hmx hve) (by rw [hr1]; exact hve)⟩
 
 private theorem setMemo_input_post (G : QueryGraph) (hist : RevHistory) (db : MemoDb G)
     (q : QueryId) (hValid : DbValid G hist db) (hIn : G.isInput q = true) :
-    let db' := db.setMemo q { val := db.inputs q, verifiedAt := db.rev, changedAt := db.inputChangedAt q }
+    let db' := db.setMemo q
+      { val := db.inputs q, verifiedAt := db.rev, changedAt := db.inputChangedAt q }
     DbValid G hist db' ∧
     (∃ e', db'.memo q = some e' ∧ e'.verifiedAt = db'.rev ∧ e'.val = evalFresh G db'.inputs q) :=
   ⟨setMemo_input_valid G hist db q hValid hIn,
@@ -430,7 +471,8 @@ theorem validateAux_sound (G : QueryGraph) (hist : RevHistory) :
       DbValid G hist db → G.rank q + 1 ≤ fuel →
       let db' := validateAux G fuel db q
       DbValid G hist db' ∧
-      (∃ e', db'.memo q = some e' ∧ e'.verifiedAt = db'.rev ∧ e'.val = evalFresh G db'.inputs q) := by
+      (∃ e', db'.memo q = some e' ∧ e'.verifiedAt = db'.rev ∧
+        e'.val = evalFresh G db'.inputs q) := by
   intro fuel; induction fuel with
   | zero => intro _ _ _ hfuel; omega
   | succ fuel ih =>
@@ -444,10 +486,12 @@ theorem validateAux_sound (G : QueryGraph) (hist : RevHistory) :
       | cons d ds ihds =>
         simp only [validateAux.validateDeps]
         obtain ⟨hValid1, ⟨e_d, hmd1, hvd1, _⟩⟩ := ih db d hValid (hds d List.mem_cons_self)
-        have hdsFuel : ∀ d', d' ∈ ds → G.rank d' + 1 ≤ fuel := fun d' hd' => hds d' (List.mem_cons_of_mem d hd')
+        have hdsFuel : ∀ d', d' ∈ ds → G.rank d' + 1 ≤ fuel :=
+          fun d' hd' => hds d' (List.mem_cons_of_mem d hd')
         obtain ⟨hValid2, hAll2⟩ := ihds (validateAux G fuel db d) hValid1 hdsFuel
         obtain ⟨hr2, _, _, _, hver2⟩ :=
-          validateDeps_frame G fuel (validateAux G fuel db d) ds fuel (fun d' hd' => by have := hdsFuel d' hd'; omega)
+          validateDeps_frame G fuel (validateAux G fuel db d) ds fuel
+            (fun d' hd' => by have := hdsFuel d' hd'; omega)
         refine ⟨hValid2, fun x hx => ?_⟩
         cases List.mem_cons.mp hx with
         | inl hxd => subst hxd; exact ⟨e_d, hver2 x e_d hmd1 hvd1, by rw [hr2]; exact hvd1⟩
@@ -465,7 +509,9 @@ theorem validateAux_sound (G : QueryGraph) (hist : RevHistory) :
         | true => simp only [↓reduceIte]; exact setMemo_input_post G hist db q hValid hIn
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
-          have hdepsFuel : ∀ d, d ∈ G.deps q → G.rank d + 1 ≤ fuel := fun d hd => by have := G.acyclic q d hd; omega
+          have hdepsFuel : ∀ d, d ∈ G.deps q → G.rank d + 1 ≤ fuel := fun d hd => by
+            have := G.acyclic q d hd
+            omega
           obtain ⟨hValid1, hDepsVer⟩ := ihDeps db (G.deps q) hValid hdepsFuel
           obtain ⟨hr1, _, _, hrank1, _⟩ :=
             validateDeps_frame G fuel db (G.deps q) (G.rank q) (fun d hd => G.acyclic q d hd)
@@ -480,7 +526,8 @@ theorem validateAux_sound (G : QueryGraph) (hist : RevHistory) :
             simp only [↓reduceIte]
             have hUnch := (allDepsUnchanged_true_iff db₁ (G.deps q) e.verifiedAt).mp hCutoff
             have hValCurr : e.val = evalFresh G (hist db₁.rev) q := by
-              apply early_cutoff_sound G (hist e.verifiedAt) (hist db₁.rev) q e.val hIn (hValid1.memo_sound q e hmq1)
+              apply early_cutoff_sound G (hist e.verifiedAt) (hist db₁.rev) q e.val hIn
+                (hValid1.memo_sound q e hmq1)
               intro d hd
               obtain ⟨e_d, hmd, hvd⟩ := hDepsVer d hd
               obtain ⟨_, hmd', hcd'⟩ := hUnch d hd; rw [hmd] at hmd'; cases hmd'
@@ -491,7 +538,8 @@ theorem validateAux_sound (G : QueryGraph) (hist : RevHistory) :
               hValid1 hDepsVer rfl (Nat.le_trans heBounds.1 heBounds.2) hValCurr
               (fun p e_p _ hmp hd hle => hValid1.memo_backdate_stable p e_p q e hmp hd hmq1 hle)
             exact ⟨hV2, ⟨{ val := e.val, verifiedAt := db₁.rev, changedAt := e.changedAt },
-              by simp [setMemo], rfl, by simp only [setMemo_inputs]; rw [← hValid1.hist_curr]; exact hValCurr⟩⟩
+              by simp [setMemo], rfl,
+              by simp only [setMemo_inputs]; rw [← hValid1.hist_curr]; exact hValCurr⟩⟩
           | false =>
             simp only [Bool.false_eq_true, ↓reduceIte]
             generalize hnv : G.compute q (readMemoVal db₁) = newVal at *
@@ -516,13 +564,16 @@ theorem validateAux_sound (G : QueryGraph) (hist : RevHistory) :
                   obtain ⟨_, hmq', hleP⟩ := hValid1.memo_dep_verified p e_p q hmp hd
                   rw [hmq1] at hmq'; cases hmq'; dsimp at hle; omega)
             exact ⟨hV2, ⟨{ val := newVal, verifiedAt := db₁.rev, changedAt := newChangedAt },
-              by simp [setMemo], rfl, by simp only [setMemo_inputs]; rw [← hValid1.hist_curr]; exact hNewValEq⟩⟩
+              by simp [setMemo], rfl,
+              by simp only [setMemo_inputs]; rw [← hValid1.hist_curr]; exact hNewValEq⟩⟩
     | none =>
       cases hIn : G.isInput q with
       | true => simp only [↓reduceIte]; exact setMemo_input_post G hist db q hValid hIn
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
-        have hdepsFuel : ∀ d, d ∈ G.deps q → G.rank d + 1 ≤ fuel := fun d hd => by have := G.acyclic q d hd; omega
+        have hdepsFuel : ∀ d, d ∈ G.deps q → G.rank d + 1 ≤ fuel := fun d hd => by
+          have := G.acyclic q d hd
+          omega
         obtain ⟨hValid1, hDepsVer⟩ := ihDeps db (G.deps q) hValid hdepsFuel
         obtain ⟨_, _, _, hrank1, _⟩ :=
           validateDeps_frame G fuel db (G.deps q) (G.rank q) (fun d hd => G.acyclic q d hd)
@@ -537,7 +588,8 @@ theorem validateAux_sound (G : QueryGraph) (hist : RevHistory) :
             obtain ⟨_, hmq', _⟩ := hValid1.memo_dep_verified p e_p q hmp hd
             rw [hmq1] at hmq'; cases hmq')
         exact ⟨hV2, ⟨{ val := newVal, verifiedAt := db₁.rev, changedAt := db₁.rev },
-          by simp [setMemo], rfl, by simp only [setMemo_inputs]; rw [← hValid1.hist_curr]; exact hNewValEq⟩⟩
+          by simp [setMemo], rfl,
+          by simp only [setMemo_inputs]; rw [← hValid1.hist_curr]; exact hNewValEq⟩⟩
 
 theorem salsa_validate_sound (G : QueryGraph) (hist : RevHistory) (db : MemoDb G) (q : QueryId)
     (hValid : DbValid G hist db) :
@@ -570,14 +622,16 @@ theorem salsa_from_scratch_equiv (G : QueryGraph) (initInputs : Inputs) (ops : L
     (hMemo : ((MemoDb.init G initInputs).runOps ops).memo q = some e)
     (hCurr : e.verifiedAt = ((MemoDb.init G initInputs).runOps ops).rev) :
     e.val = evalFresh G ((MemoDb.init G initInputs).runOps ops).inputs q := by
-  obtain ⟨_, hValid⟩ := runOps_valid G (fun _ => initInputs) (MemoDb.init G initInputs) ops (init_valid G initInputs)
+  obtain ⟨_, hValid⟩ :=
+    runOps_valid G (fun _ => initInputs) (MemoDb.init G initInputs) ops (init_valid G initInputs)
   have hs := hValid.memo_sound q e hMemo; rw [hCurr, hValid.hist_curr] at hs; exact hs
 
 theorem salsa_query_after_ops_equiv (G : QueryGraph) (initInputs : Inputs) (ops : List DbOp)
     (q : QueryId) :
     let db := ((MemoDb.init G initInputs).runOps ops).validate q
     ∃ e, db.memo q = some e ∧ e.verifiedAt = db.rev ∧ e.val = evalFresh G db.inputs q := by
-  obtain ⟨hist, hValid⟩ := runOps_valid G (fun _ => initInputs) (MemoDb.init G initInputs) ops (init_valid G initInputs)
+  obtain ⟨hist, hValid⟩ :=
+    runOps_valid G (fun _ => initInputs) (MemoDb.init G initInputs) ops (init_valid G initInputs)
   exact (salsa_validate_sound G hist ((MemoDb.init G initInputs).runOps ops) q hValid).2
 
 end MemoDb
@@ -629,7 +683,10 @@ def lookupProof (cache : ProofCache) (key : CacheKey) : Option CacheEntry :=
 def insertProof (cache : ProofCache) (hSrc : SourceArtifact → Hash) (hSpec : SpecArtifact → Hash)
     (ver : SolverVersion) (src : SourceArtifact) (spec : SpecArtifact) (cert : ProofCert) :
     ProofCache :=
-  { key := mkCacheKey hSrc hSpec ver src spec, origSrc := src, origSpec := spec, cert := cert } :: cache
+  { key := mkCacheKey hSrc hSpec ver src spec
+    origSrc := src
+    origSpec := spec
+    cert := cert } :: cache
 
 theorem list_find?_eq_some {α : Type} (p : α → Bool) :
     ∀ (xs : List α) (x : α), xs.find? p = some x → x ∈ xs ∧ p x = true := by
@@ -658,7 +715,8 @@ theorem insertProof_sound (hSrc : SourceArtifact → Hash) (hSpec : SpecArtifact
   | inl heq => subst heq; exact ⟨rfl, hVer⟩
   | inr htail => exact hSound e htail
 
-/-- Under collision-resistant hashing, any proof cache hit matches the exact verified `(src, spec, ver)`. -/
+/-- Under collision-resistant hashing, any proof cache hit matches the exact verified
+    `(src, spec, ver)`. -/
 theorem proof_cache_no_stale_hit
     (hSrc : SourceArtifact → Hash) (hSpec : SpecArtifact → Hash)
     (wall2Verified : SolverVersion → SourceArtifact → SpecArtifact → ProofCert → Prop)
@@ -674,9 +732,11 @@ theorem proof_cache_no_stale_hit
   obtain ⟨hEntryKey, hEntryVer⟩ := hSound entry hMem
   have hVerEq : entry.key.solverVersion = ver := congrArg CacheKey.solverVersion hKeyEq
   have hSrcEq : entry.origSrc = src :=
-    hInjSrc _ _ ((congrArg CacheKey.sourceHash hEntryKey).symm.trans (congrArg CacheKey.sourceHash hKeyEq))
+    hInjSrc _ _
+      ((congrArg CacheKey.sourceHash hEntryKey).symm.trans (congrArg CacheKey.sourceHash hKeyEq))
   have hSpecEq : entry.origSpec = spec :=
-    hInjSpec _ _ ((congrArg CacheKey.specHash hEntryKey).symm.trans (congrArg CacheKey.specHash hKeyEq))
+    hInjSpec _ _
+      ((congrArg CacheKey.specHash hEntryKey).symm.trans (congrArg CacheKey.specHash hKeyEq))
   exact ⟨hSrcEq, hSpecEq, hVerEq, by rw [← hVerEq, ← hSrcEq, ← hSpecEq]; exact hEntryVer⟩
 
 theorem proof_cache_edit_invalidates_source
@@ -716,7 +776,8 @@ theorem incremental_verified_build_sound
     e.val = evalFresh G ((MemoDb.init G initInputs).runOps ops).inputs q ∧
     entry.origSrc = src ∧ entry.origSpec = spec ∧ wall2Verified ver src spec entry.cert := by
   obtain ⟨hS, hSp, _, hW2⟩ :=
-    proof_cache_no_stale_hit hSrc hSpec wall2Verified cache ver src spec entry hInjSrc hInjSpec hSound hHit
+    proof_cache_no_stale_hit hSrc hSpec wall2Verified cache ver src spec entry
+      hInjSrc hInjSpec hSound hHit
   exact ⟨MemoDb.salsa_from_scratch_equiv G initInputs ops q e hMemo hCurr, hS, hSp, hW2⟩
 
 end Gift18

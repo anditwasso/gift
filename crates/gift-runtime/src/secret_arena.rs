@@ -55,11 +55,16 @@ pub struct CtReadGuard<'a> {
 }
 
 impl CtReadGuard<'_> {
-    pub fn slot(&self) -> SecretSlotId { self.slot }
+    pub fn slot(&self) -> SecretSlotId {
+        self.slot
+    }
 
     pub fn read_copy(&self, out: &mut [u8]) -> Result<usize, SecretArenaError> {
         let guard = self.arena.lock();
-        let buf = guard.slots.get(self.slot.0).ok_or(SecretArenaError::InvalidSlot(self.slot))?;
+        let buf = guard
+            .slots
+            .get(self.slot.0)
+            .ok_or(SecretArenaError::InvalidSlot(self.slot))?;
         let n = out.len().min(buf.len());
         out[..n].copy_from_slice(&buf[..n]);
         Ok(n)
@@ -67,7 +72,9 @@ impl CtReadGuard<'_> {
 }
 
 impl Drop for CtReadGuard<'_> {
-    fn drop(&mut self) { self.arena.active_ct_readers.fetch_sub(1, Ordering::AcqRel); }
+    fn drop(&mut self) {
+        self.arena.active_ct_readers.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl SecretArena {
@@ -89,11 +96,19 @@ impl SecretArena {
 
     fn ensure_quiesced(&self) -> Result<(), SecretArenaError> {
         let readers = self.active_readers();
-        if readers > 0 { Err(SecretArenaError::ActiveCtReaders(readers)) } else { Ok(()) }
+        if readers > 0 {
+            Err(SecretArenaError::ActiveCtReaders(readers))
+        } else {
+            Ok(())
+        }
     }
 
-    pub fn active_readers(&self) -> usize { self.active_ct_readers.load(Ordering::Acquire) }
-    pub fn is_shutting_down(&self) -> bool { self.shutting_down.load(Ordering::Acquire) }
+    pub fn active_readers(&self) -> usize {
+        self.active_ct_readers.load(Ordering::Acquire)
+    }
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::Acquire)
+    }
 
     /// Allocate a pooled slot and copy secret bytes into it; rejects secrets larger than `slot_size`.
     pub fn alloc_secret(&self, secret: &[u8]) -> Result<SecretSlotId, SecretArenaError> {
@@ -103,9 +118,16 @@ impl SecretArena {
         let mut guard = self.lock();
         let slot_size = guard.slot_size;
         if secret.len() > slot_size {
-            return Err(SecretArenaError::SecretTooLarge { len: secret.len(), max: slot_size });
+            return Err(SecretArenaError::SecretTooLarge {
+                len: secret.len(),
+                max: slot_size,
+            });
         }
-        let idx = guard.in_use.iter().position(|used| !*used).ok_or(SecretArenaError::PoolExhausted)?;
+        let idx = guard
+            .in_use
+            .iter()
+            .position(|used| !*used)
+            .ok_or(SecretArenaError::PoolExhausted)?;
         guard.in_use[idx] = true;
         zeroize_slice(&mut guard.slots[idx]);
         guard.slots[idx][..secret.len()].copy_from_slice(secret);
@@ -130,7 +152,10 @@ impl SecretArena {
     pub fn zeroize_slot(&self, slot: SecretSlotId) -> Result<(), SecretArenaError> {
         let mut guard = self.lock();
         self.ensure_quiesced()?;
-        let buf = guard.slots.get_mut(slot.0).ok_or(SecretArenaError::InvalidSlot(slot))?;
+        let buf = guard
+            .slots
+            .get_mut(slot.0)
+            .ok_or(SecretArenaError::InvalidSlot(slot))?;
         zeroize_slice(buf);
         guard.in_use[slot.0] = false;
         Ok(())
@@ -152,7 +177,10 @@ impl SecretArena {
 
     /// Audit helper verifying every byte in every slot is `0x00`.
     pub fn all_bytes_zero(&self) -> bool {
-        self.lock().slots.iter().all(|slot| slot.iter().all(|&b| b == 0))
+        self.lock()
+            .slots
+            .iter()
+            .all(|slot| slot.iter().all(|&b| b == 0))
     }
 }
 
@@ -174,7 +202,10 @@ mod tests {
         let slot = arena.alloc_secret(b"top-secret-key-material").unwrap();
         assert!(!arena.all_bytes_zero());
         let reader = arena.enter_ct_read(slot).unwrap();
-        assert_eq!(arena.quiesce_and_zeroize_all(), Err(SecretArenaError::ActiveCtReaders(1)));
+        assert_eq!(
+            arena.quiesce_and_zeroize_all(),
+            Err(SecretArenaError::ActiveCtReaders(1))
+        );
         let mut buf = [0u8; 32];
         reader.read_copy(&mut buf).unwrap();
         assert_eq!(&buf[..23], b"top-secret-key-material");
@@ -199,7 +230,10 @@ mod tests {
         let arena = SecretArena::new(2, 16);
         let slot = arena.alloc_secret(b"session-key").unwrap();
         let reader = arena.enter_ct_read(slot).unwrap();
-        assert_eq!(arena.zeroize_slot(slot), Err(SecretArenaError::ActiveCtReaders(1)));
+        assert_eq!(
+            arena.zeroize_slot(slot),
+            Err(SecretArenaError::ActiveCtReaders(1))
+        );
         drop(reader);
         arena.zeroize_slot(slot).unwrap();
         assert!(arena.all_bytes_zero());

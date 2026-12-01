@@ -1,4 +1,5 @@
--- Gift Core v1.0 L1: Wall 2 TCB, VerdictMux/Evidence, CT Closure, G-CT-3 Epilogue, SIGTERM Quiesce, Fatal DFA, A09 Split.
+-- Gift Core v1.0 L1: Wall 2 TCB, VerdictMux/Evidence, CT Closure, G-CT-3 Epilogue,
+-- SIGTERM Quiesce, Fatal DFA, A09 Split.
 set_option autoImplicit false
 
 namespace Gift.V1.Wall2AndCT
@@ -46,13 +47,16 @@ theorem verdictMuxAccept_monotone_mkMask (v : VerdictState) (extra : UInt16)
     (apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i _)
   · have h1' := congrArg (fun x => x.toBitVec.getLsbD i) h1
     have hE' := congrArg (fun x => x.toBitVec.getLsbD i) hValidExtra
-    simp only [UInt16.toBitVec_and, UInt16.toBitVec_or, BitVec.getLsbD_and, BitVec.getLsbD_or] at h1' hE' ⊢
+    simp only [UInt16.toBitVec_and, UInt16.toBitVec_or,
+      BitVec.getLsbD_and, BitVec.getLsbD_or] at h1' hE' ⊢
     cases hm : mkResvMask.toBitVec.getLsbD i <;> simp_all
   · have h3' := congrArg (fun x => x.toBitVec.getLsbD i) h3
-    simp only [UInt16.toBitVec_and, UInt16.toBitVec_or, BitVec.getLsbD_and, BitVec.getLsbD_or] at h3' ⊢
+    simp only [UInt16.toBitVec_and, UInt16.toBitVec_or,
+      BitVec.getLsbD_and, BitVec.getLsbD_or] at h3' ⊢
     cases h : (0x0001 : UInt16).toBitVec.getLsbD i <;> simp_all
   · have h4' := congrArg (fun x => x.toBitVec.getLsbD i) h4
-    simp only [UInt16.toBitVec_and, UInt16.toBitVec_or, BitVec.getLsbD_and, BitVec.getLsbD_or] at h4' ⊢
+    simp only [UInt16.toBitVec_and, UInt16.toBitVec_or,
+      BitVec.getLsbD_and, BitVec.getLsbD_or] at h4' ⊢
     cases h : v.requiredMkMask.toBitVec.getLsbD i <;> simp_all
 
 inductive EvidenceLevel where
@@ -60,7 +64,9 @@ inductive EvidenceLevel where
   deriving DecidableEq, Repr
 
 def EvidenceLevel.rank : EvidenceLevel → Nat
-  | .trust => 0 | .dst => 1 | .proven => 2
+  | .trust => 0
+  | .dst => 1
+  | .proven => 2
 
 def EvidenceLevel.min (a b : EvidenceLevel) : EvidenceLevel :=
   if a.rank ≤ b.rank then a else b
@@ -83,7 +89,8 @@ theorem aggregateVerdict_le_all (xs : List EvidenceLevel) :
       intro e h
       rcases List.mem_cons.mp h with rfl | hTail
       · unfold aggregateVerdict EvidenceLevel.min; split <;> omega
-      · have hR : (EvidenceLevel.min x (aggregateVerdict (y :: ys))).rank ≤ (aggregateVerdict (y :: ys)).rank := by
+      · have hR : (EvidenceLevel.min x (aggregateVerdict (y :: ys))).rank ≤
+            (aggregateVerdict (y :: ys)).rank := by
           unfold EvidenceLevel.min; split <;> omega
         exact Nat.le_trans hR (ih e hTail)
 
@@ -101,7 +108,10 @@ inductive TcbTier where
   deriving DecidableEq, Repr
 
 def TcbTier.rank : TcbTier → Nat
-  | .tier0Core => 0 | .tier1Microkernel => 1 | .tier2VerdictMux => 2 | .tier3Untrusted => 3
+  | .tier0Core => 0
+  | .tier1Microkernel => 1
+  | .tier2VerdictMux => 2
+  | .tier3Untrusted => 3
 
 def validTcbTrustEdge : TcbTier → TcbTier → Bool
   | .tier2VerdictMux, .tier1Microkernel => true
@@ -151,11 +161,17 @@ def canonicalizeNaN : FloatVal → FloatVal
   | .qnan _ _   => .qnan false 0
 
 def rawCopySign (x y : FloatVal) : FloatVal :=
-  let ySign := match y with | .finite s _ => s | .qnan s _ => s
-  match x with | .finite _ m => .finite ySign m | .qnan _ p => .qnan ySign p
+  let ySign :=
+    match y with
+    | .finite s _ => s
+    | .qnan s _ => s
+  match x with
+  | .finite _ m => .finite ySign m
+  | .qnan _ p => .qnan ySign p
 
 theorem raw_copysign_diverges_without_canon :
-    rawCopySign (.finite false 1) (.qnan true 0) ≠ rawCopySign (.finite false 1) (.qnan false 0) := by
+    rawCopySign (.finite false 1) (.qnan true 0) ≠
+      rawCopySign (.finite false 1) (.qnan false 0) := by
   decide
 
 theorem boundary_copysign_arch_invariant (x : FloatVal) (s1 s2 : Bool) (p1 p2 : UInt64) :
@@ -180,12 +196,15 @@ structure EpilogueState where
   deriving DecidableEq, Repr
 
 def stepEpilogue (st : EpilogueState) : EpilogueOp → Option EpilogueState
-  | .zeroSimdAndFlags   => if !st.stackPopped then some { st with simdFlagsZeroed := true } else none
+  | .zeroSimdAndFlags =>
+      if !st.stackPopped then some { st with simdFlagsZeroed := true } else none
   | .zeroCallerSaved    => if !st.stackPopped then some { st with callerZeroed := true } else none
   | .zeroLocalSlots     => if !st.stackPopped then some { st with localsZeroed := true } else none
   | .restoreCalleeSaved => if !st.stackPopped then some { st with calleeRestored := true } else none
   | .zeroCalleeSaveSlots =>
-      if st.calleeRestored && !st.stackPopped then some { st with calleeSlotsZeroed := true } else none
+      if st.calleeRestored && !st.stackPopped then
+        some { st with calleeSlotsZeroed := true }
+      else none
   | .popStackFrame =>
       if st.simdFlagsZeroed && st.callerZeroed && st.localsZeroed &&
          st.calleeRestored && st.calleeSlotsZeroed && !st.stackPopped then
@@ -214,7 +233,10 @@ inductive ShutdownPhase where
   deriving DecidableEq, Repr
 
 def ShutdownPhase.rank : ShutdownPhase → Nat
-  | .running => 0 | .draining => 1 | .quiescing => 2 | .zeroizedAndExit => 3
+  | .running => 0
+  | .draining => 1
+  | .quiescing => 2
+  | .zeroizedAndExit => 3
 
 structure SignalRuntimeState where
   sigBlockedPreSpawn  : Bool
@@ -250,7 +272,10 @@ theorem sigStep_phase_monotone {s s' : SignalRuntimeState} {e : SignalEvent}
 
 theorem no_ct_lease_after_quiescing {s s' : SignalRuntimeState}
     (hQ : 2 ≤ s.phase.rank) : ¬ SigStep s .acquireCtLease s' := by
-  intro h; cases h with | acquireCtLease hP => rcases hP with hp | hp <;> simp [hp, ShutdownPhase.rank] at hQ
+  intro h
+  cases h with
+  | acquireCtLease hP =>
+      rcases hP with hp | hp <;> simp [hp, ShutdownPhase.rank] at hQ
 
 theorem quiesced_zero_leases_stable {s s' : SignalRuntimeState} {e : SignalEvent}
     (hQ : s.phase = .quiescing) (hZ : s.activeCtLeases = 0) (h : SigStep s e s') :
@@ -304,14 +329,18 @@ def stepFatalTrace (ph : FatalPhase) (op : FatalOp) : Option FatalPhase :=
 
 def runFatalTrace (ph : FatalPhase) : List FatalOp → Option FatalPhase
   | [] => some ph
-  | op :: rest => match stepFatalTrace ph op with | some ph' => runFatalTrace ph' rest | none => none
+  | op :: rest =>
+      match stepFatalTrace ph op with
+      | some ph' => runFatalTrace ph' rest
+      | none => none
 
 def validFatalTrace (ops : List FatalOp) : Bool :=
   runFatalTrace .start ops == some .exited
 
 theorem validFatalTrace_all_assafe (ops : List FatalOp) (hV : validFatalTrace ops = true) :
     ∀ op ∈ ops, isAsyncSignalSafe op = true := by
-  have hRun : ∀ ph l, runFatalTrace ph l = some .exited → ∀ op ∈ l, isAsyncSignalSafe op = true := by
+  have hRun : ∀ ph l, runFatalTrace ph l = some .exited →
+      ∀ op ∈ l, isAsyncSignalSafe op = true := by
     intro ph l
     induction l generalizing ph with
     | nil => intro _ _ h; cases h
@@ -342,7 +371,8 @@ inductive AaraBasis where
   deriving DecidableEq, Repr
 
 def requiredExtMaskForAara : AaraBasis → UInt16
-  | .corePolyDeg2 => 0x0000 | .extHofmannMoserLog => 0x0008
+  | .corePolyDeg2 => 0x0000
+  | .extHofmannMoserLog => 0x0008
 
 theorem a09_core_zero_ext_and_log_bit3 :
     requiredExtMaskForAara .corePolyDeg2 = 0 ∧

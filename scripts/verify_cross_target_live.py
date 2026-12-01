@@ -2,16 +2,17 @@
 # SPDX-License-Identifier: MPL-2.0
 """Unified Live Cross-Target Verification Harness for Gift v1.0 Showcase.
 
-Tests every `examples/v1_showcase/*.gift` program across all 9 target/verification lanes:
+Tests every `examples/v1_showcase/*.gift` program across all 10 target/verification lanes:
   1. x86_64 ELF64    : `giftc build --target elf64` + binary header check + live native execution
   2. Wasm32          : `giftc build --target wasm32` + magic check + live `/usr/bin/node` `WebAssembly.instantiate`
   3. Rust-0          : `giftc build --target rust0` + `rustc -C opt-level=3 -D warnings` + live native execution
-  4. Cranelift       : `giftc build --target cranelift` + ELF64 relocatable object header verification
-  5. AArch64 ELF64   : `giftc build --target aarch64-elf64` + ELF64 EM_AARCH64 header verification
-  6. RISC-V 64 ELF64 : `giftc build --target riscv64-elf64` + ELF64 EM_RISCV header verification
-  7. Mach-O 64       : `giftc build --target macho64` + MH_MAGIC_64 / ARM64 header verification
-  8. PE64            : `giftc build --target pe64` + MZ / PE\0\0 / AMD64 / PE32+ header verification
-  9. Wall 2 GFC3     : `giftc verify --emit-gfc3` + `gift-verifier --verify-gfc3` + exhaustive 1-bit tamper rejection
+  4. Cranelift Obj   : `giftc build --target cranelift` + ELF64 relocatable object header verification
+  5. Cranelift AOT   : `giftc build --target cranelift-exe` + ELF64 executable header check + live native execution
+  6. AArch64 ELF64   : `giftc build --target aarch64-elf64` + ELF64 EM_AARCH64 header verification
+  7. RISC-V 64 ELF64 : `giftc build --target riscv64-elf64` + ELF64 EM_RISCV header verification
+  8. Mach-O 64       : `giftc build --target macho64` + MH_MAGIC_64 / ARM64 header verification
+  9. PE64            : `giftc build --target pe64` + MZ / PE\0\0 / AMD64 / PE32+ header verification
+ 10. Wall 2 GFC3     : `giftc verify --emit-gfc3` + `gift-verifier --verify-gfc3` + exhaustive 1-bit tamper rejection
 
 Uses only the Python 3 standard library.
 """
@@ -44,6 +45,7 @@ KNOWN_SHOWCASE_EXPECTED: Dict[str, int] = {
     "04_ct_mac.gift": 1,
     "05_multifile_stdlib_app.gift": 57,
     "06_crypto_ledger_e2e.gift": 998,
+    "07_full_stack_runtime_app.gift": 215,
 }
 
 
@@ -201,6 +203,53 @@ def check_elf64_x86_64_live(giftc: Path, example: Path, expected: int, tmpdir: P
             (time.monotonic() - t0) * 1000,
         )
     return CheckResult("x86_64_elf64_live", True, f"{hdr_msg}; native exec skipped on non-x86_64-linux host", (time.monotonic() - t0) * 1000)
+
+
+def check_cranelift_exe_live(giftc: Path, example: Path, expected: int, tmpdir: Path) -> CheckResult:
+    t0 = time.monotonic()
+    out_bin = tmpdir / f"{example.stem}.cranelift.elf64"
+    res = run_cmd([str(giftc), "build", str(example), "--target", "cranelift-exe", "-o", str(out_bin)])
+    if res.returncode != 0:
+        return CheckResult(
+            "cranelift_exe_live",
+            False,
+            f"build failed: {res.stderr.strip() or res.stdout.strip()}",
+            (time.monotonic() - t0) * 1000,
+        )
+    data = out_bin.read_bytes()
+    ok_hdr, hdr_msg = verify_elf64_header(data, 0x3E)
+    if not ok_hdr:
+        return CheckResult("cranelift_exe_live", False, hdr_msg, (time.monotonic() - t0) * 1000)
+    e_type = struct.unpack_from("<H", data, 16)[0]
+    if e_type not in (2, 3):
+        return CheckResult(
+            "cranelift_exe_live",
+            False,
+            f"expected ELF64 executable/PIE (e_type 2 or 3), got {e_type}",
+            (time.monotonic() - t0) * 1000,
+        )
+    if platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64"):
+        exec_res = run_cmd([str(out_bin)])
+        want_rc = expected & 0xFF
+        if exec_res.returncode != want_rc:
+            return CheckResult(
+                "cranelift_exe_live",
+                False,
+                f"live exec exit mismatch: got {exec_res.returncode}, expected {want_rc} (raw={expected})",
+                (time.monotonic() - t0) * 1000,
+            )
+        return CheckResult(
+            "cranelift_exe_live",
+            True,
+            f"{hdr_msg}; live exec exit={exec_res.returncode} (matches {expected} mod 256)",
+            (time.monotonic() - t0) * 1000,
+        )
+    return CheckResult(
+        "cranelift_exe_live",
+        True,
+        f"{hdr_msg}; native exec skipped on non-x86_64-linux host",
+        (time.monotonic() - t0) * 1000,
+    )
 
 
 def check_wasm32_live(giftc: Path, node: Optional[Path], example: Path, expected: int, tmpdir: Path) -> CheckResult:
@@ -467,6 +516,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     lambda b: verify_elf64_header(b, 0x3E, expected_type=1), tmpdir,
                 )
             )
+            ex_rep.checks.append(check_cranelift_exe_live(giftc, ex, expected, tmpdir))
             ex_rep.checks.append(
                 check_object_target(
                     giftc, ex, "aarch64-elf64", "aarch64_elf64", "aarch64.elf",

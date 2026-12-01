@@ -123,12 +123,11 @@ fn verify_anti_taut_premises(cert: &Gfc3RawCert) -> Result<(), DiagCode> {
             .ok_or(DiagCode::EGfc3MissingAntiTaut)?;
         match term {
             Gfc3Term::I64Const(v) => Ok(i128::from(*v)),
-            Gfc3Term::I256Const(b) => {
-                i256_to_i128_checked(b).ok_or(DiagCode::EGfc3MissingAntiTaut)
-            }
-            Gfc3Term::Var { sort: 1, .. } => {
-                ints.get(&tid).copied().ok_or(DiagCode::EGfc3MissingAntiTaut)
-            }
+            Gfc3Term::I256Const(b) => i256_to_i128_checked(b).ok_or(DiagCode::EGfc3MissingAntiTaut),
+            Gfc3Term::Var { sort: 1, .. } => ints
+                .get(&tid)
+                .copied()
+                .ok_or(DiagCode::EGfc3MissingAntiTaut),
             _ => Err(DiagCode::EGfc3MissingAntiTaut),
         }
     };
@@ -201,14 +200,18 @@ fn verify_farkas_refutation(
             return Err(DiagCode::EGfc3FarkasSign);
         }
         let mult = i256_to_i128_checked(coeff_bytes).ok_or(DiagCode::EGfc3FarkasSign)?;
-        let ineq = ineqs
-            .get(cid as usize)
-            .ok_or(DiagCode::EGfc3FarkasSign)?;
+        let ineq = ineqs.get(cid as usize).ok_or(DiagCode::EGfc3FarkasSign)?;
         sum_x = sum_x
-            .checked_add(mult.checked_mul(ineq.coeff_x).ok_or(DiagCode::EGfc3FarkasSign)?)
+            .checked_add(
+                mult.checked_mul(ineq.coeff_x)
+                    .ok_or(DiagCode::EGfc3FarkasSign)?,
+            )
             .ok_or(DiagCode::EGfc3FarkasSign)?;
         sum_rhs = sum_rhs
-            .checked_add(mult.checked_mul(ineq.rhs).ok_or(DiagCode::EGfc3FarkasSign)?)
+            .checked_add(
+                mult.checked_mul(ineq.rhs)
+                    .ok_or(DiagCode::EGfc3FarkasSign)?,
+            )
             .ok_or(DiagCode::EGfc3FarkasSign)?;
     }
     if sum_x == 0 && sum_rhs < 0 {
@@ -224,10 +227,7 @@ fn verify_farkas_refutation(
 /// - Bit 0: all resource values non-negative.
 /// - Bit 1: `sum(in) >= sum(out)` (transition conservation without resource creation).
 /// - Bit 2: `sum(in) - sum(out) <= budget`.
-fn verify_res_cons_step(
-    step: &Gfc3Step,
-    term_values: &BTreeMap<u32, i64>,
-) -> Result<(), DiagCode> {
+fn verify_res_cons_step(step: &Gfc3Step, term_values: &BTreeMap<u32, i64>) -> Result<(), DiagCode> {
     let Gfc3Step::ResCons {
         res_mask_3b,
         in_terms,
@@ -478,7 +478,9 @@ fn rt_41_vacuous_premise_anti_taut_and_unsound_proof_rejection() {
             }],
         },
     };
-    let encoded_missing = missing_cert.encode().expect("encode missing-anti-taut cert");
+    let encoded_missing = missing_cert
+        .encode()
+        .expect("encode missing-anti-taut cert");
     let decoded_missing = Gfc3RawCert::decode(&encoded_missing).expect("decode cert");
     assert_eq!(
         verify_anti_taut_premises(&decoded_missing),
@@ -754,10 +756,8 @@ fn rt_45_ext_call_unauthorized_mask_rejected() {
     assert_eq!(DiagCode::EMuxExtMask.as_str(), "E-MUX-EXT-MASK");
 
     // 1. All 4 registered S3 extension bits validate cleanly.
-    let all_valid_ext = EXT_MASK_INTERVAL_PADE
-        | EXT_MASK_POLYCONE_SOS
-        | EXT_MASK_LYAPUNOV_CBF
-        | EXT_MASK_AARA_LOG;
+    let all_valid_ext =
+        EXT_MASK_INTERVAL_PADE | EXT_MASK_POLYCONE_SOS | EXT_MASK_LYAPUNOV_CBF | EXT_MASK_AARA_LOG;
     assert_eq!(validate_ext_mask(0), Ok(()));
     assert_eq!(validate_ext_mask(all_valid_ext), Ok(()));
 
@@ -964,7 +964,11 @@ fn rt_47_decide_hole_strict_reject_and_marco_mus() {
     let mut mus_budget = VerifyBudget::new(10_000, 1_000);
     let muses =
         extract_marco_muses(&unsat_system, 3, &mut mus_budget).expect("MARCO MUS within budget");
-    assert_eq!(muses.len(), 2, "expected exactly 2 minimal cores: {{1,2}} and {{2,3}}");
+    assert_eq!(
+        muses.len(),
+        2,
+        "expected exactly 2 minimal cores: {{1,2}} and {{2,3}}"
+    );
 
     let expected_a: BTreeSet<u32> = [1, 2].into_iter().collect();
     let expected_b: BTreeSet<u32> = [2, 3].into_iter().collect();
@@ -973,7 +977,10 @@ fn rt_47_decide_hole_strict_reject_and_marco_mus() {
 
     // Verify minimality: each MUS is UNSAT, every proper subset is SAT, and redundant id=0 excluded.
     for mus in &muses {
-        assert!(!mus.contains(&0), "redundant constraint 0 must not appear in MUS");
+        assert!(
+            !mus.contains(&0),
+            "redundant constraint 0 must not appear in MUS"
+        );
         assert!(
             interval_subset_is_sat(&unsat_system, mus, &mut mus_budget)
                 .expect("sat check")
@@ -1074,7 +1081,8 @@ fn rt_48_parallel_solver_bit_deterministic_and_gfc3_commitment() {
     let decoded = Gfc3RawCert::decode(&baseline.1).expect("decode winning cert");
     assert_eq!(
         decoded.header.step_quota(),
-        GFC3_QUOTA_MULTIPLIER * (GFC3_RAW_HEADER_BYTES as u64 + u64::from(decoded.header.payload_len))
+        GFC3_QUOTA_MULTIPLIER
+            * (GFC3_RAW_HEADER_BYTES as u64 + u64::from(decoded.header.payload_len))
     );
 }
 
@@ -1094,59 +1102,57 @@ fn assume_guarantee_contract_violation_rejected() {
         guarantee_hi: i64,
     }
 
-    let check_ag_call = |caller: AgContract,
-                         callee: AgContract,
-                         budget: &mut VerifyBudget|
-     -> VerifyOutcome {
-        if let Err(ex) = budget.charge_ops(2) {
-            return VerifyOutcome::Unknown {
-                backend: SolverBackend::Tier1InProc,
-                reason: UnknownReason::BudgetExhausted(ex),
-                ops_used: budget.used_op_count,
-                rlimit_used: budget.used_rlimit,
-            };
-        }
-        // Caller guarantee interval [caller.guarantee_lo..=caller.guarantee_hi] MUST be
-        // contained in callee assume interval [callee.assume_lo..=callee.assume_hi].
-        if caller.guarantee_lo < callee.assume_lo {
-            return VerifyOutcome::Refuted {
-                backend: SolverBackend::Tier1InProc,
-                counterexample_summary: format!(
-                    "arg = {} violates callee assume [{}..={}]",
-                    caller.guarantee_lo, callee.assume_lo, callee.assume_hi
-                ),
-                ops_used: budget.used_op_count,
-                rlimit_used: budget.used_rlimit,
-            };
-        }
-        if caller.guarantee_hi > callee.assume_hi {
-            return VerifyOutcome::Refuted {
-                backend: SolverBackend::Tier1InProc,
-                counterexample_summary: format!(
-                    "arg = {} violates callee assume [{}..={}]",
-                    caller.guarantee_hi, callee.assume_lo, callee.assume_hi
-                ),
-                ops_used: budget.used_op_count,
-                rlimit_used: budget.used_rlimit,
-            };
-        }
-        // Check callee postcondition is non-empty and within caller's expected envelope.
-        let _ = (caller.assume_lo, caller.assume_hi);
-        if callee.guarantee_lo <= callee.guarantee_hi {
-            VerifyOutcome::Proved {
-                backend: SolverBackend::Tier1InProc,
-                ops_used: budget.used_op_count,
-                rlimit_used: budget.used_rlimit,
+    let check_ag_call =
+        |caller: AgContract, callee: AgContract, budget: &mut VerifyBudget| -> VerifyOutcome {
+            if let Err(ex) = budget.charge_ops(2) {
+                return VerifyOutcome::Unknown {
+                    backend: SolverBackend::Tier1InProc,
+                    reason: UnknownReason::BudgetExhausted(ex),
+                    ops_used: budget.used_op_count,
+                    rlimit_used: budget.used_rlimit,
+                };
             }
-        } else {
-            VerifyOutcome::Refuted {
-                backend: SolverBackend::Tier1InProc,
-                counterexample_summary: String::from("vacuous callee guarantee interval"),
-                ops_used: budget.used_op_count,
-                rlimit_used: budget.used_rlimit,
+            // Caller guarantee interval [caller.guarantee_lo..=caller.guarantee_hi] MUST be
+            // contained in callee assume interval [callee.assume_lo..=callee.assume_hi].
+            if caller.guarantee_lo < callee.assume_lo {
+                return VerifyOutcome::Refuted {
+                    backend: SolverBackend::Tier1InProc,
+                    counterexample_summary: format!(
+                        "arg = {} violates callee assume [{}..={}]",
+                        caller.guarantee_lo, callee.assume_lo, callee.assume_hi
+                    ),
+                    ops_used: budget.used_op_count,
+                    rlimit_used: budget.used_rlimit,
+                };
             }
-        }
-    };
+            if caller.guarantee_hi > callee.assume_hi {
+                return VerifyOutcome::Refuted {
+                    backend: SolverBackend::Tier1InProc,
+                    counterexample_summary: format!(
+                        "arg = {} violates callee assume [{}..={}]",
+                        caller.guarantee_hi, callee.assume_lo, callee.assume_hi
+                    ),
+                    ops_used: budget.used_op_count,
+                    rlimit_used: budget.used_rlimit,
+                };
+            }
+            // Check callee postcondition is non-empty and within caller's expected envelope.
+            let _ = (caller.assume_lo, caller.assume_hi);
+            if callee.guarantee_lo <= callee.guarantee_hi {
+                VerifyOutcome::Proved {
+                    backend: SolverBackend::Tier1InProc,
+                    ops_used: budget.used_op_count,
+                    rlimit_used: budget.used_rlimit,
+                }
+            } else {
+                VerifyOutcome::Refuted {
+                    backend: SolverBackend::Tier1InProc,
+                    counterexample_summary: String::from("vacuous callee guarantee interval"),
+                    ops_used: budget.used_op_count,
+                    rlimit_used: budget.used_rlimit,
+                }
+            }
+        };
 
     let mut budget = VerifyBudget::tier1_default();
     let callee = AgContract {
@@ -1273,16 +1279,27 @@ fn smtlib2_query_well_formedness_and_canonical_emission() {
 
     let q1 = emit_canonical(
         &[("z_bal", "Int"), ("a_amt", "Int")],
-        &["(>= a_amt 0)", "(>= z_bal a_amt)", "(not (>= (- z_bal a_amt) 0))"],
+        &[
+            "(>= a_amt 0)",
+            "(>= z_bal a_amt)",
+            "(not (>= (- z_bal a_amt) 0))",
+        ],
         50_000,
     );
     let q2 = emit_canonical(
         &[("a_amt", "Int"), ("z_bal", "Int")],
-        &["(>= a_amt 0)", "(>= z_bal a_amt)", "(not (>= (- z_bal a_amt) 0))"],
+        &[
+            "(>= a_amt 0)",
+            "(>= z_bal a_amt)",
+            "(not (>= (- z_bal a_amt) 0))",
+        ],
         50_000,
     );
 
-    assert_eq!(q1, q2, "SMT-LIB2 emission must be independent of declaration input order");
+    assert_eq!(
+        q1, q2,
+        "SMT-LIB2 emission must be independent of declaration input order"
+    );
     assert_eq!(validate_smtlib2_script(&q1), Ok(()));
 
     // Unbalanced parentheses MUST fail validation.

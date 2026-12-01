@@ -19,22 +19,45 @@ pub const TY_STR: TypeId = TypeId(5);
 #[repr(u32)]
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum CmpPred {
-    Eq = 0, Ne = 1, LtS = 2, LeS = 3, GtS = 4, GeS = 5, LtU = 6, LeU = 7, GtU = 8, GeU = 9,
+    Eq = 0,
+    Ne = 1,
+    LtS = 2,
+    LeS = 3,
+    GtS = 4,
+    GeS = 5,
+    LtU = 6,
+    LeU = 7,
+    GtU = 8,
+    GeU = 9,
 }
 
 impl CmpPred {
     const ALL: [Self; 10] = [
-        Self::Eq, Self::Ne, Self::LtS, Self::LeS, Self::GtS,
-        Self::GeS, Self::LtU, Self::LeU, Self::GtU, Self::GeU,
+        Self::Eq,
+        Self::Ne,
+        Self::LtS,
+        Self::LeS,
+        Self::GtS,
+        Self::GeS,
+        Self::LtU,
+        Self::LeU,
+        Self::GtU,
+        Self::GeU,
     ];
 
     #[must_use]
     pub const fn from_u32(raw: u32) -> Option<Self> {
-        if (raw as usize) < Self::ALL.len() { Some(Self::ALL[raw as usize]) } else { None }
+        if (raw as usize) < Self::ALL.len() {
+            Some(Self::ALL[raw as usize])
+        } else {
+            None
+        }
     }
 
     #[must_use]
-    pub const fn as_u32(self) -> u32 { self as u32 }
+    pub const fn as_u32(self) -> u32 {
+        self as u32
+    }
 }
 
 /// Canonical compiler-recognized runtime intrinsics lowered by codegen.
@@ -123,7 +146,10 @@ pub struct UpqModule {
 impl UpqModule {
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), ..Self::default() }
+        Self {
+            name: name.into(),
+            ..Self::default()
+        }
     }
 
     /// Interns the 6 canonical primitive types idempotently (`Unit`..`Str`).
@@ -139,8 +165,14 @@ impl UpqModule {
         for (id, name, is_copy, field_count, size_bytes, align_bytes) in DEFAULTS {
             if !self.types.iter().any(|t| t.id == id) {
                 self.types.push(IrTypeInfo {
-                    id, name: String::from(name), is_copy, is_linear: false, is_secret: false,
-                    field_count, size_bytes, align_bytes,
+                    id,
+                    name: String::from(name),
+                    is_copy,
+                    is_linear: false,
+                    is_secret: false,
+                    field_count,
+                    size_bytes,
+                    align_bytes,
                 });
             }
         }
@@ -173,12 +205,18 @@ impl UpqModule {
 
     #[must_use]
     pub fn param_name(&self, fn_def_id: u64, idx: usize) -> Option<&str> {
-        self.fn_param_names.get(&fn_def_id)?.get(idx).map(String::as_str)
+        self.fn_param_names
+            .get(&fn_def_id)?
+            .get(idx)
+            .map(String::as_str)
     }
 
     #[must_use]
     pub fn local_name(&self, fn_def_id: u64, node_id: u32) -> Option<&str> {
-        self.fn_local_names.get(&fn_def_id)?.get(&node_id).map(String::as_str)
+        self.fn_local_names
+            .get(&fn_def_id)?
+            .get(&node_id)
+            .map(String::as_str)
     }
 
     #[must_use]
@@ -203,7 +241,13 @@ struct BlockBuffer {
 
 impl BlockBuffer {
     fn new() -> Self {
-        Self { nodes: Vec::new(), preds: Vec::new(), succs: Vec::new(), idom: BlockId::NONE, loop_depth_and_flags: 0 }
+        Self {
+            nodes: Vec::new(),
+            preds: Vec::new(),
+            succs: Vec::new(),
+            idom: BlockId::NONE,
+            loop_depth_and_flags: 0,
+        }
     }
 }
 
@@ -218,10 +262,16 @@ pub struct CfgBuilder {
 
 impl CfgBuilder {
     #[must_use]
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     fn assert_block(&self, block: BlockId, ctx: &str) {
-        assert!(block.is_some() && block.index() < self.blocks.len(), "CfgBuilder::{ctx}: invalid BlockId({})", block.raw());
+        assert!(
+            block.is_some() && block.index() < self.blocks.len(),
+            "CfgBuilder::{ctx}: invalid BlockId({})",
+            block.raw()
+        );
     }
 
     pub fn new_block(&mut self) -> BlockId {
@@ -236,27 +286,46 @@ impl CfgBuilder {
     }
 
     #[must_use]
-    pub const fn current_block(&self) -> Option<BlockId> { self.current }
+    pub const fn current_block(&self) -> Option<BlockId> {
+        self.current
+    }
 
     #[must_use]
-    pub fn block_count(&self) -> usize { self.blocks.len() }
+    pub fn block_count(&self) -> usize {
+        self.blocks.len()
+    }
 
     #[must_use]
     pub fn is_block_terminated(&self, block: BlockId) -> bool {
         block.is_some()
-            && self.blocks.get(block.index()).and_then(|b| b.nodes.last())
-                .and_then(|(_, node, _, _)| node.opcode()).is_some_and(OpCode::is_terminator)
+            && self
+                .blocks
+                .get(block.index())
+                .and_then(|b| b.nodes.last())
+                .and_then(|(_, node, _, _)| node.opcode())
+                .is_some_and(OpCode::is_terminator)
     }
 
     pub fn emit(&mut self, node: UpqNode, ty: TypeId, span: DebugSpan) -> NodeId {
-        let block = self.current.expect("CfgBuilder::emit called before switch_to_block");
+        let block = self
+            .current
+            .expect("CfgBuilder::emit called before switch_to_block");
         self.emit_in(block, node, ty, span)
     }
 
-    pub fn emit_in(&mut self, block: BlockId, node: UpqNode, ty: TypeId, span: DebugSpan) -> NodeId {
+    pub fn emit_in(
+        &mut self,
+        block: BlockId,
+        node: UpqNode,
+        ty: TypeId,
+        span: DebugSpan,
+    ) -> NodeId {
         self.assert_block(block, "emit_in");
         let id = NodeId(self.next_provisional_node);
-        self.next_provisional_node = self.next_provisional_node.checked_add(1).expect("CfgBuilder node count overflow");
+        self.next_provisional_node = self
+            .next_provisional_node
+            .checked_add(1)
+            .expect("CfgBuilder node count overflow");
         self.blocks[block.index()].nodes.push((id, node, ty, span));
         id
     }
@@ -273,7 +342,8 @@ impl CfgBuilder {
     }
 
     pub fn push_ext_operands(&mut self, operands: &[u32]) -> (u32, u32) {
-        let offset = u32::try_from(self.ext_operands.len()).expect("CfgBuilder ext_operands offset overflow");
+        let offset = u32::try_from(self.ext_operands.len())
+            .expect("CfgBuilder ext_operands offset overflow");
         let len = u32::try_from(operands.len()).expect("CfgBuilder ext_operands len overflow");
         self.ext_operands.extend_from_slice(operands);
         (offset, len)
@@ -295,27 +365,41 @@ impl CfgBuilder {
     }
 
     #[must_use]
-    pub fn finish_with_node_map(self, fn_def_id: u64, epoch: u64) -> (UpqFunctionArena, Vec<NodeId>) {
+    pub fn finish_with_node_map(
+        self,
+        fn_def_id: u64,
+        epoch: u64,
+    ) -> (UpqFunctionArena, Vec<NodeId>) {
         let mut arena = UpqFunctionArena::new(fn_def_id, epoch);
         arena.ext_operands = self.ext_operands;
         let mut node_map = vec![NodeId::NONE; self.next_provisional_node as usize];
         let push_edges = |arena: &mut UpqFunctionArena, edges: &[BlockId]| -> (u32, u32) {
-            if edges.is_empty() { (0, 0) } else {
+            if edges.is_empty() {
+                (0, 0)
+            } else {
                 let raw: Vec<u32> = edges.iter().map(|b| b.raw()).collect();
                 arena.push_ext_operands(&raw)
             }
         };
         for buf in self.blocks {
-            let node_start = u32::try_from(arena.nodes.len()).expect("UpqFunctionArena node_start overflow");
-            let node_len = u32::try_from(buf.nodes.len()).expect("UpqFunctionArena block node_len overflow");
+            let node_start =
+                u32::try_from(arena.nodes.len()).expect("UpqFunctionArena node_start overflow");
+            let node_len =
+                u32::try_from(buf.nodes.len()).expect("UpqFunctionArena block node_len overflow");
             for (provisional_id, node, ty, span) in buf.nodes {
                 node_map[provisional_id.index()] = arena.push_node(node, ty, span);
             }
             let (pred_start, pred_len) = push_edges(&mut arena, &buf.preds);
             let (succ_start, succ_len) = push_edges(&mut arena, &buf.succs);
             arena.push_block(BlockSpan {
-                node_start, node_len, pred_start, pred_len, succ_start, succ_len,
-                idom: buf.idom, loop_depth_and_flags: buf.loop_depth_and_flags,
+                node_start,
+                node_len,
+                pred_start,
+                pred_len,
+                succ_start,
+                succ_len,
+                idom: buf.idom,
+                loop_depth_and_flags: buf.loop_depth_and_flags,
             });
         }
         (arena, node_map)
@@ -329,15 +413,24 @@ mod tests {
 
     fn const_i64(val: i64) -> UpqNode {
         UpqNode::with_imm64(
-            OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE), val as u64, 0,
+            OpCode::ConstInt,
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+            val as u64,
+            0,
         )
     }
 
     fn term_node(op: OpCode, unwind: UnwindTier, a: u32, b: u32, c: u32) -> UpqNode {
         UpqNode::new(
-            op, NodeMeta::pack(ZoneTag::ZoneA, unwind, MultGrade::Zero, OperandEnc::Inline3),
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED), a, b, c,
+            op,
+            NodeMeta::pack(ZoneTag::ZoneA, unwind, MultGrade::Zero, OperandEnc::Inline3),
+            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+            a,
+            b,
+            c,
         )
     }
 
@@ -354,7 +447,11 @@ mod tests {
 
     #[test]
     fn builtin_intrinsic_symbols_roundtrip() {
-        for intr in [BuiltinIntrinsic::PrintI64, BuiltinIntrinsic::WriteStdout, BuiltinIntrinsic::Trap] {
+        for intr in [
+            BuiltinIntrinsic::PrintI64,
+            BuiltinIntrinsic::WriteStdout,
+            BuiltinIntrinsic::Trap,
+        ] {
             assert_eq!(BuiltinIntrinsic::from_name(intr.symbol_name()), Some(intr));
         }
         assert_eq!(BuiltinIntrinsic::from_name("unknown_fn"), None);
@@ -369,8 +466,12 @@ mod tests {
         module.intern_default_types();
         assert_eq!(module.types.len(), 6);
         for (id, name) in [
-            (TY_UNIT, "Unit"), (TY_BOOL, "Bool"), (TY_I64, "I64"),
-            (TY_U64, "U64"), (TY_F64, "F64"), (TY_STR, "Str"),
+            (TY_UNIT, "Unit"),
+            (TY_BOOL, "Bool"),
+            (TY_I64, "I64"),
+            (TY_U64, "U64"),
+            (TY_F64, "F64"),
+            (TY_STR, "Str"),
         ] {
             assert_eq!(module.type_by_id(id).map(|t| t.name.as_str()), Some(name));
         }
@@ -379,30 +480,53 @@ mod tests {
         let entry = builder.new_block();
         builder.switch_to_block(entry);
         let c0 = builder.emit(const_i64(42), TY_I64, DebugSpan::DUMMY);
-        builder.emit(term_node(OpCode::Return, UnwindTier::NoUnwind, c0.raw(), 0, 0), TY_UNIT, DebugSpan::DUMMY);
+        builder.emit(
+            term_node(OpCode::Return, UnwindTier::NoUnwind, c0.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
         let arena = builder.finish(7, 1);
         assert!(arena.validate());
 
         module.fn_sigs.push(IrFnSig {
-            fn_def_id: 7, name: String::from("main"), param_count: 0, param_types: Vec::new(),
-            ret_type: TY_I64, zone: ZoneTag::ZoneA, forbid_cow_clone: true,
-            declared_effects: Vec::new(), unwind_tier: UnwindTier::NoUnwind,
+            fn_def_id: 7,
+            name: String::from("main"),
+            param_count: 0,
+            param_types: Vec::new(),
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
         });
         module.functions.push(arena);
         module.entry_fn_id = Some(7);
         module.contracts.push(ContractDef {
-            kind: String::from("ensures"), name: Some(String::from("main")), expr_src: String::from("result == 42"),
+            kind: String::from("ensures"),
+            name: Some(String::from("main")),
+            expr_src: String::from("result == 42"),
         });
 
-        assert_eq!(module.find_fn_by_id(7).map(UpqFunctionArena::node_count), Some(2));
+        assert_eq!(
+            module.find_fn_by_id(7).map(UpqFunctionArena::node_count),
+            Some(2)
+        );
         assert_eq!(module.find_fn_by_name("main").map(|f| f.fn_def_id), Some(7));
         assert!(module.find_fn_by_name("missing").is_none());
         assert!(module.find_fn_by_id(999).is_none());
-        assert_eq!(module.find_sig_by_name("main").map(|s| s.ret_type), Some(TY_I64));
-        assert_eq!(module.find_sig_by_id(7).map(|s| s.name.as_str()), Some("main"));
+        assert_eq!(
+            module.find_sig_by_name("main").map(|s| s.ret_type),
+            Some(TY_I64)
+        );
+        assert_eq!(
+            module.find_sig_by_id(7).map(|s| s.name.as_str()),
+            Some("main")
+        );
         assert!(module.fn_param_names.is_empty());
         assert_eq!(module.param_name(7, 0), None);
-        module.fn_param_names.insert(7, vec![String::from("lhs"), String::from("rhs")]);
+        module
+            .fn_param_names
+            .insert(7, vec![String::from("lhs"), String::from("rhs")]);
         assert_eq!(module.param_name(7, 0), Some("lhs"));
         assert_eq!(module.param_name(7, 1), Some("rhs"));
         assert_eq!(module.param_name(7, 2), None);
@@ -411,48 +535,102 @@ mod tests {
     #[test]
     fn cfg_builder_produces_contiguous_blocks_edges_and_node_map() {
         let mut builder = CfgBuilder::new();
-        let (b0, b1, b2) = (builder.new_block(), builder.new_block(), builder.new_block());
+        let (b0, b1, b2) = (
+            builder.new_block(),
+            builder.new_block(),
+            builder.new_block(),
+        );
         let (ext_off, ext_len) = builder.push_ext_operands(&[10, 20]);
 
         builder.switch_to_block(b0);
         let cond = builder.emit(
             UpqNode::new(
                 OpCode::ConstBool,
-                NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE), 1, 0, 0,
+                NodeMeta::pack(
+                    ZoneTag::ZoneA,
+                    UnwindTier::NoUnwind,
+                    MultGrade::Unrestricted,
+                    OperandEnc::Inline3,
+                ),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                1,
+                0,
+                0,
             ),
-            TY_BOOL, DebugSpan::DUMMY,
+            TY_BOOL,
+            DebugSpan::DUMMY,
         );
         builder.switch_to_block(b1);
         let v1 = builder.emit(const_i64(1), TY_I64, DebugSpan::DUMMY);
-        let ret1 = builder.emit(term_node(OpCode::Return, UnwindTier::NoUnwind, v1.raw(), 0, 0), TY_UNIT, DebugSpan::DUMMY);
+        let ret1 = builder.emit(
+            term_node(OpCode::Return, UnwindTier::NoUnwind, v1.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
         assert!(builder.is_block_terminated(b1));
         assert!(!builder.is_block_terminated(b0));
 
         builder.switch_to_block(b0);
-        let br0 = builder.emit(term_node(OpCode::Branch, UnwindTier::NoUnwind, cond.raw(), b1.raw(), b2.raw()), TY_UNIT, DebugSpan::DUMMY);
+        let br0 = builder.emit(
+            term_node(
+                OpCode::Branch,
+                UnwindTier::NoUnwind,
+                cond.raw(),
+                b1.raw(),
+                b2.raw(),
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
         assert!(builder.is_block_terminated(b0));
 
         builder.switch_to_block(b2);
-        let trap2 = builder.emit(term_node(OpCode::Trap, UnwindTier::BoundedAbort, 0, 0, 0), TY_UNIT, DebugSpan::DUMMY);
+        let trap2 = builder.emit(
+            term_node(OpCode::Trap, UnwindTier::BoundedAbort, 0, 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
 
-        for (from, to) in [(b0, b1), (b0, b2), (b0, b1)] { builder.add_edge(from, to); }
+        for (from, to) in [(b0, b1), (b0, b2), (b0, b1)] {
+            builder.add_edge(from, to);
+        }
         builder.set_idom(b1, b0);
         builder.set_idom(b2, b0);
 
         let (arena, node_map) = builder.finish_with_node_map(42, 3);
         assert!(arena.validate());
-        assert_eq!((arena.fn_def_id, arena.spine_epoch, arena.block_count(), arena.node_count()), (42, 3, 3, 5));
+        assert_eq!(
+            (
+                arena.fn_def_id,
+                arena.spine_epoch,
+                arena.block_count(),
+                arena.node_count()
+            ),
+            (42, 3, 3, 5)
+        );
         assert_eq!(arena.ext_slice(ext_off, ext_len), Some(&[10, 20][..]));
 
-        let (s0, s1, s2) = (arena.block(b0).expect("b0"), arena.block(b1).expect("b1"), arena.block(b2).expect("b2"));
+        let (s0, s1, s2) = (
+            arena.block(b0).expect("b0"),
+            arena.block(b1).expect("b1"),
+            arena.block(b2).expect("b2"),
+        );
         assert_eq!((s0.node_start, s0.node_len), (0, 2));
         assert_eq!((s1.node_start, s1.node_len), (2, 2));
         assert_eq!((s2.node_start, s2.node_len), (4, 1));
         assert_eq!((s1.idom, s2.idom), (b0, b0));
-        assert_eq!(arena.ext_slice(s0.succ_start, s0.succ_len), Some(&[b1.raw(), b2.raw()][..]));
-        assert_eq!(arena.ext_slice(s1.pred_start, s1.pred_len), Some(&[b0.raw()][..]));
-        assert_eq!(arena.ext_slice(s2.pred_start, s2.pred_len), Some(&[b0.raw()][..]));
+        assert_eq!(
+            arena.ext_slice(s0.succ_start, s0.succ_len),
+            Some(&[b1.raw(), b2.raw()][..])
+        );
+        assert_eq!(
+            arena.ext_slice(s1.pred_start, s1.pred_len),
+            Some(&[b0.raw()][..])
+        );
+        assert_eq!(
+            arena.ext_slice(s2.pred_start, s2.pred_len),
+            Some(&[b0.raw()][..])
+        );
         for (prov, expected) in [(cond, 0), (br0, 1), (v1, 2), (ret1, 3), (trap2, 4)] {
             assert_eq!(node_map[prov.index()], NodeId(expected));
         }

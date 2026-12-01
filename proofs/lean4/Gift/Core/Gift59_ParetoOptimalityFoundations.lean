@@ -1,7 +1,9 @@
 -- SPDX-License-Identifier: MPL-2.0
--- Scope Note (Honest Boundary): Axiomatized design-space partial-order model over explicit lower-bound predicates; not an empirical benchmark or mechanized proof of the Rust compiler.
+-- Scope Note (Honest Boundary): Axiomatized design-space partial-order model over explicit
+-- lower-bound predicates; not an empirical benchmark or mechanized proof of the Rust compiler.
 -- @spec(SPEC-M8) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
--- Gift59: Multi-Objective Pareto Optimality & Universal Infinite-Space Global Frontier (O1..O8, ADR-067 P-1, Laws #1..#5).
+-- Gift59: Multi-Objective Pareto Optimality & Universal Infinite-Space Global Frontier
+-- (O1..O8, ADR-067 P-1, Laws #1..#5).
 
 namespace Gift.Pareto
 
@@ -17,12 +19,15 @@ def IsParetoOptimal {α : Type} {n : Nat}
 theorem pareto_irrefl {n : Nat} (u : Fin n → Nat) : ¬ ParetoDominates u u :=
   fun ⟨_, j, hj⟩ => Nat.lt_irrefl (u j) hj
 
-theorem pareto_asymm {n : Nat} {u v : Fin n → Nat} (huv : ParetoDominates u v) : ¬ ParetoDominates v u :=
+theorem pareto_asymm {n : Nat} {u v : Fin n → Nat}
+    (huv : ParetoDominates u v) : ¬ ParetoDominates v u :=
   fun ⟨hvu_le, _⟩ => let ⟨_, j, hj⟩ := huv; Nat.lt_irrefl (v j) (Nat.lt_of_lt_of_le hj (hvu_le j))
 
 theorem pareto_trans {n : Nat} {u v w : Fin n → Nat}
     (huv : ParetoDominates u v) (hvw : ParetoDominates v w) : ParetoDominates u w :=
-  ⟨fun i => Nat.le_trans (hvw.1 i) (huv.1 i), let ⟨j, hj⟩ := huv.2; ⟨j, Nat.lt_of_le_of_lt (hvw.1 j) hj⟩⟩
+  ⟨fun i => Nat.le_trans (hvw.1 i) (huv.1 i),
+   let ⟨j, hj⟩ := huv.2
+   ⟨j, Nat.lt_of_le_of_lt (hvw.1 j) hj⟩⟩
 
 -- 2. Strictly Positive Weighted-Sum Scalarization
 
@@ -103,14 +108,16 @@ structure UniversalLangDesign where
   deriving DecidableEq, Repr
 
 def UniversalLangDesign.totalMdl (L : UniversalLangDesign) : Nat := L.grammarMdl + L.corpusMdl
-def UniversalLangDesign.zeroCrossDomainOverload (L : UniversalLangDesign) : Prop := L.overloadCount = 0
+def UniversalLangDesign.zeroCrossDomainOverload (L : UniversalLangDesign) : Prop :=
+  L.overloadCount = 0
 abbrev zeroCrossDomainOverload := UniversalLangDesign.zeroCrossDomainOverload
 def boolGe (a b : Bool) : Prop := b = true → a = true
 def boolGt (a b : Bool) : Prop := a = true ∧ b = false
 
 -- 4. The Five Physical & Mathematical Feasibility Laws
 
-def Law1_Undecidability (_B : PhysicalBounds) (L : UniversalLangDesign) : Prop := L.honestEscalation = true
+def Law1_Undecidability (_B : PhysicalBounds) (L : UniversalLangDesign) : Prop :=
+  L.honestEscalation = true
 def Law2_MDL_And_LL1 (B : PhysicalBounds) (L : UniversalLangDesign) : Prop :=
   B.minLookahead ≤ L.parseLookahead ∧ B.minGrammarMdl + B.minCorpusMdl ≤ L.totalMdl
 def Law3_TCB_Decoupling (B : PhysicalBounds) (L : UniversalLangDesign) : Prop :=
@@ -183,7 +190,8 @@ def giftOptimal (B : PhysicalBounds) : UniversalLangDesign where
   tcbDecoupled        := true
   meetEvidenceLattice := true
 
-def giftSurgicalBounds (corpusMdl maxIntent wall2Tcb : Nat) (hTcb : 1 ≤ wall2Tcb) : PhysicalBounds where
+def giftSurgicalBounds (corpusMdl maxIntent wall2Tcb : Nat)
+    (hTcb : 1 ≤ wall2Tcb) : PhysicalBounds where
   minLookahead          := 1
   minLookahead_pos      := Nat.le_refl 1
   minGrammarMdl         := 22
@@ -194,7 +202,8 @@ def giftSurgicalBounds (corpusMdl maxIntent wall2Tcb : Nat) (hTcb : 1 ≤ wall2T
   minOutcomeAlgebra     := 4
   minOutcomeAlgebra_ge4 := Nat.le_refl 4
 
-theorem giftOptimal_universal_feasible (B : PhysicalBounds) : FeasibleUniverse B (giftOptimal B) where
+theorem giftOptimal_universal_feasible (B : PhysicalBounds) :
+    FeasibleUniverse B (giftOptimal B) where
   law1 := rfl
   law2 := ⟨Nat.le_refl _, Nat.le_refl _⟩
   law3 := ⟨Nat.le_refl _, rfl, rfl⟩
@@ -248,14 +257,18 @@ theorem giftOptimal_dominates_overloaded_19kw
 
 theorem giftOptimal_dominates_bloated_28kw
     (B : PhysicalBounds) (L : UniversalLangDesign) (hfeas : FeasibleUniverse B L)
-    (h22 : B.minGrammarMdl = 22) (h28 : 28 ≤ L.grammarMdl) (hcorpus : B.minCorpusMdl ≤ L.corpusMdl) :
+    (h22 : B.minGrammarMdl = 22) (h28 : 28 ≤ L.grammarMdl)
+    (hcorpus : B.minCorpusMdl ≤ L.corpusMdl) :
     StrictlyDominates (giftOptimal B) L := by
   refine ⟨giftOptimal_weakly_dominates_all_feasible B L hfeas, ?_⟩
-  have hgram_lt : B.minGrammarMdl < L.grammarMdl := by rw [h22]; exact Nat.lt_of_lt_of_le (by decide : 22 < 28) h28
+  have hgram_lt : B.minGrammarMdl < L.grammarMdl := by
+    rw [h22]
+    exact Nat.lt_of_lt_of_le (by decide : 22 < 28) h28
   exact Or.inr (Or.inr (Or.inr (Or.inl (Nat.add_lt_add_of_lt_of_le hgram_lt hcorpus))))
 
 theorem giftOptimal_dominates_unfactored_v24
-    (B : PhysicalBounds) (L : UniversalLangDesign) (hfeas : FeasibleUniverse B L) (h12 : 12 ≤ L.ll1Conflicts) :
+    (B : PhysicalBounds) (L : UniversalLangDesign)
+    (hfeas : FeasibleUniverse B L) (h12 : 12 ≤ L.ll1Conflicts) :
     StrictlyDominates (giftOptimal B) L :=
   ⟨giftOptimal_weakly_dominates_all_feasible B L hfeas,
    Or.inr (Or.inl (Nat.lt_of_lt_of_le (by decide : 0 < 12) h12))⟩
@@ -274,7 +287,10 @@ theorem core_ground_is_lexicographic_pareto_special_case
 theorem amortized_kl_tax_dominated_by_permanent_structural_gain
     (klCost deltaTax : Nat) (hdelta : 1 ≤ deltaTax) :
     ∃ N0 : Nat, N0 = klCost ∧ ∀ N : Nat, N0 < N → klCost < N * deltaTax :=
-  ⟨klCost, rfl, fun N hN => Nat.lt_of_lt_of_le hN (by have h := Nat.mul_le_mul_left N hdelta; rw [Nat.mul_one] at h; exact h)⟩
+  ⟨klCost, rfl, fun N hN => Nat.lt_of_lt_of_le hN (by
+    have h := Nat.mul_le_mul_left N hdelta
+    rw [Nat.mul_one] at h
+    exact h)⟩
 
 theorem intent_boundary_decomposition_unique_frontier
     (B : PhysicalBounds) (g : UniversalLangDesign) (hopt : UniversalParetoOptimal B g) :

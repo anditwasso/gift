@@ -19,21 +19,29 @@ in a single command using only the Python 3 standard library:
        - `scripts/check_tcb_sloc.py`
        - `spec/machine/check_clean_spec.py`
 
-  3. Exact Asset Counts & Legacy Artifact Absence:
+  3. Exact Asset Counts, Required Files & Legacy Artifact Absence:
      Verifies exact file counts:
-       - `examples/v1_showcase/` : 6 files
+       - `examples/v1_showcase/` : 7 `.gift` files (including `07_full_stack_runtime_app.gift`)
        - `std/`                  : 58 `.gift` files
        - `compiler/`             : 10 `.gift` files
-       - `proofs/lean4/`         : 95 `.lean` files
+       - `proofs/lean4/`         : 96 `.lean` files (including `Gift/Refinement/TcbRustEquivalence.lean`)
      And asserts legacy paths are completely removed:
        - `examples/basics`
        - `.github/workflows/rust-lean-ci.yml`
+
+  4. Formatting, Readability & Rustdoc Gate:
+     - Verifies `cargo fmt --all -- --check` exits with code 0.
+     - Verifies `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet`
+       exits with code 0 (unless `--skip-rustdoc` is passed for fast mode).
+     - Verifies 0 Lean files in `proofs/lean4/Gift/` contain crammed `>100`-char
+       multi-branch lines (`len(line) > 100 and ('| ' in line and '=>' in line)`).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -57,16 +65,24 @@ CONSTITUTIONAL_SUBGATES: Tuple[str, ...] = (
 )
 
 EXPECTED_ASSET_COUNTS: Tuple[Tuple[str, Optional[str], int], ...] = (
-    ("examples/v1_showcase", None, 6),
+    ("examples/v1_showcase", ".gift", 7),
     ("std", ".gift", 58),
     ("compiler", ".gift", 10),
-    ("proofs/lean4", ".lean", 95),
+    ("proofs/lean4", ".lean", 96),
+)
+
+REQUIRED_ASSET_FILES: Tuple[str, ...] = (
+    "examples/v1_showcase/07_full_stack_runtime_app.gift",
+    "proofs/lean4/Gift/Refinement/TcbRustEquivalence.lean",
 )
 
 FORBIDDEN_LEGACY_PATHS: Tuple[str, ...] = (
     "examples/basics",
     ".github/workflows/rust-lean-ci.yml",
 )
+
+LEAN_READABILITY_DIR = "proofs/lean4/Gift"
+LEAN_MAX_MULTI_BRANCH_LINE_LEN = 100
 
 CHANGELOG_SECTION_RE = re.compile(r"^##\s+\[([^\]]+)\]")
 ALLOWED_CHANGELOG_SECTION = "0.1.0"
@@ -100,9 +116,40 @@ class AssetCountResult:
 
 
 @dataclass
+class RequiredFileResult:
+    path: str
+    exists: bool
+
+
+@dataclass
 class LegacyPathResult:
     path: str
     absent: bool
+
+
+@dataclass
+class CargoFmtResult:
+    returncode: int
+    passed: bool
+    stdout: str
+    stderr: str
+
+
+@dataclass
+class CargoDocResult:
+    returncode: int
+    passed: bool
+    skipped: bool
+    stdout: str
+    stderr: str
+
+
+@dataclass
+class LeanCrampedLineHit:
+    file: str
+    line: int
+    length: int
+    excerpt: str
 
 
 @dataclass
@@ -113,7 +160,13 @@ class AuditReport:
     zombie_missing_targets: List[str] = field(default_factory=list)
     subgates: List[SubgateResult] = field(default_factory=list)
     asset_counts: List[AssetCountResult] = field(default_factory=list)
+    required_files: List[RequiredFileResult] = field(default_factory=list)
     legacy_paths: List[LegacyPathResult] = field(default_factory=list)
+    cargo_fmt: Optional[CargoFmtResult] = None
+    cargo_doc: Optional[CargoDocResult] = None
+    lean_files_scanned: int = 0
+    lean_readability_dir_exists: bool = False
+    lean_cramped_hits: List[LeanCrampedLineHit] = field(default_factory=list)
 
     @property
     def gate1_passed(self) -> bool:
@@ -127,12 +180,29 @@ class AuditReport:
     def gate3_passed(self) -> bool:
         return (
             all(a.passed for a in self.asset_counts)
+            and all(r.exists for r in self.required_files)
             and all(p.absent for p in self.legacy_paths)
         )
 
     @property
+    def gate4_passed(self) -> bool:
+        return (
+            self.cargo_fmt is not None
+            and self.cargo_fmt.passed
+            and self.cargo_doc is not None
+            and self.cargo_doc.passed
+            and self.lean_readability_dir_exists
+            and not self.lean_cramped_hits
+        )
+
+    @property
     def overall_passed(self) -> bool:
-        return self.gate1_passed and self.gate2_passed and self.gate3_passed
+        return (
+            self.gate1_passed
+            and self.gate2_passed
+            and self.gate3_passed
+            and self.gate4_passed
+        )
 
 
 def collect_zombie_scan_targets(
@@ -273,8 +343,8 @@ def run_gate2_constitutional_subgates(repo_root: Path) -> List[SubgateResult]:
 
 def run_gate3_assets_and_legacy(
     repo_root: Path,
-) -> Tuple[List[AssetCountResult], List[LegacyPathResult]]:
-    """Gate 3: Verify exact asset counts and removal of legacy v0.1 paths."""
+) -> Tuple[List[AssetCountResult], List[RequiredFileResult], List[LegacyPathResult]]:
+    """Gate 3: Verify exact asset counts, required files, and removal of legacy paths."""
     asset_results: List[AssetCountResult] = []
     for rel_dir, ext, expected in EXPECTED_ASSET_COUNTS:
         dir_path = repo_root / rel_dir
@@ -308,6 +378,13 @@ def run_gate3_assets_and_legacy(
             )
         )
 
+    required_results: List[RequiredFileResult] = []
+    for rel_file in REQUIRED_ASSET_FILES:
+        target = repo_root / rel_file
+        required_results.append(
+            RequiredFileResult(path=rel_file, exists=target.is_file())
+        )
+
     legacy_results: List[LegacyPathResult] = []
     for rel_path in FORBIDDEN_LEGACY_PATHS:
         target = repo_root / rel_path
@@ -315,7 +392,101 @@ def run_gate3_assets_and_legacy(
             LegacyPathResult(path=rel_path, absent=not target.exists())
         )
 
-    return asset_results, legacy_results
+    return asset_results, required_results, legacy_results
+
+
+def run_gate4_formatting_and_readability(
+    repo_root: Path,
+    skip_rustdoc: bool = False,
+) -> Tuple[CargoFmtResult, CargoDocResult, int, bool, List[LeanCrampedLineHit]]:
+    """Gate 4: Verify cargo fmt, rustdoc zero-warning compliance, and Lean <=100-char readability."""
+    try:
+        proc = subprocess.run(
+            ["cargo", "fmt", "--all", "--", "--check"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        cargo_fmt = CargoFmtResult(
+            returncode=proc.returncode,
+            passed=proc.returncode == 0,
+            stdout=proc.stdout.strip(),
+            stderr=proc.stderr.strip(),
+        )
+    except FileNotFoundError as exc:
+        cargo_fmt = CargoFmtResult(
+            returncode=127,
+            passed=False,
+            stdout="",
+            stderr=f"cargo executable not found: {exc}",
+        )
+
+    if skip_rustdoc:
+        cargo_doc = CargoDocResult(
+            returncode=0,
+            passed=True,
+            skipped=True,
+            stdout="",
+            stderr="",
+        )
+    else:
+        rustdoc_env = os.environ.copy()
+        rustdoc_env["RUSTDOCFLAGS"] = "-D warnings"
+        try:
+            doc_proc = subprocess.run(
+                ["cargo", "doc", "--workspace", "--no-deps", "--quiet"],
+                cwd=str(repo_root),
+                env=rustdoc_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            cargo_doc = CargoDocResult(
+                returncode=doc_proc.returncode,
+                passed=doc_proc.returncode == 0,
+                skipped=False,
+                stdout=doc_proc.stdout.strip(),
+                stderr=doc_proc.stderr.strip(),
+            )
+        except FileNotFoundError as exc:
+            cargo_doc = CargoDocResult(
+                returncode=127,
+                passed=False,
+                skipped=False,
+                stdout="",
+                stderr=f"cargo executable not found: {exc}",
+            )
+
+    lean_dir = repo_root / LEAN_READABILITY_DIR
+    dir_exists = lean_dir.is_dir()
+    lean_files_scanned = 0
+    cramped_hits: List[LeanCrampedLineHit] = []
+
+    if dir_exists:
+        for lean_path in sorted(lean_dir.rglob("*.lean")):
+            if not lean_path.is_file():
+                continue
+            lean_files_scanned += 1
+            rel_posix = lean_path.resolve().relative_to(repo_root.resolve()).as_posix()
+            text = lean_path.read_text(encoding="utf-8", errors="replace")
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                if len(line) > LEAN_MAX_MULTI_BRANCH_LINE_LEN and (
+                    "| " in line and "=>" in line
+                ):
+                    excerpt = line.strip()
+                    if len(excerpt) > 120:
+                        excerpt = excerpt[:117] + "..."
+                    cramped_hits.append(
+                        LeanCrampedLineHit(
+                            file=rel_posix,
+                            line=lineno,
+                            length=len(line),
+                            excerpt=excerpt,
+                        )
+                    )
+
+    return cargo_fmt, cargo_doc, lean_files_scanned, dir_exists, cramped_hits
 
 
 def print_human_report(report: AuditReport, verbose: bool = False) -> None:
@@ -357,7 +528,7 @@ def print_human_report(report: AuditReport, verbose: bool = False) -> None:
 
     # Gate 3
     g3_tag = "PASS" if report.gate3_passed else "FAIL"
-    print(f"[{g3_tag}] Gate 3: Exact Asset Counts & Legacy Deletion")
+    print(f"[{g3_tag}] Gate 3: Exact Asset Counts, Required Files & Legacy Deletion")
     for asset in report.asset_counts:
         a_tag = "OK  " if asset.passed else "FAIL"
         kind = f"*{asset.extension} files" if asset.extension else "files"
@@ -365,13 +536,67 @@ def print_human_report(report: AuditReport, verbose: bool = False) -> None:
         print(
             f"  [{a_tag}] {asset.directory}/: {asset.actual} / {asset.expected} {kind}{suffix}"
         )
+    for req in report.required_files:
+        r_tag = "OK  " if req.exists else "FAIL"
+        status = "present" if req.exists else "MISSING"
+        print(f"  [{r_tag}] required file {req.path}: {status}")
     for legacy in report.legacy_paths:
         l_tag = "OK  " if legacy.absent else "FAIL"
         status = "removed" if legacy.absent else "STILL EXISTS"
         print(f"  [{l_tag}] legacy path {legacy.path}: {status}")
 
+    # Gate 4
+    g4_tag = "PASS" if report.gate4_passed else "FAIL"
+    print(
+        f"[{g4_tag}] Gate 4: Formatting, Readability & Rustdoc "
+        f"(cargo fmt + rustdoc + Lean <=100-char)"
+    )
+    if report.cargo_fmt is not None:
+        cf_tag = "OK  " if report.cargo_fmt.passed else "FAIL"
+        print(f"  [{cf_tag}] cargo fmt --all -- --check (exit={report.cargo_fmt.returncode})")
+        if verbose or not report.cargo_fmt.passed:
+            if report.cargo_fmt.stdout:
+                for line in report.cargo_fmt.stdout.splitlines():
+                    print(f"         stdout: {line}")
+            if report.cargo_fmt.stderr:
+                for line in report.cargo_fmt.stderr.splitlines():
+                    print(f"         stderr: {line}")
+    if report.cargo_doc is not None:
+        if report.cargo_doc.skipped:
+            print(
+                '  [SKIP] RUSTDOCFLAGS="-D warnings" cargo doc --workspace '
+                "--no-deps --quiet (--skip-rustdoc)"
+            )
+        else:
+            cd_tag = "OK  " if report.cargo_doc.passed else "FAIL"
+            print(
+                '  ['
+                f"{cd_tag}] RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace "
+                f"--no-deps --quiet (exit={report.cargo_doc.returncode})"
+            )
+            if verbose or not report.cargo_doc.passed:
+                if report.cargo_doc.stdout:
+                    for line in report.cargo_doc.stdout.splitlines():
+                        print(f"         stdout: {line}")
+                if report.cargo_doc.stderr:
+                    for line in report.cargo_doc.stderr.splitlines():
+                        print(f"         stderr: {line}")
+    lean_ok = report.lean_readability_dir_exists and not report.lean_cramped_hits
+    ln_tag = "OK  " if lean_ok else "FAIL"
+    if not report.lean_readability_dir_exists:
+        print(f"  [{ln_tag}] {LEAN_READABILITY_DIR}/: directory missing")
+    else:
+        print(
+            f"  [{ln_tag}] {LEAN_READABILITY_DIR}/: {report.lean_files_scanned} .lean files scanned, "
+            f"{len(report.lean_cramped_hits)} crammed >{LEAN_MAX_MULTI_BRANCH_LINE_LEN}-char multi-branch lines"
+        )
+    for hit in report.lean_cramped_hits:
+        print(
+            f"  [CRAMPED] {hit.file}:{hit.line} ({hit.length} chars) -> {hit.excerpt}"
+        )
+
     if report.overall_passed:
-        print("PASS: v0.2 World-Standard Preflight Gate verified (3/3 gates clean).")
+        print("PASS: v0.2 World-Standard Preflight Gate verified (4/4 gates clean).")
     else:
         print("FAIL: v0.2 World-Standard Preflight Gate failed. See violations above.")
 
@@ -396,6 +621,11 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Print full stdout/stderr from passing constitutional sub-gates.",
     )
+    parser.add_argument(
+        "--skip-rustdoc",
+        action="store_true",
+        help="Skip `RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps --quiet` (fast mode).",
+    )
     return parser.parse_args(argv)
 
 
@@ -408,7 +638,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         repo_root, self_path
     )
     subgates = run_gate2_constitutional_subgates(repo_root)
-    asset_counts, legacy_paths = run_gate3_assets_and_legacy(repo_root)
+    asset_counts, required_files, legacy_paths = run_gate3_assets_and_legacy(repo_root)
+    cargo_fmt, cargo_doc, lean_files_scanned, lean_dir_exists, lean_cramped_hits = (
+        run_gate4_formatting_and_readability(
+            repo_root, skip_rustdoc=args.skip_rustdoc
+        )
+    )
 
     report = AuditReport(
         repo_root=str(repo_root),
@@ -417,7 +652,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         zombie_missing_targets=missing_targets,
         subgates=subgates,
         asset_counts=asset_counts,
+        required_files=required_files,
         legacy_paths=legacy_paths,
+        cargo_fmt=cargo_fmt,
+        cargo_doc=cargo_doc,
+        lean_files_scanned=lean_files_scanned,
+        lean_readability_dir_exists=lean_dir_exists,
+        lean_cramped_hits=lean_cramped_hits,
     )
 
     if args.json:
@@ -425,6 +666,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         payload["gate1_passed"] = report.gate1_passed
         payload["gate2_passed"] = report.gate2_passed
         payload["gate3_passed"] = report.gate3_passed
+        payload["gate4_passed"] = report.gate4_passed
         payload["overall_passed"] = report.overall_passed
         print(json.dumps(payload, indent=2))
     else:

@@ -4,10 +4,20 @@ use crate::workspace_index::WorkspaceIndex;
 
 /// Supported MCP tools exposed by the Gift compiler server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum McpTool { CheckDocument, HoverSymbol, GotoDefinition, Gfi2Summary }
+pub enum McpTool {
+    CheckDocument,
+    HoverSymbol,
+    GotoDefinition,
+    Gfi2Summary,
+}
 
 impl McpTool {
-    pub const ALL: [McpTool; 4] = [Self::CheckDocument, Self::HoverSymbol, Self::GotoDefinition, Self::Gfi2Summary];
+    pub const ALL: [McpTool; 4] = [
+        Self::CheckDocument,
+        Self::HoverSymbol,
+        Self::GotoDefinition,
+        Self::Gfi2Summary,
+    ];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -64,7 +74,12 @@ mod tests {
     fn mcp_bridge_returns_structured_hover_and_gfi2_summary() {
         let mut idx = WorkspaceIndex::new();
         idx.update_document("file:///ledger.gift", "type Account = { #1 id: I64 }\n");
-        assert!(handle_mcp_request(&idx, McpTool::HoverSymbol, "Account").contains("\"found\":true"));
-        assert!(handle_mcp_request(&idx, McpTool::Gfi2Summary, "file:///ledger.gift").contains("gfi2_gua_prefix"));
+        assert!(
+            handle_mcp_request(&idx, McpTool::HoverSymbol, "Account").contains("\"found\":true")
+        );
+        assert!(
+            handle_mcp_request(&idx, McpTool::Gfi2Summary, "file:///ledger.gift")
+                .contains("gfi2_gua_prefix")
+        );
     }
 }

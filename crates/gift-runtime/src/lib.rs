@@ -31,3 +31,7 @@ pub use secret_arena::SecretArena;
 pub use signal_coord::{ShutdownSignal, SignalCoordinator};
 pub use std_registry::{CapFlag, CapabilityGate, STD_MODULES};
 pub use vm::{RuntimeHost, UpqVm, VmError, VmRunResult};
+
+pub mod c_abi;
+
+pub mod std_host_bridge;

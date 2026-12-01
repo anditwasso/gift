@@ -14,15 +14,19 @@ def StrictSubset {Constraint : Type} (S₁ S₂ : CSet Constraint) : Prop :=
   Subset S₁ S₂ ∧ ∃ c, c ∈ S₂ ∧ c ∉ S₁
 def SatisfiesSet {Constraint Model : Type} (Sat : Model → Constraint → Prop) (M : Model)
     (S : CSet Constraint) : Prop := ∀ c ∈ S, Sat M c
-def IsSat {Constraint Model : Type} (Sat : Model → Constraint → Prop) (S : CSet Constraint) : Prop :=
+def IsSat {Constraint Model : Type} (Sat : Model → Constraint → Prop)
+    (S : CSet Constraint) : Prop :=
   ∃ M : Model, SatisfiesSet Sat M S
-def IsUnsat {Constraint Model : Type} (Sat : Model → Constraint → Prop) (S : CSet Constraint) : Prop :=
+def IsUnsat {Constraint Model : Type} (Sat : Model → Constraint → Prop)
+    (S : CSet Constraint) : Prop :=
   ¬ IsSat Sat S
 def IsMus {Constraint Model : Type} [DecidableEq Constraint] (Sat : Model → Constraint → Prop)
     (S : CSet Constraint) : Prop := IsUnsat Sat S ∧ ∀ c ∈ S, IsSat Sat (S.erase c)
 def IsMusStrict {Constraint Model : Type} (Sat : Model → Constraint → Prop)
-    (S : CSet Constraint) : Prop := IsUnsat Sat S ∧ ∀ T : CSet Constraint, StrictSubset T S → IsSat Sat T
-def IsMss {Constraint Model : Type} (Sat : Model → Constraint → Prop) (U S : CSet Constraint) : Prop :=
+    (S : CSet Constraint) : Prop :=
+  IsUnsat Sat S ∧ ∀ T : CSet Constraint, StrictSubset T S → IsSat Sat T
+def IsMss {Constraint Model : Type} (Sat : Model → Constraint → Prop)
+    (U S : CSet Constraint) : Prop :=
   Subset S U ∧ IsSat Sat S ∧ ∀ c ∈ U, c ∉ S → IsUnsat Sat (c :: S)
 def OracleSoundComplete {Constraint Model : Type} (Sat : Model → Constraint → Prop)
     (oracle : CSet Constraint → Bool) : Prop := ∀ S : CSet Constraint, oracle S = true ↔ IsSat Sat S
@@ -47,7 +51,8 @@ private theorem subset_cons_append {Constraint : Type} (c : Constraint) (a b : C
   · exact .inl ha
   · exact .inr (.inr hb)
 
-private theorem subset_append_cons_right {Constraint : Type} (c : Constraint) (a b : CSet Constraint) :
+private theorem subset_append_cons_right {Constraint : Type}
+    (c : Constraint) (a b : CSet Constraint) :
     Subset (a ++ b) (a ++ c :: b) := fun _ hx => by
   simp only [List.mem_append] at hx ⊢
   exact hx.elim .inl fun hb => .inr (.tail c hb)
@@ -131,7 +136,9 @@ theorem mus_nodup {Constraint Model : Type} [DecidableEq Constraint]
   induction l₂ generalizing l₁ with
   | nil => exact List.nodup_nil
   | cons x xs ih =>
-    rw [List.nodup_cons]; refine ⟨fun hx_in_xs => ?_, ih (l₁ ++ [x]) (by rw [heq, List.append_assoc]; rfl)⟩
+    rw [List.nodup_cons]
+    refine ⟨fun hx_in_xs => ?_,
+      ih (l₁ ++ [x]) (by rw [heq, List.append_assoc]; rfl)⟩
     have hx_in_S : x ∈ S := by rw [heq]; exact List.mem_append_right l₁ (.head xs)
     refine hunsat (sat_antitone (fun c hc => ?_) (hmin x hx_in_S))
     by_cases hcx : c = x
@@ -156,7 +163,9 @@ theorem isMus_implies_isMusStrict {Constraint Model : Type} [DecidableEq Constra
 theorem isMusStrict_implies_isMus {Constraint Model : Type} [DecidableEq Constraint]
     {Sat : Model → Constraint → Prop} {S : CSet Constraint}
     (hnodup : S.Nodup) (hstrict : IsMusStrict Sat S) : IsMus Sat S :=
-  ⟨hstrict.1, fun c hcS => hstrict.2 (S.erase c) ⟨erase_subset S c, c, hcS, not_mem_erase_of_nodup hnodup⟩⟩
+  ⟨hstrict.1,
+   fun c hcS =>
+     hstrict.2 (S.erase c) ⟨erase_subset S c, c, hcS, not_mem_erase_of_nodup hnodup⟩⟩
 
 /-! ## Section 5: MARCO Deletion-Based MUS Shrinker (`shrinkMus`) -/
 
@@ -179,7 +188,8 @@ theorem shrinkMusAux_subset {Constraint : Type} (oracle : CSet Constraint → Bo
     · exact subset_trans (ih (c :: kept)) (subset_cons_append c kept rest)
     · exact subset_trans (ih kept) (subset_append_cons_right c kept rest)
 
-theorem shrinkMus_subset {Constraint : Type} (oracle : CSet Constraint → Bool) (S : CSet Constraint) :
+theorem shrinkMus_subset {Constraint : Type}
+    (oracle : CSet Constraint → Bool) (S : CSet Constraint) :
     Subset (shrinkMus oracle S) S := by
   simpa [shrinkMus] using shrinkMusAux_subset oracle [] S
 
@@ -189,7 +199,9 @@ private theorem shrinkMusAux_invariant {Constraint Model : Type} [DecidableEq Co
     (hunsat : IsUnsat Sat (kept ++ rem)) (hmin : ∀ x ∈ kept, IsSat Sat ((kept.erase x) ++ rem)) :
     IsMus Sat (shrinkMusAux oracle kept rem) := by
   induction rem generalizing kept with
-  | nil => simp only [shrinkMusAux]; exact ⟨by simpa using hunsat, fun x hx => by simpa using hmin x hx⟩
+  | nil =>
+    simp only [shrinkMusAux]
+    exact ⟨by simpa using hunsat, fun x hx => by simpa using hmin x hx⟩
   | cons c rest ih =>
     simp only [shrinkMusAux]
     by_cases htest : oracle (kept ++ rest) = true
@@ -286,13 +298,15 @@ theorem growMss_is_mss {Constraint Model : Type} {Sat : Model → Constraint →
     {S U : CSet Constraint} (hsub : Subset S U) (hsat : IsSat Sat S) :
     IsMss Sat U (growMss oracle S U) ∧ Subset S (growMss oracle S U) := by
   rcases growMssAux_invariant horacle S U hsat with ⟨hsat_res, hmax⟩
-  exact ⟨⟨fun x hx => (List.mem_append.mp (growMssAux_subset_union oracle S U x hx)).elim (hsub x) id,
+  exact ⟨⟨fun x hx =>
+      (List.mem_append.mp (growMssAux_subset_union oracle S U x hx)).elim (hsub x) id,
     hsat_res, hmax⟩, growMssAux_subset_acc oracle S U⟩
 
 theorem marco_block_up_sound {Constraint Model : Type} [DecidableEq Constraint]
     {Sat : Model → Constraint → Prop} {U S : CSet Constraint}
     (hunsat : IsUnsat Sat U) (hstrict : StrictSubset U S) : IsUnsat Sat S ∧ ¬ IsMus Sat S :=
-  ⟨unsat_monotone hstrict.1 hunsat, fun hmus => hunsat ((isMus_implies_isMusStrict hmus).2 U hstrict)⟩
+  ⟨unsat_monotone hstrict.1 hunsat,
+   fun hmus => hunsat ((isMus_implies_isMusStrict hmus).2 U hstrict)⟩
 
 theorem marco_block_down_sound {Constraint Model : Type} [DecidableEq Constraint]
     {Sat : Model → Constraint → Prop} {M S : CSet Constraint}
@@ -316,7 +330,8 @@ theorem not_consequence_iff_exists_witness {Constraint Model : Type}
 
 theorem unsat_refutation_implies_consequence {Constraint Model : Type}
     {Sat : Model → Constraint → Prop} {premises : CSet Constraint} {spec negSpec : Constraint}
-    (hneg : ∀ M : Model, Sat M negSpec ↔ ¬ Sat M spec) (hunsat : IsUnsat Sat (negSpec :: premises)) :
+    (hneg : ∀ M : Model, Sat M negSpec ↔ ¬ Sat M spec)
+    (hunsat : IsUnsat Sat (negSpec :: premises)) :
     SemanticConsequence Sat premises spec := fun M hM =>
   Classical.byContradiction fun hnspec =>
     hunsat ⟨M, fun c hc => by
@@ -333,7 +348,9 @@ theorem mus_explains_consequence {Constraint Model : Type} [DecidableEq Constrai
       ∀ p ∈ U.erase negSpec, ¬ SemanticConsequence Sat ((U.erase negSpec).erase p) spec) ∧
     (negSpec ∉ U → Subset U premises ∧ IsUnsat Sat U) := by
   refine ⟨fun hneg_in => ?_, fun hneg_not_in => ⟨fun c hc => ?_, hmus.1⟩⟩
-  · refine ⟨unsat_refutation_implies_consequence hneg (unsat_monotone (fun c hc => ?_) hmus.1), fun p hp_in => ?_⟩
+  · refine ⟨unsat_refutation_implies_consequence hneg
+        (unsat_monotone (fun c hc => ?_) hmus.1),
+      fun p hp_in => ?_⟩
     · by_cases hcn : c = negSpec
       · subst hcn; exact .head _
       · exact .tail _ (mem_erase_of_ne hcn hc)

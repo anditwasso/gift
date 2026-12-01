@@ -37,7 +37,11 @@ fn block_id(idx: usize) -> Option<BlockId> {
 
 fn build_cfg_from_arena(arena: &UpqFunctionArena) -> CfgView {
     let num_blocks = arena.block_count();
-    let entry = if num_blocks > 0 { BlockId(0) } else { BlockId::NONE };
+    let entry = if num_blocks > 0 {
+        BlockId(0)
+    } else {
+        BlockId::NONE
+    };
     let mut cfg = CfgView::new(num_blocks, entry);
 
     let mut add_targets = |src: BlockId, targets: &[u32]| {
@@ -235,7 +239,12 @@ pub fn compute_liveness_and_last_uses(arena: &UpqFunctionArena) -> LivenessResul
                 continue;
             };
             collect_valid_operands(arena, node, node_id, &mut operand_buf);
-            block_use[b_idx].extend(operand_buf.iter().copied().filter(|v| !seen_defs.contains(v)));
+            block_use[b_idx].extend(
+                operand_buf
+                    .iter()
+                    .copied()
+                    .filter(|v| !seen_defs.contains(v)),
+            );
             seen_defs.insert(node_id);
             block_defs[b_idx].insert(node_id);
         }
@@ -261,7 +270,9 @@ pub fn compute_liveness_and_last_uses(arena: &UpqFunctionArena) -> LivenessResul
         enqueue(idx, &mut worklist, &mut in_worklist);
     }
 
-    let max_iterations = num_blocks.saturating_mul(num_nodes.saturating_add(2)).max(64);
+    let max_iterations = num_blocks
+        .saturating_mul(num_nodes.saturating_add(2))
+        .max(64);
     let mut iterations = 0usize;
 
     while let Some(b_idx) = worklist.pop_front() {
@@ -300,7 +311,12 @@ pub fn compute_liveness_and_last_uses(arena: &UpqFunctionArena) -> LivenessResul
     // Values live across natural loop back-edges or cyclic SCC retreating edges.
     let rpo_pos = rpo_positions(&dom, num_blocks);
     let mut cyclic_scc = vec![false; num_blocks];
-    for blk in loops.sccs.iter().filter(|s| s.is_cyclic).flat_map(|s| &s.blocks) {
+    for blk in loops
+        .sccs
+        .iter()
+        .filter(|s| s.is_cyclic)
+        .flat_map(|s| &s.blocks)
+    {
         if let Some(slot) = cyclic_scc.get_mut(blk.index()) {
             *slot = true;
         }
@@ -499,8 +515,20 @@ pub fn plan_pettis_hansen_layout(arena: &UpqFunctionArena) -> BlockLayoutPlan {
 
     let mut ordered_blocks = Vec::with_capacity(num_blocks);
     let mut cold_blocks = Vec::new();
-    emit_chains(&hot_heads, &next_in_chain, num_blocks, &mut ordered_blocks, None);
-    emit_chains(&cold_heads, &next_in_chain, num_blocks, &mut ordered_blocks, Some(&mut cold_blocks));
+    emit_chains(
+        &hot_heads,
+        &next_in_chain,
+        num_blocks,
+        &mut ordered_blocks,
+        None,
+    );
+    emit_chains(
+        &cold_heads,
+        &next_in_chain,
+        num_blocks,
+        &mut ordered_blocks,
+        Some(&mut cold_blocks),
+    );
 
     let fallthrough_edges = ordered_blocks
         .windows(2)
@@ -566,7 +594,10 @@ pub struct PackedRecordLayout {
 }
 
 fn normalize_align(align: u32) -> u32 {
-    align.max(1).checked_next_power_of_two().unwrap_or(1u32 << 31)
+    align
+        .max(1)
+        .checked_next_power_of_two()
+        .unwrap_or(1u32 << 31)
 }
 
 fn align_up(offset: u32, align: u32) -> u32 {
@@ -608,7 +639,10 @@ pub fn pack_record_layout(
         };
     }
 
-    let norm_aligns: Vec<u32> = fields.iter().map(|f| normalize_align(f.align_bytes)).collect();
+    let norm_aligns: Vec<u32> = fields
+        .iter()
+        .map(|f| normalize_align(f.align_bytes))
+        .collect();
     let mut adj: Vec<BTreeMap<usize, u64>> = vec![BTreeMap::new(); n];
     let mut total_affinity = vec![0u64; n];
     let mut has_any_affinity = false;
@@ -649,7 +683,12 @@ pub fn pack_record_layout(
                     .filter(|&(&nbr, _)| !placed[nbr] && !fields[nbr].concurrent_write)
                     .map(|(_, &w)| w)
                     .sum();
-                Some((fields[idx].hot_weight, unplaced_aff, norm_aligns[idx], Reverse(idx)))
+                Some((
+                    fields[idx].hot_weight,
+                    unplaced_aff,
+                    norm_aligns[idx],
+                    Reverse(idx),
+                ))
             }) else {
                 break;
             };
@@ -667,8 +706,10 @@ pub fn pack_record_layout(
                             return None;
                         }
                         if affinity_only {
-                            let aff: u64 =
-                                group.iter().filter_map(|&m| adj[m].get(&idx).copied()).sum();
+                            let aff: u64 = group
+                                .iter()
+                                .filter_map(|&m| adj[m].get(&idx).copied())
+                                .sum();
                             (aff > 0).then_some((
                                 aff,
                                 fields[idx].hot_weight,
@@ -706,7 +747,11 @@ pub fn pack_record_layout(
     let (mut cursor, mut total_align, mut raw_data_bytes) = (0u32, 1u32, 0u32);
     let mut place = |idx: usize, align: u32, bump_zero: bool, concurrent_write: bool| {
         let spec = &fields[idx];
-        let min_cursor = if bump_zero { cursor.saturating_add(1) } else { cursor };
+        let min_cursor = if bump_zero {
+            cursor.saturating_add(1)
+        } else {
+            cursor
+        };
         let offset = align_up(min_cursor, align);
         cursor = offset.saturating_add(spec.size_bytes);
         total_align = total_align.max(align);
@@ -750,29 +795,65 @@ mod tests {
     struct TestCfg(CfgBuilder);
 
     impl TestCfg {
-        fn new() -> Self { Self(CfgBuilder::new()) }
-        fn blocks<const N: usize>(&mut self) -> [BlockId; N] { std::array::from_fn(|_| self.0.new_block()) }
-        fn at(&mut self, b: BlockId) { self.0.switch_to_block(b); }
-        fn edges(&mut self, es: &[(BlockId, BlockId)]) { for &(s, d) in es { self.0.add_edge(s, d); } }
-        fn finish(self, id: u32) -> UpqFunctionArena { self.0.finish(u64::from(id), 1) }
+        fn new() -> Self {
+            Self(CfgBuilder::new())
+        }
+        fn blocks<const N: usize>(&mut self) -> [BlockId; N] {
+            std::array::from_fn(|_| self.0.new_block())
+        }
+        fn at(&mut self, b: BlockId) {
+            self.0.switch_to_block(b);
+        }
+        fn edges(&mut self, es: &[(BlockId, BlockId)]) {
+            for &(s, d) in es {
+                self.0.add_edge(s, d);
+            }
+        }
+        fn finish(self, id: u32) -> UpqFunctionArena {
+            self.0.finish(u64::from(id), 1)
+        }
 
         fn pure(&mut self, op: OpCode, a: u32, b: u32, ty: TypeId) -> NodeId {
-            let m = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3);
-            self.0.emit(UpqNode::new(op, m, NodeFlags::EMPTY.with(NodeFlags::IS_PURE), a, b, 0), ty, DebugSpan::DUMMY)
+            let m = NodeMeta::pack(
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                OperandEnc::Inline3,
+            );
+            self.0.emit(
+                UpqNode::new(op, m, NodeFlags::EMPTY.with(NodeFlags::IS_PURE), a, b, 0),
+                ty,
+                DebugSpan::DUMMY,
+            )
         }
 
         fn term(&mut self, op: OpCode, unwind: UnwindTier, a: u32, b: u32, c: u32) -> NodeId {
             let m = NodeMeta::pack(ZoneTag::ZoneA, unwind, MultGrade::Zero, OperandEnc::Inline3);
             let f = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-            self.0.emit(UpqNode::new(op, m, f, a, b, c), TY_UNIT, DebugSpan::DUMMY)
+            self.0
+                .emit(UpqNode::new(op, m, f, a, b, c), TY_UNIT, DebugSpan::DUMMY)
         }
 
-        fn param(&mut self, idx: u32, ty: TypeId) -> NodeId { self.pure(OpCode::Param, idx, 0, ty) }
-        fn iadd(&mut self, a: NodeId, b: NodeId) -> NodeId { self.pure(OpCode::IAdd, a.raw(), b.raw(), TY_I64) }
-        fn ret(&mut self, val: NodeId) -> NodeId { self.term(OpCode::Return, UnwindTier::NoUnwind, val.raw(), 0, 0) }
-        fn jump(&mut self, target: BlockId) { self.term(OpCode::Jump, UnwindTier::NoUnwind, target.raw(), 0, 0); }
+        fn param(&mut self, idx: u32, ty: TypeId) -> NodeId {
+            self.pure(OpCode::Param, idx, 0, ty)
+        }
+        fn iadd(&mut self, a: NodeId, b: NodeId) -> NodeId {
+            self.pure(OpCode::IAdd, a.raw(), b.raw(), TY_I64)
+        }
+        fn ret(&mut self, val: NodeId) -> NodeId {
+            self.term(OpCode::Return, UnwindTier::NoUnwind, val.raw(), 0, 0)
+        }
+        fn jump(&mut self, target: BlockId) {
+            self.term(OpCode::Jump, UnwindTier::NoUnwind, target.raw(), 0, 0);
+        }
         fn branch(&mut self, c: NodeId, t: BlockId, f: BlockId) -> NodeId {
-            self.term(OpCode::Branch, UnwindTier::NoUnwind, c.raw(), t.raw(), f.raw())
+            self.term(
+                OpCode::Branch,
+                UnwindTier::NoUnwind,
+                c.raw(),
+                t.raw(),
+                f.raw(),
+            )
         }
         fn i64(&mut self, val: u64) -> NodeId {
             let node = UpqNode::with_imm64(
@@ -788,8 +869,20 @@ mod tests {
         }
     }
 
-    fn field(name: &str, size_bytes: u32, align_bytes: u32, hot_weight: u32, cw: bool) -> FieldSpec {
-        FieldSpec { name: String::from(name), size_bytes, align_bytes, hot_weight, concurrent_write: cw }
+    fn field(
+        name: &str,
+        size_bytes: u32,
+        align_bytes: u32,
+        hot_weight: u32,
+        cw: bool,
+    ) -> FieldSpec {
+        FieldSpec {
+            name: String::from(name),
+            size_bytes,
+            align_bytes,
+            hot_weight,
+            concurrent_write: cw,
+        }
     }
 
     #[test]
@@ -836,8 +929,12 @@ mod tests {
         let res = compute_liveness_and_last_uses(&g.finish(2));
         assert!(res.converged);
         for set in [
-            &res.live_out[b0.index()], &res.live_in[b1.index()], &res.live_out[b1.index()],
-            &res.live_in[b2.index()], &res.live_out[b2.index()], &res.live_in[b3.index()],
+            &res.live_out[b0.index()],
+            &res.live_in[b1.index()],
+            &res.live_out[b1.index()],
+            &res.live_in[b2.index()],
+            &res.live_out[b2.index()],
+            &res.live_in[b3.index()],
         ] {
             assert!(set.contains(&p0.raw()));
         }
@@ -936,19 +1033,52 @@ mod tests {
         let layout = pack_record_layout(&specs, &[]);
         let names: Vec<&str> = layout.fields.iter().map(|f| f.name.as_str()).collect();
         let offsets: Vec<u32> = layout.fields.iter().map(|f| f.offset).collect();
-        assert_eq!(names, vec!["id_first", "id_second", "count", "tag", "flag_a", "flag_b"]);
+        assert_eq!(
+            names,
+            vec!["id_first", "id_second", "count", "tag", "flag_a", "flag_b"]
+        );
         assert_eq!(offsets, vec![0, 8, 16, 20, 22, 23]);
-        assert_eq!((layout.total_size, layout.total_align, layout.padding_bytes, layout.cache_lines), (24, 8, 0, 1));
+        assert_eq!(
+            (
+                layout.total_size,
+                layout.total_align,
+                layout.padding_bytes,
+                layout.cache_lines
+            ),
+            (24, 8, 0, 1)
+        );
     }
 
     #[test]
     fn pack_record_groups_high_affinity_hot_fields_in_same_cache_line() {
         let specs: Vec<FieldSpec> = (0..10u32)
-            .map(|i| field(&format!("f{i}"), 8, 8, if i == 0 || i == 9 { 100 } else { 5 }, false))
+            .map(|i| {
+                field(
+                    &format!("f{i}"),
+                    8,
+                    8,
+                    if i == 0 || i == 9 { 100 } else { 5 },
+                    false,
+                )
+            })
             .collect();
         let layout = pack_record_layout(&specs, &[(0, 9, 500)]);
-        assert_eq!((layout.total_size, layout.total_align, layout.padding_bytes, layout.cache_lines), (80, 8, 0, 2));
-        let line_of = |name: &str| layout.fields.iter().find(|f| f.name == name).map(|f| f.cache_line);
+        assert_eq!(
+            (
+                layout.total_size,
+                layout.total_align,
+                layout.padding_bytes,
+                layout.cache_lines
+            ),
+            (80, 8, 0, 2)
+        );
+        let line_of = |name: &str| {
+            layout
+                .fields
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.cache_line)
+        };
         assert_eq!(line_of("f0"), Some(0));
         assert_eq!(line_of("f9"), Some(0));
     }
@@ -962,8 +1092,14 @@ mod tests {
         ];
         let layout = pack_record_layout(&specs, &[]);
         assert_eq!(layout.total_align, FALSE_SHARING_ISOLATION_BYTES);
-        assert_eq!((layout.fields[0].name.as_str(), layout.fields[0].offset), ("read_mostly_id", 0));
-        for (i, (name, expected_off)) in [("writer_a_seq", 128), ("writer_b_seq", 256)].into_iter().enumerate() {
+        assert_eq!(
+            (layout.fields[0].name.as_str(), layout.fields[0].offset),
+            ("read_mostly_id", 0)
+        );
+        for (i, (name, expected_off)) in [("writer_a_seq", 128), ("writer_b_seq", 256)]
+            .into_iter()
+            .enumerate()
+        {
             let f = &layout.fields[i + 1];
             assert_eq!((f.name.as_str(), f.offset), (name, expected_off));
             assert!(f.offset.is_multiple_of(128) && f.concurrent_write);
@@ -975,13 +1111,30 @@ mod tests {
     fn empty_inputs_handled_deterministically() {
         let empty = UpqFunctionArena::new(99, 1);
         let liveness = compute_liveness_and_last_uses(&empty);
-        assert!(liveness.converged && liveness.live_in.is_empty() && liveness.live_out.is_empty() && liveness.last_use_nodes.is_empty());
+        assert!(
+            liveness.converged
+                && liveness.live_in.is_empty()
+                && liveness.live_out.is_empty()
+                && liveness.last_use_nodes.is_empty()
+        );
 
         let plan = plan_pettis_hansen_layout(&empty);
-        assert!(plan.ordered_blocks.is_empty() && plan.cold_blocks.is_empty() && plan.fallthrough_edges == 0);
+        assert!(
+            plan.ordered_blocks.is_empty()
+                && plan.cold_blocks.is_empty()
+                && plan.fallthrough_edges == 0
+        );
 
         let layout = pack_record_layout(&[], &[]);
         assert!(layout.fields.is_empty());
-        assert_eq!((layout.total_size, layout.total_align, layout.padding_bytes, layout.cache_lines), (0, 1, 0, 0));
+        assert_eq!(
+            (
+                layout.total_size,
+                layout.total_align,
+                layout.padding_bytes,
+                layout.cache_lines
+            ),
+            (0, 1, 0, 0)
+        );
     }
 }

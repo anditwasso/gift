@@ -83,42 +83,88 @@ pub struct DecodedFlightFrame {
 /// Fail-closed decode/verification errors for `GFTREC01` frames and streams.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FlightRecordError {
-    TruncatedHeader { expected: usize, actual: usize },
+    TruncatedHeader {
+        expected: usize,
+        actual: usize,
+    },
     InvalidMagic([u8; 8]),
     UnsupportedVersion(u16),
     UnknownFrameKind(u16),
-    PayloadTooLarge { len: usize, max: usize },
-    TruncatedFrame { expected_total: usize, actual: usize },
-    TrailingBytes { expected_total: usize, actual: usize },
-    ChecksumMismatch { expected: [u8; 32], actual: [u8; 32] },
-    ChainBroken { seq: u64, expected_prev: [u8; 32], actual_prev: [u8; 32] },
-    NonMonotonicSeq { expected: u64, actual: u64 },
+    PayloadTooLarge {
+        len: usize,
+        max: usize,
+    },
+    TruncatedFrame {
+        expected_total: usize,
+        actual: usize,
+    },
+    TrailingBytes {
+        expected_total: usize,
+        actual: usize,
+    },
+    ChecksumMismatch {
+        expected: [u8; 32],
+        actual: [u8; 32],
+    },
+    ChainBroken {
+        seq: u64,
+        expected_prev: [u8; 32],
+        actual_prev: [u8; 32],
+    },
+    NonMonotonicSeq {
+        expected: u64,
+        actual: u64,
+    },
 }
 
 impl fmt::Display for FlightRecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TruncatedHeader { expected, actual } => {
-                write!(f, "GFTREC01 truncated header: expected at least {expected} bytes, got {actual}")
+                write!(
+                    f,
+                    "GFTREC01 truncated header: expected at least {expected} bytes, got {actual}"
+                )
             }
             Self::InvalidMagic(m) => write!(f, "GFTREC01 invalid magic header: {m:?}"),
             Self::UnsupportedVersion(v) => write!(f, "GFTREC01 unsupported format version: {v}"),
             Self::UnknownFrameKind(k) => write!(f, "GFTREC01 unknown frame kind: {k}"),
             Self::PayloadTooLarge { len, max } => {
-                write!(f, "GFTREC01 payload length {len} exceeds maximum {max} bytes")
+                write!(
+                    f,
+                    "GFTREC01 payload length {len} exceeds maximum {max} bytes"
+                )
             }
-            Self::TruncatedFrame { expected_total, actual } => {
-                write!(f, "GFTREC01 truncated frame: expected {expected_total} bytes, got {actual}")
+            Self::TruncatedFrame {
+                expected_total,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "GFTREC01 truncated frame: expected {expected_total} bytes, got {actual}"
+                )
             }
-            Self::TrailingBytes { expected_total, actual } => {
-                write!(f, "GFTREC01 trailing bytes: expected {expected_total} bytes, got {actual}")
+            Self::TrailingBytes {
+                expected_total,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "GFTREC01 trailing bytes: expected {expected_total} bytes, got {actual}"
+                )
             }
             Self::ChecksumMismatch { .. } => write!(f, "GFTREC01 tamper-evident checksum mismatch"),
             Self::ChainBroken { seq, .. } => {
-                write!(f, "GFTREC01 broken causal prev_frame_hash chain at seq {seq}")
+                write!(
+                    f,
+                    "GFTREC01 broken causal prev_frame_hash chain at seq {seq}"
+                )
             }
             Self::NonMonotonicSeq { expected, actual } => {
-                write!(f, "GFTREC01 non-monotonic sequence number: expected {expected}, got {actual}")
+                write!(
+                    f,
+                    "GFTREC01 non-monotonic sequence number: expected {expected}, got {actual}"
+                )
             }
         }
     }
@@ -142,12 +188,11 @@ pub fn encode_frame(frame: &FlightRecordFrame) -> Result<(Vec<u8>, [u8; 32]), Fl
             max: MAX_FRAME_PAYLOAD_BYTES,
         });
     }
-    let payload_len = u32::try_from(frame.payload.len()).map_err(|_| {
-        FlightRecordError::PayloadTooLarge {
+    let payload_len =
+        u32::try_from(frame.payload.len()).map_err(|_| FlightRecordError::PayloadTooLarge {
             len: frame.payload.len(),
             max: MAX_FRAME_PAYLOAD_BYTES,
-        }
-    })?;
+        })?;
 
     let mut out = Vec::with_capacity(GFTREC01_MIN_FRAME_LEN + frame.payload.len());
     out.extend_from_slice(&GFTREC01_MAGIC);
@@ -185,7 +230,8 @@ fn decode_prefix_frame(bytes: &[u8]) -> Result<(DecodedFlightFrame, usize), Flig
     }
 
     let raw_kind = u16::from_le_bytes([bytes[10], bytes[11]]);
-    let kind = FrameKind::from_u16(raw_kind).ok_or(FlightRecordError::UnknownFrameKind(raw_kind))?;
+    let kind =
+        FrameKind::from_u16(raw_kind).ok_or(FlightRecordError::UnknownFrameKind(raw_kind))?;
 
     let seq = u64::from_le_bytes(bytes[12..20].try_into().expect("8-byte slice"));
     let logical_tick = u64::from_le_bytes(bytes[20..28].try_into().expect("8-byte slice"));
@@ -201,18 +247,19 @@ fn decode_prefix_frame(bytes: &[u8]) -> Result<(DecodedFlightFrame, usize), Flig
         });
     }
 
-    let payload_end = GFTREC01_HEADER_LEN
-        .checked_add(payload_len)
-        .ok_or(FlightRecordError::PayloadTooLarge {
+    let payload_end =
+        GFTREC01_HEADER_LEN
+            .checked_add(payload_len)
+            .ok_or(FlightRecordError::PayloadTooLarge {
+                len: payload_len,
+                max: MAX_FRAME_PAYLOAD_BYTES,
+            })?;
+    let total_len = payload_end.checked_add(GFTREC01_CHECKSUM_LEN).ok_or(
+        FlightRecordError::PayloadTooLarge {
             len: payload_len,
             max: MAX_FRAME_PAYLOAD_BYTES,
-        })?;
-    let total_len = payload_end
-        .checked_add(GFTREC01_CHECKSUM_LEN)
-        .ok_or(FlightRecordError::PayloadTooLarge {
-            len: payload_len,
-            max: MAX_FRAME_PAYLOAD_BYTES,
-        })?;
+        },
+    )?;
 
     if bytes.len() < total_len {
         return Err(FlightRecordError::TruncatedFrame {
@@ -262,7 +309,9 @@ pub fn decode_frame(bytes: &[u8]) -> Result<DecodedFlightFrame, FlightRecordErro
 
 /// Encode a causally chained stream of `GFTREC01` frames, returning `(stream_bytes, tip_checksum)`.
 /// Automatically enforces monotonic sequence numbers (`0, 1, 2, ...`) and exact `prev_frame_hash` linkage.
-pub fn encode_stream(frames: &[FlightRecordFrame]) -> Result<(Vec<u8>, [u8; 32]), FlightRecordError> {
+pub fn encode_stream(
+    frames: &[FlightRecordFrame],
+) -> Result<(Vec<u8>, [u8; 32]), FlightRecordError> {
     let mut out = Vec::new();
     let mut prev_hash = [0u8; 32];
     for (idx, frame) in frames.iter().enumerate() {
@@ -471,9 +520,15 @@ mod tests {
     #[test]
     fn gftrec01_chained_stream_verifies_causal_links_and_rejects_reordering() {
         let mut builder = FlightRecorderBuilder::new();
-        let h0 = builder.push(FrameKind::Step, 1, 1000, b"init".to_vec()).unwrap();
-        let h1 = builder.push(FrameKind::Effect, 2, 950, b"db.query".to_vec()).unwrap();
-        let h2 = builder.push(FrameKind::Checkpoint, 3, 900, b"snap".to_vec()).unwrap();
+        let h0 = builder
+            .push(FrameKind::Step, 1, 1000, b"init".to_vec())
+            .unwrap();
+        let h1 = builder
+            .push(FrameKind::Effect, 2, 950, b"db.query".to_vec())
+            .unwrap();
+        let h2 = builder
+            .push(FrameKind::Checkpoint, 3, 900, b"snap".to_vec())
+            .unwrap();
         assert_eq!(builder.tip_hash(), h2);
 
         let (stream, tip) = builder.finish().unwrap();

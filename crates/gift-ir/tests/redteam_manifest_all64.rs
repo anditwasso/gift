@@ -370,7 +370,11 @@ fn load_manifest_vector_ids(root: &Path) -> BTreeSet<String> {
         *domain_counts.entry(domain.to_string()).or_insert(0) += 1;
     }
 
-    assert_eq!(domain_counts.len(), 8, "manifest must have 8 domains D1..D8");
+    assert_eq!(
+        domain_counts.len(),
+        8,
+        "manifest must have 8 domains D1..D8"
+    );
     for d in 1..=8 {
         let key = format!("D{d}");
         assert_eq!(

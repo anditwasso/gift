@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
--- Gift Core v1.0 L2 IR/Backend Refinement: UPQ SSA trace LTS, forward simulation, branchless CT, multi-target equivalence.
+-- Gift Core v1.0 L2 IR/Backend Refinement: UPQ SSA trace LTS, forward simulation,
+-- branchless CT, multi-target equivalence.
 set_option autoImplicit false
 
 namespace Gift.Refinement.BackendBisimulation
@@ -7,11 +8,15 @@ namespace Gift.Refinement.BackendBisimulation
 /-! ## 1. UPQ SSA Observable Trace Semantics & Labeled Transition Systems -/
 
 inductive ObsEvent where
-  | printI64 (value : Int) | portIo (portId : Nat) (payload : Int) | trap (code : Nat)
+  | printI64 (value : Int)
+  | portIo (portId : Nat) (payload : Int)
+  | trap (code : Nat)
   deriving DecidableEq, Repr
 
 inductive BackendTarget where
-  | elf64X86_64 | wasm32 | rust0
+  | elf64X86_64
+  | wasm32
+  | rust0
   deriving DecidableEq, Repr
 
 structure UpqLts where
@@ -21,7 +26,8 @@ structure UpqLts where
   final : State → Int → Prop
 
 def emitObs : Option ObsEvent → List ObsEvent
-  | none => [] | some e => [e]
+  | none => []
+  | some e => [e]
 
 inductive StarStep (L : UpqLts) : L.State → List ObsEvent → L.State → Prop where
   | refl (s : L.State) : StarStep L s [] s
@@ -33,7 +39,9 @@ theorem StarStep.trans {L : UpqLts} {s₁ s₂ s₃ : L.State} {tr₁ tr₂ : Li
     StarStep L s₁ (tr₁ ++ tr₂) s₃ := by
   induction h₁ with
   | refl _ => simpa using h₂
-  | step hstep _ ih => rw [List.append_assoc]; exact StarStep.step hstep (ih h₂)
+  | step hstep _ ih =>
+    rw [List.append_assoc]
+    exact StarStep.step hstep (ih h₂)
 
 def Terminates (L : UpqLts) (tr : List ObsEvent) (code : Int) : Prop :=
   ∃ sf : L.State, StarStep L L.init tr sf ∧ L.final sf code
@@ -109,14 +117,22 @@ abbrev RegId := Nat
 
 inductive CtInstr where
   | ctSelect (dst condReg trueReg falseReg : RegId)
-  | ctXor (dst lhs rhs : RegId) | ctOr (dst lhs rhs : RegId) | ctSub (dst lhs rhs : RegId)
+  | ctXor (dst lhs rhs : RegId)
+  | ctOr (dst lhs rhs : RegId)
+  | ctSub (dst lhs rhs : RegId)
   deriving DecidableEq, Repr
 
 def CtInstr.opTag : CtInstr → Nat
-  | .ctSelect _ _ _ _ => 1 | .ctXor _ _ _ => 2 | .ctOr _ _ _ => 3 | .ctSub _ _ _ => 4
+  | .ctSelect _ _ _ _ => 1
+  | .ctXor _ _ _ => 2
+  | .ctOr _ _ _ => 3
+  | .ctSub _ _ _ => 4
 
 abbrev RegFile := RegId → Int
-def RegFile.set (rf : RegFile) (r : RegId) (v : Int) : RegFile := fun q => if q == r then v else rf q
+
+def RegFile.set (rf : RegFile) (r : RegId) (v : Int) : RegFile :=
+  fun q => if q == r then v else rf q
+
 def ctSelectVal (cond a b : Int) : Int := if cond != 0 then a else b
 
 def stepCtInstr (pc : Nat) (rf : RegFile) (ins : CtInstr) : RegFile × CtLeakEvent :=

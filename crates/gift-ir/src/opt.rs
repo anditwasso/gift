@@ -113,9 +113,15 @@ fn is_dce_root(node: &UpqNode) -> bool {
         || (node.flags & pinned) != 0
         || matches!(
             op,
-            OpCode::Param | OpCode::Call | OpCode::TailCall | OpCode::CallIndirect
-                | OpCode::Store | OpCode::Assert | OpCode::Assume
-                | OpCode::EffPerform | OpCode::EffHandle
+            OpCode::Param
+                | OpCode::Call
+                | OpCode::TailCall
+                | OpCode::CallIndirect
+                | OpCode::Store
+                | OpCode::Assert
+                | OpCode::Assume
+                | OpCode::EffPerform
+                | OpCode::EffHandle
         )
 }
 
@@ -257,16 +263,33 @@ mod tests {
     }
 
     fn inline_node(op: OpCode, mult: MultGrade, flags: NodeFlags, a: u32, b: u32) -> UpqNode {
-        let meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, mult, OperandEnc::Inline3);
+        let meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            mult,
+            OperandEnc::Inline3,
+        );
         UpqNode::new(op, meta, flags, a, b, 0)
     }
 
     fn pure_binop(op: OpCode, lhs: NodeId, rhs: NodeId) -> UpqNode {
-        inline_node(op, MultGrade::Unrestricted, NodeFlags::EMPTY.with(NodeFlags::IS_PURE), lhs.raw(), rhs.raw())
+        inline_node(
+            op,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+            lhs.raw(),
+            rhs.raw(),
+        )
     }
 
     fn param_node(index: u32) -> UpqNode {
-        inline_node(OpCode::Param, MultGrade::Unrestricted, NodeFlags::EMPTY.with(NodeFlags::IS_PURE), index, 0)
+        inline_node(
+            OpCode::Param,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+            index,
+            0,
+        )
     }
 
     fn ret_node(val: NodeId) -> UpqNode {
@@ -306,14 +329,22 @@ mod tests {
         let zero = b.emit(pure_const(0), TY_I64, DebugSpan::DUMMY);
         let one = b.emit(pure_const(1), TY_I64, DebugSpan::DUMMY);
         let add0 = b.emit(pure_binop(OpCode::IAdd, x, zero), TY_I64, DebugSpan::DUMMY);
-        let mul1 = b.emit(pure_binop(OpCode::IMul, add0, one), TY_I64, DebugSpan::DUMMY);
+        let mul1 = b.emit(
+            pure_binop(OpCode::IMul, add0, one),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
         b.emit(ret_node(mul1), TY_UNIT, DebugSpan::DUMMY);
 
         let mut arena = b.finish(2, 1);
         let stats = optimize_function(&mut arena);
         assert!(stats.simplified_identities >= 2);
         assert!(arena.validate());
-        let ret = arena.nodes.iter().find(|n| n.opcode() == Some(OpCode::Return)).expect("return");
+        let ret = arena
+            .nodes
+            .iter()
+            .find(|n| n.opcode() == Some(OpCode::Return))
+            .expect("return");
         assert_eq!(arena.nodes[ret.a as usize].opcode(), Some(OpCode::Param));
     }
 

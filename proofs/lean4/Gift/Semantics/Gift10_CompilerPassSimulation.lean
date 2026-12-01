@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(VerificationAndTCB)
--- Module 10: CompCert-Style Compiler Pass Forward Simulation, Pipeline Composition (P0 → P8), Determinism ⇒ Backward Simulation, and ANF/DCE Preservation.
+-- Module 10: CompCert-Style Compiler Pass Forward Simulation, Pipeline Composition (P0 → P8),
+-- Determinism ⇒ Backward Simulation, and ANF/DCE Preservation.
 
 namespace GiftCompilerSim
 
@@ -33,7 +34,9 @@ theorem StarStep.trans {Event : Type} {L : Lts Event}
     StarStep L s₁ (tr₁ ++ tr₂) s₃ := by
   induction h₁ with
   | refl _ => simpa using h₂
-  | step hstep _ ih => rw [List.append_assoc]; exact StarStep.step hstep (ih h₂)
+  | step hstep _ ih =>
+    rw [List.append_assoc]
+    exact StarStep.step hstep (ih h₂)
 
 def Terminates {Event : Type} (L : Lts Event) (tr : List Event) (r : Int) : Prop :=
   ∃ sf, StarStep L L.init tr sf ∧ L.final sf r
@@ -109,7 +112,9 @@ theorem deterministic_star_final_unique {Event : Type} {L : Lts Event}
   | step hstep₁ _ ih => cases hstar₂ with
     | refl _ => exact False.elim (hdet.det_final_nostep hfin₂ hstep₁)
     | step hstep₂ hrest₂ =>
-      obtain ⟨hev, hs⟩ := hdet.det_step hstep₁ hstep₂; subst hev; subst hs
+      obtain ⟨hev, hs⟩ := hdet.det_step hstep₁ hstep₂
+      subst hev
+      subst hs
       obtain ⟨hr, htr⟩ := ih hfin₁ hrest₂
       exact ⟨hr, congrArg (emit _ ++ ·) htr⟩
 
@@ -134,7 +139,11 @@ def Env.extend (ρ : Env) (x : Var) (v : Int) : Env :=
 theorem Env.extend_ne (ρ : Env) (x y : Var) (v : Int) (h : y ≠ x) :
     Env.extend ρ x v y = ρ y := by simp [Env.extend, h]
 
-inductive BinOp where | add | sub | mul deriving DecidableEq, Repr
+inductive BinOp where
+  | add
+  | sub
+  | mul
+  deriving DecidableEq, Repr
 
 def evalBinOp : BinOp → Int → Int → Int
   | .add, a, b => a + b
@@ -168,7 +177,9 @@ theorem evalSrc_agree {e : SrcExpr} {ρ₁ ρ₂ : Env} {b : Nat}
     evalSrc ρ₁ e = evalSrc ρ₂ e := by
   induction e generalizing ρ₁ ρ₂ b with
   | lit _ => rfl
-  | var x => simp only [srcBound] at hb; exact hagree x (by omega)
+  | var x =>
+    simp only [srcBound] at hb
+    exact hagree x (by omega)
   | binop _ _ _ ih₁ ih₂ =>
     simp only [srcBound, Nat.max_le] at hb
     simp only [evalSrc, ih₁ hb.1 hagree, ih₂ hb.2 hagree]
@@ -183,7 +194,10 @@ theorem evalSrc_agree {e : SrcExpr} {ρ₁ ρ₂ : Env} {b : Nat}
     simp only [srcBound, Nat.max_le] at hb
     simp only [evalSrc, ihc hb.1 hagree, iht hb.2.1 hagree, ihf hb.2.2 hagree]
 
-inductive Atom where | lit (n : Int) | var (x : Var) deriving DecidableEq, Repr
+inductive Atom where
+  | lit (n : Int)
+  | var (x : Var)
+  deriving DecidableEq, Repr
 
 def evalAtom (ρ : Env) : Atom → Int
   | .lit n => n
@@ -198,9 +212,14 @@ theorem evalAtom_agree {a : Atom} {ρ₁ ρ₂ : Env} {b : Nat}
     evalAtom ρ₁ a = evalAtom ρ₂ a := by
   cases a with
   | lit _ => rfl
-  | var x => simp only [atomBound] at hb; exact hagree x (by omega)
+  | var x =>
+    simp only [atomBound] at hb
+    exact hagree x (by omega)
 
-inductive Prim where | atom (a : Atom) | binop (op : BinOp) (a₁ a₂ : Atom) deriving DecidableEq, Repr
+inductive Prim where
+  | atom (a : Atom)
+  | binop (op : BinOp) (a₁ a₂ : Atom)
+  deriving DecidableEq, Repr
 
 def evalPrim (ρ : Env) : Prim → Int
   | .atom a => evalAtom ρ a
@@ -257,54 +276,74 @@ theorem toAnfAux_sound (e : SrcExpr) :
     intro next k ρ target _ hk
     exact hk (.lit n) next ρ (Nat.le_refl _) (Nat.zero_le _) (fun _ _ => rfl) rfl
   | var x =>
-    intro next k ρ target hb hk; simp only [srcBound] at hb
+    intro next k ρ target hb hk
+    simp only [srcBound] at hb
     exact hk (.var x) next ρ (Nat.le_refl _) hb (fun _ _ => rfl) rfl
   | binop op e₁ e₂ ih₁ ih₂ =>
     intro next k ρ target hb hk
-    simp only [srcBound, Nat.max_le] at hb; rcases hb with ⟨hb₁, hb₂⟩; simp only [toAnfAux]
+    simp only [srcBound, Nat.max_le] at hb
+    rcases hb with ⟨hb₁, hb₂⟩
+    simp only [toAnfAux]
     refine ih₁ next _ ρ target hb₁ fun a₁ n₁ ρ₁ hle₁ hab₁ hagree₁ hev₁ => ?_
     refine ih₂ n₁ _ ρ₁ target (Nat.le_trans hb₂ hle₁) fun a₂ n₂ ρ₂ hle₂ _ hagree₂ hev₂ => ?_
     have hev₁' : evalAtom ρ₂ a₁ = evalSrc ρ e₁ := by rw [evalAtom_agree hab₁ hagree₂, hev₁]
     have hev₂' : evalAtom ρ₂ a₂ = evalSrc ρ e₂ := by rw [hev₂, evalSrc_agree hb₂ hagree₁]
     simp only [evalAnf, evalPrim, hev₁', hev₂']
-    refine hk (.var n₂) (n₂ + 1) _ (Nat.le_trans (Nat.le_trans hle₁ hle₂) (Nat.le_succ _)) (Nat.le_refl _) (fun y hy => ?_)
-      (by simp [evalAtom, Env.extend, evalSrc])
+    refine hk (.var n₂) (n₂ + 1) _
+      (Nat.le_trans (Nat.le_trans hle₁ hle₂) (Nat.le_succ _)) (Nat.le_refl _)
+      (fun y hy => ?_) (by simp [evalAtom, Env.extend, evalSrc])
     rw [Env.extend_ne _ _ _ _ (Nat.ne_of_lt (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hy hle₁) hle₂)),
         hagree₂ y (Nat.lt_of_lt_of_le hy hle₁), hagree₁ y hy]
   | letE x e₁ e₂ ih₁ ih₂ =>
     intro next k ρ target hb hk
-    simp only [srcBound, Nat.max_le] at hb; rcases hb with ⟨_, hb₁, hb₂⟩; simp only [toAnfAux, evalAnf]
+    simp only [srcBound, Nat.max_le] at hb
+    rcases hb with ⟨_, hb₁, hb₂⟩
+    simp only [toAnfAux, evalAnf]
     have hrhs :
         evalAnf ρ (toAnfAux e₁ (next + 1) fun a₁ n₁ =>
           .letPrim x (.atom a₁) (toAnfAux e₂ n₁ fun a₂ _ => .halt a₂)) =
         evalSrc ρ (.letE x e₁ e₂) := by
-      refine ih₁ (next + 1) _ ρ _ (Nat.le_trans hb₁ (Nat.le_succ _)) fun a₁ n₁ ρ₁ hle₁ _ hagree₁ hev₁ => ?_
+      refine ih₁ (next + 1) _ ρ _ (Nat.le_trans hb₁ (Nat.le_succ _))
+        fun a₁ n₁ ρ₁ hle₁ _ hagree₁ hev₁ => ?_
       simp only [evalAnf, evalPrim, hev₁]
-      refine ih₂ n₁ _ _ _ (Nat.le_trans hb₂ (Nat.le_trans (Nat.le_succ _) hle₁)) fun a₂ _ ρ₂ _ _ _ hev₂ => ?_
+      refine ih₂ n₁ _ _ _ (Nat.le_trans hb₂ (Nat.le_trans (Nat.le_succ _) hle₁))
+        fun a₂ _ ρ₂ _ _ _ hev₂ => ?_
       simp only [evalAnf, hev₂, evalSrc]
       refine evalSrc_agree hb₂ fun y hy => ?_
       by_cases hyx : y = x
-      · subst hyx; simp [Env.extend]
+      · subst hyx
+        simp [Env.extend]
       · simp [Env.extend, hyx, hagree₁ y (Nat.lt_succ_of_lt hy)]
     rw [hrhs]
     exact hk (.var next) (next + 1) _ (Nat.le_succ _) (Nat.le_refl _)
       (fun y hy => Env.extend_ne _ _ _ _ (Nat.ne_of_lt hy)) (by simp [evalAtom, Env.extend])
   | ifZero c t f ihc iht ihf =>
     intro next k ρ target hb hk
-    simp only [srcBound, Nat.max_le] at hb; rcases hb with ⟨hbc, hbt, hbf⟩; simp only [toAnfAux]
+    simp only [srcBound, Nat.max_le] at hb
+    rcases hb with ⟨hbc, hbt, hbf⟩
+    simp only [toAnfAux]
     refine ihc next _ ρ target hbc fun ac nc ρc hlec _ hagreec hevc => ?_
     simp only [evalAnf]
     have ht : evalAnf ρc (toAnfAux t (nc + 1) fun at_ _ => .halt at_) = evalSrc ρ t :=
-      iht (nc + 1) _ ρc _ (Nat.le_trans hbt (Nat.le_trans hlec (Nat.le_succ _))) fun _ _ _ _ _ _ hevt => by simp only [evalAnf, hevt]; exact evalSrc_agree hbt hagreec
+      iht (nc + 1) _ ρc _ (Nat.le_trans hbt (Nat.le_trans hlec (Nat.le_succ _)))
+        fun _ _ _ _ _ _ hevt => by
+          simp only [evalAnf, hevt]
+          exact evalSrc_agree hbt hagreec
     have hf : evalAnf ρc (toAnfAux f (nc + 1) fun af_ _ => .halt af_) = evalSrc ρ f :=
-      ihf (nc + 1) _ ρc _ (Nat.le_trans hbf (Nat.le_trans hlec (Nat.le_succ _))) fun _ _ _ _ _ _ hevf => by simp only [evalAnf, hevf]; exact evalSrc_agree hbf hagreec
+      ihf (nc + 1) _ ρc _ (Nat.le_trans hbf (Nat.le_trans hlec (Nat.le_succ _)))
+        fun _ _ _ _ _ _ hevf => by
+          simp only [evalAnf, hevf]
+          exact evalSrc_agree hbf hagreec
     have hbr :
         (if evalAtom ρc ac == 0 then evalAnf ρc (toAnfAux t (nc + 1) fun at_ _ => .halt at_)
         else evalAnf ρc (toAnfAux f (nc + 1) fun af_ _ => .halt af_)) =
-        evalSrc ρ (.ifZero c t f) := by rw [hevc, ht, hf]; rfl
+        evalSrc ρ (.ifZero c t f) := by
+      rw [hevc, ht, hf]
+      rfl
     rw [hbr]
     exact hk (.var nc) (nc + 1) _ (Nat.le_trans hlec (Nat.le_succ _)) (Nat.le_refl _)
-      (fun y hy => by rw [Env.extend_ne _ _ _ _ (Nat.ne_of_lt (Nat.lt_of_lt_of_le hy hlec)), hagreec y hy])
+      (fun y hy => by
+        rw [Env.extend_ne _ _ _ _ (Nat.ne_of_lt (Nat.lt_of_lt_of_le hy hlec)), hagreec y hy])
       (by simp [evalAtom, Env.extend])
 
 /-- ANF semantic preservation: `evalAnf ρ (toAnf e) = evalSrc ρ e`. -/
@@ -341,7 +380,9 @@ theorem evalAtom_unused (a : Atom) (ρ : Env) (x : Var) (v : Int)
     (h : freeInAtom x a = false) : evalAtom (Env.extend ρ x v) a = evalAtom ρ a := by
   cases a with
   | lit _ => rfl
-  | var y => simp only [freeInAtom, beq_eq_false_iff_ne] at h; exact Env.extend_ne ρ x y v h
+  | var y =>
+    simp only [freeInAtom, beq_eq_false_iff_ne] at h
+    exact Env.extend_ne ρ x y v h
 
 theorem evalPrim_unused (p : Prim) (ρ : Env) (x : Var) (v : Int)
     (h : freeInPrim x p = false) : evalPrim (Env.extend ρ x v) p = evalPrim ρ p := by
@@ -353,14 +394,18 @@ theorem evalPrim_unused (p : Prim) (ρ : Env) (x : Var) (v : Int)
 
 theorem Env.extend_shadow (ρ : Env) (x : Var) (v₁ v₂ : Int) :
     Env.extend (Env.extend ρ x v₁) x v₂ = Env.extend ρ x v₂ := by
-  funext z; by_cases hzx : z = x <;> simp [Env.extend, hzx]
+  funext z
+  by_cases hzx : z = x <;> simp [Env.extend, hzx]
 
 theorem Env.extend_comm (ρ : Env) (x y : Var) (v₁ v₂ : Int) (hne : y ≠ x) :
     Env.extend (Env.extend ρ x v₁) y v₂ = Env.extend (Env.extend ρ y v₂) x v₁ := by
-  funext z; by_cases hzy : z = y
-  · subst hzy; simp [Env.extend, hne]
+  funext z
+  by_cases hzy : z = y
+  · subst hzy
+    simp [Env.extend, hne]
   · by_cases hzx : z = x
-    · subst hzx; simp [Env.extend, hzy]
+    · subst hzx
+      simp [Env.extend, hzy]
     · simp [Env.extend, hzy, hzx]
 
 theorem evalAnf_unused (e : AnfExpr) :
@@ -369,21 +414,26 @@ theorem evalAnf_unused (e : AnfExpr) :
   induction e with
   | halt a => exact fun ρ x v h => evalAtom_unused a ρ x v h
   | letPrim y p body ih =>
-    intro ρ x v h; simp only [freeInAnf, Bool.or_eq_false_iff] at h
+    intro ρ x v h
+    simp only [freeInAnf, Bool.or_eq_false_iff] at h
     simp only [evalAnf, evalPrim_unused p ρ x v h.1]
     by_cases hyx : y = x
-    · subst hyx; rw [Env.extend_shadow]
+    · subst hyx
+      rw [Env.extend_shadow]
     · rw [Env.extend_comm ρ x y v (evalPrim ρ p) hyx]
       exact ih _ x v (by simpa [beq_false_of_ne hyx] using h.2)
   | letJoin y rhs body ih_rhs ih_body =>
-    intro ρ x v h; simp only [freeInAnf, Bool.or_eq_false_iff] at h
+    intro ρ x v h
+    simp only [freeInAnf, Bool.or_eq_false_iff] at h
     simp only [evalAnf, ih_rhs ρ x v h.1]
     by_cases hyx : y = x
-    · subst hyx; rw [Env.extend_shadow]
+    · subst hyx
+      rw [Env.extend_shadow]
     · rw [Env.extend_comm ρ x y v (evalAnf ρ rhs) hyx]
       exact ih_body _ x v (by simpa [beq_false_of_ne hyx] using h.2)
   | ifZero c _ _ iht ihf =>
-    intro ρ x v h; simp only [freeInAnf, Bool.or_eq_false_iff] at h
+    intro ρ x v h
+    simp only [freeInAnf, Bool.or_eq_false_iff] at h
     simp only [evalAnf, evalAtom_unused c ρ x v h.1.1, iht ρ x v h.1.2, ihf ρ x v h.2]
 
 def dce : AnfExpr → AnfExpr
@@ -392,7 +442,8 @@ def dce : AnfExpr → AnfExpr
     let body' := dce body
     if isPurePrim p && !freeInAnf x body' then body' else .letPrim x p body'
   | .letJoin x rhs body =>
-    let rhs' := dce rhs; let body' := dce body
+    let rhs' := dce rhs
+    let body' := dce body
     if isPureAnf rhs' && !freeInAnf x body' then body' else .letJoin x rhs' body'
   | .ifZero c t f => .ifZero c (dce t) (dce f)
 
@@ -406,22 +457,31 @@ theorem dce_sound (ρ : Env) (e : AnfExpr) : evalAnf ρ (dce e) = evalAnf ρ e :
     · simp only [hcond, ↓reduceIte, evalAnf]
       rw [← ih (Env.extend ρ x (evalPrim ρ p))]
       exact (evalAnf_unused (dce body) ρ x (evalPrim ρ p)
-        (by simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond; exact hcond.2)).symm
-    · simp only [hcond, Bool.false_eq_true, ↓reduceIte, evalAnf]; exact ih _
+        (by
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
+          exact hcond.2)).symm
+    · simp only [hcond, Bool.false_eq_true, ↓reduceIte, evalAnf]
+      exact ih _
   | letJoin x rhs body ih_rhs ih_body =>
     simp only [dce]
     by_cases hcond : (isPureAnf (dce rhs) && !freeInAnf x (dce body)) = true
     · simp only [hcond, ↓reduceIte, evalAnf]
       rw [← ih_body (Env.extend ρ x (evalAnf ρ rhs))]
       exact (evalAnf_unused (dce body) ρ x (evalAnf ρ rhs)
-        (by simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond; exact hcond.2)).symm
+        (by
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
+          exact hcond.2)).symm
     · simp only [hcond, Bool.false_eq_true, ↓reduceIte, evalAnf]
-      rw [ih_rhs ρ]; exact ih_body _
+      rw [ih_rhs ρ]
+      exact ih_body _
   | ifZero _ _ _ iht ihf => simp only [dce, evalAnf, iht ρ, ihf ρ]
 
 -- Part 7: End-to-End CompCert Bridge for `toAnf` + `dce` Pipeline
 
-inductive EvalState where | running | done (v : Int) deriving DecidableEq, Repr
+inductive EvalState where
+  | running
+  | done (v : Int)
+  deriving DecidableEq, Repr
 
 def srcLts (e : SrcExpr) (ρ : Env) : Lts Unit where
   State := EvalState
@@ -436,16 +496,29 @@ def anfLts (e : AnfExpr) (ρ : Env) : Lts Unit where
   final := fun s r => s = .done r
 
 theorem anfLts_deterministic (e : AnfExpr) (ρ : Env) : Deterministic (anfLts e ρ) where
-  det_step := by intro _ _ _ _ _ h₁ h₂; rcases h₁ with ⟨_, rfl, rfl⟩; rcases h₂ with ⟨_, rfl, rfl⟩; exact ⟨rfl, rfl⟩
-  det_final_nostep := by intro _ _ _ _ hfin hstep; rcases hstep with ⟨rfl, _, _⟩; cases hfin
-  det_final_unique := by intro _ _ _ h₁ h₂; cases h₁; cases h₂; rfl
+  det_step := by
+    intro _ _ _ _ _ h₁ h₂
+    rcases h₁ with ⟨_, rfl, rfl⟩
+    rcases h₂ with ⟨_, rfl, rfl⟩
+    exact ⟨rfl, rfl⟩
+  det_final_nostep := by
+    intro _ _ _ _ hfin hstep
+    rcases hstep with ⟨rfl, _, _⟩
+    cases hfin
+  det_final_unique := by
+    intro _ _ _ h₁ h₂
+    cases h₁
+    cases h₂
+    rfl
 
 def toAnf_forwardSim (e : SrcExpr) (ρ : Env) : ForwardSim (srcLts e ρ) (anfLts (toAnf e) ρ) where
   R := fun s₁ s₂ => s₁ = s₂
   sim_init := rfl
   sim_final := fun hEq hfin => hEq ▸ hfin
   sim_step := by
-    intro _ _ _ _ hEq hstep; subst hEq; rcases hstep with ⟨rfl, rfl, rfl⟩
+    intro _ _ _ _ hEq hstep
+    subst hEq
+    rcases hstep with ⟨rfl, rfl, rfl⟩
     exact ⟨.done (evalAnf ρ (toAnf e)), StarStep.single ⟨rfl, rfl, rfl⟩, by rw [toAnf_sound ρ e]⟩
 
 def dce_forwardSim (e : AnfExpr) (ρ : Env) : ForwardSim (anfLts e ρ) (anfLts (dce e) ρ) where
@@ -453,7 +526,9 @@ def dce_forwardSim (e : AnfExpr) (ρ : Env) : ForwardSim (anfLts e ρ) (anfLts (
   sim_init := rfl
   sim_final := fun hEq hfin => hEq ▸ hfin
   sim_step := by
-    intro _ _ _ _ hEq hstep; subst hEq; rcases hstep with ⟨rfl, rfl, rfl⟩
+    intro _ _ _ _ hEq hstep
+    subst hEq
+    rcases hstep with ⟨rfl, rfl, rfl⟩
     exact ⟨.done (evalAnf ρ (dce e)), StarStep.single ⟨rfl, rfl, rfl⟩, by rw [dce_sound ρ e]⟩
 
 def anf_dce_pipeline_forwardSim (e : SrcExpr) (ρ : Env) :

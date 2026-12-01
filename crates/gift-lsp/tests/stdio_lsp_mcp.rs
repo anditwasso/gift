@@ -94,7 +94,10 @@ fn lsp_full_lifecycle_hover_definition_formatting_diagnostics_and_shutdown() {
         &mut input,
         r#"{"jsonrpc":"2.0","id":5,"method":"workspace/doesNotExist","params":{}}"#,
     );
-    push_frame(&mut input, r#"{"jsonrpc":"2.0","id":6,"method":"shutdown"}"#);
+    push_frame(
+        &mut input,
+        r#"{"jsonrpc":"2.0","id":6,"method":"shutdown"}"#,
+    );
     push_frame(&mut input, r#"{"jsonrpc":"2.0","method":"exit"}"#);
 
     let mut output = Vec::new();
@@ -246,7 +249,12 @@ fn mcp_full_stdio_lifecycle_initialize_ping_tools_list_and_call() {
 
     // 1: ping
     assert_eq!(responses[1].get("id").and_then(JsonVal::as_i64), Some(2));
-    assert!(responses[1].get("result").and_then(JsonVal::as_object).is_some());
+    assert!(
+        responses[1]
+            .get("result")
+            .and_then(JsonVal::as_object)
+            .is_some()
+    );
 
     // 2: tools/list
     assert_eq!(responses[2].get("id").and_then(JsonVal::as_i64), Some(3));

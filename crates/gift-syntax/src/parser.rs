@@ -23,7 +23,11 @@ pub const MAX_RECURSION_DEPTH: usize = 256;
 
 /// Operator associativity in the 18-level Pratt expression table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Assoc { Left, Right, NonAssoc }
+pub enum Assoc {
+    Left,
+    Right,
+    NonAssoc,
+}
 
 /// Structured syntax diagnostic emitted by the parser.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +43,11 @@ impl ParseDiagnostic {
     /// to `DiagCode::ESynChainAssign` (the canonical `E-SYN-UNEXPECTED-TOKEN` bucket in `gift-ir`).
     #[must_use]
     pub fn to_ir_diagnostic(&self) -> Option<Diagnostic> {
-        Some(Diagnostic::new(self.code.unwrap_or(DiagCode::ESynChainAssign), self.span, self.message.clone()))
+        Some(Diagnostic::new(
+            self.code.unwrap_or(DiagCode::ESynChainAssign),
+            self.span,
+            self.message.clone(),
+        ))
     }
 }
 
@@ -55,12 +63,19 @@ pub struct ParseResult {
 
 impl ParseResult {
     #[must_use]
-    pub fn has_errors(&self) -> bool { !self.diagnostics.is_empty() || !self.lex_errors.is_empty() }
+    pub fn has_errors(&self) -> bool {
+        !self.diagnostics.is_empty() || !self.lex_errors.is_empty()
+    }
     #[must_use]
-    pub fn is_ok(&self) -> bool { !self.has_errors() }
+    pub fn is_ok(&self) -> bool {
+        !self.has_errors()
+    }
     #[must_use]
     pub fn to_ir_diagnostics(&self) -> Vec<Diagnostic> {
-        self.diagnostics.iter().filter_map(ParseDiagnostic::to_ir_diagnostic).collect()
+        self.diagnostics
+            .iter()
+            .filter_map(ParseDiagnostic::to_ir_diagnostic)
+            .collect()
     }
     #[must_use]
     pub fn replay_upq(&self, src: &str) -> UpqSink {
@@ -87,7 +102,13 @@ pub fn parse_tokens(src: &str, raw_tokens: &[Token], lex_errors: Vec<LexError>) 
     let mut cst_sink = CstSink::new();
     replay_events(&parser.events, src, &mut cst_sink);
     let (cst, sink_diagnostics) = cst_sink.finish();
-    ParseResult { cst, events: parser.events, diagnostics: parser.diagnostics, sink_diagnostics, lex_errors }
+    ParseResult {
+        cst,
+        events: parser.events,
+        diagnostics: parser.diagnostics,
+        sink_diagnostics,
+        lex_errors,
+    }
 }
 
 // ── Table-Driven 18-Level Pratt Precedence & Token Dispatch ──────────────────
@@ -117,15 +138,40 @@ const INFIX_TABLE: &[(TokenKind, u8, u8, Assoc, SyntaxKind)] = infix_table!(
 );
 
 const TOP_SYNC: &[TokenKind] = &[
-    T::Eof, T::RBrace, T::KwBind, T::KwType, T::KwFn, T::KwPort, T::KwUnit,
-    T::KwAlways, T::KwKeep, T::KwNever, T::KwCheck,
+    T::Eof,
+    T::RBrace,
+    T::KwBind,
+    T::KwType,
+    T::KwFn,
+    T::KwPort,
+    T::KwUnit,
+    T::KwAlways,
+    T::KwKeep,
+    T::KwNever,
+    T::KwCheck,
 ];
 const BLOCK_SYNC: &[TokenKind] = &[
-    T::Eof, T::RBrace, T::KwBind, T::KwFn, T::KwAlways, T::KwKeep, T::KwNever,
-    T::KwCheck, T::KwWhen, T::KwMatch, T::KwFor, T::KwWithin, T::KwBreak, T::KwContinue,
+    T::Eof,
+    T::RBrace,
+    T::KwBind,
+    T::KwFn,
+    T::KwAlways,
+    T::KwKeep,
+    T::KwNever,
+    T::KwCheck,
+    T::KwWhen,
+    T::KwMatch,
+    T::KwFor,
+    T::KwWithin,
+    T::KwBreak,
+    T::KwContinue,
 ];
 const PAT_SYNC: &[TokenKind] = &[T::Eq, T::Arrow, T::Comma, T::RParen, T::RBrace, T::KwIn];
-const DELIM_PAIRS: &[(TokenKind, TokenKind)] = &[(T::LParen, T::RParen), (T::LBracket, T::RBracket), (T::LBrace, T::RBrace)];
+const DELIM_PAIRS: &[(TokenKind, TokenKind)] = &[
+    (T::LParen, T::RParen),
+    (T::LBracket, T::RBracket),
+    (T::LBrace, T::RBrace),
+];
 const FULL: bool = true;
 const NO_STRUCT: bool = false;
 
@@ -133,7 +179,9 @@ const fn infix_spec(kind: TokenKind) -> Option<(u8, u8, Assoc, SyntaxKind)> {
     let mut i = 0;
     while i < INFIX_TABLE.len() {
         let (tok, l_bp, r_bp, assoc, node) = INFIX_TABLE[i];
-        if tok as u8 == kind as u8 { return Some((l_bp, r_bp, assoc, node)); }
+        if tok as u8 == kind as u8 {
+            return Some((l_bp, r_bp, assoc, node));
+        }
         i += 1;
     }
     None
@@ -142,7 +190,10 @@ const fn infix_spec(kind: TokenKind) -> Option<(u8, u8, Assoc, SyntaxKind)> {
 /// Returns `(l_bp, r_bp, assoc)` for infix operators in the 18-level Pratt table.
 #[must_use]
 pub const fn infix_binding_power(kind: TokenKind) -> Option<(u8, u8, Assoc)> {
-    match infix_spec(kind) { Some((l, r, a, _)) => Some((l, r, a)), None => None }
+    match infix_spec(kind) {
+        Some((l, r, a, _)) => Some((l, r, a)),
+        None => None,
+    }
 }
 
 /// Returns the right binding power `r_bp` for prefix operators in the 18-level Pratt table.
@@ -194,7 +245,9 @@ pub const fn token_to_syntax_kind(kind: TokenKind) -> SyntaxKind {
 #[must_use]
 pub const fn token_to_asi_class(kind: TokenKind) -> AsiClass {
     match kind {
-        T::Whitespace | T::LineComment | T::OuterDocComment | T::InnerDocComment => AsiClass::Trivia,
+        T::Whitespace | T::LineComment | T::OuterDocComment | T::InnerDocComment => {
+            AsiClass::Trivia
+        }
         T::Newline => AsiClass::Newline,
         T::Eof => AsiClass::Eof,
         T::LParen => AsiClass::OpenDelim(DelimKind::Paren),
@@ -203,34 +256,86 @@ pub const fn token_to_asi_class(kind: TokenKind) -> AsiClass {
         T::RBracket => AsiClass::CloseDelim(DelimKind::Bracket),
         T::LBrace => AsiClass::OpenDelim(DelimKind::Brace),
         T::RBrace => AsiClass::CloseDelim(DelimKind::Brace),
-        T::Dot | T::PipeGt | T::QuestionQuestion | T::KwElse | T::KwBy | T::Arrow
-        | T::PipePipe | T::AmpAmp | T::Implies | T::Iff
-        | T::Plus | T::Minus | T::Star | T::Slash | T::Percent
-        | T::EqEq | T::BangEq | T::Lt | T::LtEq | T::GtEq
-        | T::DotDot | T::DotDotEq | T::Pipe | T::Caret | T::Amp | T::Shl | T::Shr => AsiClass::BinaryContinuation,
-        T::LowerIdent | T::UpperIdent | T::Underscore | T::KwIn | T::IntLit | T::DecLit
-        | T::FloatLit | T::UnitLit | T::StringLit | T::StringEnd | T::KwTrue | T::KwFalse
-        | T::KwBreak | T::KwContinue | T::KwDecide | T::Question | T::Gt => AsiClass::CanEndStmt,
+        T::Dot
+        | T::PipeGt
+        | T::QuestionQuestion
+        | T::KwElse
+        | T::KwBy
+        | T::Arrow
+        | T::PipePipe
+        | T::AmpAmp
+        | T::Implies
+        | T::Iff
+        | T::Plus
+        | T::Minus
+        | T::Star
+        | T::Slash
+        | T::Percent
+        | T::EqEq
+        | T::BangEq
+        | T::Lt
+        | T::LtEq
+        | T::GtEq
+        | T::DotDot
+        | T::DotDotEq
+        | T::Pipe
+        | T::Caret
+        | T::Amp
+        | T::Shl
+        | T::Shr => AsiClass::BinaryContinuation,
+        T::LowerIdent
+        | T::UpperIdent
+        | T::Underscore
+        | T::KwIn
+        | T::IntLit
+        | T::DecLit
+        | T::FloatLit
+        | T::UnitLit
+        | T::StringLit
+        | T::StringEnd
+        | T::KwTrue
+        | T::KwFalse
+        | T::KwBreak
+        | T::KwContinue
+        | T::KwDecide
+        | T::Question
+        | T::Gt => AsiClass::CanEndStmt,
         _ => AsiClass::LinePrefix,
     }
 }
 
-const fn is_non_doc_trivia(k: TokenKind) -> bool { matches!(k, T::Whitespace | T::Newline | T::LineComment) }
+const fn is_non_doc_trivia(k: TokenKind) -> bool {
+    matches!(k, T::Whitespace | T::Newline | T::LineComment)
+}
 const fn is_literal_kind(k: TokenKind) -> bool {
-    matches!(k, T::IntLit | T::DecLit | T::FloatLit | T::UnitLit | T::StringLit | T::KwTrue | T::KwFalse)
+    matches!(
+        k,
+        T::IntLit | T::DecLit | T::FloatLit | T::UnitLit | T::StringLit | T::KwTrue | T::KwFalse
+    )
 }
 
 // ── ASI Stream & Parser State Types ──────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum InputToken { Real(Token), VirtualSemi { offset: u32 } }
+enum InputToken {
+    Real(Token),
+    VirtualSemi { offset: u32 },
+}
 
 impl InputToken {
-    const fn is_trivia(self) -> bool { matches!(self, Self::Real(tok) if tok.kind.is_trivia()) }
+    const fn is_trivia(self) -> bool {
+        matches!(self, Self::Real(tok) if tok.kind.is_trivia())
+    }
     const fn span(self) -> DebugSpan {
         match self {
-            Self::Real(tok) => DebugSpan { start: tok.start, end: tok.end() },
-            Self::VirtualSemi { offset } => DebugSpan { start: offset, end: offset },
+            Self::Real(tok) => DebugSpan {
+                start: tok.start,
+                end: tok.end(),
+            },
+            Self::VirtualSemi { offset } => DebugSpan {
+                start: offset,
+                end: offset,
+            },
         }
     }
 }
@@ -242,7 +347,9 @@ fn build_asi_stream(raw_tokens: &[Token]) -> (Vec<InputToken>, Vec<ParseDiagnost
     for (idx, &tok) in raw_tokens.iter().enumerate() {
         let class = token_to_asi_class(tok.kind);
         let next = if class == AsiClass::Newline {
-            raw_tokens[idx + 1..].iter().map(|t| token_to_asi_class(t.kind))
+            raw_tokens[idx + 1..]
+                .iter()
+                .map(|t| token_to_asi_class(t.kind))
                 .find(|c| !matches!(c, AsiClass::Trivia | AsiClass::Newline))
                 .unwrap_or(AsiClass::Eof)
         } else {
@@ -252,8 +359,13 @@ fn build_asi_stream(raw_tokens: &[Token]) -> (Vec<InputToken>, Vec<ParseDiagnost
             Ok(AsiAction::VirtualSemi) => out.push(InputToken::VirtualSemi { offset: tok.start }),
             Ok(AsiAction::Continue) => {}
             Err(err) => diags.push(ParseDiagnostic {
-                code: None, severity: DiagSeverity::Error, message: err.to_string(),
-                span: DebugSpan { start: tok.start, end: tok.end() },
+                code: None,
+                severity: DiagSeverity::Error,
+                message: err.to_string(),
+                span: DebugSpan {
+                    start: tok.start,
+                    end: tok.end(),
+                },
             }),
         }
         out.push(InputToken::Real(tok));
@@ -264,9 +376,17 @@ fn build_asi_stream(raw_tokens: &[Token]) -> (Vec<InputToken>, Vec<ParseDiagnost
 #[derive(Debug, Clone, Copy)]
 struct Marker(usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Lookahead { Token(TokenKind), VirtualSemi }
+enum Lookahead {
+    Token(TokenKind),
+    VirtualSemi,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BraceSep { Any, OptComma, CommaBreak, CommaError }
+enum BraceSep {
+    Any,
+    OptComma,
+    CommaBreak,
+    CommaError,
+}
 
 struct Parser<'a> {
     src: &'a str,
@@ -282,29 +402,44 @@ struct Parser<'a> {
 impl<'a> Parser<'a> {
     fn new(src: &'a str, tokens: &'a [InputToken]) -> Self {
         Self {
-            src, tokens, pos: 0, pending_split: None,
+            src,
+            tokens,
+            pos: 0,
+            pending_split: None,
             events: Vec::with_capacity(tokens.len().saturating_mul(2)),
-            diagnostics: Vec::new(), loop_depth: 0, depth: 0,
+            diagnostics: Vec::new(),
+            loop_depth: 0,
+            depth: 0,
         }
     }
 
     // ── Cursor, Lookahead, Trivia, Docs, Events & Recovery ───────────────────
 
-    fn cursor_state(&self) -> (usize, Option<(TokenKind, u32)>) { (self.pos, self.pending_split) }
+    fn cursor_state(&self) -> (usize, Option<(TokenKind, u32)>) {
+        (self.pos, self.pending_split)
+    }
     fn next_non_trivia_index(&self, mut idx: usize) -> usize {
-        while idx < self.tokens.len() && self.tokens[idx].is_trivia() { idx += 1; }
+        while idx < self.tokens.len() && self.tokens[idx].is_trivia() {
+            idx += 1;
+        }
         idx
     }
-    fn current(&self) -> Lookahead { self.nth(0) }
+    fn current(&self) -> Lookahead {
+        self.nth(0)
+    }
     fn nth(&self, mut n: usize) -> Lookahead {
         if let Some((kind, _)) = self.pending_split {
-            if n == 0 { return Lookahead::Token(kind); }
+            if n == 0 {
+                return Lookahead::Token(kind);
+            }
             n -= 1;
         }
         let mut idx = self.pos;
         loop {
             idx = self.next_non_trivia_index(idx);
-            let Some(item) = self.tokens.get(idx).copied() else { return Lookahead::Token(T::Eof); };
+            let Some(item) = self.tokens.get(idx).copied() else {
+                return Lookahead::Token(T::Eof);
+            };
             if n == 0 {
                 return match item {
                     InputToken::Real(tok) => Lookahead::Token(tok.kind),
@@ -316,20 +451,41 @@ impl<'a> Parser<'a> {
         }
     }
     fn current_span(&self) -> DebugSpan {
-        self.tokens.get(self.next_non_trivia_index(self.pos)).copied().map_or_else(
-            || { let end = u32::try_from(self.src.len()).unwrap_or(u32::MAX); DebugSpan { start: end, end } },
-            InputToken::span,
+        self.tokens
+            .get(self.next_non_trivia_index(self.pos))
+            .copied()
+            .map_or_else(
+                || {
+                    let end = u32::try_from(self.src.len()).unwrap_or(u32::MAX);
+                    DebugSpan { start: end, end }
+                },
+                InputToken::span,
+            )
+    }
+    fn at(&self, kind: TokenKind) -> bool {
+        self.current() == Lookahead::Token(kind)
+    }
+    fn at_vs(&self) -> bool {
+        self.current() == Lookahead::VirtualSemi
+    }
+    fn at_eof(&self) -> bool {
+        self.at(T::Eof)
+    }
+    fn at_lower_ident_like(&self) -> bool {
+        matches!(self.current(), Lookahead::Token(k) if k.is_lower_ident_like())
+    }
+    fn at_gt_closing(&self) -> bool {
+        matches!(
+            self.current(),
+            Lookahead::Token(T::Gt | T::Shr | T::ShrEq | T::GtEq)
         )
     }
-    fn at(&self, kind: TokenKind) -> bool { self.current() == Lookahead::Token(kind) }
-    fn at_vs(&self) -> bool { self.current() == Lookahead::VirtualSemi }
-    fn at_eof(&self) -> bool { self.at(T::Eof) }
-    fn at_lower_ident_like(&self) -> bool { matches!(self.current(), Lookahead::Token(k) if k.is_lower_ident_like()) }
-    fn at_gt_closing(&self) -> bool { matches!(self.current(), Lookahead::Token(T::Gt | T::Shr | T::ShrEq | T::GtEq)) }
     fn at_sync(&self, set: &[TokenKind]) -> bool {
         self.at_vs() || matches!(self.current(), Lookahead::Token(k) if set.contains(&k))
     }
-    fn push_token(&mut self, kind: SyntaxKind, text_len: u32) { self.events.push(ParseEvent::Token { kind, text_len }); }
+    fn push_token(&mut self, kind: SyntaxKind, text_len: u32) {
+        self.events.push(ParseEvent::Token { kind, text_len });
+    }
     fn emit_input_token(&mut self, item: InputToken) {
         match item {
             InputToken::Real(tok) => self.push_token(token_to_syntax_kind(tok.kind), tok.len),
@@ -337,21 +493,33 @@ impl<'a> Parser<'a> {
         }
     }
     fn eat_trivia_where(&mut self, pred: fn(TokenKind) -> bool) {
-        if self.pending_split.is_some() { return; }
+        if self.pending_split.is_some() {
+            return;
+        }
         while let Some(InputToken::Real(tok)) = self.tokens.get(self.pos).copied() {
-            if !pred(tok.kind) { break; }
+            if !pred(tok.kind) {
+                break;
+            }
             self.push_token(token_to_syntax_kind(tok.kind), tok.len);
             self.pos += 1;
         }
     }
-    fn eat_trivia(&mut self) { self.eat_trivia_where(TokenKind::is_trivia); }
+    fn eat_trivia(&mut self) {
+        self.eat_trivia_where(TokenKind::is_trivia);
+    }
     fn eat_docs(&mut self, target: TokenKind) {
         while self.pending_split.is_none() {
             let mut idx = self.pos;
             while let Some(InputToken::Real(tok)) = self.tokens.get(idx).copied() {
-                if is_non_doc_trivia(tok.kind) { idx += 1; } else { break; }
+                if is_non_doc_trivia(tok.kind) {
+                    idx += 1;
+                } else {
+                    break;
+                }
             }
-            if !matches!(self.tokens.get(idx), Some(InputToken::Real(tok)) if tok.kind == target) { break; }
+            if !matches!(self.tokens.get(idx), Some(InputToken::Real(tok)) if tok.kind == target) {
+                break;
+            }
             self.eat_trivia_where(is_non_doc_trivia);
             if let Some(InputToken::Real(tok)) = self.tokens.get(self.pos).copied() {
                 self.push_token(token_to_syntax_kind(target), tok.len);
@@ -359,7 +527,10 @@ impl<'a> Parser<'a> {
             }
         }
     }
-    fn start(&mut self) -> Marker { self.eat_trivia(); self.start_raw() }
+    fn start(&mut self) -> Marker {
+        self.eat_trivia();
+        self.start_raw()
+    }
     fn start_with_docs(&mut self) -> Marker {
         self.eat_trivia_where(is_non_doc_trivia);
         let m = self.start_raw();
@@ -368,17 +539,32 @@ impl<'a> Parser<'a> {
     }
     fn start_raw(&mut self) -> Marker {
         let pos = self.events.len();
-        self.events.push(ParseEvent::StartNode { kind: S::Tombstone, forward_parent: None });
+        self.events.push(ParseEvent::StartNode {
+            kind: S::Tombstone,
+            forward_parent: None,
+        });
         Marker(pos)
     }
-    fn checkpoint(&mut self) -> usize { self.eat_trivia(); self.events.len() }
+    fn checkpoint(&mut self) -> usize {
+        self.eat_trivia();
+        self.events.len()
+    }
     fn start_at(&mut self, checkpoint: usize) -> Marker {
         let pos = self.events.len();
-        self.events.push(ParseEvent::StartNode { kind: S::Tombstone, forward_parent: None });
+        self.events.push(ParseEvent::StartNode {
+            kind: S::Tombstone,
+            forward_parent: None,
+        });
         let mut cur = checkpoint;
-        while let Some(ParseEvent::StartNode { forward_parent: Some(delta), .. }) = self.events.get(cur) {
+        while let Some(ParseEvent::StartNode {
+            forward_parent: Some(delta),
+            ..
+        }) = self.events.get(cur)
+        {
             let next = cur.saturating_add(*delta as usize);
-            if next <= cur || next >= self.events.len() { break; }
+            if next <= cur || next >= self.events.len() {
+                break;
+            }
             cur = next;
         }
         if let Some(ParseEvent::StartNode { forward_parent, .. }) = self.events.get_mut(cur) {
@@ -387,36 +573,88 @@ impl<'a> Parser<'a> {
         Marker(pos)
     }
     fn complete(&mut self, m: Marker, kind: SyntaxKind) {
-        if let Some(ParseEvent::StartNode { kind: slot, .. }) = self.events.get_mut(m.0) { *slot = kind; }
+        if let Some(ParseEvent::StartNode { kind: slot, .. }) = self.events.get_mut(m.0) {
+            *slot = kind;
+        }
         self.events.push(ParseEvent::FinishNode);
     }
     fn abandon(&mut self, m: Marker) {
-        if m.0 == self.events.len().saturating_sub(1) { self.events.pop(); }
-        else if let Some(ParseEvent::StartNode { kind, .. }) = self.events.get_mut(m.0) { *kind = S::Tombstone; }
+        if m.0 == self.events.len().saturating_sub(1) {
+            self.events.pop();
+        } else if let Some(ParseEvent::StartNode { kind, .. }) = self.events.get_mut(m.0) {
+            *kind = S::Tombstone;
+        }
     }
-    fn node(&mut self, kind: SyntaxKind, f: impl FnOnce(&mut Self)) { let m = self.start(); f(self); self.complete(m, kind); }
-    fn doc_node(&mut self, kind: SyntaxKind, f: impl FnOnce(&mut Self)) { let m = self.start_with_docs(); f(self); self.complete(m, kind); }
-    fn node_at(&mut self, cp: usize, kind: SyntaxKind, f: impl FnOnce(&mut Self)) { let m = self.start_at(cp); f(self); self.complete(m, kind); }
+    fn node(&mut self, kind: SyntaxKind, f: impl FnOnce(&mut Self)) {
+        let m = self.start();
+        f(self);
+        self.complete(m, kind);
+    }
+    fn doc_node(&mut self, kind: SyntaxKind, f: impl FnOnce(&mut Self)) {
+        let m = self.start_with_docs();
+        f(self);
+        self.complete(m, kind);
+    }
+    fn node_at(&mut self, cp: usize, kind: SyntaxKind, f: impl FnOnce(&mut Self)) {
+        let m = self.start_at(cp);
+        f(self);
+        self.complete(m, kind);
+    }
     fn bump(&mut self) {
-        if let Some((kind, len)) = self.pending_split.take() { self.push_token(token_to_syntax_kind(kind), len); return; }
+        if let Some((kind, len)) = self.pending_split.take() {
+            self.push_token(token_to_syntax_kind(kind), len);
+            return;
+        }
         self.eat_trivia();
         if let Some(item) = self.tokens.get(self.pos).copied() {
-            if matches!(item, InputToken::Real(tok) if tok.kind == T::Eof) { return; }
+            if matches!(item, InputToken::Real(tok) if tok.kind == T::Eof) {
+                return;
+            }
             self.emit_input_token(item);
             self.pos += 1;
         }
     }
-    fn bump_node(&mut self, kind: SyntaxKind) { self.node(kind, Self::bump); }
-    fn eat(&mut self, kind: TokenKind) -> bool { if self.at(kind) { self.bump(); true } else { false } }
-    fn expect(&mut self, kind: TokenKind, msg: &str) -> bool { if self.eat(kind) { true } else { self.error(None, msg); false } }
-    fn expect_lower_ident_like(&mut self, msg: &str) -> bool {
-        if self.at_lower_ident_like() { self.bump(); true } else { self.error(None, msg); false }
+    fn bump_node(&mut self, kind: SyntaxKind) {
+        self.node(kind, Self::bump);
     }
-    fn eat_virtual_semis(&mut self) { while self.at_vs() { self.bump(); } }
+    fn eat(&mut self, kind: TokenKind) -> bool {
+        if self.at(kind) {
+            self.bump();
+            true
+        } else {
+            false
+        }
+    }
+    fn expect(&mut self, kind: TokenKind, msg: &str) -> bool {
+        if self.eat(kind) {
+            true
+        } else {
+            self.error(None, msg);
+            false
+        }
+    }
+    fn expect_lower_ident_like(&mut self, msg: &str) -> bool {
+        if self.at_lower_ident_like() {
+            self.bump();
+            true
+        } else {
+            self.error(None, msg);
+            false
+        }
+    }
+    fn eat_virtual_semis(&mut self) {
+        while self.at_vs() {
+            self.bump();
+        }
+    }
     fn expect_gt_closing(&mut self) -> bool {
         if let Some((split_kind, split_len)) = self.pending_split {
             match split_kind {
-                T::Gt => { self.pending_split = None; self.push_token(S::Gt, split_len); return true; }
+                T::Gt => {
+                    self.pending_split = None;
+                    self.push_token(S::Gt, split_len);
+                    return true;
+                }
                 T::GtEq if split_len >= 2 => {
                     self.pending_split = Some((T::Eq, split_len - 1));
                     self.push_token(S::Gt, 1);
@@ -426,45 +664,75 @@ impl<'a> Parser<'a> {
             }
         }
         let rem_kind = match self.current() {
-            Lookahead::Token(T::Gt) => { self.bump(); return true; }
+            Lookahead::Token(T::Gt) => {
+                self.bump();
+                return true;
+            }
             Lookahead::Token(T::Shr) => T::Gt,
             Lookahead::Token(T::ShrEq) => T::GtEq,
             Lookahead::Token(T::GtEq) => T::Eq,
-            _ => { self.error(None, "expected `>` to close generic list"); return false; }
+            _ => {
+                self.error(None, "expected `>` to close generic list");
+                return false;
+            }
         };
         self.eat_trivia();
-        let Some(InputToken::Real(tok)) = self.tokens.get(self.pos).copied() else { return false; };
+        let Some(InputToken::Real(tok)) = self.tokens.get(self.pos).copied() else {
+            return false;
+        };
         let rem = tok.len.saturating_sub(1);
         self.push_token(S::Gt, tok.len.min(1));
         self.pos += 1;
-        if rem > 0 { self.pending_split = Some((rem_kind, rem)); }
+        if rem > 0 {
+            self.pending_split = Some((rem_kind, rem));
+        }
         true
     }
     fn error(&mut self, code: Option<DiagCode>, message: impl Into<String>) {
         let span = self.current_span();
         let msg = message.into();
-        self.diagnostics.push(ParseDiagnostic { code, severity: DiagSeverity::Error, message: msg.clone(), span });
+        self.diagnostics.push(ParseDiagnostic {
+            code,
+            severity: DiagSeverity::Error,
+            message: msg.clone(),
+            span,
+        });
         self.events.push(ParseEvent::Error { msg });
     }
     fn error_wildcard_import(&mut self) {
-        self.error(Some(DiagCode::ESynWildcardImport), "wildcard imports (`*`) are forbidden in Gift Core v1.0");
+        self.error(
+            Some(DiagCode::ESynWildcardImport),
+            "wildcard imports (`*`) are forbidden in Gift Core v1.0",
+        );
         self.bump();
     }
     fn bump_error_token(&mut self, msg: &str) {
-        if !self.at_eof() { self.node(S::Error, |p| { p.error(None, msg); p.bump(); }); }
+        if !self.at_eof() {
+            self.node(S::Error, |p| {
+                p.error(None, msg);
+                p.bump();
+            });
+        }
     }
     fn recover_until(&mut self, sync: &[TokenKind]) {
-        if self.at_eof() || self.at_sync(sync) { return; }
+        if self.at_eof() || self.at_sync(sync) {
+            return;
+        }
         self.node(S::Error, |p| {
             while !p.at_eof() && !p.at_sync(sync) {
                 let before = p.cursor_state();
                 p.bump();
-                if p.cursor_state() == before { break; }
+                if p.cursor_state() == before {
+                    break;
+                }
             }
         });
     }
     fn with_recursion<R>(&mut self, fallback: R, f: impl FnOnce(&mut Self) -> R) -> R {
-        if self.depth >= MAX_RECURSION_DEPTH { self.error(None, "maximum syntax nesting depth exceeded"); return fallback; }
+        if self.depth >= MAX_RECURSION_DEPTH {
+            self.error(None, "maximum syntax nesting depth exceeded");
+            return fallback;
+        }
         self.depth += 1;
         let out = f(self);
         self.depth -= 1;
@@ -479,50 +747,99 @@ impl<'a> Parser<'a> {
 
     // ── Shared Delimited-List, Brace-Block, Clause & Path Helpers ────────────
 
-    fn parse_sep_list(&mut self, done: impl Fn(&Self) -> bool, err_msg: &str, mut elem: impl FnMut(&mut Self)) -> (usize, bool) {
+    fn parse_sep_list(
+        &mut self,
+        done: impl Fn(&Self) -> bool,
+        err_msg: &str,
+        mut elem: impl FnMut(&mut Self),
+    ) -> (usize, bool) {
         let (mut count, mut saw_comma) = (0usize, false);
         while !done(self) && !self.at_eof() {
             let before = self.cursor_state();
             elem(self);
             count += 1;
-            if self.eat(T::Comma) { saw_comma = true; } else { break; }
-            if self.cursor_state() == before { self.bump_error_token(err_msg); }
+            if self.eat(T::Comma) {
+                saw_comma = true;
+            } else {
+                break;
+            }
+            if self.cursor_state() == before {
+                self.bump_error_token(err_msg);
+            }
         }
         (count, saw_comma)
     }
-    fn parse_bracketed(&mut self, open: TokenKind, close: TokenKind, label: &str, elem: impl FnMut(&mut Self)) -> (usize, bool) {
-        if !self.eat(open) { self.error(None, format!("expected opening delimiter for {label}")); }
+    fn parse_bracketed(
+        &mut self,
+        open: TokenKind,
+        close: TokenKind,
+        label: &str,
+        elem: impl FnMut(&mut Self),
+    ) -> (usize, bool) {
+        if !self.eat(open) {
+            self.error(None, format!("expected opening delimiter for {label}"));
+        }
         let res = self.parse_sep_list(|p| p.at(close), label, elem);
-        if !self.eat(close) { self.error(None, format!("expected closing delimiter for {label}")); }
+        if !self.eat(close) {
+            self.error(None, format!("expected closing delimiter for {label}"));
+        }
         res
     }
-    fn parse_delim_comma_list(&mut self, open: TokenKind, close: TokenKind, node: SyntaxKind, label: &str, elem: impl FnMut(&mut Self)) {
-        self.node(node, |p| { p.parse_bracketed(open, close, label, elem); });
+    fn parse_delim_comma_list(
+        &mut self,
+        open: TokenKind,
+        close: TokenKind,
+        node: SyntaxKind,
+        label: &str,
+        elem: impl FnMut(&mut Self),
+    ) {
+        self.node(node, |p| {
+            p.parse_bracketed(open, close, label, elem);
+        });
     }
     fn parse_angle_list(&mut self, node: SyntaxKind, err_msg: &str, elem: impl FnMut(&mut Self)) {
-        self.node(node, |p| { p.expect(T::Lt, "expected `<`"); p.parse_sep_list(Self::at_gt_closing, err_msg, elem); p.expect_gt_closing(); });
+        self.node(node, |p| {
+            p.expect(T::Lt, "expected `<`");
+            p.parse_sep_list(Self::at_gt_closing, err_msg, elem);
+            p.expect_gt_closing();
+        });
     }
     fn parse_brace_list(&mut self, sep: BraceSep, label: &str, mut item: impl FnMut(&mut Self)) {
-        if !self.eat(T::LBrace) { self.error(None, format!("expected `{{` for {label}")); }
+        if !self.eat(T::LBrace) {
+            self.error(None, format!("expected `{{` for {label}"));
+        }
         while !self.at(T::RBrace) && !self.at_eof() {
             let before = self.cursor_state();
             self.eat_virtual_semis();
-            if self.at(T::RBrace) || self.at_eof() { break; }
+            if self.at(T::RBrace) || self.at_eof() {
+                break;
+            }
             item(self);
             match sep {
                 BraceSep::Any => self.eat_virtual_semis(),
-                BraceSep::OptComma => { let _ = self.eat(T::Comma); self.eat_virtual_semis(); }
-                BraceSep::CommaBreak | BraceSep::CommaError => if !self.eat(T::Comma) {
+                BraceSep::OptComma => {
+                    let _ = self.eat(T::Comma);
                     self.eat_virtual_semis();
-                    if !self.at(T::RBrace) && !self.at_eof() {
-                        if sep == BraceSep::CommaBreak { break; }
-                        self.error(None, format!("expected `,` or `}}` in {label}"));
+                }
+                BraceSep::CommaBreak | BraceSep::CommaError => {
+                    if !self.eat(T::Comma) {
+                        self.eat_virtual_semis();
+                        if !self.at(T::RBrace) && !self.at_eof() {
+                            if sep == BraceSep::CommaBreak {
+                                break;
+                            }
+                            self.error(None, format!("expected `,` or `}}` in {label}"));
+                        }
                     }
-                },
+                }
             }
-            if self.cursor_state() == before { self.bump_error_token(label); }
+            if self.cursor_state() == before {
+                self.bump_error_token(label);
+            }
         }
-        if !self.eat(T::RBrace) { self.error(None, format!("expected `}}` to close {label}")); }
+        if !self.eat(T::RBrace) {
+            self.error(None, format!("expected `}}` to close {label}"));
+        }
     }
     fn parse_by_clause(&mut self, node: SyntaxKind, mut item: impl FnMut(&mut Self)) {
         self.node(node, |p| {
@@ -531,26 +848,51 @@ impl<'a> Parser<'a> {
             while p.eat(T::Comma) {
                 let before = p.cursor_state();
                 item(p);
-                if p.cursor_state() == before { break; }
+                if p.cursor_state() == before {
+                    break;
+                }
             }
         });
     }
     fn eat_dot_upper_chain(&mut self) {
-        while self.at(T::Dot) && self.nth(1) == Lookahead::Token(T::UpperIdent) { self.bump(); self.bump(); }
+        while self.at(T::Dot) && self.nth(1) == Lookahead::Token(T::UpperIdent) {
+            self.bump();
+            self.bump();
+        }
     }
     fn parse_ctor_pat_tail_opt(&mut self) {
-        if matches!(self.current(), Lookahead::Token(T::LParen | T::LBrace)) { self.parse_ctor_pat_tail(); }
+        if matches!(self.current(), Lookahead::Token(T::LParen | T::LBrace)) {
+            self.parse_ctor_pat_tail();
+        }
     }
-    fn parse_type_annot_opt(&mut self) { if self.eat(T::Colon) { self.parse_type_expr(); } }
-    fn parse_bind_rhs(&mut self, eq_msg: &str) { self.parse_type_annot_opt(); self.expect(T::Eq, eq_msg); self.parse_expr(FULL); }
+    fn parse_type_annot_opt(&mut self) {
+        if self.eat(T::Colon) {
+            self.parse_type_expr();
+        }
+    }
+    fn parse_bind_rhs(&mut self, eq_msg: &str) {
+        self.parse_type_annot_opt();
+        self.expect(T::Eq, eq_msg);
+        self.parse_expr(FULL);
+    }
     fn parse_typed_binding_tail(&mut self, name_msg: &str, colon_msg: &str) {
         self.expect_lower_ident_like(name_msg);
         self.expect(T::Colon, colon_msg);
         self.parse_type_expr();
-        if self.eat(T::Eq) { self.parse_expr(FULL); }
+        if self.eat(T::Eq) {
+            self.parse_expr(FULL);
+        }
     }
-    fn parse_required_expr(&mut self, full: bool, msg: &str) { if !self.parse_expr(full) { self.error(None, msg); } }
-    fn parse_derive_opt(&mut self) { if self.at(T::KwBy) { self.parse_by_clause(S::DeriveClause, Self::parse_derive_item); } }
+    fn parse_required_expr(&mut self, full: bool, msg: &str) {
+        if !self.parse_expr(full) {
+            self.error(None, msg);
+        }
+    }
+    fn parse_derive_opt(&mut self) {
+        if self.at(T::KwBy) {
+            self.parse_by_clause(S::DeriveClause, Self::parse_derive_item);
+        }
+    }
 
     // ── 1. Compilation Unit & Top-Level Items ────────────────────────────────
 
@@ -560,13 +902,22 @@ impl<'a> Parser<'a> {
         while !self.at_eof() {
             let before = self.cursor_state();
             self.eat_virtual_semis();
-            if self.at_eof() { break; }
+            if self.at_eof() {
+                break;
+            }
             self.parse_top_item();
             self.eat_virtual_semis();
-            if self.cursor_state() == before { self.bump_error_token("unexpected token at top level"); }
+            if self.cursor_state() == before {
+                self.bump_error_token("unexpected token at top level");
+            }
         }
-        if let Some((kind, len)) = self.pending_split.take() { self.push_token(token_to_syntax_kind(kind), len); }
-        while self.pos < self.tokens.len() { self.emit_input_token(self.tokens[self.pos]); self.pos += 1; }
+        if let Some((kind, len)) = self.pending_split.take() {
+            self.push_token(token_to_syntax_kind(kind), len);
+        }
+        while self.pos < self.tokens.len() {
+            self.emit_input_token(self.tokens[self.pos]);
+            self.pos += 1;
+        }
         self.complete(m, S::SourceFile);
     }
     fn try_parse_common_item(&mut self) -> bool {
@@ -581,7 +932,9 @@ impl<'a> Parser<'a> {
         true
     }
     fn parse_top_item(&mut self) {
-        if self.try_parse_common_item() { return; }
+        if self.try_parse_common_item() {
+            return;
+        }
         match self.current() {
             Lookahead::Token(T::KwBind) => self.parse_top_bind_decl(),
             Lookahead::Token(T::KwType) => self.parse_type_decl(),
@@ -604,10 +957,21 @@ impl<'a> Parser<'a> {
                 Lookahead::Token(k) if k.is_lower_ident_like() => {
                     p.bump();
                     match p.current() {
-                        Lookahead::Token(T::Colon) => p.parse_bind_rhs("expected `=` after type annotation in `bind`"),
-                        Lookahead::Token(T::Eq) => { p.bump(); p.parse_expr(FULL); }
-                        Lookahead::Token(T::Dot) => { p.bump(); p.parse_top_bind_path_tail(); }
-                        _ => p.error(None, "expected `:`, `=`, or `.` after identifier in top-level `bind`"),
+                        Lookahead::Token(T::Colon) => {
+                            p.parse_bind_rhs("expected `=` after type annotation in `bind`")
+                        }
+                        Lookahead::Token(T::Eq) => {
+                            p.bump();
+                            p.parse_expr(FULL);
+                        }
+                        Lookahead::Token(T::Dot) => {
+                            p.bump();
+                            p.parse_top_bind_path_tail();
+                        }
+                        _ => p.error(
+                            None,
+                            "expected `:`, `=`, or `.` after identifier in top-level `bind`",
+                        ),
                     }
                 }
                 Lookahead::Token(T::UpperIdent) => {
@@ -625,7 +989,10 @@ impl<'a> Parser<'a> {
                     p.parse_bind_rhs("expected `=` in `bind` declaration");
                 }
                 _ => {
-                    p.error(None, "expected identifier, pattern, or import path after `bind`");
+                    p.error(
+                        None,
+                        "expected identifier, pattern, or import path after `bind`",
+                    );
                     p.recover_until(TOP_SYNC);
                 }
             }
@@ -635,8 +1002,11 @@ impl<'a> Parser<'a> {
         match self.current() {
             Lookahead::Token(k) if k.is_lower_ident_like() => {
                 self.bump();
-                if self.eat(T::Dot) { self.parse_top_bind_path_tail(); }
-                else if self.eat(T::Colon) { self.expect_lower_ident_like("expected lowercase alias after `:`"); }
+                if self.eat(T::Dot) {
+                    self.parse_top_bind_path_tail();
+                } else if self.eat(T::Colon) {
+                    self.expect_lower_ident_like("expected lowercase alias after `:`");
+                }
             }
             Lookahead::Token(T::UpperIdent) => {
                 self.bump();
@@ -647,35 +1017,49 @@ impl<'a> Parser<'a> {
                 }
                 if self.at(T::Dot) {
                     while self.eat(T::Dot) {
-                        if self.at(T::Star) { self.error_wildcard_import(); return; }
+                        if self.at(T::Star) {
+                            self.error_wildcard_import();
+                            return;
+                        }
                         self.expect(T::UpperIdent, "expected uppercase variant or type name");
                     }
                     self.parse_ctor_pat_tail_opt();
                 }
                 self.parse_type_annot_opt();
-                if self.eat(T::Eq) { self.parse_expr(FULL); }
+                if self.eat(T::Eq) {
+                    self.parse_expr(FULL);
+                }
             }
             Lookahead::Token(T::LBrace) => self.node(S::ImportList, |p| {
                 p.parse_brace_list(BraceSep::CommaError, "import list", Self::parse_import_item);
             }),
             Lookahead::Token(T::Star) => self.error_wildcard_import(),
-            _ => self.error(None, "expected module/item name or `{ ... }` after `.` in `bind`"),
+            _ => self.error(
+                None,
+                "expected module/item name or `{ ... }` after `.` in `bind`",
+            ),
         }
     }
     fn parse_import_item(&mut self) {
         self.node(S::ImportItem, |p| match p.current() {
             Lookahead::Token(k) if k.is_lower_ident_like() => {
                 p.bump();
-                if p.eat(T::Colon) { p.expect_lower_ident_like("expected lowercase alias after `:`"); }
+                if p.eat(T::Colon) {
+                    p.expect_lower_ident_like("expected lowercase alias after `:`");
+                }
             }
             Lookahead::Token(T::UpperIdent) => {
                 p.bump();
-                if p.eat(T::Colon) { p.expect(T::UpperIdent, "expected uppercase alias after `:`"); }
+                if p.eat(T::Colon) {
+                    p.expect(T::UpperIdent, "expected uppercase alias after `:`");
+                }
             }
             Lookahead::Token(T::Star) => p.error_wildcard_import(),
             _ => {
                 p.error(None, "expected import item identifier");
-                if !p.at(T::Comma) && !p.at(T::RBrace) { p.bump(); }
+                if !p.at(T::Comma) && !p.at(T::RBrace) {
+                    p.bump();
+                }
             }
         });
     }
@@ -686,22 +1070,40 @@ impl<'a> Parser<'a> {
         self.doc_node(S::TypeDecl, |p| {
             p.expect(T::KwType, "expected `type`");
             p.expect(T::UpperIdent, "expected uppercase type name");
-            if p.at(T::Lt) { p.parse_type_param_list(); }
-            if p.eat(T::Eq) { p.parse_type_body(); }
-            else if p.at(T::LBrace) { p.parse_record_body(); }
-            else { p.error(None, "expected `=` or `{` in `type` declaration"); }
+            if p.at(T::Lt) {
+                p.parse_type_param_list();
+            }
+            if p.eat(T::Eq) {
+                p.parse_type_body();
+            } else if p.at(T::LBrace) {
+                p.parse_record_body();
+            } else {
+                p.error(None, "expected `=` or `{` in `type` declaration");
+            }
             p.parse_derive_opt();
         });
     }
     fn parse_type_param_list(&mut self) {
-        self.parse_angle_list(S::TypeParamList, "unexpected token in type parameter list", |p| {
-            p.node(S::TypeParam, |p| {
-                p.expect(T::UpperIdent, "expected uppercase type parameter name");
-                if p.eat(T::Colon) { p.parse_type_expr(); }
-                else if p.eat(T::KwBy) { p.parse_type_path(); while p.eat(T::Plus) { p.parse_type_path(); } }
-                if p.eat(T::Eq) { p.parse_type_arg(); }
-            });
-        });
+        self.parse_angle_list(
+            S::TypeParamList,
+            "unexpected token in type parameter list",
+            |p| {
+                p.node(S::TypeParam, |p| {
+                    p.expect(T::UpperIdent, "expected uppercase type parameter name");
+                    if p.eat(T::Colon) {
+                        p.parse_type_expr();
+                    } else if p.eat(T::KwBy) {
+                        p.parse_type_path();
+                        while p.eat(T::Plus) {
+                            p.parse_type_path();
+                        }
+                    }
+                    if p.eat(T::Eq) {
+                        p.parse_type_arg();
+                    }
+                });
+            },
+        );
     }
     fn parse_type_body(&mut self) {
         match self.current() {
@@ -709,20 +1111,32 @@ impl<'a> Parser<'a> {
                 while p.eat(T::Pipe) {
                     let before = p.cursor_state();
                     p.parse_variant_item();
-                    if p.cursor_state() == before { break; }
+                    if p.cursor_state() == before {
+                        break;
+                    }
                 }
             }),
             Lookahead::Token(T::LBrace) => self.node(S::SumBody, |p| {
                 p.parse_brace_list(BraceSep::Any, "sum type body", |p| {
-                    if p.eat(T::Pipe) { p.parse_variant_item(); }
-                    else { p.error(None, "expected `|` before sum type variant"); p.bump(); }
+                    if p.eat(T::Pipe) {
+                        p.parse_variant_item();
+                    } else {
+                        p.error(None, "expected `|` before sum type variant");
+                        p.bump();
+                    }
                 });
             }),
             _ => self.parse_type_expr(),
         }
     }
     fn parse_record_body(&mut self) {
-        self.node(S::RecordBody, |p| p.parse_brace_list(BraceSep::OptComma, "record body", Self::parse_field_or_tombstone));
+        self.node(S::RecordBody, |p| {
+            p.parse_brace_list(
+                BraceSep::OptComma,
+                "record body",
+                Self::parse_field_or_tombstone,
+            )
+        });
     }
     fn parse_field_or_tombstone(&mut self) {
         let m = self.start_with_docs();
@@ -747,22 +1161,44 @@ impl<'a> Parser<'a> {
                 self.complete(m, S::VariantTombstone);
                 return;
             }
-            if self.eat(T::Underscore) { self.complete(m, S::VariantTombstone); return; }
+            if self.eat(T::Underscore) {
+                self.complete(m, S::VariantTombstone);
+                return;
+            }
         }
         self.expect(T::UpperIdent, "expected uppercase variant constructor name");
-        if self.at(T::LParen) { self.parse_bracketed(T::LParen, T::RParen, "variant payload types", Self::parse_type_expr); }
-        else if self.at(T::LBrace) { self.parse_record_body(); }
+        if self.at(T::LParen) {
+            self.parse_bracketed(
+                T::LParen,
+                T::RParen,
+                "variant payload types",
+                Self::parse_type_expr,
+            );
+        } else if self.at(T::LBrace) {
+            self.parse_record_body();
+        }
         self.complete(m, S::VariantDecl);
     }
     fn parse_wire_tag(&mut self) {
-        self.node(S::WireTag, |p| { p.expect(T::Hash, "expected `#`"); p.expect(T::IntLit, "expected integer wire tag after `#`"); });
+        self.node(S::WireTag, |p| {
+            p.expect(T::Hash, "expected `#`");
+            p.expect(T::IntLit, "expected integer wire tag after `#`");
+        });
     }
     fn parse_derive_item(&mut self) {
-        self.node(S::DeriveItem, |p| { p.parse_type_path(); if p.at(T::LParen) { p.parse_arg_list(); } });
+        self.node(S::DeriveItem, |p| {
+            p.parse_type_path();
+            if p.at(T::LParen) {
+                p.parse_arg_list();
+            }
+        });
     }
     fn parse_type_path(&mut self) {
         self.node(S::TypePath, |p| {
-            while p.at_lower_ident_like() && p.nth(1) == Lookahead::Token(T::Dot) { p.bump(); p.bump(); }
+            while p.at_lower_ident_like() && p.nth(1) == Lookahead::Token(T::Dot) {
+                p.bump();
+                p.bump();
+            }
             p.expect(T::UpperIdent, "expected uppercase type name");
         });
     }
@@ -772,20 +1208,35 @@ impl<'a> Parser<'a> {
     fn parse_fn_sig(&mut self, fn_msg: &str, name_msg: &str) {
         self.expect(T::KwFn, fn_msg);
         self.expect_lower_ident_like(name_msg);
-        if self.at(T::Lt) { self.parse_type_param_list(); }
+        if self.at(T::Lt) {
+            self.parse_type_param_list();
+        }
         self.parse_delim_comma_list(T::LParen, T::RParen, S::ParamList, "parameter list", |p| {
-            p.node(S::Param, |p| p.parse_typed_binding_tail("expected parameter name", "expected `:` after parameter name"));
+            p.node(S::Param, |p| {
+                p.parse_typed_binding_tail(
+                    "expected parameter name",
+                    "expected `:` after parameter name",
+                )
+            });
         });
-        if self.eat(T::Arrow) { self.parse_type_expr(); }
-        if self.at(T::KwBy) { self.parse_by_clause(S::EffectClause, Self::parse_type_path); }
+        if self.eat(T::Arrow) {
+            self.parse_type_expr();
+        }
+        if self.at(T::KwBy) {
+            self.parse_by_clause(S::EffectClause, Self::parse_type_path);
+        }
     }
     fn parse_fn_decl(&mut self) {
         self.doc_node(S::FnDecl, |p| {
             p.parse_fn_sig("expected `fn`", "expected function name");
             p.with_loop_depth(0, |p| {
-                if p.at(T::LBrace) { p.parse_block(); }
-                else if p.eat(T::Eq) { p.parse_expr(FULL); }
-                else { p.error(None, "expected `{ ... }` or `= expr` for function body"); }
+                if p.at(T::LBrace) {
+                    p.parse_block();
+                } else if p.eat(T::Eq) {
+                    p.parse_expr(FULL);
+                } else {
+                    p.error(None, "expected `{ ... }` or `= expr` for function body");
+                }
             });
         });
     }
@@ -793,9 +1244,16 @@ impl<'a> Parser<'a> {
         self.doc_node(S::PortDecl, |p| {
             p.expect(T::KwPort, "expected `port`");
             p.expect(T::UpperIdent, "expected uppercase port name");
-            if p.at(T::Lt) { p.parse_type_param_list(); }
+            if p.at(T::Lt) {
+                p.parse_type_param_list();
+            }
             p.parse_brace_list(BraceSep::Any, "port body", |p| {
-                p.doc_node(S::PortMember, |p| p.parse_fn_sig("expected `fn` in port member declaration", "expected port method name"));
+                p.doc_node(S::PortMember, |p| {
+                    p.parse_fn_sig(
+                        "expected `fn` in port member declaration",
+                        "expected port method name",
+                    )
+                });
             });
         });
     }
@@ -803,14 +1261,18 @@ impl<'a> Parser<'a> {
         self.doc_node(S::UnitDecl, |p| {
             p.expect(T::KwUnit, "expected `unit`");
             p.expect(T::UpperIdent, "expected uppercase unit name");
-            if p.eat(T::Eq) { p.parse_type_expr(); }
+            if p.eat(T::Eq) {
+                p.parse_type_expr();
+            }
             p.parse_derive_opt();
         });
     }
     fn parse_contract_decl(&mut self, node_kind: SyntaxKind) {
         self.doc_node(node_kind, |p| {
             p.bump();
-            if p.at_lower_ident_like() { p.bump(); }
+            if p.at_lower_ident_like() {
+                p.bump();
+            }
             p.expect(T::Colon, "expected `:` in contract declaration");
             p.parse_expr(FULL);
         });
@@ -818,20 +1280,35 @@ impl<'a> Parser<'a> {
     fn parse_check_decl(&mut self) {
         self.doc_node(S::CheckDecl, |p| {
             p.expect(T::KwCheck, "expected `check`");
-            if p.at_lower_ident_like() { p.bump(); }
-            if p.at(T::LBrace) { p.parse_block(); }
-            else if p.eat(T::Colon) { p.parse_expr(FULL); }
-            else { p.error(None, "expected `{ ... }` or `: expr` in `check` declaration"); }
+            if p.at_lower_ident_like() {
+                p.bump();
+            }
+            if p.at(T::LBrace) {
+                p.parse_block();
+            } else if p.eat(T::Colon) {
+                p.parse_expr(FULL);
+            } else {
+                p.error(
+                    None,
+                    "expected `{ ... }` or `: expr` in `check` declaration",
+                );
+            }
         });
     }
 
     // ── 5. Blocks & Statements ───────────────────────────────────────────────
 
     fn parse_block(&mut self) {
-        self.node(S::Block, |p| p.with_recursion((), |p| p.parse_brace_list(BraceSep::Any, "block", Self::parse_block_item)));
+        self.node(S::Block, |p| {
+            p.with_recursion((), |p| {
+                p.parse_brace_list(BraceSep::Any, "block", Self::parse_block_item)
+            })
+        });
     }
     fn parse_block_item(&mut self) {
-        if self.try_parse_common_item() { return; }
+        if self.try_parse_common_item() {
+            return;
+        }
         if self.at(T::KwBind) {
             self.node(S::LocalBindStmt, |p| {
                 p.expect(T::KwBind, "expected `bind`");
@@ -859,9 +1336,16 @@ impl<'a> Parser<'a> {
                 p.bump();
                 if p.at(T::Dot) {
                     while p.eat(T::Dot) {
-                        if p.at_lower_ident_like() { p.bump(); }
-                        else if p.at(T::UpperIdent) { p.bump(); p.eat_dot_upper_chain(); break; }
-                        else { p.error(None, "expected identifier after `.` in pattern path"); break; }
+                        if p.at_lower_ident_like() {
+                            p.bump();
+                        } else if p.at(T::UpperIdent) {
+                            p.bump();
+                            p.eat_dot_upper_chain();
+                            break;
+                        } else {
+                            p.error(None, "expected identifier after `.` in pattern path");
+                            break;
+                        }
                     }
                     p.parse_ctor_pat_tail_opt();
                     p.complete(m, S::CtorPat);
@@ -869,27 +1353,57 @@ impl<'a> Parser<'a> {
                     p.complete(m, S::IdentPat);
                 }
             }
-            Lookahead::Token(T::UpperIdent) => p.node(S::CtorPat, |p| { p.bump(); p.eat_dot_upper_chain(); p.parse_ctor_pat_tail_opt(); }),
+            Lookahead::Token(T::UpperIdent) => p.node(S::CtorPat, |p| {
+                p.bump();
+                p.eat_dot_upper_chain();
+                p.parse_ctor_pat_tail_opt();
+            }),
             Lookahead::Token(T::Underscore) => p.bump_node(S::WildcardPat),
             Lookahead::Token(k) if is_literal_kind(k) => p.bump_node(S::LiteralPat),
-            Lookahead::Token(T::Minus) if matches!(p.nth(1), Lookahead::Token(T::IntLit | T::DecLit | T::FloatLit | T::UnitLit)) => {
-                p.node(S::LiteralPat, |p| { p.bump(); p.bump(); });
+            Lookahead::Token(T::Minus)
+                if matches!(
+                    p.nth(1),
+                    Lookahead::Token(T::IntLit | T::DecLit | T::FloatLit | T::UnitLit)
+                ) =>
+            {
+                p.node(S::LiteralPat, |p| {
+                    p.bump();
+                    p.bump();
+                });
             }
             Lookahead::Token(T::LParen) => p.parse_paren_pattern(),
-            _ => p.node(S::Error, |p| { p.error(None, "expected pattern"); if !p.at_eof() && !p.at_sync(PAT_SYNC) { p.bump(); } }),
+            _ => p.node(S::Error, |p| {
+                p.error(None, "expected pattern");
+                if !p.at_eof() && !p.at_sync(PAT_SYNC) {
+                    p.bump();
+                }
+            }),
         });
     }
     fn parse_paren_pattern(&mut self) {
-        self.parse_delim_comma_list(T::LParen, T::RParen, S::TuplePat, "tuple pattern", Self::parse_pattern);
+        self.parse_delim_comma_list(
+            T::LParen,
+            T::RParen,
+            S::TuplePat,
+            "tuple pattern",
+            Self::parse_pattern,
+        );
     }
     fn parse_ctor_pat_tail(&mut self) {
         if self.at(T::LParen) {
-            self.parse_bracketed(T::LParen, T::RParen, "constructor pattern", Self::parse_pattern);
+            self.parse_bracketed(
+                T::LParen,
+                T::RParen,
+                "constructor pattern",
+                Self::parse_pattern,
+            );
         } else if self.at(T::LBrace) {
             self.parse_brace_list(BraceSep::CommaBreak, "record pattern", |p| {
                 p.node(S::FieldPat, |p| {
                     p.expect_lower_ident_like("expected field name in record pattern");
-                    if p.eat(T::Colon) { p.parse_pattern(); }
+                    if p.eat(T::Colon) {
+                        p.parse_pattern();
+                    }
                 });
             });
         }
@@ -902,10 +1416,14 @@ impl<'a> Parser<'a> {
             let cp = p.checkpoint();
             let mut allow_opt = true;
             match p.current() {
-                Lookahead::Token(k) if k.is_lower_ident_like() || k == T::UpperIdent => p.node(S::TypeExpr, |p| {
-                    p.parse_type_path();
-                    if p.at(T::Lt) { p.parse_type_arg_list(); }
-                }),
+                Lookahead::Token(k) if k.is_lower_ident_like() || k == T::UpperIdent => {
+                    p.node(S::TypeExpr, |p| {
+                        p.parse_type_path();
+                        if p.at(T::Lt) {
+                            p.parse_type_arg_list();
+                        }
+                    })
+                }
                 Lookahead::Token(T::LBracket) => p.node(S::SliceType, |p| {
                     p.bump();
                     p.parse_type_expr();
@@ -913,9 +1431,21 @@ impl<'a> Parser<'a> {
                 }),
                 Lookahead::Token(T::LParen) => {
                     let m = p.start();
-                    p.parse_bracketed(T::LParen, T::RParen, "type expression", Self::parse_type_expr);
+                    p.parse_bracketed(
+                        T::LParen,
+                        T::RParen,
+                        "type expression",
+                        Self::parse_type_expr,
+                    );
                     if p.eat(T::Arrow) {
-                        if p.at(T::LBrace) { p.parse_bracketed(T::LBrace, T::RBrace, "effect row", Self::parse_type_path); }
+                        if p.at(T::LBrace) {
+                            p.parse_bracketed(
+                                T::LBrace,
+                                T::RBrace,
+                                "effect row",
+                                Self::parse_type_path,
+                            );
+                        }
                         p.parse_type_expr();
                         p.complete(m, S::FnType);
                         allow_opt = false;
@@ -923,19 +1453,36 @@ impl<'a> Parser<'a> {
                         p.complete(m, S::TupleType);
                     }
                 }
-                _ => { p.node(S::Error, |p| p.error(None, "expected type expression")); allow_opt = false; }
+                _ => {
+                    p.node(S::Error, |p| p.error(None, "expected type expression"));
+                    allow_opt = false;
+                }
             }
-            if allow_opt && p.eat(T::Question) { p.node_at(cp, S::OptionalType, |_| {}); }
+            if allow_opt && p.eat(T::Question) {
+                p.node_at(cp, S::OptionalType, |_| {});
+            }
         });
     }
     fn parse_type_arg_list(&mut self) {
-        self.parse_angle_list(S::TypeArgList, "unexpected token in type argument list", Self::parse_type_arg);
+        self.parse_angle_list(
+            S::TypeArgList,
+            "unexpected token in type argument list",
+            Self::parse_type_arg,
+        );
     }
-    fn parse_type_arg(&mut self) { if self.at(T::IntLit) { self.bump(); } else { self.parse_type_expr(); } }
+    fn parse_type_arg(&mut self) {
+        if self.at(T::IntLit) {
+            self.bump();
+        } else {
+            self.parse_type_expr();
+        }
+    }
 
     // ── 8. 18-Level Pratt Expression Parser + BreakNoBlock Disambiguation ────
 
-    fn parse_expr(&mut self, full: bool) -> bool { self.parse_expr_bp(0, full).is_some() }
+    fn parse_expr(&mut self, full: bool) -> bool {
+        self.parse_expr_bp(0, full).is_some()
+    }
     fn parse_expr_bp(&mut self, min_bp: u8, full: bool) -> Option<bool> {
         self.with_recursion(None, |p| {
             let cp = p.checkpoint();
@@ -989,7 +1536,9 @@ impl<'a> Parser<'a> {
         })
     }
     fn parse_nud(&mut self, full: bool) -> Option<bool> {
-        let Lookahead::Token(kind) = self.current() else { return None; };
+        let Lookahead::Token(kind) = self.current() else {
+            return None;
+        };
         match kind {
             T::PipePipe | T::Pipe => self.parse_lambda_expr(full),
             T::KwBreak => self.parse_loop_ctrl(T::KwBreak, S::BreakExpr, Some(full)),
@@ -998,7 +1547,9 @@ impl<'a> Parser<'a> {
                 let r_bp = prefix_binding_power(kind).unwrap_or(33);
                 self.node(S::UnaryExpr, |p| {
                     p.bump();
-                    if p.parse_expr_bp(r_bp, full).is_none() { p.error(None, "expected expression after unary operator"); }
+                    if p.parse_expr_bp(r_bp, full).is_none() {
+                        p.error(None, "expected expression after unary operator");
+                    }
                 });
             }
             k if is_literal_kind(k) => self.bump_node(S::LiteralExpr),
@@ -1007,15 +1558,30 @@ impl<'a> Parser<'a> {
                 loop {
                     let before = p.cursor_state();
                     p.parse_required_expr(FULL, "expected expression inside string interpolation");
-                    if p.eat(T::StringMid) { if p.cursor_state() == before { break; } continue; }
-                    if p.eat(T::StringEnd) { break; }
+                    if p.eat(T::StringMid) {
+                        if p.cursor_state() == before {
+                            break;
+                        }
+                        continue;
+                    }
+                    if p.eat(T::StringEnd) {
+                        break;
+                    }
                     p.error(None, "unterminated string interpolation");
                     break;
                 }
             }),
             k if k.is_lower_ident_like() => self.bump_node(S::PathExpr),
-            T::UpperIdent => { self.bump_node(S::PathExpr); return Some(true); }
-            T::LBrace => return full.then(|| { self.parse_block(); false }),
+            T::UpperIdent => {
+                self.bump_node(S::PathExpr);
+                return Some(true);
+            }
+            T::LBrace => {
+                return full.then(|| {
+                    self.parse_block();
+                    false
+                });
+            }
             T::KwWhen => self.parse_when_expr(),
             T::KwMatch => self.node(S::MatchExpr, |p| {
                 p.expect(T::KwMatch, "expected `match`");
@@ -1023,8 +1589,12 @@ impl<'a> Parser<'a> {
                 p.parse_brace_list(BraceSep::OptComma, "`match` expression", |p| {
                     p.node(S::MatchArm, |p| {
                         p.parse_pattern();
-                        if p.at_vs() && p.nth(1) == Lookahead::Token(T::KwWhen) { p.bump(); }
-                        if p.eat(T::KwWhen) { p.parse_required_expr(FULL, "expected guard expression after `when`"); }
+                        if p.at_vs() && p.nth(1) == Lookahead::Token(T::KwWhen) {
+                            p.bump();
+                        }
+                        if p.eat(T::KwWhen) {
+                            p.parse_required_expr(FULL, "expected guard expression after `when`");
+                        }
                         p.expect(T::Arrow, "expected `->` in `match` arm");
                         p.parse_required_expr(FULL, "expected body expression in `match` arm");
                     });
@@ -1043,17 +1613,34 @@ impl<'a> Parser<'a> {
                 p.parse_required_expr(NO_STRUCT, "expected budget expression after `within`");
                 p.parse_block();
             }),
-            T::KwDecide => self.node(S::DecideExpr, |p| { p.bump(); let _ = p.eat(T::StringLit); }),
+            T::KwDecide => self.node(S::DecideExpr, |p| {
+                p.bump();
+                let _ = p.eat(T::StringLit);
+            }),
             T::LParen => {
                 let m = self.start();
-                let (count, saw_comma) = self.parse_bracketed(T::LParen, T::RParen, "parenthesized expression", |p| {
-                    p.parse_required_expr(FULL, "expected expression");
-                });
-                self.complete(m, if count == 1 && !saw_comma { S::ParenExpr } else { S::TupleExpr });
+                let (count, saw_comma) =
+                    self.parse_bracketed(T::LParen, T::RParen, "parenthesized expression", |p| {
+                        p.parse_required_expr(FULL, "expected expression");
+                    });
+                self.complete(
+                    m,
+                    if count == 1 && !saw_comma {
+                        S::ParenExpr
+                    } else {
+                        S::TupleExpr
+                    },
+                );
             }
-            T::LBracket => self.parse_delim_comma_list(T::LBracket, T::RBracket, S::ArrayExpr, "array literal", |p| {
-                p.parse_required_expr(FULL, "expected expression in array literal");
-            }),
+            T::LBracket => self.parse_delim_comma_list(
+                T::LBracket,
+                T::RBracket,
+                S::ArrayExpr,
+                "array literal",
+                |p| {
+                    p.parse_required_expr(FULL, "expected expression in array literal");
+                },
+            ),
             _ => return None,
         }
         Some(false)
@@ -1064,9 +1651,21 @@ impl<'a> Parser<'a> {
             Lookahead::Token(T::Dot) => {
                 self.bump();
                 match self.current() {
-                    Lookahead::Token(T::Lt) => { self.parse_type_arg_list(); self.complete(m, S::TypeAppExpr); can_struct }
-                    Lookahead::Token(T::UpperIdent) => { self.bump(); self.complete(m, S::FieldExpr); true }
-                    Lookahead::Token(k) if k.is_lower_ident_like() || k == T::IntLit => { self.bump(); self.complete(m, S::FieldExpr); false }
+                    Lookahead::Token(T::Lt) => {
+                        self.parse_type_arg_list();
+                        self.complete(m, S::TypeAppExpr);
+                        can_struct
+                    }
+                    Lookahead::Token(T::UpperIdent) => {
+                        self.bump();
+                        self.complete(m, S::FieldExpr);
+                        true
+                    }
+                    Lookahead::Token(k) if k.is_lower_ident_like() || k == T::IntLit => {
+                        self.bump();
+                        self.complete(m, S::FieldExpr);
+                        false
+                    }
                     _ => {
                         self.error(None, "expected field name, variant name, tuple index, or `<TypeArgs>` after `.`");
                         self.complete(m, S::FieldExpr);
@@ -1074,7 +1673,11 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            Lookahead::Token(T::LParen) => { self.parse_arg_list(); self.complete(m, S::CallExpr); false }
+            Lookahead::Token(T::LParen) => {
+                self.parse_arg_list();
+                self.complete(m, S::CallExpr);
+                false
+            }
             Lookahead::Token(T::LBracket) => {
                 self.bump();
                 self.parse_required_expr(FULL, "expected index expression");
@@ -1082,8 +1685,15 @@ impl<'a> Parser<'a> {
                 self.complete(m, S::IndexExpr);
                 false
             }
-            Lookahead::Token(T::Question) => { self.bump(); self.complete(m, S::TryExpr); false }
-            _ => { self.abandon(m); can_struct }
+            Lookahead::Token(T::Question) => {
+                self.bump();
+                self.complete(m, S::TryExpr);
+                false
+            }
+            _ => {
+                self.abandon(m);
+                can_struct
+            }
         }
     }
     fn parse_arg_list(&mut self) {
@@ -1104,13 +1714,24 @@ impl<'a> Parser<'a> {
             if !p.eat(T::PipePipe) {
                 p.expect(T::Pipe, "expected `|` to start lambda parameter list");
                 p.node(S::LambdaParamList, |p| {
-                    p.parse_sep_list(|p| p.at(T::Pipe), "unexpected token in lambda parameter list", |p| {
-                        p.node(S::LambdaParam, |p| { p.expect_lower_ident_like("expected lambda parameter name"); p.parse_type_annot_opt(); });
-                    });
+                    p.parse_sep_list(
+                        |p| p.at(T::Pipe),
+                        "unexpected token in lambda parameter list",
+                        |p| {
+                            p.node(S::LambdaParam, |p| {
+                                p.expect_lower_ident_like("expected lambda parameter name");
+                                p.parse_type_annot_opt();
+                            });
+                        },
+                    );
                 });
                 p.expect(T::Pipe, "expected `|` to close lambda parameter list");
             }
-            p.with_loop_depth(0, |p| { if p.parse_expr_bp(1, full).is_none() { p.error(None, "expected lambda body expression"); } });
+            p.with_loop_depth(0, |p| {
+                if p.parse_expr_bp(1, full).is_none() {
+                    p.error(None, "expected lambda body expression");
+                }
+            });
         });
     }
     fn parse_when_expr(&mut self) {
@@ -1119,40 +1740,80 @@ impl<'a> Parser<'a> {
             p.parse_required_expr(NO_STRUCT, "expected condition expression after `when`");
             p.parse_block();
             if p.at(T::KwElse) {
-                p.node(S::ElseClause, |p| { p.bump(); if p.at(T::KwWhen) { p.parse_when_expr(); } else { p.parse_block(); } });
+                p.node(S::ElseClause, |p| {
+                    p.bump();
+                    if p.at(T::KwWhen) {
+                        p.parse_when_expr();
+                    } else {
+                        p.parse_block();
+                    }
+                });
             }
         });
     }
     fn parse_loop_ctrl(&mut self, kw: TokenKind, node: SyntaxKind, mode: Option<bool>) {
         self.node(node, |p| {
             if p.loop_depth == 0 {
-                p.error(Some(DiagCode::ESynLoopCtrlOutside), "loop control (`break`/`continue`) is only allowed inside a `for` loop body");
+                p.error(
+                    Some(DiagCode::ESynLoopCtrlOutside),
+                    "loop control (`break`/`continue`) is only allowed inside a `for` loop body",
+                );
             }
             p.expect(kw, "expected loop control keyword");
-            if let Some(expr_full) = mode && p.can_start_expr(expr_full) { let _ = p.parse_expr_bp(1, expr_full); }
+            if let Some(expr_full) = mode
+                && p.can_start_expr(expr_full)
+            {
+                let _ = p.parse_expr_bp(1, expr_full);
+            }
         });
     }
     fn can_start_expr(&self, full: bool) -> bool {
         match self.current() {
             Lookahead::Token(k) if is_literal_kind(k) || k.is_lower_ident_like() => true,
             Lookahead::Token(
-                T::StringStart | T::UpperIdent | T::KwWhen | T::KwMatch | T::KwFor | T::KwWithin
-                | T::KwDecide | T::KwBreak | T::KwContinue | T::LParen | T::LBracket
-                | T::PipePipe | T::Pipe | T::Minus | T::Bang | T::Tilde,
+                T::StringStart
+                | T::UpperIdent
+                | T::KwWhen
+                | T::KwMatch
+                | T::KwFor
+                | T::KwWithin
+                | T::KwDecide
+                | T::KwBreak
+                | T::KwContinue
+                | T::LParen
+                | T::LBracket
+                | T::PipePipe
+                | T::Pipe
+                | T::Minus
+                | T::Bang
+                | T::Tilde,
             ) => true,
             Lookahead::Token(T::LBrace) => full,
             _ => false,
         }
     }
     fn skip_balanced_group(&mut self) {
-        let Some((open, close)) = DELIM_PAIRS.iter().copied().find(|&(o, _)| self.at(o)) else { return; };
+        let Some((open, close)) = DELIM_PAIRS.iter().copied().find(|&(o, _)| self.at(o)) else {
+            return;
+        };
         let mut nest = 0usize;
         while !self.at_eof() {
             let before = self.cursor_state();
-            if self.at(open) { nest += 1; self.bump(); }
-            else if self.at(close) { self.bump(); nest = nest.saturating_sub(1); if nest == 0 { break; } }
-            else { self.bump(); }
-            if self.cursor_state() == before { break; }
+            if self.at(open) {
+                nest += 1;
+                self.bump();
+            } else if self.at(close) {
+                self.bump();
+                nest = nest.saturating_sub(1);
+                if nest == 0 {
+                    break;
+                }
+            } else {
+                self.bump();
+            }
+            if self.cursor_state() == before {
+                break;
+            }
         }
     }
 }
@@ -1163,14 +1824,27 @@ mod tests {
 
     fn assert_ok_lossless(src: &str) -> ParseResult {
         let res = parse(src);
-        assert!(res.is_ok(), "expected zero errors, got diags={:?} lex={:?}", res.diagnostics, res.lex_errors);
+        assert!(
+            res.is_ok(),
+            "expected zero errors, got diags={:?} lex={:?}",
+            res.diagnostics,
+            res.lex_errors
+        );
         assert_eq!(res.cst.text(), src);
         res
     }
     fn assert_diag_count(src: &str, code: DiagCode, expected: usize) {
         let res = parse(src);
-        let actual = res.diagnostics.iter().filter(|d| d.code == Some(code)).count();
-        assert_eq!(actual, expected, "expected {expected} {code:?} errors: {:?}", res.diagnostics);
+        let actual = res
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == Some(code))
+            .count();
+        assert_eq!(
+            actual, expected,
+            "expected {expected} {code:?} errors: {:?}",
+            res.diagnostics
+        );
         assert_eq!(res.cst.text(), src);
     }
 
@@ -1215,7 +1889,11 @@ mod tests {
 
     #[test]
     fn loop_control_outside_for_emits_diagnostic() {
-        assert_diag_count("fn outside() {\n  break 1\n  continue\n}\n", DiagCode::ESynLoopCtrlOutside, 2);
+        assert_diag_count(
+            "fn outside() {\n  break 1\n  continue\n}\n",
+            DiagCode::ESynLoopCtrlOutside,
+            2,
+        );
     }
 
     #[test]
@@ -1228,18 +1906,33 @@ mod tests {
 
     #[test]
     fn wildcard_import_rejected_and_lossless() {
-        assert_diag_count("bind std.io.*\nbind std.fmt.{ Display, * }\n", DiagCode::ESynWildcardImport, 2);
+        assert_diag_count(
+            "bind std.io.*\nbind std.fmt.{ Display, * }\n",
+            DiagCode::ESynWildcardImport,
+            2,
+        );
     }
 
     #[test]
     fn adversarial_garbage_never_panics_or_loops_and_is_lossless() {
         for src in [
-            "", "   \n\n  ", ")))))))", "{{{{{{{{", "fn (((( == == ==",
-            "type = = = | # | # :", "bind a.b.c = = ! @ ; /* */ ?.",
-            "match { when { for { within {", "\"unterminated { 1 + 2",
-            "a = b = c = d = e", "x >> >> >>= >= <<<<",
+            "",
+            "   \n\n  ",
+            ")))))))",
+            "{{{{{{{{",
+            "fn (((( == == ==",
+            "type = = = | # | # :",
+            "bind a.b.c = = ! @ ; /* */ ?.",
+            "match { when { for { within {",
+            "\"unterminated { 1 + 2",
+            "a = b = c = d = e",
+            "x >> >> >>= >= <<<<",
         ] {
-            assert_eq!(parse(src).cst.text(), src, "lossless roundtrip failed on: {src:?}");
+            assert_eq!(
+                parse(src).cst.text(),
+                src,
+                "lossless roundtrip failed on: {src:?}"
+            );
         }
     }
 

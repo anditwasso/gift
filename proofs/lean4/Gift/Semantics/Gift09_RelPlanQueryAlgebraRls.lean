@@ -12,8 +12,11 @@ structure Row where
   deriving DecidableEq, Repr
 
 inductive RelPlan where
-  | scan (table : List Row) | filter (p : Row → Bool) (r : RelPlan)
-  | union (r₁ r₂ : RelPlan) | mapPayload (f : Int → Int) (r : RelPlan) | equiJoin (r₁ r₂ : RelPlan)
+  | scan (table : List Row)
+  | filter (p : Row → Bool) (r : RelPlan)
+  | union (r₁ r₂ : RelPlan)
+  | mapPayload (f : Int → Int) (r : RelPlan)
+  | equiJoin (r₁ r₂ : RelPlan)
 
 def Row.withMappedPayload (f : Int → Int) (row : Row) : Row :=
   { tenantId := row.tenantId, payload := f row.payload }
@@ -49,24 +52,39 @@ def TenantOnlyPred (p : Row → Bool) : Prop :=
 
 private theorem list_filter_filter {α : Type} (p q : α → Bool) (xs : List α) :
     (xs.filter q).filter p = xs.filter (fun x => p x && q x) := by
-  induction xs with | nil => rfl | cons x _ ih => cases hq : q x <;> cases hp : p x <;> simp [List.filter, hq, hp, ih]
+  induction xs with
+  | nil => rfl
+  | cons x _ ih =>
+    cases hq : q x <;> cases hp : p x <;> simp [List.filter, hq, hp, ih]
 
 private theorem list_filter_comm {α : Type} (p q : α → Bool) (xs : List α) :
     (xs.filter q).filter p = (xs.filter p).filter q := by
-  induction xs with | nil => rfl | cons x _ ih => cases hq : q x <;> cases hp : p x <;> simp [List.filter, hq, hp, ih]
+  induction xs with
+  | nil => rfl
+  | cons x _ ih =>
+    cases hq : q x <;> cases hp : p x <;> simp [List.filter, hq, hp, ih]
 
 private theorem list_filter_idempotent {α : Type} (p : α → Bool) (xs : List α) :
     (xs.filter p).filter p = xs.filter p := by
-  induction xs with | nil => rfl | cons x _ ih => cases hp : p x <;> simp [List.filter, hp, ih]
+  induction xs with
+  | nil => rfl
+  | cons x _ ih =>
+    cases hp : p x <;> simp [List.filter, hp, ih]
 
 private theorem list_filter_append {α : Type} (p : α → Bool) (xs ys : List α) :
     (xs ++ ys).filter p = xs.filter p ++ ys.filter p := by
-  induction xs with | nil => rfl | cons x _ ih => cases hp : p x <;> simp [List.filter, hp, ih]
+  induction xs with
+  | nil => rfl
+  | cons x _ ih =>
+    cases hp : p x <;> simp [List.filter, hp, ih]
 
 private theorem list_filter_map_comm {α β : Type} (p : β → Bool) (q : α → Bool) (g : α → β)
     (hcomm : ∀ a, p (g a) = q a) (xs : List α) :
     (xs.map g).filter p = (xs.filter q).map g := by
-  induction xs with | nil => rfl | cons x _ ih => cases hq : q x <;> simp [List.map, List.filter, hq, (hcomm x).trans hq, ih]
+  induction xs with
+  | nil => rfl
+  | cons x _ ih =>
+    cases hq : q x <;> simp [List.map, List.filter, hq, (hcomm x).trans hq, ih]
 
 theorem filter_fusion_sound (p q : Row → Bool) (r : RelPlan) :
     eval (.filter p (.filter q r)) = eval (.filter (fun x => p x && q x) r) :=
@@ -106,26 +124,47 @@ theorem optimize_sound (q : RelPlan) : eval (optimize q) = eval q := by
     simp only [optimize]
     cases hopt : optimize r with
     | scan _ | mapPayload _ _ | equiJoin _ _ =>
-      have h := hopt ▸ ih; simp only [eval] at h ⊢; rw [h]
+      have h := hopt ▸ ih
+      simp only [eval] at h ⊢
+      rw [h]
     | filter q r' =>
-      have h := hopt ▸ ih; rw [← filter_fusion_sound p q r']; simp only [eval] at h ⊢; rw [h]
+      have h := hopt ▸ ih
+      rw [← filter_fusion_sound p q r']
+      simp only [eval] at h ⊢
+      rw [h]
     | union r₁ r₂ =>
-      have h := hopt ▸ ih; rw [← filter_pushdown_union_sound p r₁ r₂]; simp only [eval] at h ⊢; rw [h]
+      have h := hopt ▸ ih
+      rw [← filter_pushdown_union_sound p r₁ r₂]
+      simp only [eval] at h ⊢
+      rw [h]
 
 /-! ## 4. Compile-Time Multi-Tenant RLS Isolation & Completeness -/
 
 theorem rls_tenant_isolation (t : Nat) (q : RelPlan) :
     ∀ row ∈ eval (injectRls t q), row.tenantId = t := by
   induction q with
-  | scan _ => intro row hmem; simp only [injectRls, eval, List.mem_filter, tenantPred, beq_iff_eq] at hmem; exact hmem.2
-  | filter _ _ ih => intro row hmem; simp only [injectRls, eval, List.mem_filter] at hmem; exact ih row hmem.1
+  | scan _ =>
+    intro row hmem
+    simp only [injectRls, eval, List.mem_filter, tenantPred, beq_iff_eq] at hmem
+    exact hmem.2
+  | filter _ _ ih =>
+    intro row hmem
+    simp only [injectRls, eval, List.mem_filter] at hmem
+    exact ih row hmem.1
   | union _ _ ih₁ ih₂ =>
-    intro row hmem; simp only [injectRls, eval, List.mem_append] at hmem; exact hmem.elim (ih₁ row) (ih₂ row)
+    intro row hmem
+    simp only [injectRls, eval, List.mem_append] at hmem
+    exact hmem.elim (ih₁ row) (ih₂ row)
   | mapPayload _ _ ih =>
-    intro row hmem; simp only [injectRls, eval, List.mem_map] at hmem; rcases hmem with ⟨orig, horig, rfl⟩; exact ih orig horig
+    intro row hmem
+    simp only [injectRls, eval, List.mem_map] at hmem
+    rcases hmem with ⟨orig, horig, rfl⟩
+    exact ih orig horig
   | equiJoin _ _ ih₁ _ =>
-    intro row hmem; simp only [injectRls, eval, joinRows, List.mem_flatMap, List.mem_map, List.mem_filter] at hmem
-    rcases hmem with ⟨a, ha, _, _, rfl⟩; exact ih₁ a ha
+    intro row hmem
+    simp only [injectRls, eval, joinRows, List.mem_flatMap, List.mem_map, List.mem_filter] at hmem
+    rcases hmem with ⟨a, ha, _, _, rfl⟩
+    exact ih₁ a ha
 
 theorem rls_no_cross_tenant_leakage (t : Nat) (q : RelPlan) (row : Row)
     (hne : row.tenantId ≠ t) : row ∉ eval (injectRls t q) :=
@@ -145,6 +184,7 @@ theorem rls_idempotent (t : Nat) (q : RelPlan) :
 theorem rls_preserves_own_tenant_rows (t : Nat) (table : List Row) (row : Row)
     (hmem : row ∈ table) (hown : row.tenantId = t) :
     row ∈ eval (injectRls t (.scan table)) := by
-  simp only [injectRls, eval, List.mem_filter, tenantPred, beq_iff_eq]; exact ⟨hmem, hown⟩
+  simp only [injectRls, eval, List.mem_filter, tenantPred, beq_iff_eq]
+  exact ⟨hmem, hown⟩
 
 end Gift.RelPlan

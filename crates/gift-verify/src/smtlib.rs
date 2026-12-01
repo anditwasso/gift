@@ -14,12 +14,20 @@ use crate::{UnknownReason, VerifyBudget};
 
 /// SMT-LIB2 v2.6 logic identifier supported by `gift-verify`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum SmtLogic { QfLia, QfBv, QfAuflia }
+pub enum SmtLogic {
+    QfLia,
+    QfBv,
+    QfAuflia,
+}
 
 impl SmtLogic {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self { Self::QfLia => "QF_LIA", Self::QfBv => "QF_BV", Self::QfAuflia => "QF_AUFLIA" }
+        match self {
+            Self::QfLia => "QF_LIA",
+            Self::QfBv => "QF_BV",
+            Self::QfAuflia => "QF_AUFLIA",
+        }
     }
 }
 
@@ -47,13 +55,22 @@ impl Sort {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AdtField { pub name: String, pub sort: Sort }
+pub struct AdtField {
+    pub name: String,
+    pub sort: Sort,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AdtConstructor { pub name: String, pub fields: Vec<AdtField> }
+pub struct AdtConstructor {
+    pub name: String,
+    pub fields: Vec<AdtField>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AdtDecl { pub name: String, pub constructors: Vec<AdtConstructor> }
+pub struct AdtDecl {
+    pub name: String,
+    pub constructors: Vec<AdtConstructor>,
+}
 
 /// Typed SMT-LIB2 v2.6 term AST.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -83,21 +100,53 @@ macro_rules! term_bin_ctors {
 }
 
 impl Term {
-    #[must_use] pub const fn bool_val(value: bool) -> Self { Self::ConstBool(value) }
-    #[must_use] pub const fn int_val(value: i64) -> Self { Self::ConstInt(value) }
-    #[must_use] pub fn var(name: impl Into<String>) -> Self { Self::Var(name.into()) }
-    #[must_use] pub fn not(inner: Self) -> Self { Self::Not(Box::new(inner)) }
-    #[must_use] pub fn and(terms: Vec<Self>) -> Self { Self::And(terms) }
-    #[must_use] pub fn or(terms: Vec<Self>) -> Self { Self::Or(terms) }
-    #[must_use] pub fn add(terms: Vec<Self>) -> Self { Self::Add(terms) }
-    #[must_use] pub fn neq(lhs: Self, rhs: Self) -> Self { Self::not(Self::eq(lhs, rhs)) }
-    #[must_use] pub fn gt(lhs: Self, rhs: Self) -> Self { Self::lt(rhs, lhs) }
-    #[must_use] pub fn ge(lhs: Self, rhs: Self) -> Self { Self::le(rhs, lhs) }
+    #[must_use]
+    pub const fn bool_val(value: bool) -> Self {
+        Self::ConstBool(value)
+    }
+    #[must_use]
+    pub const fn int_val(value: i64) -> Self {
+        Self::ConstInt(value)
+    }
+    #[must_use]
+    pub fn var(name: impl Into<String>) -> Self {
+        Self::Var(name.into())
+    }
+    #[must_use]
+    pub fn not(inner: Self) -> Self {
+        Self::Not(Box::new(inner))
+    }
+    #[must_use]
+    pub fn and(terms: Vec<Self>) -> Self {
+        Self::And(terms)
+    }
+    #[must_use]
+    pub fn or(terms: Vec<Self>) -> Self {
+        Self::Or(terms)
+    }
+    #[must_use]
+    pub fn add(terms: Vec<Self>) -> Self {
+        Self::Add(terms)
+    }
+    #[must_use]
+    pub fn neq(lhs: Self, rhs: Self) -> Self {
+        Self::not(Self::eq(lhs, rhs))
+    }
+    #[must_use]
+    pub fn gt(lhs: Self, rhs: Self) -> Self {
+        Self::lt(rhs, lhs)
+    }
+    #[must_use]
+    pub fn ge(lhs: Self, rhs: Self) -> Self {
+        Self::le(rhs, lhs)
+    }
     term_bin_ctors!(implies => Implies, eq => Eq, lt => Lt, le => Le, sub => Sub, mul => Mul, select => Select);
-    #[must_use] pub fn ite(cond: Self, then_branch: Self, else_branch: Self) -> Self {
+    #[must_use]
+    pub fn ite(cond: Self, then_branch: Self, else_branch: Self) -> Self {
         Self::Ite(Box::new(cond), Box::new(then_branch), Box::new(else_branch))
     }
-    #[must_use] pub fn store(array: Self, index: Self, value: Self) -> Self {
+    #[must_use]
+    pub fn store(array: Self, index: Self, value: Self) -> Self {
         Self::Store(Box::new(array), Box::new(index), Box::new(value))
     }
 
@@ -113,7 +162,11 @@ impl Term {
             Self::ConstBool(b) => out.push_str(if *b { "true" } else { "false" }),
             Self::ConstInt(v) => {
                 let w = i128::from(*v);
-                if w < 0 { let _ = write!(out, "(- {})", -w); } else { let _ = write!(out, "{w}"); }
+                if w < 0 {
+                    let _ = write!(out, "(- {})", -w);
+                } else {
+                    let _ = write!(out, "{w}");
+                }
             }
             Self::Var(name) => out.push_str(&format_symbol(name)),
             Self::Not(a) => write_sexp(out, "not", &[a]),
@@ -135,7 +188,10 @@ impl Term {
 
 fn write_sexp(out: &mut String, op: &str, args: &[&Term]) {
     let _ = write!(out, "({op}");
-    for arg in args { out.push(' '); arg.write_smt2(out); }
+    for arg in args {
+        out.push(' ');
+        arg.write_smt2(out);
+    }
     out.push(')');
 }
 
@@ -145,7 +201,10 @@ fn write_nary(out: &mut String, op: &str, empty: &str, terms: &[Term]) {
         [single] => single.write_smt2(out),
         many => {
             let _ = write!(out, "({op}");
-            for t in many { out.push(' '); t.write_smt2(out); }
+            for t in many {
+                out.push(' ');
+                t.write_smt2(out);
+            }
             out.push(')');
         }
     }
@@ -165,11 +224,27 @@ pub struct SmtScript {
 impl SmtScript {
     #[must_use]
     pub fn new(logic: SmtLogic) -> Self {
-        Self { logic, produce_proofs: true, produce_models: true, adts: Vec::new(), decls: BTreeMap::new(), assertions: Vec::new() }
+        Self {
+            logic,
+            produce_proofs: true,
+            produce_models: true,
+            adts: Vec::new(),
+            decls: BTreeMap::new(),
+            assertions: Vec::new(),
+        }
     }
-    pub fn declare_const(&mut self, name: impl Into<String>, sort: Sort) -> &mut Self { self.decls.insert(name.into(), sort); self }
-    pub fn declare_adt(&mut self, decl: AdtDecl) -> &mut Self { self.adts.push(decl); self }
-    pub fn assert(&mut self, term: Term) -> &mut Self { self.assertions.push(term); self }
+    pub fn declare_const(&mut self, name: impl Into<String>, sort: Sort) -> &mut Self {
+        self.decls.insert(name.into(), sort);
+        self
+    }
+    pub fn declare_adt(&mut self, decl: AdtDecl) -> &mut Self {
+        self.adts.push(decl);
+        self
+    }
+    pub fn assert(&mut self, term: Term) -> &mut Self {
+        self.assertions.push(term);
+        self
+    }
     #[must_use]
     pub fn with_negated_conjecture(&self, conjecture: &Term) -> Self {
         let mut cloned = self.clone();
@@ -177,29 +252,49 @@ impl SmtScript {
         cloned
     }
     #[must_use]
-    pub fn emit_smt2(&self) -> String { emit_smt2(self) }
+    pub fn emit_smt2(&self) -> String {
+        emit_smt2(self)
+    }
 }
 
 /// Deterministic SMT-LIB2 v2.6 script printer.
 #[must_use]
 pub fn emit_smt2(script: &SmtScript) -> String {
     let mut out = String::new();
-    for (enabled, opt) in [(script.produce_proofs, ":produce-proofs"), (script.produce_models, ":produce-models")] {
-        if enabled { let _ = writeln!(out, "(set-option {opt} true)"); }
+    for (enabled, opt) in [
+        (script.produce_proofs, ":produce-proofs"),
+        (script.produce_models, ":produce-models"),
+    ] {
+        if enabled {
+            let _ = writeln!(out, "(set-option {opt} true)");
+        }
     }
     let _ = writeln!(out, "(set-logic {})", script.logic.as_str());
     for adt in &script.adts {
         let _ = write!(out, "(declare-datatype {} (", format_symbol(&adt.name));
         for (idx, ctor) in adt.constructors.iter().enumerate() {
-            if idx > 0 { out.push(' '); }
+            if idx > 0 {
+                out.push(' ');
+            }
             let _ = write!(out, "({}", format_symbol(&ctor.name));
-            for f in &ctor.fields { let _ = write!(out, " ({} {})", format_symbol(&f.name), f.sort.to_smt2()); }
+            for f in &ctor.fields {
+                let _ = write!(out, " ({} {})", format_symbol(&f.name), f.sort.to_smt2());
+            }
             out.push(')');
         }
         out.push_str("))\n");
     }
-    for (name, sort) in &script.decls { let _ = writeln!(out, "(declare-const {} {})", format_symbol(name), sort.to_smt2()); }
-    for assertion in &script.assertions { let _ = writeln!(out, "(assert {})", assertion.to_smt2()); }
+    for (name, sort) in &script.decls {
+        let _ = writeln!(
+            out,
+            "(declare-const {} {})",
+            format_symbol(name),
+            sort.to_smt2()
+        );
+    }
+    for assertion in &script.assertions {
+        let _ = writeln!(out, "(assert {})", assertion.to_smt2());
+    }
     out.push_str("(check-sat)\n");
     out
 }
@@ -209,13 +304,22 @@ const SIMPLE_SYMBOL_PUNCT: &[u8] = b"~!@$%^&*_-+=<>?/.";
 fn format_symbol(name: &str) -> String {
     let simple = !name.is_empty()
         && !name.as_bytes()[0].is_ascii_digit()
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || SIMPLE_SYMBOL_PUNCT.contains(&b));
-    if simple { name.to_owned() } else { format!("|{}|", name.replace(['|', '\\'], "_")) }
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || SIMPLE_SYMBOL_PUNCT.contains(&b));
+    if simple {
+        name.to_owned()
+    } else {
+        format!("|{}|", name.replace(['|', '\\'], "_"))
+    }
 }
 
 /// Evaluated ground value used for concrete model verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EvalValue { Bool(bool), Int(i128) }
+pub enum EvalValue {
+    Bool(bool),
+    Int(i128),
+}
 
 /// Concrete satisfying assignment produced by a solver.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -227,21 +331,36 @@ pub struct Model {
 impl Model {
     #[must_use]
     pub fn summary(&self) -> String {
-        let parts: Vec<String> = self.bools.iter().map(|(k, v)| format!("{k} = {v}"))
-            .chain(self.ints.iter().map(|(k, v)| format!("{k} = {v}"))).collect();
-        if parts.is_empty() { String::from("(empty model)") } else { parts.join(", ") }
+        let parts: Vec<String> = self
+            .bools
+            .iter()
+            .map(|(k, v)| format!("{k} = {v}"))
+            .chain(self.ints.iter().map(|(k, v)| format!("{k} = {v}")))
+            .collect();
+        if parts.is_empty() {
+            String::from("(empty model)")
+        } else {
+            parts.join(", ")
+        }
     }
-
     fn eval_bool(&self, term: &Term) -> Option<bool> {
-        match self.eval_term(term)? { EvalValue::Bool(b) => Some(b), EvalValue::Int(_) => None }
+        match self.eval_term(term)? {
+            EvalValue::Bool(b) => Some(b),
+            EvalValue::Int(_) => None,
+        }
     }
-
     fn eval_int(&self, term: &Term) -> Option<i128> {
-        match self.eval_term(term)? { EvalValue::Int(n) => Some(n), EvalValue::Bool(_) => None }
+        match self.eval_term(term)? {
+            EvalValue::Int(n) => Some(n),
+            EvalValue::Bool(_) => None,
+        }
     }
-
     fn eval_fold_bool(&self, terms: &[Term], short_circuit: bool) -> Option<bool> {
-        for t in terms { if self.eval_bool(t)? == short_circuit { return Some(short_circuit); } }
+        for t in terms {
+            if self.eval_bool(t)? == short_circuit {
+                return Some(short_circuit);
+            }
+        }
         Some(!short_circuit)
     }
 
@@ -250,7 +369,10 @@ impl Model {
         match term {
             Term::ConstBool(b) => Some(EvalValue::Bool(*b)),
             Term::ConstInt(n) => Some(EvalValue::Int(i128::from(*n))),
-            Term::Var(name) => self.bools.get(name).map(|&b| EvalValue::Bool(b))
+            Term::Var(name) => self
+                .bools
+                .get(name)
+                .map(|&b| EvalValue::Bool(b))
                 .or_else(|| self.ints.get(name).map(|&n| EvalValue::Int(i128::from(n)))),
             Term::Not(a) => Some(EvalValue::Bool(!self.eval_bool(a)?)),
             Term::And(xs) => Some(EvalValue::Bool(self.eval_fold_bool(xs, false)?)),
@@ -263,9 +385,18 @@ impl Model {
             },
             Term::Lt(a, b) => Some(EvalValue::Bool(self.eval_int(a)? < self.eval_int(b)?)),
             Term::Le(a, b) => Some(EvalValue::Bool(self.eval_int(a)? <= self.eval_int(b)?)),
-            Term::Add(xs) => xs.iter().try_fold(0i128, |acc, x| acc.checked_add(self.eval_int(x)?)).map(EvalValue::Int),
-            Term::Sub(a, b) => self.eval_int(a)?.checked_sub(self.eval_int(b)?).map(EvalValue::Int),
-            Term::Mul(a, b) => self.eval_int(a)?.checked_mul(self.eval_int(b)?).map(EvalValue::Int),
+            Term::Add(xs) => xs
+                .iter()
+                .try_fold(0i128, |acc, x| acc.checked_add(self.eval_int(x)?))
+                .map(EvalValue::Int),
+            Term::Sub(a, b) => self
+                .eval_int(a)?
+                .checked_sub(self.eval_int(b)?)
+                .map(EvalValue::Int),
+            Term::Mul(a, b) => self
+                .eval_int(a)?
+                .checked_mul(self.eval_int(b)?)
+                .map(EvalValue::Int),
             Term::Ite(c, t, e) => self.eval_term(if self.eval_bool(c)? { t } else { e }),
             Term::Select(_, _) | Term::Store(_, _, _) => None,
         }
@@ -273,29 +404,55 @@ impl Model {
 
     #[must_use]
     pub fn verifies_all(&self, assertions: &[Term]) -> bool {
-        assertions.iter().all(|t| self.eval_term(t) == Some(EvalValue::Bool(true)))
+        assertions
+            .iter()
+            .all(|t| self.eval_term(t) == Some(EvalValue::Bool(true)))
     }
 }
 
 /// Individual deduction step recorded in a [`ProofTrace`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProofStep {
-    PropositionalConflict { clause_index: usize },
-    UnitPropagation { atom: String, value: bool },
-    CaseSplit { atom: String, value: bool },
-    CongruenceConflict { detail: String },
-    DiffNegativeCycle { cycle_weight: i128, edge_count: usize },
-    IntervalConflict { min_value: i128 },
-    ConstantConflict { detail: String },
+    PropositionalConflict {
+        clause_index: usize,
+    },
+    UnitPropagation {
+        atom: String,
+        value: bool,
+    },
+    CaseSplit {
+        atom: String,
+        value: bool,
+    },
+    CongruenceConflict {
+        detail: String,
+    },
+    DiffNegativeCycle {
+        cycle_weight: i128,
+        edge_count: usize,
+    },
+    IntervalConflict {
+        min_value: i128,
+    },
+    ConstantConflict {
+        detail: String,
+    },
 }
 
 /// Structured unsatisfiability proof trace produced by [`BuiltinDecisionEngine`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ProofTrace { pub steps: Vec<ProofStep>, pub branches_closed: usize }
+pub struct ProofTrace {
+    pub steps: Vec<ProofStep>,
+    pub branches_closed: usize,
+}
 
 /// Result of a satisfiability check.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CheckSatResult { Sat(Model), Unsat(ProofTrace), Unknown(UnknownReason) }
+pub enum CheckSatResult {
+    Sat(Model),
+    Unsat(ProofTrace),
+    Unknown(UnknownReason),
+}
 
 /// Built-in, sound, deterministic Tier 1 decision procedure (DPLL + EUF + QF_IDL + Intervals).
 #[derive(Debug, Clone, Default)]
@@ -306,24 +463,46 @@ pub struct BuiltinDecisionEngine {
 
 impl BuiltinDecisionEngine {
     #[must_use]
-    pub const fn new() -> Self { Self { max_ite_lift_depth: 8, max_split_lemmas: 64 } }
+    pub const fn new() -> Self {
+        Self {
+            max_ite_lift_depth: 8,
+            max_split_lemmas: 64,
+        }
+    }
 
     pub fn check_sat(&self, script: &SmtScript, budget: &mut VerifyBudget) -> CheckSatResult {
-        if script.assertions.is_empty() { return CheckSatResult::Sat(default_model_for_decls(&script.decls)); }
+        if script.assertions.is_empty() {
+            return CheckSatResult::Sat(default_model_for_decls(&script.decls));
+        }
         let mut cnf = CnfBuilder::new(&script.decls, self.max_ite_lift_depth);
         for assertion in &script.assertions {
-            if let Err(reason) = cnf.assert_term(assertion, budget) { return CheckSatResult::Unknown(reason); }
+            if let Err(reason) = cnf.assert_term(assertion, budget) {
+                return CheckSatResult::Unknown(reason);
+            }
         }
         if cnf.trivially_unsat {
             return CheckSatResult::Unsat(ProofTrace {
-                steps: vec![ProofStep::ConstantConflict { detail: String::from("assertion simplified to false") }],
+                steps: vec![ProofStep::ConstantConflict {
+                    detail: String::from("assertion simplified to false"),
+                }],
                 branches_closed: 1,
             });
         }
-        DpllTSolver::new(cnf, &script.decls, &script.assertions, self.max_split_lemmas).solve(budget)
+        DpllTSolver::new(
+            cnf,
+            &script.decls,
+            &script.assertions,
+            self.max_split_lemmas,
+        )
+        .solve(budget)
     }
 
-    pub fn check_valid(&self, script: &SmtScript, conjecture: &Term, budget: &mut VerifyBudget) -> CheckSatResult {
+    pub fn check_valid(
+        &self,
+        script: &SmtScript,
+        conjecture: &Term,
+        budget: &mut VerifyBudget,
+    ) -> CheckSatResult {
         self.check_sat(&script.with_negated_conjecture(conjecture), budget)
     }
 }
@@ -332,8 +511,12 @@ fn default_model_for_decls(decls: &BTreeMap<String, Sort>) -> Model {
     let mut model = Model::default();
     for (name, sort) in decls {
         match sort {
-            Sort::Bool => { model.bools.insert(name.clone(), false); }
-            Sort::Int => { model.ints.insert(name.clone(), 0); }
+            Sort::Bool => {
+                model.bools.insert(name.clone(), false);
+            }
+            Sort::Int => {
+                model.ints.insert(name.clone(), 0);
+            }
             Sort::BitVec(_) | Sort::Array(_, _) | Sort::Adt(_) => {}
         }
     }
@@ -344,12 +527,15 @@ fn charge_op(budget: &mut VerifyBudget) -> Result<(), UnknownReason> {
     budget.charge_ops(1).map_err(UnknownReason::BudgetExhausted)
 }
 
-// ---------------------------------------------------------------------------
-// Internal CNF / Tseitin encoding & ITE lifting
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Atom { BoolVar(String), Eq(Term, Term), Lt(Term, Term), Le(Term, Term), Tseitin(usize), Opaque(Term) }
+enum Atom {
+    BoolVar(String),
+    Eq(Term, Term),
+    Lt(Term, Term),
+    Le(Term, Term),
+    Tseitin(usize),
+    Opaque(Term),
+}
 
 impl Atom {
     fn label(&self) -> String {
@@ -365,11 +551,24 @@ impl Atom {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct Literal { atom: usize, negated: bool }
+struct Literal {
+    atom: usize,
+    negated: bool,
+}
 
 impl Literal {
-    const fn pos(atom: usize) -> Self { Self { atom, negated: false } }
-    const fn invert(self) -> Self { Self { atom: self.atom, negated: !self.negated } }
+    const fn pos(atom: usize) -> Self {
+        Self {
+            atom,
+            negated: false,
+        }
+    }
+    const fn invert(self) -> Self {
+        Self {
+            atom: self.atom,
+            negated: !self.negated,
+        }
+    }
 }
 
 struct CnfBuilder<'a> {
@@ -384,30 +583,45 @@ struct CnfBuilder<'a> {
 
 impl<'a> CnfBuilder<'a> {
     fn new(decls: &'a BTreeMap<String, Sort>, max_ite_lift_depth: usize) -> Self {
-        Self { decls, atoms: Vec::new(), atom_index: BTreeMap::new(), clauses: Vec::new(), next_tseitin: 0, trivially_unsat: false, max_ite_lift_depth }
+        Self {
+            decls,
+            atoms: Vec::new(),
+            atom_index: BTreeMap::new(),
+            clauses: Vec::new(),
+            next_tseitin: 0,
+            trivially_unsat: false,
+            max_ite_lift_depth,
+        }
     }
-
     fn intern_atom(&mut self, atom: Atom) -> usize {
-        if let Some(&id) = self.atom_index.get(&atom) { return id; }
+        if let Some(&id) = self.atom_index.get(&atom) {
+            return id;
+        }
         let id = self.atoms.len();
         self.atoms.push(atom.clone());
         self.atom_index.insert(atom, id);
         id
     }
-
+    fn pos_atom(&mut self, atom: Atom) -> Result<Option<Literal>, UnknownReason> {
+        Ok(Some(Literal::pos(self.intern_atom(atom))))
+    }
     fn fresh_tseitin(&mut self) -> Literal {
         let id = self.next_tseitin;
         self.next_tseitin += 1;
         Literal::pos(self.intern_atom(Atom::Tseitin(id)))
     }
-
     fn force_false(&mut self) -> Literal {
         let lit = self.fresh_tseitin();
         self.clauses.push(vec![lit.invert()]);
         lit
     }
 
-    fn encode_nary(&mut self, items: &[Term], is_and: bool, budget: &mut VerifyBudget) -> Result<Option<Literal>, UnknownReason> {
+    fn encode_nary(
+        &mut self,
+        items: &[Term],
+        is_and: bool,
+        budget: &mut VerifyBudget,
+    ) -> Result<Option<Literal>, UnknownReason> {
         let mut lits = Vec::with_capacity(items.len());
         for item in items {
             match self.encode_bool(item, budget)? {
@@ -425,8 +639,13 @@ impl<'a> CnfBuilder<'a> {
                 let mut wide = Vec::with_capacity(many.len() + 1);
                 wide.push(if is_and { gate } else { gate.invert() });
                 for &lit in many {
-                    if is_and { self.clauses.push(vec![gate.invert(), lit]); wide.push(lit.invert()); }
-                    else { self.clauses.push(vec![lit.invert(), gate]); wide.push(lit); }
+                    if is_and {
+                        self.clauses.push(vec![gate.invert(), lit]);
+                        wide.push(lit.invert());
+                    } else {
+                        self.clauses.push(vec![lit.invert(), gate]);
+                        wide.push(lit);
+                    }
                 }
                 self.clauses.push(wide);
                 Some(gate)
@@ -436,8 +655,14 @@ impl<'a> CnfBuilder<'a> {
 
     fn is_bool_term(&self, term: &Term) -> bool {
         match term {
-            Term::ConstBool(_) | Term::Not(_) | Term::And(_) | Term::Or(_)
-            | Term::Implies(_, _) | Term::Eq(_, _) | Term::Lt(_, _) | Term::Le(_, _) => true,
+            Term::ConstBool(_)
+            | Term::Not(_)
+            | Term::And(_)
+            | Term::Or(_)
+            | Term::Implies(_, _)
+            | Term::Eq(_, _)
+            | Term::Lt(_, _)
+            | Term::Le(_, _) => true,
             Term::Var(name) => matches!(self.decls.get(name), Some(Sort::Bool)),
             Term::Ite(_, t, e) => self.is_bool_term(t) || self.is_bool_term(e),
             _ => false,
@@ -448,37 +673,58 @@ impl<'a> CnfBuilder<'a> {
         charge_op(budget)?;
         match lift_ite_in_bool(term, self.max_ite_lift_depth)? {
             Term::ConstBool(true) => Ok(()),
-            Term::ConstBool(false) => { self.trivially_unsat = true; Ok(()) }
+            Term::ConstBool(false) => {
+                self.trivially_unsat = true;
+                Ok(())
+            }
             Term::And(items) => items.iter().try_for_each(|i| self.assert_term(i, budget)),
             other => {
-                if let Some(lit) = self.encode_bool(&other, budget)? { self.clauses.push(vec![lit]); }
+                if let Some(lit) = self.encode_bool(&other, budget)? {
+                    self.clauses.push(vec![lit]);
+                }
                 Ok(())
             }
         }
     }
 
-    fn encode_bool(&mut self, term: &Term, budget: &mut VerifyBudget) -> Result<Option<Literal>, UnknownReason> {
+    fn encode_bool(
+        &mut self,
+        term: &Term,
+        budget: &mut VerifyBudget,
+    ) -> Result<Option<Literal>, UnknownReason> {
         charge_op(budget)?;
         match term {
             Term::ConstBool(true) => Ok(None),
             Term::ConstBool(false) => Ok(Some(self.force_false())),
-            Term::Var(n) => Ok(Some(Literal::pos(self.intern_atom(Atom::BoolVar(n.clone()))))),
-            Term::Not(a) => Ok(Some(self.encode_bool(a, budget)?.map_or_else(|| self.force_false(), Literal::invert))),
-            Term::Implies(a, b) => self.encode_bool(&Term::or(vec![Term::not((**a).clone()), (**b).clone()]), budget),
+            Term::Var(n) => self.pos_atom(Atom::BoolVar(n.clone())),
+            Term::Not(a) => Ok(Some(
+                self.encode_bool(a, budget)?
+                    .map_or_else(|| self.force_false(), Literal::invert),
+            )),
+            Term::Implies(a, b) => self.encode_bool(
+                &Term::or(vec![Term::not((**a).clone()), (**b).clone()]),
+                budget,
+            ),
             Term::And(items) => self.encode_nary(items, true, budget),
             Term::Or(items) => self.encode_nary(items, false, budget),
             Term::Ite(c, t, e) => self.encode_bool(
-                &Term::and(vec![Term::implies((**c).clone(), (**t).clone()), Term::implies(Term::not((**c).clone()), (**e).clone())]),
+                &Term::and(vec![
+                    Term::implies((**c).clone(), (**t).clone()),
+                    Term::implies(Term::not((**c).clone()), (**e).clone()),
+                ]),
                 budget,
             ),
             Term::Eq(a, b) if self.is_bool_term(a) || self.is_bool_term(b) => self.encode_bool(
-                &Term::and(vec![Term::implies((**a).clone(), (**b).clone()), Term::implies((**b).clone(), (**a).clone())]),
+                &Term::and(vec![
+                    Term::implies((**a).clone(), (**b).clone()),
+                    Term::implies((**b).clone(), (**a).clone()),
+                ]),
                 budget,
             ),
-            Term::Eq(a, b) => Ok(Some(Literal::pos(self.intern_atom(Atom::Eq((**a).clone(), (**b).clone()))))),
-            Term::Lt(a, b) => Ok(Some(Literal::pos(self.intern_atom(Atom::Lt((**a).clone(), (**b).clone()))))),
-            Term::Le(a, b) => Ok(Some(Literal::pos(self.intern_atom(Atom::Le((**a).clone(), (**b).clone()))))),
-            other => Ok(Some(Literal::pos(self.intern_atom(Atom::Opaque(other.clone()))))),
+            Term::Eq(a, b) => self.pos_atom(Atom::Eq((**a).clone(), (**b).clone())),
+            Term::Lt(a, b) => self.pos_atom(Atom::Lt((**a).clone(), (**b).clone())),
+            Term::Le(a, b) => self.pos_atom(Atom::Le((**a).clone(), (**b).clone())),
+            other => self.pos_atom(Atom::Opaque(other.clone())),
         }
     }
 }
@@ -486,10 +732,25 @@ impl<'a> CnfBuilder<'a> {
 fn lift_ite_in_bool(term: &Term, depth: usize) -> Result<Term, UnknownReason> {
     match term {
         Term::Not(a) => Ok(Term::not(lift_ite_in_bool(a, depth)?)),
-        Term::And(xs) => Ok(Term::And(xs.iter().map(|x| lift_ite_in_bool(x, depth)).collect::<Result<_, _>>()?)),
-        Term::Or(xs) => Ok(Term::Or(xs.iter().map(|x| lift_ite_in_bool(x, depth)).collect::<Result<_, _>>()?)),
-        Term::Implies(a, b) => Ok(Term::implies(lift_ite_in_bool(a, depth)?, lift_ite_in_bool(b, depth)?)),
-        Term::Ite(c, t, e) => Ok(Term::ite(lift_ite_in_bool(c, depth)?, lift_ite_in_bool(t, depth)?, lift_ite_in_bool(e, depth)?)),
+        Term::And(xs) => Ok(Term::And(
+            xs.iter()
+                .map(|x| lift_ite_in_bool(x, depth))
+                .collect::<Result<_, _>>()?,
+        )),
+        Term::Or(xs) => Ok(Term::Or(
+            xs.iter()
+                .map(|x| lift_ite_in_bool(x, depth))
+                .collect::<Result<_, _>>()?,
+        )),
+        Term::Implies(a, b) => Ok(Term::implies(
+            lift_ite_in_bool(a, depth)?,
+            lift_ite_in_bool(b, depth)?,
+        )),
+        Term::Ite(c, t, e) => Ok(Term::ite(
+            lift_ite_in_bool(c, depth)?,
+            lift_ite_in_bool(t, depth)?,
+            lift_ite_in_bool(e, depth)?,
+        )),
         Term::Eq(a, b) => lift_ite_in_binary_pred(a, b, Term::eq, depth),
         Term::Lt(a, b) => lift_ite_in_binary_pred(a, b, Term::lt, depth),
         Term::Le(a, b) => lift_ite_in_binary_pred(a, b, Term::le, depth),
@@ -497,12 +758,21 @@ fn lift_ite_in_bool(term: &Term, depth: usize) -> Result<Term, UnknownReason> {
     }
 }
 
-fn lift_ite_in_binary_pred<F: Fn(Term, Term) -> Term + Copy>(lhs: &Term, rhs: &Term, build: F, depth: usize) -> Result<Term, UnknownReason> {
+fn lift_ite_in_binary_pred<F: Fn(Term, Term) -> Term + Copy>(
+    lhs: &Term,
+    rhs: &Term,
+    build: F,
+    depth: usize,
+) -> Result<Term, UnknownReason> {
     let split = extract_first_ite(lhs)
         .map(|(c, t, e)| (c, (t, rhs.clone()), (e, rhs.clone())))
-        .or_else(|| extract_first_ite(rhs).map(|(c, t, e)| (c, (lhs.clone(), t), (lhs.clone(), e))));
+        .or_else(|| {
+            extract_first_ite(rhs).map(|(c, t, e)| (c, (lhs.clone(), t), (lhs.clone(), e)))
+        });
     if let Some((cond, (tl, tr), (el, er))) = split {
-        if depth == 0 { return Err(UnknownReason::IncompleteTheory); }
+        if depth == 0 {
+            return Err(UnknownReason::IncompleteTheory);
+        }
         return Ok(Term::ite(
             lift_ite_in_bool(&cond, depth - 1)?,
             lift_ite_in_binary_pred(&tl, &tr, build, depth - 1)?,
@@ -512,57 +782,72 @@ fn lift_ite_in_binary_pred<F: Fn(Term, Term) -> Term + Copy>(lhs: &Term, rhs: &T
     Ok(build(lhs.clone(), rhs.clone()))
 }
 
-fn extract_ite_pair<F: Fn(Term, Term) -> Term>(a: &Term, b: &Term, build: F) -> Option<(Term, Term, Term)> {
-    extract_first_ite(a)
-        .map(|(c, t, e)| (c, build(t, b.clone()), build(e, b.clone())))
-        .or_else(|| extract_first_ite(b).map(|(c, t, e)| (c, build(a.clone(), t), build(a.clone(), e))))
+fn extract_ite_args(args: &[&Term], build: impl Fn(&[Term]) -> Term) -> Option<(Term, Term, Term)> {
+    args.iter().enumerate().find_map(|(idx, &arg)| {
+        let (c, t, e) = extract_first_ite(arg)?;
+        let mut ts: Vec<Term> = args.iter().map(|&x| x.clone()).collect();
+        let mut es = ts.clone();
+        ts[idx] = t;
+        es[idx] = e;
+        Some((c, build(&ts), build(&es)))
+    })
 }
 
 fn extract_first_ite(term: &Term) -> Option<(Term, Term, Term)> {
     match term {
         Term::Ite(c, t, e) => Some(((**c).clone(), (**t).clone(), (**e).clone())),
-        Term::Add(items) => items.iter().enumerate().find_map(|(idx, item)| {
-            let (c, t, e) = extract_first_ite(item)?;
-            let (mut ts, mut es) = (items.clone(), items.clone());
-            ts[idx] = t;
-            es[idx] = e;
-            Some((c, Term::Add(ts), Term::Add(es)))
+        Term::Add(xs) => {
+            let refs: Vec<&Term> = xs.iter().collect();
+            extract_ite_args(&refs, |s| Term::Add(s.to_vec()))
+        }
+        Term::Sub(a, b) => extract_ite_args(&[a, b], |s| Term::sub(s[0].clone(), s[1].clone())),
+        Term::Mul(a, b) => extract_ite_args(&[a, b], |s| Term::mul(s[0].clone(), s[1].clone())),
+        Term::Select(a, i) => {
+            extract_ite_args(&[a, i], |s| Term::select(s[0].clone(), s[1].clone()))
+        }
+        Term::Store(a, i, v) => extract_ite_args(&[a, i, v], |s| {
+            Term::store(s[0].clone(), s[1].clone(), s[2].clone())
         }),
-        Term::Sub(a, b) => extract_ite_pair(a, b, Term::sub),
-        Term::Mul(a, b) => extract_ite_pair(a, b, Term::mul),
-        Term::Select(a, i) => extract_ite_pair(a, i, Term::select),
-        Term::Store(a, i, v) => extract_first_ite(a)
-            .map(|(c, t, e)| (c, Term::store(t, (**i).clone(), (**v).clone()), Term::store(e, (**i).clone(), (**v).clone())))
-            .or_else(|| extract_first_ite(i).map(|(c, t, e)| (c, Term::store((**a).clone(), t, (**v).clone()), Term::store((**a).clone(), e, (**v).clone()))))
-            .or_else(|| extract_first_ite(v).map(|(c, t, e)| (c, Term::store((**a).clone(), (**i).clone(), t), Term::store((**a).clone(), (**i).clone(), e)))),
         _ => None,
     }
 }
 
-// ---------------------------------------------------------------------------
-// Affine linear expression & difference-logic + interval + EUF theory solver
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Default)]
-struct LinearExpr { constant: i128, coeffs: BTreeMap<String, i128> }
+struct LinearExpr {
+    constant: i128,
+    coeffs: BTreeMap<String, i128>,
+}
 
 impl LinearExpr {
     fn from_term(term: &Term, decls: &BTreeMap<String, Sort>) -> Option<Self> {
         match term {
-            Term::ConstInt(n) => Some(Self { constant: i128::from(*n), coeffs: BTreeMap::new() }),
+            Term::ConstInt(n) => Some(Self {
+                constant: i128::from(*n),
+                coeffs: BTreeMap::new(),
+            }),
             Term::Var(name) => {
-                if decls.get(name).is_some_and(|s| !matches!(s, Sort::Int)) { return None; }
-                Some(Self { constant: 0, coeffs: BTreeMap::from([(name.clone(), 1)]) })
+                (!decls.get(name).is_some_and(|s| !matches!(s, Sort::Int))).then(|| Self {
+                    constant: 0,
+                    coeffs: BTreeMap::from([(name.clone(), 1)]),
+                })
             }
             Term::Add(items) => {
                 let mut acc = Self::default();
-                for item in items { acc.add_assign(&Self::from_term(item, decls)?)?; }
+                for item in items {
+                    acc.add_assign(&Self::from_term(item, decls)?)?;
+                }
                 Some(acc)
             }
             Term::Sub(a, b) => Self::diff_le_zero(a, b, 0, decls),
             Term::Mul(a, b) => {
                 let (l, r) = (Self::from_term(a, decls)?, Self::from_term(b, decls)?);
-                let (mut scaled, factor) = if l.coeffs.is_empty() { (r, l.constant) } else if r.coeffs.is_empty() { (l, r.constant) } else { return None; };
+                let (mut scaled, factor) = if l.coeffs.is_empty() {
+                    (r, l.constant)
+                } else if r.coeffs.is_empty() {
+                    (l, r.constant)
+                } else {
+                    return None;
+                };
                 scaled.scale(factor)?;
                 Some(scaled)
             }
@@ -570,7 +855,12 @@ impl LinearExpr {
         }
     }
 
-    fn diff_le_zero(lhs: &Term, rhs: &Term, offset: i128, decls: &BTreeMap<String, Sort>) -> Option<Self> {
+    fn diff_le_zero(
+        lhs: &Term,
+        rhs: &Term,
+        offset: i128,
+        decls: &BTreeMap<String, Sort>,
+    ) -> Option<Self> {
         let (mut l, mut r) = (Self::from_term(lhs, decls)?, Self::from_term(rhs, decls)?);
         r.scale(-1)?;
         l.add_assign(&r)?;
@@ -583,32 +873,70 @@ impl LinearExpr {
         for (var, &coeff) in &other.coeffs {
             let entry = self.coeffs.entry(var.clone()).or_insert(0);
             *entry = entry.checked_add(coeff)?;
-            if *entry == 0 { self.coeffs.remove(var); }
+            if *entry == 0 {
+                self.coeffs.remove(var);
+            }
         }
         Some(())
     }
 
     fn scale(&mut self, factor: i128) -> Option<()> {
-        if factor == 0 { self.constant = 0; self.coeffs.clear(); return Some(()); }
+        if factor == 0 {
+            self.constant = 0;
+            self.coeffs.clear();
+            return Some(());
+        }
         self.constant = self.constant.checked_mul(factor)?;
-        for val in self.coeffs.values_mut() { *val = val.checked_mul(factor)?; }
+        for val in self.coeffs.values_mut() {
+            *val = val.checked_mul(factor)?;
+        }
         Some(())
     }
 }
 
-struct CongruenceClosure { terms: Vec<Term>, term_ids: BTreeMap<Term, usize>, parent: Vec<usize> }
+struct CongruenceClosure {
+    terms: Vec<Term>,
+    term_ids: BTreeMap<Term, usize>,
+    parent: Vec<usize>,
+}
 
 impl CongruenceClosure {
-    fn new() -> Self { Self { terms: Vec::new(), term_ids: BTreeMap::new(), parent: Vec::new() } }
+    fn new() -> Self {
+        Self {
+            terms: Vec::new(),
+            term_ids: BTreeMap::new(),
+            parent: Vec::new(),
+        }
+    }
 
     fn intern(&mut self, term: &Term) -> usize {
-        if let Some(&id) = self.term_ids.get(term) { return id; }
+        if let Some(&id) = self.term_ids.get(term) {
+            return id;
+        }
         match term {
-            Term::Not(a) => { self.intern(a); }
-            Term::And(xs) | Term::Or(xs) | Term::Add(xs) => { for x in xs { self.intern(x); } }
-            Term::Implies(a, b) | Term::Eq(a, b) | Term::Lt(a, b) | Term::Le(a, b)
-            | Term::Sub(a, b) | Term::Mul(a, b) | Term::Select(a, b) => { self.intern(a); self.intern(b); }
-            Term::Ite(a, b, c) | Term::Store(a, b, c) => { self.intern(a); self.intern(b); self.intern(c); }
+            Term::Not(a) => {
+                self.intern(a);
+            }
+            Term::And(xs) | Term::Or(xs) | Term::Add(xs) => {
+                for x in xs {
+                    self.intern(x);
+                }
+            }
+            Term::Implies(a, b)
+            | Term::Eq(a, b)
+            | Term::Lt(a, b)
+            | Term::Le(a, b)
+            | Term::Sub(a, b)
+            | Term::Mul(a, b)
+            | Term::Select(a, b) => {
+                self.intern(a);
+                self.intern(b);
+            }
+            Term::Ite(a, b, c) | Term::Store(a, b, c) => {
+                self.intern(a);
+                self.intern(b);
+                self.intern(c);
+            }
             Term::ConstBool(_) | Term::ConstInt(_) | Term::Var(_) => {}
         }
         let id = self.terms.len();
@@ -619,14 +947,23 @@ impl CongruenceClosure {
     }
 
     fn find(&mut self, mut x: usize) -> usize {
-        while self.parent[x] != x { self.parent[x] = self.parent[self.parent[x]]; x = self.parent[x]; }
+        while self.parent[x] != x {
+            self.parent[x] = self.parent[self.parent[x]];
+            x = self.parent[x];
+        }
         x
     }
 
     fn union(&mut self, a: usize, b: usize) -> bool {
         let (ra, rb) = (self.find(a), self.find(b));
-        if ra == rb { return false; }
-        if ra < rb { self.parent[rb] = ra; } else { self.parent[ra] = rb; }
+        if ra == rb {
+            return false;
+        }
+        if ra < rb {
+            self.parent[rb] = ra;
+        } else {
+            self.parent[ra] = rb;
+        }
         true
     }
 
@@ -637,10 +974,16 @@ impl CongruenceClosure {
             let mut sig_map: BTreeMap<(u8, Vec<usize>), usize> = BTreeMap::new();
             for id in 0..self.terms.len() {
                 if let Some(key) = self.signature(id) {
-                    if let Some(&prev) = sig_map.get(&key) { changed |= self.union(prev, id); } else { sig_map.insert(key, id); }
+                    if let Some(&prev) = sig_map.get(&key) {
+                        changed |= self.union(prev, id);
+                    } else {
+                        sig_map.insert(key, id);
+                    }
                 }
             }
-            if !changed { return Ok(()); }
+            if !changed {
+                return Ok(());
+            }
         }
     }
 
@@ -669,15 +1012,23 @@ impl CongruenceClosure {
                 Term::ConstBool(b) => insert_const_class(&mut bools, root, b),
                 _ => None,
             };
-            if conflict.is_some() { return conflict; }
+            if conflict.is_some() {
+                return conflict;
+            }
         }
         None
     }
 }
 
-fn insert_const_class<T: Copy + Eq + std::fmt::Display>(map: &mut BTreeMap<usize, T>, root: usize, val: T) -> Option<String> {
+fn insert_const_class<T: Copy + Eq + std::fmt::Display>(
+    map: &mut BTreeMap<usize, T>,
+    root: usize,
+    val: T,
+) -> Option<String> {
     if let Some(&prev) = map.get(&root) {
-        if prev != val { return Some(format!("congruence equated {prev} and {val}")); }
+        if prev != val {
+            return Some(format!("congruence equated {prev} and {val}"));
+        }
     } else {
         map.insert(root, val);
     }
@@ -685,14 +1036,13 @@ fn insert_const_class<T: Copy + Eq + std::fmt::Display>(map: &mut BTreeMap<usize
 }
 
 enum TheoryVerdict {
-    Consistent { int_values: BTreeMap<String, i64>, incomplete: bool },
+    Consistent {
+        int_values: BTreeMap<String, i64>,
+        incomplete: bool,
+    },
     Conflict(ProofStep),
     NeedIntDiseqSplit(Term, Term),
 }
-
-// ---------------------------------------------------------------------------
-// DPLL(T) solver loop
-// ---------------------------------------------------------------------------
 
 struct DpllTSolver<'a> {
     cnf: CnfBuilder<'a>,
@@ -707,19 +1057,32 @@ struct DpllTSolver<'a> {
 }
 
 impl<'a> DpllTSolver<'a> {
-    fn new(cnf: CnfBuilder<'a>, decls: &'a BTreeMap<String, Sort>, original_assertions: &'a [Term], max_split_lemmas: usize) -> Self {
+    fn new(
+        cnf: CnfBuilder<'a>,
+        decls: &'a BTreeMap<String, Sort>,
+        original_assertions: &'a [Term],
+        max_split_lemmas: usize,
+    ) -> Self {
         let atom_count = cnf.atoms.len();
         Self {
-            cnf, decls, original_assertions, assignment: vec![None; atom_count],
-            proof_trace: ProofTrace::default(), encountered_incomplete: false,
-            split_lemmas_added: 0, max_split_lemmas, seen_diseq_splits: BTreeSet::new(),
+            cnf,
+            decls,
+            original_assertions,
+            assignment: vec![None; atom_count],
+            proof_trace: ProofTrace::default(),
+            encountered_incomplete: false,
+            split_lemmas_added: 0,
+            max_split_lemmas,
+            seen_diseq_splits: BTreeSet::new(),
         }
     }
 
     fn solve(&mut self, budget: &mut VerifyBudget) -> CheckSatResult {
         match self.search(budget) {
             Ok(Some(model)) => CheckSatResult::Sat(model),
-            Ok(None) if self.encountered_incomplete => CheckSatResult::Unknown(UnknownReason::IncompleteTheory),
+            Ok(None) if self.encountered_incomplete => {
+                CheckSatResult::Unknown(UnknownReason::IncompleteTheory)
+            }
             Ok(None) => CheckSatResult::Unsat(self.proof_trace.clone()),
             Err(reason) => CheckSatResult::Unknown(reason),
         }
@@ -727,6 +1090,21 @@ impl<'a> DpllTSolver<'a> {
 
     fn eval_lit(&self, lit: Literal) -> Option<bool> {
         self.assignment[lit.atom].map(|v| if lit.negated { !v } else { v })
+    }
+
+    fn scan_clause(&self, clause: &[Literal]) -> Option<(usize, Option<Literal>)> {
+        let (mut count, mut first) = (0usize, None);
+        for &lit in clause {
+            match self.eval_lit(lit) {
+                Some(true) => return None,
+                Some(false) => {}
+                None => {
+                    count += 1;
+                    first = first.or(Some(lit));
+                }
+            }
+        }
+        Some((count, first))
     }
 
     fn close_branch(&mut self, step: ProofStep, saved: Vec<Option<bool>>) -> Option<Model> {
@@ -744,26 +1122,34 @@ impl<'a> DpllTSolver<'a> {
             let mut propagated = false;
             for clause_idx in 0..self.cnf.clauses.len() {
                 charge_op(budget)?;
-                let (mut sat, mut unassigned_lit, mut unassigned_count) = (false, None, 0usize);
-                for &lit in &self.cnf.clauses[clause_idx] {
-                    match self.eval_lit(lit) {
-                        Some(true) => { sat = true; break; }
-                        Some(false) => {}
-                        None => { unassigned_count += 1; unassigned_lit = Some(lit); }
-                    }
-                }
-                if sat { continue; }
+                let Some((unassigned_count, first_lit)) =
+                    self.scan_clause(&self.cnf.clauses[clause_idx])
+                else {
+                    continue;
+                };
                 if unassigned_count == 0 {
-                    return Ok(self.close_branch(ProofStep::PropositionalConflict { clause_index: clause_idx }, saved));
+                    return Ok(self.close_branch(
+                        ProofStep::PropositionalConflict {
+                            clause_index: clause_idx,
+                        },
+                        saved,
+                    ));
                 }
-                if unassigned_count == 1 && let Some(lit) = unassigned_lit {
+                if unassigned_count == 1
+                    && let Some(lit) = first_lit
+                {
                     let value = !lit.negated;
                     self.assignment[lit.atom] = Some(value);
-                    self.proof_trace.steps.push(ProofStep::UnitPropagation { atom: self.cnf.atoms[lit.atom].label(), value });
+                    self.proof_trace.steps.push(ProofStep::UnitPropagation {
+                        atom: self.cnf.atoms[lit.atom].label(),
+                        value,
+                    });
                     propagated = true;
                 }
             }
-            if !propagated { break; }
+            if !propagated {
+                break;
+            }
         }
 
         match self.check_theory(budget)? {
@@ -773,19 +1159,33 @@ impl<'a> DpllTSolver<'a> {
                 let lt_id = self.cnf.intern_atom(Atom::Lt(lhs.clone(), rhs.clone()));
                 let gt_id = self.cnf.intern_atom(Atom::Lt(rhs, lhs));
                 self.assignment.resize(self.cnf.atoms.len(), None);
-                self.cnf.clauses.push(vec![Literal::pos(eq_id), Literal::pos(lt_id), Literal::pos(gt_id)]);
+                self.cnf.clauses.push(vec![
+                    Literal::pos(eq_id),
+                    Literal::pos(lt_id),
+                    Literal::pos(gt_id),
+                ]);
                 let res = self.search(budget)?;
-                if res.is_some() { return Ok(res); }
+                if res.is_some() {
+                    return Ok(res);
+                }
                 self.assignment = saved;
                 Ok(None)
             }
-            TheoryVerdict::Consistent { int_values, incomplete } => {
+            TheoryVerdict::Consistent {
+                int_values,
+                incomplete,
+            } => {
                 if let Some(atom_id) = self.pick_branch_atom() {
                     for value in [true, false] {
-                        self.proof_trace.steps.push(ProofStep::CaseSplit { atom: self.cnf.atoms[atom_id].label(), value });
+                        self.proof_trace.steps.push(ProofStep::CaseSplit {
+                            atom: self.cnf.atoms[atom_id].label(),
+                            value,
+                        });
                         let before = self.assignment.clone();
                         self.assignment[atom_id] = Some(value);
-                        if let Some(model) = self.search(budget)? { return Ok(Some(model)); }
+                        if let Some(model) = self.search(budget)? {
+                            return Ok(Some(model));
+                        }
                         self.assignment = before;
                     }
                     self.assignment = saved;
@@ -793,11 +1193,21 @@ impl<'a> DpllTSolver<'a> {
                 }
                 let mut model = default_model_for_decls(self.decls);
                 for (idx, atom) in self.cnf.atoms.iter().enumerate() {
-                    if let Atom::BoolVar(name) = atom { model.bools.insert(name.clone(), self.assignment[idx].unwrap_or(false)); }
+                    if let Atom::BoolVar(name) = atom {
+                        model
+                            .bools
+                            .insert(name.clone(), self.assignment[idx].unwrap_or(false));
+                    }
                 }
-                for (name, &val) in &int_values { model.ints.insert(name.clone(), val); }
-                if model.verifies_all(self.original_assertions) { return Ok(Some(model)); }
-                if incomplete || !self.original_assertions.is_empty() { self.encountered_incomplete = true; }
+                for (name, &val) in &int_values {
+                    model.ints.insert(name.clone(), val);
+                }
+                if model.verifies_all(self.original_assertions) {
+                    return Ok(Some(model));
+                }
+                if incomplete || !self.original_assertions.is_empty() {
+                    self.encountered_incomplete = true;
+                }
                 self.assignment = saved;
                 Ok(None)
             }
@@ -805,18 +1215,10 @@ impl<'a> DpllTSolver<'a> {
     }
 
     fn pick_branch_atom(&self) -> Option<usize> {
-        for clause in &self.cnf.clauses {
-            let (mut candidate, mut sat) = (None, false);
-            for &lit in clause {
-                match self.eval_lit(lit) {
-                    Some(true) => { sat = true; break; }
-                    Some(false) => {}
-                    None => candidate = candidate.or(Some(lit.atom)),
-                }
-            }
-            if !sat && candidate.is_some() { return candidate; }
-        }
-        None
+        self.cnf
+            .clauses
+            .iter()
+            .find_map(|c| self.scan_clause(c).and_then(|(_, lit)| lit.map(|l| l.atom)))
     }
 
     fn check_theory(&mut self, budget: &mut VerifyBudget) -> Result<TheoryVerdict, UnknownReason> {
@@ -824,7 +1226,7 @@ impl<'a> DpllTSolver<'a> {
             (CongruenceClosure::new(), Vec::new(), Vec::new(), false);
 
         for (idx, val_opt) in self.assignment.iter().enumerate() {
-            let Some(val) = *val_opt else { continue; };
+            let Some(val) = *val_opt else { continue };
             charge_op(budget)?;
             match &self.cnf.atoms[idx] {
                 Atom::BoolVar(_) | Atom::Tseitin(_) => {}
@@ -835,7 +1237,10 @@ impl<'a> DpllTSolver<'a> {
                         euf.union(lid, rid);
                         if let Some(d1) = LinearExpr::diff_le_zero(lhs, rhs, 0, self.decls) {
                             let mut d2 = d1.clone();
-                            if d2.scale(-1).is_some() { linear_le_zero.push(d1); linear_le_zero.push(d2); }
+                            if d2.scale(-1).is_some() {
+                                linear_le_zero.push(d1);
+                                linear_le_zero.push(d2);
+                            }
                         }
                     } else {
                         disequalities.push((lhs.clone(), rhs.clone()));
@@ -843,28 +1248,45 @@ impl<'a> DpllTSolver<'a> {
                 }
                 Atom::Lt(lhs, rhs) | Atom::Le(lhs, rhs) => {
                     let is_lt = matches!(self.cnf.atoms[idx], Atom::Lt(_, _));
-                    let (a, b, off) = if val { (lhs, rhs, i128::from(is_lt)) } else { (rhs, lhs, i128::from(!is_lt)) };
-                    if let Some(expr) = LinearExpr::diff_le_zero(a, b, off, self.decls) { linear_le_zero.push(expr); } else { incomplete = true; }
+                    let (a, b, off) = if val {
+                        (lhs, rhs, i128::from(is_lt))
+                    } else {
+                        (rhs, lhs, i128::from(!is_lt))
+                    };
+                    if let Some(expr) = LinearExpr::diff_le_zero(a, b, off, self.decls) {
+                        linear_le_zero.push(expr);
+                    } else {
+                        incomplete = true;
+                    }
                 }
             }
         }
 
         euf.close_congruence(budget)?;
         if let Some(detail) = euf.check_constant_conflict() {
-            return Ok(TheoryVerdict::Conflict(ProofStep::CongruenceConflict { detail }));
+            return Ok(TheoryVerdict::Conflict(ProofStep::CongruenceConflict {
+                detail,
+            }));
         }
         for (lhs, rhs) in &disequalities {
             let (lid, rid) = (euf.intern(lhs), euf.intern(rhs));
             if euf.find(lid) == euf.find(rid) {
                 return Ok(TheoryVerdict::Conflict(ProofStep::CongruenceConflict {
-                    detail: format!("congruence equated {} and {} despite disequality", lhs.to_smt2(), rhs.to_smt2()),
+                    detail: format!(
+                        "congruence equated {} and {} despite disequality",
+                        lhs.to_smt2(),
+                        rhs.to_smt2()
+                    ),
                 }));
             }
         }
 
-        let (mut var_ids, mut id_vars, mut edges, mut general_linear) = (BTreeMap::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut var_ids, mut id_vars, mut edges, mut general_linear) =
+            (BTreeMap::new(), Vec::new(), Vec::new(), Vec::new());
         let mut get_var_id = |name: &str| -> usize {
-            if let Some(&id) = var_ids.get(name) { return id; }
+            if let Some(&id) = var_ids.get(name) {
+                return id;
+            }
             let id = id_vars.len() + 1;
             var_ids.insert(name.to_owned(), id);
             id_vars.push(name.to_owned());
@@ -872,19 +1294,32 @@ impl<'a> DpllTSolver<'a> {
         };
         for expr in &linear_le_zero {
             match expr.coeffs.len() {
-                0 if expr.constant > 0 => return Ok(TheoryVerdict::Conflict(ProofStep::ConstantConflict { detail: format!("arithmetic contradiction: {} <= 0", expr.constant) })),
+                0 if expr.constant > 0 => {
+                    return Ok(TheoryVerdict::Conflict(ProofStep::ConstantConflict {
+                        detail: format!("arithmetic contradiction: {} <= 0", expr.constant),
+                    }));
+                }
                 0 => {}
                 1 => {
                     let (var, &c) = expr.coeffs.iter().next().expect("len == 1");
                     let vid = get_var_id(var);
-                    edges.push(if c > 0 { (0, vid, (-expr.constant).div_euclid(c)) } else { (vid, 0, (-expr.constant).div_euclid(-c)) });
+                    edges.push(if c > 0 {
+                        (0, vid, (-expr.constant).div_euclid(c))
+                    } else {
+                        (vid, 0, (-expr.constant).div_euclid(-c))
+                    });
                 }
                 2 => {
                     let mut it = expr.coeffs.iter();
-                    let ((v1, &c1), (v2, &c2)) = (it.next().expect("len == 2"), it.next().expect("len == 2"));
+                    let ((v1, &c1), (v2, &c2)) =
+                        (it.next().expect("len == 2"), it.next().expect("len == 2"));
                     if c1 == -c2 {
                         let (id1, id2) = (get_var_id(v1), get_var_id(v2));
-                        edges.push(if c1 > 0 { (id2, id1, (-expr.constant).div_euclid(c1)) } else { (id1, id2, (-expr.constant).div_euclid(c2)) });
+                        edges.push(if c1 > 0 {
+                            (id2, id1, (-expr.constant).div_euclid(c1))
+                        } else {
+                            (id1, id2, (-expr.constant).div_euclid(c2))
+                        });
                     } else {
                         general_linear.push(expr.clone());
                     }
@@ -899,40 +1334,64 @@ impl<'a> DpllTSolver<'a> {
             let mut relaxed = false;
             for &(u, v, w) in &edges {
                 charge_op(budget)?;
-                if let Some(cand) = dist[u].checked_add(w) && cand < dist[v] { dist[v] = cand; relaxed = true; }
+                if let Some(cand) = dist[u].checked_add(w)
+                    && cand < dist[v]
+                {
+                    dist[v] = cand;
+                    relaxed = true;
+                }
             }
-            if !relaxed { break; }
+            if !relaxed {
+                break;
+            }
         }
         for &(u, v, w) in &edges {
             charge_op(budget)?;
-            if let Some(cand) = dist[u].checked_add(w) && cand < dist[v] {
-                return Ok(TheoryVerdict::Conflict(ProofStep::DiffNegativeCycle { cycle_weight: cand.saturating_sub(dist[v]), edge_count: edges.len() }));
+            if let Some(cand) = dist[u].checked_add(w)
+                && cand < dist[v]
+            {
+                return Ok(TheoryVerdict::Conflict(ProofStep::DiffNegativeCycle {
+                    cycle_weight: cand.saturating_sub(dist[v]),
+                    edge_count: edges.len(),
+                }));
             }
         }
 
         if !general_linear.is_empty() {
             let ub = bellman_ford_bounds(num_nodes, &edges, false, budget)?;
             let lb: Vec<Option<i128>> = bellman_ford_bounds(num_nodes, &edges, true, budget)?
-                .into_iter().map(|opt| opt.and_then(i128::checked_neg)).collect();
+                .into_iter()
+                .map(|o| o.and_then(i128::checked_neg))
+                .collect();
             for expr in &general_linear {
                 let mut min_sum = Some(expr.constant);
                 for (var, &coeff) in &expr.coeffs {
-                    let Some(&vid) = var_ids.get(var) else { min_sum = None; break; };
+                    let Some(&vid) = var_ids.get(var) else {
+                        min_sum = None;
+                        break;
+                    };
                     let bound = if coeff > 0 { lb[vid] } else { ub[vid] };
-                    min_sum = min_sum.zip(bound.and_then(|b| b.checked_mul(coeff))).and_then(|(a, t)| a.checked_add(t));
+                    min_sum = min_sum
+                        .zip(bound.and_then(|b| b.checked_mul(coeff)))
+                        .and_then(|(a, t)| a.checked_add(t));
                 }
-                if let Some(min_value) = min_sum && min_value > 0 {
-                    return Ok(TheoryVerdict::Conflict(ProofStep::IntervalConflict { min_value }));
+                if let Some(min_value) = min_sum
+                    && min_value > 0
+                {
+                    return Ok(TheoryVerdict::Conflict(ProofStep::IntervalConflict {
+                        min_value,
+                    }));
                 }
             }
         }
 
         if self.split_lemmas_added < self.max_split_lemmas {
             for (lhs, rhs) in &disequalities {
-                if LinearExpr::from_term(lhs, self.decls).is_some() && LinearExpr::from_term(rhs, self.decls).is_some() {
+                if LinearExpr::from_term(lhs, self.decls).is_some()
+                    && LinearExpr::from_term(rhs, self.decls).is_some()
+                {
                     let key = (lhs.clone(), rhs.clone());
-                    if !self.seen_diseq_splits.contains(&key) {
-                        self.seen_diseq_splits.insert(key);
+                    if self.seen_diseq_splits.insert(key) {
                         self.split_lemmas_added += 1;
                         return Ok(TheoryVerdict::NeedIntDiseqSplit(lhs.clone(), rhs.clone()));
                     }
@@ -950,11 +1409,19 @@ impl<'a> DpllTSolver<'a> {
                 incomplete = true;
             }
         }
-        Ok(TheoryVerdict::Consistent { int_values, incomplete })
+        Ok(TheoryVerdict::Consistent {
+            int_values,
+            incomplete,
+        })
     }
 }
 
-fn bellman_ford_bounds(num_nodes: usize, edges: &[(usize, usize, i128)], reversed: bool, budget: &mut VerifyBudget) -> Result<Vec<Option<i128>>, UnknownReason> {
+fn bellman_ford_bounds(
+    num_nodes: usize,
+    edges: &[(usize, usize, i128)],
+    reversed: bool,
+    budget: &mut VerifyBudget,
+) -> Result<Vec<Option<i128>>, UnknownReason> {
     let mut dist = vec![None; num_nodes];
     dist[0] = Some(0i128);
     for _ in 0..num_nodes.saturating_sub(1) {
@@ -962,51 +1429,69 @@ fn bellman_ford_bounds(num_nodes: usize, edges: &[(usize, usize, i128)], reverse
         for &(u, v, w) in edges {
             charge_op(budget)?;
             let (src, dst) = if reversed { (v, u) } else { (u, v) };
-            if let Some(ds) = dist[src] && let Some(cand) = ds.checked_add(w) && dist[dst].is_none_or(|cur| cand < cur) {
+            if let Some(ds) = dist[src]
+                && let Some(cand) = ds.checked_add(w)
+                && dist[dst].is_none_or(|cur| cand < cur)
+            {
                 dist[dst] = Some(cand);
                 changed = true;
             }
         }
-        if !changed { break; }
+        if !changed {
+            break;
+        }
     }
     Ok(dist)
 }
 
-// ---------------------------------------------------------------------------
-// Fixed-Degree `d` AARA Binomial-Basis LP Cost Semantics
-// ---------------------------------------------------------------------------
-
 /// Fixed-degree `d` potential in the binomial basis: `Φ(n) = Σ_{k=0..=d} q_k * C(n, k)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AaraBinomialPotential { pub coeffs: Vec<i128> }
+pub struct AaraBinomialPotential {
+    pub coeffs: Vec<i128>,
+}
 
 impl AaraBinomialPotential {
-    #[must_use] pub fn new(coeffs: Vec<i128>) -> Self { Self { coeffs } }
-    #[must_use] pub fn degree(&self) -> usize { self.coeffs.len().saturating_sub(1) }
-    #[must_use] pub fn is_non_negative(&self) -> bool { !self.coeffs.is_empty() && self.coeffs.iter().all(|&q| q >= 0) }
-
-    /// Evaluates `Φ(n) = Σ_{k=0..=d} q_k * C(n, k)` losslessly in `i128` for `n >= 0`.
+    #[must_use]
+    pub fn new(coeffs: Vec<i128>) -> Self {
+        Self { coeffs }
+    }
+    #[must_use]
+    pub fn degree(&self) -> usize {
+        self.coeffs.len().saturating_sub(1)
+    }
+    #[must_use]
+    pub fn is_non_negative(&self) -> bool {
+        !self.coeffs.is_empty() && self.coeffs.iter().all(|&q| q >= 0)
+    }
     #[must_use]
     pub fn eval(&self, n: i128) -> Option<i128> {
-        if n < 0 { return None; }
-        self.coeffs.iter().enumerate().try_fold(0i128, |acc, (k, &q)| acc.checked_add(q.checked_mul(binomial_i128(n, k)?)?))
+        if n < 0 {
+            return None;
+        }
+        self.coeffs
+            .iter()
+            .enumerate()
+            .try_fold(0i128, |acc, (k, &q)| {
+                acc.checked_add(q.checked_mul(binomial_i128(n, k)?)?)
+            })
     }
-
-    /// Exact Pascal identity shift `C(n + 1, k) = C(n, k) + C(n, k - 1)`:
-    /// `q'_k = q_k + q_{k+1}` (`k < d`), `q'_d = q_d`.
     #[must_use]
     pub fn shift_one(&self) -> Option<Self> {
         let coeffs = (0..self.coeffs.len())
-            .map(|k| self.coeffs.get(k + 1).map_or(Some(self.coeffs[k]), |&hi| self.coeffs[k].checked_add(hi)))
+            .map(|k| {
+                self.coeffs
+                    .get(k + 1)
+                    .map_or(Some(self.coeffs[k]), |&hi| self.coeffs[k].checked_add(hi))
+            })
             .collect::<Option<Vec<_>>>()?;
         Some(Self { coeffs })
     }
-
-    /// Applies the Pascal identity shift `delta` times, yielding `Φ(n + delta)`.
     #[must_use]
     pub fn shift_by(&self, delta: u32) -> Option<Self> {
         let mut cur = self.clone();
-        for _ in 0..delta { cur = cur.shift_one()?; }
+        for _ in 0..delta {
+            cur = cur.shift_one()?;
+        }
         Some(cur)
     }
 }
@@ -1025,15 +1510,35 @@ pub struct AaraCostConstraint {
 impl AaraCostConstraint {
     #[must_use]
     pub fn base(label: impl Into<String>, step_cost: i128) -> Self {
-        Self { label: label.into(), min_size: 0, size_delta: 0, step_cost, step_cost_poly: Vec::new(), preserves_potential: false }
+        Self {
+            label: label.into(),
+            min_size: 0,
+            size_delta: 0,
+            step_cost,
+            step_cost_poly: Vec::new(),
+            preserves_potential: false,
+        }
     }
     #[must_use]
     pub fn step(label: impl Into<String>, min_size: u32, size_delta: u32, step_cost: i128) -> Self {
         Self::poly_step(label, min_size, size_delta, step_cost, Vec::new())
     }
     #[must_use]
-    pub fn poly_step(label: impl Into<String>, min_size: u32, size_delta: u32, step_cost: i128, step_cost_poly: Vec<i128>) -> Self {
-        Self { label: label.into(), min_size, size_delta, step_cost, step_cost_poly, preserves_potential: true }
+    pub fn poly_step(
+        label: impl Into<String>,
+        min_size: u32,
+        size_delta: u32,
+        step_cost: i128,
+        step_cost_poly: Vec<i128>,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            min_size,
+            size_delta,
+            step_cost,
+            step_cost_poly,
+            preserves_potential: true,
+        }
     }
 }
 
@@ -1050,14 +1555,22 @@ pub struct AaraCostCertificate {
 /// Verifies exact fixed-degree `d` AARA binomial-basis cost conservation
 /// `Φ(n) >= step_cost(n') + Φ(n')` using lossless `i128` Pascal identity shifts.
 #[must_use]
-pub fn verify_aara_binomial_cost_bound(potential: &AaraBinomialPotential, constraints: &[AaraCostConstraint]) -> AaraCostCertificate {
+pub fn verify_aara_binomial_cost_bound(
+    potential: &AaraBinomialPotential,
+    constraints: &[AaraCostConstraint],
+) -> AaraCostCertificate {
     let mut cert = AaraCostCertificate {
-        degree: potential.degree(), potential: potential.clone(), verified: true,
-        constraint_slacks: Vec::with_capacity(constraints.len()), violation: None,
+        degree: potential.degree(),
+        potential: potential.clone(),
+        verified: true,
+        constraint_slacks: Vec::with_capacity(constraints.len()),
+        violation: None,
     };
     if !potential.is_non_negative() {
         cert.verified = false;
-        cert.violation = Some(String::from("potential coefficients must be non-empty and non-negative (q_k >= 0)"));
+        cert.violation = Some(String::from(
+            "potential coefficients must be non-empty and non-negative (q_k >= 0)",
+        ));
         return cert;
     }
     for c in constraints {
@@ -1065,7 +1578,12 @@ pub fn verify_aara_binomial_cost_bound(potential: &AaraBinomialPotential, constr
             Ok(slacks) => {
                 if let Some((k, &neg)) = slacks.iter().enumerate().find(|(_, s)| **s < 0) {
                     cert.verified = false;
-                    cert.violation.get_or_insert_with(|| format!("constraint '{}': under-provisioned at basis k={k} (slack={neg})", c.label));
+                    cert.violation.get_or_insert_with(|| {
+                        format!(
+                            "constraint '{}': under-provisioned at basis k={k} (slack={neg})",
+                            c.label
+                        )
+                    });
                 }
                 cert.constraint_slacks.push((c.label.clone(), slacks));
             }
@@ -1079,12 +1597,25 @@ pub fn verify_aara_binomial_cost_bound(potential: &AaraBinomialPotential, constr
     cert
 }
 
-fn eval_aara_constraint_slacks(potential: &AaraBinomialPotential, c: &AaraCostConstraint) -> Result<Vec<i128>, String> {
-    let post_min = c.min_size.checked_sub(c.size_delta)
-        .ok_or_else(|| format!("constraint '{}': size_delta {} exceeds min_size {}", c.label, c.size_delta, c.min_size))?;
-    let pre = potential.shift_by(c.min_size).ok_or_else(|| format!("constraint '{}': pre-potential overflow", c.label))?;
+fn eval_aara_constraint_slacks(
+    potential: &AaraBinomialPotential,
+    c: &AaraCostConstraint,
+) -> Result<Vec<i128>, String> {
+    let err = |msg: &str| format!("constraint '{}': {msg}", c.label);
+    let post_min = c.min_size.checked_sub(c.size_delta).ok_or_else(|| {
+        format!(
+            "constraint '{}': size_delta {} exceeds min_size {}",
+            c.label, c.size_delta, c.min_size
+        )
+    })?;
+    let pre = potential
+        .shift_by(c.min_size)
+        .ok_or_else(|| err("pre-potential overflow"))?;
     let post = if c.preserves_potential {
-        potential.shift_by(post_min).ok_or_else(|| format!("constraint '{}': post-potential overflow", c.label))?.coeffs
+        potential
+            .shift_by(post_min)
+            .ok_or_else(|| err("post-potential overflow"))?
+            .coeffs
     } else {
         Vec::new()
     };
@@ -1093,29 +1624,48 @@ fn eval_aara_constraint_slacks(potential: &AaraBinomialPotential, c: &AaraCostCo
     } else {
         let mut s = AaraBinomialPotential::new(c.step_cost_poly.clone())
             .shift_by(post_min)
-            .ok_or_else(|| format!("constraint '{}': step_cost_poly overflow", c.label))?;
-        s.coeffs[0] = s.coeffs[0].checked_add(c.step_cost).ok_or_else(|| format!("constraint '{}': step_cost overflow", c.label))?;
+            .ok_or_else(|| err("step_cost_poly overflow"))?;
+        s.coeffs[0] = s.coeffs[0]
+            .checked_add(c.step_cost)
+            .ok_or_else(|| err("step_cost overflow"))?;
         s.coeffs
     };
     let len = pre.coeffs.len().max(post.len()).max(cost.len());
-    (0..len).map(|k| {
-        let (p, q, r) = (pre.coeffs.get(k).copied().unwrap_or(0), post.get(k).copied().unwrap_or(0), cost.get(k).copied().unwrap_or(0));
-        p.checked_sub(q).and_then(|d| d.checked_sub(r)).ok_or_else(|| format!("constraint '{}': slack overflow", c.label))
-    }).collect()
+    (0..len)
+        .map(|k| {
+            let (p, q, r) = (
+                pre.coeffs.get(k).copied().unwrap_or(0),
+                post.get(k).copied().unwrap_or(0),
+                cost.get(k).copied().unwrap_or(0),
+            );
+            p.checked_sub(q)
+                .and_then(|d| d.checked_sub(r))
+                .ok_or_else(|| err("slack overflow"))
+        })
+        .collect()
 }
 
 const fn gcd_i128(mut a: i128, mut b: i128) -> i128 {
-    a = a.abs();
-    b = b.abs();
-    while b != 0 { let r = a % b; a = b; b = r; }
+    (a, b) = (a.abs(), b.abs());
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
     a
 }
 
 fn binomial_i128(n: i128, k: usize) -> Option<i128> {
-    if n < 0 { return None; }
-    if k == 0 { return Some(1); }
+    if n < 0 {
+        return None;
+    }
+    if k == 0 {
+        return Some(1);
+    }
     let k_i128 = i128::try_from(k).ok()?;
-    if k_i128 > n { return Some(0); }
+    if k_i128 > n {
+        return Some(0);
+    }
     let mut acc = 1i128;
     for i in 1..=k_i128 {
         let g = gcd_i128(acc, i);
@@ -1130,8 +1680,12 @@ mod tests {
 
     fn int_script(vars: &[&str], assertions: Vec<Term>) -> SmtScript {
         let mut s = SmtScript::new(SmtLogic::QfLia);
-        for &v in vars { s.declare_const(v, Sort::Int); }
-        for a in assertions { s.assert(a); }
+        for &v in vars {
+            s.declare_const(v, Sort::Int);
+        }
+        for a in assertions {
+            s.assert(a);
+        }
         s
     }
 
@@ -1140,13 +1694,23 @@ mod tests {
         let pot = AaraBinomialPotential::new(vec![2, 3]);
         let cert = verify_aara_binomial_cost_bound(
             &pot,
-            &[AaraCostConstraint::base("exit", 2), AaraCostConstraint::step("loop_step", 1, 1, 3)],
+            &[
+                AaraCostConstraint::base("exit", 2),
+                AaraCostConstraint::step("loop_step", 1, 1, 3),
+            ],
         );
         assert!(cert.verified, "expected verified, got {:?}", cert.violation);
-        assert_eq!(cert.degree, 1);
-        assert_eq!(cert.constraint_slacks[0].1, vec![0, 3]);
-        assert_eq!(cert.constraint_slacks[1].1, vec![0, 0]);
-        for n in 1..=20 { assert_eq!(pot.eval(n), Some(3 + pot.eval(n - 1).expect("eval"))); }
+        assert_eq!(
+            (
+                cert.degree,
+                &cert.constraint_slacks[0].1,
+                &cert.constraint_slacks[1].1
+            ),
+            (1, &vec![0, 3], &vec![0, 0])
+        );
+        for n in 1..=20 {
+            assert_eq!(pot.eval(n), Some(3 + pot.eval(n - 1).expect("eval")));
+        }
     }
 
     #[test]
@@ -1154,13 +1718,21 @@ mod tests {
         let pot = AaraBinomialPotential::new(vec![1, 1, 2]);
         let cert = verify_aara_binomial_cost_bound(
             &pot,
-            &[AaraCostConstraint::base("exit", 1), AaraCostConstraint::poly_step("outer_step", 1, 1, 1, vec![0, 2])],
+            &[
+                AaraCostConstraint::base("exit", 1),
+                AaraCostConstraint::poly_step("outer_step", 1, 1, 1, vec![0, 2]),
+            ],
         );
         assert!(cert.verified, "expected verified, got {:?}", cert.violation);
-        assert_eq!(cert.degree, 2);
-        assert_eq!(cert.constraint_slacks[1].1, vec![0, 0, 0]);
+        assert_eq!(
+            (cert.degree, &cert.constraint_slacks[1].1),
+            (2, &vec![0, 0, 0])
+        );
         for n in 1..=15 {
-            let (phi_n, phi_prev) = (pot.eval(n).expect("eval n"), pot.eval(n - 1).expect("eval n-1"));
+            let (phi_n, phi_prev) = (
+                pot.eval(n).expect("eval n"),
+                pot.eval(n - 1).expect("eval n-1"),
+            );
             assert_eq!(phi_n, n * n + 1);
             assert_eq!(phi_n, 1 + 2 * (n - 1) + phi_prev);
         }
@@ -1168,38 +1740,69 @@ mod tests {
 
     #[test]
     fn aara_rejects_under_provisioned_budgets() {
-        let lin = verify_aara_binomial_cost_bound(&AaraBinomialPotential::new(vec![2, 2]), &[AaraCostConstraint::step("loop", 1, 1, 3)]);
-        assert!(!lin.verified);
-        assert_eq!(lin.constraint_slacks[0].1, vec![-1, 0]);
-        assert!(lin.violation.as_deref().is_some_and(|v| v.contains("k=0")));
-
+        let lin = verify_aara_binomial_cost_bound(
+            &AaraBinomialPotential::new(vec![2, 2]),
+            &[AaraCostConstraint::step("loop", 1, 1, 3)],
+        );
+        assert!(
+            !lin.verified
+                && lin.constraint_slacks[0].1 == vec![-1, 0]
+                && lin.violation.as_deref().is_some_and(|v| v.contains("k=0"))
+        );
         let quad = verify_aara_binomial_cost_bound(
             &AaraBinomialPotential::new(vec![1, 1, 1]),
             &[AaraCostConstraint::poly_step("outer", 1, 1, 1, vec![0, 2])],
         );
-        assert!(!quad.verified);
-        assert_eq!(quad.constraint_slacks[0].1, vec![0, -1, 0]);
-        assert!(quad.violation.as_deref().is_some_and(|v| v.contains("k=1")));
-
-        assert!(!verify_aara_binomial_cost_bound(&AaraBinomialPotential::new(vec![5, -1]), &[]).verified);
-        assert!(!verify_aara_binomial_cost_bound(&AaraBinomialPotential::new(vec![10, 10]), &[AaraCostConstraint::step("bad", 1, 2, 1)]).verified);
+        assert!(
+            !quad.verified
+                && quad.constraint_slacks[0].1 == vec![0, -1, 0]
+                && quad.violation.as_deref().is_some_and(|v| v.contains("k=1"))
+        );
+        assert!(
+            !verify_aara_binomial_cost_bound(&AaraBinomialPotential::new(vec![5, -1]), &[])
+                .verified
+        );
+        assert!(
+            !verify_aara_binomial_cost_bound(
+                &AaraBinomialPotential::new(vec![10, 10]),
+                &[AaraCostConstraint::step("bad", 1, 2, 1)]
+            )
+            .verified
+        );
     }
 
     #[test]
     fn aara_pascal_shift_matches_direct_evaluation() {
         let pot = AaraBinomialPotential::new(vec![3, 5, 7, 11]);
         let shifted = pot.shift_by(4).expect("shift_by 4");
-        for n in 0..=12 { assert_eq!(shifted.eval(n), pot.eval(n + 4)); }
+        for n in 0..=12 {
+            assert_eq!(shifted.eval(n), pot.eval(n + 4));
+        }
     }
 
     #[test]
     fn smt2_emission_and_tier1_solver_soundness() {
-        let unsat = int_script(&["x", "y"], vec![Term::le(Term::var("x"), Term::var("y")), Term::lt(Term::var("y"), Term::var("x"))]);
+        let unsat = int_script(
+            &["x", "y"],
+            vec![
+                Term::le(Term::var("x"), Term::var("y")),
+                Term::lt(Term::var("y"), Term::var("x")),
+            ],
+        );
         assert!(unsat.emit_smt2().contains("(set-logic QF_LIA)"));
         let engine = BuiltinDecisionEngine::new();
         let mut budget = VerifyBudget::tier1_default();
-        assert!(matches!(engine.check_sat(&unsat, &mut budget), CheckSatResult::Unsat(_)));
-        let sat = int_script(&["x", "y"], vec![Term::le(Term::int_val(0), Term::var("x")), Term::lt(Term::var("x"), Term::var("y"))]);
+        assert!(matches!(
+            engine.check_sat(&unsat, &mut budget),
+            CheckSatResult::Unsat(_)
+        ));
+        let sat = int_script(
+            &["x", "y"],
+            vec![
+                Term::le(Term::int_val(0), Term::var("x")),
+                Term::lt(Term::var("x"), Term::var("y")),
+            ],
+        );
         match engine.check_sat(&sat, &mut budget) {
             CheckSatResult::Sat(model) => assert!(model.verifies_all(&sat.assertions)),
             other => panic!("expected Sat, got {other:?}"),

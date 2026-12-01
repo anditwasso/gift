@@ -31,18 +31,42 @@ pub const ERR_INVALID_PARAMS: i64 = -32602;
 
 /// Built-in Gift v1.0 `std.*` module catalog for import completion.
 pub const STD_MODULES: &[(&str, &str)] = &[
-    ("collections", "Bounded collections: Map, Set, Vec (`std.collections`)"),
-    ("crypto", "SHA-256, AEAD, and constant-time primitives (`std.crypto`)"),
+    (
+        "collections",
+        "Bounded collections: Map, Set, Vec (`std.collections`)",
+    ),
+    (
+        "crypto",
+        "SHA-256, AEAD, and constant-time primitives (`std.crypto`)",
+    ),
     ("fmt", "String formatting and Display traits (`std.fmt`)"),
     ("fs", "Capability-gated filesystem access (`std.fs`)"),
     ("io", "Standard I/O streams and readers/writers (`std.io`)"),
-    ("json", "Canonical JSON parsing and serialization (`std.json`)"),
-    ("ledger", "Accounting, monetary types, and Outcome4 (`std.ledger`)"),
-    ("math", "Numeric utilities, Decimal, and checked arithmetic (`std.math`)"),
+    (
+        "json",
+        "Canonical JSON parsing and serialization (`std.json`)",
+    ),
+    (
+        "ledger",
+        "Accounting, monetary types, and Outcome4 (`std.ledger`)",
+    ),
+    (
+        "math",
+        "Numeric utilities, Decimal, and checked arithmetic (`std.math`)",
+    ),
     ("net", "TCP/UDP sockets and network ports (`std.net`)"),
-    ("sync", "Structured concurrency channels and locks (`std.sync`)"),
-    ("test", "Unit testing and deterministic simulation harnesses (`std.test`)"),
-    ("time", "Deterministic clocks, instants, and durations (`std.time`)"),
+    (
+        "sync",
+        "Structured concurrency channels and locks (`std.sync`)",
+    ),
+    (
+        "test",
+        "Unit testing and deterministic simulation harnesses (`std.test`)",
+    ),
+    (
+        "time",
+        "Deterministic clocks, instants, and durations (`std.time`)",
+    ),
 ];
 
 /// Token type indices matching [`semantic_tokens_legend`].
@@ -297,11 +321,7 @@ pub fn rename(
 /// 2. Source action to format the Gift document
 /// 3. Refactor/quick-insert action to insert a contract `keep` / `ensure` clause
 #[must_use]
-pub fn code_actions(
-    index: &WorkspaceIndex,
-    uri: &str,
-    range: Range,
-) -> Vec<CodeActionOrCommand> {
+pub fn code_actions(index: &WorkspaceIndex, uri: &str, range: Range) -> Vec<CodeActionOrCommand> {
     let Some(text) = index.document_text(uri) else {
         return Vec::new();
     };
@@ -469,11 +489,17 @@ fn byte_to_position(line_idx: &LineIndex, byte: u32) -> Position {
 }
 
 fn byte_span_to_range(line_idx: &LineIndex, start: u32, end: u32) -> Range {
-    Range::new(byte_to_position(line_idx, start), byte_to_position(line_idx, end))
+    Range::new(
+        byte_to_position(line_idx, start),
+        byte_to_position(line_idx, end),
+    )
 }
 
 fn is_renamable_ident(word: &str) -> bool {
-    matches!(classify_ident(word), IdentClass::LowerIdent | IdentClass::UpperIdent)
+    matches!(
+        classify_ident(word),
+        IdentClass::LowerIdent | IdentClass::UpperIdent
+    )
 }
 
 fn trailing_ident(s: &str) -> &str {
@@ -631,7 +657,10 @@ fn extract_enclosing_fn_params(text: &str, cursor_byte: usize) -> Vec<(String, S
             break;
         }
         if toks[i].kind == TokenKind::KwFn
-            && matches!(toks[i + 1].kind, TokenKind::LowerIdent | TokenKind::UpperIdent)
+            && matches!(
+                toks[i + 1].kind,
+                TokenKind::LowerIdent | TokenKind::UpperIdent
+            )
             && toks[i + 2].kind == TokenKind::LParen
         {
             let mut params = Vec::new();
@@ -683,7 +712,10 @@ fn collect_param_decl_starts(toks: &[Token]) -> BTreeSet<u32> {
     let mut i = 0;
     while i + 2 < toks.len() {
         if toks[i].kind == TokenKind::KwFn
-            && matches!(toks[i + 1].kind, TokenKind::LowerIdent | TokenKind::UpperIdent)
+            && matches!(
+                toks[i + 1].kind,
+                TokenKind::LowerIdent | TokenKind::UpperIdent
+            )
             && toks[i + 2].kind == TokenKind::LParen
         {
             let mut j = i + 3;
@@ -751,9 +783,10 @@ fn classify_semantic_token(
         return Some((TOK_COMMENT, 0));
     }
     match tok.kind {
-        TokenKind::StringLit | TokenKind::StringStart | TokenKind::StringMid | TokenKind::StringEnd => {
-            Some((TOK_STRING, 0))
-        }
+        TokenKind::StringLit
+        | TokenKind::StringStart
+        | TokenKind::StringMid
+        | TokenKind::StringEnd => Some((TOK_STRING, 0)),
         TokenKind::IntLit | TokenKind::DecLit | TokenKind::FloatLit | TokenKind::UnitLit => {
             Some((TOK_NUMBER, 0))
         }

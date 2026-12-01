@@ -232,7 +232,13 @@ fn normalize_code_prefix(raw: &str) -> String {
     let upper: String = raw
         .trim()
         .chars()
-        .map(|ch| if ch == '_' { '-' } else { ch.to_ascii_uppercase() })
+        .map(|ch| {
+            if ch == '_' {
+                '-'
+            } else {
+                ch.to_ascii_uppercase()
+            }
+        })
         .collect();
     let mut norm = upper.strip_prefix("GIFT-").unwrap_or(&upper).to_owned();
     for &(from, to) in PREFIX_REWRITES {
@@ -248,89 +254,150 @@ const LEGACY_GROUPS: &[(DiagCode, &[&str])] = &[
     (
         DiagCode::EEffLinearMultishot,
         &[
-            "E-EFF-CAPABILITY-MISSING", "E-EFF-CLOSURE-ESCAPE", "E-EFF-CORE-M0-IMPURE",
-            "E-EFF-CPS-IN-NONCPS", "E-EFF-LEASE-ESCAPE", "E-EFF-ROW-MISMATCH", "E-EFF-UNDECLARED",
+            "E-EFF-CAPABILITY-MISSING",
+            "E-EFF-CLOSURE-ESCAPE",
+            "E-EFF-CORE-M0-IMPURE",
+            "E-EFF-CPS-IN-NONCPS",
+            "E-EFF-LEASE-ESCAPE",
+            "E-EFF-ROW-MISMATCH",
+            "E-EFF-UNDECLARED",
             "E-EFF-UNHANDLED-EFFECT",
         ],
     ),
     (
         DiagCode::ELexBidi,
         &[
-            "E-LEX-BIDI-CONTROL", "E-LEX-DEDENT-UNDERFLOW", "E-LEX-FORBIDDEN-AT",
-            "E-LEX-INPUT-TOO-LARGE", "E-LEX-INVALID-EXPONENT", "E-LEX-INVALID-IDENT",
-            "E-LEX-INVALID-RADIX-LIT", "E-LEX-NO-FN-KW", "E-LEX-NO-MANUAL-BITWIDTH",
-            "E-LEX-NO-MODULE-KW", "E-LEX-NON-ASCII-IDENT",
+            "E-LEX-BIDI-CONTROL",
+            "E-LEX-DEDENT-UNDERFLOW",
+            "E-LEX-FORBIDDEN-AT",
+            "E-LEX-INPUT-TOO-LARGE",
+            "E-LEX-INVALID-EXPONENT",
+            "E-LEX-INVALID-IDENT",
+            "E-LEX-INVALID-RADIX-LIT",
+            "E-LEX-NO-FN-KW",
+            "E-LEX-NO-MANUAL-BITWIDTH",
+            "E-LEX-NO-MODULE-KW",
+            "E-LEX-NON-ASCII-IDENT",
         ],
     ),
     (DiagCode::EMemAtomicZone, &["E-MEM-STACK-OVERFLOW"]),
     (
         DiagCode::EVisLeak,
-        &[
-            "E-MOD-WILDCARD-IMPORT-FORBIDDEN", "E-VIS-ESCAPE",
-        ],
+        &["E-MOD-WILDCARD-IMPORT-FORBIDDEN", "E-VIS-ESCAPE"],
     ),
     (DiagCode::EObsSecretLeak, &["E-OBS-UNBOUNDED-CARDINALITY"]),
     (
         DiagCode::EPkgCapEscape,
-        &[
-            "E-PKG-CYCLIC-DEPENDENCY", "E-PKG-DIAMOND-CONFLICT",
-        ],
+        &["E-PKG-CYCLIC-DEPENDENCY", "E-PKG-DIAMOND-CONFLICT"],
     ),
     (
         DiagCode::ESecExposeCps,
         &[
-            "E-SEC-FIREWALL-AUDIT-MISSING", "E-SEC-SECRET-IN-INTERP", "E-SEC-SECRET-LEAKAGE",
-            "E-SEC-TAINT-UNVALIDATED-INGRESS", "E-SEC-ZONE-C-DEADLINE-EXCEEDED",
-            "E-SEC-ZONE-C-FFI-IN-ZONE-A", "E-SEC-ZONE-C-FUEL-EXHAUSTED",
+            "E-SEC-FIREWALL-AUDIT-MISSING",
+            "E-SEC-SECRET-IN-INTERP",
+            "E-SEC-SECRET-LEAKAGE",
+            "E-SEC-TAINT-UNVALIDATED-INGRESS",
+            "E-SEC-ZONE-C-DEADLINE-EXCEEDED",
+            "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+            "E-SEC-ZONE-C-FUEL-EXHAUSTED",
             "E-SEC-ZONE-C-PANIC-CONTAINED",
         ],
     ),
     (
         DiagCode::ESynChainAssign,
         &[
-            "E-SYN-BIDI-TROJAN", "E-SYN-BLOCK-BRACE-ONLY", "E-SYN-BOM", "E-SYN-CHAINED-COMPARISON",
-            "E-SYN-CTOR-REQUIRES-PARENS", "E-SYN-DUP-FIELD", "E-SYN-EXPECTED-EXPR",
-            "E-SYN-EXPECTED-IDENT", "E-SYN-EXPECTED-ITEM", "E-SYN-EXPECTED-PATTERN",
-            "E-SYN-EXPECTED-TYPE", "E-SYN-FOR-IN", "E-SYN-FORBIDDEN-BLOCK-COMMENT",
-            "E-SYN-FORBIDDEN-OPT-CHAIN", "E-SYN-FORBIDDEN-SEMICOLON",
-            "E-SYN-FORBIDDEN-TRAILING-CLOSURE", "E-SYN-INVALID-NAMED-ARG", "E-SYN-INVALID-UTF8",
-            "E-SYN-LEX-INVALID-ESCAPE", "E-SYN-LEX-UNEXPECTED-CHAR",
-            "E-SYN-LEX-UNTERMINATED-COMMENT", "E-SYN-LEX-UNTERMINATED-STRING",
-            "E-SYN-LOOP-CTRL-OUTSIDE-LOOP", "E-SYN-MAX-DEPTH", "E-SYN-MIXED-BLOCK-MODE",
-            "E-SYN-MULTI-PLACEHOLDER", "E-SYN-NO-SEMICOLON", "E-SYN-NON-NFC",
-            "E-SYN-STREAM-SAFE-OVERFLOW", "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
-            "E-SYN-UNEXPECTED-TOKEN", "E-SYN-UNIT-BODY",
+            "E-SYN-BIDI-TROJAN",
+            "E-SYN-BLOCK-BRACE-ONLY",
+            "E-SYN-BOM",
+            "E-SYN-CHAINED-COMPARISON",
+            "E-SYN-CTOR-REQUIRES-PARENS",
+            "E-SYN-DUP-FIELD",
+            "E-SYN-EXPECTED-EXPR",
+            "E-SYN-EXPECTED-IDENT",
+            "E-SYN-EXPECTED-ITEM",
+            "E-SYN-EXPECTED-PATTERN",
+            "E-SYN-EXPECTED-TYPE",
+            "E-SYN-FOR-IN",
+            "E-SYN-FORBIDDEN-BLOCK-COMMENT",
+            "E-SYN-FORBIDDEN-OPT-CHAIN",
+            "E-SYN-FORBIDDEN-SEMICOLON",
+            "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
+            "E-SYN-INVALID-NAMED-ARG",
+            "E-SYN-INVALID-UTF8",
+            "E-SYN-LEX-INVALID-ESCAPE",
+            "E-SYN-LEX-UNEXPECTED-CHAR",
+            "E-SYN-LEX-UNTERMINATED-COMMENT",
+            "E-SYN-LEX-UNTERMINATED-STRING",
+            "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
+            "E-SYN-MAX-DEPTH",
+            "E-SYN-MIXED-BLOCK-MODE",
+            "E-SYN-MULTI-PLACEHOLDER",
+            "E-SYN-NO-SEMICOLON",
+            "E-SYN-NON-NFC",
+            "E-SYN-STREAM-SAFE-OVERFLOW",
+            "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
+            "E-SYN-UNEXPECTED-TOKEN",
+            "E-SYN-UNIT-BODY",
         ],
     ),
     (
         DiagCode::ETypAmbiguous,
         &[
-            "E-TYP-AMBIGUOUS-DOT-VARIANT", "E-TYP-ARG-ARITY", "E-TYP-ARG-MISMATCH",
-            "E-TYP-CHECK-ELSE-NOT-NEVER", "E-TYP-COND-NOT-BOOL", "E-TYP-GUARD-MUST-BE-NEVER",
-            "E-TYP-GUARD-NOT-BOOL", "E-TYP-LET-MISMATCH", "E-TYP-MATCH-ARM-MISMATCH",
-            "E-TYP-MISSING-FIELD", "E-TYP-MISSING-UNIT", "E-TYP-NO-RUNTIME-TYPE-INSPECT",
-            "E-TYP-NON-EXHAUSTIVE", "E-TYP-NON-EXHAUSTIVE-MATCH", "E-TYP-OR-PAT-BINDING-MISMATCH",
-            "E-TYP-REDUNDANT-ARM", "E-TYP-RET-MISMATCH", "E-TYP-SLOT-ASSIGN-MISMATCH",
-            "E-TYP-SLOT-INIT-MISMATCH", "E-TYP-SLOT-NON-NUMERIC", "E-TYP-SLOT-OP-MISMATCH",
-            "E-TYP-STALE-AFTER-SUSPEND", "E-TYP-UNKNOWN-IDENT", "E-TYP-UNKNOWN-METHOD",
-            "E-TYP-UNSUPPORTED-DECL-FEATURE", "E-TYP-WHEN-BRANCH-MISMATCH",
-            "E-TYP-WHEN-MISSING-ELSE", "E-TYP-ZONE-A-FLOAT",
+            "E-TYP-AMBIGUOUS-DOT-VARIANT",
+            "E-TYP-ARG-ARITY",
+            "E-TYP-ARG-MISMATCH",
+            "E-TYP-CHECK-ELSE-NOT-NEVER",
+            "E-TYP-COND-NOT-BOOL",
+            "E-TYP-GUARD-MUST-BE-NEVER",
+            "E-TYP-GUARD-NOT-BOOL",
+            "E-TYP-LET-MISMATCH",
+            "E-TYP-MATCH-ARM-MISMATCH",
+            "E-TYP-MISSING-FIELD",
+            "E-TYP-MISSING-UNIT",
+            "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+            "E-TYP-NON-EXHAUSTIVE",
+            "E-TYP-NON-EXHAUSTIVE-MATCH",
+            "E-TYP-OR-PAT-BINDING-MISMATCH",
+            "E-TYP-REDUNDANT-ARM",
+            "E-TYP-RET-MISMATCH",
+            "E-TYP-SLOT-ASSIGN-MISMATCH",
+            "E-TYP-SLOT-INIT-MISMATCH",
+            "E-TYP-SLOT-NON-NUMERIC",
+            "E-TYP-SLOT-OP-MISMATCH",
+            "E-TYP-STALE-AFTER-SUSPEND",
+            "E-TYP-UNKNOWN-IDENT",
+            "E-TYP-UNKNOWN-METHOD",
+            "E-TYP-UNSUPPORTED-DECL-FEATURE",
+            "E-TYP-WHEN-BRANCH-MISMATCH",
+            "E-TYP-WHEN-MISSING-ELSE",
+            "E-TYP-ZONE-A-FLOAT",
         ],
     ),
     (
         DiagCode::EVerLaunder,
         &[
-            "E-VER-COUNTEREXAMPLE-FOUND", "E-VER-INDEX-UNPROVED", "E-VER-INVARIANT-BROKEN-AT-CALL",
-            "E-VER-LOOP-BOUND-EXCEEDED", "E-VER-LOOP-NON-TERMINATING",
-            "E-VER-MEASURE-NOT-DECREASING", "E-VER-NONLINEAR-UNPROVED", "E-VER-PROOF-LAUNDERING",
-            "E-VER-PROOF-TIMEOUT", "E-VER-UNBOUNDED-FOR", "E-VER-WALL2-REJECTED",
+            "E-VER-COUNTEREXAMPLE-FOUND",
+            "E-VER-INDEX-UNPROVED",
+            "E-VER-INVARIANT-BROKEN-AT-CALL",
+            "E-VER-LOOP-BOUND-EXCEEDED",
+            "E-VER-LOOP-NON-TERMINATING",
+            "E-VER-MEASURE-NOT-DECREASING",
+            "E-VER-NONLINEAR-UNPROVED",
+            "E-VER-PROOF-LAUNDERING",
+            "E-VER-PROOF-TIMEOUT",
+            "E-VER-UNBOUNDED-FOR",
+            "E-VER-WALL2-REJECTED",
         ],
     ),
     (
         DiagCode::WDecideAmbiguous,
         &[
-            "W-DEAD-CODE", "W-LIFT-FLOAT-TO-DECIMAL", "W-MONO-QUOTA-FN", "W-MONO-QUOTA-TOTAL",
-            "W-OWN-LAYOUT-WIDENED", "W-PAT-REDUNDANT",
+            "W-DEAD-CODE",
+            "W-LIFT-FLOAT-TO-DECIMAL",
+            "W-MONO-QUOTA-FN",
+            "W-MONO-QUOTA-TOTAL",
+            "W-OWN-LAYOUT-WIDENED",
+            "W-PAT-REDUNDANT",
         ],
     ),
 ];
@@ -521,8 +588,22 @@ impl DiagnosticBag {
     /// `(file, start, end, severity, code_str, message)`.
     pub fn sort_deterministic(&mut self) {
         self.diagnostics.sort_by(|a, b| {
-            (a.span.file, a.span.start, a.span.end, a.severity, a.code.code_str(), a.message.as_str())
-                .cmp(&(b.span.file, b.span.start, b.span.end, b.severity, b.code.code_str(), b.message.as_str()))
+            (
+                a.span.file,
+                a.span.start,
+                a.span.end,
+                a.severity,
+                a.code.code_str(),
+                a.message.as_str(),
+            )
+                .cmp(&(
+                    b.span.file,
+                    b.span.start,
+                    b.span.end,
+                    b.severity,
+                    b.code.code_str(),
+                    b.message.as_str(),
+                ))
         });
     }
 
@@ -611,9 +692,10 @@ pub fn to_sarif_json(diagnostics: &[Diagnostic], line_index: &LineIndex) -> Stri
         let end_col = end_lc.col_utf16.saturating_add(1);
         let byte_offset = diag.span.start;
         let byte_length = diag.span.len();
-        let uri = line_index
-            .uri()
-            .map_or_else(|| Cow::Owned(format!("file_{}.gift", diag.span.file.0)), Cow::Borrowed);
+        let uri = line_index.uri().map_or_else(
+            || Cow::Owned(format!("file_{}.gift", diag.span.file.0)),
+            Cow::Borrowed,
+        );
 
         write_json_fields(
             &mut out,
@@ -805,13 +887,26 @@ mod tests {
             "\"fixHint\":\"rename to `bad`\"",
         ];
         for &needle in EXPECTED_SUBSTRINGS {
-            assert!(sarif_a.contains(needle), "missing SARIF substring: {needle}");
+            assert!(
+                sarif_a.contains(needle),
+                "missing SARIF substring: {needle}"
+            );
         }
 
         // Deduplicated rules: E-LEX-DOUBLE-UNDERSCORE appears once in rules (id field)
-        assert_eq!(sarif_a.matches("\"id\":\"E-LEX-DOUBLE-UNDERSCORE\"").count(), 1);
+        assert_eq!(
+            sarif_a
+                .matches("\"id\":\"E-LEX-DOUBLE-UNDERSCORE\"")
+                .count(),
+            1
+        );
         assert_eq!(sarif_a.matches("\"id\":\"W-MEM-FALSE-SHARING\"").count(), 1);
-        assert_eq!(sarif_a.matches("\"ruleId\":\"E-LEX-DOUBLE-UNDERSCORE\"").count(), 2);
+        assert_eq!(
+            sarif_a
+                .matches("\"ruleId\":\"E-LEX-DOUBLE-UNDERSCORE\"")
+                .count(),
+            2
+        );
 
         let empty = to_sarif_json(&[], &line_index);
         assert!(empty.contains("\"rules\":[]"));

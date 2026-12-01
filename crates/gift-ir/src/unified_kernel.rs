@@ -304,22 +304,93 @@ pub fn node_operand_ids(arena: &UpqFunctionArena, node: &UpqNode, out: &mut Vec<
     };
     let enc = node.meta_decoded().operand_enc();
     match op {
-        O::Nop | O::Param | O::Jump | O::Trap | O::Unreachable | O::ConstInt | O::ConstFloat
-        | O::ConstBool | O::ConstSym | O::ConstUnit | O::ZeroInit | O::StackSlot | O::Fence
-        | O::EvidenceGet | O::EvidencePop | O::EpochBarrier | O::CostTick | O::PotentialShift => {}
+        O::Nop
+        | O::Param
+        | O::Jump
+        | O::Trap
+        | O::Unreachable
+        | O::ConstInt
+        | O::ConstFloat
+        | O::ConstBool
+        | O::ConstSym
+        | O::ConstUnit
+        | O::ZeroInit
+        | O::StackSlot
+        | O::Fence
+        | O::EvidenceGet
+        | O::EvidencePop
+        | O::EpochBarrier
+        | O::CostTick
+        | O::PotentialShift => {}
 
-        O::Branch | O::Switch | O::Return | O::SExt | O::ZExt | O::Trunc | O::BitCast
-        | O::IntToFloat | O::FloatToInt | O::INeg | O::FNeg | O::BitNot | O::Load
-        | O::FieldAddr | O::BorrowShared | O::BorrowMut | O::EndLoan | O::Alloc | O::Dup
-        | O::Drop | O::DropReuse | O::CowCheck | O::TupleProj | O::StructProj | O::EnumTag
-        | O::EnumPayload | O::SliceLen | O::EffResume | O::EffAbort | O::ClosureEnv | O::Assert
-        | O::Assume | O::ProofWitness | O::GhostEval | O::CtDeclassify | O::ZoneBridge
-        | O::VecSplat | O::VecLoad | O::VecReduce => push_valid_operand(out, node.a),
+        O::Branch
+        | O::Switch
+        | O::Return
+        | O::SExt
+        | O::ZExt
+        | O::Trunc
+        | O::BitCast
+        | O::IntToFloat
+        | O::FloatToInt
+        | O::INeg
+        | O::FNeg
+        | O::BitNot
+        | O::Load
+        | O::FieldAddr
+        | O::BorrowShared
+        | O::BorrowMut
+        | O::EndLoan
+        | O::Alloc
+        | O::Dup
+        | O::Drop
+        | O::DropReuse
+        | O::CowCheck
+        | O::TupleProj
+        | O::StructProj
+        | O::EnumTag
+        | O::EnumPayload
+        | O::SliceLen
+        | O::EffResume
+        | O::EffAbort
+        | O::ClosureEnv
+        | O::Assert
+        | O::Assume
+        | O::ProofWitness
+        | O::GhostEval
+        | O::CtDeclassify
+        | O::ZoneBridge
+        | O::VecSplat
+        | O::VecLoad
+        | O::VecReduce => push_valid_operand(out, node.a),
 
-        O::IAdd | O::ISub | O::IMul | O::IDivS | O::IDivU | O::IRemS | O::IRemU | O::FAdd
-        | O::FSub | O::FMul | O::FDiv | O::FRem | O::BitAnd | O::BitOr | O::BitXor | O::Shl
-        | O::ShrU | O::ShrS | O::ICmp | O::FCmp | O::Store | O::IndexAddr | O::SliceNew
-        | O::SliceGet | O::EvidencePush | O::VecStore | O::VecBinOp | O::VecShuffle => {
+        O::IAdd
+        | O::ISub
+        | O::IMul
+        | O::IDivS
+        | O::IDivU
+        | O::IRemS
+        | O::IRemU
+        | O::FAdd
+        | O::FSub
+        | O::FMul
+        | O::FDiv
+        | O::FRem
+        | O::BitAnd
+        | O::BitOr
+        | O::BitXor
+        | O::Shl
+        | O::ShrU
+        | O::ShrS
+        | O::ICmp
+        | O::FCmp
+        | O::Store
+        | O::IndexAddr
+        | O::SliceNew
+        | O::SliceGet
+        | O::EvidencePush
+        | O::VecStore
+        | O::VecBinOp
+        | O::VecShuffle => {
             push_valid_operand(out, node.a);
             push_valid_operand(out, node.b);
         }
@@ -435,31 +506,42 @@ mod tests {
             ClosedInterval::Top
         );
 
-        assert_eq!(ClosedInterval::range(0, 255).narrow_to_int_repr(), IntRepr::U8);
-        assert_eq!(ClosedInterval::range(-128, 127).narrow_to_int_repr(), IntRepr::I8);
-        assert_eq!(ClosedInterval::range(0, 70_000).narrow_to_int_repr(), IntRepr::U32);
+        assert_eq!(
+            ClosedInterval::range(0, 255).narrow_to_int_repr(),
+            IntRepr::U8
+        );
+        assert_eq!(
+            ClosedInterval::range(-128, 127).narrow_to_int_repr(),
+            IntRepr::I8
+        );
+        assert_eq!(
+            ClosedInterval::range(0, 70_000).narrow_to_int_repr(),
+            IntRepr::U32
+        );
         assert_eq!(ClosedInterval::Top.narrow_to_int_repr(), IntRepr::I128);
         assert_eq!(ClosedInterval::Bottom.narrow_to_int_repr(), IntRepr::U8);
     }
 
     #[test]
     fn fixed_point_solver_converges_precisely_with_widening_and_fuel_cap() {
-        let acyclic = solve_monotone_fixed_point::<ClosedInterval, _>(3, 16, |idx, state| match idx {
-            0 => ClosedInterval::range(0, 10),
-            1 => state[0].add(ClosedInterval::singleton(5)),
-            2 => state[0].join(&state[1]),
-            _ => ClosedInterval::Bottom,
-        });
+        let acyclic =
+            solve_monotone_fixed_point::<ClosedInterval, _>(3, 16, |idx, state| match idx {
+                0 => ClosedInterval::range(0, 10),
+                1 => state[0].add(ClosedInterval::singleton(5)),
+                2 => state[0].join(&state[1]),
+                _ => ClosedInterval::Bottom,
+            });
         assert!(acyclic.converged);
         assert_eq!(acyclic.values[0], ClosedInterval::Range(0, 10));
         assert_eq!(acyclic.values[1], ClosedInterval::Range(5, 15));
         assert_eq!(acyclic.values[2], ClosedInterval::Range(0, 15));
 
-        let cyclic = solve_monotone_fixed_point::<ClosedInterval, _>(2, 16, |idx, state| match idx {
-            0 => ClosedInterval::singleton(0).join(&state[1]),
-            1 => state[0].add(ClosedInterval::singleton(1)),
-            _ => ClosedInterval::Bottom,
-        });
+        let cyclic =
+            solve_monotone_fixed_point::<ClosedInterval, _>(2, 16, |idx, state| match idx {
+                0 => ClosedInterval::singleton(0).join(&state[1]),
+                1 => state[0].add(ClosedInterval::singleton(1)),
+                _ => ClosedInterval::Bottom,
+            });
         assert!(cyclic.converged);
         assert!(cyclic.iterations <= 16);
         assert_eq!(cyclic.values[0], ClosedInterval::Top);

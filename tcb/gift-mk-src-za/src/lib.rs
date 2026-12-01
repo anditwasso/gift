@@ -47,9 +47,7 @@ impl ZoneAPurityFlags {
 
     #[must_use]
     pub const fn is_pure_total(self) -> bool {
-        !self.uses_heap_alloc
-            && !self.has_panicking_or_unguarded_div
-            && !self.has_io_or_net_effects
+        !self.uses_heap_alloc && !self.has_panicking_or_unguarded_div && !self.has_io_or_net_effects
     }
 }
 
@@ -163,10 +161,10 @@ fn check_transition(transition: &ZoneATransition<'_>) -> Result<(), ZoneARejectR
         return Err(ZoneARejectReason::ForbiddenIoOrNetEffect);
     }
 
-    let in_sum = sum_exact_i256(transition.inputs)
-        .ok_or(ZoneARejectReason::ConservationOverflow)?;
-    let out_sum = sum_exact_i256(transition.outputs)
-        .ok_or(ZoneARejectReason::ConservationOverflow)?;
+    let in_sum =
+        sum_exact_i256(transition.inputs).ok_or(ZoneARejectReason::ConservationOverflow)?;
+    let out_sum =
+        sum_exact_i256(transition.outputs).ok_or(ZoneARejectReason::ConservationOverflow)?;
     if in_sum != out_sum {
         return Err(ZoneARejectReason::ConservationViolation);
     }
@@ -224,8 +222,16 @@ mod tests {
             inputs: &[100, 50],
             outputs: &[90, 60],
             termination_steps: &[
-                TerminationStep { site_id: 1, measure_before: 10, measure_after: 9 },
-                TerminationStep { site_id: 2, measure_before: 1, measure_after: 0 },
+                TerminationStep {
+                    site_id: 1,
+                    measure_before: 10,
+                    measure_after: 9,
+                },
+                TerminationStep {
+                    site_id: 2,
+                    measure_before: 1,
+                    measure_after: 0,
+                },
             ],
         }
     }
@@ -254,16 +260,21 @@ mod tests {
         let verdict = verify_zone_a(&tx);
         assert!(!verdict.is_accepted());
         assert_eq!(verdict.evidence, EvidenceLevel::Trust);
-        assert_eq!(verdict.reject_reason, Some(ZoneARejectReason::ConservationViolation));
+        assert_eq!(
+            verdict.reject_reason,
+            Some(ZoneARejectReason::ConservationViolation)
+        );
         assert!(verdict.receipt.verify_payload(&verdict.witness_digest));
     }
 
     #[test]
     fn rejects_non_decreasing_termination_measure() {
         let mut tx = valid_transition();
-        tx.termination_steps = &[
-            TerminationStep { site_id: 42, measure_before: 5, measure_after: 5 },
-        ];
+        tx.termination_steps = &[TerminationStep {
+            site_id: 42,
+            measure_before: 5,
+            measure_after: 5,
+        }];
         let verdict = verify_zone_a(&tx);
         assert!(!verdict.is_accepted());
         assert_eq!(verdict.evidence, EvidenceLevel::Trust);

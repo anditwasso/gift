@@ -1,0 +1,97 @@
+//! Gift Core v1.0 Showcase 07 — Full-Stack Runtime Quota & Settlement App
+//! Combines real `std.core.math` and `std.core.num` multi-file stdlib imports,
+//! wire-tagged structs, exhaustive `match` dispatch, inline `always`/`never`/`keep`
+//! contracts, and bounded `for` loops into a deterministic Zone A runtime pipeline.
+
+use std.core.math
+use std.core.num
+
+/// Wire-stable quota policy governing per-tick clamping and settlement caps.
+type QuotaPolicy {
+  #1 min_unit: I64
+  #2 max_unit: I64
+  #3 cap_total: I64
+  #4 mode: I64
+}
+
+/// Wire-stable summary emitted after running the bounded settlement loop.
+type RuntimeSummary {
+  #1 settled_units: I64
+  #2 peak_unit: I64
+  #3 bonus_gcd: I64
+  #4 ticks: I64
+}
+
+/// Maps settlement mode to a positive deterministic multiplier via `match`.
+fn mode_multiplier(mode: I64) -> I64 {
+  bind mult = match mode {
+    1 -> 2
+    2 -> 3
+    3 -> 5
+    _ -> 1
+  }
+  keep positive_mult: mult >= 1
+  mult
+}
+
+/// Executes a bounded settlement loop using `std.core.math` and `std.core.num` primitives.
+fn run_settlement_pipeline(policy: QuotaPolicy, rounds: I64, raw_delta: I64) -> RuntimeSummary {
+  always positive_rounds: rounds > 0
+  always ordered_unit_bounds: policy.min_unit <= policy.max_unit
+  always positive_cap: policy.cap_total > 0
+  never inverted_unit_bounds: policy.min_unit > policy.max_unit
+
+  bind mult = mode_multiplier(policy.mode)
+  bind magnitude = abs_i64(raw_delta)
+  bind bounds = IntBounds { min_val: 0, max_val: policy.cap_total }
+
+  bind total = 0
+  bind peak = 0
+  for tick in 0..rounds {
+    bind raw_sample = magnitude + (tick + 1) * mult * 4
+    bind clamped = clamp_i64(raw_sample, policy.min_unit, policy.max_unit)
+    peak = max_i64(peak, clamped)
+
+    bind step_add = checked_add_bounded(total, clamped, bounds)
+    total = when step_add.ok == 1 {
+      step_add.value
+    } else {
+      saturating_add(total, clamped, bounds)
+    }
+  }
+
+  bind dm = div_mod_i64(total, 5)
+  bind g = gcd_i64(total, 24)
+  bind out = RuntimeSummary {
+    settled_units: total,
+    peak_unit: peak,
+    bonus_gcd: g + dm.remainder,
+    ticks: rounds
+  }
+  keep bounded_total: out.settled_units <= policy.cap_total
+  keep non_neg_peak: out.peak_unit >= 0
+  keep positive_ticks: out.ticks > 0
+  out
+}
+
+/// Entry point computing 215 deterministically:
+/// - policy = { min_unit: 10, max_unit: 50, cap_total: 200, mode: 2 } -> mult = 3
+/// - abs_i64(-18) = 18; 4 loop ticks yield clamped samples [30, 42, 50, 50] -> total = 172, peak = 50
+/// - div_mod_i64(172, 5).remainder = 2, gcd_i64(172, 24) = 4 -> bonus_gcd = 6
+/// - checked_div(50, 2).value = 25; bonus_total = 25 + 6 + 4 * 3 = 43
+/// - saturating_add(172, 43, [0, 250]) = 215.
+fn main() -> I64 {
+  bind policy = QuotaPolicy {
+    min_unit: 10,
+    max_unit: 50,
+    cap_total: 200,
+    mode: 2
+  }
+  bind summary = run_settlement_pipeline(policy, 4, 0 - 18)
+  bind peak_half = checked_div(summary.peak_unit, 2)
+  bind bonus_total = peak_half.value + summary.bonus_gcd + summary.ticks * 3
+  bind final_bounds = IntBounds { min_val: 0, max_val: 250 }
+  bind final_score = saturating_add(summary.settled_units, bonus_total, final_bounds)
+  keep non_zero_score: final_score > 0
+  final_score
+}

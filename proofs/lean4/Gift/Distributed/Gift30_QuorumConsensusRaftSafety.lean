@@ -19,7 +19,8 @@ theorem nodup_length_le_of_subset {α : Type} [DecidableEq α] :
     obtain ⟨ha_not_mem, has_nd⟩ := List.nodup_cons.mp hnd
     have ha_mem : a ∈ L₂ := hsub a (List.Mem.head _)
     have hih := nodup_length_le_of_subset as (L₂.erase a) has_nd fun x hx =>
-      (List.mem_erase_of_ne (fun (heq : x = a) => ha_not_mem (heq ▸ hx))).mpr (hsub x (List.Mem.tail _ hx))
+      (List.mem_erase_of_ne (fun (heq : x = a) => ha_not_mem (heq ▸ hx))).mpr
+        (hsub x (List.Mem.tail _ hx))
     have := List.length_erase_of_mem ha_mem
     have := List.length_pos_of_mem ha_mem
     simp only [List.length_cons]; omega
@@ -35,7 +36,10 @@ theorem exists_mem_of_not_disjoint {α : Type} [DecidableEq α] :
     if ha : a ∈ L₂ then ⟨a, List.Mem.head _, ha⟩
     else
       let ⟨x, hx₁, hx₂⟩ := exists_mem_of_not_disjoint as L₂ fun hall =>
-        h fun x hx => by cases hx with | head => exact ha | tail _ hmem => exact hall x hmem
+        h fun x hx => by
+          cases hx with
+          | head => exact ha
+          | tail _ hmem => exact hall x hmem
       ⟨x, List.Mem.tail _ hx₁, hx₂⟩
 
 /-- **Pigeonhole Quorum Intersection Theorem**. -/
@@ -224,7 +228,8 @@ inductive RaftStep {N : Nat} : RaftState N → RaftState N → Prop where
       (req : AppendEntriesReq)
       (hvalid : ValidAppendEntries (s.logs leader) req)
       (hprev : PrevLogMatches (s.logs follower) req) :
-      RaftStep s { s with logs := updateLog s.logs follower (applyAppendEntries (s.logs follower) req) }
+      RaftStep s
+        { s with logs := updateLog s.logs follower (applyAppendEntries (s.logs follower) req) }
 
 inductive RaftReachable {N : Nat} : RaftState N → Prop where
   | init : RaftReachable (RaftState.init N)
@@ -241,7 +246,8 @@ theorem raft_reachable_safety {N : Nat} {s : RaftState N} (hreach : RaftReachabl
   | step _ hstep ih =>
     cases hstep with
     | castVote => exact ih
-    | leaderAppend leader e hfresh => exact log_matching_preserved_leader_append _ leader e ih hfresh
+    | leaderAppend leader e hfresh =>
+        exact log_matching_preserved_leader_append _ leader e ih hfresh
     | followerAppendEntries leader follower req hvalid hprev =>
       exact log_matching_preserved_append _ leader follower req ih hvalid hprev
 

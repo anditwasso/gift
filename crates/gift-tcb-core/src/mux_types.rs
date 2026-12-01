@@ -8,11 +8,17 @@ impl MuxChannelId {
 
     #[must_use]
     pub const fn new(raw: u8) -> Option<Self> {
-        if raw <= Self::MAX { Some(Self(raw)) } else { None }
+        if raw <= Self::MAX {
+            Some(Self(raw))
+        } else {
+            None
+        }
     }
 
     #[must_use]
-    pub const fn get(self) -> u8 { self.0 }
+    pub const fn get(self) -> u8 {
+        self.0
+    }
 }
 
 /// Layer 0 multiplexer frame discriminator.

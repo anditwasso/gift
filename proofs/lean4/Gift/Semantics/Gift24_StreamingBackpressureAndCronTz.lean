@@ -16,23 +16,40 @@ inductive PushResult (α : Type) (cap : Nat) where
 def BoundedQueue.empty {α : Type} (cap : Nat) : BoundedQueue α cap :=
   { items := [], bounded := Nat.zero_le cap }
 
-def BoundedQueue.tryPush {α : Type} {cap : Nat} (q : BoundedQueue α cap) (x : α) : PushResult α cap :=
+def BoundedQueue.tryPush {α : Type} {cap : Nat} (q : BoundedQueue α cap) (x : α) :
+    PushResult α cap :=
   if h : q.items.length < cap then
-    .accepted { items := q.items ++ [x], bounded := by rw [List.length_append, List.length_singleton]; exact h }
+    .accepted
+      { items := q.items ++ [x],
+        bounded := by
+          rw [List.length_append, List.length_singleton]
+          exact h }
   else .backpressure q
 
-def BoundedQueue.tryPop {α : Type} {cap : Nat} (q : BoundedQueue α cap) : Option α × BoundedQueue α cap :=
+def BoundedQueue.tryPop {α : Type} {cap : Nat} (q : BoundedQueue α cap) :
+    Option α × BoundedQueue α cap :=
   match h : q.items with
   | [] => (none, q)
-  | x :: xs => (some x, { items := xs, bounded := by have hb := q.bounded; rw [h, List.length_cons] at hb; omega })
+  | x :: xs =>
+      (some x,
+       { items := xs,
+         bounded := by
+           have hb := q.bounded
+           rw [h, List.length_cons] at hb
+           omega })
 
-inductive QueueOp (α : Type) where | push (x : α) | pop
+inductive QueueOp (α : Type) where
+  | push (x : α)
+  | pop
 
 def applyOp {α : Type} {cap : Nat} (q : BoundedQueue α cap) : QueueOp α → BoundedQueue α cap
-  | .push x => match q.tryPush x with | .accepted q' | .backpressure q' => q'
+  | .push x =>
+      match q.tryPush x with
+      | .accepted q' | .backpressure q' => q'
   | .pop => (q.tryPop).2
 
-def applyOps {α : Type} {cap : Nat} (q : BoundedQueue α cap) (ops : List (QueueOp α)) : BoundedQueue α cap :=
+def applyOps {α : Type} {cap : Nat} (q : BoundedQueue α cap) (ops : List (QueueOp α)) :
+    BoundedQueue α cap :=
   ops.foldl applyOp q
 
 theorem boundedQueue_trace_preserves_cap {α : Type} {cap : Nat}
@@ -84,7 +101,10 @@ theorem updateShard_length (L : ShardedLedger) (idx : Nat) (delta : Int) :
     (updateShard L idx delta).length = L.length := by
   induction L generalizing idx with
   | nil => rfl
-  | cons _ _ ih => cases idx with | zero => rfl | succ n => simp [updateShard, ih]
+  | cons _ _ ih =>
+      cases idx with
+      | zero => rfl
+      | succ n => simp [updateShard, ih]
 
 theorem totalSupply_updateShard (L : ShardedLedger) (idx : Nat) (delta : Int)
     (h : idx < L.length) :
@@ -119,7 +139,9 @@ theorem sharded_batch_conserves_total (L : ShardedLedger) (txs : List (Nat × Na
   | cons tx _ ih =>
     rcases tx with ⟨i, j, amt⟩; simp only [applyTransfers]
     split
-    · next h => rw [ih (transferShard L i j amt)]; exact sharded_transfer_conserves_total L i j amt h.1 h.2
+    · next h =>
+        rw [ih (transferShard L i j amt)]
+        exact sharded_transfer_conserves_total L i j amt h.1 h.2
     · exact ih L
 
 end Gift24

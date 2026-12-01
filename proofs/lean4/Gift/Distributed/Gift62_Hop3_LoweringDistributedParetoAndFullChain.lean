@@ -4,7 +4,8 @@
 import Gift.Distributed.Gift42_CapTheoremAndBft3fPlus1Law5
 import Gift.Core.Gift59_ParetoOptimalityFoundations
 
-/-! # Gift62: Hop-3 Lowering (`G-09`..`G-12`), Universal Infinite-Space Pareto Optimality, and Full-Chain Soundness -/
+/-! # Gift62: Hop-3 Lowering (`G-09`..`G-12`), Universal Infinite-Space Pareto Optimality,
+    and Full-Chain Soundness -/
 
 namespace Gift.Hop3
 
@@ -25,18 +26,37 @@ inductive WireTag where
   deriving DecidableEq, Repr
 
 def encodeOutcomeTag : Outcome4 → Nat
-  | .ok => 16 | .fail => 17 | .cancel => 18 | .halt => 19
+  | .ok => 16
+  | .fail => 17
+  | .cancel => 18
+  | .halt => 19
 
 def decodeOutcomeTag : Nat → Option Outcome4
-  | 16 => some .ok | 17 => some .fail | 18 => some .cancel | 19 => some .halt | _ => none
+  | 16 => some .ok
+  | 17 => some .fail
+  | 18 => some .cancel
+  | 19 => some .halt
+  | _ => none
 
 def encodeGfcbor1Tag : Gfcbor1Tag → Nat
-  | .unsignedInt => 0   | .negativeInt => 32  | .byteString => 64  | .textString => 96
-  | .array       => 128 | .map         => 160 | .semanticTag => 192 | .simpleFloat => 224
+  | .unsignedInt => 0
+  | .negativeInt => 32
+  | .byteString => 64
+  | .textString => 96
+  | .array => 128
+  | .map => 160
+  | .semanticTag => 192
+  | .simpleFloat => 224
 
 def decodeGfcbor1Tag : Nat → Option Gfcbor1Tag
-  | 0 => some .unsignedInt   | 32 => some .negativeInt  | 64 => some .byteString  | 96 => some .textString
-  | 128 => some .array       | 160 => some .map         | 192 => some .semanticTag | 224 => some .simpleFloat
+  | 0 => some .unsignedInt
+  | 32 => some .negativeInt
+  | 64 => some .byteString
+  | 96 => some .textString
+  | 128 => some .array
+  | 160 => some .map
+  | 192 => some .semanticTag
+  | 224 => some .simpleFloat
   | _ => none
 
 def encodeTag : WireTag → Nat
@@ -53,24 +73,36 @@ def decodeTag (b : Nat) : Option WireTag :=
 
 theorem decodeTag_encodeTag (w : WireTag) :
     decodeTag (encodeTag w) = some w := by
-  cases w with | outcome o => cases o <;> rfl | gfcbor1 t => cases t <;> rfl
+  cases w with
+  | outcome o => cases o <;> rfl
+  | gfcbor1 t => cases t <;> rfl
 
 theorem hop3_g09_canonical_unique (a b : WireTag)
     (h : encodeTag a = encodeTag b) : a = b :=
-  Option.some.inj ((decodeTag_encodeTag a).symm.trans ((congrArg decodeTag h).trans (decodeTag_encodeTag b)))
+  Option.some.inj
+    ((decodeTag_encodeTag a).symm.trans ((congrArg decodeTag h).trans (decodeTag_encodeTag b)))
 
 /-! ## Cell G-10: `Outcome4` Retry Safety & Crash-Checkpoint Roundtrip Preservation -/
 
 def canAutoRetry : Outcome4 → Bool
-  | .ok => false | .fail => true | .cancel => false | .halt => false
+  | .ok => false
+  | .fail => true
+  | .cancel => false
+  | .halt => false
 
 def outcomeRank : Outcome4 → Nat
-  | .ok => 0 | .fail => 1 | .cancel => 2 | .halt => 3
+  | .ok => 0
+  | .fail => 1
+  | .cancel => 2
+  | .halt => 3
 
 def outcomeJoin : Outcome4 → Outcome4 → Outcome4
-  | .halt, _ => .halt | _, .halt => .halt
-  | .cancel, _ => .cancel | _, .cancel => .cancel
-  | .fail, _ => .fail | _, .fail => .fail
+  | .halt, _ => .halt
+  | _, .halt => .halt
+  | .cancel, _ => .cancel
+  | _, .cancel => .cancel
+  | .fail, _ => .fail
+  | _, .fail => .fail
   | .ok, .ok => .ok
 
 theorem outcome4_auto_retry_iff (o : Outcome4) :
@@ -255,11 +287,16 @@ theorem outcome_algebra_universal_lower_bound (n : Nat)
     (fun h => OutcomeClass.noConfusion (hinj .cancel .halt (Fin.ext h)))
 
 def outcomeClassToOutcome4 : OutcomeClass → Outcome4
-  | .ok => .ok | .fail => .fail | .cancel => .cancel | .halt => .halt
+  | .ok => .ok
+  | .fail => .fail
+  | .cancel => .cancel
+  | .halt => .halt
 
 def outcome4ToFin4 : Outcome4 → Fin 4
-  | .ok => ⟨0, by decide⟩ | .fail => ⟨1, by decide⟩
-  | .cancel => ⟨2, by decide⟩ | .halt => ⟨3, by decide⟩
+  | .ok => ⟨0, by decide⟩
+  | .fail => ⟨1, by decide⟩
+  | .cancel => ⟨2, by decide⟩
+  | .halt => ⟨3, by decide⟩
 
 def outcomeClassToFin4 (c : OutcomeClass) : Fin 4 :=
   outcome4ToFin4 (outcomeClassToOutcome4 c)
@@ -269,16 +306,21 @@ theorem outcomeClassToFin4_injective (a b : OutcomeClass)
   cases a <;> cases b <;> first | rfl | exact absurd (congrArg Fin.val h) (by decide)
 
 def boolToNat : Bool → Nat
-  | false => 0 | true => 1
+  | false => 0
+  | true => 1
 
 private theorem boolToNat_le_one (b : Bool) : boolToNat b ≤ 1 := by
   cases b <;> decide
 
 private theorem eq_true_of_pos_boolToNat {b : Bool} (h : 0 < boolToNat b) : b = true := by
-  cases b with | false => exact absurd h (Nat.lt_irrefl 0) | true => rfl
+  cases b with
+  | false => exact absurd h (Nat.lt_irrefl 0)
+  | true => rfl
 
 private theorem zeroIndicator_le_one (n : Nat) : (if n = 0 then 1 else 0) ≤ 1 := by
-  cases n with | zero => exact Nat.le_refl 1 | succ _ => exact Nat.zero_le 1
+  cases n with
+  | zero => exact Nat.le_refl 1
+  | succ _ => exact Nat.zero_le 1
 
 structure UniversalHop3Design where
   outcomeCard                      : Nat
@@ -304,7 +346,8 @@ structure FeasibleHop3 (L : UniversalHop3Design) : Prop where
 theorem feasible_no_coord_free_cp (L : UniversalHop3Design) (hF : FeasibleHop3 L) :
     ¬ (L.claimsAvailableUnderPartition = true ∧ L.claimsLinearizableUnderPartition = true) := by
   intro ⟨ha, hl⟩; obtain ⟨P, hA, hL⟩ := hF.capRealizable
-  exact Gift42.CapTheoremAndBft3fPlus1Law5.cap_theorem_impossibility false true (by decide) P ⟨hA ha, hL hl⟩
+  exact Gift42.CapTheoremAndBft3fPlus1Law5.cap_theorem_impossibility false true (by decide) P
+    ⟨hA ha, hL hl⟩
 
 def giftHop3 : UniversalHop3Design :=
   { outcomeCard := 4, coloringTax := 0, coreHeapAllocs := 0
@@ -324,8 +367,10 @@ structure UniversalWeaklyDominates (a b : UniversalHop3Design) : Prop where
   coreHeapAllocs_le : a.coreHeapAllocs ≤ b.coreHeapAllocs
   retrySound_ge     : boolToNat b.retryAndCrashSound ≤ boolToNat a.retryAndCrashSound
   cleanupSound_ge   : boolToNat b.scopedCleanupSound ≤ boolToNat a.scopedCleanupSound
-  avail_ge          : boolToNat b.claimsAvailableUnderPartition ≤ boolToNat a.claimsAvailableUnderPartition
-  linearizable_ge   : boolToNat b.claimsLinearizableUnderPartition ≤ boolToNat a.claimsLinearizableUnderPartition
+  avail_ge : boolToNat b.claimsAvailableUnderPartition ≤
+    boolToNat a.claimsAvailableUnderPartition
+  linearizable_ge : boolToNat b.claimsLinearizableUnderPartition ≤
+    boolToNat a.claimsLinearizableUnderPartition
 
 def UniversalStrictlyDominates (a b : UniversalHop3Design) : Prop :=
   UniversalWeaklyDominates a b ∧
@@ -402,7 +447,8 @@ theorem hop3_g12_pareto_optimal :
     (∀ L : UniversalHop3Design, FeasibleHop3 L → ¬ UniversalStrictlyDominates L giftHop3) ∧
     (∀ L : UniversalHop3Design, Hop3FeasibleUniverse L →
       ¬ Gift.Pareto.ParetoDominates (hop3ObjectiveVec L) (hop3ObjectiveVec giftHop3)) :=
-  ⟨giftHop3_feasible, hop3_universal_global_pareto_optimal, hop3_pareto_dominates_feasible_universe.2⟩
+  ⟨giftHop3_feasible, hop3_universal_global_pareto_optimal,
+    hop3_pareto_dominates_feasible_universe.2⟩
 
 /-! ## Full-Chain Hop-3 Compositional Closure (`G-09` ∧ `G-10` ∧ `G-11` ∧ `G-12`) -/
 

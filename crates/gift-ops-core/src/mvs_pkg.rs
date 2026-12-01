@@ -7,10 +7,20 @@ use std::fmt;
 use gift_ir::hash::sha256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SemVer { pub major: u32, pub minor: u32, pub patch: u32 }
+pub struct SemVer {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
 
 impl SemVer {
-    pub const fn new(major: u32, minor: u32, patch: u32) -> Self { Self { major, minor, patch } }
+    pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
+        Self {
+            major,
+            minor,
+            patch,
+        }
+    }
 }
 
 impl fmt::Display for SemVer {
@@ -49,13 +59,19 @@ pub fn resolve_mvs(
     let mut worklist = root_deps.to_vec();
 
     while let Some((name, min_ver)) = worklist.pop() {
-        let candidate = registry.iter()
+        let candidate = registry
+            .iter()
             .filter(|p| p.name == name && p.version.major == min_ver.major && p.version >= min_ver)
             .min_by_key(|p| p.version)
             .cloned()
             .ok_or_else(|| PkgError::MissingPackage(name.clone()))?;
         let key = (name, candidate.version.major);
-        if phase1.get(&key).is_some_and(|e| candidate.version <= e.version) { continue; }
+        if phase1
+            .get(&key)
+            .is_some_and(|e| candidate.version <= e.version)
+        {
+            continue;
+        }
         if expanded.insert((candidate.name.clone(), candidate.version)) {
             worklist.extend(candidate.deps.iter().cloned());
         }
@@ -64,19 +80,45 @@ pub fn resolve_mvs(
 
     let mut final_selected: BTreeMap<String, PackageSpec> = BTreeMap::new();
     let mut visited: BTreeSet<(String, u32)> = BTreeSet::new();
-    let mut queue: Vec<_> = root_deps.iter().map(|(n, v)| (n.clone(), v.major)).collect();
+    let mut queue: Vec<_> = root_deps
+        .iter()
+        .map(|(n, v)| (n.clone(), v.major))
+        .collect();
 
     while let Some((name, major)) = queue.pop() {
         let key = (name.clone(), major);
-        if !visited.insert(key.clone()) { continue; }
-        let pkg = phase1.get(&key).cloned().ok_or_else(|| PkgError::MissingPackage(name.clone()))?;
-        if let Some(existing) = final_selected.get(&name) && existing.version.major != pkg.version.major {
-            return Err(PkgError::MajorVersionDiamondConflict { pkg: name, v1: existing.version, v2: pkg.version });
+        if !visited.insert(key.clone()) {
+            continue;
         }
-        if let Some(eff) = pkg.declared_effects.iter().find(|e| !allowed_effects.contains(*e)) {
-            return Err(PkgError::UnauthorizedEffect { pkg: pkg.name.clone(), effect: eff.clone() });
+        let pkg = phase1
+            .get(&key)
+            .cloned()
+            .ok_or_else(|| PkgError::MissingPackage(name.clone()))?;
+        if let Some(existing) = final_selected.get(&name)
+            && existing.version.major != pkg.version.major
+        {
+            return Err(PkgError::MajorVersionDiamondConflict {
+                pkg: name,
+                v1: existing.version,
+                v2: pkg.version,
+            });
         }
-        queue.extend(pkg.deps.iter().map(|(n, v)| (n.clone(), v.major)).filter(|k| !visited.contains(k)));
+        if let Some(eff) = pkg
+            .declared_effects
+            .iter()
+            .find(|e| !allowed_effects.contains(*e))
+        {
+            return Err(PkgError::UnauthorizedEffect {
+                pkg: pkg.name.clone(),
+                effect: eff.clone(),
+            });
+        }
+        queue.extend(
+            pkg.deps
+                .iter()
+                .map(|(n, v)| (n.clone(), v.major))
+                .filter(|k| !visited.contains(k)),
+        );
         final_selected.insert(name, pkg);
     }
     Ok(final_selected)
@@ -89,7 +131,9 @@ fn push_len_str(buf: &mut Vec<u8>, s: &str) {
 }
 
 fn push_semver(buf: &mut Vec<u8>, v: SemVer) {
-    for part in [v.major, v.minor, v.patch] { buf.extend_from_slice(&part.to_le_bytes()); }
+    for part in [v.major, v.minor, v.patch] {
+        buf.extend_from_slice(&part.to_le_bytes());
+    }
 }
 
 /// Compute content-addressed `GFCAS2-Pkg` lockfile digest over resolved packages,
@@ -111,7 +155,9 @@ pub fn compute_gfcas2_lock_digest(resolved: &BTreeMap<String, PackageSpec>) -> [
             push_semver(&mut buf, *dep_ver);
         }
         buf.extend_from_slice(&(pkg.declared_effects.len() as u64).to_le_bytes());
-        for eff in &pkg.declared_effects { push_len_str(&mut buf, eff); }
+        for eff in &pkg.declared_effects {
+            push_len_str(&mut buf, eff);
+        }
     }
     sha256(&buf)
 }
@@ -153,10 +199,20 @@ pub fn serialize_gift_toml(m: &GiftTomlManifest) -> Result<String, String> {
 mod tests {
     use super::*;
 
-    const fn v(major: u32, minor: u32, patch: u32) -> SemVer { SemVer::new(major, minor, patch) }
-    fn pkg(name: &str, version: SemVer, hash: u8, deps: &[(&str, SemVer)], effs: &[&str]) -> PackageSpec {
+    const fn v(major: u32, minor: u32, patch: u32) -> SemVer {
+        SemVer::new(major, minor, patch)
+    }
+    fn pkg(
+        name: &str,
+        version: SemVer,
+        hash: u8,
+        deps: &[(&str, SemVer)],
+        effs: &[&str],
+    ) -> PackageSpec {
         PackageSpec {
-            name: name.into(), version, source_hash: [hash; 32],
+            name: name.into(),
+            version,
+            source_hash: [hash; 32],
             deps: deps.iter().map(|(n, ver)| ((*n).into(), *ver)).collect(),
             declared_effects: effs.iter().map(|e| (*e).into()).collect(),
         }
@@ -177,7 +233,10 @@ mod tests {
         assert_eq!(res["json"].version, v(1, 1, 0));
         let d1 = compute_gfcas2_lock_digest(&res);
         assert_eq!(d1, compute_gfcas2_lock_digest(&res));
-        assert!(matches!(resolve_mvs(&roots(&[("evil", v(1, 0, 0))]), &reg, &allowed), Err(PkgError::UnauthorizedEffect { .. })));
+        assert!(matches!(
+            resolve_mvs(&roots(&[("evil", v(1, 0, 0))]), &reg, &allowed),
+            Err(PkgError::UnauthorizedEffect { .. })
+        ));
     }
 
     #[test]
@@ -189,7 +248,12 @@ mod tests {
             pkg("mid", v(1, 2, 0), 4, &[], &[]),
             pkg("orphan", v(1, 0, 0), 5, &[], &["port Net"]),
         ];
-        let res = resolve_mvs(&roots(&[("app_a", v(1, 0, 0)), ("app_b", v(1, 0, 0))]), &reg, &BTreeSet::new()).unwrap();
+        let res = resolve_mvs(
+            &roots(&[("app_a", v(1, 0, 0)), ("app_b", v(1, 0, 0))]),
+            &reg,
+            &BTreeSet::new(),
+        )
+        .unwrap();
         assert_eq!(res["mid"].version, v(1, 2, 0));
         assert!(!res.contains_key("orphan"));
         assert_eq!(res.len(), 3);
@@ -202,7 +266,10 @@ mod tests {
             pkg("b", v(1, 0, 0), 2, &[("a", v(1, 0, 0))], &[]),
         ];
         let res = resolve_mvs(&roots(&[("a", v(1, 0, 0))]), &reg, &BTreeSet::new()).unwrap();
-        assert_eq!((res.len(), res["a"].version, res["b"].version), (2, v(1, 0, 0), v(1, 0, 0)));
+        assert_eq!(
+            (res.len(), res["a"].version, res["b"].version),
+            (2, v(1, 0, 0), v(1, 0, 0))
+        );
     }
 
     #[test]
@@ -213,19 +280,41 @@ mod tests {
             pkg("core", v(1, 0, 0), 3, &[], &[]),
             pkg("core", v(2, 0, 0), 4, &[], &[]),
         ];
-        let err = resolve_mvs(&roots(&[("p1", v(1, 0, 0)), ("p2", v(1, 0, 0))]), &reg, &BTreeSet::new());
-        assert!(matches!(err, Err(PkgError::MajorVersionDiamondConflict { .. })));
+        let err = resolve_mvs(
+            &roots(&[("p1", v(1, 0, 0)), ("p2", v(1, 0, 0))]),
+            &reg,
+            &BTreeSet::new(),
+        );
+        assert!(matches!(
+            err,
+            Err(PkgError::MajorVersionDiamondConflict { .. })
+        ));
     }
 
     #[test]
     fn lock_digest_changes_on_dep_or_effect_tampering_and_is_order_independent() {
         let digest = |deps: &[(&str, SemVer)], effs: &[&str]| {
-            compute_gfcas2_lock_digest(&BTreeMap::from([("svc".into(), pkg("svc", v(1, 0, 0), 7, deps, effs))]))
+            compute_gfcas2_lock_digest(&BTreeMap::from([(
+                "svc".into(),
+                pkg("svc", v(1, 0, 0), 7, deps, effs),
+            )]))
         };
         let d_base = digest(&[("b", v(1, 0, 0)), ("a", v(1, 1, 0))], &["port Clock"]);
-        assert_eq!(d_base, digest(&[("a", v(1, 1, 0)), ("b", v(1, 0, 0))], &["port Clock"]));
-        assert_ne!(d_base, digest(&[("a", v(1, 2, 0)), ("b", v(1, 0, 0))], &["port Clock"]));
-        assert_ne!(d_base, digest(&[("a", v(1, 1, 0)), ("b", v(1, 0, 0))], &["port Clock", "port Net"]));
+        assert_eq!(
+            d_base,
+            digest(&[("a", v(1, 1, 0)), ("b", v(1, 0, 0))], &["port Clock"])
+        );
+        assert_ne!(
+            d_base,
+            digest(&[("a", v(1, 2, 0)), ("b", v(1, 0, 0))], &["port Clock"])
+        );
+        assert_ne!(
+            d_base,
+            digest(
+                &[("a", v(1, 1, 0)), ("b", v(1, 0, 0))],
+                &["port Clock", "port Net"]
+            )
+        );
     }
 
     #[cfg(feature = "industrial-ops")]
@@ -246,10 +335,26 @@ gift-std = "1.0.0"
         assert_eq!(parsed.package.name, "ledger-svc");
         assert_eq!(parsed.package.version, "1.0.0");
         assert_eq!(parsed.package.edition.as_deref(), Some("2026"));
-        assert!(parsed.package.declared_effects.contains(&String::from("port Clock")));
-        assert!(parsed.package.declared_effects.contains(&String::from("port Db")));
-        assert_eq!(parsed.dependencies.get("gift-json").map(String::as_str), Some("1.2.0"));
-        assert_eq!(parsed.dependencies.get("gift-std").map(String::as_str), Some("1.0.0"));
+        assert!(
+            parsed
+                .package
+                .declared_effects
+                .contains(&String::from("port Clock"))
+        );
+        assert!(
+            parsed
+                .package
+                .declared_effects
+                .contains(&String::from("port Db"))
+        );
+        assert_eq!(
+            parsed.dependencies.get("gift-json").map(String::as_str),
+            Some("1.2.0")
+        );
+        assert_eq!(
+            parsed.dependencies.get("gift-std").map(String::as_str),
+            Some("1.0.0")
+        );
 
         let serialized = serialize_gift_toml(&parsed).unwrap();
         assert!(serialized.contains("[package]"));

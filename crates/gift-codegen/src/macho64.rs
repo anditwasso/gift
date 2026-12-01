@@ -7,8 +7,8 @@ use std::fmt;
 use gift_ir::module::UpqModule;
 
 use crate::aarch64::{A64Error, A64TargetOs, CompiledA64, compile_module_aarch64, patch_adrp_bss};
-use crate::backend_common::{align_up_u64, align_up_usize, sha256_digest};
 pub use crate::backend_common::sha256_digest as sha256;
+use crate::backend_common::{align_up_u64, align_up_usize, sha256_digest};
 
 pub const MH_MAGIC_64: u32 = 0xFEED_FACF;
 pub const CPU_TYPE_ARM64: u32 = 0x0100_000C;
@@ -59,7 +59,11 @@ const CS_DEFAULT_IDENT: &str = "gift.out";
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum MachoError {
     Codegen(A64Error),
-    Truncated { context: &'static str, needed: usize, actual: usize },
+    Truncated {
+        context: &'static str,
+        needed: usize,
+        actual: usize,
+    },
     InvalidMagic(u32),
     InvalidCpuType(u32),
     InvalidFileType(u32),
@@ -73,23 +77,42 @@ impl fmt::Display for MachoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Codegen(err) => write!(f, "AArch64 codegen error: {err}"),
-            Self::Truncated { context, needed, actual } => {
-                write!(f, "Mach-O buffer truncated while reading {context}: needed {needed} bytes, got {actual}")
+            Self::Truncated {
+                context,
+                needed,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "Mach-O buffer truncated while reading {context}: needed {needed} bytes, got {actual}"
+                )
             }
-            Self::InvalidMagic(m) => write!(f, "invalid Mach-O magic {m:#010x} (expected {MH_MAGIC_64:#010x})"),
-            Self::InvalidCpuType(cpu) => write!(f, "invalid Mach-O cputype {cpu:#010x} (expected {CPU_TYPE_ARM64:#010x})"),
-            Self::InvalidFileType(ft) => write!(f, "invalid Mach-O filetype {ft} (expected {MH_EXECUTE})"),
+            Self::InvalidMagic(m) => write!(
+                f,
+                "invalid Mach-O magic {m:#010x} (expected {MH_MAGIC_64:#010x})"
+            ),
+            Self::InvalidCpuType(cpu) => write!(
+                f,
+                "invalid Mach-O cputype {cpu:#010x} (expected {CPU_TYPE_ARM64:#010x})"
+            ),
+            Self::InvalidFileType(ft) => {
+                write!(f, "invalid Mach-O filetype {ft} (expected {MH_EXECUTE})")
+            }
             Self::InvalidLoadCommand(msg)
             | Self::AlignmentViolation(msg)
             | Self::InvalidCodeSignature(msg) => f.write_str(msg),
-            Self::MissingRequiredCommand(name) => write!(f, "missing required Mach-O load command or segment: {name}"),
+            Self::MissingRequiredCommand(name) => {
+                write!(f, "missing required Mach-O load command or segment: {name}")
+            }
         }
     }
 }
 
 impl std::error::Error for MachoError {}
 impl From<A64Error> for MachoError {
-    fn from(value: A64Error) -> Self { Self::Codegen(value) }
+    fn from(value: A64Error) -> Self {
+        Self::Codegen(value)
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -126,31 +149,58 @@ fn parse_fixed_cstr(bytes: &[u8]) -> String {
 }
 
 fn push_u32(out: &mut Vec<u8>, vals: &[u32]) {
-    for &v in vals { out.extend_from_slice(&v.to_le_bytes()); }
+    for &v in vals {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
 }
 
 fn push_u64(out: &mut Vec<u8>, vals: &[u64]) {
-    for &v in vals { out.extend_from_slice(&v.to_le_bytes()); }
+    for &v in vals {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
 }
 
 fn push_u32_be(out: &mut Vec<u8>, vals: &[u32]) {
-    for &v in vals { out.extend_from_slice(&v.to_be_bytes()); }
+    for &v in vals {
+        out.extend_from_slice(&v.to_be_bytes());
+    }
 }
 
 fn push_u64_be(out: &mut Vec<u8>, vals: &[u64]) {
-    for &v in vals { out.extend_from_slice(&v.to_be_bytes()); }
+    for &v in vals {
+        out.extend_from_slice(&v.to_be_bytes());
+    }
 }
 
-fn push_segment64(out: &mut Vec<u8>, cmdsize: u32, name: &str, bounds: [u64; 4], prot: u32, nsects: u32) {
+fn push_segment64(
+    out: &mut Vec<u8>,
+    cmdsize: u32,
+    name: &str,
+    bounds: [u64; 4],
+    prot: u32,
+    nsects: u32,
+) {
     push_u32(out, &[LC_SEGMENT_64, cmdsize]);
     out.extend_from_slice(&fixed_name_16(name));
     push_u64(out, &bounds);
     push_u32(out, &[prot, prot, nsects, 0]);
 }
 
-fn read_bytes<const N: usize>(buf: &[u8], off: usize, context: &'static str) -> Result<[u8; N], MachoError> {
-    let end = off.checked_add(N).ok_or(MachoError::Truncated { context, needed: usize::MAX, actual: buf.len() })?;
-    let slice = buf.get(off..end).ok_or(MachoError::Truncated { context, needed: end, actual: buf.len() })?;
+fn read_bytes<const N: usize>(
+    buf: &[u8],
+    off: usize,
+    context: &'static str,
+) -> Result<[u8; N], MachoError> {
+    let end = off.checked_add(N).ok_or(MachoError::Truncated {
+        context,
+        needed: usize::MAX,
+        actual: buf.len(),
+    })?;
+    let slice = buf.get(off..end).ok_or(MachoError::Truncated {
+        context,
+        needed: end,
+        actual: buf.len(),
+    })?;
     let mut arr = [0u8; N];
     arr.copy_from_slice(slice);
     Ok(arr)
@@ -313,7 +363,9 @@ fn verify_code_signature(
         }
     }
     let cd_off = cd_rel_offset.ok_or_else(|| {
-        MachoError::InvalidCodeSignature(String::from("missing CSSLOT_CODEDIRECTORY in CS_SuperBlob"))
+        MachoError::InvalidCodeSignature(String::from(
+            "missing CSSLOT_CODEDIRECTORY in CS_SuperBlob",
+        ))
     })?;
     if cd_off + CS_CODEDIRECTORY_HEADER_SIZE > sb_length {
         return Err(MachoError::InvalidCodeSignature(String::from(
@@ -379,7 +431,10 @@ fn verify_code_signature(
             "codeLimit {code_limit:#x} != LC_CODE_SIGNATURE dataoff {dataoff:#x}"
         )));
     }
-    if exec_seg_base != 0 || exec_seg_limit != expected_exec_seg_limit || (exec_seg_flags & CS_EXECSEG_MAIN_BINARY) == 0 {
+    if exec_seg_base != 0
+        || exec_seg_limit != expected_exec_seg_limit
+        || (exec_seg_flags & CS_EXECSEG_MAIN_BINARY) == 0
+    {
         return Err(MachoError::InvalidCodeSignature(format!(
             "invalid execSeg fields: base={exec_seg_base:#x}, limit={exec_seg_limit:#x}, flags={exec_seg_flags:#x}"
         )));
@@ -448,31 +503,91 @@ pub fn emit_macho64_from_image(image: &CompiledA64) -> Vec<u8> {
             patch_adrp_bss(&mut code, inst_offset, pc_vaddr, bss_vmaddr);
         }
     }
-    let linkedit_vmaddr = if has_bss { bss_vmaddr + MACHO_BSS_ARENA_SIZE } else { bss_vmaddr };
+    let linkedit_vmaddr = if has_bss {
+        bss_vmaddr + MACHO_BSS_ARENA_SIZE
+    } else {
+        bss_vmaddr
+    };
     let linkedit_fileoff = text_seg_size;
     let signature_offset = align_up_u64(linkedit_fileoff, 16);
     let sig_size = code_signature_blob_size(signature_offset, CS_DEFAULT_IDENT);
-    let linkedit_filesize = align_up_u64((signature_offset - linkedit_fileoff) + sig_size, MACHO_PAGE_SIZE);
+    let linkedit_filesize = align_up_u64(
+        (signature_offset - linkedit_fileoff) + sig_size,
+        MACHO_PAGE_SIZE,
+    );
     let linkedit_vmsize = align_up_u64(linkedit_filesize, MACHO_PAGE_SIZE);
     let total_file_size = (linkedit_fileoff + linkedit_filesize) as usize;
     let entryoff = MACHO_TEXT_FILE_OFFSET + (image.entry_offset as u64);
     let mut out = Vec::with_capacity(total_file_size);
 
-    push_u32(&mut out, &[MH_MAGIC_64, CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, MH_EXECUTE, ncmds, sizeofcmds, MH_FLAGS_DEFAULT, 0]);
-    push_segment64(&mut out, MACHO_SEGMENT64_SIZE as u32, "__PAGEZERO", [0, MACHO_TEXT_VMADDR, 0, 0], VM_PROT_NONE, 0);
-    push_segment64(&mut out, text_cmd_size as u32, "__TEXT", [MACHO_TEXT_VMADDR, text_seg_size, 0, text_seg_size], VM_PROT_READ | VM_PROT_EXECUTE, 1);
+    push_u32(
+        &mut out,
+        &[
+            MH_MAGIC_64,
+            CPU_TYPE_ARM64,
+            CPU_SUBTYPE_ARM64_ALL,
+            MH_EXECUTE,
+            ncmds,
+            sizeofcmds,
+            MH_FLAGS_DEFAULT,
+            0,
+        ],
+    );
+    push_segment64(
+        &mut out,
+        MACHO_SEGMENT64_SIZE as u32,
+        "__PAGEZERO",
+        [0, MACHO_TEXT_VMADDR, 0, 0],
+        VM_PROT_NONE,
+        0,
+    );
+    push_segment64(
+        &mut out,
+        text_cmd_size as u32,
+        "__TEXT",
+        [MACHO_TEXT_VMADDR, text_seg_size, 0, text_seg_size],
+        VM_PROT_READ | VM_PROT_EXECUTE,
+        1,
+    );
     out.extend_from_slice(&fixed_name_16("__text"));
     out.extend_from_slice(&fixed_name_16("__TEXT"));
-    push_u64(&mut out, &[MACHO_TEXT_VMADDR + MACHO_TEXT_FILE_OFFSET, code_len]);
-    push_u32(&mut out, &[MACHO_TEXT_FILE_OFFSET as u32, 2, 0, 0, SECT_TEXT_FLAGS, 0, 0, 0]);
+    push_u64(
+        &mut out,
+        &[MACHO_TEXT_VMADDR + MACHO_TEXT_FILE_OFFSET, code_len],
+    );
+    push_u32(
+        &mut out,
+        &[
+            MACHO_TEXT_FILE_OFFSET as u32,
+            2,
+            0,
+            0,
+            SECT_TEXT_FLAGS,
+            0,
+            0,
+            0,
+        ],
+    );
     if has_bss {
-        push_segment64(&mut out, MACHO_SEGMENT64_SIZE as u32, "__DATA", [bss_vmaddr, MACHO_BSS_ARENA_SIZE, 0, 0], VM_PROT_READ | VM_PROT_WRITE, 0);
+        push_segment64(
+            &mut out,
+            MACHO_SEGMENT64_SIZE as u32,
+            "__DATA",
+            [bss_vmaddr, MACHO_BSS_ARENA_SIZE, 0, 0],
+            VM_PROT_READ | VM_PROT_WRITE,
+            0,
+        );
     }
     push_segment64(
         &mut out,
         MACHO_SEGMENT64_SIZE as u32,
         "__LINKEDIT",
-        [linkedit_vmaddr, linkedit_vmsize, linkedit_fileoff, linkedit_filesize],
+        [
+            linkedit_vmaddr,
+            linkedit_vmsize,
+            linkedit_fileoff,
+            linkedit_filesize,
+        ],
         VM_PROT_READ,
         0,
     );
@@ -484,7 +599,17 @@ pub fn emit_macho64_from_image(image: &CompiledA64) -> Vec<u8> {
     out.resize(dylinker_start + dylinker_cmd_size, 0);
 
     let dylib_start = out.len();
-    push_u32(&mut out, &[LC_LOAD_DYLIB, dylib_cmd_size as u32, 24, 2, 0x0527_0000, 0x0001_0000]);
+    push_u32(
+        &mut out,
+        &[
+            LC_LOAD_DYLIB,
+            dylib_cmd_size as u32,
+            24,
+            2,
+            0x0527_0000,
+            0x0001_0000,
+        ],
+    );
     out.extend_from_slice(LIBSYSTEM_PATH.as_bytes());
     out.push(0);
     out.resize(dylib_start + dylib_cmd_size, 0);
@@ -506,7 +631,12 @@ pub fn emit_macho64_from_image(image: &CompiledA64) -> Vec<u8> {
     out.extend_from_slice(&code);
     out.resize(signature_offset as usize, 0);
 
-    let sig_blob = build_adhoc_code_signature(&out[..signature_offset as usize], 0, text_seg_size, CS_DEFAULT_IDENT);
+    let sig_blob = build_adhoc_code_signature(
+        &out[..signature_offset as usize],
+        0,
+        text_seg_size,
+        CS_DEFAULT_IDENT,
+    );
     debug_assert_eq!(sig_blob.len(), sig_size as usize);
     out.extend_from_slice(&sig_blob);
     out.resize(total_file_size, 0);
@@ -515,22 +645,35 @@ pub fn emit_macho64_from_image(image: &CompiledA64) -> Vec<u8> {
 
 /// Compiles `module` for macOS ARM64 and emits a complete Mach-O 64-bit executable.
 pub fn emit_macho64_aarch64(module: &UpqModule) -> Result<Vec<u8>, MachoError> {
-    Ok(emit_macho64_from_image(&compile_module_aarch64(module, A64TargetOs::MacOs)?))
+    Ok(emit_macho64_from_image(&compile_module_aarch64(
+        module,
+        A64TargetOs::MacOs,
+    )?))
 }
 
 /// Structurally and cryptographically validates a macOS ARM64 Mach-O 64-bit executable
 /// (including its `LC_CODE_SIGNATURE` ad-hoc SHA-256 page hashes) and returns its parsed metadata.
 pub fn validate_macho64(bytes: &[u8]) -> Result<MachoHeaderInfo, MachoError> {
     if bytes.len() < MACHO_HEADER64_SIZE {
-        return Err(MachoError::Truncated { context: "mach_header_64", needed: MACHO_HEADER64_SIZE, actual: bytes.len() });
+        return Err(MachoError::Truncated {
+            context: "mach_header_64",
+            needed: MACHO_HEADER64_SIZE,
+            actual: bytes.len(),
+        });
     }
     let magic = read_u32_le(bytes, 0, "magic")?;
-    if magic != MH_MAGIC_64 { return Err(MachoError::InvalidMagic(magic)); }
+    if magic != MH_MAGIC_64 {
+        return Err(MachoError::InvalidMagic(magic));
+    }
     let cputype = read_u32_le(bytes, 4, "cputype")?;
-    if cputype != CPU_TYPE_ARM64 { return Err(MachoError::InvalidCpuType(cputype)); }
+    if cputype != CPU_TYPE_ARM64 {
+        return Err(MachoError::InvalidCpuType(cputype));
+    }
     let cpusubtype = read_u32_le(bytes, 8, "cpusubtype")?;
     let filetype = read_u32_le(bytes, 12, "filetype")?;
-    if filetype != MH_EXECUTE { return Err(MachoError::InvalidFileType(filetype)); }
+    if filetype != MH_EXECUTE {
+        return Err(MachoError::InvalidFileType(filetype));
+    }
     let (ncmds, sizeofcmds, flags) = (
         read_u32_le(bytes, 16, "ncmds")?,
         read_u32_le(bytes, 20, "sizeofcmds")?,
@@ -540,7 +683,11 @@ pub fn validate_macho64(bytes: &[u8]) -> Result<MachoHeaderInfo, MachoError> {
         .checked_add(sizeofcmds as usize)
         .ok_or_else(|| MachoError::InvalidLoadCommand(String::from("sizeofcmds overflow")))?;
     if cmds_end > bytes.len() {
-        return Err(MachoError::Truncated { context: "load commands", needed: cmds_end, actual: bytes.len() });
+        return Err(MachoError::Truncated {
+            context: "load commands",
+            needed: cmds_end,
+            actual: bytes.len(),
+        });
     }
 
     let (mut cursor, mut entryoff, mut text_vmaddr, mut text_fileoff, mut text_size) =
@@ -550,17 +697,23 @@ pub fn validate_macho64(bytes: &[u8]) -> Result<MachoHeaderInfo, MachoError> {
 
     for cmd_idx in 0..ncmds {
         if cursor + 8 > cmds_end {
-            return Err(MachoError::InvalidLoadCommand(format!("load command {cmd_idx} header exceeds sizeofcmds")));
+            return Err(MachoError::InvalidLoadCommand(format!(
+                "load command {cmd_idx} header exceeds sizeofcmds"
+            )));
         }
         let cmd = read_u32_le(bytes, cursor, "load_command.cmd")?;
         let cmdsize = read_u32_le(bytes, cursor + 4, "load_command.cmdsize")? as usize;
         if cmdsize < 8 || !cmdsize.is_multiple_of(8) || cursor + cmdsize > cmds_end {
-            return Err(MachoError::InvalidLoadCommand(format!("load command {cmd_idx} ({cmd:#x}) has invalid cmdsize {cmdsize}")));
+            return Err(MachoError::InvalidLoadCommand(format!(
+                "load command {cmd_idx} ({cmd:#x}) has invalid cmdsize {cmdsize}"
+            )));
         }
         match cmd {
             LC_SEGMENT_64 => {
                 if cmdsize < MACHO_SEGMENT64_SIZE {
-                    return Err(MachoError::InvalidLoadCommand(format!("LC_SEGMENT_64 cmdsize {cmdsize} < {MACHO_SEGMENT64_SIZE}")));
+                    return Err(MachoError::InvalidLoadCommand(format!(
+                        "LC_SEGMENT_64 cmdsize {cmdsize} < {MACHO_SEGMENT64_SIZE}"
+                    )));
                 }
                 let segname = parse_fixed_cstr(&bytes[cursor + 8..cursor + 24]);
                 let vmaddr = read_u64_le(bytes, cursor + 24, "segment.vmaddr")?;
@@ -568,20 +721,29 @@ pub fn validate_macho64(bytes: &[u8]) -> Result<MachoHeaderInfo, MachoError> {
                 let fileoff = read_u64_le(bytes, cursor + 40, "segment.fileoff")?;
                 let filesize = read_u64_le(bytes, cursor + 48, "segment.filesize")?;
                 let nsects = read_u32_le(bytes, cursor + 64, "segment.nsects")? as usize;
-                if !vmsize.is_multiple_of(MACHO_PAGE_SIZE) || !fileoff.is_multiple_of(MACHO_PAGE_SIZE) {
-                    return Err(MachoError::AlignmentViolation(format!("segment `{segname}` not aligned to {MACHO_PAGE_SIZE:#x}")));
+                if !vmsize.is_multiple_of(MACHO_PAGE_SIZE)
+                    || !fileoff.is_multiple_of(MACHO_PAGE_SIZE)
+                {
+                    return Err(MachoError::AlignmentViolation(format!(
+                        "segment `{segname}` not aligned to {MACHO_PAGE_SIZE:#x}"
+                    )));
                 }
                 let seg_end = fileoff.checked_add(filesize).ok_or_else(|| {
-                    MachoError::AlignmentViolation(format!("segment `{segname}` file range overflow"))
+                    MachoError::AlignmentViolation(format!(
+                        "segment `{segname}` file range overflow"
+                    ))
                 })?;
                 if seg_end > bytes.len() as u64 {
                     return Err(MachoError::AlignmentViolation(format!(
-                        "segment `{segname}` file range {fileoff:#x}..{seg_end:#x} exceeds file size {:#x}", bytes.len()
+                        "segment `{segname}` file range {fileoff:#x}..{seg_end:#x} exceeds file size {:#x}",
+                        bytes.len()
                     )));
                 }
                 let expected = MACHO_SEGMENT64_SIZE + nsects * MACHO_SECTION64_SIZE;
                 if cmdsize != expected {
-                    return Err(MachoError::InvalidLoadCommand(format!("LC_SEGMENT_64 `{segname}` cmdsize {cmdsize} != expected {expected}")));
+                    return Err(MachoError::InvalidLoadCommand(format!(
+                        "LC_SEGMENT_64 `{segname}` cmdsize {cmdsize} != expected {expected}"
+                    )));
                 }
                 if segname == "__TEXT" {
                     text_vmaddr = Some(vmaddr);
@@ -595,7 +757,9 @@ pub fn validate_macho64(bytes: &[u8]) -> Result<MachoHeaderInfo, MachoError> {
                     let sect_size = read_u64_le(bytes, s_off + 40, "section.size")?;
                     let sect_fileoff = u64::from(read_u32_le(bytes, s_off + 48, "section.offset")?);
                     if sect_fileoff + sect_size > bytes.len() as u64 {
-                        return Err(MachoError::AlignmentViolation(format!("section `{sectname}` exceeds file bounds")));
+                        return Err(MachoError::AlignmentViolation(format!(
+                            "section `{sectname}` exceeds file bounds"
+                        )));
                     }
                     if segname == "__TEXT" && sectname == "__text" {
                         text_fileoff = Some(sect_fileoff);
@@ -606,22 +770,36 @@ pub fn validate_macho64(bytes: &[u8]) -> Result<MachoHeaderInfo, MachoError> {
             }
             LC_MAIN => {
                 if cmdsize != MACHO_MAIN_CMD_SIZE {
-                    return Err(MachoError::InvalidLoadCommand(format!("LC_MAIN cmdsize {cmdsize} != {MACHO_MAIN_CMD_SIZE}")));
+                    return Err(MachoError::InvalidLoadCommand(format!(
+                        "LC_MAIN cmdsize {cmdsize} != {MACHO_MAIN_CMD_SIZE}"
+                    )));
                 }
                 let off = read_u64_le(bytes, cursor + 8, "LC_MAIN.entryoff")?;
                 if off >= bytes.len() as u64 || !off.is_multiple_of(4) {
-                    return Err(MachoError::AlignmentViolation(format!("LC_MAIN entryoff {off:#x} out of bounds or not 4-byte aligned")));
+                    return Err(MachoError::AlignmentViolation(format!(
+                        "LC_MAIN entryoff {off:#x} out of bounds or not 4-byte aligned"
+                    )));
                 }
                 entryoff = Some(off);
             }
             LC_LOAD_DYLINKER | LC_LOAD_DYLIB => {
-                let (min_off, label) = if cmd == LC_LOAD_DYLINKER { (12, "LC_LOAD_DYLINKER") } else { (24, "LC_LOAD_DYLIB") };
+                let (min_off, label) = if cmd == LC_LOAD_DYLINKER {
+                    (12, "LC_LOAD_DYLINKER")
+                } else {
+                    (24, "LC_LOAD_DYLIB")
+                };
                 let name_off = read_u32_le(bytes, cursor + 8, "load_cmd.name.offset")? as usize;
                 if name_off < min_off || name_off >= cmdsize {
-                    return Err(MachoError::InvalidLoadCommand(format!("{label} name offset {name_off} out of bounds")));
+                    return Err(MachoError::InvalidLoadCommand(format!(
+                        "{label} name offset {name_off} out of bounds"
+                    )));
                 }
                 let path = parse_fixed_cstr(&bytes[cursor + name_off..cursor + cmdsize]);
-                if cmd == LC_LOAD_DYLINKER { dylinker = Some(path); } else { dylibs.push(path); }
+                if cmd == LC_LOAD_DYLINKER {
+                    dylinker = Some(path);
+                } else {
+                    dylibs.push(path);
+                }
             }
             LC_CODE_SIGNATURE => {
                 if cmdsize != MACHO_LINKEDIT_DATA_CMD_SIZE {
@@ -644,7 +822,9 @@ pub fn validate_macho64(bytes: &[u8]) -> Result<MachoHeaderInfo, MachoError> {
     }
 
     if cursor != cmds_end {
-        return Err(MachoError::InvalidLoadCommand(format!("load commands ended at {cursor:#x}, expected {cmds_end:#x}")));
+        return Err(MachoError::InvalidLoadCommand(format!(
+            "load commands ended at {cursor:#x}, expected {cmds_end:#x}"
+        )));
     }
     for req in ["__PAGEZERO", "__LINKEDIT"] {
         if !segments.iter().any(|s| s == req) {
@@ -652,27 +832,38 @@ pub fn validate_macho64(bytes: &[u8]) -> Result<MachoHeaderInfo, MachoError> {
         }
     }
     let text_vmaddr = text_vmaddr.ok_or(MachoError::MissingRequiredCommand("__TEXT"))?;
-    let text_seg_filesize = text_seg_filesize.ok_or(MachoError::MissingRequiredCommand("__TEXT"))?;
-    let (linkedit_off, linkedit_size) = linkedit_bounds.ok_or(MachoError::MissingRequiredCommand("__LINKEDIT"))?;
+    let text_seg_filesize =
+        text_seg_filesize.ok_or(MachoError::MissingRequiredCommand("__TEXT"))?;
+    let (linkedit_off, linkedit_size) =
+        linkedit_bounds.ok_or(MachoError::MissingRequiredCommand("__LINKEDIT"))?;
     let text_fileoff = text_fileoff.ok_or(MachoError::MissingRequiredCommand("__text"))?;
     let text_size = text_size.ok_or(MachoError::MissingRequiredCommand("__text"))?;
     let entryoff = entryoff.ok_or(MachoError::MissingRequiredCommand("LC_MAIN"))?;
     let dylinker = dylinker.ok_or(MachoError::MissingRequiredCommand("LC_LOAD_DYLINKER"))?;
-    if dylibs.is_empty() { return Err(MachoError::MissingRequiredCommand("LC_LOAD_DYLIB")); }
+    if dylibs.is_empty() {
+        return Err(MachoError::MissingRequiredCommand("LC_LOAD_DYLIB"));
+    }
     let (code_signature_offset, code_signature_size) =
         code_sig.ok_or(MachoError::MissingRequiredCommand("LC_CODE_SIGNATURE"))?;
 
     let sig_start = u64::from(code_signature_offset);
-    let sig_end = sig_start.checked_add(u64::from(code_signature_size)).ok_or_else(|| {
-        MachoError::InvalidCodeSignature(String::from("LC_CODE_SIGNATURE bounds overflow"))
-    })?;
+    let sig_end = sig_start
+        .checked_add(u64::from(code_signature_size))
+        .ok_or_else(|| {
+            MachoError::InvalidCodeSignature(String::from("LC_CODE_SIGNATURE bounds overflow"))
+        })?;
     if sig_start < linkedit_off || sig_end > linkedit_off + linkedit_size {
         return Err(MachoError::InvalidCodeSignature(format!(
             "LC_CODE_SIGNATURE {sig_start:#x}..{sig_end:#x} lies outside __LINKEDIT {linkedit_off:#x}..{:#x}",
             linkedit_off + linkedit_size
         )));
     }
-    verify_code_signature(bytes, code_signature_offset, code_signature_size, text_seg_filesize)?;
+    verify_code_signature(
+        bytes,
+        code_signature_offset,
+        code_signature_size,
+        text_seg_filesize,
+    )?;
 
     Ok(MachoHeaderInfo {
         magic,
@@ -699,7 +890,9 @@ mod tests {
     use super::*;
     use gift_ir::module::{CfgBuilder, IrFnSig, TY_I64, TY_UNIT};
     use gift_ir::span::DebugSpan;
-    use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, OpCode, OperandEnc, UnwindTier, UpqNode, ZoneTag};
+    use gift_ir::upq::{
+        MultGrade, NodeFlags, NodeMeta, OpCode, OperandEnc, UnwindTier, UpqNode, ZoneTag,
+    };
 
     fn sample_module() -> UpqModule {
         let mut module = UpqModule::new("macho64_test");
@@ -708,17 +901,45 @@ mod tests {
         let entry = cfg.new_block();
         cfg.switch_to_block(entry);
         let c = cfg.emit(
-            UpqNode::with_imm64(OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, NodeFlags::EMPTY.with(NodeFlags::IS_PURE), 7, 0),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                7,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         );
         cfg.emit(
-            UpqNode::new(OpCode::Return, NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3), NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED), c.raw(), 0, 0),
-            TY_UNIT, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::Return,
+                NodeMeta::pack(
+                    ZoneTag::ZoneA,
+                    UnwindTier::NoUnwind,
+                    MultGrade::Zero,
+                    OperandEnc::Inline3,
+                ),
+                NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+                c.raw(),
+                0,
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
         module.fn_sigs.push(IrFnSig {
-            fn_def_id: 1, name: String::from("main"), param_count: 0, param_types: Vec::new(),
-            ret_type: TY_I64, zone: ZoneTag::ZoneA, forbid_cow_clone: true,
-            declared_effects: Vec::new(), unwind_tier: UnwindTier::NoUnwind,
+            fn_def_id: 1,
+            name: String::from("main"),
+            param_count: 0,
+            param_types: Vec::new(),
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
         });
         module.functions.push(cfg.finish(1, 1));
         module.entry_fn_id = Some(1);
@@ -727,25 +948,55 @@ mod tests {
 
     #[test]
     fn macho64_emits_valid_apple_silicon_executable_and_passes_validator() {
-        let macho = emit_macho64_aarch64(&sample_module()).expect("Mach-O 64 emission must succeed");
+        let macho =
+            emit_macho64_aarch64(&sample_module()).expect("Mach-O 64 emission must succeed");
         assert!((macho.len() as u64).is_multiple_of(MACHO_PAGE_SIZE));
         assert!(macho.len() >= (MACHO_PAGE_SIZE * 2) as usize);
 
         let info = validate_macho64(&macho).expect("Mach-O 64 structural validation must pass");
         assert_eq!(
-            (info.magic, info.cputype, info.cpusubtype, info.filetype, info.ncmds, info.flags),
-            (MH_MAGIC_64, CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, MH_EXECUTE, 7, MH_FLAGS_DEFAULT)
+            (
+                info.magic,
+                info.cputype,
+                info.cpusubtype,
+                info.filetype,
+                info.ncmds,
+                info.flags
+            ),
+            (
+                MH_MAGIC_64,
+                CPU_TYPE_ARM64,
+                CPU_SUBTYPE_ARM64_ALL,
+                MH_EXECUTE,
+                7,
+                MH_FLAGS_DEFAULT
+            )
         );
-        assert_eq!((info.text_vmaddr, info.text_fileoff, info.entryoff), (MACHO_TEXT_VMADDR, MACHO_TEXT_FILE_OFFSET, MACHO_TEXT_FILE_OFFSET));
+        assert_eq!(
+            (info.text_vmaddr, info.text_fileoff, info.entryoff),
+            (
+                MACHO_TEXT_VMADDR,
+                MACHO_TEXT_FILE_OFFSET,
+                MACHO_TEXT_FILE_OFFSET
+            )
+        );
         assert!(info.text_size > 0 && info.text_size.is_multiple_of(4));
         assert_eq!(info.dylinker, "/usr/lib/dyld");
-        assert_eq!(info.dylibs, vec![String::from("/usr/lib/libSystem.B.dylib")]);
+        assert_eq!(
+            info.dylibs,
+            vec![String::from("/usr/lib/libSystem.B.dylib")]
+        );
         assert_eq!(info.segments, vec!["__PAGEZERO", "__TEXT", "__LINKEDIT"]);
         assert!(u64::from(info.code_signature_offset).is_multiple_of(16));
         assert!(info.code_signature_size > CS_SUPERBLOB_HEADER_SIZE as u32);
 
         let off = info.entryoff as usize;
-        let w: Vec<u32> = macho[off..off + 12].as_chunks::<4>().0.iter().map(|&b| u32::from_le_bytes(b)).collect();
+        let w: Vec<u32> = macho[off..off + 12]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&b| u32::from_le_bytes(b))
+            .collect();
         assert_eq!(w[0] >> 26, 0b100101);
         assert_eq!(w[1], 0xD280_0030);
         assert_eq!(w[2], 0xD400_1001);
@@ -756,11 +1007,17 @@ mod tests {
         let module = sample_module();
         let mut macho = emit_macho64_aarch64(&module).expect("Mach-O emission");
         macho[0] = 0x00;
-        assert!(matches!(validate_macho64(&macho), Err(MachoError::InvalidMagic(_))));
+        assert!(matches!(
+            validate_macho64(&macho),
+            Err(MachoError::InvalidMagic(_))
+        ));
 
         let mut bad_cpu = emit_macho64_aarch64(&module).expect("Mach-O emission");
         bad_cpu[4..8].copy_from_slice(&0x0100_0007u32.to_le_bytes());
-        assert!(matches!(validate_macho64(&bad_cpu), Err(MachoError::InvalidCpuType(0x0100_0007))));
+        assert!(matches!(
+            validate_macho64(&bad_cpu),
+            Err(MachoError::InvalidCpuType(0x0100_0007))
+        ));
     }
 
     #[test]
@@ -769,23 +1026,22 @@ mod tests {
         assert_eq!(
             sha256_digest(b""),
             [
-                0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14,
-                0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
-                0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c,
-                0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
+                0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f,
+                0xb9, 0x24, 0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b,
+                0x78, 0x52, 0xb8, 0x55,
             ]
         );
         assert_eq!(
             sha256_digest(b"abc"),
             [
-                0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
-                0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
-                0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
-                0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
+                0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae,
+                0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61,
+                0xf2, 0x00, 0x15, 0xad,
             ]
         );
 
-        let macho = emit_macho64_aarch64(&sample_module()).expect("Mach-O 64 emission must succeed");
+        let macho =
+            emit_macho64_aarch64(&sample_module()).expect("Mach-O 64 emission must succeed");
 
         // Parse Mach-O header and walk load commands directly to locate LC_CODE_SIGNATURE.
         let ncmds = u32::from_le_bytes(macho[16..20].try_into().unwrap());
@@ -798,11 +1054,14 @@ mod tests {
 
         for _ in 0..ncmds {
             let cmd = u32::from_le_bytes(macho[cursor..cursor + 4].try_into().unwrap());
-            let cmdsize = u32::from_le_bytes(macho[cursor + 4..cursor + 8].try_into().unwrap()) as usize;
+            let cmdsize =
+                u32::from_le_bytes(macho[cursor + 4..cursor + 8].try_into().unwrap()) as usize;
             if cmd == LC_SEGMENT_64 {
                 let segname = parse_fixed_cstr(&macho[cursor + 8..cursor + 24]);
-                let fileoff = u64::from_le_bytes(macho[cursor + 40..cursor + 48].try_into().unwrap());
-                let filesize = u64::from_le_bytes(macho[cursor + 48..cursor + 56].try_into().unwrap());
+                let fileoff =
+                    u64::from_le_bytes(macho[cursor + 40..cursor + 48].try_into().unwrap());
+                let filesize =
+                    u64::from_le_bytes(macho[cursor + 48..cursor + 56].try_into().unwrap());
                 if segname == "__TEXT" {
                     text_seg_filesize = Some(filesize);
                 } else if segname == "__LINKEDIT" {
@@ -810,8 +1069,10 @@ mod tests {
                 }
             } else if cmd == LC_CODE_SIGNATURE {
                 assert_eq!(cmdsize, MACHO_LINKEDIT_DATA_CMD_SIZE);
-                let dataoff = u32::from_le_bytes(macho[cursor + 8..cursor + 12].try_into().unwrap());
-                let datasize = u32::from_le_bytes(macho[cursor + 12..cursor + 16].try_into().unwrap());
+                let dataoff =
+                    u32::from_le_bytes(macho[cursor + 8..cursor + 12].try_into().unwrap());
+                let datasize =
+                    u32::from_le_bytes(macho[cursor + 12..cursor + 16].try_into().unwrap());
                 sig_cmd = Some((dataoff, datasize));
             }
             cursor += cmdsize;
@@ -820,14 +1081,18 @@ mod tests {
 
         let (dataoff, datasize) = sig_cmd.expect("LC_CODE_SIGNATURE must be present");
         let text_seg_filesize = text_seg_filesize.expect("__TEXT segment must be present");
-        let (linkedit_off, linkedit_size) = linkedit_seg.expect("__LINKEDIT segment must be present");
+        let (linkedit_off, linkedit_size) =
+            linkedit_seg.expect("__LINKEDIT segment must be present");
         assert_eq!(dataoff % 16, 0, "signature offset must be 16-byte aligned");
         assert!(u64::from(dataoff) >= linkedit_off);
         assert!(u64::from(dataoff) + u64::from(datasize) <= linkedit_off + linkedit_size);
 
         // Decode big-endian CS_SuperBlob.
         let sb = &macho[dataoff as usize..(dataoff + datasize) as usize];
-        assert_eq!(u32::from_be_bytes(sb[0..4].try_into().unwrap()), 0xFADE_0CC0);
+        assert_eq!(
+            u32::from_be_bytes(sb[0..4].try_into().unwrap()),
+            0xFADE_0CC0
+        );
         assert_eq!(u32::from_be_bytes(sb[4..8].try_into().unwrap()), datasize);
         assert_eq!(u32::from_be_bytes(sb[8..12].try_into().unwrap()), 1);
         assert_eq!(u32::from_be_bytes(sb[12..16].try_into().unwrap()), 0); // CSSLOT_CODEDIRECTORY
@@ -835,11 +1100,20 @@ mod tests {
 
         // Decode big-endian CS_CodeDirectory (version 0x20400).
         let cd = &sb[20..];
-        assert_eq!(u32::from_be_bytes(cd[0..4].try_into().unwrap()), 0xFADE_0C02);
+        assert_eq!(
+            u32::from_be_bytes(cd[0..4].try_into().unwrap()),
+            0xFADE_0C02
+        );
         let cd_len = u32::from_be_bytes(cd[4..8].try_into().unwrap()) as usize;
         assert_eq!(cd_len, cd.len());
-        assert_eq!(u32::from_be_bytes(cd[8..12].try_into().unwrap()), 0x0002_0400);
-        assert_eq!(u32::from_be_bytes(cd[12..16].try_into().unwrap()), 0x0002_0002);
+        assert_eq!(
+            u32::from_be_bytes(cd[8..12].try_into().unwrap()),
+            0x0002_0400
+        );
+        assert_eq!(
+            u32::from_be_bytes(cd[12..16].try_into().unwrap()),
+            0x0002_0002
+        );
         let hash_offset = u32::from_be_bytes(cd[16..20].try_into().unwrap()) as usize;
         let ident_offset = u32::from_be_bytes(cd[20..24].try_into().unwrap()) as usize;
         let n_special_slots = u32::from_be_bytes(cd[24..28].try_into().unwrap());
@@ -849,23 +1123,36 @@ mod tests {
         assert_eq!(n_special_slots, 0);
         assert_eq!(code_limit, dataoff);
         assert_eq!(cd[36], 32); // hashSize = SHA-256
-        assert_eq!(cd[37], 2);  // hashType = SHA-256
+        assert_eq!(cd[37], 2); // hashType = SHA-256
         assert_eq!(cd[39], 12); // pageSize = log2(4096)
         assert_eq!(u64::from_be_bytes(cd[64..72].try_into().unwrap()), 0); // execSegBase
-        assert_eq!(u64::from_be_bytes(cd[72..80].try_into().unwrap()), text_seg_filesize); // execSegLimit
+        assert_eq!(
+            u64::from_be_bytes(cd[72..80].try_into().unwrap()),
+            text_seg_filesize
+        ); // execSegLimit
         assert_eq!(u64::from_be_bytes(cd[80..88].try_into().unwrap()), 0x1); // CS_EXECSEG_MAIN_BINARY
-        assert_eq!(parse_fixed_cstr(&cd[ident_offset..hash_offset]), CS_DEFAULT_IDENT);
+        assert_eq!(
+            parse_fixed_cstr(&cd[ident_offset..hash_offset]),
+            CS_DEFAULT_IDENT
+        );
 
         // Recompute every 4KB page's SHA-256 from scratch over [0..codeLimit] and assert 100% match.
         let expected_pages = (code_limit as usize).div_ceil(4096);
         assert_eq!(n_code_slots, expected_pages);
-        assert!(n_code_slots >= 8, "expected at least 8 4KB pages for a 32KB+ __TEXT");
+        assert!(
+            n_code_slots >= 8,
+            "expected at least 8 4KB pages for a 32KB+ __TEXT"
+        );
         for page_idx in 0..n_code_slots {
             let start = page_idx * 4096;
             let end = (start + 4096).min(code_limit as usize);
             let recomputed = sha256_digest(&macho[start..end]);
             let stored = &cd[hash_offset + page_idx * 32..hash_offset + (page_idx + 1) * 32];
-            assert_eq!(recomputed.as_slice(), stored, "SHA-256 mismatch on 4KB page {page_idx}");
+            assert_eq!(
+                recomputed.as_slice(),
+                stored,
+                "SHA-256 mismatch on 4KB page {page_idx}"
+            );
         }
 
         // Flip 1 bit in __TEXT and verify that both the affected page hash and validate_macho64 reject it.
@@ -876,7 +1163,8 @@ mod tests {
         let p_start = affected_page * 4096;
         let p_end = (p_start + 4096).min(code_limit as usize);
         let tampered_hash = sha256_digest(&tampered[p_start..p_end]);
-        let stored_hash = &cd[hash_offset + affected_page * 32..hash_offset + (affected_page + 1) * 32];
+        let stored_hash =
+            &cd[hash_offset + affected_page * 32..hash_offset + (affected_page + 1) * 32];
         assert_ne!(
             tampered_hash.as_slice(),
             stored_hash,

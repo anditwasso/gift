@@ -46,9 +46,15 @@ pub struct A64Policy {
 
 impl A64Policy {
     /// Standard AArch64 verification policy (BTI entry required, non-CT).
-    pub const STANDARD: Self = Self { ct_mode: false, require_bti: true };
+    pub const STANDARD: Self = Self {
+        ct_mode: false,
+        require_bti: true,
+    };
     /// Constant-time AArch64 verification policy (`profile-crypto-ct`).
-    pub const CONSTANT_TIME: Self = Self { ct_mode: true, require_bti: true };
+    pub const CONSTANT_TIME: Self = Self {
+        ct_mode: true,
+        require_bti: true,
+    };
 }
 
 impl Default for A64Policy {
@@ -126,7 +132,11 @@ pub const fn is_div_instruction(insn: u32) -> bool {
 /// Verifies an AArch64 32-bit instruction stream and seals an attested `CoreReceipt` on success.
 pub fn verify_a64_stream(code: &[u8], policy: A64Policy) -> Result<A64Verdict, A64Reject> {
     if code.is_empty() {
-        return Err(A64Reject { offset: 0, raw: 0, reason: A64RejectReason::EmptyCode });
+        return Err(A64Reject {
+            offset: 0,
+            raw: 0,
+            reason: A64RejectReason::EmptyCode,
+        });
     }
     if !code.len().is_multiple_of(4) {
         return Err(A64Reject {
@@ -181,7 +191,11 @@ pub fn verify_a64_stream(code: &[u8], policy: A64Policy) -> Result<A64Verdict, A
     }
 
     let receipt = CoreReceipt::seal(MK_ID, EvidenceLevel::Proven, code);
-    Ok(A64Verdict { receipt, instruction_count: code.len() / 4, has_bti_entry })
+    Ok(A64Verdict {
+        receipt,
+        instruction_count: code.len() / 4,
+        has_bti_entry,
+    })
 }
 
 #[cfg(test)]
@@ -262,14 +276,29 @@ mod tests {
 
         // bti c; fdiv d0, d1, d2; ret
         let fdiv: [u8; 12] = pack(&[INSN_BTI_C, 0x1E62_1820, 0xD65F_03C0]);
-        assert_eq!(verify_a64_stream(&fdiv, A64Policy::CONSTANT_TIME).unwrap_err().reason, A64RejectReason::CtVariableLatencyDiv);
+        assert_eq!(
+            verify_a64_stream(&fdiv, A64Policy::CONSTANT_TIME)
+                .unwrap_err()
+                .reason,
+            A64RejectReason::CtVariableLatencyDiv
+        );
 
         // bti c; udf #7; ret
         let udf: [u8; 12] = pack(&[INSN_BTI_C, 0x0000_0007, 0xD65F_03C0]);
-        assert_eq!(verify_a64_stream(&udf, A64Policy::STANDARD).unwrap_err().reason, A64RejectReason::IllegalEncoding);
+        assert_eq!(
+            verify_a64_stream(&udf, A64Policy::STANDARD)
+                .unwrap_err()
+                .reason,
+            A64RejectReason::IllegalEncoding
+        );
 
         // bti c; mrs x0, cntvct_el0 (0xD53B_E040); ret
         let mrs: [u8; 12] = pack(&[INSN_BTI_C, 0xD53B_E040, 0xD65F_03C0]);
-        assert_eq!(verify_a64_stream(&mrs, A64Policy::STANDARD).unwrap_err().reason, A64RejectReason::ForbiddenSystemReg);
+        assert_eq!(
+            verify_a64_stream(&mrs, A64Policy::STANDARD)
+                .unwrap_err()
+                .reason,
+            A64RejectReason::ForbiddenSystemReg
+        );
     }
 }

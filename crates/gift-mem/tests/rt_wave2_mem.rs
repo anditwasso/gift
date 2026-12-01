@@ -20,8 +20,8 @@ use gift_mem::perceus::{
 };
 use gift_mem::place_trie::{DropKind, InitState as TrieInitState, Place, PlaceError, PlaceTrie};
 use gift_mem::{
-    drop_plan, DropAction, DropSlot, DropStep, InitState, MemError, PerceusHeader,
-    RcState as HeaderRcState, RC_ATOMIC_SAT_LIMIT,
+    DropAction, DropSlot, DropStep, InitState, MemError, PerceusHeader, RC_ATOMIC_SAT_LIMIT,
+    RcState as HeaderRcState, drop_plan,
 };
 
 /// RT-25 (`StackBoundExceeded`, `O-FAIL-CLOSED`, `E-MEM-STACK-BOUND`):
@@ -250,8 +250,8 @@ fn rt_28_zst_linear_across_gfabi1_mem_invariants() {
         ],
         vec![],
     ));
-    let nll_errs = BorrowChecker::check(&cfg)
-        .expect_err("moving a borrowed linear place must fail NLL check");
+    let nll_errs =
+        BorrowChecker::check(&cfg).expect_err("moving a borrowed linear place must fail NLL check");
     assert!(
         nll_errs
             .iter()

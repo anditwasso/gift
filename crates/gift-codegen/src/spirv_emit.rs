@@ -1,16 +1,9 @@
 //! Real, zero-dependency, deterministic SPIR-V 1.6 (`.spv`) binary compute
 //! shader compiler and structural validator from [`gift_ir::module::UpqModule`].
 //!
-//! Emits standard SPIR-V 1.6 little-endian word streams in spec-mandated
-//! logical layout order:
-//! 1. Header (`0x07230203` magic, `0x00010600` v1.6, `0x47494654` `"GIFT"`, `bound`, schema `0`)
-//! 2. `OpCapability Shader` + `OpCapability Int64`
-//! 3. `OpMemoryModel Logical GLSL450`
-//! 4. `OpEntryPoint GLCompute %main_entry "main"`
-//! 5. `OpExecutionMode %main_entry LocalSize 1 1 1`
-//! 6. `OpName` debug names for entry point and compiled functions
-//! 7. Types & deduplicated 64-bit integer constants
-//! 8. Compiled functions and `GLCompute` entry-point wrapper
+//! Emits standard SPIR-V 1.6 little-endian word streams in spec-mandated logical
+//! layout order (header, capabilities, memory model, `GLCompute` entry point &
+//! `LocalSize 1 1 1`, `OpName`, types & deduplicated `i64` constants, functions).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,142 +18,254 @@ pub const SPIRV_VERSION_1_6: u32 = 0x0001_0600;
 /// Gift compiler generator magic word (`"GIFT"` in big-endian ASCII).
 pub const SPIRV_GENERATOR_GIFT: u32 = 0x4749_4654;
 
-// --- SPIR-V 1.6 Capabilities, Addressing/Memory/Execution Models & Modes ---
-const CAPABILITY_SHADER: u32 = 1;
-const CAPABILITY_INT64: u32 = 11;
-const ADDRESSING_MODEL_LOGICAL: u32 = 0;
-const MEMORY_MODEL_GLSL450: u32 = 1;
-const EXECUTION_MODEL_GL_COMPUTE: u32 = 5;
-const EXECUTION_MODE_LOCAL_SIZE: u32 = 17;
-const FUNCTION_CONTROL_NONE: u32 = 0;
+macro_rules! consts {
+    ($ty:ty; $($name:ident = $val:expr),* $(,)?) => { $(const $name: $ty = $val;)* };
+}
 
-// --- SPIR-V 1.6 Opcodes ---
-const OP_NAME: u16 = 5;
-const OP_MEMORY_MODEL: u16 = 14;
-const OP_ENTRY_POINT: u16 = 15;
-const OP_EXECUTION_MODE: u16 = 16;
-const OP_CAPABILITY: u16 = 17;
-const OP_TYPE_VOID: u16 = 19;
-const OP_TYPE_BOOL: u16 = 20;
-const OP_TYPE_INT: u16 = 21;
-const OP_TYPE_FUNCTION: u16 = 33;
-const OP_CONSTANT_TRUE: u16 = 41;
-const OP_CONSTANT_FALSE: u16 = 42;
-const OP_CONSTANT: u16 = 43;
-const OP_FUNCTION: u16 = 54;
-const OP_FUNCTION_PARAMETER: u16 = 55;
-const OP_FUNCTION_END: u16 = 56;
-const OP_FUNCTION_CALL: u16 = 57;
-const OP_COPY_OBJECT: u16 = 83;
-const OP_S_NEGATE: u16 = 126;
-const OP_I_ADD: u16 = 128;
-const OP_I_SUB: u16 = 130;
-const OP_I_MUL: u16 = 132;
-const OP_U_DIV: u16 = 134;
-const OP_S_DIV: u16 = 135;
-const OP_U_MOD: u16 = 137;
-const OP_S_REM: u16 = 138;
-const OP_SELECT: u16 = 169;
-const OP_I_EQUAL: u16 = 170;
-const OP_I_NOT_EQUAL: u16 = 171;
-const OP_U_GREATER_THAN: u16 = 172;
-const OP_S_GREATER_THAN: u16 = 173;
-const OP_U_GREATER_THAN_EQUAL: u16 = 174;
-const OP_S_GREATER_THAN_EQUAL: u16 = 175;
-const OP_U_LESS_THAN: u16 = 176;
-const OP_S_LESS_THAN: u16 = 177;
-const OP_U_LESS_THAN_EQUAL: u16 = 178;
-const OP_S_LESS_THAN_EQUAL: u16 = 179;
-const OP_SHIFT_RIGHT_LOGICAL: u16 = 194;
-const OP_SHIFT_RIGHT_ARITHMETIC: u16 = 195;
-const OP_SHIFT_LEFT_LOGICAL: u16 = 196;
-const OP_BITWISE_OR: u16 = 197;
-const OP_BITWISE_XOR: u16 = 198;
-const OP_BITWISE_AND: u16 = 199;
-const OP_NOT: u16 = 200;
-const OP_PHI: u16 = 245;
-const OP_LABEL: u16 = 248;
-const OP_BRANCH: u16 = 249;
-const OP_BRANCH_CONDITIONAL: u16 = 250;
-const OP_SWITCH: u16 = 251;
-const OP_RETURN: u16 = 253;
-const OP_RETURN_VALUE: u16 = 254;
-const OP_UNREACHABLE: u16 = 255;
+consts!(u32;
+    CAPABILITY_SHADER = 1, CAPABILITY_INT64 = 11, ADDRESSING_MODEL_LOGICAL = 0,
+    MEMORY_MODEL_GLSL450 = 1, EXECUTION_MODEL_GL_COMPUTE = 5, EXECUTION_MODE_LOCAL_SIZE = 17,
+    FUNCTION_CONTROL_NONE = 0,
+);
+
+consts!(u16;
+    OP_NAME = 5, OP_MEMORY_MODEL = 14, OP_ENTRY_POINT = 15, OP_EXECUTION_MODE = 16,
+    OP_CAPABILITY = 17, OP_TYPE_VOID = 19, OP_TYPE_BOOL = 20, OP_TYPE_INT = 21,
+    OP_TYPE_FUNCTION = 33, OP_CONSTANT_TRUE = 41, OP_CONSTANT_FALSE = 42, OP_CONSTANT = 43,
+    OP_FUNCTION = 54, OP_FUNCTION_PARAMETER = 55, OP_FUNCTION_END = 56, OP_FUNCTION_CALL = 57,
+    OP_COPY_OBJECT = 83, OP_S_NEGATE = 126, OP_I_ADD = 128, OP_I_SUB = 130, OP_I_MUL = 132,
+    OP_U_DIV = 134, OP_S_DIV = 135, OP_U_MOD = 137, OP_S_REM = 138, OP_SELECT = 169,
+    OP_I_EQUAL = 170, OP_I_NOT_EQUAL = 171, OP_U_GREATER_THAN = 172, OP_S_GREATER_THAN = 173,
+    OP_U_GREATER_THAN_EQUAL = 174, OP_S_GREATER_THAN_EQUAL = 175, OP_U_LESS_THAN = 176,
+    OP_S_LESS_THAN = 177, OP_U_LESS_THAN_EQUAL = 178, OP_S_LESS_THAN_EQUAL = 179,
+    OP_SHIFT_RIGHT_LOGICAL = 194, OP_SHIFT_RIGHT_ARITHMETIC = 195, OP_SHIFT_LEFT_LOGICAL = 196,
+    OP_BITWISE_OR = 197, OP_BITWISE_XOR = 198, OP_BITWISE_AND = 199, OP_NOT = 200, OP_PHI = 245,
+    OP_LABEL = 248, OP_BRANCH = 249, OP_BRANCH_CONDITIONAL = 250, OP_SWITCH = 251,
+    OP_RETURN = 253, OP_RETURN_VALUE = 254, OP_UNREACHABLE = 255,
+);
 
 /// Errors produced during SPIR-V 1.6 compilation or structural validation.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum SpirvEmitError {
-    /// Input [`UpqModule`] contains no functions to compile.
     EmptyModule,
-    /// Configured `entry_fn_id` was not found in `UpqModule::functions`.
-    MissingEntryFunction { fn_def_id: u64 },
-    /// A function arena failed structural [`UpqFunctionArena::validate`].
-    InvalidArena { fn_def_id: u64 },
-    /// A node carries a reserved or invalid UPQ opcode byte.
-    InvalidOpCode { fn_def_id: u64, node_idx: usize, raw_op: u8 },
-    /// A valid UPQ opcode is not supported by the SPIR-V compute emitter.
-    UnsupportedOpCode { fn_def_id: u64, node_idx: usize, opcode: &'static str },
-    /// An `ICmp` node carries an invalid [`CmpPred`] discriminant.
-    InvalidCmpPred { fn_def_id: u64, node_idx: usize, raw_pred: u32 },
-    /// A node operand references an out-of-bounds or non-value [`NodeId`].
-    OperandOutOfBounds { fn_def_id: u64, node_idx: usize, operand: u32, node_count: usize },
-    /// A control-flow target references an out-of-bounds [`gift_ir::upq::BlockId`].
-    BlockOutOfBounds { fn_def_id: u64, block_idx: usize, block_count: usize },
-    /// A `Call` or `TailCall` references an unknown `fn_def_id`.
-    UnresolvedCallee { fn_def_id: u64, callee_id: u64 },
-    /// A `Call` or `TailCall` argument count does not match the callee signature.
-    CallArityMismatch { fn_def_id: u64, callee_id: u64, expected: usize, got: usize },
-    /// An `ExtSlice` operand range is out of bounds of `ext_operands`.
-    InvalidExtSlice { fn_def_id: u64, offset: u32, len: u32 },
-    /// SPIR-V binary byte length is not a multiple of 4 bytes.
-    UnalignedBinary { byte_len: usize },
-    /// SPIR-V binary is shorter than the mandatory 20-byte (5-word) header.
-    TruncatedHeader { byte_len: usize },
-    /// SPIR-V binary header carries an invalid magic word.
-    InvalidMagic { found: u32 },
-    /// SPIR-V binary header carries an invalid version word.
-    InvalidVersion { found: u32 },
-    /// SPIR-V binary header carries a zero ID bound.
-    InvalidBound { bound: u32 },
-    /// SPIR-V binary header carries a non-zero reserved instruction schema.
-    InvalidSchema { schema: u32 },
-    /// An instruction header has a word count of `0`.
-    ZeroWordCount { word_offset: usize },
-    /// An instruction's declared word count overruns the binary stream.
-    TruncatedInstruction { word_offset: usize, expected_words: usize, remaining_words: usize },
-    /// An instruction uses a SPIR-V `<id>` outside `1..bound`.
-    IdOutOfBound { word_offset: usize, opcode: u16, id: u32, bound: u32 },
-    /// `OpFunction` / `OpFunctionEnd` nesting is unbalanced or invalid.
-    UnbalancedFunction { word_offset: usize, detail: String },
-    /// Instruction operand count violates SPIR-V structural rules.
-    MalformedInstruction { word_offset: usize, opcode: u16, word_count: usize },
+    MissingEntryFunction {
+        fn_def_id: u64,
+    },
+    InvalidArena {
+        fn_def_id: u64,
+    },
+    InvalidOpCode {
+        fn_def_id: u64,
+        node_idx: usize,
+        raw_op: u8,
+    },
+    UnsupportedOpCode {
+        fn_def_id: u64,
+        node_idx: usize,
+        opcode: &'static str,
+    },
+    InvalidCmpPred {
+        fn_def_id: u64,
+        node_idx: usize,
+        raw_pred: u32,
+    },
+    OperandOutOfBounds {
+        fn_def_id: u64,
+        node_idx: usize,
+        operand: u32,
+        node_count: usize,
+    },
+    BlockOutOfBounds {
+        fn_def_id: u64,
+        block_idx: usize,
+        block_count: usize,
+    },
+    UnresolvedCallee {
+        fn_def_id: u64,
+        callee_id: u64,
+    },
+    CallArityMismatch {
+        fn_def_id: u64,
+        callee_id: u64,
+        expected: usize,
+        got: usize,
+    },
+    InvalidExtSlice {
+        fn_def_id: u64,
+        offset: u32,
+        len: u32,
+    },
+    UnalignedBinary {
+        byte_len: usize,
+    },
+    TruncatedHeader {
+        byte_len: usize,
+    },
+    InvalidMagic {
+        found: u32,
+    },
+    InvalidVersion {
+        found: u32,
+    },
+    InvalidBound {
+        bound: u32,
+    },
+    InvalidSchema {
+        schema: u32,
+    },
+    ZeroWordCount {
+        word_offset: usize,
+    },
+    TruncatedInstruction {
+        word_offset: usize,
+        expected_words: usize,
+        remaining_words: usize,
+    },
+    IdOutOfBound {
+        word_offset: usize,
+        opcode: u16,
+        id: u32,
+        bound: u32,
+    },
+    UnbalancedFunction {
+        word_offset: usize,
+        detail: String,
+    },
+    MalformedInstruction {
+        word_offset: usize,
+        opcode: u16,
+        word_count: usize,
+    },
 }
 
 impl fmt::Display for SpirvEmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyModule => write!(f, "UpqModule contains no functions"),
-            Self::MissingEntryFunction { fn_def_id } => write!(f, "entry_fn_id={fn_def_id} not found in UpqModule"),
-            Self::InvalidArena { fn_def_id } => write!(f, "UpqFunctionArena fn_def_id={fn_def_id} failed structural validation"),
-            Self::InvalidOpCode { fn_def_id, node_idx, raw_op } => write!(f, "invalid UPQ opcode {raw_op:#04x} at fn_def_id={fn_def_id} node {node_idx}"),
-            Self::UnsupportedOpCode { fn_def_id, node_idx, opcode } => write!(f, "unsupported UPQ opcode {opcode} at fn_def_id={fn_def_id} node {node_idx}"),
-            Self::InvalidCmpPred { fn_def_id, node_idx, raw_pred } => write!(f, "invalid ICmp predicate {raw_pred} at fn_def_id={fn_def_id} node {node_idx}"),
-            Self::OperandOutOfBounds { fn_def_id, node_idx, operand, node_count } => write!(f, "operand NodeId({operand}) out of bounds (node_count={node_count}) at fn_def_id={fn_def_id} node {node_idx}"),
-            Self::BlockOutOfBounds { fn_def_id, block_idx, block_count } => write!(f, "target BlockId({block_idx}) out of bounds (block_count={block_count}) in fn_def_id={fn_def_id}"),
-            Self::UnresolvedCallee { fn_def_id, callee_id } => write!(f, "unresolved callee fn_def_id={callee_id} called from fn_def_id={fn_def_id}"),
-            Self::CallArityMismatch { fn_def_id, callee_id, expected, got } => write!(f, "call arity mismatch in fn_def_id={fn_def_id} calling fn_def_id={callee_id}: expected {expected}, got {got}"),
-            Self::InvalidExtSlice { fn_def_id, offset, len } => write!(f, "invalid ext_operands slice ({offset}, {len}) in fn_def_id={fn_def_id}"),
-            Self::UnalignedBinary { byte_len } => write!(f, "SPIR-V binary length {byte_len} is not 4-byte aligned"),
-            Self::TruncatedHeader { byte_len } => write!(f, "SPIR-V binary length {byte_len} is shorter than 20-byte header"),
-            Self::InvalidMagic { found } => write!(f, "invalid SPIR-V magic {found:#010x} (expected {SPIRV_MAGIC:#010x})"),
-            Self::InvalidVersion { found } => write!(f, "invalid SPIR-V version word {found:#010x}"),
+            Self::MissingEntryFunction { fn_def_id } => {
+                write!(f, "entry_fn_id={fn_def_id} not found in UpqModule")
+            }
+            Self::InvalidArena { fn_def_id } => write!(
+                f,
+                "UpqFunctionArena fn_def_id={fn_def_id} failed structural validation"
+            ),
+            Self::InvalidOpCode {
+                fn_def_id,
+                node_idx,
+                raw_op,
+            } => write!(
+                f,
+                "invalid UPQ opcode {raw_op:#04x} at fn_def_id={fn_def_id} node {node_idx}"
+            ),
+            Self::UnsupportedOpCode {
+                fn_def_id,
+                node_idx,
+                opcode,
+            } => write!(
+                f,
+                "unsupported UPQ opcode {opcode} at fn_def_id={fn_def_id} node {node_idx}"
+            ),
+            Self::InvalidCmpPred {
+                fn_def_id,
+                node_idx,
+                raw_pred,
+            } => write!(
+                f,
+                "invalid ICmp predicate {raw_pred} at fn_def_id={fn_def_id} node {node_idx}"
+            ),
+            Self::OperandOutOfBounds {
+                fn_def_id,
+                node_idx,
+                operand,
+                node_count,
+            } => write!(
+                f,
+                "operand NodeId({operand}) out of bounds (node_count={node_count}) at fn_def_id={fn_def_id} node {node_idx}"
+            ),
+            Self::BlockOutOfBounds {
+                fn_def_id,
+                block_idx,
+                block_count,
+            } => write!(
+                f,
+                "target BlockId({block_idx}) out of bounds (block_count={block_count}) in fn_def_id={fn_def_id}"
+            ),
+            Self::UnresolvedCallee {
+                fn_def_id,
+                callee_id,
+            } => write!(
+                f,
+                "unresolved callee fn_def_id={callee_id} called from fn_def_id={fn_def_id}"
+            ),
+            Self::CallArityMismatch {
+                fn_def_id,
+                callee_id,
+                expected,
+                got,
+            } => write!(
+                f,
+                "call arity mismatch in fn_def_id={fn_def_id} calling fn_def_id={callee_id}: expected {expected}, got {got}"
+            ),
+            Self::InvalidExtSlice {
+                fn_def_id,
+                offset,
+                len,
+            } => write!(
+                f,
+                "invalid ext_operands slice ({offset}, {len}) in fn_def_id={fn_def_id}"
+            ),
+            Self::UnalignedBinary { byte_len } => {
+                write!(f, "SPIR-V binary length {byte_len} is not 4-byte aligned")
+            }
+            Self::TruncatedHeader { byte_len } => write!(
+                f,
+                "SPIR-V binary length {byte_len} is shorter than 20-byte header"
+            ),
+            Self::InvalidMagic { found } => write!(
+                f,
+                "invalid SPIR-V magic {found:#010x} (expected {SPIRV_MAGIC:#010x})"
+            ),
+            Self::InvalidVersion { found } => {
+                write!(f, "invalid SPIR-V version word {found:#010x}")
+            }
             Self::InvalidBound { bound } => write!(f, "invalid SPIR-V ID bound {bound}"),
             Self::InvalidSchema { schema } => write!(f, "invalid non-zero SPIR-V schema {schema}"),
-            Self::ZeroWordCount { word_offset } => write!(f, "SPIR-V instruction at word {word_offset} has word_count 0"),
-            Self::TruncatedInstruction { word_offset, expected_words, remaining_words } => write!(f, "truncated SPIR-V instruction at word {word_offset}: needs {expected_words} words, only {remaining_words} remain"),
-            Self::IdOutOfBound { word_offset, opcode, id, bound } => write!(f, "SPIR-V ID %{id} out of bound ({bound}) in opcode {opcode} at word {word_offset}"),
-            Self::UnbalancedFunction { word_offset, detail } => write!(f, "unbalanced SPIR-V function at word {word_offset}: {detail}"),
-            Self::MalformedInstruction { word_offset, opcode, word_count } => write!(f, "malformed SPIR-V opcode {opcode} with word_count={word_count} at word {word_offset}"),
+            Self::ZeroWordCount { word_offset } => write!(
+                f,
+                "SPIR-V instruction at word {word_offset} has word_count 0"
+            ),
+            Self::TruncatedInstruction {
+                word_offset,
+                expected_words,
+                remaining_words,
+            } => write!(
+                f,
+                "truncated SPIR-V instruction at word {word_offset}: needs {expected_words} words, only {remaining_words} remain"
+            ),
+            Self::IdOutOfBound {
+                word_offset,
+                opcode,
+                id,
+                bound,
+            } => write!(
+                f,
+                "SPIR-V ID %{id} out of bound ({bound}) in opcode {opcode} at word {word_offset}"
+            ),
+            Self::UnbalancedFunction {
+                word_offset,
+                detail,
+            } => write!(
+                f,
+                "unbalanced SPIR-V function at word {word_offset}: {detail}"
+            ),
+            Self::MalformedInstruction {
+                word_offset,
+                opcode,
+                word_count,
+            } => write!(
+                f,
+                "malformed SPIR-V opcode {opcode} with word_count={word_count} at word {word_offset}"
+            ),
         }
     }
 }
@@ -170,27 +275,17 @@ impl std::error::Error for SpirvEmitError {}
 /// Structural metadata returned by [`validate_spirv_binary`] for a valid SPIR-V binary.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct SpirvModuleInfo {
-    /// SPIR-V binary version word (e.g. `0x0001_0600` for SPIR-V 1.6).
     pub version: u32,
-    /// Generator magic word (e.g. `0x4749_4654` for `"GIFT"`).
     pub generator_id: u32,
-    /// Header ID bound (`max_id + 1`).
     pub bound: u32,
-    /// Total number of 32-bit words in the module (including 5-word header).
     pub word_count: usize,
-    /// Total number of instructions following the 5-word header.
     pub instruction_count: usize,
-    /// Number of balanced `OpFunction`..`OpFunctionEnd` definitions.
     pub function_count: usize,
-    /// Number of `OpConstant` / `OpConstantTrue` / `OpConstantFalse` definitions.
     pub constant_count: usize,
-    /// Number of `OpEntryPoint` declarations.
     pub entry_point_count: usize,
-    /// Capabilities declared via `OpCapability` in stream order.
     pub capabilities: Vec<u32>,
 }
 
-/// Metadata for a compiled UPQ function in the SPIR-V module.
 #[derive(Debug, Clone)]
 struct CompiledFnMeta {
     spirv_id: u32,
@@ -202,37 +297,66 @@ struct CompiledFnMeta {
 // --- Table-Driven UPQ -> SPIR-V Opcode & Predicate Mappings ---
 
 const BINARY_OP_MAP: &[(OpCode, u16)] = &[
-    (OpCode::IAdd, OP_I_ADD), (OpCode::ISub, OP_I_SUB), (OpCode::IMul, OP_I_MUL),
-    (OpCode::IDivS, OP_S_DIV), (OpCode::IDivU, OP_U_DIV), (OpCode::IRemS, OP_S_REM),
-    (OpCode::IRemU, OP_U_MOD), (OpCode::BitAnd, OP_BITWISE_AND), (OpCode::BitOr, OP_BITWISE_OR),
-    (OpCode::BitXor, OP_BITWISE_XOR), (OpCode::Shl, OP_SHIFT_LEFT_LOGICAL),
-    (OpCode::ShrS, OP_SHIFT_RIGHT_ARITHMETIC), (OpCode::ShrU, OP_SHIFT_RIGHT_LOGICAL),
+    (OpCode::IAdd, OP_I_ADD),
+    (OpCode::ISub, OP_I_SUB),
+    (OpCode::IMul, OP_I_MUL),
+    (OpCode::IDivS, OP_S_DIV),
+    (OpCode::IDivU, OP_U_DIV),
+    (OpCode::IRemS, OP_S_REM),
+    (OpCode::IRemU, OP_U_MOD),
+    (OpCode::BitAnd, OP_BITWISE_AND),
+    (OpCode::BitOr, OP_BITWISE_OR),
+    (OpCode::BitXor, OP_BITWISE_XOR),
+    (OpCode::Shl, OP_SHIFT_LEFT_LOGICAL),
+    (OpCode::ShrS, OP_SHIFT_RIGHT_ARITHMETIC),
+    (OpCode::ShrU, OP_SHIFT_RIGHT_LOGICAL),
 ];
 
 const CMP_PRED_MAP: &[(CmpPred, u16)] = &[
-    (CmpPred::Eq, OP_I_EQUAL), (CmpPred::Ne, OP_I_NOT_EQUAL),
-    (CmpPred::LtS, OP_S_LESS_THAN), (CmpPred::LeS, OP_S_LESS_THAN_EQUAL),
-    (CmpPred::GtS, OP_S_GREATER_THAN), (CmpPred::GeS, OP_S_GREATER_THAN_EQUAL),
-    (CmpPred::LtU, OP_U_LESS_THAN), (CmpPred::LeU, OP_U_LESS_THAN_EQUAL),
-    (CmpPred::GtU, OP_U_GREATER_THAN), (CmpPred::GeU, OP_U_GREATER_THAN_EQUAL),
+    (CmpPred::Eq, OP_I_EQUAL),
+    (CmpPred::Ne, OP_I_NOT_EQUAL),
+    (CmpPred::LtS, OP_S_LESS_THAN),
+    (CmpPred::LeS, OP_S_LESS_THAN_EQUAL),
+    (CmpPred::GtS, OP_S_GREATER_THAN),
+    (CmpPred::GeS, OP_S_GREATER_THAN_EQUAL),
+    (CmpPred::LtU, OP_U_LESS_THAN),
+    (CmpPred::LeU, OP_U_LESS_THAN_EQUAL),
+    (CmpPred::GtU, OP_U_GREATER_THAN),
+    (CmpPred::GeU, OP_U_GREATER_THAN_EQUAL),
 ];
 
 const IGNORED_OPS: &[OpCode] = &[
-    OpCode::Nop, OpCode::Store, OpCode::Assert, OpCode::Assume, OpCode::ProofWitness,
-    OpCode::GhostEval, OpCode::CostTick, OpCode::PotentialShift, OpCode::EndLoan,
-    OpCode::Drop, OpCode::Fence,
+    OpCode::Nop,
+    OpCode::Store,
+    OpCode::Assert,
+    OpCode::Assume,
+    OpCode::ProofWitness,
+    OpCode::GhostEval,
+    OpCode::CostTick,
+    OpCode::PotentialShift,
+    OpCode::EndLoan,
+    OpCode::Drop,
+    OpCode::Fence,
 ];
 
 const TERMINATOR_OPS: &[OpCode] = &[
-    OpCode::Jump, OpCode::Branch, OpCode::Switch, OpCode::Return,
-    OpCode::Trap, OpCode::Unreachable, OpCode::EffAbort,
+    OpCode::Jump,
+    OpCode::Branch,
+    OpCode::Switch,
+    OpCode::Return,
+    OpCode::Trap,
+    OpCode::Unreachable,
+    OpCode::EffAbort,
 ];
 
 fn unary_spirv_op(op: OpCode) -> Option<u16> {
     match op {
-        OpCode::Load | OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast | OpCode::Dup => {
-            Some(OP_COPY_OBJECT)
-        }
+        OpCode::Load
+        | OpCode::SExt
+        | OpCode::ZExt
+        | OpCode::Trunc
+        | OpCode::BitCast
+        | OpCode::Dup => Some(OP_COPY_OBJECT),
         OpCode::INeg => Some(OP_S_NEGATE),
         OpCode::BitNot => Some(OP_NOT),
         _ => None,
@@ -240,7 +364,9 @@ fn unary_spirv_op(op: OpCode) -> Option<u16> {
 }
 
 fn binary_spirv_op(op: OpCode) -> Option<u16> {
-    BINARY_OP_MAP.iter().find_map(|&(k, v)| (k == op).then_some(v))
+    BINARY_OP_MAP
+        .iter()
+        .find_map(|&(k, v)| (k == op).then_some(v))
 }
 
 fn cmp_spirv_op(pred: CmpPred) -> u16 {
@@ -255,12 +381,25 @@ fn allocates_value_id(op: OpCode) -> bool {
         || binary_spirv_op(op).is_some()
         || matches!(
             op,
-            OpCode::Phi | OpCode::ICmp | OpCode::Select | OpCode::CtSelect | OpCode::Call | OpCode::TailCall
+            OpCode::Phi
+                | OpCode::ICmp
+                | OpCode::Select
+                | OpCode::CtSelect
+                | OpCode::Call
+                | OpCode::TailCall
         )
 }
 
 fn decode_op(fn_def_id: u64, node_idx: usize, node: UpqNode) -> Result<OpCode, SpirvEmitError> {
-    node.opcode().ok_or(SpirvEmitError::InvalidOpCode { fn_def_id, node_idx, raw_op: node.op })
+    node.opcode().ok_or(SpirvEmitError::InvalidOpCode {
+        fn_def_id,
+        node_idx,
+        raw_op: node.op,
+    })
+}
+
+fn const_i64_val(node: UpqNode) -> i64 {
+    node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64
 }
 
 /// Deterministic SPIR-V 1.6 word-stream builder with monotonic `<id>` allocation.
@@ -279,7 +418,6 @@ struct SpirvBuilder {
 
 impl SpirvBuilder {
     fn new() -> Self {
-        // Reserve canonical scalar/void-entry types (1..=6) and intern 0 and 1.
         let mut b = Self {
             next_id: 7,
             words: Vec::new(),
@@ -299,26 +437,27 @@ impl SpirvBuilder {
 
     fn alloc_id(&mut self) -> u32 {
         let id = self.next_id;
-        self.next_id = self.next_id.checked_add(1).expect("SPIR-V <id> space overflow");
+        self.next_id = self
+            .next_id
+            .checked_add(1)
+            .expect("SPIR-V <id> space overflow");
         id
+    }
+
+    fn intern<K: Ord>(next_id: &mut u32, map: &mut BTreeMap<K, u32>, key: K) -> u32 {
+        *map.entry(key).or_insert_with(|| {
+            let id = *next_id;
+            *next_id = next_id.checked_add(1).expect("SPIR-V <id> space overflow");
+            id
+        })
     }
 
     fn intern_fn_type(&mut self, param_count: u32) -> u32 {
-        if let Some(&id) = self.fn_type_by_arity.get(&param_count) {
-            return id;
-        }
-        let id = self.alloc_id();
-        self.fn_type_by_arity.insert(param_count, id);
-        id
+        Self::intern(&mut self.next_id, &mut self.fn_type_by_arity, param_count)
     }
 
     fn intern_const_i64(&mut self, value: i64) -> u32 {
-        if let Some(&id) = self.const_i64_map.get(&value) {
-            return id;
-        }
-        let id = self.alloc_id();
-        self.const_i64_map.insert(value, id);
-        id
+        Self::intern(&mut self.next_id, &mut self.const_i64_map, value)
     }
 
     fn const_i64_id(&self, value: i64) -> u32 {
@@ -339,17 +478,17 @@ impl SpirvBuilder {
     }
 
     fn emit_str_inst(&mut self, opcode: u16, prefix: &[u32], text: &str) {
-        let mut ops = Vec::with_capacity(prefix.len() + (text.len() / 4) + 1);
-        ops.extend_from_slice(prefix);
         let mut bytes = text.as_bytes().to_vec();
-        bytes.push(0);
-        let rem = bytes.len() & 3;
-        if rem != 0 {
-            bytes.resize(bytes.len() + (4 - rem), 0);
-        }
-        for chunk in bytes.as_chunks::<4>().0 {
-            ops.push(u32::from_le_bytes(*chunk));
-        }
+        bytes.resize((bytes.len() + 4) & !3, 0);
+        let mut ops = Vec::with_capacity(prefix.len() + bytes.len() / 4);
+        ops.extend_from_slice(prefix);
+        ops.extend(
+            bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| u32::from_le_bytes(*c)),
+        );
         self.emit_inst(opcode, &ops);
     }
 
@@ -357,17 +496,26 @@ impl SpirvBuilder {
         for &(op, ops) in &[
             (OP_CAPABILITY, &[CAPABILITY_SHADER][..]),
             (OP_CAPABILITY, &[CAPABILITY_INT64]),
-            (OP_MEMORY_MODEL, &[ADDRESSING_MODEL_LOGICAL, MEMORY_MODEL_GLSL450]),
+            (
+                OP_MEMORY_MODEL,
+                &[ADDRESSING_MODEL_LOGICAL, MEMORY_MODEL_GLSL450],
+            ),
         ] {
             self.emit_inst(op, ops);
         }
-        self.emit_str_inst(OP_ENTRY_POINT, &[EXECUTION_MODEL_GL_COMPUTE, main_entry_id], "main");
-        self.emit_inst(OP_EXECUTION_MODE, &[main_entry_id, EXECUTION_MODE_LOCAL_SIZE, 1, 1, 1]);
+        self.emit_str_inst(
+            OP_ENTRY_POINT,
+            &[EXECUTION_MODEL_GL_COMPUTE, main_entry_id],
+            "main",
+        );
+        self.emit_inst(
+            OP_EXECUTION_MODE,
+            &[main_entry_id, EXECUTION_MODE_LOCAL_SIZE, 1, 1, 1],
+        );
         self.emit_str_inst(OP_NAME, &[main_entry_id], "main");
         for meta in fn_metas {
             self.emit_str_inst(OP_NAME, &[meta.spirv_id], &meta.debug_name);
         }
-
         for &(op, ops) in &[
             (OP_TYPE_VOID, &[self.ty_void][..]),
             (OP_TYPE_BOOL, &[self.ty_bool]),
@@ -394,7 +542,13 @@ impl SpirvBuilder {
     }
 
     fn finish_bytes(self) -> Vec<u8> {
-        let header = [SPIRV_MAGIC, SPIRV_VERSION_1_6, SPIRV_GENERATOR_GIFT, self.next_id, 0];
+        let header = [
+            SPIRV_MAGIC,
+            SPIRV_VERSION_1_6,
+            SPIRV_GENERATOR_GIFT,
+            self.next_id,
+            0,
+        ];
         let mut bytes = Vec::with_capacity((header.len() + self.words.len()) * 4);
         for word in header.into_iter().chain(self.words) {
             bytes.extend_from_slice(&word.to_le_bytes());
@@ -415,32 +569,41 @@ struct FnLowerCtx<'a> {
 
 impl<'a> FnLowerCtx<'a> {
     fn value_id(&self, node_idx: usize, operand: u32) -> Result<u32, SpirvEmitError> {
-        let id = self.node_value_ids.get(operand as usize).copied().unwrap_or(0);
-        if id == 0 {
-            return Err(SpirvEmitError::OperandOutOfBounds {
+        match self
+            .node_value_ids
+            .get(operand as usize)
+            .copied()
+            .unwrap_or(0)
+        {
+            0 => Err(SpirvEmitError::OperandOutOfBounds {
                 fn_def_id: self.arena.fn_def_id,
                 node_idx,
                 operand,
                 node_count: self.arena.nodes.len(),
-            });
+            }),
+            id => Ok(id),
         }
-        Ok(id)
     }
 
     fn block_label(&self, block_idx: usize) -> Result<u32, SpirvEmitError> {
-        self.block_labels.get(block_idx).copied().ok_or(SpirvEmitError::BlockOutOfBounds {
-            fn_def_id: self.arena.fn_def_id,
-            block_idx,
-            block_count: self.block_labels.len(),
-        })
+        self.block_labels
+            .get(block_idx)
+            .copied()
+            .ok_or(SpirvEmitError::BlockOutOfBounds {
+                fn_def_id: self.arena.fn_def_id,
+                block_idx,
+                block_count: self.block_labels.len(),
+            })
     }
 
     fn ext_slice(&self, offset: u32, len: u32) -> Result<&'a [u32], SpirvEmitError> {
-        self.arena.ext_slice(offset, len).ok_or(SpirvEmitError::InvalidExtSlice {
-            fn_def_id: self.arena.fn_def_id,
-            offset,
-            len,
-        })
+        self.arena
+            .ext_slice(offset, len)
+            .ok_or(SpirvEmitError::InvalidExtSlice {
+                fn_def_id: self.arena.fn_def_id,
+                offset,
+                len,
+            })
     }
 
     fn ensure_bool(
@@ -454,19 +617,23 @@ impl<'a> FnLowerCtx<'a> {
         }
         let val_id = self.value_id(node_idx, cond_operand)?;
         let bool_id = builder.alloc_id();
-        builder.emit_inst(OP_I_NOT_EQUAL, &[builder.ty_bool, bool_id, val_id, self.zero_id]);
+        builder.emit_inst(
+            OP_I_NOT_EQUAL,
+            &[builder.ty_bool, bool_id, val_id, self.zero_id],
+        );
         Ok(bool_id)
     }
 }
 
 fn resolve_param_count(module: &UpqModule, arena: &UpqFunctionArena) -> u32 {
-    let mut max_param = module.find_sig_by_id(arena.fn_def_id).map_or(0, |s| s.param_count);
-    for node in &arena.nodes {
-        if node.opcode() == Some(OpCode::Param) {
-            max_param = max_param.max(node.a.saturating_add(1));
-        }
-    }
-    max_param
+    let base = module
+        .find_sig_by_id(arena.fn_def_id)
+        .map_or(0, |s| s.param_count);
+    arena
+        .nodes
+        .iter()
+        .filter(|n| n.opcode() == Some(OpCode::Param))
+        .fold(base, |m, n| m.max(n.a.saturating_add(1)))
 }
 
 fn resolve_entry_fn_id(module: &UpqModule) -> Result<u64, SpirvEmitError> {
@@ -474,10 +641,11 @@ fn resolve_entry_fn_id(module: &UpqModule) -> Result<u64, SpirvEmitError> {
         return Err(SpirvEmitError::EmptyModule);
     }
     if let Some(entry_id) = module.entry_fn_id {
-        return module
-            .find_fn_by_id(entry_id)
-            .map(|_| entry_id)
-            .ok_or(SpirvEmitError::MissingEntryFunction { fn_def_id: entry_id });
+        return module.find_fn_by_id(entry_id).map(|_| entry_id).ok_or(
+            SpirvEmitError::MissingEntryFunction {
+                fn_def_id: entry_id,
+            },
+        );
     }
     Ok(module
         .find_fn_by_name("main")
@@ -492,17 +660,16 @@ fn emit_call_inst(
     node_idx: usize,
     op: OpCode,
 ) -> Result<bool, SpirvEmitError> {
-    let node = ctx.arena.nodes[node_idx];
-    let dst_id = ctx.node_value_ids[node_idx];
+    let (node, dst_id) = (ctx.arena.nodes[node_idx], ctx.node_value_ids[node_idx]);
     let callee_id = u64::from(node.a);
 
     let Some(callee_meta) = fn_meta_by_id.get(&callee_id) else {
-        let Some(sig) = module.find_sig_by_id(callee_id) else {
-            return Err(SpirvEmitError::UnresolvedCallee {
+        let sig = module
+            .find_sig_by_id(callee_id)
+            .ok_or(SpirvEmitError::UnresolvedCallee {
                 fn_def_id: ctx.arena.fn_def_id,
                 callee_id,
-            });
-        };
+            })?;
         if BuiltinIntrinsic::from_name(&sig.name) == Some(BuiltinIntrinsic::Trap) {
             builder.emit_inst(OP_UNREACHABLE, &[]);
             return Ok(true);
@@ -539,7 +706,6 @@ fn emit_call_inst(
         call_ops.push(ctx.value_id(node_idx, arg_node)?);
     }
     builder.emit_inst(OP_FUNCTION_CALL, &call_ops);
-
     if op == OpCode::TailCall {
         builder.emit_inst(OP_RETURN_VALUE, &[dst_id]);
         return Ok(true);
@@ -556,7 +722,12 @@ fn compile_upq_function(
 ) -> Result<(), SpirvEmitError> {
     builder.emit_inst(
         OP_FUNCTION,
-        &[builder.ty_i64, meta.spirv_id, FUNCTION_CONTROL_NONE, meta.fn_type_id],
+        &[
+            builder.ty_i64,
+            meta.spirv_id,
+            FUNCTION_CONTROL_NONE,
+            meta.fn_type_id,
+        ],
     );
     let param_ids: Vec<u32> = (0..meta.param_count)
         .map(|_| {
@@ -565,7 +736,6 @@ fn compile_upq_function(
             pid
         })
         .collect();
-
     let block_labels: Vec<u32> = (0..arena.block_spans.len().max(1))
         .map(|_| builder.alloc_id())
         .collect();
@@ -577,13 +747,17 @@ fn compile_upq_function(
         let op = decode_op(arena.fn_def_id, node_idx, node)?;
         match op {
             OpCode::ConstInt => {
-                let val = node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64;
-                node_value_ids[node_idx] = builder.const_i64_id(val);
+                node_value_ids[node_idx] = builder.const_i64_id(const_i64_val(node))
             }
-            OpCode::ConstBool => node_value_ids[node_idx] = if node.a != 0 { one_id } else { zero_id },
-            OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => node_value_ids[node_idx] = zero_id,
+            OpCode::ConstBool => {
+                node_value_ids[node_idx] = if node.a != 0 { one_id } else { zero_id }
+            }
+            OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
+                node_value_ids[node_idx] = zero_id
+            }
             OpCode::Param => {
-                node_value_ids[node_idx] = param_ids.get(node.a as usize).copied().unwrap_or(zero_id);
+                node_value_ids[node_idx] =
+                    param_ids.get(node.a as usize).copied().unwrap_or(zero_id)
             }
             _ if allocates_value_id(op) => node_value_ids[node_idx] = builder.alloc_id(),
             _ if IGNORED_OPS.contains(&op) || TERMINATOR_OPS.contains(&op) => {}
@@ -605,7 +779,6 @@ fn compile_upq_function(
         zero_id,
         one_id,
     };
-
     let block_ranges: Vec<(usize, usize)> = if arena.block_spans.is_empty() {
         vec![(0, arena.nodes.len())]
     } else {
@@ -651,7 +824,10 @@ fn compile_upq_function(
                 continue;
             }
             if let Some(spv_op) = binary_spirv_op(op) {
-                let (lhs, rhs) = (ctx.value_id(node_idx, node.a)?, ctx.value_id(node_idx, node.b)?);
+                let (lhs, rhs) = (
+                    ctx.value_id(node_idx, node.a)?,
+                    ctx.value_id(node_idx, node.b)?,
+                );
                 builder.emit_inst(spv_op, &[builder.ty_i64, dst_id, lhs, rhs]);
                 continue;
             }
@@ -668,42 +844,49 @@ fn compile_upq_function(
                             | OpCode::StackSlot
                             | OpCode::Param
                     ) => {}
-
                 OpCode::ICmp => {
                     let pred = CmpPred::from_u32(node.c).ok_or(SpirvEmitError::InvalidCmpPred {
                         fn_def_id: arena.fn_def_id,
                         node_idx,
                         raw_pred: node.c,
                     })?;
-                    let (lhs, rhs) = (ctx.value_id(node_idx, node.a)?, ctx.value_id(node_idx, node.b)?);
+                    let (lhs, rhs) = (
+                        ctx.value_id(node_idx, node.a)?,
+                        ctx.value_id(node_idx, node.b)?,
+                    );
                     let cmp_bool = builder.alloc_id();
                     builder.emit_inst(cmp_spirv_op(pred), &[builder.ty_bool, cmp_bool, lhs, rhs]);
                     ctx.bool_id_by_node.insert(node_idx, cmp_bool);
-                    builder.emit_inst(OP_SELECT, &[builder.ty_i64, dst_id, cmp_bool, ctx.one_id, ctx.zero_id]);
+                    builder.emit_inst(
+                        OP_SELECT,
+                        &[builder.ty_i64, dst_id, cmp_bool, ctx.one_id, ctx.zero_id],
+                    );
                 }
-
                 OpCode::Select | OpCode::CtSelect => {
                     let cond = ctx.ensure_bool(builder, node_idx, node.a)?;
-                    let (t_val, f_val) = (ctx.value_id(node_idx, node.b)?, ctx.value_id(node_idx, node.c)?);
+                    let (t_val, f_val) = (
+                        ctx.value_id(node_idx, node.b)?,
+                        ctx.value_id(node_idx, node.c)?,
+                    );
                     builder.emit_inst(OP_SELECT, &[builder.ty_i64, dst_id, cond, t_val, f_val]);
                 }
-
                 OpCode::Call | OpCode::TailCall => {
-                    terminated = emit_call_inst(module, &ctx, fn_meta_by_id, builder, node_idx, op)?;
+                    terminated =
+                        emit_call_inst(module, &ctx, fn_meta_by_id, builder, node_idx, op)?;
                 }
-
                 OpCode::Jump => {
                     builder.emit_inst(OP_BRANCH, &[ctx.block_label(node.a as usize)?]);
                     terminated = true;
                 }
-
                 OpCode::Branch => {
-                    let (then_l, else_l) = (ctx.block_label(node.b as usize)?, ctx.block_label(node.c as usize)?);
+                    let (then_l, else_l) = (
+                        ctx.block_label(node.b as usize)?,
+                        ctx.block_label(node.c as usize)?,
+                    );
                     let cond = ctx.ensure_bool(builder, node_idx, node.a)?;
                     builder.emit_inst(OP_BRANCH_CONDITIONAL, &[cond, then_l, else_l]);
                     terminated = true;
                 }
-
                 OpCode::Switch => {
                     let slice = ctx.ext_slice(node.b, node.c)?;
                     if slice.is_empty() {
@@ -713,27 +896,34 @@ fn compile_upq_function(
                             len: node.c,
                         });
                     }
-                    let mut ops = vec![ctx.value_id(node_idx, node.a)?, ctx.block_label(slice[0] as usize)?];
+                    let mut ops = vec![
+                        ctx.value_id(node_idx, node.a)?,
+                        ctx.block_label(slice[0] as usize)?,
+                    ];
                     for pair in slice[1..].as_chunks::<2>().0 {
                         let case_val = u64::from(pair[0]);
-                        let case_label = ctx.block_label(pair[1] as usize)?;
-                        ops.extend_from_slice(&[case_val as u32, (case_val >> 32) as u32, case_label]);
+                        ops.extend_from_slice(&[
+                            case_val as u32,
+                            (case_val >> 32) as u32,
+                            ctx.block_label(pair[1] as usize)?,
+                        ]);
                     }
                     builder.emit_inst(OP_SWITCH, &ops);
                     terminated = true;
                 }
-
                 OpCode::Return => {
-                    let ret_id = if node.a == NodeId::NONE.raw() { ctx.zero_id } else { ctx.value_id(node_idx, node.a)? };
+                    let ret_id = if node.a == NodeId::NONE.raw() {
+                        ctx.zero_id
+                    } else {
+                        ctx.value_id(node_idx, node.a)?
+                    };
                     builder.emit_inst(OP_RETURN_VALUE, &[ret_id]);
                     terminated = true;
                 }
-
                 OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => {
                     builder.emit_inst(OP_UNREACHABLE, &[]);
                     terminated = true;
                 }
-
                 other => {
                     return Err(SpirvEmitError::UnsupportedOpCode {
                         fn_def_id: arena.fn_def_id,
@@ -743,7 +933,6 @@ fn compile_upq_function(
                 }
             }
         }
-
         if !terminated {
             builder.emit_inst(OP_RETURN_VALUE, &[ctx.zero_id]);
         }
@@ -753,40 +942,44 @@ fn compile_upq_function(
     Ok(())
 }
 
-/// Compiles a complete [`UpqModule`] into a validated SPIR-V 1.6 (`.spv`) binary
-/// compute shader.
+/// Compiles a complete [`UpqModule`] into a validated SPIR-V 1.6 (`.spv`) binary compute shader.
 pub fn compile_module_spirv(module: &UpqModule) -> Result<Vec<u8>, SpirvEmitError> {
     let entry_fn_def_id = resolve_entry_fn_id(module)?;
     for arena in &module.functions {
         if !arena.validate() {
-            return Err(SpirvEmitError::InvalidArena { fn_def_id: arena.fn_def_id });
+            return Err(SpirvEmitError::InvalidArena {
+                fn_def_id: arena.fn_def_id,
+            });
         }
     }
 
     let mut builder = SpirvBuilder::new();
     let main_entry_id = builder.alloc_id();
-
-    // Pre-scan all functions to allocate IDs, deduplicated function types, and i64 constants.
     let mut fn_metas = Vec::with_capacity(module.functions.len());
-    let mut fn_meta_by_id: BTreeMap<u64, CompiledFnMeta> = BTreeMap::new();
+    let mut fn_meta_by_id = BTreeMap::new();
 
     for arena in &module.functions {
         let param_count = resolve_param_count(module, arena);
-        let fn_type_id = builder.intern_fn_type(param_count);
-        let spirv_id = builder.alloc_id();
+        let (fn_type_id, spirv_id) = (builder.intern_fn_type(param_count), builder.alloc_id());
         let raw_name = module
             .find_sig_by_id(arena.fn_def_id)
             .map_or_else(|| format!("fn_{}", arena.fn_def_id), |s| s.name.clone());
-        let debug_name = if raw_name == "main" { String::from("gift_main") } else { raw_name };
-
+        let debug_name = if raw_name == "main" {
+            String::from("gift_main")
+        } else {
+            raw_name
+        };
         for node in &arena.nodes {
             if node.opcode() == Some(OpCode::ConstInt) {
-                let val = node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64;
-                builder.intern_const_i64(val);
+                builder.intern_const_i64(const_i64_val(*node));
             }
         }
-
-        let meta = CompiledFnMeta { spirv_id, fn_type_id, param_count, debug_name };
+        let meta = CompiledFnMeta {
+            spirv_id,
+            fn_type_id,
+            param_count,
+            debug_name,
+        };
         fn_meta_by_id.insert(arena.fn_def_id, meta.clone());
         fn_metas.push(meta);
     }
@@ -797,15 +990,23 @@ pub fn compile_module_spirv(module: &UpqModule) -> Result<Vec<u8>, SpirvEmitErro
     }
 
     // Emit GLCompute entry-point wrapper `%main_entry () -> void` calling the UPQ entry function.
-    let entry_meta = fn_meta_by_id
-        .get(&entry_fn_def_id)
-        .ok_or(SpirvEmitError::MissingEntryFunction { fn_def_id: entry_fn_def_id })?;
+    let entry_meta =
+        fn_meta_by_id
+            .get(&entry_fn_def_id)
+            .ok_or(SpirvEmitError::MissingEntryFunction {
+                fn_def_id: entry_fn_def_id,
+            })?;
     let (entry_label, entry_call_res) = (builder.alloc_id(), builder.alloc_id());
     let zero_id = builder.const_i64_id(0);
 
     builder.emit_inst(
         OP_FUNCTION,
-        &[builder.ty_void, main_entry_id, FUNCTION_CONTROL_NONE, builder.ty_fn_void],
+        &[
+            builder.ty_void,
+            main_entry_id,
+            FUNCTION_CONTROL_NONE,
+            builder.ty_fn_void,
+        ],
     );
     builder.emit_inst(OP_LABEL, &[entry_label]);
     let mut call_ops = vec![zero_id; 3 + entry_meta.param_count as usize];
@@ -822,65 +1023,171 @@ pub fn compile_module_spirv(module: &UpqModule) -> Result<Vec<u8>, SpirvEmitErro
 // --- Table-Driven SPIR-V 1.6 Structural Validator ---
 
 #[derive(Copy, Clone)]
-enum FnScope { Any, Inside(&'static str), Enter, Exit }
-
+enum FnScope {
+    Any,
+    Inside(&'static str),
+    Enter,
+    Exit,
+}
 #[derive(Copy, Clone)]
-enum WordRule { Exact(usize), Min(usize), MinEvenTail(usize) }
-
+enum WordRule {
+    Exact(usize),
+    Min(usize),
+    MinEvenTail(usize),
+}
 #[derive(Copy, Clone)]
-enum IdRule { None, First(usize), At1, FnHeader, All }
-
+enum IdRule {
+    None,
+    First(usize),
+    At1,
+    FnHeader,
+    All,
+}
 #[derive(Copy, Clone)]
-enum InstEffect { None, Capability, EntryPoint, Constant }
+enum InstEffect {
+    None,
+    Capability,
+    EntryPoint,
+    Constant,
+}
 
-type RuleRow = (&'static [u16], FnScope, WordRule, IdRule, InstEffect);
+type RuleSpec = (FnScope, WordRule, IdRule, InstEffect);
 
-const VALIDATION_RULES: &[RuleRow] = {
+const VALIDATION_RULES: &[(&[u16], RuleSpec)] = {
     use FnScope::{Any, Enter, Exit, Inside};
     use IdRule::{All, At1, First, FnHeader, None as NoId};
     use InstEffect::{Capability, Constant, EntryPoint, None as NoEff};
     use WordRule::{Exact, Min, MinEvenTail};
     &[
-        (&[OP_CAPABILITY], Any, Exact(2), NoId, Capability),
-        (&[OP_MEMORY_MODEL], Any, Exact(3), NoId, NoEff),
-        (&[OP_ENTRY_POINT], Any, Min(4), At1, EntryPoint),
-        (&[OP_EXECUTION_MODE, OP_NAME], Any, Min(3), First(1), NoEff),
-        (&[OP_TYPE_VOID, OP_TYPE_BOOL], Any, Exact(2), First(1), NoEff),
-        (&[OP_TYPE_INT], Any, Exact(4), First(1), NoEff),
-        (&[OP_TYPE_FUNCTION], Any, Min(3), All, NoEff),
-        (&[OP_CONSTANT_TRUE, OP_CONSTANT_FALSE], Any, Exact(3), First(2), Constant),
-        (&[OP_CONSTANT], Any, Min(4), First(2), Constant),
-        (&[OP_FUNCTION], Enter, Exact(5), FnHeader, NoEff),
-        (&[OP_FUNCTION_PARAMETER], Inside("OpFunctionParameter outside OpFunction"), Exact(3), First(2), NoEff),
-        (&[OP_FUNCTION_END], Exit, Exact(1), NoId, NoEff),
-        (&[OP_LABEL, OP_BRANCH, OP_RETURN_VALUE], Inside("control-flow instruction outside OpFunction"), Exact(2), First(1), NoEff),
-        (&[OP_RETURN, OP_UNREACHABLE], Inside("terminator outside OpFunction"), Exact(1), NoId, NoEff),
-        (&[OP_BRANCH_CONDITIONAL], Inside("OpBranchConditional outside OpFunction"), Min(4), First(3), NoEff),
-        (&[OP_FUNCTION_CALL], Inside("OpFunctionCall outside OpFunction"), Min(4), All, NoEff),
-        (&[OP_PHI], Inside("OpPhi outside OpFunction"), MinEvenTail(3), All, NoEff),
-        (&[OP_SELECT], Inside("OpSelect outside OpFunction"), Exact(6), All, NoEff),
-        (&[OP_COPY_OBJECT, OP_S_NEGATE, OP_NOT], Inside("unary instruction outside OpFunction"), Exact(4), All, NoEff),
+        (&[OP_CAPABILITY], (Any, Exact(2), NoId, Capability)),
+        (&[OP_MEMORY_MODEL], (Any, Exact(3), NoId, NoEff)),
+        (&[OP_ENTRY_POINT], (Any, Min(4), At1, EntryPoint)),
         (
-            &[
-                OP_I_ADD, OP_I_SUB, OP_I_MUL, OP_U_DIV, OP_S_DIV, OP_U_MOD, OP_S_REM,
-                OP_I_EQUAL, OP_I_NOT_EQUAL, OP_U_GREATER_THAN, OP_S_GREATER_THAN,
-                OP_U_GREATER_THAN_EQUAL, OP_S_GREATER_THAN_EQUAL, OP_U_LESS_THAN,
-                OP_S_LESS_THAN, OP_U_LESS_THAN_EQUAL, OP_S_LESS_THAN_EQUAL,
-                OP_SHIFT_RIGHT_LOGICAL, OP_SHIFT_RIGHT_ARITHMETIC, OP_SHIFT_LEFT_LOGICAL,
-                OP_BITWISE_OR, OP_BITWISE_XOR, OP_BITWISE_AND,
-            ],
-            Inside("binary instruction outside OpFunction"),
-            Exact(5),
-            All,
-            NoEff,
+            &[OP_EXECUTION_MODE, OP_NAME],
+            (Any, Min(3), First(1), NoEff),
         ),
-        (&[OP_SWITCH], Inside("OpSwitch outside OpFunction"), Min(3), First(2), NoEff),
+        (
+            &[OP_TYPE_VOID, OP_TYPE_BOOL],
+            (Any, Exact(2), First(1), NoEff),
+        ),
+        (&[OP_TYPE_INT], (Any, Exact(4), First(1), NoEff)),
+        (&[OP_TYPE_FUNCTION], (Any, Min(3), All, NoEff)),
+        (
+            &[OP_CONSTANT_TRUE, OP_CONSTANT_FALSE],
+            (Any, Exact(3), First(2), Constant),
+        ),
+        (&[OP_CONSTANT], (Any, Min(4), First(2), Constant)),
+        (&[OP_FUNCTION], (Enter, Exact(5), FnHeader, NoEff)),
+        (
+            &[OP_FUNCTION_PARAMETER],
+            (
+                Inside("OpFunctionParameter outside OpFunction"),
+                Exact(3),
+                First(2),
+                NoEff,
+            ),
+        ),
+        (&[OP_FUNCTION_END], (Exit, Exact(1), NoId, NoEff)),
+        (
+            &[OP_LABEL, OP_BRANCH, OP_RETURN_VALUE],
+            (
+                Inside("control-flow instruction outside OpFunction"),
+                Exact(2),
+                First(1),
+                NoEff,
+            ),
+        ),
+        (
+            &[OP_RETURN, OP_UNREACHABLE],
+            (
+                Inside("terminator outside OpFunction"),
+                Exact(1),
+                NoId,
+                NoEff,
+            ),
+        ),
+        (
+            &[OP_BRANCH_CONDITIONAL],
+            (
+                Inside("OpBranchConditional outside OpFunction"),
+                Min(4),
+                First(3),
+                NoEff,
+            ),
+        ),
+        (
+            &[OP_FUNCTION_CALL],
+            (
+                Inside("OpFunctionCall outside OpFunction"),
+                Min(4),
+                All,
+                NoEff,
+            ),
+        ),
+        (
+            &[OP_PHI],
+            (
+                Inside("OpPhi outside OpFunction"),
+                MinEvenTail(3),
+                All,
+                NoEff,
+            ),
+        ),
+        (
+            &[OP_SELECT],
+            (Inside("OpSelect outside OpFunction"), Exact(6), All, NoEff),
+        ),
+        (
+            &[OP_COPY_OBJECT, OP_S_NEGATE, OP_NOT],
+            (
+                Inside("unary instruction outside OpFunction"),
+                Exact(4),
+                All,
+                NoEff,
+            ),
+        ),
+        (
+            &[OP_SWITCH],
+            (
+                Inside("OpSwitch outside OpFunction"),
+                Min(3),
+                First(2),
+                NoEff,
+            ),
+        ),
     ]
 };
 
-fn check_id_in_bound(id: u32, bound: u32, word_offset: usize, opcode: u16) -> Result<(), SpirvEmitError> {
+fn lookup_validation_rule(opcode: u16) -> Option<RuleSpec> {
+    if let Some(&(_, spec)) = VALIDATION_RULES
+        .iter()
+        .find(|(ops, _)| ops.contains(&opcode))
+    {
+        return Some(spec);
+    }
+    let is_bin = BINARY_OP_MAP.iter().any(|&(_, o)| o == opcode)
+        || CMP_PRED_MAP.iter().any(|&(_, o)| o == opcode);
+    is_bin.then_some((
+        FnScope::Inside("binary instruction outside OpFunction"),
+        WordRule::Exact(5),
+        IdRule::All,
+        InstEffect::None,
+    ))
+}
+
+fn check_id_in_bound(
+    id: u32,
+    bound: u32,
+    word_offset: usize,
+    opcode: u16,
+) -> Result<(), SpirvEmitError> {
     if id == 0 || id >= bound {
-        return Err(SpirvEmitError::IdOutOfBound { word_offset, opcode, id, bound });
+        return Err(SpirvEmitError::IdOutOfBound {
+            word_offset,
+            opcode,
+            id,
+            bound,
+        });
     }
     Ok(())
 }
@@ -891,14 +1198,19 @@ fn check_id_in_bound(id: u32, bound: u32, word_offset: usize, opcode: u16) -> Re
 pub fn validate_spirv_binary(bytes: &[u8]) -> Result<SpirvModuleInfo, SpirvEmitError> {
     let (chunks, remainder) = bytes.as_chunks::<4>();
     if !remainder.is_empty() {
-        return Err(SpirvEmitError::UnalignedBinary { byte_len: bytes.len() });
+        return Err(SpirvEmitError::UnalignedBinary {
+            byte_len: bytes.len(),
+        });
     }
     if chunks.len() < 5 {
-        return Err(SpirvEmitError::TruncatedHeader { byte_len: bytes.len() });
+        return Err(SpirvEmitError::TruncatedHeader {
+            byte_len: bytes.len(),
+        });
     }
 
     let words: Vec<u32> = chunks.iter().map(|c| u32::from_le_bytes(*c)).collect();
-    let [magic, version, generator_id, bound, schema] = [words[0], words[1], words[2], words[3], words[4]];
+    let [magic, version, generator_id, bound, schema] =
+        [words[0], words[1], words[2], words[3], words[4]];
     if magic != SPIRV_MAGIC {
         return Err(SpirvEmitError::InvalidMagic { found: magic });
     }
@@ -912,10 +1224,14 @@ pub fn validate_spirv_binary(bytes: &[u8]) -> Result<SpirvModuleInfo, SpirvEmitE
         return Err(SpirvEmitError::InvalidSchema { schema });
     }
 
-    let (mut pc, mut instruction_count, mut function_count, mut constant_count, mut entry_point_count) =
-        (5usize, 0usize, 0usize, 0usize, 0usize);
-    let mut capabilities = Vec::new();
-    let mut in_function = false;
+    let (
+        mut pc,
+        mut instruction_count,
+        mut function_count,
+        mut constant_count,
+        mut entry_point_count,
+    ) = (5usize, 0, 0, 0, 0);
+    let (mut capabilities, mut in_function) = (Vec::new(), false);
 
     while pc < words.len() {
         let head = words[pc];
@@ -933,9 +1249,7 @@ pub fn validate_spirv_binary(bytes: &[u8]) -> Result<SpirvModuleInfo, SpirvEmitE
         }
 
         let operands = &words[pc + 1..pc + word_count];
-        if let Some(&(_, scope, w_rule, id_rule, effect)) =
-            VALIDATION_RULES.iter().find(|(ops, ..)| ops.contains(&opcode))
-        {
+        if let Some((scope, w_rule, id_rule, effect)) = lookup_validation_rule(opcode) {
             let scope_err = match scope {
                 FnScope::Inside(detail) if !in_function => Some(detail),
                 FnScope::Enter if in_function => Some("nested OpFunction before OpFunctionEnd"),
@@ -948,24 +1262,26 @@ pub fn validate_spirv_binary(bytes: &[u8]) -> Result<SpirvModuleInfo, SpirvEmitE
                     detail: String::from(detail),
                 });
             }
-
             let bad_wc = match w_rule {
                 WordRule::Exact(n) => word_count != n,
                 WordRule::Min(n) => word_count < n,
                 WordRule::MinEvenTail(n) => word_count < n || ((word_count - n) & 1) != 0,
             };
             if bad_wc {
-                return Err(SpirvEmitError::MalformedInstruction { word_offset: pc, opcode, word_count });
+                return Err(SpirvEmitError::MalformedInstruction {
+                    word_offset: pc,
+                    opcode,
+                    word_count,
+                });
             }
-
+            let check = |id| check_id_in_bound(id, bound, pc, opcode);
             match id_rule {
                 IdRule::None => {}
-                IdRule::First(n) => operands[..n].iter().try_for_each(|&id| check_id_in_bound(id, bound, pc, opcode))?,
-                IdRule::At1 => check_id_in_bound(operands[1], bound, pc, opcode)?,
-                IdRule::FnHeader => [0, 1, 3].into_iter().try_for_each(|i| check_id_in_bound(operands[i], bound, pc, opcode))?,
-                IdRule::All => operands.iter().try_for_each(|&id| check_id_in_bound(id, bound, pc, opcode))?,
+                IdRule::First(n) => operands[..n].iter().copied().try_for_each(check)?,
+                IdRule::At1 => check(operands[1])?,
+                IdRule::FnHeader => [0, 1, 3].into_iter().try_for_each(|i| check(operands[i]))?,
+                IdRule::All => operands.iter().copied().try_for_each(check)?,
             }
-
             match scope {
                 FnScope::Enter => {
                     in_function = true;
@@ -981,7 +1297,6 @@ pub fn validate_spirv_binary(bytes: &[u8]) -> Result<SpirvModuleInfo, SpirvEmitE
                 InstEffect::Constant => constant_count += 1,
             }
         }
-
         instruction_count += 1;
         pc += word_count;
     }
@@ -992,7 +1307,6 @@ pub fn validate_spirv_binary(bytes: &[u8]) -> Result<SpirvModuleInfo, SpirvEmitE
             detail: String::from("unterminated OpFunction missing OpFunctionEnd"),
         });
     }
-
     Ok(SpirvModuleInfo {
         version,
         generator_id,
@@ -1014,7 +1328,12 @@ mod tests {
     use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, TypeId, UnwindTier, UpqNode, ZoneTag};
 
     fn meta(enc: OperandEnc) -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, enc)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            enc,
+        )
     }
 
     fn single_block_cfg() -> CfgBuilder {
@@ -1037,9 +1356,18 @@ mod tests {
         cfg.emit(node, TY_I64, DebugSpan::DUMMY)
     }
 
-    fn emit_op(cfg: &mut CfgBuilder, op: OpCode, ty: TypeId, flags: NodeFlags, ops: [u32; 3]) -> NodeId {
-        let node = UpqNode::new(op, meta(OperandEnc::Inline3), flags, ops[0], ops[1], ops[2]);
-        cfg.emit(node, ty, DebugSpan::DUMMY)
+    fn emit_op(
+        cfg: &mut CfgBuilder,
+        op: OpCode,
+        ty: TypeId,
+        flags: NodeFlags,
+        ops: [u32; 3],
+    ) -> NodeId {
+        cfg.emit(
+            UpqNode::new(op, meta(OperandEnc::Inline3), flags, ops[0], ops[1], ops[2]),
+            ty,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn emit_pure(cfg: &mut CfgBuilder, op: OpCode, ty: TypeId, ops: [u32; 3]) -> NodeId {
@@ -1047,8 +1375,13 @@ mod tests {
     }
 
     fn emit_term(cfg: &mut CfgBuilder, op: OpCode, ops: [u32; 3]) -> NodeId {
-        let flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-        emit_op(cfg, op, TY_UNIT, flags, ops)
+        emit_op(
+            cfg,
+            op,
+            TY_UNIT,
+            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+            ops,
+        )
     }
 
     fn module_with_sigs(name: &str, entry_id: u64, sigs: &[(u64, &str, u32)]) -> UpqModule {
@@ -1080,9 +1413,8 @@ mod tests {
     fn collect_opcodes(words: &[u32]) -> Vec<u16> {
         let (mut ops, mut pc) = (Vec::new(), 5usize);
         while pc < words.len() {
-            let head = words[pc];
-            ops.push((head & 0xFFFF) as u16);
-            pc += (head >> 16) as usize;
+            ops.push((words[pc] & 0xFFFF) as u16);
+            pc += (words[pc] >> 16) as usize;
         }
         ops
     }
@@ -1092,12 +1424,15 @@ mod tests {
         let fn_id = 1u64;
         let mut module = module_with_sigs("arith_spirv", fn_id, &[(fn_id, "main", 0)]);
         let mut cfg = single_block_cfg();
-
         let (c10, c3) = (emit_i64(&mut cfg, 10), emit_i64(&mut cfg, 3));
         let mut acc = c10;
         for (op, rhs) in [
-            (OpCode::IAdd, c3), (OpCode::IMul, c3), (OpCode::Shl, c3),
-            (OpCode::IDivS, c10), (OpCode::IRemS, c3), (OpCode::BitXor, c10),
+            (OpCode::IAdd, c3),
+            (OpCode::IMul, c3),
+            (OpCode::Shl, c3),
+            (OpCode::IDivS, c10),
+            (OpCode::IRemS, c3),
+            (OpCode::BitXor, c10),
         ] {
             acc = emit_pure(&mut cfg, op, TY_I64, [acc.raw(), rhs.raw(), 0]);
         }
@@ -1109,15 +1444,30 @@ mod tests {
         assert_eq!(info.version, SPIRV_VERSION_1_6);
         assert_eq!(info.generator_id, SPIRV_GENERATOR_GIFT);
         assert_eq!(info.entry_point_count, 1);
-        assert_eq!(info.function_count, 2); // gift_main + GLCompute main wrapper
+        assert_eq!(info.function_count, 2);
         assert_eq!(info.capabilities, vec![CAPABILITY_SHADER, CAPABILITY_INT64]);
 
         let words = decode_words(&spv);
-        assert_eq!(words[..5], [SPIRV_MAGIC, SPIRV_VERSION_1_6, SPIRV_GENERATOR_GIFT, info.bound, 0]);
+        assert_eq!(
+            words[..5],
+            [
+                SPIRV_MAGIC,
+                SPIRV_VERSION_1_6,
+                SPIRV_GENERATOR_GIFT,
+                info.bound,
+                0
+            ]
+        );
         let ops = collect_opcodes(&words);
         for expected in [
-            OP_I_ADD, OP_I_MUL, OP_SHIFT_LEFT_LOGICAL, OP_S_DIV,
-            OP_S_REM, OP_BITWISE_XOR, OP_RETURN_VALUE, OP_RETURN,
+            OP_I_ADD,
+            OP_I_MUL,
+            OP_SHIFT_LEFT_LOGICAL,
+            OP_S_DIV,
+            OP_S_REM,
+            OP_BITWISE_XOR,
+            OP_RETURN_VALUE,
+            OP_RETURN,
         ] {
             assert!(ops.contains(&expected));
         }
@@ -1128,12 +1478,22 @@ mod tests {
         let fn_id = 10u64;
         let mut module = module_with_sigs("branch_phi", fn_id, &[(fn_id, "choose", 1)]);
         let mut cfg = CfgBuilder::new();
-        let [b0, b1, b2, b3] = [cfg.new_block(), cfg.new_block(), cfg.new_block(), cfg.new_block()];
+        let [b0, b1, b2, b3] = [
+            cfg.new_block(),
+            cfg.new_block(),
+            cfg.new_block(),
+            cfg.new_block(),
+        ];
 
         cfg.switch_to_block(b0);
         let p0 = emit_pure(&mut cfg, OpCode::Param, TY_I64, [0, 0, 0]);
         let c5 = emit_i64(&mut cfg, 5);
-        let cmp = emit_pure(&mut cfg, OpCode::ICmp, TY_BOOL, [p0.raw(), c5.raw(), CmpPred::LtS.as_u32()]);
+        let cmp = emit_pure(
+            &mut cfg,
+            OpCode::ICmp,
+            TY_BOOL,
+            [p0.raw(), c5.raw(), CmpPred::LtS.as_u32()],
+        );
         emit_term(&mut cfg, OpCode::Branch, [cmp.raw(), b1.raw(), b2.raw()]);
 
         cfg.switch_to_block(b1);
@@ -1145,13 +1505,26 @@ mod tests {
         emit_term(&mut cfg, OpCode::Jump, [b3.raw(), 0, 0]);
 
         cfg.switch_to_block(b3);
-        let (phi_off, phi_len) = cfg.push_ext_operands(&[b1.raw(), v_then.raw(), b2.raw(), v_else.raw()]);
+        let (phi_off, phi_len) =
+            cfg.push_ext_operands(&[b1.raw(), v_then.raw(), b2.raw(), v_else.raw()]);
         let phi = cfg.emit(
-            UpqNode::new(OpCode::Phi, meta(OperandEnc::ExtSlice), NodeFlags::EMPTY.with(NodeFlags::IS_PURE), phi_off, phi_len, 0),
+            UpqNode::new(
+                OpCode::Phi,
+                meta(OperandEnc::ExtSlice),
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                phi_off,
+                phi_len,
+                0,
+            ),
             TY_I64,
             DebugSpan::DUMMY,
         );
-        let sel = emit_pure(&mut cfg, OpCode::Select, TY_I64, [cmp.raw(), phi.raw(), c5.raw()]);
+        let sel = emit_pure(
+            &mut cfg,
+            OpCode::Select,
+            TY_I64,
+            [cmp.raw(), phi.raw(), c5.raw()],
+        );
         emit_term(&mut cfg, OpCode::Return, [sel.raw(), 0, 0]);
 
         for (src, dst) in [(b0, b1), (b0, b2), (b1, b3), (b2, b3)] {
@@ -1162,9 +1535,15 @@ mod tests {
         let spv = compile_module_spirv(&module).expect("branch/phi SPIR-V compile should succeed");
         let info = validate_spirv_binary(&spv).expect("branch/phi SPIR-V should validate");
         assert_eq!(info.function_count, 2);
-
         let ops = collect_opcodes(&decode_words(&spv));
-        for expected in [OP_S_LESS_THAN, OP_BRANCH_CONDITIONAL, OP_BRANCH, OP_PHI, OP_SELECT, OP_FUNCTION_PARAMETER] {
+        for expected in [
+            OP_S_LESS_THAN,
+            OP_BRANCH_CONDITIONAL,
+            OP_BRANCH,
+            OP_PHI,
+            OP_SELECT,
+            OP_FUNCTION_PARAMETER,
+        ] {
             assert!(ops.contains(&expected));
         }
     }
@@ -1181,7 +1560,12 @@ mod tests {
         let mut helper_cfg = single_block_cfg();
         let hp0 = emit_pure(&mut helper_cfg, OpCode::Param, TY_I64, [0, 0, 0]);
         let h42 = emit_i64(&mut helper_cfg, 42);
-        let hsum = emit_pure(&mut helper_cfg, OpCode::IAdd, TY_I64, [hp0.raw(), h42.raw(), 0]);
+        let hsum = emit_pure(
+            &mut helper_cfg,
+            OpCode::IAdd,
+            TY_I64,
+            [hp0.raw(), h42.raw(), 0],
+        );
         emit_term(&mut helper_cfg, OpCode::Return, [hsum.raw(), 0, 0]);
         module.functions.push(helper_cfg.finish(helper_id, 1));
 
@@ -1194,20 +1578,24 @@ mod tests {
             NodeFlags::EMPTY,
             [helper_id as u32, m42_a.raw(), NodeId::NONE.raw()],
         );
-        let total = emit_pure(&mut main_cfg, OpCode::IAdd, TY_I64, [call_res.raw(), m42_b.raw(), 0]);
+        let total = emit_pure(
+            &mut main_cfg,
+            OpCode::IAdd,
+            TY_I64,
+            [call_res.raw(), m42_b.raw(), 0],
+        );
         emit_term(&mut main_cfg, OpCode::Return, [total.raw(), 0, 0]);
         module.functions.push(main_cfg.finish(main_id, 1));
 
         let spv = compile_module_spirv(&module).expect("call/dedup SPIR-V compile should succeed");
         let info = validate_spirv_binary(&spv).expect("call/dedup SPIR-V should validate");
-        assert_eq!(info.function_count, 3); // 2 UPQ functions + 1 GLCompute entry wrapper
-        assert_eq!(info.constant_count, 5); // True, False, and deduplicated i64 {0, 1, 42}
+        assert_eq!(info.function_count, 3);
+        assert_eq!(info.constant_count, 5);
 
         let words = decode_words(&spv);
         let (mut const_42_count, mut call_count, mut pc) = (0usize, 0usize, 5usize);
         while pc < words.len() {
-            let head = words[pc];
-            let (wc, op) = ((head >> 16) as usize, (head & 0xFFFF) as u16);
+            let (wc, op) = ((words[pc] >> 16) as usize, (words[pc] & 0xFFFF) as u16);
             if op == OP_CONSTANT && wc == 5 && words[pc + 3] == 42 && words[pc + 4] == 0 {
                 const_42_count += 1;
             }
@@ -1217,7 +1605,10 @@ mod tests {
             pc += wc;
         }
         assert_eq!(const_42_count, 1, "constant 42 must be deduplicated");
-        assert_eq!(call_count, 2, "main calls helper and GLCompute wrapper calls main");
+        assert_eq!(
+            call_count, 2,
+            "main calls helper and GLCompute wrapper calls main"
+        );
     }
 
     #[test]
@@ -1234,19 +1625,35 @@ mod tests {
 
         let mut bad_magic = valid.clone();
         bad_magic[0] ^= 0xFF;
-        assert!(matches!(validate_spirv_binary(&bad_magic), Err(SpirvEmitError::InvalidMagic { .. })));
-        assert!(matches!(validate_spirv_binary(&valid[..valid.len() - 1]), Err(SpirvEmitError::UnalignedBinary { .. })));
-        assert!(matches!(validate_spirv_binary(&valid[..12]), Err(SpirvEmitError::TruncatedHeader { .. })));
+        assert!(matches!(
+            validate_spirv_binary(&bad_magic),
+            Err(SpirvEmitError::InvalidMagic { .. })
+        ));
+        assert!(matches!(
+            validate_spirv_binary(&valid[..valid.len() - 1]),
+            Err(SpirvEmitError::UnalignedBinary { .. })
+        ));
+        assert!(matches!(
+            validate_spirv_binary(&valid[..12]),
+            Err(SpirvEmitError::TruncatedHeader { .. })
+        ));
         assert!(matches!(
             validate_spirv_binary(&valid[..valid.len() - 8]),
-            Err(SpirvEmitError::TruncatedInstruction { .. } | SpirvEmitError::UnbalancedFunction { .. })
+            Err(SpirvEmitError::TruncatedInstruction { .. }
+                | SpirvEmitError::UnbalancedFunction { .. })
         ));
-        assert!(matches!(validate_spirv_binary(&valid[..valid.len() - 4]), Err(SpirvEmitError::UnbalancedFunction { .. })));
+        assert!(matches!(
+            validate_spirv_binary(&valid[..valid.len() - 4]),
+            Err(SpirvEmitError::UnbalancedFunction { .. })
+        ));
 
         let mut inflated = valid.clone();
         let last_word_start = inflated.len() - 4;
-        let bogus_head = (99u32 << 16) | u32::from(OP_FUNCTION_END);
-        inflated[last_word_start..].copy_from_slice(&bogus_head.to_le_bytes());
-        assert!(matches!(validate_spirv_binary(&inflated), Err(SpirvEmitError::TruncatedInstruction { .. })));
+        inflated[last_word_start..]
+            .copy_from_slice(&((99u32 << 16) | u32::from(OP_FUNCTION_END)).to_le_bytes());
+        assert!(matches!(
+            validate_spirv_binary(&inflated),
+            Err(SpirvEmitError::TruncatedInstruction { .. })
+        ));
     }
 }

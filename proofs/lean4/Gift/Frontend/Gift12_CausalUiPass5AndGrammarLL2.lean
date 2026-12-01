@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
--- @spec(SPEC-M6) @spec(SPEC-M2) @spec(SPEC-M5) @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
+-- @spec(SPEC-M6) @spec(SPEC-M2) @spec(SPEC-M5)
+-- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-! # Gift12 — Pass-5 Causal UI Glitch-Freedom, Arena ABA-Freedom, & LL(2) Dispatch -/
 
 namespace Gift12
@@ -70,8 +71,12 @@ theorem evalTopo_glitch_free (dag : ReactiveDAG) (sig : State) (order : List Nod
       apply dag.fn_local a sig (evalTopo dag (evalStep dag sig a) rest)
       intro u hu
       have hlt := dag.acyclic a u hu
-      rw [evalTopo_preserves_unlisted dag rest (evalStep dag sig a) u (fun h => Nat.not_lt_of_ge (ha_le u h) hlt)]
-      exact (updateState_ne sig a u (dag.fn a sig) (fun heq => by subst heq; exact Nat.lt_irrefl _ hlt)).symm
+      rw [evalTopo_preserves_unlisted dag rest (evalStep dag sig a) u
+        (fun h => Nat.not_lt_of_ge (ha_le u h) hlt)]
+      exact (updateState_ne sig a u (dag.fn a sig)
+        (fun heq => by
+          subst heq
+          exact Nat.lt_irrefl _ hlt)).symm
     · exact ih (evalStep dag sig a) hSortedRest hNodupRest v hvrest
 
 def IsGlitchFree (dag : ReactiveDAG) (sig : State) (order : List NodeId) (st : State) : Prop :=
@@ -91,7 +96,8 @@ private theorem glitch_free_unique_lt (dag : ReactiveDAG) (sig : State) (order :
     intro x hx
     by_cases hmem : x ∈ order
     · rw [h₁.2 x hmem, h₂.2 x hmem]
-      exact dag.fn_local x st₁ st₂ fun u hu => ih u (Nat.lt_of_lt_of_le (dag.acyclic x u hu) (Nat.le_of_lt_succ hx))
+      exact dag.fn_local x st₁ st₂ fun u hu =>
+        ih u (Nat.lt_of_lt_of_le (dag.acyclic x u hu) (Nat.le_of_lt_succ hx))
     · rw [h₁.1 x hmem, h₂.1 x hmem]
 
 /-- Unique Denotational Fixpoint. -/
@@ -158,12 +164,20 @@ def allocFresh {α : Type} (arena : Arena α) (v : α) : Arena α × Key :=
 
 def free {α : Type} (arena : Arena α) (k : Key) : Arena α :=
   match arena[k.idx]? with
-  | some s => if s.gen = k.gen && s.val.isSome then arena.set k.idx { gen := s.gen + 1, val := none } else arena
+  | some s =>
+    if s.gen = k.gen && s.val.isSome then
+      arena.set k.idx { gen := s.gen + 1, val := none }
+    else
+      arena
   | none   => arena
 
 def realloc {α : Type} (arena : Arena α) (idx : Nat) (v : α) : Arena α × Option Key :=
   match arena[idx]? with
-  | some s => if s.val.isNone then (arena.set idx { gen := s.gen, val := some v }, some { idx := idx, gen := s.gen }) else (arena, none)
+  | some s =>
+    if s.val.isNone then
+      (arena.set idx { gen := s.gen, val := some v }, some { idx := idx, gen := s.gen })
+    else
+      (arena, none)
   | none   => (arena, none)
 
 inductive ArenaOp (α : Type) where
@@ -195,7 +209,9 @@ theorem free_live_advances_gen {α : Type} (arena : Arena α) (k : Key) (hlive :
     SlotGenGe (free arena k) k.idx (k.gen + 1) := by
   rcases hlive with ⟨s, hget, hgen, hsome⟩
   unfold free; rw [hget]; simp only [hgen, hsome, decide_true, Bool.and_self, ↓reduceIte]
-  exact ⟨{ gen := k.gen + 1, val := none }, getElem?_set_eq arena k.idx _ (List.getElem?_eq_some_iff.mp hget).1, Nat.le_refl _⟩
+  exact ⟨{ gen := k.gen + 1, val := none },
+    getElem?_set_eq arena k.idx _ (List.getElem?_eq_some_iff.mp hget).1,
+    Nat.le_refl _⟩
 
 theorem applyOp_preserves_gen_ge {α : Type} (arena : Arena α) (op : ArenaOp α)
     (idx g : Nat) (h : SlotGenGe arena idx g) :
@@ -204,7 +220,8 @@ theorem applyOp_preserves_gen_ge {α : Type} (arena : Arena α) (op : ArenaOp α
   have hlt := (List.getElem?_eq_some_iff.mp hget).1
   cases op with
   | allocFresh v =>
-    dsimp only [applyOp, allocFresh]; exact ⟨s, by rw [List.getElem?_append_left hlt]; exact hget, hle⟩
+    dsimp only [applyOp, allocFresh]
+    exact ⟨s, by rw [List.getElem?_append_left hlt]; exact hget, hle⟩
   | realloc j v =>
     dsimp only [applyOp, realloc]
     cases hj : arena[j]? with
@@ -228,7 +245,8 @@ theorem applyOp_preserves_gen_ge {α : Type} (arena : Arena α) (op : ArenaOp α
       · simp only [hcond, ↓reduceIte]
         by_cases heq : k'.idx = idx
         · subst heq; rw [hget] at hk; injection hk with hs; subst hs
-          exact ⟨{ gen := s.gen + 1, val := none }, getElem?_set_eq arena k'.idx _ hlt, Nat.le_succ_of_le hle⟩
+          exact ⟨{ gen := s.gen + 1, val := none },
+            getElem?_set_eq arena k'.idx _ hlt, Nat.le_succ_of_le hle⟩
         · exact ⟨s, by rw [getElem?_set_ne arena k'.idx idx _ heq]; exact hget, hle⟩
       · simp only [hcond]; exact ⟨s, hget, hle⟩
 
@@ -248,7 +266,8 @@ theorem get_none_of_gen_gt {α : Type} (arena : Arena α) (k : Key)
 theorem arena_zero_aba {α : Type} (arena : Arena α) (k : Key)
     (hlive : IsLiveKey arena k) (ops : List (ArenaOp α)) :
     get (applyOps (free arena k) ops) k = none :=
-  get_none_of_gen_gt _ k (applyOps_preserves_gen_ge _ ops k.idx (k.gen + 1) (free_live_advances_gen arena k hlive))
+  get_none_of_gen_gt _ k
+    (applyOps_preserves_gen_ge _ ops k.idx (k.gen + 1) (free_live_advances_gen arena k hlive))
 
 /-- Realloc Strict Generation Advance & Key Distinctness. -/
 theorem realloc_after_free_strict_gen {α : Type} (arena : Arena α) (k : Key)
@@ -351,10 +370,14 @@ theorem dispatch_complete {Tok : Type} [DecidableEq Tok] (rules : List (Rule Tok
   rcases hMatch with ⟨r, hmem, hlhs, hp, ha, hla⟩
   have hpred : (decide (r.lhs = nt) && decide (la ∈ r.lookaheads)) = true := by simp [hlhs, hla]
   cases hfind : rules.find? (fun r => decide (r.lhs = nt) && decide (la ∈ r.lookaheads)) with
-  | none => have hfalse := List.find?_eq_none.mp hfind r hmem; rw [hpred] at hfalse; exact absurd rfl hfalse
+  | none =>
+    have hfalse := List.find?_eq_none.mp hfind r hmem
+    rw [hpred] at hfalse
+    exact absurd rfl hfalse
   | some r' =>
     have hSound := dispatch_sound rules nt la r'.prodId r'.action (by unfold dispatch; rw [hfind])
-    have hEq := ll2_unique_dispatch rules hDisj nt la r'.prodId p r'.action act hSound ⟨r, hmem, hlhs, hp, ha, hla⟩
+    have hEq := ll2_unique_dispatch rules hDisj nt la r'.prodId p r'.action act hSound
+      ⟨r, hmem, hlhs, hp, ha, hla⟩
     unfold dispatch; rw [hfind]; dsimp only; rw [hEq.1, hEq.2]
 
 /-- Dispatch Table Order Independence. -/
@@ -366,13 +389,15 @@ theorem dispatch_order_independent {Tok : Type} [DecidableEq Tok]
   cases h₁ : dispatch rules₁ nt la with
   | some pa =>
     rcases dispatch_sound rules₁ nt la pa.1 pa.2 h₁ with ⟨r, hr₁, hlhs, hp, ha, hla⟩
-    exact (dispatch_complete rules₂ hDisj₂ nt la pa.1 pa.2 ⟨r, (hSame r).mp hr₁, hlhs, hp, ha, hla⟩).symm
+    exact (dispatch_complete rules₂ hDisj₂ nt la pa.1 pa.2
+      ⟨r, (hSame r).mp hr₁, hlhs, hp, ha, hla⟩).symm
   | none =>
     cases h₂ : dispatch rules₂ nt la with
     | none => rfl
     | some pa =>
       rcases dispatch_sound rules₂ nt la pa.1 pa.2 h₂ with ⟨r, hr₂, hlhs, hp, ha, hla⟩
-      have hcontra := dispatch_complete rules₁ hDisj₁ nt la pa.1 pa.2 ⟨r, (hSame r).mpr hr₂, hlhs, hp, ha, hla⟩
+      have hcontra := dispatch_complete rules₁ hDisj₁ nt la pa.1 pa.2
+        ⟨r, (hSame r).mpr hr₂, hlhs, hp, ha, hla⟩
       rw [h₁] at hcontra; cases hcontra
 
 inductive GiftTok where
@@ -384,7 +409,8 @@ def giftStmtRules : List (Rule GiftTok) :=
   , { lhs := 0, prodId := 2, action := .shift,  lookaheads := [(.kwVar, .ident)] }
   , { lhs := 0, prodId := 3, action := .shift,  lookaheads := [(.ident, .eq)] }
   , { lhs := 0, prodId := 4, action := .shift,  lookaheads := [(.ident, .lparen)] }
-  , { lhs := 0, prodId := 5, action := .reduce, lookaheads := [(.kwReturn, .semi), (.kwReturn, .ident)] } ]
+  , { lhs := 0, prodId := 5, action := .reduce,
+      lookaheads := [(.kwReturn, .semi), (.kwReturn, .ident)] } ]
 
 theorem giftStmtRules_disjoint : PairwiseDisjoint giftStmtRules := by
   intro r₁ hr₁ r₂ hr₂ _ ⟨la, hla₁, hla₂⟩

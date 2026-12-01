@@ -4,7 +4,15 @@
 
 namespace Gift.SupplyChainSandbox
 
-inductive Cap where | pure | clock | fsRead | fsWrite | net | ffi | env deriving DecidableEq, Repr, BEq
+inductive Cap where
+  | pure
+  | clock
+  | fsRead
+  | fsWrite
+  | net
+  | ffi
+  | env
+  deriving DecidableEq, Repr, BEq
 
 instance : LawfulBEq Cap where
   eq_of_beq {a b} h := by cases a <;> cases b <;> first | rfl | cases h
@@ -18,7 +26,9 @@ theorem capSubset_trans {xs ys zs : List Cap}
     (h1 : CapSubset xs ys) (h2 : CapSubset ys zs) : CapSubset xs zs :=
   fun c hc => h2 c (h1 c hc)
 theorem capSubset_nil_right {xs : List Cap} (h : CapSubset xs []) : xs = [] := by
-  cases xs with | nil => rfl | cons c cs => cases h c (List.Mem.head cs)
+  cases xs with
+  | nil => rfl
+  | cons c cs => cases h c (List.Mem.head cs)
 
 def capSubsetBool (xs ys : List Cap) : Bool := xs.all (fun c => ys.contains c)
 
@@ -52,7 +62,8 @@ inductive CanInvoke (graph : PkgGraph) : PkgManifest → Cap → Prop where
       (hSub : CanInvoke graph depM cap) : CanInvoke graph pkg cap
 
 inductive CanInvokeWithin (graph : PkgGraph) : Nat → PkgManifest → Cap → Prop where
-  | direct (d : Nat) (pkg : PkgManifest) (cap : Cap) (hOwn : cap ∈ pkg.ownCaps) : CanInvokeWithin graph d pkg cap
+  | direct (d : Nat) (pkg : PkgManifest) (cap : Cap) (hOwn : cap ∈ pkg.ownCaps) :
+      CanInvokeWithin graph d pkg cap
   | viaDep (d : Nat) (pkg depM : PkgManifest) (depId : PkgId) (cap : Cap)
       (hDep : depId ∈ pkg.deps) (hLookup : graph depId = some depM)
       (hSub : CanInvokeWithin graph d depM cap) : CanInvokeWithin graph (d + 1) pkg cap
@@ -104,7 +115,9 @@ theorem transitive_capability_confinement (graph : PkgGraph) (hGraph : GraphWell
 theorem pure_dep_no_caps (graph : PkgGraph) (hGraph : GraphWellBudgeted graph)
     (p : PkgManifest) (hPkg : PkgWellBudgeted graph p) (hEmpty : p.budget = []) (c : Cap) :
     ¬ CanInvoke graph p c := fun hInv => by
-  have hIn := transitive_capability_confinement graph hGraph p hPkg c hInv; rw [hEmpty] at hIn; cases hIn
+  have hIn := transitive_capability_confinement graph hGraph p hPkg c hInv
+  rw [hEmpty] at hIn
+  cases hIn
 
 theorem pure_dep_zero_rce (graph : PkgGraph) (hGraph : GraphWellBudgeted graph)
     (p : PkgManifest) (hPkg : PkgWellBudgeted graph p) (hEmpty : p.budget = []) :
@@ -137,7 +150,9 @@ structure BuildUnit where
   deriving DecidableEq, Repr
 
 def BuildTimeIsolated (graph : PkgGraph) (bu : BuildUnit) : Prop :=
-  CapSubset bu.manifest.budget buildTimeBudget ∧ PkgWellBudgeted graph bu.manifest ∧ GraphWellBudgeted graph
+  CapSubset bu.manifest.budget buildTimeBudget ∧
+  PkgWellBudgeted graph bu.manifest ∧
+  GraphWellBudgeted graph
 
 theorem build_time_zero_rce (graph : PkgGraph) (bu : BuildUnit) (hIso : BuildTimeIsolated graph bu)
     (dep : PkgManifest) (hReach : DependsOn graph bu.manifest dep) :
@@ -159,8 +174,10 @@ theorem diamond_dependency_intersection_confinement (graph : PkgGraph)
     (hReach1 : DependsOn graph p1 shared) (hReach2 : DependsOn graph p2 shared)
     (c : Cap) (hInv : CanInvoke graph shared c) :
     c ∈ p1.budget ∧ c ∈ p2.budget :=
-  ⟨transitive_capability_confinement graph hGraph p1 hWB1 c (canInvoke_of_dependsOn graph hReach1 hInv),
-   transitive_capability_confinement graph hGraph p2 hWB2 c (canInvoke_of_dependsOn graph hReach2 hInv)⟩
+  ⟨transitive_capability_confinement graph hGraph p1 hWB1 c
+     (canInvoke_of_dependsOn graph hReach1 hInv),
+   transitive_capability_confinement graph hGraph p2 hWB2 c
+     (canInvoke_of_dependsOn graph hReach2 hInv)⟩
 
 def checkPkgWellBudgeted (graph : PkgGraph) (pkg : PkgManifest) : Bool :=
   capSubsetBool pkg.ownCaps pkg.budget &&
@@ -178,7 +195,9 @@ theorem checkPkgWellBudgeted_iff (graph : PkgGraph) (pkg : PkgManifest) :
     have h := hDeps depId hMem
     cases hLookup : graph depId with
     | none => rw [hLookup] at h; cases h
-    | some depM => rw [hLookup] at h; exact ⟨depM, rfl, (capSubsetBool_iff depM.budget pkg.budget).mp h⟩
+    | some depM =>
+      rw [hLookup] at h
+      exact ⟨depM, rfl, (capSubsetBool_iff depM.budget pkg.budget).mp h⟩
   · rintro ⟨hOwn, hDeps⟩; refine ⟨hOwn, fun depId hMem => ?_⟩
     rcases hDeps depId hMem with ⟨depM, hLookup, hSub⟩
     rw [hLookup]; exact (capSubsetBool_iff depM.budget pkg.budget).mpr hSub
@@ -192,12 +211,15 @@ theorem graphOfList_mem {pkgs : List PkgManifest} {pid : PkgId} {pkg : PkgManife
 
 theorem checkGraphWellBudgeted_sound (pkgs : List PkgManifest)
     (hCheck : checkGraphWellBudgeted pkgs = true) : GraphWellBudgeted (graphOfList pkgs) :=
-  fun _ pkg hLookup => (checkPkgWellBudgeted_iff _ pkg).mp (List.all_eq_true.mp hCheck pkg (graphOfList_mem hLookup))
+  fun _ pkg hLookup =>
+    (checkPkgWellBudgeted_iff _ pkg).mp
+      (List.all_eq_true.mp hCheck pkg (graphOfList_mem hLookup))
 
 theorem checkGraphWellBudgeted_complete (pkgs : List PkgManifest)
     (hUnique : ∀ p, p ∈ pkgs → graphOfList pkgs p.id = some p)
     (hGraph : GraphWellBudgeted (graphOfList pkgs)) :
     checkGraphWellBudgeted pkgs = true :=
-  List.all_eq_true.mpr fun pkg hMem => (checkPkgWellBudgeted_iff _ pkg).mpr (hGraph pkg.id pkg (hUnique pkg hMem))
+  List.all_eq_true.mpr fun pkg hMem =>
+    (checkPkgWellBudgeted_iff _ pkg).mpr (hGraph pkg.id pkg (hUnique pkg hMem))
 
 end Gift.SupplyChainSandbox

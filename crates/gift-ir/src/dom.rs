@@ -21,11 +21,19 @@ pub enum DomStrategy {
 }
 
 fn block_slice(table: &[Vec<BlockId>], block: BlockId) -> &[BlockId] {
-    if block.is_none() { &[] } else { table.get(block.index()).map_or(&[], Vec::as_slice) }
+    if block.is_none() {
+        &[]
+    } else {
+        table.get(block.index()).map_or(&[], Vec::as_slice)
+    }
 }
 
 fn block_get<T: Copy>(table: &[T], block: BlockId, default: T) -> T {
-    if block.is_none() { default } else { table.get(block.index()).copied().unwrap_or(default) }
+    if block.is_none() {
+        default
+    } else {
+        table.get(block.index()).copied().unwrap_or(default)
+    }
 }
 
 /// Adjacency-list view of a function's control-flow graph indexed by [`BlockId`].
@@ -40,7 +48,11 @@ impl CfgView {
     /// Creates a CFG with `num_blocks` basic blocks (`0..num_blocks`) and the given `entry`.
     #[must_use]
     pub fn new(num_blocks: usize, entry: BlockId) -> Self {
-        Self { entry, succs: vec![Vec::new(); num_blocks], preds: vec![Vec::new(); num_blocks] }
+        Self {
+            entry,
+            succs: vec![Vec::new(); num_blocks],
+            preds: vec![Vec::new(); num_blocks],
+        }
     }
 
     /// Builds a [`CfgView`] directly from a successor adjacency list, populating predecessors.
@@ -65,14 +77,30 @@ impl CfgView {
         if u >= self.succs.len() || v >= self.succs.len() {
             return;
         }
-        if !self.succs[u].contains(&to) { self.succs[u].push(to); }
-        if !self.preds[v].contains(&from) { self.preds[v].push(from); }
+        if !self.succs[u].contains(&to) {
+            self.succs[u].push(to);
+        }
+        if !self.preds[v].contains(&from) {
+            self.preds[v].push(from);
+        }
     }
 
-    #[must_use] pub fn num_blocks(&self) -> usize { self.succs.len() }
-    #[must_use] pub const fn entry(&self) -> BlockId { self.entry }
-    #[must_use] pub fn succs(&self, block: BlockId) -> &[BlockId] { block_slice(&self.succs, block) }
-    #[must_use] pub fn preds(&self, block: BlockId) -> &[BlockId] { block_slice(&self.preds, block) }
+    #[must_use]
+    pub fn num_blocks(&self) -> usize {
+        self.succs.len()
+    }
+    #[must_use]
+    pub const fn entry(&self) -> BlockId {
+        self.entry
+    }
+    #[must_use]
+    pub fn succs(&self, block: BlockId) -> &[BlockId] {
+        block_slice(&self.succs, block)
+    }
+    #[must_use]
+    pub fn preds(&self, block: BlockId) -> &[BlockId] {
+        block_slice(&self.preds, block)
+    }
 }
 
 /// Dominator tree, Euler-tour dominance timestamps, and dominance frontiers.
@@ -115,7 +143,8 @@ impl DfsForest {
                     let v = succs[*next_idx];
                     *next_idx += 1;
                     if v.is_some() && v.index() < num_blocks && dfs_num[v.index()] == 0 {
-                        dfs_num[v.index()] = u32::try_from(vertex.len()).expect("DFS block count overflow");
+                        dfs_num[v.index()] =
+                            u32::try_from(vertex.len()).expect("DFS block count overflow");
                         vertex.push(v);
                         parent.push(dfs_num[u_blk.index()]);
                         stack.push((v, 0));
@@ -127,11 +156,20 @@ impl DfsForest {
             }
         }
         postorder.reverse();
-        Self { dfs_num, vertex, parent, rpo: postorder }
+        Self {
+            dfs_num,
+            vertex,
+            parent,
+            rpo: postorder,
+        }
     }
 
-    fn reachable_count(&self) -> usize { self.vertex.len() - 1 }
-    fn dfs_of(&self, block: BlockId) -> u32 { block_get(&self.dfs_num, block, 0) }
+    fn reachable_count(&self) -> usize {
+        self.vertex.len() - 1
+    }
+    fn dfs_of(&self, block: BlockId) -> u32 {
+        block_get(&self.dfs_num, block, 0)
+    }
 }
 
 impl DomTree {
@@ -157,7 +195,10 @@ impl DomTree {
     fn build_from_dfs(cfg: &CfgView, dfs: DfsForest, strategy: DomStrategy) -> Self {
         let (num_blocks, n) = (cfg.num_blocks(), dfs.reachable_count());
         let idom_dfs = compute_idoms(cfg, &dfs, strategy);
-        let (mut idom, mut children) = (vec![BlockId::NONE; num_blocks], vec![Vec::new(); num_blocks]);
+        let (mut idom, mut children) = (
+            vec![BlockId::NONE; num_blocks],
+            vec![Vec::new(); num_blocks],
+        );
 
         for w in 2..=n {
             let (b, d_dfs) = (dfs.vertex[w], idom_dfs[w] as usize);
@@ -167,7 +208,9 @@ impl DomTree {
                 children[d_blk.index()].push(b);
             }
         }
-        for ch in &mut children { ch.sort_unstable(); }
+        for ch in &mut children {
+            ch.sort_unstable();
+        }
 
         // Euler-tour timestamps on the dominator tree for O(1) dominance queries.
         let (mut dom_in, mut dom_out) = (vec![0u32; num_blocks], vec![0u32; num_blocks]);
@@ -195,7 +238,12 @@ impl DomTree {
         let mut df = vec![Vec::new(); num_blocks];
         for w in 1..=n {
             let b = dfs.vertex[w];
-            let preds: Vec<BlockId> = cfg.preds(b).iter().copied().filter(|&p| dfs.dfs_of(p) != 0).collect();
+            let preds: Vec<BlockId> = cfg
+                .preds(b)
+                .iter()
+                .copied()
+                .filter(|&p| dfs.dfs_of(p) != 0)
+                .collect();
             if preds.len() >= 2 || (b == cfg.entry() && !preds.is_empty()) {
                 let stop = idom[b.index()];
                 for p in preds {
@@ -213,20 +261,54 @@ impl DomTree {
         }
 
         Self {
-            entry: cfg.entry(), strategy, idom, children, df, dom_in, dom_out,
-            rpo: dfs.rpo, reachable_count: n,
+            entry: cfg.entry(),
+            strategy,
+            idom,
+            children,
+            df,
+            dom_in,
+            dom_out,
+            rpo: dfs.rpo,
+            reachable_count: n,
         }
     }
 
-    #[must_use] pub const fn strategy(&self) -> DomStrategy { self.strategy }
-    #[must_use] pub const fn entry(&self) -> BlockId { self.entry }
-    #[must_use] pub const fn reachable_count(&self) -> usize { self.reachable_count }
-    #[must_use] pub fn is_reachable(&self, block: BlockId) -> bool { block_get(&self.dom_in, block, 0) != 0 }
-    #[must_use] pub fn idom(&self, block: BlockId) -> BlockId { block_get(&self.idom, block, BlockId::NONE) }
-    #[must_use] pub fn idoms(&self) -> &[BlockId] { &self.idom }
-    #[must_use] pub fn dom_children(&self, block: BlockId) -> &[BlockId] { block_slice(&self.children, block) }
-    #[must_use] pub fn dominance_frontier(&self, block: BlockId) -> &[BlockId] { block_slice(&self.df, block) }
-    #[must_use] pub fn rpo(&self) -> &[BlockId] { &self.rpo }
+    #[must_use]
+    pub const fn strategy(&self) -> DomStrategy {
+        self.strategy
+    }
+    #[must_use]
+    pub const fn entry(&self) -> BlockId {
+        self.entry
+    }
+    #[must_use]
+    pub const fn reachable_count(&self) -> usize {
+        self.reachable_count
+    }
+    #[must_use]
+    pub fn is_reachable(&self, block: BlockId) -> bool {
+        block_get(&self.dom_in, block, 0) != 0
+    }
+    #[must_use]
+    pub fn idom(&self, block: BlockId) -> BlockId {
+        block_get(&self.idom, block, BlockId::NONE)
+    }
+    #[must_use]
+    pub fn idoms(&self) -> &[BlockId] {
+        &self.idom
+    }
+    #[must_use]
+    pub fn dom_children(&self, block: BlockId) -> &[BlockId] {
+        block_slice(&self.children, block)
+    }
+    #[must_use]
+    pub fn dominance_frontier(&self, block: BlockId) -> &[BlockId] {
+        block_slice(&self.df, block)
+    }
+    #[must_use]
+    pub fn rpo(&self) -> &[BlockId] {
+        &self.rpo
+    }
 
     /// Returns `true` if `a` dominates `b` (`a dom b`, reflexive) in $O(1)$ time.
     #[must_use]
@@ -239,7 +321,9 @@ impl DomTree {
 
     /// Returns `true` if `a` strictly dominates `b` (`a sdom b`, irreflexive) in $O(1)$ time.
     #[must_use]
-    pub fn strictly_dominates(&self, a: BlockId, b: BlockId) -> bool { a != b && self.dominates(a, b) }
+    pub fn strictly_dominates(&self, a: BlockId, b: BlockId) -> bool {
+        a != b && self.dominates(a, b)
+    }
 }
 
 /// Shared iterative path-compression state for Semi-NCA and Balanced Lengauer-Tarjan.
@@ -269,7 +353,9 @@ impl DsuState {
         }
         for &node in self.path_buf.iter().rev() {
             let anc = self.ancestor[node as usize];
-            if self.semi[self.label[anc as usize] as usize] < self.semi[self.label[node as usize] as usize] {
+            if self.semi[self.label[anc as usize] as usize]
+                < self.semi[self.label[node as usize] as usize]
+            {
                 self.label[node as usize] = self.label[anc as usize];
             }
             self.ancestor[node as usize] = self.ancestor[anc as usize];
@@ -281,10 +367,16 @@ impl DsuState {
             return if balanced { self.label[v as usize] } else { v };
         }
         self.compress(v);
-        if !balanced { return self.label[v as usize]; }
+        if !balanced {
+            return self.label[v as usize];
+        }
         let anc = self.ancestor[v as usize];
         let (lv, la) = (self.label[v as usize], self.label[anc as usize]);
-        if self.semi[la as usize] >= self.semi[lv as usize] { lv } else { la }
+        if self.semi[la as usize] >= self.semi[lv as usize] {
+            lv
+        } else {
+            la
+        }
     }
 
     fn link_balanced(&mut self, v: u32, w: u32, size: &mut [u32], child: &mut [u32]) {
@@ -316,7 +408,9 @@ impl DsuState {
 fn compute_idoms(cfg: &CfgView, dfs: &DfsForest, strategy: DomStrategy) -> Vec<u32> {
     let n = dfs.reachable_count();
     let mut idom = vec![0u32; n + 1];
-    if n <= 1 { return idom; }
+    if n <= 1 {
+        return idom;
+    }
 
     let mut dsu = DsuState::new(n);
     let balanced = strategy == DomStrategy::BalancedLengauerTarjan;
@@ -346,7 +440,11 @@ fn compute_idoms(cfg: &CfgView, dfs: &DfsForest, strategy: DomStrategy) -> Vec<u
             dsu.link_balanced(p_w, w as u32, &mut size, &mut child);
             for v in core::mem::take(&mut bucket[p_w as usize]) {
                 let u = dsu.eval(v, true);
-                idom[v as usize] = if dsu.semi[u as usize] < dsu.semi[v as usize] { u } else { p_w };
+                idom[v as usize] = if dsu.semi[u as usize] < dsu.semi[v as usize] {
+                    u
+                } else {
+                    p_w
+                };
             }
         } else {
             dsu.label[w] = w as u32;
@@ -357,10 +455,14 @@ fn compute_idoms(cfg: &CfgView, dfs: &DfsForest, strategy: DomStrategy) -> Vec<u
     // Phase 2: Explicit idom adjustment (NCA walk for Semi-NCA, bucket resolution for BLT).
     for w in 2..=n {
         if balanced {
-            if idom[w] != dsu.semi[w] { idom[w] = idom[idom[w] as usize]; }
+            if idom[w] != dsu.semi[w] {
+                idom[w] = idom[idom[w] as usize];
+            }
         } else {
             let mut d = dfs.parent[w];
-            while d > dsu.semi[w] { d = idom[d as usize]; }
+            while d > dsu.semi[w] {
+                d = idom[d as usize];
+            }
             idom[w] = d;
         }
     }
@@ -398,24 +500,41 @@ pub struct LoopForest {
 }
 
 impl LoopForest {
-    #[must_use] pub fn is_reducible(&self) -> bool { self.irreducible_sccs.is_empty() }
-    #[must_use] pub fn loop_headers(&self) -> Vec<BlockId> { self.loops.iter().map(|l| l.header).collect() }
-    #[must_use] pub fn loop_by_header(&self, header: BlockId) -> Option<&NaturalLoop> {
+    #[must_use]
+    pub fn is_reducible(&self) -> bool {
+        self.irreducible_sccs.is_empty()
+    }
+    #[must_use]
+    pub fn loop_headers(&self) -> Vec<BlockId> {
+        self.loops.iter().map(|l| l.header).collect()
+    }
+    #[must_use]
+    pub fn loop_by_header(&self, header: BlockId) -> Option<&NaturalLoop> {
         self.loops.iter().find(|l| l.header == header)
     }
-    #[must_use] pub fn loop_depth(&self, block: BlockId) -> u32 { block_get(&self.block_loop_depth, block, 0) }
+    #[must_use]
+    pub fn loop_depth(&self, block: BlockId) -> u32 {
+        block_get(&self.block_loop_depth, block, 0)
+    }
 }
 
 /// Computes strongly connected components of reachable blocks via iterative Tarjan SCC.
 #[must_use]
 pub fn compute_sccs(cfg: &CfgView) -> Vec<Scc> {
     let (n, entry) = (cfg.num_blocks(), cfg.entry());
-    if entry.is_none() || entry.index() >= n { return Vec::new(); }
+    if entry.is_none() || entry.index() >= n {
+        return Vec::new();
+    }
 
     let (mut index, mut lowlink, mut on_stack) = (vec![0u32; n], vec![0u32; n], vec![false; n]);
-    let (mut tarjan_stack, mut sccs, mut call_stack) = (vec![entry], Vec::new(), vec![(entry, 0usize)]);
+    let (mut tarjan_stack, mut sccs, mut call_stack) =
+        (vec![entry], Vec::new(), vec![(entry, 0usize)]);
     let mut next_index = 2u32;
-    (index[entry.index()], lowlink[entry.index()], on_stack[entry.index()]) = (1, 1, true);
+    (
+        index[entry.index()],
+        lowlink[entry.index()],
+        on_stack[entry.index()],
+    ) = (1, 1, true);
 
     while let Some((u, next_succ)) = call_stack.last_mut() {
         let (u_blk, u_idx) = (*u, u.index());
@@ -423,7 +542,9 @@ pub fn compute_sccs(cfg: &CfgView) -> Vec<Scc> {
         if *next_succ < succs.len() {
             let v = succs[*next_succ];
             *next_succ += 1;
-            if v.is_none() || v.index() >= n { continue; }
+            if v.is_none() || v.index() >= n {
+                continue;
+            }
             let v_idx = v.index();
             if index[v_idx] == 0 {
                 (index[v_idx], lowlink[v_idx], on_stack[v_idx]) = (next_index, next_index, true);
@@ -439,7 +560,9 @@ pub fn compute_sccs(cfg: &CfgView) -> Vec<Scc> {
                 while let Some(w) = tarjan_stack.pop() {
                     on_stack[w.index()] = false;
                     blocks.push(w);
-                    if w == u_blk { break; }
+                    if w == u_blk {
+                        break;
+                    }
                 }
                 blocks.sort_unstable();
                 let is_cyclic = blocks.len() > 1
@@ -462,13 +585,17 @@ pub fn compute_loops(cfg: &CfgView, dom: &DomTree) -> LoopForest {
     let mut header_back_edges: Vec<Vec<BlockId>> = vec![Vec::new(); n];
     for &u in dom.rpo() {
         for &h in cfg.succs(u) {
-            if dom.dominates(h, u) { header_back_edges[h.index()].push(u); }
+            if dom.dominates(h, u) {
+                header_back_edges[h.index()].push(u);
+            }
         }
     }
 
     let (mut loops, mut mark, mut worklist) = (Vec::new(), vec![false; n], Vec::new());
     for (h_idx, mut back_edges) in header_back_edges.into_iter().enumerate() {
-        if back_edges.is_empty() { continue; }
+        if back_edges.is_empty() {
+            continue;
+        }
         let header = BlockId(u32::try_from(h_idx).expect("block index overflow"));
         back_edges.sort_unstable();
         back_edges.dedup();
@@ -492,9 +619,17 @@ pub fn compute_loops(cfg: &CfgView, dom: &DomTree) -> LoopForest {
                 }
             }
         }
-        for &b in &body { mark[b.index()] = false; }
+        for &b in &body {
+            mark[b.index()] = false;
+        }
         body.sort_unstable();
-        loops.push(NaturalLoop { header, back_edges, blocks: body, depth: 1, parent_header: BlockId::NONE });
+        loops.push(NaturalLoop {
+            header,
+            back_edges,
+            blocks: body,
+            depth: 1,
+            parent_header: BlockId::NONE,
+        });
     }
 
     for i in 0..loops.len() {
@@ -520,25 +655,52 @@ pub fn compute_loops(cfg: &CfgView, dom: &DomTree) -> LoopForest {
 
     let mut irreducible_sccs = Vec::new();
     for (scc_idx, scc) in sccs.iter().enumerate() {
-        if !scc.is_cyclic { continue; }
-        for &b in &scc.blocks { mark[b.index()] = true; }
-        let entries = scc.blocks.iter().filter(|&&b| {
-            b == cfg.entry() || cfg.preds(b).iter().any(|&p| dom.is_reachable(p) && !mark[p.index()])
-        }).count();
-        for &b in &scc.blocks { mark[b.index()] = false; }
-        if entries >= 2 { irreducible_sccs.push(scc_idx); }
+        if !scc.is_cyclic {
+            continue;
+        }
+        for &b in &scc.blocks {
+            mark[b.index()] = true;
+        }
+        let entries = scc
+            .blocks
+            .iter()
+            .filter(|&&b| {
+                b == cfg.entry()
+                    || cfg
+                        .preds(b)
+                        .iter()
+                        .any(|&p| dom.is_reachable(p) && !mark[p.index()])
+            })
+            .count();
+        for &b in &scc.blocks {
+            mark[b.index()] = false;
+        }
+        if entries >= 2 {
+            irreducible_sccs.push(scc_idx);
+        }
     }
 
-    LoopForest { sccs, loops, irreducible_sccs, block_loop_depth }
+    LoopForest {
+        sccs,
+        loops,
+        irreducible_sccs,
+        block_loop_depth,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const fn b(id: u32) -> BlockId { BlockId(id) }
-    fn ids(xs: &[u32]) -> Vec<BlockId> { xs.iter().map(|&x| b(x)).collect() }
-    fn cfg_from(adj: &[&[u32]]) -> CfgView { CfgView::from_succs(b(0), adj.iter().map(|s| ids(s)).collect()) }
+    const fn b(id: u32) -> BlockId {
+        BlockId(id)
+    }
+    fn ids(xs: &[u32]) -> Vec<BlockId> {
+        xs.iter().map(|&x| b(x)).collect()
+    }
+    fn cfg_from(adj: &[&[u32]]) -> CfgView {
+        CfgView::from_succs(b(0), adj.iter().map(|s| ids(s)).collect())
+    }
 
     fn assert_strategies_agree(cfg: &CfgView) -> DomTree {
         let semi = DomTree::compute_with_strategy(cfg, DomStrategy::SemiNca);
@@ -546,18 +708,30 @@ mod tests {
         assert_eq!(semi.idoms(), blt.idoms(), "Semi-NCA and BLT idom mismatch");
         for i in 0..cfg.num_blocks() {
             let blk = b(i as u32);
-            assert_eq!(semi.dom_children(blk), blt.dom_children(blk), "dom_children mismatch at {blk:?}");
-            assert_eq!(semi.dominance_frontier(blk), blt.dominance_frontier(blk), "df mismatch at {blk:?}");
+            assert_eq!(
+                semi.dom_children(blk),
+                blt.dom_children(blk),
+                "dom_children mismatch at {blk:?}"
+            );
+            assert_eq!(
+                semi.dominance_frontier(blk),
+                blt.dominance_frontier(blk),
+                "df mismatch at {blk:?}"
+            );
         }
         DomTree::compute(cfg)
     }
 
     fn check_idoms(dom: &DomTree, pairs: &[(u32, u32)]) {
-        for &(blk, parent) in pairs { assert_eq!(dom.idom(b(blk)), b(parent)); }
+        for &(blk, parent) in pairs {
+            assert_eq!(dom.idom(b(blk)), b(parent));
+        }
     }
 
     fn check_df(dom: &DomTree, pairs: &[(u32, &[u32])]) {
-        for &(blk, df) in pairs { assert_eq!(dom.dominance_frontier(b(blk)), ids(df)); }
+        for &(blk, df) in pairs {
+            assert_eq!(dom.dominance_frontier(b(blk)), ids(df));
+        }
     }
 
     #[test]
@@ -568,7 +742,9 @@ mod tests {
         assert_eq!(dom.idom(b(0)), BlockId::NONE);
         check_idoms(&dom, &[(1, 0), (2, 0), (3, 0)]);
         assert_eq!(dom.dom_children(b(0)), ids(&[1, 2, 3]));
-        assert!(dom.dominates(b(0), b(3)) && !dom.dominates(b(1), b(3)) && !dom.dominates(b(2), b(3)));
+        assert!(
+            dom.dominates(b(0), b(3)) && !dom.dominates(b(1), b(3)) && !dom.dominates(b(2), b(3))
+        );
         check_df(&dom, &[(0, &[]), (1, &[3]), (2, &[3]), (3, &[])]);
         let loops = compute_loops(&cfg, &dom);
         assert!(loops.is_reducible() && loops.loop_headers().is_empty());
@@ -577,7 +753,9 @@ mod tests {
     #[test]
     fn linear_chain_and_unreachable_block() {
         let mut cfg = CfgView::new(6, b(0));
-        for (u, v) in [(0, 1), (1, 2), (2, 3), (3, 4), (5, 3)] { cfg.add_edge(b(u), b(v)); }
+        for (u, v) in [(0, 1), (1, 2), (2, 3), (3, 4), (5, 3)] {
+            cfg.add_edge(b(u), b(v));
+        }
         let dom = assert_strategies_agree(&cfg);
         assert_eq!(dom.reachable_count(), 5);
         assert!(!dom.is_reachable(b(5)) && dom.idom(b(5)) == BlockId::NONE);
@@ -598,9 +776,15 @@ mod tests {
         let forest = compute_loops(&cfg, &dom);
         assert!(forest.is_reducible() && forest.loop_headers() == ids(&[1, 2]));
         let outer = forest.loop_by_header(b(1)).expect("outer loop");
-        assert_eq!((outer.depth, outer.parent_header, &outer.blocks), (1, BlockId::NONE, &ids(&[1, 2, 3, 4])));
+        assert_eq!(
+            (outer.depth, outer.parent_header, &outer.blocks),
+            (1, BlockId::NONE, &ids(&[1, 2, 3, 4]))
+        );
         let inner = forest.loop_by_header(b(2)).expect("inner loop");
-        assert_eq!((inner.depth, inner.parent_header, &inner.blocks), (2, b(1), &ids(&[2, 3])));
+        assert_eq!(
+            (inner.depth, inner.parent_header, &inner.blocks),
+            (2, b(1), &ids(&[2, 3]))
+        );
         for (blk, depth) in [(0, 0), (1, 1), (2, 2), (3, 2), (4, 1), (5, 0)] {
             assert_eq!(forest.loop_depth(b(blk)), depth);
         }
@@ -613,7 +797,10 @@ mod tests {
         check_idoms(&dom, &[(1, 0), (2, 0), (3, 0)]);
         check_df(&dom, &[(1, &[2, 3]), (2, &[1, 3])]);
         let forest = compute_loops(&cfg, &dom);
-        assert!(!forest.is_reducible(), "two-entry cycle must be flagged irreducible");
+        assert!(
+            !forest.is_reducible(),
+            "two-entry cycle must be flagged irreducible"
+        );
         assert_eq!(forest.irreducible_sccs.len(), 1);
         assert!(forest.loop_headers().is_empty());
         let irr = &forest.sccs[forest.irreducible_sccs[0]];
@@ -626,11 +813,16 @@ mod tests {
         let mut cfg = CfgView::new(n, b(0));
         for i in 0..(n - 1) {
             cfg.add_edge(b(i as u32), b((i + 1) as u32));
-            if i + 2 < n && i % 64 == 0 { cfg.add_edge(b(i as u32), b((i + 2) as u32)); }
+            if i + 2 < n && i % 64 == 0 {
+                cfg.add_edge(b(i as u32), b((i + 2) as u32));
+            }
         }
         let dom = DomTree::compute(&cfg);
         assert_eq!(dom.strategy(), DomStrategy::BalancedLengauerTarjan);
         assert_eq!(dom.reachable_count(), n);
-        assert_eq!(dom.idoms(), DomTree::compute_with_strategy(&cfg, DomStrategy::SemiNca).idoms());
+        assert_eq!(
+            dom.idoms(),
+            DomTree::compute_with_strategy(&cfg, DomStrategy::SemiNca).idoms()
+        );
     }
 }

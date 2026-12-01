@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
-/-! Gift 23: `gift-vm` register-based bytecode ISA, weighted fuel termination, & Path-C DDC equivalence. -/
+/-! Gift 23: `gift-vm` register-based bytecode ISA, weighted fuel termination,
+    & Path-C DDC equivalence. -/
 
 namespace Gift23
 
@@ -16,14 +17,23 @@ inductive Instr where
   deriving Repr, DecidableEq
 
 def fuelCost : Instr → Nat
-  | .mul _ _ _ => 2 | _ => 1
+  | .mul _ _ _ => 2
+  | _ => 1
 
 theorem fuelCost_pos (i : Instr) : fuelCost i ≥ 1 := by cases i <;> simp [fuelCost]
 
 abbrev RegFile := Nat → Int
-def RegFile.set (regs : RegFile) (r : Nat) (v : Int) : RegFile := fun k => if k == r then v else regs k
-theorem RegFile.set_eq (regs : RegFile) (r : Nat) (v : Int) : (regs.set r v) r = v := by simp [RegFile.set]
-theorem RegFile.set_ne (regs : RegFile) (r k : Nat) (v : Int) (h : k ≠ r) : (regs.set r v) k = regs k := by simp [RegFile.set, h]
+
+def RegFile.set (regs : RegFile) (r : Nat) (v : Int) : RegFile :=
+  fun k => if k == r then v else regs k
+
+theorem RegFile.set_eq (regs : RegFile) (r : Nat) (v : Int) :
+    (regs.set r v) r = v := by
+  simp [RegFile.set]
+
+theorem RegFile.set_ne (regs : RegFile) (r k : Nat) (v : Int) (h : k ≠ r) :
+    (regs.set r v) k = regs k := by
+  simp [RegFile.set, h]
 
 structure VmState where
   pc : Nat
@@ -42,12 +52,21 @@ def vmStep (prog : List Instr) (st : VmState) : VmOutcome :=
     else
       let fuel' := st.fuel - cost
       match instr with
-      | .loadImm dst val => .running { pc := st.pc + 1, regs := st.regs.set dst val, fuel := fuel' }
-      | .mov dst src     => .running { pc := st.pc + 1, regs := st.regs.set dst (st.regs src), fuel := fuel' }
-      | .add dst r1 r2   => .running { pc := st.pc + 1, regs := st.regs.set dst (st.regs r1 + st.regs r2), fuel := fuel' }
-      | .sub dst r1 r2   => .running { pc := st.pc + 1, regs := st.regs.set dst (st.regs r1 - st.regs r2), fuel := fuel' }
-      | .mul dst r1 r2   => .running { pc := st.pc + 1, regs := st.regs.set dst (st.regs r1 * st.regs r2), fuel := fuel' }
-      | .jmp target      => .running { pc := target, regs := st.regs, fuel := fuel' }
+      | .loadImm dst val =>
+        .running { pc := st.pc + 1, regs := st.regs.set dst val, fuel := fuel' }
+      | .mov dst src =>
+        .running { pc := st.pc + 1, regs := st.regs.set dst (st.regs src), fuel := fuel' }
+      | .add dst r1 r2 =>
+        .running { pc := st.pc + 1, regs := st.regs.set dst (st.regs r1 + st.regs r2),
+                   fuel := fuel' }
+      | .sub dst r1 r2 =>
+        .running { pc := st.pc + 1, regs := st.regs.set dst (st.regs r1 - st.regs r2),
+                   fuel := fuel' }
+      | .mul dst r1 r2 =>
+        .running { pc := st.pc + 1, regs := st.regs.set dst (st.regs r1 * st.regs r2),
+                   fuel := fuel' }
+      | .jmp target =>
+        .running { pc := target, regs := st.regs, fuel := fuel' }
       | .brZero reg target =>
         if st.regs reg == 0 then .running { pc := target, regs := st.regs, fuel := fuel' }
         else .running { pc := st.pc + 1, regs := st.regs, fuel := fuel' }
@@ -103,8 +122,10 @@ inductive ArithExpr where
   deriving Repr, DecidableEq
 
 def evalExpr : ArithExpr → Int
-  | .lit v => v | .add e₁ e₂ => evalExpr e₁ + evalExpr e₂
-  | .sub e₁ e₂ => evalExpr e₁ - evalExpr e₂ | .mul e₁ e₂ => evalExpr e₁ * evalExpr e₂
+  | .lit v => v
+  | .add e₁ e₂ => evalExpr e₁ + evalExpr e₂
+  | .sub e₁ e₂ => evalExpr e₁ - evalExpr e₂
+  | .mul e₁ e₂ => evalExpr e₁ * evalExpr e₂
 
 def compileExpr : ArithExpr → Nat → List Instr
   | .lit v, dst     => [.loadImm dst v]
@@ -113,11 +134,14 @@ def compileExpr : ArithExpr → Nat → List Instr
   | .mul e₁ e₂, dst => compileExpr e₁ dst ++ compileExpr e₂ (dst + 1) ++ [.mul dst dst (dst + 1)]
 
 def wcfUpper : ArithExpr → Nat
-  | .lit _ => 1 | .add e₁ e₂ => wcfUpper e₁ + wcfUpper e₂ + 1
-  | .sub e₁ e₂ => wcfUpper e₁ + wcfUpper e₂ + 1 | .mul e₁ e₂ => wcfUpper e₁ + wcfUpper e₂ + 2
+  | .lit _ => 1
+  | .add e₁ e₂ => wcfUpper e₁ + wcfUpper e₂ + 1
+  | .sub e₁ e₂ => wcfUpper e₁ + wcfUpper e₂ + 1
+  | .mul e₁ e₂ => wcfUpper e₁ + wcfUpper e₂ + 2
 
 def blockFuelCost : List Instr → Nat
-  | [] => 0 | instr :: rest => fuelCost instr + blockFuelCost rest
+  | [] => 0
+  | instr :: rest => fuelCost instr + blockFuelCost rest
 
 theorem blockFuelCost_append (c₁ c₂ : List Instr) :
     blockFuelCost (c₁ ++ c₂) = blockFuelCost c₁ + blockFuelCost c₂ := by
@@ -184,7 +208,8 @@ theorem compileExpr_sound (e : ArithExpr) (dst : Nat) (regs : RegFile) (fuel : N
       regs' dst = evalExpr e ∧ (∀ r, r < dst → regs' r = regs r) := by
   induction e generalizing dst regs fuel with
   | lit v =>
-    refine ⟨regs.set dst v, ?_, by simp [evalExpr, RegFile.set], fun r hr => RegFile.set_ne regs dst r v (Nat.ne_of_lt hr)⟩
+    refine ⟨regs.set dst v, ?_, by simp [evalExpr, RegFile.set],
+      fun r hr => RegFile.set_ne regs dst r v (Nat.ne_of_lt hr)⟩
     simp [compileExpr, execBlock, fuelCost, wcfUpper] at hfuel ⊢; omega
   | add e₁ e₂ ih₁ ih₂ =>
     simp only [wcfUpper] at hfuel
@@ -192,8 +217,12 @@ theorem compileExpr_sound (e : ArithExpr) (dst : Nat) (regs : RegFile) (fuel : N
     obtain ⟨regs₂, hexec₂, hval₂, hframe₂⟩ := ih₂ (dst + 1) regs₁ (fuel - wcfUpper e₁) (by omega)
     refine ⟨regs₂.set dst (regs₂ dst + regs₂ (dst + 1)), ?_,
       by rw [RegFile.set_eq, hframe₂ dst (Nat.lt_succ_self dst), hval₁, hval₂]; rfl,
-      fun r hr => by rw [RegFile.set_ne _ _ _ _ (Nat.ne_of_lt hr), hframe₂ r (Nat.lt_trans hr (Nat.lt_succ_self dst))]; exact hframe₁ r hr⟩
-    simp only [compileExpr]; rw [execBlock_append _ _ _ _ _ _ (execBlock_append _ _ _ _ _ _ hexec₁ ▸ hexec₂)]
+      fun r hr => by
+        rw [RegFile.set_ne _ _ _ _ (Nat.ne_of_lt hr),
+          hframe₂ r (Nat.lt_trans hr (Nat.lt_succ_self dst))]
+        exact hframe₁ r hr⟩
+    simp only [compileExpr]
+    rw [execBlock_append _ _ _ _ _ _ (execBlock_append _ _ _ _ _ _ hexec₁ ▸ hexec₂)]
     simp only [execBlock, fuelCost]
     have hge1 : ¬ (fuel - wcfUpper e₁ - wcfUpper e₂ < 1) := by omega
     simp [hge1, wcfUpper]; omega
@@ -203,8 +232,12 @@ theorem compileExpr_sound (e : ArithExpr) (dst : Nat) (regs : RegFile) (fuel : N
     obtain ⟨regs₂, hexec₂, hval₂, hframe₂⟩ := ih₂ (dst + 1) regs₁ (fuel - wcfUpper e₁) (by omega)
     refine ⟨regs₂.set dst (regs₂ dst - regs₂ (dst + 1)), ?_,
       by rw [RegFile.set_eq, hframe₂ dst (Nat.lt_succ_self dst), hval₁, hval₂]; rfl,
-      fun r hr => by rw [RegFile.set_ne _ _ _ _ (Nat.ne_of_lt hr), hframe₂ r (Nat.lt_trans hr (Nat.lt_succ_self dst))]; exact hframe₁ r hr⟩
-    simp only [compileExpr]; rw [execBlock_append _ _ _ _ _ _ (execBlock_append _ _ _ _ _ _ hexec₁ ▸ hexec₂)]
+      fun r hr => by
+        rw [RegFile.set_ne _ _ _ _ (Nat.ne_of_lt hr),
+          hframe₂ r (Nat.lt_trans hr (Nat.lt_succ_self dst))]
+        exact hframe₁ r hr⟩
+    simp only [compileExpr]
+    rw [execBlock_append _ _ _ _ _ _ (execBlock_append _ _ _ _ _ _ hexec₁ ▸ hexec₂)]
     simp only [execBlock, fuelCost]
     have hge1 : ¬ (fuel - wcfUpper e₁ - wcfUpper e₂ < 1) := by omega
     simp [hge1, wcfUpper]; omega
@@ -214,8 +247,12 @@ theorem compileExpr_sound (e : ArithExpr) (dst : Nat) (regs : RegFile) (fuel : N
     obtain ⟨regs₂, hexec₂, hval₂, hframe₂⟩ := ih₂ (dst + 1) regs₁ (fuel - wcfUpper e₁) (by omega)
     refine ⟨regs₂.set dst (regs₂ dst * regs₂ (dst + 1)), ?_,
       by rw [RegFile.set_eq, hframe₂ dst (Nat.lt_succ_self dst), hval₁, hval₂]; rfl,
-      fun r hr => by rw [RegFile.set_ne _ _ _ _ (Nat.ne_of_lt hr), hframe₂ r (Nat.lt_trans hr (Nat.lt_succ_self dst))]; exact hframe₁ r hr⟩
-    simp only [compileExpr]; rw [execBlock_append _ _ _ _ _ _ (execBlock_append _ _ _ _ _ _ hexec₁ ▸ hexec₂)]
+      fun r hr => by
+        rw [RegFile.set_ne _ _ _ _ (Nat.ne_of_lt hr),
+          hframe₂ r (Nat.lt_trans hr (Nat.lt_succ_self dst))]
+        exact hframe₁ r hr⟩
+    simp only [compileExpr]
+    rw [execBlock_append _ _ _ _ _ _ (execBlock_append _ _ _ _ _ _ hexec₁ ▸ hexec₂)]
     simp only [execBlock, fuelCost]
     have hge2 : ¬ (fuel - wcfUpper e₁ - wcfUpper e₂ < 2) := by omega
     simp [hge2, wcfUpper]; omega

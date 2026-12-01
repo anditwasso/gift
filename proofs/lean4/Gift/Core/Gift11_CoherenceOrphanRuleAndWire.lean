@@ -39,8 +39,10 @@ theorem orphan_rule_global_coherence
     (h₁ : OrphanValid G d₁) (h₂ : OrphanValid G d₂)
     (htrait : d₁.traitId = d₂.traitId) (htype : d₁.targetTypeId = d₂.targetTypeId) :
     d₁.declMod = d₂.declMod := by
-  rcases h₁ with ⟨h1_dep_tr, h1_dep_ty, h1_own⟩; rcases h₂ with ⟨h2_dep_tr, h2_dep_ty, h2_own⟩
-  rw [← htrait] at h2_dep_tr h2_own; rw [← htype] at h2_dep_ty h2_own
+  rcases h₁ with ⟨h1_dep_tr, h1_dep_ty, h1_own⟩
+  rcases h₂ with ⟨h2_dep_tr, h2_dep_ty, h2_own⟩
+  rw [← htrait] at h2_dep_tr h2_own
+  rw [← htype] at h2_dep_ty h2_own
   exact G.dep_antisymm d₁.declMod d₂.declMod
     (h2_own.elim (fun h => by rw [h]; exact h1_dep_tr) (fun h => by rw [h]; exact h1_dep_ty))
     (h1_own.elim (fun h => by rw [h]; exact h2_dep_tr) (fun h => by rw [h]; exact h2_dep_ty))
@@ -52,7 +54,9 @@ theorem global_impl_uniqueness
     (d₁ d₂ : ImplDecl) (hm₁ : d₁ ∈ impls) (hm₂ : d₂ ∈ impls)
     (htrait : d₁.traitId = d₂.traitId) (htype : d₁.targetTypeId = d₂.targetTypeId) :
     d₁ = d₂ :=
-  hLocal d₁ hm₁ d₂ hm₂ (orphan_rule_global_coherence G d₁ d₂ (hValid d₁ hm₁) (hValid d₂ hm₂) htrait htype) htrait htype
+  hLocal d₁ hm₁ d₂ hm₂
+    (orphan_rule_global_coherence G d₁ d₂ (hValid d₁ hm₁) (hValid d₂ hm₂) htrait htype)
+    htrait htype
 
 /-- Multi-parameter impl declaration for RFC-2451 Ordered Covered-Type coherence. -/
 structure MultiImplDecl where
@@ -73,11 +77,15 @@ theorem ordered_covered_type_coherence
     (h₁ : OrderedCoveredValid G d₁) (h₂ : OrderedCoveredValid G d₂)
     (htrait : d₁.traitId = d₂.traitId) (hargs : d₁.typeArgs = d₂.typeArgs) :
     d₁.declMod = d₂.declMod := by
-  rcases h₁ with ⟨h1_tr, h1_args, h1_own⟩; rcases h₂ with ⟨h2_tr, h2_args, h2_own⟩
-  rw [← htrait] at h2_tr h2_own; rw [← hargs] at h2_args h2_own
+  rcases h₁ with ⟨h1_tr, h1_args, h1_own⟩
+  rcases h₂ with ⟨h2_tr, h2_args, h2_own⟩
+  rw [← htrait] at h2_tr h2_own
+  rw [← hargs] at h2_args h2_own
   exact G.dep_antisymm d₁.declMod d₂.declMod
-    (h2_own.elim (fun h => by rw [h]; exact h1_tr) (fun ⟨ty, hty, h⟩ => by rw [h]; exact h1_args ty hty))
-    (h1_own.elim (fun h => by rw [h]; exact h2_tr) (fun ⟨ty, hty, h⟩ => by rw [h]; exact h2_args ty hty))
+    (h2_own.elim (fun h => by rw [h]; exact h1_tr)
+      (fun ⟨ty, hty, h⟩ => by rw [h]; exact h1_args ty hty))
+    (h1_own.elim (fun h => by rw [h]; exact h2_tr)
+      (fun ⟨ty, hty, h⟩ => by rw [h]; exact h2_args ty hty))
 end Coherence
 
 section GFCBOR1
@@ -163,17 +171,22 @@ mutual
   theorem wireDepth_le_encode_length (v : WireVal) :
       wireDepth v ≤ (encode v).length := by
     match v with
-    | .wBool false | .wBool true | .wInt (.ofNat _) | .wInt (.negSucc _) | .wBytes _ => simp [wireDepth, encode]
+    | .wBool false | .wBool true | .wInt (.ofNat _) | .wInt (.negSucc _) | .wBytes _ =>
+      simp [wireDepth, encode]
     | .wSeq vs =>
       simp only [wireDepth, encode, List.length_cons, List.length_append]
-      have h1 := listMaxDepth_le_encodeList_length vs; have h2 := encodeNat_length_pos vs.length; omega
+      have h1 := listMaxDepth_le_encodeList_length vs
+      have h2 := encodeNat_length_pos vs.length
+      omega
   theorem listMaxDepth_le_encodeList_length (vs : List WireVal) :
       listMaxDepth vs ≤ (encodeList vs).length := by
     match vs with
     | [] => simp [listMaxDepth, encodeList]
     | v :: rest =>
       simp only [listMaxDepth, encodeList, List.length_append]
-      have h1 := wireDepth_le_encode_length v; have h2 := listMaxDepth_le_encodeList_length rest; omega
+      have h1 := wireDepth_le_encode_length v
+      have h2 := listMaxDepth_le_encodeList_length rest
+      omega
 end
 
 mutual
@@ -186,17 +199,24 @@ mutual
         if tag == tagBoolFalse then some (.wBool false, rest)
         else if tag == tagBoolTrue then some (.wBool true, rest)
         else if tag == tagIntPos then
-          match decodeNat rest with | some (n, rem) => some (.wInt (.ofNat n), rem) | none => none
+          match decodeNat rest with
+          | some (n, rem) => some (.wInt (.ofNat n), rem)
+          | none => none
         else if tag == tagIntNeg then
-          match decodeNat rest with | some (n, rem) => some (.wInt (.negSucc n), rem) | none => none
+          match decodeNat rest with
+          | some (n, rem) => some (.wInt (.negSucc n), rem)
+          | none => none
         else if tag == tagBytes then
           match decodeNat rest with
-          | some (len, rem) => if rem.length < len then none else some (.wBytes (rem.take len), rem.drop len)
+          | some (len, rem) =>
+            if rem.length < len then none else some (.wBytes (rem.take len), rem.drop len)
           | none => none
         else if tag == tagSeq then
           match decodeNat rest with
           | some (count, rem) =>
-            match decodeSeqFuel fuel count rem with | some (vs, rem') => some (.wSeq vs, rem') | none => none
+            match decodeSeqFuel fuel count rem with
+            | some (vs, rem') => some (.wSeq vs, rem')
+            | none => none
           | none => none
         else none
   def decodeSeqFuel : Nat → Nat → List UInt8 → Option (List WireVal × List UInt8)
@@ -211,7 +231,9 @@ mutual
 end
 
 def decode (bytes : List UInt8) : Option WireVal :=
-  match decodeWireFuel bytes.length bytes with | some (v, []) => some v | _ => none
+  match decodeWireFuel bytes.length bytes with
+  | some (v, []) => some v
+  | _ => none
 
 mutual
   theorem decodeWireFuel_encode (v : WireVal) (rest : List UInt8) (fuel : Nat)
@@ -228,8 +250,8 @@ mutual
           beq_self_eq_true, ↓reduceIte]
         simp [decodeNat_encodeNat]
       | .wInt (.negSucc n) =>
-        simp only [encode, List.cons_append, decodeWireFuel, tagBoolFalse, tagBoolTrue, tagIntPos, tagIntNeg,
-          beq_self_eq_true, ↓reduceIte]
+        simp only [encode, List.cons_append, decodeWireFuel, tagBoolFalse, tagBoolTrue, tagIntPos,
+          tagIntNeg, beq_self_eq_true, ↓reduceIte]
         simp [decodeNat_encodeNat]
       | .wBytes bs =>
         simp only [encode, List.cons_append, List.append_assoc, decodeWireFuel,
@@ -241,7 +263,8 @@ mutual
       | .wSeq vs =>
         simp only [wireDepth] at hfuel
         simp only [encode, List.cons_append, List.append_assoc, decodeWireFuel,
-          tagBoolFalse, tagBoolTrue, tagIntPos, tagIntNeg, tagBytes, tagSeq, beq_self_eq_true, ↓reduceIte,
+          tagBoolFalse, tagBoolTrue, tagIntPos, tagIntNeg, tagBytes, tagSeq,
+          beq_self_eq_true, ↓reduceIte,
           show ((5 : UInt8) == 0) = false by decide, show ((5 : UInt8) == 1) = false by decide,
           show ((5 : UInt8) == 2) = false by decide, show ((5 : UInt8) == 3) = false by decide,
           show ((5 : UInt8) == 4) = false by decide, Bool.false_eq_true, decodeNat_encodeNat]
@@ -323,16 +346,24 @@ def decodeFields : List FieldDef → WireRecord → Option (List (Nat × Option 
   | f :: fs, rec =>
     match decodeField rec f with
     | none => none
-    | some ov => match decodeFields fs rec with | none => none | some rest => some ((f.tag, ov) :: rest)
+    | some ov =>
+      match decodeFields fs rec with
+      | none => none
+      | some rest => some ((f.tag, ov) :: rest)
 
 def decodeRecord (s : RecordSchema) (rec : WireRecord) : Option (List (Nat × Option WireVal)) :=
   decodeFields s.fields rec
 
-def RecordSchema.addOptionalField (s : RecordSchema) (newTag : Nat) (name : String) : RecordSchema :=
-  { fields := s.fields ++ [{ tag := newTag, name := name, isOptional := true }], tombstones := s.tombstones, maxTag := newTag }
+def RecordSchema.addOptionalField (s : RecordSchema) (newTag : Nat) (name : String) :
+    RecordSchema :=
+  { fields := s.fields ++ [{ tag := newTag, name := name, isOptional := true }]
+    tombstones := s.tombstones
+    maxTag := newTag }
 
 def RecordSchema.retireTag (s : RecordSchema) (oldTag : Nat) : RecordSchema :=
-  { fields := s.fields.filter (fun f => f.tag != oldTag), tombstones := oldTag :: s.tombstones, maxTag := s.maxTag }
+  { fields := s.fields.filter (fun f => f.tag != oldTag)
+    tombstones := oldTag :: s.tombstones
+    maxTag := s.maxTag }
 
 /-- Helper: `lookupTag` returns `none` if `tag` does not occur in `rec`. -/
 theorem lookupTag_none_of_gt (rec : WireRecord) (tag bound : Nat)
@@ -350,7 +381,10 @@ theorem lookupTag_append_ne (rec : WireRecord) (t tag : Nat) (v : WireVal) (hne 
     lookupTag (rec ++ [(t, v)]) tag = lookupTag rec tag := by
   induction rec with
   | nil => simp [lookupTag, beq_false_of_ne hne]
-  | cons p rest ih => rcases p with ⟨t', v'⟩; simp only [List.cons_append, lookupTag]; split <;> first | rfl | exact ih
+  | cons p rest ih =>
+    rcases p with ⟨t', v'⟩
+    simp only [List.cons_append, lookupTag]
+    split <;> first | rfl | exact ih
 
 /-- Helper: `decodeFields` distributes over list append. -/
 theorem decodeFields_append (fs₁ fs₂ : List FieldDef) (rec : WireRecord)
@@ -382,19 +416,24 @@ theorem schema_retire_preserves_wellformed (s : RecordSchema) (hwf : s.WellForme
     (s.retireTag oldTag).WellFormed := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro t ht hact
-    simp only [RecordSchema.retireTag, RecordSchema.activeTags, List.mem_map, List.mem_filter, bne_iff_ne, ne_eq] at hact
+    simp only [RecordSchema.retireTag, RecordSchema.activeTags,
+      List.mem_map, List.mem_filter, bne_iff_ne, ne_eq] at hact
     rcases hact with ⟨f, ⟨hf_mem, hf_ne⟩, rfl⟩
     simp only [RecordSchema.retireTag, List.mem_cons] at ht
-    exact ht.elim (fun h => hf_ne h) (fun ht_old => hwf.tombstoneDisjoint f.tag ht_old (List.mem_map_of_mem hf_mem))
+    exact ht.elim
+      (fun h => hf_ne h)
+      (fun ht_old => hwf.tombstoneDisjoint f.tag ht_old (List.mem_map_of_mem hf_mem))
   · intro t ht
     simp only [RecordSchema.retireTag, RecordSchema.activeTags, List.mem_map, List.mem_filter] at ht
-    rcases ht with ⟨f, ⟨hf_mem, _⟩, rfl⟩; exact hwf.activeBounded f.tag (List.mem_map_of_mem hf_mem)
+    rcases ht with ⟨f, ⟨hf_mem, _⟩, rfl⟩
+    exact hwf.activeBounded f.tag (List.mem_map_of_mem hf_mem)
   · intro t ht; simp only [RecordSchema.retireTag, List.mem_cons] at ht
     exact ht.elim (fun h => by rw [h]; exact hle) (hwf.tombstonesBounded t)
   · simp only [RecordSchema.retireTag, RecordSchema.activeTags]
     exact hwf.activeNodup.sublist (List.filter_sublist.map FieldDef.tag)
 
-/-- Appending an optional field with `newTag > s.maxTag` preserves well-formedness and backward-compatible decoding. -/
+/-- Appending an optional field with `newTag > s.maxTag` preserves well-formedness
+    and backward-compatible decoding. -/
 theorem schema_tombstone_disjoint_preserved
     (s : RecordSchema) (hwf : s.WellFormed)
     (newTag : Nat) (name : String) (hgt : s.maxTag < newTag) :
@@ -410,21 +449,34 @@ theorem schema_tombstone_disjoint_preserved
     · intro t ht hact
       simp only [RecordSchema.addOptionalField, RecordSchema.activeTags, List.map_append,
         List.map_cons, List.map_nil, List.mem_append, List.mem_singleton] at hact
-      exact hact.elim (hwf.tombstoneDisjoint t ht) (fun h_eq => by have := hwf.tombstonesBounded t ht; omega)
+      exact hact.elim
+        (hwf.tombstoneDisjoint t ht)
+        (fun h_eq => by have := hwf.tombstonesBounded t ht; omega)
     · intro t ht
       simp only [RecordSchema.addOptionalField, RecordSchema.activeTags, List.map_append,
         List.map_cons, List.map_nil, List.mem_append, List.mem_singleton] at ht
       simp only [RecordSchema.addOptionalField]
-      exact ht.elim (fun h_old => by have := hwf.activeBounded t h_old; omega) (fun h_eq => by omega)
-    · intro t ht; simp only [RecordSchema.addOptionalField] at ht ⊢; have := hwf.tombstonesBounded t ht; omega
-    · simp only [RecordSchema.addOptionalField, RecordSchema.activeTags, List.map_append, List.map_cons, List.map_nil]
+      exact ht.elim
+        (fun h_old => by have := hwf.activeBounded t h_old; omega)
+        (fun h_eq => by omega)
+    · intro t ht
+      simp only [RecordSchema.addOptionalField] at ht ⊢
+      have := hwf.tombstonesBounded t ht
+      omega
+    · simp only [RecordSchema.addOptionalField, RecordSchema.activeTags,
+        List.map_append, List.map_cons, List.map_nil]
       rw [List.nodup_append]; refine ⟨hwf.activeNodup, by simp, fun a ha b hb => ?_⟩
       simp only [List.mem_singleton] at hb; have := hwf.activeBounded a ha; omega
   refine ⟨hwf', hwf'.tombstoneDisjoint, fun rec oldOut hrec hdec => ?_⟩
   unfold decodeRecord RecordSchema.addOptionalField
-  have hnew : decodeFields [{ tag := newTag, name := name, isOptional := true }] rec = some [(newTag, none)] := by
-    simp only [decodeFields, decodeField]; rw [lookupTag_none_of_gt rec newTag s.maxTag hrec hgt]; rfl
-  exact decodeFields_append s.fields [{ tag := newTag, name := name, isOptional := true }] rec oldOut [(newTag, none)] hdec hnew
+  have hnew :
+      decodeFields [{ tag := newTag, name := name, isOptional := true }] rec =
+      some [(newTag, none)] := by
+    simp only [decodeFields, decodeField]
+    rw [lookupTag_none_of_gt rec newTag s.maxTag hrec hgt]
+    rfl
+  exact decodeFields_append s.fields
+    [{ tag := newTag, name := name, isOptional := true }] rec oldOut [(newTag, none)] hdec hnew
 
 /-- Forward-compatible decoding of newly added tags by an older reader. -/
 theorem schema_forward_compat_decode

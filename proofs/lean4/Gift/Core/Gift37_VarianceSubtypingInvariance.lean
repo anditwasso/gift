@@ -44,7 +44,8 @@ theorem sub_ref_left_aux {X Y : STy} (h : Sub X Y) :
   induction h with
   | top _ => exact fun _ _ => .inr rfl
   | refl _ => exact fun _ hX => .inl hX
-  | trans _ h₂ ih₁ ih₂ => exact fun A hX => (ih₁ A hX).elim (ih₂ A) (fun hB => .inr (sub_top_left_aux h₂ hB))
+  | trans _ h₂ ih₁ ih₂ =>
+      exact fun A hX => (ih₁ A hX).elim (ih₂ A) (fun hB => .inr (sub_top_left_aux h₂ hB))
   | ref hEq => intro _ hX; cases hX; cases hEq; exact .inl rfl
   | _ => exact fun _ hX => nomatch hX
 
@@ -60,7 +61,9 @@ theorem sub_ref_right_aux {X Y : STy} (h : Sub X Y) :
   induction h with
   | bot _ => exact fun _ _ => .inr rfl
   | refl _ => exact fun _ hY => .inl hY
-  | trans h₁ _ ih₁ ih₂ => exact fun B hY => (ih₂ B hY).elim (ih₁ B) (fun hMid => .inr (sub_bot_right_aux h₁ hMid))
+  | trans h₁ _ ih₁ ih₂ =>
+      exact fun B hY =>
+        (ih₂ B hY).elim (ih₁ B) (fun hMid => .inr (sub_bot_right_aux h₁ hMid))
   | ref hEq => intro _ hY; cases hY; cases hEq; exact .inl rfl
   | _ => exact fun _ hY => nomatch hY
 
@@ -72,7 +75,8 @@ theorem sub_posInt_right_aux {X Y : STy} (h : Sub X Y) :
   induction h with
   | bot _ => exact fun _ => .inr rfl
   | refl _ => exact fun hY => .inl hY
-  | trans h₁ _ ih₁ ih₂ => exact fun hY => (ih₂ hY).elim ih₁ (fun hMid => .inr (sub_bot_right_aux h₁ hMid))
+  | trans h₁ _ ih₁ ih₂ =>
+      exact fun hY => (ih₂ hY).elim ih₁ (fun hMid => .inr (sub_bot_right_aux h₁ hMid))
   | _ => exact fun hY => nomatch hY
 
 theorem sub_posInt_right {T : STy} (h : Sub T .posInt) : T = .posInt ∨ T = .bot :=
@@ -151,8 +155,10 @@ inductive Eval : Env → Store → Expr → Val → Store → Prop where
   | fst : ∀ {env μ e v₁ v₂ μ₁}, Eval env μ e (.vPair v₁ v₂) μ₁ → Eval env μ (.fst e) v₁ μ₁
   | snd : ∀ {env μ e v₁ v₂ μ₁}, Eval env μ e (.vPair v₁ v₂) μ₁ → Eval env μ (.snd e) v₂ μ₁
   | loc : ∀ {env μ l}, Eval env μ (.loc l) (.vLoc l) μ
-  | mkRef : ∀ {env μ e v μ₁}, Eval env μ e v μ₁ → Eval env μ (.mkRef e) (.vLoc μ₁.length) (μ₁ ++ [v])
-  | deref : ∀ {env μ e} {l : Nat} {μ₁ v}, Eval env μ e (.vLoc l) μ₁ → μ₁[l]? = some v → Eval env μ (.deref e) v μ₁
+  | mkRef : ∀ {env μ e v μ₁},
+      Eval env μ e v μ₁ → Eval env μ (.mkRef e) (.vLoc μ₁.length) (μ₁ ++ [v])
+  | deref : ∀ {env μ e} {l : Nat} {μ₁ v},
+      Eval env μ e (.vLoc l) μ₁ → μ₁[l]? = some v → Eval env μ (.deref e) v μ₁
   | assign : ∀ {env μ e₁ e₂} {l : Nat} {μ₁ v₂ μ₂},
       Eval env μ e₁ (.vLoc l) μ₁ → Eval env μ₁ e₂ v₂ μ₂ → l < μ₂.length →
       Eval env μ (.assign e₁ e₂) v₂ (μ₂.set l v₂)
@@ -162,21 +168,25 @@ inductive HasType : Ctx → StoreTy → Expr → STy → Prop where
   | litInt : ∀ {Γ S n}, HasType Γ S (.litInt n) .int
   | litPosInt : ∀ {Γ S n}, n > 0 → HasType Γ S (.litInt n) .posInt
   | lam : ∀ {Γ S A body R}, HasType (A :: Γ) S body R → HasType Γ S (.lam A body) (.fn A R)
-  | app : ∀ {Γ S e₁ e₂ A R}, HasType Γ S e₁ (.fn A R) → HasType Γ S e₂ A → HasType Γ S (.app e₁ e₂) R
-  | pair : ∀ {Γ S e₁ e₂ A B}, HasType Γ S e₁ A → HasType Γ S e₂ B → HasType Γ S (.pair e₁ e₂) (.pair A B)
+  | app : ∀ {Γ S e₁ e₂ A R},
+      HasType Γ S e₁ (.fn A R) → HasType Γ S e₂ A → HasType Γ S (.app e₁ e₂) R
+  | pair : ∀ {Γ S e₁ e₂ A B},
+      HasType Γ S e₁ A → HasType Γ S e₂ B → HasType Γ S (.pair e₁ e₂) (.pair A B)
   | fst : ∀ {Γ S e A B}, HasType Γ S e (.pair A B) → HasType Γ S (.fst e) A
   | snd : ∀ {Γ S e A B}, HasType Γ S e (.pair A B) → HasType Γ S (.snd e) B
   | loc : ∀ {Γ S} {l : Nat} {T}, S[l]? = some T → HasType Γ S (.loc l) (.ref T)
   | mkRef : ∀ {Γ S e T}, HasType Γ S e T → HasType Γ S (.mkRef e) (.ref T)
   | deref : ∀ {Γ S e T}, HasType Γ S e (.ref T) → HasType Γ S (.deref e) T
-  | assign : ∀ {Γ S e₁ e₂ T}, HasType Γ S e₁ (.ref T) → HasType Γ S e₂ T → HasType Γ S (.assign e₁ e₂) T
+  | assign : ∀ {Γ S e₁ e₂ T},
+      HasType Γ S e₁ (.ref T) → HasType Γ S e₂ T → HasType Γ S (.assign e₁ e₂) T
   | sub : ∀ {Γ S e T U}, HasType Γ S e T → Sub T U → HasType Γ S e U
 
 mutual
   inductive ValHasType (S : StoreTy) : Val → STy → Prop where
     | vInt : ∀ n, ValHasType S (.vInt n) .int
     | vPosInt : ∀ n, n > 0 → ValHasType S (.vInt n) .posInt
-    | vPair : ∀ {v₁ v₂ A B}, ValHasType S v₁ A → ValHasType S v₂ B → ValHasType S (.vPair v₁ v₂) (.pair A B)
+    | vPair : ∀ {v₁ v₂ A B},
+        ValHasType S v₁ A → ValHasType S v₂ B → ValHasType S (.vPair v₁ v₂) (.pair A B)
     | vLoc : ∀ {l : Nat} {T}, S[l]? = some T → ValHasType S (.vLoc l) (.ref T)
     | vClosure : ∀ {env Γ paramTy body R},
         EnvWellTyped S Γ env → HasType (paramTy :: Γ) S body R →
@@ -185,7 +195,8 @@ mutual
 
   inductive EnvWellTyped (S : StoreTy) : Ctx → Env → Prop where
     | nil  : EnvWellTyped S [] []
-    | cons : ∀ {T Γ v env}, ValHasType S v T → EnvWellTyped S Γ env → EnvWellTyped S (T :: Γ) (v :: env)
+    | cons : ∀ {T Γ v env},
+        ValHasType S v T → EnvWellTyped S Γ env → EnvWellTyped S (T :: Γ) (v :: env)
 end
 
 def StoreTyExt (S₁ S₂ : StoreTy) : Prop := ∀ (l : Nat) (T : STy), S₁[l]? = some T → S₂[l]? = some T
@@ -200,7 +211,8 @@ theorem storeTyExt_append (S : StoreTy) (T : STy) : StoreTyExt S (S ++ [T]) := b
   · rw [List.getElem?_eq_none (Nat.le_of_not_lt hlt)] at h; cases h
 
 def StoreWellTyped (S : StoreTy) (μ : Store) : Prop :=
-  μ.length = S.length ∧ ∀ (l : Nat) (T : STy), S[l]? = some T → ∃ v, μ[l]? = some v ∧ ValHasType S v T
+  μ.length = S.length ∧
+    ∀ (l : Nat) (T : STy), S[l]? = some T → ∃ v, μ[l]? = some v ∧ ValHasType S v T
 
 -- 3. Monotonicity & Canonical Forms
 theorem hasType_mono {Γ S₁ S₂ e T} (hExt : StoreTyExt S₁ S₂) (hTy : HasType Γ S₁ e T) :
@@ -246,7 +258,8 @@ theorem env_lookup_wellTyped {S : StoreTy} {Γ : Ctx} {env : Env} {x : Nat} {T :
   | .cons hv _, 0 => by simp at hΓ hE; cases hΓ; cases hE; exact hv
   | .cons _ henv, _ + 1 => by simp at hΓ hE; exact env_lookup_wellTyped henv hΓ hE
 
-theorem val_bot_absurd_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType S v T) : T = .bot → False :=
+theorem val_bot_absurd_aux {S : StoreTy} {v : Val} {T : STy}
+    (h : ValHasType S v T) : T = .bot → False :=
   match h with
   | .sub h₁ hsub => fun hT => by cases hT; exact val_bot_absurd_aux h₁ (sub_bot_right hsub)
   | .vInt _ => fun hT => nomatch hT
@@ -255,7 +268,8 @@ theorem val_bot_absurd_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType S v
   | .vLoc _ => fun hT => nomatch hT
   | .vClosure _ _ => fun hT => nomatch hT
 
-theorem val_bot_absurd {S : StoreTy} {v : Val} (h : ValHasType S v .bot) : False := val_bot_absurd_aux h rfl
+theorem val_bot_absurd {S : StoreTy} {v : Val} (h : ValHasType S v .bot) : False :=
+  val_bot_absurd_aux h rfl
 
 theorem val_posInt_canonical_aux {S : StoreTy} {v : Val} {T : STy}
     (h : ValHasType S v T) : T = .posInt → ∃ n : Int, v = .vInt n ∧ n > 0 :=
@@ -263,7 +277,8 @@ theorem val_posInt_canonical_aux {S : StoreTy} {v : Val} {T : STy}
   | .vPosInt n hpos => fun _ => ⟨n, rfl, hpos⟩
   | .sub h₁ hsub => fun hT => by
       cases hT
-      exact (sub_posInt_right hsub).elim (val_posInt_canonical_aux h₁) (fun hBot => by cases hBot; exact False.elim (val_bot_absurd h₁))
+      exact (sub_posInt_right hsub).elim (val_posInt_canonical_aux h₁)
+        (fun hBot => by cases hBot; exact False.elim (val_bot_absurd h₁))
   | .vInt _ => fun hT => nomatch hT
   | .vPair _ _ => fun hT => nomatch hT
   | .vLoc _ => fun hT => nomatch hT
@@ -278,7 +293,8 @@ theorem val_ref_canonical_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType 
   | .vLoc hl => fun _ hT => by cases hT; exact ⟨_, rfl, hl⟩
   | .sub h₁ hsub => fun A hT => by
       cases hT
-      exact (sub_ref_right hsub).elim (val_ref_canonical_aux h₁ A) (fun hBot => by cases hBot; exact False.elim (val_bot_absurd h₁))
+      exact (sub_ref_right hsub).elim (val_ref_canonical_aux h₁ A)
+        (fun hBot => by cases hBot; exact False.elim (val_bot_absurd h₁))
   | .vInt _ => fun _ hT => nomatch hT
   | .vPosInt _ _ => fun _ hT => nomatch hT
   | .vPair _ _ => fun _ hT => nomatch hT
@@ -293,8 +309,11 @@ theorem val_pair_canonical_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType
   | .vPair hv₁ hv₂ => fun _ _ hT => by cases hT; exact ⟨_, _, rfl, hv₁, hv₂⟩
   | .sub h₁ hsub => fun A B hT => by
       cases hT
-      exact (sub_pair_right hsub).elim (fun hBot => by cases hBot; exact False.elim (val_bot_absurd h₁))
-        (fun ⟨A', B', hEq, hA, hB⟩ => let ⟨v₁, v₂, hv, hv₁, hv₂⟩ := val_pair_canonical_aux h₁ A' B' hEq; ⟨v₁, v₂, hv, .sub hv₁ hA, .sub hv₂ hB⟩)
+      exact (sub_pair_right hsub).elim
+        (fun hBot => by cases hBot; exact False.elim (val_bot_absurd h₁))
+        (fun ⟨A', B', hEq, hA, hB⟩ =>
+          let ⟨v₁, v₂, hv, hv₁, hv₂⟩ := val_pair_canonical_aux h₁ A' B' hEq
+          ⟨v₁, v₂, hv, .sub hv₁ hA, .sub hv₂ hB⟩)
   | .vInt _ => fun _ _ hT => nomatch hT
   | .vPosInt _ _ => fun _ _ hT => nomatch hT
   | .vLoc _ => fun _ _ hT => nomatch hT
@@ -310,11 +329,17 @@ theorem val_fn_canonical_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType S
         v = .vClosure env paramTy body ∧ EnvWellTyped S Γ env ∧
         HasType (paramTy :: Γ) S body R' ∧ Sub A paramTy ∧ Sub R' R :=
   match h with
-  | .vClosure henv hbody => fun _ _ hT => by cases hT; exact ⟨_, _, _, _, _, rfl, henv, hbody, .refl _, .refl _⟩
+  | .vClosure henv hbody => fun _ _ hT => by
+      cases hT
+      exact ⟨_, _, _, _, _, rfl, henv, hbody, .refl _, .refl _⟩
   | .sub h₁ hsub => fun A R hT => by
       cases hT
-      exact (sub_fn_right hsub).elim (fun hBot => by cases hBot; exact False.elim (val_bot_absurd h₁))
-        (fun ⟨A', R', hEq, hA, hR⟩ => let ⟨env, Γ, p, b, R'', hv, henv, hbody, hA', hR'⟩ := val_fn_canonical_aux h₁ A' R' hEq; ⟨env, Γ, p, b, R'', hv, henv, hbody, .trans hA hA', .trans hR' hR⟩)
+      exact (sub_fn_right hsub).elim
+        (fun hBot => by cases hBot; exact False.elim (val_bot_absurd h₁))
+        (fun ⟨A', R', hEq, hA, hR⟩ =>
+          let ⟨env, Γ, p, b, R'', hv, henv, hbody, hA', hR'⟩ :=
+            val_fn_canonical_aux h₁ A' R' hEq
+          ⟨env, Γ, p, b, R'', hv, henv, hbody, .trans hA hA', .trans hR' hR⟩)
   | .vInt _ => fun _ _ hT => nomatch hT
   | .vPosInt _ _ => fun _ _ hT => nomatch hT
   | .vPair _ _ => fun _ _ hT => nomatch hT
@@ -343,7 +368,10 @@ theorem subsumption_preserves_safety
     suffices ∀ {Γ₀ S₀ e₀ T₀}, HasType Γ₀ S₀ e₀ T₀ → Γ₀ = Γ → S₀ = S → e₀ = .var _ →
         ∃ S', StoreTyExt S S' ∧ StoreWellTyped S' _ ∧ ValHasType S' _ T₀ from this hTy rfl rfl rfl
     intro Γ₀ S₀ e₀ T₀ hTy'; induction hTy' with
-    | var hΓ => intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq; exact ⟨_, storeTyExt_refl _, hStore, env_lookup_wellTyped hEnv hΓ hLookup⟩
+    | var hΓ =>
+        intro hΓEq hSEq heEq
+        subst hΓEq; subst hSEq; cases heEq
+        exact ⟨_, storeTyExt_refl _, hStore, env_lookup_wellTyped hEnv hΓ hLookup⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
   | litInt =>
@@ -351,8 +379,14 @@ theorem subsumption_preserves_safety
     suffices ∀ {Γ₀ S₀ e₀ T₀}, HasType Γ₀ S₀ e₀ T₀ → Γ₀ = Γ → S₀ = S → e₀ = .litInt _ →
         ∃ S', StoreTyExt S S' ∧ StoreWellTyped S' _ ∧ ValHasType S' _ T₀ from this hTy rfl rfl rfl
     intro Γ₀ S₀ e₀ T₀ hTy'; induction hTy' with
-    | litInt => intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq; exact ⟨_, storeTyExt_refl _, hStore, .vInt _⟩
-    | litPosInt hpos => intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq; exact ⟨_, storeTyExt_refl _, hStore, .vPosInt _ hpos⟩
+    | litInt =>
+        intro hΓEq hSEq heEq
+        subst hΓEq; subst hSEq; cases heEq
+        exact ⟨_, storeTyExt_refl _, hStore, .vInt _⟩
+    | litPosInt hpos =>
+        intro hΓEq hSEq heEq
+        subst hΓEq; subst hSEq; cases heEq
+        exact ⟨_, storeTyExt_refl _, hStore, .vPosInt _ hpos⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
   | lam =>
@@ -360,7 +394,10 @@ theorem subsumption_preserves_safety
     suffices ∀ {Γ₀ S₀ e₀ T₀}, HasType Γ₀ S₀ e₀ T₀ → Γ₀ = Γ → S₀ = S → e₀ = .lam _ _ →
         ∃ S', StoreTyExt S S' ∧ StoreWellTyped S' _ ∧ ValHasType S' _ T₀ from this hTy rfl rfl rfl
     intro Γ₀ S₀ e₀ T₀ hTy'; induction hTy' with
-    | lam hbody => intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq; exact ⟨_, storeTyExt_refl _, hStore, .vClosure hEnv hbody⟩
+    | lam hbody =>
+        intro hΓEq hSEq heEq
+        subst hΓEq; subst hSEq; cases heEq
+        exact ⟨_, storeTyExt_refl _, hStore, .vClosure hEnv hbody⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
   | app _ _ _ ih₁ ih₂ ihBody =>
@@ -371,8 +408,10 @@ theorem subsumption_preserves_safety
     | app hTy₁ hTy₂ =>
       intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq
       rcases ih₁ hTy₁ hEnv hStore with ⟨S₁, hExt₁, hStore₁, hv₁⟩
-      rcases ih₂ (hasType_mono hExt₁ hTy₂) (envWellTyped_mono hExt₁ hEnv) hStore₁ with ⟨S₂, hExt₂, hStore₂, hv₂⟩
-      rcases val_fn_canonical (valHasType_mono hExt₂ hv₁) with ⟨_, _, _, _, _, hClosEq, hEnvC, hBodyTy, hSubArg, hSubRet⟩
+      rcases ih₂ (hasType_mono hExt₁ hTy₂) (envWellTyped_mono hExt₁ hEnv) hStore₁ with
+        ⟨S₂, hExt₂, hStore₂, hv₂⟩
+      rcases val_fn_canonical (valHasType_mono hExt₂ hv₁) with
+        ⟨_, _, _, _, _, hClosEq, hEnvC, hBodyTy, hSubArg, hSubRet⟩
       cases hClosEq
       rcases ihBody hBodyTy (.cons (.sub hv₂ hSubArg) hEnvC) hStore₂ with ⟨S₃, hExt₃, hStore₃, hv₃⟩
       exact ⟨S₃, storeTyExt_trans hExt₁ (storeTyExt_trans hExt₂ hExt₃), hStore₃, .sub hv₃ hSubRet⟩
@@ -386,7 +425,8 @@ theorem subsumption_preserves_safety
     | pair hTy₁ hTy₂ =>
       intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq
       rcases ih₁ hTy₁ hEnv hStore with ⟨S₁, hExt₁, hStore₁, hv₁⟩
-      rcases ih₂ (hasType_mono hExt₁ hTy₂) (envWellTyped_mono hExt₁ hEnv) hStore₁ with ⟨S₂, hExt₂, hStore₂, hv₂⟩
+      rcases ih₂ (hasType_mono hExt₁ hTy₂) (envWellTyped_mono hExt₁ hEnv) hStore₁ with
+        ⟨S₂, hExt₂, hStore₂, hv₂⟩
       exact ⟨S₂, storeTyExt_trans hExt₁ hExt₂, hStore₂, .vPair (valHasType_mono hExt₂ hv₁) hv₂⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
@@ -398,7 +438,9 @@ theorem subsumption_preserves_safety
     | fst hTyP =>
       intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq
       rcases ihP hTyP hEnv hStore with ⟨S₁, hExt₁, hStore₁, hvP⟩
-      rcases val_pair_canonical hvP with ⟨_, _, hEq, hv₁, _⟩; cases hEq; exact ⟨S₁, hExt₁, hStore₁, hv₁⟩
+      rcases val_pair_canonical hvP with ⟨_, _, hEq, hv₁, _⟩
+      cases hEq
+      exact ⟨S₁, hExt₁, hStore₁, hv₁⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
   | snd _ ihP =>
@@ -409,7 +451,9 @@ theorem subsumption_preserves_safety
     | snd hTyP =>
       intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq
       rcases ihP hTyP hEnv hStore with ⟨S₁, hExt₁, hStore₁, hvP⟩
-      rcases val_pair_canonical hvP with ⟨_, _, hEq, _, hv₂⟩; cases hEq; exact ⟨S₁, hExt₁, hStore₁, hv₂⟩
+      rcases val_pair_canonical hvP with ⟨_, _, hEq, _, hv₂⟩
+      cases hEq
+      exact ⟨S₁, hExt₁, hStore₁, hv₂⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
   | loc =>
@@ -417,7 +461,10 @@ theorem subsumption_preserves_safety
     suffices ∀ {Γ₀ S₀ e₀ T₀}, HasType Γ₀ S₀ e₀ T₀ → Γ₀ = Γ → S₀ = S → e₀ = .loc _ →
         ∃ S', StoreTyExt S S' ∧ StoreWellTyped S' _ ∧ ValHasType S' _ T₀ from this hTy rfl rfl rfl
     intro Γ₀ S₀ e₀ T₀ hTy'; induction hTy' with
-    | loc hLoc => intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq; exact ⟨_, storeTyExt_refl _, hStore, .vLoc hLoc⟩
+    | loc hLoc =>
+        intro hΓEq hSEq heEq
+        subst hΓEq; subst hSEq; cases heEq
+        exact ⟨_, storeTyExt_refl _, hStore, .vLoc hLoc⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
   | @mkRef _ _ _ v_alloc μ₁ _ ihE =>
@@ -435,15 +482,20 @@ theorem subsumption_preserves_safety
         by_cases hlt : l' < S₁.length
         · rw [List.getElem?_append_left hlt] at hS₂
           rcases hCells₁ l' T' hS₂ with ⟨val, hμ₁, hval⟩
-          exact ⟨val, by rw [List.getElem?_append_left (show l' < μ₁.length by omega)]; exact hμ₁, valHasType_mono hExt₂ hval⟩
+          exact ⟨val,
+            by rw [List.getElem?_append_left (show l' < μ₁.length by omega)]; exact hμ₁,
+            valHasType_mono hExt₂ hval⟩
         · rw [List.getElem?_append_right (Nat.le_of_not_lt hlt)] at hS₂
           cases hdiff : l' - S₁.length with
           | zero =>
             have hlEq : l' = S₁.length := by omega
             subst hlEq; simp at hS₂; cases hS₂
-            exact ⟨v_alloc, by rw [← hLen₁, List.getElem?_append_right (Nat.le_refl _)]; simp, valHasType_mono hExt₂ hv⟩
+            exact ⟨v_alloc,
+              by rw [← hLen₁, List.getElem?_append_right (Nat.le_refl _)]; simp,
+              valHasType_mono hExt₂ hv⟩
           | succ _ => rw [hdiff] at hS₂; simp at hS₂
-      exact ⟨S₂, storeTyExt_trans hExt₁ hExt₂, hStore₂, .vLoc (by rw [hLen₁, List.getElem?_append_right (Nat.le_refl _)]; simp)⟩
+      exact ⟨S₂, storeTyExt_trans hExt₁ hExt₂, hStore₂,
+        .vLoc (by rw [hLen₁, List.getElem?_append_right (Nat.le_refl _)]; simp)⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
   | @deref _ _ _ l _ _ _ hRead ihE =>
@@ -455,7 +507,10 @@ theorem subsumption_preserves_safety
       intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq
       rcases ihE hTyE hEnv hStore with ⟨S₁, hExt₁, hStore₁, hvLoc⟩
       rcases val_ref_canonical hvLoc with ⟨_, hLocEq, hSl⟩; cases hLocEq
-      rcases hStore₁.2 l _ hSl with ⟨_, hμl, hval⟩; rw [hRead] at hμl; cases hμl; exact ⟨S₁, hExt₁, hStore₁, hval⟩
+      rcases hStore₁.2 l _ hSl with ⟨_, hμl, hval⟩
+      rw [hRead] at hμl
+      cases hμl
+      exact ⟨S₁, hExt₁, hStore₁, hval⟩
     | sub _ hsub ih => exact fun h₁ h₂ h₃ => lift_sub (ih h₁ h₂ h₃) hsub
     | _ => exact fun _ _ h => nomatch h
   | @assign _ _ _ _ l _ v₂ μ₂ _ _ hLt ih₁ ih₂ =>
@@ -466,7 +521,8 @@ theorem subsumption_preserves_safety
     | assign hTy₁ hTy₂ =>
       intro hΓEq hSEq heEq; subst hΓEq; subst hSEq; cases heEq
       rcases ih₁ hTy₁ hEnv hStore with ⟨S₁, hExt₁, hStore₁, hv₁⟩
-      rcases ih₂ (hasType_mono hExt₁ hTy₂) (envWellTyped_mono hExt₁ hEnv) hStore₁ with ⟨S₂, hExt₂, ⟨hLen₂, hCells₂⟩, hv₂⟩
+      rcases ih₂ (hasType_mono hExt₁ hTy₂) (envWellTyped_mono hExt₁ hEnv) hStore₁ with
+        ⟨S₂, hExt₂, ⟨hLen₂, hCells₂⟩, hv₂⟩
       rcases val_ref_canonical (valHasType_mono hExt₂ hv₁) with ⟨_, hLocEq, hSl⟩; cases hLocEq
       have hStore₂' : StoreWellTyped S₂ (μ₂.set l v₂) := by
         refine ⟨by simp [hLen₂], fun k Tk hSk => ?_⟩
@@ -497,36 +553,47 @@ inductive SubUnsound : STy → STy → Prop where
   | posInt_int : SubUnsound .posInt .int
   | refl       : ∀ T, SubUnsound T T
   | trans      : ∀ {A B C}, SubUnsound A B → SubUnsound B C → SubUnsound A C
-  | pair       : ∀ {A₁ A₂ B₁ B₂}, SubUnsound A₁ A₂ → SubUnsound B₁ B₂ → SubUnsound (.pair A₁ B₁) (.pair A₂ B₂)
-  | fn         : ∀ {A₁ A₂ R₁ R₂}, SubUnsound A₂ A₁ → SubUnsound R₁ R₂ → SubUnsound (.fn A₁ R₁) (.fn A₂ R₂)
+  | pair       : ∀ {A₁ A₂ B₁ B₂},
+      SubUnsound A₁ A₂ → SubUnsound B₁ B₂ → SubUnsound (.pair A₁ B₁) (.pair A₂ B₂)
+  | fn         : ∀ {A₁ A₂ R₁ R₂},
+      SubUnsound A₂ A₁ → SubUnsound R₁ R₂ → SubUnsound (.fn A₁ R₁) (.fn A₂ R₂)
   | ref_cov    : ∀ {A B}, SubUnsound A B → SubUnsound (.ref A) (.ref B)
 
 inductive HasTypeUnsound : Ctx → StoreTy → Expr → STy → Prop where
   | var : ∀ {Γ S} {x : Nat} {T}, Γ[x]? = some T → HasTypeUnsound Γ S (.var x) T
   | litInt : ∀ {Γ S n}, HasTypeUnsound Γ S (.litInt n) .int
   | litPosInt : ∀ {Γ S n}, n > 0 → HasTypeUnsound Γ S (.litInt n) .posInt
-  | lam : ∀ {Γ S A body R}, HasTypeUnsound (A :: Γ) S body R → HasTypeUnsound Γ S (.lam A body) (.fn A R)
-  | app : ∀ {Γ S e₁ e₂ A R}, HasTypeUnsound Γ S e₁ (.fn A R) → HasTypeUnsound Γ S e₂ A → HasTypeUnsound Γ S (.app e₁ e₂) R
-  | pair : ∀ {Γ S e₁ e₂ A B}, HasTypeUnsound Γ S e₁ A → HasTypeUnsound Γ S e₂ B → HasTypeUnsound Γ S (.pair e₁ e₂) (.pair A B)
+  | lam : ∀ {Γ S A body R},
+      HasTypeUnsound (A :: Γ) S body R → HasTypeUnsound Γ S (.lam A body) (.fn A R)
+  | app : ∀ {Γ S e₁ e₂ A R},
+      HasTypeUnsound Γ S e₁ (.fn A R) → HasTypeUnsound Γ S e₂ A →
+      HasTypeUnsound Γ S (.app e₁ e₂) R
+  | pair : ∀ {Γ S e₁ e₂ A B},
+      HasTypeUnsound Γ S e₁ A → HasTypeUnsound Γ S e₂ B →
+      HasTypeUnsound Γ S (.pair e₁ e₂) (.pair A B)
   | fst : ∀ {Γ S e A B}, HasTypeUnsound Γ S e (.pair A B) → HasTypeUnsound Γ S (.fst e) A
   | snd : ∀ {Γ S e A B}, HasTypeUnsound Γ S e (.pair A B) → HasTypeUnsound Γ S (.snd e) B
   | loc : ∀ {Γ S} {l : Nat} {T}, S[l]? = some T → HasTypeUnsound Γ S (.loc l) (.ref T)
   | mkRef : ∀ {Γ S e T}, HasTypeUnsound Γ S e T → HasTypeUnsound Γ S (.mkRef e) (.ref T)
   | deref : ∀ {Γ S e T}, HasTypeUnsound Γ S e (.ref T) → HasTypeUnsound Γ S (.deref e) T
-  | assign : ∀ {Γ S e₁ e₂ T}, HasTypeUnsound Γ S e₁ (.ref T) → HasTypeUnsound Γ S e₂ T → HasTypeUnsound Γ S (.assign e₁ e₂) T
+  | assign : ∀ {Γ S e₁ e₂ T},
+      HasTypeUnsound Γ S e₁ (.ref T) → HasTypeUnsound Γ S e₂ T →
+      HasTypeUnsound Γ S (.assign e₁ e₂) T
   | sub : ∀ {Γ S e T U}, HasTypeUnsound Γ S e T → SubUnsound T U → HasTypeUnsound Γ S e U
 
 /-- Under sound typing (`HasType`), aliasing a `ref posInt` location as `ref int` is rejected. -/
 theorem bad_alias_rejected_by_sound_typing : ¬ HasType [] [.posInt] (.loc 0) (.ref .int) := by
   intro h
-  suffices ∀ {Γ S e T}, HasType Γ S e T → Γ = [] → S = [.posInt] → e = .loc 0 → Sub (.ref .posInt) T from
+  suffices ∀ {Γ S e T},
+      HasType Γ S e T → Γ = [] → S = [.posInt] → e = .loc 0 → Sub (.ref .posInt) T from
     sub_ref_posInt_int_false (this h rfl rfl rfl)
   intro Γ S e T hTy; induction hTy with
   | loc hl => intro _ hSEq heEq; subst hSEq; cases heEq; simp at hl; cases hl; exact .refl _
   | sub _ hsub ih => exact fun hΓ hS he => .trans (ih hΓ hS he) hsub
   | _ => exact fun _ _ he => nomatch he
 
-/-- Covariant `Ref` counterexample: `(λ (r : Ref<Int>). r := -1) (loc 0)` breaks `posInt` store safety. -/
+/-- Covariant `Ref` counterexample: `(λ (r : Ref<Int>). r := -1) (loc 0)` breaks `posInt`
+store safety. -/
 theorem covariant_ref_unsound_counterexample :
     let S₀ : StoreTy := [.posInt]
     let μ₀ : Store   := [.vInt 1]
@@ -546,7 +613,8 @@ theorem covariant_ref_unsound_counterexample :
     | succ _ => simp at hS
   · exact .app (A := .ref .int) (R := .int) (.lam (.assign (T := .int) (.var rfl) .litInt))
       (.sub (T := .ref .posInt) (.loc rfl) (.ref_cov .posInt_int))
-  · exact .app .lam .loc (.assign (μ₂ := [.vInt 1]) (l := 0) (v₂ := .vInt (-1)) (.var rfl) .litInt (by decide))
+  · exact .app .lam .loc
+      (.assign (μ₂ := [.vInt 1]) (l := 0) (v₂ := .vInt (-1)) (.var rfl) .litInt (by decide))
   · intro hBad; rcases hBad.2 0 .posInt rfl with ⟨_, hμ₁, hv⟩; simp at hμ₁; cases hμ₁
     rcases val_posInt_canonical hv with ⟨_, hnEq, hpos⟩; cases hnEq; omega
   · rintro ⟨_, hμ₁, hpos⟩; simp at hμ₁; cases hμ₁; omega

@@ -156,7 +156,8 @@ def stepFunctional (h : Heap) (env : Env) (x : RootId) (a fresh : Addr) (newVal 
 def stepPerceusReuse (h : Heap) (env : Env) (a : Addr) (newVal : Val) : Heap × Env :=
   (heapSet h a (Option.some (1, newVal)), env)
 
-/-- **Perceus `rc == 1` In-Place Reuse Equivalence**: in-place reuse is observationally equivalent to functional drop + fresh alloc. -/
+/-- **Perceus `rc == 1` In-Place Reuse Equivalence**: in-place reuse is observationally equivalent
+to functional drop + fresh alloc. -/
 theorem perceus_reuse_equiv
     (h : Heap) (env : Env) (x : RootId) (a fresh : Addr) (oldVal newVal : Val)
     (hRootX : env x = Option.some a)
@@ -214,7 +215,8 @@ theorem count_pos_of_mem {l : List Addr} {a : Addr} (hMem : a ∈ l) : l.count a
     | head => simp
     | tail _ hTail => have := ih hTail; split <;> omega
 
-/-- **Perceus Liveness / No Use-After-Free (`perceus_rc_ge_1_live`)**: Under `ExactRc`, every live ref has `rc ≥ 1`. -/
+/-- **Perceus Liveness / No Use-After-Free (`perceus_rc_ge_1_live`)**: Under `ExactRc`, every live
+ref has `rc ≥ 1`. -/
 theorem perceus_rc_ge_1_live
     (roots : List Addr) (h : Heap) (a : Addr)
     (hInv : ExactRc roots h)
@@ -280,14 +282,18 @@ theorem perceus_reuse_preserves_exact_rc
   intro b
   by_cases hEq : b = a
   · subst hEq; exact ⟨fun _ => ⟨newVal, by simp [heapSet, hCountA]⟩, fun hZero => by omega⟩
-  · exact ⟨fun hPos => by obtain ⟨v', hv'⟩ := (hInv b).1 hPos; exact ⟨v', by simp [heapSet, hEq, hv']⟩,
-      fun hZero => by simp [heapSet, hEq, (hInv b).2 hZero]⟩
+  · exact
+      ⟨fun hPos => by
+          obtain ⟨v', hv'⟩ := (hInv b).1 hPos
+          exact ⟨v', by simp [heapSet, hEq, hv']⟩,
+        fun hZero => by simp [heapSet, hEq, (hInv b).2 hZero]⟩
 
 /-! SECTION 4: Acyclic Call-Graph 16 KB Stack Frame Upper Bound -/
 
 def STACK_LIMIT : Nat := 16384
 
-/-- Acyclic call graph with per-function `frameBytes`, direct `callees`, and strictly decreasing topological `rank`. -/
+/-- Acyclic call graph with per-function `frameBytes`, direct `callees`, and strictly decreasing
+topological `rank`. -/
 structure CallGraph where
   frameBytes : Nat → Nat
   callees    : Nat → List Nat
@@ -388,10 +394,15 @@ theorem traceStackBytes_le_target_bound
     (cg : CallGraph) (main : Nat) (rest : List Nat)
     (threadStackBytes maxStepStackBytes : Nat)
     (hLaw : maxStepStackBytes ≤ threadStackBytes / 4)
-    (hBound : ∀ f : Nat, cg.frameBytes f + maxList ((cg.callees f).map (maxStack cg)) ≤ maxStepStackBytes)
+    (hBound : ∀ f : Nat,
+      cg.frameBytes f + maxList ((cg.callees f).map (maxStack cg)) ≤ maxStepStackBytes)
     (hTrace : ValidTrace cg (main :: rest)) :
     traceStackBytes cg (main :: rest) ≤ maxStepStackBytes ∧
     traceStackBytes cg (main :: rest) ≤ threadStackBytes / 4 :=
-  let h3 := Nat.le_trans (trace_le_maxStack cg main rest hTrace) (by rw [maxStack_unfold]; exact hBound main)
+  let h3 :=
+    Nat.le_trans (trace_le_maxStack cg main rest hTrace)
+      (by
+        rw [maxStack_unfold]
+        exact hBound main)
   ⟨h3, Nat.le_trans h3 hLaw⟩
 end Gift03

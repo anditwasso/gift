@@ -75,14 +75,21 @@ theorem axiom_a2_single_step_bisim {S1 S2 Obs : Type}
       ∃ s1', M1.step s1 o s1' ∧ bisimRel L s1' s2') := by
   constructor
   · intro s1 s2 s1' o ⟨hM1, _, _, hEq⟩ hStep1; subst hEq
-    have hM1' : L.must1 s1' := by rw [← W.mustEq1] at hM1 ⊢; exact M1.stepPreservesMust s1 s1' o hM1 hStep1
+    have hM1' : L.must1 s1' := by
+      rw [← W.mustEq1] at hM1 ⊢
+      exact M1.stepPreservesMust s1 s1' o hM1 hStep1
     have hUp' := L.preserveUp s1' hM1'
     exact ⟨L.upcast s1', W.simForward s1 s1' o hM1 hStep1, ⟨hM1', hUp'.1, hUp'.2, rfl⟩⟩
   · intro s1 s2 s2' o ⟨hM1, hM2, hG2, hEq⟩ hStep2
-    obtain ⟨s1', hDown', hStep1⟩ := W.simBackward s2 s2' s1 o hM2 hG2 (by rw [← hEq]; exact L.getPut s1 hM1) hStep2
-    have hM2' : L.must2 s2' := by rw [← W.mustEq2] at hM2 ⊢; exact M2.stepPreservesMust s2 s2' o hM2 hStep2
+    obtain ⟨s1', hDown', hStep1⟩ :=
+      W.simBackward s2 s2' s1 o hM2 hG2 (by rw [← hEq]; exact L.getPut s1 hM1) hStep2
+    have hM2' : L.must2 s2' := by
+      rw [← W.mustEq2] at hM2 ⊢
+      exact M2.stepPreservesMust s2 s2' o hM2 hStep2
     have hG2' := W.stepPreservesGuard s2 s2' o hM2 hG2 hStep2
-    exact ⟨s1', hStep1, ⟨L.preserveDown s2' s1' hM2' hG2' hDown', hM2', hG2', L.putGetGuarded s2' s1' hM2' hG2' hDown'⟩⟩
+    exact ⟨s1', hStep1,
+      ⟨L.preserveDown s2' s1' hM2' hG2' hDown', hM2', hG2',
+       L.putGetGuarded s2' s1' hM2' hG2' hDown'⟩⟩
 
 theorem axiom_a2_trace_forward {S1 S2 Obs : Type}
     {M1 : EpochSTS S1 Obs} {M2 : EpochSTS S2 Obs} {L : EpochLens S1 S2}

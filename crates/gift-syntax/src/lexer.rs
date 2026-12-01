@@ -21,7 +21,10 @@ pub struct LexOutput {
 pub fn lex(src: &str) -> LexOutput {
     let mut lexer = Lexer::new(src);
     lexer.lex_all();
-    LexOutput { tokens: lexer.tokens, errors: lexer.errors }
+    LexOutput {
+        tokens: lexer.tokens,
+        errors: lexer.errors,
+    }
 }
 
 /// Returns `true` if `ch` is a forbidden Unicode Bidi control character.
@@ -41,32 +44,74 @@ const FORBIDDEN_LEGACY_KEYWORDS: &[&str] = &["unsafe", "usize"];
 const RADIX_PREFIXES: &[(u8, u8, u32)] = &[(b'x', b'X', 16), (b'b', b'B', 2), (b'o', b'O', 8)];
 
 const FORBIDDEN_PUNCT: &[(&[u8], LexErrorKind, &str)] = &[
-    (b"@", LexErrorKind::ForbiddenAt, "'@' attribute prefix is forbidden in Gift Core v1.0; use `by Path(...)` or `#N`"),
-    (b";", LexErrorKind::ForbiddenSemicolon, "explicit semicolon ';' is forbidden in Gift Core v1.0; statements terminate via newline ASI"),
-    (b"?.", LexErrorKind::ForbiddenOptionalChain, "optional chaining '?.' is forbidden in Gift Core v1.0; use postfix '?', '??', or '|>'"),
+    (
+        b"@",
+        LexErrorKind::ForbiddenAt,
+        "'@' attribute prefix is forbidden in Gift Core v1.0; use `by Path(...)` or `#N`",
+    ),
+    (
+        b";",
+        LexErrorKind::ForbiddenSemicolon,
+        "explicit semicolon ';' is forbidden in Gift Core v1.0; statements terminate via newline ASI",
+    ),
+    (
+        b"?.",
+        LexErrorKind::ForbiddenOptionalChain,
+        "optional chaining '?.' is forbidden in Gift Core v1.0; use postfix '?', '??', or '|>'",
+    ),
 ];
 
 /// Longest-match-first table covering all 47 non-brace punctuation and operator tokens.
 const PUNCT_TABLE: &[(&[u8], TokenKind)] = &[
     // 4-byte & 3-byte
-    (b"<==>", TokenKind::Iff), (b"..=", TokenKind::DotDotEq), (b"==>", TokenKind::Implies),
-    (b"<<=", TokenKind::ShlEq), (b">>=", TokenKind::ShrEq),
+    (b"<==>", TokenKind::Iff),
+    (b"..=", TokenKind::DotDotEq),
+    (b"==>", TokenKind::Implies),
+    (b"<<=", TokenKind::ShlEq),
+    (b">>=", TokenKind::ShrEq),
     // 2-byte
-    (b"..", TokenKind::DotDot), (b"??", TokenKind::QuestionQuestion), (b"->", TokenKind::Arrow),
-    (b"|>", TokenKind::PipeGt), (b"+=", TokenKind::PlusEq), (b"-=", TokenKind::MinusEq),
-    (b"*=", TokenKind::StarEq), (b"/=", TokenKind::SlashEq), (b"%=", TokenKind::PercentEq),
-    (b"&&", TokenKind::AmpAmp), (b"&=", TokenKind::AmpEq), (b"||", TokenKind::PipePipe),
-    (b"|=", TokenKind::PipeEq), (b"^=", TokenKind::CaretEq), (b"!=", TokenKind::BangEq),
-    (b"==", TokenKind::EqEq), (b"<=", TokenKind::LtEq), (b"<<", TokenKind::Shl),
-    (b">=", TokenKind::GtEq), (b">>", TokenKind::Shr),
+    (b"..", TokenKind::DotDot),
+    (b"??", TokenKind::QuestionQuestion),
+    (b"->", TokenKind::Arrow),
+    (b"|>", TokenKind::PipeGt),
+    (b"+=", TokenKind::PlusEq),
+    (b"-=", TokenKind::MinusEq),
+    (b"*=", TokenKind::StarEq),
+    (b"/=", TokenKind::SlashEq),
+    (b"%=", TokenKind::PercentEq),
+    (b"&&", TokenKind::AmpAmp),
+    (b"&=", TokenKind::AmpEq),
+    (b"||", TokenKind::PipePipe),
+    (b"|=", TokenKind::PipeEq),
+    (b"^=", TokenKind::CaretEq),
+    (b"!=", TokenKind::BangEq),
+    (b"==", TokenKind::EqEq),
+    (b"<=", TokenKind::LtEq),
+    (b"<<", TokenKind::Shl),
+    (b">=", TokenKind::GtEq),
+    (b">>", TokenKind::Shr),
     // 1-byte
-    (b"(", TokenKind::LParen), (b")", TokenKind::RParen), (b"[", TokenKind::LBracket),
-    (b"]", TokenKind::RBracket), (b",", TokenKind::Comma), (b":", TokenKind::Colon),
-    (b".", TokenKind::Dot), (b"#", TokenKind::Hash), (b"?", TokenKind::Question),
-    (b"+", TokenKind::Plus), (b"-", TokenKind::Minus), (b"*", TokenKind::Star),
-    (b"/", TokenKind::Slash), (b"%", TokenKind::Percent), (b"&", TokenKind::Amp),
-    (b"|", TokenKind::Pipe), (b"^", TokenKind::Caret), (b"~", TokenKind::Tilde),
-    (b"!", TokenKind::Bang), (b"=", TokenKind::Eq), (b"<", TokenKind::Lt),
+    (b"(", TokenKind::LParen),
+    (b")", TokenKind::RParen),
+    (b"[", TokenKind::LBracket),
+    (b"]", TokenKind::RBracket),
+    (b",", TokenKind::Comma),
+    (b":", TokenKind::Colon),
+    (b".", TokenKind::Dot),
+    (b"#", TokenKind::Hash),
+    (b"?", TokenKind::Question),
+    (b"+", TokenKind::Plus),
+    (b"-", TokenKind::Minus),
+    (b"*", TokenKind::Star),
+    (b"/", TokenKind::Slash),
+    (b"%", TokenKind::Percent),
+    (b"&", TokenKind::Amp),
+    (b"|", TokenKind::Pipe),
+    (b"^", TokenKind::Caret),
+    (b"~", TokenKind::Tilde),
+    (b"!", TokenKind::Bang),
+    (b"=", TokenKind::Eq),
+    (b"<", TokenKind::Lt),
     (b">", TokenKind::Gt),
 ];
 
@@ -167,12 +212,14 @@ impl<'a> Lexer<'a> {
 
     #[inline]
     fn emit(&mut self, kind: TokenKind, start: usize, end: usize) {
-        self.tokens.push(Token::new(kind, start as u32, (end - start) as u32));
+        self.tokens
+            .push(Token::new(kind, start as u32, (end - start) as u32));
     }
 
     #[inline]
     fn error(&mut self, kind: LexErrorKind, start: usize, end: usize, msg: impl Into<String>) {
-        self.errors.push(LexError::new(kind, start as u32, end as u32, msg));
+        self.errors
+            .push(LexError::new(kind, start as u32, end as u32, msg));
     }
 
     #[inline]
@@ -203,7 +250,10 @@ impl<'a> Lexer<'a> {
                 LexErrorKind::BidiControl,
                 self.pos,
                 end,
-                format!("forbidden Unicode Bidi control character U+{:04X}{ctx}", u32::from(ch)),
+                format!(
+                    "forbidden Unicode Bidi control character U+{:04X}{ctx}",
+                    u32::from(ch)
+                ),
             );
         }
         self.pos = end;
@@ -306,7 +356,11 @@ impl<'a> Lexer<'a> {
         }
         let b = text.as_bytes();
         let lead = if b[0] == b'_' { b[1] } else { b[0] };
-        let kind = if lead.is_ascii_uppercase() { TokenKind::UpperIdent } else { TokenKind::LowerIdent };
+        let kind = if lead.is_ascii_uppercase() {
+            TokenKind::UpperIdent
+        } else {
+            TokenKind::LowerIdent
+        };
         self.emit(kind, start, self.pos);
     }
 
@@ -315,7 +369,9 @@ impl<'a> Lexer<'a> {
     fn lex_number(&mut self, start: usize) {
         if self.bytes[start] == b'0'
             && let Some(next) = self.peek_at(1)
-            && let Some(&(_, _, radix)) = RADIX_PREFIXES.iter().find(|&&(lo, hi, _)| next == lo || next == hi)
+            && let Some(&(_, _, radix)) = RADIX_PREFIXES
+                .iter()
+                .find(|&&(lo, hi, _)| next == lo || next == hi)
         {
             self.lex_radix_int(start, radix);
             return;
@@ -343,9 +399,15 @@ impl<'a> Lexer<'a> {
             }
             let exp_start = self.pos;
             self.advance_while(is_dec_digit_or_sep);
-            if !self.bytes[exp_start..self.pos].iter().any(u8::is_ascii_digit) {
+            if !self.bytes[exp_start..self.pos]
+                .iter()
+                .any(u8::is_ascii_digit)
+            {
                 self.advance_while(is_ident_continue);
-                let msg = format!("malformed exponent in numeric literal `{}`", &self.src[start..self.pos]);
+                let msg = format!(
+                    "malformed exponent in numeric literal `{}`",
+                    &self.src[start..self.pos]
+                );
                 self.emit_error(LexErrorKind::InvalidNumber, start, self.pos, msg);
                 return;
             }
@@ -360,9 +422,15 @@ impl<'a> Lexer<'a> {
         }
 
         // Reject stray uppercase/underscore suffix immediately glued to a number
-        if self.peek().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_') {
+        if self
+            .peek()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
+        {
             self.advance_while(is_ident_continue);
-            let msg = format!("invalid suffix on numeric literal `{}`", &self.src[start..self.pos]);
+            let msg = format!(
+                "invalid suffix on numeric literal `{}`",
+                &self.src[start..self.pos]
+            );
             self.emit_error(LexErrorKind::InvalidNumber, start, self.pos, msg);
             return;
         }
@@ -392,7 +460,10 @@ impl<'a> Lexer<'a> {
             }
         }
         if !has_digit || invalid {
-            let msg = format!("invalid base-{radix} integer literal `{}`", &self.src[start..self.pos]);
+            let msg = format!(
+                "invalid base-{radix} integer literal `{}`",
+                &self.src[start..self.pos]
+            );
             self.emit_error(LexErrorKind::InvalidNumber, start, self.pos, msg);
         } else {
             self.emit(TokenKind::IntLit, start, self.pos);
@@ -407,14 +478,22 @@ impl<'a> Lexer<'a> {
             match b {
                 b'"' => {
                     self.pos += 1;
-                    let kind = if resuming { TokenKind::StringEnd } else { TokenKind::StringLit };
+                    let kind = if resuming {
+                        TokenKind::StringEnd
+                    } else {
+                        TokenKind::StringLit
+                    };
                     self.emit(kind, start, self.pos);
                     return;
                 }
                 b'{' => {
                     self.pos += 1;
                     self.interp_stack.push(0);
-                    let kind = if resuming { TokenKind::StringMid } else { TokenKind::StringStart };
+                    let kind = if resuming {
+                        TokenKind::StringMid
+                    } else {
+                        TokenKind::StringStart
+                    };
                     self.emit(kind, start, self.pos);
                     return;
                 }
@@ -438,7 +517,12 @@ impl<'a> Lexer<'a> {
                     }
                 }
                 0x00 => {
-                    self.error(LexErrorKind::UnexpectedChar, self.pos, self.pos + 1, NUL_MSG);
+                    self.error(
+                        LexErrorKind::UnexpectedChar,
+                        self.pos,
+                        self.pos + 1,
+                        NUL_MSG,
+                    );
                     self.pos += 1;
                 }
                 0x01..=0x7F => self.pos += 1,
@@ -447,7 +531,12 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
-        self.emit_error(LexErrorKind::UnterminatedString, start, self.pos, "unterminated string literal");
+        self.emit_error(
+            LexErrorKind::UnterminatedString,
+            start,
+            self.pos,
+            "unterminated string literal",
+        );
     }
 
     // ── Comments (SWAR 8-byte fast path) ─────────────────────────────────
@@ -471,7 +560,12 @@ impl<'a> Lexer<'a> {
             match b {
                 b'\n' | b'\r' => break,
                 0x00 => {
-                    self.error(LexErrorKind::UnexpectedChar, self.pos, self.pos + 1, NUL_MSG);
+                    self.error(
+                        LexErrorKind::UnexpectedChar,
+                        self.pos,
+                        self.pos + 1,
+                        NUL_MSG,
+                    );
                     self.pos += 1;
                 }
                 0x01..=0x7F => self.pos += 1,
@@ -611,8 +705,18 @@ mod tests {
         assert_eq!(
             kinds,
             vec![
-                InnerDocComment, Newline, OuterDocComment, Newline, LineComment, Newline,
-                Whitespace, LowerIdent, Whitespace, LineComment, Newline, Eof,
+                InnerDocComment,
+                Newline,
+                OuterDocComment,
+                Newline,
+                LineComment,
+                Newline,
+                Whitespace,
+                LowerIdent,
+                Whitespace,
+                LineComment,
+                Newline,
+                Eof,
             ]
         );
     }
@@ -628,7 +732,9 @@ mod tests {
             let out = lex(&src);
             assert_lossless(&src, &out);
             assert!(
-                out.errors.iter().any(|e| e.kind == LexErrorKind::BidiControl),
+                out.errors
+                    .iter()
+                    .any(|e| e.kind == LexErrorKind::BidiControl),
                 "expected BidiControl error for U+{:04X}",
                 u32::from(ch)
             );
@@ -644,7 +750,13 @@ mod tests {
         let out = lex(crlf);
         assert!(out.errors.is_empty());
         assert_lossless(crlf, &out);
-        assert_eq!(out.tokens.iter().filter(|t| t.kind == TokenKind::Newline).count(), 2);
+        assert_eq!(
+            out.tokens
+                .iter()
+                .filter(|t| t.kind == TokenKind::Newline)
+                .count(),
+            2
+        );
 
         let out_bare = check_errors("bind x = 1\rbind y = 2\n", &[LexErrorKind::BareCr]);
         assert_eq!(out_bare.errors[0].kind.code(), "E-LEX-CR");
@@ -656,8 +768,13 @@ mod tests {
         check_errors(
             "@derive(Eq); /* block */ a?.b __hidden unsafe usize",
             &[
-                ForbiddenAt, ForbiddenSemicolon, ForbiddenBlockComment, ForbiddenOptionalChain,
-                DoubleUnderscore, ForbiddenLegacyKeyword, ForbiddenLegacyKeyword,
+                ForbiddenAt,
+                ForbiddenSemicolon,
+                ForbiddenBlockComment,
+                ForbiddenOptionalChain,
+                DoubleUnderscore,
+                ForbiddenLegacyKeyword,
+                ForbiddenLegacyKeyword,
             ],
         );
     }
@@ -668,8 +785,17 @@ mod tests {
         check_non_trivia(
             r#""hello {name}, { { a } }, nested: {"inner {x}"}""#,
             &[
-                StringStart, LowerIdent, StringMid, LBrace, LowerIdent, RBrace,
-                StringMid, StringStart, LowerIdent, StringEnd, StringEnd,
+                StringStart,
+                LowerIdent,
+                StringMid,
+                LBrace,
+                LowerIdent,
+                RBrace,
+                StringMid,
+                StringStart,
+                LowerIdent,
+                StringEnd,
+                StringEnd,
             ],
         );
     }
@@ -680,9 +806,8 @@ mod tests {
         check_non_trivia(
             "0..10 0..=10 0.abs() 3.14 1e10 2.5e-3 50ms 100usd 0xff 0b1010 0o755",
             &[
-                IntLit, DotDot, IntLit, IntLit, DotDotEq, IntLit, IntLit, Dot, LowerIdent,
-                LParen, RParen, DecLit, FloatLit, FloatLit, UnitLit, UnitLit, IntLit, IntLit,
-                IntLit,
+                IntLit, DotDot, IntLit, IntLit, DotDotEq, IntLit, IntLit, Dot, LowerIdent, LParen,
+                RParen, DecLit, FloatLit, FloatLit, UnitLit, UnitLit, IntLit, IntLit, IntLit,
             ],
         );
     }
@@ -692,7 +817,12 @@ mod tests {
         use LexErrorKind::*;
         check_errors(
             "0x 0b102 1.5e+ \"unclosed",
-            &[InvalidNumber, InvalidNumber, InvalidNumber, UnterminatedString],
+            &[
+                InvalidNumber,
+                InvalidNumber,
+                InvalidNumber,
+                UnterminatedString,
+            ],
         );
     }
 

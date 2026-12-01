@@ -71,23 +71,56 @@ pub enum WasmEmitError {
     /// A function arena failed structural [`UpqFunctionArena::validate`].
     InvalidArena { fn_def_id: u64 },
     /// A node carries a reserved or invalid UPQ opcode byte.
-    InvalidOpCode { fn_def_id: u64, node_idx: usize, raw_op: u8 },
+    InvalidOpCode {
+        fn_def_id: u64,
+        node_idx: usize,
+        raw_op: u8,
+    },
     /// A valid UPQ opcode is not supported by the deterministic Wasm32 emitter.
-    UnsupportedOpCode { fn_def_id: u64, node_idx: usize, opcode: &'static str },
+    UnsupportedOpCode {
+        fn_def_id: u64,
+        node_idx: usize,
+        opcode: &'static str,
+    },
     /// An `ICmp` node carries an invalid [`CmpPred`] discriminant.
-    InvalidCmpPred { fn_def_id: u64, node_idx: usize, raw_pred: u32 },
+    InvalidCmpPred {
+        fn_def_id: u64,
+        node_idx: usize,
+        raw_pred: u32,
+    },
     /// A node operand references an out-of-bounds [`NodeId`].
-    OperandOutOfBounds { fn_def_id: u64, node_idx: usize, operand: u32, node_count: usize },
+    OperandOutOfBounds {
+        fn_def_id: u64,
+        node_idx: usize,
+        operand: u32,
+        node_count: usize,
+    },
     /// A control-flow target references an out-of-bounds [`gift_ir::upq::BlockId`].
-    BlockOutOfBounds { fn_def_id: u64, block_idx: usize, block_count: usize },
+    BlockOutOfBounds {
+        fn_def_id: u64,
+        block_idx: usize,
+        block_count: usize,
+    },
     /// A `Call` or `TailCall` references an unknown `fn_def_id`.
     UnresolvedCallee { fn_def_id: u64, callee_id: u64 },
     /// A `Call` or `TailCall` argument count does not match the callee signature.
-    CallArityMismatch { fn_def_id: u64, callee_id: u64, expected: usize, got: usize },
+    CallArityMismatch {
+        fn_def_id: u64,
+        callee_id: u64,
+        expected: usize,
+        got: usize,
+    },
     /// An `ExtSlice` operand range is out of bounds of `ext_operands`.
-    InvalidExtSlice { fn_def_id: u64, offset: u32, len: u32 },
+    InvalidExtSlice {
+        fn_def_id: u64,
+        offset: u32,
+        len: u32,
+    },
     /// Emitted `.wasm` binary meets or exceeds [`WASM_CLIENT_BUDGET_BYTES`].
-    ClientBudgetExceeded { actual_bytes: usize, budget_bytes: usize },
+    ClientBudgetExceeded {
+        actual_bytes: usize,
+        budget_bytes: usize,
+    },
     /// Structural WebAssembly binary validation failed.
     ValidationFailed(String),
 }
@@ -96,16 +129,82 @@ impl fmt::Display for WasmEmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyModule => write!(f, "UpqModule contains no functions"),
-            Self::InvalidArena { fn_def_id } => write!(f, "UpqFunctionArena fn_def_id={fn_def_id} failed structural validation"),
-            Self::InvalidOpCode { fn_def_id, node_idx, raw_op } => write!(f, "invalid UPQ opcode {raw_op:#04x} at fn_def_id={fn_def_id} node {node_idx}"),
-            Self::UnsupportedOpCode { fn_def_id, node_idx, opcode } => write!(f, "unsupported UPQ opcode {opcode} at fn_def_id={fn_def_id} node {node_idx}"),
-            Self::InvalidCmpPred { fn_def_id, node_idx, raw_pred } => write!(f, "invalid ICmp predicate {raw_pred} at fn_def_id={fn_def_id} node {node_idx}"),
-            Self::OperandOutOfBounds { fn_def_id, node_idx, operand, node_count } => write!(f, "operand NodeId({operand}) out of bounds (node_count={node_count}) at fn_def_id={fn_def_id} node {node_idx}"),
-            Self::BlockOutOfBounds { fn_def_id, block_idx, block_count } => write!(f, "target BlockId({block_idx}) out of bounds (block_count={block_count}) in fn_def_id={fn_def_id}"),
-            Self::UnresolvedCallee { fn_def_id, callee_id } => write!(f, "unresolved callee fn_def_id={callee_id} called from fn_def_id={fn_def_id}"),
-            Self::CallArityMismatch { fn_def_id, callee_id, expected, got } => write!(f, "call arity mismatch in fn_def_id={fn_def_id} calling fn_def_id={callee_id}: expected {expected}, got {got}"),
-            Self::InvalidExtSlice { fn_def_id, offset, len } => write!(f, "invalid ext_operands slice ({offset}, {len}) in fn_def_id={fn_def_id}"),
-            Self::ClientBudgetExceeded { actual_bytes, budget_bytes } => write!(f, "Wasm client binary size {actual_bytes} bytes violates < {budget_bytes} byte budget"),
+            Self::InvalidArena { fn_def_id } => write!(
+                f,
+                "UpqFunctionArena fn_def_id={fn_def_id} failed structural validation"
+            ),
+            Self::InvalidOpCode {
+                fn_def_id,
+                node_idx,
+                raw_op,
+            } => write!(
+                f,
+                "invalid UPQ opcode {raw_op:#04x} at fn_def_id={fn_def_id} node {node_idx}"
+            ),
+            Self::UnsupportedOpCode {
+                fn_def_id,
+                node_idx,
+                opcode,
+            } => write!(
+                f,
+                "unsupported UPQ opcode {opcode} at fn_def_id={fn_def_id} node {node_idx}"
+            ),
+            Self::InvalidCmpPred {
+                fn_def_id,
+                node_idx,
+                raw_pred,
+            } => write!(
+                f,
+                "invalid ICmp predicate {raw_pred} at fn_def_id={fn_def_id} node {node_idx}"
+            ),
+            Self::OperandOutOfBounds {
+                fn_def_id,
+                node_idx,
+                operand,
+                node_count,
+            } => write!(
+                f,
+                "operand NodeId({operand}) out of bounds (node_count={node_count}) at fn_def_id={fn_def_id} node {node_idx}"
+            ),
+            Self::BlockOutOfBounds {
+                fn_def_id,
+                block_idx,
+                block_count,
+            } => write!(
+                f,
+                "target BlockId({block_idx}) out of bounds (block_count={block_count}) in fn_def_id={fn_def_id}"
+            ),
+            Self::UnresolvedCallee {
+                fn_def_id,
+                callee_id,
+            } => write!(
+                f,
+                "unresolved callee fn_def_id={callee_id} called from fn_def_id={fn_def_id}"
+            ),
+            Self::CallArityMismatch {
+                fn_def_id,
+                callee_id,
+                expected,
+                got,
+            } => write!(
+                f,
+                "call arity mismatch in fn_def_id={fn_def_id} calling fn_def_id={callee_id}: expected {expected}, got {got}"
+            ),
+            Self::InvalidExtSlice {
+                fn_def_id,
+                offset,
+                len,
+            } => write!(
+                f,
+                "invalid ext_operands slice ({offset}, {len}) in fn_def_id={fn_def_id}"
+            ),
+            Self::ClientBudgetExceeded {
+                actual_bytes,
+                budget_bytes,
+            } => write!(
+                f,
+                "Wasm client binary size {actual_bytes} bytes violates < {budget_bytes} byte budget"
+            ),
             Self::ValidationFailed(msg) => write!(f, "Wasm binary validation failed: {msg}"),
         }
     }
@@ -178,7 +277,10 @@ pub fn encode_sleb128_i64(mut val: i64, out: &mut Vec<u8>) {
 #[cfg(any(test, not(feature = "wasm-wheels")))]
 fn push_section(id: u8, payload: &[u8], out: &mut Vec<u8>) {
     out.push(id);
-    encode_uleb128(u32::try_from(payload.len()).expect("Wasm payload exceeds u32"), out);
+    encode_uleb128(
+        u32::try_from(payload.len()).expect("Wasm payload exceeds u32"),
+        out,
+    );
     out.extend_from_slice(payload);
 }
 
@@ -261,15 +363,17 @@ pub fn compile_module_wasm32(module: &UpqModule) -> Result<Vec<u8>, WasmEmitErro
 
     for (idx, arena) in module.functions.iter().enumerate() {
         if !arena.validate() {
-            return Err(WasmEmitError::InvalidArena { fn_def_id: arena.fn_def_id });
+            return Err(WasmEmitError::InvalidArena {
+                fn_def_id: arena.fn_def_id,
+            });
         }
         let func_idx = u32::try_from(idx).map_err(|_| val_err("function count exceeds u32"))?;
         let param_count = resolve_param_count(module, arena);
         let type_idx = if let Some(&existing) = type_by_arity.get(&param_count) {
             existing
         } else {
-            let new_idx = u32::try_from(type_arities.len())
-                .map_err(|_| val_err("type count exceeds u32"))?;
+            let new_idx =
+                u32::try_from(type_arities.len()).map_err(|_| val_err("type count exceeds u32"))?;
             type_by_arity.insert(param_count, new_idx);
             type_arities.push(param_count);
             new_idx
@@ -281,10 +385,17 @@ pub fn compile_module_wasm32(module: &UpqModule) -> Result<Vec<u8>, WasmEmitErro
             .map(|sig| sig.name.clone())
             .or_else(|| is_entry.then(|| String::from("main")));
         let export_name = raw_name.filter(|name| {
-            !name.is_empty() && (!name.starts_with("__") || is_entry) && seen_exports.insert(name.clone())
+            !name.is_empty()
+                && (!name.starts_with("__") || is_entry)
+                && seen_exports.insert(name.clone())
         });
 
-        let meta = CompiledFnMeta { func_idx, param_count, type_idx, export_name };
+        let meta = CompiledFnMeta {
+            func_idx,
+            param_count,
+            type_idx,
+            export_name,
+        };
         fn_meta_by_id.insert(arena.fn_def_id, meta.clone());
         fn_metas.push(meta);
     }
@@ -292,7 +403,12 @@ pub fn compile_module_wasm32(module: &UpqModule) -> Result<Vec<u8>, WasmEmitErro
     let needs_memory = module_uses_linear_memory(module);
     let mut bodies = Vec::with_capacity(module.functions.len());
     for (arena, meta) in module.functions.iter().zip(&fn_metas) {
-        bodies.push(lower_function_body(module, arena, meta.param_count, &fn_meta_by_id)?);
+        bodies.push(lower_function_body(
+            module,
+            arena,
+            meta.param_count,
+            &fn_meta_by_id,
+        )?);
     }
 
     #[cfg(feature = "wasm-wheels")]
@@ -316,19 +432,30 @@ fn wasm_op_to_instruction(op: &WasmOp) -> wasm_encoder::Instruction<'_> {
     use wasm_encoder::{BlockType, Instruction as I, MemArg};
 
     const CMP_TABLE: &[(CmpPred, I<'static>)] = &[
-        (CmpPred::Eq, I::I64Eq),   (CmpPred::Ne, I::I64Ne),
-        (CmpPred::LtS, I::I64LtS), (CmpPred::LtU, I::I64LtU),
-        (CmpPred::GtS, I::I64GtS), (CmpPred::GtU, I::I64GtU),
-        (CmpPred::LeS, I::I64LeS), (CmpPred::LeU, I::I64LeU),
-        (CmpPred::GeS, I::I64GeS), (CmpPred::GeU, I::I64GeU),
+        (CmpPred::Eq, I::I64Eq),
+        (CmpPred::Ne, I::I64Ne),
+        (CmpPred::LtS, I::I64LtS),
+        (CmpPred::LtU, I::I64LtU),
+        (CmpPred::GtS, I::I64GtS),
+        (CmpPred::GtU, I::I64GtU),
+        (CmpPred::LeS, I::I64LeS),
+        (CmpPred::LeU, I::I64LeU),
+        (CmpPred::GeS, I::I64GeS),
+        (CmpPred::GeU, I::I64GeU),
     ];
     const BINOP_TABLE: &[(OpCode, I<'static>)] = &[
-        (OpCode::IAdd, I::I64Add),     (OpCode::ISub, I::I64Sub),
-        (OpCode::IMul, I::I64Mul),     (OpCode::IDivS, I::I64DivS),
-        (OpCode::IDivU, I::I64DivU),   (OpCode::IRemS, I::I64RemS),
-        (OpCode::IRemU, I::I64RemU),   (OpCode::BitAnd, I::I64And),
-        (OpCode::BitOr, I::I64Or),     (OpCode::BitXor, I::I64Xor),
-        (OpCode::Shl, I::I64Shl),      (OpCode::ShrS, I::I64ShrS),
+        (OpCode::IAdd, I::I64Add),
+        (OpCode::ISub, I::I64Sub),
+        (OpCode::IMul, I::I64Mul),
+        (OpCode::IDivS, I::I64DivS),
+        (OpCode::IDivU, I::I64DivU),
+        (OpCode::IRemS, I::I64RemS),
+        (OpCode::IRemU, I::I64RemU),
+        (OpCode::BitAnd, I::I64And),
+        (OpCode::BitOr, I::I64Or),
+        (OpCode::BitXor, I::I64Xor),
+        (OpCode::Shl, I::I64Shl),
+        (OpCode::ShrS, I::I64ShrS),
         (OpCode::ShrU, I::I64ShrU),
     ];
 
@@ -351,16 +478,30 @@ fn wasm_op_to_instruction(op: &WasmOp) -> wasm_encoder::Instruction<'_> {
         WasmOp::LocalTee(idx) => I::LocalTee(*idx),
         WasmOp::GlobalGet(idx) => I::GlobalGet(*idx),
         WasmOp::GlobalSet(idx) => I::GlobalSet(*idx),
-        WasmOp::I64Load { offset, align } => I::I64Load(MemArg { offset: *offset, align: *align, memory_index: 0 }),
-        WasmOp::I64Store { offset, align } => I::I64Store(MemArg { offset: *offset, align: *align, memory_index: 0 }),
+        WasmOp::I64Load { offset, align } => I::I64Load(MemArg {
+            offset: *offset,
+            align: *align,
+            memory_index: 0,
+        }),
+        WasmOp::I64Store { offset, align } => I::I64Store(MemArg {
+            offset: *offset,
+            align: *align,
+            memory_index: 0,
+        }),
         WasmOp::I32Const(val) => I::I32Const(*val),
         WasmOp::I64Const(val) => I::I64Const(*val),
         WasmOp::I32Eqz => I::I32Eqz,
         WasmOp::I32Add => I::I32Add,
         WasmOp::I32WrapI64 => I::I32WrapI64,
         WasmOp::I64ExtendI32U => I::I64ExtendI32U,
-        WasmOp::I64Cmp(pred) => CMP_TABLE.iter().find(|(p, _)| p == pred).map_or(I::Unreachable, |(_, i)| i.clone()),
-        WasmOp::I64Binop(op) => BINOP_TABLE.iter().find(|(o, _)| o == op).map_or(I::Unreachable, |(_, i)| i.clone()),
+        WasmOp::I64Cmp(pred) => CMP_TABLE
+            .iter()
+            .find(|(p, _)| p == pred)
+            .map_or(I::Unreachable, |(_, i)| i.clone()),
+        WasmOp::I64Binop(op) => BINOP_TABLE
+            .iter()
+            .find(|(o, _)| o == op)
+            .map_or(I::Unreachable, |(_, i)| i.clone()),
     }
 }
 
@@ -378,7 +519,10 @@ fn encode_module_with_wasm_encoder(
 
     let mut types = TypeSection::new();
     for &arity in type_arities {
-        types.ty().function(std::iter::repeat_n(ValType::I64, arity as usize), [ValType::I64]);
+        types.ty().function(
+            std::iter::repeat_n(ValType::I64, arity as usize),
+            [ValType::I64],
+        );
     }
     let mut functions = FunctionSection::new();
     let mut exports = ExportSection::new();
@@ -391,10 +535,13 @@ fn encode_module_with_wasm_encoder(
 
     let mut codes = CodeSection::new();
     for body in bodies {
-        let locals: Vec<_> = [(body.i64_locals, ValType::I64), (body.i32_locals, ValType::I32)]
-            .into_iter()
-            .filter(|&(n, _)| n > 0)
-            .collect();
+        let locals: Vec<_> = [
+            (body.i64_locals, ValType::I64),
+            (body.i32_locals, ValType::I32),
+        ]
+        .into_iter()
+        .filter(|&(n, _)| n > 0)
+        .collect();
         let mut func = Function::new(locals);
         for op in &body.ops {
             func.instruction(&wasm_op_to_instruction(op));
@@ -407,11 +554,24 @@ fn encode_module_with_wasm_encoder(
     wasm_mod.section(&functions);
     if needs_memory {
         let mut memories = MemorySection::new();
-        memories.memory(MemoryType { minimum: 1, maximum: None, memory64: false, shared: false, page_size_log2: None });
+        memories.memory(MemoryType {
+            minimum: 1,
+            maximum: None,
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        });
         wasm_mod.section(&memories);
 
         let mut globals = GlobalSection::new();
-        globals.global(GlobalType { val_type: ValType::I32, mutable: true, shared: false }, &ConstExpr::i32_const(HEAP_PTR_INIT));
+        globals.global(
+            GlobalType {
+                val_type: ValType::I32,
+                mutable: true,
+                shared: false,
+            },
+            &ConstExpr::i32_const(HEAP_PTR_INIT),
+        );
         wasm_mod.section(&globals);
     }
     if !exports.is_empty() {
@@ -430,7 +590,10 @@ fn encode_module_fallback(
 ) -> Vec<u8> {
     let emit_vec = |id: u8, count: usize, out: &mut Vec<u8>, build: &dyn Fn(&mut Vec<u8>)| {
         let mut sec = Vec::new();
-        encode_uleb128(u32::try_from(count).expect("Wasm vector length exceeds u32"), &mut sec);
+        encode_uleb128(
+            u32::try_from(count).expect("Wasm vector length exceeds u32"),
+            &mut sec,
+        );
         build(&mut sec);
         push_section(id, &sec, out);
     };
@@ -470,7 +633,10 @@ fn encode_module_fallback(
     if !exports.is_empty() {
         emit_vec(SEC_EXPORT, exports.len(), &mut out, &|s| {
             for &(name, func_idx) in &exports {
-                encode_uleb128(u32::try_from(name.len()).expect("export name exceeds u32"), s);
+                encode_uleb128(
+                    u32::try_from(name.len()).expect("export name exceeds u32"),
+                    s,
+                );
                 s.extend_from_slice(name.as_bytes());
                 s.push(0x00);
                 encode_uleb128(func_idx, s);
@@ -490,21 +656,40 @@ fn encode_module_fallback(
 #[cfg(not(feature = "wasm-wheels"))]
 fn encode_body_fallback(body: &LoweredBody) -> Vec<u8> {
     const CMP_BYTES: &[(CmpPred, u8)] = &[
-        (CmpPred::Eq, 0x51), (CmpPred::Ne, 0x52), (CmpPred::LtS, 0x53), (CmpPred::LtU, 0x54),
-        (CmpPred::GtS, 0x55), (CmpPred::GtU, 0x56), (CmpPred::LeS, 0x57), (CmpPred::LeU, 0x58),
-        (CmpPred::GeS, 0x59), (CmpPred::GeU, 0x5A),
+        (CmpPred::Eq, 0x51),
+        (CmpPred::Ne, 0x52),
+        (CmpPred::LtS, 0x53),
+        (CmpPred::LtU, 0x54),
+        (CmpPred::GtS, 0x55),
+        (CmpPred::GtU, 0x56),
+        (CmpPred::LeS, 0x57),
+        (CmpPred::LeU, 0x58),
+        (CmpPred::GeS, 0x59),
+        (CmpPred::GeU, 0x5A),
     ];
     const BINOP_BYTES: &[(OpCode, u8)] = &[
-        (OpCode::IAdd, 0x7C), (OpCode::ISub, 0x7D), (OpCode::IMul, 0x7E), (OpCode::IDivS, 0x7F),
-        (OpCode::IDivU, 0x80), (OpCode::IRemS, 0x81), (OpCode::IRemU, 0x82), (OpCode::BitAnd, 0x83),
-        (OpCode::BitOr, 0x84), (OpCode::BitXor, 0x85), (OpCode::Shl, 0x86), (OpCode::ShrS, 0x87),
+        (OpCode::IAdd, 0x7C),
+        (OpCode::ISub, 0x7D),
+        (OpCode::IMul, 0x7E),
+        (OpCode::IDivS, 0x7F),
+        (OpCode::IDivU, 0x80),
+        (OpCode::IRemS, 0x81),
+        (OpCode::IRemU, 0x82),
+        (OpCode::BitAnd, 0x83),
+        (OpCode::BitOr, 0x84),
+        (OpCode::BitXor, 0x85),
+        (OpCode::Shl, 0x86),
+        (OpCode::ShrS, 0x87),
         (OpCode::ShrU, 0x88),
     ];
 
-    let locals: Vec<(u32, u8)> = [(body.i64_locals, VALTYPE_I64), (body.i32_locals, VALTYPE_I32)]
-        .into_iter()
-        .filter(|&(n, _)| n > 0)
-        .collect();
+    let locals: Vec<(u32, u8)> = [
+        (body.i64_locals, VALTYPE_I64),
+        (body.i32_locals, VALTYPE_I32),
+    ]
+    .into_iter()
+    .filter(|&(n, _)| n > 0)
+    .collect();
     let mut out = Vec::new();
     encode_uleb128(locals.len() as u32, &mut out);
     for (count, vt) in locals {
@@ -526,12 +711,23 @@ fn encode_body_fallback(body: &LoweredBody) -> Vec<u8> {
             WasmOp::I32Add => out.push(0x6A),
             WasmOp::I32WrapI64 => out.push(0xA7),
             WasmOp::I64ExtendI32U => out.push(0xAD),
-            WasmOp::Br(v) | WasmOp::BrIf(v) | WasmOp::Call(v) | WasmOp::LocalGet(v)
-            | WasmOp::LocalSet(v) | WasmOp::LocalTee(v) | WasmOp::GlobalGet(v) | WasmOp::GlobalSet(v) => {
+            WasmOp::Br(v)
+            | WasmOp::BrIf(v)
+            | WasmOp::Call(v)
+            | WasmOp::LocalGet(v)
+            | WasmOp::LocalSet(v)
+            | WasmOp::LocalTee(v)
+            | WasmOp::GlobalGet(v)
+            | WasmOp::GlobalSet(v) => {
                 let code = match op {
-                    WasmOp::Br(_) => 0x0C, WasmOp::BrIf(_) => 0x0D, WasmOp::Call(_) => 0x10,
-                    WasmOp::LocalGet(_) => 0x20, WasmOp::LocalSet(_) => 0x21, WasmOp::LocalTee(_) => 0x22,
-                    WasmOp::GlobalGet(_) => 0x23, _ => 0x24,
+                    WasmOp::Br(_) => 0x0C,
+                    WasmOp::BrIf(_) => 0x0D,
+                    WasmOp::Call(_) => 0x10,
+                    WasmOp::LocalGet(_) => 0x20,
+                    WasmOp::LocalSet(_) => 0x21,
+                    WasmOp::LocalTee(_) => 0x22,
+                    WasmOp::GlobalGet(_) => 0x23,
+                    _ => 0x24,
                 };
                 out.push(code);
                 encode_uleb128(*v, &mut out);
@@ -545,21 +741,43 @@ fn encode_body_fallback(body: &LoweredBody) -> Vec<u8> {
                 encode_uleb128(*default, &mut out);
             }
             WasmOp::I64Load { offset, align } | WasmOp::I64Store { offset, align } => {
-                out.push(if matches!(op, WasmOp::I64Load { .. }) { 0x29 } else { 0x37 });
+                out.push(if matches!(op, WasmOp::I64Load { .. }) {
+                    0x29
+                } else {
+                    0x37
+                });
                 encode_uleb128(*align, &mut out);
                 encode_uleb128(*offset as u32, &mut out);
             }
-            WasmOp::I32Const(val) => { out.push(0x41); encode_sleb128_i32(*val, &mut out); }
-            WasmOp::I64Const(val) => { out.push(0x42); encode_sleb128_i64(*val, &mut out); }
-            WasmOp::I64Cmp(pred) => out.push(CMP_BYTES.iter().find(|(p, _)| p == pred).map_or(0x00, |&(_, b)| b)),
-            WasmOp::I64Binop(bop) => out.push(BINOP_BYTES.iter().find(|(o, _)| o == bop).map_or(0x00, |&(_, b)| b)),
+            WasmOp::I32Const(val) => {
+                out.push(0x41);
+                encode_sleb128_i32(*val, &mut out);
+            }
+            WasmOp::I64Const(val) => {
+                out.push(0x42);
+                encode_sleb128_i64(*val, &mut out);
+            }
+            WasmOp::I64Cmp(pred) => out.push(
+                CMP_BYTES
+                    .iter()
+                    .find(|(p, _)| p == pred)
+                    .map_or(0x00, |&(_, b)| b),
+            ),
+            WasmOp::I64Binop(bop) => out.push(
+                BINOP_BYTES
+                    .iter()
+                    .find(|(o, _)| o == bop)
+                    .map_or(0x00, |&(_, b)| b),
+            ),
         }
     }
     out
 }
 
 fn resolve_param_count(module: &UpqModule, arena: &UpqFunctionArena) -> u32 {
-    let sig_params = module.find_sig_by_id(arena.fn_def_id).map_or(0, |s| s.param_count);
+    let sig_params = module
+        .find_sig_by_id(arena.fn_def_id)
+        .map_or(0, |s| s.param_count);
     arena
         .nodes
         .iter()
@@ -570,10 +788,12 @@ fn resolve_param_count(module: &UpqModule, arena: &UpqFunctionArena) -> u32 {
 fn needs_cfg_dispatch(arena: &UpqFunctionArena) -> bool {
     !arena.block_spans.is_empty()
         && (arena.block_spans.len() > 1
-            || arena
-                .nodes
-                .iter()
-                .any(|n| matches!(n.opcode(), Some(OpCode::Jump | OpCode::Branch | OpCode::Switch))))
+            || arena.nodes.iter().any(|n| {
+                matches!(
+                    n.opcode(),
+                    Some(OpCode::Jump | OpCode::Branch | OpCode::Switch)
+                )
+            }))
 }
 
 struct FuncLoweringCtx<'a> {
@@ -596,7 +816,10 @@ impl<'a> FuncLoweringCtx<'a> {
         let idx = operand as usize;
         if idx >= self.arena.nodes.len() {
             return Err(WasmEmitError::OperandOutOfBounds {
-                fn_def_id: self.arena.fn_def_id, node_idx, operand, node_count: self.arena.nodes.len(),
+                fn_def_id: self.arena.fn_def_id,
+                node_idx,
+                operand,
+                node_count: self.arena.nodes.len(),
             });
         }
         Ok(idx)
@@ -606,7 +829,9 @@ impl<'a> FuncLoweringCtx<'a> {
         let block_count = self.arena.block_spans.len();
         if block_idx >= block_count {
             return Err(WasmEmitError::BlockOutOfBounds {
-                fn_def_id: self.arena.fn_def_id, block_idx, block_count,
+                fn_def_id: self.arena.fn_def_id,
+                block_idx,
+                block_count,
             });
         }
         Ok(())
@@ -656,16 +881,24 @@ impl<'a> FuncLoweringCtx<'a> {
             return Ok(());
         }
         self.emit_value(idx);
-        self.ops.extend([WasmOp::I64Const(0), WasmOp::I64Cmp(CmpPred::Ne)]);
+        self.ops
+            .extend([WasmOp::I64Const(0), WasmOp::I64Cmp(CmpPred::Ne)]);
         Ok(())
     }
 
     fn set_pc(&mut self, pc_local: u32, block_idx: usize) {
-        self.ops.extend([WasmOp::I32Const(block_idx as i32), WasmOp::LocalSet(pc_local)]);
+        self.ops.extend([
+            WasmOp::I32Const(block_idx as i32),
+            WasmOp::LocalSet(pc_local),
+        ]);
     }
 
     /// Simultaneous parallel-copy phi assignments along `from_block -> target_block`.
-    fn emit_phi_copies(&mut self, from_block: u32, target_block: usize) -> Result<(), WasmEmitError> {
+    fn emit_phi_copies(
+        &mut self,
+        from_block: u32,
+        target_block: usize,
+    ) -> Result<(), WasmEmitError> {
         let Some(span) = self.arena.block_spans.get(target_block) else {
             return Ok(());
         };
@@ -681,7 +914,10 @@ impl<'a> FuncLoweringCtx<'a> {
             {
                 for chunk in pairs.as_chunks::<2>().0 {
                     if chunk[0] == from_block {
-                        copies.push((self.check_node(node_idx, chunk[1])?, self.node_local(node_idx)));
+                        copies.push((
+                            self.check_node(node_idx, chunk[1])?,
+                            self.node_local(node_idx),
+                        ));
                     }
                 }
             }
@@ -704,7 +940,12 @@ impl<'a> FuncLoweringCtx<'a> {
             .is_some_and(|n| n.opcode() == Some(OpCode::Phi))
     }
 
-    fn emit_transition(&mut self, from: u32, target: usize, depth: u32) -> Result<(), WasmEmitError> {
+    fn emit_transition(
+        &mut self,
+        from: u32,
+        target: usize,
+        depth: u32,
+    ) -> Result<(), WasmEmitError> {
         self.check_block(target)?;
         self.emit_phi_copies(from, target)?;
         let pc_local = self.pc_local.expect("dispatch loop requires $pc local");
@@ -713,12 +954,19 @@ impl<'a> FuncLoweringCtx<'a> {
         Ok(())
     }
 
-    fn lower_node(&mut self, node_idx: usize, cur_block: Option<u32>, depth: u32) -> Result<(), WasmEmitError> {
+    fn lower_node(
+        &mut self,
+        node_idx: usize,
+        cur_block: Option<u32>,
+        depth: u32,
+    ) -> Result<(), WasmEmitError> {
         let node = self.arena.nodes[node_idx];
         let fn_def_id = self.arena.fn_def_id;
-        let op = node
-            .opcode()
-            .ok_or(WasmEmitError::InvalidOpCode { fn_def_id, node_idx, raw_op: node.op })?;
+        let op = node.opcode().ok_or(WasmEmitError::InvalidOpCode {
+            fn_def_id,
+            node_idx,
+            raw_op: node.op,
+        })?;
         let dst = self.node_local(node_idx);
 
         let store_dst = if is_i64_binop(op) {
@@ -728,9 +976,16 @@ impl<'a> FuncLoweringCtx<'a> {
             true
         } else {
             match op {
-                OpCode::Nop | OpCode::Phi | OpCode::Assume | OpCode::ProofWitness
-                | OpCode::GhostEval | OpCode::CostTick | OpCode::PotentialShift
-                | OpCode::EndLoan | OpCode::Drop | OpCode::Fence => false,
+                OpCode::Nop
+                | OpCode::Phi
+                | OpCode::Assume
+                | OpCode::ProofWitness
+                | OpCode::GhostEval
+                | OpCode::CostTick
+                | OpCode::PotentialShift
+                | OpCode::EndLoan
+                | OpCode::Drop
+                | OpCode::Fence => false,
 
                 OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
                     self.ops.push(WasmOp::I64Const(0));
@@ -741,9 +996,15 @@ impl<'a> FuncLoweringCtx<'a> {
                     self.ops.push(WasmOp::LocalGet(node.a));
                     true
                 }
-                OpCode::ConstInt | OpCode::ConstBool if self.inline_const_i64(node_idx).is_some() => false,
+                OpCode::ConstInt | OpCode::ConstBool
+                    if self.inline_const_i64(node_idx).is_some() =>
+                {
+                    false
+                }
                 OpCode::ConstInt => {
-                    self.ops.push(WasmOp::I64Const(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64));
+                    self.ops.push(WasmOp::I64Const(
+                        node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64,
+                    ));
                     true
                 }
                 OpCode::ConstBool => {
@@ -758,15 +1019,20 @@ impl<'a> FuncLoweringCtx<'a> {
                 }
                 OpCode::BitNot => {
                     self.load_op(node_idx, node.a)?;
-                    self.ops.extend([WasmOp::I64Const(-1), WasmOp::I64Binop(OpCode::BitXor)]);
+                    self.ops
+                        .extend([WasmOp::I64Const(-1), WasmOp::I64Binop(OpCode::BitXor)]);
                     true
                 }
                 OpCode::ICmp => {
-                    let pred = CmpPred::from_u32(node.c)
-                        .ok_or(WasmEmitError::InvalidCmpPred { fn_def_id, node_idx, raw_pred: node.c })?;
+                    let pred = CmpPred::from_u32(node.c).ok_or(WasmEmitError::InvalidCmpPred {
+                        fn_def_id,
+                        node_idx,
+                        raw_pred: node.c,
+                    })?;
                     self.load_op(node_idx, node.a)?;
                     self.load_op(node_idx, node.b)?;
-                    self.ops.extend([WasmOp::I64Cmp(pred), WasmOp::I64ExtendI32U]);
+                    self.ops
+                        .extend([WasmOp::I64Cmp(pred), WasmOp::I64ExtendI32U]);
                     true
                 }
                 OpCode::Select | OpCode::CtSelect => {
@@ -781,14 +1047,20 @@ impl<'a> FuncLoweringCtx<'a> {
                         OperandEnc::ExtSlice => self
                             .arena
                             .ext_slice(node.a, node.b)
-                            .ok_or(WasmEmitError::InvalidExtSlice { fn_def_id, offset: node.a, len: node.b })?
+                            .ok_or(WasmEmitError::InvalidExtSlice {
+                                fn_def_id,
+                                offset: node.a,
+                                len: node.b,
+                            })?
                             .to_vec(),
                         _ => [node.a, node.b, node.c]
                             .into_iter()
                             .filter(|&id| id != NodeId::NONE.raw())
                             .collect(),
                     };
-                    let alloc_local = self.alloc_local.expect("StructNew/TupleNew requires $alloc_ptr local");
+                    let alloc_local = self
+                        .alloc_local
+                        .expect("StructNew/TupleNew requires $alloc_ptr local");
                     let alloc_bytes = i32::try_from(fields.len().max(1).saturating_mul(8))
                         .map_err(|_| val_err("aggregate allocation size exceeds i32"))?;
                     self.ops.extend([
@@ -801,20 +1073,32 @@ impl<'a> FuncLoweringCtx<'a> {
                     for (field_idx, field_node) in fields.into_iter().enumerate() {
                         self.ops.push(WasmOp::LocalGet(alloc_local));
                         self.load_op(node_idx, field_node)?;
-                        self.ops.push(WasmOp::I64Store { offset: (field_idx as u64) * 8, align: 3 });
+                        self.ops.push(WasmOp::I64Store {
+                            offset: (field_idx as u64) * 8,
+                            align: 3,
+                        });
                     }
-                    self.ops.extend([WasmOp::LocalGet(alloc_local), WasmOp::I64ExtendI32U]);
+                    self.ops
+                        .extend([WasmOp::LocalGet(alloc_local), WasmOp::I64ExtendI32U]);
                     true
                 }
                 OpCode::StructProj | OpCode::TupleProj => {
                     self.load_op(node_idx, node.a)?;
                     self.ops.extend([
                         WasmOp::I32WrapI64,
-                        WasmOp::I64Load { offset: u64::from(node.b) * 8, align: 3 },
+                        WasmOp::I64Load {
+                            offset: u64::from(node.b) * 8,
+                            align: 3,
+                        },
                     ]);
                     true
                 }
-                OpCode::Load | OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast | OpCode::Dup => {
+                OpCode::Load
+                | OpCode::SExt
+                | OpCode::ZExt
+                | OpCode::Trunc
+                | OpCode::BitCast
+                | OpCode::Dup => {
                     self.load_op(node_idx, node.a)?;
                     true
                 }
@@ -856,7 +1140,11 @@ impl<'a> FuncLoweringCtx<'a> {
                         .arena
                         .ext_slice(node.b, node.c)
                         .filter(|s| !s.is_empty())
-                        .ok_or(WasmEmitError::InvalidExtSlice { fn_def_id, offset: node.b, len: node.c })?;
+                        .ok_or(WasmEmitError::InvalidExtSlice {
+                            fn_def_id,
+                            offset: node.b,
+                            len: node.c,
+                        })?;
                     for pair in slice[1..].as_chunks::<2>().0 {
                         self.load_op(node_idx, node.a)?;
                         self.ops.extend([
@@ -885,7 +1173,12 @@ impl<'a> FuncLoweringCtx<'a> {
                 }
                 OpCode::Assert => {
                     self.emit_nz_i64(node_idx, node.a)?;
-                    self.ops.extend([WasmOp::I32Eqz, WasmOp::IfVoid, WasmOp::Unreachable, WasmOp::End]);
+                    self.ops.extend([
+                        WasmOp::I32Eqz,
+                        WasmOp::IfVoid,
+                        WasmOp::Unreachable,
+                        WasmOp::End,
+                    ]);
                     false
                 }
                 OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => {
@@ -893,7 +1186,11 @@ impl<'a> FuncLoweringCtx<'a> {
                     false
                 }
                 other => {
-                    return Err(WasmEmitError::UnsupportedOpCode { fn_def_id, node_idx, opcode: other.name() });
+                    return Err(WasmEmitError::UnsupportedOpCode {
+                        fn_def_id,
+                        node_idx,
+                        opcode: other.name(),
+                    });
                 }
             }
         };
@@ -903,7 +1200,12 @@ impl<'a> FuncLoweringCtx<'a> {
         Ok(())
     }
 
-    fn lower_call(&mut self, node_idx: usize, dst: u32, is_tail: bool) -> Result<(), WasmEmitError> {
+    fn lower_call(
+        &mut self,
+        node_idx: usize,
+        dst: u32,
+        is_tail: bool,
+    ) -> Result<(), WasmEmitError> {
         let node = self.arena.nodes[node_idx];
         let fn_def_id = self.arena.fn_def_id;
         let callee_id = u64::from(node.a);
@@ -913,11 +1215,15 @@ impl<'a> FuncLoweringCtx<'a> {
                 if BuiltinIntrinsic::from_name(&sig.name) == Some(BuiltinIntrinsic::Trap) {
                     self.ops.push(WasmOp::Unreachable);
                 } else {
-                    self.ops.extend([WasmOp::I64Const(0), WasmOp::LocalSet(dst)]);
+                    self.ops
+                        .extend([WasmOp::I64Const(0), WasmOp::LocalSet(dst)]);
                 }
                 return Ok(());
             }
-            return Err(WasmEmitError::UnresolvedCallee { fn_def_id, callee_id });
+            return Err(WasmEmitError::UnresolvedCallee {
+                fn_def_id,
+                callee_id,
+            });
         };
 
         let expected = callee_meta.param_count as usize;
@@ -925,7 +1231,11 @@ impl<'a> FuncLoweringCtx<'a> {
             OperandEnc::ExtSlice => self
                 .arena
                 .ext_slice(node.b, node.c)
-                .ok_or(WasmEmitError::InvalidExtSlice { fn_def_id, offset: node.b, len: node.c })?
+                .ok_or(WasmEmitError::InvalidExtSlice {
+                    fn_def_id,
+                    offset: node.b,
+                    len: node.c,
+                })?
                 .to_vec(),
             _ => [node.b, node.c]
                 .into_iter()
@@ -934,13 +1244,19 @@ impl<'a> FuncLoweringCtx<'a> {
                 .collect(),
         };
         if args.len() != expected {
-            return Err(WasmEmitError::CallArityMismatch { fn_def_id, callee_id, expected, got: args.len() });
+            return Err(WasmEmitError::CallArityMismatch {
+                fn_def_id,
+                callee_id,
+                expected,
+                got: args.len(),
+            });
         }
 
         for arg_id in args {
             self.load_op(node_idx, arg_id)?;
         }
-        self.ops.extend([WasmOp::Call(callee_meta.func_idx), WasmOp::LocalSet(dst)]);
+        self.ops
+            .extend([WasmOp::Call(callee_meta.func_idx), WasmOp::LocalSet(dst)]);
         if is_tail {
             self.ops.extend([WasmOp::LocalGet(dst), WasmOp::Return]);
         }
@@ -954,7 +1270,8 @@ fn lower_function_body(
     param_count: u32,
     fn_meta_by_id: &BTreeMap<u64, CompiledFnMeta>,
 ) -> Result<LoweredBody, WasmEmitError> {
-    let node_count = u32::try_from(arena.nodes.len()).map_err(|_| val_err("node count exceeds u32"))?;
+    let node_count =
+        u32::try_from(arena.nodes.len()).map_err(|_| val_err("node count exceeds u32"))?;
     let use_dispatch = needs_cfg_dispatch(arena);
     let uses_alloc = arena
         .nodes
@@ -972,13 +1289,23 @@ fn lower_function_body(
         }
     }
     let mut ctx = FuncLoweringCtx {
-        module, arena, param_count, pc_local, alloc_local, fn_meta_by_id, store_targets, ops: Vec::new(),
+        module,
+        arena,
+        param_count,
+        pc_local,
+        alloc_local,
+        fn_meta_by_id,
+        store_targets,
+        ops: Vec::new(),
     };
 
     if !use_dispatch {
         let (range, cur_blk) = match arena.block_spans.first() {
             None => (0..arena.nodes.len(), None),
-            Some(span) => (span.node_start as usize..(span.node_start + span.node_len) as usize, Some(0)),
+            Some(span) => (
+                span.node_start as usize..(span.node_start + span.node_len) as usize,
+                Some(0),
+            ),
         };
         for node_idx in range {
             ctx.lower_node(node_idx, cur_blk, 0)?;
@@ -986,14 +1313,23 @@ fn lower_function_body(
     } else {
         let block_count = arena.block_spans.len();
         ctx.ops.push(WasmOp::LoopVoid);
-        ctx.ops.extend(std::iter::repeat_n(WasmOp::BlockVoid, block_count));
-        ctx.ops.push(WasmOp::LocalGet(pc_local.expect("dispatch loop requires $pc local")));
-        ctx.ops.push(WasmOp::BrTable((0..block_count as u32).collect(), (block_count - 1) as u32));
+        ctx.ops
+            .extend(std::iter::repeat_n(WasmOp::BlockVoid, block_count));
+        ctx.ops.push(WasmOp::LocalGet(
+            pc_local.expect("dispatch loop requires $pc local"),
+        ));
+        ctx.ops.push(WasmOp::BrTable(
+            (0..block_count as u32).collect(),
+            (block_count - 1) as u32,
+        ));
 
         for (blk_idx, span) in arena.block_spans.iter().enumerate() {
             ctx.ops.push(WasmOp::End);
             let depth = (block_count - 1 - blk_idx) as u32;
-            let (start, end) = (span.node_start as usize, (span.node_start + span.node_len) as usize);
+            let (start, end) = (
+                span.node_start as usize,
+                (span.node_start + span.node_len) as usize,
+            );
             for node_idx in start..end {
                 ctx.lower_node(node_idx, Some(blk_idx as u32), depth)?;
             }
@@ -1051,7 +1387,10 @@ fn peephole_optimize_wasm_ops(instrs: &mut Vec<WasmOp>) {
                         changed = true;
                         i += 2;
                     } else if reads == 0 {
-                        if matches!(next.last(), Some(WasmOp::LocalGet(_) | WasmOp::I32Const(_) | WasmOp::I64Const(_))) {
+                        if matches!(
+                            next.last(),
+                            Some(WasmOp::LocalGet(_) | WasmOp::I32Const(_) | WasmOp::I64Const(_))
+                        ) {
                             next.pop();
                         } else {
                             next.push(WasmOp::Drop);
@@ -1087,18 +1426,31 @@ struct WasmCursor<'a> {
 }
 
 impl<'a> WasmCursor<'a> {
-    const fn new(bytes: &'a [u8]) -> Self { Self { bytes, pos: 0 } }
-    const fn remaining(&self) -> usize { self.bytes.len() - self.pos }
+    const fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, pos: 0 }
+    }
+    const fn remaining(&self) -> usize {
+        self.bytes.len() - self.pos
+    }
 
     fn byte(&mut self, what: &str) -> Result<u8, WasmEmitError> {
-        let &b = self.bytes.get(self.pos).ok_or_else(|| val_err(format!("truncated {what}")))?;
+        let &b = self
+            .bytes
+            .get(self.pos)
+            .ok_or_else(|| val_err(format!("truncated {what}")))?;
         self.pos += 1;
         Ok(b)
     }
 
     fn take(&mut self, len: usize, what: &str) -> Result<&'a [u8], WasmEmitError> {
-        let end = self.pos.checked_add(len).ok_or_else(|| val_err(format!("{what} length overflow")))?;
-        let slice = self.bytes.get(self.pos..end).ok_or_else(|| val_err(format!("truncated {what}")))?;
+        let end = self
+            .pos
+            .checked_add(len)
+            .ok_or_else(|| val_err(format!("{what} length overflow")))?;
+        let slice = self
+            .bytes
+            .get(self.pos..end)
+            .ok_or_else(|| val_err(format!("truncated {what}")))?;
         self.pos = end;
         Ok(slice)
     }
@@ -1121,8 +1473,12 @@ impl<'a> WasmCursor<'a> {
         Err(val_err(format!("overlong {what}")))
     }
 
-    fn uleb32(&mut self) -> Result<u32, WasmEmitError> { Ok(self.leb(5, true, "ULEB128 integer")? as u32) }
-    fn leb64(&mut self) -> Result<u64, WasmEmitError> { self.leb(10, false, "LEB128 immediate") }
+    fn uleb32(&mut self) -> Result<u32, WasmEmitError> {
+        Ok(self.leb(5, true, "ULEB128 integer")? as u32)
+    }
+    fn leb64(&mut self) -> Result<u64, WasmEmitError> {
+        self.leb(10, false, "LEB128 immediate")
+    }
 
     fn valtype(&mut self, what: &str) -> Result<u8, WasmEmitError> {
         let vt = self.byte(what)?;
@@ -1148,7 +1504,11 @@ fn validate_code_expr(ops: &[u8]) -> Result<(), WasmEmitError> {
     let mut depth: i32 = 1;
     while c.remaining() > 0 {
         match c.byte("opcode")? {
-            0xFE => return Err(val_err("forbidden non-deterministic atomic opcode prefix 0xFE")),
+            0xFE => {
+                return Err(val_err(
+                    "forbidden non-deterministic atomic opcode prefix 0xFE",
+                ));
+            }
             0x00 | 0x01 | 0x05 | 0x0F | 0x1A | 0x1B | 0x45..=0xC4 => {}
             OP_END => {
                 depth -= 1;
@@ -1156,22 +1516,40 @@ fn validate_code_expr(ops: &[u8]) -> Result<(), WasmEmitError> {
                     return Err(val_err("unmatched 0x0B (end) in function body"));
                 }
             }
-            0x02..=0x04 => { c.leb64()?; depth += 1; }
-            0x0C | 0x0D | 0x10 | 0x20..=0x24 | 0x3F..=0x42 => { c.leb64()?; }
+            0x02..=0x04 => {
+                c.leb64()?;
+                depth += 1;
+            }
+            0x0C | 0x0D | 0x10 | 0x20..=0x24 | 0x3F..=0x42 => {
+                c.leb64()?;
+            }
             0x0E => {
                 let count = c.leb64()?;
                 for _ in 0..=count {
                     c.leb64()?;
                 }
             }
-            0x11 | 0x28..=0x3E => { c.leb64()?; c.leb64()?; }
-            0x43 => { c.take(4, "f32.const immediate")?; }
-            0x44 => { c.take(8, "f64.const immediate")?; }
-            op => return Err(val_err(format!("unknown or unsupported Wasm opcode {op:#04x}"))),
+            0x11 | 0x28..=0x3E => {
+                c.leb64()?;
+                c.leb64()?;
+            }
+            0x43 => {
+                c.take(4, "f32.const immediate")?;
+            }
+            0x44 => {
+                c.take(8, "f64.const immediate")?;
+            }
+            op => {
+                return Err(val_err(format!(
+                    "unknown or unsupported Wasm opcode {op:#04x}"
+                )));
+            }
         }
     }
     if depth != 0 {
-        return Err(val_err(format!("unbalanced structured control flow (remaining depth={depth})")));
+        return Err(val_err(format!(
+            "unbalanced structured control flow (remaining depth={depth})"
+        )));
     }
     Ok(())
 }
@@ -1188,7 +1566,9 @@ pub fn validate_wasm_binary(bytes: &[u8]) -> Result<WasmModuleInfo, WasmEmitErro
     }
     let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
     if version != WASM_VERSION {
-        return Err(val_err(format!("unsupported Wasm version {version} (expected {WASM_VERSION})")));
+        return Err(val_err(format!(
+            "unsupported Wasm version {version} (expected {WASM_VERSION})"
+        )));
     }
 
     let mut c = WasmCursor { bytes, pos: 8 };
@@ -1202,7 +1582,9 @@ pub fn validate_wasm_binary(bytes: &[u8]) -> Result<WasmModuleInfo, WasmEmitErro
         }
         if sec_id != SEC_CUSTOM {
             if sec_id <= last_sec {
-                return Err(val_err(format!("section id {sec_id} out of ascending order after {last_sec}")));
+                return Err(val_err(format!(
+                    "section id {sec_id} out of ascending order after {last_sec}"
+                )));
             }
             last_sec = sec_id;
         }
@@ -1244,7 +1626,9 @@ fn validate_type_section(payload: &[u8]) -> Result<u32, WasmEmitError> {
     for _ in 0..count {
         let tag = c.byte("type entry")?;
         if tag != FUNC_TYPE_TAG {
-            return Err(val_err(format!("expected functype tag 0x60, got {tag:#04x}")));
+            return Err(val_err(format!(
+                "expected functype tag 0x60, got {tag:#04x}"
+            )));
         }
         for what in ["param valtype", "result valtype"] {
             for _ in 0..c.uleb32()? {
@@ -1262,7 +1646,9 @@ fn validate_function_section(payload: &[u8], type_count: u32) -> Result<u32, Was
     for _ in 0..count {
         let idx = c.uleb32()?;
         if idx >= type_count {
-            return Err(val_err(format!("function type index {idx} out of bounds (type_count={type_count})")));
+            return Err(val_err(format!(
+                "function type index {idx} out of bounds (type_count={type_count})"
+            )));
         }
     }
     c.expect_eof("function")?;
@@ -1337,9 +1723,14 @@ fn encode_single_fn_wasm_module(
     codes.function(&func);
 
     let mut module = Module::new();
-    module.section(&types).section(&functions).section(&exports).section(&codes);
+    module
+        .section(&types)
+        .section(&functions)
+        .section(&exports)
+        .section(&codes);
     let bytes = module.finish();
-    wasmparser::validate(&bytes).unwrap_or_else(|e| panic!("wasm_encoder {label} must pass wasmparser::validate: {e}"));
+    wasmparser::validate(&bytes)
+        .unwrap_or_else(|e| panic!("wasm_encoder {label} must pass wasmparser::validate: {e}"));
     bytes
 }
 
@@ -1375,27 +1766,58 @@ mod tests {
     use gift_ir::upq::{BlockId, MultGrade, NodeFlags, NodeMeta, UnwindTier, UpqNode, ZoneTag};
 
     fn meta(enc: OperandEnc) -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, enc)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            enc,
+        )
     }
 
-    fn emit_pure(cfg: &mut CfgBuilder, op: OpCode, a: u32, b: u32, c: u32, ty: gift_ir::upq::TypeId) -> NodeId {
+    fn emit_pure(
+        cfg: &mut CfgBuilder,
+        op: OpCode,
+        a: u32,
+        b: u32,
+        c: u32,
+        ty: gift_ir::upq::TypeId,
+    ) -> NodeId {
         let f = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
-        cfg.emit(UpqNode::new(op, meta(OperandEnc::Inline3), f, a, b, c), ty, DebugSpan::DUMMY)
+        cfg.emit(
+            UpqNode::new(op, meta(OperandEnc::Inline3), f, a, b, c),
+            ty,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn emit_term(cfg: &mut CfgBuilder, op: OpCode, a: u32, b: u32, c: u32) {
         let f = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-        cfg.emit(UpqNode::new(op, meta(OperandEnc::Inline3), f, a, b, c), TY_UNIT, DebugSpan::DUMMY);
+        cfg.emit(
+            UpqNode::new(op, meta(OperandEnc::Inline3), f, a, b, c),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
     }
 
-    fn emit_param(cfg: &mut CfgBuilder, idx: u32) -> NodeId { emit_pure(cfg, OpCode::Param, idx, 0, 0, TY_I64) }
-    fn emit_ret(cfg: &mut CfgBuilder, val: NodeId) { emit_term(cfg, OpCode::Return, val.raw(), 0, 0); }
-    fn emit_jmp(cfg: &mut CfgBuilder, blk: BlockId) { emit_term(cfg, OpCode::Jump, blk.raw(), 0, 0); }
+    fn emit_param(cfg: &mut CfgBuilder, idx: u32) -> NodeId {
+        emit_pure(cfg, OpCode::Param, idx, 0, 0, TY_I64)
+    }
+    fn emit_ret(cfg: &mut CfgBuilder, val: NodeId) {
+        emit_term(cfg, OpCode::Return, val.raw(), 0, 0);
+    }
+    fn emit_jmp(cfg: &mut CfgBuilder, blk: BlockId) {
+        emit_term(cfg, OpCode::Jump, blk.raw(), 0, 0);
+    }
 
     fn emit_c64(cfg: &mut CfgBuilder, val: i64) -> NodeId {
         let node = UpqNode::with_imm64(
-            OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE), val as u64, 0,
+            OpCode::ConstInt,
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+            val as u64,
+            0,
         );
         cfg.emit(node, TY_I64, DebugSpan::DUMMY)
     }
@@ -1403,17 +1825,29 @@ mod tests {
     fn emit_phi(cfg: &mut CfgBuilder, pairs: &[u32]) -> NodeId {
         let (off, len) = cfg.push_ext_operands(pairs);
         let f = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
-        cfg.emit(UpqNode::new(OpCode::Phi, meta(OperandEnc::ExtSlice), f, off, len, 0), TY_I64, DebugSpan::DUMMY)
+        cfg.emit(
+            UpqNode::new(OpCode::Phi, meta(OperandEnc::ExtSlice), f, off, len, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn emit_call(cfg: &mut CfgBuilder, enc: OperandEnc, callee: u32, b: u32, c: u32) -> NodeId {
-        cfg.emit(UpqNode::new(OpCode::Call, meta(enc), NodeFlags::EMPTY, callee, b, c), TY_I64, DebugSpan::DUMMY)
+        cfg.emit(
+            UpqNode::new(OpCode::Call, meta(enc), NodeFlags::EMPTY, callee, b, c),
+            TY_I64,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn emit_agg(cfg: &mut CfgBuilder, op: OpCode, fields: &[u32]) -> NodeId {
         let (off, len) = cfg.push_ext_operands(fields);
         let f = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
-        cfg.emit(UpqNode::new(op, meta(OperandEnc::ExtSlice), f, off, len, 0), TY_I64, DebugSpan::DUMMY)
+        cfg.emit(
+            UpqNode::new(op, meta(OperandEnc::ExtSlice), f, off, len, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn make_module(name: &str, sigs: &[(u64, &str, u32)], entry_id: u64) -> UpqModule {
@@ -1421,10 +1855,15 @@ mod tests {
         module.intern_default_types();
         for &(fn_def_id, fn_name, param_count) in sigs {
             module.fn_sigs.push(IrFnSig {
-                fn_def_id, name: String::from(fn_name), param_count,
-                param_types: vec![TY_I64; param_count as usize], ret_type: TY_I64,
-                zone: ZoneTag::ZoneA, forbid_cow_clone: true,
-                declared_effects: Vec::new(), unwind_tier: UnwindTier::NoUnwind,
+                fn_def_id,
+                name: String::from(fn_name),
+                param_count,
+                param_types: vec![TY_I64; param_count as usize],
+                ret_type: TY_I64,
+                zone: ZoneTag::ZoneA,
+                forbid_cow_clone: true,
+                declared_effects: Vec::new(),
+                unwind_tier: UnwindTier::NoUnwind,
             });
         }
         module.entry_fn_id = Some(entry_id);
@@ -1434,19 +1873,43 @@ mod tests {
     #[test]
     fn leb128_unsigned_and_signed_edge_cases() {
         let uleb: &[(u32, &[u8])] = &[
-            (0, &[0x00]), (127, &[0x7F]), (128, &[0x80, 0x01]),
-            (16_384, &[0x80, 0x80, 0x01]), (u32::MAX, &[0xFF, 0xFF, 0xFF, 0xFF, 0x0F]),
+            (0, &[0x00]),
+            (127, &[0x7F]),
+            (128, &[0x80, 0x01]),
+            (16_384, &[0x80, 0x80, 0x01]),
+            (u32::MAX, &[0xFF, 0xFF, 0xFF, 0xFF, 0x0F]),
         ];
         let sleb: &[(i64, &[u8])] = &[
-            (0, &[0x00]), (-1, &[0x7F]), (63, &[0x3F]), (64, &[0xC0, 0x00]), (-64, &[0x40]), (-65, &[0xBF, 0x7F]),
-            (i64::MAX, &[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]),
-            (i64::MIN, &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x7F]),
+            (0, &[0x00]),
+            (-1, &[0x7F]),
+            (63, &[0x3F]),
+            (64, &[0xC0, 0x00]),
+            (-64, &[0x40]),
+            (-65, &[0xBF, 0x7F]),
+            (
+                i64::MAX,
+                &[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00],
+            ),
+            (
+                i64::MIN,
+                &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x7F],
+            ),
         ];
         let mut buf = Vec::new();
-        for &(v, exp) in uleb { buf.clear(); encode_uleb128(v, &mut buf); assert_eq!(buf.as_slice(), exp); }
-        for &(v, exp) in sleb { buf.clear(); encode_sleb128_i64(v, &mut buf); assert_eq!(buf.as_slice(), exp); }
+        for &(v, exp) in uleb {
+            buf.clear();
+            encode_uleb128(v, &mut buf);
+            assert_eq!(buf.as_slice(), exp);
+        }
+        for &(v, exp) in sleb {
+            buf.clear();
+            encode_sleb128_i64(v, &mut buf);
+            assert_eq!(buf.as_slice(), exp);
+        }
         for &(v, exp) in &[(0i32, &[0x00][..]), (-1, &[0x7F]), (64, &[0xC0, 0x00])] {
-            buf.clear(); encode_sleb128_i32(v, &mut buf); assert_eq!(buf.as_slice(), exp);
+            buf.clear();
+            encode_sleb128_i32(v, &mut buf);
+            assert_eq!(buf.as_slice(), exp);
         }
     }
 
@@ -1459,20 +1922,50 @@ mod tests {
         let (p0, p1) = (emit_param(&mut cfg, 0), emit_param(&mut cfg, 1));
         let mut acc = p0;
         for (op, rhs) in [
-            (OpCode::IAdd, p1), (OpCode::ISub, p1), (OpCode::IMul, p0), (OpCode::IDivS, p1),
-            (OpCode::IRemS, p0), (OpCode::BitAnd, p1), (OpCode::BitOr, p0), (OpCode::BitXor, p1),
-            (OpCode::Shl, p1), (OpCode::ShrS, p1), (OpCode::ShrU, p1),
+            (OpCode::IAdd, p1),
+            (OpCode::ISub, p1),
+            (OpCode::IMul, p0),
+            (OpCode::IDivS, p1),
+            (OpCode::IRemS, p0),
+            (OpCode::BitAnd, p1),
+            (OpCode::BitOr, p0),
+            (OpCode::BitXor, p1),
+            (OpCode::Shl, p1),
+            (OpCode::ShrS, p1),
+            (OpCode::ShrU, p1),
         ] {
             acc = emit_pure(&mut cfg, op, acc.raw(), rhs.raw(), 0, TY_I64);
         }
-        let cmp = emit_pure(&mut cfg, OpCode::ICmp, acc.raw(), p0.raw(), CmpPred::GeS.as_u32(), TY_BOOL);
-        let sel = emit_pure(&mut cfg, OpCode::Select, cmp.raw(), acc.raw(), p1.raw(), TY_I64);
+        let cmp = emit_pure(
+            &mut cfg,
+            OpCode::ICmp,
+            acc.raw(),
+            p0.raw(),
+            CmpPred::GeS.as_u32(),
+            TY_BOOL,
+        );
+        let sel = emit_pure(
+            &mut cfg,
+            OpCode::Select,
+            cmp.raw(),
+            acc.raw(),
+            p1.raw(),
+            TY_I64,
+        );
         emit_ret(&mut cfg, sel);
         module.functions.push(cfg.finish(1, 1));
 
         let wasm = compile_module_wasm32(&module).expect("arith compilation should succeed");
         let info = validate_wasm_binary(&wasm).expect("validator round-trip should pass");
-        assert_eq!((info.version, info.type_count, info.function_count, info.code_body_count), (1, 1, 1, 1));
+        assert_eq!(
+            (
+                info.version,
+                info.type_count,
+                info.function_count,
+                info.code_body_count
+            ),
+            (1, 1, 1, 1)
+        );
         assert_eq!(info.exports, ["main"]);
         assert!(info.within_client_budget);
         // i64.add, i64.div_s, i64.rem_s, i64.ge_s, i64.extend_i32_u, select
@@ -1485,13 +1978,30 @@ mod tests {
     fn compile_diamond_branch_with_phi() {
         let mut module = make_module("branch_phi", &[(1, "main", 1)], 1);
         let mut cfg = CfgBuilder::new();
-        let (b_entry, b_then, b_else, b_merge) =
-            (cfg.new_block(), cfg.new_block(), cfg.new_block(), cfg.new_block());
+        let (b_entry, b_then, b_else, b_merge) = (
+            cfg.new_block(),
+            cfg.new_block(),
+            cfg.new_block(),
+            cfg.new_block(),
+        );
 
         cfg.switch_to_block(b_entry);
         let (p0, zero) = (emit_param(&mut cfg, 0), emit_c64(&mut cfg, 0));
-        let cond = emit_pure(&mut cfg, OpCode::ICmp, p0.raw(), zero.raw(), CmpPred::GtS.as_u32(), TY_BOOL);
-        emit_term(&mut cfg, OpCode::Branch, cond.raw(), b_then.raw(), b_else.raw());
+        let cond = emit_pure(
+            &mut cfg,
+            OpCode::ICmp,
+            p0.raw(),
+            zero.raw(),
+            CmpPred::GtS.as_u32(),
+            TY_BOOL,
+        );
+        emit_term(
+            &mut cfg,
+            OpCode::Branch,
+            cond.raw(),
+            b_then.raw(),
+            b_else.raw(),
+        );
 
         cfg.switch_to_block(b_then);
         let v_then = emit_c64(&mut cfg, 100);
@@ -1502,9 +2012,17 @@ mod tests {
         emit_jmp(&mut cfg, b_merge);
 
         cfg.switch_to_block(b_merge);
-        let merged = emit_phi(&mut cfg, &[b_then.raw(), v_then.raw(), b_else.raw(), v_else.raw()]);
+        let merged = emit_phi(
+            &mut cfg,
+            &[b_then.raw(), v_then.raw(), b_else.raw(), v_else.raw()],
+        );
         emit_ret(&mut cfg, merged);
-        for (src, dst) in [(b_entry, b_then), (b_entry, b_else), (b_then, b_merge), (b_else, b_merge)] {
+        for (src, dst) in [
+            (b_entry, b_then),
+            (b_entry, b_else),
+            (b_then, b_merge),
+            (b_else, b_merge),
+        ] {
             cfg.add_edge(src, dst);
         }
         module.functions.push(cfg.finish(1, 1));
@@ -1522,21 +2040,49 @@ mod tests {
     fn compile_counting_loop_with_phi_accumulator() {
         let mut module = make_module("loop_sum", &[(1, "sum_to", 1)], 1);
         let mut cfg = CfgBuilder::new();
-        let (b_entry, b_header, b_body, b_exit) =
-            (cfg.new_block(), cfg.new_block(), cfg.new_block(), cfg.new_block());
+        let (b_entry, b_header, b_body, b_exit) = (
+            cfg.new_block(),
+            cfg.new_block(),
+            cfg.new_block(),
+            cfg.new_block(),
+        );
 
         cfg.switch_to_block(b_entry);
-        let (n, zero, one) = (emit_param(&mut cfg, 0), emit_c64(&mut cfg, 0), emit_c64(&mut cfg, 1));
+        let (n, zero, one) = (
+            emit_param(&mut cfg, 0),
+            emit_c64(&mut cfg, 0),
+            emit_c64(&mut cfg, 1),
+        );
         emit_jmp(&mut cfg, b_header);
 
         cfg.switch_to_block(b_header);
         let i_phi = emit_phi(&mut cfg, &[b_entry.raw(), zero.raw(), b_body.raw(), 9]);
         let acc_phi = emit_phi(&mut cfg, &[b_entry.raw(), zero.raw(), b_body.raw(), 8]);
-        let cond = emit_pure(&mut cfg, OpCode::ICmp, i_phi.raw(), n.raw(), CmpPred::LtS.as_u32(), TY_BOOL);
-        emit_term(&mut cfg, OpCode::Branch, cond.raw(), b_body.raw(), b_exit.raw());
+        let cond = emit_pure(
+            &mut cfg,
+            OpCode::ICmp,
+            i_phi.raw(),
+            n.raw(),
+            CmpPred::LtS.as_u32(),
+            TY_BOOL,
+        );
+        emit_term(
+            &mut cfg,
+            OpCode::Branch,
+            cond.raw(),
+            b_body.raw(),
+            b_exit.raw(),
+        );
 
         cfg.switch_to_block(b_body);
-        let acc_next = emit_pure(&mut cfg, OpCode::IAdd, acc_phi.raw(), i_phi.raw(), 0, TY_I64);
+        let acc_next = emit_pure(
+            &mut cfg,
+            OpCode::IAdd,
+            acc_phi.raw(),
+            i_phi.raw(),
+            0,
+            TY_I64,
+        );
         let i_next = emit_pure(&mut cfg, OpCode::IAdd, i_phi.raw(), one.raw(), 0, TY_I64);
         assert_eq!((acc_next.raw(), i_next.raw()), (8, 9));
         emit_jmp(&mut cfg, b_header);
@@ -1553,7 +2099,11 @@ mod tests {
 
     #[test]
     fn compile_multi_function_calls_and_exports() {
-        let mut module = make_module("multi_fn", &[(1, "add2", 2), (2, "sum3", 3), (3, "main", 0)], 3);
+        let mut module = make_module(
+            "multi_fn",
+            &[(1, "add2", 2), (2, "sum3", 3), (3, "main", 0)],
+            3,
+        );
 
         let mut cfg1 = CfgBuilder::new();
         let b1 = cfg1.new_block();
@@ -1566,7 +2116,11 @@ mod tests {
         let mut cfg2 = CfgBuilder::new();
         let b2 = cfg2.new_block();
         cfg2.switch_to_block(b2);
-        let (x, y, z) = (emit_param(&mut cfg2, 0), emit_param(&mut cfg2, 1), emit_param(&mut cfg2, 2));
+        let (x, y, z) = (
+            emit_param(&mut cfg2, 0),
+            emit_param(&mut cfg2, 1),
+            emit_param(&mut cfg2, 2),
+        );
         let xy = emit_call(&mut cfg2, OperandEnc::Inline3, 1, x.raw(), y.raw());
         let xyz = emit_pure(&mut cfg2, OpCode::IAdd, xy.raw(), z.raw(), 0, TY_I64);
         emit_ret(&mut cfg2, xyz);
@@ -1575,7 +2129,11 @@ mod tests {
         let mut cfg3 = CfgBuilder::new();
         let b3 = cfg3.new_block();
         cfg3.switch_to_block(b3);
-        let (c10, c20, c12) = (emit_c64(&mut cfg3, 10), emit_c64(&mut cfg3, 20), emit_c64(&mut cfg3, 12));
+        let (c10, c20, c12) = (
+            emit_c64(&mut cfg3, 10),
+            emit_c64(&mut cfg3, 20),
+            emit_c64(&mut cfg3, 12),
+        );
         let (off, len) = cfg3.push_ext_operands(&[c10.raw(), c20.raw(), c12.raw()]);
         let res = emit_call(&mut cfg3, OperandEnc::ExtSlice, 2, off, len);
         emit_ret(&mut cfg3, res);
@@ -1583,7 +2141,10 @@ mod tests {
 
         let wasm = compile_module_wasm32(&module).expect("multi-fn compile should succeed");
         let info = validate_wasm_binary(&wasm).expect("multi-fn binary should validate");
-        assert_eq!((info.type_count, info.function_count, info.code_body_count), (3, 3, 3));
+        assert_eq!(
+            (info.type_count, info.function_count, info.code_body_count),
+            (3, 3, 3)
+        );
         assert_eq!(info.exports, ["add2", "sum3", "main"]);
         assert!(wasm.contains(&0x10)); // call
         assert!(info.within_client_budget);
@@ -1599,14 +2160,36 @@ mod tests {
         tr.switch_to_block(b_tr);
         let (p_ledger, p_amount) = (emit_param(&mut tr, 0), emit_param(&mut tr, 1));
         let zero = emit_c64(&mut tr, 0);
-        let pos_cond = emit_pure(&mut tr, OpCode::ICmp, p_amount.raw(), zero.raw(), CmpPred::GeS.as_u32(), TY_BOOL);
-        tr.emit(UpqNode::new(OpCode::Assert, meta(OperandEnc::Inline3), NodeFlags::EMPTY, pos_cond.raw(), 0, 0), TY_UNIT, DebugSpan::DUMMY);
+        let pos_cond = emit_pure(
+            &mut tr,
+            OpCode::ICmp,
+            p_amount.raw(),
+            zero.raw(),
+            CmpPred::GeS.as_u32(),
+            TY_BOOL,
+        );
+        tr.emit(
+            UpqNode::new(
+                OpCode::Assert,
+                meta(OperandEnc::Inline3),
+                NodeFlags::EMPTY,
+                pos_cond.raw(),
+                0,
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
         let f0 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 0, 0, TY_I64);
         let f1 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 1, 0, TY_I64);
         let f2 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 2, 0, TY_I64);
         let nf0 = emit_pure(&mut tr, OpCode::ISub, f0.raw(), p_amount.raw(), 0, TY_I64);
         let nf1 = emit_pure(&mut tr, OpCode::IAdd, f1.raw(), p_amount.raw(), 0, TY_I64);
-        let next = emit_agg(&mut tr, OpCode::StructNew, &[nf0.raw(), nf1.raw(), f2.raw()]);
+        let next = emit_agg(
+            &mut tr,
+            OpCode::StructNew,
+            &[nf0.raw(), nf1.raw(), f2.raw()],
+        );
         emit_ret(&mut tr, next);
         module.functions.push(tr.finish(1, 1));
 
@@ -1614,8 +2197,17 @@ mod tests {
         let mut m = CfgBuilder::new();
         let b_m = m.new_block();
         m.switch_to_block(b_m);
-        let (c1000, c250, c1250, c150) = (emit_c64(&mut m, 1000), emit_c64(&mut m, 250), emit_c64(&mut m, 1250), emit_c64(&mut m, 150));
-        let init = emit_agg(&mut m, OpCode::StructNew, &[c1000.raw(), c250.raw(), c1250.raw()]);
+        let (c1000, c250, c1250, c150) = (
+            emit_c64(&mut m, 1000),
+            emit_c64(&mut m, 250),
+            emit_c64(&mut m, 1250),
+            emit_c64(&mut m, 150),
+        );
+        let init = emit_agg(
+            &mut m,
+            OpCode::StructNew,
+            &[c1000.raw(), c250.raw(), c1250.raw()],
+        );
         let settled = emit_call(&mut m, OperandEnc::Inline3, 1, init.raw(), c150.raw());
         let s_from = emit_pure(&mut m, OpCode::StructProj, settled.raw(), 0, 0, TY_I64);
         let s_to = emit_pure(&mut m, OpCode::StructProj, settled.raw(), 1, 0, TY_I64);
@@ -1624,7 +2216,8 @@ mod tests {
         emit_ret(&mut m, res);
         module.functions.push(m.finish(2, 1));
 
-        let wasm = compile_module_wasm32(&module).expect("struct/tuple/assert compile should succeed");
+        let wasm =
+            compile_module_wasm32(&module).expect("struct/tuple/assert compile should succeed");
         let info = validate_wasm_binary(&wasm).expect("struct/tuple/assert binary should validate");
         assert!(info.within_client_budget);
         assert_eq!(info.exports, ["transfer", "main"]);
@@ -1632,7 +2225,10 @@ mod tests {
         assert!(info.section_ids.contains(&6), "must emit GlobalSection (6)");
         // global.get, global.set, i64.store, i64.load, i32.eqz, if, unreachable
         for op in [0x23u8, 0x24, 0x37, 0x29, 0x45, 0x04, 0x00] {
-            assert!(wasm.contains(&op), "expected opcode {op:#04x} in emitted wasm");
+            assert!(
+                wasm.contains(&op),
+                "expected opcode {op:#04x} in emitted wasm"
+            );
         }
         #[cfg(feature = "wasm-wheels")]
         assert!(wasmparser::validate(&wasm).is_ok());
@@ -1651,7 +2247,11 @@ mod tests {
         let mut atomic = Vec::new();
         atomic.extend_from_slice(&WASM_MAGIC);
         atomic.extend_from_slice(&WASM_VERSION.to_le_bytes());
-        push_section(SEC_TYPE, &[0x01, 0x60, 0x00, 0x01, VALTYPE_I64], &mut atomic);
+        push_section(
+            SEC_TYPE,
+            &[0x01, 0x60, 0x00, 0x01, VALTYPE_I64],
+            &mut atomic,
+        );
         push_section(SEC_FUNCTION, &[0x01, 0x00], &mut atomic);
         push_section(SEC_CODE, &[0x01, 0x03, 0x00, 0xFE, OP_END], &mut atomic);
         assert!(validate_wasm_binary(&atomic).is_err());
@@ -1689,7 +2289,14 @@ mod tests {
         let b = emit_c64(&mut cfg, 2);
         let flag = emit_pure(&mut cfg, OpCode::ConstBool, 1, 0, 0, TY_BOOL);
         let sum = emit_pure(&mut cfg, OpCode::IAdd, a.raw(), b.raw(), 0, TY_I64);
-        let sel = emit_pure(&mut cfg, OpCode::Select, flag.raw(), sum.raw(), b.raw(), TY_I64);
+        let sel = emit_pure(
+            &mut cfg,
+            OpCode::Select,
+            flag.raw(),
+            sum.raw(),
+            b.raw(),
+            TY_I64,
+        );
         emit_ret(&mut cfg, sel);
         module.functions.push(cfg.finish(1, 1));
 
@@ -1715,31 +2322,59 @@ mod tests {
         };
 
         assert_eq!(
-            run(vec![WasmOp::I64Const(7), WasmOp::LocalSet(2), WasmOp::LocalGet(2), WasmOp::Return, WasmOp::End]),
+            run(vec![
+                WasmOp::I64Const(7),
+                WasmOp::LocalSet(2),
+                WasmOp::LocalGet(2),
+                WasmOp::Return,
+                WasmOp::End
+            ]),
             [WasmOp::I64Const(7), WasmOp::Return, WasmOp::End]
         );
         assert_eq!(
             run(vec![
-                WasmOp::I64Const(7), WasmOp::LocalSet(2), WasmOp::LocalGet(2),
-                WasmOp::LocalGet(2), WasmOp::I64Binop(OpCode::IAdd), WasmOp::Return, WasmOp::End,
+                WasmOp::I64Const(7),
+                WasmOp::LocalSet(2),
+                WasmOp::LocalGet(2),
+                WasmOp::LocalGet(2),
+                WasmOp::I64Binop(OpCode::IAdd),
+                WasmOp::Return,
+                WasmOp::End,
             ]),
             [
-                WasmOp::I64Const(7), WasmOp::LocalTee(2), WasmOp::LocalGet(2),
-                WasmOp::I64Binop(OpCode::IAdd), WasmOp::Return, WasmOp::End,
+                WasmOp::I64Const(7),
+                WasmOp::LocalTee(2),
+                WasmOp::LocalGet(2),
+                WasmOp::I64Binop(OpCode::IAdd),
+                WasmOp::Return,
+                WasmOp::End,
             ]
         );
         assert_eq!(
             run(vec![
-                WasmOp::LocalGet(0), WasmOp::LocalGet(1), WasmOp::I64Binop(OpCode::IAdd),
-                WasmOp::LocalSet(3), WasmOp::I64Const(0), WasmOp::End,
+                WasmOp::LocalGet(0),
+                WasmOp::LocalGet(1),
+                WasmOp::I64Binop(OpCode::IAdd),
+                WasmOp::LocalSet(3),
+                WasmOp::I64Const(0),
+                WasmOp::End,
             ]),
             [
-                WasmOp::LocalGet(0), WasmOp::LocalGet(1), WasmOp::I64Binop(OpCode::IAdd),
-                WasmOp::Drop, WasmOp::I64Const(0), WasmOp::End,
+                WasmOp::LocalGet(0),
+                WasmOp::LocalGet(1),
+                WasmOp::I64Binop(OpCode::IAdd),
+                WasmOp::Drop,
+                WasmOp::I64Const(0),
+                WasmOp::End,
             ]
         );
         assert_eq!(
-            run(vec![WasmOp::I64Const(9), WasmOp::LocalSet(4), WasmOp::I64Const(0), WasmOp::End]),
+            run(vec![
+                WasmOp::I64Const(9),
+                WasmOp::LocalSet(4),
+                WasmOp::I64Const(0),
+                WasmOp::End
+            ]),
             [WasmOp::I64Const(0), WasmOp::End]
         );
 
@@ -1793,7 +2428,15 @@ mod tests {
             assert!(wasmparser::validate(&wasm).is_ok());
             assert!(validate_wasm_with_wasmparser(&wasm).is_ok());
             let info = validate_wasm_binary(&wasm).expect("encoder module should validate");
-            assert_eq!((info.version, info.type_count, info.function_count, info.code_body_count), (1, 1, 1, 1));
+            assert_eq!(
+                (
+                    info.version,
+                    info.type_count,
+                    info.function_count,
+                    info.code_body_count
+                ),
+                (1, 1, 1, 1)
+            );
             assert_eq!(info.exports, [expected_export]);
             assert!(info.within_client_budget);
         }

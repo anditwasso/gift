@@ -10,8 +10,12 @@
 //! (`BTreeSet`/`Vec` only).
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use crate::dom::{CfgView, DomTree, LoopForest, NaturalLoop, compute_loops};
+use crate::loop_opt::{
+    block_range, build_cfg_view, build_node_to_block, const_int_value, invert_cmp_pred,
+};
 use crate::module::{CmpPred, TY_BOOL};
 use crate::unified_kernel::node_operand_ids;
 use crate::upq::{BlockId, NodeFlags, NodeId, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
@@ -26,7 +30,10 @@ pub enum StructuredStmt {
         expr: StructuredExpr,
     },
     /// Mutation of a previously declared `Phi` binding on a CFG edge.
-    Assign { target_id: u32, expr: StructuredExpr },
+    Assign {
+        target_id: u32,
+        expr: StructuredExpr,
+    },
     /// Structured two-way conditional branch.
     IfElse {
         cond: StructuredExpr,
@@ -68,7 +75,10 @@ pub enum StructuredExpr {
         rhs: Box<StructuredExpr>,
     },
     /// Unary arithmetic, bitwise, or scalar cast operation.
-    Unary { op: OpCode, val: Box<StructuredExpr> },
+    Unary {
+        op: OpCode,
+        val: Box<StructuredExpr>,
+    },
     /// Direct function call expression.
     Call {
         callee_id: u64,
@@ -103,11 +113,8 @@ pub fn structurize_function(arena: &UpqFunctionArena) -> StructuredResult {
     }
     let cfg = build_cfg_view(arena);
     let entry = cfg.entry();
-    if entry.is_none() {
-        return StructuredResult::Structured(Vec::new());
-    }
     let dom = DomTree::compute(&cfg);
-    if !dom.is_reachable(entry) {
+    if entry.is_none() || !dom.is_reachable(entry) {
         return StructuredResult::Structured(Vec::new());
     }
     let loop_forest = compute_loops(&cfg, &dom);
@@ -116,8 +123,7 @@ pub fn structurize_function(arena: &UpqFunctionArena) -> StructuredResult {
     }
 
     let (postdom, virtual_exit) = compute_postdom(&cfg, &dom);
-    let node_to_block = build_node_to_block(arena);
-    let inlined = compute_inlined_nodes(arena, &cfg, &dom, &node_to_block);
+    let inlined = compute_inlined_nodes(arena, &cfg, &dom, &build_node_to_block(arena));
     let mut ctx = Structurizer {
         arena,
         cfg,
@@ -130,7 +136,6 @@ pub fn structurize_function(arena: &UpqFunctionArena) -> StructuredResult {
         active_loops: BTreeSet::new(),
         next_temp_id: u32::try_from(arena.nodes.len()).unwrap_or(u32::MAX),
     };
-
     let mut stmts = Vec::new();
     match ctx.structurize_region(entry, None, None, None, &mut stmts) {
         Ok(()) => StructuredResult::Structured(stmts),
@@ -151,10 +156,44 @@ struct Structurizer<'a> {
     next_temp_id: u32,
 }
 
+fn v_let(nid: NodeId, expr: StructuredExpr) -> StructuredStmt {
+    StructuredStmt::Let {
+        node_id: nid.raw(),
+        name_hint: format!("v{}", nid.raw()),
+        expr,
+    }
+}
+
 impl Structurizer<'_> {
     fn immediate_merge(&self, block: BlockId) -> Option<BlockId> {
         let ipdom = self.postdom.idom(block);
         (!ipdom.is_none() && ipdom != self.virtual_exit).then_some(ipdom)
+    }
+
+    fn try_finish_edge(
+        &mut self,
+        from: BlockId,
+        to: BlockId,
+        stop: Option<BlockId>,
+        direct_ret: Option<(BlockId, NodeId)>,
+        pre_init: bool,
+        out: &mut Vec<StructuredStmt>,
+    ) -> Result<bool, Fallback> {
+        if let Some((ret_blk, ret_phi)) = direct_ret
+            && to == ret_blk
+        {
+            out.push(StructuredStmt::Return(
+                self.lower_phi_incoming(ret_blk, ret_phi, from)?,
+            ));
+            return Ok(true);
+        }
+        if Some(to) == stop {
+            if !pre_init {
+                self.emit_edge_phi_assigns(from, to, out)?;
+            }
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     fn structurize_region(
@@ -176,16 +215,14 @@ impl Structurizer<'_> {
                 && let Some(nat_loop) = self.loop_forest.loop_by_header(cur).cloned()
             {
                 let exit_block = self.structurize_while_loop(&nat_loop, prev_blk, out)?;
-                prev_blk = Some(cur);
-                cur = exit_block;
+                (prev_blk, cur) = (Some(cur), exit_block);
                 continue;
             }
 
-            let (start_idx, end_idx) = block_range(self.arena, cur).ok_or(Fallback)?;
-            for (offset, &node) in self.arena.nodes[start_idx..end_idx].iter().enumerate() {
-                let idx = start_idx + offset;
+            let range = block_range(self.arena, cur).ok_or(Fallback)?;
+            for idx in range.clone() {
                 let nid = NodeId(idx as u32);
-                let op = node.opcode().ok_or(Fallback)?;
+                let op = self.arena.nodes[idx].opcode().ok_or(Fallback)?;
                 if op.is_terminator() || op == OpCode::Nop {
                     continue;
                 }
@@ -193,15 +230,11 @@ impl Structurizer<'_> {
                     self.declare_phi(cur, nid, prev_blk, out);
                 } else if !self.inlined[idx] {
                     let expr = self.lower_node_expr_opt(nid, None, 0)?;
-                    out.push(StructuredStmt::Let {
-                        node_id: nid.raw(),
-                        name_hint: format!("v{}", nid.raw()),
-                        expr,
-                    });
+                    out.push(v_let(nid, expr));
                 }
             }
 
-            let Some(term) = block_terminator(self.arena, start_idx, end_idx) else {
+            let Some(term) = block_terminator(self.arena, range) else {
                 break;
             };
             match term.opcode().ok_or(Fallback)? {
@@ -220,29 +253,19 @@ impl Structurizer<'_> {
                 }
                 OpCode::Jump => {
                     let target = BlockId(term.a);
-                    if let Some((ret_blk, ret_phi)) = direct_ret
-                        && target == ret_blk
-                    {
-                        out.push(StructuredStmt::Return(
-                            self.lower_phi_incoming(ret_blk, ret_phi, cur)?,
-                        ));
-                        break;
-                    }
-                    if Some(target) == stop {
-                        self.emit_edge_phi_assigns(cur, target, out)?;
+                    if self.try_finish_edge(cur, target, stop, direct_ret, false, out)? {
                         break;
                     }
                     if self.active_loops.contains(&target) {
                         return Err(Fallback);
                     }
-                    prev_blk = Some(cur);
-                    cur = target;
+                    (prev_blk, cur) = (Some(cur), target);
                 }
                 OpCode::Branch => {
-                    if let Some(merge) = self.structurize_branch(cur, term, stop, direct_ret, out)?
+                    if let Some(merge) =
+                        self.structurize_branch(cur, term, stop, direct_ret, out)?
                     {
-                        prev_blk = Some(cur);
-                        cur = merge;
+                        (prev_blk, cur) = (Some(cur), merge);
                     } else {
                         break;
                     }
@@ -283,44 +306,26 @@ impl Structurizer<'_> {
                 {
                     (Some(m), Some((m, ret_phi)), false, false, None)
                 } else {
-                    let direct = t_blk == m || f_blk == m;
-                    self.declare_block_phis(m, direct.then_some(cur), out);
+                    self.declare_block_phis(m, (t_blk == m || f_blk == m).then_some(cur), out);
                     (Some(m), None, t_blk == m, f_blk == m, Some(m))
                 }
             };
-            self.structurize_branch_arm(cur, t_blk, arm_stop, arm_ret, pre_t, &mut then_body)?;
-            self.structurize_branch_arm(cur, f_blk, arm_stop, arm_ret, pre_f, &mut else_body)?;
+            for (arm_blk, pre_init, arm_out) in [
+                (t_blk, pre_t, &mut then_body),
+                (f_blk, pre_f, &mut else_body),
+            ] {
+                if !self.try_finish_edge(cur, arm_blk, arm_stop, arm_ret, pre_init, arm_out)? {
+                    self.structurize_region(arm_blk, arm_stop, arm_ret, Some(cur), arm_out)?;
+                }
+            }
             next
         };
-
-        out.push(StructuredStmt::IfElse { cond, then_body, else_body });
+        out.push(StructuredStmt::IfElse {
+            cond,
+            then_body,
+            else_body,
+        });
         Ok(next)
-    }
-
-    fn structurize_branch_arm(
-        &mut self,
-        branch_blk: BlockId,
-        arm_target: BlockId,
-        merge_stop: Option<BlockId>,
-        direct_ret: Option<(BlockId, NodeId)>,
-        pre_initialized: bool,
-        arm_out: &mut Vec<StructuredStmt>,
-    ) -> Result<(), Fallback> {
-        if let Some((ret_blk, ret_phi)) = direct_ret
-            && arm_target == ret_blk
-        {
-            arm_out.push(StructuredStmt::Return(
-                self.lower_phi_incoming(ret_blk, ret_phi, branch_blk)?,
-            ));
-            return Ok(());
-        }
-        if Some(arm_target) == merge_stop {
-            if !pre_initialized {
-                self.emit_edge_phi_assigns(branch_blk, arm_target, arm_out)?;
-            }
-            return Ok(());
-        }
-        self.structurize_region(arm_target, merge_stop, direct_ret, Some(branch_blk), arm_out)
     }
 
     fn structurize_while_loop(
@@ -349,33 +354,35 @@ impl Structurizer<'_> {
         });
         self.declare_block_phis(header, external_pred, out);
 
-        let (start_idx, end_idx) = block_range(self.arena, header).ok_or(Fallback)?;
-        for (offset, &node) in self.arena.nodes[start_idx..end_idx].iter().enumerate() {
+        let range = block_range(self.arena, header).ok_or(Fallback)?;
+        for idx in range.clone() {
+            let node = &self.arena.nodes[idx];
             let op = node.opcode().ok_or(Fallback)?;
             if op != OpCode::Phi
                 && op != OpCode::Nop
                 && !op.is_terminator()
-                && !self.inlined[start_idx + offset]
-                && !is_pure_expr_node(&node)
+                && !self.inlined[idx]
+                && !is_pure_expr_node(node)
             {
                 return Err(Fallback);
             }
         }
 
-        let term = block_terminator(self.arena, start_idx, end_idx).ok_or(Fallback)?;
+        let term = block_terminator(self.arena, range).ok_or(Fallback)?;
         if term.opcode() != Some(OpCode::Branch) {
             return Err(Fallback);
         }
-
         let (cond_id, t_blk, f_blk) = (NodeId(term.a), BlockId(term.b), BlockId(term.c));
-        let (t_in, f_in) = (loop_blocks.contains(&t_blk), loop_blocks.contains(&f_blk));
-        let (body_entry, exit_block, loop_cond) = if t_in && !f_in {
-            (t_blk, f_blk, self.lower_expr_opt(cond_id, Some(header), 0)?)
-        } else if f_in && !t_in {
-            (f_blk, t_blk, invert_bool_expr(self.lower_expr_opt(cond_id, Some(header), 0)?))
-        } else {
-            return Err(Fallback);
-        };
+        let (body_entry, exit_block, loop_cond) =
+            match (loop_blocks.contains(&t_blk), loop_blocks.contains(&f_blk)) {
+                (true, false) => (t_blk, f_blk, self.lower_expr_opt(cond_id, Some(header), 0)?),
+                (false, true) => (
+                    f_blk,
+                    t_blk,
+                    invert_bool_expr(self.lower_expr_opt(cond_id, Some(header), 0)?),
+                ),
+                _ => return Err(Fallback),
+            };
 
         self.active_loops.insert(header);
         let mut body = Vec::new();
@@ -386,8 +393,10 @@ impl Structurizer<'_> {
         };
         self.active_loops.remove(&header);
         body_res?;
-
-        out.push(StructuredStmt::WhileLoop { cond: loop_cond, body });
+        out.push(StructuredStmt::WhileLoop {
+            cond: loop_cond,
+            body,
+        });
         Ok(exit_block)
     }
 
@@ -395,13 +404,12 @@ impl Structurizer<'_> {
         if self.loop_forest.loop_by_header(merge).is_some() {
             return None;
         }
-        let (start_idx, end_idx) = block_range(self.arena, merge)?;
         let (mut phi_id, mut ret_val) = (None, None);
-        for (offset, &node) in self.arena.nodes[start_idx..end_idx].iter().enumerate() {
-            match node.opcode()? {
+        for idx in block_range(self.arena, merge)? {
+            match self.arena.nodes[idx].opcode()? {
                 OpCode::Nop => {}
-                OpCode::Phi if phi_id.is_none() => phi_id = Some(NodeId((start_idx + offset) as u32)),
-                OpCode::Return => ret_val = Some(node.a),
+                OpCode::Phi if phi_id.is_none() => phi_id = Some(NodeId(idx as u32)),
+                OpCode::Return => ret_val = Some(self.arena.nodes[idx].a),
                 _ => return None,
             }
         }
@@ -433,11 +441,7 @@ impl Structurizer<'_> {
                 },
                 |val_id| self.lower_expr(val_id, 0),
             );
-        out.push(StructuredStmt::Let {
-            node_id: phi_id.raw(),
-            name_hint: format!("v{}", phi_id.raw()),
-            expr,
-        });
+        out.push(v_let(phi_id, expr));
     }
 
     fn declare_block_phis(
@@ -481,14 +485,12 @@ impl Structurizer<'_> {
         if updates.is_empty() {
             return Ok(());
         }
-
         // Detect read-after-write hazards among parallel Phi edge updates.
         let has_hazard = updates.iter().enumerate().any(|(i, (written_id, _))| {
             updates[i + 1..]
                 .iter()
                 .any(|(_, rhs)| expr_references_var(rhs, *written_id))
         });
-
         if has_hazard {
             let mut temps = Vec::with_capacity(updates.len());
             for (target_id, expr) in updates {
@@ -502,7 +504,10 @@ impl Structurizer<'_> {
                 temps.push((target_id, tmp_id));
             }
             for (target_id, tmp_id) in temps {
-                out.push(StructuredStmt::Assign { target_id, expr: StructuredExpr::Var(tmp_id) });
+                out.push(StructuredStmt::Assign {
+                    target_id,
+                    expr: StructuredExpr::Var(tmp_id),
+                });
             }
         } else {
             for (target_id, expr) in updates {
@@ -530,7 +535,11 @@ impl Structurizer<'_> {
             return Ok(StructuredExpr::Var(nid.raw()));
         };
         let Some(op) = node.opcode() else {
-            return if header.is_some() { Err(Fallback) } else { Ok(StructuredExpr::Var(nid.raw())) };
+            return if header.is_some() {
+                Err(Fallback)
+            } else {
+                Ok(StructuredExpr::Var(nid.raw()))
+            };
         };
         if let Some(leaf) = lower_leaf_expr(op, &node) {
             return Ok(leaf);
@@ -539,7 +548,7 @@ impl Structurizer<'_> {
             return Ok(StructuredExpr::Var(nid.raw()));
         }
         let in_header = header.is_some_and(|h| {
-            block_range(self.arena, h).is_some_and(|(s, e)| (s..e).contains(&nid.index()))
+            block_range(self.arena, h).is_some_and(|r| r.contains(&nid.index()))
                 && is_pure_expr_node(&node)
         });
         if self.inlined[nid.index()] || in_header {
@@ -567,15 +576,25 @@ impl Structurizer<'_> {
         if let Some(leaf) = lower_leaf_expr(op, &node) {
             return Ok(leaf);
         }
-        let child = |raw: u32| self.lower_expr_opt(NodeId(raw), header, depth).map(Box::new);
+        let child = |raw: u32| {
+            self.lower_expr_opt(NodeId(raw), header, depth)
+                .map(Box::new)
+        };
         match op {
-            OpCode::ICmp | OpCode::FCmp => {
-                Ok(StructuredExpr::Cmp { pred: node.c, lhs: child(node.a)?, rhs: child(node.b)? })
-            }
-            op if is_binary_op(op) => {
-                Ok(StructuredExpr::Binary { op, lhs: child(node.a)?, rhs: child(node.b)? })
-            }
-            op if is_unary_op(op) => Ok(StructuredExpr::Unary { op, val: child(node.a)? }),
+            OpCode::ICmp | OpCode::FCmp => Ok(StructuredExpr::Cmp {
+                pred: node.c,
+                lhs: child(node.a)?,
+                rhs: child(node.b)?,
+            }),
+            op if is_binary_op(op) => Ok(StructuredExpr::Binary {
+                op,
+                lhs: child(node.a)?,
+                rhs: child(node.b)?,
+            }),
+            op if is_unary_op(op) => Ok(StructuredExpr::Unary {
+                op,
+                val: child(node.a)?,
+            }),
             OpCode::Select | OpCode::CtSelect => Ok(StructuredExpr::Select {
                 cond: child(node.a)?,
                 t: child(node.b)?,
@@ -586,61 +605,26 @@ impl Structurizer<'_> {
                 node_operand_ids(self.arena, &node, &mut raw_args);
                 let args = raw_args
                     .into_iter()
-                    .map(|raw| self.lower_expr(NodeId(raw), depth))
+                    .map(|r| self.lower_expr(NodeId(r), depth))
                     .collect();
-                Ok(StructuredExpr::Call { callee_id: u64::from(node.a), args })
+                Ok(StructuredExpr::Call {
+                    callee_id: u64::from(node.a),
+                    args,
+                })
             }
             _ => Ok(StructuredExpr::Var(nid.raw())),
         }
     }
 }
 
-// ============================================================================
-// CFG, Post-Dominator, Inlining, and Expression Helpers
-// ============================================================================
+// Post-Dominator, Inlining, and Expression Helpers
 
-fn block_range(arena: &UpqFunctionArena, block: BlockId) -> Option<(usize, usize)> {
-    let span = arena.block(block)?;
-    let start = span.node_start as usize;
-    Some((start, start.saturating_add(span.node_len as usize).min(arena.nodes.len())))
-}
-
-fn block_terminator(arena: &UpqFunctionArena, start: usize, end: usize) -> Option<UpqNode> {
-    arena.nodes[start..end]
+fn block_terminator(arena: &UpqFunctionArena, range: Range<usize>) -> Option<UpqNode> {
+    arena.nodes[range]
         .iter()
         .rev()
         .copied()
         .find(|n| n.opcode().is_some_and(OpCode::is_terminator))
-}
-
-fn build_cfg_view(arena: &UpqFunctionArena) -> CfgView {
-    let num_blocks = arena.block_spans.len();
-    if num_blocks == 0 {
-        return CfgView::new(0, BlockId::NONE);
-    }
-    let mut cfg = CfgView::new(num_blocks, BlockId(0));
-    for (b_idx, span) in arena.block_spans.iter().enumerate() {
-        let from = BlockId(b_idx as u32);
-        if span.succ_len > 0
-            && let Some(succs) = arena.ext_slice(span.succ_start, span.succ_len)
-        {
-            for &succ_raw in succs {
-                cfg.add_edge(from, BlockId(succ_raw));
-            }
-        } else if let Some(nodes) = arena.block_nodes(from)
-            && let Some(term) = nodes.last()
-        {
-            match term.opcode() {
-                Some(OpCode::Jump) => cfg.add_edge(from, BlockId(term.a)),
-                Some(OpCode::Branch) => {
-                    cfg.add_edge(from, BlockId(term.b));
-                    cfg.add_edge(from, BlockId(term.c));
-                }
-                _ => {}
-            }
-        }
-    }
-    cfg
 }
 
 fn compute_postdom(cfg: &CfgView, dom: &DomTree) -> (DomTree, BlockId) {
@@ -662,17 +646,6 @@ fn compute_postdom(cfg: &CfgView, dom: &DomTree) -> (DomTree, BlockId) {
     (DomTree::compute(&rev_cfg), virtual_exit)
 }
 
-fn build_node_to_block(arena: &UpqFunctionArena) -> Vec<BlockId> {
-    let mut map = vec![BlockId::NONE; arena.nodes.len()];
-    for b_idx in 0..arena.block_spans.len() {
-        let bid = BlockId(b_idx as u32);
-        if let Some((start, end)) = block_range(arena, bid) {
-            map[start..end].fill(bid);
-        }
-    }
-    map
-}
-
 fn compute_inlined_nodes(
     arena: &UpqFunctionArena,
     cfg: &CfgView,
@@ -680,16 +653,14 @@ fn compute_inlined_nodes(
     node_to_block: &[BlockId],
 ) -> Vec<bool> {
     let n = arena.nodes.len();
-    let mut use_count = vec![0u32; n];
-    let mut single_user = vec![NodeId::NONE; n];
-    let mut operands = Vec::new();
-
+    let (mut use_count, mut single_user, mut operands) =
+        (vec![0u32; n], vec![NodeId::NONE; n], Vec::new());
     for &blk in dom.rpo() {
-        let Some((start, end)) = block_range(arena, blk) else {
+        let Some(range) = block_range(arena, blk) else {
             continue;
         };
-        for (offset, node) in arena.nodes[start..end].iter().enumerate() {
-            let user_id = NodeId((start + offset) as u32);
+        for idx in range {
+            let (user_id, node) = (NodeId(idx as u32), &arena.nodes[idx]);
             if node.opcode() == Some(OpCode::Phi)
                 && node.meta_decoded().operand_enc() != OperandEnc::ExtSlice
             {
@@ -699,7 +670,7 @@ fn compute_inlined_nodes(
                     [node.a, node.b, node.c][..pred_count]
                         .iter()
                         .copied()
-                        .filter(|&raw| raw != NodeId::NONE.raw()),
+                        .filter(|&r| r != NodeId::NONE.raw()),
                 );
             } else {
                 node_operand_ids(arena, node, &mut operands);
@@ -708,8 +679,11 @@ fn compute_inlined_nodes(
                 let def_idx = raw as usize;
                 if def_idx < n {
                     use_count[def_idx] = use_count[def_idx].saturating_add(1);
-                    single_user[def_idx] =
-                        if use_count[def_idx] == 1 { user_id } else { NodeId::NONE };
+                    single_user[def_idx] = if use_count[def_idx] == 1 {
+                        user_id
+                    } else {
+                        NodeId::NONE
+                    };
                 }
             }
         }
@@ -729,7 +703,7 @@ fn compute_inlined_nodes(
                     let user = single_user[idx];
                     let (def_blk, use_blk) = (node_to_block[idx], node_to_block[user.index()]);
                     let same_block = def_blk.is_some() && def_blk == use_blk;
-                    let phi_edge_from_def = def_blk.is_some()
+                    let phi_edge = def_blk.is_some()
                         && use_blk.is_some()
                         && arena.nodes[user.index()].opcode() == Some(OpCode::Phi)
                         && phi_incoming_value(
@@ -739,7 +713,7 @@ fn compute_inlined_nodes(
                             &arena.nodes[user.index()],
                             def_blk,
                         ) == Some(NodeId(idx as u32));
-                    inlined[idx] = same_block || phi_edge_from_def;
+                    inlined[idx] = same_block || phi_edge;
                 }
             }
             _ => {}
@@ -749,16 +723,12 @@ fn compute_inlined_nodes(
 }
 
 fn collect_block_phis(arena: &UpqFunctionArena, block: BlockId) -> Vec<NodeId> {
-    let Some((start, end)) = block_range(arena, block) else {
-        return Vec::new();
-    };
-    arena.nodes[start..end]
-        .iter()
-        .enumerate()
-        .filter_map(|(offset, node)| {
-            (node.opcode() == Some(OpCode::Phi)).then_some(NodeId((start + offset) as u32))
-        })
-        .collect()
+    block_range(arena, block).map_or_else(Vec::new, |range| {
+        range
+            .filter(|&idx| arena.nodes[idx].opcode() == Some(OpCode::Phi))
+            .map(|idx| NodeId(idx as u32))
+            .collect()
+    })
 }
 
 fn phi_incoming_value(
@@ -790,14 +760,7 @@ fn phi_incoming_value(
 
 fn lower_leaf_expr(op: OpCode, node: &UpqNode) -> Option<StructuredExpr> {
     match op {
-        OpCode::ConstInt => {
-            let val = match node.meta_decoded().operand_enc() {
-                OperandEnc::Imm64 => node.imm64().map(|v| v as i64),
-                OperandEnc::Inline3 => Some(i64::from(node.a as i32)),
-                _ => None,
-            };
-            Some(StructuredExpr::ConstInt(val.unwrap_or(0)))
-        }
+        OpCode::ConstInt => Some(StructuredExpr::ConstInt(const_int_value(node).unwrap_or(0))),
         OpCode::ConstBool => {
             let val = match node.meta_decoded().operand_enc() {
                 OperandEnc::Inline3 => Some(node.a != 0),
@@ -815,9 +778,24 @@ const fn is_binary_op(op: OpCode) -> bool {
     use OpCode as O;
     matches!(
         op,
-        O::IAdd | O::ISub | O::IMul | O::IDivS | O::IDivU | O::IRemS | O::IRemU
-            | O::FAdd | O::FSub | O::FMul | O::FDiv | O::FRem
-            | O::BitAnd | O::BitOr | O::BitXor | O::Shl | O::ShrU | O::ShrS
+        O::IAdd
+            | O::ISub
+            | O::IMul
+            | O::IDivS
+            | O::IDivU
+            | O::IRemS
+            | O::IRemU
+            | O::FAdd
+            | O::FSub
+            | O::FMul
+            | O::FDiv
+            | O::FRem
+            | O::BitAnd
+            | O::BitOr
+            | O::BitXor
+            | O::Shl
+            | O::ShrU
+            | O::ShrS
     )
 }
 
@@ -825,8 +803,15 @@ const fn is_unary_op(op: OpCode) -> bool {
     use OpCode as O;
     matches!(
         op,
-        O::INeg | O::FNeg | O::BitNot | O::SExt | O::ZExt | O::Trunc
-            | O::BitCast | O::IntToFloat | O::FloatToInt
+        O::INeg
+            | O::FNeg
+            | O::BitNot
+            | O::SExt
+            | O::ZExt
+            | O::Trunc
+            | O::BitCast
+            | O::IntToFloat
+            | O::FloatToInt
     )
 }
 
@@ -843,28 +828,30 @@ fn is_pure_expr_node(node: &UpqNode) -> bool {
         && (node.flags & forbidden) == 0
         && (is_binary_op(op)
             || is_unary_op(op)
-            || matches!(op, OpCode::ICmp | OpCode::FCmp | OpCode::Select | OpCode::CtSelect))
+            || matches!(
+                op,
+                OpCode::ICmp | OpCode::FCmp | OpCode::Select | OpCode::CtSelect
+            ))
 }
 
 fn invert_bool_expr(expr: StructuredExpr) -> StructuredExpr {
-    use CmpPred as C;
     match expr {
         StructuredExpr::ConstBool(b) => StructuredExpr::ConstBool(!b),
-        StructuredExpr::Cmp { pred, lhs, rhs } => match C::from_u32(pred) {
-            Some(p) => {
-                let inv = match p {
-                    C::Eq => C::Ne,   C::Ne => C::Eq,
-                    C::LtS => C::GeS, C::LeS => C::GtS, C::GtS => C::LeS, C::GeS => C::LtS,
-                    C::LtU => C::GeU, C::LeU => C::GtU, C::GtU => C::LeU, C::GeU => C::LtU,
-                };
-                StructuredExpr::Cmp { pred: inv.as_u32(), lhs, rhs }
-            }
+        StructuredExpr::Cmp { pred, lhs, rhs } => match CmpPred::from_u32(pred) {
+            Some(p) => StructuredExpr::Cmp {
+                pred: invert_cmp_pred(p).as_u32(),
+                lhs,
+                rhs,
+            },
             None => StructuredExpr::Unary {
                 op: OpCode::BitNot,
                 val: Box::new(StructuredExpr::Cmp { pred, lhs, rhs }),
             },
         },
-        other => StructuredExpr::Unary { op: OpCode::BitNot, val: Box::new(other) },
+        other => StructuredExpr::Unary {
+            op: OpCode::BitNot,
+            val: Box::new(other),
+        },
     }
 }
 
@@ -890,81 +877,62 @@ fn expr_references_var(expr: &StructuredExpr, var_id: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{StructuredExpr as E, StructuredResult as R, StructuredStmt as S, *};
-    use crate::module::{CfgBuilder, TY_I64, TY_UNIT};
+    use crate::module::{TY_I64, TY_UNIT};
     use crate::span::DebugSpan;
+    use crate::test_support::IrTestBuilder;
     use crate::upq::{MultGrade, NodeMeta, UnwindTier, ZoneTag};
 
-    struct TestCfg(CfgBuilder);
+    struct TestCfg(IrTestBuilder);
 
     impl TestCfg {
-        fn new() -> Self { Self(CfgBuilder::new()) }
-        fn blk(&mut self) -> BlockId { self.0.new_block() }
-        fn sw(&mut self, b: BlockId) { self.0.switch_to_block(b); }
-        fn meta(mult: MultGrade, enc: OperandEnc) -> NodeMeta {
-            NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, mult, enc)
+        fn new() -> Self {
+            Self(IrTestBuilder::new())
         }
-        fn pure(&mut self, op: OpCode, a: u32, b: u32, c: u32, ty: crate::upq::TypeId) -> NodeId {
-            let n = UpqNode::new(
-                op,
-                Self::meta(MultGrade::Unrestricted, OperandEnc::Inline3),
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                a, b, c,
-            );
-            self.0.emit(n, ty, DebugSpan::DUMMY)
+        fn blks<const N: usize>(&mut self) -> [BlockId; N] {
+            std::array::from_fn(|_| self.0.block())
         }
-        fn param(&mut self, idx: u32) -> NodeId { self.pure(OpCode::Param, idx, 0, 0, TY_I64) }
-        fn int(&mut self, val: i64) -> NodeId {
-            let n = UpqNode::with_imm64(
-                OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind,
-                MultGrade::Unrestricted, NodeFlags::EMPTY.with(NodeFlags::IS_PURE), val as u64, 0,
-            );
-            self.0.emit(n, TY_I64, DebugSpan::DUMMY)
-        }
-        fn bool(&mut self, val: bool) -> NodeId {
-            self.pure(OpCode::ConstBool, u32::from(val), 0, 0, TY_BOOL)
-        }
-        fn bin(&mut self, op: OpCode, a: NodeId, b: NodeId) -> NodeId {
-            self.pure(op, a.raw(), b.raw(), 0, TY_I64)
-        }
-        fn cmp(&mut self, pred: CmpPred, a: NodeId, b: NodeId) -> NodeId {
-            self.pure(OpCode::ICmp, a.raw(), b.raw(), pred.as_u32(), TY_BOOL)
-        }
-        fn call1(&mut self, callee: u32, arg: NodeId) -> NodeId {
-            let n = UpqNode::new(
-                OpCode::Call, Self::meta(MultGrade::Unrestricted, OperandEnc::Inline3),
-                NodeFlags::EMPTY, callee, arg.raw(), NodeId::NONE.raw(),
-            );
-            self.0.emit(n, TY_I64, DebugSpan::DUMMY)
-        }
-        fn phi(&mut self, pairs: &[(BlockId, NodeId)]) -> NodeId {
-            let raw: Vec<u32> = pairs.iter().flat_map(|&(b, v)| [b.raw(), v.raw()]).collect();
-            let (off, len) = self.0.push_ext_operands(&raw);
-            let n = UpqNode::new(
-                OpCode::Phi, Self::meta(MultGrade::Unrestricted, OperandEnc::ExtSlice),
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE), off, len, 0,
-            );
-            self.0.emit(n, TY_I64, DebugSpan::DUMMY)
-        }
-        fn term(&mut self, op: OpCode, unwind: UnwindTier, a: u32, b: u32, c: u32) {
-            let n = UpqNode::new(
-                op, NodeMeta::pack(ZoneTag::ZoneA, unwind, MultGrade::Zero, OperandEnc::Inline3),
-                NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED), a, b, c,
-            );
-            self.0.emit(n, TY_UNIT, DebugSpan::DUMMY);
+        fn sw(&mut self, b: BlockId) {
+            self.0.switch(b);
         }
         fn jmp(&mut self, from: BlockId, to: BlockId) {
-            self.term(OpCode::Jump, UnwindTier::NoUnwind, to.raw(), 0, 0);
-            self.0.add_edge(from, to);
+            self.0.jump(to);
+            self.0.edge(from, to);
         }
         fn br(&mut self, from: BlockId, cond: NodeId, t: BlockId, f: BlockId) {
-            self.term(OpCode::Branch, UnwindTier::NoUnwind, cond.raw(), t.raw(), f.raw());
-            self.0.add_edge(from, t);
-            self.0.add_edge(from, f);
+            self.0.branch(cond, t, f);
+            self.0.edges(&[(from, t), (from, f)]);
         }
-        fn ret(&mut self, val: NodeId) {
-            self.term(OpCode::Return, UnwindTier::NoUnwind, val.raw(), 0, 0);
+        fn ineg(&mut self, x: NodeId) -> NodeId {
+            let meta = NodeMeta::pack(
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                OperandEnc::Inline3,
+            );
+            let n = UpqNode::new(
+                OpCode::INeg,
+                meta,
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                x.raw(),
+                0,
+                0,
+            );
+            self.0.inner_mut().emit(n, TY_I64, DebugSpan::DUMMY)
         }
-        fn trap(&mut self) { self.term(OpCode::Trap, UnwindTier::BoundedAbort, 0, 0, 0); }
+        fn trap(&mut self) {
+            let meta = NodeMeta::pack(
+                ZoneTag::ZoneA,
+                UnwindTier::BoundedAbort,
+                MultGrade::Zero,
+                OperandEnc::Inline3,
+            );
+            let flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+            self.0.inner_mut().emit(
+                UpqNode::new(OpCode::Trap, meta, flags, 0, 0, 0),
+                TY_UNIT,
+                DebugSpan::DUMMY,
+            );
+        }
         fn check(self, fn_id: u32, expected: R) {
             let arena = self.0.finish(u64::from(fn_id), 1);
             assert!(arena.validate());
@@ -973,51 +941,73 @@ mod tests {
     }
 
     fn s_let(id: NodeId, expr: E) -> S {
-        S::Let { node_id: id.raw(), name_hint: format!("v{}", id.raw()), expr }
+        v_let(id, expr)
     }
-    fn s_assign(id: NodeId, expr: E) -> S { S::Assign { target_id: id.raw(), expr } }
+    fn s_assign(id: NodeId, expr: E) -> S {
+        S::Assign {
+            target_id: id.raw(),
+            expr,
+        }
+    }
     fn s_bin(op: OpCode, lhs: E, rhs: E) -> E {
-        E::Binary { op, lhs: Box::new(lhs), rhs: Box::new(rhs) }
+        E::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
     }
     fn s_cmp(pred: CmpPred, lhs: E, rhs: E) -> E {
-        E::Cmp { pred: pred.as_u32(), lhs: Box::new(lhs), rhs: Box::new(rhs) }
+        E::Cmp {
+            pred: pred.as_u32(),
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
     }
 
     #[test]
     fn fib_base_case_if_else_and_single_use_inlining() {
         let mut g = TestCfg::new();
-        let (entry, then_blk, else_blk) = (g.blk(), g.blk(), g.blk());
+        let [entry, then_blk, else_blk] = g.blks();
         g.sw(entry);
-        let (n, c1) = (g.param(0), g.int(1));
-        let cmp = g.cmp(CmpPred::LeS, n, c1);
+        let (n, c1) = (g.0.param(0), g.0.const_i64(1));
+        let cmp = g.0.icmp(CmpPred::LeS, n, c1);
         g.br(entry, cmp, then_blk, else_blk);
         g.sw(then_blk);
-        g.ret(n);
+        g.0.ret(n);
         g.sw(else_blk);
-        let c1e = g.int(1);
-        let nm1 = g.bin(OpCode::ISub, n, c1e);
-        let call1 = g.call1(7, nm1);
-        let c2 = g.int(2);
-        let nm2 = g.bin(OpCode::ISub, n, c2);
-        let call2 = g.call1(7, nm2);
-        let sum = g.bin(OpCode::IAdd, call1, call2);
-        g.ret(sum);
-
+        let c1e = g.0.const_i64(1);
+        let nm1 = g.0.bin(OpCode::ISub, n, c1e);
+        let call1 = g.0.call(7, nm1, NodeId::NONE);
+        let c2 = g.0.const_i64(2);
+        let nm2 = g.0.bin(OpCode::ISub, n, c2);
+        let call2 = g.0.call(7, nm2, NodeId::NONE);
+        let sum = g.0.bin(OpCode::IAdd, call1, call2);
+        g.0.ret(sum);
         g.check(
             7,
             R::Structured(vec![S::IfElse {
                 cond: s_cmp(CmpPred::LeS, E::Param(0), E::ConstInt(1)),
                 then_body: vec![S::Return(E::Param(0))],
                 else_body: vec![
-                    s_let(call1, E::Call {
-                        callee_id: 7,
-                        args: vec![s_bin(OpCode::ISub, E::Param(0), E::ConstInt(1))],
-                    }),
-                    s_let(call2, E::Call {
-                        callee_id: 7,
-                        args: vec![s_bin(OpCode::ISub, E::Param(0), E::ConstInt(2))],
-                    }),
-                    S::Return(s_bin(OpCode::IAdd, E::Var(call1.raw()), E::Var(call2.raw()))),
+                    s_let(
+                        call1,
+                        E::Call {
+                            callee_id: 7,
+                            args: vec![s_bin(OpCode::ISub, E::Param(0), E::ConstInt(1))],
+                        },
+                    ),
+                    s_let(
+                        call2,
+                        E::Call {
+                            callee_id: 7,
+                            args: vec![s_bin(OpCode::ISub, E::Param(0), E::ConstInt(2))],
+                        },
+                    ),
+                    S::Return(s_bin(
+                        OpCode::IAdd,
+                        E::Var(call1.raw()),
+                        E::Var(call2.raw()),
+                    )),
                 ],
             }]),
         );
@@ -1027,23 +1017,22 @@ mod tests {
     fn diamond_if_else_direct_return_and_phi_lowering() {
         // Case A: merge block has only `p = phi(t, f); return p` -> direct if-else return.
         let mut g = TestCfg::new();
-        let (entry, then_blk, else_blk, merge) = (g.blk(), g.blk(), g.blk(), g.blk());
+        let [entry, then_blk, else_blk, merge] = g.blks();
         g.sw(entry);
-        let (x, c0) = (g.param(0), g.int(0));
-        let cond = g.cmp(CmpPred::GtS, x, c0);
+        let (x, c0) = (g.0.param(0), g.0.const_i64(0));
+        let cond = g.0.icmp(CmpPred::GtS, x, c0);
         g.br(entry, cond, then_blk, else_blk);
         g.sw(then_blk);
-        let c1t = g.int(1);
-        let t_val = g.bin(OpCode::IAdd, x, c1t);
+        let c1t = g.0.const_i64(1);
+        let t_val = g.0.bin(OpCode::IAdd, x, c1t);
         g.jmp(then_blk, merge);
         g.sw(else_blk);
-        let c1f = g.int(1);
-        let f_val = g.bin(OpCode::ISub, x, c1f);
+        let c1f = g.0.const_i64(1);
+        let f_val = g.0.bin(OpCode::ISub, x, c1f);
         g.jmp(else_blk, merge);
         g.sw(merge);
-        let phi = g.phi(&[(then_blk, t_val), (else_blk, f_val)]);
-        g.ret(phi);
-
+        let phi = g.0.phi(&[(then_blk, t_val), (else_blk, f_val)]);
+        g.0.ret(phi);
         g.check(
             10,
             R::Structured(vec![S::IfElse {
@@ -1055,32 +1044,37 @@ mod tests {
 
         // Case B: merge block continues after Phi (`return p * 2`) -> Let + per-arm Assign.
         let mut g2 = TestCfg::new();
-        let (entry2, then2, else2, merge2) = (g2.blk(), g2.blk(), g2.blk(), g2.blk());
+        let [entry2, then2, else2, merge2] = g2.blks();
         g2.sw(entry2);
-        let (x2, flag) = (g2.param(0), g2.bool(true));
+        let (x2, flag) = (g2.0.param(0), g2.0.const_bool(true));
         g2.br(entry2, flag, then2, else2);
         g2.sw(then2);
-        let ten = g2.int(10);
-        let t2 = g2.bin(OpCode::IAdd, x2, ten);
+        let ten = g2.0.const_i64(10);
+        let t2 = g2.0.bin(OpCode::IAdd, x2, ten);
         g2.jmp(then2, merge2);
         g2.sw(else2);
-        let twenty = g2.int(20);
-        let f2 = g2.bin(OpCode::ISub, x2, twenty);
+        let twenty = g2.0.const_i64(20);
+        let f2 = g2.0.bin(OpCode::ISub, x2, twenty);
         g2.jmp(else2, merge2);
         g2.sw(merge2);
-        let phi2 = g2.phi(&[(then2, t2), (else2, f2)]);
-        let two = g2.int(2);
-        let doubled = g2.bin(OpCode::IMul, phi2, two);
-        g2.ret(doubled);
-
+        let phi2 = g2.0.phi(&[(then2, t2), (else2, f2)]);
+        let two = g2.0.const_i64(2);
+        let doubled = g2.0.bin(OpCode::IMul, phi2, two);
+        g2.0.ret(doubled);
         g2.check(
             11,
             R::Structured(vec![
                 s_let(phi2, E::ConstInt(0)),
                 S::IfElse {
                     cond: E::ConstBool(true),
-                    then_body: vec![s_assign(phi2, s_bin(OpCode::IAdd, E::Param(0), E::ConstInt(10)))],
-                    else_body: vec![s_assign(phi2, s_bin(OpCode::ISub, E::Param(0), E::ConstInt(20)))],
+                    then_body: vec![s_assign(
+                        phi2,
+                        s_bin(OpCode::IAdd, E::Param(0), E::ConstInt(10)),
+                    )],
+                    else_body: vec![s_assign(
+                        phi2,
+                        s_bin(OpCode::ISub, E::Param(0), E::ConstInt(20)),
+                    )],
                 },
                 S::Return(s_bin(OpCode::IMul, E::Var(phi2.raw()), E::ConstInt(2))),
             ]),
@@ -1090,13 +1084,12 @@ mod tests {
     #[test]
     fn single_use_constant_inlining_preserves_multi_use_binding() {
         let mut g = TestCfg::new();
-        let entry = g.blk();
+        let [entry] = g.blks();
         g.sw(entry);
-        let (v0, c1) = (g.param(0), g.int(1));
-        let diff = g.bin(OpCode::ISub, v0, c1);
-        let sq = g.bin(OpCode::IMul, diff, diff);
-        g.ret(sq);
-
+        let (v0, c1) = (g.0.param(0), g.0.const_i64(1));
+        let diff = g.0.bin(OpCode::ISub, v0, c1);
+        let sq = g.0.bin(OpCode::IMul, diff, diff);
+        g.0.ret(sq);
         g.check(
             12,
             R::Structured(vec![
@@ -1109,24 +1102,23 @@ mod tests {
     #[test]
     fn natural_while_loop_reconstruction() {
         let mut g = TestCfg::new();
-        let (preheader, header, body, exit) = (g.blk(), g.blk(), g.blk(), g.blk());
+        let [preheader, header, body, exit] = g.blks();
         g.sw(preheader);
-        let (n, zero) = (g.param(0), g.int(0));
+        let (n, zero) = (g.0.param(0), g.0.const_i64(0));
         g.jmp(preheader, header);
         g.sw(header);
         let (acc_next_id, i_next_id) = (NodeId(7), NodeId(9));
-        let acc = g.phi(&[(preheader, zero), (body, acc_next_id)]);
-        let i = g.phi(&[(preheader, zero), (body, i_next_id)]);
-        let cond = g.cmp(CmpPred::LtS, i, n);
+        let acc = g.0.phi(&[(preheader, zero), (body, acc_next_id)]);
+        let i = g.0.phi(&[(preheader, zero), (body, i_next_id)]);
+        let cond = g.0.icmp(CmpPred::LtS, i, n);
         g.br(header, cond, body, exit);
         g.sw(body);
-        assert_eq!(g.bin(OpCode::IAdd, acc, i), acc_next_id);
-        let one = g.int(1);
-        assert_eq!(g.bin(OpCode::IAdd, i, one), i_next_id);
+        assert_eq!(g.0.bin(OpCode::IAdd, acc, i), acc_next_id);
+        let one = g.0.const_i64(1);
+        assert_eq!(g.0.bin(OpCode::IAdd, i, one), i_next_id);
         g.jmp(body, header);
         g.sw(exit);
-        g.ret(acc);
-
+        g.0.ret(acc);
         g.check(
             13,
             R::Structured(vec![
@@ -1147,29 +1139,31 @@ mod tests {
     #[test]
     fn natural_while_loop_inverts_exit_on_true_branch() {
         let mut g = TestCfg::new();
-        let (preheader, header, body, exit) = (g.blk(), g.blk(), g.blk(), g.blk());
+        let [preheader, header, body, exit] = g.blks();
         g.sw(preheader);
-        let (n, zero) = (g.param(0), g.int(0));
+        let (n, zero) = (g.0.param(0), g.0.const_i64(0));
         g.jmp(preheader, header);
         g.sw(header);
         let i_next_id = NodeId(7);
-        let i = g.phi(&[(preheader, zero), (body, i_next_id)]);
-        let done = g.cmp(CmpPred::GeS, i, n);
+        let i = g.0.phi(&[(preheader, zero), (body, i_next_id)]);
+        let done = g.0.icmp(CmpPred::GeS, i, n);
         g.br(header, done, exit, body);
         g.sw(body);
-        let one = g.int(1);
-        assert_eq!(g.bin(OpCode::IAdd, i, one), i_next_id);
+        let one = g.0.const_i64(1);
+        assert_eq!(g.0.bin(OpCode::IAdd, i, one), i_next_id);
         g.jmp(body, header);
         g.sw(exit);
-        g.ret(i);
-
+        g.0.ret(i);
         g.check(
             14,
             R::Structured(vec![
                 s_let(i, E::ConstInt(0)),
                 S::WhileLoop {
                     cond: s_cmp(CmpPred::LtS, E::Var(i.raw()), E::Param(0)),
-                    body: vec![s_assign(i, s_bin(OpCode::IAdd, E::Var(i.raw()), E::ConstInt(1)))],
+                    body: vec![s_assign(
+                        i,
+                        s_bin(OpCode::IAdd, E::Var(i.raw()), E::ConstInt(1)),
+                    )],
                 },
                 S::Return(E::Var(i.raw())),
             ]),
@@ -1179,36 +1173,35 @@ mod tests {
     #[test]
     fn irreducible_two_entry_loop_returns_fallback() {
         let mut g = TestCfg::new();
-        let (b0, b1, b2, b3) = (g.blk(), g.blk(), g.blk(), g.blk());
+        let [b0, b1, b2, b3] = g.blks();
         g.sw(b0);
-        let c = g.bool(true);
+        let c = g.0.const_bool(true);
         g.br(b0, c, b1, b2);
         g.sw(b1);
         g.br(b1, c, b2, b3);
         g.sw(b2);
         g.br(b2, c, b1, b3);
         g.sw(b3);
-        let z = g.int(0);
-        g.ret(z);
+        let z = g.0.const_i64(0);
+        g.0.ret(z);
         g.check(15, R::IrreducibleFallback);
     }
 
     #[test]
     fn unary_select_and_trap_lowering() {
         let mut g = TestCfg::new();
-        let (entry, ok_blk, trap_blk) = (g.blk(), g.blk(), g.blk());
+        let [entry, ok_blk, trap_blk] = g.blks();
         g.sw(entry);
-        let (x, zero) = (g.param(0), g.int(0));
-        let cond = g.cmp(CmpPred::GeS, x, zero);
+        let (x, zero) = (g.0.param(0), g.0.const_i64(0));
+        let cond = g.0.icmp(CmpPred::GeS, x, zero);
         g.br(entry, cond, ok_blk, trap_blk);
         g.sw(ok_blk);
-        let neg_x = g.pure(OpCode::INeg, x.raw(), 0, 0, TY_I64);
-        let is_pos = g.cmp(CmpPred::GtS, x, zero);
-        let sel = g.pure(OpCode::Select, is_pos.raw(), x.raw(), neg_x.raw(), TY_I64);
-        g.ret(sel);
+        let neg_x = g.ineg(x);
+        let is_pos = g.0.icmp(CmpPred::GtS, x, zero);
+        let sel = g.0.select(is_pos, x, neg_x);
+        g.0.ret(sel);
         g.sw(trap_blk);
         g.trap();
-
         g.check(
             16,
             R::Structured(vec![S::IfElse {
@@ -1216,7 +1209,10 @@ mod tests {
                 then_body: vec![S::Return(E::Select {
                     cond: Box::new(s_cmp(CmpPred::GtS, E::Param(0), E::ConstInt(0))),
                     t: Box::new(E::Param(0)),
-                    f: Box::new(E::Unary { op: OpCode::INeg, val: Box::new(E::Param(0)) }),
+                    f: Box::new(E::Unary {
+                        op: OpCode::INeg,
+                        val: Box::new(E::Param(0)),
+                    }),
                 })],
                 else_body: vec![S::Trap],
             }]),

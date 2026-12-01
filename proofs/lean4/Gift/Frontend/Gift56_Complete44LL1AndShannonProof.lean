@@ -19,8 +19,12 @@ inductive TopItem where
   deriving DecidableEq, Repr
 
 def firstItem : TopItem → List Tok
-  | .typeDecl => [.kwType] | .entityDecl => [.kwEntity] | .fnDecl => [.kwFn]
-  | .portDecl => [.kwPort] | .unitDecl => [.kwUnit] | .useDecl => [.kwUse]
+  | .typeDecl => [.kwType]
+  | .entityDecl => [.kwEntity]
+  | .fnDecl => [.kwFn]
+  | .portDecl => [.kwPort]
+  | .unitDecl => [.kwUnit]
+  | .useDecl => [.kwUse]
 
 inductive StmtForm where
   | letStmt | varStmt | ifStmt | matchStmt | checkStmt | forStmt | whileStmt
@@ -28,11 +32,19 @@ inductive StmtForm where
   deriving DecidableEq, Repr
 
 def firstStmt : StmtForm → List Tok
-  | .letStmt => [.kwLet] | .varStmt => [.kwVar] | .ifStmt => [.kwIf] | .matchStmt => [.kwMatch]
-  | .checkStmt => [.kwCheck] | .forStmt => [.kwFor] | .whileStmt => [.kwWhile]
-  | .withLeaseStmt => [.kwWithLease] | .invariantStmt => [.kwAlways, .kwKeep, .kwNever]
-  | .decideStmt => [.kwDecide] | .jumpStmt => [.kwReturn, .kwBreak, .kwContinue]
-  | .exprStmt => [.tokIdent, .tokLParen, .tokLBrace, .tokLBracket, .tokIntLit, .tokStrLit, .tokBoolLit]
+  | .letStmt => [.kwLet]
+  | .varStmt => [.kwVar]
+  | .ifStmt => [.kwIf]
+  | .matchStmt => [.kwMatch]
+  | .checkStmt => [.kwCheck]
+  | .forStmt => [.kwFor]
+  | .whileStmt => [.kwWhile]
+  | .withLeaseStmt => [.kwWithLease]
+  | .invariantStmt => [.kwAlways, .kwKeep, .kwNever]
+  | .decideStmt => [.kwDecide]
+  | .jumpStmt => [.kwReturn, .kwBreak, .kwContinue]
+  | .exprStmt =>
+    [.tokIdent, .tokLParen, .tokLBrace, .tokLBracket, .tokIntLit, .tokStrLit, .tokBoolLit]
 
 def DisjointList {α : Type} (xs ys : List α) : Prop := ∀ (x : α), x ∈ xs → x ∉ ys
 
@@ -42,7 +54,10 @@ def memBool {α : Type} [DecidableEq α] (x : α) : List α → Bool
 
 def disjointBool {α : Type} [DecidableEq α] : List α → List α → Bool
   | [], _ => true
-  | x :: rest, ys => match memBool x ys with | true => false | false => disjointBool rest ys
+  | x :: rest, ys =>
+    match memBool x ys with
+    | true => false
+    | false => disjointBool rest ys
 
 theorem memBool_false_imp_not_mem {α : Type} [DecidableEq α]
     (x : α) (ys : List α) (h : memBool x ys = false) : x ∉ ys := by
@@ -51,7 +66,9 @@ theorem memBool_false_imp_not_mem {α : Type} [DecidableEq α]
   | cons y _ ih =>
     intro hmem; unfold memBool at h
     by_cases hxy : x = y <;> simp [hxy] at h
-    cases hmem with | head => exact hxy rfl | tail _ htail => exact ih h htail
+    cases hmem with
+    | head => exact hxy rfl
+    | tail _ htail => exact ih h htail
 
 theorem disjointBool_sound {α : Type} [DecidableEq α]
     (xs ys : List α) (h : disjointBool xs ys = true) : DisjointList xs ys := by
@@ -63,7 +80,9 @@ theorem disjointBool_sound {α : Type} [DecidableEq α]
     | true => rw [hmb] at h; cases h
     | false =>
       rw [hmb] at h
-      cases hmem with | head => exact memBool_false_imp_not_mem x ys hmb | tail _ htail => exact ih h z htail
+      cases hmem with
+      | head => exact memBool_false_imp_not_mem x ys hmb
+      | tail _ htail => exact ih h z htail
 
 theorem firstItem_pairwise_disjoint (a b : TopItem) (hab : a ≠ b) :
     DisjointList (firstItem a) (firstItem b) := by
@@ -78,15 +97,25 @@ theorem firstItem_firstStmt_disjoint (a : TopItem) (s : StmtForm) :
   apply disjointBool_sound; cases a <;> cases s <;> rfl
 
 def dispatchItem : Tok → Option TopItem
-  | .kwType => some .typeDecl | .kwEntity => some .entityDecl | .kwFn => some .fnDecl
-  | .kwPort => some .portDecl | .kwUnit => some .unitDecl | .kwUse => some .useDecl
+  | .kwType => some .typeDecl
+  | .kwEntity => some .entityDecl
+  | .kwFn => some .fnDecl
+  | .kwPort => some .portDecl
+  | .kwUnit => some .unitDecl
+  | .kwUse => some .useDecl
   | _ => none
 
 def dispatchStmt : Tok → Option StmtForm
-  | .kwLet => some .letStmt | .kwVar => some .varStmt | .kwIf => some .ifStmt
-  | .kwMatch => some .matchStmt | .kwCheck => some .checkStmt | .kwFor => some .forStmt
-  | .kwWhile => some .whileStmt | .kwWithLease => some .withLeaseStmt
-  | .kwAlways | .kwKeep | .kwNever => some .invariantStmt | .kwDecide => some .decideStmt
+  | .kwLet => some .letStmt
+  | .kwVar => some .varStmt
+  | .kwIf => some .ifStmt
+  | .kwMatch => some .matchStmt
+  | .kwCheck => some .checkStmt
+  | .kwFor => some .forStmt
+  | .kwWhile => some .whileStmt
+  | .kwWithLease => some .withLeaseStmt
+  | .kwAlways | .kwKeep | .kwNever => some .invariantStmt
+  | .kwDecide => some .decideStmt
   | .kwReturn | .kwBreak | .kwContinue => some .jumpStmt
   | .tokIdent | .tokLParen | .tokLBrace | .tokLBracket
   | .tokIntLit | .tokStrLit | .tokBoolLit => some .exprStmt
@@ -94,7 +123,10 @@ def dispatchStmt : Tok → Option StmtForm
 
 def allMatch {α β : Type} [DecidableEq β] (f : α → Option β) (target : β) : List α → Bool
   | [] => true
-  | x :: rest => match f x with | some y => if y = target then allMatch f target rest else false | none => false
+  | x :: rest =>
+    match f x with
+    | some y => if y = target then allMatch f target rest else false
+    | none => false
 
 theorem allMatch_sound {α β : Type} [DecidableEq β]
     (f : α → Option β) (target : β) (xs : List α)
@@ -110,7 +142,9 @@ theorem allMatch_sound {α β : Type} [DecidableEq β]
       simp only [hfa] at h
       by_cases hy : y = target
       · simp only [hy, ↓reduceIte] at h
-        cases hmem with | head => rw [hfa, hy] | tail _ htail => exact ih h x htail
+        cases hmem with
+        | head => rw [hfa, hy]
+        | tail _ htail => exact ih h x htail
       · simp [hy] at h
 
 theorem dispatchItem_sound (a : TopItem) (t : Tok) (ht : t ∈ firstItem a) :
@@ -140,15 +174,22 @@ theorem dispatchItem_dispatchStmt_exclusive (t : Tok) (a : TopItem) (s : StmtFor
 theorem unowned_delimiter_tokens_rejected :
     (∀ a : TopItem, Tok.tokEof ∉ firstItem a ∧ Tok.tokDotDot ∉ firstItem a) ∧
     (∀ s : StmtForm, Tok.tokEof ∉ firstStmt s ∧ Tok.tokDotDot ∉ firstStmt s) :=
-  ⟨fun a => ⟨(fun h => by cases dispatchItem_sound a .tokEof h), (fun h => by cases dispatchItem_sound a .tokDotDot h)⟩,
-   fun s => ⟨(fun h => by cases dispatchStmt_sound s .tokEof h), (fun h => by cases dispatchStmt_sound s .tokDotDot h)⟩⟩
+  ⟨fun a =>
+     ⟨(fun h => by cases dispatchItem_sound a .tokEof h),
+      (fun h => by cases dispatchItem_sound a .tokDotDot h)⟩,
+   fun s =>
+     ⟨(fun h => by cases dispatchStmt_sound s .tokEof h),
+      (fun h => by cases dispatchStmt_sound s .tokDotDot h)⟩⟩
 
 def classifyHead : List Tok → Option (Sum TopItem StmtForm)
   | [] => none
   | t :: _ =>
     match dispatchItem t with
     | some a => some (Sum.inl a)
-    | none => match dispatchStmt t with | some s => some (Sum.inr s) | none => none
+    | none =>
+      match dispatchStmt t with
+      | some s => some (Sum.inr s)
+      | none => none
 
 theorem classifyHead_item_suffix_independent (a : TopItem) (t : Tok) (rest : List Tok)
     (ht : t ∈ firstItem a) :
@@ -202,7 +243,10 @@ theorem shouldKeepMarker_true_iff (m : SyntaxMarker) :
 
 theorem filter_length_le {α : Type} (p : α → Bool) (xs : List α) :
     (xs.filter p).length ≤ xs.length := by
-  induction xs with | nil => simp [List.filter] | cons x _ ih => cases hx : p x <;> simp [List.filter, hx] <;> omega
+  induction xs with
+  | nil => simp [List.filter]
+  | cons x _ ih =>
+    cases hx : p x <;> simp [List.filter, hx] <;> omega
 
 theorem parity_filter_sound (ms : List SyntaxMarker) (m : SyntaxMarker) :
     m ∈ ms.filter shouldKeepMarker ↔
@@ -222,6 +266,8 @@ theorem parity_filter_strictly_shrinks_on_mechanical (ms : List SyntaxMarker)
       have hStrict := ih hTail
       cases hx : shouldKeepMarker x with
       | true => simp only [List.filter_cons, hx, ↓reduceIte, List.length_cons]; omega
-      | false => simp only [List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte, List.length_cons]; omega
+      | false =>
+        simp only [List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte, List.length_cons]
+        omega
 
 end Gift56_Complete44LL1AndShannonProof

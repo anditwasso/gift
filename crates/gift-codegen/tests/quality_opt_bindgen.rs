@@ -394,15 +394,19 @@ fn opt_folds_10_plus_32_and_eliminates_dead_pure_nodes_with_valid_elf64_and_pe64
     );
 
     // Verify Windows x86-64 PE32+ binary emission succeeds on the optimized module.
-    let pe = compile_upq_to_windows_pe64(&module)
-        .expect("compile_upq_to_windows_pe64 must emit a valid PE32+ executable after optimization");
+    let pe = compile_upq_to_windows_pe64(&module).expect(
+        "compile_upq_to_windows_pe64 must emit a valid PE32+ executable after optimization",
+    );
     assert!(
         pe.len() >= 0x100,
         "PE32+ image must include DOS, COFF, Optional, and section headers"
     );
     assert_eq!(&pe[0..2], b"MZ", "DOS header magic must be MZ");
     let pe_off = u32::from_le_bytes([pe[0x3C], pe[0x3D], pe[0x3E], pe[0x3F]]) as usize;
-    assert!(pe_off + 26 <= pe.len(), "e_lfanew must point inside PE image");
+    assert!(
+        pe_off + 26 <= pe.len(),
+        "e_lfanew must point inside PE image"
+    );
     assert_eq!(
         &pe[pe_off..pe_off + 4],
         b"PE\0\0",
@@ -559,11 +563,13 @@ fn rust_bindgen_emits_forbid_unsafe_repr_c_outcome4_abi_and_adapter_trait() {
     // Clean Rust 2024 host adapter trait with Zone/Effect/Unwind signatures.
     assert!(emitted.contains("pub trait LedgerVaultHostAdapter"));
     assert!(emitted.contains("fn compute_fee(&self, arg0: i64) -> i64;"));
+    assert!(emitted.contains(
+        "fn commit_transfer(&mut self, arg0: LedgerEntry, arg1: u64) -> Result<bool, Outcome4Abi>;"
+    ));
     assert!(
         emitted
-            .contains("fn commit_transfer(&mut self, arg0: LedgerEntry, arg1: u64) -> Result<bool, Outcome4Abi>;")
+            .contains("fn verify_secret(&mut self, arg0: SecretKey) -> Result<bool, Outcome4Abi>;")
     );
-    assert!(emitted.contains("fn verify_secret(&mut self, arg0: SecretKey) -> Result<bool, Outcome4Abi>;"));
     assert!(emitted.contains("`LedgerWrite`, `AuditLog`"));
     assert!(emitted.contains("total_balance >= 0"));
 }

@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
--- @spec(SPEC-M2) @spec(SPEC-M3) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
+-- @spec(SPEC-M2) @spec(SPEC-M3) @spec(SPEC-M4)
+-- @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 
 namespace Gift52_ParadigmSeamAndControlClosure
 
@@ -36,8 +37,11 @@ def ctrlBlockNoValWhen : CtrlBlock → Prop
 theorem ctrlBlock_valid_sound (b : CtrlBlock) :
     ctrlBlockValid b = true ↔ ctrlBlockGuardsNever b ∧ ctrlBlockNoValWhen b := by
   induction b with
-  | flatGuard t => cases t <;> simp [ctrlBlockValid, ctrlBlockGuardsNever, ctrlBlockNoValWhen, validFlatGuardElse]
-  | whenNoElse t => cases t <;> simp [ctrlBlockValid, ctrlBlockGuardsNever, ctrlBlockNoValWhen, validWhenWithoutElse]
+  | flatGuard t =>
+    cases t <;> simp [ctrlBlockValid, ctrlBlockGuardsNever, ctrlBlockNoValWhen, validFlatGuardElse]
+  | whenNoElse t =>
+    cases t <;>
+      simp [ctrlBlockValid, ctrlBlockGuardsNever, ctrlBlockNoValWhen, validWhenWithoutElse]
   | seq _ _ ih₁ ih₂ =>
     simp only [ctrlBlockValid, Bool.and_eq_true, ctrlBlockGuardsNever, ctrlBlockNoValWhen, ih₁, ih₂]
     exact ⟨fun ⟨⟨a, b⟩, ⟨c, d⟩⟩ => ⟨⟨a, c⟩, ⟨b, d⟩⟩, fun ⟨⟨a, c⟩, ⟨b, d⟩⟩ => ⟨⟨a, b⟩, ⟨c, d⟩⟩⟩
@@ -113,7 +117,10 @@ def interpJoin : Taint → Taint → Option Taint
 
 def interpFold : List Taint → Option Taint
   | [] => some .clean
-  | t :: ts => match interpFold ts with | none => none | some acc => interpJoin t acc
+  | t :: ts =>
+    match interpFold ts with
+    | none => none
+    | some acc => interpJoin t acc
 
 theorem interpJoin_secret_absorbs_and_comm (a b : Taint) :
     interpJoin a b = interpJoin b a ∧
@@ -157,7 +164,9 @@ theorem interpFold_some_clean_iff_all_clean (ts : List Taint) :
     simp only [interpFold, List.mem_cons]
     cases hrest : interpFold rest with
     | none =>
-      exact ⟨fun h => (by cases h), fun hall => by cases hall .secret (Or.inr ((interpFold_none_iff_secret_mem rest).mp hrest))⟩
+      exact ⟨fun h => (by cases h),
+        fun hall => by
+          cases hall .secret (Or.inr ((interpFold_none_iff_secret_mem rest).mp hrest))⟩
     | some acc =>
       cases acc with
       | secret => exact False.elim (interpFold_never_some_secret rest hrest)
@@ -168,8 +177,12 @@ theorem interpFold_some_clean_iff_all_clean (ts : List Taint) :
         have hrc := ih.mp hrest
         cases t with
         | clean => exact ⟨fun _ _ hx => hx.elim id (hrc _), fun _ => rfl⟩
-        | untrusted => exact ⟨fun h => by simp [interpJoin] at h, fun hall => by cases hall .untrusted (Or.inl rfl)⟩
-        | secret => exact ⟨fun h => by simp [interpJoin] at h, fun hall => by cases hall .secret (Or.inl rfl)⟩
+        | untrusted =>
+          exact ⟨fun h => by simp [interpJoin] at h,
+            fun hall => by cases hall .untrusted (Or.inl rfl)⟩
+        | secret =>
+          exact ⟨fun h => by simp [interpJoin] at h,
+            fun hall => by cases hall .secret (Or.inl rfl)⟩
 
 -- 4. Bounded Semilattice Join Properties & List-Fold Monotonicity
 
@@ -183,7 +196,9 @@ def zoneJoin : Zone → Zone → Zone
   | .zA, .zA        => .zA
 
 def zoneRank : Zone → Nat
-  | .zA => 0 | .zB => 1 | .zC => 2
+  | .zA => 0
+  | .zB => 1
+  | .zC => 2
 
 def zoneLe (a b : Zone) : Prop := zoneRank a ≤ zoneRank b
 

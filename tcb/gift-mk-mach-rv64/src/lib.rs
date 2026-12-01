@@ -37,9 +37,15 @@ pub struct Rv64Policy {
 
 impl Rv64Policy {
     /// Standard RV64IMAC verification policy (compressed allowed, non-CT).
-    pub const STANDARD: Self = Self { ct_mode: false, allow_compressed: true };
+    pub const STANDARD: Self = Self {
+        ct_mode: false,
+        allow_compressed: true,
+    };
     /// Constant-time RV64IMAC verification policy (`profile-crypto-ct`).
-    pub const CONSTANT_TIME: Self = Self { ct_mode: true, allow_compressed: true };
+    pub const CONSTANT_TIME: Self = Self {
+        ct_mode: true,
+        allow_compressed: true,
+    };
 }
 
 impl Default for Rv64Policy {
@@ -88,7 +94,11 @@ pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
 /// Verifies an RV64IMAC instruction stream and seals an attested `CoreReceipt` on success.
 pub fn verify_rv64_stream(code: &[u8], policy: Rv64Policy) -> Result<Rv64Verdict, Rv64Reject> {
     if code.is_empty() {
-        return Err(Rv64Reject { offset: 0, raw: 0, reason: Rv64RejectReason::EmptyCode });
+        return Err(Rv64Reject {
+            offset: 0,
+            raw: 0,
+            reason: Rv64RejectReason::EmptyCode,
+        });
     }
     let align = if policy.allow_compressed { 2 } else { 4 };
     if code.len() % align != 0 {
@@ -135,7 +145,11 @@ pub fn verify_rv64_stream(code: &[u8], policy: Rv64Policy) -> Result<Rv64Verdict
     }
 
     let receipt = CoreReceipt::seal(MK_ID, EvidenceLevel::Proven, code);
-    Ok(Rv64Verdict { receipt, instruction_count, compressed_count })
+    Ok(Rv64Verdict {
+        receipt,
+        instruction_count,
+        compressed_count,
+    })
 }
 
 fn verify_compressed(

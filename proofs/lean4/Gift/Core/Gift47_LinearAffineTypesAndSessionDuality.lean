@@ -54,7 +54,9 @@ theorem linear_trace_count_exact {Γ : LinCtx} {e : LinExpr} (ht : LinTyped Γ e
   induction ht with
   | unit => rfl
   | consume _ => simp [execTrace, countRes]
-  | seq hsplit _ _ ih₁ ih₂ => simp only [execTrace]; rw [countRes_append, ih₁, ih₂, ← split_countRes hsplit]
+  | seq hsplit _ _ ih₁ ih₂ =>
+      simp only [execTrace]
+      rw [countRes_append, ih₁, ih₂, ← split_countRes hsplit]
   | branch _ _ ih₁ ih₂ => simp only [execTrace]; split <;> assumption
 
 theorem countRes_eq_zero_of_not_mem {xs : List ResId} {r : ResId}
@@ -62,7 +64,8 @@ theorem countRes_eq_zero_of_not_mem {xs : List ResId} {r : ResId}
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    have hne : (x == r) = false := beq_eq_false_iff_ne.mpr (fun hx => hnot (hx ▸ List.mem_cons_self))
+    have hne : (x == r) = false :=
+      beq_eq_false_iff_ne.mpr (fun hx => hnot (hx ▸ List.mem_cons_self))
     simp [countRes, hne, ih (fun hm => hnot (List.mem_cons_of_mem x hm))]
 
 theorem countRes_eq_one_of_nodup_mem {xs : List ResId} {r : ResId}

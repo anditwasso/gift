@@ -22,7 +22,6 @@ pub struct VerdictState {
 }
 
 /// Five necessary and sufficient fail-closed checks (matches Lean `verdictMuxAccept_iff`).
-#[must_use]
 pub const fn verdict_mux_accept(v: VerdictState) -> bool {
     (v.mk_mask & MK_RESV_MASK) == 0
         && (v.invoked_ext_mask & EXT_RESV_MASK) == 0
@@ -32,12 +31,15 @@ pub const fn verdict_mux_accept(v: VerdictState) -> bool {
 }
 
 /// Fail-closed infimum aggregation over `Trust < Dst < Proven` (anti-laundering).
-#[must_use]
 pub const fn aggregate_evidence(levels: &[EvidenceLevel]) -> EvidenceLevel {
-    if levels.is_empty() { return EvidenceLevel::Trust; }
+    if levels.is_empty() {
+        return EvidenceLevel::Trust;
+    }
     let (mut acc, mut i) = (levels[0], 1);
     while i < levels.len() {
-        if levels[i].as_u8() < acc.as_u8() { acc = levels[i]; }
+        if levels[i].as_u8() < acc.as_u8() {
+            acc = levels[i];
+        }
         i += 1;
     }
     acc
@@ -46,13 +48,23 @@ pub const fn aggregate_evidence(levels: &[EvidenceLevel]) -> EvidenceLevel {
 /// Four-gate TCB pipeline identifier (`Gate1..Gate4`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
-pub enum GateId { Gate1Gfc3 = 0, Gate2SrcMem = 1, Gate3MachSec = 2, Gate4Domain = 3 }
+pub enum GateId {
+    Gate1Gfc3 = 0,
+    Gate2SrcMem = 1,
+    Gate3MachSec = 2,
+    Gate4Domain = 3,
+}
 
 impl GateId {
-    pub const ALL: [Self; 4] = [Self::Gate1Gfc3, Self::Gate2SrcMem, Self::Gate3MachSec, Self::Gate4Domain];
-    #[must_use]
-    pub const fn bit(self) -> u8 { 1u8 << (self as u8) }
-    #[must_use]
+    pub const ALL: [Self; 4] = [
+        Self::Gate1Gfc3,
+        Self::Gate2SrcMem,
+        Self::Gate3MachSec,
+        Self::Gate4Domain,
+    ];
+    pub const fn bit(self) -> u8 {
+        1u8 << (self as u8)
+    }
     pub const fn domain_tag(self) -> &'static [u8] {
         match self {
             Self::Gate1Gfc3 => b"GATE1-GFC3-V1",
@@ -65,15 +77,23 @@ impl GateId {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
-pub enum GateVerdict { Proven = 1, Refuted = 2, Malformed = 3 }
+pub enum GateVerdict {
+    Proven = 1,
+    Refuted = 2,
+    Malformed = 3,
+}
 
 impl GateVerdict {
-    #[must_use]
-    pub const fn code(self) -> u8 { self as u8 }
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum OverallVerdict { Accepted, Rejected }
+pub enum OverallVerdict {
+    Accepted,
+    Rejected,
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct GateReport {
@@ -109,36 +129,39 @@ pub struct VerdictMux {
 }
 
 impl VerdictMux {
-    #[must_use]
     pub const fn new(required_gates: u8, required_mk_mask: u16, allowed_ext_mask: u16) -> Self {
-        Self { required_gates, required_mk_mask, allowed_ext_mask, reports: [None; MAX_REPORTS], count: 0, overflow: false }
+        Self {
+            required_gates,
+            required_mk_mask,
+            allowed_ext_mask,
+            reports: [None; MAX_REPORTS],
+            count: 0,
+            overflow: false,
+        }
     }
-    #[must_use]
     pub const fn strict_all_gates(required_mk_mask: u16, allowed_ext_mask: u16) -> Self {
         Self::new(ALL_GATES_MASK, required_mk_mask, allowed_ext_mask)
     }
     pub fn record(&mut self, report: GateReport) -> bool {
-        if self.count >= MAX_REPORTS { self.overflow = true; return false; }
+        if self.count >= MAX_REPORTS {
+            self.overflow = true;
+            return false;
+        }
         self.reports[self.count] = Some(report);
         self.count += 1;
         true
     }
-    #[must_use]
     pub fn finalize(&self) -> MuxAttestation {
-        let mut order = [0usize; MAX_REPORTS];
-        for (i, slot) in order.iter_mut().take(self.count).enumerate() { *slot = i; }
-        for i in 1..self.count {
-            let key = order[i];
-            let Some(kr) = self.reports[key] else { continue };
+        let n = self.count;
+        let mut reps = self.reports;
+        let k =
+            |r: Option<GateReport>| r.map(|r| (r.domain_tag, r.verdict.code(), r.witness_digest));
+        for i in 1..n {
             let mut j = i;
-            while j > 0 {
-                let Some(pr) = self.reports[order[j - 1]] else { break };
-                if (pr.domain_tag, pr.verdict.code(), pr.witness_digest)
-                    <= (kr.domain_tag, kr.verdict.code(), kr.witness_digest) { break; }
-                order[j] = order[j - 1];
+            while j > 0 && k(reps[j - 1]) > k(reps[j]) {
+                reps.swap(j - 1, j);
                 j -= 1;
             }
-            order[j] = key;
         }
         let mut h = Sha256::new();
         h.update(MUX_DOMAIN_TAG);
@@ -146,10 +169,13 @@ impl VerdictMux {
         h.update(&self.required_mk_mask.to_le_bytes());
         h.update(&self.allowed_ext_mask.to_le_bytes());
         let (mut gate_mask, mut mk_mask, mut ext_mask) = (0u8, 0u16, 0u16);
-        let mut ok = self.count > 0 && !self.overflow && (self.required_gates & !ALL_GATES_MASK) == 0;
+        let mut ok = n > 0 && !self.overflow && (self.required_gates & !ALL_GATES_MASK) == 0;
         let mut levels = [EvidenceLevel::Trust; MAX_REPORTS];
-        for (pos, &idx) in order.iter().take(self.count).enumerate() {
-            let Some(r) = self.reports[idx] else { ok = false; continue };
+        for (pos, &slot) in reps[..n].iter().enumerate() {
+            let Some(r) = slot else {
+                ok = false;
+                continue;
+            };
             h.update(&(r.domain_tag.len() as u32).to_le_bytes());
             h.update(r.domain_tag);
             h.update(&[r.verdict.code()]);
@@ -158,19 +184,29 @@ impl VerdictMux {
             mk_mask |= r.mk_mask;
             ext_mask |= r.invoked_ext_mask;
             levels[pos] = r.evidence;
-            if r.verdict != GateVerdict::Proven { ok = false; }
+            ok &= r.verdict == GateVerdict::Proven;
         }
         let accepted = ok
             && (gate_mask & self.required_gates) == self.required_gates
             && verdict_mux_accept(VerdictState {
-                mk_mask, invoked_ext_mask: ext_mask,
-                required_mk_mask: self.required_mk_mask, allowed_ext_mask: self.allowed_ext_mask,
+                mk_mask,
+                invoked_ext_mask: ext_mask,
+                required_mk_mask: self.required_mk_mask,
+                allowed_ext_mask: self.allowed_ext_mask,
             });
+        let (overall, evidence) = if accepted {
+            (OverallVerdict::Accepted, aggregate_evidence(&levels[..n]))
+        } else {
+            (OverallVerdict::Rejected, EvidenceLevel::Trust)
+        };
         MuxAttestation {
-            overall: if accepted { OverallVerdict::Accepted } else { OverallVerdict::Rejected },
-            evidence: if accepted { aggregate_evidence(&levels[..self.count]) } else { EvidenceLevel::Trust },
-            gate_mask, mk_mask, invoked_ext_mask: ext_mask,
-            verified_count: self.count as u8, attestation_sha256: h.finalize(),
+            overall,
+            evidence,
+            gate_mask,
+            mk_mask,
+            invoked_ext_mask: ext_mask,
+            verified_count: n as u8,
+            attestation_sha256: h.finalize(),
         }
     }
 }

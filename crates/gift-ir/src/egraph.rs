@@ -30,9 +30,13 @@ pub struct EClassId(pub u32);
 
 impl EClassId {
     #[must_use]
-    pub const fn raw(self) -> u32 { self.0 }
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
     #[must_use]
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 /// Pure arithmetic, bitwise, shift, and comparison E-node vocabulary for UPQ SSA.
@@ -62,7 +66,13 @@ pub enum ENode {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]
-enum SelfRule { None, Identity, Zero, True, False }
+enum SelfRule {
+    None,
+    Identity,
+    Zero,
+    True,
+    False,
+}
 
 struct BinOpSpec {
     #[cfg_attr(not(feature = "industrial-wheels"), allow(dead_code))]
@@ -81,33 +91,235 @@ struct BinOpSpec {
 }
 
 const fn binop(
-    name: &'static str, sym: &'static str, op: OpCode, imm_c: u32, pure: bool,
-    comm: bool, assoc: bool, right_id: Option<i64>, absorb: Option<i64>,
-    self_rule: SelfRule, ctor: fn(EClassId, EClassId) -> ENode,
+    name: &'static str,
+    sym: &'static str,
+    op: OpCode,
+    imm_c: u32,
+    pure: bool,
+    comm: bool,
+    assoc: bool,
+    right_id: Option<i64>,
+    absorb: Option<i64>,
+    self_rule: SelfRule,
+    ctor: fn(EClassId, EClassId) -> ENode,
 ) -> BinOpSpec {
-    BinOpSpec { name, sym, op, imm_c, pure, comm, assoc, right_id, absorb, self_rule, ctor }
+    BinOpSpec {
+        name,
+        sym,
+        op,
+        imm_c,
+        pure,
+        comm,
+        assoc,
+        right_id,
+        absorb,
+        self_rule,
+        ctor,
+    }
 }
 
 const BINOP_SPECS: [BinOpSpec; 15] = [
-    binop("add", "+", OpCode::IAdd, 0, true, true, false, Some(0), None, SelfRule::None, ENode::Add),
-    binop("sub", "-", OpCode::ISub, 0, true, false, false, Some(0), None, SelfRule::Zero, ENode::Sub),
-    binop("mul", "*", OpCode::IMul, 0, true, true, false, Some(1), Some(0), SelfRule::None, ENode::Mul),
-    binop("sdiv", "/", OpCode::IDivS, 0, false, false, false, Some(1), None, SelfRule::None, ENode::SDiv),
-    binop("srem", "%", OpCode::IRemS, 0, false, false, false, None, None, SelfRule::None, ENode::SRem),
-    binop("and", "&", OpCode::BitAnd, 0, true, true, true, Some(-1), Some(0), SelfRule::Identity, ENode::And),
-    binop("or", "|", OpCode::BitOr, 0, true, true, true, Some(0), Some(-1), SelfRule::Identity, ENode::Or),
-    binop("xor", "^", OpCode::BitXor, 0, true, true, true, Some(0), None, SelfRule::Zero, ENode::Xor),
-    binop("shl", "<<", OpCode::Shl, 0, true, false, false, Some(0), None, SelfRule::None, ENode::Shl),
-    binop("ashr", ">>", OpCode::ShrS, 0, true, false, false, Some(0), None, SelfRule::None, ENode::AShr),
-    binop("lshr", ">>>", OpCode::ShrU, 0, true, false, false, Some(0), None, SelfRule::None, ENode::LShr),
-    binop("eq", "==", OpCode::ICmp, CmpPred::Eq.as_u32(), true, true, false, None, None, SelfRule::True, ENode::Eq),
-    binop("ne", "!=", OpCode::ICmp, CmpPred::Ne.as_u32(), true, true, false, None, None, SelfRule::False, ENode::Ne),
-    binop("slt", "<", OpCode::ICmp, CmpPred::LtS.as_u32(), true, false, false, None, None, SelfRule::False, ENode::SLt),
-    binop("sle", "<=", OpCode::ICmp, CmpPred::LeS.as_u32(), true, false, false, None, None, SelfRule::True, ENode::SLe),
+    binop(
+        "add",
+        "+",
+        OpCode::IAdd,
+        0,
+        true,
+        true,
+        false,
+        Some(0),
+        None,
+        SelfRule::None,
+        ENode::Add,
+    ),
+    binop(
+        "sub",
+        "-",
+        OpCode::ISub,
+        0,
+        true,
+        false,
+        false,
+        Some(0),
+        None,
+        SelfRule::Zero,
+        ENode::Sub,
+    ),
+    binop(
+        "mul",
+        "*",
+        OpCode::IMul,
+        0,
+        true,
+        true,
+        false,
+        Some(1),
+        Some(0),
+        SelfRule::None,
+        ENode::Mul,
+    ),
+    binop(
+        "sdiv",
+        "/",
+        OpCode::IDivS,
+        0,
+        false,
+        false,
+        false,
+        Some(1),
+        None,
+        SelfRule::None,
+        ENode::SDiv,
+    ),
+    binop(
+        "srem",
+        "%",
+        OpCode::IRemS,
+        0,
+        false,
+        false,
+        false,
+        None,
+        None,
+        SelfRule::None,
+        ENode::SRem,
+    ),
+    binop(
+        "and",
+        "&",
+        OpCode::BitAnd,
+        0,
+        true,
+        true,
+        true,
+        Some(-1),
+        Some(0),
+        SelfRule::Identity,
+        ENode::And,
+    ),
+    binop(
+        "or",
+        "|",
+        OpCode::BitOr,
+        0,
+        true,
+        true,
+        true,
+        Some(0),
+        Some(-1),
+        SelfRule::Identity,
+        ENode::Or,
+    ),
+    binop(
+        "xor",
+        "^",
+        OpCode::BitXor,
+        0,
+        true,
+        true,
+        true,
+        Some(0),
+        None,
+        SelfRule::Zero,
+        ENode::Xor,
+    ),
+    binop(
+        "shl",
+        "<<",
+        OpCode::Shl,
+        0,
+        true,
+        false,
+        false,
+        Some(0),
+        None,
+        SelfRule::None,
+        ENode::Shl,
+    ),
+    binop(
+        "ashr",
+        ">>",
+        OpCode::ShrS,
+        0,
+        true,
+        false,
+        false,
+        Some(0),
+        None,
+        SelfRule::None,
+        ENode::AShr,
+    ),
+    binop(
+        "lshr",
+        ">>>",
+        OpCode::ShrU,
+        0,
+        true,
+        false,
+        false,
+        Some(0),
+        None,
+        SelfRule::None,
+        ENode::LShr,
+    ),
+    binop(
+        "eq",
+        "==",
+        OpCode::ICmp,
+        CmpPred::Eq.as_u32(),
+        true,
+        true,
+        false,
+        None,
+        None,
+        SelfRule::True,
+        ENode::Eq,
+    ),
+    binop(
+        "ne",
+        "!=",
+        OpCode::ICmp,
+        CmpPred::Ne.as_u32(),
+        true,
+        true,
+        false,
+        None,
+        None,
+        SelfRule::False,
+        ENode::Ne,
+    ),
+    binop(
+        "slt",
+        "<",
+        OpCode::ICmp,
+        CmpPred::LtS.as_u32(),
+        true,
+        false,
+        false,
+        None,
+        None,
+        SelfRule::False,
+        ENode::SLt,
+    ),
+    binop(
+        "sle",
+        "<=",
+        OpCode::ICmp,
+        CmpPred::LeS.as_u32(),
+        true,
+        false,
+        false,
+        None,
+        None,
+        SelfRule::True,
+        ENode::SLe,
+    ),
 ];
 
 fn upq_binop_index(op: OpCode, imm_c: u32) -> Option<usize> {
-    BINOP_SPECS.iter().position(|s| s.op == op && (op != OpCode::ICmp || s.imm_c == imm_c))
+    BINOP_SPECS
+        .iter()
+        .position(|s| s.op == op && (op != OpCode::ICmp || s.imm_c == imm_c))
 }
 
 impl ENode {
@@ -147,12 +359,17 @@ impl ENode {
 
     /// Invokes `f` on every child [`EClassId`] of this E-node.
     pub fn for_each_child(self, mut f: impl FnMut(EClassId)) {
-        let _ = self.map_children(|c| { f(c); c });
+        let _ = self.map_children(|c| {
+            f(c);
+            c
+        });
     }
 
     /// Maps binary E-nodes to `(OpCode, is_pure, imm_c, a, b)`.
     const fn to_upq_binop(self) -> Option<(OpCode, bool, u32, EClassId, EClassId)> {
-        let Some((idx, a, b)) = self.binop_parts() else { return None };
+        let Some((idx, a, b)) = self.binop_parts() else {
+            return None;
+        };
         let s = &BINOP_SPECS[idx];
         Some((s.op, s.pure, s.imm_c, a, b))
     }
@@ -166,7 +383,12 @@ pub struct EGraphConfig {
 }
 
 impl Default for EGraphConfig {
-    fn default() -> Self { Self { max_enodes: 4096, max_iters: 16 } }
+    fn default() -> Self {
+        Self {
+            max_enodes: 4096,
+            max_iters: 16,
+        }
+    }
 }
 
 /// Summary counters returned by [`EGraph::saturate`], [`optimize_function_egraph`],
@@ -220,7 +442,9 @@ pub struct CostModel {
 }
 
 impl Default for CostModel {
-    fn default() -> Self { Self::latency_aware() }
+    fn default() -> Self {
+        Self::latency_aware()
+    }
 }
 
 impl CostModel {
@@ -229,10 +453,23 @@ impl CostModel {
     #[must_use]
     pub const fn latency_aware() -> Self {
         Self {
-            const_int: 1, const_bool: 1, var: 1,
-            add: 2, sub: 2, mul: 6, sdiv: 20, srem: 20,
-            bit_and: 2, bit_or: 2, bit_xor: 2,
-            shl: 2, ashr: 2, lshr: 2, neg: 2, not: 2, cmp: 2,
+            const_int: 1,
+            const_bool: 1,
+            var: 1,
+            add: 2,
+            sub: 2,
+            mul: 6,
+            sdiv: 20,
+            srem: 20,
+            bit_and: 2,
+            bit_or: 2,
+            bit_xor: 2,
+            shl: 2,
+            ashr: 2,
+            lshr: 2,
+            neg: 2,
+            not: 2,
+            cmp: 2,
         }
     }
 
@@ -289,27 +526,49 @@ impl EGraph {
     #[must_use]
     pub fn new(config: EGraphConfig) -> Self {
         Self {
-            uf: UnionFind::default(), classes: BTreeMap::new(), hashcons: BTreeMap::new(),
-            worklist: Vec::new(), config, enodes_created: 0, eclasses_merged: 0, fuel_exhausted: false,
+            uf: UnionFind::default(),
+            classes: BTreeMap::new(),
+            hashcons: BTreeMap::new(),
+            worklist: Vec::new(),
+            config,
+            enodes_created: 0,
+            eclasses_merged: 0,
+            fuel_exhausted: false,
         }
     }
 
-    pub fn canonicalize(&mut self, id: EClassId) -> EClassId { EClassId(self.uf.find(id.raw())) }
+    pub fn canonicalize(&mut self, id: EClassId) -> EClassId {
+        EClassId(self.uf.find(id.raw()))
+    }
     #[must_use]
-    pub fn find_const(&self, id: EClassId) -> EClassId { EClassId(self.uf.find_const(id.raw())) }
-    pub fn equiv(&mut self, a: EClassId, b: EClassId) -> bool { self.uf.same_set(a.raw(), b.raw()) }
+    pub fn find_const(&self, id: EClassId) -> EClassId {
+        EClassId(self.uf.find_const(id.raw()))
+    }
+    pub fn equiv(&mut self, a: EClassId, b: EClassId) -> bool {
+        self.uf.same_set(a.raw(), b.raw())
+    }
     #[must_use]
-    pub fn class_count(&self) -> usize { self.classes.len() }
+    pub fn class_count(&self) -> usize {
+        self.classes.len()
+    }
     #[must_use]
-    pub fn enode_count(&self) -> usize { self.hashcons.len() }
+    pub fn enode_count(&self) -> usize {
+        self.hashcons.len()
+    }
     #[must_use]
-    pub const fn is_fuel_exhausted(&self) -> bool { self.fuel_exhausted }
-    pub fn class(&self, id: EClassId) -> Option<&EClass> { self.classes.get(&self.find_const(id)) }
+    pub const fn is_fuel_exhausted(&self) -> bool {
+        self.fuel_exhausted
+    }
+    pub fn class(&self, id: EClassId) -> Option<&EClass> {
+        self.classes.get(&self.find_const(id))
+    }
 
     /// Marks the equivalence class of `id` as carrying constant-time secret taint (`IS_CT_SECRET`).
     pub fn mark_secret(&mut self, id: EClassId) {
         let root = self.canonicalize(id);
-        if let Some(cls) = self.classes.get_mut(&root) { cls.is_secret = true; }
+        if let Some(cls) = self.classes.get_mut(&root) {
+            cls.is_secret = true;
+        }
     }
 
     /// Returns `true` if the equivalence class of `id` carries `IS_CT_SECRET` taint.
@@ -345,7 +604,15 @@ impl EGraph {
         let id = EClassId(self.uf.push());
         self.hashcons.insert(canon, id);
         self.enodes_created += 1;
-        self.classes.insert(id, EClass { id, nodes: BTreeSet::from([canon]), is_secret: false, parents: BTreeSet::new() });
+        self.classes.insert(
+            id,
+            EClass {
+                id,
+                nodes: BTreeSet::from([canon]),
+                is_secret: false,
+                parents: BTreeSet::new(),
+            },
+        );
         canon.for_each_child(|child_root| {
             if let Some(child_class) = self.classes.get_mut(&child_root) {
                 child_class.parents.insert((canon, id));
@@ -357,7 +624,9 @@ impl EGraph {
     /// Merges the equivalence classes of `a` and `b`, scheduling congruence repair.
     pub fn union(&mut self, a: EClassId, b: EClassId) -> EClassId {
         let (ra, rb) = (self.canonicalize(a), self.canonicalize(b));
-        if ra == rb { return ra; }
+        if ra == rb {
+            return ra;
+        }
         let root = EClassId(self.uf.union(ra.raw(), rb.raw()));
         let child = if root == ra { rb } else { ra };
         self.eclasses_merged += 1;
@@ -376,21 +645,30 @@ impl EGraph {
     pub fn rebuild(&mut self) {
         while !self.worklist.is_empty() {
             let mut todo = BTreeSet::new();
-            while let Some(id) = self.worklist.pop() { todo.insert(self.canonicalize(id)); }
-            for id in todo { self.repair(id); }
+            while let Some(id) = self.worklist.pop() {
+                todo.insert(self.canonicalize(id));
+            }
+            for id in todo {
+                self.repair(id);
+            }
         }
     }
 
     fn repair(&mut self, id: EClassId) {
         let root = self.canonicalize(id);
-        let Some(cls) = self.classes.get_mut(&root) else { return };
+        let Some(cls) = self.classes.get_mut(&root) else {
+            return;
+        };
         let parents = core::mem::take(&mut cls.parents);
         for &(p_node, _) in &parents {
-            if p_node != self.canonicalize_enode(p_node) { self.hashcons.remove(&p_node); }
+            if p_node != self.canonicalize_enode(p_node) {
+                self.hashcons.remove(&p_node);
+            }
         }
         let mut new_parents: BTreeMap<ENode, EClassId> = BTreeMap::new();
         for (p_node, p_class) in parents {
-            let (canon_p, canon_class) = (self.canonicalize_enode(p_node), self.canonicalize(p_class));
+            let (canon_p, canon_class) =
+                (self.canonicalize_enode(p_node), self.canonicalize(p_class));
             if p_node != canon_p
                 && let Some(cls) = self.classes.get_mut(&canon_class)
             {
@@ -398,12 +676,17 @@ impl EGraph {
                 cls.nodes.insert(canon_p);
             }
             let mut target = canon_class;
-            for existing in [self.hashcons.get(&canon_p).copied(), new_parents.get(&canon_p).copied()]
-                .into_iter()
-                .flatten()
+            for existing in [
+                self.hashcons.get(&canon_p).copied(),
+                new_parents.get(&canon_p).copied(),
+            ]
+            .into_iter()
+            .flatten()
             {
                 let existing_canon = self.canonicalize(existing);
-                if existing_canon != target { target = self.union(target, existing_canon); }
+                if existing_canon != target {
+                    target = self.union(target, existing_canon);
+                }
             }
             self.hashcons.insert(canon_p, target);
             new_parents.insert(canon_p, target);
@@ -421,7 +704,9 @@ impl EGraph {
     /// Runs fuel-bounded equality saturation until fixpoint or fuel exhaustion.
     pub fn saturate(&mut self) -> EGraphStats {
         let mut stats = self.snapshot_stats(self.fuel_exhausted);
-        if self.fuel_exhausted { return stats; }
+        if self.fuel_exhausted {
+            return stats;
+        }
         if self.config.max_iters == 0 {
             if !self.hashcons.is_empty() {
                 self.fuel_exhausted = true;
@@ -436,13 +721,17 @@ impl EGraph {
             let actions = self.collect_rewrites();
             stats.rewrites_applied += self.apply_rewrites(actions);
             self.rebuild();
-            if self.fuel_exhausted { break; }
+            if self.fuel_exhausted {
+                break;
+            }
             if (self.eclasses_merged, self.enodes_created) == prev {
                 reached_fixpoint = true;
                 break;
             }
         }
-        if !reached_fixpoint && !self.fuel_exhausted { self.fuel_exhausted = true; }
+        if !reached_fixpoint && !self.fuel_exhausted {
+            self.fuel_exhausted = true;
+        }
         stats.enodes_created = self.enodes_created;
         stats.eclasses_merged = self.eclasses_merged;
         stats.fuel_exhausted = self.fuel_exhausted;
@@ -454,15 +743,21 @@ impl EGraph {
         for (&cid, cls) in &self.classes {
             for &enode in &cls.nodes {
                 match enode {
-                    ENode::ConstInt(v) => { const_ints.entry(cid).or_insert(v); }
-                    ENode::ConstBool(b) => { const_bools.entry(cid).or_insert(b); }
+                    ENode::ConstInt(v) => {
+                        const_ints.entry(cid).or_insert(v);
+                    }
+                    ENode::ConstBool(b) => {
+                        const_bools.entry(cid).or_insert(b);
+                    }
                     _ => {}
                 }
             }
         }
         let mut actions = Vec::new();
         for (&cid, cls) in &self.classes {
-            if cls.is_secret { continue; }
+            if cls.is_secret {
+                continue;
+            }
             for &enode in &cls.nodes {
                 self.collect_enode_rewrites(cid, enode, &const_ints, &const_bools, &mut actions);
             }
@@ -471,18 +766,29 @@ impl EGraph {
     }
 
     fn collect_const_reassoc_add(
-        &self, cid: EClassId, a: EClassId, b: EClassId,
+        &self,
+        cid: EClassId,
+        a: EClassId,
+        b: EClassId,
         const_ints: &BTreeMap<EClassId, i64>,
         actions: &mut Vec<RewriteAction>,
     ) {
         // Only same-sign non-overflowing constant reassociation is overflow-preserving
         // for trapping signed integer addition: `(x + c1) + c2` traps iff `x + (c1 + c2)` traps.
         for (inner_cid, outer_const_cid) in [(a, b), (b, a)] {
-            let Some(&c2) = const_ints.get(&outer_const_cid) else { continue };
-            let Some(inner_cls) = self.classes.get(&inner_cid) else { continue };
-            if c2 == 0 || inner_cls.is_secret { continue; }
+            let Some(&c2) = const_ints.get(&outer_const_cid) else {
+                continue;
+            };
+            let Some(inner_cls) = self.classes.get(&inner_cid) else {
+                continue;
+            };
+            if c2 == 0 || inner_cls.is_secret {
+                continue;
+            }
             for &inner_node in &inner_cls.nodes {
-                let ENode::Add(x, y) = inner_node else { continue };
+                let ENode::Add(x, y) = inner_node else {
+                    continue;
+                };
                 for (var_cid, inner_const_cid) in [(x, y), (y, x)] {
                     if let Some(&c1) = const_ints.get(&inner_const_cid)
                         && let Some(sum) = same_sign_checked_add(c1, c2)
@@ -495,8 +801,11 @@ impl EGraph {
     }
 
     fn collect_enode_rewrites(
-        &self, cid: EClassId, enode: ENode,
-        const_ints: &BTreeMap<EClassId, i64>, const_bools: &BTreeMap<EClassId, bool>,
+        &self,
+        cid: EClassId,
+        enode: ENode,
+        const_ints: &BTreeMap<EClassId, i64>,
+        const_bools: &BTreeMap<EClassId, bool>,
         actions: &mut Vec<RewriteAction>,
     ) {
         use RewriteAction as R;
@@ -511,10 +820,18 @@ impl EGraph {
             }
             if s.assoc {
                 for (side, other, inner_on_left) in [(a, b, false), (b, a, true)] {
-                    if let Some(side_cls) = self.classes.get(&side) && !side_cls.is_secret {
+                    if let Some(side_cls) = self.classes.get(&side)
+                        && !side_cls.is_secret
+                    {
                         for &inner in &side_cls.nodes {
-                            if let Some((inner_idx, x, y)) = inner.binop_parts() && inner_idx == idx {
-                                let (ia, ib, oo) = if inner_on_left { (other, x, y) } else { (y, other, x) };
+                            if let Some((inner_idx, x, y)) = inner.binop_parts()
+                                && inner_idx == idx
+                            {
+                                let (ia, ib, oo) = if inner_on_left {
+                                    (other, x, y)
+                                } else {
+                                    (y, other, x)
+                                };
                                 actions.push(R::AddAssoc(cid, idx, ia, ib, oo, inner_on_left));
                             }
                         }
@@ -522,10 +839,16 @@ impl EGraph {
                 }
             }
             if let Some(id_val) = s.right_id {
-                if is_const(b, id_val) { actions.push(R::UnionExisting(cid, a)); }
-                if s.comm && is_const(a, id_val) { actions.push(R::UnionExisting(cid, b)); }
+                if is_const(b, id_val) {
+                    actions.push(R::UnionExisting(cid, a));
+                }
+                if s.comm && is_const(a, id_val) {
+                    actions.push(R::UnionExisting(cid, b));
+                }
             }
-            if let Some(abs_val) = s.absorb && (is_const(b, abs_val) || is_const(a, abs_val)) {
+            if let Some(abs_val) = s.absorb
+                && (is_const(b, abs_val) || is_const(a, abs_val))
+            {
                 actions.push(R::AddAndUnion(cid, ENode::ConstInt(abs_val)));
             }
             if a == b {
@@ -545,39 +868,58 @@ impl EGraph {
             && !cls_a.is_secret
         {
             for &na in &cls_a.nodes {
-                if let ENode::Not(x) = na { actions.push(R::UnionExisting(cid, x)); }
+                if let ENode::Not(x) = na {
+                    actions.push(R::UnionExisting(cid, x));
+                }
             }
         }
     }
 
     fn union_and_count(&mut self, target: EClassId, new_id: EClassId, prev_enodes: usize) -> usize {
         let merged = !self.equiv(target, new_id);
-        if merged { self.union(target, new_id); }
+        if merged {
+            self.union(target, new_id);
+        }
         usize::from(merged || self.enodes_created > prev_enodes)
     }
 
     fn apply_rewrites(&mut self, actions: Vec<RewriteAction>) -> usize {
         let mut applied = 0usize;
         for action in actions {
-            if self.fuel_exhausted { break; }
+            if self.fuel_exhausted {
+                break;
+            }
             let prev = self.enodes_created;
             match action {
                 RewriteAction::UnionExisting(target, other) => {
-                    if !self.equiv(target, other) { self.union(target, other); applied += 1; }
+                    if !self.equiv(target, other) {
+                        self.union(target, other);
+                        applied += 1;
+                    }
                 }
                 RewriteAction::AddAndUnion(target, enode) => {
                     let Some(new_id) = self.add(enode) else { break };
                     applied += self.union_and_count(target, new_id, prev);
                 }
                 RewriteAction::AddConstAdd(target, const_val, lhs) => {
-                    let Some(cid) = self.add(ENode::ConstInt(const_val)) else { break };
-                    let Some(new_id) = self.add(ENode::Add(lhs, cid)) else { break };
+                    let Some(cid) = self.add(ENode::ConstInt(const_val)) else {
+                        break;
+                    };
+                    let Some(new_id) = self.add(ENode::Add(lhs, cid)) else {
+                        break;
+                    };
                     applied += self.union_and_count(target, new_id, prev);
                 }
                 RewriteAction::AddAssoc(target, idx, ia, ib, oo, inner_on_left) => {
                     let ctor = BINOP_SPECS[idx].ctor;
-                    let Some(inner_id) = self.add(ctor(ia, ib)) else { break };
-                    let outer = if inner_on_left { ctor(inner_id, oo) } else { ctor(oo, inner_id) };
+                    let Some(inner_id) = self.add(ctor(ia, ib)) else {
+                        break;
+                    };
+                    let outer = if inner_on_left {
+                        ctor(inner_id, oo)
+                    } else {
+                        ctor(oo, inner_id)
+                    };
                     let Some(new_id) = self.add(outer) else { break };
                     applied += self.union_and_count(target, new_id, prev);
                 }
@@ -596,14 +938,21 @@ impl EGraph {
             let mut changed = false;
             for (&cid, cls) in &self.classes {
                 for &enode in &cls.nodes {
-                    let Some(cost) = eval_enode_cost(enode, cost_model, &self.uf, &best) else { continue };
-                    if best.get(&cid).is_none_or(|&(cur_cost, cur_node)| (cost, enode) < (cur_cost, cur_node)) {
+                    let Some(cost) = eval_enode_cost(enode, cost_model, &self.uf, &best) else {
+                        continue;
+                    };
+                    if best
+                        .get(&cid)
+                        .is_none_or(|&(cur_cost, cur_node)| (cost, enode) < (cur_cost, cur_node))
+                    {
                         best.insert(cid, (cost, enode));
                         changed = true;
                     }
                 }
             }
-            if !changed { break; }
+            if !changed {
+                break;
+            }
         }
         best
     }
@@ -617,31 +966,43 @@ enum RewriteAction {
 }
 
 const fn same_sign_checked_add(c1: i64, c2: i64) -> Option<i64> {
-    if (c1 > 0 && c2 > 0) || (c1 < 0 && c2 < 0) { c1.checked_add(c2) } else { None }
+    if (c1 > 0 && c2 > 0) || (c1 < 0 && c2 < 0) {
+        c1.checked_add(c2)
+    } else {
+        None
+    }
 }
 
 fn try_fold_enode(
-    enode: ENode, const_ints: &BTreeMap<EClassId, i64>, const_bools: &BTreeMap<EClassId, bool>,
+    enode: ENode,
+    const_ints: &BTreeMap<EClassId, i64>,
+    const_bools: &BTreeMap<EClassId, bool>,
 ) -> Option<ENode> {
     let ci = |id: EClassId| const_ints.get(&id).copied();
     let cb = |id: EClassId| const_bools.get(&id).copied();
     let ci2 = |a, b| Some((ci(a)?, ci(b)?));
     let cb2 = |a, b| Some((cb(a)?, cb(b)?));
     let bit = |a, b, fi: fn(i64, i64) -> i64, fb: fn(bool, bool) -> bool| {
-        ci2(a, b).map(|(l, r)| ENode::ConstInt(fi(l, r)))
+        ci2(a, b)
+            .map(|(l, r)| ENode::ConstInt(fi(l, r)))
             .or_else(|| cb2(a, b).map(|(l, r)| ENode::ConstBool(fb(l, r))))
     };
     let shift = |a, b, f: fn(i64, u32) -> i64| {
-        ci2(a, b).filter(|&(_, r)| (0..64).contains(&r)).map(|(l, r)| ENode::ConstInt(f(l, r as u32)))
+        ci2(a, b)
+            .filter(|&(_, r)| (0..64).contains(&r))
+            .map(|(l, r)| ENode::ConstInt(f(l, r as u32)))
     };
     let eq_ne = |a, b, fi: fn(i64, i64) -> bool, fb: fn(bool, bool) -> bool| {
-        ci2(a, b).map(|(l, r)| ENode::ConstBool(fi(l, r)))
+        ci2(a, b)
+            .map(|(l, r)| ENode::ConstBool(fi(l, r)))
             .or_else(|| cb2(a, b).map(|(l, r)| ENode::ConstBool(fb(l, r))))
     };
 
     match enode {
         ENode::Neg(a) => ci(a).and_then(i64::checked_neg).map(ENode::ConstInt),
-        ENode::Not(a) => ci(a).map(|v| ENode::ConstInt(!v)).or_else(|| cb(a).map(|b| ENode::ConstBool(!b))),
+        ENode::Not(a) => ci(a)
+            .map(|v| ENode::ConstInt(!v))
+            .or_else(|| cb(a).map(|b| ENode::ConstBool(!b))),
         ENode::Add(a, b) => ci2(a, b).and_then(|(l, r)| l.checked_add(r).map(ENode::ConstInt)),
         ENode::Sub(a, b) => ci2(a, b).and_then(|(l, r)| l.checked_sub(r).map(ENode::ConstInt)),
         ENode::Mul(a, b) => ci2(a, b).and_then(|(l, r)| l.checked_mul(r).map(ENode::ConstInt)),
@@ -662,7 +1023,10 @@ fn try_fold_enode(
 }
 
 fn eval_enode_cost(
-    enode: ENode, cost_model: &CostModel, uf: &UnionFind, best: &BTreeMap<EClassId, (u64, ENode)>,
+    enode: ENode,
+    cost_model: &CostModel,
+    uf: &UnionFind,
+    best: &BTreeMap<EClassId, (u64, ENode)>,
 ) -> Option<u64> {
     let mut total = u64::from(cost_model.node_cost(enode));
     let mut missing = false;
@@ -689,15 +1053,27 @@ const PINNED_FLAGS: u16 = NodeFlags::IS_CFG_PINNED
 /// Runs deterministic, fuel-bounded E-Graph equality saturation and cost-model
 /// extraction over a single [`UpqFunctionArena`].
 pub fn optimize_function_egraph(arena: &mut UpqFunctionArena, cfg: EGraphConfig) -> EGraphStats {
-    if arena.nodes.is_empty() || !arena.validate() { return EGraphStats::default(); }
+    if arena.nodes.is_empty() || !arena.validate() {
+        return EGraphStats::default();
+    }
     if cfg.max_enodes == 0 {
-        return EGraphStats { fuel_exhausted: true, ..EGraphStats::default() };
+        return EGraphStats {
+            fuel_exhausted: true,
+            ..EGraphStats::default()
+        };
     }
 
     let cost_model = CostModel::default();
     let block_ranges: Vec<(usize, usize)> = if !arena.block_spans.is_empty() {
-        arena.block_spans.iter()
-            .map(|b| (b.node_start as usize, b.node_start as usize + b.node_len as usize))
+        arena
+            .block_spans
+            .iter()
+            .map(|b| {
+                (
+                    b.node_start as usize,
+                    b.node_start as usize + b.node_len as usize,
+                )
+            })
             .collect()
     } else {
         vec![(0, arena.nodes.len())]
@@ -707,11 +1083,15 @@ pub fn optimize_function_egraph(arena: &mut UpqFunctionArena, cfg: EGraphConfig)
     let mut node_block = vec![usize::MAX; n];
     for (b_idx, &(start, end)) in block_ranges.iter().enumerate() {
         for slot in &mut node_block[start..end] {
-            if *slot != usize::MAX { return EGraphStats::default(); }
+            if *slot != usize::MAX {
+                return EGraphStats::default();
+            }
             *slot = b_idx;
         }
     }
-    if node_block.contains(&usize::MAX) { return EGraphStats::default(); }
+    if node_block.contains(&usize::MAX) {
+        return EGraphStats::default();
+    }
 
     let mut exported = vec![false; n];
     let mut ops_buf = Vec::new();
@@ -719,7 +1099,9 @@ pub fn optimize_function_egraph(arena: &mut UpqFunctionArena, cfg: EGraphConfig)
         let use_blk = node_block[i];
         node_operand_ids(arena, node, &mut ops_buf);
         for &op_raw in &ops_buf {
-            if let Some(&def_blk) = node_block.get(op_raw as usize) && def_blk != use_blk {
+            if let Some(&def_blk) = node_block.get(op_raw as usize)
+                && def_blk != use_blk
+            {
                 exported[op_raw as usize] = true;
             }
         }
@@ -738,7 +1120,9 @@ pub fn optimize_function_egraph(arena: &mut UpqFunctionArena, cfg: EGraphConfig)
         }
         block_plans.push(kept);
     }
-    if !any_improved { return total_stats; }
+    if !any_improved {
+        return total_stats;
+    }
 
     if let Some(rebuilt) = apply_block_plans(arena, &block_ranges, &exported, &mut block_plans)
         && rebuilt.validate()
@@ -754,12 +1138,19 @@ pub fn optimize_function_egraph(arena: &mut UpqFunctionArena, cfg: EGraphConfig)
 /// Runs [`optimize_function_egraph`] on every function arena in `module`.
 pub fn optimize_module_egraph(module: &mut UpqModule, cfg: EGraphConfig) -> EGraphStats {
     let mut total = EGraphStats::default();
-    for func in &mut module.functions { total.merge(optimize_function_egraph(func, cfg)); }
+    for func in &mut module.functions {
+        total.merge(optimize_function_egraph(func, cfg));
+    }
     total
 }
 
 #[derive(Debug, Copy, Clone)]
-struct LiftMeta { ty: TypeId, span: DebugSpan, zone: ZoneTag, is_secret: bool }
+struct LiftMeta {
+    ty: TypeId,
+    span: DebugSpan,
+    zone: ZoneTag,
+    is_secret: bool,
+}
 
 struct BlockPlan {
     node_to_class: BTreeMap<u32, EClassId>,
@@ -796,14 +1187,22 @@ struct BlockLifter<'a, B: LiftBackend> {
 impl<'a, B: LiftBackend> BlockLifter<'a, B> {
     fn new(arena: &'a UpqFunctionArena, backend: B, cost_model: &'a CostModel) -> Self {
         Self {
-            arena, backend, node_to_id: BTreeMap::new(), id_meta: BTreeMap::new(),
-            orig_costs: BTreeMap::new(), cost_model,
+            arena,
+            backend,
+            node_to_id: BTreeMap::new(),
+            id_meta: BTreeMap::new(),
+            orig_costs: BTreeMap::new(),
+            cost_model,
         }
     }
 
     fn lift_operand(&mut self, op_raw: u32) -> Option<(B::Id, u64)> {
         if let Some(&id) = self.node_to_id.get(&op_raw) {
-            let cost = self.orig_costs.get(&op_raw).copied().unwrap_or_else(|| u64::from(self.cost_model.var));
+            let cost = self
+                .orig_costs
+                .get(&op_raw)
+                .copied()
+                .unwrap_or_else(|| u64::from(self.cost_model.var));
             return Some((self.backend.find(id), cost));
         }
         if let Some(op_node) = self.arena.nodes.get(op_raw as usize)
@@ -811,11 +1210,17 @@ impl<'a, B: LiftBackend> BlockLifter<'a, B> {
         {
             if let Some(v) = const_int_value(op_node) {
                 let n = self.backend.make_const_int(v);
-                return Some((self.backend.add_node(n)?, u64::from(self.cost_model.const_int)));
+                return Some((
+                    self.backend.add_node(n)?,
+                    u64::from(self.cost_model.const_int),
+                ));
             }
             if let Some(b) = const_bool_value(op_node) {
                 let n = self.backend.make_const_bool(b);
-                return Some((self.backend.add_node(n)?, u64::from(self.cost_model.const_bool)));
+                return Some((
+                    self.backend.add_node(n)?,
+                    u64::from(self.cost_model.const_bool),
+                ));
             }
         }
         let n = self.backend.make_var(op_raw);
@@ -823,28 +1228,44 @@ impl<'a, B: LiftBackend> BlockLifter<'a, B> {
     }
 
     fn lift_node(&mut self, idx: usize, node: &UpqNode) -> Option<(B::Node, u64)> {
-        if (node.flags & PINNED_FLAGS) != 0 { return None; }
+        if (node.flags & PINNED_FLAGS) != 0 {
+            return None;
+        }
         let op = node.opcode()?;
         let enc = node.meta_decoded().operand_enc();
         match op {
-            OpCode::ConstInt if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => {
-                Some((self.backend.make_const_int(const_int_value(node)?), u64::from(self.cost_model.const_int)))
-            }
-            OpCode::ConstBool if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => {
-                Some((self.backend.make_const_bool(const_bool_value(node)?), u64::from(self.cost_model.const_bool)))
-            }
-            OpCode::INeg | OpCode::BitNot if enc == OperandEnc::Inline3 && (node.a as usize) < idx => {
+            OpCode::ConstInt if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => Some((
+                self.backend.make_const_int(const_int_value(node)?),
+                u64::from(self.cost_model.const_int),
+            )),
+            OpCode::ConstBool if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => Some((
+                self.backend.make_const_bool(const_bool_value(node)?),
+                u64::from(self.cost_model.const_bool),
+            )),
+            OpCode::INeg | OpCode::BitNot
+                if enc == OperandEnc::Inline3 && (node.a as usize) < idx =>
+            {
                 let (a_id, a_cost) = self.lift_operand(node.a)?;
                 let n = self.backend.make_unary(op == OpCode::INeg, a_id);
-                let cost = self.backend.node_cost(&n, self.cost_model).saturating_add(a_cost);
+                let cost = self
+                    .backend
+                    .node_cost(&n, self.cost_model)
+                    .saturating_add(a_cost);
                 Some((n, cost))
             }
-            _ if enc == OperandEnc::Inline3 && (node.a as usize) < idx && (node.b as usize) < idx => {
+            _ if enc == OperandEnc::Inline3
+                && (node.a as usize) < idx
+                && (node.b as usize) < idx =>
+            {
                 let binop_idx = upq_binop_index(op, node.c)?;
                 let (a_id, a_cost) = self.lift_operand(node.a)?;
                 let (b_id, b_cost) = self.lift_operand(node.b)?;
                 let n = self.backend.make_binop(binop_idx, a_id, b_id);
-                let cost = self.backend.node_cost(&n, self.cost_model).saturating_add(a_cost).saturating_add(b_cost);
+                let cost = self
+                    .backend
+                    .node_cost(&n, self.cost_model)
+                    .saturating_add(a_cost)
+                    .saturating_add(b_cost);
                 Some((n, cost))
             }
             _ => None,
@@ -855,20 +1276,28 @@ impl<'a, B: LiftBackend> BlockLifter<'a, B> {
         for idx in start..end {
             let node = self.arena.nodes[idx];
             let Some((lifted, orig_cost)) = self.lift_node(idx, &node) else {
-                if self.backend.is_fuel_exhausted() { return false; }
+                if self.backend.is_fuel_exhausted() {
+                    return false;
+                }
                 continue;
             };
-            let Some(id) = self.backend.add_node(lifted) else { return false; };
+            let Some(id) = self.backend.add_node(lifted) else {
+                return false;
+            };
             let is_secret = (node.flags & NodeFlags::IS_CT_SECRET) != 0;
-            if is_secret { self.backend.mark_secret(id); }
+            if is_secret {
+                self.backend.mark_secret(id);
+            }
             self.node_to_id.insert(idx as u32, id);
             self.orig_costs.insert(idx as u32, orig_cost);
             self.id_meta
                 .entry(id)
                 .and_modify(|existing| existing.is_secret |= is_secret)
                 .or_insert(LiftMeta {
-                    ty: self.arena.types[idx], span: self.arena.debug_spans[idx],
-                    zone: node.meta_decoded().zone(), is_secret,
+                    ty: self.arena.types[idx],
+                    span: self.arena.debug_spans[idx],
+                    zone: node.meta_decoded().zone(),
+                    is_secret,
                 });
         }
         true
@@ -895,22 +1324,38 @@ fn finalize_block_plan<Id: Copy>(
         .into_iter()
         .map(|(node_idx, raw_id)| (node_idx, to_canon(raw_id).0))
         .collect();
-    let improved_nodes = node_to_class.iter().filter(|&(&node_idx, &canon)| {
-        matches!(
-            (best.get(&canon), orig_costs.get(&node_idx)),
-            (Some(&(best_cost, _)), Some(&orig_cost)) if best_cost < orig_cost
-        )
-    }).count();
-    BlockPlan { node_to_class, class_meta, best, improved_nodes }
+    let improved_nodes = node_to_class
+        .iter()
+        .filter(|&(&node_idx, &canon)| {
+            matches!(
+                (best.get(&canon), orig_costs.get(&node_idx)),
+                (Some(&(best_cost, _)), Some(&orig_cost)) if best_cost < orig_cost
+            )
+        })
+        .count();
+    BlockPlan {
+        node_to_class,
+        class_meta,
+        best,
+        improved_nodes,
+    }
 }
 
 fn build_block_plan(
-    arena: &UpqFunctionArena, start: usize, end: usize, cfg: EGraphConfig, cost_model: &CostModel,
+    arena: &UpqFunctionArena,
+    start: usize,
+    end: usize,
+    cfg: EGraphConfig,
+    cost_model: &CostModel,
 ) -> (Option<BlockPlan>, EGraphStats) {
     #[cfg(feature = "industrial-wheels")]
-    { egg_bridge::build_block_plan_egg(arena, start, end, cfg, cost_model) }
+    {
+        egg_bridge::build_block_plan_egg(arena, start, end, cfg, cost_model)
+    }
     #[cfg(not(feature = "industrial-wheels"))]
-    { build_block_plan_builtin(arena, start, end, cfg, cost_model) }
+    {
+        build_block_plan_builtin(arena, start, end, cfg, cost_model)
+    }
 }
 
 #[cfg(not(feature = "industrial-wheels"))]
@@ -918,39 +1363,77 @@ impl LiftBackend for EGraph {
     type Id = EClassId;
     type Node = ENode;
 
-    fn find(&mut self, id: EClassId) -> EClassId { self.canonicalize(id) }
-    fn add_node(&mut self, node: ENode) -> Option<EClassId> { self.add(node) }
-    fn is_fuel_exhausted(&self) -> bool { EGraph::is_fuel_exhausted(self) }
-    fn make_const_int(&mut self, v: i64) -> ENode { ENode::ConstInt(v) }
-    fn make_const_bool(&mut self, b: bool) -> ENode { ENode::ConstBool(b) }
-    fn make_var(&mut self, raw: u32) -> ENode { ENode::Var(raw) }
+    fn find(&mut self, id: EClassId) -> EClassId {
+        self.canonicalize(id)
+    }
+    fn add_node(&mut self, node: ENode) -> Option<EClassId> {
+        self.add(node)
+    }
+    fn is_fuel_exhausted(&self) -> bool {
+        EGraph::is_fuel_exhausted(self)
+    }
+    fn make_const_int(&mut self, v: i64) -> ENode {
+        ENode::ConstInt(v)
+    }
+    fn make_const_bool(&mut self, b: bool) -> ENode {
+        ENode::ConstBool(b)
+    }
+    fn make_var(&mut self, raw: u32) -> ENode {
+        ENode::Var(raw)
+    }
     fn make_unary(&self, is_neg: bool, a: EClassId) -> ENode {
         if is_neg { ENode::Neg(a) } else { ENode::Not(a) }
     }
-    fn make_binop(&self, idx: usize, a: EClassId, b: EClassId) -> ENode { (BINOP_SPECS[idx].ctor)(a, b) }
-    fn node_cost(&self, node: &ENode, cost_model: &CostModel) -> u64 { u64::from(cost_model.node_cost(*node)) }
-    fn mark_secret(&mut self, id: EClassId) { EGraph::mark_secret(self, id); }
+    fn make_binop(&self, idx: usize, a: EClassId, b: EClassId) -> ENode {
+        (BINOP_SPECS[idx].ctor)(a, b)
+    }
+    fn node_cost(&self, node: &ENode, cost_model: &CostModel) -> u64 {
+        u64::from(cost_model.node_cost(*node))
+    }
+    fn mark_secret(&mut self, id: EClassId) {
+        EGraph::mark_secret(self, id);
+    }
 }
 
 #[cfg(not(feature = "industrial-wheels"))]
 fn build_block_plan_builtin(
-    arena: &UpqFunctionArena, start: usize, end: usize, cfg: EGraphConfig, cost_model: &CostModel,
+    arena: &UpqFunctionArena,
+    start: usize,
+    end: usize,
+    cfg: EGraphConfig,
+    cost_model: &CostModel,
 ) -> (Option<BlockPlan>, EGraphStats) {
     let mut lifter = BlockLifter::new(arena, EGraph::new(cfg), cost_model);
     if !lifter.lift_block(start, end) {
         return (None, lifter.backend.snapshot_stats(true));
     }
-    if lifter.node_to_id.is_empty() { return (None, EGraphStats::default()); }
+    if lifter.node_to_id.is_empty() {
+        return (None, EGraphStats::default());
+    }
 
     let sat_stats = lifter.backend.saturate();
-    let best = lifter.backend.extract(cost_model).into_iter().map(|(cid, (cost, enode))| {
-        (lifter.backend.find_const(cid), (cost, enode.map_children(|c| lifter.backend.find_const(c))))
-    }).collect();
+    let best = lifter
+        .backend
+        .extract(cost_model)
+        .into_iter()
+        .map(|(cid, (cost, enode))| {
+            (
+                lifter.backend.find_const(cid),
+                (cost, enode.map_children(|c| lifter.backend.find_const(c))),
+            )
+        })
+        .collect();
     let eg = &mut lifter.backend;
-    let plan = finalize_block_plan(lifter.node_to_id, lifter.id_meta, &lifter.orig_costs, best, |raw_cid| {
-        let canon = eg.canonicalize(raw_cid);
-        (canon, eg.is_secret(canon))
-    });
+    let plan = finalize_block_plan(
+        lifter.node_to_id,
+        lifter.id_meta,
+        &lifter.orig_costs,
+        best,
+        |raw_cid| {
+            let canon = eg.canonicalize(raw_cid);
+            (canon, eg.is_secret(canon))
+        },
+    );
     (Some(plan), sat_stats)
 }
 
@@ -964,11 +1447,22 @@ impl RebuildState {
     fn new(orig: &UpqFunctionArena) -> Self {
         let mut arena = UpqFunctionArena::new(orig.fn_def_id, orig.spine_epoch);
         arena.ext_operands = orig.ext_operands.clone();
-        Self { arena, is_copied_orig: Vec::with_capacity(orig.nodes.len()), old_to_new: vec![NodeId::NONE.raw(); orig.nodes.len()] }
+        Self {
+            arena,
+            is_copied_orig: Vec::with_capacity(orig.nodes.len()),
+            old_to_new: vec![NodeId::NONE.raw(); orig.nodes.len()],
+        }
     }
 
     fn emit_copied(&mut self, orig_idx: usize, orig: &UpqFunctionArena) -> u32 {
-        let new_id = self.arena.push_node(orig.nodes[orig_idx], orig.types[orig_idx], orig.debug_spans[orig_idx]).raw();
+        let new_id = self
+            .arena
+            .push_node(
+                orig.nodes[orig_idx],
+                orig.types[orig_idx],
+                orig.debug_spans[orig_idx],
+            )
+            .raw();
         self.is_copied_orig.push(true);
         self.old_to_new[orig_idx] = new_id;
         new_id
@@ -1003,7 +1497,9 @@ impl<'a> BlockMaterializer<'a> {
 
     fn materialize_exported(&mut self, range: Range<usize>, exported: &[bool]) -> Option<()> {
         for exp_idx in range {
-            if exported[exp_idx] { self.materialize_node_if_needed(exp_idx)?; }
+            if exported[exp_idx] {
+                self.materialize_node_if_needed(exp_idx)?;
+            }
         }
         Some(())
     }
@@ -1012,30 +1508,45 @@ impl<'a> BlockMaterializer<'a> {
         let mut ops = Vec::new();
         node_operand_ids(self.orig, node, &mut ops);
         for op_raw in ops {
-            if self.blk_range.contains(&(op_raw as usize)) { self.materialize_node_if_needed(op_raw as usize)?; }
+            if self.blk_range.contains(&(op_raw as usize)) {
+                self.materialize_node_if_needed(op_raw as usize)?;
+            }
         }
         Some(())
     }
 
     fn materialize_class(&mut self, cid: EClassId) -> Option<u32> {
-        if let Some(&cached) = self.mat_cache.get(&cid) { return Some(cached); }
-        if !self.visiting.insert(cid) { return None; }
+        if let Some(&cached) = self.mat_cache.get(&cid) {
+            return Some(cached);
+        }
+        if !self.visiting.insert(cid) {
+            return None;
+        }
 
         let (_, enode) = *self.plan.best.get(&cid)?;
         let meta = self.plan.class_meta.get(&cid).copied().unwrap_or(LiftMeta {
-            ty: TY_I64, span: DebugSpan::DUMMY, zone: ZoneTag::ZoneA, is_secret: false,
+            ty: TY_I64,
+            span: DebugSpan::DUMMY,
+            zone: ZoneTag::ZoneA,
+            is_secret: false,
         });
 
         let new_id = if let Some((op, pure, imm_c, a, b)) = enode.to_upq_binop() {
             let (new_a, new_b) = (self.materialize_class(a)?, self.materialize_class(b)?);
             let ty = if op == OpCode::ICmp {
                 TY_BOOL
-            } else if !matches!(op, OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor) && meta.ty == TY_BOOL {
+            } else if !matches!(op, OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor)
+                && meta.ty == TY_BOOL
+            {
                 TY_I64
             } else {
                 meta.ty
             };
-            self.state.emit_fresh(make_inline_op(op, meta.zone, meta.is_secret, pure, new_a, new_b, imm_c), ty, meta.span)
+            self.state.emit_fresh(
+                make_inline_op(op, meta.zone, meta.is_secret, pure, new_a, new_b, imm_c),
+                ty,
+                meta.span,
+            )
         } else {
             match enode {
                 ENode::Var(orig_raw) => {
@@ -1053,16 +1564,37 @@ impl<'a> BlockMaterializer<'a> {
                 }
                 ENode::ConstInt(v) => {
                     let ty = if meta.ty == TY_BOOL { TY_I64 } else { meta.ty };
-                    self.state.emit_fresh(make_const_int(meta.zone, meta.is_secret, v), ty, meta.span)
+                    self.state.emit_fresh(
+                        make_const_int(meta.zone, meta.is_secret, v),
+                        ty,
+                        meta.span,
+                    )
                 }
                 ENode::ConstBool(b) => self.state.emit_fresh(
-                    make_inline_op(OpCode::ConstBool, meta.zone, meta.is_secret, true, u32::from(b), 0, 0),
-                    TY_BOOL, meta.span,
+                    make_inline_op(
+                        OpCode::ConstBool,
+                        meta.zone,
+                        meta.is_secret,
+                        true,
+                        u32::from(b),
+                        0,
+                        0,
+                    ),
+                    TY_BOOL,
+                    meta.span,
                 ),
                 ENode::Neg(a) | ENode::Not(a) => {
                     let new_a = self.materialize_class(a)?;
-                    let op = if matches!(enode, ENode::Neg(_)) { OpCode::INeg } else { OpCode::BitNot };
-                    self.state.emit_fresh(make_inline_op(op, meta.zone, meta.is_secret, true, new_a, 0, 0), meta.ty, meta.span)
+                    let op = if matches!(enode, ENode::Neg(_)) {
+                        OpCode::INeg
+                    } else {
+                        OpCode::BitNot
+                    };
+                    self.state.emit_fresh(
+                        make_inline_op(op, meta.zone, meta.is_secret, true, new_a, 0, 0),
+                        meta.ty,
+                        meta.span,
+                    )
                 }
                 _ => return None,
             }
@@ -1074,8 +1606,10 @@ impl<'a> BlockMaterializer<'a> {
 }
 
 fn apply_block_plans(
-    orig: &UpqFunctionArena, block_ranges: &[(usize, usize)],
-    exported: &[bool], block_plans: &mut [Option<BlockPlan>],
+    orig: &UpqFunctionArena,
+    block_ranges: &[(usize, usize)],
+    exported: &[bool],
+    block_plans: &mut [Option<BlockPlan>],
 ) -> Option<UpqFunctionArena> {
     let mut state = RebuildState::new(orig);
     let has_blocks = !orig.block_spans.is_empty();
@@ -1084,8 +1618,12 @@ fn apply_block_plans(
         let new_start = u32::try_from(state.arena.nodes.len()).ok()?;
         if let Some(plan) = block_plans[b_idx].as_mut() {
             let mut mat = BlockMaterializer {
-                orig, plan, state: &mut state, mat_cache: BTreeMap::new(),
-                visiting: BTreeSet::new(), blk_range: start..end,
+                orig,
+                plan,
+                state: &mut state,
+                mat_cache: BTreeMap::new(),
+                visiting: BTreeSet::new(),
+                blk_range: start..end,
             };
             let mut block_has_terminator = false;
             for idx in start..end {
@@ -1100,7 +1638,10 @@ fn apply_block_plans(
                     mat.state.emit_copied(idx, orig);
                 } else if matches!(node.opcode(), Some(OpCode::IDivS | OpCode::IRemS)) {
                     let canon = mat.plan.node_to_class[&(idx as u32)];
-                    if matches!(mat.plan.best.get(&canon).map(|&(_, e)| e), Some(ENode::SDiv(_, _) | ENode::SRem(_, _))) {
+                    if matches!(
+                        mat.plan.best.get(&canon).map(|&(_, e)| e),
+                        Some(ENode::SDiv(_, _) | ENode::SRem(_, _))
+                    ) {
                         let new_id = mat.materialize_class(canon)?;
                         mat.state.old_to_new[idx] = new_id;
                     }
@@ -1108,10 +1649,14 @@ fn apply_block_plans(
             }
             if !block_has_terminator {
                 mat.materialize_exported(start..end, exported)?;
-                if end > start { mat.materialize_node_if_needed(end - 1)?; }
+                if end > start {
+                    mat.materialize_node_if_needed(end - 1)?;
+                }
             }
         } else {
-            for idx in start..end { state.emit_copied(idx, orig); }
+            for idx in start..end {
+                state.emit_copied(idx, orig);
+            }
         }
         if has_blocks {
             let new_end = u32::try_from(state.arena.nodes.len()).ok()?;
@@ -1128,7 +1673,9 @@ fn apply_block_plans(
 }
 
 fn const_int_value(node: &UpqNode) -> Option<i64> {
-    if node.opcode() != Some(OpCode::ConstInt) { return None; }
+    if node.opcode() != Some(OpCode::ConstInt) {
+        return None;
+    }
     match node.meta_decoded().operand_enc() {
         OperandEnc::Imm64 => node.imm64().map(|v| v as i64),
         OperandEnc::Inline3 => Some(i64::from(node.a as i32)),
@@ -1137,7 +1684,9 @@ fn const_int_value(node: &UpqNode) -> Option<i64> {
 }
 
 fn const_bool_value(node: &UpqNode) -> Option<bool> {
-    if node.opcode() != Some(OpCode::ConstBool) { return None; }
+    if node.opcode() != Some(OpCode::ConstBool) {
+        return None;
+    }
     match node.meta_decoded().operand_enc() {
         OperandEnc::Inline3 => Some(node.a != 0),
         OperandEnc::Imm64 => node.imm64().map(|v| v != 0),
@@ -1147,30 +1696,55 @@ fn const_bool_value(node: &UpqNode) -> Option<bool> {
 
 fn make_flags(pure: bool, is_secret: bool) -> NodeFlags {
     let mut flags = NodeFlags::EMPTY;
-    if pure { flags = flags.with(NodeFlags::IS_PURE); }
-    if is_secret { flags = flags.with(NodeFlags::IS_CT_SECRET); }
+    if pure {
+        flags = flags.with(NodeFlags::IS_PURE);
+    }
+    if is_secret {
+        flags = flags.with(NodeFlags::IS_CT_SECRET);
+    }
     flags
 }
 
 fn make_const_int(zone: ZoneTag, is_secret: bool, val: i64) -> UpqNode {
     UpqNode::with_imm64(
-        OpCode::ConstInt, zone, UnwindTier::NoUnwind, MultGrade::Unrestricted,
-        make_flags(true, is_secret), val as u64, 0,
+        OpCode::ConstInt,
+        zone,
+        UnwindTier::NoUnwind,
+        MultGrade::Unrestricted,
+        make_flags(true, is_secret),
+        val as u64,
+        0,
     )
 }
 
 fn make_inline_op(
-    op: OpCode, zone: ZoneTag, is_secret: bool, pure: bool, a: u32, b: u32, c: u32,
+    op: OpCode,
+    zone: ZoneTag,
+    is_secret: bool,
+    pure: bool,
+    a: u32,
+    b: u32,
+    c: u32,
 ) -> UpqNode {
     UpqNode::new(
         op,
-        NodeMeta::pack(zone, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
-        make_flags(pure, is_secret), a, b, c,
+        NodeMeta::pack(
+            zone,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        ),
+        make_flags(pure, is_secret),
+        a,
+        b,
+        c,
     )
 }
 
 fn remap_raw(raw: u32, old_to_new: &[u32]) -> u32 {
-    if raw == NodeId::NONE.raw() { return raw; }
+    if raw == NodeId::NONE.raw() {
+        return raw;
+    }
     match old_to_new.get(raw as usize).copied() {
         Some(mapped) if mapped != NodeId::NONE.raw() => mapped,
         _ => raw,
@@ -1182,32 +1756,109 @@ fn ext_slice_mut(ext: &mut [u32], off: u32, len: u32) -> Option<&mut [u32]> {
     ext.get_mut(start..start.checked_add(len as usize)?)
 }
 
-fn rewrite_copied_operands(arena: &mut UpqFunctionArena, is_copied_orig: &[bool], old_to_new: &[u32]) {
+fn rewrite_copied_operands(
+    arena: &mut UpqFunctionArena,
+    is_copied_orig: &[bool],
+    old_to_new: &[u32],
+) {
     use OpCode as O;
     let remap = |r: u32| remap_raw(r, old_to_new);
     let (mut ext_all, mut ext_phi) = (Vec::new(), Vec::new());
 
     for (idx, node) in arena.nodes.iter_mut().enumerate() {
-        if !is_copied_orig[idx] { continue; }
+        if !is_copied_orig[idx] {
+            continue;
+        }
         let Some(op) = node.opcode() else { continue };
         let is_ext = node.meta_decoded().operand_enc() == OperandEnc::ExtSlice;
         match op {
-            O::Nop | O::Param | O::Jump | O::Trap | O::Unreachable | O::ConstInt | O::ConstFloat
-            | O::ConstBool | O::ConstSym | O::ConstUnit | O::ZeroInit | O::StackSlot | O::Fence
-            | O::EvidenceGet | O::EvidencePop | O::EpochBarrier | O::CostTick | O::PotentialShift => {}
+            O::Nop
+            | O::Param
+            | O::Jump
+            | O::Trap
+            | O::Unreachable
+            | O::ConstInt
+            | O::ConstFloat
+            | O::ConstBool
+            | O::ConstSym
+            | O::ConstUnit
+            | O::ZeroInit
+            | O::StackSlot
+            | O::Fence
+            | O::EvidenceGet
+            | O::EvidencePop
+            | O::EpochBarrier
+            | O::CostTick
+            | O::PotentialShift => {}
 
-            O::Branch | O::Switch | O::Return | O::SExt | O::ZExt | O::Trunc | O::BitCast
-            | O::IntToFloat | O::FloatToInt | O::INeg | O::FNeg | O::BitNot | O::Load
-            | O::FieldAddr | O::BorrowShared | O::BorrowMut | O::EndLoan | O::Alloc | O::Dup
-            | O::Drop | O::DropReuse | O::CowCheck | O::TupleProj | O::StructProj | O::EnumTag
-            | O::EnumPayload | O::SliceLen | O::EffResume | O::EffAbort | O::ClosureEnv
-            | O::Assert | O::Assume | O::ProofWitness | O::GhostEval | O::CtDeclassify
-            | O::ZoneBridge | O::VecSplat | O::VecLoad | O::VecReduce => node.a = remap(node.a),
+            O::Branch
+            | O::Switch
+            | O::Return
+            | O::SExt
+            | O::ZExt
+            | O::Trunc
+            | O::BitCast
+            | O::IntToFloat
+            | O::FloatToInt
+            | O::INeg
+            | O::FNeg
+            | O::BitNot
+            | O::Load
+            | O::FieldAddr
+            | O::BorrowShared
+            | O::BorrowMut
+            | O::EndLoan
+            | O::Alloc
+            | O::Dup
+            | O::Drop
+            | O::DropReuse
+            | O::CowCheck
+            | O::TupleProj
+            | O::StructProj
+            | O::EnumTag
+            | O::EnumPayload
+            | O::SliceLen
+            | O::EffResume
+            | O::EffAbort
+            | O::ClosureEnv
+            | O::Assert
+            | O::Assume
+            | O::ProofWitness
+            | O::GhostEval
+            | O::CtDeclassify
+            | O::ZoneBridge
+            | O::VecSplat
+            | O::VecLoad
+            | O::VecReduce => node.a = remap(node.a),
 
-            O::IAdd | O::ISub | O::IMul | O::IDivS | O::IDivU | O::IRemS | O::IRemU | O::FAdd
-            | O::FSub | O::FMul | O::FDiv | O::FRem | O::BitAnd | O::BitOr | O::BitXor | O::Shl
-            | O::ShrU | O::ShrS | O::ICmp | O::FCmp | O::Store | O::IndexAddr | O::SliceNew
-            | O::SliceGet | O::EvidencePush | O::VecStore | O::VecBinOp | O::VecShuffle => {
+            O::IAdd
+            | O::ISub
+            | O::IMul
+            | O::IDivS
+            | O::IDivU
+            | O::IRemS
+            | O::IRemU
+            | O::FAdd
+            | O::FSub
+            | O::FMul
+            | O::FDiv
+            | O::FRem
+            | O::BitAnd
+            | O::BitOr
+            | O::BitXor
+            | O::Shl
+            | O::ShrU
+            | O::ShrS
+            | O::ICmp
+            | O::FCmp
+            | O::Store
+            | O::IndexAddr
+            | O::SliceNew
+            | O::SliceGet
+            | O::EvidencePush
+            | O::VecStore
+            | O::VecBinOp
+            | O::VecShuffle => {
                 node.a = remap(node.a);
                 node.b = remap(node.b);
             }
@@ -1219,20 +1870,35 @@ fn rewrite_copied_operands(arena: &mut UpqFunctionArena, is_copied_orig: &[bool]
             }
 
             O::Call | O::TailCall | O::EffPerform | O::EffHandle | O::CallIndirect => {
-                if op == O::CallIndirect { node.a = remap(node.a); }
-                if is_ext && node.c > 0 { ext_all.push((node.b, node.c)); }
-                else if !is_ext { node.b = remap(node.b); node.c = remap(node.c); }
+                if op == O::CallIndirect {
+                    node.a = remap(node.a);
+                }
+                if is_ext && node.c > 0 {
+                    ext_all.push((node.b, node.c));
+                } else if !is_ext {
+                    node.b = remap(node.b);
+                    node.c = remap(node.c);
+                }
             }
 
             O::Phi => {
-                if is_ext && node.b > 0 { ext_phi.push((node.a, node.b)); }
-                else if !is_ext { node.a = remap(node.a); node.b = remap(node.b); node.c = remap(node.c); }
+                if is_ext && node.b > 0 {
+                    ext_phi.push((node.a, node.b));
+                } else if !is_ext {
+                    node.a = remap(node.a);
+                    node.b = remap(node.b);
+                    node.c = remap(node.c);
+                }
             }
 
             O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew | O::EnumNew => {
-                if is_ext && node.b > 0 { ext_all.push((node.a, node.b)); }
-                else if !is_ext {
-                    if op != O::EnumNew { node.a = remap(node.a); node.c = remap(node.c); }
+                if is_ext && node.b > 0 {
+                    ext_all.push((node.a, node.b));
+                } else if !is_ext {
+                    if op != O::EnumNew {
+                        node.a = remap(node.a);
+                        node.c = remap(node.c);
+                    }
                     node.b = remap(node.b);
                 }
             }
@@ -1241,18 +1907,25 @@ fn rewrite_copied_operands(arena: &mut UpqFunctionArena, is_copied_orig: &[bool]
 
     for (off, len) in ext_all {
         if let Some(slice) = ext_slice_mut(&mut arena.ext_operands, off, len) {
-            for slot in slice { *slot = remap(*slot); }
+            for slot in slice {
+                *slot = remap(*slot);
+            }
         }
     }
     for (off, len) in ext_phi {
         if let Some(slice) = ext_slice_mut(&mut arena.ext_operands, off, len) {
-            for pair in slice.as_chunks_mut::<2>().0 { pair[1] = remap(pair[1]); }
+            for pair in slice.as_chunks_mut::<2>().0 {
+                pair[1] = remap(pair[1]);
+            }
         }
     }
 }
 
 fn remap_sparse_table<T: Copy>(
-    src: &[T], dst: &mut Vec<T>, old_to_new: &[u32], node_of: impl Fn(&mut T) -> &mut NodeId,
+    src: &[T],
+    dst: &mut Vec<T>,
+    old_to_new: &[u32],
+    node_of: impl Fn(&mut T) -> &mut NodeId,
 ) {
     for &(mut item) in src {
         let slot = node_of(&mut item);
@@ -1264,14 +1937,36 @@ fn remap_sparse_table<T: Copy>(
     }
 }
 
-fn remap_sparse_tables(orig: &UpqFunctionArena, rebuilt: &mut UpqFunctionArena, old_to_new: &[u32]) {
-    remap_sparse_table(&orig.quant_weights, &mut rebuilt.quant_weights, old_to_new, |w| &mut w.node);
-    remap_sparse_table(&orig.res_cons, &mut rebuilt.res_cons, old_to_new, |r| &mut r.node);
-    remap_sparse_table(&orig.proof_obls, &mut rebuilt.proof_obls, old_to_new, |p| &mut p.node);
-    remap_sparse_table(&orig.cov_hooks, &mut rebuilt.cov_hooks, old_to_new, |c| &mut c.node);
-    remap_sparse_table(&orig.unwind_edges, &mut rebuilt.unwind_edges, old_to_new, |u| &mut u.node);
+fn remap_sparse_tables(
+    orig: &UpqFunctionArena,
+    rebuilt: &mut UpqFunctionArena,
+    old_to_new: &[u32],
+) {
+    remap_sparse_table(
+        &orig.quant_weights,
+        &mut rebuilt.quant_weights,
+        old_to_new,
+        |w| &mut w.node,
+    );
+    remap_sparse_table(&orig.res_cons, &mut rebuilt.res_cons, old_to_new, |r| {
+        &mut r.node
+    });
+    remap_sparse_table(&orig.proof_obls, &mut rebuilt.proof_obls, old_to_new, |p| {
+        &mut p.node
+    });
+    remap_sparse_table(&orig.cov_hooks, &mut rebuilt.cov_hooks, old_to_new, |c| {
+        &mut c.node
+    });
+    remap_sparse_table(
+        &orig.unwind_edges,
+        &mut rebuilt.unwind_edges,
+        old_to_new,
+        |u| &mut u.node,
+    );
     for u in &mut rebuilt.unwind_edges {
-        if u.handler_node.is_some() { u.handler_node = NodeId(remap_raw(u.handler_node.raw(), old_to_new)); }
+        if u.handler_node.is_some() {
+            u.handler_node = NodeId(remap_raw(u.handler_node.raw(), old_to_new));
+        }
     }
 }
 
@@ -1320,19 +2015,36 @@ mod egg_bridge {
     }
 
     const EGG_BINOP_CTORS: [fn([Id; 2]) -> GiftMath; 15] = [
-        GiftMath::Add, GiftMath::Sub, GiftMath::Mul, GiftMath::SDiv, GiftMath::SRem,
-        GiftMath::And, GiftMath::Or, GiftMath::Xor, GiftMath::Shl, GiftMath::AShr,
-        GiftMath::LShr, GiftMath::Eq, GiftMath::Ne, GiftMath::SLt, GiftMath::SLe,
+        GiftMath::Add,
+        GiftMath::Sub,
+        GiftMath::Mul,
+        GiftMath::SDiv,
+        GiftMath::SRem,
+        GiftMath::And,
+        GiftMath::Or,
+        GiftMath::Xor,
+        GiftMath::Shl,
+        GiftMath::AShr,
+        GiftMath::LShr,
+        GiftMath::Eq,
+        GiftMath::Ne,
+        GiftMath::SLt,
+        GiftMath::SLe,
     ];
 
     const ARITH_SHIFT_RULES: &[(&str, &str, &str)] = &[
-        ("add-zero", "(+ ?a 0)", "?a"), ("mul-one", "(* ?a 1)", "?a"),
-        ("mul-zero", "(* ?a 0)", "0"), ("sub-self", "(- ?a ?a)", "0"),
-        ("mul-two", "(* ?a 2)", "(<< ?a 1)"), ("add-self", "(+ ?a ?a)", "(<< ?a 1)"),
+        ("add-zero", "(+ ?a 0)", "?a"),
+        ("mul-one", "(* ?a 1)", "?a"),
+        ("mul-zero", "(* ?a 0)", "0"),
+        ("sub-self", "(- ?a ?a)", "0"),
+        ("mul-two", "(* ?a 2)", "(<< ?a 1)"),
+        ("add-self", "(+ ?a ?a)", "(<< ?a 1)"),
     ];
 
     fn parse_rule<L: Language + FromOp + Send + Sync + 'static>(
-        name: &str, lhs: &str, rhs: &str,
+        name: &str,
+        lhs: &str,
+        rhs: &str,
     ) -> Rewrite<L, ()> {
         let searcher: Pattern<L> = lhs.parse().expect("valid lhs egg pattern");
         let applier: Pattern<L> = rhs.parse().expect("valid rhs egg pattern");
@@ -1344,18 +2056,33 @@ mod egg_bridge {
         for s in &BINOP_SPECS {
             let (n, op) = (s.name, s.sym);
             if s.comm {
-                rules.push(parse_rule(&format!("{n}-comm"), &format!("({op} ?a ?b)"), &format!("({op} ?b ?a)")));
+                rules.push(parse_rule(
+                    &format!("{n}-comm"),
+                    &format!("({op} ?a ?b)"),
+                    &format!("({op} ?b ?a)"),
+                ));
             }
             if s.assoc {
-                let (l, r) = (format!("({op} ({op} ?a ?b) ?c)"), format!("({op} ?a ({op} ?b ?c))"));
+                let (l, r) = (
+                    format!("({op} ({op} ?a ?b) ?c)"),
+                    format!("({op} ?a ({op} ?b ?c))"),
+                );
                 rules.push(parse_rule(&format!("{n}-assoc"), &l, &r));
                 rules.push(parse_rule(&format!("{n}-assoc-rev"), &r, &l));
             }
             if let Some(id_val) = s.right_id {
-                rules.push(parse_rule(&format!("{n}-id"), &format!("({op} ?a {id_val})"), "?a"));
+                rules.push(parse_rule(
+                    &format!("{n}-id"),
+                    &format!("({op} ?a {id_val})"),
+                    "?a",
+                ));
             }
             if let Some(abs_val) = s.absorb {
-                rules.push(parse_rule(&format!("{n}-absorb"), &format!("({op} ?a {abs_val})"), &abs_val.to_string()));
+                rules.push(parse_rule(
+                    &format!("{n}-absorb"),
+                    &format!("({op} ?a {abs_val})"),
+                    &abs_val.to_string(),
+                ));
             }
             let self_rhs = match s.self_rule {
                 SelfRule::None => None,
@@ -1365,7 +2092,11 @@ mod egg_bridge {
                 SelfRule::False => Some("false"),
             };
             if let Some(rhs) = self_rhs {
-                rules.push(parse_rule(&format!("{n}-self"), &format!("({op} ?a ?a)"), rhs));
+                rules.push(parse_rule(
+                    &format!("{n}-self"),
+                    &format!("({op} ?a ?a)"),
+                    rhs,
+                ));
             }
         }
         rules
@@ -1408,7 +2139,8 @@ mod egg_bridge {
 
     impl GiftMathCost<'_> {
         fn op_cost(&self, enode: &GiftMath) -> u64 {
-            let dummy = gift_math_to_enode_with(enode, |_| EClassId(0), |_| Some(0)).unwrap_or(ENode::Var(0));
+            let dummy = gift_math_to_enode_with(enode, |_| EClassId(0), |_| Some(0))
+                .unwrap_or(ENode::Var(0));
             u64::from(self.0.node_cost(dummy))
         }
     }
@@ -1426,14 +2158,21 @@ mod egg_bridge {
 
     /// Performs overflow-checked constant folding and same-sign constant addition
     /// reassociation directly on `EggEGraph<GiftMath, ()>`, respecting `max_enodes`.
-    fn fold_checked_constants(egraph: &mut EggEGraph<GiftMath, ()>, max_enodes: usize) -> (usize, bool) {
+    fn fold_checked_constants(
+        egraph: &mut EggEGraph<GiftMath, ()>,
+        max_enodes: usize,
+    ) -> (usize, bool) {
         let (mut const_ints, mut const_bools) = (BTreeMap::new(), BTreeMap::new());
         for class in egraph.classes() {
             let ec = id_to_eclass(egraph.find(class.id));
             for node in &class.nodes {
                 match *node {
-                    GiftMath::Num(v) => { const_ints.entry(ec).or_insert(v); }
-                    GiftMath::Bool(b) => { const_bools.entry(ec).or_insert(b); }
+                    GiftMath::Num(v) => {
+                        const_ints.entry(ec).or_insert(v);
+                    }
+                    GiftMath::Bool(b) => {
+                        const_bools.entry(ec).or_insert(b);
+                    }
                     _ => {}
                 }
             }
@@ -1442,7 +2181,8 @@ mod egg_bridge {
         for class in egraph.classes() {
             let cid = egraph.find(class.id);
             for node in &class.nodes {
-                if let Some(enode) = gift_math_to_enode_with(node, |id| id_to_eclass(egraph.find(id)), |_| Some(0))
+                if let Some(enode) =
+                    gift_math_to_enode_with(node, |id| id_to_eclass(egraph.find(id)), |_| Some(0))
                     && let Some(folded) = try_fold_enode(enode, &const_ints, &const_bools)
                 {
                     match folded {
@@ -1453,12 +2193,20 @@ mod egg_bridge {
                 }
                 if let GiftMath::Add([a, b]) = *node {
                     for (inner_id, outer_c_id) in [(a, b), (b, a)] {
-                        let Some(&c2) = const_ints.get(&id_to_eclass(egraph.find(outer_c_id))) else { continue };
-                        if c2 == 0 { continue; }
+                        let Some(&c2) = const_ints.get(&id_to_eclass(egraph.find(outer_c_id)))
+                        else {
+                            continue;
+                        };
+                        if c2 == 0 {
+                            continue;
+                        }
                         for inner_node in &egraph[egraph.find(inner_id)].nodes {
-                            let GiftMath::Add([x, y]) = *inner_node else { continue };
+                            let GiftMath::Add([x, y]) = *inner_node else {
+                                continue;
+                            };
                             for (var_id, inner_c_id) in [(x, y), (y, x)] {
-                                if let Some(&c1) = const_ints.get(&id_to_eclass(egraph.find(inner_c_id)))
+                                if let Some(&c1) =
+                                    const_ints.get(&id_to_eclass(egraph.find(inner_c_id)))
                                     && let Some(sum) = same_sign_checked_add(c1, c2)
                                 {
                                     reassoc_adds.push((cid, egraph.find(var_id), sum));
@@ -1471,17 +2219,31 @@ mod egg_bridge {
         }
         let (mut applied, mut hit_limit) = (0usize, false);
         for (cid, folded) in to_union {
-            if egraph.total_size() >= max_enodes { hit_limit = true; break; }
+            if egraph.total_size() >= max_enodes {
+                hit_limit = true;
+                break;
+            }
             let fid = egraph.add(folded);
-            if egraph.find(cid) != egraph.find(fid) { egraph.union(cid, fid); applied += 1; }
+            if egraph.find(cid) != egraph.find(fid) {
+                egraph.union(cid, fid);
+                applied += 1;
+            }
         }
         for (cid, var_id, sum) in reassoc_adds {
-            if egraph.total_size().saturating_add(2) > max_enodes { hit_limit = true; break; }
+            if egraph.total_size().saturating_add(2) > max_enodes {
+                hit_limit = true;
+                break;
+            }
             let sum_id = egraph.add(GiftMath::Num(sum));
             let add_id = egraph.add(GiftMath::Add([var_id, sum_id]));
-            if egraph.find(cid) != egraph.find(add_id) { egraph.union(cid, add_id); applied += 1; }
+            if egraph.find(cid) != egraph.find(add_id) {
+                egraph.union(cid, add_id);
+                applied += 1;
+            }
         }
-        if applied > 0 { egraph.rebuild(); }
+        if applied > 0 {
+            egraph.rebuild();
+        }
         (applied, hit_limit)
     }
 
@@ -1496,7 +2258,9 @@ mod egg_bridge {
         type Id = Id;
         type Node = GiftMath;
 
-        fn find(&mut self, id: Id) -> Id { self.egraph.find(id) }
+        fn find(&mut self, id: Id) -> Id {
+            self.egraph.find(id)
+        }
         fn add_node(&mut self, node: GiftMath) -> Option<Id> {
             if let Some(existing) = self.egraph.lookup(node.clone()) {
                 return Some(self.egraph.find(existing));
@@ -1507,23 +2271,44 @@ mod egg_bridge {
             }
             Some(self.egraph.add(node))
         }
-        fn is_fuel_exhausted(&self) -> bool { self.fuel_exhausted }
-        fn make_const_int(&mut self, v: i64) -> GiftMath { GiftMath::Num(v) }
-        fn make_const_bool(&mut self, b: bool) -> GiftMath { GiftMath::Bool(b) }
+        fn is_fuel_exhausted(&self) -> bool {
+            self.fuel_exhausted
+        }
+        fn make_const_int(&mut self, v: i64) -> GiftMath {
+            GiftMath::Num(v)
+        }
+        fn make_const_bool(&mut self, b: bool) -> GiftMath {
+            GiftMath::Bool(b)
+        }
         fn make_var(&mut self, raw: u32) -> GiftMath {
             let sym = Symbol::from(format!("v{raw}"));
             self.sym_to_var.insert(sym, raw);
             GiftMath::Var(sym)
         }
         fn make_unary(&self, is_neg: bool, a: Id) -> GiftMath {
-            if is_neg { GiftMath::Neg(a) } else { GiftMath::Not(a) }
+            if is_neg {
+                GiftMath::Neg(a)
+            } else {
+                GiftMath::Not(a)
+            }
         }
-        fn make_binop(&self, idx: usize, a: Id, b: Id) -> GiftMath { (EGG_BINOP_CTORS[idx])([a, b]) }
-        fn node_cost(&self, node: &GiftMath, cost_model: &CostModel) -> u64 { GiftMathCost(cost_model).op_cost(node) }
+        fn make_binop(&self, idx: usize, a: Id, b: Id) -> GiftMath {
+            (EGG_BINOP_CTORS[idx])([a, b])
+        }
+        fn node_cost(&self, node: &GiftMath, cost_model: &CostModel) -> u64 {
+            GiftMathCost(cost_model).op_cost(node)
+        }
     }
 
     fn exhausted_stats(enodes_created: usize) -> (Option<BlockPlan>, EGraphStats) {
-        (None, EGraphStats { enodes_created, fuel_exhausted: true, ..EGraphStats::default() })
+        (
+            None,
+            EGraphStats {
+                enodes_created,
+                fuel_exhausted: true,
+                ..EGraphStats::default()
+            },
+        )
     }
 
     fn run_egg_pass(
@@ -1538,27 +2323,43 @@ mod egg_bridge {
             .with_node_limit(node_limit)
             .run(rules);
         let iters = runner.iterations.len();
-        let applied = runner.iterations.iter().map(|it| it.applied.values().sum::<usize>()).sum();
+        let applied = runner
+            .iterations
+            .iter()
+            .map(|it| it.applied.values().sum::<usize>())
+            .sum();
         let hit_limit = matches!(
             runner.stop_reason,
-            Some(StopReason::IterationLimit(_) | StopReason::NodeLimit(_) | StopReason::TimeLimit(_))
+            Some(
+                StopReason::IterationLimit(_) | StopReason::NodeLimit(_) | StopReason::TimeLimit(_)
+            )
         );
         (runner.egraph, iters, applied, hit_limit)
     }
 
     pub(super) fn build_block_plan_egg(
-        arena: &UpqFunctionArena, start: usize, end: usize, cfg: EGraphConfig, cost_model: &CostModel,
+        arena: &UpqFunctionArena,
+        start: usize,
+        end: usize,
+        cfg: EGraphConfig,
+        cost_model: &CostModel,
     ) -> (Option<BlockPlan>, EGraphStats) {
         let backend = EggBackend {
-            egraph: EggEGraph::default(), sym_to_var: BTreeMap::new(),
-            max_enodes: cfg.max_enodes, fuel_exhausted: false,
+            egraph: EggEGraph::default(),
+            sym_to_var: BTreeMap::new(),
+            max_enodes: cfg.max_enodes,
+            fuel_exhausted: false,
         };
         let mut lifter = BlockLifter::new(arena, backend, cost_model);
         if !lifter.lift_block(start, end) {
             return exhausted_stats(lifter.backend.egraph.total_size());
         }
-        if lifter.node_to_id.is_empty() { return (None, EGraphStats::default()); }
-        if cfg.max_iters == 0 { return exhausted_stats(lifter.backend.egraph.total_size()); }
+        if lifter.node_to_id.is_empty() {
+            return (None, EGraphStats::default());
+        }
+        if cfg.max_iters == 0 {
+            return exhausted_stats(lifter.backend.egraph.total_size());
+        }
 
         let mut egraph = lifter.backend.egraph;
         let sym_to_var = lifter.backend.sym_to_var;
@@ -1601,9 +2402,13 @@ mod egg_bridge {
             }
         }
 
-        let plan = finalize_block_plan(lifter.node_to_id, lifter.id_meta, &lifter.orig_costs, best, |raw_id| {
-            (id_to_eclass(egraph.find(raw_id)), false)
-        });
+        let plan = finalize_block_plan(
+            lifter.node_to_id,
+            lifter.id_meta,
+            &lifter.orig_costs,
+            best,
+            |raw_id| (id_to_eclass(egraph.find(raw_id)), false),
+        );
         let stats = EGraphStats {
             iterations,
             enodes_created: egraph.total_size(),
@@ -1630,8 +2435,10 @@ mod egg_bridge {
         let parsed: RecExpr<ArithShiftLang> = expr
             .parse()
             .map_err(|err| format!("invalid s-expression `{expr}`: {err}"))?;
-        let rules: Vec<Rewrite<ArithShiftLang, ()>> =
-            ARITH_SHIFT_RULES.iter().map(|&(n, l, r)| parse_rule(n, l, r)).collect();
+        let rules: Vec<Rewrite<ArithShiftLang, ()>> = ARITH_SHIFT_RULES
+            .iter()
+            .map(|&(n, l, r)| parse_rule(n, l, r))
+            .collect();
         let runner = Runner::default().with_expr(&parsed).run(&rules);
         let root = runner
             .roots
@@ -1671,21 +2478,46 @@ mod tests {
     use super::*;
     use crate::module::{CfgBuilder, TY_UNIT};
 
-    fn add(eg: &mut EGraph, n: ENode) -> EClassId { eg.add(n).expect("add enode") }
+    fn add(eg: &mut EGraph, n: ENode) -> EClassId {
+        eg.add(n).expect("add enode")
+    }
 
     fn emit_param(b: &mut CfgBuilder, index: u32) -> NodeId {
-        b.emit(make_inline_op(OpCode::Param, ZoneTag::ZoneA, false, true, index, 0, 0), TY_I64, DebugSpan::DUMMY)
+        b.emit(
+            make_inline_op(OpCode::Param, ZoneTag::ZoneA, false, true, index, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn emit_const_int(b: &mut CfgBuilder, val: i64) -> NodeId {
-        b.emit(make_const_int(ZoneTag::ZoneA, false, val), TY_I64, DebugSpan::DUMMY)
+        b.emit(
+            make_const_int(ZoneTag::ZoneA, false, val),
+            TY_I64,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn emit_binop(b: &mut CfgBuilder, op: OpCode, a: NodeId, rhs: NodeId) -> NodeId {
-        b.emit(make_inline_op(op, ZoneTag::ZoneA, false, op.is_pure(), a.raw(), rhs.raw(), 0), TY_I64, DebugSpan::DUMMY)
+        b.emit(
+            make_inline_op(
+                op,
+                ZoneTag::ZoneA,
+                false,
+                op.is_pure(),
+                a.raw(),
+                rhs.raw(),
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        )
     }
 
-    fn build_single_block(fn_id: u32, build_ret: impl FnOnce(&mut CfgBuilder) -> NodeId) -> UpqFunctionArena {
+    fn build_single_block(
+        fn_id: u32,
+        build_ret: impl FnOnce(&mut CfgBuilder) -> NodeId,
+    ) -> UpqFunctionArena {
         let mut b = CfgBuilder::new();
         let entry = b.new_block();
         b.switch_to_block(entry);
@@ -1693,11 +2525,19 @@ mod tests {
         b.emit(
             UpqNode::new(
                 OpCode::Return,
-                NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3),
+                NodeMeta::pack(
+                    ZoneTag::ZoneA,
+                    UnwindTier::NoUnwind,
+                    MultGrade::Zero,
+                    OperandEnc::Inline3,
+                ),
                 NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-                ret_val.raw(), 0, 0,
+                ret_val.raw(),
+                0,
+                0,
             ),
-            TY_UNIT, DebugSpan::DUMMY,
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
         b.finish(u64::from(fn_id), 1)
     }
@@ -1705,8 +2545,15 @@ mod tests {
     #[test]
     fn congruence_closure_merges_parent_enodes() {
         let mut eg = EGraph::new(EGraphConfig::default());
-        let (a, b, c) = (add(&mut eg, ENode::Var(0)), add(&mut eg, ENode::Var(1)), add(&mut eg, ENode::Var(2)));
-        let (add_ac, add_bc) = (add(&mut eg, ENode::Add(a, c)), add(&mut eg, ENode::Add(b, c)));
+        let (a, b, c) = (
+            add(&mut eg, ENode::Var(0)),
+            add(&mut eg, ENode::Var(1)),
+            add(&mut eg, ENode::Var(2)),
+        );
+        let (add_ac, add_bc) = (
+            add(&mut eg, ENode::Add(a, c)),
+            add(&mut eg, ENode::Add(b, c)),
+        );
         assert!(!eg.equiv(add_ac, add_bc));
         eg.union(a, b);
         eg.rebuild();
@@ -1764,10 +2611,22 @@ mod tests {
 
         assert!(!eg.saturate().fuel_exhausted);
         let best = eg.extract(&CostModel::default());
-        assert!(!matches!(best[&eg.canonicalize(ovf_add)].1, ENode::ConstInt(_)));
-        assert!(!matches!(best[&eg.canonicalize(ovf_sub)].1, ENode::ConstInt(_)));
-        assert!(!matches!(best[&eg.canonicalize(ovf_mul)].1, ENode::ConstInt(_)));
-        assert!(!matches!(best[&eg.canonicalize(ovf_neg)].1, ENode::ConstInt(_)));
+        assert!(!matches!(
+            best[&eg.canonicalize(ovf_add)].1,
+            ENode::ConstInt(_)
+        ));
+        assert!(!matches!(
+            best[&eg.canonicalize(ovf_sub)].1,
+            ENode::ConstInt(_)
+        ));
+        assert!(!matches!(
+            best[&eg.canonicalize(ovf_mul)].1,
+            ENode::ConstInt(_)
+        ));
+        assert!(!matches!(
+            best[&eg.canonicalize(ovf_neg)].1,
+            ENode::ConstInt(_)
+        ));
         assert_eq!(best[&eg.canonicalize(safe_add)], (1, ENode::ConstInt(3)));
     }
 
@@ -1775,11 +2634,20 @@ mod tests {
     fn fuel_exhaustion_is_fail_closed() {
         let mut arena = build_single_block(10, |b| {
             let (a, c2) = (emit_param(b, 0), emit_const_int(b, 2));
-            let (m1, m2) = (emit_binop(b, OpCode::IMul, a, c2), emit_binop(b, OpCode::IMul, a, c2));
+            let (m1, m2) = (
+                emit_binop(b, OpCode::IMul, a, c2),
+                emit_binop(b, OpCode::IMul, a, c2),
+            );
             emit_binop(b, OpCode::IAdd, m1, m2)
         });
         let snapshot = arena.clone();
-        let stats = optimize_function_egraph(&mut arena, EGraphConfig { max_enodes: 2, max_iters: 4 });
+        let stats = optimize_function_egraph(
+            &mut arena,
+            EGraphConfig {
+                max_enodes: 2,
+                max_iters: 4,
+            },
+        );
         assert!(stats.fuel_exhausted);
         assert_eq!(stats.nodes_rewritten, 0);
         assert_eq!(arena, snapshot);
@@ -1816,7 +2684,12 @@ mod tests {
         assert!(arena.validate());
         assert_eq!(stats.nodes_rewritten, 0);
         assert!(arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::IMul)));
-        assert!(arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::IDivS)));
+        assert!(
+            arena
+                .nodes
+                .iter()
+                .any(|n| n.opcode() == Some(OpCode::IDivS))
+        );
         assert!(!arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::Shl)));
     }
 
@@ -1898,7 +2771,11 @@ mod tests {
         assert!(!eg_ovf.saturate().fuel_exhausted);
         let best_ovf = eg_ovf.extract(&CostModel::default());
         assert_eq!(best_ovf[&eg_ovf.canonicalize(ovf_outer)].0, 7);
-        assert!(!best_ovf.values().any(|&(_, n)| n == ENode::ConstInt(i64::MIN)));
+        assert!(
+            !best_ovf
+                .values()
+                .any(|&(_, n)| n == ENode::ConstInt(i64::MIN))
+        );
     }
 
     #[test]
@@ -1926,7 +2803,11 @@ mod tests {
         let mul = arena.nodes[ret.a as usize];
         assert_eq!(mul.opcode(), Some(OpCode::IMul));
         let (a_node, b_node) = (arena.nodes[mul.a as usize], arena.nodes[mul.b as usize]);
-        let sum = if a_node.opcode() == Some(OpCode::IAdd) { a_node } else { b_node };
+        let sum = if a_node.opcode() == Some(OpCode::IAdd) {
+            a_node
+        } else {
+            b_node
+        };
         assert_eq!(sum.opcode(), Some(OpCode::IAdd));
         let (lhs, rhs) = (&arena.nodes[sum.a as usize], &arena.nodes[sum.b as usize]);
         let folded_ok = (lhs.opcode() == Some(OpCode::Param) && const_int_value(rhs) == Some(35))
@@ -1961,7 +2842,15 @@ mod tests {
                 DebugSpan::DUMMY,
             );
             b.emit(
-                make_inline_op(OpCode::BitXor, ZoneTag::ZoneA, true, true, s.raw(), s.raw(), 0),
+                make_inline_op(
+                    OpCode::BitXor,
+                    ZoneTag::ZoneA,
+                    true,
+                    true,
+                    s.raw(),
+                    s.raw(),
+                    0,
+                ),
                 TY_I64,
                 DebugSpan::DUMMY,
             )
@@ -1971,7 +2860,9 @@ mod tests {
         assert!(arena.validate());
         assert_eq!(stats.nodes_rewritten, 0);
         assert_eq!(arena, snapshot);
-        assert!(arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::BitXor) && (n.flags & NodeFlags::IS_CT_SECRET) != 0));
+        assert!(arena.nodes.iter().any(
+            |n| n.opcode() == Some(OpCode::BitXor) && (n.flags & NodeFlags::IS_CT_SECRET) != 0
+        ));
     }
 
     #[cfg(feature = "industrial-wheels")]

@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
-/-! Gift41: Law #1 — Lawvere/Cantor, Halting, Rice, Sound-Implies-Incomplete, & 3-Valued Verifier. -/
+/-! Gift41: Law #1 — Lawvere/Cantor, Halting, Rice, Sound-Implies-Incomplete,
+    & 3-Valued Verifier. -/
 
 namespace Gift41
 
@@ -86,16 +87,21 @@ def Extensional (M : ComputabilityModel) (Q : Prog → Prop) : Prop :=
 theorem rice_theorem_extensional (M : ComputabilityModel) (Q : Prog → Prop)
     (hExt : Extensional M Q) (hYes : ∃ p_yes : Prog, Q p_yes) (hNo : ∃ p_no : Prog, ¬ Q p_no) :
     ¬ ∃ V : Prog → Bool, ∀ p : Prog, V p = true ↔ Q p := by
-  rintro ⟨V, hV⟩; rcases hYes with ⟨p_yes, hp_yes⟩; rcases hNo with ⟨p_no, hp_no⟩
+  rintro ⟨V, hV⟩
+  rcases hYes with ⟨p_yes, hp_yes⟩
+  rcases hNo with ⟨p_no, hp_no⟩
   cases hDiv : V M.p_div
-  · refine self_halting_undecidable M ⟨fun e => V (M.reduce p_yes e), fun e => ⟨fun hTrue => ?_, fun hHalt => ?_⟩⟩
+  · refine self_halting_undecidable M
+      ⟨fun e => V (M.reduce p_yes e), fun e => ⟨fun hTrue => ?_, fun hHalt => ?_⟩⟩
     · cases hEval : (M.eval e e).isSome
-      · have h := (hV M.p_div).mpr ((hExt _ _ ((M.reduce_sem_cases p_yes e).2 hEval)).mp ((hV _).mp hTrue))
+      · have h := (hV M.p_div).mpr
+          ((hExt _ _ ((M.reduce_sem_cases p_yes e).2 hEval)).mp ((hV _).mp hTrue))
         rw [hDiv] at h; cases h
       · exact hEval
     · exact (hV _).mpr ((hExt _ _ ((M.reduce_sem_cases p_yes e).1 hHalt)).mpr hp_yes)
   · have hQDiv : Q M.p_div := (hV M.p_div).mp hDiv
-    refine self_halting_undecidable M ⟨fun e => !(V (M.reduce p_no e)), fun e => ⟨fun hNotTrue => ?_, fun hHalt => ?_⟩⟩
+    refine self_halting_undecidable M
+      ⟨fun e => !(V (M.reduce p_no e)), fun e => ⟨fun hNotTrue => ?_, fun hHalt => ?_⟩⟩
     · have hVFalse : V (M.reduce p_no e) = false := by
         cases h : V (M.reduce p_no e) with
         | false => rfl
@@ -106,7 +112,9 @@ theorem rice_theorem_extensional (M : ComputabilityModel) (Q : Prog → Prop)
       · exact hEval
     · cases h : V (M.reduce p_no e) with
       | false => dsimp; rw [h]; rfl
-      | true => exact False.elim (hp_no ((hExt _ _ ((M.reduce_sem_cases p_no e).1 hHalt)).mp ((hV _).mp h)))
+      | true =>
+        exact False.elim
+          (hp_no ((hExt _ _ ((M.reduce_sem_cases p_no e).1 hHalt)).mp ((hV _).mp h)))
 
 theorem rice_theorem (M : ComputabilityModel) (P : Sem → Prop) (hNT : NonTrivial M P) :
     ¬ ∃ V : Prog → Bool, DecidesSemProp M P V :=
@@ -131,9 +139,15 @@ theorem sound_incomplete_corollary (M : ComputabilityModel) (Safe : Sem → Prop
     ∃ p : Prog, Safe (M.sem p) ∧ verify p = false :=
   Classical.byContradiction fun hNoWitness =>
     sound_verifier_not_complete M Safe hNT verify hSound fun p hSafe => by
-      cases hVer : verify p with | false => exact False.elim (hNoWitness ⟨p, hSafe, hVer⟩) | true => rfl
+      cases hVer : verify p with
+      | false => exact False.elim (hNoWitness ⟨p, hSafe, hVer⟩)
+      | true => rfl
 
-inductive Verdict : Type where | proved | refuted | unknown deriving DecidableEq, Repr
+inductive Verdict : Type where
+  | proved
+  | refuted
+  | unknown
+  deriving DecidableEq, Repr
 
 def SoundVerdict3 (M : ComputabilityModel) (Safe : Sem → Prop) (v3 : Prog → Verdict) : Prop :=
   (∀ p : Prog, v3 p = .proved → Safe (M.sem p)) ∧
@@ -143,7 +157,12 @@ theorem three_valued_verifier_must_return_unknown (M : ComputabilityModel) (Safe
     (hNT : NonTrivial M Safe) (v3 : Prog → Verdict) (hSound : SoundVerdict3 M Safe v3) :
     ∃ p : Prog, v3 p = .unknown :=
   Classical.byContradiction fun hNeverUnknown =>
-    rice_theorem M Safe hNT ⟨fun p => match v3 p with | .proved => true | _ => false, fun p =>
+    rice_theorem M Safe hNT
+      ⟨fun p =>
+          match v3 p with
+          | .proved => true
+          | _ => false,
+        fun p =>
       ⟨(fun hTrue => by
           cases hv : v3 p with
           | proved => exact hSound.1 p hv

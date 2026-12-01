@@ -6,22 +6,13 @@
 //! import directives (`use std.core.math`, `use std.core.math.{...}`,
 //! `use ./helper`, `use ../shared`).
 //!
-//! Resolution is strictly fail-closed:
-//! - Missing files or unknown `std.*` modules return [`ModuleLoadError::NotFound`].
-//! - Cyclic module graphs return [`ModuleLoadError::CycleDetected`] with the
-//!   exact cycle chain.
-//! - Explicitly named symbols missing from their target module return
-//!   [`ModuleLoadError::MissingSymbol`].
-//! - Syntax errors in any loaded module return [`ModuleLoadError::ParseError`].
-//!
-//! Modules are merged in deterministic topological order (dependencies strictly
-//! before dependents) and tree-shaken from `main` plus contract/exported roots.
+//! Resolution is strictly fail-closed (`NotFound`, `CycleDetected`, `MissingSymbol`,
+//! `ParseError`). Modules are merged in deterministic topological order (dependencies
+//! strictly before dependents) and tree-shaken from `main` plus contract/exported roots.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::env;
-use std::fmt;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::{env, fmt, fs};
 
 use crate::cst::{CstElement, CstNode, CstToken, SyntaxKind};
 use crate::parser::parse;
@@ -122,6 +113,13 @@ pub enum ModuleLoadError {
 
 impl fmt::Display for ModuleLoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let join_paths = |paths: &[PathBuf], sep: &str| -> String {
+            paths
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(sep)
+        };
         match self {
             Self::IoError { path, message } => {
                 write!(f, "failed to read module `{}`: {message}", path.display())
@@ -131,22 +129,22 @@ impl fmt::Display for ModuleLoadError {
                 from_file,
                 searched,
             } => {
-                let tried: Vec<String> = searched.iter().map(|p| p.display().to_string()).collect();
+                let tried = if searched.is_empty() {
+                    String::from("<none>")
+                } else {
+                    join_paths(searched, ", ")
+                };
                 write!(
                     f,
-                    "unresolved module import `{import_spec}` from `{}` (searched: {})",
-                    from_file.display(),
-                    if tried.is_empty() {
-                        String::from("<none>")
-                    } else {
-                        tried.join(", ")
-                    }
+                    "unresolved module import `{import_spec}` from `{}` (searched: {tried})",
+                    from_file.display()
                 )
             }
-            Self::CycleDetected { cycle } => {
-                let chain: Vec<String> = cycle.iter().map(|p| p.display().to_string()).collect();
-                write!(f, "cyclic module import detected: {}", chain.join(" -> "))
-            }
+            Self::CycleDetected { cycle } => write!(
+                f,
+                "cyclic module import detected: {}",
+                join_paths(cycle, " -> ")
+            ),
             Self::MissingSymbol {
                 symbol,
                 import_spec,
@@ -208,7 +206,10 @@ impl ModuleLoader {
 
     /// Loads `entry_path` and all transitive dependencies, returning a merged,
     /// tree-shaken [`LoadedProgram`].
-    pub fn load_file(&self, entry_path: impl AsRef<Path>) -> Result<LoadedProgram, ModuleLoadError> {
+    pub fn load_file(
+        &self,
+        entry_path: impl AsRef<Path>,
+    ) -> Result<LoadedProgram, ModuleLoadError> {
         let entry = entry_path.as_ref();
         let src = fs::read_to_string(entry).map_err(|e| ModuleLoadError::IoError {
             path: entry.to_path_buf(),
@@ -226,10 +227,8 @@ impl ModuleLoader {
     ) -> Result<LoadedProgram, ModuleLoadError> {
         let canonical_entry = canonicalize_or_normalize(entry_path.as_ref());
         let resolved_std = self.discover_std_dir(&canonical_entry);
-
-        let mut visiting: Vec<PathBuf> = Vec::new();
-        let mut visited: BTreeSet<PathBuf> = BTreeSet::new();
-        let mut topo_modules: Vec<ParsedModule> = Vec::new();
+        let (mut visiting, mut visited, mut topo_modules) =
+            (Vec::new(), BTreeSet::new(), Vec::new());
 
         self.load_recursive(
             &canonical_entry,
@@ -239,7 +238,6 @@ impl ModuleLoader {
             &mut visited,
             &mut topo_modules,
         )?;
-
         Ok(merge_and_tree_shake(
             canonical_entry,
             entry_src,
@@ -249,29 +247,22 @@ impl ModuleLoader {
     }
 
     fn discover_std_dir(&self, entry_path: &Path) -> Option<PathBuf> {
-        if let Some(ref dir) = self.std_dir
-            && dir.is_dir()
-        {
-            return Some(canonicalize_or_normalize(dir));
-        }
-        if let Ok(env_dir) = env::var(GIFT_STD_DIR_ENV) {
-            let trimmed = env_dir.trim();
-            if !trimmed.is_empty() {
-                let candidate = PathBuf::from(trimmed);
-                if candidate.is_dir() {
-                    return Some(canonicalize_or_normalize(&candidate));
-                }
-            }
-        }
-        if let Some(found) = find_std_in_ancestors(entry_path.parent().unwrap_or(entry_path)) {
-            return Some(found);
-        }
-        if let Ok(cwd) = env::current_dir()
-            && let Some(found) = find_std_in_ancestors(&cwd)
-        {
-            return Some(found);
-        }
-        None
+        self.std_dir
+            .as_deref()
+            .filter(|d| d.is_dir())
+            .map(canonicalize_or_normalize)
+            .or_else(|| {
+                let raw = env::var(GIFT_STD_DIR_ENV).ok()?;
+                let trimmed = raw.trim();
+                let cand = PathBuf::from(trimmed);
+                (!trimmed.is_empty() && cand.is_dir()).then(|| canonicalize_or_normalize(&cand))
+            })
+            .or_else(|| find_std_in_ancestors(entry_path.parent().unwrap_or(entry_path)))
+            .or_else(|| {
+                env::current_dir()
+                    .ok()
+                    .and_then(|cwd| find_std_in_ancestors(&cwd))
+            })
     }
 
     fn load_recursive(
@@ -284,7 +275,6 @@ impl ModuleLoader {
         out: &mut Vec<ParsedModule>,
     ) -> Result<(), ModuleLoadError> {
         let key = canonicalize_or_normalize(path);
-
         if let Some(cycle_start) = visiting.iter().position(|p| p == &key) {
             let mut cycle = visiting[cycle_start..].to_vec();
             cycle.push(key);
@@ -303,11 +293,10 @@ impl ModuleLoader {
         };
 
         visiting.push(key.clone());
-
         let (imports, stripped_src, stripped_any) = extract_imports_and_strip(&src);
 
-        // Load all dependencies before this module (post-order DFS => deterministic topological order).
-        let mut import_targets: Vec<(ImportDirective, PathBuf)> = Vec::with_capacity(imports.len());
+        // Post-order DFS guarantees deterministic topological order.
+        let mut import_targets = Vec::with_capacity(imports.len());
         for directive in &imports {
             let dep_path = resolve_import_path(directive, &key, std_dir)?;
             self.load_recursive(&dep_path, None, std_dir, visiting, visited, out)?;
@@ -316,7 +305,6 @@ impl ModuleLoader {
 
         let parsed_mod = parse_single_module(&key, &stripped_src, &imports, stripped_any, std_dir)?;
 
-        // Fail-closed validation of explicit `.{sym1, sym2}` import lists against loaded targets.
         for (directive, dep_path) in &import_targets {
             if !directive.symbols.is_empty()
                 && let Some(target_mod) = out.iter().find(|m| m.path == *dep_path)
@@ -341,19 +329,15 @@ impl ModuleLoader {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Internal Parsed Module & Item Representation
-// ---------------------------------------------------------------------------
+// --- Internal Parsed Module & Item Representation ---
 
 #[derive(Debug, Clone)]
 enum TopItem {
-    /// Non-function top-level item (`type`, `unit`, `port`, contract, top-level value `bind`).
     NonFn {
         text: String,
         referenced_idents: BTreeSet<String>,
         is_contract_or_const: bool,
     },
-    /// Function declaration (`fn name(...) -> ... { ... }`).
     Fn {
         name: String,
         text: String,
@@ -380,19 +364,17 @@ fn parse_single_module(
 ) -> Result<ParsedModule, ModuleLoadError> {
     let parsed = parse(stripped_src);
     if !parsed.diagnostics.is_empty() {
-        let first_message = parsed
-            .diagnostics
-            .first()
-            .map_or_else(|| String::from("syntax error"), |d| d.message.clone());
         return Err(ModuleLoadError::ParseError {
             path: path.to_path_buf(),
             error_count: parsed.diagnostics.len(),
-            first_message,
+            first_message: parsed
+                .diagnostics
+                .first()
+                .map_or_else(|| String::from("syntax error"), |d| d.message.clone()),
         });
     }
 
-    let mut items = Vec::new();
-    let mut defined_symbols = BTreeSet::new();
+    let (mut items, mut defined_symbols) = (Vec::new(), BTreeSet::new());
 
     for node in parsed.cst.child_nodes() {
         let range = node.text_range();
@@ -404,11 +386,11 @@ fn parse_single_module(
             continue;
         }
 
+        let (mut refs, mut is_contract_or_const) = (BTreeSet::new(), false);
         match node.kind() {
             SyntaxKind::FnDecl => {
                 if let Some(name) = first_lower_ident(node) {
                     defined_symbols.insert(name.clone());
-                    let mut refs = BTreeSet::new();
                     collect_lower_idents(node, &mut refs);
                     refs.remove(&name);
                     items.push(TopItem::Fn {
@@ -417,53 +399,37 @@ fn parse_single_module(
                         referenced_idents: refs,
                     });
                 }
+                continue;
             }
             SyntaxKind::TopBindDecl => {
-                // Skip pure import `bind` statements (those without `=`); keep value bindings.
                 if !has_direct_token(node, SyntaxKind::Eq) {
                     continue;
                 }
                 if let Some(name) = first_lower_ident(node).or_else(|| first_upper_ident(node)) {
                     defined_symbols.insert(name);
                 }
-                let mut refs = BTreeSet::new();
                 collect_lower_idents(node, &mut refs);
-                items.push(TopItem::NonFn {
-                    text: slice.to_owned(),
-                    referenced_idents: refs,
-                    is_contract_or_const: true,
-                });
+                is_contract_or_const = true;
             }
             SyntaxKind::AlwaysDecl
             | SyntaxKind::KeepDecl
             | SyntaxKind::NeverDecl
             | SyntaxKind::CheckDecl => {
-                let mut refs = BTreeSet::new();
                 collect_lower_idents(node, &mut refs);
-                items.push(TopItem::NonFn {
-                    text: slice.to_owned(),
-                    referenced_idents: refs,
-                    is_contract_or_const: true,
-                });
+                is_contract_or_const = true;
             }
             SyntaxKind::TypeDecl | SyntaxKind::UnitDecl | SyntaxKind::PortDecl => {
                 if let Some(name) = first_upper_ident(node) {
                     defined_symbols.insert(name);
                 }
-                items.push(TopItem::NonFn {
-                    text: slice.to_owned(),
-                    referenced_idents: BTreeSet::new(),
-                    is_contract_or_const: false,
-                });
             }
-            _ => {
-                items.push(TopItem::NonFn {
-                    text: slice.to_owned(),
-                    referenced_idents: BTreeSet::new(),
-                    is_contract_or_const: false,
-                });
-            }
+            _ => {}
         }
+        items.push(TopItem::NonFn {
+            text: slice.to_owned(),
+            referenced_idents: refs,
+            is_contract_or_const,
+        });
     }
 
     Ok(ParsedModule {
@@ -482,14 +448,12 @@ fn merge_and_tree_shake(
     topo_modules: Vec<ParsedModule>,
     extra_roots: &BTreeSet<String>,
 ) -> LoadedProgram {
-    // 1. Index all function definitions and call/reference edges across all modules.
-    let mut all_fn_names: BTreeSet<String> = BTreeSet::new();
+    let (mut all_fn_names, mut entry_fn_names, mut contract_roots) =
+        (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let mut call_graph: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut entry_fn_names: BTreeSet<String> = BTreeSet::new();
-    let mut contract_roots: BTreeSet<String> = BTreeSet::new();
     let mut total_fns = 0usize;
-
     let entry_idx = topo_modules.len().saturating_sub(1);
+
     for (idx, module) in topo_modules.iter().enumerate() {
         for item in &module.items {
             match item {
@@ -520,23 +484,19 @@ fn merge_and_tree_shake(
         }
     }
 
-    // 2. Determine root set: `main` (if present) + contract/const roots + explicit extra roots.
-    //    If no `main` exists (library module), all entry-module functions are exported roots.
-    let mut roots: BTreeSet<String> = BTreeSet::new();
-    if all_fn_names.contains("main") {
-        roots.insert(String::from("main"));
+    let mut roots: BTreeSet<String> = if all_fn_names.contains("main") {
+        BTreeSet::from([String::from("main")])
     } else {
-        roots.extend(entry_fn_names.iter().cloned());
-    }
-    for ident in contract_roots.into_iter().chain(extra_roots.iter().cloned()) {
-        if all_fn_names.contains(&ident) {
-            roots.insert(ident);
-        }
-    }
+        entry_fn_names
+    };
+    roots.extend(
+        contract_roots
+            .into_iter()
+            .chain(extra_roots.iter().cloned())
+            .filter(|id| all_fn_names.contains(id)),
+    );
 
-    // 3. Deterministic BFS reachability over the call graph.
-    let mut reachable: BTreeSet<String> = BTreeSet::new();
-    let mut queue: VecDeque<String> = VecDeque::new();
+    let (mut reachable, mut queue) = (BTreeSet::new(), VecDeque::new());
     for root in roots {
         if reachable.insert(root.clone()) {
             queue.push_back(root);
@@ -552,39 +512,15 @@ fn merge_and_tree_shake(
         }
     }
 
-    // 4. Emit merged source in deterministic topological order and tally per-module stats.
-    let mut kept_fns = 0usize;
-    let mut module_order = Vec::with_capacity(topo_modules.len());
-    let mut merged_sections: Vec<String> = Vec::new();
-    let mut single_file_untouched = false;
-
-    if topo_modules.len() == 1 {
-        let only = &topo_modules[0];
-        let only_total = only
-            .items
-            .iter()
-            .filter(|it| matches!(it, TopItem::Fn { .. }))
-            .count();
-        let only_kept = only
-            .items
-            .iter()
-            .filter(|it| matches!(it, TopItem::Fn { name, .. } if reachable.contains(name)))
-            .count();
-        if !only.stripped_any_import && only_total == only_kept {
-            single_file_untouched = true;
-        }
-    }
+    let is_single_unstripped = topo_modules.len() == 1 && !topo_modules[0].stripped_any_import;
+    let (mut kept_fns, mut module_order, mut merged_sections) =
+        (0usize, Vec::with_capacity(topo_modules.len()), Vec::new());
 
     for module in topo_modules {
-        let mut mod_total_fns = 0usize;
-        let mut mod_kept_fns = 0usize;
-        let mut mod_chunks: Vec<String> = Vec::new();
-
+        let (mut mod_total_fns, mut mod_kept_fns, mut mod_chunks) = (0usize, 0usize, Vec::new());
         for item in module.items {
             match item {
-                TopItem::NonFn { text, .. } => {
-                    mod_chunks.push(text);
-                }
+                TopItem::NonFn { text, .. } => mod_chunks.push(text),
                 TopItem::Fn { name, text, .. } => {
                     mod_total_fns = mod_total_fns.saturating_add(1);
                     if reachable.contains(&name) {
@@ -595,7 +531,6 @@ fn merge_and_tree_shake(
                 }
             }
         }
-
         if !mod_chunks.is_empty() {
             merged_sections.push(format!(
                 "// --- module: {} ---\n{}",
@@ -603,7 +538,6 @@ fn merge_and_tree_shake(
                 mod_chunks.join("\n\n")
             ));
         }
-
         module_order.push(LoadedModuleInfo {
             path: module.path,
             module_id: module.module_id,
@@ -613,17 +547,14 @@ fn merge_and_tree_shake(
         });
     }
 
-    let merged_source = if single_file_untouched {
+    let merged_source = if is_single_unstripped && total_fns == kept_fns {
         original_entry_src.to_owned()
     } else if merged_sections.is_empty() {
         String::new()
     } else {
-        let mut out = merged_sections.join("\n\n");
-        out.push('\n');
-        out
+        format!("{}\n", merged_sections.join("\n\n"))
     };
 
-    let pruned_fns = total_fns.saturating_sub(kept_fns);
     LoadedProgram {
         entry_path,
         module_order,
@@ -631,40 +562,29 @@ fn merge_and_tree_shake(
         tree_shake: TreeShakeStats {
             total_fns,
             kept_fns,
-            pruned_fns,
+            pruned_fns: total_fns.saturating_sub(kept_fns),
         },
     }
 }
 
-// ---------------------------------------------------------------------------
-// Import Directive Extraction & Path Resolution
-// ---------------------------------------------------------------------------
+// --- Import Directive Extraction & Path Resolution ---
 
-/// Scans top-level import directives (`use ...` and `bind std....` / `bind ./...`)
-/// and returns `(directives, stripped_source, stripped_any)`.
 fn extract_imports_and_strip(src: &str) -> (Vec<ImportDirective>, String, bool) {
-    let mut directives = Vec::new();
-    let mut out = String::with_capacity(src.len());
-    let mut stripped_any = false;
-    let mut brace_depth: i32 = 0;
+    let (mut directives, mut out, mut stripped_any, mut brace_depth) =
+        (Vec::new(), String::with_capacity(src.len()), false, 0i32);
 
     for line in src.split_inclusive('\n') {
-        let trimmed = line.trim();
-        let code_part = strip_line_comment(trimmed).trim();
-
+        let code_part = strip_line_comment(line.trim()).trim();
         if brace_depth == 0
             && let Some(dir) = parse_import_line(code_part)
         {
             directives.push(dir);
             stripped_any = true;
-            // Preserve line count with a blank line so diagnostics remain readable.
             if line.ends_with('\n') {
                 out.push('\n');
             }
             continue;
         }
-
-        // Update brace depth outside string literals for top-level detection.
         brace_depth = update_brace_depth(brace_depth, code_part);
         out.push_str(line);
     }
@@ -676,70 +596,55 @@ fn parse_import_line(code_part: &str) -> Option<ImportDirective> {
     let (is_use, rest) = if let Some(r) = code_part.strip_prefix("use ") {
         (true, r.trim())
     } else {
-        let r = code_part.strip_prefix("bind ")?;
-        (false, r.trim())
+        (false, code_part.strip_prefix("bind ")?.trim())
     };
-
-    if rest.is_empty() {
+    if rest.is_empty() || (!is_use && rest.contains('=')) {
         return None;
     }
 
-    // Top-level value bindings (`bind x = ...`) are never imports.
-    if !is_use && rest.contains('=') {
-        return None;
-    }
-
-    // Strip optional trailing semicolon (defensive for `use` lines).
     let rest = rest.trim_end_matches(';').trim();
-
-    // Parse relative import: `./foo`, `./sub/bar`, `../shared`, `./foo.{a, b}`, `./foo: alias`, `./foo as alias`.
-    if rest.starts_with("./") || rest.starts_with("../") {
-        let (path_part, symbols, alias) = split_target_symbols_alias(rest)?;
-        return Some(ImportDirective {
-            raw: code_part.to_owned(),
-            target: ImportTarget::Relative(path_part),
-            symbols,
-            alias,
-        });
+    let is_rel = rest.starts_with("./") || rest.starts_with("../");
+    if !is_rel && !rest.starts_with("std.") {
+        return None;
     }
 
-    // Parse standard library import: `std.core.math`, `std.core.math.{gcd_i64, clamp_i64}`, `std.core.math: m`.
-    if rest.starts_with("std.") {
-        let (path_part, symbols, alias) = split_target_symbols_alias(rest)?;
+    let (path_part, symbols, alias) = split_target_symbols_alias(rest)?;
+    let target = if is_rel {
+        ImportTarget::Relative(path_part)
+    } else {
         let segments: Vec<String> = path_part
             .split('.')
-            .skip(1) // skip leading "std"
+            .skip(1)
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .collect();
         if segments.is_empty() {
             return None;
         }
-        return Some(ImportDirective {
-            raw: code_part.to_owned(),
-            target: ImportTarget::Std(segments),
-            symbols,
-            alias,
-        });
-    }
-
-    None
+        ImportTarget::Std(segments)
+    };
+    Some(ImportDirective {
+        raw: code_part.to_owned(),
+        target,
+        symbols,
+        alias,
+    })
 }
 
 fn split_target_symbols_alias(spec: &str) -> Option<(String, Vec<String>, Option<String>)> {
-    // Handle `.{sym1, sym2}` suffix.
-    if let Some(brace_idx) = spec.find(".{") {
-        let target = spec[..brace_idx].trim().to_owned();
-        let after = &spec[brace_idx + 2..];
-        let close_idx = after.find('}')?;
-        let inner = &after[..close_idx];
-        let symbols: Vec<String> = inner
+    if let Some((left, after)) = spec.split_once(".{") {
+        let target = left.trim().to_owned();
+        let (inner, _) = after.split_once('}')?;
+        let symbols = inner
             .split(',')
             .map(|item| {
                 let item = item.trim();
-                // Support `sym: alias` or `sym as alias` inside `{ ... }` by keeping the original symbol name.
-                item.split(':').next().unwrap_or(item)
-                    .split_whitespace().next().unwrap_or("")
+                item.split(':')
+                    .next()
+                    .unwrap_or(item)
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
                     .trim()
                     .to_owned()
             })
@@ -748,26 +653,15 @@ fn split_target_symbols_alias(spec: &str) -> Option<(String, Vec<String>, Option
         return (!target.is_empty()).then_some((target, symbols, None));
     }
 
-    // Handle `: alias` suffix.
-    if let Some(colon_idx) = spec.find(':') {
-        let target = spec[..colon_idx].trim().to_owned();
-        let alias = spec[colon_idx + 1..].trim().to_owned();
-        return (!target.is_empty()).then_some((
-            target,
-            Vec::new(),
-            (!alias.is_empty()).then_some(alias),
-        ));
-    }
-
-    // Handle ` as alias` suffix.
-    if let Some(as_idx) = spec.find(" as ") {
-        let target = spec[..as_idx].trim().to_owned();
-        let alias = spec[as_idx + 4..].trim().to_owned();
-        return (!target.is_empty()).then_some((
-            target,
-            Vec::new(),
-            (!alias.is_empty()).then_some(alias),
-        ));
+    for sep in [":", " as "] {
+        if let Some((left, right)) = spec.split_once(sep) {
+            let (target, alias) = (left.trim().to_owned(), right.trim().to_owned());
+            return (!target.is_empty()).then_some((
+                target,
+                Vec::new(),
+                (!alias.is_empty()).then_some(alias),
+            ));
+        }
     }
 
     let target = spec.trim().to_owned();
@@ -779,60 +673,42 @@ fn resolve_import_path(
     from_file: &Path,
     std_dir: Option<&Path>,
 ) -> Result<PathBuf, ModuleLoadError> {
-    let mut searched = Vec::new();
+    let mut candidates = Vec::new();
     match &directive.target {
         ImportTarget::Relative(rel) => {
-            let base_dir = from_file.parent().unwrap_or_else(|| Path::new("."));
+            let base = from_file.parent().unwrap_or_else(|| Path::new("."));
             let rel_path = Path::new(rel);
-            let candidates = if rel_path.extension().is_some() {
-                vec![base_dir.join(rel_path)]
+            if rel_path.extension().is_some() {
+                candidates.push(base.join(rel_path));
             } else {
-                vec![
-                    base_dir.join(format!("{rel}.gift")),
-                    base_dir.join(rel_path).join("mod.gift"),
-                ]
-            };
-            for cand in candidates {
-                let norm = canonicalize_or_normalize(&cand);
-                if norm.is_file() {
-                    return Ok(norm);
-                }
-                searched.push(cand);
+                candidates.push(base.join(format!("{rel}.gift")));
+                candidates.push(base.join(rel_path).join("mod.gift"));
             }
         }
         ImportTarget::Std(segments) => {
-            if let Some(root) = std_dir {
-                // Direct path: std/<seg0>/<seg1>/.../<last>.gift
+            if let (Some(root), Some(last)) = (std_dir, segments.last()) {
                 let mut direct = root.to_path_buf();
-                for seg in &segments[..segments.len().saturating_sub(1)] {
-                    direct.push(seg);
-                }
-                if let Some(last) = segments.last() {
-                    let file_cand = direct.join(format!("{last}.gift"));
-                    if file_cand.is_file() {
-                        return Ok(canonicalize_or_normalize(&file_cand));
-                    }
-                    searched.push(file_cand);
-
-                    let mod_cand = direct.join(last).join("mod.gift");
-                    if mod_cand.is_file() {
-                        return Ok(canonicalize_or_normalize(&mod_cand));
-                    }
-                    searched.push(mod_cand);
-
-                    // Convenience fallback for 2-segment `std.<mod>` (e.g. `std.math` -> `std/core/math.gift`).
-                    if segments.len() == 1 {
-                        for cat in STD_CATEGORIES {
-                            let cat_cand = root.join(cat).join(format!("{last}.gift"));
-                            if cat_cand.is_file() {
-                                return Ok(canonicalize_or_normalize(&cat_cand));
-                            }
-                            searched.push(cat_cand);
-                        }
-                    }
+                direct.extend(&segments[..segments.len() - 1]);
+                candidates.push(direct.join(format!("{last}.gift")));
+                candidates.push(direct.join(last).join("mod.gift"));
+                if segments.len() == 1 {
+                    candidates.extend(
+                        STD_CATEGORIES
+                            .iter()
+                            .map(|cat| root.join(cat).join(format!("{last}.gift"))),
+                    );
                 }
             }
         }
+    }
+
+    let mut searched = Vec::new();
+    for cand in candidates {
+        let norm = canonicalize_or_normalize(&cand);
+        if norm.is_file() {
+            return Ok(norm);
+        }
+        searched.push(cand);
     }
 
     Err(ModuleLoadError::NotFound {
@@ -843,17 +719,11 @@ fn resolve_import_path(
 }
 
 fn find_std_in_ancestors(start: &Path) -> Option<PathBuf> {
-    let mut cur = Some(start);
-    while let Some(dir) = cur {
-        let candidate = dir.join("std");
-        if candidate.is_dir()
-            && (candidate.join("core").is_dir() || candidate.join("MANIFEST.json").is_file())
-        {
-            return Some(canonicalize_or_normalize(&candidate));
-        }
-        cur = dir.parent();
-    }
-    None
+    start.ancestors().find_map(|dir| {
+        let cand = dir.join("std");
+        (cand.is_dir() && (cand.join("core").is_dir() || cand.join("MANIFEST.json").is_file()))
+            .then(|| canonicalize_or_normalize(&cand))
+    })
 }
 
 fn canonicalize_or_normalize(path: &Path) -> PathBuf {
@@ -894,13 +764,9 @@ fn derive_module_id(path: &Path, std_dir: Option<&Path>) -> String {
         .map_or_else(|| path.display().to_string(), str::to_owned)
 }
 
-fn strip_line_comment(line: &str) -> &str {
-    let mut in_str = false;
-    let mut escaped = false;
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
+fn scan_code_bytes(s: &str, mut f: impl FnMut(usize, u8) -> bool) {
+    let (mut in_str, mut escaped) = (false, false);
+    for (i, b) in s.bytes().enumerate() {
         if in_str {
             if escaped {
                 escaped = false;
@@ -911,41 +777,44 @@ fn strip_line_comment(line: &str) -> &str {
             }
         } else if b == b'"' {
             in_str = true;
-        } else if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            return &line[..i];
+        } else if !f(i, b) {
+            break;
         }
-        i += 1;
     }
-    line
+}
+
+fn strip_line_comment(line: &str) -> &str {
+    let (bytes, mut end) = (line.as_bytes(), line.len());
+    scan_code_bytes(line, |i, b| {
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            end = i;
+            return false;
+        }
+        true
+    });
+    &line[..end]
 }
 
 fn update_brace_depth(mut depth: i32, code_part: &str) -> i32 {
-    let mut in_str = false;
-    let mut escaped = false;
-    for b in code_part.bytes() {
-        if in_str {
-            if escaped {
-                escaped = false;
-            } else if b == b'\\' {
-                escaped = true;
-            } else if b == b'"' {
-                in_str = false;
-            }
-        } else {
-            match b {
-                b'"' => in_str = true,
-                b'{' => depth = depth.saturating_add(1),
-                b'}' => depth = depth.saturating_sub(1).max(0),
-                _ => {}
-            }
+    scan_code_bytes(code_part, |_, b| {
+        if b == b'{' {
+            depth = depth.saturating_add(1);
+        } else if b == b'}' {
+            depth = depth.saturating_sub(1).max(0);
         }
-    }
+        true
+    });
     depth
 }
 
-// ---------------------------------------------------------------------------
-// CST Inspection Helpers
-// ---------------------------------------------------------------------------
+// --- CST Inspection Helpers ---
+
+const fn is_ident_token(tok: &CstToken) -> bool {
+    matches!(
+        tok.kind(),
+        SyntaxKind::LowerIdent | SyntaxKind::KwIn | SyntaxKind::KwBy
+    )
+}
 
 fn has_direct_token(node: &CstNode, kind: SyntaxKind) -> bool {
     node.children()
@@ -954,42 +823,34 @@ fn has_direct_token(node: &CstNode, kind: SyntaxKind) -> bool {
         .any(|t| t.kind() == kind)
 }
 
-fn first_lower_ident(node: &CstNode) -> Option<String> {
+fn first_token_text(node: &CstNode, pred: impl Fn(&CstToken) -> bool) -> Option<String> {
     node.children()
         .iter()
         .filter_map(CstElement::as_token)
-        .find(|t| matches!(t.kind(), SyntaxKind::LowerIdent | SyntaxKind::KwIn | SyntaxKind::KwBy))
+        .find(|t| pred(t))
         .map(|t| t.text().to_owned())
 }
 
+fn first_lower_ident(node: &CstNode) -> Option<String> {
+    first_token_text(node, is_ident_token)
+}
 fn first_upper_ident(node: &CstNode) -> Option<String> {
-    node.children()
-        .iter()
-        .filter_map(CstElement::as_token)
-        .find(|t| t.kind() == SyntaxKind::UpperIdent)
-        .map(|t| t.text().to_owned())
+    first_token_text(node, |t| t.kind() == SyntaxKind::UpperIdent)
 }
 
 fn collect_lower_idents(node: &CstNode, out: &mut BTreeSet<String>) {
     for child in node.children() {
         match child {
-            CstElement::Token(tok) => {
-                if is_ident_token(tok) {
-                    out.insert(tok.text().to_owned());
-                }
+            CstElement::Token(tok) if is_ident_token(tok) => {
+                out.insert(tok.text().to_owned());
             }
             CstElement::Node(sub) => collect_lower_idents(sub, out),
+            CstElement::Token(_) => {}
         }
     }
 }
 
-const fn is_ident_token(tok: &CstToken) -> bool {
-    matches!(tok.kind(), SyntaxKind::LowerIdent | SyntaxKind::KwIn | SyntaxKind::KwBy)
-}
-
-// ---------------------------------------------------------------------------
-// Unit Tests
-// ---------------------------------------------------------------------------
+// --- Unit Tests ---
 
 #[cfg(test)]
 mod tests {
@@ -1006,8 +867,10 @@ mod tests {
     impl TempDir {
         fn new(label: &str) -> Self {
             let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let pid = std::process::id();
-            let path = env::temp_dir().join(format!("gift_modloader_{label}_{pid}_{id}"));
+            let path = env::temp_dir().join(format!(
+                "gift_modloader_{label}_{}_{id}",
+                std::process::id()
+            ));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).expect("create temp test dir");
             Self { path }
@@ -1029,55 +892,67 @@ mod tests {
         }
     }
 
+    fn assert_parses_and_lowers(name: &str, src: &str) {
+        let parsed = parse(src);
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "merged source must parse cleanly"
+        );
+        let lowered = lower_source_file(name, &parsed.cst, src);
+        assert!(
+            lowered.is_ok(),
+            "merged source must lower cleanly: {:?}",
+            lowered.diagnostics
+        );
+    }
+
     #[test]
     fn resolves_multifile_relative_imports_in_topological_order() {
         let dir = TempDir::new("rel_topo");
-        dir.write(
-            "base.gift",
-            "fn base_val(x: I64) -> I64 {\n  x + 10\n}\n\nfn unused_base(x: I64) -> I64 {\n  x * 99\n}\n",
-        );
-        dir.write(
-            "mid.gift",
-            "use ./base\n\nfn mid_step(x: I64) -> I64 {\n  base_val(x) * 2\n}\n\nfn unused_mid() -> I64 {\n  404\n}\n",
-        );
+        dir.write("base.gift", "fn base_val(x: I64) -> I64 {\n  x + 10\n}\n\nfn unused_base(x: I64) -> I64 {\n  x * 99\n}\n");
+        dir.write("mid.gift", "use ./base\n\nfn mid_step(x: I64) -> I64 {\n  base_val(x) * 2\n}\n\nfn unused_mid() -> I64 {\n  404\n}\n");
         let entry = dir.write(
             "app.gift",
             "use ./mid\nuse ./base\n\nfn main() -> I64 {\n  mid_step(5) + base_val(2)\n}\n",
         );
 
-        let loaded = ModuleLoader::new().load_file(&entry).expect("load succeeds");
-        let ids: Vec<&str> = loaded.module_order.iter().map(|m| m.module_id.as_str()).collect();
+        let loaded = ModuleLoader::new()
+            .load_file(&entry)
+            .expect("load succeeds");
+        let ids: Vec<&str> = loaded
+            .module_order
+            .iter()
+            .map(|m| m.module_id.as_str())
+            .collect();
         assert_eq!(ids, vec!["base", "mid", "app"]);
         assert_eq!(
             loaded.tree_shake,
             TreeShakeStats {
                 total_fns: 5,
                 kept_fns: 3,
-                pruned_fns: 2,
+                pruned_fns: 2
             }
         );
-        assert!(loaded.merged_source.contains("fn base_val"));
-        assert!(loaded.merged_source.contains("fn mid_step"));
-        assert!(loaded.merged_source.contains("fn main"));
-        assert!(!loaded.merged_source.contains("fn unused_base"));
-        assert!(!loaded.merged_source.contains("fn unused_mid"));
-
-        let parsed = parse(&loaded.merged_source);
-        assert!(parsed.diagnostics.is_empty(), "merged source must parse cleanly");
-        let lowered = lower_source_file("app", &parsed.cst, &loaded.merged_source);
-        assert!(lowered.is_ok(), "merged source must lower cleanly: {:?}", lowered.diagnostics);
+        for kept in ["fn base_val", "fn mid_step", "fn main"] {
+            assert!(loaded.merged_source.contains(kept));
+        }
+        for dead in ["fn unused_base", "fn unused_mid"] {
+            assert!(!loaded.merged_source.contains(dead));
+        }
+        assert_parses_and_lowers("app", &loaded.merged_source);
     }
 
     #[test]
     fn links_real_std_core_modules_and_prunes_dead_functions() {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let workspace_std = manifest_dir
+        let workspace_std = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .and_then(Path::parent)
             .expect("workspace root")
             .join("std");
-        assert!(workspace_std.join("core/math.gift").is_file());
-        assert!(workspace_std.join("core/num.gift").is_file());
+        assert!(
+            workspace_std.join("core/math.gift").is_file()
+                && workspace_std.join("core/num.gift").is_file()
+        );
 
         let dir = TempDir::new("std_link");
         let entry = dir.write(
@@ -1089,31 +964,34 @@ mod tests {
             .with_std_dir(&workspace_std)
             .load_file(&entry)
             .expect("std linking succeeds");
-
-        let ids: Vec<&str> = loaded.module_order.iter().map(|m| m.module_id.as_str()).collect();
+        let ids: Vec<&str> = loaded
+            .module_order
+            .iter()
+            .map(|m| m.module_id.as_str())
+            .collect();
         assert_eq!(ids, vec!["std.core.math", "std.core.num", "stdlib_demo"]);
-        // math.gift has 7 fns, num.gift has 8 fns, entry has 1 fn => 16 total.
-        // Reachable from main: main, gcd_i64, clamp_i64, checked_div, checked_ok, checked_err => 6 kept, 10 pruned.
+        // math.gift has 7 fns, num.gift has 8 fns, entry has 1 fn => 16 total; 6 kept, 10 pruned.
         assert_eq!(
             loaded.tree_shake,
             TreeShakeStats {
                 total_fns: 16,
                 kept_fns: 6,
-                pruned_fns: 10,
+                pruned_fns: 10
             }
         );
-        assert!(loaded.merged_source.contains("fn gcd_i64"));
-        assert!(loaded.merged_source.contains("fn clamp_i64"));
-        assert!(loaded.merged_source.contains("fn checked_div"));
-        assert!(loaded.merged_source.contains("fn checked_ok"));
-        assert!(loaded.merged_source.contains("fn checked_err"));
-        assert!(!loaded.merged_source.contains("fn is_power_of_two"));
-        assert!(!loaded.merged_source.contains("fn div_mod_i64"));
-
-        let parsed = parse(&loaded.merged_source);
-        assert!(parsed.diagnostics.is_empty(), "merged std program parses cleanly");
-        let lowered = lower_source_file("stdlib_demo", &parsed.cst, &loaded.merged_source);
-        assert!(lowered.is_ok(), "merged std program lowers cleanly: {:?}", lowered.diagnostics);
+        for kept in [
+            "fn gcd_i64",
+            "fn clamp_i64",
+            "fn checked_div",
+            "fn checked_ok",
+            "fn checked_err",
+        ] {
+            assert!(loaded.merged_source.contains(kept));
+        }
+        for dead in ["fn is_power_of_two", "fn div_mod_i64"] {
+            assert!(!loaded.merged_source.contains(dead));
+        }
+        assert_parses_and_lowers("stdlib_demo", &loaded.merged_source);
     }
 
     #[test]
@@ -1123,8 +1001,10 @@ mod tests {
         dir.write("b.gift", "use ./c\nfn fb() -> I64 { 2 }\n");
         dir.write("c.gift", "use ./a\nfn fc() -> I64 { 3 }\n");
 
-        let err = ModuleLoader::new().load_file(&a).expect_err("cycle must fail");
-        match err {
+        match ModuleLoader::new()
+            .load_file(&a)
+            .expect_err("cycle must fail")
+        {
             ModuleLoadError::CycleDetected { cycle } => {
                 assert_eq!(cycle.len(), 4, "expected A -> B -> C -> A cycle: {cycle:?}");
                 assert_eq!(cycle.first(), cycle.last());
@@ -1150,25 +1030,26 @@ mod tests {
             TreeShakeStats {
                 total_fns: 4,
                 kept_fns: 3,
-                pruned_fns: 1,
+                pruned_fns: 1
             }
         );
         assert!(loaded.merged_source.contains("fn inv_helper"));
         assert!(loaded.merged_source.contains("fn exported_hook"));
         assert!(!loaded.merged_source.contains("fn dead_fn"));
 
-        // Library module without `main` keeps all its own functions as exported roots.
         let lib = dir.write(
             "lib_only.gift",
             "fn alpha(x: I64) -> I64 { x + 1 }\nfn beta(x: I64) -> I64 { x + 2 }\n",
         );
-        let loaded_lib = ModuleLoader::new().load_file(&lib).expect("library loads cleanly");
+        let loaded_lib = ModuleLoader::new()
+            .load_file(&lib)
+            .expect("library loads cleanly");
         assert_eq!(
             loaded_lib.tree_shake,
             TreeShakeStats {
                 total_fns: 2,
                 kept_fns: 2,
-                pruned_fns: 0,
+                pruned_fns: 0
             }
         );
     }
@@ -1176,16 +1057,29 @@ mod tests {
     #[test]
     fn fails_closed_on_missing_module_or_missing_named_symbol() {
         let dir = TempDir::new("missing");
-        let bad_mod = dir.write("bad_mod.gift", "use ./does_not_exist\nfn main() -> I64 { 0 }\n");
-        let err = ModuleLoader::new().load_file(&bad_mod).expect_err("missing module must fail");
-        assert!(matches!(err, ModuleLoadError::NotFound { .. }), "got {err:?}");
+        let bad_mod = dir.write(
+            "bad_mod.gift",
+            "use ./does_not_exist\nfn main() -> I64 { 0 }\n",
+        );
+        let err = ModuleLoader::new()
+            .load_file(&bad_mod)
+            .expect_err("missing module must fail");
+        assert!(
+            matches!(err, ModuleLoadError::NotFound { .. }),
+            "got {err:?}"
+        );
 
         dir.write("helper.gift", "fn real_fn() -> I64 { 1 }\n");
         let bad_sym = dir.write(
             "bad_sym.gift",
             "bind ./helper.{nonexistent_fn}\nfn main() -> I64 { 0 }\n",
         );
-        let err2 = ModuleLoader::new().load_file(&bad_sym).expect_err("missing symbol must fail");
-        assert!(matches!(err2, ModuleLoadError::MissingSymbol { .. }), "got {err2:?}");
+        let err2 = ModuleLoader::new()
+            .load_file(&bad_sym)
+            .expect_err("missing symbol must fail");
+        assert!(
+            matches!(err2, ModuleLoadError::MissingSymbol { .. }),
+            "got {err2:?}"
+        );
     }
 }

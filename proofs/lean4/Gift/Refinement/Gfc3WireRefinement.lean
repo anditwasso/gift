@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
-/-! Gift Core v1.0 L2 Wire Refinement — GFC3-CERT-v1, Anti-Taut ADT Soundness, & 12-MK Wall 2 Conjunction. -/
+/-! Gift Core v1.0 L2 Wire Refinement — GFC3-CERT-v1, Anti-Taut ADT Soundness,
+& 12-MK Wall 2 Conjunction. -/
 set_option autoImplicit false
 
 namespace Gift.Refinement.Gfc3WireRefinement
@@ -14,8 +15,10 @@ def u32ToLeBytes (x : UInt32) : List UInt8 :=
    ((x >>> 16) &&& 0xFF).toUInt8, ((x >>> 24) &&& 0xFF).toUInt8]
 
 def u64ToLeBytes (x : UInt64) : List UInt8 :=
-  [(x &&& 0xFF).toUInt8, ((x >>> 8) &&& 0xFF).toUInt8, ((x >>> 16) &&& 0xFF).toUInt8, ((x >>> 24) &&& 0xFF).toUInt8,
-   ((x >>> 32) &&& 0xFF).toUInt8, ((x >>> 40) &&& 0xFF).toUInt8, ((x >>> 48) &&& 0xFF).toUInt8, ((x >>> 56) &&& 0xFF).toUInt8]
+  [(x &&& 0xFF).toUInt8, ((x >>> 8) &&& 0xFF).toUInt8,
+   ((x >>> 16) &&& 0xFF).toUInt8, ((x >>> 24) &&& 0xFF).toUInt8,
+   ((x >>> 32) &&& 0xFF).toUInt8, ((x >>> 40) &&& 0xFF).toUInt8,
+   ((x >>> 48) &&& 0xFF).toUInt8, ((x >>> 56) &&& 0xFF).toUInt8]
 
 private theorem list_append_cancel_left_eq {α : Type} :
     ∀ (p x y : List α), p ++ x = p ++ y → x = y
@@ -37,16 +40,22 @@ theorem u64ToLeBytes_length (x : UInt64) : (u64ToLeBytes x).length = 8 := rfl
 
 private theorem u16_lo_byte_toNat (a : UInt16) :
     (a &&& 0x00FF).toUInt8.toNat = a.toNat % 256 := by
-  have h1 : (a &&& 0x00FF).toNat = a.toNat &&& (2 ^ 8 - 1) := by simp only [UInt16.toNat_and]; rfl
-  rw [UInt16.toNat_toUInt8, h1, Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_mod a.toNat 256
+  have h1 : (a &&& 0x00FF).toNat = a.toNat &&& (2 ^ 8 - 1) := by
+    simp only [UInt16.toNat_and]
+    rfl
+  rw [UInt16.toNat_toUInt8, h1, Nat.and_two_pow_sub_one_eq_mod]
+  exact Nat.mod_mod a.toNat 256
 
 private theorem u16_hi_byte_toNat (a : UInt16) :
     ((a >>> 8) &&& 0x00FF).toUInt8.toNat = a.toNat / 256 := by
   have ha := a.toNat_lt
   have hsh : (a >>> 8).toNat = a.toNat / 256 := by
-    have hshift : (a >>> 8).toNat = a.toNat >>> 8 := by simp only [UInt16.toNat_shiftRight]; rfl
+    have hshift : (a >>> 8).toNat = a.toNat >>> 8 := by
+      simp only [UInt16.toNat_shiftRight]
+      rfl
     rw [hshift, Nat.shiftRight_eq_div_pow]
-  rw [u16_lo_byte_toNat, hsh]; exact Nat.mod_eq_of_lt (by omega)
+  rw [u16_lo_byte_toNat, hsh]
+  exact Nat.mod_eq_of_lt (by omega)
 
 theorem u16ToLeBytes_injective (a b : UInt16)
     (h : u16ToLeBytes a = u16ToLeBytes b) : a = b := by
@@ -66,7 +75,9 @@ def gfc3FlagReqAntiTaut : UInt16 := 0x0001
 def gfc3AllowedFlagsMask : UInt16 := gfc3FlagReqAntiTaut
 def gfc3MaxPayloadLen : UInt32 := 67108864
 def gfc3Magic : List UInt8 := [0x47, 0x46, 0x43, 0x33, 0x52, 0x41, 0x57, 0x00]
-def gfc3CertDomainTag : List UInt8 := [0x47, 0x46, 0x43, 0x33, 0x2D, 0x43, 0x45, 0x52, 0x54, 0x2D, 0x76, 0x31, 0x00]
+
+def gfc3CertDomainTag : List UInt8 :=
+  [0x47, 0x46, 0x43, 0x33, 0x2D, 0x43, 0x45, 0x52, 0x54, 0x2D, 0x76, 0x31, 0x00]
 
 structure Gfc3Header where
   version    : UInt16
@@ -115,7 +126,8 @@ theorem header_flags_tamper_changes_binding
   have hPre := hCR _ _ hEq
   simp only [gfc3CertPreimage, Gfc3Header.prefixBytes, List.append_assoc] at hPre
   have h3 := list_append_cancel_left_eq gfc3Magic _ _
-    (list_append_cancel_left_eq artifactSha _ _ (list_append_cancel_left_eq gfc3CertDomainTag _ _ hPre))
+    (list_append_cancel_left_eq artifactSha _ _
+      (list_append_cancel_left_eq gfc3CertDomainTag _ _ hPre))
   have hVerLen : (u16ToLeBytes hdr₁.version).length = (u16ToLeBytes hdr₂.version).length := rfl
   have h4 := (list_append_eq_of_length_eq hVerLen h3).2
   have hFlagLen : (u16ToLeBytes hdr₁.flags).length = (u16ToLeBytes hdr₂.flags).length := rfl
@@ -131,8 +143,10 @@ theorem proof_bytes_tamper_changes_binding
   intro hEq
   have hPre := hCR _ _ hEq
   simp only [gfc3CertPreimage, List.append_assoc] at hPre
-  have h4 := list_append_cancel_left_eq vcSha _ _ (list_append_cancel_left_eq hdr.prefixBytes _ _
-    (list_append_cancel_left_eq artifactSha _ _ (list_append_cancel_left_eq gfc3CertDomainTag _ _ hPre)))
+  have h4 := list_append_cancel_left_eq vcSha _ _
+    (list_append_cancel_left_eq hdr.prefixBytes _ _
+      (list_append_cancel_left_eq artifactSha _ _
+        (list_append_cancel_left_eq gfc3CertDomainTag _ _ hPre)))
   have hLenEq : (u64ToLeBytes sec3₁.length.toUInt64).length =
       (u64ToLeBytes sec3₂.length.toUInt64).length := rfl
   exact hSec3Diff (list_append_eq_of_length_eq hLenEq h4).2
@@ -140,7 +154,10 @@ theorem proof_bytes_tamper_changes_binding
 /-! ## 3. Anti-Taut ADT Structural Equality Soundness (`exec_anti_taut`) -/
 
 inductive AntiTautVal where
-  | unset | boolVal (b : Bool) | intVal (n : Int) | adtVar (id : Nat)
+  | unset
+  | boolVal (b : Bool)
+  | intVal (n : Int)
+  | adtVar (id : Nat)
   | adtCtor (typeId : Nat) (ctorTag : Nat) (args : List AntiTautVal)
   deriving Repr
 
@@ -168,22 +185,31 @@ end
 mutual
   theorem evalAntiTautEq_some_true :
       ∀ (v₁ v₂ : AntiTautVal), evalAntiTautEq v₁ v₂ = some true → v₁ = v₂
-    | .boolVal _, .boolVal _, h => by simp [evalAntiTautEq] at h; exact congrArg AntiTautVal.boolVal h
-    | .intVal _, .intVal _, h => by simp [evalAntiTautEq] at h; exact congrArg AntiTautVal.intVal h
-    | .adtVar _, .adtVar _, h => by simp [evalAntiTautEq] at h; exact congrArg AntiTautVal.adtVar h
+    | .boolVal _, .boolVal _, h => by
+      simp [evalAntiTautEq] at h
+      exact congrArg AntiTautVal.boolVal h
+    | .intVal _, .intVal _, h => by
+      simp [evalAntiTautEq] at h
+      exact congrArg AntiTautVal.intVal h
+    | .adtVar _, .adtVar _, h => by
+      simp [evalAntiTautEq] at h
+      exact congrArg AntiTautVal.adtVar h
     | .adtCtor _ _ args1, .adtCtor _ _ args2, h => by
-      unfold evalAntiTautEq at h; split at h
+      unfold evalAntiTautEq at h
+      split at h
       · cases h
       · rename_i hcond
         simp only [Bool.or_eq_true, bne_iff_ne, not_or, Classical.not_not] at hcond
         rw [hcond.1.1, hcond.1.2, evalAntiTautEqList_some_true args1 args2 h]
     | .unset, _, h
-    | .boolVal _, .unset, h | .intVal _, .unset, h | .adtVar _, .unset, h | .adtCtor _ _ _, .unset, h
+    | .boolVal _, .unset, h | .intVal _, .unset, h | .adtVar _, .unset, h
+    | .adtCtor _ _ _, .unset, h
     | .adtVar _, .adtCtor _ _ _, h | .adtCtor _ _ _, .adtVar _, h
     | .boolVal _, .intVal _, h | .boolVal _, .adtVar _, h | .boolVal _, .adtCtor _ _ _, h
     | .intVal _, .boolVal _, h | .intVal _, .adtVar _, h | .intVal _, .adtCtor _ _ _, h
     | .adtVar _, .boolVal _, h | .adtVar _, .intVal _, h
-    | .adtCtor _ _ _, .boolVal _, h | .adtCtor _ _ _, .intVal _, h => by simp [evalAntiTautEq] at h
+    | .adtCtor _ _ _, .boolVal _, h | .adtCtor _ _ _, .intVal _, h => by
+      simp [evalAntiTautEq] at h
 
   theorem evalAntiTautEqList_some_true :
       ∀ (xs ys : List AntiTautVal), evalAntiTautEqList xs ys = some true → xs = ys
@@ -196,22 +222,38 @@ mutual
       | some b =>
         cases b with
         | false => simp [hxy] at h
-        | true => simp [hxy] at h; rw [evalAntiTautEq_some_true x y hxy, evalAntiTautEqList_some_true xs ys h]
+        | true =>
+          simp [hxy] at h
+          rw [evalAntiTautEq_some_true x y hxy, evalAntiTautEqList_some_true xs ys h]
 end
 
 mutual
   theorem evalAntiTautEq_some_false :
       ∀ (v₁ v₂ : AntiTautVal), evalAntiTautEq v₁ v₂ = some false → v₁ ≠ v₂
-    | .boolVal _, .boolVal _, h => by simp [evalAntiTautEq] at h; exact fun heq => h (AntiTautVal.boolVal.inj heq)
-    | .intVal _, .intVal _, h => by simp [evalAntiTautEq] at h; exact fun heq => h (AntiTautVal.intVal.inj heq)
-    | .adtVar _, .adtVar _, h => by simp [evalAntiTautEq] at h; exact fun heq => h (AntiTautVal.adtVar.inj heq)
+    | .boolVal _, .boolVal _, h => by
+      simp [evalAntiTautEq] at h
+      exact fun heq => h (AntiTautVal.boolVal.inj heq)
+    | .intVal _, .intVal _, h => by
+      simp [evalAntiTautEq] at h
+      exact fun heq => h (AntiTautVal.intVal.inj heq)
+    | .adtVar _, .adtVar _, h => by
+      simp [evalAntiTautEq] at h
+      exact fun heq => h (AntiTautVal.adtVar.inj heq)
     | .adtCtor _ _ args1, .adtCtor _ _ _, h => by
-      unfold evalAntiTautEq at h; split at h
-      · rename_i hcond; intro heq; cases heq; simp at hcond
-      · intro heq; cases heq; exact evalAntiTautEqList_some_false args1 args1 h rfl
+      unfold evalAntiTautEq at h
+      split at h
+      · rename_i hcond
+        intro heq
+        cases heq
+        simp at hcond
+      · intro heq
+        cases heq
+        exact evalAntiTautEqList_some_false args1 args1 h rfl
     | .unset, _, h
-    | .boolVal _, .unset, h | .intVal _, .unset, h | .adtVar _, .unset, h | .adtCtor _ _ _, .unset, h
-    | .adtVar _, .adtCtor _ _ _, h | .adtCtor _ _ _, .adtVar _, h => by simp [evalAntiTautEq] at h
+    | .boolVal _, .unset, h | .intVal _, .unset, h | .adtVar _, .unset, h
+    | .adtCtor _ _ _, .unset, h
+    | .adtVar _, .adtCtor _ _ _, h | .adtCtor _ _ _, .adtVar _, h => by
+      simp [evalAntiTautEq] at h
     | .boolVal _, .intVal _, _ | .boolVal _, .adtVar _, _ | .boolVal _, .adtCtor _ _ _, _
     | .intVal _, .boolVal _, _ | .intVal _, .adtVar _, _ | .intVal _, .adtCtor _ _ _, _
     | .adtVar _, .boolVal _, _ | .adtVar _, .intVal _, _
@@ -228,7 +270,9 @@ mutual
       | some b =>
         cases b with
         | false => exact fun heq => evalAntiTautEq_some_false x y hxy (List.cons.inj heq).1
-        | true => simp [hxy] at h; exact fun heq => evalAntiTautEqList_some_false xs ys h (List.cons.inj heq).2
+        | true =>
+          simp [hxy] at h
+          exact fun heq => evalAntiTautEqList_some_false xs ys h (List.cons.inj heq).2
 end
 
 theorem anti_taut_adt_soundness (v₁ v₂ : AntiTautVal) :
@@ -253,9 +297,18 @@ inductive MicrokernelId where
   deriving DecidableEq, Repr
 
 def MicrokernelId.bitIndex : MicrokernelId → Nat
-  | .mk01SrcZa => 1 | .mk02Memir => 2 | .mk03MachRv64 => 3 | .mk04MachA64 => 4
-  | .mk05MachX86 => 5 | .mk06MachWasm => 6 | .mk07EpochLens => 7 | .mk08GpuSpirv => 8
-  | .mk09MmioSvd => 9 | .mk10RticSrp => 10 | .mk11MpkX86 => 11 | .mk12CryptoCt => 12
+  | .mk01SrcZa => 1
+  | .mk02Memir => 2
+  | .mk03MachRv64 => 3
+  | .mk04MachA64 => 4
+  | .mk05MachX86 => 5
+  | .mk06MachWasm => 6
+  | .mk07EpochLens => 7
+  | .mk08GpuSpirv => 8
+  | .mk09MmioSvd => 9
+  | .mk10RticSrp => 10
+  | .mk11MpkX86 => 11
+  | .mk12CryptoCt => 12
 
 def MicrokernelId.bitMask (m : MicrokernelId) : UInt16 := (1 : UInt16) <<< m.bitIndex.toUInt16
 
@@ -287,7 +340,8 @@ def wall2StrictAllAccept
 
 theorem all_twelve_mk_bits_cover_valid_mask :
     allTwelveMicrokernels.length = 12 ∧
-    allTwelveMicrokernels.foldl (fun acc mk => acc ||| mk.bitMask) coreBit = mkValidMask := by decide
+    allTwelveMicrokernels.foldl (fun acc mk => acc ||| mk.bitMask) coreBit = mkValidMask := by
+  decide
 
 theorem all_twelve_microkernels_conjunction
     (gate1 : GateVerdict)
@@ -306,8 +360,10 @@ theorem all_twelve_microkernels_conjunction
   · rintro ⟨rfl, hall, rfl⟩
     have hfold : foldWall2MkMask .proven verdicts = mkValidMask := by
       unfold foldWall2MkMask
-      simp [hall, allTwelveMicrokernels, coreBit, MicrokernelId.bitMask, MicrokernelId.bitIndex, mkValidMask]
-    unfold wall2StrictAllAccept; rw [hfold]
+      simp [hall, allTwelveMicrokernels, coreBit,
+        MicrokernelId.bitMask, MicrokernelId.bitIndex, mkValidMask]
+    unfold wall2StrictAllAccept
+    rw [hfold]
     simp [hall, allTwelveMicrokernels, mkValidMask, mkResvMask, extResvMask]
 
 end Gift.Refinement.Gfc3WireRefinement

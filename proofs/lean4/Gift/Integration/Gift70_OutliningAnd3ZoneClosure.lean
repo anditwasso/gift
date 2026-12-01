@@ -53,7 +53,10 @@ theorem evalBase_env_agree (e : BaseExpr) :
     simp only [evalBase, ihA allowed env1 env2 hA hAgree, ihB allowed env1 env2 hB hAgree]
   | ifPos _ _ _ ihC ihT ihE =>
     intro allowed env1 env2 ⟨hC, hT, hE⟩ hAgree
-    simp only [evalBase, ihC allowed env1 env2 hC hAgree, ihT allowed env1 env2 hT hAgree, ihE allowed env1 env2 hE hAgree]
+    simp only [evalBase,
+      ihC allowed env1 env2 hC hAgree,
+      ihT allowed env1 env2 hT hAgree,
+      ihE allowed env1 env2 hE hAgree]
   | letBind x rhs _ ihR ihB =>
     intro allowed env1 env2 ⟨hR, hB⟩ hAgree
     simp only [evalBase, ihR allowed env1 env2 hR hAgree]
@@ -94,7 +97,8 @@ def evalExpr (fns : List FnDef) (env : Env) : Expr → Nat
   | .base e => evalBase env e
   | .seq x rhs body => evalExpr fns (envUpdate env x (evalExpr fns env rhs)) body
   | .add a b => evalExpr fns env a + evalExpr fns env b
-  | .ifPos cond thn els => if evalExpr fns env cond = 0 then evalExpr fns env els else evalExpr fns env thn
+  | .ifPos cond thn els =>
+    if evalExpr fns env cond = 0 then evalExpr fns env els else evalExpr fns env thn
   | .call fid args =>
       match lookupFn fns fid with
       | none => 0
@@ -141,7 +145,8 @@ def ExprCallsAgree (fns1 fns2 : List FnDef) : Expr → Prop
   | .base _ => True
   | .seq _ rhs body => ExprCallsAgree fns1 fns2 rhs ∧ ExprCallsAgree fns1 fns2 body
   | .add a b => ExprCallsAgree fns1 fns2 a ∧ ExprCallsAgree fns1 fns2 b
-  | .ifPos c t f => ExprCallsAgree fns1 fns2 c ∧ ExprCallsAgree fns1 fns2 t ∧ ExprCallsAgree fns1 fns2 f
+  | .ifPos c t f =>
+    ExprCallsAgree fns1 fns2 c ∧ ExprCallsAgree fns1 fns2 t ∧ ExprCallsAgree fns1 fns2 f
   | .call fid _ => lookupFn fns1 fid = lookupFn fns2 fid
 
 def CtxCallsAgree (fns1 fns2 : List FnDef) : Ctx → Prop
@@ -150,9 +155,12 @@ def CtxCallsAgree (fns1 fns2 : List FnDef) : Ctx → Prop
   | .seqR _ rhs body => ExprCallsAgree fns1 fns2 rhs ∧ CtxCallsAgree fns1 fns2 body
   | .addL a b => CtxCallsAgree fns1 fns2 a ∧ ExprCallsAgree fns1 fns2 b
   | .addR a b => ExprCallsAgree fns1 fns2 a ∧ CtxCallsAgree fns1 fns2 b
-  | .ifCond c t f => CtxCallsAgree fns1 fns2 c ∧ ExprCallsAgree fns1 fns2 t ∧ ExprCallsAgree fns1 fns2 f
-  | .ifThn c t f => ExprCallsAgree fns1 fns2 c ∧ CtxCallsAgree fns1 fns2 t ∧ ExprCallsAgree fns1 fns2 f
-  | .ifEls c t f => ExprCallsAgree fns1 fns2 c ∧ ExprCallsAgree fns1 fns2 t ∧ CtxCallsAgree fns1 fns2 f
+  | .ifCond c t f =>
+    CtxCallsAgree fns1 fns2 c ∧ ExprCallsAgree fns1 fns2 t ∧ ExprCallsAgree fns1 fns2 f
+  | .ifThn c t f =>
+    ExprCallsAgree fns1 fns2 c ∧ CtxCallsAgree fns1 fns2 t ∧ ExprCallsAgree fns1 fns2 f
+  | .ifEls c t f =>
+    ExprCallsAgree fns1 fns2 c ∧ ExprCallsAgree fns1 fns2 t ∧ CtxCallsAgree fns1 fns2 f
 
 def ExprCallsIn (fns : List FnDef) : Expr → Prop
   | .base _ => True
@@ -197,18 +205,34 @@ theorem ctxCallsIn_agree (newFn : FnDef) (fns : List FnDef)
   | seqR _ rhs _ ih => exact ⟨exprCallsIn_agree newFn fns hFresh rhs hIn.1, ih hIn.2⟩
   | addL _ b ih => exact ⟨ih hIn.1, exprCallsIn_agree newFn fns hFresh b hIn.2⟩
   | addR a _ ih => exact ⟨exprCallsIn_agree newFn fns hFresh a hIn.1, ih hIn.2⟩
-  | ifCond _ t f ih => exact ⟨ih hIn.1, exprCallsIn_agree newFn fns hFresh t hIn.2.1, exprCallsIn_agree newFn fns hFresh f hIn.2.2⟩
-  | ifThn c _ f ih => exact ⟨exprCallsIn_agree newFn fns hFresh c hIn.1, ih hIn.2.1, exprCallsIn_agree newFn fns hFresh f hIn.2.2⟩
-  | ifEls c t _ ih => exact ⟨exprCallsIn_agree newFn fns hFresh c hIn.1, exprCallsIn_agree newFn fns hFresh t hIn.2.1, ih hIn.2.2⟩
+  | ifCond _ t f ih =>
+    exact ⟨ih hIn.1,
+      exprCallsIn_agree newFn fns hFresh t hIn.2.1,
+      exprCallsIn_agree newFn fns hFresh f hIn.2.2⟩
+  | ifThn c _ f ih =>
+    exact ⟨exprCallsIn_agree newFn fns hFresh c hIn.1,
+      ih hIn.2.1,
+      exprCallsIn_agree newFn fns hFresh f hIn.2.2⟩
+  | ifEls c t _ ih =>
+    exact ⟨exprCallsIn_agree newFn fns hFresh c hIn.1,
+      exprCallsIn_agree newFn fns hFresh t hIn.2.1,
+      ih hIn.2.2⟩
 
 theorem evalExpr_calls_agree (fns1 fns2 : List FnDef) (e : Expr)
     (hAgree : ExprCallsAgree fns1 fns2 e) :
     ∀ env : Env, evalExpr fns1 env e = evalExpr fns2 env e := by
   induction e with
   | base _ => intro _; rfl
-  | seq _ _ _ ihR ihB => intro env; simp only [evalExpr, ihR hAgree.1 env]; exact ihB hAgree.2 _
-  | add _ _ ihA ihB => intro env; simp only [evalExpr, ihA hAgree.1 env, ihB hAgree.2 env]
-  | ifPos _ _ _ ihC ihT ihF => intro env; simp only [evalExpr, ihC hAgree.1 env, ihT hAgree.2.1 env, ihF hAgree.2.2 env]
+  | seq _ _ _ ihR ihB =>
+    intro env
+    simp only [evalExpr, ihR hAgree.1 env]
+    exact ihB hAgree.2 _
+  | add _ _ ihA ihB =>
+    intro env
+    simp only [evalExpr, ihA hAgree.1 env, ihB hAgree.2 env]
+  | ifPos _ _ _ ihC ihT ihF =>
+    intro env
+    simp only [evalExpr, ihC hAgree.1 env, ihT hAgree.2.1 env, ihF hAgree.2.2 env]
   | call _ _ => intro _; simp only [evalExpr]; rw [hAgree]
 
 theorem ctx_plug_eval_congr (fns1 fns2 : List FnDef) (ctx : Ctx) (e1 e2 : Expr)
@@ -217,13 +241,37 @@ theorem ctx_plug_eval_congr (fns1 fns2 : List FnDef) (ctx : Ctx) (e1 e2 : Expr)
     ∀ env, evalExpr fns1 env (Ctx.plug ctx e1) = evalExpr fns2 env (Ctx.plug ctx e2) := by
   induction ctx with
   | hole => exact hHole
-  | seqL _ _ body ih => intro env; simp only [Ctx.plug, evalExpr, ih hCtx.1 env]; exact evalExpr_calls_agree fns1 fns2 body hCtx.2 _
-  | seqR _ rhs _ ih => intro env; simp only [Ctx.plug, evalExpr, evalExpr_calls_agree fns1 fns2 rhs hCtx.1 env]; exact ih hCtx.2 _
-  | addL _ b ih => intro env; simp only [Ctx.plug, evalExpr, ih hCtx.1 env, evalExpr_calls_agree fns1 fns2 b hCtx.2 env]
-  | addR a _ ih => intro env; simp only [Ctx.plug, evalExpr, evalExpr_calls_agree fns1 fns2 a hCtx.1 env, ih hCtx.2 env]
-  | ifCond _ t f ih => intro env; simp only [Ctx.plug, evalExpr, ih hCtx.1 env, evalExpr_calls_agree fns1 fns2 t hCtx.2.1 env, evalExpr_calls_agree fns1 fns2 f hCtx.2.2 env]
-  | ifThn c _ f ih => intro env; simp only [Ctx.plug, evalExpr, evalExpr_calls_agree fns1 fns2 c hCtx.1 env, ih hCtx.2.1 env, evalExpr_calls_agree fns1 fns2 f hCtx.2.2 env]
-  | ifEls c t _ ih => intro env; simp only [Ctx.plug, evalExpr, evalExpr_calls_agree fns1 fns2 c hCtx.1 env, evalExpr_calls_agree fns1 fns2 t hCtx.2.1 env, ih hCtx.2.2 env]
+  | seqL _ _ body ih =>
+    intro env
+    simp only [Ctx.plug, evalExpr, ih hCtx.1 env]
+    exact evalExpr_calls_agree fns1 fns2 body hCtx.2 _
+  | seqR _ rhs _ ih =>
+    intro env
+    simp only [Ctx.plug, evalExpr, evalExpr_calls_agree fns1 fns2 rhs hCtx.1 env]
+    exact ih hCtx.2 _
+  | addL _ b ih =>
+    intro env
+    simp only [Ctx.plug, evalExpr, ih hCtx.1 env, evalExpr_calls_agree fns1 fns2 b hCtx.2 env]
+  | addR a _ ih =>
+    intro env
+    simp only [Ctx.plug, evalExpr, evalExpr_calls_agree fns1 fns2 a hCtx.1 env, ih hCtx.2 env]
+  | ifCond _ t f ih =>
+    intro env
+    simp only [Ctx.plug, evalExpr, ih hCtx.1 env,
+      evalExpr_calls_agree fns1 fns2 t hCtx.2.1 env,
+      evalExpr_calls_agree fns1 fns2 f hCtx.2.2 env]
+  | ifThn c _ f ih =>
+    intro env
+    simp only [Ctx.plug, evalExpr,
+      evalExpr_calls_agree fns1 fns2 c hCtx.1 env,
+      ih hCtx.2.1 env,
+      evalExpr_calls_agree fns1 fns2 f hCtx.2.2 env]
+  | ifEls c t _ ih =>
+    intro env
+    simp only [Ctx.plug, evalExpr,
+      evalExpr_calls_agree fns1 fns2 c hCtx.1 env,
+      evalExpr_calls_agree fns1 fns2 t hCtx.2.1 env,
+      ih hCtx.2.2 env]
 
 structure SemeCutset where
   newFid : FnId
@@ -249,21 +297,40 @@ theorem outline_preserves_eval
     (hClosed : UsesOnly cut.params cut.region) :
     eval (outline P ctx cut) env = eval P env := by
   simp only [eval, outline, hMain]
-  refine ctx_plug_eval_congr _ P.fns ctx _ _ (ctxCallsIn_agree (outlineFnDef cut) P.fns hFresh ctx hWfCtx) (fun env' => ?_) env
-  simp only [evalExpr, lookupFn, outlineFnDef]; rw [map_var_evalBase]
-  exact evalBase_env_agree cut.region cut.params _ env' hClosed (bindParams_agree cut.params env' zeroEnv)
+  refine ctx_plug_eval_congr _ P.fns ctx _ _
+    (ctxCallsIn_agree (outlineFnDef cut) P.fns hFresh ctx hWfCtx) (fun env' => ?_) env
+  simp only [evalExpr, lookupFn, outlineFnDef]
+  rw [map_var_evalBase]
+  exact evalBase_env_agree cut.region cut.params _ env' hClosed
+    (bindParams_agree cut.params env' zeroEnv)
 
 /-! ## 2. Deterministic, Traversal-Order-Independent, Injective Naming -/
 
 def outlinePrefixChars : List Char := ['_', '_', 'g', 'i', 'f', 't', '_', 'o']
 
 def digitChar : Nat → Char
-  | 0 => '0' | 1 => '1' | 2 => '2' | 3 => '3' | 4 => '4'
-  | 5 => '5' | 6 => '6' | 7 => '7' | 8 => '8' | _ => '9'
+  | 0 => '0'
+  | 1 => '1'
+  | 2 => '2'
+  | 3 => '3'
+  | 4 => '4'
+  | 5 => '5'
+  | 6 => '6'
+  | 7 => '7'
+  | 8 => '8'
+  | _ => '9'
 
 def charToDigit : Char → Option Nat
-  | '0' => some 0 | '1' => some 1 | '2' => some 2 | '3' => some 3 | '4' => some 4
-  | '5' => some 5 | '6' => some 6 | '7' => some 7 | '8' => some 8 | '9' => some 9
+  | '0' => some 0
+  | '1' => some 1
+  | '2' => some 2
+  | '3' => some 3
+  | '4' => some 4
+  | '5' => some 5
+  | '6' => some 6
+  | '7' => some 7
+  | '8' => some 8
+  | '9' => some 9
   | _ => none
 
 theorem charToDigit_digitChar (d : Nat) (h : d < 10) :
@@ -317,7 +384,9 @@ theorem decodeDecCharsAux_append (acc : Nat) (xs ys : List Char) :
   | nil => rfl
   | cons c _ ih =>
     simp only [List.cons_append, decodeDecCharsAux]
-    cases charToDigit c with | none => rfl | some d => exact ih (acc * 10 + d)
+    cases charToDigit c with
+    | none => rfl
+    | some d => exact ih (acc * 10 + d)
 
 theorem decodeDecCharsAux_natToDecChars (n : Nat) :
     decodeDecCharsAux 0 (natToDecChars n) = some n := by
@@ -385,11 +454,16 @@ theorem decodeOutlineChars_outlineIdent (epoch entityId : Nat) :
   unfold decodeOutlineChars outlineIdent
   rw [List.append_assoc, List.append_assoc]
   have hPrefix :
-      stripOutlinePrefix (outlinePrefixChars ++ (natToDecChars epoch ++ (['_'] ++ natToDecChars entityId))) =
+      stripOutlinePrefix
+        (outlinePrefixChars ++ (natToDecChars epoch ++ (['_'] ++ natToDecChars entityId))) =
         some (natToDecChars epoch ++ '_' :: natToDecChars entityId) := rfl
   have hNe : natToDecChars epoch ≠ [] := fun hEmpty => by
-    have hPos := natToDecChars_length_pos epoch; rw [hEmpty] at hPos; simp only [List.length_nil] at hPos; omega
-  simp only [hPrefix, parseDecUntilUnderscoreAux_allDigits _ (natToDecChars_allDigits epoch) _ 0 false (Or.inr hNe),
+    have hPos := natToDecChars_length_pos epoch
+    rw [hEmpty] at hPos
+    simp only [List.length_nil] at hPos
+    omega
+  simp only [hPrefix,
+    parseDecUntilUnderscoreAux_allDigits _ (natToDecChars_allDigits epoch) _ 0 false (Or.inr hNe),
     decodeDecCharsAux_natToDecChars]
 
 theorem outlineIdent_injective (e1 id1 e2 id2 : Nat)
@@ -417,7 +491,8 @@ def rustKeywords : List (List Char) :=
     ['f','n'], ['f','o','r'], ['i','f'], ['i','m','p','l'], ['i','n'], ['l','e','t'],
     ['l','o','o','p'], ['m','a','t','c','h'], ['m','o','d'], ['m','o','v','e'], ['m','u','t'],
     ['p','u','b'], ['r','e','f'], ['r','e','t','u','r','n'], ['s','e','l','f'], ['S','e','l','f'],
-    ['s','t','a','t','i','c'], ['s','t','r','u','c','t'], ['s','u','p','e','r'], ['t','r','a','i','t'],
+    ['s','t','a','t','i','c'], ['s','t','r','u','c','t'], ['s','u','p','e','r'],
+    ['t','r','a','i','t'],
     ['t','r','u','e'], ['t','y','p','e'], ['u','n','s','a','f','e'], ['u','s','e'],
     ['w','h','e','r','e'], ['w','h','i','l','e'], ['a','b','s','t','r','a','c','t'],
     ['b','e','c','o','m','e'], ['b','o','x'], ['d','o'], ['f','i','n','a','l'],
@@ -431,7 +506,9 @@ theorem rustKeywords_no_outlinePrefix :
 def isIdentChar (c : Char) : Bool :=
   (c == '_') || (Nat.ble 97 c.toNat && Nat.ble c.toNat 122) ||
   (Nat.ble 65 c.toNat && Nat.ble c.toNat 90) ||
-  match charToDigit c with | some _ => true | none => false
+  match charToDigit c with
+  | some _ => true
+  | none => false
 
 theorem allDigits_isIdentChar (xs : List Char) (h : AllDigits xs) :
     xs.all isIdentChar = true := by
@@ -453,24 +530,32 @@ def isValidRustIdent (cs : List Char) : Bool :=
   | [] => false
   | [c] => (c != '_') && isIdentChar c && rustKeywords.all (fun kw => decide (kw ≠ [c]))
   | c :: c2 :: rest =>
-    ((c == '_') || (Nat.ble 97 c.toNat && Nat.ble c.toNat 122) || (Nat.ble 65 c.toNat && Nat.ble c.toNat 90)) &&
+    ((c == '_') || (Nat.ble 97 c.toNat && Nat.ble c.toNat 122) ||
+      (Nat.ble 65 c.toNat && Nat.ble c.toNat 90)) &&
     (c2 :: rest).all isIdentChar && rustKeywords.all (fun kw => decide (kw ≠ c :: c2 :: rest))
 
 theorem outlineIdent_ne_keyword (epoch entityId : Nat) :
     ∀ kw ∈ rustKeywords, outlineIdent epoch entityId ≠ kw := by
   intro kw hMem hEq
   have hHasPrefix : startsWithChars outlinePrefixChars (outlineIdent epoch entityId) = true := by
-    unfold outlineIdent; rw [List.append_assoc, List.append_assoc]; exact startsWithChars_append outlinePrefixChars _
+    unfold outlineIdent
+    rw [List.append_assoc, List.append_assoc]
+    exact startsWithChars_append outlinePrefixChars _
   have hAll := List.all_eq_true.mp rustKeywords_no_outlinePrefix kw hMem
   rw [hEq] at hHasPrefix; simp only [hHasPrefix, Bool.not_true] at hAll; cases hAll
 
 theorem outlineIdent_isValidRustIdent (epoch entityId : Nat) :
     isValidRustIdent (outlineIdent epoch entityId) = true := by
   have hNotKw : rustKeywords.all (fun kw => decide (kw ≠ outlineIdent epoch entityId)) = true :=
-    List.all_eq_true.mpr fun kw hMem => decide_eq_true fun hEq => outlineIdent_ne_keyword epoch entityId kw hMem hEq.symm
-  have hTailIdent : (['_', 'g', 'i', 'f', 't', '_', 'o'] ++ (natToDecChars epoch ++ ('_' :: natToDecChars entityId))).all isIdentChar = true := by
+    List.all_eq_true.mpr fun kw hMem =>
+      decide_eq_true fun hEq => outlineIdent_ne_keyword epoch entityId kw hMem hEq.symm
+  have hTailIdent :
+      (['_', 'g', 'i', 'f', 't', '_', 'o'] ++
+        (natToDecChars epoch ++ ('_' :: natToDecChars entityId))).all isIdentChar = true := by
     rw [list_all_append, list_all_append]
-    have hPfxTail : (['_', 'g', 'i', 'f', 't', '_', 'o'] : List Char).all isIdentChar = true := by decide
+    have hPfxTail :
+        (['_', 'g', 'i', 'f', 't', '_', 'o'] : List Char).all isIdentChar = true := by
+      decide
     have hUnder : isIdentChar '_' = true := by decide
     simp only [List.all_cons, hPfxTail, allDigits_isIdentChar _ (natToDecChars_allDigits epoch),
       hUnder, allDigits_isIdentChar _ (natToDecChars_allDigits entityId), Bool.and_self]
@@ -485,7 +570,8 @@ theorem outlineIdent_isValidRustIdent (epoch entityId : Nat) :
   change (('_' :: 'g' :: 'i' :: 'f' :: 't' :: '_' :: 'o' ::
       (natToDecChars epoch ++ ('_' :: natToDecChars entityId))).all isIdentChar &&
     rustKeywords.all (fun kw => decide
-      (kw ≠ outlinePrefixChars ++ (natToDecChars epoch ++ (['_'] ++ natToDecChars entityId))))) = true
+      (kw ≠ outlinePrefixChars ++
+        (natToDecChars epoch ++ (['_'] ++ natToDecChars entityId))))) = true
   rw [hTailIdent', hNotKw]; rfl
 
 def collisionFreeEpoch (epoch : Nat) (existingIdents : List (List Char)) : Prop :=
@@ -525,9 +611,16 @@ theorem naming_deterministic_and_injective
 
 /-! ## 3. Three-Zone Acyclic Isolation & Zone A Adapter-Swap Invariance -/
 
-inductive Zone | zoneA | zoneB | zoneC deriving DecidableEq, Repr
+inductive Zone where
+  | zoneA
+  | zoneB
+  | zoneC
+  deriving DecidableEq, Repr
 
-def zoneRank : Zone → Nat | .zoneA => 0 | .zoneB => 1 | .zoneC => 2
+def zoneRank : Zone → Nat
+  | .zoneA => 0
+  | .zoneB => 1
+  | .zoneC => 2
 
 structure DepGraph where
   zoneOf : Nat → Zone
@@ -601,7 +694,8 @@ theorem runSystem_adapter_swap_trace
   | nil => intro _ _ hInitA; simp only [runSystem, hInitA]
   | cons inp _ ih =>
     intro s1 s2 hInitA; simp only [runSystem, hInitA]; congr 1
-    exact ih (stepSystem impl1 s1 inp) (stepSystem impl2 s2 inp) (by simp only [stepSystem, hSameA, hInitA])
+    exact ih (stepSystem impl1 s1 inp) (stepSystem impl2 s2 inp)
+      (by simp only [stepSystem, hSameA, hInitA])
 
 theorem zone_a_invariant_under_adapter_swap
     {StateA StateB1 StateB2 StateC1 StateC2 InputA : Type}
@@ -667,8 +761,12 @@ theorem stackCtx_plug_depth_le_succ (ctx : StackCtx) (n1 n2 : StackNode)
       Nat.le_trans hxy (Nat.add_le_add_right (Nat.le_max_right z y) 1)⟩
   induction ctx with
   | hole => exact hHole
-  | seqL _ b ih | branchL _ b ih => simp only [StackCtx.plug, stack_depth]; exact hMaxL _ _ (stack_depth b) ih
-  | seqR a _ ih | branchR a _ ih => simp only [StackCtx.plug, stack_depth]; exact hMaxR _ _ (stack_depth a) ih
+  | seqL _ b ih | branchL _ b ih =>
+    simp only [StackCtx.plug, stack_depth]
+    exact hMaxL _ _ (stack_depth b) ih
+  | seqR a _ ih | branchR a _ ih =>
+    simp only [StackCtx.plug, stack_depth]
+    exact hMaxR _ _ (stack_depth a) ih
   | callSub _ ih => simp only [StackCtx.plug, stack_depth]; omega
 
 theorem outline_stack_bound_preserved
@@ -678,7 +776,8 @@ theorem outline_stack_bound_preserved
     stack_depth (outlineStackNode ctx region) ≤ stack_depth (StackCtx.plug ctx region) + 1 ∧
     stack_depth (StackCtx.plug ctx region) + 1 ≤ bound ∧
     stack_depth (outlineStackNode ctx region) ≤ bound := by
-  have hStep := stackCtx_plug_depth_le_succ ctx (.callSub region) region (by simp only [stack_depth]; omega)
+  have hStep := stackCtx_plug_depth_le_succ ctx (.callSub region) region
+    (by simp only [stack_depth]; omega)
   have hBound : stack_depth (StackCtx.plug ctx region) + 1 ≤ bound := by omega
   exact ⟨hStep, hBound, Nat.le_trans hStep hBound⟩
 
@@ -708,7 +807,8 @@ def emit_span (recs : List OutlineSpanRecord) : List SpanEntry := recs.map emitS
 
 def lookup_origin : List SpanEntry → List Char → Option SourceSpan
   | [], _ => none
-  | entry :: rest, frame => if entry.frameIdent = frame then some entry.origin_span else lookup_origin rest frame
+  | entry :: rest, frame =>
+    if entry.frameIdent = frame then some entry.origin_span else lookup_origin rest frame
 
 def UniqueFrames : List OutlineSpanRecord → Prop
   | [] => True
@@ -735,10 +835,12 @@ theorem gftspan1_trace_roundtrip
       · exact absurd rfl hNe
       · exact ih hTlUnique hInTl
 
-/-! ## 6. Implementation Alignment: Real Outlined Consumption, GiftFailure<E>, Wall 2 Cross-Crate DAG & GFTSPAN2 Roundtrip -/
+/-! ## 6. Implementation Alignment: Real Outlined Consumption, GiftFailure<E>,
+    Wall 2 Cross-Crate DAG & GFTSPAN2 Roundtrip -/
 
 -- Real three-zone emitter consumption of `outlining.outlined_program`.
-def threeZoneEmitOutlined (P : Program) (ctx : Ctx) (cut : SemeCutset) : Program := outline P ctx cut
+def threeZoneEmitOutlined (P : Program) (ctx : Ctx) (cut : SemeCutset) : Program :=
+  outline P ctx cut
 
 theorem three_zone_consumes_outlined_program_preserves_eval
     (P : Program) (ctx : Ctx) (cut : SemeCutset) (env : Env)
@@ -749,14 +851,25 @@ theorem three_zone_consumes_outlined_program_preserves_eval
     eval (threeZoneEmitOutlined P ctx cut) env = eval P env :=
   outline_preserves_eval P ctx cut env hMain hWfCtx hFresh hClosed
 
-inductive GiftFault | overflow | divisionByZero deriving DecidableEq, Repr
+inductive GiftFault where
+  | overflow
+  | divisionByZero
+  deriving DecidableEq, Repr
 
-inductive GiftFailure (E : Type) | domain (err : E) | numeric (fault : GiftFault) deriving DecidableEq, Repr
+inductive GiftFailure (E : Type) where
+  | domain (err : E)
+  | numeric (fault : GiftFault)
+  deriving DecidableEq, Repr
 
-inductive Outcome (V E : Type) | ok (val : V) | err (failure : GiftFailure E) deriving DecidableEq, Repr
+inductive Outcome (V E : Type) where
+  | ok (val : V)
+  | err (failure : GiftFailure E)
+  deriving DecidableEq, Repr
 
 def Outcome.bind {A B E : Type} (x : Outcome A E) (f : A → Outcome B E) : Outcome B E :=
-  match x with | .ok v => f v | .err e => .err e
+  match x with
+  | .ok v => f v
+  | .err e => .err e
 
 def checkedAdd {E : Type} (maxVal a b : Nat) : Outcome Nat E :=
   if a + b ≤ maxVal then .ok (a + b) else .err (.numeric .overflow)
@@ -797,7 +910,8 @@ def evalFailBase {E : Type} (maxVal : Nat) (env : Env) : FailBaseExpr E → Outc
       Outcome.bind (evalFailBase maxVal env b) fun vb => checkedDiv va vb
   | .failDomain e => .err (.domain e)
   | .letBind x rhs body =>
-      Outcome.bind (evalFailBase maxVal env rhs) fun vr => evalFailBase maxVal (envUpdate env x vr) body
+      Outcome.bind (evalFailBase maxVal env rhs) fun vr =>
+        evalFailBase maxVal (envUpdate env x vr) body
 
 def FailUsesOnly {E : Type} (allowed : List VarId) : FailBaseExpr E → Prop
   | .lit _ => True
@@ -847,7 +961,8 @@ theorem outline_preserves_gift_failure_channel {E : Type}
     (maxVal : Nat) (env : Env) (cut : SemeFailCutset E)
     (hClosed : FailUsesOnly cut.params cut.region) :
     evalOutlinedFailCall maxVal env cut = evalFailBase maxVal env cut.region :=
-  evalFailBase_env_agree maxVal cut.region cut.params _ env hClosed (bindParams_agree cut.params env zeroEnv)
+  evalFailBase_env_agree maxVal cut.region cut.params _ env hClosed
+    (bindParams_agree cut.params env zeroEnv)
 
 theorem outline_fail_seq_preserves_outcome {E : Type}
     (maxVal : Nat) (env : Env) (cut : SemeFailCutset E)
@@ -935,9 +1050,15 @@ structure GftSpan2Table where
 
 def emitGftSpan2Entry (zone : Zone) (defSymId : Nat)
     (rec : OutlineSpanRecord) : GftSpan2WireEntry :=
-  { irNodeId := rec.entity_id, fileId := rec.origin_span.fileId, byteStart := rec.origin_span.startByte,
-    byteEnd := rec.origin_span.endByte, sugarOrigin := rec.epoch, passOrigin := rec.entity_id,
-    zone := zone, kind := 0, defSymId := defSymId }
+  { irNodeId := rec.entity_id
+    fileId := rec.origin_span.fileId
+    byteStart := rec.origin_span.startByte
+    byteEnd := rec.origin_span.endByte
+    sugarOrigin := rec.epoch
+    passOrigin := rec.entity_id
+    zone := zone
+    kind := 0
+    defSymId := defSymId }
 
 def emitGftSpan2Aux (zone : Zone) (nextSymId : Nat) :
     List OutlineSpanRecord → List GftSpan2WireEntry × List (List Char)
@@ -979,7 +1100,8 @@ theorem restoreGftSpan2OriginAux_emit_eq (zone : Zone) (recs : List OutlineSpanR
   | nil => intro _; rfl
   | cons _ _ ih =>
     intro nextSymId
-    simp only [emitGftSpan2Aux, emitGftSpan2Entry, restoreGftSpan2OriginAux, emit_span, List.map_cons, lookup_origin, emitSpanEntry]
+    simp only [emitGftSpan2Aux, emitGftSpan2Entry, restoreGftSpan2OriginAux, emit_span,
+      List.map_cons, lookup_origin, emitSpanEntry]
     split
     · rfl
     · exact ih (nextSymId + 1)
@@ -1011,7 +1133,8 @@ theorem gftspan2_bidirectional_roundtrip
     locateGftSpan2Frame tbl rec.epoch rec.entity_id = some frame ∧
     restoreGftSpan2Origin tbl frame = some rec.origin_span ∧
     decodeOutlineChars frame = some (rec.epoch, rec.entity_id) := by
-  refine ⟨locateGftSpan2FrameAux_emit zone recs rec hUnique hMem 0, ?_, decodeOutlineChars_outlineIdent rec.epoch rec.entity_id⟩
+  refine ⟨locateGftSpan2FrameAux_emit zone recs rec hUnique hMem 0, ?_,
+    decodeOutlineChars_outlineIdent rec.epoch rec.entity_id⟩
   unfold restoreGftSpan2Origin emitGftSpan2
   rw [restoreGftSpan2OriginAux_emit_eq zone recs (outlineIdent rec.epoch rec.entity_id) 0]
   exact gftspan1_trace_roundtrip recs rec hUnique hMem

@@ -10,7 +10,13 @@ pub const GFTREC01_MAGIC: [u8; 8] = *b"GFTREC01";
 pub const DISK_TIMEOUT_RETRY_NS: u64 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SimFault { None, NetworkDrop, DiskTimeout, ClockSkewNs(i64), NodeRestart }
+pub enum SimFault {
+    None,
+    NetworkDrop,
+    DiskTimeout,
+    ClockSkewNs(i64),
+    NodeRestart,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimEvent {
@@ -75,13 +81,17 @@ impl SimRuntime {
         }
     }
 
-    pub fn virtual_now_ns(&self) -> u64 { self.virtual_now_ns }
+    pub fn virtual_now_ns(&self) -> u64 {
+        self.virtual_now_ns
+    }
 
     pub fn actor_state(&self, actor: &str) -> u64 {
         self.actor_state.get(actor).copied().unwrap_or(0)
     }
 
-    pub fn trace(&self) -> &[TraceRecord] { &self.trace }
+    pub fn trace(&self) -> &[TraceRecord] {
+        &self.trace
+    }
 
     pub fn schedule(&mut self, delay_ns: u64, actor: impl Into<String>, payload_tag: u32) -> u64 {
         let fault = match self.rng.next_range(100) {
@@ -106,7 +116,13 @@ impl SimRuntime {
         let ts = self.virtual_now_ns.saturating_add(delay_ns);
         self.queue.insert(
             (ts, seq),
-            SimEvent { seq, virtual_time_ns: ts, actor: actor.into(), payload_tag, fault },
+            SimEvent {
+                seq,
+                virtual_time_ns: ts,
+                actor: actor.into(),
+                payload_tag,
+                fault,
+            },
         );
         seq
     }
@@ -121,7 +137,9 @@ impl SimRuntime {
         match ev.fault {
             SimFault::None => {
                 let st = self.actor_state.entry(ev.actor.clone()).or_insert(0);
-                *st = st.wrapping_mul(0x1000_0000_01B3).wrapping_add(u64::from(ev.payload_tag).wrapping_add(1));
+                *st = st
+                    .wrapping_mul(0x1000_0000_01B3)
+                    .wrapping_add(u64::from(ev.payload_tag).wrapping_add(1));
             }
             SimFault::ClockSkewNs(delta) => {
                 self.virtual_now_ns = if delta >= 0 {
@@ -130,7 +148,9 @@ impl SimRuntime {
                     self.virtual_now_ns.saturating_sub(delta.unsigned_abs())
                 };
                 let st = self.actor_state.entry(ev.actor.clone()).or_insert(0);
-                *st = st.wrapping_mul(0x1000_0000_01B3).wrapping_add(u64::from(ev.payload_tag).wrapping_add(1));
+                *st = st
+                    .wrapping_mul(0x1000_0000_01B3)
+                    .wrapping_add(u64::from(ev.payload_tag).wrapping_add(1));
             }
             SimFault::NetworkDrop => {
                 dropped = true;
@@ -162,7 +182,11 @@ impl SimRuntime {
             .wrapping_mul(0x1000_0000_01B3)
             .wrapping_add(self.virtual_now_ns ^ u64::from(ev.payload_tag) ^ ev.seq);
         acc = fold_bytes(acc, ev.actor.as_bytes());
-        acc = (acc ^ u64::from(fault_tag) ^ (fault_arg as u64) ^ u64::from(dropped) ^ cur_actor_state)
+        acc = (acc
+            ^ u64::from(fault_tag)
+            ^ (fault_arg as u64)
+            ^ u64::from(dropped)
+            ^ cur_actor_state)
             .wrapping_mul(0x1000_0000_01B3);
         self.state_acc = acc;
 
@@ -178,7 +202,9 @@ impl SimRuntime {
         Some(ev)
     }
 
-    pub fn drain_all(&mut self) -> usize { std::iter::from_fn(|| self.step()).count() }
+    pub fn drain_all(&mut self) -> usize {
+        std::iter::from_fn(|| self.step()).count()
+    }
 
     /// Export flight-recorder trace in canonical `GFTREC01` wire format.
     pub fn export_gftrec01(&self) -> Vec<u8> {

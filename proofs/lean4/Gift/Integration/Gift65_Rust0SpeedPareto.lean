@@ -8,7 +8,9 @@ namespace Gift.Rust0SpeedPareto
 
 inductive ArithMode where | wrapping | checked deriving DecidableEq, Repr
 
-def cycleCost : ArithMode → Nat | .wrapping => 1 | .checked => 3
+def cycleCost : ArithMode → Nat
+  | .wrapping => 1
+  | .checked => 3
 
 def evalAdd (mode : ArithMode) (a b M : Nat) : Option Nat :=
   match mode with
@@ -43,7 +45,10 @@ theorem descending_alignment_minimizes_padding
     internalPadding a1 a2 = 0 ∧
     internalPadding a1 a2 ≤ internalPadding a2 a1 := by
   have hAlign := alignUp_eq_of_dvd a1 a2 hDvd
-  have hPad : internalPadding a1 a2 = 0 := by unfold internalPadding; rw [hAlign]; exact Nat.sub_self a1
+  have hPad : internalPadding a1 a2 = 0 := by
+    unfold internalPadding
+    rw [hAlign]
+    exact Nat.sub_self a1
   exact ⟨hAlign, hPad, by rw [hPad]; exact Nat.zero_le _⟩
 
 /-! ## 3. E-Graph Minimum-Cost Extraction Monotonicity -/
@@ -72,7 +77,10 @@ theorem egraph_extraction_cost_monotone (c1 c2 : Nat) (rest : List Nat) :
 
 inductive TrustZone where | ZoneA | ZoneB | ZoneC deriving DecidableEq, Repr
 
-def zoneRank : TrustZone → Nat | .ZoneA => 0 | .ZoneB => 1 | .ZoneC => 2
+def zoneRank : TrustZone → Nat
+  | .ZoneA => 0
+  | .ZoneB => 1
+  | .ZoneC => 2
 
 abbrev ZoneLt (z1 z2 : TrustZone) : Prop := zoneRank z1 < zoneRank z2
 
@@ -81,7 +89,9 @@ inductive ZonePath : TrustZone → TrustZone → Prop where
   | trans {a b c : TrustZone} : ZoneLt a b → ZonePath b c → ZonePath a c
 
 theorem zonePath_implies_lt {a b : TrustZone} (p : ZonePath a b) : ZoneLt a b := by
-  induction p with | step h => exact h | trans h _ ih => exact Nat.lt_trans h ih
+  induction p with
+  | step h => exact h
+  | trans h _ ih => exact Nat.lt_trans h ih
 
 theorem zonePath_acyclic (z : TrustZone) : ¬ ZonePath z z :=
   fun p => Nat.lt_irrefl (zoneRank z) (zonePath_implies_lt p)
@@ -110,17 +120,22 @@ structure Rust0LangDesign where
   cleanRustEject : Bool
   deriving DecidableEq, Repr
 
-def runtimeSpeedScore (d : Rust0LangDesign) : Nat := (if d.zeroAlloc then 1 else 0) + (if d.proofErased then 1 else 0)
+def runtimeSpeedScore (d : Rust0LangDesign) : Nat :=
+  (if d.zeroAlloc then 1 else 0) + (if d.proofErased then 1 else 0)
 def memorySafetyScore (d : Rust0LangDesign) : Nat := if d.forbidUnsafe then 1 else 0
 def determinismScore (d : Rust0LangDesign) : Nat := if d.deterministic then 1 else 0
 def ejectabilityScore (d : Rust0LangDesign) : Nat := if d.cleanRustEject then 1 else 0
 
 def paretoVector (d : Rust0LangDesign) (i : Fin 4) : Nat :=
   match i.val with
-  | 0 => runtimeSpeedScore d | 1 => memorySafetyScore d | 2 => determinismScore d | _ => ejectabilityScore d
+  | 0 => runtimeSpeedScore d
+  | 1 => memorySafetyScore d
+  | 2 => determinismScore d
+  | _ => ejectabilityScore d
 
 def giftRust0Design : Rust0LangDesign :=
-  { zeroAlloc := true, proofErased := true, forbidUnsafe := true, deterministic := true, cleanRustEject := true }
+  { zeroAlloc := true, proofErased := true, forbidUnsafe := true,
+    deterministic := true, cleanRustEject := true }
 
 theorem paretoVector_le_gift (other : Rust0LangDesign) (i : Fin 4) :
     paretoVector other i ≤ paretoVector giftRust0Design i := by
@@ -134,7 +149,9 @@ theorem paretoVector_le_gift (other : Rust0LangDesign) (i : Fin 4) :
 theorem runtime_speed_pareto_undominated :
     ∀ (other : Rust0LangDesign),
       ¬ ParetoDominates (paretoVector other) (paretoVector giftRust0Design) :=
-  by intro other ⟨_, j, hj⟩; exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le hj (paretoVector_le_gift other j))
+  by
+    intro other ⟨_, j, hj⟩
+    exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le hj (paretoVector_le_gift other j))
 
 /-! ## 6. Infinite-Space Universal `∀ L` Rust-0 Pareto Frontier -/
 
@@ -164,13 +181,15 @@ def FeasibleRust0Universe (B : Rust0Bounds) (L : UniversalRust0Design) : Prop :=
   B.minAlloc ≤ L.allocBytes ∧ B.minPadding ≤ L.paddingBytes ∧ B.minEjectOverhead ≤ L.ejectOverhead
 
 def WeaklyDominatesUniversal (L1 L2 : UniversalRust0Design) : Prop :=
-  L1.arithCycles ≤ L2.arithCycles ∧ L1.allocBytes ≤ L2.allocBytes ∧ L1.paddingBytes ≤ L2.paddingBytes ∧
-  L1.unsafeBlocks ≤ L2.unsafeBlocks ∧ L1.wall2TcbSize ≤ L2.wall2TcbSize ∧ L1.ejectOverhead ≤ L2.ejectOverhead
+  L1.arithCycles ≤ L2.arithCycles ∧ L1.allocBytes ≤ L2.allocBytes ∧
+  L1.paddingBytes ≤ L2.paddingBytes ∧ L1.unsafeBlocks ≤ L2.unsafeBlocks ∧
+  L1.wall2TcbSize ≤ L2.wall2TcbSize ∧ L1.ejectOverhead ≤ L2.ejectOverhead
 
 def StrictlyDominatesUniversal (L1 L2 : UniversalRust0Design) : Prop :=
   WeaklyDominatesUniversal L1 L2 ∧
-  (L1.arithCycles < L2.arithCycles ∨ L1.allocBytes < L2.allocBytes ∨ L1.paddingBytes < L2.paddingBytes ∨
-   L1.unsafeBlocks < L2.unsafeBlocks ∨ L1.wall2TcbSize < L2.wall2TcbSize ∨ L1.ejectOverhead < L2.ejectOverhead)
+  (L1.arithCycles < L2.arithCycles ∨ L1.allocBytes < L2.allocBytes ∨
+   L1.paddingBytes < L2.paddingBytes ∨ L1.unsafeBlocks < L2.unsafeBlocks ∨
+   L1.wall2TcbSize < L2.wall2TcbSize ∨ L1.ejectOverhead < L2.ejectOverhead)
 
 def giftRust0Optimal (B : Rust0Bounds) : UniversalRust0Design :=
   { arithCycles := B.wrappingCycles, allocBytes := B.minAlloc, paddingBytes := B.minPadding,
@@ -187,7 +206,8 @@ theorem universal_rust0_speed_pareto_undominated :
     ∀ (B : Rust0Bounds) (L : UniversalRust0Design),
       FeasibleRust0Universe B L →
       ¬ StrictlyDominatesUniversal L (giftRust0Optimal B) := by
-  intro B L ⟨hArithGe, hTradeoff, hTcbGe, hAllocGe, hPadGe, hEjectGe⟩ ⟨⟨hArithLe, _, _, hUnsafeLe, _, _⟩, hStrict⟩
+  intro B L ⟨hArithGe, hTradeoff, hTcbGe, hAllocGe, hPadGe, hEjectGe⟩
+    ⟨⟨hArithLe, _, _, hUnsafeLe, _, _⟩, hStrict⟩
   have hWrapLt := B.wrapping_lt_checked
   dsimp only [giftRust0Optimal] at hArithLe hUnsafeLe hStrict
   rcases hStrict with hCyc | hAlloc | hPad | hUnsafe | hTcb | hEject <;> omega
@@ -200,9 +220,13 @@ theorem checkedSafeNoWall2_on_nontrivial_frontier (B : Rust0Bounds) :
     FeasibleRust0Universe B (checkedSafeNoWall2 B) ∧
     ¬ StrictlyDominatesUniversal (giftRust0Optimal B) (checkedSafeNoWall2 B) := by
   have hWrapLt := B.wrapping_lt_checked; have hTcbPos := B.minWall2Tcb_pos
-  refine ⟨?_, by rintro ⟨⟨_, _, _, _, hTcbLe, _⟩, _⟩; dsimp only [giftRust0Optimal, checkedSafeNoWall2] at hTcbLe; omega⟩
+  refine ⟨?_, by
+    rintro ⟨⟨_, _, _, _, hTcbLe, _⟩, _⟩
+    dsimp only [giftRust0Optimal, checkedSafeNoWall2] at hTcbLe
+    omega⟩
   unfold FeasibleRust0Universe checkedSafeNoWall2; dsimp only
-  exact ⟨by omega, fun _ _ => Nat.le_refl _, fun hPos => by omega, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
+  exact ⟨by omega, fun _ _ => Nat.le_refl _, fun hPos => by omega,
+    Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
 
 /-! ## 7. Rust-0 Speed Pareto Master Closure -/
 

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use gift_ir::hash::sha256;
 
 use crate::flight_recorder::{
-    FlightRecorderBuilder, FrameKind, decode_frame, decode_stream, encode_frame, FlightRecordFrame,
+    FlightRecordFrame, FlightRecorderBuilder, FrameKind, decode_frame, decode_stream, encode_frame,
 };
 use crate::health_metrics::{HealthProbeState, RecoveryGate, SreMetricsRegistry};
 
@@ -140,7 +140,10 @@ pub fn run_doctor_self_check(binary_name: &str, binary_version: &str) -> DoctorR
             name: "gftrec01_flight_recorder",
             passed: gftrec_ok,
             detail: if gftrec_ok {
-                format!("2-frame chain + tamper-rejection PASS (tip={})", &hex_encode(&gftrec_tip)[..16])
+                format!(
+                    "2-frame chain + tamper-rejection PASS (tip={})",
+                    &hex_encode(&gftrec_tip)[..16]
+                )
             } else {
                 "GFTREC01 self-check failed".to_owned()
             },
@@ -157,7 +160,10 @@ pub fn run_doctor_self_check(binary_name: &str, binary_version: &str) -> DoctorR
         DoctorCheck {
             name: "tcb_forbid_unsafe",
             passed: tcb_posture.forbid_unsafe_code && tcb_posture.zero_network_tcb,
-            detail: format!("posture={} forbid_unsafe=true zero_net_tcb=true", tcb_posture.posture_level),
+            detail: format!(
+                "posture={} forbid_unsafe=true zero_net_tcb=true",
+                tcb_posture.posture_level
+            ),
         },
     ];
 

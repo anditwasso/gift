@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-! # Gift26: Liveness, Well-Founded Termination (`decreases`), `LeadsTo`, and Weak/Strong Fairness (`WF1`/`SF1`) -/
+/-! # Gift26: Liveness, Well-Founded Termination (`decreases`), `LeadsTo`,
+    and Weak/Strong Fairness (`WF1`/`SF1`) -/
 
 namespace Gift26
 
@@ -54,8 +55,12 @@ theorem decreases_bounded_from
     intro t₀ hLe
     by_cases hG : Goal (tr t₀)
     · exact ⟨0, Nat.zero_le _, hG⟩
-    · rcases ih (t₀ + 1) (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (hDec _ _ hG (hRun t₀)) hLe)) with ⟨k, hkLe, hkGoal⟩
-      exact ⟨k + 1, Nat.succ_le_succ hkLe, by rw [show t₀ + (k + 1) = t₀ + 1 + k by omega]; exact hkGoal⟩
+    · rcases ih (t₀ + 1)
+          (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (hDec _ _ hG (hRun t₀)) hLe)) with
+          ⟨k, hkLe, hkGoal⟩
+      exact ⟨k + 1, Nat.succ_le_succ hkLe, by
+        rw [show t₀ + (k + 1) = t₀ + 1 + k by omega]
+        exact hkGoal⟩
 
 theorem decreases_guarantees_eventually_bounded
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop}
@@ -174,7 +179,9 @@ private theorem persist_always
     ∀ k : Nat, P (tr (t + k)) := by
   intro k; induction k with
   | zero => simpa using hPt
-  | succ k ih => exact (hPersist _ _ ih (hNotQ k) (hRun (t + k))).elim id fun hQ' => absurd hQ' (hNotQ (k + 1))
+  | succ k ih =>
+      exact (hPersist _ _ ih (hNotQ k) (hRun (t + k))).elim id
+        fun hQ' => absurd hQ' (hNotQ (k + 1))
 
 theorem wf1_liveness_rule
     {State : Type} {Next Act : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
@@ -194,7 +201,8 @@ theorem sf1_liveness_rule
     {State : Type} {Next Act : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
     (hPersist : ∀ s s', P s → ¬ Q s → Next s s' → P s' ∨ Q s')
-    (hShiftEnabled : ∀ t, (∀ k, P (tr (t + k)) ∧ ¬ Q (tr (t + k))) → InfinitelyOften (Enabled Act) tr)
+    (hShiftEnabled : ∀ t,
+      (∀ k, P (tr (t + k)) ∧ ¬ Q (tr (t + k))) → InfinitelyOften (Enabled Act) tr)
     (hActGoal : ∀ s s', P s → ¬ Q s → Act s s' → Q s')
     (hSF : StrongFair Next Act tr) :
     LeadsTo P Q tr := by
@@ -253,7 +261,8 @@ theorem countdown_terminates_and_persists
     intro s s' hNZ hS; simp only [CountdownGoal, CountdownNext] at hNZ hS; omega
   have hAbsorb : ∀ s s', CountdownGoal s → CountdownNext s s' → CountdownGoal s' := by
     intro s s' hZ hS; simp only [CountdownGoal, CountdownNext] at hZ hS ⊢; omega
-  exact ⟨decreases_guarantees_eventually_bounded hRun hDec, decreases_plus_absorbing_persistence hRun hDec hAbsorb⟩
+  exact ⟨decreases_guarantees_eventually_bounded hRun hDec,
+    decreases_plus_absorbing_persistence hRun hDec hAbsorb⟩
 
 inductive OutboxState where
   | pending | retrying | delivered
@@ -292,7 +301,8 @@ theorem outbox_eventually_always_delivered
     (hInit : tr 0 = .pending)
     (hWF : WeakFair OutboxNext DeliverAct tr) :
     EventuallyAlways IsDelivered tr := by
-  refine leadsTo_plus_absorbing_persistence hRun (.inl hInit) (outbox_wf_leadsTo_delivered hRun hWF) ?_
+  refine leadsTo_plus_absorbing_persistence hRun (.inl hInit)
+    (outbox_wf_leadsTo_delivered hRun hWF) ?_
   intro _ _ hDel hNext
   rcases hNext with ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, hDel'⟩
   · rw [hDel] at h; cases h

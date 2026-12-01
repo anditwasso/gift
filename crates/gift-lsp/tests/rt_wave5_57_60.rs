@@ -11,7 +11,10 @@ fn rt_57_lsp_gfi2_gua_early_cutoff_scales_across_edits() {
             "file:///mod0.gift",
             format!("fn compute(x: I64) -> I64 {{ x + {i} }}\n"),
         );
-        assert!(!changed, "private body edit {i} must trigger GFI2-GUA early cutoff");
+        assert!(
+            !changed,
+            "private body edit {i} must trigger GFI2-GUA early cutoff"
+        );
     }
     assert_eq!(idx.early_cutoff_hits(), 99);
 }
@@ -30,7 +33,10 @@ fn rt_58_lsp_utf16_surrogate_pair_position_accuracy() {
 fn rt_59_ai_native_mcp_json_rpc_bridge_exposes_all_four_tools() {
     assert_eq!(McpTool::ALL.len(), 4);
     let mut idx = WorkspaceIndex::new();
-    idx.update_document("file:///app.gift", "port LedgerPort { fn post() -> Bool }\n");
+    idx.update_document(
+        "file:///app.gift",
+        "port LedgerPort { fn post() -> Bool }\n",
+    );
     let hover = handle_mcp_request(&idx, McpTool::HoverSymbol, "LedgerPort");
     assert!(hover.contains("\"found\":true"));
     let def = handle_mcp_request(&idx, McpTool::GotoDefinition, "LedgerPort");

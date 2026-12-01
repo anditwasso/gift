@@ -373,7 +373,9 @@ mod tests {
         arena.write_i64(h, 8, -0x0123_4567_89ab_cdef).unwrap();
         assert_eq!(arena.read_i64(h, 8).unwrap(), -0x0123_4567_89ab_cdef);
 
-        let h2 = arena.alloc_bytes(b"gift-runtime", AllocKind::Normal).unwrap();
+        let h2 = arena
+            .alloc_bytes(b"gift-runtime", AllocKind::Normal)
+            .unwrap();
         assert_eq!(h2.slot, 1);
         assert_eq!(h2.generation, 1);
         assert_eq!(h2.len, 12);
@@ -427,7 +429,10 @@ mod tests {
         arena.dealloc(h).unwrap();
 
         assert_eq!(arena.read_slice(h, 0, 4), Err(ArenaError::UseAfterFree));
-        assert_eq!(arena.write_slice(h, 0, b"nope"), Err(ArenaError::UseAfterFree));
+        assert_eq!(
+            arena.write_slice(h, 0, b"nope"),
+            Err(ArenaError::UseAfterFree)
+        );
         assert_eq!(arena.read_i64(h, 0), Err(ArenaError::UseAfterFree));
         assert_eq!(arena.write_i64(h, 0, 42), Err(ArenaError::UseAfterFree));
         assert_eq!(arena.dealloc(h), Err(ArenaError::UseAfterFree));
@@ -467,7 +472,10 @@ mod tests {
             generation: 1,
             len: 8,
         };
-        assert_eq!(arena.read_slice(bad_slot, 0, 1), Err(ArenaError::InvalidHandle));
+        assert_eq!(
+            arena.read_slice(bad_slot, 0, 1),
+            Err(ArenaError::InvalidHandle)
+        );
 
         // Zero generation.
         let zero_gen = ArenaHandle {
@@ -475,7 +483,10 @@ mod tests {
             generation: 0,
             len: 8,
         };
-        assert_eq!(arena.read_slice(zero_gen, 0, 1), Err(ArenaError::InvalidHandle));
+        assert_eq!(
+            arena.read_slice(zero_gen, 0, 1),
+            Err(ArenaError::InvalidHandle)
+        );
 
         // Future generation.
         let future_gen = ArenaHandle {
@@ -508,9 +519,15 @@ mod tests {
         assert_eq!(arena.read_slice(h, 0, 11), Err(ArenaError::OutOfBounds));
         assert_eq!(arena.read_slice(h, 10, 1), Err(ArenaError::OutOfBounds));
         assert_eq!(arena.read_slice(h, 11, 0), Err(ArenaError::OutOfBounds));
-        assert_eq!(arena.read_slice(h, usize::MAX, 1), Err(ArenaError::OutOfBounds));
+        assert_eq!(
+            arena.read_slice(h, usize::MAX, 1),
+            Err(ArenaError::OutOfBounds)
+        );
 
-        assert_eq!(arena.write_slice(h, 5, &[1u8; 6]), Err(ArenaError::OutOfBounds));
+        assert_eq!(
+            arena.write_slice(h, 5, &[1u8; 6]),
+            Err(ArenaError::OutOfBounds)
+        );
         assert_eq!(
             arena.write_slice(h, usize::MAX, &[1u8]),
             Err(ArenaError::OutOfBounds)
@@ -572,16 +589,24 @@ mod tests {
         let mut arena = GenerationalArena::new(256);
 
         // 1. Secret zeroization on dealloc.
-        let s1 = arena.alloc_bytes(b"super-secret-key-1", AllocKind::Secret).unwrap();
-        let n1 = arena.alloc_bytes(b"public-data", AllocKind::Normal).unwrap();
+        let s1 = arena
+            .alloc_bytes(b"super-secret-key-1", AllocKind::Secret)
+            .unwrap();
+        let n1 = arena
+            .alloc_bytes(b"public-data", AllocKind::Normal)
+            .unwrap();
         arena.dealloc(s1).unwrap();
         assert_eq!(arena.stats().secret_zeroizations, 1);
         arena.dealloc(n1).unwrap();
         assert_eq!(arena.stats().secret_zeroizations, 1);
 
         // 2. Secret zeroization on reset + stale handle invalidation.
-        let s2 = arena.alloc_bytes(b"ephemeral-key-2", AllocKind::Secret).unwrap();
-        let s3 = arena.alloc_bytes(b"ephemeral-key-3", AllocKind::Secret).unwrap();
+        let s2 = arena
+            .alloc_bytes(b"ephemeral-key-2", AllocKind::Secret)
+            .unwrap();
+        let s3 = arena
+            .alloc_bytes(b"ephemeral-key-3", AllocKind::Secret)
+            .unwrap();
         let n2 = arena.alloc_bytes(b"normal-buf", AllocKind::Normal).unwrap();
         arena.reset();
         assert_eq!(arena.stats().allocated_bytes, 0);
@@ -594,9 +619,15 @@ mod tests {
         // 3. Secret zeroization on Drop.
         let drop_count = Arc::new(AtomicUsize::new(0));
         arena.drop_zeroize_observer = Some(Arc::clone(&drop_count));
-        let _live_secret_a = arena.alloc_bytes(b"drop-secret-a", AllocKind::Secret).unwrap();
-        let _live_secret_b = arena.alloc_bytes(b"drop-secret-b", AllocKind::Secret).unwrap();
-        let _live_normal = arena.alloc_bytes(b"drop-normal", AllocKind::Normal).unwrap();
+        let _live_secret_a = arena
+            .alloc_bytes(b"drop-secret-a", AllocKind::Secret)
+            .unwrap();
+        let _live_secret_b = arena
+            .alloc_bytes(b"drop-secret-b", AllocKind::Secret)
+            .unwrap();
+        let _live_normal = arena
+            .alloc_bytes(b"drop-normal", AllocKind::Normal)
+            .unwrap();
         drop(arena);
         assert_eq!(drop_count.load(Ordering::SeqCst), 2);
     }

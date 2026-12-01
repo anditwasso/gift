@@ -82,9 +82,11 @@ def generateProof {Data Hash : Type}
     MTree Data → List Bool → Option (MerkleProof Hash)
   | .leaf _, []              => some []
   | .node l r, false :: rest =>
-      (generateProof hashLeaf hashNode l rest).map (fun p => .goLeft (rootHash hashLeaf hashNode r) :: p)
+      (generateProof hashLeaf hashNode l rest).map
+        (fun p => .goLeft (rootHash hashLeaf hashNode r) :: p)
   | .node l r, true :: rest  =>
-      (generateProof hashLeaf hashNode r rest).map (fun p => .goRight (rootHash hashLeaf hashNode l) :: p)
+      (generateProof hashLeaf hashNode r rest).map
+        (fun p => .goRight (rootHash hashLeaf hashNode l) :: p)
   | _, _                     => none
 
 theorem merkle_proof_complete {Data Hash : Type}
@@ -98,7 +100,10 @@ theorem merkle_proof_complete {Data Hash : Type}
   induction t generalizing dirs with
   | leaf _ =>
     cases dirs with
-    | nil => simp only [lookupPath, Option.some.injEq] at hLookup; subst hLookup; exact ⟨[], rfl, rfl, rfl⟩
+    | nil =>
+      simp only [lookupPath, Option.some.injEq] at hLookup
+      subst hLookup
+      exact ⟨[], rfl, rfl, rfl⟩
     | cons _ _ => simp [lookupPath] at hLookup
   | node l r ihl ihr =>
     cases dirs with
@@ -127,7 +132,10 @@ theorem merkle_proof_sound_and_unique {Data Hash : Type}
   induction dirs generalizing p₁ p₂ with
   | nil =>
     cases p₁ with
-    | nil => cases p₂ with | nil => exact ⟨hCR.leaf_inj hEq, rfl⟩ | cons s₂ _ => cases s₂ <;> simp [proofDirs] at hDirs₂
+    | nil =>
+      cases p₂ with
+      | nil => exact ⟨hCR.leaf_inj hEq, rfl⟩
+      | cons s₂ _ => cases s₂ <;> simp [proofDirs] at hDirs₂
     | cons s₁ _ => cases s₁ <;> simp [proofDirs] at hDirs₁
   | cons b _ ih =>
     cases p₁ with
@@ -207,8 +215,16 @@ theorem lookupPath_updatePath_eq {Data : Type}
     | nil => simp [updatePath] at hUpd
     | cons b _ =>
       cases b with
-      | false => simp only [updatePath, Option.map_eq_some_iff] at hUpd; obtain ⟨_, hUpdL, rfl⟩ := hUpd; simp only [lookupPath]; exact ihl hUpdL
-      | true => simp only [updatePath, Option.map_eq_some_iff] at hUpd; obtain ⟨_, hUpdR, rfl⟩ := hUpd; simp only [lookupPath]; exact ihr hUpdR
+      | false =>
+        simp only [updatePath, Option.map_eq_some_iff] at hUpd
+        obtain ⟨_, hUpdL, rfl⟩ := hUpd
+        simp only [lookupPath]
+        exact ihl hUpdL
+      | true =>
+        simp only [updatePath, Option.map_eq_some_iff] at hUpd
+        obtain ⟨_, hUpdR, rfl⟩ := hUpd
+        simp only [lookupPath]
+        exact ihr hUpdR
 
 theorem merkle_update_changes_root {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}

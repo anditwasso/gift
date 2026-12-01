@@ -63,7 +63,11 @@ const REQUIRED_DLL_CHARACTERISTICS: u16 = IMAGE_DLLCHARACTERISTICS_HIGH_ENTROPY_
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum Pe64Error {
-    Truncated { context: &'static str, needed: usize, actual: usize },
+    Truncated {
+        context: &'static str,
+        needed: usize,
+        actual: usize,
+    },
     InvalidDosMagic([u8; 2]),
     InvalidPeSignature([u8; 4]),
     InvalidMachine(u16),
@@ -80,7 +84,11 @@ pub enum Pe64Error {
 impl fmt::Display for Pe64Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Truncated { context, needed, actual } => write!(
+            Self::Truncated {
+                context,
+                needed,
+                actual,
+            } => write!(
                 f,
                 "PE32+ buffer truncated while reading {context}: needed {needed} bytes, got {actual}"
             ),
@@ -91,10 +99,16 @@ impl fmt::Display for Pe64Error {
                 write!(f, "invalid PE signature {s:02x?} (expected b\"PE\\0\\0\")")
             }
             Self::InvalidMachine(m) => {
-                write!(f, "invalid COFF Machine {m:#06x} (expected {IMAGE_FILE_MACHINE_AMD64:#06x})")
+                write!(
+                    f,
+                    "invalid COFF Machine {m:#06x} (expected {IMAGE_FILE_MACHINE_AMD64:#06x})"
+                )
             }
             Self::InvalidOptionalHeaderMagic(m) => {
-                write!(f, "invalid OptionalHeader Magic {m:#06x} (expected {PE32PLUS_MAGIC:#06x})")
+                write!(
+                    f,
+                    "invalid OptionalHeader Magic {m:#06x} (expected {PE32PLUS_MAGIC:#06x})"
+                )
             }
             Self::InvalidOptionalHeaderSize(sz) => write!(
                 f,
@@ -105,7 +119,10 @@ impl fmt::Display for Pe64Error {
                 "COFF Characteristics {c:#06x} missing required bits {IMAGE_FILE_CHARACTERISTICS_EXE:#06x}"
             ),
             Self::InvalidSubsystem(s) => {
-                write!(f, "invalid Subsystem {s} (expected {IMAGE_SUBSYSTEM_WINDOWS_CUI})")
+                write!(
+                    f,
+                    "invalid Subsystem {s} (expected {IMAGE_SUBSYSTEM_WINDOWS_CUI})"
+                )
             }
             Self::InvalidDllCharacteristics(c) => write!(
                 f,
@@ -175,12 +192,26 @@ fn align_up_u32(value: u32, align: u32) -> u32 {
 trait LeBytes: Copy {
     fn push_le(self, out: &mut Vec<u8>);
 }
-impl LeBytes for u16 { fn push_le(self, out: &mut Vec<u8>) { out.extend_from_slice(&self.to_le_bytes()); } }
-impl LeBytes for u32 { fn push_le(self, out: &mut Vec<u8>) { out.extend_from_slice(&self.to_le_bytes()); } }
-impl LeBytes for u64 { fn push_le(self, out: &mut Vec<u8>) { out.extend_from_slice(&self.to_le_bytes()); } }
+impl LeBytes for u16 {
+    fn push_le(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+}
+impl LeBytes for u32 {
+    fn push_le(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+}
+impl LeBytes for u64 {
+    fn push_le(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+}
 
 fn push_le<T: LeBytes>(out: &mut Vec<u8>, vals: &[T]) {
-    for &v in vals { v.push_le(out); }
+    for &v in vals {
+        v.push_le(out);
+    }
 }
 
 fn patch_rip_rel32(text: &mut [u8], patch_offset: usize, target_rva: u32, kind: &str) {
@@ -223,9 +254,8 @@ fn build_idata_section(idata_rva: u32) -> Vec<u8> {
     push_le(&mut idata, &hint_rvas); // IAT
     // DLL name (14B) + 2-byte-aligned Hint/Name entries:
     // ExitProcess (14B @ 0x76), GetStdHandle (16B @ 0x84), WriteFile (12B @ 0x94).
-    idata.extend_from_slice(
-        b"kernel32.dll\0\0\0\0ExitProcess\0\0\0GetStdHandle\0\0\0\0WriteFile\0",
-    );
+    idata
+        .extend_from_slice(b"kernel32.dll\0\0\0\0ExitProcess\0\0\0GetStdHandle\0\0\0\0WriteFile\0");
     debug_assert_eq!(idata.len(), 0xA0);
     idata
 }
@@ -266,7 +296,9 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
         .expect("PE64 .idata file offset overflow");
     let has_bss = !image.bss_fixups.is_empty();
     let bss_rva = align_up_u32(
-        idata_rva.checked_add(idata_vsize).expect("PE64 .bss RVA overflow"),
+        idata_rva
+            .checked_add(idata_vsize)
+            .expect("PE64 .bss RVA overflow"),
         PE64_SECTION_ALIGNMENT,
     );
     for &patch_offset in &image.bss_fixups {
@@ -274,9 +306,36 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     }
 
     let sections: [(bool, &[u8; 8], [u32; 5], Option<&[u8]>); 3] = [
-        (true, b".text\0\0\0", [text_vsize, PE64_TEXT_RVA, text_raw_size, PE64_SIZE_OF_HEADERS, SCN_TEXT_RX], Some(&text)),
-        (true, b".idata\0\0", [idata_vsize, idata_rva, idata_raw_size, idata_file_offset, SCN_IDATA_RW], Some(&idata)),
-        (has_bss, b".bss\0\0\0\0", [PE64_BSS_ARENA_SIZE, bss_rva, 0, 0, SCN_BSS_RW], None),
+        (
+            true,
+            b".text\0\0\0",
+            [
+                text_vsize,
+                PE64_TEXT_RVA,
+                text_raw_size,
+                PE64_SIZE_OF_HEADERS,
+                SCN_TEXT_RX,
+            ],
+            Some(&text),
+        ),
+        (
+            true,
+            b".idata\0\0",
+            [
+                idata_vsize,
+                idata_rva,
+                idata_raw_size,
+                idata_file_offset,
+                SCN_IDATA_RW,
+            ],
+            Some(&idata),
+        ),
+        (
+            has_bss,
+            b".bss\0\0\0\0",
+            [PE64_BSS_ARENA_SIZE, bss_rva, 0, 0, SCN_BSS_RW],
+            None,
+        ),
     ];
     let num_sections = sections.iter().filter(|s| s.0).count() as u16;
     let size_of_uninit_data = if has_bss { PE64_BSS_ARENA_SIZE } else { 0 };
@@ -288,7 +347,9 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     .expect("PE64 SizeOfImage overflow");
     let size_of_image = align_up_u32(last_va_end, PE64_SECTION_ALIGNMENT);
     let total_file_size = usize::try_from(
-        idata_file_offset.checked_add(idata_raw_size).expect("PE64 total file size overflow"),
+        idata_file_offset
+            .checked_add(idata_raw_size)
+            .expect("PE64 total file size overflow"),
     )
     .expect("PE64 total file size exceeds usize");
     let mut out = Vec::with_capacity(total_file_size);
@@ -301,7 +362,13 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     out.extend_from_slice(b"PE\0\0");
     push_le(&mut out, &[IMAGE_FILE_MACHINE_AMD64, num_sections]);
     push_le(&mut out, &[0u32, 0, 0]);
-    push_le(&mut out, &[PE32PLUS_OPTIONAL_HEADER_SIZE, IMAGE_FILE_CHARACTERISTICS_EXE]);
+    push_le(
+        &mut out,
+        &[
+            PE32PLUS_OPTIONAL_HEADER_SIZE,
+            IMAGE_FILE_CHARACTERISTICS_EXE,
+        ],
+    );
 
     // 2. PE32+ Optional Header (240B: 24B standard + 88B Windows + 128B data directories)
     let opt_start = out.len();
@@ -309,14 +376,26 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     out.extend_from_slice(&[0, 3]);
     push_le(
         &mut out,
-        &[text_raw_size, idata_raw_size, size_of_uninit_data, PE64_TEXT_RVA + entry_offset, PE64_TEXT_RVA],
+        &[
+            text_raw_size,
+            idata_raw_size,
+            size_of_uninit_data,
+            PE64_TEXT_RVA + entry_offset,
+            PE64_TEXT_RVA,
+        ],
     );
     push_le(&mut out, &[PE64_IMAGE_BASE]);
     push_le(&mut out, &[PE64_SECTION_ALIGNMENT, PE64_FILE_ALIGNMENT]);
     push_le(&mut out, &[6u16, 0, 0, 3, 6, 0]);
     push_le(&mut out, &[0u32, size_of_image, PE64_SIZE_OF_HEADERS, 0]);
-    push_le(&mut out, &[IMAGE_SUBSYSTEM_WINDOWS_CUI, PE64_DLL_CHARACTERISTICS]);
-    push_le(&mut out, &[0x0010_0000u64, 0x0000_1000, 0x0010_0000, 0x0000_1000]);
+    push_le(
+        &mut out,
+        &[IMAGE_SUBSYSTEM_WINDOWS_CUI, PE64_DLL_CHARACTERISTICS],
+    );
+    push_le(
+        &mut out,
+        &[0x0010_0000u64, 0x0000_1000, 0x0010_0000, 0x0000_1000],
+    );
     push_le(&mut out, &[0u32, 16]);
     for dir_idx in 0..16usize {
         let entry = match dir_idx {
@@ -326,7 +405,10 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
         };
         push_le(&mut out, &entry);
     }
-    debug_assert_eq!(out.len() - opt_start, usize::from(PE32PLUS_OPTIONAL_HEADER_SIZE));
+    debug_assert_eq!(
+        out.len() - opt_start,
+        usize::from(PE32PLUS_OPTIONAL_HEADER_SIZE)
+    );
 
     // 3. Table-driven Section Headers + file-aligned payloads
     for &(_, name, [vsize, vaddr, raw_size, raw_ptr, chars], _) in sections.iter().filter(|s| s.0) {
@@ -352,7 +434,10 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
 
 /// Lower an [`UpqModule`] directly to a runnable Windows x86-64 PE32+ `.exe` executable.
 pub fn compile_upq_to_windows_pe64(module: &UpqModule) -> Result<Vec<u8>, String> {
-    Ok(emit_pe64_from_image(&compile_upq_module_x86_64(module, X86Abi::Win64)?))
+    Ok(emit_pe64_from_image(&compile_upq_module_x86_64(
+        module,
+        X86Abi::Win64,
+    )?))
 }
 
 fn read_bytes<const N: usize>(
@@ -402,7 +487,9 @@ fn read_cstr(buf: &[u8], off: usize, ctx: &'static str) -> Result<String, Pe64Er
         Pe64Error::InvalidImportTable(format!("unterminated NUL string while reading {ctx}"))
     })?;
     if nul == 0 {
-        return Err(Pe64Error::InvalidImportTable(format!("empty string while reading {ctx}")));
+        return Err(Pe64Error::InvalidImportTable(format!(
+            "empty string while reading {ctx}"
+        )));
     }
     Ok(String::from_utf8_lossy(&tail[..nul]).into_owned())
 }
@@ -412,7 +499,9 @@ fn rva_to_file_offset(sections: &[Pe64SectionInfo], rva: u32) -> Option<usize> {
         if sec.size_of_raw_data == 0 {
             continue;
         }
-        let end_rva = sec.virtual_address.checked_add(sec.virtual_size.max(sec.size_of_raw_data))?;
+        let end_rva = sec
+            .virtual_address
+            .checked_add(sec.virtual_size.max(sec.size_of_raw_data))?;
         if rva >= sec.virtual_address && rva < end_rva {
             let delta = rva - sec.virtual_address;
             if delta < sec.size_of_raw_data {
@@ -450,7 +539,9 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
     }
     let number_of_sections = read_u16_le(bytes, coff_off + 2, "COFF.NumberOfSections")?;
     if number_of_sections == 0 {
-        return Err(Pe64Error::InvalidLayout(String::from("COFF.NumberOfSections must be >= 1")));
+        return Err(Pe64Error::InvalidLayout(String::from(
+            "COFF.NumberOfSections must be >= 1",
+        )));
     }
     let opt_size = read_u16_le(bytes, coff_off + 16, "COFF.SizeOfOptionalHeader")?;
     if opt_size != PE32PLUS_OPTIONAL_HEADER_SIZE {
@@ -470,8 +561,11 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
     let size_of_code = read_u32_le(bytes, opt_off + 4, "OptionalHeader.SizeOfCode")?;
     let size_of_initialized_data =
         read_u32_le(bytes, opt_off + 8, "OptionalHeader.SizeOfInitializedData")?;
-    let size_of_uninitialized_data =
-        read_u32_le(bytes, opt_off + 12, "OptionalHeader.SizeOfUninitializedData")?;
+    let size_of_uninitialized_data = read_u32_le(
+        bytes,
+        opt_off + 12,
+        "OptionalHeader.SizeOfUninitializedData",
+    )?;
     let address_of_entry_point =
         read_u32_le(bytes, opt_off + 16, "OptionalHeader.AddressOfEntryPoint")?;
     let base_of_code = read_u32_le(bytes, opt_off + 20, "OptionalHeader.BaseOfCode")?;
@@ -528,7 +622,11 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
     let data_dir_off = opt_off + 112;
     let import_dir_rva = read_u32_le(bytes, data_dir_off + 8, "DataDirectory[1].VirtualAddress")?;
     let import_dir_size = read_u32_le(bytes, data_dir_off + 12, "DataDirectory[1].Size")?;
-    let iat_dir_rva = read_u32_le(bytes, data_dir_off + 12 * 8, "DataDirectory[12].VirtualAddress")?;
+    let iat_dir_rva = read_u32_le(
+        bytes,
+        data_dir_off + 12 * 8,
+        "DataDirectory[12].VirtualAddress",
+    )?;
     let iat_dir_size = read_u32_le(bytes, data_dir_off + 12 * 8 + 4, "DataDirectory[12].Size")?;
 
     // 4. Section Table
@@ -561,7 +659,9 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
         }
         let span = virtual_size.max(size_of_raw_data);
         if span == 0 {
-            return Err(Pe64Error::InvalidLayout(format!("section `{name}` has zero virtual/raw size")));
+            return Err(Pe64Error::InvalidLayout(format!(
+                "section `{name}` has zero virtual/raw size"
+            )));
         }
         let va_end = align_up_u32(
             virtual_address.checked_add(span).ok_or_else(|| {
@@ -597,7 +697,9 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
             }
             let raw_end = (pointer_to_raw_data as usize)
                 .checked_add(size_of_raw_data as usize)
-                .ok_or_else(|| Pe64Error::InvalidLayout(format!("section `{name}` raw range overflow")))?;
+                .ok_or_else(|| {
+                    Pe64Error::InvalidLayout(format!("section `{name}` raw range overflow"))
+                })?;
             if raw_end > bytes.len() {
                 return Err(Pe64Error::Truncated {
                     context: "section raw data",
@@ -656,14 +758,17 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
             "DataDirectory[12] (IAT) must have non-zero RVA and 8-byte-aligned size >= 16",
         )));
     }
-    let idata_sec = sections.iter().find(|s| {
-        import_dir_rva >= s.virtual_address
-            && import_dir_rva < s.virtual_address.saturating_add(s.virtual_size)
-    }).ok_or_else(|| {
-        Pe64Error::InvalidImportTable(format!(
-            "Import Directory RVA ({import_dir_rva:#x}) does not map to any section"
-        ))
-    })?;
+    let idata_sec = sections
+        .iter()
+        .find(|s| {
+            import_dir_rva >= s.virtual_address
+                && import_dir_rva < s.virtual_address.saturating_add(s.virtual_size)
+        })
+        .ok_or_else(|| {
+            Pe64Error::InvalidImportTable(format!(
+                "Import Directory RVA ({import_dir_rva:#x}) does not map to any section"
+            ))
+        })?;
     if idata_sec.characteristics & (IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE)
         != (IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE)
     {
@@ -752,12 +857,19 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
                 "DataDirectory[12] ({iat_dir_rva:#x}, {iat_dir_size}B) != descriptor IAT ({iat_rva:#x}, {expected_iat_bytes}B)"
             )));
         }
-        imports.push(Pe64ImportInfo { dll_name, ilt_rva, iat_rva, symbols });
+        imports.push(Pe64ImportInfo {
+            dll_name,
+            ilt_rva,
+            iat_rva,
+            symbols,
+        });
         desc_idx += 1;
     }
 
     if imports.is_empty() {
-        return Err(Pe64Error::InvalidImportTable(String::from("Import Directory has zero DLL descriptors")));
+        return Err(Pe64Error::InvalidImportTable(String::from(
+            "Import Directory has zero DLL descriptors",
+        )));
     }
 
     Ok(Pe64HeaderInfo {
@@ -797,54 +909,90 @@ mod tests {
         MultGrade, NodeFlags, NodeId, NodeMeta, OpCode, OperandEnc, UnwindTier, UpqNode, ZoneTag,
     };
 
-    fn le_u16(b: &[u8], o: usize) -> u16 { u16::from_le_bytes(b[o..o + 2].try_into().unwrap()) }
-    fn le_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
-    fn le_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
-    fn le_u64(b: &[u8], o: usize) -> u64 { u64::from_le_bytes(b[o..o + 8].try_into().unwrap()) }
+    fn le_u16(b: &[u8], o: usize) -> u16 {
+        u16::from_le_bytes(b[o..o + 2].try_into().unwrap())
+    }
+    fn le_u32(b: &[u8], o: usize) -> u32 {
+        u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+    }
+    fn le_i32(b: &[u8], o: usize) -> i32 {
+        i32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+    }
+    fn le_u64(b: &[u8], o: usize) -> u64 {
+        u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
+    }
 
     fn pure_meta() -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        )
     }
 
     fn ext_meta() -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::ExtSlice)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::ExtSlice,
+        )
     }
 
     fn term_meta() -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            OperandEnc::Inline3,
+        )
     }
 
-    fn pure_flags() -> NodeFlags { NodeFlags::EMPTY.with(NodeFlags::IS_PURE) }
-    fn term_flags() -> NodeFlags { NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED) }
+    fn pure_flags() -> NodeFlags {
+        NodeFlags::EMPTY.with(NodeFlags::IS_PURE)
+    }
+    fn term_flags() -> NodeFlags {
+        NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED)
+    }
 
     fn emit_const(cfg: &mut CfgBuilder, val: i64) -> NodeId {
         cfg.emit(
             UpqNode::with_imm64(
-                OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind,
-                MultGrade::Unrestricted, pure_flags(), val.cast_unsigned(), 0,
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                pure_flags(),
+                val.cast_unsigned(),
+                0,
             ),
-            TY_I64, DebugSpan::DUMMY,
+            TY_I64,
+            DebugSpan::DUMMY,
         )
     }
 
     fn emit_param(cfg: &mut CfgBuilder, idx: u32) -> NodeId {
         cfg.emit(
             UpqNode::new(OpCode::Param, pure_meta(), pure_flags(), idx, 0, 0),
-            TY_I64, DebugSpan::DUMMY,
+            TY_I64,
+            DebugSpan::DUMMY,
         )
     }
 
     fn emit_bin(cfg: &mut CfgBuilder, op: OpCode, a: NodeId, b: NodeId) -> NodeId {
         cfg.emit(
             UpqNode::new(op, pure_meta(), pure_flags(), a.raw(), b.raw(), 0),
-            TY_I64, DebugSpan::DUMMY,
+            TY_I64,
+            DebugSpan::DUMMY,
         )
     }
 
     fn emit_ret(cfg: &mut CfgBuilder, val: NodeId) {
         cfg.emit(
             UpqNode::new(OpCode::Return, term_meta(), term_flags(), val.raw(), 0, 0),
-            TY_UNIT, DebugSpan::DUMMY,
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
     }
 
@@ -853,24 +1001,38 @@ mod tests {
         let (off, len) = cfg.push_ext_operands(&raw);
         cfg.emit(
             UpqNode::new(OpCode::StructNew, ext_meta(), pure_flags(), off, len, 0),
-            TY_I64, DebugSpan::DUMMY,
+            TY_I64,
+            DebugSpan::DUMMY,
         )
     }
 
     fn emit_struct_proj(cfg: &mut CfgBuilder, base: NodeId, field_idx: u32) -> NodeId {
         cfg.emit(
-            UpqNode::new(OpCode::StructProj, pure_meta(), pure_flags(), base.raw(), field_idx, 0),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::StructProj,
+                pure_meta(),
+                pure_flags(),
+                base.raw(),
+                field_idx,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         )
     }
 
     fn emit_call_2(cfg: &mut CfgBuilder, fn_id: u32, a: NodeId, b: NodeId) -> NodeId {
         cfg.emit(
             UpqNode::new(
-                OpCode::Call, pure_meta(), NodeFlags::EMPTY.with(NodeFlags::IS_CFG_PINNED),
-                fn_id, a.raw(), b.raw(),
+                OpCode::Call,
+                pure_meta(),
+                NodeFlags::EMPTY.with(NodeFlags::IS_CFG_PINNED),
+                fn_id,
+                a.raw(),
+                b.raw(),
             ),
-            TY_I64, DebugSpan::DUMMY,
+            TY_I64,
+            DebugSpan::DUMMY,
         )
     }
 
@@ -891,7 +1053,11 @@ mod tests {
     /// Verifies Win64 `_start` shadow-space prologue (`sub rsp, 40`), RIP-relative IAT calls,
     /// and (when `.bss` is present) RIP-relative BSS arena addressing.
     fn assert_win64_code_and_fixups(pe: &[u8], info: &Pe64HeaderInfo, expect_bss: bool) {
-        let text_sec = info.sections.iter().find(|s| s.name == ".text").expect(".text section");
+        let text_sec = info
+            .sections
+            .iter()
+            .find(|s| s.name == ".text")
+            .expect(".text section");
         let text_off = text_sec.pointer_to_raw_data as usize;
         let text_bytes = &pe[text_off..text_off + text_sec.virtual_size as usize];
 
@@ -899,16 +1065,32 @@ mod tests {
         let start_slice = &text_bytes[entry_delta..];
         // `_start` emits `endbr64` (4B), `sub rsp, 40` (48 83 EC 28), `call main` (E8 ..),
         // `mov rcx, rax` (48 89 C1), `call [rip + ExitProcess_IAT]` (FF 15 ..), `ud2` (0F 0B).
-        assert!(start_slice.len() >= 24, "_start stub too short: {} bytes", start_slice.len());
-        assert_eq!(&start_slice[0..4], &[0xF3, 0x0F, 0x1E, 0xFA], "expected endbr64 at entry");
+        assert!(
+            start_slice.len() >= 24,
+            "_start stub too short: {} bytes",
+            start_slice.len()
+        );
+        assert_eq!(
+            &start_slice[0..4],
+            &[0xF3, 0x0F, 0x1E, 0xFA],
+            "expected endbr64 at entry"
+        );
         assert_eq!(
             &start_slice[4..8],
             &[0x48, 0x83, 0xEC, 0x28],
             "expected Win64 shadow-space `sub rsp, 40` before calling main/ExitProcess"
         );
         assert_eq!(start_slice[8], 0xE8, "expected `call main` in _start");
-        assert_eq!(&start_slice[13..16], &[0x48, 0x89, 0xC1], "expected `mov rcx, rax` before ExitProcess");
-        assert_eq!(&start_slice[16..18], &[0xFF, 0x15], "expected RIP-relative IAT call to ExitProcess");
+        assert_eq!(
+            &start_slice[13..16],
+            &[0x48, 0x89, 0xC1],
+            "expected `mov rcx, rax` before ExitProcess"
+        );
+        assert_eq!(
+            &start_slice[16..18],
+            &[0xFF, 0x15],
+            "expected RIP-relative IAT call to ExitProcess"
+        );
         let exit_disp = le_i32(start_slice, 18);
         let exit_next_rip = info.address_of_entry_point + 22;
         let exit_target_rva = (i64::from(exit_next_rip) + i64::from(exit_disp)) as u32;
@@ -925,14 +1107,25 @@ mod tests {
                 let disp = le_i32(text_bytes, i + 2);
                 let next_rip = text_sec.virtual_address + (i as u32) + 6;
                 let target = (i64::from(next_rip) + i64::from(disp)) as u32;
-                if target >= info.iat_dir_rva && target < info.iat_dir_rva + u32::from(IAT_SLOT_COUNT) * 8 {
+                if target >= info.iat_dir_rva
+                    && target < info.iat_dir_rva + u32::from(IAT_SLOT_COUNT) * 8
+                {
                     iat_targets.push((target - info.iat_dir_rva) / 8);
                 }
             }
         }
-        assert!(iat_targets.contains(&u32::from(IAT_SLOT_EXIT_PROCESS)), "missing ExitProcess IAT call");
-        assert!(iat_targets.contains(&u32::from(IAT_SLOT_GET_STD_HANDLE)), "missing GetStdHandle IAT call");
-        assert!(iat_targets.contains(&u32::from(IAT_SLOT_WRITE_FILE)), "missing WriteFile IAT call");
+        assert!(
+            iat_targets.contains(&u32::from(IAT_SLOT_EXIT_PROCESS)),
+            "missing ExitProcess IAT call"
+        );
+        assert!(
+            iat_targets.contains(&u32::from(IAT_SLOT_GET_STD_HANDLE)),
+            "missing GetStdHandle IAT call"
+        );
+        assert!(
+            iat_targets.contains(&u32::from(IAT_SLOT_WRITE_FILE)),
+            "missing WriteFile IAT call"
+        );
 
         // Verify `.bss` section presence & RIP-relative `lea rdx, [rip + disp32]` (`48 8D 15`).
         let bss_sec = info.sections.iter().find(|s| s.name == ".bss");
@@ -956,9 +1149,15 @@ mod tests {
                     }
                 }
             }
-            assert!(bss_refs >= 1, "expected at least one RIP-relative .bss reference in .text");
+            assert!(
+                bss_refs >= 1,
+                "expected at least one RIP-relative .bss reference in .text"
+            );
         } else {
-            assert!(bss_sec.is_none(), "unexpected `.bss` section when no structs are allocated");
+            assert!(
+                bss_sec.is_none(),
+                "unexpected `.bss` section when no structs are allocated"
+            );
             assert_eq!(info.number_of_sections, 2);
             assert_eq!(info.size_of_uninitialized_data, 0);
         }
@@ -1033,33 +1232,77 @@ mod tests {
         let c8 = emit_const(&mut mcfg, 8);
         mcfg.emit(
             UpqNode::new(OpCode::Jump, term_meta(), term_flags(), b_loop.raw(), 0, 0),
-            TY_UNIT, DebugSpan::DUMMY,
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
         mcfg.add_edge(b_entry, b_loop);
 
         mcfg.switch_to_block(b_loop);
-        let (phi_i_off, phi_i_len) = mcfg.push_ext_operands(&[b_entry.raw(), c0.raw(), b_body.raw(), 0]);
+        let (phi_i_off, phi_i_len) =
+            mcfg.push_ext_operands(&[b_entry.raw(), c0.raw(), b_body.raw(), 0]);
         let phi_i = mcfg.emit(
-            UpqNode::new(OpCode::Phi, ext_meta(), pure_flags(), phi_i_off, phi_i_len, 0),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::Phi,
+                ext_meta(),
+                pure_flags(),
+                phi_i_off,
+                phi_i_len,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         );
-        let (phi_a_off, phi_a_len) = mcfg.push_ext_operands(&[b_entry.raw(), c0.raw(), b_body.raw(), 0]);
+        let (phi_a_off, phi_a_len) =
+            mcfg.push_ext_operands(&[b_entry.raw(), c0.raw(), b_body.raw(), 0]);
         let phi_a = mcfg.emit(
-            UpqNode::new(OpCode::Phi, ext_meta(), pure_flags(), phi_a_off, phi_a_len, 0),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::Phi,
+                ext_meta(),
+                pure_flags(),
+                phi_a_off,
+                phi_a_len,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         );
-        let (phi_b_off, phi_b_len) = mcfg.push_ext_operands(&[b_entry.raw(), c1.raw(), b_body.raw(), 0]);
+        let (phi_b_off, phi_b_len) =
+            mcfg.push_ext_operands(&[b_entry.raw(), c1.raw(), b_body.raw(), 0]);
         let phi_b = mcfg.emit(
-            UpqNode::new(OpCode::Phi, ext_meta(), pure_flags(), phi_b_off, phi_b_len, 0),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::Phi,
+                ext_meta(),
+                pure_flags(),
+                phi_b_off,
+                phi_b_len,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         );
         let cmp = mcfg.emit(
-            UpqNode::new(OpCode::ICmp, pure_meta(), pure_flags(), phi_i.raw(), c8.raw(), CmpPred::LtS as u32),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::ICmp,
+                pure_meta(),
+                pure_flags(),
+                phi_i.raw(),
+                c8.raw(),
+                CmpPred::LtS as u32,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         );
         mcfg.emit(
-            UpqNode::new(OpCode::Branch, term_meta(), term_flags(), cmp.raw(), b_body.raw(), b_exit.raw()),
-            TY_UNIT, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::Branch,
+                term_meta(),
+                term_flags(),
+                cmp.raw(),
+                b_body.raw(),
+                b_exit.raw(),
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
         mcfg.add_edge(b_loop, b_body);
         mcfg.add_edge(b_loop, b_exit);
@@ -1069,7 +1312,8 @@ mod tests {
         let next_i = emit_bin(&mut mcfg, OpCode::IAdd, phi_i, c1);
         mcfg.emit(
             UpqNode::new(OpCode::Jump, term_meta(), term_flags(), b_loop.raw(), 0, 0),
-            TY_UNIT, DebugSpan::DUMMY,
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
         mcfg.add_edge(b_body, b_loop);
 
@@ -1108,12 +1352,28 @@ mod tests {
         let lease = emit_struct_new(&mut cfg, &[c_handle, c_len, c_epoch]);
         let epoch = emit_struct_proj(&mut cfg, lease, 2);
         let is_pos = cfg.emit(
-            UpqNode::new(OpCode::ICmp, pure_meta(), pure_flags(), epoch.raw(), c_zero.raw(), CmpPred::GtS as u32),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::ICmp,
+                pure_meta(),
+                pure_flags(),
+                epoch.raw(),
+                c_zero.raw(),
+                CmpPred::GtS as u32,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         );
         cfg.emit(
-            UpqNode::new(OpCode::Branch, term_meta(), term_flags(), is_pos.raw(), b_ok.raw(), b_fail.raw()),
-            TY_UNIT, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::Branch,
+                term_meta(),
+                term_flags(),
+                is_pos.raw(),
+                b_ok.raw(),
+                b_fail.raw(),
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
         cfg.add_edge(b_entry, b_ok);
         cfg.add_edge(b_entry, b_fail);
@@ -1123,7 +1383,8 @@ mod tests {
         let out_ok = emit_struct_new(&mut cfg, &[c_tag_ok, len]);
         cfg.emit(
             UpqNode::new(OpCode::Jump, term_meta(), term_flags(), b_merge.raw(), 0, 0),
-            TY_UNIT, DebugSpan::DUMMY,
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
         cfg.add_edge(b_ok, b_merge);
 
@@ -1131,15 +1392,18 @@ mod tests {
         let out_fail = emit_struct_new(&mut cfg, &[c_tag_fail, c_epoch]);
         cfg.emit(
             UpqNode::new(OpCode::Jump, term_meta(), term_flags(), b_merge.raw(), 0, 0),
-            TY_UNIT, DebugSpan::DUMMY,
+            TY_UNIT,
+            DebugSpan::DUMMY,
         );
         cfg.add_edge(b_fail, b_merge);
 
         cfg.switch_to_block(b_merge);
-        let (phi_off, phi_len) = cfg.push_ext_operands(&[b_ok.raw(), out_ok.raw(), b_fail.raw(), out_fail.raw()]);
+        let (phi_off, phi_len) =
+            cfg.push_ext_operands(&[b_ok.raw(), out_ok.raw(), b_fail.raw(), out_fail.raw()]);
         let phi_out = cfg.emit(
             UpqNode::new(OpCode::Phi, ext_meta(), pure_flags(), phi_off, phi_len, 0),
-            TY_I64, DebugSpan::DUMMY,
+            TY_I64,
+            DebugSpan::DUMMY,
         );
         let payload = emit_struct_proj(&mut cfg, phi_out, 1);
         emit_ret(&mut cfg, payload);
@@ -1179,8 +1443,16 @@ mod tests {
         let c1 = emit_const(&mut vcfg, 1);
         // Constant-time branchless select: diff != 0 -> 0 (mismatch), diff == 0 -> 1 (match)
         let verified = vcfg.emit(
-            UpqNode::new(OpCode::CtSelect, pure_meta(), pure_flags(), diff.raw(), c0.raw(), c1.raw()),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::new(
+                OpCode::CtSelect,
+                pure_meta(),
+                pure_flags(),
+                diff.raw(),
+                c0.raw(),
+                c1.raw(),
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         );
         emit_ret(&mut vcfg, verified);
         module.functions.push(vcfg.finish(1, 2));
@@ -1242,13 +1514,18 @@ mod tests {
         let info = validate_pe64(&pe).expect("structural PE32+ validation should pass");
         assert_eq!(info.imports.len(), 1);
         assert_eq!(info.imports[0].dll_name, "kernel32.dll");
-        assert_eq!(info.imports[0].symbols, vec!["ExitProcess", "GetStdHandle", "WriteFile"]);
+        assert_eq!(
+            info.imports[0].symbols,
+            vec!["ExitProcess", "GetStdHandle", "WriteFile"]
+        );
     }
 
     #[test]
     fn pe64_patches_all_three_iat_slots_and_nonzero_entry_offset() {
         let image = CompiledX86Image {
-            code: vec![0xFF, 0x15, 0, 0, 0, 0, 0xFF, 0x15, 0, 0, 0, 0, 0xFF, 0x15, 0, 0, 0, 0],
+            code: vec![
+                0xFF, 0x15, 0, 0, 0, 0, 0xFF, 0x15, 0, 0, 0, 0, 0xFF, 0x15, 0, 0, 0, 0,
+            ],
             entry_offset: 6,
             iat_fixups: vec![
                 (2, IAT_SLOT_GET_STD_HANDLE),
@@ -1304,7 +1581,10 @@ mod tests {
         let pe = compile_upq_to_windows_pe64(&module).expect("showcase 02 PE64 compile");
         let info = validate_pe64(&pe).expect("showcase 02 PE64 validation");
         assert_eq!(info.sections.len(), 2);
-        assert_eq!(info.imports[0].symbols, vec!["ExitProcess", "GetStdHandle", "WriteFile"]);
+        assert_eq!(
+            info.imports[0].symbols,
+            vec!["ExitProcess", "GetStdHandle", "WriteFile"]
+        );
         assert_win64_code_and_fixups(&pe, &info, false);
     }
 
@@ -1348,41 +1628,68 @@ mod tests {
         assert_eq!(info.size_of_image, 0x1_4000);
         assert_eq!(pe.len(), 0x1800);
         assert_eq!(le_i32(&pe, 0x200 + 7), 0x4000 - (0x1000 + 11));
-        assert_eq!(le_i32(&pe, 0x200 + 13), (0x3000 + IDATA_IAT_OFFSET as i32) - (0x1000 + 17));
+        assert_eq!(
+            le_i32(&pe, 0x200 + 13),
+            (0x3000 + IDATA_IAT_OFFSET as i32) - (0x1000 + 17)
+        );
     }
 
     #[test]
     fn validate_pe64_rejects_malformed_binaries() {
         let valid = compile_upq_to_windows_pe64(&build_showcase_01_payment_ledger()).unwrap();
-        assert!(matches!(validate_pe64(&valid[..16]), Err(Pe64Error::Truncated { .. })));
+        assert!(matches!(
+            validate_pe64(&valid[..16]),
+            Err(Pe64Error::Truncated { .. })
+        ));
 
         let mut bad_mz = valid.clone();
         bad_mz[0] = b'X';
-        assert!(matches!(validate_pe64(&bad_mz), Err(Pe64Error::InvalidDosMagic(_))));
+        assert!(matches!(
+            validate_pe64(&bad_mz),
+            Err(Pe64Error::InvalidDosMagic(_))
+        ));
 
         let mut bad_pe = valid.clone();
         bad_pe[0x80] = b'X';
-        assert!(matches!(validate_pe64(&bad_pe), Err(Pe64Error::InvalidPeSignature(_))));
+        assert!(matches!(
+            validate_pe64(&bad_pe),
+            Err(Pe64Error::InvalidPeSignature(_))
+        ));
 
         let mut bad_machine = valid.clone();
         bad_machine[0x84..0x86].copy_from_slice(&0x014Cu16.to_le_bytes());
-        assert!(matches!(validate_pe64(&bad_machine), Err(Pe64Error::InvalidMachine(0x014C))));
+        assert!(matches!(
+            validate_pe64(&bad_machine),
+            Err(Pe64Error::InvalidMachine(0x014C))
+        ));
 
         let mut bad_magic = valid.clone();
         bad_magic[0x98..0x9A].copy_from_slice(&0x010Bu16.to_le_bytes());
-        assert!(matches!(validate_pe64(&bad_magic), Err(Pe64Error::InvalidOptionalHeaderMagic(0x010B))));
+        assert!(matches!(
+            validate_pe64(&bad_magic),
+            Err(Pe64Error::InvalidOptionalHeaderMagic(0x010B))
+        ));
 
         let mut bad_subsys = valid.clone();
         bad_subsys[0x98 + 68..0x98 + 70].copy_from_slice(&2u16.to_le_bytes());
-        assert!(matches!(validate_pe64(&bad_subsys), Err(Pe64Error::InvalidSubsystem(2))));
+        assert!(matches!(
+            validate_pe64(&bad_subsys),
+            Err(Pe64Error::InvalidSubsystem(2))
+        ));
 
         let mut bad_dll = valid.clone();
         bad_dll[0x98 + 70..0x98 + 72].copy_from_slice(&0u16.to_le_bytes());
-        assert!(matches!(validate_pe64(&bad_dll), Err(Pe64Error::InvalidDllCharacteristics(0))));
+        assert!(matches!(
+            validate_pe64(&bad_dll),
+            Err(Pe64Error::InvalidDllCharacteristics(0))
+        ));
 
         let mut bad_img_size = valid.clone();
         bad_img_size[0x98 + 56..0x98 + 60].copy_from_slice(&0x1234u32.to_le_bytes());
-        assert!(matches!(validate_pe64(&bad_img_size), Err(Pe64Error::AlignmentViolation(_))));
+        assert!(matches!(
+            validate_pe64(&bad_img_size),
+            Err(Pe64Error::AlignmentViolation(_))
+        ));
     }
 
     #[cfg(feature = "cranelift-backend")]
@@ -1392,9 +1699,21 @@ mod tests {
         use object::{Architecture, Object, ObjectSection};
 
         let cases: [(&str, UpqModule, bool); 4] = [
-            ("showcase_01_payment_ledger", build_showcase_01_payment_ledger(), true),
-            ("showcase_02_fib_compute", build_showcase_02_fib_compute(), false),
-            ("showcase_03_outcome4_async", build_showcase_03_outcome4_async(), true),
+            (
+                "showcase_01_payment_ledger",
+                build_showcase_01_payment_ledger(),
+                true,
+            ),
+            (
+                "showcase_02_fib_compute",
+                build_showcase_02_fib_compute(),
+                false,
+            ),
+            (
+                "showcase_03_outcome4_async",
+                build_showcase_03_outcome4_async(),
+                true,
+            ),
             ("showcase_04_ct_mac", build_showcase_04_ct_mac(), true),
         ];
 
@@ -1406,7 +1725,11 @@ mod tests {
             let parsed = PeFile64::parse(pe_bytes.as_slice())
                 .unwrap_or_else(|e| panic!("{label}: object::PeFile64::parse failed: {e}"));
 
-            assert_eq!(parsed.architecture(), Architecture::X86_64, "{label}: architecture");
+            assert_eq!(
+                parsed.architecture(),
+                Architecture::X86_64,
+                "{label}: architecture"
+            );
             assert_eq!(
                 parsed.entry(),
                 PE64_IMAGE_BASE + u64::from(info.address_of_entry_point),
@@ -1433,21 +1756,33 @@ mod tests {
                 .next()
                 .expect("descriptor read")
                 .expect("kernel32 descriptor present");
-            let dll = import_table.name(desc.name.get(object::LittleEndian)).expect("dll name");
+            let dll = import_table
+                .name(desc.name.get(object::LittleEndian))
+                .expect("dll name");
             assert_eq!(dll, b"kernel32.dll", "{label}: imported DLL");
 
             let mut thunks = import_table
                 .thunks(desc.original_first_thunk.get(object::LittleEndian))
                 .expect("ILT thunks");
             let mut syms = Vec::new();
-            while let Some(thunk) = thunks.next::<object::pe::ImageNtHeaders64>().expect("thunk") {
+            while let Some(thunk) = thunks
+                .next::<object::pe::ImageNtHeaders64>()
+                .expect("thunk")
+            {
                 let (_hint, name) = import_table
                     .hint_name(thunk.address())
                     .expect("hint/name entry");
                 syms.push(String::from_utf8_lossy(name).into_owned());
             }
-            assert_eq!(syms, vec!["ExitProcess", "GetStdHandle", "WriteFile"], "{label}: symbols");
-            assert!(descs.next().expect("end of descriptors").is_none(), "{label}: single DLL");
+            assert_eq!(
+                syms,
+                vec!["ExitProcess", "GetStdHandle", "WriteFile"],
+                "{label}: symbols"
+            );
+            assert!(
+                descs.next().expect("end of descriptors").is_none(),
+                "{label}: single DLL"
+            );
         }
     }
 }

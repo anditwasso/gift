@@ -1,4 +1,5 @@
--- File: Gift/V1/SpacetimeAdjoint.lean — Level-1 Mechanized Core Skeleton (0 sorry, 0 axioms, 0 deps).
+-- File: Gift/V1/SpacetimeAdjoint.lean — Level-1 Mechanized Core Skeleton
+-- (0 sorry, 0 axioms, 0 deps).
 set_option autoImplicit false
 
 namespace Gift.SpacetimeAdjoint
@@ -22,7 +23,8 @@ def Grade.join : Grade → Grade → Grade
   | .irrevHoriz, _           => .irrevHoriz
 
 theorem Grade.join_comm (a b : Grade) : a.join b = b.join a := by cases a <;> cases b <;> rfl
-theorem Grade.join_assoc (a b c : Grade) : (a.join b).join c = a.join (b.join c) := by cases a <;> cases b <;> cases c <;> rfl
+theorem Grade.join_assoc (a b c : Grade) : (a.join b).join c = a.join (b.join c) := by
+  cases a <;> cases b <;> cases c <;> rfl
 theorem Grade.join_idem (a : Grade) : a.join a = a := by cases a <;> rfl
 
 inductive Outcome (α : Type) where
@@ -59,7 +61,8 @@ theorem local_iso_conservation (amt : Nat) (s : LocalState) (h_bal : amt ≤ s.f
     localReserveAdj amt (localReserve amt s) = s ∧
     (localReserveAdj amt (localReserve amt s)).total = s.total := by
   have h_eq : localReserveAdj amt (localReserve amt s) = s := by
-    cases s with | mk free reserved =>
+    cases s with
+    | mk free reserved =>
       have h_res : amt ≤ reserved + amt := Nat.le_add_left amt reserved
       simp only [localReserve, localReserveAdj, h_bal, h_res, ite_true]
       rw [Nat.sub_add_cancel h_bal, Nat.add_sub_cancel reserved amt]

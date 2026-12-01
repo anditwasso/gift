@@ -167,19 +167,26 @@ theorem mergeAll_init_join {α : Type u} [JoinSemilattice α]
     mergeAll (a ⊔ b) msgs = a ⊔ mergeAll b msgs := by
   induction msgs generalizing b with
   | nil => rfl
-  | cons m _ ih => simp only [mergeAll, List.foldl]; rw [JoinSemilattice.join_assoc]; exact ih (b ⊔ m)
+  | cons m _ ih =>
+      simp only [mergeAll, List.foldl]
+      rw [JoinSemilattice.join_assoc]
+      exact ih (b ⊔ m)
 
 theorem mergeAll_cons_eq {α : Type u} [JoinSemilattice α]
     (init m : α) (ms : List α) :
     mergeAll init (m :: ms) = m ⊔ mergeAll init ms := by
-  simp only [mergeAll, List.foldl]; rw [JoinSemilattice.join_comm init m]; exact mergeAll_init_join m init ms
+  simp only [mergeAll, List.foldl]
+  rw [JoinSemilattice.join_comm init m]
+  exact mergeAll_init_join m init ms
 
 theorem mergeAll_monotone_init {α : Type u} [JoinSemilattice α]
     (init : α) (msgs : List α) :
     JoinSemilattice.le init (mergeAll init msgs) := by
   induction msgs with
   | nil => exact join_le_refl init
-  | cons m ms ih => rw [mergeAll_cons_eq]; exact join_le_trans ih (le_join_right m (mergeAll init ms))
+  | cons m ms ih =>
+      rw [mergeAll_cons_eq]
+      exact join_le_trans ih (le_join_right m (mergeAll init ms))
 
 theorem mergeAll_mem_le {α : Type u} [JoinSemilattice α]
     (init m : α) (msgs : List α) (hMem : m ∈ msgs) :
@@ -199,7 +206,8 @@ theorem mergeAll_subset_le {α : Type u} [JoinSemilattice α]
   | nil => exact mergeAll_monotone_init init ys
   | cons x xs' ih =>
     rw [mergeAll_cons_eq]
-    exact join_lub (mergeAll_mem_le init x ys (hSub x (.head xs'))) (ih fun m hm => hSub m (.tail x hm))
+    exact join_lub (mergeAll_mem_le init x ys (hSub x (.head xs')))
+      (ih fun m hm => hSub m (.tail x hm))
 
 theorem calm_convergence_same_set {α : Type u} [JoinSemilattice α]
     (init : α) (xs ys : List α) (hSame : ∀ m, m ∈ xs ↔ m ∈ ys) :
@@ -221,8 +229,14 @@ theorem listPerm_mem_iff {α : Type u} {xs ys : List α} (hP : ListPerm xs ys) (
   | skip _ _ ih => simp only [List.mem_cons, ih]
   | swap _ _ _ =>
     simp only [List.mem_cons]
-    exact ⟨fun | .inl h => .inr (.inl h) | .inr (.inl h) => .inl h | .inr (.inr h) => .inr (.inr h),
-           fun | .inl h => .inr (.inl h) | .inr (.inl h) => .inl h | .inr (.inr h) => .inr (.inr h)⟩
+    exact ⟨fun
+        | .inl h => .inr (.inl h)
+        | .inr (.inl h) => .inl h
+        | .inr (.inr h) => .inr (.inr h),
+      fun
+        | .inl h => .inr (.inl h)
+        | .inr (.inl h) => .inl h
+        | .inr (.inr h) => .inr (.inr h)⟩
   | trans _ _ ih₁ ih₂ => exact Iff.trans ih₁ ih₂
 
 theorem calm_perm_convergence {α : Type u} [JoinSemilattice α]
@@ -235,7 +249,10 @@ theorem calm_duplicate_convergence {α : Type u} [JoinSemilattice α]
     mergeAll init (x :: x :: xs) = mergeAll init (x :: xs) :=
   calm_convergence_same_set init (x :: x :: xs) (x :: xs) fun _ => by
     simp only [List.mem_cons]
-    exact ⟨fun | .inl h => .inl h | .inr h => h, .inr⟩
+    exact ⟨fun
+        | .inl h => .inl h
+        | .inr h => h,
+      .inr⟩
 
 theorem calm_replay_convergence {α : Type u} [JoinSemilattice α]
     (init : α) (xs : List α) :
@@ -308,8 +325,12 @@ theorem dual_session_termination {T : Type} (s : SessionTy T) :
     ∃ ts : List T, SessionSteps (s, dual s) ts (.endS, .endS) := by
   induction s with
   | endS => exact ⟨[], .refl (.endS, .endS)⟩
-  | send t s' ih => rcases ih with ⟨ts, h⟩; exact ⟨t :: ts, .step (.sendRecv t s' (dual s')) h⟩
-  | recv t s' ih => rcases ih with ⟨ts, h⟩; exact ⟨t :: ts, .step (.recvSend t s' (dual s')) h⟩
+  | send t s' ih =>
+      rcases ih with ⟨ts, h⟩
+      exact ⟨t :: ts, .step (.sendRecv t s' (dual s')) h⟩
+  | recv t s' ih =>
+      rcases ih with ⟨ts, h⟩
+      exact ⟨t :: ts, .step (.recvSend t s' (dual s')) h⟩
 
 end MpstDualSession
 

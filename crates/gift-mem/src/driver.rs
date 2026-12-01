@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use gift_ir::diag::{DiagCode, DiagSeverity, Diagnostic};
 use gift_ir::module::{IrFnSig, IrTypeInfo};
 use gift_ir::span::Span;
-use gift_ir::upq::{MultGrade, NodeFlags, NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode, ZoneTag};
+use gift_ir::upq::{
+    MultGrade, NodeFlags, NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode, ZoneTag,
+};
 
 use crate::nll::{
     BasicBlock, BorrowCfg, BorrowChecker, BorrowError, BorrowKind, MAX_LOANS, Point, Stmt,
@@ -36,7 +38,10 @@ impl MemCheckReport {
     /// Returns `true` iff no error-severity diagnostics were emitted.
     #[must_use]
     pub fn is_ok(&self) -> bool {
-        !self.diagnostics.iter().any(|d| d.severity == DiagSeverity::Error)
+        !self
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == DiagSeverity::Error)
     }
 }
 
@@ -65,19 +70,53 @@ enum Inline3Shape {
 
 const fn inline3_shape(op: OpCode) -> Inline3Shape {
     match op {
-        OpCode::Nop | OpCode::Param | OpCode::Jump | OpCode::Trap | OpCode::Unreachable
-        | OpCode::ConstInt | OpCode::ConstFloat | OpCode::ConstBool | OpCode::ConstSym
-        | OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot | OpCode::Alloc
-        | OpCode::EndLoan | OpCode::Fence | OpCode::EffPerform | OpCode::EffHandle
+        OpCode::Nop
+        | OpCode::Param
+        | OpCode::Jump
+        | OpCode::Trap
+        | OpCode::Unreachable
+        | OpCode::ConstInt
+        | OpCode::ConstFloat
+        | OpCode::ConstBool
+        | OpCode::ConstSym
+        | OpCode::ConstUnit
+        | OpCode::ZeroInit
+        | OpCode::StackSlot
+        | OpCode::Alloc
+        | OpCode::EndLoan
+        | OpCode::Fence
+        | OpCode::EffPerform
+        | OpCode::EffHandle
         | OpCode::EpochBarrier => Inline3Shape::None,
         OpCode::Call | OpCode::TailCall => Inline3Shape::Bc,
-        OpCode::Branch | OpCode::Switch | OpCode::Return | OpCode::INeg | OpCode::FNeg
-        | OpCode::BitNot | OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast
-        | OpCode::IntToFloat | OpCode::FloatToInt | OpCode::Load | OpCode::FieldAddr
-        | OpCode::BorrowShared | OpCode::BorrowMut | OpCode::Dup | OpCode::Drop
-        | OpCode::DropReuse | OpCode::CowCheck | OpCode::TupleProj | OpCode::StructProj
-        | OpCode::EnumTag | OpCode::EnumPayload | OpCode::SliceLen | OpCode::Assert
-        | OpCode::Assume | OpCode::CtDeclassify => Inline3Shape::A,
+        OpCode::Branch
+        | OpCode::Switch
+        | OpCode::Return
+        | OpCode::INeg
+        | OpCode::FNeg
+        | OpCode::BitNot
+        | OpCode::SExt
+        | OpCode::ZExt
+        | OpCode::Trunc
+        | OpCode::BitCast
+        | OpCode::IntToFloat
+        | OpCode::FloatToInt
+        | OpCode::Load
+        | OpCode::FieldAddr
+        | OpCode::BorrowShared
+        | OpCode::BorrowMut
+        | OpCode::Dup
+        | OpCode::Drop
+        | OpCode::DropReuse
+        | OpCode::CowCheck
+        | OpCode::TupleProj
+        | OpCode::StructProj
+        | OpCode::EnumTag
+        | OpCode::EnumPayload
+        | OpCode::SliceLen
+        | OpCode::Assert
+        | OpCode::Assume
+        | OpCode::CtDeclassify => Inline3Shape::A,
         OpCode::Select | OpCode::CtSelect | OpCode::MemCopy | OpCode::SliceSet => Inline3Shape::Abc,
         _ => Inline3Shape::Ab,
     }
@@ -124,7 +163,10 @@ impl<'a> MemDriver<'a> {
         let mut borrow_cfg = BorrowCfg::new(blocks[0].id);
 
         for blk in blocks {
-            for (offset, &node) in self.arena.nodes[blk.node_start..blk.node_end].iter().enumerate() {
+            for (offset, &node) in self.arena.nodes[blk.node_start..blk.node_end]
+                .iter()
+                .enumerate()
+            {
                 let node_idx = blk.node_start + offset;
                 let node_id = index_to_u32(node_idx);
                 let Some(op) = node.opcode() else { continue };
@@ -133,10 +175,16 @@ impl<'a> MemDriver<'a> {
                         self.declared_slots.insert(node_id);
                         self.slot_places.insert(node_id, Place::local(node_id));
                         self.uniqueness.insert(node_id, Uniqueness::Unique);
-                        let fields = self.arena.types.get(node_idx).copied().and_then(|ty| {
-                            self.slot_types.insert(node_id, ty);
-                            self.lookup_type(ty)
-                        }).map_or(0, |info| info.field_count);
+                        let fields = self
+                            .arena
+                            .types
+                            .get(node_idx)
+                            .copied()
+                            .and_then(|ty| {
+                                self.slot_types.insert(node_id, ty);
+                                self.lookup_type(ty)
+                            })
+                            .map_or(0, |info| info.field_count);
                         if fields > 0 {
                             init_trie.declare_local_with_fields(node_id, fields);
                             borrow_cfg.declare_local_with_fields(node_id, fields);
@@ -147,10 +195,17 @@ impl<'a> MemDriver<'a> {
                     }
                     OpCode::Param => {
                         self.uniqueness.insert(node_id, Uniqueness::Unique);
-                        let param_ty = self.arena.types.get(node_idx).copied().filter(|ty| !ty.is_none())
+                        let param_ty = self
+                            .arena
+                            .types
+                            .get(node_idx)
+                            .copied()
+                            .filter(|ty| !ty.is_none())
                             .or_else(|| self.sig.param_types.get(node.a as usize).copied());
                         let is_linear = node.meta_decoded().mult_grade() == MultGrade::Linear
-                            || param_ty.and_then(|ty| self.lookup_type(ty)).is_some_and(|info| info.is_linear);
+                            || param_ty
+                                .and_then(|ty| self.lookup_type(ty))
+                                .is_some_and(|info| info.is_linear);
                         if is_linear {
                             self.linear_params.insert(node_id);
                             if let Some(ty) = param_ty {
@@ -165,7 +220,11 @@ impl<'a> MemDriver<'a> {
                     }
                     OpCode::FieldAddr | OpCode::IndexAddr => {
                         let base = self.resolve_place(node.a);
-                        let p = if op == OpCode::FieldAddr { base.field(node.b) } else { base.index() };
+                        let p = if op == OpCode::FieldAddr {
+                            base.field(node.b)
+                        } else {
+                            base.index()
+                        };
                         self.slot_places.insert(node_id, p);
                     }
                     OpCode::BorrowShared | OpCode::BorrowMut => {
@@ -192,7 +251,12 @@ impl<'a> MemDriver<'a> {
         match node.meta_decoded().operand_enc() {
             OperandEnc::ExtSlice => match op {
                 OpCode::Phi => {
-                    for pair in self.arena.ext_slice(node.a, node.b).into_iter().flat_map(|s| s.as_chunks::<2>().0) {
+                    for pair in self
+                        .arena
+                        .ext_slice(node.a, node.b)
+                        .into_iter()
+                        .flat_map(|s| s.as_chunks::<2>().0)
+                    {
                         push(pair[1]);
                     }
                 }
@@ -222,11 +286,17 @@ impl<'a> MemDriver<'a> {
     /// Returns `true` when `op` moves/consumes an SSA linear parameter passed as an operand
     /// (as opposed to merely borrowing or inspecting it).
     const fn op_consumes_linear_param(op: OpCode) -> bool {
-        !matches!(op, OpCode::BorrowShared | OpCode::BorrowMut | OpCode::EndLoan | OpCode::CowCheck)
+        !matches!(
+            op,
+            OpCode::BorrowShared | OpCode::BorrowMut | OpCode::EndLoan | OpCode::CowCheck
+        )
     }
 
     fn is_linear_slot(&self, root: u32) -> bool {
-        self.slot_types.get(&root).and_then(|&ty| self.lookup_type(ty)).is_some_and(|info| info.is_linear)
+        self.slot_types
+            .get(&root)
+            .and_then(|&ty| self.lookup_type(ty))
+            .is_some_and(|info| info.is_linear)
             || self.linear_params.contains(&root)
     }
 
@@ -247,7 +317,10 @@ impl<'a> MemDriver<'a> {
                 let mut acc = (blk.id == entry_id).then(|| init_trie.clone());
                 for &p in preds.get(&blk.id).into_iter().flatten() {
                     if let Some(pred_out) = block_out.get(&p) {
-                        acc = Some(acc.map_or_else(|| pred_out.clone(), |ex| PlaceTrie::join_branches(&ex, pred_out)));
+                        acc = Some(acc.map_or_else(
+                            || pred_out.clone(),
+                            |ex| PlaceTrie::join_branches(&ex, pred_out),
+                        ));
                     }
                 }
                 let Some(in_state) = acc else { continue };
@@ -296,7 +369,10 @@ impl<'a> MemDriver<'a> {
         let mut stmts: Vec<Stmt> = Vec::new();
         let mut checked = 0usize;
 
-        for (offset, &node) in self.arena.nodes[blk.node_start..blk.node_end].iter().enumerate() {
+        for (offset, &node) in self.arena.nodes[blk.node_start..blk.node_end]
+            .iter()
+            .enumerate()
+        {
             checked += 1;
             let node_idx = blk.node_start + offset;
             let node_id = index_to_u32(node_idx);
@@ -308,7 +384,12 @@ impl<'a> MemDriver<'a> {
             // and track consumption of linear `Param`s.
             for op_ref in self.operand_node_refs(op, &node) {
                 if self.loan_holders.contains(&op_ref) {
-                    self.record_stmt(blk.id, node_idx, &mut stmts, Stmt::UseHolder { holder: op_ref });
+                    self.record_stmt(
+                        blk.id,
+                        node_idx,
+                        &mut stmts,
+                        Stmt::UseHolder { holder: op_ref },
+                    );
                 }
                 if Self::op_consumes_linear_param(op)
                     && self.linear_params.contains(&op_ref)
@@ -323,10 +404,21 @@ impl<'a> MemDriver<'a> {
                     let place = self.resolve_place(node.a);
                     if self.declared_slots.contains(&place.root) {
                         let is_store = op == OpCode::Store;
-                        let act = if is_store { "cannot store to" } else { "cannot drop" };
-                        self.check_conflicts(&active_loans, &place, false, (DiagCode::EMemMoveWhileBorrowed, span, act));
+                        let act = if is_store {
+                            "cannot store to"
+                        } else {
+                            "cannot drop"
+                        };
+                        self.check_conflicts(
+                            &active_loans,
+                            &place,
+                            false,
+                            (DiagCode::EMemMoveWhileBorrowed, span, act),
+                        );
                         let stmt = if is_store {
-                            if self.is_linear_slot(place.root) && trie.check_readable(&place).is_ok() {
+                            if self.is_linear_slot(place.root)
+                                && trie.check_readable(&place).is_ok()
+                            {
                                 self.push_diag(DiagCode::EMemLinearEarlyExit, span, format!("cannot overwrite live unconsumed linear stack slot {} in `{}`", place.root, self.sig.name));
                             }
                             if let Err(err) = trie.mark_init(&place) {
@@ -348,8 +440,15 @@ impl<'a> MemDriver<'a> {
                         if let Err(err) = trie.check_readable(&place) {
                             self.emit_place_error(span, &err);
                         }
-                        self.check_conflicts(&active_loans, &place, true, (DiagCode::EMemMoveWhileBorrowed, span, "cannot load from"));
-                        let stmt = if self.load_moves_place(node.meta_decoded().mult_grade(), place.root) {
+                        self.check_conflicts(
+                            &active_loans,
+                            &place,
+                            true,
+                            (DiagCode::EMemMoveWhileBorrowed, span, "cannot load from"),
+                        );
+                        let stmt = if self
+                            .load_moves_place(node.meta_decoded().mult_grade(), place.root)
+                        {
                             let _ = trie.mark_moved(&place);
                             Stmt::Move { place }
                         } else {
@@ -363,7 +462,11 @@ impl<'a> MemDriver<'a> {
                 }
                 OpCode::BorrowShared | OpCode::BorrowMut => {
                     let is_mut = op == OpCode::BorrowMut;
-                    let kind = if is_mut { BorrowKind::Mut } else { BorrowKind::Shared };
+                    let kind = if is_mut {
+                        BorrowKind::Mut
+                    } else {
+                        BorrowKind::Shared
+                    };
                     let place = self.resolve_place(node.a);
                     if self.declared_slots.contains(&place.root) {
                         if let Err(err) = trie.check_readable(&place) {
@@ -372,15 +475,44 @@ impl<'a> MemDriver<'a> {
                         if active_loans.len() >= MAX_LOANS {
                             self.push_diag(DiagCode::EMemLoanLimit, span, format!("active borrow count exceeded 64-loan limit ({MAX_LOANS}) at node {node_id}"));
                         }
-                        let act = if is_mut { "conflicting Mut borrow of" } else { "conflicting Shared borrow of" };
-                        self.check_conflicts(&active_loans, &place, !is_mut, (DiagCode::EMemDisjointFail, span, act));
-                        active_loans.insert(node_id, ActiveLoan { place: place.clone(), kind });
-                        self.record_stmt(blk.id, node_idx, &mut stmts, Stmt::Borrow { holder: node_id, place, kind });
+                        let act = if is_mut {
+                            "conflicting Mut borrow of"
+                        } else {
+                            "conflicting Shared borrow of"
+                        };
+                        self.check_conflicts(
+                            &active_loans,
+                            &place,
+                            !is_mut,
+                            (DiagCode::EMemDisjointFail, span, act),
+                        );
+                        active_loans.insert(
+                            node_id,
+                            ActiveLoan {
+                                place: place.clone(),
+                                kind,
+                            },
+                        );
+                        self.record_stmt(
+                            blk.id,
+                            node_idx,
+                            &mut stmts,
+                            Stmt::Borrow {
+                                holder: node_id,
+                                place,
+                                kind,
+                            },
+                        );
                     }
                 }
                 OpCode::EndLoan => {
                     active_loans.remove(&node.a);
-                    self.record_stmt(blk.id, node_idx, &mut stmts, Stmt::StorageDead { local: node.a });
+                    self.record_stmt(
+                        blk.id,
+                        node_idx,
+                        &mut stmts,
+                        Stmt::StorageDead { local: node.a },
+                    );
                 }
                 OpCode::Dup => {
                     self.uniqueness.insert(node.a, Uniqueness::Shared);
@@ -394,9 +526,14 @@ impl<'a> MemDriver<'a> {
                     let target_u = if node.c != 0 {
                         Uniqueness::Shared
                     } else {
-                        self.uniqueness.get(&node.a).copied().unwrap_or(Uniqueness::Shared)
+                        self.uniqueness
+                            .get(&node.a)
+                            .copied()
+                            .unwrap_or(Uniqueness::Shared)
                     };
-                    if let Err(err) = (CowClonePolicy { forbid_cow_clone }).check_static_mutation(target_u) {
+                    if let Err(err) =
+                        (CowClonePolicy { forbid_cow_clone }).check_static_mutation(target_u)
+                    {
                         let code = err.diag_code().unwrap_or(DiagCode::EMemPromoteForbidden);
                         self.push_diag(code, span, format!("forbid_cow_clone violation in `{}` at node {node_id} on target {}: {err}", self.sig.name, node.a));
                     }
@@ -410,20 +547,38 @@ impl<'a> MemDriver<'a> {
     fn emit_nll_errors(&mut self, errors: &[BorrowError]) {
         for err in errors {
             let (code, span, msg) = match err {
-                BorrowError::MutWhileBorrowed { point, place, conflicting_loan } => (
-                    DiagCode::EMemMoveWhileBorrowed, self.span_for_point(*point),
-                    format!("cannot mutate or move slot {} while loan {} is live", place.root, conflicting_loan.0),
+                BorrowError::MutWhileBorrowed {
+                    point,
+                    place,
+                    conflicting_loan,
+                } => (
+                    DiagCode::EMemMoveWhileBorrowed,
+                    self.span_for_point(*point),
+                    format!(
+                        "cannot mutate or move slot {} while loan {} is live",
+                        place.root, conflicting_loan.0
+                    ),
                 ),
-                BorrowError::ReadWhileMutBorrowed { point, place, conflicting_loan } => (
-                    DiagCode::EMemMoveWhileBorrowed, self.span_for_point(*point),
-                    format!("cannot read slot {} while mutable loan {} is live", place.root, conflicting_loan.0),
+                BorrowError::ReadWhileMutBorrowed {
+                    point,
+                    place,
+                    conflicting_loan,
+                } => (
+                    DiagCode::EMemMoveWhileBorrowed,
+                    self.span_for_point(*point),
+                    format!(
+                        "cannot read slot {} while mutable loan {} is live",
+                        place.root, conflicting_loan.0
+                    ),
                 ),
                 BorrowError::UseAfterMove { point, place } => (
-                    DiagCode::EMemLinearSplitState, self.span_for_point(*point),
+                    DiagCode::EMemLinearSplitState,
+                    self.span_for_point(*point),
                     format!("use of uninitialized or moved slot {}", place.root),
                 ),
                 BorrowError::LoanBudgetExceeded { attempted, limit } => (
-                    DiagCode::EMemLoanLimit, Span::DUMMY,
+                    DiagCode::EMemLoanLimit,
+                    Span::DUMMY,
                     format!("loan budget exceeded: attempted {attempted} loans (limit {limit})"),
                 ),
             };
@@ -437,43 +592,79 @@ impl<'a> MemDriver<'a> {
             let root = drop_ob.place.root;
             if self.linear_params.contains(&root) {
                 let span = self.span_for_node(root as usize);
-                self.push_diag(DiagCode::EMemLinearEarlyExit, span, format!("linear parameter (node {root}) left unconsumed on exit of `{}`", self.sig.name));
+                self.push_diag(
+                    DiagCode::EMemLinearEarlyExit,
+                    span,
+                    format!(
+                        "linear parameter (node {root}) left unconsumed on exit of `{}`",
+                        self.sig.name
+                    ),
+                );
                 continue;
             }
             stack_drop_count += 1;
             if self.is_linear_slot(root) {
                 let span = self.span_for_node(root as usize);
-                self.push_diag(DiagCode::EMemLinearEarlyExit, span, format!("linear stack slot {root} left unconsumed on exit of `{}`", self.sig.name));
+                self.push_diag(
+                    DiagCode::EMemLinearEarlyExit,
+                    span,
+                    format!(
+                        "linear stack slot {root} left unconsumed on exit of `{}`",
+                        self.sig.name
+                    ),
+                );
             }
         }
         stack_drop_count
     }
 
-    fn check_conflicts(&mut self, loans: &BTreeMap<u32, ActiveLoan>, place: &Place, mut_only: bool, (code, span, action): (DiagCode, Span, &str)) {
+    fn check_conflicts(
+        &mut self,
+        loans: &BTreeMap<u32, ActiveLoan>,
+        place: &Place,
+        mut_only: bool,
+        (code, span, action): (DiagCode, Span, &str),
+    ) {
         for (&loan_node, loan) in loans {
             if (!mut_only || loan.kind == BorrowKind::Mut) && places_conflict(place, &loan.place) {
-                self.push_diag(code, span, format!("{action} slot {} while borrow from node {loan_node} is active", place.root));
+                self.push_diag(
+                    code,
+                    span,
+                    format!(
+                        "{action} slot {} while borrow from node {loan_node} is active",
+                        place.root
+                    ),
+                );
             }
         }
     }
 
     fn record_stmt(&mut self, blk_id: u32, node_idx: usize, stmts: &mut Vec<Stmt>, stmt: Stmt) {
-        self.point_to_node.insert(Point::new(blk_id, index_to_u32(stmts.len())), node_idx);
+        self.point_to_node
+            .insert(Point::new(blk_id, index_to_u32(stmts.len())), node_idx);
         stmts.push(stmt);
     }
 
     fn push_diag(&mut self, code: DiagCode, span: Span, message: String) {
-        if self.emitted.insert((span.file.as_u32(), span.start, span.end, code)) {
-            self.diagnostics.push(Diagnostic::error(code, span, message));
+        if self
+            .emitted
+            .insert((span.file.as_u32(), span.start, span.end, code))
+        {
+            self.diagnostics
+                .push(Diagnostic::error(code, span, message));
         }
     }
 
     fn emit_place_error(&mut self, span: Span, err: &PlaceError) {
         let msg = match err {
             PlaceError::UnknownLocal(id) => format!("access to undeclared stack slot {id}"),
-            PlaceError::UseOfUninit(p) => format!("use before initialization of stack slot {}", p.root),
+            PlaceError::UseOfUninit(p) => {
+                format!("use before initialization of stack slot {}", p.root)
+            }
             PlaceError::UseAfterMove(p) => format!("use after move of stack slot {}", p.root),
-            PlaceError::UseOfPartiallyMoved(p) => format!("use of partially moved stack slot {}", p.root),
+            PlaceError::UseOfPartiallyMoved(p) => {
+                format!("use of partially moved stack slot {}", p.root)
+            }
         };
         self.push_diag(DiagCode::EMemLinearSplitState, span, msg);
     }
@@ -492,19 +683,34 @@ impl<'a> MemDriver<'a> {
 
     fn load_moves_place(&self, mult: MultGrade, slot_root: u32) -> bool {
         matches!(mult, MultGrade::Linear | MultGrade::Affine)
-            || self.slot_types.get(&slot_root).and_then(|&ty| self.lookup_type(ty)).is_some_and(|info| info.is_linear || !info.is_copy)
+            || self
+                .slot_types
+                .get(&slot_root)
+                .and_then(|&ty| self.lookup_type(ty))
+                .is_some_and(|info| info.is_linear || !info.is_copy)
     }
 
     fn resolve_place(&self, node_ref: u32) -> Place {
-        self.slot_places.get(&node_ref).cloned().unwrap_or_else(|| Place::local(node_ref))
+        self.slot_places
+            .get(&node_ref)
+            .cloned()
+            .unwrap_or_else(|| Place::local(node_ref))
     }
 
     fn span_for_node(&self, node_idx: usize) -> Span {
-        self.arena.debug_spans.get(node_idx).copied().map(Span::from).unwrap_or(Span::DUMMY)
+        self.arena
+            .debug_spans
+            .get(node_idx)
+            .copied()
+            .map(Span::from)
+            .unwrap_or(Span::DUMMY)
     }
 
     fn span_for_point(&self, point: Point) -> Span {
-        self.point_to_node.get(&point).copied().map_or(Span::DUMMY, |idx| self.span_for_node(idx))
+        self.point_to_node
+            .get(&point)
+            .copied()
+            .map_or(Span::DUMMY, |idx| self.span_for_node(idx))
     }
 }
 
@@ -526,7 +732,8 @@ pub fn check_upq_function_mem(
 
     let has_cfg_edges = blocks.iter().any(|b| !b.successors.is_empty());
     let block_in_tries = if has_cfg_edges {
-        let mut preds: BTreeMap<u32, Vec<u32>> = blocks.iter().map(|b| (b.id, Vec::new())).collect();
+        let mut preds: BTreeMap<u32, Vec<u32>> =
+            blocks.iter().map(|b| (b.id, Vec::new())).collect();
         for blk in &blocks {
             for &succ in &blk.successors {
                 if let Some(list) = preds.get_mut(&succ) {
@@ -545,7 +752,10 @@ pub fn check_upq_function_mem(
 
     for blk in &blocks {
         let mut trie = if has_cfg_edges {
-            block_in_tries.get(&blk.id).cloned().unwrap_or_else(|| init_trie.clone())
+            block_in_tries
+                .get(&blk.id)
+                .cloned()
+                .unwrap_or_else(|| init_trie.clone())
         } else {
             linear_trie.clone()
         };
@@ -558,7 +768,10 @@ pub fn check_upq_function_mem(
             linear_trie = trie.clone();
         }
         if blk.successors.is_empty() {
-            final_trie = Some(match final_trie { Some(ex) => PlaceTrie::join_branches(&ex, &trie), None => trie });
+            final_trie = Some(match final_trie {
+                Some(ex) => PlaceTrie::join_branches(&ex, &trie),
+                None => trie,
+            });
         }
     }
 
@@ -566,7 +779,11 @@ pub fn check_upq_function_mem(
     driver.emit_nll_errors(&nll_analysis.errors);
     let lifo_drop_slots = driver.check_linear_exits(&final_trie.unwrap_or(linear_trie));
 
-    MemCheckReport { checked_nodes, lifo_drop_slots, diagnostics: driver.diagnostics }
+    MemCheckReport {
+        checked_nodes,
+        lifo_drop_slots,
+        diagnostics: driver.diagnostics,
+    }
 }
 
 fn collect_block_slices(arena: &UpqFunctionArena) -> Vec<BlockSlice> {
@@ -574,16 +791,36 @@ fn collect_block_slices(arena: &UpqFunctionArena) -> Vec<BlockSlice> {
         return if arena.nodes.is_empty() {
             Vec::new()
         } else {
-            vec![BlockSlice { id: 0, node_start: 0, node_end: arena.nodes.len(), successors: Vec::new() }]
+            vec![BlockSlice {
+                id: 0,
+                node_start: 0,
+                node_end: arena.nodes.len(),
+                successors: Vec::new(),
+            }]
         };
     }
 
-    arena.block_spans.iter().enumerate().map(|(idx, blk)| {
-        let start = (blk.node_start as usize).min(arena.nodes.len());
-        let end = start.saturating_add(blk.node_len as usize).min(arena.nodes.len());
-        let successors = arena.ext_slice(blk.succ_start, blk.succ_len).map(<[u32]>::to_vec).unwrap_or_default();
-        BlockSlice { id: index_to_u32(idx), node_start: start, node_end: end, successors }
-    }).collect()
+    arena
+        .block_spans
+        .iter()
+        .enumerate()
+        .map(|(idx, blk)| {
+            let start = (blk.node_start as usize).min(arena.nodes.len());
+            let end = start
+                .saturating_add(blk.node_len as usize)
+                .min(arena.nodes.len());
+            let successors = arena
+                .ext_slice(blk.succ_start, blk.succ_len)
+                .map(<[u32]>::to_vec)
+                .unwrap_or_default();
+            BlockSlice {
+                id: index_to_u32(idx),
+                node_start: start,
+                node_end: end,
+                successors,
+            }
+        })
+        .collect()
 }
 
 fn index_to_u32(idx: usize) -> u32 {
@@ -626,9 +863,15 @@ mod tests {
         }
 
         fn op(&mut self, op: OpCode, args: (u32, u32, u32), ty: TypeId) -> u32 {
-            let meta = NodeMeta::pack(self.zone, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3);
+            let meta = NodeMeta::pack(
+                self.zone,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                OperandEnc::Inline3,
+            );
             let node = UpqNode::new(op, meta, NodeFlags::EMPTY, args.0, args.1, args.2);
-            let span = DebugSpan::new(self.next_span * 5, self.next_span * 5 + 4).unwrap_or(DebugSpan::DUMMY);
+            let span = DebugSpan::new(self.next_span * 5, self.next_span * 5 + 4)
+                .unwrap_or(DebugSpan::DUMMY);
             self.next_span += 1;
             self.arena.push_node(node, ty, span).raw()
         }
@@ -666,7 +909,11 @@ mod tests {
         f.op(OpCode::CowCheck, (slot, 1, 0), TY_UNIT);
 
         let report = f.check();
-        assert!(report.is_ok(), "unexpected diagnostics: {:?}", report.diagnostics);
+        assert!(
+            report.is_ok(),
+            "unexpected diagnostics: {:?}",
+            report.diagnostics
+        );
         assert_eq!(report.checked_nodes, 7);
         assert_eq!(report.lifo_drop_slots, 1);
     }
@@ -682,7 +929,11 @@ mod tests {
         assert_eq!(report.checked_nodes, 2);
         assert_eq!(report.lifo_drop_slots, 0);
         assert!(
-            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemLinearSplitState && d.message.contains("use before initialization")),
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagCode::EMemLinearSplitState
+                    && d.message.contains("use before initialization")),
             "expected use-before-init diagnostic, got {:?}",
             report.diagnostics
         );
@@ -699,7 +950,10 @@ mod tests {
         assert!(!report.is_ok());
         assert_eq!(report.checked_nodes, 3);
         assert!(
-            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemPromoteForbidden),
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagCode::EMemPromoteForbidden),
             "expected E-MEM-PROMOTE-FORBIDDEN diagnostic, got {:?}",
             report.diagnostics
         );
@@ -717,7 +971,10 @@ mod tests {
         let report = f.check();
         assert!(!report.is_ok());
         assert!(
-            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemMoveWhileBorrowed),
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagCode::EMemMoveWhileBorrowed),
             "expected E-MEM-MOVE-WHILE-BORROWED diagnostic, got {:?}",
             report.diagnostics
         );
@@ -728,21 +985,73 @@ mod tests {
         let mut b = CfgBuilder::new();
         let b0 = b.new_block();
         let b1 = b.new_block();
-        let meta = NodeMeta::pack(ZoneTag::ZoneB, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3);
-        let term_meta = NodeMeta::pack(ZoneTag::ZoneB, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3);
+        let meta = NodeMeta::pack(
+            ZoneTag::ZoneB,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        );
+        let term_meta = NodeMeta::pack(
+            ZoneTag::ZoneB,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            OperandEnc::Inline3,
+        );
         let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
 
         b.switch_to_block(b0);
-        let slot = b.emit(UpqNode::new(OpCode::StackSlot, meta, NodeFlags::EMPTY, 0, 0, 0), TY_I64, DebugSpan::new(0, 4).unwrap());
-        let val = b.emit(UpqNode::new(OpCode::ConstInt, meta, NodeFlags::EMPTY, 1, 0, 0), TY_I64, DebugSpan::new(5, 9).unwrap());
-        b.emit(UpqNode::new(OpCode::Store, meta, NodeFlags::EMPTY, slot.raw(), val.raw(), 0), TY_UNIT, DebugSpan::new(10, 14).unwrap());
-        let loan = b.emit(UpqNode::new(OpCode::BorrowMut, meta, NodeFlags::EMPTY, slot.raw(), 0, 0), TY_I64, DebugSpan::new(15, 19).unwrap());
-        b.emit(UpqNode::new(OpCode::Jump, term_meta, term_flags, b1.raw(), 0, 0), TY_UNIT, DebugSpan::new(20, 24).unwrap());
+        let slot = b.emit(
+            UpqNode::new(OpCode::StackSlot, meta, NodeFlags::EMPTY, 0, 0, 0),
+            TY_I64,
+            DebugSpan::new(0, 4).unwrap(),
+        );
+        let val = b.emit(
+            UpqNode::new(OpCode::ConstInt, meta, NodeFlags::EMPTY, 1, 0, 0),
+            TY_I64,
+            DebugSpan::new(5, 9).unwrap(),
+        );
+        b.emit(
+            UpqNode::new(
+                OpCode::Store,
+                meta,
+                NodeFlags::EMPTY,
+                slot.raw(),
+                val.raw(),
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::new(10, 14).unwrap(),
+        );
+        let loan = b.emit(
+            UpqNode::new(OpCode::BorrowMut, meta, NodeFlags::EMPTY, slot.raw(), 0, 0),
+            TY_I64,
+            DebugSpan::new(15, 19).unwrap(),
+        );
+        b.emit(
+            UpqNode::new(OpCode::Jump, term_meta, term_flags, b1.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::new(20, 24).unwrap(),
+        );
         b.add_edge(b0, b1);
 
         b.switch_to_block(b1);
-        b.emit(UpqNode::new(OpCode::Store, meta, NodeFlags::EMPTY, slot.raw(), val.raw(), 0), TY_UNIT, DebugSpan::new(25, 29).unwrap());
-        b.emit(UpqNode::new(OpCode::Load, meta, NodeFlags::EMPTY, loan.raw(), 0, 0), TY_I64, DebugSpan::new(30, 34).unwrap());
+        b.emit(
+            UpqNode::new(
+                OpCode::Store,
+                meta,
+                NodeFlags::EMPTY,
+                slot.raw(),
+                val.raw(),
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::new(25, 29).unwrap(),
+        );
+        b.emit(
+            UpqNode::new(OpCode::Load, meta, NodeFlags::EMPTY, loan.raw(), 0, 0),
+            TY_I64,
+            DebugSpan::new(30, 34).unwrap(),
+        );
 
         let arena = b.finish(10, 1);
         let sig = IrFnSig {
@@ -761,7 +1070,11 @@ mod tests {
         let report = check_upq_function_mem(&arena, &sig, &module.types);
         assert!(!report.is_ok(), "expected cross-block NLL borrow error");
         assert!(
-            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemMoveWhileBorrowed && d.message.contains("while loan")),
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagCode::EMemMoveWhileBorrowed
+                    && d.message.contains("while loan")),
             "expected NLL cross-block MutWhileBorrowed diagnostic, got {:?}",
             report.diagnostics
         );
@@ -775,7 +1088,12 @@ mod tests {
         let lease_id = lease_ty.id;
         module.types.push(lease_ty);
 
-        let mut f = TestFn::new(11, "linear_overwrite_and_double_drop", ZoneTag::ZoneB, false);
+        let mut f = TestFn::new(
+            11,
+            "linear_overwrite_and_double_drop",
+            ZoneTag::ZoneB,
+            false,
+        );
         let slot = f.op(OpCode::StackSlot, (0, 0, 0), lease_id);
         let v1 = f.op(OpCode::Alloc, (0, 0, 0), lease_id);
         let v2 = f.op(OpCode::Alloc, (0, 0, 0), lease_id);
@@ -788,12 +1106,21 @@ mod tests {
         let report = check_upq_function_mem(&f.arena, &f.sig, &module.types);
         assert!(!report.is_ok());
         assert!(
-            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemLinearEarlyExit && d.message.contains("cannot overwrite live unconsumed linear")),
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagCode::EMemLinearEarlyExit
+                    && d.message
+                        .contains("cannot overwrite live unconsumed linear")),
             "expected linear overwrite diagnostic, got {:?}",
             report.diagnostics
         );
         assert!(
-            report.diagnostics.iter().any(|d| d.code == DiagCode::EMemLinearSplitState && d.message.contains("use after move")),
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagCode::EMemLinearSplitState
+                    && d.message.contains("use after move")),
             "expected double-drop use-after-move diagnostic, got {:?}",
             report.diagnostics
         );
@@ -817,7 +1144,11 @@ mod tests {
         let bad_report = check_upq_function_mem(&f_bad.arena, &f_bad.sig, &module.types);
         assert!(!bad_report.is_ok());
         assert!(
-            bad_report.diagnostics.iter().any(|d| d.code == DiagCode::EMemLinearEarlyExit && d.message.contains("linear parameter")),
+            bad_report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagCode::EMemLinearEarlyExit
+                    && d.message.contains("linear parameter")),
             "expected unconsumed linear param diagnostic, got {:?}",
             bad_report.diagnostics
         );
@@ -830,6 +1161,10 @@ mod tests {
         f_ok.op(OpCode::Return, (p, 0, 0), TY_UNIT);
         f_ok.arena.push_block(BlockSpan::new(0, f_ok.next_span));
         let ok_report = check_upq_function_mem(&f_ok.arena, &f_ok.sig, &module.types);
-        assert!(ok_report.is_ok(), "unexpected diagnostics: {:?}", ok_report.diagnostics);
+        assert!(
+            ok_report.is_ok(),
+            "unexpected diagnostics: {:?}",
+            ok_report.diagnostics
+        );
     }
 }

@@ -1,14 +1,15 @@
 # Gift
 
-Gift is a systems programming language with a frozen **21-keyword** LL(1) surface, explicit effect typing, deterministic `UpqVm` + `gift-runtime` (`GenerationalArena`, `OsIoHost`, `StructuredScheduler`) execution, multi-target native/Wasm32/SPIR-V/Rust-0 code generation, and an isolated **Wall 2** certificate verifier.
+Gift is a systems programming language with a frozen **21-keyword** LL(1) surface, explicit effect typing, deterministic `UpqVm` + `gift-runtime` (`GenerationalArena`, `OsIoHost`, `StructuredScheduler`, safe `#[repr(C)]` [`c_abi`](crates/gift-runtime/src/c_abi.rs), and [`StdHostBridge`](crates/gift-runtime/src/std_host_bridge.rs)) execution, multi-target native/Cranelift AOT/Wasm32/SPIR-V/Rust-0 code generation, and an isolated **Wall 2** certificate verifier.
 
-> Structured strictly under the **MECE Five-Plane & Relational Spine Architecture** governed by [DOCS_ARCHITECTURE.md](docs/governance/DOCS_ARCHITECTURE.md) and enforced via [docs/ARCHITECTURE.toml](docs/ARCHITECTURE.toml). Live generated crate/SLOC/theorem inventories live solely in [SYSTEM_SNAPSHOT.md](docs/generated/SYSTEM_SNAPSHOT.md) and [THEOREM_INDEX.md](proofs/THEOREM_INDEX.md).
+> Structured strictly under the **MECE Five-Plane & Relational Spine Architecture** governed by [DOCS_ARCHITECTURE.md](docs/governance/DOCS_ARCHITECTURE.md) and enforced via [docs/ARCHITECTURE.toml](docs/ARCHITECTURE.toml). Live generated crate/SLOC/theorem inventories live in [SYSTEM_SNAPSHOT.md](docs/generated/SYSTEM_SNAPSHOT.md) and [THEOREM_INDEX.md](proofs/THEOREM_INDEX.md).
 
-## Verified Wave 24–25 Baseline
+## Verified Wave 31–33 Architecture
 
-- **Lean 4.36.0 Formal Library**: **95** modules, **1,820** theorems (**1,771** public + **49** private; `lake build` 193 jobs, `lake exe axiom-check` 27,337 decls, 0 `sorry`, 0 custom `axiom`), covering **L1 Abstract Model** and **L2 Wire/IR Refinement** (`Gfc3WireRefinement.lean`, `BackendBisimulation.lean`); **L3 mechanical Rust extraction** remains open in [OPEN_GAPS.md](OPEN_GAPS.md).
-- **Live Cross-Target Showcase**: **6/6** `examples/v1_showcase/*.gift` (`01_payment_ledger`, `02_fib_compute`, `03_outcome4_async`, `04_ct_mac`, `05_multifile_stdlib_app` linking `std.core.{math,num}` with `9/17` tree-shaking, `06_crypto_ledger_e2e`) pass **61/61** live checks across x86_64 ELF64, Node Wasm32, `rustc -O3 -D warnings` Rust-0, Cranelift, AArch64, RISC-V 64, Mach-O64 ad-hoc SHA-256 `LC_CODE_SIGNATURE`, PE32+, and Wall 2 GFC3 (`10,168/10,168` 1-bit tamper rejection).
-- **Bootstrap, Stdlib & Wall 2 TCB**: **10/10** `compiler/**/*.gift` Stage-1/Stage-2 self-hosting bootstrap (`scripts/verify_bootstrap.py`: 4-target verdict `108`, bit-exact Pass 1 == Pass 2 SHA-256), **58/58** real `std/*/*.gift` domain modules, and **Wall 2 TCB** (15/15 SLOC budgets, `0` external deps, 12 real micro-kernels wired in `gift-verifier --self-test`).
+- **Lean 4.36.0 Formal Library (L1 + L2 + L2.5)**: **96** `.lean` modules, **27,697** audited declarations (`lake exe axiom-check`, 0 `sorry`, 0 custom `axiom`), covering **L1 Abstract Models**, **L2 Wire/IR Refinement** (`Gfc3WireRefinement.lean`, `BackendBisimulation.lean`), and **L2.5 Rust-to-Lean TCB Cross-Equivalence** ([`TcbRustEquivalence.lean`](proofs/lean4/Gift/Refinement/TcbRustEquivalence.lean): **28/28** wire constants, opcodes, bitmasks, and domain-separation tags mechanically cross-checked against `gift-tcb-core` and `gift-verdict-mux` via [`scripts/verify_l25_tcb_equivalence.py`](scripts/verify_l25_tcb_equivalence.py)). **L3 Charon/Aeneas mechanical Rust extraction** remains explicitly open in [OPEN_GAPS.md](OPEN_GAPS.md) (L2.5 verifies constant/predicate identity, not full Rust-to-Lean semantic refinement).
+- **Live Cross-Target Showcase & Native Runtime**: **7/7** `examples/v1_showcase/*.gift` apps (`01_payment_ledger`, `02_fib_compute`, `03_outcome4_async`, `04_ct_mac`, `05_multifile_stdlib_app` linking `std.core.{math,num}` with `9/17` tree-shaking, `06_crypto_ledger_e2e`, and [`07_full_stack_runtime_app.gift`](examples/v1_showcase/07_full_stack_runtime_app.gift)) verified across **Cranelift AOT native executables** (`--target cranelift-exe`), `elf64`, `macho64`, `pe64`, `wasm` (`wasm32`), `rust0` (`rustc -C opt-level=3 -D warnings`), `aarch64-elf64`, `riscv64-elf64`, `cranelift` object, `UpqVm`, and Wall 2 `GFC3` (`gift-verifier`) via [`scripts/verify_cross_target_live.py`](scripts/verify_cross_target_live.py). `gift-runtime` exposes a `#![forbid(unsafe_code)]` `#[repr(C)]` [`c_abi`](crates/gift-runtime/src/c_abi.rs) (`NativeHostAbi` / `NativeHostRuntime`) and [`StdHostBridge`](crates/gift-runtime/src/std_host_bridge.rs) for capability-gated `std.sys.*` and `std.dist.*` host operations.
+- **Bootstrap, Stdlib & Wall 2 TCB**: **10/10** `compiler/**/*.gift` bootstrap modules ([`scripts/verify_bootstrap.py`](scripts/verify_bootstrap.py)), **58/58** `std/*/*.gift` domain modules, and **Wall 2 TCB** (15 crates, `0` external deps, 12 micro-kernels wired in `gift-verifier`, audited by [`scripts/check_tcb_sloc.py`](scripts/check_tcb_sloc.py)).
+- **Formatting, Documentation & Hygiene Gates**: Enforced via `cargo fmt --all -- --check`, Lean `<= 100`-char multi-branch readability checks ([`scripts/verify_v02_world_standard.py`](scripts/verify_v02_world_standard.py)), `RUSTDOCFLAGS="-D warnings" cargo doc`, and [`scripts/check_tcb_sloc.py`](scripts/check_tcb_sloc.py).
 - **IDE, Operations & Security**: Full **LSP 3.17** IDE suite, **VS Code extension v1.0**, **Day-2 SRE `gift-ops`** (`GFTREC01`, `/metrics`, `/livez`/`/readyz`, `doctor`), and polyglot `Secret` redaction.
 
 ## Quick Start
@@ -17,8 +18,9 @@ From a checkout with the pinned [Rust toolchain](rust-toolchain.toml):
 
 ```sh
 cargo build --locked -p giftc -p gift-verifier -p gift-ops
-cargo run --locked -p giftc -- check examples/v1_showcase/02_fib_compute.gift
-cargo run --locked -p giftc -- run examples/v1_showcase/02_fib_compute.gift
+cargo run --locked -p giftc -- check examples/v1_showcase/07_full_stack_runtime_app.gift
+cargo run --locked -p giftc -- run examples/v1_showcase/07_full_stack_runtime_app.gift
+cargo run --locked -p giftc -- build examples/v1_showcase/07_full_stack_runtime_app.gift --target cranelift-exe -o target/full_stack_app
 cargo run --locked -p giftc -- build examples/v1_showcase/02_fib_compute.gift --target wasm -o target/fib.wasm
 ```
 

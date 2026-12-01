@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
-/-! # Gift32 — Robinson Unification MGU, Occurs-Check Impossibility, & Bidirectional Typing Stability -/
+/-! # Gift32 — Robinson Unification MGU, Occurs-Check Impossibility,
+& Bidirectional Typing Stability -/
 
 namespace Gift32
 
@@ -60,9 +61,13 @@ theorem applySubst_single_var_ne (x y : Nat) (u : UTy) (h : y ≠ x) :
 theorem applySubst_single_not_occurs (x : Nat) (u t : UTy) (h : occurs x t = false) :
     applySubst (singleSubst x u) t = t := by
   induction t with
-  | tVar y => simp only [occurs, beq_eq_false_iff_ne] at h; exact applySubst_single_var_ne x y u (Ne.symm h)
+  | tVar y =>
+    simp only [occurs, beq_eq_false_iff_ne] at h
+    exact applySubst_single_var_ne x y u (Ne.symm h)
   | tInt | tBool => rfl
-  | tArr _ _ iha ihb => simp only [occurs, Bool.or_eq_false_iff] at h; simp [applySubst, iha h.1, ihb h.2]
+  | tArr _ _ iha ihb =>
+    simp only [occurs, Bool.or_eq_false_iff] at h
+    simp [applySubst, iha h.1, ihb h.2]
 
 def Unifies (s : Subst) (t₁ t₂ : UTy) : Prop := applySubst s t₁ = applySubst s t₂
 
@@ -72,37 +77,52 @@ def IsMgu (u : Subst) (t₁ t₂ : UTy) : Prop :=
 
 theorem unifies_comp {s₁ s₂ : Subst} {t₁ t₂ : UTy} (h : Unifies s₁ t₁ t₂) :
     Unifies (compSubst s₂ s₁) t₁ t₂ := by
-  unfold Unifies at *; rw [applySubst_comp, applySubst_comp, h]
+  unfold Unifies at *
+  rw [applySubst_comp, applySubst_comp, h]
 
 theorem occurs_size_le (s : Subst) (x : Nat) (t : UTy) (h : occurs x t = true) :
     (s x).size ≤ (applySubst s t).size := by
   induction t with
-  | tVar y => simp only [occurs, beq_iff_eq] at h; subst h; simp [applySubst]
+  | tVar y =>
+    simp only [occurs, beq_iff_eq] at h
+    subst h
+    simp [applySubst]
   | tInt | tBool => simp [occurs] at h
   | tArr _ _ iha ihb =>
-    simp only [occurs, Bool.or_eq_true] at h; simp only [applySubst, UTy.size]
+    simp only [occurs, Bool.or_eq_true] at h
+    simp only [applySubst, UTy.size]
     rcases h with ha | hb
-    · have := iha ha; omega
-    · have := ihb hb; omega
+    · have := iha ha
+      omega
+    · have := ihb hb
+      omega
 
 theorem occurs_strict_size_lt (s : Subst) (x : Nat) (t : UTy)
     (hoc : occurs x t = true) (hne : t ≠ .tVar x) :
     (s x).size < (applySubst s t).size := by
   cases t with
-  | tVar y => simp only [occurs, beq_iff_eq] at hoc; subst hoc; exact absurd rfl hne
+  | tVar y =>
+    simp only [occurs, beq_iff_eq] at hoc
+    subst hoc
+    exact absurd rfl hne
   | tInt | tBool => simp [occurs] at hoc
   | tArr a b =>
-    simp only [occurs, Bool.or_eq_true] at hoc; simp only [applySubst, UTy.size]
+    simp only [occurs, Bool.or_eq_true] at hoc
+    simp only [applySubst, UTy.size]
     rcases hoc with ha | hb
-    · have := occurs_size_le s x a ha; omega
-    · have := occurs_size_le s x b hb; omega
+    · have := occurs_size_le s x a ha
+      omega
+    · have := occurs_size_le s x b hb
+      omega
 
 /-- **Occurs-Check Unsatisfiability Theorem**. -/
 theorem occurs_check_unsat (x : Nat) (t : UTy)
     (hoc : occurs x t = true) (hne : t ≠ .tVar x) :
     ∀ s : Subst, ¬ Unifies s (.tVar x) t := by
-  intro s hunif; have hlt := occurs_strict_size_lt s x t hoc hne
-  have heq : (s x).size = (applySubst s t).size := congrArg UTy.size hunif; omega
+  intro s hunif
+  have hlt := occurs_strict_size_lt s x t hoc hne
+  have heq : (s x).size = (applySubst s t).size := congrArg UTy.size hunif
+  omega
 
 def unify : Nat → UTy → UTy → Option Subst
   | 0, _, _ => none
@@ -124,13 +144,16 @@ def unify : Nat → UTy → UTy → Option Subst
 
 theorem singleSubst_unifies (x : Nat) (t : UTy) (h : occurs x t = false) :
     Unifies (singleSubst x t) (.tVar x) t := by
-  unfold Unifies; rw [applySubst_single_var_eq, applySubst_single_not_occurs x t t h]
+  unfold Unifies
+  rw [applySubst_single_var_eq, applySubst_single_not_occurs x t t h]
 
 theorem singleSubst_isMgu (x : Nat) (t : UTy) (h : occurs x t = false) :
     IsMgu (singleSubst x t) (.tVar x) t := by
   refine ⟨singleSubst_unifies x t h, fun s hs => ⟨s, fun z => ?_⟩⟩
   by_cases hzx : z = x
-  · subst hzx; rw [applySubst_single_var_eq]; exact hs
+  · subst hzx
+    rw [applySubst_single_var_eq]
+    exact hs
   · rw [applySubst_single_var_ne x z t hzx]
 
 theorem idSubst_isMgu (t : UTy) : IsMgu idSubst t t :=
@@ -147,28 +170,57 @@ theorem unify_mgu : ∀ (fuel : Nat) (t₁ t₂ : UTy) (u : Subst),
     cases t₁ with
     | tInt =>
       cases t₂ with
-      | tInt => simp only [unify, Option.some.injEq] at h; subst h; exact idSubst_isMgu .tInt
+      | tInt =>
+        simp only [unify, Option.some.injEq] at h
+        subst h
+        exact idSubst_isMgu .tInt
       | tBool | tArr _ _ => simp [unify] at h
-      | tVar x => simp only [unify, occurs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; exact isMgu_symm (singleSubst_isMgu x .tInt rfl)
+      | tVar x =>
+        simp only [unify, occurs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        exact isMgu_symm (singleSubst_isMgu x .tInt rfl)
     | tBool =>
       cases t₂ with
-      | tBool => simp only [unify, Option.some.injEq] at h; subst h; exact idSubst_isMgu .tBool
+      | tBool =>
+        simp only [unify, Option.some.injEq] at h
+        subst h
+        exact idSubst_isMgu .tBool
       | tInt | tArr _ _ => simp [unify] at h
-      | tVar x => simp only [unify, occurs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; exact isMgu_symm (singleSubst_isMgu x .tBool rfl)
+      | tVar x =>
+        simp only [unify, occurs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        exact isMgu_symm (singleSubst_isMgu x .tBool rfl)
     | tVar x =>
       cases t₂ with
       | tVar y =>
         simp only [unify] at h
         cases hxy : (x == y) with
-        | true => simp only [hxy, ↓reduceIte, Option.some.injEq] at h; simp only [beq_iff_eq] at hxy; subst hxy; subst h; exact idSubst_isMgu (.tVar x)
-        | false => simp only [hxy, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; exact singleSubst_isMgu x (.tVar y) hxy
-      | tInt => simp only [unify, occurs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; exact singleSubst_isMgu x .tInt rfl
-      | tBool => simp only [unify, occurs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; exact singleSubst_isMgu x .tBool rfl
+        | true =>
+          simp only [hxy, ↓reduceIte, Option.some.injEq] at h
+          simp only [beq_iff_eq] at hxy
+          subst hxy
+          subst h
+          exact idSubst_isMgu (.tVar x)
+        | false =>
+          simp only [hxy, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+          subst h
+          exact singleSubst_isMgu x (.tVar y) hxy
+      | tInt =>
+        simp only [unify, occurs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        exact singleSubst_isMgu x .tInt rfl
+      | tBool =>
+        simp only [unify, occurs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        exact singleSubst_isMgu x .tBool rfl
       | tArr a b =>
         simp only [unify] at h
         cases hoc : occurs x (.tArr a b) with
         | true => simp [hoc] at h
-        | false => simp only [hoc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; exact singleSubst_isMgu x (.tArr a b) hoc
+        | false =>
+          simp only [hoc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+          subst h
+          exact singleSubst_isMgu x (.tArr a b) hoc
     | tArr a₁ b₁ =>
       cases t₂ with
       | tInt | tBool => simp [unify] at h
@@ -176,7 +228,10 @@ theorem unify_mgu : ∀ (fuel : Nat) (t₁ t₂ : UTy) (u : Subst),
         simp only [unify] at h
         cases hoc : occurs x (.tArr a₁ b₁) with
         | true => simp [hoc] at h
-        | false => simp only [hoc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; exact isMgu_symm (singleSubst_isMgu x (.tArr a₁ b₁) hoc)
+        | false =>
+          simp only [hoc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+          subst h
+          exact isMgu_symm (singleSubst_isMgu x (.tArr a₁ b₁) hoc)
       | tArr a₂ b₂ =>
         simp only [unify] at h
         cases h₁ : unify fuel a₁ a₂ with
@@ -186,19 +241,27 @@ theorem unify_mgu : ∀ (fuel : Nat) (t₁ t₂ : UTy) (u : Subst),
           cases h₂ : unify fuel (applySubst s₁ b₁) (applySubst s₁ b₂) with
           | none => simp [h₂] at h
           | some s₂ =>
-            simp only [h₂, Option.some.injEq] at h; subst h
+            simp only [h₂, Option.some.injEq] at h
+            subst h
             have hmgu₁ := unify_mgu fuel a₁ a₂ s₁ h₁
             have hmgu₂ := unify_mgu fuel (applySubst s₁ b₁) (applySubst s₁ b₂) s₂ h₂
             refine ⟨?_, fun s hs => ?_⟩
-            · unfold Unifies; have ha := hmgu₁.1; have hb := hmgu₂.1
-              unfold Unifies at ha hb; simp only [applySubst, applySubst_comp, ha, hb]
-            · unfold Unifies at hs; simp only [applySubst, UTy.tArr.injEq] at hs
+            · unfold Unifies
+              have ha := hmgu₁.1
+              have hb := hmgu₂.1
+              unfold Unifies at ha hb
+              simp only [applySubst, applySubst_comp, ha, hb]
+            · unfold Unifies at hs
+              simp only [applySubst, UTy.tArr.injEq] at hs
               obtain ⟨r₁, hr₁⟩ := hmgu₁.2 s hs.1
               have hr₁_all := applySubst_factor_of_var s r₁ s₁ hr₁
               have hr₁_unif_b : Unifies r₁ (applySubst s₁ b₁) (applySubst s₁ b₂) := by
-                unfold Unifies; rw [← hr₁_all b₁, ← hr₁_all b₂, hs.2]
+                unfold Unifies
+                rw [← hr₁_all b₁, ← hr₁_all b₂, hs.2]
               obtain ⟨r₂, hr₂⟩ := hmgu₂.2 r₁ hr₁_unif_b
-              exact ⟨r₂, fun z => by rw [applySubst_comp, hr₁ z, applySubst_factor_of_var r₁ r₂ s₂ hr₂ (applySubst s₁ (.tVar z))]⟩
+              exact ⟨r₂, fun z => by
+                rw [applySubst_comp, hr₁ z,
+                    applySubst_factor_of_var r₁ r₂ s₂ hr₂ (applySubst s₁ (.tVar z))]⟩
 
 /-- **Unification Soundness Theorem**. -/
 theorem unify_sound : ∀ (fuel : Nat) (t₁ t₂ : UTy) (u : Subst),
@@ -225,7 +288,9 @@ theorem unifiesAll_map_comp {s₁ s₂ : Subst} (cs : List (UTy × UTy)) :
     UnifiesAll (compSubst s₂ s₁) cs := by
   induction cs with
   | nil => simp [UnifiesAll]
-  | cons p _ ih => rcases p with ⟨a, b⟩; simp only [List.map_cons, UnifiesAll, Unifies, applySubst_comp, ih]
+  | cons p _ ih =>
+    rcases p with ⟨a, b⟩
+    simp only [List.map_cons, UnifiesAll, Unifies, applySubst_comp, ih]
 
 def unifyConstraints (fuel : Nat) (cs : List (UTy × UTy)) : Option Subst :=
   match cs with
@@ -244,7 +309,8 @@ theorem unifyConstraints_mgu (fuel : Nat) (cs : List (UTy × UTy)) (u : Subst)
     (h : unifyConstraints fuel cs = some u) : IsMguAll u cs := by
   match cs with
   | [] =>
-    simp only [unifyConstraints, Option.some.injEq] at h; subst h
+    simp only [unifyConstraints, Option.some.injEq] at h
+    subst h
     exact ⟨trivial, fun s _ => ⟨s, fun _ => by rw [applySubst_id]⟩⟩
   | (t₁, t₂) :: rest =>
     rw [unifyConstraints] at h
@@ -252,28 +318,36 @@ theorem unifyConstraints_mgu (fuel : Nat) (cs : List (UTy × UTy)) (u : Subst)
     | none => simp [h₁] at h
     | some s₁ =>
       simp only [h₁] at h
-      cases h₂ : unifyConstraints fuel (rest.map fun p => (applySubst s₁ p.1, applySubst s₁ p.2)) with
+      cases h₂ : unifyConstraints fuel
+          (rest.map fun p => (applySubst s₁ p.1, applySubst s₁ p.2)) with
       | none => simp [h₂] at h
       | some s₂ =>
-        simp only [h₂, Option.some.injEq] at h; subst h
+        simp only [h₂, Option.some.injEq] at h
+        subst h
         have hmgu₁ := unify_mgu fuel t₁ t₂ s₁ h₁
         have hmgu₂ := unifyConstraints_mgu fuel _ s₂ h₂
         refine ⟨⟨unifies_comp hmgu₁.1, (unifiesAll_map_comp rest).mp hmgu₂.1⟩, fun s hs => ?_⟩
         obtain ⟨r₁, hr₁⟩ := hmgu₁.2 s hs.1
         have hr₁_all := applySubst_factor_of_var s r₁ s₁ hr₁
-        have hr₁_rest : UnifiesAll r₁ (rest.map fun p => (applySubst s₁ p.1, applySubst s₁ p.2)) := by
+        have hr₁_rest :
+            UnifiesAll r₁ (rest.map fun p => (applySubst s₁ p.1, applySubst s₁ p.2)) := by
           rw [unifiesAll_map_comp]
-          have hlift : ∀ (l : List (UTy × UTy)), UnifiesAll s l → UnifiesAll (compSubst r₁ s₁) l := by
+          have hlift :
+              ∀ (l : List (UTy × UTy)), UnifiesAll s l → UnifiesAll (compSubst r₁ s₁) l := by
             intro l hl
             induction l with
             | nil => trivial
             | cons p _ ih =>
               rcases p with ⟨a, b⟩
               refine ⟨?_, ih hl.2⟩
-              unfold Unifies; rw [applySubst_comp, applySubst_comp, ← hr₁_all a, ← hr₁_all b]; exact hl.1
+              unfold Unifies
+              rw [applySubst_comp, applySubst_comp, ← hr₁_all a, ← hr₁_all b]
+              exact hl.1
           exact hlift rest hs.2
         obtain ⟨r₂, hr₂⟩ := hmgu₂.2 r₁ hr₁_rest
-        exact ⟨r₂, fun z => by rw [applySubst_comp, hr₁ z, applySubst_factor_of_var r₁ r₂ s₂ hr₂ (applySubst s₁ (.tVar z))]⟩
+        exact ⟨r₂, fun z => by
+          rw [applySubst_comp, hr₁ z,
+              applySubst_factor_of_var r₁ r₂ s₂ hr₂ (applySubst s₁ (.tVar z))]⟩
 termination_by cs.length
 
 /-- **Constraint-List Soundness Theorem**. -/
@@ -312,7 +386,8 @@ inductive HasType : TyEnv → Expr → UTy → Prop where
 
 theorem substEnv_extend (s : Subst) (Γ : TyEnv) (x : Nat) (τ : UTy) (y : Nat) :
     substEnv s (extendEnv Γ x τ) y = extendEnv (substEnv s Γ) x (applySubst s τ) y := by
-  unfold substEnv extendEnv; split <;> rfl
+  unfold substEnv extendEnv
+  split <;> rfl
 
 /-- **Typing Substitution Stability**. -/
 theorem hasType_subst {Γ : TyEnv} {e : Expr} {τ : UTy} (s : Subst)
@@ -321,7 +396,9 @@ theorem hasType_subst {Γ : TyEnv} {e : Expr} {τ : UTy} (s : Subst)
   | tVar => exact .tVar
   | tInt => exact .tInt
   | tBool => exact .tBool
-  | @tLam Γ x τ₁ _ _ _ ih => rw [funext (substEnv_extend s Γ x τ₁)] at ih; exact .tLam ih
+  | @tLam Γ x τ₁ _ _ _ ih =>
+    rw [funext (substEnv_extend s Γ x τ₁)] at ih
+    exact .tLam ih
   | tApp _ _ ihf iha => exact .tApp ihf iha
   | tAnn _ ih => exact .tAnn ih
 
@@ -331,7 +408,8 @@ theorem bidir_app_unify_sound {Γ : TyEnv} {f a : Expr} {τf τa τr : UTy}
     (hunif : unify fuel τf (.tArr τa τr) = some u) :
     HasType (substEnv u Γ) (substExpr u (.eApp f a)) (applySubst u τr) := by
   have hf' := hasType_subst u hf
-  rw [show applySubst u τf = .tArr (applySubst u τa) (applySubst u τr) from unify_sound fuel τf (.tArr τa τr) u hunif] at hf'
+  rw [show applySubst u τf = .tArr (applySubst u τa) (applySubst u τr) from
+        unify_sound fuel τf (.tArr τa τr) u hunif] at hf'
   exact .tApp hf' (hasType_subst u ha)
 
 end Gift32

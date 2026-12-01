@@ -481,7 +481,10 @@ impl OsIoHost {
                 .take((limit as u64).saturating_add(1))
                 .read_to_end(&mut buf)?;
             if buf.len() > limit {
-                return Err(OsIoError::PayloadTooLarge { limit, actual: buf.len() });
+                return Err(OsIoError::PayloadTooLarge {
+                    limit,
+                    actual: buf.len(),
+                });
             }
             let len = buf.len();
             Ok((buf, len))
@@ -506,7 +509,10 @@ impl OsIoHost {
             require_cap(self.capabilities.fs_write, "fs_write")?;
             let limit = self.limits.max_file_bytes;
             if data.len() > limit {
-                return Err(OsIoError::PayloadTooLarge { limit, actual: data.len() });
+                return Err(OsIoError::PayloadTooLarge {
+                    limit,
+                    actual: data.len(),
+                });
             }
             let clean_rel = sanitize_relative_path(rel)?;
             let file_name = clean_rel.file_name().ok_or_else(|| {
@@ -524,8 +530,10 @@ impl OsIoHost {
             let seq = TMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
             let tmp_path = canon_parent.join(format!(".gift_tmp_{}_{}", std::process::id(), seq));
             let write_res = (|| -> io::Result<()> {
-                let mut tmp_file =
-                    OpenOptions::new().write(true).create_new(true).open(&tmp_path)?;
+                let mut tmp_file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&tmp_path)?;
                 tmp_file.write_all(data)?;
                 tmp_file.sync_all()?;
                 drop(tmp_file);
@@ -571,11 +579,7 @@ impl OsIoHost {
     ///
     /// Writes `request`, half-closes the write side (`Shutdown::Write`), and reads
     /// the peer response up to `limits.max_tcp_payload_bytes`.
-    pub fn tcp_exchange(
-        &mut self,
-        addr: SocketAddr,
-        request: &[u8],
-    ) -> Result<Vec<u8>, OsIoError> {
+    pub fn tcp_exchange(&mut self, addr: SocketAddr, request: &[u8]) -> Result<Vec<u8>, OsIoError> {
         let res = (|| -> Result<(Vec<u8>, usize), OsIoError> {
             require_cap(self.capabilities.net_loopback, "net_loopback")?;
             if !addr.ip().is_loopback() {
@@ -583,7 +587,10 @@ impl OsIoHost {
             }
             let cap = self.limits.max_tcp_payload_bytes;
             if request.len() > cap {
-                return Err(OsIoError::PayloadTooLarge { limit: cap, actual: request.len() });
+                return Err(OsIoError::PayloadTooLarge {
+                    limit: cap,
+                    actual: request.len(),
+                });
             }
             let mut stream = self.connect_loopback_stream(addr)?;
             stream.write_all(request)?;
@@ -591,9 +598,14 @@ impl OsIoHost {
             stream.shutdown(Shutdown::Write)?;
 
             let mut response = Vec::new();
-            stream.take((cap as u64).saturating_add(1)).read_to_end(&mut response)?;
+            stream
+                .take((cap as u64).saturating_add(1))
+                .read_to_end(&mut response)?;
             if response.len() > cap {
-                return Err(OsIoError::PayloadTooLarge { limit: cap, actual: response.len() });
+                return Err(OsIoError::PayloadTooLarge {
+                    limit: cap,
+                    actual: response.len(),
+                });
             }
             let total = request.len().saturating_add(response.len());
             Ok((response, total))
@@ -610,24 +622,34 @@ impl OsIoHost {
 
     /// Returns monotonic elapsed [`Duration`] since [`OsIoHost`] creation.
     pub fn clock_monotonic_elapsed(&mut self) -> Result<Duration, OsIoError> {
-        Ok(self.clock_monotonic_now()?.saturating_duration_since(self.boot_instant))
+        Ok(self
+            .clock_monotonic_now()?
+            .saturating_duration_since(self.boot_instant))
     }
 
     /// Queries the real OS wall clock (`SystemTime::now`).
     pub fn clock_wall_now(&mut self) -> Result<SystemTime, OsIoError> {
-        let res =
-            require_cap(self.capabilities.clock_wall, "clock_wall").map(|()| (SystemTime::now(), 0));
+        let res = require_cap(self.capabilities.clock_wall, "clock_wall")
+            .map(|()| (SystemTime::now(), 0));
         self.audit_op(OsEffectKind::ClockWall, "clock.wall", res)
     }
 
     /// Returns wall-clock nanoseconds elapsed since `UNIX_EPOCH`.
     pub fn clock_wall_unix_nanos(&mut self) -> Result<u128, OsIoError> {
-        Ok(self.clock_wall_now()?.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_nanos())
+        Ok(self
+            .clock_wall_now()?
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or(Duration::ZERO)
+            .as_nanos())
     }
 }
 
 const fn require_cap(allowed: bool, cap: &'static str) -> Result<(), OsIoError> {
-    if allowed { Ok(()) } else { Err(OsIoError::CapabilityDenied(cap)) }
+    if allowed {
+        Ok(())
+    } else {
+        Err(OsIoError::CapabilityDenied(cap))
+    }
 }
 
 fn canonical_sandbox_root(root: &Path) -> Result<PathBuf, OsIoError> {
@@ -655,8 +677,9 @@ fn resolve_or_create_parent(
             cur_dir.push(seg);
             match fs::symlink_metadata(&cur_dir) {
                 Ok(meta) if meta.file_type().is_symlink() => {
-                    let resolved =
-                        fs::canonicalize(&cur_dir).ok().filter(|p| p.starts_with(canon_root));
+                    let resolved = fs::canonicalize(&cur_dir)
+                        .ok()
+                        .filter(|p| p.starts_with(canon_root));
                     cur_dir = resolved.ok_or_else(|| {
                         OsIoError::PathTraversal(format!(
                             "symlink ancestor escapes sandbox root in `{}`",
@@ -682,7 +705,9 @@ fn resolve_or_create_parent(
 
 fn sanitize_relative_path(path: &Path) -> Result<PathBuf, OsIoError> {
     if path.as_os_str().is_empty() {
-        return Err(OsIoError::PathTraversal(String::from("empty path is not permitted")));
+        return Err(OsIoError::PathTraversal(String::from(
+            "empty path is not permitted",
+        )));
     }
     if path.to_string_lossy().contains('\0') {
         return Err(OsIoError::PathTraversal(String::from(
@@ -773,7 +798,10 @@ mod tests {
             .with_fs_read(true)
             .with_clock_monotonic(true);
         let bits = custom.to_bits();
-        assert_eq!(bits, CAP_BIT_NET_LOOPBACK | CAP_BIT_FS_READ | CAP_BIT_CLOCK_MONOTONIC);
+        assert_eq!(
+            bits,
+            CAP_BIT_NET_LOOPBACK | CAP_BIT_FS_READ | CAP_BIT_CLOCK_MONOTONIC
+        );
         assert_eq!(OsCapabilities::from_bits(bits), custom);
 
         let all = OsCapabilities::allow_all();
@@ -852,8 +880,11 @@ mod tests {
     #[test]
     fn atomic_file_write_and_read_roundtrip() {
         let sandbox = TempSandbox::new("atomic_rw");
-        let mut host = OsIoHost::new(sandbox.path())
-            .with_capabilities(OsCapabilities::deny_all().with_fs_read(true).with_fs_write(true));
+        let mut host = OsIoHost::new(sandbox.path()).with_capabilities(
+            OsCapabilities::deny_all()
+                .with_fs_read(true)
+                .with_fs_write(true),
+        );
 
         let payload_v1 = b"gift-runtime atomic write v1";
         let written = host
@@ -861,7 +892,9 @@ mod tests {
             .expect("atomic write v1");
         assert_eq!(written, payload_v1.len());
 
-        let read_v1 = host.fs_read_file("nested/state/config.bin").expect("read v1");
+        let read_v1 = host
+            .fs_read_file("nested/state/config.bin")
+            .expect("read v1");
         assert_eq!(read_v1, payload_v1);
 
         let payload_v2 = b"updated atomic payload v2!";
@@ -870,18 +903,29 @@ mod tests {
             .expect("atomic write v2");
         assert_eq!(written2, payload_v2.len());
 
-        let read_v2 = host.fs_read_file("nested/state/config.bin").expect("read v2");
+        let read_v2 = host
+            .fs_read_file("nested/state/config.bin")
+            .expect("read v2");
         assert_eq!(read_v2, payload_v2);
 
         // Verify no leftover temp files remain in the target directory.
         let entries: Vec<String> = fs::read_dir(sandbox.path().join("nested/state"))
             .expect("read dir")
-            .map(|e| e.expect("dir entry").file_name().to_string_lossy().into_owned())
+            .map(|e| {
+                e.expect("dir entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
         assert_eq!(entries, vec![String::from("config.bin")]);
 
         assert_eq!(host.audit_log().len(), 4);
-        assert!(host.audit_log().iter().all(|e| e.decision == AuditDecision::Allowed));
+        assert!(
+            host.audit_log()
+                .iter()
+                .all(|e| e.decision == AuditDecision::Allowed)
+        );
         assert_eq!(host.audit_log()[0].bytes, payload_v1.len());
         assert_eq!(host.audit_log()[3].bytes, payload_v2.len());
     }
@@ -889,10 +933,19 @@ mod tests {
     #[test]
     fn path_traversal_rejects_parent_dir_and_absolute_escapes() {
         let sandbox = TempSandbox::new("traversal");
-        let mut host = OsIoHost::new(sandbox.path())
-            .with_capabilities(OsCapabilities::deny_all().with_fs_read(true).with_fs_write(true));
+        let mut host = OsIoHost::new(sandbox.path()).with_capabilities(
+            OsCapabilities::deny_all()
+                .with_fs_read(true)
+                .with_fs_write(true),
+        );
 
-        let bad_paths = ["../escape.txt", "sub/../../escape.txt", "/etc/passwd", "", "."];
+        let bad_paths = [
+            "../escape.txt",
+            "sub/../../escape.txt",
+            "/etc/passwd",
+            "",
+            ".",
+        ];
         for bad in bad_paths {
             assert!(
                 matches!(host.fs_read_file(bad), Err(OsIoError::PathTraversal(_))),
@@ -908,7 +961,11 @@ mod tests {
         }
 
         assert_eq!(host.audit_log().len(), bad_paths.len() * 2);
-        assert!(host.audit_log().iter().all(|e| e.decision == AuditDecision::Denied));
+        assert!(
+            host.audit_log()
+                .iter()
+                .all(|e| e.decision == AuditDecision::Denied)
+        );
     }
 
     #[cfg(unix)]
@@ -929,8 +986,11 @@ mod tests {
         let dir_link = sandbox.path().join("escape_dir");
         symlink(outside.path(), &dir_link).expect("create dir symlink");
 
-        let mut host = OsIoHost::new(sandbox.path())
-            .with_capabilities(OsCapabilities::deny_all().with_fs_read(true).with_fs_write(true));
+        let mut host = OsIoHost::new(sandbox.path()).with_capabilities(
+            OsCapabilities::deny_all()
+                .with_fs_read(true)
+                .with_fs_write(true),
+        );
 
         assert!(matches!(
             host.fs_read_file("escape_file.txt"),
@@ -950,10 +1010,17 @@ mod tests {
         ));
 
         // Confirm outside state was completely untouched.
-        assert_eq!(fs::read(&secret_path).expect("read secret"), b"top-secret-outside");
+        assert_eq!(
+            fs::read(&secret_path).expect("read secret"),
+            b"top-secret-outside"
+        );
         assert!(!outside.path().join("injected.txt").exists());
         assert_eq!(host.audit_log().len(), 4);
-        assert!(host.audit_log().iter().all(|e| e.decision == AuditDecision::Denied));
+        assert!(
+            host.audit_log()
+                .iter()
+                .all(|e| e.decision == AuditDecision::Denied)
+        );
     }
 
     #[test]
@@ -978,19 +1045,27 @@ mod tests {
         let mut client_host = OsIoHost::new(sandbox.path())
             .with_capabilities(OsCapabilities::deny_all().with_net_loopback(true));
         let payload = b"hello-gift-loopback-25";
-        let reply = client_host.tcp_exchange(addr, payload).expect("tcp exchange");
+        let reply = client_host
+            .tcp_exchange(addr, payload)
+            .expect("tcp exchange");
         assert_eq!(reply, b"echo:hello-gift-loopback-25");
 
         server_handle.join().expect("join echo server");
 
         assert_eq!(server_host.audit_log().len(), 1);
-        assert_eq!(server_host.audit_log()[0].effect, OsEffectKind::NetBindLoopback);
+        assert_eq!(
+            server_host.audit_log()[0].effect,
+            OsEffectKind::NetBindLoopback
+        );
         assert_eq!(server_host.audit_log()[0].decision, AuditDecision::Allowed);
 
         assert_eq!(client_host.audit_log().len(), 1);
         assert_eq!(client_host.audit_log()[0].effect, OsEffectKind::NetExchange);
         assert_eq!(client_host.audit_log()[0].decision, AuditDecision::Allowed);
-        assert_eq!(client_host.audit_log()[0].bytes, payload.len() + reply.len());
+        assert_eq!(
+            client_host.audit_log()[0].bytes,
+            payload.len() + reply.len()
+        );
     }
 
     #[test]
@@ -1020,7 +1095,10 @@ mod tests {
         let addr = listener.local_addr().expect("local addr");
         assert!(matches!(
             host.tcp_exchange(addr, &[b'x'; 32]),
-            Err(OsIoError::PayloadTooLarge { limit: 16, actual: 32 })
+            Err(OsIoError::PayloadTooLarge {
+                limit: 16,
+                actual: 32
+            })
         ));
 
         // Oversized response from live loopback server rejected on receive.
@@ -1033,7 +1111,10 @@ mod tests {
         });
         assert!(matches!(
             host.tcp_exchange(addr, b"small"),
-            Err(OsIoError::PayloadTooLarge { limit: 16, actual: 17 })
+            Err(OsIoError::PayloadTooLarge {
+                limit: 16,
+                actual: 17
+            })
         ));
         server_handle.join().expect("join server");
     }
@@ -1046,7 +1127,9 @@ mod tests {
         let t0 = mono_only.clock_monotonic_now().expect("monotonic t0");
         let t1 = mono_only.clock_monotonic_now().expect("monotonic t1");
         assert!(t1 >= t0);
-        let _elapsed = mono_only.clock_monotonic_elapsed().expect("monotonic elapsed");
+        let _elapsed = mono_only
+            .clock_monotonic_elapsed()
+            .expect("monotonic elapsed");
         assert!(matches!(
             mono_only.clock_wall_now(),
             Err(OsIoError::CapabilityDenied("clock_wall"))

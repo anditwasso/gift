@@ -22,7 +22,8 @@ def GraphSub (G₁ G₂ : AclGraph) : Prop := ∀ t : RelTuple, t ∈ G₁ → t
 /-- Inductive ReBAC reachability (direct tuples, group membership, parent-folder inheritance). -/
 inductive HasPerm (G : AclGraph) : Nat → Nat → Prop where
   | direct (t : RelTuple) (hmem : t ∈ G) : HasPerm G t.subj t.obj
-  | trans (subj mid obj : Nat) (h1 : HasPerm G subj mid) (h2 : HasPerm G mid obj) : HasPerm G subj obj
+  | trans (subj mid obj : Nat) (h1 : HasPerm G subj mid) (h2 : HasPerm G mid obj) :
+      HasPerm G subj obj
 
 theorem hasPerm_of_tuple {G : AclGraph} {obj rel subj : Nat}
     (hmem : RelTuple.mk obj rel subj ∈ G) : HasPerm G subj obj :=
@@ -63,7 +64,8 @@ theorem no_outgoing_tuples_denies {G : AclGraph} {u : Nat}
   | direct t hmem => exact hno t hmem rfl
   | trans _ _ _ _ _ ih1 _ => exact ih1 hno
 
-def revokeDirect (G : AclGraph) (u d : Nat) : AclGraph := G.filter (fun t => !(t.subj == u && t.obj == d))
+def revokeDirect (G : AclGraph) (u d : Nat) : AclGraph :=
+  G.filter (fun t => !(t.subj == u && t.obj == d))
 def revokeSubject (G : AclGraph) (u : Nat) : AclGraph := G.filter (fun t => !(t.subj == u))
 
 /-- Removing all direct `(u, d)` tuples in an isolated object graph revokes `u`'s access to `d`. -/
@@ -98,14 +100,17 @@ theorem zedtoken_prevents_new_enemy
   exact h_stays_revoked evalRev (Nat.le_trans h_token h_eval) h_perm
 
 def newEnemyExampleStore : SnapshotStore
-  | 1 => [⟨99, REL_VIEWER, 10⟩] | _ => []
+  | 1 => [⟨99, REL_VIEWER, 10⟩]
+  | _ => []
 
-/-- Constructive witness: stale read at rev 1 allows revoked user 10, while `zedToken = 3` denies. -/
+/-- Constructive witness: stale read at rev 1 allows revoked user 10,
+    while `zedToken = 3` denies. -/
 theorem stale_read_allows_new_enemy_witness :
     HasPerm (newEnemyExampleStore 1) 10 99 ∧
     (∀ evalRev : Nat, ¬ checkAtLeast newEnemyExampleStore 3 evalRev 10 99) := by
   refine ⟨HasPerm.direct ⟨99, REL_VIEWER, 10⟩ (by simp [newEnemyExampleStore]), fun evalRev =>
-    zedtoken_prevents_new_enemy newEnemyExampleStore 2 3 evalRev 10 99 (default_deny_empty_graph 10 99) ?_ (Nat.le_succ 2)⟩
+    zedtoken_prevents_new_enemy newEnemyExampleStore 2 3 evalRev 10 99
+      (default_deny_empty_graph 10 99) ?_ (Nat.le_succ 2)⟩
   intro r hr; rcases r with _ | _ | _ <;> first | omega | exact default_deny_empty_graph 10 99
 
 end Gift27.Zanzibar

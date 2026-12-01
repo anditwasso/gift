@@ -8,17 +8,27 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MigrationKind {
-    RemoveSemicolon, BlockCommentToLine, RewriteUsizeType, RewriteOptionalChain,
-    RewriteAtAnnotation, RewriteUnsafeKeyword,
+    RemoveSemicolon,
+    BlockCommentToLine,
+    RewriteUsizeType,
+    RewriteOptionalChain,
+    RewriteAtAnnotation,
+    RewriteUnsafeKeyword,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UsizeTarget { U64, Int }
+pub enum UsizeTarget {
+    U64,
+    Int,
+}
 
 impl UsizeTarget {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self { Self::U64 => "U64", Self::Int => "Int" }
+        match self {
+            Self::U64 => "U64",
+            Self::Int => "Int",
+        }
     }
 }
 
@@ -28,7 +38,11 @@ pub struct MigrateOptions {
 }
 
 impl Default for MigrateOptions {
-    fn default() -> Self { Self { usize_target: UsizeTarget::U64 } }
+    fn default() -> Self {
+        Self {
+            usize_target: UsizeTarget::U64,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +73,12 @@ type RewriteOut = (MigrationKind, usize, String, String);
 type RewriteRule = fn(&str, usize, &MigrateOptions) -> Option<RewriteOut>;
 
 const REWRITE_RULES: &[RewriteRule] = &[
-    rule_block_comment, rule_at_annotation, rule_semicolon, rule_usize, rule_unsafe, rule_optional_chain,
+    rule_block_comment,
+    rule_at_annotation,
+    rule_semicolon,
+    rule_usize,
+    rule_unsafe,
+    rule_optional_chain,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +133,11 @@ pub fn migrate_v0_to_v1_with_options(src: &str, options: &MigrateOptions) -> Mig
                 pending_derives.push(args.to_string());
             }
             let mut next = skip_horizontal_ws(bytes, attr_end);
-            if next < bytes.len() && bytes[next] == b'\r' && next + 1 < bytes.len() && bytes[next + 1] == b'\n' {
+            if next < bytes.len()
+                && bytes[next] == b'\r'
+                && next + 1 < bytes.len()
+                && bytes[next + 1] == b'\n'
+            {
                 next += 2;
             } else if next < bytes.len() && bytes[next] == b'\n' {
                 next += 1;
@@ -130,15 +153,22 @@ pub fn migrate_v0_to_v1_with_options(src: &str, options: &MigrateOptions) -> Mig
             let original = &src[i..end];
             out.push_str(&replacement);
             edits.push(MigrationEdit {
-                kind, line, column: col, byte_start: i, byte_end: end,
-                original: original.to_string(), replacement, reason,
+                kind,
+                line,
+                column: col,
+                byte_start: i,
+                byte_end: end,
+                original: original.to_string(),
+                replacement,
+                reason,
             });
             advance_line_col(original, &mut line, &mut col);
             i = end;
             continue;
         }
 
-        if !pending_derives.is_empty() && type_state == TypeBodyState::Idle
+        if !pending_derives.is_empty()
+            && type_state == TypeBodyState::Idle
             && ((src[i..].starts_with("type") && is_ident_boundary(bytes, i, i + 4))
                 || (src[i..].starts_with("unit") && is_ident_boundary(bytes, i, i + 4)))
         {
@@ -180,7 +210,12 @@ pub fn migrate_v0_to_v1_with_options(src: &str, options: &MigrateOptions) -> Mig
             _ => out.push(ch),
         }
         i += ch.len_utf8();
-        if ch == '\n' { line += 1; col = 1; } else { col += 1; }
+        if ch == '\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
     }
 
     if !pending_derives.is_empty() {
@@ -192,11 +227,17 @@ pub fn migrate_v0_to_v1_with_options(src: &str, options: &MigrateOptions) -> Mig
     }
 
     let changed = !edits.is_empty();
-    MigrationResult { output: out, edits, changed }
+    MigrationResult {
+        output: out,
+        edits,
+        changed,
+    }
 }
 
 fn rule_block_comment(src: &str, start: usize, _: &MigrateOptions) -> Option<RewriteOut> {
-    if !src[start..].starts_with("/*") { return None; }
+    if !src[start..].starts_with("/*") {
+        return None;
+    }
     let close = src[start + 2..].find("*/").map(|off| start + 2 + off);
     let end = close.map_or(src.len(), |p| p + 2);
     let replacement = convert_block_comment(
@@ -205,26 +246,38 @@ fn rule_block_comment(src: &str, start: usize, _: &MigrateOptions) -> Option<Rew
         has_non_ws_before_newline(src, end),
     );
     Some((
-        MigrationKind::BlockCommentToLine, end, replacement,
+        MigrationKind::BlockCommentToLine,
+        end,
+        replacement,
         "Converted legacy `/* ... */` block comment to `//` line comment(s)".to_string(),
     ))
 }
 
 fn rule_at_annotation(src: &str, start: usize, _: &MigrateOptions) -> Option<RewriteOut> {
     let bytes = src.as_bytes();
-    if bytes[start] != b'@' { return None; }
+    if bytes[start] != b'@' {
+        return None;
+    }
     let mut end = start + 1;
-    while end < bytes.len() && is_ident_cont(bytes[end]) { end += 1; }
-    if end < bytes.len() && bytes[end] == b'(' { end = scan_balanced_parens(bytes, end); }
+    while end < bytes.len() && is_ident_cont(bytes[end]) {
+        end += 1;
+    }
+    if end < bytes.len() && bytes[end] == b'(' {
+        end = scan_balanced_parens(bytes, end);
+    }
     Some((
-        MigrationKind::RewriteAtAnnotation, end, rewrite_at_annotation(&src[start..end]),
+        MigrationKind::RewriteAtAnnotation,
+        end,
+        rewrite_at_annotation(&src[start..end]),
         "Rewrote legacy `@` annotation to Clean Spec v1.0 syntax".to_string(),
     ))
 }
 
 fn rule_semicolon(src: &str, start: usize, _: &MigrateOptions) -> Option<RewriteOut> {
     let bytes = src.as_bytes();
-    if bytes[start] != b';' { return None; }
+    if bytes[start] != b';' {
+        return None;
+    }
     let mut end = start + 1;
     let next = skip_horizontal_ws(bytes, end);
     let replacement = if next < bytes.len()
@@ -237,7 +290,9 @@ fn rule_semicolon(src: &str, start: usize, _: &MigrateOptions) -> Option<Rewrite
         String::new()
     };
     Some((
-        MigrationKind::RemoveSemicolon, end, replacement,
+        MigrationKind::RemoveSemicolon,
+        end,
+        replacement,
         "Removed legacy `;` statement terminator for newline ASI".to_string(),
     ))
 }
@@ -247,7 +302,12 @@ fn rule_usize(src: &str, start: usize, options: &MigrateOptions) -> Option<Rewri
         return None;
     }
     let target = options.usize_target.as_str();
-    Some((MigrationKind::RewriteUsizeType, start + 5, target.to_string(), format!("Rewrote legacy `usize` to `{target}`")))
+    Some((
+        MigrationKind::RewriteUsizeType,
+        start + 5,
+        target.to_string(),
+        format!("Rewrote legacy `usize` to `{target}`"),
+    ))
 }
 
 fn rule_unsafe(src: &str, start: usize, _: &MigrateOptions) -> Option<RewriteOut> {
@@ -274,7 +334,9 @@ fn rule_optional_chain(src: &str, start: usize, _: &MigrateOptions) -> Option<Re
         "match {recv} {{\n{indent}  Some(v) -> Some(v.{member})\n{indent}  None -> None\n{indent}}}"
     );
     Some((
-        MigrationKind::RewriteOptionalChain, end, replacement,
+        MigrationKind::RewriteOptionalChain,
+        end,
+        replacement,
         "Rewrote legacy `?.` optional chain to explicit `match` expression".to_string(),
     ))
 }
@@ -283,7 +345,11 @@ fn convert_block_comment(inner: &str, indent: &str, has_trailing_code: bool) -> 
     let raw_lines: Vec<&str> = inner.lines().collect();
     let mut out = if raw_lines.len() <= 1 {
         let body = inner.trim();
-        if body.is_empty() { "//".to_string() } else { format!("// {body}") }
+        if body.is_empty() {
+            "//".to_string()
+        } else {
+            format!("// {body}")
+        }
     } else {
         let mut rendered = Vec::new();
         for (idx, raw) in raw_lines.iter().enumerate() {
@@ -292,13 +358,24 @@ fn convert_block_comment(inner: &str, indent: &str, has_trailing_code: bool) -> 
                 .strip_prefix("* ")
                 .or_else(|| trimmed.strip_prefix('*'))
                 .map_or(trimmed, str::trim_start);
-            if (idx == 0 || idx + 1 == raw_lines.len()) && cleaned.is_empty() { continue; }
-            rendered.push(if cleaned.is_empty() { "//".to_string() } else { format!("// {cleaned}") });
+            if (idx == 0 || idx + 1 == raw_lines.len()) && cleaned.is_empty() {
+                continue;
+            }
+            rendered.push(if cleaned.is_empty() {
+                "//".to_string()
+            } else {
+                format!("// {cleaned}")
+            });
         }
-        if rendered.is_empty() { rendered.push("//".to_string()); }
+        if rendered.is_empty() {
+            rendered.push("//".to_string());
+        }
         rendered.join(&format!("\n{indent}"))
     };
-    if has_trailing_code { out.push('\n'); out.push_str(indent); }
+    if has_trailing_code {
+        out.push('\n');
+        out.push_str(indent);
+    }
     out
 }
 
@@ -311,7 +388,10 @@ fn rewrite_at_annotation(attr: &str) -> String {
             return format!("{replacement_prefix}{}", args.trim());
         }
     }
-    if let Some(args) = body.strip_prefix("allow(").and_then(|s| s.strip_suffix(')')) {
+    if let Some(args) = body
+        .strip_prefix("allow(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
         let trimmed = args.trim();
         return if trimmed.contains("reason") {
             format!("// gift-lint: allow({trimmed})")
@@ -327,13 +407,20 @@ fn rewrite_at_annotation(attr: &str) -> String {
 
 fn try_match_optional_chain(src: &str, start: usize) -> Option<(usize, &str, &str)> {
     let bytes = src.as_bytes();
-    if start >= bytes.len() || !is_ident_start(bytes[start]) || (start > 0 && is_ident_cont(bytes[start - 1])) {
+    if start >= bytes.len()
+        || !is_ident_start(bytes[start])
+        || (start > 0 && is_ident_cont(bytes[start - 1]))
+    {
         return None;
     }
     let mut i = start;
     loop {
-        if i >= bytes.len() || !is_ident_start(bytes[i]) { return None; }
-        while i < bytes.len() && is_ident_cont(bytes[i]) { i += 1; }
+        if i >= bytes.len() || !is_ident_start(bytes[i]) {
+            return None;
+        }
+        while i < bytes.len() && is_ident_cont(bytes[i]) {
+            i += 1;
+        }
         if i + 1 < bytes.len() && bytes[i] == b'.' && bytes[i + 1].is_ascii_alphabetic() {
             i += 1;
             continue;
@@ -341,12 +428,20 @@ fn try_match_optional_chain(src: &str, start: usize) -> Option<(usize, &str, &st
         break;
     }
     let recv_end = i;
-    if !src[i..].starts_with("?.") { return None; }
+    if !src[i..].starts_with("?.") {
+        return None;
+    }
     i += 2;
     let member_start = i;
-    if i >= bytes.len() || !is_ident_start(bytes[i]) { return None; }
-    while i < bytes.len() && is_ident_cont(bytes[i]) { i += 1; }
-    if i < bytes.len() && bytes[i] == b'(' { i = scan_balanced_parens(bytes, i); }
+    if i >= bytes.len() || !is_ident_start(bytes[i]) {
+        return None;
+    }
+    while i < bytes.len() && is_ident_cont(bytes[i]) {
+        i += 1;
+    }
+    if i < bytes.len() && bytes[i] == b'(' {
+        i = scan_balanced_parens(bytes, i);
+    }
     Some((i, &src[start..recv_end], &src[member_start..i]))
 }
 
@@ -360,7 +455,9 @@ fn scan_string_end(src: &str, start: usize) -> usize {
         }
         let ch = src[i..].chars().next().unwrap_or(' ');
         i += ch.len_utf8();
-        if ch == '"' { break; }
+        if ch == '"' {
+            break;
+        }
     }
     i
 }
@@ -369,8 +466,13 @@ fn scan_balanced_parens(bytes: &[u8], mut i: usize) -> usize {
     let (mut depth, mut in_str) = (0usize, false);
     while i < bytes.len() {
         if in_str {
-            if bytes[i] == b'\\' && i + 1 < bytes.len() { i += 2; continue; }
-            if bytes[i] == b'"' { in_str = false; }
+            if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if bytes[i] == b'"' {
+                in_str = false;
+            }
             i += 1;
             continue;
         }
@@ -379,7 +481,9 @@ fn scan_balanced_parens(bytes: &[u8], mut i: usize) -> usize {
             b'(' => depth += 1,
             b')' => {
                 depth = depth.saturating_sub(1);
-                if depth == 0 { return i + 1; }
+                if depth == 0 {
+                    return i + 1;
+                }
             }
             _ => {}
         }
@@ -388,12 +492,19 @@ fn scan_balanced_parens(bytes: &[u8], mut i: usize) -> usize {
     i
 }
 
-const fn is_ident_start(b: u8) -> bool { b.is_ascii_alphabetic() || b == b'_' }
-const fn is_ident_cont(b: u8) -> bool { b.is_ascii_alphanumeric() || b == b'_' }
+const fn is_ident_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+const fn is_ident_cont(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
 
 fn current_line_indent(src: &str, pos: usize) -> String {
     let line_start = src[..pos].rfind('\n').map_or(0, |p| p + 1);
-    src[line_start..pos].chars().take_while(|&c| matches!(c, ' ' | '\t')).collect()
+    src[line_start..pos]
+        .chars()
+        .take_while(|&c| matches!(c, ' ' | '\t'))
+        .collect()
 }
 
 fn has_non_ws_before_newline(src: &str, pos: usize) -> bool {
@@ -404,16 +515,25 @@ fn has_non_ws_before_newline(src: &str, pos: usize) -> bool {
 }
 
 fn skip_horizontal_ws(bytes: &[u8], i: usize) -> usize {
-    i + bytes[i..].iter().take_while(|&&b| matches!(b, b' ' | b'\t')).count()
+    i + bytes[i..]
+        .iter()
+        .take_while(|&&b| matches!(b, b' ' | b'\t'))
+        .count()
 }
 
 const fn is_ident_boundary(bytes: &[u8], start: usize, end: usize) -> bool {
-    (start == 0 || !is_ident_cont(bytes[start - 1])) && (end >= bytes.len() || !is_ident_cont(bytes[end]))
+    (start == 0 || !is_ident_cont(bytes[start - 1]))
+        && (end >= bytes.len() || !is_ident_cont(bytes[end]))
 }
 
 fn advance_line_col(text: &str, line: &mut usize, col: &mut usize) {
     for ch in text.chars() {
-        if ch == '\n' { *line += 1; *col = 1; } else { *col += 1; }
+        if ch == '\n' {
+            *line += 1;
+            *col = 1;
+        } else {
+            *col += 1;
+        }
     }
 }
 
@@ -443,20 +563,29 @@ fn inspect(user: User?) -> String? {
         assert!(res.changed);
         let kinds: Vec<MigrationKind> = res.edits.iter().map(|e| e.kind).collect();
         for kind in [
-            MigrationKind::BlockCommentToLine, MigrationKind::RewriteAtAnnotation,
-            MigrationKind::RewriteUsizeType, MigrationKind::RemoveSemicolon,
+            MigrationKind::BlockCommentToLine,
+            MigrationKind::RewriteAtAnnotation,
+            MigrationKind::RewriteUsizeType,
+            MigrationKind::RemoveSemicolon,
             MigrationKind::RewriteOptionalChain,
         ] {
             assert!(kinds.contains(&kind));
         }
         for expected in [
-            "// Header comment", "// describing legacy module", "} by Eq, Hash",
+            "// Header comment",
+            "// describing legacy module",
+            "} by Eq, Hash",
             "// gift-lint: allow(shadowing, reason = \"migrated from v0 allow\")",
-            "#1 count: U64", "bind n: U64 = 10", "match user {", "Some(v) -> Some(v.profile_name())",
+            "#1 count: U64",
+            "bind n: U64 = 10",
+            "match user {",
+            "Some(v) -> Some(v.profile_name())",
         ] {
             assert!(res.output.contains(expected));
         }
-        for forbidden in [";", "/*", "?.", "@", "usize"] { assert!(!res.output.contains(forbidden)); }
+        for forbidden in [";", "/*", "?.", "@", "usize"] {
+            assert!(!res.output.contains(forbidden));
+        }
 
         let second = migrate_v0_to_v1(&res.output);
         assert!(!second.changed && second.edits.is_empty() && second.output == res.output);
@@ -478,7 +607,9 @@ fn demo() -> String {
     #[test]
     fn supports_int_target_for_usize_and_same_line_semicolon_split() {
         let src = "fn f(n: usize) -> usize {\n  bind a = n; bind b = a\n  b\n}\n";
-        let opts = MigrateOptions { usize_target: UsizeTarget::Int };
+        let opts = MigrateOptions {
+            usize_target: UsizeTarget::Int,
+        };
         let res = migrate_v0_to_v1_with_options(src, &opts);
         assert!(res.changed);
         assert!(res.output.contains("fn f(n: Int) -> Int"));
@@ -494,10 +625,19 @@ fn demo() -> String {
         let res = migrate_v0_to_v1(src);
         assert_eq!(res.edits.len(), 2);
         for edit in &res.edits {
-            assert_eq!((&src[edit.byte_start..edit.byte_end], edit.line), (edit.original.as_str(), 1));
+            assert_eq!(
+                (&src[edit.byte_start..edit.byte_end], edit.line),
+                (edit.original.as_str(), 1)
+            );
         }
-        assert_eq!((res.edits[0].kind, res.edits[0].column), (MigrationKind::RewriteUsizeType, 9));
-        assert_eq!((res.edits[1].kind, res.edits[1].column), (MigrationKind::RemoveSemicolon, 18));
+        assert_eq!(
+            (res.edits[0].kind, res.edits[0].column),
+            (MigrationKind::RewriteUsizeType, 9)
+        );
+        assert_eq!(
+            (res.edits[1].kind, res.edits[1].column),
+            (MigrationKind::RemoveSemicolon, 18)
+        );
     }
 
     #[test]
@@ -514,9 +654,21 @@ fn demo() -> String {
         assert!(res.changed);
         assert!(res.output.contains("} by Eq, Hash"), "got: {}", res.output);
         assert!(res.output.contains("Err(U64)"), "got: {}", res.output);
-        assert!(res.output.contains("fn raw(n: U64) -> U64"), "got: {}", res.output);
-        assert!(res.output.contains("E-SYN-NO-UNSAFE"), "got: {}", res.output);
-        assert!(res.edits.iter().any(|e| e.kind == MigrationKind::RewriteUnsafeKeyword));
+        assert!(
+            res.output.contains("fn raw(n: U64) -> U64"),
+            "got: {}",
+            res.output
+        );
+        assert!(
+            res.output.contains("E-SYN-NO-UNSAFE"),
+            "got: {}",
+            res.output
+        );
+        assert!(
+            res.edits
+                .iter()
+                .any(|e| e.kind == MigrationKind::RewriteUnsafeKeyword)
+        );
         let second = migrate_v0_to_v1(&res.output);
         assert!(!second.changed && second.edits.is_empty() && second.output == res.output);
     }

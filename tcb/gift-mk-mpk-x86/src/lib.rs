@@ -129,14 +129,23 @@ pub fn verify_mpk_binary(
             return Err(MpkViolation::InvalidTrampolineRange { index: i, range });
         }
         if !range.start.is_multiple_of(TRAMPOLINE_ALIGN) {
-            return Err(MpkViolation::UnalignedTrampoline { index: i, start: range.start });
+            return Err(MpkViolation::UnalignedTrampoline {
+                index: i,
+                start: range.start,
+            });
         }
         if !has_valid_pkru_check(&text[range.end..]) {
-            return Err(MpkViolation::MissingPkruCheck { index: i, offset: range.end });
+            return Err(MpkViolation::MissingPkruCheck {
+                index: i,
+                offset: range.end,
+            });
         }
         for (j, &other) in config.trampolines.iter().enumerate().skip(i + 1) {
             if range.overlaps(other) {
-                return Err(MpkViolation::OverlappingTrampolines { first: i, second: j });
+                return Err(MpkViolation::OverlappingTrampolines {
+                    first: i,
+                    second: j,
+                });
             }
         }
     }
@@ -163,7 +172,9 @@ pub fn verify_mpk_binary(
             let is_xrstor = ([tri[0], tri[1]] == XRSTOR_PREFIX && is_xrstor_modrm(tri[2]))
                 || ([tri[0], tri[1]] == XRSTORS_PREFIX && is_xrstors_modrm(tri[2]));
             if is_xrstor {
-                let allowed = config.trusted_ctx_switch.is_some_and(|c| c.contains_span(pos, 3));
+                let allowed = config
+                    .trusted_ctx_switch
+                    .is_some_and(|c| c.contains_span(pos, 3));
                 if !allowed {
                     return Err(MpkViolation::RogueXrstor { offset: pos });
                 }
@@ -260,11 +271,20 @@ mod tests {
             trampolines: &[ByteRange::new(16, 20)],
             trusted_ctx_switch: Some(ByteRange::new(48, 56)),
         };
-        assert_eq!(verify_mpk_binary(&img, &cfg), Err(MpkViolation::RogueWrpkru { offset: 5 }));
+        assert_eq!(
+            verify_mpk_binary(&img, &cfg),
+            Err(MpkViolation::RogueWrpkru { offset: 5 })
+        );
 
         let clean = build_clean_image();
-        let no_ctx = MpkScanConfig { trampolines: &[ByteRange::new(16, 20)], trusted_ctx_switch: None };
-        assert_eq!(verify_mpk_binary(&clean, &no_ctx), Err(MpkViolation::RogueXrstor { offset: 48 }));
+        let no_ctx = MpkScanConfig {
+            trampolines: &[ByteRange::new(16, 20)],
+            trusted_ctx_switch: None,
+        };
+        assert_eq!(
+            verify_mpk_binary(&clean, &no_ctx),
+            Err(MpkViolation::RogueXrstor { offset: 48 })
+        );
     }
 
     #[test]
@@ -276,7 +296,10 @@ mod tests {
         };
         assert_eq!(
             verify_mpk_binary(&img, &unaligned),
-            Err(MpkViolation::UnalignedTrampoline { index: 0, start: 17 })
+            Err(MpkViolation::UnalignedTrampoline {
+                index: 0,
+                start: 17
+            })
         );
 
         let overlapping = MpkScanConfig {
@@ -285,7 +308,10 @@ mod tests {
         };
         assert_eq!(
             verify_mpk_binary(&img, &overlapping),
-            Err(MpkViolation::OverlappingTrampolines { first: 0, second: 1 })
+            Err(MpkViolation::OverlappingTrampolines {
+                first: 0,
+                second: 1
+            })
         );
 
         let mut no_check = build_clean_image();
@@ -296,14 +322,20 @@ mod tests {
         };
         assert_eq!(
             verify_mpk_binary(&no_check, &cfg),
-            Err(MpkViolation::MissingPkruCheck { index: 0, offset: 20 })
+            Err(MpkViolation::MissingPkruCheck {
+                index: 0,
+                offset: 20
+            })
         );
 
         let mut jne_zero = build_clean_image();
         jne_zero[26] = 0x00; // JNE +0 bypass
         assert_eq!(
             verify_mpk_binary(&jne_zero, &cfg),
-            Err(MpkViolation::MissingPkruCheck { index: 0, offset: 20 })
+            Err(MpkViolation::MissingPkruCheck {
+                index: 0,
+                offset: 20
+            })
         );
 
         let mut xrstors = build_clean_image();

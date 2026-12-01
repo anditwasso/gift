@@ -13,7 +13,8 @@ def vcLt {N : Nat} (v₁ v₂ : VC N) : Prop := vcLe v₁ v₂ ∧ ∃ i : Fin N
 def vcConcurrent {N : Nat} (v₁ v₂ : VC N) : Prop := ¬ vcLe v₁ v₂ ∧ ¬ vcLe v₂ v₁
 def vcJoin {N : Nat} (v₁ v₂ : VC N) : VC N := fun i => max (v₁ i) (v₂ i)
 def vcTick {N : Nat} (p : Fin N) (v : VC N) : VC N := fun i => if i = p then v i + 1 else v i
-def vcRecv {N : Nat} (p : Fin N) (localClock msgClock : VC N) : VC N := vcTick p (vcJoin localClock msgClock)
+def vcRecv {N : Nat} (p : Fin N) (localClock msgClock : VC N) : VC N :=
+  vcTick p (vcJoin localClock msgClock)
 
 /-! ## 2. Partial Order, Strict Order, Tick, and Join Semilattice Theorems -/
 
@@ -91,7 +92,8 @@ theorem vector_clock_soundness {N : Nat} {E : Type} {G : EventGraph N E}
     (V : VectorClockAssignment G) {e₁ e₂ : E} (h : HappensBefore G e₁ e₂) :
     vcLt (V.vc e₁) (V.vc e₂) := by
   induction h with
-  | local_step hloc => exact vcLt_of_lt_of_le (vcTick_strict_gt (G.proc _) (V.vc _)) (V.local_rule hloc)
+  | local_step hloc =>
+      exact vcLt_of_lt_of_le (vcTick_strict_gt (G.proc _) (V.vc _)) (V.local_rule hloc)
   | msg_step hmsg => exact vcLt_of_lt_of_le (vcTick_strict_gt (G.proc _) (V.vc _)) (V.msg_rule hmsg)
   | trans _ _ ih₁ ih₂ => exact vcLt_trans ih₁ ih₂
 
@@ -148,7 +150,11 @@ theorem mattern_fidge_coord_implies_causal_aux {N : Nat} {E : Type} {G : EventGr
     by_cases hp : G.proc e₁ = G.proc e₂
     · exact C.local_total hp hle
     · cases C.step_exact e₂ with
-      | init hvc => have := C.own_pos e₁; rw [hvc, vcTick_other hp] at hle; unfold vcZero at hle; omega
+      | init hvc =>
+        have := C.own_pos e₁
+        rw [hvc, vcTick_other hp] at hle
+        unfold vcZero at hle
+        omega
       | local_ev _ _ hlt _ => omega
       | recv_init _ _ hlt _ => omega
       | recv_local _ _ _ _ hlt _ _ => omega
@@ -157,7 +163,11 @@ theorem mattern_fidge_coord_implies_causal_aux {N : Nat} {E : Type} {G : EventGr
     by_cases hp : G.proc e₁ = G.proc e₂
     · exact C.local_total hp hle
     · cases C.step_exact e₂ with
-      | init hvc => have := C.own_pos e₁; rw [hvc, vcTick_other hp] at hle; unfold vcZero at hle; omega
+      | init hvc =>
+        have := C.own_pos e₁
+        rw [hvc, vcTick_other hp] at hle
+        unfold vcZero at hle
+        omega
       | local_ev prev hloc hlt hvc =>
         rw [hvc, vcTick_other hp] at hle
         exact hb_step_right (ih e₁ prev (by omega) hle) (.local_step hloc)
@@ -206,7 +216,9 @@ def sumPrefix (f : Nat → Nat) : Nat → Nat
 theorem sumPrefix_le {f g : Nat → Nat} :
     ∀ k, (∀ i < k, f i ≤ g i) → sumPrefix f k ≤ sumPrefix g k
   | 0, _ => Nat.le_refl 0
-  | k + 1, h => Nat.add_le_add (sumPrefix_le k (fun i hi => h i (Nat.lt_succ_of_lt hi))) (h k (Nat.lt_succ_self k))
+  | k + 1, h =>
+      Nat.add_le_add (sumPrefix_le k (fun i hi => h i (Nat.lt_succ_of_lt hi)))
+        (h k (Nat.lt_succ_self k))
 
 theorem sumPrefix_lt {f g : Nat → Nat} :
     ∀ k, (∀ i < k, f i ≤ g i) → (∃ j < k, f j < g j) →
@@ -231,8 +243,12 @@ theorem vcSum_strict_mono {N : Nat} {v₁ v₂ : VC N} (h : vcLt v₁ v₂) :
 def lamportOfVectorClock {N : Nat} {E : Type} {G : EventGraph N E}
     (V : VectorClockAssignment G) : LamportAssignment G where
   lc e := vcSum (V.vc e)
-  local_rule hloc := Nat.succ_le_of_lt (vcSum_strict_mono (vcLt_of_lt_of_le (vcTick_strict_gt _ _) (V.local_rule hloc)))
-  msg_rule hmsg := Nat.succ_le_of_lt (vcSum_strict_mono (vcLt_of_lt_of_le (vcTick_strict_gt _ _) (V.msg_rule hmsg)))
+  local_rule hloc :=
+    Nat.succ_le_of_lt
+      (vcSum_strict_mono (vcLt_of_lt_of_le (vcTick_strict_gt _ _) (V.local_rule hloc)))
+  msg_rule hmsg :=
+    Nat.succ_le_of_lt
+      (vcSum_strict_mono (vcLt_of_lt_of_le (vcTick_strict_gt _ _) (V.msg_rule hmsg)))
 
 theorem logicalMono_of_vectorClock {N : Nat} {E : Type} {G : EventGraph N E}
     (V : VectorClockAssignment G) {e₁ e₂ : E} (h : HappensBefore G e₁ e₂) :

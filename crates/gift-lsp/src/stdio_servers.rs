@@ -20,10 +20,18 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_SERVER_NOT_INITIALIZED: i64 = -32002;
 
-enum RpcRead { Msg(JsonVal), Skip, IoErr }
+enum RpcRead {
+    Msg(JsonVal),
+    Skip,
+    IoErr,
+}
 
 /// Runs a synchronous LSP 3.17 stdio server loop over `Content-Length` framed JSON-RPC 2.0.
-pub fn serve_lsp<R: BufRead, W: Write>(mut reader: R, mut writer: W, index: &mut WorkspaceIndex) -> i32 {
+pub fn serve_lsp<R: BufRead, W: Write>(
+    mut reader: R,
+    mut writer: W,
+    index: &mut WorkspaceIndex,
+) -> i32 {
     let (mut initialized, mut shutdown_requested) = (false, false);
     loop {
         let frame = match read_lsp_frame(&mut reader) {
@@ -45,7 +53,11 @@ pub fn serve_lsp<R: BufRead, W: Write>(mut reader: R, mut writer: W, index: &mut
         }
         if !initialized && method != "initialize" {
             if let Some(req_id) = id
-                && send_lsp(&mut writer, &json_rpc_error(req_id, ERR_SERVER_NOT_INITIALIZED, "Server not initialized")).is_err()
+                && send_lsp(
+                    &mut writer,
+                    &json_rpc_error(req_id, ERR_SERVER_NOT_INITIALIZED, "Server not initialized"),
+                )
+                .is_err()
             {
                 return 1;
             }
@@ -57,7 +69,8 @@ pub fn serve_lsp<R: BufRead, W: Write>(mut reader: R, mut writer: W, index: &mut
                 initialized = true;
                 id.map(|req_id| {
                     #[cfg(feature = "industrial-lsp")]
-                    if let Ok(raw) = crate::json_rpc::build_initialize_result_json("gift-lsp", "0.2.0")
+                    if let Ok(raw) =
+                        crate::json_rpc::build_initialize_result_json("gift-lsp", "0.2.0")
                         && let Ok(val) = parse_json(&raw)
                     {
                         return json_rpc_result(req_id, val);
@@ -68,66 +81,126 @@ pub fn serve_lsp<R: BufRead, W: Write>(mut reader: R, mut writer: W, index: &mut
                         ("definitionProvider", JsonVal::Bool(true)),
                         ("documentFormattingProvider", JsonVal::Bool(true)),
                     ]);
-                    json_rpc_result(req_id, obj([
-                        ("capabilities", caps),
-                        ("serverInfo", obj([("name", s("gift-lsp")), ("version", s("0.2.0"))])),
-                    ]))
+                    json_rpc_result(
+                        req_id,
+                        obj([
+                            ("capabilities", caps),
+                            (
+                                "serverInfo",
+                                obj([("name", s("gift-lsp")), ("version", s("0.2.0"))]),
+                            ),
+                        ]),
+                    )
                 })
             }
             "initialized" => None,
             "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose" => {
                 let diag_uri = match method {
-                    "textDocument/didOpen" => extract_did_open(params).map(|(u, t)| { index.update_document(u, t); u }),
-                    "textDocument/didChange" => extract_did_change(params).map(|(u, t)| { index.update_document(u, t); u }),
-                    _ => extract_text_doc_uri(params).inspect(|u| { index.remove_document(u); }),
+                    "textDocument/didOpen" => extract_did_open(params).map(|(u, t)| {
+                        index.update_document(u, t);
+                        u
+                    }),
+                    "textDocument/didChange" => extract_did_change(params).map(|(u, t)| {
+                        index.update_document(u, t);
+                        u
+                    }),
+                    _ => extract_text_doc_uri(params).inspect(|u| {
+                        index.remove_document(u);
+                    }),
                 };
-                if let Some(uri) = diag_uri && publish_diagnostics(&mut writer, index, uri).is_err() {
+                if let Some(uri) = diag_uri
+                    && publish_diagnostics(&mut writer, index, uri).is_err()
+                {
                     return 1;
                 }
                 None
             }
             "textDocument/hover" => id.map(|req_id| {
-                let res = word_at(index, params).and_then(|w| index.hover(&w)).map_or(JsonVal::Null, |md| {
-                    obj([("contents", obj([("kind", s("markdown")), ("value", s(md))]))])
-                });
+                let res = word_at(index, params)
+                    .and_then(|w| index.hover(&w))
+                    .map_or(JsonVal::Null, |md| {
+                        obj([("contents", obj([("kind", s("markdown")), ("value", s(md))]))])
+                    });
                 json_rpc_result(req_id, res)
             }),
             "textDocument/definition" => id.map(|req_id| {
-                let res = word_at(index, params).and_then(|w| index.goto_definition(&w)).map_or(JsonVal::Null, |sym| {
-                    let len = i64::try_from(sym.name.len()).unwrap_or(0);
-                    obj([("uri", s(&sym.uri)), ("range", lsp_range(i64::from(sym.line), 0, i64::from(sym.line), len))])
-                });
+                let res = word_at(index, params)
+                    .and_then(|w| index.goto_definition(&w))
+                    .map_or(JsonVal::Null, |sym| {
+                        let len = i64::try_from(sym.name.len()).unwrap_or(0);
+                        obj([
+                            ("uri", s(&sym.uri)),
+                            (
+                                "range",
+                                lsp_range(i64::from(sym.line), 0, i64::from(sym.line), len),
+                            ),
+                        ])
+                    });
                 json_rpc_result(req_id, res)
             }),
             "textDocument/formatting" => id.map(|req_id| {
                 let edits = extract_text_doc_uri(params)
                     .and_then(|uri| index.document_text(uri))
-                    .and_then(|src| format_source(src, &FormatConfig::default()).ok().map(|formatted| {
-                        let lc = LineIndex::new(src).line_col(u32::try_from(src.len()).unwrap_or(u32::MAX));
-                        vec![obj([("range", lsp_range(0, 0, i64::from(lc.line), i64::from(lc.col_utf16))), ("newText", s(formatted))])]
-                    }))
+                    .and_then(|src| {
+                        format_source(src, &FormatConfig::default())
+                            .ok()
+                            .map(|formatted| {
+                                let lc = LineIndex::new(src)
+                                    .line_col(u32::try_from(src.len()).unwrap_or(u32::MAX));
+                                vec![obj([
+                                    (
+                                        "range",
+                                        lsp_range(
+                                            0,
+                                            0,
+                                            i64::from(lc.line),
+                                            i64::from(lc.col_utf16),
+                                        ),
+                                    ),
+                                    ("newText", s(formatted)),
+                                ])]
+                            })
+                    })
                     .unwrap_or_default();
                 json_rpc_result(req_id, JsonVal::Array(edits))
             }),
             #[cfg(feature = "industrial-lsp")]
-            "textDocument/completion" => id.map(|req_id| dispatch_completion(req_id, index, params)),
+            "textDocument/completion" => {
+                id.map(|req_id| dispatch_completion(req_id, index, params))
+            }
             #[cfg(feature = "industrial-lsp")]
-            "textDocument/references" => id.map(|req_id| dispatch_references(req_id, index, params)),
+            "textDocument/references" => {
+                id.map(|req_id| dispatch_references(req_id, index, params))
+            }
             #[cfg(feature = "industrial-lsp")]
-            "textDocument/prepareRename" => id.map(|req_id| dispatch_prepare_rename(req_id, index, params)),
+            "textDocument/prepareRename" => {
+                id.map(|req_id| dispatch_prepare_rename(req_id, index, params))
+            }
             #[cfg(feature = "industrial-lsp")]
             "textDocument/rename" => id.map(|req_id| dispatch_rename(req_id, index, params)),
             #[cfg(feature = "industrial-lsp")]
-            "textDocument/codeAction" => id.map(|req_id| dispatch_code_action(req_id, index, params)),
+            "textDocument/codeAction" => {
+                id.map(|req_id| dispatch_code_action(req_id, index, params))
+            }
             #[cfg(feature = "industrial-lsp")]
-            "textDocument/semanticTokens/full" => id.map(|req_id| dispatch_semantic_tokens(req_id, index, params)),
+            "textDocument/semanticTokens/full" => {
+                id.map(|req_id| dispatch_semantic_tokens(req_id, index, params))
+            }
             "shutdown" => {
                 shutdown_requested = true;
                 id.map(|req_id| json_rpc_result(req_id, JsonVal::Null))
             }
-            other => id.map(|req_id| json_rpc_error(req_id, ERR_METHOD_NOT_FOUND, format!("Method not found: {other}"))),
+            other => id.map(|req_id| {
+                json_rpc_error(
+                    req_id,
+                    ERR_METHOD_NOT_FOUND,
+                    format!("Method not found: {other}"),
+                )
+            }),
         };
-        if let Some(msg) = resp && send_lsp(&mut writer, &msg).is_err() {
+        if let Some(msg) = resp
+            && send_lsp(&mut writer, &msg).is_err()
+        {
             return 1;
         }
     }
@@ -144,18 +217,34 @@ fn to_json_val<T: serde::Serialize>(req_id: JsonVal, value: &T) -> JsonVal {
 }
 
 #[cfg(feature = "industrial-lsp")]
-fn dispatch_completion(req_id: JsonVal, index: &WorkspaceIndex, params: Option<&JsonVal>) -> JsonVal {
+fn dispatch_completion(
+    req_id: JsonVal,
+    index: &WorkspaceIndex,
+    params: Option<&JsonVal>,
+) -> JsonVal {
     let Some((uri, pos)) = extract_text_doc_position(params) else {
-        return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing textDocument or position");
+        return json_rpc_error(
+            req_id,
+            ERR_INVALID_PARAMS,
+            "Missing textDocument or position",
+        );
     };
     let resp = crate::ide_features::completion(index, uri, &pos);
     to_json_val(req_id, &resp)
 }
 
 #[cfg(feature = "industrial-lsp")]
-fn dispatch_references(req_id: JsonVal, index: &WorkspaceIndex, params: Option<&JsonVal>) -> JsonVal {
+fn dispatch_references(
+    req_id: JsonVal,
+    index: &WorkspaceIndex,
+    params: Option<&JsonVal>,
+) -> JsonVal {
     let Some((uri, pos)) = extract_text_doc_position(params) else {
-        return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing textDocument or position");
+        return json_rpc_error(
+            req_id,
+            ERR_INVALID_PARAMS,
+            "Missing textDocument or position",
+        );
     };
     let include_decl = params
         .and_then(|p| p.get("context"))
@@ -167,9 +256,17 @@ fn dispatch_references(req_id: JsonVal, index: &WorkspaceIndex, params: Option<&
 }
 
 #[cfg(feature = "industrial-lsp")]
-fn dispatch_prepare_rename(req_id: JsonVal, index: &WorkspaceIndex, params: Option<&JsonVal>) -> JsonVal {
+fn dispatch_prepare_rename(
+    req_id: JsonVal,
+    index: &WorkspaceIndex,
+    params: Option<&JsonVal>,
+) -> JsonVal {
     let Some((uri, pos)) = extract_text_doc_position(params) else {
-        return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing textDocument or position");
+        return json_rpc_error(
+            req_id,
+            ERR_INVALID_PARAMS,
+            "Missing textDocument or position",
+        );
     };
     match crate::ide_features::prepare_rename(index, uri, &pos) {
         Ok(Some(prepared)) => to_json_val(req_id, &prepared),
@@ -181,9 +278,16 @@ fn dispatch_prepare_rename(req_id: JsonVal, index: &WorkspaceIndex, params: Opti
 #[cfg(feature = "industrial-lsp")]
 fn dispatch_rename(req_id: JsonVal, index: &WorkspaceIndex, params: Option<&JsonVal>) -> JsonVal {
     let Some((uri, pos)) = extract_text_doc_position(params) else {
-        return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing textDocument or position");
+        return json_rpc_error(
+            req_id,
+            ERR_INVALID_PARAMS,
+            "Missing textDocument or position",
+        );
     };
-    let Some(new_name) = params.and_then(|p| p.get("newName")).and_then(JsonVal::as_str) else {
+    let Some(new_name) = params
+        .and_then(|p| p.get("newName"))
+        .and_then(JsonVal::as_str)
+    else {
         return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing newName");
     };
     match crate::ide_features::rename(index, uri, &pos, new_name) {
@@ -193,19 +297,30 @@ fn dispatch_rename(req_id: JsonVal, index: &WorkspaceIndex, params: Option<&Json
 }
 
 #[cfg(feature = "industrial-lsp")]
-fn dispatch_code_action(req_id: JsonVal, index: &WorkspaceIndex, params: Option<&JsonVal>) -> JsonVal {
+fn dispatch_code_action(
+    req_id: JsonVal,
+    index: &WorkspaceIndex,
+    params: Option<&JsonVal>,
+) -> JsonVal {
     let Some(uri) = extract_text_doc_uri(params) else {
         return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing textDocument.uri");
     };
     let range = extract_lsp_range(params).unwrap_or_else(|| {
-        lsp_types::Range::new(lsp_types::Position::new(0, 0), lsp_types::Position::new(0, 0))
+        lsp_types::Range::new(
+            lsp_types::Position::new(0, 0),
+            lsp_types::Position::new(0, 0),
+        )
     });
     let actions = crate::ide_features::code_actions(index, uri, range);
     to_json_val(req_id, &actions)
 }
 
 #[cfg(feature = "industrial-lsp")]
-fn dispatch_semantic_tokens(req_id: JsonVal, index: &WorkspaceIndex, params: Option<&JsonVal>) -> JsonVal {
+fn dispatch_semantic_tokens(
+    req_id: JsonVal,
+    index: &WorkspaceIndex,
+    params: Option<&JsonVal>,
+) -> JsonVal {
     let Some(uri) = extract_text_doc_uri(params) else {
         return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing textDocument.uri");
     };
@@ -231,7 +346,11 @@ fn extract_lsp_range(params: Option<&JsonVal>) -> Option<lsp_types::Range> {
 }
 
 /// Runs a synchronous MCP stdio server loop over newline-delimited JSON-RPC 2.0.
-pub fn serve_mcp<R: BufRead, W: Write>(mut reader: R, mut writer: W, index: &mut WorkspaceIndex) -> i32 {
+pub fn serve_mcp<R: BufRead, W: Write>(
+    mut reader: R,
+    mut writer: W,
+    index: &mut WorkspaceIndex,
+) -> i32 {
     let mut line = String::new();
     loop {
         line.clear();
@@ -254,11 +373,22 @@ pub fn serve_mcp<R: BufRead, W: Write>(mut reader: R, mut writer: W, index: &mut
         let params = msg.get("params");
 
         let resp = match method {
-            "initialize" => id.map(|req_id| json_rpc_result(req_id, obj([
-                ("protocolVersion", s("2024-11-05")),
-                ("capabilities", obj([("tools", obj([("listChanged", JsonVal::Bool(false))]))])),
-                ("serverInfo", obj([("name", s("gift-mcp")), ("version", s("0.2.0"))])),
-            ]))),
+            "initialize" => id.map(|req_id| {
+                json_rpc_result(
+                    req_id,
+                    obj([
+                        ("protocolVersion", s("2024-11-05")),
+                        (
+                            "capabilities",
+                            obj([("tools", obj([("listChanged", JsonVal::Bool(false))]))]),
+                        ),
+                        (
+                            "serverInfo",
+                            obj([("name", s("gift-mcp")), ("version", s("0.2.0"))]),
+                        ),
+                    ]),
+                )
+            }),
             "notifications/initialized" => None,
             "ping" => id.map(|req_id| json_rpc_result(req_id, obj([]))),
             "tools/list" => id.map(|req_id| {
@@ -266,19 +396,40 @@ pub fn serve_mcp<R: BufRead, W: Write>(mut reader: R, mut writer: W, index: &mut
                 json_rpc_result(req_id, obj([("tools", JsonVal::Array(tools))]))
             }),
             "tools/call" => id.map(|req_id| handle_mcp_tool_call(req_id, params, index)),
-            other => id.map(|req_id| json_rpc_error(req_id, ERR_METHOD_NOT_FOUND, format!("Method not found: {other}"))),
+            other => id.map(|req_id| {
+                json_rpc_error(
+                    req_id,
+                    ERR_METHOD_NOT_FOUND,
+                    format!("Method not found: {other}"),
+                )
+            }),
         };
-        if let Some(msg) = resp && send_mcp(&mut writer, &msg).is_err() {
+        if let Some(msg) = resp
+            && send_mcp(&mut writer, &msg).is_err()
+        {
             return 1;
         }
     }
 }
 
-fn parse_rpc_msg<W: Write>(raw: &str, writer: &mut W, send: fn(&mut W, &JsonVal) -> std::io::Result<()>) -> RpcRead {
+fn parse_rpc_msg<W: Write>(
+    raw: &str,
+    writer: &mut W,
+    send: fn(&mut W, &JsonVal) -> std::io::Result<()>,
+) -> RpcRead {
     let msg = match parse_json(raw) {
         Ok(v) => v,
         Err(err) => {
-            return if send(writer, &json_rpc_error(JsonVal::Null, ERR_PARSE_ERROR, format!("Parse error: {err}"))).is_err() {
+            return if send(
+                writer,
+                &json_rpc_error(
+                    JsonVal::Null,
+                    ERR_PARSE_ERROR,
+                    format!("Parse error: {err}"),
+                ),
+            )
+            .is_err()
+            {
                 RpcRead::IoErr
             } else {
                 RpcRead::Skip
@@ -287,7 +438,11 @@ fn parse_rpc_msg<W: Write>(raw: &str, writer: &mut W, send: fn(&mut W, &JsonVal)
     };
     if msg.get("method").and_then(JsonVal::as_str).is_none() {
         if let Some(req_id) = msg.get("id").cloned()
-            && send(writer, &json_rpc_error(req_id, ERR_INVALID_REQUEST, "Invalid Request")).is_err()
+            && send(
+                writer,
+                &json_rpc_error(req_id, ERR_INVALID_REQUEST, "Invalid Request"),
+            )
+            .is_err()
         {
             return RpcRead::IoErr;
         }
@@ -296,7 +451,11 @@ fn parse_rpc_msg<W: Write>(raw: &str, writer: &mut W, send: fn(&mut W, &JsonVal)
     RpcRead::Msg(msg)
 }
 
-fn handle_mcp_tool_call(req_id: JsonVal, params: Option<&JsonVal>, index: &mut WorkspaceIndex) -> JsonVal {
+fn handle_mcp_tool_call(
+    req_id: JsonVal,
+    params: Option<&JsonVal>,
+    index: &mut WorkspaceIndex,
+) -> JsonVal {
     let Some(tool_name) = params.and_then(|p| p.get("name")).and_then(JsonVal::as_str) else {
         return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing tool name");
     };
@@ -306,10 +465,16 @@ fn handle_mcp_tool_call(req_id: JsonVal, params: Option<&JsonVal>, index: &mut W
         "gift.hover_symbol" => (McpTool::HoverSymbol, "symbol"),
         "gift.goto_definition" => (McpTool::GotoDefinition, "symbol"),
         "gift.gfi2_summary" => (McpTool::Gfi2Summary, "uri"),
-        other => return json_rpc_error(req_id, ERR_INVALID_PARAMS, format!("Unknown tool: {other}")),
+        other => {
+            return json_rpc_error(req_id, ERR_INVALID_PARAMS, format!("Unknown tool: {other}"));
+        }
     };
     let Some(arg_val) = args.and_then(|a| a.get(req_key)).and_then(JsonVal::as_str) else {
-        return json_rpc_error(req_id, ERR_INVALID_PARAMS, format!("Missing required argument: {req_key}"));
+        return json_rpc_error(
+            req_id,
+            ERR_INVALID_PARAMS,
+            format!("Missing required argument: {req_key}"),
+        );
     };
     if matches!(tool, McpTool::CheckDocument)
         && let Some(text) = args.and_then(|a| a.get("text")).and_then(JsonVal::as_str)
@@ -317,45 +482,90 @@ fn handle_mcp_tool_call(req_id: JsonVal, params: Option<&JsonVal>, index: &mut W
         index.update_document(arg_val, text);
     }
     let payload = handle_mcp_request(index, tool, arg_val);
-    json_rpc_result(req_id, obj([
-        ("content", JsonVal::Array(vec![obj([("type", s("text")), ("text", s(payload))])])),
-        ("isError", JsonVal::Bool(false)),
-    ]))
+    json_rpc_result(
+        req_id,
+        obj([
+            (
+                "content",
+                JsonVal::Array(vec![obj([("type", s("text")), ("text", s(payload))])]),
+            ),
+            ("isError", JsonVal::Bool(false)),
+        ]),
+    )
 }
 
 fn mcp_tool_schema(tool: McpTool) -> JsonVal {
     let (desc, req, opt_text) = match tool {
-        McpTool::CheckDocument => ("Check a Gift document and report diagnostic count", "uri", true),
-        McpTool::HoverSymbol => ("Return hover signature information for a Gift symbol", "symbol", false),
-        McpTool::GotoDefinition => ("Locate the definition URI and line for a Gift symbol", "symbol", false),
-        McpTool::Gfi2Summary => ("Return the GFI2-GUA digest prefix and revision for a document", "uri", false),
+        McpTool::CheckDocument => (
+            "Check a Gift document and report diagnostic count",
+            "uri",
+            true,
+        ),
+        McpTool::HoverSymbol => (
+            "Return hover signature information for a Gift symbol",
+            "symbol",
+            false,
+        ),
+        McpTool::GotoDefinition => (
+            "Locate the definition URI and line for a Gift symbol",
+            "symbol",
+            false,
+        ),
+        McpTool::Gfi2Summary => (
+            "Return the GFI2-GUA digest prefix and revision for a document",
+            "uri",
+            false,
+        ),
     };
     let mut props = BTreeMap::from([(req.to_string(), obj([("type", s("string"))]))]);
     if opt_text {
         props.insert("text".to_string(), obj([("type", s("string"))]));
     }
-    let schema = obj([("type", s("object")), ("properties", JsonVal::Object(props)), ("required", JsonVal::Array(vec![s(req)]))]);
-    obj([("name", s(tool.name())), ("description", s(desc)), ("inputSchema", schema)])
+    let schema = obj([
+        ("type", s("object")),
+        ("properties", JsonVal::Object(props)),
+        ("required", JsonVal::Array(vec![s(req)])),
+    ]);
+    obj([
+        ("name", s(tool.name())),
+        ("description", s(desc)),
+        ("inputSchema", schema),
+    ])
 }
 
-fn publish_diagnostics<W: Write>(writer: &mut W, index: &WorkspaceIndex, uri: &str) -> std::io::Result<()> {
-    let items = index.diagnostics_for(uri).iter().map(|d| {
-        #[cfg(feature = "industrial-lsp")]
-        if let Ok(raw) = crate::json_rpc::encode_lsp_diagnostic_json(d.line, 0, &d.message, &d.code)
-            && let Ok(val) = parse_json(&raw)
-        {
-            return val;
-        }
-        let line = i64::from(d.line);
-        obj([
-            ("range", lsp_range(line, 0, line, 1)),
-            ("severity", JsonVal::Int(1)),
-            ("code", s(&d.code)),
-            ("source", s("gift-lsp")),
-            ("message", s(&d.message)),
-        ])
-    }).collect();
-    send_lsp(writer, &json_rpc_notification("textDocument/publishDiagnostics", obj([("uri", s(uri)), ("diagnostics", JsonVal::Array(items))])))
+fn publish_diagnostics<W: Write>(
+    writer: &mut W,
+    index: &WorkspaceIndex,
+    uri: &str,
+) -> std::io::Result<()> {
+    let items = index
+        .diagnostics_for(uri)
+        .iter()
+        .map(|d| {
+            #[cfg(feature = "industrial-lsp")]
+            if let Ok(raw) =
+                crate::json_rpc::encode_lsp_diagnostic_json(d.line, 0, &d.message, &d.code)
+                && let Ok(val) = parse_json(&raw)
+            {
+                return val;
+            }
+            let line = i64::from(d.line);
+            obj([
+                ("range", lsp_range(line, 0, line, 1)),
+                ("severity", JsonVal::Int(1)),
+                ("code", s(&d.code)),
+                ("source", s("gift-lsp")),
+                ("message", s(&d.message)),
+            ])
+        })
+        .collect();
+    send_lsp(
+        writer,
+        &json_rpc_notification(
+            "textDocument/publishDiagnostics",
+            obj([("uri", s(uri)), ("diagnostics", JsonVal::Array(items))]),
+        ),
+    )
 }
 
 fn send_lsp<W: Write>(writer: &mut W, msg: &JsonVal) -> std::io::Result<()> {
@@ -382,27 +592,48 @@ fn extract_did_open(params: Option<&JsonVal>) -> Option<(&str, &str)> {
 }
 
 fn extract_did_change(params: Option<&JsonVal>) -> Option<(&str, &str)> {
-    Some((extract_text_doc_uri(params)?, params?.get("contentChanges")?.as_array()?.last()?.get("text")?.as_str()?))
+    Some((
+        extract_text_doc_uri(params)?,
+        params?
+            .get("contentChanges")?
+            .as_array()?
+            .last()?
+            .get("text")?
+            .as_str()?,
+    ))
 }
 
 fn extract_text_doc_position(params: Option<&JsonVal>) -> Option<(&str, LspPosition)> {
     let uri = extract_text_doc_uri(params)?;
     let pos = params?.get("position")?;
-    Some((uri, LspPosition {
-        line: u32::try_from(pos.get("line")?.as_i64()?).ok()?,
-        character_utf16: u32::try_from(pos.get("character")?.as_i64()?).ok()?,
-    }))
+    Some((
+        uri,
+        LspPosition {
+            line: u32::try_from(pos.get("line")?.as_i64()?).ok()?,
+            character_utf16: u32::try_from(pos.get("character")?.as_i64()?).ok()?,
+        },
+    ))
 }
 
 fn lsp_range(start_line: i64, start_char: i64, end_line: i64, end_char: i64) -> JsonVal {
     let pt = |l, c| obj([("line", JsonVal::Int(l)), ("character", JsonVal::Int(c))]);
-    obj([("start", pt(start_line, start_char)), ("end", pt(end_line, end_char))])
+    obj([
+        ("start", pt(start_line, start_char)),
+        ("end", pt(end_line, end_char)),
+    ])
 }
 
-fn s(v: impl Into<String>) -> JsonVal { JsonVal::Str(v.into()) }
+fn s(v: impl Into<String>) -> JsonVal {
+    JsonVal::Str(v.into())
+}
 
 fn obj<const N: usize>(entries: [(&'static str, JsonVal); N]) -> JsonVal {
-    JsonVal::Object(entries.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    JsonVal::Object(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+    )
 }
 
 #[cfg(all(test, feature = "industrial-lsp"))]
@@ -454,7 +685,10 @@ mod tests {
             &mut input,
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}"#,
         );
-        push_frame(&mut input, r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#);
+        push_frame(
+            &mut input,
+            r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
+        );
 
         // didOpen doc_a & doc_b
         let open_a = serde_json::json!({
@@ -535,7 +769,10 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":11,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":"file:///workspace/main.gift"}}}"#,
         );
         // 12: shutdown + exit
-        push_frame(&mut input, r#"{"jsonrpc":"2.0","id":12,"method":"shutdown"}"#);
+        push_frame(
+            &mut input,
+            r#"{"jsonrpc":"2.0","id":12,"method":"shutdown"}"#,
+        );
         push_frame(&mut input, r#"{"jsonrpc":"2.0","method":"exit"}"#);
 
         let mut output = Vec::new();
@@ -549,38 +786,68 @@ mod tests {
         let init_caps = &frame_by_id(&frames, 1)["result"]["capabilities"];
         assert!(init_caps["completionProvider"].is_object());
         assert_eq!(init_caps["referencesProvider"], serde_json::json!(true));
-        assert_eq!(init_caps["renameProvider"]["prepareProvider"], serde_json::json!(true));
+        assert_eq!(
+            init_caps["renameProvider"]["prepareProvider"],
+            serde_json::json!(true)
+        );
         assert!(init_caps["codeActionProvider"].is_object());
         let legend = &init_caps["semanticTokensProvider"]["legend"];
-        assert!(legend["tokenTypes"].as_array().is_some_and(|a| !a.is_empty()));
-        assert!(legend["tokenModifiers"].as_array().is_some_and(|a| !a.is_empty()));
+        assert!(
+            legend["tokenTypes"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty())
+        );
+        assert!(
+            legend["tokenModifiers"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty())
+        );
 
         // Verify `use std.` completions
-        let std_items = frame_by_id(&frames, 2)["result"].as_array().expect("std completion array");
-        let std_labels: Vec<&str> = std_items.iter().filter_map(|i| i["label"].as_str()).collect();
+        let std_items = frame_by_id(&frames, 2)["result"]
+            .as_array()
+            .expect("std completion array");
+        let std_labels: Vec<&str> = std_items
+            .iter()
+            .filter_map(|i| i["label"].as_str())
+            .collect();
         assert!(std_labels.contains(&"io"));
         assert!(std_labels.contains(&"ledger"));
         assert!(std_labels.contains(&"math"));
 
         // Verify struct field completions after `acc.`
-        let field_items = frame_by_id(&frames, 3)["result"].as_array().expect("field completion array");
-        let field_labels: Vec<&str> = field_items.iter().filter_map(|i| i["label"].as_str()).collect();
+        let field_items = frame_by_id(&frames, 3)["result"]
+            .as_array()
+            .expect("field completion array");
+        let field_labels: Vec<&str> = field_items
+            .iter()
+            .filter_map(|i| i["label"].as_str())
+            .collect();
         assert!(field_labels.contains(&"balance"));
         assert!(field_labels.contains(&"owner"));
 
         // Verify general completions (keywords + in-scope params + functions)
-        let gen_items = frame_by_id(&frames, 4)["result"].as_array().expect("general completion array");
-        let gen_labels: Vec<&str> = gen_items.iter().filter_map(|i| i["label"].as_str()).collect();
+        let gen_items = frame_by_id(&frames, 4)["result"]
+            .as_array()
+            .expect("general completion array");
+        let gen_labels: Vec<&str> = gen_items
+            .iter()
+            .filter_map(|i| i["label"].as_str())
+            .collect();
         assert!(gen_labels.contains(&"fn"));
         assert!(gen_labels.contains(&"keep"));
         assert!(gen_labels.contains(&"acc"));
         assert!(gen_labels.contains(&"deposit"));
 
         // Verify workspace references (includeDeclaration = true -> 2 hits across 2 files)
-        let refs_all = frame_by_id(&frames, 5)["result"].as_array().expect("references array");
+        let refs_all = frame_by_id(&frames, 5)["result"]
+            .as_array()
+            .expect("references array");
         assert_eq!(refs_all.len(), 2);
         // includeDeclaration = false -> only call site in main.gift
-        let refs_no_decl = frame_by_id(&frames, 6)["result"].as_array().expect("references no decl");
+        let refs_no_decl = frame_by_id(&frames, 6)["result"]
+            .as_array()
+            .expect("references no decl");
         assert_eq!(refs_no_decl.len(), 1);
         assert_eq!(refs_no_decl[0]["uri"], "file:///workspace/main.gift");
 
@@ -593,15 +860,29 @@ mod tests {
         assert_eq!(prep_kw["code"], ERR_INVALID_PARAMS);
 
         // Verify rename WorkspaceEdit updates both documents
-        let changes = frame_by_id(&frames, 9)["result"]["changes"].as_object().expect("changes map");
+        let changes = frame_by_id(&frames, 9)["result"]["changes"]
+            .as_object()
+            .expect("changes map");
         assert_eq!(changes.len(), 2);
-        assert_eq!(changes["file:///workspace/account.gift"][0]["newText"], "credit");
-        assert_eq!(changes["file:///workspace/main.gift"][0]["newText"], "credit");
+        assert_eq!(
+            changes["file:///workspace/account.gift"][0]["newText"],
+            "credit"
+        );
+        assert_eq!(
+            changes["file:///workspace/main.gift"][0]["newText"],
+            "credit"
+        );
 
         // Verify codeAction returns all 3 action categories
-        let actions = frame_by_id(&frames, 10)["result"].as_array().expect("codeAction array");
+        let actions = frame_by_id(&frames, 10)["result"]
+            .as_array()
+            .expect("codeAction array");
         let titles: Vec<&str> = actions.iter().filter_map(|a| a["title"].as_str()).collect();
-        assert!(titles.iter().any(|t| t.contains("Prefix unused identifier `unused_fee` with `_`")));
+        assert!(
+            titles
+                .iter()
+                .any(|t| t.contains("Prefix unused identifier `unused_fee` with `_`"))
+        );
         assert!(titles.iter().any(|t| t.contains("Format Gift document")));
         assert!(titles.iter().any(|t| t.contains("Insert contract clause")));
 

@@ -50,7 +50,8 @@ structure AdjointStep (State : Type) where
   fwd : State → State
   adj : Option (State → State)
 
-def WellFormedStep {State : Type} (eqv : ConservationEquiv State) (step : AdjointStep State) : Prop :=
+def WellFormedStep {State : Type} (eqv : ConservationEquiv State)
+    (step : AdjointStep State) : Prop :=
   match step.tier with
   | .iso =>
       ∃ g, step.adj = some g ∧ (∀ s, g (step.fwd s) = s) ∧ (∀ s, g (g s) = g s) ∧
@@ -75,7 +76,8 @@ def iterSucc {State : Type} (g : State → State) : Nat → State → State
   | 0, σ => g σ
   | n + 1, σ => g (iterSucc g n σ)
 
-def applyAdjStep {State : Type} (step : AdjointStep State) (retries : Nat) (σ : State) : Option State :=
+def applyAdjStep {State : Type} (step : AdjointStep State)
+    (retries : Nat) (σ : State) : Option State :=
   match step.adj with
   | some g => some (iterSucc g retries σ)
   | none => none
@@ -146,7 +148,8 @@ theorem unwind_conserves {State : Type} (eqv : ConservationEquiv State)
   | nil => exact ⟨σ₀, rfl, eqv.refl σ₀⟩
   | cons s rest ih =>
       have hSplit : AdjTier.Cancelable s.tier ∧ CanEnterCancelScope rest := by
-        simpa [CanEnterCancelScope, traceTier] using (AdjTier.cancelable_join_iff s.tier (traceTier rest)).mp hCancel
+        simpa [CanEnterCancelScope, traceTier] using
+          (AdjTier.cancelable_join_iff s.tier (traceTier rest)).mp hCancel
       rcases hWf with ⟨hWf_s, hWf_rest⟩
       have hStep : ∃ (r : Nat) (σ_mid : State),
           unwindWithRetries (s :: rest) rs (runForward (s :: rest) σ₀) = applyAdjStep s r σ_mid ∧
@@ -162,14 +165,19 @@ theorem unwind_conserves {State : Type} (eqv : ConservationEquiv State)
       cases hTier : s.tier with
       | irrev => exact False.elim (AdjTier.irrev_not_cancelable (hTier ▸ hSplit.1))
       | iso =>
-          simp only [WellFormedStep, hTier] at hWf_s; rcases hWf_s with ⟨g, hAdj, hInv, hIdem, hCong⟩
+          simp only [WellFormedStep, hTier] at hWf_s
+          rcases hWf_s with ⟨g, hAdj, hInv, hIdem, hCong⟩
           exact ⟨iterSucc g r σ_mid, by simp [applyAdjStep, hAdj],
-            eqv.trans (iterSucc_idempotent eqv g (fun x => by rw [hIdem x]; exact eqv.refl _) hCong r σ_mid)
+            eqv.trans
+              (iterSucc_idempotent eqv g
+                (fun x => by rw [hIdem x]; exact eqv.refl _) hCong r σ_mid)
               (eqv.trans (hCong hEqMid) (by rw [hInv σ₀]; exact eqv.refl σ₀))⟩
       | adj =>
-          simp only [WellFormedStep, hTier] at hWf_s; rcases hWf_s with ⟨g, hAdj, hInv, hIdem, hCong⟩
+          simp only [WellFormedStep, hTier] at hWf_s
+          rcases hWf_s with ⟨g, hAdj, hInv, hIdem, hCong⟩
           exact ⟨iterSucc g r σ_mid, by simp [applyAdjStep, hAdj],
-            eqv.trans (iterSucc_idempotent eqv g hIdem hCong r σ_mid) (eqv.trans (hCong hEqMid) (hInv σ₀))⟩
+            eqv.trans (iterSucc_idempotent eqv g hIdem hCong r σ_mid)
+              (eqv.trans (hCong hEqMid) (hInv σ₀))⟩
 
 theorem non_bypassable_adjoint_conservation {State : Type} (eqv : ConservationEquiv State)
     (tr : List (AdjointStep State)) (path : ExitPath) (σ₀ : State)
@@ -178,7 +186,8 @@ theorem non_bypassable_adjoint_conservation {State : Type} (eqv : ConservationEq
     ∃ out, executeNonCommitExit tr path σ₀ = some out ∧
       out.remainingStack = [] ∧ eqv.rel out.finalState σ₀ := by
   rcases unwind_conserves eqv tr (pathRetries path) σ₀ hCancel hWf with ⟨σ_final, hUnw, hEq⟩
-  exact ⟨{ finalState := σ_final, remainingStack := [] }, by simp [executeNonCommitExit, hUnw], rfl, hEq⟩
+  exact ⟨{ finalState := σ_final, remainingStack := [] },
+    by simp [executeNonCommitExit, hUnw], rfl, hEq⟩
 
 theorem irrev_blocks_cancel_scope {State : Type}
     (pre post : List (AdjointStep State)) (s : AdjointStep State)
@@ -188,7 +197,8 @@ theorem irrev_blocks_cancel_scope {State : Type}
   | nil =>
       have h := (AdjTier.cancelable_join_iff s.tier (traceTier post)).mp hCancel
       rw [hIrrev] at h; exact AdjTier.irrev_not_cancelable h.1
-  | cons p ps ih => exact ih ((AdjTier.cancelable_join_iff p.tier (traceTier (ps ++ s :: post))).mp hCancel).2
+  | cons p ps ih =>
+      exact ih ((AdjTier.cancelable_join_iff p.tier (traceTier (ps ++ s :: post))).mp hCancel).2
 
 theorem bs08_bs09_unconstructible {State : Type}
     (tr : List (AdjointStep State)) (path : ExitPath) (σ₀ : State)
@@ -198,6 +208,10 @@ theorem bs08_bs09_unconstructible {State : Type}
   intro hNonEmpty; unfold executeNonCommitExit at hExec
   cases hU : unwindWithRetries tr (pathRetries path) (runForward tr σ₀) with
   | none => rw [hU] at hExec; cases hExec
-  | some _ => rw [hU] at hExec; injection hExec with hEq; rw [← hEq] at hNonEmpty; exact hNonEmpty rfl
+  | some _ =>
+      rw [hU] at hExec
+      injection hExec with hEq
+      rw [← hEq] at hNonEmpty
+      exact hNonEmpty rfl
 
 end Gift.AdjointEffectCalculus

@@ -9,8 +9,8 @@
 //! header, commitment, and proof-step bytes.
 
 use gift_tcb_core::gfc3::{
-    GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_VERSION, Gfc3Error, Gfc3Header, OP_FARKAS_I256, OP_RUP_ADD,
-    GFC3_FLAG_REQ_ANTI_TAUT, TERM_I64_CONST, TERM_LE, TERM_MUL_CONST, TERM_VAR,
+    GFC3_FLAG_REQ_ANTI_TAUT, GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_VERSION, Gfc3Error, Gfc3Header,
+    OP_FARKAS_I256, OP_RUP_ADD, TERM_I64_CONST, TERM_LE, TERM_MUL_CONST, TERM_VAR,
     compute_cert_sha256, compute_vc_sha256, encode_prefix_varint4, step_tag, verify_gfc3,
 };
 use gift_tcb_core::i256::I256;
@@ -40,7 +40,8 @@ fn assemble_certificate(
         payload_len,
         payload_sha256: [0u8; 32],
     };
-    hdr.payload_sha256 = compute_cert_sha256(artifact_sha256, &hdr.prefix_bytes(), &vc_sha256, sec3);
+    hdr.payload_sha256 =
+        compute_cert_sha256(artifact_sha256, &hdr.prefix_bytes(), &vc_sha256, sec3);
 
     let mut bytes = Vec::with_capacity(GFC3_HEADER_LEN + payload_len as usize);
     bytes.extend_from_slice(&hdr.to_bytes());

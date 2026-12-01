@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M8) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
--- Module 64: Grand 16-Cell & Universal Pareto Master Theorem (composing Gift48, Gift58–Gift63, Gift68).
+-- Module 64: Grand 16-Cell & Universal Pareto Master Theorem
+-- (composing Gift48, Gift58–Gift63, Gift68).
 
 import Gift.Integration.Gift48_EndToEndWholeStackFusion
 import Gift.Integration.Gift58_UnifiedV3ClosureAndSoundness
@@ -24,15 +25,30 @@ inductive Cell16 where
 inductive Idx4 where | i0 | i1 | i2 | i3 deriving DecidableEq, Repr
 
 def fin4ToIdx4 : Fin 4 → Idx4
-  | ⟨0, _⟩ => .i0 | ⟨1, _⟩ => .i1 | ⟨2, _⟩ => .i2 | ⟨3, _⟩ => .i3
+  | ⟨0, _⟩ => .i0
+  | ⟨1, _⟩ => .i1
+  | ⟨2, _⟩ => .i2
+  | ⟨3, _⟩ => .i3
   | ⟨n + 4, h⟩ => False.elim (Nat.not_lt.mpr (Nat.le_add_left 4 n) h)
 
 def coordToCell16 (rc : Fin 4 × Fin 4) : Cell16 :=
   match fin4ToIdx4 rc.1, fin4ToIdx4 rc.2 with
-  | .i0, .i0 => .g01 | .i0, .i1 => .g02 | .i0, .i2 => .g03 | .i0, .i3 => .g04
-  | .i1, .i0 => .g05 | .i1, .i1 => .g06 | .i1, .i2 => .g07 | .i1, .i3 => .g08
-  | .i2, .i0 => .g09 | .i2, .i1 => .g10 | .i2, .i2 => .g11 | .i2, .i3 => .g12
-  | .i3, .i0 => .g13 | .i3, .i1 => .g14 | .i3, .i2 => .g15 | .i3, .i3 => .g16
+  | .i0, .i0 => .g01
+  | .i0, .i1 => .g02
+  | .i0, .i2 => .g03
+  | .i0, .i3 => .g04
+  | .i1, .i0 => .g05
+  | .i1, .i1 => .g06
+  | .i1, .i2 => .g07
+  | .i1, .i3 => .g08
+  | .i2, .i0 => .g09
+  | .i2, .i1 => .g10
+  | .i2, .i2 => .g11
+  | .i2, .i3 => .g12
+  | .i3, .i0 => .g13
+  | .i3, .i1 => .g14
+  | .i3, .i2 => .g15
+  | .i3, .i3 => .g16
 
 -- 2. Exact 16-Cell Formal Propositions (`cellProp : Cell16 → Prop`)
 abbrev cellProp : Cell16 → Prop
@@ -53,17 +69,27 @@ abbrev cellProp : Cell16 → Prop
   | .g15 => TheoremStatement (@Gift.Hop4.hop4_g15_fuel_stack_complete)
   | .g16 => TheoremStatement (@Gift.Hop4.hop4_g16_pareto_optimal)
 
-theorem cell_holds (c : Cell16) : cellProp c := match c with
-  | .g01 => @Gift.Hop1.hop1_g01_ll1_unique                 | .g02 => @Gift.Hop1.hop1_g02_elab_sound
-  | .g03 => @Gift.Hop1.hop1_g03_six_construct_basis_complete | .g04 => @Gift.Hop1.hop1_g04_pareto_optimal
-  | .g05 => @Gift.Hop2.hop2_g05_nominal_unique             | .g06 => @Gift.Hop2.hop2_g06_soundness
-  | .g07 => @Gift.Hop2.hop2_g07_decidable_boundary         | .g08 => @Gift.Hop2.hop2_g08_pareto_optimal
-  | .g09 => @Gift.Hop3.hop3_g09_canonical_unique           | .g10 => @Gift.Hop3.hop3_g10_outcome4_sound
-  | .g11 => @Gift.Hop3.hop3_g11_wf_termination             | .g12 => @Gift.Hop3.hop3_g12_pareto_optimal
-  | .g13 => @Gift.Hop4.hop4_g13_bit_exact_unique           | .g14 => @Gift.Hop4.hop4_g14_wall2_sound
-  | .g15 => @Gift.Hop4.hop4_g15_fuel_stack_complete        | .g16 => @Gift.Hop4.hop4_g16_pareto_optimal
+theorem cell_holds (c : Cell16) : cellProp c :=
+  match c with
+  | .g01 => @Gift.Hop1.hop1_g01_ll1_unique
+  | .g02 => @Gift.Hop1.hop1_g02_elab_sound
+  | .g03 => @Gift.Hop1.hop1_g03_six_construct_basis_complete
+  | .g04 => @Gift.Hop1.hop1_g04_pareto_optimal
+  | .g05 => @Gift.Hop2.hop2_g05_nominal_unique
+  | .g06 => @Gift.Hop2.hop2_g06_soundness
+  | .g07 => @Gift.Hop2.hop2_g07_decidable_boundary
+  | .g08 => @Gift.Hop2.hop2_g08_pareto_optimal
+  | .g09 => @Gift.Hop3.hop3_g09_canonical_unique
+  | .g10 => @Gift.Hop3.hop3_g10_outcome4_sound
+  | .g11 => @Gift.Hop3.hop3_g11_wf_termination
+  | .g12 => @Gift.Hop3.hop3_g12_pareto_optimal
+  | .g13 => @Gift.Hop4.hop4_g13_bit_exact_unique
+  | .g14 => @Gift.Hop4.hop4_g14_wall2_sound
+  | .g15 => @Gift.Hop4.hop4_g15_fuel_stack_complete
+  | .g16 => @Gift.Hop4.hop4_g16_pareto_optimal
 
-theorem coord_holds (rc : Fin 4 × Fin 4) : cellProp (coordToCell16 rc) := cell_holds (coordToCell16 rc)
+theorem coord_holds (rc : Fin 4 × Fin 4) : cellProp (coordToCell16 rc) :=
+  cell_holds (coordToCell16 rc)
 
 -- 3. Whole-Stack Integration Pillars (`G-17`, `G-18`, `G-20`, `G-21`)
 abbrev g17WholeStackFusionProp : Prop :=
@@ -113,7 +139,8 @@ abbrev g20UniversalGlobalParetoProp : Prop :=
   TheoremStatement (@Gift.Pareto.giftOptimal_no_feasible_dominator)
 
 theorem g20_universal_global_pareto : g20UniversalGlobalParetoProp :=
-  ⟨@Gift.Pareto.giftOptimal_universal_pareto_optimal, @Gift.Pareto.giftOptimal_no_feasible_dominator⟩
+  ⟨@Gift.Pareto.giftOptimal_universal_pareto_optimal,
+   @Gift.Pareto.giftOptimal_no_feasible_dominator⟩
 
 abbrev g21UniversalQuotientCompletenessProp : Prop :=
   TheoremStatement (@Gift.TargetQuotient.universal_target_derived_syntax_optimality) ∧

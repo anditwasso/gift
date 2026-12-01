@@ -114,7 +114,8 @@ theorem attenuates_antisymm {c₁ c₂ : Cap}
   if hne : c₁ = c₂ then hne
   else False.elim (Nat.not_lt.mpr (attenuates_rank_le h₂₁) (attenuates_rank_lt_of_ne h₁₂ hne))
 
-/-- `Attenuates` is a partial order with `dbTx <: dbRead`, `fullNet <: allowlistNet`, and no escalation. -/
+/-- `Attenuates` is a partial order with `dbTx <: dbRead`, `fullNet <: allowlistNet`,
+    and no escalation. -/
 theorem capability_no_escalation :
     (∀ c, Attenuates c c) ∧
     (∀ c₁ c₂ c₃, Attenuates c₁ c₂ → Attenuates c₂ c₃ → Attenuates c₁ c₃) ∧
@@ -210,7 +211,8 @@ private theorem handleEff_usesOnly {α : Type} {c : Comp α} {e : Eff}
       exact usesOnly_mono (rowUnion_sub (rowSub_refl _) (rowSub_union_right (rowDiff R' e) R_h))
         (hh _ (fun v => handleEff e h (k v)) ih)
     · simp only [heq, ↓reduceIte]
-      exact UsesOnly.op (rowSub_union_left (rowDiff R' e) R_h e' ((memEff_rowDiff_iff e' e R').mpr ⟨hmem, heq⟩)) ih
+      exact UsesOnly.op
+        (rowSub_union_left (rowDiff R' e) R_h e' ((memEff_rowDiff_iff e' e R').mpr ⟨hmem, heq⟩)) ih
 
 /-- `handleEff e h c` uses only `(R \ {e}) ∪ R_h` and eliminates `e` when `e ∉ R_h`. -/
 theorem handle_discharges_effect {α : Type} {c : Comp α} {e : Eff}
@@ -293,8 +295,15 @@ theorem noResume_zero_uses {α : Type} {b : HandlerBody α} {n : Nat}
   induction hp with
   | ret _ => rfl
   | resume _ => cases hnr
-  | perform w _ ih => cases hnr with | perform hnext => exact ih (hnext w)
-  | seq a _ _ ih₁ ih₂ => cases hnr with | seq h₁ h₂ => have := ih₁ h₁; have := ih₂ (h₂ a); omega
+  | perform w _ ih =>
+      cases hnr with
+      | perform hnext => exact ih (hnext w)
+  | seq a _ _ ih₁ ih₂ =>
+      cases hnr with
+      | seq h₁ h₂ =>
+        have := ih₁ h₁
+        have := ih₂ (h₂ a)
+        omega
 
 /-- One-shot linearity soundness: every `OneShot` handler invokes `k` at most once per path. -/
 theorem oneshot_linear_use {α : Type} {b : HandlerBody α} {n : Nat}
@@ -302,16 +311,20 @@ theorem oneshot_linear_use {α : Type} {b : HandlerBody α} {n : Nat}
   induction hp with
   | ret _ => exact Nat.zero_le 1
   | resume _ => exact Nat.le_refl 1
-  | perform w _ ih => cases hos with | perform hnext => exact ih (hnext w)
+  | perform w _ ih =>
+      cases hos with
+      | perform hnext => exact ih (hnext w)
   | seq a hp₁ hp₂ ih₁ ih₂ =>
     cases hos with
     | seqLeft h₁ h₂ => have := ih₁ h₁; have := noResume_zero_uses (h₂ a) hp₂; omega
     | seqRight h₁ h₂ => have := noResume_zero_uses h₁ hp₁; have := ih₂ (h₂ a); omega
 
 theorem multishot_rejected :
-    ¬ OneShot (HandlerBody.seq (HandlerBody.resume .unit) (fun (_ : Unit) => HandlerBody.resume .unit)) :=
+    ¬ OneShot (HandlerBody.seq (HandlerBody.resume .unit)
+      (fun (_ : Unit) => HandlerBody.resume .unit)) :=
   fun hos => by
-    have := oneshot_linear_use hos (PathResumes.seq () (PathResumes.resume .unit) (PathResumes.resume .unit))
+    have := oneshot_linear_use hos
+      (PathResumes.seq () (PathResumes.resume .unit) (PathResumes.resume .unit))
     omega
 
 /-- End-to-end combined soundness for a one-shot structured handler. -/

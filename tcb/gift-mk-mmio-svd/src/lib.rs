@@ -37,7 +37,9 @@ impl RegAccess {
     }
 
     #[must_use]
-    pub const fn as_u8(self) -> u8 { self as u8 }
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
 }
 
 /// Direction of an observed MMIO bus transaction.
@@ -50,7 +52,9 @@ pub enum AccessKind {
 
 impl AccessKind {
     #[must_use]
-    pub const fn as_u8(self) -> u8 { self as u8 }
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
 }
 
 /// SVD register descriptor covering `[base + offset, base + offset + width)`.
@@ -75,15 +79,48 @@ pub struct MmioAccess {
 pub enum MmioError {
     EmptyRegisterMap,
     SvdDigestMismatch,
-    InvalidRegisterWidth { reg_index: usize, width: u8 },
-    AddressOverflow { reg_index: usize },
-    UnalignedRegister { reg_index: usize, addr: u64, width: u8 },
-    OverlappingRegisters { first_index: usize, second_index: usize },
-    InvalidAccessWidth { access_index: usize, width: u8 },
-    UnalignedAccess { access_index: usize, addr: u64, width: u8 },
-    OutOfRangeAccess { access_index: usize, addr: u64, width: u8 },
-    WidthMismatch { access_index: usize, reg_index: usize, expected: u8, actual: u8 },
-    PermissionDenied { access_index: usize, reg_index: usize, kind: AccessKind, allowed: RegAccess },
+    InvalidRegisterWidth {
+        reg_index: usize,
+        width: u8,
+    },
+    AddressOverflow {
+        reg_index: usize,
+    },
+    UnalignedRegister {
+        reg_index: usize,
+        addr: u64,
+        width: u8,
+    },
+    OverlappingRegisters {
+        first_index: usize,
+        second_index: usize,
+    },
+    InvalidAccessWidth {
+        access_index: usize,
+        width: u8,
+    },
+    UnalignedAccess {
+        access_index: usize,
+        addr: u64,
+        width: u8,
+    },
+    OutOfRangeAccess {
+        access_index: usize,
+        addr: u64,
+        width: u8,
+    },
+    WidthMismatch {
+        access_index: usize,
+        reg_index: usize,
+        expected: u8,
+        actual: u8,
+    },
+    PermissionDenied {
+        access_index: usize,
+        reg_index: usize,
+        kind: AccessKind,
+        allowed: RegAccess,
+    },
 }
 
 /// Attested verdict returned when all MMIO/SVD safety invariants hold.
@@ -98,7 +135,9 @@ pub struct MmioVerdict {
 
 /// Wave 0 fail-closed verification stub; returns `EvidenceLevel::Trust`.
 #[must_use]
-pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel { EvidenceLevel::Trust }
+pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
+    EvidenceLevel::Trust
+}
 
 /// Computes the canonical SHA-256 digest of an SVD register map for `gift.lock` anchoring.
 #[must_use]
@@ -127,7 +166,10 @@ pub fn verify_mmio_locked(
 }
 
 /// Verifies MMIO/SVD register map disjointness, alignment, width, permission, and range invariants.
-pub fn verify_mmio(registers: &[SvdRegister], accesses: &[MmioAccess]) -> Result<MmioVerdict, MmioError> {
+pub fn verify_mmio(
+    registers: &[SvdRegister],
+    accesses: &[MmioAccess],
+) -> Result<MmioVerdict, MmioError> {
     if registers.is_empty() {
         return Err(MmioError::EmptyRegisterMap);
     }
@@ -135,7 +177,11 @@ pub fn verify_mmio(registers: &[SvdRegister], accesses: &[MmioAccess]) -> Result
     for (i, reg) in registers.iter().enumerate() {
         let (start, _) = validate_register(i, reg)?;
         if start % u64::from(reg.width) != 0 {
-            return Err(MmioError::UnalignedRegister { reg_index: i, addr: start, width: reg.width });
+            return Err(MmioError::UnalignedRegister {
+                reg_index: i,
+                addr: start,
+                width: reg.width,
+            });
         }
     }
 
@@ -144,23 +190,36 @@ pub fn verify_mmio(registers: &[SvdRegister], accesses: &[MmioAccess]) -> Result
         for (j, reg_j) in registers.iter().enumerate().skip(i + 1) {
             let (s2, e2) = validate_register(j, reg_j)?;
             if s1 < e2 && s2 < e1 {
-                return Err(MmioError::OverlappingRegisters { first_index: i, second_index: j });
+                return Err(MmioError::OverlappingRegisters {
+                    first_index: i,
+                    second_index: j,
+                });
             }
         }
     }
 
     for (idx, acc) in accesses.iter().enumerate() {
         if !is_valid_width(acc.width) {
-            return Err(MmioError::InvalidAccessWidth { access_index: idx, width: acc.width });
+            return Err(MmioError::InvalidAccessWidth {
+                access_index: idx,
+                width: acc.width,
+            });
         }
         if acc.addr % u64::from(acc.width) != 0 {
-            return Err(MmioError::UnalignedAccess { access_index: idx, addr: acc.addr, width: acc.width });
+            return Err(MmioError::UnalignedAccess {
+                access_index: idx,
+                addr: acc.addr,
+                width: acc.width,
+            });
         }
-        let acc_end = acc.addr.checked_add(u64::from(acc.width)).ok_or(MmioError::OutOfRangeAccess {
-            access_index: idx,
-            addr: acc.addr,
-            width: acc.width,
-        })?;
+        let acc_end =
+            acc.addr
+                .checked_add(u64::from(acc.width))
+                .ok_or(MmioError::OutOfRangeAccess {
+                    access_index: idx,
+                    addr: acc.addr,
+                    width: acc.width,
+                })?;
 
         let mut matched = false;
         for (reg_index, reg) in registers.iter().enumerate() {
@@ -187,7 +246,11 @@ pub fn verify_mmio(registers: &[SvdRegister], accesses: &[MmioAccess]) -> Result
             }
         }
         if !matched {
-            return Err(MmioError::OutOfRangeAccess { access_index: idx, addr: acc.addr, width: acc.width });
+            return Err(MmioError::OutOfRangeAccess {
+                access_index: idx,
+                addr: acc.addr,
+                width: acc.width,
+            });
         }
     }
 
@@ -211,11 +274,16 @@ pub fn verify_mmio(registers: &[SvdRegister], accesses: &[MmioAccess]) -> Result
     })
 }
 
-const fn is_valid_width(width: u8) -> bool { matches!(width, 1 | 2 | 4 | 8) }
+const fn is_valid_width(width: u8) -> bool {
+    matches!(width, 1 | 2 | 4 | 8)
+}
 
 const fn validate_register(reg_index: usize, reg: &SvdRegister) -> Result<(u64, u64), MmioError> {
     if !is_valid_width(reg.width) {
-        return Err(MmioError::InvalidRegisterWidth { reg_index, width: reg.width });
+        return Err(MmioError::InvalidRegisterWidth {
+            reg_index,
+            width: reg.width,
+        });
     }
     let Some(start) = reg.base.checked_add(reg.offset) else {
         return Err(MmioError::AddressOverflow { reg_index });
@@ -231,10 +299,30 @@ mod tests {
     use super::*;
 
     const VALID_REGS: [SvdRegister; 4] = [
-        SvdRegister { base: 0x4000_0000, offset: 0x00, width: 4, access: RegAccess::ReadOnly },
-        SvdRegister { base: 0x4000_0000, offset: 0x04, width: 4, access: RegAccess::WriteOnly },
-        SvdRegister { base: 0x4000_0000, offset: 0x08, width: 2, access: RegAccess::ReadWrite },
-        SvdRegister { base: 0x4000_0000, offset: 0x10, width: 8, access: RegAccess::ReadWrite },
+        SvdRegister {
+            base: 0x4000_0000,
+            offset: 0x00,
+            width: 4,
+            access: RegAccess::ReadOnly,
+        },
+        SvdRegister {
+            base: 0x4000_0000,
+            offset: 0x04,
+            width: 4,
+            access: RegAccess::WriteOnly,
+        },
+        SvdRegister {
+            base: 0x4000_0000,
+            offset: 0x08,
+            width: 2,
+            access: RegAccess::ReadWrite,
+        },
+        SvdRegister {
+            base: 0x4000_0000,
+            offset: 0x10,
+            width: 8,
+            access: RegAccess::ReadWrite,
+        },
     ];
 
     #[test]
@@ -246,11 +334,31 @@ mod tests {
     #[test]
     fn valid_svd_register_map_attested() {
         let accesses = [
-            MmioAccess { addr: 0x4000_0000, width: 4, kind: AccessKind::Read },
-            MmioAccess { addr: 0x4000_0004, width: 4, kind: AccessKind::Write },
-            MmioAccess { addr: 0x4000_0008, width: 2, kind: AccessKind::Read },
-            MmioAccess { addr: 0x4000_0008, width: 2, kind: AccessKind::Write },
-            MmioAccess { addr: 0x4000_0010, width: 8, kind: AccessKind::Write },
+            MmioAccess {
+                addr: 0x4000_0000,
+                width: 4,
+                kind: AccessKind::Read,
+            },
+            MmioAccess {
+                addr: 0x4000_0004,
+                width: 4,
+                kind: AccessKind::Write,
+            },
+            MmioAccess {
+                addr: 0x4000_0008,
+                width: 2,
+                kind: AccessKind::Read,
+            },
+            MmioAccess {
+                addr: 0x4000_0008,
+                width: 2,
+                kind: AccessKind::Write,
+            },
+            MmioAccess {
+                addr: 0x4000_0010,
+                width: 8,
+                kind: AccessKind::Write,
+            },
         ];
         let digest = svd_map_digest(&VALID_REGS);
         let verdict = verify_mmio_locked(digest, &VALID_REGS, &accesses).expect("valid MMIO");
@@ -264,7 +372,11 @@ mod tests {
 
     #[test]
     fn rejects_write_to_read_only_register() {
-        let accesses = [MmioAccess { addr: 0x4000_0000, width: 4, kind: AccessKind::Write }];
+        let accesses = [MmioAccess {
+            addr: 0x4000_0000,
+            width: 4,
+            kind: AccessKind::Write,
+        }];
         assert_eq!(
             verify_mmio(&VALID_REGS, &accesses),
             Err(MmioError::PermissionDenied {
@@ -279,26 +391,55 @@ mod tests {
     #[test]
     fn rejects_overlapping_registers() {
         let regs = [
-            SvdRegister { base: 0x4000_0000, offset: 0x00, width: 4, access: RegAccess::ReadWrite },
-            SvdRegister { base: 0x4000_0000, offset: 0x02, width: 2, access: RegAccess::ReadOnly },
+            SvdRegister {
+                base: 0x4000_0000,
+                offset: 0x00,
+                width: 4,
+                access: RegAccess::ReadWrite,
+            },
+            SvdRegister {
+                base: 0x4000_0000,
+                offset: 0x02,
+                width: 2,
+                access: RegAccess::ReadOnly,
+            },
         ];
         assert_eq!(
             verify_mmio(&regs, &[]),
-            Err(MmioError::OverlappingRegisters { first_index: 0, second_index: 1 })
+            Err(MmioError::OverlappingRegisters {
+                first_index: 0,
+                second_index: 1
+            })
         );
     }
 
     #[test]
     fn rejects_unaligned_access_and_out_of_range() {
-        let unaligned = [MmioAccess { addr: 0x4000_0002, width: 4, kind: AccessKind::Read }];
+        let unaligned = [MmioAccess {
+            addr: 0x4000_0002,
+            width: 4,
+            kind: AccessKind::Read,
+        }];
         assert_eq!(
             verify_mmio(&VALID_REGS, &unaligned),
-            Err(MmioError::UnalignedAccess { access_index: 0, addr: 0x4000_0002, width: 4 })
+            Err(MmioError::UnalignedAccess {
+                access_index: 0,
+                addr: 0x4000_0002,
+                width: 4
+            })
         );
-        let oob = [MmioAccess { addr: 0x4000_0020, width: 4, kind: AccessKind::Read }];
+        let oob = [MmioAccess {
+            addr: 0x4000_0020,
+            width: 4,
+            kind: AccessKind::Read,
+        }];
         assert_eq!(
             verify_mmio(&VALID_REGS, &oob),
-            Err(MmioError::OutOfRangeAccess { access_index: 0, addr: 0x4000_0020, width: 4 })
+            Err(MmioError::OutOfRangeAccess {
+                access_index: 0,
+                addr: 0x4000_0020,
+                width: 4
+            })
         );
     }
 }

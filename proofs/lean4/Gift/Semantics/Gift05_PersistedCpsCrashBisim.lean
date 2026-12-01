@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-! # Gift 05: PersistedCps Crash-Recovery Weak Bisimulation, Idempotent Replay, E2 Outbox & Saga Soundness (Doc 96) -/
+/-! # Gift 05: PersistedCps Crash-Recovery Weak Bisimulation, Idempotent Replay,
+    E2 Outbox & Saga Soundness (Doc 96) -/
 
 namespace Gift05
 
@@ -57,9 +58,14 @@ theorem replayWal_append_singleton (wal : List StepRecord) (r : StepRecord) :
     replayWal (wal ++ [r]) = { pc := r.nextPc, acc := r.newAcc } := by
   simp [replayWal, applyWalRecord]
 
-def RamSynced (s : DurableState) : Prop := s.ram = some (replayWal s.wal) ∧ s.pc = (replayWal s.wal).pc
+def RamSynced (s : DurableState) : Prop :=
+  s.ram = some (replayWal s.wal) ∧ s.pc = (replayWal s.wal).pc
+
 def crash (s : DurableState) : DurableState := { s with ram := none }
-def recover (s : DurableState) : DurableState := let frame := replayWal s.wal; { s with pc := frame.pc, ram := some frame }
+
+def recover (s : DurableState) : DurableState :=
+  let frame := replayWal s.wal
+  { s with pc := frame.pc, ram := some frame }
 
 /-- Crashing and recovering restores the exact pre-crash durable checkpoint state. -/
 theorem recover_after_crash_exact (s : DurableState) (hSync : RamSynced s) :
@@ -76,13 +82,15 @@ structure WorkflowStep where
   hEventId : event.stepId = stepId
   deriving Repr
 
-def stepCommitted (wal : List StepRecord) (sid : StepId) : Bool := wal.any (fun r => r.stepId == sid)
+def stepCommitted (wal : List StepRecord) (sid : StepId) : Bool :=
+  wal.any (fun r => r.stepId == sid)
 
 def atomicCommit (s : DurableState) (step : WorkflowStep) : DurableState :=
   if stepCommitted s.wal step.stepId then s
   else
     { pc     := step.nextPc
-      wal    := s.wal ++ [{ stepId := step.stepId, nextPc := step.nextPc, newAcc := step.newAcc, event := step.event }]
+      wal    := s.wal ++ [{ stepId := step.stepId, nextPc := step.nextPc,
+                            newAcc := step.newAcc, event := step.event }]
       ram    := some { pc := step.nextPc, acc := step.newAcc }
       db     := s.db ++ [{ stepId := step.stepId, event := step.event }]
       outbox := s.outbox ++ [{ stepId := step.stepId, event := step.event, dispatched := false }] }
@@ -109,8 +117,11 @@ theorem idempotent_replay_after_commit (s : DurableState) (step step' : Workflow
     (hId : step'.stepId = step.stepId) :
     atomicCommit (atomicCommit s step) step' = atomicCommit s step := by
   let s1 := atomicCommit s step
-  have hComm : stepCommitted s1.wal step'.stepId = true := by rw [hId]; exact stepCommitted_after_atomicCommit s step
-  change atomicCommit s1 step' = s1; simp only [atomicCommit, hComm, ↓reduceIte]
+  have hComm : stepCommitted s1.wal step'.stepId = true := by
+    rw [hId]
+    exact stepCommitted_after_atomicCommit s step
+  change atomicCommit s1 step' = s1
+  simp only [atomicCommit, hComm, ↓reduceIte]
 
 theorem idempotent_replay_after_crash_recover (s : DurableState)
     (step step' : WorkflowStep) (hId : step'.stepId = step.stepId) :
@@ -119,7 +130,9 @@ theorem idempotent_replay_after_crash_recover (s : DurableState)
     s2.db = s1.db ∧ s2.outbox = s1.outbox := by
   intro s1 s2
   exact idempotent_replay (recover (crash s1)) step' (by
-    change stepCommitted s1.wal step'.stepId = true; rw [hId]; exact stepCommitted_after_atomicCommit s step)
+    change stepCommitted s1.wal step'.stepId = true
+    rw [hId]
+    exact stepCommitted_after_atomicCommit s step)
 
 /-! ## Section 3: Ideal vs. Faulty Semantics & Weak Bisimulation -/
 
@@ -129,7 +142,8 @@ structure ObservableDurable where
   outbox : List OutboxEntry
   deriving DecidableEq, Repr
 
-def observable (s : DurableState) : ObservableDurable := { wal := s.wal, db := s.db, outbox := s.outbox }
+def observable (s : DurableState) : ObservableDurable :=
+  { wal := s.wal, db := s.db, outbox := s.outbox }
 
 theorem eq_of_observable_eq_of_ramSynced {s₁ s₂ : DurableState}
     (hObs : observable s₁ = observable s₂)
@@ -144,7 +158,8 @@ theorem eq_of_observable_eq_of_ramSynced {s₁ s₂ : DurableState}
   subst hPcEq; subst hRamEq; rfl
 
 inductive IdealStep : DurableState → DurableState → Prop where
-  | commit (s : DurableState) (step : WorkflowStep) (hSync : RamSynced s) : IdealStep s (atomicCommit s step)
+  | commit (s : DurableState) (step : WorkflowStep) (hSync : RamSynced s) :
+      IdealStep s (atomicCommit s step)
 
 inductive IdealTrace : DurableState → DurableState → Prop where
   | refl (s : DurableState) : IdealTrace s s
@@ -157,7 +172,8 @@ theorem IdealTrace.trans {s₁ s₂ s₃ : DurableState}
   | step hStep _ ih => exact IdealTrace.step hStep (ih h₂)
 
 inductive FaultyStep : DurableState → DurableState → Prop where
-  | normal (s : DurableState) (step : WorkflowStep) (hSync : RamSynced s) : FaultyStep s (atomicCommit s step)
+  | normal (s : DurableState) (step : WorkflowStep) (hSync : RamSynced s) :
+      FaultyStep s (atomicCommit s step)
   | crash (s : DurableState) : FaultyStep s (crash s)
   | recover (s : DurableState) : FaultyStep s (recover s)
 
@@ -175,8 +191,11 @@ theorem weak_bisim_forward {sf sf' si : DurableState}
   cases hStep with
   | normal step hSyncF =>
     have hEq : sf = si := eq_of_observable_eq_of_ramSynced hObs hSyncF hSyncI
-    subst hEq; have hSync' := ramSynced_atomicCommit sf step hSyncI
-    exact ⟨atomicCommit sf step, IdealTrace.step (IdealStep.commit sf step hSyncI) (IdealTrace.refl _), ⟨rfl, hSync', Or.inr hSync'⟩⟩
+    subst hEq
+    have hSync' := ramSynced_atomicCommit sf step hSyncI
+    exact ⟨atomicCommit sf step,
+      IdealTrace.step (IdealStep.commit sf step hSyncI) (IdealTrace.refl _),
+      ⟨rfl, hSync', Or.inr hSync'⟩⟩
   | crash => exact ⟨si, IdealTrace.refl si, ⟨hObs, hSyncI, Or.inl rfl⟩⟩
   | recover => exact ⟨si, IdealTrace.refl si, ⟨hObs, hSyncI, Or.inr ⟨rfl, rfl⟩⟩⟩
 
@@ -196,7 +215,9 @@ theorem weak_bisim_backward {sf si si' : DurableState}
     | inr hSyncF =>
       have hEq : sf = si := eq_of_observable_eq_of_ramSynced hObs hSyncF hSyncI
       subst hEq
-      exact ⟨atomicCommit sf step, FaultyTrace.step (FaultyStep.normal sf step hSyncI) (FaultyTrace.refl _), ⟨rfl, hSync', Or.inr hSync'⟩⟩
+      exact ⟨atomicCommit sf step,
+        FaultyTrace.step (FaultyStep.normal sf step hSyncI) (FaultyTrace.refl _),
+        ⟨rfl, hSync', Or.inr hSync'⟩⟩
 
 theorem weak_bisim_trace {sf sf' si : DurableState}
     (hEquiv : CrashEquiv sf si) (hTrace : FaultyTrace sf sf') :
@@ -208,13 +229,15 @@ theorem weak_bisim_trace {sf sf' si : DurableState}
     obtain ⟨si', hIdeal₂, hEquiv'⟩ := ih hEquivMid
     exact ⟨si', IdealTrace.trans hIdeal₁ hIdeal₂, hEquiv'⟩
 
-/-- For any multi-step execution with arbitrary crashes/recoveries from `initState`, there exists a matching ideal execution. -/
+/-- For any multi-step execution with arbitrary crashes/recoveries from `initState`,
+    there exists a matching ideal execution. -/
 theorem crash_recovery_bisimulation (sf : DurableState)
     (hTrace : FaultyTrace initState sf) :
     ∃ si, IdealTrace initState si ∧ CrashEquiv sf si ∧
           observable sf = observable si ∧ recover sf = si := by
   obtain ⟨si, hIdeal, hEquiv⟩ := weak_bisim_trace ⟨rfl, ⟨rfl, rfl⟩, Or.inr ⟨rfl, rfl⟩⟩ hTrace
-  exact ⟨si, hIdeal, hEquiv, hEquiv.1, eq_of_observable_eq_of_ramSynced hEquiv.1 ⟨rfl, rfl⟩ hEquiv.2.1⟩
+  exact ⟨si, hIdeal, hEquiv, hEquiv.1,
+    eq_of_observable_eq_of_ramSynced hEquiv.1 ⟨rfl, rfl⟩ hEquiv.2.1⟩
 
 /-! ## Section 4: E2 Transactional Outbox Atomic Invariant -/
 
@@ -234,7 +257,8 @@ theorem outboxDbLockstep_atomicCommit (s : DurableState) (step : WorkflowStep)
 
 theorem outboxDbLockstep_reachable {s : DurableState}
     (hReach : FaultyTrace initState s) : OutboxDbLockstep s := by
-  suffices ∀ s₁ s₂, FaultyTrace s₁ s₂ → OutboxDbLockstep s₁ → OutboxDbLockstep s₂ from this initState s hReach rfl
+  suffices ∀ s₁ s₂, FaultyTrace s₁ s₂ → OutboxDbLockstep s₁ → OutboxDbLockstep s₂
+    from this initState s hReach rfl
   intro s₁ s₂ hTrace
   induction hTrace with
   | refl _ => exact id
@@ -248,11 +272,19 @@ theorem outboxAtomicInvariant_of_lockstep {s : DurableState}
     (hLock : OutboxDbLockstep s) : OutboxAtomicInvariant s := by
   constructor
   · intro d hd
-    have hMem : (d.stepId, d.event) ∈ s.db.map (fun x => (x.stepId, x.event)) := List.mem_map_of_mem hd
-    rw [hLock] at hMem; rcases List.mem_map.mp hMem with ⟨o, ho, hEq⟩; injection hEq with hId hEv; exact ⟨o, ho, hId, hEv⟩
+    have hMem : (d.stepId, d.event) ∈ s.db.map (fun x => (x.stepId, x.event)) :=
+      List.mem_map_of_mem hd
+    rw [hLock] at hMem
+    rcases List.mem_map.mp hMem with ⟨o, ho, hEq⟩
+    injection hEq with hId hEv
+    exact ⟨o, ho, hId, hEv⟩
   · intro o ho
-    have hMem : (o.stepId, o.event) ∈ s.outbox.map (fun x => (x.stepId, x.event)) := List.mem_map_of_mem ho
-    rw [← hLock] at hMem; rcases List.mem_map.mp hMem with ⟨d, hd, hEq⟩; injection hEq with hId hEv; exact ⟨d, hd, hId, hEv⟩
+    have hMem : (o.stepId, o.event) ∈ s.outbox.map (fun x => (x.stepId, x.event)) :=
+      List.mem_map_of_mem ho
+    rw [← hLock] at hMem
+    rcases List.mem_map.mp hMem with ⟨d, hd, hEq⟩
+    injection hEq with hId hEv
+    exact ⟨d, hd, hId, hEv⟩
 
 /-- Across all reachable states, `db` and `outbox` maintain exact event correspondence. -/
 theorem outbox_atomic_invariant (s : DurableState)
@@ -269,16 +301,23 @@ structure SagaStep (α : Type u) where
   undo_do    : ∀ s : α, undoAction (doAction s) = s
 
 abbrev Saga (α : Type u) := List (SagaStep α)
-def runForward {α : Type u} (steps : Saga α) (s₀ : α) : α := steps.foldl (fun s step => step.doAction s) s₀
-def runCompensations {α : Type u} (steps : Saga α) (s : α) : α := steps.reverse.foldl (fun acc step => step.undoAction acc) s
+
+def runForward {α : Type u} (steps : Saga α) (s₀ : α) : α :=
+  steps.foldl (fun s step => step.doAction s) s₀
+
+def runCompensations {α : Type u} (steps : Saga α) (s : α) : α :=
+  steps.reverse.foldl (fun acc step => step.undoAction acc) s
 
 theorem runCompensations_runForward {α : Type u} (steps : Saga α) (s₀ : α) :
     runCompensations steps (runForward steps s₀) = s₀ := by
   induction steps generalizing s₀ with
   | nil => rfl
   | cons step rest ih =>
-    simp only [runForward, runCompensations, List.foldl_cons, List.reverse_cons, List.foldl_append, List.foldl_nil]
-    rw [show rest.reverse.foldl (fun acc st => st.undoAction acc) (rest.foldl (fun s st => st.doAction s) (step.doAction s₀)) = step.doAction s₀ from ih (step.doAction s₀)]
+    simp only [runForward, runCompensations, List.foldl_cons, List.reverse_cons,
+      List.foldl_append, List.foldl_nil]
+    rw [show rest.reverse.foldl (fun acc st => st.undoAction acc)
+        (rest.foldl (fun s st => st.doAction s) (step.doAction s₀)) = step.doAction s₀
+      from ih (step.doAction s₀)]
     exact step.undo_do s₀
 
 def sagaExecuteAndAbort {α : Type u} (saga : Saga α) (k : Nat) (s₀ : α) : α :=

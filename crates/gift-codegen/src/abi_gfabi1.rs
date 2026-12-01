@@ -167,11 +167,29 @@ mod tests {
     #[test]
     fn no_field_reordering_preserves_declaration_order() {
         let layout = compute_struct_layout(&[
-            AbiField { name: "a".into(), size: 1, align: 1, is_zst: false },
-            AbiField { name: "b".into(), size: 8, align: 8, is_zst: false },
-            AbiField { name: "c".into(), size: 1, align: 1, is_zst: false },
+            AbiField {
+                name: "a".into(),
+                size: 1,
+                align: 1,
+                is_zst: false,
+            },
+            AbiField {
+                name: "b".into(),
+                size: 8,
+                align: 8,
+                is_zst: false,
+            },
+            AbiField {
+                name: "c".into(),
+                size: 1,
+                align: 1,
+                is_zst: false,
+            },
         ]);
-        assert_eq!(layout.field_offsets, vec![("a".into(), 0), ("b".into(), 8), ("c".into(), 16)]);
+        assert_eq!(
+            layout.field_offsets,
+            vec![("a".into(), 0), ("b".into(), 8), ("c".into(), 16)]
+        );
         assert_eq!(layout.total_size, 24);
         assert_eq!(layout.zero_pad_ranges, vec![(1, 8), (17, 24)]);
     }

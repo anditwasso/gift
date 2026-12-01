@@ -9,9 +9,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::module::{
-    CfgBuilder, CmpPred, IrFnSig, TY_BOOL, TY_I64, TY_UNIT, UpqModule,
-};
+use crate::module::{CfgBuilder, CmpPred, IrFnSig, TY_BOOL, TY_I64, TY_UNIT, UpqModule};
 use crate::span::DebugSpan;
 use crate::upq::{
     BlockId, MultGrade, NodeFlags, NodeId, NodeMeta, OpCode, OperandEnc, TypeId, UnwindTier,
@@ -315,10 +313,18 @@ mod tests {
         assert_eq!(arena.node_count(), 7);
         assert_eq!(arena.node(c7).and_then(|n| n.imm64()), Some(7));
         assert_eq!(arena.node_type(c7), Some(TY_I64));
-        assert_eq!(arena.node(called).and_then(|n| n.opcode()), Some(OpCode::Call));
-        assert_eq!(arena.node(called).map(|n| (n.a, n.b, n.c)), Some((2, sum.raw(), c7.raw())));
         assert_eq!(
-            arena.node(quot).map(|n| (n.flags & NodeFlags::IS_PURE) != 0),
+            arena.node(called).and_then(|n| n.opcode()),
+            Some(OpCode::Call)
+        );
+        assert_eq!(
+            arena.node(called).map(|n| (n.a, n.b, n.c)),
+            Some((2, sum.raw(), c7.raw()))
+        );
+        assert_eq!(
+            arena
+                .node(quot)
+                .map(|n| (n.flags & NodeFlags::IS_PURE) != 0),
             Some(false)
         );
     }
@@ -393,7 +399,10 @@ mod tests {
 
         let arena = b.finish_into_module(&mut module, 7, "add42", 1);
         assert!(arena.validate());
-        assert_eq!(module.find_fn_by_id(7).map(UpqFunctionArena::node_count), Some(4));
+        assert_eq!(
+            module.find_fn_by_id(7).map(UpqFunctionArena::node_count),
+            Some(4)
+        );
         let sig = module.find_sig_by_name("add42").expect("add42 signature");
         assert_eq!(sig.fn_def_id, 7);
         assert_eq!(sig.param_count, 1);

@@ -11,7 +11,8 @@ structure LedgerPair where
   deriving DecidableEq, Repr
 
 def totalBalance (p : LedgerPair) : Nat := p.src + p.dst
-def doubleEntryTransfer (p : LedgerPair) (amt : Nat) : LedgerPair := { src := p.src - amt, dst := p.dst + amt }
+def doubleEntryTransfer (p : LedgerPair) (amt : Nat) : LedgerPair :=
+  { src := p.src - amt, dst := p.dst + amt }
 
 def atomicTransfer (p : LedgerPair) (amt : Nat) (commitOk : Bool) : LedgerPair :=
   if amt ≤ p.src then (if commitOk then doubleEntryTransfer p amt else p) else p
@@ -73,7 +74,9 @@ theorem no_observable_port_during_open_mutation (p : TransitionPhase)
 abbrev Heap := Nat → Option (Nat × Int)
 
 def evalRead (h : Heap) (addr : Nat) : Option Int :=
-  match h addr with | none => none | some (_, v) => some v
+  match h addr with
+  | none => none
+  | some (_, v) => some v
 
 def allocFresh (h : Heap) (freshAddr : Nat) (val : Int) : Heap :=
   fun a => if a = freshAddr then some (1, val) else h a
@@ -108,13 +111,19 @@ theorem perceus_rc1_reuse_equiv_free_alloc
       evalRead (mutateInPlace h addr newVal) a =
         evalRead (allocFresh (freeCell h addr) freshAddr newVal) a) :=
   ⟨by simp [evalRead, mutateInPlace, allocFresh, h_rc1],
-   fun a h_ne_addr h_ne_fresh => by simp [evalRead, mutateInPlace, allocFresh, freeCell, h_rc1, h_ne_addr, h_ne_fresh]⟩
+   fun a h_ne_addr h_ne_fresh => by
+     simp [evalRead, mutateInPlace, allocFresh, freeCell, h_rc1, h_ne_addr, h_ne_fresh]⟩
 
 theorem perceus_shared_cell_forbids_inplace_mutation
     (h : Heap) (addr rc : Nat) (oldVal newVal : Int)
     (h_shared : h addr = some (rc, oldVal)) (h_ne1 : rc ≠ 1) :
     mutateInPlace h addr newVal = h := by
   unfold mutateInPlace; rw [h_shared]
-  cases rc with | zero => rfl | succ n => cases n with | zero => exact absurd rfl h_ne1 | succ _ => rfl
+  cases rc with
+  | zero => rfl
+  | succ n =>
+      cases n with
+      | zero => exact absurd rfl h_ne1
+      | succ _ => rfl
 
 end Gift53_NoetherFrameAndAtomicityProof

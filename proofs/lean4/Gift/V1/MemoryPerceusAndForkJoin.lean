@@ -1,4 +1,5 @@
-/- Gift Core v1.0 L1 Formal Proofs: MVS-2A, Perceus 3-State rc_word, FrozenView, Place Trie & Fork-Join Merge (Lean 4.36.0). -/
+/- Gift Core v1.0 L1 Formal Proofs: MVS-2A, Perceus 3-State rc_word,
+   FrozenView, Place Trie & Fork-Join Merge (Lean 4.36.0). -/
 set_option autoImplicit false
 
 namespace Gift.V1.MemoryPerceus
@@ -21,7 +22,8 @@ def PerceusHeader.isSingleThreaded (h : PerceusHeader) : Prop := 0 < h.rcWord
 def PerceusHeader.isPureFrozen     (h : PerceusHeader) : Prop := h.rcWord = 0
 def PerceusHeader.isAtomicShared   (h : PerceusHeader) : Prop := h.rcWord < 0
 
-/-- Perceus in-place write & `reuse` are strictly restricted to `rc_word == 1 && scoped_freeze_cnt == 0`. -/
+/-- Perceus in-place write & `reuse` are strictly restricted to
+    `rc_word == 1 && scoped_freeze_cnt == 0`. -/
 def canInPlaceReuse (h : PerceusHeader) : Bool := (h.rcWord == 1) && (h.scopedFreezeCnt == 0)
 
 theorem atomic_shared_never_reused (h : PerceusHeader) (hAtom : h.isAtomicShared) :
@@ -37,13 +39,17 @@ theorem frozen_view_blocks_reuse (h : PerceusHeader) (hFrz : 0 < h.scopedFreezeC
   simp [canInPlaceReuse, Nat.ne_of_gt hFrz]
 
 inductive AtomicDupResult where | ok (h' : PerceusHeader) | halt
-inductive AtomicDropResult where | keep (h' : PerceusHeader) | freeWithAcq | saturatedNoOp (h' : PerceusHeader)
+inductive AtomicDropResult where
+  | keep (h' : PerceusHeader)
+  | freeWithAcq
+  | saturatedNoOp (h' : PerceusHeader)
 
 /-- Spec-aligned `atomicDupChecked`: hitting `RC_ATOMIC_SAT_LIMIT` triggers `Outcome4::HALT`. -/
 def atomicDupChecked (h : PerceusHeader) : AtomicDupResult :=
   if h.rcWord ≤ h.satLimit then .halt else .ok { h with rcWord := h.rcWord - 1 }
 
-/-- `atomicDrop`: sticky saturation never frees; `-1` triggers terminal free with `Acquire` fence; `< -1` stays negative. -/
+/-- `atomicDrop`: sticky saturation never frees; `-1` triggers terminal free
+    with `Acquire` fence; `< -1` stays negative. -/
 def atomicDrop (h : PerceusHeader) : AtomicDropResult :=
   if h.rcWord ≤ h.satLimit then .saturatedNoOp h
   else if h.rcWord = -1 then .freeWithAcq
@@ -74,7 +80,10 @@ theorem atomicDrop_neg1_is_terminal_free (h : PerceusHeader) (hEq : h.rcWord = -
 
 /-- Safe promotion `(>0) -> (<0)` requires `scoped_freeze_cnt == 0` AND `satLimit < -rcWord`. -/
 def promoteToAtomicSharedSafe (h : PerceusHeader) : Option PerceusHeader :=
-  if 0 < h.rcWord ∧ h.scopedFreezeCnt = 0 ∧ h.satLimit < -h.rcWord then some { h with rcWord := -h.rcWord } else none
+  if 0 < h.rcWord ∧ h.scopedFreezeCnt = 0 ∧ h.satLimit < -h.rcWord then
+    some { h with rcWord := -h.rcWord }
+  else
+    none
 
 theorem promoteSafe_stays_above_satLimit (h h' : PerceusHeader)
     (hp : promoteToAtomicSharedSafe h = some h') :
@@ -97,7 +106,8 @@ def exitFrozenView (h : PerceusHeader) : PerceusHeader :=
   if h.rcWord ≤ 0 then h else { h with scopedFreezeCnt := h.scopedFreezeCnt - 1 }
 
 theorem frozenView_noop_on_nonpositive_rc (h : PerceusHeader) (hLe : h.rcWord ≤ 0) :
-    enterFrozenView h = .ok h ∧ exitFrozenView h = h := by simp [enterFrozenView, exitFrozenView, hLe]
+    enterFrozenView h = .ok h ∧ exitFrozenView h = h := by
+  simp [enterFrozenView, exitFrozenView, hLe]
 
 theorem enter_exit_non_lifo_no_premature_unfreeze (h h1 h2 h3 : PerceusHeader)
     (hLocal : 0 < h.rcWord) (hCap : h.scopedFreezeCnt + 1 < u16Max)
@@ -157,7 +167,9 @@ def InitState.join (a b : InitState) : InitState :=
 def InitState.joinAll (xs : List InitState) : InitState := xs.foldl InitState.join .uninit
 
 theorem initJoin_comm (a b : InitState) : a.join b = b.join a := by cases a <;> cases b <;> rfl
-theorem initJoin_assoc (a b c : InitState) : (a.join b).join c = a.join (b.join c) := by cases a <;> cases b <;> cases c <;> rfl
+theorem initJoin_assoc (a b c : InitState) :
+    (a.join b).join c = a.join (b.join c) := by
+  cases a <;> cases b <;> cases c <;> rfl
 theorem initJoin_idem (a : InitState) : a.join a = a := by cases a <;> rfl
 
 theorem initJoinAll_splits_if_live_and_moved (xs : List InitState)
@@ -166,9 +178,12 @@ theorem initJoinAll_splits_if_live_and_moved (xs : List InitState)
   have hFoldSplit : ∀ (l : List InitState), l.foldl InitState.join .splitCond = .splitCond := by
     intro l; induction l with
     | nil => rfl
-    | cons x t ih => simpa [List.foldl, show InitState.splitCond.join x = .splitCond by cases x <;> rfl] using ih
+    | cons x t ih =>
+      simpa [List.foldl, show InitState.splitCond.join x = .splitCond by cases x <;> rfl]
+        using ih
   have hAcc : ∀ (l : List InitState) (acc : InitState),
-      (acc = .live ∨ .live ∈ l) → (acc = .moved ∨ .moved ∈ l) → l.foldl InitState.join acc = .splitCond := by
+      (acc = .live ∨ .live ∈ l) → (acc = .moved ∨ .moved ∈ l) →
+      l.foldl InitState.join acc = .splitCond := by
     intro l; induction l with
     | nil => intro acc h1 h2; rcases h1 with rfl | h1 <;> rcases h2 with h2 | h2 <;> simp at *
     | cons x t ih =>
@@ -176,7 +191,8 @@ theorem initJoinAll_splits_if_live_and_moved (xs : List InitState)
       cases hSplit : acc.join x with
       | splitCond => exact hFoldSplit t
       | uninit =>
-        have hPair : acc = .uninit ∧ x = .uninit := by cases acc <;> cases x <;> simp_all [InitState.join]
+        have hPair : acc = .uninit ∧ x = .uninit := by
+          cases acc <;> cases x <;> simp_all [InitState.join]
         rcases hPair with ⟨rfl, rfl⟩; apply ih .uninit <;> simp_all
       | live =>
         apply ih .live (Or.inl rfl)
@@ -198,7 +214,8 @@ theorem initJoinAll_splits_if_live_and_moved (xs : List InitState)
 inductive DropAction where | nop | staticDropWhole | condDropWhole | recurseFields
   deriving DecidableEq, Repr
 
-/-- Spec-exact `03` §2.3 L71 rule: `.uninit`/`.moved` ALWAYS return `.nop`; `(1,1) ∧ ¬PartialMoved` uses Drop Flag. -/
+/-- Spec-exact `03` §2.3 L71 rule: `.uninit`/`.moved` ALWAYS return `.nop`;
+    `(1,1) ∧ ¬PartialMoved` uses Drop Flag. -/
 def dropPlan (st : InitState) (partialMoved : Bool) : DropAction :=
   match st with
   | .uninit | .moved => .nop
@@ -217,7 +234,10 @@ inductive BranchOutcome where | ok | fail | cancel | halt
   deriving DecidableEq, Repr
 
 def BranchOutcome.rank : BranchOutcome → Nat
-  | .ok => 0 | .fail => 1 | .cancel => 2 | .halt => 3
+  | .ok => 0
+  | .fail => 1
+  | .cancel => 2
+  | .halt => 3
 
 def mergeStep (acc : Option (Nat × BranchOutcome)) (item : Nat × BranchOutcome) :
     Option (Nat × BranchOutcome) :=
@@ -225,7 +245,8 @@ def mergeStep (acc : Option (Nat × BranchOutcome)) (item : Nat × BranchOutcome
   | none => some item
   | some (bIdx, bOut) => if item.2.rank > bOut.rank then some item else some (bIdx, bOut)
 
-def mergeIndexed : Nat → List BranchOutcome → Option (Nat × BranchOutcome) → Option (Nat × BranchOutcome)
+def mergeIndexed :
+    Nat → List BranchOutcome → Option (Nat × BranchOutcome) → Option (Nat × BranchOutcome)
   | _, [], acc => acc
   | idx, o :: rest, acc => mergeIndexed (idx + 1) rest (mergeStep acc (idx, o))
 
@@ -258,10 +279,13 @@ theorem mergeOutcomes_halt_dominates (xs : List BranchOutcome) (hHalt : .halt �
           cases bOut with
           | halt =>
             have hNoGt : ¬ (o.rank > BranchOutcome.halt.rank) := by cases o <;> decide
-            simp only [mergeStep, hNoGt, ↓reduceIte]; exact ⟨bIdx, mergeIndexed_preserves_halt (start + 1) rest bIdx⟩
+            simp only [mergeStep, hNoGt, ↓reduceIte]
+            exact ⟨bIdx, mergeIndexed_preserves_halt (start + 1) rest bIdx⟩
           | ok | fail | cancel =>
             rcases List.mem_cons.mp hMem with rfl | hTail
-            · exact ⟨start, by simpa [mergeStep, BranchOutcome.rank] using mergeIndexed_preserves_halt (start + 1) rest start⟩
+            · exact ⟨start, by
+                simpa [mergeStep, BranchOutcome.rank] using
+                  mergeIndexed_preserves_halt (start + 1) rest start⟩
             · exact ih (start + 1) _ hTail
   exact hGen 0 xs none hHalt
 

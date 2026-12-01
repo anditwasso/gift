@@ -18,9 +18,7 @@ pub const LATENCY_BUCKET_BOUNDS_NS: [u64; 6] = [
     100_000_000,
 ];
 
-const LATENCY_BUCKET_LABELS_SEC: [&str; 6] = [
-    "0.0001", "0.0005", "0.001", "0.005", "0.025", "0.1",
-];
+const LATENCY_BUCKET_LABELS_SEC: [&str; 6] = ["0.0001", "0.0005", "0.001", "0.005", "0.025", "0.1"];
 
 /// Cluster PITR/GDPR recovery gate governing `/readyz` fail-closed boot behavior.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +91,10 @@ impl SreMetricsRegistry {
         self.fuel_consumed_total = self.fuel_consumed_total.saturating_add(fuel_used);
         self.latency_count = self.latency_count.saturating_add(1);
         self.latency_sum_ns = self.latency_sum_ns.saturating_add(latency_ns);
-        self.latency_min_ns = Some(self.latency_min_ns.map_or(latency_ns, |m| m.min(latency_ns)));
+        self.latency_min_ns = Some(
+            self.latency_min_ns
+                .map_or(latency_ns, |m| m.min(latency_ns)),
+        );
         self.latency_max_ns = self.latency_max_ns.max(latency_ns);
         for (idx, &bound) in LATENCY_BUCKET_BOUNDS_NS.iter().enumerate() {
             if latency_ns <= bound {
@@ -331,7 +332,9 @@ impl HealthProbeState {
         }
         match self.recovery_gate {
             RecoveryGate::PendingShredReplay => reasons.push("recovery_gate_pending_shred_replay"),
-            RecoveryGate::PendingLedgerVerify => reasons.push("recovery_gate_pending_ledger_verify"),
+            RecoveryGate::PendingLedgerVerify => {
+                reasons.push("recovery_gate_pending_ledger_verify")
+            }
             RecoveryGate::Open => {}
         }
         match self.shutdown_phase {
@@ -412,7 +415,10 @@ impl HealthProbeState {
             other => ProbeResponse {
                 http_status: 404,
                 content_type: "application/json",
-                body: format!("{{\"error\": \"not_found\", \"path\": {}}}\n", json_escape(other)),
+                body: format!(
+                    "{{\"error\": \"not_found\", \"path\": {}}}\n",
+                    json_escape(other)
+                ),
             },
         }
     }
@@ -485,14 +491,23 @@ mod tests {
         assert_eq!(boot_readyz.http_status, 503);
         assert!(boot_readyz.body.contains("config_unvalidated"));
         assert!(boot_readyz.body.contains("schema_incompatible"));
-        assert!(boot_readyz.body.contains("recovery_gate_pending_shred_replay"));
+        assert!(
+            boot_readyz
+                .body
+                .contains("recovery_gate_pending_shred_replay")
+        );
 
         // Advance through config, schema, and PITR recovery gates
         health.mark_config_validated(true);
         health.mark_schema_compatible(true);
         health.set_recovery_gate(RecoveryGate::PendingLedgerVerify);
         assert_eq!(health.readyz_response(&metrics).http_status, 503);
-        assert!(health.readyz_response(&metrics).body.contains("recovery_gate_pending_ledger_verify"));
+        assert!(
+            health
+                .readyz_response(&metrics)
+                .body
+                .contains("recovery_gate_pending_ledger_verify")
+        );
 
         health.set_recovery_gate(RecoveryGate::Open);
         assert!(health.is_ready());
@@ -518,7 +533,10 @@ mod tests {
         assert_eq!(health.readyz_response(&metrics).http_status, 503);
 
         // Unknown route returns 404
-        assert_eq!(health.route_http_probe("/unknown", &metrics).http_status, 404);
+        assert_eq!(
+            health.route_http_probe("/unknown", &metrics).http_status,
+            404
+        );
     }
 
     #[test]
@@ -536,7 +554,10 @@ mod tests {
         let health = HealthProbeState::ready("gift-ops", "0.2.0");
         let resp = health.route_http_probe("/metrics", &metrics);
         assert_eq!(resp.http_status, 200);
-        assert_eq!(resp.content_type, "text/plain; version=0.0.4; charset=utf-8");
+        assert_eq!(
+            resp.content_type,
+            "text/plain; version=0.0.4; charset=utf-8"
+        );
 
         for expected in [
             "# TYPE gift_ops_livez gauge",
@@ -559,7 +580,11 @@ mod tests {
             "gift_ops_request_latency_seconds_sum{service=\"gift-ops\"} 0.201580000",
             "gift_ops_request_latency_seconds_count{service=\"gift-ops\"} 3",
         ] {
-            assert!(resp.body.contains(expected), "missing `{expected}` in:\n{}", resp.body);
+            assert!(
+                resp.body.contains(expected),
+                "missing `{expected}` in:\n{}",
+                resp.body
+            );
         }
     }
 

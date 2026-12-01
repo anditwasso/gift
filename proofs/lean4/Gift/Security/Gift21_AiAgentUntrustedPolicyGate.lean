@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
--- Module 21: `std.ai` Untrusted AI Policy/HITL Gate, Ledger Conservation, and Zero-Circular-Trust CEGIS.
+-- Module 21: `std.ai` Untrusted AI Policy/HITL Gate, Ledger Conservation,
+-- and Zero-Circular-Trust CEGIS.
 
 import Gift.Core.Gift57_PerceusAndZoneCSoundness
 
@@ -134,7 +135,8 @@ theorem ai_hitl_rejects_token_replay (cfg : PolicyConfig) (u : Untrusted AgentPr
     · simp only [hT, dite_true, h0, dite_false] at hEq; cases hEq
   · simp only [hT, dite_false] at hEq; cases hEq
 
-theorem ai_tenant_isolation_rejects_foreign_tenant (cfg : PolicyConfig) (u : Untrusted AgentProposal)
+theorem ai_tenant_isolation_rejects_foreign_tenant
+    (cfg : PolicyConfig) (u : Untrusted AgentProposal)
     (token : Option HumanApprovalToken) (hForeign : u.payload.tenantId ≠ cfg.sessionTenant) :
     PolicyGate cfg u token = .error .tenantMismatch := by
   simp [PolicyGate, hForeign]
@@ -220,7 +222,9 @@ theorem ai_cegis_loop_zero_circular_trust {Goal Proof Cex : Type} (Holds : Goal 
   | zero => simp [cegisLoop] at hOk
   | succ n ih =>
     unfold cegisLoop at hOk; split at hOk
-    · rename_i hAny; rcases List.any_eq_true.mp hAny with ⟨cand, _, hCheck⟩; exact hSound g cand.proof hCheck
+    · rename_i hAny
+      rcases List.any_eq_true.mp hAny with ⟨cand, _, hCheck⟩
+      exact hSound g cand.proof hCheck
     · exact ih (cexOracle g cexs :: cexs) hOk
 
 end Gift.StdAi

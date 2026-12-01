@@ -35,19 +35,33 @@ impl InitState {
     }
 
     #[must_use]
-    pub const fn bits(self) -> u8 { self.0 }
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
     #[must_use]
-    pub const fn i_may(self) -> bool { (self.0 & INIT_MAY_BIT) != 0 }
+    pub const fn i_may(self) -> bool {
+        (self.0 & INIT_MAY_BIT) != 0
+    }
     #[must_use]
-    pub const fn u_may(self) -> bool { (self.0 & UNINIT_MAY_BIT) != 0 }
+    pub const fn u_may(self) -> bool {
+        (self.0 & UNINIT_MAY_BIT) != 0
+    }
     #[must_use]
-    pub const fn join(self, other: Self) -> Self { Self((self.0 | other.0) & (INIT_MAY_BIT | UNINIT_MAY_BIT)) }
+    pub const fn join(self, other: Self) -> Self {
+        Self((self.0 | other.0) & (INIT_MAY_BIT | UNINIT_MAY_BIT))
+    }
     #[must_use]
-    pub const fn is_definitely_init(self) -> bool { self.0 == Self::INIT.0 }
+    pub const fn is_definitely_init(self) -> bool {
+        self.0 == Self::INIT.0
+    }
     #[must_use]
-    pub const fn is_definitely_uninit(self) -> bool { self.0 == Self::UNINIT.0 }
+    pub const fn is_definitely_uninit(self) -> bool {
+        self.0 == Self::UNINIT.0
+    }
     #[must_use]
-    pub const fn needs_drop_flag(self) -> bool { self.0 == Self::MAYBE.0 }
+    pub const fn needs_drop_flag(self) -> bool {
+        self.0 == Self::MAYBE.0
+    }
 }
 
 /// Top 2 bits of `PerceusHeader::rc_word` encode the tri-state reference-count mode.
@@ -88,12 +102,18 @@ pub struct PerceusHeader {
 
 impl PerceusHeader {
     const fn with_word(rc_word: u32) -> Self {
-        Self { rc_word, scoped_freeze_cnt: 0, flags: 0 }
+        Self {
+            rc_word,
+            scoped_freeze_cnt: 0,
+            flags: 0,
+        }
     }
 
     /// Creates a uniquely owned, unfrozen local header (`Local(1)`).
     #[must_use]
-    pub const fn new_unique() -> Self { Self::with_word(RC_TAG_LOCAL | 1) }
+    pub const fn new_unique() -> Self {
+        Self::with_word(RC_TAG_LOCAL | 1)
+    }
 
     /// Creates a shared atomic header initialized with `count` (saturating to `Immortal`).
     #[must_use]
@@ -107,7 +127,9 @@ impl PerceusHeader {
 
     /// Creates an immortal / saturated header.
     #[must_use]
-    pub const fn new_immortal() -> Self { Self::with_word(RC_TAG_IMMORTAL | RC_ATOMIC_SAT_LIMIT) }
+    pub const fn new_immortal() -> Self {
+        Self::with_word(RC_TAG_IMMORTAL | RC_ATOMIC_SAT_LIMIT)
+    }
 
     /// Decodes `rc_word` into its tri-state [`RcState`].
     #[must_use]
@@ -121,7 +143,9 @@ impl PerceusHeader {
     }
 
     #[must_use]
-    pub const fn is_frozen(self) -> bool { self.scoped_freeze_cnt > 0 }
+    pub const fn is_frozen(self) -> bool {
+        self.scoped_freeze_cnt > 0
+    }
 
     /// Returns `true` iff uniquely owned (`Local(1)`) and not frozen.
     #[must_use]
@@ -169,13 +193,19 @@ impl PerceusHeader {
 
     /// Increments `scoped_freeze_cnt`, returning the new depth or [`MemError::FreezeCountOverflow`].
     pub fn acquire_scoped_freeze(&mut self) -> Result<u16, MemError> {
-        self.scoped_freeze_cnt = self.scoped_freeze_cnt.checked_add(1).ok_or(MemError::FreezeCountOverflow)?;
+        self.scoped_freeze_cnt = self
+            .scoped_freeze_cnt
+            .checked_add(1)
+            .ok_or(MemError::FreezeCountOverflow)?;
         Ok(self.scoped_freeze_cnt)
     }
 
     /// Decrements `scoped_freeze_cnt`, returning the new depth or [`MemError::FreezeCountUnderflow`].
     pub fn release_scoped_freeze(&mut self) -> Result<u16, MemError> {
-        self.scoped_freeze_cnt = self.scoped_freeze_cnt.checked_sub(1).ok_or(MemError::FreezeCountUnderflow)?;
+        self.scoped_freeze_cnt = self
+            .scoped_freeze_cnt
+            .checked_sub(1)
+            .ok_or(MemError::FreezeCountUnderflow)?;
         Ok(self.scoped_freeze_cnt)
     }
 }
@@ -224,7 +254,10 @@ pub fn drop_plan(slots: &[DropSlot]) -> Vec<DropStep> {
     slots
         .iter()
         .rev()
-        .map(|s| DropStep { local_id: s.local_id, action: classify_drop(s.init_state, s.scoped_freeze_cnt) })
+        .map(|s| DropStep {
+            local_id: s.local_id,
+            action: classify_drop(s.init_state, s.scoped_freeze_cnt),
+        })
         .collect()
 }
 
@@ -234,7 +267,12 @@ mod tests {
 
     #[test]
     fn init_state_lattice_laws() {
-        let all = [InitState::BOTTOM, InitState::INIT, InitState::UNINIT, InitState::MAYBE];
+        let all = [
+            InitState::BOTTOM,
+            InitState::INIT,
+            InitState::UNINIT,
+            InitState::MAYBE,
+        ];
         for &a in &all {
             assert_eq!(a.join(a), a);
             assert_eq!(a.join(InitState::BOTTOM), a);
@@ -288,26 +326,60 @@ mod tests {
         assert!(hdr.is_frozen() && !hdr.is_unique_mutable());
         assert_eq!(hdr.release_scoped_freeze(), Ok(0));
         assert!(!hdr.is_frozen() && hdr.is_unique_mutable());
-        assert_eq!(hdr.release_scoped_freeze(), Err(MemError::FreezeCountUnderflow));
+        assert_eq!(
+            hdr.release_scoped_freeze(),
+            Err(MemError::FreezeCountUnderflow)
+        );
         hdr.scoped_freeze_cnt = u16::MAX;
-        assert_eq!(hdr.acquire_scoped_freeze(), Err(MemError::FreezeCountOverflow));
+        assert_eq!(
+            hdr.acquire_scoped_freeze(),
+            Err(MemError::FreezeCountOverflow)
+        );
     }
 
     #[test]
     fn drop_plan_emits_lifo_actions() {
         let slots = [
-            DropSlot { local_id: 1, init_state: InitState::INIT, scoped_freeze_cnt: 0 },
-            DropSlot { local_id: 2, init_state: InitState::UNINIT, scoped_freeze_cnt: 0 },
-            DropSlot { local_id: 3, init_state: InitState::MAYBE, scoped_freeze_cnt: 0 },
-            DropSlot { local_id: 4, init_state: InitState::INIT, scoped_freeze_cnt: 1 },
+            DropSlot {
+                local_id: 1,
+                init_state: InitState::INIT,
+                scoped_freeze_cnt: 0,
+            },
+            DropSlot {
+                local_id: 2,
+                init_state: InitState::UNINIT,
+                scoped_freeze_cnt: 0,
+            },
+            DropSlot {
+                local_id: 3,
+                init_state: InitState::MAYBE,
+                scoped_freeze_cnt: 0,
+            },
+            DropSlot {
+                local_id: 4,
+                init_state: InitState::INIT,
+                scoped_freeze_cnt: 1,
+            },
         ];
         assert_eq!(
             drop_plan(&slots),
             vec![
-                DropStep { local_id: 4, action: DropAction::RejectFrozen },
-                DropStep { local_id: 3, action: DropAction::ConditionalDropFlag },
-                DropStep { local_id: 2, action: DropAction::NoOp },
-                DropStep { local_id: 1, action: DropAction::StaticDrop },
+                DropStep {
+                    local_id: 4,
+                    action: DropAction::RejectFrozen
+                },
+                DropStep {
+                    local_id: 3,
+                    action: DropAction::ConditionalDropFlag
+                },
+                DropStep {
+                    local_id: 2,
+                    action: DropAction::NoOp
+                },
+                DropStep {
+                    local_id: 1,
+                    action: DropAction::StaticDrop
+                },
             ]
         );
     }

@@ -44,7 +44,9 @@ pub struct EpochLens<'a, V1, V2> {
 
 impl<V1, V2> Copy for EpochLens<'_, V1, V2> {}
 impl<V1, V2> Clone for EpochLens<'_, V1, V2> {
-    fn clone(&self) -> Self { *self }
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
 impl<'a, V1, V2> EpochLens<'a, V1, V2> {
@@ -62,8 +64,16 @@ impl<'a, V1, V2> EpochLens<'a, V1, V2> {
         v2_conservation_hash: [u8; 32],
     ) -> Self {
         Self {
-            v1_epoch, v2_epoch, v1_tags, v1_tombstones, v2_tags, v2_tombstones,
-            transitions, v1_conservation_hash, v2_conservation_hash, _versions: PhantomData,
+            v1_epoch,
+            v2_epoch,
+            v1_tags,
+            v1_tombstones,
+            v2_tags,
+            v2_tombstones,
+            transitions,
+            v1_conservation_hash,
+            v2_conservation_hash,
+            _versions: PhantomData,
         }
     }
 
@@ -103,7 +113,9 @@ pub struct EpochLensVerdict {
 
 impl EpochLensVerdict {
     #[must_use]
-    pub const fn evidence(&self) -> EvidenceLevel { self.receipt.evidence() }
+    pub const fn evidence(&self) -> EvidenceLevel {
+        self.receipt.evidence()
+    }
 }
 
 fn find_duplicate(slice: &[WireTag]) -> Option<WireTag> {
@@ -156,7 +168,10 @@ pub fn verify_epoch_lens<V1, V2>(
 ) -> Result<EpochLensVerdict, EpochLensError> {
     // (c) Strict epoch monotonicity: v2_epoch > v1_epoch.
     if lens.v2_epoch <= lens.v1_epoch {
-        return Err(EpochLensError::NonMonotonicEpoch { v1: lens.v1_epoch, v2: lens.v2_epoch });
+        return Err(EpochLensError::NonMonotonicEpoch {
+            v1: lens.v1_epoch,
+            v2: lens.v2_epoch,
+        });
     }
     // (d) Conservation invariant hash must be non-zero and preserved across migration.
     if lens.v1_conservation_hash == [0u8; 32] {
@@ -247,13 +262,19 @@ pub fn verify_epoch_lens<V1, V2>(
     let commitment = compute_lens_commitment(lens);
     let receipt = CoreReceipt::seal(MK_ID, EvidenceLevel::Proven, &commitment);
     Ok(EpochLensVerdict {
-        receipt, v1_epoch: lens.v1_epoch, v2_epoch: lens.v2_epoch, mapped_count, tombstoned_count,
+        receipt,
+        v1_epoch: lens.v1_epoch,
+        v2_epoch: lens.v2_epoch,
+        mapped_count,
+        tombstoned_count,
     })
 }
 
 /// Legacy Wave 0 fail-closed stub retained for compatibility.
 #[must_use]
-pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel { EvidenceLevel::Trust }
+pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
+    EvidenceLevel::Trust
+}
 
 #[cfg(test)]
 mod tests {
@@ -271,7 +292,15 @@ mod tests {
             TagTransition::Map { from: 3, to: 4 },
         ];
         let lens = EpochLens::<SchemaV1, SchemaV2>::new(
-            1, 2, &[1, 2, 3], &[0], &[1, 4, 5], &[0, 2], &tr, CONS, CONS,
+            1,
+            2,
+            &[1, 2, 3],
+            &[0],
+            &[1, 4, 5],
+            &[0, 2],
+            &tr,
+            CONS,
+            CONS,
         );
         let verdict = lens.verify().expect("valid epoch migration");
         assert_eq!(verdict.receipt.mk_id(), MK_ID);
@@ -283,9 +312,8 @@ mod tests {
     #[test]
     fn rejects_reused_tombstone_tag() {
         let tr = [TagTransition::Map { from: 1, to: 1 }];
-        let lens = EpochLens::<SchemaV1, SchemaV2>::new(
-            1, 2, &[1], &[9], &[1, 9], &[9], &tr, CONS, CONS,
-        );
+        let lens =
+            EpochLens::<SchemaV1, SchemaV2>::new(1, 2, &[1], &[9], &[1, 9], &[9], &tr, CONS, CONS);
         assert_eq!(lens.verify(), Err(EpochLensError::TombstoneReused(9)));
     }
 
@@ -293,21 +321,28 @@ mod tests {
     fn rejects_non_monotonic_epoch() {
         let tr = [TagTransition::Map { from: 1, to: 1 }];
         let eq = EpochLens::<SchemaV1, SchemaV2>::new(3, 3, &[1], &[], &[1], &[], &tr, CONS, CONS);
-        assert_eq!(eq.verify(), Err(EpochLensError::NonMonotonicEpoch { v1: 3, v2: 3 }));
+        assert_eq!(
+            eq.verify(),
+            Err(EpochLensError::NonMonotonicEpoch { v1: 3, v2: 3 })
+        );
         let rev = EpochLens::<SchemaV1, SchemaV2>::new(4, 2, &[1], &[], &[1], &[], &tr, CONS, CONS);
-        assert_eq!(rev.verify(), Err(EpochLensError::NonMonotonicEpoch { v1: 4, v2: 2 }));
+        assert_eq!(
+            rev.verify(),
+            Err(EpochLensError::NonMonotonicEpoch { v1: 4, v2: 2 })
+        );
     }
 
     #[test]
     fn rejects_unmapped_tag_and_conservation_mismatch() {
         let tr = [TagTransition::Map { from: 1, to: 1 }];
-        let unmapped = EpochLens::<SchemaV1, SchemaV2>::new(
-            1, 2, &[1, 2], &[], &[1], &[], &tr, CONS, CONS,
-        );
+        let unmapped =
+            EpochLens::<SchemaV1, SchemaV2>::new(1, 2, &[1, 2], &[], &[1], &[], &tr, CONS, CONS);
         assert_eq!(unmapped.verify(), Err(EpochLensError::UnmappedV1Tag(2)));
-        let bad_hash = EpochLens::<SchemaV1, SchemaV2>::new(
-            1, 2, &[1], &[], &[1], &[], &tr, CONS, [0x5A; 32],
+        let bad_hash =
+            EpochLens::<SchemaV1, SchemaV2>::new(1, 2, &[1], &[], &[1], &[], &tr, CONS, [0x5A; 32]);
+        assert_eq!(
+            bad_hash.verify(),
+            Err(EpochLensError::ConservationHashMismatch)
         );
-        assert_eq!(bad_hash.verify(), Err(EpochLensError::ConservationHashMismatch));
     }
 }

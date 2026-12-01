@@ -50,14 +50,16 @@ theorem quotientFactor_bijective {P : Type u} {O : Type v} (obs : P → O) :
       (fun _ h => Quotient.sound (congrArg Subtype.val h))) q₁ q₂,
    fun ⟨_, p, hp⟩ => ⟨Quotient.mk (obsSetoid obs) p, Subtype.ext hp⟩⟩
 
-/-- Necessary and sufficient criterion for syntax erasure: `erase` preserves `obs` iff it lies in `ker(obs)`. -/
+/-- Necessary and sufficient criterion for syntax erasure:
+`erase` preserves `obs` iff it lies in `ker(obs)`. -/
 theorem eliminable_iff_in_kernel {P : Type u} {O : Type v}
     (obs : P → O) (erase : P → P) :
     (∀ p : P, obs (erase p) = obs p) ↔
     (∀ p : P, Quotient.mk (obsSetoid obs) (erase p) = Quotient.mk (obsSetoid obs) p) :=
   ⟨fun h p => Quotient.sound (h p), fun h p => Quotient.exact (h p)⟩
 
-/-- Universal cardinality lower bound: injection `ObsQuotient obs → S` into any faithful syntax `S`. -/
+/-- Universal cardinality lower bound:
+injection `ObsQuotient obs → S` into any faithful syntax `S`. -/
 theorem no_strictly_smaller_faithful_syntax {P : Type u} {O : Type v} {S : Type w}
     (obs : P → O) (enc : P → S) (dec : S → O)
     (hfaith : ∀ p : P, dec (enc p) = obs p) :
@@ -74,13 +76,19 @@ def StrictlyQuotientDominates {L : Type w} {O : Type v} (sem : L → O) : Prop :
   (∀ o : O, (∃ q : ObsQuotient sem, (obsFactor sem q).val = o) ↔ (∃ x : L, sem x = o)) ∧
   Function.Bijective (obsFactor sem)
 
-/-- `ObsQuotient sem` strictly dominates any language `(L, sem)` with a non-trivial observational fiber. -/
+/-- `ObsQuotient sem` strictly dominates any language `(L, sem)`
+with a non-trivial observational fiber. -/
 theorem universal_quotient_dominates_all_faithful_languages {L : Type w} {O : Type v}
     (sem : L → O) (hred : ∃ x y : L, x ≠ y ∧ sem x = sem y) :
     StrictlyQuotientDominates sem :=
   ⟨fun q => Quotient.exists_rep q,
-   fun hinj => let ⟨x, y, hne, hsem⟩ := hred; hne (hinj x y (Quotient.sound hsem)),
-   fun _ => ⟨fun ⟨q, hq⟩ => by rcases Quotient.exists_rep q with ⟨x, rfl⟩; exact ⟨x, hq⟩,
+   fun hinj =>
+     let ⟨x, y, hne, hsem⟩ := hred
+     hne (hinj x y (Quotient.sound hsem)),
+   fun _ =>
+     ⟨fun ⟨q, hq⟩ => by
+        rcases Quotient.exists_rep q with ⟨x, rfl⟩
+        exact ⟨x, hq⟩,
              fun ⟨x, hx⟩ => ⟨Quotient.mk (obsSetoid sem) x, hx⟩⟩,
    quotientFactor_bijective sem⟩
 
@@ -88,7 +96,8 @@ theorem universal_quotient_dominates_all_faithful_languages {L : Type w} {O : Ty
 
 /-! ### 1. Compilation Targets, 11 Derivable Taxes, and 6 Selective Control Coordinates -/
 
-/-- The 6 canonical compilation targets (Zones A/B/C Rust 2024 + Wasm WIT + Gift VM + Polyglot SDK). -/
+/-- The 6 canonical compilation targets
+(Zones A/B/C Rust 2024 + Wasm WIT + Gift VM + Polyglot SDK). -/
 inductive TargetLang where
   | zoneA_rust0 | zoneB_safeStdRust | zoneC_hostRust | wasmWit | giftVm | polyglotSdk
   deriving DecidableEq, Repr
@@ -106,7 +115,8 @@ theorem all_three_zones_compile_to_rust2024 :
 /-- The 11 target-language mechanical taxes deterministically derivable with `H(x | AST, ∂) = 0`. -/
 inductive DerivableTax where
   | lifetime | borrowMode | asyncColor | turbofish | autoTraitBound | bitwidthPack
-  | stackFraming | wireTagNumber | proofPlumbing | omittedInferableTypeAnnot | implicitOutcomeWrapper
+  | stackFraming | wireTagNumber | proofPlumbing
+  | omittedInferableTypeAnnot | implicitOutcomeWrapper
   deriving DecidableEq, Repr
 
 /-- The 6 irreducible human-intent Selective Control coordinates. -/
@@ -131,7 +141,9 @@ theorem allSelectiveCoords_length : allSelectiveCoords.length = 6 := rfl
 
 theorem mem_allTargets (t : TargetLang) : t ∈ allTargets := by cases t <;> decide
 theorem mem_allDerivableTaxes (d : DerivableTax) : d ∈ allDerivableTaxes := by cases d <;> decide
-theorem mem_allSelectiveCoords (c : SelectiveControlCoord) : c ∈ allSelectiveCoords := by cases c <;> decide
+theorem mem_allSelectiveCoords (c : SelectiveControlCoord) :
+    c ∈ allSelectiveCoords := by
+  cases c <;> decide
 
 /-! ### 2. Minimal Intent Core (`IntentCore`) and Target Mechanical Fiber (`TargetProgram`) -/
 
@@ -173,11 +185,22 @@ theorem IntentCore.coord_withCoord_ne
 
 theorem IntentCore.ext_coord (i₁ i₂ : IntentCore)
     (h : ∀ c : SelectiveControlCoord, i₁.coord c = i₂.coord c) : i₁ = i₂ := by
-  cases i₁; cases i₂
-  have h0 := h .domainType; have h1 := h .effectRow; have h2 := h .failureChannel
-  have h3 := h .declarativeSpec; have h4 := h .stateTransition; have h5 := h .zoneBoundary
+  cases i₁
+  cases i₂
+  have h0 := h .domainType
+  have h1 := h .effectRow
+  have h2 := h .failureChannel
+  have h3 := h .declarativeSpec
+  have h4 := h .stateTransition
+  have h5 := h .zoneBoundary
   simp only [IntentCore.coord] at h0 h1 h2 h3 h4 h5
-  subst h0; subst h1; subst h2; subst h3; subst h4; subst h5; rfl
+  subst h0
+  subst h1
+  subst h2
+  subst h3
+  subst h4
+  subst h5
+  rfl
 
 structure TargetFiber where
   lifetime                  : Nat
@@ -274,14 +297,18 @@ theorem synthTarget_unique_wellFormed (t : TargetLang) (p : TargetProgram) (i : 
     p = synthTarget t i := by
   cases p with
   | mk pi pf =>
-    unfold projectIntent at hproj; unfold WellFormedTarget at hwf
-    subst hproj; dsimp [synthTarget] at hwf ⊢; rw [hwf]
+    unfold projectIntent at hproj
+    unfold WellFormedTarget at hwf
+    subst hproj
+    dsimp [synthTarget] at hwf ⊢
+    rw [hwf]
 
 theorem conditional_entropy_zero_of_wellFormed
     (t : TargetLang) (p : TargetProgram) (i : IntentCore) (d : DerivableTax)
     (hwf : WellFormedTarget t p) (hproj : projectIntent t p = i) :
     p.fiber.eval d = deriveTax t i d := by
-  rw [synthTarget_unique_wellFormed t p i hwf hproj]; exact deriveFiber_eval t i d
+  rw [synthTarget_unique_wellFormed t p i hwf hproj]
+  exact deriveFiber_eval t i d
 
 /-! ### 4. Observational Semantics & Zero-Conditional-Entropy Erasure -/
 
@@ -317,7 +344,11 @@ theorem obsBehavior_target_invariant (t₁ t₂ : TargetLang) (i : IntentCore) :
 
 theorem evalIntent_injective (i₁ i₂ : IntentCore) (h : evalIntent i₁ = evalIntent i₂) :
     i₁ = i₂ := by
-  cases i₁; cases i₂; unfold evalIntent at h; cases h; rfl
+  cases i₁
+  cases i₂
+  unfold evalIntent at h
+  cases h
+  rfl
 
 def eraseFiber (t : TargetLang) (p : TargetProgram) : TargetProgram :=
   synthTarget t (projectIntent t p)
@@ -335,7 +366,9 @@ theorem obsQuotient_intent_roundtrip (t : TargetLang) (q : ObsQuotient (obsBehav
     intentToObsQuotient t (obsQuotientToIntent t q) = q :=
   Quotient.ind
     (motive := fun x => intentToObsQuotient t (obsQuotientToIntent t x) = x)
-    (fun p => Quotient.sound (rfl : obsBehavior t (synthTarget t (projectIntent t p)) = obsBehavior t p)) q
+    (fun p =>
+      Quotient.sound
+        (rfl : obsBehavior t (synthTarget t (projectIntent t p)) = obsBehavior t p)) q
 
 theorem target_obsQuotient_bijective (t : TargetLang) :
     Function.Bijective (obsFactor (obsBehavior t)) :=
@@ -388,7 +421,10 @@ theorem taxListEntropy_pos_of_length_ge_one (xs : List DerivableTax)
     (hlen : 1 ≤ xs.length) : 0 < taxListEntropy xs := by
   cases xs with
   | nil => cases hlen
-  | cons d rest => unfold taxListEntropy; have := taxEntropyCost_pos d; omega
+  | cons d rest =>
+    unfold taxListEntropy
+    have := taxEntropyCost_pos d
+    omega
 
 structure SurfaceLanguage where
   baseIntentEntropy : Nat
@@ -414,7 +450,10 @@ theorem mechanical_tax_strictly_increases_entropy
     surfaceEntropy L < surfaceEntropy (addTax L d) ∧
     (∀ (t : TargetLang) (b : ObsBehavior),
       RealizableBehavior (addTax L d) t b ↔ RealizableBehavior L t b) :=
-  ⟨by dsimp only [surfaceEntropy, addTax, taxListEntropy]; have := taxEntropyCost_pos d; omega,
+  ⟨by
+     dsimp only [surfaceEntropy, addTax, taxListEntropy]
+     have := taxEntropyCost_pos d
+     omega,
    fun _ _ => Iff.rfl⟩
 
 def GiftQuotient (baseEntropy : Nat) : SurfaceLanguage where
@@ -433,10 +472,13 @@ def QuotientStrictlyDominates (L₁ L₂ : SurfaceLanguage) : Prop :=
 private theorem fin3_forall {P : Fin 3 → Prop}
     (h0 : P ⟨0, by decide⟩) (h1 : P ⟨1, by decide⟩) (h2 : P ⟨2, by decide⟩) :
     ∀ i : Fin 3, P i
-  | ⟨0, _⟩ => h0 | ⟨1, _⟩ => h1 | ⟨2, _⟩ => h2
+  | ⟨0, _⟩ => h0
+  | ⟨1, _⟩ => h1
+  | ⟨2, _⟩ => h2
   | ⟨n + 3, h⟩ => absurd h (Nat.not_lt.mpr (Nat.le_add_left 3 n))
 
-/-- Any surface language retaining `≥ 1` derivable tax is strictly Pareto-dominated by `GiftQuotient base`. -/
+/-- Any surface language retaining `≥ 1` derivable tax
+is strictly Pareto-dominated by `GiftQuotient base`. -/
 theorem strict_dominance_of_zero_tax_quotient
     (base : Nat) (L' : SurfaceLanguage)
     (hbase : base ≤ L'.baseIntentEntropy)
@@ -444,7 +486,8 @@ theorem strict_dominance_of_zero_tax_quotient
     QuotientStrictlyDominates (GiftQuotient base) L' := by
   have hent := taxListEntropy_pos_of_length_ge_one L'.exposedTaxes htax
   have h0 : surfaceEntropy (GiftQuotient base) < surfaceEntropy L' := by
-    dsimp only [surfaceEntropy, GiftQuotient, taxListEntropy]; omega
+    dsimp only [surfaceEntropy, GiftQuotient, taxListEntropy]
+    omega
   exact ⟨fin3_forall (Nat.le_of_lt h0) (Nat.zero_le _) (Nat.zero_le _),
          ⟨⟨0, by decide⟩, by simpa [quotientCostVec] using h0⟩⟩
 
@@ -455,7 +498,9 @@ theorem giftQuotient_pareto_undominated
     ¬ QuotientStrictlyDominates L' (GiftQuotient base) := by
   intro ⟨_, ⟨⟨v, hv⟩, hlt⟩⟩
   match v, hv, hlt with
-  | 0, _, h => simp [quotientCostVec, surfaceEntropy, GiftQuotient, taxListEntropy] at h; omega
+  | 0, _, h =>
+    simp [quotientCostVec, surfaceEntropy, GiftQuotient, taxListEntropy] at h
+    omega
   | 1, _, h | 2, _, h => exact Nat.not_lt_zero _ h
   | n + 3, hlt3, _ => exact absurd hlt3 (Nat.not_lt.mpr (Nat.le_add_left 3 n))
 
@@ -480,7 +525,8 @@ def DiffersOnlyOn (c : SelectiveControlCoord) (i₁ i₂ : IntentCore) : Prop :=
   i₁.coord c ≠ i₂.coord c ∧
   ∀ (c' : SelectiveControlCoord), c' ≠ c → i₁.coord c' = i₂.coord c'
 
-/-- No coordinate of the 6-coordinate Selective Control basis can be quotiented away without semantic loss. -/
+/-- No coordinate of the 6-coordinate Selective Control basis
+can be quotiented away without semantic loss. -/
 theorem irreducible_basis_completeness (t : TargetLang) (c : SelectiveControlCoord) :
     ∃ (p₁ p₂ : TargetProgram),
       WellFormedTarget t p₁ ∧
@@ -489,10 +535,15 @@ theorem irreducible_basis_completeness (t : TargetLang) (c : SelectiveControlCoo
       obsBehavior t p₁ ≠ obsBehavior t p₂ := by
   refine ⟨synthTarget t baseIntent, synthTarget t (baseIntent.withCoord c 1),
     synthTarget_wellFormed t baseIntent, synthTarget_wellFormed t (baseIntent.withCoord c 1),
-    ⟨by rw [target_quotient_roundtrip, target_quotient_roundtrip, IntentCore.coord_withCoord_eq]; cases c <;> decide,
-     fun c' hne => by rw [target_quotient_roundtrip, target_quotient_roundtrip, IntentCore.coord_withCoord_ne baseIntent c c' 1 hne]⟩, ?_⟩
+    ⟨(by
+        rw [target_quotient_roundtrip, target_quotient_roundtrip, IntentCore.coord_withCoord_eq]
+        cases c <;> decide),
+     (fun c' hne => by
+        rw [target_quotient_roundtrip, target_quotient_roundtrip,
+          IntentCore.coord_withCoord_ne baseIntent c c' 1 hne])⟩, ?_⟩
   intro heq
-  have hcoord := congrArg (fun i => i.coord c) (evalIntent_injective baseIntent (baseIntent.withCoord c 1) heq)
+  have hcoord :=
+    congrArg (fun i => i.coord c) (evalIntent_injective baseIntent (baseIntent.withCoord c 1) heq)
   rw [IntentCore.coord_withCoord_eq] at hcoord
   cases c <;> exact absurd hcoord (by decide)
 
@@ -575,7 +626,8 @@ theorem pure_intent_zero_type_noise_quotient :
      (fun h => strict_dominance_of_zero_tax_quotient base L' hbase (length_ge_one_of_mem h))
      (fun h => strict_dominance_of_zero_tax_quotient base L' hbase (length_ge_one_of_mem h))⟩
 
-/-! ### 9. Three-Tier Mechanization Governance, 9 Human Intent Red Lines & Non-Dominance Counterexamples -/
+/-! ### 9. Three-Tier Mechanization Governance, 9 Human Intent Red Lines
+& Non-Dominance Counterexamples -/
 
 inductive MechanizationTier where
   | autoParetoDominated | gatedThreshold | explicitHumanRedLine
@@ -585,7 +637,9 @@ def allMechanizationTiers : List MechanizationTier :=
   [.autoParetoDominated, .gatedThreshold, .explicitHumanRedLine]
 
 theorem allMechanizationTiers_length : allMechanizationTiers.length = 3 := rfl
-theorem mem_allMechanizationTiers (m : MechanizationTier) : m ∈ allMechanizationTiers := by cases m <;> decide
+theorem mem_allMechanizationTiers (m : MechanizationTier) :
+    m ∈ allMechanizationTiers := by
+  cases m <;> decide
 
 def allowsSilentMechanization : MechanizationTier → Bool
   | .autoParetoDominated => true
@@ -598,7 +652,8 @@ theorem derivableTax_allows_silent (d : DerivableTax) :
     allowsSilentMechanization (derivableTaxTier d) = true :=
   ⟨rfl, rfl⟩
 
-/-- The 9 irreducible human intent red lines (5 original + 4 non-dominated trade-off/SemVer/topology). -/
+/-- The 9 irreducible human intent red lines
+(5 original + 4 non-dominated trade-off/SemVer/topology). -/
 inductive HumanIntentRedLine where
   | domainInvariantSpec | portTrustBoundary | roundingAndPrecisionPolicy | failureAndRecoveryPolicy
   | undecidableHoleEscalation | memoryLayoutAoSVsSoA | collectionOrderVsHash | publicConstFnSemVer
@@ -619,8 +674,11 @@ def isOriginalRedLine : HumanIntentRedLine → Bool
 
 theorem allHumanIntentRedLines_length : allHumanIntentRedLines.length = 9 := rfl
 theorem originalRedLines_count : (allHumanIntentRedLines.filter isOriginalRedLine).length = 5 := rfl
-theorem newRedLines_count : (allHumanIntentRedLines.filter (fun r => !isOriginalRedLine r)).length = 4 := rfl
-theorem mem_allHumanIntentRedLines (r : HumanIntentRedLine) : r ∈ allHumanIntentRedLines := by cases r <;> decide
+theorem newRedLines_count :
+    (allHumanIntentRedLines.filter (fun r => !isOriginalRedLine r)).length = 4 := rfl
+theorem mem_allHumanIntentRedLines (r : HumanIntentRedLine) :
+    r ∈ allHumanIntentRedLines := by
+  cases r <;> decide
 
 def redLineTier (_r : HumanIntentRedLine) : MechanizationTier := .explicitHumanRedLine
 
@@ -631,12 +689,15 @@ theorem redLine_forbids_silent_mechanization (r : HumanIntentRedLine) :
   ⟨rfl, by simp [redLineTier], rfl⟩
 
 inductive NonDominatedTradeoff where
-  | aosVsSoa | btreeMapVsDetHashMap | pubConstFnVsNonConstApi | monolithStaticVsDistributedEventSourcing
+  | aosVsSoa | btreeMapVsDetHashMap
+  | pubConstFnVsNonConstApi | monolithStaticVsDistributedEventSourcing
   deriving DecidableEq, Repr
 
 inductive BinaryChoice where | left | right deriving DecidableEq, Repr
 
-def BinaryChoice.flip : BinaryChoice → BinaryChoice | .left => .right | .right => .left
+def BinaryChoice.flip : BinaryChoice → BinaryChoice
+  | .left => .right
+  | .right => .left
 
 /-- Two-axis utility profile for each non-dominated trade-off family. -/
 def tradeoffScore (tf : NonDominatedTradeoff) (c : BinaryChoice) (axis : Fin 2) : Nat :=
@@ -667,8 +728,12 @@ def tradeoffRedLine : NonDominatedTradeoff → HumanIntentRedLine
 theorem pareto_incomparable_of_strict_tradeoff {n : Nat} (u v : Fin n → Nat)
     (hi : ∃ i : Fin n, v i < u i) (hj : ∃ j : Fin n, u j < v j) :
     ¬ Gift.Pareto.ParetoDominates u v ∧ ¬ Gift.Pareto.ParetoDominates v u :=
-  ⟨fun ⟨hle, _⟩ => let ⟨j, hlt⟩ := hj; Nat.not_lt.mpr (hle j) hlt,
-   fun ⟨hle, _⟩ => let ⟨i, hlt⟩ := hi; Nat.not_lt.mpr (hle i) hlt⟩
+  ⟨fun ⟨hle, _⟩ =>
+     let ⟨j, hlt⟩ := hj
+     Nat.not_lt.mpr (hle j) hlt,
+   fun ⟨hle, _⟩ =>
+     let ⟨i, hlt⟩ := hi
+     Nat.not_lt.mpr (hle i) hlt⟩
 
 def UniversallyDominantSilentChoice (tf : NonDominatedTradeoff) (c : BinaryChoice) : Prop :=
   Gift.Pareto.ParetoDominates (tradeoffScore tf c) (tradeoffScore tf c.flip)
@@ -687,15 +752,21 @@ theorem no_universal_silent_mechanization (tf : NonDominatedTradeoff) :
   have hinc :
       ¬ Gift.Pareto.ParetoDominates (tradeoffScore tf .left) (tradeoffScore tf .right) ∧
       ¬ Gift.Pareto.ParetoDominates (tradeoffScore tf .right) (tradeoffScore tf .left) := by
-    cases tf <;> exact pareto_incomparable_of_strict_tradeoff _ _ ⟨⟨0, by decide⟩, by decide⟩ ⟨⟨1, by decide⟩, by decide⟩
-  exact ⟨hinc, fun | .left => hinc.1 | .right => hinc.2⟩
+    cases tf <;>
+      exact pareto_incomparable_of_strict_tradeoff _ _
+        ⟨⟨0, by decide⟩, by decide⟩ ⟨⟨1, by decide⟩, by decide⟩
+  exact ⟨hinc,
+    fun
+    | .left => hinc.1
+    | .right => hinc.2⟩
 
 theorem tradeoff_not_in_observational_kernel (tf : NonDominatedTradeoff) (c : BinaryChoice) :
     ¬ (∀ x : BinaryChoice, tradeoffScore tf c = tradeoffScore tf x) := by
   intro h
   rcases silent_mechanization_has_strict_workload_counterexample tf c with ⟨w, hlt⟩
   have hVal := congrArg (fun f => f w) (h c.flip)
-  rw [hVal] at hlt; exact Nat.lt_irrefl _ hlt
+  rw [hVal] at hlt
+  exact Nat.lt_irrefl _ hlt
 
 theorem mechanization_tier_and_red_line_master :
     (allMechanizationTiers.length = 3 ∧
@@ -760,7 +831,9 @@ theorem generated_rust_arch_determinism_master :
 
 def alignUpPow2 (offset align : Nat) : Nat :=
   if align = 0 then offset
-  else let rem := offset % align; if rem = 0 then offset else offset + (align - rem)
+  else
+    let rem := offset % align
+    if rem = 0 then offset else offset + (align - rem)
 
 def internalPadPow2 (offset align : Nat) : Nat := alignUpPow2 offset align - offset
 
@@ -773,10 +846,15 @@ theorem descending_alignment_zero_internal_padding
     (2 ^ b) ∣ off ∧ alignUpPow2 off (2 ^ b) = off ∧ internalPadPow2 off (2 ^ b) = 0 := by
   have hDvdB : (2 ^ b) ∣ off := Nat.dvd_trans (pow2_dvd_of_le b a hle) hDvd
   have hAlign : alignUpPow2 off (2 ^ b) = off := by
-    unfold alignUpPow2; split
+    unfold alignUpPow2
+    split
     · rfl
-    · dsimp only; simp [Nat.mod_eq_zero_of_dvd hDvdB]
-  exact ⟨hDvdB, hAlign, by unfold internalPadPow2; rw [hAlign]; exact Nat.sub_self off⟩
+    · dsimp only
+      simp [Nat.mod_eq_zero_of_dvd hDvdB]
+  exact ⟨hDvdB, hAlign, by
+    unfold internalPadPow2
+    rw [hAlign]
+    exact Nat.sub_self off⟩
 
 def iterNat (f : Nat → Nat) : Nat → Nat → Nat
   | 0, x => x
@@ -785,22 +863,34 @@ def iterNat (f : Nat → Nat) : Nat → Nat → Nat
 theorem iterNat_add (f : Nat → Nat) (m k : Nat) :
     ∀ x : Nat, iterNat f (k + m) x = iterNat f m (iterNat f k x) := by
   induction k with
-  | zero => intro x; rw [Nat.zero_add]; rfl
-  | succ k ih => intro x; rw [Nat.succ_add]; exact ih (f x)
+  | zero =>
+    intro x
+    rw [Nat.zero_add]
+    rfl
+  | succ k ih =>
+    intro x
+    rw [Nat.succ_add]
+    exact ih (f x)
 
 theorem iterNat_of_fixpoint (f : Nat → Nat) (y : Nat) (hfix : f y = y) :
     ∀ m : Nat, iterNat f m y = y := by
-  intro m; induction m with
+  intro m
+  induction m with
   | zero => rfl
-  | succ m ih => change iterNat f m (f y) = y; rw [hfix]; exact ih
+  | succ m ih =>
+    change iterNat f m (f y) = y
+    rw [hfix]
+    exact ih
 
 theorem monotone_finite_lattice_fixpoint_aux
     (H : Nat) (f : Nat → Nat) (hStep : ∀ x : Nat, x ≤ H → x ≤ f x ∧ f x ≤ H) :
     ∀ (fuel x : Nat), x ≤ H → H - x ≤ fuel →
       ∃ k : Nat, k ≤ fuel ∧ f (iterNat f k x) = iterNat f k x := by
-  intro fuel; induction fuel with
+  intro fuel
+  induction fuel with
   | zero =>
-    intro x hx hBound; have ⟨hle, hleH⟩ := hStep x hx
+    intro x hx hBound
+    have ⟨hle, hleH⟩ := hStep x hx
     exact ⟨0, Nat.le_refl 0, show f x = x by omega⟩
   | succ fuel ih =>
     intro x hx hBound
@@ -823,7 +913,8 @@ theorem monotone_finite_lattice_fixpoint_terminates
   have hStab : iterNat f H x₀ = iterNat f k x₀ := by
     rw [← hEqLen, iterNat_add f (H - k) k x₀]
     exact iterNat_of_fixpoint f (iterNat f k x₀) hfix (H - k)
-  rw [hStab]; exact hfix
+  rw [hStab]
+  exact hfix
 
 /-- Reversing a forward execution order preserves length and enforces LIFO compensation ordering. -/
 theorem saga_reverse_topological_compensation_sound

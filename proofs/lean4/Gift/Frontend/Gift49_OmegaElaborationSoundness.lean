@@ -50,7 +50,8 @@ theorem synthesizeWidth_sound (iv : Interval) (x : Int)
       x ≤ (widthBounds (synthesizeWidth iv)).2 := by
   have h := synthesizeWidth_fits iv h_fit; exact ⟨Int.le_trans h.1 hx.1, Int.le_trans hx.2 h.2⟩
 
-def checkedAdd (a b lo hi : Int) : Option Int := if lo ≤ a + b ∧ a + b ≤ hi then some (a + b) else none
+def checkedAdd (a b lo hi : Int) : Option Int :=
+  if lo ≤ a + b ∧ a + b ≤ hi then some (a + b) else none
 def erasedAdd (a b : Int) : Int := a + b
 
 theorem flow_smt_add_erasure_sound (a b lo hi : Int)
@@ -72,10 +73,16 @@ def vaultInvariant (s : VaultState) : Prop := s.buyer ≥ 0 ∧ s.seller ≥ 0
 def vaultGuard (s : VaultState) (amt : Int) : Prop := 0 < amt ∧ amt ≤ s.buyer
 
 def omegaVaultTransfer (s : VaultState) (amt : Int) : Option VaultState :=
-  if 0 < amt ∧ amt ≤ s.buyer then some { buyer := s.buyer - amt, seller := s.seller + amt } else none
+  if 0 < amt ∧ amt ≤ s.buyer then
+    some { buyer := s.buyer - amt, seller := s.seller + amt }
+  else
+    none
 
 def coreVaultTransfer (s : VaultState) (amt : Int) : Option VaultState :=
-  if 0 < amt ∧ amt ≤ s.buyer then some { buyer := erasedAdd s.buyer (-amt), seller := erasedAdd s.seller amt } else none
+  if 0 < amt ∧ amt ≤ s.buyer then
+    some { buyer := erasedAdd s.buyer (-amt), seller := erasedAdd s.seller amt }
+  else
+    none
 
 theorem omega_vault_elaboration_eq (s : VaultState) (amt : Int) :
     omegaVaultTransfer s amt = coreVaultTransfer s amt := by
@@ -96,10 +103,14 @@ theorem omega_vault_transfer_sound (s : VaultState) (amt : Int)
           coreVaultTransfer s amt = some s' ∧
           vaultInvariant s' ∧
           s'.buyer + s'.seller = s.buyer + s.seller := by
-  have hpres := omega_vault_preserves_invariants s.buyer s.seller amt ⟨hinv.1, hinv.2, hguard.1, hguard.2⟩
+  have hpres := omega_vault_preserves_invariants s.buyer s.seller amt
+    ⟨hinv.1, hinv.2, hguard.1, hguard.2⟩
   have hg : 0 < amt ∧ amt ≤ s.buyer := hguard
   exact ⟨{ buyer := s.buyer - amt, seller := s.seller + amt }, by simp [omegaVaultTransfer, hg],
-    by rw [← omega_vault_elaboration_eq]; simp [omegaVaultTransfer, hg], ⟨hpres.1, hpres.2.1⟩, hpres.2.2⟩
+    by
+      rw [← omega_vault_elaboration_eq]
+      simp [omegaVaultTransfer, hg],
+    ⟨hpres.1, hpres.2.1⟩, hpres.2.2⟩
 
 abbrev EffectSet := List String
 def canonicalEffect (eff : String) : String := "core.eff." ++ eff
@@ -117,7 +128,8 @@ theorem effect_closure_monotone (calleeEffs callerEffs : EffectSet)
   intro eff heff; rcases (mem_elaborateEffects_iff eff calleeEffs).mp heff with ⟨raw, hmem, heq⟩
   exact (mem_elaborateEffects_iff eff callerEffs).mpr ⟨raw, hsub hmem, heq⟩
 
-/-- **Master Bridge Theorem**: combines bit-width narrowing, Flow-SMT erasure, vault conservation, and effect closure. -/
+/-- **Master Bridge Theorem**: combines bit-width narrowing, Flow-SMT erasure,
+    vault conservation, and effect closure. -/
 theorem gift_omega_elaboration_preserves_core_soundness
     (iv : Interval) (x : Int)
     (h_fit : (widthBounds .i128).1 ≤ iv.lo ∧ iv.hi ≤ (widthBounds .i128).2)
@@ -142,7 +154,8 @@ theorem gift_omega_elaboration_preserves_core_soundness
     ⟨pure_rule_has_empty_effects, effect_closure_monotone calleeEffs callerEffs h_eff⟩⟩
 
 def intListSum : List Int → Int
-  | [] => 0 | x :: xs => x + intListSum xs
+  | [] => 0
+  | x :: xs => x + intListSum xs
 
 theorem intListSum_nonneg :
     ∀ xs : List Int, (∀ x ∈ xs, 0 ≤ x) → 0 ≤ intListSum xs := by
@@ -167,7 +180,8 @@ theorem mem_le_intListSum_of_nonneg :
       have hle : x ≤ intListSum tl := ih (fun y hy => hnonneg y (.tail _ hy)) hmem
       omega
 
-/-- **FE-05 N-ary Karr Affine x Template-Polyhedron Conservation Bitwidth Contraction Soundness**. -/
+/-- **FE-05 N-ary Karr Affine x Template-Polyhedron Conservation
+    Bitwidth Contraction Soundness**. -/
 theorem nary_karr_polyhedra_narrowing_sound
     (xs : List Int) (M : Int) (_hlen : xs.length ≥ 3)
     (hnonneg : ∀ x ∈ xs, 0 ≤ x) (hcons : intListSum xs ≤ M)
@@ -176,6 +190,7 @@ theorem nary_karr_polyhedra_narrowing_sound
       (widthBounds (synthesizeWidth ⟨0, M⟩)).1 ≤ x ∧
         x ≤ (widthBounds (synthesizeWidth ⟨0, M⟩)).2 := by
   intro x hx
-  exact synthesizeWidth_sound ⟨0, M⟩ x hfit ⟨hnonneg x hx, Int.le_trans (mem_le_intListSum_of_nonneg xs hnonneg x hx) hcons⟩
+  exact synthesizeWidth_sound ⟨0, M⟩ x hfit
+    ⟨hnonneg x hx, Int.le_trans (mem_le_intListSum_of_nonneg xs hnonneg x hx) hcons⟩
 
 end Gift49

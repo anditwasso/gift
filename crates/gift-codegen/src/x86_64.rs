@@ -27,28 +27,56 @@ pub const IAT_SLOT_WRITE_FILE: u8 = 2;
 #[repr(u8)]
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum Reg {
-    Rax = 0, Rcx = 1, Rdx = 2, Rbx = 3, Rsp = 4, Rbp = 5, Rsi = 6, Rdi = 7,
-    R8 = 8, R9 = 9, R10 = 10, R11 = 11, R12 = 12, R13 = 13, R14 = 14, R15 = 15,
+    Rax = 0,
+    Rcx = 1,
+    Rdx = 2,
+    Rbx = 3,
+    Rsp = 4,
+    Rbp = 5,
+    Rsi = 6,
+    Rdi = 7,
+    R8 = 8,
+    R9 = 9,
+    R10 = 10,
+    R11 = 11,
+    R12 = 12,
+    R13 = 13,
+    R14 = 14,
+    R15 = 15,
 }
 
 impl Reg {
     /// Returns the 4-bit hardware register encoding (`0..=15`).
     #[must_use]
-    pub const fn enc(self) -> u8 { self as u8 }
+    pub const fn enc(self) -> u8 {
+        self as u8
+    }
     /// Returns the low 3 bits of the hardware encoding (`0..=7`).
     #[must_use]
-    pub const fn low3(self) -> u8 { (self as u8) & 0x07 }
+    pub const fn low3(self) -> u8 {
+        (self as u8) & 0x07
+    }
     /// Returns `true` if this register requires a REX extension bit (`R8..=R15`).
     #[must_use]
-    pub const fn is_ext(self) -> bool { (self as u8) >= 8 }
+    pub const fn is_ext(self) -> bool {
+        (self as u8) >= 8
+    }
 }
 
 /// x86-64 condition code encodings for `SETcc` (`0F 90+cc`) and `Jcc` (`0F 80+cc`).
 #[repr(u8)]
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum Cc {
-    B = 0x2, Ae = 0x3, E = 0x4, Ne = 0x5, Be = 0x6, A = 0x7,
-    L = 0xC, Ge = 0xD, Le = 0xE, G = 0xF,
+    B = 0x2,
+    Ae = 0x3,
+    E = 0x4,
+    Ne = 0x5,
+    Be = 0x6,
+    A = 0x7,
+    L = 0xC,
+    Ge = 0xD,
+    Le = 0xE,
+    G = 0xF,
 }
 
 impl Cc {
@@ -56,11 +84,16 @@ impl Cc {
     #[must_use]
     pub const fn from_cmp_pred(pred: CmpPred) -> Self {
         match pred {
-            CmpPred::Eq => Self::E,   CmpPred::Ne => Self::Ne,
-            CmpPred::LtS => Self::L,  CmpPred::LeS => Self::Le,
-            CmpPred::GtS => Self::G,  CmpPred::GeS => Self::Ge,
-            CmpPred::LtU => Self::B,  CmpPred::LeU => Self::Be,
-            CmpPred::GtU => Self::A,  CmpPred::GeU => Self::Ae,
+            CmpPred::Eq => Self::E,
+            CmpPred::Ne => Self::Ne,
+            CmpPred::LtS => Self::L,
+            CmpPred::LeS => Self::Le,
+            CmpPred::GtS => Self::G,
+            CmpPred::GeS => Self::Ge,
+            CmpPred::LtU => Self::B,
+            CmpPred::LeU => Self::Be,
+            CmpPred::GtU => Self::A,
+            CmpPred::GeU => Self::Ae,
         }
     }
 
@@ -68,11 +101,16 @@ impl Cc {
     #[must_use]
     pub const fn invert(self) -> Self {
         match self {
-            Self::B => Self::Ae,  Self::Ae => Self::B,
-            Self::E => Self::Ne,  Self::Ne => Self::E,
-            Self::Be => Self::A,  Self::A => Self::Be,
-            Self::L => Self::Ge,  Self::Ge => Self::L,
-            Self::Le => Self::G,  Self::G => Self::Le,
+            Self::B => Self::Ae,
+            Self::Ae => Self::B,
+            Self::E => Self::Ne,
+            Self::Ne => Self::E,
+            Self::Be => Self::A,
+            Self::A => Self::Be,
+            Self::L => Self::Ge,
+            Self::Ge => Self::L,
+            Self::Le => Self::G,
+            Self::G => Self::Le,
         }
     }
 }
@@ -80,11 +118,16 @@ impl Cc {
 #[inline]
 const fn swap_cmp_pred(pred: CmpPred) -> CmpPred {
     match pred {
-        CmpPred::Eq => CmpPred::Eq,   CmpPred::Ne => CmpPred::Ne,
-        CmpPred::LtS => CmpPred::GtS, CmpPred::LeS => CmpPred::GeS,
-        CmpPred::GtS => CmpPred::LtS, CmpPred::GeS => CmpPred::LeS,
-        CmpPred::LtU => CmpPred::GtU, CmpPred::LeU => CmpPred::GeU,
-        CmpPred::GtU => CmpPred::LtU, CmpPred::GeU => CmpPred::LeU,
+        CmpPred::Eq => CmpPred::Eq,
+        CmpPred::Ne => CmpPred::Ne,
+        CmpPred::LtS => CmpPred::GtS,
+        CmpPred::LeS => CmpPred::GeS,
+        CmpPred::GtS => CmpPred::LtS,
+        CmpPred::GeS => CmpPred::LeS,
+        CmpPred::LtU => CmpPred::GtU,
+        CmpPred::LeU => CmpPred::GeU,
+        CmpPred::GtU => CmpPred::LtU,
+        CmpPred::GeU => CmpPred::LeU,
     }
 }
 
@@ -110,7 +153,10 @@ impl X86Abi {
     /// Required outgoing shadow space bytes before `call` (`0` on SysV, `32` on Win64).
     #[must_use]
     pub const fn shadow_space_bytes(self) -> usize {
-        match self { Self::SysV => 0, Self::Win64 => 32 }
+        match self {
+            Self::SysV => 0,
+            Self::Win64 => 32,
+        }
     }
 }
 
@@ -189,11 +235,15 @@ macro_rules! def_x86_ops {
 impl X86Asm {
     /// Creates an empty [`X86Asm`] buffer.
     #[must_use]
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     /// Returns the current byte length (write cursor) of the emitted code buffer.
     #[must_use]
-    pub fn offset(&self) -> usize { self.code.len() }
+    pub fn offset(&self) -> usize {
+        self.code.len()
+    }
 
     /// Allocates a fresh unbound [`LabelId`].
     pub fn new_label(&mut self) -> LabelId {
@@ -235,17 +285,30 @@ impl X86Asm {
 
     #[inline]
     fn emit_rr(&mut self, op: u8, dst: Reg, src: Reg) {
-        self.code.extend_from_slice(&[Self::rex_w(src, dst), op, Self::modrm(3, src.low3(), dst.low3())]);
+        self.code.extend_from_slice(&[
+            Self::rex_w(src, dst),
+            op,
+            Self::modrm(3, src.low3(), dst.low3()),
+        ]);
     }
 
     #[inline]
     fn emit_0f_rr(&mut self, op2: u8, dst: Reg, src: Reg) {
-        self.code.extend_from_slice(&[Self::rex_w(dst, src), 0x0F, op2, Self::modrm(3, dst.low3(), src.low3())]);
+        self.code.extend_from_slice(&[
+            Self::rex_w(dst, src),
+            0x0F,
+            op2,
+            Self::modrm(3, dst.low3(), src.low3()),
+        ]);
     }
 
     #[inline]
     fn emit_ext_r(&mut self, op: u8, ext: u8, r: Reg) {
-        self.code.extend_from_slice(&[Self::rex(true, false, false, r.is_ext()), op, Self::modrm(3, ext, r.low3())]);
+        self.code.extend_from_slice(&[
+            Self::rex(true, false, false, r.is_ext()),
+            op,
+            Self::modrm(3, ext, r.low3()),
+        ]);
     }
 
     #[inline]
@@ -262,8 +325,11 @@ impl X86Asm {
 
     #[inline]
     fn emit_ri(&mut self, ext: u8, dst: Reg, imm: i32) {
-        if let Ok(imm8) = i8::try_from(imm) { self.emit_ri8(ext, dst, imm8); }
-        else { self.emit_ri32(ext, dst, imm); }
+        if let Ok(imm8) = i8::try_from(imm) {
+            self.emit_ri8(ext, dst, imm8);
+        } else {
+            self.emit_ri32(ext, dst, imm);
+        }
     }
 
     #[inline]
@@ -295,7 +361,10 @@ impl X86Asm {
     fn emit_rel32(&mut self, opcode: &[u8], target: LabelId) {
         self.code.extend_from_slice(opcode);
         let patch_offset = self.emit_disp32_placeholder();
-        self.fixups.push(Rel32Fixup { patch_offset, target });
+        self.fixups.push(Rel32Fixup {
+            patch_offset,
+            target,
+        });
     }
 
     def_x86_ops!(fixed:
@@ -341,14 +410,19 @@ impl X86Asm {
     /// `xor dst32, src32` (2-3 bytes; zero-extends into 64-bit register when `dst == src`).
     pub fn xor_r32(&mut self, dst: Reg, src: Reg) {
         if dst.is_ext() || src.is_ext() {
-            self.code.push(Self::rex(false, src.is_ext(), false, dst.is_ext()));
+            self.code
+                .push(Self::rex(false, src.is_ext(), false, dst.is_ext()));
         }
-        self.code.extend_from_slice(&[0x31, Self::modrm(3, src.low3(), dst.low3())]);
+        self.code
+            .extend_from_slice(&[0x31, Self::modrm(3, src.low3(), dst.low3())]);
     }
 
     /// `mov dst, imm64` (10-byte 64-bit immediate load).
     pub fn mov_ri64(&mut self, dst: Reg, imm: i64) {
-        self.code.extend_from_slice(&[Self::rex(true, false, false, dst.is_ext()), 0xB8 | dst.low3()]);
+        self.code.extend_from_slice(&[
+            Self::rex(true, false, false, dst.is_ext()),
+            0xB8 | dst.low3(),
+        ]);
         self.code.extend_from_slice(&imm.to_le_bytes());
     }
 
@@ -395,7 +469,10 @@ impl X86Asm {
         if index == Reg::Rsp || (base.low3() == 5 && index.low3() != 5) {
             core::mem::swap(&mut base, &mut index);
         }
-        assert!(index != Reg::Rsp, "X86Asm::lea_base_index: RSP cannot be index register");
+        assert!(
+            index != Reg::Rsp,
+            "X86Asm::lea_base_index: RSP cannot be index register"
+        );
         let needs_disp0 = base.low3() == 5;
         self.code.extend_from_slice(&[
             Self::rex(true, dst.is_ext(), index.is_ext(), base.is_ext()),
@@ -411,19 +488,25 @@ impl X86Asm {
     /// `mov byte ptr [addr], src_low8`.
     pub fn mov_store_u8_ind(&mut self, addr: Reg, src: Reg) {
         if src.enc() >= 4 || addr.is_ext() {
-            self.code.push(Self::rex(false, src.is_ext(), false, addr.is_ext()));
+            self.code
+                .push(Self::rex(false, src.is_ext(), false, addr.is_ext()));
         }
         self.code.push(0x88);
         match addr.low3() {
-            4 => self.code.extend_from_slice(&[Self::modrm(0, src.low3(), 4), 0x24]),
-            5 => self.code.extend_from_slice(&[Self::modrm(1, src.low3(), 5), 0x00]),
+            4 => self
+                .code
+                .extend_from_slice(&[Self::modrm(0, src.low3(), 4), 0x24]),
+            5 => self
+                .code
+                .extend_from_slice(&[Self::modrm(1, src.low3(), 5), 0x00]),
             rm => self.code.push(Self::modrm(0, src.low3(), rm)),
         }
     }
 
     /// `setcc al` (`0F (90|cc) C0`).
     pub fn setcc_al(&mut self, cc: Cc) {
-        self.code.extend_from_slice(&[0x0F, 0x90 | (cc as u8), 0xC0]);
+        self.code
+            .extend_from_slice(&[0x0F, 0x90 | (cc as u8), 0xC0]);
     }
 
     /// `jcc rel32` to `label`.
@@ -441,7 +524,9 @@ impl X86Asm {
     /// `lea dst, [rip + disp32]` recording a static BSS aggregate-arena fixup.
     pub fn lea_rip_rel32_bss(&mut self, dst: Reg) {
         self.code.extend_from_slice(&[
-            Self::rex(true, dst.is_ext(), false, false), 0x8D, Self::modrm(0, dst.low3(), 5),
+            Self::rex(true, dst.is_ext(), false, false),
+            0x8D,
+            Self::modrm(0, dst.low3(), 5),
         ]);
         let patch_offset = self.emit_disp32_placeholder();
         self.bss_fixups.push(patch_offset);
@@ -460,11 +545,13 @@ impl X86Asm {
     /// Resolves all internal `rel32` fixups and returns a finalized [`CompiledX86Image`].
     pub fn finish(mut self, entry_offset: usize) -> Result<CompiledX86Image, String> {
         for fixup in &self.fixups {
-            let target_off = self.labels
+            let target_off = self
+                .labels
                 .get(fixup.target.0 as usize)
                 .and_then(|opt| *opt)
                 .ok_or_else(|| format!("unbound x86-64 label {}", fixup.target.0))?;
-            let next_rip = fixup.patch_offset
+            let next_rip = fixup
+                .patch_offset
                 .checked_add(4)
                 .ok_or_else(|| String::from("rel32 patch offset overflow"))?;
             let delta = (target_off as isize) - (next_rip as isize);
@@ -493,8 +580,11 @@ pub fn compile_upq_module_x86_64(
         .ok_or_else(|| String::from("UpqModule has no entry_fn_id and no `main` function"))?;
     let mut asm = X86Asm::new();
     let (trap_label, print_i64_label) = (asm.new_label(), asm.new_label());
-    let fn_labels: BTreeMap<u64, LabelId> =
-        module.functions.iter().map(|a| (a.fn_def_id, asm.new_label())).collect();
+    let fn_labels: BTreeMap<u64, LabelId> = module
+        .functions
+        .iter()
+        .map(|a| (a.fn_def_id, asm.new_label()))
+        .collect();
     let main_label = *fn_labels
         .get(&entry_fn_id)
         .ok_or_else(|| format!("entry function fn_def_id={entry_fn_id} not found in module"))?;
@@ -510,8 +600,14 @@ pub fn compile_upq_module_x86_64(
 
     for arena in &module.functions {
         lower_function(
-            &mut asm, module, arena, abi, fn_labels[&arena.fn_def_id],
-            &fn_labels, print_i64_label, trap_label,
+            &mut asm,
+            module,
+            arena,
+            abi,
+            fn_labels[&arena.fn_def_id],
+            &fn_labels,
+            print_i64_label,
+            trap_label,
         )?;
     }
 
@@ -614,20 +710,58 @@ fn emit_print_i64(asm: &mut X86Asm, abi: X86Abi, label: LabelId) {
 }
 
 const ALLOC_REG_TABLE: [Option<Reg>; 16] = [
-    None, None, None, Some(Reg::Rbx), None, None, None, None,
-    Some(Reg::R8), Some(Reg::R9), Some(Reg::R10), Some(Reg::R11),
-    Some(Reg::R12), Some(Reg::R13), Some(Reg::R14), Some(Reg::R15),
+    None,
+    None,
+    None,
+    Some(Reg::Rbx),
+    None,
+    None,
+    None,
+    None,
+    Some(Reg::R8),
+    Some(Reg::R9),
+    Some(Reg::R10),
+    Some(Reg::R11),
+    Some(Reg::R12),
+    Some(Reg::R13),
+    Some(Reg::R14),
+    Some(Reg::R15),
 ];
 
 /// Table-driven encoding descriptors for commutative binary ALU ops, unary ops, and shifts.
 #[derive(Copy, Clone)]
-struct CommAluOp { op: OpCode, ri_ext: Option<u8>, rr_op: u8, is_0f: bool }
+struct CommAluOp {
+    op: OpCode,
+    ri_ext: Option<u8>,
+    rr_op: u8,
+    is_0f: bool,
+}
 
 const COMM_ALU_TABLE: &[CommAluOp] = &[
-    CommAluOp { op: OpCode::IMul,   ri_ext: None,    rr_op: 0xAF, is_0f: true },
-    CommAluOp { op: OpCode::BitAnd, ri_ext: Some(4), rr_op: 0x21, is_0f: false },
-    CommAluOp { op: OpCode::BitOr,  ri_ext: Some(1), rr_op: 0x09, is_0f: false },
-    CommAluOp { op: OpCode::BitXor, ri_ext: Some(6), rr_op: 0x31, is_0f: false },
+    CommAluOp {
+        op: OpCode::IMul,
+        ri_ext: None,
+        rr_op: 0xAF,
+        is_0f: true,
+    },
+    CommAluOp {
+        op: OpCode::BitAnd,
+        ri_ext: Some(4),
+        rr_op: 0x21,
+        is_0f: false,
+    },
+    CommAluOp {
+        op: OpCode::BitOr,
+        ri_ext: Some(1),
+        rr_op: 0x09,
+        is_0f: false,
+    },
+    CommAluOp {
+        op: OpCode::BitXor,
+        ri_ext: Some(6),
+        rr_op: 0x31,
+        is_0f: false,
+    },
 ];
 
 const UNARY_EXT_TABLE: &[(OpCode, u8, u8)] = &[(OpCode::INeg, 0xF7, 3), (OpCode::BitNot, 0xF7, 2)];
@@ -639,15 +773,23 @@ fn spill_slot_disp(saved_bytes: usize, spill_idx: usize) -> Result<i32, String> 
         .checked_mul(8)
         .and_then(|v| v.checked_add(saved_bytes))
         .ok_or_else(|| String::from("stack slot offset overflow"))?;
-    i32::try_from(offset).map(|d| -d).map_err(|_| String::from("stack frame exceeds i32 range"))
+    i32::try_from(offset)
+        .map(|d| -d)
+        .map_err(|_| String::from("stack frame exceeds i32 range"))
 }
 
 #[inline]
-const fn align_up_16(n: usize) -> usize { (n + 15) & !15 }
+const fn align_up_16(n: usize) -> usize {
+    (n + 15) & !15
+}
 
 #[inline]
 const fn reg_from_enc(enc: u8) -> Option<Reg> {
-    if (enc as usize) < ALLOC_REG_TABLE.len() { ALLOC_REG_TABLE[enc as usize] } else { None }
+    if (enc as usize) < ALLOC_REG_TABLE.len() {
+        ALLOC_REG_TABLE[enc as usize]
+    } else {
+        None
+    }
 }
 
 #[inline]
@@ -660,9 +802,16 @@ const fn is_noop_opcode(op: Option<OpCode>) -> bool {
     matches!(
         op,
         Some(
-            OpCode::Nop | OpCode::Phi | OpCode::Assume | OpCode::ProofWitness
-            | OpCode::GhostEval | OpCode::CostTick | OpCode::PotentialShift
-            | OpCode::EndLoan | OpCode::Drop | OpCode::Fence
+            OpCode::Nop
+                | OpCode::Phi
+                | OpCode::Assume
+                | OpCode::ProofWitness
+                | OpCode::GhostEval
+                | OpCode::CostTick
+                | OpCode::PotentialShift
+                | OpCode::EndLoan
+                | OpCode::Drop
+                | OpCode::Fence
         )
     )
 }
@@ -672,11 +821,24 @@ const fn is_direct_to_rax_op(op: Option<OpCode>) -> bool {
     matches!(
         op,
         Some(
-            OpCode::IAdd | OpCode::ISub | OpCode::IMul
-            | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor
-            | OpCode::INeg | OpCode::BitNot | OpCode::Shl | OpCode::ShrU | OpCode::ShrS
-            | OpCode::IDivS | OpCode::IDivU | OpCode::IRemS | OpCode::IRemU
-            | OpCode::ICmp | OpCode::Select | OpCode::CtSelect
+            OpCode::IAdd
+                | OpCode::ISub
+                | OpCode::IMul
+                | OpCode::BitAnd
+                | OpCode::BitOr
+                | OpCode::BitXor
+                | OpCode::INeg
+                | OpCode::BitNot
+                | OpCode::Shl
+                | OpCode::ShrU
+                | OpCode::ShrS
+                | OpCode::IDivS
+                | OpCode::IDivU
+                | OpCode::IRemS
+                | OpCode::IRemU
+                | OpCode::ICmp
+                | OpCode::Select
+                | OpCode::CtSelect
         )
     )
 }
@@ -688,14 +850,23 @@ enum OperandList<'a> {
 
 impl OperandList<'_> {
     fn as_slice(&self) -> &[u32] {
-        match self { Self::Slice(s) => s, Self::Inline(arr, len) => &arr[..*len] }
+        match self {
+            Self::Slice(s) => s,
+            Self::Inline(arr, len) => &arr[..*len],
+        }
     }
 
     fn from_inline(a: Option<u32>, b: Option<u32>) -> Self {
         let mut arr = [0u32; 2];
         let mut len = 0;
-        if let Some(v) = a { arr[len] = v; len += 1; }
-        if let Some(v) = b { arr[len] = v; len += 1; }
+        if let Some(v) = a {
+            arr[len] = v;
+            len += 1;
+        }
+        if let Some(v) = b {
+            arr[len] = v;
+            len += 1;
+        }
         Self::Inline(arr, len)
     }
 }
@@ -708,7 +879,9 @@ fn call_operands<'a>(
     match node.meta_decoded().operand_enc() {
         OperandEnc::ExtSlice => arena.ext_slice(node.b, node.c).map(OperandList::Slice),
         _ => {
-            let expected = module.find_sig_by_id(u64::from(node.a)).map_or(0, |s| s.param_count as usize);
+            let expected = module
+                .find_sig_by_id(u64::from(node.a))
+                .map_or(0, |s| s.param_count as usize);
             let a = (expected >= 1 && node.b != NodeId::NONE.raw()).then_some(node.b);
             let b = (expected >= 2 && node.c != NodeId::NONE.raw()).then_some(node.c);
             Some(OperandList::from_inline(a, b))
@@ -749,11 +922,15 @@ impl FnAnalysis {
         // 1. Immediate-only constant elision: never materialize i32-range or single-use constants.
         for (idx, node) in arena.nodes.iter().enumerate() {
             let const_val = match node.opcode() {
-                Some(OpCode::ConstInt) => Some(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64),
+                Some(OpCode::ConstInt) => {
+                    Some(node.imm64().unwrap_or_else(|| u64::from(node.a)) as i64)
+                }
                 Some(OpCode::ConstBool) => Some(i64::from(node.a != 0)),
                 _ => None,
             };
-            if let Some(val) = const_val && (i32::try_from(val).is_ok() || use_count[idx] <= 1) {
+            if let Some(val) = const_val
+                && (i32::try_from(val).is_ok() || use_count[idx] <= 1)
+            {
                 elided_const[idx] = Some(val);
                 skip_emit[idx] = true;
             }
@@ -763,14 +940,20 @@ impl FnAnalysis {
         let ranges: Vec<(usize, usize)> = if arena.block_spans.is_empty() {
             vec![(0, n)]
         } else {
-            arena.block_spans.iter().map(|s| {
-                let start = s.node_start as usize;
-                (start, (start + s.node_len as usize).min(n))
-            }).collect()
+            arena
+                .block_spans
+                .iter()
+                .map(|s| {
+                    let start = s.node_start as usize;
+                    (start, (start + s.node_len as usize).min(n))
+                })
+                .collect()
         };
 
         for (start, end) in ranges {
-            if start >= end { continue; }
+            if start >= end {
+                continue;
+            }
             let last_idx = end - 1;
             let last_node = arena.nodes[last_idx];
 
@@ -780,40 +963,61 @@ impl FnAnalysis {
                 if (start..last_idx).contains(&cond_idx)
                     && arena.nodes[cond_idx].opcode() == Some(OpCode::ICmp)
                     && CmpPred::from_u32(arena.nodes[cond_idx].c).is_some()
-                    && ((cond_idx + 1)..last_idx).all(|k| skip_emit[k] || is_noop_opcode(arena.nodes[k].opcode()))
+                    && ((cond_idx + 1)..last_idx)
+                        .all(|k| skip_emit[k] || is_noop_opcode(arena.nodes[k].opcode()))
                 {
                     fused_branch_icmp[last_idx] = Some(cond_idx);
-                    if use_count[cond_idx] == 1 { skip_emit[cond_idx] = true; }
+                    if use_count[cond_idx] == 1 {
+                        skip_emit[cond_idx] = true;
+                    }
                 }
             }
 
             // 2b. Deferred 3-address LEA for single-use IAdd/ISub with i32 immediate
             //     feeding an immediately following Call/TailCall or Return.
             for idx in (start..end).rev() {
-                if skip_emit[idx] || use_count[idx] != 1 { continue; }
+                if skip_emit[idx] || use_count[idx] != 1 {
+                    continue;
+                }
                 let node = arena.nodes[idx];
                 let imm32_of = |id: u32| {
-                    elided_const.get(id as usize).copied().flatten().and_then(|v| i32::try_from(v).ok())
+                    elided_const
+                        .get(id as usize)
+                        .copied()
+                        .flatten()
+                        .and_then(|v| i32::try_from(v).ok())
                 };
                 let live = |id: u32| (id as usize) < n && !skip_emit[id as usize];
                 let candidate = match node.opcode() {
                     Some(OpCode::IAdd) => imm32_of(node.b)
-                        .filter(|_| live(node.a)).map(|imm| (node.a, imm))
-                        .or_else(|| imm32_of(node.a).filter(|_| live(node.b)).map(|imm| (node.b, imm))),
+                        .filter(|_| live(node.a))
+                        .map(|imm| (node.a, imm))
+                        .or_else(|| {
+                            imm32_of(node.a)
+                                .filter(|_| live(node.b))
+                                .map(|imm| (node.b, imm))
+                        }),
                     Some(OpCode::ISub) => imm32_of(node.b)
-                        .and_then(i32::checked_neg).filter(|_| live(node.a)).map(|d| (node.a, d)),
+                        .and_then(i32::checked_neg)
+                        .filter(|_| live(node.a))
+                        .map(|d| (node.a, d)),
                     _ => None,
                 };
-                let Some((base, disp)) = candidate else { continue; };
+                let Some((base, disp)) = candidate else {
+                    continue;
+                };
                 let Some(next_idx) = ((idx + 1)..end)
                     .find(|&k| !skip_emit[k] && !is_noop_opcode(arena.nodes[k].opcode()))
-                else { continue; };
+                else {
+                    continue;
+                };
                 let next_node = arena.nodes[next_idx];
                 let idx_raw = idx as u32;
                 let consumed_by_next = match next_node.opcode() {
                     Some(OpCode::Return) => next_node.a == idx_raw,
                     Some(OpCode::Call | OpCode::TailCall) => {
-                        call_operands(module, arena, next_node).is_some_and(|a| a.as_slice().contains(&idx_raw))
+                        call_operands(module, arena, next_node)
+                            .is_some_and(|a| a.as_slice().contains(&idx_raw))
                     }
                     _ => false,
                 };
@@ -829,7 +1033,8 @@ impl FnAnalysis {
                 if (start..last_idx).contains(&val_idx)
                     && !skip_emit[val_idx]
                     && use_count[val_idx] == 1
-                    && ((val_idx + 1)..last_idx).all(|k| skip_emit[k] || is_noop_opcode(arena.nodes[k].opcode()))
+                    && ((val_idx + 1)..last_idx)
+                        .all(|k| skip_emit[k] || is_noop_opcode(arena.nodes[k].opcode()))
                     && is_direct_to_rax_op(arena.nodes[val_idx].opcode())
                 {
                     direct_to_rax[val_idx] = true;
@@ -837,52 +1042,100 @@ impl FnAnalysis {
             }
         }
 
-        Self { elided_const, deferred_lea, fused_branch_icmp, skip_emit, direct_to_rax }
+        Self {
+            elided_const,
+            deferred_lea,
+            fused_branch_icmp,
+            skip_emit,
+            direct_to_rax,
+        }
     }
 
     #[inline]
-    fn is_skipped(&self, idx: usize) -> bool { self.skip_emit.get(idx).copied().unwrap_or(false) }
+    fn is_skipped(&self, idx: usize) -> bool {
+        self.skip_emit.get(idx).copied().unwrap_or(false)
+    }
 
     #[inline]
-    fn is_direct_to_rax(&self, idx: usize) -> bool { self.direct_to_rax.get(idx).copied().unwrap_or(false) }
+    fn is_direct_to_rax(&self, idx: usize) -> bool {
+        self.direct_to_rax.get(idx).copied().unwrap_or(false)
+    }
 
     #[inline]
-    fn needs_storage(&self, idx: usize) -> bool { !self.is_skipped(idx) && !self.is_direct_to_rax(idx) }
+    fn needs_storage(&self, idx: usize) -> bool {
+        !self.is_skipped(idx) && !self.is_direct_to_rax(idx)
+    }
 }
 
 fn count_node_uses(module: &UpqModule, arena: &UpqFunctionArena) -> Vec<u32> {
     let mut uses = vec![0u32; arena.nodes.len()];
     let mut bump = |raw: u32| {
-        if let Some(slot) = uses.get_mut(raw as usize) { *slot = slot.saturating_add(1); }
+        if let Some(slot) = uses.get_mut(raw as usize) {
+            *slot = slot.saturating_add(1);
+        }
     };
     for node in &arena.nodes {
-        let Some(op) = node.opcode() else { continue; };
+        let Some(op) = node.opcode() else {
+            continue;
+        };
         match op {
             OpCode::Phi => {
                 if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
                     && let Some(pairs) = arena.ext_slice(node.a, node.b)
                 {
-                    for chunk in pairs.as_chunks::<2>().0 { bump(chunk[1]); }
+                    for chunk in pairs.as_chunks::<2>().0 {
+                        bump(chunk[1]);
+                    }
                 }
             }
-            OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::BitAnd | OpCode::BitOr
-            | OpCode::BitXor | OpCode::IDivS | OpCode::IRemS | OpCode::IDivU | OpCode::IRemU
-            | OpCode::Shl | OpCode::ShrU | OpCode::ShrS | OpCode::ICmp | OpCode::Store => {
-                bump(node.a); bump(node.b);
+            OpCode::IAdd
+            | OpCode::ISub
+            | OpCode::IMul
+            | OpCode::BitAnd
+            | OpCode::BitOr
+            | OpCode::BitXor
+            | OpCode::IDivS
+            | OpCode::IRemS
+            | OpCode::IDivU
+            | OpCode::IRemU
+            | OpCode::Shl
+            | OpCode::ShrU
+            | OpCode::ShrS
+            | OpCode::ICmp
+            | OpCode::Store => {
+                bump(node.a);
+                bump(node.b);
             }
-            OpCode::INeg | OpCode::BitNot | OpCode::Load | OpCode::SExt | OpCode::ZExt
-            | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::StructProj
-            | OpCode::TupleProj | OpCode::Branch | OpCode::Assert => bump(node.a),
+            OpCode::INeg
+            | OpCode::BitNot
+            | OpCode::Load
+            | OpCode::SExt
+            | OpCode::ZExt
+            | OpCode::Trunc
+            | OpCode::BitCast
+            | OpCode::Dup
+            | OpCode::StructProj
+            | OpCode::TupleProj
+            | OpCode::Branch
+            | OpCode::Assert => bump(node.a),
             OpCode::StructNew | OpCode::TupleNew => {
                 if let Some(fields) = aggregate_operands(arena, *node) {
-                    for &f in fields.as_slice() { bump(f); }
+                    for &f in fields.as_slice() {
+                        bump(f);
+                    }
                 }
             }
-            OpCode::Select | OpCode::CtSelect => { bump(node.a); bump(node.b); bump(node.c); }
+            OpCode::Select | OpCode::CtSelect => {
+                bump(node.a);
+                bump(node.b);
+                bump(node.c);
+            }
             OpCode::Return if node.a != NodeId::NONE.raw() => bump(node.a),
             OpCode::Call | OpCode::TailCall => {
                 if let Some(args) = call_operands(module, arena, *node) {
-                    for &arg in args.as_slice() { bump(arg); }
+                    for &arg in args.as_slice() {
+                        bump(arg);
+                    }
                 }
             }
             _ => {}
@@ -892,7 +1145,11 @@ fn count_node_uses(module: &UpqModule, arena: &UpqFunctionArena) -> Vec<u32> {
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
-enum StorageLoc { Reg(Reg), Stack(i32), None }
+enum StorageLoc {
+    Reg(Reg),
+    Stack(i32),
+    None,
+}
 
 struct FnStorage {
     locs: Vec<StorageLoc>,
@@ -907,10 +1164,20 @@ impl FnStorage {
         let node_count = arena.nodes.len();
         let analysis = FnAnalysis::analyze(module, arena);
         let is_leaf = !arena.nodes.iter().any(|n| {
-            matches!(n.opcode(), Some(OpCode::Call | OpCode::TailCall | OpCode::CallIndirect))
+            matches!(
+                n.opcode(),
+                Some(OpCode::Call | OpCode::TailCall | OpCode::CallIndirect)
+            )
         });
-        let irc_k = if is_leaf { ALLOCATABLE_REGS.len() } else { CALLEE_SAVED_REGS.len() };
-        let (irc_plan, linear_plan) = (allocate_registers_irc(arena, irc_k), allocate_registers(arena));
+        let irc_k = if is_leaf {
+            ALLOCATABLE_REGS.len()
+        } else {
+            CALLEE_SAVED_REGS.len()
+        };
+        let (irc_plan, linear_plan) = (
+            allocate_registers_irc(arena, irc_k),
+            allocate_registers(arena),
+        );
         let (plan_locations, plan_callee_saved): (&[Option<Location>], &[u8]) =
             if !is_leaf || irc_plan.register_assigned >= linear_plan.register_assigned {
                 (&irc_plan.locations, &irc_plan.used_callee_saved)
@@ -919,16 +1186,23 @@ impl FnStorage {
             };
 
         let arg_regs = abi.arg_regs();
-        let has_stack_params = arena.nodes.iter().any(|n| {
-            n.opcode() == Some(OpCode::Param) && (n.a as usize) >= arg_regs.len()
-        });
-        let has_r8_r9_param = is_leaf && arena.nodes.iter().any(|n| {
-            n.opcode() == Some(OpCode::Param)
-                && arg_regs.get(n.a as usize).is_some_and(|&r| matches!(r, Reg::R8 | Reg::R9))
-        });
+        let has_stack_params = arena
+            .nodes
+            .iter()
+            .any(|n| n.opcode() == Some(OpCode::Param) && (n.a as usize) >= arg_regs.len());
+        let has_r8_r9_param = is_leaf
+            && arena.nodes.iter().any(|n| {
+                n.opcode() == Some(OpCode::Param)
+                    && arg_regs
+                        .get(n.a as usize)
+                        .is_some_and(|&r| matches!(r, Reg::R8 | Reg::R9))
+            });
         let reg_allowed = |reg: Reg| {
-            if is_leaf { !(has_r8_r9_param && matches!(reg, Reg::R8 | Reg::R9)) }
-            else { is_callee_saved_reg(reg) }
+            if is_leaf {
+                !(has_r8_r9_param && matches!(reg, Reg::R8 | Reg::R9))
+            } else {
+                is_callee_saved_reg(reg)
+            }
         };
         let assigned_reg = |idx: usize| -> Option<Reg> {
             match plan_locations.get(idx).copied().flatten()? {
@@ -939,21 +1213,27 @@ impl FnStorage {
 
         let mut used_reg_mask = 0u16;
         for idx in 0..node_count {
-            if analysis.needs_storage(idx) && let Some(reg) = assigned_reg(idx) {
+            if analysis.needs_storage(idx)
+                && let Some(reg) = assigned_reg(idx)
+            {
                 used_reg_mask |= 1u16 << reg.enc();
             }
         }
         let saved_regs: Vec<Reg> = plan_callee_saved
             .iter()
             .filter_map(|&enc| reg_from_enc(enc))
-            .filter(|&r| (used_reg_mask & (1u16 << r.enc())) != 0 && (is_leaf || is_callee_saved_reg(r)))
+            .filter(|&r| {
+                (used_reg_mask & (1u16 << r.enc())) != 0 && (is_leaf || is_callee_saved_reg(r))
+            })
             .collect();
         let saved_bytes = saved_regs.len() * 8;
 
         let mut locs = Vec::with_capacity(node_count);
         let mut spill_count = 0usize;
         for idx in 0..node_count {
-            let loc = if !analysis.needs_storage(idx) || plan_locations.get(idx).copied().flatten().is_none() {
+            let loc = if !analysis.needs_storage(idx)
+                || plan_locations.get(idx).copied().flatten().is_none()
+            {
                 StorageLoc::None
             } else if let Some(reg) = assigned_reg(idx) {
                 StorageLoc::Reg(reg)
@@ -969,12 +1249,16 @@ impl FnStorage {
             0
         } else {
             let reg_cap = arg_regs.len();
-            let max_stack = arena.nodes.iter()
+            let max_stack = arena
+                .nodes
+                .iter()
                 .filter(|n| matches!(n.opcode(), Some(OpCode::Call | OpCode::TailCall)))
                 .map(|node| {
                     let argc = match node.meta_decoded().operand_enc() {
                         OperandEnc::ExtSlice => node.c as usize,
-                        _ => module.find_sig_by_id(u64::from(node.a)).map_or(2, |s| s.param_count as usize),
+                        _ => module
+                            .find_sig_by_id(u64::from(node.a))
+                            .map_or(2, |s| s.param_count as usize),
                     };
                     argc.saturating_sub(reg_cap)
                 })
@@ -988,31 +1272,54 @@ impl FnStorage {
         } else {
             align_up_16(saved_bytes + spill_count * 8 + call_area).saturating_sub(saved_bytes)
         };
-        let sub_rsp_i32 = i32::try_from(sub_rsp).map_err(|_| String::from("function stack frame too large"))?;
+        let sub_rsp_i32 =
+            i32::try_from(sub_rsp).map_err(|_| String::from("function stack frame too large"))?;
 
-        Ok(Self { locs, saved_regs, sub_rsp_i32, omit_fp, analysis })
+        Ok(Self {
+            locs,
+            saved_regs,
+            sub_rsp_i32,
+            omit_fp,
+            analysis,
+        })
     }
 
     #[inline]
-    fn loc(&self, node_idx: usize) -> StorageLoc { self.locs.get(node_idx).copied().unwrap_or(StorageLoc::None) }
+    fn loc(&self, node_idx: usize) -> StorageLoc {
+        self.locs.get(node_idx).copied().unwrap_or(StorageLoc::None)
+    }
 
     #[inline]
     fn reg_of(&self, node_idx: usize) -> Option<Reg> {
-        match self.loc(node_idx) { StorageLoc::Reg(r) => Some(r), _ => None }
+        match self.loc(node_idx) {
+            StorageLoc::Reg(r) => Some(r),
+            _ => None,
+        }
     }
 
     fn emit_epilogue(&self, asm: &mut X86Asm, with_ret: bool) {
         if self.saved_regs.is_empty() {
             if self.sub_rsp_i32 > 0 {
-                if self.omit_fp { asm.add_ri(Reg::Rsp, self.sub_rsp_i32); }
-                else { asm.mov_rr(Reg::Rsp, Reg::Rbp); }
+                if self.omit_fp {
+                    asm.add_ri(Reg::Rsp, self.sub_rsp_i32);
+                } else {
+                    asm.mov_rr(Reg::Rsp, Reg::Rbp);
+                }
             }
         } else {
-            if self.sub_rsp_i32 > 0 { asm.add_ri(Reg::Rsp, self.sub_rsp_i32); }
-            for &reg in self.saved_regs.iter().rev() { asm.pop(reg); }
+            if self.sub_rsp_i32 > 0 {
+                asm.add_ri(Reg::Rsp, self.sub_rsp_i32);
+            }
+            for &reg in self.saved_regs.iter().rev() {
+                asm.pop(reg);
+            }
         }
-        if !self.omit_fp { asm.pop(Reg::Rbp); }
-        if with_ret { asm.ret(); }
+        if !self.omit_fp {
+            asm.pop(Reg::Rbp);
+        }
+        if with_ret {
+            asm.ret();
+        }
     }
 }
 
@@ -1040,11 +1347,17 @@ fn lower_function(
     trap_label: LabelId,
 ) -> Result<(), String> {
     if !arena.validate() {
-        return Err(format!("UpqFunctionArena fn_def_id={} failed structural validation", arena.fn_def_id));
+        return Err(format!(
+            "UpqFunctionArena fn_def_id={} failed structural validation",
+            arena.fn_def_id
+        ));
     }
     let gcm_plan = run_gcm(arena);
     if !verify_gcm_dominance_soundness(arena, &gcm_plan) {
-        return Err(format!("UpqFunctionArena fn_def_id={} failed GCM dominance soundness check", arena.fn_def_id));
+        return Err(format!(
+            "UpqFunctionArena fn_def_id={} failed GCM dominance soundness check",
+            arena.fn_def_id
+        ));
     }
 
     let storage = FnStorage::build(module, arena, abi)?;
@@ -1054,8 +1367,12 @@ fn lower_function(
         asm.push(Reg::Rbp);
         asm.mov_rr(Reg::Rbp, Reg::Rsp);
     }
-    for &reg in &storage.saved_regs { asm.push(reg); }
-    if storage.sub_rsp_i32 > 0 { asm.sub_ri(Reg::Rsp, storage.sub_rsp_i32); }
+    for &reg in &storage.saved_regs {
+        asm.push(reg);
+    }
+    if storage.sub_rsp_i32 > 0 {
+        asm.sub_ri(Reg::Rsp, storage.sub_rsp_i32);
+    }
 
     let block_count = arena.block_spans.len();
     let block_labels: Vec<LabelId> = (0..block_count).map(|_| asm.new_label()).collect();
@@ -1067,8 +1384,15 @@ fn lower_function(
         lbl
     };
     let ctx = LowerCtx {
-        module, arena, abi, storage: &storage, body_label, block_labels: &block_labels,
-        fn_labels, print_i64_label, trap_label,
+        module,
+        arena,
+        abi,
+        storage: &storage,
+        body_label,
+        block_labels: &block_labels,
+        fn_labels,
+        print_i64_label,
+        trap_label,
     };
 
     let mut last_node_idx = None;
@@ -1084,7 +1408,10 @@ fn lower_function(
             let span = arena.block_spans[block_idx];
             let next_block = layout.ordered_blocks.get(pos + 1).map(|&b| b as usize);
             asm.bind_label(block_labels[block_idx]);
-            let (start, end) = (span.node_start as usize, (span.node_start + span.node_len) as usize);
+            let (start, end) = (
+                span.node_start as usize,
+                (span.node_start + span.node_len) as usize,
+            );
             for node_idx in start..end {
                 let fallthrough = (node_idx + 1 == end).then_some(next_block).flatten();
                 ctx.lower_node(asm, node_idx, Some(block_raw), fallthrough)?;
@@ -1107,12 +1434,18 @@ fn lower_function(
 impl LowerCtx<'_> {
     #[inline]
     fn elided_const(&self, operand: u32) -> Option<i64> {
-        self.storage.analysis.elided_const.get(operand as usize).copied().flatten()
+        self.storage
+            .analysis
+            .elided_const
+            .get(operand as usize)
+            .copied()
+            .flatten()
     }
 
     #[inline]
     fn elided_i32(&self, operand: u32) -> Option<i32> {
-        self.elided_const(operand).and_then(|v| i32::try_from(v).ok())
+        self.elided_const(operand)
+            .and_then(|v| i32::try_from(v).ok())
     }
 
     fn emit_into(&self, asm: &mut X86Asm, node_idx: usize, f: impl FnOnce(&mut X86Asm, Reg)) {
@@ -1142,7 +1475,10 @@ impl LowerCtx<'_> {
     fn resolve_operand(&self, operand: u32) -> Result<StorageLoc, String> {
         let idx = operand as usize;
         if idx >= self.arena.nodes.len() {
-            return Err(format!("operand NodeId({operand}) out of bounds (node_count={})", self.arena.nodes.len()));
+            return Err(format!(
+                "operand NodeId({operand}) out of bounds (node_count={})",
+                self.arena.nodes.len()
+            ));
         }
         match self.storage.loc(idx) {
             StorageLoc::None => Err(format!("operand NodeId({operand}) has no assigned storage")),
@@ -1150,18 +1486,33 @@ impl LowerCtx<'_> {
         }
     }
 
-    fn operand_reg_or_load(&self, asm: &mut X86Asm, operand: u32, scratch: Reg) -> Result<Reg, String> {
+    fn operand_reg_or_load(
+        &self,
+        asm: &mut X86Asm,
+        operand: u32,
+        scratch: Reg,
+    ) -> Result<Reg, String> {
         if let Some(val) = self.elided_const(operand) {
             asm.mov_imm(scratch, val);
             return Ok(scratch);
         }
-        if let Some((base, disp)) = self.storage.analysis.deferred_lea.get(operand as usize).copied().flatten() {
+        if let Some((base, disp)) = self
+            .storage
+            .analysis
+            .deferred_lea
+            .get(operand as usize)
+            .copied()
+            .flatten()
+        {
             self.emit_add_sub_imm(asm, scratch, base, disp, true)?;
             return Ok(scratch);
         }
         match self.resolve_operand(operand)? {
             StorageLoc::Reg(src) => Ok(src),
-            StorageLoc::Stack(disp) => { asm.mov_load_rbp(scratch, disp); Ok(scratch) }
+            StorageLoc::Stack(disp) => {
+                asm.mov_load_rbp(scratch, disp);
+                Ok(scratch)
+            }
             StorageLoc::None => unreachable!(),
         }
     }
@@ -1191,13 +1542,18 @@ impl LowerCtx<'_> {
         is_add: bool,
     ) -> Result<(), String> {
         if let Some(src_val) = self.elided_const(src) {
-            let res = if is_add { src_val.wrapping_add(i64::from(imm)) }
-                      else { src_val.wrapping_sub(i64::from(imm)) };
+            let res = if is_add {
+                src_val.wrapping_add(i64::from(imm))
+            } else {
+                src_val.wrapping_sub(i64::from(imm))
+            };
             asm.mov_imm(dst, res);
             return Ok(());
         }
         let apply_ri = |a: &mut X86Asm| {
-            if imm != 0 { a.emit_ri(if is_add { 0 } else { 5 }, dst, imm); }
+            if imm != 0 {
+                a.emit_ri(if is_add { 0 } else { 5 }, dst, imm);
+            }
         };
         match self.resolve_operand(src)? {
             StorageLoc::Reg(src_reg) if dst == src_reg => apply_ri(asm),
@@ -1209,7 +1565,10 @@ impl LowerCtx<'_> {
                     asm.sub_ri(dst, imm);
                 }
             }
-            StorageLoc::Stack(stack_disp) => { asm.mov_load_rbp(dst, stack_disp); apply_ri(asm); }
+            StorageLoc::Stack(stack_disp) => {
+                asm.mov_load_rbp(dst, stack_disp);
+                apply_ri(asm);
+            }
             StorageLoc::None => unreachable!(),
         }
         Ok(())
@@ -1235,7 +1594,9 @@ impl LowerCtx<'_> {
     }
 
     fn block_has_phi(&self, block_idx: usize) -> bool {
-        self.arena.block_spans.get(block_idx)
+        self.arena
+            .block_spans
+            .get(block_idx)
             .filter(|s| s.node_len > 0)
             .and_then(|s| self.arena.nodes.get(s.node_start as usize))
             .is_some_and(|n| n.opcode() == Some(OpCode::Phi))
@@ -1248,12 +1609,19 @@ impl LowerCtx<'_> {
         target_block: usize,
     ) -> Result<(), String> {
         let (Some(pred_raw), Some(span)) = (from_block, self.arena.block_spans.get(target_block))
-        else { return Ok(()); };
-        let (start, end) = (span.node_start as usize, (span.node_start + span.node_len) as usize);
+        else {
+            return Ok(());
+        };
+        let (start, end) = (
+            span.node_start as usize,
+            (span.node_start + span.node_len) as usize,
+        );
         let mut copies = Vec::new();
         for node_idx in start..end {
             let node = self.arena.nodes[node_idx];
-            if node.opcode() != Some(OpCode::Phi) { break; }
+            if node.opcode() != Some(OpCode::Phi) {
+                break;
+            }
             if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
                 && let Some(pairs) = self.arena.ext_slice(node.a, node.b)
             {
@@ -1294,7 +1662,8 @@ impl LowerCtx<'_> {
         }
 
         let node = self.arena.nodes[node_idx];
-        let op = node.opcode()
+        let op = node
+            .opcode()
             .ok_or_else(|| format!("invalid UPQ opcode {:#04x} at node {node_idx}", node.op))?;
 
         match op {
@@ -1310,7 +1679,9 @@ impl LowerCtx<'_> {
                 if let Some(&arg_reg) = arg_regs.get(param_idx) {
                     self.store_result(asm, node_idx, arg_reg);
                 } else {
-                    let disp = 16 + (self.abi.shadow_space_bytes() as i32) + ((param_idx - arg_regs.len()) as i32) * 8;
+                    let disp = 16
+                        + (self.abi.shadow_space_bytes() as i32)
+                        + ((param_idx - arg_regs.len()) as i32) * 8;
                     self.emit_into(asm, node_idx, |a, dst| a.mov_load_rbp(dst, disp));
                 }
             }
@@ -1332,10 +1703,17 @@ impl LowerCtx<'_> {
                     if let Some(imm) = self.elided_i32(node.a) {
                         return self.emit_add_sub_imm(a, dst, node.b, imm, true);
                     }
-                    if let (Some(ra), Some(rb)) = (self.storage.reg_of(node.a as usize), self.storage.reg_of(node.b as usize)) {
-                        if dst == ra { a.add_rr(dst, rb); }
-                        else if dst == rb { a.add_rr(dst, ra); }
-                        else { a.lea_base_index(dst, ra, rb); }
+                    if let (Some(ra), Some(rb)) = (
+                        self.storage.reg_of(node.a as usize),
+                        self.storage.reg_of(node.b as usize),
+                    ) {
+                        if dst == ra {
+                            a.add_rr(dst, rb);
+                        } else if dst == rb {
+                            a.add_rr(dst, ra);
+                        } else {
+                            a.lea_base_index(dst, ra, rb);
+                        }
                         return Ok(());
                     }
                     let rhs = self.operand_reg_or_load(a, node.b, Reg::Rcx)?;
@@ -1367,10 +1745,16 @@ impl LowerCtx<'_> {
             }
 
             OpCode::IMul | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor => {
-                let spec = COMM_ALU_TABLE.iter().copied().find(|s| s.op == op).expect("comm ALU spec");
+                let spec = COMM_ALU_TABLE
+                    .iter()
+                    .copied()
+                    .find(|s| s.op == op)
+                    .expect("comm ALU spec");
                 self.emit_into_try(asm, node_idx, |a, dst| {
                     if let Some(ext) = spec.ri_ext {
-                        let imm_pair = self.elided_i32(node.b).map(|imm| (node.a, imm))
+                        let imm_pair = self
+                            .elided_i32(node.b)
+                            .map(|imm| (node.a, imm))
                             .or_else(|| self.elided_i32(node.a).map(|imm| (node.b, imm)));
                         if let Some((other, imm)) = imm_pair {
                             self.load_operand(a, other, dst)?;
@@ -1385,8 +1769,11 @@ impl LowerCtx<'_> {
                         self.load_operand(a, node.a, dst)?;
                         rhs
                     };
-                    if spec.is_0f { a.emit_0f_rr(spec.rr_op, dst, other); }
-                    else { a.emit_rr(spec.rr_op, dst, other); }
+                    if spec.is_0f {
+                        a.emit_0f_rr(spec.rr_op, dst, other);
+                    } else {
+                        a.emit_rr(spec.rr_op, dst, other);
+                    }
                     Ok(())
                 })?;
             }
@@ -1411,7 +1798,11 @@ impl LowerCtx<'_> {
                     asm.xor_r32(Reg::Rdx, Reg::Rdx);
                     asm.div_r(divisor);
                 }
-                let res = if matches!(op, OpCode::IDivS | OpCode::IDivU) { Reg::Rax } else { Reg::Rdx };
+                let res = if matches!(op, OpCode::IDivS | OpCode::IDivU) {
+                    Reg::Rax
+                } else {
+                    Reg::Rdx
+                };
                 if self.storage.analysis.is_direct_to_rax(node_idx) {
                     asm.mov_rr(Reg::Rax, res);
                 } else {
@@ -1420,7 +1811,11 @@ impl LowerCtx<'_> {
             }
 
             OpCode::INeg | OpCode::BitNot => {
-                let (_, opcode, ext) = UNARY_EXT_TABLE.iter().copied().find(|&(o, _, _)| o == op).expect("unary op");
+                let (_, opcode, ext) = UNARY_EXT_TABLE
+                    .iter()
+                    .copied()
+                    .find(|&(o, _, _)| o == op)
+                    .expect("unary op");
                 self.emit_into_try(asm, node_idx, |a, dst| {
                     self.load_operand(a, node.a, dst)?;
                     a.emit_ext_r(opcode, ext, dst);
@@ -1429,7 +1824,11 @@ impl LowerCtx<'_> {
             }
 
             OpCode::Shl | OpCode::ShrU | OpCode::ShrS => {
-                let (_, ext) = SHIFT_EXT_TABLE.iter().copied().find(|&(o, _)| o == op).expect("shift op");
+                let (_, ext) = SHIFT_EXT_TABLE
+                    .iter()
+                    .copied()
+                    .find(|&(o, _)| o == op)
+                    .expect("shift op");
                 self.load_operand(asm, node.a, Reg::Rax)?;
                 self.load_operand(asm, node.b, Reg::Rcx)?;
                 asm.emit_ext_r(0xD3, ext, Reg::Rax);
@@ -1437,8 +1836,9 @@ impl LowerCtx<'_> {
             }
 
             OpCode::ICmp => {
-                let pred = CmpPred::from_u32(node.c)
-                    .ok_or_else(|| format!("invalid ICmp predicate {} at node {node_idx}", node.c))?;
+                let pred = CmpPred::from_u32(node.c).ok_or_else(|| {
+                    format!("invalid ICmp predicate {} at node {node_idx}", node.c)
+                })?;
                 let cc = self.emit_cmp(asm, node.a, node.b, pred)?;
                 asm.setcc_al(cc);
                 asm.movzx_rax_al();
@@ -1462,7 +1862,12 @@ impl LowerCtx<'_> {
                 }
             }
 
-            OpCode::Load | OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast | OpCode::Dup => {
+            OpCode::Load
+            | OpCode::SExt
+            | OpCode::ZExt
+            | OpCode::Trunc
+            | OpCode::BitCast
+            | OpCode::Dup => {
                 self.emit_into_try(asm, node_idx, |a, dst| self.load_operand(a, node.a, dst))?;
             }
 
@@ -1477,7 +1882,10 @@ impl LowerCtx<'_> {
 
             OpCode::StructNew | OpCode::TupleNew => {
                 let fields = aggregate_operands(self.arena, node).ok_or_else(|| {
-                    format!("aggregate ext_operands slice ({}, {}) out of bounds at node {node_idx}", node.a, node.b)
+                    format!(
+                        "aggregate ext_operands slice ({}, {}) out of bounds at node {node_idx}",
+                        node.a, node.b
+                    )
                 })?;
                 let slice = fields.as_slice();
                 let alloc_bytes = i32::try_from(slice.len().max(1).saturating_mul(8))
@@ -1509,25 +1917,39 @@ impl LowerCtx<'_> {
 
             OpCode::Jump => {
                 let target_idx = node.a as usize;
-                let target_lbl = *self.block_labels.get(target_idx)
+                let target_lbl = *self
+                    .block_labels
+                    .get(target_idx)
                     .ok_or_else(|| format!("Jump target block {target_idx} out of bounds"))?;
                 self.emit_phi_copies(asm, cur_block, target_idx)?;
-                if fallthrough_block != Some(target_idx) { asm.jmp(target_lbl); }
+                if fallthrough_block != Some(target_idx) {
+                    asm.jmp(target_lbl);
+                }
             }
 
             OpCode::Branch => {
                 let (then_idx, else_idx) = (node.b as usize, node.c as usize);
-                let then_lbl = *self.block_labels.get(then_idx)
+                let then_lbl = *self
+                    .block_labels
+                    .get(then_idx)
                     .ok_or_else(|| format!("Branch then-block {then_idx} out of bounds"))?;
-                let else_lbl = *self.block_labels.get(else_idx)
+                let else_lbl = *self
+                    .block_labels
+                    .get(else_idx)
                     .ok_or_else(|| format!("Branch else-block {else_idx} out of bounds"))?;
 
-                let true_cc = if let Some(icmp_idx) =
-                    self.storage.analysis.fused_branch_icmp.get(node_idx).copied().flatten()
+                let true_cc = if let Some(icmp_idx) = self
+                    .storage
+                    .analysis
+                    .fused_branch_icmp
+                    .get(node_idx)
+                    .copied()
+                    .flatten()
                 {
                     let icmp = self.arena.nodes[icmp_idx];
-                    let pred = CmpPred::from_u32(icmp.c)
-                        .ok_or_else(|| format!("invalid ICmp predicate {} at node {icmp_idx}", icmp.c))?;
+                    let pred = CmpPred::from_u32(icmp.c).ok_or_else(|| {
+                        format!("invalid ICmp predicate {} at node {icmp_idx}", icmp.c)
+                    })?;
                     self.emit_cmp(asm, icmp.a, icmp.b, pred)?
                 } else {
                     let cond_reg = self.operand_reg_or_load(asm, node.a, Reg::Rax)?;
@@ -1537,9 +1959,14 @@ impl LowerCtx<'_> {
                 let false_cc = true_cc.invert();
 
                 if !self.block_has_phi(then_idx) && !self.block_has_phi(else_idx) {
-                    if fallthrough_block == Some(else_idx) { asm.jcc(true_cc, then_lbl); }
-                    else if fallthrough_block == Some(then_idx) { asm.jcc(false_cc, else_lbl); }
-                    else { asm.jcc(true_cc, then_lbl); asm.jmp(else_lbl); }
+                    if fallthrough_block == Some(else_idx) {
+                        asm.jcc(true_cc, then_lbl);
+                    } else if fallthrough_block == Some(then_idx) {
+                        asm.jcc(false_cc, else_lbl);
+                    } else {
+                        asm.jcc(true_cc, then_lbl);
+                        asm.jmp(else_lbl);
+                    }
                 } else if fallthrough_block == Some(else_idx) {
                     let else_edge = asm.new_label();
                     asm.jcc(false_cc, else_edge);
@@ -1554,11 +1981,15 @@ impl LowerCtx<'_> {
                     asm.jmp(else_lbl);
                     asm.bind_label(then_edge);
                     self.emit_phi_copies(asm, cur_block, then_idx)?;
-                    if fallthrough_block != Some(then_idx) { asm.jmp(then_lbl); }
+                    if fallthrough_block != Some(then_idx) {
+                        asm.jmp(then_lbl);
+                    }
                 }
             }
 
-            OpCode::Call | OpCode::TailCall => self.lower_call(asm, node_idx, op == OpCode::TailCall)?,
+            OpCode::Call | OpCode::TailCall => {
+                self.lower_call(asm, node_idx, op == OpCode::TailCall)?
+            }
 
             OpCode::Return => {
                 if node.a == NodeId::NONE.raw() {
@@ -1580,7 +2011,8 @@ impl LowerCtx<'_> {
             other => {
                 return Err(format!(
                     "unsupported UPQ opcode {} ({:#04x}) in x86-64 lowering at node {node_idx}",
-                    other.name(), other.as_u8()
+                    other.name(),
+                    other.as_u8()
                 ));
             }
         }
@@ -1597,14 +2029,25 @@ impl LowerCtx<'_> {
             match BuiltinIntrinsic::from_name(&sig.name) {
                 Some(BuiltinIntrinsic::PrintI64) => self.print_i64_label,
                 Some(BuiltinIntrinsic::Trap) => self.trap_label,
-                _ => return Err(format!("unresolved external callee `{}` (fn_def_id={callee_id})", sig.name)),
+                _ => {
+                    return Err(format!(
+                        "unresolved external callee `{}` (fn_def_id={callee_id})",
+                        sig.name
+                    ));
+                }
             }
         } else {
-            return Err(format!("unresolved callee fn_def_id={callee_id} at node {node_idx}"));
+            return Err(format!(
+                "unresolved callee fn_def_id={callee_id} at node {node_idx}"
+            ));
         };
 
-        let args_list = call_operands(self.module, self.arena, node)
-            .ok_or_else(|| format!("Call ext_operands slice ({}, {}) out of bounds", node.b, node.c))?;
+        let args_list = call_operands(self.module, self.arena, node).ok_or_else(|| {
+            format!(
+                "Call ext_operands slice ({}, {}) out of bounds",
+                node.b, node.c
+            )
+        })?;
         let args = args_list.as_slice();
         let arg_regs = self.abi.arg_regs();
 
@@ -1635,7 +2078,9 @@ impl LowerCtx<'_> {
 
         asm.call(target_label);
         self.store_result(asm, node_idx, Reg::Rax);
-        if is_tail { self.storage.emit_epilogue(asm, true); }
+        if is_tail {
+            self.storage.emit_epilogue(asm, true);
+        }
         Ok(())
     }
 }
@@ -1648,14 +2093,28 @@ mod tests {
     use gift_ir::upq::{BlockId, MultGrade, NodeFlags, NodeMeta, UnwindTier, UpqNode, ZoneTag};
 
     fn pure_meta() -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        )
     }
 
     fn emit_const(cfg: &mut CfgBuilder, v: u64) -> NodeId {
         let flags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
         cfg.emit(
-            UpqNode::with_imm64(OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, flags, v, 0),
-            TY_I64, DebugSpan::DUMMY,
+            UpqNode::with_imm64(
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                flags,
+                v,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
         )
     }
 
@@ -1665,20 +2124,43 @@ mod tests {
 
     fn emit_pure3(cfg: &mut CfgBuilder, op: OpCode, a: u32, b: u32, c: u32) -> NodeId {
         let flags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
-        cfg.emit(UpqNode::new(op, pure_meta(), flags, a, b, c), TY_I64, DebugSpan::DUMMY)
+        cfg.emit(
+            UpqNode::new(op, pure_meta(), flags, a, b, c),
+            TY_I64,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn emit_call(cfg: &mut CfgBuilder, callee: u32, a: u32, b: u32) -> NodeId {
-        cfg.emit(UpqNode::new(OpCode::Call, pure_meta(), NodeFlags::EMPTY, callee, a, b), TY_I64, DebugSpan::DUMMY)
+        cfg.emit(
+            UpqNode::new(OpCode::Call, pure_meta(), NodeFlags::EMPTY, callee, a, b),
+            TY_I64,
+            DebugSpan::DUMMY,
+        )
     }
 
     fn emit_term(cfg: &mut CfgBuilder, op: OpCode, a: u32, b: u32, c: u32) {
-        let meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3);
+        let meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            OperandEnc::Inline3,
+        );
         let flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-        cfg.emit(UpqNode::new(op, meta, flags, a, b, c), TY_UNIT, DebugSpan::DUMMY);
+        cfg.emit(
+            UpqNode::new(op, meta, flags, a, b, c),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
     }
 
-    fn emit_branch(cfg: &mut CfgBuilder, from: BlockId, cond: NodeId, then_b: BlockId, else_b: BlockId) {
+    fn emit_branch(
+        cfg: &mut CfgBuilder,
+        from: BlockId,
+        cond: NodeId,
+        then_b: BlockId,
+        else_b: BlockId,
+    ) {
         emit_term(cfg, OpCode::Branch, cond.raw(), then_b.raw(), else_b.raw());
         cfg.add_edge(from, then_b);
         cfg.add_edge(from, else_b);
@@ -1686,10 +2168,15 @@ mod tests {
 
     fn make_sig(fn_def_id: u64, name: &str, param_count: u16) -> IrFnSig {
         IrFnSig {
-            fn_def_id, name: String::from(name), param_count: u32::from(param_count),
-            param_types: vec![TY_I64; param_count as usize], ret_type: TY_I64,
-            zone: ZoneTag::ZoneA, forbid_cow_clone: true,
-            declared_effects: Vec::new(), unwind_tier: UnwindTier::NoUnwind,
+            fn_def_id,
+            name: String::from(name),
+            param_count: u32::from(param_count),
+            param_types: vec![TY_I64; param_count as usize],
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
         }
     }
 
@@ -1721,12 +2208,24 @@ mod tests {
         asm.finish(0).expect("snippet finish").code
     }
 
-    fn lower_single_sysv(module: &UpqModule, arena: &UpqFunctionArena) -> (usize, CompiledX86Image) {
+    fn lower_single_sysv(
+        module: &UpqModule,
+        arena: &UpqFunctionArena,
+    ) -> (usize, CompiledX86Image) {
         let mut asm = X86Asm::new();
         let (fn_lbl, print_lbl, trap_lbl) = (asm.new_label(), asm.new_label(), asm.new_label());
         let fn_labels = BTreeMap::from([(arena.fn_def_id, fn_lbl)]);
-        lower_function(&mut asm, module, arena, X86Abi::SysV, fn_lbl, &fn_labels, print_lbl, trap_lbl)
-            .expect("single-function lowering must succeed");
+        lower_function(
+            &mut asm,
+            module,
+            arena,
+            X86Abi::SysV,
+            fn_lbl,
+            &fn_labels,
+            print_lbl,
+            trap_lbl,
+        )
+        .expect("single-function lowering must succeed");
         let fixup_count = asm.fixups.len();
         asm.bind_label(print_lbl);
         asm.bind_label(trap_lbl);
@@ -1768,12 +2267,20 @@ mod tests {
         cfg.switch_to_block(b0);
         let c = emit_const(&mut cfg, 7);
         emit_term(&mut cfg, OpCode::Return, c.raw(), 0, 0);
-        let module = make_module("win64_demo", 1, vec![(make_sig(1, "main", 0), cfg.finish(1, 1))]);
+        let module = make_module(
+            "win64_demo",
+            1,
+            vec![(make_sig(1, "main", 0), cfg.finish(1, 1))],
+        );
 
         let img = compile_upq_module_x86_64(&module, X86Abi::Win64).expect("win64 codegen");
         assert_eq!(img.entry_offset, 0);
         let slots: Vec<u8> = img.iat_fixups.iter().map(|&(_, s)| s).collect();
-        for expected in [IAT_SLOT_EXIT_PROCESS, IAT_SLOT_GET_STD_HANDLE, IAT_SLOT_WRITE_FILE] {
+        for expected in [
+            IAT_SLOT_EXIT_PROCESS,
+            IAT_SLOT_GET_STD_HANDLE,
+            IAT_SLOT_WRITE_FILE,
+        ] {
             assert!(slots.contains(&expected));
         }
     }
@@ -1783,9 +2290,15 @@ mod tests {
         let mut arith_cfg = CfgBuilder::new();
         let entry = arith_cfg.new_block();
         arith_cfg.switch_to_block(entry);
-        let (c1, c2) = (emit_const(&mut arith_cfg, 10), emit_const(&mut arith_cfg, 20));
+        let (c1, c2) = (
+            emit_const(&mut arith_cfg, 10),
+            emit_const(&mut arith_cfg, 20),
+        );
         let s1 = emit_pure(&mut arith_cfg, OpCode::IAdd, c1.raw(), c2.raw());
-        let (c3, c4) = (emit_const(&mut arith_cfg, 30), emit_const(&mut arith_cfg, 5));
+        let (c3, c4) = (
+            emit_const(&mut arith_cfg, 30),
+            emit_const(&mut arith_cfg, 5),
+        );
         let s2 = emit_pure(&mut arith_cfg, OpCode::ISub, c3.raw(), c4.raw());
         let prod = emit_pure(&mut arith_cfg, OpCode::IMul, s1.raw(), s2.raw());
         let c5 = emit_const(&mut arith_cfg, 7);
@@ -1799,17 +2312,32 @@ mod tests {
         assert!(!reg_plan.used_callee_saved.is_empty());
         assert_eq!(reg_plan.spill_slots, 0);
 
-        let arith_mod = make_module("leaf_arith", 1, vec![(make_sig(1, "main", 0), arith_arena.clone())]);
+        let arith_mod = make_module(
+            "leaf_arith",
+            1,
+            vec![(make_sig(1, "main", 0), arith_arena.clone())],
+        );
         let (_, arith_img) = lower_single_sysv(&arith_mod, &arith_arena);
         assert!(arith_img.code.contains(&0x53) && arith_img.code.contains(&0x5B));
         assert!(arith_img.code.len() < 160);
 
         // Pettis-Hansen layout: cold trap block (b1) sunk to tail; fall-through jumps elided.
         let mut cfg = CfgBuilder::new();
-        let (b0, b1_cold, b2_hot, b3_exit) = (cfg.new_block(), cfg.new_block(), cfg.new_block(), cfg.new_block());
+        let (b0, b1_cold, b2_hot, b3_exit) = (
+            cfg.new_block(),
+            cfg.new_block(),
+            cfg.new_block(),
+            cfg.new_block(),
+        );
         cfg.switch_to_block(b0);
         let cond = emit_const(&mut cfg, 1);
-        emit_term(&mut cfg, OpCode::Branch, cond.raw(), b2_hot.raw(), b1_cold.raw());
+        emit_term(
+            &mut cfg,
+            OpCode::Branch,
+            cond.raw(),
+            b2_hot.raw(),
+            b1_cold.raw(),
+        );
         cfg.add_edge(b0, b1_cold);
         cfg.add_edge(b0, b2_hot);
         cfg.switch_to_block(b1_cold);
@@ -1824,14 +2352,29 @@ mod tests {
         let ph_arena = cfg.finish(2, 1);
         let layout = plan_pettis_hansen_layout(&ph_arena);
         assert_eq!(layout.cold_blocks, vec![b1_cold.raw()]);
-        assert_eq!(layout.ordered_blocks, vec![b0.raw(), b2_hot.raw(), b3_exit.raw(), b1_cold.raw()]);
+        assert_eq!(
+            layout.ordered_blocks,
+            vec![b0.raw(), b2_hot.raw(), b3_exit.raw(), b1_cold.raw()]
+        );
         assert!(layout.fallthrough_edges >= 2);
 
-        let ph_mod = make_module("pettis_hansen_demo", 2, vec![(make_sig(2, "main", 0), ph_arena.clone())]);
+        let ph_mod = make_module(
+            "pettis_hansen_demo",
+            2,
+            vec![(make_sig(2, "main", 0), ph_arena.clone())],
+        );
         let (fixup_count, ph_img) = lower_single_sysv(&ph_mod, &ph_arena);
         assert_eq!(fixup_count, 1);
-        let hot_ret_pos = ph_img.code.iter().position(|&b| b == 0xC3).expect("hot return");
-        let cold_ud2_pos = ph_img.code.windows(2).position(|w| w == [0x0F, 0x0B]).expect("cold trap ud2");
+        let hot_ret_pos = ph_img
+            .code
+            .iter()
+            .position(|&b| b == 0xC3)
+            .expect("hot return");
+        let cold_ud2_pos = ph_img
+            .code
+            .windows(2)
+            .position(|w| w == [0x0F, 0x0B])
+            .expect("cold trap ud2");
         assert!(cold_ud2_pos > hot_ret_pos);
     }
 
@@ -1840,7 +2383,10 @@ mod tests {
         let mut caller_cfg = CfgBuilder::new();
         let c_entry = caller_cfg.new_block();
         caller_cfg.switch_to_block(c_entry);
-        let (p0, p1) = (emit_pure(&mut caller_cfg, OpCode::Param, 0, 0), emit_pure(&mut caller_cfg, OpCode::Param, 1, 0));
+        let (p0, p1) = (
+            emit_pure(&mut caller_cfg, OpCode::Param, 0, 0),
+            emit_pure(&mut caller_cfg, OpCode::Param, 1, 0),
+        );
         let call_res = emit_call(&mut caller_cfg, 2, p0.raw(), NodeId::NONE.raw());
         let sum1 = emit_pure(&mut caller_cfg, OpCode::IAdd, call_res.raw(), p0.raw());
         let sum2 = emit_pure(&mut caller_cfg, OpCode::IAdd, sum1.raw(), p1.raw());
@@ -1851,21 +2397,30 @@ mod tests {
         assert!(verify_gcm_dominance_soundness(&caller_arena, &gcm_plan));
 
         let module = make_module(
-            "non_leaf_irc", 1,
-            vec![(make_sig(1, "main", 2), caller_arena.clone()), (make_sig(2, "helper", 1), build_inc_helper(2))],
+            "non_leaf_irc",
+            1,
+            vec![
+                (make_sig(1, "main", 2), caller_arena.clone()),
+                (make_sig(2, "helper", 1), build_inc_helper(2)),
+            ],
         );
 
         for abi in [X86Abi::SysV, X86Abi::Win64] {
-            let storage = FnStorage::build(&module, &caller_arena, abi).expect("non-leaf FnStorage");
+            let storage =
+                FnStorage::build(&module, &caller_arena, abi).expect("non-leaf FnStorage");
             assert!(!storage.saved_regs.is_empty());
             assert!(storage.saved_regs.iter().all(|&r| is_callee_saved_reg(r)));
             for node_id in [p0, p1, call_res] {
-                let reg = storage.reg_of(node_id.raw() as usize).expect("live-across-call callee-saved reg");
+                let reg = storage
+                    .reg_of(node_id.raw() as usize)
+                    .expect("live-across-call callee-saved reg");
                 assert!(is_callee_saved_reg(reg));
             }
             let sub_rsp = usize::try_from(storage.sub_rsp_i32).expect("non-negative sub_rsp");
             assert_eq!((storage.saved_regs.len() * 8 + sub_rsp) % 16, 0);
-            if abi == X86Abi::Win64 { assert!(sub_rsp >= 32); }
+            if abi == X86Abi::Win64 {
+                assert!(sub_rsp >= 32);
+            }
             let img = compile_upq_module_x86_64(&module, abi).expect("non-leaf module compilation");
             assert!(img.code.contains(&0x53) && img.code.contains(&0x5B));
         }
@@ -1899,7 +2454,13 @@ mod tests {
         cfg.switch_to_block(b_entry);
         let n = emit_pure(&mut cfg, OpCode::Param, 0, 0);
         let c1_cmp = emit_const(&mut cfg, 1);
-        let cmp = emit_pure3(&mut cfg, OpCode::ICmp, n.raw(), c1_cmp.raw(), CmpPred::LeS as u32);
+        let cmp = emit_pure3(
+            &mut cfg,
+            OpCode::ICmp,
+            n.raw(),
+            c1_cmp.raw(),
+            CmpPred::LeS as u32,
+        );
         emit_branch(&mut cfg, b_entry, cmp, b_base, b_rec);
 
         cfg.switch_to_block(b_base);
@@ -1916,11 +2477,17 @@ mod tests {
         emit_term(&mut cfg, OpCode::Return, sum.raw(), 0, 0);
 
         let fib_arena = cfg.finish(1, 1);
-        let module = make_module("fib_opt", 1, vec![(make_sig(1, "fib", 1), fib_arena.clone())]);
+        let module = make_module(
+            "fib_opt",
+            1,
+            vec![(make_sig(1, "fib", 1), fib_arena.clone())],
+        );
         let storage = FnStorage::build(&module, &fib_arena, X86Abi::SysV).expect("fib storage");
         assert!(!storage.saved_regs.contains(&Reg::R13));
 
-        let n_reg = storage.reg_of(n.raw() as usize).expect("n must be in a callee-saved reg");
+        let n_reg = storage
+            .reg_of(n.raw() as usize)
+            .expect("n must be in a callee-saved reg");
         let (_, img) = lower_single_sysv(&module, &fib_arena);
 
         for needle in [
@@ -1928,7 +2495,11 @@ mod tests {
             asm_bytes(|a| a.lea_base_disp(Reg::Rdi, n_reg, -1)),
             asm_bytes(|a| a.lea_base_disp(Reg::Rdi, n_reg, -2)),
         ] {
-            assert!(img.code.windows(needle.len()).any(|w| w == needle.as_slice()));
+            assert!(
+                img.code
+                    .windows(needle.len())
+                    .any(|w| w == needle.as_slice())
+            );
         }
         assert!(!img.code.windows(4).any(|w| w == [0x48, 0x0F, 0xB6, 0xC0]));
         // No push r13 (`41 55`) / pop r13 (`41 5D`) and no dead trailing xor eax, eax epilogue.
@@ -1940,7 +2511,10 @@ mod tests {
 
     #[test]
     fn branchless_select_emits_cmovne_without_jumps() {
-        let enc = asm_bytes(|a| { a.cmovne_rr(Reg::Rax, Reg::Rcx); a.cmovne_rr(Reg::R8, Reg::R9); });
+        let enc = asm_bytes(|a| {
+            a.cmovne_rr(Reg::Rax, Reg::Rcx);
+            a.cmovne_rr(Reg::R8, Reg::R9);
+        });
         assert_eq!(&enc[0..4], &[0x48, 0x0F, 0x45, 0xC1]);
         assert_eq!(&enc[4..8], &[0x4D, 0x0F, 0x45, 0xC1]);
 
@@ -1950,16 +2524,36 @@ mod tests {
         let cond = emit_pure(&mut cfg, OpCode::Param, 0, 0);
         let t_val = emit_pure(&mut cfg, OpCode::Param, 1, 0);
         let f_val = emit_pure(&mut cfg, OpCode::Param, 2, 0);
-        let sel = emit_pure3(&mut cfg, OpCode::Select, cond.raw(), t_val.raw(), f_val.raw());
+        let sel = emit_pure3(
+            &mut cfg,
+            OpCode::Select,
+            cond.raw(),
+            t_val.raw(),
+            f_val.raw(),
+        );
         emit_term(&mut cfg, OpCode::Return, sel.raw(), 0, 0);
 
         let arena = cfg.finish(1, 1);
-        let module = make_module("select_cmovne", 1, vec![(make_sig(1, "sel", 3), arena.clone())]);
+        let module = make_module(
+            "select_cmovne",
+            1,
+            vec![(make_sig(1, "sel", 3), arena.clone())],
+        );
         let (fixup_count, img) = lower_single_sysv(&module, &arena);
 
-        assert_eq!(fixup_count, 0, "Select must lower branchlessly with zero jumps");
-        assert!(img.code.windows(2).any(|w| w == [0x0F, 0x45]), "must emit CMOVNE (0F 45)");
-        assert!(!img.code.windows(2).any(|w| w == [0x0F, 0x84] || w == [0x0F, 0x85]));
+        assert_eq!(
+            fixup_count, 0,
+            "Select must lower branchlessly with zero jumps"
+        );
+        assert!(
+            img.code.windows(2).any(|w| w == [0x0F, 0x45]),
+            "must emit CMOVNE (0F 45)"
+        );
+        assert!(
+            !img.code
+                .windows(2)
+                .any(|w| w == [0x0F, 0x84] || w == [0x0F, 0x85])
+        );
         assert_eq!(&img.code[0..4], &[0xF3, 0x0F, 0x1E, 0xFA]);
         assert_eq!(*img.code.last().expect("non-empty code"), 0xC3);
     }
@@ -1972,7 +2566,11 @@ mod tests {
         let c42 = emit_const(&mut const_cfg, 42);
         emit_term(&mut const_cfg, OpCode::Return, c42.raw(), 0, 0);
         let const_arena = const_cfg.finish(1, 1);
-        let const_mod = make_module("leaf_const", 1, vec![(make_sig(1, "const42", 0), const_arena.clone())]);
+        let const_mod = make_module(
+            "leaf_const",
+            1,
+            vec![(make_sig(1, "const42", 0), const_arena.clone())],
+        );
 
         for abi in [X86Abi::SysV, X86Abi::Win64] {
             let st = FnStorage::build(&const_mod, &const_arena, abi).expect("leaf storage");
@@ -1980,7 +2578,10 @@ mod tests {
         }
         let (_, const_img) = lower_single_sysv(&const_mod, &const_arena);
         // Exact minimal leaf sequence: `endbr64; mov eax, 42; ret` (10 bytes, zero RBP traffic).
-        assert_eq!(const_img.code, vec![0xF3, 0x0F, 0x1E, 0xFA, 0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3]);
+        assert_eq!(
+            const_img.code,
+            vec![0xF3, 0x0F, 0x1E, 0xFA, 0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3]
+        );
 
         let mut add_cfg = CfgBuilder::new();
         let ab0 = add_cfg.new_block();
@@ -1990,13 +2591,22 @@ mod tests {
         let sum = emit_pure(&mut add_cfg, OpCode::IAdd, pa.raw(), pb.raw());
         emit_term(&mut add_cfg, OpCode::Return, sum.raw(), 0, 0);
         let add_arena = add_cfg.finish(2, 1);
-        let add_mod = make_module("leaf_add", 2, vec![(make_sig(2, "add_pair", 2), add_arena.clone())]);
+        let add_mod = make_module(
+            "leaf_add",
+            2,
+            vec![(make_sig(2, "add_pair", 2), add_arena.clone())],
+        );
 
         let add_st = FnStorage::build(&add_mod, &add_arena, X86Abi::SysV).expect("add storage");
         assert!(add_st.omit_fp && add_st.sub_rsp_i32 == 0);
         let (_, add_img) = lower_single_sysv(&add_mod, &add_arena);
         assert_eq!(&add_img.code[0..4], &[0xF3, 0x0F, 0x1E, 0xFA]);
-        assert!(!add_img.code.windows(4).any(|w| w == [0x55, 0x48, 0x89, 0xE5]));
+        assert!(
+            !add_img
+                .code
+                .windows(4)
+                .any(|w| w == [0x55, 0x48, 0x89, 0xE5])
+        );
         assert!(!add_img.code.contains(&0x55) && !add_img.code.contains(&0x5D));
         assert_eq!(*add_img.code.last().expect("non-empty code"), 0xC3);
     }
@@ -2005,12 +2615,22 @@ mod tests {
     fn tail_call_elimination_self_recursive_and_sibcall() {
         // 1. Self-recursive tail call: `sum_down(n, acc)` loops via `jmp body_label` with zero `call`.
         let mut self_cfg = CfgBuilder::new();
-        let (b_entry, b_base, b_rec) = (self_cfg.new_block(), self_cfg.new_block(), self_cfg.new_block());
+        let (b_entry, b_base, b_rec) = (
+            self_cfg.new_block(),
+            self_cfg.new_block(),
+            self_cfg.new_block(),
+        );
         self_cfg.switch_to_block(b_entry);
         let n = emit_pure(&mut self_cfg, OpCode::Param, 0, 0);
         let acc = emit_pure(&mut self_cfg, OpCode::Param, 1, 0);
         let c0 = emit_const(&mut self_cfg, 0);
-        let cmp = emit_pure3(&mut self_cfg, OpCode::ICmp, n.raw(), c0.raw(), CmpPred::Eq as u32);
+        let cmp = emit_pure3(
+            &mut self_cfg,
+            OpCode::ICmp,
+            n.raw(),
+            c0.raw(),
+            CmpPred::Eq as u32,
+        );
         emit_branch(&mut self_cfg, b_entry, cmp, b_base, b_rec);
         self_cfg.switch_to_block(b_base);
         emit_term(&mut self_cfg, OpCode::Return, acc.raw(), 0, 0);
@@ -2020,47 +2640,103 @@ mod tests {
         let acc1 = emit_pure(&mut self_cfg, OpCode::IAdd, acc.raw(), n.raw());
         emit_term(&mut self_cfg, OpCode::TailCall, 1, n1.raw(), acc1.raw());
         let self_arena = self_cfg.finish(1, 1);
-        let self_mod = make_module("tco_self", 1, vec![(make_sig(1, "sum_down", 2), self_arena.clone())]);
+        let self_mod = make_module(
+            "tco_self",
+            1,
+            vec![(make_sig(1, "sum_down", 2), self_arena.clone())],
+        );
 
         let mut asm = X86Asm::new();
         let (fn_lbl, print_lbl, trap_lbl) = (asm.new_label(), asm.new_label(), asm.new_label());
         let fn_labels = BTreeMap::from([(1u64, fn_lbl)]);
-        lower_function(&mut asm, &self_mod, &self_arena, X86Abi::SysV, fn_lbl, &fn_labels, print_lbl, trap_lbl)
-            .expect("self tail-call lowering");
-        assert_eq!(asm.fixups.iter().filter(|f| asm.code[f.patch_offset - 1] == 0xE8).count(), 0);
-        let jmp_fixups: Vec<Rel32Fixup> =
-            asm.fixups.iter().copied().filter(|f| asm.code[f.patch_offset - 1] == 0xE9).collect();
+        lower_function(
+            &mut asm,
+            &self_mod,
+            &self_arena,
+            X86Abi::SysV,
+            fn_lbl,
+            &fn_labels,
+            print_lbl,
+            trap_lbl,
+        )
+        .expect("self tail-call lowering");
+        assert_eq!(
+            asm.fixups
+                .iter()
+                .filter(|f| asm.code[f.patch_offset - 1] == 0xE8)
+                .count(),
+            0
+        );
+        let jmp_fixups: Vec<Rel32Fixup> = asm
+            .fixups
+            .iter()
+            .copied()
+            .filter(|f| asm.code[f.patch_offset - 1] == 0xE9)
+            .collect();
         assert_eq!(jmp_fixups.len(), 1);
         assert!(asm.labels[jmp_fixups[0].target.0 as usize].expect("bound body_label") > 4);
         asm.bind_label(print_lbl);
         asm.bind_label(trap_lbl);
-        assert_eq!(&asm.finish(0).expect("self tco fixups").code[0..4], &[0xF3, 0x0F, 0x1E, 0xFA]);
+        assert_eq!(
+            &asm.finish(0).expect("self tco fixups").code[0..4],
+            &[0xF3, 0x0F, 0x1E, 0xFA]
+        );
 
         // 2. Sibling tail call (sibcall): `wrapper(x)` tears down its frame and `jmp`s to `helper`.
         let mut wrap_cfg = CfgBuilder::new();
         let wb0 = wrap_cfg.new_block();
         wrap_cfg.switch_to_block(wb0);
         let wx = emit_pure(&mut wrap_cfg, OpCode::Param, 0, 0);
-        emit_term(&mut wrap_cfg, OpCode::TailCall, 2, wx.raw(), NodeId::NONE.raw());
+        emit_term(
+            &mut wrap_cfg,
+            OpCode::TailCall,
+            2,
+            wx.raw(),
+            NodeId::NONE.raw(),
+        );
         let wrap_arena = wrap_cfg.finish(1, 1);
         let sib_mod = make_module(
-            "tco_sibcall", 1,
-            vec![(make_sig(1, "wrapper", 1), wrap_arena.clone()), (make_sig(2, "helper", 1), build_inc_helper(2))],
+            "tco_sibcall",
+            1,
+            vec![
+                (make_sig(1, "wrapper", 1), wrap_arena.clone()),
+                (make_sig(2, "helper", 1), build_inc_helper(2)),
+            ],
         );
 
         let mut sib_asm = X86Asm::new();
-        let (wrap_lbl, help_lbl, s_print, s_trap) =
-            (sib_asm.new_label(), sib_asm.new_label(), sib_asm.new_label(), sib_asm.new_label());
+        let (wrap_lbl, help_lbl, s_print, s_trap) = (
+            sib_asm.new_label(),
+            sib_asm.new_label(),
+            sib_asm.new_label(),
+            sib_asm.new_label(),
+        );
         let sib_labels = BTreeMap::from([(1u64, wrap_lbl), (2u64, help_lbl)]);
-        lower_function(&mut sib_asm, &sib_mod, &wrap_arena, X86Abi::SysV, wrap_lbl, &sib_labels, s_print, s_trap)
-            .expect("sibcall lowering");
-        assert!(sib_asm.fixups.iter().all(|f| sib_asm.code[f.patch_offset - 1] != 0xE8));
+        lower_function(
+            &mut sib_asm,
+            &sib_mod,
+            &wrap_arena,
+            X86Abi::SysV,
+            wrap_lbl,
+            &sib_labels,
+            s_print,
+            s_trap,
+        )
+        .expect("sibcall lowering");
+        assert!(
+            sib_asm
+                .fixups
+                .iter()
+                .all(|f| sib_asm.code[f.patch_offset - 1] != 0xE8)
+        );
         assert_eq!(sib_asm.fixups.len(), 1);
         let sib_fix = sib_asm.fixups[0];
         assert_eq!(sib_asm.code[sib_fix.patch_offset - 1], 0xE9);
         assert_eq!(sib_fix.target, help_lbl);
         assert_eq!(sib_asm.code[sib_fix.patch_offset - 2], 0x5D);
-        for lbl in [help_lbl, s_print, s_trap] { sib_asm.bind_label(lbl); }
+        for lbl in [help_lbl, s_print, s_trap] {
+            sib_asm.bind_label(lbl);
+        }
         let _ = sib_asm.finish(0).expect("sibcall fixups");
 
         for abi in [X86Abi::SysV, X86Abi::Win64] {

@@ -45,11 +45,7 @@ impl Outcome4Tag {
 /// Merges two outcomes under the strict order `HALT > CANCEL > FAIL > OK`.
 #[must_use]
 pub const fn merge_outcomes(lhs: Outcome4Tag, rhs: Outcome4Tag) -> Outcome4Tag {
-    if lhs.rank() >= rhs.rank() {
-        lhs
-    } else {
-        rhs
-    }
+    if lhs.rank() >= rhs.rank() { lhs } else { rhs }
 }
 
 /// Folds a slice of outcomes under [`merge_outcomes`], defaulting to [`Outcome4Tag::Ok`] if empty.

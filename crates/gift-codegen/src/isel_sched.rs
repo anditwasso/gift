@@ -12,48 +12,151 @@ use gift_ir::upq::{BlockId, NodeFlags, NodeId, OpCode, OperandEnc, UpqFunctionAr
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MachineOp {
     /// Fused scaled-index add: `base + index * scale` (`scale` in `{2, 4, 8}`, 1 cycle).
-    LeaScaled { base: NodeId, index: NodeId, scale: u8 },
+    LeaScaled {
+        base: NodeId,
+        index: NodeId,
+        scale: u8,
+    },
     /// Fused multiply-add: `a * b + c` (3 cycles, AArch64 `MADD`).
-    Madd { a: NodeId, b: NodeId, c: NodeId },
-    ConstInt { imm: u64 },
-    ConstFloat { bits: u64 },
-    ConstBool { value: bool },
-    Param { index: u32 },
+    Madd {
+        a: NodeId,
+        b: NodeId,
+        c: NodeId,
+    },
+    ConstInt {
+        imm: u64,
+    },
+    ConstFloat {
+        bits: u64,
+    },
+    ConstBool {
+        value: bool,
+    },
+    Param {
+        index: u32,
+    },
     /// SSA `Phi` merge pinned at block entry.
-    Phi { srcs: Vec<NodeId> },
-    Add { lhs: NodeId, rhs: NodeId },
-    Sub { lhs: NodeId, rhs: NodeId },
-    Mul { lhs: NodeId, rhs: NodeId },
+    Phi {
+        srcs: Vec<NodeId>,
+    },
+    Add {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    Sub {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    Mul {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
     /// Integer division (`signed == true` for `IDivS`, `false` for `IDivU`).
-    Div { lhs: NodeId, rhs: NodeId, signed: bool },
+    Div {
+        lhs: NodeId,
+        rhs: NodeId,
+        signed: bool,
+    },
     /// Integer remainder (`signed == true` for `IRemS`, `false` for `IRemU`).
-    Rem { lhs: NodeId, rhs: NodeId, signed: bool },
-    Neg { src: NodeId },
-    FAdd { lhs: NodeId, rhs: NodeId },
-    FSub { lhs: NodeId, rhs: NodeId },
-    FMul { lhs: NodeId, rhs: NodeId },
-    FDiv { lhs: NodeId, rhs: NodeId },
-    BitAnd { lhs: NodeId, rhs: NodeId },
-    BitOr { lhs: NodeId, rhs: NodeId },
-    BitXor { lhs: NodeId, rhs: NodeId },
-    BitNot { src: NodeId },
-    Shl { lhs: NodeId, rhs: NodeId },
+    Rem {
+        lhs: NodeId,
+        rhs: NodeId,
+        signed: bool,
+    },
+    Neg {
+        src: NodeId,
+    },
+    FAdd {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    FSub {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    FMul {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    FDiv {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    BitAnd {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    BitOr {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    BitXor {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    BitNot {
+        src: NodeId,
+    },
+    Shl {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
     /// Right shift (`arithmetic == true` for `ShrS`, `false` for `ShrU`).
-    Shr { lhs: NodeId, rhs: NodeId, arithmetic: bool },
-    Cmp { lhs: NodeId, rhs: NodeId, cond: u32, is_float: bool },
-    Select { cond: NodeId, on_true: NodeId, on_false: NodeId },
-    Cast { op: OpCode, src: NodeId },
-    Load { addr: NodeId, offset: u32 },
-    Store { addr: NodeId, val: NodeId, offset: u32 },
+    Shr {
+        lhs: NodeId,
+        rhs: NodeId,
+        arithmetic: bool,
+    },
+    Cmp {
+        lhs: NodeId,
+        rhs: NodeId,
+        cond: u32,
+        is_float: bool,
+    },
+    Select {
+        cond: NodeId,
+        on_true: NodeId,
+        on_false: NodeId,
+    },
+    Cast {
+        op: OpCode,
+        src: NodeId,
+    },
+    Load {
+        addr: NodeId,
+        offset: u32,
+    },
+    Store {
+        addr: NodeId,
+        val: NodeId,
+        offset: u32,
+    },
     Fence,
-    Call { callee: u32, args: Vec<NodeId>, indirect: bool },
-    Branch { cond: NodeId, true_block: u32, false_block: u32 },
-    Jump { target_block: u32 },
-    Return { value: Option<NodeId> },
-    Trap { code: u32 },
+    Call {
+        callee: u32,
+        args: Vec<NodeId>,
+        indirect: bool,
+    },
+    Branch {
+        cond: NodeId,
+        true_block: u32,
+        false_block: u32,
+    },
+    Jump {
+        target_block: u32,
+    },
+    Return {
+        value: Option<NodeId>,
+    },
+    Trap {
+        code: u32,
+    },
     Nop,
     /// Fallback 1-to-1 lowering for remaining `GPQ-SSA` opcodes (ADT, effect, proof, vector).
-    Generic { op: OpCode, operands: Vec<NodeId> },
+    Generic {
+        op: OpCode,
+        operands: Vec<NodeId>,
+    },
 }
 
 /// Target microarchitecture latency profile for critical-path scheduling.
@@ -88,11 +191,18 @@ const fn op_latency_row(op: &MachineOp) -> [u32; 4] {
         M::Madd { .. } => [3, 4, 3, 5],
         M::FAdd { .. } | M::FSub { .. } => [3, 3, 2, 5],
         M::FMul { .. } => [4, 4, 3, 5],
-        M::Load { .. } | M::Generic { op: OpCode::VecLoad | OpCode::SliceGet, .. } => [4, 4, 4, 5],
+        M::Load { .. }
+        | M::Generic {
+            op: OpCode::VecLoad | OpCode::SliceGet,
+            ..
+        } => [4, 4, 4, 5],
         M::Fence => [4, 4, 5, 6],
         M::Call { .. } => [5, 5, 4, 5],
         M::Div { .. } | M::Rem { .. } => [14, 14, 10, 20],
-        M::FDiv { .. } | M::Generic { op: OpCode::FRem, .. } => [14, 14, 10, 22],
+        M::FDiv { .. }
+        | M::Generic {
+            op: OpCode::FRem, ..
+        } => [14, 14, 10, 22],
         _ => [1, 1, 1, 1],
     }
 }
@@ -142,7 +252,12 @@ impl MachineInst {
     #[must_use]
     pub const fn new(origin: NodeId, dst: Option<NodeId>, op: MachineOp) -> Self {
         let latency = op_latency(&op);
-        Self { origin, dst, op, latency }
+        Self {
+            origin,
+            dst,
+            op,
+            latency,
+        }
     }
 
     /// Constructs a [`MachineInst`] with latency populated from [`op_latency_for_target`].
@@ -154,7 +269,12 @@ impl MachineInst {
         target: TargetProfile,
     ) -> Self {
         let latency = op_latency_for_target(&op, target);
-        Self { origin, dst, op, latency }
+        Self {
+            origin,
+            dst,
+            op,
+            latency,
+        }
     }
 
     /// Returns all concrete source virtual registers (`NodeId::is_some`) read by this instruction.
@@ -164,30 +284,61 @@ impl MachineInst {
         let mut out = Vec::new();
         let mut push = |ids: &[NodeId]| out.extend(ids.iter().copied().filter(|id| id.is_some()));
         match &self.op {
-            M::Neg { src } | M::BitNot { src } | M::Cast { src, .. }
-            | M::Load { addr: src, .. } | M::Branch { cond: src, .. } => push(&[*src]),
-            M::LeaScaled { base: a, index: b, .. }
-            | M::Add { lhs: a, rhs: b } | M::Sub { lhs: a, rhs: b }
-            | M::Mul { lhs: a, rhs: b } | M::Div { lhs: a, rhs: b, .. }
-            | M::Rem { lhs: a, rhs: b, .. } | M::FAdd { lhs: a, rhs: b }
-            | M::FSub { lhs: a, rhs: b } | M::FMul { lhs: a, rhs: b }
-            | M::FDiv { lhs: a, rhs: b } | M::BitAnd { lhs: a, rhs: b }
-            | M::BitOr { lhs: a, rhs: b } | M::BitXor { lhs: a, rhs: b }
-            | M::Shl { lhs: a, rhs: b } | M::Shr { lhs: a, rhs: b, .. }
-            | M::Cmp { lhs: a, rhs: b, .. } | M::Store { addr: a, val: b, .. } => push(&[*a, *b]),
-            M::Madd { a, b, c } | M::Select { cond: a, on_true: b, on_false: c } => {
+            M::Neg { src }
+            | M::BitNot { src }
+            | M::Cast { src, .. }
+            | M::Load { addr: src, .. }
+            | M::Branch { cond: src, .. } => push(&[*src]),
+            M::LeaScaled {
+                base: a, index: b, ..
+            }
+            | M::Add { lhs: a, rhs: b }
+            | M::Sub { lhs: a, rhs: b }
+            | M::Mul { lhs: a, rhs: b }
+            | M::Div { lhs: a, rhs: b, .. }
+            | M::Rem { lhs: a, rhs: b, .. }
+            | M::FAdd { lhs: a, rhs: b }
+            | M::FSub { lhs: a, rhs: b }
+            | M::FMul { lhs: a, rhs: b }
+            | M::FDiv { lhs: a, rhs: b }
+            | M::BitAnd { lhs: a, rhs: b }
+            | M::BitOr { lhs: a, rhs: b }
+            | M::BitXor { lhs: a, rhs: b }
+            | M::Shl { lhs: a, rhs: b }
+            | M::Shr { lhs: a, rhs: b, .. }
+            | M::Cmp { lhs: a, rhs: b, .. }
+            | M::Store {
+                addr: a, val: b, ..
+            } => push(&[*a, *b]),
+            M::Madd { a, b, c }
+            | M::Select {
+                cond: a,
+                on_true: b,
+                on_false: c,
+            } => {
                 push(&[*a, *b, *c]);
             }
             M::Return { value: Some(v) } => push(&[*v]),
             M::Phi { srcs: xs } | M::Generic { operands: xs, .. } => push(xs),
-            M::Call { callee, args, indirect } => {
+            M::Call {
+                callee,
+                args,
+                indirect,
+            } => {
                 if *indirect {
                     push(&[NodeId(*callee)]);
                 }
                 push(args);
             }
-            M::ConstInt { .. } | M::ConstFloat { .. } | M::ConstBool { .. } | M::Param { .. }
-            | M::Fence | M::Jump { .. } | M::Return { value: None } | M::Trap { .. } | M::Nop => {}
+            M::ConstInt { .. }
+            | M::ConstFloat { .. }
+            | M::ConstBool { .. }
+            | M::Param { .. }
+            | M::Fence
+            | M::Jump { .. }
+            | M::Return { value: None }
+            | M::Trap { .. }
+            | M::Nop => {}
         }
         out
     }
@@ -205,7 +356,11 @@ impl MachineInst {
     pub const fn is_memory_load(&self) -> bool {
         matches!(
             self.op,
-            MachineOp::Load { .. } | MachineOp::Generic { op: OpCode::VecLoad | OpCode::SliceGet, .. }
+            MachineOp::Load { .. }
+                | MachineOp::Generic {
+                    op: OpCode::VecLoad | OpCode::SliceGet,
+                    ..
+                }
         )
     }
 
@@ -214,7 +369,10 @@ impl MachineInst {
         matches!(
             self.op,
             MachineOp::Store { .. }
-                | MachineOp::Generic { op: OpCode::VecStore | OpCode::SliceSet | OpCode::MemCopy, .. }
+                | MachineOp::Generic {
+                    op: OpCode::VecStore | OpCode::SliceSet | OpCode::MemCopy,
+                    ..
+                }
         )
     }
 
@@ -223,7 +381,10 @@ impl MachineInst {
         match &self.op {
             MachineOp::Fence | MachineOp::Call { .. } => true,
             MachineOp::Generic { op, .. } => {
-                !op.is_pure() && !op.is_terminator() && !self.is_memory_load() && !self.is_memory_store()
+                !op.is_pure()
+                    && !op.is_terminator()
+                    && !self.is_memory_load()
+                    && !self.is_memory_store()
             }
             _ => false,
         }
@@ -232,8 +393,10 @@ impl MachineInst {
     #[must_use]
     pub const fn is_terminator(&self) -> bool {
         match &self.op {
-            MachineOp::Branch { .. } | MachineOp::Jump { .. }
-            | MachineOp::Return { .. } | MachineOp::Trap { .. } => true,
+            MachineOp::Branch { .. }
+            | MachineOp::Jump { .. }
+            | MachineOp::Return { .. }
+            | MachineOp::Trap { .. } => true,
             MachineOp::Generic { op, .. } => op.is_terminator(),
             _ => false,
         }
@@ -359,8 +522,15 @@ impl BlockCtx<'_> {
                     continue;
                 };
                 let mid = &self.arena.nodes[mid_idx];
-                let mid_pairs = [(NodeId(mid.a), NodeId(mid.b)), (NodeId(mid.b), NodeId(mid.a))];
-                let active = if commutative { &mid_pairs[..] } else { &mid_pairs[..1] };
+                let mid_pairs = [
+                    (NodeId(mid.a), NodeId(mid.b)),
+                    (NodeId(mid.b), NodeId(mid.a)),
+                ];
+                let active = if commutative {
+                    &mid_pairs[..]
+                } else {
+                    &mid_pairs[..1]
+                };
                 for &(index, const_id) in active {
                     if let Some(&(_, scale)) = self
                         .arena
@@ -370,7 +540,11 @@ impl BlockCtx<'_> {
                     {
                         let abs_c = self.live_single_use(const_id, Some(consumed), None);
                         return Some(TileMatch(
-                            MachineOp::LeaScaled { base: other, index, scale },
+                            MachineOp::LeaScaled {
+                                base: other,
+                                index,
+                                scale,
+                            },
                             mid_idx,
                             abs_c,
                             true,
@@ -383,7 +557,11 @@ impl BlockCtx<'_> {
             if let Some(mid_idx) = self.live_single_use(cand, Some(consumed), Some(OpCode::IMul)) {
                 let mid = &self.arena.nodes[mid_idx];
                 return Some(TileMatch(
-                    MachineOp::Madd { a: NodeId(mid.a), b: NodeId(mid.b), c: other },
+                    MachineOp::Madd {
+                        a: NodeId(mid.a),
+                        b: NodeId(mid.b),
+                        c: other,
+                    },
                     mid_idx,
                     None,
                     false,
@@ -419,15 +597,27 @@ impl BlockCtx<'_> {
                 if let Some(c_idx) = abs_c {
                     consumed[c_idx - self.start] = true;
                 }
-                if is_lea { lea_fusions += 1; } else { madd_fusions += 1; }
+                if is_lea {
+                    lea_fusions += 1;
+                } else {
+                    madd_fusions += 1;
+                }
                 rev_insts.push(MachineInst::new(origin, Some(origin), mach_op));
                 continue;
             }
             let dst = produces_value(op).then_some(origin);
-            rev_insts.push(MachineInst::new(origin, dst, lower_single_node(self.arena, node, op)));
+            rev_insts.push(MachineInst::new(
+                origin,
+                dst,
+                lower_single_node(self.arena, node, op),
+            ));
         }
         rev_insts.reverse();
-        let block = SelectedBlock { block_id, insts: rev_insts, fused_patterns: lea_fusions + madd_fusions };
+        let block = SelectedBlock {
+            block_id,
+            insts: rev_insts,
+            fused_patterns: lea_fusions + madd_fusions,
+        };
         (block, lea_fusions, madd_fusions)
     }
 }
@@ -439,16 +629,33 @@ fn for_each_block_span(arena: &UpqFunctionArena, mut f: impl FnMut(BlockId, Bloc
     }
     let use_counts = compute_global_use_counts(arena);
     if arena.block_spans.is_empty() {
-        f(BlockId(0), BlockCtx { arena, start: 0, end: num_nodes, use_counts: &use_counts });
+        f(
+            BlockId(0),
+            BlockCtx {
+                arena,
+                start: 0,
+                end: num_nodes,
+                use_counts: &use_counts,
+            },
+        );
         return;
     }
     for (b_idx, span) in arena.block_spans.iter().enumerate() {
         let start = span.node_start as usize;
-        if let (Ok(raw_id), Some(end)) =
-            (u32::try_from(b_idx), start.checked_add(span.node_len as usize))
-            && end <= num_nodes
+        if let (Ok(raw_id), Some(end)) = (
+            u32::try_from(b_idx),
+            start.checked_add(span.node_len as usize),
+        ) && end <= num_nodes
         {
-            f(BlockId(raw_id), BlockCtx { arena, start, end, use_counts: &use_counts });
+            f(
+                BlockId(raw_id),
+                BlockCtx {
+                    arena,
+                    start,
+                    end,
+                    use_counts: &use_counts,
+                },
+            );
         }
     }
 }
@@ -482,7 +689,9 @@ const fn is_live(node: &UpqNode) -> bool {
 }
 
 fn is_live_const_int(arena: &UpqFunctionArena, id: NodeId) -> bool {
-    arena.node(id).is_some_and(|n| is_live(n) && const_int_value(n).is_some())
+    arena
+        .node(id)
+        .is_some_and(|n| is_live(n) && const_int_value(n).is_some())
 }
 
 const fn const_int_value(node: &UpqNode) -> Option<u64> {
@@ -500,16 +709,30 @@ fn lower_single_node(arena: &UpqFunctionArena, node: &UpqNode, op: OpCode) -> Ma
     use {MachineOp as M, OpCode as O};
     let (a, b, c) = (NodeId(node.a), NodeId(node.b), NodeId(node.c));
     match op {
-        O::ConstInt => M::ConstInt { imm: const_int_value(node).unwrap_or(u64::from(node.a)) },
-        O::ConstFloat => M::ConstFloat { bits: node.imm64().unwrap_or(u64::from(node.a)) },
+        O::ConstInt => M::ConstInt {
+            imm: const_int_value(node).unwrap_or(u64::from(node.a)),
+        },
+        O::ConstFloat => M::ConstFloat {
+            bits: node.imm64().unwrap_or(u64::from(node.a)),
+        },
         O::ConstBool => M::ConstBool { value: node.a != 0 },
         O::Param => M::Param { index: node.a },
-        O::Phi => M::Phi { srcs: extract_phi_srcs(arena, node) },
+        O::Phi => M::Phi {
+            srcs: extract_phi_srcs(arena, node),
+        },
         O::IAdd => M::Add { lhs: a, rhs: b },
         O::ISub => M::Sub { lhs: a, rhs: b },
         O::IMul => M::Mul { lhs: a, rhs: b },
-        O::IDivS | O::IDivU => M::Div { lhs: a, rhs: b, signed: op == O::IDivS },
-        O::IRemS | O::IRemU => M::Rem { lhs: a, rhs: b, signed: op == O::IRemS },
+        O::IDivS | O::IDivU => M::Div {
+            lhs: a,
+            rhs: b,
+            signed: op == O::IDivS,
+        },
+        O::IRemS | O::IRemU => M::Rem {
+            lhs: a,
+            rhs: b,
+            signed: op == O::IRemS,
+        },
         O::INeg | O::FNeg => M::Neg { src: a },
         O::FAdd => M::FAdd { lhs: a, rhs: b },
         O::FSub => M::FSub { lhs: a, rhs: b },
@@ -520,26 +743,61 @@ fn lower_single_node(arena: &UpqFunctionArena, node: &UpqNode, op: OpCode) -> Ma
         O::BitXor => M::BitXor { lhs: a, rhs: b },
         O::BitNot => M::BitNot { src: a },
         O::Shl => M::Shl { lhs: a, rhs: b },
-        O::ShrU | O::ShrS => M::Shr { lhs: a, rhs: b, arithmetic: op == O::ShrS },
-        O::ICmp | O::FCmp => M::Cmp { lhs: a, rhs: b, cond: node.c, is_float: op == O::FCmp },
-        O::Select | O::CtSelect => M::Select { cond: a, on_true: b, on_false: c },
+        O::ShrU | O::ShrS => M::Shr {
+            lhs: a,
+            rhs: b,
+            arithmetic: op == O::ShrS,
+        },
+        O::ICmp | O::FCmp => M::Cmp {
+            lhs: a,
+            rhs: b,
+            cond: node.c,
+            is_float: op == O::FCmp,
+        },
+        O::Select | O::CtSelect => M::Select {
+            cond: a,
+            on_true: b,
+            on_false: c,
+        },
         O::SExt | O::ZExt | O::Trunc | O::BitCast | O::IntToFloat | O::FloatToInt => {
             M::Cast { op, src: a }
         }
-        O::Load => M::Load { addr: a, offset: node.b },
-        O::Store => M::Store { addr: a, val: b, offset: node.c },
+        O::Load => M::Load {
+            addr: a,
+            offset: node.b,
+        },
+        O::Store => M::Store {
+            addr: a,
+            val: b,
+            offset: node.c,
+        },
         O::Fence => M::Fence,
         O::Call | O::TailCall | O::CallIndirect => {
             let indirect = op == O::CallIndirect;
             let (callee, args) = extract_call_operands(arena, node, indirect);
-            M::Call { callee, args, indirect }
+            M::Call {
+                callee,
+                args,
+                indirect,
+            }
         }
-        O::Branch => M::Branch { cond: a, true_block: node.b, false_block: node.c },
-        O::Jump => M::Jump { target_block: node.a },
-        O::Return => M::Return { value: a.is_some().then_some(a) },
+        O::Branch => M::Branch {
+            cond: a,
+            true_block: node.b,
+            false_block: node.c,
+        },
+        O::Jump => M::Jump {
+            target_block: node.a,
+        },
+        O::Return => M::Return {
+            value: a.is_some().then_some(a),
+        },
         O::Trap | O::Unreachable => M::Trap { code: node.a },
         O::Nop => M::Nop,
-        _ => M::Generic { op, operands: extract_generic_operands(arena, node) },
+        _ => M::Generic {
+            op,
+            operands: extract_generic_operands(arena, node),
+        },
     }
 }
 
@@ -547,15 +805,38 @@ const fn produces_value(op: OpCode) -> bool {
     use OpCode as O;
     !matches!(
         op,
-        O::Nop | O::Jump | O::Branch | O::Switch | O::Return | O::TailCall | O::Trap
-            | O::Unreachable | O::Store | O::EndLoan | O::Drop | O::MemCopy | O::Fence
-            | O::SliceSet | O::EffAbort | O::EvidencePush | O::EvidencePop | O::EpochBarrier
-            | O::Assert | O::Assume | O::CostTick | O::PotentialShift | O::VecStore
+        O::Nop
+            | O::Jump
+            | O::Branch
+            | O::Switch
+            | O::Return
+            | O::TailCall
+            | O::Trap
+            | O::Unreachable
+            | O::Store
+            | O::EndLoan
+            | O::Drop
+            | O::MemCopy
+            | O::Fence
+            | O::SliceSet
+            | O::EffAbort
+            | O::EvidencePush
+            | O::EvidencePop
+            | O::EpochBarrier
+            | O::Assert
+            | O::Assume
+            | O::CostTick
+            | O::PotentialShift
+            | O::VecStore
     )
 }
 
 fn collect_valid_nodes(raw: &[u32]) -> Vec<NodeId> {
-    raw.iter().copied().map(NodeId).filter(|id| id.is_some()).collect()
+    raw.iter()
+        .copied()
+        .map(NodeId)
+        .filter(|id| id.is_some())
+        .collect()
 }
 
 fn extract_phi_srcs(arena: &UpqFunctionArena, node: &UpqNode) -> Vec<NodeId> {
@@ -586,7 +867,9 @@ fn extract_call_operands(
         OperandEnc::ExtSlice => match arena.ext_slice(node.a, node.b) {
             Some(slice) if indirect => slice
                 .split_first()
-                .map_or((node.c, Vec::new()), |(&first, rest)| (first, collect_valid_nodes(rest))),
+                .map_or((node.c, Vec::new()), |(&first, rest)| {
+                    (first, collect_valid_nodes(rest))
+                }),
             Some(slice) => (node.c, collect_valid_nodes(slice)),
             None => (node.c, Vec::new()),
         },
@@ -598,7 +881,10 @@ fn extract_call_operands(
 fn extract_generic_operands(arena: &UpqFunctionArena, node: &UpqNode) -> Vec<NodeId> {
     let mut raw = Vec::new();
     node_operand_ids(arena, node, &mut raw);
-    raw.into_iter().map(NodeId).filter(|id| id.is_some() && id.index() < arena.nodes.len()).collect()
+    raw.into_iter()
+        .map(NodeId)
+        .filter(|id| id.is_some() && id.index() < arena.nodes.len())
+        .collect()
 }
 
 fn compute_global_use_counts(arena: &UpqFunctionArena) -> Vec<u32> {
@@ -676,8 +962,11 @@ pub fn build_dependency_dag(insts: &[MachineInst]) -> DependencyDag {
             }
         }
 
-        let (is_bar, is_st, is_ld) =
-            (inst.is_memory_barrier(), inst.is_memory_store(), inst.is_memory_load());
+        let (is_bar, is_st, is_ld) = (
+            inst.is_memory_barrier(),
+            inst.is_memory_store(),
+            inst.is_memory_load(),
+        );
         if is_bar || is_st || is_ld {
             if let Some(b) = last_barrier {
                 add_edge(b, idx);
@@ -709,7 +998,11 @@ pub fn build_dependency_dag(insts: &[MachineInst]) -> DependencyDag {
         }
         succs.push(set.into_iter().collect());
     }
-    DependencyDag { succs, preds, edge_count }
+    DependencyDag {
+        succs,
+        preds,
+        edge_count,
+    }
 }
 
 fn compute_heights_with(
@@ -750,7 +1043,9 @@ struct ReadyEntry {
 
 impl Ord for ReadyEntry {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.height.cmp(&other.height).then_with(|| other.orig_idx.cmp(&self.orig_idx))
+        self.height
+            .cmp(&other.height)
+            .then_with(|| other.orig_idx.cmp(&self.orig_idx))
     }
 }
 
@@ -799,7 +1094,10 @@ pub fn schedule_block_list(insts: &[MachineInst]) -> ScheduleResult {
         .iter()
         .enumerate()
         .filter(|&(_, &deg)| deg == 0)
-        .map(|(u, _)| ReadyEntry { height: heights[u], orig_idx: u })
+        .map(|(u, _)| ReadyEntry {
+            height: heights[u],
+            orig_idx: u,
+        })
         .collect();
 
     let (mut order, mut scheduled) = (Vec::with_capacity(n), Vec::with_capacity(n));
@@ -809,7 +1107,10 @@ pub fn schedule_block_list(insts: &[MachineInst]) -> ScheduleResult {
         for &v in &dag.succs[u] {
             remaining_preds[v] -= 1;
             if remaining_preds[v] == 0 {
-                ready.push(ReadyEntry { height: heights[v], orig_idx: v });
+                ready.push(ReadyEntry {
+                    height: heights[v],
+                    orig_idx: v,
+                });
             }
         }
     }
@@ -864,7 +1165,10 @@ fn verify_schedule_soundness_with_dag(n: usize, dag: &DependencyDag, order: &[us
         }
         pos[u] = slot;
     }
-    dag.succs.iter().enumerate().all(|(u, succs)| succs.iter().all(|&v| pos[u] < pos[v]))
+    dag.succs
+        .iter()
+        .enumerate()
+        .all(|(u, succs)| succs.iter().all(|&v| pos[u] < pos[v]))
 }
 
 fn estimate_makespan(insts: &[MachineInst], dag: &DependencyDag, order: &[usize]) -> u32 {
@@ -874,7 +1178,11 @@ fn estimate_makespan(insts: &[MachineInst], dag: &DependencyDag, order: &[usize]
     }
     let (mut issue_cycle, mut current_cycle, mut max_finish) = (vec![0u32; n], 0u32, 0u32);
     for (slot, &u) in order.iter().enumerate() {
-        let min_issue = if slot == 0 { 0 } else { current_cycle.saturating_add(1) };
+        let min_issue = if slot == 0 {
+            0
+        } else {
+            current_cycle.saturating_add(1)
+        };
         let earliest = dag.preds[u]
             .iter()
             .map(|&p| issue_cycle[p].saturating_add(insts[p].latency))
@@ -890,7 +1198,11 @@ fn estimate_makespan(insts: &[MachineInst], dag: &DependencyDag, order: &[usize]
 #[must_use]
 pub fn select_and_schedule(arena: &UpqFunctionArena) -> (IselPlan, Vec<ScheduleResult>) {
     let plan = select_instructions(arena);
-    let schedules = plan.blocks.iter().map(|b| schedule_block_list(&b.insts)).collect();
+    let schedules = plan
+        .blocks
+        .iter()
+        .map(|b| schedule_block_list(&b.insts))
+        .collect();
     (plan, schedules)
 }
 
@@ -901,7 +1213,11 @@ pub fn select_and_schedule_for_target(
     target: TargetProfile,
 ) -> (IselPlan, Vec<ScheduleResult>) {
     let plan = select_instructions(arena);
-    let schedules = plan.blocks.iter().map(|b| schedule_block_list_for_target(&b.insts, target)).collect();
+    let schedules = plan
+        .blocks
+        .iter()
+        .map(|b| schedule_block_list_for_target(&b.insts, target))
+        .collect();
     (plan, schedules)
 }
 
@@ -912,8 +1228,17 @@ mod tests {
     use gift_ir::upq::{BlockSpan, MultGrade, NodeMeta, TypeId, UnwindTier, ZoneTag};
 
     fn push_op(arena: &mut UpqFunctionArena, op: OpCode, a: u32, b: u32, c: u32) -> NodeId {
-        let meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3);
-        arena.push_node(UpqNode::new(op, meta, NodeFlags::EMPTY, a, b, c), TypeId::UNIT, DebugSpan::default())
+        let meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::Inline3,
+        );
+        arena.push_node(
+            UpqNode::new(op, meta, NodeFlags::EMPTY, a, b, c),
+            TypeId::UNIT,
+            DebugSpan::default(),
+        )
     }
 
     fn push_bin(arena: &mut UpqFunctionArena, op: OpCode, a: NodeId, b: NodeId) -> NodeId {
@@ -926,7 +1251,13 @@ mod tests {
 
     fn push_const_int(arena: &mut UpqFunctionArena, imm: u64) -> NodeId {
         let node = UpqNode::with_imm64(
-            OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, NodeFlags::EMPTY, imm, 0,
+            OpCode::ConstInt,
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY,
+            imm,
+            0,
         );
         arena.push_node(node, TypeId::UNIT, DebugSpan::default())
     }
@@ -950,17 +1281,42 @@ mod tests {
             let [x, y] = push_params(&mut arena);
             let k = push_const_int(&mut arena, imm);
             let mid = push_bin(&mut arena, mid_op, x, k);
-            let add = if swap_add { push_bin(&mut arena, OpCode::IAdd, y, mid) } else { push_bin(&mut arena, OpCode::IAdd, mid, y) };
+            let add = if swap_add {
+                push_bin(&mut arena, OpCode::IAdd, y, mid)
+            } else {
+                push_bin(&mut arena, OpCode::IAdd, mid, y)
+            };
             push_op(&mut arena, OpCode::Return, add.raw(), 0, 0);
             seal_block(&mut arena);
 
             let plan = select_instructions(&arena);
-            assert_eq!((plan.fused_patterns, plan.lea_fusions, plan.madd_fusions, plan.blocks.len()), (1, 1, 0, 1));
+            assert_eq!(
+                (
+                    plan.fused_patterns,
+                    plan.lea_fusions,
+                    plan.madd_fusions,
+                    plan.blocks.len()
+                ),
+                (1, 1, 0, 1)
+            );
             let insts = &plan.blocks[0].insts;
-            let lea = insts.iter().find(|i| matches!(i.op, MachineOp::LeaScaled { .. })).expect("LeaScaled");
+            let lea = insts
+                .iter()
+                .find(|i| matches!(i.op, MachineOp::LeaScaled { .. }))
+                .expect("LeaScaled");
             assert_eq!((lea.origin, lea.latency), (add, 1));
-            assert_eq!(lea.op, MachineOp::LeaScaled { base: y, index: x, scale });
-            assert!(!insts.iter().any(|i| matches!(i.op, MachineOp::Mul { .. } | MachineOp::Shl { .. } | MachineOp::ConstInt { .. })));
+            assert_eq!(
+                lea.op,
+                MachineOp::LeaScaled {
+                    base: y,
+                    index: x,
+                    scale
+                }
+            );
+            assert!(!insts.iter().any(|i| matches!(
+                i.op,
+                MachineOp::Mul { .. } | MachineOp::Shl { .. } | MachineOp::ConstInt { .. }
+            )));
         }
     }
 
@@ -984,9 +1340,15 @@ mod tests {
         seal_block(&mut arena);
 
         let plan = select_instructions(&arena);
-        assert_eq!((plan.fused_patterns, plan.madd_fusions, plan.lea_fusions), (1, 1, 0));
+        assert_eq!(
+            (plan.fused_patterns, plan.madd_fusions, plan.lea_fusions),
+            (1, 1, 0)
+        );
         let insts = &plan.blocks[0].insts;
-        let madd = insts.iter().find(|i| matches!(i.op, MachineOp::Madd { .. })).expect("Madd");
+        let madd = insts
+            .iter()
+            .find(|i| matches!(i.op, MachineOp::Madd { .. }))
+            .expect("Madd");
         assert_eq!((madd.latency, &madd.op), (3, &MachineOp::Madd { a, b, c }));
         assert!(!insts.iter().any(|i| matches!(i.op, MachineOp::Mul { .. })));
 
@@ -1000,7 +1362,12 @@ mod tests {
 
         let multi_plan = select_instructions(&multi);
         assert_eq!(multi_plan.fused_patterns, 0);
-        assert!(multi_plan.blocks[0].insts.iter().any(|i| matches!(i.op, MachineOp::Mul { .. })));
+        assert!(
+            multi_plan.blocks[0]
+                .insts
+                .iter()
+                .any(|i| matches!(i.op, MachineOp::Mul { .. }))
+        );
     }
 
     #[test]
@@ -1009,7 +1376,14 @@ mod tests {
         let (r10, r11, r12, r13) = (NodeId(10), NodeId(11), NodeId(12), NodeId(13));
         let insts = vec![
             mi(10, true, MachineOp::Add { lhs: r0, rhs: r1 }),
-            mi(11, true, MachineOp::Load { addr: r2, offset: 0 }),
+            mi(
+                11,
+                true,
+                MachineOp::Load {
+                    addr: r2,
+                    offset: 0,
+                },
+            ),
             mi(12, true, MachineOp::Mul { lhs: r11, rhs: r3 }),
             mi(13, true, MachineOp::Add { lhs: r10, rhs: r12 }),
             mi(14, false, MachineOp::Return { value: Some(r13) }),
@@ -1017,9 +1391,15 @@ mod tests {
 
         let res = schedule_block_list(&insts);
         assert!(res.soundness_verified && verify_schedule_soundness(&insts, &res.order));
-        assert_eq!((res.heights, res.critical_path_cycles), (vec![3, 9, 5, 2, 1], 9));
+        assert_eq!(
+            (res.heights, res.critical_path_cycles),
+            (vec![3, 9, 5, 2, 1], 9)
+        );
         assert_eq!((res.order[0], pos_of(&res.order, 4)), (1, 4));
-        assert!(pos_of(&res.order, 1) < pos_of(&res.order, 2) && pos_of(&res.order, 2) < pos_of(&res.order, 3));
+        assert!(
+            pos_of(&res.order, 1) < pos_of(&res.order, 2)
+                && pos_of(&res.order, 2) < pos_of(&res.order, 3)
+        );
         assert!(res.scheduled_cycles < res.original_cycles);
     }
 
@@ -1027,11 +1407,35 @@ mod tests {
     fn scheduler_preserves_memory_raw_war_waw_and_detects_violations() {
         let (addr, v1, v2) = (NodeId(0), NodeId(1), NodeId(2));
         let insts = vec![
-            mi(20, false, MachineOp::Store { addr, val: v1, offset: 0 }),
+            mi(
+                20,
+                false,
+                MachineOp::Store {
+                    addr,
+                    val: v1,
+                    offset: 0,
+                },
+            ),
             mi(10, true, MachineOp::Load { addr, offset: 0 }),
-            mi(21, false, MachineOp::Store { addr, val: v2, offset: 0 }),
+            mi(
+                21,
+                false,
+                MachineOp::Store {
+                    addr,
+                    val: v2,
+                    offset: 0,
+                },
+            ),
             mi(12, true, MachineOp::Load { addr, offset: 0 }),
-            mi(11, true, MachineOp::Div { lhs: v1, rhs: v2, signed: true }),
+            mi(
+                11,
+                true,
+                MachineOp::Div {
+                    lhs: v1,
+                    rhs: v2,
+                    signed: true,
+                },
+            ),
         ];
 
         let res = schedule_block_list(&insts);
@@ -1059,7 +1463,14 @@ mod tests {
         let (plan_a, sched_a) = select_and_schedule(&arena);
         let (plan_b, sched_b) = select_and_schedule(&arena);
         assert_eq!((&plan_a, &sched_a), (&plan_b, &sched_b));
-        assert_eq!((plan_a.lea_fusions, plan_a.madd_fusions, plan_a.fused_patterns), (1, 1, 2));
+        assert_eq!(
+            (
+                plan_a.lea_fusions,
+                plan_a.madd_fusions,
+                plan_a.fused_patterns
+            ),
+            (1, 1, 2)
+        );
         assert_eq!(sched_a.len(), 1);
         assert!(sched_a[0].soundness_verified);
     }
@@ -1115,16 +1526,48 @@ mod tests {
 
     #[test]
     fn target_latency_profiles_tune_critical_path_scheduler() {
-        assert_eq!(TargetProfile::from_arch_name("x86_64"), Some(TargetProfile::X86_64));
-        assert_eq!(TargetProfile::from_arch_name("aarch64"), Some(TargetProfile::AArch64));
-        assert_eq!(TargetProfile::from_arch_name("riscv64"), Some(TargetProfile::RiscV64));
+        assert_eq!(
+            TargetProfile::from_arch_name("x86_64"),
+            Some(TargetProfile::X86_64)
+        );
+        assert_eq!(
+            TargetProfile::from_arch_name("aarch64"),
+            Some(TargetProfile::AArch64)
+        );
+        assert_eq!(
+            TargetProfile::from_arch_name("riscv64"),
+            Some(TargetProfile::RiscV64)
+        );
         assert_eq!(TargetProfile::from_arch_name("unknown"), None);
 
         let (r0, r1, r2, r10, r11) = (NodeId(0), NodeId(1), NodeId(2), NodeId(10), NodeId(11));
         let insts = vec![
-            mi(10, true, MachineOp::Madd { a: r0, b: r1, c: r2 }),
-            mi(11, true, MachineOp::Div { lhs: r10, rhs: r1, signed: true }),
-            mi(12, true, MachineOp::Load { addr: r2, offset: 0 }),
+            mi(
+                10,
+                true,
+                MachineOp::Madd {
+                    a: r0,
+                    b: r1,
+                    c: r2,
+                },
+            ),
+            mi(
+                11,
+                true,
+                MachineOp::Div {
+                    lhs: r10,
+                    rhs: r1,
+                    signed: true,
+                },
+            ),
+            mi(
+                12,
+                true,
+                MachineOp::Load {
+                    addr: r2,
+                    offset: 0,
+                },
+            ),
             mi(13, false, MachineOp::Return { value: Some(r11) }),
         ];
 
@@ -1134,7 +1577,10 @@ mod tests {
             (TargetProfile::X86_64, vec![19, 15, 5, 1], 19),
             (TargetProfile::RiscV64, vec![26, 21, 6, 1], 26),
         ] {
-            assert_eq!(compute_critical_path_heights_for_target(&insts, &dag, target), expected_h);
+            assert_eq!(
+                compute_critical_path_heights_for_target(&insts, &dag, target),
+                expected_h
+            );
             let res = schedule_block_list_for_target(&insts, target);
             assert!(res.soundness_verified && verify_schedule_soundness(&insts, &res.order));
             assert_eq!(res.critical_path_cycles, expected_cp);

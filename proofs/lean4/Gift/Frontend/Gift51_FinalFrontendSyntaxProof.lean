@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: MPL-2.0
--- @spec(SPEC-M2) @spec(SPEC-M3) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
-/-! # Gift51 — Final Frontend Syntax Proof (Duality, LL(1) Bijection, Mutation Partition, Conservation) -/
+-- @spec(SPEC-M2) @spec(SPEC-M3) @spec(SPEC-M4)
+-- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
+/-! # Gift51 — Final Frontend Syntax Proof
+    (Duality, LL(1) Bijection, Mutation Partition, Conservation) -/
 
 namespace Gift51_FinalFrontendSyntaxProof
 
@@ -24,8 +26,12 @@ inductive ProductionKind where
   deriving DecidableEq, Repr
 
 def dispatchLL1 : LookaheadTok → ProductionKind
-  | .lparen => .ctorCall | .lbrace => .blockExpr | .lbracket => .listLit
-  | .kwElse => .elseClause | .kwCheck => .checkGuard | .kwWhen => .whenBranch
+  | .lparen => .ctorCall
+  | .lbrace => .blockExpr
+  | .lbracket => .listLit
+  | .kwElse => .elseClause
+  | .kwCheck => .checkGuard
+  | .kwWhen => .whenBranch
 
 theorem dispatchLL1_injective (t₁ t₂ : LookaheadTok)
     (h : dispatchLL1 t₁ = dispatchLL1 t₂) : t₁ = t₂ := by
@@ -34,21 +40,32 @@ theorem dispatchLL1_injective (t₁ t₂ : LookaheadTok)
 theorem dispatchLL1_surjective (p : ProductionKind) :
     ∃ t : LookaheadTok, dispatchLL1 t = p :=
   match p with
-  | .ctorCall => ⟨.lparen, rfl⟩ | .blockExpr => ⟨.lbrace, rfl⟩ | .listLit => ⟨.lbracket, rfl⟩
-  | .elseClause => ⟨.kwElse, rfl⟩ | .checkGuard => ⟨.kwCheck, rfl⟩ | .whenBranch => ⟨.kwWhen, rfl⟩
+  | .ctorCall => ⟨.lparen, rfl⟩
+  | .blockExpr => ⟨.lbrace, rfl⟩
+  | .listLit => ⟨.lbracket, rfl⟩
+  | .elseClause => ⟨.kwElse, rfl⟩
+  | .checkGuard => ⟨.kwCheck, rfl⟩
+  | .whenBranch => ⟨.kwWhen, rfl⟩
 
 inductive StmtOp where
   | bindEq | mutateAssign | mutateAdd | mutateSub
   deriving DecidableEq, Repr
 
-def isPureBinding : StmtOp → Bool | .bindEq => true | _ => false
-def isStateMutation : StmtOp → Bool | .bindEq => false | _ => true
+def isPureBinding : StmtOp → Bool
+  | .bindEq => true
+  | _ => false
+
+def isStateMutation : StmtOp → Bool
+  | .bindEq => false
+  | _ => true
 
 def countMutations : List StmtOp → Nat
-  | [] => 0 | op :: rest => (if isStateMutation op then 1 else 0) + countMutations rest
+  | [] => 0
+  | op :: rest => (if isStateMutation op then 1 else 0) + countMutations rest
 
 def allPureBindings : List StmtOp → Bool
-  | [] => true | op :: rest => isPureBinding op && allPureBindings rest
+  | [] => true
+  | op :: rest => isPureBinding op && allPureBindings rest
 
 theorem binding_and_mutation_exact_partition (op : StmtOp) :
     (isPureBinding op = true ↔ op = .bindEq) ∧
@@ -60,7 +77,8 @@ theorem allPureBindings_iff_zero_mutations (ops : List StmtOp) :
     allPureBindings ops = true ↔ countMutations ops = 0 := by
   induction ops with
   | nil => simp [allPureBindings, countMutations]
-  | cons op rest ih => cases op <;> simp [allPureBindings, countMutations, isPureBinding, isStateMutation, ih]
+  | cons op rest ih =>
+    cases op <;> simp [allPureBindings, countMutations, isPureBinding, isStateMutation, ih]
 
 structure ArgExpr where
   placeholderCount : Nat
@@ -69,7 +87,8 @@ structure ArgExpr where
 def validPlaceholderArg (a : ArgExpr) : Prop := a.placeholderCount ≤ 1
 
 def totalPlaceholders : List ArgExpr → Nat
-  | [] => 0 | a :: rest => a.placeholderCount + totalPlaceholders rest
+  | [] => 0
+  | a :: rest => a.placeholderCount + totalPlaceholders rest
 
 theorem totalPlaceholders_le_length (args : List ArgExpr)
     (h : ∀ a ∈ args, validPlaceholderArg a) :
@@ -82,7 +101,8 @@ theorem totalPlaceholders_le_length (args : List ArgExpr)
     simp only [totalPlaceholders, List.length_cons]; omega
 
 def sumList : List Nat → Nat
-  | [] => 0 | x :: xs => x + sumList xs
+  | [] => 0
+  | x :: xs => x + sumList xs
 
 theorem elem_le_sumList : ∀ (xs : List Nat) (x : Nat), x ∈ xs → x ≤ sumList xs
   | [], _, h => by cases h

@@ -45,15 +45,20 @@ pub enum EpilogueOp {
 /// Advances the `G-CT-3` pre-pop epilogue state machine; rejects out-of-order or post-pop writes.
 #[must_use]
 pub const fn step_epilogue(phase: EpiloguePhase, op: EpilogueOp) -> Option<EpiloguePhase> {
-    match (phase, op) {
-        (EpiloguePhase::Active, EpilogueOp::ZeroSimdAndFlags) => Some(EpiloguePhase::SimdAndFlagsZeroed),
-        (EpiloguePhase::SimdAndFlagsZeroed, EpilogueOp::ZeroCallerSaved) => Some(EpiloguePhase::CallerSavedZeroed),
-        (EpiloguePhase::CallerSavedZeroed, EpilogueOp::ZeroLocalSlots) => Some(EpiloguePhase::LocalsZeroed),
-        (EpiloguePhase::LocalsZeroed, EpilogueOp::RestoreCalleeSaved) => Some(EpiloguePhase::CalleeRestored),
-        (EpiloguePhase::CalleeRestored, EpilogueOp::ZeroCalleeSaveSlots) => Some(EpiloguePhase::CalleeSlotsZeroed),
-        (EpiloguePhase::CalleeSlotsZeroed, EpilogueOp::PopStackFrame) => Some(EpiloguePhase::StackPopped),
-        (EpiloguePhase::StackPopped, EpilogueOp::RetInstr) => Some(EpiloguePhase::Returned),
-        _ => None,
+    const NEXT: [EpiloguePhase; 7] = [
+        EpiloguePhase::SimdAndFlagsZeroed,
+        EpiloguePhase::CallerSavedZeroed,
+        EpiloguePhase::LocalsZeroed,
+        EpiloguePhase::CalleeRestored,
+        EpiloguePhase::CalleeSlotsZeroed,
+        EpiloguePhase::StackPopped,
+        EpiloguePhase::Returned,
+    ];
+    let idx = phase as usize;
+    if idx < 7 && idx == op as usize {
+        Some(NEXT[idx])
+    } else {
+        None
     }
 }
 
@@ -72,17 +77,50 @@ pub enum VarLatencyKind {
 /// Abstract instruction stream audited in `.text.gift_ct`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CtInstr {
-    ConstTimeAlu { dst: Reg, lhs: Reg, rhs: Reg },
-    ConstTimeUnary { dst: Reg, src: Reg },
-    LoadImm { dst: Reg },
-    MarkSecret { dst: Reg },
-    Branch { cond: Reg },
-    MemLoad { dst: Reg, base: Reg, index: Option<Reg>, loads_secret: bool },
-    MemStore { base: Reg, index: Option<Reg>, val: Reg },
-    VarLatencyOp { kind: VarLatencyKind, dst: Reg, lhs: Reg, rhs: Reg },
-    DirectCall { callee_id: u32, dst: Option<Reg>, returns_secret: bool },
+    ConstTimeAlu {
+        dst: Reg,
+        lhs: Reg,
+        rhs: Reg,
+    },
+    ConstTimeUnary {
+        dst: Reg,
+        src: Reg,
+    },
+    LoadImm {
+        dst: Reg,
+    },
+    MarkSecret {
+        dst: Reg,
+    },
+    Branch {
+        cond: Reg,
+    },
+    MemLoad {
+        dst: Reg,
+        base: Reg,
+        index: Option<Reg>,
+        loads_secret: bool,
+    },
+    MemStore {
+        base: Reg,
+        index: Option<Reg>,
+        val: Reg,
+    },
+    VarLatencyOp {
+        kind: VarLatencyKind,
+        dst: Reg,
+        lhs: Reg,
+        rhs: Reg,
+    },
+    DirectCall {
+        callee_id: u32,
+        dst: Option<Reg>,
+        returns_secret: bool,
+    },
     IndirectCall,
-    PortDispatch { port_id: u32 },
+    PortDispatch {
+        port_id: u32,
+    },
 }
 
 /// A single function in a `.text.gift_ct` audit unit.
@@ -106,15 +144,45 @@ pub struct CtModule<'a> {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CtViolation {
     EmptyModule,
-    DuplicateFunctionId { func_id: u32 },
-    NotInGiftCtSection { func_id: u32 },
-    InvalidRegister { func_id: u32, instr_idx: usize, reg: Reg },
-    SecretTaintedBranch { func_id: u32, instr_idx: usize, reg: Reg },
-    SecretTaintedMemAddr { func_id: u32, instr_idx: usize, reg: Reg },
-    SecretVarLatencyOp { func_id: u32, instr_idx: usize, kind: VarLatencyKind, reg: Reg },
-    InvalidEpilogueOrder { func_id: u32 },
-    NonCtCallee { func_id: u32, instr_idx: usize, callee_id: u32 },
-    IndirectOrPortDispatch { func_id: u32, instr_idx: usize },
+    DuplicateFunctionId {
+        func_id: u32,
+    },
+    NotInGiftCtSection {
+        func_id: u32,
+    },
+    InvalidRegister {
+        func_id: u32,
+        instr_idx: usize,
+        reg: Reg,
+    },
+    SecretTaintedBranch {
+        func_id: u32,
+        instr_idx: usize,
+        reg: Reg,
+    },
+    SecretTaintedMemAddr {
+        func_id: u32,
+        instr_idx: usize,
+        reg: Reg,
+    },
+    SecretVarLatencyOp {
+        func_id: u32,
+        instr_idx: usize,
+        kind: VarLatencyKind,
+        reg: Reg,
+    },
+    InvalidEpilogueOrder {
+        func_id: u32,
+    },
+    NonCtCallee {
+        func_id: u32,
+        instr_idx: usize,
+        callee_id: u32,
+    },
+    IndirectOrPortDispatch {
+        func_id: u32,
+        instr_idx: usize,
+    },
 }
 
 /// Attested verdict produced when a `.text.gift_ct` module passes `G-CT-1..4`.
@@ -126,34 +194,43 @@ pub struct CtVerdict {
     pub instrs_verified: usize,
 }
 
-fn check_reg(func_id: u32, instr_idx: usize, reg: Reg) -> Result<u64, CtViolation> {
+fn reg_bit(func_id: u32, instr_idx: usize, reg: Reg) -> Result<u64, CtViolation> {
     if reg.0 < MAX_REGS {
         Ok(1u64 << reg.0)
     } else {
-        Err(CtViolation::InvalidRegister { func_id, instr_idx, reg })
+        Err(CtViolation::InvalidRegister {
+            func_id,
+            instr_idx,
+            reg,
+        })
     }
 }
 
-fn check_mem_addr(
-    taint: u64,
-    func_id: u32,
-    instr_idx: usize,
-    base: Reg,
-    index: Option<Reg>,
-) -> Result<(), CtViolation> {
-    if (taint & check_reg(func_id, instr_idx, base)?) != 0 {
-        return Err(CtViolation::SecretTaintedMemAddr { func_id, instr_idx, reg: base });
+fn set_bit(taint: &mut u64, bit: u64, secret: bool) {
+    if secret {
+        *taint |= bit;
+    } else {
+        *taint &= !bit;
     }
-    if let Some(ix) = index
-        && (taint & check_reg(func_id, instr_idx, ix)?) != 0
-    {
-        return Err(CtViolation::SecretTaintedMemAddr { func_id, instr_idx, reg: ix });
+}
+
+fn check_addr(
+    taint: u64,
+    fid: u32,
+    idx: usize,
+    b: Reg,
+    ix: Option<Reg>,
+) -> Result<(), CtViolation> {
+    for reg in [Some(b), ix].into_iter().flatten() {
+        if (taint & reg_bit(fid, idx, reg)?) != 0 {
+            return Err(CtViolation::SecretTaintedMemAddr {
+                func_id: fid,
+                instr_idx: idx,
+                reg,
+            });
+        }
     }
     Ok(())
-}
-
-fn set_taint(taint: &mut u64, bit: u64, is_secret: bool) {
-    if is_secret { *taint |= bit; } else { *taint &= !bit; }
 }
 
 /// Verifies a `.text.gift_ct` module against `G-CT-1..4` and seals a [`CtVerdict`].
@@ -165,128 +242,148 @@ pub fn verify_ct_module(module: &CtModule<'_>) -> Result<CtVerdict, CtViolation>
         if !f.in_gift_ct_section {
             return Err(CtViolation::NotInGiftCtSection { func_id: f.id });
         }
-        if module.functions.iter().skip(i + 1).any(|o| o.id == f.id) {
+        if module.functions[i + 1..].iter().any(|o| o.id == f.id) {
             return Err(CtViolation::DuplicateFunctionId { func_id: f.id });
         }
     }
-
-    let mut total_instrs = 0usize;
+    let total_instrs: usize = module.functions.iter().map(|f| f.instrs.len()).sum();
+    let mut h = Sha256::new();
+    h.update(ATTEST_DOMAIN);
+    h.update(&module.ct_abi_taint_sha256);
+    h.update(&(module.functions.len() as u64).to_le_bytes());
+    h.update(&(total_instrs as u64).to_le_bytes());
     for func in module.functions {
-        verify_ct_function(func, module.functions)?;
-        total_instrs += func.instrs.len();
+        verify_and_hash_fn(func, module.functions, &mut h)?;
     }
-
-    let binding = compute_binding(module, total_instrs);
-    let receipt = CoreReceipt::seal(MK_ID, EvidenceLevel::Proven, &binding);
     Ok(CtVerdict {
-        receipt,
+        receipt: CoreReceipt::seal(MK_ID, EvidenceLevel::Proven, &h.finalize()),
         evidence: EvidenceLevel::Proven,
         functions_verified: module.functions.len(),
         instrs_verified: total_instrs,
     })
 }
 
-fn verify_ct_function(
+fn verify_and_hash_fn(
     func: &CtFunction<'_>,
-    all_ct_funcs: &[CtFunction<'_>],
+    funcs: &[CtFunction<'_>],
+    h: &mut Sha256,
 ) -> Result<(), CtViolation> {
+    use CtInstr::*;
+    use CtViolation::*;
+    let fid = func.id;
+    h.update(&fid.to_le_bytes());
+    h.update(&func.secret_param_mask.to_le_bytes());
+    h.update(&(func.instrs.len() as u64).to_le_bytes());
     let mut taint = func.secret_param_mask;
+    let opt = |r: Option<Reg>| r.map_or(0xFF, |x| x.0);
     for (idx, &instr) in func.instrs.iter().enumerate() {
+        let rb = |r| reg_bit(fid, idx, r);
         match instr {
-            CtInstr::ConstTimeAlu { dst, lhs, rhs } => {
-                let (d, l, r) = (check_reg(func.id, idx, dst)?, check_reg(func.id, idx, lhs)?, check_reg(func.id, idx, rhs)?);
-                { let t = (taint & (l | r)) != 0; set_taint(&mut taint, d, t); }
+            ConstTimeAlu { dst, lhs, rhs } => {
+                h.update(&[1, dst.0, lhs.0, rhs.0]);
+                let (d, m) = (rb(dst)?, rb(lhs)? | rb(rhs)?);
+                let t = (taint & m) != 0;
+                set_bit(&mut taint, d, t);
             }
-            CtInstr::ConstTimeUnary { dst, src } => {
-                let (d, s) = (check_reg(func.id, idx, dst)?, check_reg(func.id, idx, src)?);
-                { let t = (taint & s) != 0; set_taint(&mut taint, d, t); }
+            ConstTimeUnary { dst, src } => {
+                h.update(&[2, dst.0, src.0]);
+                let (d, s) = (rb(dst)?, rb(src)?);
+                let t = (taint & s) != 0;
+                set_bit(&mut taint, d, t);
             }
-            CtInstr::LoadImm { dst } => set_taint(&mut taint, check_reg(func.id, idx, dst)?, false),
-            CtInstr::MarkSecret { dst } => set_taint(&mut taint, check_reg(func.id, idx, dst)?, true),
-            CtInstr::Branch { cond } => {
-                if (taint & check_reg(func.id, idx, cond)?) != 0 {
-                    return Err(CtViolation::SecretTaintedBranch { func_id: func.id, instr_idx: idx, reg: cond });
+            LoadImm { dst } => {
+                h.update(&[3, dst.0]);
+                set_bit(&mut taint, rb(dst)?, false);
+            }
+            MarkSecret { dst } => {
+                h.update(&[4, dst.0]);
+                set_bit(&mut taint, rb(dst)?, true);
+            }
+            Branch { cond } => {
+                h.update(&[5, cond.0]);
+                if (taint & rb(cond)?) != 0 {
+                    return Err(SecretTaintedBranch {
+                        func_id: fid,
+                        instr_idx: idx,
+                        reg: cond,
+                    });
                 }
             }
-            CtInstr::MemLoad { dst, base, index, loads_secret } => {
-                let d = check_reg(func.id, idx, dst)?;
-                check_mem_addr(taint, func.id, idx, base, index)?;
-                set_taint(&mut taint, d, loads_secret);
+            MemLoad {
+                dst,
+                base,
+                index: ix,
+                loads_secret: s,
+            } => {
+                h.update(&[6, dst.0, base.0, opt(ix), s as u8]);
+                let d = rb(dst)?;
+                check_addr(taint, fid, idx, base, ix)?;
+                set_bit(&mut taint, d, s);
             }
-            CtInstr::MemStore { base, index, val } => {
-                let _ = check_reg(func.id, idx, val)?;
-                check_mem_addr(taint, func.id, idx, base, index)?;
+            MemStore {
+                base,
+                index: ix,
+                val,
+            } => {
+                h.update(&[7, base.0, opt(ix), val.0]);
+                rb(val)?;
+                check_addr(taint, fid, idx, base, ix)?;
             }
-            CtInstr::VarLatencyOp { kind, dst, lhs, rhs } => {
-                let (d, l, r) = (check_reg(func.id, idx, dst)?, check_reg(func.id, idx, lhs)?, check_reg(func.id, idx, rhs)?);
-                if (taint & l) != 0 {
-                    return Err(CtViolation::SecretVarLatencyOp { func_id: func.id, instr_idx: idx, kind, reg: lhs });
+            VarLatencyOp {
+                kind,
+                dst,
+                lhs,
+                rhs,
+            } => {
+                h.update(&[8, kind as u8, dst.0, lhs.0, rhs.0]);
+                let (d, l, r) = (rb(dst)?, rb(lhs)?, rb(rhs)?);
+                for (b, reg) in [(l, lhs), (r, rhs)] {
+                    if (taint & b) != 0 {
+                        return Err(SecretVarLatencyOp {
+                            func_id: fid,
+                            instr_idx: idx,
+                            kind,
+                            reg,
+                        });
+                    }
                 }
-                if (taint & r) != 0 {
-                    return Err(CtViolation::SecretVarLatencyOp { func_id: func.id, instr_idx: idx, kind, reg: rhs });
-                }
-                set_taint(&mut taint, d, false);
+                set_bit(&mut taint, d, false);
             }
-            CtInstr::DirectCall { callee_id, dst, returns_secret } => {
-                if !all_ct_funcs.iter().any(|f| f.id == callee_id && f.in_gift_ct_section) {
-                    return Err(CtViolation::NonCtCallee { func_id: func.id, instr_idx: idx, callee_id });
+            DirectCall {
+                callee_id: id,
+                dst,
+                returns_secret: s,
+            } => {
+                h.update(&[9, opt(dst), s as u8]);
+                h.update(&id.to_le_bytes());
+                if !funcs.iter().any(|f| f.id == id && f.in_gift_ct_section) {
+                    return Err(NonCtCallee {
+                        func_id: fid,
+                        instr_idx: idx,
+                        callee_id: id,
+                    });
                 }
-                if let Some(dst_reg) = dst {
-                    set_taint(&mut taint, check_reg(func.id, idx, dst_reg)?, returns_secret);
+                if let Some(r) = dst {
+                    set_bit(&mut taint, rb(r)?, s);
                 }
             }
-            CtInstr::IndirectCall | CtInstr::PortDispatch { .. } => {
-                return Err(CtViolation::IndirectOrPortDispatch { func_id: func.id, instr_idx: idx });
+            IndirectCall | PortDispatch { .. } => {
+                return Err(IndirectOrPortDispatch {
+                    func_id: fid,
+                    instr_idx: idx,
+                });
             }
         }
     }
-
+    h.update(&(func.epilogue.len() as u64).to_le_bytes());
     let mut phase = EpiloguePhase::Active;
     for &op in func.epilogue {
-        phase = step_epilogue(phase, op).ok_or(CtViolation::InvalidEpilogueOrder { func_id: func.id })?;
+        h.update(&[op as u8]);
+        phase = step_epilogue(phase, op).ok_or(InvalidEpilogueOrder { func_id: fid })?;
     }
-    if phase != EpiloguePhase::Returned {
-        return Err(CtViolation::InvalidEpilogueOrder { func_id: func.id });
-    }
-    Ok(())
-}
-
-fn compute_binding(module: &CtModule<'_>, total_instrs: usize) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(ATTEST_DOMAIN);
-    h.update(&module.ct_abi_taint_sha256);
-    h.update(&(module.functions.len() as u64).to_le_bytes());
-    h.update(&(total_instrs as u64).to_le_bytes());
-    for f in module.functions {
-        h.update(&f.id.to_le_bytes());
-        h.update(&f.secret_param_mask.to_le_bytes());
-        h.update(&(f.instrs.len() as u64).to_le_bytes());
-        for &instr in f.instrs {
-            match instr {
-                CtInstr::ConstTimeAlu { dst, lhs, rhs } => h.update(&[1, dst.0, lhs.0, rhs.0]),
-                CtInstr::ConstTimeUnary { dst, src } => h.update(&[2, dst.0, src.0]),
-                CtInstr::LoadImm { dst } => h.update(&[3, dst.0]),
-                CtInstr::MarkSecret { dst } => h.update(&[4, dst.0]),
-                CtInstr::Branch { cond } => h.update(&[5, cond.0]),
-                CtInstr::MemLoad { dst, base, index, loads_secret } => {
-                    h.update(&[6, dst.0, base.0, index.map_or(0xFF, |r| r.0), u8::from(loads_secret)]);
-                }
-                CtInstr::MemStore { base, index, val } => {
-                    h.update(&[7, base.0, index.map_or(0xFF, |r| r.0), val.0]);
-                }
-                CtInstr::VarLatencyOp { kind, dst, lhs, rhs } => h.update(&[8, kind as u8, dst.0, lhs.0, rhs.0]),
-                CtInstr::DirectCall { callee_id, dst, returns_secret } => {
-                    h.update(&[9, dst.map_or(0xFF, |r| r.0), u8::from(returns_secret)]);
-                    h.update(&callee_id.to_le_bytes());
-                }
-                CtInstr::IndirectCall => h.update(&[10]),
-                CtInstr::PortDispatch { port_id } => { h.update(&[11]); h.update(&port_id.to_le_bytes()); }
-            }
-        }
-        h.update(&(f.epilogue.len() as u64).to_le_bytes());
-        for &op in f.epilogue { h.update(&[op as u8]); }
-    }
-    h.finalize()
+    (phase == EpiloguePhase::Returned)
+        .then_some(())
+        .ok_or(InvalidEpilogueOrder { func_id: fid })
 }
 
 /// Wave 0 fail-closed verification stub; returns `EvidenceLevel::Trust`.
@@ -298,140 +395,185 @@ pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use CtInstr::*;
+    use CtViolation::*;
+    use EpilogueOp::*;
+    use VarLatencyKind::*;
 
     const VALID_EPILOGUE: [EpilogueOp; 7] = [
-        EpilogueOp::ZeroSimdAndFlags,
-        EpilogueOp::ZeroCallerSaved,
-        EpilogueOp::ZeroLocalSlots,
-        EpilogueOp::RestoreCalleeSaved,
-        EpilogueOp::ZeroCalleeSaveSlots,
-        EpilogueOp::PopStackFrame,
-        EpilogueOp::RetInstr,
+        ZeroSimdAndFlags,
+        ZeroCallerSaved,
+        ZeroLocalSlots,
+        RestoreCalleeSaved,
+        ZeroCalleeSaveSlots,
+        PopStackFrame,
+        RetInstr,
     ];
+
+    fn ct_fn<'a>(
+        id: u32,
+        mask: u64,
+        instrs: &'a [CtInstr],
+        epi: &'a [EpilogueOp],
+    ) -> CtFunction<'a> {
+        CtFunction {
+            id,
+            in_gift_ct_section: true,
+            secret_param_mask: mask,
+            instrs,
+            epilogue: epi,
+        }
+    }
+    fn run(mask: u64, instrs: &[CtInstr], epi: &[EpilogueOp]) -> Result<CtVerdict, CtViolation> {
+        let functions = &[ct_fn(1, mask, instrs, epi)];
+        verify_ct_module(&CtModule {
+            functions,
+            ct_abi_taint_sha256: [0; 32],
+        })
+    }
 
     #[test]
     fn mk_id_and_epilogue_pre_pop_order() {
         assert_eq!(MK_ID.get(), 12);
         assert_eq!(verify_stub(b""), EvidenceLevel::Trust);
-        let mut phase = EpiloguePhase::Active;
-        for op in VALID_EPILOGUE {
-            phase = step_epilogue(phase, op).expect("valid G-CT-3 transition");
-        }
-        assert_eq!(phase, EpiloguePhase::Returned);
-        assert_eq!(step_epilogue(EpiloguePhase::LocalsZeroed, EpilogueOp::PopStackFrame), None);
-        assert_eq!(step_epilogue(EpiloguePhase::StackPopped, EpilogueOp::ZeroLocalSlots), None);
+        let ph = VALID_EPILOGUE
+            .iter()
+            .try_fold(EpiloguePhase::Active, |p, &o| step_epilogue(p, o));
+        assert_eq!(ph, Some(EpiloguePhase::Returned));
+        assert_eq!(
+            step_epilogue(EpiloguePhase::LocalsZeroed, PopStackFrame),
+            None
+        );
+        assert_eq!(
+            step_epilogue(EpiloguePhase::StackPopped, ZeroLocalSlots),
+            None
+        );
     }
 
     #[test]
     fn valid_ct_routine_passes_all_rules() {
-        let helper = CtFunction {
-            id: 2, in_gift_ct_section: true, secret_param_mask: 0b01,
-            instrs: &[CtInstr::ConstTimeUnary { dst: Reg(0), src: Reg(0) }],
-            epilogue: &VALID_EPILOGUE,
-        };
-        let main_ct = CtFunction {
-            id: 1, in_gift_ct_section: true, secret_param_mask: 0b01,
-            instrs: &[
-                CtInstr::LoadImm { dst: Reg(2) },
-                CtInstr::Branch { cond: Reg(2) },
-                CtInstr::MemLoad { dst: Reg(3), base: Reg(1), index: Some(Reg(2)), loads_secret: true },
-                CtInstr::ConstTimeAlu { dst: Reg(4), lhs: Reg(0), rhs: Reg(3) },
-                CtInstr::MemStore { base: Reg(1), index: Some(Reg(2)), val: Reg(4) },
-                CtInstr::VarLatencyOp { kind: VarLatencyKind::Div, dst: Reg(5), lhs: Reg(1), rhs: Reg(2) },
-                CtInstr::DirectCall { callee_id: 2, dst: Some(Reg(6)), returns_secret: true },
-            ],
-            epilogue: &VALID_EPILOGUE,
-        };
-        let v = verify_ct_module(&CtModule { functions: &[main_ct, helper], ct_abi_taint_sha256: [0xAB; 32] })
-            .expect("valid CT module should pass");
-        assert_eq!(v.evidence, EvidenceLevel::Proven);
-        assert_eq!(v.receipt.mk_id(), MK_ID);
-        assert_eq!(v.functions_verified, 2);
-        assert_eq!(v.instrs_verified, 8);
+        let (r0, r1, r2, r3, r4, r5, r6) = (Reg(0), Reg(1), Reg(2), Reg(3), Reg(4), Reg(5), Reg(6));
+        let hi = &[ConstTimeUnary { dst: r0, src: r0 }];
+        let helper = ct_fn(2, 0b01, hi, &VALID_EPILOGUE);
+        let instrs = [
+            LoadImm { dst: r2 },
+            Branch { cond: r2 },
+            MemLoad {
+                dst: r3,
+                base: r1,
+                index: Some(r2),
+                loads_secret: true,
+            },
+            ConstTimeAlu {
+                dst: r4,
+                lhs: r0,
+                rhs: r3,
+            },
+            MemStore {
+                base: r1,
+                index: Some(r2),
+                val: r4,
+            },
+            VarLatencyOp {
+                kind: Div,
+                dst: r5,
+                lhs: r1,
+                rhs: r2,
+            },
+            DirectCall {
+                callee_id: 2,
+                dst: Some(r6),
+                returns_secret: true,
+            },
+        ];
+        let functions = &[ct_fn(1, 0b01, &instrs, &VALID_EPILOGUE), helper];
+        let v = verify_ct_module(&CtModule {
+            functions,
+            ct_abi_taint_sha256: [0xAB; 32],
+        })
+        .unwrap();
+        assert_eq!(
+            (v.evidence, v.receipt.mk_id()),
+            (EvidenceLevel::Proven, MK_ID)
+        );
+        assert_eq!((v.functions_verified, v.instrs_verified), (2, 8));
     }
 
     #[test]
     fn g_ct_1_and_2_reject_secret_branch_and_mem_addr() {
-        let bad_branch = CtFunction {
-            id: 1, in_gift_ct_section: true, secret_param_mask: 0b01,
-            instrs: &[
-                CtInstr::ConstTimeAlu { dst: Reg(2), lhs: Reg(0), rhs: Reg(1) },
-                CtInstr::Branch { cond: Reg(2) },
-            ],
-            epilogue: &[],
+        let (r0, r1, r2, r3) = (Reg(0), Reg(1), Reg(2), Reg(3));
+        let i1 = &[
+            ConstTimeAlu {
+                dst: r2,
+                lhs: r0,
+                rhs: r1,
+            },
+            Branch { cond: r2 },
+        ];
+        let e1 = SecretTaintedBranch {
+            func_id: 1,
+            instr_idx: 1,
+            reg: r2,
         };
-        assert_eq!(
-            verify_ct_module(&CtModule { functions: &[bad_branch], ct_abi_taint_sha256: [0; 32] }),
-            Err(CtViolation::SecretTaintedBranch { func_id: 1, instr_idx: 1, reg: Reg(2) })
-        );
-
-        let bad_addr = CtFunction {
-            id: 1, in_gift_ct_section: true, secret_param_mask: 0b10,
-            instrs: &[CtInstr::MemLoad { dst: Reg(3), base: Reg(0), index: Some(Reg(1)), loads_secret: false }],
-            epilogue: &[],
+        assert_eq!(run(0b01, i1, &[]), Err(e1));
+        let i2 = &[MemLoad {
+            dst: r3,
+            base: r0,
+            index: Some(r1),
+            loads_secret: false,
+        }];
+        let e2 = SecretTaintedMemAddr {
+            func_id: 1,
+            instr_idx: 0,
+            reg: r1,
         };
-        assert_eq!(
-            verify_ct_module(&CtModule { functions: &[bad_addr], ct_abi_taint_sha256: [0; 32] }),
-            Err(CtViolation::SecretTaintedMemAddr { func_id: 1, instr_idx: 0, reg: Reg(1) })
-        );
+        assert_eq!(run(0b10, i2, &[]), Err(e2));
     }
 
     #[test]
     fn g_ct_3_and_4_reject_var_latency_and_non_ct_or_indirect_calls() {
-        for kind in [VarLatencyKind::Div, VarLatencyKind::Rem, VarLatencyKind::Fdiv] {
-            let f = CtFunction {
-                id: 1, in_gift_ct_section: true, secret_param_mask: 0b01,
-                instrs: &[CtInstr::VarLatencyOp { kind, dst: Reg(2), lhs: Reg(1), rhs: Reg(0) }],
-                epilogue: &[],
+        let (r0, r1, r2) = (Reg(0), Reg(1), Reg(2));
+        for kind in [Div, Rem, Fdiv] {
+            let i = &[VarLatencyOp {
+                kind,
+                dst: r2,
+                lhs: r1,
+                rhs: r0,
+            }];
+            let e = SecretVarLatencyOp {
+                func_id: 1,
+                instr_idx: 0,
+                kind,
+                reg: r0,
             };
-            assert_eq!(
-                verify_ct_module(&CtModule { functions: &[f], ct_abi_taint_sha256: [0; 32] }),
-                Err(CtViolation::SecretVarLatencyOp { func_id: 1, instr_idx: 0, kind, reg: Reg(0) })
-            );
+            assert_eq!(run(0b01, i, &[]), Err(e));
         }
-
-        let non_ct = CtFunction {
-            id: 1, in_gift_ct_section: true, secret_param_mask: 0,
-            instrs: &[CtInstr::DirectCall { callee_id: 99, dst: None, returns_secret: false }],
-            epilogue: &[],
+        let i = &[DirectCall {
+            callee_id: 99,
+            dst: None,
+            returns_secret: false,
+        }];
+        let e = NonCtCallee {
+            func_id: 1,
+            instr_idx: 0,
+            callee_id: 99,
         };
-        assert_eq!(
-            verify_ct_module(&CtModule { functions: &[non_ct], ct_abi_taint_sha256: [0; 32] }),
-            Err(CtViolation::NonCtCallee { func_id: 1, instr_idx: 0, callee_id: 99 })
-        );
-
-        for instr in [CtInstr::IndirectCall, CtInstr::PortDispatch { port_id: 7 }] {
-            let f = CtFunction {
-                id: 1, in_gift_ct_section: true, secret_param_mask: 0,
-                instrs: &[instr], epilogue: &[],
-            };
-            assert_eq!(
-                verify_ct_module(&CtModule { functions: &[f], ct_abi_taint_sha256: [0; 32] }),
-                Err(CtViolation::IndirectOrPortDispatch { func_id: 1, instr_idx: 0 })
-            );
+        assert_eq!(run(0, i, &[]), Err(e));
+        let ei = IndirectOrPortDispatch {
+            func_id: 1,
+            instr_idx: 0,
+        };
+        for instr in [IndirectCall, PortDispatch { port_id: 7 }] {
+            assert_eq!(run(0, &[instr], &[]), Err(ei));
         }
     }
 
     #[test]
     fn rejects_empty_epilogue_and_binds_instrs_to_receipt() {
-        let empty_epi = CtFunction {
-            id: 1, in_gift_ct_section: true, secret_param_mask: 0,
-            instrs: &[CtInstr::LoadImm { dst: Reg(0) }], epilogue: &[],
-        };
-        assert_eq!(
-            verify_ct_module(&CtModule { functions: &[empty_epi], ct_abi_taint_sha256: [0; 32] }),
-            Err(CtViolation::InvalidEpilogueOrder { func_id: 1 })
-        );
-        let f1 = CtFunction {
-            id: 1, in_gift_ct_section: true, secret_param_mask: 0,
-            instrs: &[CtInstr::LoadImm { dst: Reg(0) }], epilogue: &VALID_EPILOGUE,
-        };
-        let f2 = CtFunction {
-            id: 1, in_gift_ct_section: true, secret_param_mask: 0,
-            instrs: &[CtInstr::LoadImm { dst: Reg(1) }], epilogue: &VALID_EPILOGUE,
-        };
-        let v1 = verify_ct_module(&CtModule { functions: &[f1], ct_abi_taint_sha256: [0; 32] }).unwrap();
-        let v2 = verify_ct_module(&CtModule { functions: &[f2], ct_abi_taint_sha256: [0; 32] }).unwrap();
+        let e = InvalidEpilogueOrder { func_id: 1 };
+        assert_eq!(run(0, &[LoadImm { dst: Reg(0) }], &[]), Err(e));
+        let v1 = run(0, &[LoadImm { dst: Reg(0) }], &VALID_EPILOGUE).unwrap();
+        let v2 = run(0, &[LoadImm { dst: Reg(1) }], &VALID_EPILOGUE).unwrap();
         assert_ne!(v1.receipt.digest(), v2.receipt.digest());
     }
 }

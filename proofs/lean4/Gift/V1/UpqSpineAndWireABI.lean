@@ -1,4 +1,5 @@
--- Gift Core v1.0 L1 Formal Proofs: 128-bit UpqNode, 15+1 Flags, Meta/VecDesc Bijections, 101 Opcodes, 9 SoA Tables, 17 Wire Structs & ABI Invariants (Lean 4.36.0)
+-- Gift Core v1.0 L1 Formal Proofs: 128-bit UpqNode, 15+1 Flags, Meta/VecDesc Bijections,
+-- 101 Opcodes, 9 SoA Tables, 17 Wire Structs & ABI Invariants (Lean 4.36.0)
 set_option autoImplicit false
 
 namespace Gift.V1.UpqSpineAndWire
@@ -43,21 +44,57 @@ inductive UnwindTier | noUnwind | typedErr | boundedAbort | hostPanic deriving D
 inductive MultGrade  | zero | linear | affine | unrestricted deriving DecidableEq, Repr
 inductive OperandEnc | inline3 | imm64 | extSlice | vecDesc deriving DecidableEq, Repr
 
-def ZoneTag.toU8 : ZoneTag → UInt8 | .zoneA => 0 | .zoneB => 1 | .zoneC => 2 | .polyZone => 3
+def ZoneTag.toU8 : ZoneTag → UInt8
+  | .zoneA => 0
+  | .zoneB => 1
+  | .zoneC => 2
+  | .polyZone => 3
+
 def ZoneTag.ofU2 (b : UInt8) : ZoneTag :=
-  match b &&& 0x03 with | 0 => .zoneA | 1 => .zoneB | 2 => .zoneC | _ => .polyZone
+  match b &&& 0x03 with
+  | 0 => .zoneA
+  | 1 => .zoneB
+  | 2 => .zoneC
+  | _ => .polyZone
 
-def UnwindTier.toU8 : UnwindTier → UInt8 | .noUnwind => 0 | .typedErr => 1 | .boundedAbort => 2 | .hostPanic => 3
+def UnwindTier.toU8 : UnwindTier → UInt8
+  | .noUnwind => 0
+  | .typedErr => 1
+  | .boundedAbort => 2
+  | .hostPanic => 3
+
 def UnwindTier.ofU2 (b : UInt8) : UnwindTier :=
-  match b &&& 0x03 with | 0 => .noUnwind | 1 => .typedErr | 2 => .boundedAbort | _ => .hostPanic
+  match b &&& 0x03 with
+  | 0 => .noUnwind
+  | 1 => .typedErr
+  | 2 => .boundedAbort
+  | _ => .hostPanic
 
-def MultGrade.toU8 : MultGrade → UInt8 | .zero => 0 | .linear => 1 | .affine => 2 | .unrestricted => 3
+def MultGrade.toU8 : MultGrade → UInt8
+  | .zero => 0
+  | .linear => 1
+  | .affine => 2
+  | .unrestricted => 3
+
 def MultGrade.ofU2 (b : UInt8) : MultGrade :=
-  match b &&& 0x03 with | 0 => .zero | 1 => .linear | 2 => .affine | _ => .unrestricted
+  match b &&& 0x03 with
+  | 0 => .zero
+  | 1 => .linear
+  | 2 => .affine
+  | _ => .unrestricted
 
-def OperandEnc.toU8 : OperandEnc → UInt8 | .inline3 => 0 | .imm64 => 1 | .extSlice => 2 | .vecDesc => 3
+def OperandEnc.toU8 : OperandEnc → UInt8
+  | .inline3 => 0
+  | .imm64 => 1
+  | .extSlice => 2
+  | .vecDesc => 3
+
 def OperandEnc.ofU2 (b : UInt8) : OperandEnc :=
-  match b &&& 0x03 with | 0 => .inline3 | 1 => .imm64 | 2 => .extSlice | _ => .vecDesc
+  match b &&& 0x03 with
+  | 0 => .inline3
+  | 1 => .imm64
+  | 2 => .extSlice
+  | _ => .vecDesc
 
 def packMeta (z : ZoneTag) (u : UnwindTier) (m : MultGrade) (e : OperandEnc) : UInt8 :=
   z.toU8 ||| (u.toU8 <<< 2) ||| (m.toU8 <<< 4) ||| (e.toU8 <<< 6)
@@ -79,7 +116,8 @@ theorem meta_pack_unpack_right_inv (b : UInt8) :
       packMeta r.1 r.2.1 r.2.2.1 r.2.2.2 = x := by decide
   have hdiv : b.toNat / 16 < 16 := by have := b.toNat_lt; omega
   have hrec : (b.toNat / 16) * 16 + b.toNat % 16 = b.toNat := by omega
-  simpa [hrec, UInt8.ofNat_toNat] using h ⟨b.toNat / 16, hdiv⟩ ⟨b.toNat % 16, Nat.mod_lt _ (by decide)⟩
+  simpa [hrec, UInt8.ofNat_toNat] using
+    h ⟨b.toNat / 16, hdiv⟩ ⟨b.toNat % 16, Nat.mod_lt _ (by decide)⟩
 
 /-! ## 2. 101 Contiguous Opcodes (0x00..=0x64) & 32-bit VecDesc Bijection -/
 
@@ -105,11 +143,13 @@ def vecMaskDeltaMask : UInt32 := 0xFFFF0000
 
 theorem vec_desc_32bit_partition :
     (4 + 2 + 4 + 6 + 16 = 32) ∧
-    (vecElemMask ||| vecWidthMask ||| vecModeMask ||| vecTileLog2Mask ||| vecMaskDeltaMask) = 0xFFFFFFFF ∧
+    (vecElemMask ||| vecWidthMask ||| vecModeMask |||
+      vecTileLog2Mask ||| vecMaskDeltaMask) = 0xFFFFFFFF ∧
     (vecElemMask &&& vecWidthMask) = 0 ∧ (vecElemMask &&& vecModeMask) = 0 ∧
     (vecWidthMask &&& vecModeMask) = 0 ∧
     ((vecElemMask ||| vecWidthMask ||| vecModeMask) &&& vecTileLog2Mask) = 0 ∧
-    ((vecElemMask ||| vecWidthMask ||| vecModeMask ||| vecTileLog2Mask) &&& vecMaskDeltaMask) = 0 := by decide
+    ((vecElemMask ||| vecWidthMask ||| vecModeMask ||| vecTileLog2Mask) &&&
+      vecMaskDeltaMask) = 0 := by decide
 
 structure VecDescFields where
   elem      : BitVec 4
@@ -132,25 +172,30 @@ theorem vec_desc_roundtrip (v : VecDescFields) :
   | mk _ _ _ _ _ =>
     simp only [packVecDesc, unpackVecDesc, VecDescFields.mk.injEq]
     refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> (apply BitVec.eq_of_getLsbD_eq; intro i hi)
-    · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, Nat.zero_add, hi, decide_true, Bool.true_and, ↓reduceIte]
+    · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, Nat.zero_add,
+        hi, decide_true, Bool.true_and, ↓reduceIte]
     · have h1 : ¬ (4 + i < 4) := by omega
       have h2 : 4 + i - 4 = i := by omega
-      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and, h1, h2, ↓reduceIte]
+      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append,
+        hi, decide_true, Bool.true_and, h1, h2, ↓reduceIte]
     · have h1 : ¬ (6 + i < 4) := by omega
       have h2 : ¬ (6 + i - 4 < 2) := by omega
       have h3 : 6 + i - 4 - 2 = i := by omega
-      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and, h1, h2, h3, ↓reduceIte]
+      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append,
+        hi, decide_true, Bool.true_and, h1, h2, h3, ↓reduceIte]
     · have h1 : ¬ (10 + i < 4) := by omega
       have h2 : ¬ (10 + i - 4 < 2) := by omega
       have h3 : ¬ (10 + i - 4 - 2 < 4) := by omega
       have h4 : 10 + i - 4 - 2 - 4 = i := by omega
-      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and, h1, h2, h3, h4, ↓reduceIte]
+      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append,
+        hi, decide_true, Bool.true_and, h1, h2, h3, h4, ↓reduceIte]
     · have h1 : ¬ (16 + i < 4) := by omega
       have h2 : ¬ (16 + i - 4 < 2) := by omega
       have h3 : ¬ (16 + i - 4 - 2 < 4) := by omega
       have h4 : ¬ (16 + i - 4 - 2 - 4 < 6) := by omega
       have h5 : 16 + i - 4 - 2 - 4 - 6 = i := by omega
-      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and, h1, h2, h3, h4, h5, ↓reduceIte]
+      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append,
+        hi, decide_true, Bool.true_and, h1, h2, h3, h4, h5, ↓reduceIte]
 
 theorem vec_desc_right_inv (raw : BitVec 32) :
     packVecDesc (unpackVecDesc raw) = raw := by
@@ -215,7 +260,8 @@ theorem all_17_wire_struct_sizes_exact :
 theorem l1d_350node_working_set_under_48kib :
     350 * 16 + 350 * 4 + 35 * 32 + 5600 + 480 = 14200 ∧ 14200 < 48 * 1024 := by decide
 
-/-! ## 4. Cross-ABI Wire Invariants (`VWT_v1`, `BudgetEntryV1`, `GFI2`, `GFUPQ1`, `Outcome4`, `PV4`, `GFPORT1`) -/
+/-! ## 4. Cross-ABI Wire Invariants
+    (`VWT_v1`, `BudgetEntryV1`, `GFI2`, `GFUPQ1`, `Outcome4`, `PV4`, `GFPORT1`) -/
 
 def vwtRejectMask : UInt16 := 0xFF10 -- HAS_LINEAR (0x0010) ||| RESERVED_ZERO (0xFF00)
 def vwtZstImmortalFlags : UInt16 := 0x000F
@@ -234,7 +280,8 @@ theorem vwt_has_linear_rejected (abiVer capFlags : UInt16) (a : UInt32) (sz st c
     (hLin : (capFlags &&& 0x0010) ≠ 0) :
     ¬ isValidCrossAbiVwt abiVer capFlags a sz st c d m z := by
   intro hv
-  have hAssoc : (capFlags &&& vwtRejectMask) &&& (0x0010 : UInt16) = capFlags &&& (vwtRejectMask &&& 0x0010) := by
+  have hAssoc : (capFlags &&& vwtRejectMask) &&& (0x0010 : UInt16) =
+      capFlags &&& (vwtRejectMask &&& 0x0010) := by
     apply UInt16.eq_of_toBitVec_eq; simp [BitVec.and_assoc]
   have hMask : (vwtRejectMask &&& (0x0010 : UInt16)) = 0x0010 := by decide
   rw [hv.2.1, hMask] at hAssoc; exact hLin hAssoc.symm
@@ -309,7 +356,8 @@ def encodeLit (termId : Nat) (neg : Bool) : Nat := 2 * termId + (if neg then 1 e
 theorem gfc3_ids_fit_pv4 (t : Nat) (neg : Bool) (c : Nat)
     (ht : t < maxTermCount) (hcLo : 1 ≤ c) (hcHi : c ≤ maxInputClause + maxProofSteps) :
     encodeLit t neg ≤ pv4Max ∧ c ≤ pv4Max ∧ c ≠ 0 := by
-  dsimp only [maxTermCount, maxInputClause, maxProofSteps, pv4Max] at ht hcHi ⊢; cases neg <;> simp [encodeLit] <;> omega
+  dsimp only [maxTermCount, maxInputClause, maxProofSteps, pv4Max] at ht hcHi ⊢
+  cases neg <;> simp [encodeLit] <;> omega
 
 theorem gfc3_quota_no_u64_overflow (payloadLen : Nat) (h : payloadLen ≤ 67108864) :
     16 * (48 + payloadLen) ≤ 1073742592 ∧ 1073742592 < 2 ^ 64 := by omega
@@ -327,18 +375,26 @@ def encodeStream : List Section2Clause → List Nat
 
 def decodeClauseFlat : List Nat → Option (Section2Clause × List Nat)
   | f :: len :: rest =>
-      if f < 256 ∧ len ≤ rest.length then some (⟨UInt8.ofNat f, rest.take len⟩, rest.drop len) else none
+      if f < 256 ∧ len ≤ rest.length then
+        some (⟨UInt8.ofNat f, rest.take len⟩, rest.drop len)
+      else
+        none
   | _ => none
 
 theorem decode_encode_clause_flat (c : Section2Clause) (tail : List Nat) :
     decodeClauseFlat (encodeClauseFlat c ++ tail) = some (c, tail) := by
-  cases c with | mk fl _ => simp [encodeClauseFlat, decodeClauseFlat, fl.toNat_lt, UInt8.ofNat_toNat]
+  cases c with
+  | mk fl _ =>
+    simp [encodeClauseFlat, decodeClauseFlat, fl.toNat_lt, UInt8.ofNat_toNat]
 
 -- Length-prefixed encoding uniquely parses multi-clause streams even when `0 ∈ lits`.
 theorem section2_flat_stream_injective {s1 s2 : List Section2Clause}
     (h : encodeStream s1 = encodeStream s2) : s1 = s2 := by
   induction s1 generalizing s2 with
-  | nil => cases s2 with | nil => rfl | cons _ _ => simp [encodeStream, encodeClauseFlat] at h
+  | nil =>
+    cases s2 with
+    | nil => rfl
+    | cons _ _ => simp [encodeStream, encodeClauseFlat] at h
   | cons c1 _ ih =>
     cases s2 with
     | nil => simp [encodeStream, encodeClauseFlat] at h

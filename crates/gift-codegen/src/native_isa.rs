@@ -186,7 +186,6 @@ impl X86Encoder {
     }
 }
 
-
 /// Emit a minimal, directly runnable Linux x86-64 ELF64 executable (0-`rustc`).
 /// Contains CET `endbr64` + `mov edi, exit_code` + `mov eax, 60 (SYS_exit)` + `syscall`.
 pub fn emit_linux_x86_64_elf64(exit_code: u8) -> Vec<u8> {

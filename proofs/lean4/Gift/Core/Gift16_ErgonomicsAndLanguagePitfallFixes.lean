@@ -79,7 +79,8 @@ theorem Comp.liftRow_comp {E₁ E₂ E₃ : EffRow} {α : Type}
 
 theorem Comp.liftRow_bind {E₁ E₂ : EffRow} {α β : Type}
     (h : SubRow E₁ E₂) (c : Comp E₁ α) (f : α → Comp E₁ β) :
-    Comp.liftRow h (Comp.bind c f) = Comp.bind (Comp.liftRow h c) (fun x => Comp.liftRow h (f x)) := by
+    Comp.liftRow h (Comp.bind c f) =
+      Comp.bind (Comp.liftRow h c) (fun x => Comp.liftRow h (f x)) := by
   induction c with
   | pure _ => rfl
   | perform _ _ _ _ ih => simp only [Comp.bind, Comp.liftRow]; congr 1; funext resp; exact ih resp
@@ -257,7 +258,8 @@ def evalMatch {tags : List Nat} {Payload : Nat → Type} {R : Type}
     (arms : List (MatchArm Payload R)) (v : AdtVal tags Payload) : Option R :=
   match arms with
   | [] => none
-  | ⟨t, handler⟩ :: rest => if h : t = v.tag then some (handler (h ▸ v.payload)) else evalMatch rest v
+  | ⟨t, handler⟩ :: rest =>
+    if h : t = v.tag then some (handler (h ▸ v.payload)) else evalMatch rest v
 
 private theorem evalMatch_some_of_mem {tags : List Nat} {Payload : Nat → Type} {R : Type}
     (arms : List (MatchArm Payload R)) (v : AdtVal tags Payload)
@@ -293,11 +295,15 @@ inductive GiftResult (α ε : Type) : Type where
   deriving DecidableEq
 
 def GiftOption.matchTotal {α R : Type} (o : GiftOption α) (onNone : R) (onSome : α → R) : R :=
-  match o with | .none => onNone | .some a => onSome a
+  match o with
+  | .none => onNone
+  | .some a => onSome a
 
 def GiftResult.matchTotal {α ε R : Type} (res : GiftResult α ε)
     (onOk : α → R) (onErr : ε → R) : R :=
-  match res with | .ok a => onOk a | .err e => onErr e
+  match res with
+  | .ok a => onOk a
+  | .err e => onErr e
 end NullFreeExhaustiveMatch
 
 /-! SECTION 4: Zero-Ceremony Error Sum Lifting (`| ..SubErr`) -/
@@ -359,7 +365,9 @@ theorem liftResult_comp {α : Type} {S₁ S₂ S₃ : List Nat} {Payload : Nat �
     (h₁ : SubErrSet S₁ S₂) (h₂ : SubErrSet S₂ S₃)
     (r : GiftResult α (ErrVal S₁ Payload)) :
     liftResult h₂ (liftResult h₁ r) = liftResult (SubErrSet.trans h₁ h₂) r := by
-  cases r with | ok _ => rfl | err _ => simp only [liftResult, liftErr_comp]
+  cases r with
+  | ok _ => rfl
+  | err _ => simp only [liftResult, liftErr_comp]
 end ZeroCeremonyErrorSumLifting
 
 /-! SECTION 5: No Implicit Coercion / Structural Equality Symmetry -/
@@ -394,9 +402,15 @@ def eqv : {t : GTy} → GVal t → GVal t → Bool
 
 /-- Exact structural soundness & completeness: `eqv a b = true ↔ a = b`. -/
 theorem eqv_iff_eq : {t : GTy} → (a b : GVal t) → (eqv a b = true ↔ a = b)
-  | .int, .vInt _, .vInt _ => by simp only [eqv, decide_eq_true_eq]; exact ⟨fun h => by rw [h], fun h => by injection h⟩
-  | .bool, .vBool _, .vBool _ => by simp only [eqv, decide_eq_true_eq]; exact ⟨fun h => by rw [h], fun h => by injection h⟩
-  | .str, .vStr _, .vStr _ => by simp only [eqv, decide_eq_true_eq]; exact ⟨fun h => by rw [h], fun h => by injection h⟩
+  | .int, .vInt _, .vInt _ => by
+    simp only [eqv, decide_eq_true_eq]
+    exact ⟨fun h => by rw [h], fun h => by injection h⟩
+  | .bool, .vBool _, .vBool _ => by
+    simp only [eqv, decide_eq_true_eq]
+    exact ⟨fun h => by rw [h], fun h => by injection h⟩
+  | .str, .vStr _, .vStr _ => by
+    simp only [eqv, decide_eq_true_eq]
+    exact ⟨fun h => by rw [h], fun h => by injection h⟩
   | .unit, .vUnit, .vUnit => by simp [eqv]
   | .pair _ _, .vPair a₁ a₂, .vPair b₁ b₂ => by
     simp only [eqv, Bool.and_eq_true]; rw [eqv_iff_eq a₁ b₁, eqv_iff_eq a₂ b₂]
@@ -420,7 +434,8 @@ theorem dynEqv_iff_eq (x y : DynVal) : dynEqv x y = true ↔ x = y := by
   · rename_i h
     exact ⟨(fun hc => by cases hc), (fun heq => by cases heq; exact absurd rfl h)⟩
 
-/-- Eliminates Python truthiness pitfall (`0 == False`, `1 == True`) and JS `"" == 0`, `"0" == 0`. -/
+/-- Eliminates Python truthiness pitfall (`0 == False`, `1 == True`)
+    and JS `"" == 0`, `"0" == 0`. -/
 theorem no_implicit_coercion_pitfalls :
     dynEqv ⟨.int, .vInt 0⟩ ⟨.bool, .vBool false⟩ = false ∧
     dynEqv ⟨.int, .vInt 1⟩ ⟨.bool, .vBool true⟩ = false ∧

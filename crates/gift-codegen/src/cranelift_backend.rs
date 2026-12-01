@@ -36,13 +36,17 @@ pub struct CraneliftEmitResult {
     pub opt_level: &'static str,
 }
 
+/// Exported C-ABI entry symbol name used by [`compile_module_cranelift_executable_obj`]
+/// so host C shims can invoke the Gift `main` entry point without colliding with libc `main`.
+pub const CRANELIFT_ENTRY_SYMBOL: &str = "gift_entry_main";
+
 /// Compiles a [`UpqModule`] into relocatable object bytes using Cranelift (`opt_level = "speed"`).
 #[cfg(feature = "cranelift-backend")]
 pub fn compile_module_cranelift(
     module: &UpqModule,
     target: CraneliftTarget,
 ) -> Result<CraneliftEmitResult, String> {
-    imp::compile_module(module, target)
+    imp::compile_module(module, target, None)
 }
 
 /// Zero-dependency stub returned when the `cranelift-backend` feature is disabled.
@@ -51,8 +55,28 @@ pub fn compile_module_cranelift(
     _module: &UpqModule,
     _target: CraneliftTarget,
 ) -> Result<CraneliftEmitResult, String> {
-    Err("cranelift-backend feature is not enabled; rebuild with --features cranelift-backend"
-        .to_string())
+    Err(
+        "cranelift-backend feature is not enabled; rebuild with --features cranelift-backend"
+            .to_string(),
+    )
+}
+
+/// Compiles a [`UpqModule`] into a host-native relocatable `.o` object ready to link
+/// with a C `main` shim, exporting the Gift entry function as [`CRANELIFT_ENTRY_SYMBOL`]
+/// (`gift_entry_main`) so it does not clash with libc's `main`.
+#[cfg(feature = "cranelift-backend")]
+pub fn compile_module_cranelift_executable_obj(module: &UpqModule) -> Result<Vec<u8>, String> {
+    imp::compile_module(module, CraneliftTarget::Host, Some(CRANELIFT_ENTRY_SYMBOL))
+        .map(|res| res.object_bytes)
+}
+
+/// Zero-dependency stub returned when the `cranelift-backend` feature is disabled.
+#[cfg(not(feature = "cranelift-backend"))]
+pub fn compile_module_cranelift_executable_obj(_module: &UpqModule) -> Result<Vec<u8>, String> {
+    Err(
+        "cranelift-backend feature is not enabled; rebuild with --features cranelift-backend"
+            .to_string(),
+    )
 }
 
 /// Verified structural summary parsed from a Cranelift-emitted ELF64 relocatable object.
@@ -83,7 +107,9 @@ mod imp {
     use cranelift_codegen::isa;
     use cranelift_codegen::settings::{self, Configurable};
     use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
-    use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module, default_libcall_names};
+    use cranelift_module::{
+        DataDescription, DataId, FuncId, Linkage, Module, default_libcall_names,
+    };
     use cranelift_object::{ObjectBuilder, ObjectModule};
     use gift_ir::module::{CmpPred, TY_UNIT, UpqModule};
     use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
@@ -102,9 +128,16 @@ mod imp {
         returns_value: bool,
     }
 
+    const TARGET_TRIPLES: &[(CraneliftTarget, &str)] = &[
+        (CraneliftTarget::X86_64Linux, "x86_64-unknown-linux-gnu"),
+        (CraneliftTarget::AArch64Linux, "aarch64-unknown-linux-gnu"),
+        (CraneliftTarget::Riscv64Linux, "riscv64gc-unknown-linux-gnu"),
+    ];
+
     pub(super) fn compile_module(
         module: &UpqModule,
         target: CraneliftTarget,
+        entry_symbol_alias: Option<&str>,
     ) -> Result<CraneliftEmitResult, String> {
         if module.functions.is_empty() {
             return Err("UpqModule contains no functions to compile".to_string());
@@ -137,9 +170,11 @@ mod imp {
             .map_err(|e| format!("failed to create Cranelift ObjectBuilder: {e}"))?;
         let mut obj_module = ObjectModule::new(obj_builder);
 
-        let declared = declare_all_functions(module, &mut obj_module)?;
+        let declared = declare_all_functions(module, &mut obj_module, entry_symbol_alias)?;
         let uses_agg = module.functions.iter().any(|f| {
-            f.nodes.iter().any(|n| matches!(n.opcode(), Some(OpCode::StructNew | OpCode::TupleNew)))
+            f.nodes
+                .iter()
+                .any(|n| matches!(n.opcode(), Some(OpCode::StructNew | OpCode::TupleNew)))
         });
         let agg_arena_id: Option<DataId> = if uses_agg {
             let id = obj_module
@@ -167,7 +202,10 @@ mod imp {
                 ));
             }
             let decl = declared.get(&arena.fn_def_id).ok_or_else(|| {
-                format!("missing Cranelift declaration for fn_def_id={}", arena.fn_def_id)
+                format!(
+                    "missing Cranelift declaration for fn_def_id={}",
+                    arena.fn_def_id
+                )
             })?;
 
             ctx.func.signature = build_signature(&obj_module, decl.param_count, decl.returns_value);
@@ -203,15 +241,14 @@ mod imp {
     }
 
     fn resolve_triple(target: CraneliftTarget) -> Result<Triple, String> {
-        match target {
-            CraneliftTarget::Host => Ok(Triple::host()),
-            CraneliftTarget::X86_64Linux => Triple::from_str("x86_64-unknown-linux-gnu")
-                .map_err(|e| format!("invalid x86_64 Linux triple: {e}")),
-            CraneliftTarget::AArch64Linux => Triple::from_str("aarch64-unknown-linux-gnu")
-                .map_err(|e| format!("invalid aarch64 Linux triple: {e}")),
-            CraneliftTarget::Riscv64Linux => Triple::from_str("riscv64gc-unknown-linux-gnu")
-                .map_err(|e| format!("invalid riscv64 Linux triple: {e}")),
+        if target == CraneliftTarget::Host {
+            return Ok(Triple::host());
         }
+        let spec = TARGET_TRIPLES
+            .iter()
+            .find_map(|&(t, s)| (t == target).then_some(s))
+            .ok_or_else(|| format!("unsupported Cranelift target `{target:?}`"))?;
+        Triple::from_str(spec).map_err(|e| format!("invalid Cranelift triple `{spec}`: {e}"))
     }
 
     fn build_signature(
@@ -241,56 +278,84 @@ mod imp {
         count as usize
     }
 
+    fn declare_one(
+        obj_module: &mut ObjectModule,
+        name: &str,
+        param_count: usize,
+        returns_value: bool,
+        linkage: Linkage,
+    ) -> Result<DeclaredFn, String> {
+        let clif_sig = build_signature(obj_module, param_count, returns_value);
+        let func_id = obj_module
+            .declare_function(name, linkage, &clif_sig)
+            .map_err(|e| format!("failed to declare function `{name}`: {e}"))?;
+        Ok(DeclaredFn {
+            func_id,
+            name: name.to_string(),
+            param_count,
+            returns_value,
+        })
+    }
+
     fn declare_all_functions(
         module: &UpqModule,
         obj_module: &mut ObjectModule,
+        entry_symbol_alias: Option<&str>,
     ) -> Result<BTreeMap<u64, DeclaredFn>, String> {
         let mut declared = BTreeMap::new();
+        let has_named_main = module.fn_sigs.iter().any(|s| s.name == "main");
+        let mut entry_mapped = false;
 
         for fn_sig in &module.fn_sigs {
             let arena = module.find_fn_by_id(fn_sig.fn_def_id);
             let param_count = resolve_param_count(fn_sig.param_count, arena);
-            let returns_value = fn_sig.ret_type != TY_UNIT;
+            let is_entry = entry_symbol_alias.is_some()
+                && arena.is_some()
+                && (fn_sig.name == "main"
+                    || (!has_named_main && module.entry_fn_id == Some(fn_sig.fn_def_id)));
+            let export_name = match entry_symbol_alias {
+                Some(alias) if is_entry => {
+                    entry_mapped = true;
+                    alias
+                }
+                _ => fn_sig.name.as_str(),
+            };
+            let returns_value = is_entry || fn_sig.ret_type != TY_UNIT;
             let linkage = if arena.is_some() {
                 Linkage::Export
             } else {
                 Linkage::Import
             };
-            let clif_sig = build_signature(obj_module, param_count, returns_value);
-            let func_id = obj_module
-                .declare_function(&fn_sig.name, linkage, &clif_sig)
-                .map_err(|e| format!("failed to declare function `{}`: {e}", fn_sig.name))?;
-            declared.insert(
-                fn_sig.fn_def_id,
-                DeclaredFn {
-                    func_id,
-                    name: fn_sig.name.clone(),
-                    param_count,
-                    returns_value,
-                },
-            );
+            let decl = declare_one(obj_module, export_name, param_count, returns_value, linkage)?;
+            declared.insert(fn_sig.fn_def_id, decl);
         }
 
         for arena in &module.functions {
             if declared.contains_key(&arena.fn_def_id) {
                 continue;
             }
-            let name = format!("gift_fn_{}", arena.fn_def_id);
+            let is_entry = entry_symbol_alias.is_some()
+                && !entry_mapped
+                && module.entry_fn_id == Some(arena.fn_def_id);
+            let fallback_name = format!("gift_fn_{}", arena.fn_def_id);
+            let export_name = match entry_symbol_alias {
+                Some(alias) if is_entry => {
+                    entry_mapped = true;
+                    alias
+                }
+                _ => fallback_name.as_str(),
+            };
             let param_count = resolve_param_count(0, Some(arena));
-            let returns_value = true;
-            let clif_sig = build_signature(obj_module, param_count, returns_value);
-            let func_id = obj_module
-                .declare_function(&name, Linkage::Export, &clif_sig)
-                .map_err(|e| format!("failed to declare function `{name}`: {e}"))?;
-            declared.insert(
-                arena.fn_def_id,
-                DeclaredFn {
-                    func_id,
-                    name,
-                    param_count,
-                    returns_value,
-                },
-            );
+            let decl = declare_one(obj_module, export_name, param_count, true, Linkage::Export)?;
+            declared.insert(arena.fn_def_id, decl);
+        }
+
+        if let Some(alias) = entry_symbol_alias
+            && !entry_mapped
+        {
+            return Err(format!(
+                "UpqModule has no `main` or entry function to export as `{alias}`"
+            ));
         }
 
         Ok(declared)
@@ -311,7 +376,23 @@ mod imp {
         }
     }
 
-    fn node_var(arena: &UpqFunctionArena, node_idx: usize, operand: u32) -> Result<Variable, String> {
+    fn resolve_block(
+        clif_blocks: &[Block],
+        idx: usize,
+        fn_name: &str,
+        role: &str,
+    ) -> Result<Block, String> {
+        clif_blocks
+            .get(idx)
+            .copied()
+            .ok_or_else(|| format!("{role} target BlockId({idx}) out of bounds in `{fn_name}`"))
+    }
+
+    fn node_var(
+        arena: &UpqFunctionArena,
+        node_idx: usize,
+        operand: u32,
+    ) -> Result<Variable, String> {
         let idx = operand as usize;
         if idx >= arena.nodes.len() {
             return Err(format!(
@@ -511,17 +592,13 @@ mod imp {
                         builder.def_var(dst_var, res);
                     }
 
-                    OpCode::INeg => {
-                        let src_var = node_var(arena, node_idx, node.a)?;
-                        let src = builder.use_var(src_var);
-                        let res = builder.ins().ineg(src);
-                        builder.def_var(dst_var, res);
-                    }
-
-                    OpCode::BitNot => {
-                        let src_var = node_var(arena, node_idx, node.a)?;
-                        let src = builder.use_var(src_var);
-                        let res = builder.ins().bnot(src);
+                    OpCode::INeg | OpCode::BitNot => {
+                        let src = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let res = match op {
+                            OpCode::INeg => builder.ins().ineg(src),
+                            OpCode::BitNot => builder.ins().bnot(src),
+                            _ => unreachable!(),
+                        };
                         builder.def_var(dst_var, res);
                     }
 
@@ -559,34 +636,23 @@ mod imp {
                         builder.def_var(dst_var, res);
                     }
 
-                    OpCode::Select => {
-                        let cond_var = node_var(arena, node_idx, node.a)?;
-                        let then_var = node_var(arena, node_idx, node.b)?;
-                        let else_var = node_var(arena, node_idx, node.c)?;
-                        let cond = builder.use_var(cond_var);
-                        let then_val = builder.use_var(then_var);
-                        let else_val = builder.use_var(else_var);
+                    OpCode::Select | OpCode::CtSelect => {
+                        let cond = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let then_val = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let else_val = builder.use_var(node_var(arena, node_idx, node.c)?);
                         let cond_bool = builder.ins().icmp_imm(IntCC::NotEqual, cond, 0);
-                        let res = builder.ins().select(cond_bool, then_val, else_val);
-                        builder.def_var(dst_var, res);
-                    }
-
-                    OpCode::CtSelect => {
-                        // Constant-time branchless bitwise select:
-                        // mask = 0 - (cond != 0); (then_val & mask) | (else_val & ~mask)
-                        let cond_var = node_var(arena, node_idx, node.a)?;
-                        let then_var = node_var(arena, node_idx, node.b)?;
-                        let else_var = node_var(arena, node_idx, node.c)?;
-                        let cond = builder.use_var(cond_var);
-                        let then_val = builder.use_var(then_var);
-                        let else_val = builder.use_var(else_var);
-                        let cond_bool = builder.ins().icmp_imm(IntCC::NotEqual, cond, 0);
-                        let cond_u64 = builder.ins().uextend(types::I64, cond_bool);
-                        let mask = builder.ins().ineg(cond_u64);
-                        let not_mask = builder.ins().bnot(mask);
-                        let masked_then = builder.ins().band(then_val, mask);
-                        let masked_else = builder.ins().band(else_val, not_mask);
-                        let res = builder.ins().bor(masked_then, masked_else);
+                        let res = if op == OpCode::Select {
+                            builder.ins().select(cond_bool, then_val, else_val)
+                        } else {
+                            // Constant-time branchless bitwise select:
+                            // mask = 0 - (cond != 0); (then_val & mask) | (else_val & ~mask)
+                            let cond_u64 = builder.ins().uextend(types::I64, cond_bool);
+                            let mask = builder.ins().ineg(cond_u64);
+                            let not_mask = builder.ins().bnot(mask);
+                            let masked_then = builder.ins().band(then_val, mask);
+                            let masked_else = builder.ins().band(else_val, not_mask);
+                            builder.ins().bor(masked_then, masked_else)
+                        };
                         builder.def_var(dst_var, res);
                     }
 
@@ -620,10 +686,13 @@ mod imp {
                         let gv = obj_module.declare_data_in_func(data_id, builder.func);
                         let base_ptr = builder.ins().global_value(types::I64, gv);
                         let cursor = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
-                        let alloc_bytes = i64::try_from(field_ids.len().max(1).saturating_mul(8))
-                            .map_err(|_| format!("aggregate too large in `{}`", decl.name))?;
+                        let alloc_bytes =
+                            i64::try_from(field_ids.len().max(1).saturating_mul(8))
+                                .map_err(|_| format!("aggregate too large in `{}`", decl.name))?;
                         let next_cursor = builder.ins().iadd_imm(cursor, alloc_bytes);
-                        builder.ins().store(MemFlags::new(), next_cursor, base_ptr, 0);
+                        builder
+                            .ins()
+                            .store(MemFlags::new(), next_cursor, base_ptr, 0);
                         let data_start = builder.ins().iadd_imm(base_ptr, 8);
                         let ptr = builder.ins().iadd(data_start, cursor);
                         for (i, field_id) in field_ids.into_iter().enumerate() {
@@ -639,20 +708,20 @@ mod imp {
                     OpCode::StructProj | OpCode::TupleProj => {
                         let base_var = node_var(arena, node_idx, node.a)?;
                         let base_ptr = builder.use_var(base_var);
-                        let off = i32::try_from((node.b as usize).saturating_mul(8))
-                            .map_err(|_| format!("projection offset overflow in `{}`", decl.name))?;
-                        let val = builder.ins().load(types::I64, MemFlags::new(), base_ptr, off);
+                        let off =
+                            i32::try_from((node.b as usize).saturating_mul(8)).map_err(|_| {
+                                format!("projection offset overflow in `{}`", decl.name)
+                            })?;
+                        let val = builder
+                            .ins()
+                            .load(types::I64, MemFlags::new(), base_ptr, off);
                         builder.def_var(dst_var, val);
                     }
 
                     OpCode::Jump => {
                         let target_idx = node.a as usize;
-                        let &target_blk = clif_blocks.get(target_idx).ok_or_else(|| {
-                            format!(
-                                "Jump target BlockId({target_idx}) out of bounds in `{}`",
-                                decl.name
-                            )
-                        })?;
+                        let target_blk =
+                            resolve_block(&clif_blocks, target_idx, &decl.name, "Jump")?;
                         let copies = collect_phi_copies(arena, cur_block, target_idx)?;
                         emit_parallel_phi_copies(&mut builder, &copies);
                         builder.ins().jump(target_blk, &[]);
@@ -663,18 +732,10 @@ mod imp {
                         let cond_var = node_var(arena, node_idx, node.a)?;
                         let then_idx = node.b as usize;
                         let else_idx = node.c as usize;
-                        let &then_blk = clif_blocks.get(then_idx).ok_or_else(|| {
-                            format!(
-                                "Branch then target BlockId({then_idx}) out of bounds in `{}`",
-                                decl.name
-                            )
-                        })?;
-                        let &else_blk = clif_blocks.get(else_idx).ok_or_else(|| {
-                            format!(
-                                "Branch else target BlockId({else_idx}) out of bounds in `{}`",
-                                decl.name
-                            )
-                        })?;
+                        let then_blk =
+                            resolve_block(&clif_blocks, then_idx, &decl.name, "Branch then")?;
+                        let else_blk =
+                            resolve_block(&clif_blocks, else_idx, &decl.name, "Branch else")?;
 
                         let then_copies = collect_phi_copies(arena, cur_block, then_idx)?;
                         let else_copies = collect_phi_copies(arena, cur_block, else_idx)?;
@@ -860,16 +921,26 @@ mod tests {
         MultGrade, NodeFlags, NodeMeta, OpCode, OperandEnc, UnwindTier, UpqNode, ZoneTag,
     };
 
-    use super::{CraneliftTarget, compile_module_cranelift};
     #[cfg(feature = "cranelift-backend")]
     use super::inspect_cranelift_object;
+    use super::{CraneliftTarget, compile_module_cranelift};
 
     fn pure_meta(enc: OperandEnc) -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, enc)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            enc,
+        )
     }
 
     fn term_meta() -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            OperandEnc::Inline3,
+        )
     }
 
     fn const_i64(val: i64) -> UpqNode {
@@ -1121,38 +1192,127 @@ mod tests {
         let mut mk = CfgBuilder::new();
         let b0 = mk.new_block();
         mk.switch_to_block(b0);
-        let p0 = mk.emit(UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 0, 0, 0), TY_I64, DebugSpan::DUMMY);
-        let p1 = mk.emit(UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 1, 0, 0), TY_I64, DebugSpan::DUMMY);
-        let p2 = mk.emit(UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 2, 0, 0), TY_I64, DebugSpan::DUMMY);
+        let p0 = mk.emit(
+            UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 0, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let p1 = mk.emit(
+            UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 1, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let p2 = mk.emit(
+            UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 2, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
         let (off, len) = mk.push_ext_operands(&[p0.raw(), p1.raw(), p2.raw()]);
-        let st = mk.emit(UpqNode::new(OpCode::StructNew, pure_meta(OperandEnc::ExtSlice), pf, off, len, 0), TY_I64, DebugSpan::DUMMY);
-        mk.emit(UpqNode::new(OpCode::Return, term_meta(), tf, st.raw(), 0, 0), TY_UNIT, DebugSpan::DUMMY);
+        let st = mk.emit(
+            UpqNode::new(
+                OpCode::StructNew,
+                pure_meta(OperandEnc::ExtSlice),
+                pf,
+                off,
+                len,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        mk.emit(
+            UpqNode::new(OpCode::Return, term_meta(), tf, st.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
 
         // fn test_entry(flag) -> i64: builds Ledger(1000, 400, 1400), selects field 1 (400) if flag!=0 else field 0 (1000)
         let mut en = CfgBuilder::new();
         let eb0 = en.new_block();
         en.switch_to_block(eb0);
-        let flag = en.emit(UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 0, 0, 0), TY_I64, DebugSpan::DUMMY);
+        let flag = en.emit(
+            UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 0, 0, 0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
         let c1000 = en.emit(const_i64(1000), TY_I64, DebugSpan::DUMMY);
         let c400 = en.emit(const_i64(400), TY_I64, DebugSpan::DUMMY);
         let c1400 = en.emit(const_i64(1400), TY_I64, DebugSpan::DUMMY);
         let (aoff, alen) = en.push_ext_operands(&[c1000.raw(), c400.raw(), c1400.raw()]);
-        let led = en.emit(UpqNode::new(OpCode::Call, pure_meta(OperandEnc::ExtSlice), NodeFlags::EMPTY, 1, aoff, alen), TY_I64, DebugSpan::DUMMY);
-        let f0 = en.emit(UpqNode::new(OpCode::StructProj, pure_meta(OperandEnc::Inline3), pf, led.raw(), 0, 0), TY_I64, DebugSpan::DUMMY);
-        let f1 = en.emit(UpqNode::new(OpCode::StructProj, pure_meta(OperandEnc::Inline3), pf, led.raw(), 1, 0), TY_I64, DebugSpan::DUMMY);
-        let sel = en.emit(UpqNode::new(OpCode::CtSelect, pure_meta(OperandEnc::Inline3), pf, flag.raw(), f1.raw(), f0.raw()), TY_I64, DebugSpan::DUMMY);
-        en.emit(UpqNode::new(OpCode::Return, term_meta(), tf, sel.raw(), 0, 0), TY_UNIT, DebugSpan::DUMMY);
+        let led = en.emit(
+            UpqNode::new(
+                OpCode::Call,
+                pure_meta(OperandEnc::ExtSlice),
+                NodeFlags::EMPTY,
+                1,
+                aoff,
+                alen,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let f0 = en.emit(
+            UpqNode::new(
+                OpCode::StructProj,
+                pure_meta(OperandEnc::Inline3),
+                pf,
+                led.raw(),
+                0,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let f1 = en.emit(
+            UpqNode::new(
+                OpCode::StructProj,
+                pure_meta(OperandEnc::Inline3),
+                pf,
+                led.raw(),
+                1,
+                0,
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let sel = en.emit(
+            UpqNode::new(
+                OpCode::CtSelect,
+                pure_meta(OperandEnc::Inline3),
+                pf,
+                flag.raw(),
+                f1.raw(),
+                f0.raw(),
+            ),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        en.emit(
+            UpqNode::new(OpCode::Return, term_meta(), tf, sel.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
 
         module.fn_sigs.push(IrFnSig {
-            fn_def_id: 1, name: String::from("make_ledger"), param_count: 3,
-            param_types: vec![TY_I64, TY_I64, TY_I64], ret_type: TY_I64,
-            zone: ZoneTag::ZoneA, forbid_cow_clone: true, declared_effects: Vec::new(),
+            fn_def_id: 1,
+            name: String::from("make_ledger"),
+            param_count: 3,
+            param_types: vec![TY_I64, TY_I64, TY_I64],
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
             unwind_tier: UnwindTier::NoUnwind,
         });
         module.fn_sigs.push(IrFnSig {
-            fn_def_id: 2, name: String::from("test_entry"), param_count: 1,
-            param_types: vec![TY_I64], ret_type: TY_I64,
-            zone: ZoneTag::ZoneA, forbid_cow_clone: true, declared_effects: Vec::new(),
+            fn_def_id: 2,
+            name: String::from("test_entry"),
+            param_count: 1,
+            param_types: vec![TY_I64],
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
             unwind_tier: UnwindTier::NoUnwind,
         });
         module.functions.extend([mk.finish(1, 1), en.finish(2, 1)]);
@@ -1161,7 +1321,11 @@ mod tests {
         let res = compile_module_cranelift(&module, CraneliftTarget::Host)
             .expect("Cranelift compilation of StructNew/StructProj/CtSelect must succeed");
         let summary = inspect_cranelift_object(&res.object_bytes).expect("inspect object");
-        assert!(summary.exported_symbols.contains(&String::from("test_entry")));
+        assert!(
+            summary
+                .exported_symbols
+                .contains(&String::from("test_entry"))
+        );
 
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         {
@@ -1176,15 +1340,73 @@ mod tests {
             )
             .expect("write .c");
             let status = std::process::Command::new("cc")
-                .args([c_path.to_str().unwrap(), obj_path.to_str().unwrap(), "-o", bin_path.to_str().unwrap()])
+                .args([
+                    c_path.to_str().unwrap(),
+                    obj_path.to_str().unwrap(),
+                    "-o",
+                    bin_path.to_str().unwrap(),
+                ])
                 .status()
                 .expect("link with cc");
             assert!(status.success(), "cc link failed");
-            let run = std::process::Command::new(&bin_path).status().expect("run clif binary");
+            let run = std::process::Command::new(&bin_path)
+                .status()
+                .expect("run clif binary");
             let _ = std::fs::remove_file(&obj_path);
             let _ = std::fs::remove_file(&c_path);
             let _ = std::fs::remove_file(&bin_path);
-            assert!(run.success(), "Cranelift StructNew/StructProj/CtSelect runtime verification failed");
+            assert!(
+                run.success(),
+                "Cranelift StructNew/StructProj/CtSelect runtime verification failed"
+            );
         }
+    }
+
+    #[cfg(feature = "cranelift-backend")]
+    #[test]
+    fn cranelift_executable_obj_exports_gift_entry_main_without_clashing() {
+        let mut module = UpqModule::new("clif_exe_entry_test");
+        module.intern_default_types();
+        let tf = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        let mut cfg = CfgBuilder::new();
+        let b0 = cfg.new_block();
+        cfg.switch_to_block(b0);
+        let c42 = cfg.emit(const_i64(42), TY_I64, DebugSpan::DUMMY);
+        cfg.emit(
+            UpqNode::new(OpCode::Return, term_meta(), tf, c42.raw(), 0, 0),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id: 1,
+            name: String::from("main"),
+            param_count: 0,
+            param_types: Vec::new(),
+            ret_type: TY_I64,
+            zone: ZoneTag::ZoneA,
+            forbid_cow_clone: true,
+            declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.functions.push(cfg.finish(1, 0));
+        module.entry_fn_id = Some(1);
+
+        let obj = super::compile_module_cranelift_executable_obj(&module)
+            .expect("Cranelift executable object compilation should succeed");
+        let summary = inspect_cranelift_object(&obj).expect("inspect executable object");
+        assert!(
+            summary
+                .exported_symbols
+                .contains(&String::from(super::CRANELIFT_ENTRY_SYMBOL)),
+            "expected `{}` in exported symbols, got {:?}",
+            super::CRANELIFT_ENTRY_SYMBOL,
+            summary.exported_symbols
+        );
+        assert!(
+            !summary.exported_symbols.contains(&String::from("main")),
+            "executable object must not export `main` directly (would clash with C shim)"
+        );
     }
 }

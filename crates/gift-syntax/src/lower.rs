@@ -38,11 +38,15 @@ pub struct LowerResult {
 impl LowerResult {
     /// Returns `true` if lowering emitted any error diagnostics.
     #[must_use]
-    pub fn has_errors(&self) -> bool { !self.diagnostics.is_empty() }
+    pub fn has_errors(&self) -> bool {
+        !self.diagnostics.is_empty()
+    }
 
     /// Returns `true` if lowering completed with zero diagnostics.
     #[must_use]
-    pub fn is_ok(&self) -> bool { self.diagnostics.is_empty() }
+    pub fn is_ok(&self) -> bool {
+        self.diagnostics.is_empty()
+    }
 }
 
 /// Lowers a parsed Gift `SourceFile` CST into an [`UpqModule`] with valid
@@ -55,7 +59,10 @@ impl LowerResult {
 pub fn lower_source_file(module_name: &str, root: &CstNode, src: &str) -> LowerResult {
     let mut lowerer = ModuleLowerer::new(module_name, src);
     lowerer.lower_root(root);
-    LowerResult { module: lowerer.module, diagnostics: lowerer.diagnostics }
+    LowerResult {
+        module: lowerer.module,
+        diagnostics: lowerer.diagnostics,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -72,15 +79,34 @@ const FLAGS_TERM: NodeFlags =
     NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
 
 const BUILTIN_TYPES: &[(&str, TypeId)] = &[
-    ("Unit", TY_UNIT), ("Bool", TY_BOOL), ("Int", TY_I64), ("I64", TY_I64),
-    ("I32", TY_I64), ("I16", TY_I64), ("I8", TY_I64), ("ISize", TY_I64),
-    ("U64", TY_U64), ("U32", TY_U64), ("U16", TY_U64), ("U8", TY_U64),
-    ("USize", TY_U64), ("Float", TY_F64), ("F64", TY_F64), ("F32", TY_F64),
-    ("Decimal", TY_F64), ("Str", TY_STR), ("String", TY_STR),
+    ("Unit", TY_UNIT),
+    ("Bool", TY_BOOL),
+    ("Int", TY_I64),
+    ("I64", TY_I64),
+    ("I32", TY_I64),
+    ("I16", TY_I64),
+    ("I8", TY_I64),
+    ("ISize", TY_I64),
+    ("U64", TY_U64),
+    ("U32", TY_U64),
+    ("U16", TY_U64),
+    ("U8", TY_U64),
+    ("USize", TY_U64),
+    ("Float", TY_F64),
+    ("F64", TY_F64),
+    ("F32", TY_F64),
+    ("Decimal", TY_F64),
+    ("Str", TY_STR),
+    ("String", TY_STR),
 ];
 
 const INT_RADIX_PREFIXES: &[(&str, u32)] = &[
-    ("0x", 16), ("0X", 16), ("0b", 2), ("0B", 2), ("0o", 8), ("0O", 8),
+    ("0x", 16),
+    ("0X", 16),
+    ("0b", 2),
+    ("0B", 2),
+    ("0o", 8),
+    ("0O", 8),
 ];
 
 const CONTRACT_KINDS: &[(SyntaxKind, &str)] = &[
@@ -91,20 +117,107 @@ const CONTRACT_KINDS: &[(SyntaxKind, &str)] = &[
 
 /// Unified binary & compound-assignment operator row:
 /// `(bin_tok, assign_tok, signed_op, unsigned_op, float_op, unwind, flags)`.
-type BinOpRow =
-    (SyntaxKind, SyntaxKind, OpCode, OpCode, Option<OpCode>, UnwindTier, NodeFlags);
+type BinOpRow = (
+    SyntaxKind,
+    SyntaxKind,
+    OpCode,
+    OpCode,
+    Option<OpCode>,
+    UnwindTier,
+    NodeFlags,
+);
 
 const BINOP_TABLE: &[BinOpRow] = &[
-    (SyntaxKind::Plus, SyntaxKind::PlusEq, OpCode::IAdd, OpCode::IAdd, Some(OpCode::FAdd), UnwindTier::NoUnwind, FLAGS_PURE_COMM_ASSOC),
-    (SyntaxKind::Minus, SyntaxKind::MinusEq, OpCode::ISub, OpCode::ISub, Some(OpCode::FSub), UnwindTier::NoUnwind, FLAGS_PURE),
-    (SyntaxKind::Star, SyntaxKind::StarEq, OpCode::IMul, OpCode::IMul, Some(OpCode::FMul), UnwindTier::NoUnwind, FLAGS_PURE_COMM_ASSOC),
-    (SyntaxKind::Slash, SyntaxKind::SlashEq, OpCode::IDivS, OpCode::IDivU, Some(OpCode::FDiv), UnwindTier::BoundedAbort, NodeFlags::EMPTY),
-    (SyntaxKind::Percent, SyntaxKind::PercentEq, OpCode::IRemS, OpCode::IRemU, Some(OpCode::FRem), UnwindTier::BoundedAbort, NodeFlags::EMPTY),
-    (SyntaxKind::Amp, SyntaxKind::AmpEq, OpCode::BitAnd, OpCode::BitAnd, None, UnwindTier::NoUnwind, FLAGS_PURE_COMM),
-    (SyntaxKind::Pipe, SyntaxKind::PipeEq, OpCode::BitOr, OpCode::BitOr, None, UnwindTier::NoUnwind, FLAGS_PURE_COMM),
-    (SyntaxKind::Caret, SyntaxKind::CaretEq, OpCode::BitXor, OpCode::BitXor, None, UnwindTier::NoUnwind, FLAGS_PURE_COMM),
-    (SyntaxKind::Shl, SyntaxKind::ShlEq, OpCode::Shl, OpCode::Shl, None, UnwindTier::NoUnwind, FLAGS_PURE),
-    (SyntaxKind::Shr, SyntaxKind::ShrEq, OpCode::ShrS, OpCode::ShrU, None, UnwindTier::NoUnwind, FLAGS_PURE),
+    (
+        SyntaxKind::Plus,
+        SyntaxKind::PlusEq,
+        OpCode::IAdd,
+        OpCode::IAdd,
+        Some(OpCode::FAdd),
+        UnwindTier::NoUnwind,
+        FLAGS_PURE_COMM_ASSOC,
+    ),
+    (
+        SyntaxKind::Minus,
+        SyntaxKind::MinusEq,
+        OpCode::ISub,
+        OpCode::ISub,
+        Some(OpCode::FSub),
+        UnwindTier::NoUnwind,
+        FLAGS_PURE,
+    ),
+    (
+        SyntaxKind::Star,
+        SyntaxKind::StarEq,
+        OpCode::IMul,
+        OpCode::IMul,
+        Some(OpCode::FMul),
+        UnwindTier::NoUnwind,
+        FLAGS_PURE_COMM_ASSOC,
+    ),
+    (
+        SyntaxKind::Slash,
+        SyntaxKind::SlashEq,
+        OpCode::IDivS,
+        OpCode::IDivU,
+        Some(OpCode::FDiv),
+        UnwindTier::BoundedAbort,
+        NodeFlags::EMPTY,
+    ),
+    (
+        SyntaxKind::Percent,
+        SyntaxKind::PercentEq,
+        OpCode::IRemS,
+        OpCode::IRemU,
+        Some(OpCode::FRem),
+        UnwindTier::BoundedAbort,
+        NodeFlags::EMPTY,
+    ),
+    (
+        SyntaxKind::Amp,
+        SyntaxKind::AmpEq,
+        OpCode::BitAnd,
+        OpCode::BitAnd,
+        None,
+        UnwindTier::NoUnwind,
+        FLAGS_PURE_COMM,
+    ),
+    (
+        SyntaxKind::Pipe,
+        SyntaxKind::PipeEq,
+        OpCode::BitOr,
+        OpCode::BitOr,
+        None,
+        UnwindTier::NoUnwind,
+        FLAGS_PURE_COMM,
+    ),
+    (
+        SyntaxKind::Caret,
+        SyntaxKind::CaretEq,
+        OpCode::BitXor,
+        OpCode::BitXor,
+        None,
+        UnwindTier::NoUnwind,
+        FLAGS_PURE_COMM,
+    ),
+    (
+        SyntaxKind::Shl,
+        SyntaxKind::ShlEq,
+        OpCode::Shl,
+        OpCode::Shl,
+        None,
+        UnwindTier::NoUnwind,
+        FLAGS_PURE,
+    ),
+    (
+        SyntaxKind::Shr,
+        SyntaxKind::ShrEq,
+        OpCode::ShrS,
+        OpCode::ShrU,
+        None,
+        UnwindTier::NoUnwind,
+        FLAGS_PURE,
+    ),
 ];
 
 const CMP_TABLE: &[(SyntaxKind, CmpPred, CmpPred)] = &[
@@ -117,15 +230,41 @@ const CMP_TABLE: &[(SyntaxKind, CmpPred, CmpPred)] = &[
 ];
 
 const REMAP_INLINE1_OPS: &[OpCode] = &[
-    OpCode::Branch, OpCode::Return, OpCode::INeg, OpCode::FNeg, OpCode::BitNot,
-    OpCode::Assert, OpCode::Assume, OpCode::Load, OpCode::SliceLen, OpCode::StructProj,
+    OpCode::Branch,
+    OpCode::Return,
+    OpCode::INeg,
+    OpCode::FNeg,
+    OpCode::BitNot,
+    OpCode::Assert,
+    OpCode::Assume,
+    OpCode::Load,
+    OpCode::SliceLen,
+    OpCode::StructProj,
 ];
 
 const REMAP_INLINE2_OPS: &[OpCode] = &[
-    OpCode::IAdd, OpCode::ISub, OpCode::IMul, OpCode::IDivS, OpCode::IDivU, OpCode::IRemS,
-    OpCode::IRemU, OpCode::FAdd, OpCode::FSub, OpCode::FMul, OpCode::FDiv, OpCode::FRem,
-    OpCode::BitAnd, OpCode::BitOr, OpCode::BitXor, OpCode::Shl, OpCode::ShrS, OpCode::ShrU,
-    OpCode::ICmp, OpCode::FCmp, OpCode::Store, OpCode::SliceGet,
+    OpCode::IAdd,
+    OpCode::ISub,
+    OpCode::IMul,
+    OpCode::IDivS,
+    OpCode::IDivU,
+    OpCode::IRemS,
+    OpCode::IRemU,
+    OpCode::FAdd,
+    OpCode::FSub,
+    OpCode::FMul,
+    OpCode::FDiv,
+    OpCode::FRem,
+    OpCode::BitAnd,
+    OpCode::BitOr,
+    OpCode::BitXor,
+    OpCode::Shl,
+    OpCode::ShrS,
+    OpCode::ShrU,
+    OpCode::ICmp,
+    OpCode::FCmp,
+    OpCode::Store,
+    OpCode::SliceGet,
 ];
 
 const REMAP_EXT_AGG_OPS: &[OpCode] = &[OpCode::TupleNew, OpCode::ArrayNew, OpCode::StructNew];
@@ -134,15 +273,31 @@ const REMAP_EXT_AGG_OPS: &[OpCode] = &[OpCode::TupleNew, OpCode::ArrayNew, OpCod
 // CST Navigation, Literal Parsing, and Wire-Tag Synthesis Helpers
 // ---------------------------------------------------------------------------
 
-const fn to_debug_span(r: TextRange) -> DebugSpan { DebugSpan { start: r.start, end: r.end } }
-const fn is_lower_ident_token(k: SyntaxKind) -> bool { matches!(k, SyntaxKind::LowerIdent | SyntaxKind::KwIn | SyntaxKind::KwBy) }
-const fn is_expr_or_block(n: &CstNode) -> bool { n.kind().is_expr() || matches!(n.kind(), SyntaxKind::Block) }
+const fn to_debug_span(r: TextRange) -> DebugSpan {
+    DebugSpan {
+        start: r.start,
+        end: r.end,
+    }
+}
+const fn is_lower_ident_token(k: SyntaxKind) -> bool {
+    matches!(
+        k,
+        SyntaxKind::LowerIdent | SyntaxKind::KwIn | SyntaxKind::KwBy
+    )
+}
+const fn is_expr_or_block(n: &CstNode) -> bool {
+    n.kind().is_expr() || matches!(n.kind(), SyntaxKind::Block)
+}
 fn slice_node<'a>(node: &CstNode, src: &'a str) -> &'a str {
     let r = node.text_range();
-    src.get(r.start as usize..r.end as usize).unwrap_or("").trim()
+    src.get(r.start as usize..r.end as usize)
+        .unwrap_or("")
+        .trim()
 }
 fn direct_tokens(node: &CstNode) -> impl Iterator<Item = &CstToken> {
-    node.children().iter().filter_map(CstElement::as_token)
+    node.children()
+        .iter()
+        .filter_map(CstElement::as_token)
         .filter(|t| !t.kind().is_trivia() && t.kind() != SyntaxKind::VirtualSemi)
 }
 fn first_direct_token<'a>(node: &'a CstNode, kind: SyntaxKind) -> Option<&'a CstToken> {
@@ -172,7 +327,9 @@ fn first_type_child(node: &CstNode) -> Option<&CstNode> {
 }
 fn ident_pat_name(node: &CstNode) -> Option<&str> {
     let pat = node.child_nodes().find(|c| c.kind().is_pattern())?;
-    (pat.kind() == SyntaxKind::IdentPat).then(|| first_lower_ident_token(pat).map(CstToken::text)).flatten()
+    (pat.kind() == SyntaxKind::IdentPat)
+        .then(|| first_lower_ident_token(pat).map(CstToken::text))
+        .flatten()
 }
 
 fn collect_assigned_vars(node: &CstNode, out: &mut HashSet<String>) {
@@ -198,10 +355,14 @@ fn has_break_with_value(node: &CstNode) -> bool {
 
 fn extract_type_name(node: &CstNode, src: &str) -> String {
     match node.kind() {
-        SyntaxKind::TypePath => first_direct_token(node, SyntaxKind::UpperIdent)
-            .map_or_else(|| slice_node(node, src).to_string(), |u| u.text().to_string()),
-        SyntaxKind::TypeExpr => child_of_kind(node, SyntaxKind::TypePath)
-            .map_or_else(|| slice_node(node, src).to_string(), |tp| extract_type_name(tp, src)),
+        SyntaxKind::TypePath => first_direct_token(node, SyntaxKind::UpperIdent).map_or_else(
+            || slice_node(node, src).to_string(),
+            |u| u.text().to_string(),
+        ),
+        SyntaxKind::TypeExpr => child_of_kind(node, SyntaxKind::TypePath).map_or_else(
+            || slice_node(node, src).to_string(),
+            |tp| extract_type_name(tp, src),
+        ),
         SyntaxKind::TupleType if first_type_child(node).is_none() => String::from("Unit"),
         _ => slice_node(node, src).to_string(),
     }
@@ -214,17 +375,28 @@ fn parse_int_literal(raw: &str) -> Option<i64> {
             return u64::from_str_radix(rest, radix).ok().map(|v| v as i64);
         }
     }
-    cleaned.parse::<i64>().ok().or_else(|| cleaned.parse::<u64>().ok().map(|v| v as i64))
+    cleaned
+        .parse::<i64>()
+        .ok()
+        .or_else(|| cleaned.parse::<u64>().ok().map(|v| v as i64))
 }
 
 fn parse_unit_literal_int(raw: &str) -> Option<i64> {
-    let digits: String = raw.chars().take_while(|c| c.is_ascii_digit() || *c == '_')
-        .filter(|&c| c != '_').collect();
-    (!digits.is_empty()).then(|| digits.parse::<i64>().ok()).flatten()
+    let digits: String = raw
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '_')
+        .filter(|&c| c != '_')
+        .collect();
+    (!digits.is_empty())
+        .then(|| digits.parse::<i64>().ok())
+        .flatten()
 }
 
 fn extract_wire_tag(node: &CstNode) -> Option<u32> {
-    let lit = first_direct_token(child_of_kind(node, SyntaxKind::WireTag)?, SyntaxKind::IntLit)?;
+    let lit = first_direct_token(
+        child_of_kind(node, SyntaxKind::WireTag)?,
+        SyntaxKind::IntLit,
+    )?;
     u32::try_from(parse_int_literal(lit.text())?).ok()
 }
 
@@ -248,7 +420,10 @@ fn synthesize_record_wire_tags(
             _ => {}
         }
     }
-    let tags = synthesize_wire_tags(&field_specs, (!tombstones.is_empty()).then_some(&tombstones))?;
+    let tags = synthesize_wire_tags(
+        &field_specs,
+        (!tombstones.is_empty()).then_some(&tombstones),
+    )?;
     Ok((field_specs.len(), tags))
 }
 
@@ -287,7 +462,10 @@ impl<'a> ModuleLowerer<'a> {
             src,
             module,
             diagnostics: Vec::new(),
-            type_by_name: BUILTIN_TYPES.iter().map(|&(n, t)| (String::from(n), t)).collect(),
+            type_by_name: BUILTIN_TYPES
+                .iter()
+                .map(|&(n, t)| (String::from(n), t))
+                .collect(),
             variant_tags: HashMap::new(),
             module_consts: HashMap::new(),
             module_imports: Vec::new(),
@@ -299,7 +477,8 @@ impl<'a> ModuleLowerer<'a> {
     }
 
     fn push_diag(&mut self, span: DebugSpan, msg: String) {
-        self.diagnostics.push(Diagnostic::new(DiagCode::ETypAmbiguous, span, msg));
+        self.diagnostics
+            .push(Diagnostic::new(DiagCode::ETypAmbiguous, span, msg));
     }
 
     fn intern_effect(&mut self, name: &str) -> u32 {
@@ -327,8 +506,14 @@ impl<'a> ModuleLowerer<'a> {
         let id = TypeId(self.next_type_id);
         self.next_type_id = self.next_type_id.saturating_add(1);
         self.module.types.push(IrTypeInfo {
-            id, name: name.to_string(), is_copy, is_linear: false, is_secret,
-            field_count, size_bytes, align_bytes,
+            id,
+            name: name.to_string(),
+            is_copy,
+            is_linear: false,
+            is_secret,
+            field_count,
+            size_bytes,
+            align_bytes,
         });
         self.type_by_name.insert(name.to_string(), id);
         id
@@ -359,8 +544,10 @@ impl<'a> ModuleLowerer<'a> {
         let (mut params, mut param_types) = (Vec::new(), Vec::new());
         if let Some(list) = child_of_kind(node, list_kind) {
             for param in children_of_kind(list, item_kind) {
-                let pname = first_lower_ident_token(param)
-                    .map_or_else(|| format!("{prefix}{}", params.len()), |t| t.text().to_string());
+                let pname = first_lower_ident_token(param).map_or_else(
+                    || format!("{prefix}{}", params.len()),
+                    |t| t.text().to_string(),
+                );
                 let pty = self.resolve_type_opt(param, TY_I64);
                 params.push((pname, pty));
                 param_types.push(pty);
@@ -382,9 +569,15 @@ impl<'a> ModuleLowerer<'a> {
         self.next_fn_def_id = self.next_fn_def_id.saturating_add(1);
         let param_count = u32::try_from(param_types.len()).unwrap_or(u32::MAX);
         self.module.fn_sigs.push(IrFnSig {
-            fn_def_id, name: name.clone(), param_count, param_types, ret_type, zone,
+            fn_def_id,
+            name: name.clone(),
+            param_count,
+            param_types,
+            ret_type,
+            zone,
             forbid_cow_clone: zone == ZoneTag::ZoneA && unwind_tier == UnwindTier::NoUnwind,
-            declared_effects, unwind_tier,
+            declared_effects,
+            unwind_tier,
         });
         self.fn_by_name.insert(name, (fn_def_id, ret_type));
         fn_def_id
@@ -397,11 +590,27 @@ impl<'a> ModuleLowerer<'a> {
             return Some(existing);
         }
         let (param_types, ret_type, zone, unwind_tier) = match intr {
-            BuiltinIntrinsic::PrintI64 => (vec![TY_I64], TY_UNIT, ZoneTag::ZoneB, UnwindTier::NoUnwind),
-            BuiltinIntrinsic::WriteStdout => (vec![TY_STR], TY_UNIT, ZoneTag::ZoneB, UnwindTier::NoUnwind),
-            BuiltinIntrinsic::Trap => (Vec::new(), TY_UNIT, ZoneTag::ZoneA, UnwindTier::BoundedAbort),
+            BuiltinIntrinsic::PrintI64 => {
+                (vec![TY_I64], TY_UNIT, ZoneTag::ZoneB, UnwindTier::NoUnwind)
+            }
+            BuiltinIntrinsic::WriteStdout => {
+                (vec![TY_STR], TY_UNIT, ZoneTag::ZoneB, UnwindTier::NoUnwind)
+            }
+            BuiltinIntrinsic::Trap => (
+                Vec::new(),
+                TY_UNIT,
+                ZoneTag::ZoneA,
+                UnwindTier::BoundedAbort,
+            ),
         };
-        let id = self.register_fn_sig(sym.to_string(), param_types, ret_type, zone, Vec::new(), unwind_tier);
+        let id = self.register_fn_sig(
+            sym.to_string(),
+            param_types,
+            ret_type,
+            zone,
+            Vec::new(),
+            unwind_tier,
+        );
         Some((id, ret_type))
     }
 
@@ -419,7 +628,9 @@ impl<'a> ModuleLowerer<'a> {
                     if let Some(tok) = first_direct_token(item, SyntaxKind::UpperIdent) {
                         let name = tok.text();
                         let _ = self.intern_effect(name);
-                        let methods = u32::try_from(children_of_kind(item, SyntaxKind::PortMember).count()).unwrap_or(u32::MAX);
+                        let methods =
+                            u32::try_from(children_of_kind(item, SyntaxKind::PortMember).count())
+                                .unwrap_or(u32::MAX);
                         let ty_id = self.intern_named_type(name, false, false, methods, 8, 8);
                         self.module.port_type_ids.insert(ty_id.raw());
                     }
@@ -443,7 +654,8 @@ impl<'a> ModuleLowerer<'a> {
     }
 
     fn register_type_decl(&mut self, node: &CstNode) {
-        let Some(name) = first_direct_token(node, SyntaxKind::UpperIdent).map(CstToken::text) else {
+        let Some(name) = first_direct_token(node, SyntaxKind::UpperIdent).map(CstToken::text)
+        else {
             return;
         };
         if let Some(record_body) = child_of_kind(node, SyntaxKind::RecordBody) {
@@ -457,30 +669,36 @@ impl<'a> ModuleLowerer<'a> {
                     children_of_kind(record_body, SyntaxKind::FieldDecl).count()
                 }
             };
-            let fields: Vec<(String, TypeId)> = children_of_kind(record_body, SyntaxKind::FieldDecl)
-                .enumerate()
-                .map(|(idx, field)| {
-                    let fname = first_lower_ident_token(field)
-                        .map_or_else(|| format!("field_{idx}"), |t| t.text().to_string());
-                    (fname, self.resolve_type_opt(field, TY_I64))
-                })
-                .collect();
+            let fields: Vec<(String, TypeId)> =
+                children_of_kind(record_body, SyntaxKind::FieldDecl)
+                    .enumerate()
+                    .map(|(idx, field)| {
+                        let fname = first_lower_ident_token(field)
+                            .map_or_else(|| format!("field_{idx}"), |t| t.text().to_string());
+                        (fname, self.resolve_type_opt(field, TY_I64))
+                    })
+                    .collect();
             let fc = u32::try_from(count).unwrap_or(u32::MAX);
             let ty_id = self.intern_named_type(name, true, false, fc, fc.saturating_mul(8), 8);
             if !fields.is_empty() {
                 self.module.type_fields.insert(ty_id.raw(), fields);
             }
         } else if let Some(sum_body) = child_of_kind(node, SyntaxKind::SumBody) {
-            let variants: Vec<&CstNode> = children_of_kind(sum_body, SyntaxKind::VariantDecl).collect();
+            let variants: Vec<&CstNode> =
+                children_of_kind(sum_body, SyntaxKind::VariantDecl).collect();
             let vc = u32::try_from(variants.len()).unwrap_or(u32::MAX);
             let has_payload = variants.iter().any(|v| {
-                v.child_nodes().any(|c| c.kind().is_type() || c.kind() == SyntaxKind::RecordBody)
+                v.child_nodes()
+                    .any(|c| c.kind().is_type() || c.kind() == SyntaxKind::RecordBody)
             });
             let (sz, al) = if has_payload { (16, 8) } else { (4, 4) };
             let sum_ty = self.intern_named_type(name, !has_payload, false, vc, sz, al);
             for (idx, vdecl) in variants.iter().enumerate() {
                 if let Some(vtok) = first_direct_token(vdecl, SyntaxKind::UpperIdent) {
-                    self.variant_tags.insert(vtok.text().to_string(), (u32::try_from(idx).unwrap_or(u32::MAX), sum_ty));
+                    self.variant_tags.insert(
+                        vtok.text().to_string(),
+                        (u32::try_from(idx).unwrap_or(u32::MAX), sum_ty),
+                    );
                 }
             }
         } else if let Some(alias_ty) = first_type_child(node) {
@@ -509,12 +727,32 @@ impl<'a> ModuleLowerer<'a> {
     }
 
     fn lower_lambda_expr(&mut self, node: &CstNode, zone: ZoneTag) -> u64 {
-        let (params, param_types) =
-            self.collect_params(node, SyntaxKind::LambdaParamList, SyntaxKind::LambdaParam, "_lp");
+        let (params, param_types) = self.collect_params(
+            node,
+            SyntaxKind::LambdaParamList,
+            SyntaxKind::LambdaParam,
+            "_lp",
+        );
         let name = format!("__lambda_{}", self.next_fn_def_id);
-        let fn_def_id = self.register_fn_sig(name.clone(), param_types, TY_I64, zone, Vec::new(), UnwindTier::NoUnwind);
-        self.module.fn_param_names.insert(fn_def_id, params.iter().map(|(n, _)| n.clone()).collect());
-        let pending = PendingFn { fn_def_id, name, params, ret_type: TY_I64, zone, node };
+        let fn_def_id = self.register_fn_sig(
+            name.clone(),
+            param_types,
+            TY_I64,
+            zone,
+            Vec::new(),
+            UnwindTier::NoUnwind,
+        );
+        self.module
+            .fn_param_names
+            .insert(fn_def_id, params.iter().map(|(n, _)| n.clone()).collect());
+        let pending = PendingFn {
+            fn_def_id,
+            name,
+            params,
+            ret_type: TY_I64,
+            zone,
+            node,
+        };
         let arena = self.lower_fn_body(&pending);
         self.module.functions.push(arena);
         fn_def_id
@@ -527,9 +765,13 @@ impl<'a> ModuleLowerer<'a> {
         let name = first_lower_ident_token(node)
             .map(|t| t.text().to_string())
             .or_else(|| enclosing_fn.map(str::to_string));
-        let expr_src =
-            first_expr_child(node).map_or_else(String::new, |e| slice_node(e, self.src).to_string());
-        self.module.contracts.push(ContractDef { kind: kind.to_string(), name, expr_src });
+        let expr_src = first_expr_child(node)
+            .map_or_else(String::new, |e| slice_node(e, self.src).to_string());
+        self.module.contracts.push(ContractDef {
+            kind: kind.to_string(),
+            name,
+            expr_src,
+        });
     }
 
     fn register_fn_decl(&mut self, node: &'a CstNode) -> Option<PendingFn<'a>> {
@@ -548,16 +790,32 @@ impl<'a> ModuleLowerer<'a> {
             }
         }
 
-        let zone = if declared_effects.is_empty() { ZoneTag::ZoneA } else { ZoneTag::ZoneB };
+        let zone = if declared_effects.is_empty() {
+            ZoneTag::ZoneA
+        } else {
+            ZoneTag::ZoneB
+        };
         let param_names: Vec<String> = params.iter().map(|(n, _)| n.clone()).collect();
         let fn_def_id = self.register_fn_sig(
-            name.clone(), param_types, ret_type, zone, declared_effects, UnwindTier::NoUnwind,
+            name.clone(),
+            param_types,
+            ret_type,
+            zone,
+            declared_effects,
+            UnwindTier::NoUnwind,
         );
         self.module.fn_param_names.insert(fn_def_id, param_names);
         if name == "main" && self.module.entry_fn_id.is_none() {
             self.module.entry_fn_id = Some(fn_def_id);
         }
-        Some(PendingFn { fn_def_id, name, params, ret_type, zone, node })
+        Some(PendingFn {
+            fn_def_id,
+            name,
+            params,
+            ret_type,
+            zone,
+            node,
+        })
     }
 
     fn lower_fn_body(&mut self, pending: &PendingFn<'_>) -> UpqFunctionArena {
@@ -570,7 +828,12 @@ impl<'a> ModuleLowerer<'a> {
 
         let fn_span = to_debug_span(pending.node.text_range());
         for (idx, (pname, pty)) in pending.params.iter().enumerate() {
-            let node_id = fn_lower.emit_pure(OpCode::Param, [u32::try_from(idx).unwrap_or(u32::MAX), 0, 0], *pty, fn_span);
+            let node_id = fn_lower.emit_pure(
+                OpCode::Param,
+                [u32::try_from(idx).unwrap_or(u32::MAX), 0, 0],
+                *pty,
+                fn_span,
+            );
             fn_lower.bind_local(pname.clone(), node_id, *pty, fn_span);
         }
 
@@ -590,9 +853,13 @@ impl<'a> ModuleLowerer<'a> {
         if !raw_local_names.is_empty() {
             let mut remapped = BTreeMap::new();
             for (raw_id, name) in raw_local_names {
-                remapped.entry(remap_node_raw(raw_id, &node_map)).or_insert(name);
+                remapped
+                    .entry(remap_node_raw(raw_id, &node_map))
+                    .or_insert(name);
             }
-            self.module.fn_local_names.insert(pending.fn_def_id, remapped);
+            self.module
+                .fn_local_names
+                .insert(pending.fn_def_id, remapped);
         }
         arena
     }
@@ -635,14 +902,22 @@ impl<'m, 's> FnLowerer<'m, 's> {
         assigned_vars: HashSet<String>,
     ) -> Self {
         Self {
-            module_lowerer, fn_name: fn_name.to_string(), zone, cfg: CfgBuilder::new(),
-            scopes: vec![HashMap::new()], assigned_vars, loops: Vec::new(),
-            next_slot_idx: 0, local_names: BTreeMap::new(),
+            module_lowerer,
+            fn_name: fn_name.to_string(),
+            zone,
+            cfg: CfgBuilder::new(),
+            scopes: vec![HashMap::new()],
+            assigned_vars,
+            loops: Vec::new(),
+            next_slot_idx: 0,
+            local_names: BTreeMap::new(),
         }
     }
 
     fn is_current_terminated(&self) -> bool {
-        self.cfg.current_block().is_some_and(|b| self.cfg.is_block_terminated(b))
+        self.cfg
+            .current_block()
+            .is_some_and(|b| self.cfg.is_block_terminated(b))
     }
 
     fn pop_scope(&mut self) {
@@ -659,7 +934,9 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
     fn bind_local(&mut self, name: String, init_val: NodeId, ty: TypeId, span: DebugSpan) {
         if init_val.is_some() {
-            self.local_names.entry(init_val.raw()).or_insert_with(|| name.clone());
+            self.local_names
+                .entry(init_val.raw())
+                .or_insert_with(|| name.clone());
         }
         if self.assigned_vars.contains(&name) {
             let slot = self.alloc_stack_slot(ty, span);
@@ -673,7 +950,15 @@ impl<'m, 's> FnLowerer<'m, 's> {
     fn alloc_stack_slot(&mut self, ty: TypeId, span: DebugSpan) -> NodeId {
         let slot_idx = self.next_slot_idx;
         self.next_slot_idx = self.next_slot_idx.saturating_add(1);
-        self.emit_inline(OpCode::StackSlot, UnwindTier::NoUnwind, MultGrade::Unrestricted, NodeFlags::EMPTY, [slot_idx, 8, 8], ty, span)
+        self.emit_inline(
+            OpCode::StackSlot,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY,
+            [slot_idx, 8, 8],
+            ty,
+            span,
+        )
     }
 
     fn update_var(&mut self, name: &str, new_val: NodeId, ty: TypeId, span: DebugSpan) -> bool {
@@ -709,41 +994,122 @@ impl<'m, 's> FnLowerer<'m, 's> {
         span: DebugSpan,
     ) -> NodeId {
         let meta = NodeMeta::pack(self.zone, unwind, mult, OperandEnc::Inline3);
-        self.cfg.emit(UpqNode::new(op, meta, flags, args[0], args[1], args[2]), ty, span)
+        self.cfg.emit(
+            UpqNode::new(op, meta, flags, args[0], args[1], args[2]),
+            ty,
+            span,
+        )
     }
 
     fn emit_pure(&mut self, op: OpCode, args: [u32; 3], ty: TypeId, span: DebugSpan) -> NodeId {
-        self.emit_inline(op, UnwindTier::NoUnwind, MultGrade::Unrestricted, FLAGS_PURE, args, ty, span)
+        self.emit_inline(
+            op,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            FLAGS_PURE,
+            args,
+            ty,
+            span,
+        )
     }
 
-    fn emit_ext(&mut self, op: OpCode, flags: NodeFlags, args: [u32; 3], ty: TypeId, span: DebugSpan) -> NodeId {
-        let meta = NodeMeta::pack(self.zone, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::ExtSlice);
-        self.cfg.emit(UpqNode::new(op, meta, flags, args[0], args[1], args[2]), ty, span)
+    fn emit_ext(
+        &mut self,
+        op: OpCode,
+        flags: NodeFlags,
+        args: [u32; 3],
+        ty: TypeId,
+        span: DebugSpan,
+    ) -> NodeId {
+        let meta = NodeMeta::pack(
+            self.zone,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            OperandEnc::ExtSlice,
+        );
+        self.cfg.emit(
+            UpqNode::new(op, meta, flags, args[0], args[1], args[2]),
+            ty,
+            span,
+        )
     }
 
-    fn emit_ext_agg(&mut self, op: OpCode, elems: &[u32], ty: TypeId, span: DebugSpan) -> (NodeId, TypeId) {
+    fn emit_ext_agg(
+        &mut self,
+        op: OpCode,
+        elems: &[u32],
+        ty: TypeId,
+        span: DebugSpan,
+    ) -> (NodeId, TypeId) {
         let (off, len) = self.cfg.push_ext_operands(elems);
         (self.emit_ext(op, FLAGS_PURE, [off, len, 0], ty, span), ty)
     }
 
     fn emit_load(&mut self, slot: NodeId, ty: TypeId, span: DebugSpan) -> NodeId {
-        self.emit_inline(OpCode::Load, UnwindTier::NoUnwind, MultGrade::Unrestricted, NodeFlags::EMPTY, [slot.raw(), 0, 0], ty, span)
+        self.emit_inline(
+            OpCode::Load,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY,
+            [slot.raw(), 0, 0],
+            ty,
+            span,
+        )
     }
     fn emit_store(&mut self, slot: NodeId, val: NodeId, span: DebugSpan) {
-        self.emit_inline(OpCode::Store, UnwindTier::NoUnwind, MultGrade::Zero, FLAGS_PINNED, [slot.raw(), val.raw(), 0], TY_UNIT, span);
+        self.emit_inline(
+            OpCode::Store,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            FLAGS_PINNED,
+            [slot.raw(), val.raw(), 0],
+            TY_UNIT,
+            span,
+        );
     }
     fn emit_slice_get(&mut self, base: NodeId, idx: NodeId, span: DebugSpan) -> NodeId {
-        self.emit_inline(OpCode::SliceGet, UnwindTier::BoundedAbort, MultGrade::Unrestricted, NodeFlags::EMPTY, [base.raw(), idx.raw(), 0], TY_I64, span)
+        self.emit_inline(
+            OpCode::SliceGet,
+            UnwindTier::BoundedAbort,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY,
+            [base.raw(), idx.raw(), 0],
+            TY_I64,
+            span,
+        )
     }
     fn emit_imm64(&mut self, op: OpCode, bits: u64, ty: TypeId, span: DebugSpan) -> NodeId {
-        let node = UpqNode::with_imm64(op, self.zone, UnwindTier::NoUnwind, MultGrade::Unrestricted, FLAGS_PURE, bits, 0);
+        let node = UpqNode::with_imm64(
+            op,
+            self.zone,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            FLAGS_PURE,
+            bits,
+            0,
+        );
         self.cfg.emit(node, ty, span)
     }
-    fn emit_const_int(&mut self, value: i64, span: DebugSpan) -> NodeId { self.emit_imm64(OpCode::ConstInt, value as u64, TY_I64, span) }
-    fn emit_const_float(&mut self, value: f64, span: DebugSpan) -> NodeId { self.emit_imm64(OpCode::ConstFloat, value.to_bits(), TY_F64, span) }
-    fn emit_const_bool(&mut self, value: bool, span: DebugSpan) -> NodeId { self.emit_pure(OpCode::ConstBool, [u32::from(value), 0, 0], TY_BOOL, span) }
-    fn emit_const_unit(&mut self, span: DebugSpan) -> NodeId { self.emit_pure(OpCode::ConstUnit, [0, 0, 0], TY_UNIT, span) }
-    fn emit_cmp(&mut self, op: OpCode, a: NodeId, b: NodeId, pred: CmpPred, span: DebugSpan) -> NodeId {
+    fn emit_const_int(&mut self, value: i64, span: DebugSpan) -> NodeId {
+        self.emit_imm64(OpCode::ConstInt, value as u64, TY_I64, span)
+    }
+    fn emit_const_float(&mut self, value: f64, span: DebugSpan) -> NodeId {
+        self.emit_imm64(OpCode::ConstFloat, value.to_bits(), TY_F64, span)
+    }
+    fn emit_const_bool(&mut self, value: bool, span: DebugSpan) -> NodeId {
+        self.emit_pure(OpCode::ConstBool, [u32::from(value), 0, 0], TY_BOOL, span)
+    }
+    fn emit_const_unit(&mut self, span: DebugSpan) -> NodeId {
+        self.emit_pure(OpCode::ConstUnit, [0, 0, 0], TY_UNIT, span)
+    }
+    fn emit_cmp(
+        &mut self,
+        op: OpCode,
+        a: NodeId,
+        b: NodeId,
+        pred: CmpPred,
+        span: DebugSpan,
+    ) -> NodeId {
         self.emit_pure(op, [a.raw(), b.raw(), pred.as_u32()], TY_BOOL, span)
     }
     fn emit_bool_not(&mut self, operand: NodeId, span: DebugSpan) -> NodeId {
@@ -751,7 +1117,18 @@ impl<'m, 's> FnLowerer<'m, 's> {
         self.emit_cmp(OpCode::ICmp, operand, f_const, CmpPred::Eq, span)
     }
     fn emit_unreachable(&mut self, span: DebugSpan) -> (NodeId, TypeId) {
-        (self.emit_inline(OpCode::Unreachable, UnwindTier::NoUnwind, MultGrade::Zero, FLAGS_TERM, [0, 0, 0], TY_UNIT, span), TY_UNIT)
+        (
+            self.emit_inline(
+                OpCode::Unreachable,
+                UnwindTier::NoUnwind,
+                MultGrade::Zero,
+                FLAGS_TERM,
+                [0, 0, 0],
+                TY_UNIT,
+                span,
+            ),
+            TY_UNIT,
+        )
     }
 
     fn emit_term(&mut self, op: OpCode, args: [u32; 3], span: DebugSpan) -> Option<BlockId> {
@@ -759,7 +1136,15 @@ impl<'m, 's> FnLowerer<'m, 's> {
         if self.cfg.is_block_terminated(cur) {
             return None;
         }
-        self.emit_inline(op, UnwindTier::NoUnwind, MultGrade::Zero, FLAGS_TERM, args, TY_UNIT, span);
+        self.emit_inline(
+            op,
+            UnwindTier::NoUnwind,
+            MultGrade::Zero,
+            FLAGS_TERM,
+            args,
+            TY_UNIT,
+            span,
+        );
         Some(cur)
     }
     fn emit_jump(&mut self, target: BlockId, span: DebugSpan) {
@@ -768,7 +1153,11 @@ impl<'m, 's> FnLowerer<'m, 's> {
         }
     }
     fn emit_branch(&mut self, cond: NodeId, then_blk: BlockId, else_blk: BlockId, span: DebugSpan) {
-        if let Some(cur) = self.emit_term(OpCode::Branch, [cond.raw(), then_blk.raw(), else_blk.raw()], span) {
+        if let Some(cur) = self.emit_term(
+            OpCode::Branch,
+            [cond.raw(), then_blk.raw(), else_blk.raw()],
+            span,
+        ) {
             self.cfg.add_edge(cur, then_blk);
             self.cfg.add_edge(cur, else_blk);
         }
@@ -787,7 +1176,14 @@ impl<'m, 's> FnLowerer<'m, 's> {
         self.emit_ext(OpCode::Phi, FLAGS_PURE, [off, len, 0], ty, span)
     }
 
-    fn emit_binop_row(&mut self, row: &BinOpRow, lhs: NodeId, lhs_ty: TypeId, rhs: NodeId, span: DebugSpan) -> (NodeId, TypeId) {
+    fn emit_binop_row(
+        &mut self,
+        row: &BinOpRow,
+        lhs: NodeId,
+        lhs_ty: TypeId,
+        rhs: NodeId,
+        span: DebugSpan,
+    ) -> (NodeId, TypeId) {
         let &(_, _, s_op, u_op, f_op, unwind, flags) = row;
         let (op, ty) = if lhs_ty == TY_F64 {
             f_op.map_or((s_op, lhs_ty), |f| (f, TY_F64))
@@ -796,29 +1192,56 @@ impl<'m, 's> FnLowerer<'m, 's> {
         } else {
             (s_op, lhs_ty)
         };
-        (self.emit_inline(op, unwind, MultGrade::Unrestricted, flags, [lhs.raw(), rhs.raw(), 0], ty, span), ty)
+        (
+            self.emit_inline(
+                op,
+                unwind,
+                MultGrade::Unrestricted,
+                flags,
+                [lhs.raw(), rhs.raw(), 0],
+                ty,
+                span,
+            ),
+            ty,
+        )
     }
 
-    fn emit_literal_token(&mut self, tok: &CstToken, neg: bool, span: DebugSpan, fallback_int: bool) -> (NodeId, TypeId) {
+    fn emit_literal_token(
+        &mut self,
+        tok: &CstToken,
+        neg: bool,
+        span: DebugSpan,
+        fallback_int: bool,
+    ) -> (NodeId, TypeId) {
         match tok.kind() {
             SyntaxKind::IntLit | SyntaxKind::UnitLit => {
                 let raw = if tok.kind() == SyntaxKind::IntLit {
                     parse_int_literal(tok.text())
                 } else {
                     parse_unit_literal_int(tok.text())
-                }.unwrap_or(0);
-                (self.emit_const_int(if neg { raw.wrapping_neg() } else { raw }, span), TY_I64)
+                }
+                .unwrap_or(0);
+                (
+                    self.emit_const_int(if neg { raw.wrapping_neg() } else { raw }, span),
+                    TY_I64,
+                )
             }
             SyntaxKind::DecLit => {
                 let cleaned: String = tok.text().chars().filter(|&c| c != '_').collect();
                 let raw = cleaned.parse::<f64>().unwrap_or(0.0);
-                (self.emit_const_float(if neg { -raw } else { raw }, span), TY_F64)
+                (
+                    self.emit_const_float(if neg { -raw } else { raw }, span),
+                    TY_F64,
+                )
             }
             SyntaxKind::KwTrue => (self.emit_const_bool(true, span), TY_BOOL),
             SyntaxKind::KwFalse => (self.emit_const_bool(false, span), TY_BOOL),
             SyntaxKind::StringLit => {
                 let r = tok.text_range();
-                (self.emit_pure(OpCode::ConstSym, [r.start, r.len(), 0], TY_STR, span), TY_STR)
+                (
+                    self.emit_pure(OpCode::ConstSym, [r.start, r.len(), 0], TY_STR, span),
+                    TY_STR,
+                )
             }
             _ if fallback_int => (self.emit_const_int(0, span), TY_I64),
             _ => (self.emit_const_unit(span), TY_UNIT),
@@ -833,22 +1256,38 @@ impl<'m, 's> FnLowerer<'m, 's> {
     }
 
     fn lower_expr_or_zero(&mut self, node: Option<&CstNode>, span: DebugSpan) -> NodeId {
-        match node { Some(e) => self.lower_expr(e).0, None => self.emit_const_int(0, span) }
+        match node {
+            Some(e) => self.lower_expr(e).0,
+            None => self.emit_const_int(0, span),
+        }
     }
 
     fn lower_range_bounds(&mut self, node: &CstNode, span: DebugSpan) -> (NodeId, NodeId, bool) {
         let (s, e) = expr_pair(node);
-        (self.lower_expr_or_zero(s, span), self.lower_expr_or_zero(e, span), first_direct_token(node, SyntaxKind::DotDotEq).is_some())
+        (
+            self.lower_expr_or_zero(s, span),
+            self.lower_expr_or_zero(e, span),
+            first_direct_token(node, SyntaxKind::DotDotEq).is_some(),
+        )
     }
 
-    fn finish_merge_block(&mut self, merge_blk: BlockId, incoming: &[(BlockId, NodeId, TypeId)], span: DebugSpan) -> (NodeId, TypeId) {
+    fn finish_merge_block(
+        &mut self,
+        merge_blk: BlockId,
+        incoming: &[(BlockId, NodeId, TypeId)],
+        span: DebugSpan,
+    ) -> (NodeId, TypeId) {
         self.cfg.switch_to_block(merge_blk);
         match incoming {
             [] => self.emit_unreachable(span),
             [(_, val, ty)] => (*val, *ty),
             _ => {
-                let res_ty = incoming.iter().find_map(|&(_, _, t)| (t != TY_UNIT).then_some(t)).unwrap_or(TY_UNIT);
-                let pairs: Vec<(BlockId, NodeId)> = incoming.iter().map(|&(b, v, _)| (b, v)).collect();
+                let res_ty = incoming
+                    .iter()
+                    .find_map(|&(_, _, t)| (t != TY_UNIT).then_some(t))
+                    .unwrap_or(TY_UNIT);
+                let pairs: Vec<(BlockId, NodeId)> =
+                    incoming.iter().map(|&(b, v, _)| (b, v)).collect();
                 (self.emit_phi(&pairs, res_ty, span), res_ty)
             }
         }
@@ -902,14 +1341,23 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 }
                 SyntaxKind::AlwaysDecl | SyntaxKind::KeepDecl | SyntaxKind::NeverDecl => {
                     let enclosing = self.fn_name.clone();
-                    self.module_lowerer.record_contract(item, Some(enclosing.as_str()));
+                    self.module_lowerer
+                        .record_contract(item, Some(enclosing.as_str()));
                     if let Some(expr) = first_expr_child(item) {
                         let (mut cond, _) = self.lower_expr(expr);
                         let cspan = to_debug_span(item.text_range());
                         if item.kind() == SyntaxKind::NeverDecl {
                             cond = self.emit_bool_not(cond, cspan);
                         }
-                        self.emit_inline(OpCode::Assert, UnwindTier::BoundedAbort, MultGrade::Zero, FLAGS_PINNED, [cond.raw(), 0, 0], TY_UNIT, cspan);
+                        self.emit_inline(
+                            OpCode::Assert,
+                            UnwindTier::BoundedAbort,
+                            MultGrade::Zero,
+                            FLAGS_PINNED,
+                            [cond.raw(), 0, 0],
+                            TY_UNIT,
+                            cspan,
+                        );
                     }
                     last_val = None;
                 }
@@ -939,7 +1387,12 @@ impl<'m, 's> FnLowerer<'m, 's> {
         };
         let (val_id, inferred_ty) = self.lower_expr(rhs_node);
         if let Some(ident) = ident_pat_name(stmt) {
-            self.bind_local(ident.to_string(), val_id, annot_ty.unwrap_or(inferred_ty), span);
+            self.bind_local(
+                ident.to_string(),
+                val_id,
+                annot_ty.unwrap_or(inferred_ty),
+                span,
+            );
         }
     }
 
@@ -951,8 +1404,12 @@ impl<'m, 's> FnLowerer<'m, 's> {
             SyntaxKind::Block => self.lower_block(node),
             SyntaxKind::LiteralExpr => self.lower_literal(node),
             SyntaxKind::PathExpr => self.lower_path(node),
-            SyntaxKind::ParenExpr | SyntaxKind::TypeAppExpr => self.lower_expr_or_unit(first_expr_child(node), span),
-            SyntaxKind::WithinExpr => self.lower_expr_or_unit(child_of_kind(node, SyntaxKind::Block), span),
+            SyntaxKind::ParenExpr | SyntaxKind::TypeAppExpr => {
+                self.lower_expr_or_unit(first_expr_child(node), span)
+            }
+            SyntaxKind::WithinExpr => {
+                self.lower_expr_or_unit(child_of_kind(node, SyntaxKind::Block), span)
+            }
             SyntaxKind::TupleExpr => self.lower_tuple_or_array(node, true),
             SyntaxKind::ArrayExpr => self.lower_tuple_or_array(node, false),
             SyntaxKind::StructExpr => self.lower_struct_expr(node),
@@ -976,7 +1433,15 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 (self.emit_const_int(fn_def_id as i64, span), TY_I64)
             }
             SyntaxKind::DecideExpr => (
-                self.emit_inline(OpCode::Trap, UnwindTier::BoundedAbort, MultGrade::Zero, FLAGS_TERM, [0, 0, 0], TY_UNIT, span),
+                self.emit_inline(
+                    OpCode::Trap,
+                    UnwindTier::BoundedAbort,
+                    MultGrade::Zero,
+                    FLAGS_TERM,
+                    [0, 0, 0],
+                    TY_UNIT,
+                    span,
+                ),
                 TY_UNIT,
             ),
             _ => (self.emit_const_unit(span), TY_UNIT),
@@ -1012,12 +1477,15 @@ impl<'m, 's> FnLowerer<'m, 's> {
     }
 
     fn lookup_var_or_diag(&mut self, name: &str, span: DebugSpan) -> (NodeId, TypeId) {
-        self.resolve_local_or_const(name, span).unwrap_or_else(|| self.emit_unresolved_ident(name, span))
+        self.resolve_local_or_const(name, span)
+            .unwrap_or_else(|| self.emit_unresolved_ident(name, span))
     }
 
     fn lower_path(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let Some(tok) = direct_tokens(node).next() else { return (self.emit_const_int(0, span), TY_I64) };
+        let Some(tok) = direct_tokens(node).next() else {
+            return (self.emit_const_int(0, span), TY_I64);
+        };
         let name = tok.text();
         if let Some(res) = self.resolve_local_or_const(name, span) {
             return res;
@@ -1026,7 +1494,12 @@ impl<'m, 's> FnLowerer<'m, 's> {
             if let Some(&(tag, sum_ty)) = self.module_lowerer.variant_tags.get(name) {
                 return (self.emit_const_int(i64::from(tag), span), sum_ty);
             }
-            let ty = self.module_lowerer.type_by_name.get(name).copied().unwrap_or(TY_I64);
+            let ty = self
+                .module_lowerer
+                .type_by_name
+                .get(name)
+                .copied()
+                .unwrap_or(TY_I64);
             return (self.emit_const_int(0, span), ty);
         }
         self.emit_unresolved_ident(name, span)
@@ -1034,18 +1507,27 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
     fn lower_tuple_or_array(&mut self, node: &CstNode, is_tuple: bool) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let elems: Vec<u32> = expr_children(node).map(|c| self.lower_expr(c).0.raw()).collect();
+        let elems: Vec<u32> = expr_children(node)
+            .map(|c| self.lower_expr(c).0.raw())
+            .collect();
         if is_tuple && elems.is_empty() {
             return (self.emit_const_unit(span), TY_UNIT);
         }
-        let (op, ty) = if is_tuple { (OpCode::TupleNew, TY_UNIT) } else { (OpCode::ArrayNew, TY_I64) };
+        let (op, ty) = if is_tuple {
+            (OpCode::TupleNew, TY_UNIT)
+        } else {
+            (OpCode::ArrayNew, TY_I64)
+        };
         self.emit_ext_agg(op, &elems, ty, span)
     }
 
     fn lower_struct_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
         let struct_name = first_direct_token(node, SyntaxKind::UpperIdent)
-            .or_else(|| node.child_nodes().find_map(|c| first_direct_token(c, SyntaxKind::UpperIdent)))
+            .or_else(|| {
+                node.child_nodes()
+                    .find_map(|c| first_direct_token(c, SyntaxKind::UpperIdent))
+            })
             .map(CstToken::text);
         let struct_ty = struct_name
             .and_then(|n| self.module_lowerer.type_by_name.get(n).copied())
@@ -1057,21 +1539,32 @@ impl<'m, 's> FnLowerer<'m, 's> {
             let val = if let Some(expr) = first_expr_child(finit) {
                 Some(self.lower_expr(expr).0.raw())
             } else {
-                fname_tok.map(|tok| self.lookup_var_or_diag(tok.text(), to_debug_span(finit.text_range())).0.raw())
+                fname_tok.map(|tok| {
+                    self.lookup_var_or_diag(tok.text(), to_debug_span(finit.text_range()))
+                        .0
+                        .raw()
+                })
             };
             if let Some(v) = val {
                 named_vals.push((fname, v));
             }
         }
-        let field_vals: Vec<u32> = if let Some(decl_fields) = self.module_lowerer.module.fields_of(struct_ty) {
-            decl_fields.iter().enumerate().map(|(idx, (dname, _))| {
-                named_vals.iter().find(|(n, _)| n.as_deref() == Some(dname.as_str()))
-                    .or_else(|| named_vals.get(idx))
-                    .map_or(NodeId::NONE.raw(), |&(_, v)| v)
-            }).collect()
-        } else {
-            named_vals.into_iter().map(|(_, v)| v).collect()
-        };
+        let field_vals: Vec<u32> =
+            if let Some(decl_fields) = self.module_lowerer.module.fields_of(struct_ty) {
+                decl_fields
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, (dname, _))| {
+                        named_vals
+                            .iter()
+                            .find(|(n, _)| n.as_deref() == Some(dname.as_str()))
+                            .or_else(|| named_vals.get(idx))
+                            .map_or(NodeId::NONE.raw(), |&(_, v)| v)
+                    })
+                    .collect()
+            } else {
+                named_vals.into_iter().map(|(_, v)| v).collect()
+            };
         self.emit_ext_agg(OpCode::StructNew, &field_vals, struct_ty, span)
     }
 
@@ -1084,23 +1577,39 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let (operand, ty) = self.lower_expr(operand_node);
         match op_kind {
             Some(SyntaxKind::Minus) => {
-                let op = if ty == TY_F64 { OpCode::FNeg } else { OpCode::INeg };
+                let op = if ty == TY_F64 {
+                    OpCode::FNeg
+                } else {
+                    OpCode::INeg
+                };
                 (self.emit_pure(op, [operand.raw(), 0, 0], ty, span), ty)
             }
             Some(SyntaxKind::Bang) => (self.emit_bool_not(operand, span), TY_BOOL),
-            Some(SyntaxKind::Tilde) => (self.emit_pure(OpCode::BitNot, [operand.raw(), 0, 0], ty, span), ty),
+            Some(SyntaxKind::Tilde) => (
+                self.emit_pure(OpCode::BitNot, [operand.raw(), 0, 0], ty, span),
+                ty,
+            ),
             _ => (operand, ty),
         }
     }
 
     fn lower_binary(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let (Some(lhs_node), rhs_opt) = expr_pair(node) else { return (self.emit_const_int(0, span), TY_I64) };
-        let Some(rhs_node) = rhs_opt else { return self.lower_expr(lhs_node) };
+        let (Some(lhs_node), rhs_opt) = expr_pair(node) else {
+            return (self.emit_const_int(0, span), TY_I64);
+        };
+        let Some(rhs_node) = rhs_opt else {
+            return self.lower_expr(lhs_node);
+        };
         let op_kind = direct_tokens(node).next().map(CstToken::kind);
 
         if matches!(op_kind, Some(SyntaxKind::AmpAmp | SyntaxKind::PipePipe)) {
-            return self.lower_short_circuit_logic(lhs_node, rhs_node, op_kind == Some(SyntaxKind::AmpAmp), span);
+            return self.lower_short_circuit_logic(
+                lhs_node,
+                rhs_node,
+                op_kind == Some(SyntaxKind::AmpAmp),
+                span,
+            );
         }
 
         let (lhs, lhs_ty) = self.lower_expr(lhs_node);
@@ -1114,15 +1623,25 @@ impl<'m, 's> FnLowerer<'m, 's> {
         }
         if let Some(&(_, s_pred, u_pred)) = CMP_TABLE.iter().find(|&&(k, _, _)| k == kind) {
             let pred = if lhs_ty == TY_U64 { u_pred } else { s_pred };
-            let op = if lhs_ty == TY_F64 { OpCode::FCmp } else { OpCode::ICmp };
+            let op = if lhs_ty == TY_F64 {
+                OpCode::FCmp
+            } else {
+                OpCode::ICmp
+            };
             return (self.emit_cmp(op, lhs, rhs, pred, span), TY_BOOL);
         }
         match kind {
             SyntaxKind::FatImplies => {
                 let not_lhs = self.emit_bool_not(lhs, span);
-                (self.emit_pure(OpCode::BitOr, [not_lhs.raw(), rhs.raw(), 0], TY_BOOL, span), TY_BOOL)
+                (
+                    self.emit_pure(OpCode::BitOr, [not_lhs.raw(), rhs.raw(), 0], TY_BOOL, span),
+                    TY_BOOL,
+                )
             }
-            SyntaxKind::FatIff => (self.emit_cmp(OpCode::ICmp, lhs, rhs, CmpPred::Eq, span), TY_BOOL),
+            SyntaxKind::FatIff => (
+                self.emit_cmp(OpCode::ICmp, lhs, rhs, CmpPred::Eq, span),
+                TY_BOOL,
+            ),
             _ => (lhs, lhs_ty),
         }
     }
@@ -1140,14 +1659,27 @@ impl<'m, 's> FnLowerer<'m, 's> {
             return (short_const, TY_BOOL);
         };
         let (rhs_blk, merge_blk) = (self.cfg.new_block(), self.cfg.new_block());
-        let (then_blk, else_blk) = if is_and { (rhs_blk, merge_blk) } else { (merge_blk, rhs_blk) };
+        let (then_blk, else_blk) = if is_and {
+            (rhs_blk, merge_blk)
+        } else {
+            (merge_blk, rhs_blk)
+        };
         self.emit_branch(lhs_val, then_blk, else_blk, span);
-        self.finish_short_circuit(lhs_end, short_const, (rhs_blk, merge_blk), rhs_node, Some(TY_BOOL), span)
+        self.finish_short_circuit(
+            lhs_end,
+            short_const,
+            (rhs_blk, merge_blk),
+            rhs_node,
+            Some(TY_BOOL),
+            span,
+        )
     }
 
     fn lower_assign(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let (Some(lhs_node), Some(rhs_node)) = expr_pair(node) else { return (self.emit_const_unit(span), TY_UNIT) };
+        let (Some(lhs_node), Some(rhs_node)) = expr_pair(node) else {
+            return (self.emit_const_unit(span), TY_UNIT);
+        };
         let op_kind = direct_tokens(node).next().map(CstToken::kind);
         let (rhs_val, rhs_ty) = self.lower_expr(rhs_node);
 
@@ -1162,7 +1694,11 @@ impl<'m, 's> FnLowerer<'m, 's> {
             && let Some(tok) = direct_tokens(lhs_node).next()
             && !self.update_var(tok.text(), new_val, new_ty, span)
         {
-            let msg = format!("assignment to undeclared variable `{}` in `{}`", tok.text(), self.fn_name);
+            let msg = format!(
+                "assignment to undeclared variable `{}` in `{}`",
+                tok.text(),
+                self.fn_name
+            );
             self.module_lowerer.push_diag(span, msg);
         }
         (self.emit_const_unit(span), TY_UNIT)
@@ -1170,8 +1706,12 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
     fn lower_pipe(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let (Some(lhs_node), rhs_opt) = expr_pair(node) else { return (self.emit_const_unit(span), TY_UNIT) };
-        let Some(rhs_node) = rhs_opt else { return self.lower_expr(lhs_node) };
+        let (Some(lhs_node), rhs_opt) = expr_pair(node) else {
+            return (self.emit_const_unit(span), TY_UNIT);
+        };
+        let Some(rhs_node) = rhs_opt else {
+            return self.lower_expr(lhs_node);
+        };
         let (lhs_val, _) = self.lower_expr(lhs_node);
         if rhs_node.kind() == SyntaxKind::CallExpr {
             return self.lower_call(rhs_node, Some(lhs_val));
@@ -1195,28 +1735,65 @@ impl<'m, 's> FnLowerer<'m, 's> {
         }
         let src = self.module_lowerer.src;
         let base_callee = callee_node.map(|c| {
-            if c.kind() == SyntaxKind::TypeAppExpr { first_expr_child(c).unwrap_or(c) } else { c }
+            if c.kind() == SyntaxKind::TypeAppExpr {
+                first_expr_child(c).unwrap_or(c)
+            } else {
+                c
+            }
         });
         self.emit_named_call(base_callee.map_or("", |c| slice_node(c, src)), &args, span)
     }
 
-    fn emit_named_call(&mut self, callee_name: &str, args: &[NodeId], span: DebugSpan) -> (NodeId, TypeId) {
-        let resolved = self.module_lowerer.fn_by_name.get(callee_name).copied()
-            .or_else(|| self.module_lowerer.resolve_or_register_intrinsic(callee_name));
+    fn emit_named_call(
+        &mut self,
+        callee_name: &str,
+        args: &[NodeId],
+        span: DebugSpan,
+    ) -> (NodeId, TypeId) {
+        let resolved = self
+            .module_lowerer
+            .fn_by_name
+            .get(callee_name)
+            .copied()
+            .or_else(|| {
+                self.module_lowerer
+                    .resolve_or_register_intrinsic(callee_name)
+            });
 
         let (callee_id, ret_ty) = resolved.unwrap_or_else(|| {
-            let msg = format!("unresolved call target `{callee_name}` in `{}`", self.fn_name);
+            let msg = format!(
+                "unresolved call target `{callee_name}` in `{}`",
+                self.fn_name
+            );
             self.module_lowerer.push_diag(span, msg);
             let fn_def_id = self.module_lowerer.register_fn_sig(
-                callee_name.to_string(), vec![TY_I64; args.len()], TY_UNIT,
-                ZoneTag::ZoneB, Vec::new(), UnwindTier::NoUnwind,
+                callee_name.to_string(),
+                vec![TY_I64; args.len()],
+                TY_UNIT,
+                ZoneTag::ZoneB,
+                Vec::new(),
+                UnwindTier::NoUnwind,
             );
             (fn_def_id, TY_UNIT)
         });
 
         let raw_args: Vec<u32> = args.iter().map(|id| id.raw()).collect();
-        let (ext_off, ext_len) = if raw_args.is_empty() { (0, 0) } else { self.cfg.push_ext_operands(&raw_args) };
-        let id = self.emit_ext(OpCode::Call, FLAGS_PINNED, [u32::try_from(callee_id).unwrap_or(u32::MAX), ext_off, ext_len], ret_ty, span);
+        let (ext_off, ext_len) = if raw_args.is_empty() {
+            (0, 0)
+        } else {
+            self.cfg.push_ext_operands(&raw_args)
+        };
+        let id = self.emit_ext(
+            OpCode::Call,
+            FLAGS_PINNED,
+            [
+                u32::try_from(callee_id).unwrap_or(u32::MAX),
+                ext_off,
+                ext_len,
+            ],
+            ret_ty,
+            span,
+        );
         (id, ret_ty)
     }
 
@@ -1243,13 +1820,19 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let (Some(cond_node), Some(then_node)) = (children.next(), children.next()) else {
             return (self.emit_const_unit(span), TY_UNIT);
         };
-        let else_arm = children.find(|c| c.kind() == SyntaxKind::ElseClause).and_then(|ec| {
-            ec.child_nodes().find(|c| matches!(c.kind(), SyntaxKind::Block | SyntaxKind::WhenExpr))
-        });
+        let else_arm = children
+            .find(|c| c.kind() == SyntaxKind::ElseClause)
+            .and_then(|ec| {
+                ec.child_nodes()
+                    .find(|c| matches!(c.kind(), SyntaxKind::Block | SyntaxKind::WhenExpr))
+            });
 
         let (cond_val, _) = self.lower_expr(cond_node);
-        let (then_blk, else_blk, merge_blk) =
-            (self.cfg.new_block(), self.cfg.new_block(), self.cfg.new_block());
+        let (then_blk, else_blk, merge_blk) = (
+            self.cfg.new_block(),
+            self.cfg.new_block(),
+            self.cfg.new_block(),
+        );
         self.emit_branch(cond_val, then_blk, else_blk, span);
 
         let mut incoming = Vec::new();
@@ -1274,35 +1857,58 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 let len = self.emit_pure(OpCode::SliceLen, [base_id.raw(), 0, 0], TY_I64, span);
                 (s, len, false, Some(base_id))
             }
-            None => (self.emit_const_int(0, span), self.emit_const_int(0, span), false, None),
+            None => (
+                self.emit_const_int(0, span),
+                self.emit_const_int(0, span),
+                false,
+                None,
+            ),
         };
 
         let slot = self.alloc_stack_slot(TY_I64, span);
         self.emit_store(slot, start_val, span);
 
-        let (header_blk, body_blk, latch_blk, exit_blk) =
-            (self.cfg.new_block(), self.cfg.new_block(), self.cfg.new_block(), self.cfg.new_block());
+        let (header_blk, body_blk, latch_blk, exit_blk) = (
+            self.cfg.new_block(),
+            self.cfg.new_block(),
+            self.cfg.new_block(),
+            self.cfg.new_block(),
+        );
         self.emit_jump(header_blk, span);
 
         self.cfg.switch_to_block(header_blk);
         let idx_val = self.emit_load(slot, TY_I64, span);
-        let pred = if inclusive { CmpPred::LeS } else { CmpPred::LtS };
+        let pred = if inclusive {
+            CmpPred::LeS
+        } else {
+            CmpPred::LtS
+        };
         let cond = self.emit_cmp(OpCode::ICmp, idx_val, end_val, pred, span);
-        let normal_exit_val = body_node.is_some_and(has_break_with_value).then(|| self.emit_const_int(0, span));
+        let normal_exit_val = body_node
+            .is_some_and(has_break_with_value)
+            .then(|| self.emit_const_int(0, span));
         self.emit_branch(cond, body_blk, exit_blk, span);
 
         self.cfg.switch_to_block(body_blk);
         self.scopes.push(HashMap::new());
         if let Some(ident) = ident_pat_name(node) {
-            let elem_val = slice_base.map_or(idx_val, |base| self.emit_slice_get(base, idx_val, span));
+            let elem_val =
+                slice_base.map_or(idx_val, |base| self.emit_slice_get(base, idx_val, span));
             self.bind_local(ident.to_string(), elem_val, TY_I64, span);
         }
 
-        self.loops.push(LoopContext { continue_block: latch_blk, break_block: exit_blk, break_values: Vec::new() });
+        self.loops.push(LoopContext {
+            continue_block: latch_blk,
+            break_block: exit_blk,
+            break_values: Vec::new(),
+        });
         if let Some(body) = body_node {
             let _ = self.lower_block(body);
         }
-        let break_values = self.loops.pop().map_or_else(Vec::new, |ctx| ctx.break_values);
+        let break_values = self
+            .loops
+            .pop()
+            .map_or_else(Vec::new, |ctx| ctx.break_values);
         self.pop_scope();
         if !self.is_current_terminated() {
             self.emit_jump(latch_blk, span);
@@ -1319,7 +1925,10 @@ impl<'m, 's> FnLowerer<'m, 's> {
         if break_values.is_empty() {
             (self.emit_const_unit(span), TY_UNIT)
         } else {
-            let res_ty = break_values.iter().find_map(|&(_, _, t)| (t != TY_UNIT).then_some(t)).unwrap_or(TY_I64);
+            let res_ty = break_values
+                .iter()
+                .find_map(|&(_, _, t)| (t != TY_UNIT).then_some(t))
+                .unwrap_or(TY_I64);
             let mut incoming: Vec<(BlockId, NodeId)> = Vec::with_capacity(break_values.len() + 1);
             if let Some(fallback) = normal_exit_val {
                 incoming.push((header_blk, fallback));
@@ -1331,9 +1940,17 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
     fn lower_loop_jump(&mut self, node: &CstNode, is_break: bool) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let break_val = is_break.then(|| first_expr_child(node).map(|e| self.lower_expr(e))).flatten();
+        let break_val = is_break
+            .then(|| first_expr_child(node).map(|e| self.lower_expr(e)))
+            .flatten();
         let cur_blk = self.cfg.current_block();
-        if let Some(target) = self.loops.last().map(|c| if is_break { c.break_block } else { c.continue_block }) {
+        if let Some(target) = self.loops.last().map(|c| {
+            if is_break {
+                c.break_block
+            } else {
+                c.continue_block
+            }
+        }) {
             if is_break
                 && let (Some(blk), Some((val, ty))) = (cur_blk, break_val)
                 && let Some(ctx) = self.loops.last_mut()
@@ -1351,7 +1968,10 @@ impl<'m, 's> FnLowerer<'m, 's> {
             return (self.emit_const_int(0, span), TY_I64);
         };
         let field_tok = direct_tokens(node)
-            .filter(|t| matches!(t.kind(), SyntaxKind::IntLit | SyntaxKind::UpperIdent) || is_lower_ident_token(t.kind()))
+            .filter(|t| {
+                matches!(t.kind(), SyntaxKind::IntLit | SyntaxKind::UpperIdent)
+                    || is_lower_ident_token(t.kind())
+            })
             .last()
             .map(CstToken::text);
         if base_node.kind() == SyntaxKind::PathExpr
@@ -1365,19 +1985,39 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let fields = self.module_lowerer.module.fields_of(base_ty);
         let (field_idx, field_ty) = match field_tok {
             Some(tok) => match tok.parse::<u32>() {
-                Ok(idx) => (idx, fields.and_then(|fs| fs.get(idx as usize)).map_or(TY_I64, |&(_, t)| t)),
-                Err(_) => fields.and_then(|fs| fs.iter().enumerate().find(|(_, (n, _))| n == tok))
-                    .map_or((0, TY_I64), |(pos, &(_, ty))| (u32::try_from(pos).unwrap_or(0), ty)),
+                Ok(idx) => (
+                    idx,
+                    fields
+                        .and_then(|fs| fs.get(idx as usize))
+                        .map_or(TY_I64, |&(_, t)| t),
+                ),
+                Err(_) => fields
+                    .and_then(|fs| fs.iter().enumerate().find(|(_, (n, _))| n == tok))
+                    .map_or((0, TY_I64), |(pos, &(_, ty))| {
+                        (u32::try_from(pos).unwrap_or(0), ty)
+                    }),
             },
             None => (0, TY_I64),
         };
-        (self.emit_pure(OpCode::StructProj, [base.raw(), field_idx, 0], field_ty, span), field_ty)
+        (
+            self.emit_pure(
+                OpCode::StructProj,
+                [base.raw(), field_idx, 0],
+                field_ty,
+                span,
+            ),
+            field_ty,
+        )
     }
 
     fn lower_index_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let (Some(base_node), idx_opt) = expr_pair(node) else { return (self.emit_const_int(0, span), TY_I64) };
-        let Some(idx_node) = idx_opt else { return self.lower_expr(base_node) };
+        let (Some(base_node), idx_opt) = expr_pair(node) else {
+            return (self.emit_const_int(0, span), TY_I64);
+        };
+        let Some(idx_node) = idx_opt else {
+            return self.lower_expr(base_node);
+        };
         let (base, _) = self.lower_expr(base_node);
         let (idx, _) = self.lower_expr(idx_node);
         (self.emit_slice_get(base, idx, span), TY_I64)
@@ -1387,13 +2027,22 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let span = to_debug_span(node.text_range());
         let (start, end, inc) = self.lower_range_bounds(node, span);
         let inclusive = self.emit_const_bool(inc, span);
-        self.emit_ext_agg(OpCode::TupleNew, &[start.raw(), end.raw(), inclusive.raw()], TY_UNIT, span)
+        self.emit_ext_agg(
+            OpCode::TupleNew,
+            &[start.raw(), end.raw(), inclusive.raw()],
+            TY_UNIT,
+            span,
+        )
     }
 
     fn lower_coalesce_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let (Some(lhs_node), rhs_opt) = expr_pair(node) else { return (self.emit_const_unit(span), TY_UNIT) };
-        let Some(rhs_node) = rhs_opt else { return self.lower_expr(lhs_node) };
+        let (Some(lhs_node), rhs_opt) = expr_pair(node) else {
+            return (self.emit_const_unit(span), TY_UNIT);
+        };
+        let Some(rhs_node) = rhs_opt else {
+            return self.lower_expr(lhs_node);
+        };
         let (lhs_val, lhs_ty) = self.lower_expr(lhs_node);
         let Some(lhs_end) = self.cfg.current_block() else {
             return (lhs_val, lhs_ty);
@@ -1402,7 +2051,14 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let has_val = self.emit_cmp(OpCode::ICmp, lhs_val, zero, CmpPred::Ne, span);
         let (rhs_blk, merge_blk) = (self.cfg.new_block(), self.cfg.new_block());
         self.emit_branch(has_val, merge_blk, rhs_blk, span);
-        self.finish_short_circuit(lhs_end, lhs_val, (rhs_blk, merge_blk), rhs_node, (lhs_ty != TY_UNIT).then_some(lhs_ty), span)
+        self.finish_short_circuit(
+            lhs_end,
+            lhs_val,
+            (rhs_blk, merge_blk),
+            rhs_node,
+            (lhs_ty != TY_UNIT).then_some(lhs_ty),
+            span,
+        )
     }
 
     fn lower_try_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {
@@ -1437,12 +2093,32 @@ impl<'m, 's> FnLowerer<'m, 's> {
         self.emit_literal_token(tok, neg, span, true)
     }
 
-    fn lower_sub_patterns(&mut self, pat: &CstNode, scrut_val: NodeId, mut acc: Option<NodeId>, span: DebugSpan) -> Option<NodeId> {
-        for (idx, sub_pat) in pat.child_nodes().filter(|c| c.kind().is_pattern()).enumerate() {
-            let sub_val = self.emit_pure(OpCode::StructProj, [scrut_val.raw(), u32::try_from(idx).unwrap_or(0), 0], TY_I64, span);
+    fn lower_sub_patterns(
+        &mut self,
+        pat: &CstNode,
+        scrut_val: NodeId,
+        mut acc: Option<NodeId>,
+        span: DebugSpan,
+    ) -> Option<NodeId> {
+        for (idx, sub_pat) in pat
+            .child_nodes()
+            .filter(|c| c.kind().is_pattern())
+            .enumerate()
+        {
+            let sub_val = self.emit_pure(
+                OpCode::StructProj,
+                [scrut_val.raw(), u32::try_from(idx).unwrap_or(0), 0],
+                TY_I64,
+                span,
+            );
             if let Some(sub_cond) = self.lower_pattern_test(sub_pat, sub_val, TY_I64, span) {
                 acc = Some(match acc {
-                    Some(prev) => self.emit_pure(OpCode::BitAnd, [prev.raw(), sub_cond.raw(), 0], TY_BOOL, span),
+                    Some(prev) => self.emit_pure(
+                        OpCode::BitAnd,
+                        [prev.raw(), sub_cond.raw(), 0],
+                        TY_BOOL,
+                        span,
+                    ),
                     None => sub_cond,
                 });
             }
@@ -1467,7 +2143,11 @@ impl<'m, 's> FnLowerer<'m, 's> {
             }
             SyntaxKind::LiteralPat => {
                 let (lit_val, lit_ty) = self.lower_pattern_literal(pat, span);
-                let op = if scrut_ty == TY_F64 || lit_ty == TY_F64 { OpCode::FCmp } else { OpCode::ICmp };
+                let op = if scrut_ty == TY_F64 || lit_ty == TY_F64 {
+                    OpCode::FCmp
+                } else {
+                    OpCode::ICmp
+                };
                 Some(self.emit_cmp(op, scrut_val, lit_val, CmpPred::Eq, span))
             }
             SyntaxKind::CtorPat => {
@@ -1519,7 +2199,8 @@ impl<'m, 's> FnLowerer<'m, 's> {
             };
 
             self.scopes.push(HashMap::new());
-            let pat_cond = pat.and_then(|p| self.lower_pattern_test(p, scrut_val, scrut_ty, arm_span));
+            let pat_cond =
+                pat.and_then(|p| self.lower_pattern_test(p, scrut_val, scrut_ty, arm_span));
             let arm_body_blk = self.cfg.new_block();
 
             let next_test_blk = if pat_cond.is_none() && guard_node.is_none() {
@@ -1528,7 +2209,11 @@ impl<'m, 's> FnLowerer<'m, 's> {
             } else {
                 let next_blk = self.cfg.new_block();
                 if let Some(pcond) = pat_cond {
-                    let pass_blk = if guard_node.is_some() { self.cfg.new_block() } else { arm_body_blk };
+                    let pass_blk = if guard_node.is_some() {
+                        self.cfg.new_block()
+                    } else {
+                        arm_body_blk
+                    };
                     self.emit_branch(pcond, pass_blk, next_blk, arm_span);
                     if guard_node.is_some() {
                         self.cfg.switch_to_block(pass_blk);
@@ -1575,13 +2260,21 @@ fn remap_node_raw(raw: u32, node_map: &[NodeId]) -> u32 {
     if raw == NodeId::NONE.raw() {
         return raw;
     }
-    node_map.get(raw as usize).copied().filter(|id| id.is_some()).map_or(raw, NodeId::raw)
+    node_map
+        .get(raw as usize)
+        .copied()
+        .filter(|id| id.is_some())
+        .map_or(raw, NodeId::raw)
 }
 
 /// Remaps provisional [`NodeId`] operands inside `arena.nodes` and `arena.ext_operands`
 /// to their finalized contiguous arena [`NodeId`]s after [`CfgBuilder::finish_with_node_map`].
 fn remap_arena_node_ids(arena: &mut UpqFunctionArena, node_map: &[NodeId]) {
-    if node_map.iter().enumerate().all(|(i, id)| id.raw() as usize == i) {
+    if node_map
+        .iter()
+        .enumerate()
+        .all(|(i, id)| id.raw() as usize == i)
+    {
         return;
     }
 
@@ -1608,7 +2301,10 @@ fn remap_arena_node_ids(arena: &mut UpqFunctionArena, node_map: &[NodeId]) {
 
     for (off, len, is_phi) in ext_ranges {
         let s = off as usize;
-        if let Some(slice) = arena.ext_operands.get_mut(s..s.saturating_add(len as usize)) {
+        if let Some(slice) = arena
+            .ext_operands
+            .get_mut(s..s.saturating_add(len as usize))
+        {
             if is_phi {
                 for pair in slice.as_chunks_mut::<2>().0 {
                     pair[1] = remap_node_raw(pair[1], node_map);
@@ -1629,9 +2325,18 @@ mod tests {
 
     fn parse_lower_ok(name: &str, src: &str) -> (ParseResult, LowerResult) {
         let parsed = parse(src);
-        assert!(parsed.is_ok(), "parse errors: {:?} {:?}", parsed.diagnostics, parsed.lex_errors);
+        assert!(
+            parsed.is_ok(),
+            "parse errors: {:?} {:?}",
+            parsed.diagnostics,
+            parsed.lex_errors
+        );
         let lowered = lower_source_file(name, &parsed.cst, src);
-        assert!(lowered.is_ok(), "lowering diagnostics: {:?}", lowered.diagnostics);
+        assert!(
+            lowered.is_ok(),
+            "lowering diagnostics: {:?}",
+            lowered.diagnostics
+        );
         (parsed, lowered)
     }
 
@@ -1662,7 +2367,11 @@ mod tests {
         let m = &lowered.module;
         assert_eq!(m.name, "demo");
         for (name, fc) in [("Point", 2), ("Status", 2)] {
-            assert!(m.types.iter().any(|t| t.name == name && t.field_count == fc));
+            assert!(
+                m.types
+                    .iter()
+                    .any(|t| t.name == name && t.field_count == fc)
+            );
         }
         assert!(m.effect_names.iter().any(|e| e == "Console"));
 
@@ -1676,7 +2385,11 @@ mod tests {
         assert!(m.find_sig_by_name("__gift_print_i64").is_some());
         assert!(m.entry_fn_id.is_some());
         for arena in &m.functions {
-            assert!(arena.validate(), "fn_def_id={} failed validation", arena.fn_def_id);
+            assert!(
+                arena.validate(),
+                "fn_def_id={} failed validation",
+                arena.fn_def_id
+            );
         }
 
         let clamp_arena = m.find_fn_by_name("clamp_pos").expect("clamp_pos present");
@@ -1689,13 +2402,18 @@ mod tests {
         assert!(has_op(add_arena, OpCode::IAdd) && has_op(add_arena, OpCode::Return));
 
         let main_arena = m.find_fn_by_name("main").expect("main present");
-        let call_count = main_arena.nodes.iter().filter(|n| n.opcode() == Some(OpCode::Call)).count();
+        let call_count = main_arena
+            .nodes
+            .iter()
+            .filter(|n| n.opcode() == Some(OpCode::Call))
+            .count();
         assert_eq!(call_count, 3, "expected calls to clamp_pos, add, print_i64");
     }
 
     #[test]
     fn lowers_for_loop_and_is_resilient_on_partial_syntax() {
-        let src = "fn sum_to(n: Int) -> Int {\n  bind acc = 0\n  for i in 0..n { acc += i }\n  acc\n}\n";
+        let src =
+            "fn sum_to(n: Int) -> Int {\n  bind acc = 0\n  for i in 0..n { acc += i }\n  acc\n}\n";
         let (_, lowered) = parse_lower_ok("loops", src);
         let arena = lowered.module.find_fn_by_name("sum_to").expect("sum_to");
         assert!(arena.validate() && arena.block_count() >= 5);
@@ -1722,11 +2440,17 @@ mod tests {
         let m = &lowered.module;
 
         let fib_id = m.find_sig_by_name("fib").expect("fib present").fn_def_id;
-        assert_eq!(m.fn_param_names.get(&fib_id), Some(&vec![String::from("n")]));
+        assert_eq!(
+            m.fn_param_names.get(&fib_id),
+            Some(&vec![String::from("n")])
+        );
         assert_eq!(m.param_name(fib_id, 0), Some("n"));
         assert_eq!(m.param_name(fib_id, 1), None);
 
-        let transfer_id = m.find_sig_by_name("transfer").expect("transfer present").fn_def_id;
+        let transfer_id = m
+            .find_sig_by_name("transfer")
+            .expect("transfer present")
+            .fn_def_id;
         assert_eq!(
             m.fn_param_names.get(&transfer_id),
             Some(&vec![String::from("ledger"), String::from("amount")])
@@ -1746,7 +2470,11 @@ mod tests {
         let (parsed, lowered) = parse_lower_ok("records", src);
         let m = &lowered.module;
         for (name, fields) in [("Point", 2), ("Ledger", 2), ("Mixed", 3)] {
-            assert!(m.types.iter().any(|t| t.name == name && t.field_count == fields));
+            assert!(
+                m.types
+                    .iter()
+                    .any(|t| t.name == name && t.field_count == fields)
+            );
         }
 
         let bodies: Vec<&CstNode> = children_of_kind(&parsed.cst, SyntaxKind::TypeDecl)
@@ -1782,15 +2510,25 @@ mod tests {
             "fn pick_blue() -> Color { Blue }\n",
         );
         let (_, lowered) = parse_lower_ok("match_test", src);
-        let cc = lowered.module.find_fn_by_name("color_code").expect("color_code");
+        let cc = lowered
+            .module
+            .find_fn_by_name("color_code")
+            .expect("color_code");
         assert!(cc.validate());
         assert!(has_op(cc, OpCode::Branch));
         assert!(has_op(cc, OpCode::Phi));
         assert!(cc.block_count() >= 6);
 
-        let pb = lowered.module.find_fn_by_name("pick_blue").expect("pick_blue");
+        let pb = lowered
+            .module
+            .find_fn_by_name("pick_blue")
+            .expect("pick_blue");
         assert!(pb.validate());
-        assert!(pb.nodes.iter().any(|n| n.opcode() == Some(OpCode::ConstInt) && n.imm64() == Some(2)));
+        assert!(
+            pb.nodes
+                .iter()
+                .any(|n| n.opcode() == Some(OpCode::ConstInt) && n.imm64() == Some(2))
+        );
     }
 
     #[test]
@@ -1809,9 +2547,20 @@ mod tests {
         let arena = lowered.module.find_fn_by_name("ops").expect("ops");
         assert!(arena.validate());
         for op in [
-            OpCode::IAdd, OpCode::ISub, OpCode::IMul, OpCode::IDivS, OpCode::IRemS,
-            OpCode::BitAnd, OpCode::BitOr, OpCode::BitXor, OpCode::Shl, OpCode::ShrS,
-            OpCode::FAdd, OpCode::FSub, OpCode::FMul, OpCode::FDiv,
+            OpCode::IAdd,
+            OpCode::ISub,
+            OpCode::IMul,
+            OpCode::IDivS,
+            OpCode::IRemS,
+            OpCode::BitAnd,
+            OpCode::BitOr,
+            OpCode::BitXor,
+            OpCode::Shl,
+            OpCode::ShrS,
+            OpCode::FAdd,
+            OpCode::FSub,
+            OpCode::FMul,
+            OpCode::FDiv,
         ] {
             assert!(has_op(arena, op), "missing expected opcode {op:?}");
         }
@@ -1844,13 +2593,23 @@ mod tests {
         );
         let (_, lowered) = parse_lower_ok("extended", src);
         for arena in &lowered.module.functions {
-            assert!(arena.validate(), "fn_def_id={} failed validate", arena.fn_def_id);
+            assert!(
+                arena.validate(),
+                "fn_def_id={} failed validate",
+                arena.fn_def_id
+            );
         }
         let demo = lowered.module.find_fn_by_name("demo").expect("demo");
         assert!(has_op(demo, OpCode::StructNew));
         assert!(has_op(demo, OpCode::TupleNew));
         assert!(has_op(demo, OpCode::Phi));
         assert!(!demo.ext_operands.contains(&NodeId::NONE.raw()));
-        assert!(lowered.module.fn_sigs.iter().any(|s| s.name.starts_with("__lambda_")));
+        assert!(
+            lowered
+                .module
+                .fn_sigs
+                .iter()
+                .any(|s| s.name.starts_with("__lambda_"))
+        );
     }
 }

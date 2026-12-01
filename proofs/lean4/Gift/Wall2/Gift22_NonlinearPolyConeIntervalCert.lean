@@ -54,9 +54,17 @@ def InIv (x : Int) (I : Iv) : Prop := I.lo ≤ x ∧ x ≤ I.hi
 def min4 (a b c d : Int) : Int := min (min a b) (min c d)
 def max4 (a b c d : Int) : Int := max (max a b) (max c d)
 def ivConst (c : Int) : Iv := ⟨c, c, Int.le_refl c⟩
-def ivAdd (I₁ I₂ : Iv) : Iv := ⟨I₁.lo + I₂.lo, I₁.hi + I₂.hi, by have := I₁.valid; have := I₂.valid; omega⟩
+def ivAdd (I₁ I₂ : Iv) : Iv :=
+  ⟨I₁.lo + I₂.lo, I₁.hi + I₂.hi, by
+    have := I₁.valid
+    have := I₂.valid
+    omega⟩
 def ivNeg (I : Iv) : Iv := ⟨-I.hi, -I.lo, by have := I.valid; omega⟩
-def ivSub (I₁ I₂ : Iv) : Iv := ⟨I₁.lo - I₂.hi, I₁.hi - I₂.lo, by have := I₁.valid; have := I₂.valid; omega⟩
+def ivSub (I₁ I₂ : Iv) : Iv :=
+  ⟨I₁.lo - I₂.hi, I₁.hi - I₂.lo, by
+    have := I₁.valid
+    have := I₂.valid
+    omega⟩
 
 def ivMul (I₁ I₂ : Iv) : Iv :=
   let p₁ := I₁.lo * I₂.lo; let p₂ := I₁.lo * I₂.hi
@@ -97,8 +105,12 @@ theorem ivDisjoint_unsat {I₁ I₂ : Iv} (h : ivDisjoint I₁ I₂ = true) :
 -- Section 4: Fundamental Theorem of Interval Arithmetic (IntervalCert)
 
 inductive ArithExpr where
-  | const (c : Int) | var (id : Nat)
-  | add (e₁ e₂ : ArithExpr) | sub (e₁ e₂ : ArithExpr) | neg (e : ArithExpr) | mul (e₁ e₂ : ArithExpr)
+  | const (c : Int)
+  | var (id : Nat)
+  | add (e₁ e₂ : ArithExpr)
+  | sub (e₁ e₂ : ArithExpr)
+  | neg (e : ArithExpr)
+  | mul (e₁ e₂ : ArithExpr)
   deriving Repr
 
 def evalExpr (ρ : Nat → Int) : ArithExpr → Int

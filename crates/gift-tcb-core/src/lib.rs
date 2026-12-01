@@ -29,7 +29,9 @@ impl EvidenceLevel {
     }
 
     #[must_use]
-    pub const fn as_u8(self) -> u8 { self as u8 }
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
 }
 
 /// Bounded micro-kernel capability identifier (`0..=12`).
@@ -42,11 +44,17 @@ impl MkId {
 
     #[must_use]
     pub const fn new(raw: u8) -> Option<Self> {
-        if raw <= Self::MAX { Some(Self(raw)) } else { None }
+        if raw <= Self::MAX {
+            Some(Self(raw))
+        } else {
+            None
+        }
     }
 
     #[must_use]
-    pub const fn get(self) -> u8 { self.0 }
+    pub const fn get(self) -> u8 {
+        self.0
+    }
 }
 
 const RECEIPT_DOMAIN_TAG: &[u8] = b"GIFT-CORE-RECEIPT-V1\0";
@@ -64,17 +72,28 @@ impl CoreReceipt {
     #[must_use]
     pub fn seal(mk_id: MkId, evidence: EvidenceLevel, payload: &[u8]) -> Self {
         let digest = Self::compute_digest(mk_id, evidence, payload);
-        Self { mk_id, evidence, digest, _sealed: () }
+        Self {
+            mk_id,
+            evidence,
+            digest,
+            _sealed: (),
+        }
     }
 
     #[must_use]
-    pub const fn mk_id(&self) -> MkId { self.mk_id }
+    pub const fn mk_id(&self) -> MkId {
+        self.mk_id
+    }
 
     #[must_use]
-    pub const fn evidence(&self) -> EvidenceLevel { self.evidence }
+    pub const fn evidence(&self) -> EvidenceLevel {
+        self.evidence
+    }
 
     #[must_use]
-    pub const fn digest(&self) -> &[u8; 32] { &self.digest }
+    pub const fn digest(&self) -> &[u8; 32] {
+        &self.digest
+    }
 
     #[must_use]
     pub fn verify_payload(&self, payload: &[u8]) -> bool {

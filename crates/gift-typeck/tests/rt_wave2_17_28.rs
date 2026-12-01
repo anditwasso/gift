@@ -22,16 +22,16 @@ use std::collections::BTreeMap;
 
 use gift_ir::diag::DiagCode;
 use gift_typeck::jpi5::{
-    Expr, Jpi5Error, Jpi5Solver, RefinementOp, RefinementPred, RefinementTerm, Scheme, Ty, TypeEnv,
-    E_SEC_EXPOSE_CPS, E_TYP_POLY_RECURSION,
+    E_SEC_EXPOSE_CPS, E_TYP_POLY_RECURSION, Expr, Jpi5Error, Jpi5Solver, RefinementOp,
+    RefinementPred, RefinementTerm, Scheme, Ty, TypeEnv,
 };
 use gift_typeck::lattice::{
-    derive_fn_caps, derive_struct_caps, CapAxis, CapLattice, CapMask, TypeModifiers,
-    E_CAP_NOT_COPY, E_CAP_NOT_PERSISTED, E_CAP_NO_CODEC, E_MEM_PUREFROZEN_VIOLATION,
-    E_SEC_FORBIDDEN_IMPL,
+    CapAxis, CapLattice, CapMask, E_CAP_NO_CODEC, E_CAP_NOT_COPY, E_CAP_NOT_PERSISTED,
+    E_MEM_PUREFROZEN_VIOLATION, E_SEC_FORBIDDEN_IMPL, TypeModifiers, derive_fn_caps,
+    derive_struct_caps,
 };
 use gift_typeck::module_graph::{
-    compute_gfi2_gua, compute_gfi2_priv, IncrementalDb, ModuleId, ModuleSource, QueryOutcome,
+    IncrementalDb, ModuleId, ModuleSource, QueryOutcome, compute_gfi2_gua, compute_gfi2_priv,
 };
 use gift_typeck::visibility::{
     FacadeBind, FacadeKind, Namespace, Visibility, VisibilityError, VisibilityTable,
@@ -392,7 +392,10 @@ fn rt_22_cross_file_private_item() {
         .expect_err("cross-file access to _VaultKey must fail");
     assert_eq!(err_ty.diag_code(), DiagCode::EVisPrivateItem);
     assert_eq!(err_ty.code_str(), "E-VIS-PRIVATE-ITEM");
-    assert!(matches!(err_ty, VisibilityError::CrossFilePrivateItem { .. }));
+    assert!(matches!(
+        err_ty,
+        VisibilityError::CrossFilePrivateItem { .. }
+    ));
 
     let err_fn = table
         .check_item_access("vault/api", "vault/core", "_rotate_key", true)
@@ -504,12 +507,8 @@ fn rt_24_facade_non_export_reject() {
     assert_eq!(err_non_path.code_str(), "E-VIS-FACADE-NON-EXPORT");
 
     // 2. Re-exporting a file-private `_InternalMat` item in `workspace.gift` must fail.
-    let priv_reexport = FacadeBind::path_reexport(
-        FacadeKind::WorkspaceGift,
-        "math/vec",
-        "_InternalMat",
-        None,
-    );
+    let priv_reexport =
+        FacadeBind::path_reexport(FacadeKind::WorkspaceGift, "math/vec", "_InternalMat", None);
     let err_priv = table
         .apply_facade_binds(FacadeKind::WorkspaceGift, &[priv_reexport])
         .expect_err("re-exporting _InternalMat must be rejected");

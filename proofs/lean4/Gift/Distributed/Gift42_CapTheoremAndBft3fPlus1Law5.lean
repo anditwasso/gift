@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-! # Gift42: Fundamental Law #5 — Gilbert-Lynch CAP, BFT 3f+1 Quorum Safety/Liveness, and FLP Impossibility -/
+/-! # Gift42: Fundamental Law #5 — Gilbert-Lynch CAP, BFT 3f+1 Quorum Safety/Liveness,
+    and FLP Impossibility -/
 
 namespace Gift42.CapTheoremAndBft3fPlus1Law5
 
@@ -157,7 +158,8 @@ theorem nodup_length_le_of_subset {α : Type} [DecidableEq α] :
     obtain ⟨ha_not, has_nd⟩ := List.nodup_cons.mp hnd
     have ha_mem : a ∈ L₂ := hsub a (List.Mem.head _)
     have hih := nodup_length_le_of_subset as (L₂.erase a) has_nd fun x hx =>
-      (List.mem_erase_of_ne (fun (heq : x = a) => ha_not (heq ▸ hx))).mpr (hsub x (List.Mem.tail _ hx))
+      (List.mem_erase_of_ne (fun (heq : x = a) => ha_not (heq ▸ hx))).mpr
+        (hsub x (List.Mem.tail _ hx))
     have := List.length_erase_of_mem ha_mem
     have := List.length_pos_of_mem ha_mem
     simp only [List.length_cons]; omega
@@ -219,7 +221,8 @@ theorem bft_quorum_intersection_size {N f : Nat}
   have := hQ₁.2; have := hQ₂.2
   show I.length ≥ f + 1; omega
 
-/-- **PBFT / HotStuff $3f + 1$ Honest Quorum Intersection Theorem (`bft_quorum_honest_intersection`)**. -/
+/-- **PBFT / HotStuff $3f + 1$ Honest Quorum Intersection Theorem
+    (`bft_quorum_honest_intersection`)**. -/
 theorem bft_quorum_honest_intersection {N f : Nat}
     (hN : N ≥ 3 * f + 1)
     (B Q₁ Q₂ : List (Fin N))
@@ -228,7 +231,8 @@ theorem bft_quorum_honest_intersection {N f : Nat}
     (hQ₂_nd : Q₂.Nodup) (hQ₂_len : Q₂.length ≥ N - f) :
     ∃ h : Fin N, h ∈ Q₁ ∧ h ∈ Q₂ ∧ h ∉ B := by
   let I := Q₁.filter (fun x => decide (x ∈ Q₂))
-  have hI_len : I.length ≥ f + 1 := bft_quorum_intersection_size hN ⟨hQ₁_nd, hQ₁_len⟩ ⟨hQ₂_nd, hQ₂_len⟩
+  have hI_len : I.length ≥ f + 1 :=
+    bft_quorum_intersection_size hN ⟨hQ₁_nd, hQ₁_len⟩ ⟨hQ₂_nd, hQ₂_len⟩
   have hnot_sub : ¬ (∀ x ∈ I, x ∈ B) := fun hsub => by
     have := nodup_length_le_of_subset I B (nodup_filter _ hQ₁_nd) hsub; omega
   obtain ⟨h, hhI, hhNotB⟩ := exists_mem_not_mem I B hnot_sub
@@ -275,7 +279,8 @@ theorem bft_liveness_honest_quorum_exists {N f : Nat}
   have hpart := length_filter_add_length_filter_not p allNodes
   have hall_len : allNodes.length = N := List.length_finRange
   have hinB_le := nodup_length_le_of_subset (allNodes.filter p) B
-    (nodup_filter p (List.nodup_finRange N)) (fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2)
+    (nodup_filter p (List.nodup_finRange N))
+    (fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2)
   refine ⟨allNodes.filter (fun x => !p x), ⟨nodup_filter _ (List.nodup_finRange N), by omega⟩, ?_⟩
   intro h hh hmem
   have hfilt := (List.mem_filter.mp hh).2; simp [p, hmem] at hfilt

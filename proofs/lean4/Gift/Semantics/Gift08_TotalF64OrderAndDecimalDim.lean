@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(DeterminismAndNumerics)
--- Gift 08: TotalF64 Total Order & Eq-Ord-Hash Coherence, Decimal<S> Ledger Conservation, Z^7 SI DimVec.
+-- Gift 08: TotalF64 Total Order & Eq-Ord-Hash Coherence,
+-- Decimal<S> Ledger Conservation, Z^7 SI DimVec.
 
 namespace Gift08
 
@@ -80,11 +81,15 @@ theorem fromTotalOrderKey_totalOrderKey (b : UInt64) :
   rcases and_sign_mask_cases b with h0 | h1
   · rw [show ((b &&& SIGN_MASK) != 0) = false by simp [h0]]
     simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [show (((b ^^^ SIGN_MASK) &&& SIGN_MASK) != 0) = true by rw [sign_mask_and_sign_mask, h0]; rfl]
+    rw [show (((b ^^^ SIGN_MASK) &&& SIGN_MASK) != 0) = true by
+      rw [sign_mask_and_sign_mask, h0]
+      rfl]
     simp only [↓reduceIte]; exact uint64_xor_cancel b SIGN_MASK
   · rw [show ((b &&& SIGN_MASK) != 0) = true by rw [h1]; rfl]
     simp only [↓reduceIte]
-    rw [show (((b ^^^ ALL_ONES) &&& SIGN_MASK) != 0) = false by rw [sign_mask_and_all_ones, h1]; rfl]
+    rw [show (((b ^^^ ALL_ONES) &&& SIGN_MASK) != 0) = false by
+      rw [sign_mask_and_all_ones, h1]
+      rfl]
     simp only [Bool.false_eq_true, ↓reduceIte]; exact uint64_xor_cancel b ALL_ONES
 
 theorem totalOrderKey_injective {a b : UInt64}
@@ -122,7 +127,9 @@ theorem totalF64_le_refl (a : TotalF64) : TotalF64.le a a := Nat.le_refl a.key.t
 
 theorem totalF64_le_antisymm (a b : TotalF64)
     (hab : TotalF64.le a b) (hba : TotalF64.le b a) : a = b :=
-  TotalF64.ext (totalOrderKey_injective (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (Nat.le_antisymm hab hba))))
+  TotalF64.ext
+    (totalOrderKey_injective
+      (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (Nat.le_antisymm hab hba))))
 
 theorem totalF64_le_trans (a b c : TotalF64)
     (hab : TotalF64.le a b) (hbc : TotalF64.le b c) : TotalF64.le a c := Nat.le_trans hab hbc
@@ -132,7 +139,10 @@ theorem totalF64_le_total (a b : TotalF64) : TotalF64.le a b ∨ TotalF64.le b a
 
 theorem totalF64_eq_ord_hash_coherent (a b : TotalF64) :
     (TotalF64.cmp a b = .eq ↔ a = b) ∧ (a = b → TotalF64.hash a = TotalF64.hash b) := by
-  refine ⟨⟨fun hcmp => ?_, fun hab => by subst hab; simp [TotalF64.cmp, compare, compareOfLessAndEq]⟩,
+  refine ⟨⟨fun hcmp => ?_,
+           fun hab => by
+             subst hab
+             simp [TotalF64.cmp, compare, compareOfLessAndEq]⟩,
           fun hab => by subst hab; rfl⟩
   unfold TotalF64.cmp at hcmp; simp only [compare, compareOfLessAndEq] at hcmp
   have hkey : a.key = b.key := by
@@ -192,7 +202,12 @@ theorem postEntry_sum {s : Nat} (accounts : List (Decimal s)) (idx : Nat) (delta
   | cons _ _ ih =>
     cases idx with
     | zero => simp only [postEntry, sum]; apply ext; simp only [add]; omega
-    | succ n => simp only [postEntry, sum]; rw [ih n (Nat.lt_of_succ_lt_succ hidx)]; apply ext; simp only [add]; omega
+    | succ n =>
+      simp only [postEntry, sum]
+      rw [ih n (Nat.lt_of_succ_lt_succ hidx)]
+      apply ext
+      simp only [add]
+      omega
 
 end Decimal
 
@@ -240,9 +255,11 @@ structure DimVec where
 
 def dimOne : DimVec := ⟨0, 0, 0, 0, 0, 0, 0⟩
 def dimMul (d₁ d₂ : DimVec) : DimVec :=
-  ⟨d₁.m + d₂.m, d₁.kg + d₂.kg, d₁.s + d₂.s, d₁.a + d₂.a, d₁.k + d₂.k, d₁.mol + d₂.mol, d₁.cd + d₂.cd⟩
+  ⟨d₁.m + d₂.m, d₁.kg + d₂.kg, d₁.s + d₂.s, d₁.a + d₂.a,
+   d₁.k + d₂.k, d₁.mol + d₂.mol, d₁.cd + d₂.cd⟩
 def dimDiv (d₁ d₂ : DimVec) : DimVec :=
-  ⟨d₁.m - d₂.m, d₁.kg - d₂.kg, d₁.s - d₂.s, d₁.a - d₂.a, d₁.k - d₂.k, d₁.mol - d₂.mol, d₁.cd - d₂.cd⟩
+  ⟨d₁.m - d₂.m, d₁.kg - d₂.kg, d₁.s - d₂.s, d₁.a - d₂.a,
+   d₁.k - d₂.k, d₁.mol - d₂.mol, d₁.cd - d₂.cd⟩
 def dimInv (d : DimVec) : DimVec := ⟨-d.m, -d.kg, -d.s, -d.a, -d.k, -d.mol, -d.cd⟩
 
 theorem dim_abelian_group :
@@ -257,8 +274,18 @@ theorem dim_abelian_group :
   , fun d₁ d₂ => by cases d₁; cases d₂; simp only [dimMul, Int.add_comm]
   , fun d => by cases d; simp only [dimMul, dimOne, Int.add_zero]
   , fun d => by cases d; simp only [dimMul, dimOne, Int.zero_add]
-  , fun d => by cases d; simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]; refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
-  , fun d => by cases d; simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]; refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
-  , fun d₁ d₂ => by cases d₁; cases d₂; simp only [dimDiv, dimMul, DimVec.mk.injEq]; refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega ⟩
+  , fun d => by
+      cases d
+      simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
+  , fun d => by
+      cases d
+      simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
+  , fun d₁ d₂ => by
+      cases d₁
+      cases d₂
+      simp only [dimDiv, dimMul, DimVec.mk.injEq]
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega ⟩
 
 end Gift08

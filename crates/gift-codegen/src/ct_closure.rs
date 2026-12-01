@@ -30,11 +30,27 @@ pub struct CtFunction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CtViolation {
-    GCt1SecretBranch { func: String, op_idx: usize },
-    GCt2SecretMemIndex { func: String, op_idx: usize },
-    GCt3SecretVarLatencyDiv { func: String, op_idx: usize },
-    GCt4IndirectCallInCt { func: String, op_idx: usize, port: String },
-    MissingCallee { caller: String, callee: String },
+    GCt1SecretBranch {
+        func: String,
+        op_idx: usize,
+    },
+    GCt2SecretMemIndex {
+        func: String,
+        op_idx: usize,
+    },
+    GCt3SecretVarLatencyDiv {
+        func: String,
+        op_idx: usize,
+    },
+    GCt4IndirectCallInCt {
+        func: String,
+        op_idx: usize,
+        port: String,
+    },
+    MissingCallee {
+        caller: String,
+        callee: String,
+    },
 }
 
 /// Output of the downward CT cloning closure pass.
@@ -78,7 +94,9 @@ pub fn run_ct_closure_pass(functions: &[CtFunction]) -> CtClosureResult {
                         op_idx: idx,
                     });
                 }
-                CtOp::DivRem { operand_secret: true } => {
+                CtOp::DivRem {
+                    operand_secret: true,
+                } => {
                     violations.push(CtViolation::GCt3SecretVarLatencyDiv {
                         func: fname.clone(),
                         op_idx: idx,
@@ -103,8 +121,12 @@ pub fn run_ct_closure_pass(functions: &[CtFunction]) -> CtClosureResult {
                 }
                 CtOp::Branch { cond_secret: false }
                 | CtOp::CtSelect { .. }
-                | CtOp::Load { index_secret: false }
-                | CtOp::DivRem { operand_secret: false }
+                | CtOp::Load {
+                    index_secret: false,
+                }
+                | CtOp::DivRem {
+                    operand_secret: false,
+                }
                 | CtOp::CtAlu => {}
             }
         }
@@ -127,7 +149,9 @@ mod tests {
                 name: "hmac_verify".into(),
                 is_ct_entry: true,
                 ops: vec![
-                    CtOp::DirectCall { callee: "ct_eq_bytes".into() },
+                    CtOp::DirectCall {
+                        callee: "ct_eq_bytes".into(),
+                    },
                     CtOp::CtSelect { cond_secret: true },
                 ],
             },
@@ -149,7 +173,9 @@ mod tests {
             CtFunction {
                 name: "sign_tx".into(),
                 is_ct_entry: true,
-                ops: vec![CtOp::DirectCall { callee: "helper".into() }],
+                ops: vec![CtOp::DirectCall {
+                    callee: "helper".into(),
+                }],
             },
             CtFunction {
                 name: "helper".into(),
@@ -157,8 +183,12 @@ mod tests {
                 ops: vec![
                     CtOp::Branch { cond_secret: true },
                     CtOp::Load { index_secret: true },
-                    CtOp::DivRem { operand_secret: true },
-                    CtOp::IndirectPortCall { port_name: "HashPort".into() },
+                    CtOp::DivRem {
+                        operand_secret: true,
+                    },
+                    CtOp::IndirectPortCall {
+                        port_name: "HashPort".into(),
+                    },
                 ],
             },
         ];

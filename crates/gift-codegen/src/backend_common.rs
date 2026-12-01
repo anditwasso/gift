@@ -31,22 +31,70 @@ const SHA256_IV: [u32; 8] = [
 
 /// FIPS 180-4 SHA-256 round constants (`K[0..64]`).
 const SHA256_K: [u32; 64] = [
-    0x428a_2f98, 0x7137_4491, 0xb5c0_fbcf, 0xe9b5_dba5,
-    0x3956_c25b, 0x59f1_11f1, 0x923f_82a4, 0xab1c_5ed5,
-    0xd807_aa98, 0x1283_5b01, 0x2431_85be, 0x550c_7dc3,
-    0x72be_5d74, 0x80de_b1fe, 0x9bdc_06a7, 0xc19b_f174,
-    0xe49b_69c1, 0xefbe_4786, 0x0fc1_9dc6, 0x240c_a1cc,
-    0x2de9_2c6f, 0x4a74_84aa, 0x5cb0_a9dc, 0x76f9_88da,
-    0x983e_5152, 0xa831_c66d, 0xb003_27c8, 0xbf59_7fc7,
-    0xc6e0_0bf3, 0xd5a7_9147, 0x06ca_6351, 0x1429_2967,
-    0x27b7_0a85, 0x2e1b_2138, 0x4d2c_6dfc, 0x5338_0d13,
-    0x650a_7354, 0x766a_0abb, 0x81c2_c92e, 0x9272_2c85,
-    0xa2bf_e8a1, 0xa81a_664b, 0xc24b_8b70, 0xc76c_51a3,
-    0xd192_e819, 0xd699_0624, 0xf40e_3585, 0x106a_a070,
-    0x19a4_c116, 0x1e37_6c08, 0x2748_774c, 0x34b0_bcb5,
-    0x391c_0cb3, 0x4ed8_aa4a, 0x5b9c_ca4f, 0x682e_6ff3,
-    0x748f_82ee, 0x78a5_636f, 0x84c8_7814, 0x8cc7_0208,
-    0x90be_fffa, 0xa450_6ceb, 0xbef9_a3f7, 0xc671_78f2,
+    0x428a_2f98,
+    0x7137_4491,
+    0xb5c0_fbcf,
+    0xe9b5_dba5,
+    0x3956_c25b,
+    0x59f1_11f1,
+    0x923f_82a4,
+    0xab1c_5ed5,
+    0xd807_aa98,
+    0x1283_5b01,
+    0x2431_85be,
+    0x550c_7dc3,
+    0x72be_5d74,
+    0x80de_b1fe,
+    0x9bdc_06a7,
+    0xc19b_f174,
+    0xe49b_69c1,
+    0xefbe_4786,
+    0x0fc1_9dc6,
+    0x240c_a1cc,
+    0x2de9_2c6f,
+    0x4a74_84aa,
+    0x5cb0_a9dc,
+    0x76f9_88da,
+    0x983e_5152,
+    0xa831_c66d,
+    0xb003_27c8,
+    0xbf59_7fc7,
+    0xc6e0_0bf3,
+    0xd5a7_9147,
+    0x06ca_6351,
+    0x1429_2967,
+    0x27b7_0a85,
+    0x2e1b_2138,
+    0x4d2c_6dfc,
+    0x5338_0d13,
+    0x650a_7354,
+    0x766a_0abb,
+    0x81c2_c92e,
+    0x9272_2c85,
+    0xa2bf_e8a1,
+    0xa81a_664b,
+    0xc24b_8b70,
+    0xc76c_51a3,
+    0xd192_e819,
+    0xd699_0624,
+    0xf40e_3585,
+    0x106a_a070,
+    0x19a4_c116,
+    0x1e37_6c08,
+    0x2748_774c,
+    0x34b0_bcb5,
+    0x391c_0cb3,
+    0x4ed8_aa4a,
+    0x5b9c_ca4f,
+    0x682e_6ff3,
+    0x748f_82ee,
+    0x78a5_636f,
+    0x84c8_7814,
+    0x8cc7_0208,
+    0x90be_fffa,
+    0xa450_6ceb,
+    0xbef9_a3f7,
+    0xc671_78f2,
 ];
 
 /// Summary of SSA operand use counts and immediate-only constant eligibility for
@@ -66,7 +114,12 @@ impl ImmediateUseSummary {
     /// materialization.
     #[must_use]
     pub fn is_imm_only(&self, id: NodeId) -> bool {
-        !id.is_none() && self.imm_only_consts.get(id.index()).copied().unwrap_or(false)
+        !id.is_none()
+            && self
+                .imm_only_consts
+                .get(id.index())
+                .copied()
+                .unwrap_or(false)
     }
 
     /// Returns the recorded live SSA use count for `id` (`0` if out of bounds or `NONE`).
@@ -315,7 +368,9 @@ pub fn sha256_digest(data: &[u8]) -> [u8; 32] {
         tail = [0u8; 64];
     }
 
-    let bit_len = u64::try_from(data.len()).unwrap_or(u64::MAX).wrapping_mul(8);
+    let bit_len = u64::try_from(data.len())
+        .unwrap_or(u64::MAX)
+        .wrapping_mul(8);
     tail[56..64].copy_from_slice(&bit_len.to_be_bytes());
     sha256_compress(&mut state, &tail);
 
@@ -429,7 +484,12 @@ mod tests {
     use gift_ir::upq::{MultGrade, NodeMeta, OperandEnc, UnwindTier, ZoneTag};
 
     fn meta(grade: MultGrade) -> NodeMeta {
-        NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, grade, OperandEnc::Inline3)
+        NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            grade,
+            OperandEnc::Inline3,
+        )
     }
 
     fn const_i64(val: i64, flags: NodeFlags) -> UpqNode {
@@ -473,40 +533,89 @@ mod tests {
 
         // Immediate-only uses: IAdd(p0, 42), IAdd(t0, -100), ISub(t1, 3000)
         let t0 = cfg.emit(
-            UpqNode::new(OpCode::IAdd, meta(MultGrade::Unrestricted), pure, p0.raw(), c_small_pos.raw(), 0),
+            UpqNode::new(
+                OpCode::IAdd,
+                meta(MultGrade::Unrestricted),
+                pure,
+                p0.raw(),
+                c_small_pos.raw(),
+                0,
+            ),
             TY_I64,
             DebugSpan::DUMMY,
         );
         let t1 = cfg.emit(
-            UpqNode::new(OpCode::IAdd, meta(MultGrade::Unrestricted), pure, t0.raw(), c_neg.raw(), 0),
+            UpqNode::new(
+                OpCode::IAdd,
+                meta(MultGrade::Unrestricted),
+                pure,
+                t0.raw(),
+                c_neg.raw(),
+                0,
+            ),
             TY_I64,
             DebugSpan::DUMMY,
         );
         let t2 = cfg.emit(
-            UpqNode::new(OpCode::ISub, meta(MultGrade::Unrestricted), pure, t1.raw(), c_u12_only.raw(), 0),
+            UpqNode::new(
+                OpCode::ISub,
+                meta(MultGrade::Unrestricted),
+                pure,
+                t1.raw(),
+                c_u12_only.raw(),
+                0,
+            ),
             TY_I64,
             DebugSpan::DUMMY,
         );
         // Non-immediate LHS of ISub: ISub(7, t2)
         let t3 = cfg.emit(
-            UpqNode::new(OpCode::ISub, meta(MultGrade::Unrestricted), pure, c_lhs_sub.raw(), t2.raw(), 0),
+            UpqNode::new(
+                OpCode::ISub,
+                meta(MultGrade::Unrestricted),
+                pure,
+                c_lhs_sub.raw(),
+                t2.raw(),
+                0,
+            ),
             TY_I64,
             DebugSpan::DUMMY,
         );
         // Dead consumer must not count as a use or disqualify c_small_pos.
         let _dead_ret = cfg.emit(
-            UpqNode::new(OpCode::Return, meta(MultGrade::Zero), dead, c_small_pos.raw(), 0, 0),
+            UpqNode::new(
+                OpCode::Return,
+                meta(MultGrade::Zero),
+                dead,
+                c_small_pos.raw(),
+                0,
+                0,
+            ),
             TY_UNIT,
             DebugSpan::DUMMY,
         );
         // Live Return uses c_ret_used (mixed with an IAdd use) -> not immediate-only.
         let _t4 = cfg.emit(
-            UpqNode::new(OpCode::IAdd, meta(MultGrade::Unrestricted), pure, t3.raw(), c_ret_used.raw(), 0),
+            UpqNode::new(
+                OpCode::IAdd,
+                meta(MultGrade::Unrestricted),
+                pure,
+                t3.raw(),
+                c_ret_used.raw(),
+                0,
+            ),
             TY_I64,
             DebugSpan::DUMMY,
         );
         let _ret = cfg.emit(
-            UpqNode::new(OpCode::Return, meta(MultGrade::Zero), term, c_ret_used.raw(), 0, 0),
+            UpqNode::new(
+                OpCode::Return,
+                meta(MultGrade::Zero),
+                term,
+                c_ret_used.raw(),
+                0,
+                0,
+            ),
             TY_UNIT,
             DebugSpan::DUMMY,
         );
@@ -554,7 +663,14 @@ mod tests {
         leaf_cfg.switch_to_block(b0);
         let c = leaf_cfg.emit(const_i64(10, pure), TY_I64, DebugSpan::DUMMY);
         let _dead_call = leaf_cfg.emit(
-            UpqNode::new(OpCode::Call, meta(MultGrade::Unrestricted), dead, 1, NodeId::NONE.raw(), NodeId::NONE.raw()),
+            UpqNode::new(
+                OpCode::Call,
+                meta(MultGrade::Unrestricted),
+                dead,
+                1,
+                NodeId::NONE.raw(),
+                NodeId::NONE.raw(),
+            ),
             TY_I64,
             DebugSpan::DUMMY,
         );
@@ -571,7 +687,14 @@ mod tests {
             let blk = cfg.new_block();
             cfg.switch_to_block(blk);
             let res = cfg.emit(
-                UpqNode::new(op, meta(MultGrade::Unrestricted), NodeFlags::EMPTY, 1, NodeId::NONE.raw(), NodeId::NONE.raw()),
+                UpqNode::new(
+                    op,
+                    meta(MultGrade::Unrestricted),
+                    NodeFlags::EMPTY,
+                    1,
+                    NodeId::NONE.raw(),
+                    NodeId::NONE.raw(),
+                ),
                 TY_I64,
                 DebugSpan::DUMMY,
             );
@@ -580,18 +703,42 @@ mod tests {
                 TY_UNIT,
                 DebugSpan::DUMMY,
             );
-            assert!(!is_leaf_function(&cfg.finish(3, 1)), "expected {op:?} to be non-leaf");
+            assert!(
+                !is_leaf_function(&cfg.finish(3, 1)),
+                "expected {op:?} to be non-leaf"
+            );
         }
     }
 
     #[test]
     fn is_power_of_two_shift_covers_boundaries_and_non_powers() {
-        for non_pow in [i64::MIN, -16, -2, -1, 0, 1, 3, 5, 6, 12, (1_i64 << 62) + 1, i64::MAX] {
-            assert_eq!(is_power_of_two_shift(non_pow), None, "unexpected shift for {non_pow}");
+        for non_pow in [
+            i64::MIN,
+            -16,
+            -2,
+            -1,
+            0,
+            1,
+            3,
+            5,
+            6,
+            12,
+            (1_i64 << 62) + 1,
+            i64::MAX,
+        ] {
+            assert_eq!(
+                is_power_of_two_shift(non_pow),
+                None,
+                "unexpected shift for {non_pow}"
+            );
         }
         for k in 1u8..63 {
             let val = 1_i64 << k;
-            assert_eq!(is_power_of_two_shift(val), Some(k), "expected 2^{k} -> Some({k})");
+            assert_eq!(
+                is_power_of_two_shift(val),
+                Some(k),
+                "expected 2^{k} -> Some({k})"
+            );
         }
     }
 
@@ -617,28 +764,25 @@ mod tests {
     fn sha256_digest_matches_fips_180_4_test_vectors() {
         // FIPS 180-4 / NIST empty string ""
         let expected_empty: [u8; 32] = [
-            0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14,
-            0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
-            0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c,
-            0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
+            0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f,
+            0xb9, 0x24, 0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b,
+            0x78, 0x52, 0xb8, 0x55,
         ];
         assert_eq!(sha256_digest(b""), expected_empty);
 
         // FIPS 180-4 single-block vector "abc"
         let expected_abc: [u8; 32] = [
-            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
-            0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
-            0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
-            0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
+            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae,
+            0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61,
+            0xf2, 0x00, 0x15, 0xad,
         ];
         assert_eq!(sha256_digest(b"abc"), expected_abc);
 
         // FIPS 180-4 two-block boundary vector (56 bytes -> triggers extra padding block)
         let expected_56: [u8; 32] = [
-            0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8,
-            0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e, 0x60, 0x39,
-            0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67,
-            0xf6, 0xec, 0xed, 0xd4, 0x19, 0xdb, 0x06, 0xc1,
+            0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8, 0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e,
+            0x60, 0x39, 0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67, 0xf6, 0xec, 0xed, 0xd4,
+            0x19, 0xdb, 0x06, 0xc1,
         ];
         assert_eq!(
             sha256_digest(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),

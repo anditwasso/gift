@@ -5,38 +5,80 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Deterministic ordered map with zero `HashMap`/`RandomState` entropy.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct DetMap<K: Ord, V> { inner: BTreeMap<K, V> }
+pub struct DetMap<K: Ord, V> {
+    inner: BTreeMap<K, V>,
+}
 
 impl<K: Ord, V> DetMap<K, V> {
-    pub fn new() -> Self { Self { inner: BTreeMap::new() } }
-    pub fn insert(&mut self, k: K, v: V) -> Option<V> { self.inner.insert(k, v) }
-    pub fn get(&self, k: &K) -> Option<&V> { self.inner.get(k) }
-    pub fn remove(&mut self, k: &K) -> Option<V> { self.inner.remove(k) }
-    pub fn len(&self) -> usize { self.inner.len() }
-    pub fn is_empty(&self) -> bool { self.inner.is_empty() }
-    pub fn iter(&self) -> std::collections::btree_map::Iter<'_, K, V> { self.inner.iter() }
+    pub fn new() -> Self {
+        Self {
+            inner: BTreeMap::new(),
+        }
+    }
+    pub fn insert(&mut self, k: K, v: V) -> Option<V> {
+        self.inner.insert(k, v)
+    }
+    pub fn get(&self, k: &K) -> Option<&V> {
+        self.inner.get(k)
+    }
+    pub fn remove(&mut self, k: &K) -> Option<V> {
+        self.inner.remove(k)
+    }
+    pub fn len(&self) -> usize {
+        self.inner.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+    pub fn iter(&self) -> std::collections::btree_map::Iter<'_, K, V> {
+        self.inner.iter()
+    }
 }
 
 /// Deterministic ordered set with zero hash-seed nondeterminism.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct DetSet<T: Ord> { inner: BTreeSet<T> }
+pub struct DetSet<T: Ord> {
+    inner: BTreeSet<T>,
+}
 
 impl<T: Ord> DetSet<T> {
-    pub fn new() -> Self { Self { inner: BTreeSet::new() } }
-    pub fn insert(&mut self, v: T) -> bool { self.inner.insert(v) }
-    pub fn contains(&self, v: &T) -> bool { self.inner.contains(v) }
-    pub fn remove(&mut self, v: &T) -> bool { self.inner.remove(v) }
-    pub fn len(&self) -> usize { self.inner.len() }
-    pub fn is_empty(&self) -> bool { self.inner.is_empty() }
-    pub fn iter(&self) -> std::collections::btree_set::Iter<'_, T> { self.inner.iter() }
+    pub fn new() -> Self {
+        Self {
+            inner: BTreeSet::new(),
+        }
+    }
+    pub fn insert(&mut self, v: T) -> bool {
+        self.inner.insert(v)
+    }
+    pub fn contains(&self, v: &T) -> bool {
+        self.inner.contains(v)
+    }
+    pub fn remove(&mut self, v: &T) -> bool {
+        self.inner.remove(v)
+    }
+    pub fn len(&self) -> usize {
+        self.inner.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+    pub fn iter(&self) -> std::collections::btree_set::Iter<'_, T> {
+        self.inner.iter()
+    }
 }
 
 /// Explicitly seeded deterministic PRNG (`SplitMix64` -> `Xoshiro256StarStar`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DetRng { s: [u64; 4] }
+pub struct DetRng {
+    s: [u64; 4],
+}
 
 impl DetRng {
-    pub fn from_seed(mut seed: u64) -> Self { Self { s: std::array::from_fn(|_| splitmix64(&mut seed)) } }
+    pub fn from_seed(mut seed: u64) -> Self {
+        Self {
+            s: std::array::from_fn(|_| splitmix64(&mut seed)),
+        }
+    }
 
     pub fn next_u64(&mut self) -> u64 {
         let result = self.s[1].wrapping_mul(5).rotate_left(7).wrapping_mul(9);
@@ -51,12 +93,18 @@ impl DetRng {
     }
 
     pub fn next_range(&mut self, upper_exclusive: u64) -> u64 {
-        if upper_exclusive <= 1 { 0 } else { self.next_u64() % upper_exclusive }
+        if upper_exclusive <= 1 {
+            0
+        } else {
+            self.next_u64() % upper_exclusive
+        }
     }
 
     /// Deterministically derive an independent child stream for a named domain.
     pub fn fork(&self, domain_tag: u64) -> Self {
-        Self::from_seed(self.s[0] ^ self.s[2].rotate_left(13) ^ domain_tag.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+        Self::from_seed(
+            self.s[0] ^ self.s[2].rotate_left(13) ^ domain_tag.wrapping_mul(0x9E37_79B9_7F4A_7C15),
+        )
     }
 }
 
@@ -77,12 +125,19 @@ mod tests {
     fn det_map_and_rng_are_bit_exact_across_runs() {
         let build = |pairs: [(&'static str, i32); 3]| {
             let mut m = DetMap::new();
-            for (k, v) in pairs { m.insert(k, v); }
+            for (k, v) in pairs {
+                m.insert(k, v);
+            }
             m
         };
-        let (m1, m2) = (build([("z", 1), ("a", 2), ("m", 3)]), build([("m", 3), ("z", 1), ("a", 2)]));
+        let (m1, m2) = (
+            build([("z", 1), ("a", 2), ("m", 3)]),
+            build([("m", 3), ("z", 1), ("a", 2)]),
+        );
         assert_eq!(m1.iter().collect::<Vec<_>>(), m2.iter().collect::<Vec<_>>());
         let (mut r1, mut r2) = (DetRng::from_seed(42), DetRng::from_seed(42));
-        for _ in 0..32 { assert_eq!(r1.next_u64(), r2.next_u64()); }
+        for _ in 0..32 {
+            assert_eq!(r1.next_u64(), r2.next_u64());
+        }
     }
 }

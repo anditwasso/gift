@@ -19,7 +19,9 @@ pub mod module_loader;
 pub mod parser;
 pub mod token;
 
-pub use module_loader::{LoadedModuleInfo, LoadedProgram, ModuleLoadError, ModuleLoader, TreeShakeStats};
+pub use module_loader::{
+    LoadedModuleInfo, LoadedProgram, ModuleLoadError, ModuleLoader, TreeShakeStats,
+};
 pub use parser::{ParseResult, parse};
 
 /// Diagnostic code emitted when an identifier starts with a double underscore (`__*`).
@@ -279,7 +281,10 @@ mod tests {
         assert!(!is_file_private_ident("_"));
 
         assert_eq!(classify_ident("__"), IdentClass::DoubleUnderscoreError);
-        assert_eq!(classify_ident("__internal"), IdentClass::DoubleUnderscoreError);
+        assert_eq!(
+            classify_ident("__internal"),
+            IdentClass::DoubleUnderscoreError
+        );
         assert_eq!(classify_ident("__Type"), IdentClass::DoubleUnderscoreError);
         assert_eq!(validate_ident("__internal"), Err(E_LEX_DOUBLE_UNDERSCORE));
 

@@ -212,24 +212,36 @@ impl OpCode {
     /// Decodes a raw `u8` opcode, returning `None` for reserved slots `0x65..=0xFF`.
     #[must_use]
     pub const fn from_u8(raw: u8) -> Option<Self> {
-        if (raw as usize) < UPQ_OPCODE_COUNT { Some(OP_TABLE[raw as usize].op) } else { None }
+        if (raw as usize) < UPQ_OPCODE_COUNT {
+            Some(OP_TABLE[raw as usize].op)
+        } else {
+            None
+        }
     }
 
     /// Returns the frozen `u8` opcode discriminant (`0x00..=0x64`).
     #[must_use]
-    pub const fn as_u8(self) -> u8 { self as u8 }
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
 
     /// Returns the canonical mnemonic name matching `spec/machine/upq_spine_v1.json`.
     #[must_use]
-    pub const fn name(self) -> &'static str { OP_TABLE[self as usize].name }
+    pub const fn name(self) -> &'static str {
+        OP_TABLE[self as usize].name
+    }
 
     /// Returns `true` if this opcode terminates a basic block's control flow.
     #[must_use]
-    pub const fn is_terminator(self) -> bool { (OP_TABLE[self as usize].flags & OP_TERM) != 0 }
+    pub const fn is_terminator(self) -> bool {
+        (OP_TABLE[self as usize].flags & OP_TERM) != 0
+    }
 
     /// Returns `true` if this opcode is referentially transparent (non-trapping, pure).
     #[must_use]
-    pub const fn is_pure(self) -> bool { (OP_TABLE[self as usize].flags & OP_PURE) != 0 }
+    pub const fn is_pure(self) -> bool {
+        (OP_TABLE[self as usize].flags & OP_PURE) != 0
+    }
 
     /// Returns the opcode family name from `spec/machine/upq_spine_v1.json`.
     #[must_use]
@@ -295,20 +307,37 @@ impl NodeMeta {
     }
 
     #[must_use]
-    pub const fn from_raw(raw: u8) -> Self { Self(raw) }
+    pub const fn from_raw(raw: u8) -> Self {
+        Self(raw)
+    }
     #[must_use]
-    pub const fn raw(self) -> u8 { self.0 }
+    pub const fn raw(self) -> u8 {
+        self.0
+    }
     #[must_use]
-    pub const fn zone(self) -> ZoneTag { ZoneTag::from_bits(self.0 & Self::ZONE_MASK) }
+    pub const fn zone(self) -> ZoneTag {
+        ZoneTag::from_bits(self.0 & Self::ZONE_MASK)
+    }
     #[must_use]
-    pub const fn unwind_tier(self) -> UnwindTier { UnwindTier::from_bits((self.0 & Self::UNWIND_MASK) >> 2) }
+    pub const fn unwind_tier(self) -> UnwindTier {
+        UnwindTier::from_bits((self.0 & Self::UNWIND_MASK) >> 2)
+    }
     #[must_use]
-    pub const fn mult_grade(self) -> MultGrade { MultGrade::from_bits((self.0 & Self::MULT_MASK) >> 4) }
+    pub const fn mult_grade(self) -> MultGrade {
+        MultGrade::from_bits((self.0 & Self::MULT_MASK) >> 4)
+    }
     #[must_use]
-    pub const fn operand_enc(self) -> OperandEnc { OperandEnc::from_bits((self.0 & Self::OPERAND_ENC_MASK) >> 6) }
+    pub const fn operand_enc(self) -> OperandEnc {
+        OperandEnc::from_bits((self.0 & Self::OPERAND_ENC_MASK) >> 6)
+    }
     #[must_use]
     pub const fn unpack(self) -> (ZoneTag, UnwindTier, MultGrade, OperandEnc) {
-        (self.zone(), self.unwind_tier(), self.mult_grade(), self.operand_enc())
+        (
+            self.zone(),
+            self.unwind_tier(),
+            self.mult_grade(),
+            self.operand_enc(),
+        )
     }
 }
 
@@ -341,20 +370,36 @@ impl NodeFlags {
 
     #[must_use]
     pub const fn from_raw(raw: u16) -> Option<Self> {
-        if (raw & Self::RESERVED_ZERO) != 0 { None } else { Some(Self(raw)) }
+        if (raw & Self::RESERVED_ZERO) != 0 {
+            None
+        } else {
+            Some(Self(raw))
+        }
     }
     #[must_use]
-    pub const fn raw(self) -> u16 { self.0 }
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
     #[must_use]
-    pub const fn is_valid(self) -> bool { (self.0 & Self::RESERVED_ZERO) == 0 }
+    pub const fn is_valid(self) -> bool {
+        (self.0 & Self::RESERVED_ZERO) == 0
+    }
     #[must_use]
-    pub const fn contains(self, mask: u16) -> bool { (self.0 & mask) == mask }
+    pub const fn contains(self, mask: u16) -> bool {
+        (self.0 & mask) == mask
+    }
     #[must_use]
-    pub const fn with(self, mask: u16) -> Self { Self((self.0 | mask) & Self::VALID_MASK) }
+    pub const fn with(self, mask: u16) -> Self {
+        Self((self.0 | mask) & Self::VALID_MASK)
+    }
     #[must_use]
-    pub const fn without(self, mask: u16) -> Self { Self(self.0 & !mask) }
+    pub const fn without(self, mask: u16) -> Self {
+        Self(self.0 & !mask)
+    }
     #[must_use]
-    pub const fn union(self, other: Self) -> Self { Self((self.0 | other.0) & Self::VALID_MASK) }
+    pub const fn union(self, other: Self) -> Self {
+        Self((self.0 | other.0) & Self::VALID_MASK)
+    }
 }
 
 /// Frozen 16-byte, 16-byte-aligned `GPQ-SSA` IR node.
@@ -375,7 +420,14 @@ impl UpqNode {
     /// Constructs a new `UpqNode` from typed header fields and raw operands.
     #[must_use]
     pub const fn new(op: OpCode, meta: NodeMeta, flags: NodeFlags, a: u32, b: u32, c: u32) -> Self {
-        Self { op: op.as_u8(), meta: meta.raw(), flags: flags.raw() & NodeFlags::VALID_MASK, a, b, c }
+        Self {
+            op: op.as_u8(),
+            meta: meta.raw(),
+            flags: flags.raw() & NodeFlags::VALID_MASK,
+            a,
+            b,
+            c,
+        }
     }
 
     /// Constructs a new `UpqNode` carrying a 64-bit little-endian immediate in `(a, b)`.
@@ -404,11 +456,17 @@ impl UpqNode {
     }
 
     #[must_use]
-    pub const fn opcode(self) -> Option<OpCode> { OpCode::from_u8(self.op) }
+    pub const fn opcode(self) -> Option<OpCode> {
+        OpCode::from_u8(self.op)
+    }
     #[must_use]
-    pub const fn meta_decoded(self) -> NodeMeta { NodeMeta::from_raw(self.meta) }
+    pub const fn meta_decoded(self) -> NodeMeta {
+        NodeMeta::from_raw(self.meta)
+    }
     #[must_use]
-    pub const fn flags_checked(self) -> Option<NodeFlags> { NodeFlags::from_raw(self.flags) }
+    pub const fn flags_checked(self) -> Option<NodeFlags> {
+        NodeFlags::from_raw(self.flags)
+    }
     #[must_use]
     pub const fn is_valid_header(self) -> bool {
         self.op <= UPQ_OP_MAX_VALID && (self.flags & NodeFlags::RESERVED_ZERO) == 0
@@ -437,8 +495,18 @@ impl VecDesc {
 
     /// Packs all 5 fields into a `VecDesc`, returning `None` if any narrow field overflows.
     #[must_use]
-    pub const fn pack(elem: u8, width: u8, mode: u8, tile_log2: u8, mask_delta: u16) -> Option<Self> {
-        if elem > Self::ELEM_MAX || width > Self::WIDTH_MAX || mode > Self::MODE_MAX || tile_log2 > Self::TILE_LOG2_MAX {
+    pub const fn pack(
+        elem: u8,
+        width: u8,
+        mode: u8,
+        tile_log2: u8,
+        mask_delta: u16,
+    ) -> Option<Self> {
+        if elem > Self::ELEM_MAX
+            || width > Self::WIDTH_MAX
+            || mode > Self::MODE_MAX
+            || tile_log2 > Self::TILE_LOG2_MAX
+        {
             return None;
         }
         Some(Self(
@@ -451,24 +519,46 @@ impl VecDesc {
     }
 
     #[must_use]
-    pub const fn from_raw(raw: u32) -> Self { Self(raw) }
+    pub const fn from_raw(raw: u32) -> Self {
+        Self(raw)
+    }
     #[must_use]
-    pub const fn raw(self) -> u32 { self.0 }
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
     #[must_use]
-    pub const fn elem(self) -> u8 { (self.0 & Self::ELEM_MASK) as u8 }
+    pub const fn elem(self) -> u8 {
+        (self.0 & Self::ELEM_MASK) as u8
+    }
     #[must_use]
-    pub const fn width(self) -> u8 { ((self.0 & Self::WIDTH_MASK) >> 4) as u8 }
+    pub const fn width(self) -> u8 {
+        ((self.0 & Self::WIDTH_MASK) >> 4) as u8
+    }
     #[must_use]
-    pub const fn mode(self) -> u8 { ((self.0 & Self::MODE_MASK) >> 6) as u8 }
+    pub const fn mode(self) -> u8 {
+        ((self.0 & Self::MODE_MASK) >> 6) as u8
+    }
     #[must_use]
-    pub const fn tile_log2(self) -> u8 { ((self.0 & Self::TILE_LOG2_MASK) >> 10) as u8 }
+    pub const fn tile_log2(self) -> u8 {
+        ((self.0 & Self::TILE_LOG2_MASK) >> 10) as u8
+    }
     #[must_use]
-    pub const fn mask_delta(self) -> u16 { ((self.0 & Self::MASK_DELTA_MASK) >> 16) as u16 }
+    pub const fn mask_delta(self) -> u16 {
+        ((self.0 & Self::MASK_DELTA_MASK) >> 16) as u16
+    }
     #[must_use]
-    pub const fn has_mask_overflow(self) -> bool { self.mask_delta() == Self::MASK_DELTA_OVERFLOW }
+    pub const fn has_mask_overflow(self) -> bool {
+        self.mask_delta() == Self::MASK_DELTA_OVERFLOW
+    }
     #[must_use]
     pub const fn unpack(self) -> (u8, u8, u8, u8, u16) {
-        (self.elem(), self.width(), self.mode(), self.tile_log2(), self.mask_delta())
+        (
+            self.elem(),
+            self.width(),
+            self.mode(),
+            self.tile_log2(),
+            self.mask_delta(),
+        )
     }
 }
 
@@ -505,9 +595,13 @@ impl BlockSpan {
         }
     }
     #[must_use]
-    pub const fn loop_depth(self) -> u16 { (self.loop_depth_and_flags & 0xFFFF) as u16 }
+    pub const fn loop_depth(self) -> u16 {
+        (self.loop_depth_and_flags & 0xFFFF) as u16
+    }
     #[must_use]
-    pub const fn block_flags(self) -> u16 { (self.loop_depth_and_flags >> 16) as u16 }
+    pub const fn block_flags(self) -> u16 {
+        (self.loop_depth_and_flags >> 16) as u16
+    }
 }
 
 /// Warm sparse side-table #4 (`quant_weights`, 16B, align 4; `HAS_QUANT_WEIGHT`).
@@ -615,7 +709,11 @@ macro_rules! sparse_table_accessors {
 impl UpqFunctionArena {
     #[must_use]
     pub fn new(fn_def_id: u64, spine_epoch: u64) -> Self {
-        Self { spine_epoch, fn_def_id, ..Self::default() }
+        Self {
+            spine_epoch,
+            fn_def_id,
+            ..Self::default()
+        }
     }
 
     pub fn push_node(&mut self, node: UpqNode, ty: TypeId, span: DebugSpan) -> NodeId {
@@ -627,8 +725,8 @@ impl UpqFunctionArena {
     }
 
     pub fn push_ext_operands(&mut self, operands: &[u32]) -> (u32, u32) {
-        let offset = u32::try_from(self.ext_operands.len())
-            .expect("UpqFunctionArena ext_operands overflow");
+        let offset =
+            u32::try_from(self.ext_operands.len()).expect("UpqFunctionArena ext_operands overflow");
         let len = u32::try_from(operands.len()).expect("ext_operands slice len overflow");
         self.ext_operands.extend_from_slice(operands);
         (offset, len)
@@ -637,7 +735,8 @@ impl UpqFunctionArena {
     #[must_use]
     pub fn ext_slice(&self, offset: u32, len: u32) -> Option<&[u32]> {
         let start = offset as usize;
-        self.ext_operands.get(start..start.checked_add(len as usize)?)
+        self.ext_operands
+            .get(start..start.checked_add(len as usize)?)
     }
 
     pub fn push_block(&mut self, block: BlockSpan) -> BlockId {
@@ -647,38 +746,67 @@ impl UpqFunctionArena {
     }
 
     #[must_use]
-    pub fn node_count(&self) -> usize { self.nodes.len() }
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
     #[must_use]
-    pub fn block_count(&self) -> usize { self.block_spans.len() }
+    pub fn block_count(&self) -> usize {
+        self.block_spans.len()
+    }
     #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&UpqNode> {
-        if id.is_none() { None } else { self.nodes.get(id.index()) }
+        if id.is_none() {
+            None
+        } else {
+            self.nodes.get(id.index())
+        }
     }
     #[must_use]
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut UpqNode> {
-        if id.is_none() { None } else { self.nodes.get_mut(id.index()) }
+        if id.is_none() {
+            None
+        } else {
+            self.nodes.get_mut(id.index())
+        }
     }
     #[must_use]
     pub fn node_type(&self, id: NodeId) -> Option<TypeId> {
-        if id.is_none() { None } else { self.types.get(id.index()).copied() }
+        if id.is_none() {
+            None
+        } else {
+            self.types.get(id.index()).copied()
+        }
     }
     #[must_use]
     pub fn node_span(&self, id: NodeId) -> Option<DebugSpan> {
-        if id.is_none() { None } else { self.debug_spans.get(id.index()).copied() }
+        if id.is_none() {
+            None
+        } else {
+            self.debug_spans.get(id.index()).copied()
+        }
     }
     #[must_use]
     pub fn span_by_id(&self, id: SpanId) -> Option<DebugSpan> {
-        if id.is_none() { None } else { self.debug_spans.get(id.index()).copied() }
+        if id.is_none() {
+            None
+        } else {
+            self.debug_spans.get(id.index()).copied()
+        }
     }
     #[must_use]
     pub fn block(&self, id: BlockId) -> Option<&BlockSpan> {
-        if id.is_none() { None } else { self.block_spans.get(id.index()) }
+        if id.is_none() {
+            None
+        } else {
+            self.block_spans.get(id.index())
+        }
     }
     #[must_use]
     pub fn block_nodes(&self, id: BlockId) -> Option<&[UpqNode]> {
         let span = self.block(id)?;
         let start = span.node_start as usize;
-        self.nodes.get(start..start.checked_add(span.node_len as usize)?)
+        self.nodes
+            .get(start..start.checked_add(span.node_len as usize)?)
     }
 
     sparse_table_accessors! {
@@ -722,7 +850,13 @@ pub struct UpqSliceRef {
 
 impl UpqSliceRef {
     #[must_use]
-    pub const fn empty(elem_stride: u32) -> Self { Self { ptr: 0, len: 0, elem_stride } }
+    pub const fn empty(elem_stride: u32) -> Self {
+        Self {
+            ptr: 0,
+            len: 0,
+            elem_stride,
+        }
+    }
 }
 
 /// Frozen 208-byte `S4` read-only zero-copy view across the `UpqNode` spine and 9 SoA tables.
@@ -783,7 +917,9 @@ impl UpqViewV1 {
     pub const fn validate_header(&self) -> bool {
         let mut i = 0;
         while i < 16 {
-            if self.reserved_ext[i] != 0 { return false; }
+            if self.reserved_ext[i] != 0 {
+                return false;
+            }
             i += 1;
         }
         self.magic[0] == Self::MAGIC[0]
@@ -851,14 +987,21 @@ mod tests {
             assert!(!op.name().is_empty());
             assert!(!op.family_name().is_empty());
             if op.is_terminator() {
-                assert!(!op.is_pure(), "terminator opcode {} must not be pure", op.name());
+                assert!(
+                    !op.is_pure(),
+                    "terminator opcode {} must not be pure",
+                    op.name()
+                );
             }
             count += 1;
         }
         assert_eq!(count, OpCode::COUNT);
         assert_eq!(count, 101);
         for raw in (UPQ_OP_MAX_VALID + 1)..=u8::MAX {
-            assert!(OpCode::from_u8(raw).is_none(), "reserved opcode {raw:#04x} must fail closed");
+            assert!(
+                OpCode::from_u8(raw).is_none(),
+                "reserved opcode {raw:#04x} must fail closed"
+            );
         }
 
         assert_eq!(OpCode::Nop.name(), "Nop");
@@ -866,16 +1009,35 @@ mod tests {
         assert_eq!(OpCode::VecShuffle.as_u8(), 0x64);
 
         for op in [
-            OpCode::Jump, OpCode::Branch, OpCode::Switch, OpCode::Return,
-            OpCode::TailCall, OpCode::Trap, OpCode::Unreachable, OpCode::EffAbort,
+            OpCode::Jump,
+            OpCode::Branch,
+            OpCode::Switch,
+            OpCode::Return,
+            OpCode::TailCall,
+            OpCode::Trap,
+            OpCode::Unreachable,
+            OpCode::EffAbort,
         ] {
             assert!(op.is_terminator());
         }
-        for op in [OpCode::Call, OpCode::IAdd] { assert!(!op.is_terminator()); }
-        for op in [OpCode::IAdd, OpCode::ConstInt, OpCode::Select, OpCode::VecBinOp] {
+        for op in [OpCode::Call, OpCode::IAdd] {
+            assert!(!op.is_terminator());
+        }
+        for op in [
+            OpCode::IAdd,
+            OpCode::ConstInt,
+            OpCode::Select,
+            OpCode::VecBinOp,
+        ] {
             assert!(op.is_pure());
         }
-        for op in [OpCode::IDivS, OpCode::Store, OpCode::Load, OpCode::EffPerform, OpCode::Assert] {
+        for op in [
+            OpCode::IDivS,
+            OpCode::Store,
+            OpCode::Load,
+            OpCode::EffPerform,
+            OpCode::Assert,
+        ] {
             assert!(!op.is_pure());
         }
     }
@@ -884,17 +1046,31 @@ mod tests {
     fn node_meta_full_256_bijection() {
         for raw in 0u8..=u8::MAX {
             let (zone, unwind, mult, enc) = NodeMeta::from_raw(raw).unpack();
-            assert_eq!(NodeMeta::pack(zone, unwind, mult, enc).raw(), raw, "meta bijection failed at {raw:#04x}");
+            assert_eq!(
+                NodeMeta::pack(zone, unwind, mult, enc).raw(),
+                raw,
+                "meta bijection failed at {raw:#04x}"
+            );
         }
     }
 
     #[test]
     fn node_flags_masks_and_reserved_zero() {
-        let all_15 = NodeFlags::IS_PURE | NodeFlags::IS_COMMUTATIVE | NodeFlags::IS_ASSOCIATIVE
-            | NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED | NodeFlags::IS_CT_SECRET
-            | NodeFlags::IS_REUSE_CANDIDATE | NodeFlags::IS_ZERO_ALLOC | NodeFlags::IS_LOOP_INVARIANT
-            | NodeFlags::IS_DEAD_OR_ERASED | NodeFlags::HAS_PROOF_OBL | NodeFlags::HAS_QUANT_WEIGHT
-            | NodeFlags::HAS_RES_CONS | NodeFlags::HAS_UNWIND_EDGE | NodeFlags::HAS_COV_HOOK;
+        let all_15 = NodeFlags::IS_PURE
+            | NodeFlags::IS_COMMUTATIVE
+            | NodeFlags::IS_ASSOCIATIVE
+            | NodeFlags::IS_TERMINATOR
+            | NodeFlags::IS_CFG_PINNED
+            | NodeFlags::IS_CT_SECRET
+            | NodeFlags::IS_REUSE_CANDIDATE
+            | NodeFlags::IS_ZERO_ALLOC
+            | NodeFlags::IS_LOOP_INVARIANT
+            | NodeFlags::IS_DEAD_OR_ERASED
+            | NodeFlags::HAS_PROOF_OBL
+            | NodeFlags::HAS_QUANT_WEIGHT
+            | NodeFlags::HAS_RES_CONS
+            | NodeFlags::HAS_UNWIND_EDGE
+            | NodeFlags::HAS_COV_HOOK;
         assert_eq!(all_15, NodeFlags::VALID_MASK);
         assert_eq!(all_15 & NodeFlags::RESERVED_ZERO, 0);
         assert_eq!(all_15 | NodeFlags::RESERVED_ZERO, u16::MAX);
@@ -906,7 +1082,12 @@ mod tests {
 
     #[test]
     fn vec_desc_pack_unpack_bijection_and_overflow() {
-        for (e, w, m, t, d) in [(0u8, 0u8, 0u8, 0u8, 0u16), (15, 3, 15, 63, 0xFFFF), (7, 2, 9, 42, 0x1234), (1, 1, 0, 5, 0x00FF)] {
+        for (e, w, m, t, d) in [
+            (0u8, 0u8, 0u8, 0u8, 0u16),
+            (15, 3, 15, 63, 0xFFFF),
+            (7, 2, 9, 42, 0x1234),
+            (1, 1, 0, 5, 0x00FF),
+        ] {
             let desc = VecDesc::pack(e, w, m, t, d).expect("in-range VecDesc fields must pack");
             assert_eq!(desc.unpack(), (e, w, m, t, d));
             assert_eq!(desc.has_mask_overflow(), d == VecDesc::MASK_DELTA_OVERFLOW);
@@ -949,31 +1130,62 @@ mod tests {
         let mk = |op, mult, flags, a, b| {
             UpqNode::new(
                 op,
-                NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, mult, OperandEnc::Inline3),
+                NodeMeta::pack(
+                    ZoneTag::ZoneA,
+                    UnwindTier::NoUnwind,
+                    mult,
+                    OperandEnc::Inline3,
+                ),
                 NodeFlags::EMPTY.with(flags),
-                a, b, 0,
+                a,
+                b,
+                0,
             )
         };
         let sp = |a, b| DebugSpan::new(a, b).expect("valid span");
 
-        let p0 = arena.push_node(mk(OpCode::Param, MultGrade::Linear, NodeFlags::IS_PURE, 0, 0), TypeId(1), sp(0, 5));
+        let p0 = arena.push_node(
+            mk(OpCode::Param, MultGrade::Linear, NodeFlags::IS_PURE, 0, 0),
+            TypeId(1),
+            sp(0, 5),
+        );
         let c0 = arena.push_node(
             UpqNode::with_imm64(
-                OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE), 42, 0,
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                42,
+                0,
             ),
-            TypeId(1), sp(6, 8),
+            TypeId(1),
+            sp(6, 8),
         );
         let add = arena.push_node(
-            mk(OpCode::IAdd, MultGrade::Affine, NodeFlags::IS_PURE | NodeFlags::IS_COMMUTATIVE | NodeFlags::IS_ASSOCIATIVE, p0.raw(), c0.raw()),
-            TypeId(1), sp(9, 15),
+            mk(
+                OpCode::IAdd,
+                MultGrade::Affine,
+                NodeFlags::IS_PURE | NodeFlags::IS_COMMUTATIVE | NodeFlags::IS_ASSOCIATIVE,
+                p0.raw(),
+                c0.raw(),
+            ),
+            TypeId(1),
+            sp(9, 15),
         );
         let (ext_off, ext_len) = arena.push_ext_operands(&[p0.raw(), c0.raw(), add.raw()]);
         assert_eq!(arena.ext_slice(ext_off, ext_len), Some(&[0, 1, 2][..]));
 
         let ret = arena.push_node(
-            mk(OpCode::Return, MultGrade::Zero, NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED, add.raw(), 0),
-            TypeId::UNIT, sp(16, 24),
+            mk(
+                OpCode::Return,
+                MultGrade::Zero,
+                NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED,
+                add.raw(),
+                0,
+            ),
+            TypeId::UNIT,
+            sp(16, 24),
         );
 
         let b0 = arena.push_block(BlockSpan::new(0, 4));
@@ -989,19 +1201,56 @@ mod tests {
         assert!(arena.unwind_edge(ret).is_none());
         assert!(arena.cov_hook(ret).is_none());
 
-        assert!(arena.attach_quant_weight(QuantWeight { node: add, latency_cycles: 1, code_size: 4, alloc_delta: 0 }));
-        assert!(arena.attach_res_cons(ResCons { node: add, frac_num: 1, frac_den: 2, potential_degree: 1, mult_budget: 1, cost_coeff: 3, flags: 0 }));
-        assert!(arena.attach_proof_obl(ProofObl { node: add, obl_kind: 2, zone: ZoneTag::ZoneA as u16, formula_hash: 0xDEAD_BEEF_CAFE_BABE, rlimit_budget: 10_000 }));
-        assert!(arena.attach_unwind_edge(UnwindEdge { node: ret, target_block: b0, handler_node: NodeId::NONE, tier_and_flags: UnwindTier::TypedErr as u32 }));
-        assert!(arena.attach_cov_hook(CovHook { node: ret, counter_id: 99, span_id: SpanId(3) }));
+        assert!(arena.attach_quant_weight(QuantWeight {
+            node: add,
+            latency_cycles: 1,
+            code_size: 4,
+            alloc_delta: 0
+        }));
+        assert!(arena.attach_res_cons(ResCons {
+            node: add,
+            frac_num: 1,
+            frac_den: 2,
+            potential_degree: 1,
+            mult_budget: 1,
+            cost_coeff: 3,
+            flags: 0
+        }));
+        assert!(arena.attach_proof_obl(ProofObl {
+            node: add,
+            obl_kind: 2,
+            zone: ZoneTag::ZoneA as u16,
+            formula_hash: 0xDEAD_BEEF_CAFE_BABE,
+            rlimit_budget: 10_000
+        }));
+        assert!(arena.attach_unwind_edge(UnwindEdge {
+            node: ret,
+            target_block: b0,
+            handler_node: NodeId::NONE,
+            tier_and_flags: UnwindTier::TypedErr as u32
+        }));
+        assert!(arena.attach_cov_hook(CovHook {
+            node: ret,
+            counter_id: 99,
+            span_id: SpanId(3)
+        }));
 
         assert_eq!(arena.quant_weight(add).map(|w| w.latency_cycles), Some(1));
-        assert_eq!(arena.res_cons(add).map(|r| (r.frac_num, r.frac_den)), Some((1, 2)));
-        assert_eq!(arena.proof_obl(add).map(|p| p.formula_hash), Some(0xDEAD_BEEF_CAFE_BABE));
+        assert_eq!(
+            arena.res_cons(add).map(|r| (r.frac_num, r.frac_den)),
+            Some((1, 2))
+        );
+        assert_eq!(
+            arena.proof_obl(add).map(|p| p.formula_hash),
+            Some(0xDEAD_BEEF_CAFE_BABE)
+        );
         assert_eq!(arena.unwind_edge(ret).map(|u| u.target_block), Some(b0));
         assert_eq!(arena.cov_hook(ret).map(|c| c.counter_id), Some(99));
 
-        assert!(!arena.attach_quant_weight(QuantWeight { node: NodeId::NONE, ..QuantWeight::default() }));
+        assert!(!arena.attach_quant_weight(QuantWeight {
+            node: NodeId::NONE,
+            ..QuantWeight::default()
+        }));
         assert!(arena.node(NodeId::NONE).is_none());
         assert!(arena.validate());
         assert_eq!(arena.hot_working_set_bytes(), 124);

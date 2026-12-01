@@ -9,37 +9,37 @@ This document is mechanically generated from the live Gift monorepo by `python3 
 
 | Domain | Metric | Verified Live Value |
 | --- | --- | --- |
-| Formal Proofs (Lean 4) | Modules / Theorems (Public + Private) | `95` modules / `1,829` total (`1,761` public + `68` private) |
+| Formal Proofs (Lean 4) | Modules / Theorems (Public + Private) | `96` modules / `1,842` total (`1,769` public + `73` private) |
 | Formal Proofs (Lean 4) | Soundness (`sorry` / custom `axiom`) | `0` `sorry`, `0` custom `axiom` (toolchain `leanprover/lean4:v4.36.0`) |
-| Wall 2 TCB | Crates / Live SLOC vs Budget | `15` crates (`1` core + `1` mux + `1` verifier + `12` micro-kernels), `6,020` / `8,020` SLOC (`PASS`) |
+| Wall 2 TCB | Crates / Live SLOC vs Budget | `15` crates (`1` core + `1` mux + `1` verifier + `12` micro-kernels), `7,861` / `8,020` SLOC (`FAIL`) |
 | Wall 2 TCB Air-Gap | External Dependencies / Unsafe Code | `0` external deps (`AIR-GAPPED`), `#![forbid(unsafe_code)]` = `True`, `#![no_std]` libs = `True` |
-| Cargo Workspace | Total Crates (Wall 1 / Wall 2) | `27` crates (`12` Wall 1 + `15` Wall 2), `77,332` total Rust SLOC |
+| Cargo Workspace | Total Crates (Wall 1 / Wall 2) | `27` crates (`12` Wall 1 + `15` Wall 2), `113,797` total Rust SLOC |
 | Tier-2 Rust Wheels | Direct Optional External Crates | `16` crates (Wall 1 `--no-default-features` bootstrap = `0` external crates) |
 | Gift v1.0 Surface | Lexicon / IR / Wire / Diagnostics | `21` keywords (`17+2+2`), `128`-bit `UpqNode` (`101` opcodes), `17` wire structs, `98` diagnostics, `64` red-team vectors |
-| Live `.gift` Corpus | `std` / `compiler` / `examples/v1_showcase` | `58` stdlib modules, `10` compiler modules, `6` showcase apps |
+| Live `.gift` Corpus | `std` / `compiler` / `examples/v1_showcase` | `58` stdlib modules, `10` compiler modules, `7` showcase apps |
 | Core Security & Arch Principles | Anchored Principles Verified | `8/8` verified |
 
 ## 2. Lean 4 Formal Verification Inventory
 
 - **Toolchain**: `leanprover/lean4:v4.36.0` (`machine_verified_lake_build=True`)
-- **Totals**: `95` `.lean` modules, `27,428` lines, `1,761` public theorems, `68` private theorems, `1,829` total theorems
+- **Totals**: `96` `.lean` modules, `31,596` lines, `1,769` public theorems, `73` private theorems, `1,842` total theorems
 - **Zero-Trust Axiom & Sorry Audit**: `0` `sorry`/`admit`, `0` custom `axiom`, allowed axioms = `propext, Classical.choice, Quot.sound`, audited declarations = `26,731`
-- **Registry Parity (`spec/machine/proof_registry_v1.json`)**: `95` modules / `1,761` public theorems indexed
+- **Registry Parity (`spec/machine/proof_registry_v1.json`)**: `96` modules / `1,769` public theorems indexed
 
 | Namespace | Modules | Public Theorems | Private Theorems | Total Theorems | Lines |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `(root)` | 1 | 0 | 0 | 0 | 13 |
+| `(root)` | 1 | 0 | 0 | 0 | 14 |
 | `Audit` | 2 | 35 | 0 | 35 | 1,139 |
 | `Gift` | 8 | 0 | 0 | 0 | 97 |
-| `Gift/Core` | 14 | 325 | 9 | 334 | 4,299 |
-| `Gift/Distributed` | 9 | 211 | 7 | 218 | 3,107 |
-| `Gift/Frontend` | 10 | 261 | 15 | 276 | 4,276 |
-| `Gift/Integration` | 9 | 180 | 0 | 180 | 3,552 |
-| `Gift/Refinement` | 2 | 25 | 4 | 29 | 503 |
-| `Gift/Security` | 8 | 121 | 1 | 122 | 1,640 |
-| `Gift/Semantics` | 13 | 238 | 23 | 261 | 3,943 |
-| `Gift/V1` | 11 | 191 | 4 | 195 | 2,568 |
-| `Gift/Wall2` | 8 | 174 | 5 | 179 | 2,291 |
+| `Gift/Core` | 14 | 325 | 9 | 334 | 5,143 |
+| `Gift/Distributed` | 9 | 211 | 7 | 218 | 3,370 |
+| `Gift/Frontend` | 10 | 261 | 15 | 276 | 4,721 |
+| `Gift/Integration` | 9 | 180 | 0 | 180 | 4,317 |
+| `Gift/Refinement` | 3 | 33 | 9 | 42 | 819 |
+| `Gift/Security` | 8 | 121 | 1 | 122 | 1,901 |
+| `Gift/Semantics` | 13 | 238 | 23 | 261 | 4,558 |
+| `Gift/V1` | 11 | 191 | 4 | 195 | 2,884 |
+| `Gift/Wall2` | 8 | 174 | 5 | 179 | 2,633 |
 
 ## 3. Wall 2 TCB SLOC Budgets, Live SLOC, and 0-Dep Air-Gap
 
@@ -47,55 +47,55 @@ All 15 Wall 2 TCB crates enforce `0` external dependencies, `#![forbid(unsafe_co
 
 | Crate | Role | Path | Live SLOC | Budget | Headroom | Status | Ext Deps | Workspace Deps | `#![no_std]` | `#![forbid(unsafe_code)]` |
 | --- | --- | --- | ---: | ---: | ---: | --- | ---: | --- | --- | --- |
-| `gift-tcb-core` | Core TCB | `crates/gift-tcb-core` | 1830 | 2000 | 170 | `PASS` | 0 | `(none)` | YES | YES (0 unsafe) |
-| `gift-verdict-mux` | Verdict Mux | `tcb/gift-verdict-mux` | 158 | 220 | 62 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-verifier` | CLI Verifier | `bin/gift-verifier` | 367 | 400 | 33 | `PASS` | 0 | `gift-mk-crypto-ct`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mach-a64`, `gift-mk-mach-rv64`, `gift-mk-mach-wasm`, `gift-mk-mach-x86`, `gift-mk-memir`, `gift-mk-mmio-svd`, `gift-mk-mpk-x86`, `gift-mk-rtic-srp`, `gift-mk-src-za`, `gift-tcb-core`, `gift-verdict-mux` | N/A (bin) | YES (0 unsafe) |
-| `gift-mk-crypto-ct` | Micro-Kernel | `tcb/gift-mk-crypto-ct` | 387 | 450 | 63 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-epoch-lens` | Micro-Kernel | `tcb/gift-mk-epoch-lens` | 272 | 450 | 178 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-gpu-spirv` | Micro-Kernel | `tcb/gift-mk-gpu-spirv` | 392 | 450 | 58 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-mach-a64` | Micro-Kernel | `tcb/gift-mk-mach-a64` | 211 | 450 | 239 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-mach-rv64` | Micro-Kernel | `tcb/gift-mk-mach-rv64` | 332 | 450 | 118 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-mach-wasm` | Micro-Kernel | `tcb/gift-mk-mach-wasm` | 322 | 450 | 128 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-mach-x86` | Micro-Kernel | `tcb/gift-mk-mach-x86` | 347 | 450 | 103 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-memir` | Micro-Kernel | `tcb/gift-mk-memir` | 293 | 450 | 157 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-mmio-svd` | Micro-Kernel | `tcb/gift-mk-mmio-svd` | 259 | 450 | 191 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-mpk-x86` | Micro-Kernel | `tcb/gift-mk-mpk-x86` | 263 | 450 | 187 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-rtic-srp` | Micro-Kernel | `tcb/gift-mk-rtic-srp` | 336 | 450 | 114 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
-| `gift-mk-src-za` | Micro-Kernel | `tcb/gift-mk-src-za` | 251 | 450 | 199 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-tcb-core` | Core TCB | `crates/gift-tcb-core` | 2558 | 2000 | -558 | `OVER` | 0 | `(none)` | YES | YES (0 unsafe) |
+| `gift-verdict-mux` | Verdict Mux | `tcb/gift-verdict-mux` | 194 | 220 | 26 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-verifier` | CLI Verifier | `bin/gift-verifier` | 378 | 400 | 22 | `PASS` | 0 | `gift-mk-crypto-ct`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mach-a64`, `gift-mk-mach-rv64`, `gift-mk-mach-wasm`, `gift-mk-mach-x86`, `gift-mk-memir`, `gift-mk-mmio-svd`, `gift-mk-mpk-x86`, `gift-mk-rtic-srp`, `gift-mk-src-za`, `gift-tcb-core`, `gift-verdict-mux` | N/A (bin) | YES (0 unsafe) |
+| `gift-mk-crypto-ct` | Micro-Kernel | `tcb/gift-mk-crypto-ct` | 535 | 450 | -85 | `OVER` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-epoch-lens` | Micro-Kernel | `tcb/gift-mk-epoch-lens` | 307 | 450 | 143 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-gpu-spirv` | Micro-Kernel | `tcb/gift-mk-gpu-spirv` | 514 | 450 | -64 | `OVER` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-mach-a64` | Micro-Kernel | `tcb/gift-mk-mach-a64` | 240 | 450 | 210 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-mach-rv64` | Micro-Kernel | `tcb/gift-mk-mach-rv64` | 346 | 450 | 104 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-mach-wasm` | Micro-Kernel | `tcb/gift-mk-mach-wasm` | 405 | 450 | 45 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-mach-x86` | Micro-Kernel | `tcb/gift-mk-mach-x86` | 445 | 450 | 5 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-memir` | Micro-Kernel | `tcb/gift-mk-memir` | 412 | 450 | 38 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-mmio-svd` | Micro-Kernel | `tcb/gift-mk-mmio-svd` | 400 | 450 | 50 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-mpk-x86` | Micro-Kernel | `tcb/gift-mk-mpk-x86` | 295 | 450 | 155 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-rtic-srp` | Micro-Kernel | `tcb/gift-mk-rtic-srp` | 570 | 450 | -120 | `OVER` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
+| `gift-mk-src-za` | Micro-Kernel | `tcb/gift-mk-src-za` | 262 | 450 | 188 | `PASS` | 0 | `gift-tcb-core` | YES | YES (0 unsafe) |
 
 ## 4. Workspace Crate Inventory (27 Crates) and Tier-2 Rust Wheels
 
-Total workspace members: `27` (`12` Wall 1 + `15` Wall 2), `77,332` total Rust SLOC.
+Total workspace members: `27` (`12` Wall 1 + `15` Wall 2), `113,797` total Rust SLOC.
 
 | Crate | Path | Kind | Trust Wall | Edition | Live SLOC | Files | Workspace Deps | Direct Ext Deps |
 | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
-| `gift-codegen` | `crates/gift-codegen` | `lib` | Wall 1 (Untrusted) | `2024` | 21,488 | 26 | `gift-ir` | `cranelift-codegen`, `cranelift-frontend`, `cranelift-module`, `cranelift-object`, `object`, `target-lexicon`, `wasm-encoder`, `wasmparser` |
-| `gift-effect` | `crates/gift-effect` | `lib` | Wall 1 (Untrusted) | `2024` | 2,888 | 7 | `gift-ir` | `0` |
-| `gift-ir` | `crates/gift-ir` | `lib` | Wall 1 (Untrusted) | `2024` | 16,342 | 24 | — | `blake3`, `egg` |
-| `gift-lsp` | `crates/gift-lsp` | `lib` | Wall 1 (Untrusted) | `2024` | 2,107 | 6 | `gift-ir`, `gift-syntax` | `lsp-types`, `serde`, `serde_json` |
-| `gift-mem` | `crates/gift-mem` | `lib` | Wall 1 (Untrusted) | `2024` | 2,716 | 6 | `gift-ir` | `0` |
-| `gift-mk-crypto-ct` | `tcb/gift-mk-crypto-ct` | `lib` | Wall 2 (TCB) | `2024` | 387 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-epoch-lens` | `tcb/gift-mk-epoch-lens` | `lib` | Wall 2 (TCB) | `2024` | 272 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-gpu-spirv` | `tcb/gift-mk-gpu-spirv` | `lib` | Wall 2 (TCB) | `2024` | 392 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-mach-a64` | `tcb/gift-mk-mach-a64` | `lib` | Wall 2 (TCB) | `2024` | 211 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-mach-rv64` | `tcb/gift-mk-mach-rv64` | `lib` | Wall 2 (TCB) | `2024` | 332 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-mach-wasm` | `tcb/gift-mk-mach-wasm` | `lib` | Wall 2 (TCB) | `2024` | 322 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-mach-x86` | `tcb/gift-mk-mach-x86` | `lib` | Wall 2 (TCB) | `2024` | 347 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-memir` | `tcb/gift-mk-memir` | `lib` | Wall 2 (TCB) | `2024` | 293 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-mmio-svd` | `tcb/gift-mk-mmio-svd` | `lib` | Wall 2 (TCB) | `2024` | 259 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-mpk-x86` | `tcb/gift-mk-mpk-x86` | `lib` | Wall 2 (TCB) | `2024` | 263 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-rtic-srp` | `tcb/gift-mk-rtic-srp` | `lib` | Wall 2 (TCB) | `2024` | 336 | 1 | `gift-tcb-core` | `0` |
-| `gift-mk-src-za` | `tcb/gift-mk-src-za` | `lib` | Wall 2 (TCB) | `2024` | 251 | 1 | `gift-tcb-core` | `0` |
-| `gift-ops` | `bin/gift-ops` | `bin` | Wall 1 (Untrusted) | `2024` | 552 | 1 | `gift-ir`, `gift-ops-core` | `0` |
-| `gift-ops-core` | `crates/gift-ops-core` | `lib` | Wall 1 (Untrusted) | `2024` | 1,930 | 7 | `gift-ir` | `serde`, `toml` |
-| `gift-runtime` | `crates/gift-runtime` | `lib` | Wall 1 (Untrusted) | `2024` | 5,056 | 12 | `gift-ir` | `0` |
-| `gift-syntax` | `crates/gift-syntax` | `lib` | Wall 1 (Untrusted) | `2024` | 8,299 | 12 | `gift-ir` | `0` |
-| `gift-tcb-core` | `crates/gift-tcb-core` | `lib` | Wall 2 (TCB) | `2024` | 1,830 | 5 | — | `0` |
-| `gift-typeck` | `crates/gift-typeck` | `lib` | Wall 1 (Untrusted) | `2024` | 3,977 | 8 | `gift-ir`, `gift-syntax` | `0` |
-| `gift-verdict-mux` | `tcb/gift-verdict-mux` | `lib` | Wall 2 (TCB) | `2024` | 158 | 1 | `gift-tcb-core` | `0` |
-| `gift-verifier` | `bin/gift-verifier` | `bin` | Wall 2 (TCB) | `2024` | 367 | 1 | `gift-mk-crypto-ct`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mach-a64`, `gift-mk-mach-rv64`, `gift-mk-mach-wasm`, `gift-mk-mach-x86`, `gift-mk-memir`, `gift-mk-mmio-svd`, `gift-mk-mpk-x86`, `gift-mk-rtic-srp`, `gift-mk-src-za`, `gift-tcb-core`, `gift-verdict-mux` | `0` |
-| `gift-verify` | `crates/gift-verify` | `lib` | Wall 1 (Untrusted) | `2024` | 4,810 | 8 | `gift-ir` | `0` |
-| `giftc` | `bin/giftc` | `bin` | Wall 1 (Untrusted) | `2024` | 1,147 | 1 | `gift-codegen`, `gift-effect`, `gift-ir`, `gift-lsp`, `gift-mem`, `gift-runtime`, `gift-syntax`, `gift-typeck`, `gift-verify` | `clap`, `miette` |
+| `gift-codegen` | `crates/gift-codegen` | `lib` | Wall 1 (Untrusted) | `2024` | 32,441 | 26 | `gift-ir` | `cranelift-codegen`, `cranelift-frontend`, `cranelift-module`, `cranelift-object`, `object`, `target-lexicon`, `wasm-encoder`, `wasmparser` |
+| `gift-effect` | `crates/gift-effect` | `lib` | Wall 1 (Untrusted) | `2024` | 4,834 | 7 | `gift-ir` | `0` |
+| `gift-ir` | `crates/gift-ir` | `lib` | Wall 1 (Untrusted) | `2024` | 22,977 | 24 | — | `blake3`, `egg` |
+| `gift-lsp` | `crates/gift-lsp` | `lib` | Wall 1 (Untrusted) | `2024` | 2,699 | 6 | `gift-ir`, `gift-syntax` | `lsp-types`, `serde`, `serde_json` |
+| `gift-mem` | `crates/gift-mem` | `lib` | Wall 1 (Untrusted) | `2024` | 3,757 | 6 | `gift-ir` | `0` |
+| `gift-mk-crypto-ct` | `tcb/gift-mk-crypto-ct` | `lib` | Wall 2 (TCB) | `2024` | 535 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-epoch-lens` | `tcb/gift-mk-epoch-lens` | `lib` | Wall 2 (TCB) | `2024` | 307 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-gpu-spirv` | `tcb/gift-mk-gpu-spirv` | `lib` | Wall 2 (TCB) | `2024` | 514 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-mach-a64` | `tcb/gift-mk-mach-a64` | `lib` | Wall 2 (TCB) | `2024` | 240 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-mach-rv64` | `tcb/gift-mk-mach-rv64` | `lib` | Wall 2 (TCB) | `2024` | 346 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-mach-wasm` | `tcb/gift-mk-mach-wasm` | `lib` | Wall 2 (TCB) | `2024` | 405 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-mach-x86` | `tcb/gift-mk-mach-x86` | `lib` | Wall 2 (TCB) | `2024` | 445 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-memir` | `tcb/gift-mk-memir` | `lib` | Wall 2 (TCB) | `2024` | 412 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-mmio-svd` | `tcb/gift-mk-mmio-svd` | `lib` | Wall 2 (TCB) | `2024` | 400 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-mpk-x86` | `tcb/gift-mk-mpk-x86` | `lib` | Wall 2 (TCB) | `2024` | 295 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-rtic-srp` | `tcb/gift-mk-rtic-srp` | `lib` | Wall 2 (TCB) | `2024` | 570 | 1 | `gift-tcb-core` | `0` |
+| `gift-mk-src-za` | `tcb/gift-mk-src-za` | `lib` | Wall 2 (TCB) | `2024` | 262 | 1 | `gift-tcb-core` | `0` |
+| `gift-ops` | `bin/gift-ops` | `bin` | Wall 1 (Untrusted) | `2024` | 693 | 1 | `gift-ir`, `gift-ops-core` | `0` |
+| `gift-ops-core` | `crates/gift-ops-core` | `lib` | Wall 1 (Untrusted) | `2024` | 2,425 | 7 | `gift-ir` | `serde`, `toml` |
+| `gift-runtime` | `crates/gift-runtime` | `lib` | Wall 1 (Untrusted) | `2024` | 8,518 | 14 | `gift-ir` | `0` |
+| `gift-syntax` | `crates/gift-syntax` | `lib` | Wall 1 (Untrusted) | `2024` | 11,602 | 12 | `gift-ir` | `0` |
+| `gift-tcb-core` | `crates/gift-tcb-core` | `lib` | Wall 2 (TCB) | `2024` | 2,558 | 5 | — | `0` |
+| `gift-typeck` | `crates/gift-typeck` | `lib` | Wall 1 (Untrusted) | `2024` | 6,679 | 8 | `gift-ir`, `gift-syntax` | `0` |
+| `gift-verdict-mux` | `tcb/gift-verdict-mux` | `lib` | Wall 2 (TCB) | `2024` | 194 | 1 | `gift-tcb-core` | `0` |
+| `gift-verifier` | `bin/gift-verifier` | `bin` | Wall 2 (TCB) | `2024` | 378 | 1 | `gift-mk-crypto-ct`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mach-a64`, `gift-mk-mach-rv64`, `gift-mk-mach-wasm`, `gift-mk-mach-x86`, `gift-mk-memir`, `gift-mk-mmio-svd`, `gift-mk-mpk-x86`, `gift-mk-rtic-srp`, `gift-mk-src-za`, `gift-tcb-core`, `gift-verdict-mux` | `0` |
+| `gift-verify` | `crates/gift-verify` | `lib` | Wall 1 (Untrusted) | `2024` | 7,433 | 8 | `gift-ir` | `0` |
+| `giftc` | `bin/giftc` | `bin` | Wall 1 (Untrusted) | `2024` | 1,878 | 1 | `gift-codegen`, `gift-effect`, `gift-ir`, `gift-lsp`, `gift-mem`, `gift-runtime`, `gift-syntax`, `gift-typeck`, `gift-verify` | `clap`, `miette` |
 
 ### 4.1 Tier-2 Industrial Rust Wheels (Wall 1 Optional Feature-Gated)
 
@@ -152,7 +152,7 @@ All `16` direct external crates are confined strictly to Wall 1 and gated behind
 - `compiler/zone_c/ops.gift`
 - `compiler/zone_c/runtime.gift`
 
-### 5.4 Showcase Applications (`examples/v1_showcase/` — 6 Apps)
+### 5.4 Showcase Applications (`examples/v1_showcase/` — 7 Apps)
 
 - `examples/v1_showcase/01_payment_ledger.gift`
 - `examples/v1_showcase/02_fib_compute.gift`
@@ -160,6 +160,7 @@ All `16` direct external crates are confined strictly to Wall 1 and gated behind
 - `examples/v1_showcase/04_ct_mac.gift`
 - `examples/v1_showcase/05_multifile_stdlib_app.gift`
 - `examples/v1_showcase/06_crypto_ledger_e2e.gift`
+- `examples/v1_showcase/07_full_stack_runtime_app.gift`
 
 ## 6. Core Architectural and Security Principles
 

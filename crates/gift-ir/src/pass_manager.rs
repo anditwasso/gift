@@ -152,7 +152,9 @@ impl PassManager {
     /// Creates a [`PassManager`] configured at `-O3` (all passes enabled).
     #[must_use]
     pub const fn o3() -> Self {
-        Self { config: PassPipelineConfig::o3() }
+        Self {
+            config: PassPipelineConfig::o3(),
+        }
     }
 
     /// Returns the active [`PassPipelineConfig`].
@@ -269,8 +271,13 @@ fn build_cfg_view(arena: &UpqFunctionArena) -> CfgView {
 
 fn last_non_nop_node(arena: &UpqFunctionArena, node_start: u32, node_len: u32) -> Option<&UpqNode> {
     let start = (node_start as usize).min(arena.nodes.len());
-    let end = start.saturating_add(node_len as usize).min(arena.nodes.len());
-    arena.nodes[start..end].iter().rev().find(|n| n.opcode() != Some(OpCode::Nop))
+    let end = start
+        .saturating_add(node_len as usize)
+        .min(arena.nodes.len());
+    arena.nodes[start..end]
+        .iter()
+        .rev()
+        .find(|n| n.opcode() != Some(OpCode::Nop))
 }
 
 fn run_dce_module(module: &mut UpqModule) -> usize {
@@ -381,8 +388,20 @@ mod tests {
         )
     }
 
-    fn inline_node(op: OpCode, mult: MultGrade, flags: NodeFlags, a: u32, b: u32, c: u32) -> UpqNode {
-        let meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, mult, OperandEnc::Inline3);
+    fn inline_node(
+        op: OpCode,
+        mult: MultGrade,
+        flags: NodeFlags,
+        a: u32,
+        b: u32,
+        c: u32,
+    ) -> UpqNode {
+        let meta = NodeMeta::pack(
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            mult,
+            OperandEnc::Inline3,
+        );
         UpqNode::new(op, meta, flags, a, b, c)
     }
 
@@ -442,7 +461,14 @@ mod tests {
 
     fn branch_node(cond: NodeId, then_blk: BlockId, else_blk: BlockId) -> UpqNode {
         let flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-        inline_node(OpCode::Branch, MultGrade::Zero, flags, cond.raw(), then_blk.raw(), else_blk.raw())
+        inline_node(
+            OpCode::Branch,
+            MultGrade::Zero,
+            flags,
+            cond.raw(),
+            then_blk.raw(),
+            else_blk.raw(),
+        )
     }
 
     fn fn_sig(id: u64, name: &str, params: usize) -> IrFnSig {
@@ -496,13 +522,22 @@ mod tests {
         let folded = b_main.emit(pure_binop(OpCode::IAdd, k10, k32), TY_I64, DebugSpan::DUMMY);
         let gvn_a = b_main.emit(pure_binop(OpCode::IAdd, p0, p1), TY_I64, DebugSpan::DUMMY);
         let gvn_b = b_main.emit(pure_binop(OpCode::IAdd, p0, p1), TY_I64, DebugSpan::DUMMY);
-        let gvn_sum = b_main.emit(pure_binop(OpCode::IAdd, gvn_a, gvn_b), TY_I64, DebugSpan::DUMMY);
+        let gvn_sum = b_main.emit(
+            pure_binop(OpCode::IAdd, gvn_a, gvn_b),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
         let zero = b_main.emit(pure_const(0), TY_I64, DebugSpan::DUMMY);
         let _id_add0 = b_main.emit(pure_binop(OpCode::IAdd, p0, zero), TY_I64, DebugSpan::DUMMY);
         let not1 = b_main.emit(
             UpqNode::new(
                 OpCode::BitNot,
-                NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
+                NodeMeta::pack(
+                    ZoneTag::ZoneA,
+                    UnwindTier::NoUnwind,
+                    MultGrade::Unrestricted,
+                    OperandEnc::Inline3,
+                ),
                 NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
                 p0.raw(),
                 0,
@@ -514,7 +549,12 @@ mod tests {
         let id_add0 = b_main.emit(
             UpqNode::new(
                 OpCode::BitNot,
-                NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
+                NodeMeta::pack(
+                    ZoneTag::ZoneA,
+                    UnwindTier::NoUnwind,
+                    MultGrade::Unrestricted,
+                    OperandEnc::Inline3,
+                ),
                 NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
                 not1.raw(),
                 0,
@@ -525,19 +565,39 @@ mod tests {
         );
         let dead_c1 = b_main.emit(pure_const(777), TY_I64, DebugSpan::DUMMY);
         let dead_c2 = b_main.emit(pure_const(888), TY_I64, DebugSpan::DUMMY);
-        let _dead_mul = b_main.emit(pure_binop(OpCode::IMul, dead_c1, dead_c2), TY_I64, DebugSpan::DUMMY);
+        let _dead_mul = b_main.emit(
+            pure_binop(OpCode::IMul, dead_c1, dead_c2),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
         b_main.emit(jump_node(b1), TY_UNIT, DebugSpan::DUMMY);
 
         b_main.switch_to_block(b1);
         let loop_inv = b_main.emit(pure_binop(OpCode::IMul, p0, p1), TY_I64, DebugSpan::DUMMY);
-        let cond = b_main.emit(pure_icmp(CmpPred::LtS, p0, loop_inv), TY_BOOL, DebugSpan::DUMMY);
+        let cond = b_main.emit(
+            pure_icmp(CmpPred::LtS, p0, loop_inv),
+            TY_BOOL,
+            DebugSpan::DUMMY,
+        );
         b_main.emit(branch_node(cond, b1, b2), TY_UNIT, DebugSpan::DUMMY);
 
         b_main.switch_to_block(b2);
-        let t1 = b_main.emit(pure_binop(OpCode::IAdd, called, folded), TY_I64, DebugSpan::DUMMY);
-        let t2 = b_main.emit(pure_binop(OpCode::IAdd, gvn_sum, id_add0), TY_I64, DebugSpan::DUMMY);
+        let t1 = b_main.emit(
+            pure_binop(OpCode::IAdd, called, folded),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
+        let t2 = b_main.emit(
+            pure_binop(OpCode::IAdd, gvn_sum, id_add0),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
         let t3 = b_main.emit(pure_binop(OpCode::IAdd, t1, t2), TY_I64, DebugSpan::DUMMY);
-        let res = b_main.emit(pure_binop(OpCode::IAdd, t3, loop_inv), TY_I64, DebugSpan::DUMMY);
+        let res = b_main.emit(
+            pure_binop(OpCode::IAdd, t3, loop_inv),
+            TY_I64,
+            DebugSpan::DUMMY,
+        );
         b_main.emit(ret_node(res), TY_UNIT, DebugSpan::DUMMY);
 
         b_main.add_edge(b0, b1);
@@ -601,11 +661,26 @@ mod tests {
         assert_eq!(r1, r2, "pipeline report must be strictly deterministic");
         assert_eq!(m1, m2, "transformed IR must be bit-for-bit deterministic");
         assert!(r1.ipo_inlined >= 1, "expected IPO to inline small callee");
-        assert!(r1.sccp_folded >= 1, "expected SCCP to fold constant expression");
-        assert!(r1.gvn_eliminated >= 1, "expected GVN to eliminate duplicate pure op");
-        assert!(r1.egraph_rewrites >= 1, "expected E-Graph to rewrite identity op");
-        assert!(r1.loops_detected >= 1, "expected LoopOpt to detect natural loop");
-        assert!(r1.gcm_hoisted >= 1, "expected GCM to hoist loop-invariant pure op");
+        assert!(
+            r1.sccp_folded >= 1,
+            "expected SCCP to fold constant expression"
+        );
+        assert!(
+            r1.gvn_eliminated >= 1,
+            "expected GVN to eliminate duplicate pure op"
+        );
+        assert!(
+            r1.egraph_rewrites >= 1,
+            "expected E-Graph to rewrite identity op"
+        );
+        assert!(
+            r1.loops_detected >= 1,
+            "expected LoopOpt to detect natural loop"
+        );
+        assert!(
+            r1.gcm_hoisted >= 1,
+            "expected GCM to hoist loop-invariant pure op"
+        );
         assert!(r1.total_mutations() >= 6);
         assert!(m1.functions.iter().all(UpqFunctionArena::validate));
     }
@@ -641,7 +716,10 @@ mod tests {
         let mut m_ipo = base.clone();
         let r_ipo = run_unified_pipeline(
             &mut m_ipo,
-            PassPipelineConfig { enable_ipo: true, ..PassPipelineConfig::none() },
+            PassPipelineConfig {
+                enable_ipo: true,
+                ..PassPipelineConfig::none()
+            },
         );
         assert!(r_ipo.ipo_inlined >= 1);
         assert_eq!(r_ipo.sccp_folded, 0);
@@ -657,7 +735,10 @@ mod tests {
         let mut m_sg = base.clone();
         let r_sg = run_unified_pipeline(
             &mut m_sg,
-            PassPipelineConfig { enable_sccp_gvn: true, ..PassPipelineConfig::none() },
+            PassPipelineConfig {
+                enable_sccp_gvn: true,
+                ..PassPipelineConfig::none()
+            },
         );
         assert_eq!(r_sg.ipo_inlined, 0);
         assert!(r_sg.sccp_folded >= 1);
@@ -669,7 +750,10 @@ mod tests {
         let mut m_eg = base.clone();
         let r_eg = run_unified_pipeline(
             &mut m_eg,
-            PassPipelineConfig { enable_egraph: true, ..PassPipelineConfig::none() },
+            PassPipelineConfig {
+                enable_egraph: true,
+                ..PassPipelineConfig::none()
+            },
         );
         assert_eq!(r_eg.ipo_inlined, 0);
         assert_eq!(r_eg.sccp_folded, 0);
@@ -681,7 +765,10 @@ mod tests {
         let mut m_loop = base.clone();
         let r_loop = run_unified_pipeline(
             &mut m_loop,
-            PassPipelineConfig { enable_loop_opt: true, ..PassPipelineConfig::none() },
+            PassPipelineConfig {
+                enable_loop_opt: true,
+                ..PassPipelineConfig::none()
+            },
         );
         assert!(r_loop.loops_detected >= 1);
         assert_eq!(r_loop.total_mutations(), 0);
@@ -691,7 +778,10 @@ mod tests {
         let mut m_gcm = base.clone();
         let r_gcm = run_unified_pipeline(
             &mut m_gcm,
-            PassPipelineConfig { enable_gcm: true, ..PassPipelineConfig::none() },
+            PassPipelineConfig {
+                enable_gcm: true,
+                ..PassPipelineConfig::none()
+            },
         );
         assert!(r_gcm.gcm_hoisted >= 1);
         assert_eq!(r_gcm.ipo_inlined, 0);
@@ -702,7 +792,10 @@ mod tests {
         let mut m_dce = base.clone();
         let r_dce = run_unified_pipeline(
             &mut m_dce,
-            PassPipelineConfig { enable_dce: true, ..PassPipelineConfig::none() },
+            PassPipelineConfig {
+                enable_dce: true,
+                ..PassPipelineConfig::none()
+            },
         );
         assert!(r_dce.dce_eliminated >= 1);
         assert_eq!(r_dce.ipo_inlined, 0);

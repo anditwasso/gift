@@ -6,26 +6,40 @@ namespace GiftWall2Gfc1
 
 -- 1. Syntax: Ground Terms and Formulas
 inductive Term where
-  | var : Nat → Term | intLit : Int → Term | add : Term → Term → Term
-  | app1 : Nat → Term → Term | ctor : Nat → Term → Term
-  | mapSelect : Term → Term → Term | mapStore : Term → Term → Term → Term
+  | var : Nat → Term
+  | intLit : Int → Term
+  | add : Term → Term → Term
+  | app1 : Nat → Term → Term
+  | ctor : Nat → Term → Term
+  | mapSelect : Term → Term → Term
+  | mapStore : Term → Term → Term → Term
   deriving DecidableEq, Repr
 
 def constEval? : Term → Option Int
   | .intLit n => some n
-  | .add t1 t2 => match constEval? t1, constEval? t2 with | some n1, some n2 => some (n1 + n2) | _, _ => none
+  | .add t1 t2 =>
+    match constEval? t1, constEval? t2 with
+    | some n1, some n2 => some (n1 + n2)
+    | _, _ => none
   | _ => none
 
 inductive Formula where
-  | bot : Formula | top : Formula
-  | eq : Term → Term → Formula | neq : Term → Term → Formula | le : Term → Term → Formula
-  | not : Formula → Formula | clause : List Formula → Formula
+  | bot : Formula
+  | top : Formula
+  | eq : Term → Term → Formula
+  | neq : Term → Term → Formula
+  | le : Term → Term → Formula
+  | not : Formula → Formula
+  | clause : List Formula → Formula
   deriving Repr
 
 mutual
   def Formula.beq : Formula → Formula → Bool
     | .bot, .bot | .top, .top => true
-    | .eq a1 b1, .eq a2 b2 | .neq a1 b1, .neq a2 b2 | .le a1 b1, .le a2 b2 => decide (a1 = a2) && decide (b1 = b2)
+    | .eq a1 b1, .eq a2 b2
+    | .neq a1 b1, .neq a2 b2
+    | .le a1 b1, .le a2 b2 =>
+      decide (a1 = a2) && decide (b1 = b2)
     | .not f1, .not f2 => Formula.beq f1 f2
     | .clause l1, .clause l2 => Formula.listBeq l1 l2
     | _, _ => false
@@ -38,16 +52,24 @@ end
 
 mutual
   theorem Formula.beq_eq_true_iff : ∀ f1 f2 : Formula, Formula.beq f1 f2 = true ↔ f1 = f2
-    | .bot, .bot | .top, .top | .eq _ _, .eq _ _ | .neq _ _, .neq _ _ | .le _ _, .le _ _ => by simp [Formula.beq]
+    | .bot, .bot | .top, .top | .eq _ _, .eq _ _ | .neq _ _, .neq _ _ | .le _ _, .le _ _ =>
+      by simp [Formula.beq]
     | .not f1, .not f2 => by simp [Formula.beq, Formula.beq_eq_true_iff f1 f2]
     | .clause l1, .clause l2 => by simp [Formula.beq, Formula.listBeq_eq_true_iff l1 l2]
-    | .bot, .top | .bot, .eq _ _ | .bot, .neq _ _ | .bot, .le _ _ | .bot, .not _ | .bot, .clause _
-    | .top, .bot | .top, .eq _ _ | .top, .neq _ _ | .top, .le _ _ | .top, .not _ | .top, .clause _
-    | .eq _ _, .bot | .eq _ _, .top | .eq _ _, .neq _ _ | .eq _ _, .le _ _ | .eq _ _, .not _ | .eq _ _, .clause _
-    | .neq _ _, .bot | .neq _ _, .top | .neq _ _, .eq _ _ | .neq _ _, .le _ _ | .neq _ _, .not _ | .neq _ _, .clause _
-    | .le _ _, .bot | .le _ _, .top | .le _ _, .eq _ _ | .le _ _, .neq _ _ | .le _ _, .not _ | .le _ _, .clause _
-    | .not _, .bot | .not _, .top | .not _, .eq _ _ | .not _, .neq _ _ | .not _, .le _ _ | .not _, .clause _
-    | .clause _, .bot | .clause _, .top | .clause _, .eq _ _ | .clause _, .neq _ _ | .clause _, .le _ _ | .clause _, .not _ =>
+    | .bot, .top | .bot, .eq _ _ | .bot, .neq _ _ | .bot, .le _ _ | .bot, .not _
+    | .bot, .clause _
+    | .top, .bot | .top, .eq _ _ | .top, .neq _ _ | .top, .le _ _ | .top, .not _
+    | .top, .clause _
+    | .eq _ _, .bot | .eq _ _, .top | .eq _ _, .neq _ _ | .eq _ _, .le _ _ | .eq _ _, .not _
+    | .eq _ _, .clause _
+    | .neq _ _, .bot | .neq _ _, .top | .neq _ _, .eq _ _ | .neq _ _, .le _ _
+    | .neq _ _, .not _ | .neq _ _, .clause _
+    | .le _ _, .bot | .le _ _, .top | .le _ _, .eq _ _ | .le _ _, .neq _ _ | .le _ _, .not _
+    | .le _ _, .clause _
+    | .not _, .bot | .not _, .top | .not _, .eq _ _ | .not _, .neq _ _ | .not _, .le _ _
+    | .not _, .clause _
+    | .clause _, .bot | .clause _, .top | .clause _, .eq _ _ | .clause _, .neq _ _
+    | .clause _, .le _ _ | .clause _, .not _ =>
       by simp [Formula.beq]
 
   theorem Formula.listBeq_eq_true_iff :
@@ -77,7 +99,8 @@ structure Model where
   le_add_compat : ∀ a b c d : Dom, leRel a b → leRel c d → leRel (evalAdd a c) (evalAdd b d)
   ctor_disjoint : ∀ t1 t2 : Nat, ∀ a b : Dom, t1 ≠ t2 → evalCtor t1 a ≠ evalCtor t2 b
   select_store_same : ∀ m k v : Dom, evalSelect (evalStore m k v) k = v
-  select_store_diff : ∀ m k1 k2 v : Dom, k1 ≠ k2 → evalSelect (evalStore m k1 v) k2 = evalSelect m k2
+  select_store_diff :
+    ∀ m k1 k2 v : Dom, k1 ≠ k2 → evalSelect (evalStore m k1 v) k2 = evalSelect m k2
 
 def evalTerm (M : Model) : Term → M.Dom
   | .var x => M.evalVar x
@@ -101,12 +124,14 @@ theorem evalTerm_constEval (M : Model) : ∀ (t : Term) (n : Int),
       | some n2 =>
         simp [h1, h2] at h; subst h
         simp [evalTerm, evalTerm_constEval M t1 n1 h1, evalTerm_constEval M t2 n2 h2, M.evalAdd_int]
-  | .var _, _, h | .app1 _ _, _, h | .ctor _ _, _, h | .mapSelect _ _, _, h | .mapStore _ _ _, _, h => by
+  | .var _, _, h | .app1 _ _, _, h | .ctor _ _, _, h
+  | .mapSelect _ _, _, h | .mapStore _ _ _, _, h => by
     simp [constEval?] at h
 
 mutual
   def Sat (M : Model) : Formula → Prop
-    | .bot => False | .top => True
+    | .bot => False
+    | .top => True
     | .eq t1 t2 => evalTerm M t1 = evalTerm M t2
     | .neq t1 t2 => evalTerm M t1 ≠ evalTerm M t2
     | .le t1 t2 => M.leRel (evalTerm M t1) (evalTerm M t2)
@@ -114,7 +139,8 @@ mutual
     | .clause fs => SatClause M fs
 
   def SatClause (M : Model) : List Formula → Prop
-    | [] => False | f :: fs => Sat M f ∨ SatClause M fs
+    | [] => False
+    | f :: fs => Sat M f ∨ SatClause M fs
 end
 
 theorem satClause_iff (M : Model) : ∀ fs : List Formula, SatClause M fs ↔ ∃ f ∈ fs, Sat M f
@@ -123,7 +149,9 @@ theorem satClause_iff (M : Model) : ∀ fs : List Formula, SatClause M fs ↔ �
 
 -- Consistency of `Model`
 inductive StdVal where
-  | vInt : Int → StdVal | vCtor : Nat → StdVal → StdVal | vMap : List (StdVal × StdVal) → StdVal
+  | vInt : Int → StdVal
+  | vCtor : Nat → StdVal → StdVal
+  | vMap : List (StdVal × StdVal) → StdVal
 
 mutual
   def StdVal.beq : StdVal → StdVal → Bool
@@ -134,7 +162,8 @@ mutual
 
   def StdVal.listPairBeq : List (StdVal × StdVal) → List (StdVal × StdVal) → Bool
     | [], [] => true
-    | (k1, v1) :: xs, (k2, v2) :: ys => StdVal.beq k1 k2 && StdVal.beq v1 v2 && StdVal.listPairBeq xs ys
+    | (k1, v1) :: xs, (k2, v2) :: ys =>
+      StdVal.beq k1 k2 && StdVal.beq v1 v2 && StdVal.listPairBeq xs ys
     | _, _ => false
 end
 
@@ -158,13 +187,23 @@ instance : DecidableEq StdVal := fun a b =>
   if h : StdVal.beq a b = true then isTrue ((StdVal.beq_eq_true_iff a b).mp h)
   else isFalse (fun heq => h ((StdVal.beq_eq_true_iff a b).mpr heq))
 
-def StdVal.toInt : StdVal → Int | .vInt n => n | _ => 0
+def StdVal.toInt : StdVal → Int
+  | .vInt n => n
+  | _ => 0
 
 def StdVal.mapLookup (k : StdVal) : List (StdVal × StdVal) → StdVal
-  | [] => .vInt 0 | (k', v') :: rest => if k = k' then v' else StdVal.mapLookup k rest
+  | [] => .vInt 0
+  | (k', v') :: rest => if k = k' then v' else StdVal.mapLookup k rest
 
-def StdVal.select (m k : StdVal) : StdVal := match m with | .vMap es => StdVal.mapLookup k es | _ => .vInt 0
-def StdVal.store (m k v : StdVal) : StdVal := match m with | .vMap es => .vMap ((k, v) :: es) | _ => .vMap [(k, v)]
+def StdVal.select (m k : StdVal) : StdVal :=
+  match m with
+  | .vMap es => StdVal.mapLookup k es
+  | _ => .vInt 0
+
+def StdVal.store (m k v : StdVal) : StdVal :=
+  match m with
+  | .vMap es => .vMap ((k, v) :: es)
+  | _ => .vMap [(k, v)]
 
 def stdModel : Model where
   Dom := StdVal
@@ -180,7 +219,9 @@ def stdModel : Model where
   le_int := fun _ _ => Iff.rfl
   le_add_compat := fun _ _ _ _ h1 h2 => Int.add_le_add h1 h2
   ctor_disjoint := fun _ _ _ _ hne heq => hne (StdVal.vCtor.inj heq).1
-  select_store_same := by intro m k v; cases m <;> simp [StdVal.select, StdVal.store, StdVal.mapLookup]
+  select_store_same := by
+    intro m k v
+    cases m <;> simp [StdVal.select, StdVal.store, StdVal.mapLookup]
   select_store_diff := by
     intro m k1 k2 v hne
     have hne' : k2 ≠ k1 := fun h => hne h.symm
@@ -190,14 +231,24 @@ theorem model_consistent : Nonempty Model := ⟨stdModel⟩
 
 -- 3. `GFC1 v2` Proof Rules and Proof Steps
 inductive Rule where
-  | assume : Nat → Rule | topIntro : Rule | refl : Term → Rule | symm : Nat → Rule
-  | trans : Nat → Nat → Rule | cong1 : Nat → Nat → Rule
+  | assume : Nat → Rule
+  | topIntro : Rule
+  | refl : Term → Rule
+  | symm : Nat → Rule
+  | trans : Nat → Nat → Rule
+  | cong1 : Nat → Nat → Rule
   | adtDisjoint : Nat → Nat → Term → Term → Rule
-  | mapSelectSame : Term → Term → Term → Rule | mapSelectDiff : Nat → Term → Term → Rule
-  | farkasAdd : Nat → Nat → Rule | farkasBot : Nat → Rule | leSubst : Nat → Nat → Nat → Rule
-  | resolution : Nat → Nat → Formula → Rule | contradiction : Nat → Nat → Rule
-  | eqNeqContra : Nat → Nat → Rule | neqToNotEq : Nat → Rule
-  | unitClause : Nat → Rule | unitElim : Nat → Rule
+  | mapSelectSame : Term → Term → Term → Rule
+  | mapSelectDiff : Nat → Term → Term → Rule
+  | farkasAdd : Nat → Nat → Rule
+  | farkasBot : Nat → Rule
+  | leSubst : Nat → Nat → Nat → Rule
+  | resolution : Nat → Nat → Formula → Rule
+  | contradiction : Nat → Nat → Rule
+  | eqNeqContra : Nat → Nat → Rule
+  | neqToNotEq : Nat → Rule
+  | unitClause : Nat → Rule
+  | unitElim : Nat → Rule
   deriving DecidableEq, Repr
 
 structure Step where
@@ -208,8 +259,10 @@ structure Step where
 -- 4. Individual Proof Rule Soundness Theorems
 theorem rule_top_sound (M : Model) : Sat M Formula.top := trivial
 theorem rule_refl_sound (M : Model) (t : Term) : Sat M (.eq t t) := rfl
-theorem rule_symm_sound (M : Model) {t1 t2 : Term} (h : Sat M (.eq t1 t2)) : Sat M (.eq t2 t1) := h.symm
-theorem rule_trans_sound (M : Model) {t1 t2 t3 : Term} (h1 : Sat M (.eq t1 t2)) (h2 : Sat M (.eq t2 t3)) :
+theorem rule_symm_sound (M : Model) {t1 t2 : Term} (h : Sat M (.eq t1 t2)) :
+    Sat M (.eq t2 t1) := h.symm
+theorem rule_trans_sound (M : Model) {t1 t2 t3 : Term}
+    (h1 : Sat M (.eq t1 t2)) (h2 : Sat M (.eq t2 t3)) :
     Sat M (.eq t1 t3) := h1.trans h2
 
 theorem rule_cong1_sound (M : Model) (fn : Nat) {a b : Term} (h : Sat M (.eq a b)) :
@@ -223,11 +276,13 @@ theorem rule_mapSelectSame_sound (M : Model) (m k v : Term) :
     Sat M (.eq (.mapSelect (.mapStore m k v) k) v) :=
   M.select_store_same (evalTerm M m) (evalTerm M k) (evalTerm M v)
 
-theorem rule_mapSelectDiff_sound (M : Model) (m v : Term) {k1 k2 : Term} (hne : Sat M (.neq k1 k2)) :
+theorem rule_mapSelectDiff_sound (M : Model) (m v : Term) {k1 k2 : Term}
+    (hne : Sat M (.neq k1 k2)) :
     Sat M (.eq (.mapSelect (.mapStore m k1 v) k2) (.mapSelect m k2)) :=
   M.select_store_diff (evalTerm M m) (evalTerm M k1) (evalTerm M k2) (evalTerm M v) hne
 
-theorem rule_farkasAdd_sound (M : Model) {a b c d : Term} (h1 : Sat M (.le a b)) (h2 : Sat M (.le c d)) :
+theorem rule_farkasAdd_sound (M : Model) {a b c d : Term}
+    (h1 : Sat M (.le a b)) (h2 : Sat M (.le c d)) :
     Sat M (.le (.add a c) (.add b d)) :=
   M.le_add_compat (evalTerm M a) (evalTerm M b) (evalTerm M c) (evalTerm M d) h1 h2
 
@@ -239,7 +294,8 @@ theorem rule_farkasBot_sound (M : Model) {t1 t2 : Term} {n1 n2 : Int} (hle : Sat
   have := (M.le_int n1 n2).mp hle; omega
 
 theorem rule_leSubst_sound (M : Model) {a a' b b' : Term}
-    (hL : Sat M (.eq a a')) (hR : Sat M (.eq b b')) (hle : Sat M (.le a b)) : Sat M (.le a' b') := by
+    (hL : Sat M (.eq a a')) (hR : Sat M (.eq b b')) (hle : Sat M (.le a b)) :
+    Sat M (.le a' b') := by
   simp only [Sat] at hL hR hle ⊢; rw [← hL, ← hR]; exact hle
 
 def resolveLiterals (c1 c2 : List Formula) (pivot : Formula) : List Formula :=
@@ -292,13 +348,20 @@ theorem lookupFormula_mem {env : List Formula} {idx : Nat} {f : Formula}
 
 def verifyStep (env : List Formula) (step : Step) : Bool :=
   match step.rule with
-  | .assume idx => match lookupFormula env idx with | some f => decide (step.conclusion = f) | none => false
+  | .assume idx =>
+    match lookupFormula env idx with
+    | some f => decide (step.conclusion = f)
+    | none => false
   | .topIntro => decide (step.conclusion = .top)
   | .refl t => decide (step.conclusion = .eq t t)
-  | .symm i => match lookupFormula env i with | some (.eq t1 t2) => decide (step.conclusion = .eq t2 t1) | _ => false
+  | .symm i =>
+    match lookupFormula env i with
+    | some (.eq t1 t2) => decide (step.conclusion = .eq t2 t1)
+    | _ => false
   | .trans i j =>
     match lookupFormula env i, lookupFormula env j with
-    | some (.eq t1 t2), some (.eq t2' t3) => decide (t2 = t2') && decide (step.conclusion = .eq t1 t3)
+    | some (.eq t1 t2), some (.eq t2' t3) =>
+      decide (t2 = t2') && decide (step.conclusion = .eq t1 t3)
     | _, _ => false
   | .cong1 fn i =>
     match lookupFormula env i with
@@ -309,7 +372,8 @@ def verifyStep (env : List Formula) (step : Step) : Bool :=
   | .mapSelectSame m k v => decide (step.conclusion = .eq (.mapSelect (.mapStore m k v) k) v)
   | .mapSelectDiff i m v =>
     match lookupFormula env i with
-    | some (.neq k1 k2) => decide (step.conclusion = .eq (.mapSelect (.mapStore m k1 v) k2) (.mapSelect m k2))
+    | some (.neq k1 k2) =>
+      decide (step.conclusion = .eq (.mapSelect (.mapStore m k1 v) k2) (.mapSelect m k2))
     | _ => false
   | .farkasAdd i j =>
     match lookupFormula env i, lookupFormula env j with
@@ -341,11 +405,17 @@ def verifyStep (env : List Formula) (step : Step) : Bool :=
       decide (t1 = t1') && decide (t2 = t2') && decide (step.conclusion = .bot)
     | _, _ => false
   | .neqToNotEq i =>
-    match lookupFormula env i with | some (.neq t1 t2) => decide (step.conclusion = .not (.eq t1 t2)) | _ => false
+    match lookupFormula env i with
+    | some (.neq t1 t2) => decide (step.conclusion = .not (.eq t1 t2))
+    | _ => false
   | .unitClause i =>
-    match lookupFormula env i with | some f => decide (step.conclusion = .clause [f]) | _ => false
+    match lookupFormula env i with
+    | some f => decide (step.conclusion = .clause [f])
+    | _ => false
   | .unitElim i =>
-    match lookupFormula env i with | some (.clause [f]) => decide (step.conclusion = f) | _ => false
+    match lookupFormula env i with
+    | some (.clause [f]) => decide (step.conclusion = f)
+    | _ => false
 
 def verifySteps (env : List Formula) : List Step → Option (List Formula)
   | [] => some env
@@ -354,7 +424,10 @@ def verifySteps (env : List Formula) : List Step → Option (List Formula)
 def verifyProof (premises : List Formula) (steps : List Step) (target : Formula) : Bool :=
   match verifySteps premises steps with
   | none => false
-  | some _ => match steps.getLast? with | none => false | some lastStep => decide (lastStep.conclusion = target)
+  | some _ =>
+    match steps.getLast? with
+    | none => false
+    | some lastStep => decide (lastStep.conclusion = target)
 
 -- 6. Main Soundness & Linear-Time Verification Theorems
 theorem verifyStep_sound (M : Model) (env : List Formula) (step : Step)
@@ -372,7 +445,10 @@ theorem verifyStep_sound (M : Model) (env : List Formula) (step : Step)
   | symm i =>
     cases hL : lookupFormula env i with
     | none => simp [hL] at hVer
-    | some f => cases f <;> simp [hL] at hVer; rw [hVer]; exact rule_symm_sound M (hEnv _ (lookupFormula_mem hL))
+    | some f =>
+      cases f <;> simp [hL] at hVer
+      rw [hVer]
+      exact rule_symm_sound M (hEnv _ (lookupFormula_mem hL))
   | trans i j =>
     cases h1 : lookupFormula env i with
     | none => simp [h1] at hVer
@@ -387,14 +463,20 @@ theorem verifyStep_sound (M : Model) (env : List Formula) (step : Step)
   | cong1 fn i =>
     cases hL : lookupFormula env i with
     | none => simp [hL] at hVer
-    | some f => cases f <;> simp [hL] at hVer; rw [hVer]; exact rule_cong1_sound M fn (hEnv _ (lookupFormula_mem hL))
+    | some f =>
+      cases f <;> simp [hL] at hVer
+      rw [hVer]
+      exact rule_cong1_sound M fn (hEnv _ (lookupFormula_mem hL))
   | adtDisjoint _ _ a b =>
     simp at hVer; rcases hVer with ⟨hne, hConc⟩; rw [hConc]; exact rule_adtDisjoint_sound M a b hne
   | mapSelectSame m k v => simp at hVer; rw [hVer]; exact rule_mapSelectSame_sound M m k v
   | mapSelectDiff i m v =>
     cases hL : lookupFormula env i with
     | none => simp [hL] at hVer
-    | some f => cases f <;> simp [hL] at hVer; rw [hVer]; exact rule_mapSelectDiff_sound M m v (hEnv _ (lookupFormula_mem hL))
+    | some f =>
+      cases f <;> simp [hL] at hVer
+      rw [hVer]
+      exact rule_mapSelectDiff_sound M m v (hEnv _ (lookupFormula_mem hL))
   | farkasAdd i j =>
     cases h1 : lookupFormula env i with
     | none => simp [h1] at hVer
@@ -404,7 +486,9 @@ theorem verifyStep_sound (M : Model) (env : List Formula) (step : Step)
       | none => simp [h2] at hVer
       | some f2 =>
         cases f2 <;> simp [h2] at hVer
-        rw [hVer]; exact rule_farkasAdd_sound M (hEnv _ (lookupFormula_mem h1)) (hEnv _ (lookupFormula_mem h2))
+        rw [hVer]
+        exact rule_farkasAdd_sound M
+          (hEnv _ (lookupFormula_mem h1)) (hEnv _ (lookupFormula_mem h2))
   | farkasBot i =>
     cases hL : lookupFormula env i with
     | none => simp [hL] at hVer
@@ -446,7 +530,9 @@ theorem verifyStep_sound (M : Model) (env : List Formula) (step : Step)
       | none => simp [h2] at hVer
       | some f2 =>
         cases f2 <;> simp [h2] at hVer
-        rw [hVer]; exact rule_resolution_sound M _ _ pivot (hEnv _ (lookupFormula_mem h1)) (hEnv _ (lookupFormula_mem h2))
+        rw [hVer]
+        exact rule_resolution_sound M _ _ pivot
+          (hEnv _ (lookupFormula_mem h1)) (hEnv _ (lookupFormula_mem h2))
   | contradiction i j =>
     cases h1 : lookupFormula env i with
     | none => simp [h1] at hVer
@@ -456,7 +542,8 @@ theorem verifyStep_sound (M : Model) (env : List Formula) (step : Step)
       | some f2 =>
         cases f2 <;> simp [h1, h2] at hVer
         rcases hVer with ⟨hp, hConc⟩; subst hp; rw [hConc]
-        exact rule_contradiction_sound M (hEnv _ (lookupFormula_mem h1)) (hEnv _ (lookupFormula_mem h2))
+        exact rule_contradiction_sound M
+          (hEnv _ (lookupFormula_mem h1)) (hEnv _ (lookupFormula_mem h2))
   | eqNeqContra i j =>
     cases h1 : lookupFormula env i with
     | none => simp [h1] at hVer
@@ -467,15 +554,22 @@ theorem verifyStep_sound (M : Model) (env : List Formula) (step : Step)
       | some f2 =>
         cases f2 <;> simp [h2] at hVer
         rcases hVer with ⟨⟨ht1, ht2⟩, hConc⟩; subst ht1; subst ht2; rw [hConc]
-        exact rule_eqNeqContra_sound M (hEnv _ (lookupFormula_mem h1)) (hEnv _ (lookupFormula_mem h2))
+        exact rule_eqNeqContra_sound M
+          (hEnv _ (lookupFormula_mem h1)) (hEnv _ (lookupFormula_mem h2))
   | neqToNotEq i =>
     cases hL : lookupFormula env i with
     | none => simp [hL] at hVer
-    | some f => cases f <;> simp [hL] at hVer; rw [hVer]; exact rule_neqToNotEq_sound M (hEnv _ (lookupFormula_mem hL))
+    | some f =>
+      cases f <;> simp [hL] at hVer
+      rw [hVer]
+      exact rule_neqToNotEq_sound M (hEnv _ (lookupFormula_mem hL))
   | unitClause i =>
     cases hL : lookupFormula env i with
     | none => simp [hL] at hVer
-    | some _ => simp [hL] at hVer; rw [hVer]; exact rule_unitClause_sound M (hEnv _ (lookupFormula_mem hL))
+    | some _ =>
+      simp [hL] at hVer
+      rw [hVer]
+      exact rule_unitClause_sound M (hEnv _ (lookupFormula_mem hL))
   | unitElim i =>
     cases hL : lookupFormula env i with
     | none => simp [hL] at hVer
@@ -483,7 +577,10 @@ theorem verifyStep_sound (M : Model) (env : List Formula) (step : Step)
       cases f with
       | clause ls =>
         cases ls with
-        | cons _ rest => cases rest <;> simp [hL] at hVer; rw [hVer]; exact rule_unitElim_sound M (hEnv _ (lookupFormula_mem hL))
+        | cons _ rest =>
+          cases rest <;> simp [hL] at hVer
+          rw [hVer]
+          exact rule_unitElim_sound M (hEnv _ (lookupFormula_mem hL))
         | nil => simp [hL] at hVer
       | _ => simp [hL] at hVer
 
@@ -511,7 +608,8 @@ theorem verifySteps_last_mem :
     · cases rest with
       | nil => simp [verifySteps] at hVer; simp at hLast; subst hLast; subst hVer; simp
       | cons s2 rest2 =>
-        exact verifySteps_last_mem (s2 :: rest2) (env ++ [s.conclusion]) finalEnv lastStep hVer (by simpa using hLast)
+        exact verifySteps_last_mem (s2 :: rest2) (env ++ [s.conclusion]) finalEnv lastStep hVer
+          (by simpa using hLast)
     · cases hVer
 
 theorem verifyProof_sound (premises : List Formula) (steps : List Step) (target : Formula)
@@ -544,7 +642,10 @@ theorem verifyStepsCount_eq_length_of_some :
   | [], _, _, _ => rfl
   | s :: rest, env, finalEnv, hVer => by
     unfold verifySteps at hVer; unfold verifyStepsCount; split at hVer
-    · rename_i hStep; simp [hStep, verifyStepsCount_eq_length_of_some rest (env ++ [s.conclusion]) finalEnv hVer, Nat.add_comm]
+    · rename_i hStep
+      simp [hStep,
+        verifyStepsCount_eq_length_of_some rest (env ++ [s.conclusion]) finalEnv hVer,
+        Nat.add_comm]
     · cases hVer
 
 theorem verifyProof_linear_steps (premises : List Formula) (steps : List Step) (target : Formula)

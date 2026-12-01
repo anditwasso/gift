@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-! # Gift17: Structured Concurrency, Nursery Cancellation, Race, and Deterministic Simulation (DST) -/
+/-! # Gift17: Structured Concurrency, Nursery Cancellation, Race,
+    and Deterministic Simulation (DST) -/
 
 namespace Gift17
 
@@ -191,28 +192,36 @@ theorem nurseryTree_joinTree_zero_orphans :
   | .node _ ts _ _ => by
     simp only [NurseryTree.joinTree]
     apply NurseryTree.AllTerminated.node (joinChildren_all_terminated ts)
-    intro _ h; rcases List.mem_map.mp h with ⟨s, _, rfl⟩; exact nurseryTree_joinTree_zero_orphans s
+    intro _ h
+    rcases List.mem_map.mp h with ⟨s, _, rfl⟩
+    exact nurseryTree_joinTree_zero_orphans s
 
 theorem nurseryTree_cancelTree_releases_all :
     ∀ (tr : NurseryTree), NurseryTree.AllResourcesReleased tr.cancelTree
   | .node _ ts _ _ => by
     simp only [NurseryTree.cancelTree]
     apply NurseryTree.AllResourcesReleased.node rfl (cancelChildren_all_resources_released ts)
-    intro _ h; rcases List.mem_map.mp h with ⟨s, _, rfl⟩; exact nurseryTree_cancelTree_releases_all s
+    intro _ h
+    rcases List.mem_map.mp h with ⟨s, _, rfl⟩
+    exact nurseryTree_cancelTree_releases_all s
 
 theorem nurseryTree_joinTree_releases_all :
     ∀ (tr : NurseryTree), NurseryTree.AllResourcesReleased tr.joinTree
   | .node _ ts _ _ => by
     simp only [NurseryTree.joinTree]
     apply NurseryTree.AllResourcesReleased.node rfl (joinChildren_all_resources_released ts)
-    intro _ h; rcases List.mem_map.mp h with ⟨s, _, rfl⟩; exact nurseryTree_joinTree_releases_all s
+    intro _ h
+    rcases List.mem_map.mp h with ⟨s, _, rfl⟩
+    exact nurseryTree_joinTree_releases_all s
 
 theorem nurseryTree_cancelTree_zero_orphans :
     ∀ (tr : NurseryTree), NurseryTree.AllTerminated tr.cancelTree
   | .node _ ts _ _ => by
     simp only [NurseryTree.cancelTree]
     apply NurseryTree.AllTerminated.node (cancelChildren_all_terminated ts)
-    intro _ h; rcases List.mem_map.mp h with ⟨s, _, rfl⟩; exact nurseryTree_cancelTree_zero_orphans s
+    intro _ h
+    rcases List.mem_map.mp h with ⟨s, _, rfl⟩
+    exact nurseryTree_cancelTree_zero_orphans s
 
 /-! ## SECTION 3: Linear Resource Conservation & Disjoint Ownership (Zero Double-Free) -/
 
@@ -233,19 +242,26 @@ theorem noDup_append_iff {l₁ l₂ : List ResId} :
   | nil => simp [NoDup.nil]
   | cons a as ih =>
     constructor
-    · intro h; cases h with | cons hnot hrest =>
-      have ⟨h1, h2, hd⟩ := ih.mp hrest
-      refine ⟨.cons (fun m => hnot (List.mem_append_left l₂ m)) h1, h2, fun x hx => ?_⟩
-      exact (List.mem_cons.mp hx).elim (by rintro rfl m; exact hnot (List.mem_append_right as m)) (hd x)
-    · rintro ⟨h1, h2, hd⟩; cases h1 with | cons hnot1 h1rest =>
-      exact .cons (fun m => (List.mem_append.mp m).elim hnot1 (hd a (List.mem_cons_self ..)))
-        (ih.mpr ⟨h1rest, h2, fun x hx => hd x (List.mem_cons_of_mem a hx)⟩)
+    · intro h
+      cases h with
+      | cons hnot hrest =>
+        have ⟨h1, h2, hd⟩ := ih.mp hrest
+        refine ⟨.cons (fun m => hnot (List.mem_append_left l₂ m)) h1, h2, fun x hx => ?_⟩
+        exact (List.mem_cons.mp hx).elim
+          (by rintro rfl m; exact hnot (List.mem_append_right as m))
+          (hd x)
+    · rintro ⟨h1, h2, hd⟩
+      cases h1 with
+      | cons hnot1 h1rest =>
+        exact .cons (fun m => (List.mem_append.mp m).elim hnot1 (hd a (List.mem_cons_self ..)))
+          (ih.mpr ⟨h1rest, h2, fun x hx => hd x (List.mem_cons_of_mem a hx)⟩)
 
 theorem noDup_reverse {l : List ResId} (h : NoDup l) : NoDup l.reverse := by
   induction l with
   | nil => exact .nil
   | cons _ _ ih =>
-    cases h with | cons hnot hrest =>
+    cases h with
+    | cons hnot hrest =>
       rw [List.reverse_cons]
       exact noDup_append_iff.mpr ⟨ih hrest, .cons (by simp) .nil, fun x hx hxa => by
         simp only [List.mem_singleton] at hxa; subst hxa; exact hnot (List.mem_reverse.mp hx)⟩
@@ -274,7 +290,8 @@ theorem mem_cancelChildren_released_iff (ts : List Task) (r : ResId) :
 theorem cancelNursery_every_held_released (n : Nursery) (r : ResId) :
     (r ∈ n.heldResources ∨ r ∈ allChildResources n.children) →
       r ∈ (cancelNursery n).releasedResources := by
-  intro h; simp only [cancelNursery, List.mem_append, List.mem_reverse, mem_cancelChildren_released_iff]
+  intro h
+  simp only [cancelNursery, List.mem_append, List.mem_reverse, mem_cancelChildren_released_iff]
   exact h.elim Or.inr (Or.inl ∘ Or.inr)
 
 theorem cancelChildren_released_noDup (ts : List Task)
@@ -299,8 +316,9 @@ theorem disjoint_cancel_no_double_release (n : Nursery)
      noDup_reverse h3,
      fun r hr12 hr3 => (List.mem_append.mp hr12).elim
        (fun hr1 => hd12_3 r (List.mem_append_left _ hr1) (List.mem_reverse.mp hr3))
-       (fun hr2 => hd12_3 r (List.mem_append_right _ ((mem_cancelChildren_released_iff n.children r).mp hr2))
-         (List.mem_reverse.mp hr3))⟩
+       (fun hr2 =>
+         hd12_3 r (List.mem_append_right _ ((mem_cancelChildren_released_iff n.children r).mp hr2))
+           (List.mem_reverse.mp hr3))⟩
 
 /-! ## SECTION 4: Structured `race` Combinator & Loser Cancellation -/
 
@@ -328,10 +346,14 @@ theorem raceChildren_losers_cancelled (winnerId : TaskId) (ts : List Task) :
     by_cases hwin : x.id == winnerId
     · simp only [hwin, ↓reduceIte] at ht
       exact (List.mem_cons.mp ht).elim
-        (by rintro rfl; exact absurd (by simpa [completeTask, cleanup] using beq_iff_eq.mp hwin) hne)
+        (by
+          rintro rfl
+          exact absurd (by simpa [completeTask, cleanup] using beq_iff_eq.mp hwin) hne)
         (fun hm => ih t hm hne)
     · simp only [hwin, Bool.false_eq_true, ↓reduceIte] at ht
-      exact (List.mem_cons.mp ht).elim (by rintro rfl; simp [cancelLoser, cleanup]) (fun hm => ih t hm hne)
+      exact (List.mem_cons.mp ht).elim
+        (by rintro rfl; simp [cancelLoser, cleanup])
+        (fun hm => ih t hm hne)
 
 theorem raceChildren_winner_completed (winnerId : TaskId) (ts : List Task) :
     ∀ t ∈ (raceChildren winnerId ts).1, t.id = winnerId →
@@ -342,7 +364,9 @@ theorem raceChildren_winner_completed (winnerId : TaskId) (ts : List Task) :
     intro t ht heq; simp only [raceChildren] at ht
     by_cases hwin : x.id == winnerId
     · simp only [hwin, ↓reduceIte] at ht
-      exact (List.mem_cons.mp ht).elim (by rintro rfl; simp [completeTask, cleanup]) (fun hm => ih t hm heq)
+      exact (List.mem_cons.mp ht).elim
+        (by rintro rfl; simp [completeTask, cleanup])
+        (fun hm => ih t hm heq)
     · simp only [hwin, Bool.false_eq_true, ↓reduceIte] at ht
       exact (List.mem_cons.mp ht).elim
         (by rintro rfl; exact absurd (beq_iff_eq.mpr heq) hwin)
@@ -486,17 +510,32 @@ theorem tickDelta_pos (seed : UInt64) : 0 < tickDelta seed := by
 theorem dstStepBranch_vtime (s : SimState) (s' : UInt64) (vt' : Nat)
     (runnable : List Task) (branch : Nat) :
     (dstStepBranch s s' vt' runnable branch).1.vtime = vt' := by
-  cases runnable with | nil => rfl | cons _ _ => cases branch with | zero => rfl | succ b => cases b <;> rfl
+  cases runnable with
+  | nil => rfl
+  | cons _ _ =>
+    cases branch with
+    | zero => rfl
+    | succ b => cases b <;> rfl
 
 theorem dstStepBranch_event_vtime (s : SimState) (s' : UInt64) (vt' : Nat)
     (runnable : List Task) (branch : Nat) :
     (dstStepBranch s s' vt' runnable branch).2.vtime = vt' := by
-  cases runnable with | nil => rfl | cons _ _ => cases branch with | zero => rfl | succ b => cases b <;> rfl
+  cases runnable with
+  | nil => rfl
+  | cons _ _ =>
+    cases branch with
+    | zero => rfl
+    | succ b => cases b <;> rfl
 
 theorem dstStepBranch_seqNo (s : SimState) (s' : UInt64) (vt' : Nat)
     (runnable : List Task) (branch : Nat) :
     (dstStepBranch s s' vt' runnable branch).1.seqNo = s.seqNo + 1 := by
-  cases runnable with | nil => rfl | cons _ _ => cases branch with | zero => rfl | succ b => cases b <;> rfl
+  cases runnable with
+  | nil => rfl
+  | cons _ _ =>
+    cases branch with
+    | zero => rfl
+    | succ b => cases b <;> rfl
 
 theorem dstStep_vtime_eq (s : SimState) :
     (dstStep s).1.vtime = s.vtime + tickDelta (nextSeed s.seed) :=
@@ -541,8 +580,11 @@ theorem vtime_trace_monotone (fuel : Nat) (s : SimState) :
     | zero => exact .single (dstStep s).2
     | succ _ =>
       have hih := ih (dstStep s).1
-      rw [dstRun_succ] at hih; rw [dstRun_succ, dstRun_succ]
-      exact .cons (by rw [dstStep_event_vtime, dstStep_event_vtime]; exact dstStep_vtime_strict_mono _) hih
+      rw [dstRun_succ] at hih
+      rw [dstRun_succ, dstRun_succ]
+      exact .cons
+        (by rw [dstStep_event_vtime, dstStep_event_vtime]; exact dstStep_vtime_strict_mono _)
+        hih
 
 theorem seqNo_monotone (fuel : Nat) (s : SimState) :
     (dstRunState fuel s).1.seqNo = s.seqNo + fuel := by

@@ -7,9 +7,7 @@
 
 pub use crate::gfc3_emit::verify_module_contracts_and_emit_gfc3;
 
-use crate::gfc3_emit::{
-    DagTerm, Gfc3Emitter, ProofStep, TermSort, encode_lit, i256_from_i64,
-};
+use crate::gfc3_emit::{DagTerm, Gfc3Emitter, ProofStep, TermSort, encode_lit, i256_from_i64};
 
 /// Emits a semantically sound `GFC3-v1 Raw` RUP refutation certificate
 /// (`Assume(p)` + `Assume(!p)` -> `RUP_ADD([])`) committed to `artifact_sha256`.
@@ -108,7 +106,8 @@ mod tests {
         let expected_sec1: [u8; 4] = [0x03, 0x03, 0x00, 0x01];
         let expected_sec2: [u8; 7] = [0x05, 0x00, 0x03, 0x01, 0x00, 0x03, 0x03];
         let expected_sec3: [u8; 5] = [0x00, 0x01, 0x05, 0x03, 0x05];
-        let expected_payload_len = (expected_sec1.len() + expected_sec2.len() + expected_sec3.len()) as u32;
+        let expected_payload_len =
+            (expected_sec1.len() + expected_sec2.len() + expected_sec3.len()) as u32;
 
         assert_eq!(bytes.len(), GFC3_HEADER_LEN + expected_payload_len as usize);
         assert_eq!(&bytes[0..8], &GFC3_MAGIC);

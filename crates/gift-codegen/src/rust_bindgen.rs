@@ -91,7 +91,11 @@ pub fn emit_rust_2024_interop(module: &UpqModule) -> String {
         if PRIMITIVE_TYPES.iter().any(|(id, _, _)| *id == info.id) {
             continue;
         }
-        let ident = unique_ident(sanitize_type_ident(&info.name), format!("T{}", info.id.raw()), &mut used_types);
+        let ident = unique_ident(
+            sanitize_type_ident(&info.name),
+            format!("T{}", info.id.raw()),
+            &mut used_types,
+        );
         emit_type_struct(&mut out, info, &ident);
         type_map.push((info.id, ident));
     }
@@ -113,7 +117,9 @@ pub fn emit_rust_2024_interop_checked(module: &UpqModule) -> Result<String, Stri
             return Err(format!(
                 "secret boundary violation: exported function `{}` returns secret type `{}`",
                 sig.name,
-                module.type_by_id(sig.ret_type).map_or("Secret", |t| t.name.as_str())
+                module
+                    .type_by_id(sig.ret_type)
+                    .map_or("Secret", |t| t.name.as_str())
             ));
         }
     }
@@ -126,7 +132,11 @@ pub fn sanitize_type_ident(raw: &str) -> String {
     let (mut result, mut cap_next) = (String::new(), true);
     for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() {
-            result.push(if cap_next { ch.to_ascii_uppercase() } else { ch });
+            result.push(if cap_next {
+                ch.to_ascii_uppercase()
+            } else {
+                ch
+            });
             cap_next = false;
         } else {
             cap_next = true;
@@ -186,7 +196,9 @@ pub fn sanitize_fn_ident(raw: &str) -> String {
 #[must_use]
 pub fn is_valid_rust_ident(ident: &str) -> bool {
     let mut chars = ident.chars();
-    let Some(first) = chars.next() else { return false };
+    let Some(first) = chars.next() else {
+        return false;
+    };
     ident != "_"
         && (first.is_ascii_alphabetic() || first == '_')
         && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
@@ -259,19 +271,40 @@ fn emit_outcome4_abi(out: &mut String) {
 
 fn emit_type_struct(out: &mut String, info: &IrTypeInfo, ident: &str) {
     let is_zst = info.size_bytes == 0;
-    let eff_align = if is_zst { 1 } else { normalize_align(info.align_bytes) };
-    let eff_size = if is_zst { 1 } else { align_up_pow2(info.size_bytes, eff_align) };
+    let eff_align = if is_zst {
+        1
+    } else {
+        normalize_align(info.align_bytes)
+    };
+    let eff_size = if is_zst {
+        1
+    } else {
+        align_up_pow2(info.size_bytes, eff_align)
+    };
     let raw_name = sanitize_doc_inline(&info.name);
 
     let _ = writeln!(
         out,
         "/// `GFABI1` record layout for Gift type `{raw_name}` (`TypeId({})`).\n/// - Fields: `{}` | Size: `{eff_size}` bytes | Align: `{eff_align}` bytes\n/// - Qualifiers: `copy={}`, `linear={}`, `secret={}`",
-        info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret,
+        info.id.raw(),
+        info.field_count,
+        info.is_copy,
+        info.is_linear,
+        info.is_secret,
     );
     for (flag, note) in [
-        (is_zst, "Zero-sized Gift type lowered to the `GFABI1` 1-byte zero sentinel."),
-        (info.is_linear, "Linear discipline: `Copy` and `Clone` are intentionally omitted."),
-        (info.is_secret, "Secret taint: `Debug`, `Eq`, `PartialEq`, and `Hash` are intentionally omitted."),
+        (
+            is_zst,
+            "Zero-sized Gift type lowered to the `GFABI1` 1-byte zero sentinel.",
+        ),
+        (
+            info.is_linear,
+            "Linear discipline: `Copy` and `Clone` are intentionally omitted.",
+        ),
+        (
+            info.is_secret,
+            "Secret taint: `Debug`, `Eq`, `PartialEq`, and `Hash` are intentionally omitted.",
+        ),
     ] {
         if flag {
             let _ = writeln!(out, "/// - {note}");
@@ -322,7 +355,9 @@ fn emit_host_adapter_trait(
     let non_builtin: Vec<&IrFnSig> = module
         .fn_sigs
         .iter()
-        .filter(|s| BuiltinIntrinsic::from_name(&s.name).is_none() && !s.name.starts_with("__gift_"))
+        .filter(|s| {
+            BuiltinIntrinsic::from_name(&s.name).is_none() && !s.name.starts_with("__gift_")
+        })
         .collect();
     let _ = writeln!(
         out,
@@ -332,7 +367,11 @@ fn emit_host_adapter_trait(
     let mod_contracts: Vec<&ContractDef> = module
         .contracts
         .iter()
-        .filter(|c| c.name.as_deref().is_none_or(|t| !non_builtin.iter().any(|s| s.name == t)))
+        .filter(|c| {
+            c.name
+                .as_deref()
+                .is_none_or(|t| !non_builtin.iter().any(|s| s.name == t))
+        })
         .collect();
     if !mod_contracts.is_empty() {
         let _ = writeln!(out, "///\n/// # Module Contracts");
@@ -347,29 +386,54 @@ fn emit_host_adapter_trait(
         if idx > 0 {
             let _ = writeln!(out);
         }
-        let method = unique_ident(sanitize_fn_ident(&sig.name), format!("_{}", sig.fn_def_id), &mut used_fns);
-        let (raw_sig, zone, unwind) = (sanitize_doc_inline(&sig.name), zone_tag_label(sig.zone), unwind_tier_label(sig.unwind_tier));
+        let method = unique_ident(
+            sanitize_fn_ident(&sig.name),
+            format!("_{}", sig.fn_def_id),
+            &mut used_fns,
+        );
+        let (raw_sig, zone, unwind) = (
+            sanitize_doc_inline(&sig.name),
+            zone_tag_label(sig.zone),
+            unwind_tier_label(sig.unwind_tier),
+        );
         let effects = format_effects(module, &sig.declared_effects);
         let _ = writeln!(
             out,
             "    /// Host binding for `{raw_sig}` (`fn_def_id = {}`).\n    /// - Zone: `{zone}` | Unwind: `{unwind}` | Forbid CoW Clone: `{}`\n    /// - Effects: {effects}",
             sig.fn_def_id, sig.forbid_cow_clone
         );
-        for c in module.contracts.iter().filter(|c| c.name.as_deref() == Some(sig.name.as_str())) {
+        for c in module
+            .contracts
+            .iter()
+            .filter(|c| c.name.as_deref() == Some(sig.name.as_str()))
+        {
             emit_contract_doc_line(out, "    ", c);
         }
 
-        let recv = if sig.zone == ZoneTag::ZoneA && sig.declared_effects.is_empty() { "&self" } else { "&mut self" };
+        let recv = if sig.zone == ZoneTag::ZoneA && sig.declared_effects.is_empty() {
+            "&self"
+        } else {
+            "&mut self"
+        };
         let mut params = Vec::with_capacity(sig.param_types.len() + 1);
         params.push(String::from(recv));
         for (i, &ty) in sig.param_types.iter().enumerate() {
-            params.push(format!("arg{i}: {}", rust_type_for_id(module, ty, type_map, false)));
+            params.push(format!(
+                "arg{i}: {}",
+                rust_type_for_id(module, ty, type_map, false)
+            ));
         }
         let ret_suffix = match sig.unwind_tier {
             UnwindTier::NoUnwind if sig.ret_type == TY_UNIT => String::new(),
-            UnwindTier::NoUnwind => format!(" -> {}", rust_type_for_id(module, sig.ret_type, type_map, true)),
+            UnwindTier::NoUnwind => format!(
+                " -> {}",
+                rust_type_for_id(module, sig.ret_type, type_map, true)
+            ),
             UnwindTier::TypedErr | UnwindTier::BoundedAbort | UnwindTier::HostPanic => {
-                format!(" -> Result<{}, Outcome4Abi>", rust_type_for_id(module, sig.ret_type, type_map, true))
+                format!(
+                    " -> Result<{}, Outcome4Abi>",
+                    rust_type_for_id(module, sig.ret_type, type_map, true)
+                )
             }
         };
         let single_line = format!("    fn {method}({}){ret_suffix};", params.join(", "));
@@ -387,10 +451,21 @@ fn emit_host_adapter_trait(
 }
 
 fn emit_contract_doc_line(out: &mut String, indent: &str, c: &ContractDef) {
-    let (kind, expr) = (sanitize_doc_inline(&c.kind), sanitize_doc_inline(&c.expr_src));
+    let (kind, expr) = (
+        sanitize_doc_inline(&c.kind),
+        sanitize_doc_inline(&c.expr_src),
+    );
     match &c.name {
-        Some(t) => { let _ = writeln!(out, "{indent}/// - Contract (`{kind}` on `{}`): `{expr}`", sanitize_doc_inline(t)); }
-        None => { let _ = writeln!(out, "{indent}/// - Contract (`{kind}`): `{expr}`"); }
+        Some(t) => {
+            let _ = writeln!(
+                out,
+                "{indent}/// - Contract (`{kind}` on `{}`): `{expr}`",
+                sanitize_doc_inline(t)
+            );
+        }
+        None => {
+            let _ = writeln!(out, "{indent}/// - Contract (`{kind}`): `{expr}`");
+        }
     }
 }
 
@@ -401,21 +476,33 @@ fn format_effects(module: &UpqModule, effects: &[u32]) -> String {
     effects
         .iter()
         .map(|&idx| {
-            let name = module.effect_names.get(idx as usize).map(|s| sanitize_doc_inline(s)).unwrap_or_else(|| format!("effect_{idx}"));
+            let name = module
+                .effect_names
+                .get(idx as usize)
+                .map(|s| sanitize_doc_inline(s))
+                .unwrap_or_else(|| format!("effect_{idx}"));
             format!("`{name}`")
         })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn rust_type_for_id(module: &UpqModule, ty_id: TypeId, type_map: &[(TypeId, String)], is_ret: bool) -> String {
+fn rust_type_for_id(
+    module: &UpqModule,
+    ty_id: TypeId,
+    type_map: &[(TypeId, String)],
+    is_ret: bool,
+) -> String {
     if let Some(&(_, p, r)) = PRIMITIVE_TYPES.iter().find(|(id, _, _)| *id == ty_id) {
         return String::from(if is_ret { r } else { p });
     }
     if let Some((_, ident)) = type_map.iter().find(|(id, _)| *id == ty_id) {
         return ident.clone();
     }
-    module.type_by_id(ty_id).map_or_else(|| String::from("u64"), |info| sanitize_type_ident(&info.name))
+    module.type_by_id(ty_id).map_or_else(
+        || String::from("u64"),
+        |info| sanitize_type_ident(&info.name),
+    )
 }
 
 fn derive_list_for_type(info: &IrTypeInfo) -> Vec<&'static str> {
@@ -457,7 +544,15 @@ fn unique_ident(base: String, disambig: String, used: &mut Vec<String>) -> Strin
 }
 
 const fn normalize_align(a: u32) -> u32 {
-    if a <= 1 { 1 } else if a.is_power_of_two() { a } else if a > (1u32 << 30) { 1u32 << 30 } else { a.next_power_of_two() }
+    if a <= 1 {
+        1
+    } else if a.is_power_of_two() {
+        a
+    } else if a > (1u32 << 30) {
+        1u32 << 30
+    } else {
+        a.next_power_of_two()
+    }
 }
 
 const fn align_up_pow2(size: u32, align: u32) -> u32 {
@@ -466,16 +561,30 @@ const fn align_up_pow2(size: u32, align: u32) -> u32 {
 }
 
 const fn zone_tag_label(z: ZoneTag) -> &'static str {
-    match z { ZoneTag::ZoneA => "ZoneA", ZoneTag::ZoneB => "ZoneB", ZoneTag::ZoneC => "ZoneC", ZoneTag::PolyZone => "PolyZone" }
+    match z {
+        ZoneTag::ZoneA => "ZoneA",
+        ZoneTag::ZoneB => "ZoneB",
+        ZoneTag::ZoneC => "ZoneC",
+        ZoneTag::PolyZone => "PolyZone",
+    }
 }
 
 const fn unwind_tier_label(t: UnwindTier) -> &'static str {
-    match t { UnwindTier::NoUnwind => "NoUnwind", UnwindTier::TypedErr => "TypedErr", UnwindTier::BoundedAbort => "BoundedAbort", UnwindTier::HostPanic => "HostPanic" }
+    match t {
+        UnwindTier::NoUnwind => "NoUnwind",
+        UnwindTier::TypedErr => "TypedErr",
+        UnwindTier::BoundedAbort => "BoundedAbort",
+        UnwindTier::HostPanic => "HostPanic",
+    }
 }
 
 fn sanitize_doc_inline(raw: &str) -> String {
     raw.chars()
-        .map(|c| match c { '\n' | '\r' | '\t' => ' ', '`' => '\'', _ => c })
+        .map(|c| match c {
+            '\n' | '\r' | '\t' => ' ',
+            '`' => '\'',
+            _ => c,
+        })
         .collect::<String>()
         .trim()
         .to_string()
@@ -485,15 +594,47 @@ fn sanitize_doc_inline(raw: &str) -> String {
 mod tests {
     use super::*;
 
-    fn mk_type(id: u32, name: &str, (is_copy, is_linear, is_secret): (bool, bool, bool), field_count: u32, size_bytes: u32, align_bytes: u32) -> IrTypeInfo {
-        IrTypeInfo { id: TypeId(id), name: String::from(name), is_copy, is_linear, is_secret, field_count, size_bytes, align_bytes }
+    fn mk_type(
+        id: u32,
+        name: &str,
+        (is_copy, is_linear, is_secret): (bool, bool, bool),
+        field_count: u32,
+        size_bytes: u32,
+        align_bytes: u32,
+    ) -> IrTypeInfo {
+        IrTypeInfo {
+            id: TypeId(id),
+            name: String::from(name),
+            is_copy,
+            is_linear,
+            is_secret,
+            field_count,
+            size_bytes,
+            align_bytes,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn mk_fn(fn_def_id: u64, name: &str, params: &[TypeId], ret_type: TypeId, zone: ZoneTag, forbid_cow_clone: bool, effects: &[u32], unwind_tier: UnwindTier) -> IrFnSig {
+    fn mk_fn(
+        fn_def_id: u64,
+        name: &str,
+        params: &[TypeId],
+        ret_type: TypeId,
+        zone: ZoneTag,
+        forbid_cow_clone: bool,
+        effects: &[u32],
+        unwind_tier: UnwindTier,
+    ) -> IrFnSig {
         IrFnSig {
-            fn_def_id, name: String::from(name), param_count: u32::try_from(params.len()).unwrap_or(0),
-            param_types: params.to_vec(), ret_type, zone, forbid_cow_clone, declared_effects: effects.to_vec(), unwind_tier,
+            fn_def_id,
+            name: String::from(name),
+            param_count: u32::try_from(params.len()).unwrap_or(0),
+            param_types: params.to_vec(),
+            ret_type,
+            zone,
+            forbid_cow_clone,
+            declared_effects: effects.to_vec(),
+            unwind_tier,
         }
     }
 
@@ -505,16 +646,61 @@ mod tests {
             mk_type(11, "CapabilityToken", (false, true, false), 0, 0, 1),
             mk_type(12, "SessionKey", (false, true, true), 1, 32, 8),
         ]);
-        m.effect_names.extend([String::from("LedgerWrite"), String::from("AuditLog")]);
+        m.effect_names
+            .extend([String::from("LedgerWrite"), String::from("AuditLog")]);
         m.fn_sigs.extend([
-            mk_fn(1, "__gift_print_i64", &[TY_I64], TY_UNIT, ZoneTag::ZoneB, false, &[], UnwindTier::NoUnwind),
-            mk_fn(2, "compute_fee", &[TY_U64, TypeId(10)], TY_U64, ZoneTag::ZoneA, true, &[], UnwindTier::NoUnwind),
-            mk_fn(3, "post_transfer", &[TY_STR, TypeId(10), TypeId(11)], TY_BOOL, ZoneTag::ZoneB, true, &[0, 1], UnwindTier::TypedErr),
-            mk_fn(4, "seal_payload", &[TypeId(12)], TY_UNIT, ZoneTag::ZoneC, false, &[1], UnwindTier::HostPanic),
+            mk_fn(
+                1,
+                "__gift_print_i64",
+                &[TY_I64],
+                TY_UNIT,
+                ZoneTag::ZoneB,
+                false,
+                &[],
+                UnwindTier::NoUnwind,
+            ),
+            mk_fn(
+                2,
+                "compute_fee",
+                &[TY_U64, TypeId(10)],
+                TY_U64,
+                ZoneTag::ZoneA,
+                true,
+                &[],
+                UnwindTier::NoUnwind,
+            ),
+            mk_fn(
+                3,
+                "post_transfer",
+                &[TY_STR, TypeId(10), TypeId(11)],
+                TY_BOOL,
+                ZoneTag::ZoneB,
+                true,
+                &[0, 1],
+                UnwindTier::TypedErr,
+            ),
+            mk_fn(
+                4,
+                "seal_payload",
+                &[TypeId(12)],
+                TY_UNIT,
+                ZoneTag::ZoneC,
+                false,
+                &[1],
+                UnwindTier::HostPanic,
+            ),
         ]);
         m.contracts.extend([
-            ContractDef { kind: String::from("invariant"), name: None, expr_src: String::from("total_supply == sum(balances)") },
-            ContractDef { kind: String::from("requires"), name: Some(String::from("post_transfer")), expr_src: String::from("amount > 0") },
+            ContractDef {
+                kind: String::from("invariant"),
+                name: None,
+                expr_src: String::from("total_supply == sum(balances)"),
+            },
+            ContractDef {
+                kind: String::from("requires"),
+                name: Some(String::from("post_transfer")),
+                expr_src: String::from("amount > 0"),
+            },
         ]);
         m
     }
@@ -523,36 +709,68 @@ mod tests {
     fn emits_forbid_unsafe_repr_c_outcome4_and_balanced_braces() {
         let emitted = emit_rust_2024_interop(&sample_module());
         for expected in [
-            "#![forbid(unsafe_code)]", "GFABI1", "ZERO-PAD-INVARIANT", "#[repr(u8)]",
-            "pub enum Outcome4Tag", "#[repr(C)]", "pub struct Outcome4Abi",
+            "#![forbid(unsafe_code)]",
+            "GFABI1",
+            "ZERO-PAD-INVARIANT",
+            "#[repr(u8)]",
+            "pub enum Outcome4Tag",
+            "#[repr(C)]",
+            "pub struct Outcome4Abi",
             "const _: () = assert!(core::mem::size_of::<Outcome4Abi>() == 24);",
-            "pub struct AccountSnapshot", "size_of::<AccountSnapshot>() == 24",
-            "pub struct CapabilityToken", "pub _zst_sentinel: u8,", "pub struct SessionKey",
+            "pub struct AccountSnapshot",
+            "size_of::<AccountSnapshot>() == 24",
+            "pub struct CapabilityToken",
+            "pub _zst_sentinel: u8,",
+            "pub struct SessionKey",
             "Secret taint: `Debug`, `Eq`, `PartialEq`, and `Hash` are intentionally omitted.",
             "pub trait LedgerTransferHostAdapter",
             "fn compute_fee(&self, arg0: u64, arg1: AccountSnapshot) -> u64;",
-            "-> Result<bool, Outcome4Abi>;", "-> Result<(), Outcome4Abi>;",
-            "`LedgerWrite`, `AuditLog`", "total_supply == sum(balances)", "amount > 0",
+            "-> Result<bool, Outcome4Abi>;",
+            "-> Result<(), Outcome4Abi>;",
+            "`LedgerWrite`, `AuditLog`",
+            "total_supply == sum(balances)",
+            "amount > 0",
         ] {
-            assert!(emitted.contains(expected), "missing expected fragment: {expected}");
+            assert!(
+                emitted.contains(expected),
+                "missing expected fragment: {expected}"
+            );
         }
         assert!(!emitted.contains("fn gift_print_i64") && !emitted.contains("fn __gift_print_i64"));
-        assert!(emitted.contains("fn post_transfer(") || emitted.contains("fn post_transfer(&mut self"));
+        assert!(
+            emitted.contains("fn post_transfer(") || emitted.contains("fn post_transfer(&mut self")
+        );
         assert!(has_balanced_braces(&emitted));
     }
 
     #[test]
     fn sanitizes_identifiers_and_rust_2024_keywords() {
-        for (raw, want) in [("ledger_transfer", "LedgerTransfer"), ("01-core.v2", "Gift01CoreV2"), ("", "GiftModule"), ("Self", "SelfTy")] {
+        for (raw, want) in [
+            ("ledger_transfer", "LedgerTransfer"),
+            ("01-core.v2", "Gift01CoreV2"),
+            ("", "GiftModule"),
+            ("Self", "SelfTy"),
+        ] {
             assert_eq!(sanitize_type_ident(raw), want);
         }
         for (raw, want) in [
-            ("computeFee", "compute_fee"), ("gen", "gen_fn"), ("match", "match_fn"),
-            ("async", "async_fn"), ("99-bottles", "fn_99_bottles"), ("", "gift_fn"),
+            ("computeFee", "compute_fee"),
+            ("gen", "gen_fn"),
+            ("match", "match_fn"),
+            ("async", "async_fn"),
+            ("99-bottles", "fn_99_bottles"),
+            ("", "gift_fn"),
         ] {
             assert_eq!(sanitize_fn_ident(raw), want);
         }
-        for (ident, valid) in [("Outcome4Abi", true), ("compute_fee", true), ("gen", false), ("123abc", false), ("_", false), ("", false)] {
+        for (ident, valid) in [
+            ("Outcome4Abi", true),
+            ("compute_fee", true),
+            ("gen", false),
+            ("123abc", false),
+            ("_", false),
+            ("", false),
+        ] {
             assert_eq!(is_valid_rust_ident(ident), valid);
         }
     }
@@ -561,8 +779,26 @@ mod tests {
     fn emitted_declarations_have_valid_unique_identifiers() {
         let mut module = sample_module();
         module.fn_sigs.extend([
-            mk_fn(99, "gen", &[], TY_UNIT, ZoneTag::ZoneA, false, &[], UnwindTier::NoUnwind),
-            mk_fn(100, "compute-fee", &[], TY_I64, ZoneTag::ZoneB, false, &[], UnwindTier::BoundedAbort),
+            mk_fn(
+                99,
+                "gen",
+                &[],
+                TY_UNIT,
+                ZoneTag::ZoneA,
+                false,
+                &[],
+                UnwindTier::NoUnwind,
+            ),
+            mk_fn(
+                100,
+                "compute-fee",
+                &[],
+                TY_I64,
+                ZoneTag::ZoneB,
+                false,
+                &[],
+                UnwindTier::BoundedAbort,
+            ),
         ]);
         let emitted = emit_rust_2024_interop(&module);
         assert!(has_balanced_braces(&emitted));
@@ -574,12 +810,27 @@ mod tests {
                 ["pub enum ", "pub struct ", "pub trait ", "fn "]
                     .iter()
                     .find_map(|p| t.strip_prefix(p))
-                    .and_then(|r| r.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next())
+                    .and_then(|r| {
+                        r.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                            .next()
+                    })
             })
-            .map(|id| { assert!(is_valid_rust_ident(id), "invalid emitted Rust identifier: {id}"); id.to_string() })
+            .map(|id| {
+                assert!(
+                    is_valid_rust_ident(id),
+                    "invalid emitted Rust identifier: {id}"
+                );
+                id.to_string()
+            })
             .collect();
 
-        for expected in ["Outcome4Tag", "Outcome4Abi", "LedgerTransferHostAdapter", "gen_fn", "compute_fee_100"] {
+        for expected in [
+            "Outcome4Tag",
+            "Outcome4Abi",
+            "LedgerTransferHostAdapter",
+            "gen_fn",
+            "compute_fee_100",
+        ] {
             assert!(decl_idents.contains(&String::from(expected)));
         }
     }
@@ -587,7 +838,11 @@ mod tests {
     #[test]
     fn handles_empty_module_cleanly() {
         let emitted = emit_rust_2024_interop(&UpqModule::new(""));
-        for expected in ["#![forbid(unsafe_code)]", "pub struct Outcome4Abi", "pub trait GiftModuleHostAdapter"] {
+        for expected in [
+            "#![forbid(unsafe_code)]",
+            "pub struct Outcome4Abi",
+            "pub trait GiftModuleHostAdapter",
+        ] {
             assert!(emitted.contains(expected));
         }
         assert!(has_balanced_braces(&emitted));

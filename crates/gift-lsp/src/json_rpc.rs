@@ -20,17 +20,44 @@ pub enum JsonVal {
 
 impl JsonVal {
     #[must_use]
-    pub fn as_str(&self) -> Option<&str> { match self { Self::Str(s) => Some(s.as_str()), _ => None } }
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Str(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
     #[must_use]
-    pub fn as_i64(&self) -> Option<i64> { match self { Self::Int(n) => Some(*n), _ => None } }
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Self::Int(n) => Some(*n),
+            _ => None,
+        }
+    }
     #[must_use]
-    pub fn as_bool(&self) -> Option<bool> { match self { Self::Bool(b) => Some(*b), _ => None } }
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(b) => Some(*b),
+            _ => None,
+        }
+    }
     #[must_use]
-    pub fn as_array(&self) -> Option<&[JsonVal]> { match self { Self::Array(v) => Some(v.as_slice()), _ => None } }
+    pub fn as_array(&self) -> Option<&[JsonVal]> {
+        match self {
+            Self::Array(v) => Some(v.as_slice()),
+            _ => None,
+        }
+    }
     #[must_use]
-    pub fn as_object(&self) -> Option<&BTreeMap<String, JsonVal>> { match self { Self::Object(m) => Some(m), _ => None } }
+    pub fn as_object(&self) -> Option<&BTreeMap<String, JsonVal>> {
+        match self {
+            Self::Object(m) => Some(m),
+            _ => None,
+        }
+    }
     #[must_use]
-    pub fn get(&self, key: &str) -> Option<&JsonVal> { self.as_object().and_then(|m| m.get(key)) }
+    pub fn get(&self, key: &str) -> Option<&JsonVal> {
+        self.as_object().and_then(|m| m.get(key))
+    }
 
     /// Serializes this value into canonical compact JSON text.
     #[must_use]
@@ -44,12 +71,16 @@ impl JsonVal {
         match self {
             Self::Null => out.push_str("null"),
             Self::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-            Self::Int(n) => { let _ = write!(out, "{n}"); }
+            Self::Int(n) => {
+                let _ = write!(out, "{n}");
+            }
             Self::Str(s) => write_escaped_str(out, s),
             Self::Array(items) => {
                 out.push('[');
                 for (i, item) in items.iter().enumerate() {
-                    if i > 0 { out.push(','); }
+                    if i > 0 {
+                        out.push(',');
+                    }
                     item.write_json(out);
                 }
                 out.push(']');
@@ -57,7 +88,9 @@ impl JsonVal {
             Self::Object(map) => {
                 out.push('{');
                 for (i, (k, v)) in map.iter().enumerate() {
-                    if i > 0 { out.push(','); }
+                    if i > 0 {
+                        out.push(',');
+                    }
                     write_escaped_str(out, k);
                     out.push(':');
                     v.write_json(out);
@@ -79,7 +112,9 @@ fn write_escaped_str(out: &mut String, s: &str) {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => { let _ = write!(out, "\\u{:04x}", c as u32); }
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
             c => out.push(c),
         }
     }
@@ -88,7 +123,10 @@ fn write_escaped_str(out: &mut String, s: &str) {
 
 /// Parses a JSON string into a [`JsonVal`].
 pub fn parse_json(input: &str) -> Result<JsonVal, String> {
-    let mut parser = JsonParser { bytes: input.as_bytes(), pos: 0 };
+    let mut parser = JsonParser {
+        bytes: input.as_bytes(),
+        pos: 0,
+    };
     let val = parser.parse_value(0)?;
     parser.skip_ws();
     if parser.pos != parser.bytes.len() {
@@ -103,24 +141,36 @@ struct JsonParser<'a> {
 }
 
 impl<'a> JsonParser<'a> {
-    fn peek(&self) -> Option<u8> { self.bytes.get(self.pos).copied() }
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
 
     fn skip_ws(&mut self) {
-        while self.peek().is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r')) {
+        while self
+            .peek()
+            .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+        {
             self.pos += 1;
         }
     }
 
     fn eat_digits(&mut self) -> usize {
         let start = self.pos;
-        while self.peek().is_some_and(|b| b.is_ascii_digit()) { self.pos += 1; }
+        while self.peek().is_some_and(|b| b.is_ascii_digit()) {
+            self.pos += 1;
+        }
         self.pos - start
     }
 
     fn parse_value(&mut self, depth: usize) -> Result<JsonVal, String> {
-        if depth > MAX_JSON_DEPTH { return Err("JSON nesting depth exceeded".to_string()); }
+        if depth > MAX_JSON_DEPTH {
+            return Err("JSON nesting depth exceeded".to_string());
+        }
         self.skip_ws();
-        match self.peek().ok_or_else(|| "unexpected end of JSON input".to_string())? {
+        match self
+            .peek()
+            .ok_or_else(|| "unexpected end of JSON input".to_string())?
+        {
             b'n' => self.parse_literal(b"null", JsonVal::Null),
             b't' => self.parse_literal(b"true", JsonVal::Bool(true)),
             b'f' => self.parse_literal(b"false", JsonVal::Bool(false)),
@@ -128,7 +178,10 @@ impl<'a> JsonParser<'a> {
             b'[' => self.parse_array(depth + 1),
             b'{' => self.parse_object(depth + 1),
             b'-' | b'0'..=b'9' => self.parse_number(),
-            other => Err(format!("unexpected byte '{}' at offset {}", other as char, self.pos)),
+            other => Err(format!(
+                "unexpected byte '{}' at offset {}",
+                other as char, self.pos
+            )),
         }
     }
 
@@ -143,11 +196,16 @@ impl<'a> JsonParser<'a> {
 
     fn parse_number(&mut self) -> Result<JsonVal, String> {
         let start = self.pos;
-        if self.peek() == Some(b'-') { self.pos += 1; }
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
         let digits_start = self.pos;
         match self.peek() {
             Some(b'0') => self.pos += 1,
-            Some(b'1'..=b'9') => { self.pos += 1; self.eat_digits(); }
+            Some(b'1'..=b'9') => {
+                self.pos += 1;
+                self.eat_digits();
+            }
             _ => return Err(format!("invalid number at byte {start}")),
         }
         let int_end = self.pos;
@@ -155,24 +213,39 @@ impl<'a> JsonParser<'a> {
         if self.peek() == Some(b'.') {
             is_float = true;
             self.pos += 1;
-            if self.eat_digits() == 0 { return Err(format!("invalid fractional number at byte {start}")); }
+            if self.eat_digits() == 0 {
+                return Err(format!("invalid fractional number at byte {start}"));
+            }
         }
         if matches!(self.peek(), Some(b'e' | b'E')) {
             is_float = true;
             self.pos += 1;
-            if matches!(self.peek(), Some(b'+' | b'-')) { self.pos += 1; }
-            if self.eat_digits() == 0 { return Err(format!("invalid exponent at byte {start}")); }
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            if self.eat_digits() == 0 {
+                return Err(format!("invalid exponent at byte {start}"));
+            }
         }
-        if self.pos == digits_start { return Err(format!("empty number at byte {start}")); }
+        if self.pos == digits_start {
+            return Err(format!("empty number at byte {start}"));
+        }
 
         let slice = std::str::from_utf8(&self.bytes[start..self.pos])
             .map_err(|_| format!("invalid UTF-8 in number at byte {start}"))?;
         if !is_float {
-            slice.parse::<i64>().map(JsonVal::Int).map_err(|_| format!("integer out of range at byte {start}"))
+            slice
+                .parse::<i64>()
+                .map(JsonVal::Int)
+                .map_err(|_| format!("integer out of range at byte {start}"))
         } else {
             let int_slice = std::str::from_utf8(&self.bytes[start..int_end])
                 .map_err(|_| format!("invalid UTF-8 in number at byte {start}"))?;
-            slice.parse::<f64>().ok().filter(|f| f.is_finite()).map(|f| f as i64)
+            slice
+                .parse::<f64>()
+                .ok()
+                .filter(|f| f.is_finite())
+                .map(|f| f as i64)
                 .or_else(|| int_slice.parse::<i64>().ok())
                 .map(JsonVal::Int)
                 .ok_or_else(|| format!("number out of range at byte {start}"))
@@ -180,28 +253,47 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_string(&mut self) -> Result<String, String> {
-        if self.peek() != Some(b'"') { return Err(format!("expected '\"' at byte {}", self.pos)); }
+        if self.peek() != Some(b'"') {
+            return Err(format!("expected '\"' at byte {}", self.pos));
+        }
         self.pos += 1;
         let mut out = String::new();
         while self.pos < self.bytes.len() {
             match self.bytes[self.pos] {
-                b'"' => { self.pos += 1; return Ok(out); }
+                b'"' => {
+                    self.pos += 1;
+                    return Ok(out);
+                }
                 b'\\' => {
                     self.pos += 1;
-                    let esc = *self.bytes.get(self.pos).ok_or_else(|| "unterminated string escape".to_string())?;
+                    let esc = *self
+                        .bytes
+                        .get(self.pos)
+                        .ok_or_else(|| "unterminated string escape".to_string())?;
                     self.pos += 1;
                     out.push(match esc {
-                        b'"' => '"', b'\\' => '\\', b'/' => '/', b'b' => '\u{08}',
-                        b'f' => '\u{0C}', b'n' => '\n', b'r' => '\r', b't' => '\t',
+                        b'"' => '"',
+                        b'\\' => '\\',
+                        b'/' => '/',
+                        b'b' => '\u{08}',
+                        b'f' => '\u{0C}',
+                        b'n' => '\n',
+                        b'r' => '\r',
+                        b't' => '\t',
                         b'u' => self.parse_unicode_escape()?,
                         other => return Err(format!("invalid escape '\\{}'", other as char)),
                     });
                 }
-                b if b < 0x20 => return Err(format!("unescaped control byte at offset {}", self.pos)),
+                b if b < 0x20 => {
+                    return Err(format!("unescaped control byte at offset {}", self.pos));
+                }
                 _ => {
                     let tail = std::str::from_utf8(&self.bytes[self.pos..])
                         .map_err(|_| format!("invalid UTF-8 in string at byte {}", self.pos))?;
-                    let ch = tail.chars().next().ok_or_else(|| "unexpected end of string".to_string())?;
+                    let ch = tail
+                        .chars()
+                        .next()
+                        .ok_or_else(|| "unexpected end of string".to_string())?;
                     out.push(ch);
                     self.pos += ch.len_utf8();
                 }
@@ -229,31 +321,53 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_hex4(&mut self) -> Result<u16, String> {
-        let slice = self.bytes.get(self.pos..self.pos + 4).ok_or_else(|| "truncated \\uXXXX escape".to_string())?;
+        let slice = self
+            .bytes
+            .get(self.pos..self.pos + 4)
+            .ok_or_else(|| "truncated \\uXXXX escape".to_string())?;
         let text = std::str::from_utf8(slice).map_err(|_| "invalid \\uXXXX escape".to_string())?;
-        let val = u16::from_str_radix(text, 16).map_err(|_| format!("invalid hex escape '\\u{text}'"))?;
+        let val =
+            u16::from_str_radix(text, 16).map_err(|_| format!("invalid hex escape '\\u{text}'"))?;
         self.pos += 4;
         Ok(val)
     }
 
-    fn parse_delimited(&mut self, close: u8, mut step: impl FnMut(&mut Self) -> Result<(), String>) -> Result<(), String> {
+    fn parse_delimited(
+        &mut self,
+        close: u8,
+        mut step: impl FnMut(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
         self.pos += 1;
         self.skip_ws();
-        if self.peek() == Some(close) { self.pos += 1; return Ok(()); }
+        if self.peek() == Some(close) {
+            self.pos += 1;
+            return Ok(());
+        }
         loop {
             step(self)?;
             self.skip_ws();
             match self.peek() {
                 Some(b',') => self.pos += 1,
-                Some(b) if b == close => { self.pos += 1; return Ok(()); }
-                _ => return Err(format!("expected ',' or '{}' at byte {}", close as char, self.pos)),
+                Some(b) if b == close => {
+                    self.pos += 1;
+                    return Ok(());
+                }
+                _ => {
+                    return Err(format!(
+                        "expected ',' or '{}' at byte {}",
+                        close as char, self.pos
+                    ));
+                }
             }
         }
     }
 
     fn parse_array(&mut self, depth: usize) -> Result<JsonVal, String> {
         let mut items = Vec::new();
-        self.parse_delimited(b']', |p| { items.push(p.parse_value(depth)?); Ok(()) })?;
+        self.parse_delimited(b']', |p| {
+            items.push(p.parse_value(depth)?);
+            Ok(())
+        })?;
         Ok(JsonVal::Array(items))
     }
 
@@ -263,7 +377,9 @@ impl<'a> JsonParser<'a> {
             p.skip_ws();
             let key = p.parse_string()?;
             p.skip_ws();
-            if p.peek() != Some(b':') { return Err(format!("expected ':' at byte {}", p.pos)); }
+            if p.peek() != Some(b':') {
+                return Err(format!("expected ':' at byte {}", p.pos));
+            }
             p.pos += 1;
             map.insert(key, p.parse_value(depth)?);
             Ok(())
@@ -281,66 +397,101 @@ pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> 
             return if !saw_any_header {
                 Ok(None)
             } else {
-                Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF while reading LSP headers"))
+                Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "EOF while reading LSP headers",
+                ))
             };
         }
         saw_any_header = true;
         let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() { break; }
+        if trimmed.is_empty() {
+            break;
+        }
         if let Some((name, value)) = trimmed.split_once(':')
             && name.trim().eq_ignore_ascii_case("content-length")
         {
-            content_length = Some(
-                value.trim().parse::<usize>()
-                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid Content-Length value"))?,
-            );
+            content_length = Some(value.trim().parse::<usize>().map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "invalid Content-Length value")
+            })?);
         }
     }
-    let len = content_length.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header"))?;
+    let len = content_length.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header")
+    })?;
     let mut buf = vec![0u8; len];
     reader.read_exact(&mut buf)?;
-    String::from_utf8(buf).map(Some).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid UTF-8 in LSP frame"))
+    String::from_utf8(buf)
+        .map(Some)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid UTF-8 in LSP frame"))
 }
 
 /// Writes a single JSON-RPC 2.0 `Content-Length` framed payload and flushes the stream.
 pub fn write_lsp_frame<W: Write>(writer: &mut W, payload: &str) -> io::Result<()> {
-    write!(writer, "Content-Length: {}\r\n\r\n{}", payload.len(), payload)?;
+    write!(
+        writer,
+        "Content-Length: {}\r\n\r\n{}",
+        payload.len(),
+        payload
+    )?;
     writer.flush()
 }
 
 fn rpc_obj<const N: usize>(entries: [(&str, JsonVal); N]) -> JsonVal {
-    JsonVal::Object(entries.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    JsonVal::Object(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+    )
 }
 
 /// Builds a JSON-RPC 2.0 success response object.
 #[must_use]
 pub fn json_rpc_result(id: JsonVal, result: JsonVal) -> JsonVal {
-    rpc_obj([("jsonrpc", JsonVal::Str("2.0".into())), ("id", id), ("result", result)])
+    rpc_obj([
+        ("jsonrpc", JsonVal::Str("2.0".into())),
+        ("id", id),
+        ("result", result),
+    ])
 }
 
 /// Builds a JSON-RPC 2.0 error response object.
 #[must_use]
 pub fn json_rpc_error(id: JsonVal, code: i64, message: impl Into<String>) -> JsonVal {
-    let err = rpc_obj([("code", JsonVal::Int(code)), ("message", JsonVal::Str(message.into()))]);
-    rpc_obj([("jsonrpc", JsonVal::Str("2.0".into())), ("id", id), ("error", err)])
+    let err = rpc_obj([
+        ("code", JsonVal::Int(code)),
+        ("message", JsonVal::Str(message.into())),
+    ]);
+    rpc_obj([
+        ("jsonrpc", JsonVal::Str("2.0".into())),
+        ("id", id),
+        ("error", err),
+    ])
 }
 
 /// Builds a JSON-RPC 2.0 notification object.
 #[must_use]
 pub fn json_rpc_notification(method: impl Into<String>, params: JsonVal) -> JsonVal {
-    rpc_obj([("jsonrpc", JsonVal::Str("2.0".into())), ("method", JsonVal::Str(method.into())), ("params", params)])
+    rpc_obj([
+        ("jsonrpc", JsonVal::Str("2.0".into())),
+        ("method", JsonVal::Str(method.into())),
+        ("params", params),
+    ])
 }
 
 /// Constructs a typed `lsp_types::InitializeResult` with full LSP 3.17 IDE capabilities
 /// and serializes it to JSON via `serde_json`.
 #[cfg(feature = "industrial-lsp")]
-pub fn build_initialize_result_json(server_name: &str, server_version: &str) -> Result<String, String> {
+pub fn build_initialize_result_json(
+    server_name: &str,
+    server_version: &str,
+) -> Result<String, String> {
     use lsp_types::{
         CodeActionKind, CodeActionOptions, CodeActionProviderCapability, CompletionOptions,
-        HoverProviderCapability, InitializeResult, OneOf, RenameOptions,
-        SemanticTokensFullOptions, SemanticTokensOptions, SemanticTokensServerCapabilities,
-        ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind,
-        WorkDoneProgressOptions,
+        HoverProviderCapability, InitializeResult, OneOf, RenameOptions, SemanticTokensFullOptions,
+        SemanticTokensOptions, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
+        TextDocumentSyncCapability, TextDocumentSyncKind, WorkDoneProgressOptions,
     };
 
     let result = InitializeResult {
@@ -422,8 +573,14 @@ mod tests {
         let src = r#"{"arr":[1,-2,true,false,null],"emoji":"\uD83D\uDE00","text":"a\nb\"c"}"#;
         let parsed = parse_json(src).expect("valid json");
         assert_eq!(parsed.get("emoji").and_then(JsonVal::as_str), Some("😀"));
-        assert_eq!(parsed.get("text").and_then(JsonVal::as_str), Some("a\nb\"c"));
-        assert_eq!(parse_json(&parsed.to_json_string()).expect("roundtrip"), parsed);
+        assert_eq!(
+            parsed.get("text").and_then(JsonVal::as_str),
+            Some("a\nb\"c")
+        );
+        assert_eq!(
+            parse_json(&parsed.to_json_string()).expect("roundtrip"),
+            parsed
+        );
     }
 
     #[test]
@@ -431,7 +588,10 @@ mod tests {
         let mut buf = Vec::new();
         write_lsp_frame(&mut buf, "{\"jsonrpc\":\"2.0\"}").expect("write frame");
         let mut cursor = Cursor::new(buf);
-        assert_eq!(read_lsp_frame(&mut cursor).expect("read frame").as_deref(), Some("{\"jsonrpc\":\"2.0\"}"));
+        assert_eq!(
+            read_lsp_frame(&mut cursor).expect("read frame").as_deref(),
+            Some("{\"jsonrpc\":\"2.0\"}")
+        );
         assert_eq!(read_lsp_frame(&mut cursor).expect("eof"), None);
     }
 
@@ -440,9 +600,10 @@ mod tests {
     fn industrial_lsp_initialize_result_roundtrip() {
         use lsp_types::{InitializeResult, TextDocumentSyncCapability, TextDocumentSyncKind};
 
-        let json = build_initialize_result_json("gift-lsp", "0.2.0")
-            .expect("serialize InitializeResult");
-        let value = parse_jsonrpc_value(&json).expect("parse InitializeResult as serde_json::Value");
+        let json =
+            build_initialize_result_json("gift-lsp", "0.2.0").expect("serialize InitializeResult");
+        let value =
+            parse_jsonrpc_value(&json).expect("parse InitializeResult as serde_json::Value");
         assert_eq!(value["serverInfo"]["name"], "gift-lsp");
         assert_eq!(value["serverInfo"]["version"], "0.2.0");
 
@@ -477,7 +638,10 @@ mod tests {
         let expected_pos = Position::new(12, 4);
         assert_eq!(decoded.range, Range::new(expected_pos, expected_pos));
         assert_eq!(decoded.severity, Some(DiagnosticSeverity::ERROR));
-        assert_eq!(decoded.code, Some(NumberOrString::String("E-TYPE-001".to_string())));
+        assert_eq!(
+            decoded.code,
+            Some(NumberOrString::String("E-TYPE-001".to_string()))
+        );
         assert_eq!(decoded.source.as_deref(), Some("gift-lsp"));
         assert_eq!(decoded.message, "type mismatch");
     }

@@ -15,11 +15,12 @@ description: Author, refactor, compress, or audit mechanized Lean 4 proofs in th
 - Keep `autoImplicit = false`, `relaxedAutoImplicit = false`, and `warningAsError = true`.
 - **Never raise `maxHeartbeats`** to mask an inefficient proof; simplify or factor the proof instead.
 - Always run kernel verification with `LEAN_ABORT_ON_PANIC=1`.
+- **Zero Formatting-Cramping / Readable `<=100`-char Multi-Line Standard (Hard Rule)**: NEVER collapse multi-branch `cases`/`match` arms or Rust structs/`if-else` blocks onto single lines to game line counts. All Rust code MUST pass `cargo fmt --all -- --check`, and all Lean 4 proofs MUST use readable `<=100`-char indented multi-line formatting (aligning with the 300k-line readable GRH standard, not the 76k minified compact export).
 
 ## 3. GRH-Style Proof Optimization & Compression Principles
 Derived from modern large-scale Lean 4 proof compression (`lsernau/grh-lean` 99.56% reduction & `alpoge-rh-replay` optimization discipline):
 1. **Statement Immutability**: Never weaken, rename, or delete any public `theorem` or `lemma` signature when compressing or refactoring. Every public statement must remain definitionally identical to its frozen specification.
-2. **Profile → Flatten → Simplify → Refold**:
+2. **Profile → Flatten → Simplify → Refold** (strictly within the `<=100`-char multi-line readability rule—compress via stronger tactics and shared lemmas, never by minifying multi-branch `cases`/`match` onto crammed single lines):
    - Prioritize the largest / slowest `.lean` modules first.
    - Flatten verbose multi-line `have` / `rw` / `cases` chains into concise `simp`, `simpa`, `omega`, `decide`, `rfl`, `grind`, and `<;>` tactic combinators.
    - Collapse repetitive `cases` / `split` branches sharing identical closers via `all_goals` or `<;>`.
@@ -39,5 +40,10 @@ When running N concurrent refactoring tracks (e.g., 10-way parallel waves) on lo
   python3 scripts/extract_constitution_and_standards.py --check
   ```
 - Report static registry checks and live Lean kernel verification separately.
+
+## 5. World-Standard Documentation & Commenting Rules
+- **Google "Why, not What" (Timeless & Architectural)**: Explain invariants, design rationale, and non-obvious edge cases rather than narrating syntax or self-evident code. Keep comments timeless—never embed historical wave logs, milestone numbers, or changelog prose in source comments or docstrings.
+- **Rust (RFC 1574)**: Use `//!` for crate/module headers and `///` for public items; document fallible or panicking APIs with `# Errors` / `# Panics`; justify every `unsafe` block with `// SAFETY:`; and enforce zero-warning compliance via `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet`.
+- **Lean 4 (Mathlib Convention)**: Use `/-! ... -/` for module overviews and section headers, and `/-- ... -/` for public `def`, `structure`, `inductive`, `theorem`, and `lemma` declarations stating semantic meaning, hypotheses, and invariants; reserve inline `--` comments for non-obvious proof-state reasons.
 
 Use [gift-compiler-tcb](../gift-compiler-tcb/SKILL.md) for Rust or runtime claims; follow [proofs/lean4/README.md](../../../proofs/lean4/README.md) for module layout and axiom conventions.

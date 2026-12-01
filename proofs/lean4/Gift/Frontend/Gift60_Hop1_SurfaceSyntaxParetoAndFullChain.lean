@@ -2,7 +2,8 @@
 -- @spec(SPEC-M2) @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 import Gift.Core.Gift59_ParetoOptimalityFoundations
 
-/-! # Gift60 — Hop 1 Full-Chain Proof (`G-01`..`G-04`) & Universal Infinite-Space Surface Syntax Pareto -/
+/-! # Gift60 — Hop 1 Full-Chain Proof (`G-01`..`G-04`) &
+    Universal Infinite-Space Surface Syntax Pareto -/
 
 namespace Gift.Hop1
 
@@ -126,7 +127,8 @@ theorem hop1_g02_elab_sound (ds : List SurfaceDecl) (env env' : List HirBinding)
     cases hins : elabInsert d env <;> rw [hins] at helab
     · cases helab
     · have hres := ih _ (elabInsert_preserves_hygiene d env _ hhyg hins) helab
-      exact ⟨hres.1, fun x k hlook => hres.2 x k (elabInsert_preserves_existing d env _ x k hins hlook)⟩
+      exact ⟨hres.1, fun x k hlook =>
+        hres.2 x k (elabInsert_preserves_existing d env _ x k hins hlook)⟩
 
 /-! ## 3. `G-03`: ADR-067 P-1 Zero-Overload 22-Keyword Basis Completeness & 6-Slot Irreducibility -/
 
@@ -362,7 +364,8 @@ def selfHostLL1Key : SelfHostConstruct → P1KneeKw × SelfHostDisambig
   | .shInvKeep        => (.global .kwKeep,   .tokKeepBody)
   | .shInvNever       => (.global .kwNever,  .tokNeverBody)
 
-theorem selfHostPrimaryKw_mem_basis (s : SelfHostConstruct) : selfHostPrimaryKw s ∈ p1KneeBasis := by
+theorem selfHostPrimaryKw_mem_basis (s : SelfHostConstruct) :
+    selfHostPrimaryKw s ∈ p1KneeBasis := by
   cases s <;> decide
 
 theorem selfHostSecondaryKw_mem_basis (s : SelfHostConstruct) (k : P1KneeKw)
@@ -379,7 +382,8 @@ theorem selfHost_zero_cross_domain_overload (s₁ s₂ : SelfHostConstruct)
 
 def countConflictsWith (s : SelfHostConstruct) : List SelfHostConstruct → Nat
   | [] => 0
-  | t :: ts => (if s ≠ t ∧ selfHostLL1Key s = selfHostLL1Key t then 1 else 0) + countConflictsWith s ts
+  | t :: ts =>
+      (if s ≠ t ∧ selfHostLL1Key s = selfHostLL1Key t then 1 else 0) + countConflictsWith s ts
 
 def countAllConflicts : List SelfHostConstruct → List SelfHostConstruct → Nat
   | [], _ => 0
@@ -390,11 +394,15 @@ def selfHostLL1ConflictCount : Nat :=
 
 theorem selfHostLL1ConflictCount_zero : selfHostLL1ConflictCount = 0 := rfl
 
-def countOverloadsWith (kw : SelfHostConstruct → P1KneeKw) (s : SelfHostConstruct) : List SelfHostConstruct → Nat
+def countOverloadsWith (kw : SelfHostConstruct → P1KneeKw) (s : SelfHostConstruct) :
+    List SelfHostConstruct → Nat
   | [] => 0
-  | t :: ts => (if kw s = kw t ∧ selfHostDomain s ≠ selfHostDomain t then 1 else 0) + countOverloadsWith kw s ts
+  | t :: ts =>
+      (if kw s = kw t ∧ selfHostDomain s ≠ selfHostDomain t then 1 else 0) +
+        countOverloadsWith kw s ts
 
-def countAllOverloads (kw : SelfHostConstruct → P1KneeKw) : List SelfHostConstruct → List SelfHostConstruct → Nat
+def countAllOverloads (kw : SelfHostConstruct → P1KneeKw) :
+    List SelfHostConstruct → List SelfHostConstruct → Nat
   | [], _ => 0
   | s :: ss, all => countOverloadsWith kw s all + countAllOverloads kw ss all
 
@@ -464,7 +472,8 @@ def Hop1StrictlyDominates (L₁ L₂ : UniversalGrammar) : Prop :=
    mdlCost L₁ < mdlCost L₂)
 
 def giftHop1Grammar (m gramB progB : Nat) : UniversalGrammar :=
-  { lookahead := 1, topHeads := m, overloadCount := 0, controlTax := 0, gramCost := gramB, progCost := progB }
+  { lookahead := 1, topHeads := m, overloadCount := 0,
+    controlTax := 0, gramCost := gramB, progCost := progB }
 
 def hop1CostVec (L : UniversalGrammar) (i : Fin 5) : Nat :=
   match i.val with
@@ -537,12 +546,15 @@ theorem giftHop1_dominates_any_suboptimal_feasible (m gramB progB : Nat)
 
 theorem giftHop1_dominates_overloaded_19kw_and_bloated_28kw
     (progB : Nat) (L₁ L₂ : UniversalGrammar)
-    (hfeas₁ : FeasibleHop1 6 (22 + progB) L₁) (h19 : L₁.gramCost ≤ 19) (hoverload : 1 ≤ L₁.overloadCount)
-    (hfeas₂ : FeasibleHop1 6 (22 + progB) L₂) (h28 : 28 ≤ L₂.gramCost) (hprog₂ : progB ≤ L₂.progCost) :
+    (hfeas₁ : FeasibleHop1 6 (22 + progB) L₁) (h19 : L₁.gramCost ≤ 19)
+    (hoverload : 1 ≤ L₁.overloadCount)
+    (hfeas₂ : FeasibleHop1 6 (22 + progB) L₂) (h28 : 28 ≤ L₂.gramCost)
+    (hprog₂ : progB ≤ L₂.progCost) :
     Hop1StrictlyDominates (giftHop1Grammar 6 22 progB) L₁ ∧
     progB + 3 ≤ L₁.progCost ∧
     Hop1StrictlyDominates (giftHop1Grammar 6 22 progB) L₂ :=
-  ⟨giftHop1_dominates_any_suboptimal_feasible 6 22 progB L₁ hfeas₁ (Or.inr (Or.inr (Or.inl (by omega)))),
+  ⟨giftHop1_dominates_any_suboptimal_feasible 6 22 progB L₁ hfeas₁
+      (Or.inr (Or.inr (Or.inl (by omega)))),
    by have := hfeas₁.2.2; unfold mdlCost at this; omega,
    giftHop1_dominates_any_suboptimal_feasible 6 22 progB L₂ hfeas₂
      (Or.inr (Or.inr (Or.inr (Or.inr (by unfold mdlCost; omega)))))⟩
