@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gift 0.1.0 Playground — P-1 Lexer, Zone Classifier &amp; Rust-0 Preview</title>
+<title>Gift v0.2.0 Playground — Clean Spec v1.0 Lexer, Zone Classifier &amp; Rust-0 Preview</title>
 <style>
   :root {
     --bg: #0b0e14;
@@ -803,16 +803,17 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark">G</div>
-      <span class="brand-title">Gift 0.1.0 Playground</span>
-      <span class="brand-sub">P-1 22-Keyword LL(1) &middot; Offline Zero-CDN</span>
+      <span class="brand-title">Gift v0.2.0 Playground</span>
+      <span class="brand-sub">21-Word Clean Spec v1.0 LL(1) &middot; Star-11 &middot; Offline Zero-CDN</span>
     </div>
     <div class="controls">
       <label class="control-label" for="preset-select">Preset</label>
       <select id="preset-select" aria-label="Select preset example">
-        <option value="raft">1. Raft Consensus Core</option>
-        <option value="drone">2. Drone PID Flight Watchdog</option>
-        <option value="http">3. HTTP/1.1 Frame Parser</option>
-        <option value="lsm">4. LSM Page Allocator</option>
+        <option value="crypto_ledger">1. Crypto Vault Ledger E2E</option>
+        <option value="payment_ledger">2. Double-Entry Payment Ledger</option>
+        <option value="fib_compute">3. Deterministic Fibonacci Compute</option>
+        <option value="outcome4_async">4. Outcome4 &amp; Async BufLease Port</option>
+        <option value="ct_mac">5. Constant-Time 256-bit MAC</option>
       </select>
       <label class="control-label" for="fault-select">Test Diagnostics</label>
       <select id="fault-select" aria-label="Inject diagnostic test case">
@@ -826,16 +827,16 @@
         <option value="legacy_kw">Legacy keywords (let/mut/return/struct/design)</option>
       </select>
       <button id="btn-reset" class="subtle" type="button" title="Reset editor to current preset">Reset</button>
-      <button id="btn-copy-gift" class="subtle" type="button" title="Copy P-1 source">Copy .gift</button>
+      <button id="btn-copy-gift" class="subtle" type="button" title="Copy Gift v1.0 source">Copy .gift</button>
       <button id="btn-share-link" type="button" title="Encode current code into URL hash and copy shareable link">Share Link</button>
     </div>
   </header>
 
-  <div class="kw-bar" aria-label="P-1 22-keyword lexicon">
-    <span class="kw-group-label">Global (16):</span>
+  <div class="kw-bar" aria-label="Clean Spec v1.0 21-word lexicon">
+    <span class="kw-group-label">Global (17):</span>
     <div class="kw-list" id="kw-global"></div>
     <span class="kw-sep"></span>
-    <span class="kw-group-label">Contextual (4):</span>
+    <span class="kw-group-label">Contextual (2):</span>
     <div class="kw-list" id="kw-ctx"></div>
     <span class="kw-sep"></span>
     <span class="kw-group-label">Loop (2):</span>
@@ -843,27 +844,27 @@
   </div>
 
   <div class="boundary-bar" role="note" aria-label="Execution scope boundary">
-    <span><strong>Honest Scope Boundary:</strong> Browser runs client-side P-1 lexical/syntax pre-check &amp; structural Rust-0 preview only.</span>
-    <span>Full MIR lowering + independent Wall 2 verification + SMT proofs execute locally via <code>giftc build</code> / <code>giftc check</code>.</span>
+    <span><strong>Honest Scope Boundary:</strong> Browser runs client-side Clean Spec v1.0 lexical/syntax pre-check &amp; structural Rust-0 preview only.</span>
+    <span>Authoritative <code>UpqModule</code> lowering, Cranelift/Wasm32/ELF64/PE64/Mach-O64 builds, and air-gapped Wall 2 <code>GFC3</code> verification run locally via <code>giftc</code> &amp; <code>gift-verifier</code>.</span>
   </div>
 
   <main class="workspace">
-    <!-- Panel 1: P-1 .gift Editor -->
-    <section class="panel" aria-label="P-1 Gift Editor">
+    <!-- Panel 1: Gift v1.0 .gift Editor -->
+    <section class="panel" aria-label="Gift v1.0 Editor">
       <div class="panel-header">
         <div class="panel-title">
-          <span>1. P-1 .gift Editor</span>
-          <span class="badge badge-info" id="file-badge">raft_consensus_core.gift</span>
+          <span>1. Gift v1.0 .gift Editor</span>
+          <span class="badge badge-info" id="file-badge">06_crypto_ledger_e2e.gift</span>
         </div>
         <div class="panel-actions">
-          <span class="badge badge-pass" id="lex-badge">22-KW OK</span>
+          <span class="badge badge-pass" id="lex-badge">21-WORD OK</span>
         </div>
       </div>
       <div class="editor-wrap">
         <div class="gutter" id="gutter" aria-hidden="true"></div>
         <div class="editor-stage">
           <pre class="editor-highlight" id="editor-highlight" aria-hidden="true"><code id="editor-highlight-code"></code></pre>
-          <textarea id="editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Gift P-1 source code editor"></textarea>
+          <textarea id="editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Gift v1.0 source code editor"></textarea>
         </div>
       </div>
       <div class="editor-statusbar">
@@ -885,7 +886,7 @@
       <div class="panel-scroll">
         <div class="section-card">
           <div class="section-head">
-            <span>P-1 Lexer &amp; Syntax Diagnostics</span>
+            <span>Clean Spec v1.0 Lexer &amp; Syntax Diagnostics</span>
             <span id="diag-status-text">PASS</span>
           </div>
           <div class="section-body" id="diag-container"></div>
@@ -958,15 +959,15 @@
   "use strict";
 
   // =========================================================================
-  // 1. Authoritative Gift P-1 22-Keyword Lexicon (docs/spec/ref/tokens.json)
+  // 1. Authoritative Gift Clean Spec v1.0 21-Word Lexicon (spec/machine/grammar_21word.ebnf)
   // =========================================================================
   const GLOBAL_KEYWORDS = [
     "type", "fn", "port", "unit", "bind",
     "always", "keep", "never",
     "when", "else", "check", "match", "for",
-    "decide", "true", "false"
+    "decide", "true", "false", "within"
   ];
-  const CONTEXTUAL_KEYWORDS = ["in", "by", "within", "round"];
+  const CONTEXTUAL_KEYWORDS = ["in", "by"];
   const LOOP_KEYWORDS = ["break", "continue"];
 
   const GLOBAL_SET = new Set(GLOBAL_KEYWORDS);
@@ -974,945 +975,323 @@
   const LOOP_SET = new Set(LOOP_KEYWORDS);
   const ALL_KEYWORDS = new Set([...GLOBAL_KEYWORDS, ...CONTEXTUAL_KEYWORDS, ...LOOP_KEYWORDS]);
 
-  // Legacy / retired keywords rejected by P-1
+  // Legacy / retired keywords rejected by Gift Clean Spec v1.0
   const LEGACY_KEYWORDS = {
     let: "Use `bind x = expr` for immutable bindings.",
-    mut: "P-1 forbids `mut`; declare state fields inside `type Entity { ... }` and update via `<-`, `+=`, or `-=`.",
-    return: "P-1 forbids `return`; use a tail expression or early-exit `check cond else .Err`.",
-    struct: "P-1 unifies records, ADTs, and entities under `type`.",
+    mut: "Gift v1.0 forbids `mut`; use immutable `bind` values or bounded local accumulators.",
+    return: "Gift v1.0 forbids `return`; use a tail expression or early-exit `check`.",
+    struct: "Gift v1.0 unifies wire-tagged records, ADTs, and entities under `type`.",
     design: "Legacy `design` keyword is retired; declare stateful entities with `type Name { ... }`.",
     pub: "Top-level items are public by default; prefix with `_` for module-private visibility.",
-    var: "P-1 forbids `var`; use `bind` or entity state fields with `<-`.",
-    if: "P-1 uses `when cond { ... } else { ... }` instead of `if`.",
+    var: "Gift v1.0 forbids `var`; use `bind` declarations.",
+    if: "Gift v1.0 uses `when cond { ... } else { ... }` instead of `if`.",
     while: "Unbounded `while` loops are forbidden; use bounded `for cond by rank { ... }`.",
     decreases: "Use contextual `by <rank>` inside `for cond by rank { ... }`.",
     with_lease: "Retired keyword `with_lease`; use explicit `port` capabilities and `within <dur>`."
   };
 
   // =========================================================================
-  // 2. Four Real Non-Financial Systems Presets (from examples/systems/)
+  // 2. Five Live Compiler-Verified Gift v1.0 Presets (examples/v1_showcase/)
   // =========================================================================
   const PRESETS = {
-    raft: {
-      filename: "raft_consensus_core.gift",
-      label: "Raft Consensus Core",
-      source: `// Gift P-1 22-keyword Distributed Systems Showcase: Raft Consensus Core.
-// Demonstrates Raft leader election, strict term monotonicity, quorum majority
-// enforcement, and contiguous log-index safety using \`always\`, \`keep\`, \`never\`,
-// \`port\`, \`check ... else\`, exhaustive \`match\`, and bounded \`for\` loops.
+    crypto_ledger: {
+      filename: "06_crypto_ledger_e2e.gift",
+      label: "1. Crypto Vault Ledger E2E",
+      source: `//! Gift Core v1.0 Showcase 06 — End-to-End Authenticated Crypto Vault Ledger
+//! Combines wire-tagged structs, exhaustive \`match\` dispatch, bounded \`for\` loops,
+//! inline \`always\`/\`keep\`/\`never\` (require/ensure) contracts, and constant-time
+//! 256-bit authentication tag verification with zero secret-dependent branching.
 
-bind std.core
-
-type NodeRole =
-  | Follower
-  | Candidate
-  | Leader
-
-type RaftError =
-  | InvalidClusterSize(size: Int)
-  | StaleTerm(local_term: Int, remote_term: Int)
-  | AlreadyVoted(voted_for: Int)
-  | NotCandidate(role: NodeRole)
-  | NotLeader(role: NodeRole)
-  | QuorumNotReached(votes: Int, required: Int)
-  | LogGapDetected(expected_prev: Int, received_prev: Int)
-  | LogTermMismatch(expected_term: Int, received_term: Int)
-  | CommitExceedsLog(commit_index: Int, last_log_index: Int)
-  | PeerTimeout(peer_id: Int)
-
-type VoteRequest(
-  term: Int,
-  candidate_id: Int,
-  last_log_index: Int,
-  last_log_term: Int,
-) {
-  always term >= 0
-  always candidate_id >= 0
-  always last_log_index >= 0
-  always last_log_term >= 0
+/// 256-bit authentication tag represented as four 64-bit words.
+type AuthTag {
+  #1 w0: I64
+  #2 w1: I64
+  #3 w2: I64
+  #4 w3: I64
 }
 
-type VoteReply(
-  term: Int,
-  vote_granted: Bool,
-) {
-  always term >= 0
+/// Wire-stable double-entry vault ledger state (Zone A, conserved total value).
+type VaultLedger {
+  #1 hot_bal: I64
+  #2 cold_bal: I64
+  #3 total: I64
+  #4 epoch: I64
 }
 
-type LogAppend(
-  term: Int,
-  entry_index: Int,
-  prev_log_index: Int,
-  prev_log_term: Int,
-  leader_commit: Int,
-) {
-  always term >= 0
-  always prev_log_index >= 0
-  always prev_log_term >= 0
-  always entry_index == prev_log_index + 1
-  always term >= prev_log_term
-  always leader_commit >= 0
+/// Branchless XOR-OR accumulation across all four tag words (0 iff tags match).
+fn ct_tag_diff(expected: AuthTag, actual: AuthTag) -> I64 {
+  bind d0 = expected.w0 ^ actual.w0
+  bind d1 = expected.w1 ^ actual.w1
+  bind d2 = expected.w2 ^ actual.w2
+  bind d3 = expected.w3 ^ actual.w3
+  d0 | d1 | d2 | d3
 }
 
-port RaftNetwork {
-  fn request_vote(peer_id: Int, req: VoteRequest) -> Outcome<VoteReply, RaftError> within 25ms
+/// Returns 1 when \`expected\` and \`actual\` match, 0 otherwise, using constant-time bit ops.
+/// Safe for all \`I64\` values including \`i64::MIN\` under checked arithmetic.
+fn ct_verify_tag(expected: AuthTag, actual: AuthTag) -> I64 {
+  bind diff = ct_tag_diff(expected, actual)
+  bind folded = ((diff >> 1) & 9223372036854775807) | (diff & 1)
+  bind sign = (0 - folded) >> 63
+  bind ok = 1 + sign
+  keep binary_verdict: ok >= 0
+  ok
 }
 
-fn quorum_threshold(cluster_size: Int) -> Int {
-  (cluster_size / 2) + 1
-}
-
-fn is_log_up_to_date(
-  local_last_term: Int,
-  local_last_index: Int,
-  cand_last_term: Int,
-  cand_last_index: Int,
-) -> Bool {
-  when cand_last_term > local_last_term {
-    true
-  } else when cand_last_term == local_last_term {
-    cand_last_index >= local_last_index
-  } else {
-    false
+/// Derives a deterministic 4-word authentication tag over ledger state using a bounded loop.
+fn compute_epoch_tag(hot_bal: I64, cold_bal: I64, epoch: I64, rounds: I64) -> AuthTag {
+  always positive_rounds: rounds > 0
+  bind s0 = hot_bal ^ 1659022368
+  bind s1 = cold_bal ^ 1985229328
+  bind s2 = epoch ^ 2271560481
+  bind s3 = (hot_bal + cold_bal) ^ 305419896
+  for r in 0..rounds {
+    bind mix = (r + 1) * 2654435761
+    s0 = (s0 ^ mix) + (s1 >> 3)
+    s1 = (s1 ^ s0) + (s2 >> 5)
+    s2 = (s2 ^ s1) + (s3 >> 7)
+    s3 = (s3 ^ s2) + (s0 >> 11)
   }
+  AuthTag { w0: s0, w1: s1, w2: s2, w3: s3 }
 }
 
-type RaftNode {
-  node_id: Int = 0
-  cluster_size: Int = 5
-  current_term: Int = 0
-  voted_for: Int = -1
-  votes_received: Int = 0
-  role: NodeRole = .Follower
-  last_log_index: Int = 0
-  last_log_term: Int = 0
-  commit_index: Int = 0
-  leader_id: Int = -1
+/// Dispatches settlement fee schedule by tier using \`match\`.
+fn fee_for_tier(tier: I64, amount: I64) -> I64 {
+  always non_negative_amount: amount >= 0
+  bind fee = match tier {
+    1 -> 0
+    2 -> amount / 100
+    3 -> amount / 25
+    _ -> amount / 10
+  }
+  keep non_negative_fee: fee >= 0
+  keep fee_within_amount: fee <= amount
+  fee
+}
 
-  always cluster_size >= 3 && (cluster_size % 2) == 1
-  always current_term >= 0 && last_log_index >= 0 && last_log_term >= 0
-  always commit_index >= 0 && commit_index <= last_log_index
-  always votes_received >= 0 && votes_received <= cluster_size
-  always role != .Leader || votes_received * 2 > cluster_size
+/// Authenticates and settles a hot-to-cold vault transfer while conserving total value.
+fn settle_transfer(ledger: VaultLedger, amount: I64, tier: I64, provided_tag: AuthTag) -> VaultLedger {
+  always positive_amount: amount > 0
+  always sufficient_hot_funds: ledger.hot_bal >= amount
+  always conserved_input: ledger.hot_bal + ledger.cold_bal == ledger.total
+  never negative_hot_after: ledger.hot_bal - amount < 0
 
-  keep current_term >= old(current_term)
-  keep commit_index >= old(commit_index)
-  keep last_log_index >= old(last_log_index)
+  bind expected_tag = compute_epoch_tag(ledger.hot_bal, ledger.cold_bal, ledger.epoch, 4)
+  bind auth_ok = ct_verify_tag(expected_tag, provided_tag)
+  bind fee = fee_for_tier(tier, amount)
+  bind net_move = (amount - fee) * auth_ok
 
-  never current_term < 0
-  never commit_index > last_log_index
-  never role == .Leader && votes_received * 2 <= cluster_size
+  bind next = VaultLedger {
+    hot_bal: ledger.hot_bal - net_move,
+    cold_bal: ledger.cold_bal + net_move,
+    total: ledger.total,
+    epoch: ledger.epoch + auth_ok
+  }
+  keep conservation_of_value: next.hot_bal + next.cold_bal == next.total
+  keep monotonic_epoch: next.epoch >= ledger.epoch
+  next
+}
 
-  fn step_down(remote_term: Int) -> Outcome<(), RaftError> {
-    check remote_term > current_term else .StaleTerm(
-      local_term: current_term,
-      remote_term: remote_term,
-    )
-    current_term <- remote_term
-    role <- .Follower
-    voted_for <- -1
-    votes_received <- 0
-    leader_id <- -1
-    Ok(())
+/// Entry point: runs two valid authenticated settlements and one rejected tampered transfer.
+/// Expected deterministic result: 500 + 300 + (200 - 2) + 0 = 998.
+fn main() -> I64 {
+  bind genesis = VaultLedger {
+    hot_bal: 2000,
+    cold_bal: 500,
+    total: 2500,
+    epoch: 1
   }
 
-  fn start_election() -> Outcome<VoteRequest, RaftError> {
-    current_term += 1
-    role <- .Candidate
-    voted_for <- node_id
-    votes_received <- 1
-    leader_id <- -1
-    Ok(VoteRequest(
-      term: current_term,
-      candidate_id: node_id,
-      last_log_index: last_log_index,
-      last_log_term: last_log_term,
-    ))
-  }
+  // Settlement 1: Tier 1 (0% fee) transfer of 300 with valid tag -> cold_bal = 800, epoch = 2.
+  bind tag1 = compute_epoch_tag(genesis.hot_bal, genesis.cold_bal, genesis.epoch, 4)
+  bind step1 = settle_transfer(genesis, 300, 1, tag1)
 
-  fn record_vote(reply: VoteReply) -> Outcome<Bool, RaftError> {
-    when reply.term > current_term {
-      current_term <- reply.term
-      role <- .Follower
-      voted_for <- -1
-      votes_received <- 0
-      leader_id <- -1
-      Ok(false)
-    } else {
-      check role == .Candidate else .NotCandidate(role: role)
-      check reply.term == current_term else .StaleTerm(
-        local_term: current_term,
-        remote_term: reply.term,
-      )
-      when reply.vote_granted && votes_received < cluster_size {
-        votes_received += 1
-      }
-      bind needed = quorum_threshold(cluster_size)
-      when votes_received >= needed {
-        role <- .Leader
-        leader_id <- node_id
-        Ok(true)
-      } else {
-        Ok(false)
-      }
-    }
-  }
-}
+  // Settlement 2: Tier 2 (1% fee) transfer of 200 (net 198) with valid tag -> cold_bal = 998, epoch = 3.
+  bind tag2 = compute_epoch_tag(step1.hot_bal, step1.cold_bal, step1.epoch, 4)
+  bind step2 = settle_transfer(step1, 200, 2, tag2)
 
-fn role_code(r: NodeRole) -> Int {
-  match r {
-    .Follower => 0
-    .Candidate => 1
-    .Leader => 2
-  }
-}
+  // Settlement 3: Tampered tag must be rejected in constant time without mutating balances.
+  bind bad_tag = AuthTag { w0: tag2.w0 ^ 1, w1: tag2.w1, w2: tag2.w2, w3: tag2.w3 }
+  bind final_ledger = settle_transfer(step2, 100, 1, bad_tag)
 
-fn run_election_round(
-  self_id: Int,
-  cluster_size: Int,
-  term: Int,
-  last_log_index: Int,
-  last_log_term: Int,
-) -> Outcome<Int, RaftError> ! RaftNetwork within 150ms {
-  check cluster_size >= 3 && (cluster_size % 2) == 1 else .InvalidClusterSize(
-    size: cluster_size,
-  )
-  bind req = VoteRequest(
-    term: term,
-    candidate_id: self_id,
-    last_log_index: last_log_index,
-    last_log_term: last_log_term,
-  )
-  bind needed = quorum_threshold(cluster_size)
-  bind votes = 1
-
-  for peer_id in 0..cluster_size {
-    when peer_id == self_id {
-      continue
-    }
-    bind reply = within 25ms {
-      RaftNetwork.request_vote(peer_id, req)
-    }?
-    check reply.term <= term else .StaleTerm(
-      local_term: term,
-      remote_term: reply.term,
-    )
-    when reply.vote_granted {
-      votes += 1
-    }
-    when votes >= needed {
-      break
-    }
-  }
-
-  check votes >= needed else .QuorumNotReached(
-    votes: votes,
-    required: needed,
-  )
-  Ok(votes)
-}
-
-fn main() -> Outcome<Int, RaftError> ! RaftNetwork {
-  bind granted = run_election_round(0, 5, 1, 0, 0)?
-  bind leader_code = role_code(.Leader)
-  Ok(granted + leader_code)
+  final_ledger.cold_bal
 }`
     },
+    payment_ledger: {
+      filename: "01_payment_ledger.gift",
+      label: "2. Double-Entry Payment Ledger",
+      source: `//! Gift Core v1.0 Showcase 01 — Zone A Double-Entry Payment Ledger
+//! Demonstrates wire-tagged records and inline always/keep/never verification contracts.
 
-    drone: {
-      filename: "drone_pid_flight_controller.gift",
-      label: "Drone PID Flight Watchdog",
-      source: `// Gift P-1 22-keyword Embedded / Robotics \`no_std\` Showcase: Drone PID Flight Controller.
-// Demonstrates dimensional units (\`unit MilliDeg\`, \`unit MilliDegPerSec\`, \`unit PwmUs\`),
-// watchdog fail-safe mode transitions, anti-windup integral clamping, and hardware
-// actuator PWM saturation bounds (\`1000PwmUs..=2000PwmUs\`) with zero heap allocation.
-
-bind std.core
-
-unit MilliDeg
-unit MilliDegPerSec
-unit PwmUs
-
-type FlightMode =
-  | Disarmed
-  | ArmedHover
-  | Stabilized
-  | FailSafeLand
-  | EmergencyCutoff
-
-type FlightError =
-  | WatchdogExpired(missed_ticks: Int)
-  | TiltLimitExceeded(roll: MilliDeg, pitch: MilliDeg)
-  | InvalidModeTransition(current: FlightMode)
-  | SensorStale(age_ms: Int)
-  | ActuatorBusFault(code: Int)
-
-type ImuSample(
-  roll_mdeg: MilliDeg,
-  pitch_mdeg: MilliDeg,
-  yaw_rate_mdps: MilliDegPerSec,
-  age_ms: Int,
-) {
-  always age_ms >= 0
+/// Wire-stable double-entry ledger state (Zone A, pure total arithmetic).
+type Ledger {
+  #1 from_bal: I64
+  #2 to_bal: I64
+  #3 total: I64
 }
 
-type MotorFrame(
-  m1: PwmUs,
-  m2: PwmUs,
-  m3: PwmUs,
-  m4: PwmUs,
-) {
-  always m1 >= 1000PwmUs && m1 <= 2000PwmUs
-  always m2 >= 1000PwmUs && m2 <= 2000PwmUs
-  always m3 >= 1000PwmUs && m3 <= 2000PwmUs
-  always m4 >= 1000PwmUs && m4 <= 2000PwmUs
-
-  never m1 < 1000PwmUs || m1 > 2000PwmUs
-  never m2 < 1000PwmUs || m2 > 2000PwmUs
-  never m3 < 1000PwmUs || m3 > 2000PwmUs
-  never m4 < 1000PwmUs || m4 > 2000PwmUs
-}
-
-port FlightPeripherals {
-  fn read_imu() -> Outcome<ImuSample, FlightError> within 1ms
-  fn write_esc(frame: MotorFrame) -> Outcome<(), FlightError> within 1ms
-}
-
-fn clamp_pwm(raw: PwmUs) -> PwmUs {
-  when raw < 1000PwmUs {
-    1000PwmUs
-  } else when raw > 2000PwmUs {
-    2000PwmUs
-  } else {
-    raw
+/// Transfers \`amount\` from \`from_bal\` to \`to_bal\` while conserving total value.
+fn transfer(ledger: Ledger, amount: I64) -> Ledger {
+  always positive_amount: amount >= 0
+  always sufficient_funds: ledger.from_bal >= amount
+  never negative_source: ledger.from_bal - amount < 0
+  bind next = Ledger {
+    from_bal: ledger.from_bal - amount,
+    to_bal: ledger.to_bal + amount,
+    total: ledger.total
   }
+  keep conservation_of_money: next.from_bal + next.to_bal == next.total
+  next
 }
 
-fn clamp_integral(acc: MilliDeg) -> MilliDeg {
-  when acc < -15000MilliDeg {
-    -15000MilliDeg
-  } else when acc > 15000MilliDeg {
-    15000MilliDeg
-  } else {
-    acc
+/// Entry point returning the verified recipient balance after a deterministic transfer.
+fn main() -> I64 {
+  bind initial = Ledger {
+    from_bal: 1000,
+    to_bal: 250,
+    total: 1250
   }
-}
-
-fn cutoff_frame() -> MotorFrame {
-  MotorFrame(
-    m1: 1000PwmUs,
-    m2: 1000PwmUs,
-    m3: 1000PwmUs,
-    m4: 1000PwmUs,
-  )
-}
-
-fn failsafe_descent_frame() -> MotorFrame {
-  MotorFrame(
-    m1: 1250PwmUs,
-    m2: 1250PwmUs,
-    m3: 1250PwmUs,
-    m4: 1250PwmUs,
-  )
-}
-
-fn pid_delta_pwm(
-  err: MilliDeg,
-  prev_err: MilliDeg,
-  integral: MilliDeg,
-) -> PwmUs {
-  bind p_term = (err * 12) / 1000MilliDeg
-  bind i_term = (integral * 3) / 10000MilliDeg
-  bind d_term = ((err - prev_err) * 8) / 1000MilliDeg
-  (p_term + i_term + d_term) * 1PwmUs
-}
-
-fn mode_priority(mode: FlightMode) -> Int {
-  match mode {
-    .Disarmed => 0
-    .ArmedHover => 1
-    .Stabilized => 2
-    .FailSafeLand => 3
-    .EmergencyCutoff => 4
-  }
-}
-
-type FlightController {
-  mode: FlightMode = .Disarmed
-  watchdog_missed: Int = 0
-  max_watchdog_misses: Int = 3
-  roll_integral: MilliDeg = 0MilliDeg
-  pitch_integral: MilliDeg = 0MilliDeg
-  prev_roll_err: MilliDeg = 0MilliDeg
-  prev_pitch_err: MilliDeg = 0MilliDeg
-  throttle_base: PwmUs = 1000PwmUs
-  cycle_count: Int = 0
-
-  always watchdog_missed >= 0
-  always max_watchdog_misses > 0
-  always throttle_base >= 1000PwmUs && throttle_base <= 1800PwmUs
-  always roll_integral >= -15000MilliDeg && roll_integral <= 15000MilliDeg
-  always pitch_integral >= -15000MilliDeg && pitch_integral <= 15000MilliDeg
-  always cycle_count >= 0
-  always mode != .Disarmed || throttle_base == 1000PwmUs
-  always mode != .EmergencyCutoff || throttle_base == 1000PwmUs
-
-  keep cycle_count >= old(cycle_count)
-
-  never mode == .Disarmed && throttle_base > 1000PwmUs
-  never mode == .EmergencyCutoff && throttle_base > 1000PwmUs
-  never watchdog_missed > max_watchdog_misses && mode == .Stabilized
-
-  fn arm() -> Outcome<(), FlightError> {
-    check mode == .Disarmed else .InvalidModeTransition(current: mode)
-    mode <- .ArmedHover
-    throttle_base <- 1150PwmUs
-    watchdog_missed <- 0
-    roll_integral <- 0MilliDeg
-    pitch_integral <- 0MilliDeg
-    Ok(())
-  }
-
-  fn step_attitude(
-    sample: ImuSample,
-    target_roll: MilliDeg,
-    target_pitch: MilliDeg,
-  ) -> Outcome<MotorFrame, FlightError> {
-    cycle_count += 1
-
-    when mode == .Disarmed || mode == .EmergencyCutoff {
-      throttle_base <- 1000PwmUs
-      Ok(cutoff_frame())
-    } else when sample.age_ms > 20 {
-      watchdog_missed += 1
-      when watchdog_missed > max_watchdog_misses {
-        mode <- .FailSafeLand
-        throttle_base <- 1250PwmUs
-        Ok(failsafe_descent_frame())
-      } else {
-        Ok(failsafe_descent_frame())
-      }
-    } else {
-      watchdog_missed <- 0
-      bind roll_over = sample.roll_mdeg > 45000MilliDeg || sample.roll_mdeg < -45000MilliDeg
-      bind pitch_over = sample.pitch_mdeg > 45000MilliDeg || sample.pitch_mdeg < -45000MilliDeg
-      when roll_over || pitch_over {
-        mode <- .EmergencyCutoff
-        throttle_base <- 1000PwmUs
-        Ok(cutoff_frame())
-      } else {
-        bind roll_err = target_roll - sample.roll_mdeg
-        bind pitch_err = target_pitch - sample.pitch_mdeg
-        bind next_roll_int = (roll_integral + roll_err) |> clamp_integral
-        bind next_pitch_int = (pitch_integral + pitch_err) |> clamp_integral
-
-        bind roll_pwm = pid_delta_pwm(roll_err, prev_roll_err, next_roll_int)
-        bind pitch_pwm = pid_delta_pwm(pitch_err, prev_pitch_err, next_pitch_int)
-
-        roll_integral <- next_roll_int
-        pitch_integral <- next_pitch_int
-        prev_roll_err <- roll_err
-        prev_pitch_err <- pitch_err
-
-        bind m1 = (throttle_base + pitch_pwm + roll_pwm) |> clamp_pwm
-        bind m2 = (throttle_base + pitch_pwm - roll_pwm) |> clamp_pwm
-        bind m3 = (throttle_base - pitch_pwm - roll_pwm) |> clamp_pwm
-        bind m4 = (throttle_base - pitch_pwm + roll_pwm) |> clamp_pwm
-
-        Ok(MotorFrame(m1: m1, m2: m2, m3: m3, m4: m4))
-      }
-    }
-  }
-}
-
-fn run_control_ticks(ticks: Int) -> Outcome<Int, FlightError> ! FlightPeripherals within 40ms {
-  bind remaining = ticks
-  bind throttle = 1450PwmUs
-  bind missed = 0
-  bind executed = 0
-
-  for remaining > 0 by remaining {
-    bind sample = within 1ms {
-      FlightPeripherals.read_imu()
-    }?
-    bind frame = when sample.age_ms > 20 {
-      missed += 1
-      when missed > 3 {
-        cutoff_frame()
-      } else {
-        failsafe_descent_frame()
-      }
-    } else {
-      missed <- 0
-      MotorFrame(m1: throttle, m2: throttle, m3: throttle, m4: throttle)
-    }
-
-    within 1ms {
-      FlightPeripherals.write_esc(frame)
-    }?
-    executed += 1
-    remaining -= 1
-    when missed > 3 {
-      break
-    }
-  }
-
-  Ok(executed + mode_priority(.Stabilized))
-}
-
-fn main() -> Outcome<Int, FlightError> ! FlightPeripherals {
-  run_control_ticks(16)
+  bind settled = transfer(initial, 150)
+  settled.to_bal
 }`
     },
+    fib_compute: {
+      filename: "02_fib_compute.gift",
+      label: "3. Deterministic Fibonacci Compute",
+      source: `//! Gift Core v1.0 Showcase 02 — Zone B Deterministic Compute
+//! Demonstrates pure helper composition, Fibonacci recurrence, and print_i64 output.
 
-    http: {
-      filename: "http_frame_parser.gift",
-      label: "HTTP/1.1 Frame Parser",
-      source: `// Gift P-1 22-keyword Networking / Security Showcase: Bounded Zero-Copy HTTP/1.1 Frame Parser.
-// Demonstrates zero-copy slice bounds (\`offset + length <= capacity\`), RFC 9112
-// request-smuggling immunity (\`!(has_content_length && has_transfer_encoding)\`),
-// duplicate Content-Length rejection, and monotonic bounded frame scanning.
-
-bind std.core
-
-unit Byte
-
-type ParseStage =
-  | RequestLine
-  | Headers
-  | BodyReady
-  | Complete
-
-type HttpError =
-  | EmptyBuffer
-  | FrameTooLarge(length: Byte, limit: Byte)
-  | SmugglingConflict
-  | DuplicateContentLength(first: Byte, second: Byte)
-  | NegativeContentLength(raw_value: Int)
-  | HeaderLimitExceeded(count: Int, max_headers: Int)
-  | BufferOutOfBounds(offset: Byte, requested: Byte, capacity: Byte)
-  | InvalidStage(stage: ParseStage)
-
-type ByteSpan(
-  offset: Byte,
-  length: Byte,
-  capacity: Byte,
-) {
-  always offset >= 0Byte
-  always length >= 0Byte
-  always capacity >= 0Byte
-  always offset + length <= capacity
-  never offset < 0Byte || offset + length > capacity
+/// Adds two signed 64-bit integers.
+fn add_pair(a: I64, b: I64) -> I64 {
+  a + b
 }
 
-type HeaderToken(
-  is_content_length: Bool,
-  is_transfer_encoding: Bool,
-  parsed_length: Int,
-  span: ByteSpan,
-) {
-  always span.length > 0Byte
-}
-
-type ParsedHttpFrame(
-  request_line: ByteSpan,
-  body: ByteSpan,
-  content_length: Byte,
-  header_count: Int,
-) {
-  always content_length >= 0Byte
-  always header_count >= 0 && header_count <= 64
-  always body.length == content_length
-}
-
-fn make_zero_copy_span(
-  offset: Byte,
-  length: Byte,
-  capacity: Byte,
-) -> Outcome<ByteSpan, HttpError> {
-  check offset >= 0Byte && length >= 0Byte else .BufferOutOfBounds(
-    offset: offset,
-    requested: length,
-    capacity: capacity,
-  )
-  check offset + length <= capacity else .BufferOutOfBounds(
-    offset: offset,
-    requested: length,
-    capacity: capacity,
-  )
-  Ok(ByteSpan(
-    offset: offset,
-    length: length,
-    capacity: capacity,
-  ))
-}
-
-fn stage_code(stage: ParseStage) -> Int {
-  match stage {
-    .RequestLine => 0
-    .Headers => 1
-    .BodyReady => 2
-    .Complete => 3
+/// Computes the n-th Fibonacci number deterministically.
+fn fib(n: I64) -> I64 {
+  when n <= 1 {
+    n
+  } else {
+    add_pair(fib(n - 1), fib(n - 2))
   }
 }
 
-type HttpFrameParser {
-  stage: ParseStage = .RequestLine
-  cursor: Byte = 0Byte
-  buffer_len: Byte = 4096Byte
-  max_frame_bytes: Byte = 65536Byte
-  max_headers: Int = 64
-  header_count: Int = 0
-  has_content_length: Bool = false
-  has_transfer_encoding: Bool = false
-  content_length: Byte = 0Byte
-
-  always cursor >= 0Byte && buffer_len >= 0Byte && cursor <= buffer_len
-  always buffer_len <= max_frame_bytes
-  always header_count >= 0 && header_count <= max_headers
-  always content_length >= 0Byte && content_length <= max_frame_bytes
-  always !(has_content_length && has_transfer_encoding)
-
-  keep cursor >= old(cursor)
-  keep header_count >= old(header_count)
-
-  never cursor > buffer_len
-  never has_content_length && has_transfer_encoding
-  never header_count > max_headers
-
-  fn parse_request_line(line_len: Byte) -> Outcome<ByteSpan, HttpError> {
-    check stage == .RequestLine else .InvalidStage(stage: stage)
-    check line_len > 0Byte else .EmptyBuffer
-    check cursor + line_len <= buffer_len else .BufferOutOfBounds(
-      offset: cursor,
-      requested: line_len,
-      capacity: buffer_len,
-    )
-    bind span = make_zero_copy_span(cursor, line_len, buffer_len)?
-    cursor += line_len
-    stage <- .Headers
-    Ok(span)
-  }
-
-  fn ingest_header(tok: HeaderToken) -> Outcome<(), HttpError> {
-    check stage == .Headers else .InvalidStage(stage: stage)
-    check header_count < max_headers else .HeaderLimitExceeded(
-      count: header_count,
-      max_headers: max_headers,
-    )
-    check tok.span.offset >= cursor else .BufferOutOfBounds(
-      offset: tok.span.offset,
-      requested: tok.span.length,
-      capacity: buffer_len,
-    )
-    check tok.span.offset + tok.span.length <= buffer_len else .BufferOutOfBounds(
-      offset: tok.span.offset,
-      requested: tok.span.length,
-      capacity: buffer_len,
-    )
-
-    when tok.is_transfer_encoding {
-      check !has_content_length else .SmugglingConflict
-      has_transfer_encoding <- true
-    }
-
-    when tok.is_content_length {
-      check !has_transfer_encoding else .SmugglingConflict
-      check tok.parsed_length >= 0 else .NegativeContentLength(raw_value: tok.parsed_length)
-      bind next_len = tok.parsed_length * 1Byte
-      check next_len <= max_frame_bytes else .FrameTooLarge(
-        length: next_len,
-        limit: max_frame_bytes,
-      )
-      check !has_content_length else .DuplicateContentLength(
-        first: content_length,
-        second: next_len,
-      )
-      has_content_length <- true
-      content_length <- next_len
-    }
-
-    cursor <- tok.span.offset + tok.span.length
-    header_count += 1
-    Ok(())
-  }
-
-  fn finish_frame(crlf_len: Byte) -> Outcome<ByteSpan, HttpError> {
-    check stage == .Headers else .InvalidStage(stage: stage)
-    check crlf_len == 2Byte else .BufferOutOfBounds(
-      offset: cursor,
-      requested: crlf_len,
-      capacity: buffer_len,
-    )
-    check cursor + crlf_len <= buffer_len else .BufferOutOfBounds(
-      offset: cursor,
-      requested: crlf_len,
-      capacity: buffer_len,
-    )
-    cursor += crlf_len
-    stage <- .BodyReady
-
-    check cursor + content_length <= buffer_len else .BufferOutOfBounds(
-      offset: cursor,
-      requested: content_length,
-      capacity: buffer_len,
-    )
-    bind body_span = make_zero_copy_span(cursor, content_length, buffer_len)?
-    cursor += content_length
-    stage <- .Complete
-    Ok(body_span)
-  }
-}
-
-fn scan_http_frame(
-  buffer_len: Byte,
-  req_line_len: Byte,
-  headers: [HeaderToken],
-) -> Outcome<ParsedHttpFrame, HttpError> within 2ms {
-  bind max_frame = 65536Byte
-  check buffer_len > 0Byte else .EmptyBuffer
-  check buffer_len <= max_frame else .FrameTooLarge(
-    length: buffer_len,
-    limit: max_frame,
-  )
-
-  bind req_span = make_zero_copy_span(0Byte, req_line_len, buffer_len)?
-  bind cursor = req_line_len
-  bind seen_cl = false
-  bind seen_te = false
-  bind body_len = 0Byte
-  bind count = 0
-
-  for hdr in headers {
-    check count < 64 else .HeaderLimitExceeded(count: count, max_headers: 64)
-    when hdr.is_transfer_encoding {
-      check !seen_cl else .SmugglingConflict
-      seen_te <- true
-    }
-    when hdr.is_content_length {
-      check !seen_te else .SmugglingConflict
-      check !seen_cl else .DuplicateContentLength(first: body_len, second: hdr.parsed_length * 1Byte)
-      seen_cl <- true
-      body_len <- hdr.parsed_length * 1Byte
-    }
-    cursor <- hdr.span.offset + hdr.span.length
-    count += 1
-  }
-
-  bind body_span = make_zero_copy_span(cursor + 2Byte, body_len, buffer_len)?
-  Ok(ParsedHttpFrame(
-    request_line: req_span,
-    body: body_span,
-    content_length: body_len,
-    header_count: count,
-  ))
+/// Entry point computing 42 (fib(8) + fib(8) = 21 + 21) and printing it.
+fn main() -> I64 {
+  bind half = fib(8)
+  bind answer = add_pair(half, half)
+  print_i64(answer)
+  answer
 }`
     },
+    outcome4_async: {
+      filename: "03_outcome4_async.gift",
+      label: "4. Outcome4 & Async BufLease Port",
+      source: `//! Gift Core v1.0 Showcase 03 — Zone B Outcome4 & BufLease Port Workflow
+//! Demonstrates four-way Outcome4 structured status algebra and linear BufLease port IO.
 
-    lsm: {
-      filename: "lsm_page_allocator.gift",
-      label: "LSM Page Allocator",
-      source: `// Gift P-1 22-keyword Storage / OS Showcase: LSM-Tree / B-Tree Fixed-Page Allocator & WAL.
-// Demonstrates fixed-page conservation (\`free_pages + allocated_pages == total_pages\`),
-// strict WAL log sequence number (LSN) monotonicity, checkpoint ordering, and
-// zero double-free enforcement across bounded compaction/flush cycles.
-
-bind std.core
-
-unit PageCount
-unit Byte
-
-type PageState =
-  | Free
-  | Allocated
-  | Compacting
-
-type StorageError =
-  | PoolExhausted(free_pages: PageCount)
-  | InvalidPageId(page_id: Int, total_pages: PageCount)
-  | DoubleFreeDetected(page_id: Int)
-  | PageNotAllocated(page_id: Int)
-  | WalSequenceRegression(current_lsn: Int, proposed_lsn: Int)
-  | WalPayloadOutOfRange(size: Byte, max_size: Byte)
-  | CheckpointExceedsWal(target_lsn: Int, wal_lsn: Int)
-  | DeviceIoFault(code: Int)
-
-type WalRecord(
-  lsn: Int,
-  page_id: Int,
-  payload_bytes: Byte,
-  is_checkpoint: Bool,
-) {
-  always lsn > 0
-  always page_id >= 0 && page_id < 4
-  always payload_bytes > 0Byte && payload_bytes <= 4096Byte
+/// Linear buffer lease token tracked across async port boundaries.
+type BufLease {
+  #1 handle: I64
+  #2 len: I64
+  #3 epoch: I64
 }
 
-port BlockDevice {
-  fn sync_wal(rec: WalRecord) -> Outcome<Int, StorageError> within 10ms
-  fn flush_page(page_id: Int, lsn: Int) -> Outcome<(), StorageError> within 10ms
+/// Four-way structured outcome algebra: tag 1=Ok, 2=Fail, 3=Cancel, 4=Halt.
+type Outcome4 {
+  #1 tag: I64
+  #2 payload: I64
 }
 
-fn page_state_code(state: PageState) -> Int {
-  match state {
-    .Free => 0
-    .Allocated => 1
-    .Compacting => 2
-  }
+/// Capability-gated asynchronous channel port operating on BufLease tokens.
+port AsyncChannelPort {
+  fn acquire(size: I64) -> BufLease
+  fn send_lease(lease: BufLease) -> Outcome4
+  fn release(lease: BufLease) -> I64
 }
 
-type FixedPageAllocator {
-  total_pages: PageCount = 4PageCount
-  free_pages: PageCount = 4PageCount
-  allocated_pages: PageCount = 0PageCount
-  wal_lsn: Int = 0
-  checkpoint_lsn: Int = 0
-  slot0: PageState = .Free
-  slot1: PageState = .Free
-  slot2: PageState = .Free
-  slot3: PageState = .Free
-
-  always total_pages == 4PageCount
-  always free_pages >= 0PageCount && allocated_pages >= 0PageCount
-  always free_pages + allocated_pages == total_pages
-  always wal_lsn >= 0 && checkpoint_lsn >= 0
-  always checkpoint_lsn <= wal_lsn
-
-  keep free_pages + allocated_pages == old(free_pages) + old(allocated_pages)
-  keep wal_lsn >= old(wal_lsn)
-  keep checkpoint_lsn >= old(checkpoint_lsn)
-
-  never free_pages < 0PageCount || allocated_pages < 0PageCount
-  never allocated_pages > total_pages
-  never checkpoint_lsn > wal_lsn
-
-  fn state_of(page_id: Int) -> Outcome<PageState, StorageError> {
-    check page_id >= 0 && page_id < 4 else .InvalidPageId(
-      page_id: page_id,
-      total_pages: total_pages,
-    )
-    match page_id {
-      0 => Ok(slot0)
-      1 => Ok(slot1)
-      2 => Ok(slot2)
-      _ => Ok(slot3)
-    }
-  }
-
-  fn allocate_page() -> Outcome<Int, StorageError> {
-    check free_pages > 0PageCount else .PoolExhausted(free_pages: free_pages)
-    when slot0 == .Free {
-      slot0 <- .Allocated
-      free_pages -= 1PageCount
-      allocated_pages += 1PageCount
-      Ok(0)
-    } else when slot1 == .Free {
-      slot1 <- .Allocated
-      free_pages -= 1PageCount
-      allocated_pages += 1PageCount
-      Ok(1)
-    } else when slot2 == .Free {
-      slot2 <- .Allocated
-      free_pages -= 1PageCount
-      allocated_pages += 1PageCount
-      Ok(2)
-    } else {
-      check slot3 == .Free else .PoolExhausted(free_pages: free_pages)
-      slot3 <- .Allocated
-      free_pages -= 1PageCount
-      allocated_pages += 1PageCount
-      Ok(3)
-    }
-  }
-
-  fn free_page(page_id: Int) -> Outcome<(), StorageError> {
-    bind st = state_of(page_id)?
-    check st != .Free else .DoubleFreeDetected(page_id: page_id)
-    when page_id == 0 {
-      slot0 <- .Free
-    } else when page_id == 1 {
-      slot1 <- .Free
-    } else when page_id == 2 {
-      slot2 <- .Free
-    } else {
-      slot3 <- .Free
-    }
-    allocated_pages -= 1PageCount
-    free_pages += 1PageCount
-    Ok(())
-  }
-
-  fn append_wal(page_id: Int, payload_bytes: Byte) -> Outcome<WalRecord, StorageError> {
-    bind st = state_of(page_id)?
-    check st == .Allocated else .PageNotAllocated(page_id: page_id)
-    check payload_bytes > 0Byte && payload_bytes <= 4096Byte else .WalPayloadOutOfRange(
-      size: payload_bytes,
-      max_size: 4096Byte,
-    )
-    wal_lsn += 1
-    Ok(WalRecord(
-      lsn: wal_lsn,
-      page_id: page_id,
-      payload_bytes: payload_bytes,
-      is_checkpoint: false,
-    ))
-  }
-
-  fn advance_checkpoint(target_lsn: Int) -> Outcome<(), StorageError> {
-    check target_lsn >= checkpoint_lsn else .WalSequenceRegression(
-      current_lsn: checkpoint_lsn,
-      proposed_lsn: target_lsn,
-    )
-    check target_lsn <= wal_lsn else .CheckpointExceedsWal(
-      target_lsn: target_lsn,
-      wal_lsn: wal_lsn,
-    )
-    checkpoint_lsn <- target_lsn
-    Ok(())
-  }
+/// Returns 1 when x > 0 and 0 otherwise using branchless arithmetic.
+fn is_pos(x: I64) -> I64 {
+  bind sign = (0 - x) >> 63
+  0 - sign
 }
 
-fn run_lsm_flush_cycle() -> Outcome<Int, StorageError> ! BlockDevice within 50ms {
-  bind states = [.Free, .Free, .Free, .Free]
-  bind lsn = 0
-  bind flushed_count = 0
-
-  for page_id in 0..4 {
-    check states[page_id] == .Free else .PageNotAllocated(page_id: page_id)
-    states[page_id] <- .Allocated
-    lsn += 1
-    bind rec = WalRecord(
-      lsn: lsn,
-      page_id: page_id,
-      payload_bytes: 512Byte,
-      is_checkpoint: page_id == 3,
-    )
-    bind synced_lsn = within 10ms {
-      BlockDevice.sync_wal(rec)
-    }?
-    check synced_lsn >= lsn else .WalSequenceRegression(
-      current_lsn: lsn,
-      proposed_lsn: synced_lsn,
-    )
-    states[page_id] <- .Compacting
-    within 10ms {
-      BlockDevice.flush_page(page_id, synced_lsn)
-    }?
-    check states[page_id] != .Free else .DoubleFreeDetected(page_id: page_id)
-    states[page_id] <- .Free
-    flushed_count += 1
-  }
-
-  Ok(flushed_count + page_state_code(states[0]))
+/// Classifies a lease frame (len, epoch) into an Outcome4 tag (1=Ok, 2=Fail, 4=Halt).
+fn classify_lease_tag(len: I64, epoch: I64) -> I64 {
+  bind e_ok = is_pos(epoch)
+  bind l_ok = is_pos(len)
+  4 - (2 * e_ok) - (e_ok * l_ok)
 }
 
-fn main() -> Outcome<Int, StorageError> ! BlockDevice {
-  run_lsm_flush_cycle()
+/// Maps an Outcome4 (tag, payload) pair to a deterministic exit code.
+fn outcome_code(tag: I64, payload: I64) -> I64 {
+  bind is_ok = is_pos(2 - tag)
+  bind is_le2 = is_pos(3 - tag)
+  bind is_le3 = is_pos(4 - tag)
+  bind is_fail = is_le2 - is_ok
+  bind is_cancel = is_le3 - is_le2
+  bind is_halt = 1 - is_le3
+  (is_ok * payload) + (is_fail * (0 - payload)) + (is_cancel * 125) + (is_halt * 126)
+}
+
+/// Dispatches a bounded lease frame and returns its deterministic Outcome4 code.
+fn dispatch_frame(len: I64, epoch: I64) -> I64 {
+  always positive_epoch: epoch > 0
+  bind tag = classify_lease_tag(len, epoch)
+  bind is_ok = is_pos(2 - tag)
+  bind payload = (is_ok * len) + ((1 - is_ok) * 1)
+  bind code = outcome_code(tag, payload)
+  keep non_negative_ok: code >= 0
+  code
+}
+
+/// Entry point executing a deterministic BufLease -> Outcome4 workflow (returns 64).
+fn main() -> I64 {
+  bind len = 64
+  bind epoch = 1
+  dispatch_frame(len, epoch)
+}`
+    },
+    ct_mac: {
+      filename: "04_ct_mac.gift",
+      label: "5. Constant-Time 256-bit MAC",
+      source: `//! Gift Core v1.0 Showcase 04 — Zone A Constant-Time MAC Tag Verification
+//! Demonstrates branchless XOR-OR accumulation with zero secret-dependent control flow.
+
+/// 256-bit authentication tag represented as four 64-bit words.
+type MacTag {
+  #1 w0: I64
+  #2 w1: I64
+  #3 w2: I64
+  #4 w3: I64
+}
+
+/// Branchless XOR-OR accumulation across all four tag words (0 iff tags match).
+fn ct_tag_diff(expected: MacTag, actual: MacTag) -> I64 {
+  bind d0 = expected.w0 ^ actual.w0
+  bind d1 = expected.w1 ^ actual.w1
+  bind d2 = expected.w2 ^ actual.w2
+  bind d3 = expected.w3 ^ actual.w3
+  d0 | d1 | d2 | d3
+}
+
+/// Returns 1 when \`expected\` and \`actual\` match, 0 otherwise, using constant-time bit ops.
+/// Safe for all \`I64\` values including \`i64::MIN\` under checked arithmetic.
+fn ct_verify_mac(expected: MacTag, actual: MacTag) -> I64 {
+  bind diff = ct_tag_diff(expected, actual)
+  bind folded = ((diff >> 1) & 9223372036854775807) | (diff & 1)
+  bind sign = (0 - folded) >> 63
+  1 + sign
+}
+
+/// Entry point verifying a matching 256-bit MAC tag (returns 1).
+fn main() -> I64 {
+  bind expected = MacTag { w0: 101, w1: 202, w2: 303, w3: 404 }
+  bind actual = MacTag { w0: 101, w1: 202, w2: 303, w3: 404 }
+  ct_verify_mac(expected, actual)
 }`
     }
   };
 
-  // Diagnostic injection test snippets
   const FAULT_SNIPPETS = {
     semicolon: "\n// Diagnostic test: forbidden semicolon\nfn bad_semi(x: Int) -> Int {\n  bind y = x + 1;\n  y\n}\n",
     block_comment: "\n/* Diagnostic test: C-style block comment */\nfn bad_comment(x: Int) -> Int {\n  x\n}\n",
@@ -1924,7 +1303,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
   };
 
   // =========================================================================
-  // 3. Client-Side P-1 22-Keyword Lexer & Validator
+  // 3. Client-Side Clean Spec v1.0 21-Word Lexer & Validator
   // =========================================================================
   function lexAndValidateP1(source) {
     const diagnostics = [];
@@ -2007,7 +1386,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
           "E-LEX-NO-BLOCK-COMMENT",
           startLine,
           startCol,
-          "Block comments `/* ... */` are forbidden in Gift P-1.",
+          "Block comments `/* ... */` are forbidden in Gift v1.0.",
           "Replace with `//` line comments."
         );
         advance(2);
@@ -2024,7 +1403,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
           "E-SYN-NO-SEMICOLON",
           line,
           col,
-          "Semicolons `;` are forbidden in Gift P-1.",
+          "Semicolons `;` are forbidden in Gift v1.0.",
           "Remove `;`; statements terminate deterministically by newline continuation rules."
         );
         advance(1);
@@ -2037,8 +1416,8 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
           "E-SYN-NO-AT-ATTR",
           line,
           col,
-          "Attribute prefix `@` is forbidden in Gift P-1 surface syntax.",
-          "Use P-1 structural declarations (`type`, `always`, `keep`, `never`, `port`, `within`)."
+          "Attribute prefix `@` is forbidden in Gift v1.0 surface syntax.",
+          "Use Gift v1.0 structural declarations (`type`, `always`, `keep`, `never`, `port`, `within`)."
         );
         advance(1);
         continue;
@@ -2050,7 +1429,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
           "E-SYN-FORBIDDEN-OPT-CHAIN",
           line,
           col,
-          "Optional chaining `?.` is forbidden in Gift P-1.",
+          "Optional chaining `?.` is forbidden in Gift v1.0.",
           "Use explicit `match`, `check ... else`, or postfix `?` propagation."
         );
         advance(2);
@@ -2148,7 +1527,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
             "E-SYN-RETIRED-KEYWORD",
             startLine,
             startCol,
-            `Legacy or retired keyword \`${word}\` is forbidden in Gift P-1.`,
+            `Legacy or retired keyword \`${word}\` is forbidden in Gift v1.0.`,
             LEGACY_KEYWORDS[word]
           );
           tokens.push({ kind: "LegacyKw", lexeme: word, line: startLine, col: startCol });
@@ -2171,16 +1550,23 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
         continue;
       }
 
-      // Multi-char operators
+      // Multi-char operators (incl. Clean Spec v1.0 implication & bitwise shifts)
+      const four = source.slice(i, i + 4);
+      if (four === "<==>") {
+        tokens.push({ kind: "Op", lexeme: "<==>", line, col });
+        advance(4);
+        continue;
+      }
+
       const three = source.slice(i, i + 3);
-      if (three === "..=") {
-        tokens.push({ kind: "Op", lexeme: "..=", line, col });
+      if (three === "..=" || three === "==>") {
+        tokens.push({ kind: "Op", lexeme: three, line, col });
         advance(3);
         continue;
       }
 
       const two = ch + next;
-      const twoOps = new Set(["<-", "+=", "-=", "==", "!=", "<=", ">=", "&&", "||", "->", "=>", "|>", ".."]);
+      const twoOps = new Set(["<-", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "==", "!=", "<=", ">=", "&&", "||", "->", "=>", "|>", "..", "??"]);
       if (twoOps.has(two)) {
         const isCmp = two === "==" || two === "!=" || two === "<=" || two === ">=";
         tokens.push({ kind: isCmp ? "CmpOp" : "Op", lexeme: two, line, col });
@@ -2188,15 +1574,15 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
         continue;
       }
 
-      // Single-char delimiters & operators
-      const singleDelim = new Set(["(", ")", "{", "}", "[", "]", ",", ":", "."]);
+      // Single-char delimiters & operators (incl. `#` wire tags and `&`/`^` bitwise ops)
+      const singleDelim = new Set(["(", ")", "{", "}", "[", "]", ",", ":", ".", "#"]);
       if (singleDelim.has(ch)) {
         tokens.push({ kind: "Delim", lexeme: ch, line, col });
         advance(1);
         continue;
       }
 
-      const singleOps = new Set(["<", ">", "=", "+", "-", "*", "/", "%", "!", "|", "?"]);
+      const singleOps = new Set(["<", ">", "=", "+", "-", "*", "/", "%", "!", "|", "&", "^", "?"]);
       if (singleOps.has(ch)) {
         const isCmp = ch === "<" || ch === ">";
         tokens.push({ kind: isCmp ? "CmpOp" : "Op", lexeme: ch, line, col });
@@ -2209,8 +1595,8 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
         "E-LEX-UNEXPECTED-CHAR",
         line,
         col,
-        `Unexpected character \`${ch}\` in Gift P-1 source.`,
-        "Remove or replace with a valid P-1 operator or identifier."
+        `Unexpected character \`${ch}\` in Gift v1.0 source.`,
+        "Remove or replace with a valid Gift v1.0 operator or identifier."
       );
       advance(1);
     }
@@ -2328,7 +1714,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
             "E-SYN-CHAINED-COMPARISON",
             tok.line,
             tok.col,
-            `Chained comparison operator \`${tok.lexeme}\` is forbidden in Gift P-1.`,
+            `Chained comparison operator \`${tok.lexeme}\` is forbidden in Gift v1.0.`,
             "Split chained comparisons explicitly with `&&` (e.g., `a <= b && b < c`)."
           );
         } else {
@@ -2544,14 +1930,14 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
   function generateRust0Preview(source, structure, diagnostics) {
     const unitSet = new Set(structure.units.map(u => u.name));
     const out = [];
-    out.push("// Deterministic Rust-0 preview lowered from Gift P-1");
+    out.push("// Deterministic Rust-0 preview lowered from Gift Clean Spec v1.0");
     out.push("// Target: core_m0 (zero-unsafe, zero-implicit-heap, proof-erased)");
     out.push("#![forbid(unsafe_code)]");
     out.push("#![no_std]");
     out.push("");
 
     if (diagnostics.length > 0) {
-      out.push(`// WARNING: ${diagnostics.length} P-1 diagnostic(s) active; preview reflects best-effort lowering.`);
+      out.push(`// WARNING: ${diagnostics.length} Gift v1.0 diagnostic(s) active; preview reflects best-effort lowering.`);
       out.push("");
     }
 
@@ -2629,7 +2015,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
             out.push(`    pub fn ${m.name}(${selfArg}) -> ${rustRet} {`);
             out.push(`        // Wall 2 checked transition (${t.invariants.length} invariants erased on hot path)`);
             out.push("        // State mutations lowered via wrapping/checked core_m0 ops; zero .unwrap()");
-            out.push("        // Full MIR body emitted by `giftc build`");
+            out.push("        // Full UpqModule / Rust-0 body emitted by `giftc build --target rust0`");
             out.push("    }");
           }
           out.push("}");
@@ -2681,7 +2067,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
         out.push("#[must_use]");
         out.push(`pub fn ${f.name}${generic}(${portArg}) -> ${rustRet} {`);
         out.push("    // Deterministic Rust-0 body (compile via `giftc build` for full codegen)");
-        out.push("    // Full MIR body emitted by `giftc build`");
+        out.push("    // Full UpqModule / Rust-0 body emitted by `giftc build --target rust0`");
         out.push("}");
         out.push("");
       }
@@ -2774,7 +2160,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
   // 7. DOM Wiring & Live Rendering
   // =========================================================================
   // =========================================================================
-  // 6b. Live P-1 22-Keyword Syntax Highlighter (1:1 character-preserving)
+  // 6b. Live Clean Spec v1.0 21-Word Syntax Highlighter (1:1 character-preserving)
   // =========================================================================
   const INVARIANT_SET = new Set(["always", "keep", "never"]);
 
@@ -3053,7 +2439,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
 
   let lastRustCode = "";
 
-  // Populate 22-keyword bar once
+  // Populate 21-word Clean Spec v1.0 keyword bar once
   function initKeywordBar() {
     const fill = (id, list, cls) => {
       const el = document.getElementById(id);
@@ -3136,11 +2522,11 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
     const errCount = lexRes.diagnostics.length;
     if (errCount === 0) {
       lexBadge.className = "badge badge-pass";
-      lexBadge.textContent = "P-1 VALID";
+      lexBadge.textContent = "v1.0 VALID";
       diagCountBadge.className = "badge badge-pass";
       diagCountBadge.textContent = "0 errors";
       diagStatusText.textContent = "PASS";
-      diagContainer.innerHTML = `<div class="diag-ok"><span>P-1 22-keyword lexical &amp; syntax check passed.</span><span>0 violations</span></div>`;
+      diagContainer.innerHTML = `<div class="diag-ok"><span>Clean Spec v1.0 21-word lexical &amp; syntax check passed.</span><span>0 violations</span></div>`;
     } else {
       lexBadge.className = "badge badge-err";
       lexBadge.textContent = `${errCount} ERROR${errCount > 1 ? "S" : ""}`;
@@ -3255,7 +2641,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
   }
 
   function loadPreset(key) {
-    const preset = PRESETS[key] || PRESETS.raft;
+    const preset = PRESETS[key] || PRESETS.crypto_ledger;
     editor.value = preset.source;
     fileBadge.textContent = preset.filename;
     editor.scrollTop = 0;
@@ -3386,7 +2772,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
   // Initialize
   initKeywordBar();
   if (!loadFromHashIfPresent()) {
-    loadPreset("raft");
+    loadPreset("crypto_ledger");
   }
 })();
 </script>

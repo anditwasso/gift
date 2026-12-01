@@ -56,6 +56,21 @@ impl WorkspaceIndex {
         self.docs.get(uri).map(|d| (d.gfi2_gua_digest, d.gfi2_priv_digest, d.revision))
     }
 
+    /// Iterates over all indexed `(uri, text)` pairs in deterministic URI order.
+    pub fn documents(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.docs.iter().map(|(uri, doc)| (uri.as_str(), doc.text.as_str()))
+    }
+
+    /// Iterates over all indexed [`SymbolEntry`] items across the workspace.
+    pub fn all_symbols(&self) -> impl Iterator<Item = &SymbolEntry> {
+        self.docs.values().flat_map(|doc| doc.symbols.iter())
+    }
+
+    /// Returns the indexed symbols declared within `uri`.
+    pub fn symbols_for(&self, uri: &str) -> &[SymbolEntry] {
+        self.docs.get(uri).map_or(&[], |doc| doc.symbols.as_slice())
+    }
+
     /// Update a document incrementally. Returns `true` if `GFI2-GUA` changed, `false` on early cutoff.
     pub fn update_document(&mut self, uri: impl Into<String>, text: impl Into<String>) -> bool {
         let (uri, text) = (uri.into(), text.into());
@@ -105,8 +120,9 @@ impl WorkspaceIndex {
         u32::try_from(text.len()).ok()
     }
 
-    /// Extracts the ASCII identifier word under or immediately before `pos`.
-    pub fn word_at_position(&self, uri: &str, pos: &LspPosition) -> Option<String> {
+    /// Extracts the ASCII identifier word and its UTF-8 byte span `(word, start, end)`
+    /// under or immediately before `pos`.
+    pub fn word_range_at_position(&self, uri: &str, pos: &LspPosition) -> Option<(String, u32, u32)> {
         let text = &self.docs.get(uri)?.text;
         let byte = self.lsp_position_to_byte(uri, pos)? as usize;
         let bytes = text.as_bytes();
@@ -116,7 +132,15 @@ impl WorkspaceIndex {
         let (mut start, mut end) = (anchor, anchor + 1);
         while start > 0 && is_ident_byte(bytes[start - 1]) { start -= 1; }
         while end < bytes.len() && is_ident_byte(bytes[end]) { end += 1; }
-        text.get(start..end).filter(|s| !s.is_empty()).map(str::to_string)
+        let word = text.get(start..end).filter(|s| !s.is_empty())?;
+        let start_u32 = u32::try_from(start).ok()?;
+        let end_u32 = u32::try_from(end).ok()?;
+        Some((word.to_string(), start_u32, end_u32))
+    }
+
+    /// Extracts the ASCII identifier word under or immediately before `pos`.
+    pub fn word_at_position(&self, uri: &str, pos: &LspPosition) -> Option<String> {
+        self.word_range_at_position(uri, pos).map(|(word, _, _)| word)
     }
 }
 

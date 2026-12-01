@@ -18,3 +18,7 @@ pub use secret_arena::SecretArena;
 pub use signal_coord::{ShutdownSignal, SignalCoordinator};
 pub use std_registry::{CapFlag, CapabilityGate, STD_MODULES};
 pub use vm::{UpqVm, VmError, VmRunResult};
+
+pub mod arena;
+pub mod os_runtime;
+pub mod async_sched;

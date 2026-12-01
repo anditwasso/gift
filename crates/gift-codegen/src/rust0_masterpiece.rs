@@ -529,6 +529,17 @@ fn emit_lowered_function(
     };
     let empty_hoisted = BTreeSet::new();
     ctx.inlined_exprs = collect_inlined_exprs(&ctx, &empty_hoisted, true);
+    for (s_idx, &s_node) in arena.nodes.iter().enumerate() {
+        if s_node.opcode() == Some(OpCode::StackSlot) {
+            let sid = idx_u32(s_idx);
+            let slot_used = arena.nodes.iter().any(|n| {
+                matches!(n.opcode(), Some(OpCode::Load | OpCode::Store)) && n.a == sid
+            });
+            if slot_used {
+                let _ = writeln!(out, "    let mut __slot_{sid}: i64 = 0;");
+            }
+        }
+    }
     let multi = arena.block_spans.len() > 1
         || (!arena.block_spans.is_empty() && arena.nodes.iter().any(|n| matches!(n.opcode(), Some(OpCode::Branch | OpCode::Jump | OpCode::Phi))));
     if multi {
@@ -695,6 +706,14 @@ fn emit_non_term_stmt(out: &mut String, ctx: &FnEmitCtx<'_>, idx: usize, node: U
         }
         OpCode::StructProj if is_used => {
             emit_struct_proj_expr(ctx, idx, node).map(|(ty, expr)| (ty, expr, false, true))
+        }
+        OpCode::StackSlot => None,
+        OpCode::Store => {
+            let _ = writeln!(out, "{indent}__slot_{} = {};", node.a, val_expr(ctx, node.b));
+            None
+        }
+        OpCode::Load if is_used => {
+            Some((node_rust_ty(ctx, idx, node), format!("__slot_{}", node.a), false, true))
         }
         OpCode::Assert => {
             let cond = val_expr(ctx, node.a);
@@ -1457,7 +1476,7 @@ const fn is_terminator_op(op: OpCode) -> bool {
 
 #[must_use]
 const fn is_root_op(op: OpCode) -> bool {
-    matches!(op, OpCode::Return | OpCode::Branch | OpCode::Call | OpCode::TailCall | OpCode::Assert | OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg)
+    matches!(op, OpCode::Return | OpCode::Branch | OpCode::Call | OpCode::TailCall | OpCode::Assert | OpCode::Store | OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg)
 }
 
 #[must_use]
@@ -1784,6 +1803,7 @@ fn push_node_operands(arena: &UpqFunctionArena, node: UpqNode, fn_map: &BTreeMap
     match op {
         OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::Shl | OpCode::ShrS | OpCode::ShrU | OpCode::ICmp => out.extend([node.a, node.b]),
         OpCode::INeg | OpCode::BitNot | OpCode::Branch | OpCode::StructProj | OpCode::Assert => out.push(node.a),
+        OpCode::Store => out.push(node.b),
         OpCode::StructNew => {
             if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
                 && let Some(raw) = arena.ext_slice(node.a, node.b)

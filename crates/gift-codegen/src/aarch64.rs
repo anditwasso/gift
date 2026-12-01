@@ -43,6 +43,8 @@ const EV_CURRENT: u32 = 1;
 pub const LINUX_A64_SYS_WRITE: u16 = 64;
 /// Linux AArch64 `SYS_exit` syscall number (`x8 = 93`).
 pub const LINUX_A64_SYS_EXIT: u16 = 93;
+/// Linux AArch64 `SYS_exit_group` syscall number (`x8 = 94`).
+pub const LINUX_A64_SYS_EXIT_GROUP: u16 = 94;
 /// macOS ARM64 `SYS_exit` syscall number (`x16 = 1`).
 pub const MACOS_A64_SYS_EXIT: u16 = 1;
 /// macOS ARM64 `SYS_write` syscall number (`x16 = 4`).
@@ -526,7 +528,7 @@ pub fn compile_module_aarch64(
 
     let entry_offset = asm.offset();
     asm.bl(main_label);
-    asm.emit_syscall(os, LINUX_A64_SYS_EXIT, MACOS_A64_SYS_EXIT);
+    asm.emit_syscall(os, LINUX_A64_SYS_EXIT_GROUP, MACOS_A64_SYS_EXIT);
     asm.brk(1);
 
     asm.bind_label(trap_label);
@@ -1666,7 +1668,7 @@ mod tests {
             assert_eq!(read_u64_le(&elf, off), exp);
         }
         assert_eq!(read_u32_le(&elf, text_off) >> 26, 0b100101);
-        assert_eq!(read_u32_le(&elf, text_off + 4), 0xD280_0BA8);
+        assert_eq!(read_u32_le(&elf, text_off + 4), 0xD280_0BC8);
         assert_eq!(read_u32_le(&elf, text_off + 8), 0xD400_0001);
     }
 
@@ -2154,5 +2156,300 @@ mod tests {
         assert_eq!(img.bss_fixups.len(), 1);
         let elf = emit_elf64_aarch64_from_image(&img);
         assert_eq!(read_u16_le(&elf, 56), 3, "a64 ELF64 with StructNew must emit 3 phdrs");
+    }
+
+    fn decode_adrp_page_delta(word: u32) -> i64 {
+        let immlo = ((word >> 29) & 0x3) as i64;
+        let immhi = ((word >> 5) & 0x7_FFFF) as i64;
+        let raw21 = (immhi << 2) | immlo;
+        (raw21 << 43) >> 43
+    }
+
+    #[test]
+    fn a64_abi_sp_alignment_exit_group_and_callee_saved_invariants() {
+        let meta = mk_meta(MultGrade::Unrestricted);
+        let pure = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let term = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // Non-leaf caller invoking helper with 9 args (spilling 1 arg onto SP+0) to exercise frame alignment.
+        let mut callee_cfg = CfgBuilder::new();
+        let cb = callee_cfg.new_block();
+        callee_cfg.switch_to_block(cb);
+        let p0 = emit_op(&mut callee_cfg, OpCode::Param, meta, pure, 0, 0, 0, TY_I64);
+        let p8 = emit_op(&mut callee_cfg, OpCode::Param, meta, pure, 8, 0, 0, TY_I64);
+        let sum = emit_op(&mut callee_cfg, OpCode::IAdd, meta, pure, p0.raw(), p8.raw(), 0, TY_I64);
+        emit_op(&mut callee_cfg, OpCode::Return, meta, term, sum.raw(), 0, 0, TY_UNIT);
+        let callee_arena = callee_cfg.finish(2, 1);
+
+        let mut main_cfg = CfgBuilder::new();
+        let mb = main_cfg.new_block();
+        main_cfg.switch_to_block(mb);
+        let mut arg_ids = Vec::new();
+        for i in 0..9u64 {
+            arg_ids.push(emit_const(&mut main_cfg, i + 1, pure).raw());
+        }
+        let (ao, al) = main_cfg.push_ext_operands(&arg_ids);
+        let m_ext = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::ExtSlice);
+        let call = emit_op(&mut main_cfg, OpCode::Call, m_ext, NodeFlags::EMPTY, 2, ao, al, TY_I64);
+        emit_op(&mut main_cfg, OpCode::Return, meta, term, call.raw(), 0, 0, TY_UNIT);
+        let main_arena = main_cfg.finish(1, 1);
+
+        let mut m = UpqModule::new("a64_abi_invariants");
+        m.intern_default_types();
+        m.fn_sigs.push(mk_sig(1, "main", Vec::new(), TY_I64));
+        m.fn_sigs.push(mk_sig(2, "sum9", vec![TY_I64; 9], TY_I64));
+        m.functions.push(main_arena);
+        m.functions.push(callee_arena);
+        m.entry_fn_id = Some(1);
+
+        let elf = emit_elf64_aarch64(&m).expect("AArch64 ABI ELF64 emission");
+        let text_off = ELF64_A64_TEXT_FILE_OFFSET as usize;
+        let words: Vec<u32> = elf[text_off..].as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
+
+        // _start must invoke SYS_exit_group (94 => MOVZ X8, #94 = 0xD280_0BC8) + SVC #0.
+        assert_eq!(words[1], 0xD280_0BC8, "_start must load LINUX_A64_SYS_EXIT_GROUP (94) into X8");
+        assert_eq!(words[2], 0xD400_0001, "_start must execute SVC #0");
+
+        // Every immediate SUB SP, SP, #imm12 must preserve 16-byte stack alignment.
+        for &w in &words {
+            if (w & 0xFFC0_03FF) == 0xD100_03FF {
+                let imm12 = (w >> 10) & 0xFFF;
+                assert_eq!(imm12 % 16, 0, "SUB SP, SP, #{imm12} violates 16-byte SP alignment");
+            }
+            // Callee-saved X19..=X28 and platform X18 must never be clobbered as Rd in data-proc/movz/ldr.
+            let rd = w & 0x1F;
+            let is_branch_or_sys = matches!(w >> 26, 0b000101 | 0b100101)
+                || matches!(w >> 24, 0x54 | 0xB4 | 0xB5 | 0xD4 | 0xD6)
+                || (w & 0xFFC0_0000) == 0xF900_0000
+                || (w & 0xFFE0_0C00) == 0xF800_0000
+                || (w & 0xFFC0_0000) == 0x3900_0000
+                || (w & 0xFFC0_0000) == 0xA980_0000;
+            if !is_branch_or_sys {
+                assert!(
+                    !(18..=28).contains(&rd),
+                    "word {w:#010x} writes callee-saved/platform register X{rd}"
+                );
+            }
+        }
+        // Paired STP/LDP for FP/LR must be present in non-leaf functions + __gift_print_i64.
+        let stp_count = words.iter().filter(|&&w| w == 0xA9BF_7BFD).count();
+        let ldp_count = words.iter().filter(|&&w| w == 0xA8C1_7BFD).count();
+        assert!(stp_count >= 2 && ldp_count >= stp_count, "STP/LDP FP,LR prologue/epilogue mismatch");
+    }
+
+    #[test]
+    fn a64_adrp_add_bss_relocation_math_exact() {
+        for &(pc_vaddr, bss_vaddr) in &[
+            (0x0040_1040u64, 0x0040_2000u64),
+            (0x0040_1FFCu64, 0x0040_2000u64),
+            (0x0040_1000u64, 0x0040_5000u64),
+            (0x0040_1234u64, 0x0050_0000u64),
+        ] {
+            let mut buf = (0x9000_0000u32 | A64Reg::X11.enc()).to_le_bytes();
+            patch_adrp_bss(&mut buf, 0, pc_vaddr, bss_vaddr);
+            let patched = u32::from_le_bytes(buf);
+            assert_eq!(patched & 0x9F00_001F, 0x9000_0000 | A64Reg::X11.enc());
+            let delta_pages = decode_adrp_page_delta(patched);
+            let resolved = ((pc_vaddr & !0xFFF) as i64) + (delta_pages << 12);
+            assert_eq!(resolved as u64, bss_vaddr, "ADRP relocation mismatch for pc={pc_vaddr:#x} bss={bss_vaddr:#x}");
+        }
+    }
+
+    #[test]
+    fn a64_four_showcases_elf64_headers_relocations_and_ct_select() {
+        let m_in = mk_meta(MultGrade::Unrestricted);
+        let m_ext = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::ExtSlice);
+        let pf = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let tf = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // Showcase 01: Payment Ledger (StructNew + StructProj + Assert + Call).
+        let s01 = {
+            let mut m = UpqModule::new("01_payment_ledger");
+            m.intern_default_types();
+            let mut tcfg = CfgBuilder::new();
+            let tb = tcfg.new_block();
+            tcfg.switch_to_block(tb);
+            let led = emit_op(&mut tcfg, OpCode::Param, m_in, pf, 0, 0, 0, TY_I64);
+            let amt = emit_op(&mut tcfg, OpCode::Param, m_in, pf, 1, 0, 0, TY_I64);
+            let from_bal = emit_op(&mut tcfg, OpCode::StructProj, m_in, pf, led.raw(), 0, 0, TY_I64);
+            let to_bal = emit_op(&mut tcfg, OpCode::StructProj, m_in, pf, led.raw(), 1, 0, TY_I64);
+            let tot = emit_op(&mut tcfg, OpCode::StructProj, m_in, pf, led.raw(), 2, 0, TY_I64);
+            let ok = emit_op(&mut tcfg, OpCode::ICmp, m_in, pf, from_bal.raw(), amt.raw(), CmpPred::GeS as u32, TY_BOOL);
+            emit_op(&mut tcfg, OpCode::Assert, m_in, NodeFlags::EMPTY, ok.raw(), 0, 0, TY_UNIT);
+            let nf = emit_op(&mut tcfg, OpCode::ISub, m_in, pf, from_bal.raw(), amt.raw(), 0, TY_I64);
+            let nt = emit_op(&mut tcfg, OpCode::IAdd, m_in, pf, to_bal.raw(), amt.raw(), 0, TY_I64);
+            let (so, sl) = tcfg.push_ext_operands(&[nf.raw(), nt.raw(), tot.raw()]);
+            let next = emit_op(&mut tcfg, OpCode::StructNew, m_ext, pf, so, sl, 0, TY_I64);
+            emit_op(&mut tcfg, OpCode::Return, m_in, tf, next.raw(), 0, 0, TY_UNIT);
+            m.fn_sigs.push(mk_sig(2, "transfer", vec![TY_I64, TY_I64], TY_I64));
+            m.functions.push(tcfg.finish(2, 1));
+
+            let mut mcfg = CfgBuilder::new();
+            let mb = mcfg.new_block();
+            mcfg.switch_to_block(mb);
+            let c1000 = emit_const(&mut mcfg, 1000, pf);
+            let c250 = emit_const(&mut mcfg, 250, pf);
+            let c1250 = emit_const(&mut mcfg, 1250, pf);
+            let (io, il) = mcfg.push_ext_operands(&[c1000.raw(), c250.raw(), c1250.raw()]);
+            let init = emit_op(&mut mcfg, OpCode::StructNew, m_ext, pf, io, il, 0, TY_I64);
+            let c150 = emit_const(&mut mcfg, 150, pf);
+            let settled = emit_op(&mut mcfg, OpCode::Call, m_in, NodeFlags::EMPTY, 2, init.raw(), c150.raw(), TY_I64);
+            let out = emit_op(&mut mcfg, OpCode::StructProj, m_in, pf, settled.raw(), 1, 0, TY_I64);
+            emit_op(&mut mcfg, OpCode::Return, m_in, tf, out.raw(), 0, 0, TY_UNIT);
+            m.fn_sigs.push(mk_sig(1, "main", Vec::new(), TY_I64));
+            m.functions.push(mcfg.finish(1, 1));
+            m.entry_fn_id = Some(1);
+            m
+        };
+
+        // Showcase 02: Fib Compute (recursion + Branch + print_i64).
+        let s02 = {
+            let mut m = UpqModule::new("02_fib_compute");
+            m.intern_default_types();
+            m.fn_sigs.push(mk_sig(100, "print_i64", vec![TY_I64], TY_UNIT));
+            let mut fcfg = CfgBuilder::new();
+            let (b0, b_base, b_rec) = (fcfg.new_block(), fcfg.new_block(), fcfg.new_block());
+            fcfg.add_edge(b0, b_base);
+            fcfg.add_edge(b0, b_rec);
+            fcfg.switch_to_block(b0);
+            let n = emit_op(&mut fcfg, OpCode::Param, m_in, pf, 0, 0, 0, TY_I64);
+            let c1 = emit_const(&mut fcfg, 1, pf);
+            let cmp = emit_op(&mut fcfg, OpCode::ICmp, m_in, pf, n.raw(), c1.raw(), CmpPred::LeS as u32, TY_BOOL);
+            emit_op(&mut fcfg, OpCode::Branch, m_in, tf, cmp.raw(), b_base.raw(), b_rec.raw(), TY_UNIT);
+            fcfg.switch_to_block(b_base);
+            emit_op(&mut fcfg, OpCode::Return, m_in, tf, n.raw(), 0, 0, TY_UNIT);
+            fcfg.switch_to_block(b_rec);
+            let c2 = emit_const(&mut fcfg, 2, pf);
+            let n1 = emit_op(&mut fcfg, OpCode::ISub, m_in, pf, n.raw(), c1.raw(), 0, TY_I64);
+            let n2 = emit_op(&mut fcfg, OpCode::ISub, m_in, pf, n.raw(), c2.raw(), 0, TY_I64);
+            let r1 = emit_op(&mut fcfg, OpCode::Call, m_in, NodeFlags::EMPTY, 2, n1.raw(), NodeId::NONE.raw(), TY_I64);
+            let r2 = emit_op(&mut fcfg, OpCode::Call, m_in, NodeFlags::EMPTY, 2, n2.raw(), NodeId::NONE.raw(), TY_I64);
+            let sum = emit_op(&mut fcfg, OpCode::IAdd, m_in, pf, r1.raw(), r2.raw(), 0, TY_I64);
+            emit_op(&mut fcfg, OpCode::Return, m_in, tf, sum.raw(), 0, 0, TY_UNIT);
+            m.fn_sigs.push(mk_sig(2, "fib", vec![TY_I64], TY_I64));
+            m.functions.push(fcfg.finish(2, 1));
+
+            let mut mcfg = CfgBuilder::new();
+            let mb = mcfg.new_block();
+            mcfg.switch_to_block(mb);
+            let c8 = emit_const(&mut mcfg, 8, pf);
+            let half = emit_op(&mut mcfg, OpCode::Call, m_in, NodeFlags::EMPTY, 2, c8.raw(), NodeId::NONE.raw(), TY_I64);
+            let ans = emit_op(&mut mcfg, OpCode::IAdd, m_in, pf, half.raw(), half.raw(), 0, TY_I64);
+            emit_op(&mut mcfg, OpCode::Call, m_in, NodeFlags::EMPTY, 100, ans.raw(), NodeId::NONE.raw(), TY_UNIT);
+            emit_op(&mut mcfg, OpCode::Return, m_in, tf, ans.raw(), 0, 0, TY_UNIT);
+            m.fn_sigs.push(mk_sig(1, "main", Vec::new(), TY_I64));
+            m.functions.push(mcfg.finish(1, 1));
+            m.entry_fn_id = Some(1);
+            m
+        };
+
+        // Showcase 03: Outcome4 Async (branchless arithmetic + ShrS + Assert).
+        let s03 = {
+            let mut m = UpqModule::new("03_outcome4_async");
+            m.intern_default_types();
+            let mut dcfg = CfgBuilder::new();
+            let db = dcfg.new_block();
+            dcfg.switch_to_block(db);
+            let len = emit_op(&mut dcfg, OpCode::Param, m_in, pf, 0, 0, 0, TY_I64);
+            let epoch = emit_op(&mut dcfg, OpCode::Param, m_in, pf, 1, 0, 0, TY_I64);
+            let c0 = emit_const(&mut dcfg, 0, pf);
+            let c63 = emit_const(&mut dcfg, 63, pf);
+            let pos = emit_op(&mut dcfg, OpCode::ICmp, m_in, pf, epoch.raw(), c0.raw(), CmpPred::GtS as u32, TY_BOOL);
+            emit_op(&mut dcfg, OpCode::Assert, m_in, NodeFlags::EMPTY, pos.raw(), 0, 0, TY_UNIT);
+            let neg_len = emit_op(&mut dcfg, OpCode::ISub, m_in, pf, c0.raw(), len.raw(), 0, TY_I64);
+            let sign = emit_op(&mut dcfg, OpCode::ShrS, m_in, pf, neg_len.raw(), c63.raw(), 0, TY_I64);
+            let is_ok = emit_op(&mut dcfg, OpCode::ISub, m_in, pf, c0.raw(), sign.raw(), 0, TY_I64);
+            let code = emit_op(&mut dcfg, OpCode::IMul, m_in, pf, is_ok.raw(), len.raw(), 0, TY_I64);
+            emit_op(&mut dcfg, OpCode::Return, m_in, tf, code.raw(), 0, 0, TY_UNIT);
+            m.fn_sigs.push(mk_sig(2, "dispatch_frame", vec![TY_I64, TY_I64], TY_I64));
+            m.functions.push(dcfg.finish(2, 1));
+
+            let mut mcfg = CfgBuilder::new();
+            let mb = mcfg.new_block();
+            mcfg.switch_to_block(mb);
+            let c64 = emit_const(&mut mcfg, 64, pf);
+            let c1 = emit_const(&mut mcfg, 1, pf);
+            let res = emit_op(&mut mcfg, OpCode::Call, m_in, NodeFlags::EMPTY, 2, c64.raw(), c1.raw(), TY_I64);
+            emit_op(&mut mcfg, OpCode::Return, m_in, tf, res.raw(), 0, 0, TY_UNIT);
+            m.fn_sigs.push(mk_sig(1, "main", Vec::new(), TY_I64));
+            m.functions.push(mcfg.finish(1, 1));
+            m.entry_fn_id = Some(1);
+            m
+        };
+
+        // Showcase 04: CT MAC (StructNew + StructProj + BitXor + BitOr + CtSelect).
+        let s04 = {
+            let mut m = UpqModule::new("04_ct_mac");
+            m.intern_default_types();
+            let mut vcfg = CfgBuilder::new();
+            let vb = vcfg.new_block();
+            vcfg.switch_to_block(vb);
+            let exp = emit_op(&mut vcfg, OpCode::Param, m_in, pf, 0, 0, 0, TY_I64);
+            let act = emit_op(&mut vcfg, OpCode::Param, m_in, pf, 1, 0, 0, TY_I64);
+            let e0 = emit_op(&mut vcfg, OpCode::StructProj, m_in, pf, exp.raw(), 0, 0, TY_I64);
+            let a0 = emit_op(&mut vcfg, OpCode::StructProj, m_in, pf, act.raw(), 0, 0, TY_I64);
+            let e1 = emit_op(&mut vcfg, OpCode::StructProj, m_in, pf, exp.raw(), 1, 0, TY_I64);
+            let a1 = emit_op(&mut vcfg, OpCode::StructProj, m_in, pf, act.raw(), 1, 0, TY_I64);
+            let d0 = emit_op(&mut vcfg, OpCode::BitXor, m_in, pf, e0.raw(), a0.raw(), 0, TY_I64);
+            let d1 = emit_op(&mut vcfg, OpCode::BitXor, m_in, pf, e1.raw(), a1.raw(), 0, TY_I64);
+            let diff = emit_op(&mut vcfg, OpCode::BitOr, m_in, pf, d0.raw(), d1.raw(), 0, TY_I64);
+            let c0 = emit_const(&mut vcfg, 0, pf);
+            let c1 = emit_const(&mut vcfg, 1, pf);
+            let sel = emit_op(&mut vcfg, OpCode::CtSelect, m_in, pf, diff.raw(), c0.raw(), c1.raw(), TY_I64);
+            emit_op(&mut vcfg, OpCode::Return, m_in, tf, sel.raw(), 0, 0, TY_UNIT);
+            m.fn_sigs.push(mk_sig(2, "ct_verify_mac", vec![TY_I64, TY_I64], TY_I64));
+            m.functions.push(vcfg.finish(2, 1));
+
+            let mut mcfg = CfgBuilder::new();
+            let mb = mcfg.new_block();
+            mcfg.switch_to_block(mb);
+            let w0 = emit_const(&mut mcfg, 101, pf);
+            let w1 = emit_const(&mut mcfg, 202, pf);
+            let (eo, el) = mcfg.push_ext_operands(&[w0.raw(), w1.raw()]);
+            let t_exp = emit_op(&mut mcfg, OpCode::StructNew, m_ext, pf, eo, el, 0, TY_I64);
+            let (ao, al) = mcfg.push_ext_operands(&[w0.raw(), w1.raw()]);
+            let t_act = emit_op(&mut mcfg, OpCode::StructNew, m_ext, pf, ao, al, 0, TY_I64);
+            let ok = emit_op(&mut mcfg, OpCode::Call, m_in, NodeFlags::EMPTY, 2, t_exp.raw(), t_act.raw(), TY_I64);
+            emit_op(&mut mcfg, OpCode::Return, m_in, tf, ok.raw(), 0, 0, TY_UNIT);
+            m.fn_sigs.push(mk_sig(1, "main", Vec::new(), TY_I64));
+            m.functions.push(mcfg.finish(1, 1));
+            m.entry_fn_id = Some(1);
+            m
+        };
+
+        for (name, module, expect_bss, expect_csel) in [
+            ("01_payment_ledger", s01, true, false),
+            ("02_fib_compute", s02, false, false),
+            ("03_outcome4_async", s03, false, false),
+            ("04_ct_mac", s04, true, true),
+        ] {
+            let img = compile_module_aarch64(&module, A64TargetOs::Linux)
+                .unwrap_or_else(|e| panic!("AArch64 compile failed for {name}: {e}"));
+            let elf = emit_elf64_aarch64_from_image(&img);
+            let text_off = ELF64_A64_TEXT_FILE_OFFSET as usize;
+            assert_eq!(&elf[0..4], b"\x7FELF", "{name}: ELF magic");
+            assert_eq!(read_u16_le(&elf, 16), ET_EXEC, "{name}: ET_EXEC");
+            assert_eq!(read_u16_le(&elf, 18), EM_AARCH64, "{name}: EM_AARCH64");
+            assert_eq!(read_u64_le(&elf, 24), ELF64_A64_TEXT_VADDR, "{name}: e_entry");
+            let expected_phnum = if expect_bss { 3 } else { 2 };
+            assert_eq!(read_u16_le(&elf, 56), expected_phnum, "{name}: e_phnum");
+            assert_eq!(read_u32_le(&elf, text_off + 4), 0xD280_0BC8, "{name}: SYS_exit_group=94");
+            assert_eq!(read_u32_le(&elf, text_off + 8), 0xD400_0001, "{name}: SVC #0");
+
+            let words: Vec<u32> = elf[text_off..].as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
+            if expect_bss {
+                assert!(!img.bss_fixups.is_empty(), "{name}: expected BSS ADRP fixups");
+                let bss_vaddr = read_u64_le(&elf, 64 + 56 + 16);
+                for &fix_off in &img.bss_fixups {
+                    let pc_vaddr = ELF64_A64_TEXT_VADDR + (fix_off as u64);
+                    let w = read_u32_le(&elf, text_off + fix_off);
+                    let resolved = ((pc_vaddr & !0xFFF) as i64) + (decode_adrp_page_delta(w) << 12);
+                    assert_eq!(resolved as u64, bss_vaddr, "{name}: ADRP relocation must target bss_vaddr");
+                }
+            }
+            if expect_csel {
+                assert!(words.contains(&0x9A8B_1149), "{name}: expected branchless CSEL X9, X10, X11, NE");
+            }
+        }
     }
 }

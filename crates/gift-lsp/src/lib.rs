@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! 1M-LOC incremental LSP & AI-Native MCP server crate for Gift Clean Spec v1.0.
 
+#[cfg(feature = "industrial-lsp")]
+pub mod ide_features;
 pub mod json_rpc;
 pub mod mcp_bridge;
 pub mod stdio_servers;

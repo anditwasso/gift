@@ -100,6 +100,26 @@ pub fn emit_rust_2024_interop(module: &UpqModule) -> String {
     out
 }
 
+/// Fail-closed Rust 2024 bindgen that rejects exporting functions returning a `Secret` type.
+///
+/// # Errors
+/// Returns an error if any non-builtin exported function returns a `Secret`-tainted type.
+pub fn emit_rust_2024_interop_checked(module: &UpqModule) -> Result<String, String> {
+    for sig in &module.fn_sigs {
+        if BuiltinIntrinsic::from_name(&sig.name).is_some() || sig.name.starts_with("__gift_") {
+            continue;
+        }
+        if module.type_by_id(sig.ret_type).is_some_and(|t| t.is_secret) {
+            return Err(format!(
+                "secret boundary violation: exported function `{}` returns secret type `{}`",
+                sig.name,
+                module.type_by_id(sig.ret_type).map_or("Secret", |t| t.name.as_str())
+            ));
+        }
+    }
+    Ok(emit_rust_2024_interop(module))
+}
+
 /// Converts an arbitrary module or type name into a valid ASCII UpperCamelCase Rust 2024 identifier.
 #[must_use]
 pub fn sanitize_type_ident(raw: &str) -> String {
@@ -271,6 +291,12 @@ fn emit_type_struct(out: &mut String, info: &IrTypeInfo, ident: &str) {
             "Mandatory 1-byte `GFABI1` ZST sentinel (`ZERO-PAD-INVARIANT`).",
             String::from("pub _zst_sentinel: u8,"),
             String::from("Self { _zst_sentinel: 0 }"),
+        )
+    } else if info.is_secret {
+        (
+            "Encapsulated `Secret` `GFABI1` payload bytes (private; never exposed to public serializers).",
+            format!("_redacted_raw_bytes: [u8; {eff_size}],"),
+            format!("Self {{ _redacted_raw_bytes: [0u8; {eff_size}] }}"),
         )
     } else {
         (
@@ -565,5 +591,26 @@ mod tests {
             assert!(emitted.contains(expected));
         }
         assert!(has_balanced_braces(&emitted));
+    }
+
+    #[test]
+    fn secret_types_encapsulate_bytes_and_reject_secret_returns() {
+        let mut module = sample_module();
+        let emitted = emit_rust_2024_interop_checked(&module).expect("no secret return");
+        assert!(emitted.contains("_redacted_raw_bytes: [u8; 32],"));
+        assert!(!emitted.contains("pub raw_bytes: [u8; 32],"));
+
+        module.fn_sigs.push(mk_fn(
+            5,
+            "leak_session_key",
+            &[],
+            TypeId(12),
+            ZoneTag::ZoneB,
+            false,
+            &[],
+            UnwindTier::NoUnwind,
+        ));
+        let err = emit_rust_2024_interop_checked(&module).expect_err("must reject secret return");
+        assert!(err.contains("secret boundary violation"));
     }
 }

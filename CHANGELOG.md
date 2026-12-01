@@ -2,12 +2,37 @@
 
 All notable changes to Gift are documented in this file.
 
-The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/). Live engineering status is tracked in [PROJECT_STATUS.md](PROJECT_STATUS.md), measured footprints are tracked in [BENCHMARKS.md](BENCHMARKS.md), and remaining `v0.3 -> v1.0` work is tracked in [OPEN_GAPS.md](OPEN_GAPS.md).
+The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/). Live engineering status is tracked in [PROJECT_STATUS.md](PROJECT_STATUS.md), measured footprints are tracked in [BENCHMARKS.md](BENCHMARKS.md), and remaining `v0.3 -> v1.0` gaps and honest CI/proof boundaries are tracked in [OPEN_GAPS.md](OPEN_GAPS.md).
 
-## [0.2.0] - 2026-11-30
+## [Unreleased] - Wave 25 (Production Readiness & Ecosystem Polish)
 
 ### Added
 
+- **Multi-File `std.*` Linking**: Wired multi-file `std.*` module resolution and linking across the 58 `std/*.gift` standard library modules in the compiler pipeline.
+- **OS, Async & Arena Runtime (`crates/gift-runtime`)**: Added OS runtime services (`os_runtime.rs`), cooperative deterministic async scheduler (`async_sched.rs`), and bump/region arena allocator (`arena.rs`) alongside `UpqVm`, `SimRuntime`, and deny-by-default `CapabilityGate`.
+- **Multi-Target Binary Parity (`crates/gift-codegen`)**: Added ad-hoc `LC_CODE_SIGNATURE` signing support for macOS ARM64 Mach-O64 (`--target aarch64-macho64`), hardened Windows x86-64 PE64 (`--target pe64`), and verified headless Node.js Wasm32 (`--target wasm`) execution parity against Linux x86-64 ELF64 and `UpqVm`. *(Note: native macOS ARM64 and Windows x86-64 host CI runners remain open; see [OPEN_GAPS.md](OPEN_GAPS.md).)*
+- **Full LSP 3.17 & VS Code Extension (`crates/gift-lsp`, `editors/`)**: Expanded `giftc lsp --stdio` to full LSP 3.17 diagnostics, navigation, hover, and completion capabilities, paired with a packaged VS Code extension.
+- **Stage-1/2 Bootstrap Wiring & Lean 4 L2 Refinement (`compiler/`, `proofs/lean4/`)**: Advanced Stage-1/2 self-hosting bootstrap compilation over `compiler/zone_{a,b,c}/*.gift` and added Lean 4.36.0 L2 refinement bridges on top of the `0 sorry` / `0 custom axiom` L1 meta-theory. *(L3 mechanical Rust-to-Lean extraction via Charon/Aeneas remains open.)*
+- **Day-2 SRE Tooling (`bin/gift-ops`, `crates/gift-ops-core`)**: Hardened Day-2 operations, telemetry export, chaos/PITR workflows, and SBOM/provenance workflows.
+- **6th Flagship E2E Showcase (`examples/v1_showcase/06_crypto_ledger_e2e.gift`)**: Added a self-contained authenticated crypto vault ledger combining wire-tagged structs (`AuthTag`, `VaultLedger`), `match` tier fee dispatch, bounded `for` loops, inline `always`/`keep`/`never` contracts, and branchless constant-time 256-bit tag verification (`giftc run` exit `998`, verified across `giftc check`, `giftc verify`, Linux ELF64, Node.js Wasm32, Cranelift, PE64, Mach-O64, and Rust-0).
+
+### Changed
+
+- **Browser Playground (`playground/index.html`, `playground/README.md`)**: Upgraded the offline zero-CDN playground from legacy `0.1.0` P-1 22-keyword syntax to **Gift `v0.2.0` Clean Spec v1.0 (21-word lexicon: 17 global + 2 contextual + 2 loop-only)**, added `#` wire-tag and bitwise/implication operator lexing (`#`, `^`, `&`, `<<`, `>>`, `==>`, `<==>`), and replaced stale presets with 5 live compiler-verified `examples/v1_showcase/` presets (defaulting to `06_crypto_ledger_e2e.gift`).
+- **Synchronized Top-Level Governance Docs**: Updated `OPEN_GAPS.md`, `PROJECT_STATUS.md`, `ROADMAP.md`, and `CHANGELOG.md` to reflect Wave 24–25 engineering reality and explicit L3/CI boundaries.
+
+## [0.2.0] - 2026-11-30 (Waves 22–24)
+
+### Added
+
+- **Wave 24 — 14-Track Total P0/P1 Red-Team Purge**:
+  - Upgraded Wall 2 verification to real cryptographic **`GFC3-CERT-v1`** proof-certificate verification and substantive logic across all **12 `#![no_std]` microkernels** (`tcb/gift-mk-*`), with **0 external dependencies** in Wall 2 (`gift-tcb-core`, `tcb/gift-mk-*`, `gift-verdict-mux`, `bin/gift-verifier`).
+  - Achieved **4/4 semantic parity** across Linux x86-64 ELF64, Cranelift (`--target cranelift`), Wasm32 (`--target wasm`), and Masterpiece Rust-0 (`--target rust0`).
+  - Wired real type checking (`gift-typeck`), linear memory/Perceus checking (`gift-mem`), capability/effect checking (`gift-effect`), and VCGen (`gift-verify`), and activated live `egg`, `blake3`, and `wasm-encoder` passes in Wall 1.
+  - Upgraded all **58 `std/*.gift`** modules and **9 `compiler/zone_{a,b,c}/*.gift`** bootstrap sources; purged ICU4X completely.
+- **Wave 22–23 — Full Anti-NIH Industrial Wheel Stack & Release Size Optimization**:
+  - Enabled audited industrial wheels by default in Wall 1 (`cranelift-*`, `wasm-encoder`, `wasmparser`, `egg`, `blake3`, `lsp-types`, `serde`, `serde_json`, `toml`, `clap`, `miette`) while preserving `--no-default-features` for 0-dep Tier-1 bootstrap and keeping Wall 2 strictly 0-dep and air-gapped.
+  - Applied L1–L4 release size optimization (`12M -> 3.1M` `giftc`, `302 KB` stripped / `132 KB` xz `gift-verifier`) and source-faithful Rust-0 variable naming and struct lowering.
 - **All 5/5 `λ_GUA` Lower-Bound-Saturated Optimal Algorithms (LIVE & Unit-Tested in Rust 2024)**:
   1. **SSA Chordal `O(|V| + |E|)` LexBFS-PEO Exact Coloring** (`crates/gift-codegen/src/ssa_graph_color.rs`: `lex_bfs_peo`, `is_perfect_elimination_order`, `color_chordal_ssa_peo`, paired with George-Appel IRC `allocate_registers_irc` and `verify_irc_coloring`).
   2. **On-Demand Local CEGAR Packed-Octagon (`±x ± y <= c`) Domain Lifting** (`crates/gift-verify/src/range_cert.rs`: `OctagonZone`, `DEFAULT_OCTAGON_FUEL`, `lift_cegar_octagon_refinement`).
@@ -16,44 +41,23 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   5. **Zero-Proof-Tax Principal Inference** (`crates/gift-typeck/src/jpi5.rs`: `Multiplicity::{Zero, One, Omega}`, `PrincipalJudgment`, `infer_zero_tax_principal`).
 - **Shared `gift-ir::unified_kernel` (`crates/gift-ir/src/unified_kernel.rs`, `501` LOC)**:
   - Unified `UnionFind`, `MonotoneLattice` (`Lattice` + `solve_monotone_fixed_point` / `FixedPointOutcome`), `ClosedInterval`, and `node_operand_ids` across `egraph`, `sccp_gvn_licm`, `alias_escape_sroa`, `liveness_layout`, `structurizer`, `sea_of_nodes_gcm`, `loop_opt`, `ipo_inliner`, `polyhedral_vec`, `persisted_cps_emit`, `jpi5`, and `congruence_euf_arith` (plus `isel_sched` and `range_cert`).
-- **Star-11 Clean Spec v1.0 Overhaul Across 27 Zero-Dependency Crates**:
-  - Re-architected the workspace into 27 Rust 2024 crates (`MSRV 1.100`, `resolver = "3"`, `0` external Cargo dependencies, `#![forbid(unsafe_code)]`, deterministic `BTreeMap`/`BTreeSet` data structures with zero `HashMap`/`RandomState`):
+- **Star-11 Clean Spec v1.0 Overhaul Across 27 Rust 2024 Crates**:
+  - Re-architected the workspace into 27 Rust 2024 crates (`MSRV 1.100`, `resolver = "3"`, `27/27` `#![forbid(unsafe_code)]`, `0` cycles, `0` Layer-2 lateral edges):
     - **11 Core Crates (`crates/`)**: `gift-tcb-core`, `gift-ir`, `gift-syntax`, `gift-typeck`, `gift-mem`, `gift-effect`, `gift-verify`, `gift-codegen`, `gift-runtime`, `gift-lsp`, and `gift-ops-core`.
     - **13 Wall 2 TCB Crates (`tcb/`)**: 12 `#![no_std]` microkernels (`gift-mk-src-za`, `gift-mk-memir`, `gift-mk-mach-rv64`, `gift-mk-mach-a64`, `gift-mk-mach-x86`, `gift-mk-mach-wasm`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mmio-svd`, `gift-mk-rtic-srp`, `gift-mk-mpk-x86`, `gift-mk-crypto-ct`) plus `gift-verdict-mux`.
     - **3 CLI Binaries (`bin/`)**: `giftc`, `gift-verifier`, and `gift-ops`.
-  - Locked the 21-word Clean Spec v1.0 (`202` expanded BNF rules, `0` LL(1) conflicts, `128-bit` `UpqNode` IR with `101` opcodes, `17` byte-exact wire structs, `98` diagnostics, and `64/64` adversarial Red-Team vectors in `tests/redteam/manifest_check.rs`), verified by [spec/machine/check_clean_spec.py](spec/machine/check_clean_spec.py) and [scripts/verify_v02_world_standard.py](scripts/verify_v02_world_standard.py).
-  - Published architectural standards [docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md](docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md), [docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md](docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md), [docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md](docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md), and [docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md](docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md).
-- **0-`rustc` 8-Target Native, Wasm32, SPIR-V & Handcrafted Rust-0 Backends (`crates/gift-codegen`)**:
-  - Direct machine-code, bytecode, and Rust-0 emission from `UpqModule` without invoking `rustc` (measured on `examples/v1_showcase/02_fib_compute.gift`):
-    - **Linux x86-64 ELF64** (`--target elf64`, `4,513 B`, `crates/gift-codegen/src/elf64.rs` + `x86_64.rs`)
-    - **Windows x86-64 PE32+ `.exe`** (`--target pe64`, `2,048 B`, `crates/gift-codegen/src/pe64.rs`)
-    - **Linux AArch64 ELF64** (`--target aarch64-elf64`, `4,608 B`, `crates/gift-codegen/src/aarch64.rs`)
-    - **macOS ARM64 Mach-O64** (`--target aarch64-macho64`, `49,152 B`, `crates/gift-codegen/src/macho64.rs`)
-    - **Linux RISC-V 64 ELF64** (`--target riscv64-elf64`, `4,700 B`, `crates/gift-codegen/src/riscv64.rs`)
-    - **Deterministic WebAssembly 32 (`Wasm-Det`)** (`--target wasm`, `252 B`, `crates/gift-codegen/src/wasm_emit.rs`)
-    - **SPIR-V GPU Bytecode** (`--target spirv`, `876 B`, `crates/gift-codegen/src/spirv_emit.rs`)
-    - **Handcrafted Rust-0 (Rust 2024)** (`--target rust0`, `2,843 B` with `2` `VerifiedRange` certs and real parameter names, `crates/gift-codegen/src/rust0_masterpiece.rs`)
-- **Complete 12-Pass Optimization & Synthesis Pipeline (`crates/gift-ir`, `crates/gift-verify`, `crates/gift-effect`, `crates/gift-codegen`)**:
-  - Wired the deterministic 12-pass pipeline: `IPO L1i Inliner -> SCCP/GVN/LICM -> E-Graph -> Click GCM -> Polyhedral GCD/Banerjee + SLP -> Pettis-Hansen -> LexBFS-PEO Chordal & George-Appel IRC -> ReprSynth -> VerifiedRange/CEGAR Octagon Proof Erasure -> Native AVX2/NEON + PersistedCps/CALM + Handcrafted Rust-0`.
-- **3-Zone Ejectable Rust 2024 Workspace (`giftc eject`) & 4-Language Polyglot Bindgen (`giftc bindgen`)**:
-  - Added `giftc eject` for 3-Zone ejectable Rust 2024 workspace generation and automated soundness auditing (`emit_masterpiece_rust0`, `emit_single_crate_rust0`, `audit_rust0_masterpiece` in `crates/gift-codegen/src/rust0_masterpiece.rs`) with `VerifiedRange` proof erasure and preserved parameter names.
-  - Added 4-language polyglot FFI binding generation via `giftc bindgen --lang rust|ts|python|wit` (`crates/gift-codegen/src/rust_bindgen.rs`, `crates/gift-codegen/src/polyglot_bindgen.rs`).
+  - Locked the 21-word Clean Spec v1.0 (`202` expanded BNF rules, `0` LL(1) conflicts, `128-bit` `UpqNode` IR with `101` opcodes, `17` byte-exact wire structs, `98` diagnostics, and `64/64` adversarial Red-Team vectors in `tests/redteam/manifest_check.rs`).
+- **Multi-Target Native, Wasm32, SPIR-V & Handcrafted Rust-0 Backends (`crates/gift-codegen`)**:
+  - Supported Linux x86-64 ELF64, Cranelift host/cross objects, Windows x86-64 PE32+ (`.exe`), Linux AArch64 ELF64, macOS ARM64 Mach-O64, Linux RISC-V 64 ELF64, Wasm32 (`wasm-encoder` + `wasmparser`), SPIR-V GPU bytecode, Handcrafted Rust-0 (`giftc eject`), and 4-language polyglot bindgen (`rust` | `ts` | `python` | `wit`).
 - **Representation Inspection (`giftc inspect`) & Differential Oracle Verification (`--verify-diff`)**:
-  - Added `giftc inspect <file.gift>` to inspect compiler-synthesized representations (`ReprSynth`), `VerifiedRange` proof-erasure certificates, and optimization passes per the Observability Symmetry Law.
-  - Added `--verify-diff` on `giftc build` to cross-check semantic equivalence of compiled outputs against the deterministic `UpqVm` oracle (`crates/gift-runtime/src/diff_oracle.rs`).
-- **Wall 2 Zero-Dependency TCB (`L2`) & 93 Lean 4.36.0 Proof Modules (`L1`)**:
-  - Delivered `crates/gift-tcb-core` (`1,695 / 2,000 SLOC`, `#![no_std]`, out-degree `0`, `GFC3-v1` proof-certificate verifier + SHA-256 kernel), `tcb/gift-verdict-mux` (`158 / 220 SLOC`), `bin/gift-verifier` (`315 / 400 SLOC`), and all 12 `#![no_std]` `tcb/gift-mk-*` microkernels (`182–349 / 450 SLOC` each), mechanically enforced by [scripts/check_tcb_sloc.py](scripts/check_tcb_sloc.py) and [scripts/check_star11_dag.py](scripts/check_star11_dag.py).
-  - Expanded the Lean 4.36.0 formal proof library under `proofs/lean4/` to **93 modules / 1,736 public theorems / `0 sorry` / `0 admit` / `0 custom axiom`** (`L1` abstract-model proofs; `L2` independent checkers + 3-way differential oracle + `ddmin`; `L3` end-to-end certified compiler bisimulation not yet claimed in `v0.2.0`).
-- **Deterministic `UpqVm`, `58` `std.*` Modules, `9` Bootstrap Sources & `4` Showcase Programs**:
-  - Added deterministic `UpqVm` execution, `SimRuntime` (`GFTREC01`), and deny-by-default `CapabilityGate` flags (`--allow-net`, `--allow-fs`, `--allow-clock`, `--allow-env`, `--allow-ai`) in `crates/gift-runtime`.
-  - Populated `58` standard library modules under `std/`, `9` 3-zone bootstrap compiler files under `compiler/` (`zone_a`, `zone_b`, `zone_c`), and `4` showcase programs under `examples/v1_showcase/` (`01_payment_ledger.gift`, `02_fib_compute.gift`, `03_outcome4_async.gift`, `04_ct_mac.gift`).
-  - Wired unified developer and ops CLIs: `giftc` (`build` with `--verify-diff`, `check`, `run`, `verify`, `inspect`, `eject`, `doctor`, `test`, `fmt`, `doc`, `lint`, `fix`, `lsp`, `pkg`, `compat-check`, `bindgen`, `mcp`), `gift-verifier` (`--gates`, `--self-test`, `--verify-gfc3`), and `gift-ops` (`pkg`, `sysroot`, `ddc`, `publish`, `pitr`, `chaos`, `telemetry`, `sbom`, `calibrate`).
+  - Added `giftc inspect <file.gift>` and `giftc build --verify-diff` against the deterministic `UpqVm` oracle (`crates/gift-runtime/src/diff_oracle.rs`).
+- **Lean 4.36.0 Formal Proof Library (`proofs/lean4/`)**:
+  - Expanded to **93 modules / 1,790 theorems (`1,745` public + `45` private) / `0 sorry` / `0 admit` / `0 custom axiom`** (`L1` abstract-model proofs).
 
 ### Changed
 
 - **Cumulative Waves 14–18 Net Code Reduction (`121,597 -> 81,962` LOC across `crates+bin`, `-39,635` net LOC, `-32.6%`)**:
-  - Unified duplicate lattice, union-find, interval, and operand-extraction paths onto `gift-ir::unified_kernel`, compressed `opt.rs` (`1,396 -> 344` LOC), `regalloc.rs` (`924 -> 249` LOC), and `wasm_spirv.rs` (`610 -> 159` LOC) into thin compatibility facades, deduplicated `rust0_masterpiece.rs` (`5,106 -> 3,654` LOC), and applied table-driven ISA/frontend compression while keeping Wall 2 `tcb/` untouched. Wave 19 (`wave19/batch-42file-sweep`) batch compression sweep is currently in progress.
-- Eliminated all third-party Cargo dependencies across all 27 workspace crates (`0` external crates in `Cargo.toml` / `Cargo.lock`) for supply-chain reproducibility and zero-dependency Wall 2 TCB auditing.
+  - Unified duplicate lattice, union-find, interval, and operand-extraction paths onto `gift-ir::unified_kernel`, compressed `opt.rs`, `regalloc.rs`, and `wasm_spirv.rs` into thin compatibility facades, and deduplicated `rust0_masterpiece.rs` while keeping Wall 2 `tcb/` isolated.
 - Consolidated preflight enforcement under [scripts/verify_v02_world_standard.py](scripts/verify_v02_world_standard.py) and [justfile](justfile) (`just wave0-gate`).
 
 ### Removed / Archived

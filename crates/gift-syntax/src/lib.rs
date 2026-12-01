@@ -15,9 +15,11 @@ pub mod lexer;
 pub mod lint;
 pub mod lower;
 pub mod migrate;
+pub mod module_loader;
 pub mod parser;
 pub mod token;
 
+pub use module_loader::{LoadedModuleInfo, LoadedProgram, ModuleLoadError, ModuleLoader, TreeShakeStats};
 pub use parser::{ParseResult, parse};
 
 /// Diagnostic code emitted when an identifier starts with a double underscore (`__*`).

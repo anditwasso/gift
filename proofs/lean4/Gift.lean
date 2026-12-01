@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MPL-2.0
--- Umbrella root module for the Gift formal verification suite (82 checked leaf Gift.* modules (71 repo-fused + 11 Clean Spec v1.0 Gift.V1.*)).
+-- Umbrella root module for the Gift formal verification suite (84 checked leaf Gift.* modules: 71 repo-fused + 11 Clean Spec v1.0 Gift.V1.* + 2 L2 Wire/IR Refinement Gift.Refinement.*).
 import Gift.Core
 import Gift.Frontend
 import Gift.Semantics
@@ -9,3 +9,5 @@ import Gift.Wall2
 import Gift.Integration
 import Gift.Security.Gift69_CapabilityAndTimeTravel
 import Gift.V1
+import Gift.Refinement.Gfc3WireRefinement
+import Gift.Refinement.BackendBisimulation

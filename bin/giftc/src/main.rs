@@ -25,7 +25,7 @@ use gift_mem::check_upq_function_mem;
 use gift_runtime::{CapFlag, CapabilityGate, STD_MODULES, SimRuntime, UpqVm, diff_oracle::run_vm_differential};
 use gift_syntax::{
     doc::extract_docs, fmt::{FormatConfig, format_source}, lexer::lex, lint::LintEngine,
-    lower::lower_source_file, parser::parse,
+    lower::lower_source_file, module_loader::{ModuleLoader, TreeShakeStats}, parser::parse,
 };
 use gift_typeck::check_upq_module;
 use gift_verify::{
@@ -295,6 +295,8 @@ struct FrontendOutput {
     checked_functions: usize,
     checked_types: usize,
     checked_nodes: usize,
+    loaded_modules: usize,
+    tree_shake: TreeShakeStats,
 }
 
 struct VerifySummary { obligations_proved: usize, certificate: Gfc3Certificate }
@@ -354,9 +356,27 @@ fn write_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<(), Stri
 }
 
 fn load_and_compile(path: &str) -> Result<(String, FrontendOutput), String> {
-    let src = read_source(path)?;
-    let front = compile_frontend(path, &src)?;
-    Ok((src, front))
+    let loaded = ModuleLoader::new()
+        .load_file(path)
+        .map_err(|e| format!("module load failed on {path}: {e}"))?;
+    let mut front = compile_frontend(path, &loaded.merged_source)?;
+    front.loaded_modules = loaded.module_order.len();
+    front.tree_shake = loaded.tree_shake;
+    Ok((loaded.merged_source, front))
+}
+
+fn format_link_summary(front: &FrontendOutput) -> String {
+    if front.loaded_modules > 1 || front.tree_shake.pruned_fns > 0 {
+        format!(
+            ", linked {} module(s), tree-shake {}/{} fn(s) kept ({} pruned)",
+            front.loaded_modules,
+            front.tree_shake.kept_fns,
+            front.tree_shake.total_fns,
+            front.tree_shake.pruned_fns
+        )
+    } else {
+        String::new()
+    }
 }
 
 fn module_name_from_path(path: &str) -> &str {
@@ -438,6 +458,12 @@ fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
         checked_functions: typeck.checked_functions,
         checked_types: typeck.checked_types,
         checked_nodes,
+        loaded_modules: 1,
+        tree_shake: TreeShakeStats {
+            total_fns: typeck.checked_functions,
+            kept_fns: typeck.checked_functions,
+            pruned_fns: 0,
+        },
     })
 }
 
@@ -646,23 +672,25 @@ fn run_check_or_verify(rest: &[String], force_verify: bool) -> Result<String, St
             "giftc: routed subcommand `check` (pass <file.gift> [--verify] [--emit-gfc3 <out.gfc3>])"
         }.into());
     };
-    let (src, front) = load_and_compile(path)?;
+    let (_src, front) = load_and_compile(path)?;
+    let raw_artifact_bytes = fs::read(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let link = format_link_summary(&front);
     let emit_gfc3 = flag_value(rest, "--emit-gfc3");
     if force_verify || has_flag(rest, "--verify") || emit_gfc3.is_some() {
-        let summary = verify_module(&front.module, src.as_bytes(), emit_gfc3.as_deref())?;
+        let summary = verify_module(&front.module, &raw_artifact_bytes, emit_gfc3.as_deref())?;
         let n = summary.certificate.bytes.len();
         if force_verify {
             let cert = emit_gfc3.as_deref().map_or_else(|| format!(", GFC3 certificate {n} bytes"), |o| format!(", emitted {o} ({n} bytes)"));
-            return Ok(format!("giftc verify OK: {path} ({} fn(s), {} obligation(s) proved{cert})", front.checked_functions, summary.obligations_proved));
+            return Ok(format!("giftc verify OK: {path} ({} fn(s), {} obligation(s) proved{link}{cert})", front.checked_functions, summary.obligations_proved));
         }
         let cert = emit_gfc3.as_deref().map_or_else(|| format!(", GFC3 ({n} bytes)"), |o| format!(", GFC3 -> {o} ({n} bytes)"));
         return Ok(format!(
-            "giftc check+verify OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), {} obligation(s) proved{cert})",
+            "giftc check+verify OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), {} obligation(s) proved{link}{cert})",
             front.token_count, front.checked_functions, front.checked_types, front.checked_nodes, summary.obligations_proved
         ));
     }
     Ok(format!(
-        "giftc check OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), 0 errors)",
+        "giftc check OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), 0 errors{link})",
         front.token_count, front.checked_functions, front.checked_types, front.checked_nodes
     ))
 }
@@ -695,7 +723,8 @@ fn run_build(rest: &[String]) -> Result<String, String> {
             .map_err(|e| format!("failed to chmod +x {out_path}: {e}"))?;
     }
 
-    Ok(format!("giftc build OK (0-rustc): {input} -> {out_path} ({}, {} bytes, {opt_note})", target.label(), bytes.len()))
+    let link = format_link_summary(&front);
+    Ok(format!("giftc build OK (0-rustc): {input} -> {out_path} ({}, {} bytes, {opt_note}{link})", target.label(), bytes.len()))
 }
 
 fn run_eject(rest: &[String]) -> Result<String, String> {
@@ -747,7 +776,8 @@ fn run_exec(rest: &[String]) -> Result<String, String> {
     let (_, front) = load_and_compile(path)?;
     let res = UpqVm::new().with_gate(build_capability_gate(rest))
         .run_module(&front.module).map_err(|e| format!("runtime error on {path}: {e}"))?;
-    let summary = format!("giftc run OK: {path} (exit={}, steps={})", res.exit_value, res.steps);
+    let link = format_link_summary(&front);
+    let summary = format!("giftc run OK: {path} (exit={}, steps={}{link})", res.exit_value, res.steps);
     if res.stdout.is_empty() { Ok(summary) } else { Ok(format!("{}\n{summary}", res.stdout.trim_end_matches('\n'))) }
 }
 
@@ -1207,5 +1237,34 @@ mod tests {
         let va = verify_module(&fa.module, src_a.as_bytes(), None).expect("verify alpha");
         let vb = verify_module(&fb.module, src_b.as_bytes(), None).expect("verify beta");
         assert_ne!(va.certificate.vc_sha256, vb.certificate.vc_sha256);
+    }
+
+    #[test]
+    fn build_target_pe64_and_macho64_dispatch_and_emit() {
+        assert_eq!(parse_build_target(&args(&["--target", "pe64"])), Ok(BuildTarget::Pe64));
+        assert_eq!(parse_build_target(&args(&["--target", "macho64"])), Ok(BuildTarget::Aarch64Macho64));
+        let front = compile_frontend("target_smoke.gift", SMOKE_42).expect("frontend succeeds");
+        let pe = super::emit_target_bytes(BuildTarget::Pe64, &front.module).expect("pe64 emit");
+        assert!(pe.len() >= 64 && &pe[0..2] == b"MZ", "expected PE64 MZ header");
+        let macho = super::emit_target_bytes(BuildTarget::Aarch64Macho64, &front.module).expect("macho64 emit");
+        assert!(macho.len() >= 32 && macho[0..4] == [0xCF, 0xFA, 0xED, 0xFE], "expected Mach-O64 magic");
+    }
+
+    #[test]
+    fn multifile_stdlib_showcase_links_treeshakes_and_runs() {
+        let workspace_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(std::path::Path::parent)
+            .expect("workspace root")
+            .to_path_buf();
+        let showcase = workspace_root.join("examples/v1_showcase/05_multifile_stdlib_app.gift");
+        if showcase.is_file() {
+            let path_str = showcase.to_str().expect("utf8 path");
+            let (_, front) = super::load_and_compile(path_str).expect("multifile stdlib compiles");
+            assert!(front.loaded_modules >= 3, "expected entry + std modules, got {}", front.loaded_modules);
+            assert!(front.tree_shake.pruned_fns > 0, "expected dead stdlib fns pruned");
+            let vm_res = UpqVm::new().run_module(&front.module).expect("vm runs multifile app");
+            assert!(vm_res.exit_value > 0, "expected deterministic non-zero exit value, got {}", vm_res.exit_value);
+        }
     }
 }
