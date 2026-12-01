@@ -1,7 +1,7 @@
 //! Module-level GPQ-SSA IR container, type/signature metadata, comparison
 //! predicates, builtin intrinsics, and per-block CFG builder (`CfgBuilder`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::span::DebugSpan;
 use crate::upq::{
@@ -112,6 +112,12 @@ pub struct UpqModule {
     pub contracts: Vec<ContractDef>,
     pub entry_fn_id: Option<u64>,
     pub fn_param_names: BTreeMap<u64, Vec<String>>,
+    /// Source-level `bind` local variable names keyed by `fn_def_id -> (node_id -> name)`.
+    pub fn_local_names: BTreeMap<u64, BTreeMap<u32, String>>,
+    /// Source-level record field declarations keyed by `type_id.raw() -> Vec<(field_name, field_type)>`.
+    pub type_fields: BTreeMap<u32, Vec<(String, TypeId)>>,
+    /// Type IDs declared via `port` (capability interfaces rather than value structs).
+    pub port_type_ids: BTreeSet<u32>,
 }
 
 impl UpqModule {
@@ -168,6 +174,21 @@ impl UpqModule {
     #[must_use]
     pub fn param_name(&self, fn_def_id: u64, idx: usize) -> Option<&str> {
         self.fn_param_names.get(&fn_def_id)?.get(idx).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn local_name(&self, fn_def_id: u64, node_id: u32) -> Option<&str> {
+        self.fn_local_names.get(&fn_def_id)?.get(&node_id).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn fields_of(&self, id: TypeId) -> Option<&[(String, TypeId)]> {
+        self.type_fields.get(&id.raw()).map(Vec::as_slice)
+    }
+
+    #[must_use]
+    pub fn is_port_type(&self, id: TypeId) -> bool {
+        self.port_type_ids.contains(&id.raw())
     }
 }
 

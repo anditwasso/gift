@@ -62,3 +62,10 @@ mutex_atomic = "deny"
 mount_crate = "crates/gift-ir"
 tests_dir = "tests/redteam"
 owner = "W0-10"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

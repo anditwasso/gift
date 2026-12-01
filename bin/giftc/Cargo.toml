@@ -9,6 +9,7 @@ description = "Gift language compiler, checker, and developer CLI"
 [features]
 default = ["industrial-cli"]
 industrial-cli = ["dep:clap", "dep:miette"]
+cranelift-cross = ["gift-codegen/cranelift-cross"]
 
 [dependencies]
 gift-ir = { path = "../../crates/gift-ir" }
@@ -20,8 +21,8 @@ gift-verify = { path = "../../crates/gift-verify" }
 gift-codegen = { path = "../../crates/gift-codegen" }
 gift-runtime = { path = "../../crates/gift-runtime" }
 gift-lsp = { path = "../../crates/gift-lsp" }
-clap = { version = "4", features = ["derive"], optional = true }
-miette = { version = "7", features = ["fancy"], optional = true }
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"], optional = true }
+miette = { version = "7", default-features = false, features = ["fancy-no-backtrace"], optional = true }
 
 [lints]
 workspace = true

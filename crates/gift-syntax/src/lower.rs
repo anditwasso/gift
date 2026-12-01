@@ -399,7 +399,8 @@ impl<'a> ModuleLowerer<'a> {
                         let name = tok.text();
                         let _ = self.intern_effect(name);
                         let methods = u32::try_from(children_of_kind(item, SyntaxKind::PortMember).count()).unwrap_or(u32::MAX);
-                        self.intern_named_type(name, false, false, methods, 8, 8);
+                        let ty_id = self.intern_named_type(name, false, false, methods, 8, 8);
+                        self.module.port_type_ids.insert(ty_id.raw());
                     }
                 }
                 SyntaxKind::AlwaysDecl | SyntaxKind::KeepDecl | SyntaxKind::NeverDecl => {
@@ -435,8 +436,19 @@ impl<'a> ModuleLowerer<'a> {
                     children_of_kind(record_body, SyntaxKind::FieldDecl).count()
                 }
             };
+            let mut fields = Vec::new();
+            for field in children_of_kind(record_body, SyntaxKind::FieldDecl) {
+                let fname = first_lower_ident_token(field)
+                    .map_or_else(|| format!("field_{}", fields.len()), |t| t.text().to_string());
+                let fty = field.child_nodes().find(|c| c.kind().is_type())
+                    .map_or(TY_I64, |t| self.resolve_type_node(t));
+                fields.push((fname, fty));
+            }
             let fc = u32::try_from(count).unwrap_or(u32::MAX);
-            self.intern_named_type(name, false, false, fc, fc.saturating_mul(8), 8);
+            let ty_id = self.intern_named_type(name, true, false, fc, fc.saturating_mul(8), 8);
+            if !fields.is_empty() {
+                self.module.type_fields.insert(ty_id.raw(), fields);
+            }
         } else if let Some(sum_body) = child_of_kind(node, SyntaxKind::SumBody) {
             let variants: Vec<&CstNode> = children_of_kind(sum_body, SyntaxKind::VariantDecl).collect();
             let vc = u32::try_from(variants.len()).unwrap_or(u32::MAX);
@@ -533,8 +545,17 @@ impl<'a> ModuleLowerer<'a> {
             fn_lower.emit_return(ret_operand, fn_span);
         }
 
+        let raw_local_names = fn_lower.local_names;
         let (mut arena, node_map) = fn_lower.cfg.finish_with_node_map(pending.fn_def_id, 1);
         remap_arena_node_ids(&mut arena, &node_map);
+        if !raw_local_names.is_empty() {
+            let mut remapped = BTreeMap::new();
+            for (raw_id, name) in raw_local_names {
+                let final_id = remap_node_raw(raw_id, &node_map);
+                remapped.entry(final_id).or_insert(name);
+            }
+            self.module.fn_local_names.insert(pending.fn_def_id, remapped);
+        }
         arena
     }
 }
@@ -567,6 +588,7 @@ struct FnLowerer<'m, 's> {
     assigned_vars: HashSet<String>,
     loops: Vec<LoopContext>,
     next_slot_idx: u32,
+    local_names: BTreeMap<u32, String>,
 }
 
 impl<'m, 's> FnLowerer<'m, 's> {
@@ -585,6 +607,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
             assigned_vars,
             loops: Vec::new(),
             next_slot_idx: 0,
+            local_names: BTreeMap::new(),
         }
     }
 
@@ -599,6 +622,9 @@ impl<'m, 's> FnLowerer<'m, 's> {
     }
 
     fn bind_local(&mut self, name: String, init_val: NodeId, ty: TypeId, span: DebugSpan) {
+        if init_val.is_some() {
+            self.local_names.entry(init_val.raw()).or_insert_with(|| name.clone());
+        }
         if self.assigned_vars.contains(&name) {
             let slot = self.alloc_stack_slot(ty, span);
             self.emit_store(slot, init_val, span);
@@ -877,11 +903,33 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
     fn lower_struct_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let field_vals: Vec<u32> = children_of_kind(node, SyntaxKind::StructFieldInit)
-            .filter_map(first_expr_child)
-            .map(|expr| self.lower_expr(expr).0.raw())
-            .collect();
-        self.emit_ext_agg(OpCode::StructNew, &field_vals, TY_UNIT, span)
+        let struct_name = first_direct_token(node, SyntaxKind::UpperIdent)
+            .map(|t| t.text().to_string())
+            .or_else(|| node.child_nodes().find_map(|c| first_direct_token(c, SyntaxKind::UpperIdent).map(|t| t.text().to_string())));
+        let struct_ty = struct_name
+            .as_deref()
+            .and_then(|n| self.module_lowerer.type_by_name.get(n).copied())
+            .unwrap_or(TY_UNIT);
+        let mut named_vals: Vec<(Option<String>, u32)> = Vec::new();
+        for finit in children_of_kind(node, SyntaxKind::StructFieldInit) {
+            if let Some(expr) = first_expr_child(finit) {
+                let fname = first_lower_ident_token(finit).map(|t| t.text().to_string());
+                let val = self.lower_expr(expr).0.raw();
+                named_vals.push((fname, val));
+            }
+        }
+        let field_vals: Vec<u32> = if let Some(decl_fields) = self.module_lowerer.module.fields_of(struct_ty) {
+            let decl_names: Vec<String> = decl_fields.iter().map(|(n, _)| n.clone()).collect();
+            decl_names.iter().enumerate().map(|(idx, dname)| {
+                named_vals.iter()
+                    .find(|(n, _)| n.as_deref() == Some(dname.as_str()))
+                    .or_else(|| named_vals.get(idx))
+                    .map_or(NodeId::NONE.raw(), |&(_, v)| v)
+            }).collect()
+        } else {
+            named_vals.into_iter().map(|(_, v)| v).collect()
+        };
+        self.emit_ext_agg(OpCode::StructNew, &field_vals, struct_ty, span)
     }
 
     fn lower_unary(&mut self, node: &CstNode) -> (NodeId, TypeId) {
@@ -1220,13 +1268,28 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let Some(base_node) = first_expr_child(node) else {
             return (self.emit_const_int(0, span), TY_I64);
         };
-        let (base, _) = self.lower_expr(base_node);
-        let field_idx = direct_tokens(node)
+        let (base, base_ty) = self.lower_expr(base_node);
+        let field_tok = direct_tokens(node)
             .filter(|t| matches!(t.kind(), SyntaxKind::IntLit | SyntaxKind::UpperIdent) || is_lower_ident_token(t.kind()))
             .last()
-            .and_then(|t| t.text().parse::<u32>().ok())
-            .unwrap_or(0);
-        (self.emit_pure(OpCode::StructProj, [base.raw(), field_idx, 0], TY_I64, span), TY_I64)
+            .map(CstToken::text);
+        let (field_idx, field_ty) = if let Some(tok_str) = field_tok {
+            if let Ok(idx) = tok_str.parse::<u32>() {
+                let ty = self.module_lowerer.module.fields_of(base_ty)
+                    .and_then(|fs| fs.get(idx as usize))
+                    .map_or(TY_I64, |&(_, t)| t);
+                (idx, ty)
+            } else if let Some(fs) = self.module_lowerer.module.fields_of(base_ty)
+                && let Some((pos, &(_, ty))) = fs.iter().enumerate().find(|(_, (n, _))| n == tok_str)
+            {
+                (u32::try_from(pos).unwrap_or(0), ty)
+            } else {
+                (0, TY_I64)
+            }
+        } else {
+            (0, TY_I64)
+        };
+        (self.emit_pure(OpCode::StructProj, [base.raw(), field_idx, 0], field_ty, span), field_ty)
     }
 
     fn lower_index_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {

@@ -215,18 +215,18 @@ fn emit_single_crate_with_design_name(
     let mut out = String::with_capacity(8192);
     let mod_display = module_display_name(module);
     let emit_fused_sum = module_uses_slice_or_array_sum(module);
-    let lowered_sigs = pass1_borrow_elision(module, emit_fused_sum);
     let cert_index: BTreeMap<u32, &VerifiedRangeCert> = certs.iter().map(|c| (c.node_id, c)).collect();
 
     let _ = writeln!(out, "#![no_std]\n#![forbid(unsafe_code)]\n//! Zone A Rust-0 Masterpiece domain core generated for `{mod_display}`.\n");
     pass7_error_ergonomics(&mut out);
-    let primary_design_opt = pass5_zero_heap_types(&mut out, module, for_workspace);
+    let (primary_design_opt, type_names) = pass5_zero_heap_types(&mut out, module, for_workspace);
+    let lowered_sigs = pass1_borrow_elision(module, &type_names, emit_fused_sum);
 
     let fn_map: BTreeMap<u64, &BorrowElidedSig> = lowered_sigs.iter().map(|s| (s.fn_def_id, s)).collect();
     let mut entry_sig = None;
     for sig in &lowered_sigs {
         if sig.is_entry { entry_sig = Some(sig); }
-        emit_lowered_function(&mut out, sig, module.find_fn_by_id(sig.fn_def_id), &cert_index, &fn_map);
+        emit_lowered_function(&mut out, module, &type_names, sig, module.find_fn_by_id(sig.fn_def_id), &cert_index, &fn_map);
     }
     if emit_fused_sum {
         let _ = writeln!(
@@ -241,7 +241,7 @@ fn emit_single_crate_with_design_name(
     (normalize_whitespace(&out), primary_design)
 }
 
-fn pass1_borrow_elision(module: &UpqModule, emit_fused_sum: bool) -> Vec<BorrowElidedSig> {
+fn pass1_borrow_elision(module: &UpqModule, type_names: &BTreeMap<u32, String>, emit_fused_sum: bool) -> Vec<BorrowElidedSig> {
     let mut used_names = BTreeSet::from([String::from("main_entry")]);
     if emit_fused_sum { used_names.insert(String::from("fused_checked_sum")); }
     let mut result = Vec::with_capacity(module.fn_sigs.len());
@@ -262,13 +262,13 @@ fn pass1_borrow_elision(module: &UpqModule, emit_fused_sum: bool) -> Vec<BorrowE
                 }
                 cand
             };
-            (pname, String::from(map_rust_type(ty_id, false)))
+            (pname, map_rust_type_named(type_names, ty_id, false))
         }).collect();
         result.push(BorrowElidedSig {
             fn_def_id: sig.fn_def_id,
             rust_name,
             params,
-            ret_ty: String::from(map_rust_type(sig.ret_type, true)),
+            ret_ty: map_rust_type_named(type_names, sig.ret_type, true),
             is_entry: module.entry_fn_id == Some(sig.fn_def_id) || sig.name == "main",
             is_const_candidate: pass6_is_const_fn_candidate(sig, module.find_fn_by_id(sig.fn_def_id)),
         });
@@ -276,15 +276,26 @@ fn pass1_borrow_elision(module: &UpqModule, emit_fused_sum: bool) -> Vec<BorrowE
     result
 }
 
-fn pass5_zero_heap_types(out: &mut String, module: &UpqModule, require_design: bool) -> Option<String> {
+fn pass5_zero_heap_types(out: &mut String, module: &UpqModule, require_design: bool) -> (Option<String>, BTreeMap<u32, String>) {
     let mut primary_design = None;
     let mut used_types = BTreeSet::from([String::from("DomainError")]);
+    let mut type_names = BTreeMap::new();
     for info in &module.types {
-        if is_primitive_type(info) { continue; }
+        if is_primitive_type(info) || module.is_port_type(info.id) { continue; }
         let name = insert_unique_name(&mut used_types, sanitize_type_ident(&info.name), |b| format!("{b}{}", info.id.raw()));
+        type_names.insert(info.id.raw(), name);
+    }
+    for info in &module.types {
+        let Some(name) = type_names.get(&info.id.raw()).cloned() else { continue };
         match classify_type_layout(info) {
             TypeLayoutKind::UnitNewtype => emit_unit_newtype(out, &name),
-            TypeLayoutKind::Record => emit_zero_pad_record(out, &name, info.field_count),
+            TypeLayoutKind::Record => {
+                if let Some(fields) = module.fields_of(info.id) && !fields.is_empty() {
+                    emit_named_record(out, &name, fields, &type_names);
+                } else {
+                    emit_zero_pad_record(out, &name, info.field_count);
+                }
+            }
             TypeLayoutKind::DesignState => {
                 emit_design_state_struct(out, &name);
                 primary_design.get_or_insert(name);
@@ -296,7 +307,24 @@ fn pass5_zero_heap_types(out: &mut String, module: &UpqModule, require_design: b
         emit_design_state_struct(out, &fallback);
         primary_design = Some(fallback);
     }
-    primary_design
+    (primary_design, type_names)
+}
+
+fn emit_named_record(out: &mut String, name: &str, fields: &[(String, TypeId)], type_names: &BTreeMap<u32, String>) {
+    let _ = writeln!(out, "/// Source-faithful `#[repr(C)]` value record `{name}`.\n#[repr(C)]\n{DERIVE_COPY_EQ}\npub struct {name} {{");
+    let mut sanitized_fields = Vec::with_capacity(fields.len());
+    for (idx, (raw_fname, fty)) in fields.iter().enumerate() {
+        let fname = sanitize_field_ident(raw_fname, idx);
+        let rty = map_rust_type_named(type_names, *fty, false);
+        let _ = writeln!(out, "    /// Record field `{fname}`.\n    pub {fname}: {rty},");
+        sanitized_fields.push((fname, rty));
+    }
+    let _ = writeln!(out, "}}\n\nimpl {name} {{\n    /// Constructs a zero-initialized `{name}`.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn new() -> Self {{\n        Self {{");
+    for (fname, rty) in &sanitized_fields {
+        let _ = writeln!(out, "            {fname}: {},", default_value_for_rust_ty(rty));
+    }
+    out.push_str("        }\n    }\n}\n\n");
+    emit_default_impl(out, name, "Self::new()");
 }
 
 #[must_use]
@@ -458,17 +486,22 @@ struct InlinedExpr {
 }
 
 struct FnEmitCtx<'a> {
+    module: &'a UpqModule,
+    type_names: &'a BTreeMap<u32, String>,
     sig: &'a BorrowElidedSig,
     arena: &'a UpqFunctionArena,
     certs: &'a BTreeMap<u32, &'a VerifiedRangeCert>,
     fn_map: &'a BTreeMap<u64, &'a BorrowElidedSig>,
     used_nodes: &'a BTreeSet<u32>,
     use_counts: BTreeMap<u32, u32>,
+    node_names: BTreeMap<u32, String>,
     inlined_exprs: BTreeMap<u32, InlinedExpr>,
 }
 
 fn emit_lowered_function(
     out: &mut String,
+    module: &UpqModule,
+    type_names: &BTreeMap<u32, String>,
     sig: &BorrowElidedSig,
     arena: Option<&UpqFunctionArena>,
     certs: &BTreeMap<u32, &VerifiedRangeCert>,
@@ -487,9 +520,11 @@ fn emit_lowered_function(
         let _ = writeln!(out, "    Ok({})\n}}\n", default_value_for_rust_ty(&sig.ret_ty));
         return;
     };
+    let node_names = build_semantic_node_names(module, type_names, sig, arena, fn_map, &used_nodes);
     let mut ctx = FnEmitCtx {
-        sig, arena, certs, fn_map, used_nodes: &used_nodes,
+        module, type_names, sig, arena, certs, fn_map, used_nodes: &used_nodes,
         use_counts: collect_node_use_counts(arena, fn_map, &sig.ret_ty, &used_nodes),
+        node_names,
         inlined_exprs: BTreeMap::new(),
     };
     let empty_hoisted = BTreeSet::new();
@@ -544,6 +579,9 @@ fn emit_binop_expr(ctx: &FnEmitCtx<'_>, node_id: u32, node: UpqNode, opcode: OpC
         OpCode::BitOr => Some(format!("{} | {}", val_operand_expr(ctx, node.a), val_operand_expr(ctx, node.b))),
         OpCode::BitXor => Some(format!("{} ^ {}", val_operand_expr(ctx, node.a), val_operand_expr(ctx, node.b))),
         OpCode::BitNot => Some(format!("!{}", val_operand_expr(ctx, node.a))),
+        OpCode::Shl => Some(format!("{}.wrapping_shl(({} & 63) as u32)", val_receiver_expr(ctx, node.a), val_operand_expr(ctx, node.b))),
+        OpCode::ShrS => Some(format!("{} >> {}", val_operand_expr(ctx, node.a), val_operand_expr(ctx, node.b))),
+        OpCode::ShrU => Some(format!("(({} as u64) >> {}) as i64", val_operand_expr(ctx, node.a), val_operand_expr(ctx, node.b))),
         _ => None,
     }
 }
@@ -557,18 +595,19 @@ fn emit_call_expr<'a>(ctx: &FnEmitCtx<'a>, node: UpqNode) -> Option<(String, &'a
     let &callee = ctx.fn_map.get(&u64::from(node.a))?;
     let args = call_arg_node_ids(ctx.arena, node, callee.params.len());
     let arg_list = callee.params.iter().enumerate()
-        .map(|(i, (_, pty))| args.get(i).map_or_else(|| String::from(default_value_for_rust_ty(pty)), |&id| val_expr(ctx, id)))
+        .map(|(i, (_, pty))| args.get(i).map_or_else(|| default_value_for_rust_ty(pty), |&id| val_expr(ctx, id)))
         .collect::<Vec<_>>().join(", ");
     Some((format!("{}({arg_list})", callee.rust_name), callee.ret_ty.as_str()))
 }
 
-fn emit_binding_stmt(out: &mut String, indent: &str, id: u32, ty: &str, expr: &str, hoisted: bool, clear_ty: bool) {
+fn emit_binding_stmt(out: &mut String, ctx: &FnEmitCtx<'_>, indent: &str, id: u32, ty: &str, expr: &str, hoisted: bool, clear_ty: bool) {
+    let vname = node_var_name(ctx, id);
     let _ = if hoisted {
-        writeln!(out, "{indent}v{id} = {expr};")
+        writeln!(out, "{indent}{vname} = {expr};")
     } else if clear_ty {
-        writeln!(out, "{indent}let v{id} = {expr};")
+        writeln!(out, "{indent}let {vname} = {expr};")
     } else {
-        writeln!(out, "{indent}let v{id}: {ty} = {expr};")
+        writeln!(out, "{indent}let {vname}: {ty} = {expr};")
     };
 }
 
@@ -587,7 +626,7 @@ fn emit_return_stmt(out: &mut String, ctx: &FnEmitCtx<'_>, val_id: Option<u32>, 
         emit_tail_or_ret(out, indent, stripped, in_tail);
         return;
     }
-    let expr = val_id.map_or_else(|| String::from(default_value_for_rust_ty(&ctx.sig.ret_ty)), |id| val_expr(ctx, id));
+    let expr = val_id.map_or_else(|| default_value_for_rust_ty(&ctx.sig.ret_ty), |id| val_expr(ctx, id));
     emit_tail_or_ret(out, indent, &format!("Ok({expr})"), in_tail);
 }
 
@@ -633,7 +672,7 @@ fn emit_non_term_stmt(out: &mut String, ctx: &FnEmitCtx<'_>, idx: usize, node: U
         OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg => {
             emit_binop_expr(ctx, node_id, node, opcode).map(|e| (String::from("i64"), e, true, true))
         }
-        OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor if is_used => {
+        OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::Shl | OpCode::ShrS | OpCode::ShrU if is_used => {
             let clear = expr_has_clear_ty(ctx, node.a) || expr_has_clear_ty(ctx, node.b);
             emit_binop_expr(ctx, node_id, node, opcode).map(|e| (String::from("i64"), e, false, clear))
         }
@@ -651,6 +690,19 @@ fn emit_non_term_stmt(out: &mut String, ctx: &FnEmitCtx<'_>, idx: usize, node: U
                 clear,
             ))
         }
+        OpCode::StructNew if is_used => {
+            emit_struct_new_expr(ctx, idx, node).map(|(ty, expr)| (ty, expr, false, true))
+        }
+        OpCode::StructProj if is_used => {
+            emit_struct_proj_expr(ctx, idx, node).map(|(ty, expr)| (ty, expr, false, true))
+        }
+        OpCode::Assert => {
+            let cond = val_expr(ctx, node.a);
+            if cond != "true" {
+                let _ = writeln!(out, "{indent}if !({cond}) {{ return Err(DomainError::contract_violation()); }}");
+            }
+            None
+        }
         OpCode::Call => match emit_call_expr(ctx, node) {
             Some((call, ret_ty)) => Some((String::from(ret_ty), format!("{call}?"), true, true)),
             None if is_used => Some((String::from("i64"), String::from("0i64"), false, false)),
@@ -658,14 +710,14 @@ fn emit_non_term_stmt(out: &mut String, ctx: &FnEmitCtx<'_>, idx: usize, node: U
         },
         _ if is_used => {
             let ty = node_rust_ty(ctx, idx, node);
-            let val = String::from(default_value_for_rust_ty(&ty));
+            let val = default_value_for_rust_ty(&ty);
             Some((ty, val, false, false))
         }
         _ => None,
     };
     if let Some((ty, expr, keep_unused, clear_ty)) = emitted {
         if is_used {
-            emit_binding_stmt(out, indent, node_id, &ty, &expr, is_hoisted, clear_ty);
+            emit_binding_stmt(out, ctx, indent, node_id, &ty, &expr, is_hoisted, clear_ty);
         } else if keep_unused {
             let _ = writeln!(out, "{indent}let _ = {expr};");
         }
@@ -1033,10 +1085,11 @@ fn emit_structured_node(out: &mut String, ctx: &FnEmitCtx<'_>, cfg: &CfgInfo, no
                 let _ = writeln!(out, "{indent}}}");
             } else {
                 let (lhs, tv, ev) = if phis.len() == 1 {
-                    let lhs = if phis[0].2 { format!("v{}", phis[0].0) } else { format!("v{}: {}", phis[0].0, phis[0].1) };
+                    let vn = node_var_name(ctx, phis[0].0);
+                    let lhs = if phis[0].2 { vn } else { format!("{vn}: {}", phis[0].1) };
                     (lhs, then_vals[0].clone(), else_vals[0].clone())
                 } else {
-                    let ns: Vec<String> = phis.iter().map(|(id, _, _)| format!("v{id}")).collect();
+                    let ns: Vec<String> = phis.iter().map(|(id, _, _)| node_var_name(ctx, *id)).collect();
                     let all_clear = phis.iter().all(|(_, _, c)| *c);
                     let lhs = if all_clear {
                         format!("({})", ns.join(", "))
@@ -1070,7 +1123,8 @@ fn emit_multiblock_cfg_body(out: &mut String, ctx: &mut FnEmitCtx<'_>) {
     for &id in &hoisted {
         if let Some(&node) = ctx.arena.nodes.get(id as usize) {
             let ty = node_rust_ty(ctx, id as usize, node);
-            let _ = writeln!(out, "    let mut v{id}: {ty} = {};", default_value_for_rust_ty(&ty));
+            let vn = node_var_name(ctx, id);
+            let _ = writeln!(out, "    let mut {vn}: {ty} = {};", default_value_for_rust_ty(&ty));
         }
     }
     out.push_str("    loop {\n        match __pc {\n");
@@ -1084,7 +1138,7 @@ fn emit_multiblock_cfg_body(out: &mut String, ctx: &mut FnEmitCtx<'_>) {
         if live_phis.len() == 1 {
             let (id, n) = live_phis[0];
             emit_binding_stmt(
-                out, indent, id, &node_rust_ty(ctx, id as usize, n),
+                out, ctx, indent, id, &node_rust_ty(ctx, id as usize, n),
                 &format_phi_expr(ctx, id as usize, n), hoisted.contains(&id), phi_has_clear_ty(ctx, n),
             );
         } else if live_phis.len() > 1 {
@@ -1093,7 +1147,7 @@ fn emit_multiblock_cfg_body(out: &mut String, ctx: &mut FnEmitCtx<'_>) {
             }
             for &(id, n) in &live_phis {
                 emit_binding_stmt(
-                    out, indent, id, &node_rust_ty(ctx, id as usize, n),
+                    out, ctx, indent, id, &node_rust_ty(ctx, id as usize, n),
                     &format!("__phi_{id}"), hoisted.contains(&id), true,
                 );
             }
@@ -1125,7 +1179,7 @@ fn emit_multiblock_cfg_body(out: &mut String, ctx: &mut FnEmitCtx<'_>) {
 fn format_phi_expr(ctx: &FnEmitCtx<'_>, idx: usize, node: UpqNode) -> String {
     let default_val = default_value_for_rust_ty(&node_rust_ty(ctx, idx, node));
     let pairs = phi_incoming_pairs(ctx.arena, node);
-    if pairs.is_empty() { return String::from(default_val); }
+    if pairs.is_empty() { return default_val; }
     let mut expr = String::from("match __prev_bb { ");
     for (pred, val) in pairs { let _ = write!(expr, "{pred}u32 => {}, ", val_expr(ctx, val)); }
     let _ = write!(expr, "_ => {default_val} }}");
@@ -1403,7 +1457,7 @@ const fn is_terminator_op(op: OpCode) -> bool {
 
 #[must_use]
 const fn is_root_op(op: OpCode) -> bool {
-    matches!(op, OpCode::Return | OpCode::Branch | OpCode::Call | OpCode::TailCall | OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg)
+    matches!(op, OpCode::Return | OpCode::Branch | OpCode::Call | OpCode::TailCall | OpCode::Assert | OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg)
 }
 
 #[must_use]
@@ -1445,8 +1499,8 @@ fn inline_atom_expr_with_mode(ctx: &FnEmitCtx<'_>, node_id: u32, force_i64_suffi
         OpCode::ConstBool => Some(String::from(if node.a != 0 { "true" } else { "false" })),
         OpCode::ConstUnit => Some(String::from("()")),
         OpCode::ZeroInit => {
-            let ty = map_rust_type(ctx.arena.types.get(idx).copied().unwrap_or(TY_I64), false);
-            Some(String::from(if force_i64_suffix && ty == "i64" { "0i64" } else { default_value_for_rust_ty(ty) }))
+            let ty = map_rust_type_named(ctx.type_names, ctx.arena.types.get(idx).copied().unwrap_or(TY_I64), false);
+            Some(if force_i64_suffix && ty == "i64" { String::from("0i64") } else { default_value_for_rust_ty(&ty) })
         }
         _ => None,
     }
@@ -1460,7 +1514,7 @@ fn inline_atom_expr(ctx: &FnEmitCtx<'_>, node_id: u32) -> Option<String> {
 fn val_expr(ctx: &FnEmitCtx<'_>, id: u32) -> String {
     if let Some(atom) = inline_atom_expr_with_mode(ctx, id, false) { return atom; }
     if let Some(inlined) = ctx.inlined_exprs.get(&id) { return inlined.expr.clone(); }
-    format!("v{id}")
+    node_var_name(ctx, id)
 }
 
 #[must_use]
@@ -1477,9 +1531,9 @@ fn val_receiver_expr(ctx: &FnEmitCtx<'_>, id: u32) -> String {
         return if atom.starts_with('-') { format!("({atom})") } else { atom };
     }
     if let Some(inlined) = ctx.inlined_exprs.get(&id) {
-        return format!("({})", inlined.expr);
+        return if inlined.needs_infix_parens { format!("({})", inlined.expr) } else { inlined.expr.clone() };
     }
-    format!("v{id}")
+    node_var_name(ctx, id)
 }
 
 #[must_use]
@@ -1575,12 +1629,15 @@ fn collect_inlined_exprs(
     let mut scratch = Vec::new();
 
     let mut ctx = FnEmitCtx {
+        module: base_ctx.module,
+        type_names: base_ctx.type_names,
         sig: base_ctx.sig,
         arena: base_ctx.arena,
         certs: base_ctx.certs,
         fn_map: base_ctx.fn_map,
         used_nodes: base_ctx.used_nodes,
         use_counts: base_ctx.use_counts.clone(),
+        node_names: base_ctx.node_names.clone(),
         inlined_exprs: BTreeMap::new(),
     };
 
@@ -1588,8 +1645,37 @@ fn collect_inlined_exprs(
         let id = idx_u32(idx);
         if !ctx.used_nodes.contains(&id) || hoisted.contains(&id) { continue; }
         let Some(op) = node.opcode() else { continue };
+        // Always inline pure field projections `base.field` unless explicitly bound by a user `bind` name!
+        if op == OpCode::StructProj && ctx.module.local_name(ctx.sig.fn_def_id, id).is_none() {
+            if let Some((_, expr)) = emit_struct_proj_expr(&ctx, idx, node) {
+                ctx.inlined_exprs.insert(id, InlinedExpr {
+                    expr, depth: 0, clear_ty: true, fallible: false, direct_result_qmark: false, needs_infix_parens: false,
+                });
+            }
+            continue;
+        }
+        // Never inline a node that the user explicitly gave a `bind` variable name to (unless it's a single-use tail return).
+        if ctx.module.local_name(ctx.sig.fn_def_id, id).is_some() {
+            let is_only_return = consumers.get(&id).is_some_and(|&(_, cop, _, _, _)| cop == OpCode::Return);
+            if !is_only_return { continue; }
+        }
+        if op == OpCode::ICmp {
+            if let Some(&(_, cop, cbb, cpos, _)) = consumers.get(&id)
+                && matches!(cop, OpCode::Assert | OpCode::Branch)
+                && node_to_block.get(idx).copied() == Some(cbb)
+                && idx < cpos
+            {
+                let expr = emit_cmp_expr(&ctx, node, false);
+                if expr.len() <= MAX_INLINE_LEN {
+                    ctx.inlined_exprs.insert(id, InlinedExpr {
+                        expr, depth: 1, clear_ty: true, fallible: false, direct_result_qmark: false, needs_infix_parens: true,
+                    });
+                }
+            }
+            continue;
+        }
         let is_arith_or_neg = ArithOp::from_opcode(op).is_some() || op == OpCode::INeg;
-        let is_bitwise = matches!(op, OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::BitNot);
+        let is_bitwise = matches!(op, OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::BitNot | OpCode::Shl | OpCode::ShrS | OpCode::ShrU);
         if !is_arith_or_neg && !is_bitwise { continue; }
 
         let Some(&(consumer_id, consumer_op, consumer_bb, consumer_pos, is_recv)) = consumers.get(&id) else { continue };
@@ -1688,16 +1774,23 @@ fn node_rust_ty(ctx: &FnEmitCtx<'_>, idx: usize, node: UpqNode) -> String {
         Some(OpCode::ConstUnit) => String::from("()"),
         Some(OpCode::Param) => ctx.sig.params.get(node.a as usize).map_or_else(|| String::from("i64"), |(_, ty)| ty.clone()),
         Some(OpCode::Call | OpCode::TailCall) => ctx.fn_map.get(&u64::from(node.a)).map_or_else(|| String::from("i64"), |c| c.ret_ty.clone()),
-        Some(OpCode::ConstInt | OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::BitNot) => String::from("i64"),
-        _ => String::from(map_rust_type(ctx.arena.types.get(idx).copied().unwrap_or(TY_I64), false)),
+        Some(OpCode::ConstInt | OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::INeg | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::BitNot | OpCode::Shl | OpCode::ShrS | OpCode::ShrU) => String::from("i64"),
+        _ => map_rust_type_named(ctx.type_names, ctx.arena.types.get(idx).copied().unwrap_or(TY_I64), false),
     }
 }
 
 fn push_node_operands(arena: &UpqFunctionArena, node: UpqNode, fn_map: &BTreeMap<u64, &BorrowElidedSig>, ret_ty: &str, out: &mut Vec<u32>) {
     let Some(op) = node.opcode() else { return };
     match op {
-        OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::ICmp => out.extend([node.a, node.b]),
-        OpCode::INeg | OpCode::BitNot | OpCode::Branch => out.push(node.a),
+        OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IRemS | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::Shl | OpCode::ShrS | OpCode::ShrU | OpCode::ICmp => out.extend([node.a, node.b]),
+        OpCode::INeg | OpCode::BitNot | OpCode::Branch | OpCode::StructProj | OpCode::Assert => out.push(node.a),
+        OpCode::StructNew => {
+            if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
+                && let Some(raw) = arena.ext_slice(node.a, node.b)
+            {
+                out.extend(raw.iter().copied().filter(|&id| id != NodeId::NONE.raw()));
+            }
+        }
         OpCode::Return if ret_ty != "()" && node.a != NodeId::NONE.raw() => out.push(node.a),
         OpCode::Select => out.extend([node.a, node.b, node.c]),
         OpCode::Phi => out.extend(phi_incoming_pairs(arena, node).into_iter().map(|(_, v)| v)),
@@ -1762,8 +1855,127 @@ const fn map_rust_type(ty: TypeId, is_ret: bool) -> &'static str {
 }
 
 #[must_use]
-fn default_value_for_rust_ty(rust_ty: &str) -> &'static str {
-    match rust_ty { "()" => "()", "bool" => "false", "u64" => "0u64", "f64" => "0.0f64", "&'static str" | "&str" => "\"\"", _ => "0" }
+fn map_rust_type_named(type_names: &BTreeMap<u32, String>, ty: TypeId, is_ret: bool) -> String {
+    if let Some(name) = type_names.get(&ty.raw()) {
+        return name.clone();
+    }
+    String::from(map_rust_type(ty, is_ret))
+}
+
+#[must_use]
+fn default_value_for_rust_ty(rust_ty: &str) -> String {
+    match rust_ty {
+        "()" => String::from("()"),
+        "bool" => String::from("false"),
+        "i64" => String::from("0"),
+        "u64" => String::from("0u64"),
+        "f64" => String::from("0.0f64"),
+        "&'static str" | "&str" => String::from("\"\""),
+        custom => format!("{custom}::new()"),
+    }
+}
+
+#[must_use]
+fn sanitize_field_ident(raw: &str, idx: usize) -> String {
+    sanitize_snake_ident(raw, format!("field_{idx}"), "f_", "_field", false)
+}
+
+#[must_use]
+fn sanitize_local_ident(raw: &str) -> String {
+    sanitize_snake_ident(raw, String::from("val"), "v_", "_val", false)
+}
+
+fn build_semantic_node_names(
+    module: &UpqModule,
+    type_names: &BTreeMap<u32, String>,
+    sig: &BorrowElidedSig,
+    arena: &UpqFunctionArena,
+    fn_map: &BTreeMap<u64, &BorrowElidedSig>,
+    used_nodes: &BTreeSet<u32>,
+) -> BTreeMap<u32, String> {
+    let mut reserved: BTreeSet<String> = sig.params.iter().map(|(p, _)| p.clone()).collect();
+    reserved.insert(sig.rust_name.clone());
+    let mut names = BTreeMap::new();
+    let mut alloc = |base: String| -> String {
+        if reserved.insert(base.clone()) { return base; }
+        let mut suffix = 2u32;
+        loop {
+            let cand = format!("{base}_{suffix}");
+            if reserved.insert(cand.clone()) { return cand; }
+            suffix += 1;
+        }
+    };
+    // First pass: assign all explicit user `bind` source names so they always win their exact names.
+    for (idx, _) in arena.nodes.iter().enumerate() {
+        let id = idx_u32(idx);
+        if !used_nodes.contains(&id) { continue; }
+        if let Some(raw) = module.local_name(sig.fn_def_id, id) {
+            names.insert(id, alloc(sanitize_local_ident(raw)));
+        }
+    }
+    // Second pass: assign clean semantic names for compiler temporaries (zero `v0`/`v7`/`v10` noise).
+    for (idx, &node) in arena.nodes.iter().enumerate() {
+        let id = idx_u32(idx);
+        if !used_nodes.contains(&id) || names.contains_key(&id) { continue; }
+        let Some(op) = node.opcode() else { continue };
+        if is_leaf_atom_op(op) || is_terminator_op(op) { continue; }
+        let hint = match op {
+            OpCode::Call => fn_map.get(&u64::from(node.a)).map_or_else(|| String::from("call_res"), |c| format!("{}_val", c.rust_name)),
+            OpCode::StructNew => {
+                let ty = arena.types.get(idx).copied().unwrap_or(TY_UNIT);
+                type_names.get(&ty.raw()).map_or_else(|| String::from("record"), |t| to_snake_case_ascii(t))
+            }
+            OpCode::StructProj => String::from("field_val"),
+            OpCode::IAdd => String::from("sum"),
+            OpCode::ISub => String::from("diff"),
+            OpCode::IMul => String::from("prod"),
+            OpCode::IDivS => String::from("quot"),
+            OpCode::IRemS => String::from("rem"),
+            OpCode::INeg => String::from("neg"),
+            OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor | OpCode::BitNot => String::from("bits"),
+            OpCode::Shl | OpCode::ShrS | OpCode::ShrU => String::from("shifted"),
+            OpCode::ICmp => String::from("cond"),
+            OpCode::Select => String::from("selected"),
+            OpCode::Phi => String::from("merged"),
+            _ => String::from("val"),
+        };
+        names.insert(id, alloc(sanitize_local_ident(&hint)));
+    }
+    names
+}
+
+#[must_use]
+fn node_var_name(ctx: &FnEmitCtx<'_>, id: u32) -> String {
+    ctx.node_names.get(&id).cloned().unwrap_or_else(|| format!("val_{id}"))
+}
+
+fn emit_struct_new_expr(ctx: &FnEmitCtx<'_>, idx: usize, node: UpqNode) -> Option<(String, String)> {
+    let ty_id = ctx.arena.types.get(idx).copied().unwrap_or(TY_UNIT);
+    let ty_name = ctx.type_names.get(&ty_id.raw())?;
+    let fields = ctx.module.fields_of(ty_id)?;
+    let vals = if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice) {
+        ctx.arena.ext_slice(node.a, node.b).unwrap_or(&[])
+    } else {
+        &[]
+    };
+    let mut init_parts = Vec::with_capacity(fields.len());
+    for (i, (raw_fname, fty)) in fields.iter().enumerate() {
+        let fname = sanitize_field_ident(raw_fname, i);
+        let expr = vals.get(i)
+            .filter(|&&vid| vid != NodeId::NONE.raw())
+            .map_or_else(|| default_value_for_rust_ty(&map_rust_type_named(ctx.type_names, *fty, false)), |&vid| val_expr(ctx, vid));
+        init_parts.push(format!("{fname}: {expr}"));
+    }
+    Some((ty_name.clone(), format!("{ty_name} {{ {} }}", init_parts.join(", "))))
+}
+
+fn emit_struct_proj_expr(ctx: &FnEmitCtx<'_>, idx: usize, node: UpqNode) -> Option<(String, String)> {
+    let base_ty = ctx.arena.types.get(node.a as usize).copied().unwrap_or(TY_UNIT);
+    let fields = ctx.module.fields_of(base_ty)?;
+    let (raw_fname, fty) = fields.get(node.b as usize)?;
+    let fname = sanitize_field_ident(raw_fname, node.b as usize);
+    let rty = map_rust_type_named(ctx.type_names, ctx.arena.types.get(idx).copied().unwrap_or(*fty), false);
+    Some((rty, format!("{}.{fname}", val_receiver_expr(ctx, node.a))))
 }
 
 #[must_use]
@@ -2069,7 +2281,7 @@ mod tests {
             "return Ok(n);",
             "fib(n.wrapping_sub(1) /* proof_cert: W2-FIB-SUB1 */)?",
             "fib(n.wrapping_sub(2) /* proof_cert: W2-FIB-SUB2 */)?",
-            "Ok(v",
+            "fib_val",
             ".wrapping_add(",
             "/* proof_cert: W2-FIB-ADD */)",
         ]);
