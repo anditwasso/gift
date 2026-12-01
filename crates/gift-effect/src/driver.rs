@@ -44,6 +44,23 @@ fn push_err(diags: &mut Vec<Diagnostic>, code: DiagCode, span: Span, msg: String
     diags.push(Diagnostic::error(code, span, msg).with_fix_hint(hint));
 }
 
+fn check_zone_a_cps_effect(
+    in_zone_a: bool,
+    eff_name: &str,
+    span: Span,
+    reported: &mut BTreeSet<String>,
+    diags: &mut Vec<Diagnostic>,
+    msg: impl FnOnce(EffectRowError) -> String,
+    hint: &str,
+) {
+    if in_zone_a
+        && let Err(err) = check_cps_boundary(&EffectRow::closed([eff_name]), ExecutionContext::ZoneA)
+    {
+        reported.insert(eff_name.to_owned());
+        push_err(diags, DiagCode::EZoneBoundary, span, msg(err), hint);
+    }
+}
+
 /// Checks effect declarations, local handler discharge, `ZoneBridge` legality,
 /// and `ZoneTag::ZoneA` purity/non-CPS invariants across all nodes in `arena`.
 #[must_use]
@@ -60,24 +77,18 @@ pub fn check_upq_function_effects(
 /// and active `EffHandle` scopes.
 #[must_use]
 pub fn check_upq_module_effects(module: &UpqModule) -> EffectCheckReport {
-    let sig_by_id: BTreeMap<u64, &IrFnSig> =
-        module.fn_sigs.iter().map(|sig| (sig.fn_def_id, sig)).collect();
-    let mut all_inferred: BTreeSet<String> = BTreeSet::new();
-    let mut diagnostics = Vec::new();
+    let sig_by_id: BTreeMap<u64, &IrFnSig> = module.fn_sigs.iter().map(|s| (s.fn_def_id, s)).collect();
+    let (mut all_inferred, mut diagnostics) = (BTreeSet::new(), Vec::new());
 
     for arena in &module.functions {
-        let Some(&sig) = sig_by_id.get(&arena.fn_def_id) else {
-            continue;
-        };
-        let report = check_function_effects_inner(arena, sig, &module.effect_names, Some(&sig_by_id));
-        all_inferred.extend(report.inferred_effects);
-        diagnostics.extend(report.diagnostics);
+        if let Some(&sig) = sig_by_id.get(&arena.fn_def_id) {
+            let report = check_function_effects_inner(arena, sig, &module.effect_names, Some(&sig_by_id));
+            all_inferred.extend(report.inferred_effects);
+            diagnostics.extend(report.diagnostics);
+        }
     }
 
-    EffectCheckReport {
-        inferred_effects: all_inferred.into_iter().collect(),
-        diagnostics,
-    }
+    EffectCheckReport { inferred_effects: all_inferred.into_iter().collect(), diagnostics }
 }
 
 fn check_function_effects_inner(
@@ -88,8 +99,7 @@ fn check_function_effects_inner(
 ) -> EffectCheckReport {
     let mut diagnostics = Vec::new();
     let mut unhandled_performed: BTreeMap<String, Span> = BTreeMap::new();
-    let mut active_handlers: BTreeSet<String> = BTreeSet::new();
-    let mut reported_zone_a_cps: BTreeSet<String> = BTreeSet::new();
+    let (mut active_handlers, mut reported_zone_a_cps) = (BTreeSet::new(), BTreeSet::new());
 
     let mut declared_row = EffectRow::pure();
     for &eff_idx in &sig.declared_effects {
@@ -128,55 +138,38 @@ fn check_function_effects_inner(
                 if !active_handlers.contains(&eff_name) {
                     unhandled_performed.entry(eff_name.clone()).or_insert(span);
                 }
-
-                if in_zone_a
-                    && let Err(err) = check_cps_boundary(&EffectRow::closed([eff_name.as_str()]), ExecutionContext::ZoneA)
-                {
-                    reported_zone_a_cps.insert(eff_name.clone());
-                    push_err(
-                        &mut diagnostics, DiagCode::EZoneBoundary, span,
-                        format!("[{E_EFF_CPS_IN_NONCPS}] suspending/CPS effect `{eff_name}` is forbidden in Zone A function `{}`: {err}", sig.name),
-                        "move CPS/suspending effects into a Zone B/C function",
-                    );
-                }
+                check_zone_a_cps_effect(
+                    in_zone_a, &eff_name, span, &mut reported_zone_a_cps, &mut diagnostics,
+                    |err| format!("[{E_EFF_CPS_IN_NONCPS}] suspending/CPS effect `{eff_name}` is forbidden in Zone A function `{}`: {err}", sig.name),
+                    "move CPS/suspending effects into a Zone B/C function",
+                );
                 if (node.flags & NodeFlags::IS_CT_SECRET) != 0 && is_cps_effect(&eff_name) {
-                    diagnostics.push(Diagnostic::error(
-                        DiagCode::ESecExposeCps, span,
-                        format!("secret-tainted CPS effect `{eff_name}` cannot suspend in function `{}`", sig.name),
-                    ));
+                    diagnostics.push(Diagnostic::error(DiagCode::ESecExposeCps, span, format!("secret-tainted CPS effect `{eff_name}` cannot suspend in function `{}`", sig.name)));
                 }
             }
             Some(OpCode::Call | OpCode::TailCall) => {
                 if let Some(sigs) = sig_by_id
                     && let Some(&callee_sig) = sigs.get(&u64::from(node.a))
                 {
-                    let builtin = BuiltinIntrinsic::from_name(&callee_sig.name);
-                    if matches!(builtin, Some(BuiltinIntrinsic::PrintI64 | BuiltinIntrinsic::WriteStdout))
+                    if matches!(BuiltinIntrinsic::from_name(&callee_sig.name), Some(BuiltinIntrinsic::PrintI64 | BuiltinIntrinsic::WriteStdout))
                         && callee_sig.declared_effects.is_empty()
                         && sig.zone == ZoneTag::ZoneA
                         && !declared_row.contains("Io")
                         && !active_handlers.contains("Io")
                     {
                         push_err(
-                            &mut diagnostics,
-                            DiagCode::EZoneBoundary,
-                            span,
+                            &mut diagnostics, DiagCode::EZoneBoundary, span,
                             format!("Zone A function `{}` cannot invoke I/O builtin `{}` without Zone B or declared `Io` effect", sig.name, callee_sig.name),
                             "move I/O calls to a Zone B function or declare/handle `Io`",
                         );
                     }
                     for &eff_idx in &callee_sig.declared_effects {
                         let eff_name = resolve_effect_name(eff_idx, effect_names);
-                        if in_zone_a
-                            && let Err(err) = check_cps_boundary(&EffectRow::closed([eff_name.as_str()]), ExecutionContext::ZoneA)
-                        {
-                            reported_zone_a_cps.insert(eff_name.clone());
-                            push_err(
-                                &mut diagnostics, DiagCode::EZoneBoundary, span,
-                                format!("[{E_EFF_CPS_IN_NONCPS}] Zone A function `{}` calls `{}` which requires CPS effect `{eff_name}`: {err}", sig.name, callee_sig.name),
-                                "move calls to CPS-effectful functions into Zone B/C",
-                            );
-                        }
+                        check_zone_a_cps_effect(
+                            in_zone_a, &eff_name, span, &mut reported_zone_a_cps, &mut diagnostics,
+                            |err| format!("[{E_EFF_CPS_IN_NONCPS}] Zone A function `{}` calls `{}` which requires CPS effect `{eff_name}`: {err}", sig.name, callee_sig.name),
+                            "move calls to CPS-effectful functions into Zone B/C",
+                        );
                         if !active_handlers.contains(&eff_name) {
                             unhandled_performed.entry(eff_name).or_insert(span);
                         }
@@ -198,8 +191,7 @@ fn check_function_effects_inner(
     }
 
     if sig.zone == ZoneTag::ZoneA
-        && let Err(EffectRowError::CpsInNonCps { offending_effects, .. }) =
-            check_cps_boundary(&declared_row, ExecutionContext::ZoneA)
+        && let Err(EffectRowError::CpsInNonCps { offending_effects, .. }) = check_cps_boundary(&declared_row, ExecutionContext::ZoneA)
     {
         let fn_span = node_span(arena, 0);
         for eff_name in offending_effects {
@@ -214,7 +206,6 @@ fn check_function_effects_inner(
     }
 
     let residual_row = EffectRow::closed(unhandled_performed.keys().cloned());
-
     if let Err(err) = subeffect_check(&residual_row, &declared_row) {
         let diag_code = err.diag_code();
         match err {

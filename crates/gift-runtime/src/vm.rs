@@ -1,14 +1,23 @@
 //! In-process deterministic `GPQ-SSA` virtual machine (`UpqVm`) executing
 //! [`gift_ir::module::UpqModule`] directly with checked integer arithmetic,
-//! step-budget metering, fail-closed capability gating, and captured `stdout`.
+//! step-budget metering, fail-closed capability gating, captured `stdout`,
+//! and unified [`RuntimeHost`] integration over [`GenerationalArena`],
+//! [`OsIoHost`], and [`StructuredScheduler`].
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
+use std::path::{Path, PathBuf};
 
 use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
 use gift_ir::upq::{BlockId, NodeId, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
 
+use crate::arena::{AllocKind, ArenaError, ArenaHandle, GenerationalArena};
+use crate::async_sched::{
+    NurseryId, SchedError, SchedulerConfig, StepResult, StructuredScheduler, TaskId, TaskOutcome,
+    TaskSpec,
+};
+use crate::os_runtime::{OsCapabilities, OsIoHost};
 use crate::std_registry::{CapabilityGate, lookup_std_module};
 
 /// Hard recursion-depth ceiling preventing host stack overflow on unbounded recursion.
@@ -16,6 +25,36 @@ const MAX_CALL_DEPTH: usize = 1024;
 
 /// Default deterministic instruction step budget for [`UpqVm`].
 pub const DEFAULT_MAX_STEPS: u64 = 1_000_000;
+
+/// Default generational heap arena quota for [`RuntimeHost`] (16 MiB).
+pub const DEFAULT_ARENA_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+type BinOpFn = fn(i64, i64) -> Result<i64, VmError>;
+
+/// Table-driven dispatch for checked integer arithmetic and bitwise binary opcodes.
+const BINOP_TABLE: &[(OpCode, BinOpFn)] = &[
+    (OpCode::IAdd, |a, b| a.checked_add(b).ok_or(VmError::IntOverflow)),
+    (OpCode::ISub, |a, b| a.checked_sub(b).ok_or(VmError::IntOverflow)),
+    (OpCode::IMul, |a, b| a.checked_mul(b).ok_or(VmError::IntOverflow)),
+    (OpCode::IDivS, |a, b| {
+        if b == 0 { Err(VmError::DivByZero) } else { a.checked_div(b).ok_or(VmError::IntOverflow) }
+    }),
+    (OpCode::IDivU, |a, b| {
+        (a as u64).checked_div(b as u64).map(|v| v as i64).ok_or(VmError::DivByZero)
+    }),
+    (OpCode::IRemS, |a, b| {
+        if b == 0 { Err(VmError::DivByZero) } else { a.checked_rem(b).ok_or(VmError::IntOverflow) }
+    }),
+    (OpCode::IRemU, |a, b| {
+        (a as u64).checked_rem(b as u64).map(|v| v as i64).ok_or(VmError::DivByZero)
+    }),
+    (OpCode::BitAnd, |a, b| Ok(a & b)),
+    (OpCode::BitOr, |a, b| Ok(a | b)),
+    (OpCode::BitXor, |a, b| Ok(a ^ b)),
+    (OpCode::Shl, |a, b| Ok(a.wrapping_shl((b as u32) & 63))),
+    (OpCode::ShrS, |a, b| Ok(a.wrapping_shr((b as u32) & 63))),
+    (OpCode::ShrU, |a, b| Ok(((a as u64).wrapping_shr((b as u32) & 63)) as i64)),
+];
 
 /// Deterministic execution result returned by [`UpqVm::run_module`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +101,195 @@ impl fmt::Display for VmError {
 }
 
 impl std::error::Error for VmError {}
+
+/// Unified production runtime host fusing [`GenerationalArena`], [`OsIoHost`],
+/// [`StructuredScheduler`], and [`UpqVm`] under synchronized fail-closed capabilities.
+pub struct RuntimeHost {
+    /// Quota-bounded generational heap arena with explicit secret zeroization.
+    pub arena: GenerationalArena,
+    /// Capability-gated real OS I/O host with path sandboxing and structured audit log.
+    pub os: OsIoHost,
+    /// Deterministic structured-concurrency cooperative scheduler.
+    pub scheduler: StructuredScheduler,
+    /// In-process deterministic `UpqVm` sharing synchronized capability state.
+    pub vm: UpqVm,
+}
+
+impl fmt::Debug for RuntimeHost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RuntimeHost")
+            .field("arena", &self.arena)
+            .field("os", &self.os)
+            .field("active_tasks", &self.scheduler.active_task_count())
+            .field("virtual_now_ns", &self.scheduler.virtual_now_ns())
+            .field("vm", &self.vm)
+            .finish()
+    }
+}
+
+impl RuntimeHost {
+    /// Creates a new fail-closed [`RuntimeHost`] scoped to `sandbox_root`.
+    #[must_use]
+    pub fn new(sandbox_root: impl Into<PathBuf>) -> Self {
+        Self {
+            arena: GenerationalArena::new(DEFAULT_ARENA_MAX_BYTES),
+            os: OsIoHost::new(sandbox_root),
+            scheduler: StructuredScheduler::new(SchedulerConfig::default()),
+            vm: UpqVm::new(),
+        }
+    }
+
+    /// Configures a custom live-memory byte quota for the [`GenerationalArena`].
+    #[must_use]
+    pub fn with_arena_quota(mut self, max_bytes: usize) -> Self {
+        self.arena = GenerationalArena::new(max_bytes);
+        self
+    }
+
+    /// Configures explicit [`OsCapabilities`] and synchronizes `self.vm.gate`.
+    #[must_use]
+    pub fn with_capabilities(mut self, capabilities: OsCapabilities) -> Self {
+        self.os = self.os.with_capabilities(capabilities);
+        self.vm.gate = capabilities.to_capability_gate();
+        self
+    }
+
+    /// Configures a [`CapabilityGate`] and synchronizes `self.os` capabilities.
+    #[must_use]
+    pub fn with_capability_gate(mut self, gate: CapabilityGate) -> Self {
+        self.os = self.os.with_capability_gate(&gate);
+        self.vm.gate = gate;
+        self
+    }
+
+    /// Configures a custom [`SchedulerConfig`] for the [`StructuredScheduler`].
+    #[must_use]
+    pub fn with_scheduler_config(mut self, config: SchedulerConfig) -> Self {
+        self.scheduler = StructuredScheduler::new(config);
+        self
+    }
+
+    /// Configures a custom deterministic step limit for `self.vm`.
+    #[must_use]
+    pub const fn with_max_steps(mut self, max_steps: u64) -> Self {
+        self.vm.max_steps = max_steps;
+        self
+    }
+
+    /// Executes `module`'s entry function with this host attached for OS effect dispatch.
+    pub fn run_module(&mut self, module: &UpqModule) -> Result<VmRunResult, VmError> {
+        let vm = self.vm.clone();
+        vm.run_module_with_host(module, self)
+    }
+
+    /// Executes an explicit `fn_def_id` in `module` with this host attached.
+    pub fn run_function(
+        &mut self,
+        module: &UpqModule,
+        fn_def_id: u64,
+        args: &[i64],
+    ) -> Result<VmRunResult, VmError> {
+        let vm = self.vm.clone();
+        vm.run_function_with_host(module, fn_def_id, args, self)
+    }
+
+    /// Allocates an 8-byte slot in `self.arena` and stores `value` in little-endian form.
+    pub fn alloc_and_store_i64(
+        &mut self,
+        value: i64,
+        kind: AllocKind,
+    ) -> Result<ArenaHandle, ArenaError> {
+        let handle = self.arena.alloc(8, kind)?;
+        self.arena.write_i64(handle, 0, value)?;
+        Ok(handle)
+    }
+
+    /// Reads an `i64` stored at offset `0` in `self.arena`.
+    pub fn read_i64(&self, handle: ArenaHandle) -> Result<i64, ArenaError> {
+        self.arena.read_i64(handle, 0)
+    }
+
+    /// Executes `module` on this host and stores its `exit_value` in `self.arena`.
+    pub fn run_module_into_arena(
+        &mut self,
+        module: &UpqModule,
+        kind: AllocKind,
+    ) -> Result<(VmRunResult, ArenaHandle), VmError> {
+        let res = self.run_module(module)?;
+        let handle =
+            self.alloc_and_store_i64(res.exit_value, kind).map_err(|_| VmError::Trap(u16::MAX))?;
+        Ok((res, handle))
+    }
+
+    /// Executes `module` on this host and atomically persists its output under `rel_path`
+    /// inside `self.os`'s sandbox root.
+    pub fn run_module_and_persist(
+        &mut self,
+        module: &UpqModule,
+        rel_path: impl AsRef<Path>,
+    ) -> Result<VmRunResult, VmError> {
+        let res = self.run_module(module)?;
+        let payload = if res.stdout.is_empty() {
+            format!("{}\n", res.exit_value)
+        } else {
+            res.stdout.clone()
+        };
+        self.os.fs_write_file_atomic(rel_path, payload.as_bytes()).map_err(|e| e.to_vm_error())?;
+        Ok(res)
+    }
+
+    /// Spawns a cooperative task in `self.scheduler` that executes `module` on `self.vm`.
+    ///
+    /// Consumes cooperative fuel proportional to executed VM instructions (`steps.max(1)`)
+    /// and maps [`VmRunResult`] / [`VmError`] onto the 4-way [`TaskOutcome`] lattice.
+    pub fn spawn_vm_task(
+        &mut self,
+        nursery_id: NurseryId,
+        spec: TaskSpec,
+        module: UpqModule,
+        fn_def_id: Option<u64>,
+        args: Vec<i64>,
+    ) -> Result<TaskId, SchedError> {
+        let vm = self.vm.clone();
+        self.scheduler.spawn_task(nursery_id, spec, move |_ctx| {
+            let run = match fn_def_id {
+                Some(id) => vm.run_function(&module, id, &args),
+                None => vm.run_module(&module),
+            };
+            match run {
+                Ok(res) => StepResult::Complete {
+                    outcome: TaskOutcome::Ok(res.exit_value),
+                    fuel_used: res.steps.max(1),
+                    elapsed_ns: res.steps,
+                },
+                Err(VmError::Trap(code)) => StepResult::Complete {
+                    outcome: TaskOutcome::Fail(i64::from(code)),
+                    fuel_used: 1,
+                    elapsed_ns: 1,
+                },
+                Err(VmError::DivByZero) => StepResult::Complete {
+                    outcome: TaskOutcome::Fail(-1),
+                    fuel_used: 1,
+                    elapsed_ns: 1,
+                },
+                Err(VmError::IntOverflow) => StepResult::Complete {
+                    outcome: TaskOutcome::Fail(-2),
+                    fuel_used: 1,
+                    elapsed_ns: 1,
+                },
+                Err(VmError::StepLimitExceeded) => StepResult::FuelExhausted {
+                    fuel_used: vm.max_steps.max(1),
+                    elapsed_ns: vm.max_steps,
+                },
+                Err(err) => StepResult::Complete {
+                    outcome: TaskOutcome::Halt(err.to_string()),
+                    fuel_used: 1,
+                    elapsed_ns: 1,
+                },
+            }
+        })
+    }
+}
 
 /// In-process deterministic interpreter for [`UpqModule`].
 #[derive(Debug, Clone)]
@@ -120,12 +348,18 @@ impl UpqVm {
 
     /// Executes `module`'s entry function (`entry_fn_id`, falling back to `"main"`).
     pub fn run_module(&self, module: &UpqModule) -> Result<VmRunResult, VmError> {
-        let entry = match module.entry_fn_id {
-            Some(id) => module.find_fn_by_id(id),
-            None => module.find_fn_by_name("main"),
-        }
-        .ok_or(VmError::EntryNotFound)?;
-        self.run_arena(module, entry, &[])
+        let entry = resolve_entry(module)?;
+        self.run_arena(module, entry, &[], None)
+    }
+
+    /// Executes `module`'s entry function with a [`RuntimeHost`] attached for OS effect dispatch.
+    pub fn run_module_with_host(
+        &self,
+        module: &UpqModule,
+        host: &mut RuntimeHost,
+    ) -> Result<VmRunResult, VmError> {
+        let entry = resolve_entry(module)?;
+        self.run_arena(module, entry, &[], Some(host))
     }
 
     /// Executes an explicit function `fn_def_id` in `module` with `args`.
@@ -136,7 +370,19 @@ impl UpqVm {
         args: &[i64],
     ) -> Result<VmRunResult, VmError> {
         let arena = module.find_fn_by_id(fn_def_id).ok_or(VmError::EntryNotFound)?;
-        self.run_arena(module, arena, args)
+        self.run_arena(module, arena, args, None)
+    }
+
+    /// Executes an explicit function `fn_def_id` in `module` with `args` and a [`RuntimeHost`].
+    pub fn run_function_with_host(
+        &self,
+        module: &UpqModule,
+        fn_def_id: u64,
+        args: &[i64],
+        host: &mut RuntimeHost,
+    ) -> Result<VmRunResult, VmError> {
+        let arena = module.find_fn_by_id(fn_def_id).ok_or(VmError::EntryNotFound)?;
+        self.run_arena(module, arena, args, Some(host))
     }
 
     fn run_arena(
@@ -144,9 +390,10 @@ impl UpqVm {
         module: &UpqModule,
         arena: &UpqFunctionArena,
         args: &[i64],
+        host: Option<&mut RuntimeHost>,
     ) -> Result<VmRunResult, VmError> {
         let mut state = ExecState::default();
-        let exit_value = self.exec_fn(module, arena, args, 0, &mut state)?;
+        let exit_value = self.exec_fn(module, arena, args, 0, &mut state, host)?;
         Ok(VmRunResult { exit_value, stdout: state.stdout, steps: state.steps })
     }
 
@@ -157,6 +404,7 @@ impl UpqVm {
         args: &[i64],
         depth: usize,
         state: &mut ExecState,
+        mut host: Option<&mut RuntimeHost>,
     ) -> Result<i64, VmError> {
         if depth >= MAX_CALL_DEPTH {
             return Err(VmError::StepLimitExceeded);
@@ -207,9 +455,15 @@ impl UpqVm {
                     let op = node.opcode().ok_or(VmError::UnsupportedOp(node.op))?;
 
                     match op {
-                        OpCode::Nop | OpCode::ConstUnit | OpCode::ZeroInit | OpCode::Assume
-                        | OpCode::ProofWitness | OpCode::GhostEval | OpCode::CostTick
-                        | OpCode::PotentialShift | OpCode::ZoneBridge => values[idx] = 0,
+                        OpCode::Nop
+                        | OpCode::ConstUnit
+                        | OpCode::ZeroInit
+                        | OpCode::Assume
+                        | OpCode::ProofWitness
+                        | OpCode::GhostEval
+                        | OpCode::CostTick
+                        | OpCode::PotentialShift
+                        | OpCode::ZoneBridge => values[idx] = 0,
                         OpCode::ConstInt => {
                             values[idx] = match node.meta_decoded().operand_enc() {
                                 OperandEnc::Imm64 => node.imm64().unwrap_or(0) as i64,
@@ -217,25 +471,31 @@ impl UpqVm {
                             };
                         }
                         OpCode::ConstBool => values[idx] = i64::from(node.a != 0),
-                        OpCode::Param => values[idx] = cur_args.get(node.a as usize).copied().unwrap_or(0),
-                        OpCode::Phi => values[idx] = eval_phi(cur_arena, &values, node, prev_block, preds)?,
-                        OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IDivU
-                        | OpCode::IRemS | OpCode::IRemU | OpCode::BitAnd | OpCode::BitOr
-                        | OpCode::BitXor | OpCode::Shl | OpCode::ShrS | OpCode::ShrU => {
-                            let (lhs, rhs) = (read_val(&values, node.a)?, read_val(&values, node.b)?);
-                            values[idx] = eval_binop(op, lhs, rhs)?;
+                        OpCode::Param => {
+                            values[idx] = cur_args.get(node.a as usize).copied().unwrap_or(0);
+                        }
+                        OpCode::Phi => {
+                            values[idx] = eval_phi(cur_arena, &values, node, prev_block, preds)?;
                         }
                         OpCode::INeg => {
-                            values[idx] = read_val(&values, node.a)?.checked_neg().ok_or(VmError::IntOverflow)?;
+                            values[idx] = read_val(&values, node.a)?
+                                .checked_neg()
+                                .ok_or(VmError::IntOverflow)?;
                         }
                         OpCode::BitNot => values[idx] = !read_val(&values, node.a)?,
                         OpCode::ICmp => {
-                            let (lhs, rhs) = (read_val(&values, node.a)?, read_val(&values, node.b)?);
-                            let pred = CmpPred::from_u32(node.c).ok_or(VmError::UnsupportedOp(node.op))?;
+                            let (lhs, rhs) =
+                                (read_val(&values, node.a)?, read_val(&values, node.b)?);
+                            let pred =
+                                CmpPred::from_u32(node.c).ok_or(VmError::UnsupportedOp(node.op))?;
                             values[idx] = i64::from(eval_icmp(pred, lhs, rhs));
                         }
                         OpCode::Select | OpCode::CtSelect => {
-                            let (c, t, f) = (read_val(&values, node.a)?, read_val(&values, node.b)?, read_val(&values, node.c)?);
+                            let (c, t, f) = (
+                                read_val(&values, node.a)?,
+                                read_val(&values, node.b)?,
+                                read_val(&values, node.c)?,
+                            );
                             let mask = 0i64.wrapping_sub(i64::from(c != 0));
                             values[idx] = (t & mask) | (f & !mask);
                         }
@@ -245,28 +505,47 @@ impl UpqVm {
                             values[idx] = i64::from(slot_id);
                         }
                         OpCode::Load => {
-                            let slot_id = u32::try_from(read_val(&values, node.a)?).map_err(|_| VmError::Trap(u16::MAX))?;
-                            values[idx] = slots.get(&slot_id).copied().ok_or(VmError::Trap(u16::MAX))?;
+                            let slot_id = u32::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            values[idx] =
+                                slots.get(&slot_id).copied().ok_or(VmError::Trap(u16::MAX))?;
                         }
                         OpCode::Store => {
-                            let slot_id = u32::try_from(read_val(&values, node.a)?).map_err(|_| VmError::Trap(u16::MAX))?;
+                            let slot_id = u32::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
                             slots.insert(slot_id, read_val(&values, node.b)?);
                             values[idx] = 0;
                         }
                         OpCode::TupleNew | OpCode::StructNew => {
-                            let fields = decode_operands(cur_arena, &values, node, node.a, node.b, &[node.a, node.b, node.c])?;
-                            let h = i64::try_from(state.aggregates.len()).map_err(|_| VmError::Trap(u16::MAX))?;
+                            let fields = decode_operands(
+                                cur_arena,
+                                &values,
+                                node,
+                                node.a,
+                                node.b,
+                                &[node.a, node.b, node.c],
+                            )?;
+                            let h = i64::try_from(state.aggregates.len())
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
                             state.aggregates.push(fields);
                             values[idx] = h;
                         }
                         OpCode::TupleProj | OpCode::StructProj => {
-                            let h = usize::try_from(read_val(&values, node.a)?).map_err(|_| VmError::Trap(u16::MAX))?;
+                            let h = usize::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
                             let fields = state.aggregates.get(h).ok_or(VmError::Trap(u16::MAX))?;
-                            values[idx] = fields.get(node.b as usize).copied().ok_or(VmError::Trap(u16::MAX))?;
+                            values[idx] = fields
+                                .get(node.b as usize)
+                                .copied()
+                                .ok_or(VmError::Trap(u16::MAX))?;
                         }
                         OpCode::Assert => {
                             if read_val(&values, node.a)? == 0 {
-                                let code = if node.b == 0 || node.b == NodeId::NONE.raw() { 1 } else { (node.b & 0xFFFF) as u16 };
+                                let code = if node.b == 0 || node.b == NodeId::NONE.raw() {
+                                    1
+                                } else {
+                                    (node.b & 0xFFFF) as u16
+                                };
                                 return Err(VmError::Trap(code));
                             }
                             values[idx] = 0;
@@ -278,42 +557,80 @@ impl UpqVm {
                             break;
                         }
                         OpCode::Branch => {
-                            let target = BlockId(if read_val(&values, node.a)? != 0 { node.b } else { node.c });
+                            let target = BlockId(if read_val(&values, node.a)? != 0 {
+                                node.b
+                            } else {
+                                node.c
+                            });
                             (prev_block, cur_block, branched) = (cur_block, target, true);
                             break;
                         }
                         OpCode::Call => {
-                            let call_args = decode_operands(cur_arena, &values, node, node.b, node.c, &[node.b, node.c])?;
-                            values[idx] = self.dispatch_call(module, u64::from(node.a), &call_args, depth, state)?;
+                            let call_args = decode_operands(
+                                cur_arena,
+                                &values,
+                                node,
+                                node.b,
+                                node.c,
+                                &[node.b, node.c],
+                            )?;
+                            values[idx] = self.dispatch_call(
+                                module,
+                                u64::from(node.a),
+                                &call_args,
+                                depth,
+                                state,
+                                host.as_deref_mut(),
+                            )?;
                         }
                         OpCode::TailCall => {
-                            let call_args = decode_operands(cur_arena, &values, node, node.b, node.c, &[node.b, node.c])?;
+                            let call_args = decode_operands(
+                                cur_arena,
+                                &values,
+                                node,
+                                node.b,
+                                node.c,
+                                &[node.b, node.c],
+                            )?;
                             let callee_id = u64::from(node.a);
-                            if let Some(sig) = module.find_sig_by_id(callee_id) {
-                                if let Some(intrinsic) = BuiltinIntrinsic::from_name(&sig.name) {
-                                    return exec_builtin(intrinsic, &call_args, state);
-                                }
-                                if sig.name.starts_with("std.") {
-                                    check_capability(&self.gate, &sig.name)?;
-                                    if module.find_fn_by_id(callee_id).is_none() {
-                                        return Ok(0);
-                                    }
-                                }
+                            if let Some(res) = try_exec_special_call(
+                                &self.gate,
+                                module,
+                                callee_id,
+                                &call_args,
+                                state,
+                                host.as_deref_mut(),
+                            )? {
+                                return Ok(res);
                             }
-                            cur_arena = module.find_fn_by_id(callee_id).ok_or(VmError::EntryNotFound)?;
+                            cur_arena =
+                                module.find_fn_by_id(callee_id).ok_or(VmError::EntryNotFound)?;
                             cur_args = Cow::Owned(call_args);
                             continue 'frame;
                         }
                         OpCode::Return => {
-                            return if node.a == NodeId::NONE.raw() { Ok(0) } else { read_val(&values, node.a) };
+                            return if node.a == NodeId::NONE.raw() {
+                                Ok(0)
+                            } else {
+                                read_val(&values, node.a)
+                            };
                         }
-                        _ => return Err(VmError::UnsupportedOp(node.op)),
+                        other => {
+                            let binop =
+                                lookup_binop(other).ok_or(VmError::UnsupportedOp(node.op))?;
+                            let (lhs, rhs) =
+                                (read_val(&values, node.a)?, read_val(&values, node.b)?);
+                            values[idx] = binop(lhs, rhs)?;
+                        }
                     }
                 }
 
                 if !branched {
                     // Fallthrough without explicit terminator returns the last computed value.
-                    return Ok(node_end.checked_sub(1).and_then(|i| values.get(i).copied()).unwrap_or(0));
+                    return Ok(node_end
+                        .checked_sub(1)
+                        .and_then(|i| values.get(i).copied())
+                        .unwrap_or(0));
                 }
             }
         }
@@ -326,24 +643,79 @@ impl UpqVm {
         call_args: &[i64],
         depth: usize,
         state: &mut ExecState,
+        mut host: Option<&mut RuntimeHost>,
     ) -> Result<i64, VmError> {
-        if let Some(sig) = module.find_sig_by_id(callee_id) {
-            if let Some(intrinsic) = BuiltinIntrinsic::from_name(&sig.name) {
-                return exec_builtin(intrinsic, call_args, state);
-            }
-            if sig.name.starts_with("std.") {
-                check_capability(&self.gate, &sig.name)?;
-                if module.find_fn_by_id(callee_id).is_none() {
-                    return Ok(0);
-                }
-            }
+        if let Some(res) = try_exec_special_call(
+            &self.gate,
+            module,
+            callee_id,
+            call_args,
+            state,
+            host.as_deref_mut(),
+        )? {
+            return Ok(res);
         }
         let callee_arena = module.find_fn_by_id(callee_id).ok_or(VmError::EntryNotFound)?;
-        self.exec_fn(module, callee_arena, call_args, depth + 1, state)
+        self.exec_fn(module, callee_arena, call_args, depth + 1, state, host)
     }
 }
 
-fn block_span(arena: &UpqFunctionArena, cur_block: BlockId) -> Result<(usize, usize, Option<&[u32]>), VmError> {
+fn resolve_entry(module: &UpqModule) -> Result<&UpqFunctionArena, VmError> {
+    match module.entry_fn_id {
+        Some(id) => module.find_fn_by_id(id),
+        None => module.find_fn_by_name("main"),
+    }
+    .ok_or(VmError::EntryNotFound)
+}
+
+#[inline]
+fn lookup_binop(op: OpCode) -> Option<BinOpFn> {
+    BINOP_TABLE.iter().find_map(|&(code, f)| (code == op).then_some(f))
+}
+
+fn try_exec_special_call(
+    gate: &CapabilityGate,
+    module: &UpqModule,
+    callee_id: u64,
+    call_args: &[i64],
+    state: &mut ExecState,
+    host: Option<&mut RuntimeHost>,
+) -> Result<Option<i64>, VmError> {
+    if let Some(sig) = module.find_sig_by_id(callee_id) {
+        if let Some(intrinsic) = BuiltinIntrinsic::from_name(&sig.name) {
+            return exec_builtin(intrinsic, call_args, state).map(Some);
+        }
+        if sig.name.starts_with("std.") {
+            check_capability(gate, &sig.name)?;
+            if module.find_fn_by_id(callee_id).is_none() {
+                return exec_std_host_call(&sig.name, host).map(Some);
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn exec_std_host_call(name: &str, host: Option<&mut RuntimeHost>) -> Result<i64, VmError> {
+    let Some(host) = host else {
+        return Ok(0);
+    };
+    match name {
+        "std.time.monotonic_ns" | "std.time.now" => {
+            let elapsed = host.os.clock_monotonic_elapsed().map_err(|e| e.to_vm_error())?;
+            Ok(i64::try_from(elapsed.as_nanos()).unwrap_or(i64::MAX))
+        }
+        "std.time.wall_ns" => {
+            let nanos = host.os.clock_wall_unix_nanos().map_err(|e| e.to_vm_error())?;
+            Ok(i64::try_from(nanos).unwrap_or(i64::MAX))
+        }
+        _ => Ok(0),
+    }
+}
+
+fn block_span(
+    arena: &UpqFunctionArena,
+    cur_block: BlockId,
+) -> Result<(usize, usize, Option<&[u32]>), VmError> {
     if arena.block_spans.is_empty() {
         return Ok((0, arena.nodes.len(), None));
     }
@@ -364,27 +736,6 @@ fn read_val(values: &[i64], raw_node_id: u32) -> Result<i64, VmError> {
         return Ok(0);
     }
     values.get(id.index()).copied().ok_or(VmError::Trap(u16::MAX))
-}
-
-fn eval_binop(op: OpCode, lhs: i64, rhs: i64) -> Result<i64, VmError> {
-    match op {
-        OpCode::IAdd => lhs.checked_add(rhs).ok_or(VmError::IntOverflow),
-        OpCode::ISub => lhs.checked_sub(rhs).ok_or(VmError::IntOverflow),
-        OpCode::IMul => lhs.checked_mul(rhs).ok_or(VmError::IntOverflow),
-        OpCode::IDivS if rhs == 0 => Err(VmError::DivByZero),
-        OpCode::IDivS => lhs.checked_div(rhs).ok_or(VmError::IntOverflow),
-        OpCode::IDivU => (lhs as u64).checked_div(rhs as u64).map(|v| v as i64).ok_or(VmError::DivByZero),
-        OpCode::IRemS if rhs == 0 => Err(VmError::DivByZero),
-        OpCode::IRemS => lhs.checked_rem(rhs).ok_or(VmError::IntOverflow),
-        OpCode::IRemU => (lhs as u64).checked_rem(rhs as u64).map(|v| v as i64).ok_or(VmError::DivByZero),
-        OpCode::BitAnd => Ok(lhs & rhs),
-        OpCode::BitOr => Ok(lhs | rhs),
-        OpCode::BitXor => Ok(lhs ^ rhs),
-        OpCode::Shl => Ok(lhs.wrapping_shl((rhs as u32) & 63)),
-        OpCode::ShrS => Ok(lhs.wrapping_shr((rhs as u32) & 63)),
-        OpCode::ShrU => Ok(((lhs as u64).wrapping_shr((rhs as u32) & 63)) as i64),
-        _ => Err(VmError::UnsupportedOp(op.as_u8())),
-    }
 }
 
 fn eval_icmp(pred: CmpPred, lhs: i64, rhs: i64) -> bool {
@@ -510,10 +861,24 @@ fn check_capability(gate: &CapabilityGate, name: &str) -> Result<(), VmError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arena::ArenaError;
+    use crate::async_sched::{CancelReason, NurseryPolicy, SchedulingMode};
+    use crate::os_runtime::{AuditDecision, OsEffectKind};
     use crate::std_registry::CapFlag;
     use gift_ir::module::{CfgBuilder, IrFnSig, TY_BOOL, TY_I64, TY_UNIT};
     use gift_ir::span::DebugSpan;
     use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SANDBOX_TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+    fn temp_sandbox_dir(tag: &str) -> PathBuf {
+        let id = SANDBOX_TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir()
+            .join(format!("gift_runtime_host_test_{}_{}_{}", tag, std::process::id(), id));
+        std::fs::create_dir_all(&dir).expect("create temp sandbox dir");
+        dir
+    }
 
     fn meta(enc: OperandEnc) -> NodeMeta {
         NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, enc)
@@ -560,8 +925,13 @@ mod tests {
         }
         fn c(&mut self, val: i64) -> NodeId {
             let n = UpqNode::with_imm64(
-                OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE), val as u64, 0,
+                OpCode::ConstInt,
+                ZoneTag::ZoneA,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
+                val as u64,
+                0,
             );
             self.0.emit(n, TY_I64, DebugSpan::DUMMY)
         }
@@ -679,8 +1049,10 @@ mod tests {
 
         // Pre-computed sequential node IDs: entry (0..5), header (5..9), body (9..12).
         let (acc_next_id, i_next_id) = (NodeId(9), NodeId(10));
-        let (pi_off, pi_len) = t.0.push_ext_operands(&[entry.raw(), i0.raw(), body.raw(), i_next_id.raw()]);
-        let (pa_off, pa_len) = t.0.push_ext_operands(&[entry.raw(), acc0.raw(), body.raw(), acc_next_id.raw()]);
+        let (pi_off, pi_len) =
+            t.0.push_ext_operands(&[entry.raw(), i0.raw(), body.raw(), i_next_id.raw()]);
+        let (pa_off, pa_len) =
+            t.0.push_ext_operands(&[entry.raw(), acc0.raw(), body.raw(), acc_next_id.raw()]);
 
         t.0.switch_to_block(header);
         let i_phi = t.0.emit(ext_node(OpCode::Phi, pi_off, pi_len, 0), TY_I64, DebugSpan::DUMMY);
@@ -736,7 +1108,11 @@ mod tests {
         m.ret(fact6.raw());
 
         let mut module = UpqModule::new("recursive_fact");
-        module.fn_sigs.extend([sig(FN_MAIN, "main", 0), sig(FN_FACT, "fact", 1), sig(FN_PRINT, "print_i64", 1)]);
+        module.fn_sigs.extend([
+            sig(FN_MAIN, "main", 0),
+            sig(FN_FACT, "fact", 1),
+            sig(FN_PRINT, "print_i64", 1),
+        ]);
         module.functions.extend([m.0.finish(FN_MAIN, 1), f.0.finish(FN_FACT, 1)]);
         // Deliberately leave entry_fn_id = None to test fallback to "main".
         let res = UpqVm::new().run_module(&module).expect("recursive run failed");
@@ -757,7 +1133,9 @@ mod tests {
             Err(VmError::Trap(7))
         );
         assert_eq!(
-            vm.run_module(&one_bb_mod("trap42", |t, _| { t.unit(OpCode::Trap, 42, 0, 0); })),
+            vm.run_module(&one_bb_mod("trap42", |t, _| {
+                t.unit(OpCode::Trap, 42, 0, 0);
+            })),
             Err(VmError::Trap(42))
         );
         assert_eq!(
@@ -777,10 +1155,15 @@ mod tests {
         assert!(matches!(vm.run_module(&m5), Err(VmError::CapabilityDenied(_))));
         let mut gate = CapabilityGate::deny_all();
         gate.grant(CapFlag::AllowNet);
-        assert_eq!(UpqVm::new().with_gate(gate).run_module(&m5).expect("granted net run failed").exit_value, 9);
+        assert_eq!(
+            UpqVm::new().with_gate(gate).run_module(&m5).expect("granted net run failed").exit_value,
+            9
+        );
 
         assert_eq!(
-            vm.run_module(&one_bb_mod("unsupported", |t, _| { t.i64(OpCode::FAdd, 0, 0, 0); })),
+            vm.run_module(&one_bb_mod("unsupported", |t, _| {
+                t.i64(OpCode::FAdd, 0, 0, 0);
+            })),
             Err(VmError::UnsupportedOp(OpCode::FAdd.as_u8()))
         );
     }
@@ -941,5 +1324,183 @@ mod tests {
             t.ret(val.raw());
         });
         assert_eq!(vm.run_module(&m_bad_load), Err(VmError::Trap(u16::MAX)));
+    }
+
+    #[test]
+    fn runtime_host_e2e_fuses_vm_arena_os_io_and_scheduler() {
+        const FN_MAIN: u64 = 1;
+        const FN_CLOCK: u64 = 2;
+        const FN_PRINT: u64 = 3;
+
+        let sandbox = temp_sandbox_dir("e2e");
+
+        // Build a module that queries `std.time.monotonic_ns`, adds 42, prints, and returns it.
+        let (mut clk_b, _) = Tb::entry();
+        let now_ns = clk_b.call_ext(FN_CLOCK, &[], false);
+        let c42 = clk_b.c(42);
+        let sum = clk_b.i64(OpCode::IAdd, now_ns.raw(), c42.raw(), 0);
+        clk_b.call_ext(FN_PRINT, &[sum.raw()], true);
+        clk_b.ret(sum.raw());
+
+        let mut clock_mod = UpqModule::new("clock_bridge");
+        clock_mod.effect_names.push(String::from("std.time"));
+        let mut main_sig = sig(FN_MAIN, "main", 0);
+        main_sig.declared_effects.push(0);
+        clock_mod.fn_sigs.extend([
+            main_sig,
+            sig(FN_CLOCK, "std.time.monotonic_ns", 0),
+            sig(FN_PRINT, "print_i64", 1),
+        ]);
+        clock_mod.functions.push(clk_b.0.finish(FN_MAIN, 1));
+        clock_mod.entry_fn_id = Some(FN_MAIN);
+
+        // 1. Fail-closed by default: both VM clock effect and OS fs write are denied.
+        let mut denied_host = RuntimeHost::new(&sandbox);
+        assert!(matches!(denied_host.run_module(&clock_mod), Err(VmError::CapabilityDenied(_))));
+        let pure_mod = one_bb_mod("pure_val", |t, _| {
+            let [a, b] = [19, 23].map(|v| t.c(v));
+            let res = t.i64(OpCode::IMul, a.raw(), b.raw(), 0);
+            t.ret(res.raw());
+        });
+        assert!(matches!(
+            denied_host.run_module_and_persist(&pure_mod, "blocked.txt"),
+            Err(VmError::CapabilityDenied(_))
+        ));
+
+        // 2. Grant synchronized capabilities across UpqVm and OsIoHost.
+        let caps = OsCapabilities::deny_all()
+            .with_fs_read(true)
+            .with_fs_write(true)
+            .with_clock_monotonic(true);
+        let mut host = RuntimeHost::new(&sandbox)
+            .with_arena_quota(4096)
+            .with_capabilities(caps)
+            .with_scheduler_config(SchedulerConfig {
+                max_tasks: 16,
+                default_fuel_budget: 500,
+                scheduling_mode: SchedulingMode::PriorityFifo,
+            });
+
+        // 3. Execute UpqVm + OsIoHost bridge and verify audit trail + persisted file.
+        let clk_res = host
+            .run_module_and_persist(&clock_mod, "reports/clock_run.txt")
+            .expect("host clock + persist run failed");
+        assert!(clk_res.exit_value >= 42);
+        assert_eq!(clk_res.stdout, format!("{}\n", clk_res.exit_value));
+        let persisted = host.os.fs_read_file("reports/clock_run.txt").expect("sandbox read failed");
+        assert_eq!(persisted, clk_res.stdout.as_bytes());
+        assert!(host.os.audit_log().iter().any(|e| {
+            e.effect == OsEffectKind::ClockMonotonic && e.decision == AuditDecision::Allowed
+        }));
+        assert!(host.os.audit_log().iter().any(|e| {
+            e.effect == OsEffectKind::FsWriteFileAtomic && e.decision == AuditDecision::Allowed
+        }));
+
+        // 4. Execute UpqVm into GenerationalArena (Secret slot), verify read + zeroize + UAF guard.
+        let (arena_res, secret_handle) = host
+            .run_module_into_arena(&pure_mod, AllocKind::Secret)
+            .expect("run_module_into_arena failed");
+        assert_eq!(arena_res.exit_value, 437);
+        assert!(host.arena.is_live(secret_handle));
+        assert_eq!(host.read_i64(secret_handle), Ok(437));
+        host.arena.dealloc(secret_handle).expect("secret dealloc failed");
+        assert_eq!(host.arena.stats().secret_zeroizations, 1);
+        assert_eq!(host.read_i64(secret_handle), Err(ArenaError::UseAfterFree));
+
+        // 5. Execute multiple UpqVm modules inside StructuredScheduler nursery.
+        let nursery = host
+            .scheduler
+            .open_nursery(None, "wave26_vm_nursery", NurseryPolicy::FailFast, Some(10_000))
+            .expect("open nursery");
+
+        let shift_mod = one_bb_mod("shift_calc", |t, _| {
+            let [a, b] = [7, 4].map(|v| t.c(v));
+            let s = t.i64(OpCode::Shl, a.raw(), b.raw(), 0);
+            t.ret(s.raw());
+        });
+
+        let t1 = host
+            .spawn_vm_task(
+                nursery,
+                TaskSpec::new("vm_mul").with_priority(10).with_fuel(200),
+                pure_mod,
+                None,
+                Vec::new(),
+            )
+            .expect("spawn t1");
+        let t2 = host
+            .spawn_vm_task(
+                nursery,
+                TaskSpec::new("vm_shift").with_priority(5).with_fuel(200),
+                shift_mod,
+                None,
+                Vec::new(),
+            )
+            .expect("spawn t2");
+
+        let nursery_outcome = host.scheduler.join_nursery(nursery).expect("join nursery");
+        assert_eq!(nursery_outcome, TaskOutcome::Ok(437));
+        assert_eq!(host.scheduler.task_outcome(t1), Some(&TaskOutcome::Ok(437)));
+        assert_eq!(host.scheduler.task_outcome(t2), Some(&TaskOutcome::Ok(112)));
+        assert_eq!(host.scheduler.active_task_count(), 0);
+        assert_ne!(host.scheduler.trace_digest(), 0);
+
+        let _ = std::fs::remove_dir_all(&sandbox);
+    }
+
+    #[test]
+    fn runtime_host_scheduler_fail_fast_cascades_on_vm_trap() {
+        let sandbox = temp_sandbox_dir("fail_fast");
+        let mut gate = CapabilityGate::deny_all();
+        gate.grant(CapFlag::AllowFs);
+        let mut host = RuntimeHost::new(&sandbox).with_capability_gate(gate);
+        assert!(host.os.capabilities().fs_read);
+        assert!(host.os.capabilities().fs_write);
+        assert!(!host.os.capabilities().net_loopback);
+
+        let nursery = host
+            .scheduler
+            .open_nursery(None, "fail_fast_vm", NurseryPolicy::FailFast, None)
+            .expect("open nursery");
+
+        let trap_mod = one_bb_mod("trap_worker", |t, _| {
+            t.unit(OpCode::Trap, 99, 0, 0);
+        });
+        let ok_mod = one_bb_mod("ok_worker", |t, _| {
+            let v = t.c(123);
+            t.ret(v.raw());
+        });
+
+        let t_fail = host
+            .spawn_vm_task(
+                nursery,
+                TaskSpec::new("high_prio_trap").with_priority(20),
+                trap_mod,
+                None,
+                Vec::new(),
+            )
+            .expect("spawn trap task");
+        let t_sibling = host
+            .spawn_vm_task(
+                nursery,
+                TaskSpec::new("low_prio_sibling").with_priority(1),
+                ok_mod,
+                None,
+                Vec::new(),
+            )
+            .expect("spawn sibling task");
+
+        let outcome = host.scheduler.join_nursery(nursery).expect("join nursery");
+        assert_eq!(host.scheduler.task_outcome(t_fail), Some(&TaskOutcome::Fail(99)));
+        assert_eq!(
+            host.scheduler.task_outcome(t_sibling),
+            Some(&TaskOutcome::Cancel(CancelReason::SiblingFailed {
+                nursery,
+                source: t_fail,
+            }))
+        );
+        assert!(outcome.is_cancel());
+
+        let _ = std::fs::remove_dir_all(&sandbox);
     }
 }

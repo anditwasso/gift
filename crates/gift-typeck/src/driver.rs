@@ -12,7 +12,7 @@ use gift_ir::module::{
     BuiltinIntrinsic, IrFnSig, IrTypeInfo, TY_BOOL, TY_F64, TY_I64, TY_U64, TY_UNIT, UpqModule,
 };
 use gift_ir::span::{DebugSpan, FileId, Span};
-use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena};
+use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode};
 
 use crate::decimal_unit::{Decimal, MAX_DECIMAL_SCALE};
 use crate::visibility::{IdentCase, Visibility, classify_ident_case};
@@ -41,8 +41,32 @@ fn err(diags: &mut Vec<Diagnostic>, code: DiagCode, msg: impl Into<String>) {
     push_err(diags, code, Span::DUMMY, msg);
 }
 
+fn typ_err(diags: &mut Vec<Diagnostic>, span: Span, msg: impl Into<String>) {
+    push_err(diags, DiagCode::ETypAmbiguous, span, msg);
+}
+
 const fn is_int_type(ty: TypeId) -> bool {
     ty.0 == TY_I64.0 || ty.0 == TY_U64.0
+}
+
+#[derive(Clone, Copy)]
+enum ArithKind {
+    IntBin,
+    IntUn,
+    FloatBin,
+    FloatUn,
+}
+
+const fn classify_arith(op: OpCode) -> Option<ArithKind> {
+    match op {
+        OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IDivU | OpCode::IRemS | OpCode::IRemU => {
+            Some(ArithKind::IntBin)
+        }
+        OpCode::INeg => Some(ArithKind::IntUn),
+        OpCode::FAdd | OpCode::FSub | OpCode::FMul | OpCode::FDiv | OpCode::FRem => Some(ArithKind::FloatBin),
+        OpCode::FNeg => Some(ArithKind::FloatUn),
+        _ => None,
+    }
 }
 
 fn validate_ident(
@@ -162,11 +186,10 @@ fn validate_fn_sig<'a>(
         if ty_id.is_none() {
             err(diags, DiagCode::ETypAmbiguous, format!("function `{}` references unresolved TypeId::NONE in signature", sig.name));
         } else if let Some(ty_info) = type_by_id.get(&ty_id) {
-            if !is_intrinsic {
-                let ty_vis = Visibility::from_ident(&ty_info.name);
-                if let Err(vis_err) = fn_vis.check_signature_leak(&sig.name, &[(&ty_info.name, ty_vis)]) {
-                    err(diags, vis_err.diag_code(), vis_err.to_string());
-                }
+            if !is_intrinsic
+                && let Err(vis_err) = fn_vis.check_signature_leak(&sig.name, &[(&ty_info.name, Visibility::from_ident(&ty_info.name))])
+            {
+                err(diags, vis_err.diag_code(), vis_err.to_string());
             }
         } else if check_types_present {
             err(diags, DiagCode::ETypAmbiguous, format!("function `{}` references unknown TypeId({})", sig.name, ty_id.raw()));
@@ -180,13 +203,7 @@ fn validate_fn_sig<'a>(
     }
 }
 
-fn check_call_arity(callee_sig: &IrFnSig, callee_id: u64, got: u32, span: Span, diags: &mut Vec<Diagnostic>) {
-    if got != callee_sig.param_count {
-        push_err(diags, DiagCode::ETypAmbiguous, span, format!("call to `{}` (fn_def_id={callee_id}) expects {} argument(s), got {got}", callee_sig.name, callee_sig.param_count));
-    }
-}
-
-fn check_call_arg_types(
+fn check_call_args(
     arena: &UpqFunctionArena,
     callee_sig: &IrFnSig,
     callee_id: u64,
@@ -196,131 +213,123 @@ fn check_call_arg_types(
 ) {
     for (arg_idx, (&arg_raw, &expected_ty)) in arg_nodes.iter().zip(&callee_sig.param_types).enumerate() {
         match arena.types.get(arg_raw as usize).copied() {
-            Some(actual_ty) if actual_ty != expected_ty => {
-                push_err(
-                    diags,
-                    DiagCode::ETypAmbiguous,
-                    span,
-                    format!(
-                        "call to `{}` (fn_def_id={callee_id}) argument {arg_idx} expects TypeId({}), got TypeId({})",
-                        callee_sig.name,
-                        expected_ty.raw(),
-                        actual_ty.raw()
-                    ),
-                );
-            }
-            None => {
-                push_err(
-                    diags,
-                    DiagCode::ETypAmbiguous,
-                    span,
-                    format!(
-                        "call to `{}` (fn_def_id={callee_id}) argument {arg_idx} references out-of-bounds NodeId({arg_raw})",
-                        callee_sig.name
-                    ),
-                );
-            }
+            Some(actual_ty) if actual_ty != expected_ty => typ_err(
+                diags,
+                span,
+                format!("call to `{}` (fn_def_id={callee_id}) argument {arg_idx} expects TypeId({}), got TypeId({})", callee_sig.name, expected_ty.raw(), actual_ty.raw()),
+            ),
+            None => typ_err(
+                diags,
+                span,
+                format!("call to `{}` (fn_def_id={callee_id}) argument {arg_idx} references out-of-bounds NodeId({arg_raw})", callee_sig.name),
+            ),
             Some(_) => {}
         }
-    }
-}
-
-fn check_call_result_type(
-    arena: &UpqFunctionArena,
-    node_idx: usize,
-    callee_sig: &IrFnSig,
-    callee_id: u64,
-    span: Span,
-    diags: &mut Vec<Diagnostic>,
-) {
-    if let Some(res_ty) = arena.types.get(node_idx).copied()
-        && res_ty != callee_sig.ret_type
-    {
-        push_err(
-            diags,
-            DiagCode::ETypAmbiguous,
-            span,
-            format!(
-                "call to `{}` (fn_def_id={callee_id}) returns TypeId({}), but call node has TypeId({})",
-                callee_sig.name,
-                callee_sig.ret_type.raw(),
-                res_ty.raw()
-            ),
-        );
     }
 }
 
 fn validate_call_node(
     arena: &UpqFunctionArena,
     idx: usize,
-    node: &gift_ir::upq::UpqNode,
+    node: &UpqNode,
     sig_by_id: &BTreeMap<u64, &IrFnSig>,
     span: Span,
     diags: &mut Vec<Diagnostic>,
 ) {
     let callee_id = u64::from(node.a);
     let Some(callee_sig) = sig_by_id.get(&callee_id).copied() else {
-        push_err(
-            diags,
-            DiagCode::ETypAmbiguous,
-            span,
-            format!("call in fn_def_id={} references unknown callee fn_def_id={callee_id}", arena.fn_def_id),
-        );
+        typ_err(diags, span, format!("call in fn_def_id={} references unknown callee fn_def_id={callee_id}", arena.fn_def_id));
         return;
     };
 
-    check_call_result_type(arena, idx, callee_sig, callee_id, span, diags);
+    if let Some(res_ty) = arena.types.get(idx).copied()
+        && res_ty != callee_sig.ret_type
+    {
+        typ_err(
+            diags,
+            span,
+            format!("call to `{}` (fn_def_id={callee_id}) returns TypeId({}), but call node has TypeId({})", callee_sig.name, callee_sig.ret_type.raw(), res_ty.raw()),
+        );
+    }
+
+    let check_arity = |got: u32, diags: &mut Vec<Diagnostic>| {
+        if got != callee_sig.param_count {
+            typ_err(diags, span, format!("call to `{}` (fn_def_id={callee_id}) expects {} argument(s), got {got}", callee_sig.name, callee_sig.param_count));
+        }
+    };
 
     match node.meta_decoded().operand_enc() {
         OperandEnc::ExtSlice => {
-            let (ext_offset, arg_count) = (node.b, node.c);
-            let Some(args) = arena.ext_slice(ext_offset, arg_count) else {
-                push_err(
-                    diags,
-                    DiagCode::ETypAmbiguous,
-                    span,
-                    format!("call in fn_def_id={} has out-of-bounds ExtSlice(offset={ext_offset}, len={arg_count})", arena.fn_def_id),
-                );
+            let Some(args) = arena.ext_slice(node.b, node.c) else {
+                typ_err(diags, span, format!("call in fn_def_id={} has out-of-bounds ExtSlice(offset={}, len={})", arena.fn_def_id, node.b, node.c));
                 return;
             };
-            check_call_arity(callee_sig, callee_id, arg_count, span, diags);
-            check_call_arg_types(arena, callee_sig, callee_id, args, span, diags);
+            check_arity(node.c, diags);
+            check_call_args(arena, callee_sig, callee_id, args, span, diags);
         }
         OperandEnc::Inline3 => {
-            let none_raw = NodeId::NONE.raw();
-            let inline_args: &[u32] = match (node.b == none_raw, node.c == none_raw) {
+            let none = NodeId::NONE.raw();
+            let inline_args: &[u32] = match (node.b == none, node.c == none) {
                 (true, true) => &[],
                 (false, true) => std::slice::from_ref(&node.b),
                 (false, false) => &[node.b, node.c],
                 (true, false) => {
-                    push_err(
-                        diags,
-                        DiagCode::ETypAmbiguous,
-                        span,
-                        format!(
-                            "inline call to `{}` (fn_def_id={callee_id}) has malformed Inline3 operands (arg0 is NONE while arg1 is NodeId({}))",
-                            callee_sig.name, node.c
-                        ),
-                    );
+                    typ_err(diags, span, format!("inline call to `{}` (fn_def_id={callee_id}) has malformed Inline3 operands (arg0 is NONE while arg1 is NodeId({}))", callee_sig.name, node.c));
                     return;
                 }
             };
             if callee_sig.param_count > 2 {
-                push_err(
-                    diags,
-                    DiagCode::ETypAmbiguous,
-                    span,
-                    format!(
-                        "inline call to `{}` (fn_def_id={callee_id}) expects {} argument(s), but Inline3 carries at most 2",
-                        callee_sig.name, callee_sig.param_count
-                    ),
-                );
+                typ_err(diags, span, format!("inline call to `{}` (fn_def_id={callee_id}) expects {} argument(s), but Inline3 carries at most 2", callee_sig.name, callee_sig.param_count));
             } else {
-                check_call_arity(callee_sig, callee_id, inline_args.len() as u32, span, diags);
+                check_arity(inline_args.len() as u32, diags);
             }
-            check_call_arg_types(arena, callee_sig, callee_id, inline_args, span, diags);
+            check_call_args(arena, callee_sig, callee_id, inline_args, span, diags);
         }
         OperandEnc::Imm64 | OperandEnc::VecDesc => {}
+    }
+}
+
+fn check_arith_op(
+    arena: &UpqFunctionArena,
+    idx: usize,
+    node: &UpqNode,
+    op: OpCode,
+    kind: ArithKind,
+    span: Span,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let is_float = matches!(kind, ArithKind::FloatBin | ArithKind::FloatUn);
+    let label = if is_float { "float" } else { "integer" };
+    let valid_ty = |t: TypeId| if is_float { t == TY_F64 } else { is_int_type(t) };
+
+    match kind {
+        ArithKind::IntBin | ArithKind::FloatBin => {
+            let lhs = arena.types.get(node.a as usize).copied();
+            let rhs = arena.types.get(node.b as usize).copied();
+            match (lhs, rhs) {
+                (Some(lt), Some(rt)) if valid_ty(lt) && lt == rt => {
+                    if let Some(res_ty) = arena.types.get(idx).copied()
+                        && res_ty != lt
+                    {
+                        let exp = if is_float { format!("F64 (TypeId({}))", TY_F64.raw()) } else { format!("TypeId({})", lt.raw()) };
+                        typ_err(diags, span, format!("{label} op `{}` produces TypeId({}), expected {exp}", op.name(), res_ty.raw()));
+                    }
+                }
+                (Some(lt), Some(rt)) => {
+                    let req = if is_float { "F64 operands" } else { "matching integer operands" };
+                    typ_err(diags, span, format!("{label} op `{}` requires {req}, got TypeId({}) and TypeId({})", op.name(), lt.raw(), rt.raw()));
+                }
+                _ => typ_err(diags, span, format!("{label} op `{}` references out-of-bounds operand(s) ({}, {})", op.name(), node.a, node.b)),
+            }
+        }
+        ArithKind::IntUn | ArithKind::FloatUn => match arena.types.get(node.a as usize).copied() {
+            Some(lt) if valid_ty(lt) => {}
+            Some(lt) => {
+                let req = if is_float { "F64 operand" } else { "integer operand" };
+                typ_err(diags, span, format!("{label} op `{}` requires {req}, got TypeId({})", op.name(), lt.raw()));
+            }
+            None => typ_err(diags, span, format!("{label} op `{}` references out-of-bounds NodeId({})", op.name(), node.a)),
+        },
     }
 }
 
@@ -339,160 +348,34 @@ fn validate_function_arena(arena: &UpqFunctionArena, sig_by_id: &BTreeMap<u64, &
         let span = Span::from_debug_span(FileId::DUMMY, debug_span);
 
         match op {
-            OpCode::Call | OpCode::TailCall => {
-                validate_call_node(arena, idx, node, sig_by_id, span, diags);
-            }
+            OpCode::Call | OpCode::TailCall => validate_call_node(arena, idx, node, sig_by_id, span, diags),
             OpCode::Return => {
                 if let Some(sig) = fn_sig
                     && sig.ret_type != TY_UNIT
                 {
                     if node.a == NodeId::NONE.raw() {
-                        push_err(
-                            diags,
-                            DiagCode::ETypAmbiguous,
-                            span,
-                            format!("return in `{}` expects TypeId({}), got no value", sig.name, sig.ret_type.raw()),
-                        );
+                        typ_err(diags, span, format!("return in `{}` expects TypeId({}), got no value", sig.name, sig.ret_type.raw()));
                     } else {
                         match arena.types.get(node.a as usize).copied() {
-                            Some(got_ty) if got_ty != sig.ret_type => {
-                                push_err(
-                                    diags,
-                                    DiagCode::ETypAmbiguous,
-                                    span,
-                                    format!(
-                                        "return in `{}` expects TypeId({}), got TypeId({})",
-                                        sig.name,
-                                        sig.ret_type.raw(),
-                                        got_ty.raw()
-                                    ),
-                                );
+                            Some(got) if got != sig.ret_type => {
+                                typ_err(diags, span, format!("return in `{}` expects TypeId({}), got TypeId({})", sig.name, sig.ret_type.raw(), got.raw()));
                             }
-                            None => {
-                                push_err(
-                                    diags,
-                                    DiagCode::ETypAmbiguous,
-                                    span,
-                                    format!("return in `{}` references out-of-bounds NodeId({})", sig.name, node.a),
-                                );
-                            }
+                            None => typ_err(diags, span, format!("return in `{}` references out-of-bounds NodeId({})", sig.name, node.a)),
                             Some(_) => {}
                         }
                     }
                 }
             }
-            OpCode::Branch => {
-                match arena.types.get(node.a as usize).copied() {
-                    Some(TY_BOOL) => {}
-                    Some(got_ty) => {
-                        push_err(
-                            diags,
-                            DiagCode::ETypAmbiguous,
-                            span,
-                            format!("branch condition in fn_def_id={} must be Bool (TypeId({})), got TypeId({})", arena.fn_def_id, TY_BOOL.raw(), got_ty.raw()),
-                        );
-                    }
-                    None => {
-                        push_err(
-                            diags,
-                            DiagCode::ETypAmbiguous,
-                            span,
-                            format!("branch condition in fn_def_id={} references out-of-bounds NodeId({})", arena.fn_def_id, node.a),
-                        );
-                    }
+            OpCode::Branch => match arena.types.get(node.a as usize).copied() {
+                Some(TY_BOOL) => {}
+                Some(got) => typ_err(diags, span, format!("branch condition in fn_def_id={} must be Bool (TypeId({})), got TypeId({})", arena.fn_def_id, TY_BOOL.raw(), got.raw())),
+                None => typ_err(diags, span, format!("branch condition in fn_def_id={} references out-of-bounds NodeId({})", arena.fn_def_id, node.a)),
+            },
+            _ => {
+                if let Some(kind) = classify_arith(op) {
+                    check_arith_op(arena, idx, node, op, kind, span, diags);
                 }
             }
-            OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::IDivS | OpCode::IDivU | OpCode::IRemS | OpCode::IRemU => {
-                let lhs = arena.types.get(node.a as usize).copied();
-                let rhs = arena.types.get(node.b as usize).copied();
-                match (lhs, rhs) {
-                    (Some(lt), Some(rt)) if is_int_type(lt) && lt == rt => {
-                        if let Some(res_ty) = arena.types.get(idx).copied()
-                            && res_ty != lt
-                        {
-                            push_err(
-                                diags,
-                                DiagCode::ETypAmbiguous,
-                                span,
-                                format!("integer op `{}` produces TypeId({}), expected TypeId({})", op.name(), res_ty.raw(), lt.raw()),
-                            );
-                        }
-                    }
-                    (Some(lt), Some(rt)) => {
-                        push_err(
-                            diags,
-                            DiagCode::ETypAmbiguous,
-                            span,
-                            format!("integer op `{}` requires matching integer operands, got TypeId({}) and TypeId({})", op.name(), lt.raw(), rt.raw()),
-                        );
-                    }
-                    _ => {
-                        push_err(
-                            diags,
-                            DiagCode::ETypAmbiguous,
-                            span,
-                            format!("integer op `{}` references out-of-bounds operand(s) ({}, {})", op.name(), node.a, node.b),
-                        );
-                    }
-                }
-            }
-            OpCode::INeg => {
-                match arena.types.get(node.a as usize).copied() {
-                    Some(lt) if is_int_type(lt) => {}
-                    Some(lt) => {
-                        push_err(diags, DiagCode::ETypAmbiguous, span, format!("integer op `INeg` requires integer operand, got TypeId({})", lt.raw()));
-                    }
-                    None => {
-                        push_err(diags, DiagCode::ETypAmbiguous, span, format!("integer op `INeg` references out-of-bounds NodeId({})", node.a));
-                    }
-                }
-            }
-            OpCode::FAdd | OpCode::FSub | OpCode::FMul | OpCode::FDiv | OpCode::FRem => {
-                let lhs = arena.types.get(node.a as usize).copied();
-                let rhs = arena.types.get(node.b as usize).copied();
-                match (lhs, rhs) {
-                    (Some(TY_F64), Some(TY_F64)) => {
-                        if let Some(res_ty) = arena.types.get(idx).copied()
-                            && res_ty != TY_F64
-                        {
-                            push_err(
-                                diags,
-                                DiagCode::ETypAmbiguous,
-                                span,
-                                format!("float op `{}` produces TypeId({}), expected F64 (TypeId({}))", op.name(), res_ty.raw(), TY_F64.raw()),
-                            );
-                        }
-                    }
-                    (Some(lt), Some(rt)) => {
-                        push_err(
-                            diags,
-                            DiagCode::ETypAmbiguous,
-                            span,
-                            format!("float op `{}` requires F64 operands, got TypeId({}) and TypeId({})", op.name(), lt.raw(), rt.raw()),
-                        );
-                    }
-                    _ => {
-                        push_err(
-                            diags,
-                            DiagCode::ETypAmbiguous,
-                            span,
-                            format!("float op `{}` references out-of-bounds operand(s) ({}, {})", op.name(), node.a, node.b),
-                        );
-                    }
-                }
-            }
-            OpCode::FNeg => {
-                match arena.types.get(node.a as usize).copied() {
-                    Some(TY_F64) => {}
-                    Some(lt) => {
-                        push_err(diags, DiagCode::ETypAmbiguous, span, format!("float op `FNeg` requires F64 operand, got TypeId({})", lt.raw()));
-                    }
-                    None => {
-                        push_err(diags, DiagCode::ETypAmbiguous, span, format!("float op `FNeg` references out-of-bounds NodeId({})", node.a));
-                    }
-                }
-            }
-            _ => {}
         }
     }
 }
@@ -692,11 +575,8 @@ mod tests {
         b.switch_to_block(entry);
         let i_val = emit_const(&mut b, 42);
         let meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3);
-        // 1) Wrong arg type (I64 passed for Bool) AND wrong call result type (TY_BOOL instead of TY_I64)
         let _bad_call = b.emit(UpqNode::new(OpCode::Call, meta, NodeFlags::EMPTY, 1, i_val.raw(), NodeId::NONE.raw()), TY_BOOL, DebugSpan::DUMMY);
-        // 2) Inline3 2-arg bypass against 0-arg callee
         let _bypass = b.emit(UpqNode::new(OpCode::Call, meta, NodeFlags::EMPTY, 2, i_val.raw(), i_val.raw()), TY_I64, DebugSpan::DUMMY);
-        // 3) Unknown callee id 999
         let _unk = b.emit(UpqNode::new(OpCode::Call, meta, NodeFlags::EMPTY, 999, NodeId::NONE.raw(), NodeId::NONE.raw()), TY_I64, DebugSpan::DUMMY);
         emit_ret(&mut b, i_val);
         module.functions.push(b.finish(3, 1));
@@ -728,12 +608,10 @@ mod tests {
         let _bad_fadd = b.emit(UpqNode::new(OpCode::FAdd, meta, NodeFlags::EMPTY, i_val.raw(), f_val.raw(), 0), TY_F64, DebugSpan::DUMMY);
         let term_meta = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3);
         let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-        // Non-bool branch condition
         b.emit(UpqNode::new(OpCode::Branch, term_meta, term_flags, i_val.raw(), then_b.raw(), else_b.raw()), TY_UNIT, DebugSpan::DUMMY);
         b.add_edge(entry, then_b);
         b.add_edge(entry, else_b);
         b.switch_to_block(then_b);
-        // Wrong return type (Bool instead of I64)
         emit_ret(&mut b, b_val);
         b.switch_to_block(else_b);
         emit_ret(&mut b, i_val);

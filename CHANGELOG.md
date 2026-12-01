@@ -4,6 +4,20 @@ All notable changes to Gift are documented in this file.
 
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/). Version entries record changes at the time. See [project status](PROJECT_STATUS.md) for the current checkout and the [release procedure](docs/governance/REPOSITORY_HYGIENE.md#release-procedure) for publication status.
 
+## [Unreleased] - Wave 24–25 Production Closure
+
+### Added
+
+- **Lean 4.36.0 L2 Wire/IR Refinement (`95` modules / `1,820` theorems)**:
+  - Added `proofs/lean4/Gift/Refinement/Gfc3WireRefinement.lean` and `proofs/lean4/Gift/Refinement/BackendBisimulation.lean`, bringing the verified Lean 4.36.0 library to **95** modules and **1,820** theorems (**1,771** public + **49** private; `lake build` **193** jobs, `lake exe axiom-check` **27,337** declarations, `0 sorry`, `0` custom `axiom`), spanning **L1 Abstract Model** + **L2 Wire/IR Refinement** (L3 mechanical Rust extraction remains open in [OPEN_GAPS.md](OPEN_GAPS.md)).
+- **6/6 Live Cross-Target Showcase Matrix (`61/61` Checks PASS)**:
+  - Expanded `examples/v1_showcase/` to **6** programs (`01_payment_ledger`, `02_fib_compute`, `03_outcome4_async`, `04_ct_mac`, `05_multifile_stdlib_app` linking `std.core.{math,num}` with `9/17` tree-shaking, `06_crypto_ledger_e2e`) verified by [`scripts/verify_cross_target_live.py`](scripts/verify_cross_target_live.py): **61/61** live checks PASS across x86_64 ELF64 live, Node Wasm32 live, `rustc -O3 -D warnings` Rust-0 live, Cranelift, AArch64, RISC-V 64, Mach-O64 ad-hoc SHA-256 `LC_CODE_SIGNATURE`, PE32+, and Wall 2 GFC3 (`10,168/10,168` exhaustive 1-bit tamper rejection).
+- **Stage-1/Stage-2 Self-Hosting Bootstrap (`10/10` `compiler/**/*.gift`)**:
+  - Added `compiler/bootstrap_driver.gift` and [`scripts/verify_bootstrap.py`](scripts/verify_bootstrap.py): all **10/10** `compiler/**/*.gift` modules pass `giftc check`, producing identical 4-target deterministic verdict `108` and bit-exact Pass 1 == Pass 2 SHA-256 across `elf64`, `wasm`, `gfc3`, and `rust0` (full compiler self-compilation replacing Rust `giftc` remains open in `GAP-V3-02`).
+- **Runtime, Stdlib, Wall 2 TCB, SRE Ops, LSP & Editor Closure**:
+  - Delivered **58/58** real `std/*/*.gift` domain modules, **Wall 2 TCB** with 15/15 SLOC budgets, `0` external deps, and 12 real micro-kernels wired in `gift-verifier --self-test`.
+  - Added `gift-runtime` production primitives (`GenerationalArena`, `OsIoHost`, `StructuredScheduler`), **Day-2 SRE `gift-ops`** (`GFTREC01`, `/metrics`, `/livez`/`/readyz`, `doctor`), **polyglot `Secret` redaction**, full **LSP 3.17** IDE suite, and **VS Code extension v1.0**.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added
@@ -43,7 +57,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - Added `--verify-diff` on `giftc build` to cross-check semantic equivalence of compiled outputs against the deterministic `UpqVm` oracle (`crates/gift-runtime/src/diff_oracle.rs`).
 - **Wall 2 Zero-Dependency TCB (`L2`) & 93 Lean 4.36.0 Proof Modules (`L1`)**:
   - Delivered `crates/gift-tcb-core` (`1,695 / 2,000 SLOC`, `#![no_std]`, out-degree `0`, `GFC3-v1` proof-certificate verifier + SHA-256 kernel), `tcb/gift-verdict-mux` (`158 / 220 SLOC`), `bin/gift-verifier` (`315 / 400 SLOC`), and all 12 `#![no_std]` `tcb/gift-mk-*` microkernels (`182–349 / 450 SLOC` each), mechanically enforced by [scripts/check_tcb_sloc.py](scripts/check_tcb_sloc.py) and [scripts/check_star11_dag.py](scripts/check_star11_dag.py).
-  - Expanded the Lean 4.36.0 formal proof library under `proofs/lean4/` to **93 modules / 1,736 public theorems / `0 sorry` / `0 admit` / `0 custom axiom`** (`L1` abstract-model proofs; `L2` independent checkers + 3-way differential oracle + `ddmin`; `L3` end-to-end certified compiler bisimulation not yet claimed in `v0.2.0`).
+  - Expanded the Lean 4.36.0 formal proof library under `proofs/lean4/` to **93 modules / 1,736 public theorems / `0 sorry` / `0 admit` / `0 custom axiom`** (`L1` abstract-model proofs; expanded in Wave 25 to 95 modules / 1,820 theorems with L2 Wire/IR Refinement).
 - **Deterministic `UpqVm`, `58` `std.*` Modules, `9` Bootstrap Sources & `4` Showcase Programs**:
   - Added deterministic `UpqVm` execution, `SimRuntime` (`GFTREC01`), and deny-by-default `CapabilityGate` flags (`--allow-net`, `--allow-fs`, `--allow-clock`, `--allow-env`, `--allow-ai`) in `crates/gift-runtime`.
   - Populated `58` standard library modules under `std/`, `9` 3-zone bootstrap compiler files under `compiler/` (`zone_a`, `zone_b`, `zone_c`), and `4` showcase programs under `examples/v1_showcase/` (`01_payment_ledger.gift`, `02_fib_compute.gift`, `03_outcome4_async.gift`, `04_ct_mac.gift`).
@@ -52,14 +66,14 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Changed
 
 - **Cumulative Waves 14–18 Net Code Reduction (`121,597 -> 81,962` LOC across `crates+bin`, `-39,635` net LOC, `-32.6%`)**:
-  - Unified duplicate lattice, union-find, interval, and operand-extraction paths onto `gift-ir::unified_kernel`, compressed `opt.rs` (`1,396 -> 344` LOC), `regalloc.rs` (`924 -> 249` LOC), and `wasm_spirv.rs` (`610 -> 159` LOC) into thin compatibility facades, deduplicated `rust0_masterpiece.rs` (`5,106 -> 3,654` LOC), and applied table-driven ISA/frontend compression while keeping Wall 2 `tcb/` untouched. Wave 19 (`wave19/batch-42file-sweep`) batch compression sweep is currently in progress.
+  - Unified duplicate lattice, union-find, interval, and operand-extraction paths onto `gift-ir::unified_kernel`, compressed `opt.rs` (`1,396 -> 344` LOC), `regalloc.rs` (`924 -> 249` LOC), and `wasm_spirv.rs` (`610 -> 159` LOC) into thin compatibility facades, deduplicated `rust0_masterpiece.rs` (`5,106 -> 3,654` LOC), and applied table-driven ISA/frontend compression while keeping Wall 2 `tcb/` untouched.
 - Isolated Wall 2 (`crates/gift-tcb-core`, `tcb/*`, `bin/gift-verifier`) with `0` external Cargo dependencies while enabling feature-gated third-party libraries (Cranelift, Wasm encoder/parser, `egg`, `blake3`, `clap`, `miette`, `lsp-types`, `serde`, `toml`) on Wall 1 (`Cargo.toml`, `Cargo.lock`).
 - Consolidated repository documentation under the [five-plane documentation architecture](docs/governance/DOCS_ARCHITECTURE.md), with deterministic projections and [Git provenance for retired material](docs/archive/README.md).
 - Consolidated preflight enforcement under [scripts/verify_v02_world_standard.py](scripts/verify_v02_world_standard.py) and [justfile](justfile) (`just wave0-gate`).
 
 ### Removed / Archived
 
-- Archived the legacy v0.1 14-crate workspace snapshot under `archive/v0.1-14crate-94d27b90` and removed superseded legacy directories (`examples/basics/`, `.github/workflows/rust-lean-ci.yml`) from the active v0.2.0 workspace.
+- Archived the predecessor 14-crate workspace snapshot (`94d27b90`) in Git provenance and removed superseded legacy tutorial directories and the retired CI workflow (`.github/workflows/rust-lean-ci.yml`) from the active `v0.2.0` workspace.
 
 ## [0.1.0] - 2026-11-27
 

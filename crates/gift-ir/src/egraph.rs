@@ -61,29 +61,87 @@ pub enum ENode {
     SRem(EClassId, EClassId),
 }
 
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum SelfRule { None, Identity, Zero, True, False }
+
+struct BinOpSpec {
+    #[cfg_attr(not(feature = "industrial-wheels"), allow(dead_code))]
+    name: &'static str,
+    #[cfg_attr(not(feature = "industrial-wheels"), allow(dead_code))]
+    sym: &'static str,
+    op: OpCode,
+    imm_c: u32,
+    pure: bool,
+    comm: bool,
+    assoc: bool,
+    right_id: Option<i64>,
+    absorb: Option<i64>,
+    self_rule: SelfRule,
+    ctor: fn(EClassId, EClassId) -> ENode,
+}
+
+const fn binop(
+    name: &'static str, sym: &'static str, op: OpCode, imm_c: u32, pure: bool,
+    comm: bool, assoc: bool, right_id: Option<i64>, absorb: Option<i64>,
+    self_rule: SelfRule, ctor: fn(EClassId, EClassId) -> ENode,
+) -> BinOpSpec {
+    BinOpSpec { name, sym, op, imm_c, pure, comm, assoc, right_id, absorb, self_rule, ctor }
+}
+
+const BINOP_SPECS: [BinOpSpec; 15] = [
+    binop("add", "+", OpCode::IAdd, 0, true, true, false, Some(0), None, SelfRule::None, ENode::Add),
+    binop("sub", "-", OpCode::ISub, 0, true, false, false, Some(0), None, SelfRule::Zero, ENode::Sub),
+    binop("mul", "*", OpCode::IMul, 0, true, true, false, Some(1), Some(0), SelfRule::None, ENode::Mul),
+    binop("sdiv", "/", OpCode::IDivS, 0, false, false, false, Some(1), None, SelfRule::None, ENode::SDiv),
+    binop("srem", "%", OpCode::IRemS, 0, false, false, false, None, None, SelfRule::None, ENode::SRem),
+    binop("and", "&", OpCode::BitAnd, 0, true, true, true, Some(-1), Some(0), SelfRule::Identity, ENode::And),
+    binop("or", "|", OpCode::BitOr, 0, true, true, true, Some(0), Some(-1), SelfRule::Identity, ENode::Or),
+    binop("xor", "^", OpCode::BitXor, 0, true, true, true, Some(0), None, SelfRule::Zero, ENode::Xor),
+    binop("shl", "<<", OpCode::Shl, 0, true, false, false, Some(0), None, SelfRule::None, ENode::Shl),
+    binop("ashr", ">>", OpCode::ShrS, 0, true, false, false, Some(0), None, SelfRule::None, ENode::AShr),
+    binop("lshr", ">>>", OpCode::ShrU, 0, true, false, false, Some(0), None, SelfRule::None, ENode::LShr),
+    binop("eq", "==", OpCode::ICmp, CmpPred::Eq.as_u32(), true, true, false, None, None, SelfRule::True, ENode::Eq),
+    binop("ne", "!=", OpCode::ICmp, CmpPred::Ne.as_u32(), true, true, false, None, None, SelfRule::False, ENode::Ne),
+    binop("slt", "<", OpCode::ICmp, CmpPred::LtS.as_u32(), true, false, false, None, None, SelfRule::False, ENode::SLt),
+    binop("sle", "<=", OpCode::ICmp, CmpPred::LeS.as_u32(), true, false, false, None, None, SelfRule::True, ENode::SLe),
+];
+
+fn upq_binop_index(op: OpCode, imm_c: u32) -> Option<usize> {
+    BINOP_SPECS.iter().position(|s| s.op == op && (op != OpCode::ICmp || s.imm_c == imm_c))
+}
+
 impl ENode {
+    const fn binop_parts(self) -> Option<(usize, EClassId, EClassId)> {
+        match self {
+            Self::Add(a, b) => Some((0, a, b)),
+            Self::Sub(a, b) => Some((1, a, b)),
+            Self::Mul(a, b) => Some((2, a, b)),
+            Self::SDiv(a, b) => Some((3, a, b)),
+            Self::SRem(a, b) => Some((4, a, b)),
+            Self::And(a, b) => Some((5, a, b)),
+            Self::Or(a, b) => Some((6, a, b)),
+            Self::Xor(a, b) => Some((7, a, b)),
+            Self::Shl(a, b) => Some((8, a, b)),
+            Self::AShr(a, b) => Some((9, a, b)),
+            Self::LShr(a, b) => Some((10, a, b)),
+            Self::Eq(a, b) => Some((11, a, b)),
+            Self::Ne(a, b) => Some((12, a, b)),
+            Self::SLt(a, b) => Some((13, a, b)),
+            Self::SLe(a, b) => Some((14, a, b)),
+            _ => None,
+        }
+    }
+
     /// Maps every child [`EClassId`] through `f`, returning the transformed node.
     #[must_use]
     pub fn map_children(self, mut f: impl FnMut(EClassId) -> EClassId) -> Self {
+        if let Some((idx, a, b)) = self.binop_parts() {
+            return (BINOP_SPECS[idx].ctor)(f(a), f(b));
+        }
         match self {
-            Self::ConstInt(_) | Self::ConstBool(_) | Self::Var(_) => self,
             Self::Neg(a) => Self::Neg(f(a)),
             Self::Not(a) => Self::Not(f(a)),
-            Self::Add(a, b) => Self::Add(f(a), f(b)),
-            Self::Sub(a, b) => Self::Sub(f(a), f(b)),
-            Self::Mul(a, b) => Self::Mul(f(a), f(b)),
-            Self::SDiv(a, b) => Self::SDiv(f(a), f(b)),
-            Self::SRem(a, b) => Self::SRem(f(a), f(b)),
-            Self::And(a, b) => Self::And(f(a), f(b)),
-            Self::Or(a, b) => Self::Or(f(a), f(b)),
-            Self::Xor(a, b) => Self::Xor(f(a), f(b)),
-            Self::Shl(a, b) => Self::Shl(f(a), f(b)),
-            Self::AShr(a, b) => Self::AShr(f(a), f(b)),
-            Self::LShr(a, b) => Self::LShr(f(a), f(b)),
-            Self::Eq(a, b) => Self::Eq(f(a), f(b)),
-            Self::Ne(a, b) => Self::Ne(f(a), f(b)),
-            Self::SLt(a, b) => Self::SLt(f(a), f(b)),
-            Self::SLe(a, b) => Self::SLe(f(a), f(b)),
+            _ => self,
         }
     }
 
@@ -92,39 +150,11 @@ impl ENode {
         let _ = self.map_children(|c| { f(c); c });
     }
 
-    const fn commuted(self) -> Option<Self> {
-        match self {
-            Self::Add(a, b) if a.0 != b.0 => Some(Self::Add(b, a)),
-            Self::Mul(a, b) if a.0 != b.0 => Some(Self::Mul(b, a)),
-            Self::And(a, b) if a.0 != b.0 => Some(Self::And(b, a)),
-            Self::Or(a, b) if a.0 != b.0 => Some(Self::Or(b, a)),
-            Self::Xor(a, b) if a.0 != b.0 => Some(Self::Xor(b, a)),
-            Self::Eq(a, b) if a.0 != b.0 => Some(Self::Eq(b, a)),
-            Self::Ne(a, b) if a.0 != b.0 => Some(Self::Ne(b, a)),
-            _ => None,
-        }
-    }
-
     /// Maps binary E-nodes to `(OpCode, is_pure, imm_c, a, b)`.
     const fn to_upq_binop(self) -> Option<(OpCode, bool, u32, EClassId, EClassId)> {
-        match self {
-            Self::Add(a, b) => Some((OpCode::IAdd, true, 0, a, b)),
-            Self::Sub(a, b) => Some((OpCode::ISub, true, 0, a, b)),
-            Self::Mul(a, b) => Some((OpCode::IMul, true, 0, a, b)),
-            Self::SDiv(a, b) => Some((OpCode::IDivS, false, 0, a, b)),
-            Self::SRem(a, b) => Some((OpCode::IRemS, false, 0, a, b)),
-            Self::And(a, b) => Some((OpCode::BitAnd, true, 0, a, b)),
-            Self::Or(a, b) => Some((OpCode::BitOr, true, 0, a, b)),
-            Self::Xor(a, b) => Some((OpCode::BitXor, true, 0, a, b)),
-            Self::Shl(a, b) => Some((OpCode::Shl, true, 0, a, b)),
-            Self::AShr(a, b) => Some((OpCode::ShrS, true, 0, a, b)),
-            Self::LShr(a, b) => Some((OpCode::ShrU, true, 0, a, b)),
-            Self::Eq(a, b) => Some((OpCode::ICmp, true, CmpPred::Eq.as_u32(), a, b)),
-            Self::Ne(a, b) => Some((OpCode::ICmp, true, CmpPred::Ne.as_u32(), a, b)),
-            Self::SLt(a, b) => Some((OpCode::ICmp, true, CmpPred::LtS.as_u32(), a, b)),
-            Self::SLe(a, b) => Some((OpCode::ICmp, true, CmpPred::LeS.as_u32(), a, b)),
-            _ => None,
-        }
+        let Some((idx, a, b)) = self.binop_parts() else { return None };
+        let s = &BINOP_SPECS[idx];
+        Some((s.op, s.pure, s.imm_c, a, b))
     }
 }
 
@@ -279,9 +309,7 @@ impl EGraph {
     /// Marks the equivalence class of `id` as carrying constant-time secret taint (`IS_CT_SECRET`).
     pub fn mark_secret(&mut self, id: EClassId) {
         let root = self.canonicalize(id);
-        if let Some(cls) = self.classes.get_mut(&root) {
-            cls.is_secret = true;
-        }
+        if let Some(cls) = self.classes.get_mut(&root) { cls.is_secret = true; }
     }
 
     /// Returns `true` if the equivalence class of `id` carries `IS_CT_SECRET` taint.
@@ -362,8 +390,7 @@ impl EGraph {
         }
         let mut new_parents: BTreeMap<ENode, EClassId> = BTreeMap::new();
         for (p_node, p_class) in parents {
-            let canon_p = self.canonicalize_enode(p_node);
-            let canon_class = self.canonicalize(p_class);
+            let (canon_p, canon_class) = (self.canonicalize_enode(p_node), self.canonicalize(p_class));
             if p_node != canon_p
                 && let Some(cls) = self.classes.get_mut(&canon_class)
             {
@@ -387,9 +414,7 @@ impl EGraph {
             .map(|(p_node, p_class)| (p_node, self.canonicalize(p_class)))
             .collect();
         if let Some(cls) = self.classes.get_mut(&final_root) {
-            for pair in canon_parents {
-                cls.parents.insert(pair);
-            }
+            cls.parents.extend(canon_parents);
         }
     }
 
@@ -437,9 +462,7 @@ impl EGraph {
         }
         let mut actions = Vec::new();
         for (&cid, cls) in &self.classes {
-            if cls.is_secret {
-                continue;
-            }
+            if cls.is_secret { continue; }
             for &enode in &cls.nodes {
                 self.collect_enode_rewrites(cid, enode, &const_ints, &const_bools, &mut actions);
             }
@@ -456,17 +479,15 @@ impl EGraph {
         // for trapping signed integer addition: `(x + c1) + c2` traps iff `x + (c1 + c2)` traps.
         for (inner_cid, outer_const_cid) in [(a, b), (b, a)] {
             let Some(&c2) = const_ints.get(&outer_const_cid) else { continue };
-            if c2 == 0 { continue; }
             let Some(inner_cls) = self.classes.get(&inner_cid) else { continue };
-            if inner_cls.is_secret { continue; }
+            if c2 == 0 || inner_cls.is_secret { continue; }
             for &inner_node in &inner_cls.nodes {
                 let ENode::Add(x, y) = inner_node else { continue };
                 for (var_cid, inner_const_cid) in [(x, y), (y, x)] {
-                    let Some(&c1) = const_ints.get(&inner_const_cid) else { continue };
-                    if ((c1 > 0 && c2 > 0) || (c1 < 0 && c2 < 0))
-                        && let Some(sum) = c1.checked_add(c2)
+                    if let Some(&c1) = const_ints.get(&inner_const_cid)
+                        && let Some(sum) = same_sign_checked_add(c1, c2)
                     {
-                        actions.push(RewriteAction::AddConstBinOp(cid, sum, var_cid, BinOpKind::Add));
+                        actions.push(RewriteAction::AddConstAdd(cid, sum, var_cid));
                     }
                 }
             }
@@ -482,74 +503,50 @@ impl EGraph {
         if let Some(folded) = try_fold_enode(enode, const_ints, const_bools) {
             actions.push(R::AddAndUnion(cid, folded));
         }
-        if let Some(swapped) = enode.commuted() {
-            actions.push(R::AddAndUnion(cid, swapped));
-        }
-        // Only non-trapping bitwise ops (And/Or/Xor) are unconditionally associative.
-        if let Some((op, a, b)) = assoc_binop(enode) {
-            for (side, other, inner_on_left) in [(a, b, false), (b, a, true)] {
-                let Some(side_cls) = self.classes.get(&side) else { continue };
-                if side_cls.is_secret { continue; }
-                for &inner in &side_cls.nodes {
-                    if let Some((inner_op, x, y)) = assoc_binop(inner) && inner_op == op {
-                        let (ia, ib, oo) = if inner_on_left { (other, x, y) } else { (y, other, x) };
-                        actions.push(R::AddAssoc(cid, op, ia, ib, oo, inner_on_left));
+        let is_const = |id: EClassId, val: i64| const_ints.get(&id) == Some(&val);
+        if let Some((idx, a, b)) = enode.binop_parts() {
+            let s = &BINOP_SPECS[idx];
+            if s.comm && a != b {
+                actions.push(R::AddAndUnion(cid, (s.ctor)(b, a)));
+            }
+            if s.assoc {
+                for (side, other, inner_on_left) in [(a, b, false), (b, a, true)] {
+                    if let Some(side_cls) = self.classes.get(&side) && !side_cls.is_secret {
+                        for &inner in &side_cls.nodes {
+                            if let Some((inner_idx, x, y)) = inner.binop_parts() && inner_idx == idx {
+                                let (ia, ib, oo) = if inner_on_left { (other, x, y) } else { (y, other, x) };
+                                actions.push(R::AddAssoc(cid, idx, ia, ib, oo, inner_on_left));
+                            }
+                        }
                     }
                 }
             }
-        }
-
-        let is_const = |id: EClassId, val: i64| const_ints.get(&id) == Some(&val);
-        let mut push_comm_id = |a: EClassId, b: EClassId, id_val: i64| {
-            if is_const(b, id_val) { actions.push(R::UnionExisting(cid, a)); }
-            if is_const(a, id_val) { actions.push(R::UnionExisting(cid, b)); }
-        };
-
-        match enode {
-            ENode::Add(a, b) => {
-                push_comm_id(a, b, 0);
+            if let Some(id_val) = s.right_id {
+                if is_const(b, id_val) { actions.push(R::UnionExisting(cid, a)); }
+                if s.comm && is_const(a, id_val) { actions.push(R::UnionExisting(cid, b)); }
+            }
+            if let Some(abs_val) = s.absorb && (is_const(b, abs_val) || is_const(a, abs_val)) {
+                actions.push(R::AddAndUnion(cid, ENode::ConstInt(abs_val)));
+            }
+            if a == b {
+                match s.self_rule {
+                    SelfRule::None => {}
+                    SelfRule::Identity => actions.push(R::UnionExisting(cid, a)),
+                    SelfRule::Zero => actions.push(R::AddAndUnion(cid, ENode::ConstInt(0))),
+                    SelfRule::True => actions.push(R::AddAndUnion(cid, ENode::ConstBool(true))),
+                    SelfRule::False => actions.push(R::AddAndUnion(cid, ENode::ConstBool(false))),
+                }
+            }
+            if matches!(enode, ENode::Add(_, _)) {
                 self.collect_const_reassoc_add(cid, a, b, const_ints, actions);
             }
-            ENode::Sub(a, b) => {
-                if is_const(b, 0) { actions.push(R::UnionExisting(cid, a)); }
-                if a == b { actions.push(R::AddAndUnion(cid, ENode::ConstInt(0))); }
+        } else if let ENode::Not(a) = enode
+            && let Some(cls_a) = self.classes.get(&a)
+            && !cls_a.is_secret
+        {
+            for &na in &cls_a.nodes {
+                if let ENode::Not(x) = na { actions.push(R::UnionExisting(cid, x)); }
             }
-            ENode::Mul(a, b) => {
-                push_comm_id(a, b, 1);
-                if is_const(b, 0) || is_const(a, 0) { actions.push(R::AddAndUnion(cid, ENode::ConstInt(0))); }
-            }
-            ENode::SDiv(a, b) => {
-                if is_const(b, 1) { actions.push(R::UnionExisting(cid, a)); }
-            }
-            ENode::And(a, b) => {
-                push_comm_id(a, b, -1);
-                if is_const(b, 0) || is_const(a, 0) { actions.push(R::AddAndUnion(cid, ENode::ConstInt(0))); }
-                if a == b { actions.push(R::UnionExisting(cid, a)); }
-            }
-            ENode::Or(a, b) => {
-                push_comm_id(a, b, 0);
-                if is_const(b, -1) || is_const(a, -1) { actions.push(R::AddAndUnion(cid, ENode::ConstInt(-1))); }
-                if a == b { actions.push(R::UnionExisting(cid, a)); }
-            }
-            ENode::Xor(a, b) => {
-                push_comm_id(a, b, 0);
-                if a == b { actions.push(R::AddAndUnion(cid, ENode::ConstInt(0))); }
-            }
-            ENode::Shl(a, b) | ENode::AShr(a, b) | ENode::LShr(a, b) if is_const(b, 0) => {
-                actions.push(R::UnionExisting(cid, a));
-            }
-            ENode::Not(a) => {
-                let Some(cls_a) = self.classes.get(&a) else { return };
-                if cls_a.is_secret { return; }
-                for &na in &cls_a.nodes {
-                    if let ENode::Not(x) = na {
-                        actions.push(R::UnionExisting(cid, x));
-                    }
-                }
-            }
-            ENode::Eq(a, b) | ENode::SLe(a, b) if a == b => actions.push(R::AddAndUnion(cid, ENode::ConstBool(true))),
-            ENode::Ne(a, b) | ENode::SLt(a, b) if a == b => actions.push(R::AddAndUnion(cid, ENode::ConstBool(false))),
-            _ => {}
         }
     }
 
@@ -572,14 +569,15 @@ impl EGraph {
                     let Some(new_id) = self.add(enode) else { break };
                     applied += self.union_and_count(target, new_id, prev);
                 }
-                RewriteAction::AddConstBinOp(target, const_val, lhs, op) => {
+                RewriteAction::AddConstAdd(target, const_val, lhs) => {
                     let Some(cid) = self.add(ENode::ConstInt(const_val)) else { break };
-                    let Some(new_id) = self.add(op.build(lhs, cid)) else { break };
+                    let Some(new_id) = self.add(ENode::Add(lhs, cid)) else { break };
                     applied += self.union_and_count(target, new_id, prev);
                 }
-                RewriteAction::AddAssoc(target, op, ia, ib, oo, inner_on_left) => {
-                    let Some(inner_id) = self.add(op.build(ia, ib)) else { break };
-                    let outer = if inner_on_left { op.build(inner_id, oo) } else { op.build(oo, inner_id) };
+                RewriteAction::AddAssoc(target, idx, ia, ib, oo, inner_on_left) => {
+                    let ctor = BINOP_SPECS[idx].ctor;
+                    let Some(inner_id) = self.add(ctor(ia, ib)) else { break };
+                    let outer = if inner_on_left { ctor(inner_id, oo) } else { ctor(oo, inner_id) };
                     let Some(new_id) = self.add(outer) else { break };
                     applied += self.union_and_count(target, new_id, prev);
                 }
@@ -611,34 +609,15 @@ impl EGraph {
     }
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-enum BinOpKind { Add, And, Or, Xor }
-
-impl BinOpKind {
-    const fn build(self, a: EClassId, b: EClassId) -> ENode {
-        match self {
-            Self::Add => ENode::Add(a, b),
-            Self::And => ENode::And(a, b),
-            Self::Or => ENode::Or(a, b),
-            Self::Xor => ENode::Xor(a, b),
-        }
-    }
-}
-
 enum RewriteAction {
     UnionExisting(EClassId, EClassId),
     AddAndUnion(EClassId, ENode),
-    AddConstBinOp(EClassId, i64, EClassId, BinOpKind),
-    AddAssoc(EClassId, BinOpKind, EClassId, EClassId, EClassId, bool),
+    AddConstAdd(EClassId, i64, EClassId),
+    AddAssoc(EClassId, usize, EClassId, EClassId, EClassId, bool),
 }
 
-const fn assoc_binop(enode: ENode) -> Option<(BinOpKind, EClassId, EClassId)> {
-    match enode {
-        ENode::And(a, b) => Some((BinOpKind::And, a, b)),
-        ENode::Or(a, b) => Some((BinOpKind::Or, a, b)),
-        ENode::Xor(a, b) => Some((BinOpKind::Xor, a, b)),
-        _ => None,
-    }
+const fn same_sign_checked_add(c1: i64, c2: i64) -> Option<i64> {
+    if (c1 > 0 && c2 > 0) || (c1 < 0 && c2 < 0) { c1.checked_add(c2) } else { None }
 }
 
 fn try_fold_enode(
@@ -782,90 +761,6 @@ pub fn optimize_module_egraph(module: &mut UpqModule, cfg: EGraphConfig) -> EGra
 #[derive(Debug, Copy, Clone)]
 struct LiftMeta { ty: TypeId, span: DebugSpan, zone: ZoneTag, is_secret: bool }
 
-#[cfg(not(feature = "industrial-wheels"))]
-struct LiftCtx<'a> {
-    arena: &'a UpqFunctionArena,
-    eg: EGraph,
-    node_to_class: BTreeMap<u32, EClassId>,
-    class_meta: BTreeMap<EClassId, LiftMeta>,
-    orig_costs: BTreeMap<u32, u64>,
-    cost_model: &'a CostModel,
-}
-
-#[cfg(not(feature = "industrial-wheels"))]
-impl<'a> LiftCtx<'a> {
-    fn lift_operand(&mut self, op_raw: u32) -> Option<(EClassId, u64)> {
-        if let Some(&cid) = self.node_to_class.get(&op_raw) {
-            let cost = self.orig_costs.get(&op_raw).copied().unwrap_or_else(|| u64::from(self.cost_model.var));
-            return Some((self.eg.canonicalize(cid), cost));
-        }
-        if let Some(op_node) = self.arena.nodes.get(op_raw as usize) {
-            if let Some(v) = const_int_value(op_node) {
-                return Some((self.eg.add(ENode::ConstInt(v))?, u64::from(self.cost_model.const_int)));
-            }
-            if let Some(b) = const_bool_value(op_node) {
-                return Some((self.eg.add(ENode::ConstBool(b))?, u64::from(self.cost_model.const_bool)));
-            }
-        }
-        Some((self.eg.add(ENode::Var(op_raw))?, u64::from(self.cost_model.var)))
-    }
-
-    fn lift_node(&mut self, idx: usize, node: &UpqNode) -> Option<(ENode, u64)> {
-        if (node.flags & PINNED_FLAGS) != 0 { return None; }
-        let op = node.opcode()?;
-        let enc = node.meta_decoded().operand_enc();
-        match op {
-            OpCode::ConstInt if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => {
-                Some((ENode::ConstInt(const_int_value(node)?), u64::from(self.cost_model.const_int)))
-            }
-            OpCode::ConstBool if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => {
-                Some((ENode::ConstBool(const_bool_value(node)?), u64::from(self.cost_model.const_bool)))
-            }
-            OpCode::INeg | OpCode::BitNot if enc == OperandEnc::Inline3 && (node.a as usize) < idx => {
-                let (a_cid, a_cost) = self.lift_operand(node.a)?;
-                let enode = if op == OpCode::INeg { ENode::Neg(a_cid) } else { ENode::Not(a_cid) };
-                Some((enode, u64::from(self.cost_model.node_cost(enode)).saturating_add(a_cost)))
-            }
-            _ if enc == OperandEnc::Inline3 && (node.a as usize) < idx && (node.b as usize) < idx => {
-                let ctor = upq_binop_ctor(op, node.c)?;
-                let (a_cid, a_cost) = self.lift_operand(node.a)?;
-                let (b_cid, b_cost) = self.lift_operand(node.b)?;
-                let enode = ctor(a_cid, b_cid);
-                let cost = u64::from(self.cost_model.node_cost(enode))
-                    .saturating_add(a_cost)
-                    .saturating_add(b_cost);
-                Some((enode, cost))
-            }
-            _ => None,
-        }
-    }
-}
-
-#[cfg(not(feature = "industrial-wheels"))]
-fn upq_binop_ctor(op: OpCode, imm_c: u32) -> Option<fn(EClassId, EClassId) -> ENode> {
-    match op {
-        OpCode::IAdd => Some(ENode::Add),
-        OpCode::ISub => Some(ENode::Sub),
-        OpCode::IMul => Some(ENode::Mul),
-        OpCode::IDivS => Some(ENode::SDiv),
-        OpCode::IRemS => Some(ENode::SRem),
-        OpCode::BitAnd => Some(ENode::And),
-        OpCode::BitOr => Some(ENode::Or),
-        OpCode::BitXor => Some(ENode::Xor),
-        OpCode::Shl => Some(ENode::Shl),
-        OpCode::ShrS => Some(ENode::AShr),
-        OpCode::ShrU => Some(ENode::LShr),
-        OpCode::ICmp => match CmpPred::from_u32(imm_c)? {
-            CmpPred::Eq => Some(ENode::Eq),
-            CmpPred::Ne => Some(ENode::Ne),
-            CmpPred::LtS => Some(ENode::SLt),
-            CmpPred::LeS => Some(ENode::SLe),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 struct BlockPlan {
     node_to_class: BTreeMap<u32, EClassId>,
     class_meta: BTreeMap<EClassId, LiftMeta>,
@@ -873,77 +768,190 @@ struct BlockPlan {
     improved_nodes: usize,
 }
 
+trait LiftBackend {
+    type Id: Copy + Ord;
+    type Node;
+
+    fn find(&mut self, id: Self::Id) -> Self::Id;
+    fn add_node(&mut self, node: Self::Node) -> Option<Self::Id>;
+    fn is_fuel_exhausted(&self) -> bool;
+    fn make_const_int(&mut self, v: i64) -> Self::Node;
+    fn make_const_bool(&mut self, b: bool) -> Self::Node;
+    fn make_var(&mut self, raw: u32) -> Self::Node;
+    fn make_unary(&self, is_neg: bool, a: Self::Id) -> Self::Node;
+    fn make_binop(&self, binop_idx: usize, a: Self::Id, b: Self::Id) -> Self::Node;
+    fn node_cost(&self, node: &Self::Node, cost_model: &CostModel) -> u64;
+    fn mark_secret(&mut self, _id: Self::Id) {}
+}
+
+struct BlockLifter<'a, B: LiftBackend> {
+    arena: &'a UpqFunctionArena,
+    backend: B,
+    node_to_id: BTreeMap<u32, B::Id>,
+    id_meta: BTreeMap<B::Id, LiftMeta>,
+    orig_costs: BTreeMap<u32, u64>,
+    cost_model: &'a CostModel,
+}
+
+impl<'a, B: LiftBackend> BlockLifter<'a, B> {
+    fn new(arena: &'a UpqFunctionArena, backend: B, cost_model: &'a CostModel) -> Self {
+        Self {
+            arena, backend, node_to_id: BTreeMap::new(), id_meta: BTreeMap::new(),
+            orig_costs: BTreeMap::new(), cost_model,
+        }
+    }
+
+    fn lift_operand(&mut self, op_raw: u32) -> Option<(B::Id, u64)> {
+        if let Some(&id) = self.node_to_id.get(&op_raw) {
+            let cost = self.orig_costs.get(&op_raw).copied().unwrap_or_else(|| u64::from(self.cost_model.var));
+            return Some((self.backend.find(id), cost));
+        }
+        if let Some(op_node) = self.arena.nodes.get(op_raw as usize)
+            && (op_node.flags & NodeFlags::IS_CT_SECRET) == 0
+        {
+            if let Some(v) = const_int_value(op_node) {
+                let n = self.backend.make_const_int(v);
+                return Some((self.backend.add_node(n)?, u64::from(self.cost_model.const_int)));
+            }
+            if let Some(b) = const_bool_value(op_node) {
+                let n = self.backend.make_const_bool(b);
+                return Some((self.backend.add_node(n)?, u64::from(self.cost_model.const_bool)));
+            }
+        }
+        let n = self.backend.make_var(op_raw);
+        Some((self.backend.add_node(n)?, u64::from(self.cost_model.var)))
+    }
+
+    fn lift_node(&mut self, idx: usize, node: &UpqNode) -> Option<(B::Node, u64)> {
+        if (node.flags & PINNED_FLAGS) != 0 { return None; }
+        let op = node.opcode()?;
+        let enc = node.meta_decoded().operand_enc();
+        match op {
+            OpCode::ConstInt if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => {
+                Some((self.backend.make_const_int(const_int_value(node)?), u64::from(self.cost_model.const_int)))
+            }
+            OpCode::ConstBool if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => {
+                Some((self.backend.make_const_bool(const_bool_value(node)?), u64::from(self.cost_model.const_bool)))
+            }
+            OpCode::INeg | OpCode::BitNot if enc == OperandEnc::Inline3 && (node.a as usize) < idx => {
+                let (a_id, a_cost) = self.lift_operand(node.a)?;
+                let n = self.backend.make_unary(op == OpCode::INeg, a_id);
+                let cost = self.backend.node_cost(&n, self.cost_model).saturating_add(a_cost);
+                Some((n, cost))
+            }
+            _ if enc == OperandEnc::Inline3 && (node.a as usize) < idx && (node.b as usize) < idx => {
+                let binop_idx = upq_binop_index(op, node.c)?;
+                let (a_id, a_cost) = self.lift_operand(node.a)?;
+                let (b_id, b_cost) = self.lift_operand(node.b)?;
+                let n = self.backend.make_binop(binop_idx, a_id, b_id);
+                let cost = self.backend.node_cost(&n, self.cost_model).saturating_add(a_cost).saturating_add(b_cost);
+                Some((n, cost))
+            }
+            _ => None,
+        }
+    }
+
+    fn lift_block(&mut self, start: usize, end: usize) -> bool {
+        for idx in start..end {
+            let node = self.arena.nodes[idx];
+            let Some((lifted, orig_cost)) = self.lift_node(idx, &node) else {
+                if self.backend.is_fuel_exhausted() { return false; }
+                continue;
+            };
+            let Some(id) = self.backend.add_node(lifted) else { return false; };
+            let is_secret = (node.flags & NodeFlags::IS_CT_SECRET) != 0;
+            if is_secret { self.backend.mark_secret(id); }
+            self.node_to_id.insert(idx as u32, id);
+            self.orig_costs.insert(idx as u32, orig_cost);
+            self.id_meta
+                .entry(id)
+                .and_modify(|existing| existing.is_secret |= is_secret)
+                .or_insert(LiftMeta {
+                    ty: self.arena.types[idx], span: self.arena.debug_spans[idx],
+                    zone: node.meta_decoded().zone(), is_secret,
+                });
+        }
+        true
+    }
+}
+
+fn finalize_block_plan<Id: Copy>(
+    node_to_id: BTreeMap<u32, Id>,
+    id_meta: BTreeMap<Id, LiftMeta>,
+    orig_costs: &BTreeMap<u32, u64>,
+    best: BTreeMap<EClassId, (u64, ENode)>,
+    mut to_canon: impl FnMut(Id) -> (EClassId, bool),
+) -> BlockPlan {
+    let mut class_meta: BTreeMap<EClassId, LiftMeta> = BTreeMap::new();
+    for (raw_id, meta) in id_meta {
+        let (canon, extra_secret) = to_canon(raw_id);
+        let is_secret = meta.is_secret || extra_secret;
+        class_meta
+            .entry(canon)
+            .and_modify(|existing| existing.is_secret |= is_secret)
+            .or_insert(LiftMeta { is_secret, ..meta });
+    }
+    let node_to_class: BTreeMap<u32, EClassId> = node_to_id
+        .into_iter()
+        .map(|(node_idx, raw_id)| (node_idx, to_canon(raw_id).0))
+        .collect();
+    let improved_nodes = node_to_class.iter().filter(|&(&node_idx, &canon)| {
+        matches!(
+            (best.get(&canon), orig_costs.get(&node_idx)),
+            (Some(&(best_cost, _)), Some(&orig_cost)) if best_cost < orig_cost
+        )
+    }).count();
+    BlockPlan { node_to_class, class_meta, best, improved_nodes }
+}
+
 fn build_block_plan(
     arena: &UpqFunctionArena, start: usize, end: usize, cfg: EGraphConfig, cost_model: &CostModel,
 ) -> (Option<BlockPlan>, EGraphStats) {
     #[cfg(feature = "industrial-wheels")]
-    {
-        egg_bridge::build_block_plan_egg(arena, start, end, cfg, cost_model)
-    }
+    { egg_bridge::build_block_plan_egg(arena, start, end, cfg, cost_model) }
     #[cfg(not(feature = "industrial-wheels"))]
-    {
-        build_block_plan_builtin(arena, start, end, cfg, cost_model)
+    { build_block_plan_builtin(arena, start, end, cfg, cost_model) }
+}
+
+#[cfg(not(feature = "industrial-wheels"))]
+impl LiftBackend for EGraph {
+    type Id = EClassId;
+    type Node = ENode;
+
+    fn find(&mut self, id: EClassId) -> EClassId { self.canonicalize(id) }
+    fn add_node(&mut self, node: ENode) -> Option<EClassId> { self.add(node) }
+    fn is_fuel_exhausted(&self) -> bool { EGraph::is_fuel_exhausted(self) }
+    fn make_const_int(&mut self, v: i64) -> ENode { ENode::ConstInt(v) }
+    fn make_const_bool(&mut self, b: bool) -> ENode { ENode::ConstBool(b) }
+    fn make_var(&mut self, raw: u32) -> ENode { ENode::Var(raw) }
+    fn make_unary(&self, is_neg: bool, a: EClassId) -> ENode {
+        if is_neg { ENode::Neg(a) } else { ENode::Not(a) }
     }
+    fn make_binop(&self, idx: usize, a: EClassId, b: EClassId) -> ENode { (BINOP_SPECS[idx].ctor)(a, b) }
+    fn node_cost(&self, node: &ENode, cost_model: &CostModel) -> u64 { u64::from(cost_model.node_cost(*node)) }
+    fn mark_secret(&mut self, id: EClassId) { EGraph::mark_secret(self, id); }
 }
 
 #[cfg(not(feature = "industrial-wheels"))]
 fn build_block_plan_builtin(
     arena: &UpqFunctionArena, start: usize, end: usize, cfg: EGraphConfig, cost_model: &CostModel,
 ) -> (Option<BlockPlan>, EGraphStats) {
-    let mut ctx = LiftCtx {
-        arena, eg: EGraph::new(cfg), node_to_class: BTreeMap::new(),
-        class_meta: BTreeMap::new(), orig_costs: BTreeMap::new(), cost_model,
-    };
-    for idx in start..end {
-        let node = arena.nodes[idx];
-        let Some((enode, orig_cost)) = ctx.lift_node(idx, &node) else {
-            if ctx.eg.is_fuel_exhausted() { return (None, ctx.eg.snapshot_stats(true)); }
-            continue;
-        };
-        let Some(cid) = ctx.eg.add(enode) else { return (None, ctx.eg.snapshot_stats(true)); };
-        let is_secret = (node.flags & NodeFlags::IS_CT_SECRET) != 0;
-        if is_secret { ctx.eg.mark_secret(cid); }
-        ctx.node_to_class.insert(idx as u32, cid);
-        ctx.orig_costs.insert(idx as u32, orig_cost);
-        ctx.class_meta
-            .entry(cid)
-            .and_modify(|existing| existing.is_secret |= is_secret)
-            .or_insert(LiftMeta {
-                ty: arena.types[idx], span: arena.debug_spans[idx],
-                zone: node.meta_decoded().zone(), is_secret,
-            });
+    let mut lifter = BlockLifter::new(arena, EGraph::new(cfg), cost_model);
+    if !lifter.lift_block(start, end) {
+        return (None, lifter.backend.snapshot_stats(true));
     }
-    if ctx.node_to_class.is_empty() { return (None, EGraphStats::default()); }
+    if lifter.node_to_id.is_empty() { return (None, EGraphStats::default()); }
 
-    let sat_stats = ctx.eg.saturate();
-    let raw_best = ctx.eg.extract(cost_model);
-    let mut canon_meta: BTreeMap<EClassId, LiftMeta> = BTreeMap::new();
-    for (raw_cid, meta) in ctx.class_meta {
-        let canon = ctx.eg.canonicalize(raw_cid);
-        let merged_secret = meta.is_secret || ctx.eg.is_secret(canon);
-        canon_meta
-            .entry(canon)
-            .and_modify(|existing| existing.is_secret |= merged_secret)
-            .or_insert(LiftMeta { is_secret: merged_secret, ..meta });
-    }
-    let mut canon_node_to_class = BTreeMap::new();
-    for (node_idx, raw_cid) in ctx.node_to_class {
-        canon_node_to_class.insert(node_idx, ctx.eg.canonicalize(raw_cid));
-    }
-    let mut canon_best = BTreeMap::new();
-    for (cid, (cost, enode)) in raw_best {
-        let canon_cid = ctx.eg.find_const(cid);
-        let canon_enode = enode.map_children(|c| ctx.eg.find_const(c));
-        canon_best.insert(canon_cid, (cost, canon_enode));
-    }
-    let improved_nodes = canon_node_to_class.iter().filter(|&(&node_idx, &canon)| {
-        matches!(
-            (canon_best.get(&canon), ctx.orig_costs.get(&node_idx)),
-            (Some(&(best_cost, _)), Some(&orig_cost)) if best_cost < orig_cost
-        )
-    }).count();
-
-    (Some(BlockPlan { node_to_class: canon_node_to_class, class_meta: canon_meta, best: canon_best, improved_nodes }), sat_stats)
+    let sat_stats = lifter.backend.saturate();
+    let best = lifter.backend.extract(cost_model).into_iter().map(|(cid, (cost, enode))| {
+        (lifter.backend.find_const(cid), (cost, enode.map_children(|c| lifter.backend.find_const(c))))
+    }).collect();
+    let eg = &mut lifter.backend;
+    let plan = finalize_block_plan(lifter.node_to_id, lifter.id_meta, &lifter.orig_costs, best, |raw_cid| {
+        let canon = eg.canonicalize(raw_cid);
+        (canon, eg.is_secret(canon))
+    });
+    (Some(plan), sat_stats)
 }
 
 struct RebuildState {
@@ -1027,8 +1035,7 @@ impl<'a> BlockMaterializer<'a> {
             } else {
                 meta.ty
             };
-            let node = make_inline_op(op, meta.zone, meta.is_secret, pure, new_a, new_b, imm_c);
-            self.state.emit_fresh(node, ty, meta.span)
+            self.state.emit_fresh(make_inline_op(op, meta.zone, meta.is_secret, pure, new_a, new_b, imm_c), ty, meta.span)
         } else {
             match enode {
                 ENode::Var(orig_raw) => {
@@ -1277,16 +1284,15 @@ mod egg_bridge {
     use std::collections::BTreeMap;
 
     use egg::{
-        AstSize, CostFunction, EGraph as EggEGraph, Extractor, Id, Language, RecExpr, Rewrite,
-        Runner, StopReason, Symbol, define_language, rewrite,
+        AstSize, CostFunction, EGraph as EggEGraph, Extractor, FromOp, Id, Language, Pattern,
+        RecExpr, Rewrite, Runner, StopReason, Symbol, define_language,
     };
 
     use super::{
-        BlockPlan, CostModel, EClassId, EGraphConfig, EGraphStats, ENode, LiftMeta, PINNED_FLAGS,
-        const_bool_value, const_int_value,
+        BINOP_SPECS, BlockLifter, BlockPlan, CostModel, EClassId, EGraphConfig, EGraphStats, ENode,
+        LiftBackend, SelfRule, finalize_block_plan, same_sign_checked_add, try_fold_enode,
     };
-    use crate::module::CmpPred;
-    use crate::upq::{NodeFlags, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
+    use crate::upq::UpqFunctionArena;
 
     define_language! {
         pub(super) enum GiftMath {
@@ -1313,30 +1319,97 @@ mod egg_bridge {
         }
     }
 
+    const EGG_BINOP_CTORS: [fn([Id; 2]) -> GiftMath; 15] = [
+        GiftMath::Add, GiftMath::Sub, GiftMath::Mul, GiftMath::SDiv, GiftMath::SRem,
+        GiftMath::And, GiftMath::Or, GiftMath::Xor, GiftMath::Shl, GiftMath::AShr,
+        GiftMath::LShr, GiftMath::Eq, GiftMath::Ne, GiftMath::SLt, GiftMath::SLe,
+    ];
+
+    const ARITH_SHIFT_RULES: &[(&str, &str, &str)] = &[
+        ("add-zero", "(+ ?a 0)", "?a"), ("mul-one", "(* ?a 1)", "?a"),
+        ("mul-zero", "(* ?a 0)", "0"), ("sub-self", "(- ?a ?a)", "0"),
+        ("mul-two", "(* ?a 2)", "(<< ?a 1)"), ("add-self", "(+ ?a ?a)", "(<< ?a 1)"),
+    ];
+
+    fn parse_rule<L: Language + FromOp + Send + Sync + 'static>(
+        name: &str, lhs: &str, rhs: &str,
+    ) -> Rewrite<L, ()> {
+        let searcher: Pattern<L> = lhs.parse().expect("valid lhs egg pattern");
+        let applier: Pattern<L> = rhs.parse().expect("valid rhs egg pattern");
+        Rewrite::new(name, searcher, applier).expect("valid egg rewrite rule")
+    }
+
+    fn sound_gift_math_rules() -> Vec<Rewrite<GiftMath, ()>> {
+        let mut rules = vec![parse_rule("not-not", "(not (not ?a))", "?a")];
+        for s in &BINOP_SPECS {
+            let (n, op) = (s.name, s.sym);
+            if s.comm {
+                rules.push(parse_rule(&format!("{n}-comm"), &format!("({op} ?a ?b)"), &format!("({op} ?b ?a)")));
+            }
+            if s.assoc {
+                let (l, r) = (format!("({op} ({op} ?a ?b) ?c)"), format!("({op} ?a ({op} ?b ?c))"));
+                rules.push(parse_rule(&format!("{n}-assoc"), &l, &r));
+                rules.push(parse_rule(&format!("{n}-assoc-rev"), &r, &l));
+            }
+            if let Some(id_val) = s.right_id {
+                rules.push(parse_rule(&format!("{n}-id"), &format!("({op} ?a {id_val})"), "?a"));
+            }
+            if let Some(abs_val) = s.absorb {
+                rules.push(parse_rule(&format!("{n}-absorb"), &format!("({op} ?a {abs_val})"), &abs_val.to_string()));
+            }
+            let self_rhs = match s.self_rule {
+                SelfRule::None => None,
+                SelfRule::Identity => Some("?a"),
+                SelfRule::Zero => Some("0"),
+                SelfRule::True => Some("true"),
+                SelfRule::False => Some("false"),
+            };
+            if let Some(rhs) = self_rhs {
+                rules.push(parse_rule(&format!("{n}-self"), &format!("({op} ?a ?a)"), rhs));
+            }
+        }
+        rules
+    }
+
+    fn id_to_eclass(id: Id) -> EClassId {
+        EClassId(u32::try_from(usize::from(id)).expect("egg eclass id fits in u32"))
+    }
+
+    fn gift_math_to_enode_with(
+        gnode: &GiftMath,
+        mut map_id: impl FnMut(Id) -> EClassId,
+        map_var: impl FnOnce(Symbol) -> Option<u32>,
+    ) -> Option<ENode> {
+        Some(match *gnode {
+            GiftMath::Num(v) => ENode::ConstInt(v),
+            GiftMath::Bool(b) => ENode::ConstBool(b),
+            GiftMath::Var(sym) => ENode::Var(map_var(sym)?),
+            GiftMath::Neg(a) => ENode::Neg(map_id(a)),
+            GiftMath::Not(a) => ENode::Not(map_id(a)),
+            GiftMath::Add([a, b]) => ENode::Add(map_id(a), map_id(b)),
+            GiftMath::Sub([a, b]) => ENode::Sub(map_id(a), map_id(b)),
+            GiftMath::Mul([a, b]) => ENode::Mul(map_id(a), map_id(b)),
+            GiftMath::SDiv([a, b]) => ENode::SDiv(map_id(a), map_id(b)),
+            GiftMath::SRem([a, b]) => ENode::SRem(map_id(a), map_id(b)),
+            GiftMath::And([a, b]) => ENode::And(map_id(a), map_id(b)),
+            GiftMath::Or([a, b]) => ENode::Or(map_id(a), map_id(b)),
+            GiftMath::Xor([a, b]) => ENode::Xor(map_id(a), map_id(b)),
+            GiftMath::Shl([a, b]) => ENode::Shl(map_id(a), map_id(b)),
+            GiftMath::AShr([a, b]) => ENode::AShr(map_id(a), map_id(b)),
+            GiftMath::LShr([a, b]) => ENode::LShr(map_id(a), map_id(b)),
+            GiftMath::Eq([a, b]) => ENode::Eq(map_id(a), map_id(b)),
+            GiftMath::Ne([a, b]) => ENode::Ne(map_id(a), map_id(b)),
+            GiftMath::SLt([a, b]) => ENode::SLt(map_id(a), map_id(b)),
+            GiftMath::SLe([a, b]) => ENode::SLe(map_id(a), map_id(b)),
+        })
+    }
+
     struct GiftMathCost<'a>(&'a CostModel);
 
     impl GiftMathCost<'_> {
-        const fn op_cost(&self, enode: &GiftMath) -> u64 {
-            let c = match enode {
-                GiftMath::Num(_) => self.0.const_int,
-                GiftMath::Bool(_) => self.0.const_bool,
-                GiftMath::Var(_) => self.0.var,
-                GiftMath::Add(_) => self.0.add,
-                GiftMath::Sub(_) => self.0.sub,
-                GiftMath::Mul(_) => self.0.mul,
-                GiftMath::SDiv(_) => self.0.sdiv,
-                GiftMath::SRem(_) => self.0.srem,
-                GiftMath::And(_) => self.0.bit_and,
-                GiftMath::Or(_) => self.0.bit_or,
-                GiftMath::Xor(_) => self.0.bit_xor,
-                GiftMath::Shl(_) => self.0.shl,
-                GiftMath::AShr(_) => self.0.ashr,
-                GiftMath::LShr(_) => self.0.lshr,
-                GiftMath::Neg(_) => self.0.neg,
-                GiftMath::Not(_) => self.0.not,
-                GiftMath::Eq(_) | GiftMath::Ne(_) | GiftMath::SLt(_) | GiftMath::SLe(_) => self.0.cmp,
-            };
-            c as u64
+        fn op_cost(&self, enode: &GiftMath) -> u64 {
+            let dummy = gift_math_to_enode_with(enode, |_| EClassId(0), |_| Some(0)).unwrap_or(ENode::Var(0));
+            u64::from(self.0.node_cost(dummy))
         }
     }
 
@@ -1351,137 +1424,42 @@ mod egg_bridge {
         }
     }
 
-    fn sound_gift_math_rules() -> Vec<Rewrite<GiftMath, ()>> {
-        let mut rules = vec![
-            // Commutativity (overflow/trap-preserving)
-            rewrite!("add-comm"; "(+ ?a ?b)" => "(+ ?b ?a)"),
-            rewrite!("mul-comm"; "(* ?a ?b)" => "(* ?b ?a)"),
-            rewrite!("and-comm"; "(& ?a ?b)" => "(& ?b ?a)"),
-            rewrite!("or-comm"; "(| ?a ?b)" => "(| ?b ?a)"),
-            rewrite!("xor-comm"; "(^ ?a ?b)" => "(^ ?b ?a)"),
-            rewrite!("eq-comm"; "(== ?a ?b)" => "(== ?b ?a)"),
-            rewrite!("ne-comm"; "(!= ?a ?b)" => "(!= ?b ?a)"),
-            // Algebraic identities (sound for trapping signed integer ops)
-            rewrite!("add-zero"; "(+ ?a 0)" => "?a"),
-            rewrite!("sub-zero"; "(- ?a 0)" => "?a"),
-            rewrite!("sub-self"; "(- ?a ?a)" => "0"),
-            rewrite!("mul-one"; "(* ?a 1)" => "?a"),
-            rewrite!("mul-zero"; "(* ?a 0)" => "0"),
-            rewrite!("sdiv-one"; "(/ ?a 1)" => "?a"),
-            // Bitwise identities (non-trapping)
-            rewrite!("and-zero"; "(& ?a 0)" => "0"),
-            rewrite!("and-all-ones"; "(& ?a -1)" => "?a"),
-            rewrite!("and-self"; "(& ?a ?a)" => "?a"),
-            rewrite!("or-zero"; "(| ?a 0)" => "?a"),
-            rewrite!("or-all-ones"; "(| ?a -1)" => "-1"),
-            rewrite!("or-self"; "(| ?a ?a)" => "?a"),
-            rewrite!("xor-zero"; "(^ ?a 0)" => "?a"),
-            rewrite!("xor-self"; "(^ ?a ?a)" => "0"),
-            rewrite!("shl-zero"; "(<< ?a 0)" => "?a"),
-            rewrite!("ashr-zero"; "(>> ?a 0)" => "?a"),
-            rewrite!("lshr-zero"; "(>>> ?a 0)" => "?a"),
-            rewrite!("not-not"; "(not (not ?a))" => "?a"),
-            // Reflexive comparisons
-            rewrite!("eq-self"; "(== ?a ?a)" => "true"),
-            rewrite!("sle-self"; "(<= ?a ?a)" => "true"),
-            rewrite!("ne-self"; "(!= ?a ?a)" => "false"),
-            rewrite!("slt-self"; "(< ?a ?a)" => "false"),
-        ];
-        // Non-trapping bitwise associativity
-        rules.extend(rewrite!("and-assoc"; "(& (& ?a ?b) ?c)" <=> "(& ?a (& ?b ?c))"));
-        rules.extend(rewrite!("or-assoc"; "(| (| ?a ?b) ?c)" <=> "(| ?a (| ?b ?c))"));
-        rules.extend(rewrite!("xor-assoc"; "(^ (^ ?a ?b) ?c)" <=> "(^ ?a (^ ?b ?c))"));
-        rules
-    }
-
-    fn id_to_eclass(id: Id) -> EClassId {
-        EClassId(u32::try_from(usize::from(id)).expect("egg eclass id fits in u32"))
-    }
-
-    fn try_fold_gift_math(
-        node: &GiftMath,
-        egraph: &EggEGraph<GiftMath, ()>,
-        const_ints: &BTreeMap<Id, i64>,
-        const_bools: &BTreeMap<Id, bool>,
-    ) -> Option<GiftMath> {
-        let ci = |id: Id| const_ints.get(&egraph.find(id)).copied();
-        let cb = |id: Id| const_bools.get(&egraph.find(id)).copied();
-        let ci2 = |a: Id, b: Id| Some((ci(a)?, ci(b)?));
-        let cb2 = |a: Id, b: Id| Some((cb(a)?, cb(b)?));
-        let bit = |a: Id, b: Id, fi: fn(i64, i64) -> i64, fb: fn(bool, bool) -> bool| {
-            ci2(a, b)
-                .map(|(l, r)| GiftMath::Num(fi(l, r)))
-                .or_else(|| cb2(a, b).map(|(l, r)| GiftMath::Bool(fb(l, r))))
-        };
-        let shift = |a: Id, b: Id, f: fn(i64, u32) -> i64| {
-            ci2(a, b)
-                .filter(|&(_, r)| (0..64).contains(&r))
-                .map(|(l, r)| GiftMath::Num(f(l, r as u32)))
-        };
-        let eq_ne = |a: Id, b: Id, fi: fn(i64, i64) -> bool, fb: fn(bool, bool) -> bool| {
-            ci2(a, b)
-                .map(|(l, r)| GiftMath::Bool(fi(l, r)))
-                .or_else(|| cb2(a, b).map(|(l, r)| GiftMath::Bool(fb(l, r))))
-        };
-
-        match *node {
-            GiftMath::Neg(a) => ci(a).and_then(i64::checked_neg).map(GiftMath::Num),
-            GiftMath::Not(a) => ci(a)
-                .map(|v| GiftMath::Num(!v))
-                .or_else(|| cb(a).map(|b| GiftMath::Bool(!b))),
-            GiftMath::Add([a, b]) => ci2(a, b).and_then(|(l, r)| l.checked_add(r).map(GiftMath::Num)),
-            GiftMath::Sub([a, b]) => ci2(a, b).and_then(|(l, r)| l.checked_sub(r).map(GiftMath::Num)),
-            GiftMath::Mul([a, b]) => ci2(a, b).and_then(|(l, r)| l.checked_mul(r).map(GiftMath::Num)),
-            GiftMath::SDiv([a, b]) => ci2(a, b).and_then(|(l, r)| l.checked_div(r).map(GiftMath::Num)),
-            GiftMath::SRem([a, b]) => ci2(a, b).and_then(|(l, r)| l.checked_rem(r).map(GiftMath::Num)),
-            GiftMath::And([a, b]) => bit(a, b, |l, r| l & r, |l, r| l & r),
-            GiftMath::Or([a, b]) => bit(a, b, |l, r| l | r, |l, r| l | r),
-            GiftMath::Xor([a, b]) => bit(a, b, |l, r| l ^ r, |l, r| l ^ r),
-            GiftMath::Shl([a, b]) => shift(a, b, i64::wrapping_shl),
-            GiftMath::AShr([a, b]) => shift(a, b, i64::wrapping_shr),
-            GiftMath::LShr([a, b]) => shift(a, b, |l, r| ((l as u64).wrapping_shr(r)) as i64),
-            GiftMath::Eq([a, b]) => eq_ne(a, b, |l, r| l == r, |l, r| l == r),
-            GiftMath::Ne([a, b]) => eq_ne(a, b, |l, r| l != r, |l, r| l != r),
-            GiftMath::SLt([a, b]) => ci2(a, b).map(|(l, r)| GiftMath::Bool(l < r)),
-            GiftMath::SLe([a, b]) => ci2(a, b).map(|(l, r)| GiftMath::Bool(l <= r)),
-            GiftMath::Num(_) | GiftMath::Bool(_) | GiftMath::Var(_) => None,
-        }
-    }
-
     /// Performs overflow-checked constant folding and same-sign constant addition
     /// reassociation directly on `EggEGraph<GiftMath, ()>`, respecting `max_enodes`.
     fn fold_checked_constants(egraph: &mut EggEGraph<GiftMath, ()>, max_enodes: usize) -> (usize, bool) {
-        let mut const_ints: BTreeMap<Id, i64> = BTreeMap::new();
-        let mut const_bools: BTreeMap<Id, bool> = BTreeMap::new();
+        let (mut const_ints, mut const_bools) = (BTreeMap::new(), BTreeMap::new());
         for class in egraph.classes() {
-            let cid = egraph.find(class.id);
+            let ec = id_to_eclass(egraph.find(class.id));
             for node in &class.nodes {
                 match *node {
-                    GiftMath::Num(v) => { const_ints.entry(cid).or_insert(v); }
-                    GiftMath::Bool(b) => { const_bools.entry(cid).or_insert(b); }
+                    GiftMath::Num(v) => { const_ints.entry(ec).or_insert(v); }
+                    GiftMath::Bool(b) => { const_bools.entry(ec).or_insert(b); }
                     _ => {}
                 }
             }
         }
-        let mut to_union: Vec<(Id, GiftMath)> = Vec::new();
-        let mut reassoc_adds: Vec<(Id, Id, i64)> = Vec::new();
+        let (mut to_union, mut reassoc_adds) = (Vec::new(), Vec::new());
         for class in egraph.classes() {
             let cid = egraph.find(class.id);
             for node in &class.nodes {
-                if let Some(folded) = try_fold_gift_math(node, egraph, &const_ints, &const_bools) {
-                    to_union.push((cid, folded));
+                if let Some(enode) = gift_math_to_enode_with(node, |id| id_to_eclass(egraph.find(id)), |_| Some(0))
+                    && let Some(folded) = try_fold_enode(enode, &const_ints, &const_bools)
+                {
+                    match folded {
+                        ENode::ConstInt(v) => to_union.push((cid, GiftMath::Num(v))),
+                        ENode::ConstBool(b) => to_union.push((cid, GiftMath::Bool(b))),
+                        _ => {}
+                    }
                 }
                 if let GiftMath::Add([a, b]) = *node {
                     for (inner_id, outer_c_id) in [(a, b), (b, a)] {
-                        let Some(&c2) = const_ints.get(&egraph.find(outer_c_id)) else { continue };
+                        let Some(&c2) = const_ints.get(&id_to_eclass(egraph.find(outer_c_id))) else { continue };
                         if c2 == 0 { continue; }
-                        let inner_cls = &egraph[egraph.find(inner_id)];
-                        for inner_node in &inner_cls.nodes {
+                        for inner_node in &egraph[egraph.find(inner_id)].nodes {
                             let GiftMath::Add([x, y]) = *inner_node else { continue };
                             for (var_id, inner_c_id) in [(x, y), (y, x)] {
-                                let Some(&c1) = const_ints.get(&egraph.find(inner_c_id)) else { continue };
-                                if ((c1 > 0 && c2 > 0) || (c1 < 0 && c2 < 0))
-                                    && let Some(sum) = c1.checked_add(c2)
+                                if let Some(&c1) = const_ints.get(&id_to_eclass(egraph.find(inner_c_id)))
+                                    && let Some(sum) = same_sign_checked_add(c1, c2)
                                 {
                                     reassoc_adds.push((cid, egraph.find(var_id), sum));
                                 }
@@ -1491,50 +1469,34 @@ mod egg_bridge {
                 }
             }
         }
-        let mut applied = 0usize;
-        let mut hit_limit = false;
+        let (mut applied, mut hit_limit) = (0usize, false);
         for (cid, folded) in to_union {
-            if egraph.total_size() >= max_enodes {
-                hit_limit = true;
-                break;
-            }
+            if egraph.total_size() >= max_enodes { hit_limit = true; break; }
             let fid = egraph.add(folded);
-            if egraph.find(cid) != egraph.find(fid) {
-                egraph.union(cid, fid);
-                applied += 1;
-            }
+            if egraph.find(cid) != egraph.find(fid) { egraph.union(cid, fid); applied += 1; }
         }
         for (cid, var_id, sum) in reassoc_adds {
-            if egraph.total_size().saturating_add(2) > max_enodes {
-                hit_limit = true;
-                break;
-            }
+            if egraph.total_size().saturating_add(2) > max_enodes { hit_limit = true; break; }
             let sum_id = egraph.add(GiftMath::Num(sum));
             let add_id = egraph.add(GiftMath::Add([var_id, sum_id]));
-            if egraph.find(cid) != egraph.find(add_id) {
-                egraph.union(cid, add_id);
-                applied += 1;
-            }
+            if egraph.find(cid) != egraph.find(add_id) { egraph.union(cid, add_id); applied += 1; }
         }
-        if applied > 0 {
-            egraph.rebuild();
-        }
+        if applied > 0 { egraph.rebuild(); }
         (applied, hit_limit)
     }
 
-    struct EggLiftCtx<'a> {
-        arena: &'a UpqFunctionArena,
+    struct EggBackend {
         egraph: EggEGraph<GiftMath, ()>,
-        node_to_id: BTreeMap<u32, Id>,
-        id_meta: BTreeMap<Id, LiftMeta>,
-        orig_costs: BTreeMap<u32, u64>,
         sym_to_var: BTreeMap<Symbol, u32>,
-        cost_model: &'a CostModel,
         max_enodes: usize,
         fuel_exhausted: bool,
     }
 
-    impl<'a> EggLiftCtx<'a> {
+    impl LiftBackend for EggBackend {
+        type Id = Id;
+        type Node = GiftMath;
+
+        fn find(&mut self, id: Id) -> Id { self.egraph.find(id) }
         fn add_node(&mut self, node: GiftMath) -> Option<Id> {
             if let Some(existing) = self.egraph.lookup(node.clone()) {
                 return Some(self.egraph.find(existing));
@@ -1545,235 +1507,82 @@ mod egg_bridge {
             }
             Some(self.egraph.add(node))
         }
-
-        fn lift_operand(&mut self, op_raw: u32) -> Option<(Id, u64)> {
-            if let Some(&id) = self.node_to_id.get(&op_raw) {
-                let cost = self
-                    .orig_costs
-                    .get(&op_raw)
-                    .copied()
-                    .unwrap_or_else(|| u64::from(self.cost_model.var));
-                return Some((self.egraph.find(id), cost));
-            }
-            if let Some(op_node) = self.arena.nodes.get(op_raw as usize)
-                && (op_node.flags & NodeFlags::IS_CT_SECRET) == 0
-            {
-                if let Some(v) = const_int_value(op_node) {
-                    return Some((self.add_node(GiftMath::Num(v))?, u64::from(self.cost_model.const_int)));
-                }
-                if let Some(b) = const_bool_value(op_node) {
-                    return Some((self.add_node(GiftMath::Bool(b))?, u64::from(self.cost_model.const_bool)));
-                }
-            }
-            let sym = Symbol::from(format!("v{op_raw}"));
-            self.sym_to_var.insert(sym, op_raw);
-            Some((self.add_node(GiftMath::Var(sym))?, u64::from(self.cost_model.var)))
+        fn is_fuel_exhausted(&self) -> bool { self.fuel_exhausted }
+        fn make_const_int(&mut self, v: i64) -> GiftMath { GiftMath::Num(v) }
+        fn make_const_bool(&mut self, b: bool) -> GiftMath { GiftMath::Bool(b) }
+        fn make_var(&mut self, raw: u32) -> GiftMath {
+            let sym = Symbol::from(format!("v{raw}"));
+            self.sym_to_var.insert(sym, raw);
+            GiftMath::Var(sym)
         }
-
-        fn lift_node(&mut self, idx: usize, node: &UpqNode) -> Option<(GiftMath, u64)> {
-            if (node.flags & PINNED_FLAGS) != 0 {
-                return None;
-            }
-            let op = node.opcode()?;
-            let enc = node.meta_decoded().operand_enc();
-            let cost_fn = GiftMathCost(self.cost_model);
-            match op {
-                OpCode::ConstInt if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => {
-                    Some((GiftMath::Num(const_int_value(node)?), u64::from(self.cost_model.const_int)))
-                }
-                OpCode::ConstBool if matches!(enc, OperandEnc::Imm64 | OperandEnc::Inline3) => {
-                    Some((GiftMath::Bool(const_bool_value(node)?), u64::from(self.cost_model.const_bool)))
-                }
-                OpCode::INeg | OpCode::BitNot if enc == OperandEnc::Inline3 && (node.a as usize) < idx => {
-                    let (a_id, a_cost) = self.lift_operand(node.a)?;
-                    let gnode = if op == OpCode::INeg { GiftMath::Neg(a_id) } else { GiftMath::Not(a_id) };
-                    let cost = cost_fn.op_cost(&gnode).saturating_add(a_cost);
-                    Some((gnode, cost))
-                }
-                _ if enc == OperandEnc::Inline3 && (node.a as usize) < idx && (node.b as usize) < idx => {
-                    let ctor: fn([Id; 2]) -> GiftMath = match op {
-                        OpCode::IAdd => GiftMath::Add,
-                        OpCode::ISub => GiftMath::Sub,
-                        OpCode::IMul => GiftMath::Mul,
-                        OpCode::IDivS => GiftMath::SDiv,
-                        OpCode::IRemS => GiftMath::SRem,
-                        OpCode::BitAnd => GiftMath::And,
-                        OpCode::BitOr => GiftMath::Or,
-                        OpCode::BitXor => GiftMath::Xor,
-                        OpCode::Shl => GiftMath::Shl,
-                        OpCode::ShrS => GiftMath::AShr,
-                        OpCode::ShrU => GiftMath::LShr,
-                        OpCode::ICmp => match CmpPred::from_u32(node.c)? {
-                            CmpPred::Eq => GiftMath::Eq,
-                            CmpPred::Ne => GiftMath::Ne,
-                            CmpPred::LtS => GiftMath::SLt,
-                            CmpPred::LeS => GiftMath::SLe,
-                            _ => return None,
-                        },
-                        _ => return None,
-                    };
-                    let (a_id, a_cost) = self.lift_operand(node.a)?;
-                    let (b_id, b_cost) = self.lift_operand(node.b)?;
-                    let gnode = ctor([a_id, b_id]);
-                    let cost = cost_fn.op_cost(&gnode).saturating_add(a_cost).saturating_add(b_cost);
-                    Some((gnode, cost))
-                }
-                _ => None,
-            }
+        fn make_unary(&self, is_neg: bool, a: Id) -> GiftMath {
+            if is_neg { GiftMath::Neg(a) } else { GiftMath::Not(a) }
         }
+        fn make_binop(&self, idx: usize, a: Id, b: Id) -> GiftMath { (EGG_BINOP_CTORS[idx])([a, b]) }
+        fn node_cost(&self, node: &GiftMath, cost_model: &CostModel) -> u64 { GiftMathCost(cost_model).op_cost(node) }
     }
 
-    fn gift_math_to_enode(
-        gnode: &GiftMath,
-        egraph: &EggEGraph<GiftMath, ()>,
-        sym_to_var: &BTreeMap<Symbol, u32>,
-    ) -> Option<ENode> {
-        let c = |id: Id| id_to_eclass(egraph.find(id));
-        Some(match *gnode {
-            GiftMath::Num(v) => ENode::ConstInt(v),
-            GiftMath::Bool(b) => ENode::ConstBool(b),
-            GiftMath::Var(sym) => ENode::Var(*sym_to_var.get(&sym)?),
-            GiftMath::Neg(a) => ENode::Neg(c(a)),
-            GiftMath::Not(a) => ENode::Not(c(a)),
-            GiftMath::Add([a, b]) => ENode::Add(c(a), c(b)),
-            GiftMath::Sub([a, b]) => ENode::Sub(c(a), c(b)),
-            GiftMath::Mul([a, b]) => ENode::Mul(c(a), c(b)),
-            GiftMath::SDiv([a, b]) => ENode::SDiv(c(a), c(b)),
-            GiftMath::SRem([a, b]) => ENode::SRem(c(a), c(b)),
-            GiftMath::And([a, b]) => ENode::And(c(a), c(b)),
-            GiftMath::Or([a, b]) => ENode::Or(c(a), c(b)),
-            GiftMath::Xor([a, b]) => ENode::Xor(c(a), c(b)),
-            GiftMath::Shl([a, b]) => ENode::Shl(c(a), c(b)),
-            GiftMath::AShr([a, b]) => ENode::AShr(c(a), c(b)),
-            GiftMath::LShr([a, b]) => ENode::LShr(c(a), c(b)),
-            GiftMath::Eq([a, b]) => ENode::Eq(c(a), c(b)),
-            GiftMath::Ne([a, b]) => ENode::Ne(c(a), c(b)),
-            GiftMath::SLt([a, b]) => ENode::SLt(c(a), c(b)),
-            GiftMath::SLe([a, b]) => ENode::SLe(c(a), c(b)),
-        })
+    fn exhausted_stats(enodes_created: usize) -> (Option<BlockPlan>, EGraphStats) {
+        (None, EGraphStats { enodes_created, fuel_exhausted: true, ..EGraphStats::default() })
+    }
+
+    fn run_egg_pass(
+        egraph: EggEGraph<GiftMath, ()>,
+        rules: &[Rewrite<GiftMath, ()>],
+        iter_limit: usize,
+        node_limit: usize,
+    ) -> (EggEGraph<GiftMath, ()>, usize, usize, bool) {
+        let runner = Runner::<GiftMath, ()>::default()
+            .with_egraph(egraph)
+            .with_iter_limit(iter_limit)
+            .with_node_limit(node_limit)
+            .run(rules);
+        let iters = runner.iterations.len();
+        let applied = runner.iterations.iter().map(|it| it.applied.values().sum::<usize>()).sum();
+        let hit_limit = matches!(
+            runner.stop_reason,
+            Some(StopReason::IterationLimit(_) | StopReason::NodeLimit(_) | StopReason::TimeLimit(_))
+        );
+        (runner.egraph, iters, applied, hit_limit)
     }
 
     pub(super) fn build_block_plan_egg(
-        arena: &UpqFunctionArena,
-        start: usize,
-        end: usize,
-        cfg: EGraphConfig,
-        cost_model: &CostModel,
+        arena: &UpqFunctionArena, start: usize, end: usize, cfg: EGraphConfig, cost_model: &CostModel,
     ) -> (Option<BlockPlan>, EGraphStats) {
-        let mut ctx = EggLiftCtx {
-            arena,
-            egraph: EggEGraph::default(),
-            node_to_id: BTreeMap::new(),
-            id_meta: BTreeMap::new(),
-            orig_costs: BTreeMap::new(),
-            sym_to_var: BTreeMap::new(),
-            cost_model,
-            max_enodes: cfg.max_enodes,
-            fuel_exhausted: false,
+        let backend = EggBackend {
+            egraph: EggEGraph::default(), sym_to_var: BTreeMap::new(),
+            max_enodes: cfg.max_enodes, fuel_exhausted: false,
         };
+        let mut lifter = BlockLifter::new(arena, backend, cost_model);
+        if !lifter.lift_block(start, end) {
+            return exhausted_stats(lifter.backend.egraph.total_size());
+        }
+        if lifter.node_to_id.is_empty() { return (None, EGraphStats::default()); }
+        if cfg.max_iters == 0 { return exhausted_stats(lifter.backend.egraph.total_size()); }
 
-        for idx in start..end {
-            let node = arena.nodes[idx];
-            let Some((gnode, orig_cost)) = ctx.lift_node(idx, &node) else {
-                if ctx.fuel_exhausted {
-                    return (
-                        None,
-                        EGraphStats {
-                            enodes_created: ctx.egraph.total_size(),
-                            fuel_exhausted: true,
-                            ..EGraphStats::default()
-                        },
-                    );
-                }
-                continue;
-            };
-            let Some(id) = ctx.add_node(gnode) else {
-                return (
-                    None,
-                    EGraphStats {
-                        enodes_created: ctx.egraph.total_size(),
-                        fuel_exhausted: true,
-                        ..EGraphStats::default()
-                    },
-                );
-            };
-            let is_secret = (node.flags & NodeFlags::IS_CT_SECRET) != 0;
-            ctx.node_to_id.insert(idx as u32, id);
-            ctx.orig_costs.insert(idx as u32, orig_cost);
-            ctx.id_meta
-                .entry(id)
-                .and_modify(|existing| existing.is_secret |= is_secret)
-                .or_insert(LiftMeta {
-                    ty: arena.types[idx],
-                    span: arena.debug_spans[idx],
-                    zone: node.meta_decoded().zone(),
-                    is_secret,
-                });
-        }
-        if ctx.node_to_id.is_empty() {
-            return (None, EGraphStats::default());
-        }
-        if cfg.max_iters == 0 {
-            return (
-                None,
-                EGraphStats {
-                    enodes_created: ctx.egraph.total_size(),
-                    fuel_exhausted: true,
-                    ..EGraphStats::default()
-                },
-            );
-        }
-
-        ctx.egraph.rebuild();
-        let initial_classes = ctx.egraph.number_of_classes();
-        let (pre_folds, pre_limit) = fold_checked_constants(&mut ctx.egraph, cfg.max_enodes);
+        let mut egraph = lifter.backend.egraph;
+        let sym_to_var = lifter.backend.sym_to_var;
+        egraph.rebuild();
+        let initial_classes = egraph.number_of_classes();
+        let (pre_folds, pre_limit) = fold_checked_constants(&mut egraph, cfg.max_enodes);
 
         let rules = sound_gift_math_rules();
-        let runner = Runner::<GiftMath, ()>::default()
-            .with_egraph(ctx.egraph)
-            .with_iter_limit(cfg.max_iters)
-            .with_node_limit(cfg.max_enodes)
-            .run(&rules);
-
-        let mut egraph = runner.egraph;
-        let mut iterations = runner.iterations.len();
-        let mut rewrites_applied: usize = pre_folds
-            + runner
-                .iterations
-                .iter()
-                .map(|it| it.applied.values().sum::<usize>())
-                .sum::<usize>();
-        let mut fuel_exhausted = pre_limit
-            || matches!(
-                runner.stop_reason,
-                Some(StopReason::IterationLimit(_) | StopReason::NodeLimit(_) | StopReason::TimeLimit(_))
-            );
+        let (mut egraph, mut iterations, r1_applied, r1_limit) =
+            run_egg_pass(egraph, &rules, cfg.max_iters, cfg.max_enodes);
+        let mut rewrites_applied = pre_folds + r1_applied;
+        let mut fuel_exhausted = pre_limit || r1_limit;
 
         if !fuel_exhausted {
             let (post_folds, post_limit) = fold_checked_constants(&mut egraph, cfg.max_enodes);
             rewrites_applied += post_folds;
             fuel_exhausted |= post_limit;
             if post_folds > 0 && !fuel_exhausted && iterations < cfg.max_iters {
-                let runner2 = Runner::<GiftMath, ()>::default()
-                    .with_egraph(egraph)
-                    .with_iter_limit(cfg.max_iters - iterations)
-                    .with_node_limit(cfg.max_enodes)
-                    .run(&rules);
-                iterations += runner2.iterations.len();
-                rewrites_applied += runner2
-                    .iterations
-                    .iter()
-                    .map(|it| it.applied.values().sum::<usize>())
-                    .sum::<usize>();
-                fuel_exhausted |= matches!(
-                    runner2.stop_reason,
-                    Some(
-                        StopReason::IterationLimit(_)
-                            | StopReason::NodeLimit(_)
-                            | StopReason::TimeLimit(_)
-                    )
-                );
-                egraph = runner2.egraph;
+                let (eg2, it2, r2_applied, r2_limit) =
+                    run_egg_pass(egraph, &rules, cfg.max_iters - iterations, cfg.max_enodes);
+                egraph = eg2;
+                iterations += it2;
+                rewrites_applied += r2_applied;
+                fuel_exhausted |= r2_limit;
             }
         }
         egraph.rebuild();
@@ -1783,36 +1592,18 @@ mod egg_bridge {
         for class in egraph.classes() {
             let canon_id = egraph.find(class.id);
             let cost = extractor.find_best_cost(canon_id);
-            let best_gnode = extractor.find_best_node(canon_id);
-            if let Some(enode) = gift_math_to_enode(best_gnode, &egraph, &ctx.sym_to_var) {
+            if let Some(enode) = gift_math_to_enode_with(
+                extractor.find_best_node(canon_id),
+                |id| id_to_eclass(egraph.find(id)),
+                |sym| sym_to_var.get(&sym).copied(),
+            ) {
                 best.insert(id_to_eclass(canon_id), (cost, enode));
             }
         }
 
-        let mut canon_meta: BTreeMap<EClassId, LiftMeta> = BTreeMap::new();
-        for (raw_id, meta) in ctx.id_meta {
-            let canon_ec = id_to_eclass(egraph.find(raw_id));
-            canon_meta
-                .entry(canon_ec)
-                .and_modify(|existing| existing.is_secret |= meta.is_secret)
-                .or_insert(meta);
-        }
-
-        let mut node_to_class: BTreeMap<u32, EClassId> = BTreeMap::new();
-        for (node_idx, raw_id) in ctx.node_to_id {
-            node_to_class.insert(node_idx, id_to_eclass(egraph.find(raw_id)));
-        }
-
-        let improved_nodes = node_to_class
-            .iter()
-            .filter(|&(&node_idx, &canon_ec)| {
-                matches!(
-                    (best.get(&canon_ec), ctx.orig_costs.get(&node_idx)),
-                    (Some(&(best_cost, _)), Some(&orig_cost)) if best_cost < orig_cost
-                )
-            })
-            .count();
-
+        let plan = finalize_block_plan(lifter.node_to_id, lifter.id_meta, &lifter.orig_costs, best, |raw_id| {
+            (id_to_eclass(egraph.find(raw_id)), false)
+        });
         let stats = EGraphStats {
             iterations,
             enodes_created: egraph.total_size(),
@@ -1821,16 +1612,7 @@ mod egg_bridge {
             nodes_rewritten: 0,
             fuel_exhausted,
         };
-
-        (
-            Some(BlockPlan {
-                node_to_class,
-                class_meta: canon_meta,
-                best,
-                improved_nodes,
-            }),
-            stats,
-        )
+        (Some(plan), stats)
     }
 
     define_language! {
@@ -1848,22 +1630,15 @@ mod egg_bridge {
         let parsed: RecExpr<ArithShiftLang> = expr
             .parse()
             .map_err(|err| format!("invalid s-expression `{expr}`: {err}"))?;
-        let rules: &[Rewrite<ArithShiftLang, ()>] = &[
-            rewrite!("add-zero"; "(+ ?a 0)" => "?a"),
-            rewrite!("mul-one"; "(* ?a 1)" => "?a"),
-            rewrite!("mul-zero"; "(* ?a 0)" => "0"),
-            rewrite!("sub-self"; "(- ?a ?a)" => "0"),
-            rewrite!("mul-two"; "(* ?a 2)" => "(<< ?a 1)"),
-            rewrite!("add-self"; "(+ ?a ?a)" => "(<< ?a 1)"),
-        ];
-        let runner = Runner::default().with_expr(&parsed).run(rules);
+        let rules: Vec<Rewrite<ArithShiftLang, ()>> =
+            ARITH_SHIFT_RULES.iter().map(|&(n, l, r)| parse_rule(n, l, r)).collect();
+        let runner = Runner::default().with_expr(&parsed).run(&rules);
         let root = runner
             .roots
             .first()
             .copied()
             .ok_or_else(|| "egg runner produced no root e-class".to_string())?;
-        let extractor = Extractor::new(&runner.egraph, AstSize);
-        let (_, best) = extractor.find_best(root);
+        let (_, best) = Extractor::new(&runner.egraph, AstSize).find_best(root);
         Ok(best.to_string())
     }
 }

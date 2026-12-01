@@ -34,8 +34,13 @@
     "theorems": 191,
     "sorry": 0
   },
-  "total_modules_indexed": 93,
-  "total_theorems_indexed": 1736,
+  "l2_refinement_summary": {
+    "modules": 2,
+    "theorems": 25,
+    "sorry": 0
+  },
+  "total_modules_indexed": 95,
+  "total_theorems_indexed": 1761,
   "modules": [
     {
       "path": "Audit/AxiomCheck.lean",
@@ -56,6 +61,24 @@
       "sha256": "450d196ee3affd4732abd00cff30c820318b3d372b8f71bb5fcd5689fcfdbf10",
       "patched_on_fusion": true,
       "fusion_patch_note": "Added GV-31..GV-38 golden vector theorems covering Gift.V1.* modules."
+    },
+    {
+      "path": "Gift.lean",
+      "origin": "repo_94d27b90",
+      "lines": 11,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "2ad10b937f7441c596a08e03a35e6d6fcd3a577323ddbcd89dfd3ab7768254d0",
+      "patched_on_fusion": true,
+      "fusion_patch_note": "Added `import Gift.V1` to unify Clean Spec v1.0 formalizations into the root library."
+    },
+    {
+      "path": "Gift/Core.lean",
+      "origin": "repo_94d27b90",
+      "lines": 16,
+      "theorems": 0,
+      "sorry": 0,
+      "sha256": "5ef47035a1a5f04269473d422d0c80a4d838814bdcfa0b9088a0ad387acb4af9"
     },
     {
       "path": "Gift/Core/Gift01_CoreSoundness.lean",
@@ -170,12 +193,12 @@
       "sha256": "5741d092ff0d92417ecbe605d97c157f7a67a22d6a257dd689e8b366b97a8a18"
     },
     {
-      "path": "Gift/Core.lean",
+      "path": "Gift/Distributed.lean",
       "origin": "repo_94d27b90",
-      "lines": 16,
+      "lines": 11,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "5ef47035a1a5f04269473d422d0c80a4d838814bdcfa0b9088a0ad387acb4af9"
+      "sha256": "704c33200e4db534d697c0f651295845a40ab646dfb984e384f37cd580bd9c24"
     },
     {
       "path": "Gift/Distributed/Gift06_DistributedCalmMpstLocks.lean",
@@ -250,12 +273,12 @@
       "sha256": "c4644f4d00ac77c52539628ae6fad6b4d44b5b6af2b1ad18ac3949c2922e2176"
     },
     {
-      "path": "Gift/Distributed.lean",
+      "path": "Gift/Frontend.lean",
       "origin": "repo_94d27b90",
-      "lines": 11,
+      "lines": 12,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "704c33200e4db534d697c0f651295845a40ab646dfb984e384f37cd580bd9c24"
+      "sha256": "243ff9339703cc6120ab819b5a935134ace7b78a15fb5d9a2ea48342929b591c"
     },
     {
       "path": "Gift/Frontend/Gift12_CausalUiPass5AndGrammarLL2.lean",
@@ -338,12 +361,12 @@
       "sha256": "a0fa10a178fe3a5e5cda8f193990de979b44e5fef6cd41e639056a3d88c2fcfb"
     },
     {
-      "path": "Gift/Frontend.lean",
+      "path": "Gift/Integration.lean",
       "origin": "repo_94d27b90",
-      "lines": 12,
+      "lines": 11,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "243ff9339703cc6120ab819b5a935134ace7b78a15fb5d9a2ea48342929b591c"
+      "sha256": "720145fad9c85d1d68ed0fda426f893021a80cca071c7645d814388c63117d7c"
     },
     {
       "path": "Gift/Integration/Gift13_UnifiedCrossFeatureSoundness.lean",
@@ -420,12 +443,28 @@
       "fusion_patch_note": "Fixed Lean 4.36.0 elaboration failure at L1242/L1245 by unfolding LexRankLt before rw."
     },
     {
-      "path": "Gift/Integration.lean",
+      "path": "Gift/Refinement/BackendBisimulation.lean",
+      "origin": "wave25_l2_refinement",
+      "lines": 248,
+      "theorems": 9,
+      "sorry": 0,
+      "sha256": "a74bce08e95f9bc52171f73630690c9bd1fad5c836c474d5d9e3fca100856e0f"
+    },
+    {
+      "path": "Gift/Refinement/Gfc3WireRefinement.lean",
+      "origin": "wave25_l2_refinement",
+      "lines": 487,
+      "theorems": 16,
+      "sorry": 0,
+      "sha256": "77887db623013e4dbb63e0ab22ebb0cc82e065810c1609f1761b780273d94d5c"
+    },
+    {
+      "path": "Gift/Security.lean",
       "origin": "repo_94d27b90",
-      "lines": 11,
+      "lines": 10,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "720145fad9c85d1d68ed0fda426f893021a80cca071c7645d814388c63117d7c"
+      "sha256": "23017a2f3f18f111de035607c39cb73281fcce8ef53e1c987ff7ab3ba438001d"
     },
     {
       "path": "Gift/Security/Gift07_SecurityIfcTiniConstantTime.lean",
@@ -492,12 +531,12 @@
       "sha256": "dfd1828ba1a478a6330e26408a0bc09be6177ad52f36f6dbb853752244862dd4"
     },
     {
-      "path": "Gift/Security.lean",
+      "path": "Gift/Semantics.lean",
       "origin": "repo_94d27b90",
-      "lines": 10,
+      "lines": 15,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "23017a2f3f18f111de035607c39cb73281fcce8ef53e1c987ff7ab3ba438001d"
+      "sha256": "10cd2bd605176d8da7679ea6b10e8d70ff858e1283469054aede59b4226002b7"
     },
     {
       "path": "Gift/Semantics/Gift04_EffectRowHandlerSoundness.lean",
@@ -604,12 +643,12 @@
       "sha256": "6adaff04b50aa0d6b6e8d80887978b125a990425a98a13bde97243c79476b0a0"
     },
     {
-      "path": "Gift/Semantics.lean",
-      "origin": "repo_94d27b90",
-      "lines": 15,
+      "path": "Gift/V1.lean",
+      "origin": "clean_spec_v1",
+      "lines": 12,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "10cd2bd605176d8da7679ea6b10e8d70ff858e1283469054aede59b4226002b7"
+      "sha256": "3823bda007076d1976144804f661b7cb76686e2ea1aadd8472beac302eb046b2"
     },
     {
       "path": "Gift/V1/AdjointEffectCalculus.lean",
@@ -700,12 +739,12 @@
       "sha256": "f06ddf8f8b9a76759de302ec39415688b90bcfac321a074d4ee692ebb1d7bf24"
     },
     {
-      "path": "Gift/V1.lean",
-      "origin": "clean_spec_v1",
-      "lines": 12,
+      "path": "Gift/Wall2.lean",
+      "origin": "repo_94d27b90",
+      "lines": 10,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "3823bda007076d1976144804f661b7cb76686e2ea1aadd8472beac302eb046b2"
+      "sha256": "edb61dcc1998553519ba9be4a7f18ac7fcc51dc23533ac67f16b068c0a7cdbec"
     },
     {
       "path": "Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean",
@@ -770,24 +809,6 @@
       "theorems": 18,
       "sorry": 0,
       "sha256": "8310b699f01fba1491fa17973e17d502d9116f6ab740e03e8bf3fe517afc9c70"
-    },
-    {
-      "path": "Gift/Wall2.lean",
-      "origin": "repo_94d27b90",
-      "lines": 10,
-      "theorems": 0,
-      "sorry": 0,
-      "sha256": "edb61dcc1998553519ba9be4a7f18ac7fcc51dc23533ac67f16b068c0a7cdbec"
-    },
-    {
-      "path": "Gift.lean",
-      "origin": "repo_94d27b90",
-      "lines": 11,
-      "theorems": 0,
-      "sorry": 0,
-      "sha256": "2ad10b937f7441c596a08e03a35e6d6fcd3a577323ddbcd89dfd3ab7768254d0",
-      "patched_on_fusion": true,
-      "fusion_patch_note": "Added `import Gift.V1` to unify Clean Spec v1.0 formalizations into the root library."
     }
   ]
 }

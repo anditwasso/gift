@@ -54,6 +54,35 @@ struct BlockSlice {
     successors: Vec<u32>,
 }
 
+#[derive(Clone, Copy)]
+enum Inline3Shape {
+    None,
+    A,
+    Ab,
+    Bc,
+    Abc,
+}
+
+const fn inline3_shape(op: OpCode) -> Inline3Shape {
+    match op {
+        OpCode::Nop | OpCode::Param | OpCode::Jump | OpCode::Trap | OpCode::Unreachable
+        | OpCode::ConstInt | OpCode::ConstFloat | OpCode::ConstBool | OpCode::ConstSym
+        | OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot | OpCode::Alloc
+        | OpCode::EndLoan | OpCode::Fence | OpCode::EffPerform | OpCode::EffHandle
+        | OpCode::EpochBarrier => Inline3Shape::None,
+        OpCode::Call | OpCode::TailCall => Inline3Shape::Bc,
+        OpCode::Branch | OpCode::Switch | OpCode::Return | OpCode::INeg | OpCode::FNeg
+        | OpCode::BitNot | OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast
+        | OpCode::IntToFloat | OpCode::FloatToInt | OpCode::Load | OpCode::FieldAddr
+        | OpCode::BorrowShared | OpCode::BorrowMut | OpCode::Dup | OpCode::Drop
+        | OpCode::DropReuse | OpCode::CowCheck | OpCode::TupleProj | OpCode::StructProj
+        | OpCode::EnumTag | OpCode::EnumPayload | OpCode::SliceLen | OpCode::Assert
+        | OpCode::Assume | OpCode::CtDeclassify => Inline3Shape::A,
+        OpCode::Select | OpCode::CtSelect | OpCode::MemCopy | OpCode::SliceSet => Inline3Shape::Abc,
+        _ => Inline3Shape::Ab,
+    }
+}
+
 /// Per-function driver coordinating `PlaceTrie`, NLL, Perceus, and LIFO drop checks.
 struct MemDriver<'a> {
     arena: &'a UpqFunctionArena,
@@ -95,8 +124,7 @@ impl<'a> MemDriver<'a> {
         let mut borrow_cfg = BorrowCfg::new(blocks[0].id);
 
         for blk in blocks {
-            let nodes = &self.arena.nodes[blk.node_start..blk.node_end];
-            for (offset, &node) in nodes.iter().enumerate() {
+            for (offset, &node) in self.arena.nodes[blk.node_start..blk.node_end].iter().enumerate() {
                 let node_idx = blk.node_start + offset;
                 let node_id = index_to_u32(node_idx);
                 let Some(op) = node.opcode() else { continue };
@@ -105,16 +133,10 @@ impl<'a> MemDriver<'a> {
                         self.declared_slots.insert(node_id);
                         self.slot_places.insert(node_id, Place::local(node_id));
                         self.uniqueness.insert(node_id, Uniqueness::Unique);
-                        let fields = self
-                            .arena
-                            .types
-                            .get(node_idx)
-                            .copied()
-                            .and_then(|ty| {
-                                self.slot_types.insert(node_id, ty);
-                                self.lookup_type(ty)
-                            })
-                            .map_or(0, |info| info.field_count);
+                        let fields = self.arena.types.get(node_idx).copied().and_then(|ty| {
+                            self.slot_types.insert(node_id, ty);
+                            self.lookup_type(ty)
+                        }).map_or(0, |info| info.field_count);
                         if fields > 0 {
                             init_trie.declare_local_with_fields(node_id, fields);
                             borrow_cfg.declare_local_with_fields(node_id, fields);
@@ -125,12 +147,7 @@ impl<'a> MemDriver<'a> {
                     }
                     OpCode::Param => {
                         self.uniqueness.insert(node_id, Uniqueness::Unique);
-                        let param_ty = self
-                            .arena
-                            .types
-                            .get(node_idx)
-                            .copied()
-                            .filter(|ty| !ty.is_none())
+                        let param_ty = self.arena.types.get(node_idx).copied().filter(|ty| !ty.is_none())
                             .or_else(|| self.sig.param_types.get(node.a as usize).copied());
                         let is_linear = node.meta_decoded().mult_grade() == MultGrade::Linear
                             || param_ty.and_then(|ty| self.lookup_type(ty)).is_some_and(|info| info.is_linear);
@@ -167,98 +184,36 @@ impl<'a> MemDriver<'a> {
     fn operand_node_refs(&self, op: OpCode, node: &UpqNode) -> Vec<u32> {
         let none = NodeId::NONE.raw();
         let mut refs = Vec::new();
-        let push = |out: &mut Vec<u32>, raw: u32| {
-            if raw != none && !out.contains(&raw) {
-                out.push(raw);
+        let mut push = |raw: u32| {
+            if raw != none && !refs.contains(&raw) {
+                refs.push(raw);
             }
         };
         match node.meta_decoded().operand_enc() {
             OperandEnc::ExtSlice => match op {
-                OpCode::Call | OpCode::TailCall => {
-                    if let Some(args) = self.arena.ext_slice(node.b, node.c) {
-                        for &a in args {
-                            push(&mut refs, a);
-                        }
-                    }
-                }
                 OpCode::Phi => {
-                    if let Some(pairs) = self.arena.ext_slice(node.a, node.b) {
-                        for pair in pairs.as_chunks::<2>().0 {
-                            push(&mut refs, pair[1]);
-                        }
+                    for pair in self.arena.ext_slice(node.a, node.b).into_iter().flat_map(|s| s.as_chunks::<2>().0) {
+                        push(pair[1]);
                     }
                 }
                 _ => {
-                    if let Some(args) = self.arena.ext_slice(node.b, node.c) {
-                        for &a in args {
-                            push(&mut refs, a);
-                        }
+                    for &a in self.arena.ext_slice(node.b, node.c).into_iter().flatten() {
+                        push(a);
                     }
                 }
             },
-            OperandEnc::Inline3 => match op {
-                OpCode::Nop
-                | OpCode::Param
-                | OpCode::Jump
-                | OpCode::Trap
-                | OpCode::Unreachable
-                | OpCode::ConstInt
-                | OpCode::ConstFloat
-                | OpCode::ConstBool
-                | OpCode::ConstSym
-                | OpCode::ConstUnit
-                | OpCode::ZeroInit
-                | OpCode::StackSlot
-                | OpCode::Alloc
-                | OpCode::EndLoan
-                | OpCode::Fence
-                | OpCode::EffPerform
-                | OpCode::EffHandle
-                | OpCode::EpochBarrier => {}
-                OpCode::Call | OpCode::TailCall => {
-                    push(&mut refs, node.b);
-                    push(&mut refs, node.c);
+            OperandEnc::Inline3 => {
+                let raw: &[u32] = match inline3_shape(op) {
+                    Inline3Shape::None => &[],
+                    Inline3Shape::A => &[node.a],
+                    Inline3Shape::Ab => &[node.a, node.b],
+                    Inline3Shape::Bc => &[node.b, node.c],
+                    Inline3Shape::Abc => &[node.a, node.b, node.c],
+                };
+                for &r in raw {
+                    push(r);
                 }
-                OpCode::Branch
-                | OpCode::Switch
-                | OpCode::Return
-                | OpCode::INeg
-                | OpCode::FNeg
-                | OpCode::BitNot
-                | OpCode::SExt
-                | OpCode::ZExt
-                | OpCode::Trunc
-                | OpCode::BitCast
-                | OpCode::IntToFloat
-                | OpCode::FloatToInt
-                | OpCode::Load
-                | OpCode::FieldAddr
-                | OpCode::BorrowShared
-                | OpCode::BorrowMut
-                | OpCode::Dup
-                | OpCode::Drop
-                | OpCode::DropReuse
-                | OpCode::CowCheck
-                | OpCode::TupleProj
-                | OpCode::StructProj
-                | OpCode::EnumTag
-                | OpCode::EnumPayload
-                | OpCode::SliceLen
-                | OpCode::Assert
-                | OpCode::Assume
-                | OpCode::CtDeclassify => {
-                    push(&mut refs, node.a);
-                }
-                OpCode::Select | OpCode::CtSelect | OpCode::MemCopy | OpCode::SliceSet => {
-                    push(&mut refs, node.a);
-                    push(&mut refs, node.b);
-                    push(&mut refs, node.c);
-                }
-                _ => {
-                    push(&mut refs, node.a);
-                    push(&mut refs, node.b);
-                }
-            },
+            }
             OperandEnc::Imm64 | OperandEnc::VecDesc => {}
         }
         refs
@@ -271,10 +226,7 @@ impl<'a> MemDriver<'a> {
     }
 
     fn is_linear_slot(&self, root: u32) -> bool {
-        self.slot_types
-            .get(&root)
-            .and_then(|&ty| self.lookup_type(ty))
-            .is_some_and(|info| info.is_linear)
+        self.slot_types.get(&root).and_then(|&ty| self.lookup_type(ty)).is_some_and(|info| info.is_linear)
             || self.linear_params.contains(&root)
     }
 
@@ -284,8 +236,7 @@ impl<'a> MemDriver<'a> {
         preds: &BTreeMap<u32, Vec<u32>>,
         init_trie: &PlaceTrie,
     ) -> BTreeMap<u32, PlaceTrie> {
-        let mut block_in: BTreeMap<u32, PlaceTrie> = BTreeMap::new();
-        let mut block_out: BTreeMap<u32, PlaceTrie> = BTreeMap::new();
+        let (mut block_in, mut block_out) = (BTreeMap::new(), BTreeMap::<u32, PlaceTrie>::new());
         let entry_id = blocks[0].id;
         block_in.insert(entry_id, init_trie.clone());
 
@@ -296,10 +247,7 @@ impl<'a> MemDriver<'a> {
                 let mut acc = (blk.id == entry_id).then(|| init_trie.clone());
                 for &p in preds.get(&blk.id).into_iter().flatten() {
                     if let Some(pred_out) = block_out.get(&p) {
-                        acc = Some(acc.map_or_else(
-                            || pred_out.clone(),
-                            |ex| PlaceTrie::join_branches(&ex, pred_out),
-                        ));
+                        acc = Some(acc.map_or_else(|| pred_out.clone(), |ex| PlaceTrie::join_branches(&ex, pred_out)));
                     }
                 }
                 let Some(in_state) = acc else { continue };
@@ -347,9 +295,8 @@ impl<'a> MemDriver<'a> {
         let mut active_loans: BTreeMap<u32, ActiveLoan> = BTreeMap::new();
         let mut stmts: Vec<Stmt> = Vec::new();
         let mut checked = 0usize;
-        let nodes = &self.arena.nodes[blk.node_start..blk.node_end];
 
-        for (offset, &node) in nodes.iter().enumerate() {
+        for (offset, &node) in self.arena.nodes[blk.node_start..blk.node_end].iter().enumerate() {
             checked += 1;
             let node_idx = blk.node_start + offset;
             let node_id = index_to_u32(node_idx);
@@ -359,8 +306,7 @@ impl<'a> MemDriver<'a> {
             // Emit `Stmt::UseHolder` for any loan holder referenced by this node so
             // `BorrowChecker::analyze` populates `live_loans_before` across basic blocks,
             // and track consumption of linear `Param`s.
-            let op_refs = self.operand_node_refs(op, &node);
-            for &op_ref in &op_refs {
+            for op_ref in self.operand_node_refs(op, &node) {
                 if self.loan_holders.contains(&op_ref) {
                     self.record_stmt(blk.id, node_idx, &mut stmts, Stmt::UseHolder { holder: op_ref });
                 }
@@ -381,14 +327,7 @@ impl<'a> MemDriver<'a> {
                         self.check_conflicts(&active_loans, &place, false, (DiagCode::EMemMoveWhileBorrowed, span, act));
                         let stmt = if is_store {
                             if self.is_linear_slot(place.root) && trie.check_readable(&place).is_ok() {
-                                self.push_diag(
-                                    DiagCode::EMemLinearEarlyExit,
-                                    span,
-                                    format!(
-                                        "cannot overwrite live unconsumed linear stack slot {} in `{}`",
-                                        place.root, self.sig.name
-                                    ),
-                                );
+                                self.push_diag(DiagCode::EMemLinearEarlyExit, span, format!("cannot overwrite live unconsumed linear stack slot {} in `{}`", place.root, self.sig.name));
                             }
                             if let Err(err) = trie.mark_init(&place) {
                                 self.emit_place_error(span, &err);
@@ -431,11 +370,7 @@ impl<'a> MemDriver<'a> {
                             self.emit_place_error(span, &err);
                         }
                         if active_loans.len() >= MAX_LOANS {
-                            self.push_diag(
-                                DiagCode::EMemLoanLimit,
-                                span,
-                                format!("active borrow count exceeded 64-loan limit ({MAX_LOANS}) at node {node_id}"),
-                            );
+                            self.push_diag(DiagCode::EMemLoanLimit, span, format!("active borrow count exceeded 64-loan limit ({MAX_LOANS}) at node {node_id}"));
                         }
                         let act = if is_mut { "conflicting Mut borrow of" } else { "conflicting Shared borrow of" };
                         self.check_conflicts(&active_loans, &place, !is_mut, (DiagCode::EMemDisjointFail, span, act));
@@ -463,11 +398,7 @@ impl<'a> MemDriver<'a> {
                     };
                     if let Err(err) = (CowClonePolicy { forbid_cow_clone }).check_static_mutation(target_u) {
                         let code = err.diag_code().unwrap_or(DiagCode::EMemPromoteForbidden);
-                        self.push_diag(
-                            code,
-                            span,
-                            format!("forbid_cow_clone violation in `{}` at node {node_id} on target {}: {err}", self.sig.name, node.a),
-                        );
+                        self.push_diag(code, span, format!("forbid_cow_clone violation in `{}` at node {node_id} on target {}: {err}", self.sig.name, node.a));
                     }
                 }
                 _ => {}
@@ -480,23 +411,19 @@ impl<'a> MemDriver<'a> {
         for err in errors {
             let (code, span, msg) = match err {
                 BorrowError::MutWhileBorrowed { point, place, conflicting_loan } => (
-                    DiagCode::EMemMoveWhileBorrowed,
-                    self.span_for_point(*point),
+                    DiagCode::EMemMoveWhileBorrowed, self.span_for_point(*point),
                     format!("cannot mutate or move slot {} while loan {} is live", place.root, conflicting_loan.0),
                 ),
                 BorrowError::ReadWhileMutBorrowed { point, place, conflicting_loan } => (
-                    DiagCode::EMemMoveWhileBorrowed,
-                    self.span_for_point(*point),
+                    DiagCode::EMemMoveWhileBorrowed, self.span_for_point(*point),
                     format!("cannot read slot {} while mutable loan {} is live", place.root, conflicting_loan.0),
                 ),
                 BorrowError::UseAfterMove { point, place } => (
-                    DiagCode::EMemLinearSplitState,
-                    self.span_for_point(*point),
+                    DiagCode::EMemLinearSplitState, self.span_for_point(*point),
                     format!("use of uninitialized or moved slot {}", place.root),
                 ),
                 BorrowError::LoanBudgetExceeded { attempted, limit } => (
-                    DiagCode::EMemLoanLimit,
-                    Span::DUMMY,
+                    DiagCode::EMemLoanLimit, Span::DUMMY,
                     format!("loan budget exceeded: attempted {attempted} loans (limit {limit})"),
                 ),
             };
@@ -505,48 +432,27 @@ impl<'a> MemDriver<'a> {
     }
 
     fn check_linear_exits(&mut self, exit_trie: &PlaceTrie) -> usize {
-        let lifo_drops = exit_trie.compute_lifo_drops();
         let mut stack_drop_count = 0usize;
-        for drop_ob in &lifo_drops {
+        for drop_ob in exit_trie.compute_lifo_drops() {
             let root = drop_ob.place.root;
             if self.linear_params.contains(&root) {
                 let span = self.span_for_node(root as usize);
-                self.push_diag(
-                    DiagCode::EMemLinearEarlyExit,
-                    span,
-                    format!("linear parameter (node {root}) left unconsumed on exit of `{}`", self.sig.name),
-                );
+                self.push_diag(DiagCode::EMemLinearEarlyExit, span, format!("linear parameter (node {root}) left unconsumed on exit of `{}`", self.sig.name));
                 continue;
             }
             stack_drop_count += 1;
-            if let Some(&ty) = self.slot_types.get(&root)
-                && self.lookup_type(ty).is_some_and(|info| info.is_linear)
-            {
+            if self.is_linear_slot(root) {
                 let span = self.span_for_node(root as usize);
-                self.push_diag(
-                    DiagCode::EMemLinearEarlyExit,
-                    span,
-                    format!("linear stack slot {root} left unconsumed on exit of `{}`", self.sig.name),
-                );
+                self.push_diag(DiagCode::EMemLinearEarlyExit, span, format!("linear stack slot {root} left unconsumed on exit of `{}`", self.sig.name));
             }
         }
         stack_drop_count
     }
 
-    fn check_conflicts(
-        &mut self,
-        loans: &BTreeMap<u32, ActiveLoan>,
-        place: &Place,
-        mut_only: bool,
-        (code, span, action): (DiagCode, Span, &str),
-    ) {
+    fn check_conflicts(&mut self, loans: &BTreeMap<u32, ActiveLoan>, place: &Place, mut_only: bool, (code, span, action): (DiagCode, Span, &str)) {
         for (&loan_node, loan) in loans {
             if (!mut_only || loan.kind == BorrowKind::Mut) && places_conflict(place, &loan.place) {
-                self.push_diag(
-                    code,
-                    span,
-                    format!("{action} slot {} while borrow from node {loan_node} is active", place.root),
-                );
+                self.push_diag(code, span, format!("{action} slot {} while borrow from node {loan_node} is active", place.root));
             }
         }
     }
@@ -586,11 +492,7 @@ impl<'a> MemDriver<'a> {
 
     fn load_moves_place(&self, mult: MultGrade, slot_root: u32) -> bool {
         matches!(mult, MultGrade::Linear | MultGrade::Affine)
-            || self
-                .slot_types
-                .get(&slot_root)
-                .and_then(|&ty| self.lookup_type(ty))
-                .is_some_and(|info| info.is_linear || !info.is_copy)
+            || self.slot_types.get(&slot_root).and_then(|&ty| self.lookup_type(ty)).is_some_and(|info| info.is_linear || !info.is_copy)
     }
 
     fn resolve_place(&self, node_ref: u32) -> Place {
@@ -656,10 +558,7 @@ pub fn check_upq_function_mem(
             linear_trie = trie.clone();
         }
         if blk.successors.is_empty() {
-            final_trie = Some(match final_trie {
-                Some(ex) => PlaceTrie::join_branches(&ex, &trie),
-                None => trie,
-            });
+            final_trie = Some(match final_trie { Some(ex) => PlaceTrie::join_branches(&ex, &trie), None => trie });
         }
     }
 
@@ -679,20 +578,12 @@ fn collect_block_slices(arena: &UpqFunctionArena) -> Vec<BlockSlice> {
         };
     }
 
-    arena
-        .block_spans
-        .iter()
-        .enumerate()
-        .map(|(idx, blk)| {
-            let start = (blk.node_start as usize).min(arena.nodes.len());
-            let end = start.saturating_add(blk.node_len as usize).min(arena.nodes.len());
-            let successors = arena
-                .ext_slice(blk.succ_start, blk.succ_len)
-                .map(<[u32]>::to_vec)
-                .unwrap_or_default();
-            BlockSlice { id: index_to_u32(idx), node_start: start, node_end: end, successors }
-        })
-        .collect()
+    arena.block_spans.iter().enumerate().map(|(idx, blk)| {
+        let start = (blk.node_start as usize).min(arena.nodes.len());
+        let end = start.saturating_add(blk.node_len as usize).min(arena.nodes.len());
+        let successors = arena.ext_slice(blk.succ_start, blk.succ_len).map(<[u32]>::to_vec).unwrap_or_default();
+        BlockSlice { id: index_to_u32(idx), node_start: start, node_end: end, successors }
+    }).collect()
 }
 
 fn index_to_u32(idx: usize) -> u32 {
@@ -850,7 +741,6 @@ mod tests {
         b.add_edge(b0, b1);
 
         b.switch_to_block(b1);
-        // Mutates `slot` in b1 while `loan` from b0 is still demanded by the subsequent Load(loan)!
         b.emit(UpqNode::new(OpCode::Store, meta, NodeFlags::EMPTY, slot.raw(), val.raw(), 0), TY_UNIT, DebugSpan::new(25, 29).unwrap());
         b.emit(UpqNode::new(OpCode::Load, meta, NodeFlags::EMPTY, loan.raw(), 0, 0), TY_I64, DebugSpan::new(30, 34).unwrap());
 
@@ -890,10 +780,8 @@ mod tests {
         let v1 = f.op(OpCode::Alloc, (0, 0, 0), lease_id);
         let v2 = f.op(OpCode::Alloc, (0, 0, 0), lease_id);
         f.op(OpCode::Store, (slot, v1, 0), TY_UNIT);
-        // Overwriting live unconsumed linear slot
         f.op(OpCode::Store, (slot, v2, 0), TY_UNIT);
         f.op(OpCode::Drop, (slot, 0, 0), TY_UNIT);
-        // Double drop on already-moved slot
         f.op(OpCode::Drop, (slot, 0, 0), TY_UNIT);
 
         f.arena.push_block(BlockSpan::new(0, f.next_span));
@@ -919,7 +807,6 @@ mod tests {
         let lease_id = lease_ty.id;
         module.types.push(lease_ty);
 
-        // Unconsumed linear param -> error
         let mut f_bad = TestFn::new(12, "leak_param", ZoneTag::ZoneB, false);
         f_bad.sig.param_count = 1;
         f_bad.sig.param_types = vec![lease_id];
@@ -935,7 +822,6 @@ mod tests {
             bad_report.diagnostics
         );
 
-        // Consumed linear param (returned) -> ok
         let mut f_ok = TestFn::new(13, "consume_param", ZoneTag::ZoneB, false);
         f_ok.sig.param_count = 1;
         f_ok.sig.param_types = vec![lease_id];

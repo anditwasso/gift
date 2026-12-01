@@ -6,6 +6,7 @@ use std::fmt;
 
 use gift_ir::module::UpqModule;
 
+use crate::backend_common::{align_up_u64, align_up_usize};
 use crate::x86_64::{CompiledX86Image, X86Abi, compile_upq_module_x86_64};
 
 pub const PE64_IMAGE_BASE: u64 = 0x0000_0001_4000_0000;
@@ -166,32 +167,42 @@ pub struct Pe64HeaderInfo {
 }
 
 #[inline]
-const fn align_up(value: u32, align: u32) -> u32 {
-    let rem = value % align;
-    if rem == 0 { value } else { value + (align - rem) }
+fn align_up_u32(value: u32, align: u32) -> u32 {
+    u32::try_from(align_up_u64(u64::from(value), u64::from(align)))
+        .expect("PE64 u32 alignment overflow")
 }
 
-fn push_u16(out: &mut Vec<u8>, vals: &[u16]) {
-    for &v in vals {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
+trait LeBytes: Copy {
+    fn push_le(self, out: &mut Vec<u8>);
+}
+impl LeBytes for u16 { fn push_le(self, out: &mut Vec<u8>) { out.extend_from_slice(&self.to_le_bytes()); } }
+impl LeBytes for u32 { fn push_le(self, out: &mut Vec<u8>) { out.extend_from_slice(&self.to_le_bytes()); } }
+impl LeBytes for u64 { fn push_le(self, out: &mut Vec<u8>) { out.extend_from_slice(&self.to_le_bytes()); } }
+
+fn push_le<T: LeBytes>(out: &mut Vec<u8>, vals: &[T]) {
+    for &v in vals { v.push_le(out); }
 }
 
-fn push_u32(out: &mut Vec<u8>, vals: &[u32]) {
-    for &v in vals {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-}
-
-fn push_u64(out: &mut Vec<u8>, vals: &[u64]) {
-    for &v in vals {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
+fn patch_rip_rel32(text: &mut [u8], patch_offset: usize, target_rva: u32, kind: &str) {
+    let patch_end = patch_offset
+        .checked_add(4)
+        .unwrap_or_else(|| panic!("PE64 {kind} patch_offset overflow"));
+    let slot = text
+        .get_mut(patch_offset..patch_end)
+        .unwrap_or_else(|| panic!("PE64 {kind} fixup patch_offset out of bounds for .text"));
+    let next_rip_rva = PE64_TEXT_RVA
+        .checked_add(
+            u32::try_from(patch_end).unwrap_or_else(|_| panic!("PE64 {kind} patch_end overflow")),
+        )
+        .unwrap_or_else(|| panic!("PE64 {kind} next_rip_rva overflow"));
+    let disp32 = i32::try_from(i64::from(target_rva) - i64::from(next_rip_rva))
+        .unwrap_or_else(|_| panic!("PE64 {kind} RIP-relative displacement out of i32 range"));
+    slot.copy_from_slice(&disp32.to_le_bytes());
 }
 
 fn build_idata_section(idata_rva: u32) -> Vec<u8> {
     let mut idata = Vec::with_capacity(0xA0);
-    push_u32(
+    push_le(
         &mut idata,
         &[
             idata_rva + IDATA_ILT_OFFSET,
@@ -208,8 +219,8 @@ fn build_idata_section(idata_rva: u32) -> Vec<u8> {
         u64::from(idata_rva + IDATA_HINT_WRITE_FILE),
         0,
     ];
-    push_u64(&mut idata, &hint_rvas); // ILT
-    push_u64(&mut idata, &hint_rvas); // IAT
+    push_le(&mut idata, &hint_rvas); // ILT
+    push_le(&mut idata, &hint_rvas); // IAT
     // DLL name (14B) + 2-byte-aligned Hint/Name entries:
     // ExitProcess (14B @ 0x76), GetStdHandle (16B @ 0x84), WriteFile (12B @ 0x94).
     idata.extend_from_slice(
@@ -217,19 +228,6 @@ fn build_idata_section(idata_rva: u32) -> Vec<u8> {
     );
     debug_assert_eq!(idata.len(), 0xA0);
     idata
-}
-
-fn push_section_header(
-    out: &mut Vec<u8>,
-    name: &[u8; 8],
-    vsize: u32,
-    vaddr: u32,
-    raw_size: u32,
-    raw_ptr: u32,
-    characteristics: u32,
-) {
-    out.extend_from_slice(name);
-    push_u32(out, &[vsize, vaddr, raw_size, raw_ptr, 0, 0, 0, characteristics]);
 }
 
 /// Emit a complete Windows x86-64 PE32+ `.exe` executable from a compiled [`CompiledX86Image`].
@@ -246,9 +244,9 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
         entry_offset < text_vsize,
         "PE64 entry_offset ({entry_offset:#x}) out of bounds for .text ({text_vsize:#x})"
     );
-    let text_raw_size = align_up(text_vsize, PE64_FILE_ALIGNMENT);
+    let text_raw_size = align_up_u32(text_vsize, PE64_FILE_ALIGNMENT);
     let idata_rva = PE64_TEXT_RVA
-        .checked_add(align_up(text_vsize, PE64_SECTION_ALIGNMENT))
+        .checked_add(align_up_u32(text_vsize, PE64_SECTION_ALIGNMENT))
         .expect("PE64 .idata RVA overflow");
 
     for &(patch_offset, iat_slot) in &image.iat_fixups {
@@ -256,57 +254,39 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
             iat_slot < IAT_SLOT_COUNT,
             "PE64 IAT fixup slot {iat_slot} out of bounds (max {IAT_SLOT_COUNT})"
         );
-        let patch_end = patch_offset.checked_add(4).expect("PE64 IAT patch_offset overflow");
-        let slot_bytes = text
-            .get_mut(patch_offset..patch_end)
-            .expect("PE64 IAT fixup patch_offset out of bounds for .text");
         let target_rva = idata_rva + IDATA_IAT_OFFSET + u32::from(iat_slot) * 8;
-        let next_rip_rva = PE64_TEXT_RVA
-            .checked_add(u32::try_from(patch_end).expect("PE64 IAT patch_end overflow"))
-            .expect("PE64 IAT next_rip_rva overflow");
-        let disp32 = i32::try_from(i64::from(target_rva) - i64::from(next_rip_rva))
-            .expect("PE64 IAT RIP-relative displacement out of i32 range");
-        slot_bytes.copy_from_slice(&disp32.to_le_bytes());
+        patch_rip_rel32(&mut text, patch_offset, target_rva, "IAT");
     }
 
     let idata = build_idata_section(idata_rva);
     let idata_vsize = u32::try_from(idata.len()).expect("PE64 .idata size overflow");
-    let idata_raw_size = align_up(idata_vsize, PE64_FILE_ALIGNMENT);
+    let idata_raw_size = align_up_u32(idata_vsize, PE64_FILE_ALIGNMENT);
     let idata_file_offset = PE64_SIZE_OF_HEADERS
         .checked_add(text_raw_size)
         .expect("PE64 .idata file offset overflow");
     let has_bss = !image.bss_fixups.is_empty();
-    let bss_rva = align_up(
+    let bss_rva = align_up_u32(
         idata_rva.checked_add(idata_vsize).expect("PE64 .bss RVA overflow"),
         PE64_SECTION_ALIGNMENT,
     );
-    if has_bss {
-        for &patch_offset in &image.bss_fixups {
-            let patch_end = patch_offset.checked_add(4).expect("PE64 BSS patch_offset overflow");
-            let slot_bytes = text
-                .get_mut(patch_offset..patch_end)
-                .expect("PE64 BSS fixup patch_offset out of bounds for .text");
-            let next_rip_rva = PE64_TEXT_RVA
-                .checked_add(u32::try_from(patch_end).expect("PE64 BSS patch_end overflow"))
-                .expect("PE64 BSS next_rip_rva overflow");
-            let disp32 = i32::try_from(i64::from(bss_rva) - i64::from(next_rip_rva))
-                .expect("PE64 BSS RIP-relative displacement out of i32 range");
-            slot_bytes.copy_from_slice(&disp32.to_le_bytes());
-        }
+    for &patch_offset in &image.bss_fixups {
+        patch_rip_rel32(&mut text, patch_offset, bss_rva, "BSS");
     }
-    let num_sections: u16 = if has_bss { 3 } else { 2 };
+
+    let sections: [(bool, &[u8; 8], [u32; 5], Option<&[u8]>); 3] = [
+        (true, b".text\0\0\0", [text_vsize, PE64_TEXT_RVA, text_raw_size, PE64_SIZE_OF_HEADERS, SCN_TEXT_RX], Some(&text)),
+        (true, b".idata\0\0", [idata_vsize, idata_rva, idata_raw_size, idata_file_offset, SCN_IDATA_RW], Some(&idata)),
+        (has_bss, b".bss\0\0\0\0", [PE64_BSS_ARENA_SIZE, bss_rva, 0, 0, SCN_BSS_RW], None),
+    ];
+    let num_sections = sections.iter().filter(|s| s.0).count() as u16;
     let size_of_uninit_data = if has_bss { PE64_BSS_ARENA_SIZE } else { 0 };
-    let size_of_image = if has_bss {
-        align_up(
-            bss_rva.checked_add(PE64_BSS_ARENA_SIZE).expect("PE64 SizeOfImage overflow"),
-            PE64_SECTION_ALIGNMENT,
-        )
+    let last_va_end = if has_bss {
+        bss_rva.checked_add(PE64_BSS_ARENA_SIZE)
     } else {
-        align_up(
-            idata_rva.checked_add(idata_vsize).expect("PE64 SizeOfImage overflow"),
-            PE64_SECTION_ALIGNMENT,
-        )
-    };
+        idata_rva.checked_add(idata_vsize)
+    }
+    .expect("PE64 SizeOfImage overflow");
+    let size_of_image = align_up_u32(last_va_end, PE64_SECTION_ALIGNMENT);
     let total_file_size = usize::try_from(
         idata_file_offset.checked_add(idata_raw_size).expect("PE64 total file size overflow"),
     )
@@ -319,46 +299,39 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     dos[0x3C..0x40].copy_from_slice(&PE64_E_LFANEW.to_le_bytes());
     out.extend_from_slice(&dos);
     out.extend_from_slice(b"PE\0\0");
-    push_u16(&mut out, &[IMAGE_FILE_MACHINE_AMD64, num_sections]);
-    push_u32(&mut out, &[0, 0, 0]);
-    push_u16(&mut out, &[PE32PLUS_OPTIONAL_HEADER_SIZE, IMAGE_FILE_CHARACTERISTICS_EXE]);
+    push_le(&mut out, &[IMAGE_FILE_MACHINE_AMD64, num_sections]);
+    push_le(&mut out, &[0u32, 0, 0]);
+    push_le(&mut out, &[PE32PLUS_OPTIONAL_HEADER_SIZE, IMAGE_FILE_CHARACTERISTICS_EXE]);
 
     // 2. PE32+ Optional Header (240B: 24B standard + 88B Windows + 128B data directories)
     let opt_start = out.len();
-    push_u16(&mut out, &[PE32PLUS_MAGIC]);
+    push_le(&mut out, &[PE32PLUS_MAGIC]);
     out.extend_from_slice(&[0, 3]);
-    push_u32(
+    push_le(
         &mut out,
         &[text_raw_size, idata_raw_size, size_of_uninit_data, PE64_TEXT_RVA + entry_offset, PE64_TEXT_RVA],
     );
-    push_u64(&mut out, &[PE64_IMAGE_BASE]);
-    push_u32(&mut out, &[PE64_SECTION_ALIGNMENT, PE64_FILE_ALIGNMENT]);
-    push_u16(&mut out, &[6, 0, 0, 3, 6, 0]);
-    push_u32(&mut out, &[0, size_of_image, PE64_SIZE_OF_HEADERS, 0]);
-    push_u16(&mut out, &[IMAGE_SUBSYSTEM_WINDOWS_CUI, PE64_DLL_CHARACTERISTICS]);
-    push_u64(&mut out, &[0x0010_0000, 0x0000_1000, 0x0010_0000, 0x0000_1000]);
-    push_u32(&mut out, &[0, 16]);
+    push_le(&mut out, &[PE64_IMAGE_BASE]);
+    push_le(&mut out, &[PE64_SECTION_ALIGNMENT, PE64_FILE_ALIGNMENT]);
+    push_le(&mut out, &[6u16, 0, 0, 3, 6, 0]);
+    push_le(&mut out, &[0u32, size_of_image, PE64_SIZE_OF_HEADERS, 0]);
+    push_le(&mut out, &[IMAGE_SUBSYSTEM_WINDOWS_CUI, PE64_DLL_CHARACTERISTICS]);
+    push_le(&mut out, &[0x0010_0000u64, 0x0000_1000, 0x0010_0000, 0x0000_1000]);
+    push_le(&mut out, &[0u32, 16]);
     for dir_idx in 0..16usize {
         let entry = match dir_idx {
             1 => [idata_rva, IDATA_IMPORT_DESC_SIZE],
             12 => [idata_rva + IDATA_IAT_OFFSET, IDATA_IAT_SIZE],
             _ => [0, 0],
         };
-        push_u32(&mut out, &entry);
+        push_le(&mut out, &entry);
     }
     debug_assert_eq!(out.len() - opt_start, usize::from(PE32PLUS_OPTIONAL_HEADER_SIZE));
 
-    // 3. Section Headers + padded .text & .idata payloads
-    push_section_header(
-        &mut out, b".text\0\0\0", text_vsize, PE64_TEXT_RVA, text_raw_size, PE64_SIZE_OF_HEADERS, SCN_TEXT_RX,
-    );
-    push_section_header(
-        &mut out, b".idata\0\0", idata_vsize, idata_rva, idata_raw_size, idata_file_offset, SCN_IDATA_RW,
-    );
-    if has_bss {
-        push_section_header(
-            &mut out, b".bss\0\0\0\0", PE64_BSS_ARENA_SIZE, bss_rva, 0, 0, SCN_BSS_RW,
-        );
+    // 3. Table-driven Section Headers + file-aligned payloads
+    for &(_, name, [vsize, vaddr, raw_size, raw_ptr, chars], _) in sections.iter().filter(|s| s.0) {
+        out.extend_from_slice(name);
+        push_le(&mut out, &[vsize, vaddr, raw_size, raw_ptr, 0, 0, 0, chars]);
     }
     assert!(
         out.len() <= PE64_SIZE_OF_HEADERS as usize,
@@ -367,10 +340,13 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
         PE64_SIZE_OF_HEADERS
     );
     out.resize(PE64_SIZE_OF_HEADERS as usize, 0);
-    out.extend_from_slice(&text);
-    out.resize((PE64_SIZE_OF_HEADERS + text_raw_size) as usize, 0);
-    out.extend_from_slice(&idata);
-    out.resize(total_file_size, 0);
+    for &(_, _, _, payload) in sections.iter().filter(|s| s.0) {
+        if let Some(bytes) = payload {
+            out.extend_from_slice(bytes);
+            out.resize(align_up_usize(out.len(), PE64_FILE_ALIGNMENT as usize), 0);
+        }
+    }
+    debug_assert_eq!(out.len(), total_file_size);
     out
 }
 
@@ -567,7 +543,7 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
     }
 
     let mut sections = Vec::with_capacity(usize::from(number_of_sections));
-    let mut prev_va_end = align_up(size_of_headers, section_alignment);
+    let mut prev_va_end = align_up_u32(size_of_headers, section_alignment);
     for idx in 0..usize::from(number_of_sections) {
         let off = sec_table_off + idx * 40;
         let name_raw = read_bytes::<8>(bytes, off, "SectionHeader.Name")?;
@@ -587,7 +563,7 @@ pub fn validate_pe64(bytes: &[u8]) -> Result<Pe64HeaderInfo, Pe64Error> {
         if span == 0 {
             return Err(Pe64Error::InvalidLayout(format!("section `{name}` has zero virtual/raw size")));
         }
-        let va_end = align_up(
+        let va_end = align_up_u32(
             virtual_address.checked_add(span).ok_or_else(|| {
                 Pe64Error::InvalidLayout(format!("section `{name}` virtual range overflow"))
             })?,

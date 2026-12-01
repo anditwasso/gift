@@ -21,10 +21,10 @@ in a single command using only the Python 3 standard library:
 
   3. Exact Asset Counts & Legacy Artifact Absence:
      Verifies exact file counts:
-       - `examples/v1_showcase/` : 4 files
+       - `examples/v1_showcase/` : 6 files
        - `std/`                  : 58 `.gift` files
-       - `compiler/`             : 9 `.gift` files
-       - `proofs/lean4/`         : 93 `.lean` files
+       - `compiler/`             : 10 `.gift` files
+       - `proofs/lean4/`         : 95 `.lean` files
      And asserts legacy paths are completely removed:
        - `examples/basics`
        - `.github/workflows/rust-lean-ci.yml`
@@ -57,10 +57,10 @@ CONSTITUTIONAL_SUBGATES: Tuple[str, ...] = (
 )
 
 EXPECTED_ASSET_COUNTS: Tuple[Tuple[str, Optional[str], int], ...] = (
-    ("examples/v1_showcase", None, 4),
+    ("examples/v1_showcase", None, 6),
     ("std", ".gift", 58),
-    ("compiler", ".gift", 9),
-    ("proofs/lean4", ".lean", 93),
+    ("compiler", ".gift", 10),
+    ("proofs/lean4", ".lean", 95),
 )
 
 FORBIDDEN_LEGACY_PATHS: Tuple[str, ...] = (
