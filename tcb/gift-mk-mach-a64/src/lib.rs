@@ -26,6 +26,14 @@ const EXC_HLT: u32 = 0xD440_0000;
 /// Matches 32-bit and 64-bit `udiv` (`o1=0`) and `sdiv` (`o1=1`).
 const DIV_MASK: u32 = 0x7FE0_F800;
 const DIV_PATTERN: u32 = 0x1AC0_0800;
+const SYSREG_MASK: u32 = 0xFFD0_0000;
+const SYSREG_PATTERN: u32 = 0xD510_0000;
+const SCALAR_FDIV_MASK: u32 = 0xFF20_FC00;
+const SCALAR_FDIV_PATTERN: u32 = 0x1E20_1800;
+const VEC_FDIV_MASK: u32 = 0xBFA0_FC00;
+const VEC_FDIV_PATTERN: u32 = 0x2E20_FC00;
+const VEC_FDIV16_MASK: u32 = 0xBFE0_FC00;
+const VEC_FDIV16_PATTERN: u32 = 0x2E40_3C00;
 
 /// Policy knobs governing AArch64 instruction stream verification.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -57,6 +65,7 @@ pub enum A64RejectReason {
     IllegalEncoding,
     MissingBtiLandingPad,
     ForbiddenSupervisorTrap,
+    ForbiddenSystemReg,
     CtVariableLatencyDiv,
 }
 
@@ -99,10 +108,19 @@ pub const fn is_supervisor_trap(insn: u32) -> bool {
         || masked == EXC_HLT
 }
 
-/// Returns `true` if `insn` is a 32-bit or 64-bit variable-latency `udiv` or `sdiv`.
+/// Returns `true` if `insn` is a system register access (`mrs`/`msr`).
+#[must_use]
+pub const fn is_sysreg_instruction(insn: u32) -> bool {
+    (insn & SYSREG_MASK) == SYSREG_PATTERN
+}
+
+/// Returns `true` if `insn` is a variable-latency integer or FP divide (`udiv`/`sdiv`/`fdiv`).
 #[must_use]
 pub const fn is_div_instruction(insn: u32) -> bool {
     (insn & DIV_MASK) == DIV_PATTERN
+        || (insn & SCALAR_FDIV_MASK) == SCALAR_FDIV_PATTERN
+        || (insn & VEC_FDIV_MASK) == VEC_FDIV_PATTERN
+        || (insn & VEC_FDIV16_MASK) == VEC_FDIV16_PATTERN
 }
 
 /// Verifies an AArch64 32-bit instruction stream and seals an attested `CoreReceipt` on success.
@@ -131,10 +149,10 @@ pub fn verify_a64_stream(code: &[u8], policy: A64Policy) -> Result<A64Verdict, A
     let mut pc: usize = 0;
     while pc < code.len() {
         let insn = u32::from_le_bytes([code[pc], code[pc + 1], code[pc + 2], code[pc + 3]]);
-        if insn == 0 {
+        if (insn & 0xFFFF_0000) == 0 {
             return Err(A64Reject {
                 offset: pc,
-                raw: 0,
+                raw: insn,
                 reason: A64RejectReason::IllegalEncoding,
             });
         }
@@ -143,6 +161,13 @@ pub fn verify_a64_stream(code: &[u8], policy: A64Policy) -> Result<A64Verdict, A
                 offset: pc,
                 raw: insn,
                 reason: A64RejectReason::ForbiddenSupervisorTrap,
+            });
+        }
+        if is_sysreg_instruction(insn) {
+            return Err(A64Reject {
+                offset: pc,
+                raw: insn,
+                reason: A64RejectReason::ForbiddenSystemReg,
             });
         }
         if policy.ct_mode && is_div_instruction(insn) {
@@ -234,5 +259,17 @@ mod tests {
         let sdiv: [u8; 12] = pack(&[INSN_BTI_C, 0x9AC2_0C20, 0xD65F_03C0]);
         let err = verify_a64_stream(&sdiv, A64Policy::CONSTANT_TIME).unwrap_err();
         assert_eq!(err.reason, A64RejectReason::CtVariableLatencyDiv);
+
+        // bti c; fdiv d0, d1, d2; ret
+        let fdiv: [u8; 12] = pack(&[INSN_BTI_C, 0x1E62_1820, 0xD65F_03C0]);
+        assert_eq!(verify_a64_stream(&fdiv, A64Policy::CONSTANT_TIME).unwrap_err().reason, A64RejectReason::CtVariableLatencyDiv);
+
+        // bti c; udf #7; ret
+        let udf: [u8; 12] = pack(&[INSN_BTI_C, 0x0000_0007, 0xD65F_03C0]);
+        assert_eq!(verify_a64_stream(&udf, A64Policy::STANDARD).unwrap_err().reason, A64RejectReason::IllegalEncoding);
+
+        // bti c; mrs x0, cntvct_el0 (0xD53B_E040); ret
+        let mrs: [u8; 12] = pack(&[INSN_BTI_C, 0xD53B_E040, 0xD65F_03C0]);
+        assert_eq!(verify_a64_stream(&mrs, A64Policy::STANDARD).unwrap_err().reason, A64RejectReason::ForbiddenSystemReg);
     }
 }

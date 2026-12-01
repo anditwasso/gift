@@ -2,16 +2,63 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type ResultHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Tagged result for I64 payloads: tag 1 = Ok, tag 2 = Err.
+type ResultI64 {
+  #1 tag: I64
+  #2 ok_val: I64
+  #3 err_code: I64
 }
 
-port ResultPort {
-  fn version() -> I64
-  fn check_ready(h: ResultHandle) -> Bool
+/// Constructs an Ok ResultI64 carrying `val`.
+fn ok_i64(val: I64) -> ResultI64 {
+  bind res = ResultI64 { tag: 1, ok_val: val, err_code: 0 }
+  keep is_ok_tag: res.tag == 1
+  keep zero_err: res.err_code == 0
+  res
 }
 
-fn default_handle() -> ResultHandle {
-  ResultHandle { id: 1, epoch: 1 }
+/// Constructs an Err ResultI64 carrying a non-zero error code.
+fn err_i64(code: I64) -> ResultI64 {
+  always non_zero_code: code != 0
+  never zero_err_code: code == 0
+  bind res = ResultI64 { tag: 2, ok_val: 0, err_code: code }
+  keep is_err_tag: res.tag == 2
+  res
+}
+
+/// Returns true iff the result is Ok.
+fn is_ok(r: ResultI64) -> Bool {
+  r.tag == 1
+}
+
+/// Returns true iff the result is Err.
+fn is_err(r: ResultI64) -> Bool {
+  r.tag == 2
+}
+
+/// Returns the contained Ok value, or `fallback` if the result is Err.
+fn unwrap_or(r: ResultI64, fallback: I64) -> I64 {
+  always valid_tag_lo: r.tag >= 1
+  never invalid_tag_hi: r.tag > 2
+  when r.tag == 1 {
+    r.ok_val
+  } else {
+    fallback
+  }
+}
+
+/// Maps an Ok payload by adding `delta`, leaving Err untouched.
+fn map_add(r: ResultI64, delta: I64) -> ResultI64 {
+  always valid_tag_lo: r.tag >= 1
+  never invalid_tag_hi: r.tag > 2
+  when r.tag == 1 {
+    ResultI64 { tag: 1, ok_val: r.ok_val + delta, err_code: 0 }
+  } else {
+    r
+  }
+}
+
+/// Returns `r` if Ok, otherwise falls back to `alt`.
+fn or_result(r: ResultI64, alt: ResultI64) -> ResultI64 {
+  when r.tag == 1 { r } else { alt }
 }

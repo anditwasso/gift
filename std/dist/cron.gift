@@ -2,16 +2,96 @@
 /// Zone: ZoneB | Capability: AllowClock
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type CronHandle {
-  #1 id: I64
-  #2 epoch: I64
+type CronSpec {
+  #1 interval_secs: I64
+  #2 min_interval_secs: I64
+  #3 max_interval_secs: I64
+  #4 jitter_secs: I64
+  #5 tz_offset_secs: I64
+}
+
+type CronSchedule {
+  #1 job_id: I64
+  #2 last_run_secs: I64
+  #3 next_run_secs: I64
+  #4 missed_count: I64
+  #5 paused: I64
 }
 
 port CronPort {
-  fn version() -> I64
-  fn check_ready(h: CronHandle) -> Bool
+  fn register_schedule(job_id: I64, spec: CronSpec) -> CronSchedule
+  fn next_tick_secs(job_id: I64) -> I64
+  fn ack_run(job_id: I64, ran_at_secs: I64) -> CronSchedule
+  fn pause_job(job_id: I64) -> Bool
 }
 
-fn default_handle() -> CronHandle {
-  CronHandle { id: 1, epoch: 1 }
+/// Returns true iff the cron specification obeys interval, jitter, and UTC offset bounds.
+fn is_valid_interval(spec: CronSpec) -> Bool {
+  when spec.min_interval_secs <= 0 {
+    false
+  } else when spec.interval_secs < spec.min_interval_secs {
+    false
+  } else when spec.interval_secs > spec.max_interval_secs {
+    false
+  } else when spec.jitter_secs < 0 {
+    false
+  } else when spec.jitter_secs >= spec.interval_secs {
+    false
+  } else when spec.tz_offset_secs < (0 - 43200) {
+    false
+  } else {
+    spec.tz_offset_secs <= 50400
+  }
+}
+
+/// Computes the next scheduled run timestamp with bounded deterministic jitter.
+fn compute_next_run(last_run_secs: I64, spec: CronSpec, deterministic_jitter: I64) -> I64 {
+  always pos_interval: spec.interval_secs > 0
+  always valid_min: spec.interval_secs >= spec.min_interval_secs
+  always valid_max: spec.interval_secs <= spec.max_interval_secs
+  always non_neg_jitter: deterministic_jitter >= 0
+  always bounded_jitter: deterministic_jitter <= spec.jitter_secs
+  never zero_or_neg_interval: spec.interval_secs <= 0
+  bind next = last_run_secs + spec.interval_secs + deterministic_jitter
+  keep strictly_forward: next > last_run_secs
+  next
+}
+
+/// Returns true iff the job is active and due to execute at `now_secs`.
+fn is_due(sched: CronSchedule, now_secs: I64) -> Bool {
+  when sched.paused != 0 {
+    false
+  } else {
+    now_secs >= sched.next_run_secs
+  }
+}
+
+/// Counts how many recurrence intervals were missed prior to `now_secs`.
+fn count_missed_ticks(sched: CronSchedule, now_secs: I64, interval_secs: I64) -> I64 {
+  always pos_interval: interval_secs > 0
+  never zero_interval: interval_secs == 0
+  bind missed = when now_secs <= sched.next_run_secs {
+    0
+  } else {
+    (now_secs - sched.next_run_secs) / interval_secs
+  }
+  keep non_neg_missed: missed >= 0
+  missed
+}
+
+/// Advances a cron schedule after executing at `now_secs` with zero jitter.
+fn advance_schedule(sched: CronSchedule, now_secs: I64, spec: CronSpec) -> CronSchedule {
+  always pos_interval: spec.interval_secs > 0
+  always non_neg_missed: sched.missed_count >= 0
+  bind newly_missed = count_missed_ticks(sched, now_secs, spec.interval_secs)
+  bind next_ts = compute_next_run(now_secs, spec, 0)
+  bind updated = CronSchedule {
+    job_id: sched.job_id,
+    last_run_secs: now_secs,
+    next_run_secs: next_ts,
+    missed_count: sched.missed_count + newly_missed,
+    paused: sched.paused
+  }
+  keep forward_schedule: updated.next_run_secs > updated.last_run_secs
+  updated
 }

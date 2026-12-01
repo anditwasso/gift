@@ -56,6 +56,12 @@ pub fn serve_lsp<R: BufRead, W: Write>(mut reader: R, mut writer: W, index: &mut
             "initialize" => {
                 initialized = true;
                 id.map(|req_id| {
+                    #[cfg(feature = "industrial-lsp")]
+                    if let Ok(raw) = crate::json_rpc::build_initialize_result_json("gift-lsp", "0.2.0")
+                        && let Ok(val) = parse_json(&raw)
+                    {
+                        return json_rpc_result(req_id, val);
+                    }
                     let caps = obj([
                         ("textDocumentSync", JsonVal::Int(1)),
                         ("hoverProvider", JsonVal::Bool(true)),
@@ -225,6 +231,12 @@ fn mcp_tool_schema(tool: McpTool) -> JsonVal {
 
 fn publish_diagnostics<W: Write>(writer: &mut W, index: &WorkspaceIndex, uri: &str) -> std::io::Result<()> {
     let items = index.diagnostics_for(uri).iter().map(|d| {
+        #[cfg(feature = "industrial-lsp")]
+        if let Ok(raw) = crate::json_rpc::encode_lsp_diagnostic_json(d.line, 0, &d.message, &d.code)
+            && let Ok(val) = parse_json(&raw)
+        {
+            return val;
+        }
         let line = i64::from(d.line);
         obj([
             ("range", lsp_range(line, 0, line, 1)),

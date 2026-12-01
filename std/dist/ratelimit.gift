@@ -2,16 +2,114 @@
 /// Zone: ZoneB | Capability: AllowClock
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type RatelimitHandle {
-  #1 id: I64
-  #2 epoch: I64
+type TokenBucket {
+  #1 capacity: I64
+  #2 tokens: I64
+  #3 refill_per_sec: I64
+  #4 last_refill_ms: I64
 }
 
-port RatelimitPort {
-  fn version() -> I64
-  fn check_ready(h: RatelimitHandle) -> Bool
+type RateDecision {
+  #1 allowed: Bool
+  #2 remaining_tokens: I64
+  #3 retry_after_ms: I64
 }
 
-fn default_handle() -> RatelimitHandle {
-  RatelimitHandle { id: 1, epoch: 1 }
+type GcraState {
+  #1 tat_ms: I64
+  #2 emission_interval_ms: I64
+  #3 burst_tolerance_ms: I64
+}
+
+port RateLimitPort {
+  fn load_bucket(key_hash: I64) -> TokenBucket
+  fn save_bucket(key_hash: I64, bucket: TokenBucket) -> Bool
+  fn check_gcra(key_hash: I64, now_ms: I64) -> RateDecision
+  fn reset_key(key_hash: I64) -> Bool
+}
+
+/// Refills tokens accrued between `b.last_refill_ms` and `now_ms`, clamped to `b.capacity`.
+fn refill_tokens(b: TokenBucket, now_ms: I64) -> TokenBucket {
+  always pos_capacity: b.capacity > 0
+  always non_neg_tokens: b.tokens >= 0
+  always bounded_tokens: b.tokens <= b.capacity
+  always non_neg_rate: b.refill_per_sec >= 0
+  always monotonic_clock: now_ms >= b.last_refill_ms
+  never clock_regression: now_ms < b.last_refill_ms
+  bind elapsed_ms = now_ms - b.last_refill_ms
+  bind added = (elapsed_ms * b.refill_per_sec) / 1000
+  bind raw_total = b.tokens + added
+  bind clamped = when raw_total > b.capacity { b.capacity } else { raw_total }
+  bind next = TokenBucket {
+    capacity: b.capacity,
+    tokens: clamped,
+    refill_per_sec: b.refill_per_sec,
+    last_refill_ms: now_ms
+  }
+  keep within_capacity: next.tokens <= next.capacity
+  keep non_neg_after: next.tokens >= 0
+  next
+}
+
+/// Evaluates whether `cost` tokens can be admitted at `now_ms`, returning retry delay if denied.
+fn check_allow(b: TokenBucket, cost: I64, now_ms: I64) -> RateDecision {
+  always pos_capacity: b.capacity > 0
+  always pos_cost: cost > 0
+  always pos_rate: b.refill_per_sec > 0
+  always monotonic_clock: now_ms >= b.last_refill_ms
+  bind refilled = refill_tokens(b, now_ms)
+  when refilled.tokens >= cost {
+    RateDecision {
+      allowed: true,
+      remaining_tokens: refilled.tokens - cost,
+      retry_after_ms: 0
+    }
+  } else {
+    bind deficit = cost - refilled.tokens
+    bind wait_ms = ((deficit * 1000) + b.refill_per_sec - 1) / b.refill_per_sec
+    RateDecision {
+      allowed: false,
+      remaining_tokens: refilled.tokens,
+      retry_after_ms: wait_ms
+    }
+  }
+}
+
+/// Refills and consumes `cost` tokens from the bucket, preserving non-negativity.
+fn consume_tokens(b: TokenBucket, cost: I64, now_ms: I64) -> TokenBucket {
+  always pos_capacity: b.capacity > 0
+  always pos_cost: cost > 0
+  always monotonic_clock: now_ms >= b.last_refill_ms
+  bind refilled = refill_tokens(b, now_ms)
+  always sufficient_tokens: refilled.tokens >= cost
+  never underflow_tokens: refilled.tokens < cost
+  bind next = TokenBucket {
+    capacity: refilled.capacity,
+    tokens: refilled.tokens - cost,
+    refill_per_sec: refilled.refill_per_sec,
+    last_refill_ms: now_ms
+  }
+  keep non_neg_remaining: next.tokens >= 0
+  next
+}
+
+/// Returns true iff GCRA permits a single request at `now_ms`.
+fn gcra_allow(state: GcraState, now_ms: I64) -> Bool {
+  always pos_emission: state.emission_interval_ms > 0
+  always non_neg_burst: state.burst_tolerance_ms >= 0
+  now_ms >= (state.tat_ms - state.burst_tolerance_ms)
+}
+
+/// Advances the GCRA theoretical arrival time (TAT) after admitting a request at `now_ms`.
+fn gcra_advance(state: GcraState, now_ms: I64) -> GcraState {
+  always pos_emission: state.emission_interval_ms > 0
+  always non_neg_burst: state.burst_tolerance_ms >= 0
+  bind base = when now_ms > state.tat_ms { now_ms } else { state.tat_ms }
+  bind next = GcraState {
+    tat_ms: base + state.emission_interval_ms,
+    emission_interval_ms: state.emission_interval_ms,
+    burst_tolerance_ms: state.burst_tolerance_ms
+  }
+  keep strictly_advanced: next.tat_ms > base
+  next
 }

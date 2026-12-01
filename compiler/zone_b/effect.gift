@@ -1,11 +1,54 @@
 /// Self-hosted Gift compiler module (ZoneB)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 row-polymorphic effect-mask subset checking and discharge
 
+/// Bitmask effect row state (1=IO, 2=Net, 4=Fs, 8=Clock, 16=Rand, 32=Async).
 type EffectRowState {
-  #1 revision: I64
-  #2 status: I64
+  #1 required_mask: I64
+  #2 allowed_mask: I64
+  #3 discharged_count: I64
+  #4 status: I64
+  #5 revision: I64
 }
 
-fn discharge_row(s: EffectRowState) -> EffectRowState {
-  EffectRowState { revision: s.revision + 1, status: 0 }
+/// Computes the bitmask of required effects that are NOT permitted by allowed_mask.
+fn missing_effects(req_mask: I64, allowed_mask: I64) -> I64 {
+  always non_neg_req: req_mask >= 0
+  always non_neg_allowed: allowed_mask >= 0
+  req_mask & (req_mask ^ allowed_mask)
+}
+
+/// Returns 1 iff req_mask is a subset of allowed_mask (every required effect is allowed).
+fn is_effect_subset(req_mask: I64, allowed_mask: I64) -> I64 {
+  always non_neg_req: req_mask >= 0
+  always non_neg_allowed: allowed_mask >= 0
+  bind missing = missing_effects(req_mask, allowed_mask)
+  when missing == 0 { 1 } else { 0 }
+}
+
+/// Combines two effect bitmasks via bitwise union.
+fn union_effects(a: I64, b: I64) -> I64 {
+  always non_neg_a: a >= 0
+  always non_neg_b: b >= 0
+  a | b
+}
+
+/// Discharges effects covered by `handled_mask` from required_mask and checks remaining subset.
+fn discharge_row(s: EffectRowState, handled_mask: I64) -> EffectRowState {
+  always non_neg_req: s.required_mask >= 0
+  always non_neg_allowed: s.allowed_mask >= 0
+  always non_neg_handled: handled_mask >= 0
+  always non_neg_discharged: s.discharged_count >= 0
+  bind remaining = s.required_mask & (s.required_mask ^ handled_mask)
+  bind subset_ok = is_effect_subset(remaining, s.allowed_mask)
+  bind err = when subset_ok == 1 { 0 } else { 1 }
+  bind next = EffectRowState {
+    required_mask: remaining,
+    allowed_mask: s.allowed_mask,
+    discharged_count: s.discharged_count + 1,
+    status: s.status | err,
+    revision: s.revision + 1
+  }
+  keep monotonic_discharged: next.discharged_count == s.discharged_count + 1
+  keep monotonic_rev: next.revision == s.revision + 1
+  next
 }

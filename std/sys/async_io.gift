@@ -2,16 +2,123 @@
 /// Zone: ZoneB | Capability: AllowFs
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type AsyncIoHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Linear buffer lease token tracked across async completion boundaries.
+type BufLease {
+  #1 ring_id: I64
+  #2 buf_addr: I64
+  #3 offset: I64
+  #4 len: I64
+  #5 cap: I64
+  #6 epoch: I64
 }
 
+/// Submission queue entry: op_code 1=Read, 2=Write, 3=Fsync, 4=Cancel.
+type SqEntry {
+  #1 sqe_id: I64
+  #2 op_code: I64
+  #3 fd: I64
+  #4 len: I64
+  #5 offset: I64
+}
+
+/// Completion queue entry: outcome_tag 1=Ok, 2=Fail, 3=Cancel, 4=Halt.
+type CqEntry {
+  #1 sqe_id: I64
+  #2 result_bytes: I64
+  #3 outcome_tag: I64
+  #4 epoch: I64
+}
+
+/// Capability-gated completion-based async I/O port.
 port AsyncIoPort {
-  fn version() -> I64
-  fn check_ready(h: AsyncIoHandle) -> Bool
+  fn submit_read(sqe: SqEntry, lease: BufLease) -> I64
+  fn submit_write(sqe: SqEntry, lease: BufLease) -> I64
+  fn poll_completion(ring_id: I64) -> CqEntry
+  fn release_lease(lease: BufLease) -> I64
 }
 
-fn default_handle() -> AsyncIoHandle {
-  AsyncIoHandle { id: 1, epoch: 1 }
+/// Returns true iff the linear buffer lease satisfies bounds and positive epoch invariants.
+fn is_valid_lease(lease: BufLease) -> Bool {
+  when lease.ring_id <= 0 {
+    false
+  } else when lease.epoch <= 0 {
+    false
+  } else when lease.offset < 0 {
+    false
+  } else when lease.len < 0 {
+    false
+  } else when lease.cap < 0 {
+    false
+  } else {
+    lease.offset + lease.len <= lease.cap
+  }
+}
+
+/// Returns true iff the submission queue entry has a valid opcode, fd, and non-negative bounds.
+fn is_valid_sqe(sqe: SqEntry) -> Bool {
+  when sqe.sqe_id <= 0 {
+    false
+  } else when sqe.op_code < 1 {
+    false
+  } else when sqe.op_code > 4 {
+    false
+  } else when sqe.fd < 0 {
+    false
+  } else when sqe.len < 0 {
+    false
+  } else {
+    sqe.offset >= 0
+  }
+}
+
+/// Returns true iff the completion entry carries a valid Outcome4 tag and positive epoch.
+fn is_valid_cqe(cqe: CqEntry) -> Bool {
+  when cqe.sqe_id <= 0 {
+    false
+  } else when cqe.epoch <= 0 {
+    false
+  } else when cqe.outcome_tag < 1 {
+    false
+  } else {
+    cqe.outcome_tag <= 4
+  }
+}
+
+/// Returns true iff the completion succeeded with non-negative transferred bytes.
+fn is_completion_ok(cqe: CqEntry) -> Bool {
+  when cqe.outcome_tag == 1 {
+    cqe.result_bytes >= 0
+  } else {
+    false
+  }
+}
+
+/// Returns the remaining active byte length on the lease.
+fn remaining_lease_bytes(lease: BufLease) -> I64 {
+  always non_neg_offset: lease.offset >= 0
+  always non_neg_len: lease.len >= 0
+  always within_cap: lease.offset + lease.len <= lease.cap
+  keep non_neg_rem: lease.len >= 0
+  lease.len
+}
+
+/// Advances a linear buffer lease by `transferred` bytes after partial I/O completion.
+fn advance_lease(lease: BufLease, transferred: I64) -> BufLease {
+  always positive_epoch: lease.epoch > 0
+  always non_neg_offset: lease.offset >= 0
+  always non_neg_transferred: transferred >= 0
+  always bounded_transfer: transferred <= lease.len
+  always within_cap: lease.offset + lease.len <= lease.cap
+  never negative_remaining: lease.len - transferred < 0
+  bind next = BufLease {
+    ring_id: lease.ring_id,
+    buf_addr: lease.buf_addr,
+    offset: lease.offset + transferred,
+    len: lease.len - transferred,
+    cap: lease.cap,
+    epoch: lease.epoch
+  }
+  keep preserves_cap_bound: next.offset + next.len <= next.cap
+  keep non_neg_len: next.len >= 0
+  next
 }

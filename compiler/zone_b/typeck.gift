@@ -1,11 +1,68 @@
 /// Self-hosted Gift compiler module (ZoneB)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 JPI-5 bidirectional type-id compatibility and unification checker
 
-type Jpi5State {
-  #1 revision: I64
-  #2 status: I64
+/// Nominal type descriptor: kind 0=TypeVar, 1=I64, 2=Bool, 3=Record, 4=Port, 5=Fn.
+type TypeEntry {
+  #1 type_id: I64
+  #2 kind: I64
+  #3 zone_rank: I64
+  #4 wire_tag_count: I64
 }
 
-fn unify_types(s: Jpi5State) -> Jpi5State {
-  Jpi5State { revision: s.revision + 1, status: 0 }
+/// JPI-5 type-checking state accumulator across AST nodes.
+type Jpi5State {
+  #1 checked_nodes: I64
+  #2 unified_pairs: I64
+  #3 status: I64
+  #4 revision: I64
+}
+
+/// Returns 1 iff lhs and rhs are type-compatible (identical type_id, or either is a TypeVar).
+fn is_type_compatible(lhs: TypeEntry, rhs: TypeEntry) -> I64 {
+  always valid_lhs_kind: lhs.kind >= 0
+  always valid_rhs_kind: rhs.kind >= 0
+  when lhs.kind == 0 {
+    1
+  } else when rhs.kind == 0 {
+    1
+  } else when lhs.type_id == rhs.type_id {
+    when lhs.kind == rhs.kind {
+      when lhs.wire_tag_count == rhs.wire_tag_count { 1 } else { 0 }
+    } else {
+      0
+    }
+  } else {
+    0
+  }
+}
+
+/// Enforces zone stratification: ZoneA (1) -> ZoneA only; ZoneB (2) -> A/B; ZoneC (3) -> A/B/C.
+fn is_zone_compatible(caller_zone: I64, callee_zone: I64) -> I64 {
+  always valid_caller: caller_zone >= 1
+  always valid_callee: callee_zone >= 1
+  never invalid_caller: caller_zone > 3
+  never invalid_callee: callee_zone > 3
+  when callee_zone <= caller_zone { 1 } else { 0 }
+}
+
+/// Unifies two type entries and records compatibility and zone stratification status.
+fn unify_types(s: Jpi5State, lhs: TypeEntry, rhs: TypeEntry) -> Jpi5State {
+  always non_neg_checked: s.checked_nodes >= 0
+  always non_neg_unified: s.unified_pairs >= 0
+  bind type_ok = is_type_compatible(lhs, rhs)
+  bind zone_ok = is_zone_compatible(lhs.zone_rank, rhs.zone_rank)
+  bind err = when type_ok == 1 {
+    when zone_ok == 1 { 0 } else { 2 }
+  } else {
+    1
+  }
+  bind next = Jpi5State {
+    checked_nodes: s.checked_nodes + 1,
+    unified_pairs: s.unified_pairs + type_ok,
+    status: s.status | err,
+    revision: s.revision + 1
+  }
+  keep monotonic_checked: next.checked_nodes == s.checked_nodes + 1
+  keep monotonic_rev: next.revision == s.revision + 1
+  next
 }

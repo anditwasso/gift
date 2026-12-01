@@ -224,6 +224,8 @@ pub struct CompiledA64 {
     pub code: Vec<u8>,
     pub entry_offset: usize,
     pub os: A64TargetOs,
+    /// Instruction byte offsets of `ADRP` placeholders targeting the 64 KiB BSS aggregate arena.
+    pub bss_fixups: Vec<usize>,
 }
 
 /// Fixed-width 32-bit little-endian AArch64 (ARM64) instruction encoder.
@@ -232,6 +234,7 @@ pub struct A64Emitter {
     code: Vec<u8>,
     labels: Vec<Option<usize>>,
     fixups: Vec<BranchFixup>,
+    bss_fixups: Vec<usize>,
 }
 
 macro_rules! a64_emit_table {
@@ -404,6 +407,12 @@ impl A64Emitter {
         }
     }
 
+    /// Emits a placeholder `ADRP rd, #0` recorded for static BSS aggregate-arena relocation.
+    pub fn adrp_bss(&mut self, rd: A64Reg) {
+        self.bss_fixups.push(self.code.len());
+        self.emit_u32(0x9000_0000 | rd.enc());
+    }
+
     pub fn emit_syscall(&mut self, os: A64TargetOs, linux_num: u16, macos_num: u16) {
         let (reg, num, svc_imm) = match os {
             A64TargetOs::Linux => (A64Reg::X8, linux_num, 0),
@@ -465,6 +474,9 @@ impl A64Emitter {
             for f in &mut self.fixups {
                 f.inst_offset = remap(f.inst_offset);
             }
+            for b in &mut self.bss_fixups {
+                *b = remap(*b);
+            }
         }
     }
 
@@ -491,7 +503,7 @@ impl A64Emitter {
             let patched = (orig & !(mask << bit_shift)) | (imm << bit_shift);
             self.code[idx..idx + 4].copy_from_slice(&patched.to_le_bytes());
         }
-        Ok(CompiledA64 { code: self.code, entry_offset, os })
+        Ok(CompiledA64 { code: self.code, entry_offset, os, bss_fixups: self.bss_fixups })
     }
 }
 
@@ -538,11 +550,39 @@ pub fn compile_module_aarch64(
     asm.finish(entry_offset, os)
 }
 
-fn push_elf_phdr(out: &mut Vec<u8>, p_type: u32, p_flags: u32, off: u64, vaddr: u64, sz: u64, align: u64) {
+const ELF64_A64_BSS_ARENA_SIZE: u64 = 0x1_0000;
+
+const fn align_up_u64(val: u64, align: u64) -> u64 {
+    (val + align - 1) & !(align - 1)
+}
+
+/// Patches an AArch64 `ADRP` placeholder at `inst_offset` to target page-aligned `bss_vaddr`.
+pub(crate) fn patch_adrp_bss(code: &mut [u8], inst_offset: usize, pc_vaddr: u64, bss_vaddr: u64) {
+    if let Some(slot) = code.get_mut(inst_offset..inst_offset + 4) {
+        let orig = u32::from_le_bytes([slot[0], slot[1], slot[2], slot[3]]);
+        let rd = orig & 0x1F;
+        let page_delta = ((bss_vaddr >> 12) as i64) - ((pc_vaddr >> 12) as i64);
+        let immlo = (page_delta & 0x3) as u32;
+        let immhi = ((page_delta >> 2) & 0x7_FFFF) as u32;
+        let patched = 0x9000_0000 | (immlo << 29) | (immhi << 5) | rd;
+        slot.copy_from_slice(&patched.to_le_bytes());
+    }
+}
+
+fn push_elf_phdr(
+    out: &mut Vec<u8>,
+    p_type: u32,
+    p_flags: u32,
+    off: u64,
+    vaddr: u64,
+    filesz: u64,
+    memsz: u64,
+    align: u64,
+) {
     for w in [p_type, p_flags] {
         out.extend_from_slice(&w.to_le_bytes());
     }
-    for q in [off, vaddr, vaddr, sz, sz, align] {
+    for q in [off, vaddr, vaddr, filesz, memsz, align] {
         out.extend_from_slice(&q.to_le_bytes());
     }
 }
@@ -550,22 +590,35 @@ fn push_elf_phdr(out: &mut Vec<u8>, p_type: u32, p_flags: u32, off: u64, vaddr: 
 /// Emits a complete, runnable Linux AArch64 ELF64 binary (`EM_AARCH64 = 183`) from `image`.
 #[must_use]
 pub fn emit_elf64_aarch64_from_image(image: &CompiledA64) -> Vec<u8> {
-    let code_len = image.code.len() as u64;
+    let mut code = image.code.clone();
+    let code_len = code.len() as u64;
+    let has_bss = !image.bss_fixups.is_empty();
+    let phnum: u16 = if has_bss { 3 } else { 2 };
+    let bss_vaddr = align_up_u64(ELF64_A64_TEXT_VADDR + code_len.max(1), ELF64_A64_PAGE_ALIGN);
+    if has_bss {
+        for &inst_offset in &image.bss_fixups {
+            let pc_vaddr = ELF64_A64_TEXT_VADDR + (inst_offset as u64);
+            patch_adrp_bss(&mut code, inst_offset, pc_vaddr, bss_vaddr);
+        }
+    }
     let entry_vaddr = ELF64_A64_TEXT_VADDR + (image.entry_offset as u64);
-    let mut out = Vec::with_capacity((ELF64_A64_TEXT_FILE_OFFSET as usize) + image.code.len());
+    let mut out = Vec::with_capacity((ELF64_A64_TEXT_FILE_OFFSET as usize) + code.len());
 
     out.extend_from_slice(&[0x7F, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     for h in [ET_EXEC, EM_AARCH64] { out.extend_from_slice(&h.to_le_bytes()); }
     out.extend_from_slice(&EV_CURRENT.to_le_bytes());
     for q in [entry_vaddr, u64::from(ELF64_A64_EHDR_SIZE), 0] { out.extend_from_slice(&q.to_le_bytes()); }
     out.extend_from_slice(&0u32.to_le_bytes());
-    for h in [ELF64_A64_EHDR_SIZE, ELF64_A64_PHDR_SIZE, 2, 0, 0, 0] { out.extend_from_slice(&h.to_le_bytes()); }
+    for h in [ELF64_A64_EHDR_SIZE, ELF64_A64_PHDR_SIZE, phnum, 0, 0, 0] { out.extend_from_slice(&h.to_le_bytes()); }
 
-    push_elf_phdr(&mut out, PT_LOAD, PF_R | PF_X, ELF64_A64_TEXT_FILE_OFFSET, ELF64_A64_TEXT_VADDR, code_len, ELF64_A64_PAGE_ALIGN);
-    push_elf_phdr(&mut out, PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 16);
+    push_elf_phdr(&mut out, PT_LOAD, PF_R | PF_X, ELF64_A64_TEXT_FILE_OFFSET, ELF64_A64_TEXT_VADDR, code_len, code_len, ELF64_A64_PAGE_ALIGN);
+    if has_bss {
+        push_elf_phdr(&mut out, PT_LOAD, PF_R | PF_W, 0, bss_vaddr, 0, ELF64_A64_BSS_ARENA_SIZE, ELF64_A64_PAGE_ALIGN);
+    }
+    push_elf_phdr(&mut out, PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 0, 16);
 
     out.resize(ELF64_A64_TEXT_FILE_OFFSET as usize, 0);
-    out.extend_from_slice(&image.code);
+    out.extend_from_slice(&code);
     out
 }
 
@@ -732,8 +785,25 @@ impl FusionPlan {
                     mark(&mut needs_slot, node.b);
                 }
                 OpCode::INeg | OpCode::BitNot | OpCode::Load | OpCode::SExt | OpCode::ZExt
-                | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::Assert => {
+                | OpCode::Trunc | OpCode::BitCast | OpCode::Dup | OpCode::StructProj
+                | OpCode::TupleProj | OpCode::Assert => {
                     mark(&mut needs_slot, node.a);
+                }
+                OpCode::StructNew | OpCode::TupleNew => {
+                    if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice) {
+                        if let Some(fields) = arena.ext_slice(node.a, node.b) {
+                            for &f in fields {
+                                mark(&mut needs_slot, f);
+                            }
+                        }
+                    } else if node.b != 0 || node.c != 0 {
+                        if node.b != NodeId::NONE.raw() {
+                            mark(&mut needs_slot, node.b);
+                        }
+                        if node.c != 0 && node.c != NodeId::NONE.raw() {
+                            mark(&mut needs_slot, node.c);
+                        }
+                    }
                 }
                 OpCode::Select | OpCode::CtSelect => {
                     mark(&mut needs_slot, node.a);
@@ -949,8 +1019,11 @@ impl LowerCtx<'_> {
 
         self.asm.bind_label(fn_label);
         if self.leaf_regs.is_none() {
+            let max_phi = self.compute_max_phis_per_block();
+            let phi_scratch = if max_phi > 1 { max_phi } else { 0 };
             let frame_size = align_up_16(
-                align_up_16(node_count * 8) + align_up_16(self.compute_max_stack_call_args() * 8),
+                align_up_16((node_count + phi_scratch) * 8)
+                    + align_up_16(self.compute_max_stack_call_args() * 8),
             );
             let frame_u32 =
                 u32::try_from(frame_size).map_err(|_| A64Error::FrameTooLarge(frame_size))?;
@@ -1068,6 +1141,22 @@ impl LowerCtx<'_> {
             .is_some_and(|n| n.opcode() == Some(OpCode::Phi))
     }
 
+    fn compute_max_phis_per_block(&self) -> usize {
+        self.arena
+            .block_spans
+            .iter()
+            .map(|span| {
+                let start = span.node_start as usize;
+                let end = (start + (span.node_len as usize)).min(self.arena.nodes.len());
+                self.arena.nodes[start..end]
+                    .iter()
+                    .take_while(|n| n.opcode() == Some(OpCode::Phi))
+                    .count()
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
     fn emit_phi_copies_for_edge(
         &mut self,
         from_block: Option<u32>,
@@ -1078,6 +1167,7 @@ impl LowerCtx<'_> {
             return Ok(());
         };
         let start = span.node_start as usize;
+        let mut copies: Vec<(usize, u32)> = Vec::new();
         for node_idx in start..start + (span.node_len as usize) {
             let node = self.arena.nodes[node_idx];
             if node.opcode() != Some(OpCode::Phi) {
@@ -1088,10 +1178,29 @@ impl LowerCtx<'_> {
             {
                 for chunk in pairs.as_chunks::<2>().0 {
                     let src_idx = chunk[1] as usize;
-                    if chunk[0] == pred_raw && src_idx < self.arena.nodes.len() {
-                        self.load_operand(chunk[1], A64Reg::X9)?;
-                        self.store_result(node_idx, A64Reg::X9)?;
+                    if chunk[0] == pred_raw && src_idx < self.arena.nodes.len() && src_idx != node_idx {
+                        copies.push((node_idx, chunk[1]));
                     }
+                }
+            }
+        }
+        match copies.as_slice() {
+            [] => {}
+            &[(dst_idx, src_raw)] => {
+                self.load_operand(src_raw, A64Reg::X9)?;
+                self.store_result(dst_idx, A64Reg::X9)?;
+            }
+            _ => {
+                // Stage all source values into dedicated frame scratch slots first so
+                // swapped/dependent parallel loop phis (`a, b = b, a`) never clobber.
+                let scratch_base = self.arena.nodes.len();
+                for (i, &(_, src_raw)) in copies.iter().enumerate() {
+                    self.load_operand(src_raw, A64Reg::X9)?;
+                    self.asm.str_fp_slot(A64Reg::X9, slot_disp(scratch_base + i)?);
+                }
+                for (i, &(dst_idx, _)) in copies.iter().enumerate() {
+                    self.asm.ldr_fp_slot(A64Reg::X9, slot_disp(scratch_base + i)?);
+                    self.store_result(dst_idx, A64Reg::X9)?;
                 }
             }
         }
@@ -1238,6 +1347,56 @@ impl LowerCtx<'_> {
                 }
                 self.load_operand(node.b, R::X9)?;
                 self.asm.str_fp_slot(R::X9, slot_disp(target_slot)?);
+            }
+
+            OpCode::StructNew | OpCode::TupleNew => {
+                let field_ids: Vec<u32> = match node.meta_decoded().operand_enc() {
+                    OperandEnc::ExtSlice => self
+                        .arena
+                        .ext_slice(node.a, node.b)
+                        .ok_or_else(|| {
+                            A64Error::OutOfBounds(format!(
+                                "aggregate ext_operands slice ({}, {}) out of bounds at node {node_idx}",
+                                node.a, node.b
+                            ))
+                        })?
+                        .to_vec(),
+                    _ => {
+                        let mut inline = Vec::new();
+                        if node.b != 0 || node.c != 0 {
+                            if node.b != NodeId::NONE.raw() {
+                                inline.push(node.b);
+                            }
+                            if node.c != 0 && node.c != NodeId::NONE.raw() {
+                                inline.push(node.c);
+                            }
+                        }
+                        inline
+                    }
+                };
+                let alloc_bytes = (field_ids.len().max(1) as u64).saturating_mul(8);
+                self.asm.adrp_bss(R::X11);
+                self.asm.ldr_uoff(R::X12, R::X11, 0);
+                self.asm.mov_imm64(R::X10, alloc_bytes);
+                self.asm.add(R::X10, R::X12, R::X10);
+                self.asm.str_uoff(R::X10, R::X11, 0);
+                self.asm.add_imm(R::X11, R::X11, 8);
+                self.asm.add(R::X11, R::X11, R::X12);
+                for (i, field_id) in field_ids.into_iter().enumerate() {
+                    self.load_operand(field_id, R::X9)?;
+                    let byte_off = u32::try_from(i.saturating_mul(8))
+                        .map_err(|_| A64Error::FrameTooLarge(i.saturating_mul(8)))?;
+                    self.asm.str_uoff(R::X9, R::X11, byte_off);
+                }
+                self.store_result(node_idx, R::X11)?;
+            }
+
+            OpCode::StructProj | OpCode::TupleProj => {
+                let byte_off = u32::try_from((node.b as usize).saturating_mul(8))
+                    .map_err(|_| A64Error::FrameTooLarge((node.b as usize).saturating_mul(8)))?;
+                self.load_operand(node.a, R::X9)?;
+                self.asm.ldr_uoff(R::X9, R::X9, byte_off);
+                self.store_result(node_idx, R::X9)?;
             }
 
             OpCode::Jump => {
@@ -1953,5 +2112,47 @@ mod tests {
         assert!(spill_words.contains(&0xA9BF_7BFD), "stack-using function must emit STP x29, x30");
         assert!(spill_words.contains(&0xA8C1_7BFD), "stack-using function must emit LDP x29, x30");
         assert_mk_mach_a64_clean(&spill_words, true);
+    }
+
+    #[test]
+    fn a64_parallel_phi_swap_and_struct_bss_emit_cleanly() {
+        let mut m = UpqModule::new("a64_phi_struct");
+        m.intern_default_types();
+        let m_ext = NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::ExtSlice);
+        let m_in = mk_meta(MultGrade::Unrestricted);
+        let tf = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+        let pf = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+
+        let mut cfg = CfgBuilder::new();
+        let (b0, b1, b2) = (cfg.new_block(), cfg.new_block(), cfg.new_block());
+        for (s, d) in [(b0, b1), (b1, b1), (b1, b2)] { cfg.add_edge(s, d); }
+        cfg.switch_to_block(b0);
+        let c1 = emit_const(&mut cfg, 10, pf);
+        let c2 = emit_const(&mut cfg, 20, pf);
+        let c0 = emit_const(&mut cfg, 0, pf);
+        emit_op(&mut cfg, OpCode::Jump, m_in, tf, b1.raw(), 0, 0, TY_UNIT);
+
+        cfg.switch_to_block(b1);
+        let (o1, l1) = cfg.push_ext_operands(&[b0.raw(), c1.raw(), b1.raw(), 5]); // swapped phi_b
+        let phi_a = emit_op(&mut cfg, OpCode::Phi, m_ext, pf, o1, l1, 0, TY_I64);
+        let (o2, l2) = cfg.push_ext_operands(&[b0.raw(), c2.raw(), b1.raw(), phi_a.raw()]);
+        let phi_b = emit_op(&mut cfg, OpCode::Phi, m_ext, pf, o2, l2, 0, TY_I64);
+        let _ = phi_b;
+        emit_op(&mut cfg, OpCode::Branch, m_in, tf, c0.raw(), b1.raw(), b2.raw(), TY_UNIT);
+
+        cfg.switch_to_block(b2);
+        let (so, sl) = cfg.push_ext_operands(&[phi_a.raw(), phi_b.raw()]);
+        let st = emit_op(&mut cfg, OpCode::StructNew, m_ext, pf, so, sl, 0, TY_I64);
+        let p = emit_op(&mut cfg, OpCode::StructProj, m_in, pf, st.raw(), 1, 0, TY_I64);
+        emit_op(&mut cfg, OpCode::Return, m_in, tf, p.raw(), 0, 0, TY_UNIT);
+
+        m.fn_sigs.push(mk_sig(1, "main", Vec::new(), TY_I64));
+        m.functions.push(cfg.finish(1, 1));
+        m.entry_fn_id = Some(1);
+
+        let img = compile_module_aarch64(&m, A64TargetOs::Linux).expect("a64 compile");
+        assert_eq!(img.bss_fixups.len(), 1);
+        let elf = emit_elf64_aarch64_from_image(&img);
+        assert_eq!(read_u16_le(&elf, 56), 3, "a64 ELF64 with StructNew must emit 3 phdrs");
     }
 }

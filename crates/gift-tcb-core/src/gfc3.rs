@@ -118,12 +118,19 @@ impl Gfc3Header {
     }
 
     #[must_use]
-    pub fn to_bytes(&self) -> [u8; GFC3_HEADER_LEN] {
-        let mut out = [0u8; GFC3_HEADER_LEN];
+    pub fn prefix_bytes(&self) -> [u8; 16] {
+        let mut out = [0u8; 16];
         out[0..8].copy_from_slice(&GFC3_MAGIC);
         out[8..10].copy_from_slice(&self.version.to_le_bytes());
         out[10..12].copy_from_slice(&self.flags.to_le_bytes());
         out[12..16].copy_from_slice(&self.payload_len.to_le_bytes());
+        out
+    }
+
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; GFC3_HEADER_LEN] {
+        let mut out = [0u8; GFC3_HEADER_LEN];
+        out[0..16].copy_from_slice(&self.prefix_bytes());
         out[16..48].copy_from_slice(&self.payload_sha256);
         out
     }
@@ -200,6 +207,25 @@ pub fn compute_target_sha256(artifact_sha256: &[u8; 32], vc_sha256: &[u8; 32]) -
     h.update(b"GFC3-v1\0");
     h.update(artifact_sha256);
     h.update(vc_sha256);
+    h.finalize()
+}
+
+/// Domain-separated certificate digest binding artifact, 16-byte header prefix
+/// (`magic || version || flags || payload_len`), `vc_sha256`, and Section 3 proof bytes.
+#[must_use]
+pub fn compute_cert_sha256(
+    artifact_sha256: &[u8; 32],
+    header_prefix: &[u8; 16],
+    vc_sha256: &[u8; 32],
+    sec3: &[u8],
+) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"GFC3-CERT-v1\0");
+    h.update(artifact_sha256);
+    h.update(header_prefix);
+    h.update(vc_sha256);
+    h.update(&(sec3.len() as u64).to_le_bytes());
+    h.update(sec3);
     h.finalize()
 }
 
@@ -414,6 +440,23 @@ impl State {
         Ok(())
     }
 
+    fn term_sort(&self, tid: u32) -> Option<u8> {
+        match self.terms[tid as usize] {
+            TermNode::BoolConst(_) | TermNode::Not(_) | TermNode::Eq(_, _) | TermNode::Le(_, _) => Some(0),
+            TermNode::IntConst(_) | TermNode::Add(_, _) | TermNode::MulConst { .. } => Some(1),
+            TermNode::AdtCtor { .. } => Some(2),
+            TermNode::Var { sort, .. } => Some(sort),
+            TermNode::App { .. } | TermNode::AdtProj { .. } => None,
+        }
+    }
+
+    fn require_sort(&self, tid: u32, expected: u8) -> Result<(), Gfc3Error> {
+        match self.term_sort(tid) {
+            Some(s) if s != expected => Err(Gfc3Error::InvalidSort(s)),
+            _ => Ok(()),
+        }
+    }
+
     fn unit_eq(&self, cid: u32) -> Result<(u32, u32), Gfc3Error> {
         let lits = self.get_clause(cid)?;
         if lits.len() != 1 || (lits[0] & 1) != 0 { return Err(Gfc3Error::EqChainFailed); }
@@ -505,13 +548,29 @@ impl State {
                     let sym_id = cur.read_pv4()?;
                     TermNode::Var { sort, sym_id }
                 }
-                TERM_NOT => TermNode::Not(read_child(cur)?),
+                TERM_NOT => {
+                    let a = read_child(cur)?;
+                    self.require_sort(a, 0)?;
+                    TermNode::Not(a)
+                }
                 TERM_EQ => TermNode::Eq(read_child(cur)?, read_child(cur)?),
-                TERM_LE => TermNode::Le(read_child(cur)?, read_child(cur)?),
-                TERM_ADD => TermNode::Add(read_child(cur)?, read_child(cur)?),
+                TERM_LE => {
+                    let (a, b) = (read_child(cur)?, read_child(cur)?);
+                    self.require_sort(a, 1)?;
+                    self.require_sort(b, 1)?;
+                    TermNode::Le(a, b)
+                }
+                TERM_ADD => {
+                    let (a, b) = (read_child(cur)?, read_child(cur)?);
+                    self.require_sort(a, 1)?;
+                    self.require_sort(b, 1)?;
+                    TermNode::Add(a, b)
+                }
                 TERM_MUL_CONST => {
                     let coeff_idx = self.push_const(I256::from_le_bytes(cur.read_bytes::<32>()?))?;
-                    TermNode::MulConst { coeff_idx, a: read_child(cur)? }
+                    let a = read_child(cur)?;
+                    self.require_sort(a, 1)?;
+                    TermNode::MulConst { coeff_idx, a }
                 }
                 TERM_APP => {
                     let fn_id = cur.read_pv4()?;
@@ -792,7 +851,7 @@ impl State {
     fn exec_anti_taut(&self, cur: &mut Cursor<'_>, sub5: u8, fuel: &mut u64) -> Result<(), Gfc3Error> {
         if sub5 != 0 { return Err(Gfc3Error::InvalidStepSub5(sub5)); }
         #[derive(Copy, Clone, PartialEq, Eq)]
-        enum Val { Unset, Bool(bool), Int(I256), Adt(u32) }
+        enum Val { Unset, Bool(bool), Int(I256), AdtVar(u32), AdtCtor(u32) }
         let mut vals = [Val::Unset; CAP_TERMS];
         let assign_count = cur.read_pv4()? as usize;
         for _ in 0..assign_count {
@@ -813,7 +872,7 @@ impl State {
                     v => return Err(Gfc3Error::InvalidBoolConst(v)),
                 },
                 1 => Val::Int(I256::from_le_bytes(cur.read_bytes::<32>()?)),
-                2 => Val::Adt(cur.read_pv4()?),
+                2 => Val::AdtVar(cur.read_pv4()?),
                 k => return Err(Gfc3Error::InvalidSort(k)),
             };
         }
@@ -827,10 +886,44 @@ impl State {
                     Val::Bool(b) => Val::Bool(!b),
                     _ => Val::Unset,
                 },
-                TermNode::Eq(a, b) => match (vals[a as usize], vals[b as usize]) {
-                    (Val::Unset, _) | (_, Val::Unset) => Val::Unset,
-                    (x, y) => Val::Bool(x == y),
-                },
+                TermNode::Eq(a, b) => {
+                    let mut stack = [(vals[a as usize], vals[b as usize]); CAP_LIN_STACK];
+                    let mut sp = 1usize;
+                    let mut res = Some(true);
+                    while sp > 0 {
+                        sp -= 1;
+                        charge(fuel, 1)?;
+                        match stack[sp] {
+                            (Val::Unset, _)
+                            | (_, Val::Unset)
+                            | (Val::AdtVar(_), Val::AdtCtor(_))
+                            | (Val::AdtCtor(_), Val::AdtVar(_)) => { res = None; break; }
+                            (Val::Bool(x), Val::Bool(y)) => if x != y { res = Some(false); break; },
+                            (Val::Int(x), Val::Int(y)) => if x != y { res = Some(false); break; },
+                            (Val::AdtVar(x), Val::AdtVar(y)) => if x != y { res = Some(false); break; },
+                            (Val::AdtCtor(t1), Val::AdtCtor(t2)) if t1 == t2 => {}
+                            (Val::AdtCtor(t1), Val::AdtCtor(t2)) => {
+                                let (
+                                    TermNode::AdtCtor { type_id: ty1, ctor_tag: c1, start: s1, len: l1 },
+                                    TermNode::AdtCtor { type_id: ty2, ctor_tag: c2, start: s2, len: l2 },
+                                ) = (self.terms[t1 as usize], self.terms[t2 as usize]) else {
+                                    res = None; break;
+                                };
+                                if ty1 != ty2 || c1 != c2 || l1 != l2 { res = Some(false); break; }
+                                for j in 0..l1 as usize {
+                                    if sp >= CAP_LIN_STACK { return Err(Gfc3Error::CapacityExceeded); }
+                                    stack[sp] = (
+                                        vals[self.term_args[s1 as usize + j] as usize],
+                                        vals[self.term_args[s2 as usize + j] as usize],
+                                    );
+                                    sp += 1;
+                                }
+                            }
+                            _ => { res = Some(false); break; }
+                        }
+                    }
+                    res.map_or(Val::Unset, Val::Bool)
+                }
                 TermNode::Le(a, b) => match (vals[a as usize], vals[b as usize]) {
                     (Val::Int(x), Val::Int(y)) => Val::Bool(x <= y),
                     _ => Val::Unset,
@@ -847,7 +940,14 @@ impl State {
                     ),
                     _ => Val::Unset,
                 },
-                TermNode::AdtCtor { ctor_tag, .. } => Val::Adt(ctor_tag),
+                TermNode::AdtCtor { start, len, .. } => {
+                    let args = &self.term_args[start as usize..start as usize + len as usize];
+                    if args.iter().all(|&a| vals[a as usize] != Val::Unset) {
+                        Val::AdtCtor(i as u32)
+                    } else {
+                        Val::Unset
+                    }
+                }
                 TermNode::App { .. } | TermNode::AdtProj { .. } => Val::Unset,
             };
         }
@@ -1002,7 +1102,10 @@ pub fn verify_gfc3_with_ext(
     let sec2_end = cur.pos;
 
     let vc_sha256 = compute_vc_sha256(&payload[..sec1_end], &payload[sec1_end..sec2_end]);
-    if compute_target_sha256(artifact_sha256, &vc_sha256) != hdr.payload_sha256 {
+    let header_prefix = hdr.prefix_bytes();
+    if compute_cert_sha256(artifact_sha256, &header_prefix, &vc_sha256, &payload[sec2_end..])
+        != hdr.payload_sha256
+    {
         return Err(Gfc3Error::TargetDigestMismatch);
     }
 
@@ -1073,12 +1176,13 @@ mod tests {
     fn build_proof(flags: u16, artifact: &[u8; 32], sec1: &[u8], sec2: &[u8], sec3: &[u8]) -> Buf {
         let mut out = Buf::new();
         let vc = compute_vc_sha256(sec1, sec2);
-        let hdr = Gfc3Header {
+        let mut hdr = Gfc3Header {
             version: GFC3_VERSION,
             flags,
             payload_len: (sec1.len() + sec2.len() + sec3.len()) as u32,
-            payload_sha256: compute_target_sha256(artifact, &vc),
+            payload_sha256: [0u8; 32],
         };
+        hdr.payload_sha256 = compute_cert_sha256(artifact, &hdr.prefix_bytes(), &vc, sec3);
         out.bytes(&hdr.to_bytes());
         out.bytes(sec1);
         out.bytes(sec2);
@@ -1346,5 +1450,48 @@ mod tests {
         // Unproven empty clause (empty section 3)
         let p_no_empty = build_proof(0, &art, s1.slice(), s2.slice(), &[]);
         assert_eq!(verify_gfc3(p_no_empty.slice(), &art), Err(Gfc3Error::EmptyClauseNotDerived));
+    }
+
+    #[test]
+    fn rejects_flags_downgrade_adt_arg_spoof_and_bad_sorts() {
+        let art = [0x66; 32];
+        // 1. Flags 1-bit downgrade (byte 10 bit 0: 1 -> 0) must be rejected.
+        let mut s1 = Buf::new();
+        s1.pv4(1); s1.u8(TERM_VAR); s1.u8(0); s1.pv4(0);
+        let mut s2 = Buf::new();
+        s2.pv4(2);
+        s2.u8(CLAUSE_FLAG_IS_PREMISE); s2.pv4(1); s2.pv4(lit(0, false));
+        s2.u8(0); s2.pv4(1); s2.pv4(lit(0, true));
+        let mut s3 = Buf::new();
+        s3.u8(step_tag(OP_ANTI_TAUT, 0)); s3.pv4(1); s3.pv4(0); s3.u8(0); s3.u8(1);
+        s3.u8(step_tag(OP_RUP_ADD, 0)); s3.pv4(0); s3.pv4(2); s3.pv4(1); s3.pv4(2);
+        let mut proof = build_proof(GFC3_FLAG_REQ_ANTI_TAUT, &art, s1.slice(), s2.slice(), s3.slice());
+        assert!(verify_gfc3(proof.slice(), &art).is_ok());
+        proof.data[10] ^= 0x01;
+        assert_eq!(verify_gfc3(proof.slice(), &art), Err(Gfc3Error::TargetDigestMismatch));
+
+        // 2. OP_ANTI_TAUT must compare AdtCtor type_id and arguments (Some(1) != Some(2)).
+        let mut a1 = Buf::new();
+        a1.pv4(5);
+        a1.u8(TERM_I64_CONST); a1.bytes(&1i64.to_le_bytes());
+        a1.u8(TERM_I64_CONST); a1.bytes(&2i64.to_le_bytes());
+        a1.u8(TERM_ADT_CTOR); a1.pv4(1); a1.pv4(1); a1.pv4(1); a1.pv4(0);
+        a1.u8(TERM_ADT_CTOR); a1.pv4(1); a1.pv4(1); a1.pv4(1); a1.pv4(1);
+        a1.u8(TERM_EQ); a1.pv4(2); a1.pv4(3);
+        let mut a2 = Buf::new();
+        a2.pv4(1); a2.u8(CLAUSE_FLAG_IS_PREMISE); a2.pv4(1); a2.pv4(lit(4, false));
+        let mut a3 = Buf::new();
+        a3.u8(step_tag(OP_ANTI_TAUT, 0)); a3.pv4(0);
+        let p_adt = build_proof(0, &art, a1.slice(), a2.slice(), a3.slice());
+        assert_eq!(verify_gfc3(p_adt.slice(), &art), Err(Gfc3Error::AntiTautFailed));
+
+        // 3. Section 1 sort checks: NOT(Int) and LE(Bool, Bool) rejected.
+        let mut b1 = Buf::new();
+        b1.pv4(2); b1.u8(TERM_I64_CONST); b1.bytes(&0i64.to_le_bytes()); b1.u8(TERM_NOT); b1.pv4(0);
+        let mut e2 = Buf::new(); e2.pv4(0);
+        assert_eq!(verify_gfc3(build_proof(0, &art, b1.slice(), e2.slice(), &[]).slice(), &art), Err(Gfc3Error::InvalidSort(1)));
+        let mut b2 = Buf::new();
+        b2.pv4(2); b2.u8(TERM_BOOL_CONST); b2.u8(1); b2.u8(TERM_LE); b2.pv4(0); b2.pv4(0);
+        assert_eq!(verify_gfc3(build_proof(0, &art, b2.slice(), e2.slice(), &[]).slice(), &art), Err(Gfc3Error::InvalidSort(0)));
     }
 }

@@ -15,9 +15,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::module::UpqModule;
+use crate::span::DebugSpan;
 use crate::upq::{
-    BlockSpan, CovHook, NodeId, OpCode, OperandEnc, ProofObl, QuantWeight, ResCons, UnwindEdge,
-    UpqFunctionArena, UpqNode,
+    BlockSpan, CovHook, NodeId, OpCode, OperandEnc, ProofObl, QuantWeight, ResCons, TypeId,
+    UnwindEdge, UpqFunctionArena, UpqNode,
 };
 
 /// Default L1 instruction-cache code-size budget in bytes (32 KiB, `HIR-07`).
@@ -290,23 +291,38 @@ pub fn inline_small_callees(module: &mut UpqModule, cfg: IpoConfig) -> IpoStats 
 }
 
 /// Removes functions unreachable from [`UpqModule::entry_fn_id`], public
-/// exported signatures, and `extra_roots`. Fail-closed if no roots exist.
+/// exported signatures, and `extra_roots`. Fail-closed: preserves all functions
+/// when `module.entry_fn_id` is `None`.
 pub fn eliminate_dead_functions(module: &mut UpqModule, extra_roots: &BTreeSet<u64>) -> usize {
+    let Some(entry_id) = module.entry_fn_id else {
+        return 0;
+    };
     let mut roots = extra_roots.clone();
-    roots.extend(module.entry_fn_id);
+    roots.insert(entry_id);
     roots.extend(
         module
             .fn_sigs
             .iter()
             .filter(|s| {
-                s.name.starts_with("pub_")
+                s.name == "main"
+                    || s.name.starts_with("pub_")
                     || s.name.starts_with("export_")
                     || s.name.starts_with("__gift_")
+                    || s.name.starts_with("api_")
+                    || s.name.contains("::pub_")
             })
             .map(|s| s.fn_def_id),
     );
-    if roots.is_empty() {
-        return 0;
+    let defined_ids: BTreeSet<u64> = module.functions.iter().map(|f| f.fn_def_id).collect();
+    for func in &module.functions {
+        for node in &func.nodes {
+            if node.opcode() == Some(OpCode::ConstSym) {
+                let sym_id = u64::from(node.a);
+                if defined_ids.contains(&sym_id) {
+                    roots.insert(sym_id);
+                }
+            }
+        }
     }
 
     let reachable = CallGraph::build(module).reachable_from(&roots);
@@ -424,6 +440,7 @@ fn inline_into_caller(
     let mut old_to_new = vec![NodeId::NONE; caller.nodes.len()];
     let mut needs_caller_remap = Vec::with_capacity(caller.nodes.len());
     let mut inlined_old_nodes = BTreeSet::new();
+    let mut void_inlined_nodes = BTreeSet::new();
     let mut local_inlined_count = 0usize;
 
     for blk in &caller.block_spans {
@@ -450,6 +467,9 @@ fn inline_into_caller(
                             old_to_new[old_idx] = ret_new_id;
                             if let Ok(raw_old) = u32::try_from(old_idx) {
                                 inlined_old_nodes.insert(raw_old);
+                                if ret_new_id.is_none() {
+                                    void_inlined_nodes.insert(raw_old);
+                                }
                             }
                             *current_bytes = next_bytes;
                             local_inlined_count += 1;
@@ -481,12 +501,46 @@ fn inline_into_caller(
     for (idx, &should_remap) in needs_caller_remap.iter().enumerate() {
         if should_remap {
             let mut node = new_arena.nodes[idx];
-            remap_single_node_operands(&mut node, &mut new_arena.ext_operands, &old_to_new);
+            remap_single_node_operands(
+                &mut node,
+                &mut new_arena.ext_operands,
+                &old_to_new,
+                &void_inlined_nodes,
+            );
             new_arena.nodes[idx] = node;
         }
     }
     remap_sparse_tables(&mut new_arena, caller, &old_to_new, &inlined_old_nodes);
     Some(new_arena)
+}
+
+fn copy_node_with_ext_staged(
+    staged_ext: &mut Vec<u32>,
+    base_ext_len: usize,
+    src: &UpqFunctionArena,
+    mut node: UpqNode,
+) -> Option<(UpqNode, Option<(usize, usize)>)> {
+    use OpCode as O;
+    if node.meta_decoded().operand_enc() != OperandEnc::ExtSlice {
+        return Some((node, None));
+    }
+    let op = node.opcode()?;
+    let (off, len) = match op {
+        O::Call | O::TailCall | O::CallIndirect | O::EffPerform | O::EffHandle => (&mut node.b, &mut node.c),
+        O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew | O::EnumNew => (&mut node.a, &mut node.b),
+        _ => return Some((node, None)),
+    };
+    if *len > 0 {
+        let slice = src.ext_slice(*off, *len)?;
+        let local_off = staged_ext.len();
+        let abs_off = u32::try_from(base_ext_len.checked_add(local_off)?).ok()?;
+        let slice_len = u32::try_from(slice.len()).ok()?;
+        staged_ext.extend_from_slice(slice);
+        *off = abs_off;
+        *len = slice_len;
+        return Some((node, Some((local_off, slice.len()))));
+    }
+    Some((node, None))
 }
 
 fn clone_callee_body(
@@ -495,8 +549,14 @@ fn clone_callee_body(
     callee: &UpqFunctionArena,
     arg_new_ids: &[NodeId],
 ) -> Option<NodeId> {
+    let base_node_len = dst.nodes.len();
+    let base_ext_len = dst.ext_operands.len();
+    let mut staged_nodes: Vec<(UpqNode, TypeId, DebugSpan)> = Vec::with_capacity(callee.nodes.len());
+    let mut staged_ext: Vec<u32> = Vec::new();
     let mut callee_map = vec![NodeId::NONE; callee.nodes.len()];
     let mut ret_val_new = NodeId::NONE;
+    let empty_void = BTreeSet::new();
+
     for (ci, &cnode) in callee.nodes.iter().enumerate() {
         match cnode.opcode()? {
             OpCode::Param => callee_map[ci] = *arg_new_ids.get(cnode.a as usize)?,
@@ -508,12 +568,38 @@ fn clone_callee_body(
                 };
             }
             _ => {
-                let mut cloned = copy_node_with_ext(dst, callee, cnode);
-                remap_single_node_operands(&mut cloned, &mut dst.ext_operands, &callee_map);
-                callee_map[ci] = dst.push_node(cloned, callee.types[ci], callee.debug_spans[ci]);
-                needs_caller_remap.push(false);
+                let ty = *callee.types.get(ci)?;
+                let span = *callee.debug_spans.get(ci)?;
+                let (mut cloned, ext_range) =
+                    copy_node_with_ext_staged(&mut staged_ext, base_ext_len, callee, cnode)?;
+                if let Some((local_off, len)) = ext_range {
+                    let is_phi = cloned.opcode() == Some(OpCode::Phi);
+                    remap_ext_slice(
+                        &mut staged_ext,
+                        u32::try_from(local_off).ok()?,
+                        u32::try_from(len).ok()?,
+                        &callee_map,
+                        &empty_void,
+                        is_phi,
+                    );
+                    if cloned.opcode() == Some(OpCode::CallIndirect) {
+                        cloned.a = remap_raw(cloned.a, &callee_map, &empty_void);
+                    }
+                } else {
+                    remap_single_node_operands(&mut cloned, &mut [], &callee_map, &empty_void);
+                }
+                let future_raw = u32::try_from(base_node_len.checked_add(staged_nodes.len())?).ok()?;
+                staged_nodes.push((cloned, ty, span));
+                callee_map[ci] = NodeId(future_raw);
             }
         }
+    }
+
+    // Atomic commit: only mutate `dst` and `needs_caller_remap` after full validation.
+    dst.ext_operands.extend_from_slice(&staged_ext);
+    for (node, ty, span) in staged_nodes {
+        let _ = dst.push_node(node, ty, span);
+        needs_caller_remap.push(false);
     }
     Some(ret_val_new)
 }
@@ -543,25 +629,43 @@ fn copy_node_with_ext(dst: &mut UpqFunctionArena, src: &UpqFunctionArena, mut no
     node
 }
 
-fn remap_raw(raw: u32, map: &[NodeId]) -> u32 {
-    if raw == NodeId::NONE.raw() { return raw; }
+fn remap_raw(raw: u32, map: &[NodeId], void_nodes: &BTreeSet<u32>) -> u32 {
+    if raw == NodeId::NONE.raw() || void_nodes.contains(&raw) {
+        return NodeId::NONE.raw();
+    }
     map.get(raw as usize).copied().and_then(|m| m.is_some().then_some(m.raw())).unwrap_or(raw)
 }
 
-fn remap_ext_slice(ext: &mut [u32], offset: u32, len: u32, map: &[NodeId], phi_pairs: bool) {
+fn remap_ext_slice(
+    ext: &mut [u32],
+    offset: u32,
+    len: u32,
+    map: &[NodeId],
+    void_nodes: &BTreeSet<u32>,
+    phi_pairs: bool,
+) {
     let start = offset as usize;
     if let Some(end) = start.checked_add(len as usize)
         && let Some(slice) = ext.get_mut(start..end)
     {
         if phi_pairs {
-            for pair in slice.as_chunks_mut::<2>().0 { pair[1] = remap_raw(pair[1], map); }
+            for pair in slice.as_chunks_mut::<2>().0 {
+                pair[1] = remap_raw(pair[1], map, void_nodes);
+            }
         } else {
-            for slot in slice { *slot = remap_raw(*slot, map); }
+            for slot in slice {
+                *slot = remap_raw(*slot, map, void_nodes);
+            }
         }
     }
 }
 
-fn remap_single_node_operands(node: &mut UpqNode, ext_operands: &mut [u32], map: &[NodeId]) {
+fn remap_single_node_operands(
+    node: &mut UpqNode,
+    ext_operands: &mut [u32],
+    map: &[NodeId],
+    void_nodes: &BTreeSet<u32>,
+) {
     use OpCode as O;
     let Some(op) = node.opcode() else { return; };
     let is_ext = node.meta_decoded().operand_enc() == OperandEnc::ExtSlice;
@@ -576,45 +680,45 @@ fn remap_single_node_operands(node: &mut UpqNode, ext_operands: &mut [u32], map:
         | O::Drop | O::DropReuse | O::CowCheck | O::TupleProj | O::StructProj | O::EnumTag
         | O::EnumPayload | O::SliceLen | O::EffResume | O::EffAbort | O::ClosureEnv | O::Assert
         | O::Assume | O::ProofWitness | O::GhostEval | O::CtDeclassify | O::ZoneBridge
-        | O::VecSplat | O::VecLoad | O::VecReduce => node.a = remap_raw(node.a, map),
+        | O::VecSplat | O::VecLoad | O::VecReduce => node.a = remap_raw(node.a, map, void_nodes),
 
         O::IAdd | O::ISub | O::IMul | O::IDivS | O::IDivU | O::IRemS | O::IRemU | O::FAdd
         | O::FSub | O::FMul | O::FDiv | O::FRem | O::BitAnd | O::BitOr | O::BitXor | O::Shl
         | O::ShrU | O::ShrS | O::ICmp | O::FCmp | O::Store | O::IndexAddr | O::SliceNew
         | O::SliceGet | O::EvidencePush | O::VecStore | O::VecBinOp | O::VecShuffle => {
-            node.a = remap_raw(node.a, map);
-            node.b = remap_raw(node.b, map);
+            node.a = remap_raw(node.a, map, void_nodes);
+            node.b = remap_raw(node.b, map, void_nodes);
         }
 
         O::Select | O::CtSelect | O::MemCopy | O::ReuseConstruct | O::SliceSet => {
-            node.a = remap_raw(node.a, map);
-            node.b = remap_raw(node.b, map);
-            node.c = remap_raw(node.c, map);
+            node.a = remap_raw(node.a, map, void_nodes);
+            node.b = remap_raw(node.b, map, void_nodes);
+            node.c = remap_raw(node.c, map, void_nodes);
         }
 
         O::Call | O::TailCall | O::EffPerform | O::EffHandle | O::CallIndirect => {
-            if op == O::CallIndirect { node.a = remap_raw(node.a, map); }
+            if op == O::CallIndirect { node.a = remap_raw(node.a, map, void_nodes); }
             if is_ext {
-                remap_ext_slice(ext_operands, node.b, node.c, map, false);
+                remap_ext_slice(ext_operands, node.b, node.c, map, void_nodes, false);
             } else {
-                node.b = remap_raw(node.b, map);
-                node.c = remap_raw(node.c, map);
+                node.b = remap_raw(node.b, map, void_nodes);
+                node.c = remap_raw(node.c, map, void_nodes);
             }
         }
 
         O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew => {
             if is_ext {
-                remap_ext_slice(ext_operands, node.a, node.b, map, op == O::Phi);
+                remap_ext_slice(ext_operands, node.a, node.b, map, void_nodes, op == O::Phi);
             } else {
-                node.a = remap_raw(node.a, map);
-                node.b = remap_raw(node.b, map);
-                node.c = remap_raw(node.c, map);
+                node.a = remap_raw(node.a, map, void_nodes);
+                node.b = remap_raw(node.b, map, void_nodes);
+                node.c = remap_raw(node.c, map, void_nodes);
             }
         }
 
         O::EnumNew => {
-            if is_ext { remap_ext_slice(ext_operands, node.a, node.b, map, false); }
-            else { node.b = remap_raw(node.b, map); }
+            if is_ext { remap_ext_slice(ext_operands, node.a, node.b, map, void_nodes, false); }
+            else { node.b = remap_raw(node.b, map, void_nodes); }
         }
     }
 }
@@ -857,5 +961,75 @@ mod tests {
         for live in [1, 3, 6, 7] { assert!(module.find_fn_by_id(live).is_some()); }
         for dead in [2, 4, 5] { assert!(module.find_fn_by_id(dead).is_none()); }
         assert_eq!((module.functions.len(), module.fn_sigs.len()), (4, 4));
+    }
+
+    #[test]
+    fn clone_callee_body_is_atomic_on_partial_failure() {
+        let mut dst = UpqFunctionArena::new(1, 0);
+        let c0 = dst.push_node(const_i64(42), TY_I64, DebugSpan::DUMMY);
+        let mut needs_remap = vec![true];
+
+        // Malformed callee: valid node 0 followed by out-of-bounds Return(NodeId(99)).
+        let mut bad_callee = UpqFunctionArena::new(2, 0);
+        let _ = bad_callee.push_node(const_i64(7), TY_I64, DebugSpan::DUMMY);
+        let _ = bad_callee.push_node(
+            UpqNode::new(
+                OpCode::Return,
+                meta(MultGrade::Zero, OperandEnc::Inline3),
+                NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
+                99,
+                0,
+                0,
+            ),
+            TY_UNIT,
+            DebugSpan::DUMMY,
+        );
+
+        let before_nodes = dst.nodes.clone();
+        let before_ext = dst.ext_operands.clone();
+        let res = clone_callee_body(&mut dst, &mut needs_remap, &bad_callee, &[c0]);
+        assert!(res.is_none());
+        assert_eq!(dst.nodes, before_nodes);
+        assert_eq!(dst.ext_operands, before_ext);
+        assert_eq!(needs_remap, vec![true]);
+    }
+
+    #[test]
+    fn void_callee_return_remaps_to_node_id_none_not_stale_id() {
+        let mut module = new_module("ipo_void_callee");
+        // Void callee (id 2): does a pure op and returns NodeId::NONE.
+        add_fn(&mut module, 2, "void_noop", 0, |b| {
+            let _ = emit(b, const_i64(1));
+            NodeId::NONE
+        });
+        // Caller (id 1): calls void_noop and returns the call's NodeId.
+        add_fn(&mut module, 1, "main", 0, |b| {
+            emit(b, call_inline(2, NodeId::NONE, NodeId::NONE))
+        });
+
+        let stats = inline_small_callees(
+            &mut module,
+            IpoConfig { max_callee_nodes: 16, l1i_budget_bytes: L1I_BUDGET_BYTES, eliminate_dead_fns: false },
+        );
+        assert_eq!(stats.inlined_calls, 1);
+        let main_fn = module.find_fn_by_id(1).expect("main");
+        assert!(main_fn.validate());
+        let ret = main_fn.nodes.last().expect("return");
+        assert_eq!(ret.opcode(), Some(OpCode::Return));
+        assert_eq!(ret.a, NodeId::NONE.raw(), "void callee return must remap to NodeId::NONE");
+    }
+
+    #[test]
+    fn dfe_preserves_all_functions_when_entry_fn_id_is_none() {
+        let mut module = UpqModule::new("ipo_lib_no_entry");
+        module.intern_default_types();
+        module.entry_fn_id = None;
+        add_pair_fn(&mut module, 1, "pub_api");
+        add_pair_fn(&mut module, 2, "internal_helper");
+
+        let removed = eliminate_dead_functions(&mut module, &BTreeSet::new());
+        assert_eq!(removed, 0);
+        assert_eq!(module.functions.len(), 2);
+        assert_eq!(module.fn_sigs.len(), 2);
     }
 }

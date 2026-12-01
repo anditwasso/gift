@@ -7,7 +7,9 @@
 //! algebraic kernel primitives (`unified_kernel`), and frozen wire protocol
 //! primitives (`Outcome4`, `PrefixVarint-4`, `GFC3-v1 Raw` header).
 //!
-//! Zero external dependencies; `#![forbid(unsafe_code)]`.
+//! Uses Tier-2 industrial wheels (`egg`, `blake3`) by default via the
+//! `industrial-wheels` feature, with an optional zero-dependency fallback mode
+//! (`--no-default-features`). Strictly `#![forbid(unsafe_code)]`.
 
 #![forbid(unsafe_code)]
 

@@ -61,16 +61,21 @@ pub fn lookup_std_module(name: &str) -> Option<&'static StdModuleSpec> {
 
 /// Fail-closed Deno-style runtime capability gate.
 #[derive(Debug, Default, Clone)]
-pub struct CapabilityGate { granted: BTreeSet<CapFlag> }
+pub struct CapabilityGate {
+    granted: BTreeSet<CapFlag>,
+    allow_all: bool,
+}
 
 impl CapabilityGate {
     pub fn deny_all() -> Self { Self::default() }
+    pub fn allow_all() -> Self { Self { granted: BTreeSet::new(), allow_all: true } }
+    pub const fn is_allow_all(&self) -> bool { self.allow_all }
     pub fn grant(&mut self, cap: CapFlag) { self.granted.insert(cap); }
 
     pub fn check_module_access(&self, module_name: &str) -> Result<&'static StdModuleSpec, String> {
         let spec = lookup_std_module(module_name)
             .ok_or_else(|| format!("unknown std module: {module_name}"))?;
-        if spec.required_cap == CapFlag::None || self.granted.contains(&spec.required_cap) {
+        if self.allow_all || spec.required_cap == CapFlag::None || self.granted.contains(&spec.required_cap) {
             Ok(spec)
         } else {
             Err(format!("capability denied for `{module_name}`: requires {:?}", spec.required_cap))
@@ -97,11 +102,16 @@ mod tests {
     #[test]
     fn capability_gate_fails_closed_for_io_and_ai() {
         let mut gate = CapabilityGate::deny_all();
+        assert!(!gate.is_allow_all());
         assert!(gate.check_module_access("std.core").is_ok());
         assert!(gate.check_module_access("std.net").is_err());
         assert!(gate.check_module_access("std.ai").is_err());
         gate.grant(CapFlag::AllowNet);
         assert!(gate.check_module_access("std.net").is_ok());
         assert!(gate.check_module_access("std.ai").is_err());
+        let open = CapabilityGate::allow_all();
+        assert!(open.is_allow_all());
+        assert!(open.check_module_access("std.net").is_ok());
+        assert!(open.check_module_access("std.ai").is_ok());
     }
 }

@@ -187,8 +187,17 @@ impl HashDomain {
         b"GFCAS2-PKG\0", b"GFCAS2-BLD\0",
     ];
 
+    const DST_STRS: [&'static str; 12] = [
+        "GFC3-v1\0", "GFC3-VC\0", "GFUPQ1\0", "GFI2-GUA-SLOT\0", "GFI2-GUA-MOD\0",
+        "GFI2-PRIV\0", "CAUSAL-M64\0", "GSP2-SM\0", "GSP2-MAC\0", "GFTREC01\0",
+        "GFCAS2-PKG\0", "GFCAS2-BLD\0",
+    ];
+
     #[must_use]
     pub const fn dst(self) -> &'static [u8] { Self::DSTS[self as usize] }
+
+    #[must_use]
+    pub const fn dst_str(self) -> &'static str { Self::DST_STRS[self as usize] }
 
     #[must_use]
     pub const fn primitive(self) -> HashPrimitive {
@@ -198,18 +207,36 @@ impl HashDomain {
 
 #[must_use]
 pub fn domain_hash(domain: HashDomain, payload: &[u8]) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(domain.dst());
-    h.update(payload);
-    h.finalize()
+    match domain.primitive() {
+        HashPrimitive::Sha256 => {
+            let mut h = Sha256::new();
+            h.update(domain.dst());
+            h.update(payload);
+            h.finalize()
+        }
+        HashPrimitive::Blake3 => blake3_domain_hash(domain.dst_str(), payload),
+    }
 }
 
 #[must_use]
 pub fn domain_hash_fields(domain: HashDomain, fields: &[&[u8]]) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(domain.dst());
-    for field in fields { h.update_len_prefixed(field); }
-    h.finalize()
+    match domain.primitive() {
+        HashPrimitive::Sha256 => {
+            let mut h = Sha256::new();
+            h.update(domain.dst());
+            for field in fields { h.update_len_prefixed(field); }
+            h.finalize()
+        }
+        HashPrimitive::Blake3 => {
+            let total_len: usize = fields.iter().map(|f| 8usize.saturating_add(f.len())).sum();
+            let mut buf = Vec::with_capacity(total_len);
+            for field in fields {
+                buf.extend_from_slice(&(field.len() as u64).to_le_bytes());
+                buf.extend_from_slice(field);
+            }
+            blake3_domain_hash(domain.dst_str(), &buf)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -275,6 +302,54 @@ mod tests {
             domain_hash_fields(HashDomain::Gfc3Vc, &[b"ab", b"c"]),
             domain_hash_fields(HashDomain::Gfc3Vc, &[b"a", b"bc"])
         );
+        assert_ne!(
+            domain_hash_fields(HashDomain::CausalM64, &[b"ab", b"c"]),
+            domain_hash_fields(HashDomain::CausalM64, &[b"a", b"bc"])
+        );
+    }
+
+    #[test]
+    fn blake3_domains_dispatch_to_blake3_distinct_from_sha256() {
+        let payload = b"gift-v1-blake3-dispatch-check";
+        let fields: &[&[u8]] = &[b"alpha", b"beta"];
+        for domain in HashDomain::ALL {
+            let mut sha_direct = Sha256::new();
+            sha_direct.update(domain.dst());
+            sha_direct.update(payload);
+            let sha_digest = sha_direct.finalize();
+
+            let mut sha_fields = Sha256::new();
+            sha_fields.update(domain.dst());
+            for f in fields { sha_fields.update_len_prefixed(f); }
+            let sha_fields_digest = sha_fields.finalize();
+
+            match domain.primitive() {
+                HashPrimitive::Sha256 => {
+                    assert_eq!(domain_hash(domain, payload), sha_digest);
+                    assert_eq!(domain_hash_fields(domain, fields), sha_fields_digest);
+                }
+                HashPrimitive::Blake3 => {
+                    let b3_digest = domain_hash(domain, payload);
+                    assert_eq!(b3_digest, blake3_domain_hash(domain.dst_str(), payload));
+                    assert_ne!(b3_digest, sha_digest, "BLAKE3 domain {domain:?} must not use SHA-256");
+
+                    let b3_fields = domain_hash_fields(domain, fields);
+                    assert_ne!(b3_fields, sha_fields_digest, "BLAKE3 domain_hash_fields {domain:?} must not use SHA-256");
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "industrial-wheels")]
+    #[test]
+    fn blake3_domains_match_live_blake3_derive_key() {
+        let payload = b"live-blake3-derive-key-check";
+        let domain = HashDomain::Gfcas2Pkg;
+        let expected = *blake3::Hasher::new_derive_key(domain.dst_str())
+            .update(payload)
+            .finalize()
+            .as_bytes();
+        assert_eq!(domain_hash(domain, payload), expected);
     }
 
     #[cfg(feature = "industrial-wheels")]

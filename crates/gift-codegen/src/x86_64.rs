@@ -13,7 +13,7 @@ use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
 use gift_ir::sea_of_nodes_gcm::{run_gcm, verify_gcm_dominance_soundness};
 use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
 
-use crate::regalloc::{ALLOCATABLE_REGS, Location, allocate_registers};
+use crate::regalloc::{ALLOCATABLE_REGS, CALLEE_SAVED_REGS, Location, allocate_registers};
 use crate::ssa_graph_color::allocate_registers_irc;
 
 /// Win64 IAT fixup slot index for `ExitProcess`.
@@ -138,6 +138,8 @@ pub struct CompiledX86Image {
     pub entry_offset: usize,
     /// Win64 RIP-relative IAT fixups: `(disp32_patch_offset, iat_slot_index)`.
     pub iat_fixups: Vec<(usize, u8)>,
+    /// RIP-relative static BSS aggregate-arena fixups: `disp32_patch_offset`.
+    pub bss_fixups: Vec<usize>,
 }
 
 /// Direct x86-64 machine-code assembler with label binding, `rel32` fixups,
@@ -148,6 +150,7 @@ pub struct X86Asm {
     labels: Vec<Option<usize>>,
     fixups: Vec<Rel32Fixup>,
     iat_fixups: Vec<(usize, u8)>,
+    bss_fixups: Vec<usize>,
     /// Tracks `(code_len_after_mov, dst, src)` for immediately-adjacent `mov` peephole elision.
     last_mov: Option<(usize, Reg, Reg)>,
 }
@@ -513,6 +516,28 @@ impl X86Asm {
         self.iat_fixups.push((patch_offset, fixup_slot));
     }
 
+    /// `lea dst, [rip + disp32]` recording a static BSS aggregate-arena fixup.
+    pub fn lea_rip_rel32_bss(&mut self, dst: Reg) {
+        self.code.extend_from_slice(&[
+            Self::rex(true, dst.is_ext(), false, false),
+            0x8D,
+            Self::modrm(0, dst.low3(), 5),
+        ]);
+        let patch_offset = self.code.len();
+        self.code.extend_from_slice(&[0u8; 4]);
+        self.bss_fixups.push(patch_offset);
+    }
+
+    /// `mov dst, qword ptr [base + disp32]`.
+    pub fn mov_load_base_disp(&mut self, dst: Reg, base: Reg, disp32: i32) {
+        self.emit_base_disp32(0x8B, dst, base, disp32);
+    }
+
+    /// `mov qword ptr [base + disp32], src`.
+    pub fn mov_store_base_disp(&mut self, base: Reg, disp32: i32, src: Reg) {
+        self.emit_base_disp32(0x89, src, base, disp32);
+    }
+
     /// Resolves all internal `rel32` fixups and returns a finalized [`CompiledX86Image`].
     pub fn finish(mut self, entry_offset: usize) -> Result<CompiledX86Image, String> {
         for fixup in &self.fixups {
@@ -528,7 +553,12 @@ impl X86Asm {
                 .map_err(|_| format!("rel32 displacement out of range: {delta}"))?;
             self.code[fixup.patch_offset..next_rip].copy_from_slice(&rel32.to_le_bytes());
         }
-        Ok(CompiledX86Image { code: self.code, entry_offset, iat_fixups: self.iat_fixups })
+        Ok(CompiledX86Image {
+            code: self.code,
+            entry_offset,
+            iat_fixups: self.iat_fixups,
+            bss_fixups: self.bss_fixups,
+        })
     }
 }
 
@@ -958,8 +988,25 @@ fn count_node_uses(module: &UpqModule, arena: &UpqFunctionArena) -> Vec<u32> {
             OpCode::INeg | OpCode::BitNot
             | OpCode::Load | OpCode::SExt | OpCode::ZExt
             | OpCode::Trunc | OpCode::BitCast | OpCode::Dup
+            | OpCode::StructProj | OpCode::TupleProj
             | OpCode::Branch | OpCode::Assert => {
                 bump(&mut uses, node.a);
+            }
+            OpCode::StructNew | OpCode::TupleNew => {
+                if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice) {
+                    if let Some(fields) = arena.ext_slice(node.a, node.b) {
+                        for &f in fields {
+                            bump(&mut uses, f);
+                        }
+                    }
+                } else if node.b != 0 || node.c != 0 {
+                    if node.b != NodeId::NONE.raw() {
+                        bump(&mut uses, node.b);
+                    }
+                    if node.c != 0 && node.c != NodeId::NONE.raw() {
+                        bump(&mut uses, node.c);
+                    }
+                }
             }
             OpCode::Select | OpCode::CtSelect => {
                 bump(&mut uses, node.a);
@@ -1014,11 +1061,12 @@ impl FnStorage {
     fn build(module: &UpqModule, arena: &UpqFunctionArena, abi: X86Abi) -> Result<Self, String> {
         let node_count = arena.nodes.len();
         let analysis = FnAnalysis::analyze(module, arena);
-        let irc_plan = allocate_registers_irc(arena, ALLOCATABLE_REGS.len());
-        let linear_plan = allocate_registers(arena);
         let is_leaf = !arena.nodes.iter().any(|n| {
             matches!(n.opcode(), Some(OpCode::Call | OpCode::TailCall | OpCode::CallIndirect))
         });
+        let irc_k = if is_leaf { ALLOCATABLE_REGS.len() } else { CALLEE_SAVED_REGS.len() };
+        let irc_plan = allocate_registers_irc(arena, irc_k);
+        let linear_plan = allocate_registers(arena);
 
         let use_irc = !is_leaf || irc_plan.register_assigned >= linear_plan.register_assigned;
         let (plan_locations, plan_callee_saved): (&[Option<Location>], &[u8]) = if use_irc {
@@ -1696,6 +1744,58 @@ impl LowerCtx<'_> {
                 }
                 self.load_operand(asm, node.b, Reg::Rax)?;
                 self.store_result(asm, target_slot, Reg::Rax);
+            }
+
+            OpCode::StructNew | OpCode::TupleNew => {
+                let field_ids: Vec<u32> = match node.meta_decoded().operand_enc() {
+                    OperandEnc::ExtSlice => self
+                        .arena
+                        .ext_slice(node.a, node.b)
+                        .ok_or_else(|| {
+                            format!(
+                                "aggregate ext_operands slice ({}, {}) out of bounds at node {node_idx}",
+                                node.a, node.b
+                            )
+                        })?
+                        .to_vec(),
+                    _ => {
+                        let mut inline = Vec::new();
+                        if node.b != 0 || node.c != 0 {
+                            if node.b != NodeId::NONE.raw() {
+                                inline.push(node.b);
+                            }
+                            if node.c != 0 && node.c != NodeId::NONE.raw() {
+                                inline.push(node.c);
+                            }
+                        }
+                        inline
+                    }
+                };
+                let alloc_bytes = i32::try_from(field_ids.len().max(1).saturating_mul(8))
+                    .map_err(|_| format!("aggregate too large at node {node_idx}"))?;
+                asm.lea_rip_rel32_bss(Reg::Rdx);
+                asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 0);
+                asm.lea_base_disp(Reg::Rcx, Reg::Rax, alloc_bytes);
+                asm.mov_store_base_disp(Reg::Rdx, 0, Reg::Rcx);
+                asm.add_rr(Reg::Rax, Reg::Rdx);
+                asm.add_ri(Reg::Rax, 8);
+                for (i, field_id) in field_ids.into_iter().enumerate() {
+                    self.load_operand(asm, field_id, Reg::Rcx)?;
+                    let off = i32::try_from(i.saturating_mul(8))
+                        .map_err(|_| format!("field offset overflow at node {node_idx}"))?;
+                    asm.mov_store_base_disp(Reg::Rax, off, Reg::Rcx);
+                }
+                self.store_result(asm, node_idx, Reg::Rax);
+            }
+
+            OpCode::StructProj | OpCode::TupleProj => {
+                let off = i32::try_from((node.b as usize).saturating_mul(8))
+                    .map_err(|_| format!("projection offset overflow at node {node_idx}"))?;
+                self.emit_into_try(asm, node_idx, |a, dst| {
+                    let base_reg = self.operand_reg_or_load(a, node.a, Reg::Rax)?;
+                    a.mov_load_base_disp(dst, base_reg, off);
+                    Ok(())
+                })?;
             }
 
             OpCode::Jump => {

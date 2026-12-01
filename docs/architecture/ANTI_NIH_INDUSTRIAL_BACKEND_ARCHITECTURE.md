@@ -44,7 +44,7 @@ Wave 22 resolves this cleanly by enabling the **Full Anti-NIH Industrial Wheel S
    | riscv64, wasm_emit,      |  |   target-lexicon + object    |  | • rustc -C opt-level=3    |
    | spirv_emit               |  |   (ISLE + regalloc2)         |  | • Zone C ejected runtime: |
    |                          |  | • Wasm32 lane:               |  |   21/21 effect-pruned     |
-   |                          |  |   wasm-encoder + wasmparser  |  |   sota-wheels             |
+   |                          |  |   wasm-encoder + wasmparser  |  |   Zone C industrial wheels|
    |                          |  |   (163 B on 02_fib_compute)  |  |                           |
    +-------------+------------+  +--------------+---------------+  +-------------+-------------+
                  |                              |                                |
@@ -56,7 +56,7 @@ Wave 22 resolves this cleanly by enabling the **Full Anti-NIH Industrial Wheel S
    | TIER 0: Air-Gapped Wall 2 TCB (0 External Deps, Air-Gapped)           |
    | gift-tcb-core (<= 2,000 SLOC, #![no_std], #![forbid(unsafe_code)])    |
    | + 12 tcb/gift-mk-* micro-kernels + tcb/gift-verdict-mux               |
-   | + bin/gift-verifier (501 KB standalone release binary)                |
+   | + bin/gift-verifier (302 KB stripped / 132 KB xz release binary)      |
    | Checks Tier 1, Tier 2A, and Tier 2B outputs identically               |
    +-----------------------------------------------------------------------+
 ```
@@ -75,7 +75,7 @@ Tier 0 is the independent verification island that bounds trust across all compi
 | :--- | :--- | :--- |
 | **External dependencies** | Strictly `0` external crates in `[dependencies]` | **`0`** across `gift-tcb-core`, 12 `tcb/gift-mk-*`, `gift-verdict-mux`, and `bin/gift-verifier` |
 | **Core SLOC ceiling** | `<= 2,000` SLOC | `1,695` SLOC (`crates/gift-tcb-core`, out-degree `0`) |
-| **Verifier binary footprint** | Standalone air-gapped binary | **`501 KB`** (`bin/gift-verifier`, `0` paths from `giftc`) |
+| **Verifier binary footprint** | Standalone air-gapped binary | **`302 KB`** stripped / `132 KB` xz (`bin/gift-verifier`, `0` paths from `giftc`) |
 | **Standard library** | `#![no_std]` | Enforced at crate root for `gift-tcb-core` and all 13 `tcb/*` crates |
 | **Memory safety** | `#![forbid(unsafe_code)]` | Enforced at crate root across all Tier 0 crates |
 | **Determinism** | Zero wall-clock, RNG, or hash-seeded iteration | Fixed-width integer (`i256`) and SHA-256 primitives only |
@@ -92,7 +92,7 @@ Tier 0 does not trust *how* an artifact was produced. Whether an executable, Was
 ### 2.3 Evidence Lattice & Quarantine Rules
 
 1. **Strict Evidence Total Order**: `EvidenceLevel` enforces `Trust (0) < Dst (1) < Proven (2)`. No Wall 1 emitter or wheel **MAY** promote an artifact's evidence level; only Tier 0 independent verification may certify `Proven`.
-2. **Acyclic Dependency Quarantine**: No Wall 1 industrial wheel (`cranelift-*`, `target-lexicon`, `object`, `wasm-encoder`, `wasmparser`, `egg`, `blake3`, `lsp-types`, `serde`, `serde_json`, `toml`, `clap`, `miette`) and no Zone C `sota-wheels` crate **MAY** appear anywhere in the transitive dependency graph of `gift-tcb-core`, `tcb/*`, or `bin/gift-verifier`.
+2. **Acyclic Dependency Quarantine**: No Wall 1 industrial wheel (`cranelift-*`, `target-lexicon`, `object`, `wasm-encoder`, `wasmparser`, `egg`, `blake3`, `lsp-types`, `serde`, `serde_json`, `toml`, `clap`, `miette`) and no Zone C industrial wheels crate **MAY** appear anywhere in the transitive dependency graph of `gift-tcb-core`, `tcb/*`, or `bin/gift-verifier`.
 
 ## 3. Unified Single-Entry `PassManager` & Middle-End Wheels (`gift-ir`)
 
@@ -169,14 +169,14 @@ Wave 22 promotes the complete industrial wheel stack to **default-enabled** acro
 
 | Subsystem | Crate(s) | Default Feature | Industrial Wheels Enabled by Default |
 | :--- | :--- | :--- | :--- |
-| **Native Multi-Arch Backend** | `crates/gift-codegen` | `cranelift-backend` | Bytecode Alliance `cranelift-codegen` (`0.116`), `cranelift-frontend` (`0.116`), `cranelift-module` (`0.116`), `cranelift-object` (`0.116`), `target-lexicon` (`0.13`), `object` (`0.36`) |
+| **Native Multi-Arch Backend** | `crates/gift-codegen` | `cranelift-backend` (opt-in `cranelift-cross`) | Bytecode Alliance `cranelift-codegen` (`0.116`, `host-arch` default; `cranelift-cross` adds `x86`/`arm64`/`riscv64`), `cranelift-frontend` (`0.116`), `cranelift-module` (`0.116`), `cranelift-object` (`0.116`), `target-lexicon` (`0.13`), `object` (`0.36`) |
 | **Wasm32 Lane** | `crates/gift-codegen` | `wasm-wheels` | Bytecode Alliance `wasm-encoder` (`0.225`), `wasmparser` (`0.225`) |
 | **Middle-End & Crypto** | `crates/gift-ir` | `industrial-wheels` | UW PLSE `egg` (`0.9`) E-Graph, `blake3` (`1.5`) |
 | **LSP Protocol & Wire** | `crates/gift-lsp` | `industrial-lsp` | `lsp-types` (`0.97`), `serde_json` (`1`), `serde` (`1`) |
 | **Ops & Manifests** | `crates/gift-ops-core` | `industrial-ops` | `serde` (`1`), `toml` (`0.8`) |
-| **Compiler CLI & Diagnostics** | `bin/giftc` | `industrial-cli` | `clap` (`4`, `derive`), `miette` (`7`, `fancy`) |
-| **Zone C Ejected Runtime** | `giftc eject` (`sota_wheels_synth.rs`) | `--sota-wheels` | **21/21** effect-pruned `sota-wheels` in `host_runtime/Cargo.toml` |
-| **Wall 2 TCB (Air-Gapped)** | `gift-tcb-core`, 12 `tcb/gift-mk-*`, `gift-verdict-mux`, `bin/gift-verifier` | *(none)* | **Strictly `0` external dependencies** (`#![no_std]`, `#![forbid(unsafe_code)]`, `501 KB` verifier binary) |
+| **Compiler CLI & Diagnostics** | `bin/giftc` (`<= 3.1 MB` stripped) | `industrial-cli` | `clap` (`4`, `derive`), `miette` (`7`, `default-features = false`, `features = ["fancy-no-backtrace"]`) |
+| **Zone C Ejected Runtime** | `giftc eject` (`sota_wheels_synth.rs`) | effect-pruned | **21/21** effect-pruned Zone C industrial wheels in `host_runtime/Cargo.toml` |
+| **Wall 2 TCB (Air-Gapped)** | `gift-tcb-core`, 12 `tcb/gift-mk-*`, `gift-verdict-mux`, `bin/gift-verifier` | *(none)* | **Strictly `0` external dependencies** (`#![no_std]`, `#![forbid(unsafe_code)]`, `302 KB` stripped / `132 KB` xz verifier binary) |
 
 ### 5.2 Lane 2A: Native Multi-Arch Backend — Bytecode Alliance Cranelift
 
@@ -193,10 +193,16 @@ cranelift-backend = [
     "dep:target-lexicon",
     "dep:object",
 ]
+cranelift-cross = [
+    "cranelift-backend",
+    "cranelift-codegen/x86",
+    "cranelift-codegen/arm64",
+    "cranelift-codegen/riscv64",
+]
 wasm-wheels = ["dep:wasm-encoder", "dep:wasmparser"]
 ```
 
-- **CLI Targets**: `--target cranelift` (x86-64), `--target cranelift-aarch64` (AArch64), and `--target cranelift-riscv64` (RISC-V 64).
+- **CLI Targets**: Default `giftc` (`<= 3.1 MB` stripped / `<= 1.2 MB` xz) compiles host-arch Cranelift (`--target cranelift`) with `cranelift-codegen` `default-features = false, features = ["std", "host-arch"]` for lean binary size. Cross-arch targets (`--target cranelift-aarch64`, `--target cranelift-riscv64`) are enabled on demand with `--features cranelift-cross`.
 - **What Cranelift + `object` Supply**:
   - **ISLE** (Instruction Selection / Lowering Expressions) term-rewriting instruction selection across `x86_64`, `aarch64`, and `riscv64`.
   - **`regalloc2`** industrial SSA register allocator with live-range splitting, coalescing, and spill-slot reuse.
@@ -219,7 +225,7 @@ The default `wasm-wheels` feature pairs Bytecode Alliance `wasm-encoder` (`0.225
 
 - **`gift-lsp` (`industrial-lsp`, default)**: Uses `lsp-types` (`0.97`) + `serde_json` (`1`) + `serde` (`1`) for spec-accurate Language Server Protocol types and JSON-RPC serialization rather than hand-written JSON formatting.
 - **`gift-ops-core` (`industrial-ops`, default)**: Uses `serde` (`1`) + `toml` (`0.8`) for manifest, lockfile, and supply-chain configuration parsing.
-- **`bin/giftc` (`industrial-cli`, default)**: Uses `clap` (`4`, `derive`) for structured CLI argument parsing/help generation and `miette` (`7`, `fancy`) for rich span-annotated source diagnostics.
+- **`bin/giftc` (`industrial-cli`, default, `<= 3.1 MB` stripped)**: Uses `clap` (`4`, `derive`) for structured CLI argument parsing/help generation and `miette` (`7`, `default-features = false`, `features = ["fancy-no-backtrace"]`) for lean, span-annotated source diagnostics.
 
 ### 5.5 Lane 2B: Handcrafted Rust-0 Ejection (`giftc eject`) & Zone C Runtime
 
@@ -239,17 +245,17 @@ Gift's in-house moat executes *before* `rustc` is invoked:
    - **Wall 2 `VerifiedRange` Proof Erasure**: Arithmetic operations backed by valid `VerifiedRange` certificates proving absence of signed 64-bit overflow or division-by-zero lower to branchless wrapping operations annotated with their `proof_cert_id`; unproven operations fail closed to checked arithmetic.
    - **16-Rule Static Quality Gate (`R01–R16`)**: `audit_rust0_masterpiece` enforces `10,000 bps` (`16/16` rules) before writing ejected files, targeting `0` warnings under `rustc --edition 2024 -C opt-level=3 -D warnings` and `clippy::pedantic`.
 4. **Effect-Pruned Zone C Runtime (`crates/gift-codegen/src/sota_wheels_synth.rs`)**:
-   - Attaches **21/21 effect-pruned `sota-wheels`** strictly into `host_runtime/Cargo.toml` (Zone C) driven by static capability/effect rows—only emitting the crates a program's effects actually require—while keeping `core_domain` (Zone A/B) dependency-free and `#![forbid(unsafe_code)]`.
+   - Attaches **21/21 effect-pruned Zone C industrial wheels** strictly into `host_runtime/Cargo.toml` (Zone C) driven by static capability/effect rows—only emitting the crates a program's effects actually require—while keeping `core_domain` (Zone A/B) dependency-free and `#![forbid(unsafe_code)]`.
 
 ## 6. Cross-Lane Comparison & Selection Matrix
 
 | Dimension | Tier 0: Wall 2 TCB | Tier 1: Bootstrap Lane | Tier 2A: Cranelift & Wasm Wheels | Tier 2B: Rust-0 (`giftc eject`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Crate / Entry** | `gift-tcb-core` + 12 `tcb/gift-mk-*` + `gift-verifier` | `gift-codegen --no-default-features` | `gift-codegen` (default: `cranelift-backend` + `wasm-wheels`) | `giftc eject` -> `rustc` (LLVM) |
-| **External Deps** | Strictly **`0`** (`#![no_std]`, air-gapped) | **`0`** (air-gapped bootstrap) | 6 Cranelift/`object` + 2 Wasm Bytecode Alliance crates | `rustc`/LLVM + **21/21** effect-pruned Zone C `sota-wheels` |
-| **Primary Role** | Independent verification island | Air-gapped 0-dep bootstrap, compact ELF/PE/Mach-O/SPIR-V | Default multi-arch native (`--target cranelift{,-aarch64,-riscv64}`) & validated Wasm32 | Peak LLVM `-O3` throughput, human-auditable Rust 2024 ejection |
+| **External Deps** | Strictly **`0`** (`#![no_std]`, air-gapped) | **`0`** (air-gapped bootstrap) | 6 Cranelift/`object` + 2 Wasm Bytecode Alliance crates | `rustc`/LLVM + **21/21** effect-pruned Zone C industrial wheels |
+| **Primary Role** | Independent verification island | Air-gapped 0-dep bootstrap, compact ELF/PE/Mach-O/SPIR-V | Host-arch native (`--target cranelift`; `--features cranelift-cross` for `aarch64`/`riscv64`) & validated Wasm32 | Peak LLVM `-O3` throughput, human-auditable Rust 2024 ejection |
 | **Codegen Engine** | N/A (checker only) | In-house emitters + LexBFS-PEO | `ISLE` + `regalloc2` + `wasm-encoder` / `wasmparser` | `range_cert` + `structurizer` + `rust0_masterpiece` + LLVM `-O3` |
-| **Verified Footprint** | `1,695 / 2,000` SLOC core · **`501 KB`** `gift-verifier` | `4,369 B` ELF64 / `4,484 B` AArch64 (`02_fib_compute`) | **`163 B`** Wasm32 (`02_fib_compute`) · standard native `.o` | LLVM `-O3` native binary |
+| **Verified Footprint** | `1,695 / 2,000` SLOC core · **`302 KB`** `gift-verifier` (`132 KB` xz) | `4,369 B` ELF64 / `4,484 B` AArch64 (`02_fib_compute`) | **`163 B`** Wasm32 · **`1,008 B`** Cranelift x64 `.o` (`giftc <= 3.1 MB`) | LLVM `-O3` native binary |
 | **Wall 2 Checked** | Is the checker | Yes (mandatory) | Yes (mandatory) | Yes (`VerifiedRange` + `R01–R16` `10,000 bps`) |
 
 **Differential Equivalence Rule**: For any deterministic Zone A/B program, execution results and canonical trap codes (`0x0010..=0x0015`) **MUST** agree bit-for-bit across `UpqVm`, Tier 1, Tier 2A (Cranelift / Wasm32), and Tier 2B (`rustc -C opt-level=3`). Any divergence is a P0 compiler defect.
@@ -260,14 +266,14 @@ Gift strictly distinguishes what is mathematically proved from what is checked p
 
 | Proof Tier | Scope in Gift | Concrete Status | What It Does **NOT** Prove |
 | :--- | :--- | :--- | :--- |
-| **L1 — Abstract Model Proof** | Standalone Lean 4.36.0 formalization (`93` modules, `1,736` theorems, `0 sorry`) covering core IR semantics, type/effect algebra, and cost/refinement laws. | **Established** | Does **NOT** prove that the Rust implementations of `gift-ir`, `egg`, `gift-codegen`, Cranelift, `wasm-encoder`, or `rustc`/LLVM faithfully implement the Lean 4 model (**Model-Code Drift** remains possible). |
-| **L2 — Exported VC / Per-Build Verification** | Per-artifact `GFC3` certificates, `VerifiedRange` `i128` interval proofs, `R01–R16` (`10,000 bps`) static audits, `wasmparser` structural validation, and independent Tier 0 Wall 2 micro-kernel checks (`gift-tcb-core` + 12 `tcb/gift-mk-*` + `501 KB` `gift-verifier`, `0` external deps). | **Established & Enforced** | Covers only properties explicitly encoded in Wall 2 micro-kernels and `VerifiedRange`; does **NOT** prove full functional equivalence of arbitrary machine-code instruction sequences emitted by Cranelift or LLVM. |
+| **L1 — Abstract Model Proof** | Standalone Lean 4.36.0 formalization (`93` modules, `1,790` theorems: `1,745` public + `45` private, `0 sorry`, `0 axioms`) covering core IR semantics, type/effect algebra, and cost/refinement laws. | **Established** | Does **NOT** prove that the Rust implementations of `gift-ir`, `egg`, `gift-codegen`, Cranelift, `wasm-encoder`, or `rustc`/LLVM faithfully implement the Lean 4 model (**Model-Code Drift** remains possible). |
+| **L2 — Exported VC / Per-Build Verification** | Per-artifact `GFC3` certificates, `VerifiedRange` `i128` interval proofs, `R01–R16` (`10,000 bps`) static audits, `wasmparser` structural validation, and independent Tier 0 Wall 2 micro-kernel checks (`gift-tcb-core` + 12 `tcb/gift-mk-*` + `302 KB` `gift-verifier`, `0` external deps). | **Established & Enforced** | Covers only properties explicitly encoded in Wall 2 micro-kernels and `VerifiedRange`; does **NOT** prove full functional equivalence of arbitrary machine-code instruction sequences emitted by Cranelift or LLVM. |
 | **L3 — Certified Refinement / Translation Validation** | Machine-checked end-to-end semantic preservation from GPQ-SSA through `egg` rewrites, instruction selection (`ISLE`), and register allocation (`regalloc2`) to final machine code (CompCert / CakeML / verified-ISLE class). | **Not Yet Achieved** | Currently open for Tier 1, Tier 2A (Cranelift / Wasm32), and Tier 2B (`rustc`/LLVM). No claim of L3 closure **MAY** be made until machine-checked translation validation exists for a target lane. |
 
 ### 7.1 Explicit Threat Model & Mitigations for Unverified Backend Code
 
 Because L3 certified refinement is not yet achieved, a miscompilation or rewrite bug in `egg`, Tier 1, Cranelift (`ISLE`/`regalloc2`), or LLVM (`rustc -C opt-level=3`) could theoretically violate semantic preservation. Gift mitigates this risk through defense in depth rather than pretending the risk is zero:
 
-1. **Air-Gapped Tier 0 Wall 2 Check**: Every compiled artifact is checked by the strictly `0`-dep, `#![no_std]`, `#![forbid(unsafe_code)]` Wall 2 island (`gift-tcb-core` + 12 `tcb/gift-mk-*` + `gift-verdict-mux` + `501 KB` `gift-verifier`) for structural, memory-safety, ABI, and certificate invariants.
+1. **Air-Gapped Tier 0 Wall 2 Check**: Every compiled artifact is checked by the strictly `0`-dep, `#![no_std]`, `#![forbid(unsafe_code)]` Wall 2 island (`gift-tcb-core` + 12 `tcb/gift-mk-*` + `gift-verdict-mux` + `302 KB` `gift-verifier`) for structural, memory-safety, ABI, and certificate invariants.
 2. **Multi-Lane Differential Compilation (`--verify-diff`)**: High-assurance builds cross-check `UpqVm`, Tier 1, Tier 2A (Cranelift / Wasm32), and Tier 2B (`rustc`/LLVM) against the same `PassManager`-normalized `UpqModule`, making correlated miscompilations across independent code generators vastly less likely to escape detection.
 3. **Strict Trust-Boundary & Bootstrap Isolation**: Although Wave 22 enables industrial wheels by default in Wall 1 compiler/tooling crates, Tier 0 Wall 2 TCB has **zero** transitive dependency edges to any external crate, and Wall 1 retains `--no-default-features` so security-critical or air-gapped environments can still build and run the 0-dep Tier 0 + Tier 1 stack independently of external crate ecosystems.

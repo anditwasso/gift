@@ -2,16 +2,132 @@
 /// Zone: ZoneB | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type OutboxHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// State codes: 0 = Pending, 1 = Dispatching, 2 = Delivered, 3 = DeadLettered.
+type OutboxRecord {
+  #1 record_id: I64
+  #2 idempotency_key: I64
+  #3 fence_epoch: I64
+  #4 sequence_no: I64
+  #5 state: I64
+  #6 attempt_count: I64
+  #7 max_attempts: I64
+}
+
+type OutboxFence {
+  #1 worker_epoch: I64
+  #2 expected_sequence_no: I64
+}
+
+type DispatchCheck {
+  #1 can_dispatch: Bool
+  #2 next_state: I64
+  #3 reason_code: I64
 }
 
 port OutboxPort {
-  fn version() -> I64
-  fn check_ready(h: OutboxHandle) -> Bool
+  fn enqueue(rec: OutboxRecord) -> Bool
+  fn claim_dispatching(record_id: I64, fence: OutboxFence) -> OutboxRecord
+  fn mark_delivered(record_id: I64, worker_epoch: I64) -> Bool
+  fn mark_dead_letter(record_id: I64) -> Bool
 }
 
-fn default_handle() -> OutboxHandle {
-  OutboxHandle { id: 1, epoch: 1 }
+/// Returns true iff the record's fence epoch and sequence number match the active worker fence.
+fn is_fence_valid(rec: OutboxRecord, fence: OutboxFence) -> Bool {
+  always pos_worker_epoch: fence.worker_epoch > 0
+  always pos_expected_seq: fence.expected_sequence_no > 0
+  when rec.fence_epoch != fence.worker_epoch {
+    false
+  } else {
+    rec.sequence_no == fence.expected_sequence_no
+  }
+}
+
+/// Returns true iff a Pending record can be claimed under the given worker epoch and sequence.
+fn can_claim(rec: OutboxRecord, fence: OutboxFence) -> Bool {
+  always pos_worker_epoch: fence.worker_epoch > 0
+  always pos_max_attempts: rec.max_attempts > 0
+  when rec.state != 0 {
+    false
+  } else when rec.attempt_count >= rec.max_attempts {
+    false
+  } else when rec.fence_epoch > fence.worker_epoch {
+    false
+  } else {
+    rec.sequence_no == fence.expected_sequence_no
+  }
+}
+
+/// Evaluates whether a record is eligible for DISPATCHING transition.
+/// Reason codes: 0 = Claimable, 1 = AlreadyTerminalOrActive, 2 = AttemptsExhausted, 3 = FenceOrSeqMismatch.
+fn check_dispatch(rec: OutboxRecord, fence: OutboxFence) -> DispatchCheck {
+  always pos_worker_epoch: fence.worker_epoch > 0
+  always pos_max_attempts: rec.max_attempts > 0
+  when rec.state != 0 {
+    DispatchCheck { can_dispatch: false, next_state: rec.state, reason_code: 1 }
+  } else when rec.attempt_count >= rec.max_attempts {
+    DispatchCheck { can_dispatch: false, next_state: 3, reason_code: 2 }
+  } else when rec.fence_epoch > fence.worker_epoch {
+    DispatchCheck { can_dispatch: false, next_state: rec.state, reason_code: 3 }
+  } else when rec.sequence_no != fence.expected_sequence_no {
+    DispatchCheck { can_dispatch: false, next_state: rec.state, reason_code: 3 }
+  } else {
+    DispatchCheck { can_dispatch: true, next_state: 1, reason_code: 0 }
+  }
+}
+
+/// Transitions a Pending record into DISPATCHING under a monotonically non-decreasing fence epoch.
+fn claim_record(rec: OutboxRecord, fence: OutboxFence) -> OutboxRecord {
+  always must_be_pending: rec.state == 0
+  always non_regressing_epoch: fence.worker_epoch >= rec.fence_epoch
+  always matching_seq: rec.sequence_no == fence.expected_sequence_no
+  always retries_remaining: rec.attempt_count < rec.max_attempts
+  never already_delivered: rec.state == 2
+  bind next = OutboxRecord {
+    record_id: rec.record_id,
+    idempotency_key: rec.idempotency_key,
+    fence_epoch: fence.worker_epoch,
+    sequence_no: rec.sequence_no,
+    state: 1,
+    attempt_count: rec.attempt_count + 1,
+    max_attempts: rec.max_attempts
+  }
+  keep is_dispatching: next.state == 1
+  keep monotonic_attempts: next.attempt_count <= next.max_attempts
+  next
+}
+
+/// Completes delivery for a DISPATCHING record owned by `worker_epoch`.
+fn complete_delivery(rec: OutboxRecord, worker_epoch: I64) -> OutboxRecord {
+  always must_be_dispatching: rec.state == 1
+  always matching_epoch: rec.fence_epoch == worker_epoch
+  never stale_worker: rec.fence_epoch != worker_epoch
+  bind done = OutboxRecord {
+    record_id: rec.record_id,
+    idempotency_key: rec.idempotency_key,
+    fence_epoch: rec.fence_epoch,
+    sequence_no: rec.sequence_no,
+    state: 2,
+    attempt_count: rec.attempt_count,
+    max_attempts: rec.max_attempts
+  }
+  keep is_delivered: done.state == 2
+  done
+}
+
+/// Handles a failed dispatch attempt by returning to Pending or escalating to DeadLettered.
+fn fail_or_dead_letter(rec: OutboxRecord) -> OutboxRecord {
+  always must_be_dispatching: rec.state == 1
+  always pos_max: rec.max_attempts > 0
+  bind next_state = when rec.attempt_count >= rec.max_attempts { 3 } else { 0 }
+  bind next = OutboxRecord {
+    record_id: rec.record_id,
+    idempotency_key: rec.idempotency_key,
+    fence_epoch: rec.fence_epoch,
+    sequence_no: rec.sequence_no,
+    state: next_state,
+    attempt_count: rec.attempt_count,
+    max_attempts: rec.max_attempts
+  }
+  keep valid_exit_state: next.state != 1
+  next
 }
