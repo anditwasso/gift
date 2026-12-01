@@ -41,7 +41,9 @@ All 17 open legacy issues were assessed against the [active Gift baseline](https
 
 - [PR #905](https://github.com/sec-platform/gift/pull/905) closed after confirming that its Bun files had left Gift main. Its branch was removed.
 - [PR #906](https://github.com/sec-platform/gift/pull/906) updates Actions. The governance change adopts the retained action updates, pins the cache SHA and removes the retired release actions.
-- [PR #907](https://github.com/sec-platform/gift/pull/907) tracks current Rust dependencies. The exact head `567f934980977e144775cb0bf8af535db27aea4b` failed `cargo check --workspace --locked` with Cargo 1.100.0. `gift-ops-core` could not resolve `toml::from_str` or `toml::to_string_pretty` under the proposed dependency configuration. The PR remains open for a compatible dependency change and separate CI.
+- [PR #907](https://github.com/sec-platform/gift/pull/907) proposed nine Rust updates outside the declared compatibility ranges. Its head `567f934980977e144775cb0bf8af535db27aea4b` failed `cargo check --workspace --locked` with Cargo 1.100.0 because `gift-ops-core` could not resolve `toml::from_str` or `toml::to_string_pretty`. The proposed lockfile also introduced 28 external crate names. A Cargo dry run for the same nine packages found no updates within the current manifest ranges. The batch was declined.
+
+Cargo Dependabot uses `lockfile-only` in [its configuration](../../.github/dependabot.yml). The manifests remain the authority for compatible versions. Changes that need a manifest range or feature change go through a maintainer PR with exact-head CI and dependency-boundary review. This includes advisory fixes that require a change outside the current range.
 
 The baseline inventory contained 204 issues, 703 PRs, 2,025 discussion comments, 586 reviews, 1,071 review threads, 1,318 inline review comments, and no commit comments. Closeout added one comment to each of the 17 legacy issues and one to PR #905. The six unused GitHub labels were removed after checking historic attachments and current consumers, leaving 14 labels. Historical conversations and review content remain available.
 
