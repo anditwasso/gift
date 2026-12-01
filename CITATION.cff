@@ -8,8 +8,8 @@ abstract: "Gift is a Rust 2024 and Lean 4 monorepo providing a formally grounded
 authors:
   - family-names: "Yang"
     given-names: "Jy"
-repository-code: "https://github.com/gift-lang/gift"
-url: "https://github.com/gift-lang/gift"
+repository-code: "https://github.com/sec-platform/gift"
+url: "https://github.com/sec-platform/gift"
 license: "MPL-2.0"
 keywords:
   - "compiler"

@@ -11,22 +11,21 @@ date: 2026-11-27
 
 > **阅读预期**：本教程面向系统与业务开发者，用 5 分钟跑通 Gift 的核心开发闭环——从安装工具链、物理量纲纯函数与 4 条日常命令，到 Zone A 可验证状态机、四阶段闭环命令流（`spec-trace` → `evidence-gate` → `build` → `feedback-ingest`）、Zone B 单一装配根与存量工程迁移，再到常驻 IDE LSP。所有 `.gift` 示例均严格遵循冻结的 P-1 22 词表层规范（[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）。
 
-## 0. Step 0：安装或源码构建 `giftc 0.1.0`
+## 0. 安装或从源码构建
 
-在开始第一个 `.gift` 程序前，先克隆仓库并通过纯 Python 静态预检（无需安装 Rust/Lean 编译器即可执行全部 8 项静态门禁），或直接构建安装 `giftc 0.1.0` 命令行编译器与独立 Wall 2 核验器 `gift-verifier`（要求仓库 [`rust-toolchain.toml`](../../rust-toolchain.toml) 所固定的 Rust 工具链 / Edition 2024）：
+使用有仓库读取权限的 GitHub 账号。正式 Release 发布后，安装脚本会通过已登录的 GitHub CLI 下载和验证发行资产。初次发布前，可从源码构建。
 
 ```bash
-# 克隆规范仓库并执行纯 Python 零外部依赖静态预检（8/8 门禁，无需编译）
-git clone https://github.com/gift-lang/gift.git
+# 克隆私有仓库
+gh repo clone sec-platform/gift
 cd gift
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py --all
 
-# 方式 A：运行仓库根目录安装脚本（自动检测环境并安装 giftc）
+# 方式 A：仓库已有正式 Release 时运行安装脚本
 ./scripts/install.sh
 
-# 方式 B：使用 Rust 2024 工具链从本仓库源码构建全工作区或安装 giftc
+# 方式 B：从源码构建和安装 giftc
 cargo build --workspace --locked
-cargo install --path crates/gift-cli
+cargo install --locked --path bin/giftc
 ```
 
 安装完成后，运行版本与环境自检命令确认工具链就绪：

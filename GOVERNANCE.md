@@ -1,6 +1,6 @@
 # Gift Project Governance
 
-This charter is the **sole authoritative governance document** for the Gift project (`https://github.com/gift-lang/gift`, current release **`v0.2.0`**). It unifies open-source community stewardship, decision-making procedures, maintainer lifecycle, and internal repository/documentation sovereignty under a single authority. The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** in this document are to be interpreted as described in RFC 2119 and RFC 8174.
+This charter is the sole authoritative governance document for Gift. The project's private repository is [sec-platform/gift](https://github.com/sec-platform/gift). It governs project stewardship, decision-making, maintainer lifecycle, and repository ownership. The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are used as defined in RFC 2119 and RFC 8174.
 
 ## 1. Scope and Unified Governance Authority
 
@@ -43,7 +43,7 @@ Reviewers are regular contributors recognized by Maintainers for domain expertis
 
 ### 3.4 Maintainers
 
-Maintainers (`@gift-lang/maintainers`) are the stewards of the repository and hold merge, release, and governance voting authority. Maintainers are responsible for:
+Maintainers are the stewards of the repository and hold merge, release, and governance voting authority. The current code owners are recorded in [CODEOWNERS](./.github/CODEOWNERS). Maintainers are responsible for:
 
 - Reviewing and approving pull requests across covered paths in [`.github/CODEOWNERS`](./.github/CODEOWNERS) and [`MAINTAINERS.md`](./MAINTAINERS.md).
 - Shepherding RFCs, initiating Final Comment Periods (FCPs), and recording formal dispositions.
@@ -52,7 +52,7 @@ Maintainers (`@gift-lang/maintainers`) are the stewards of the repository and ho
 
 ### 3.5 Bootstrap Phase and Future Working Groups
 
-During the pre-`1.0.0` (`v0.2.x`) baseline, `@gift-lang/maintainers` operates as a single unified steering and subsystem-maintenance team. As contributor diversity grows toward `v1.0.0`, Maintainers MAY charter dedicated Working Groups or Sub-Teams (Language, Compiler, Formal Proofs, Security/TCB, Tooling) by consensus, delegating subsystem review authority while retaining cross-cutting constitutional oversight.
+The project currently has one active maintainer. As the maintainer group grows, it MAY charter subsystem working groups by consensus while retaining cross-cutting constitutional oversight.
 
 ## 4. Decision-Making Process
 
@@ -62,7 +62,7 @@ Gift uses a tiered, consensus-seeking model modeled after Rust and CNCF project 
 
 Bug fixes, test additions, documentation updates, internal refactorings that preserve semantics, and non-breaking improvements to experimental tooling are decided by **lazy consensus** among relevant subsystem reviewers and require:
 
-1. Approval from at least one member of `@gift-lang/maintainers` (and a second review for changes touching core compiler semantics or proofs whenever two or more maintainers are active).
+1. Approval from at least one maintainer, with a second review for changes to core compiler semantics or proofs when at least two maintainers are active. A sole maintainer MUST record their review and exact-revision CI evidence in the pull request before merging. The record MUST identify any review that could not be independent.
 2. Passing all Star-11 constitutional gates (`python3 scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`).
 3. Cross-layer closure across code, tests, and documentation.
 
@@ -73,7 +73,7 @@ Changes that alter the 21-keyword grammar, modify `tcb_island` bounds or `BOUNDA
 1. A complete RFC proposal is opened using [`rfcs/0000-template.md`](./rfcs/0000-template.md).
 2. Once technical review converges, a Maintainer initiates a **10-calendar-day Final Comment Period (FCP)** announcing the proposed disposition (merge, close, or postpone).
 3. Any unresolved, technically substantiated objection raised during FCP pauses the disposition until addressed.
-4. Acceptance requires consensus of `@gift-lang/maintainers` (with no unresolved formal veto) and, upon merge, results in a corresponding normative ADR under [`docs/adr/README.md`](./docs/adr/README.md) when specifications are updated.
+4. Acceptance requires maintainer consensus (with no unresolved formal veto) and, upon merge, a corresponding normative ADR under [`docs/adr/README.md`](./docs/adr/README.md) when specifications are updated.
 
 ### 4.3 Constitutional Floor (Non-Waivable Invariants)
 
@@ -107,7 +107,7 @@ Any active Maintainer may nominate a contributor for Maintainer status based on 
 
 ### 5.2 Voluntary Stepping Down and Emeritus Status
 
-A Maintainer may step down at any time by notifying `@gift-lang/maintainers`. Maintainers who step down in good standing may be listed as **Emeritus** in recognition of their past service and have repository write permissions removed while retaining community voice.
+A Maintainer may step down at any time by notifying the other maintainers. Maintainers who step down in good standing may be listed as **Emeritus** in recognition of their past service and have repository write permissions removed while retaining community voice.
 
 ### 5.3 Inactivity
 
@@ -124,6 +124,19 @@ All repository knowledge is anchored to the **Dual-Core Executable Truth** (the 
 1. **Executability Supremacy**: Machine-checked artifacts (Rust 2024 workspace, Lean 4 proof kernel, `BOUNDARY_MANIFEST.json`, `scripts/verify_v02_world_standard.py`) arbitrate prose. Whenever prose diverges from executable truth, prose MUST be corrected to match.
 2. **Zero-Loss Research Preservation**: Historical architecture research papers (`docs/architecture/*`) and ADRs (`docs/adr/*`) are preserved in-repo with zero knowledge loss while active root/index documents accurately reflect the current `v0.2.0` implementation.
 3. **Mechanical Verification Ratchets**: Every PR MUST pass `scripts/check_star11_dag.py`, `scripts/check_tcb_sloc.py`, `scripts/check_no_legacy_syntax.py`, `scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`.
+
+### 6.1 Branches, Git tags, and releases
+
+- `main` is the sole long-lived branch. Each remote topic branch MUST have a maintainer or an active pull request. Merge via pull request with exact-head CI evidence and resolve active review threads before merging. GitHub deletes merged topic branches automatically. Read the remote tip and all open PR head and base refs before deleting any other branch.
+- Published version tags MUST retain their original object IDs. An `archive/*` tag MUST identify a preserved source tip and its reason for retention. Re-read the tag from the remote and check its target before deleting a branch that uniquely reaches that history. The [repository closeout record](./docs/governance/REPOSITORY_HYGIENE.md) records the retained references.
+- Use the [release procedure](./docs/governance/REPOSITORY_HYGIENE.md#release-procedure) for canonical release tags and assets. Keep an existing tag and its publication status distinct. GitHub must confirm immutability before publishing a draft.
+- Keep the repository private. Account permissions, enabled workflows, and the active code scanning rule come from GitHub. The current plan limits mandatory branch protection and private scanning/attestation services. Report unavailable provider controls as unavailable and retain the evidence from repository checks.
+
+### 6.2 Issues, reviews, and discussion
+
+- Each open issue MUST describe one actionable Gift outcome and have an owner, current evidence or consumer, and observable acceptance criteria. Preserve superseded issues with a closure reason and evidence or a successor link. The existing issue forms collect the revision and observed problem.
+- Keep previous PR conversations and author credit accessible to authorized readers. Use Checks for automation status and update the existing summary when a bot needs a comment. Use moderation only when a specific incident justifies it. Keep historical labels attached and remove unused labels only after checking their history and current consumers.
+- Normalize verified historic author aliases through [`.mailmap`](./.mailmap). Use the verified repository identity for new commits and preserve existing objects and bot attribution.
 
 ## 7. Security, Conduct, and Brand Authority
 

@@ -4,16 +4,14 @@
 .SYNOPSIS
     Gift v0.2.0 Star-11 (giftc, gift-verifier & gift-ops) one-line installer for Windows x86_64.
 .DESCRIPTION
-    Downloads the Windows x86_64 Gift release archive and SHA256SUMS over HTTPS,
-    verifies SHA-256 with Get-FileHash (and Cosign .sigstore.json bundles when cosign
-    is available on PATH) before extracting, installs giftc.exe, gift-verifier.exe,
-    and gift-ops.exe to $env:LOCALAPPDATA\gift\bin, and prints PATH guidance.
+    Downloads and verifies the Windows x86_64 Gift release with authenticated GitHub CLI.
+    Checks SHA-256 before installing giftc.exe, gift-verifier.exe, and gift-ops.exe.
 #>
 
 [CmdletBinding()]
 param(
-    [string]$Version = $(if ($env:GIFT_VERSION) { $env:GIFT_VERSION } else { 'v0.2.0' }),
-    [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'gift-lang/gift' }),
+    [string]$Version = $env:GIFT_VERSION,
+    [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'sec-platform/gift' }),
     [string]$InstallDir = $(if ($env:GIFT_INSTALL_DIR) { $env:GIFT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'gift\bin' }),
     [string]$ReleaseUrl = $env:GIFT_RELEASE_URL
 )
@@ -218,29 +216,36 @@ function Invoke-CosignVerificationIfAvailable {
 }
 
 Assert-WindowsX64
+Assert-SafeRepo -Value $Repo
+
+if (-not $ReleaseUrl) {
+    $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $gh) {
+        throw "Install and authenticate GitHub CLI to access $Repo."
+    }
+    if (-not $Version) {
+        $Version = & $gh.Source release view -R $Repo --json tagName --jq .tagName
+        if ($LASTEXITCODE -ne 0 -or -not $Version) {
+            throw "No accessible published release was found in $Repo."
+        }
+    }
+} elseif (-not $Version) {
+    $Version = 'v0.2.0'
+}
 
 if (-not $Version.StartsWith('v')) {
     $Version = "v$Version"
 }
 Assert-SafeVersion -Value $Version
-Assert-SafeRepo -Value $Repo
 
 $target = 'x86_64-pc-windows-msvc'
 $archiveName = "gift-$Version-$target.zip"
 
 if ($ReleaseUrl) {
     $baseUrl = $ReleaseUrl.TrimEnd('/')
-} else {
-    $baseUrl = "https://github.com/$Repo/releases/download/$Version"
+    Assert-HttpsUrl -Url $baseUrl
+    Enable-ModernTls
 }
-Assert-HttpsUrl -Url $baseUrl
-
-$archiveUrl = "$baseUrl/$archiveName"
-$sumsUrl = "$baseUrl/SHA256SUMS"
-Assert-HttpsUrl -Url $archiveUrl
-Assert-HttpsUrl -Url $sumsUrl
-
-Enable-ModernTls
 
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gift-install-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
@@ -251,8 +256,21 @@ try {
     $extractDir = Join-Path $tempDir 'extract'
 
     Write-Host "Installing giftc, gift-verifier, and gift-ops $Version ($target)..."
-    Invoke-HttpsDownload -Uri $sumsUrl -OutFile $sumsPath
-    Invoke-HttpsDownload -Uri $archiveUrl -OutFile $archivePath
+    if ($ReleaseUrl) {
+        Invoke-HttpsDownload -Uri "$baseUrl/SHA256SUMS" -OutFile $sumsPath
+        Invoke-HttpsDownload -Uri "$baseUrl/$archiveName" -OutFile $archivePath
+    } else {
+        & $gh.Source release download $Version -R $Repo -p SHA256SUMS -p $archiveName -D $tempDir
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not download $Version from $Repo."
+        }
+        foreach ($asset in @($sumsPath, $archivePath)) {
+            & $gh.Source release verify-asset $Version $asset -R $Repo
+            if ($LASTEXITCODE -ne 0) {
+                throw "GitHub could not verify the immutable release asset '$asset'."
+            }
+        }
+    }
 
     $expectedHash = Get-ExpectedSha256 -SumsPath $sumsPath -ArchiveName $archiveName
     $actualHash = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -262,7 +280,9 @@ try {
     }
     Write-Host "Verified SHA-256 for $archiveName ($actualHash)"
 
-    Invoke-CosignVerificationIfAvailable -BaseUrl $baseUrl -TempDir $tempDir -ArchiveName $archiveName -RepoName $Repo -ReleaseVersion $Version
+    if ($ReleaseUrl) {
+        Invoke-CosignVerificationIfAvailable -BaseUrl $baseUrl -TempDir $tempDir -ArchiveName $archiveName -RepoName $Repo -ReleaseVersion $Version
+    }
 
     Expand-Archive -Path $archivePath -DestinationPath $extractDir -Force
 

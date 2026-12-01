@@ -1,6 +1,6 @@
 # Gift Trademark and Brand Usage Policy
 
-This policy governs the use of the **Gift** name, marks, and logos associated with the Gift programming language and compiler toolchain (`https://github.com/gift-lang/gift`).
+This policy governs the use of the **Gift** name, marks, and logos associated with the Gift programming language and compiler toolchain (`https://github.com/sec-platform/gift`).
 
 ## 1. Purpose and Separation from Copyright Licenses
 
@@ -14,7 +14,7 @@ This policy applies to the following marks ("Gift Marks"), whether registered or
 
 - The word mark **"Gift"** when used in connection with programming languages, compilers, verifiers, formal specifications, or software development toolchains.
 - The toolchain identifier **`giftc`** and the package/organization namespace **`gift-lang`**.
-- Any official Gift logos, wordmarks, icons, or conformance badges published in the official repository (`https://github.com/gift-lang/gift`).
+- Any official Gift logos, wordmarks, icons, or conformance badges published in the official repository (`https://github.com/sec-platform/gift`).
 
 ## 3. Permitted Uses (No Prior Written Permission Required)
 
@@ -31,7 +31,7 @@ You may use the Gift Marks without prior written permission in the following way
 You MUST obtain prior written permission from the Gift project stewards (see §6) before using any Gift Mark in the following ways:
 
 1. **Modified Compilers, Verifiers, or Language Dialects**: You MAY fork and modify Gift under [`LICENSE`](./LICENSE), including altering the P-1 grammar, compiler passes, Wall 2 verifier (`crates/gift-verifier/`), or Lean 4 proof assumptions. However, you MUST NOT distribute modified binaries, modified compilers, or modified dialects under the name "Gift" or `giftc` in a manner that suggests they are official Gift releases or satisfy official Gift verification invariants.
-2. **Implied Official Endorsement or Affiliation**: Using Gift Marks in a way that suggests your company, product, service, training course, or publication is officially endorsed, sponsored, certified, or operated by the Gift project or `@gift-lang/maintainers`.
+2. **Implied Official Endorsement or Affiliation**: Using Gift Marks in a way that suggests your company, product, service, training course, or publication is officially endorsed, sponsored, certified, or operated by the Gift project or `@QzCrane`.
 3. **Domains, Organization Names, and Social Handles**: Registering domain names, GitHub organizations, package-registry namespaces, or social media handles that use "Gift" or `gift-lang` as the primary brand in a way likely to confuse users into believing the channel is official.
 4. **Commercial Products, Paid Services, and Merchandise**: Using Gift Marks as part of the primary brand of a commercial software product, paid hosting or verification service, paid certification program, or commercial merchandise.
 5. **Altered Official Logos**: Modifying, distorting, recoloring outside published brand guidelines, or combining official Gift logos with third-party marks to create a composite logo.
@@ -45,8 +45,8 @@ Because Gift centers on deterministic compilation, frozen P-1 syntax, `#![forbid
 
 ## 6. Permissions, Questions, and Reporting Misuse
 
-If you are unsure whether an intended use is permitted, wish to request written permission, or need to report suspected misuse of the Gift Marks, contact the project stewards via the official repository (`https://github.com/gift-lang/gift`) using the governance and support channels listed in [`MAINTAINERS.md`](./MAINTAINERS.md) and [`.github/SUPPORT.md`](./.github/SUPPORT.md).
+If you are unsure whether an intended use is permitted, wish to request written permission, or need to report suspected misuse of the Gift Marks, contact the project stewards via the official repository (`https://github.com/sec-platform/gift`) using the governance and support channels listed in [`MAINTAINERS.md`](./MAINTAINERS.md) and [`.github/SUPPORT.md`](./.github/SUPPORT.md).
 
 ## 7. Policy Updates
 
-This policy may be updated periodically by `@gift-lang/maintainers` in accordance with [`GOVERNANCE.md`](./GOVERNANCE.md). Substantive changes will be announced through the repository and take effect upon publication.
+This policy may be updated periodically by `@QzCrane` in accordance with [`GOVERNANCE.md`](./GOVERNANCE.md). Substantive changes will be announced through the repository and take effect upon publication.

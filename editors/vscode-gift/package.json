@@ -8,7 +8,7 @@
   "main": "./extension.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gift-lang/gift.git"
+    "url": "https://github.com/sec-platform/gift.git"
   },
   "engines": {
     "vscode": "^1.85.0"
