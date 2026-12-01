@@ -93,7 +93,15 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run workspace test suite
-        run: cargo test --workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=()
+          # The object tests emit x86 ELF even when CI runs on an ARM host.
+          if [[ "$RUNNER_ARCH" == ARM64 ]]; then
+            features+=(--features gift-codegen/cranelift-cross)
+          fi
+          cargo test --locked --workspace "${features[@]}"
 
       - name: Build Star-11 release binaries (giftc, gift-verifier, gift-ops)
         run: cargo build --release -p giftc -p gift-verifier -p gift-ops

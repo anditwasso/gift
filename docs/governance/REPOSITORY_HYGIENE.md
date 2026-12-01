@@ -57,3 +57,5 @@ GitHub Release immutability was enabled and read back. `v0.2.0` remains tag-only
 ## Actions inventory
 
 GitHub accepted retirement of all 131 old repository-defined workflows. It still reports three GitHub-managed entries for Dependabot updates, the dependency graph, and default CodeQL. The repository workflow API rejects disabling those entries. The three workflows defined on `main` are CI, CodeQL, and Release. Private code scanning returned an entitlement error. The existing `main-code-scanning` rule is retained.
+
+The ARM-host CI test command enables the existing `cranelift-cross` feature because its object tests exercise x86 ELF. Release builds keep their default feature set. The Linux ARM release runner installs the target's cross compiler and libc development headers together.
