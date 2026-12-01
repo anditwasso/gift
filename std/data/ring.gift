@@ -2,16 +2,105 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type RingHandle {
-  #1 id: I64
-  #2 epoch: I64
+type RingState {
+  #1 read_seq: I64
+  #2 write_seq: I64
+  #3 mask: I64
+  #4 cap: I64
 }
 
-port RingPort {
-  fn version() -> I64
-  fn check_ready(h: RingHandle) -> Bool
+port RingBufferPort {
+  fn readable_count(r: RingState) -> I64
+  fn writable_count(r: RingState) -> I64
+  fn publish_write(r: RingState, n: I64) -> RingState
+  fn consume_read(r: RingState, n: I64) -> RingState
 }
 
-fn default_handle() -> RingHandle {
-  RingHandle { id: 1, epoch: 1 }
+/// Creates a zeroed wait-free SPSC ring buffer header with positive fixed capacity.
+fn ring_new(cap: I64) -> RingState {
+  always pos_cap: cap > 0
+  never zero_cap: cap <= 0
+  bind r = RingState {
+    read_seq: 0,
+    write_seq: 0,
+    mask: cap - 1,
+    cap: cap
+  }
+  keep starts_empty: r.write_seq == r.read_seq
+  keep valid_mask: r.mask == cap - 1
+  r
+}
+
+/// Returns the number of unread elements currently published in the ring.
+fn ring_len(r: RingState) -> I64 {
+  always ordered_seq: r.write_seq >= r.read_seq
+  always bounded_seq: r.write_seq - r.read_seq <= r.cap
+  never negative_len: r.write_seq < r.read_seq
+  bind count = r.write_seq - r.read_seq
+  keep non_neg_count: count >= 0
+  count
+}
+
+/// Returns the number of free slots available to the producer.
+fn ring_free(r: RingState) -> I64 {
+  always ordered_seq: r.write_seq >= r.read_seq
+  always bounded_seq: r.write_seq - r.read_seq <= r.cap
+  bind free = r.cap - (r.write_seq - r.read_seq)
+  keep non_neg_free: free >= 0
+  free
+}
+
+/// Maps a monotonic sequence number to a physical slot index [0, cap).
+fn ring_slot_index(seq: I64, cap: I64) -> I64 {
+  always non_neg_seq: seq >= 0
+  always pos_cap: cap > 0
+  never div_zero: cap == 0
+  bind idx = seq % cap
+  keep idx_lo: idx >= 0
+  keep idx_hi: idx < cap
+  idx
+}
+
+/// Publishes `count` newly written slots by advancing write_seq monotonically.
+fn ring_publish(r: RingState, count: I64) -> RingState {
+  always non_neg_count: count >= 0
+  always ordered_seq: r.write_seq >= r.read_seq
+  always fits_cap: (r.write_seq - r.read_seq) + count <= r.cap
+  never over_publish: (r.write_seq - r.read_seq) + count > r.cap
+  bind out = RingState {
+    read_seq: r.read_seq,
+    write_seq: r.write_seq + count,
+    mask: r.mask,
+    cap: r.cap
+  }
+  keep monotonic_write: out.write_seq >= r.write_seq
+  keep within_cap: out.write_seq - out.read_seq <= out.cap
+  out
+}
+
+/// Consumes `count` published slots by advancing read_seq monotonically.
+fn ring_consume(r: RingState, count: I64) -> RingState {
+  always non_neg_count: count >= 0
+  always ordered_seq: r.write_seq >= r.read_seq
+  always enough_data: count <= r.write_seq - r.read_seq
+  never over_consume: count > r.write_seq - r.read_seq
+  bind out = RingState {
+    read_seq: r.read_seq + count,
+    write_seq: r.write_seq,
+    mask: r.mask,
+    cap: r.cap
+  }
+  keep monotonic_read: out.read_seq >= r.read_seq
+  keep still_ordered: out.write_seq >= out.read_seq
+  out
+}
+
+/// Returns true iff the ring buffer currently holds zero readable items.
+fn ring_is_empty(r: RingState) -> Bool {
+  r.write_seq == r.read_seq
+}
+
+/// Returns true iff the ring buffer has zero writable slots remaining.
+fn ring_is_full(r: RingState) -> Bool {
+  r.write_seq - r.read_seq == r.cap
 }

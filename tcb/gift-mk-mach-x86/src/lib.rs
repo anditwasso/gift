@@ -55,6 +55,9 @@ pub enum X86VerifyError {
     ForbiddenRdtsc { offset: usize },
     ForbiddenRdtscp { offset: usize },
     ForbiddenCtDiv { offset: usize, opcode: u8, reg_ext: u8 },
+    ForbiddenCtTrap { offset: usize },
+    ExcessivePrefixes { offset: usize },
+    UnsupportedCtOpcode { offset: usize, opcode: u8 },
     TruncatedInstruction { offset: usize },
 }
 
@@ -195,6 +198,9 @@ fn walk_instructions(code: &[u8], ct_mode: bool) -> Result<usize, X86VerifyError
             pc += 1;
             legacy_count += 1;
         }
+        if pc < code.len() && is_legacy_prefix(code[pc]) {
+            return Err(X86VerifyError::ExcessivePrefixes { offset: start });
+        }
 
         let mut rex_w = false;
         if pc < code.len() && (0x40..=0x4F).contains(&code[pc]) {
@@ -237,10 +243,12 @@ fn walk_instructions(code: &[u8], ct_mode: bool) -> Result<usize, X86VerifyError
                     0x80..=0x8F => {
                         pc = checked_advance(code.len(), pc, 4, start)?;
                     }
+                    0x0B if ct_mode => return Err(X86VerifyError::ForbiddenCtTrap { offset: start }),
                     0x1F | 0x40..=0x4F | 0x90..=0x9F | 0xAF | 0xB6 | 0xB7 | 0xBE | 0xBF => {
                         let mlen = modrm_extra_len(code, pc)?;
                         pc = checked_advance(code.len(), pc, mlen, start)?;
                     }
+                    _ if ct_mode => return Err(X86VerifyError::UnsupportedCtOpcode { offset: start, opcode: op2 }),
                     _ => {}
                 }
             }
@@ -276,6 +284,8 @@ fn walk_instructions(code: &[u8], ct_mode: bool) -> Result<usize, X86VerifyError
                 let mlen = modrm_extra_len(code, pc)?;
                 pc = checked_advance(code.len(), pc, mlen + imm_z, start)?;
             }
+            0xCC if ct_mode => return Err(X86VerifyError::ForbiddenCtTrap { offset: start }),
+            _ if ct_mode => return Err(X86VerifyError::UnsupportedCtOpcode { offset: start, opcode: op }),
             _ => {}
         }
 
@@ -384,5 +394,19 @@ mod tests {
         );
         assert_eq!(MK_ID.get(), 5);
         assert_eq!(verify_stub(b""), EvidenceLevel::Trust);
+    }
+
+    #[test]
+    fn rejects_excessive_prefixes_traps_and_unknown_ct_opcodes() {
+        let pfx = [0xF3, 0x0F, 0x1E, 0xFA, 0x66, 0x66, 0x66, 0x66, 0x66, 0x90, 0xC3];
+        assert_eq!(verify_x86_64(&pfx, X86VerifyPolicy::standard()), Err(X86VerifyError::ExcessivePrefixes { offset: 4 }));
+        let int3 = [0xF3, 0x0F, 0x1E, 0xFA, 0xCC, 0xC3];
+        assert_eq!(verify_x86_64(&int3, X86VerifyPolicy::constant_time()), Err(X86VerifyError::ForbiddenCtTrap { offset: 4 }));
+        let ud2 = [0xF3, 0x0F, 0x1E, 0xFA, 0x0F, 0x0B, 0xC3];
+        assert_eq!(verify_x86_64(&ud2, X86VerifyPolicy::constant_time()), Err(X86VerifyError::ForbiddenCtTrap { offset: 4 }));
+        let unk2 = [0xF3, 0x0F, 0x1E, 0xFA, 0x0F, 0x77, 0xC3];
+        assert_eq!(verify_x86_64(&unk2, X86VerifyPolicy::constant_time()), Err(X86VerifyError::UnsupportedCtOpcode { offset: 4, opcode: 0x77 }));
+        let unk1 = [0xF3, 0x0F, 0x1E, 0xFA, 0xF1, 0xC3];
+        assert_eq!(verify_x86_64(&unk1, X86VerifyPolicy::constant_time()), Err(X86VerifyError::UnsupportedCtOpcode { offset: 4, opcode: 0xF1 }));
     }
 }

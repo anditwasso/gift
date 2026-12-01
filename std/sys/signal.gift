@@ -2,16 +2,102 @@
 /// Zone: ZoneC | Capability: AllowEnv
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type SignalHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Subscribed POSIX signal mask (1=enabled, 0=ignored per signal).
+type SignalMask {
+  #1 sig_term: I64
+  #2 sig_int: I64
+  #3 sig_hup: I64
+  #4 sig_usr1: I64
 }
 
+/// Graceful shutdown drain state: phase 0=Running, 1=Draining, 2=Quiesced, 3=ForcedHalt.
+type DrainState {
+  #1 phase: I64
+  #2 in_flight: I64
+  #3 elapsed_ms: I64
+  #4 deadline_ms: I64
+}
+
+/// Capability-gated signal coordinator and quiesce drain port.
 port SignalPort {
-  fn version() -> I64
-  fn check_ready(h: SignalHandle) -> Bool
+  fn register_mask(mask: SignalMask) -> I64
+  fn poll_signal() -> I64
+  fn begin_drain(deadline_ms: I64) -> DrainState
+  fn ack_quiesce(state: DrainState) -> I64
 }
 
-fn default_handle() -> SignalHandle {
-  SignalHandle { id: 1, epoch: 1 }
+/// Returns true iff `sig_num` is a graceful shutdown signal (SIGINT=2, SIGQUIT=3, SIGTERM=15).
+fn is_shutdown_signal(sig_num: I64) -> Bool {
+  when sig_num == 15 {
+    true
+  } else when sig_num == 2 {
+    true
+  } else {
+    sig_num == 3
+  }
+}
+
+/// Returns true iff `st` carries a valid drain phase, non-negative counters, and positive deadline.
+fn is_valid_drain_state(st: DrainState) -> Bool {
+  when st.phase < 0 {
+    false
+  } else when st.phase > 3 {
+    false
+  } else when st.in_flight < 0 {
+    false
+  } else when st.elapsed_ms < 0 {
+    false
+  } else {
+    st.deadline_ms > 0
+  }
+}
+
+/// Returns remaining monotonic milliseconds before forced halt (0 once deadline is reached).
+fn remaining_drain_ms(st: DrainState) -> I64 {
+  always non_neg_elapsed: st.elapsed_ms >= 0
+  always pos_deadline: st.deadline_ms > 0
+  bind rem = when st.elapsed_ms >= st.deadline_ms {
+    0
+  } else {
+    st.deadline_ms - st.elapsed_ms
+  }
+  keep non_neg_rem: rem >= 0
+  rem
+}
+
+/// Returns true iff all in-flight work has drained and the coordinator reached Quiesced phase.
+fn is_quiesced(st: DrainState) -> Bool {
+  when st.phase == 2 {
+    st.in_flight == 0
+  } else {
+    false
+  }
+}
+
+/// Advances the quiesce drain state by `completed` finished tasks and `delta_ms` elapsed time.
+fn step_drain(st: DrainState, completed: I64, delta_ms: I64) -> DrainState {
+  always valid_phase: st.phase <= 1
+  always non_neg_completed: completed >= 0
+  always bounded_completed: completed <= st.in_flight
+  always non_neg_delta: delta_ms >= 0
+  always pos_deadline: st.deadline_ms > 0
+  never negative_in_flight: st.in_flight - completed < 0
+  bind rem_flight = st.in_flight - completed
+  bind next_elapsed = st.elapsed_ms + delta_ms
+  bind next_phase = when rem_flight == 0 {
+    2
+  } else when next_elapsed >= st.deadline_ms {
+    3
+  } else {
+    1
+  }
+  bind next = DrainState {
+    phase: next_phase,
+    in_flight: rem_flight,
+    elapsed_ms: next_elapsed,
+    deadline_ms: st.deadline_ms
+  }
+  keep non_neg_flight: next.in_flight >= 0
+  keep monotonic_elapsed: next.elapsed_ms >= st.elapsed_ms
+  next
 }

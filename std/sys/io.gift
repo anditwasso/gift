@@ -2,16 +2,109 @@
 /// Zone: ZoneB | Capability: AllowFs
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type IoHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Bounded byte stream cursor tracking read position, filled limit, and buffer capacity.
+type IoCursor {
+  #1 pos: I64
+  #2 limit: I64
+  #3 capacity: I64
+  #4 eof: I64
 }
 
+/// Descriptor for a contiguous stream chunk with an integrity checksum.
+type IoChunk {
+  #1 offset: I64
+  #2 len: I64
+  #3 checksum: I64
+}
+
+/// Stream operation status: code 0=Ok, 1=Eof, 2=WouldBlock, 3=BrokenPipe, 4=InvalidInput.
+type IoStatus {
+  #1 code: I64
+  #2 bytes_moved: I64
+}
+
+/// Capability-gated byte stream reader and writer port.
 port IoPort {
-  fn version() -> I64
-  fn check_ready(h: IoHandle) -> Bool
+  fn read_chunk(stream_id: I64, max_bytes: I64) -> IoStatus
+  fn write_chunk(stream_id: I64, chunk: IoChunk) -> IoStatus
+  fn flush_stream(stream_id: I64) -> IoStatus
+  fn close_stream(stream_id: I64) -> I64
 }
 
-fn default_handle() -> IoHandle {
-  IoHandle { id: 1, epoch: 1 }
+/// Returns true iff the stream cursor maintains 0 <= pos <= limit <= capacity.
+fn is_valid_cursor(cur: IoCursor) -> Bool {
+  when cur.pos < 0 {
+    false
+  } else when cur.limit < cur.pos {
+    false
+  } else when cur.capacity < cur.limit {
+    false
+  } else when cur.eof < 0 {
+    false
+  } else {
+    cur.eof <= 1
+  }
+}
+
+/// Returns the number of buffered bytes currently available to read.
+fn available_bytes(cur: IoCursor) -> I64 {
+  always non_neg_pos: cur.pos >= 0
+  always ordered_limit: cur.pos <= cur.limit
+  bind avail = cur.limit - cur.pos
+  keep non_neg_avail: avail >= 0
+  avail
+}
+
+/// Returns the number of free trailing bytes available to write into the buffer.
+fn writable_space(cur: IoCursor) -> I64 {
+  always non_neg_limit: cur.limit >= 0
+  always bounded_limit: cur.limit <= cur.capacity
+  bind space = cur.capacity - cur.limit
+  keep non_neg_space: space >= 0
+  space
+}
+
+/// Advances the read cursor by `n` bytes within the buffered range [pos, limit].
+fn advance_read(cur: IoCursor, n: I64) -> IoCursor {
+  always non_neg_n: n >= 0
+  always bounded_read: cur.pos + n <= cur.limit
+  always bounded_cap: cur.limit <= cur.capacity
+  never past_limit: cur.pos + n > cur.limit
+  bind next = IoCursor {
+    pos: cur.pos + n,
+    limit: cur.limit,
+    capacity: cur.capacity,
+    eof: cur.eof
+  }
+  keep valid_order: next.pos <= next.limit
+  next
+}
+
+/// Advances the write limit by `n` bytes within [limit, capacity].
+fn advance_write(cur: IoCursor, n: I64) -> IoCursor {
+  always non_neg_n: n >= 0
+  always valid_pos: cur.pos <= cur.limit
+  always bounded_write: cur.limit + n <= cur.capacity
+  never overflow_cap: cur.limit + n > cur.capacity
+  bind next = IoCursor {
+    pos: cur.pos,
+    limit: cur.limit + n,
+    capacity: cur.capacity,
+    eof: cur.eof
+  }
+  keep within_cap: next.limit <= next.capacity
+  next
+}
+
+/// Returns true iff `chunk` lies completely within a buffer of `cap` bytes.
+fn is_chunk_bounded(chunk: IoChunk, cap: I64) -> Bool {
+  when chunk.offset < 0 {
+    false
+  } else when chunk.len < 0 {
+    false
+  } else when cap < 0 {
+    false
+  } else {
+    chunk.offset + chunk.len <= cap
+  }
 }

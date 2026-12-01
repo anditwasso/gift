@@ -17,7 +17,7 @@ pub mod persisted_cps;
 pub mod recovery;
 pub mod row_effects;
 
-pub use driver::{EffectCheckReport, check_upq_function_effects};
+pub use driver::{EffectCheckReport, check_upq_function_effects, check_upq_module_effects};
 
 /// Four-level structured-concurrency outcome tag with strict severity precedence:
 /// `Halt > Cancel > Fail > Ok`.

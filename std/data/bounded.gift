@@ -2,16 +2,118 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type BoundedHandle {
-  #1 id: I64
-  #2 epoch: I64
+type BoundedHeader {
+  #1 len: I64
+  #2 cap: I64
+  #3 elem_size: I64
+  #4 high_water: I64
 }
 
-port BoundedPort {
-  fn version() -> I64
-  fn check_ready(h: BoundedHandle) -> Bool
+type BoundedSpan {
+  #1 offset: I64
+  #2 count: I64
+  #3 cap: I64
 }
 
-fn default_handle() -> BoundedHandle {
-  BoundedHandle { id: 1, epoch: 1 }
+port BoundedStoragePort {
+  fn capacity(h: BoundedHeader) -> I64
+  fn can_push(h: BoundedHeader) -> Bool
+  fn reserve_slot(h: BoundedHeader) -> BoundedHeader
+  fn pop_slot(h: BoundedHeader) -> BoundedHeader
+}
+
+/// Creates a zero-length fixed-capacity header with verified positive capacity and element size.
+fn bounded_new(cap: I64, elem_size: I64) -> BoundedHeader {
+  always pos_cap: cap > 0
+  always pos_elem: elem_size > 0
+  never zero_cap: cap <= 0
+  bind h = BoundedHeader {
+    len: 0,
+    cap: cap,
+    elem_size: elem_size,
+    high_water: 0
+  }
+  keep empty_start: h.len == 0
+  keep valid_cap: h.cap == cap
+  h
+}
+
+/// Returns true iff no elements are stored in the bounded container.
+fn bounded_is_empty(h: BoundedHeader) -> Bool {
+  h.len == 0
+}
+
+/// Returns true iff the bounded container has reached its fixed capacity.
+fn bounded_is_full(h: BoundedHeader) -> Bool {
+  h.len == h.cap
+}
+
+/// Returns the number of free slots remaining before capacity exhaustion.
+fn bounded_remaining(h: BoundedHeader) -> I64 {
+  always non_neg_len: h.len >= 0
+  always within_cap: h.len <= h.cap
+  never over_cap: h.len > h.cap
+  bind rem = h.cap - h.len
+  keep non_neg_rem: rem >= 0
+  rem
+}
+
+/// Reserves one element slot and updates the high-water mark when capacity permits.
+fn bounded_try_push(h: BoundedHeader) -> BoundedHeader {
+  always non_neg_len: h.len >= 0
+  always has_space: h.len < h.cap
+  never overflow_cap: h.len >= h.cap
+  bind next_len = h.len + 1
+  bind next_hw = when next_len > h.high_water { next_len } else { h.high_water }
+  bind out = BoundedHeader {
+    len: next_len,
+    cap: h.cap,
+    elem_size: h.elem_size,
+    high_water: next_hw
+  }
+  keep incremented: out.len == h.len + 1
+  keep bounded_len: out.len <= out.cap
+  out
+}
+
+/// Releases one element slot from a non-empty bounded container.
+fn bounded_try_pop(h: BoundedHeader) -> BoundedHeader {
+  always non_empty: h.len > 0
+  always within_cap: h.len <= h.cap
+  never underflow_len: h.len <= 0
+  bind out = BoundedHeader {
+    len: h.len - 1,
+    cap: h.cap,
+    elem_size: h.elem_size,
+    high_water: h.high_water
+  }
+  keep decremented: out.len == h.len - 1
+  keep non_neg_out: out.len >= 0
+  out
+}
+
+/// Computes the exact active byte footprint of the stored elements.
+fn bounded_byte_footprint(h: BoundedHeader) -> I64 {
+  always non_neg_len: h.len >= 0
+  always pos_elem: h.elem_size > 0
+  always within_cap: h.len <= h.cap
+  bind bytes = h.len * h.elem_size
+  keep non_neg_bytes: bytes >= 0
+  bytes
+}
+
+/// Constructs a verified contiguous span [offset, offset + count) within active length.
+fn bounded_subspan(h: BoundedHeader, offset: I64, count: I64) -> BoundedSpan {
+  always non_neg_offset: offset >= 0
+  always non_neg_count: count >= 0
+  always within_len: offset + count <= h.len
+  always within_cap: h.len <= h.cap
+  never exceeds_len: offset + count > h.len
+  bind sp = BoundedSpan {
+    offset: offset,
+    count: count,
+    cap: h.cap
+  }
+  keep valid_span: sp.offset + sp.count <= sp.cap
+  sp
 }

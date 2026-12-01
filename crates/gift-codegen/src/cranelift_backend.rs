@@ -79,11 +79,11 @@ mod imp {
     use std::str::FromStr;
 
     use cranelift_codegen::ir::condcodes::IntCC;
-    use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, TrapCode, Value, types};
+    use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, MemFlags, TrapCode, Value, types};
     use cranelift_codegen::isa;
     use cranelift_codegen::settings::{self, Configurable};
     use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
-    use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
+    use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module, default_libcall_names};
     use cranelift_object::{ObjectBuilder, ObjectModule};
     use gift_ir::module::{CmpPred, TY_UNIT, UpqModule};
     use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
@@ -138,6 +138,22 @@ mod imp {
         let mut obj_module = ObjectModule::new(obj_builder);
 
         let declared = declare_all_functions(module, &mut obj_module)?;
+        let uses_agg = module.functions.iter().any(|f| {
+            f.nodes.iter().any(|n| matches!(n.opcode(), Some(OpCode::StructNew | OpCode::TupleNew)))
+        });
+        let agg_arena_id: Option<DataId> = if uses_agg {
+            let id = obj_module
+                .declare_data("__gift_agg_arena", Linkage::Local, true, false)
+                .map_err(|e| format!("failed to declare aggregate BSS arena: {e}"))?;
+            let mut desc = DataDescription::new();
+            desc.define_zeroinit(65_536);
+            obj_module
+                .define_data(id, &desc)
+                .map_err(|e| format!("failed to define aggregate BSS arena: {e}"))?;
+            Some(id)
+        } else {
+            None
+        };
 
         let mut ctx = obj_module.make_context();
         let mut fn_builder_ctx = FunctionBuilderContext::new();
@@ -160,6 +176,7 @@ mod imp {
                 arena,
                 decl,
                 &declared,
+                agg_arena_id,
                 &mut obj_module,
                 &mut ctx.func,
                 &mut fn_builder_ctx,
@@ -359,6 +376,7 @@ mod imp {
         arena: &UpqFunctionArena,
         decl: &DeclaredFn,
         declared: &BTreeMap<u64, DeclaredFn>,
+        agg_arena_id: Option<DataId>,
         obj_module: &mut ObjectModule,
         func: &mut cranelift_codegen::ir::Function,
         fn_builder_ctx: &mut FunctionBuilderContext,
@@ -541,7 +559,7 @@ mod imp {
                         builder.def_var(dst_var, res);
                     }
 
-                    OpCode::Select | OpCode::CtSelect => {
+                    OpCode::Select => {
                         let cond_var = node_var(arena, node_idx, node.a)?;
                         let then_var = node_var(arena, node_idx, node.b)?;
                         let else_var = node_var(arena, node_idx, node.c)?;
@@ -551,6 +569,80 @@ mod imp {
                         let cond_bool = builder.ins().icmp_imm(IntCC::NotEqual, cond, 0);
                         let res = builder.ins().select(cond_bool, then_val, else_val);
                         builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::CtSelect => {
+                        // Constant-time branchless bitwise select:
+                        // mask = 0 - (cond != 0); (then_val & mask) | (else_val & ~mask)
+                        let cond_var = node_var(arena, node_idx, node.a)?;
+                        let then_var = node_var(arena, node_idx, node.b)?;
+                        let else_var = node_var(arena, node_idx, node.c)?;
+                        let cond = builder.use_var(cond_var);
+                        let then_val = builder.use_var(then_var);
+                        let else_val = builder.use_var(else_var);
+                        let cond_bool = builder.ins().icmp_imm(IntCC::NotEqual, cond, 0);
+                        let cond_u64 = builder.ins().uextend(types::I64, cond_bool);
+                        let mask = builder.ins().ineg(cond_u64);
+                        let not_mask = builder.ins().bnot(mask);
+                        let masked_then = builder.ins().band(then_val, mask);
+                        let masked_else = builder.ins().band(else_val, not_mask);
+                        let res = builder.ins().bor(masked_then, masked_else);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::StructNew | OpCode::TupleNew => {
+                        let data_id = agg_arena_id.ok_or_else(|| {
+                            format!("missing aggregate BSS arena in `{}`", decl.name)
+                        })?;
+                        let field_ids: Vec<u32> = match node.meta_decoded().operand_enc() {
+                            OperandEnc::ExtSlice => arena
+                                .ext_slice(node.a, node.b)
+                                .ok_or_else(|| {
+                                    format!(
+                                        "invalid aggregate ext_operands slice ({}, {}) in `{}`",
+                                        node.a, node.b, decl.name
+                                    )
+                                })?
+                                .to_vec(),
+                            _ => {
+                                let mut inline = Vec::new();
+                                if node.b != 0 || node.c != 0 {
+                                    if node.b != NodeId::NONE.raw() {
+                                        inline.push(node.b);
+                                    }
+                                    if node.c != 0 && node.c != NodeId::NONE.raw() {
+                                        inline.push(node.c);
+                                    }
+                                }
+                                inline
+                            }
+                        };
+                        let gv = obj_module.declare_data_in_func(data_id, builder.func);
+                        let base_ptr = builder.ins().global_value(types::I64, gv);
+                        let cursor = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
+                        let alloc_bytes = i64::try_from(field_ids.len().max(1).saturating_mul(8))
+                            .map_err(|_| format!("aggregate too large in `{}`", decl.name))?;
+                        let next_cursor = builder.ins().iadd_imm(cursor, alloc_bytes);
+                        builder.ins().store(MemFlags::new(), next_cursor, base_ptr, 0);
+                        let data_start = builder.ins().iadd_imm(base_ptr, 8);
+                        let ptr = builder.ins().iadd(data_start, cursor);
+                        for (i, field_id) in field_ids.into_iter().enumerate() {
+                            let fvar = node_var(arena, node_idx, field_id)?;
+                            let fval = builder.use_var(fvar);
+                            let off = i32::try_from(i.saturating_mul(8))
+                                .map_err(|_| format!("field offset overflow in `{}`", decl.name))?;
+                            builder.ins().store(MemFlags::new(), fval, ptr, off);
+                        }
+                        builder.def_var(dst_var, ptr);
+                    }
+
+                    OpCode::StructProj | OpCode::TupleProj => {
+                        let base_var = node_var(arena, node_idx, node.a)?;
+                        let base_ptr = builder.use_var(base_var);
+                        let off = i32::try_from((node.b as usize).saturating_mul(8))
+                            .map_err(|_| format!("projection offset overflow in `{}`", decl.name))?;
+                        let val = builder.ins().load(types::I64, MemFlags::new(), base_ptr, off);
+                        builder.def_var(dst_var, val);
                     }
 
                     OpCode::Jump => {
@@ -1015,5 +1107,84 @@ mod tests {
 
         assert!(err.contains("cranelift-backend"));
         assert!(err.contains("--features cranelift-backend"));
+    }
+
+    #[cfg(feature = "cranelift-backend")]
+    #[test]
+    fn cranelift_compiles_and_executes_struct_return_and_ct_select() {
+        let mut module = UpqModule::new("clif_struct_ct_test");
+        module.intern_default_types();
+        let pf = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
+        let tf = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
+
+        // fn make_ledger(a, b, c) -> Ledger
+        let mut mk = CfgBuilder::new();
+        let b0 = mk.new_block();
+        mk.switch_to_block(b0);
+        let p0 = mk.emit(UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 0, 0, 0), TY_I64, DebugSpan::DUMMY);
+        let p1 = mk.emit(UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 1, 0, 0), TY_I64, DebugSpan::DUMMY);
+        let p2 = mk.emit(UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 2, 0, 0), TY_I64, DebugSpan::DUMMY);
+        let (off, len) = mk.push_ext_operands(&[p0.raw(), p1.raw(), p2.raw()]);
+        let st = mk.emit(UpqNode::new(OpCode::StructNew, pure_meta(OperandEnc::ExtSlice), pf, off, len, 0), TY_I64, DebugSpan::DUMMY);
+        mk.emit(UpqNode::new(OpCode::Return, term_meta(), tf, st.raw(), 0, 0), TY_UNIT, DebugSpan::DUMMY);
+
+        // fn test_entry(flag) -> i64: builds Ledger(1000, 400, 1400), selects field 1 (400) if flag!=0 else field 0 (1000)
+        let mut en = CfgBuilder::new();
+        let eb0 = en.new_block();
+        en.switch_to_block(eb0);
+        let flag = en.emit(UpqNode::new(OpCode::Param, pure_meta(OperandEnc::Inline3), pf, 0, 0, 0), TY_I64, DebugSpan::DUMMY);
+        let c1000 = en.emit(const_i64(1000), TY_I64, DebugSpan::DUMMY);
+        let c400 = en.emit(const_i64(400), TY_I64, DebugSpan::DUMMY);
+        let c1400 = en.emit(const_i64(1400), TY_I64, DebugSpan::DUMMY);
+        let (aoff, alen) = en.push_ext_operands(&[c1000.raw(), c400.raw(), c1400.raw()]);
+        let led = en.emit(UpqNode::new(OpCode::Call, pure_meta(OperandEnc::ExtSlice), NodeFlags::EMPTY, 1, aoff, alen), TY_I64, DebugSpan::DUMMY);
+        let f0 = en.emit(UpqNode::new(OpCode::StructProj, pure_meta(OperandEnc::Inline3), pf, led.raw(), 0, 0), TY_I64, DebugSpan::DUMMY);
+        let f1 = en.emit(UpqNode::new(OpCode::StructProj, pure_meta(OperandEnc::Inline3), pf, led.raw(), 1, 0), TY_I64, DebugSpan::DUMMY);
+        let sel = en.emit(UpqNode::new(OpCode::CtSelect, pure_meta(OperandEnc::Inline3), pf, flag.raw(), f1.raw(), f0.raw()), TY_I64, DebugSpan::DUMMY);
+        en.emit(UpqNode::new(OpCode::Return, term_meta(), tf, sel.raw(), 0, 0), TY_UNIT, DebugSpan::DUMMY);
+
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id: 1, name: String::from("make_ledger"), param_count: 3,
+            param_types: vec![TY_I64, TY_I64, TY_I64], ret_type: TY_I64,
+            zone: ZoneTag::ZoneA, forbid_cow_clone: true, declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.fn_sigs.push(IrFnSig {
+            fn_def_id: 2, name: String::from("test_entry"), param_count: 1,
+            param_types: vec![TY_I64], ret_type: TY_I64,
+            zone: ZoneTag::ZoneA, forbid_cow_clone: true, declared_effects: Vec::new(),
+            unwind_tier: UnwindTier::NoUnwind,
+        });
+        module.functions.extend([mk.finish(1, 1), en.finish(2, 1)]);
+        module.entry_fn_id = Some(2);
+
+        let res = compile_module_cranelift(&module, CraneliftTarget::Host)
+            .expect("Cranelift compilation of StructNew/StructProj/CtSelect must succeed");
+        let summary = inspect_cranelift_object(&res.object_bytes).expect("inspect object");
+        assert!(summary.exported_symbols.contains(&String::from("test_entry")));
+
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            let pid = std::process::id();
+            let obj_path = std::path::PathBuf::from(format!("/var/tmp/gift_clif_{pid}.o"));
+            let c_path = std::path::PathBuf::from(format!("/var/tmp/gift_clif_{pid}.c"));
+            let bin_path = std::path::PathBuf::from(format!("/var/tmp/gift_clif_{pid}.bin"));
+            std::fs::write(&obj_path, &res.object_bytes).expect("write .o");
+            std::fs::write(
+                &c_path,
+                "extern long long test_entry(long long);\nint main(void){ return (test_entry(1)==400 && test_entry(0)==1000) ? 0 : 1; }\n",
+            )
+            .expect("write .c");
+            let status = std::process::Command::new("cc")
+                .args([c_path.to_str().unwrap(), obj_path.to_str().unwrap(), "-o", bin_path.to_str().unwrap()])
+                .status()
+                .expect("link with cc");
+            assert!(status.success(), "cc link failed");
+            let run = std::process::Command::new(&bin_path).status().expect("run clif binary");
+            let _ = std::fs::remove_file(&obj_path);
+            let _ = std::fs::remove_file(&c_path);
+            let _ = std::fs::remove_file(&bin_path);
+            assert!(run.success(), "Cranelift StructNew/StructProj/CtSelect runtime verification failed");
+        }
     }
 }

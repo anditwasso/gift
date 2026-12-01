@@ -30,7 +30,7 @@ Before collapsing implementation algorithms into 5 engineering kernels, Gift's e
    5. **Zero-Proof-Tax Principal Inference — LIVE (`crates/gift-typeck/src/jpi5.rs`):** Implements `Multiplicity::{Zero, One, Omega}`, `PrincipalJudgment`, and `infer_zero_tax_principal`, unifying Hindley-Milner + `{0, 1, ω}` multiplicity + Packed Octagon/Liquid refinement + AARA LP so human authors declare pure intent without annotation tax.
 
 3. **Proof-Tier Honesty Law (`L1` / `L2` / `L3`):**
-   - **`L1` (Abstract Model):** Lean 4 / formal specification proofs over abstract IR/calculus models (`proofs/lean4/`, 93 modules, 1,736 theorems, `0 sorry`).
+   - **`L1` (Abstract Model):** Lean 4 / formal specification proofs over abstract IR/calculus models (`proofs/lean4/`, 93 modules, 1,790 theorems: 1,745 public + 45 private, `0 sorry`, `0 axioms`).
    - **`L2` (Checker / Differential Oracle):** Wall 2 `GFC3-v1` independent checkers (`gift-tcb-core` + 12 `tcb/gift-mk-*` + `tcb/gift-verdict-mux`) + 3-way bit-exact `UpqVm` differential oracle + `ddmin`.
    - **`L3` (Certified Compiler End-to-End Bisimulation):** Machine-checked end-to-end equivalence from source AST to emitted machine bytes (CompCert/CakeML bar) — **not yet claimed in `v0.2.0`**.
    - **Constitutional Rule:** NEVER package `L1` abstract models or `L2` differential checks as `L3` certified-compiler bisimulation.
@@ -225,7 +225,7 @@ Kernels 1–4 optimize and lower programs inside **Wall 1 (Untrusted Compiler)**
    - 12 independent `#![no_std]`-disciplined micro-kernels (`tcb/`, `4,276` LOC total including `gift-verdict-mux`) verify Zone A source purity, L1-MemIR linearity, machine-code safety (RV64, AArch64 BTI, x86-64 CET, Wasm-Det), epoch-lens conservation, SPIR-V barrier uniformity, SVD MMIO locks, RTIC/SRP ceilings, Intel MPK gadgets, and constant-time `.text.gift_ct` invariants.
    - `tcb/gift-verdict-mux` fails closed to `OverallVerdict::Reject` if any required receipt is missing or tampered.
    - **Honest `L1` / `L2` / `L3` Proof-Tier Classification:**
-     - **`L1` (Abstract Model):** Standalone Lean 4 modules (`proofs/lean4/`, 93 modules, 1,736 theorems, `0 sorry`).
+     - **`L1` (Abstract Model):** Standalone Lean 4 modules (`proofs/lean4/`, 93 modules, 1,790 theorems: 1,745 public + 45 private, `0 sorry`, `0 axioms`).
      - **`L2` (Checker / Differential Oracle):** Wall 2 `GFC3-v1` + 12 micro-kernels + `VerdictMux`, 3-way bit-exact `UpqVm` differential oracle + `ddmin`, and 6-lane DDC (`ddc_audit.rs`).
      - **`L3` (Certified Compiler End-to-End Bisimulation):** **Not yet claimed** in `v0.2.0`; future milestone beyond `L1`/`L2`.
 2. **Decision Procedures, AARA Cost Semantics & Minimal Unsatisfiable Cores (`gift-verify`):**

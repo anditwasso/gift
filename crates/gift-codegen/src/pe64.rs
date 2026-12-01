@@ -20,6 +20,8 @@ pub const IMAGE_SUBSYSTEM_WINDOWS_CUI: u16 = 3;
 pub const PE64_DLL_CHARACTERISTICS: u16 = 0x8160;
 pub const SCN_TEXT_RX: u32 = 0x6000_0020;
 pub const SCN_IDATA_RW: u32 = 0xC000_0040;
+pub const SCN_BSS_RW: u32 = 0xC000_0080;
+const PE64_BSS_ARENA_SIZE: u32 = 0x1_0000;
 
 pub const IAT_SLOT_EXIT_PROCESS: u8 = 0;
 pub const IAT_SLOT_GET_STD_HANDLE: u8 = 1;
@@ -122,7 +124,24 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     let idata_vsize = idata.len() as u32;
     let idata_raw_size = align_up(idata_vsize, PE64_FILE_ALIGNMENT);
     let idata_file_offset = PE64_SIZE_OF_HEADERS + text_raw_size;
-    let size_of_image = align_up(idata_rva + idata_vsize, PE64_SECTION_ALIGNMENT);
+    let has_bss = !image.bss_fixups.is_empty();
+    let bss_rva = align_up(idata_rva + idata_vsize, PE64_SECTION_ALIGNMENT);
+    if has_bss {
+        for &patch_offset in &image.bss_fixups {
+            if let Some(slot_bytes) = text.get_mut(patch_offset..patch_offset + 4) {
+                let next_rip_rva = PE64_TEXT_RVA + (patch_offset as u32) + 4;
+                let disp32 = (i64::from(bss_rva) - i64::from(next_rip_rva)) as i32;
+                slot_bytes.copy_from_slice(&disp32.to_le_bytes());
+            }
+        }
+    }
+    let num_sections: u16 = if has_bss { 3 } else { 2 };
+    let size_of_uninit_data = if has_bss { PE64_BSS_ARENA_SIZE } else { 0 };
+    let size_of_image = if has_bss {
+        align_up(bss_rva + PE64_BSS_ARENA_SIZE, PE64_SECTION_ALIGNMENT)
+    } else {
+        align_up(idata_rva + idata_vsize, PE64_SECTION_ALIGNMENT)
+    };
     let total_file_size = (PE64_SIZE_OF_HEADERS + text_raw_size + idata_raw_size) as usize;
     let mut out = Vec::with_capacity(total_file_size);
 
@@ -132,7 +151,7 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     dos[0x3C..0x40].copy_from_slice(&PE64_E_LFANEW.to_le_bytes());
     out.extend_from_slice(&dos);
     out.extend_from_slice(b"PE\0\0");
-    push_u16(&mut out, &[IMAGE_FILE_MACHINE_AMD64, 2]);
+    push_u16(&mut out, &[IMAGE_FILE_MACHINE_AMD64, num_sections]);
     push_u32(&mut out, &[0, 0, 0]);
     push_u16(&mut out, &[240, IMAGE_FILE_CHARACTERISTICS_EXE]);
 
@@ -140,7 +159,7 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     let opt_start = out.len();
     push_u16(&mut out, &[PE32PLUS_MAGIC]);
     out.extend_from_slice(&[0, 3]);
-    push_u32(&mut out, &[text_raw_size, idata_raw_size, 0, PE64_TEXT_RVA + entry_offset, PE64_TEXT_RVA]);
+    push_u32(&mut out, &[text_raw_size, idata_raw_size, size_of_uninit_data, PE64_TEXT_RVA + entry_offset, PE64_TEXT_RVA]);
     push_u64(&mut out, &[PE64_IMAGE_BASE]);
     push_u32(&mut out, &[PE64_SECTION_ALIGNMENT, PE64_FILE_ALIGNMENT]);
     push_u16(&mut out, &[6, 0, 0, 3, 6, 0]);
@@ -165,6 +184,11 @@ pub fn emit_pe64_from_image(image: &CompiledX86Image) -> Vec<u8> {
     push_section_header(
         &mut out, b".idata\0\0", idata_vsize, idata_rva, idata_raw_size, idata_file_offset, SCN_IDATA_RW,
     );
+    if has_bss {
+        push_section_header(
+            &mut out, b".bss\0\0\0\0", PE64_BSS_ARENA_SIZE, bss_rva, 0, 0, SCN_BSS_RW,
+        );
+    }
     out.resize(PE64_SIZE_OF_HEADERS as usize, 0);
     out.extend_from_slice(&text);
     out.resize((PE64_SIZE_OF_HEADERS + text_raw_size) as usize, 0);
@@ -196,6 +220,7 @@ mod tests {
             code: vec![0x48, 0x83, 0xEC, 0x28, 0x31, 0xC9, 0xFF, 0x15, 0, 0, 0, 0],
             entry_offset: 0,
             iat_fixups: vec![(8, IAT_SLOT_EXIT_PROCESS)],
+            bss_fixups: Vec::new(),
         };
         let pe = emit_pe64_from_image(&image);
         assert_eq!(&pe[0..2], b"MZ");
@@ -248,6 +273,7 @@ mod tests {
                 (8, IAT_SLOT_WRITE_FILE),
                 (14, IAT_SLOT_EXIT_PROCESS),
             ],
+            bss_fixups: Vec::new(),
         };
         let pe = emit_pe64_from_image(&image);
         assert_eq!(le_u32(&pe, 0x98 + 16), 0x1006);

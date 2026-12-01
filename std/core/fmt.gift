@@ -2,16 +2,117 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type FmtHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Bounded formatting cursor tracking bytes written, capacity, and truncation flag (0 or 1).
+type FmtBuf {
+  #1 written: I64
+  #2 capacity: I64
+  #3 truncated: I64
 }
 
-port FmtPort {
-  fn version() -> I64
-  fn check_ready(h: FmtHandle) -> Bool
+/// Formatting specification: min width, alignment (0=left, 1=right, 2=center), radix (2/8/10/16).
+type FmtSpec {
+  #1 width: I64
+  #2 align: I64
+  #3 radix: I64
 }
 
-fn default_handle() -> FmtHandle {
-  FmtHandle { id: 1, epoch: 1 }
+/// Creates a fresh empty bounded formatting buffer of size `cap`.
+fn fmt_buf_new(cap: I64) -> FmtBuf {
+  always non_neg_cap: cap >= 0
+  never negative_cap: cap < 0
+  bind buf = FmtBuf { written: 0, capacity: cap, truncated: 0 }
+  keep starts_empty: buf.written == 0
+  keep not_truncated: buf.truncated == 0
+  buf
+}
+
+/// Returns remaining writable byte capacity in `buf`.
+fn fmt_remaining(buf: FmtBuf) -> I64 {
+  always non_neg_written: buf.written >= 0
+  always within_cap: buf.written <= buf.capacity
+  bind rem = buf.capacity - buf.written
+  keep non_neg_rem: rem >= 0
+  rem
+}
+
+/// Returns true iff `bytes_needed` fits in the remaining capacity of `buf`.
+fn fmt_can_fit(buf: FmtBuf, bytes_needed: I64) -> Bool {
+  always non_neg_written: buf.written >= 0
+  always within_cap: buf.written <= buf.capacity
+  always non_neg_need: bytes_needed >= 0
+  buf.written + bytes_needed <= buf.capacity
+}
+
+/// Reserves `count` bytes in `buf`, clamping to capacity and marking `truncated = 1` on overflow.
+fn fmt_reserve(buf: FmtBuf, count: I64) -> FmtBuf {
+  always non_neg_written: buf.written >= 0
+  always within_cap: buf.written <= buf.capacity
+  always non_neg_count: count >= 0
+  bind next = when buf.written + count <= buf.capacity {
+    FmtBuf {
+      written: buf.written + count,
+      capacity: buf.capacity,
+      truncated: buf.truncated
+    }
+  } else {
+    FmtBuf {
+      written: buf.capacity,
+      capacity: buf.capacity,
+      truncated: 1
+    }
+  }
+  keep bounded_written: next.written <= next.capacity
+  keep monotonic_written: next.written >= buf.written
+  next
+}
+
+/// Counts base-10 digit characters for a non-negative integer `n`.
+fn fmt_pos_digits(n: I64) -> I64 {
+  always non_neg_n: n >= 0
+  bind res = when n < 10 {
+    1
+  } else {
+    1 + fmt_pos_digits(n / 10)
+  }
+  keep at_least_one: res >= 1
+  res
+}
+
+/// Returns the formatted character width of a signed base-10 integer (including '-' if negative).
+fn fmt_i64_width(n: I64) -> I64 {
+  bind res = when n < 0 {
+    1 + fmt_pos_digits(0 - n)
+  } else {
+    fmt_pos_digits(n)
+  }
+  keep at_least_one: res >= 1
+  res
+}
+
+/// Computes non-negative padding characters required for `content_len` under `spec`.
+fn fmt_padding_len(content_len: I64, spec: FmtSpec) -> I64 {
+  always non_neg_len: content_len >= 0
+  always non_neg_width: spec.width >= 0
+  bind pad = when spec.width > content_len {
+    spec.width - content_len
+  } else {
+    0
+  }
+  keep non_neg_pad: pad >= 0
+  pad
+}
+
+/// Returns true iff `radix` is a supported deterministic formatting base (2, 8, 10, or 16).
+fn fmt_is_valid_radix(radix: I64) -> Bool {
+  when radix == 2 {
+    true
+  } else when radix == 8 {
+    true
+  } else when radix == 10 {
+    true
+  } else when radix == 16 {
+    true
+  } else {
+    false
+  }
 }

@@ -2,16 +2,91 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type CmpHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Total ordering witness: -1 = Less, 0 = Equal, 1 = Greater.
+type Ordering {
+  #1 code: I64
 }
 
-port CmpPort {
-  fn version() -> I64
-  fn check_ready(h: CmpHandle) -> Bool
+/// Inclusive interval bounds [lo, hi] with lo <= hi.
+type OrderBounds {
+  #1 lo: I64
+  #2 hi: I64
 }
 
-fn default_handle() -> CmpHandle {
-  CmpHandle { id: 1, epoch: 1 }
+/// Witness bundling compared operands with their total ordering code.
+type CmpWitness {
+  #1 lhs: I64
+  #2 rhs: I64
+  #3 ord: I64
+}
+
+/// Compares two 64-bit signed integers under the standard total order.
+fn cmp_i64(a: I64, b: I64) -> Ordering {
+  bind code = when a < b { 0 - 1 } else when a > b { 1 } else { 0 }
+  bind out = Ordering { code: code }
+  keep valid_lo: out.code >= 0 - 1
+  keep valid_hi: out.code <= 1
+  out
+}
+
+/// Returns true iff the ordering witness represents Less (-1).
+fn is_less(o: Ordering) -> Bool {
+  o.code == 0 - 1
+}
+
+/// Returns true iff the ordering witness represents Equal (0).
+fn is_equal(o: Ordering) -> Bool {
+  o.code == 0
+}
+
+/// Returns true iff the ordering witness represents Greater (1).
+fn is_greater(o: Ordering) -> Bool {
+  o.code == 1
+}
+
+/// Reverses a total ordering witness (Less <-> Greater, Equal -> Equal).
+fn reverse_ordering(o: Ordering) -> Ordering {
+  always valid_lo: o.code >= 0 - 1
+  always valid_hi: o.code <= 1
+  never out_of_range_lo: o.code < 0 - 1
+  never out_of_range_hi: o.code > 1
+  bind rev = Ordering { code: 0 - o.code }
+  keep rev_lo: rev.code >= 0 - 1
+  keep rev_hi: rev.code <= 1
+  rev
+}
+
+/// Chains two orderings lexicographically: uses `second` only when `first` is Equal.
+fn then_ordering(first: Ordering, second: Ordering) -> Ordering {
+  always first_lo: first.code >= 0 - 1
+  always first_hi: first.code <= 1
+  always second_lo: second.code >= 0 - 1
+  always second_hi: second.code <= 1
+  when first.code == 0 {
+    second
+  } else {
+    first
+  }
+}
+
+/// Returns true iff x lies within the inclusive bounds [b.lo, b.hi].
+fn in_closed_bounds(x: I64, b: OrderBounds) -> Bool {
+  always ordered_bounds: b.lo <= b.hi
+  never inverted_bounds: b.lo > b.hi
+  when x < b.lo {
+    false
+  } else when x > b.hi {
+    false
+  } else {
+    true
+  }
+}
+
+/// Produces a full CmpWitness pairing operands with their total ordering code.
+fn witness_cmp(a: I64, b: I64) -> CmpWitness {
+  bind o = cmp_i64(a, b)
+  bind w = CmpWitness { lhs: a, rhs: b, ord: o.code }
+  keep valid_ord_lo: w.ord >= 0 - 1
+  keep valid_ord_hi: w.ord <= 1
+  w
 }

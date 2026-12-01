@@ -8,7 +8,8 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MigrationKind {
-    RemoveSemicolon, BlockCommentToLine, RewriteUsizeType, RewriteOptionalChain, RewriteAtAnnotation,
+    RemoveSemicolon, BlockCommentToLine, RewriteUsizeType, RewriteOptionalChain,
+    RewriteAtAnnotation, RewriteUnsafeKeyword,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -17,7 +18,7 @@ pub enum UsizeTarget { U64, Int }
 impl UsizeTarget {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self { Self::U64 => "u64", Self::Int => "Int" }
+        match self { Self::U64 => "U64", Self::Int => "Int" }
     }
 }
 
@@ -58,8 +59,16 @@ type RewriteOut = (MigrationKind, usize, String, String);
 type RewriteRule = fn(&str, usize, &MigrateOptions) -> Option<RewriteOut>;
 
 const REWRITE_RULES: &[RewriteRule] = &[
-    rule_block_comment, rule_at_annotation, rule_semicolon, rule_usize, rule_optional_chain,
+    rule_block_comment, rule_at_annotation, rule_semicolon, rule_usize, rule_unsafe, rule_optional_chain,
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TypeBodyState {
+    Idle,
+    Header,
+    AfterEq,
+    InBraces(usize),
+}
 
 /// Deterministically migrates legacy Gift v0 source text to Clean Spec v1.0 with custom options.
 #[must_use]
@@ -67,6 +76,8 @@ pub fn migrate_v0_to_v1_with_options(src: &str, options: &MigrateOptions) -> Mig
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len());
     let mut edits = Vec::new();
+    let mut pending_derives: Vec<String> = Vec::new();
+    let mut type_state = TypeBodyState::Idle;
     let (mut i, mut line, mut col) = (0usize, 1usize, 1usize);
 
     while i < bytes.len() {
@@ -80,6 +91,36 @@ pub fn migrate_v0_to_v1_with_options(src: &str, options: &MigrateOptions) -> Mig
             out.push_str(slice);
             advance_line_col(slice, &mut line, &mut col);
             i = end;
+            continue;
+        }
+
+        // Capture legacy `@derive(...)` so it can be emitted as trailing `by ...` after the type body.
+        if src[i..].starts_with("@derive(") {
+            let attr_end = scan_balanced_parens(bytes, i + 7);
+            let args = src[i + 8..attr_end.saturating_sub(1)].trim();
+            let original = &src[i..attr_end];
+            let replacement = format!("by {args}");
+            edits.push(MigrationEdit {
+                kind: MigrationKind::RewriteAtAnnotation,
+                line,
+                column: col,
+                byte_start: i,
+                byte_end: attr_end,
+                original: original.to_string(),
+                replacement,
+                reason: "Moved legacy `@derive(...)` annotation to trailing `by ...` clause after type body".to_string(),
+            });
+            if !args.is_empty() {
+                pending_derives.push(args.to_string());
+            }
+            let mut next = skip_horizontal_ws(bytes, attr_end);
+            if next < bytes.len() && bytes[next] == b'\r' && next + 1 < bytes.len() && bytes[next + 1] == b'\n' {
+                next += 2;
+            } else if next < bytes.len() && bytes[next] == b'\n' {
+                next += 1;
+            }
+            advance_line_col(&src[i..next], &mut line, &mut col);
+            i = next;
             continue;
         }
 
@@ -97,10 +138,57 @@ pub fn migrate_v0_to_v1_with_options(src: &str, options: &MigrateOptions) -> Mig
             continue;
         }
 
+        if !pending_derives.is_empty() && type_state == TypeBodyState::Idle
+            && ((src[i..].starts_with("type") && is_ident_boundary(bytes, i, i + 4))
+                || (src[i..].starts_with("unit") && is_ident_boundary(bytes, i, i + 4)))
+        {
+            type_state = TypeBodyState::Header;
+        }
+
         let ch = src[i..].chars().next().unwrap_or(' ');
-        out.push(ch);
+        match (type_state, ch) {
+            (TypeBodyState::Header, '=') => {
+                type_state = TypeBodyState::AfterEq;
+                out.push(ch);
+            }
+            (TypeBodyState::Header | TypeBodyState::AfterEq, '{') => {
+                type_state = TypeBodyState::InBraces(1);
+                out.push(ch);
+            }
+            (TypeBodyState::InBraces(depth), '{') => {
+                type_state = TypeBodyState::InBraces(depth + 1);
+                out.push(ch);
+            }
+            (TypeBodyState::InBraces(1), '}') => {
+                out.push(ch);
+                out.push_str(" by ");
+                out.push_str(&pending_derives.join(", "));
+                pending_derives.clear();
+                type_state = TypeBodyState::Idle;
+            }
+            (TypeBodyState::InBraces(depth), '}') => {
+                type_state = TypeBodyState::InBraces(depth - 1);
+                out.push(ch);
+            }
+            (TypeBodyState::AfterEq, '\n') => {
+                out.push_str(" by ");
+                out.push_str(&pending_derives.join(", "));
+                pending_derives.clear();
+                type_state = TypeBodyState::Idle;
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
         i += ch.len_utf8();
         if ch == '\n' { line += 1; col = 1; } else { col += 1; }
+    }
+
+    if !pending_derives.is_empty() {
+        if !out.is_empty() && !out.ends_with([' ', '\n']) {
+            out.push(' ');
+        }
+        out.push_str("by ");
+        out.push_str(&pending_derives.join(", "));
     }
 
     let changed = !edits.is_empty();
@@ -160,6 +248,23 @@ fn rule_usize(src: &str, start: usize, options: &MigrateOptions) -> Option<Rewri
     }
     let target = options.usize_target.as_str();
     Some((MigrationKind::RewriteUsizeType, start + 5, target.to_string(), format!("Rewrote legacy `usize` to `{target}`")))
+}
+
+fn rule_unsafe(src: &str, start: usize, _: &MigrateOptions) -> Option<RewriteOut> {
+    if !src[start..].starts_with("unsafe") || !is_ident_boundary(src.as_bytes(), start, start + 6) {
+        return None;
+    }
+    let end = skip_horizontal_ws(src.as_bytes(), start + 6);
+    let indent = current_line_indent(src, start);
+    let replacement = format!(
+        "// gift-migrate [E-SYN-NO-UNSAFE]: removed forbidden `unsafe` keyword; use Zone C `port` boundary\n{indent}"
+    );
+    Some((
+        MigrationKind::RewriteUnsafeKeyword,
+        end,
+        replacement,
+        "E-SYN-NO-UNSAFE: `unsafe` keyword is prohibited in Gift Core v1.0; use a Zone C `port` boundary".to_string(),
+    ))
 }
 
 fn rule_optional_chain(src: &str, start: usize, _: &MigrateOptions) -> Option<RewriteOut> {
@@ -345,9 +450,9 @@ fn inspect(user: User?) -> String? {
             assert!(kinds.contains(&kind));
         }
         for expected in [
-            "// Header comment", "// describing legacy module", "by Eq, Hash",
+            "// Header comment", "// describing legacy module", "} by Eq, Hash",
             "// gift-lint: allow(shadowing, reason = \"migrated from v0 allow\")",
-            "#1 count: u64", "bind n: u64 = 10", "match user {", "Some(v) -> Some(v.profile_name())",
+            "#1 count: U64", "bind n: U64 = 10", "match user {", "Some(v) -> Some(v.profile_name())",
         ] {
             assert!(res.output.contains(expected));
         }
@@ -393,5 +498,26 @@ fn demo() -> String {
         }
         assert_eq!((res.edits[0].kind, res.edits[0].column), (MigrationKind::RewriteUsizeType, 9));
         assert_eq!((res.edits[1].kind, res.edits[1].column), (MigrationKind::RemoveSemicolon, 18));
+    }
+
+    #[test]
+    fn migrates_derive_to_trailing_by_and_flags_unsafe() {
+        let src = concat!(
+            "@derive(Eq, Hash)\n",
+            "type Status = {\n",
+            "  | #1 Ok\n",
+            "  | #2 Err(usize)\n",
+            "}\n",
+            "unsafe fn raw(n: usize) -> usize { n }\n",
+        );
+        let res = migrate_v0_to_v1(src);
+        assert!(res.changed);
+        assert!(res.output.contains("} by Eq, Hash"), "got: {}", res.output);
+        assert!(res.output.contains("Err(U64)"), "got: {}", res.output);
+        assert!(res.output.contains("fn raw(n: U64) -> U64"), "got: {}", res.output);
+        assert!(res.output.contains("E-SYN-NO-UNSAFE"), "got: {}", res.output);
+        assert!(res.edits.iter().any(|e| e.kind == MigrationKind::RewriteUnsafeKeyword));
+        let second = migrate_v0_to_v1(&res.output);
+        assert!(!second.changed && second.edits.is_empty() && second.output == res.output);
     }
 }

@@ -37,10 +37,15 @@ pub struct ParseDiagnostic {
 }
 
 impl ParseDiagnostic {
-    /// Converts this diagnostic into a `gift_ir::Diagnostic` when a canonical `DiagCode` is set.
+    /// Converts this diagnostic into a `gift_ir::Diagnostic`, defaulting uncoded syntax errors
+    /// to `DiagCode::ESynChainAssign` (the canonical `E-SYN-UNEXPECTED-TOKEN` bucket in `gift-ir`).
     #[must_use]
     pub fn to_ir_diagnostic(&self) -> Option<Diagnostic> {
-        Some(Diagnostic::new(self.code?, self.span, self.message.clone()))
+        Some(Diagnostic::new(
+            self.code.unwrap_or(DiagCode::ESynChainAssign),
+            self.span,
+            self.message.clone(),
+        ))
     }
 }
 
@@ -212,10 +217,13 @@ pub const fn token_to_asi_class(kind: TokenKind) -> AsiClass {
         T::LBrace => AsiClass::OpenDelim(DelimKind::Brace),
         T::RBrace => AsiClass::CloseDelim(DelimKind::Brace),
         T::Dot | T::PipeGt | T::QuestionQuestion | T::KwElse | T::KwBy | T::Arrow
-        | T::PipePipe | T::AmpAmp | T::Implies | T::Iff => AsiClass::BinaryContinuation,
+        | T::PipePipe | T::AmpAmp | T::Implies | T::Iff
+        | T::Plus | T::Minus | T::Star | T::Slash | T::Percent
+        | T::EqEq | T::BangEq | T::Lt | T::LtEq | T::GtEq
+        | T::DotDot | T::DotDotEq | T::Pipe | T::Caret | T::Amp | T::Shl | T::Shr => AsiClass::BinaryContinuation,
         T::LowerIdent | T::UpperIdent | T::Underscore | T::KwIn | T::IntLit | T::DecLit
         | T::FloatLit | T::UnitLit | T::StringLit | T::StringEnd | T::KwTrue | T::KwFalse
-        | T::KwBreak | T::KwContinue | T::KwDecide | T::Question | T::Gt | T::Shr => AsiClass::CanEndStmt,
+        | T::KwBreak | T::KwContinue | T::KwDecide | T::Question | T::Gt => AsiClass::CanEndStmt,
         _ => AsiClass::LinePrefix,
     }
 }
@@ -1535,5 +1543,34 @@ mod tests {
         ] {
             assert_eq!(parse(src).cst.text(), src, "lossless roundtrip failed on: {src:?}");
         }
+    }
+
+    #[test]
+    fn parses_multiline_binary_exprs_and_preserves_uncoded_ir_diagnostics() {
+        let src = concat!(
+            "fn calc(a: Int, b: Int, c: Int) -> Bool {\n",
+            "  bind x = a\n",
+            "    + b\n",
+            "    * c\n",
+            "    - 1\n",
+            "    / 2\n",
+            "    % 3\n",
+            "  bind y = x\n",
+            "    & 7\n",
+            "    | 8\n",
+            "    ^ 1\n",
+            "    << 2\n",
+            "    >> 1\n",
+            "  y\n",
+            "    == 0\n",
+            "}\n",
+        );
+        let res = parse(src);
+        assert!(res.is_ok(), "unexpected parse errors: {:?}", res.diagnostics);
+
+        let broken = parse("fn broken( -> Int { }\n");
+        assert!(!broken.diagnostics.is_empty());
+        assert!(broken.diagnostics.iter().any(|d| d.code.is_none()));
+        assert_eq!(broken.to_ir_diagnostics().len(), broken.diagnostics.len());
     }
 }

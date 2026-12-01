@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Gift Extreme Binary-Size Release Builder (L1 + L2 + L3 + L4)
 # L1: [profile.release] opt-level="z", lto="fat", codegen-units=1, panic="abort", strip="symbols"
-# L2: default-features=false surgical dependency pruning across all 16 Tier-2 crates
+# L2: default-features=false surgical dependency pruning across all 5 external-dep Tier-2 crates (16 industrial wheels)
 # L3: host-arch default Cranelift (--features cranelift-cross for on-demand 3-arch cross-compiler)
 # L4: --gc-sections + post-link ELF section strip + optional nightly build-std + optional UPX
 

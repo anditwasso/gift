@@ -2,16 +2,90 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type ObserveHandle {
-  #1 id: I64
-  #2 epoch: I64
+type TraceContext {
+  #1 trace_id_hi: I64
+  #2 trace_id_lo: I64
+  #3 span_id: I64
+  #4 parent_span_id: I64
+  #5 trace_flags: I64
+}
+
+type SpanRecord {
+  #1 span_id: I64
+  #2 start_ns: I64
+  #3 end_ns: I64
+  #4 status_code: I64
+  #5 redacted_fields: I64
+}
+
+type SamplePolicy {
+  #1 sample_bps: I64
+  #2 force_on_error: I64
 }
 
 port ObservePort {
-  fn version() -> I64
-  fn check_ready(h: ObserveHandle) -> Bool
+  fn emit_span(ctx: TraceContext, span: SpanRecord) -> Bool
+  fn record_metric(metric_id: I64, value: I64) -> Bool
+  fn flush_traces() -> I64
 }
 
-fn default_handle() -> ObserveHandle {
-  ObserveHandle { id: 1, epoch: 1 }
+/// Returns true iff the W3C TraceContext has a non-zero trace ID and non-zero span ID.
+fn is_valid_trace(ctx: TraceContext) -> Bool {
+  when ctx.span_id == 0 {
+    false
+  } else when ctx.trace_id_hi == 0 {
+    ctx.trace_id_lo != 0
+  } else {
+    true
+  }
+}
+
+/// Returns true iff the W3C sampled flag (bit 0) is set.
+fn is_sampled(ctx: TraceContext) -> Bool {
+  always non_neg_flags: ctx.trace_flags >= 0
+  (ctx.trace_flags % 2) == 1
+}
+
+/// Computes the non-negative duration of a finished span in nanoseconds.
+fn span_duration_ns(span: SpanRecord) -> I64 {
+  always ordered_timestamps: span.end_ns >= span.start_ns
+  never inverted_timestamps: span.end_ns < span.start_ns
+  bind dur = span.end_ns - span.start_ns
+  keep non_neg_duration: dur >= 0
+  dur
+}
+
+/// Decides whether a trace should be sampled based on basis-point rate and error override.
+fn should_sample(trace_id_lo: I64, status_code: I64, policy: SamplePolicy) -> Bool {
+  always valid_rate_lo: policy.sample_bps >= 0
+  always valid_rate_hi: policy.sample_bps <= 10000
+  when policy.force_on_error != 0 {
+    when status_code != 0 {
+      true
+    } else {
+      bind raw = trace_id_lo % 10000
+      bind bucket = when raw < 0 { raw + 10000 } else { raw }
+      bucket < policy.sample_bps
+    }
+  } else {
+    bind raw = trace_id_lo % 10000
+    bind bucket = when raw < 0 { raw + 10000 } else { raw }
+    bucket < policy.sample_bps
+  }
+}
+
+/// Derives a child TraceContext preserving trace ID and flags with a new span ID.
+fn child_context(parent: TraceContext, new_span_id: I64) -> TraceContext {
+  always non_zero_child: new_span_id != 0
+  always distinct_span: new_span_id != parent.span_id
+  never zero_child_span: new_span_id == 0
+  bind child = TraceContext {
+    trace_id_hi: parent.trace_id_hi,
+    trace_id_lo: parent.trace_id_lo,
+    span_id: new_span_id,
+    parent_span_id: parent.span_id,
+    trace_flags: parent.trace_flags
+  }
+  keep preserves_parent: child.parent_span_id == parent.span_id
+  child
 }

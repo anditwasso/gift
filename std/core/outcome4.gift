@@ -2,16 +2,93 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type Outcome4Handle {
-  #1 id: I64
-  #2 epoch: I64
+/// Four-way structured execution outcome:
+/// tag 0 = Ok(value), 1 = Fail(code), 2 = Cancel(code), 3 = Halt(code).
+type Outcome4 {
+  #1 tag: I64
+  #2 value: I64
+  #3 code: I64
 }
 
-port Outcome4Port {
-  fn version() -> I64
-  fn check_ready(h: Outcome4Handle) -> Bool
+/// Constructs an Ok outcome carrying `val`.
+fn outcome_ok(val: I64) -> Outcome4 {
+  bind out = Outcome4 { tag: 0, value: val, code: 0 }
+  keep is_ok_tag: out.tag == 0
+  keep zero_code: out.code == 0
+  out
 }
 
-fn default_handle() -> Outcome4Handle {
-  Outcome4Handle { id: 1, epoch: 1 }
+/// Constructs a recoverable Fail outcome carrying a non-zero error code.
+fn outcome_fail(code: I64) -> Outcome4 {
+  always non_zero_code: code != 0
+  never zero_fail_code: code == 0
+  bind out = Outcome4 { tag: 1, value: 0, code: code }
+  keep is_fail_tag: out.tag == 1
+  out
+}
+
+/// Constructs a cooperative Cancel outcome carrying a cancellation reason code.
+fn outcome_cancel(code: I64) -> Outcome4 {
+  bind out = Outcome4 { tag: 2, value: 0, code: code }
+  keep is_cancel_tag: out.tag == 2
+  out
+}
+
+/// Constructs an unrecoverable Halt outcome carrying a non-zero fault code.
+fn outcome_halt(code: I64) -> Outcome4 {
+  always non_zero_code: code != 0
+  never zero_halt_code: code == 0
+  bind out = Outcome4 { tag: 3, value: 0, code: code }
+  keep is_halt_tag: out.tag == 3
+  out
+}
+
+/// Returns true iff `o` is Ok (tag == 0).
+fn is_ok(o: Outcome4) -> Bool {
+  o.tag == 0
+}
+
+/// Returns true iff `o` is Fail (tag == 1).
+fn is_fail(o: Outcome4) -> Bool {
+  o.tag == 1
+}
+
+/// Returns true iff `o` is Cancel (tag == 2).
+fn is_cancel(o: Outcome4) -> Bool {
+  o.tag == 2
+}
+
+/// Returns true iff `o` is Halt (tag == 3).
+fn is_halt(o: Outcome4) -> Bool {
+  o.tag == 3
+}
+
+/// Returns true iff `o` is Cancel or Halt (requires supervisor boundary).
+fn is_non_recoverable(o: Outcome4) -> Bool {
+  always valid_lo: o.tag >= 0
+  always valid_hi: o.tag <= 3
+  o.tag >= 2
+}
+
+/// Joins two outcomes along the monotone severity lattice Ok(0) < Fail(1) < Cancel(2) < Halt(3).
+fn outcome_join_severity(a: Outcome4, b: Outcome4) -> Outcome4 {
+  always a_valid_lo: a.tag >= 0
+  always a_valid_hi: a.tag <= 3
+  always b_valid_lo: b.tag >= 0
+  always b_valid_hi: b.tag <= 3
+  bind res = when b.tag > a.tag { b } else { a }
+  keep ge_a: res.tag >= a.tag
+  keep ge_b: res.tag >= b.tag
+  res
+}
+
+/// Returns the contained Ok value, or `fallback` for Fail/Cancel/Halt.
+fn outcome_unwrap_or(o: Outcome4, fallback: I64) -> I64 {
+  always valid_lo: o.tag >= 0
+  always valid_hi: o.tag <= 3
+  when o.tag == 0 {
+    o.value
+  } else {
+    fallback
+  }
 }

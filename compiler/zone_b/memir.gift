@@ -1,11 +1,90 @@
 /// Self-hosted Gift compiler module (ZoneB)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 MemIR linear-use ownership and loan transition verifier
 
+/// Ownership state for a MemIR place:
+/// state 0=Uninit, 1=Owned, 2=SharedBorrowed, 3=MutBorrowed, 4=Moved.
 type PlaceState {
-  #1 revision: I64
-  #2 status: I64
+  #1 place_id: I64
+  #2 state: I64
+  #3 active_loans: I64
+  #4 status: I64
+  #5 revision: I64
 }
 
-fn check_loans(s: PlaceState) -> PlaceState {
-  PlaceState { revision: s.revision + 1, status: 0 }
+/// Returns 1 iff the place can be read without violating aliasing or use-after-move.
+fn can_read_place(p: PlaceState) -> I64 {
+  always valid_state_lo: p.state >= 0
+  never invalid_state_hi: p.state > 4
+  when p.state == 1 {
+    1
+  } else when p.state == 2 {
+    1
+  } else {
+    0
+  }
+}
+
+/// Returns 1 iff the place is exclusively owned with zero active loans and can be moved.
+fn can_move_place(p: PlaceState) -> I64 {
+  always non_neg_loans: p.active_loans >= 0
+  when p.state == 1 {
+    when p.active_loans == 0 { 1 } else { 0 }
+  } else {
+    0
+  }
+}
+
+/// Acquires a shared loan on an Owned or SharedBorrowed place, rejecting MutBorrowed/Moved/Uninit.
+fn acquire_shared_loan(p: PlaceState) -> PlaceState {
+  always non_neg_loans: p.active_loans >= 0
+  bind ok = can_read_place(p)
+  bind next_state = when ok == 1 { 2 } else { p.state }
+  bind next_loans = when ok == 1 { p.active_loans + 1 } else { p.active_loans }
+  bind err = when ok == 1 { 0 } else { 1 }
+  bind next = PlaceState {
+    place_id: p.place_id,
+    state: next_state,
+    active_loans: next_loans,
+    status: p.status | err,
+    revision: p.revision + 1
+  }
+  keep monotonic_rev: next.revision == p.revision + 1
+  keep non_neg_next_loans: next.active_loans >= 0
+  next
+}
+
+/// Releases one active shared loan, restoring Owned state when active_loans reaches 0.
+fn release_shared_loan(p: PlaceState) -> PlaceState {
+  always has_active_loan: p.active_loans > 0
+  always is_shared: p.state == 2
+  never zero_loans: p.active_loans == 0
+  bind rem = p.active_loans - 1
+  bind next_state = when rem == 0 { 1 } else { 2 }
+  bind next = PlaceState {
+    place_id: p.place_id,
+    state: next_state,
+    active_loans: rem,
+    status: p.status,
+    revision: p.revision + 1
+  }
+  keep decremented_loans: next.active_loans == p.active_loans - 1
+  keep monotonic_rev: next.revision == p.revision + 1
+  next
+}
+
+/// Performs a linear-use move transition (Owned -> Moved), flagging double-move or borrowed-move errors.
+fn check_loans(p: PlaceState) -> PlaceState {
+  always non_neg_loans: p.active_loans >= 0
+  bind ok = can_move_place(p)
+  bind next_state = when ok == 1 { 4 } else { p.state }
+  bind err = when ok == 1 { 0 } else { 2 }
+  bind next = PlaceState {
+    place_id: p.place_id,
+    state: next_state,
+    active_loans: p.active_loans,
+    status: p.status | err,
+    revision: p.revision + 1
+  }
+  keep monotonic_rev: next.revision == p.revision + 1
+  next
 }

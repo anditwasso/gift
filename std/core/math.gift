@@ -2,16 +2,76 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type MathHandle {
-  #1 id: I64
-  #2 epoch: I64
+type DivMod {
+  #1 quotient: I64
+  #2 remainder: I64
 }
 
-port MathPort {
-  fn version() -> I64
-  fn check_ready(h: MathHandle) -> Bool
+type MathRange {
+  #1 lo: I64
+  #2 hi: I64
 }
 
-fn default_handle() -> MathHandle {
-  MathHandle { id: 1, epoch: 1 }
+/// Returns the non-negative absolute value of x.
+fn abs_i64(x: I64) -> I64 {
+  bind res = when x < 0 { 0 - x } else { x }
+  keep non_negative: res >= 0
+  res
+}
+
+/// Returns the smaller of two 64-bit signed integers.
+fn min_i64(a: I64, b: I64) -> I64 {
+  bind res = when a <= b { a } else { b }
+  keep le_a: res <= a
+  keep le_b: res <= b
+  res
+}
+
+/// Returns the larger of two 64-bit signed integers.
+fn max_i64(a: I64, b: I64) -> I64 {
+  bind res = when a >= b { a } else { b }
+  keep ge_a: res >= a
+  keep ge_b: res >= b
+  res
+}
+
+/// Clamps x to the inclusive interval [lo, hi].
+fn clamp_i64(x: I64, lo: I64, hi: I64) -> I64 {
+  always valid_bounds: lo <= hi
+  never inverted_bounds: lo > hi
+  bind res = when x < lo { lo } else when x > hi { hi } else { x }
+  keep in_lower: res >= lo
+  keep in_upper: res <= hi
+  res
+}
+
+/// Returns the sign of x: -1 for negative, 0 for zero, 1 for positive.
+fn sign_i64(x: I64) -> I64 {
+  when x < 0 { 0 - 1 } else when x > 0 { 1 } else { 0 }
+}
+
+/// Computes the greatest common divisor of two non-negative integers via Euclid's algorithm.
+fn gcd_i64(a: I64, b: I64) -> I64 {
+  always non_neg_a: a >= 0
+  always non_neg_b: b >= 0
+  bind res = when b == 0 {
+    a
+  } else {
+    gcd_i64(b, a % b)
+  }
+  keep non_neg_gcd: res >= 0
+  res
+}
+
+/// Computes non-negative integer division and remainder with division-by-zero protection.
+fn div_mod_i64(a: I64, b: I64) -> DivMod {
+  always non_neg_a: a >= 0
+  always pos_divisor: b > 0
+  never zero_divisor: b == 0
+  bind q = a / b
+  bind r = a % b
+  bind out = DivMod { quotient: q, remainder: r }
+  keep exact_identity: out.quotient * b + out.remainder == a
+  keep rem_in_range: out.remainder >= 0
+  out
 }

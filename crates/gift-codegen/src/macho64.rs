@@ -5,7 +5,7 @@ use std::fmt;
 
 use gift_ir::module::UpqModule;
 
-use crate::aarch64::{A64Error, A64TargetOs, CompiledA64, compile_module_aarch64};
+use crate::aarch64::{A64Error, A64TargetOs, CompiledA64, compile_module_aarch64, patch_adrp_bss};
 
 pub const MH_MAGIC_64: u32 = 0xFEED_FACF;
 pub const CPU_TYPE_ARM64: u32 = 0x0100_000C;
@@ -29,7 +29,9 @@ pub const LC_MAIN: u32 = 0x8000_0028;
 
 const VM_PROT_NONE: u32 = 0;
 const VM_PROT_READ: u32 = 1;
+const VM_PROT_WRITE: u32 = 2;
 const VM_PROT_EXECUTE: u32 = 4;
+const MACHO_BSS_ARENA_SIZE: u64 = 0x1_0000;
 const SECT_TEXT_FLAGS: u32 = 0x8000_0400;
 const DYLD_PATH: &str = "/usr/lib/dyld";
 const LIBSYSTEM_PATH: &str = "/usr/lib/libSystem.B.dylib";
@@ -135,25 +137,40 @@ fn read_u64_le(buf: &[u8], off: usize, ctx: &'static str) -> Result<u64, MachoEr
 /// Emits a complete macOS ARM64 Mach-O 64-bit executable from a compiled [`CompiledA64`] image.
 #[must_use]
 pub fn emit_macho64_from_image(image: &CompiledA64) -> Vec<u8> {
+    let mut code = image.code.clone();
+    let has_bss = !image.bss_fixups.is_empty();
     let dylinker_cmd_size = align_up_8(12 + DYLD_PATH.len() + 1);
     let dylib_cmd_size = align_up_8(24 + LIBSYSTEM_PATH.len() + 1);
     let text_cmd_size = MACHO_SEGMENT64_SIZE + MACHO_SECTION64_SIZE;
-    let sizeofcmds = (MACHO_SEGMENT64_SIZE * 2 + text_cmd_size + dylinker_cmd_size + dylib_cmd_size + MACHO_MAIN_CMD_SIZE) as u32;
+    let extra_segs = if has_bss { 1 } else { 0 };
+    let ncmds: u32 = 6 + extra_segs as u32;
+    let sizeofcmds = (MACHO_SEGMENT64_SIZE * (2 + extra_segs) + text_cmd_size + dylinker_cmd_size + dylib_cmd_size + MACHO_MAIN_CMD_SIZE) as u32;
 
-    let code_len = image.code.len() as u64;
+    let code_len = code.len() as u64;
     let text_seg_size = align_up_u64(MACHO_TEXT_FILE_OFFSET + code_len, MACHO_PAGE_SIZE);
+    let bss_vmaddr = MACHO_TEXT_VMADDR + text_seg_size;
+    if has_bss {
+        for &inst_offset in &image.bss_fixups {
+            let pc_vaddr = MACHO_TEXT_VMADDR + MACHO_TEXT_FILE_OFFSET + (inst_offset as u64);
+            patch_adrp_bss(&mut code, inst_offset, pc_vaddr, bss_vmaddr);
+        }
+    }
+    let linkedit_vmaddr = if has_bss { bss_vmaddr + MACHO_BSS_ARENA_SIZE } else { bss_vmaddr };
     let total_file_size = (text_seg_size + MACHO_PAGE_SIZE) as usize;
     let entryoff = MACHO_TEXT_FILE_OFFSET + (image.entry_offset as u64);
     let mut out = Vec::with_capacity(total_file_size);
 
-    push_u32(&mut out, &[MH_MAGIC_64, CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, MH_EXECUTE, 6, sizeofcmds, MH_FLAGS_DEFAULT, 0]);
+    push_u32(&mut out, &[MH_MAGIC_64, CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, MH_EXECUTE, ncmds, sizeofcmds, MH_FLAGS_DEFAULT, 0]);
     push_segment64(&mut out, MACHO_SEGMENT64_SIZE as u32, "__PAGEZERO", [0, MACHO_TEXT_VMADDR, 0, 0], VM_PROT_NONE, 0);
     push_segment64(&mut out, text_cmd_size as u32, "__TEXT", [MACHO_TEXT_VMADDR, text_seg_size, 0, text_seg_size], VM_PROT_READ | VM_PROT_EXECUTE, 1);
     out.extend_from_slice(&fixed_name_16("__text"));
     out.extend_from_slice(&fixed_name_16("__TEXT"));
     push_u64(&mut out, &[MACHO_TEXT_VMADDR + MACHO_TEXT_FILE_OFFSET, code_len]);
     push_u32(&mut out, &[MACHO_TEXT_FILE_OFFSET as u32, 2, 0, 0, SECT_TEXT_FLAGS, 0, 0, 0]);
-    push_segment64(&mut out, MACHO_SEGMENT64_SIZE as u32, "__LINKEDIT", [MACHO_TEXT_VMADDR + text_seg_size, MACHO_PAGE_SIZE, text_seg_size, MACHO_PAGE_SIZE], VM_PROT_READ, 0);
+    if has_bss {
+        push_segment64(&mut out, MACHO_SEGMENT64_SIZE as u32, "__DATA", [bss_vmaddr, MACHO_BSS_ARENA_SIZE, 0, 0], VM_PROT_READ | VM_PROT_WRITE, 0);
+    }
+    push_segment64(&mut out, MACHO_SEGMENT64_SIZE as u32, "__LINKEDIT", [linkedit_vmaddr, MACHO_PAGE_SIZE, text_seg_size, MACHO_PAGE_SIZE], VM_PROT_READ, 0);
 
     let dylinker_start = out.len();
     push_u32(&mut out, &[LC_LOAD_DYLINKER, dylinker_cmd_size as u32, 12]);
@@ -171,7 +188,7 @@ pub fn emit_macho64_from_image(image: &CompiledA64) -> Vec<u8> {
     push_u64(&mut out, &[entryoff, 0]);
 
     out.resize(MACHO_TEXT_FILE_OFFSET as usize, 0);
-    out.extend_from_slice(&image.code);
+    out.extend_from_slice(&code);
     out.resize(total_file_size, 0);
     out
 }
