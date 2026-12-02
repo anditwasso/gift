@@ -5,9 +5,33 @@ on:
     branches:
       - main
       - feat/**
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'website/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/pages.yml'
+      - 'LICENSE*'
+      - 'LICENSES/**'
+      - 'NOTICE'
+      - 'CLA.md'
+      - 'CITATION.cff'
+      - 'REUSE.toml'
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'website/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/pages.yml'
+      - 'LICENSE*'
+      - 'LICENSES/**'
+      - 'NOTICE'
+      - 'CLA.md'
+      - 'CITATION.cff'
+      - 'REUSE.toml'
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:

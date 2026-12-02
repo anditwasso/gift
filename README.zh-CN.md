@@ -16,14 +16,14 @@ Gift 是一门静态检查的系统编程语言，拥有冻结的 **21 关键字
   </picture>
 </p>
 
-## 纯意图源码 vs. 确定性 Rust-0 输出
+## 为什么选择 Gift：纯意图内核 vs. 手写等价防御性 Rust
 
-使用纯意图语法、匿名契约、记录展开（record spread）与多态 `print` 编写一段简洁的复式记账转账函数：
+Gift 采用**选择性控制（Selective Control）**：你只需声明领域规则（`always`、`keep`、`never`）与值语义——没有 `'a` 生命周期、没有 `&mut`、没有 `;`、没有 `unsafe`，也没有 `Result` / `checked_*` 样板。以 `01_payment_ledger.gift` 为例，`giftc eject` 会将其自动导出为 **3 个 crate、7 个文件的 `#![no_std]` `#![forbid(unsafe_code)]` Rust 工作区**（仅 `core_domain/src/lib.rs` 即达 `116` 行）：
 
 <table>
 <tr>
-<th>Gift 纯意图源码</th>
-<th>生成的 Rust-0 核心（<code>#![no_std]</code>，0 依赖）</th>
+<th>Gift 纯意图内核</th>
+<th>等价手写确定性 Rust 核心</th>
 </tr>
 <tr>
 <td>
@@ -38,22 +38,17 @@ type Ledger {
 
 /// Transfers `amt` while conserving `total`.
 fn transfer(l: Ledger, amt: Int) -> Ledger {
-  always: amt >= 0
-  always: l.from_bal >= amt
-  never: l.from_bal - amt < 0
+  always amt >= 0
+  always l.from_bal >= amt
+  never l.from_bal - amt < 0
+
   bind next = Ledger {
     ..l,
     from_bal: l.from_bal - amt,
     to_bal: l.to_bal + amt,
   }
-  keep: next.from_bal + next.to_bal == next.total
+  keep next.from_bal + next.to_bal == next.total
   next
-}
-
-fn main() {
-  bind l = Ledger { from_bal: 1000, to_bal: 250, total: 1250 }
-  bind settled = transfer(l, 150)
-  print(settled.to_bal)
 }
 ```
 
@@ -64,23 +59,49 @@ fn main() {
 #![no_std]
 #![forbid(unsafe_code)]
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct Ledger {
     pub from_bal: i64,
     pub to_bal: i64,
     pub total: i64,
 }
 
-#[must_use]
-pub fn transfer(l: Ledger, amt: i64) -> Result<Ledger, DomainError> {
-    if amt < 0 || l.from_bal < amt {
-        return Err(DomainError::invalid_input());
+#[repr(u8)]
+pub enum DomainError {
+    ArithmeticOverflow,
+    ContractViolation,
+}
+
+pub fn transfer(
+    ledger: Ledger,
+    amount: i64,
+) -> Result<Ledger, DomainError> {
+    if amount < 0 || ledger.from_bal < amount {
+        return Err(DomainError::ContractViolation);
     }
-    let from_bal = l.from_bal.checked_sub(amt).ok_or_else(DomainError::overflow)?;
-    let to_bal = l.to_bal.checked_add(amt).ok_or_else(DomainError::overflow)?;
-    let next = Ledger { from_bal, to_bal, total: l.total };
-    if next.from_bal.checked_add(next.to_bal) != Some(next.total) {
-        return Err(DomainError::contract_violation());
+    let from_bal = ledger
+        .from_bal
+        .checked_sub(amount)
+        .ok_or(DomainError::ArithmeticOverflow)?;
+    if from_bal < 0 {
+        return Err(DomainError::ContractViolation);
+    }
+    let to_bal = ledger
+        .to_bal
+        .checked_add(amount)
+        .ok_or(DomainError::ArithmeticOverflow)?;
+    let next = Ledger {
+        from_bal,
+        to_bal,
+        total: ledger.total,
+    };
+    let sum = next
+        .from_bal
+        .checked_add(next.to_bal)
+        .ok_or(DomainError::ArithmeticOverflow)?;
+    if sum != next.total {
+        return Err(DomainError::ContractViolation);
     }
     Ok(next)
 }
@@ -90,20 +111,24 @@ pub fn transfer(l: Ledger, amt: i64) -> Result<Ledger, DomainError> {
 </tr>
 </table>
 
-如果省略借方扣减（仅写 `..l, to_bal: l.to_bal + amt` 而未从 `from_bal` 中减去 `amt`）并运行 `giftc verify`：
+| 对比维度 | Gift（`v0.3.0`） | 纯手写 Rust（仅 `rustc`） |
+| :--- | :--- | :--- |
+| **编写心智负担** | **21 个冻结关键字**；无 `'a`、无 `&mut`、无 `;`、无 `unsafe`、无满屏 `checked_*`；`..l` 展开更新；局部 `bind` 自动推导类型（公共边界保留领域签名以支持 `GFI2` 增量截断与 `GFABI1`）。 | 必须处理 `'a`、`&mut`、`Result`/`?`、手动 `checked_sub`/`checked_add`、错误枚举与 `#![no_std]`/`#![forbid(unsafe_code)]` 样板。 |
+| **确定性与安全性** | 领域级定宽 `Int` / `Decimal<S>`（核心区禁止平台相关 `usize`/`isize`）、Zone A 零堆分配 `--strict`、确定性 `UpqVm` 与 `Zone A <: Zone B <: Zone C` 隔离。 | Release 模式下整型默认静默回绕（Debug 下 panic），除非每处手写 `checked_*`；默认允许任意堆分配、浮点与环境 I/O。 |
+| **形式验证与独立审计** | 内联 `always`/`keep`/`never` 由双证反重言式/反空真 VC（`giftc verify`）检验，并由零依赖的 Wall 2 验证器（`gift-verifier`）独立验签 `GFC3-v1` 证书。 | 仅保证类型与内存安全；形式契约证明必须另配 Kani / Verus / Prusti 等外挂工具，且无独立证书格式。 |
+| **部署与零锁定退出** | 支持原生二进制（`ELF64`、`Mach-O64`、`PE32+`）、`Wasm32`，或通过 `giftc eject` 导出零运行时锁定的 `#![no_std]` Rust 2024 Cargo 工作区。 | 直接编译原生 Rust，拥有成熟的 `crates.io` 生态与 `1.0+` ABI 稳定性（详见[何时不该用 Gift](docs/concepts/WHEN_NOT_TO_USE_GIFT.md)）。 |
+
+验证 `examples/v1_showcase/01_payment_ledger.gift` 并用 Wall 2 独立验签 `GFC3-v1` 证书 —— 篡改任意 1 个字节都会故障关闭拦截：
 
 ```text
-error[E-VER-CONTRADICTION]: postcondition is falsifiable
-  --> ledger.gift:18:3
-   |
-13 |   bind next = Ledger { ..l, to_bal: l.to_bal + amt }
-   |                        --- source balance not debited
-18 |   keep: next.from_bal + next.to_bal == next.total
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ invariant broken
-   |
-   = witness: l.from_bal = 1000, l.to_bal = 250, l.total = 1250, amt = 150
-              => next.from_bal + next.to_bal = 1400 != 1250
-   = note: Wall 2 certificate emission aborted (fail-closed)
+$ giftc verify examples/v1_showcase/01_payment_ledger.gift --emit-gfc3 target/ledger.gfc3
+giftc verify OK: examples/v1_showcase/01_payment_ledger.gift (2 fn(s), 4 obligation(s) proved, emitted target/ledger.gfc3 (508 bytes))
+
+$ gift-verifier --verify-gfc3 target/ledger.gfc3 --artifact examples/v1_showcase/01_payment_ledger.gift
+gfc3: ACCEPTED steps=2 vc_sha256=c8ee319f... attestation=0decb32f...
+
+# 篡改已验签产物中的任意 1 个字节后重跑 Wall 2：
+error: gfc3: REJECTED (TargetDigestMismatch) attestation=04afcebd...
 ```
 
 ## 三区制（Zone A / B / C）选择性控制
@@ -132,7 +157,7 @@ Gift 不增加领域专用语法，也不膨胀 Wall-2 验证器，而是将十�
 
 ## 60 秒快速上手
 
-需要 [`rust-toolchain.toml`](rust-toolchain.toml) 中锁定的 Rust 工具链。
+可直接从 [`v0.3.0` 发布页](https://github.com/anditwasso/gift/releases/tag/v0.3.0)下载已签名的预编译二进制，或使用 [`rust-toolchain.toml`](rust-toolchain.toml) 中锁定的 Rust 工具链从源码构建：
 
 ```sh
 # 1. Build the compiler and isolated Wall 2 verifier
@@ -176,7 +201,7 @@ cargo run --locked -p giftc -- eject examples/v1_showcase/01_payment_ledger.gift
 
 Gift 严格区分当前已验证能力、活跃工程里程碑与根本性的数学边界。实时 crate 数量、Wall-2 指标与定理清单由[系统快照](docs/generated/SYSTEM_SNAPSHOT.md)自动生成；当前进展追踪于[项目状态](docs/i18n/zh-CN/PROJECT_STATUS.md)、[开放缺口](docs/i18n/zh-CN/OPEN_GAPS.md)与[路线图](docs/i18n/zh-CN/ROADMAP.md)。
 
-保证层级遵循严格格 `T0 < L1 < L2 < L2.5 < L3`，规范定义见 [`TRUST_BOUNDARY.md`](docs/i18n/zh-CN/TRUST_BOUNDARY.md)：`T0` 线协议/常量一致性加上三级全信息分形 MECE 验证（`S1`–`S6` 最小正交商集及 [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) 强制的 101/101 `OpCode` 完备覆盖）与 `L2` 实时 `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` 检查（配合 [`crates/gift-codegen/src/rust0/`](crates/gift-codegen/src/rust0/) 中的 6 子模块 Rust-0 发射器）已实时通过；`L1`（`96` 个 Lean 4 文件、`1,775` 条定理、`0 sorry`）在外部 CI（[`.github/workflows/lean4-and-mece-ci.yml`](.github/workflows/lean4-and-mece-ci.yml)）中执行实时 `lake build`，本地离线检查将其视为静态基线；`L2.5`/`L3` 提取与认证代码生成仍在 [`GAP-V3-01`](docs/i18n/zh-CN/OPEN_GAPS.md#1-active-engineering-gaps-v03---v10) 下开放。
+保证层级遵循严格格 `T0 < L1 < L2 < L2.5 < L3`，规范定义见 [`TRUST_BOUNDARY.md`](docs/i18n/zh-CN/TRUST_BOUNDARY.md)：`T0` 线协议/常量一致性加上三级全信息分形 MECE 验证（`S1`–`S6` 最小正交商集及 [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) 强制的 101/101 `OpCode` 完备覆盖）与 `L2` 实时 `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` 检查（配合 [`crates/gift-codegen/src/rust0/`](crates/gift-codegen/src/rust0/) 中的 6 子模块 Rust-0 发射器）已实时通过；`L1`（`97` 个 Lean 4 文件、`1,789` 条定理、`0 sorry`）在外部 CI（[`.github/workflows/lean4-and-mece-ci.yml`](.github/workflows/lean4-and-mece-ci.yml)）中执行实时 `lake build`，本地离线检查将其视为静态基线；`L2.5`/`L3` 提取与认证代码生成仍在 [`GAP-V3-01`](docs/i18n/zh-CN/OPEN_GAPS.md#1-active-engineering-gaps-v03---v10) 下开放。
 
 ## 许可协议与贡献
 
