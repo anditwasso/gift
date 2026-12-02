@@ -5,137 +5,42 @@
 
 # Gift 提取宪法原则、规则与标准（SSOT）
 
-本文档的规范性英文原件由 `python3 scripts/extract_constitution_and_standards.py --write` 从现行 Gift 单体仓库机械生成，并在 CI 中由 `python3 scripts/extract_constitution_and_standards.py --check` 校验。下述每一项计数、预算、清单行与锚点均直接提取自源码。
+运行 `python -B scripts/extract_constitution_and_standards.py --write` 可重新生成英文页面。`--json` 模式导出当前源码清单。
 
 ## 1. 宪法摘要快照
 
-| 领域 | 指标 | 实测实时值 |
-| --- | --- | --- |
-| 形式化证明（Lean 4） | 模块数 / 定理数（公开 + 私有） | `96` 个模块 / 总计 `1,842` 条（`1,769` 条公开 + `73` 条私有） |
-| 形式化证明（Lean 4） | 可靠性（`sorry` / 自定义 `axiom`） | `0` 个 `sorry`、`0` 条自定义 `axiom`（工具链 `leanprover/lean4:v4.36.0`） |
-| Wall 2 独立可信计算基（TCB） | Crate 数 / 实时 SLOC 对比预算 | `15` 个 crate（`1` 核心 + `1` 多路复用器 + `1` 验证器 + `12` 微内核），`7,861` / `8,020` SLOC（`FAIL`） |
-| Wall 2 TCB 气隙隔离 | 外部依赖 / `unsafe` 代码 | `0` 外部依赖（`AIR-GAPPED`），`#![forbid(unsafe_code)]` = `True`，`#![no_std]` 库 = `True` |
-| Cargo 工作区 | Crate 总数（Wall 1 / Wall 2） | `27` 个 crate（`12` 个 Wall 1 + `15` 个 Wall 2），Rust 总 SLOC `113,797` |
-| Tier-2 Rust 工业轮子 | 直接可选外部 Crate | `16` 个 crate（Wall 1 `--no-default-features` 自举构建 = `0` 个外部 crate） |
-| Gift v1.0 表层契约 | 词表 / IR / 线协议 / 诊断 | `21` 个关键字（`17+2+2`）、`128`-bit `UpqNode`（`101` 个操作码）、`17` 个线协议结构、`98` 个诊断码、`64` 个红队向量 |
-| 现行 `.gift` 语料库 | `std` / `compiler` / `examples/v1_showcase` | `58` 个标准库模块、`10` 个编译器模块、`7` 个示例应用 |
-| 核心安全与架构原则 | 已验证锚定原则 | `8/8` 已验证 |
+当前政策见[治理契约](../../GOVERNANCE.md)与[文档权威映射](DOCS_ARCHITECTURE.md)。
 
 ## 2. Lean 4 形式化验证清单
 
-- **工具链**：`leanprover/lean4:v4.36.0`（`machine_verified_lake_build=True`）
-- **总计**：`96` 个 `.lean` 模块、`31,596` 行、`1,769` 条公开定理、`73` 条私有定理、总计 `1,842` 条定理
-- **零信任公理与 Sorry 审计**：`0` 个 `sorry`/`admit`、`0` 条自定义 `axiom`、允许公理集 = `propext, Classical.choice, Quot.sound`、已审计声明数 = `26,731`
-- **注册表一致性（`spec/machine/proof_registry_v1.json`）**：已索引 `96` 个模块 / `1,769` 条公开定理
+[定理总索引](../../proofs/THEOREM_INDEX.md)展示证明源文件清单和锁定的公理审计基线。[Lean 构建与公理审计](../../proofs/lean4/README.md)说明如何实测验证。
 
-| 命名空间 | 模块数 | 公开定理数 | 私有定理数 | 定理总数 | 代码行数 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `(root)` | 1 | 0 | 0 | 0 | 14 |
-| `Audit` | 2 | 35 | 0 | 35 | 1,139 |
-| `Gift` | 8 | 0 | 0 | 0 | 97 |
-| `Gift/Core` | 14 | 325 | 9 | 334 | 5,143 |
-| `Gift/Distributed` | 9 | 211 | 7 | 218 | 3,370 |
-| `Gift/Frontend` | 10 | 261 | 15 | 276 | 4,721 |
-| `Gift/Integration` | 9 | 180 | 0 | 180 | 4,317 |
-| `Gift/Refinement` | 3 | 33 | 9 | 42 | 819 |
-| `Gift/Security` | 8 | 121 | 1 | 122 | 1,901 |
-| `Gift/Semantics` | 13 | 238 | 23 | 261 | 4,558 |
-| `Gift/V1` | 11 | 191 | 4 | 195 | 2,884 |
-| `Gift/Wall2` | 8 | 174 | 5 | 179 | 2,633 |
+## 3. Wall 2 TCB 安全硬约束、SLOC 遥测与零依赖气隙
 
-## 3. Wall 2 TCB SLOC 预算、实时 SLOC 与零依赖气隙
+运行 `just dag` 和 `just sloc` 检查 [Wall 2 信任边界](../../TRUST_BOUNDARY.md)。[系统快照](../generated/SYSTEM_SNAPSHOT.md)将 SLOC 作为遥测数据展示。
 
-全部 15 个 Wall 2 TCB crate 均强制执行 `0` 外部依赖、`#![forbid(unsafe_code)]`、`0` 个 `unsafe` 词元、全部 14 个库 crate 启用 `#![no_std]`，以及零任意 LOC/SLOC 上限（SLOC 仅作实时遥测）。权威的逐 crate SLOC 表格见[系统快照](../generated/SYSTEM_SNAPSHOT.md)：
+## 4. 工作区 Crate 清单与 Tier-2 Rust 轮子
 
-- 核心与 CLI TCB（3 个 crate）：`crates/gift-tcb-core`（`2,558` / `2,000` SLOC，超出 `558` 记 `OVER`，0 个工作区依赖，`#![no_std]`）、`tcb/gift-verdict-mux`（`194` / `220` SLOC，`PASS`，依赖 `gift-tcb-core`，`#![no_std]`），以及 `bin/gift-verifier`（`378` / `400` SLOC，`PASS`，聚合 `gift-tcb-core`、`gift-verdict-mux` 与全部 12 个微内核的 CLI 二进制）。
-- 预算内微内核（9 个 crate，每个 `<= 450` SLOC，`#![no_std]`，唯一工作区依赖为 `gift-tcb-core`）：`gift-mk-mach-a64`（`240`）、`gift-mk-src-za`（`262`）、`gift-mk-mpk-x86`（`295`）、`gift-mk-epoch-lens`（`307`）、`gift-mk-mach-rv64`（`346`）、`gift-mk-mmio-svd`（`400`）、`gift-mk-mach-wasm`（`405`）、`gift-mk-memir`（`412`）与 `gift-mk-mach-x86`（`445`）。
-- 超出单 crate 预算的微内核（3 个 crate，`#![no_std]`，唯一工作区依赖为 `gift-tcb-core`）：`gift-mk-gpu-spirv`（`514` / `450`，`-64`）、`gift-mk-crypto-ct`（`535` / `450`，`-85`）与 `gift-mk-rtic-srp`（`570` / `450`，`-120`）。
+[系统快照](../generated/SYSTEM_SNAPSHOT.md)列出工作区 crate、信任边界、直接依赖与特性门禁。提取器的 JSON 清单包含 Cargo 元数据中的依赖版本要求。
 
-## 4. 工作区 Crate 清单（27 个 Crate）与 Tier-2 Rust 轮子
+## 5. Gift v1.0 表层词表与现行语料库
 
-工作区成员总计 `27` 个（`12` 个 Wall 1 + `15` 个 Wall 2，全部为 Rust Edition `2024`），Rust 总计 `113,797` SLOC。单一权威的逐 crate 拓扑表见[系统快照](../generated/SYSTEM_SNAPSHOT.md)：
-
-- Wall 1 不可信库（`crates/` 下 `10` 个 crate）：`gift-codegen`（`32,441` SLOC，`26` 个文件；Cranelift/`object`/`target-lexicon`/`wasm-*`）、`gift-ir`（`22,977` SLOC，`24` 个文件；`blake3`、`egg`）、`gift-syntax`（`11,602` SLOC，`12` 个文件；0 外部依赖）、`gift-runtime`（`8,518` SLOC，`14` 个文件；0 外部依赖）、`gift-verify`（`7,433` SLOC，`8` 个文件；0 外部依赖）、`gift-typeck`（`6,679` SLOC，`8` 个文件；0 外部依赖）、`gift-effect`（`4,834` SLOC，`7` 个文件；0 外部依赖）、`gift-mem`（`3,757` SLOC，`6` 个文件；0 外部依赖）、`gift-lsp`（`2,699` SLOC，`6` 个文件；`lsp-types`、`serde`、`serde_json`），以及 `gift-ops-core`（`2,425` SLOC，`7` 个文件；`serde`、`toml`）。
-- Wall 1 不可信二进制（`bin/` 下 `2` 个 crate）：`giftc`（`1,878` SLOC；`clap`、`miette`，链接全部 9 个核心编译器/运行时库）与 `gift-ops`（`693` SLOC；0 外部依赖，链接 `gift-ir` 与 `gift-ops-core`）。
-- Wall 2 气隙 TCB（`15` 个 crate，`7,861` SLOC，`0` 外部依赖）：`gift-tcb-core`、`gift-verdict-mux`、`gift-verifier` 以及第 3 节汇总的 12 个 `tcb/gift-mk-*` 微内核。
-
-### 4.1 Tier-2 工业级 Rust 轮子（Wall 1 可选特性门控）
-
-全部 `16` 个直接外部 crate 严格限制在 Wall 1 内，并置于可选 Cargo 特性门控之后（`--no-default-features` 自举构建 = `0` 外部 crate；Wall 2 TCB = `0` 外部 crate）。
-
-| 外部 Crate | 版本要求 | 可选特性门控 | 消费方 Wall 1 Crate |
-| --- | --- | --- | --- |
-| `blake3` | `^1.5` | `YES` | `gift-ir` |
-| `clap` | `^4` | `YES` | `giftc` |
-| `cranelift-codegen` | `^0.116` | `YES` | `gift-codegen` |
-| `cranelift-frontend` | `^0.116` | `YES` | `gift-codegen` |
-| `cranelift-module` | `^0.116` | `YES` | `gift-codegen` |
-| `cranelift-object` | `^0.116` | `YES` | `gift-codegen` |
-| `egg` | `^0.9` | `YES` | `gift-ir` |
-| `lsp-types` | `^0.97` | `YES` | `gift-lsp` |
-| `miette` | `^7` | `YES` | `giftc` |
-| `object` | `^0.36` | `YES` | `gift-codegen` |
-| `serde` | `^1` | `YES` | `gift-lsp`, `gift-ops-core` |
-| `serde_json` | `^1` | `YES` | `gift-lsp` |
-| `target-lexicon` | `^0.13` | `YES` | `gift-codegen` |
-| `toml` | `^0.8` | `YES` | `gift-ops-core` |
-| `wasm-encoder` | `^0.225` | `YES` | `gift-codegen` |
-| `wasmparser` | `^0.225` | `YES` | `gift-codegen` |
-
-## 5. Gift v1.0 表层词表与现行 `.gift` 语料库
-
-### 5.1 表层词表（`spec/machine/upq_spine_v1.json`）
-
-- **全局关键字（17）**：`type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`, `within`
-- **上下文关键字（2）**：`in`, `by`
-- **仅限循环关键字（2）**：`break`, `continue`
-- **唯一关键字总数**：`21`
-- **核心机器契约**：`128`-bit `UpqNode`、`101` 个操作码、`17` 个线协议结构、`98` 个诊断码、`64` 个红队向量
-
-### 5.2 标准库（`std/*/*.gift` — 58 个模块）
-
-| 类别 | 数量 | 模块列表 |
-| --- | ---: | --- |
-| `std/core/` | 15 | `bytes`, `cmp`, `core`, `decimal`, `fmt`, `hash`, `iter`, `math`, `num`, `option`, `outcome4`, `result`, `slice`, `str`, `unit` |
-| `std/data/` | 14 | `bounded`, `cbor`, `csv`, `duration`, `json`, `map`, `queue`, `ring`, `semver`, `set`, `time`, `tz`, `uuid`, `vec` |
-| `std/dist/` | 14 | `ai`, `auth`, `cache`, `cron`, `events`, `flags`, `observe`, `outbox`, `ratelimit`, `reconcile`, `sql`, `test`, `tx`, `ui` |
-| `std/sys/` | 15 | `async_io`, `crypto`, `env`, `fs`, `http`, `io`, `mmio`, `net`, `path`, `process`, `secret`, `signal`, `sync`, `tls`, `wasm` |
-
-### 5.3 自举编译器（`compiler/**/*.gift` — 10 个模块）
-
-- `compiler/bootstrap_driver.gift`
-- `compiler/zone_a/lexer.gift`
-- `compiler/zone_a/parser.gift`
-- `compiler/zone_a/tcb_check.gift`
-- `compiler/zone_b/effect.gift`
-- `compiler/zone_b/memir.gift`
-- `compiler/zone_b/typeck.gift`
-- `compiler/zone_c/codegen.gift`
-- `compiler/zone_c/ops.gift`
-- `compiler/zone_c/runtime.gift`
-
-### 5.4 示例应用（`examples/v1_showcase/` — 7 个应用）
-
-- `examples/v1_showcase/01_payment_ledger.gift`
-- `examples/v1_showcase/02_fib_compute.gift`
-- `examples/v1_showcase/03_outcome4_async.gift`
-- `examples/v1_showcase/04_ct_mac.gift`
-- `examples/v1_showcase/05_multifile_stdlib_app.gift`
-- `examples/v1_showcase/06_crypto_ledger_e2e.gift`
-- `examples/v1_showcase/07_full_stack_runtime_app.gift`
+[Clean Spec](../../spec/README.md)定义语言表层与线协议契约，[标准库目录](../reference/STDLIB_CATALOG.md)列出已交付模块，[编译器一致性语料](../../compiler/README.md)记录 Stage-0 夹具。
 
 ## 6. 核心架构与安全原则
 
-| 编号 | 原则 | 状态 | 现行仓库锚点 | 强制执行摘要 |
+锚点检查核对引用源中是否含有预期标记。执行证据由对应的构建或测试提供。
+
+| 编号 | 原则 | 锚点状态 | 仓库锚点 | 范围 |
 | --- | --- | --- | --- | --- |
-| `PRIN-01` | **GFC3-CERT-v1 携证代码（Proof-Carrying Code）协议** | `VERIFIED` | `crates/gift-tcb-core/src/gfc3.rs`, `crates/gift-verify/src/gfc3_emit.rs`, `proofs/lean4/Gift/Refinement/Gfc3WireRefinement.lean` | Wall 1 发射规范 `GFC3-CERT-v1` 证明证书；Wall 2 对 Wall 1 零信任并独立解析校验每份证书，由 Lean 4 L2 线协议精化定理支撑。 |
-| `PRIN-02` | **失效封闭的 `OsIoHost` 能力运行时** | `VERIFIED` | `crates/gift-runtime/src/os_runtime.rs` | 全部 OS I/O（文件系统、网络、环境变量、进程）均在默认拒绝的能力授予下经由 `OsIoHost` 中介；缺失能力时确定性失效封闭。 |
-| `PRIN-03` | **`GenerationalArena` UAF/ABA 内存安全** | `VERIFIED` | `crates/gift-runtime/src/arena.rs` | 运行时对象句柄在 `GenerationalArena` 中将槽位索引与单调代际计数器配对，以零 `unsafe` Rust 杜绝释放后使用（UAF）与 ABA 别名。 |
-| `PRIN-04` | **机密多语言脱敏与常量时间闭包** | `VERIFIED` | `crates/gift-codegen/src/polyglot_bindgen.rs`, `crates/gift-codegen/src/rust_bindgen.rs`, `crates/gift-codegen/src/ct_closure.rs` | `Secret<T>` 值在多语言绑定（Rust、TypeScript、Python、WIT）中强制脱敏 `Display`/`Debug` 格式化，并在 `ct_closure` 中实施常量时间数据流隔离。 |
-| `PRIN-05` | **Apple Silicon `LC_CODE_SIGNATURE` 临时 Mach-O 签名** | `VERIFIED` | `crates/gift-codegen/src/macho64.rs` | 原生 AArch64 Mach-O 发射器直接合成内嵌 `LC_CODE_SIGNATURE` SuperBlob 与 SHA-256 CodeDirectory，使二进制无需外部 `codesign` 即可在 Apple Silicon 原生执行。 |
-| `PRIN-06` | **原生 Windows PE32+（`pe64`）可执行文件发射** | `VERIFIED` | `crates/gift-codegen/src/pe64.rs` | 无需外部 Windows 链接器即可直接发射 PE32+ x86-64 二进制，支持从 Linux/macOS 宿主跨目标构建。 |
-| `PRIN-07` | **Stage-1 / Stage-2 确定性自举验证** | `VERIFIED` | `scripts/verify_bootstrap.py`, `compiler/bootstrap_driver.gift` | `compiler/**/*.gift` 中的自举编译器源码通过 `scripts/verify_bootstrap.py` 接受确定性 Stage-1 -> Stage-2 不动点（Fixed Point）验证。 |
-| `PRIN-08` | **五平面 SSOT 文档与治理架构** | `VERIFIED` | `BOUNDARY_MANIFEST.json`, `docs/governance/DOCS_ARCHITECTURE.md`, `GOVERNANCE.md` | 仓库权威划分为 5 个互不重叠的平面（Plane 1：规范/代码/证明、Plane 2：根契约、Plane 3：文档/ADR、Plane 4：生成投影、Plane 5：溯源归档），由 CI 同步/校验门控强制执行。 |
+| `PRIN-01` | **GFC3-CERT-v1 携证代码（Proof-Carrying Code）协议** | `PRESENT` | `crates/gift-tcb-core/src/gfc3.rs`, `crates/gift-verify/src/gfc3_emit.rs`, `proofs/lean4/Gift/Refinement/Gfc3WireRefinement.lean` | Wall 1 发射规范 `GFC3-CERT-v1` 证明证书；Wall 2 对 Wall 1 零信任并独立解析校验每份证书，由 Lean 4 L2 线协议精化定理支撑。 |
+| `PRIN-02` | **失效封闭的 `OsIoHost` 能力运行时** | `PRESENT` | `crates/gift-runtime/src/os_runtime.rs` | 全部 OS I/O（文件系统、网络、环境变量、进程）均在默认拒绝的能力授予下经由 `OsIoHost` 中介；缺失能力时确定性失效封闭。 |
+| `PRIN-03` | **`GenerationalArena` UAF/ABA 内存安全** | `PRESENT` | `crates/gift-runtime/src/arena.rs` | 运行时对象句柄在 `GenerationalArena` 中将槽位索引与单调代际计数器配对，以零 `unsafe` Rust 杜绝释放后使用（UAF）与 ABA 别名。 |
+| `PRIN-04` | **机密多语言脱敏与常量时间闭包** | `PRESENT` | `crates/gift-codegen/src/polyglot_bindgen.rs`, `crates/gift-codegen/src/rust_bindgen.rs`, `crates/gift-codegen/src/ct_closure.rs` | `Secret<T>` 值在多语言绑定（Rust、TypeScript、Python、WIT）中强制脱敏 `Display`/`Debug` 格式化，并在 `ct_closure` 中实施常量时间数据流隔离。 |
+| `PRIN-05` | **Apple Silicon `LC_CODE_SIGNATURE` 临时 Mach-O 签名** | `PRESENT` | `crates/gift-codegen/src/macho64.rs` | 原生 AArch64 Mach-O 发射器直接合成内嵌 `LC_CODE_SIGNATURE` SuperBlob 与 SHA-256 CodeDirectory，使二进制无需外部 `codesign` 即可在 Apple Silicon 原生执行。 |
+| `PRIN-06` | **原生 Windows PE32+（`pe64`）可执行文件发射** | `PRESENT` | `crates/gift-codegen/src/pe64.rs` | 无需外部 Windows 链接器即可直接发射 PE32+ x86-64 二进制，支持从 Linux/macOS 宿主跨目标构建。 |
+| `PRIN-07` | **永久 Rust 编译器与 Stage-0 验证** | `PRESENT` | `docs/adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md`, `scripts/verify_bootstrap.py` | ADR-078 锁定 Rust 编译器。Stage-0 夹具检查确定性与四目标执行一致性。 |
+| `PRIN-08` | **五平面 SSOT 文档与治理架构** | `PRESENT` | `BOUNDARY_MANIFEST.json`, `docs/governance/DOCS_ARCHITECTURE.md`, `GOVERNANCE.md` | 仓库权威划分为 5 个互不重叠的平面（Plane 1：规范/代码/证明、Plane 2：根契约、Plane 3：文档/ADR、Plane 4：生成投影、Plane 5：溯源归档），由 CI 同步/校验门控强制执行。 |
 
 ### 6.1 活跃代码生成目标（`BOUNDARY_MANIFEST.json`）
 

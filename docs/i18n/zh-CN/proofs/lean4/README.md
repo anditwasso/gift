@@ -6,9 +6,10 @@
 
 ## 1. 实机验证基线记录
 
-以下结果记录当前检出的 Lean 4.36.0 核验基线，可随时在本目录重新运行 `lake build` 与 `lake exe axiom-check` 复现：
-- **`lake build`**：全部 **95** 个 `.lean` 模块、**193** 个构建任务（jobs）100% 编译通过，共 **1,820** 条机器证明定理（**1,771** 条公开定理 + **49** 条私有定理；0 `sorry`、0 `admit`、0 自定义 `axiom`），涵盖 L1 抽象元理论核心与新增的 L2 线协议/IR 后端精化模块。
-- **`lake exe axiom-check`**：实机审计 **27,337** 条声明（覆盖全部核心 `Gift.*` 叶模块、`Gift/Refinement/*` L2 精化模块及 `Audit.GoldenVectors`），全部仅依赖 Lean 4 标准三公理 `[propext, Classical.choice, Quot.sound]`。
+在本目录执行 `lake build` 和 `lake exe axiom-check`，即可验证当前检出的版本。
+
+- **`lake build`** 编译 L1 抽象元理论与 L2 线协议和 IR 后端精化模块。定理总索引列出源文件清单、公开定理数量以及 `sorry`/`admit` 扫描结果。[定理总索引](../THEOREM_INDEX.md)
+- **`lake exe axiom-check`** 报告 `Gift` 导入树和 `Audit.GoldenVectors` 的实测声明数量。审计拒绝自定义公理，只允许传递依赖 `[propext, Classical.choice, Quot.sound]`。定理总索引记录锁定的审计基线。
 
 ## 2. Clean Spec v1.0 核心模块（`Gift/V1/`）与 L2 精化模块（`Gift/Refinement/`）
 

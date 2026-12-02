@@ -81,9 +81,20 @@ fn build_target_cranelift_exe_parses_and_links_native_binary() {
     let front = compile_frontend("clif_exe_smoke.gift", SMOKE_42).expect("frontend succeeds");
     let obj = emit_target_bytes(BuildTarget::CraneliftExe, &front.module)
         .expect("cranelift-exe object emit succeeds");
+    #[cfg(target_os = "linux")]
     assert!(
         obj.starts_with(b"\x7fELF"),
         "expected ELF64 relocatable object"
+    );
+    #[cfg(target_os = "macos")]
+    assert!(
+        obj.starts_with(&[0xCF, 0xFA, 0xED, 0xFE]) || obj.starts_with(&[0xFE, 0xED, 0xFA, 0xCF]),
+        "expected Mach-O64 relocatable object"
+    );
+    #[cfg(target_os = "windows")]
+    assert!(
+        obj.starts_with(&[0x64, 0x86]) || obj.starts_with(&[0x64, 0xAA]),
+        "expected COFF relocatable object"
     );
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

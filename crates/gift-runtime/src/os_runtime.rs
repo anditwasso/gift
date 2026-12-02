@@ -659,6 +659,9 @@ impl OsIoHost {
                     rel.display()
                 )));
             }
+            // Reject directories and non-regular targets before `File::open` (Windows returns PermissionDenied on dirs).
+            let pre_lstat = fs::symlink_metadata(&canon_target)?;
+            verify_regular_unlinked_file_meta(&pre_lstat, rel)?;
             let file = fs::File::open(&canon_target)?;
             let handle_meta = file.metadata()?;
             verify_regular_unlinked_file_meta(&handle_meta, rel)?;

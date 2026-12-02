@@ -48,7 +48,7 @@ Global options: `--help` / `-h` / `help`, `--version` / `-V`. Non-zero exit (`Ex
 | `cranelift` | `cranelift`, `cranelift-x86_64` | `a.cranelift.o` | Cranelift x86-64 Linux ELF64 relocatable object (`cranelift-backend` default) |
 | `cranelift-aarch64` | `cranelift-aarch64` | `a.cranelift.a64.o` | Cranelift AArch64 Linux ELF64 object (requires `--features cranelift-cross` on non-AArch64 hosts or full cross builds) |
 | `cranelift-riscv64` | `cranelift-riscv64` | `a.cranelift.rv64.o` | Cranelift RISC-V 64 Linux ELF64 object (requires `--features cranelift-cross`) |
-| `cranelift-exe` | `cranelift-exe` | `a.cranelift.out` | Cranelift native executable linked from Cranelift object (`cranelift-backend` default) |
+| `cranelift-exe` | `cranelift-exe` | `a.cranelift.out` | Host-native executable linked from a Cranelift object (`cranelift-backend` default) with `CC` (defaults to `cc`). Pass `-o <name>.exe` to run the output directly on Windows. |
 
 ## 2. Independent Wall 2 Verifier CLI (`gift-verifier`)
 

@@ -106,6 +106,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export CC="${CC:-gcc}"
+          fi
           features=()
           # The object tests emit x86 ELF even when CI runs on an ARM host.
           if [[ "$RUNNER_ARCH" == ARM64 ]]; then

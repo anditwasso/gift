@@ -70,6 +70,7 @@ CONSTITUTIONAL_SUBGATES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("scripts/check_rust2024_zone_matrix.py", ()),
     ("scripts/check_professionalism_and_hygiene.py", ()),
     ("scripts/sync_docs.py", ("--check",)),
+    ("scripts/extract_constitution_and_standards.py", ("--check",)),
     ("scripts/check_mece_blueprint.py", ()),
     ("scripts/check_semantic_mece.py", ()),
     ("scripts/check_i18n_sync.py", ("--check",)),

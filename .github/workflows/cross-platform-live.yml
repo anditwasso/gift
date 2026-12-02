@@ -58,7 +58,7 @@ jobs:
       - name: Run cross-target live verification harness
         run: python3 -B scripts/verify_cross_target_live.py
 
-      - name: Run bootstrap self-hosting verification
+      - name: Verify Stage-0 determinism and execution parity
         run: python3 -B scripts/verify_bootstrap.py
 
       - name: Run L2.5 TCB equivalence verification

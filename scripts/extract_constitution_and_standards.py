@@ -21,25 +21,19 @@ import argparse
 import difflib
 import json
 import re
-import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from check_star11_dag import check_attributes_and_unsafe, is_under_dir, run_cargo_metadata
+from check_tcb_sloc import measure_crate_sloc
+
 
 DEFAULT_OUTPUT_REL = "docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md"
 
-TCB_SLOC_BUDGETS: Dict[str, int] = {
-    "gift-tcb-core": 2000,
-    "gift-verdict-mux": 220,
-    "gift-verifier": 400,
-}
-MICROKERNEL_SLOC_BUDGET = 450
-
-
 # ---------------------------------------------------------------------------
-# Comment / SLOC Helpers (aligned with check_clean_spec.py & check_tcb_sloc.py)
+# Lean source inventory
 # ---------------------------------------------------------------------------
 def strip_lean_comments(src: str) -> str:
     """Strip Lean 4 `--` line comments and nested `/- ... -/` block comments."""
@@ -62,197 +56,6 @@ def strip_lean_comments(src: str) -> str:
     return "".join(out)
 
 
-def count_rust_sloc(src: str) -> int:
-    """Count non-empty, non-comment Rust source lines (matches check_tcb_sloc.py)."""
-    sloc = 0
-    has_code = False
-    i = 0
-    n = len(src)
-    block_depth = 0
-
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-
-        if block_depth > 0:
-            if ch == "/" and nxt == "*":
-                block_depth += 1
-                i += 2
-            elif ch == "*" and nxt == "/":
-                block_depth -= 1
-                i += 2
-            elif ch == "\n":
-                if has_code:
-                    sloc += 1
-                    has_code = False
-                i += 1
-            else:
-                i += 1
-            continue
-
-        if ch == "\n":
-            if has_code:
-                sloc += 1
-                has_code = False
-            i += 1
-            continue
-
-        if ch in (" ", "\t", "\r"):
-            i += 1
-            continue
-
-        if ch == "/" and nxt == "/":
-            i += 2
-            while i < n and src[i] != "\n":
-                i += 1
-            continue
-
-        if ch == "/" and nxt == "*":
-            block_depth = 1
-            i += 2
-            continue
-
-        raw_prefix = 0
-        if ch == "r":
-            raw_prefix = 1
-        elif ch in ("b", "c") and nxt == "r":
-            raw_prefix = 2
-
-        if raw_prefix > 0:
-            j = i + raw_prefix
-            hashes = 0
-            while j < n and src[j] == "#":
-                hashes += 1
-                j += 1
-            if j < n and src[j] == '"':
-                has_code = True
-                j += 1
-                end_seq = '"' + ("#" * hashes)
-                end_idx = src.find(end_seq, j)
-                lit_end = n if end_idx == -1 else end_idx + len(end_seq)
-                for c in src[i:lit_end]:
-                    if c == "\n":
-                        sloc += 1
-                        has_code = True
-                i = lit_end
-                continue
-
-        if ch == '"' or (ch in ("b", "c") and nxt == '"'):
-            has_code = True
-            i += 1 if ch == '"' else 2
-            while i < n:
-                if src[i] == "\\" and i + 1 < n:
-                    if src[i + 1] == "\n":
-                        sloc += 1
-                        has_code = True
-                    i += 2
-                elif src[i] == '"':
-                    i += 1
-                    break
-                else:
-                    if src[i] == "\n":
-                        sloc += 1
-                        has_code = True
-                    i += 1
-            continue
-
-        has_code = True
-        i += 1
-
-    if has_code:
-        sloc += 1
-    return sloc
-
-
-def strip_rust_comments_and_strings(src: str, keep_strings: bool = True) -> str:
-    """Strip Rust comments and optionally replace string/char literals with spaces."""
-    out: List[str] = []
-    i = 0
-    n = len(src)
-    block_depth = 0
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-        if block_depth > 0:
-            if ch == "/" and nxt == "*":
-                block_depth += 1
-                i += 2
-            elif ch == "*" and nxt == "/":
-                block_depth -= 1
-                i += 2
-            elif ch == "\n":
-                out.append("\n")
-                i += 1
-            else:
-                i += 1
-            continue
-        if ch == "/" and nxt == "/":
-            i += 2
-            while i < n and src[i] != "\n":
-                i += 1
-            continue
-        if ch == "/" and nxt == "*":
-            block_depth = 1
-            i += 2
-            continue
-        raw_prefix = 0
-        if ch == "r":
-            raw_prefix = 1
-        elif ch in ("b", "c") and nxt == "r":
-            raw_prefix = 2
-        if raw_prefix > 0:
-            j = i + raw_prefix
-            hashes = 0
-            while j < n and src[j] == "#":
-                hashes += 1
-                j += 1
-            if j < n and src[j] == '"':
-                start = i
-                j += 1
-                end_seq = '"' + ("#" * hashes)
-                end_idx = src.find(end_seq, j)
-                if end_idx == -1:
-                    raw_lit = src[start:]
-                    i = n
-                else:
-                    raw_lit = src[start : end_idx + len(end_seq)]
-                    i = end_idx + len(end_seq)
-                out.append(raw_lit if keep_strings else (" " + ("\n" * raw_lit.count("\n")) + " "))
-                continue
-        if ch == '"' or (ch in ("b", "c") and nxt == '"'):
-            start = i
-            i += 1 if ch == '"' else 2
-            while i < n:
-                if src[i] == "\\" and i + 1 < n:
-                    i += 2
-                elif src[i] == '"':
-                    i += 1
-                    break
-                else:
-                    i += 1
-            lit = src[start:i]
-            out.append(lit if keep_strings else (" " + ("\n" * lit.count("\n")) + " "))
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-
-def measure_crate_sloc(crate_dir: Path) -> Tuple[int, int]:
-    """Return (total_sloc, rs_file_count) under crate_dir/src."""
-    src_dir = crate_dir / "src"
-    if not src_dir.is_dir():
-        return 0, 0
-    total = 0
-    files = sorted(src_dir.rglob("*.rs"))
-    for fp in files:
-        total += count_rust_sloc(fp.read_text(encoding="utf-8"))
-    return total, len(files)
-
-
-# ---------------------------------------------------------------------------
-# 1. Lean 4 Extraction
-# ---------------------------------------------------------------------------
 def extract_lean4_metrics(repo_root: Path) -> Dict[str, Any]:
     lean_dir = repo_root / "proofs" / "lean4"
     lean_files = sorted(fp for fp in lean_dir.rglob("*.lean") if ".lake" not in fp.parts)
@@ -321,61 +124,8 @@ def extract_lean4_metrics(repo_root: Path) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 2. Cargo Workspace, Wall 2 TCB SLOC & Tier-2 Rust Wheels Extraction
 # ---------------------------------------------------------------------------
-def load_cargo_metadata(repo_root: Path) -> Dict[str, Any]:
-    proc = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--no-deps"],
-        cwd=str(repo_root),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"cargo metadata failed (exit {proc.returncode}): {proc.stderr.strip()}")
-    return json.loads(proc.stdout)
-
-
-def check_tcb_crate_attributes(pkg: Dict[str, Any], require_no_std: bool) -> Tuple[bool, bool, int]:
-    """Return (has_forbid_unsafe, has_no_std, unsafe_token_count)."""
-    manifest_dir = Path(pkg["manifest_path"]).parent
-    forbid_re = re.compile(r"#!\s*\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
-    no_std_re = re.compile(r"#!\s*\[\s*(?:no_std|cfg_attr\s*\([^]]*,\s*no_std\s*\))\s*\]")
-    unsafe_re = re.compile(r"\bunsafe\b")
-
-    roots: List[Path] = []
-    for target in pkg.get("targets", []):
-        kinds = set(target.get("kind", []))
-        if kinds & {"lib", "rlib", "staticlib", "cdylib", "dylib", "proc-macro", "bin"}:
-            p = Path(target["src_path"])
-            if p not in roots:
-                roots.append(p)
-
-    has_forbid = bool(roots)
-    has_no_std = bool(roots) if require_no_std else True
-    for root in roots:
-        if not root.is_file():
-            has_forbid = False
-            has_no_std = False
-            continue
-        cleaned = strip_rust_comments_and_strings(root.read_text(encoding="utf-8"), keep_strings=True)
-        if not forbid_re.search(cleaned):
-            has_forbid = False
-        if require_no_std and not no_std_re.search(cleaned):
-            has_no_std = False
-
-    unsafe_hits = 0
-    src_dir = manifest_dir / "src"
-    if src_dir.is_dir():
-        for rs_file in sorted(src_dir.rglob("*.rs")):
-            code_only = strip_rust_comments_and_strings(
-                rs_file.read_text(encoding="utf-8"), keep_strings=False
-            )
-            unsafe_hits += len(unsafe_re.findall(code_only))
-
-    return has_forbid, has_no_std, unsafe_hits
-
-
 def extract_workspace_and_tcb(repo_root: Path) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]]]:
-    meta = load_cargo_metadata(repo_root)
+    meta = run_cargo_metadata(repo_root)
     member_ids = set(meta.get("workspace_members", []))
     packages: Dict[str, Dict[str, Any]] = {}
     for pkg in meta.get("packages", []):
@@ -385,15 +135,15 @@ def extract_workspace_and_tcb(repo_root: Path) -> Tuple[Dict[str, Any], Dict[str
     workspace_names = set(packages.keys())
     tcb_dir = (repo_root / "tcb").resolve()
 
-    def is_under_tcb(pkg: Dict[str, Any]) -> bool:
-        try:
-            Path(pkg["manifest_path"]).resolve().relative_to(tcb_dir)
-            return True
-        except ValueError:
-            return False
-
-    tcb_sub_names = {n for n, p in packages.items() if is_under_tcb(p)}
+    tcb_sub_names = {
+        name for name, pkg in packages.items() if is_under_dir(Path(pkg["manifest_path"]), tcb_dir)
+    }
     tcb_all_names = tcb_sub_names | {"gift-tcb-core", "gift-verifier"}
+    role_by_crate = {
+        "gift-tcb-core": "Core TCB",
+        "gift-verdict-mux": "Verdict Mux",
+        "gift-verifier": "CLI Verifier",
+    }
 
     crate_inventory: List[Dict[str, Any]] = []
     tcb_rows: List[Dict[str, Any]] = []
@@ -403,7 +153,8 @@ def extract_workspace_and_tcb(repo_root: Path) -> Tuple[Dict[str, Any], Dict[str
         pkg = packages[name]
         manifest_dir = Path(pkg["manifest_path"]).parent
         rel_dir = manifest_dir.resolve().relative_to(repo_root.resolve()).as_posix()
-        sloc, rs_files = measure_crate_sloc(manifest_dir)
+        sloc, test_sloc, sources = measure_crate_sloc(manifest_dir)
+        rs_files = len(sources)
 
         target_kinds = sorted(
             {
@@ -453,29 +204,25 @@ def extract_workspace_and_tcb(repo_root: Path) -> Tuple[Dict[str, Any], Dict[str
         )
 
         if is_tcb:
-            if name in TCB_SLOC_BUDGETS:
-                budget = TCB_SLOC_BUDGETS[name]
-                role = "Core TCB" if name == "gift-tcb-core" else ("Verdict Mux" if name == "gift-verdict-mux" else "CLI Verifier")
-            else:
-                budget = MICROKERNEL_SLOC_BUDGET
-                role = "Micro-Kernel"
             require_no_std = name != "gift-verifier"
-            has_forbid, has_no_std, unsafe_hits = check_tcb_crate_attributes(pkg, require_no_std)
+            violations: List[str] = []
+            check_attributes_and_unsafe(pkg, require_no_std, violations)
+            external_dependencies = {
+                dep["name"]
+                for dep in pkg["dependencies"]
+                if dep["name"] not in workspace_names or dep.get("path") is None
+            }
             tcb_rows.append(
                 {
                     "name": name,
-                    "role": role,
+                    "role": role_by_crate.get(name, "Micro-Kernel"),
                     "path": rel_dir,
                     "sloc": sloc,
-                    "budget": budget,
-                    "headroom": budget - sloc,
-                    "within_budget": (ext_deps == 0 and forbid_unsafe and unsafe_tokens == 0 and (kind == "bin" or has_no_std)),
+                    "inline_test_sloc": test_sloc,
                     "rs_files": rs_files,
-                    "external_dep_count": len(ext_deps),
+                    "external_dep_count": len(external_dependencies),
                     "workspace_deps": ws_deps,
-                    "forbid_unsafe_code": has_forbid,
-                    "no_std": has_no_std if require_no_std else None,
-                    "unsafe_tokens": unsafe_hits,
+                    "source_invariants_pass": not violations and test_sloc == 0,
                 }
             )
 
@@ -487,12 +234,9 @@ def extract_workspace_and_tcb(repo_root: Path) -> Tuple[Dict[str, Any], Dict[str
         "crate_count": len(tcb_rows),
         "microkernel_count": sum(1 for r in tcb_rows if r["role"] == "Micro-Kernel"),
         "total_live_sloc": sum(r["sloc"] for r in tcb_rows),
-        "total_budget_sloc": sum(r["budget"] for r in tcb_rows),
-        "all_within_budget": all(r["within_budget"] for r in tcb_rows),
         "total_external_deps": sum(r["external_dep_count"] for r in tcb_rows),
         "air_gap_zero_ext_deps": all(r["external_dep_count"] == 0 for r in tcb_rows),
-        "all_forbid_unsafe": all(r["forbid_unsafe_code"] and r["unsafe_tokens"] == 0 for r in tcb_rows),
-        "all_libs_no_std": all(r["no_std"] is True for r in tcb_rows if r["no_std"] is not None),
+        "all_source_invariants_pass": all(r["source_invariants_pass"] for r in tcb_rows),
         "crates": tcb_rows,
     }
 
@@ -547,7 +291,7 @@ def extract_lexicon_and_corpus(repo_root: Path) -> Dict[str, Any]:
 
     showcase_files = sorted(
         fp.relative_to(repo_root).as_posix()
-        for fp in (repo_root / "examples" / "v1_showcase").rglob("*")
+        for fp in (repo_root / "examples" / "v1_showcase").rglob("*.gift")
         if fp.is_file()
     )
 
@@ -640,13 +384,13 @@ def extract_principles(repo_root: Path) -> Dict[str, Any]:
         },
         {
             "id": "PRIN-07",
-            "name": "Stage-1 / Stage-2 Deterministic Bootstrap Verification",
+            "name": "Permanent Rust Compiler and Stage-0 Verification",
             "anchors": [
+                "docs/adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md",
                 "scripts/verify_bootstrap.py",
-                "compiler/bootstrap_driver.gift",
             ],
-            "required_pattern": r"stage|bootstrap",
-            "summary": "Self-hosted compiler sources in compiler/**/*.gift undergo deterministic Stage-1 -> Stage-2 fixed-point verification via scripts/verify_bootstrap.py.",
+            "required_pattern": r"non.goal|stage[ -]?0",
+            "summary": "ADR-078 keeps the compiler in Rust. The Stage-0 fixture checks determinism and four-target execution parity.",
         },
         {
             "id": "PRIN-08",
@@ -705,220 +449,60 @@ def extract_principles(repo_root: Path) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Markdown Renderer (Deterministic, Zero Timestamps)
 # ---------------------------------------------------------------------------
-def render_markdown(data: Dict[str, Any]) -> str:
-    lean = data["lean4"]
-    ws = data["workspace"]
-    tcb = data["tcb"]
-    wheels = data["tier2_wheels"]
-    lex = data["lexicon_and_corpus"]
-    prin = data["principles_and_governance"]
-
-    lines: List[str] = []
-    lines.append("<!-- SPDX-License-Identifier: MPL-2.0 -->")
-    lines.append("<!-- GENERATED BY scripts/extract_constitution_and_standards.py — DO NOT EDIT BY HAND -->")
-    lines.append("")
-    lines.append("# Gift Extracted Principles, Rules, and Standards (SSOT)")
-    lines.append("")
-    lines.append(
-        "This document is mechanically generated from the live Gift monorepo by "
-        "`python3 scripts/extract_constitution_and_standards.py --write` and verified in CI "
-        "by `python3 scripts/extract_constitution_and_standards.py --check`. "
-        "Every count, budget, inventory row, and anchor below is extracted directly from source."
-    )
-    lines.append("")
-
-    # Executive Summary Table
-    lines.append("## 1. Constitutional Summary Snapshot")
-    lines.append("")
-    lines.append("| Domain | Metric | Verified Live Value |")
-    lines.append("| --- | --- | --- |")
-    lines.append(
-        f"| Formal Proofs (Lean 4) | Modules / Theorems (Public + Private) | "
-        f"`{lean['module_count']}` modules / `{lean['total_theorems']:,}` total "
-        f"(`{lean['public_theorems']:,}` public + `{lean['private_theorems']:,}` private) |"
-    )
-    lines.append(
-        f"| Formal Proofs (Lean 4) | Soundness (`sorry` / custom `axiom`) | "
-        f"`{lean['sorry_count']}` `sorry`, `{lean['custom_axiom_count']}` custom `axiom` "
-        f"(toolchain `{lean['toolchain']}`) |"
-    )
-    lines.append(
-        f"| Wall 2 TCB | Crates / Live SLOC vs Budget | "
-        f"`{tcb['crate_count']}` crates (`1` core + `1` mux + `1` verifier + `{tcb['microkernel_count']}` micro-kernels), "
-        f"`{tcb['total_live_sloc']:,}` / `{tcb['total_budget_sloc']:,}` SLOC (`{'PASS' if tcb['all_within_budget'] else 'FAIL'}`) |"
-    )
-    lines.append(
-        f"| Wall 2 TCB Air-Gap | External Dependencies / Unsafe Code | "
-        f"`{tcb['total_external_deps']}` external deps (`{'AIR-GAPPED' if tcb['air_gap_zero_ext_deps'] else 'VIOLATION'}`), "
-        f"`#![forbid(unsafe_code)]` = `{tcb['all_forbid_unsafe']}`, `#![no_std]` libs = `{tcb['all_libs_no_std']}` |"
-    )
-    lines.append(
-        f"| Cargo Workspace | Total Crates (Wall 1 / Wall 2) | "
-        f"`{ws['total_crates']}` crates (`{ws['wall1_crates']}` Wall 1 + `{ws['wall2_crates']}` Wall 2), "
-        f"`{ws['total_rust_sloc']:,}` total Rust SLOC |"
-    )
-    lines.append(
-        f"| Tier-2 Rust Wheels | Direct Optional External Crates | "
-        f"`{len(wheels)}` crates (Wall 1 `--no-default-features` bootstrap = `{prin['wall1_bootstrap_ext_crates']}` external crates) |"
-    )
-    lines.append(
-        f"| Gift v1.0 Surface | Lexicon / IR / Wire / Diagnostics | "
-        f"`{lex['keywords']['total_unique']}` keywords (`17+2+2`), `{lex['ir_node_bits']}`-bit `UpqNode` (`{lex['opcode_count']}` opcodes), "
-        f"`{lex['wire_struct_count']}` wire structs, `{lex['diagnostic_count']}` diagnostics, `{lex['redteam_vector_count']}` red-team vectors |"
-    )
-    lines.append(
-        f"| Live `.gift` Corpus | `std` / `compiler` / `examples/v1_showcase` | "
-        f"`{lex['std_total']}` stdlib modules, `{lex['compiler_total']}` compiler modules, `{lex['showcase_total']}` showcase apps |"
-    )
-    lines.append(
-        f"| Core Security & Arch Principles | Anchored Principles Verified | "
-        f"`{sum(1 for p in prin['principles'] if p['verified'])}/{len(prin['principles'])}` verified |"
-    )
-    lines.append("")
-
-    # Section 2: Lean 4
-    lines.append("## 2. Lean 4 Formal Verification Inventory")
-    lines.append("")
-    lines.append(
-        f"- **Toolchain**: `{lean['toolchain']}` (`machine_verified_lake_build={lean['machine_verified_lake_build']}`)"
-    )
-    lines.append(
-        f"- **Totals**: `{lean['module_count']}` `.lean` modules, `{lean['total_lines']:,}` lines, "
-        f"`{lean['public_theorems']:,}` public theorems, `{lean['private_theorems']:,}` private theorems, "
-        f"`{lean['total_theorems']:,}` total theorems"
-    )
-    lines.append(
-        f"- **Zero-Trust Axiom & Sorry Audit**: `{lean['sorry_count']}` `sorry`/`admit`, "
-        f"`{lean['custom_axiom_count']}` custom `axiom`, allowed axioms = `{', '.join(lean['allowed_axioms'])}`, "
-        f"audited declarations = `{lean['audited_declarations']:,}`"
-    )
-    lines.append(
-        f"- **Registry Parity (`spec/machine/proof_registry_v1.json`)**: "
-        f"`{lean['registry_modules_indexed']}` modules / `{lean['registry_theorems_indexed']:,}` public theorems indexed"
-    )
-    lines.append("")
-    lines.append("| Namespace | Modules | Public Theorems | Private Theorems | Total Theorems | Lines |")
-    lines.append("| --- | ---: | ---: | ---: | ---: | ---: |")
-    for ns, stats in lean["by_namespace"].items():
-        tot = stats["public_theorems"] + stats["private_theorems"]
-        lines.append(
-            f"| `{ns}` | {stats['modules']} | {stats['public_theorems']} | "
-            f"{stats['private_theorems']} | {tot} | {stats['lines']:,} |"
-        )
-    lines.append("")
-
-    # Section 3: Wall 2 TCB
-    lines.append("## 3. Wall 2 TCB Hard Security Invariants, Live SLOC Telemetry, and 0-Dep Air-Gap")
-    lines.append("")
-    lines.append(
-        "All 15 Wall 2 TCB crates enforce `0` external dependencies, `#![forbid(unsafe_code)]`, "
-        "`0` `unsafe` tokens, `#![no_std]` on all 14 library crates, and zero arbitrary LOC/SLOC caps (SLOC reported as telemetry only)."
-    )
-    lines.append("")
-    lines.append(
-        "| Crate | Role | Path | Live SLOC | Budget | Headroom | Status | Ext Deps | Workspace Deps | `#![no_std]` | `#![forbid(unsafe_code)]` |"
-    )
-    lines.append(
-        "| --- | --- | --- | ---: | ---: | ---: | --- | ---: | --- | --- | --- |"
-    )
-    for r in tcb["crates"]:
-        status = "PASS" if r["within_budget"] else "OVER"
-        ws_dep_str = ", ".join(f"`{d}`" for d in r["workspace_deps"]) if r["workspace_deps"] else "`(none)`"
-        no_std_str = "N/A (bin)" if r["no_std"] is None else ("YES" if r["no_std"] else "NO")
-        forbid_str = "YES (0 unsafe)" if (r["forbid_unsafe_code"] and r["unsafe_tokens"] == 0) else f"FAIL ({r['unsafe_tokens']} unsafe)"
-        lines.append(
-            f"| `{r['name']}` | {r['role']} | `{r['path']}` | {r['sloc']} | {r['budget']} | "
-            f"{r['headroom']} | `{status}` | {r['external_dep_count']} | {ws_dep_str} | {no_std_str} | {forbid_str} |"
-        )
-    lines.append("")
-
-    # Section 4: Workspace Crate Inventory & Tier-2 Rust Wheels
-    lines.append("## 4. Workspace Crate Inventory (27 Crates) and Tier-2 Rust Wheels")
-    lines.append("")
-    lines.append(
-        f"Total workspace members: `{ws['total_crates']}` (`{ws['wall1_crates']}` Wall 1 + "
-        f"`{ws['wall2_crates']}` Wall 2), `{ws['total_rust_sloc']:,}` total Rust SLOC."
-    )
-    lines.append("")
-    lines.append("| Crate | Path | Kind | Trust Wall | Edition | Live SLOC | Files | Workspace Deps | Direct Ext Deps |")
-    lines.append("| --- | --- | --- | --- | --- | ---: | ---: | --- | --- |")
-    for c in ws["crates"]:
-        wdeps = ", ".join(f"`{d}`" for d in c["workspace_deps"]) if c["workspace_deps"] else "—"
-        edeps = ", ".join(f"`{d}`" for d in c["external_deps"]) if c["external_deps"] else "`0`"
-        lines.append(
-            f"| `{c['name']}` | `{c['path']}` | `{c['kind']}` | {c['wall']} | `{c['edition']}` | "
-            f"{c['sloc']:,} | {c['rs_files']} | {wdeps} | {edeps} |"
-        )
-    lines.append("")
-
-    lines.append("### 4.1 Tier-2 Industrial Rust Wheels (Wall 1 Optional Feature-Gated)")
-    lines.append("")
-    lines.append(
-        f"All `{len(wheels)}` direct external crates are confined strictly to Wall 1 and gated behind "
-        f"optional Cargo features (`--no-default-features` bootstrap = `{prin['wall1_bootstrap_ext_crates']}` external crates; "
-        f"Wall 2 TCB = `0` external crates)."
-    )
-    lines.append("")
-    lines.append("| External Crate | Version Req | Optional Feature-Gated | Consuming Wall 1 Crate(s) |")
-    lines.append("| --- | --- | --- | --- |")
-    for w in wheels:
-        consumers = ", ".join(f"`{c}`" for c in w["consumers"])
-        opt_str = "YES" if w["optional_all"] else "NO"
-        lines.append(f"| `{w['crate']}` | `{w['req']}` | `{opt_str}` | {consumers} |")
-    lines.append("")
-
-    # Section 5: Gift v1.0 Surface Lexicon & Live .gift Corpus
-    lines.append("## 5. Gift v1.0 Surface Lexicon and Live `.gift` Corpus")
-    lines.append("")
-    lines.append("### 5.1 Surface Lexicon (`spec/machine/upq_spine_v1.json`)")
-    lines.append("")
-    lines.append(
-        f"- **Global Keywords (17)**: {', '.join(f'`{k}`' for k in lex['keywords']['global_17'])}"
-    )
-    lines.append(
-        f"- **Contextual Keywords (2)**: {', '.join(f'`{k}`' for k in lex['keywords']['contextual_2'])}"
-    )
-    lines.append(
-        f"- **Loop-Only Keywords (2)**: {', '.join(f'`{k}`' for k in lex['keywords']['loop_only_2'])}"
-    )
-    lines.append(
-        f"- **Total Unique Keywords**: `{lex['keywords']['total_unique']}`"
-    )
-    lines.append(
-        f"- **Core Machine Contracts**: `{lex['ir_node_bits']}`-bit `UpqNode`, `{lex['opcode_count']}` opcodes, "
-        f"`{lex['wire_struct_count']}` wire structs, `{lex['diagnostic_count']}` diagnostics, "
-        f"`{lex['redteam_vector_count']}` red-team vectors"
-    )
-    lines.append("")
-
-    lines.append(f"### 5.2 Standard Library (`std/*/*.gift` — {lex['std_total']} Modules)")
-    lines.append("")
-    lines.append("| Category | Count | Modules |")
-    lines.append("| --- | ---: | --- |")
-    for cat, mods in lex["std_by_category"].items():
-        mod_list = ", ".join(f"`{Path(m).stem}`" for m in mods)
-        lines.append(f"| `std/{cat}/` | {len(mods)} | {mod_list} |")
-    lines.append("")
-
-    lines.append(f"### 5.3 Self-Hosted Compiler (`compiler/**/*.gift` — {lex['compiler_total']} Modules)")
-    lines.append("")
-    for mod in lex["compiler_modules"]:
-        lines.append(f"- `{mod}`")
-    lines.append("")
-
-    lines.append(f"### 5.4 Showcase Applications (`examples/v1_showcase/` — {lex['showcase_total']} Apps)")
-    lines.append("")
-    for app in lex["showcase_apps"]:
-        lines.append(f"- `{app}`")
-    lines.append("")
+def render_markdown(prin: Dict[str, Any]) -> str:
+    lines: List[str] = [
+        "> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md)",
+        "",
+        "<!-- SPDX-License-Identifier: MPL-2.0 -->",
+        "<!-- GENERATED BY scripts/extract_constitution_and_standards.py — DO NOT EDIT BY HAND -->",
+        "",
+        "# Gift Extracted Principles, Rules, and Standards (SSOT)",
+        "",
+        "Regenerate this page with `python -B scripts/extract_constitution_and_standards.py --write`. "
+        "The `--json` mode exports the current source inventory.",
+        "",
+        "## 1. Constitutional Summary Snapshot",
+        "",
+        "Use the [governance contract](../../GOVERNANCE.md) and the "
+        "[documentation authority map](DOCS_ARCHITECTURE.md) for current policy.",
+        "",
+        "## 2. Lean 4 Formal Verification Inventory",
+        "",
+        "The [theorem index](../../proofs/THEOREM_INDEX.md) projects the proof source inventory and "
+        "pinned axiom-audit baseline. The [Lean build and audit](../../proofs/lean4/README.md) describe "
+        "live verification.",
+        "",
+        "## 3. Wall 2 TCB Hard Security Invariants, Live SLOC Telemetry, and 0-Dep Air-Gap",
+        "",
+        "Run `just dag` and `just sloc` to check the [Wall 2 trust boundary](../../TRUST_BOUNDARY.md). "
+        "The [system snapshot](../generated/SYSTEM_SNAPSHOT.md) reports SLOC as telemetry.",
+        "",
+        "## 4. Workspace Crate Inventory and Tier-2 Rust Wheels",
+        "",
+        "The [system snapshot](../generated/SYSTEM_SNAPSHOT.md) lists the workspace crates, trust walls, "
+        "direct dependencies, and feature gates. The extracted JSON inventory includes dependency "
+        "version requirements from Cargo metadata.",
+        "",
+        "## 5. Gift v1.0 Surface Lexicon and Live Corpus",
+        "",
+        "See the [Clean Spec](../../spec/README.md) for the language surface and wire contracts, the "
+        "[standard library catalog](../reference/STDLIB_CATALOG.md) for shipped modules, and the "
+        "[compiler conformance corpus](../../compiler/README.md) for Stage-0 fixtures.",
+        "",
+    ]
 
     # Section 6: Core Architectural & Security Principles
     lines.append("## 6. Core Architectural and Security Principles")
     lines.append("")
-    lines.append("| ID | Principle | Status | Live Repository Anchors | Enforcement Summary |")
+    lines.append(
+        "Anchor checks confirm that the referenced sources contain the expected markers. "
+        "Run the owning build or test for execution evidence."
+    )
+    lines.append("")
+    lines.append("| ID | Principle | Anchor Status | Repository Anchors | Scope |")
     lines.append("| --- | --- | --- | --- | --- |")
     for p in prin["principles"]:
-        st = "VERIFIED" if p["verified"] else "MISSING"
+        st = "PRESENT" if p["verified"] else "MISSING"
         anchors_str = ", ".join(f"`{a['path']}`" for a in p["anchors"])
         lines.append(f"| `{p['id']}` | **{p['name']}** | `{st}` | {anchors_str} | {p['summary']} |")
     lines.append("")
@@ -1008,13 +592,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     repo_root = args.repo_root.resolve()
     out_path = args.output.resolve() if args.output else (repo_root / DEFAULT_OUTPUT_REL)
 
-    data = extract_all(repo_root)
-
     if args.json:
-        print(json.dumps(data, indent=2))
+        print(json.dumps(extract_all(repo_root), indent=2))
         return 0
 
-    rendered = render_markdown(data)
+    principles = extract_principles(repo_root)
+    if not principles["all_verified"]:
+        for principle in principles["principles"]:
+            for anchor in principle["anchors"]:
+                if not anchor["pattern_matched"]:
+                    print(f"FAIL: {principle['id']} anchor missing: {anchor['path']}", file=sys.stderr)
+        return 1
+    rendered = render_markdown(principles)
 
     if args.stdout:
         sys.stdout.write(rendered)
@@ -1022,19 +611,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.write:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(rendered, encoding="utf-8")
-        lean = data["lean4"]
-        tcb = data["tcb"]
-        ws = data["workspace"]
-        lex = data["lexicon_and_corpus"]
-        print(
-            f"WROTE {out_path.relative_to(repo_root).as_posix()}: "
-            f"Lean4={lean['module_count']} mods ({lean['public_theorems']} pub / {lean['private_theorems']} priv / {lean['total_theorems']} total, "
-            f"sorry={lean['sorry_count']}, axiom={lean['custom_axiom_count']}); "
-            f"TCB={tcb['crate_count']} crates ({tcb['total_live_sloc']} SLOC telemetry, ext_deps={tcb['total_external_deps']}); "
-            f"Workspace={ws['total_crates']} crates, Tier2Wheels={len(data['tier2_wheels'])}; "
-            f"Corpus=std:{lex['std_total']}/compiler:{lex['compiler_total']}/showcase:{lex['showcase_total']}."
-        )
+        out_path.write_text(rendered, encoding="utf-8", newline="\n")
+        print(f"WROTE {out_path.relative_to(repo_root).as_posix()}")
         return 0
 
     # Default or --check mode

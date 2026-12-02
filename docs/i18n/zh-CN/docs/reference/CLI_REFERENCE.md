@@ -48,7 +48,7 @@
 | `cranelift` | `cranelift`, `cranelift-x86_64` | `a.cranelift.o` | Cranelift x86-64 Linux ELF64 可重定位目标文件（默认启用 `cranelift-backend`） |
 | `cranelift-aarch64` | `cranelift-aarch64` | `a.cranelift.a64.o` | Cranelift AArch64 Linux ELF64 目标文件（在非 AArch64 宿主或完整交叉构建上需要 `--features cranelift-cross`） |
 | `cranelift-riscv64` | `cranelift-riscv64` | `a.cranelift.rv64.o` | Cranelift RISC-V 64 Linux ELF64 目标文件（需要 `--features cranelift-cross`） |
-| `cranelift-exe` | `cranelift-exe` | `a.cranelift.out` | 从 Cranelift 目标文件链接生成的 Cranelift 原生可执行文件（默认启用 `cranelift-backend`） |
+| `cranelift-exe` | `cranelift-exe` | `a.cranelift.out` | 使用 `CC`（默认为 `cc`）将 Cranelift 目标文件链接为宿主平台的原生可执行文件（默认启用 `cranelift-backend`）。在 Windows 上使用 `-o <name>.exe` 可直接运行产物。 |
 
 ## 2. 独立 Wall-2 核验器 CLI（`gift-verifier`）
 

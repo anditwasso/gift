@@ -219,8 +219,7 @@ fn p0_3_dual_witness_anti_taut_sub5_1_accepts_valid_and_rejects_tautology() {
     );
 
     // Invalid sub5=2 must fail closed.
-    let mut s3_bad_sub = Vec::new();
-    s3_bad_sub.push(step_tag(OP_ANTI_TAUT, 2));
+    let s3_bad_sub = [step_tag(OP_ANTI_TAUT, 2)];
     let cert_bad_sub = build_cert(0, &art, &s1, &s2, &s3_bad_sub);
     assert_eq!(
         verify_gfc3(&cert_bad_sub, &art),

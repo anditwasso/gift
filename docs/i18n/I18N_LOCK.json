@@ -91,8 +91,8 @@
       "zh_CN": "docs/i18n/zh-CN/OPEN_GAPS.md"
     },
     "PROJECT_STATUS.md": {
-      "mirror_sha256": "0dbbaeb9b459354789ccd8f3a4d7d05246a3c4f59cb95e03039da48aaef4f657",
-      "source_sha256": "5e0380af87b9efe5222a50e96055fcdb7ba5102a1c4b392c3bc35d8189207d84",
+      "mirror_sha256": "d9a55386c4e23c28df0a6a39cf209f5ede261e8e575d23435098944632ec8cb7",
+      "source_sha256": "ee0889582598c1c949a9395a89c2b18ff13cea521b21204b3c8ea4c414cc3232",
       "zh_CN": "docs/i18n/zh-CN/PROJECT_STATUS.md"
     },
     "README.md": {
@@ -366,8 +366,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md"
     },
     "docs/concepts/WHEN_NOT_TO_USE_GIFT.md": {
-      "mirror_sha256": "408361a83641abc18bdd3433e01f85fe970d39167b4937fcf70c2ab71deb93d8",
-      "source_sha256": "0f1922a886740d8970a6a47cde04887065b47220d2774f220817e3c679e3354f",
+      "mirror_sha256": "4cc448dc5fedd6c659fbd26c470ba64a3a3cb3f03df18ac4c6d309f3d2ae338d",
+      "source_sha256": "194eaa73a9456ca17ff58fba006cf1fb5b20691fc2090f7443a037f786060f6d",
       "zh_CN": "docs/i18n/zh-CN/docs/concepts/WHEN_NOT_TO_USE_GIFT.md"
     },
     "docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md": {
@@ -451,8 +451,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/generated/README.md"
     },
     "docs/generated/SYSTEM_SNAPSHOT.md": {
-      "mirror_sha256": "6583fed738c331f3639a45d1ca7cb1c0bd9795cb05c0280be89d9503ca04177c",
-      "source_sha256": "d0a57293053eeb0deb2522376710373a79b706f78f1131c24c43032b1788c293",
+      "mirror_sha256": "50787ed5b0bc6d99e1785470f8568acbeb65aeeb712623c028985a2d92e3a0f4",
+      "source_sha256": "4040cd8c7022f68e7e0bcfbcbd712cfe06031fc84a288de075dd7b10cf71e698",
       "zh_CN": "docs/i18n/zh-CN/docs/generated/SYSTEM_SNAPSHOT.md"
     },
     "docs/governance/DOCS_ARCHITECTURE.md": {
@@ -461,8 +461,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/governance/DOCS_ARCHITECTURE.md"
     },
     "docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md": {
-      "mirror_sha256": "771306c8507cca0fb90159fd9e142ff94ea8281b798e6e2c2e91111314211ec2",
-      "source_sha256": "2535aa708e40d4751178678d6d3d86994c97b322847d03c7dc609db696b46679",
+      "mirror_sha256": "c60f8ead8ed4aff3a2bdad6ef1d21d7cace4c244b70390cae7403d3f8b532739",
+      "source_sha256": "b5d4775e8018e95f2f854c63a60526d340eba66194d36368ddb78bd1028721f1",
       "zh_CN": "docs/i18n/zh-CN/docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md"
     },
     "docs/governance/REPOSITORY_HYGIENE.md": {
@@ -506,8 +506,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/how-to/embed_gift_in_rust_cargo.md"
     },
     "docs/reference/CLI_REFERENCE.md": {
-      "mirror_sha256": "2ef73338d0093269671868f3ba2a4d398059f542d39079b9c90d9fddbdf575ad",
-      "source_sha256": "03cb1ac29e12240d0ce86a5160b16ae55f37bfa82e19297f17c2e8cb385b18e1",
+      "mirror_sha256": "7593cbd931d11fef485551d38dec66384a02c3a025719f5350a159148d316664",
+      "source_sha256": "caab521e9dcf95bc3310d4906cc3e6f5fa0ea45d40b76d72317468fb86451dd1",
       "zh_CN": "docs/i18n/zh-CN/docs/reference/CLI_REFERENCE.md"
     },
     "docs/reference/ERROR_CODE_ENCYCLOPEDIA.md": {
@@ -546,8 +546,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/reference/TOOLCHAIN.md"
     },
     "docs/releases/v0.3.0.md": {
-      "mirror_sha256": "e26e720251a965d4d023b25c99feab787ea5b560c87cb634f06587d7e5c31f42",
-      "source_sha256": "876f0eb357d4139724b9457ba01e35a2cb3783f3021fe7775756d2919671de79",
+      "mirror_sha256": "97d1ad22bad845818e8aac96150189378dd0249f5e9a6488417ac1784c1f4c8a",
+      "source_sha256": "a3cfbbd101164a53a270614aa45931ad27e49022ac12397d46b51058db7d921f",
       "zh_CN": "docs/i18n/zh-CN/docs/releases/v0.3.0.md"
     },
     "docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md": {
@@ -621,8 +621,8 @@
       "zh_CN": "docs/i18n/zh-CN/proofs/THEOREM_INDEX.md"
     },
     "proofs/lean4/README.md": {
-      "mirror_sha256": "19821874c4072143321dec51809b35d065e0998c56fb10de0268fd6e2d9b8277",
-      "source_sha256": "595925dab05c109ba64896e869c9b82146e3e9a77efffc9a47fefe99d7380de8",
+      "mirror_sha256": "131fc546ae799fc31c99227839c116fbaeb68fc87e4f798634c58cae2a70adf9",
+      "source_sha256": "c0866e9b3e612fb8f8124daaa44d262508ac5d96d9a7ae692591cc29141cf515",
       "zh_CN": "docs/i18n/zh-CN/proofs/lean4/README.md"
     },
     "rfcs/0000-template.md": {

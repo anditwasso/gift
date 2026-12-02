@@ -6,9 +6,10 @@ This directory contains a standalone Lean 4.36.0 unified formal proof project su
 
 ## 1. Verified Machine Baseline
 
-The following results record the checked-in Lean 4.36.0 verification baseline, reproducible in this directory by running `lake build` and `lake exe axiom-check`:
-- **`lake build`**: All **95** `.lean` modules and **193** build jobs compile 100%, totaling **1,820** machine-checked theorems (**1,771** public theorems + **49** private theorems; 0 `sorry`, 0 `admit`, 0 custom `axiom`), spanning both the L1 abstract metatheory core and the L2 wire-protocol/IR backend refinement modules.
-- **`lake exe axiom-check`**: Machine-audited **27,337** declarations (covering all core `Gift.*` leaf modules, `Gift/Refinement/*` L2 refinement modules, and `Audit.GoldenVectors`), depending solely on the three standard Lean 4 axioms `[propext, Classical.choice, Quot.sound]`.
+Run `lake build` and `lake exe axiom-check` from this directory to verify the current checkout.
+
+- **`lake build`** compiles the L1 abstract metatheory and L2 wire-protocol and IR backend refinement modules. The theorem index lists the source inventory, public theorem counts, and `sorry`/`admit` scan result. [Theorem index](../THEOREM_INDEX.md)
+- **`lake exe axiom-check`** reports the live declaration count for the `Gift` import tree and `Audit.GoldenVectors`. It rejects custom axioms and permits transitive dependencies on `[propext, Classical.choice, Quot.sound]`. The theorem index records the pinned audit baseline.
 
 ## 2. Clean Spec v1.0 Core Modules (`Gift/V1/`) & L2 Refinement Modules (`Gift/Refinement/`)
 

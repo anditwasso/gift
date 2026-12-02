@@ -170,7 +170,7 @@ pub fn compile_module_cranelift(
 ///
 /// # Errors
 /// Returns an error if `module` lacks an entry function, fails arena validation,
-/// or fails Cranelift ISA setup, lowering, or ELF64 emission.
+/// or fails Cranelift ISA setup, lowering, or host-native object emission.
 #[cfg(feature = "cranelift-backend")]
 pub fn compile_module_cranelift_executable_obj(module: &UpqModule) -> Result<Vec<u8>, String> {
     imp::compile_module(module, CraneliftTarget::Host, Some(CRANELIFT_ENTRY_SYMBOL))

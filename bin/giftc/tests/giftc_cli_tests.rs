@@ -275,7 +275,7 @@ fn build_targets_emit_pe64_macho64_wasm_gftspan1_and_cranelift_exe() {
     let macho_out = dir.join("smoke.macho64");
     let wasm_out = dir.join("smoke.wasm");
     let span_out = dir.join("smoke.gftspan1");
-    let clif_out = dir.join("smoke.cranelift.out");
+    let clif_out = dir.join(format!("smoke.cranelift{}", std::env::consts::EXE_SUFFIX));
     fs::write(&src, SMOKE_42).expect("write smoke.gift");
     let src_str = src.to_str().unwrap();
 
@@ -331,8 +331,10 @@ fn build_targets_emit_pe64_macho64_wasm_gftspan1_and_cranelift_exe() {
         "cranelift-exe: {}",
         stderr_str(&clif)
     );
-    let clif_bytes = fs::read(&clif_out).expect("read cranelift-exe");
-    assert!(clif_bytes.starts_with(b"\x7fELF"));
+    let clif_status = Command::new(&clif_out)
+        .status()
+        .expect("run the linked host executable");
+    assert_eq!(clif_status.code(), Some(42));
 
     let _ = fs::remove_dir_all(&dir);
 }

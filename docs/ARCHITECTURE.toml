@@ -46,6 +46,7 @@ benchmarks = "BENCHMARKS.md"
 benchmarks_suite = "benchmarks/README.md"
 governance = "GOVERNANCE.md"
 contributing = "CONTRIBUTING.md"
+cla = "CLA.md"
 stability = "STABILITY.md"
 security = "SECURITY.md"
 maintainers = "MAINTAINERS.md"
@@ -96,8 +97,10 @@ security_threat_model = "docs/reference/SECURITY_AND_THREAT_MODEL.md"
 stdlib_catalog = "docs/reference/STDLIB_CATALOG.md"
 threat_model_trust_boundary = "docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md"
 toolchain_reference = "docs/reference/TOOLCHAIN.md"
+release_v0_3_0 = "docs/releases/v0.3.0.md"
 language_philosophy = "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md"
 proof_matrix = "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md"
+when_not_to_use_gift = "docs/concepts/WHEN_NOT_TO_USE_GIFT.md"
 domains_portal = "docs/domains/README.md"
 compiler_pipeline_atlas = "docs/architecture/README.md"
 bootstrap_trust_strategy = "docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md"
@@ -155,6 +158,7 @@ plane2 = [
   "benchmarks/README.md",
   "GOVERNANCE.md",
   "CONTRIBUTING.md",
+  "CLA.md",
   "STABILITY.md",
   "SECURITY.md",
   "MAINTAINERS.md",
@@ -214,11 +218,13 @@ plane3_reference = [
   "docs/reference/STDLIB_CATALOG.md",
   "docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md",
   "docs/reference/TOOLCHAIN.md",
+  "docs/releases/v0.3.0.md",
 ]
 
 plane3_concepts = [
   "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md",
   "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md",
+  "docs/concepts/WHEN_NOT_TO_USE_GIFT.md",
   "docs/domains/README.md",
 ]
 
@@ -278,6 +284,9 @@ plane3_adr_history = [
   "docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md",
   "docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md",
   "docs/adr/ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md",
+  "docs/adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md",
+  "docs/adr/ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md",
+  "docs/adr/ADR-080_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md",
   "docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md",
   "docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md",
   "docs/rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md",
@@ -331,6 +340,7 @@ anti_stub_exact = [
   "BENCHMARKS.md",
   "GOVERNANCE.md",
   "CONTRIBUTING.md",
+  "CLA.md",
   "STABILITY.md",
   "SECURITY.md",
   "MAINTAINERS.md",

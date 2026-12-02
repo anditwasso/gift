@@ -5,136 +5,42 @@
 
 # Gift Extracted Principles, Rules, and Standards (SSOT)
 
-This document is mechanically generated from the live Gift monorepo by `python3 scripts/extract_constitution_and_standards.py --write` and verified in CI by `python3 scripts/extract_constitution_and_standards.py --check`. Every count, budget, inventory row, and anchor below is extracted directly from source.
+Regenerate this page with `python -B scripts/extract_constitution_and_standards.py --write`. The `--json` mode exports the current source inventory.
 
 ## 1. Constitutional Summary Snapshot
 
-| Domain | Metric | Verified Live Value |
-| --- | --- | --- |
-| Formal Proofs (Lean 4) | Modules / Theorems (Public + Private) | `96` modules / `1,842` total (`1,769` public + `73` private) |
-| Formal Proofs (Lean 4) | Soundness (`sorry` / custom `axiom`) | `0` `sorry`, `0` custom `axiom` (toolchain `leanprover/lean4:v4.36.0`) |
-| Wall 2 TCB | Crates / Hard Security Invariants | `15` crates (`1` core + `1` mux + `1` verifier + `12` micro-kernels), `0` ext deps, `#![no_std]` libs, `#![forbid(unsafe_code)]` (`PASS`) |
-| Wall 2 TCB Air-Gap | External Dependencies / Unsafe Code | `0` external deps (`AIR-GAPPED`), `#![forbid(unsafe_code)]` = `True`, `#![no_std]` libs = `True` |
-| Cargo Workspace | Total Crates (Wall 1 / Wall 2) | `27` crates (`12` Wall 1 + `15` Wall 2), `113,797` total Rust SLOC |
-| Tier-2 Rust Wheels | Direct Optional External Crates | `16` crates (Wall 1 `--no-default-features` bootstrap = `0` external crates) |
-| Gift v1.0 Surface | Lexicon / IR / Wire / Diagnostics | `21` keywords (`17+2+2`), `128`-bit `UpqNode` (`101` opcodes), `17` wire structs, `98` diagnostics, `64` red-team vectors |
-| Live `.gift` Corpus | `std` / `compiler` / `examples/v1_showcase` | `58` stdlib modules, `10` compiler modules, `7` showcase apps |
-| Core Security & Arch Principles | Anchored Principles Verified | `8/8` verified |
+Use the [governance contract](../../GOVERNANCE.md) and the [documentation authority map](DOCS_ARCHITECTURE.md) for current policy.
 
 ## 2. Lean 4 Formal Verification Inventory
 
-- **Toolchain**: `leanprover/lean4:v4.36.0` (`machine_verified_lake_build=True`)
-- **Totals**: `96` `.lean` modules, `31,596` lines, `1,769` public theorems, `73` private theorems, `1,842` total theorems
-- **Zero-Trust Axiom & Sorry Audit**: `0` `sorry`/`admit`, `0` custom `axiom`, allowed axioms = `propext, Classical.choice, Quot.sound`, audited declarations = `26,731`
-- **Registry Parity (`spec/machine/proof_registry_v1.json`)**: `96` modules / `1,769` public theorems indexed
-
-| Namespace | Modules | Public Theorems | Private Theorems | Total Theorems | Lines |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `(root)` | 1 | 0 | 0 | 0 | 14 |
-| `Audit` | 2 | 35 | 0 | 35 | 1,139 |
-| `Gift` | 8 | 0 | 0 | 0 | 97 |
-| `Gift/Core` | 14 | 325 | 9 | 334 | 5,143 |
-| `Gift/Distributed` | 9 | 211 | 7 | 218 | 3,370 |
-| `Gift/Frontend` | 10 | 261 | 15 | 276 | 4,721 |
-| `Gift/Integration` | 9 | 180 | 0 | 180 | 4,317 |
-| `Gift/Refinement` | 3 | 33 | 9 | 42 | 819 |
-| `Gift/Security` | 8 | 121 | 1 | 122 | 1,901 |
-| `Gift/Semantics` | 13 | 238 | 23 | 261 | 4,558 |
-| `Gift/V1` | 11 | 191 | 4 | 195 | 2,884 |
-| `Gift/Wall2` | 8 | 174 | 5 | 179 | 2,633 |
+The [theorem index](../../proofs/THEOREM_INDEX.md) projects the proof source inventory and pinned axiom-audit baseline. The [Lean build and audit](../../proofs/lean4/README.md) describe live verification.
 
 ## 3. Wall 2 TCB Hard Security Invariants, Live SLOC Telemetry, and 0-Dep Air-Gap
 
-All 15 Wall 2 TCB crates enforce `0` external dependencies, `#![forbid(unsafe_code)]`, `0` `unsafe` tokens, `#![no_std]` on all 14 library crates, and zero arbitrary LOC/SLOC caps (live SLOC reported strictly as telemetry). For the authoritative per-crate SLOC table, see [System Snapshot](../generated/SYSTEM_SNAPSHOT.md):
+Run `just dag` and `just sloc` to check the [Wall 2 trust boundary](../../TRUST_BOUNDARY.md). The [system snapshot](../generated/SYSTEM_SNAPSHOT.md) reports SLOC as telemetry.
 
-- Core & CLI TCB (3 crates): `crates/gift-tcb-core` (0 workspace deps, `#![no_std]`), `tcb/gift-verdict-mux` (depends on `gift-tcb-core`, `#![no_std]`), and `bin/gift-verifier` (CLI binary aggregating `gift-tcb-core`, `gift-verdict-mux`, and all 12 microkernels).
-- 12 Domain Micro-Kernels (`#![no_std]`, `#![forbid(unsafe_code)]`, `0` external deps, sole workspace dep `gift-tcb-core`): `gift-mk-mach-a64`, `gift-mk-src-za`, `gift-mk-mpk-x86`, `gift-mk-epoch-lens`, `gift-mk-mach-rv64`, `gift-mk-mmio-svd`, `gift-mk-mach-wasm`, `gift-mk-memir`, `gift-mk-mach-x86`, `gift-mk-gpu-spirv`, `gift-mk-crypto-ct`, and `gift-mk-rtic-srp`.
+## 4. Workspace Crate Inventory and Tier-2 Rust Wheels
 
-## 4. Workspace Crate Inventory (27 Crates) and Tier-2 Rust Wheels
+The [system snapshot](../generated/SYSTEM_SNAPSHOT.md) lists the workspace crates, trust walls, direct dependencies, and feature gates. The extracted JSON inventory includes dependency version requirements from Cargo metadata.
 
-Total workspace members: `27` (`12` Wall 1 + `15` Wall 2, all Rust Edition `2024`), `113,797` total Rust SLOC. The single authoritative per-crate topology table lives in [System Snapshot](../generated/SYSTEM_SNAPSHOT.md):
+## 5. Gift v1.0 Surface Lexicon and Live Corpus
 
-- Wall 1 untrusted libraries (`10` crates under `crates/`): `gift-codegen` (`32,441` SLOC, `26` files; Cranelift/`object`/`target-lexicon`/`wasm-*`), `gift-ir` (`22,977` SLOC, `24` files; `blake3`, `egg`), `gift-syntax` (`11,602` SLOC, `12` files; 0 ext deps), `gift-runtime` (`8,518` SLOC, `14` files; 0 ext deps), `gift-verify` (`7,433` SLOC, `8` files; 0 ext deps), `gift-typeck` (`6,679` SLOC, `8` files; 0 ext deps), `gift-effect` (`4,834` SLOC, `7` files; 0 ext deps), `gift-mem` (`3,757` SLOC, `6` files; 0 ext deps), `gift-lsp` (`2,699` SLOC, `6` files; `lsp-types`, `serde`, `serde_json`), and `gift-ops-core` (`2,425` SLOC, `7` files; `serde`, `toml`).
-- Wall 1 untrusted binaries (`2` crates under `bin/`): `giftc` (`1,878` SLOC; `clap`, `miette`, linking all 9 core compiler/runtime libraries) and `gift-ops` (`693` SLOC; 0 ext deps, linking `gift-ir` and `gift-ops-core`).
-- Wall 2 air-gapped TCB (`15` crates, `7,861` SLOC, `0` external deps): `gift-tcb-core`, `gift-verdict-mux`, `gift-verifier`, and the 12 `tcb/gift-mk-*` microkernels summarized in Section 3.
-
-### 4.1 Tier-2 Industrial Rust Wheels (Wall 1 Optional Feature-Gated)
-
-All `16` direct external crates are confined strictly to Wall 1 and gated behind optional Cargo features (`--no-default-features` bootstrap = `0` external crates; Wall 2 TCB = `0` external crates).
-
-| External Crate | Version Req | Optional Feature-Gated | Consuming Wall 1 Crate(s) |
-| --- | --- | --- | --- |
-| `blake3` | `^1.5` | `YES` | `gift-ir` |
-| `clap` | `^4` | `YES` | `giftc` |
-| `cranelift-codegen` | `^0.116` | `YES` | `gift-codegen` |
-| `cranelift-frontend` | `^0.116` | `YES` | `gift-codegen` |
-| `cranelift-module` | `^0.116` | `YES` | `gift-codegen` |
-| `cranelift-object` | `^0.116` | `YES` | `gift-codegen` |
-| `egg` | `^0.9` | `YES` | `gift-ir` |
-| `lsp-types` | `^0.97` | `YES` | `gift-lsp` |
-| `miette` | `^7` | `YES` | `giftc` |
-| `object` | `^0.36` | `YES` | `gift-codegen` |
-| `serde` | `^1` | `YES` | `gift-lsp`, `gift-ops-core` |
-| `serde_json` | `^1` | `YES` | `gift-lsp` |
-| `target-lexicon` | `^0.13` | `YES` | `gift-codegen` |
-| `toml` | `^0.8` | `YES` | `gift-ops-core` |
-| `wasm-encoder` | `^0.225` | `YES` | `gift-codegen` |
-| `wasmparser` | `^0.225` | `YES` | `gift-codegen` |
-
-## 5. Gift v1.0 Surface Lexicon and Live `.gift` Corpus
-
-### 5.1 Surface Lexicon (`spec/machine/upq_spine_v1.json`)
-
-- **Global Keywords (17)**: `type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`, `within`
-- **Contextual Keywords (2)**: `in`, `by`
-- **Loop-Only Keywords (2)**: `break`, `continue`
-- **Total Unique Keywords**: `21`
-- **Core Machine Contracts**: `128`-bit `UpqNode`, `101` opcodes, `17` wire structs, `98` diagnostics, `64` red-team vectors
-
-### 5.2 Standard Library (`std/*/*.gift` — 58 Modules)
-
-| Category | Count | Modules |
-| --- | ---: | --- |
-| `std/core/` | 15 | `bytes`, `cmp`, `core`, `decimal`, `fmt`, `hash`, `iter`, `math`, `num`, `option`, `outcome4`, `result`, `slice`, `str`, `unit` |
-| `std/data/` | 14 | `bounded`, `cbor`, `csv`, `duration`, `json`, `map`, `queue`, `ring`, `semver`, `set`, `time`, `tz`, `uuid`, `vec` |
-| `std/dist/` | 14 | `ai`, `auth`, `cache`, `cron`, `events`, `flags`, `observe`, `outbox`, `ratelimit`, `reconcile`, `sql`, `test`, `tx`, `ui` |
-| `std/sys/` | 15 | `async_io`, `crypto`, `env`, `fs`, `http`, `io`, `mmio`, `net`, `path`, `process`, `secret`, `signal`, `sync`, `tls`, `wasm` |
-
-### 5.3 Self-Hosted Compiler (`compiler/**/*.gift` — 10 Modules)
-
-- `compiler/bootstrap_driver.gift`
-- `compiler/zone_a/lexer.gift`
-- `compiler/zone_a/parser.gift`
-- `compiler/zone_a/tcb_check.gift`
-- `compiler/zone_b/effect.gift`
-- `compiler/zone_b/memir.gift`
-- `compiler/zone_b/typeck.gift`
-- `compiler/zone_c/codegen.gift`
-- `compiler/zone_c/ops.gift`
-- `compiler/zone_c/runtime.gift`
-
-### 5.4 Showcase Applications (`examples/v1_showcase/` — 7 Apps)
-
-- `examples/v1_showcase/01_payment_ledger.gift`
-- `examples/v1_showcase/02_fib_compute.gift`
-- `examples/v1_showcase/03_outcome4_async.gift`
-- `examples/v1_showcase/04_ct_mac.gift`
-- `examples/v1_showcase/05_multifile_stdlib_app.gift`
-- `examples/v1_showcase/06_crypto_ledger_e2e.gift`
-- `examples/v1_showcase/07_full_stack_runtime_app.gift`
+See the [Clean Spec](../../spec/README.md) for the language surface and wire contracts, the [standard library catalog](../reference/STDLIB_CATALOG.md) for shipped modules, and the [compiler conformance corpus](../../compiler/README.md) for Stage-0 fixtures.
 
 ## 6. Core Architectural and Security Principles
 
-| ID | Principle | Status | Live Repository Anchors | Enforcement Summary |
+Anchor checks confirm that the referenced sources contain the expected markers. Run the owning build or test for execution evidence.
+
+| ID | Principle | Anchor Status | Repository Anchors | Scope |
 | --- | --- | --- | --- | --- |
-| `PRIN-01` | **GFC3-CERT-v1 Proof-Carrying Certificate Protocol** | `VERIFIED` | `crates/gift-tcb-core/src/gfc3.rs`, `crates/gift-verify/src/gfc3_emit.rs`, `proofs/lean4/Gift/Refinement/Gfc3WireRefinement.lean` | Wall 1 emits canonical GFC3-CERT-v1 proof certificates; Wall 2 independently parses and checks every certificate with zero trust in Wall 1, backed by Lean 4 L2 wire refinement theorems. |
-| `PRIN-02` | **Fail-Closed OsIoHost Capability Runtime** | `VERIFIED` | `crates/gift-runtime/src/os_runtime.rs` | All OS I/O (filesystem, network, environment, process) is mediated through OsIoHost under default-deny capability grants; missing capabilities fail closed deterministically. |
-| `PRIN-03` | **GenerationalArena UAF/ABA Memory Safety** | `VERIFIED` | `crates/gift-runtime/src/arena.rs` | Runtime object handles pair slot indices with monotonic generation counters in GenerationalArena, preventing Use-After-Free (UAF) and ABA aliasing with zero unsafe Rust. |
-| `PRIN-04` | **Secret Polyglot Redaction & Constant-Time Closure** | `VERIFIED` | `crates/gift-codegen/src/polyglot_bindgen.rs`, `crates/gift-codegen/src/rust_bindgen.rs`, `crates/gift-codegen/src/ct_closure.rs` | Secret<T> values enforce redacted Display/Debug formatting across polyglot bindings (Rust, TypeScript, Python, WIT) and constant-time dataflow isolation in ct_closure. |
-| `PRIN-05` | **Apple Silicon LC_CODE_SIGNATURE Ad-Hoc Mach-O Signing** | `VERIFIED` | `crates/gift-codegen/src/macho64.rs` | Native AArch64 Mach-O emitter synthesizes an embedded LC_CODE_SIGNATURE SuperBlob and SHA-256 CodeDirectory so binaries execute natively on Apple Silicon without external codesign. |
-| `PRIN-06` | **Native Windows PE32+ (pe64) Executable Emission** | `VERIFIED` | `crates/gift-codegen/src/pe64.rs` | Direct PE32+ x86-64 binary emission without requiring an external Windows linker, supporting cross-target builds from Linux/macOS hosts. |
-| `PRIN-07` | **Stage-1 / Stage-2 Deterministic Bootstrap Verification** | `VERIFIED` | `scripts/verify_bootstrap.py`, `compiler/bootstrap_driver.gift` | Self-hosted compiler sources in compiler/**/*.gift undergo deterministic Stage-1 -> Stage-2 fixed-point verification via scripts/verify_bootstrap.py. |
-| `PRIN-08` | **5-Plane SSOT Documentation & Governance Architecture** | `VERIFIED` | `BOUNDARY_MANIFEST.json`, `docs/governance/DOCS_ARCHITECTURE.md`, `GOVERNANCE.md` | Repository authority is partitioned into 5 non-overlapping planes (Plane 1: specs/code/proofs, Plane 2: root contracts, Plane 3: docs/ADRs, Plane 4: generated projections, Plane 5: provenance archive) enforced by CI sync/check gates. |
+| `PRIN-01` | **GFC3-CERT-v1 Proof-Carrying Certificate Protocol** | `PRESENT` | `crates/gift-tcb-core/src/gfc3.rs`, `crates/gift-verify/src/gfc3_emit.rs`, `proofs/lean4/Gift/Refinement/Gfc3WireRefinement.lean` | Wall 1 emits canonical GFC3-CERT-v1 proof certificates; Wall 2 independently parses and checks every certificate with zero trust in Wall 1, backed by Lean 4 L2 wire refinement theorems. |
+| `PRIN-02` | **Fail-Closed OsIoHost Capability Runtime** | `PRESENT` | `crates/gift-runtime/src/os_runtime.rs` | All OS I/O (filesystem, network, environment, process) is mediated through OsIoHost under default-deny capability grants; missing capabilities fail closed deterministically. |
+| `PRIN-03` | **GenerationalArena UAF/ABA Memory Safety** | `PRESENT` | `crates/gift-runtime/src/arena.rs` | Runtime object handles pair slot indices with monotonic generation counters in GenerationalArena, preventing Use-After-Free (UAF) and ABA aliasing with zero unsafe Rust. |
+| `PRIN-04` | **Secret Polyglot Redaction & Constant-Time Closure** | `PRESENT` | `crates/gift-codegen/src/polyglot_bindgen.rs`, `crates/gift-codegen/src/rust_bindgen.rs`, `crates/gift-codegen/src/ct_closure.rs` | Secret<T> values enforce redacted Display/Debug formatting across polyglot bindings (Rust, TypeScript, Python, WIT) and constant-time dataflow isolation in ct_closure. |
+| `PRIN-05` | **Apple Silicon LC_CODE_SIGNATURE Ad-Hoc Mach-O Signing** | `PRESENT` | `crates/gift-codegen/src/macho64.rs` | Native AArch64 Mach-O emitter synthesizes an embedded LC_CODE_SIGNATURE SuperBlob and SHA-256 CodeDirectory so binaries execute natively on Apple Silicon without external codesign. |
+| `PRIN-06` | **Native Windows PE32+ (pe64) Executable Emission** | `PRESENT` | `crates/gift-codegen/src/pe64.rs` | Direct PE32+ x86-64 binary emission without requiring an external Windows linker, supporting cross-target builds from Linux/macOS hosts. |
+| `PRIN-07` | **Permanent Rust Compiler and Stage-0 Verification** | `PRESENT` | `docs/adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md`, `scripts/verify_bootstrap.py` | ADR-078 keeps the compiler in Rust. The Stage-0 fixture checks determinism and four-target execution parity. |
+| `PRIN-08` | **5-Plane SSOT Documentation & Governance Architecture** | `PRESENT` | `BOUNDARY_MANIFEST.json`, `docs/governance/DOCS_ARCHITECTURE.md`, `GOVERNANCE.md` | Repository authority is partitioned into 5 non-overlapping planes (Plane 1: specs/code/proofs, Plane 2: root contracts, Plane 3: docs/ADRs, Plane 4: generated projections, Plane 5: provenance archive) enforced by CI sync/check gates. |
 
 ### 6.1 Active Codegen Targets (`BOUNDARY_MANIFEST.json`)
 
@@ -165,4 +71,4 @@ All `16` direct external crates are confined strictly to Wall 1 and gated behind
 | `verify_script` | `scripts/verify_v02_world_standard.py` |
 | `docs_sync_command` | `just docs-sync` |
 | `docs_check_command` | `just docs-check` |
-| `sync_command` | `just gates` (full suite: `just check clippy test docs-check proofs`) |
+| `sync_command` | `just gates` |
