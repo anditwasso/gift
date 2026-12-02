@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "source_repo_head": "94d27b90",
+  "source_repo_head": "v0.1-predecessor-baseline",
   "reference_specs": [
     {
       "repo_path": "docs/spec/ref/stdlib.sig",

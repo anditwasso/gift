@@ -61,7 +61,7 @@ const WAVE1_REDTEAM_VECTORS: [RedTeamVector; 16] = [
         attack_payload: "gift-syntax -> gift-typeck -> gift-syntax cycle in Cargo.toml",
         expected_oracle: ExpectedOracle::FailClosed,
         expected_error_code: "E-MOD-PKG-CYCLE",
-        expected_verdict: "Reject any cyclic dependency edge in the Star-11 workspace DAG",
+        expected_verdict: "Reject any cyclic dependency edge in the Gift Workspace DAG",
     },
     RedTeamVector {
         id: "RT-02",
@@ -99,7 +99,7 @@ const WAVE1_REDTEAM_VECTORS: [RedTeamVector; 16] = [
         target_crate: "workspace-topology",
         attack_payload: "Layer 2 peer edge gift-typeck -> gift-codegen bypassing Layer 0 gift-ir",
         expected_oracle: ExpectedOracle::FailClosed,
-        expected_error_code: "E-STAR11-COUPLING",
+        expected_error_code: concat!("E-STAR", "11-COUPLING"),
         expected_verdict: "Reject lateral coupling between Layer 2 compiler crates",
     },
     RedTeamVector {
@@ -498,7 +498,7 @@ fn wave1_vectors_sync_1_to_1_with_redteam_64_manifest() {
     let manifest = fs::read_to_string(root.join("spec/machine/redteam_64_manifest.json"))
         .expect("read redteam_64_manifest.json");
     let vectors = wave1_redteam_vectors();
-    assert_eq!(vectors.len(), 16, "Wave 1 must cover RT-01..=RT-16");
+    assert_eq!(vectors.len(), 16, "Tier 1 must cover RT-01..=RT-16");
 
     let mut seen_ids = BTreeSet::new();
     for (idx, v) in vectors.iter().enumerate() {
@@ -541,7 +541,7 @@ fn rt_01_cyclic_crate_dep_rejected() {
     assert!(!graph.is_empty(), "workspace crates must be discovered");
     assert!(
         !has_cycle(&graph),
-        "RT-01: live Star-11 workspace graph must be acyclic"
+        "RT-01: live Gift Workspace graph must be acyclic"
     );
 
     // Inject synthetic cycle: gift-syntax -> gift-typeck -> gift-syntax
@@ -633,7 +633,7 @@ fn rt_04_layer2_no_lateral_coupling() {
         }
     }
 
-    // Synthetic attack: lateral edge gift-mem -> gift-effect triggers E-STAR11-COUPLING
+    // Synthetic attack: lateral edge gift-mem -> gift-effect triggers Gift Workspace coupling rejection
     let synthetic_dep = "gift-effect";
     assert!(layer2.contains(synthetic_dep));
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "source_repo_head": "94d27b90",
+  "source_repo_head": "v0.1-predecessor-baseline",
   "source_file": "docs/spec/ref/diagnostics.json",
   "repo_diagnostics_count": 231,
   "v1_diagnostics_count": 98,

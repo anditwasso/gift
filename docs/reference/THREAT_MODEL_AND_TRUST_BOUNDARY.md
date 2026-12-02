@@ -20,15 +20,13 @@ Gift's security architecture is designed around five primary assets:
 
 ## 2. Attacker Capabilities & Threat Actors
 
-This threat model evaluates defenses against five explicit adversary classes:
+This threat model evaluates defenses against five explicit adversary classes (canonical actor table in [`SECURITY_AND_THREAT_MODEL.md`](SECURITY_AND_THREAT_MODEL.md)):
 
-| ID | Threat Actor | Assumed Capabilities | Primary Target Surface |
-| :---: | :--- | :--- | :--- |
-| **A1** | **Compromised or Buggy Wall 1 Compiler** | Full control over `giftc`, optimizer passes, SMT/portfolio solvers, and code generators. Can emit malformed `GFC3-v1` streams, forged proof steps, mismatched gate receipts, unbounded Wasm memory, rogue `SYSCALL` opcodes, or silently miscompiled machine code. | Wall 2 (`gift-tcb-core`, `gift-verdict-mux`, 12 `gift-mk-*` microkernels) |
-| **A2** | **Malicious Guest / Dependency Package** | Arbitrary valid or invalid `.gift` source in a dependency or Zone B/C module; attempts to escalate capabilities (`Fs`/`Net`/`Ffi`), exhaust fuel/memory/cache quotas, poison locks via panics, or self-report fake scheduler metrics. | `gift-typeck`, `gift-runtime`, `CapFsHost`, `StructuredScheduler`, `mvs_pkg` |
-| **A3** | **Concurrent Local OS / Network Adversary** | Concurrent filesystem mutation (symlink/hardlink TOCTOU races within writable subtrees), arbitrary network peer responses (HTTP/1.1 CL.TE smuggling, control characters), and loopback/IMDS SSRF probing. | `os_runtime`, `std_host_bridge`, `StrictHttp11Parser`, `NetPolicyGuard` |
-| **A4** | **Software Side-Channel Observer** | Observes execution timing, program counter traces, cache-line access patterns, and runtime trap/error oracles (`IntOverflow` on `i64::MIN`) on shared CPU cores. *(Physical EM/power DPA and microarchitectural transient execution are explicitly out of scope; see §7.)* | `.text.gift_ct`, `std/sys/crypto.gift`, `gift-mk-crypto-ct`, `SecretArena` |
-| **A5** | **Supply-Chain & Release-Pipeline Adversary** | Attempts to poison CI caches, inject malicious transitive Rust crates, tamper with release tarballs (Tar-Slip, unsigned binaries), or downgrade installer signature checks when `cosign` is absent. | `.github/workflows/`, `scripts/install.sh`, `Cargo.lock`, `flake.lock`, `mvs_pkg` |
+- Adversary `A1` (Compromised or Buggy Wall 1 Compiler): Full control over `giftc`, optimizer passes, SMT/portfolio solvers, and code generators; can emit malformed `GFC3-v1` streams, forged proof steps, mismatched gate receipts, unbounded Wasm memory, rogue `SYSCALL` opcodes, or silently miscompiled machine code. Target surface: Wall 2 (`gift-tcb-core`, `gift-verdict-mux`, 12 `gift-mk-*` microkernels).
+- Adversary `A2` (Malicious Guest / Dependency Package): Arbitrary valid or invalid `.gift` source in a dependency or Zone B/C module attempting capability escalation (`Fs`/`Net`/`Ffi`), fuel/memory/cache exhaustion, lock poisoning via panics, or fake self-reported scheduler metrics. Target surface: `gift-typeck`, `gift-runtime`, `CapFsHost`, `StructuredScheduler`, `mvs_pkg`.
+- Adversary `A3` (Concurrent Local OS / Network Adversary): Concurrent filesystem mutation (symlink/hardlink TOCTOU races within writable subtrees), hostile peer responses (HTTP/1.1 CL.TE smuggling, control characters), and loopback/IMDS SSRF probing. Target surface: `os_runtime`, `std_host_bridge`, `StrictHttp11Parser`, `NetPolicyGuard`.
+- Adversary `A4` (Software Side-Channel Observer): Observes execution timing, program counter traces, cache-line access patterns, and runtime trap/error oracles (`IntOverflow` on `i64::MIN`) on shared CPU cores *(physical EM/power DPA and microarchitectural transient execution sit outside scope; see §7)*. Target surface: `.text.gift_ct`, `std/sys/crypto.gift`, `gift-mk-crypto-ct`, `SecretArena`.
+- Adversary `A5` (Supply-Chain & Release-Pipeline Adversary): Attempts CI cache poisoning, malicious transitive Rust crate injection, release tarball tampering (Tar-Slip, unsigned binaries), or installer signature downgrades when `cosign` is absent. Target surface: `.github/workflows/`, `scripts/install.sh`, `Cargo.lock`, `flake.lock`, `mvs_pkg`.
 
 ---
 

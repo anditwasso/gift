@@ -17,7 +17,7 @@
 | 平面 | 信任属性 | 依赖方向与允许职责 | 绝对禁令 |
 | :--- | :---: | :--- | :--- |
 | **Plane 0 · Wall 0（外部 AI / 人类提议层）** | 非可信（`Unproved`） | 仅经 CLI/MCP 提议源码、契约、引理、`decide` 候选与人类签章 | 严禁进入编译器、求解器或 Wall 2 TCB 内部 |
-| **Plane 1 · Wall 1（非可信生产层：`giftc`、`gift-verify`、求解器、优化器）** | 非可信（`0 TCB`） | 可在白名单特性下调用 `z3`/`cvc5`/`carcara`/`cranelift`/`egg`；**零依赖边指向 Wall 2**（`E-STAR11-COUPLING`） | `MUST NOT` 自签 `Proven`（`E-TCB-SELF-CERT`）、伪造 `GateReport` 或以布尔摘要替代 Wall 2 原始字节重解析 |
+| **Plane 1 · Wall 1（非可信生产层：`giftc`、`gift-verify`、求解器、优化器）** | 非可信（`0 TCB`） | 可在白名单特性下调用 `z3`/`cvc5`/`carcara`/`cranelift`/`egg`；**零依赖边指向 Wall 2**（`E-STAR11-COUPLING`） | `MUST NOT` 自签 `Proven`（`E-TCB-SELF-CERT`）、伪造 `GateReport` 或以布尔摘要替代 Wall 2 原始字节重解析 <!-- lint-ignore: PROF-JARGON --> |
 | **Plane 2 · Wall 2（物理隔离验真根：15 个 TCB Crate）** | 独立可信验真根 | `#![no_std]` 库、`#![forbid(unsafe_code)]`、字面 **0 外部依赖**、DAG 深度 `<= 2`、全员 `deny(indexing_slicing, unwrap_used, expect_used, panic, unreachable)` | `MUST NOT` 运行 SMT 搜索、LP 求解、回溯、墙钟计时（`E-VER-WALLCLOCK-BANNED`）、读取 `.gift_cache` 或盲信 Wall 1 摘要结构 |
 | **Plane 3 · Lean 4 形式化证明平面（`proofs/lean4/`）** | 元理论与提取预言机 | 仅允许 Lean 4 标准三公理（`propext`, `Classical.choice`, `Quot.sound`）；`0 sorry`、`0` 自定义 `axiom`、`0 unsafe`、`0 partial` | `MUST NOT` 混同 `T0`/`T1` 与 `T2.5`/`T3`，或遗留未被 `AxiomCheck` 覆盖的孤立 `.lean` 文件 |
 | **Plane 4 · 运行期与硬件执行平面（`gift-runtime`、Zone A/B/C、CPU/OS）** | 运行期/仿真保障 | 执行 `Outcome4` 陷阱、`checked_*`、`within` 配额、`SecretArena`、`DIT`/`DOITM` 与 DST 仿真 | `MUST NOT` 将 `Runtime`/`Dst`/`Trust` 洗白为 `Proven`（`E-VER-EVIDENCE-LAUNDERING`、`E-VER-LAUNDER`） |

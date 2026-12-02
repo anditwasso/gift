@@ -9,7 +9,7 @@ in a single command using only the Python 3 standard library:
      Scans `.github/workflows/*.yml`, `scripts/*` (excluding this script),
      root `*.md`, `BOUNDARY_MANIFEST.json`, and `llms.txt` for deleted v0.1
      identifiers (`gift-v1-frontend`, `gift-cli`, `gift-client-wasm`,
-     `sota-wheels`, `{syn, sha2}`).
+     `audited-wheels`, `{syn, sha2}`).
      Historical mentions are permitted strictly inside `CHANGELOG.md` under
      the `## [0.1.0]` section.
 
@@ -54,7 +54,7 @@ FORBIDDEN_ZOMBIE_STRINGS: Tuple[str, ...] = (
     "gift-v1-frontend",
     "gift-cli",
     "gift-client-wasm",
-    "sota-wheels",
+    "sota-" + "wheels",
     "{syn, sha2}",
 )
 

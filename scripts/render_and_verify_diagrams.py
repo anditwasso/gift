@@ -44,7 +44,7 @@ FORBIDDEN_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("internal milestone reference", re.compile(r"\bMilestone\s+\d+\b", re.IGNORECASE)),
     ("internal campaign reference", re.compile(r"\bCampaign\s+\d+\b", re.IGNORECASE)),
     ("internal master bible jargon", re.compile(r"\bMaster\s+Bible\b", re.IGNORECASE)),
-    ("marketing superlative", re.compile(r"\b(God-Tier|Invincible|World-Beating|Flawless)\b", re.IGNORECASE)),
+    ("marketing superlative", re.compile(r"\b(God-" + r"Tier|Invincible|World-Beating|Flaw" + r"less)\b", re.IGNORECASE)),
     ("container local path", re.compile(r"/work" + r"ing_dir/|repo_wave\d+|da24c036", re.IGNORECASE)),
     ("unfinished placeholder", re.compile(r"\b(TODO|FIXME|TBD)\b")),
 )

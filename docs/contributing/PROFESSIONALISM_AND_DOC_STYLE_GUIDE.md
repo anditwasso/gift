@@ -19,15 +19,13 @@ Public specifications, root documents, source files, diagrams, and proof modules
 
 ### 1.2 Evidence-Tier Honesty Taxonomy (`T0`–`T3`)
 
-All formal-assurance claims **MUST** use the five mutually exclusive evidence tiers below. Constant-parity scripts **MUST NOT** be labeled `L2.5` or `T2.5`, which is strictly reserved for mechanical Rust-to-Lean extraction of the Wall 2 TCB.
+All formal-assurance claims **MUST** use the five mutually exclusive evidence tiers defined normatively in the [Verification & Proof Matrix](../concepts/VERIFICATION_AND_PROOF_MATRIX.md). Constant-parity scripts **MUST NOT** be labeled `L2.5` or `T2.5`, which is strictly reserved for mechanical Rust-to-Lean extraction of the Wall 2 TCB:
 
-| Tier | Canonical ID | Exact Guarantee | Non-Goal / Boundary |
-| :---: | :--- | :--- | :--- |
-| **`T0`** | `T0_ConstantParity` | Automated cross-check verifying byte-exact equality of wire constants, opcodes, bitmasks, and domain-separation tags between Rust and Lean/JSON. | Does **not** prove semantic refinement or translation validation of executable verifier logic. |
-| **`T1`** | `T1_AbstractModel` | Machine-checked Lean 4 proofs over abstract language, IR, or protocol models (`0 sorry`, `0` custom axioms, `0 unsafe`, `0 partial`). | Establishes design consistency only; does **not** prove correctness of the Rust implementation. |
-| **`T2`** | `T2_ArtifactCert` | Per-compilation export of `GFC3-v1` proof certificates and domain receipts verified independently by the air-gapped Wall 2 verifier kernel. | Soundness holds up to the Wall 2 kernel implementation and explicit threat-model assumptions. |
-| **`T2.5`** | `T2_5_ExtractedTcb` (`L2.5`) | Mechanical Rust-to-Lean extraction (e.g., Charon/Aeneas) proving functional refinement of executable Wall 2 TCB crates (`gift-tcb-core`, `gift-verdict-mux`). | **MUST NOT** be claimed until mechanical extraction and refinement proofs compile cleanly in CI. |
-| **`T3`** | `T3_CertifiedCodegen` | Machine-checked end-to-end refinement or translation validation linking `.gift` source semantics through IR to emitted machine code. | **MUST NOT** be claimed until concrete backend bisimulation compiles cleanly in CI. |
+- Tier `T0` (`T0_ConstantParity`): Automated cross-check verifying byte-exact equality of wire constants, opcodes, bitmasks, and domain-separation tags between Rust and Lean/JSON. Non-goal: does **not** prove semantic refinement or translation validation of executable verifier logic.
+- Tier `T1` (`T1_AbstractModel`): Machine-checked Lean 4 proofs over abstract language, IR, or protocol models (`0 sorry`, `0` custom axioms, `0 unsafe`, `0 partial`). Non-goal: establishes design consistency only; does **not** prove correctness of the Rust implementation.
+- Tier `T2` (`T2_ArtifactCert`): Per-compilation export of `GFC3-v1` proof certificates and domain receipts verified independently by the air-gapped Wall 2 verifier kernel. Non-goal: soundness holds up to the Wall 2 kernel implementation and explicit threat-model assumptions.
+- Tier `T2.5` (`T2_5_ExtractedTcb` / `L2.5`): Mechanical Rust-to-Lean extraction (e.g., Charon/Aeneas) proving functional refinement of executable Wall 2 TCB crates (`gift-tcb-core`, `gift-verdict-mux`). Non-goal: **MUST NOT** be claimed until mechanical extraction and refinement proofs compile cleanly in CI.
+- Tier `T3` (`T3_CertifiedCodegen`): Machine-checked end-to-end refinement or translation validation linking `.gift` source semantics through IR to emitted machine code. Non-goal: **MUST NOT** be claimed until concrete backend bisimulation compiles cleanly in CI.
 
 ### 1.3 Simulation vs. Bisimulation Precision
 

@@ -17,7 +17,7 @@
     ]
   },
   "repo_fused_summary": {
-    "source_commit": "94d27b90",
+    "source_commit": "v0.1-predecessor-baseline",
     "modules": 81,
     "theorems": 1545,
     "patched_on_fusion_count": 4,

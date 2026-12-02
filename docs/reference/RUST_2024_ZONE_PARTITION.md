@@ -25,14 +25,12 @@ Every Rust 2024 construct is assigned one of five normative verdicts per zone:
 
 ### 1.2 Physical Zone Architecture
 
-Dependency edges MUST form a strict unidirectional acyclic graph: `Zone C -> Zone B -> Zone A`.
+Dependency edges MUST form a strict unidirectional acyclic graph: `Zone C -> Zone B -> Zone A` (see the authoritative system topology in [`ARCHITECTURE.md`](../../ARCHITECTURE.md)):
 
-| Zone | Emitted Crate | Crate-Root Headers | Dependency Boundary | Execution Contract |
-| :--- | :--- | :--- | :--- | :--- |
-| **Zone A** | `core_domain` | `#![no_std]` + `#![forbid(unsafe_code)]` | **0 external dependencies**; zero `extern crate alloc` | Pure, total, deterministic, zero-heap, zero-panic, zero-`'a`, statically stack-bounded domain core audited by Wall 1 AST/MIR gates and Wall 2 TCB (`gift-mk-src-za`). |
-| **Zone B** | `app_workflow` | `#![forbid(unsafe_code)]` | **Sole dependency: `core_domain`** | Deterministic workflow orchestration, `Outcome4` error mapping, bounded/fallible ordered collections, and serializable `PersistedCps` state machines communicating with host effects strictly via port traits. |
-| **Zone C-Safe** | `host_runtime` | `#![forbid(unsafe_code)]` | `core_domain`, `app_workflow`, optional `host_ffi_quarantine`, and effect-pruned audited host crates | Memory-safe host composition root: CLI, configuration, capability gating, `Untrusted<T>` ingress sanitization, `Secret<T>` boundary zeroization, port implementations, and panic-containment coordination. |
-| **Zone C-FFI** | `host_ffi_quarantine` | `#![deny(unsafe_code)]` + `#![forbid(unsafe_op_in_unsafe_fn)]` | Minimal FFI bindings only (emitted solely when FFI/ASM/CUDA/`PtrInt` effects are declared) | Physically isolated `unsafe` quarantine requiring per-block `#[allow(unsafe_code)]`, `#![forbid(undocumented_unsafe_blocks)]`, mandatory `// SAFETY:` proofs, `Untrusted<T>` output wrapping, and `MXCSR`/`FPCR` save/restore. |
+- Zone A (`core_domain`): Crate-root headers `#![no_std]` + `#![forbid(unsafe_code)]`; **0 external dependencies** and zero `extern crate alloc`. Execution contract: pure, total, deterministic, zero-heap, zero-panic, zero-`'a`, statically stack-bounded domain core audited by Wall 1 AST/MIR gates and Wall 2 TCB (`gift-mk-src-za`).
+- Zone B (`app_workflow`): Crate-root header `#![forbid(unsafe_code)]`; **sole dependency: `core_domain`**. Execution contract: deterministic workflow orchestration, `Outcome4` error mapping, bounded/fallible ordered collections, and serializable `PersistedCps` state machines communicating with host effects strictly via port traits.
+- Zone C-Safe (`host_runtime`): Crate-root header `#![forbid(unsafe_code)]`; depends on `core_domain`, `app_workflow`, optional `host_ffi_quarantine`, and effect-pruned audited host crates. Execution contract: memory-safe host composition root owning CLI, configuration, capability gating, `Untrusted<T>` ingress sanitization, `Secret<T>` boundary zeroization, port implementations, and panic-containment coordination.
+- Zone C-FFI (`host_ffi_quarantine`): Crate-root headers `#![deny(unsafe_code)]` + `#![forbid(unsafe_op_in_unsafe_fn)]`; minimal FFI bindings only (emitted solely when FFI/ASM/CUDA/`PtrInt` effects are declared). Execution contract: physically isolated `unsafe` quarantine requiring per-block `#[allow(unsafe_code)]`, `#![forbid(undocumented_unsafe_blocks)]`, mandatory `// SAFETY:` proofs, `Untrusted<T>` output wrapping, and `MXCSR`/`FPCR` save/restore.
 
 ### 1.3 MECE Clarification: `ZoneC-Safe` vs. `ZoneC-UnsafeFFI` and `PolyZone` Polymorphism
 

@@ -409,7 +409,7 @@ fn wave2_vectors_sync_1_to_1_with_redteam_64_manifest() {
     let diags = fs::read_to_string(root.join("spec/machine/diagnostics_v1.json"))
         .expect("read diagnostics_v1.json");
     let vectors = wave2_redteam_vectors();
-    assert_eq!(vectors.len(), 24, "Wave 2 must cover RT-17..=RT-40");
+    assert_eq!(vectors.len(), 24, "Tier 2 must cover RT-17..=RT-40");
 
     let mut seen_ids = BTreeSet::new();
     for (idx, v) in vectors.iter().enumerate() {
@@ -469,7 +469,7 @@ fn wave2_vectors_sync_1_to_1_with_redteam_64_manifest() {
             assert_eq!(
                 v.expected_oracle,
                 ExpectedOracle::Pass,
-                "{}: NONE error code in Wave 2 must use O-PASS",
+                "{}: NONE error code in Tier 2 must use O-PASS",
                 v.id
             );
         }

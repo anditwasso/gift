@@ -28,7 +28,7 @@ $$\text{Seed}_k = \text{BLAKE3}(\text{"GIFT:REDTEAM:V1\textbackslash 0"} \parall
 | `RT-01` | `CyclicCrateDep` | `O-FAIL-CLOSED` | `E-MOD-PKG-CYCLE` | `T0`/`T2` · 拦截跨包循环依赖，维持无环工作区 DAG | `S1` |
 | `RT-02` | `TcbCoreOutDegree` | `O-FAIL-CLOSED` | `E-TCB-OUT-DEGREE` | `T0`/`T2` · 验证 Wall 2 根核 `gift-tcb-core` 出度恒为 0（零外部依赖） | `S1` |
 | `RT-03` | `TcbCoreUnsafe` | `O-FAIL-CLOSED` | `E-TCB-UNSAFE` | `T0`/`T2` · 验证全部 Wall 2 Crate 强制 `#![forbid(unsafe_code)]` | `S1` |
-| `RT-04` | `Layer2CrossCoupling` | `O-FAIL-CLOSED` | `E-STAR11-COUPLING` | `T0`/`T2` · 拦截 Wall 1 中层 Crate 横向耦合与越权依赖 Wall 2 | `S1` |
+| `RT-04` | `Layer2CrossCoupling` | `O-FAIL-CLOSED` | `E-STAR11-COUPLING` | `T0`/`T2` · 拦截 Wall 1 中层 Crate 横向耦合与越权依赖 Wall 2 | `S1` <!-- lint-ignore: PROF-JARGON --> |
 | `RT-05` | `GiftcLinksTcbCore` | `O-FAIL-CLOSED` | `E-TCB-SELF-CERT` | `T2` · 禁止非可信编译器 `giftc` 链接 `gift-tcb-core` 自签 `Proven` | `S1` |
 | `RT-06` | `Gfc3BadMagicVersion` | `O-FAIL-CLOSED` | `E-GFC3-BAD-HEADER` | `T2` · 拦截 `GFC3RAW\0` 畸形魔数、版本号或非零保留标志位 | `S1` |
 | `RT-07` | `Gfc3OomQuotaBypass` | `O-FAIL-CLOSED` | `E-GFC3-QUOTA` | `T2` · 拦截超 `64 MiB` 载荷或突破 `16 * bytes` 步数配额的 DoS 证书 | `S1` |

@@ -93,31 +93,27 @@ error[E-VER-CONTRACT-VIOLATION]: postcondition `conserved` is falsifiable
 
 ## Three-Zone Selective Control
 
-Gift separates pure decision logic from durable orchestration and external host I/O through an enforced zone boundary (see [Constitution & Boundaries](spec/00_CONSTITUTION_AND_BOUNDARIES.md) and [Rust 2024 Zone Partition](docs/reference/RUST_2024_ZONE_PARTITION.md)). Zone A owns business invariants and linear capabilities; Zone B coordinates workflows; Zone C isolates host I/O and FFI behind explicit `port` contracts and `Untrusted<T>` taint boundaries.
+Gift separates pure decision logic from durable orchestration and external host I/O through an enforced zone boundary (see [System Architecture](ARCHITECTURE.md#3-three-zone-selective-control-and-rust-2024-zone-partition), [Constitution & Boundaries](spec/00_CONSTITUTION_AND_BOUNDARIES.md), and [Rust 2024 Zone Partition](docs/reference/RUST_2024_ZONE_PARTITION.md)):
 
-| Zone | Ejected Crate | Memory & Termination | Safety Policy | Evidence Floor |
-| :--- | :--- | :--- | :--- | :--- |
-| **Zone A** (Core Decision) | `core_domain` | Total, bounded stack, `never: CowClone` default | `#![forbid(unsafe_code)]`, zero ambient I/O | `Proven` (fail-closed in `--strict`) |
-| **Zone B** (Orchestration) | `app_workflow` | Bounded loops, `PersistedCPS`, explicit `within` budgets | `#![forbid(unsafe_code)]`, `port`-mediated I/O | `Proven` or gated `Dst` |
-| **Zone C-Safe** (Host Adapters) | `host_runtime` | Safe host SDKs, sockets, storage drivers | `#![forbid(unsafe_code)]`, Panic Firewall + `Untrusted<T>` | `Trust` |
-| **Zone C-UnsafeFFI** (Quarantine) | `host_ffi_quarantine` | Optional raw FFI, `PtrInt`, hardware/driver shims | `#![deny(unsafe_code)]` + `// SAFETY:`, sandboxed | `Trust` + Sandbox |
+- **Zone A (Core Decision — `core_domain`)**: Total, bounded stack, `never: CowClone` default; `#![forbid(unsafe_code)]`, zero ambient I/O; `Proven` evidence floor (fail-closed in `--strict`).
+- **Zone B (Orchestration — `app_workflow`)**: Bounded loops, `PersistedCPS`, explicit `within` budgets; `#![forbid(unsafe_code)]`, `port`-mediated I/O; `Proven` or gated `Dst` evidence floor.
+- **Zone C-Safe (Host Adapters — `host_runtime`)**: Safe host SDKs, sockets, storage drivers; `#![forbid(unsafe_code)]`, Panic Firewall + `Untrusted<T>` taint ingress; `Trust` evidence floor.
+- **Zone C-UnsafeFFI (Quarantine — `host_ffi_quarantine`)**: Optional raw FFI, `PtrInt`, hardware/driver shims; `#![deny(unsafe_code)]` + `// SAFETY:`, sandboxed; `Trust` + Sandbox evidence floor.
 
 ## Ten-Industry Zero-Keyword Domain Coverage
 
-Rather than adding domain-specific syntax or bloating the Wall 2 verifier, all ten major software industries map onto the same frozen 21-keyword surface (`+0` keywords, `+0` Wall 2 SLOC). See the [Domain Architecture Atlas](docs/domains/README.md) and [RFC-004](docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) for the cross-domain primitive matrix and library roadmap.
+Rather than adding domain-specific syntax or bloating the Wall 2 verifier, all ten major software industries map onto the same frozen 21-keyword surface (`+0` keywords, `+0` Wall 2 SLOC). See the [Domain Architecture Atlas](docs/domains/README.md) and [RFC-004](docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) for the canonical cross-domain primitive matrix and library roadmap:
 
-| ID | Domain Architecture | Key Primitives & Reused Wall 2 Gates |
-| :---: | :--- | :--- |
-| **`D01`** | [Finance, Payments, Clearing, Treasury & Double-Entry Ledgers](docs/domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md) | `std.decimal`/`Dec128`, `Outcome4`, `std.tx`, `std.outbox`, `std.reconcile`, CALM shards |
-| **`D02`** | [Cloud Backend, SaaS, Microservices, Search, OLAP & CDC](docs/domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md) | `std.auth`, `PersistedCPS`, `std.cron`, `std.ratelimit`, `std.outbox`, `StaleView<T>` |
-| **`D03`** | [Cryptography, Security, LangSec, Post-Quantum & Privacy](docs/domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md) | `std.crypto` (`.text.gift_ct`), `std.secret`, total parsers, `gift-mk-crypto-ct`, `gift-mk-mpk-x86` |
-| **`D04`** | [Embedded, Real-Time, Automotive, Aerospace & Robotics](docs/domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md) | `std.unit`, `within` budgets, `std.mmio`, `std.ring`, `gift-mk-mmio-svd`, `gift-mk-rtic-srp` |
-| **`D05`** | [E-Commerce, Supply Chain, Logistics, Travel & Bitemporal ERP](docs/domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md) | `HoldLease<Q>`, `Bitemporal<T>`, `std.decimal`, `PersistedCPS`, `gift-mk-epoch-lens` |
-| **`D06`** | [Scientific Computing, AI/ML Tensor Systems & Streaming Data](docs/domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md) | `CORE-MATH` `F64`, `Tensor<T, Shape>`, `std.ai` (`Untrusted<AgentProposal>`), `gift-mk-gpu-spirv` |
-| **`D07`** | [Game Engines, Real-Time Simulation, Spatial/CAD 3D & DSP](docs/domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md) | `never: CowClone`, `FrozenTopologyArena`, `GSP2`/`GFTREC01` rollback, `BufLease`, `gift-mk-mach-wasm` |
-| **`D08`** | [Healthcare, MedTech, Clinical Safety & Life Sciences](docs/domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md) | `Phi<T, Purpose>`, `std.unit`, `std.decimal`, `ConsentPort`/`AuditPort`, `gift-mk-rtic-srp` |
-| **`D09`** | [Telecom, 5G/NFV, High-Speed Networking, OS/eBPF & Storage](docs/domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md) | `PageLease<4096>`, `BufLease<S, N>`, `OrphanDmaTable`, `CausalFrame` `PCT-d`, `gift-mk-mpk-x86` |
-| **`D10`** | [Local-First Apps, Reactive UI/Wasm, Mobile/Edge & DevTools](docs/domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md) | `Crdt<S>`, `std.ui` (`< 16 KiB` Wasm-Det), `PersistedCPS`, `GFI2-GUA`, MCP 2.0 |
+- [`D01` — Finance, Payments, Clearing, Treasury & Double-Entry Ledgers](docs/domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md): `std.decimal`/`Dec128`, `Outcome4`, `std.tx`, `std.outbox`, `std.reconcile`, CALM shards.
+- [`D02` — Cloud Backend, SaaS, Microservices, Search, OLAP & CDC](docs/domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md): `std.auth`, `PersistedCPS`, `std.cron`, `std.ratelimit`, `std.outbox`, `StaleView<T>`.
+- [`D03` — Cryptography, Security, LangSec, Post-Quantum & Privacy](docs/domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md): `std.crypto` (`.text.gift_ct`), `std.secret`, total parsers, `gift-mk-crypto-ct`, `gift-mk-mpk-x86`.
+- [`D04` — Embedded, Real-Time, Automotive, Aerospace & Robotics](docs/domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md): `std.unit`, `within` budgets, `std.mmio`, `std.ring`, `gift-mk-mmio-svd`, `gift-mk-rtic-srp`.
+- [`D05` — E-Commerce, Supply Chain, Logistics, Travel & Bitemporal ERP](docs/domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md): `HoldLease<Q>`, `Bitemporal<T>`, `std.decimal`, `PersistedCPS`, `gift-mk-epoch-lens`.
+- [`D06` — Scientific Computing, AI/ML Tensor Systems & Streaming Data](docs/domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md): `CORE-MATH` `F64`, `Tensor<T, Shape>`, `std.ai` (`Untrusted<AgentProposal>`), `gift-mk-gpu-spirv`.
+- [`D07` — Game Engines, Real-Time Simulation, Spatial/CAD 3D & DSP](docs/domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md): `never: CowClone`, `FrozenTopologyArena`, `GSP2`/`GFTREC01` rollback, `BufLease`, `gift-mk-mach-wasm`.
+- [`D08` — Healthcare, MedTech, Clinical Safety & Life Sciences](docs/domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md): `Phi<T, Purpose>`, `std.unit`, `std.decimal`, `ConsentPort`/`AuditPort`, `gift-mk-rtic-srp`.
+- [`D09` — Telecom, 5G/NFV, High-Speed Networking, OS/eBPF & Storage](docs/domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md): `PageLease<4096>`, `BufLease<S, N>`, `OrphanDmaTable`, `CausalFrame` `PCT-d`, `gift-mk-mpk-x86`.
+- [`D10` — Local-First Apps, Reactive UI/Wasm, Mobile/Edge & DevTools](docs/domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md): `Crdt<S>`, `std.ui` (`< 16 KiB` Wasm-Det), `PersistedCPS`, `GFI2-GUA`, MCP 2.0.
 
 ## 60-Second Quickstart
 
@@ -148,14 +144,14 @@ cargo run --locked -p giftc -- eject examples/v1_showcase/01_payment_ledger.gift
 
 ## Documentation & Architecture Navigation
 
-Browse the full [Documentation Hub](docs/README.md) organized by [Diátaxis](https://diataxis.fr/), or jump directly to the area you need:
+Browse the full [Documentation Hub](docs/README.md) organized by [Diátaxis](https://diataxis.fr/) and governed by the [Five-Plane Documentation Architecture](docs/governance/DOCS_ARCHITECTURE.md), or jump directly to the area you need:
 
 | Area | Start Here |
 | :--- | :--- |
 | **Tutorials** *(learning-oriented)* | [5-Minute Quickstart](docs/tutorials/01_five_minute_quickstart.md) · [Your First Verified State Machine](docs/tutorials/02_your_first_verified_state_machine.md) · [Extended Quickstart](docs/tutorials/QUICKSTART.md) |
 | **How-To Guides** *(task-oriented)* | [Embed Gift in Rust Cargo](docs/how-to/embed_gift_in_rust_cargo.md) · [Authoring Idiomatic Gift](docs/guides/AUTHORING_IDIOMATIC_GIFT.md) · [Codegen & Targets](docs/guides/CODEGEN_AND_TARGETS.md) · [Testing & Diagnostics](docs/guides/TESTING_AND_DIAGNOSTICS.md) |
 | **Explanation** *(understanding-oriented)* | [Language Philosophy & Selective Control](docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [Verification & Proof Matrix](docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [Compiler Architecture](docs/architecture/README.md) · [System Architecture](ARCHITECTURE.md) · [Trust Boundary](TRUST_BOUNDARY.md) |
-| **Reference** *(lookup-oriented)* | [CLI Reference](docs/reference/CLI_REFERENCE.md) · [Toolchain & Profiles](docs/reference/TOOLCHAIN.md) · [Rust 2024 Zone Partition](docs/reference/RUST_2024_ZONE_PARTITION.md) · [System Snapshot](docs/generated/SYSTEM_SNAPSHOT.md) |
+| **Reference** *(lookup-oriented)* | [CLI Reference](docs/reference/CLI_REFERENCE.md) · [Toolchain & Profiles](docs/reference/TOOLCHAIN.md) · [Rust 2024 Zone Partition](docs/reference/RUST_2024_ZONE_PARTITION.md) · [System Snapshot](docs/generated/SYSTEM_SNAPSHOT.md) · [Benchmark Suite](benchmarks/README.md) |
 | **Specifications & Diagrams** | [Clean Spec v1.0 Navigator](spec/README.md) · [LLM Authoring Contract](llms-spec.txt) · [28-Diagram Visual Architecture Hub](docs/diagrams/README.md) · [Lean 4 Proof Suite](proofs/README.md) |
 | **Active RFCs** | [RFC Process](rfcs/README.md) · [RFC-001 (Generics & Backends)](docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md) · [RFC-002 (True GFC3 & Wall 2)](docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) · [RFC-003 (Runtime & C-ABI)](docs/rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md) · [RFC-004 (Ten-Domain Closure)](docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) · [RFC-005 (MECE Constitution)](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) |
 

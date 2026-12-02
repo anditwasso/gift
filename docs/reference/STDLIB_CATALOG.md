@@ -29,18 +29,18 @@ Every `std.*` module is assigned a single `ZoneTag` (`ZoneA`, `ZoneB`, or `ZoneC
 
 ### 1.2 Industry Domain Taxonomy (`D01`–`D10`)
 
-| Code | Primary Industry Domain |
-| :---: | :--- |
-| **D01** | Financial Services, Payments, Core Banking & Trading Systems |
-| **D02** | Cloud-Native Backends, Microservices, SaaS & Distributed Workflows |
-| **D03** | Healthcare, Life Sciences, Clinical & Regulated Privacy Systems |
-| **D04** | Aerospace, Automotive, Robotics, Industrial Control & Embedded Systems |
-| **D05** | AI/ML Infrastructure, Agent Orchestration & Scientific/GPU Computing |
-| **D06** | Cybersecurity, Cryptography, Identity (IAM) & Supply-Chain Integrity |
-| **D07** | E-Commerce, Supply Chain, Logistics & Real-Time Operations |
-| **D08** | Data Engineering, Streaming Analytics, Search & Event Platforms |
-| **D09** | Telecom, 5G/NFV, High-Speed Networking, OS/eBPF & Storage Engines/Databases |
-| **D10** | Interactive Web, Edge/Wasm, Desktop/CLI Tooling & Collaborative Applications |
+The standard library maps onto ten industry domains (see the canonical cross-domain architecture atlas in [`docs/domains/README.md`](../domains/README.md)):
+
+- Domain `D01`: Financial Services, Payments, Core Banking & Trading Systems
+- Domain `D02`: Cloud-Native Backends, Microservices, SaaS & Distributed Workflows
+- Domain `D03`: Healthcare, Life Sciences, Clinical & Regulated Privacy Systems
+- Domain `D04`: Aerospace, Automotive, Robotics, Industrial Control & Embedded Systems
+- Domain `D05`: AI/ML Infrastructure, Agent Orchestration & Scientific/GPU Computing
+- Domain `D06`: Cybersecurity, Cryptography, Identity (IAM) & Supply-Chain Integrity
+- Domain `D07`: E-Commerce, Supply Chain, Logistics & Real-Time Operations
+- Domain `D08`: Data Engineering, Streaming Analytics, Search & Event Platforms
+- Domain `D09`: Telecom, 5G/NFV, High-Speed Networking, OS/eBPF & Storage Engines/Databases
+- Domain `D10`: Interactive Web, Edge/Wasm, Desktop/CLI Tooling & Collaborative Applications
 
 ## 2. Shipped Standard Library Catalog (58 Embedded Modules)
 

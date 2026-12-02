@@ -1033,7 +1033,7 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
     );
     assert!(
         single_report.is_masterpiece(),
-        "{label}: single-crate Rust-0 must be masterpiece"
+        "{label}: single-crate Rust-0 must be idiomatic"
     );
 
     let workspace = emit_masterpiece_rust0(module, &[]);
@@ -1789,7 +1789,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
     );
     assert!(
         report.is_masterpiece(),
-        "core_domain/src/lib.rs must be 10,000 bps masterpiece"
+        "core_domain/src/lib.rs must be 10,000 bps idiomatic"
     );
 
     // 4. Zero unnecessary dead boilerplate (DCE, structured CFG, no_std hygiene).

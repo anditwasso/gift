@@ -261,7 +261,7 @@ fn emit_single_crate_with_design_name(
 
     let _ = writeln!(
         out,
-        "#![no_std]\n#![forbid(unsafe_code)]\n//! Zone A Rust-0 Masterpiece domain core generated for `{mod_display}`.\n"
+        "#![no_std]\n#![forbid(unsafe_code)]\n//! Zone A Idiomatic Rust-0 domain core generated for `{mod_display}`.\n"
     );
     pass7_error_ergonomics(&mut out);
     let (primary_design_opt, type_names) = pass5_zero_heap_types(&mut out, module, for_workspace);

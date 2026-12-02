@@ -406,7 +406,7 @@ const TARGET_TABLE: &[(BuildTarget, &[&str], &str, &str)] = &[
         BuildTarget::Rust0,
         &["rust0"],
         "a_rust0.rs",
-        "Masterpiece Rust-0",
+        "Idiomatic Rust-0",
     ),
     (
         BuildTarget::CraneliftX64,
@@ -1176,11 +1176,11 @@ fn run_eject(rest: &[String]) -> Result<String, String> {
     let mut ws = emit_masterpiece_rust0(&front.module, &certs);
 
     let wheel_plan = plan_zone_c_wheels(&front.module);
-    if has_flag(rest, "--sota-wheels")
+    if has_flag(rest, "--audited-wheels")
         && !wheel_plan.cargo_toml_dependencies.is_empty()
         && let Some(host_toml) = ws.files.get_mut("host_runtime/Cargo.toml")
     {
-        host_toml.push_str("# Effect-pruned Tier-3 sota-wheels (Anti-NIH)\n");
+        host_toml.push_str("# Effect-pruned Tier-3 audited-wheels (Anti-NIH)\n");
         host_toml.push_str(&wheel_plan.cargo_toml_dependencies);
     }
 
@@ -1191,7 +1191,7 @@ fn run_eject(rest: &[String]) -> Result<String, String> {
     let audit = audit_rust0_masterpiece(core_src);
     if !audit.violations.is_empty() {
         return Err(format!(
-            "Rust-0 masterpiece audit failed ({} bps): {:?}",
+            "Rust-0 idiomatic audit failed ({} bps): {:?}",
             audit.score_bps, audit.violations
         ));
     }

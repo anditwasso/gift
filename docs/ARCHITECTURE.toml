@@ -40,6 +40,7 @@ project_status = "PROJECT_STATUS.md"
 open_gaps = "OPEN_GAPS.md"
 roadmap = "ROADMAP.md"
 benchmarks = "BENCHMARKS.md"
+benchmarks_suite = "benchmarks/README.md"
 governance = "GOVERNANCE.md"
 contributing = "CONTRIBUTING.md"
 stability = "STABILITY.md"
@@ -58,6 +59,7 @@ gift_ssot_docs_skill = ".agents/skills/gift-ssot-docs/SKILL.md"
 rfc_process = "rfcs/README.md"
 rfc_template = "rfcs/0000-template.md"
 examples_showcase = "examples/README.md"
+example_langsec_http1_framer = "examples/langsec_http1_framer/README.md"
 stdlib_overview = "std/README.md"
 bootstrap_architecture = "compiler/README.md"
 contracts_overview = "contracts/README.md"
@@ -66,27 +68,46 @@ proofs_overview = "proofs/README.md"
 verification_tooling = "scripts/README.md"
 docs_portal = "docs/README.md"
 docs_architecture = "docs/governance/DOCS_ARCHITECTURE.md"
+extracted_principles_ssot = "docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md"
 release_hygiene = "docs/governance/REPOSITORY_HYGIENE.md"
+world_standard_engineering_rules = "docs/governance/WORLD_STANDARD_ENGINEERING_RULES.md"
+doc_style_guide = "docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md"
+test_code_separation = "docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md"
 projection_guide = "docs/generated/README.md"
 quickstart = "docs/tutorials/QUICKSTART.md"
+tutorial_01_quickstart = "docs/tutorials/01_five_minute_quickstart.md"
+tutorial_02_verified_state_machine = "docs/tutorials/02_your_first_verified_state_machine.md"
 authoring_guide = "docs/guides/AUTHORING_IDIOMATIC_GIFT.md"
 codegen_guide = "docs/guides/CODEGEN_AND_TARGETS.md"
 testing_guide = "docs/guides/TESTING_AND_DIAGNOSTICS.md"
 polyglot_migration = "docs/guides/POLYGLOT_MIGRATION.md"
 security_ops = "docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md"
+howto_embed_gift_in_rust = "docs/how-to/embed_gift_in_rust_cargo.md"
+benchmark_protocol_4d = "docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md"
 cli_reference = "docs/reference/CLI_REFERENCE.md"
+error_code_encyclopedia = "docs/reference/ERROR_CODE_ENCYCLOPEDIA.md"
+glossary_terminology = "docs/reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md"
+rust_2024_zone_partition = "docs/reference/RUST_2024_ZONE_PARTITION.md"
+security_threat_model = "docs/reference/SECURITY_AND_THREAT_MODEL.md"
+stdlib_catalog = "docs/reference/STDLIB_CATALOG.md"
+threat_model_trust_boundary = "docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md"
 toolchain_reference = "docs/reference/TOOLCHAIN.md"
 language_philosophy = "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md"
 proof_matrix = "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md"
+domains_portal = "docs/domains/README.md"
 compiler_pipeline_atlas = "docs/architecture/README.md"
+bootstrap_trust_strategy = "docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md"
 decidability_and_redlines = "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md"
 rust0_standard = "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md"
 compiler_optimality = "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md"
 dual_lane_backend = "docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md"
 compiler_algebra = "docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md"
 algorithm_ledger = "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md"
-multi_target_codegen = "docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md"
+multi_target_codegen = "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md"
 intent_vs_repr = "docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md"
+wasm_playground_spec = "docs/architecture/WASM_PLAYGROUND_G1_SPEC.md"
+diagrams_portal = "docs/diagrams/README.md"
+diagram_catalog = "docs/diagrams/DIAGRAM_CATALOG_L0_L2.md"
 adr_index = "docs/adr/README.md"
 adr_lineage = "docs/adr/ADR_LINEAGE_MASTER.md"
 adr_template = "docs/adr/ADR-000_TEMPLATE.md"
@@ -98,9 +119,13 @@ adr_five_plane_ssot = "docs/adr/ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTU
 plane1 = [
   "spec/README.md",
   "spec/00_CONSTITUTION_AND_BOUNDARIES.md",
+  "spec/01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md",
   "spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
+  "spec/02_OPERATIONAL_AND_COST_SEMANTICS.md",
   "spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md",
+  "spec/03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md",
   "spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md",
+  "spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md",
   "spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md",
   "spec/05_DIRECT_IR_BACKENDS_AND_ABI.md",
   "spec/06_VERIFICATION_AND_WALL2_TCB.md",
@@ -122,6 +147,7 @@ plane2 = [
   "OPEN_GAPS.md",
   "ROADMAP.md",
   "BENCHMARKS.md",
+  "benchmarks/README.md",
   "GOVERNANCE.md",
   "CONTRIBUTING.md",
   "STABILITY.md",
@@ -134,6 +160,7 @@ plane2 = [
   "rfcs/README.md",
   "rfcs/0000-template.md",
   "examples/README.md",
+  "examples/langsec_http1_framer/README.md",
   "std/README.md",
   "compiler/README.md",
   "contracts/README.md",
@@ -158,6 +185,8 @@ community_templates = [
 # Plane 3: Diataxis + ISO 42010 Knowledge Base (`docs/`)
 plane3_tutorials = [
   "docs/tutorials/QUICKSTART.md",
+  "docs/tutorials/01_five_minute_quickstart.md",
+  "docs/tutorials/02_your_first_verified_state_machine.md",
 ]
 
 plane3_guides = [
@@ -166,34 +195,51 @@ plane3_guides = [
   "docs/guides/TESTING_AND_DIAGNOSTICS.md",
   "docs/guides/POLYGLOT_MIGRATION.md",
   "docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md",
+  "docs/how-to/embed_gift_in_rust_cargo.md",
 ]
 
 plane3_reference = [
+  "docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md",
   "docs/reference/CLI_REFERENCE.md",
+  "docs/reference/ERROR_CODE_ENCYCLOPEDIA.md",
+  "docs/reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md",
+  "docs/reference/RUST_2024_ZONE_PARTITION.md",
+  "docs/reference/SECURITY_AND_THREAT_MODEL.md",
+  "docs/reference/STDLIB_CATALOG.md",
+  "docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md",
   "docs/reference/TOOLCHAIN.md",
 ]
 
 plane3_concepts = [
   "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md",
   "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md",
+  "docs/domains/README.md",
 ]
 
 plane3_architecture = [
   "docs/architecture/README.md",
   "docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md",
+  "docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md",
   "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md",
   "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md",
-  "docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md",
+  "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md",
   "docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md",
   "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md",
   "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md",
   "docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md",
+  "docs/architecture/WASM_PLAYGROUND_G1_SPEC.md",
+  "docs/diagrams/README.md",
+  "docs/diagrams/DIAGRAM_CATALOG_L0_L2.md",
 ]
 
 plane3_governance = [
   "docs/README.md",
+  "docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md",
+  "docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md",
   "docs/governance/DOCS_ARCHITECTURE.md",
+  "docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md",
   "docs/governance/REPOSITORY_HYGIENE.md",
+  "docs/governance/WORLD_STANDARD_ENGINEERING_RULES.md",
   "docs/generated/README.md",
 ]
 
@@ -205,8 +251,8 @@ plane3_adrs = [
   "docs/adr/ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md",
 ]
 
-# Retained ADR citations reached through the ADR catalog. The catalog identifies
-# their decision status. Their text does not own a current documentation domain.
+# Retained ADR citations, RFC design records, and domain blueprints reached through
+# their respective catalogs. Their text does not own an active documentation domain.
 plane3_adr_history = [
   "docs/adr/ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md",
   "docs/adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md",
@@ -225,6 +271,21 @@ plane3_adr_history = [
   "docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md",
   "docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md",
   "docs/adr/ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md",
+  "docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md",
+  "docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md",
+  "docs/rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md",
+  "docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md",
+  "docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md",
+  "docs/domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md",
+  "docs/domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md",
+  "docs/domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md",
+  "docs/domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md",
+  "docs/domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md",
+  "docs/domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md",
+  "docs/domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md",
+  "docs/domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md",
+  "docs/domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md",
+  "docs/domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md",
 ]
 
 # Plane 4: Live Machine-Generated Projections (`just docs-sync`)
@@ -380,7 +441,7 @@ forbid_outside_owner_regex = [
 [spines.rust0_quality_rules]
 owner = "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md"
 consumers = [
-  "docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md",
+  "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md",
   "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md",
   "docs/architecture/README.md",
 ]

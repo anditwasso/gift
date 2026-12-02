@@ -14,7 +14,7 @@ cd proofs/lean4 && lake build && lake exe axiom-check
 
 - **Axiom & Kernel Gate**: [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean) verifies declarations across active modules allow only standard axioms (`propext`, `Classical.choice`, `Quot.sound`) with zero `sorry` or `admit`.
 - **Static Registry Consistency**: `python -B spec/machine/check_clean_spec.py` verifies `spec/machine/proof_registry_v1.json` and `Gift/V1/*.lean` header invariants (`autoImplicit false`). Static checks do **not** substitute for `lake build`.
-- **Golden Vectors & Evidence Boundary**: [`lean4/Audit/GoldenVectors.lean`](lean4/Audit/GoldenVectors.lean) and [`crates/gift-tcb-core/tests/gfc3_golden.rs`](../crates/gift-tcb-core/tests/gfc3_golden.rs) test aligned golden vectors across Lean and Rust. See [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md#3-formal-models-and-static-checks) and [OPEN_GAPS.md](../OPEN_GAPS.md) for L1 vs L2/L3 assurance boundaries.
+- **Golden Vectors & Evidence Boundary**: [`lean4/Audit/GoldenVectors.lean`](lean4/Audit/GoldenVectors.lean) and [`crates/gift-tcb-core/tests/gfc3_golden.rs`](../crates/gift-tcb-core/tests/gfc3_golden.rs) test aligned golden vectors across Lean and Rust. See [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md#3-honest-assurance-matrix-verified-today-vs-tested-vs-open-t0t3) and [OPEN_GAPS.md](../OPEN_GAPS.md) for L1 vs L2/L3 assurance boundaries.
 
 ## Acyclic Domain Architecture & Proof Intake Contract
 

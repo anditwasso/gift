@@ -202,7 +202,7 @@ fn wave3_vectors_sync_1_to_1_with_redteam_64_manifest() {
     let diags = fs::read_to_string(root.join("spec/machine/diagnostics_v1.json"))
         .expect("read diagnostics_v1.json");
     let vectors = wave3_redteam_vectors();
-    assert_eq!(vectors.len(), 8, "Wave 3 must cover RT-41..=RT-48");
+    assert_eq!(vectors.len(), 8, "Tier 3 must cover RT-41..=RT-48");
 
     let mut seen_ids = BTreeSet::new();
     for (idx, v) in vectors.iter().enumerate() {
@@ -262,7 +262,7 @@ fn wave3_vectors_sync_1_to_1_with_redteam_64_manifest() {
             assert_eq!(
                 v.expected_oracle,
                 ExpectedOracle::Diff,
-                "{}: NONE error code in Wave 3 (RT-48) must use O-DIFF",
+                "{}: NONE error code in Tier 3 (RT-48) must use O-DIFF",
                 v.id
             );
         }

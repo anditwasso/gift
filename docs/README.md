@@ -17,12 +17,12 @@ Choose the progression that matches your goal to move from orientation to deep t
 
 ## 2. Diátaxis Four-Quadrant Map
 
-| Quadrant | Reader Goal | Primary Entry Points |
-| :--- | :--- | :--- |
-| **Tutorials** *(learning-oriented)* | Build, check, verify, and run your first end-to-end programs | [5-Minute Quickstart](tutorials/01_five_minute_quickstart.md) · [Your First Verified State Machine](tutorials/02_your_first_verified_state_machine.md) · [Extended Quickstart](tutorials/QUICKSTART.md) · [Showcase Examples](../examples/README.md) |
-| **How-To Guides** *(task-oriented)* | Accomplish a concrete engineering, build, or operational task | [Embed Gift in Rust Cargo](how-to/embed_gift_in_rust_cargo.md) · [Authoring Idiomatic Gift](guides/AUTHORING_IDIOMATIC_GIFT.md) · [Codegen & Targets](guides/CODEGEN_AND_TARGETS.md) · [Testing & Diagnostics](guides/TESTING_AND_DIAGNOSTICS.md) · [Polyglot Migration](guides/POLYGLOT_MIGRATION.md) · [Security Ops & Supply Chain](guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md) |
-| **Explanation** *(understanding-oriented)* | Understand language design rationale, compiler architecture, and proof boundaries | [Language Philosophy & Selective Control](concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [Verification & Proof Matrix](concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [Compiler Architecture Hub](architecture/README.md) · [Intent vs. Representation](architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) · [Unified Minimal Compiler Algebra](architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) · [Bootstrap & Trust Boundary Strategy](architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md) · [WASM Playground G1 Spec](architecture/WASM_PLAYGROUND_G1_SPEC.md) · [Architecture Decision Records](adr/README.md) |
-| **Reference** *(lookup-oriented)* | Look up exact language rules, CLI flags, stdlib APIs, error codes, and snapshots | [Clean Spec v1.0](../spec/README.md) · [CLI Reference](reference/CLI_REFERENCE.md) · [Toolchain Reference](reference/TOOLCHAIN.md) · [Standard Library Catalog](reference/STDLIB_CATALOG.md) · [Error Code Encyclopedia](reference/ERROR_CODE_ENCYCLOPEDIA.md) · [Glossary & Terminology](reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md) · [Rust 2024 Zone Partition](reference/RUST_2024_ZONE_PARTITION.md) · [Security & Threat Model](reference/SECURITY_AND_THREAT_MODEL.md) · [Threat Model & Trust Boundary](reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md) · [4-Dim Benchmark Protocol](benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md) · [Live System Snapshot](generated/SYSTEM_SNAPSHOT.md) · [Verification Scripts](../scripts/README.md) |
+See the top-level overview in [`README.md`](../README.md#documentation--architecture-navigation) or jump straight into each quadrant below:
+
+- **Tutorials** *(learning-oriented — build, check, verify, and run your first end-to-end programs)*: [5-Minute Quickstart](tutorials/01_five_minute_quickstart.md) · [Your First Verified State Machine](tutorials/02_your_first_verified_state_machine.md) · [Extended Quickstart](tutorials/QUICKSTART.md) · [Showcase Examples](../examples/README.md)
+- **How-To Guides** *(task-oriented — accomplish a concrete engineering, build, or operational task)*: [Embed Gift in Rust Cargo](how-to/embed_gift_in_rust_cargo.md) · [Authoring Idiomatic Gift](guides/AUTHORING_IDIOMATIC_GIFT.md) · [Codegen & Targets](guides/CODEGEN_AND_TARGETS.md) · [Testing & Diagnostics](guides/TESTING_AND_DIAGNOSTICS.md) · [Polyglot Migration](guides/POLYGLOT_MIGRATION.md) · [Security Ops & Supply Chain](guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md)
+- **Explanation** *(understanding-oriented — understand language design rationale, compiler architecture, and proof boundaries)*: [Language Philosophy & Selective Control](concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [Verification & Proof Matrix](concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [Compiler Architecture Hub](architecture/README.md) · [Multi-Target Codegen Standard](architecture/MULTI_TARGET_CODEGEN_STANDARD.md) · [Intent vs. Representation](architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) · [Unified Minimal Compiler Algebra](architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) · [Bootstrap & Trust Boundary Strategy](architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md) · [WASM Playground G1 Spec](architecture/WASM_PLAYGROUND_G1_SPEC.md) · [Architecture Decision Records](adr/README.md)
+- **Reference** *(lookup-oriented — look up exact language rules, CLI flags, stdlib APIs, error codes, and snapshots)*: [Clean Spec v1.0](../spec/README.md) · [CLI Reference](reference/CLI_REFERENCE.md) · [Toolchain Reference](reference/TOOLCHAIN.md) · [Standard Library Catalog](reference/STDLIB_CATALOG.md) · [Error Code Encyclopedia](reference/ERROR_CODE_ENCYCLOPEDIA.md) · [Glossary & Terminology](reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md) · [Rust 2024 Zone Partition](reference/RUST_2024_ZONE_PARTITION.md) · [Security & Threat Model](reference/SECURITY_AND_THREAT_MODEL.md) · [Threat Model & Trust Boundary](reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md) · [4-Dim Benchmark Protocol](benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md) · [Live System Snapshot](generated/SYSTEM_SNAPSHOT.md) · [Verification Scripts](../scripts/README.md)
 
 ## 3. Normative & Architectural Atlas
 
@@ -37,32 +37,28 @@ Choose the progression that matches your goal to move from orientation to deep t
 
 ### 3.2 Ten-Domain Industry Architecture Atlas (`docs/domains/`)
 
-See the [Domain Architecture Atlas Index](domains/README.md) for cross-domain synthesis across all ten production domains (`D01–D10`):
+See the canonical [Domain Architecture Atlas Index](domains/README.md) for cross-domain synthesis across all ten production domains (`D01–D10`):
 
-| Domain | Specification |
-| :--- | :--- |
-| **D01 · Finance, Payments & Clearing** | [`D01_FINANCE_PAYMENTS_AND_CLEARING.md`](domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md) |
-| **D02 · Cloud Backend, SaaS & Distributed Systems** | [`D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md`](domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md) |
-| **D03 · Cryptography, Security & LangSec** | [`D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md`](domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md) |
-| **D04 · Embedded, Real-Time & Safety-Critical** | [`D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md`](domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md) |
-| **D05 · E-Commerce, Supply Chain & Enterprise** | [`D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md`](domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md) |
-| **D06 · Scientific Computing, AI Tensors & Data Eng** | [`D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md`](domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md) |
-| **D07 · Games, Simulation, Graphics & DSP** | [`D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md`](domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md) |
-| **D08 · Healthcare, MedTech & Life Sciences** | [`D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md`](domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md) |
-| **D09 · Telecom, Networking & Storage Engines** | [`D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md`](domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md) |
-| **D10 · Local-First UI, Mobile, Media & DevTools** | [`D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md`](domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md) |
+- [D01 · Finance, Payments & Clearing](domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md)
+- [D02 · Cloud Backend, SaaS & Distributed Systems](domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md)
+- [D03 · Cryptography, Security & LangSec](domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md)
+- [D04 · Embedded, Real-Time & Safety-Critical](domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md)
+- [D05 · E-Commerce, Supply Chain & Enterprise](domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md)
+- [D06 · Scientific Computing, AI Tensors & Data Eng](domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md)
+- [D07 · Games, Simulation, Graphics & DSP](domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md)
+- [D08 · Healthcare, MedTech & Life Sciences](domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md)
+- [D09 · Telecom, Networking & Storage Engines](domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md)
+- [D10 · Local-First UI, Mobile, Media & DevTools](domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md)
 
 ### 3.3 28-Diagram Visual Architecture System (`docs/diagrams/`)
 
-All 28 Mermaid architecture diagrams are indexed in the [28-Diagram Master Index](diagrams/README.md) and [L0–L2 Diagram Catalog](diagrams/DIAGRAM_CATALOG_L0_L2.md), validated by [`scripts/render_and_verify_diagrams.py`](../scripts/render_and_verify_diagrams.py).
+All 28 Mermaid architecture diagrams are indexed in the [28-Diagram Master Index](diagrams/README.md) and [L0–L2 Diagram Catalog](diagrams/DIAGRAM_CATALOG_L0_L2.md), validated by [`scripts/render_and_verify_diagrams.py`](../scripts/render_and_verify_diagrams.py) (see also [`ARCHITECTURE.md`](../ARCHITECTURE.md)):
 
-| Layer | Scope | Source Diagrams (`docs/diagrams/mmd/`) |
-| :--- | :--- | :--- |
-| **L0 · Entry & Mental Model (`G01–G04`)** | System overview, Selective Control, cognitive tax, developer workflow | [G01](diagrams/mmd/G01_hero_architecture.mmd) · [G02](diagrams/mmd/G02_selective_control_tripartition.mmd) · [G03](diagrams/mmd/G03_cognitive_tax_quadrant.mmd) · [G04](diagrams/mmd/G04_quickstart_workflow.mmd) |
-| **L1 · Language & Core Algebra (`G05–G09`)** | `λ_GUA` algebra, three-zone seams, ejectable Rust 2024, 21-word lexer, capability lattice | [G05](diagrams/mmd/G05_lambda_gua_algebra.mmd) · [G06](diagrams/mmd/G06_three_zone_antichain_seams.mmd) · [G07](diagrams/mmd/G07_rust2024_ejectable_workspace.mmd) · [G08](diagrams/mmd/G08_frozen_21word_lexer_cst.mmd) · [G09](diagrams/mmd/G09_cap_lattice_outcome4.mmd) |
-| **L2 · Compiler Spine & Wall 2 (`G10–G14`)** | Single-spine pipeline, Wall 1/Wall 2 `GFC3-v1`, MVS-2A Perceus, K1–K5 kernels, `GFTSPAN1` | [G10](diagrams/mmd/G10_single_spine_pipeline.mmd) · [G11](diagrams/mmd/G11_wall1_wall2_gfc3_dataflow.mmd) · [G12](diagrams/mmd/G12_mvs2a_perceus_state_machine.mmd) · [G13](diagrams/mmd/G13_five_kernel_algebra_map.mmd) · [G14](diagrams/mmd/G14_ir_gftspan1_traceability.mmd) |
-| **L3 · Formal Proofs & Security (`G15–G21`)** | Proof-tier ladder, Lean 4 DAG, evidence ratchet, 16-cell closure, trust breakers, defense depth, CALM/DDC | [G15](diagrams/mmd/G15_proof_tier_ladder.mmd) · [G16](diagrams/mmd/G16_lean4_dependency_dag.mmd) · [G17](diagrams/mmd/G17_evidence_lattice_ratchet.mmd) · [G18](diagrams/mmd/G18_sixteen_cell_proof_closure.mmd) · [G19](diagrams/mmd/G19_trust_cycle_breakers.mmd) · [G20](diagrams/mmd/G20_security_threat_defense_depth.mmd) · [G21](diagrams/mmd/G21_calm_epoch_and_ddc_bootstrap.mmd) |
-| **L4 · AI Synergy, Benchmarks & IA (`G22–G28`)** | Causal quadruple, `decide` holes, 4-dim benchmarks, Salsa/`GFI2`, test separation, SRE, Diátaxis | [G22](diagrams/mmd/G22_dual_track_causal_quadruple.mmd) · [G23](diagrams/mmd/G23_decide_hole_workflow.mmd) · [G24](diagrams/mmd/G24_four_dim_benchmarks.mmd) · [G25](diagrams/mmd/G25_incremental_salsa_gfi2.mmd) · [G26](diagrams/mmd/G26_test_code_separation_topology.mmd) · [G27](diagrams/mmd/G27_sre_observability_and_strangler.mmd) · [G28](diagrams/mmd/G28_diataxis_docs_map.mmd) |
+- **Layer L0 · Entry & Mental Model (`G01–G04`)** — System overview, Selective Control, cognitive tax, developer workflow: [G01](diagrams/mmd/G01_hero_architecture.mmd) · [G02](diagrams/mmd/G02_selective_control_tripartition.mmd) · [G03](diagrams/mmd/G03_cognitive_tax_quadrant.mmd) · [G04](diagrams/mmd/G04_quickstart_workflow.mmd)
+- **Layer L1 · Language & Core Algebra (`G05–G09`)** — `λ_GUA` algebra, three-zone seams, ejectable Rust 2024, 21-word lexer, capability lattice: [G05](diagrams/mmd/G05_lambda_gua_algebra.mmd) · [G06](diagrams/mmd/G06_three_zone_antichain_seams.mmd) · [G07](diagrams/mmd/G07_rust2024_ejectable_workspace.mmd) · [G08](diagrams/mmd/G08_frozen_21word_lexer_cst.mmd) · [G09](diagrams/mmd/G09_cap_lattice_outcome4.mmd)
+- **Layer L2 · Compiler Spine & Wall 2 (`G10–G14`)** — Single-spine pipeline, Wall 1/Wall 2 `GFC3-v1`, MVS-2A Perceus, K1–K5 kernels, `GFTSPAN1`: [G10](diagrams/mmd/G10_single_spine_pipeline.mmd) · [G11](diagrams/mmd/G11_wall1_wall2_gfc3_dataflow.mmd) · [G12](diagrams/mmd/G12_mvs2a_perceus_state_machine.mmd) · [G13](diagrams/mmd/G13_five_kernel_algebra_map.mmd) · [G14](diagrams/mmd/G14_ir_gftspan1_traceability.mmd)
+- **Layer L3 · Formal Proofs & Security (`G15–G21`)** — Proof-tier ladder, Lean 4 DAG, evidence ratchet, 16-cell closure, trust breakers, defense depth, CALM/DDC: [G15](diagrams/mmd/G15_proof_tier_ladder.mmd) · [G16](diagrams/mmd/G16_lean4_dependency_dag.mmd) · [G17](diagrams/mmd/G17_evidence_lattice_ratchet.mmd) · [G18](diagrams/mmd/G18_sixteen_cell_proof_closure.mmd) · [G19](diagrams/mmd/G19_trust_cycle_breakers.mmd) · [G20](diagrams/mmd/G20_security_threat_defense_depth.mmd) · [G21](diagrams/mmd/G21_calm_epoch_and_ddc_bootstrap.mmd)
+- **Layer L4 · AI Synergy, Benchmarks & IA (`G22–G28`)** — Causal quadruple, `decide` holes, 4-dim benchmarks, Salsa/`GFI2`, test separation, SRE, Diátaxis: [G22](diagrams/mmd/G22_dual_track_causal_quadruple.mmd) · [G23](diagrams/mmd/G23_decide_hole_workflow.mmd) · [G24](diagrams/mmd/G24_four_dim_benchmarks.mmd) · [G25](diagrams/mmd/G25_incremental_salsa_gfi2.mmd) · [G26](diagrams/mmd/G26_test_code_separation_topology.mmd) · [G27](diagrams/mmd/G27_sre_observability_and_strangler.mmd) · [G28](diagrams/mmd/G28_diataxis_docs_map.mmd)
 
 ### 3.4 Active RFCs (`docs/rfcs/`), ADRs, Governance & Contributing
 

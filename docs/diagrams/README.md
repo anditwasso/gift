@@ -4,36 +4,32 @@ This directory contains the curated, source-controlled visual architecture syste
 
 ## Full 30-Diagram Master Index (L0–L4)
 
+Full L0–L2 diagram specifications, node budgets, and source anchors are maintained in [Diagram Catalog (L0–L2)](DIAGRAM_CATALOG_L0_L2.md).
+
 ### L0 · Entry, Mental Model & Global Domain Closure (G01–G04, G29)
 
-| ID | Title | Source | Diagram Type | Target Documents |
-| :---: | :--- | :--- | :--- | :--- |
-| **G01** | Gift Hero Architecture (Single-Spine, Dual-Wall & 96-Module Lean 4) | [`G01_hero_architecture.mmd`](mmd/G01_hero_architecture.mmd) | `flowchart TB` | `README.md` |
-| **G02** | Selective Control Tripartition (Partition A / B1–B3 / C) | [`G02_selective_control_tripartition.mmd`](mmd/G02_selective_control_tripartition.mmd) | `flowchart LR` | `README.md`, `docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md` |
-| **G03** | Cognitive Tax vs. Formal Guarantee Quadrant (C / Rust / Go / Python / Gift) | [`G03_cognitive_tax_quadrant.mmd`](mmd/G03_cognitive_tax_quadrant.mmd) | `quadrantChart` | `docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`, `docs/guides/POLYGLOT_MIGRATION.md` |
-| **G04** | Five-Minute Developer Workflow (`check -> run -> inspect -> build -> verify -> eject`) | [`G04_quickstart_workflow.mmd`](mmd/G04_quickstart_workflow.mmd) | `flowchart LR` | `docs/tutorials/QUICKSTART.md`, `docs/reference/CLI_REFERENCE.md` |
-| **G29** | World 10-Industry Zero-Keyword Domain Closure (`D01`–`D10`, `+0` Keywords / `+0` Wall 2 SLOC) | [`G29_world_ten_industry_domains.mmd`](mmd/G29_world_ten_industry_domains.mmd) | `flowchart TB` | `docs/domains/README.md`, `docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md`, `docs/architecture/README.md` |
+- [`G01` — Gift Hero Architecture (Single-Spine, Dual-Wall & 96-Module Lean 4)](mmd/G01_hero_architecture.mmd) (`flowchart TB`) — Targets: `README.md`
+- [`G02` — Selective Control Tripartition (Partition A / B1–B3 / C)](mmd/G02_selective_control_tripartition.mmd) (`flowchart LR`) — Targets: `README.md`, `docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`
+- [`G03` — Cognitive Tax vs. Formal Guarantee Quadrant (C / Rust / Go / Python / Gift)](mmd/G03_cognitive_tax_quadrant.mmd) (`quadrantChart`) — Targets: `docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`, `docs/guides/POLYGLOT_MIGRATION.md`
+- [`G04` — Five-Minute Developer Workflow (`check -> run -> inspect -> build -> verify -> eject`)](mmd/G04_quickstart_workflow.mmd) (`flowchart LR`) — Targets: `docs/tutorials/QUICKSTART.md`, `docs/reference/CLI_REFERENCE.md`
+- [`G29` — World 10-Industry Zero-Keyword Domain Closure (`D01`–`D10`, `+0` Keywords / `+0` Wall 2 SLOC)](mmd/G29_world_ten_industry_domains.mmd) (`flowchart TB`) — Targets: `docs/domains/README.md`, `docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md`, `docs/architecture/README.md`
 
 ### L1 · Language Surface & Core Algebra (G05–G09)
 
-| ID | Title | Source | Diagram Type | Target Documents |
-| :---: | :--- | :--- | :--- | :--- |
-| **G05** | 4+1 Orthogonal Core Algebra (`λ_GUA`) & Three Canonical Bridge Laws | [`G05_lambda_gua_algebra.mmd`](mmd/G05_lambda_gua_algebra.mmd) | `flowchart TB` | `spec/00_CONSTITUTION_AND_BOUNDARIES.md`, `docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md` |
-| **G06** | Three-Zone Antichain (`Z_A <: Z_B <: Z_C`) & Frozen ABI Seams S1–S5 | [`G06_three_zone_antichain_seams.mmd`](mmd/G06_three_zone_antichain_seams.mmd) | `flowchart TB` | `spec/00_CONSTITUTION_AND_BOUNDARIES.md`, `spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md` |
-| **G07** | Ejectable Rust 2024 Three-Zone Workspace Isolation Boundary | [`G07_rust2024_ejectable_workspace.mmd`](mmd/G07_rust2024_ejectable_workspace.mmd) | `flowchart TB` | `docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md`, `docs/adr/ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md` |
-| **G08** | Frozen 21-Word LL(1) Lexer, Deterministic ASI & Lossless CST Pipeline | [`G08_frozen_21word_lexer_cst.mmd`](mmd/G08_frozen_21word_lexer_cst.mmd) | `flowchart LR` | `spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`, `docs/guides/AUTHORING_IDIOMATIC_GIFT.md` |
-| **G09** | 5-Axis Negative Capability Lattice (`B^5`) & `Outcome4` Recovery Semilattice | [`G09_cap_lattice_outcome4.mmd`](mmd/G09_cap_lattice_outcome4.mmd) | `flowchart LR` | `spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md`, `spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md` |
+- [`G05` — 4+1 Orthogonal Core Algebra (`λ_GUA`) & Three Canonical Bridge Laws](mmd/G05_lambda_gua_algebra.mmd) (`flowchart TB`) — Targets: `spec/00_CONSTITUTION_AND_BOUNDARIES.md`, `docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md`
+- [`G06` — Three-Zone Antichain (`Z_A <: Z_B <: Z_C`) & Frozen ABI Seams S1–S5](mmd/G06_three_zone_antichain_seams.mmd) (`flowchart TB`) — Targets: `spec/00_CONSTITUTION_AND_BOUNDARIES.md`, `spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md`
+- [`G07` — Ejectable Rust 2024 Three-Zone Workspace Isolation Boundary](mmd/G07_rust2024_ejectable_workspace.mmd) (`flowchart TB`) — Targets: `docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md`, `docs/adr/ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md`
+- [`G08` — Frozen 21-Word LL(1) Lexer, Deterministic ASI & Lossless CST Pipeline](mmd/G08_frozen_21word_lexer_cst.mmd) (`flowchart LR`) — Targets: `spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`, `docs/guides/AUTHORING_IDIOMATIC_GIFT.md`
+- [`G09` — 5-Axis Negative Capability Lattice (`B^5`) & `Outcome4` Recovery Semilattice](mmd/G09_cap_lattice_outcome4.mmd) (`flowchart LR`) — Targets: `spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md`, `spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md`
 
 ### L2 · Compiler Spine, Memory, Wall 2 TCB & MECE Constitution (G10–G14, G30)
 
-| ID | Title | Source | Diagram Type | Target Documents |
-| :---: | :--- | :--- | :--- | :--- |
-| **G10** | Single-Spine `UpqModule` Compilation Pipeline & Three-Lane Codegen | [`G10_single_spine_pipeline.mmd`](mmd/G10_single_spine_pipeline.mmd) | `flowchart TB` | `ARCHITECTURE.md`, `docs/architecture/README.md` |
-| **G11** | Wall 1 vs. Wall 2 Four-Gate 12-Microkernel Zero-Trust Dataflow (`GFC3-v1`) | [`G11_wall1_wall2_gfc3_dataflow.mmd`](mmd/G11_wall1_wall2_gfc3_dataflow.mmd) | `flowchart LR` | `TRUST_BOUNDARY.md`, `spec/06_VERIFICATION_AND_WALL2_TCB.md` |
-| **G12** | MVS-2A Three-State Monotonic Perceus `rc_word` State Machine | [`G12_mvs2a_perceus_state_machine.mmd`](mmd/G12_mvs2a_perceus_state_machine.mmd) | `stateDiagram-v2` | `spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md` |
-| **G13** | Five-Kernel Algebraic Compression Map (K1–K5) | [`G13_five_kernel_algebra_map.mmd`](mmd/G13_five_kernel_algebra_map.mmd) | `flowchart LR` | `docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md`, `docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md` |
-| **G14** | IR Lowering, `ReprSynth` Narrowing & `GFTSPAN1` Bidirectional Traceability | [`G14_ir_gftspan1_traceability.mmd`](mmd/G14_ir_gftspan1_traceability.mmd) | `flowchart TB` | `spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md`, `docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md` |
-| **G30** | Dual-Axis MECE Concept Boundary Constitution (10 Pillars: Containing × Intrinsic Closure) | [`G30_mece_boundary_constitution.mmd`](mmd/G30_mece_boundary_constitution.mmd) | `flowchart TB` | `docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`, `ARCHITECTURE.md`, `GOVERNANCE.md` |
+- [`G10` — Single-Spine `UpqModule` Compilation Pipeline & Three-Lane Codegen](mmd/G10_single_spine_pipeline.mmd) (`flowchart TB`) — Targets: `ARCHITECTURE.md`, `docs/architecture/README.md`
+- [`G11` — Wall 1 vs. Wall 2 Four-Gate 12-Microkernel Zero-Trust Dataflow (`GFC3-v1`)](mmd/G11_wall1_wall2_gfc3_dataflow.mmd) (`flowchart LR`) — Targets: `TRUST_BOUNDARY.md`, `spec/06_VERIFICATION_AND_WALL2_TCB.md`
+- [`G12` — MVS-2A Three-State Monotonic Perceus `rc_word` State Machine](mmd/G12_mvs2a_perceus_state_machine.mmd) (`stateDiagram-v2`) — Targets: `spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md`
+- [`G13` — Five-Kernel Algebraic Compression Map (K1–K5)](mmd/G13_five_kernel_algebra_map.mmd) (`flowchart LR`) — Targets: `docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md`, `docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md`
+- [`G14` — IR Lowering, `ReprSynth` Narrowing & `GFTSPAN1` Bidirectional Traceability](mmd/G14_ir_gftspan1_traceability.mmd) (`flowchart TB`) — Targets: `spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md`, `docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`
+- [`G30` — Dual-Axis MECE Concept Boundary Constitution (10 Pillars: Containing × Intrinsic Closure)](mmd/G30_mece_boundary_constitution.mmd) (`flowchart TB`) — Targets: `docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`, `ARCHITECTURE.md`, `GOVERNANCE.md`
 
 ### L3 · Formal Proofs, Verification & Security (G15–G21)
 

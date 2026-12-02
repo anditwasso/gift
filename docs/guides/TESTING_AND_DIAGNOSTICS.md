@@ -50,7 +50,7 @@ cargo run --locked -p giftc -- lint examples/v1_showcase/01_payment_ledger.gift
 cargo run --locked -p giftc -- fix examples/v1_showcase/01_payment_ledger.gift
 ```
 
-- **Evidence boundary on `giftc inspect`**: `inspect` reports Wall 1 IR/optimizer counters, IRC register hit rate, Pettis-Hansen block layout, Wall 1 `VerifiedRange` count, and `PersistedCps` frame analysis. Independent cryptographic/semantic verification runs separately via [`gift-verifier`](../../TRUST_BOUNDARY.md#2-certificate-and-verifier-modes).
+- **Evidence boundary on `giftc inspect`**: `inspect` reports Wall 1 IR/optimizer counters, IRC register hit rate, Pettis-Hansen block layout, Wall 1 `VerifiedRange` count, and `PersistedCps` frame analysis. Independent cryptographic/semantic verification runs separately via [`gift-verifier`](../../TRUST_BOUNDARY.md#4-gate-verification-pipeline-bitmasks--gfc3-v1-certificate-binding).
 
 ---
 

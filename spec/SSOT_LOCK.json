@@ -3,7 +3,7 @@
   "source_root": "spec",
   "generated_at_utc": "2026-12-01T16:34:40Z",
   "total_files": 32,
-  "total_bytes": 875139,
+  "total_bytes": 875343,
   "bundle_sha256": "543c25faffba659d8e1f67b1467527138d23cdb2748358e10ae19210491171b5",
   "adaptations": [
     {
@@ -64,8 +64,8 @@
     },
     {
       "path": "06_VERIFICATION_AND_WALL2_TCB.md",
-      "bytes": 26880,
-      "sha256": "75cd2b7d89e7fcab2fa9eb9e6db07cb9a848daff4c7a02d2820df23f5979c2fb"
+      "bytes": 26914,
+      "sha256": "01294b3c2ecae247da36ea0e6914edbb056ce11660c2dc158b9c0a1d7d94a4af"
     },
     {
       "path": "07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md",
@@ -79,8 +79,8 @@
     },
     {
       "path": "09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md",
-      "bytes": 15053,
-      "sha256": "248614db7d3d27359dd53982e60671b30db52e14f9ebafc17486f5867d45b9f8"
+      "bytes": 15087,
+      "sha256": "952518c754a0e67422baa237e1d235753b88263a249d204ecdd69854b6609b6f"
     },
     {
       "path": "README.md",
@@ -89,8 +89,8 @@
     },
     {
       "path": "appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md",
-      "bytes": 18617,
-      "sha256": "4c14f991082620b6e16149b151af95d49b350c4dc87c7846df2bbabe67ce29be"
+      "bytes": 18651,
+      "sha256": "002ac2ccc9e10a837abe30f4b60e638bc2e13fd2d9b6962f39e6998461b869b4"
     },
     {
       "path": "appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md",
@@ -124,8 +124,8 @@
     },
     {
       "path": "machine/proof_registry_v1.json",
-      "bytes": 25942,
-      "sha256": "96f335233443ff2f1259ae516392590300faeb857a612e8a018f9b7ce5b023b1"
+      "bytes": 25959,
+      "sha256": "312af1ee6f3aa0dfe5fc7001e67b565d317953ee1d4bba4e3086ffe0cf26d4fe"
     },
     {
       "path": "machine/redteam_64_manifest.json",
@@ -134,28 +134,28 @@
     },
     {
       "path": "machine/repo_fused/contracts_index.json",
-      "bytes": 1572,
-      "sha256": "247f56c779b09eacf8028dfcf1a526850215ee6a69e301b13227ea50021e9977"
+      "bytes": 1589,
+      "sha256": "0de1514116c7e90efbc8c281c6fe21721b79c498ff57fe99b823db477b1d9503"
     },
     {
       "path": "machine/repo_fused/repo_diagnostics_crosswalk.json",
-      "bytes": 56788,
-      "sha256": "b9821e56f4120d1cc6af21aa6aca5b553b2b22eaf996e16bf97146feeedce793"
+      "bytes": 56805,
+      "sha256": "c8fb74f7893af099206754df3d7bf4cdd764cb283aa14a7484b67ea14d3245c1"
     },
     {
       "path": "machine/repo_fused/repo_extra_anchors.json",
-      "bytes": 4039,
-      "sha256": "fbfe46a8c205b8e366ec2f9a24a18d0fe65d2d0b3ac59c1213af482557e43fbd"
+      "bytes": 4056,
+      "sha256": "29ff314d58573bd639c85c27f4130c415a27a3e84114929e24f58869a6dda048"
     },
     {
       "path": "machine/repo_fused/repo_governance_fusion.json",
-      "bytes": 7708,
-      "sha256": "ca78c366ee08aa08962ad2b1b719118be7299db16faa8f167297fe832f0bc232"
+      "bytes": 7725,
+      "sha256": "638b7e475dfd06f3e4476bfabcd4945128222268ae4c6da1779bd9a3e1d41aa4"
     },
     {
       "path": "machine/repo_fused/stdlib_58_manifest.json",
-      "bytes": 37022,
-      "sha256": "5b9135f4ea8e43ca46ae4b6d94db33d8df5d00a4c1a63c7ce9d7dbe39902a97c"
+      "bytes": 37039,
+      "sha256": "0795e73ad40a771484e9ce314cf1689d2f74b17bf1c5ba53c2fa2bcb835a3bce"
     },
     {
       "path": "machine/upq_spine_v1.json",

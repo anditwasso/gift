@@ -1,6 +1,6 @@
 # Gift 终态 Rust-0 零开销代码生成与 3-Zone 可弹射标准（Rust-0 Codegen Standard）
 
-> **Normative Plane 3 Architecture Specification** (`GIFT-ARCH-RUST0-CODEGEN-STD-2026` · `v0.2.0` 27-Crate Workspace · ISO 42010 / RFC 2119) — Specifies `crates/gift-codegen/src/rust0_masterpiece.rs` 9-pass Rust-0 lowering, `'a`-free borrow elimination, the **`R01`–`R16` `10,000 bps` audit contract**, and 3-zone acyclic workspace ejection (`giftc eject`). Paired with [Clean Spec §05](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md), [`MULTI_TARGET_CODEGEN_STANDARD.md`](MULTI_TARGET_CODEGEN_STANDARD.md), [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md), [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md), [`docs/domains/README.md`](../domains/README.md), [`Gift65`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean), and [`range_cert.rs`](../../crates/gift-verify/src/range_cert.rs).
+> **Normative Plane 3 Architecture Specification** (`GIFT-ARCH-RUST0-CODEGEN-STD-2026` · `v0.2.0` 27-Crate Workspace · ISO 42010 / RFC 2119) — Specifies `crates/gift-codegen/src/rust0_masterpiece.rs` 9-pass Rust-0 lowering, `'a`-free borrow elimination, the **`R01`–`R16` + `ZA01`–`ZC02` `10,000 bps` audit contract**, and 3-zone acyclic workspace ejection (`giftc eject`). Paired with [Clean Spec §05](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md), [`MULTI_TARGET_CODEGEN_STANDARD.md`](MULTI_TARGET_CODEGEN_STANDARD.md), [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md), [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md), [`docs/domains/README.md`](../domains/README.md), [`Gift65`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean), and [`range_cert.rs`](../../crates/gift-verify/src/range_cert.rs).
 
 ## 1. 设计原则与四条不可妥协红线
 
@@ -27,7 +27,7 @@ Gift Clean Spec v1.0（21 词表面语法，覆盖 [`D01`–`D10` 全部 10 大�
         +--> Pass 5: Zero-Heap Zone A Types, Descending-Alignment Zero-Pad Structs & #[repr(transparent)] unit
         +--> Pass 6: Gated const fn Promotion (private pure fns or explicitly const public contracts; HIR-08 safe)
         +--> Pass 7: #![no_std] Compact Error Enums + #[cold] Rejection Paths (preserving HIR-07 failure visibility)
-        +--> Pass 8: audit_rust0_masterpiece (16-Rule 10,000 bps Clippy Pedantic & Hygiene Gate)
+        +--> Pass 8: audit_rust0_masterpiece / audit_rust0_for_zone (16 Base + 7 Zone Rules, 10,000 bps Gate)
         +--> Pass 9: Deterministic 3-Zone Workspace Emission (core_domain / app_workflow / host_runtime + Cargo.toml)
 ```
 
@@ -51,7 +51,7 @@ Gift 表层不暴露 `'a` 生命周期参数（由 MVS-2A 值/仿射语义承接
 
 ## 3. 16 条 Clippy Pedantic 与 `rustc -D warnings` 终态输出契约
 
-`audit_rust0_masterpiece` 对传入的 Rust 源码执行 [`AUDIT_RULES`](../../crates/gift-codegen/src/rust0_masterpiece.rs) 并报告规则违规。入口决定传入哪些文件。
+`audit_rust0_masterpiece` 对传入的 Rust 源码执行 [`AUDIT_RULES`](../../crates/gift-codegen/src/rust0_masterpiece.rs)（`R01`–`R16`），`audit_rust0_for_zone` 在其基础上按三区隔离档案追加 `ZONE_A_RULES`（`ZA01`–`ZA03`）、`ZONE_B_RULES`（`ZB01`–`ZB02`）或 `ZONE_C_RULES`（`ZC01`–`ZC02`）并报告规则违规。入口决定传入哪些文件。
 
 <a id="rust0-audit-rules"></a>
 
@@ -73,6 +73,13 @@ Gift 表层不暴露 `'a` 生命周期参数（由 MVS-2A 值/仿射语义承接
 | **`R14`** | `E-CGN-P1-ERROR-NOSTD` | 错误枚举 **MUST** 实现 `core::error::Error` + `core::fmt::Display` 并标注 `#[cold]` 拒绝路径。 |
 | **`R15`** | `E-CGN-P1-PEDANTIC-ATTR` | 纯函数 / `Result` 函数 **MUST** 标注 `#[must_use]`，`pub const fn new()` **MUST** 配对 `impl Default`。 |
 | **`R16`** | `E-CGN-P1-UNBALANCED-RUST` | 检查传入源码的定界符平衡和尾部空白。生成清单的发布配置由工作区发射测试单独检查。 |
+| **`ZA01`** | `E-W2-NOSTD-REQUIRED` | Zone A（`core_domain`）Crate 根 **MUST** 声明 `#![no_std]`。 |
+| **`ZA02`** | `E-W2-STD-FORBIDDEN` | Zone A（`core_domain`）源码 **MUST NOT** 引用 `std::` 或 `extern crate std` / `extern crate alloc`。 |
+| **`ZA03`** | `E-W2-UNWIND-FORBIDDEN` | Zone A（`core_domain`）源码 **MUST NOT** 使用 `catch_unwind` 或 `AssertUnwindSafe`。 |
+| **`ZB01`** | `E-W2-UNWIND-FORBIDDEN` | Zone B（`app_workflow`）源码 **MUST NOT** 使用 `catch_unwind` 或 `AssertUnwindSafe`。 |
+| **`ZB02`** | `E-W2-STD-IO-FORBIDDEN` | Zone B（`app_workflow`）源码 **MUST NOT** 直接调用 `std::{process, fs, net, env}`。 |
+| **`ZC01`** | `E-CGN-ZONEC-UNWIND-POLICY` | Zone C（`host_runtime`）若使用 `catch_unwind`，**MUST** 封装于 `run_panic_firewall`、显式声明 `InProcessUnwindFirewall` / `panic = "unwind"` 策略，且 **MUST NOT** 与 `panic = "abort"` 共存。 |
+| **`ZC02`** | `E-CGN-ZONEC-TAINT-BOUNDARY` | Zone C（`host_runtime`）包含 `fn main` 入口时，**MUST** 声明 `Untrusted<T>` 入口污点隔离边界。 |
 
 ## 4. 验证闭环与统一 `T0`–`T3` 实机复核边界
 

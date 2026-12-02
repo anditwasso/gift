@@ -600,7 +600,7 @@ impl<'a> ModuleLowerer<'a> {
         let is_copy_scalar = self.is_copy_scalar_type(ty);
         if self.is_linear_type(ty) || (!is_copy_scalar && has_linear_keyword(name)) {
             MultGrade::Linear
-        } else if is_mutable_slot {
+        } else if is_mutable_slot && !is_copy_scalar {
             MultGrade::Affine
         } else {
             MultGrade::Unrestricted

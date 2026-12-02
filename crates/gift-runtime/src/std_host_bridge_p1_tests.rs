@@ -58,7 +58,7 @@ fn live_http_loopback_get_server_and_client() {
         let response = concat!(
             "HTTP/1.1 200 OK\r\n",
             "Content-Type: application/json\r\n",
-            "X-Gift-Bridge: wave31\r\n",
+            "X-Gift-Bridge: host_bridge\r\n",
             "Connection: close\r\n",
             "\r\n",
             "{\"ok\":true,\"service\":\"gift-runtime\"}"
@@ -83,7 +83,7 @@ fn live_http_loopback_get_server_and_client() {
     );
     assert_eq!(
         resp.headers.get("x-gift-bridge").map(String::as_str),
-        Some("wave31")
+        Some("host_bridge")
     );
     assert_eq!(resp.body, br#"{"ok":true,"service":"gift-runtime"}"#);
     assert_eq!(bridge.observe().counter("sys.http.get.ops"), Some(1));

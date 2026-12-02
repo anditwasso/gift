@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - wave7/**
       - feat/**
   pull_request:
     branches:

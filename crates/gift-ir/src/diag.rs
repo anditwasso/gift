@@ -192,7 +192,7 @@ define_diag_codes! {
     (ESecPcPersist, "E-SEC-PC-PERSIST", "02_secret", "Secret-dependent program counter / branch cannot persist."),
     (ESecSecretLeakage, "E-SEC-SECRET-LEAKAGE", "02_secret", "Secret value leaked into non-secret sink, interpolation, or log."),
     (ESecTaintUnvalidatedIngress, "E-SEC-TAINT-UNVALIDATED-INGRESS", "02_secret", "Unvalidated external ingress data reached privileged sink."),
-    (EStar11Coupling, "E-STAR11-COUPLING", "09_star11", "Forbidden cross-crate dependency violating Star-11 DAG."),
+    (EStar11Coupling, "E-STAR11-COUPLING", "09_star11", "Forbidden cross-crate dependency violating the dual-wall workspace DAG."), // lint-ignore: PROF-JARGON
     (EStrRawSlice, "E-STR-RAW-SLICE", "02_types", "Raw byte slicing on UTF-8 `Str` prohibited."),
     (ESynChainAssign, "E-SYN-CHAIN-ASSIGN", "01_syntax", "Chained assignment (`a = b = c`) prohibited."),
     (ESynExpectedItem, "E-SYN-EXPECTED-ITEM", "01_syntax", "Expected top-level declaration or structural syntax item."),

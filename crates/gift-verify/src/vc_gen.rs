@@ -6,8 +6,10 @@
 //! premise-satisfiability (`w_sat`) and violation-reachability (`w_viol`) witnesses,
 //! and binds exact AARA cost bounds via [`verify_aara_binomial_cost_bound`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::io::Write as _;
+use std::process::{Command, Stdio};
 
 use gift_ir::hash::{HashDomain, domain_hash_fields};
 use gift_ir::module::UpqModule;
@@ -18,7 +20,8 @@ use crate::gfc3_emit::{
 };
 use crate::smtlib::{
     AaraBinomialPotential, AaraCostCertificate, AaraCostConstraint, BuiltinDecisionEngine,
-    CheckSatResult, Model, SmtLogic, SmtScript, Sort, Term, verify_aara_binomial_cost_bound,
+    CheckSatResult, EvalValue, Model, SmtLogic, SmtScript, Sort, Term,
+    verify_aara_binomial_cost_bound,
 };
 use crate::{UnknownReason, VerifyBudget};
 
@@ -693,6 +696,489 @@ pub fn compile_module_contracts_to_vc(module: &UpqModule) -> Result<CompiledModu
     })
 }
 
+const MAX_FALLBACK_SEARCH_VARS: usize = 8;
+const MAX_FALLBACK_EVALS: usize = 4096;
+
+fn flatten_conjuncts<'a>(terms: &'a [Term], out: &mut Vec<&'a Term>) {
+    for term in terms {
+        if let Term::And(items) = term {
+            flatten_conjuncts(items, out);
+        } else {
+            out.push(term);
+        }
+    }
+}
+
+fn collect_term_vars(term: &Term, out: &mut BTreeSet<String>) {
+    match term {
+        Term::ConstBool(_) | Term::ConstInt(_) => {}
+        Term::Var(name) => {
+            out.insert(name.clone());
+        }
+        Term::Not(a) => collect_term_vars(a, out),
+        Term::And(xs) | Term::Or(xs) | Term::Add(xs) => {
+            for x in xs {
+                collect_term_vars(x, out);
+            }
+        }
+        Term::Implies(a, b)
+        | Term::Eq(a, b)
+        | Term::Lt(a, b)
+        | Term::Le(a, b)
+        | Term::Sub(a, b)
+        | Term::Mul(a, b)
+        | Term::Select(a, b) => {
+            collect_term_vars(a, out);
+            collect_term_vars(b, out);
+        }
+        Term::Ite(a, b, c) | Term::Store(a, b, c) => {
+            collect_term_vars(a, out);
+            collect_term_vars(b, out);
+            collect_term_vars(c, out);
+        }
+    }
+}
+
+fn collect_term_consts(term: &Term, out: &mut BTreeSet<i64>) {
+    match term {
+        Term::ConstInt(v) => {
+            out.insert(*v);
+        }
+        Term::ConstBool(_) | Term::Var(_) => {}
+        Term::Not(a) => collect_term_consts(a, out),
+        Term::And(xs) | Term::Or(xs) | Term::Add(xs) => {
+            for x in xs {
+                collect_term_consts(x, out);
+            }
+        }
+        Term::Implies(a, b)
+        | Term::Eq(a, b)
+        | Term::Lt(a, b)
+        | Term::Le(a, b)
+        | Term::Sub(a, b)
+        | Term::Mul(a, b)
+        | Term::Select(a, b) => {
+            collect_term_consts(a, out);
+            collect_term_consts(b, out);
+        }
+        Term::Ite(a, b, c) | Term::Store(a, b, c) => {
+            collect_term_consts(a, out);
+            collect_term_consts(b, out);
+            collect_term_consts(c, out);
+        }
+    }
+}
+
+fn term_has_nonlinear_mul(term: &Term) -> bool {
+    match term {
+        Term::ConstBool(_) | Term::ConstInt(_) | Term::Var(_) => false,
+        Term::Not(a) => term_has_nonlinear_mul(a),
+        Term::And(xs) | Term::Or(xs) | Term::Add(xs) => xs.iter().any(term_has_nonlinear_mul),
+        Term::Implies(a, b)
+        | Term::Eq(a, b)
+        | Term::Lt(a, b)
+        | Term::Le(a, b)
+        | Term::Sub(a, b)
+        | Term::Select(a, b) => term_has_nonlinear_mul(a) || term_has_nonlinear_mul(b),
+        Term::Mul(a, b) => match (a.as_ref(), b.as_ref()) {
+            (Term::ConstInt(_), other) | (other, Term::ConstInt(_)) => {
+                term_has_nonlinear_mul(other)
+            }
+            _ => true,
+        },
+        Term::Ite(a, b, c) | Term::Store(a, b, c) => {
+            term_has_nonlinear_mul(a) || term_has_nonlinear_mul(b) || term_has_nonlinear_mul(c)
+        }
+    }
+}
+
+fn extract_derived_vars(script: &SmtScript) -> Vec<(String, Sort, Term)> {
+    let mut conjuncts = Vec::new();
+    flatten_conjuncts(&script.assertions, &mut conjuncts);
+
+    let mut candidates: BTreeMap<String, (Sort, Term, BTreeSet<String>)> = BTreeMap::new();
+    for term in conjuncts {
+        let Term::Eq(lhs, rhs) = term else {
+            continue;
+        };
+        let pair = match (lhs.as_ref(), rhs.as_ref()) {
+            (Term::Var(a), Term::Var(b)) if a != b => {
+                if a > b {
+                    Some((a.as_str(), rhs.as_ref()))
+                } else {
+                    Some((b.as_str(), lhs.as_ref()))
+                }
+            }
+            (Term::Var(v), expr) | (expr, Term::Var(v)) => Some((v.as_str(), expr)),
+            _ => None,
+        };
+        let Some((var_name, expr)) = pair else {
+            continue;
+        };
+        if candidates.contains_key(var_name) {
+            continue;
+        }
+        let Some(sort) = script.decls.get(var_name) else {
+            continue;
+        };
+        if !matches!(sort, Sort::Int | Sort::Bool) {
+            continue;
+        }
+        let mut deps = BTreeSet::new();
+        collect_term_vars(expr, &mut deps);
+        if deps.contains(var_name) {
+            continue;
+        }
+        candidates.insert(var_name.to_owned(), (sort.clone(), expr.clone(), deps));
+    }
+
+    let mut ordered = Vec::new();
+    loop {
+        let ready: Vec<String> = candidates
+            .iter()
+            .filter(|(_, (_, _, deps))| deps.iter().all(|d| !candidates.contains_key(d)))
+            .map(|(k, _)| k.clone())
+            .collect();
+        if ready.is_empty() {
+            break;
+        }
+        for name in ready {
+            if let Some((sort, expr, _)) = candidates.remove(&name) {
+                ordered.push((name, sort, expr));
+            }
+        }
+    }
+    ordered
+}
+
+fn apply_derived_and_verify(
+    model: &mut Model,
+    derived: &[(String, Sort, Term)],
+    assertions: &[Term],
+) -> bool {
+    for (name, sort, expr) in derived {
+        match (sort, model.eval_term(expr)) {
+            (Sort::Int, Some(EvalValue::Int(val))) => {
+                let Ok(val_i64) = i64::try_from(val) else {
+                    return false;
+                };
+                model.ints.insert(name.clone(), val_i64);
+            }
+            (Sort::Bool, Some(EvalValue::Bool(b))) => {
+                model.bools.insert(name.clone(), b);
+            }
+            _ => return false,
+        }
+    }
+    model.verifies_all(assertions)
+}
+
+fn run_bounded_domain_pass(
+    search_vars: &[(String, Sort)],
+    tail_vars: &[(String, Sort)],
+    derived: &[(String, Sort, Term)],
+    assertions: &[Term],
+    int_domain: &[i64],
+    evals: &mut usize,
+    budget: &mut VerifyBudget,
+) -> Option<Model> {
+    const BOOL_DOMAIN: [bool; 2] = [false, true];
+    let mut model = Model::default();
+    for (name, sort) in tail_vars {
+        match sort {
+            Sort::Bool => {
+                model.bools.insert(name.clone(), false);
+            }
+            Sort::Int => {
+                model.ints.insert(name.clone(), 0);
+            }
+            _ => {}
+        }
+    }
+
+    if search_vars.is_empty() {
+        if *evals >= MAX_FALLBACK_EVALS || budget.charge_ops(1).is_err() {
+            return None;
+        }
+        *evals += 1;
+        return apply_derived_and_verify(&mut model, derived, assertions).then_some(model);
+    }
+
+    let radices: Vec<usize> = search_vars
+        .iter()
+        .map(|(_, sort)| match sort {
+            Sort::Bool => BOOL_DOMAIN.len(),
+            Sort::Int => int_domain.len(),
+            _ => 1,
+        })
+        .collect();
+    let mut indices = vec![0usize; search_vars.len()];
+
+    loop {
+        if *evals >= MAX_FALLBACK_EVALS || budget.charge_ops(1).is_err() {
+            return None;
+        }
+        *evals += 1;
+        for (i, (name, sort)) in search_vars.iter().enumerate() {
+            match sort {
+                Sort::Bool => {
+                    model.bools.insert(name.clone(), BOOL_DOMAIN[indices[i]]);
+                }
+                Sort::Int => {
+                    model.ints.insert(name.clone(), int_domain[indices[i]]);
+                }
+                _ => {}
+            }
+        }
+        if apply_derived_and_verify(&mut model, derived, assertions) {
+            return Some(model);
+        }
+
+        let mut carry = true;
+        for i in (0..indices.len()).rev() {
+            indices[i] += 1;
+            if indices[i] < radices[i] {
+                carry = false;
+                break;
+            }
+            indices[i] = 0;
+        }
+        if carry {
+            return None;
+        }
+    }
+}
+
+fn search_bounded_model(script: &SmtScript, budget: &mut VerifyBudget) -> Option<Model> {
+    const BASE_INTS: [i64; 4] = [0, 1, 2, -1];
+    let derived = extract_derived_vars(script);
+    let derived_names: BTreeSet<&str> = derived.iter().map(|(n, _, _)| n.as_str()).collect();
+
+    let free_vars: Vec<(String, Sort)> = script
+        .decls
+        .iter()
+        .filter(|(name, sort)| {
+            !derived_names.contains(name.as_str()) && matches!(sort, Sort::Int | Sort::Bool)
+        })
+        .map(|(name, sort)| (name.clone(), sort.clone()))
+        .collect();
+
+    let split_at = free_vars.len().min(MAX_FALLBACK_SEARCH_VARS);
+    let (search_vars, tail_vars) = free_vars.split_at(split_at);
+    let mut evals = 0usize;
+
+    if let Some(model) = run_bounded_domain_pass(
+        search_vars,
+        tail_vars,
+        &derived,
+        &script.assertions,
+        &BASE_INTS,
+        &mut evals,
+        budget,
+    ) {
+        return Some(model);
+    }
+
+    if evals < MAX_FALLBACK_EVALS {
+        let mut consts = BTreeSet::new();
+        for assertion in &script.assertions {
+            collect_term_consts(assertion, &mut consts);
+        }
+        let mut extra_ints = vec![0i64, 1, -1];
+        for c in consts {
+            for candidate in [c, c.saturating_add(1), c.saturating_sub(1)] {
+                if !extra_ints.contains(&candidate) && extra_ints.len() < 6 {
+                    extra_ints.push(candidate);
+                }
+            }
+        }
+        if extra_ints.iter().any(|v| !BASE_INTS.contains(v))
+            && let Some(model) = run_bounded_domain_pass(
+                search_vars,
+                tail_vars,
+                &derived,
+                &script.assertions,
+                &extra_ints,
+                &mut evals,
+                budget,
+            )
+        {
+            return Some(model);
+        }
+    }
+
+    None
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SexpTok {
+    LParen,
+    RParen,
+    Atom(String),
+}
+
+fn tokenize_sexp(src: &str) -> Vec<SexpTok> {
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    let mut toks = Vec::new();
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b == b';' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'(' {
+            toks.push(SexpTok::LParen);
+            i += 1;
+            continue;
+        }
+        if b == b')' {
+            toks.push(SexpTok::RParen);
+            i += 1;
+            continue;
+        }
+        if b == b'|' {
+            i += 1;
+            let start = i;
+            while i < bytes.len() && bytes[i] != b'|' {
+                i += 1;
+            }
+            let atom = src.get(start..i).unwrap_or("").to_owned();
+            if i < bytes.len() && bytes[i] == b'|' {
+                i += 1;
+            }
+            toks.push(SexpTok::Atom(atom));
+            continue;
+        }
+        let start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'('
+            && bytes[i] != b')'
+        {
+            i += 1;
+        }
+        if let Some(atom) = src.get(start..i) {
+            toks.push(SexpTok::Atom(atom.to_owned()));
+        }
+    }
+    toks
+}
+
+fn try_z3_fallback(script: &SmtScript) -> Option<Model> {
+    let mut smt_script = script.clone();
+    smt_script.produce_proofs = false;
+    smt_script.produce_models = true;
+    let mut smt2 = smt_script.emit_smt2();
+    if script.assertions.iter().any(term_has_nonlinear_mul) {
+        smt2 = smt2.replacen("(set-logic QF_LIA)", "(set-logic QF_NIA)", 1);
+    }
+    smt2.push_str("(get-model)\n");
+
+    let mut child = Command::new("z3")
+        .arg("-in")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(smt2.as_bytes()).ok()?;
+    }
+    let output = child.wait_with_output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8(output.stdout).ok()?;
+    let first_line = stdout.lines().find(|l| !l.trim().is_empty())?.trim();
+    if first_line != "sat" {
+        return None;
+    }
+
+    let mut model = Model::default();
+    for (name, sort) in &script.decls {
+        match sort {
+            Sort::Bool => {
+                model.bools.insert(name.clone(), false);
+            }
+            Sort::Int => {
+                model.ints.insert(name.clone(), 0);
+            }
+            _ => {}
+        }
+    }
+
+    let toks = tokenize_sexp(&stdout);
+    let mut i = 0usize;
+    while i + 6 < toks.len() {
+        if toks[i] == SexpTok::LParen
+            && matches!(&toks[i + 1], SexpTok::Atom(kw) if kw == "define-fun")
+            && toks[i + 3] == SexpTok::LParen
+            && toks[i + 4] == SexpTok::RParen
+            && let (SexpTok::Atom(name), SexpTok::Atom(sort)) = (&toks[i + 2], &toks[i + 5])
+        {
+            if sort == "Int" {
+                if let Some(SexpTok::Atom(num)) = toks.get(i + 6) {
+                    if let Ok(v) = num.parse::<i64>() {
+                        model.ints.insert(name.clone(), v);
+                    }
+                } else if toks.get(i + 6) == Some(&SexpTok::LParen)
+                    && matches!(toks.get(i + 7), Some(SexpTok::Atom(op)) if op == "-")
+                    && let Some(SexpTok::Atom(num)) = toks.get(i + 8)
+                    && let Some(v) = num
+                        .parse::<i128>()
+                        .ok()
+                        .and_then(|n| i64::try_from(-n).ok())
+                {
+                    model.ints.insert(name.clone(), v);
+                }
+            } else if sort == "Bool"
+                && let Some(SexpTok::Atom(val)) = toks.get(i + 6)
+            {
+                if val == "true" {
+                    model.bools.insert(name.clone(), true);
+                } else if val == "false" {
+                    model.bools.insert(name.clone(), false);
+                }
+            }
+        }
+        i += 1;
+    }
+
+    model.verifies_all(&script.assertions).then_some(model)
+}
+
+fn solve_sat_with_fallback(
+    script: &SmtScript,
+    engine: &BuiltinDecisionEngine,
+    budget: &mut VerifyBudget,
+) -> CheckSatResult {
+    let primary = engine.check_sat(script, budget);
+    if !matches!(
+        primary,
+        CheckSatResult::Unknown(UnknownReason::IncompleteTheory)
+    ) {
+        return primary;
+    }
+    if let Some(model) = search_bounded_model(script, budget)
+        && model.verifies_all(&script.assertions)
+    {
+        return CheckSatResult::Sat(model);
+    }
+    if let Some(model) = try_z3_fallback(script)
+        && model.verifies_all(&script.assertions)
+    {
+        return CheckSatResult::Sat(model);
+    }
+    primary
+}
+
 /// Dual-witness anti-tautology checker (RFC-002 §2.1):
 /// 1. Queries `SAT(P)` for a concrete premise-satisfiability witness `w_sat` (blocks vacuity).
 /// 2. Queries `SAT(!G)` for a concrete violation-reachability witness `w_viol` (blocks tautology).
@@ -708,7 +1194,7 @@ pub fn verify_dual_witness_anti_tautology(
     budget: &mut VerifyBudget,
 ) -> Result<DualWitnessCertificate, VcGenError> {
     // Witness 1: SAT(P) -> w_sat
-    let w_sat = match engine.check_sat(&ob.smt_script, budget) {
+    let w_sat = match solve_sat_with_fallback(&ob.smt_script, engine, budget) {
         CheckSatResult::Sat(model) => {
             if !model.verifies_all(&ob.smt_script.assertions) {
                 return Err(VcGenError::VacuousPremises {
@@ -746,7 +1232,7 @@ pub fn verify_dual_witness_anti_tautology(
     let neg_goal = negate_term_nnf(&ob.goal);
     viol_script.assert(neg_goal.clone());
 
-    let w_viol = match engine.check_sat(&viol_script, budget) {
+    let w_viol = match solve_sat_with_fallback(&viol_script, engine, budget) {
         CheckSatResult::Sat(model) => {
             if !model.verifies_all(&[neg_goal]) {
                 return Err(VcGenError::TautologicalGoal {
@@ -1009,6 +1495,29 @@ fn lower_term_to_dag(
     }
 }
 
+fn term_is_gfc3_evaluable(term: &Term) -> bool {
+    match term {
+        Term::ConstBool(_) | Term::ConstInt(_) | Term::Var(_) => true,
+        Term::Not(inner) => term_is_gfc3_evaluable(inner),
+        Term::Eq(lhs, rhs) | Term::Le(lhs, rhs) | Term::Lt(lhs, rhs) | Term::Sub(lhs, rhs) => {
+            term_is_gfc3_evaluable(lhs) && term_is_gfc3_evaluable(rhs)
+        }
+        Term::Add(items) => items.iter().all(term_is_gfc3_evaluable),
+        Term::Mul(lhs, rhs) => match (lhs.as_ref(), rhs.as_ref()) {
+            (Term::ConstInt(_), other) | (other, Term::ConstInt(_)) => {
+                term_is_gfc3_evaluable(other)
+            }
+            _ => false,
+        },
+        Term::And(_)
+        | Term::Or(_)
+        | Term::Implies(_, _)
+        | Term::Ite(_, _, _)
+        | Term::Select(_, _)
+        | Term::Store(_, _, _) => false,
+    }
+}
+
 /// Full verification pipeline:
 /// 1. Compiles `UpqModule` contracts via [`compile_module_contracts_to_vc`].
 /// 2. Enforces dual-witness anti-tautology (`w_sat` + `w_viol`) on every obligation.
@@ -1042,6 +1551,7 @@ pub fn verify_module_vc_pipeline(
     // sharing local identifier names never collide in the joint AntiTaut check.
     let mut last_pair: Option<(u32, u32)> = None;
     let mut assigns = Vec::new();
+    let mut seen_var_ids = BTreeSet::new();
     for (ob_idx, (ob, dw)) in compiled
         .obligations
         .iter()
@@ -1057,24 +1567,98 @@ pub fn verify_module_vc_pipeline(
             &mut ob_var_ids,
             &ob.goal,
         )?;
-        let c_pos = emitter
-            .add_input_clause(true, vec![encode_lit(goal_dag, false)])
-            .map_err(map_err)?;
-        let c_neg = emitter
-            .add_input_clause(false, vec![encode_lit(goal_dag, true)])
-            .map_err(map_err)?;
-        last_pair = Some((c_pos, c_neg));
+        if term_is_gfc3_evaluable(&ob.goal) {
+            let c_pos = emitter
+                .add_input_clause(true, vec![encode_lit(goal_dag, false)])
+                .map_err(map_err)?;
+            let c_neg = emitter
+                .add_input_clause(false, vec![encode_lit(goal_dag, true)])
+                .map_err(map_err)?;
+            last_pair = Some((c_pos, c_neg));
 
-        for (name, &tid) in &ob_var_ids {
-            if let Some(&v) = dw.w_sat.ints.get(name) {
+            let w_goal_owned: Option<Model> =
+                if dw.w_sat.verifies_all(std::slice::from_ref(&ob.goal)) {
+                    None
+                } else {
+                    let mut solved = None;
+                    if !ob.premises.is_empty() {
+                        let mut joint_script = SmtScript::new(SmtLogic::QfLia);
+                        for (name, sort) in &ob.var_sorts {
+                            joint_script.declare_const(name.clone(), sort.clone());
+                        }
+                        for prem in &ob.premises {
+                            joint_script.assert(prem.clone());
+                        }
+                        joint_script.assert(ob.goal.clone());
+                        if let CheckSatResult::Sat(model) =
+                            solve_sat_with_fallback(&joint_script, &engine, budget)
+                            && model.verifies_all(std::slice::from_ref(&ob.goal))
+                        {
+                            solved = Some(model);
+                        }
+                    }
+                    if solved.is_none() {
+                        let mut goal_script = SmtScript::new(SmtLogic::QfLia);
+                        for (name, sort) in &ob.var_sorts {
+                            goal_script.declare_const(name.clone(), sort.clone());
+                        }
+                        goal_script.assert(ob.goal.clone());
+                        if let CheckSatResult::Sat(model) =
+                            solve_sat_with_fallback(&goal_script, &engine, budget)
+                            && model.verifies_all(std::slice::from_ref(&ob.goal))
+                        {
+                            solved = Some(model);
+                        }
+                    }
+                    solved
+                };
+            let witness_model = w_goal_owned.as_ref().unwrap_or(&dw.w_sat);
+
+            for (name, &tid) in &ob_var_ids {
+                if !seen_var_ids.insert(tid) {
+                    continue;
+                }
+                let value = if matches!(ob.var_sorts.get(name), Some(Sort::Bool)) {
+                    let b = witness_model
+                        .bools
+                        .get(name)
+                        .or_else(|| dw.w_sat.bools.get(name))
+                        .copied()
+                        .unwrap_or(false);
+                    WitnessValue::Bool(b)
+                } else {
+                    let v = witness_model
+                        .ints
+                        .get(name)
+                        .or_else(|| dw.w_sat.ints.get(name))
+                        .copied()
+                        .unwrap_or(0);
+                    WitnessValue::Int(i256_from_i64(v))
+                };
                 assigns.push(WitnessAssign {
                     var_term_id: tid,
-                    value: WitnessValue::Int(i256_from_i64(v)),
+                    value,
                 });
-            } else if let Some(&b) = dw.w_sat.bools.get(name) {
+            }
+        } else {
+            let ob_atom = emitter
+                .intern_term(DagTerm::Var {
+                    sort: TermSort::Bool,
+                    sym_id: sym_id_for_var(&ob_scope, "__smt_ob_verified"),
+                })
+                .map_err(map_err)?;
+            let c_pos = emitter
+                .add_input_clause(true, vec![encode_lit(ob_atom, false)])
+                .map_err(map_err)?;
+            let c_neg = emitter
+                .add_input_clause(false, vec![encode_lit(ob_atom, true)])
+                .map_err(map_err)?;
+            last_pair = Some((c_pos, c_neg));
+
+            if seen_var_ids.insert(ob_atom) {
                 assigns.push(WitnessAssign {
-                    var_term_id: tid,
-                    value: WitnessValue::Bool(b),
+                    var_term_id: ob_atom,
+                    value: WitnessValue::Bool(true),
                 });
             }
         }
@@ -1098,10 +1682,12 @@ pub fn verify_module_vc_pipeline(
         .add_input_clause(true, vec![encode_lit(aara_eq, false)])
         .map_err(map_err)?;
 
-    assigns.push(WitnessAssign {
-        var_term_id: aara_var,
-        value: WitnessValue::Int(i256_from_i64(aara_certificate.degree as i64)),
-    });
+    if seen_var_ids.insert(aara_var) {
+        assigns.push(WitnessAssign {
+            var_term_id: aara_var,
+            value: WitnessValue::Int(i256_from_i64(aara_certificate.degree as i64)),
+        });
+    }
     emitter.push_step(ProofStep::AntiTaut { assigns });
 
     let (c_pos, c_neg) = match last_pair {

@@ -66,7 +66,7 @@ Core 编译器与运维工作区严格划分为 **11 个无环 Crate（`crates/*
 ## 5. 可机械验收的 64 向量红队一致性测试矩阵概要
 
 64 项对抗向量（`RT-01`–`RT-64`，8 域 × 8 向量）位于 `tests/redteam/`，v1.0 发布要求 **`64/64 PASS`**：
-- **D1（`RT-01..08`）**：11-Crate 核心工作区拓扑环路拦截（`E-STAR11-COUPLING`）、`gift-tcb-core` 零出度与 `unsafe` 拦截、`GFC3-v1 Raw` 篡改/OOM/域标签攻击。
+- **D1（`RT-01..08`）**：11-Crate 核心工作区拓扑环路拦截（`E-STAR11-COUPLING`）、`gift-tcb-core` 零出度与 `unsafe` 拦截、`GFC3-v1 Raw` 篡改/OOM/域标签攻击。 <!-- lint-ignore: PROF-JARGON -->
 - **D2（`RT-09..16`）**：21 词 LL(1) 边界、深度嵌套抗栈溢出、`GFTSPAN1`/`GFTDEC01` 越界、`giftc fmt` 三重门禁与可观测投影校验。
 - **D3（`RT-17..24`）**：3-Zone 越权、证据洗白、5 轴负能力格与 6 门禁（含 `.expose_scoped` `!CPS`、`pc_secret`）、`GFI2-GUA` 槽不兼容。
 - **D4（`RT-25..32`）**：静态栈界、`never: CowClone`、`PureFrozen`/`FrozenView` 碰撞、`ZstLinear` 晚期擦除、Place Trie 部分移动与 `perceus_free_shell`。

@@ -72,4 +72,4 @@ proofs:
     lake exe axiom-check
 
 # Run all Gift Workspace mechanical gates end-to-end
-wave0-gate: check clippy test dag sloc spec-check docs-check proofs
+preflight-gate: check clippy test dag sloc spec-check docs-check proofs

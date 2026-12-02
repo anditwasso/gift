@@ -113,7 +113,7 @@ JARGON_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("diary-wave", re.compile(r"\bWave\s*\d+\b", re.IGNORECASE)),
     ("diary-track", re.compile(r"\bTrack\s*\d+\b", re.IGNORECASE)),
     ("diary-milestone", re.compile(r"\bMilestone\s*\d+\b", re.IGNORECASE)),
-    ("diary-star11", re.compile(r"\bStar[-_ ]?11\b", re.IGNORECASE)),
+    ("diary-star11", re.compile(r"(?<!E-)\bStar[-_ ]?11\b", re.IGNORECASE)),
     ("diary-hash", re.compile(r"\b94d27b90\b", re.IGNORECASE)),
     ("promo-god-tier", re.compile(r"\bGOD[-_ ]?TIER\b", re.IGNORECASE)),
     ("promo-masterpiece", re.compile(r"\bMASTERPIECE\b", re.IGNORECASE)),

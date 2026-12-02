@@ -12,7 +12,7 @@ For the full 21-keyword grammar, `--llm-compact` diagnostic format, and the 8 MC
 
 VS Code tasks can select the `giftc` or `giftc-multiline` problem matchers declared in [`package.json`](package.json).
 
-The debugger configuration requires a compatible external adapter. Set `gift.dap.path` and `gift.dap.args` for that adapter ([Debugger integration status](../../OPEN_GAPS.md#2-verification-and-environment-boundaries)).
+The debugger configuration requires a compatible external adapter. Set `gift.dap.path` and `gift.dap.args` for that adapter ([Debugger integration status](../../OPEN_GAPS.md#3-verification-and-environment-boundaries)).
 
 Editor-performance claims require a pinned corpus, machine, and cold/warm measurement. Acceptance for incremental work covers keeping permitted last-known-good results, dropping stale results after a superseding edit, and bounding worker and cache usage through repeated edits and close/reopen ([Editor acceptance obligations](../../OPEN_GAPS.md#historical-obligation-routing)).
 

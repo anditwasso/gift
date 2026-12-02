@@ -35,7 +35,6 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 
-DEFAULT_TARGET_DIR = Path("/var/tmp/cargo_target_w25_t9")
 NODE_BIN = "/usr/bin/node"
 
 RUST0_RUNNER_SRC = """\
@@ -339,6 +338,8 @@ def execute_targets(
 
 
 def main() -> int:
+    repo_root = Path(__file__).resolve().parent.parent
+    default_target_dir = os.environ.get("CARGO_TARGET_DIR") or str(repo_root / "target")
     parser = argparse.ArgumentParser(
         description="Stage-1 / Stage-2 self-hosting bootstrap verification for Gift."
     )
@@ -346,8 +347,8 @@ def main() -> int:
     parser.add_argument("--verifier", default=None, help="Path to gift-verifier binary")
     parser.add_argument(
         "--target-dir",
-        default=str(DEFAULT_TARGET_DIR),
-        help="Cargo target directory (default: /var/tmp/cargo_target_w25_t9)",
+        default=default_target_dir,
+        help="Cargo target directory (default: $CARGO_TARGET_DIR or <repo>/target)",
     )
     parser.add_argument(
         "--work-dir",
@@ -357,7 +358,6 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="Emit JSON report")
     args = parser.parse_args()
 
-    repo_root = Path(__file__).resolve().parent.parent
     target_dir = Path(args.target_dir)
     work_dir = Path(args.work_dir) if args.work_dir else (target_dir / "bootstrap_verify")
     driver_src = repo_root / "compiler" / "bootstrap_driver.gift"
