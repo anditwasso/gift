@@ -1,6 +1,5 @@
 > **语言**: [English](../../../../adr/README.md) | **简体中文**
 
-# 架构决策记录（ADR-056 .. ADR-083）
 
 本索引跟踪 Gift 保留的架构决策记录（ADR）、其生命周期状态及明确的替代目标。历史记录反映决策当时的工程约束；当前规范性行为以 [Clean Spec v1.0](../../spec/README.md) 与活跃代码库为准。另见 [ADR 谱系总览](ADR_LINEAGE_MASTER.md)、[ADR 模板](ADR-000_TEMPLATE.md) 与 [RFC 流程](../../rfcs/README.md)。
 
@@ -37,11 +36,9 @@
 | `ADR-080` | `accepted` | [`ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md`](ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md) · 零漂移双语文档与托管文档站点 | Gen 8 (`v0.3.0`) | — |
 | `ADR-081` | `accepted` | [`ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md`](ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md) · 后端整合与分层发射器职责 | Gen 8 (`v0.3.0`) | — |
 | `ADR-082` | `accepted` | [`ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md`](ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md) · 证明层级诚实原则与认知边界 | Gen 8 (`v0.3.0`) | — |
-| `ADR-083` | `accepted` | [`ADR-083_READABLE_SUBTRACTIVE_COMPRESSION_AND_NO_SLOC_CAPS.md`](ADR-083_READABLE_SUBTRACTIVE_COMPRESSION_AND_NO_SLOC_CAPS.md) · 可读减法压缩与废除武断 SLOC 上限 | Gen 8 (`v0.3.0`) | — |
 
 ## 2. 规范性 RFC 与领域架构交叉引用
 
-`ADR-083` 之后的架构演进通过规范性 RFC 与零关键字行业领域蓝图进行治理：
 
 - [`RFC-001`](../rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md) —— 完整泛型 `TypeTable`、固定宽度标量/数组布局、单态化与后端整合
 - [`RFC-002`](../rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) —— 类型化契约降级至 Wall 2 `GFC3-v1` 与机械 `T3` 提取路线图

@@ -270,19 +270,14 @@
       "source_sha256": "f763885386f457e68a2a3ec5dd178f7b4256726b7b8cfce5ce7ec6fb2babe1ef",
       "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md"
     },
-    "docs/adr/ADR-083_READABLE_SUBTRACTIVE_COMPRESSION_AND_NO_SLOC_CAPS.md": {
-      "mirror_sha256": "a139836004b30f80fa86113adad594312c8baafee98ca7cb9903958caf80df8a",
-      "source_sha256": "e45815a2a9efd1f65474e438bfff3a5d2bd699df5e660422af6ff972ac1ddf79",
-      "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR-083_READABLE_SUBTRACTIVE_COMPRESSION_AND_NO_SLOC_CAPS.md"
-    },
     "docs/adr/ADR_LINEAGE_MASTER.md": {
       "mirror_sha256": "fd82b692435780d76bbae3e61d87df8c8624499f3beab5d1737aba81ca38561f",
       "source_sha256": "dc85bc73dad2762165ce39f0d4dd9015cef71dbfcaa210d30a793dc0aa9f432c",
       "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR_LINEAGE_MASTER.md"
     },
     "docs/adr/README.md": {
-      "mirror_sha256": "793d243048f0dd4109d857c540276cf7f303ea99ebf4b7b90f9135058fa2551f",
-      "source_sha256": "d53700bcd6561466a0278434ac3da458c0c09b7df8ad6440caf418d7a3db1299",
+      "mirror_sha256": "2502b1075a5f519d2d14162ee764c648f3227530b246da61733c79776b323342",
+      "source_sha256": "92ee49ada40bd76592e61947d028288e0636ea077a36037583e5b4c6d0efc1ec",
       "zh_CN": "docs/i18n/zh-CN/docs/adr/README.md"
     },
     "docs/adr/superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md": {
@@ -755,5 +750,5 @@
   "normative_locale": "en",
   "schema": "gift.i18n-lock/1",
   "target_locale": "zh-CN",
-  "total_pairs": 150
+  "total_pairs": 149
 }
