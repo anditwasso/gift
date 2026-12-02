@@ -1416,10 +1416,14 @@ fn try_z3_fallback(script: &SmtScript) -> Option<Model> {
             && toks[i + 4] == SexpTok::RParen
             && let (SexpTok::Atom(name), SexpTok::Atom(sort)) = (&toks[i + 2], &toks[i + 5])
         {
+            let unquoted = name
+                .strip_prefix('|')
+                .and_then(|s| s.strip_suffix('|'))
+                .unwrap_or(name);
             if sort == "Int" {
                 if let Some(SexpTok::Atom(num)) = toks.get(i + 6) {
                     if let Ok(v) = num.parse::<i64>() {
-                        model.ints.insert(name.clone(), v);
+                        model.ints.insert(unquoted.to_string(), v);
                     }
                 } else if toks.get(i + 6) == Some(&SexpTok::LParen)
                     && matches!(toks.get(i + 7), Some(SexpTok::Atom(op)) if op == "-")
@@ -1429,15 +1433,15 @@ fn try_z3_fallback(script: &SmtScript) -> Option<Model> {
                         .ok()
                         .and_then(|n| i64::try_from(-n).ok())
                 {
-                    model.ints.insert(name.clone(), v);
+                    model.ints.insert(unquoted.to_string(), v);
                 }
             } else if sort == "Bool"
                 && let Some(SexpTok::Atom(val)) = toks.get(i + 6)
             {
                 if val == "true" {
-                    model.bools.insert(name.clone(), true);
+                    model.bools.insert(unquoted.to_string(), true);
                 } else if val == "false" {
-                    model.bools.insert(name.clone(), false);
+                    model.bools.insert(unquoted.to_string(), false);
                 }
             }
         }
@@ -1851,8 +1855,17 @@ pub fn verify_module_vc_pipeline(
             collect_term_vars(&ob.goal, &mut goal_vars);
             if goal_vars.iter().any(|v| premise_vars.contains(v)) {
                 let mut joint_script = SmtScript::new(SmtLogic::QfLia);
+                let mut joint_vars = BTreeSet::new();
+                for prem in &ob.premises {
+                    collect_term_vars(prem, &mut joint_vars);
+                }
+                collect_term_vars(&ob.goal, &mut joint_vars);
                 for (name, sort) in &ob.var_sorts {
+                    joint_vars.remove(name);
                     joint_script.declare_const(name.clone(), sort.clone());
+                }
+                for name in joint_vars {
+                    joint_script.declare_const(name, Sort::Int);
                 }
                 for prem in &ob.premises {
                     joint_script.assert(prem.clone());

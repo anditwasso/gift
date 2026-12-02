@@ -22,6 +22,7 @@ pub use driver::{
     EffectCheckReport, FunctionEffectSummary, RecoveryPolicySpec, check_recovery_and_idempotency,
     check_recovery_unwind_seam, check_upq_function_effects, check_upq_module_effects,
 };
+pub use outcome4::{LinearUnwindError, LinearUnwindTracker, UnwindTier};
 
 /// Four-level structured-concurrency outcome tag with strict severity precedence:
 /// `Halt > Cancel > Fail > Ok`.

@@ -19,6 +19,7 @@ pub use driver::{
     StackIntervalBound, ZONE_A_MAX_STACK_BYTES, check_upq_function_mem, check_upq_module_mem,
     module_mem_observability_json,
 };
+pub use place_trie::{LinearUnwindObligation, PlaceRoot};
 
 /// Bit 0 (`0b01`): value may be initialized (`I_may`).
 pub const INIT_MAY_BIT: u8 = 0b01;

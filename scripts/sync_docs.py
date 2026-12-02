@@ -57,7 +57,7 @@ def strip_lean_comments(src: str) -> str:
 
 
 def parse_giftc_surface(root: Path = ROOT) -> tuple[list[str], list[tuple[str, list[str], str, str]]]:
-    src = (root / "bin/giftc/src/main.rs").read_text(encoding="utf-8")
+    src = "\n".join(f.read_text(encoding="utf-8") for f in sorted((root / "bin/giftc/src").glob("*.rs")) if not f.name.endswith("_tests.rs"))
     sub_block = re.search(r"const SUBCOMMANDS:\s*&\[.*?\]\s*=\s*&\[(.*?)\];", src, re.S)
     if not sub_block:
         raise RuntimeError("Could not parse SUBCOMMANDS from bin/giftc/src/main.rs")

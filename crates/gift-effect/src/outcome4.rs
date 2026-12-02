@@ -495,6 +495,122 @@ impl LinearUnwindTracker {
         }
     }
 
+    /// Verifies that a sequence of static LIFO drop root IDs matches the active linear obligations tracked for an [`UnwindTier`].
+    ///
+    /// Under [`UnwindTier::Strict`], active linear obligations must appear in exact
+    /// reverse-acquisition (LIFO) order in `static_lifo_roots` with zero leaked or omitted
+    /// handles. Under [`UnwindTier::Adj`], every active linear obligation must be covered by
+    /// `static_lifo_roots` (rejecting leaked linear handles) and carry a cleanup handler.
+    /// Under [`UnwindTier::Iso`], every active obligation must carry a synchronous, total
+    /// cleanup handler (`is_sync_total == true`).
+    ///
+    /// # Errors
+    /// Returns:
+    /// - [`LinearUnwindError::UnknownObligation`] if `static_lifo_roots` references an ID that
+    ///   is not a currently active linear obligation;
+    /// - [`LinearUnwindError::UnconsumedResource`] if any active linear obligation is omitted
+    ///   from `static_lifo_roots` on a non-[`UnwindTier::Iso`] unwind path;
+    /// - [`LinearUnwindError::StrictTierEarlyExit`] if `tier == UnwindTier::Strict` and
+    ///   `static_lifo_roots` violates exact reverse-acquisition LIFO order;
+    /// - [`LinearUnwindError::MissingCleanupHandler`] if an active `Adj`/`Iso` obligation
+    ///   lacks a registered cleanup handler;
+    /// - [`LinearUnwindError::InvalidIsoCleanup`] if an active `Iso` obligation's cleanup
+    ///   handler is not synchronous and total.
+    pub fn verify_static_lifo_alignment(
+        &self,
+        static_lifo_roots: &[u32],
+        tier: UnwindTier,
+    ) -> Result<(), LinearUnwindError> {
+        let active_lifo: Vec<&LinearObligation> = self
+            .obligations
+            .iter()
+            .rev()
+            .filter(|o| !o.consumed)
+            .collect();
+
+        for &root_id in static_lifo_roots {
+            let oid = u64::from(root_id);
+            if !active_lifo.iter().any(|o| o.id == oid) {
+                return Err(LinearUnwindError::UnknownObligation { obligation_id: oid });
+            }
+        }
+
+        match tier {
+            UnwindTier::Strict => {
+                for ob in &active_lifo {
+                    if !static_lifo_roots.iter().any(|&r| u64::from(r) == ob.id) {
+                        return Err(LinearUnwindError::UnconsumedResource {
+                            obligation_id: ob.id,
+                            resource_name: ob.name.clone(),
+                            code: ERR_LINEAR_LEAK,
+                        });
+                    }
+                }
+                if static_lifo_roots.len() != active_lifo.len()
+                    && let Some(first_ob) = active_lifo.first()
+                {
+                    return Err(LinearUnwindError::StrictTierEarlyExit {
+                        obligation_id: first_ob.id,
+                        resource_name: first_ob.name.clone(),
+                        exit_tag: Outcome4Tag::Cancel,
+                        code: ERR_LINEAR_EARLY_EXIT,
+                    });
+                }
+                for (ob, &root_id) in active_lifo.iter().zip(static_lifo_roots.iter()) {
+                    if ob.id != u64::from(root_id) {
+                        return Err(LinearUnwindError::StrictTierEarlyExit {
+                            obligation_id: ob.id,
+                            resource_name: ob.name.clone(),
+                            exit_tag: Outcome4Tag::Cancel,
+                            code: ERR_LINEAR_EARLY_EXIT,
+                        });
+                    }
+                }
+                Ok(())
+            }
+            UnwindTier::Adj => {
+                for ob in &active_lifo {
+                    if !static_lifo_roots.iter().any(|&r| u64::from(r) == ob.id) {
+                        return Err(LinearUnwindError::UnconsumedResource {
+                            obligation_id: ob.id,
+                            resource_name: ob.name.clone(),
+                            code: ERR_LINEAR_LEAK,
+                        });
+                    }
+                    if ob.cleanup.is_none() {
+                        return Err(LinearUnwindError::MissingCleanupHandler {
+                            obligation_id: ob.id,
+                            resource_name: ob.name.clone(),
+                            exit_tag: Outcome4Tag::Cancel,
+                            code: ERR_LINEAR_EARLY_EXIT,
+                        });
+                    }
+                }
+                Ok(())
+            }
+            UnwindTier::Iso => {
+                for ob in &active_lifo {
+                    let Some(handler) = &ob.cleanup else {
+                        return Err(LinearUnwindError::MissingCleanupHandler {
+                            obligation_id: ob.id,
+                            resource_name: ob.name.clone(),
+                            exit_tag: Outcome4Tag::Cancel,
+                            code: ERR_LINEAR_EARLY_EXIT,
+                        });
+                    };
+                    if !handler.is_sync_total {
+                        return Err(LinearUnwindError::InvalidIsoCleanup {
+                            obligation_id: ob.id,
+                            resource_name: ob.name.clone(),
+                            code: ERR_LINEAR_ISO_CLEANUP,
+                        });
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
     /// Verifies that all tracked linear obligations have been consumed before normal exit.
     ///
     /// # Errors

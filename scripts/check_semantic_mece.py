@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Level-3 Proof-Grade Semantic MECE Verifier.
+"""Full-Information Fractal MECE & Algorithm Lower-Bound Verifier.
 
-Mechanically verifies four semantic invariants across the Gift repository
-using only the Python 3 standard library:
+Mechanically verifies six semantic and structural invariants across the Gift
+repository using only the Python 3 standard library:
   - Check A: 101-OpCode algebraic completeness (`OpCodeFamily`, `ALL_OPCODES`)
     and 100% explicit variant handling across all 7 core IR consumers.
   - Check B: Diagnostic code registration (`crates/gift-ir/src/diag.rs`
     `define_diag_codes!` E-* codes subset of `spec/machine/diagnostics_v1.json`).
   - Check C: Zero arbitrary SLOC cap regressions in governance scripts and
     whole-crate atomicity in the 6-stratum (`S1`..`S6`) MECE partition.
-  - Check D: `rust0` monolith decomposition (6 cohesive submodules + thin
-    `rust0_masterpiece.rs` facade <= 50 lines) and external Lean 4 / MECE CI guard.
+  - Check D: Monolith decomposition (`rust0/` 6 modules + thin facade <= 50 lines,
+    `gift-lsp/src/ide/` >= 5 modules + thin `ide_features.rs` <= 50 lines,
+    `bin/giftc/src/{render,build_targets,commands}.rs`,
+    `editors/vscode-gift/src/{rpc,providers,dap_factory}.js`) and external
+    Lean 4 / MECE CI guard.
+  - Check E: Wall-2 12-micro-kernel bitmask bijection (`tcb/gift-mk-*` == 12,
+    `MK_VALID_MASK == 0x1FFF`, `ALL_GATES_MASK == 0xF`).
+  - Check F: `SyntaxKind` CST coverage (`parser.rs`, `fmt.rs`, `lower.rs`) and
+    Algorithm Lower-Bound Ledger Homomorphic Fusion Axioms (`F1..F4`).
 """
 
 from __future__ import annotations
@@ -22,7 +29,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -60,11 +67,43 @@ RUST0_SUBMODULES: Tuple[str, ...] = (
 )
 RUST0_FACADE_PATH = "crates/gift-codegen/src/rust0_masterpiece.rs"
 RUST0_FACADE_MAX_LINES = 50
+
+IDE_DIR_PATH = "crates/gift-lsp/src/ide"
+IDE_MIN_SUBMODULES = 5
+IDE_FACADE_PATH = "crates/gift-lsp/src/ide_features.rs"
+IDE_FACADE_MAX_LINES = 50
+
+GIFTC_REQUIRED_MODULES: Tuple[str, ...] = (
+    "bin/giftc/src/render.rs",
+    "bin/giftc/src/build_targets.rs",
+    "bin/giftc/src/commands.rs",
+)
+
+VSCODE_REQUIRED_MODULES: Tuple[str, ...] = (
+    "editors/vscode-gift/src/rpc.js",
+    "editors/vscode-gift/src/providers.js",
+    "editors/vscode-gift/src/dap_factory.js",
+)
+
 LEAN4_CI_WORKFLOW_PATH = ".github/workflows/lean4-and-mece-ci.yml"
 LEAN4_CI_REQUIRED_TOKENS: Tuple[str, ...] = (
     "leanprover/lean4:v4.36.0",
     "check_semantic_mece.py",
 )
+
+EXPECTED_MK_COUNT = 12
+EXPECTED_MK_VALID_MASK = 0x1FFF
+EXPECTED_ALL_GATES_MASK = 0x0F
+VERDICT_MUX_PATH = "tcb/gift-verdict-mux/src/lib.rs"
+
+CST_PATH = "crates/gift-syntax/src/cst.rs"
+SYNTAX_CONSUMERS: Tuple[Tuple[str, str], ...] = (
+    ("parser", "crates/gift-syntax/src/parser.rs"),
+    ("fmt", "crates/gift-syntax/src/fmt.rs"),
+    ("lower", "crates/gift-syntax/src/lower.rs"),
+)
+ALGORITHM_LEDGER_PATH = "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md"
+REQUIRED_FUSION_AXIOMS: Tuple[str, ...] = ("F1", "F2", "F3", "F4")
 
 
 def parse_frozen_opcodes(upq_path: Path) -> Tuple[List[str], bool, bool]:
@@ -218,50 +257,172 @@ def check_c_sloc_and_atomicity(root: Path) -> Dict[str, object]:
 
 
 def check_d_monolith_and_ci(root: Path) -> Dict[str, object]:
-    """Check D: `rust0` monolith decomposition and external Lean 4 / MECE CI guard."""
+    """Check D: Monolith decomposition (`rust0`, `ide`, `giftc`, `vscode-gift`) & Lean 4 CI guard."""
     rust0_dir = root / "crates/gift-codegen/src/rust0"
-    missing_submodules = [
-        name for name in RUST0_SUBMODULES if not (rust0_dir / name).is_file()
-    ]
-
-    facade_fp = root / RUST0_FACADE_PATH
-    facade_exists = facade_fp.is_file()
-    facade_lines = (
-        len(facade_fp.read_text(encoding="utf-8").splitlines())
-        if facade_exists
+    missing_rust0 = [name for name in RUST0_SUBMODULES if not (rust0_dir / name).is_file()]
+    rust0_facade_fp = root / RUST0_FACADE_PATH
+    rust0_facade_lines = (
+        len(rust0_facade_fp.read_text(encoding="utf-8").splitlines())
+        if rust0_facade_fp.is_file()
         else -1
     )
-    facade_thin = facade_exists and facade_lines <= RUST0_FACADE_MAX_LINES
+    rust0_facade_thin = rust0_facade_fp.is_file() and rust0_facade_lines <= RUST0_FACADE_MAX_LINES
+
+    ide_dir = root / IDE_DIR_PATH
+    ide_modules = (
+        sorted(p.name for p in ide_dir.glob("*.rs") if not p.name.endswith("_tests.rs"))
+        if ide_dir.is_dir()
+        else []
+    )
+    ide_facade_fp = root / IDE_FACADE_PATH
+    ide_facade_lines = (
+        len(ide_facade_fp.read_text(encoding="utf-8").splitlines())
+        if ide_facade_fp.is_file()
+        else -1
+    )
+    ide_facade_thin = ide_facade_fp.is_file() and ide_facade_lines <= IDE_FACADE_MAX_LINES
+
+    missing_giftc = [rel for rel in GIFTC_REQUIRED_MODULES if not (root / rel).is_file()]
+    missing_vscode = [rel for rel in VSCODE_REQUIRED_MODULES if not (root / rel).is_file()]
 
     ci_fp = root / LEAN4_CI_WORKFLOW_PATH
     ci_exists = ci_fp.is_file()
     ci_txt = ci_fp.read_text(encoding="utf-8") if ci_exists else ""
-    missing_ci_tokens = [
-        tok for tok in LEAN4_CI_REQUIRED_TOKENS if tok not in ci_txt
-    ]
+    missing_ci_tokens = [tok for tok in LEAN4_CI_REQUIRED_TOKENS if tok not in ci_txt]
 
     ok = (
-        len(missing_submodules) == 0
-        and facade_thin
+        len(missing_rust0) == 0
+        and rust0_facade_thin
+        and len(ide_modules) >= IDE_MIN_SUBMODULES
+        and ide_facade_thin
+        and len(missing_giftc) == 0
+        and len(missing_vscode) == 0
         and ci_exists
         and len(missing_ci_tokens) == 0
     )
     return {
         "ok": ok,
-        "rust0_submodules_present": len(RUST0_SUBMODULES) - len(missing_submodules),
+        "rust0_submodules_present": len(RUST0_SUBMODULES) - len(missing_rust0),
         "rust0_submodules_expected": len(RUST0_SUBMODULES),
-        "missing_submodules": missing_submodules,
-        "facade_path": RUST0_FACADE_PATH,
-        "facade_lines": facade_lines,
-        "facade_max_lines": RUST0_FACADE_MAX_LINES,
+        "missing_rust0_submodules": missing_rust0,
+        "rust0_facade_lines": rust0_facade_lines,
+        "rust0_facade_max_lines": RUST0_FACADE_MAX_LINES,
+        "ide_submodules_present": len(ide_modules),
+        "ide_submodules_expected": IDE_MIN_SUBMODULES,
+        "ide_facade_lines": ide_facade_lines,
+        "ide_facade_max_lines": IDE_FACADE_MAX_LINES,
+        "missing_giftc_modules": missing_giftc,
+        "missing_vscode_modules": missing_vscode,
         "ci_workflow_exists": ci_exists,
         "missing_ci_tokens": missing_ci_tokens,
     }
 
 
+def parse_rust_const_int(src: str, name: str) -> Optional[int]:
+    """Parse a `pub const NAME: <uint> = <int_lit>;` declaration from Rust source."""
+    m = re.search(
+        rf"\bpub\s+const\s+{re.escape(name)}\s*:\s*(?:u8|u16|u32|u64|usize)\s*=\s*([^;]+);",
+        src,
+    )
+    if not m:
+        return None
+    raw = re.sub(r"(?:u8|u16|u32|u64|usize)$", "", m.group(1).strip()).replace("_", "")
+    try:
+        return int(raw, 0)
+    except ValueError:
+        return None
+
+
+def check_e_wall2_bitmask_bijection(root: Path) -> Dict[str, object]:
+    """Check E: Wall-2 12-micro-kernel bitmask bijection (`tcb/gift-mk-*` & `gift-verdict-mux`)."""
+    tcb_dir = root / "tcb"
+    mk_crates = (
+        sorted(
+            p.name
+            for p in tcb_dir.iterdir()
+            if p.is_dir() and p.name.startswith("gift-mk-") and (p / "Cargo.toml").is_file()
+        )
+        if tcb_dir.is_dir()
+        else []
+    )
+    mux_fp = root / VERDICT_MUX_PATH
+    mux_src = mux_fp.read_text(encoding="utf-8") if mux_fp.is_file() else ""
+    mk_valid_mask = parse_rust_const_int(mux_src, "MK_VALID_MASK")
+    all_gates_mask = parse_rust_const_int(mux_src, "ALL_GATES_MASK")
+
+    expected_bijection_mask = (1 << (1 + len(mk_crates))) - 1
+    ok = (
+        len(mk_crates) == EXPECTED_MK_COUNT
+        and mk_valid_mask == EXPECTED_MK_VALID_MASK
+        and mk_valid_mask == expected_bijection_mask
+        and all_gates_mask == EXPECTED_ALL_GATES_MASK
+    )
+    return {
+        "ok": ok,
+        "microkernel_count": len(mk_crates),
+        "expected_microkernel_count": EXPECTED_MK_COUNT,
+        "mk_valid_mask": f"0x{mk_valid_mask:04X}" if mk_valid_mask is not None else None,
+        "expected_mk_valid_mask": f"0x{EXPECTED_MK_VALID_MASK:04X}",
+        "all_gates_mask": f"0x{all_gates_mask:02X}" if all_gates_mask is not None else None,
+        "expected_all_gates_mask": f"0x{EXPECTED_ALL_GATES_MASK:02X}",
+    }
+
+
+def check_f_syntax_and_algorithm_ledger(root: Path) -> Dict[str, object]:
+    """Check F: `SyntaxKind` coverage (`parser`/`fmt`/`lower`) & Algorithm Ledger `F1..F4`."""
+    cst_fp = root / CST_PATH
+    cst_src = cst_fp.read_text(encoding="utf-8") if cst_fp.is_file() else ""
+    m_enum = re.search(r"pub\s+enum\s+SyntaxKind\s*\{(.*?)\n\}", cst_src, re.S)
+    variants = (
+        re.findall(r"^\s*([A-Z][A-Za-z0-9]+)\s*=\s*\d+", m_enum.group(1), re.M)
+        if m_enum
+        else []
+    )
+    variant_set = set(variants)
+
+    consumer_hits: Dict[str, int] = {}
+    combined_covered: Set[str] = set()
+    for name, rel in SYNTAX_CONSUMERS:
+        fp = root / rel
+        if not fp.is_file():
+            consumer_hits[name] = 0
+            continue
+        txt = fp.read_text(encoding="utf-8")
+        # Match `SyntaxKind::Var`, `S::Var`, `T::Var`, or `TokenKind::Var`.
+        hits = {
+            v
+            for v in variant_set
+            if re.search(rf"\b(?:SyntaxKind|S|T|TokenKind)::{v}\b", txt)
+        }
+        consumer_hits[name] = len(hits)
+        combined_covered |= hits
+
+    ledger_fp = root / ALGORITHM_LEDGER_PATH
+    ledger_exists = ledger_fp.is_file()
+    ledger_txt = ledger_fp.read_text(encoding="utf-8") if ledger_exists else ""
+    missing_axioms = [
+        ax for ax in REQUIRED_FUSION_AXIOMS if not re.search(rf"\b{ax}\b", ledger_txt)
+    ]
+
+    ok = (
+        len(variants) > 0
+        and all(count > 0 for count in consumer_hits.values())
+        and ledger_exists
+        and len(missing_axioms) == 0
+    )
+    return {
+        "ok": ok,
+        "syntax_kind_count": len(variants),
+        "combined_covered": len(combined_covered),
+        "consumer_hits": consumer_hits,
+        "ledger_exists": ledger_exists,
+        "missing_fusion_axioms": missing_axioms,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Level-3 Proof-Grade Semantic MECE Verifier (OpCodes, Diagnostics, Atomicity)."
+        description="Full-Information Fractal MECE & Algorithm Lower-Bound Verifier (Checks A-F)."
     )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
     args = parser.parse_args()
@@ -270,7 +431,16 @@ def main() -> int:
     res_b = check_b_diagnostics(ROOT)
     res_c = check_c_sloc_and_atomicity(ROOT)
     res_d = check_d_monolith_and_ci(ROOT)
-    passed = bool(res_a["ok"] and res_b["ok"] and res_c["ok"] and res_d["ok"])
+    res_e = check_e_wall2_bitmask_bijection(ROOT)
+    res_f = check_f_syntax_and_algorithm_ledger(ROOT)
+    passed = bool(
+        res_a["ok"]
+        and res_b["ok"]
+        and res_c["ok"]
+        and res_d["ok"]
+        and res_e["ok"]
+        and res_f["ok"]
+    )
 
     if args.json:
         print(
@@ -281,13 +451,15 @@ def main() -> int:
                     "check_b_diagnostics": res_b,
                     "check_c_sloc_and_atomicity": res_c,
                     "check_d_monolith_and_ci": res_d,
+                    "check_e_wall2_bitmask_bijection": res_e,
+                    "check_f_syntax_and_algorithm_ledger": res_f,
                 },
                 indent=2,
             )
         )
         return 0 if passed else 1
 
-    print("=== Level-3 Semantic MECE Verification ===")
+    print("=== Full-Information Fractal MECE Verification (Checks A-F) ===")
     print(
         f"[Check A] Frozen OpCodes: {res_a['opcode_count']}/{res_a['expected_opcode_count']} "
         f"(OpCodeFamily={res_a['has_opcode_family']}, ALL_OPCODES={res_a['has_all_opcodes']})"
@@ -310,17 +482,29 @@ def main() -> int:
         f"sloc_violations={len(res_c['sloc_violations'])}"  # type: ignore[arg-type]
     )
     print(
-        f"[Check D] Monolith & CI Guard: rust0_submodules="
-        f"{res_d['rust0_submodules_present']}/{res_d['rust0_submodules_expected']}, "
-        f"facade_lines={res_d['facade_lines']}<={res_d['facade_max_lines']}, "
-        f"ci_workflow={res_d['ci_workflow_exists']}, "
-        f"missing_ci_tokens={res_d['missing_ci_tokens']}"
+        f"[Check D] Monolith & CI Guard: rust0={res_d['rust0_submodules_present']}/{res_d['rust0_submodules_expected']} "
+        f"(facade={res_d['rust0_facade_lines']}<={res_d['rust0_facade_max_lines']}), "
+        f"ide={res_d['ide_submodules_present']}>={res_d['ide_submodules_expected']} "
+        f"(facade={res_d['ide_facade_lines']}<={res_d['ide_facade_max_lines']}), "
+        f"missing_giftc={res_d['missing_giftc_modules']}, "
+        f"missing_vscode={res_d['missing_vscode_modules']}, "
+        f"ci={res_d['ci_workflow_exists']}"
+    )
+    print(
+        f"[Check E] Wall-2 Bitmask Bijection: mk_crates={res_e['microkernel_count']}/{res_e['expected_microkernel_count']}, "
+        f"MK_VALID_MASK={res_e['mk_valid_mask']} (expected {res_e['expected_mk_valid_mask']}), "
+        f"ALL_GATES_MASK={res_e['all_gates_mask']} (expected {res_e['expected_all_gates_mask']})"
+    )
+    print(
+        f"[Check F] SyntaxKind & Algorithm Ledger: SyntaxKind={res_f['syntax_kind_count']} "
+        f"(covered={res_f['combined_covered']}, consumers={res_f['consumer_hits']}), "
+        f"ledger={res_f['ledger_exists']}, missing_axioms={res_f['missing_fusion_axioms']}"
     )
     if passed:
-        print("PASS: Level-3 Semantic MECE verified (101/101 opcodes, 0 unregistered diagnostics, whole-crate S1..S6, rust0+CI guard)")
+        print("PASS: Full-Information Fractal MECE verified (Checks A-F all green)")
         return 0
 
-    print("FAIL: Level-3 Semantic MECE gate detected violations")
+    print("FAIL: Full-Information Fractal MECE gate detected violations")
     return 1
 
 

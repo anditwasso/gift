@@ -264,6 +264,123 @@ pub(super) fn emit_binop_expr(
             ctx.val_operand(node.a),
             ctx.val_operand(node.b)
         )),
+        OpCode::IDivU => Some(format!(
+            "({} as u64).checked_div({} as u64).map(|q| q as i64).ok_or(DomainError::DivisionByZero)?",
+            ctx.val_operand(node.a),
+            ctx.val_operand(node.b)
+        )),
+        OpCode::IRemU => Some(format!(
+            "({} as u64).checked_rem({} as u64).map(|r| r as i64).ok_or(DomainError::DivisionByZero)?",
+            ctx.val_operand(node.a),
+            ctx.val_operand(node.b)
+        )),
+        OpCode::FAdd => Some(format!(
+            "{} + {}",
+            ctx.val_operand(node.a),
+            ctx.val_operand(node.b)
+        )),
+        OpCode::FSub => Some(format!(
+            "{} - {}",
+            ctx.val_operand(node.a),
+            ctx.val_operand(node.b)
+        )),
+        OpCode::FMul => Some(format!(
+            "{} * {}",
+            ctx.val_operand(node.a),
+            ctx.val_operand(node.b)
+        )),
+        OpCode::FDiv => Some(format!(
+            "{} / {}",
+            ctx.val_operand(node.a),
+            ctx.val_operand(node.b)
+        )),
+        OpCode::FRem => Some(format!(
+            "{} % {}",
+            ctx.val_operand(node.a),
+            ctx.val_operand(node.b)
+        )),
+        OpCode::FNeg => Some(format!("-{}", ctx.val_operand(node.a))),
+        _ => None,
+    }
+}
+
+#[must_use]
+fn is_castable_scalar_ty(ty: &str) -> bool {
+    matches!(
+        ty,
+        "bool"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "f32"
+            | "f64"
+    )
+}
+
+pub(super) fn emit_cast_expr(
+    ctx: &FnEmitCtx<'_>,
+    idx: usize,
+    node: UpqNode,
+    opcode: OpCode,
+) -> Option<(String, String)> {
+    let dst_ty = ctx.node_ty(idx, node);
+    let src_ty = ctx
+        .arena
+        .nodes
+        .get(node.a as usize)
+        .map_or_else(|| String::from("i64"), |&n| ctx.node_ty(node.a as usize, n));
+    match opcode {
+        OpCode::IntToFloat => Some((
+            String::from("f64"),
+            if src_ty == "f64" {
+                ctx.val_expr(node.a)
+            } else {
+                format!("({} as f64)", ctx.val_operand(node.a))
+            },
+        )),
+        OpCode::FloatToInt => Some((
+            String::from("i64"),
+            if src_ty == "i64" {
+                ctx.val_expr(node.a)
+            } else {
+                format!("({} as i64)", ctx.val_operand(node.a))
+            },
+        )),
+        OpCode::BitCast => {
+            let expr = if dst_ty == src_ty {
+                ctx.val_expr(node.a)
+            } else if dst_ty == "f64" && src_ty == "u64" {
+                format!("f64::from_bits({})", ctx.val_expr(node.a))
+            } else if dst_ty == "f64" && src_ty == "i64" {
+                format!("f64::from_bits(({}) as u64)", ctx.val_operand(node.a))
+            } else if dst_ty == "u64" && src_ty == "f64" {
+                format!("{}.to_bits()", ctx.val_receiver(node.a))
+            } else if dst_ty == "i64" && src_ty == "f64" {
+                format!("({}.to_bits() as i64)", ctx.val_receiver(node.a))
+            } else if is_castable_scalar_ty(&dst_ty) && is_castable_scalar_ty(&src_ty) {
+                format!("({} as {dst_ty})", ctx.val_operand(node.a))
+            } else {
+                ctx.val_expr(node.a)
+            };
+            Some((dst_ty, expr))
+        }
+        OpCode::SExt | OpCode::ZExt | OpCode::Trunc => {
+            let expr = if dst_ty == src_ty {
+                ctx.val_expr(node.a)
+            } else if is_castable_scalar_ty(&dst_ty) && is_castable_scalar_ty(&src_ty) {
+                format!("({} as {dst_ty})", ctx.val_operand(node.a))
+            } else {
+                ctx.val_expr(node.a)
+            };
+            Some((dst_ty, expr))
+        }
         _ => None,
     }
 }
@@ -342,12 +459,21 @@ pub(super) const fn is_bitwise_op(op: OpCode) -> bool {
 }
 
 #[must_use]
+pub(super) const fn is_float_arith_op(op: OpCode) -> bool {
+    matches!(
+        op,
+        OpCode::FAdd | OpCode::FSub | OpCode::FMul | OpCode::FDiv | OpCode::FNeg | OpCode::FRem
+    )
+}
+
+#[must_use]
 pub(super) const fn is_leaf_atom_op(op: OpCode) -> bool {
     matches!(
         op,
         OpCode::Nop
             | OpCode::Param
             | OpCode::ConstInt
+            | OpCode::ConstFloat
             | OpCode::ConstBool
             | OpCode::ConstUnit
             | OpCode::ZeroInit
@@ -360,10 +486,12 @@ pub(super) const fn is_terminator_op(op: OpCode) -> bool {
         op,
         OpCode::Branch
             | OpCode::Jump
+            | OpCode::Switch
             | OpCode::Return
             | OpCode::TailCall
             | OpCode::Trap
             | OpCode::Unreachable
+            | OpCode::EffAbort
     )
 }
 
@@ -372,12 +500,16 @@ pub(super) const fn is_root_op(op: OpCode) -> bool {
     is_int_arith_op(op)
         || matches!(
             op,
-            OpCode::Return
+            OpCode::IDivU
+                | OpCode::IRemU
+                | OpCode::Return
                 | OpCode::Branch
+                | OpCode::Switch
                 | OpCode::Call
                 | OpCode::TailCall
                 | OpCode::Assert
                 | OpCode::Store
+                | OpCode::EffAbort
         )
 }
 
@@ -418,6 +550,10 @@ pub(super) fn inline_atom_expr_with_mode(
             |(p, _)| p.clone(),
         )),
         OpCode::ConstInt => Some(format_i64_literal(node_imm_i64(node), force_i64_suffix)),
+        OpCode::ConstFloat => Some(format!(
+            "f64::from_bits(0x{:016x}_u64)",
+            node.imm64().unwrap_or(u64::from(node.a))
+        )),
         OpCode::ConstBool => Some(String::from(if node.a != 0 { "true" } else { "false" })),
         OpCode::ConstUnit => Some(String::from("()")),
         OpCode::ZeroInit => {
@@ -708,34 +844,135 @@ pub(super) fn push_node_operands(
         | OpCode::ISub
         | OpCode::IMul
         | OpCode::IDivS
+        | OpCode::IDivU
         | OpCode::IRemS
+        | OpCode::IRemU
+        | OpCode::FAdd
+        | OpCode::FSub
+        | OpCode::FMul
+        | OpCode::FDiv
+        | OpCode::FRem
         | OpCode::BitAnd
         | OpCode::BitOr
         | OpCode::BitXor
         | OpCode::Shl
         | OpCode::ShrS
         | OpCode::ShrU
-        | OpCode::ICmp => out.extend([node.a, node.b]),
-        OpCode::INeg | OpCode::BitNot | OpCode::Branch | OpCode::StructProj | OpCode::Assert => {
-            out.push(node.a)
+        | OpCode::ICmp
+        | OpCode::FCmp
+        | OpCode::IndexAddr
+        | OpCode::SliceNew
+        | OpCode::SliceGet
+        | OpCode::VecBinOp
+        | OpCode::VecShuffle => out.extend([node.a, node.b]),
+        OpCode::INeg
+        | OpCode::FNeg
+        | OpCode::BitNot
+        | OpCode::SExt
+        | OpCode::ZExt
+        | OpCode::Trunc
+        | OpCode::BitCast
+        | OpCode::IntToFloat
+        | OpCode::FloatToInt
+        | OpCode::Branch
+        | OpCode::Switch
+        | OpCode::StructProj
+        | OpCode::TupleProj
+        | OpCode::EnumTag
+        | OpCode::EnumPayload
+        | OpCode::SliceLen
+        | OpCode::FieldAddr
+        | OpCode::Assert
+        | OpCode::VecSplat
+        | OpCode::VecLoad
+        | OpCode::VecReduce => out.push(node.a),
+        OpCode::Assume
+        | OpCode::BorrowShared
+        | OpCode::BorrowMut
+        | OpCode::EndLoan
+        | OpCode::Dup
+        | OpCode::Drop
+        | OpCode::DropReuse
+        | OpCode::CowCheck
+        | OpCode::CtDeclassify
+        | OpCode::ZoneBridge
+        | OpCode::EffResume
+        | OpCode::ClosureEnv => {
+            if node.a != NodeId::NONE.raw() {
+                out.push(node.a);
+            }
         }
-        OpCode::Store => out.push(node.b),
-        OpCode::StructNew => {
+        OpCode::Store | OpCode::VecStore => out.push(node.b),
+        OpCode::MemCopy => {
+            if node.a != NodeId::NONE.raw() {
+                out.push(node.a);
+            }
+            if node.b != NodeId::NONE.raw() {
+                out.push(node.b);
+            }
+        }
+        OpCode::StructNew
+        | OpCode::TupleNew
+        | OpCode::EnumNew
+        | OpCode::ArrayNew
+        | OpCode::ClosureNew
+        | OpCode::ReuseConstruct => {
             if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
                 && let Some(raw) = arena.ext_slice(node.a, node.b)
             {
                 out.extend(raw.iter().copied().filter(|&id| id != NodeId::NONE.raw()));
             }
         }
-        OpCode::Return if ret_ty != "()" && node.a != NodeId::NONE.raw() => out.push(node.a),
-        OpCode::Select => out.extend([node.a, node.b, node.c]),
+        OpCode::Return => {
+            if ret_ty != "()" && node.a != NodeId::NONE.raw() {
+                out.push(node.a);
+            }
+        }
+        OpCode::Select | OpCode::CtSelect | OpCode::SliceSet => {
+            out.extend([node.a, node.b, node.c]);
+        }
         OpCode::Phi => out.extend(phi_incoming_pairs(arena, node).into_iter().map(|(_, v)| v)),
         OpCode::Call | OpCode::TailCall => {
             if let Some(c) = fn_map.get(&u64::from(node.a)) {
                 out.extend(call_arg_node_ids(arena, node, c.params.len()));
             }
         }
-        _ => {}
+        OpCode::CallIndirect => {
+            if node.a != NodeId::NONE.raw() {
+                out.push(node.a);
+            }
+            if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
+                && let Some(raw) = arena.ext_slice(node.b, node.c)
+            {
+                out.extend(raw.iter().copied().filter(|&id| id != NodeId::NONE.raw()));
+            }
+        }
+        OpCode::Nop
+        | OpCode::Param
+        | OpCode::Jump
+        | OpCode::Trap
+        | OpCode::Unreachable
+        | OpCode::ConstInt
+        | OpCode::ConstFloat
+        | OpCode::ConstBool
+        | OpCode::ConstSym
+        | OpCode::ConstUnit
+        | OpCode::ZeroInit
+        | OpCode::StackSlot
+        | OpCode::Load
+        | OpCode::Alloc
+        | OpCode::Fence
+        | OpCode::EffPerform
+        | OpCode::EffHandle
+        | OpCode::EffAbort
+        | OpCode::EvidenceGet
+        | OpCode::EvidencePush
+        | OpCode::EvidencePop
+        | OpCode::EpochBarrier
+        | OpCode::ProofWitness
+        | OpCode::GhostEval
+        | OpCode::CostTick
+        | OpCode::PotentialShift => {}
     }
 }
 
@@ -850,8 +1087,24 @@ const OP_SEMANTIC_HINTS: &[(OpCode, &str)] = &[
     (OpCode::Shl, "shifted"),
     (OpCode::ShrS, "shifted"),
     (OpCode::ShrU, "shifted"),
+    (OpCode::IDivU, "uquot"),
+    (OpCode::IRemU, "urem"),
+    (OpCode::FAdd, "fsum"),
+    (OpCode::FSub, "fdiff"),
+    (OpCode::FMul, "fprod"),
+    (OpCode::FDiv, "fquot"),
+    (OpCode::FRem, "frem"),
+    (OpCode::FNeg, "fneg"),
+    (OpCode::SExt, "sext"),
+    (OpCode::ZExt, "zext"),
+    (OpCode::Trunc, "trunc"),
+    (OpCode::BitCast, "bits"),
+    (OpCode::IntToFloat, "fval"),
+    (OpCode::FloatToInt, "ival"),
     (OpCode::ICmp, "cond"),
+    (OpCode::FCmp, "fcond"),
     (OpCode::Select, "selected"),
+    (OpCode::CtSelect, "ct_selected"),
     (OpCode::Phi, "merged"),
 ];
 

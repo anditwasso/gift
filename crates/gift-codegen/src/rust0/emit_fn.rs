@@ -9,10 +9,11 @@ use gift_ir::upq::{NodeId, OpCode, UpqFunctionArena, UpqNode};
 use super::emit_expr::{
     InlinedExpr, VerifiedRangeCert, build_semantic_node_names, collect_hoisted_nodes,
     collect_inlined_exprs, collect_node_use_counts, collect_used_node_ids,
-    collect_used_param_indices, emit_binop_expr, emit_call_expr, emit_cmp_expr,
+    collect_used_param_indices, emit_binop_expr, emit_call_expr, emit_cast_expr, emit_cmp_expr,
     emit_struct_new_expr, emit_struct_proj_expr, expr_has_clear_ty, idx_u32, inline_atom_expr,
-    inline_atom_expr_with_mode, is_bitwise_op, is_int_arith_op, is_leaf_atom_op, is_root_op,
-    is_terminator_op, node_imm_i64, phi_has_clear_ty, phi_incoming_pairs, push_node_operands,
+    inline_atom_expr_with_mode, is_bitwise_op, is_float_arith_op, is_int_arith_op, is_leaf_atom_op,
+    is_root_op, is_terminator_op, node_imm_i64, phi_has_clear_ty, phi_incoming_pairs,
+    push_node_operands,
 };
 use super::types::{default_value_for_rust_ty, map_rust_type_named};
 use super::{BorrowElidedSig, MUST_USE_ATTR};
@@ -88,8 +89,10 @@ impl FnEmitCtx<'_> {
     }
     pub(super) fn node_ty(&self, idx: usize, node: UpqNode) -> String {
         match node.opcode() {
-            Some(OpCode::ICmp | OpCode::ConstBool) => String::from("bool"),
+            Some(OpCode::ICmp | OpCode::FCmp | OpCode::ConstBool) => String::from("bool"),
             Some(OpCode::ConstUnit) => String::from("()"),
+            Some(OpCode::ConstFloat | OpCode::IntToFloat) => String::from("f64"),
+            Some(op) if is_float_arith_op(op) => String::from("f64"),
             Some(OpCode::Param) => self
                 .sig
                 .params
@@ -99,7 +102,13 @@ impl FnEmitCtx<'_> {
                 .fn_map
                 .get(&u64::from(node.a))
                 .map_or_else(|| String::from("i64"), |c| c.ret_ty.clone()),
-            Some(op) if op == OpCode::ConstInt || is_int_arith_op(op) || is_bitwise_op(op) => {
+            Some(op)
+                if matches!(
+                    op,
+                    OpCode::ConstInt | OpCode::IDivU | OpCode::IRemU | OpCode::FloatToInt
+                ) || is_int_arith_op(op)
+                    || is_bitwise_op(op) =>
+            {
                 String::from("i64")
             }
             _ => map_rust_type_named(
@@ -279,7 +288,7 @@ fn try_emit_common_term(
             indent,
             in_tail,
         ),
-        OpCode::Trap | OpCode::Unreachable => emit_tail_or_ret(
+        OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => emit_tail_or_ret(
             out,
             indent,
             "Err(DomainError::contract_violation())",
@@ -309,60 +318,110 @@ fn emit_non_term_stmt(
     );
 
     let emitted: Option<(String, String, bool, bool)> = match opcode {
-        OpCode::Phi if is_used => Some((
-            ctx.node_ty(idx, node),
-            format_phi_expr(ctx, idx, node),
-            false,
-            phi_has_clear_ty(ctx, node),
-        )),
-        op if is_int_arith_op(op) => {
-            emit_binop_expr(ctx, node_id, node, op).map(|e| (String::from("i64"), e, true, true))
-        }
-        op if is_bitwise_op(op) && is_used => emit_binop_expr(ctx, node_id, node, op).map(|e| {
+        OpCode::Phi => is_used.then(|| {
             (
-                String::from("i64"),
-                e,
+                ctx.node_ty(idx, node),
+                format_phi_expr(ctx, idx, node),
                 false,
-                expr_has_clear_ty(ctx, node.a)
-                    || (op != OpCode::BitNot && expr_has_clear_ty(ctx, node.b)),
+                phi_has_clear_ty(ctx, node),
             )
         }),
-        OpCode::ICmp if is_used => Some((
-            String::from("bool"),
-            emit_cmp_expr(ctx, node, false),
-            false,
-            true,
-        )),
-        OpCode::Select if is_used => Some((
-            ctx.node_ty(idx, node),
-            format!(
-                "if {} {{ {} }} else {{ {} }}",
-                ctx.val_expr(node.a),
-                ctx.val_expr(node.b),
-                ctx.val_expr(node.c)
-            ),
-            false,
-            expr_has_clear_ty(ctx, node.b) || expr_has_clear_ty(ctx, node.c),
-        )),
-        OpCode::StructNew | OpCode::StructProj if is_used => {
-            let pair = if opcode == OpCode::StructNew {
-                emit_struct_new_expr(ctx, idx, node)
+        OpCode::IAdd
+        | OpCode::ISub
+        | OpCode::IMul
+        | OpCode::IDivS
+        | OpCode::IDivU
+        | OpCode::IRemS
+        | OpCode::IRemU
+        | OpCode::INeg => emit_binop_expr(ctx, node_id, node, opcode)
+            .map(|e| (String::from("i64"), e, true, true)),
+        OpCode::FAdd | OpCode::FSub | OpCode::FMul | OpCode::FDiv | OpCode::FNeg | OpCode::FRem => {
+            if is_used {
+                emit_binop_expr(ctx, node_id, node, opcode)
+                    .map(|e| (String::from("f64"), e, false, true))
             } else {
-                emit_struct_proj_expr(ctx, idx, node)
-            };
-            pair.map(|(ty, e)| (ty, e, false, true))
+                None
+            }
+        }
+        OpCode::BitAnd
+        | OpCode::BitOr
+        | OpCode::BitXor
+        | OpCode::BitNot
+        | OpCode::Shl
+        | OpCode::ShrS
+        | OpCode::ShrU => {
+            if is_used {
+                emit_binop_expr(ctx, node_id, node, opcode).map(|e| {
+                    (
+                        String::from("i64"),
+                        e,
+                        false,
+                        expr_has_clear_ty(ctx, node.a)
+                            || (opcode != OpCode::BitNot && expr_has_clear_ty(ctx, node.b)),
+                    )
+                })
+            } else {
+                None
+            }
+        }
+        OpCode::ICmp | OpCode::FCmp => is_used.then(|| {
+            (
+                String::from("bool"),
+                emit_cmp_expr(ctx, node, false),
+                false,
+                true,
+            )
+        }),
+        OpCode::Select | OpCode::CtSelect => is_used.then(|| {
+            (
+                ctx.node_ty(idx, node),
+                format!(
+                    "if {} {{ {} }} else {{ {} }}",
+                    ctx.val_expr(node.a),
+                    ctx.val_expr(node.b),
+                    ctx.val_expr(node.c)
+                ),
+                false,
+                expr_has_clear_ty(ctx, node.b) || expr_has_clear_ty(ctx, node.c),
+            )
+        }),
+        OpCode::SExt
+        | OpCode::ZExt
+        | OpCode::Trunc
+        | OpCode::BitCast
+        | OpCode::IntToFloat
+        | OpCode::FloatToInt => {
+            if is_used {
+                emit_cast_expr(ctx, idx, node, opcode).map(|(ty, e)| (ty, e, false, true))
+            } else {
+                None
+            }
+        }
+        OpCode::StructNew | OpCode::StructProj => {
+            if is_used {
+                let pair = if opcode == OpCode::StructNew {
+                    emit_struct_new_expr(ctx, idx, node)
+                } else {
+                    emit_struct_proj_expr(ctx, idx, node)
+                };
+                pair.map(|(ty, e)| (ty, e, false, true))
+            } else {
+                None
+            }
         }
         OpCode::StackSlot => None,
         OpCode::Store => {
             let _ = writeln!(out, "{indent}__slot_{} = {};", node.a, ctx.val_expr(node.b));
             None
         }
-        OpCode::Load if is_used => Some((
-            ctx.node_ty(idx, node),
-            format!("__slot_{}", node.a),
-            false,
-            true,
-        )),
+        OpCode::Load => is_used.then(|| {
+            (
+                ctx.node_ty(idx, node),
+                format!("__slot_{}", node.a),
+                false,
+                true,
+            )
+        }),
         OpCode::Assert => {
             let cond = ctx.val_expr(node.a);
             if cond != "true" {
@@ -378,11 +437,83 @@ fn emit_non_term_stmt(
             None if is_used => Some((String::from("i64"), String::from("0i64"), false, false)),
             None => None,
         },
-        _ if is_used => {
+        OpCode::CtDeclassify | OpCode::ZoneBridge | OpCode::Dup => is_used.then(|| {
             let ty = ctx.node_ty(idx, node);
-            Some((ty.clone(), default_value_for_rust_ty(&ty), false, false))
-        }
-        _ => None,
+            if node.a != NodeId::NONE.raw() {
+                (
+                    ty,
+                    ctx.val_expr(node.a),
+                    false,
+                    expr_has_clear_ty(ctx, node.a),
+                )
+            } else {
+                (ty.clone(), default_value_for_rust_ty(&ty), false, false)
+            }
+        }),
+        // Leaf atoms and control-flow terminators are emitted elsewhere.
+        OpCode::Nop
+        | OpCode::Param
+        | OpCode::ConstInt
+        | OpCode::ConstFloat
+        | OpCode::ConstBool
+        | OpCode::ConstUnit
+        | OpCode::ZeroInit
+        | OpCode::Jump
+        | OpCode::Branch
+        | OpCode::Switch
+        | OpCode::Return
+        | OpCode::TailCall
+        | OpCode::Trap
+        | OpCode::Unreachable
+        | OpCode::EffAbort => None,
+        // Runtime/memory/effect/aggregate/vector ops lowered as typed zero-init when referenced.
+        OpCode::ConstSym
+        | OpCode::CallIndirect
+        | OpCode::FieldAddr
+        | OpCode::IndexAddr
+        | OpCode::BorrowShared
+        | OpCode::BorrowMut
+        | OpCode::EndLoan
+        | OpCode::Alloc
+        | OpCode::Drop
+        | OpCode::DropReuse
+        | OpCode::ReuseConstruct
+        | OpCode::CowCheck
+        | OpCode::MemCopy
+        | OpCode::Fence
+        | OpCode::TupleNew
+        | OpCode::TupleProj
+        | OpCode::EnumNew
+        | OpCode::EnumTag
+        | OpCode::EnumPayload
+        | OpCode::ArrayNew
+        | OpCode::SliceNew
+        | OpCode::SliceLen
+        | OpCode::SliceGet
+        | OpCode::SliceSet
+        | OpCode::EffPerform
+        | OpCode::EffHandle
+        | OpCode::EffResume
+        | OpCode::EvidenceGet
+        | OpCode::EvidencePush
+        | OpCode::EvidencePop
+        | OpCode::ClosureNew
+        | OpCode::ClosureEnv
+        | OpCode::EpochBarrier
+        | OpCode::Assume
+        | OpCode::ProofWitness
+        | OpCode::GhostEval
+        | OpCode::CostTick
+        | OpCode::PotentialShift
+        | OpCode::VecSplat
+        | OpCode::VecLoad
+        | OpCode::VecStore
+        | OpCode::VecBinOp
+        | OpCode::VecReduce
+        | OpCode::VecShuffle => is_used.then(|| {
+            let ty = ctx.node_ty(idx, node);
+            (ty.clone(), default_value_for_rust_ty(&ty), false, false)
+        }),
     };
     if let Some((ty, expr, keep_unused, clear_ty)) = emitted {
         if is_used {
@@ -536,7 +667,7 @@ fn build_cfg_info(ctx: &FnEmitCtx<'_>) -> Option<CfgInfo> {
                 Some(OpCode::TailCall) => BlockTerm::TailCall {
                     node_id: u32::try_from(start + off).ok()?,
                 },
-                Some(OpCode::Trap | OpCode::Unreachable) => BlockTerm::Trap,
+                Some(OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort) => BlockTerm::Trap,
                 _ => continue,
             };
             break;

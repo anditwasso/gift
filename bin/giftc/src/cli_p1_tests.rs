@@ -2,8 +2,9 @@
 
 use super::{
     BuildTarget, CliAction, Subcommand, build_capability_gate, compile_frontend, dispatch,
-    emit_rust_2024_interop, parse_args, parse_bindgen_lang, parse_build_target, run_doctor,
+    parse_args, parse_bindgen_lang, parse_build_target, run_doctor,
 };
+use gift_codegen::rust_bindgen::emit_rust_2024_interop;
 use gift_runtime::UpqVm;
 
 const SMOKE_42: &str = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";

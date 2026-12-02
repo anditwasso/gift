@@ -146,6 +146,20 @@ pub struct DropObligation {
     pub kind: DropKind,
 }
 
+/// Canonical local variable root identifier tracked inside [`PlaceTrie`].
+pub type PlaceRoot = u32;
+
+/// Deterministic LIFO linear-resource unwind obligation exported from [`PlaceTrie`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinearUnwindObligation {
+    /// Local variable root identifier owning the live resource to unwind.
+    pub root: PlaceRoot,
+    /// Zero-based deterministic LIFO unwind sequence index (`0` drops first).
+    pub drop_order: usize,
+    /// `true` when the root carries an unconditional static owned/linear drop obligation.
+    pub is_linear: bool,
+}
+
 fn push_unique<T: PartialEq>(dst: &mut Vec<T>, iter: impl IntoIterator<Item = T>) {
     for item in iter {
         if !dst.contains(&item) {
@@ -527,6 +541,30 @@ impl PlaceTrie {
             }
         }
         drops
+    }
+
+    /// Exports deterministic LIFO unwind obligations across active owned/linear roots
+    /// without altering [`Self::compute_lifo_drops`] behavior.
+    #[must_use]
+    pub fn export_unwind_obligations(&self) -> Vec<LinearUnwindObligation> {
+        let mut obligations = Vec::new();
+        let mut root_drops = Vec::new();
+        for &id in self.decl_order.iter().rev() {
+            let Some(node) = self.roots.get(&id) else {
+                continue;
+            };
+            root_drops.clear();
+            node.collect_lifo_drops(&Place::local(id), &mut root_drops);
+            if !root_drops.is_empty() {
+                let is_linear = root_drops.iter().any(|d| d.kind == DropKind::Static);
+                obligations.push(LinearUnwindObligation {
+                    root: id,
+                    drop_order: obligations.len(),
+                    is_linear,
+                });
+            }
+        }
+        obligations
     }
 }
 

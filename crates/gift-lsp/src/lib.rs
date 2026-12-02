@@ -7,6 +7,8 @@
 //! features (`ide_features` under `industrial-lsp`).
 
 #[cfg(feature = "industrial-lsp")]
+pub mod ide;
+#[cfg(feature = "industrial-lsp")]
 pub mod ide_features;
 pub mod json_rpc;
 pub mod mcp_bridge;

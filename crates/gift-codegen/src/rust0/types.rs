@@ -44,21 +44,13 @@ pub(super) fn pass5_zero_heap_types(
         BTreeMap::new(),
     );
     let mut builtin_scalar_ids = BTreeSet::new();
+    let mut discriminant_aliases: BTreeMap<u32, String> = BTreeMap::new();
     for info in &module.types {
         if is_primitive_type(info) || module.is_port_type(info.id) {
             continue;
         }
         if let Some(scalar_ty) = map_named_scalar_rust_type(&info.name) {
             type_names.insert(info.id.raw(), String::from(scalar_ty));
-            builtin_scalar_ids.insert(info.id.raw());
-            continue;
-        }
-        if matches!(
-            classify_type_layout(info),
-            TypeLayoutKind::Record | TypeLayoutKind::DesignState
-        ) && is_discriminant_enum_type(module, info.id)
-        {
-            type_names.insert(info.id.raw(), String::from("i64"));
             builtin_scalar_ids.insert(info.id.raw());
             continue;
         }
@@ -69,23 +61,26 @@ pub(super) fn pass5_zero_heap_types(
                 format!("{b}{}_{n}", info.id.raw())
             }
         });
+        if matches!(
+            classify_type_layout(info),
+            TypeLayoutKind::Record | TypeLayoutKind::DesignState
+        ) && is_discriminant_enum_type(module, info.id)
+        {
+            discriminant_aliases.insert(info.id.raw(), name);
+            type_names.insert(info.id.raw(), String::from("i64"));
+            continue;
+        }
         type_names.insert(info.id.raw(), name);
     }
-    let discriminant_type_names: BTreeSet<String> = module
-        .types
-        .iter()
-        .filter(|info| {
-            !builtin_scalar_ids.contains(&info.id.raw())
-                && matches!(
-                    classify_type_layout(info),
-                    TypeLayoutKind::Record | TypeLayoutKind::DesignState
-                )
-                && is_discriminant_enum_type(module, info.id)
-        })
-        .filter_map(|info| type_names.get(&info.id.raw()).cloned())
-        .collect();
     for info in &module.types {
         if builtin_scalar_ids.contains(&info.id.raw()) {
+            continue;
+        }
+        if let Some(alias) = discriminant_aliases.get(&info.id.raw()) {
+            let _ = writeln!(
+                out,
+                "/// Discriminant-represented sum type `{alias}` (lowered to canonical `i64` tag).\npub type {alias} = i64;\n"
+            );
             continue;
         }
         let Some(name) = type_names.get(&info.id.raw()).cloned() else {
@@ -103,11 +98,7 @@ pub(super) fn pass5_zero_heap_types(
                                 sanitize_field_ident(raw, i),
                                 map_rust_type_named(&type_names, *fty, false),
                             );
-                            let init = if discriminant_type_names.contains(&rty) {
-                                String::from("0")
-                            } else {
-                                default_value_for_rust_ty(&rty)
-                            };
+                            let init = default_value_for_rust_ty(&rty);
                             let fdoc = format!("Record field `{fname}`.");
                             (fname, rty, fdoc, init)
                         })
@@ -119,20 +110,8 @@ pub(super) fn pass5_zero_heap_types(
                         &spec,
                     );
                 }
-                _ if discriminant_type_names.contains(&name) => {
-                    let _ = writeln!(
-                        out,
-                        "/// Discriminant-represented sum type `{name}`.\npub type {name} = i64;\n"
-                    );
-                }
                 _ => emit_zero_pad_record(out, &name, info.field_count),
             },
-            TypeLayoutKind::DesignState if discriminant_type_names.contains(&name) => {
-                let _ = writeln!(
-                    out,
-                    "/// Discriminant-represented sum type `{name}`.\npub type {name} = i64;\n"
-                );
-            }
             TypeLayoutKind::DesignState => {
                 emit_design_state_struct(out, &name);
                 primary_design.get_or_insert(name);
