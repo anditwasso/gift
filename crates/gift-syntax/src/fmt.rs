@@ -486,6 +486,7 @@ const MULTI_CHAR_OPS: &[(&str, TokenKind)] = &[
     (">>=", TokenKind::BinOp),
     ("..=", TokenKind::RangeOp),
     ("->", TokenKind::Arrow),
+    ("<-", TokenKind::Arrow),
     ("|>", TokenKind::PipeGt),
     ("??", TokenKind::QQuestion),
     ("||", TokenKind::OrOr),
@@ -606,6 +607,23 @@ fn tokenize(src: &str) -> Result<Vec<Token>, FormatError> {
 
 fn scan_string(src: &str, start: usize) -> Result<usize, FormatError> {
     let b = src.as_bytes();
+    if b.get(start..start + 3) == Some(b"\"\"\"") {
+        let mut i = start + 3;
+        while i < b.len() {
+            if b[i] == b'\\' {
+                if i + 1 >= b.len() {
+                    return Err(FormatError::UnterminatedString { offset: start });
+                }
+                i += 1 + src[i + 1..].chars().next().map_or(0, char::len_utf8);
+                continue;
+            }
+            if b.get(i..i + 3) == Some(b"\"\"\"") {
+                return Ok(i + 3);
+            }
+            i += 1;
+        }
+        return Err(FormatError::UnterminatedString { offset: start });
+    }
     let (mut i, mut depth) = (start + 1, 0usize);
     while i < b.len() {
         match (depth, b[i]) {
@@ -1374,7 +1392,8 @@ fn is_lambda_open(tokens: &[Token], pipe_idx: usize, prev: Option<&Token>) -> bo
     for tok in &tokens[pipe_idx + 1..] {
         match tok.kind {
             Pipe => return true,
-            LowerIdent | UpperIdent | Underscore | Colon | Comma | Lt | Gt | Question => {}
+            LowerIdent | UpperIdent | Underscore | Colon | Comma | Lt | Gt | Shr | Question
+            | LBracket | RBracket | LParen | RParen | Arrow => {}
             _ => return false,
         }
     }
@@ -1402,7 +1421,8 @@ fn needs_space_before(
     }
 
     match curr.kind {
-        RParen | RBracket | Comma | Colon | Dot | RangeOp | Question => return false,
+        RParen | RBracket | Comma | Colon | Dot | Question => return false,
+        RangeOp => return !p.kind.is_value_end() && !matches!(p.kind, LParen | LBracket),
         LParen => {
             return !matches!(
                 p.kind,

@@ -1,0 +1,135 @@
+/// Multi-Tenant Enterprise RBAC & Dual-Approval Policy Engine.
+/// Enforces strict tenant isolation (zero cross-tenant authorization leaks),
+/// role-based permissions, and dual-approval thresholds for high-value transfers.
+
+/// Enterprise authorization role hierarchy.
+type Role = {
+  | Viewer
+  | Editor
+  | Approver
+  | Admin
+}
+
+/// Multi-tenant transfer authorization request.
+type TransferRequest {
+  actor_tenant: Int
+  resource_tenant: Int
+  amount: Int
+  dual_approval_threshold: Int
+  approvals_collected: Int
+}
+
+/// Deterministic policy decision returned by the RBAC engine:
+/// allowed: 1 = Permit, 0 = Deny.
+/// reason_code: 200 = Permitted, 4031 = CrossTenantDenied,
+///              4032 = InsufficientRole, 4033 = DualApprovalRequired.
+type PolicyDecision {
+  allowed: Int
+  reason_code: Int
+  required_approvals: Int
+}
+
+/// Maps each role to its monotonic privilege level (0=Viewer, 1=Editor, 2=Approver, 3=Admin).
+fn role_privilege_level(role: Role) -> Int {
+  bind level = match role {
+    Role.Viewer -> 0
+    Role.Editor -> 1
+    Role.Approver -> 2
+    Role.Admin -> 3
+    _ -> 0
+  }
+  keep bounded_role_level: level >= 0 && level <= 3
+  level
+}
+
+/// Computes the required approval count: 2 when amount > threshold, else 1.
+fn required_approvals_for(amount: Int, threshold: Int) -> Int {
+  always non_neg_amount: amount >= 0
+  always positive_threshold: threshold > 0
+  bind req_count = when amount > threshold { 2 } else { 1 }
+  keep valid_approval_count: req_count >= 1 && req_count <= 2
+  req_count
+}
+
+/// Evaluates whether `role` may execute `req` under strict tenant isolation and dual approval.
+fn authorize_transfer(role: Role, req: TransferRequest) -> PolicyDecision {
+  always positive_tenants: req.actor_tenant > 0 && req.resource_tenant > 0
+  always non_neg_amount: req.amount >= 0
+  always positive_threshold: req.dual_approval_threshold > 0
+  always non_neg_approvals: req.approvals_collected >= 0
+
+  bind req_approvals = required_approvals_for(req.amount, req.dual_approval_threshold)
+  bind priv = role_privilege_level(role)
+
+  bind decision = when req.actor_tenant != req.resource_tenant {
+    PolicyDecision { allowed: 0, reason_code: 4031, required_approvals: req_approvals }
+  } else when priv < 2 {
+    PolicyDecision { allowed: 0, reason_code: 4032, required_approvals: req_approvals }
+  } else when req.approvals_collected < req_approvals {
+    PolicyDecision { allowed: 0, reason_code: 4033, required_approvals: req_approvals }
+  } else {
+    PolicyDecision { allowed: 1, reason_code: 200, required_approvals: req_approvals }
+  }
+
+  never cross_tenant_leak: req.actor_tenant != req.resource_tenant && decision.allowed == 1
+  never unapproved_high_value: req.amount > req.dual_approval_threshold && req.approvals_collected < 2 && decision.allowed == 1
+  keep binary_allow: decision.allowed >= 0 && decision.allowed <= 1
+  decision
+}
+
+/// Entry point testing all 4 roles, cross-tenant denial, and dual-approval enforcement:
+/// 1. Cross-tenant Admin (tenant 10 -> 20): denied with 4031 (+30)
+/// 2. Same-tenant Viewer below threshold:   denied with 4032 (+25)
+/// 3. Same-tenant Editor below threshold:   denied with 4032 (+25)
+/// 4. Same-tenant Approver below threshold (1 approval):  permitted with 200 (+30)
+/// 5. Same-tenant Approver above threshold (1 approval):  denied with 4033 (+30)
+/// 6. Same-tenant Admin above threshold (2 approvals):    permitted with 200 (+40)
+/// Expected deterministic exit code: 30 + 25 + 25 + 30 + 30 + 40 = 180.
+fn main() -> Int {
+  bind cross_tenant_req = TransferRequest {
+    actor_tenant: 10,
+    resource_tenant: 20,
+    amount: 500,
+    dual_approval_threshold: 10000,
+    approvals_collected: 2
+  }
+  bind small_req = TransferRequest {
+    actor_tenant: 10,
+    resource_tenant: 10,
+    amount: 2500,
+    dual_approval_threshold: 10000,
+    approvals_collected: 1
+  }
+  bind large_single_req = TransferRequest {
+    actor_tenant: 10,
+    resource_tenant: 10,
+    amount: 25000,
+    dual_approval_threshold: 10000,
+    approvals_collected: 1
+  }
+  bind large_dual_req = TransferRequest {
+    actor_tenant: 10,
+    resource_tenant: 10,
+    amount: 25000,
+    dual_approval_threshold: 10000,
+    approvals_collected: 2
+  }
+
+  bind d1 = authorize_transfer(Role.Admin, cross_tenant_req)
+  bind d2 = authorize_transfer(Role.Viewer, small_req)
+  bind d3 = authorize_transfer(Role.Editor, small_req)
+  bind d4 = authorize_transfer(Role.Approver, small_req)
+  bind d5 = authorize_transfer(Role.Approver, large_single_req)
+  bind d6 = authorize_transfer(Role.Admin, large_dual_req)
+
+  bind s1 = when d1.allowed == 0 && d1.reason_code == 4031 { 30 } else { 0 }
+  bind s2 = when d2.allowed == 0 && d2.reason_code == 4032 { 25 } else { 0 }
+  bind s3 = when d3.allowed == 0 && d3.reason_code == 4032 { 25 } else { 0 }
+  bind s4 = when d4.allowed == 1 && d4.reason_code == 200 && d4.required_approvals == 1 { 30 } else { 0 }
+  bind s5 = when d5.allowed == 0 && d5.reason_code == 4033 && d5.required_approvals == 2 { 30 } else { 0 }
+  bind s6 = when d6.allowed == 1 && d6.reason_code == 200 && d6.required_approvals == 2 { 40 } else { 0 }
+
+  bind total = s1 + s2 + s3 + s4 + s5 + s6
+  keep valid_exit_code: total > 0 && total <= 255
+  total
+}

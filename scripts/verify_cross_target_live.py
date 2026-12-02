@@ -36,6 +36,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 
 EXIT_RE = re.compile(r"\(exit=(-?\d+),\s*steps=(\d+)")
+PRODUCT_EXIT_RE = re.compile(r"exit=(-?\d+)")
 
 # Fallback expected return values if `giftc run` output format changes.
 KNOWN_SHOWCASE_EXPECTED: Dict[str, int] = {
@@ -77,13 +78,15 @@ class HarnessReport:
     rustc: Optional[str]
     verifier_self_test: Optional[CheckResult] = None
     langsec_http1_framer_gfc3: Optional[CheckResult] = None
+    product_showcases: List[CheckResult] = field(default_factory=list)
     examples: List[ExampleReport] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
         st_ok = self.verifier_self_test is not None and self.verifier_self_test.passed
         ls_ok = self.langsec_http1_framer_gfc3 is not None and self.langsec_http1_framer_gfc3.passed
-        return st_ok and ls_ok and bool(self.examples) and all(e.passed for e in self.examples)
+        ps_ok = bool(self.product_showcases) and all(c.passed for c in self.product_showcases)
+        return st_ok and ls_ok and ps_ok and bool(self.examples) and all(e.passed for e in self.examples)
 
 
 def run_cmd(
@@ -533,6 +536,107 @@ def check_langsec_http1_framer_gfc3(
     )
 
 
+def verify_product_showcases(
+    giftc: Path,
+    verifier: Path,
+    *,
+    repo_root: Optional[Path] = None,
+    tmpdir: Optional[Path] = None,
+) -> List[CheckResult]:
+    """Verify every `examples/product_showcase/*.gift` program via check, GFC3 emit+verify, and run."""
+    root = repo_root if repo_root is not None else Path(__file__).resolve().parent.parent
+    showcase_dir = (root / "examples" / "product_showcase").resolve()
+    files = sorted(showcase_dir.glob("*.gift")) if showcase_dir.is_dir() else []
+    if not files:
+        return [
+            CheckResult(
+                "product_showcase_discovery",
+                False,
+                f"no .gift files found in {showcase_dir}",
+            )
+        ]
+
+    def _run_all(work_dir: Path) -> List[CheckResult]:
+        results: List[CheckResult] = []
+        for prog in files:
+            t0 = time.monotonic()
+            name = f"product_showcase:{prog.name}"
+
+            chk = run_cmd([str(giftc), "check", str(prog)], cwd=root)
+            if chk.returncode != 0:
+                results.append(
+                    CheckResult(
+                        name,
+                        False,
+                        f"giftc check failed (rc={chk.returncode}): {chk.stderr.strip() or chk.stdout.strip()}",
+                        (time.monotonic() - t0) * 1000,
+                    )
+                )
+                continue
+
+            cert_path = work_dir / f"{prog.stem}.product.gfc3"
+            emit = run_cmd(
+                [str(giftc), "verify", "--emit-gfc3", str(cert_path), str(prog)],
+                cwd=root,
+            )
+            if emit.returncode != 0 or not cert_path.is_file() or cert_path.stat().st_size == 0:
+                results.append(
+                    CheckResult(
+                        name,
+                        False,
+                        f"giftc verify --emit-gfc3 failed (rc={emit.returncode}): {emit.stderr.strip() or emit.stdout.strip()}",
+                        (time.monotonic() - t0) * 1000,
+                    )
+                )
+                continue
+
+            ver = run_cmd(
+                [str(verifier), "--verify-gfc3", str(cert_path), "--artifact", str(prog)],
+                cwd=root,
+            )
+            ver_combined = f"{ver.stdout}\n{ver.stderr}"
+            if ver.returncode != 0 or "ACCEPTED" not in ver_combined:
+                results.append(
+                    CheckResult(
+                        name,
+                        False,
+                        f"gift-verifier did not ACCEPT GFC3 (rc={ver.returncode}): {ver.stderr.strip() or ver.stdout.strip()}",
+                        (time.monotonic() - t0) * 1000,
+                    )
+                )
+                continue
+
+            run_res = run_cmd([str(giftc), "run", str(prog)], cwd=root)
+            run_combined = f"{run_res.stdout}\n{run_res.stderr}"
+            m = PRODUCT_EXIT_RE.search(run_combined)
+            if run_res.returncode != 0 or not m:
+                results.append(
+                    CheckResult(
+                        name,
+                        False,
+                        f"giftc run failed or missing exit=<N> (rc={run_res.returncode}): {run_res.stderr.strip() or run_res.stdout.strip()}",
+                        (time.monotonic() - t0) * 1000,
+                    )
+                )
+                continue
+
+            cert_len = cert_path.stat().st_size
+            results.append(
+                CheckResult(
+                    name,
+                    True,
+                    f"check OK; GFC3 ({cert_len}B) ACCEPTED; run exit={m.group(1)}",
+                    (time.monotonic() - t0) * 1000,
+                )
+            )
+        return results
+
+    if tmpdir is not None:
+        return _run_all(tmpdir)
+    with tempfile.TemporaryDirectory(prefix="gift_product_showcase_") as td:
+        return _run_all(Path(td))
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Unified live cross-target verification harness for examples/v1_showcase/*.gift"
@@ -609,6 +713,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         report.langsec_http1_framer_gfc3 = check_langsec_http1_framer_gfc3(
             giftc, gift_verifier, repo_root, tmpdir
         )
+        report.product_showcases = verify_product_showcases(
+            giftc, gift_verifier, repo_root=repo_root, tmpdir=tmpdir
+        )
         for ex in examples:
             expected, ref_note = get_reference_exit(giftc, ex)
             ex_rep = ExampleReport(example=ex.name, expected_exit=expected)
@@ -668,6 +775,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"[{'PASS' if st.passed else 'FAIL'}] {st.name}: {st.detail}")
         ls = report.langsec_http1_framer_gfc3
         print(f"[{'PASS' if ls.passed else 'FAIL'}] {ls.name}: {ls.detail}")
+        for ps in report.product_showcases:
+            print(f"[{'PASS' if ps.passed else 'FAIL'}] {ps.name} ({ps.elapsed_ms:6.1f} ms): {ps.detail}")
         for ex_rep in report.examples:
             print(f"\n=== {ex_rep.example} (expected={ex_rep.expected_exit}) ===")
             for chk in ex_rep.checks:

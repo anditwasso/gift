@@ -8,8 +8,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use gift_ir::hash::{HashDomain, domain_hash_fields};
 use gift_ir::module::UpqModule;
@@ -1081,21 +1083,50 @@ fn try_z3_fallback(script: &SmtScript) -> Option<Model> {
     }
     smt2.push_str("(get-model)\n");
 
+    const Z3_FALLBACK_TIMEOUT: Duration = Duration::from_millis(5_000);
     let mut child = Command::new("z3")
-        .arg("-in")
+        .args([
+            "-in",
+            "-smt2",
+            "-T:5",
+            "rlimit=50000",
+            "sat.random_seed=0",
+            "smt.random_seed=0",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(smt2.as_bytes()).ok()?;
+        let _ = stdin.write_all(smt2.as_bytes());
     }
-    let output = child.wait_with_output().ok()?;
-    if !output.status.success() {
+    let stdout_pipe = child.stdout.take();
+    let stdout_handle = thread::spawn(move || {
+        let mut buf = String::new();
+        if let Some(mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_string(&mut buf);
+        }
+        buf
+    });
+    let deadline = Instant::now() + Z3_FALLBACK_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+            Ok(None) | Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_handle.join();
+                return None;
+            }
+        }
+    }?;
+    if !status.success() {
+        let _ = stdout_handle.join();
         return None;
     }
-    let stdout = String::from_utf8(output.stdout).ok()?;
+    let stdout = stdout_handle.join().ok()?;
     let first_line = stdout.lines().find(|l| !l.trim().is_empty())?.trim();
     if first_line != "sat" {
         return None;
@@ -1536,8 +1567,49 @@ pub fn verify_module_vc_pipeline(
     let compiled = compile_module_contracts_to_vc(module)?;
     let engine = BuiltinDecisionEngine::new();
     let mut dual_witnesses = Vec::with_capacity(compiled.obligations.len());
+    let mut premise_vars = BTreeSet::new();
+    for prem in &compiled.premises {
+        collect_term_vars(prem, &mut premise_vars);
+    }
     for ob in &compiled.obligations {
-        dual_witnesses.push(verify_dual_witness_anti_tautology(ob, &engine, budget)?);
+        let dw = verify_dual_witness_anti_tautology(ob, &engine, budget)?;
+        if matches!(ob.kind, ContractKind::Keep | ContractKind::Never)
+            && !ob.premises.is_empty()
+            && !dw.w_sat.verifies_all(std::slice::from_ref(&ob.goal))
+        {
+            let mut goal_vars = BTreeSet::new();
+            collect_term_vars(&ob.goal, &mut goal_vars);
+            if goal_vars.iter().any(|v| premise_vars.contains(v)) {
+                let mut joint_script = SmtScript::new(SmtLogic::QfLia);
+                for (name, sort) in &ob.var_sorts {
+                    joint_script.declare_const(name.clone(), sort.clone());
+                }
+                for prem in &ob.premises {
+                    joint_script.assert(prem.clone());
+                }
+                joint_script.assert(ob.goal.clone());
+                match solve_sat_with_fallback(&joint_script, &engine, budget) {
+                    CheckSatResult::Sat(_) => {}
+                    CheckSatResult::Unsat(_) => {
+                        return Err(VcGenError::VacuousPremises {
+                            label: ob.label.clone(),
+                            detail: format!(
+                                "cross-contract contradiction: premises and `{}` ({}) are jointly unsatisfiable",
+                                ob.kind.as_str(),
+                                ob.expr_src
+                            ),
+                        });
+                    }
+                    CheckSatResult::Unknown(UnknownReason::BudgetExhausted(b)) => {
+                        return Err(VcGenError::BudgetExhausted {
+                            detail: format!("joint consistency query exceeded budget: {b:?}"),
+                        });
+                    }
+                    CheckSatResult::Unknown(_) => {}
+                }
+            }
+        }
+        dual_witnesses.push(dw);
     }
     let aara_certificate = verify_module_aara_potential(&compiled, potential)?;
 

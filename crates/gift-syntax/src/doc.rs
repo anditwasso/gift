@@ -243,12 +243,19 @@ pub fn extract_doctests(src: &str) -> Vec<Doctest> {
 #[must_use]
 /// Extracts module docs, item docs, signatures, and doctests from `src`.
 pub fn extract_docs(module_name: &str, src: &str) -> DocDocument {
+    let first_code_line = src.lines().enumerate().find_map(|(i, l)| {
+        let t = l.trim();
+        (!t.is_empty() && !t.starts_with("//")).then_some(i + 1)
+    });
     let (mut module_docs, mut item_docs, mut doctests) = (Vec::new(), Vec::new(), Vec::new());
     for block in extract_doc_blocks(src) {
         doctests.extend(block.doctests.iter().cloned());
-        match block.kind {
-            DocKind::Inner => module_docs.push(block),
-            DocKind::Outer => item_docs.push(block),
+        let is_leading_module_doc = block.attached_item.is_none()
+            && first_code_line.is_none_or(|line| block.end_line < line);
+        if block.kind == DocKind::Inner || is_leading_module_doc {
+            module_docs.push(block);
+        } else {
+            item_docs.push(block);
         }
     }
     DocDocument {
@@ -306,10 +313,7 @@ const ITEM_KEYWORDS: [&str; 9] = [
 ];
 
 fn parse_item_header(trimmed_line: &str, line: usize) -> Option<AttachedItem> {
-    let stripped = trimmed_line
-        .strip_prefix("pub ")
-        .map_or(trimmed_line, str::trim_start);
-    let mut tokens = stripped.split_whitespace();
+    let mut tokens = trimmed_line.split_whitespace();
     let kind = tokens.next()?;
     if !ITEM_KEYWORDS.contains(&kind) {
         return None;

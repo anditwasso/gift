@@ -1,34 +1,30 @@
-//! Gift Core v1.0 Showcase 01 — Zone A Double-Entry Payment Ledger
-//! Demonstrates wire-tagged records and inline always/keep/never verification contracts.
+/// Gift Core v1.0 Showcase 01 — Zone A Double-Entry Payment Ledger
+/// Demonstrates untagged records, record spread updates, and anonymous contracts.
 
-/// Wire-stable double-entry ledger state (Zone A, pure total arithmetic).
+/// Double-entry ledger state (Zone A, pure total arithmetic).
 type Ledger {
-  #1 from_bal: I64
-  #2 to_bal: I64
-  #3 total: I64
+  from_bal: Int
+  to_bal: Int
+  total: Int
 }
 
 /// Transfers `amount` from `from_bal` to `to_bal` while conserving total value.
-fn transfer(ledger: Ledger, amount: I64) -> Ledger {
-  always positive_amount: amount >= 0
-  always sufficient_funds: ledger.from_bal >= amount
-  never negative_source: ledger.from_bal - amount < 0
+fn transfer(ledger: Ledger, amount: Int) -> Ledger {
+  always amount >= 0
+  always ledger.from_bal >= amount
+  never ledger.from_bal - amount < 0
   bind next = Ledger {
+    ..ledger,
     from_bal: ledger.from_bal - amount,
-    to_bal: ledger.to_bal + amount,
-    total: ledger.total
+    to_bal: ledger.to_bal + amount
   }
-  keep conservation_of_money: next.from_bal + next.to_bal == next.total
+  keep next.from_bal + next.to_bal == next.total
   next
 }
 
 /// Entry point returning the verified recipient balance after a deterministic transfer.
-fn main() -> I64 {
-  bind initial = Ledger {
-    from_bal: 1000,
-    to_bal: 250,
-    total: 1250
-  }
+fn main() -> Int {
+  bind initial = Ledger { from_bal: 1000, to_bal: 250, total: 1250 }
   bind settled = transfer(initial, 150)
   settled.to_bal
 }

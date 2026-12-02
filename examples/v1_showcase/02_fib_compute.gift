@@ -1,13 +1,11 @@
-//! Gift Core v1.0 Showcase 02 — Zone B Deterministic Compute
-//! Demonstrates pure helper composition, Fibonacci recurrence, and print_i64 output.
+/// Gift Core v1.0 Showcase 02 — Zone B Deterministic Compute
+/// Demonstrates pure expression-body helpers, Fibonacci recurrence, and polymorphic `print`.
 
-/// Adds two signed 64-bit integers.
-fn add_pair(a: I64, b: I64) -> I64 {
-  a + b
-}
+/// Adds two integers.
+fn add_pair(a: Int, b: Int) -> Int = a + b
 
 /// Computes the n-th Fibonacci number deterministically.
-fn fib(n: I64) -> I64 {
+fn fib(n: Int) -> Int {
   when n <= 1 {
     n
   } else {
@@ -16,9 +14,9 @@ fn fib(n: I64) -> I64 {
 }
 
 /// Entry point computing 42 (fib(8) + fib(8) = 21 + 21) and printing it.
-fn main() -> I64 {
+fn main() -> Int {
   bind half = fib(8)
   bind answer = add_pair(half, half)
-  print_i64(answer)
+  print(answer)
   answer
 }

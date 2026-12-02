@@ -1217,10 +1217,11 @@ impl<'a> Parser<'a> {
         }
         self.parse_delim_comma_list(T::LParen, T::RParen, S::ParamList, "parameter list", |p| {
             p.node(S::Param, |p| {
-                p.parse_typed_binding_tail(
-                    "expected parameter name",
-                    "expected `:` after parameter name",
-                )
+                p.expect_lower_ident_like("expected parameter name");
+                p.parse_type_annot_opt();
+                if p.eat(T::Eq) {
+                    p.parse_expr(FULL);
+                }
             });
         });
         if self.eat(T::Arrow) {
@@ -1274,27 +1275,33 @@ impl<'a> Parser<'a> {
     fn parse_contract_decl(&mut self, node_kind: SyntaxKind) {
         self.doc_node(node_kind, |p| {
             p.bump();
-            if p.at_lower_ident_like() {
+            if p.at_lower_ident_like() && p.nth(1) == Lookahead::Token(T::Colon) {
                 p.bump();
+                p.bump();
+            } else {
+                let _ = p.eat(T::Colon);
             }
-            p.expect(T::Colon, "expected `:` in contract declaration");
-            p.parse_expr(FULL);
+            p.parse_required_expr(FULL, "expected expression in contract declaration");
         });
     }
     fn parse_check_decl(&mut self) {
         self.doc_node(S::CheckDecl, |p| {
             p.expect(T::KwCheck, "expected `check`");
-            if p.at_lower_ident_like() {
+            if p.at_lower_ident_like() && p.nth(1) == Lookahead::Token(T::LBrace) {
                 p.bump();
-            }
-            if p.at(T::LBrace) {
                 p.parse_block();
-            } else if p.eat(T::Colon) {
-                p.parse_expr(FULL);
+            } else if p.at(T::LBrace) {
+                p.parse_block();
             } else {
-                p.error(
-                    None,
-                    "expected `{ ... }` or `: expr` in `check` declaration",
+                if p.at_lower_ident_like() && p.nth(1) == Lookahead::Token(T::Colon) {
+                    p.bump();
+                    p.bump();
+                } else {
+                    let _ = p.eat(T::Colon);
+                }
+                p.parse_required_expr(
+                    FULL,
+                    "expected `{ ... }` or expression in `check` declaration",
                 );
             }
         });
@@ -1490,7 +1497,7 @@ impl<'a> Parser<'a> {
     fn parse_expr_bp(&mut self, min_bp: u8, full: bool) -> Option<bool> {
         self.with_recursion(None, |p| {
             let cp = p.checkpoint();
-            let mut can_struct = p.parse_nud(full)?;
+            let mut can_struct = p.parse_nud(min_bp, full)?;
             let mut last_non_assoc_bp: Option<u8> = None;
             loop {
                 let before = p.cursor_state();
@@ -1502,11 +1509,15 @@ impl<'a> Parser<'a> {
                 } else if op == T::LBrace && full && can_struct {
                     if 35 < min_bp { break; }
                     p.node_at(cp, S::StructExpr, |p| {
-                        p.parse_brace_list(BraceSep::CommaBreak, "record literal", |p| {
-                            p.node(S::StructFieldInit, |p| {
-                                p.expect_lower_ident_like("expected field name in record literal");
-                                if p.eat(T::Colon) { p.parse_required_expr(FULL, "expected field value expression"); }
-                            });
+                        p.parse_brace_list(BraceSep::OptComma, "record literal", |p| {
+                            if p.eat(T::DotDot) {
+                                p.parse_required_expr(FULL, "expected base expression after `..` in record spread");
+                            } else {
+                                p.node(S::StructFieldInit, |p| {
+                                    p.expect_lower_ident_like("expected field name in record literal");
+                                    if p.eat(T::Colon) { p.parse_required_expr(FULL, "expected field value expression"); }
+                                });
+                            }
                         });
                     });
                     can_struct = false;
@@ -1539,12 +1550,12 @@ impl<'a> Parser<'a> {
             Some(can_struct)
         })
     }
-    fn parse_nud(&mut self, full: bool) -> Option<bool> {
+    fn parse_nud(&mut self, min_bp: u8, full: bool) -> Option<bool> {
         let Lookahead::Token(kind) = self.current() else {
             return None;
         };
         match kind {
-            T::PipePipe | T::Pipe => self.parse_lambda_expr(full),
+            T::PipePipe | T::Pipe => self.parse_lambda_expr(min_bp.max(1), full),
             T::KwBreak => self.parse_loop_ctrl(T::KwBreak, S::BreakExpr, Some(full)),
             T::KwContinue => self.parse_loop_ctrl(T::KwContinue, S::ContinueExpr, None),
             T::Minus | T::Bang | T::Tilde => {
@@ -1713,7 +1724,7 @@ impl<'a> Parser<'a> {
             });
         });
     }
-    fn parse_lambda_expr(&mut self, full: bool) {
+    fn parse_lambda_expr(&mut self, body_min_bp: u8, full: bool) {
         self.node(S::LambdaExpr, |p| {
             if !p.eat(T::PipePipe) {
                 p.expect(T::Pipe, "expected `|` to start lambda parameter list");
@@ -1732,7 +1743,7 @@ impl<'a> Parser<'a> {
                 p.expect(T::Pipe, "expected `|` to close lambda parameter list");
             }
             p.with_loop_depth(0, |p| {
-                if p.parse_expr_bp(1, full).is_none() {
+                if p.parse_expr_bp(body_min_bp, full).is_none() {
                     p.error(None, "expected lambda body expression");
                 }
             });

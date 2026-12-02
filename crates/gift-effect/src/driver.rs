@@ -83,6 +83,13 @@ impl EffectCheckReport {
     }
 }
 
+fn is_io_builtin(name: &str) -> bool {
+    matches!(
+        BuiltinIntrinsic::from_name(name),
+        Some(BuiltinIntrinsic::PrintI64 | BuiltinIntrinsic::WriteStdout)
+    ) || matches!(name, "print" | "println" | "__gift_print")
+}
+
 fn resolve_effect_name(effect_id: u32, effect_names: &[String]) -> String {
     effect_names
         .get(effect_id as usize)
@@ -172,6 +179,7 @@ fn check_function_effects_inner(
     let mut diagnostics = Vec::new();
     let mut unhandled_performed: BTreeMap<String, Span> = BTreeMap::new();
     let (mut active_handlers, mut reported_zone_a_cps) = (BTreeSet::new(), BTreeSet::new());
+    let mut inferred_builtin_io = false;
 
     let mut declared_row = EffectRow::pure();
     for &eff_idx in &sig.declared_effects {
@@ -242,24 +250,26 @@ fn check_function_effects_inner(
                 if let Some(sigs) = sig_by_id
                     && let Some(&callee_sig) = sigs.get(&u64::from(node.a))
                 {
-                    if matches!(
-                        BuiltinIntrinsic::from_name(&callee_sig.name),
-                        Some(BuiltinIntrinsic::PrintI64 | BuiltinIntrinsic::WriteStdout)
-                    ) && callee_sig.declared_effects.is_empty()
-                        && sig.zone == ZoneTag::ZoneA
-                        && !declared_row.contains("Io")
-                        && !active_handlers.contains("Io")
-                    {
-                        push_err(
-                            &mut diagnostics,
-                            DiagCode::EZoneBoundary,
-                            span,
-                            format!(
-                                "Zone A function `{}` cannot invoke I/O builtin `{}` without Zone B or declared `Io` effect",
-                                sig.name, callee_sig.name
-                            ),
-                            "move I/O calls to a Zone B function or declare/handle `Io`",
-                        );
+                    if is_io_builtin(&callee_sig.name) {
+                        if !active_handlers.contains("Io") {
+                            inferred_builtin_io = true;
+                        }
+                        if callee_sig.declared_effects.is_empty()
+                            && sig.zone == ZoneTag::ZoneA
+                            && !declared_row.contains("Io")
+                            && !active_handlers.contains("Io")
+                        {
+                            push_err(
+                                &mut diagnostics,
+                                DiagCode::EZoneBoundary,
+                                span,
+                                format!(
+                                    "Zone A function `{}` cannot invoke I/O builtin `{}` without Zone B or declared `Io` effect",
+                                    sig.name, callee_sig.name
+                                ),
+                                "move I/O calls to a Zone B function or declare/handle `Io`",
+                            );
+                        }
                     }
                     for &eff_idx in &callee_sig.declared_effects {
                         let eff_name = resolve_effect_name(eff_idx, effect_names);
@@ -359,7 +369,11 @@ fn check_function_effects_inner(
         }
     }
 
-    let inferred_effects: Vec<String> = residual_row.effects.into_iter().collect();
+    let mut inferred_row = residual_row;
+    if inferred_builtin_io && !active_handlers.contains("Io") {
+        inferred_row.insert("Io");
+    }
+    let inferred_effects: Vec<String> = inferred_row.effects.into_iter().collect();
     let discharged_effects: Vec<String> = active_handlers.into_iter().collect();
     let declared_effects: Vec<String> = declared_row.effects.into_iter().collect();
     let has_open_tail = declared_row.tail.is_some();

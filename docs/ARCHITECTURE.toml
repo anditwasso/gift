@@ -60,6 +60,7 @@ rfc_process = "rfcs/README.md"
 rfc_template = "rfcs/0000-template.md"
 examples_showcase = "examples/README.md"
 example_langsec_http1_framer = "examples/langsec_http1_framer/README.md"
+example_product_showcase = "examples/product_showcase/README.md"
 stdlib_overview = "std/README.md"
 bootstrap_architecture = "compiler/README.md"
 contracts_overview = "contracts/README.md"
@@ -161,6 +162,7 @@ plane2 = [
   "rfcs/0000-template.md",
   "examples/README.md",
   "examples/langsec_http1_framer/README.md",
+  "examples/product_showcase/README.md",
   "std/README.md",
   "compiler/README.md",
   "contracts/README.md",
@@ -523,3 +525,25 @@ forbid_outside_owner_regex = [
 [[spines.adr_catalog.partitions]]
 anchor = "adr-catalog"
 source = "adr_records"
+
+# Showcase corpus, pure-intent syntax features, and Wall 2 TCB verification contract
+[showcase]
+v1_showcase_count = 7
+v1_showcase_glob = "examples/v1_showcase/*.gift"
+product_showcase_count = 5
+product_showcase_glob = "examples/product_showcase/*.gift"
+langsec_showcase_count = 1
+langsec_showcase_file = "examples/langsec_http1_framer/http1_framer_spec.gift"
+pure_intent_features = [
+  "anonymous_contracts",
+  "record_spread",
+  "untagged_domain_types",
+  "polymorphic_print",
+]
+
+[wall2_tcb]
+external_deps = 0
+forbid_unsafe_code = true
+no_std_libs = true
+inline_tests = 0
+sloc_budget_mode = "advisory"

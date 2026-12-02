@@ -1587,7 +1587,7 @@ fn run_fmt_or_fix(rest: &[String], is_fix: bool) -> Result<String, String> {
         "fmt error"
     };
     let formatted =
-        format_source(&src, &FormatConfig::default()).map_err(|e| format!("{err_tag}: {e:?}"))?;
+        format_source(&src, &FormatConfig::default()).map_err(|e| format!("{err_tag}: {e}"))?;
     let write_in_place = rest.iter().any(|a| ["--write", "-w"].contains(&a.as_str()));
     if !is_fix && has_flag(rest, "--check") && formatted != src {
         return Err(format!(
@@ -1613,12 +1613,13 @@ fn run_fmt_or_fix(rest: &[String], is_fix: bool) -> Result<String, String> {
             formatted.len()
         ))
     } else {
+        if !write_in_place && !has_flag(rest, "--check") {
+            return Ok(formatted.trim_end_matches('\n').to_owned());
+        }
         let mode = if write_in_place {
             ", written"
-        } else if has_flag(rest, "--check") {
-            ", clean"
         } else {
-            ""
+            ", clean"
         };
         Ok(format!(
             "giftc fmt OK: {path} ({} bytes formatted{mode})",

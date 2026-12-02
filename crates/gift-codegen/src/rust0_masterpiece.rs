@@ -363,8 +363,14 @@ fn pass5_zero_heap_types(
         BTreeSet::from([String::from("DomainError")]),
         BTreeMap::new(),
     );
+    let mut builtin_scalar_ids = BTreeSet::new();
     for info in &module.types {
         if is_primitive_type(info) || module.is_port_type(info.id) {
+            continue;
+        }
+        if let Some(scalar_ty) = map_named_scalar_rust_type(&info.name) {
+            type_names.insert(info.id.raw(), String::from(scalar_ty));
+            builtin_scalar_ids.insert(info.id.raw());
             continue;
         }
         let name = alloc_unique_name(&mut used_types, sanitize_type_ident(&info.name), |b, n| {
@@ -377,6 +383,9 @@ fn pass5_zero_heap_types(
         type_names.insert(info.id.raw(), name);
     }
     for info in &module.types {
+        if builtin_scalar_ids.contains(&info.id.raw()) {
+            continue;
+        }
         let Some(name) = type_names.get(&info.id.raw()).cloned() else {
             continue;
         };
@@ -655,6 +664,16 @@ fn emit_zone_b_app_workflow(module: &UpqModule, design: &str) -> String {
     ))
 }
 
+/// Emits a clean Zone C / executable harness statement for a [`BuiltinIntrinsic`] call.
+#[must_use]
+pub fn emit_zone_c_builtin_stmt(intrinsic: BuiltinIntrinsic, arg_expr: &str) -> String {
+    match intrinsic {
+        BuiltinIntrinsic::PrintI64 => format!("println!(\"{{}}\", {arg_expr});"),
+        BuiltinIntrinsic::WriteStdout => format!("print!(\"{{}}\", {arg_expr});"),
+        BuiltinIntrinsic::Trap => String::from("return Err(DomainError::contract_violation());"),
+    }
+}
+
 #[must_use]
 fn emit_zone_c_host_runtime(module: &UpqModule) -> String {
     const VARIANTS: &[(&str, u8, &str, &str, &str)] = &[(
@@ -684,8 +703,33 @@ fn emit_zone_c_host_runtime(module: &UpqModule) -> String {
         src,
         "/// Zone C ingress taint wrapper enforcing explicit validation before Zone A/B entry.\n#[repr(transparent)]\n{DERIVE_COPY_EQ}\npub struct Untrusted<T>(T);\n\n\
          impl<T> Untrusted<T> {{\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn new(raw: T) -> Self {{ Self(raw) }}\n\n    #[inline]\n    {MUST_USE_ATTR}\n    pub fn validate<F, E>(self, validator: F) -> Result<T, E>\n    where F: FnOnce(T) -> Result<T, E> {{ validator(self.0) }}\n}}\n\n\
-         /// Zone C unwind firewall (`InProcessUnwindFirewall`: requires `panic = \"unwind\"`; forbidden under `panic = \"abort\"`).\n{MUST_USE_ATTR}\npub fn run_panic_firewall<T, F>(f: F) -> Result<T, HostPanicErr>\nwhere F: FnOnce() -> T {{\n    catch_unwind(AssertUnwindSafe(f)).map_err(|_| HostPanicErr::sanitized())\n}}\n\n\
-         fn main() -> ExitCode {{\n    if Untrusted::new(0i64).validate(|v| -> Result<i64, DomainError> {{ Ok(v) }}).is_err() {{ return ExitCode::FAILURE; }}\n    match run_panic_firewall(core_domain::main_entry) {{\n        Ok(res) => match Outcome4::from_domain_result(res) {{\n            Outcome4::Ok(_) => ExitCode::SUCCESS,\n            Outcome4::TypedErr(_) | Outcome4::BoundedAbort(_) | Outcome4::HostPanic(_) => ExitCode::FAILURE,\n        }},\n        Err(_panic_err) => ExitCode::FAILURE,\n    }}\n}}\n"
+         /// Zone C unwind firewall (`InProcessUnwindFirewall`: requires `panic = \"unwind\"`; forbidden under `panic = \"abort\"`).\n{MUST_USE_ATTR}\npub fn run_panic_firewall<T, F>(f: F) -> Result<T, HostPanicErr>\nwhere F: FnOnce() -> T {{\n    catch_unwind(AssertUnwindSafe(f)).map_err(|_| HostPanicErr::sanitized())\n}}\n\n"
+    );
+    let has_print_i64 = module
+        .fn_sigs
+        .iter()
+        .any(|s| BuiltinIntrinsic::from_name(&s.name) == Some(BuiltinIntrinsic::PrintI64));
+    let has_write_stdout = module
+        .fn_sigs
+        .iter()
+        .any(|s| BuiltinIntrinsic::from_name(&s.name) == Some(BuiltinIntrinsic::WriteStdout));
+    if has_print_i64 {
+        let stmt = emit_zone_c_builtin_stmt(BuiltinIntrinsic::PrintI64, "value");
+        let _ = writeln!(
+            src,
+            "/// Zone C stdout integer printer lowered from `BuiltinIntrinsic::PrintI64`.\n#[inline]\npub fn host_print_i64(value: i64) {{\n    {stmt}\n}}\n"
+        );
+    }
+    if has_write_stdout {
+        let stmt = emit_zone_c_builtin_stmt(BuiltinIntrinsic::WriteStdout, "text");
+        let _ = writeln!(
+            src,
+            "/// Zone C stdout string writer lowered from `BuiltinIntrinsic::WriteStdout`.\n#[inline]\npub fn host_write_stdout(text: &str) {{\n    {stmt}\n}}\n"
+        );
+    }
+    let _ = write!(
+        src,
+        "fn main() -> ExitCode {{\n    if Untrusted::new(0i64).validate(|v| -> Result<i64, DomainError> {{ Ok(v) }}).is_err() {{ return ExitCode::FAILURE; }}\n    match run_panic_firewall(core_domain::main_entry) {{\n        Ok(res) => match Outcome4::from_domain_result(res) {{\n            Outcome4::Ok(_) => ExitCode::SUCCESS,\n            Outcome4::TypedErr(_) | Outcome4::BoundedAbort(_) | Outcome4::HostPanic(_) => ExitCode::FAILURE,\n        }},\n        Err(_panic_err) => ExitCode::FAILURE,\n    }}\n}}\n"
     );
     normalize_whitespace(&src)
 }
@@ -3862,6 +3906,26 @@ fn collect_used_param_indices(arena: &UpqFunctionArena, used: &BTreeSet<u32>) ->
 }
 
 #[must_use]
+fn map_named_scalar_rust_type(name: &str) -> Option<&'static str> {
+    match name {
+        "Bool" | "bool" => Some("bool"),
+        "U8" | "u8" => Some("u8"),
+        "U16" | "u16" => Some("u16"),
+        "U32" | "u32" => Some("u32"),
+        "U64" | "u64" => Some("u64"),
+        "U128" | "u128" => Some("u128"),
+        "I8" | "i8" => Some("i8"),
+        "I16" | "i16" => Some("i16"),
+        "I32" | "i32" => Some("i32"),
+        "I64" | "i64" => Some("i64"),
+        "I128" | "i128" => Some("i128"),
+        "F32" | "f32" => Some("f32"),
+        "F64" | "f64" => Some("f64"),
+        _ => None,
+    }
+}
+
+#[must_use]
 const fn map_rust_type(ty: TypeId, is_ret: bool) -> &'static str {
     match ty {
         TY_UNIT => "()",
@@ -3892,8 +3956,17 @@ fn default_value_for_rust_ty(rust_ty: &str) -> String {
     const DEFAULTS: &[(&str, &str)] = &[
         ("()", "()"),
         ("bool", "false"),
+        ("i8", "0i8"),
+        ("i16", "0i16"),
+        ("i32", "0i32"),
         ("i64", "0"),
+        ("i128", "0i128"),
+        ("u8", "0u8"),
+        ("u16", "0u16"),
+        ("u32", "0u32"),
         ("u64", "0u64"),
+        ("u128", "0u128"),
+        ("f32", "0.0f32"),
         ("f64", "0.0f64"),
         ("&'static str", "\"\""),
         ("&str", "\"\""),

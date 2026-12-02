@@ -1,16 +1,16 @@
-//! Gift Core v1.0 Showcase 04 — Zone A Constant-Time MAC Tag Verification
-//! Demonstrates branchless XOR-OR accumulation with zero secret-dependent control flow.
+/// Gift Core v1.0 Showcase 04 — Zone A Constant-Time MAC Tag Verification
+/// Demonstrates branchless XOR-OR accumulation with zero secret-dependent control flow.
 
 /// 256-bit authentication tag represented as four 64-bit words.
 type MacTag {
-  #1 w0: I64
-  #2 w1: I64
-  #3 w2: I64
-  #4 w3: I64
+  w0: Int
+  w1: Int
+  w2: Int
+  w3: Int
 }
 
 /// Branchless XOR-OR accumulation across all four tag words (0 iff tags match).
-fn ct_tag_diff(expected: MacTag, actual: MacTag) -> I64 {
+fn ct_tag_diff(expected: MacTag, actual: MacTag) -> Int {
   bind d0 = expected.w0 ^ actual.w0
   bind d1 = expected.w1 ^ actual.w1
   bind d2 = expected.w2 ^ actual.w2
@@ -19,16 +19,15 @@ fn ct_tag_diff(expected: MacTag, actual: MacTag) -> I64 {
 }
 
 /// Returns 1 when `expected` and `actual` match, 0 otherwise, using constant-time bit ops.
-/// Safe for all `I64` values including `i64::MIN` under checked arithmetic.
-fn ct_verify_mac(expected: MacTag, actual: MacTag) -> I64 {
+fn ct_verify_mac(expected: MacTag, actual: MacTag) -> Int {
   bind diff = ct_tag_diff(expected, actual)
   bind folded = ((diff >> 1) & 9223372036854775807) | (diff & 1)
-  bind sign = (0 - folded) >> 63
+  bind sign = (-folded) >> 63
   1 + sign
 }
 
 /// Entry point verifying a matching 256-bit MAC tag (returns 1).
-fn main() -> I64 {
+fn main() -> Int {
   bind expected = MacTag { w0: 101, w1: 202, w2: 303, w3: 404 }
   bind actual = MacTag { w0: 101, w1: 202, w2: 303, w3: 404 }
   ct_verify_mac(expected, actual)

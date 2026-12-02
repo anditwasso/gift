@@ -259,10 +259,20 @@ impl BuiltinIntrinsic {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
-            "__gift_print_i64" | "print_i64" => Some(Self::PrintI64),
+            "__gift_print_i64" | "print_i64" | "print" => Some(Self::PrintI64),
             "__gift_write_stdout" | "write_stdout" => Some(Self::WriteStdout),
             "__gift_trap" | "trap" => Some(Self::Trap),
             _ => None,
+        }
+    }
+
+    /// Resolves the print intrinsic for raw type handle `ty` (`TY_STR.raw()` -> `WriteStdout`, otherwise `PrintI64`).
+    #[must_use]
+    pub const fn resolve_print_for_ty(ty: u32) -> Self {
+        if ty == TY_STR.raw() {
+            Self::WriteStdout
+        } else {
+            Self::PrintI64
         }
     }
 }
@@ -322,6 +332,10 @@ pub struct UpqModule {
 }
 
 impl UpqModule {
+    /// Reserved key in `fn_local_names` backing the module-wide UTF-8 string literal pool
+    /// without altering `UpqModule`'s public struct fields.
+    const STR_LIT_POOL_KEY: u64 = u64::MAX;
+
     /// Creates an empty [`UpqModule`] with the given module `name`.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
@@ -399,9 +413,40 @@ impl UpqModule {
     /// Returns the source-level local binding name for `(fn_def_id, node_id)`, if recorded.
     #[must_use]
     pub fn local_name(&self, fn_def_id: u64, node_id: u32) -> Option<&str> {
+        if fn_def_id == Self::STR_LIT_POOL_KEY {
+            return None;
+        }
         self.fn_local_names
             .get(&fn_def_id)?
             .get(&node_id)
+            .map(String::as_str)
+    }
+
+    /// Interns a UTF-8 string literal into the module string pool and returns its stable `u32` symbol ID.
+    ///
+    /// Identical string contents deduplicate deterministically to the same `sym_id`.
+    pub fn intern_str_lit(&mut self, text: &str) -> u32 {
+        let pool = self
+            .fn_local_names
+            .entry(Self::STR_LIT_POOL_KEY)
+            .or_default();
+        if let Some((&sym_id, _)) = pool.iter().find(|(_, existing)| existing.as_str() == text) {
+            return sym_id;
+        }
+        let next_id = pool.keys().next_back().map_or(0, |last| {
+            last.checked_add(1)
+                .expect("UpqModule string literal pool overflow")
+        });
+        pool.insert(next_id, String::from(text));
+        next_id
+    }
+
+    /// Resolves an interned UTF-8 string literal by its `sym_id`, returning `None` if absent.
+    #[must_use]
+    pub fn resolve_str_lit(&self, sym_id: u32) -> Option<&str> {
+        self.fn_local_names
+            .get(&Self::STR_LIT_POOL_KEY)?
+            .get(&sym_id)
             .map(String::as_str)
     }
 

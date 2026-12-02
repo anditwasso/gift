@@ -138,6 +138,11 @@ ArgIdentTail         ::= ':' Expr | ExprContAfterIdent ;
 ```
 
 Nested generics split `>>`, `>>=`, `>=` logically (`Array<Array<U8, 4>, 8>`). Fixed arrays: `Array<T, N>`; slices: `[T]`; optionals: `T?`.
+Pure-intent ergonomics:
+- Wire tags (`#1..#N`) on record fields and sum variants are optional (auto-synthesized in declaration order by default; add explicit `#k` tags only when pinning wire-stable schemas or `#k: _` tombstones).
+- Contract labels on `always`, `keep`, and `never` are optional (`always: Expr`, `keep: Expr`, `never: Expr`).
+- Functional record update supports spread syntax: `Type { ..base, field: val }`.
+- `print(x)` is polymorphic over integers, booleans, and UTF-8 strings.
 
 ## 3. 18-Level Pratt Precedence & Newline ASI Mealy Machine
 
@@ -187,7 +192,7 @@ Monotone call law: `Zone A <: Zone B <: Zone C-Safe <: Zone C-UnsafeFFI`. `PolyZ
 
 | Property | Zone A (`core_domain`) | Zone B (`app_workflow`) | Zone C-Safe (`host_runtime`) | Zone C-UnsafeFFI (`host_ffi_quarantine`) |
 | :--- | :--- | :--- | :--- | :--- |
-| Rust-0 Header | `#![no_std]` + `#![forbid(unsafe_code)]`, 0 deps | `#![forbid(unsafe_code)]`, sole dep `core_domain` | `#![forbid(unsafe_code)]`, audited host crates | `#![deny(unsafe_code)]`, `// SAFETY:` proofs |
+| Rust-0 Header | `#![no_std]` + `#![forbid(unsafe_code)]`, 0 deps | `#![forbid(unsafe_code)]`, sole dep `core_domain` | `#![forbid(unsafe_code)]`, audited host crates | `#![deny(unsafe_op_in_unsafe_fn)]`, `// SAFETY:` proofs |
 | Termination / Stack | Total, well-founded rank, `<= 16 KiB` stack | Bounded / `PersistedCPS` (`GSP2` `<= 256 KiB`) | Watchdog, `SIGTERM` drain, `OsIoHost` cap bits | Wasm-Det (default) / MPK / CHERI / OS sandbox |
 | Allocation / Concurrency | Zero heap, `never: CowClone`, Disjoint Fork-Join | MVS-2A + `port Atomic` (no `Relaxed`), CALM | Panic Firewall, `SecretArena`, host drivers | C/Zig FFI, `asm!`, CUDA, `PtrInt`, `MXCSR`/`FPCR` |
 | Default Evidence | `Proven` (`--strict` closed) | `Proven` or gated `Dst` | `Trust` | `Trust` |
@@ -214,14 +219,14 @@ All ten computing industries close with **`+0` new global keywords** and **`+0` 
 
 ## 7. Proof Tiers (`T0–T3`), Evidence Ratchet, `Outcome4` Recovery & `decide`
 
-- Contracts: `always name: expr`, `keep name: expr`, `never name: expr`, `check name: expr | { ... }`, `within budget { ... }`.
+- Contracts: `always [name]: expr`, `keep [name]: expr`, `never [name]: expr`, `check [name]: expr | { ... }`, `within budget { ... }` (contract labels are optional).
 - Proof-Assurance Tiers (`T0–T3`): `T0` wire-constant/schema parity; `T1` Lean 4 abstract model proofs (3 standard axioms only: `propext`, `Classical.choice`, `Quot.sound`, `0 sorry`); `T2` independent Wall 2 `gift-verifier` (`GFC3-v1` + 12 microkernels) & DST; `T3` certified Rust-to-Lean compiler refinement (planned; never conflated with `T1`/`T2`).
 - Evidence Ratchet (`Trust ⊑ Dst ⊑ Proven`): monotone infimum `ev(A o B) = min(ev(A), ev(B))`. `Proven` requires `AntiTautologyWitness` (`E-GFC3-MISSING-ANTI-TAUT`); upgrading without a Wall 2 receipt is rejected (`E-VER-LAUNDER`, `E-VER-EVIDENCE-LAUNDERING`).
 - `Outcome4` Recovery Algebra (`OK(0) ⊑ FAIL(1) ⊑ CANCEL(2) ⊑ HALT(3)`, 24B `GFABI1`, orthogonal to codegen `UnwindTier`):
   - `FAIL(1)`: recoverable (`T?` via `?`/`??`); sole outcome where bounded retry is permitted.
   - `CANCEL(2)`: structured-concurrency cancellation; executes LIFO compensation without retry.
   - `HALT(3)`: deterministic trap, Zone C panic, or `AMBIGUOUS_HALT` (never UB); freezes fail-closed for supervisor/operator resolution. Frozen `ArithFault` codes: `0x0010` Overflow, `0x0011` DivByZero, `0x0012` RemByZero, `0x0013` SignedMinOverflow, `0x0014` ShiftOutOfRange, `0x0015` BoundsFault.
-- First-class `decide` (`decide` / `decide "hint"`): lowers to `OpCode::DecideHole` (0x65). 4 solver states: `Unique` (`MachineApplicable` patch), `Ambiguous` (`E-DECIDE-AMBIGUOUS` in Zone A/strict, else `W-DECIDE-AMBIGUOUS`), `Unsat` (`E-DECIDE-UNSAT` + MARCO MUS/MCS), `FuelExhausted` (`E-DECIDE-FUEL-EXHAUSTED`). Production builds fail-closed on any unresolved `decide`.
+- First-class `decide` (`decide` / `decide "hint"`): lowers to `OpCode::Trap` with attached hole metadata for static solving (there is no live `OpCode::DecideHole` VM opcode). 4 solver states: `Unique` (`MachineApplicable` patch), `Ambiguous` (`E-DECIDE-AMBIGUOUS` in Zone A/strict, else `W-DECIDE-AMBIGUOUS`), `Unsat` (`E-DECIDE-UNSAT` + MARCO MUS/MCS), `FuelExhausted` (`E-DECIDE-FUEL-EXHAUSTED`). Production builds fail-closed on any unresolved `decide`.
 - Zero-`@` testing: `<stem>_test.gift` or `tests/`/`fuzz/`/`benches/` + `by Test`/`Sim`/`Prop`/`Fuzz`/`Bench` (`TestOnly !ZoneA`, `E-TEST-DOMAIN-LEAK`).
 
 ## 8. Canonical Idiomatic Example

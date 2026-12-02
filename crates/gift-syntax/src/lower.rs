@@ -9,7 +9,7 @@
 //! Pure safe Rust (`#![forbid(unsafe_code)]`), zero external crates, resilient on
 //! partial or recovered syntax trees.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use gift_ir::diag::{DiagCode, Diagnostic};
 use gift_ir::module::{
@@ -345,7 +345,7 @@ fn ident_pat_name(node: &CstNode) -> Option<&str> {
         .flatten()
 }
 
-fn collect_assigned_vars(node: &CstNode, out: &mut HashSet<String>) {
+fn collect_assigned_vars(node: &CstNode, out: &mut BTreeSet<String>) {
     if node.kind() == SyntaxKind::AssignExpr
         && let Some(lhs) = first_expr_child(node)
         && lhs.kind() == SyntaxKind::PathExpr
@@ -356,6 +356,31 @@ fn collect_assigned_vars(node: &CstNode, out: &mut HashSet<String>) {
     for child in node.child_nodes() {
         collect_assigned_vars(child, out);
     }
+}
+
+fn calls_host_io_builtin_src(src: &str) -> bool {
+    const HOST_IO_NAMES: &[&str] = &["print", "print_i64", "write_stdout"];
+    let bytes = src.as_bytes();
+    HOST_IO_NAMES.iter().any(|&ident| {
+        let mut start = 0;
+        while let Some(rel) = src[start..].find(ident) {
+            let pos = start + rel;
+            let before_ok =
+                pos == 0 || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+            let after_pos = pos + ident.len();
+            let after_ok = bytes
+                .get(after_pos)
+                .is_none_or(|&b| !(b.is_ascii_alphanumeric() || b == b'_'));
+            if before_ok && after_ok {
+                let rest = src[after_pos..].trim_start();
+                if rest.starts_with('(') || ident != "print" {
+                    return true;
+                }
+            }
+            start = pos + ident.len();
+        }
+        false
+    })
 }
 
 fn has_break_with_value(node: &CstNode) -> bool {
@@ -449,6 +474,7 @@ struct PendingFn<'a> {
     name: String,
     params: Vec<(String, TypeId)>,
     ret_type: TypeId,
+    has_explicit_ret: bool,
     zone: ZoneTag,
     node: &'a CstNode,
 }
@@ -457,12 +483,12 @@ struct ModuleLowerer<'a> {
     src: &'a str,
     module: UpqModule,
     diagnostics: Vec<Diagnostic>,
-    type_by_name: HashMap<String, TypeId>,
-    variant_tags: HashMap<String, (u32, TypeId)>,
-    module_consts: HashMap<String, (Option<TypeId>, &'a CstNode)>,
+    type_by_name: BTreeMap<String, TypeId>,
+    variant_tags: BTreeMap<String, (u32, TypeId)>,
+    module_consts: BTreeMap<String, (Option<TypeId>, &'a CstNode)>,
     module_imports: Vec<String>,
-    effect_by_name: HashMap<String, u32>,
-    fn_by_name: HashMap<String, (u64, TypeId)>,
+    effect_by_name: BTreeMap<String, u32>,
+    fn_by_name: BTreeMap<String, (u64, TypeId)>,
     next_type_id: u32,
     next_fn_def_id: u64,
 }
@@ -479,11 +505,11 @@ impl<'a> ModuleLowerer<'a> {
                 .iter()
                 .map(|&(n, t)| (String::from(n), t))
                 .collect(),
-            variant_tags: HashMap::new(),
-            module_consts: HashMap::new(),
+            variant_tags: BTreeMap::new(),
+            module_consts: BTreeMap::new(),
             module_imports: Vec::new(),
-            effect_by_name: HashMap::new(),
-            fn_by_name: HashMap::new(),
+            effect_by_name: BTreeMap::new(),
+            fn_by_name: BTreeMap::new(),
             next_type_id: 6,
             next_fn_def_id: 1,
         }
@@ -823,6 +849,7 @@ impl<'a> ModuleLowerer<'a> {
             name,
             params,
             ret_type: TY_I64,
+            has_explicit_ret: false,
             zone,
             node,
         };
@@ -851,6 +878,7 @@ impl<'a> ModuleLowerer<'a> {
         let name = first_lower_ident_token(node)?.text().to_string();
         let (params, param_types) =
             self.collect_params(node, SyntaxKind::ParamList, SyntaxKind::Param, "_p");
+        let has_explicit_ret = first_type_child(node).is_some();
         let ret_type = self.resolve_type_opt(node, TY_UNIT);
 
         let mut declared_effects = Vec::new();
@@ -863,14 +891,12 @@ impl<'a> ModuleLowerer<'a> {
             }
         }
 
-        let calls_host_io_builtin = name == "main" && {
-            let tr = node.text_range();
-            let body_src = self
-                .src
-                .get(usize::try_from(tr.start).unwrap_or(0)..usize::try_from(tr.end).unwrap_or(0))
-                .unwrap_or("");
-            body_src.contains("print_i64(") || body_src.contains("write_stdout(")
-        };
+        let tr = node.text_range();
+        let body_src = self
+            .src
+            .get(usize::try_from(tr.start).unwrap_or(0)..usize::try_from(tr.end).unwrap_or(0))
+            .unwrap_or("");
+        let calls_host_io_builtin = calls_host_io_builtin_src(body_src);
         let zone = if declared_effects.is_empty() && !calls_host_io_builtin {
             ZoneTag::ZoneA
         } else {
@@ -894,13 +920,14 @@ impl<'a> ModuleLowerer<'a> {
             name,
             params,
             ret_type,
+            has_explicit_ret,
             zone,
             node,
         })
     }
 
     fn lower_fn_body(&mut self, pending: &PendingFn<'_>) -> UpqFunctionArena {
-        let mut assigned_vars = HashSet::new();
+        let mut assigned_vars = BTreeSet::new();
         collect_assigned_vars(pending.node, &mut assigned_vars);
 
         let mut fn_lower = FnLowerer::new(self, pending.name.as_str(), pending.zone, assigned_vars);
@@ -924,9 +951,15 @@ impl<'a> ModuleLowerer<'a> {
             fn_lower.bind_local(pname.clone(), node_id, *pty, fn_span);
         }
 
-        let (ret_val, _) = fn_lower.lower_expr_or_unit(first_expr_child(pending.node), fn_span);
+        let (ret_val, body_ty) =
+            fn_lower.lower_expr_or_unit(first_expr_child(pending.node), fn_span);
+        let effective_ret_type = if !pending.has_explicit_ret && body_ty != TY_UNIT {
+            body_ty
+        } else {
+            pending.ret_type
+        };
         if !fn_lower.is_current_terminated() {
-            let ret_operand = if pending.ret_type == TY_UNIT && ret_val.is_none() {
+            let ret_operand = if effective_ret_type == TY_UNIT && ret_val.is_none() {
                 fn_lower.emit_const_unit(fn_span)
             } else {
                 ret_val
@@ -934,10 +967,32 @@ impl<'a> ModuleLowerer<'a> {
             fn_lower.emit_return(ret_operand, fn_span);
         }
 
+        let final_zone = fn_lower.zone;
         let raw_local_names = fn_lower.local_names;
         let pending_mult_upgrades = fn_lower.pending_mult_upgrades;
         let decide_holes = fn_lower.decide_holes;
         let (mut arena, node_map) = fn_lower.cfg.finish_with_node_map(pending.fn_def_id, 1);
+        if (!pending.has_explicit_ret && effective_ret_type != pending.ret_type)
+            || final_zone != pending.zone
+        {
+            if let Some(sig) = self
+                .module
+                .fn_sigs
+                .iter_mut()
+                .find(|s| s.fn_def_id == pending.fn_def_id)
+            {
+                sig.ret_type = effective_ret_type;
+                if final_zone != pending.zone {
+                    sig.zone = final_zone;
+                    sig.forbid_cow_clone =
+                        final_zone == ZoneTag::ZoneA && sig.unwind_tier == UnwindTier::NoUnwind;
+                }
+            }
+            self.fn_by_name.insert(
+                pending.name.clone(),
+                (pending.fn_def_id, effective_ret_type),
+            );
+        }
         remap_arena_node_ids(&mut arena, &node_map);
         for (raw_id, mult) in pending_mult_upgrades {
             let nid = NodeId(remap_node_raw(raw_id.raw(), &node_map));
@@ -1005,8 +1060,8 @@ struct FnLowerer<'m, 's> {
     fn_name: String,
     zone: ZoneTag,
     cfg: CfgBuilder,
-    scopes: Vec<HashMap<String, VarBinding>>,
-    assigned_vars: HashSet<String>,
+    scopes: Vec<BTreeMap<String, VarBinding>>,
+    assigned_vars: BTreeSet<String>,
     loops: Vec<LoopContext>,
     next_slot_idx: u32,
     local_names: BTreeMap<u32, String>,
@@ -1019,14 +1074,14 @@ impl<'m, 's> FnLowerer<'m, 's> {
         module_lowerer: &'m mut ModuleLowerer<'s>,
         fn_name: &str,
         zone: ZoneTag,
-        assigned_vars: HashSet<String>,
+        assigned_vars: BTreeSet<String>,
     ) -> Self {
         Self {
             module_lowerer,
             fn_name: fn_name.to_string(),
             zone,
             cfg: CfgBuilder::new(),
-            scopes: vec![HashMap::new()],
+            scopes: vec![BTreeMap::new()],
             assigned_vars,
             loops: Vec::new(),
             next_slot_idx: 0,
@@ -1452,7 +1507,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
     // --- Statements & Blocks ---
 
     fn lower_block(&mut self, block: &CstNode) -> (NodeId, TypeId) {
-        self.scopes.push(HashMap::new());
+        self.scopes.push(BTreeMap::new());
         let span = to_debug_span(block.text_range());
         let mut last_val: Option<(NodeId, TypeId)> = None;
 
@@ -1666,9 +1721,32 @@ impl<'m, 's> FnLowerer<'m, 's> {
                     .find_map(|c| first_direct_token(c, SyntaxKind::UpperIdent))
             })
             .map(CstToken::text);
-        let struct_ty = struct_name
+        let mut struct_ty = struct_name
             .and_then(|n| self.module_lowerer.type_by_name.get(n).copied())
             .unwrap_or(TY_UNIT);
+
+        // Detect `{ ..base, field: val }` spread syntax: a `DotDot` token followed by a base expr.
+        let mut spread_base_node: Option<&CstNode> = None;
+        let mut seen_dotdot = false;
+        for elem in node.children() {
+            match elem {
+                CstElement::Token(tok) if tok.kind() == SyntaxKind::DotDot => {
+                    seen_dotdot = true;
+                }
+                CstElement::Node(child) if seen_dotdot && is_expr_or_block(child) => {
+                    spread_base_node = Some(child);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let spread_base = spread_base_node.map(|base_expr| self.lower_expr(base_expr));
+        if struct_ty == TY_UNIT
+            && let Some((_, base_ty)) = spread_base
+        {
+            struct_ty = base_ty;
+        }
+
         let mut named_vals: Vec<(Option<String>, u32)> = Vec::new();
         for finit in children_of_kind(node, SyntaxKind::StructFieldInit) {
             let fname_tok = first_lower_ident_token(finit);
@@ -1686,22 +1764,37 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 named_vals.push((fname, v));
             }
         }
-        let field_vals: Vec<u32> =
-            if let Some(decl_fields) = self.module_lowerer.module.fields_of(struct_ty) {
-                decl_fields
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, (dname, _))| {
-                        named_vals
-                            .iter()
-                            .find(|(n, _)| n.as_deref() == Some(dname.as_str()))
-                            .or_else(|| named_vals.get(idx))
-                            .map_or(NodeId::NONE.raw(), |&(_, v)| v)
-                    })
-                    .collect()
-            } else {
-                named_vals.into_iter().map(|(_, v)| v).collect()
-            };
+        let decl_fields: Option<Vec<(String, TypeId)>> = self
+            .module_lowerer
+            .module
+            .fields_of(struct_ty)
+            .map(<[(String, TypeId)]>::to_vec);
+        let field_vals: Vec<u32> = if let Some(decl_fields) = decl_fields {
+            decl_fields
+                .iter()
+                .enumerate()
+                .map(|(idx, (dname, fty))| {
+                    if let Some(&(_, v)) = named_vals
+                        .iter()
+                        .find(|(n, _)| n.as_deref() == Some(dname.as_str()))
+                    {
+                        v
+                    } else if let Some((base_id, _)) = spread_base {
+                        self.emit_pure(
+                            OpCode::StructProj,
+                            [base_id.raw(), u32::try_from(idx).unwrap_or(0), 0],
+                            *fty,
+                            span,
+                        )
+                        .raw()
+                    } else {
+                        named_vals.get(idx).map_or(NodeId::NONE.raw(), |&(_, v)| v)
+                    }
+                })
+                .collect()
+        } else {
+            named_vals.into_iter().map(|(_, v)| v).collect()
+        };
         self.emit_ext_agg(OpCode::StructNew, &field_vals, struct_ty, span)
     }
 
@@ -1853,25 +1946,36 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let Some(rhs_node) = rhs_opt else {
             return self.lower_expr(lhs_node);
         };
-        let (lhs_val, _) = self.lower_expr(lhs_node);
+        let (lhs_val, lhs_ty) = self.lower_expr(lhs_node);
         if rhs_node.kind() == SyntaxKind::CallExpr {
-            return self.lower_call(rhs_node, Some(lhs_val));
+            return self.lower_call(rhs_node, Some((lhs_val, lhs_ty)));
         }
         if rhs_node.kind() == SyntaxKind::PathExpr
             && let Some(tok) = direct_tokens(rhs_node).next()
         {
-            return self.emit_named_call(tok.text(), &[lhs_val], span);
+            return self.emit_named_call(tok.text(), &[lhs_val], &[lhs_ty], span);
         }
         self.lower_expr(rhs_node)
     }
 
-    fn lower_call(&mut self, node: &CstNode, piped_first_arg: Option<NodeId>) -> (NodeId, TypeId) {
+    fn lower_call(
+        &mut self,
+        node: &CstNode,
+        piped_first_arg: Option<(NodeId, TypeId)>,
+    ) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
         let callee_node = first_expr_child(node);
-        let mut args: Vec<NodeId> = piped_first_arg.into_iter().collect();
+        let mut args: Vec<NodeId> = Vec::new();
+        let mut arg_tys: Vec<TypeId> = Vec::new();
+        if let Some((id, ty)) = piped_first_arg {
+            args.push(id);
+            arg_tys.push(ty);
+        }
         if let Some(list) = child_of_kind(node, SyntaxKind::ArgList) {
             for expr in children_of_kind(list, SyntaxKind::Arg).filter_map(first_expr_child) {
-                args.push(self.lower_expr(expr).0);
+                let (id, ty) = self.lower_expr(expr);
+                args.push(id);
+                arg_tys.push(ty);
             }
         }
         let src = self.module_lowerer.src;
@@ -1882,23 +1986,44 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 c
             }
         });
-        self.emit_named_call(base_callee.map_or("", |c| slice_node(c, src)), &args, span)
+        self.emit_named_call(
+            base_callee.map_or("", |c| slice_node(c, src)),
+            &args,
+            &arg_tys,
+            span,
+        )
     }
 
     fn emit_named_call(
         &mut self,
         callee_name: &str,
         args: &[NodeId],
+        arg_tys: &[TypeId],
         span: DebugSpan,
     ) -> (NodeId, TypeId) {
+        // Polymorphic `print(x)` dispatches `TY_STR` to `WriteStdout` and
+        // numeric/scalar values to `PrintI64` unless shadowed by a user `fn print`.
+        let effective_name =
+            if callee_name == "print" && !self.module_lowerer.fn_by_name.contains_key("print") {
+                if arg_tys.first().copied() == Some(TY_STR) {
+                    "write_stdout"
+                } else {
+                    "print_i64"
+                }
+            } else {
+                callee_name
+            };
+        if matches!(effective_name, "print_i64" | "write_stdout") {
+            self.zone = ZoneTag::ZoneB;
+        }
         let resolved = self
             .module_lowerer
             .fn_by_name
-            .get(callee_name)
+            .get(effective_name)
             .copied()
             .or_else(|| {
                 self.module_lowerer
-                    .resolve_or_register_intrinsic(callee_name)
+                    .resolve_or_register_intrinsic(effective_name)
             });
 
         let (callee_id, ret_ty) = resolved.unwrap_or_else(|| {
@@ -2031,7 +2156,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
         self.emit_branch(cond, body_blk, exit_blk, span);
 
         self.cfg.switch_to_block(body_blk);
-        self.scopes.push(HashMap::new());
+        self.scopes.push(BTreeMap::new());
         if let Some(ident) = ident_pat_name(node) {
             let elem_val =
                 slice_base.map_or(idx_val, |base| self.emit_slice_get(base, idx_val, span));
@@ -2344,7 +2469,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 (None, arm_exprs.last().copied())
             };
 
-            self.scopes.push(HashMap::new());
+            self.scopes.push(BTreeMap::new());
             let pat_cond =
                 pat.and_then(|p| self.lower_pattern_test(p, scrut_val, scrut_ty, arm_span));
             let arm_body_blk = self.cfg.new_block();

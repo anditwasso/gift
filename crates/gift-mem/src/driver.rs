@@ -236,6 +236,7 @@ struct MemDriver<'a> {
     fn_forbid_cow: bool,
     declared_slots: BTreeSet<u32>,
     linear_params: BTreeSet<u32>,
+    linear_values: BTreeSet<u32>,
     loan_holders: BTreeSet<u32>,
     slot_types: BTreeMap<u32, TypeId>,
     slot_places: BTreeMap<u32, Place>,
@@ -255,6 +256,7 @@ impl<'a> MemDriver<'a> {
             fn_forbid_cow: sig.forbid_cow_clone || sig.zone == ZoneTag::ZoneA,
             declared_slots: BTreeSet::new(),
             linear_params: BTreeSet::new(),
+            linear_values: BTreeSet::new(),
             loan_holders: BTreeSet::new(),
             slot_types: BTreeMap::new(),
             slot_places: BTreeMap::new(),
@@ -330,11 +332,7 @@ impl<'a> MemDriver<'a> {
                             .copied()
                             .filter(|ty| !ty.is_none())
                             .or_else(|| self.sig.param_types.get(node.a as usize).copied());
-                        let is_linear = node.meta_decoded().mult_grade() == MultGrade::Linear
-                            || param_ty
-                                .and_then(|ty| self.lookup_type(ty))
-                                .is_some_and(|info| info.is_linear);
-                        if is_linear {
+                        if self.is_type_or_mult_linear(param_ty, node.meta_decoded().mult_grade()) {
                             self.linear_params.insert(node_id);
                             if let Some(ty) = param_ty {
                                 self.slot_types.insert(node_id, ty);
@@ -343,8 +341,30 @@ impl<'a> MemDriver<'a> {
                             let _ = init_trie.mark_init(&Place::local(node_id));
                         }
                     }
-                    OpCode::Alloc | OpCode::ReuseConstruct => {
-                        self.uniqueness.insert(node_id, Uniqueness::Unique);
+                    OpCode::Alloc
+                    | OpCode::ReuseConstruct
+                    | OpCode::Call
+                    | OpCode::TailCall
+                    | OpCode::StructNew
+                    | OpCode::TupleNew
+                    | OpCode::ArrayNew
+                    | OpCode::Phi => {
+                        if matches!(op, OpCode::Alloc | OpCode::ReuseConstruct) {
+                            self.uniqueness.insert(node_id, Uniqueness::Unique);
+                        }
+                        let val_ty = self
+                            .arena
+                            .types
+                            .get(node_idx)
+                            .copied()
+                            .filter(|ty| !ty.is_none());
+                        if self.is_type_or_mult_linear(val_ty, node.meta_decoded().mult_grade()) {
+                            self.linear_values.insert(node_id);
+                            if let Some(ty) = val_ty {
+                                self.slot_types.insert(node_id, ty);
+                            }
+                            init_trie.declare_local(node_id);
+                        }
                     }
                     OpCode::FieldAddr | OpCode::IndexAddr => {
                         let base = self.resolve_place(node.a);
@@ -388,6 +408,11 @@ impl<'a> MemDriver<'a> {
                         push(pair[1]);
                     }
                 }
+                OpCode::StructNew | OpCode::TupleNew | OpCode::ArrayNew => {
+                    for &a in self.arena.ext_slice(node.a, node.b).into_iter().flatten() {
+                        push(a);
+                    }
+                }
                 _ => {
                     for &a in self.arena.ext_slice(node.b, node.c).into_iter().flatten() {
                         push(a);
@@ -420,12 +445,26 @@ impl<'a> MemDriver<'a> {
         )
     }
 
+    fn is_type_or_mult_linear(&self, ty: Option<TypeId>, mult: MultGrade) -> bool {
+        if ty
+            .and_then(|t| self.lookup_type(t))
+            .is_some_and(|info| info.is_linear)
+        {
+            return true;
+        }
+        mult == MultGrade::Linear
+    }
+
+    fn is_linear_ssa(&self, node_id: u32) -> bool {
+        self.linear_params.contains(&node_id) || self.linear_values.contains(&node_id)
+    }
+
     fn is_linear_slot(&self, root: u32) -> bool {
         self.slot_types
             .get(&root)
             .and_then(|&ty| self.lookup_type(ty))
             .is_some_and(|info| info.is_linear)
-            || self.linear_params.contains(&root)
+            || self.is_linear_ssa(root)
     }
 
     fn solve_entry_tries(
@@ -458,14 +497,21 @@ impl<'a> MemDriver<'a> {
                 }
 
                 let mut out_state = in_state;
-                for &node in &self.arena.nodes[blk.node_start..blk.node_end] {
+                for (offset, &node) in self.arena.nodes[blk.node_start..blk.node_end]
+                    .iter()
+                    .enumerate()
+                {
+                    let node_id = index_to_u32(blk.node_start + offset);
                     let Some(op) = node.opcode() else { continue };
                     if Self::op_consumes_linear_param(op) {
                         for op_ref in self.operand_node_refs(op, &node) {
-                            if self.linear_params.contains(&op_ref) {
+                            if self.is_linear_ssa(op_ref) {
                                 let _ = out_state.mark_moved(&Place::local(op_ref));
                             }
                         }
+                    }
+                    if self.linear_values.contains(&node_id) {
+                        let _ = out_state.mark_init(&Place::local(node_id));
                     }
                     match op {
                         OpCode::Store => {
@@ -520,11 +566,14 @@ impl<'a> MemDriver<'a> {
                     );
                 }
                 if Self::op_consumes_linear_param(op)
-                    && self.linear_params.contains(&op_ref)
+                    && self.is_linear_ssa(op_ref)
                     && let Err(err) = trie.mark_moved(&Place::local(op_ref))
                 {
                     self.emit_place_error(span, &err);
                 }
+            }
+            if self.linear_values.contains(&node_id) {
+                let _ = trie.mark_init(&Place::local(node_id));
             }
 
             match op {
@@ -789,6 +838,18 @@ impl<'a> MemDriver<'a> {
                     span,
                     format!(
                         "linear parameter (node {root}) left unconsumed on exit of `{}`",
+                        self.sig.name
+                    ),
+                );
+                continue;
+            }
+            if self.linear_values.contains(&root) {
+                let span = self.span_for_node(root as usize);
+                self.push_diag(
+                    DiagCode::EMemLinearEarlyExit,
+                    span,
+                    format!(
+                        "linear value (node {root}) left unconsumed on exit of `{}`",
                         self.sig.name
                     ),
                 );

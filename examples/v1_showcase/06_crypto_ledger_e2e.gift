@@ -1,26 +1,25 @@
-//! Gift Core v1.0 Showcase 06 — End-to-End Authenticated Crypto Vault Ledger
-//! Combines wire-tagged structs, exhaustive `match` dispatch, bounded `for` loops,
-//! inline `always`/`keep`/`never` (require/ensure) contracts, and constant-time
-//! 256-bit authentication tag verification with zero secret-dependent branching.
+/// Gift Core v1.0 Showcase 06 — End-to-End Authenticated Crypto Vault Ledger
+/// Combines records, exhaustive `match` dispatch, bounded `for` loops, inline
+/// `always`/`keep`/`never` contracts, and constant-time 256-bit tag verification.
 
 /// 256-bit authentication tag represented as four 64-bit words.
 type AuthTag {
-  #1 w0: I64
-  #2 w1: I64
-  #3 w2: I64
-  #4 w3: I64
+  w0: Int
+  w1: Int
+  w2: Int
+  w3: Int
 }
 
-/// Wire-stable double-entry vault ledger state (Zone A, conserved total value).
+/// Double-entry vault ledger state (Zone A, conserved total value).
 type VaultLedger {
-  #1 hot_bal: I64
-  #2 cold_bal: I64
-  #3 total: I64
-  #4 epoch: I64
+  hot_bal: Int
+  cold_bal: Int
+  total: Int
+  epoch: Int
 }
 
 /// Branchless XOR-OR accumulation across all four tag words (0 iff tags match).
-fn ct_tag_diff(expected: AuthTag, actual: AuthTag) -> I64 {
+fn ct_tag_diff(expected: AuthTag, actual: AuthTag) -> Int {
   bind d0 = expected.w0 ^ actual.w0
   bind d1 = expected.w1 ^ actual.w1
   bind d2 = expected.w2 ^ actual.w2
@@ -29,18 +28,17 @@ fn ct_tag_diff(expected: AuthTag, actual: AuthTag) -> I64 {
 }
 
 /// Returns 1 when `expected` and `actual` match, 0 otherwise, using constant-time bit ops.
-/// Safe for all `I64` values including `i64::MIN` under checked arithmetic.
-fn ct_verify_tag(expected: AuthTag, actual: AuthTag) -> I64 {
+fn ct_verify_tag(expected: AuthTag, actual: AuthTag) -> Int {
   bind diff = ct_tag_diff(expected, actual)
   bind folded = ((diff >> 1) & 9223372036854775807) | (diff & 1)
-  bind sign = (0 - folded) >> 63
+  bind sign = (-folded) >> 63
   bind ok = 1 + sign
   keep binary_verdict: ok >= 0
   ok
 }
 
 /// Derives a deterministic 4-word authentication tag over ledger state using a bounded loop.
-fn compute_epoch_tag(hot_bal: I64, cold_bal: I64, epoch: I64, rounds: I64) -> AuthTag {
+fn compute_epoch_tag(hot_bal: Int, cold_bal: Int, epoch: Int, rounds: Int) -> AuthTag {
   always positive_rounds: rounds > 0
   bind s0 = hot_bal ^ 1659022368
   bind s1 = cold_bal ^ 1985229328
@@ -57,7 +55,7 @@ fn compute_epoch_tag(hot_bal: I64, cold_bal: I64, epoch: I64, rounds: I64) -> Au
 }
 
 /// Dispatches settlement fee schedule by tier using `match`.
-fn fee_for_tier(tier: I64, amount: I64) -> I64 {
+fn fee_for_tier(tier: Int, amount: Int) -> Int {
   always non_negative_amount: amount >= 0
   bind fee = match tier {
     1 -> 0
@@ -71,7 +69,7 @@ fn fee_for_tier(tier: I64, amount: I64) -> I64 {
 }
 
 /// Authenticates and settles a hot-to-cold vault transfer while conserving total value.
-fn settle_transfer(ledger: VaultLedger, amount: I64, tier: I64, provided_tag: AuthTag) -> VaultLedger {
+fn settle_transfer(ledger: VaultLedger, amount: Int, tier: Int, provided_tag: AuthTag) -> VaultLedger {
   always positive_amount: amount > 0
   always sufficient_hot_funds: ledger.hot_bal >= amount
   always conserved_input: ledger.hot_bal + ledger.cold_bal == ledger.total
@@ -83,9 +81,9 @@ fn settle_transfer(ledger: VaultLedger, amount: I64, tier: I64, provided_tag: Au
   bind net_move = (amount - fee) * auth_ok
 
   bind next = VaultLedger {
+    ..ledger,
     hot_bal: ledger.hot_bal - net_move,
     cold_bal: ledger.cold_bal + net_move,
-    total: ledger.total,
     epoch: ledger.epoch + auth_ok
   }
   keep conservation_of_value: next.hot_bal + next.cold_bal == next.total
@@ -95,24 +93,16 @@ fn settle_transfer(ledger: VaultLedger, amount: I64, tier: I64, provided_tag: Au
 
 /// Entry point: runs two valid authenticated settlements and one rejected tampered transfer.
 /// Expected deterministic result: 500 + 300 + (200 - 2) + 0 = 998.
-fn main() -> I64 {
-  bind genesis = VaultLedger {
-    hot_bal: 2000,
-    cold_bal: 500,
-    total: 2500,
-    epoch: 1
-  }
+fn main() -> Int {
+  bind genesis = VaultLedger { hot_bal: 2000, cold_bal: 500, total: 2500, epoch: 1 }
 
-  // Settlement 1: Tier 1 (0% fee) transfer of 300 with valid tag -> cold_bal = 800, epoch = 2.
   bind tag1 = compute_epoch_tag(genesis.hot_bal, genesis.cold_bal, genesis.epoch, 4)
   bind step1 = settle_transfer(genesis, 300, 1, tag1)
 
-  // Settlement 2: Tier 2 (1% fee) transfer of 200 (net 198) with valid tag -> cold_bal = 998, epoch = 3.
   bind tag2 = compute_epoch_tag(step1.hot_bal, step1.cold_bal, step1.epoch, 4)
   bind step2 = settle_transfer(step1, 200, 2, tag2)
 
-  // Settlement 3: Tampered tag must be rejected in constant time without mutating balances.
-  bind bad_tag = AuthTag { w0: tag2.w0 ^ 1, w1: tag2.w1, w2: tag2.w2, w3: tag2.w3 }
+  bind bad_tag = AuthTag { ..tag2, w0: tag2.w0 ^ 1 }
   bind final_ledger = settle_transfer(step2, 100, 1, bad_tag)
 
   final_ledger.cold_bal

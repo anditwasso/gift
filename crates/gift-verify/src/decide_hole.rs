@@ -282,6 +282,7 @@ struct HoleConstraintOracle<'a> {
     engine: &'a BuiltinDecisionEngine,
     base_script: &'a SmtScript,
     by_id: BTreeMap<ConstraintId, &'a DecideHoleConstraint>,
+    unknown_reason: Option<UnknownReason>,
 }
 
 impl ConstraintOracle for HoleConstraintOracle<'_> {
@@ -300,7 +301,15 @@ impl ConstraintOracle for HoleConstraintOracle<'_> {
             CheckSatResult::Sat(_) => Ok(true),
             CheckSatResult::Unsat(_) => Ok(false),
             CheckSatResult::Unknown(UnknownReason::BudgetExhausted(b)) => Err(b),
-            CheckSatResult::Unknown(_) => Ok(false),
+            CheckSatResult::Unknown(reason) => {
+                // Fail closed: never treat an inconclusive solver verdict as UNSAT,
+                // otherwise MARCO could fabricate a bogus MUS over satisfiable subsets.
+                self.unknown_reason = Some(reason);
+                Err(BudgetExhausted::OpCountLimit {
+                    used: budget.used_op_count,
+                    max: budget.max_op_count,
+                })
+            }
         }
     }
 }
@@ -322,6 +331,7 @@ fn run_marco_mus(
         engine,
         base_script,
         by_id: by_id.clone(),
+        unknown_reason: None,
     };
     let enumerator = MarcoEnumerator::new(MarcoConfig {
         max_mus: 3,
@@ -329,6 +339,9 @@ fn run_marco_mus(
         prefer_maximal_seeds: true,
     });
     let res = enumerator.enumerate(&ids, &mut oracle, budget);
+    if let Some(reason) = oracle.unknown_reason {
+        return Err(DecideSolveError::Unknown(reason));
+    }
     if let MarcoStatus::BudgetExhausted(b) = res.status {
         return Err(DecideSolveError::BudgetExhausted(b));
     }
@@ -424,7 +437,7 @@ pub fn solve_decide_hole(
                 let Some((next_expr, next_val_term)) =
                     candidate_from_model(&next_model, &meta.hole_var, &hole_sort)
                 else {
-                    break;
+                    return Err(DecideSolveError::UnsupportedType(meta.expected_type));
                 };
                 if !candidates.contains(&next_expr) {
                     candidates.push(next_expr);
@@ -434,12 +447,18 @@ pub fn solve_decide_hole(
             CheckSatResult::Unknown(UnknownReason::BudgetExhausted(b)) => {
                 return Err(DecideSolveError::BudgetExhausted(b));
             }
-            CheckSatResult::Unknown(_) => break,
+            CheckSatResult::Unknown(reason) => {
+                // Fail closed: if uniqueness (`?h != M1`) is inconclusive, never certify UniqueSolution.
+                if candidates.len() == 1 {
+                    return Err(DecideSolveError::Unknown(reason));
+                }
+                break;
+            }
         }
     }
 
     if candidates.len() == 1 {
-        return Ok(DecideHoleOutcome::UniqueSolution(candidates.remove(0)));
+        return Err(DecideSolveError::Unknown(UnknownReason::IncompleteTheory));
     }
     Ok(DecideHoleOutcome::MultipleSolutions(candidates))
 }

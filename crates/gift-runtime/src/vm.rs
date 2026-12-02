@@ -437,6 +437,9 @@ pub struct UpqVm {
     pub gate: CapabilityGate,
     /// Deterministic maximum number of executed instructions before [`VmError::StepLimitExceeded`].
     pub max_steps: u64,
+    /// Optional UTF-8 symbol/string table resolved by [`OpCode::ConstSym`] and
+    /// [`BuiltinIntrinsic::WriteStdout`].
+    pub sym_table: Vec<String>,
 }
 
 impl Default for UpqVm {
@@ -444,6 +447,7 @@ impl Default for UpqVm {
         Self {
             gate: CapabilityGate::deny_all(),
             max_steps: DEFAULT_MAX_STEPS,
+            sym_table: Vec::new(),
         }
     }
 }
@@ -486,6 +490,19 @@ impl UpqVm {
     pub fn with_gate(mut self, gate: CapabilityGate) -> Self {
         self.gate = gate;
         self
+    }
+
+    /// Builder helper attaching a UTF-8 symbol/string table for [`BuiltinIntrinsic::WriteStdout`].
+    #[must_use]
+    pub fn with_sym_table(mut self, sym_table: Vec<String>) -> Self {
+        self.sym_table = sym_table;
+        self
+    }
+
+    /// Returns the currently attached UTF-8 symbol/string table.
+    #[must_use]
+    pub fn sym_table(&self) -> &[String] {
+        &self.sym_table
     }
 
     /// Executes `module`'s entry function (`entry_fn_id`, falling back to `"main"`).
@@ -696,6 +713,13 @@ impl UpqVm {
                             };
                         }
                         OpCode::ConstBool => values[idx] = i64::from(node.a != 0),
+                        OpCode::ConstSym => {
+                            values[idx] = if node.b == 0 {
+                                i64::from(node.a)
+                            } else {
+                                ((u64::from(node.b) << 32) | u64::from(node.a)) as i64
+                            };
+                        }
                         OpCode::Param => {
                             values[idx] = cur_args.get(node.a as usize).copied().unwrap_or(0);
                         }
@@ -822,6 +846,7 @@ impl UpqVm {
                             let callee_id = u64::from(node.a);
                             if let Some(res) = try_exec_special_call(
                                 &self.gate,
+                                &self.sym_table,
                                 module,
                                 callee_id,
                                 &call_args,
@@ -875,6 +900,7 @@ impl UpqVm {
     ) -> Result<i64, VmError> {
         if let Some(res) = try_exec_special_call(
             &self.gate,
+            &self.sym_table,
             module,
             callee_id,
             call_args,
@@ -907,6 +933,7 @@ fn lookup_binop(op: OpCode) -> Option<BinOpFn> {
 
 fn try_exec_special_call(
     gate: &CapabilityGate,
+    sym_table: &[String],
     module: &UpqModule,
     callee_id: u64,
     call_args: &[i64],
@@ -915,7 +942,7 @@ fn try_exec_special_call(
 ) -> Result<Option<i64>, VmError> {
     if let Some(sig) = module.find_sig_by_id(callee_id) {
         if let Some(intrinsic) = BuiltinIntrinsic::from_name(&sig.name) {
-            return exec_builtin(intrinsic, call_args, state).map(Some);
+            return exec_builtin(intrinsic, call_args, sym_table, state).map(Some);
         }
         if sig.name.starts_with("std.") {
             check_capability(gate, &sig.name)?;
@@ -1073,6 +1100,7 @@ fn decode_operands(
 fn exec_builtin(
     intrinsic: BuiltinIntrinsic,
     args: &[i64],
+    sym_table: &[String],
     state: &mut ExecState,
 ) -> Result<i64, VmError> {
     let val = args.first().copied().unwrap_or(0);
@@ -1082,7 +1110,11 @@ fn exec_builtin(
             Ok(0)
         }
         BuiltinIntrinsic::WriteStdout => {
-            let _ = write!(state.stdout, "{val}");
+            if let Some(text) = usize::try_from(val).ok().and_then(|idx| sym_table.get(idx)) {
+                let _ = writeln!(state.stdout, "{text}");
+            } else {
+                let _ = write!(state.stdout, "{val}");
+            }
             Ok(0)
         }
         BuiltinIntrinsic::Trap => Err(VmError::Trap((val & 0xFFFF) as u16)),

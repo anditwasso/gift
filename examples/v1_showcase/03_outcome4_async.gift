@@ -1,41 +1,41 @@
-//! Gift Core v1.0 Showcase 03 — Zone B Outcome4 & BufLease Port Workflow
-//! Demonstrates four-way Outcome4 structured status algebra and linear BufLease port IO.
+/// Gift Core v1.0 Showcase 03 — Zone B Outcome4 & BufLease Port Workflow
+/// Demonstrates untagged domain types, Outcome4 status algebra, and linear BufLease ports.
 
 /// Linear buffer lease token tracked across async port boundaries.
 type BufLease {
-  #1 handle: I64
-  #2 len: I64
-  #3 epoch: I64
+  handle: Int
+  len: Int
+  epoch: Int
 }
 
 /// Four-way structured outcome algebra: tag 1=Ok, 2=Fail, 3=Cancel, 4=Halt.
 type Outcome4 {
-  #1 tag: I64
-  #2 payload: I64
+  tag: Int
+  payload: Int
 }
 
 /// Capability-gated asynchronous channel port operating on BufLease tokens.
 port AsyncChannelPort {
-  fn acquire(size: I64) -> BufLease
+  fn acquire(size: Int) -> BufLease
   fn send_lease(lease: BufLease) -> Outcome4
-  fn release(lease: BufLease) -> I64
+  fn release(lease: BufLease) -> Int
 }
 
 /// Returns 1 when x > 0 and 0 otherwise using branchless arithmetic.
-fn is_pos(x: I64) -> I64 {
+fn is_pos(x: Int) -> Int {
   bind sign = (0 - x) >> 63
   0 - sign
 }
 
 /// Classifies a lease frame (len, epoch) into an Outcome4 tag (1=Ok, 2=Fail, 4=Halt).
-fn classify_lease_tag(len: I64, epoch: I64) -> I64 {
+fn classify_lease_tag(len: Int, epoch: Int) -> Int {
   bind e_ok = is_pos(epoch)
   bind l_ok = is_pos(len)
   4 - (2 * e_ok) - (e_ok * l_ok)
 }
 
 /// Maps an Outcome4 (tag, payload) pair to a deterministic exit code.
-fn outcome_code(tag: I64, payload: I64) -> I64 {
+fn outcome_code(tag: Int, payload: Int) -> Int {
   bind is_ok = is_pos(2 - tag)
   bind is_le2 = is_pos(3 - tag)
   bind is_le3 = is_pos(4 - tag)
@@ -46,19 +46,17 @@ fn outcome_code(tag: I64, payload: I64) -> I64 {
 }
 
 /// Dispatches a bounded lease frame and returns its deterministic Outcome4 code.
-fn dispatch_frame(len: I64, epoch: I64) -> I64 {
-  always positive_epoch: epoch > 0
+fn dispatch_frame(len: Int, epoch: Int) -> Int {
+  always epoch > 0
   bind tag = classify_lease_tag(len, epoch)
   bind is_ok = is_pos(2 - tag)
   bind payload = (is_ok * len) + ((1 - is_ok) * 1)
   bind code = outcome_code(tag, payload)
-  keep non_negative_ok: code >= 0
+  keep code >= 0
   code
 }
 
 /// Entry point executing a deterministic BufLease -> Outcome4 workflow (returns 64).
-fn main() -> I64 {
-  bind len = 64
-  bind epoch = 1
-  dispatch_frame(len, epoch)
+fn main() -> Int {
+  dispatch_frame(64, 1)
 }

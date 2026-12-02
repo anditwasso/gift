@@ -1,0 +1,168 @@
+/// Structured Business Error Catalog -> Multi-Language User Prompt & HTTP Status Mapper.
+/// Maps checkout and payment domain errors across zh-CN, en-US, and ja-JP locales
+/// while guaranteeing valid HTTP 4xx/5xx status codes and non-zero prompt template IDs.
+
+/// Domain payment and checkout failure categories.
+type PaymentError = {
+  | InsufficientBalance
+  | DailyLimitExceeded
+  | CardExpired
+  | RiskBlocked
+  | AccountFrozen
+}
+
+/// Supported customer presentation locales for localized error prompts.
+type Locale = {
+  | ZhCn
+  | EnUs
+  | JaJp
+}
+
+/// User-facing error presentation payload returned by the API gateway.
+type UserErrorPresentation {
+  http_status: Int
+  retryable: Int
+  prompt_template_id: Int
+  support_code: Int
+}
+
+/// Returns the deterministic template namespace offset for each supported locale:
+/// ZhCn = 1000 (zh-CN), EnUs = 2000 (en-US), JaJp = 3000 (ja-JP).
+fn locale_template_offset(locale: Locale) -> Int {
+  bind offset = match locale {
+    Locale.ZhCn -> 1000
+    Locale.EnUs -> 2000
+    Locale.JaJp -> 3000
+    _ -> 2000
+  }
+  keep valid_locale_offset: offset >= 1000
+  offset
+}
+
+/// Maps a domain payment error to its canonical HTTP 4xx status code.
+fn error_http_status(err: PaymentError) -> Int {
+  bind status = match err {
+    PaymentError.InsufficientBalance -> 402
+    PaymentError.DailyLimitExceeded -> 429
+    PaymentError.CardExpired -> 422
+    PaymentError.RiskBlocked -> 403
+    PaymentError.AccountFrozen -> 423
+    _ -> 500
+  }
+  keep valid_http_range: status >= 400 && status <= 599
+  status
+}
+
+/// Returns 1 if the client may retry after user remediation or backoff, else 0.
+fn error_is_retryable(err: PaymentError) -> Int {
+  bind flag = match err {
+    PaymentError.InsufficientBalance -> 1
+    PaymentError.DailyLimitExceeded -> 1
+    PaymentError.CardExpired -> 0
+    PaymentError.RiskBlocked -> 0
+    PaymentError.AccountFrozen -> 0
+    _ -> 0
+  }
+  keep binary_retry_flag: flag >= 0 && flag <= 1
+  flag
+}
+
+/// Returns the canonical base prompt template index (101..105) for a payment error.
+fn error_base_template(err: PaymentError) -> Int {
+  bind base = match err {
+    PaymentError.InsufficientBalance -> 101
+    PaymentError.DailyLimitExceeded -> 102
+    PaymentError.CardExpired -> 103
+    PaymentError.RiskBlocked -> 104
+    PaymentError.AccountFrozen -> 105
+    _ -> 199
+  }
+  keep positive_base_template: base > 0
+  base
+}
+
+/// Returns the stable numeric support reference code for customer service lookup.
+fn error_support_code(err: PaymentError) -> Int {
+  bind code = match err {
+    PaymentError.InsufficientBalance -> 1001
+    PaymentError.DailyLimitExceeded -> 1002
+    PaymentError.CardExpired -> 1003
+    PaymentError.RiskBlocked -> 1004
+    PaymentError.AccountFrozen -> 1005
+    _ -> 1099
+  }
+  keep positive_support_code: code >= 1000
+  code
+}
+
+/// Maps a (PaymentError, Locale) pair to a localized UserErrorPresentation.
+/// Guarantees HTTP 4xx/5xx status range and non-zero localized prompt template ID.
+fn present_payment_error(err: PaymentError, locale: Locale) -> UserErrorPresentation {
+  bind status = error_http_status(err)
+  bind retryable = error_is_retryable(err)
+  bind offset = locale_template_offset(locale)
+  bind base_tpl = error_base_template(err)
+  bind template_id = offset + base_tpl
+  bind support = error_support_code(err)
+  never zero_template: template_id <= 0
+  never invalid_http: status < 400 || status > 599
+  bind out = UserErrorPresentation {
+    http_status: status,
+    retryable: retryable,
+    prompt_template_id: template_id,
+    support_code: support
+  }
+  keep valid_status_out: out.http_status >= 400 && out.http_status <= 599
+  keep positive_template_out: out.prompt_template_id > 0
+  out
+}
+
+/// Evaluates all 5 payment error variants for a single locale and returns a compact check score.
+fn audit_locale_catalog(locale: Locale) -> Int {
+  bind p1 = present_payment_error(PaymentError.InsufficientBalance, locale)
+  bind p2 = present_payment_error(PaymentError.DailyLimitExceeded, locale)
+  bind p3 = present_payment_error(PaymentError.CardExpired, locale)
+  bind p4 = present_payment_error(PaymentError.RiskBlocked, locale)
+  bind p5 = present_payment_error(PaymentError.AccountFrozen, locale)
+
+  bind retry_sum = p1.retryable + p2.retryable + p3.retryable + p4.retryable + p5.retryable
+  bind status_ok = when p1.http_status == 402 && p2.http_status == 429 && p3.http_status == 422 && p4.http_status == 403 && p5.http_status == 423 {
+    10
+  } else {
+    0
+  }
+  bind tpl_ok = when p1.prompt_template_id > 1000 && p5.prompt_template_id == p1.prompt_template_id + 4 {
+    20
+  } else {
+    0
+  }
+  bind support_ok = when p1.support_code == 1001 && p5.support_code == 1005 {
+    10
+  } else {
+    0
+  }
+  status_ok + tpl_ok + support_ok + retry_sum
+}
+
+/// Entry point exercising all 5 error variants across zh-CN, en-US, and ja-JP locales.
+/// Each locale scores 10 (status) + 20 (templates) + 10 (support) + 2 (retryable) = 42.
+/// Cross-locale distinctness adds 10 when zh-CN != en-US != ja-JP template namespaces.
+/// Expected deterministic exit code: 42 + 42 + 42 + 10 = 136.
+fn main() -> Int {
+  bind zh_score = audit_locale_catalog(Locale.ZhCn)
+  bind en_score = audit_locale_catalog(Locale.EnUs)
+  bind ja_score = audit_locale_catalog(Locale.JaJp)
+
+  bind zh_sample = present_payment_error(PaymentError.InsufficientBalance, Locale.ZhCn)
+  bind en_sample = present_payment_error(PaymentError.InsufficientBalance, Locale.EnUs)
+  bind ja_sample = present_payment_error(PaymentError.InsufficientBalance, Locale.JaJp)
+
+  bind distinct_locales = when zh_sample.prompt_template_id == 1101 && en_sample.prompt_template_id == 2101 && ja_sample.prompt_template_id == 3101 {
+    10
+  } else {
+    0
+  }
+  bind total = zh_score + en_score + ja_score + distinct_locales
+  keep valid_exit_code: total > 0 && total <= 255
+  total
+}

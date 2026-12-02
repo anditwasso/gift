@@ -1071,9 +1071,10 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
 fn test_showcase_and_untagged_gift_sources_present() {
     assert!(
         PAYMENT_LEDGER_GIFT_SRC.contains("type Ledger")
-            && PAYMENT_LEDGER_GIFT_SRC.contains("#1 from_bal: I64")
+            && PAYMENT_LEDGER_GIFT_SRC.contains("from_bal: Int")
+            && !PAYMENT_LEDGER_GIFT_SRC.contains("#1")
             && PAYMENT_LEDGER_GIFT_SRC.contains("fn transfer("),
-        "01_payment_ledger.gift must declare wire-tagged Ledger and transfer"
+        "01_payment_ledger.gift must declare pure-intent untagged Ledger and transfer"
     );
     assert!(
         FIB_COMPUTE_GIFT_SRC.contains("fn add_pair(")
