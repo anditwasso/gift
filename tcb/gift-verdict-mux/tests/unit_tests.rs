@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use gift_verdict_mux::*;
 
 fn sample_report(gate: GateId, mk_mask: u16, digest_byte: u8) -> GateReport {

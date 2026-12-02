@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Affine loop dependence analysis (exact `i128` GCD + Banerjee inequality
 //! tests) and deterministic Superword-Level Parallelism (SLP) auto-vectorization
 //! planner over [`UpqFunctionArena`].

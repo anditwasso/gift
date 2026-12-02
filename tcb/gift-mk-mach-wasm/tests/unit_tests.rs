@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use WasmVerifyError::*;
 use gift_mk_mach_wasm::*;
 use gift_tcb_core::EvidenceLevel;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Bit-exact differential equivalence oracle and deterministic `ddmin`
 //! counterexample minimizer (`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md` §2.2 `#45`).
 

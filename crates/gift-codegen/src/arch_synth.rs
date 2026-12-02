@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Rust-0 Architectural Synthesis Engines (`codegen/arch/`, §2.5).
 //!
 //! Deterministically synthesizes Rust 2024 architecture skeletons across six engines:

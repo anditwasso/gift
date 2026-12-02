@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Self-hosted Gift compiler module (ZoneC)
 /// Clean Spec v1.0 ELF64 / Wasm32 object header magic validator and lane emitter
 

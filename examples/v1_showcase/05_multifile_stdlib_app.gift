@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Gift Core v1.0 Showcase 05 — Multi-File Standard Library Linking & Tree-Shaking
 /// Demonstrates linking `std.core.math` and `std.core.num` with reachability pruning.
 

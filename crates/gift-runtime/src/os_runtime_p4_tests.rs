@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `os_runtime` (part 4).
 
 use super::tests_p1::TempSandbox;

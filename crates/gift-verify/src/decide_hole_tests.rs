@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `decide_hole` (three-state `UniqueSolution`, `MultipleSolutions`,
 //! and `Unsatisfiable` with MARCO MUS extraction).
 

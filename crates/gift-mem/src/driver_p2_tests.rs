@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests (part 2) for `gift-mem::driver`.
 
 use gift_ir::module::{TY_I64, TY_UNIT, UpqModule};

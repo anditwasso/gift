@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `elf64` multi-block lowering and end-to-end execution.
 
 fn le_u16(b: &[u8], off: usize) -> u16 {

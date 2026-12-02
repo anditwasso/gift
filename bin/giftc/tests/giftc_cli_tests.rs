@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! End-to-end CLI integration tests for `giftc` (`TEST-SEP` compliant).
 
 use std::fs;

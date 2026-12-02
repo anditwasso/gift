@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `liveness_layout` (part 2: loop layout, record packing & empty inputs).
 
 use super::tests_p1::{TestCfg, field};

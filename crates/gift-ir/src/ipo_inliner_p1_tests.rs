@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `ipo_inliner` (part 1: helpers & basic call-site inlining).
 
 use super::*;

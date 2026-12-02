@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration-style unit tests for `gift-tcb-core` public APIs (`TEST-SEP` compliant).
 
 use core::cmp::Ordering;

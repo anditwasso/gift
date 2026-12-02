@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Debug Adapter Protocol (DAP) stdio server for `giftc debug --dap`.
 //!
 //! Uses strict CRLF `Content-Length: N\r\n\r\n` framing, structured JSON parsing

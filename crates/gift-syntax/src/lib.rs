@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Layer 1 syntax frontend for Gift Core v1.0 (`gift-syntax`, `#![forbid(unsafe_code)]`).
 //!

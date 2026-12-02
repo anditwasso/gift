@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `rust_bindgen`.
 
 use gift_codegen::rust_bindgen::*;

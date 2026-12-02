@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `liveness_layout` (part 1: liveness & Pettis-Hansen basics).
 
 use super::*;

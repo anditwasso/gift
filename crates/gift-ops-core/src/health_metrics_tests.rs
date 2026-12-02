@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `health_metrics` (Prometheus metric rendering, label escaping, and health probes).
 
 use super::*;

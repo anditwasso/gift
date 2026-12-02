@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Real, deterministic WebAssembly 1.0 (`.wasm`) binary compiler from
 //! [`gift_ir::module::UpqModule`].
 //!

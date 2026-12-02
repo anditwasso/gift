@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Wall 1 Layer 2 memory and ownership analyzer (`gift-mem`, `#![forbid(unsafe_code)]`).
 //!

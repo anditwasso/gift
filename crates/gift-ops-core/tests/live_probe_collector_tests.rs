@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Live TCP loopback integration tests for `gift_ops_core::health_metrics`
 //! (`/livez`, `/readyz`, `/metrics`) and `gift_ops_core::sre_ops` OTLP JSON export.
 

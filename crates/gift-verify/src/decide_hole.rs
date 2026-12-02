@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! First-class `decide` hole solver and MARCO MUS/MCS explanation engine
 //! (`spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md` §4.3).
 //!

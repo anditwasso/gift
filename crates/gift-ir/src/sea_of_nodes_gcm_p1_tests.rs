@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `sea_of_nodes_gcm` (part 1: builder, loop helpers, and hoisting).
 
 use super::*;

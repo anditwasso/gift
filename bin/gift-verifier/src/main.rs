@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Independent zero-dependency Wall 2 Trusted Computing Base (TCB) verifier CLI.
 //!
 //! Verifies `GFC3-v1` proof certificates (`--verify-gfc3`), raw Zone A Rust-0 source

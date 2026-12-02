@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `gift-mk-mach-rv64` (separated from `src/` per Wall 2 hygiene).
 
 use gift_mk_mach_rv64::{

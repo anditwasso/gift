@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Cytron dominance frontiers, minimal/pruned SSA construction, and
 //! Briggs/Rideau Out-of-SSA parallel-copy sequentialization.
 

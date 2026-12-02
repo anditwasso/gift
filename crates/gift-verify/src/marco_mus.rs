@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Deterministic MARCO MUS/MSS enumerator and QuickXplain core shrinker
 //! metered via [`crate::VerifyBudget`] with zero external dependencies.
 

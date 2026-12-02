@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Gift Core v1.0 Showcase 04 — Zone A Constant-Time MAC Tag Verification
 /// Demonstrates branchless XOR-OR accumulation with zero secret-dependent control flow.
 

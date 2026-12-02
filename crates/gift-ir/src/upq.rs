@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Frozen 16-byte `UpqNode` GPQ-SSA spine, 9-table SoA `UpqFunctionArena`,
 //! and `S4` `UpqViewV1` (208B) layout.
 //!

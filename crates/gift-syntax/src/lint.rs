@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Clean Spec v1.0 static hygiene linter and deterministic OASIS SARIF 2.1.0 emitter.
 //!

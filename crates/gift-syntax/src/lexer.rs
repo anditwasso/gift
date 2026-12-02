@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Single-pass SWAR-accelerated lossless lexer for Gift Core v1.0.
 //!
 //! Pure Rust `std`, zero external crates, `#![forbid(unsafe_code)]` compatible.

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Five-axis negative capability lattice (`CapMask` / `CapLattice`) for Gift Core v1.0.
 //!

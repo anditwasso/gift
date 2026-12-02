@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Round 7 (D07) CLI integration tests for real file/flag inputs across `gift-ops`.
 
 #![forbid(unsafe_code)]

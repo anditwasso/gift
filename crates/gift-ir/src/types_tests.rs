@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for canonical [`GiftTy`] algebra and [`TypeLayout`] calculations.
 
 use super::*;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Soundness tests for `gift-mem` (Track R6-T01):
 //! definite assignment, structural `IrTypeInfo.is_linear` single-consumption,
 //! Zone A 16 KiB stack bound, cross-block NLL `DropReuse -> CowFallback`,

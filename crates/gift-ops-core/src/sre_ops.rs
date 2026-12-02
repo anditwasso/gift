@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Day-2 SRE operations: zero-dependency SPDX 2.3 and CycloneDX 1.5 SBOM generation,
 //! ABI-keyed offline sysroot manifests, signed publish receipts, GDPR PITR scrub replay,
 //! deterministic chaos summaries, Prometheus/OTLP telemetry export, and latency calibration.

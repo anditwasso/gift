@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `gift-mk-memir` (Gate 2 linear consumption, aliasing, independent stack recomputation, and Perceus reuse).
 
 use gift_mk_memir::*;

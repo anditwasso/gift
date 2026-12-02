@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `wire` (part 4: GFTSPAN1 and causal quadruple provenance).
 
 use super::p1_tests::{patch, rt_vec};

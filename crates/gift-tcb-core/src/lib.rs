@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Zero-dependency `#![no_std]` Wall 2 Trusted Computing Base (TCB) core library.
 //!
 //! Provides the canonical evidence-level lattice, bounded micro-kernel identifiers,

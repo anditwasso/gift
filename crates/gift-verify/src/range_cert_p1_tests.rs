@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests (part 1) for `range_cert`.
 
 use super::*;

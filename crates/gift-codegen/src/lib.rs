@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Multi-target code generator for Gift GPQ-SSA (`UpqModule`) lowering.
 //!
 //! Implements direct native machine-code emission (`x86_64`, `aarch64`, `riscv64`),

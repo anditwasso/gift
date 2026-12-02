@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! SSA Chordal LexBFS-PEO Exact Coloring + George & Appel Iterated Register
 //! Coalescing (IRC) Register Allocator for `GPQ-SSA` (`UpqFunctionArena`).
 //!

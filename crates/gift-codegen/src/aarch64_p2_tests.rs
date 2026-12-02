@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `aarch64` (part 2: Pettis-Hansen layout and peephole passes).
 
 use super::*;

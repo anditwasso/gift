@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Clinical Dosage Safety Guard — Contraindication Veto & Ceiling Enforcer.
 /// Enforces single-dose ceilings, cumulative 24-hour daily ceilings, renal eGFR dose
 /// reduction, and hard allergy vetoes (`approved_mg == 0`) with compile-time contracts.

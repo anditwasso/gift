@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `rust0_masterpiece`.
 
 use super::*;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `sota_wheels_synth`.
 
 use super::*;

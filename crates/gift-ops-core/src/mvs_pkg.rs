@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Minimal Version Selection (MVS), `GFCAS2-Pkg` content-addressed lockfile,
 //! supply-chain Effect Manifest gate, and offline sysroot manager.
 

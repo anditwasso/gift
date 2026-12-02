@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! End-to-end DAP stdio protocol integration tests for `giftc debug --dap` (`R8-T2`).
 //!
 //! Verifies strict CRLF `\r\n\r\n` framing, structured JSON parsing, `setBreakpoints`,

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 #![allow(clippy::needless_lifetimes, clippy::collapsible_match)]
 //! Type declaration, record layout (`synthesize_struct_repr`), wire-tag synthesis,
 //! and enum variant registration (`UpqModule::register_enum_variants`) for CST lowering.

@@ -3,7 +3,7 @@
 
 # Gift Lean 4 Formal Theorem Index
 
-Deterministically generated from `proofs/lean4/` and [`spec/machine/proof_registry_v1.json`](../spec/machine/proof_registry_v1.json). Total indexed: **96 `.lean` files**, **1,775 public `theorem` declarations**, **31,757 lines**, **0 `sorry`/`admit` hits** (toolchain `leanprover/lean4:v4.36.0`).
+Deterministically generated from `proofs/lean4/` and [`spec/machine/proof_registry_v1.json`](../spec/machine/proof_registry_v1.json). Total indexed: **96 `.lean` files**, **1,775 public `theorem` declarations**, **31,768 lines**, **0 `sorry`/`admit` hits** (toolchain `leanprover/lean4:v4.36.0`).
 
 - **Pinned Axiom Audit Baseline**: `PASS` — **26,731** declarations across **83** modules (`allowed_axioms = ['propext', 'Classical.choice', 'Quot.sound']`). Run `just proofs` to re-verify on the Lean kernel.
 - **Proof-Tier Scope**: These Lean 4 modules verify **Level 1 (L1) abstract formal models**. See [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md) and [OPEN_GAPS.md](../OPEN_GAPS.md) for the boundary between L1 abstract models, L2 per-artifact verification, and L3 native refinement.
@@ -19,10 +19,10 @@ Deterministically generated from `proofs/lean4/` and [`spec/machine/proof_regist
 | `Security` | TINI & Capability Isolation | Noninterference (`@ct` TINI, `Gift07`), capability sandbox, Zone C panic firewall, ReBAC, Merkle/SLSA binding | 8 | 121 | 1,901 |
 | `Wall2` | L2 Wall 2 & Proof Checkers | Wall 2 `GFC1/GFC3` proof checking, interval/poly-cone certs, MARCO MUS, CHC, Hop-4 Rust-0 & LSP | 8 | 174 | 2,633 |
 | `Integration` | 16-Cell Fusion (`G-01..20`) | Cross-feature closure, Four Tracks, 16-Cell Fusion, V3 closure, Speed Pareto | 9 | 180 | 4,317 |
-| `V1` | Clean Spec v1.0 Distilled Core | Frozen 21-word grammar, `lambda_GUA` purified core, adjoint effect calculus, epoch migration L1, Wall 2 & CT | 11 | 191 | 2,884 |
+| `V1` | Clean Spec v1.0 Distilled Core | Frozen 21-word grammar, `lambda_GUA` purified core, adjoint effect calculus, epoch migration L1, Wall 2 & CT | 11 | 191 | 2,895 |
 | `Audit` | Mechanical TCB Audit Gate | Standard Lean kernel axiom audit (`AxiomCheck`: `propext`, `Classical.choice`, `Quot.sound` only) + golden vectors | 2 | 35 | 1,139 |
 | `Root` | Domain Index Modules | Top-level domain barrel imports (`Gift.Core`, `Gift.Wall2`, ..., `Gift`) | 9 | 0 | 111 |
-| **Total** | **All 10 Lean Domains (`0 sorry`)** | **Full L1 Abstract Model Suite** | **96** | **1,775** | **31,757** |
+| **Total** | **All 10 Lean Domains (`0 sorry`)** | **Full L1 Abstract Model Suite** | **96** | **1,775** | **31,768** |
 
 ## 2. All 96 Lean 4 Modules
 
@@ -99,17 +99,17 @@ Deterministically generated from `proofs/lean4/` and [`spec/machine/proof_regist
 | `Integration` | [`Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean`](lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) | 11 | 210 | `repo_94d27b90` |
 | `Integration` | [`Gift/Integration/Gift65_Rust0SpeedPareto.lean`](lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean) | 16 | 255 | `repo_94d27b90` |
 | `Integration` | [`Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean`](lean4/Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean) | 48 | 1,142 | `repo_94d27b90 (patched on fusion)` |
-| `V1` | [`Gift/V1/AdjointEffectCalculus.lean`](lean4/Gift/V1/AdjointEffectCalculus.lean) | 10 | 217 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/EpochMigrationL1.lean`](lean4/Gift/V1/EpochMigrationL1.lean) | 4 | 122 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/GaloisMBSEReflection.lean`](lean4/Gift/V1/GaloisMBSEReflection.lean) | 5 | 55 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/Grammar21WordLL1.lean`](lean4/Gift/V1/Grammar21WordLL1.lean) | 24 | 279 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/LambdaGuaPurifiedCore.lean`](lean4/Gift/V1/LambdaGuaPurifiedCore.lean) | 37 | 429 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/MemoryPerceusAndForkJoin.lean`](lean4/Gift/V1/MemoryPerceusAndForkJoin.lean) | 22 | 312 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/Round15CoreTheorems.lean`](lean4/Gift/V1/Round15CoreTheorems.lean) | 11 | 213 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/SpacetimeAdjoint.lean`](lean4/Gift/V1/SpacetimeAdjoint.lean) | 12 | 218 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/ToolchainCapsAndDDC.lean`](lean4/Gift/V1/ToolchainCapsAndDDC.lean) | 17 | 215 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/UpqSpineAndWireABI.lean`](lean4/Gift/V1/UpqSpineAndWireABI.lean) | 30 | 443 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/Wall2TCBAndCTSignal.lean`](lean4/Gift/V1/Wall2TCBAndCTSignal.lean) | 19 | 381 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/AdjointEffectCalculus.lean`](lean4/Gift/V1/AdjointEffectCalculus.lean) | 10 | 218 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/EpochMigrationL1.lean`](lean4/Gift/V1/EpochMigrationL1.lean) | 4 | 123 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/GaloisMBSEReflection.lean`](lean4/Gift/V1/GaloisMBSEReflection.lean) | 5 | 56 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/Grammar21WordLL1.lean`](lean4/Gift/V1/Grammar21WordLL1.lean) | 24 | 280 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/LambdaGuaPurifiedCore.lean`](lean4/Gift/V1/LambdaGuaPurifiedCore.lean) | 37 | 430 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/MemoryPerceusAndForkJoin.lean`](lean4/Gift/V1/MemoryPerceusAndForkJoin.lean) | 22 | 313 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/Round15CoreTheorems.lean`](lean4/Gift/V1/Round15CoreTheorems.lean) | 11 | 214 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/SpacetimeAdjoint.lean`](lean4/Gift/V1/SpacetimeAdjoint.lean) | 12 | 219 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/ToolchainCapsAndDDC.lean`](lean4/Gift/V1/ToolchainCapsAndDDC.lean) | 17 | 216 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/UpqSpineAndWireABI.lean`](lean4/Gift/V1/UpqSpineAndWireABI.lean) | 30 | 444 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/Wall2TCBAndCTSignal.lean`](lean4/Gift/V1/Wall2TCBAndCTSignal.lean) | 19 | 382 | `clean_spec_v1` |
 | `Audit` | [`Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean) | 0 | 221 | `repo_94d27b90 (patched on fusion)` |
 | `Audit` | [`Audit/GoldenVectors.lean`](lean4/Audit/GoldenVectors.lean) | 35 | 918 | `repo_94d27b90 (patched on fusion)` |
 | `Root` | [`Gift.lean`](lean4/Gift.lean) | 0 | 14 | `repo_94d27b90 (patched on fusion)` |

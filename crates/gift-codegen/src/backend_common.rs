@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Shared target-independent native backend foundation for `GPQ-SSA` (`UpqFunctionArena`)
 //! and native binary containers (`elf64`, `macho64`, `pe64`).
 //!

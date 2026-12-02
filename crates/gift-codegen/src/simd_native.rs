@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Real native SIMD machine-code emitter for x86-64 (SSE2 / AVX2 VEX-encoded)
 //! and AArch64 (NEON 128-bit Advanced SIMD), plus direct SLP lowering bridges
 //! consuming [`gift_ir::polyhedral_vec::SlpPack`] plans.

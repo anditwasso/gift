@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const STORAGE_CLASS_WORKGROUP: u32 = 4;
 use gift_mk_gpu_spirv::*;
 use gift_tcb_core::EvidenceLevel;

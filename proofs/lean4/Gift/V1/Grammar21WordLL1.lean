@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- Gift Core v1.0 L1: 21-word lexicon, Pratt-18, LL(1) disjointness, DelimStack ASI, Pareto optimality.
 set_option autoImplicit false
 

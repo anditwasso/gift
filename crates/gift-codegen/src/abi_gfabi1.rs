@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! `GFABI1` stable memory layout engine (no reordering, no niche compression, `ZERO-PAD-INVARIANT`,
 //! 24-byte `Outcome4`, 1-byte ZST sentinel, primitive scalars `U8..U128`/`I8..I128`/`F32`/`F64`,
 //! fixed arrays `[T; N]`, borrowed slices `&[T]`, tagged payload enums, and `VWT_v1`/`PWT_v1`

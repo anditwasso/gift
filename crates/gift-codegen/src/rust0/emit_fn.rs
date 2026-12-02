@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Rust-0 function body lowering, structured CFG emission, and `main()` entry-point synthesis.
 
 use core::fmt::Write as _;

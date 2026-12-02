@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Round 7 Track D07 integration tests for `UpqVm` float/cast/enum/switch/`.rodata`,
 //! `c_abi` buffer/zero-pad/secret boundary hardening, and `dst_runtime` frame export.
 

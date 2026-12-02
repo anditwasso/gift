@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `wire` (part 1: helpers, Outcome4, PrefixVarint4, GFUPQ1, GFI2).
 
 use super::*;

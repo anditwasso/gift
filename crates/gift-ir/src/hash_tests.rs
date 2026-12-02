@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `hash`.
 
 use core::fmt::Write as _;

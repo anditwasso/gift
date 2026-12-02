@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Pure-Rust FIPS 180-4 SHA-256, BLAKE3, and Gift Core v1.0 domain-separated hashing.
 
 #![forbid(unsafe_code)]

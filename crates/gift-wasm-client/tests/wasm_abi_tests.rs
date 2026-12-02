@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Host-side integration tests for `gift-wasm-client` Playground RPC and ABI invariants.
 
 use gift_wasm_client::{

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! LSP 3.17 `textDocument/codeAction` quick-fixes and `textDocument/semanticTokens/full` provider.
 
 use std::collections::{BTreeSet, HashMap};

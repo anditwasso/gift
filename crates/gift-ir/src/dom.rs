@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! `Hybrid-SemiNCA-BLT` dominator tree, dominance frontiers, Tarjan SCC, and
 //! natural loop analysis over a `GPQ-SSA` control-flow graph (`CfgView`).
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Distributed Circuit Breaker & Bounded Exponential Backoff Retry Saga.
 /// Enforces fail-closed short-circuiting during open cooldown windows,
 /// half-open probe recovery thresholds, and strictly bounded retry backoff delays.

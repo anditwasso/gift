@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Rust-0 three-zone (`core_domain` / `app_workflow` / `host_runtime`) workspace and Zone C emitter.
 
 use core::fmt::Write as _;

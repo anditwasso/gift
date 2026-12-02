@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Steensgaard almost-linear points-to alias analysis, intra-procedural escape
 //! analysis, and Scalar Replacement of Aggregates (SROA) over [`UpqFunctionArena`].
 

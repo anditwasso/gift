@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `sccp_gvn_licm` (part 1: IR builder and basic SCCP tests).
 
 use super::*;

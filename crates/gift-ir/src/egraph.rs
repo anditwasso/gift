@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Deterministic Fuel-Bounded E-Graph Equality Saturation & Congruence Closure
 //! Optimizer for GPQ-SSA (`UpqFunctionArena` / `UpqModule`).
 //!

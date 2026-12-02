@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Exact checked 256-bit signed two's-complement arithmetic for Wall 2 proof checking.
 //!
 //! All arithmetic operations are total and overflow-checked (`Option<I256>`), using

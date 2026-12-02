@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `polyglot_bindgen`.
 
 use gift_codegen::polyglot_bindgen::*;

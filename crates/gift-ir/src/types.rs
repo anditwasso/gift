@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Canonical multi-type algebra and ABI layout engine (`gift-ir`).
 //!
 //! Escapes the `I64`-only scalar universe by providing a zero-dependency,

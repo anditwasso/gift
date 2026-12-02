@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Zero-Cost `PersistedCps` Resumable State-Machine & Axiom A2 Cross-Epoch
 //! Checkpoint Emitter for `GPQ-SSA` (`gift-ir`).
 //!

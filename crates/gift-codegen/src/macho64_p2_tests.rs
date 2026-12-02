@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `macho64` (part 2).
 
 use super::p1_tests::sample_module;

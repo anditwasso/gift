@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Stdio JSON-RPC 2.0 server loops for LSP 3.17 (`Content-Length` framed)
 //! and MCP (newline-delimited) backed by [`WorkspaceIndex`].
 

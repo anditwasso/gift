@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! 2-Stage PGO / BOLT Profile Ingestion, C3 Call-Chain Clustering, ExtTSP Locality Scoring,
 //! and Cold Error-Path Outlining (`#28` in `RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`).
 //!

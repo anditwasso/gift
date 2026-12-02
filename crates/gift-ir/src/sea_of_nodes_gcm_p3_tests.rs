@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `sea_of_nodes_gcm` (part 3: apply_gcm module/function and fallback).
 
 use super::p1_tests::{B0, B1, B2, TY_BOOL, TY_I64, TestBuilder, build_hoist_loop_fn};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// std.outbox — Transactional Inbox/Outbox with DISPATCHING fence
 /// Zone: ZoneB | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)

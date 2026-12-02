@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Layer 1 type-checking and lattice foundations for Gift Core v1.0 (`gift-typeck`).
 //!

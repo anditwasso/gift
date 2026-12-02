@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Lossless LL(1) + 18-level Pratt parser for Gift Core v1.0 (`gift-syntax`).
 //!
 //! Pure Rust `std` (plus workspace `gift-ir`), zero external crates, `#![forbid(unsafe_code)]`.

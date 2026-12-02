@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Linux x86-64 ELF64 executable emitter (`PT_LOAD` RX at `0x401000` + `PT_GNU_STACK` RW).
 //! Zero external crates; `#![forbid(unsafe_code)]` inherited from crate root.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Production capability-gated real OS I/O host adapter (`OsIoHost`).
 //!
 //! Enforces fail-closed capability bitmask gating (`OsCapabilities`), strict

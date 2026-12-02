@@ -2,7 +2,7 @@ version = 1
 
 [[annotations]]
 path = "**"
-precedence = "override"
+precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Jy Yang"
 SPDX-License-Identifier = "MPL-2.0"
 
@@ -13,7 +13,7 @@ SPDX-FileCopyrightText = "2026 Jy Yang"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
-path = ["spec/machine/**"]
+path = ["spec/machine/**", "docs/i18n/GLOSSARY.toml", "docs/i18n/I18N_LOCK.json"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Jy Yang"
 SPDX-License-Identifier = "MPL-2.0"

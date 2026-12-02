@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `persisted_cps_emit`.
 
 use std::collections::BTreeSet;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Ejectable Rust-0 code generation, compiler-derived range analysis,
 //! and 16-rule (`R01`–`R16`) `10,000 bps` Static Quality Auditor.
 //!

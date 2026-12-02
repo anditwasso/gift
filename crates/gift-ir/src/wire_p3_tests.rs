@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `wire` (part 3: GFCBOR1, GFTREC01, GSP2, and S1-S4 seams).
 
 use super::p1_tests::{patch, rt_fixed, rt_vec};

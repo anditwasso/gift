@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `repr_synth` (part 1: integer reprs and wire tags).
 
 use super::*;

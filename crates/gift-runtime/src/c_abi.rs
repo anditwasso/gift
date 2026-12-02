@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Zero-unsafe `#[repr(C)]` native host ABI bridge (`NativeHostAbi` / `NativeHostRuntime`).
 //!
 //! Exposes [`GenerationalArena`], [`OsIoHost`], and [`StructuredScheduler`] to native-compiled

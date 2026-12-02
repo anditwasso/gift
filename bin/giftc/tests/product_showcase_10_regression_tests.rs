@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Regression tests verifying all 10 `examples/product_showcase/` pure-intent business
 //! domains pass hygiene checks, `giftc check --verify`, and `giftc run` with exact
 //! deterministic golden exit codes.

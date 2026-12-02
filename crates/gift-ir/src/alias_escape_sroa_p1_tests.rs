@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `alias_escape_sroa` (part 1: Steensgaard & escape analysis).
 
 use super::*;

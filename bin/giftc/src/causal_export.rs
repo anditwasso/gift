@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Cross-layer causal quadruple (`gift.causal_quadruple.v1`) JSONL exporter and
 //! `--llm-compact` diagnostic/patch formatter for `giftc`.
 //!

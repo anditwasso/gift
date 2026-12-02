@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `aarch64` (part 3: compare/ALU fusion and branchless CSEL).
 
 use super::*;

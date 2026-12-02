@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Gate 2: L1-MemIR linear consumption, aliasing, stack-bound, and Perceus reuse verifier.
 //!
 //! Checks:

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Blocks, statements, and 18-level Pratt expression parser (`when`, `match`, `for`, lambdas,
 //! record spread `{ ..base, field: val }`, and `BreakNoBlock` / `ExprNoStruct` disambiguation).
 

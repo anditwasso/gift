@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Maranget usefulness-matrix pattern exhaustiveness and reachability checker.
 //! Pure Rust `std` only; uses `BTreeSet` for 100% deterministic witness ordering.
 

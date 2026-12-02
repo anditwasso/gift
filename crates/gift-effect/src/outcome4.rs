@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Canonical four-way structured-concurrency outcome (`Outcome4<T, E>`) and
 //! strict linear resource (`Box1` / `LinearObligation`) LIFO unwind tracker.
 //! Aligns with `spec/02` §4.2, `spec/03` §2.1 & §2.4, and `spec/07` (`GFABI1`).

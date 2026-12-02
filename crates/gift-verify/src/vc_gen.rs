@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Real `UpqModule` contract-to-VC compiler, dual-witness anti-tautology checker,
 //! and AARA binomial potential verification pipeline (RFC-002 Pillar 1).
 //!

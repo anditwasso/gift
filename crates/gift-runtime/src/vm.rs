@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! In-process deterministic `GPQ-SSA` virtual machine (`UpqVm`) executing
 //! [`gift_ir::module::UpqModule`] directly with checked integer arithmetic,
 //! step-budget metering, fail-closed capability gating, captured `stdout`,

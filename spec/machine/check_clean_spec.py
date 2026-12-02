@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Mechanical zero-drift, byte-layout, Lean4, diagnostic-registry, and real LL(1) BNF verifier for Gift Core v1.0 Clean Spec."""
 
 import json

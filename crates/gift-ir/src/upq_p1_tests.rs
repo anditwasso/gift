@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `upq` (part 1: opcodes, meta, flags, vec desc, node roundtrip).
 
 use super::*;

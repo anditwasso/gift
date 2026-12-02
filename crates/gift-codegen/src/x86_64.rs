@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Direct x86-64 machine-code assembler and `UpqModule` lowering engine.
 //!
 //! Emits native x86-64 machine code for both System V AMD64 (`SysV`) and

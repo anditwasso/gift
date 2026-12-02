@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Static syntax validator, jargon linter, dual-theme SVG renderer, and mount checker for Gift diagrams.
 
 Usage:

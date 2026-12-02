@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `async_sched` (part 2).
 
 use super::tests_p1::{done_step, mk_sched, yield_step, yield_then_complete};

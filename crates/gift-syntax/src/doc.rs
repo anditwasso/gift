@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Documentation extractor, 5-mode doctest parser, and Markdown generator for Gift Core v1.0.
 //!

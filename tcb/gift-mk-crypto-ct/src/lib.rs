@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Tier 2 Profile: Wall 2C v2 (`G-CT-1..4`) constant-time `.text.gift_ct` micro-kernel.
 
 #![no_std]

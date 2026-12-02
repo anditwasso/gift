@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! End-to-end native & Wasm-Det codegen integration tests for `UpqModule`.
 //!
 //! Builds a real `gift_ir::module::UpqModule` (`fn main() -> I64 { 20 + 22 }`)

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Left-factored LL(1) pattern parsing (`.Variant`, `A | B` or-patterns, `{ x, .. }` rest
 //! patterns) and strict LL(1) type expression parsing with lossless `>>` splitting.
 

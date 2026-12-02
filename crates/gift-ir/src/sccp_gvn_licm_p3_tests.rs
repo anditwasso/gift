@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `sccp_gvn_licm` (part 3: algebraic identities and branch/phi pruning).
 
 use super::p1_tests::{IrB, op_of};

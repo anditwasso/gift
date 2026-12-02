@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Three-Way Financial Ledger Reconciliation (Internal Ledger vs PSP vs Bank Settlement).
 /// Classifies settlement entries deterministically, proves conservation of reconciled
 /// item counts and non-negative variance/settlement totals, and verifies exact fee conservation

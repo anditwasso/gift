@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Pure-Intent Representation Synthesizer: sound integer bit-width narrowing,
 //! multi-width scalar (`U128`/`I128`/`F32`/`F64`) and tagged-enum layouts matching
 //! `GFABI1` descending-alignment rules, deterministic wire-tag synthesis, and

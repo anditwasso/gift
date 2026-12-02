@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `gift_codegen::backend_common`.
 
 use gift_codegen::backend_common::*;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Zero-heap-allocation, fixed-capacity deterministic collections for Zone A (`GAP-P0-2` fix).
 //!
 //! Provides [`CapacityError`], [`BoundedVec`], [`BoundedMap`], and [`BoundedSet`] in 100% safe

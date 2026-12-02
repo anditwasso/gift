@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Gate 3: x86-64 machine-code safety verifier micro-kernel.
 //!
 //! Enforces:

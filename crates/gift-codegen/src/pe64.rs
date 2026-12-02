@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Pure zero-dependency Windows x86-64 PE32+ (`.exe`) executable emitter and structural validator.
 //! Emits deterministic CUI PE32+ binaries with `.text` (RX), `.idata` (RW) importing
 //! `kernel32.dll!{ExitProcess, GetStdHandle, WriteFile}`, and optional `.bss` (RW) arena.

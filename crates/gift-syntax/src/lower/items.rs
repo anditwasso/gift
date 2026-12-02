@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 #![allow(clippy::needless_lifetimes, clippy::collapsible_match)]
 //! Top-level item, function, contract, port, unit, and lambda lowering for CST-to-UPQ.
 

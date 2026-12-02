@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Multi-target codegen (`elf64`, `pe64`, `aarch64`, `macho64`, `riscv64`, `wasm`, `spirv`,
 //! `rust0`, `cranelift`), C-shim linking, workspace ejection, and IR inspection helpers for `giftc`.
 

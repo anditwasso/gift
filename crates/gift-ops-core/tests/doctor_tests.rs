@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `gift_ops_core::doctor`.
 
 use gift_ops_core::doctor::*;

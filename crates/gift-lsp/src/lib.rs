@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Incremental Language Server Protocol (LSP) & AI-Native MCP server (`gift-lsp`, `#![forbid(unsafe_code)]`).
 //!
 //! Implements JSON-RPC transport ([`json_rpc`]), incremental workspace symbol and

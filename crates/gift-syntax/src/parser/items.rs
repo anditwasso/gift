@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Top-level compilation unit and item declarations (`bind`, `type`, `fn`, `port`, `unit`,
 //! contracts, and `check`) for the Gift Core v1.0 LL(1) parser.
 

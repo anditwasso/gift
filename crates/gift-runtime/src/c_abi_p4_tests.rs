@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `c_abi` (part 4).
 
 use super::tests_p1::{TempSandbox, encode_write_payload};

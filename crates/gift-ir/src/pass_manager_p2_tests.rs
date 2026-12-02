@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `pass_manager` (part 2: full pipeline builder, determinism & idempotence).
 
 use super::tests_p1::{

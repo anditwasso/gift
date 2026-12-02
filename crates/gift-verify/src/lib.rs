@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Wall 1 Layer 2 formal verification engine (`gift-verify`, `#![forbid(unsafe_code)]`).
 //!

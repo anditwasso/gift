@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Fail-closed 4-gate Wall 2 Verdict Multiplexer (`#![no_std]`, zero external dependencies).
 //!
 //! Aggregates independent [`GateReport`] receipts across `Gate1Gfc3..Gate4Domain`,

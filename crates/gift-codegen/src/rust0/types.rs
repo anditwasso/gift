@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Rust-0 zero-heap domain type synthesis, layout classification, and scalar type mapping.
 
 use core::fmt::Write as _;

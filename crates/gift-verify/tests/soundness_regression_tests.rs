@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Soundness regression tests for `gift-verify` (`vc_gen`, `smtlib`, `portfolio`, and `decide_hole`).
 //!
 //! Verifies fail-closed cross-contract contradiction detection in

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unified single-entry middle-end [`PassManager`] for Gift Core v1.0 GPQ-SSA IR.
 //!
 //! Orchestrates the deterministic eight-stage optimization pipeline over [`UpqModule`]

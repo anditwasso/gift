@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `e2e_bridge`.
 
 use super::{emit_verified_farkas_certificate, emit_verified_rup_certificate};

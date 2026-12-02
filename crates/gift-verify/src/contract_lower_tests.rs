@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for real `.gift` contract lowering and dual-witness anti-tautology checks.
 
 use crate::VerifyBudget;

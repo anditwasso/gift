@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Tier 2 Profile: Intel MPK (`WRPKRU` / `XRSTOR` / syscall) binary gadget scanner micro-kernel.
 
 #![no_std]

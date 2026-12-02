@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests (part 1) for `gift-effect::driver`.
 
 use gift_ir::module::{TY_I64, TY_UNIT};

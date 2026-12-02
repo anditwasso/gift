@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 #![allow(clippy::should_implement_trait)]
 //! Typed SMT-LIB2 v2.6 AST, deterministic script emitter, sound built-in Tier 1
 //! decision procedure (`BuiltinDecisionEngine`), and fixed-degree `d` AARA

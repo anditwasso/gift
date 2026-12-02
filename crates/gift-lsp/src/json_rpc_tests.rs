@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `json_rpc` (JSON-RPC 2.0 framing, serialization, and error diagnostics).
 
 use super::*;

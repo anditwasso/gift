@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Zero-keyword visibility model, single-SSOT facade re-exports, and namespace
 //! disjointness enforcement for Gift Core v1.0 (`spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md` §3).
 //! Pure Rust `std` + `gift-ir`, zero external crates, zero `unsafe`.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """L2.5 Translation-Validation / Rust-to-Lean TCB Cross-Equivalence Verifier.
 
 Mechanically extracts wire constants, opcodes, bitmasks, and domain-separation

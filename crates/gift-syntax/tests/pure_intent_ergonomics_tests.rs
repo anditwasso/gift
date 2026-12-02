@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration regression tests for Round 2 Pure-Intent syntax, lowering, and formatting ergonomics.
 
 use gift_ir::module::{BuiltinIntrinsic, TY_I64, TY_STR};

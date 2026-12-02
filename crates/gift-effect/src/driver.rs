@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Layer 2 UPQ-SSA effect-checking driver (`gift-effect::driver`).
 //! Walks a [`UpqFunctionArena`] against its [`IrFnSig`] in CFG-aware order,
 //! discharging `OpCode::EffHandle` / `OpCode::EvidencePush` scopes and popping

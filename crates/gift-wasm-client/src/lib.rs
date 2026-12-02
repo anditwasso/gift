@@ -1,4 +1,5 @@
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
+// SPDX-License-Identifier: MPL-2.0
 #![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
 
 //! Browser WebWorker WASM bridge for the Gift Release Gate G1 Playground.

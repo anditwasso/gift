@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- Gift Core v1.0 L1: Wall 2 TCB, VerdictMux/Evidence, CT Closure, G-CT-3 Epilogue,
 -- SIGTERM Quiesce, Fatal DFA, A09 Split.
 set_option autoImplicit false

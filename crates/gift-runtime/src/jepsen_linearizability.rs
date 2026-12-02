@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Wing & Gong / Porcupine deterministic linearizability checker and Jepsen
 //! asymmetric partition / clock-skew chaos schedule engine (`#46`).
 //!

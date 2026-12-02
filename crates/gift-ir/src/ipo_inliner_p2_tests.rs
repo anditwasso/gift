@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `ipo_inliner` (part 2: recursion SCCs, L1i budget, DFE & edge cases).
 
 use super::tests_p1::{

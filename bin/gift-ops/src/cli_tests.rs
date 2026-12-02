@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use super::{CliAction, OpsCommand, dispatch, parse_args};
 
 fn run(args: &[&str]) -> Result<String, String> {

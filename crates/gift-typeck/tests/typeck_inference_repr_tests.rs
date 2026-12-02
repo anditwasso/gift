@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for type-check return inference backfill, fixed-point
 //! decimal scale validation, integer bound narrowing (`repr_synth`), and
 //! nominal-modifier capability checking.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for Round 8 LSP 3.17 upgrades:
 //! - Non-zero UTF-16 diagnostic and go-to-definition columns
 //! - `textDocument/documentSymbol` outline projection

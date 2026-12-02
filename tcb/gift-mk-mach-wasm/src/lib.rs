@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Gate 3: Wasm-Det binary module validator micro-kernel.
 //!
 //! Enforces exact `\0asm` v1 header, valid LEB128 section framing without OOB/overflow,

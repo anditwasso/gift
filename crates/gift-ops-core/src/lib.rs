@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Gift Day-2 Operations Core (`gift-ops-core`, `#![forbid(unsafe_code)]`).
 //!
 //! Provides MVS + `GFCAS2-Pkg` lockfile resolution ([`mvs_pkg`]), 6-way DDC audit and

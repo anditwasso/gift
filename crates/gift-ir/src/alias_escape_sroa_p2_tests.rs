@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `alias_escape_sroa` (part 2: SROA planning).
 
 use super::tests_p1::TestIr;

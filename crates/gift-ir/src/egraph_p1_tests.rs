@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `egraph` (part 1: core EGraph & fuel exhaustion).
 
 use super::*;

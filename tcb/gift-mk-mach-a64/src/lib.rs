@@ -1,4 +1,5 @@
 #![no_std]
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 

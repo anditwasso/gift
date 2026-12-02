@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `ssa_graph_color` (part 1: helpers, IRC coloring, coalescing, and spills).
 
 use super::*;

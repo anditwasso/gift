@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for the `gift-wasm-client` WebWorker JSON bridge
 //! wired to `gift-syntax` and `gift-tcb-core`.
 

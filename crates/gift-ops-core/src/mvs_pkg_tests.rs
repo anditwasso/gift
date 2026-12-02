@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `mvs_pkg` (minimal version selection, manifest parsing, and lockfile verification).
 
 use super::*;

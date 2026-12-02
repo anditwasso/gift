@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Nelson-Oppen Theory Combination Core:
 //! - EUF Congruence Closure (`EufSolver`, backed by `gift_ir::unified_kernel::UnionFind`)
 //! - QF_IDL Difference Logic via Bellman-Ford (`IdlSolver`)

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Lossless Concrete Syntax Tree (CST), `SyntaxKind`, event-stream replay, and dual sinks
 //! (`CstSink` and `UpqSink`) for Gift Core v1.0 (`gift-syntax`, Section 6 of
 //! `spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`, pure safe Rust, zero external deps).

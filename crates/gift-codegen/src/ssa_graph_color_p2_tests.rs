@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `ssa_graph_color` (part 2: tight budget, chordal PEO, and operand extraction).
 
 use super::tests_p1::*;

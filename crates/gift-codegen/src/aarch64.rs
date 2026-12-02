@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Direct AArch64 (ARM64) machine-code emitter, `UpqModule` compiler,
 //! and Linux AArch64 ELF64 binary emitter.
 //!

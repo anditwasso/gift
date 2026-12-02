@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! `gift-ops doctor` self-diagnostics: binary version, TCB security posture,
 //! deterministic SHA-256 Known-Answer Test (KAT), `GFTREC01` tamper-rejection check,
 //! and `/livez` + `/readyz` + `/metrics` control-plane probe verification.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `workspace_index` (CST-grounded `GFI2-GUA` early cutoff and `GFTSPAN1` inlay hints).
 
 use super::*;

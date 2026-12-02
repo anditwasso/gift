@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Direct native machine-code instruction encoders for RV64IMAC, AArch64 (BTI), and x86-64 (CET).
 
 /// RV64IMAC 32-bit little-endian instruction encoder compatible with `gift-mk-mach-rv64`.

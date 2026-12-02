@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit and adversarial tests for `vc_gen` (true VC compilation, dual-witness
 //! anti-tautology, and AARA binomial potential pipeline).
 

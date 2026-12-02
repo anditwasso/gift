@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Constant-time `.text.gift_ct` downward cloning closure & `G-CT-1..G-CT-4` static verifier.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

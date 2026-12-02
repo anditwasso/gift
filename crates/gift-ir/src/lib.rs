@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Gift Core v1.0 Layer 0 IR (`gift-ir`, `#![forbid(unsafe_code)]`).
 //!
 //! Provides the frozen 16-byte `UpqNode` GPQ-SSA spine layout (`upq`), compact 8-byte

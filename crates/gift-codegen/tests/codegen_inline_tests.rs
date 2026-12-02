@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration unit tests extracted from `lanes`, `native_isa`, and `wasm_emit`.
 
 mod lanes_tests {

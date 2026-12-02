@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Panic-free `#![no_std]` verifier for the `GFC3-v1 Raw` proof certificate format.
 //!
 //! Parses the 48-byte container header, canonical `PrefixVarint-4` integers, Section 1

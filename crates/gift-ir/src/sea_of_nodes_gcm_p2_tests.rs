@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `sea_of_nodes_gcm` (part 2: sinking, pinning, nested loops, soundness).
 
 use super::p1_tests::{B0, B1, B2, B3, TY_BOOL, TY_I64, TestBuilder, build_loop_fn, verified_plan};

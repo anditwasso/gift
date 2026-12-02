@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! 6-Way Diverse Double-Compiling (DDC) parity verifier, Day-2 SRE PITR shred-tombstone
 //! replay gate, SBOM generator, and L2.5 Lean 4 contract extractor.
 

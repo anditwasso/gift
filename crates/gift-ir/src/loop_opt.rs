@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Deterministic loop optimization: Wu-Larus static branch probability & block
 //! frequency estimation, Scalar Evolution (SCEV), Loop Strength Reduction (LSR),
 //! bounded loop unroll planning, and Tail-Call Optimization (TCO) detection over

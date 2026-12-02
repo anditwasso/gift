@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `congruence_euf_arith`.
 
 use super::*;

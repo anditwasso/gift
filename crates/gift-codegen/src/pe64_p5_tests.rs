@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `pe64` (part 5).
 
 use super::p3_tests::{build_showcase_01_payment_ledger, build_showcase_02_fib_compute};

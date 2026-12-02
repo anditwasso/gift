@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Help, miette rich diagnostic, compact diagnostic, and link-summary renderers for `giftc`.
 
 #![forbid(unsafe_code)]

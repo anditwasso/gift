@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Gift compiler, checker, formal verification driver, and developer CLI (`giftc`).
 //!
 //! Provides single-spine frontend checking, multi-target codegen (`elf64`, `pe64`, `aarch64`,

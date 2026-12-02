@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Stream-driven integration tests for `serve_lsp` and `serve_mcp`.
 
 use std::io::Cursor;

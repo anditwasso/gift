@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `isel_sched`.
 
 use gift_codegen::isel_sched::*;

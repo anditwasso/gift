@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Real, zero-dependency, deterministic SPIR-V 1.6 (`.spv`) binary compute
 //! shader compiler and structural validator from [`gift_ir::module::UpqModule`].
 //!

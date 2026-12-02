@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Production-grade generational heap arena (`GenerationalArena`).
 //!
 //! Provides safe, quota-bounded heap allocations addressed by generational

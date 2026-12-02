@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Self-hosted Gift compiler module (ZoneB)
 /// Clean Spec v1.0 row-polymorphic effect-mask subset checking and discharge
 

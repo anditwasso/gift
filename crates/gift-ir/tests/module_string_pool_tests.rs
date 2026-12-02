@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for polymorphic print intrinsic resolution and UpqModule string pool.
 
 use gift_ir::module::{BuiltinIntrinsic, TY_I64, TY_STR, TY_UNIT, UpqModule};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Tier 2 Profile: epoch migration and bidirectional Lens conservation audit micro-kernel.
 
 #![no_std]

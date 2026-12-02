@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Maranget optimal decision-tree compiler and switch jump-table density planner.
 
 use std::collections::BTreeSet;

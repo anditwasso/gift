@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Zero-dependency JSON parser/serializer and JSON-RPC 2.0 `Content-Length` framing,
 //! with optional typed `serde_json` + `lsp-types` helpers under the `industrial-lsp` feature.
 

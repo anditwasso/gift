@@ -1,4 +1,5 @@
 #![no_std]
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
 //! Gate 0: physically independent Zone A UTF-8 source micro-kernel verifier.

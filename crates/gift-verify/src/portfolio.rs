@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Multi-engine SMT solver portfolio (`SolverPortfolio`) closing `GAP-P0-1`.
 
 #[cfg(not(target_arch = "wasm32"))]

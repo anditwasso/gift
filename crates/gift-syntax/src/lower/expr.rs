@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 #![allow(clippy::needless_lifetimes, clippy::collapsible_match)]
 //! Expression, statement, block, control-flow, record-spread, call, match, and
 //! pattern lowering for [`FnLowerer`].

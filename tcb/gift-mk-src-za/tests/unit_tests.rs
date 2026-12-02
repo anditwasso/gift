@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use gift_mk_src_za::*;
 use gift_tcb_core::EvidenceLevel;
 use gift_tcb_core::mux_types::MuxFrameKind;

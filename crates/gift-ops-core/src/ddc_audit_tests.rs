@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `ddc_audit` (diverse double-compiling verification and Lean 4 audit proofs).
 
 use super::*;

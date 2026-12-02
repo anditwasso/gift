@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Frozen wire protocol codecs and ABI seam layouts for Gift Core v1.0.
 //! Bit-exact with `spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md` and `spec/machine/wire_protocols_v1.json`.
 //! Zero external dependencies; `#![forbid(unsafe_code)]` (inherited from `lib.rs`).

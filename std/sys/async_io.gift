@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// std.async_io — Zero-Pin linear BufLease completion I/O
 /// Zone: ZoneB | Capability: AllowFs
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)

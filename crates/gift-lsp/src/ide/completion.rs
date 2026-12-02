@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Context-aware LSP 3.17 `textDocument/completion` provider (`std.*`, struct fields, params, keywords).
 
 use std::collections::{BTreeMap, BTreeSet};

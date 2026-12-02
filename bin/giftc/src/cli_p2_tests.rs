@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests (part 2) for `giftc` CLI optimizer, inspect, diagnostics, and verification.
 
 use super::{CliAction, Subcommand, compile_frontend, dispatch, parse_args, verify_module};

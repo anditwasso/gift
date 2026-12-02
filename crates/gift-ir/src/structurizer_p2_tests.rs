@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `structurizer` (part 2: inlining, loops, fallback, select/trap).
 
 use super::p1_tests::{TestCfg, s_assign, s_bin, s_cmp, s_let};

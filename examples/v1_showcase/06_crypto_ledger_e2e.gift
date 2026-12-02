@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Gift Core v1.0 Showcase 06 — End-to-End Authenticated Crypto Vault Ledger
 /// Combines records, exhaustive `match` dispatch, bounded `for` loops, inline
 /// `always`/`keep`/`never` contracts, and constant-time 256-bit tag verification.

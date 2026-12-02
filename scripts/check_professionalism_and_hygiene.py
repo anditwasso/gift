@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Zero-dependency CI gate for Gift professionalism, hygiene, SSOT lock, test separation, and Rustdoc.
 
 Enforces five fail-closed checks across a Gift repository:

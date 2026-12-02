@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Pooled `SecretArena` with active-CT-reader quiesce barrier and DSE-hardened
 //! compiler-fence zeroization.
 

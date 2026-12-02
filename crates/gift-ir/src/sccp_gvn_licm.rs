@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Deterministic SSA/CFG optimization passes over [`UpqFunctionArena`] and [`UpqModule`]:
 //! 1. **SCCP** ([`run_sccp`]): Wegman-Zadeck sparse conditional constant propagation over
 //!    [`SccpVal`], folding `Phi`s across executable edges and simplifying known `Branch`es.

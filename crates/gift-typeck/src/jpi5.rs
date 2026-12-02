@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Unified $\mathbf{JPI}_5$ bidirectional Hindley-Milner + refinement + capability
 //! inference solver (`Jpi5Solver`) and $\lambda_{\mathrm{GUA}}$ Zero-Proof-Tax

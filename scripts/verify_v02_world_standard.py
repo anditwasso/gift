@@ -73,6 +73,7 @@ CONSTITUTIONAL_SUBGATES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("scripts/check_mece_blueprint.py", ()),
     ("scripts/check_semantic_mece.py", ()),
     ("scripts/check_i18n_sync.py", ("--check",)),
+    ("scripts/check_license_headers.py", ()),
 )
 
 EXPECTED_ASSET_COUNTS: Tuple[Tuple[str, Optional[str], int], ...] = (

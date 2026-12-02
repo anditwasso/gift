@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Zone B/C Rust 2024 `GFABI1` host-interop bindgen.
 //! Emits `#![forbid(unsafe_code)]`, `rustfmt`-clean, `clippy -D warnings`-compliant
 //! Rust 2024 bindings directly from [`gift_ir::module::UpqModule`].

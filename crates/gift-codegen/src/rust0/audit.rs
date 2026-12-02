@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! 16-rule (`R01`–`R16`) + Zone A/B/C `10,000 bps` static quality auditor and panic/DAG verifiers.
 
 use std::collections::BTreeSet;

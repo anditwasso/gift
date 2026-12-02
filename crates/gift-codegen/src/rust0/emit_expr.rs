@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Rust-0 expression emission, checked `i128` overflow-erasure helpers, and SSA use/inline analysis.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Exact fixed-scale decimal arithmetic (`Decimal`) and SI 7-dimensional unit
 //! algebra (`Dimension`, `UnitExpr`) for `gift-typeck`.
 //!

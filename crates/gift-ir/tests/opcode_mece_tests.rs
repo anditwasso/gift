@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Proof-grade MECE partition and encoding round-trip tests for all 101 frozen
 //! `GPQ-SSA` [`OpCode`] variants and their 12 [`OpCodeFamily`] partitions.
 

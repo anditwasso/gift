@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `pass_manager` (part 1: helpers, config defaults & empty module).
 
 use super::*;

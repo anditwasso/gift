@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for D05 Recovery Algebra (`R1`–`R8`), `IdempotencyKey` epoch hygiene,
 //! and deterministic CLI/LSP observability projection in `gift-effect`.
 

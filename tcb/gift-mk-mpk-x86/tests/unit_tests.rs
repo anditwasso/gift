@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use gift_mk_mpk_x86::*;
 use gift_tcb_core::EvidenceLevel;
 

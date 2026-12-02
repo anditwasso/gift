@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Subcommand handlers (`check`/`verify`, `run`, `doc`, `bindgen`, `lsp`/`mcp`/`debug`,
 //! `doctor`, `fmt`/`fix`, `pkg`, `compat-check`, `test`) for `giftc`.
 

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Zero-`Pin` linear completion-based async I/O (`BufLease`, `OrphanDmaTable`) and
 //! `Disjoint Fork-Join` partition verification (`DisjointPartition`).

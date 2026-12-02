@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Multi-Currency FX Treasury & Nostro/Vostro Fixed-Point Settlement Engine.
 /// Uses exact basis-point integer arithmetic (10000 bps = 1.0000) to prove strict
 /// conservation across principal credit, spread fee, and sub-unit rounding dust.

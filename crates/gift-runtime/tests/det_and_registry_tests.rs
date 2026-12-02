@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use std::collections::BTreeSet;
 
 use gift_runtime::det_collections::{DetMap, DetRng};

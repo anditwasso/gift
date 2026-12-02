@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Workspace-wide LSP 3.17 `textDocument/references`, `prepareRename`, and `rename` handlers.
 
 use std::collections::HashMap;

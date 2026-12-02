@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Idempotent Payment Webhook Processor & Double-Credit Replay Defense Ledger.
 /// Prevents duplicate webhook deliveries from crediting a merchant twice, preserves
 /// strict balance conservation (`merchant_bal + clearing_bal == total_pool`), and

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Red-Team Integration Tests: RT-61 .. RT-64 (MVS Supply-Chain, 6-Way DDC, PITR, T0).
 
 use std::collections::BTreeSet;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Self-hosted Gift 3-Zone Compiler Bootstrap Driver (Stage-1 / Stage-2)
 //! Executes an end-to-end deterministic mini-pipeline across:
 //!   - Zone A: lexical/token classification, forbidden-lexeme rejection, LL(1) prediction, and GFC3 header check

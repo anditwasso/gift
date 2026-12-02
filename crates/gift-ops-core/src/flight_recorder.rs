@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! `GFTREC01` deterministic flight-recorder frame encoder/decoder with
 //! tamper-evident SHA-256 checksum and causal hash-chain verification.
 //!

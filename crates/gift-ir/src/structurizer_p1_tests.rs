@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `structurizer` (part 1: helpers, if/else, and phi lowering).
 
 use super::{StructuredExpr as E, StructuredResult as R, StructuredStmt as S, *};

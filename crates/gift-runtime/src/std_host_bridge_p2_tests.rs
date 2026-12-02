@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `std_host_bridge` (part 2).
 
 use super::tests_p1::TempSandbox;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! 1M-LOC incremental Salsa-style LSP workspace index with `GFI2-GUA` early cutoff,
 //! UTF-16 position mapping, hover, go-to-definition, `GFTSPAN1` inlay-hint projection,
 //! and `MachineApplicable` code actions.

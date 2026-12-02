@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests (part 1) for `giftc` CLI argument parsing, routing, and target parsing.
 
 use super::{CliAction, Subcommand, compile_frontend, dispatch, parse_args, run_doctor};

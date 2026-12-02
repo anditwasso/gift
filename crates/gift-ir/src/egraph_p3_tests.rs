@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `egraph` (part 3: CT secret taint & egg bridge).
 
 use super::tests_p1::{add, build_single_block};

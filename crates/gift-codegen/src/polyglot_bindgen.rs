@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Deterministic Polyglot SDK & Interface Bindgen for Gift `UpqModule` IR.
 //!
 //! Emits zero-drift bindings directly from [`gift_ir::module::UpqModule`] without external

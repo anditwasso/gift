@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Tier-1 compiler liveness, basic-block layout, and cache-line record packing
 //! passes for `GPQ-SSA` (`gift-ir`):
 //! 1. Sparse backward liveness & last-use move downgrade ([`compute_liveness_and_last_uses`]).

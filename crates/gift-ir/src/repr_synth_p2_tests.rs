@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `repr_synth` (part 2: struct layout synthesis).
 
 use super::*;

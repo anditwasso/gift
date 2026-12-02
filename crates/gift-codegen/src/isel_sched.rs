@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Maximal-Munch DAG Instruction Selector (`LEA` / Shift-Add / `MADD` fusion)
 //! and Critical-Path Latency-Aware List Scheduler for `GPQ-SSA` (`UpqFunctionArena`).
 

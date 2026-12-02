@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! 0-`rustc` 6-Lane Direct-IR backend router and semantic invariant configuration (`R-01..R-03`).
 
 /// Six direct-IR compilation lanes (zero `rustc` on the primary path).

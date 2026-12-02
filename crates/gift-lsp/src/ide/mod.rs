@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Modular LSP 3.17 IDE feature suite for Gift Core v1.0 (`gift-lsp::ide`).
 //!
 //! Decomposed into four cohesive submodules:

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 /- Gift Core v1.0 L1 Formal Proofs: MVS-2A, Perceus 3-State rc_word,
    FrozenView, Place Trie & Fork-Join Merge (Lean 4.36.0). -/
 set_option autoImplicit false

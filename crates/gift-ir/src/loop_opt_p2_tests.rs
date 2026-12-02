@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `loop_opt` (part 2: SCEV/LSR, bounded unroll & TCO).
 
 use super::tests_p1::{TestIr, build_counted_loop, build_counted_loop_ex};

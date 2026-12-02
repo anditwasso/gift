@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Production Day-2 SRE observability and Kubernetes health probes:
 //! - Prometheus text exposition format 0.0.4 (`/metrics`) with structured request,
 //!   latency histogram, error, fuel, and replay counters.

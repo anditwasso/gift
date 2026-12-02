@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! 3-state Perceus RC / Drop / Reuse runtime & static pass model
 //! (`spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md`).
 

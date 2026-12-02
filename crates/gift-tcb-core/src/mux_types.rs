@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Layer 0 multiplexer channel identifiers, frame discriminators, and fixed headers.
 //!
 //! All types in this module are fixed-width, copyable, `#![no_std]` representations

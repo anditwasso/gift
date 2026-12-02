@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Tier-2 Deterministic Simulation Testing (`SimRuntime`) & `GFTREC01` flight recorder replay.
 
 use std::collections::BTreeMap;

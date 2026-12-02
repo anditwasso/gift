@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Deterministic collections (`DetMap`, `DetSet`) and seeded PRNG (`DetRng`),
 //! eliminating `HashMap`/`RandomState` nondeterminism (`GAP-P0-2`).
 

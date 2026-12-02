@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `sccp_gvn_licm` (part 2: GVN, intervals, LICM, module passes).
 
 use super::p1_tests::{IrB, op_of};

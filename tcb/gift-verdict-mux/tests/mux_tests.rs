@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 use gift_verdict_mux::{
     CORE_BIT, EvidenceLevel, GateId, GateReport, GateVerdict, MK_RESV_MASK, MK_VALID_MASK,

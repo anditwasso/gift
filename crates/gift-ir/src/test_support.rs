@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Reusable GPQ-SSA IR graph builder for unit and integration tests across
 //! `gift-ir` and downstream crates.
 //!

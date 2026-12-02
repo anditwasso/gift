@@ -3,7 +3,7 @@
 
 # Gift Lean 4 形式化定理总索引
 
-本索引由 `proofs/lean4/` 与 [`spec/machine/proof_registry_v1.json`](../../../../spec/machine/proof_registry_v1.json) 确定性自动生成。总计收录：**96 个 `.lean` 文件**、**1,775 条公开 `theorem` 声明**、**31,757 行 Lean 源码**、**0 处 `sorry`/`admit`**（工具链 `leanprover/lean4:v4.36.0`）。
+本索引由 `proofs/lean4/` 与 [`spec/machine/proof_registry_v1.json`](../../../../spec/machine/proof_registry_v1.json) 确定性自动生成。总计收录：**96 个 `.lean` 文件**、**1,775 条公开 `theorem` 声明**、**31,768 行 Lean 源码**、**0 处 `sorry`/`admit`**（工具链 `leanprover/lean4:v4.36.0`）。
 
 - **锁定的公理审计基线**：`PASS` — 覆盖 **83** 个模块中的 **26,731** 条声明（`allowed_axioms = ['propext', 'Classical.choice', 'Quot.sound']`）。运行 `just proofs` 可在 Lean 内核上重新验证。
 - **证明层级范围**：这些 Lean 4 模块验证的是 **Level 1 (L1) 抽象形式化模型**。关于 L1 抽象模型、L2 单产物验证与 L3 原生精化的边界，请参阅 [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md) 与 [OPEN_GAPS.md](../OPEN_GAPS.md)。
@@ -19,10 +19,10 @@
 | `Security` | TINI 信息流与能力隔离 | 无干扰性（`@ct` TINI，`Gift07`）、能力沙箱、Zone C panic 防火墙、ReBAC、Merkle/SLSA 绑定 | 8 | 121 | 1,901 |
 | `Wall2` | L2 Wall 2 与独立证明检查器 | Wall 2 `GFC1/GFC3` 证明核验、区间/多面体锥证书、MARCO MUS、CHC、Hop-4 Rust-0 与 LSP | 8 | 174 | 2,633 |
 | `Integration` | 16 格融合（`G-01..20`） | 跨特性闭环、四轨合一、16 格融合、V3 闭环、速度帕累托 | 9 | 180 | 4,317 |
-| `V1` | Clean Spec v1.0 提纯内核 | 冻结 21 词文法、`lambda_GUA` 纯化核心、伴随效应演算、纪元迁移 L1、Wall 2 与常量时间 | 11 | 191 | 2,884 |
+| `V1` | Clean Spec v1.0 提纯内核 | 冻结 21 词文法、`lambda_GUA` 纯化核心、伴随效应演算、纪元迁移 L1、Wall 2 与常量时间 | 11 | 191 | 2,895 |
 | `Audit` | 机械 TCB 公理审计门禁 | 标准 Lean 内核公理审计（`AxiomCheck`：仅允许 `propext`、`Classical.choice`、`Quot.sound`）+ 黄金向量 | 2 | 35 | 1,139 |
 | `Root` | 域总索引模块 | 顶层域聚合导入（`Gift.Core`、`Gift.Wall2`、…、`Gift`） | 9 | 0 | 111 |
-| **总计** | **全部 10 个 Lean 域（`0 sorry`）** | **完整 L1 抽象模型套件** | **96** | **1,775** | **31,757** |
+| **总计** | **全部 10 个 Lean 域（`0 sorry`）** | **完整 L1 抽象模型套件** | **96** | **1,775** | **31,768** |
 
 ## 2. 全部 96 个 Lean 4 模块清单
 
@@ -99,17 +99,17 @@
 | `Integration` | [`Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean`](../../../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) | 11 | 210 | `repo_94d27b90` |
 | `Integration` | [`Gift/Integration/Gift65_Rust0SpeedPareto.lean`](../../../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean) | 16 | 255 | `repo_94d27b90` |
 | `Integration` | [`Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean`](../../../../proofs/lean4/Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean) | 48 | 1,142 | `repo_94d27b90 (patched on fusion)` |
-| `V1` | [`Gift/V1/AdjointEffectCalculus.lean`](../../../../proofs/lean4/Gift/V1/AdjointEffectCalculus.lean) | 10 | 217 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/EpochMigrationL1.lean`](../../../../proofs/lean4/Gift/V1/EpochMigrationL1.lean) | 4 | 122 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/GaloisMBSEReflection.lean`](../../../../proofs/lean4/Gift/V1/GaloisMBSEReflection.lean) | 5 | 55 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/Grammar21WordLL1.lean`](../../../../proofs/lean4/Gift/V1/Grammar21WordLL1.lean) | 24 | 279 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/LambdaGuaPurifiedCore.lean`](../../../../proofs/lean4/Gift/V1/LambdaGuaPurifiedCore.lean) | 37 | 429 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/MemoryPerceusAndForkJoin.lean`](../../../../proofs/lean4/Gift/V1/MemoryPerceusAndForkJoin.lean) | 22 | 312 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/Round15CoreTheorems.lean`](../../../../proofs/lean4/Gift/V1/Round15CoreTheorems.lean) | 11 | 213 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/SpacetimeAdjoint.lean`](../../../../proofs/lean4/Gift/V1/SpacetimeAdjoint.lean) | 12 | 218 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/ToolchainCapsAndDDC.lean`](../../../../proofs/lean4/Gift/V1/ToolchainCapsAndDDC.lean) | 17 | 215 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/UpqSpineAndWireABI.lean`](../../../../proofs/lean4/Gift/V1/UpqSpineAndWireABI.lean) | 30 | 443 | `clean_spec_v1` |
-| `V1` | [`Gift/V1/Wall2TCBAndCTSignal.lean`](../../../../proofs/lean4/Gift/V1/Wall2TCBAndCTSignal.lean) | 19 | 381 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/AdjointEffectCalculus.lean`](../../../../proofs/lean4/Gift/V1/AdjointEffectCalculus.lean) | 10 | 218 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/EpochMigrationL1.lean`](../../../../proofs/lean4/Gift/V1/EpochMigrationL1.lean) | 4 | 123 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/GaloisMBSEReflection.lean`](../../../../proofs/lean4/Gift/V1/GaloisMBSEReflection.lean) | 5 | 56 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/Grammar21WordLL1.lean`](../../../../proofs/lean4/Gift/V1/Grammar21WordLL1.lean) | 24 | 280 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/LambdaGuaPurifiedCore.lean`](../../../../proofs/lean4/Gift/V1/LambdaGuaPurifiedCore.lean) | 37 | 430 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/MemoryPerceusAndForkJoin.lean`](../../../../proofs/lean4/Gift/V1/MemoryPerceusAndForkJoin.lean) | 22 | 313 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/Round15CoreTheorems.lean`](../../../../proofs/lean4/Gift/V1/Round15CoreTheorems.lean) | 11 | 214 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/SpacetimeAdjoint.lean`](../../../../proofs/lean4/Gift/V1/SpacetimeAdjoint.lean) | 12 | 219 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/ToolchainCapsAndDDC.lean`](../../../../proofs/lean4/Gift/V1/ToolchainCapsAndDDC.lean) | 17 | 216 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/UpqSpineAndWireABI.lean`](../../../../proofs/lean4/Gift/V1/UpqSpineAndWireABI.lean) | 30 | 444 | `clean_spec_v1` |
+| `V1` | [`Gift/V1/Wall2TCBAndCTSignal.lean`](../../../../proofs/lean4/Gift/V1/Wall2TCBAndCTSignal.lean) | 19 | 382 | `clean_spec_v1` |
 | `Audit` | [`Audit/AxiomCheck.lean`](../../../../proofs/lean4/Audit/AxiomCheck.lean) | 0 | 221 | `repo_94d27b90 (patched on fusion)` |
 | `Audit` | [`Audit/GoldenVectors.lean`](../../../../proofs/lean4/Audit/GoldenVectors.lean) | 35 | 918 | `repo_94d27b90 (patched on fusion)` |
 | `Root` | [`Gift.lean`](../../../../proofs/lean4/Gift.lean) | 0 | 14 | `repo_94d27b90 (patched on fusion)` |

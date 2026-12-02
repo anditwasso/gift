@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `gift_codegen::cranelift_backend`.
 
 #![allow(unused_imports)]

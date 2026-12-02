@@ -1,4 +1,5 @@
 #![allow(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 #![deny(unsafe_op_in_unsafe_fn)]
 
 //! Quarantined Wasm32 linear-memory C-ABI shim for the Gift G1 browser Playground.

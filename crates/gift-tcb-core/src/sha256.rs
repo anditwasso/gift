@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Zero-allocation streaming FIPS 180-4 SHA-256 implementation for Wall 2 TCB hashing.
 //!
 //! Uses only checked slice accessors and iterator combinators so compression and

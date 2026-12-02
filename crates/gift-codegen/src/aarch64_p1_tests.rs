@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `aarch64` (part 1: emitter encodings, ELF64 header, macOS lowering).
 
 use super::*;

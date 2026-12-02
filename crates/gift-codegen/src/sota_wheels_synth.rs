@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Effect-driven Zone C vetted industrial Rust crate synthesizer (21/21 core crates)
 //! plus the 5 audited Bytecode Alliance Cranelift Tier-2 compiler backend wheels
 //! (26 audited wheels total) and the 16 live-wired workspace industrial crates.

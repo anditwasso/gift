@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Interprocedural Optimization (IPO) over [`UpqModule`]:
 //!
 //! 1. **Deterministic Call-Graph & Tarjan SCC Analysis** ([`CallGraph`], [`CallScc`],

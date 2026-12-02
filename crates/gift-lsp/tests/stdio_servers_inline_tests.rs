@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `gift_lsp::stdio_servers` (extracted from `src/stdio_servers.rs`).
 #![cfg(feature = "industrial-lsp")]
 

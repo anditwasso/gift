@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Direct RISC-V 64-bit (`RV64IM`) machine-code encoder, `UpqModule`
 //! compiler, Linux RV64 ELF64 executable emitter, and structural ELF64 validator.
 //!

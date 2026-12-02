@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `spirv_emit` (part 2: branching, phi, calls, and constant deduplication).
 
 use super::tests_p1::*;

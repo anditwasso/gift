@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Module-level GPQ-SSA IR container, type/signature metadata, comparison
 //! predicates, builtin intrinsics, canonical layout helpers, and per-block CFG
 //! builder (`CfgBuilder`).

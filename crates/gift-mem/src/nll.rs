@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Brandner-style 64-loan bitset Non-Lexical Lifetimes (NLL) borrow checker
 //! over [`PlaceTrie`] paths (`spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md` §2.2).
 

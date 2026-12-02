@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! AI-Native MCP (Model Context Protocol) JSON-RPC bridge for `giftc lsp` / `giftc mcp`.
 
 use std::fmt::Write as _;

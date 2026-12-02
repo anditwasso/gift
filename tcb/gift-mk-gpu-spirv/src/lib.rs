@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Tier 2 Profile: SPIR-V structured control-flow and barrier uniformity audit micro-kernel.
 
 #![no_std]

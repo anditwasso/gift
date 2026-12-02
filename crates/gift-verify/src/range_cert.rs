@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Wall 2 Proof-Driven `VerifiedRange` `i128` Interval Certificate Synthesizer & Checker.
 //!
 //! Performs deterministic, fail-closed `i128` closed-interval propagation (delegating scalar

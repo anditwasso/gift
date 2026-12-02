@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! CFG-to-Structured-AST reconstructor over [`UpqFunctionArena`].
 //!
 //! Recovers structured control flow (`IfElse`, `WhileLoop`) and clean expressions

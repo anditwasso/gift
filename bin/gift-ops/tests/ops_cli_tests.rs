@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use std::process::Command;
 
 fn run_ok(args: &[&str]) -> String {

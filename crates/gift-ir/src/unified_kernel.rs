@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Irreducible Compiler Algebra Primitives shared across `gift-ir` passes.
 //!
 //! 1. [`UnionFind`]: path-compressed disjoint-set forest with smallest-root tie-breaking.

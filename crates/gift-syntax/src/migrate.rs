@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Deterministic `gift migrate-v1` source migrator from legacy v0 Gift syntax to Clean Spec v1.0.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests (part 3) for `giftc` CLI target emission, multifile stdlib, and build sidecars.
 
 use super::compile_frontend;

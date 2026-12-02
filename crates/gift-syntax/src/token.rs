@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Token definitions, 32-slot Perfect Hash Function for the frozen 21-word
 //! Gift Core v1.0 keyword vocabulary, compact 12-byte `Token`, and `LexError`.
 //!

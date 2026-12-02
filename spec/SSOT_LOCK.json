@@ -3,7 +3,7 @@
   "source_root": "spec",
   "generated_at_utc": "2026-12-01T16:34:40Z",
   "total_files": 32,
-  "total_bytes": 919978,
+  "total_bytes": 920013,
   "bundle_sha256": "45cfc9b6fc5243e6a229dcbeb377a890f247d4532701e69709bb395b93b31679",
   "adaptations": [
     {
@@ -109,8 +109,8 @@
     },
     {
       "path": "machine/check_clean_spec.py",
-      "bytes": 20770,
-      "sha256": "014d8b3e2c1b8103a808747c187550070968bb2764478d682ce5e5cb97f7350c"
+      "bytes": 20805,
+      "sha256": "0c77903f426e8c5e1322a45d0497106ea7ae9bfdf1ee0ddc66d02a7f6049de36"
     },
     {
       "path": "machine/diagnostics_v1.json",

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Optional Tier-2 Cranelift compiler backend for ELF64 object emission (`spec/05_DIRECT_IR_BACKENDS_AND_ABI.md`).
 //!
 //! Lowers [`gift_ir::module::UpqModule`] GPQ-SSA functions through Cranelift's

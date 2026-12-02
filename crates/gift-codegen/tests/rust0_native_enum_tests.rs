@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for genuine `#[repr(i64)] pub enum` emission in Rust-0 codegen.
 
 #![forbid(unsafe_code)]

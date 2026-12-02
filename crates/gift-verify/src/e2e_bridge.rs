@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! End-to-end `GFC3-v1 Raw` certificate bridge for cross-layer verification parity.
 //!
 //! Emits minimal, semantically sound `GFC3-v1 Raw` binary certificates via

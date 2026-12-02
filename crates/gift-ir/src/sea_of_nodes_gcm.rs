@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Cliff Click's Global Code Motion (GCM) — Schedule-Early / Schedule-Late /
 //! Minimum-Loop-Depth Optimal Placement over [`UpqFunctionArena`].
 //!

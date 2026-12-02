@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! macOS ARM64 (Apple Silicon) Mach-O 64-bit executable emitter, ad-hoc SHA-256
 //! code signer (`LC_CODE_SIGNATURE`), and structural/cryptographic validator.
 //! Zero external crates; `#![forbid(unsafe_code)]` inherited from crate root.

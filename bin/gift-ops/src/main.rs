@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Gift Day-2 operations, supply-chain, reproducibility, and resilience CLI (`gift-ops`).
 //!
 //! Exposes MVS workspace package resolution, ABI-keyed sysroot manifests, 6-way

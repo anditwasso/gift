@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `vm` (part 4).
 
 use super::tests_p1::{Tb, one_bb_mod, sig, temp_sandbox_dir};

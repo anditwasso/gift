@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration unit tests for `gift_runtime::arena`.
 
 use gift_runtime::arena::*;

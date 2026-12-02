@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unified GPQ-SSA intra-procedural optimizer for [`UpqFunctionArena`] and
 //! [`UpqModule`].
 //!

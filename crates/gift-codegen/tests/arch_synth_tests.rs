@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `gift_codegen::arch_synth`.
 
 use gift_codegen::arch_synth::{

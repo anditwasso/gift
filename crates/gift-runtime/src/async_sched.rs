@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Deterministic structured-concurrency cooperative async scheduler (`StructuredScheduler`).
 //!
 //! Aligns with Gift's 4-way `Outcome4` lattice (`Ok`, `Fail`, `Cancel`, `Halt`) and

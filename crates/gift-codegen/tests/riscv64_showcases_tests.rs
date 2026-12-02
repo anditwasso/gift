@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `riscv64` four-showcase ELF64 emission.
 
 use gift_codegen::riscv64::{

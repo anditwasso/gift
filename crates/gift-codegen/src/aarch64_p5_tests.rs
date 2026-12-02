@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `aarch64` (part 5: parallel phi, ABI invariants, ADRP BSS math).
 
 use super::*;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Canonical lossless source formatter for Gift Core v1.0.
 //!
 //! Implements the Wadler-Lindig `Doc` IR with `WillBreak` comment-swallowing

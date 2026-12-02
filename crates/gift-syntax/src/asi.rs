@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Newline-aware Automatic Semicolon Insertion (ASI) Mealy state machine for Gift Core v1.0.
 //!
 //! Implements Section 5 of `spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`: tracks bounded

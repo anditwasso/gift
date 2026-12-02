@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `ide_features` (hover, completions, semantic tokens, and code actions).
 
 use super::*;

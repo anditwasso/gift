@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `aarch64` (part 4: tail calls and leaf frame elision).
 
 use super::*;

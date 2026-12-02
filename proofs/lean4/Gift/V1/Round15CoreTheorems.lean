@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 /- Gift Core v1.0 L1 Formal Proofs — NoAllocGate, Lex4 Termination, PolyCone & PO-8 (Lean 4.36.0) -/
 
 set_option autoImplicit false

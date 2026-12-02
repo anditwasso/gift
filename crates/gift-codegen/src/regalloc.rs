@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Register Allocation Facade for `GPQ-SSA` (`UpqFunctionArena`).
 //!
 //! Defines the canonical x86-64 allocatable register sets (`rbx`, `r12`–`r15`,

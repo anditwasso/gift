@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Four-dimensional falsifiable benchmark evaluator and static anti-cheating gate."""
 
 from __future__ import annotations

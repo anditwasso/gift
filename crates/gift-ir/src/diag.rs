@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Canonical Gift Core v1.0 diagnostic taxonomy (`DiagCode`, `DiagSeverity`,
 //! `Diagnostic`, `DiagnosticBag`), legacy 231-to-98 crosswalk, and pure-Rust
 //! OASIS SARIF 2.1.0 serializer.

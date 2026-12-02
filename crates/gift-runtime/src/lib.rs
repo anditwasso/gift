@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Zone C-Safe production runtime (`gift-runtime`, `#![forbid(unsafe_code)]`).
 //!
 //! Provides the generational heap arena ([`GenerationalArena`]), capability-gated

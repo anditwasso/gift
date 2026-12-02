@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Golden cross-layer parity tests between `gift-verify`'s `gfc3_emit` / `e2e_bridge`
 //! certificate encoding and `gift-tcb-core`'s independent `verify_gfc3` verifier.

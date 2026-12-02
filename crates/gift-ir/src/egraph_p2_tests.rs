@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `egraph` (part 2: UPQ arena roundtrips & algebraic reassociation).
 
 use super::tests_p1::{add, build_single_block, emit_binop, emit_const_int, emit_param};

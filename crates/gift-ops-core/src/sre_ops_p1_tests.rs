@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `sre_ops` (Merkle audit logs, SLO budgets, and operational runbook checks).
 
 use super::*;

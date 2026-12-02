@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Embedded 58-module `std.*` runtime registry, 10-industry domain capability
 //! descriptors, and fail-closed Deno-style `CapabilityGate`.
 

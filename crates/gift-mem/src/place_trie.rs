@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Hierarchical Place Trie for exact partial-move tracking, definite assignment,
 //! CFG branch joining, and deterministic LIFO drop-plan synthesis
 //! (`spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md` §2.2–§2.4).

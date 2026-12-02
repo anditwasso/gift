@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! End-to-End Compiler Algorithm & Multi-Target Parity Suite.
 //!
 //! Validates the full `gift-ir` + `gift-codegen` optimization, analysis,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration tests for `gift_verify::portfolio` and `gift_verify::vc_gen`.
 
 use std::collections::BTreeMap;

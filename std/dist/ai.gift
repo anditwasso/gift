@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// std.ai — Untrusted<AgentProposal> AI orchestration port
 /// Zone: ZoneC | Capability: AllowAi
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)

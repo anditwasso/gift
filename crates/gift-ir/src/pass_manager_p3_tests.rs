@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `pass_manager` (part 3: per-pass toggles & PassManager equivalence).
 
 use super::tests_p2::build_full_pipeline_module;

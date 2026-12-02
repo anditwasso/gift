@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Multi-file module graph resolution, `std.*` standard library linking, and
 //! reachability-based dead-function tree-shaking for Gift Core v1.0 (`gift-syntax`).
 //!

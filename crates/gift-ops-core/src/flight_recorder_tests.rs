@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `flight_recorder` (lock-free diagnostic ring buffer and record serialization).
 
 use super::*;

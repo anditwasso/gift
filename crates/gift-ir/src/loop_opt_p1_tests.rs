@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `loop_opt` (part 1: helpers & Wu-Larus frequency estimation).
 
 use super::*;

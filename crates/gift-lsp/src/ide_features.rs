@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Compatibility facade for the modular LSP 3.17 IDE feature suite ([`crate::ide`]).
 
 pub use crate::ide::*;

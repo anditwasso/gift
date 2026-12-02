@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Compact 8-byte `GFTSPAN1` source spans (`DebugSpan`), file-qualified [`Span`],
 //! and O(log N) UTF-8/UTF-16 [`LineIndex`] mapping.
 

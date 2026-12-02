@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Integration showcase tests for `gift_codegen::aarch64`.
 
 use gift_codegen::aarch64::{

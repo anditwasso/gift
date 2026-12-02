@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `upq` (part 2: SoA arena construction and lookups).
 
 use super::*;

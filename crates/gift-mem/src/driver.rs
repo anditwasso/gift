@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 //! Function-level UPQ-SSA memory safety driver for `gift-mem` (Layer 2).
 //!
 //! Walks a function's [`UpqFunctionArena`] (`nodes` and `block_spans`), populates

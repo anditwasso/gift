@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Persisted CPS frame codec (`GSP2`), fence-token monotonicity, `IdempotencyKey`
 //! hygiene, live-upgrade schema compatibility (`spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md`
 //! §3.5, §4), and CALM 3-tier automatic RTT lower-bound synthesis.

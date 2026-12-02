@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Unit tests for `gift.causal_quadruple.v1` JSONL export and `--llm-compact` formatting.
 
 use super::*;

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Four-Dimension Falsifiable Benchmark & Tier-2 McNemar Significance Evaluator.
 
 Implements the protocol defined in `docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md`:

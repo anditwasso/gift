@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Acyclic module dependency graph (`ModuleGraph`) and Salsa-style incremental
 //! revision database (`IncrementalDb`) with `GFI2-GUA` / `GFI2-PRIV` early-cutoff
 //! recompilation (`spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md` §3.1).
