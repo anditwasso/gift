@@ -1,9 +1,9 @@
 //! Unit tests (part 3) for `giftc` CLI target emission, multifile stdlib, and build sidecars.
 
 use super::compile_frontend;
-use crate::build_targets::{
-    BuildTarget, emit_target_bytes, link_cranelift_executable, parse_build_target,
-};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use crate::build_targets::link_cranelift_executable;
+use crate::build_targets::{BuildTarget, emit_target_bytes, parse_build_target};
 use gift_runtime::UpqVm;
 
 const SMOKE_42: &str = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";

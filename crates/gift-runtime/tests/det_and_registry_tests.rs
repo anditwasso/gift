@@ -28,7 +28,7 @@ fn det_map_and_rng_are_bit_exact_across_runs() {
 
 #[test]
 fn catalog_has_exact_58_unique_modules_and_pure_zone_a() {
-    assert_eq!(STD_MODULES.len(), 58);
+    assert_eq!(STD_MODULES.len(), 63);
     let mut names = BTreeSet::new();
     for m in &STD_MODULES {
         assert!(names.insert(m.name), "duplicate std module {}", m.name);

@@ -502,8 +502,12 @@ dependencies = [
 name = "gift-ops"
 version = "0.2.0"
 dependencies = [
+ "gift-codegen",
  "gift-ir",
  "gift-ops-core",
+ "gift-runtime",
+ "gift-syntax",
+ "gift-typeck",
 ]
 
 [[package]]

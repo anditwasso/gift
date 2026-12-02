@@ -2,10 +2,10 @@
 
 | Metadata | Normative Value |
 | :--- | :--- |
-| **Document Scope** | Authoritative reference catalog for the 58 shipped `std.*` modules and 7 proposed zero-keyword library extensions |
+| **Document Scope** | Authoritative reference catalog for the 63 shipped `std.*` modules and 3 Phase B proposed zero-keyword library extensions |
 | **Shipped Inventory SSOT** | [`std/MANIFEST.json`](../../std/MANIFEST.json) · [`crates/gift-runtime/src/std_registry.rs`](../../crates/gift-runtime/src/std_registry.rs) · [`crates/gift-runtime/src/os_runtime.rs`](../../crates/gift-runtime/src/os_runtime.rs) |
-| **Shipped Module Count** | **58** embedded `.gift` modules (`22` `ZoneA` + `26` `ZoneB` + `10` `ZoneC`) |
-| **Proposed Extensions** | **7** library-layer extension proposals (**Not yet shipped** in `std/MANIFEST.json` or `STD_MODULES`) |
+| **Shipped Module Count** | **63** embedded `.gift` modules (`27` `ZoneA` + `26` `ZoneB` + `10` `ZoneC`) |
+| **Proposed Extensions** | **3** Phase B library-layer extension proposals (**Not yet shipped** in `std/MANIFEST.json` or `STD_MODULES`) |
 | **Normative Language** | RFC 2119 (`MUST`, `MUST NOT`, `SHALL`, `SHOULD`, `MAY`) |
 
 ## 1. Capability Bitmask & Three-Zone Governance
@@ -66,7 +66,7 @@ All **58** modules below are currently shipped in `std/`, registered in [`std/MA
 | 14 | `std.slice` | `std/core/slice.gift` | `ZoneA` | `None` (`0x00`) | Yes | D04, D05, D09, D10 | Bounds-checked contiguous slice views |
 | 15 | `std.iter` | `std/core/iter.gift` | `ZoneA` | `None` (`0x00`) | Yes | D01–D10 | Deterministic pull iteration combinators |
 
-### 2.2 Data Family (`std/data/` — 14 Modules: 5 `ZoneA`, 9 `ZoneB`)
+### 2.2 Data Family (`std/data/` — 17 Modules: 8 `ZoneA`, 9 `ZoneB`)
 
 | # | Module | Source Path | `ZoneTag` | `CapFlag` / `OsCapabilities` Bit(s) | DST Det. | Primary Domains | Responsibility |
 | :-: | :--- | :--- | :---: | :--- | :---: | :--- | :--- |
@@ -84,8 +84,11 @@ All **58** modules below are currently shipped in `std/`, registered in [`std/MA
 | 27 | `std.duration` | `std/data/duration.gift` | `ZoneA` | `None` (`0x00`) | Yes | D01, D04, D09 | Checked nanosecond duration arithmetic |
 | 28 | `std.tz` | `std/data/tz.gift` | `ZoneB` | `None` (`0x00`) | Yes | D01, D02, D03, D07 | Pinned IANA timezone database conversions |
 | 29 | `std.semver` | `std/data/semver.gift` | `ZoneA` | `None` (`0x00`) | Yes | D02, D06, D10 | Semantic Versioning 2.0.0 parser and comparator |
+| 30 | `std.data.bitemporal` | `std/data/bitemporal.gift` | `ZoneA` | `None` (`0x00`) | Yes | D01, D05, D08 | Pure valid-time x tx-time bitemporal record algebra |
+| 31 | `std.data.hold` | `std/data/hold.gift` | `ZoneA` | `None` (`0x00`) | Yes | D01, D05, D09 | Linear `HoldLease<Q>` escrow/inventory reservation tokens |
+| 32 | `std.data.crdt` | `std/data/crdt.gift` | `ZoneA` | `None` (`0x00`) | Yes | D02, D09, D10 | Pure join-semilattice CRDTs (G-Counter, LWW, HLC) |
 
-### 2.3 Systems Family (`std/sys/` — 15 Modules: 2 `ZoneA`, 5 `ZoneB`, 8 `ZoneC`)
+### 2.3 Systems & Math Families (`std/sys/` — 16 Modules: 3 `ZoneA`, 5 `ZoneB`, 8 `ZoneC`; `std/math/` — 1 Module: `ZoneA`)
 
 | # | Module | Source Path | `ZoneTag` | `CapFlag` / `OsCapabilities` Bit(s) | DST Det. | Primary Domains | Responsibility |
 | :-: | :--- | :--- | :---: | :--- | :---: | :--- | :--- |
@@ -104,6 +107,8 @@ All **58** modules below are currently shipped in `std/`, registered in [`std/MA
 | 42 | `std.process` | `std/sys/process.gift` | `ZoneC` | `AllowSubproc` (gate-only, `0x00`) | No | D02, D06, D10 | Capability-gated subprocess spawning |
 | 43 | `std.wasm` | `std/sys/wasm.gift` | `ZoneB` | `None` (`0x00`) | Yes | D02, D06, D09, D10 | Sandboxed `Wasm-Det` module host port |
 | 44 | `std.mmio` | `std/sys/mmio.gift` | `ZoneC` | `AllowFfi` (gate-only, `0x00`) | No | D04, D09 | SVD-verified embedded MMIO register port |
+| 45 | `std.sys.privacy` | `std/sys/privacy.gift` | `ZoneA` | `None` (`0x00`) | Yes | D02, D03, D08 | Purpose-bound `PrivacyPhi` data attenuation wrapper |
+| 46 | `std.math.tensor` | `std/math/tensor.gift` | `ZoneA` | `None` (`0x00`) | Yes | D04, D06, D07 | Statically shaped bounds-checked tensor algebra |
 
 ### 2.4 Distributed & Application Family (`std/dist/` — 14 Modules: 12 `ZoneB`, 2 `ZoneC`)
 
@@ -124,16 +129,12 @@ All **58** modules below are currently shipped in `std/`, registered in [`std/MA
 | 57 | `std.ui` | `std/dist/ui.gift` | `ZoneB` | `None` (`0x00`) | Yes | D02, D03, D07, D10 | Pass-5 signed Causal DAG UI primitives |
 | 58 | `std.test` | `std/dist/test.gift` | `ZoneB` | `None` (`0x00`) | Yes | D01–D10 | Unit, Property, Fuzz, Bench, and DST test ports |
 
-## 3. Standard Library Extension Proposals (Not Yet Shipped)
+## 3. Standard Library Extension Proposals (Phase B — Not Yet Shipped)
 
-> **Strict Honesty Boundary**: The **7** modules listed below are **proposed zero-keyword library-layer contracts** motivated by industry domains D01–D10. None of these modules exist in `std/MANIFEST.json`, `crates/gift-runtime/src/std_registry.rs`, or the shipped 58-module standard library today. Implementing any of them `MUST` add **+0 global keywords** and **+0 Wall 2 TCB crates**, landing strictly as Tier 1 library `.gift` modules and `port` contracts with accompanying `port Sim` DST coverage.
+> **Strict Honesty Boundary**: Phase A (`std.data.bitemporal`, `std.data.hold`, `std.data.crdt`, `std.sys.privacy`, `std.math.tensor`) is now shipped in `std/MANIFEST.json` (`63` modules total). The **3** Phase B modules listed below remain **proposed zero-keyword library-layer contracts** motivated by industry domains D01–D10. Implementing any of them `MUST` add **+0 global keywords** and **+0 Wall 2 TCB crates**, landing strictly as Tier 1 library `.gift` modules and `port` contracts with accompanying `port Sim` DST coverage.
 
 | Proposal | Proposed Target Path | Proposed `ZoneTag` | Proposed `CapFlag` / `OsCapabilities` | Primary Domains | Zero-Keyword Library Contract & Core Primitives |
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | **`std.dist.search`** | `std/dist/search.gift` | `ZoneC` (port) / `ZoneB` (planner) | `AllowNet` (`CAP_BIT_NET_LOOPBACK`, `0x01`) | D02, D05, D07, D08 | Hybrid lexical/vector search port returning `Untrusted<SearchHit>` pages with bounded `within` latency and result-count budgets; zero raw query-string concatenation. |
 | **`std.dist.analytics`** | `std/dist/analytics.gift` | `ZoneB` | `AllowNet` (`0x01`) or `AllowFs` (`0x06`) | D01, D02, D07, D08 | Incremental OLAP and bounded-window streaming aggregation (DBSP-style delta operators) with deterministic fixed-order reduction and `Outcome4` backpressure. |
 | **`std.dist.cdc`** | `std/dist/cdc.gift` | `ZoneB` | `AllowNet` (`CAP_BIT_NET_LOOPBACK`, `0x01`) | D01, D02, D08, D09 | Change Data Capture stream port carrying monotonic LSN/offset cursors, `fence_token` ordering, and `GFCBOR1` event envelopes for idempotent replay. |
-| **`std.data.bitemporal`** | `std/data/bitemporal.gift` | `ZoneA` | `None` (`0x00`) | D01, D03, D07 | Pure valid-time × transaction-time bitemporal record algebra enforcing non-overlapping interval invariants (`always`/`keep`) for auditable financial and clinical corrections. |
-| **`std.data.crdt`** | `std/data/crdt.gift` | `ZoneA` | `None` (`0x00`) | D02, D09, D10 | Pure join-semilattice CRDTs (G-Counter, PN-Counter, OR-Set, LWW-Register) with checked associative, commutative, and idempotent (`ACI`) merge laws for coordination-free CALM execution. |
-| **`std.sys.privacy`** | `std/sys/privacy.gift` | `ZoneA` | `None` (`0x00`) | D01, D03, D06 | Purpose-bound `Phi<T, Purpose>` protected-data wrapper enforcing compile-time purpose attenuation, mandatory redaction, and `!Observe`/`!Persist` non-interference alongside `Secret<T>`. |
-| **`std.math.tensor`** | `std/math/tensor.gift` | `ZoneA` | `None` (`0x00`) | D04, D05, D08 | Statically shaped, bounds-checked deterministic tensor views (`DetF32`/`DetF64` under `profile-compute`) lowering to VLA-SIMD or SPIR-V 1.6 kernels with zero hidden heap allocation. |

@@ -376,6 +376,15 @@ fn module_uses_linear_memory(module: &UpqModule) -> bool {
                         | OpCode::EnumNew
                         | OpCode::EnumTag
                         | OpCode::EnumPayload
+                        | OpCode::ArrayNew
+                        | OpCode::SliceNew
+                        | OpCode::SliceLen
+                        | OpCode::SliceGet
+                        | OpCode::SliceSet
+                        | OpCode::FieldAddr
+                        | OpCode::IndexAddr
+                        | OpCode::Alloc
+                        | OpCode::ConstSym
                 )
             )
         })
@@ -1221,8 +1230,309 @@ impl<'a> FuncLoweringCtx<'a> {
                     .extend([WasmOp::I32WrapI64, WasmOp::I64Load { offset, align: 3 }]);
                 true
             }
-            OpCode::Load | OpCode::BitCast | OpCode::Dup => {
+            OpCode::FieldAddr => {
                 self.load_op(node_idx, node.a)?;
+                let byte_off = i64::from(node.b).saturating_mul(8);
+                self.ops
+                    .extend([WasmOp::I64Const(byte_off), WasmOp::I64Binop(OpCode::IAdd)]);
+                true
+            }
+            OpCode::Alloc => {
+                let alloc_local = self.alloc_local.expect("Alloc requires $alloc_ptr local");
+                let alloc_bytes = i32::try_from(u64::from(node.a.max(1)).saturating_mul(8))
+                    .map_err(|_| val_err("Alloc size exceeds i32"))?;
+                self.ops.extend([
+                    WasmOp::GlobalGet(0),
+                    WasmOp::LocalTee(alloc_local),
+                    WasmOp::I32Const(alloc_bytes),
+                    WasmOp::I32Add,
+                    WasmOp::GlobalSet(0),
+                    WasmOp::LocalGet(alloc_local),
+                    WasmOp::I64ExtendI32U,
+                ]);
+                true
+            }
+            OpCode::ArrayNew => {
+                let elems = crate::backend_common::decode_agg_or_enum_operands(
+                    self.arena,
+                    node,
+                    OpCode::ArrayNew,
+                )
+                .map_err(|_| WasmEmitError::InvalidExtSlice {
+                    fn_def_id,
+                    offset: node.a,
+                    len: node.b,
+                })?;
+                let alloc_local = self
+                    .alloc_local
+                    .expect("ArrayNew requires $alloc_ptr local");
+                let len_i64 =
+                    i64::try_from(elems.len()).map_err(|_| val_err("array length exceeds i64"))?;
+                let alloc_bytes = i32::try_from((2 + elems.len()).saturating_mul(8))
+                    .map_err(|_| val_err("array allocation size exceeds i32"))?;
+                self.ops.extend([
+                    WasmOp::GlobalGet(0),
+                    WasmOp::LocalTee(alloc_local),
+                    WasmOp::I32Const(alloc_bytes),
+                    WasmOp::I32Add,
+                    WasmOp::GlobalSet(0),
+                    // [ptr + 0] = (ptr + 16) as i64
+                    WasmOp::LocalGet(alloc_local),
+                    WasmOp::LocalGet(alloc_local),
+                    WasmOp::I32Const(16),
+                    WasmOp::I32Add,
+                    WasmOp::I64ExtendI32U,
+                    WasmOp::I64Store {
+                        offset: 0,
+                        align: 3,
+                    },
+                    // [ptr + 8] = len
+                    WasmOp::LocalGet(alloc_local),
+                    WasmOp::I64Const(len_i64),
+                    WasmOp::I64Store {
+                        offset: 8,
+                        align: 3,
+                    },
+                ]);
+                for (elem_idx, elem_node) in elems.into_iter().enumerate() {
+                    self.ops.push(WasmOp::LocalGet(alloc_local));
+                    self.load_op(node_idx, elem_node)?;
+                    self.ops.push(WasmOp::I64Store {
+                        offset: ((2 + elem_idx) as u64) * 8,
+                        align: 3,
+                    });
+                }
+                self.ops
+                    .extend([WasmOp::LocalGet(alloc_local), WasmOp::I64ExtendI32U]);
+                true
+            }
+            OpCode::IndexAddr => {
+                // Bounds check: if idx > slice.len -> trap
+                self.load_op(node_idx, node.b)?;
+                self.load_op(node_idx, node.a)?;
+                self.ops.extend([
+                    WasmOp::I32WrapI64,
+                    WasmOp::I64Load {
+                        offset: 8,
+                        align: 3,
+                    },
+                    WasmOp::I64Cmp(CmpPred::GtU),
+                    WasmOp::IfVoid,
+                    WasmOp::Unreachable,
+                    WasmOp::End,
+                ]);
+                // data_ptr + idx * 8
+                self.load_op(node_idx, node.a)?;
+                self.ops.extend([
+                    WasmOp::I32WrapI64,
+                    WasmOp::I64Load {
+                        offset: 0,
+                        align: 3,
+                    },
+                ]);
+                self.load_op(node_idx, node.b)?;
+                self.ops.extend([
+                    WasmOp::I64Const(3),
+                    WasmOp::I64Binop(OpCode::Shl),
+                    WasmOp::I64Binop(OpCode::IAdd),
+                ]);
+                true
+            }
+            OpCode::SliceNew => {
+                let alloc_local = self
+                    .alloc_local
+                    .expect("SliceNew requires $alloc_ptr local");
+                self.ops.extend([
+                    WasmOp::GlobalGet(0),
+                    WasmOp::LocalTee(alloc_local),
+                    WasmOp::I32Const(16),
+                    WasmOp::I32Add,
+                    WasmOp::GlobalSet(0),
+                    WasmOp::LocalGet(alloc_local),
+                ]);
+                self.load_op(node_idx, node.a)?;
+                self.ops.push(WasmOp::I64Store {
+                    offset: 0,
+                    align: 3,
+                });
+                self.ops.push(WasmOp::LocalGet(alloc_local));
+                self.load_op(node_idx, node.b)?;
+                self.ops.push(WasmOp::I64Store {
+                    offset: 8,
+                    align: 3,
+                });
+                self.ops
+                    .extend([WasmOp::LocalGet(alloc_local), WasmOp::I64ExtendI32U]);
+                true
+            }
+            OpCode::SliceLen => {
+                self.load_op(node_idx, node.a)?;
+                self.ops.extend([
+                    WasmOp::I32WrapI64,
+                    WasmOp::I64Load {
+                        offset: 8,
+                        align: 3,
+                    },
+                ]);
+                true
+            }
+            OpCode::SliceGet => {
+                // Bounds check: if idx >= slice.len -> trap
+                self.load_op(node_idx, node.b)?;
+                self.load_op(node_idx, node.a)?;
+                self.ops.extend([
+                    WasmOp::I32WrapI64,
+                    WasmOp::I64Load {
+                        offset: 8,
+                        align: 3,
+                    },
+                    WasmOp::I64Cmp(CmpPred::GeU),
+                    WasmOp::IfVoid,
+                    WasmOp::Unreachable,
+                    WasmOp::End,
+                ]);
+                // Load [data_ptr + idx * 8]
+                self.load_op(node_idx, node.a)?;
+                self.ops.extend([
+                    WasmOp::I32WrapI64,
+                    WasmOp::I64Load {
+                        offset: 0,
+                        align: 3,
+                    },
+                ]);
+                self.load_op(node_idx, node.b)?;
+                self.ops.extend([
+                    WasmOp::I64Const(3),
+                    WasmOp::I64Binop(OpCode::Shl),
+                    WasmOp::I64Binop(OpCode::IAdd),
+                    WasmOp::I32WrapI64,
+                    WasmOp::I64Load {
+                        offset: 0,
+                        align: 3,
+                    },
+                ]);
+                true
+            }
+            OpCode::SliceSet => {
+                // Bounds check: if idx >= slice.len -> trap
+                self.load_op(node_idx, node.b)?;
+                self.load_op(node_idx, node.a)?;
+                self.ops.extend([
+                    WasmOp::I32WrapI64,
+                    WasmOp::I64Load {
+                        offset: 8,
+                        align: 3,
+                    },
+                    WasmOp::I64Cmp(CmpPred::GeU),
+                    WasmOp::IfVoid,
+                    WasmOp::Unreachable,
+                    WasmOp::End,
+                ]);
+                // addr = data_ptr + idx * 8
+                self.load_op(node_idx, node.a)?;
+                self.ops.extend([
+                    WasmOp::I32WrapI64,
+                    WasmOp::I64Load {
+                        offset: 0,
+                        align: 3,
+                    },
+                ]);
+                self.load_op(node_idx, node.b)?;
+                self.ops.extend([
+                    WasmOp::I64Const(3),
+                    WasmOp::I64Binop(OpCode::Shl),
+                    WasmOp::I64Binop(OpCode::IAdd),
+                    WasmOp::I32WrapI64,
+                ]);
+                self.load_op(node_idx, node.c)?;
+                self.ops.extend([
+                    WasmOp::I64Store {
+                        offset: 0,
+                        align: 3,
+                    },
+                    WasmOp::I64Const(0),
+                ]);
+                true
+            }
+            OpCode::ConstSym => {
+                if let Some(s) = (node.b == 0)
+                    .then(|| self.module.resolve_str_lit(node.a))
+                    .flatten()
+                {
+                    let bytes = s.as_bytes();
+                    let alloc_local = self
+                        .alloc_local
+                        .expect("ConstSym string requires $alloc_ptr local");
+                    let len_i64 = i64::try_from(bytes.len()).unwrap_or(0);
+                    let alloc_bytes = i32::try_from((2 + bytes.len()).saturating_mul(8))
+                        .map_err(|_| val_err("string allocation size exceeds i32"))?;
+                    self.ops.extend([
+                        WasmOp::GlobalGet(0),
+                        WasmOp::LocalTee(alloc_local),
+                        WasmOp::I32Const(alloc_bytes),
+                        WasmOp::I32Add,
+                        WasmOp::GlobalSet(0),
+                        WasmOp::LocalGet(alloc_local),
+                        WasmOp::LocalGet(alloc_local),
+                        WasmOp::I32Const(16),
+                        WasmOp::I32Add,
+                        WasmOp::I64ExtendI32U,
+                        WasmOp::I64Store {
+                            offset: 0,
+                            align: 3,
+                        },
+                        WasmOp::LocalGet(alloc_local),
+                        WasmOp::I64Const(len_i64),
+                        WasmOp::I64Store {
+                            offset: 8,
+                            align: 3,
+                        },
+                    ]);
+                    for (i, &b) in bytes.iter().enumerate() {
+                        self.ops.extend([
+                            WasmOp::LocalGet(alloc_local),
+                            WasmOp::I64Const(i64::from(b)),
+                            WasmOp::I64Store {
+                                offset: ((2 + i) as u64) * 8,
+                                align: 3,
+                            },
+                        ]);
+                    }
+                    self.ops
+                        .extend([WasmOp::LocalGet(alloc_local), WasmOp::I64ExtendI32U]);
+                } else {
+                    let val = if node.b == 0 {
+                        i64::from(node.a)
+                    } else {
+                        ((u64::from(node.b) << 32) | u64::from(node.a)) as i64
+                    };
+                    self.ops.push(WasmOp::I64Const(val));
+                }
+                true
+            }
+            OpCode::Load | OpCode::BitCast | OpCode::Dup => {
+                let is_stack_slot = op != OpCode::Load
+                    || self
+                        .store_targets
+                        .get(node.a as usize)
+                        .copied()
+                        .unwrap_or(false)
+                    || self
+                        .arena
+                        .nodes
+                        .get(node.a as usize)
+                        .and_then(|n| n.opcode())
+                        == Some(OpCode::StackSlot);
+                self.load_op(node_idx, node.a)?;
+                if !is_stack_slot {
+                    self.ops.extend([
+                        WasmOp::I32WrapI64,
+                        WasmOp::I64Load {
+                            offset: 0,
+                            align: 3,
+                        },
+                    ]);
+                }
                 true
             }
             OpCode::SExt => {
@@ -1366,21 +1676,12 @@ impl<'a> FuncLoweringCtx<'a> {
             | OpCode::IntToFloat
             | OpCode::FloatToInt
             | OpCode::CallIndirect
-            | OpCode::ConstSym
-            | OpCode::FieldAddr
-            | OpCode::IndexAddr
             | OpCode::BorrowShared
             | OpCode::BorrowMut
-            | OpCode::Alloc
             | OpCode::DropReuse
             | OpCode::ReuseConstruct
             | OpCode::CowCheck
             | OpCode::MemCopy
-            | OpCode::ArrayNew
-            | OpCode::SliceNew
-            | OpCode::SliceLen
-            | OpCode::SliceGet
-            | OpCode::SliceSet
             | OpCode::EffPerform
             | OpCode::EffHandle
             | OpCode::EffResume
@@ -1486,7 +1787,15 @@ fn lower_function_body(
     let uses_alloc = arena.nodes.iter().any(|n| {
         matches!(
             n.opcode(),
-            Some(OpCode::StructNew | OpCode::TupleNew | OpCode::EnumNew)
+            Some(
+                OpCode::StructNew
+                    | OpCode::TupleNew
+                    | OpCode::EnumNew
+                    | OpCode::ArrayNew
+                    | OpCode::SliceNew
+                    | OpCode::Alloc
+                    | OpCode::ConstSym
+            )
         )
     });
     let pc_local = use_dispatch.then_some(param_count + node_count);

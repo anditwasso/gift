@@ -689,9 +689,9 @@ fn remap_node_operands(
         }
         O::EnumNew => {
             if ext {
-                EXT_AB
+                EXT_BC
             } else {
-                B
+                B | C
             }
         }
     };

@@ -81,12 +81,17 @@ impl I256 {
 
     /// Encodes this value as a 32-byte little-endian two's-complement byte array.
     #[must_use]
-    pub fn to_le_bytes(self) -> [u8; 32] {
-        let mut out = [0u8; 32];
-        for (chunk, limb) in out.as_chunks_mut::<8>().0.iter_mut().zip(self.0.iter()) {
-            *chunk = limb.to_le_bytes();
-        }
-        out
+    pub const fn to_le_bytes(self) -> [u8; 32] {
+        let [l0, l1, l2, l3] = self.0;
+        let b0 = l0.to_le_bytes();
+        let b1 = l1.to_le_bytes();
+        let b2 = l2.to_le_bytes();
+        let b3 = l3.to_le_bytes();
+        [
+            b0[0], b0[1], b0[2], b0[3], b0[4], b0[5], b0[6], b0[7], b1[0], b1[1], b1[2], b1[3],
+            b1[4], b1[5], b1[6], b1[7], b2[0], b2[1], b2[2], b2[3], b2[4], b2[5], b2[6], b2[7],
+            b3[0], b3[1], b3[2], b3[3], b3[4], b3[5], b3[6], b3[7],
+        ]
     }
 
     /// Returns `true` if all 256 bits are zero.

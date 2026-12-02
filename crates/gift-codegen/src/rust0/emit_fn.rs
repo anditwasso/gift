@@ -16,7 +16,7 @@ use super::emit_expr::{
     push_node_operands,
 };
 use super::types::{default_value_for_rust_ty, map_rust_type_named};
-use super::{BorrowElidedSig, MUST_USE_ATTR};
+use super::{BorrowElidedSig, MUST_USE_ATTR, sanitize_type_ident};
 
 pub(super) struct FnEmitCtx<'a> {
     pub(super) module: &'a UpqModule,
@@ -219,10 +219,16 @@ fn emit_binding_stmt(
     clear_ty: bool,
 ) {
     let vname = ctx.node_var(id);
+    let is_mut = ctx
+        .arena
+        .nodes
+        .iter()
+        .any(|n| n.opcode() == Some(OpCode::SliceSet) && n.a == id);
+    let mut_kw = if is_mut { "mut " } else { "" };
     let _ = match (hoisted, clear_ty) {
         (true, _) => writeln!(out, "{indent}{vname} = {expr};"),
-        (false, true) => writeln!(out, "{indent}let {vname} = {expr};"),
-        (false, false) => writeln!(out, "{indent}let {vname}: {ty} = {expr};"),
+        (false, true) => writeln!(out, "{indent}let {mut_kw}{vname} = {expr};"),
+        (false, false) => writeln!(out, "{indent}let {mut_kw}{vname}: {ty} = {expr};"),
     };
 }
 
@@ -397,9 +403,9 @@ fn emit_non_term_stmt(
                 None
             }
         }
-        OpCode::StructNew | OpCode::StructProj => {
+        OpCode::StructNew | OpCode::TupleNew | OpCode::StructProj | OpCode::TupleProj => {
             if is_used {
-                let pair = if opcode == OpCode::StructNew {
+                let pair = if matches!(opcode, OpCode::StructNew | OpCode::TupleNew) {
                     emit_struct_new_expr(ctx, idx, node)
                 } else {
                     emit_struct_proj_expr(ctx, idx, node)
@@ -409,6 +415,175 @@ fn emit_non_term_stmt(
                 None
             }
         }
+        OpCode::EnumNew => is_used.then(|| {
+            let ty_id = ctx.arena.types.get(idx).copied().unwrap_or(TY_I64);
+            if let Some(gift_ir::types::IrCompoundLayout::Enum { variants, .. }) =
+                ctx.module.compound_layout_of(ty_id)
+                && variants.iter().any(|v| !v.payload_fields.is_empty())
+                && let Some(ty_name) = ctx.type_names.get(&ty_id.raw())
+                && let Some(var) = variants.iter().find(|v| v.tag == node.a)
+            {
+                let payloads = crate::backend_common::decode_agg_or_enum_operands(
+                    ctx.arena,
+                    node,
+                    OpCode::EnumNew,
+                )
+                .unwrap_or_default();
+                let vident = sanitize_type_ident(&var.name);
+                let expr = if payloads.is_empty() {
+                    format!("{ty_name}::{vident}")
+                } else {
+                    let args: Vec<String> =
+                        payloads.into_iter().map(|id| ctx.val_expr(id)).collect();
+                    format!("{ty_name}::{vident}({})", args.join(", "))
+                };
+                (ty_name.clone(), expr, false, true)
+            } else {
+                (
+                    String::from("i64"),
+                    format!("{}i64", node.a),
+                    false,
+                    true,
+                )
+            }
+        }),
+        OpCode::EnumTag => is_used.then(|| {
+            let scrut_ty = ctx
+                .arena
+                .types
+                .get(node.a as usize)
+                .copied()
+                .unwrap_or(TY_I64);
+            let is_payload = ctx
+                .module
+                .compound_layout_of(scrut_ty)
+                .is_some_and(|l| matches!(l, gift_ir::types::IrCompoundLayout::Enum { variants, .. } if variants.iter().any(|v| !v.payload_fields.is_empty())));
+            let expr = if is_payload {
+                format!("{}.discriminant_i64()", ctx.val_receiver(node.a))
+            } else {
+                ctx.val_expr(node.a)
+            };
+            (String::from("i64"), expr, false, true)
+        }),
+        OpCode::EnumPayload => is_used.then(|| {
+            let scrut_ty = ctx
+                .arena
+                .types
+                .get(node.a as usize)
+                .copied()
+                .unwrap_or(TY_I64);
+            let res_ty = ctx.node_ty(idx, node);
+            let def_val = default_value_for_rust_ty(&res_ty);
+            let mut arms = Vec::new();
+            let mut variant_count = 0usize;
+            if let Some(gift_ir::types::IrCompoundLayout::Enum { variants, .. }) =
+                ctx.module.compound_layout_of(scrut_ty)
+                && let Some(ty_name) = ctx.type_names.get(&scrut_ty.raw())
+            {
+                variant_count = variants.len();
+                let slot = node.b as usize;
+                for var in &variants {
+                    if slot < var.payload_fields.len() {
+                        let vident = sanitize_type_ident(&var.name);
+                        let pats: Vec<String> = (0..var.payload_fields.len())
+                            .map(|i| if i == slot { String::from("__p") } else { String::from("_") })
+                            .collect();
+                        arms.push(format!(
+                            "{ty_name}::{vident}({}) => __p.clone()",
+                            pats.join(", ")
+                        ));
+                    }
+                }
+            }
+            let expr = if arms.is_empty() {
+                def_val
+            } else if arms.len() >= variant_count && variant_count > 0 {
+                format!(
+                    "match &({}) {{ {} }}",
+                    ctx.val_expr(node.a),
+                    arms.join(", ")
+                )
+            } else {
+                format!(
+                    "match &({}) {{ {}, _ => {def_val} }}",
+                    ctx.val_expr(node.a),
+                    arms.join(", ")
+                )
+            };
+            (res_ty, expr, false, true)
+        }),
+        OpCode::ArrayNew => is_used.then(|| {
+            let elems = crate::backend_common::decode_agg_or_enum_operands(
+                ctx.arena,
+                node,
+                OpCode::ArrayNew,
+            )
+            .unwrap_or_default();
+            let ty = ctx.node_ty(idx, node);
+            let elem_exprs: Vec<String> = elems.into_iter().map(|id| ctx.val_expr(id)).collect();
+            let expr = if elem_exprs.is_empty() {
+                String::from("GiftSlice::new()")
+            } else {
+                format!("GiftSlice::from_items(&[{}])", elem_exprs.join(", "))
+            };
+            (ty, expr, false, false)
+        }),
+        OpCode::IndexAddr => is_used.then(|| {
+            let ty = ctx.node_ty(idx, node);
+            let expr = format!(
+                "{}.tail_from(({}) as usize).ok_or(DomainError::overflow())?",
+                ctx.val_receiver(node.a),
+                ctx.val_expr(node.b)
+            );
+            (ty, expr, true, true)
+        }),
+        OpCode::SliceNew => is_used.then(|| {
+            let ty = ctx.node_ty(idx, node);
+            let expr = format!(
+                "{}.subslice(0, ({}) as usize).ok_or(DomainError::overflow())?",
+                ctx.val_receiver(node.a),
+                ctx.val_expr(node.b)
+            );
+            (ty, expr, true, false)
+        }),
+        OpCode::SliceLen => is_used.then(|| {
+            let expr = format!("{}.len_i64()", ctx.val_receiver(node.a));
+            (String::from("i64"), expr, false, true)
+        }),
+        OpCode::SliceGet => is_used.then(|| {
+            let res_ty = ctx.node_ty(idx, node);
+            let expr = format!(
+                "{}.get_copy(({}) as usize).ok_or(DomainError::overflow())?",
+                ctx.val_receiver(node.a),
+                ctx.val_expr(node.b)
+            );
+            (res_ty, expr, true, true)
+        }),
+        OpCode::SliceSet => {
+            let var = ctx.node_var(node.a);
+            let idx_e = ctx.val_expr(node.b);
+            let val_e = ctx.val_expr(node.c);
+            let _ = writeln!(
+                out,
+                "{indent}if !{var}.set_at(({idx_e}) as usize, {val_e}) {{ return Err(DomainError::overflow()); }}"
+            );
+            None
+        }
+        OpCode::ConstSym => is_used.then(|| {
+            if let Some(s) = (node.b == 0)
+                .then(|| ctx.module.resolve_str_lit(node.a))
+                .flatten()
+            {
+                (
+                    String::from("&'static str"),
+                    format!("{s:?}"),
+                    false,
+                    true,
+                )
+            } else {
+                (String::from("&'static str"), String::from("\"\""), false, true)
+            }
+        }),
         OpCode::StackSlot => None,
         OpCode::Store => {
             let _ = writeln!(out, "{indent}__slot_{} = {};", node.a, ctx.val_expr(node.b));
@@ -466,11 +641,9 @@ fn emit_non_term_stmt(
         | OpCode::Trap
         | OpCode::Unreachable
         | OpCode::EffAbort => None,
-        // Runtime/memory/effect/aggregate/vector ops lowered as typed zero-init when referenced.
-        OpCode::ConstSym
-        | OpCode::CallIndirect
+        // Runtime/memory/effect/vector ops lowered as typed zero-init when referenced.
+        OpCode::CallIndirect
         | OpCode::FieldAddr
-        | OpCode::IndexAddr
         | OpCode::BorrowShared
         | OpCode::BorrowMut
         | OpCode::EndLoan
@@ -481,16 +654,6 @@ fn emit_non_term_stmt(
         | OpCode::CowCheck
         | OpCode::MemCopy
         | OpCode::Fence
-        | OpCode::TupleNew
-        | OpCode::TupleProj
-        | OpCode::EnumNew
-        | OpCode::EnumTag
-        | OpCode::EnumPayload
-        | OpCode::ArrayNew
-        | OpCode::SliceNew
-        | OpCode::SliceLen
-        | OpCode::SliceGet
-        | OpCode::SliceSet
         | OpCode::EffPerform
         | OpCode::EffHandle
         | OpCode::EffResume

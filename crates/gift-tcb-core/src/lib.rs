@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod gfc3;
+pub mod gfc3_kernel;
 pub mod i256;
 pub mod mux_types;
 pub mod sha256;

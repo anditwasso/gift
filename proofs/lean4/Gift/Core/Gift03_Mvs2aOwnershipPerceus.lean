@@ -495,9 +495,10 @@ theorem mvs2a_cost_monotone_bound {s₁ s₂ s₃ : BorrowState} {c : CalfCost}
     (hTrace : CostedNllSteps s₁ s₂ c) (_hStep : NllStep s₂ s₃) :
     c.allocs = 0 ∧
     CalfCost.le c (CalfCost.add c { steps := 1, allocs := 0 }) := by
+  clear _hStep
   have hZero : c.allocs = 0 := by
     induction hTrace with
-    | refl _ => rfl
+    | refl => rfl
     | step _ _ ih => simp [CalfCost.add, ih]
   exact ⟨hZero, ⟨Nat.le_succ c.steps, Nat.le_refl c.allocs⟩⟩
 /-- Single-step Calf-style cost record separating heap allocation delta from time steps. -/

@@ -3,8 +3,8 @@
   "source_root": "spec",
   "generated_at_utc": "2026-12-01T16:34:40Z",
   "total_files": 32,
-  "total_bytes": 891746,
-  "bundle_sha256": "45cfc9b6fc5243e6a229dcbeb377a890f247d4532701e69709bb395b93b31679",
+  "total_bytes": 891992,
+  "bundle_sha256": "36c2d80a4c9c2fa0a1d471465a3712857003e50e62e8fb0c285004ec85ce0cab",
   "adaptations": [
     {
       "path": "machine/check_clean_spec.py",
@@ -124,8 +124,8 @@
     },
     {
       "path": "machine/proof_registry_v1.json",
-      "bytes": 25959,
-      "sha256": "312af1ee6f3aa0dfe5fc7001e67b565d317953ee1d4bba4e3086ffe0cf26d4fe"
+      "bytes": 26205,
+      "sha256": "c2a87b877eb611a26243ac3b1102bc91e2c8c862015626993d2b6094f8dfb6bf"
     },
     {
       "path": "machine/redteam_64_manifest.json",

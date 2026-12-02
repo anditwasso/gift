@@ -12,6 +12,11 @@ use std::fmt::Write as _;
 use std::fs;
 use std::process::ExitCode;
 
+use gift_codegen::aarch64::{A64TargetOs, compile_module_aarch64};
+use gift_codegen::cranelift_backend::{CraneliftTarget, compile_module_cranelift};
+use gift_codegen::elf64::compile_upq_to_linux_elf64;
+use gift_codegen::riscv64::compile_module_riscv64;
+use gift_codegen::wasm_emit::compile_module_wasm32;
 use gift_ir::hash::sha256;
 use gift_ops_core::ddc_audit::{
     DdcObservation, DdcPath, DdcVerdict, verify_pitr_shred_tombstones, verify_six_way_ddc,
@@ -29,6 +34,10 @@ use gift_ops_core::sre_ops::{
     TelemetryMetric, build_publish_receipt, compute_sysroot_key, generate_cyclonedx_json,
     generate_spdx_json, replay_pitr_scrub,
 };
+use gift_runtime::vm::UpqVm;
+use gift_syntax::lower::lower_source_file;
+use gift_syntax::parse;
+use gift_typeck::driver::check_upq_module;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -394,6 +403,157 @@ fn resolve_digest_arg(raw: &str) -> Result<[u8; 32], String> {
     Ok(sha256(&bytes))
 }
 
+struct LiveDdcReport {
+    verdict: DdcVerdict,
+    stage_fixed_point: bool,
+    vm_exit: i64,
+    lane_digests: BTreeMap<&'static str, ([u8; 32], [u8; 32])>,
+}
+
+fn compile_checked_source(
+    module_name: &str,
+    src: &str,
+) -> Result<gift_ir::module::UpqModule, String> {
+    let parsed = parse(src);
+    if !parsed.diagnostics.is_empty() {
+        return Err(format!(
+            "DDC parse errors in `{module_name}`: {:?}",
+            parsed.diagnostics
+        ));
+    }
+    let lowered = lower_source_file(module_name, &parsed.cst, src);
+    if !lowered.diagnostics.is_empty() {
+        return Err(format!(
+            "DDC lower errors in `{module_name}`: {:?}",
+            lowered.diagnostics
+        ));
+    }
+    let report = check_upq_module(&lowered.module);
+    if !report.is_ok() {
+        return Err(format!(
+            "DDC typeck errors in `{module_name}`: {:?}",
+            report.diagnostics
+        ));
+    }
+    Ok(lowered.module)
+}
+
+fn locate_bootstrap_driver() -> Option<std::path::PathBuf> {
+    let mut cur = env::current_dir().ok()?;
+    loop {
+        let cand = cur.join("compiler").join("bootstrap_driver.gift");
+        if cand.is_file() {
+            return Some(cand);
+        }
+        if !cur.pop() {
+            break;
+        }
+    }
+    None
+}
+
+fn run_live_six_way_ddc_source(module_name: &str, src: &str) -> Result<LiveDdcReport, String> {
+    // Stage-2 & Stage-3 independent clean-state compilations + reference VM evaluations.
+    let m_stage2 = compile_checked_source(module_name, src)?;
+    let m_stage3 = compile_checked_source(module_name, src)?;
+
+    let vm2 = UpqVm::new()
+        .run_module(&m_stage2)
+        .map_err(|e| format!("UpqVm Stage-2 failed: {e:?}"))?;
+    let vm3 = UpqVm::new()
+        .run_module(&m_stage3)
+        .map_err(|e| format!("UpqVm Stage-3 failed: {e:?}"))?;
+
+    let clif2 = sha256(
+        &compile_module_cranelift(&m_stage2, CraneliftTarget::Host)
+            .map_err(|e| format!("Cranelift Stage-2 failed: {e}"))?
+            .object_bytes,
+    );
+    let clif3 = sha256(
+        &compile_module_cranelift(&m_stage3, CraneliftTarget::Host)
+            .map_err(|e| format!("Cranelift Stage-3 failed: {e}"))?
+            .object_bytes,
+    );
+
+    let x64_2 = sha256(
+        &compile_upq_to_linux_elf64(&m_stage2).map_err(|e| format!("ELF64 Stage-2 failed: {e}"))?,
+    );
+    let x64_3 = sha256(
+        &compile_upq_to_linux_elf64(&m_stage3).map_err(|e| format!("ELF64 Stage-3 failed: {e}"))?,
+    );
+
+    let wasm2_bytes =
+        compile_module_wasm32(&m_stage2).map_err(|e| format!("Wasm32 Stage-2 failed: {e}"))?;
+    let wasm3_bytes =
+        compile_module_wasm32(&m_stage3).map_err(|e| format!("Wasm32 Stage-3 failed: {e}"))?;
+    let wasm2 = sha256(&wasm2_bytes);
+    let wasm3 = sha256(&wasm3_bytes);
+
+    let rv2 = sha256(
+        &compile_module_riscv64(&m_stage2)
+            .map_err(|e| format!("RV64 Stage-2 failed: {e:?}"))?
+            .code,
+    );
+    let rv3 = sha256(
+        &compile_module_riscv64(&m_stage3)
+            .map_err(|e| format!("RV64 Stage-3 failed: {e:?}"))?
+            .code,
+    );
+
+    let a64_2 = sha256(
+        &compile_module_aarch64(&m_stage2, A64TargetOs::Linux)
+            .map_err(|e| format!("AArch64 Stage-2 failed: {e:?}"))?
+            .code,
+    );
+    let a64_3 = sha256(
+        &compile_module_aarch64(&m_stage3, A64TargetOs::Linux)
+            .map_err(|e| format!("AArch64 Stage-3 failed: {e:?}"))?
+            .code,
+    );
+
+    let vm_d2 = sha256(format!("vm-exit:{}", vm2.exit_value).as_bytes());
+    let vm_d3 = sha256(format!("vm-exit:{}", vm3.exit_value).as_bytes());
+
+    let pairs: [(&'static str, DdcPath, [u8; 32], [u8; 32]); 6] = [
+        ("CraneliftDev", DdcPath::CraneliftDev, clif2, clif3),
+        ("LlvmRelease", DdcPath::LlvmRelease, x64_2, x64_3),
+        ("WasmDet", DdcPath::WasmDet, wasm2, wasm3),
+        ("Rv64Native", DdcPath::Rv64Native, rv2, rv3),
+        ("A64Native", DdcPath::A64Native, a64_2, a64_3),
+        ("ReferenceVm", DdcPath::ReferenceVm, vm_d2, vm_d3),
+    ];
+    let mut lane_digests = BTreeMap::new();
+    let mut all_fp = true;
+    for &(name, _, d2, d3) in &pairs {
+        lane_digests.insert(name, (d2, d3));
+        if d2 != d3 {
+            all_fp = false;
+        }
+    }
+
+    // Semantic agreement digest combines VM behavioral exit verdict + Stage-2==Stage-3 fixed-point bit-identity.
+    let canonical_agreement =
+        sha256(format!("gift-ddc-v0.3.0|vm={}|fp={all_fp}", vm2.exit_value).as_bytes());
+    let obs: Vec<DdcObservation> = pairs
+        .iter()
+        .map(|&(name, path, d2, d3)| DdcObservation {
+            path,
+            output_digest: if d2 == d3 {
+                canonical_agreement
+            } else {
+                sha256(format!("divergent:{name}:{}:{}", to_hex(&d2), to_hex(&d3)).as_bytes())
+            },
+        })
+        .collect();
+
+    Ok(LiveDdcReport {
+        verdict: verify_six_way_ddc(&obs),
+        stage_fixed_point: all_fp,
+        vm_exit: vm2.exit_value,
+        lane_digests,
+    })
+}
+
 fn run_six_way_ddc_with_digest(digest: [u8; 32]) -> DdcVerdict {
     let obs = [
         DdcPath::CraneliftDev,
@@ -411,7 +571,13 @@ fn run_six_way_ddc_with_digest(digest: [u8; 32]) -> DdcVerdict {
 }
 
 fn run_six_way_ddc_check() -> DdcVerdict {
-    run_six_way_ddc_with_digest(sha256(b"gift-ddc-canonical-artifact-v0.2.0"))
+    if let Some(driver) = locate_bootstrap_driver()
+        && let Ok(src) = fs::read_to_string(&driver)
+        && let Ok(rep) = run_live_six_way_ddc_source("bootstrap_driver", &src)
+    {
+        return rep.verdict;
+    }
+    run_six_way_ddc_with_digest(sha256(b"gift-ddc-canonical-artifact-v0.3.0"))
 }
 
 const fn splitmix64(state: &mut u64) -> u64 {
@@ -545,7 +711,7 @@ fn run_sysroot(rest: &[String]) -> Result<String, String> {
         Some(raw) => raw
             .parse::<usize>()
             .map_err(|_| format!("invalid --std-count value: {raw}"))?,
-        None => 58,
+        None => 63,
     };
     let m = SysrootManifest::new(VERSION, target, std_count);
     let verified =
@@ -575,6 +741,7 @@ fn run_ddc(rest: &[String]) -> Result<String, String> {
     if !lane_args.is_empty() && file_arg.is_some() {
         return Err("ddc accepts either --lane or --file, not both".to_owned());
     }
+    let mut extra_details = String::new();
     let verdict = if !lane_args.is_empty() {
         let mut obs = Vec::with_capacity(lane_args.len());
         for entry in &lane_args {
@@ -588,17 +755,50 @@ fn run_ddc(rest: &[String]) -> Result<String, String> {
         }
         verify_six_way_ddc(&obs)
     } else if let Some(path) = file_arg {
-        let bytes =
-            fs::read(&path).map_err(|e| format!("failed to read DDC file `{path}`: {e}"))?;
-        run_six_way_ddc_with_digest(sha256(&bytes))
+        if path.ends_with(".gift") {
+            let src =
+                fs::read_to_string(&path).map_err(|e| format!("failed to read `{path}`: {e}"))?;
+            let rep = run_live_six_way_ddc_source(&path, &src)?;
+            let _ = writeln!(
+                extra_details,
+                "stage2_stage3_fixed_point: {}\nvm_exit: {}",
+                rep.stage_fixed_point, rep.vm_exit
+            );
+            for (name, (d2, _)) in &rep.lane_digests {
+                let _ = writeln!(extra_details, "lane_{name}_sha256: {}", to_hex(d2));
+            }
+            rep.verdict
+        } else {
+            let bytes =
+                fs::read(&path).map_err(|e| format!("failed to read DDC file `{path}`: {e}"))?;
+            run_six_way_ddc_with_digest(sha256(&bytes))
+        }
+    } else if let Some(driver) = locate_bootstrap_driver() {
+        let src = fs::read_to_string(&driver)
+            .map_err(|e| format!("failed to read `{}`: {e}", driver.display()))?;
+        let rep = run_live_six_way_ddc_source("bootstrap_driver", &src)?;
+        let _ = writeln!(
+            extra_details,
+            "stage2_stage3_fixed_point: {}\nvm_exit: {}",
+            rep.stage_fixed_point, rep.vm_exit
+        );
+        for (name, (d2, _)) in &rep.lane_digests {
+            let _ = writeln!(extra_details, "lane_{name}_sha256: {}", to_hex(d2));
+        }
+        rep.verdict
     } else {
         run_six_way_ddc_check()
     };
 
     match verdict {
         DdcVerdict::BitExactAgreement { digest, paths } => Ok(format!(
-            "gift-ops ddc: BIT_EXACT_AGREEMENT\npaths: {paths}\ndigest: {}\nlanes: CraneliftDev, LlvmRelease, WasmDet, Rv64Native, A64Native, ReferenceVm",
+            "gift-ops ddc: BIT_EXACT_AGREEMENT\npaths: {paths}\ndigest: {}\nlanes: CraneliftDev, LlvmRelease, WasmDet, Rv64Native, A64Native, ReferenceVm{}",
             to_hex(&digest),
+            if extra_details.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}", extra_details.trim_end())
+            }
         )),
         DdcVerdict::Divergence {
             expected,

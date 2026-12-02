@@ -194,13 +194,19 @@ fn visit_node_operands(arena: &UpqFunctionArena, node: &UpqNode, mut visit: impl
 
         TupleNew | StructNew | ArrayNew | ClosureNew | EnumNew => {
             if enc == OperandEnc::ExtSlice {
-                if let Some(slice) = arena.ext_slice(node.a, node.b) {
+                let slice = if op == EnumNew {
+                    arena.ext_slice(node.b, node.c)
+                } else {
+                    arena.ext_slice(node.a, node.b)
+                };
+                if let Some(slice) = slice {
                     for &slot in slice {
                         visit(slot);
                     }
                 }
             } else if op == EnumNew {
                 visit(node.b);
+                visit(node.c);
             } else {
                 visit(node.a);
                 visit(node.b);

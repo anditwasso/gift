@@ -66,3 +66,27 @@ fn emit_object(s: LaneEmitter, hdr: ObjectHeader) -> LaneEmitter {
   keep monotonic_rev: next.revision == s.revision + 1
   next
 }
+
+/// Emits a deterministic canonical UPQ-1 bytecode word sequence for a parsed AST op array.
+fn emit_upq_program(ast_ops: [I64]) -> [I64] {
+  bind out = [1431327025, len(ast_ops), 0, 0, 0, 0]
+  bind chk = 2166136261
+  bind n = len(ast_ops)
+  bind lim = when n < 4 { n } else { 4 }
+  for i in 0..lim {
+    bind op = ast_ops[i]
+    out[2 + i] = op
+    chk = (((chk ^ op) & 4294967295) * 16777619) & 4294967295
+  }
+  out
+}
+
+/// Computes deterministic FNV-1a word digest over emitted bytecode words.
+fn hash_bytecode(words: [I64]) -> I64 {
+  bind h = 2166136261
+  bind n = len(words)
+  for i in 0..n {
+    h = (((h ^ words[i]) & 4294967295) * 16777619) & 4294967295
+  }
+  h
+}

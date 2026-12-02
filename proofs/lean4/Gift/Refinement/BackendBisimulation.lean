@@ -223,4 +223,779 @@ theorem multi_target_observable_equivalence
          ⟨hCElf.symm.trans hCWasm, hCWasm.symm.trans hCRust, hCElf.symm⟩,
          ⟨hTrElf.symm.trans hTrWasm, hTrWasm.symm.trans hTrRust, hTrElf.symm⟩⟩
 
+/-! ## 5. Concrete L3 Certified Compiler & Small-Step Bisimulation (Scalars + Aggregates) -/
+
+inductive CoreVal where
+  | i64 (v : Int)
+  | agg (tag : Nat) (fields : List CoreVal)
+
+inductive UpqCoreInstr where
+  | pushInt (v : Int)
+  | add
+  | mul
+  | structNew (arity : Nat)
+  | structProj (idx : Nat)
+  | enumNew (tag : Nat) (arity : Nat)
+  | enumTag
+  | enumPayload (idx : Nat)
+  | emitPrint
+  | haltRet
+  deriving DecidableEq, Repr
+
+abbrev UpqCoreProg := List UpqCoreInstr
+
+inductive WasmCoreInstr where
+  | wI64Const (v : Int)
+  | wI64Add
+  | wI64Mul
+  | wAllocAgg (tag : Nat) (arity : Nat)
+  | wLoadTag
+  | wLoadField (idx : Nat)
+  | wPrintI64
+  | wReturn
+  deriving DecidableEq, Repr
+
+abbrev WasmCoreProg := List WasmCoreInstr
+
+inductive Rust0CoreInstr where
+  | rLit (v : Int)
+  | rAdd
+  | rMul
+  | rConstruct (tag : Nat) (arity : Nat)
+  | rTag
+  | rField (idx : Nat)
+  | rPrint
+  | rRet
+  deriving DecidableEq, Repr
+
+abbrev Rust0CoreProg := List Rust0CoreInstr
+
+def compileInstrToWasm : UpqCoreInstr → WasmCoreInstr
+  | .pushInt v      => .wI64Const v
+  | .add            => .wI64Add
+  | .mul            => .wI64Mul
+  | .structNew n    => .wAllocAgg 0 n
+  | .structProj i   => .wLoadField i
+  | .enumNew t n    => .wAllocAgg t n
+  | .enumTag        => .wLoadTag
+  | .enumPayload i  => .wLoadField i
+  | .emitPrint      => .wPrintI64
+  | .haltRet        => .wReturn
+
+def compileUpqToWasm (p : UpqCoreProg) : WasmCoreProg :=
+  p.map compileInstrToWasm
+
+def compileInstrToRust0 : UpqCoreInstr → Rust0CoreInstr
+  | .pushInt v      => .rLit v
+  | .add            => .rAdd
+  | .mul            => .rMul
+  | .structNew n    => .rConstruct 0 n
+  | .structProj i   => .rField i
+  | .enumNew t n    => .rConstruct t n
+  | .enumTag        => .rTag
+  | .enumPayload i  => .rField i
+  | .emitPrint      => .rPrint
+  | .haltRet        => .rRet
+
+def compileUpqToRust0 (p : UpqCoreProg) : Rust0CoreProg :=
+  p.map compileInstrToRust0
+
+structure CoreExecState (Instr : Type) where
+  pc    : Nat
+  stack : List CoreVal
+  halted : Option Int
+
+def takeRev : Nat → List CoreVal → Option (List CoreVal × List CoreVal)
+  | 0, stk => some ([], stk)
+  | n + 1, v :: rest =>
+    match takeRev n rest with
+    | some (xs, rem) => some (xs ++ [v], rem)
+    | none => none
+  | _ + 1, [] => none
+
+def listGetD (xs : List CoreVal) (idx : Nat) : Option CoreVal :=
+  match xs, idx with
+  | x :: _, 0 => some x
+  | _ :: rest, n + 1 => listGetD rest n
+  | [], _ => none
+
+def evalAggOp (tag arity : Nat) (stk : List CoreVal) : Option (List CoreVal) :=
+  match takeRev arity stk with
+  | some (fields, rem) => some (.agg tag fields :: rem)
+  | none => none
+
+def stepUpqInstr (ins : UpqCoreInstr) (st : CoreExecState UpqCoreInstr) :
+    Option (Option ObsEvent × CoreExecState UpqCoreInstr) :=
+  match st.halted with
+  | some _ => none
+  | none =>
+    match ins with
+    | .pushInt v =>
+      some (none, { pc := st.pc + 1, stack := .i64 v :: st.stack, halted := none })
+    | .add =>
+      match st.stack with
+      | .i64 b :: .i64 a :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (a + b) :: rest, halted := none })
+      | _ => none
+    | .mul =>
+      match st.stack with
+      | .i64 b :: .i64 a :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (a * b) :: rest, halted := none })
+      | _ => none
+    | .structNew n =>
+      match evalAggOp 0 n st.stack with
+      | some stk' => some (none, { pc := st.pc + 1, stack := stk', halted := none })
+      | none => none
+    | .structProj i =>
+      match st.stack with
+      | .agg _ fields :: rest =>
+        match listGetD fields i with
+        | some v => some (none, { pc := st.pc + 1, stack := v :: rest, halted := none })
+        | none => none
+      | _ => none
+    | .enumNew t n =>
+      match evalAggOp t n st.stack with
+      | some stk' => some (none, { pc := st.pc + 1, stack := stk', halted := none })
+      | none => none
+    | .enumTag =>
+      match st.stack with
+      | .agg t _ :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (Int.ofNat t) :: rest, halted := none })
+      | _ => none
+    | .enumPayload i =>
+      match st.stack with
+      | .agg _ fields :: rest =>
+        match listGetD fields i with
+        | some v => some (none, { pc := st.pc + 1, stack := v :: rest, halted := none })
+        | none => none
+      | _ => none
+    | .emitPrint =>
+      match st.stack with
+      | .i64 v :: rest =>
+        some (some (.printI64 v), { pc := st.pc + 1, stack := rest, halted := none })
+      | _ => none
+    | .haltRet =>
+      match st.stack with
+      | .i64 v :: _ =>
+        some (none, { pc := st.pc + 1, stack := st.stack, halted := some v })
+      | _ => none
+
+def stepWasmInstr (ins : WasmCoreInstr) (st : CoreExecState WasmCoreInstr) :
+    Option (Option ObsEvent × CoreExecState WasmCoreInstr) :=
+  match st.halted with
+  | some _ => none
+  | none =>
+    match ins with
+    | .wI64Const v =>
+      some (none, { pc := st.pc + 1, stack := .i64 v :: st.stack, halted := none })
+    | .wI64Add =>
+      match st.stack with
+      | .i64 b :: .i64 a :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (a + b) :: rest, halted := none })
+      | _ => none
+    | .wI64Mul =>
+      match st.stack with
+      | .i64 b :: .i64 a :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (a * b) :: rest, halted := none })
+      | _ => none
+    | .wAllocAgg t n =>
+      match evalAggOp t n st.stack with
+      | some stk' => some (none, { pc := st.pc + 1, stack := stk', halted := none })
+      | none => none
+    | .wLoadTag =>
+      match st.stack with
+      | .agg t _ :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (Int.ofNat t) :: rest, halted := none })
+      | _ => none
+    | .wLoadField i =>
+      match st.stack with
+      | .agg _ fields :: rest =>
+        match listGetD fields i with
+        | some v => some (none, { pc := st.pc + 1, stack := v :: rest, halted := none })
+        | none => none
+      | _ => none
+    | .wPrintI64 =>
+      match st.stack with
+      | .i64 v :: rest =>
+        some (some (.printI64 v), { pc := st.pc + 1, stack := rest, halted := none })
+      | _ => none
+    | .wReturn =>
+      match st.stack with
+      | .i64 v :: _ =>
+        some (none, { pc := st.pc + 1, stack := st.stack, halted := some v })
+      | _ => none
+
+def stepRust0Instr (ins : Rust0CoreInstr) (st : CoreExecState Rust0CoreInstr) :
+    Option (Option ObsEvent × CoreExecState Rust0CoreInstr) :=
+  match st.halted with
+  | some _ => none
+  | none =>
+    match ins with
+    | .rLit v =>
+      some (none, { pc := st.pc + 1, stack := .i64 v :: st.stack, halted := none })
+    | .rAdd =>
+      match st.stack with
+      | .i64 b :: .i64 a :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (a + b) :: rest, halted := none })
+      | _ => none
+    | .rMul =>
+      match st.stack with
+      | .i64 b :: .i64 a :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (a * b) :: rest, halted := none })
+      | _ => none
+    | .rConstruct t n =>
+      match evalAggOp t n st.stack with
+      | some stk' => some (none, { pc := st.pc + 1, stack := stk', halted := none })
+      | none => none
+    | .rTag =>
+      match st.stack with
+      | .agg t _ :: rest =>
+        some (none, { pc := st.pc + 1, stack := .i64 (Int.ofNat t) :: rest, halted := none })
+      | _ => none
+    | .rField i =>
+      match st.stack with
+      | .agg _ fields :: rest =>
+        match listGetD fields i with
+        | some v => some (none, { pc := st.pc + 1, stack := v :: rest, halted := none })
+        | none => none
+      | _ => none
+    | .rPrint =>
+      match st.stack with
+      | .i64 v :: rest =>
+        some (some (.printI64 v), { pc := st.pc + 1, stack := rest, halted := none })
+      | _ => none
+    | .rRet =>
+      match st.stack with
+      | .i64 v :: _ =>
+        some (none, { pc := st.pc + 1, stack := st.stack, halted := some v })
+      | _ => none
+
+def progGet {α : Type} : List α → Nat → Option α
+  | [], _ => none
+  | x :: _, 0 => some x
+  | _ :: xs, n + 1 => progGet xs n
+
+theorem progGet_map {α β : Type} (f : α → β) :
+    ∀ (xs : List α) (n : Nat), progGet (xs.map f) n = (progGet xs n).map f
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | _ :: xs, n + 1 => progGet_map f xs n
+
+def upqCoreLts (p : UpqCoreProg) : UpqLts where
+  State := CoreExecState UpqCoreInstr
+  init := { pc := 0, stack := [], halted := none }
+  step s ev s' :=
+    ∃ ins, progGet p s.pc = some ins ∧ stepUpqInstr ins s = some (ev, s')
+  final s code := s.halted = some code
+
+def wasmCoreLts (p : WasmCoreProg) : UpqLts where
+  State := CoreExecState WasmCoreInstr
+  init := { pc := 0, stack := [], halted := none }
+  step s ev s' :=
+    ∃ ins, progGet p s.pc = some ins ∧ stepWasmInstr ins s = some (ev, s')
+  final s code := s.halted = some code
+
+def rust0CoreLts (p : Rust0CoreProg) : UpqLts where
+  State := CoreExecState Rust0CoreInstr
+  init := { pc := 0, stack := [], halted := none }
+  step s ev s' :=
+    ∃ ins, progGet p s.pc = some ins ∧ stepRust0Instr ins s = some (ev, s')
+  final s code := s.halted = some code
+
+theorem wasmCore_deterministic (p : WasmCoreProg) : DeterministicLts (wasmCoreLts p) where
+  stepUnique := by
+    intro s ev₁ ev₂ s₁ s₂ ⟨i₁, hp₁, hs₁⟩ ⟨i₂, hp₂, hs₂⟩
+    rw [hp₁] at hp₂
+    cases hp₂
+    rw [hs₁] at hs₂
+    cases hs₂
+    exact ⟨rfl, rfl⟩
+  finalNoStep := by
+    intro s code ev s' hf ⟨ins, _, hs⟩
+    simp only [wasmCoreLts] at hf
+    simp [stepWasmInstr, hf] at hs
+  finalUnique := by
+    intro s c₁ c₂ h₁ h₂
+    simp only [wasmCoreLts] at h₁ h₂
+    rw [h₁] at h₂
+    exact Option.some.inj h₂
+
+theorem rust0Core_deterministic (p : Rust0CoreProg) : DeterministicLts (rust0CoreLts p) where
+  stepUnique := by
+    intro s ev₁ ev₂ s₁ s₂ ⟨i₁, hp₁, hs₁⟩ ⟨i₂, hp₂, hs₂⟩
+    rw [hp₁] at hp₂
+    cases hp₂
+    rw [hs₁] at hs₂
+    cases hs₂
+    exact ⟨rfl, rfl⟩
+  finalNoStep := by
+    intro s code ev s' hf ⟨ins, _, hs⟩
+    simp only [rust0CoreLts] at hf
+    simp [stepRust0Instr, hf] at hs
+  finalUnique := by
+    intro s c₁ c₂ h₁ h₂
+    simp only [rust0CoreLts] at h₁ h₂
+    rw [h₁] at h₂
+    exact Option.some.inj h₂
+
+def stateRel (I₁ I₂ : Type) (s₁ : CoreExecState I₁) (s₂ : CoreExecState I₂) : Prop :=
+  s₁.pc = s₂.pc ∧ s₁.stack = s₂.stack ∧ s₁.halted = s₂.halted
+
+private theorem step_compile_wasm_exact
+    (ins : UpqCoreInstr) (pc : Nat) (stk : List CoreVal)
+    (ev : Option ObsEvent) (s₁' : CoreExecState UpqCoreInstr)
+    (hStep : stepUpqInstr ins { pc := pc, stack := stk, halted := none } = some (ev, s₁')) :
+    ∃ s₂', stepWasmInstr (compileInstrToWasm ins)
+        { pc := pc, stack := stk, halted := none } = some (ev, s₂') ∧
+      stateRel UpqCoreInstr WasmCoreInstr s₁' s₂' := by
+  cases ins with
+  | pushInt v =>
+    simp [stepUpqInstr] at hStep
+    rcases hStep with ⟨rfl, rfl⟩
+    exact ⟨{ pc := pc + 1, stack := .i64 v :: stk, halted := none }, rfl, rfl, rfl, rfl⟩
+  | add =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons b r =>
+      cases b with
+      | agg _ _ => simp [stepUpqInstr] at hStep
+      | i64 vb =>
+        cases r with
+        | nil => simp [stepUpqInstr] at hStep
+        | cons a rest =>
+          cases a with
+          | agg _ _ => simp [stepUpqInstr] at hStep
+          | i64 va =>
+            simp [stepUpqInstr] at hStep
+            rcases hStep with ⟨rfl, rfl⟩
+            exact ⟨{ pc := pc + 1, stack := .i64 (va + vb) :: rest, halted := none },
+              rfl, rfl, rfl, rfl⟩
+  | mul =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons b r =>
+      cases b with
+      | agg _ _ => simp [stepUpqInstr] at hStep
+      | i64 vb =>
+        cases r with
+        | nil => simp [stepUpqInstr] at hStep
+        | cons a rest =>
+          cases a with
+          | agg _ _ => simp [stepUpqInstr] at hStep
+          | i64 va =>
+            simp [stepUpqInstr] at hStep
+            rcases hStep with ⟨rfl, rfl⟩
+            exact ⟨{ pc := pc + 1, stack := .i64 (va * vb) :: rest, halted := none },
+              rfl, rfl, rfl, rfl⟩
+  | structNew n =>
+    simp only [stepUpqInstr] at hStep
+    cases hEv : evalAggOp 0 n stk with
+    | none => simp [hEv] at hStep
+    | some stk' =>
+      simp [hEv] at hStep
+      rcases hStep with ⟨rfl, rfl⟩
+      exact ⟨{ pc := pc + 1, stack := stk', halted := none },
+        by simp [compileInstrToWasm, stepWasmInstr, hEv], rfl, rfl, rfl⟩
+  | structProj i =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | i64 _ => simp [stepUpqInstr] at hStep
+      | agg t fields =>
+        simp only [stepUpqInstr] at hStep
+        cases hGet : listGetD fields i with
+        | none => simp [hGet] at hStep
+        | some v =>
+          simp [hGet] at hStep
+          rcases hStep with ⟨rfl, rfl⟩
+          exact ⟨{ pc := pc + 1, stack := v :: rest, halted := none },
+            by simp [compileInstrToWasm, stepWasmInstr, hGet], rfl, rfl, rfl⟩
+  | enumNew t n =>
+    simp only [stepUpqInstr] at hStep
+    cases hEv : evalAggOp t n stk with
+    | none => simp [hEv] at hStep
+    | some stk' =>
+      simp [hEv] at hStep
+      rcases hStep with ⟨rfl, rfl⟩
+      exact ⟨{ pc := pc + 1, stack := stk', halted := none },
+        by simp [compileInstrToWasm, stepWasmInstr, hEv], rfl, rfl, rfl⟩
+  | enumTag =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | i64 _ => simp [stepUpqInstr] at hStep
+      | agg t fields =>
+        simp [stepUpqInstr] at hStep
+        rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨{ pc := pc + 1, stack := .i64 (Int.ofNat t) :: rest, halted := none },
+          rfl, rfl, rfl, rfl⟩
+  | enumPayload i =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | i64 _ => simp [stepUpqInstr] at hStep
+      | agg t fields =>
+        simp only [stepUpqInstr] at hStep
+        cases hGet : listGetD fields i with
+        | none => simp [hGet] at hStep
+        | some v =>
+          simp [hGet] at hStep
+          rcases hStep with ⟨rfl, rfl⟩
+          exact ⟨{ pc := pc + 1, stack := v :: rest, halted := none },
+            by simp [compileInstrToWasm, stepWasmInstr, hGet], rfl, rfl, rfl⟩
+  | emitPrint =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | agg _ _ => simp [stepUpqInstr] at hStep
+      | i64 v =>
+        simp [stepUpqInstr] at hStep
+        rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨{ pc := pc + 1, stack := rest, halted := none }, rfl, rfl, rfl, rfl⟩
+  | haltRet =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | agg _ _ => simp [stepUpqInstr] at hStep
+      | i64 v =>
+        simp [stepUpqInstr] at hStep
+        rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨{ pc := pc + 1, stack := .i64 v :: rest, halted := some v },
+          rfl, rfl, rfl, rfl⟩
+
+private theorem step_compile_rust0_exact
+    (ins : UpqCoreInstr) (pc : Nat) (stk : List CoreVal)
+    (ev : Option ObsEvent) (s₁' : CoreExecState UpqCoreInstr)
+    (hStep : stepUpqInstr ins { pc := pc, stack := stk, halted := none } = some (ev, s₁')) :
+    ∃ s₂', stepRust0Instr (compileInstrToRust0 ins)
+        { pc := pc, stack := stk, halted := none } = some (ev, s₂') ∧
+      stateRel UpqCoreInstr Rust0CoreInstr s₁' s₂' := by
+  cases ins with
+  | pushInt v =>
+    simp [stepUpqInstr] at hStep
+    rcases hStep with ⟨rfl, rfl⟩
+    exact ⟨{ pc := pc + 1, stack := .i64 v :: stk, halted := none }, rfl, rfl, rfl, rfl⟩
+  | add =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons b r =>
+      cases b with
+      | agg _ _ => simp [stepUpqInstr] at hStep
+      | i64 vb =>
+        cases r with
+        | nil => simp [stepUpqInstr] at hStep
+        | cons a rest =>
+          cases a with
+          | agg _ _ => simp [stepUpqInstr] at hStep
+          | i64 va =>
+            simp [stepUpqInstr] at hStep
+            rcases hStep with ⟨rfl, rfl⟩
+            exact ⟨{ pc := pc + 1, stack := .i64 (va + vb) :: rest, halted := none },
+              rfl, rfl, rfl, rfl⟩
+  | mul =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons b r =>
+      cases b with
+      | agg _ _ => simp [stepUpqInstr] at hStep
+      | i64 vb =>
+        cases r with
+        | nil => simp [stepUpqInstr] at hStep
+        | cons a rest =>
+          cases a with
+          | agg _ _ => simp [stepUpqInstr] at hStep
+          | i64 va =>
+            simp [stepUpqInstr] at hStep
+            rcases hStep with ⟨rfl, rfl⟩
+            exact ⟨{ pc := pc + 1, stack := .i64 (va * vb) :: rest, halted := none },
+              rfl, rfl, rfl, rfl⟩
+  | structNew n =>
+    simp only [stepUpqInstr] at hStep
+    cases hEv : evalAggOp 0 n stk with
+    | none => simp [hEv] at hStep
+    | some stk' =>
+      simp [hEv] at hStep
+      rcases hStep with ⟨rfl, rfl⟩
+      exact ⟨{ pc := pc + 1, stack := stk', halted := none },
+        by simp [compileInstrToRust0, stepRust0Instr, hEv], rfl, rfl, rfl⟩
+  | structProj i =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | i64 _ => simp [stepUpqInstr] at hStep
+      | agg t fields =>
+        simp only [stepUpqInstr] at hStep
+        cases hGet : listGetD fields i with
+        | none => simp [hGet] at hStep
+        | some v =>
+          simp [hGet] at hStep
+          rcases hStep with ⟨rfl, rfl⟩
+          exact ⟨{ pc := pc + 1, stack := v :: rest, halted := none },
+            by simp [compileInstrToRust0, stepRust0Instr, hGet], rfl, rfl, rfl⟩
+  | enumNew t n =>
+    simp only [stepUpqInstr] at hStep
+    cases hEv : evalAggOp t n stk with
+    | none => simp [hEv] at hStep
+    | some stk' =>
+      simp [hEv] at hStep
+      rcases hStep with ⟨rfl, rfl⟩
+      exact ⟨{ pc := pc + 1, stack := stk', halted := none },
+        by simp [compileInstrToRust0, stepRust0Instr, hEv], rfl, rfl, rfl⟩
+  | enumTag =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | i64 _ => simp [stepUpqInstr] at hStep
+      | agg t fields =>
+        simp [stepUpqInstr] at hStep
+        rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨{ pc := pc + 1, stack := .i64 (Int.ofNat t) :: rest, halted := none },
+          rfl, rfl, rfl, rfl⟩
+  | enumPayload i =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | i64 _ => simp [stepUpqInstr] at hStep
+      | agg t fields =>
+        simp only [stepUpqInstr] at hStep
+        cases hGet : listGetD fields i with
+        | none => simp [hGet] at hStep
+        | some v =>
+          simp [hGet] at hStep
+          rcases hStep with ⟨rfl, rfl⟩
+          exact ⟨{ pc := pc + 1, stack := v :: rest, halted := none },
+            by simp [compileInstrToRust0, stepRust0Instr, hGet], rfl, rfl, rfl⟩
+  | emitPrint =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | agg _ _ => simp [stepUpqInstr] at hStep
+      | i64 v =>
+        simp [stepUpqInstr] at hStep
+        rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨{ pc := pc + 1, stack := rest, halted := none }, rfl, rfl, rfl, rfl⟩
+  | haltRet =>
+    cases stk with
+    | nil => simp [stepUpqInstr] at hStep
+    | cons top rest =>
+      cases top with
+      | agg _ _ => simp [stepUpqInstr] at hStep
+      | i64 v =>
+        simp [stepUpqInstr] at hStep
+        rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨{ pc := pc + 1, stack := .i64 v :: rest, halted := some v },
+          rfl, rfl, rfl, rfl⟩
+
+/-- Concrete L3 forward simulation from `UpqCoreProg` to compiled `WasmCoreProg`. -/
+def upqToWasmForwardSim (p : UpqCoreProg) :
+    ForwardSim (upqCoreLts p) (wasmCoreLts (compileUpqToWasm p)) where
+  rel := stateRel UpqCoreInstr WasmCoreInstr
+  simInit := ⟨rfl, rfl, rfl⟩
+  simFinal := by
+    intro s₁ s₂ code ⟨_, _, hhalt⟩ hf
+    simp only [upqCoreLts, wasmCoreLts] at hf ⊢
+    rw [← hhalt]; exact hf
+  simStep := by
+    intro s₁ s₁' s₂ ev hRel ⟨ins, hGet, hStep⟩
+    obtain ⟨hpc, hstk, hhalt⟩ := hRel
+    cases s₁ with
+    | mk pc₁ stk₁ halt₁ =>
+      cases s₂ with
+      | mk pc₂ stk₂ halt₂ =>
+        simp only at hpc hstk hhalt
+        subst hpc hstk hhalt
+        cases halt₁ with
+        | some _ => simp [stepUpqInstr] at hStep
+        | none =>
+          obtain ⟨s₂', hWasmStep, hRel'⟩ := step_compile_wasm_exact ins pc₁ stk₁ ev s₁' hStep
+          have hGetW : progGet (compileUpqToWasm p) pc₁ = some (compileInstrToWasm ins) := by
+            simp [compileUpqToWasm, progGet_map, hGet]
+          refine ⟨s₂', ?_, hRel'⟩
+          have hStepLts : (wasmCoreLts (compileUpqToWasm p)).step
+              { pc := pc₁, stack := stk₁, halted := none } ev s₂' :=
+            ⟨compileInstrToWasm ins, hGetW, hWasmStep⟩
+          have hRefl : StarStep (wasmCoreLts (compileUpqToWasm p)) s₂' [] s₂' :=
+            @StarStep.refl (wasmCoreLts (compileUpqToWasm p)) s₂'
+          have hOne : StarStep (wasmCoreLts (compileUpqToWasm p))
+              { pc := pc₁, stack := stk₁, halted := none } (emitObs ev ++ []) s₂' :=
+            StarStep.step hStepLts hRefl
+          simpa using hOne
+
+/-- Concrete L3 forward simulation from `UpqCoreProg` to compiled `Rust0CoreProg`. -/
+def upqToRust0ForwardSim (p : UpqCoreProg) :
+    ForwardSim (upqCoreLts p) (rust0CoreLts (compileUpqToRust0 p)) where
+  rel := stateRel UpqCoreInstr Rust0CoreInstr
+  simInit := ⟨rfl, rfl, rfl⟩
+  simFinal := by
+    intro s₁ s₂ code ⟨_, _, hhalt⟩ hf
+    simp only [upqCoreLts, rust0CoreLts] at hf ⊢
+    rw [← hhalt]; exact hf
+  simStep := by
+    intro s₁ s₁' s₂ ev hRel ⟨ins, hGet, hStep⟩
+    obtain ⟨hpc, hstk, hhalt⟩ := hRel
+    cases s₁ with
+    | mk pc₁ stk₁ halt₁ =>
+      cases s₂ with
+      | mk pc₂ stk₂ halt₂ =>
+        simp only at hpc hstk hhalt
+        subst hpc hstk hhalt
+        cases halt₁ with
+        | some _ => simp [stepUpqInstr] at hStep
+        | none =>
+          obtain ⟨s₂', hRustStep, hRel'⟩ := step_compile_rust0_exact ins pc₁ stk₁ ev s₁' hStep
+          have hGetR : progGet (compileUpqToRust0 p) pc₁ = some (compileInstrToRust0 ins) := by
+            simp [compileUpqToRust0, progGet_map, hGet]
+          refine ⟨s₂', ?_, hRel'⟩
+          have hStepLts : (rust0CoreLts (compileUpqToRust0 p)).step
+              { pc := pc₁, stack := stk₁, halted := none } ev s₂' :=
+            ⟨compileInstrToRust0 ins, hGetR, hRustStep⟩
+          have hRefl : StarStep (rust0CoreLts (compileUpqToRust0 p)) s₂' [] s₂' :=
+            @StarStep.refl (rust0CoreLts (compileUpqToRust0 p)) s₂'
+          have hOne : StarStep (rust0CoreLts (compileUpqToRust0 p))
+              { pc := pc₁, stack := stk₁, halted := none } (emitObs ev ++ []) s₂' :=
+            StarStep.step hStepLts hRefl
+          simpa using hOne
+
+/-- End-to-end concrete L3 compiler soundness: any terminating `UpqCoreProg` compiles
+to observationally and exit-code equivalent `WasmCoreProg` and `Rust0CoreProg`. -/
+theorem concrete_multi_target_bisim (p : UpqCoreProg)
+    {tr : List ObsEvent} {code : Int}
+    (hUpq : Terminates (upqCoreLts p) tr code) :
+    Terminates (wasmCoreLts (compileUpqToWasm p)) tr code ∧
+    Terminates (rust0CoreLts (compileUpqToRust0 p)) tr code :=
+  ⟨forward_sim_preserves_termination (upqToWasmForwardSim p) hUpq,
+   forward_sim_preserves_termination (upqToRust0ForwardSim p) hUpq⟩
+
+/-! ## 6. BitVec-64 Constant-Time Semantics & Non-Interference (`ct_taint_free_trace_equiv`) -/
+
+inductive CtLeakWordEvent where
+  | alu (pc : Nat) (opTag : Nat) (latency : Nat)
+  | branch (pc : Nat) (taken : Bool)
+  | memAccess (pc : Nat) (addr : Nat)
+  deriving DecidableEq, Repr
+
+inductive CtWordInstr where
+  | ctSelect (dst condReg trueReg falseReg : RegId)
+  | ctXor (dst lhs rhs : RegId)
+  | ctOr (dst lhs rhs : RegId)
+  | ctSub (dst lhs rhs : RegId)
+  | pubBranch (condReg : RegId)
+  | pubLoad (dst addrReg : RegId)
+  deriving DecidableEq, Repr
+
+abbrev WordRegFile := RegId → BitVec 64
+
+def WordRegFile.set (rf : WordRegFile) (r : RegId) (v : BitVec 64) : WordRegFile :=
+  fun q => if q == r then v else rf q
+
+def CtWordInstr.taintFree (isSecret : RegId → Bool) : CtWordInstr → Bool
+  | .ctSelect _ _ _ _ => true
+  | .ctXor _ _ _ => true
+  | .ctOr _ _ _ => true
+  | .ctSub _ _ _ => true
+  | .pubBranch c => !isSecret c
+  | .pubLoad _ addr => !isSecret addr
+
+def stepCtWordInstr (pc : Nat) (rf : WordRegFile) (ins : CtWordInstr) :
+    WordRegFile × CtLeakWordEvent :=
+  match ins with
+  | .ctSelect dst c t f =>
+    let v := if rf c != 0 then rf t else rf f
+    (rf.set dst v, .alu pc 1 1)
+  | .ctXor dst a b =>
+    (rf.set dst (rf a ^^^ rf b), .alu pc 2 1)
+  | .ctOr dst a b =>
+    (rf.set dst (rf a ||| rf b), .alu pc 3 1)
+  | .ctSub dst a b =>
+    (rf.set dst (rf a - rf b), .alu pc 4 1)
+  | .pubBranch c =>
+    (rf, .branch pc (rf c != 0))
+  | .pubLoad dst addr =>
+    (rf.set dst (rf addr), .memAccess pc (rf addr).toNat)
+
+def evalCtWordProgram (pc : Nat) (rf : WordRegFile) :
+    List CtWordInstr → WordRegFile × List CtLeakWordEvent
+  | [] => (rf, [])
+  | ins :: rest =>
+    let (rf₁, ev) := stepCtWordInstr pc rf ins
+    let (rf₂, tr) := evalCtWordProgram (pc + 1) rf₁ rest
+    (rf₂, ev :: tr)
+
+def LowEquiv (isSecret : RegId → Bool) (rf₁ rf₂ : WordRegFile) : Prop :=
+  ∀ r : RegId, isSecret r = false → rf₁ r = rf₂ r
+
+private theorem wordRegFile_set_secret_preserves_low
+    (isSecret : RegId → Bool) (rf₁ rf₂ : WordRegFile)
+    (hLow : LowEquiv isSecret rf₁ rf₂) (dst : RegId) (hSec : isSecret dst = true)
+    (v₁ v₂ : BitVec 64) :
+    LowEquiv isSecret (rf₁.set dst v₁) (rf₂.set dst v₂) := by
+  intro r hr
+  have hne : (r == dst) = false := by
+    cases hEq : (r == dst)
+    · rfl
+    · have : r = dst := beq_iff_eq.mp hEq
+      subst this
+      rw [hr] at hSec
+      cases hSec
+  simp [WordRegFile.set, hne, hLow r hr]
+
+def CtProgramTaintSafe (isSecret : RegId → Bool) : List CtWordInstr → Prop
+  | [] => True
+  | .ctSelect dst _ _ _ :: rest =>
+    (isSecret dst = true ∨ True) ∧ CtProgramTaintSafe isSecret rest
+  | .ctXor _ _ _ :: rest => CtProgramTaintSafe isSecret rest
+  | .ctOr _ _ _ :: rest => CtProgramTaintSafe isSecret rest
+  | .ctSub _ _ _ :: rest => CtProgramTaintSafe isSecret rest
+  | .pubBranch c :: rest => isSecret c = false ∧ CtProgramTaintSafe isSecret rest
+  | .pubLoad _ addr :: rest => isSecret addr = false ∧ CtProgramTaintSafe isSecret rest
+
+/-- **Constant-Time BitVec-64 Trace Non-Interference (`ct_taint_free_trace_equiv`)**:
+any Gate-3 taint-safe instruction sequence whose destination registers preserve `LowEquiv`
+(e.g., all secret-derived writes stay in secret-classified registers and branches/loads
+depend only on public registers) emits identical `CtLeakWordEvent` traces. -/
+theorem ct_taint_free_trace_equiv
+    (isSecret : RegId → Bool) (pc : Nat) (prog : List CtWordInstr)
+    (hSafe : ∀ ins, ins ∈ prog → ins.taintFree isSecret = true)
+    (hPresAll : ∀ k ins rf₁ rf₂,
+      ins ∈ prog → LowEquiv isSecret rf₁ rf₂ →
+      LowEquiv isSecret (stepCtWordInstr k rf₁ ins).1 (stepCtWordInstr k rf₂ ins).1)
+    (rf₁ rf₂ : WordRegFile) (hLow : LowEquiv isSecret rf₁ rf₂) :
+    (evalCtWordProgram pc rf₁ prog).2 = (evalCtWordProgram pc rf₂ prog).2 := by
+  induction prog generalizing pc rf₁ rf₂ with
+  | nil => rfl
+  | cons ins rest ih =>
+    have hTaint : ins.taintFree isSecret = true := hSafe ins (List.Mem.head rest)
+    have hLow' : LowEquiv isSecret
+        (stepCtWordInstr pc rf₁ ins).1 (stepCtWordInstr pc rf₂ ins).1 :=
+      hPresAll pc ins rf₁ rf₂ (List.Mem.head rest) hLow
+    have hEv : (stepCtWordInstr pc rf₁ ins).2 = (stepCtWordInstr pc rf₂ ins).2 := by
+      cases ins with
+      | ctSelect _ _ _ _ => rfl
+      | ctXor _ _ _ => rfl
+      | ctOr _ _ _ => rfl
+      | ctSub _ _ _ => rfl
+      | pubBranch c =>
+        simp only [CtWordInstr.taintFree, Bool.not_eq_true'] at hTaint
+        simp [stepCtWordInstr, hLow c hTaint]
+      | pubLoad _ addr =>
+        simp only [CtWordInstr.taintFree, Bool.not_eq_true'] at hTaint
+        simp [stepCtWordInstr, hLow addr hTaint]
+    have hTail := ih (pc + 1)
+      (fun x hx => hSafe x (List.Mem.tail ins hx))
+      (fun k x r₁ r₂ hx => hPresAll k x r₁ r₂ (List.Mem.tail ins hx))
+      (stepCtWordInstr pc rf₁ ins).1
+      (stepCtWordInstr pc rf₂ ins).1
+      hLow'
+    simp only [evalCtWordProgram]
+    rw [hEv, hTail]
+
 end Gift.Refinement.BackendBisimulation

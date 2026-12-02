@@ -1902,15 +1902,22 @@ fn rewrite_copied_operands(
                 }
             }
 
-            O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew | O::EnumNew => {
+            O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew => {
                 if is_ext && node.b > 0 {
                     ext_all.push((node.a, node.b));
                 } else if !is_ext {
-                    if op != O::EnumNew {
-                        node.a = remap(node.a);
-                        node.c = remap(node.c);
-                    }
+                    node.a = remap(node.a);
                     node.b = remap(node.b);
+                    node.c = remap(node.c);
+                }
+            }
+
+            O::EnumNew => {
+                if is_ext && node.c > 0 {
+                    ext_all.push((node.b, node.c));
+                } else if !is_ext {
+                    node.b = remap(node.b);
+                    node.c = remap(node.c);
                 }
             }
         }

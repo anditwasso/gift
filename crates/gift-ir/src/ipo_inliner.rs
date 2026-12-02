@@ -589,10 +589,10 @@ fn copy_node_with_ext_staged(
     }
     let op = node.opcode()?;
     let (off, len) = match op {
-        O::Call | O::TailCall | O::CallIndirect | O::EffPerform | O::EffHandle => {
+        O::Call | O::TailCall | O::CallIndirect | O::EffPerform | O::EffHandle | O::EnumNew => {
             (&mut node.b, &mut node.c)
         }
-        O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew | O::EnumNew => {
+        O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew => {
             (&mut node.a, &mut node.b)
         }
         _ => return Some((node, None)),
@@ -701,10 +701,10 @@ fn copy_node_with_ext(
         return node;
     };
     let (off, len) = match op {
-        O::Call | O::TailCall | O::CallIndirect | O::EffPerform | O::EffHandle => {
+        O::Call | O::TailCall | O::CallIndirect | O::EffPerform | O::EffHandle | O::EnumNew => {
             (&mut node.b, &mut node.c)
         }
-        O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew | O::EnumNew => {
+        O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew => {
             (&mut node.a, &mut node.b)
         }
         _ => return node,
@@ -884,9 +884,10 @@ fn remap_single_node_operands(
 
         O::EnumNew => {
             if is_ext {
-                remap_ext_slice(ext_operands, node.a, node.b, map, void_nodes, false);
+                remap_ext_slice(ext_operands, node.b, node.c, map, void_nodes, false);
             } else {
                 node.b = remap_raw(node.b, map, void_nodes);
+                node.c = remap_raw(node.c, map, void_nodes);
             }
         }
     }

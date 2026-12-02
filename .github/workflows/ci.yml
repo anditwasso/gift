@@ -145,3 +145,6 @@ jobs:
           set -euo pipefail
           lean --version
           cd proofs/lean4 && lake build && lake exe axiom-check
+
+      - name: Verify L2.5/L3 Aeneas bridge & zero-blocker kernel
+        run: python3 -B scripts/verify_l3_aeneas_bridge.py

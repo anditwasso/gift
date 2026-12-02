@@ -74,7 +74,7 @@ fn rt_55_gftrec01_flight_recorder_replay_detects_divergence() {
 
 #[test]
 fn rt_56_58_std_modules_and_fail_closed_capability_gate() {
-    assert_eq!(STD_MODULES.len(), 58);
+    assert_eq!(STD_MODULES.len(), 63);
     let gate = CapabilityGate::deny_all();
     for spec in &STD_MODULES {
         if spec.zone == StdZone::ZoneA {

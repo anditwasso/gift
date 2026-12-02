@@ -1,0 +1,82 @@
+/// std.sys.privacy — Purpose-indexed Phi<T, Purpose> privacy governance lattice
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+/// Regulated PII/PHI privacy wrapper orthogonal to cryptographic `Secret<T>` and `Untrusted<T>`.
+type Phi<T, Purpose> {
+  payload: T
+  purpose: Purpose
+  subject_id: Int
+  purpose_code: Int
+  sensitivity_tier: Int
+} by Linear
+
+/// Verifiable consent token bound to a principal subject and legal purpose code.
+type ConsentToken {
+  subject_id: Int
+  purpose_code: Int
+  granted_ms: Int
+  expires_ms: Int
+  revoked: Bool
+}
+
+/// Immutable compliance audit entry emitted when consented PHI projection occurs.
+type PrivacyAuditRecord {
+  actor_id: Int
+  subject_id: Int
+  purpose_code: Int
+  approved: Bool
+}
+
+/// Consent validation port required before unwrapping regulated privacy payloads.
+port ConsentPort {
+  /// Port operation `phi_has_valid_consent`.
+  fn phi_has_valid_consent(token: ConsentToken, required_subject: Int, required_purpose: Int, now_ms: Int) -> Bool
+}
+
+/// Privacy audit ledger port recording legal disclosure decisions.
+port AuditPort {
+  /// Port operation `phi_audit_entry`.
+  fn phi_audit_entry(actor_id: Int, token: ConsentToken, approved: Bool) -> PrivacyAuditRecord
+}
+
+/// Wraps regulated subject data into a `Phi<T, Purpose>` capability envelope.
+fn phi_wrap<T, Purpose>(payload: T, purpose: Purpose, subject_id: Int, purpose_code: Int, sensitivity_tier: Int) -> Phi<T, Purpose> {
+  always pos_subject: subject_id > 0
+  always pos_purpose: purpose_code > 0
+  always valid_tier: sensitivity_tier >= 1 && sensitivity_tier <= 4
+  Phi {
+    payload: payload,
+    purpose: purpose,
+    subject_id: subject_id,
+    purpose_code: purpose_code,
+    sensitivity_tier: sensitivity_tier
+  }
+}
+
+/// Verifies consent token matches subject, purpose, active window, and non-revocation.
+fn phi_has_valid_consent(token: ConsentToken, required_subject: Int, required_purpose: Int, now_ms: Int) -> Bool {
+  !token.revoked
+    && token.subject_id == required_subject
+    && token.purpose_code == required_purpose
+    && now_ms >= token.granted_ms
+    && now_ms < token.expires_ms
+}
+
+/// Projects regulated payload only after proving valid non-revoked consent at `now_ms`.
+fn phi_project<T, Purpose>(phi: Phi<T, Purpose>, token: ConsentToken, now_ms: Int) -> T {
+  always lawful_consent: phi_has_valid_consent(token, phi.subject_id, phi.purpose_code, now_ms)
+  never revoked_disclosure: token.revoked
+  phi.payload
+}
+
+/// Constructs an immutable privacy disclosure audit record.
+fn phi_audit_entry(actor_id: Int, token: ConsentToken, approved: Bool) -> PrivacyAuditRecord {
+  always valid_actor: actor_id > 0
+  PrivacyAuditRecord {
+    actor_id: actor_id,
+    subject_id: token.subject_id,
+    purpose_code: token.purpose_code,
+    approved: approved
+  }
+}

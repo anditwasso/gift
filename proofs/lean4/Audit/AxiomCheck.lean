@@ -217,5 +217,14 @@ end Gift.Audit
 #print axioms Gift.MBSE.Galois.multi_view_safety_reflection
 #print axioms Gift.EpochMigrationL1.axiom_a2_trace_forward
 #print axioms Gift.EpochMigrationL1.axiom_a2_trace_backward
+#print axioms Gift.Refinement.Gfc3L3Refinement.i256_checked_add_sound
+#print axioms Gift.Refinement.Gfc3L3Refinement.i256_checked_mul_sound
+#print axioms Gift.Refinement.Gfc3L3Refinement.decode_encode_roundtrip
+#print axioms Gift.Refinement.Gfc3L3Refinement.exec_rup_l3_sound
+#print axioms Gift.Refinement.Gfc3L3Refinement.exec_farkas_l3_sound
+#print axioms Gift.Refinement.Gfc3L3Refinement.exec_anti_taut_dual_l3_sound
+#print axioms Gift.Refinement.Gfc3L3Refinement.rust_verify_gfc3_l3_sound
+#print axioms Gift.Refinement.BackendBisimulation.concrete_multi_target_bisim
+#print axioms Gift.Refinement.BackendBisimulation.ct_taint_free_trace_equiv
 
 def main : IO UInt32 := Gift.Audit.main

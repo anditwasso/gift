@@ -271,6 +271,274 @@ fn is_zone_bc_only_constructor(base: &str) -> bool {
     )
 }
 
+/// Ordered field descriptor stored inside [`IrCompoundLayout::Struct`] and
+/// record-variant [`IrEnumVariantLayout`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct IrFieldLayout {
+    /// Field identifier (or `_0`, `_1`, ... for positional tuple/variant payloads).
+    pub name: String,
+    /// Interned field [`crate::upq::TypeId`] handle.
+    pub ty: crate::upq::TypeId,
+    /// Byte offset inside the packed or native representation.
+    pub byte_offset: u32,
+    /// Size of the field in bytes.
+    pub byte_size: u32,
+    /// Alignment requirement in bytes.
+    pub align_bytes: u32,
+}
+
+/// Variant descriptor stored inside [`IrCompoundLayout::Enum`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct IrEnumVariantLayout {
+    /// Zero-based discriminant tag written to slot `0`.
+    pub tag: u32,
+    /// Variant constructor identifier (`UpperIdent`).
+    pub name: String,
+    /// Ordered payload fields (empty for unit variants).
+    pub payload_fields: Vec<IrFieldLayout>,
+    /// Maximum payload size in bytes across this variant's fields.
+    pub payload_size_bytes: u32,
+}
+
+/// Authoritative module-level non-scalar compound layout metadata referenced by
+/// lowering, `gift-typeck`, `UpqVm`, and all native backends via `TypeId`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum IrCompoundLayout {
+    /// Nominal product struct or tuple with ordered fields.
+    Struct {
+        fields: Vec<IrFieldLayout>,
+        size_bytes: u32,
+        align_bytes: u32,
+    },
+    /// Discriminated sum type (unit or payload variants).
+    Enum {
+        variants: Vec<IrEnumVariantLayout>,
+        size_bytes: u32,
+        align_bytes: u32,
+    },
+    /// Fixed-length homogeneous array `[T; N]` / `Array<T, N>`.
+    Array {
+        elem: crate::upq::TypeId,
+        elem_size_bytes: u32,
+        len: Option<u32>,
+    },
+    /// Borrowed fat-pointer slice `[T]` / `Slice<T>`.
+    Slice {
+        elem: crate::upq::TypeId,
+        elem_size_bytes: u32,
+    },
+}
+
+fn escape_layout_atom(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'%' | b'|' | b',' | b':' | b'#' | b';' => {
+                use core::fmt::Write as _;
+                let _ = write!(out, "%{b:02X}");
+            }
+            _ => out.push(b as char),
+        }
+    }
+    out
+}
+
+fn unescape_layout_atom(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = core::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(val) = u8::from_str_radix(hex, 16)
+        {
+            out.push(val);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn encode_fields_compact(fields: &[IrFieldLayout]) -> String {
+    fields
+        .iter()
+        .map(|f| {
+            format!(
+                "{}:{}:{}:{}:{}",
+                escape_layout_atom(&f.name),
+                f.ty.raw(),
+                f.byte_offset,
+                f.byte_size,
+                f.align_bytes
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn decode_fields_compact(raw: &str) -> Option<Vec<IrFieldLayout>> {
+    if raw.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::new();
+    for item in raw.split(',') {
+        let mut parts = item.split(':');
+        let name = unescape_layout_atom(parts.next()?);
+        let ty = crate::upq::TypeId(parts.next()?.parse().ok()?);
+        let byte_offset = parts.next()?.parse().ok()?;
+        let byte_size = parts.next()?.parse().ok()?;
+        let align_bytes = parts.next()?.parse().ok()?;
+        out.push(IrFieldLayout {
+            name,
+            ty,
+            byte_offset,
+            byte_size,
+            align_bytes,
+        });
+    }
+    Some(out)
+}
+
+impl IrCompoundLayout {
+    /// Returns the required 8-byte SSA slot allocation count for uniform heap descriptors.
+    #[must_use]
+    pub fn ssa_slot_count(&self) -> usize {
+        match self {
+            Self::Struct { fields, .. } => fields.len().max(1),
+            Self::Enum { variants, .. } => 1usize.saturating_add(
+                variants
+                    .iter()
+                    .map(|v| v.payload_fields.len())
+                    .max()
+                    .unwrap_or(0),
+            ),
+            Self::Array { len, .. } => 2usize.saturating_add(len.unwrap_or(0) as usize),
+            Self::Slice { .. } => 2,
+        }
+    }
+
+    /// Encodes this layout deterministically into an ASCII metadata record.
+    #[must_use]
+    pub fn encode(&self) -> String {
+        match self {
+            Self::Struct {
+                fields,
+                size_bytes,
+                align_bytes,
+            } => format!(
+                "S|{size_bytes}|{align_bytes}|{}",
+                encode_fields_compact(fields)
+            ),
+            Self::Enum {
+                variants,
+                size_bytes,
+                align_bytes,
+            } => {
+                let vars = variants
+                    .iter()
+                    .map(|v| {
+                        format!(
+                            "{}#{}#{}#{}",
+                            v.tag,
+                            escape_layout_atom(&v.name),
+                            v.payload_size_bytes,
+                            encode_fields_compact(&v.payload_fields)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(";");
+                format!("E|{size_bytes}|{align_bytes}|{vars}")
+            }
+            Self::Array {
+                elem,
+                elem_size_bytes,
+                len,
+            } => format!(
+                "A|{}|{}|{}",
+                elem.raw(),
+                elem_size_bytes,
+                len.map_or_else(|| String::from("*"), |n| n.to_string())
+            ),
+            Self::Slice {
+                elem,
+                elem_size_bytes,
+            } => format!("L|{}|{}", elem.raw(), elem_size_bytes),
+        }
+    }
+
+    /// Decodes a layout encoded by [`Self::encode`].
+    #[must_use]
+    pub fn decode(raw: &str) -> Option<Self> {
+        let mut parts = raw.splitn(4, '|');
+        match parts.next()? {
+            "S" => {
+                let size_bytes = parts.next()?.parse().ok()?;
+                let align_bytes = parts.next()?.parse().ok()?;
+                let fields = decode_fields_compact(parts.next().unwrap_or(""))?;
+                Some(Self::Struct {
+                    fields,
+                    size_bytes,
+                    align_bytes,
+                })
+            }
+            "E" => {
+                let size_bytes = parts.next()?.parse().ok()?;
+                let align_bytes = parts.next()?.parse().ok()?;
+                let vars_raw = parts.next().unwrap_or("");
+                let mut variants = Vec::new();
+                if !vars_raw.is_empty() {
+                    for vraw in vars_raw.split(';') {
+                        let mut vp = vraw.splitn(4, '#');
+                        let tag = vp.next()?.parse().ok()?;
+                        let name = unescape_layout_atom(vp.next()?);
+                        let payload_size_bytes = vp.next()?.parse().ok()?;
+                        let payload_fields = decode_fields_compact(vp.next().unwrap_or(""))?;
+                        variants.push(IrEnumVariantLayout {
+                            tag,
+                            name,
+                            payload_fields,
+                            payload_size_bytes,
+                        });
+                    }
+                }
+                Some(Self::Enum {
+                    variants,
+                    size_bytes,
+                    align_bytes,
+                })
+            }
+            "A" => {
+                let elem = crate::upq::TypeId(parts.next()?.parse().ok()?);
+                let elem_size_bytes = parts.next()?.parse().ok()?;
+                let len_str = parts.next()?;
+                let len = if len_str == "*" {
+                    None
+                } else {
+                    Some(len_str.parse().ok()?)
+                };
+                Some(Self::Array {
+                    elem,
+                    elem_size_bytes,
+                    len,
+                })
+            }
+            "L" => {
+                let elem = crate::upq::TypeId(parts.next()?.parse().ok()?);
+                let elem_size_bytes = parts.next()?.parse().ok()?;
+                Some(Self::Slice {
+                    elem,
+                    elem_size_bytes,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "types_tests.rs"]
 mod tests;

@@ -659,7 +659,28 @@ fn validate_fn_sig<'a>(
     }
 }
 
+fn is_type_assignable(module: &UpqModule, got: TypeId, expected: TypeId) -> bool {
+    if got == expected {
+        return true;
+    }
+    if let (
+        Some(gift_ir::types::IrCompoundLayout::Slice { elem: exp_elem, .. }),
+        Some(
+            gift_ir::types::IrCompoundLayout::Array { elem: got_elem, .. }
+            | gift_ir::types::IrCompoundLayout::Slice { elem: got_elem, .. },
+        ),
+    ) = (
+        module.compound_layout_of(expected),
+        module.compound_layout_of(got),
+    ) && got_elem == exp_elem
+    {
+        return true;
+    }
+    false
+}
+
 fn check_call_args(
+    module: &UpqModule,
     arena: &UpqFunctionArena,
     callee_sig: &IrFnSig,
     callee_id: u64,
@@ -671,7 +692,7 @@ fn check_call_args(
         arg_nodes.iter().zip(&callee_sig.param_types).enumerate()
     {
         match arena.types.get(arg_raw as usize).copied() {
-            Some(actual_ty) if actual_ty != expected_ty => typ_err(
+            Some(actual_ty) if !is_type_assignable(module, actual_ty, expected_ty) => typ_err(
                 diags,
                 span,
                 format!(
@@ -695,6 +716,7 @@ fn check_call_args(
 }
 
 fn validate_call_node(
+    module: &UpqModule,
     arena: &UpqFunctionArena,
     idx: usize,
     node: &UpqNode,
@@ -777,7 +799,7 @@ fn validate_call_node(
                 return;
             };
             check_arity(node.c, diags);
-            check_call_args(arena, callee_sig, callee_id, args, span, diags);
+            check_call_args(module, arena, callee_sig, callee_id, args, span, diags);
         }
         OperandEnc::Inline3 => {
             let none = NodeId::NONE.raw();
@@ -809,7 +831,15 @@ fn validate_call_node(
             } else {
                 check_arity(inline_args.len() as u32, diags);
             }
-            check_call_args(arena, callee_sig, callee_id, inline_args, span, diags);
+            check_call_args(
+                module,
+                arena,
+                callee_sig,
+                callee_id,
+                inline_args,
+                span,
+                diags,
+            );
         }
         OperandEnc::Imm64 | OperandEnc::VecDesc => {}
     }
@@ -981,7 +1011,7 @@ fn validate_function_arena(
 
         match op {
             OpCode::Call | OpCode::TailCall => {
-                validate_call_node(arena, idx, node, fn_sig, sig_by_id, span, diags)
+                validate_call_node(module, arena, idx, node, fn_sig, sig_by_id, span, diags)
             }
             OpCode::Return => {
                 if let Some(sig) = fn_sig
@@ -999,7 +1029,7 @@ fn validate_function_arena(
                         );
                     } else {
                         match arena.types.get(node.a as usize).copied() {
-                            Some(got) if got != sig.ret_type => {
+                            Some(got) if !is_type_assignable(module, got, sig.ret_type) => {
                                 typ_err(
                                     diags,
                                     span,
@@ -1362,11 +1392,7 @@ fn validate_function_arena(
                     }
                 }
             }
-            OpCode::StructNew
-            | OpCode::TupleNew
-            | OpCode::ArrayNew
-            | OpCode::EnumNew
-            | OpCode::SliceNew => {
+            OpCode::StructNew | OpCode::TupleNew | OpCode::ArrayNew | OpCode::SliceNew => {
                 if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice
                     && let Some(elems) = arena.ext_slice(node.a, node.b)
                 {
@@ -1378,6 +1404,37 @@ fn validate_function_arena(
                                 format!(
                                     "`{}` element references out-of-bounds NodeId({elem})",
                                     op.name()
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+            OpCode::EnumNew => {
+                if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
+                    if let Some(elems) = arena.ext_slice(node.b, node.c) {
+                        for &elem in elems {
+                            if elem != NodeId::NONE.raw()
+                                && arena.types.get(elem as usize).is_none()
+                            {
+                                typ_err(
+                                    diags,
+                                    span,
+                                    format!(
+                                        "`EnumNew` element references out-of-bounds NodeId({elem})"
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                } else {
+                    for &elem in &[node.b, node.c] {
+                        if elem != NodeId::NONE.raw() && arena.types.get(elem as usize).is_none() {
+                            typ_err(
+                                diags,
+                                span,
+                                format!(
+                                    "`EnumNew` operand references out-of-bounds NodeId({elem})"
                                 ),
                             );
                         }

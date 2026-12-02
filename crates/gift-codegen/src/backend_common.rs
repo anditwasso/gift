@@ -9,8 +9,9 @@
 //!
 //! Zero external crates; `#![forbid(unsafe_code)]`.
 
+use gift_ir::module::UpqModule;
 use gift_ir::unified_kernel::node_operand_ids;
-use gift_ir::upq::{NodeFlags, NodeId, OpCode, UpqFunctionArena, UpqNode};
+use gift_ir::upq::{NodeFlags, NodeId, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
 
 use crate::regalloc::{ALLOCATABLE_REGS, CALLEE_SAVED_REGS, Location};
 
@@ -426,6 +427,77 @@ pub fn struct_total_byte_size(field_count: usize) -> u32 {
     u32::try_from(field_count)
         .unwrap_or(u32::MAX)
         .saturating_mul(STRUCT_FIELD_SLOT_BYTES)
+}
+
+/// Returns `true` if any function in `module` emits heap/arena allocations.
+#[must_use]
+pub fn module_uses_agg_arena(module: &UpqModule) -> bool {
+    module.functions.iter().any(|f| {
+        f.nodes.iter().any(|n| {
+            matches!(
+                n.opcode(),
+                Some(
+                    OpCode::StructNew
+                        | OpCode::TupleNew
+                        | OpCode::EnumNew
+                        | OpCode::ArrayNew
+                        | OpCode::SliceNew
+                        | OpCode::Alloc
+                        | OpCode::ConstSym
+                )
+            )
+        })
+    })
+}
+
+/// Decodes element/payload operand `NodeId`s for `EnumNew`, `ArrayNew`, `StructNew`, or `TupleNew`.
+///
+/// # Errors
+///
+/// Returns an error string if an extended operand slice `(off, len)` is out of bounds for `arena`.
+pub fn decode_agg_or_enum_operands(
+    arena: &UpqFunctionArena,
+    node: UpqNode,
+    op: OpCode,
+) -> Result<Vec<u32>, String> {
+    let none = NodeId::NONE.raw();
+    match (op, node.meta_decoded().operand_enc()) {
+        (OpCode::EnumNew, OperandEnc::ExtSlice) => arena
+            .ext_slice(node.b, node.c)
+            .map(<[u32]>::to_vec)
+            .ok_or_else(|| format!("invalid EnumNew ext_operands ({}, {})", node.b, node.c)),
+        (OpCode::EnumNew, _) => Ok([node.b, node.c]
+            .into_iter()
+            .filter(|&id| id != none)
+            .collect()),
+        (_, OperandEnc::ExtSlice) => arena
+            .ext_slice(node.a, node.b)
+            .map(<[u32]>::to_vec)
+            .ok_or_else(|| {
+                format!(
+                    "invalid {} ext_operands ({}, {})",
+                    op.name(),
+                    node.a,
+                    node.b
+                )
+            }),
+        (OpCode::ArrayNew, _) => Ok([node.a, node.b, node.c]
+            .into_iter()
+            .filter(|&id| id != none)
+            .collect()),
+        _ => {
+            let mut inline = Vec::new();
+            if node.b != 0 || node.c != 0 {
+                if node.b != none {
+                    inline.push(node.b);
+                }
+                if node.c != 0 && node.c != none {
+                    inline.push(node.c);
+                }
+            }
+            Ok(inline)
+        }
+    }
 }
 
 /// Sequentializes parallel `(dst, src)` register or slot copies into an ordered

@@ -453,6 +453,7 @@ fn elf64_executes_payment_ledger_struct_return_and_ct_mac_end_to_end() {
     m2.entry_fn_id = Some(1);
 
     let elf2 = compile_upq_to_linux_elf64(&m2).expect("ct_mac ELF64 compile");
+    assert!(elf2.starts_with(b"\x7fELF"));
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         let (rc, _) = run_elf64_binary(&elf2, "ct_mac_1");
