@@ -107,7 +107,7 @@ impl SimRuntime {
             0..=4 => SimFault::NetworkDrop,
             5..=7 => SimFault::DiskTimeout,
             8 => SimFault::NodeRestart,
-            _ => SimFault::None,
+            9.. => SimFault::None,
         };
         self.schedule_with_fault(delay_ns, actor, payload_tag, fault)
     }
@@ -152,7 +152,7 @@ impl SimRuntime {
             }
             SimFault::ClockSkewNs(delta) => {
                 self.virtual_now_ns = if delta >= 0 {
-                    self.virtual_now_ns.saturating_add(delta as u64)
+                    self.virtual_now_ns.saturating_add(delta.unsigned_abs())
                 } else {
                     self.virtual_now_ns.saturating_sub(delta.unsigned_abs())
                 };
@@ -216,17 +216,54 @@ impl SimRuntime {
         std::iter::from_fn(|| self.step()).count()
     }
 
-    /// Exports the flight-recorder trace in canonical `GFTREC01` wire format.
-    pub fn export_gftrec01(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(20 + self.trace.len() * 48);
+    /// Exports the flight-recorder trace in canonical `GFTREC01` wire format,
+    /// failing closed if the trace or any actor name exceeds `u32::MAX` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `self.trace.len()` or any `rec.actor.len()` exceeds `u32::MAX`.
+    pub fn try_export_gftrec01(&self) -> Result<Vec<u8>, &'static str> {
+        let trace_len = u32::try_from(self.trace.len())
+            .map_err(|_| "GFTREC01 trace length exceeds u32::MAX")?;
+        let mut out = Vec::with_capacity(20 + self.trace.len().saturating_mul(48));
         out.extend_from_slice(&GFTREC01_MAGIC);
         out.extend_from_slice(&self.seed.to_le_bytes());
-        out.extend_from_slice(&(self.trace.len() as u32).to_le_bytes());
+        out.extend_from_slice(&trace_len.to_le_bytes());
         for rec in &self.trace {
+            let actor_len = u32::try_from(rec.actor.len())
+                .map_err(|_| "GFTREC01 actor name length exceeds u32::MAX")?;
             let (fault_tag, fault_arg) = fault_wire(rec.fault);
             out.extend_from_slice(&rec.seq.to_le_bytes());
             out.extend_from_slice(&rec.virtual_time_ns.to_le_bytes());
-            out.extend_from_slice(&(rec.actor.len() as u32).to_le_bytes());
+            out.extend_from_slice(&actor_len.to_le_bytes());
+            out.extend_from_slice(rec.actor.as_bytes());
+            out.extend_from_slice(&rec.payload_tag.to_le_bytes());
+            out.push(fault_tag);
+            out.extend_from_slice(&fault_arg.to_le_bytes());
+            out.push(u8::from(rec.dropped));
+            out.extend_from_slice(&rec.state_digest.to_le_bytes());
+        }
+        Ok(out)
+    }
+
+    /// Exports the flight-recorder trace in canonical `GFTREC01` wire format
+    /// (saturating lengths at `u32::MAX`; prefer [`Self::try_export_gftrec01`] for fallible export).
+    #[must_use]
+    pub fn export_gftrec01(&self) -> Vec<u8> {
+        if let Ok(buf) = self.try_export_gftrec01() {
+            return buf;
+        }
+        let trace_len = u32::try_from(self.trace.len()).unwrap_or(u32::MAX);
+        let mut out = Vec::with_capacity(20 + self.trace.len().saturating_mul(48));
+        out.extend_from_slice(&GFTREC01_MAGIC);
+        out.extend_from_slice(&self.seed.to_le_bytes());
+        out.extend_from_slice(&trace_len.to_le_bytes());
+        for rec in &self.trace {
+            let actor_len = u32::try_from(rec.actor.len()).unwrap_or(u32::MAX);
+            let (fault_tag, fault_arg) = fault_wire(rec.fault);
+            out.extend_from_slice(&rec.seq.to_le_bytes());
+            out.extend_from_slice(&rec.virtual_time_ns.to_le_bytes());
+            out.extend_from_slice(&actor_len.to_le_bytes());
             out.extend_from_slice(rec.actor.as_bytes());
             out.extend_from_slice(&rec.payload_tag.to_le_bytes());
             out.push(fault_tag);
@@ -243,9 +280,10 @@ impl SimRuntime {
     pub fn export_gftrec01_frames(&self) -> Vec<(u64, u64, Vec<u8>)> {
         let mut frames = Vec::with_capacity(self.trace.len());
         for rec in &self.trace {
+            let actor_len = u32::try_from(rec.actor.len()).unwrap_or(u32::MAX);
             let (fault_tag, fault_arg) = fault_wire(rec.fault);
             let mut payload = Vec::with_capacity(26 + rec.actor.len());
-            payload.extend_from_slice(&(rec.actor.len() as u32).to_le_bytes());
+            payload.extend_from_slice(&actor_len.to_le_bytes());
             payload.extend_from_slice(rec.actor.as_bytes());
             payload.extend_from_slice(&rec.payload_tag.to_le_bytes());
             payload.push(fault_tag);

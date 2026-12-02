@@ -4,31 +4,38 @@
 
 /// State codes: 0 = Pending, 1 = Dispatching, 2 = Delivered, 3 = DeadLettered.
 type OutboxRecord {
-  #1 record_id: I64
-  #2 idempotency_key: I64
-  #3 fence_epoch: I64
-  #4 sequence_no: I64
-  #5 state: I64
-  #6 attempt_count: I64
-  #7 max_attempts: I64
+  record_id: Int
+  idempotency_key: Int
+  fence_epoch: Int
+  sequence_no: Int
+  state: Int
+  attempt_count: Int
+  max_attempts: Int
 }
 
+/// Standard library type `OutboxFence`.
 type OutboxFence {
-  #1 worker_epoch: I64
-  #2 expected_sequence_no: I64
+  worker_epoch: Int
+  expected_sequence_no: Int
 }
 
+/// Standard library type `DispatchCheck`.
 type DispatchCheck {
-  #1 can_dispatch: Bool
-  #2 next_state: I64
-  #3 reason_code: I64
+  can_dispatch: Bool
+  next_state: Int
+  reason_code: Int
 }
 
+/// Capability port `OutboxPort`.
 port OutboxPort {
+  /// Port operation `enqueue`.
   fn enqueue(rec: OutboxRecord) -> Bool
-  fn claim_dispatching(record_id: I64, fence: OutboxFence) -> OutboxRecord
-  fn mark_delivered(record_id: I64, worker_epoch: I64) -> Bool
-  fn mark_dead_letter(record_id: I64) -> Bool
+  /// Port operation `claim_dispatching`.
+  fn claim_dispatching(record_id: Int, fence: OutboxFence) -> OutboxRecord
+  /// Port operation `mark_delivered`.
+  fn mark_delivered(record_id: Int, worker_epoch: Int) -> Bool
+  /// Port operation `mark_dead_letter`.
+  fn mark_dead_letter(record_id: Int) -> Bool
 }
 
 /// Returns true iff the record's fence epoch and sequence number match the active worker fence.
@@ -97,7 +104,7 @@ fn claim_record(rec: OutboxRecord, fence: OutboxFence) -> OutboxRecord {
 }
 
 /// Completes delivery for a DISPATCHING record owned by `worker_epoch`.
-fn complete_delivery(rec: OutboxRecord, worker_epoch: I64) -> OutboxRecord {
+fn complete_delivery(rec: OutboxRecord, worker_epoch: Int) -> OutboxRecord {
   always must_be_dispatching: rec.state == 1
   always matching_epoch: rec.fence_epoch == worker_epoch
   never stale_worker: rec.fence_epoch != worker_epoch

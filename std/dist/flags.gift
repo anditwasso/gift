@@ -2,32 +2,38 @@
 /// Zone: ZoneB | Capability: AllowEnv
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `FlagRule`.
 type FlagRule {
-  #1 flag_id: I64
-  #2 rollout_bps: I64
-  #3 kill_switch: I64
-  #4 min_version: I64
-  #5 salt: I64
+  flag_id: Int
+  rollout_bps: Int
+  kill_switch: Int
+  min_version: Int
+  salt: Int
 }
 
+/// Standard library type `FlagContext`.
 type FlagContext {
-  #1 tenant_id: I64
-  #2 subject_hash: I64
-  #3 app_version: I64
-  #4 pinned_epoch: I64
+  tenant_id: Int
+  subject_hash: Int
+  app_version: Int
+  pinned_epoch: Int
 }
 
 /// Reason codes: 1 = KillSwitchOff, 2 = VersionTooLow, 3 = RolloutIncluded, 4 = RolloutExcluded.
 type FlagResult {
-  #1 enabled: Bool
-  #2 bucket_bps: I64
-  #3 reason_code: I64
+  enabled: Bool
+  bucket_bps: Int
+  reason_code: Int
 }
 
+/// Capability port `FlagsPort`.
 port FlagsPort {
-  fn fetch_rule(flag_id: I64, pinned_epoch: I64) -> FlagRule
-  fn record_exposure(flag_id: I64, ctx: FlagContext, res: FlagResult) -> Bool
-  fn pin_epoch(tenant_id: I64) -> I64
+  /// Port operation `fetch_rule`.
+  fn fetch_rule(flag_id: Int, pinned_epoch: Int) -> FlagRule
+  /// Port operation `record_exposure`.
+  fn record_exposure(flag_id: Int, ctx: FlagContext, res: FlagResult) -> Bool
+  /// Port operation `pin_epoch`.
+  fn pin_epoch(tenant_id: Int) -> Int
 }
 
 /// Returns true iff the rollout percentage is within [0, 10000] basis points.
@@ -40,7 +46,7 @@ fn is_valid_rollout(rule: FlagRule) -> Bool {
 }
 
 /// Computes a deterministic basis-point bucket in [0, 9999] from subject hash and flag salt.
-fn compute_bucket_bps(subject_hash: I64, salt: I64) -> I64 {
+fn compute_bucket_bps(subject_hash: Int, salt: Int) -> Int {
   bind raw = (subject_hash + salt) % 10000
   bind bucket = when raw < 0 { raw + 10000 } else { raw }
   keep lower_bound: bucket >= 0

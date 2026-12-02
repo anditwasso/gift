@@ -4,28 +4,31 @@
 
 /// Parameterized deterministic ordered map metadata for keys `K` and values `V` (`0 <= len <= cap`).
 type OrderedMap<K, V> {
-  #1 len: I64
-  #2 cap: I64
-  #3 height: I64
-  #4 revision: I64
+  len: Int
+  cap: Int
+  height: Int
+  revision: Int
 }
 
 /// Deterministic lookup probe result for key type `K`.
 type MapEntryProbe<K> {
-  #1 key_order: I64
-  #2 slot_index: I64
-  #3 found: I64
+  key_order: Int
+  slot_index: Int
+  found: Int
 }
 
 /// Ordered map capability port parameterized by `K` and `V`.
 port OrderedMapPort<K, V> {
-  fn map_len(m: OrderedMap<K, V>) -> I64
+  /// Port operation `map_len`.
+  fn map_len(m: OrderedMap<K, V>) -> Int
+  /// Port operation `record_insert`.
   fn record_insert(m: OrderedMap<K, V>) -> OrderedMap<K, V>
+  /// Port operation `record_remove`.
   fn record_remove(m: OrderedMap<K, V>) -> OrderedMap<K, V>
 }
 
 /// Initializes deterministic OrderedMap<K, V> metadata with positive initial capacity.
-fn map_new<K, V>(cap: I64) -> OrderedMap<K, V> {
+fn map_new<K, V>(cap: Int) -> OrderedMap<K, V> {
   always pos_cap: cap > 0
   never zero_cap: cap <= 0
   bind m = OrderedMap {
@@ -45,7 +48,7 @@ fn map_is_empty<K, V>(m: OrderedMap<K, V>) -> Bool {
 }
 
 /// Computes the deterministic fill ratio in permille (0..1000).
-fn map_load_permille<K, V>(m: OrderedMap<K, V>) -> I64 {
+fn map_load_permille<K, V>(m: OrderedMap<K, V>) -> Int {
   always non_neg_len: m.len >= 0
   always pos_cap: m.cap > 0
   always within_cap: m.len <= m.cap
@@ -62,7 +65,7 @@ fn map_needs_grow<K, V>(m: OrderedMap<K, V>) -> Bool {
 }
 
 /// Computes the next deterministic capacity (at least 8, otherwise 2x current capacity).
-fn map_next_capacity(cap: I64) -> I64 {
+fn map_next_capacity(cap: Int) -> Int {
   always non_neg_cap: cap >= 0
   bind next = when cap < 4 { 8 } else { cap * 2 }
   keep strictly_larger: next > cap

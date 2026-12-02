@@ -4,27 +4,27 @@
 
 /// Domain separation descriptor: alg 1 = BLAKE3, alg 2 = SHA-256.
 type HashDomain {
-  #1 domain_id: I64
-  #2 alg: I64
+  domain_id: Int
+  alg: Int
 }
 
 /// Incremental pure hashing state with explicit domain tag and byte counter.
 type HashState {
-  #1 acc_hi: I64
-  #2 acc_lo: I64
-  #3 bytes_absorbed: I64
-  #4 domain_id: I64
+  acc_hi: Int
+  acc_lo: Int
+  bytes_absorbed: Int
+  domain_id: Int
 }
 
 /// Compact 128-bit digest summary tagged with its algorithm identifier.
 type Digest128 {
-  #1 hi: I64
-  #2 lo: I64
-  #3 alg: I64
+  hi: Int
+  lo: Int
+  alg: Int
 }
 
 /// Constructs a BLAKE3 domain-separation descriptor (alg = 1).
-fn domain_blake3(domain_id: I64) -> HashDomain {
+fn domain_blake3(domain_id: Int) -> HashDomain {
   always pos_domain: domain_id > 0
   never non_pos_domain: domain_id <= 0
   bind dom = HashDomain { domain_id: domain_id, alg: 1 }
@@ -33,7 +33,7 @@ fn domain_blake3(domain_id: I64) -> HashDomain {
 }
 
 /// Constructs a SHA-256 domain-separation descriptor (alg = 2).
-fn domain_sha256(domain_id: I64) -> HashDomain {
+fn domain_sha256(domain_id: Int) -> HashDomain {
   always pos_domain: domain_id > 0
   never non_pos_domain: domain_id <= 0
   bind dom = HashDomain { domain_id: domain_id, alg: 2 }
@@ -59,7 +59,7 @@ fn hash_init(dom: HashDomain) -> HashState {
 }
 
 /// Absorbs one 64-bit word (8 bytes) into `st` using deterministic pure mixing.
-fn hash_absorb_word(st: HashState, word: I64) -> HashState {
+fn hash_absorb_word(st: HashState, word: Int) -> HashState {
   always non_neg_bytes: st.bytes_absorbed >= 0
   always pos_domain: st.domain_id > 0
   bind next_hi = st.acc_hi * 31 + word + st.domain_id
@@ -76,7 +76,7 @@ fn hash_absorb_word(st: HashState, word: I64) -> HashState {
 }
 
 /// Finalizes `st` into a tagged Digest128 for the specified algorithm (1=BLAKE3, 2=SHA-256).
-fn hash_finalize(st: HashState, alg: I64) -> Digest128 {
+fn hash_finalize(st: HashState, alg: Int) -> Digest128 {
   always non_neg_bytes: st.bytes_absorbed >= 0
   always valid_alg_lo: alg >= 1
   always valid_alg_hi: alg <= 2

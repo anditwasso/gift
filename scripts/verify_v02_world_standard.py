@@ -19,6 +19,7 @@ in a single command using only the Python 3 standard library:
        - `scripts/check_tcb_sloc.py`
        - `spec/machine/check_clean_spec.py`
        - `scripts/check_mece_blueprint.py`
+       - `scripts/check_semantic_mece.py`
 
   3. Exact Asset Counts, Required Files & Legacy Artifact Absence:
      Verifies exact file counts:
@@ -70,6 +71,7 @@ CONSTITUTIONAL_SUBGATES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("scripts/check_professionalism_and_hygiene.py", ()),
     ("scripts/sync_docs.py", ("--check",)),
     ("scripts/check_mece_blueprint.py", ()),
+    ("scripts/check_semantic_mece.py", ()),
 )
 
 EXPECTED_ASSET_COUNTS: Tuple[Tuple[str, Optional[str], int], ...] = (

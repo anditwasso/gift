@@ -1387,14 +1387,6 @@ impl<'a> Parser<'a> {
                 p.eat_dot_upper_chain();
                 p.parse_ctor_pat_tail_opt();
             }),
-            Lookahead::Token(T::Dot) if p.nth(1) == Lookahead::Token(T::UpperIdent) => {
-                p.node(S::CtorPat, |p| {
-                    p.bump();
-                    p.bump();
-                    p.eat_dot_upper_chain();
-                    p.parse_ctor_pat_tail_opt();
-                })
-            }
             Lookahead::Token(T::Underscore) => p.bump_node(S::WildcardPat),
             Lookahead::Token(k) if is_literal_kind(k) => p.bump_node(S::LiteralPat),
             Lookahead::Token(T::Minus)
@@ -1417,13 +1409,19 @@ impl<'a> Parser<'a> {
             }),
         });
     }
+    fn parse_or_pattern(&mut self) {
+        self.parse_pattern();
+        while self.eat(T::Pipe) {
+            self.parse_pattern();
+        }
+    }
     fn parse_paren_pattern(&mut self) {
         self.parse_delim_comma_list(
             T::LParen,
             T::RParen,
             S::TuplePat,
             "tuple pattern",
-            Self::parse_pattern,
+            Self::parse_or_pattern,
         );
     }
     fn parse_ctor_pat_tail(&mut self) {
@@ -1432,17 +1430,22 @@ impl<'a> Parser<'a> {
                 T::LParen,
                 T::RParen,
                 "constructor pattern",
-                Self::parse_pattern,
+                Self::parse_or_pattern,
             );
         } else if self.at(T::LBrace) {
+            let mut seen_rest = false;
             self.parse_brace_list(BraceSep::OptComma, "record pattern", |p| {
                 if p.eat(T::DotDot) {
+                    if seen_rest {
+                        p.error(None, "duplicate `..` rest pattern in record pattern");
+                    }
+                    seen_rest = true;
                     return;
                 }
                 p.node(S::FieldPat, |p| {
                     p.expect_lower_ident_like("expected field name in record pattern");
                     if p.eat(T::Colon) {
-                        p.parse_pattern();
+                        p.parse_or_pattern();
                     }
                 });
             });
@@ -1537,18 +1540,7 @@ impl<'a> Parser<'a> {
                     last_non_assoc_bp = None;
                 } else if op == T::LBrace && full && can_struct {
                     if 35 < min_bp { break; }
-                    p.node_at(cp, S::StructExpr, |p| {
-                        p.parse_brace_list(BraceSep::OptComma, "record literal", |p| {
-                            if p.eat(T::DotDot) {
-                                p.parse_required_expr(FULL, "expected base expression after `..` in record spread");
-                            } else {
-                                p.node(S::StructFieldInit, |p| {
-                                    p.expect_lower_ident_like("expected field name in record literal");
-                                    if p.eat(T::Colon) { p.parse_required_expr(FULL, "expected field value expression"); }
-                                });
-                            }
-                        });
-                    });
+                    p.node_at(cp, S::StructExpr, Self::parse_struct_body);
                     can_struct = false;
                     last_non_assoc_bp = None;
                 } else if op == T::Bang && matches!(p.nth(1), Lookahead::Token(T::LParen | T::LBracket | T::LBrace)) {
@@ -1578,6 +1570,20 @@ impl<'a> Parser<'a> {
             }
             Some(can_struct)
         })
+    }
+    fn parse_struct_body(&mut self) {
+        self.parse_brace_list(BraceSep::OptComma, "record literal", |p| {
+            if p.eat(T::DotDot) {
+                p.parse_required_expr(FULL, "expected base expression after `..` in record spread");
+            } else {
+                p.node(S::StructFieldInit, |p| {
+                    p.expect_lower_ident_like("expected field name in record literal");
+                    if p.eat(T::Colon) {
+                        p.parse_required_expr(FULL, "expected field value expression");
+                    }
+                });
+            }
+        });
     }
     fn parse_nud(&mut self, min_bp: u8, full: bool) -> Option<bool> {
         let Lookahead::Token(kind) = self.current() else {
@@ -1629,7 +1635,11 @@ impl<'a> Parser<'a> {
             }
             T::LBrace => {
                 return full.then(|| {
-                    self.parse_block();
+                    if self.nth(1) == Lookahead::Token(T::DotDot) {
+                        self.node(S::StructExpr, Self::parse_struct_body);
+                    } else {
+                        self.parse_block();
+                    }
                     false
                 });
             }
@@ -1639,10 +1649,7 @@ impl<'a> Parser<'a> {
                 p.parse_required_expr(NO_STRUCT, "expected scrutinee expression after `match`");
                 p.parse_brace_list(BraceSep::OptComma, "`match` expression", |p| {
                     p.node(S::MatchArm, |p| {
-                        p.parse_pattern();
-                        while p.eat(T::Pipe) {
-                            p.parse_pattern();
-                        }
+                        p.parse_or_pattern();
                         if p.at_vs() && p.nth(1) == Lookahead::Token(T::KwWhen) {
                             p.bump();
                         }

@@ -148,7 +148,7 @@ fn unhandled_effect_is_rejected_with_diagnostic() {
         vec!["Db".to_owned(), "Log".to_owned()]
     );
     assert_eq!(report.diagnostics.len(), 1);
-    assert_eq!(report.diagnostics[0].code, DiagCode::EEffLinearMultishot);
+    assert_eq!(report.diagnostics[0].code, DiagCode::EEffUndeclared);
     assert_eq!(
         report.diagnostics[0].span,
         Span::new(FileId::DUMMY, 25, 40).expect("valid span")

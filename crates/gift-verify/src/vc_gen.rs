@@ -612,8 +612,12 @@ fn negate_term_nnf(term: &Term) -> Term {
     }
 }
 
-/// Deterministically summarizes `ConstInt`, `Add`, `Sub`, `Mul`, `Cmp`, `Record`, and `FieldGet`
-/// SSA dataflow facts for `module.functions[fn_idx]` using ordered `BTreeMap` resolution.
+/// Deterministically summarizes pure scalar, arithmetic, comparison, select, and ADT
+/// (`ConstInt`, `ConstBool`, `ConstUnit`, `ZeroInit`, `IAdd`, `ISub`, `IMul`, `INeg`,
+/// `IDivS`/`IDivU`, `IRemS`/`IRemU`, `ICmp`, `Select`/`CtSelect`, `StructNew`/`StructProj`,
+/// `TupleNew`/`TupleProj`, `EnumNew`/`EnumTag`/`EnumPayload`) SSA dataflow facts for
+/// `module.functions[fn_idx]` using ordered `BTreeMap` resolution, with explicit 101/101
+/// `OpCode` coverage and zero opaque `_ =>` wildcards.
 ///
 /// Returns an empty `Vec` if `fn_idx` is out of bounds.
 #[must_use]
@@ -721,7 +725,148 @@ pub fn extract_fn_ir_summary(module: &UpqModule, fn_idx: usize) -> Vec<String> {
                     .map_or_else(|| format!("f{}", node.b), |(n, _)| n.clone());
                 facts.push(format!("{lhs} == {base}.{field_label}"));
             }
-            _ => {}
+            OpCode::ConstBool => {
+                facts.push(format!("{lhs} == {}", if node.a != 0 { "true" } else { "false" }));
+            }
+            OpCode::ConstUnit | OpCode::ZeroInit => {
+                facts.push(format!("{lhs} == 0"));
+            }
+            OpCode::INeg => {
+                let a = resolve(&node_names, node.a);
+                facts.push(format!("{lhs} == (0 - {a})"));
+            }
+            OpCode::IDivS | OpCode::IDivU => {
+                let (a, b) = (resolve(&node_names, node.a), resolve(&node_names, node.b));
+                facts.push(format!("{lhs} == ({a} / {b})"));
+            }
+            OpCode::IRemS | OpCode::IRemU => {
+                let (a, b) = (resolve(&node_names, node.a), resolve(&node_names, node.b));
+                facts.push(format!("{lhs} == ({a} % {b})"));
+            }
+            OpCode::Select | OpCode::CtSelect => {
+                let (c, t, f_val) = (
+                    resolve(&node_names, node.a),
+                    resolve(&node_names, node.b),
+                    resolve(&node_names, node.c),
+                );
+                facts.push(format!("{lhs} == (when {c} {{ {t} }} else {{ {f_val} }})"));
+            }
+            OpCode::TupleNew => {
+                let inline_ops = [node.a, node.b, node.c];
+                let raw_ops: &[u32] = if enc == OperandEnc::ExtSlice {
+                    arena.ext_slice(node.a, node.b).unwrap_or(&[])
+                } else {
+                    &inline_ops
+                };
+                let mut elems = Vec::with_capacity(raw_ops.len());
+                for (f_idx, &val_id) in raw_ops.iter().enumerate() {
+                    if val_id == gift_ir::upq::NodeId::NONE.raw() {
+                        continue;
+                    }
+                    let val_name = resolve(&node_names, val_id);
+                    facts.push(format!("{lhs}.f{f_idx} == {val_name}"));
+                    elems.push(val_name);
+                }
+                facts.push(format!("{lhs} == Tuple({})", elems.join(", ")));
+            }
+            OpCode::TupleProj => {
+                let base = resolve(&node_names, node.a);
+                facts.push(format!("{lhs} == {base}.f{}", node.b));
+            }
+            OpCode::EnumNew => {
+                facts.push(format!("{lhs}.tag == {}", node.a));
+            }
+            OpCode::EnumTag => {
+                let base = resolve(&node_names, node.a);
+                facts.push(format!("{lhs} == {base}.tag"));
+            }
+            OpCode::EnumPayload => {
+                let base = resolve(&node_names, node.a);
+                facts.push(format!("{lhs} == {base}.payload"));
+            }
+            // Control-flow, call, and parameter/SSA structural opcodes (not scalar equations).
+            OpCode::Nop
+            | OpCode::Param
+            | OpCode::Phi
+            | OpCode::Jump
+            | OpCode::Branch
+            | OpCode::Switch
+            | OpCode::Return
+            | OpCode::Call
+            | OpCode::TailCall
+            | OpCode::CallIndirect
+            | OpCode::Trap
+            | OpCode::Unreachable
+            // Bitwise, narrowing/widening casts, floats, and symbol constants (uninterpreted in QF_LIA summary).
+            | OpCode::ConstFloat
+            | OpCode::ConstSym
+            | OpCode::SExt
+            | OpCode::ZExt
+            | OpCode::Trunc
+            | OpCode::BitCast
+            | OpCode::IntToFloat
+            | OpCode::FloatToInt
+            | OpCode::FAdd
+            | OpCode::FSub
+            | OpCode::FMul
+            | OpCode::FDiv
+            | OpCode::FNeg
+            | OpCode::FRem
+            | OpCode::BitAnd
+            | OpCode::BitOr
+            | OpCode::BitXor
+            | OpCode::BitNot
+            | OpCode::Shl
+            | OpCode::ShrU
+            | OpCode::ShrS
+            | OpCode::FCmp
+            // Memory, borrow/loan, Perceus, collections, and closure opcodes (uninterpreted in pure SSA summary).
+            | OpCode::StackSlot
+            | OpCode::Load
+            | OpCode::Store
+            | OpCode::FieldAddr
+            | OpCode::IndexAddr
+            | OpCode::BorrowShared
+            | OpCode::BorrowMut
+            | OpCode::EndLoan
+            | OpCode::Alloc
+            | OpCode::Dup
+            | OpCode::Drop
+            | OpCode::DropReuse
+            | OpCode::ReuseConstruct
+            | OpCode::CowCheck
+            | OpCode::MemCopy
+            | OpCode::Fence
+            | OpCode::ArrayNew
+            | OpCode::SliceNew
+            | OpCode::SliceLen
+            | OpCode::SliceGet
+            | OpCode::SliceSet
+            | OpCode::ClosureNew
+            | OpCode::ClosureEnv
+            // Effect handlers, evidence, zones, proof/cost ghost opcodes, and SIMD vectors.
+            | OpCode::EffPerform
+            | OpCode::EffHandle
+            | OpCode::EffResume
+            | OpCode::EffAbort
+            | OpCode::EvidenceGet
+            | OpCode::EvidencePush
+            | OpCode::EvidencePop
+            | OpCode::EpochBarrier
+            | OpCode::Assert
+            | OpCode::Assume
+            | OpCode::ProofWitness
+            | OpCode::GhostEval
+            | OpCode::CostTick
+            | OpCode::PotentialShift
+            | OpCode::CtDeclassify
+            | OpCode::ZoneBridge
+            | OpCode::VecSplat
+            | OpCode::VecLoad
+            | OpCode::VecStore
+            | OpCode::VecBinOp
+            | OpCode::VecReduce
+            | OpCode::VecShuffle => {}
         }
     }
     facts
@@ -1730,7 +1875,16 @@ pub fn verify_module_vc_pipeline(
                             detail: format!("joint consistency query exceeded budget: {b:?}"),
                         });
                     }
-                    CheckSatResult::Unknown(_) => {}
+                    CheckSatResult::Unknown(reason) => {
+                        return Err(VcGenError::VacuousPremises {
+                            label: ob.label.clone(),
+                            detail: format!(
+                                "joint consistency query returned unknown ({reason:?}) for `{}` ({}); failing closed",
+                                ob.kind.as_str(),
+                                ob.expr_src
+                            ),
+                        });
+                    }
                 }
             }
         }

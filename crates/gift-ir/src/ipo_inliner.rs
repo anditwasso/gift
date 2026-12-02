@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::module::UpqModule;
+use crate::module::{TY_STR, UpqModule};
 use crate::span::DebugSpan;
 use crate::upq::{
     BlockSpan, CovHook, NodeId, OpCode, OperandEnc, ProofObl, QuantWeight, ResCons, TypeId,
@@ -331,8 +331,10 @@ pub fn eliminate_dead_functions(module: &mut UpqModule, extra_roots: &BTreeSet<u
     );
     let defined_ids: BTreeSet<u64> = module.functions.iter().map(|f| f.fn_def_id).collect();
     for func in &module.functions {
-        for node in &func.nodes {
-            if node.opcode() == Some(OpCode::ConstSym) {
+        for (idx, node) in func.nodes.iter().enumerate() {
+            if node.opcode() == Some(OpCode::ConstSym)
+                && func.types.get(idx).copied() != Some(TY_STR)
+            {
                 let sym_id = u64::from(node.a);
                 if defined_ids.contains(&sym_id) {
                     roots.insert(sym_id);

@@ -2,33 +2,41 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `UiNode`.
 type UiNode {
-  #1 node_id: I64
-  #2 parent_id: I64
-  #3 causal_clock: I64
-  #4 signature_valid: I64
-  #5 dirty: I64
+  node_id: Int
+  parent_id: Int
+  causal_clock: Int
+  signature_valid: Int
+  dirty: Int
 }
 
+/// Standard library type `UiViewport`.
 type UiViewport {
-  #1 width_px: I64
-  #2 height_px: I64
-  #3 scroll_y: I64
-  #4 content_height_px: I64
+  width_px: Int
+  height_px: Int
+  scroll_y: Int
+  content_height_px: Int
 }
 
+/// Standard library type `UiPatch`.
 type UiPatch {
-  #1 target_node_id: I64
-  #2 expected_clock: I64
-  #3 next_clock: I64
-  #4 op_code: I64
+  target_node_id: Int
+  expected_clock: Int
+  next_clock: Int
+  op_code: Int
 }
 
+/// Capability port `UiPort`.
 port UiPort {
+  /// Port operation `mount_node`.
   fn mount_node(node: UiNode) -> Bool
+  /// Port operation `apply_patch`.
   fn apply_patch(patch: UiPatch) -> UiNode
-  fn verify_dag_sig(node_id: I64, causal_clock: I64) -> Bool
-  fn request_frame(viewport: UiViewport) -> I64
+  /// Port operation `verify_dag_sig`.
+  fn verify_dag_sig(node_id: Int, causal_clock: Int) -> Bool
+  /// Port operation `request_frame`.
+  fn request_frame(viewport: UiViewport) -> Int
 }
 
 /// Returns true iff the UI node carries a verified Pass-5 signature and non-negative causal clock.
@@ -88,7 +96,7 @@ fn is_valid_viewport(vp: UiViewport) -> Bool {
 }
 
 /// Clamps `desired_y` into the legal scroll range [0, max(0, content_height_px - height_px)].
-fn clamp_scroll_y(vp: UiViewport, desired_y: I64) -> I64 {
+fn clamp_scroll_y(vp: UiViewport, desired_y: Int) -> Int {
   always pos_height: vp.height_px > 0
   always non_neg_content: vp.content_height_px >= 0
   bind max_scroll = when vp.content_height_px > vp.height_px {

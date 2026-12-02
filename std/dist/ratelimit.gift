@@ -2,34 +2,42 @@
 /// Zone: ZoneB | Capability: AllowClock
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `TokenBucket`.
 type TokenBucket {
-  #1 capacity: I64
-  #2 tokens: I64
-  #3 refill_per_sec: I64
-  #4 last_refill_ms: I64
+  capacity: Int
+  tokens: Int
+  refill_per_sec: Int
+  last_refill_ms: Int
 }
 
+/// Standard library type `RateDecision`.
 type RateDecision {
-  #1 allowed: Bool
-  #2 remaining_tokens: I64
-  #3 retry_after_ms: I64
+  allowed: Bool
+  remaining_tokens: Int
+  retry_after_ms: Int
 }
 
+/// Standard library type `GcraState`.
 type GcraState {
-  #1 tat_ms: I64
-  #2 emission_interval_ms: I64
-  #3 burst_tolerance_ms: I64
+  tat_ms: Int
+  emission_interval_ms: Int
+  burst_tolerance_ms: Int
 }
 
+/// Capability port `RateLimitPort`.
 port RateLimitPort {
-  fn load_bucket(key_hash: I64) -> TokenBucket
-  fn save_bucket(key_hash: I64, bucket: TokenBucket) -> Bool
-  fn check_gcra(key_hash: I64, now_ms: I64) -> RateDecision
-  fn reset_key(key_hash: I64) -> Bool
+  /// Port operation `load_bucket`.
+  fn load_bucket(key_hash: Int) -> TokenBucket
+  /// Port operation `save_bucket`.
+  fn save_bucket(key_hash: Int, bucket: TokenBucket) -> Bool
+  /// Port operation `check_gcra`.
+  fn check_gcra(key_hash: Int, now_ms: Int) -> RateDecision
+  /// Port operation `reset_key`.
+  fn reset_key(key_hash: Int) -> Bool
 }
 
 /// Refills tokens accrued between `b.last_refill_ms` and `now_ms`, clamped to `b.capacity`.
-fn refill_tokens(b: TokenBucket, now_ms: I64) -> TokenBucket {
+fn refill_tokens(b: TokenBucket, now_ms: Int) -> TokenBucket {
   always pos_capacity: b.capacity > 0
   always non_neg_tokens: b.tokens >= 0
   always bounded_tokens: b.tokens <= b.capacity
@@ -52,7 +60,7 @@ fn refill_tokens(b: TokenBucket, now_ms: I64) -> TokenBucket {
 }
 
 /// Evaluates whether `cost` tokens can be admitted at `now_ms`, returning retry delay if denied.
-fn check_allow(b: TokenBucket, cost: I64, now_ms: I64) -> RateDecision {
+fn check_allow(b: TokenBucket, cost: Int, now_ms: Int) -> RateDecision {
   always pos_capacity: b.capacity > 0
   always pos_cost: cost > 0
   always pos_rate: b.refill_per_sec > 0
@@ -76,7 +84,7 @@ fn check_allow(b: TokenBucket, cost: I64, now_ms: I64) -> RateDecision {
 }
 
 /// Refills and consumes `cost` tokens from the bucket, preserving non-negativity.
-fn consume_tokens(b: TokenBucket, cost: I64, now_ms: I64) -> TokenBucket {
+fn consume_tokens(b: TokenBucket, cost: Int, now_ms: Int) -> TokenBucket {
   always pos_capacity: b.capacity > 0
   always pos_cost: cost > 0
   always monotonic_clock: now_ms >= b.last_refill_ms
@@ -94,14 +102,14 @@ fn consume_tokens(b: TokenBucket, cost: I64, now_ms: I64) -> TokenBucket {
 }
 
 /// Returns true iff GCRA permits a single request at `now_ms`.
-fn gcra_allow(state: GcraState, now_ms: I64) -> Bool {
+fn gcra_allow(state: GcraState, now_ms: Int) -> Bool {
   always pos_emission: state.emission_interval_ms > 0
   always non_neg_burst: state.burst_tolerance_ms >= 0
   now_ms >= (state.tat_ms - state.burst_tolerance_ms)
 }
 
 /// Advances the GCRA theoretical arrival time (TAT) after admitting a request at `now_ms`.
-fn gcra_advance(state: GcraState, now_ms: I64) -> GcraState {
+fn gcra_advance(state: GcraState, now_ms: Int) -> GcraState {
   always pos_emission: state.emission_interval_ms > 0
   always non_neg_burst: state.burst_tolerance_ms >= 0
   bind base = when now_ms > state.tat_ms { now_ms } else { state.tat_ms }

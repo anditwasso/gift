@@ -9,41 +9,12 @@ use std::io;
 use std::path::Path;
 
 use gift_ir::module::UpqModule;
+use gift_ir::span::LineIndex;
 use gift_ir::upq::NodeId;
 use gift_lsp::json_rpc::{JsonVal, parse_json};
 
 const DAP_MAX_FRAME_BYTES: usize = 1024 * 1024;
 const DAP_HISTORY_CAP: usize = 256;
-
-/// Maps UTF-8 byte offsets to 1-based `(line, column)` source coordinates.
-struct LineIndex {
-    line_starts: Vec<usize>,
-}
-
-impl LineIndex {
-    fn new(src: &str) -> Self {
-        let mut line_starts = vec![0];
-        for (idx, b) in src.bytes().enumerate() {
-            if b == b'\n' {
-                line_starts.push(idx + 1);
-            }
-        }
-        Self { line_starts }
-    }
-
-    fn line_col(&self, byte_offset: u32) -> (u32, u32) {
-        let off = byte_offset as usize;
-        let line_idx = self
-            .line_starts
-            .partition_point(|&start| start <= off)
-            .saturating_sub(1);
-        let col = off.saturating_sub(self.line_starts[line_idx]);
-        (
-            u32::try_from(line_idx + 1).unwrap_or(u32::MAX),
-            u32::try_from(col + 1).unwrap_or(u32::MAX),
-        )
-    }
-}
 
 #[derive(Debug, Clone)]
 struct LocalVar {
@@ -214,6 +185,8 @@ impl DapSession {
                     ("supportsConfigurationDoneRequest", JsonVal::Bool(true)),
                     ("supportsTerminateRequest", JsonVal::Bool(true)),
                     ("supportsStepBack", JsonVal::Bool(true)),
+                    ("supportsEvaluateForHovers", JsonVal::Bool(true)),
+                    ("supportsGotoTargetsRequest", JsonVal::Bool(true)),
                     ("supportsSingleThreadExecutionRequests", JsonVal::Bool(true)),
                 ]);
                 self.emit_response(writer, req_seq, cmd, true, Some(body), None)?;
@@ -358,6 +331,24 @@ impl DapSession {
                 }
                 self.emit_stopped(writer, "step")?;
             }
+            "stepOut" => {
+                self.emit_response(writer, req_seq, cmd, true, None, None)?;
+                let prev = self.pc;
+                self.push_history(prev);
+                let cur_fn = self.current_frame().fn_name.clone();
+                if let Some(next_idx) = ((self.pc + 1)..self.frames.len())
+                    .find(|&idx| self.frames[idx].fn_name != cur_fn)
+                {
+                    self.pc = next_idx;
+                } else {
+                    self.pc = self.frames.len().saturating_sub(1);
+                }
+                self.emit_stopped(writer, "step")?;
+            }
+            "pause" => {
+                self.emit_response(writer, req_seq, cmd, true, None, None)?;
+                self.emit_stopped(writer, "pause")?;
+            }
             "stepBack" => {
                 self.emit_response(writer, req_seq, cmd, true, None, None)?;
                 if let Some(prev) = self.history.pop_back() {
@@ -365,7 +356,106 @@ impl DapSession {
                 }
                 self.emit_stopped(writer, "step")?;
             }
-            "disconnect" | "terminate" => {
+            "reverseContinue" => {
+                let body = json_obj(&[("allThreadsContinued", JsonVal::Bool(true))]);
+                self.emit_response(writer, req_seq, cmd, true, Some(body), None)?;
+                let mut hit_bp = false;
+                while let Some(prev) = self.history.pop_back() {
+                    self.pc = prev;
+                    if self.has_breakpoint_at(self.frames[self.pc].line) {
+                        hit_bp = true;
+                        break;
+                    }
+                }
+                if hit_bp {
+                    self.emit_stopped(writer, "breakpoint")?;
+                } else {
+                    self.pc = 0;
+                    self.emit_stopped(writer, "entry")?;
+                }
+            }
+            "gotoTargets" => {
+                let target_line = args
+                    .and_then(|a| a.get("line"))
+                    .and_then(JsonVal::as_i64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(1);
+                let targets: Vec<JsonVal> = self
+                    .frames
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| f.line == target_line)
+                    .map(|(idx, f)| {
+                        json_obj(&[
+                            (
+                                "id",
+                                JsonVal::Int(i64::try_from(idx + 1).unwrap_or(i64::MAX)),
+                            ),
+                            ("label", JsonVal::Str(format!("{}:{}", f.fn_name, f.line))),
+                            ("line", JsonVal::Int(i64::from(f.line))),
+                            ("column", JsonVal::Int(i64::from(f.column))),
+                        ])
+                    })
+                    .collect();
+                let body = json_obj(&[("targets", JsonVal::Array(targets))]);
+                self.emit_response(writer, req_seq, cmd, true, Some(body), None)?;
+            }
+            "evaluate" => {
+                let expr = args
+                    .and_then(|a| a.get("expression"))
+                    .and_then(JsonVal::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if expr.is_empty() {
+                    self.emit_response(
+                        writer,
+                        req_seq,
+                        cmd,
+                        false,
+                        None,
+                        Some("empty evaluate expression"),
+                    )?;
+                } else if let Some(local) = self
+                    .current_frame()
+                    .locals
+                    .iter()
+                    .find(|v| v.name == expr)
+                    .cloned()
+                {
+                    let rendered = if local.is_secret || is_secret_type_name(&local.ty_name) {
+                        String::from("<REDACTED:Secret>")
+                    } else {
+                        local.value
+                    };
+                    let body = json_obj(&[
+                        ("result", JsonVal::Str(rendered)),
+                        ("type", JsonVal::Str(local.ty_name)),
+                        ("variablesReference", JsonVal::Int(0)),
+                    ]);
+                    self.emit_response(writer, req_seq, cmd, true, Some(body), None)?;
+                } else if is_secret_type_name(expr) || expr.to_ascii_lowercase().contains("secret")
+                {
+                    let body = json_obj(&[
+                        ("result", JsonVal::Str(String::from("<REDACTED:Secret>"))),
+                        ("type", JsonVal::Str(String::from("Secret"))),
+                        ("variablesReference", JsonVal::Int(0)),
+                    ]);
+                    self.emit_response(writer, req_seq, cmd, true, Some(body), None)?;
+                } else {
+                    let body = json_obj(&[
+                        ("result", JsonVal::Str(format!("<unevaluated:{expr}>"))),
+                        ("type", JsonVal::Str(String::from("Unknown"))),
+                        ("variablesReference", JsonVal::Int(0)),
+                    ]);
+                    self.emit_response(writer, req_seq, cmd, true, Some(body), None)?;
+                }
+            }
+            "terminate" => {
+                self.emit_response(writer, req_seq, cmd, true, None, None)?;
+                self.emit_exited_and_terminated(writer)?;
+                return Ok(false);
+            }
+            "disconnect" => {
                 self.emit_response(writer, req_seq, cmd, true, None, None)?;
                 self.emit_event(writer, "terminated", None)?;
                 return Ok(false);
@@ -492,7 +582,9 @@ fn build_step_frames(source: &str, module: &UpqModule) -> Vec<StepFrame> {
                 && let Some(span) = arena.node_span(NodeId(raw))
                 && span.end > span.start
             {
-                let (line, col) = line_index.line_col(span.start);
+                let lc = line_index.line_col(span.start);
+                let line = lc.line.saturating_add(1);
+                let col = lc.col_utf16.saturating_add(1);
                 line_cols.entry(line).or_insert(col);
             }
         }

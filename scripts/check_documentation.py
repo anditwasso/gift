@@ -208,7 +208,7 @@ def _partition_source(root, source, history):
     if source == "gift_verifier_options":
         return [(options[0], (tuple(options[1:]),)) for options in parse_gift_verifier_options(root)]
     if source == "rust0_audit_rules":
-        path = root / "crates/gift-codegen/src/rust0_masterpiece.rs"
+        path = root / "crates/gift-codegen/src/rust0/audit.rs"
         rules = re.findall(r'AuditRule \{\s*id: "([^"]+)",\s*diag: "([^"]+)"', path.read_text(encoding="utf-8"))
         return [(key, ((diagnostic,),)) for key, diagnostic in rules]
     if source == "adr_records":

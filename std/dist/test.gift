@@ -2,30 +2,38 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `DstSeed`.
 type DstSeed {
-  #1 seed_hi: I64
-  #2 seed_lo: I64
-  #3 virtual_clock_ms: I64
-  #4 fault_rate_bps: I64
+  seed_hi: Int
+  seed_lo: Int
+  virtual_clock_ms: Int
+  fault_rate_bps: Int
 }
 
+/// Standard library type `TestRunSummary`.
 type TestRunSummary {
-  #1 total_cases: I64
-  #2 passed_cases: I64
-  #3 failed_cases: I64
-  #4 skipped_cases: I64
+  total_cases: Int
+  passed_cases: Int
+  failed_cases: Int
+  skipped_cases: Int
 }
 
+/// Standard library type `BenchBudget`.
 type BenchBudget {
-  #1 iterations: I64
-  #2 elapsed_ns: I64
-  #3 max_avg_ns: I64
+  iterations: Int
+  elapsed_ns: Int
+  max_avg_ns: Int
 }
 
+/// Capability port `TestPort`.
 port TestPort {
-  fn next_random(seed: DstSeed) -> I64
-  fn advance_virtual_clock(delta_ms: I64) -> I64
-  fn inject_fault(fault_kind: I64) -> Bool
+  /// Port operation `next_random`.
+  fn next_random(seed: DstSeed) -> Int
+  /// Port operation `advance_virtual_clock`.
+  fn advance_virtual_clock(delta_ms: Int) -> Int
+  /// Port operation `inject_fault`.
+  fn inject_fault(fault_kind: Int) -> Bool
+  /// Port operation `report_summary`.
   fn report_summary(summary: TestRunSummary) -> Bool
 }
 
@@ -95,7 +103,7 @@ fn is_within_bench_budget(b: BenchBudget) -> Bool {
 }
 
 /// Returns true iff deterministic fault injection triggers for `draw_bps` in [0, 9999].
-fn should_inject_fault(seed: DstSeed, draw_bps: I64) -> Bool {
+fn should_inject_fault(seed: DstSeed, draw_bps: Int) -> Bool {
   always valid_rate_lo: seed.fault_rate_bps >= 0
   always valid_rate_hi: seed.fault_rate_bps <= 10000
   always valid_draw_lo: draw_bps >= 0

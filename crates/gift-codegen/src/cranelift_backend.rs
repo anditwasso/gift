@@ -825,10 +825,16 @@ pub mod imp {
                     | OpCode::CostTick
                     | OpCode::PotentialShift
                     | OpCode::EndLoan
-                    | OpCode::Drop
-                    | OpCode::Fence => {}
+                    | OpCode::Drop => {}
 
-                    OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
+                    OpCode::Fence => {
+                        builder.ins().fence();
+                    }
+
+                    OpCode::ConstUnit
+                    | OpCode::ZeroInit
+                    | OpCode::StackSlot
+                    | OpCode::ZoneBridge => {
                         let z = builder.ins().iconst(types::I64, 0);
                         builder.def_var(dst_var, z);
                     }
@@ -1257,7 +1263,19 @@ pub mod imp {
                             callee.ret_ty,
                         ) {
                             (Some(v), Some(rt)) => abi_val_to_i64_slot(&mut builder, v, rt),
-                            _ => builder.ins().iconst(types::I64, 0),
+                            (None, None) => builder.ins().iconst(types::I64, 0),
+                            (None, Some(rt)) => {
+                                return Err(format!(
+                                    "call to `{}` expected return type {:?} but produced no value in `{}`",
+                                    callee.name, rt, decl.name
+                                ));
+                            }
+                            (Some(_), None) => {
+                                return Err(format!(
+                                    "void call to `{}` unexpectedly produced a value in `{}`",
+                                    callee.name, decl.name
+                                ));
+                            }
                         };
                         builder.def_var(dst_var, ret_val);
 
@@ -1299,10 +1317,46 @@ pub mod imp {
                         terminated = true;
                     }
 
-                    other => {
+                    OpCode::Switch
+                    | OpCode::CallIndirect
+                    | OpCode::ConstSym
+                    | OpCode::FRem
+                    | OpCode::FieldAddr
+                    | OpCode::IndexAddr
+                    | OpCode::BorrowShared
+                    | OpCode::BorrowMut
+                    | OpCode::Alloc
+                    | OpCode::DropReuse
+                    | OpCode::ReuseConstruct
+                    | OpCode::CowCheck
+                    | OpCode::MemCopy
+                    | OpCode::EnumNew
+                    | OpCode::EnumTag
+                    | OpCode::EnumPayload
+                    | OpCode::ArrayNew
+                    | OpCode::SliceNew
+                    | OpCode::SliceLen
+                    | OpCode::SliceGet
+                    | OpCode::SliceSet
+                    | OpCode::EffPerform
+                    | OpCode::EffHandle
+                    | OpCode::EffResume
+                    | OpCode::EvidenceGet
+                    | OpCode::EvidencePush
+                    | OpCode::EvidencePop
+                    | OpCode::ClosureNew
+                    | OpCode::ClosureEnv
+                    | OpCode::EpochBarrier
+                    | OpCode::CtDeclassify
+                    | OpCode::VecSplat
+                    | OpCode::VecLoad
+                    | OpCode::VecStore
+                    | OpCode::VecBinOp
+                    | OpCode::VecReduce
+                    | OpCode::VecShuffle => {
                         return Err(format!(
                             "unsupported UPQ opcode {} in `{}` node {node_idx}",
-                            other.name(),
+                            op.name(),
                             decl.name
                         ));
                     }

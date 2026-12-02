@@ -1248,10 +1248,18 @@ fn format_brace_block(inner: &[Token], is_import_braces: bool, cfg: &FormatConfi
         return format_delimited_list("{", "}", inner, cfg);
     }
     let indent_w = cfg.indent_width as i32;
-    if inner
-        .iter()
-        .find(|t| !t.kind.is_trivia())
-        .is_some_and(|t| t.kind == TokenKind::Pipe)
+    let has_top_level_arrow = {
+        let mut depth = 0usize;
+        inner.iter().any(|t| {
+            let before = step_depth(&mut depth, t.kind);
+            before == 0 && depth == 0 && t.kind == TokenKind::Arrow
+        })
+    };
+    if !has_top_level_arrow
+        && inner
+            .iter()
+            .find(|t| !t.kind.is_trivia())
+            .is_some_and(|t| t.kind == TokenKind::Pipe)
     {
         return format_sum_type_braces(inner, cfg);
     }

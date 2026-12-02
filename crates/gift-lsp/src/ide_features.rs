@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! LSP 3.17 IDE feature suite for Gift Core v1.0 powered by `lsp-types` and [`WorkspaceIndex`].
 //!
 //! Implements:
@@ -11,7 +12,7 @@
 //!   and contract/ensure quick-insert)
 //! - `textDocument/semanticTokens/full` (lexer-driven delta-encoded token stream + legend)
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::str::FromStr;
 
 use gift_ir::span::LineIndex;
@@ -35,15 +36,55 @@ pub const ERR_INVALID_PARAMS: i64 = -32602;
 /// Built-in Gift v1.0 `std.*` module catalog for import completion.
 pub const STD_MODULES: &[(&str, &str)] = &[
     (
+        "async",
+        "Structured async tasks and cancellation (`std.async`)",
+    ),
+    (
+        "codec",
+        "Canonical wire codecs and GFCBOR1 framing (`std.codec`)",
+    ),
+    (
         "collections",
         "Bounded collections: Map, Set, Vec (`std.collections`)",
+    ),
+    (
+        "config",
+        "Typed validated runtime configuration (`std.config`)",
+    ),
+    (
+        "core",
+        "Core Option, Result, Outcome4, and formatting (`std.core`)",
     ),
     (
         "crypto",
         "SHA-256, AEAD, and constant-time primitives (`std.crypto`)",
     ),
-    ("fmt", "String formatting and Display traits (`std.fmt`)"),
+    ("db", "Transactional database ports and queries (`std.db`)"),
+    (
+        "decimal",
+        "Exact fixed-scale Decimal arithmetic (`std.decimal`)",
+    ),
+    (
+        "dst",
+        "Deterministic simulation testing harness (`std.dst`)",
+    ),
+    (
+        "env",
+        "Capability-gated process environment access (`std.env`)",
+    ),
+    (
+        "error",
+        "Structured error catalog and Outcome4 helpers (`std.error`)",
+    ),
+    (
+        "fmt",
+        "String formatting, i18n, and Display traits (`std.fmt`)",
+    ),
     ("fs", "Capability-gated filesystem access (`std.fs`)"),
+    (
+        "http",
+        "HTTP/1.1 framing, client, and server ports (`std.http`)",
+    ),
     ("io", "Standard I/O streams and readers/writers (`std.io`)"),
     (
         "json",
@@ -57,10 +98,61 @@ pub const STD_MODULES: &[(&str, &str)] = &[
         "math",
         "Numeric utilities, Decimal, and checked arithmetic (`std.math`)",
     ),
+    (
+        "mem",
+        "Zero-alloc arenas, slices, and linear leases (`std.mem`)",
+    ),
     ("net", "TCP/UDP sockets and network ports (`std.net`)"),
+    (
+        "observe",
+        "Structured tracing, metrics, and W3C TraceContext (`std.observe`)",
+    ),
+    (
+        "outcome4",
+        "Four-way Ok/Fail/Cancel/Halt outcome algebra (`std.outcome4`)",
+    ),
+    ("path", "Validated UTF-8 filesystem paths (`std.path`)"),
+    (
+        "prelude",
+        "Default Gift v1.0 standard prelude (`std.prelude`)",
+    ),
+    ("rand", "Deterministic seeded PRNG streams (`std.rand`)"),
+    (
+        "reconcile",
+        "Three-way durable ledger reconciliation (`std.reconcile`)",
+    ),
+    (
+        "regex",
+        "Linear-time ReDoS-free regular expressions (`std.regex`)",
+    ),
+    (
+        "result",
+        "Result combinators and error catalog entries (`std.result`)",
+    ),
+    (
+        "retry",
+        "Idempotent retry, timeout, and compensation combinators (`std.retry`)",
+    ),
+    (
+        "secret",
+        "Constant-time Secret<T> wrappers and redaction (`std.secret`)",
+    ),
+    (
+        "simd",
+        "Portable deterministic SIMD vector ops (`std.simd`)",
+    ),
+    ("str", "UTF-8 string slicing and normalization (`std.str`)"),
+    (
+        "stream",
+        "Bounded streaming iterators and backpressure (`std.stream`)",
+    ),
     (
         "sync",
         "Structured concurrency channels and locks (`std.sync`)",
+    ),
+    (
+        "telemetry",
+        "Prometheus and OTLP telemetry export (`std.telemetry`)",
     ),
     (
         "test",
@@ -69,6 +161,22 @@ pub const STD_MODULES: &[(&str, &str)] = &[
     (
         "time",
         "Deterministic clocks, instants, and durations (`std.time`)",
+    ),
+    (
+        "tx",
+        "Transactional outbox and saga compensation (`std.tx`)",
+    ),
+    (
+        "unit",
+        "Dimensional physical and financial units (`std.unit`)",
+    ),
+    (
+        "utf8",
+        "Strict UTF-8 validation and NFC normalization (`std.utf8`)",
+    ),
+    (
+        "vec",
+        "Deterministic dynamic and bounded vectors (`std.vec`)",
     ),
 ];
 
@@ -83,11 +191,15 @@ const TOK_NUMBER: u32 = 6;
 const TOK_COMMENT: u32 = 7;
 const TOK_OPERATOR: u32 = 8;
 const TOK_PROPERTY: u32 = 9;
+const TOK_CONTRACT: u32 = 11;
+const TOK_TYPED_HOLE: u32 = 14;
+const TOK_UNIT_TYPE: u32 = 15;
 
 /// Token modifier bitmasks matching [`semantic_tokens_legend`].
 const MOD_DECLARATION: u32 = 1 << 0;
 
-/// Returns the advertised LSP 3.17 [`SemanticTokensLegend`] for Gift Core v1.0.
+/// Returns the advertised LSP 3.17 [`SemanticTokensLegend`] for Gift Core v1.0,
+/// synchronized with `editors/vscode-gift/package.json` custom token types and modifiers.
 #[must_use]
 pub fn semantic_tokens_legend() -> SemanticTokensLegend {
     SemanticTokensLegend {
@@ -102,10 +214,22 @@ pub fn semantic_tokens_legend() -> SemanticTokensLegend {
             SemanticTokenType::COMMENT,
             SemanticTokenType::OPERATOR,
             SemanticTokenType::PROPERTY,
+            SemanticTokenType::new("effect"),
+            SemanticTokenType::new("contract"),
+            SemanticTokenType::new("wireTag"),
+            SemanticTokenType::new("secret"),
+            SemanticTokenType::new("typedHole"),
+            SemanticTokenType::new("unitType"),
         ],
         token_modifiers: vec![
             SemanticTokenModifier::DECLARATION,
             SemanticTokenModifier::READONLY,
+            SemanticTokenModifier::new("secret"),
+            SemanticTokenModifier::new("pure"),
+            SemanticTokenModifier::new("constantTime"),
+            SemanticTokenModifier::new("verified"),
+            SemanticTokenModifier::new("linear"),
+            SemanticTokenModifier::new("effectful"),
         ],
     }
 }
@@ -116,9 +240,10 @@ pub fn completion(index: &WorkspaceIndex, uri: &str, pos: &LspPosition) -> Compl
     let Some(text) = index.document_text(uri) else {
         return CompletionResponse::Array(Vec::new());
     };
-    let cursor_byte = index
+    let raw_byte = index
         .lsp_position_to_byte(uri, pos)
         .map_or(text.len(), |b| (b as usize).min(text.len()));
+    let cursor_byte = clamp_char_boundary(text, raw_byte);
     let prefix_before_cursor = &text[..cursor_byte];
     let current_line_prefix = prefix_before_cursor
         .rsplit_once('\n')
@@ -525,9 +650,10 @@ pub fn signature_help(
     pos: &LspPosition,
 ) -> Option<SignatureHelp> {
     let text = index.document_text(uri)?;
-    let cursor_byte = index
+    let raw_byte = index
         .lsp_position_to_byte(uri, pos)
         .map_or(text.len(), |b| (b as usize).min(text.len()));
+    let cursor_byte = clamp_char_boundary(text, raw_byte);
     let prefix = text.get(..cursor_byte)?;
     let bytes = prefix.as_bytes();
 
@@ -692,6 +818,16 @@ fn is_renamable_ident(word: &str) -> bool {
     )
 }
 
+fn clamp_char_boundary(s: &str, mut byte_idx: usize) -> usize {
+    if byte_idx > s.len() {
+        byte_idx = s.len();
+    }
+    while byte_idx > 0 && !s.is_char_boundary(byte_idx) {
+        byte_idx -= 1;
+    }
+    byte_idx
+}
+
 fn trailing_ident(s: &str) -> &str {
     let bytes = s.as_bytes();
     let mut start = bytes.len();
@@ -733,7 +869,7 @@ fn complete_struct_fields(
     receiver: &str,
     partial: &str,
 ) -> Vec<CompletionItem> {
-    let mut struct_fields: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let mut struct_fields: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for (_, doc_text) in index.documents() {
         collect_struct_fields(doc_text, &mut struct_fields);
     }
@@ -763,27 +899,23 @@ fn complete_struct_fields(
         return items;
     }
 
-    // Fallback: offer matching fields across all indexed structs
-    let mut sorted_types: Vec<&String> = struct_fields.keys().collect();
-    sorted_types.sort();
-    for ty in sorted_types {
-        if let Some(fields) = struct_fields.get(ty) {
-            for (fname, fty) in fields {
-                if fname.starts_with(partial) && seen.insert(fname.clone()) {
-                    items.push(CompletionItem {
-                        label: fname.clone(),
-                        kind: Some(CompletionItemKind::FIELD),
-                        detail: Some(format!("{ty}.{fname}: {fty}")),
-                        ..CompletionItem::default()
-                    });
-                }
+    // Fallback: offer matching fields across all indexed structs in deterministic order
+    for (ty, fields) in &struct_fields {
+        for (fname, fty) in fields {
+            if fname.starts_with(partial) && seen.insert(fname.clone()) {
+                items.push(CompletionItem {
+                    label: fname.clone(),
+                    kind: Some(CompletionItemKind::FIELD),
+                    detail: Some(format!("{ty}.{fname}: {fty}")),
+                    ..CompletionItem::default()
+                });
             }
         }
     }
     items
 }
 
-fn collect_struct_fields(text: &str, out: &mut HashMap<String, Vec<(String, String)>>) {
+fn collect_struct_fields(text: &str, out: &mut BTreeMap<String, Vec<(String, String)>>) {
     let lex_out = lex(text);
     let toks: Vec<Token> = lex_out
         .tokens
@@ -963,6 +1095,15 @@ fn classify_semantic_token(
     call_starts: &BTreeSet<u32>,
     prop_starts: &BTreeSet<u32>,
 ) -> Option<(u32, u32)> {
+    if matches!(
+        tok.kind,
+        TokenKind::KwAlways | TokenKind::KwKeep | TokenKind::KwNever
+    ) {
+        return Some((TOK_CONTRACT, 0));
+    }
+    if tok.kind == TokenKind::KwDecide {
+        return Some((TOK_TYPED_HOLE, 0));
+    }
     if tok.kind.is_keyword() {
         return Some((TOK_KEYWORD, 0));
     }
@@ -974,9 +1115,8 @@ fn classify_semantic_token(
         | TokenKind::StringStart
         | TokenKind::StringMid
         | TokenKind::StringEnd => Some((TOK_STRING, 0)),
-        TokenKind::IntLit | TokenKind::DecLit | TokenKind::FloatLit | TokenKind::UnitLit => {
-            Some((TOK_NUMBER, 0))
-        }
+        TokenKind::IntLit | TokenKind::DecLit | TokenKind::FloatLit => Some((TOK_NUMBER, 0)),
+        TokenKind::UnitLit => Some((TOK_UNIT_TYPE, 0)),
         TokenKind::UpperIdent => {
             let mods = if item_decl_starts.contains(&tok.start) {
                 MOD_DECLARATION

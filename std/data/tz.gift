@@ -2,27 +2,33 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `TzOffset`.
 type TzOffset {
-  #1 offset_secs: I64
-  #2 is_dst: I64
-  #3 tzdb_epoch: I64
+  offset_secs: Int
+  is_dst: Int
+  tzdb_epoch: Int
 }
 
+/// Standard library type `ZonedEpoch`.
 type ZonedEpoch {
-  #1 utc_secs: I64
-  #2 local_secs: I64
-  #3 offset_secs: I64
+  utc_secs: Int
+  local_secs: Int
+  offset_secs: Int
 }
 
+/// Capability port `TzDatabasePort`.
 port TzDatabasePort {
-  fn tzdb_version() -> I64
-  fn resolve_offset(zone_id: I64, utc_secs: I64) -> TzOffset
-  fn utc_to_local(utc_secs: I64, off: TzOffset) -> ZonedEpoch
+  /// Port operation `tzdb_version`.
+  fn tzdb_version() -> Int
+  /// Port operation `resolve_offset`.
+  fn resolve_offset(zone_id: Int, utc_secs: Int) -> TzOffset
+  /// Port operation `utc_to_local`.
+  fn utc_to_local(utc_secs: Int, off: TzOffset) -> ZonedEpoch
 }
 
 /// Constructs a validated IANA UTC offset in [-43200, +50400] seconds (UTC-12:00 to UTC+14:00).
-fn tz_offset_new(offset_secs: I64, is_dst: I64, tzdb_epoch: I64) -> TzOffset {
-  always min_iana_off: offset_secs >= 0 - 43200
+fn tz_offset_new(offset_secs: Int, is_dst: Int, tzdb_epoch: Int) -> TzOffset {
+  always min_iana_off: offset_secs >= -43200
   always max_iana_off: offset_secs <= 50400
   always valid_dst_lo: is_dst >= 0
   always valid_dst_hi: is_dst <= 1
@@ -38,18 +44,18 @@ fn tz_offset_new(offset_secs: I64, is_dst: I64, tzdb_epoch: I64) -> TzOffset {
 }
 
 /// Constructs a validated IANA offset from signed hours and minutes.
-fn tz_offset_from_hm(hours: I64, minutes: I64, is_dst: I64, tzdb_epoch: I64) -> TzOffset {
-  always valid_hours_lo: hours >= 0 - 12
+fn tz_offset_from_hm(hours: Int, minutes: Int, is_dst: Int, tzdb_epoch: Int) -> TzOffset {
+  always valid_hours_lo: hours >= -12
   always valid_hours_hi: hours <= 14
-  always valid_mins_lo: minutes >= 0 - 59
+  always valid_mins_lo: minutes >= -59
   always valid_mins_hi: minutes <= 59
   bind total = hours * 3600 + minutes * 60
   tz_offset_new(total, is_dst, tzdb_epoch)
 }
 
 /// Converts a UTC Unix epoch timestamp into a zoned local timestamp using a pinned offset.
-fn tz_utc_to_local(utc_secs: I64, off: TzOffset) -> ZonedEpoch {
-  always min_iana_off: off.offset_secs >= 0 - 43200
+fn tz_utc_to_local(utc_secs: Int, off: TzOffset) -> ZonedEpoch {
+  always min_iana_off: off.offset_secs >= -43200
   always max_iana_off: off.offset_secs <= 50400
   bind local = utc_secs + off.offset_secs
   bind z = ZonedEpoch {
@@ -62,8 +68,8 @@ fn tz_utc_to_local(utc_secs: I64, off: TzOffset) -> ZonedEpoch {
 }
 
 /// Converts a zoned local Unix timestamp back to UTC seconds using the inverse offset.
-fn tz_local_to_utc(local_secs: I64, off: TzOffset) -> I64 {
-  always min_iana_off: off.offset_secs >= 0 - 43200
+fn tz_local_to_utc(local_secs: Int, off: TzOffset) -> Int {
+  always min_iana_off: off.offset_secs >= -43200
   always max_iana_off: off.offset_secs <= 50400
   bind utc = local_secs - off.offset_secs
   keep roundtrip_ok: utc + off.offset_secs == local_secs
@@ -71,7 +77,7 @@ fn tz_local_to_utc(local_secs: I64, off: TzOffset) -> I64 {
 }
 
 /// Computes the signed offset difference (a - b) in seconds between two timezone offsets.
-fn tz_offset_diff_secs(a: TzOffset, b: TzOffset) -> I64 {
+fn tz_offset_diff_secs(a: TzOffset, b: TzOffset) -> Int {
   a.offset_secs - b.offset_secs
 }
 

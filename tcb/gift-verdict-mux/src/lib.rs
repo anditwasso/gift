@@ -15,11 +15,17 @@
 pub use gift_tcb_core::EvidenceLevel;
 use gift_tcb_core::sha256::Sha256;
 
+/// Bitmask of all 13 valid Wall-2 micro-kernel bits (`bits 0..=12`).
 pub const MK_VALID_MASK: u16 = 0x1FFF;
+/// Bitmask of reserved Wall-2 micro-kernel bits (`bits 13..=15`); must be zero.
 pub const MK_RESV_MASK: u16 = 0xE000;
+/// Bitmask of valid `ABI-S3` extension slots (`bits 0..=3`, aligned with `GFC3_MAX_EXT_SLOTS`).
 pub const EXT_VALID_MASK: u16 = 0x000F;
+/// Bitmask of reserved `ABI-S3` extension slots (`bits 4..=15`); must be zero.
 pub const EXT_RESV_MASK: u16 = 0xFFF0;
+/// Mandatory `gift-tcb-core` (`GFC3`) micro-kernel bit (`bit 0`).
 pub const CORE_BIT: u16 = 0x0001;
+/// Bitmask covering all four verification gates (`Gate1Gfc3..Gate4Domain`).
 pub const ALL_GATES_MASK: u8 = 0x0F;
 const MAX_REPORTS: usize = 16;
 const MUX_DOMAIN_TAG: &[u8] = b"GIFT-VERDICT-MUX-V1\0";
@@ -81,6 +87,13 @@ pub fn verify_gate_report_seal(
     digests_equal(&computed, expected_seal)
 }
 
+/// Returns `true` iff `ext_slot` falls within `EXT_VALID_MASK` (`0..=3`).
+#[must_use]
+pub const fn is_valid_ext_slot(ext_slot: u8) -> bool {
+    ext_slot < 4 && ((1u16 << ext_slot) & EXT_VALID_MASK) != 0
+}
+
+/// Bitmask inputs evaluated by [`verdict_mux_accept`] for fail-closed policy enforcement.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct VerdictState {
     pub mk_mask: u16,
@@ -90,6 +103,7 @@ pub struct VerdictState {
 }
 
 /// Evaluates the five necessary and sufficient fail-closed checks (matches Lean `verdictMuxAccept_iff`).
+#[must_use]
 pub const fn verdict_mux_accept(v: VerdictState) -> bool {
     (v.mk_mask & MK_RESV_MASK) == 0
         && (v.invoked_ext_mask & EXT_RESV_MASK) == 0
@@ -99,6 +113,7 @@ pub const fn verdict_mux_accept(v: VerdictState) -> bool {
 }
 
 /// Computes fail-closed infimum aggregation over `Trust < Dst < Proven` (anti-laundering).
+#[must_use]
 pub const fn aggregate_evidence(levels: &[EvidenceLevel]) -> EvidenceLevel {
     let Some((&first, mut rest)) = levels.split_first() else {
         return EvidenceLevel::Trust;
@@ -124,6 +139,7 @@ pub enum GateId {
 }
 
 impl GateId {
+    /// Canonical ordered array of all four verification gates.
     pub const ALL: [Self; 4] = [
         Self::Gate1Gfc3,
         Self::Gate2SrcMem,
@@ -132,11 +148,13 @@ impl GateId {
     ];
 
     /// Returns the single-bit mask (`0x01..=0x08`) for this gate.
+    #[must_use]
     pub const fn bit(self) -> u8 {
         1u8 << (self as u8)
     }
 
     /// Returns the static domain-separation tag for this gate.
+    #[must_use]
     pub const fn domain_tag(self) -> &'static [u8] {
         match self {
             Self::Gate1Gfc3 => b"GATE1-GFC3-V1",
@@ -147,6 +165,7 @@ impl GateId {
     }
 }
 
+/// Per-gate verification outcome (`Proven`, `Refuted`, or `Malformed`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
 pub enum GateVerdict {
@@ -157,17 +176,20 @@ pub enum GateVerdict {
 
 impl GateVerdict {
     /// Returns the wire-stable numeric code (`1..=3`) for this gate verdict.
+    #[must_use]
     pub const fn code(self) -> u8 {
         self as u8
     }
 }
 
+/// Top-level fail-closed decision emitted by [`VerdictMux::finalize`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum OverallVerdict {
     Accepted,
     Rejected,
 }
 
+/// Signed per-gate verification receipt submitted to [`VerdictMux`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct GateReport {
     pub gate: GateId,
@@ -179,6 +201,7 @@ pub struct GateReport {
     pub invoked_ext_mask: u16,
 }
 
+/// Canonical domain-separated SHA-256 attestation produced by [`VerdictMux::finalize`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MuxAttestation {
     pub overall: OverallVerdict,
@@ -360,7 +383,9 @@ impl VerdictMux {
         let mut ok = n > 0
             && !self.overflow
             && !self.binding_conflict
-            && (self.required_gates & !ALL_GATES_MASK) == 0;
+            && (self.required_gates & !ALL_GATES_MASK) == 0
+            && (self.required_mk_mask & MK_RESV_MASK) == 0
+            && (self.allowed_ext_mask & EXT_RESV_MASK) == 0;
         if let Some(artifact) = self.bound_artifact_sha256 {
             ok &= !is_zero_digest(&artifact);
         }

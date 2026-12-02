@@ -4,30 +4,34 @@
 
 /// Subscribed POSIX signal mask (1=enabled, 0=ignored per signal).
 type SignalMask {
-  #1 sig_term: I64
-  #2 sig_int: I64
-  #3 sig_hup: I64
-  #4 sig_usr1: I64
+  sig_term: Int
+  sig_int: Int
+  sig_hup: Int
+  sig_usr1: Int
 }
 
 /// Graceful shutdown drain state: phase 0=Running, 1=Draining, 2=Quiesced, 3=ForcedHalt.
 type DrainState {
-  #1 phase: I64
-  #2 in_flight: I64
-  #3 elapsed_ms: I64
-  #4 deadline_ms: I64
+  phase: Int
+  in_flight: Int
+  elapsed_ms: Int
+  deadline_ms: Int
 }
 
 /// Capability-gated signal coordinator and quiesce drain port.
 port SignalPort {
-  fn register_mask(mask: SignalMask) -> I64
-  fn poll_signal() -> I64
-  fn begin_drain(deadline_ms: I64) -> DrainState
-  fn ack_quiesce(state: DrainState) -> I64
+  /// Port operation `register_mask`.
+  fn register_mask(mask: SignalMask) -> Int
+  /// Port operation `poll_signal`.
+  fn poll_signal() -> Int
+  /// Port operation `begin_drain`.
+  fn begin_drain(deadline_ms: Int) -> DrainState
+  /// Port operation `ack_quiesce`.
+  fn ack_quiesce(state: DrainState) -> Int
 }
 
 /// Returns true iff `sig_num` is a graceful shutdown signal (SIGINT=2, SIGQUIT=3, SIGTERM=15).
-fn is_shutdown_signal(sig_num: I64) -> Bool {
+fn is_shutdown_signal(sig_num: Int) -> Bool {
   when sig_num == 15 {
     true
   } else when sig_num == 2 {
@@ -53,7 +57,7 @@ fn is_valid_drain_state(st: DrainState) -> Bool {
 }
 
 /// Returns remaining monotonic milliseconds before forced halt (0 once deadline is reached).
-fn remaining_drain_ms(st: DrainState) -> I64 {
+fn remaining_drain_ms(st: DrainState) -> Int {
   always non_neg_elapsed: st.elapsed_ms >= 0
   always pos_deadline: st.deadline_ms > 0
   bind rem = when st.elapsed_ms >= st.deadline_ms {
@@ -75,7 +79,7 @@ fn is_quiesced(st: DrainState) -> Bool {
 }
 
 /// Advances the quiesce drain state by `completed` finished tasks and `delta_ms` elapsed time.
-fn step_drain(st: DrainState, completed: I64, delta_ms: I64) -> DrainState {
+fn step_drain(st: DrainState, completed: Int, delta_ms: Int) -> DrainState {
   always valid_phase: st.phase <= 1
   always non_neg_completed: completed >= 0
   always bounded_completed: completed <= st.in_flight

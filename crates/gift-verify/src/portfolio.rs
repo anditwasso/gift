@@ -436,6 +436,21 @@ impl SolverPortfolio {
                     }
                     return Some(PortfolioVerdict::refuted(backend, 1, 1, model.summary()));
                 }
+                if must_verify {
+                    let detail = if rest.is_empty() {
+                        String::from(
+                            "external solver claimed sat without a model under strict verification",
+                        )
+                    } else {
+                        format!(
+                            "external solver claimed sat, but model could not be parsed for independent verification: {rest}"
+                        )
+                    };
+                    return fail(
+                        UnknownReason::BackendUnavailable,
+                        VerificationFailure::UnverifiedExternalProof { backend, detail },
+                    );
+                }
                 let summary = if rest.is_empty() {
                     String::from("sat (model omitted by external solver)")
                 } else {

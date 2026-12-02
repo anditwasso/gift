@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Exact fixed-scale decimal arithmetic (`Decimal`) and SI 7-dimensional unit
 //! algebra (`Dimension`, `UnitExpr`) for `gift-typeck`.
 //!

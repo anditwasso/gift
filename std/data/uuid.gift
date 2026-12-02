@@ -2,22 +2,28 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `Uuid128`.
 type Uuid128 {
-  #1 hi: I64
-  #2 lo: I64
-  #3 version: I64
-  #4 variant: I64
+  hi: Int
+  lo: Int
+  version: Int
+  variant: Int
 }
 
+/// Standard library type `UuidV7Parts`.
 type UuidV7Parts {
-  #1 unix_ts_ms: I64
-  #2 rand_a: I64
-  #3 rand_b: I64
+  unix_ts_ms: Int
+  rand_a: Int
+  rand_b: Int
 }
 
+/// Capability port `UuidGenPort`.
 port UuidGenPort {
+  /// Port operation `make_v7`.
   fn make_v7(parts: UuidV7Parts) -> Uuid128
-  fn make_v4(seed_hi: I64, seed_lo: I64) -> Uuid128
+  /// Port operation `make_v4`.
+  fn make_v4(seed_hi: Int, seed_lo: Int) -> Uuid128
+  /// Port operation `is_valid_rfc9562`.
   fn is_valid_rfc9562(u: Uuid128) -> Bool
 }
 
@@ -67,13 +73,13 @@ fn uuid_make_v7(parts: UuidV7Parts) -> Uuid128 {
 
 /// Lexicographically compares two UUIDs: -1 if a < b, 0 if equal, 1 if a > b.
 /// Preserves monotonic timestamp ordering for UUIDv7 values.
-fn uuid_cmp_lex(a: Uuid128, b: Uuid128) -> I64 {
+fn uuid_cmp_lex(a: Uuid128, b: Uuid128) -> Int {
   when a.hi < b.hi {
-    0 - 1
+    -1
   } else when a.hi > b.hi {
     1
   } else when a.lo < b.lo {
-    0 - 1
+    -1
   } else when a.lo > b.lo {
     1
   } else {

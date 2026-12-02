@@ -120,8 +120,19 @@ impl ObservabilityProjection {
             ));
         }
         decisions.push(']');
+        let mut bounds = String::from("[");
+        for (i, b) in self.stack_bounds.iter().enumerate() {
+            if i > 0 {
+                bounds.push(',');
+            }
+            bounds.push_str(&format!(
+                "{{\"slot_id\":{},\"span\":[{},{}],\"size_bytes\":{},\"align_bytes\":{}}}",
+                b.slot_id, b.span.start, b.span.end, b.byte_size_estimate, b.zero_alloc
+            ));
+        }
+        bounds.push(']');
         format!(
-            "{{\"fn_name\":\"{}\",\"zone\":\"{:?}\",\"total_stack_bytes_estimate\":{},\"slot_count\":{},\"reuse_decisions\":{decisions}}}",
+            "{{\"fn_name\":\"{}\",\"zone\":\"{:?}\",\"total_stack_bytes_estimate\":{},\"zone_a_limit_bytes\":{ZONE_A_MAX_STACK_BYTES},\"slot_count\":{},\"stack_bounds\":{bounds},\"reuse_decisions\":{decisions}}}",
             self.fn_name.replace('\\', "\\\\").replace('"', "\\\""),
             self.zone,
             self.total_stack_bytes_estimate,
@@ -196,7 +207,15 @@ const fn inline3_shape(op: OpCode) -> Inline3Shape {
         | OpCode::Fence
         | OpCode::EffPerform
         | OpCode::EffHandle
-        | OpCode::EpochBarrier => Inline3Shape::None,
+        | OpCode::EffAbort
+        | OpCode::EvidenceGet
+        | OpCode::EvidencePush
+        | OpCode::EvidencePop
+        | OpCode::EpochBarrier
+        | OpCode::ProofWitness
+        | OpCode::GhostEval
+        | OpCode::CostTick
+        | OpCode::PotentialShift => Inline3Shape::None,
         OpCode::Call | OpCode::TailCall => Inline3Shape::Bc,
         OpCode::Branch
         | OpCode::Switch
@@ -351,6 +370,9 @@ impl<'a> MemDriver<'a> {
                     | OpCode::StructNew
                     | OpCode::TupleNew
                     | OpCode::ArrayNew
+                    | OpCode::EnumNew
+                    | OpCode::SliceNew
+                    | OpCode::ClosureNew
                     | OpCode::Phi => {
                         if matches!(op, OpCode::Alloc | OpCode::ReuseConstruct) {
                             self.uniqueness.insert(node_id, Uniqueness::Unique);
@@ -395,7 +417,7 @@ impl<'a> MemDriver<'a> {
         let none = NodeId::NONE.raw();
         let mut refs = Vec::new();
         let mut push = |raw: u32| {
-            if raw != none && !refs.contains(&raw) {
+            if raw != none {
                 refs.push(raw);
             }
         };
@@ -408,10 +430,17 @@ impl<'a> MemDriver<'a> {
                         .into_iter()
                         .flat_map(|s| s.as_chunks::<2>().0)
                     {
-                        push(pair[1]);
+                        if pair[1] != none && !refs.contains(&pair[1]) {
+                            refs.push(pair[1]);
+                        }
                     }
                 }
-                OpCode::StructNew | OpCode::TupleNew | OpCode::ArrayNew => {
+                OpCode::StructNew
+                | OpCode::TupleNew
+                | OpCode::ArrayNew
+                | OpCode::EnumNew
+                | OpCode::SliceNew
+                | OpCode::ClosureNew => {
                     for &a in self.arena.ext_slice(node.a, node.b).into_iter().flatten() {
                         push(a);
                     }
@@ -789,6 +818,82 @@ impl<'a> MemDriver<'a> {
                             reason,
                         });
                 }
+                OpCode::MemCopy => {
+                    let dst_place = self.resolve_place(node.a);
+                    let src_place = self.resolve_place(node.b);
+                    if self.declared_slots.contains(&src_place.root) {
+                        if let Err(err) = trie.check_readable(&src_place) {
+                            self.emit_place_error(span, &err);
+                        }
+                        self.check_conflicts(
+                            &active_loans,
+                            &src_place,
+                            true,
+                            (DiagCode::EMemMoveWhileBorrowed, span, "cannot copy from"),
+                        );
+                        self.record_stmt(
+                            blk.id,
+                            node_idx,
+                            &mut stmts,
+                            Stmt::Read { place: src_place },
+                        );
+                    }
+                    if self.declared_slots.contains(&dst_place.root) {
+                        self.check_conflicts(
+                            &active_loans,
+                            &dst_place,
+                            false,
+                            (DiagCode::EMemMoveWhileBorrowed, span, "cannot copy into"),
+                        );
+                        if let Err(err) = trie.mark_init(&dst_place) {
+                            self.emit_place_error(span, &err);
+                        }
+                        self.record_stmt(
+                            blk.id,
+                            node_idx,
+                            &mut stmts,
+                            Stmt::Assign { place: dst_place },
+                        );
+                    }
+                }
+                OpCode::VecLoad => {
+                    let place = self.resolve_place(node.a);
+                    if self.declared_slots.contains(&place.root) {
+                        if let Err(err) = trie.check_readable(&place) {
+                            self.emit_place_error(span, &err);
+                        }
+                        self.check_conflicts(
+                            &active_loans,
+                            &place,
+                            true,
+                            (
+                                DiagCode::EMemMoveWhileBorrowed,
+                                span,
+                                "cannot vector-load from",
+                            ),
+                        );
+                        self.record_stmt(blk.id, node_idx, &mut stmts, Stmt::Read { place });
+                    }
+                }
+                OpCode::VecStore => {
+                    let place = self.resolve_place(node.a);
+                    if self.declared_slots.contains(&place.root) {
+                        self.check_conflicts(
+                            &active_loans,
+                            &place,
+                            false,
+                            (
+                                DiagCode::EMemMoveWhileBorrowed,
+                                span,
+                                "cannot vector-store to",
+                            ),
+                        );
+                        if let Err(err) = trie.mark_init(&place) {
+                            self.emit_place_error(span, &err);
+                        }
+                        self.record_stmt(blk.id, node_idx, &mut stmts, Stmt::Assign { place });
+                    }
+                }
                 _ => {}
             }
         }
@@ -1033,10 +1138,10 @@ pub fn check_upq_function_mem(
 
     for blk in &blocks {
         let mut trie = if has_cfg_edges {
-            block_in_tries
-                .get(&blk.id)
-                .cloned()
-                .unwrap_or_else(|| init_trie.clone())
+            let Some(entry_trie) = block_in_tries.get(&blk.id).cloned() else {
+                continue;
+            };
+            entry_trie
         } else {
             linear_trie.clone()
         };
@@ -1048,7 +1153,7 @@ pub fn check_upq_function_mem(
         if !has_cfg_edges {
             linear_trie = trie.clone();
         }
-        if blk.successors.is_empty() {
+        if blk.successors.is_empty() && !block_terminates_divergent(arena, blk) {
             final_trie = Some(match final_trie {
                 Some(ex) => PlaceTrie::join_branches(&ex, &trie),
                 None => trie,
@@ -1059,7 +1164,9 @@ pub fn check_upq_function_mem(
     let nll_analysis = BorrowChecker::analyze(&borrow_cfg);
     driver.refine_drop_reuse_with_nll(&nll_analysis);
     driver.emit_nll_errors(&nll_analysis.errors);
-    let lifo_drop_slots = driver.check_linear_exits(&final_trie.unwrap_or(linear_trie));
+    let lifo_drop_slots = final_trie
+        .as_ref()
+        .map_or(0, |trie| driver.check_linear_exits(trie));
 
     if sig.zone == ZoneTag::ZoneA
         && driver.observability.total_stack_bytes_estimate > ZONE_A_MAX_STACK_BYTES
@@ -1102,6 +1209,29 @@ pub fn check_upq_module_mem(module: &UpqModule) -> Vec<MemCheckReport> {
             Some(check_upq_function_mem(arena, sig, &module.types))
         })
         .collect()
+}
+
+/// Renders a deterministic module-level JSON observability array for all checked functions.
+#[must_use]
+pub fn module_mem_observability_json(reports: &[MemCheckReport]) -> String {
+    let mut out = String::from("[");
+    for (i, r) in reports.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&r.observability.to_json_summary());
+    }
+    out.push(']');
+    out
+}
+
+fn block_terminates_divergent(arena: &UpqFunctionArena, blk: &BlockSlice) -> bool {
+    blk.node_start < blk.node_end
+        && arena
+            .nodes
+            .get(blk.node_end - 1)
+            .and_then(|n| n.opcode())
+            .is_some_and(|op| matches!(op, OpCode::Trap | OpCode::Unreachable))
 }
 
 fn collect_block_slices(arena: &UpqFunctionArena) -> Vec<BlockSlice> {

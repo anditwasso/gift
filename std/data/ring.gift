@@ -4,22 +4,26 @@
 
 /// Parameterized wait-free SPSC ring buffer storing elements of type `T` (`0 <= write_seq - read_seq <= cap`).
 type RingBuffer<T> {
-  #1 read_seq: I64
-  #2 write_seq: I64
-  #3 mask: I64
-  #4 cap: I64
+  read_seq: Int
+  write_seq: Int
+  mask: Int
+  cap: Int
 }
 
 /// Capability port for parameterized RingBuffer<T>.
 port RingBufferPort<T> {
-  fn readable_count(r: RingBuffer<T>) -> I64
-  fn writable_count(r: RingBuffer<T>) -> I64
-  fn publish_write(r: RingBuffer<T>, n: I64) -> RingBuffer<T>
-  fn consume_read(r: RingBuffer<T>, n: I64) -> RingBuffer<T>
+  /// Port operation `readable_count`.
+  fn readable_count(r: RingBuffer<T>) -> Int
+  /// Port operation `writable_count`.
+  fn writable_count(r: RingBuffer<T>) -> Int
+  /// Port operation `publish_write`.
+  fn publish_write(r: RingBuffer<T>, n: Int) -> RingBuffer<T>
+  /// Port operation `consume_read`.
+  fn consume_read(r: RingBuffer<T>, n: Int) -> RingBuffer<T>
 }
 
 /// Creates a zeroed wait-free SPSC RingBuffer<T> with positive fixed capacity.
-fn ring_new<T>(cap: I64) -> RingBuffer<T> {
+fn ring_new<T>(cap: Int) -> RingBuffer<T> {
   always pos_cap: cap > 0
   never zero_cap: cap <= 0
   bind r = RingBuffer {
@@ -34,7 +38,7 @@ fn ring_new<T>(cap: I64) -> RingBuffer<T> {
 }
 
 /// Returns the number of unread elements currently published in the ring.
-fn ring_len<T>(r: RingBuffer<T>) -> I64 {
+fn ring_len<T>(r: RingBuffer<T>) -> Int {
   always ordered_seq: r.write_seq >= r.read_seq
   always bounded_seq: r.write_seq - r.read_seq <= r.cap
   never negative_len: r.write_seq < r.read_seq
@@ -44,7 +48,7 @@ fn ring_len<T>(r: RingBuffer<T>) -> I64 {
 }
 
 /// Returns the number of free slots available to the producer.
-fn ring_free<T>(r: RingBuffer<T>) -> I64 {
+fn ring_free<T>(r: RingBuffer<T>) -> Int {
   always ordered_seq: r.write_seq >= r.read_seq
   always bounded_seq: r.write_seq - r.read_seq <= r.cap
   bind free = r.cap - (r.write_seq - r.read_seq)
@@ -53,7 +57,7 @@ fn ring_free<T>(r: RingBuffer<T>) -> I64 {
 }
 
 /// Maps a monotonic sequence number to a physical slot index [0, cap).
-fn ring_slot_index(seq: I64, cap: I64) -> I64 {
+fn ring_slot_index(seq: Int, cap: Int) -> Int {
   always non_neg_seq: seq >= 0
   always pos_cap: cap > 0
   never div_zero: cap == 0
@@ -64,7 +68,7 @@ fn ring_slot_index(seq: I64, cap: I64) -> I64 {
 }
 
 /// Publishes `count` newly written slots by advancing write_seq monotonically.
-fn ring_publish<T>(r: RingBuffer<T>, count: I64) -> RingBuffer<T> {
+fn ring_publish<T>(r: RingBuffer<T>, count: Int) -> RingBuffer<T> {
   always non_neg_count: count >= 0
   always ordered_seq: r.write_seq >= r.read_seq
   always fits_cap: count <= r.cap - (r.write_seq - r.read_seq)
@@ -81,7 +85,7 @@ fn ring_publish<T>(r: RingBuffer<T>, count: I64) -> RingBuffer<T> {
 }
 
 /// Consumes `count` published slots by advancing read_seq monotonically.
-fn ring_consume<T>(r: RingBuffer<T>, count: I64) -> RingBuffer<T> {
+fn ring_consume<T>(r: RingBuffer<T>, count: Int) -> RingBuffer<T> {
   always non_neg_count: count >= 0
   always ordered_seq: r.write_seq >= r.read_seq
   always enough_data: count <= r.write_seq - r.read_seq

@@ -458,6 +458,11 @@ impl A64Emitter {
     a64_emit_table!(br19_reg: cbz => 0xB400_0000, cbnz => 0xB500_0000);
     a64_emit_table!(sys: svc => 0xD400_0001, brk => 0xD420_0000);
 
+    /// Emits AArch64 `DMB ISH` (Inner Shareable full memory barrier, `0xD503_3BBF`).
+    pub fn dmb_ish(&mut self) {
+        self.emit_u32(0xD503_3BBF);
+    }
+
     /// Emits a compact `MOVZ`/`MOVK` sequence loading 64-bit immediate `val` into `rd`.
     pub fn mov_imm64(&mut self, rd: A64Reg, val: u64) {
         self.movz(rd, (val & 0xFFFF) as u16, 0);
@@ -1569,10 +1574,11 @@ impl<'a> LowerCtx<'a> {
             | OpCode::CostTick
             | OpCode::PotentialShift
             | OpCode::EndLoan
-            | OpCode::Drop
-            | OpCode::Fence => {}
+            | OpCode::Drop => {}
 
-            OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
+            OpCode::Fence => self.asm.dmb_ish(),
+
+            OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot | OpCode::ZoneBridge => {
                 self.asm.movz(R::X9, 0, 0);
                 self.store_result(node_idx, R::X9)?;
             }
@@ -1820,18 +1826,74 @@ impl<'a> LowerCtx<'a> {
                 self.emit_epilogue();
             }
 
-            OpCode::Trap | OpCode::Unreachable => self.asm.brk(1),
+            OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => self.asm.brk(1),
 
             OpCode::Assert => {
                 self.load_operand(node.a, R::X9)?;
                 self.asm.cbz(R::X9, self.trap_label);
             }
 
-            other => {
+            OpCode::IAdd
+            | OpCode::ISub
+            | OpCode::IMul
+            | OpCode::BitAnd
+            | OpCode::BitOr
+            | OpCode::BitXor
+            | OpCode::Shl
+            | OpCode::ShrU
+            | OpCode::ShrS => unreachable!("handled by binop_dp_opcode"),
+
+            // Explicitly enumerated fail-closed unsupported opcodes (101/101 exhaustive match, zero `_ =>`).
+            OpCode::Switch
+            | OpCode::CallIndirect
+            | OpCode::ConstFloat
+            | OpCode::ConstSym
+            | OpCode::IntToFloat
+            | OpCode::FloatToInt
+            | OpCode::FAdd
+            | OpCode::FSub
+            | OpCode::FMul
+            | OpCode::FDiv
+            | OpCode::FNeg
+            | OpCode::FRem
+            | OpCode::FCmp
+            | OpCode::FieldAddr
+            | OpCode::IndexAddr
+            | OpCode::BorrowShared
+            | OpCode::BorrowMut
+            | OpCode::Alloc
+            | OpCode::DropReuse
+            | OpCode::ReuseConstruct
+            | OpCode::CowCheck
+            | OpCode::MemCopy
+            | OpCode::EnumNew
+            | OpCode::EnumTag
+            | OpCode::EnumPayload
+            | OpCode::ArrayNew
+            | OpCode::SliceNew
+            | OpCode::SliceLen
+            | OpCode::SliceGet
+            | OpCode::SliceSet
+            | OpCode::EffPerform
+            | OpCode::EffHandle
+            | OpCode::EffResume
+            | OpCode::EvidenceGet
+            | OpCode::EvidencePush
+            | OpCode::EvidencePop
+            | OpCode::ClosureNew
+            | OpCode::ClosureEnv
+            | OpCode::EpochBarrier
+            | OpCode::CtDeclassify
+            | OpCode::VecSplat
+            | OpCode::VecLoad
+            | OpCode::VecStore
+            | OpCode::VecBinOp
+            | OpCode::VecReduce
+            | OpCode::VecShuffle => {
                 return Err(A64Error::UnsupportedOpcode {
                     node_idx,
-                    opcode: other.as_u8(),
-                    name: other.name(),
+                    opcode: op.as_u8(),
+                    name: op.name(),
                 });
             }
         }

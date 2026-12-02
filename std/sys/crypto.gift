@@ -4,38 +4,42 @@
 
 /// 256-bit cryptographic digest or authentication tag represented as four 64-bit words.
 type Word256 {
-  #1 w0: I64
-  #2 w1: I64
-  #3 w2: I64
-  #4 w3: I64
+  w0: Int
+  w1: Int
+  w2: Int
+  w3: Int
 }
 
 /// 96-bit AEAD nonce with a strictly monotonic counter component.
 type Nonce96 {
-  #1 hi: I64
-  #2 lo: I64
-  #3 counter: I64
+  hi: Int
+  lo: Int
+  counter: Int
 }
 
 /// Cryptographic algorithm descriptor: alg_id 1=Aes256Gcm, 2=ChaCha20Poly1305, 3=Blake3Mac.
 type CipherSpec {
-  #1 alg_id: I64
-  #2 key_bits: I64
-  #3 tag_bits: I64
+  alg_id: Int
+  key_bits: Int
+  tag_bits: Int
 }
 
 /// Constant-time cryptographic capability port.
 port CryptoPort {
-  fn hash_blake3(buf_ptr: I64, len: I64) -> Word256
-  fn mac_compute(key_id: I64, buf_ptr: I64, len: I64) -> Word256
-  fn aead_seal(spec: CipherSpec, nonce: Nonce96, len: I64) -> Word256
-  fn aead_open(spec: CipherSpec, nonce: Nonce96, tag: Word256) -> I64
+  /// Port operation `hash_blake3`.
+  fn hash_blake3(buf_ptr: Int, len: Int) -> Word256
+  /// Port operation `mac_compute`.
+  fn mac_compute(key_id: Int, buf_ptr: Int, len: Int) -> Word256
+  /// Port operation `aead_seal`.
+  fn aead_seal(spec: CipherSpec, nonce: Nonce96, len: Int) -> Word256
+  /// Port operation `aead_open`.
+  fn aead_open(spec: CipherSpec, nonce: Nonce96, tag: Word256) -> Int
 }
 
 /// Branchless constant-time 64-bit word equality: returns 1 iff a == b, 0 otherwise.
 /// Uses pure 6-step bit-folding reduction (zero subtraction on diff, zero signed overflow
 /// across all 2^64 I64 inputs including i64::MIN).
-fn ct_word_eq(a: I64, b: I64) -> I64 {
+fn ct_word_eq(a: Int, b: Int) -> Int {
   bind diff = a ^ b
   bind d32 = diff | (diff >> 32)
   bind d16 = d32 | (d32 >> 16)
@@ -50,17 +54,17 @@ fn ct_word_eq(a: I64, b: I64) -> I64 {
 }
 
 /// Branchless constant-time word selection: returns if_one when cond == 1, if_zero when cond == 0.
-fn ct_word_select(cond: I64, if_one: I64, if_zero: I64) -> I64 {
+fn ct_word_select(cond: Int, if_one: Int, if_zero: Int) -> Int {
   always valid_cond_lo: cond >= 0
   always valid_cond_hi: cond <= 1
   never invalid_cond: cond > 1
-  bind mask = 0 - cond
-  bind inv_mask = mask ^ (0 - 1)
+  bind mask = -cond
+  bind inv_mask = mask ^ (-1)
   (if_one & mask) | (if_zero & inv_mask)
 }
 
 /// Branchless XOR-OR accumulator across all four words of a 256-bit tag (0 iff equal).
-fn ct_tag_diff(expected: Word256, actual: Word256) -> I64 {
+fn ct_tag_diff(expected: Word256, actual: Word256) -> Int {
   bind d0 = expected.w0 ^ actual.w0
   bind d1 = expected.w1 ^ actual.w1
   bind d2 = expected.w2 ^ actual.w2
@@ -71,7 +75,7 @@ fn ct_tag_diff(expected: Word256, actual: Word256) -> I64 {
 /// Branchless constant-time 256-bit tag equality: returns 1 iff all four words match, 0 otherwise.
 /// Uses pure 6-step bit-folding reduction (zero subtraction on diff, zero signed overflow
 /// across all 2^64 accumulated word states including i64::MIN).
-fn ct_tag_eq(expected: Word256, actual: Word256) -> I64 {
+fn ct_tag_eq(expected: Word256, actual: Word256) -> Int {
   bind diff = ct_tag_diff(expected, actual)
   bind d32 = diff | (diff >> 32)
   bind d16 = d32 | (d32 >> 16)

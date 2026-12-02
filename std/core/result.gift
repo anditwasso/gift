@@ -4,9 +4,9 @@
 
 /// Parameterized tagged result: tag 1 = Ok(T), tag 2 = Err(E).
 type Result<T, E> {
-  #1 tag: I64
-  #2 ok_val: T
-  #3 err_val: E
+  tag: Int
+  ok_val: T
+  err_val: E
 }
 
 /// Constructs an Ok Result<T, E> carrying `val`.
@@ -56,7 +56,7 @@ fn unwrap_err_or<T, E>(r: Result<T, E>, fallback: E) -> E {
 }
 
 /// Maps an Ok I64 payload by adding `delta`, leaving Err untouched.
-fn map_add(r: Result<I64, I64>, delta: I64) -> Result<I64, I64> {
+fn map_add(r: Result<Int, Int>, delta: Int) -> Result<Int, Int> {
   always valid_tag_lo: r.tag >= 1
   never invalid_tag_hi: r.tag > 2
   when r.tag == 1 {

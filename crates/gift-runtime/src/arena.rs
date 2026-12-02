@@ -109,6 +109,12 @@ impl GenerationalArena {
         self.max_bytes
     }
 
+    /// Returns the remaining allocatable byte budget under [`Self::max_bytes`].
+    #[must_use]
+    pub const fn remaining_bytes(&self) -> usize {
+        self.max_bytes.saturating_sub(self.stats.allocated_bytes)
+    }
+
     /// Returns a snapshot of the arena's current and cumulative statistics.
     #[must_use]
     pub const fn stats(&self) -> ArenaStats {

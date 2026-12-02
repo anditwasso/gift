@@ -4,37 +4,41 @@
 
 /// Linear buffer lease token tracked across async completion boundaries.
 type BufLease {
-  #1 ring_id: I64
-  #2 buf_addr: I64
-  #3 offset: I64
-  #4 len: I64
-  #5 cap: I64
-  #6 epoch: I64
+  ring_id: Int
+  buf_addr: Int
+  offset: Int
+  len: Int
+  cap: Int
+  epoch: Int
 }
 
 /// Submission queue entry: op_code 1=Read, 2=Write, 3=Fsync, 4=Cancel.
 type SqEntry {
-  #1 sqe_id: I64
-  #2 op_code: I64
-  #3 fd: I64
-  #4 len: I64
-  #5 offset: I64
+  sqe_id: Int
+  op_code: Int
+  fd: Int
+  len: Int
+  offset: Int
 }
 
 /// Completion queue entry: outcome_tag 1=Ok, 2=Fail, 3=Cancel, 4=Halt.
 type CqEntry {
-  #1 sqe_id: I64
-  #2 result_bytes: I64
-  #3 outcome_tag: I64
-  #4 epoch: I64
+  sqe_id: Int
+  result_bytes: Int
+  outcome_tag: Int
+  epoch: Int
 }
 
 /// Capability-gated completion-based async I/O port.
 port AsyncIoPort {
-  fn submit_read(sqe: SqEntry, lease: BufLease) -> I64
-  fn submit_write(sqe: SqEntry, lease: BufLease) -> I64
-  fn poll_completion(ring_id: I64) -> CqEntry
-  fn release_lease(lease: BufLease) -> I64
+  /// Port operation `submit_read`.
+  fn submit_read(sqe: SqEntry, lease: BufLease) -> Int
+  /// Port operation `submit_write`.
+  fn submit_write(sqe: SqEntry, lease: BufLease) -> Int
+  /// Port operation `poll_completion`.
+  fn poll_completion(ring_id: Int) -> CqEntry
+  /// Port operation `release_lease`.
+  fn release_lease(lease: BufLease) -> Int
 }
 
 /// Returns true iff the linear buffer lease satisfies bounds and positive epoch invariants.
@@ -94,7 +98,7 @@ fn is_completion_ok(cqe: CqEntry) -> Bool {
 }
 
 /// Returns the remaining active byte length on the lease.
-fn remaining_lease_bytes(lease: BufLease) -> I64 {
+fn remaining_lease_bytes(lease: BufLease) -> Int {
   always non_neg_offset: lease.offset >= 0
   always non_neg_len: lease.len >= 0
   always within_cap: lease.offset + lease.len <= lease.cap
@@ -103,7 +107,7 @@ fn remaining_lease_bytes(lease: BufLease) -> I64 {
 }
 
 /// Advances a linear buffer lease by `transferred` bytes after partial I/O completion.
-fn advance_lease(lease: BufLease, transferred: I64) -> BufLease {
+fn advance_lease(lease: BufLease, transferred: Int) -> BufLease {
   always positive_epoch: lease.epoch > 0
   always non_neg_offset: lease.offset >= 0
   always non_neg_transferred: transferred >= 0

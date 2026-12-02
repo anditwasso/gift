@@ -138,6 +138,7 @@ pub fn is_pinned(node: &UpqNode) -> bool {
                 | OpCode::ProofWitness
                 | OpCode::GhostEval
                 | OpCode::CtSelect
+                | OpCode::FloatToInt
         )
 }
 

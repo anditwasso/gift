@@ -4,18 +4,18 @@
 
 /// Canonical zero-information unit witness (tag is always 0).
 type Unit {
-  #1 tag: I64
+  tag: Int
 }
 
 /// Ordered pair of 64-bit signed integers.
 type PairI64 {
-  #1 first: I64
-  #2 second: I64
+  first: Int
+  second: Int
 }
 
 /// Witness certifying a verified positive invariant value.
 type PositiveWitness {
-  #1 value: I64
+  value: Int
 }
 
 /// Returns the canonical Unit value.
@@ -26,14 +26,14 @@ fn unit_value() -> Unit {
 }
 
 /// Pure identity function on I64.
-fn identity_i64(x: I64) -> I64 {
+fn identity_i64(x: Int) -> Int {
   bind out = x
   keep preserves_value: out == x
   out
 }
 
 /// Constant combinator returning `x` and ignoring `ignored`.
-fn const_i64(x: I64, ignored: I64) -> I64 {
+fn const_i64(x: Int, ignored: Int) -> Int {
   bind out = x
   keep returns_first: out == x
   out
@@ -48,7 +48,7 @@ fn swap_pair(p: PairI64) -> PairI64 {
 }
 
 /// Selects `when_true` if `cond` holds, otherwise `when_false`.
-fn select_i64(cond: Bool, when_true: I64, when_false: I64) -> I64 {
+fn select_i64(cond: Bool, when_true: Int, when_false: Int) -> Int {
   when cond {
     when_true
   } else {
@@ -57,7 +57,7 @@ fn select_i64(cond: Bool, when_true: I64, when_false: I64) -> I64 {
 }
 
 /// Converts a Bool to its canonical integer indicator (0 or 1).
-fn bool_to_i64(flag: Bool) -> I64 {
+fn bool_to_i64(flag: Bool) -> Int {
   bind res = when flag { 1 } else { 0 }
   keep binary_lo: res >= 0
   keep binary_hi: res <= 1
@@ -65,12 +65,12 @@ fn bool_to_i64(flag: Bool) -> I64 {
 }
 
 /// Converts an integer indicator to Bool (true iff non-zero).
-fn i64_to_bool(v: I64) -> Bool {
+fn i64_to_bool(v: Int) -> Bool {
   v != 0
 }
 
 /// Certifies that `v` is strictly positive and wraps it in a PositiveWitness.
-fn certify_positive(v: I64) -> PositiveWitness {
+fn certify_positive(v: Int) -> PositiveWitness {
   always strictly_positive: v > 0
   never non_positive: v <= 0
   bind w = PositiveWitness { value: v }

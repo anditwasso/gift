@@ -2,37 +2,45 @@
 /// Zone: ZoneC | Capability: AllowAi
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `AiBudget`.
 type AiBudget {
-  #1 max_tokens: I64
-  #2 used_tokens: I64
-  #3 max_cost_micros: I64
-  #4 used_cost_micros: I64
+  max_tokens: Int
+  used_tokens: Int
+  max_cost_micros: Int
+  used_cost_micros: Int
 }
 
+/// Standard library type `AgentProposal`.
 type AgentProposal {
-  #1 proposal_id: I64
-  #2 model_tier: I64
-  #3 confidence_bps: I64
-  #4 token_cost: I64
-  #5 taint_verified: I64
-  #6 human_approved: I64
+  proposal_id: Int
+  model_tier: Int
+  confidence_bps: Int
+  token_cost: Int
+  taint_verified: Int
+  human_approved: Int
 }
 
+/// Standard library type `AiDecision`.
 type AiDecision {
-  #1 allowed: Bool
-  #2 remaining_tokens: I64
-  #3 reason_code: I64
+  allowed: Bool
+  remaining_tokens: Int
+  reason_code: Int
 }
 
+/// Capability port `AiPort`.
 port AiPort {
-  fn propose(model_tier: I64, prompt_hash: I64) -> AgentProposal
+  /// Port operation `propose`.
+  fn propose(model_tier: Int, prompt_hash: Int) -> AgentProposal
+  /// Port operation `verify_proposal`.
   fn verify_proposal(p: AgentProposal) -> Bool
-  fn remaining_budget(session_id: I64) -> AiBudget
-  fn revoke_session(session_id: I64) -> Bool
+  /// Port operation `remaining_budget`.
+  fn remaining_budget(session_id: Int) -> AiBudget
+  /// Port operation `revoke_session`.
+  fn revoke_session(session_id: Int) -> Bool
 }
 
 /// Returns true iff the proposal passed taint verification and meets the confidence floor.
-fn is_proposal_trusted(p: AgentProposal, min_confidence_bps: I64) -> Bool {
+fn is_proposal_trusted(p: AgentProposal, min_confidence_bps: Int) -> Bool {
   always valid_floor_lo: min_confidence_bps >= 0
   always valid_floor_hi: min_confidence_bps <= 10000
   when p.taint_verified != 1 {
@@ -47,7 +55,7 @@ fn is_proposal_trusted(p: AgentProposal, min_confidence_bps: I64) -> Bool {
 }
 
 /// Returns true iff the budget can absorb the requested token and cost amounts.
-fn has_budget(b: AiBudget, req_tokens: I64, req_cost_micros: I64) -> Bool {
+fn has_budget(b: AiBudget, req_tokens: Int, req_cost_micros: Int) -> Bool {
   always non_neg_req_tokens: req_tokens >= 0
   always non_neg_req_cost: req_cost_micros >= 0
   when b.used_tokens + req_tokens > b.max_tokens {
@@ -60,7 +68,7 @@ fn has_budget(b: AiBudget, req_tokens: I64, req_cost_micros: I64) -> Bool {
 }
 
 /// Consumes tokens and cost from an AI budget while enforcing hard ceiling invariants.
-fn consume_budget(b: AiBudget, req_tokens: I64, req_cost_micros: I64) -> AiBudget {
+fn consume_budget(b: AiBudget, req_tokens: Int, req_cost_micros: Int) -> AiBudget {
   always non_neg_used_tokens: b.used_tokens >= 0
   always non_neg_used_cost: b.used_cost_micros >= 0
   always non_neg_req_tokens: req_tokens >= 0
@@ -81,7 +89,7 @@ fn consume_budget(b: AiBudget, req_tokens: I64, req_cost_micros: I64) -> AiBudge
 }
 
 /// Returns true iff the proposal requires explicit human approval before execution.
-fn requires_human_gate(p: AgentProposal, auto_approve_bps: I64) -> Bool {
+fn requires_human_gate(p: AgentProposal, auto_approve_bps: Int) -> Bool {
   always valid_auto_lo: auto_approve_bps >= 0
   always valid_auto_hi: auto_approve_bps <= 10000
   when p.human_approved == 1 {
@@ -95,7 +103,7 @@ fn requires_human_gate(p: AgentProposal, auto_approve_bps: I64) -> Bool {
 
 /// Evaluates an untrusted agent proposal against trust floor and budget limits.
 /// Reason codes: 0 = Allowed, 1 = UntrustedOrLowConfidence, 2 = BudgetExceeded.
-fn evaluate_proposal(p: AgentProposal, b: AiBudget, min_confidence_bps: I64, cost_micros: I64) -> AiDecision {
+fn evaluate_proposal(p: AgentProposal, b: AiBudget, min_confidence_bps: Int, cost_micros: Int) -> AiDecision {
   always valid_floor: min_confidence_bps >= 0
   always non_neg_cost: cost_micros >= 0
   always non_neg_cap: b.max_tokens >= b.used_tokens

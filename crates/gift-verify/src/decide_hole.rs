@@ -18,7 +18,7 @@ use gift_ir::upq::TypeId;
 
 use crate::marco_mus::{ConstraintId, ConstraintOracle, MarcoConfig, MarcoEnumerator, MarcoStatus};
 use crate::smtlib::{
-    BuiltinDecisionEngine, CheckSatResult, Model, SmtLogic, SmtScript, Sort, Term,
+    BuiltinDecisionEngine, CheckSatResult, EvalValue, Model, SmtLogic, SmtScript, Sort, Term,
 };
 use crate::{BudgetExhausted, UnknownReason, VerifyBudget};
 
@@ -326,6 +326,8 @@ fn run_marco_mus(
         by_id.insert(c.constraint_id, c);
         ids.push(c.constraint_id);
     }
+    ids.sort_unstable();
+    ids.dedup();
 
     let mut oracle = HoleConstraintOracle {
         engine,
@@ -414,6 +416,14 @@ pub fn solve_decide_hole(
         CheckSatResult::Unknown(r) => return Err(DecideSolveError::Unknown(r)),
     };
 
+    if full_script
+        .assertions
+        .iter()
+        .any(|t| first_model.eval_term(t) == Some(EvalValue::Bool(false)))
+    {
+        return Err(DecideSolveError::Unknown(UnknownReason::IncompleteTheory));
+    }
+
     let Some((first_expr, first_val_term)) =
         candidate_from_model(&first_model, &meta.hole_var, &hole_sort)
     else {
@@ -434,14 +444,23 @@ pub fn solve_decide_hole(
                 return Ok(DecideHoleOutcome::MultipleSolutions(candidates));
             }
             CheckSatResult::Sat(next_model) => {
+                if blocked_script
+                    .assertions
+                    .iter()
+                    .any(|t| next_model.eval_term(t) == Some(EvalValue::Bool(false)))
+                {
+                    return Err(DecideSolveError::Unknown(UnknownReason::IncompleteTheory));
+                }
                 let Some((next_expr, next_val_term)) =
                     candidate_from_model(&next_model, &meta.hole_var, &hole_sort)
                 else {
                     return Err(DecideSolveError::UnsupportedType(meta.expected_type));
                 };
-                if !candidates.contains(&next_expr) {
-                    candidates.push(next_expr);
+                if candidates.contains(&next_expr) {
+                    // Fail closed if the solver repeats an already-blocked candidate.
+                    return Err(DecideSolveError::Unknown(UnknownReason::IncompleteTheory));
                 }
+                candidates.push(next_expr);
                 blocked_script.assert(Term::neq(Term::var(&meta.hole_var), next_val_term));
             }
             CheckSatResult::Unknown(UnknownReason::BudgetExhausted(b)) => {

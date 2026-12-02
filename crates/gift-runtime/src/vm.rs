@@ -1021,12 +1021,76 @@ impl UpqVm {
                                 read_val(&values, node.a)
                             };
                         }
-                        other => {
+                        OpCode::IAdd
+                        | OpCode::ISub
+                        | OpCode::IMul
+                        | OpCode::IDivS
+                        | OpCode::IDivU
+                        | OpCode::IRemS
+                        | OpCode::IRemU
+                        | OpCode::BitAnd
+                        | OpCode::BitOr
+                        | OpCode::BitXor
+                        | OpCode::Shl
+                        | OpCode::ShrS
+                        | OpCode::ShrU => {
                             let binop =
-                                lookup_binop(other).ok_or(VmError::UnsupportedOp(node.op))?;
+                                lookup_binop(op).ok_or(VmError::UnsupportedOp(op.as_u8()))?;
                             let (lhs, rhs) =
                                 (read_val(&values, node.a)?, read_val(&values, node.b)?);
                             values[idx] = binop(lhs, rhs)?;
+                        }
+                        OpCode::EndLoan | OpCode::Drop | OpCode::EpochBarrier => {
+                            values[idx] = 0;
+                        }
+                        OpCode::BorrowShared
+                        | OpCode::BorrowMut
+                        | OpCode::Dup
+                        | OpCode::CtDeclassify => {
+                            values[idx] = read_val(&values, node.a)?;
+                        }
+                        OpCode::CowCheck => {
+                            values[idx] = 1;
+                        }
+                        // Explicitly unsupported hardware memory barrier (tested in `vm_p2_tests`).
+                        OpCode::Fence => {
+                            return Err(VmError::UnsupportedOp(op.as_u8()));
+                        }
+                        // Explicitly unsupported algebraic effect & evidence continuation ops.
+                        OpCode::EffPerform
+                        | OpCode::EffHandle
+                        | OpCode::EffResume
+                        | OpCode::EffAbort
+                        | OpCode::EvidenceGet
+                        | OpCode::EvidencePush
+                        | OpCode::EvidencePop => {
+                            return Err(VmError::UnsupportedOp(op.as_u8()));
+                        }
+                        // Explicitly unsupported hardware SIMD / vector ops.
+                        OpCode::VecSplat
+                        | OpCode::VecLoad
+                        | OpCode::VecStore
+                        | OpCode::VecBinOp
+                        | OpCode::VecReduce
+                        | OpCode::VecShuffle => {
+                            return Err(VmError::UnsupportedOp(op.as_u8()));
+                        }
+                        // Explicitly unsupported low-level memory/slice/closure/indirect-call ops.
+                        OpCode::CallIndirect
+                        | OpCode::FieldAddr
+                        | OpCode::IndexAddr
+                        | OpCode::Alloc
+                        | OpCode::DropReuse
+                        | OpCode::ReuseConstruct
+                        | OpCode::MemCopy
+                        | OpCode::ArrayNew
+                        | OpCode::SliceNew
+                        | OpCode::SliceLen
+                        | OpCode::SliceGet
+                        | OpCode::SliceSet
+                        | OpCode::ClosureNew
+                        | OpCode::ClosureEnv => {
+                            return Err(VmError::UnsupportedOp(op.as_u8()));
                         }
                     }
                 }

@@ -62,6 +62,42 @@ const fn is_int_type(ty: TypeId) -> bool {
     ty.0 == TY_I64.0 || ty.0 == TY_U64.0
 }
 
+fn is_int_type_info(ty: TypeId, type_by_id: &BTreeMap<TypeId, &IrTypeInfo>) -> bool {
+    is_int_type(ty)
+        || type_by_id.get(&ty).is_some_and(|info| {
+            matches!(
+                info.name.as_str(),
+                "I8" | "I16"
+                    | "I32"
+                    | "I64"
+                    | "I128"
+                    | "U8"
+                    | "U16"
+                    | "U32"
+                    | "U64"
+                    | "U128"
+                    | "Int"
+                    | "i8"
+                    | "i16"
+                    | "i32"
+                    | "i64"
+                    | "i128"
+                    | "u8"
+                    | "u16"
+                    | "u32"
+                    | "u64"
+                    | "u128"
+            )
+        })
+}
+
+fn is_float_type_info(ty: TypeId, type_by_id: &BTreeMap<TypeId, &IrTypeInfo>) -> bool {
+    ty == TY_F64
+        || type_by_id
+            .get(&ty)
+            .is_some_and(|info| matches!(info.name.as_str(), "F32" | "F64" | "f32" | "f64"))
+}
+
 #[derive(Clone, Copy)]
 enum ArithKind {
     IntBin,
@@ -785,6 +821,7 @@ fn check_arith_op(
     node: &UpqNode,
     op: OpCode,
     kind: ArithKind,
+    type_by_id: &BTreeMap<TypeId, &IrTypeInfo>,
     span: Span,
     diags: &mut Vec<Diagnostic>,
 ) {
@@ -792,9 +829,9 @@ fn check_arith_op(
     let label = if is_float { "float" } else { "integer" };
     let valid_ty = |t: TypeId| {
         if is_float {
-            t == TY_F64
+            is_float_type_info(t, type_by_id)
         } else {
-            is_int_type(t)
+            is_int_type_info(t, type_by_id)
         }
     };
 
@@ -1008,11 +1045,393 @@ fn validate_function_arena(
                     ),
                 ),
             },
-            _ => {
+            OpCode::IAdd
+            | OpCode::ISub
+            | OpCode::IMul
+            | OpCode::IDivS
+            | OpCode::IDivU
+            | OpCode::IRemS
+            | OpCode::IRemU
+            | OpCode::INeg
+            | OpCode::FAdd
+            | OpCode::FSub
+            | OpCode::FMul
+            | OpCode::FDiv
+            | OpCode::FNeg
+            | OpCode::FRem => {
                 if let Some(kind) = classify_arith(op) {
-                    check_arith_op(arena, idx, node, op, kind, span, diags);
+                    check_arith_op(arena, idx, node, op, kind, type_by_id, span, diags);
                 }
             }
+            OpCode::BitAnd
+            | OpCode::BitOr
+            | OpCode::BitXor
+            | OpCode::Shl
+            | OpCode::ShrU
+            | OpCode::ShrS => {
+                match (
+                    arena.types.get(node.a as usize).copied(),
+                    arena.types.get(node.b as usize).copied(),
+                ) {
+                    (Some(lt), Some(rt))
+                        if (is_int_type_info(lt, type_by_id) || lt == TY_BOOL)
+                            && (is_int_type_info(rt, type_by_id) || rt == TY_BOOL) => {}
+                    (Some(lt), Some(rt)) => typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "bitwise/shift op `{}` requires integer or Bool operands, got TypeId({}) and TypeId({})",
+                            op.name(),
+                            lt.raw(),
+                            rt.raw()
+                        ),
+                    ),
+                    _ => typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "bitwise/shift op `{}` references out-of-bounds operand(s) ({}, {})",
+                            op.name(),
+                            node.a,
+                            node.b
+                        ),
+                    ),
+                }
+            }
+            OpCode::BitNot => match arena.types.get(node.a as usize).copied() {
+                Some(lt) if is_int_type_info(lt, type_by_id) || lt == TY_BOOL => {}
+                Some(lt) => typ_err(
+                    diags,
+                    span,
+                    format!(
+                        "bitwise op `{}` requires integer or Bool operand, got TypeId({})",
+                        op.name(),
+                        lt.raw()
+                    ),
+                ),
+                None => typ_err(
+                    diags,
+                    span,
+                    format!(
+                        "bitwise op `{}` references out-of-bounds NodeId({})",
+                        op.name(),
+                        node.a
+                    ),
+                ),
+            },
+            OpCode::ICmp => {
+                if arena.types.get(node.a as usize).is_none()
+                    || arena.types.get(node.b as usize).is_none()
+                {
+                    typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "comparison op `ICmp` references out-of-bounds operand(s) ({}, {})",
+                            node.a, node.b
+                        ),
+                    );
+                } else if let Some(res_ty) = arena.types.get(idx).copied()
+                    && res_ty != TY_BOOL
+                {
+                    typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "comparison op `ICmp` produces TypeId({}), expected Bool (TypeId({}))",
+                            res_ty.raw(),
+                            TY_BOOL.raw()
+                        ),
+                    );
+                }
+            }
+            OpCode::FCmp => {
+                match (
+                    arena.types.get(node.a as usize).copied(),
+                    arena.types.get(node.b as usize).copied(),
+                ) {
+                    (Some(lt), Some(rt))
+                        if is_float_type_info(lt, type_by_id)
+                            && is_float_type_info(rt, type_by_id) =>
+                    {
+                        if let Some(res_ty) = arena.types.get(idx).copied()
+                            && res_ty != TY_BOOL
+                        {
+                            typ_err(
+                                diags,
+                                span,
+                                format!(
+                                    "float comparison `FCmp` produces TypeId({}), expected Bool (TypeId({}))",
+                                    res_ty.raw(),
+                                    TY_BOOL.raw()
+                                ),
+                            );
+                        }
+                    }
+                    (Some(lt), Some(rt)) => typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "float comparison `FCmp` requires float operands, got TypeId({}) and TypeId({})",
+                            lt.raw(),
+                            rt.raw()
+                        ),
+                    ),
+                    _ => typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "float comparison `FCmp` references out-of-bounds operand(s) ({}, {})",
+                            node.a, node.b
+                        ),
+                    ),
+                }
+            }
+            OpCode::Select | OpCode::CtSelect => {
+                match arena.types.get(node.a as usize).copied() {
+                    Some(TY_BOOL) => {}
+                    Some(got) => typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "`{}` condition must be Bool (TypeId({})), got TypeId({})",
+                            op.name(),
+                            TY_BOOL.raw(),
+                            got.raw()
+                        ),
+                    ),
+                    None => typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "`{}` condition references out-of-bounds NodeId({})",
+                            op.name(),
+                            node.a
+                        ),
+                    ),
+                }
+                if arena.types.get(node.b as usize).is_none()
+                    || arena.types.get(node.c as usize).is_none()
+                {
+                    typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "`{}` branch value references out-of-bounds NodeId ({}, {})",
+                            op.name(),
+                            node.b,
+                            node.c
+                        ),
+                    );
+                }
+            }
+            OpCode::SExt | OpCode::ZExt | OpCode::Trunc | OpCode::BitCast => {
+                if arena.types.get(node.a as usize).is_none() {
+                    typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "cast op `{}` references out-of-bounds NodeId({})",
+                            op.name(),
+                            node.a
+                        ),
+                    );
+                }
+            }
+            OpCode::IntToFloat => match arena.types.get(node.a as usize).copied() {
+                Some(src_ty) if is_int_type_info(src_ty, type_by_id) => {
+                    if let Some(res_ty) = arena.types.get(idx).copied()
+                        && !is_float_type_info(res_ty, type_by_id)
+                    {
+                        typ_err(
+                            diags,
+                            span,
+                            format!("`IntToFloat` produces non-float TypeId({})", res_ty.raw()),
+                        );
+                    }
+                }
+                Some(src_ty) => typ_err(
+                    diags,
+                    span,
+                    format!(
+                        "`IntToFloat` requires integer operand, got TypeId({})",
+                        src_ty.raw()
+                    ),
+                ),
+                None => typ_err(
+                    diags,
+                    span,
+                    format!("`IntToFloat` references out-of-bounds NodeId({})", node.a),
+                ),
+            },
+            OpCode::FloatToInt => match arena.types.get(node.a as usize).copied() {
+                Some(src_ty) if is_float_type_info(src_ty, type_by_id) => {
+                    if let Some(res_ty) = arena.types.get(idx).copied()
+                        && !is_int_type_info(res_ty, type_by_id)
+                    {
+                        typ_err(
+                            diags,
+                            span,
+                            format!("`FloatToInt` produces non-integer TypeId({})", res_ty.raw()),
+                        );
+                    }
+                }
+                Some(src_ty) => typ_err(
+                    diags,
+                    span,
+                    format!(
+                        "`FloatToInt` requires float operand, got TypeId({})",
+                        src_ty.raw()
+                    ),
+                ),
+                None => typ_err(
+                    diags,
+                    span,
+                    format!("`FloatToInt` references out-of-bounds NodeId({})", node.a),
+                ),
+            },
+            OpCode::Switch
+            | OpCode::Load
+            | OpCode::StructProj
+            | OpCode::TupleProj
+            | OpCode::EnumTag
+            | OpCode::EnumPayload
+            | OpCode::SliceLen
+            | OpCode::Assert
+            | OpCode::Assume => {
+                if node.a != NodeId::NONE.raw() && arena.types.get(node.a as usize).is_none() {
+                    typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "`{}` references out-of-bounds NodeId({})",
+                            op.name(),
+                            node.a
+                        ),
+                    );
+                }
+            }
+            OpCode::Store | OpCode::SliceGet => {
+                if (node.a != NodeId::NONE.raw() && arena.types.get(node.a as usize).is_none())
+                    || (node.b != NodeId::NONE.raw() && arena.types.get(node.b as usize).is_none())
+                {
+                    typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "`{}` references out-of-bounds operand(s) ({}, {})",
+                            op.name(),
+                            node.a,
+                            node.b
+                        ),
+                    );
+                }
+            }
+            OpCode::SliceSet => {
+                if (node.a != NodeId::NONE.raw() && arena.types.get(node.a as usize).is_none())
+                    || (node.b != NodeId::NONE.raw() && arena.types.get(node.b as usize).is_none())
+                    || (node.c != NodeId::NONE.raw() && arena.types.get(node.c as usize).is_none())
+                {
+                    typ_err(
+                        diags,
+                        span,
+                        format!(
+                            "`SliceSet` references out-of-bounds operand(s) ({}, {}, {})",
+                            node.a, node.b, node.c
+                        ),
+                    );
+                }
+            }
+            OpCode::Phi => {
+                if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice
+                    && let Some(pairs) = arena.ext_slice(node.a, node.b)
+                {
+                    for pair in pairs.as_chunks::<2>().0 {
+                        let val_id = pair[1];
+                        if val_id != NodeId::NONE.raw()
+                            && arena.types.get(val_id as usize).is_none()
+                        {
+                            typ_err(
+                                diags,
+                                span,
+                                format!(
+                                    "`Phi` incoming value references out-of-bounds NodeId({val_id})"
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+            OpCode::StructNew
+            | OpCode::TupleNew
+            | OpCode::ArrayNew
+            | OpCode::EnumNew
+            | OpCode::SliceNew => {
+                if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice
+                    && let Some(elems) = arena.ext_slice(node.a, node.b)
+                {
+                    for &elem in elems {
+                        if elem != NodeId::NONE.raw() && arena.types.get(elem as usize).is_none() {
+                            typ_err(
+                                diags,
+                                span,
+                                format!(
+                                    "`{}` element references out-of-bounds NodeId({elem})",
+                                    op.name()
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+            OpCode::Nop
+            | OpCode::Param
+            | OpCode::Jump
+            | OpCode::CallIndirect
+            | OpCode::Trap
+            | OpCode::Unreachable
+            | OpCode::ConstInt
+            | OpCode::ConstFloat
+            | OpCode::ConstBool
+            | OpCode::ConstSym
+            | OpCode::ConstUnit
+            | OpCode::ZeroInit
+            | OpCode::StackSlot
+            | OpCode::FieldAddr
+            | OpCode::IndexAddr
+            | OpCode::BorrowShared
+            | OpCode::BorrowMut
+            | OpCode::EndLoan
+            | OpCode::Alloc
+            | OpCode::Dup
+            | OpCode::Drop
+            | OpCode::DropReuse
+            | OpCode::ReuseConstruct
+            | OpCode::CowCheck
+            | OpCode::MemCopy
+            | OpCode::Fence
+            | OpCode::EffPerform
+            | OpCode::EffHandle
+            | OpCode::EffResume
+            | OpCode::EffAbort
+            | OpCode::EvidenceGet
+            | OpCode::EvidencePush
+            | OpCode::EvidencePop
+            | OpCode::ClosureNew
+            | OpCode::ClosureEnv
+            | OpCode::EpochBarrier
+            | OpCode::ProofWitness
+            | OpCode::GhostEval
+            | OpCode::CostTick
+            | OpCode::PotentialShift
+            | OpCode::CtDeclassify
+            | OpCode::ZoneBridge
+            | OpCode::VecSplat
+            | OpCode::VecLoad
+            | OpCode::VecStore
+            | OpCode::VecBinOp
+            | OpCode::VecReduce
+            | OpCode::VecShuffle => {}
         }
     }
 
@@ -1377,6 +1796,20 @@ fn validate_decimal_scale_str(scale_str: &str, precision: Option<u16>) -> Result
         return Err(format!("decimal scale {scale} exceeds precision {prec}"));
     }
     Ok(())
+}
+
+/// Validates a [`crate::module_graph::ModuleGraph`] for acyclic dependencies and
+/// missing module references, returning canonical [`Diagnostic`] errors on failure.
+#[must_use]
+pub fn check_module_graph(graph: &crate::module_graph::ModuleGraph) -> Vec<Diagnostic> {
+    match graph.topological_sort() {
+        Ok(_) => Vec::new(),
+        Err(err) => vec![Diagnostic::error(
+            err.diag_code(),
+            Span::DUMMY,
+            err.to_string(),
+        )],
+    }
 }
 
 #[cfg(test)]

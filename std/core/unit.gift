@@ -4,19 +4,19 @@
 
 /// Z^7 SI base dimension exponent vector: (m, kg, s, A, K, mol, cd).
 type SiDim {
-  #1 m: I64
-  #2 kg: I64
-  #3 s: I64
-  #4 amp: I64
-  #5 kelvin: I64
-  #6 mol: I64
-  #7 cd: I64
+  m: Int
+  kg: Int
+  s: Int
+  amp: Int
+  kelvin: Int
+  mol: Int
+  cd: Int
 }
 
 /// Integer-scaled physical quantity paired with its SI dimension vector.
 type Quantity {
-  #1 value: I64
-  #2 dim: SiDim
+  value: Int
+  dim: SiDim
 }
 
 /// Dimensionless scalar identity in the Z^7 SI group.
@@ -85,7 +85,7 @@ fn dim_div(a: SiDim, b: SiDim) -> SiDim {
 }
 
 /// Raises an SI dimension to integer power `exp` by scaling every exponent.
-fn dim_pow(d: SiDim, exp: I64) -> SiDim {
+fn dim_pow(d: SiDim, exp: Int) -> SiDim {
   SiDim {
     m: d.m * exp,
     kg: d.kg * exp,

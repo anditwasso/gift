@@ -4,37 +4,42 @@
 
 /// Linear Wasm32 memory descriptor in 64 KiB pages (0 <= min <= cur <= max <= 65536).
 type WasmMemory {
-  #1 min_pages: I64
-  #2 max_pages: I64
-  #3 cur_pages: I64
+  min_pages: Int
+  max_pages: Int
+  cur_pages: Int
 }
 
 /// Deterministic instruction fuel meter for sandboxed Wasm execution.
 type WasmFuel {
-  #1 budget: I64
-  #2 consumed: I64
-  #3 halted: I64
+  budget: Int
+  consumed: Int
+  halted: Int
 }
 
 /// Active sandboxed Wasm module instance descriptor.
 type WasmInstance {
-  #1 mod_id: I64
-  #2 mem_pages: I64
-  #3 fuel_left: I64
-  #4 deterministic: I64
+  mod_id: Int
+  mem_pages: Int
+  fuel_left: Int
+  deterministic: Int
 }
 
 /// Sandboxed deterministic WebAssembly host port.
 port WasmPort {
-  fn load_module(hash_hi: I64, hash_lo: I64) -> I64
-  fn instantiate(mod_id: I64, mem: WasmMemory, fuel_budget: I64) -> WasmInstance
-  fn invoke_export(inst: WasmInstance, export_id: I64, arg: I64) -> I64
-  fn read_linear_mem(inst: WasmInstance, addr: I64, len: I64) -> I64
-  fn drop_instance(inst: WasmInstance) -> I64
+  /// Port operation `load_module`.
+  fn load_module(hash_hi: Int, hash_lo: Int) -> Int
+  /// Port operation `instantiate`.
+  fn instantiate(mod_id: Int, mem: WasmMemory, fuel_budget: Int) -> WasmInstance
+  /// Port operation `invoke_export`.
+  fn invoke_export(inst: WasmInstance, export_id: Int, arg: Int) -> Int
+  /// Port operation `read_linear_mem`.
+  fn read_linear_mem(inst: WasmInstance, addr: Int, len: Int) -> Int
+  /// Port operation `drop_instance`.
+  fn drop_instance(inst: WasmInstance) -> Int
 }
 
 /// Returns the standard WebAssembly linear memory page size in bytes (65536).
-fn wasm_page_bytes() -> I64 {
+fn wasm_page_bytes() -> Int {
   65536
 }
 
@@ -52,7 +57,7 @@ fn is_valid_wasm_memory(mem: WasmMemory) -> Bool {
 }
 
 /// Returns the current linear memory size in bytes.
-fn memory_byte_size(mem: WasmMemory) -> I64 {
+fn memory_byte_size(mem: WasmMemory) -> Int {
   always non_neg_pages: mem.cur_pages >= 0
   always within_wasm32: mem.cur_pages <= 65536
   bind bytes = mem.cur_pages * 65536
@@ -61,7 +66,7 @@ fn memory_byte_size(mem: WasmMemory) -> I64 {
 }
 
 /// Grows Wasm linear memory by `delta_pages` without exceeding `mem.max_pages`.
-fn grow_memory(mem: WasmMemory, delta_pages: I64) -> WasmMemory {
+fn grow_memory(mem: WasmMemory, delta_pages: Int) -> WasmMemory {
   always non_neg_delta: delta_pages >= 0
   always valid_cur: mem.cur_pages >= mem.min_pages
   always within_max: mem.cur_pages + delta_pages <= mem.max_pages
@@ -77,7 +82,7 @@ fn grow_memory(mem: WasmMemory, delta_pages: I64) -> WasmMemory {
 }
 
 /// Charges `cost` fuel units to a deterministic Wasm fuel meter, setting `halted` on exhaustion.
-fn consume_fuel(fuel: WasmFuel, cost: I64) -> WasmFuel {
+fn consume_fuel(fuel: WasmFuel, cost: Int) -> WasmFuel {
   always non_neg_budget: fuel.budget >= 0
   always non_neg_consumed: fuel.consumed >= 0
   always non_neg_cost: cost >= 0
@@ -94,7 +99,7 @@ fn consume_fuel(fuel: WasmFuel, cost: I64) -> WasmFuel {
 }
 
 /// Returns true iff linear memory access [addr, addr + len) lies within `mem`.
-fn is_linear_access_in_bounds(mem: WasmMemory, addr: I64, len: I64) -> Bool {
+fn is_linear_access_in_bounds(mem: WasmMemory, addr: Int, len: Int) -> Bool {
   when is_valid_wasm_memory(mem) {
     when addr < 0 {
       false

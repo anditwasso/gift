@@ -9,37 +9,67 @@
 use crate::i256::I256;
 use crate::sha256::Sha256;
 
+/// Fixed byte length of the `GFC3-v1 Raw` little-endian container header (`48` bytes).
 pub const GFC3_HEADER_LEN: usize = 48;
+/// 8-byte ASCII magic prefix identifying a `GFC3-v1 Raw` certificate.
 pub const GFC3_MAGIC: [u8; 8] = *b"GFC3RAW\0";
+/// Wire format version number (`1`).
 pub const GFC3_VERSION: u16 = 1;
+/// Header flag bit requiring at least one verified `OP_ANTI_TAUT` witness step.
 pub const GFC3_FLAG_REQ_ANTI_TAUT: u16 = 0x0001;
+/// Mask of all non-reserved header flag bits; any bit outside this mask fails closed.
 pub const GFC3_ALLOWED_FLAGS_MASK: u16 = GFC3_FLAG_REQ_ANTI_TAUT;
+/// Maximum allowed `GFC3-v1` payload length (`64 MiB`).
 pub const GFC3_MAX_PAYLOAD_LEN: u32 = 67_108_864;
+/// Maximum representable 28-bit unsigned integer in canonical `PrefixVarint-4` encoding.
 pub const PREFIX_VARINT4_MAX: u32 = (1u32 << 28) - 1;
+/// Section 2 clause flag marking an input premise clause (checked by `OP_ANTI_TAUT`).
 pub const CLAUSE_FLAG_IS_PREMISE: u8 = 0x01;
+/// Maximum valid `ABI-S3` extension slot count (`0..=3`, aligned with `EXT_VALID_MASK = 0x000F`).
+pub const GFC3_MAX_EXT_SLOTS: u8 = 4;
 
 // Section 1 Term DAG tags (`0x00..=0x0B`).
+/// Section 1 term tag: boolean constant (`0` or `1`).
 pub const TERM_BOOL_CONST: u8 = 0x00;
+/// Section 1 term tag: 256-bit signed two's-complement integer constant.
 pub const TERM_I256_CONST: u8 = 0x01;
+/// Section 1 term tag: 64-bit signed little-endian integer constant.
 pub const TERM_I64_CONST: u8 = 0x02;
+/// Section 1 term tag: sorted symbolic variable (`sort: u8`, `sym_id: pv4`).
 pub const TERM_VAR: u8 = 0x03;
+/// Section 1 term tag: boolean negation.
 pub const TERM_NOT: u8 = 0x04;
+/// Section 1 term tag: sorted equality predicate.
 pub const TERM_EQ: u8 = 0x05;
+/// Section 1 term tag: integer less-than-or-equal predicate (`a <= b`).
 pub const TERM_LE: u8 = 0x06;
+/// Section 1 term tag: integer addition (`a + b`).
 pub const TERM_ADD: u8 = 0x07;
+/// Section 1 term tag: integer multiplication by a constant (`c * a`).
 pub const TERM_MUL_CONST: u8 = 0x08;
+/// Section 1 term tag: uninterpreted function application.
 pub const TERM_APP: u8 = 0x09;
+/// Section 1 term tag: algebraic data type constructor application.
 pub const TERM_ADT_CTOR: u8 = 0x0A;
+/// Section 1 term tag: algebraic data type field projection.
 pub const TERM_ADT_PROJ: u8 = 0x0B;
 
 // Section 3 3-bit opcodes (`tag[7:5]`).
+/// Section 3 opcode `0b000`: Reverse Unit Propagation (RUP) clause addition.
 pub const OP_RUP_ADD: u8 = 0b000;
+/// Section 3 opcode `0b001`: EUF equality chain (reflexivity, symmetry, transitivity, congruence).
 pub const OP_EQ_CHAIN: u8 = 0b001;
+/// Section 3 opcode `0b010`: ADT constructor disjointness, injectivity, and projection rules.
 pub const OP_ADT_RULE: u8 = 0b010;
+/// Section 3 opcode `0b011`: Exact `I256` Farkas linear-inequality refutation.
 pub const OP_FARKAS_I256: u8 = 0b011;
+/// Section 3 opcode `0b100`: Premise-satisfiability anti-tautology witness check.
 pub const OP_ANTI_TAUT: u8 = 0b100;
+/// Section 3 opcode `0b101`: Clause deletion.
 pub const OP_DEL: u8 = 0b101;
+/// Section 3 opcode `0b110`: Dependency-injected `ABI-S3` extension checker invocation.
 pub const OP_EXT_CALL: u8 = 0b110;
+/// Section 3 opcode `0b111`: Resource-conservation inequality check.
 pub const OP_RES_CONS: u8 = 0b111;
 
 const CAP_TERMS: usize = 512;
@@ -95,6 +125,15 @@ pub enum Gfc3Error {
     ExtCheckFailed(u8),
     ResConsFailed,
     EmptyClauseNotDerived,
+}
+
+/// Constant-time 32-byte digest comparison without bare indexing.
+fn digests_equal(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 fn read_array<const N: usize>(s: &[u8], off: usize, err: Gfc3Error) -> Result<[u8; N], Gfc3Error> {
@@ -325,7 +364,7 @@ pub type ExtCheckerFn = fn(
     out_lits: &[u32],
 ) -> bool;
 
-/// Registered `ABI-S3` extension checker binding a `slot_id` (`0..=15`) to its callback.
+/// Registered `ABI-S3` extension checker binding a `slot_id` (`0..=3`, `< GFC3_MAX_EXT_SLOTS`) to its callback.
 #[derive(Copy, Clone)]
 pub struct ExtChecker {
     pub slot_id: u8,
@@ -1503,7 +1542,7 @@ impl State {
         exts: &[ExtChecker],
         invoked_ext_mask: &mut u16,
     ) -> Result<bool, Gfc3Error> {
-        if sub5 >= 16 {
+        if sub5 >= GFC3_MAX_EXT_SLOTS {
             return Err(Gfc3Error::InvalidExtSlot(sub5));
         }
         let arg_len = cur.read_pv4()? as usize;
@@ -1672,8 +1711,9 @@ pub fn verify_gfc3_with_ext(
 
     let vc_sha256 = compute_vc_sha256(sec1, sec2);
     let header_prefix = hdr.prefix_bytes();
-    if compute_cert_sha256(artifact_sha256, &header_prefix, &vc_sha256, sec3) != hdr.payload_sha256
-    {
+    let computed_cert_sha256 =
+        compute_cert_sha256(artifact_sha256, &header_prefix, &vc_sha256, sec3);
+    if !digests_equal(&computed_cert_sha256, &hdr.payload_sha256) {
         return Err(Gfc3Error::TargetDigestMismatch);
     }
 

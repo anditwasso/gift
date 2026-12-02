@@ -4,18 +4,18 @@
 
 /// Checked integer arithmetic outcome: ok 1 = valid value, 0 = overflow or domain error.
 type CheckedI64 {
-  #1 ok: I64
-  #2 value: I64
+  ok: Int
+  value: Int
 }
 
 /// Inclusive representable integer bounds [min_val, max_val].
 type IntBounds {
-  #1 min_val: I64
-  #2 max_val: I64
+  min_val: Int
+  max_val: Int
 }
 
 /// Constructs a successful CheckedI64 carrying `v`.
-fn checked_ok(v: I64) -> CheckedI64 {
+fn checked_ok(v: Int) -> CheckedI64 {
   bind out = CheckedI64 { ok: 1, value: v }
   keep is_valid: out.ok == 1
   out
@@ -29,7 +29,7 @@ fn checked_err() -> CheckedI64 {
 }
 
 /// Performs bounds-checked addition within [bounds.min_val, bounds.max_val].
-fn checked_add_bounded(a: I64, b: I64, bounds: IntBounds) -> CheckedI64 {
+fn checked_add_bounded(a: Int, b: Int, bounds: IntBounds) -> CheckedI64 {
   always ordered_bounds: bounds.min_val <= bounds.max_val
   never inverted_bounds: bounds.min_val > bounds.max_val
   bind sum = a + b
@@ -43,7 +43,7 @@ fn checked_add_bounded(a: I64, b: I64, bounds: IntBounds) -> CheckedI64 {
 }
 
 /// Performs bounds-checked subtraction within [bounds.min_val, bounds.max_val].
-fn checked_sub_bounded(a: I64, b: I64, bounds: IntBounds) -> CheckedI64 {
+fn checked_sub_bounded(a: Int, b: Int, bounds: IntBounds) -> CheckedI64 {
   always ordered_bounds: bounds.min_val <= bounds.max_val
   never inverted_bounds: bounds.min_val > bounds.max_val
   bind diff = a - b
@@ -57,7 +57,7 @@ fn checked_sub_bounded(a: I64, b: I64, bounds: IntBounds) -> CheckedI64 {
 }
 
 /// Performs checked integer division, returning checked_err() when divisor is zero.
-fn checked_div(a: I64, b: I64) -> CheckedI64 {
+fn checked_div(a: Int, b: Int) -> CheckedI64 {
   when b == 0 {
     checked_err()
   } else {
@@ -66,7 +66,7 @@ fn checked_div(a: I64, b: I64) -> CheckedI64 {
 }
 
 /// Performs checked integer remainder, returning checked_err() when divisor is zero.
-fn checked_rem(a: I64, b: I64) -> CheckedI64 {
+fn checked_rem(a: Int, b: Int) -> CheckedI64 {
   when b == 0 {
     checked_err()
   } else {
@@ -75,7 +75,7 @@ fn checked_rem(a: I64, b: I64) -> CheckedI64 {
 }
 
 /// Performs saturating addition clamped to [bounds.min_val, bounds.max_val].
-fn saturating_add(a: I64, b: I64, bounds: IntBounds) -> I64 {
+fn saturating_add(a: Int, b: Int, bounds: IntBounds) -> Int {
   always ordered_bounds: bounds.min_val <= bounds.max_val
   bind sum = a + b
   bind res = when sum < bounds.min_val {
@@ -91,7 +91,7 @@ fn saturating_add(a: I64, b: I64, bounds: IntBounds) -> I64 {
 }
 
 /// Returns true iff `x` is a positive integer power of two.
-fn is_power_of_two(x: I64) -> Bool {
+fn is_power_of_two(x: Int) -> Bool {
   when x <= 0 {
     false
   } else when x == 1 {

@@ -1127,15 +1127,20 @@ fn binary_r_encoding(op: OpCode) -> Option<(u8, u8)> {
         .map(|&(_, f3, f7)| (f3, f7))
 }
 
-/// Declarative RV64M division/remainder `funct3` table.
+/// Declarative RV64M division/remainder `funct3` lookup table (fail-closed, zero catchall).
+const DIV_REM_F3_TABLE: &[(OpCode, u8)] = &[
+    (OpCode::IDivS, 0b100),
+    (OpCode::IDivU, 0b101),
+    (OpCode::IRemS, 0b110),
+    (OpCode::IRemU, 0b111),
+];
+
 #[inline]
-const fn div_rem_f3(op: OpCode) -> u8 {
-    match op {
-        OpCode::IDivS => 0b100,
-        OpCode::IDivU => 0b101,
-        OpCode::IRemS => 0b110,
-        _ => 0b111,
-    }
+fn div_rem_f3(op: OpCode) -> Option<u8> {
+    DIV_REM_F3_TABLE
+        .iter()
+        .find(|&&(k, _)| k == op)
+        .map(|&(_, f3)| f3)
 }
 
 /// Declarative RV64 comparison predicate specification unifying inversion, B-type branch, and SLT/SLTU materialization.
@@ -1964,8 +1969,12 @@ impl<'a> LowerCtx<'a> {
             | OpCode::CostTick
             | OpCode::PotentialShift
             | OpCode::EndLoan
-            | OpCode::Drop
-            | OpCode::Fence => {}
+            | OpCode::Drop => {}
+
+            OpCode::Fence => {
+                // RV64I `fence rw, rw` (pred=0011, succ=0011, funct3=000, opcode=0001111).
+                self.asm.emit_u32(0x0330_000F);
+            }
 
             OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
                 self.store_result(node_idx, R::ZERO, dst)
@@ -2010,7 +2019,11 @@ impl<'a> LowerCtx<'a> {
                 self.asm.emit_u32(Rv64Asm::encode_r(
                     OPCODE_OP,
                     R::T0,
-                    div_rem_f3(op),
+                    div_rem_f3(op).ok_or(Rv64Error::UnsupportedOpcode {
+                        node_idx,
+                        opcode: op.as_u8(),
+                        name: op.name(),
+                    })?,
                     R::T0,
                     R::T1,
                     0x01,
@@ -2236,18 +2249,76 @@ impl<'a> LowerCtx<'a> {
                 self.emit_epilogue();
             }
 
-            OpCode::Trap | OpCode::Unreachable => self.asm.ebreak(),
+            OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => self.asm.ebreak(),
 
             OpCode::Assert => {
                 self.load_operand(node.a, R::T0)?;
                 self.emit_trap_if_zero(R::T0);
             }
 
-            other => {
+            // Pure RV64IM binary ALU opcodes already lowered above via `binary_r_encoding`.
+            OpCode::IAdd
+            | OpCode::ISub
+            | OpCode::IMul
+            | OpCode::BitAnd
+            | OpCode::BitOr
+            | OpCode::BitXor
+            | OpCode::Shl
+            | OpCode::ShrU
+            | OpCode::ShrS => unreachable!("handled above by binary_r_encoding"),
+
+            // Explicitly unsupported UPQ opcodes (fail-closed; 101/101 exhaustive, zero catchall).
+            OpCode::Switch
+            | OpCode::CallIndirect
+            | OpCode::ConstFloat
+            | OpCode::ConstSym
+            | OpCode::IntToFloat
+            | OpCode::FloatToInt
+            | OpCode::FAdd
+            | OpCode::FSub
+            | OpCode::FMul
+            | OpCode::FDiv
+            | OpCode::FNeg
+            | OpCode::FRem
+            | OpCode::FCmp
+            | OpCode::FieldAddr
+            | OpCode::IndexAddr
+            | OpCode::BorrowShared
+            | OpCode::BorrowMut
+            | OpCode::Alloc
+            | OpCode::DropReuse
+            | OpCode::ReuseConstruct
+            | OpCode::CowCheck
+            | OpCode::MemCopy
+            | OpCode::EnumNew
+            | OpCode::EnumTag
+            | OpCode::EnumPayload
+            | OpCode::ArrayNew
+            | OpCode::SliceNew
+            | OpCode::SliceLen
+            | OpCode::SliceGet
+            | OpCode::SliceSet
+            | OpCode::EffPerform
+            | OpCode::EffHandle
+            | OpCode::EffResume
+            | OpCode::EvidenceGet
+            | OpCode::EvidencePush
+            | OpCode::EvidencePop
+            | OpCode::ClosureNew
+            | OpCode::ClosureEnv
+            | OpCode::EpochBarrier
+            | OpCode::CtDeclassify
+            | OpCode::ZoneBridge
+            | OpCode::VecSplat
+            | OpCode::VecLoad
+            | OpCode::VecStore
+            | OpCode::VecBinOp
+            | OpCode::VecReduce
+            | OpCode::VecShuffle => {
                 return Err(Rv64Error::UnsupportedOpcode {
                     node_idx,
-                    opcode: other.as_u8(),
-                    name: other.name(),
+                    opcode: op.as_u8(),
+                    name: op.name(),
                 });
             }
         }

@@ -381,6 +381,48 @@ impl AsiMachine {
         }
         Ok(out)
     }
+
+    /// Processes raw token text slices through the ASI Mealy machine, guarding
+    /// newline-leading `.UpperIdent` variant shorthand so it starts a new item
+    /// rather than continuing the previous expression.
+    ///
+    /// # Errors
+    /// Returns [`AsiError`] if any delimiter exceeds `max_depth()`, is mismatched,
+    /// or remains unclosed.
+    pub fn process_text_stream<'a>(
+        &mut self,
+        tokens: &[&'a str],
+    ) -> Result<Vec<AsiStreamItem<&'a str>>, AsiError> {
+        let mut out = Vec::with_capacity(tokens.len());
+        for (idx, &tok) in tokens.iter().enumerate() {
+            let class = classify_text(tok);
+            let next_non_trivia = if class == AsiClass::Newline {
+                let mut iter = tokens[idx + 1..]
+                    .iter()
+                    .copied()
+                    .map(|t| (t, classify_text(t)))
+                    .filter(|(_, c)| !matches!(c, AsiClass::Trivia | AsiClass::Newline));
+                match iter.next() {
+                    Some((".", _))
+                        if iter.next().is_some_and(|(t, _)| {
+                            t.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                        }) =>
+                    {
+                        AsiClass::LinePrefix
+                    }
+                    Some((_, c)) => c,
+                    None => AsiClass::Eof,
+                }
+            } else {
+                AsiClass::Eof
+            };
+            if self.step(class, next_non_trivia)? == AsiAction::VirtualSemi {
+                out.push(AsiStreamItem::VirtualSemi);
+            }
+            out.push(AsiStreamItem::Token(tok));
+        }
+        Ok(out)
+    }
 }
 
 const DELIM_CLASSES: [(&str, AsiClass); 6] = [
@@ -394,13 +436,13 @@ const DELIM_CLASSES: [(&str, AsiClass); 6] = [
 
 const EXTRA_BINARY_CONT: &[&str] = &[
     "+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "..", "..=", "|", "^", "&", "<<",
-    ">>",
+    ">>", "<-",
 ];
 
 const LINE_PREFIX_TOKENS: &[&str] = &[
-    "type", "fn", "port", "unit", "bind", "always", "keep", "never", "when", "check", "match",
-    "for", "within", "in", ",", ":", "#", "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
-    "<<=", ">>=", "!", "~",
+    "use", "type", "fn", "port", "unit", "bind", "always", "keep", "never", "when", "check",
+    "match", "for", "within", "in", ",", ":", "#", "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    "^=", "<<=", ">>=", "!", "~",
 ];
 
 /// Classifies raw token text into an [`AsiClass`] according to Gift Core v1.0 Section 5.

@@ -618,7 +618,9 @@ fn check_conflicts(
     errors: &mut Vec<BorrowError>,
 ) {
     for loan_id in active.iter() {
-        let loan = &loans[loan_id.index()];
+        let Some(loan) = loans.get(loan_id.index()) else {
+            continue;
+        };
         if (is_write || loan.kind == BorrowKind::Mut) && places_conflict(place, &loan.place) {
             let err = if is_write {
                 BorrowError::MutWhileBorrowed {

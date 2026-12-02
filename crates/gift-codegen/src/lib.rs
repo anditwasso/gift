@@ -40,7 +40,9 @@ pub mod polyglot_bindgen;
 pub mod regalloc;
 /// RISC-V 64-bit (`RV64IM`) machine-code encoder, lowering, and ELF64 validator.
 pub mod riscv64;
-/// Ejectable Rust 2024 single-crate and three-zone workspace emitter and auditor.
+/// Decomposed Rust 2024 single-crate and three-zone workspace emitter and auditor.
+pub mod rust0;
+/// Compatibility facade re-exporting [`rust0`] symbols.
 pub mod rust0_masterpiece;
 /// Rust host binding generator for `GFABI1` module interfaces.
 pub mod rust_bindgen;

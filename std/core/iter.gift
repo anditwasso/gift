@@ -4,20 +4,20 @@
 
 /// Deterministic half-open stepped range iterator over [current, end) with step > 0.
 type RangeIter {
-  #1 current: I64
-  #2 end: I64
-  #3 step: I64
+  current: Int
+  end: Int
+  step: Int
 }
 
 /// Single pull step outcome: has_item 1 = yielded `item`, 0 = exhausted.
 type IterStep {
-  #1 has_item: I64
-  #2 item: I64
-  #3 next_current: I64
+  has_item: Int
+  item: Int
+  next_current: Int
 }
 
 /// Constructs a stepped range iterator over [start, end) with positive step.
-fn range_iter(start: I64, end: I64, step: I64) -> RangeIter {
+fn range_iter(start: Int, end: Int, step: Int) -> RangeIter {
   always pos_step: step > 0
   never non_pos_step: step <= 0
   bind it = RangeIter { current: start, end: end, step: step }
@@ -32,7 +32,7 @@ fn iter_is_done(it: RangeIter) -> Bool {
 }
 
 /// Computes the exact number of remaining elements to be yielded.
-fn iter_remaining(it: RangeIter) -> I64 {
+fn iter_remaining(it: RangeIter) -> Int {
   always pos_step: it.step > 0
   bind count = when it.current >= it.end {
     0
@@ -61,7 +61,7 @@ fn iter_next(it: RangeIter) -> IterStep {
 }
 
 /// Advances the iterator by `n` steps (or until exhaustion).
-fn iter_skip(it: RangeIter, n: I64) -> RangeIter {
+fn iter_skip(it: RangeIter, n: Int) -> RangeIter {
   always pos_step: it.step > 0
   always non_neg_n: n >= 0
   bind adv = it.current + n * it.step
@@ -72,7 +72,7 @@ fn iter_skip(it: RangeIter, n: I64) -> RangeIter {
 }
 
 /// Bounds the iterator to yield at most `limit` elements.
-fn iter_take(it: RangeIter, limit: I64) -> RangeIter {
+fn iter_take(it: RangeIter, limit: Int) -> RangeIter {
   always pos_step: it.step > 0
   always non_neg_limit: limit >= 0
   bind cap_end = it.current + limit * it.step

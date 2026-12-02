@@ -2,25 +2,27 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `DivMod`.
 type DivMod {
-  #1 quotient: I64
-  #2 remainder: I64
+  quotient: Int
+  remainder: Int
 }
 
+/// Standard library type `MathRange`.
 type MathRange {
-  #1 lo: I64
-  #2 hi: I64
+  lo: Int
+  hi: Int
 }
 
 /// Returns the non-negative absolute value of x.
-fn abs_i64(x: I64) -> I64 {
-  bind res = when x < 0 { 0 - x } else { x }
+fn abs_i64(x: Int) -> Int {
+  bind res = when x < 0 { -x } else { x }
   keep non_negative: res >= 0
   res
 }
 
 /// Returns the smaller of two 64-bit signed integers.
-fn min_i64(a: I64, b: I64) -> I64 {
+fn min_i64(a: Int, b: Int) -> Int {
   bind res = when a <= b { a } else { b }
   keep le_a: res <= a
   keep le_b: res <= b
@@ -28,7 +30,7 @@ fn min_i64(a: I64, b: I64) -> I64 {
 }
 
 /// Returns the larger of two 64-bit signed integers.
-fn max_i64(a: I64, b: I64) -> I64 {
+fn max_i64(a: Int, b: Int) -> Int {
   bind res = when a >= b { a } else { b }
   keep ge_a: res >= a
   keep ge_b: res >= b
@@ -36,7 +38,7 @@ fn max_i64(a: I64, b: I64) -> I64 {
 }
 
 /// Clamps x to the inclusive interval [lo, hi].
-fn clamp_i64(x: I64, lo: I64, hi: I64) -> I64 {
+fn clamp_i64(x: Int, lo: Int, hi: Int) -> Int {
   always valid_bounds: lo <= hi
   never inverted_bounds: lo > hi
   bind res = when x < lo { lo } else when x > hi { hi } else { x }
@@ -46,12 +48,12 @@ fn clamp_i64(x: I64, lo: I64, hi: I64) -> I64 {
 }
 
 /// Returns the sign of x: -1 for negative, 0 for zero, 1 for positive.
-fn sign_i64(x: I64) -> I64 {
-  when x < 0 { 0 - 1 } else when x > 0 { 1 } else { 0 }
+fn sign_i64(x: Int) -> Int {
+  when x < 0 { -1 } else when x > 0 { 1 } else { 0 }
 }
 
 /// Computes the greatest common divisor of two non-negative integers via Euclid's algorithm.
-fn gcd_i64(a: I64, b: I64) -> I64 {
+fn gcd_i64(a: Int, b: Int) -> Int {
   always non_neg_a: a >= 0
   always non_neg_b: b >= 0
   bind res = when b == 0 {
@@ -64,7 +66,7 @@ fn gcd_i64(a: I64, b: I64) -> I64 {
 }
 
 /// Computes non-negative integer division and remainder with division-by-zero protection.
-fn div_mod_i64(a: I64, b: I64) -> DivMod {
+fn div_mod_i64(a: Int, b: Int) -> DivMod {
   always non_neg_a: a >= 0
   always pos_divisor: b > 0
   never zero_divisor: b == 0

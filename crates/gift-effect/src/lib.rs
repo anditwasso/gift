@@ -20,7 +20,7 @@ pub mod row_effects;
 
 pub use driver::{
     EffectCheckReport, FunctionEffectSummary, RecoveryPolicySpec, check_recovery_and_idempotency,
-    check_upq_function_effects, check_upq_module_effects,
+    check_recovery_unwind_seam, check_upq_function_effects, check_upq_module_effects,
 };
 
 /// Four-level structured-concurrency outcome tag with strict severity precedence:

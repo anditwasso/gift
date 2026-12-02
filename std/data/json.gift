@@ -2,28 +2,34 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `JsonToken`.
 type JsonToken {
-  #1 kind: I64
-  #2 start: I64
-  #3 len: I64
-  #4 depth: I64
+  kind: Int
+  start: Int
+  len: Int
+  depth: Int
 }
 
+/// Standard library type `JsonParserState`.
 type JsonParserState {
-  #1 offset: I64
-  #2 input_len: I64
-  #3 depth: I64
-  #4 max_depth: I64
+  offset: Int
+  input_len: Int
+  depth: Int
+  max_depth: Int
 }
 
+/// Capability port `JsonCodecPort`.
 port JsonCodecPort {
-  fn classify_byte(b: I64) -> I64
+  /// Port operation `classify_byte`.
+  fn classify_byte(b: Int) -> Int
+  /// Port operation `enter_container`.
   fn enter_container(st: JsonParserState) -> JsonParserState
+  /// Port operation `exit_container`.
   fn exit_container(st: JsonParserState) -> JsonParserState
 }
 
 /// Creates a JSON parser state with verified non-negative input length and positive max depth.
-fn json_parser_new(input_len: I64, max_depth: I64) -> JsonParserState {
+fn json_parser_new(input_len: Int, max_depth: Int) -> JsonParserState {
   always non_neg_len: input_len >= 0
   always pos_depth: max_depth > 0
   never zero_depth: max_depth <= 0
@@ -39,7 +45,7 @@ fn json_parser_new(input_len: I64, max_depth: I64) -> JsonParserState {
 }
 
 /// Returns true iff b is RFC 8259 JSON whitespace (0x20, 0x09, 0x0A, 0x0D).
-fn json_is_whitespace(b: I64) -> Bool {
+fn json_is_whitespace(b: Int) -> Bool {
   when b == 32 {
     true
   } else when b == 9 {
@@ -52,7 +58,7 @@ fn json_is_whitespace(b: I64) -> Bool {
 }
 
 /// Returns true iff b is an RFC 8259 structural byte: { } [ ] : ,
-fn json_is_structural(b: I64) -> Bool {
+fn json_is_structural(b: Int) -> Bool {
   when b == 123 {
     true
   } else when b == 125 {
@@ -69,12 +75,12 @@ fn json_is_structural(b: I64) -> Bool {
 }
 
 /// Returns true iff b is an unescaped control character (0x00..0x1F) forbidden inside JSON strings.
-fn json_is_forbidden_control(b: I64) -> Bool {
+fn json_is_forbidden_control(b: Int) -> Bool {
   when b >= 0 { b <= 31 } else { false }
 }
 
 /// Classifies a leading JSON value byte: 1=obj, 2=arr, 3=str, 4=num, 5=bool, 6=null, 0=invalid.
-fn json_value_kind(b: I64) -> I64 {
+fn json_value_kind(b: Int) -> Int {
   when b == 123 {
     1
   } else when b == 91 {
@@ -120,7 +126,7 @@ fn json_exit_container(st: JsonParserState) -> JsonParserState {
 }
 
 /// Returns the number of unread input bytes remaining in the parser buffer.
-fn json_remaining_bytes(st: JsonParserState) -> I64 {
+fn json_remaining_bytes(st: JsonParserState) -> Int {
   always non_neg_off: st.offset >= 0
   always within_input: st.offset <= st.input_len
   never past_end: st.offset > st.input_len

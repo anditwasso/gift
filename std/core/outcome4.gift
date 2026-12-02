@@ -5,10 +5,10 @@
 /// Parameterized four-way structured execution outcome:
 /// tag 0 = Ok(T), 1 = Fail(E), 2 = Cancel(code), 3 = Halt(code).
 type Outcome4<T, E> {
-  #1 tag: I64
-  #2 value: T
-  #3 err: E
-  #4 code: I64
+  tag: Int
+  value: T
+  err: E
+  code: Int
 }
 
 /// Constructs an Ok outcome carrying `val`.
@@ -20,7 +20,7 @@ fn outcome_ok<T, E>(val: T, zero_err: E) -> Outcome4<T, E> {
 }
 
 /// Constructs a recoverable Fail outcome carrying `error` and a non-zero error code.
-fn outcome_fail<T, E>(zero_val: T, error: E, code: I64) -> Outcome4<T, E> {
+fn outcome_fail<T, E>(zero_val: T, error: E, code: Int) -> Outcome4<T, E> {
   always non_zero_code: code != 0
   never zero_fail_code: code == 0
   bind out = Outcome4 { tag: 1, value: zero_val, err: error, code: code }
@@ -29,14 +29,14 @@ fn outcome_fail<T, E>(zero_val: T, error: E, code: I64) -> Outcome4<T, E> {
 }
 
 /// Constructs a cooperative Cancel outcome carrying a cancellation reason code.
-fn outcome_cancel<T, E>(zero_val: T, zero_err: E, code: I64) -> Outcome4<T, E> {
+fn outcome_cancel<T, E>(zero_val: T, zero_err: E, code: Int) -> Outcome4<T, E> {
   bind out = Outcome4 { tag: 2, value: zero_val, err: zero_err, code: code }
   keep is_cancel_tag: out.tag == 2
   out
 }
 
 /// Constructs an unrecoverable Halt outcome carrying a non-zero fault code.
-fn outcome_halt<T, E>(zero_val: T, zero_err: E, code: I64) -> Outcome4<T, E> {
+fn outcome_halt<T, E>(zero_val: T, zero_err: E, code: Int) -> Outcome4<T, E> {
   always non_zero_code: code != 0
   never zero_halt_code: code == 0
   bind out = Outcome4 { tag: 3, value: zero_val, err: zero_err, code: code }

@@ -537,6 +537,7 @@ struct ModuleLowerer<'a> {
     diagnostics: Vec<Diagnostic>,
     type_by_name: BTreeMap<String, TypeId>,
     variant_tags: BTreeMap<String, (u32, TypeId)>,
+    qualified_variant_tags: BTreeMap<(TypeId, String), u32>,
     module_consts: BTreeMap<String, (Option<TypeId>, &'a CstNode)>,
     module_imports: Vec<String>,
     effect_by_name: BTreeMap<String, u32>,
@@ -558,6 +559,7 @@ impl<'a> ModuleLowerer<'a> {
                 .map(|&(n, t)| (String::from(n), t))
                 .collect(),
             variant_tags: BTreeMap::new(),
+            qualified_variant_tags: BTreeMap::new(),
             module_consts: BTreeMap::new(),
             module_imports: Vec::new(),
             effect_by_name: BTreeMap::new(),
@@ -919,10 +921,11 @@ impl<'a> ModuleLowerer<'a> {
             );
             for (idx, vdecl) in variants.iter().enumerate() {
                 if let Some(vtok) = first_direct_token(vdecl, SyntaxKind::UpperIdent) {
-                    self.variant_tags.insert(
-                        vtok.text().to_string(),
-                        (u32::try_from(idx).unwrap_or(u32::MAX), sum_ty),
-                    );
+                    let tag = u32::try_from(idx).unwrap_or(u32::MAX);
+                    let vname = vtok.text().to_string();
+                    self.qualified_variant_tags
+                        .insert((sum_ty, vname.clone()), tag);
+                    self.variant_tags.insert(vname, (tag, sum_ty));
                 }
             }
         } else if let Some(alias_ty) = first_type_child(node) {
@@ -1849,12 +1852,19 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
     fn lower_struct_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let struct_name = first_direct_token(node, SyntaxKind::UpperIdent)
-            .or_else(|| {
-                node.child_nodes()
-                    .find_map(|c| first_direct_token(c, SyntaxKind::UpperIdent))
-            })
-            .map(CstToken::text);
+        let struct_name = node
+            .children()
+            .iter()
+            .take_while(
+                |elem| !matches!(elem, CstElement::Token(t) if t.kind() == SyntaxKind::LBrace),
+            )
+            .find_map(|elem| match elem {
+                CstElement::Token(t) if t.kind() == SyntaxKind::UpperIdent => Some(t.text()),
+                CstElement::Node(c) => {
+                    first_direct_token(c, SyntaxKind::UpperIdent).map(CstToken::text)
+                }
+                _ => None,
+            });
         let mut struct_ty = struct_name
             .and_then(|n| self.module_lowerer.type_by_name.get(n).copied())
             .unwrap_or(TY_UNIT);
@@ -2375,14 +2385,28 @@ impl<'m, 's> FnLowerer<'m, 's> {
             .last()
             .map(CstToken::text);
         if base_node.kind() == SyntaxKind::PathExpr
-            && first_direct_token(base_node, SyntaxKind::UpperIdent).is_some()
+            && let Some(enum_tok) = first_direct_token(base_node, SyntaxKind::UpperIdent)
             && let Some(vname) = field_tok
-            && let Some(&(tag, sum_ty)) = self.module_lowerer.variant_tags.get(vname)
         {
-            return (
-                self.emit_imm64(OpCode::ConstInt, i64::from(tag) as u64, sum_ty, span),
-                sum_ty,
-            );
+            let qualified = self
+                .module_lowerer
+                .type_by_name
+                .get(enum_tok.text())
+                .copied()
+                .and_then(|enum_ty| {
+                    self.module_lowerer
+                        .qualified_variant_tags
+                        .get(&(enum_ty, vname.to_string()))
+                        .map(|&tag| (tag, enum_ty))
+                });
+            if let Some((tag, sum_ty)) =
+                qualified.or_else(|| self.module_lowerer.variant_tags.get(vname).copied())
+            {
+                return (
+                    self.emit_imm64(OpCode::ConstInt, i64::from(tag) as u64, sum_ty, span),
+                    sum_ty,
+                );
+            }
         }
         let (base, base_ty) = self.lower_expr(base_node);
         let fields = self.module_lowerer.module.fields_of(base_ty);
@@ -2556,11 +2580,34 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 Some(self.emit_cmp(op, scrut_val, lit_val, CmpPred::Eq, span))
             }
             SyntaxKind::CtorPat => {
-                let tag = direct_tokens(pat)
+                let upper_toks: Vec<&CstToken> = direct_tokens(pat)
                     .filter(|t| t.kind() == SyntaxKind::UpperIdent)
+                    .collect();
+                let tag = upper_toks
                     .last()
-                    .and_then(|t| self.module_lowerer.variant_tags.get(t.text()))
-                    .map_or(0, |&(t, _)| t);
+                    .and_then(|vtok| {
+                        let vname = vtok.text();
+                        let explicit_ty = if upper_toks.len() >= 2 {
+                            self.module_lowerer
+                                .type_by_name
+                                .get(upper_toks[upper_toks.len() - 2].text())
+                                .copied()
+                        } else {
+                            None
+                        };
+                        let target_ty = explicit_ty.or((scrut_ty != TY_UNIT).then_some(scrut_ty));
+                        target_ty
+                            .and_then(|ety| {
+                                self.module_lowerer
+                                    .qualified_variant_tags
+                                    .get(&(ety, vname.to_string()))
+                                    .copied()
+                            })
+                            .or_else(|| {
+                                self.module_lowerer.variant_tags.get(vname).map(|&(t, _)| t)
+                            })
+                    })
+                    .unwrap_or(0);
                 let tag_const = self.emit_const_int(i64::from(tag), span);
                 let cond = self.emit_cmp(OpCode::ICmp, scrut_val, tag_const, CmpPred::Eq, span);
                 self.lower_sub_patterns(pat, scrut_val, Some(cond), span)

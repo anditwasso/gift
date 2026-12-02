@@ -2,38 +2,45 @@
 /// Zone: ZoneB | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `EventEnvelope`.
 type EventEnvelope {
-  #1 event_id: I64
-  #2 schema_version: I64
-  #3 source_id: I64
-  #4 partition_key: I64
-  #5 sequence_no: I64
-  #6 timestamp_ms: I64
-  #7 payload_bytes: I64
+  event_id: Int
+  schema_version: Int
+  source_id: Int
+  partition_key: Int
+  sequence_no: Int
+  timestamp_ms: Int
+  payload_bytes: Int
 }
 
+/// Standard library type `EventCursor`.
 type EventCursor {
-  #1 partition_key: I64
-  #2 last_sequence_no: I64
-  #3 watermark_ms: I64
+  partition_key: Int
+  last_sequence_no: Int
+  watermark_ms: Int
 }
 
 /// Validation status: error_code 0 = Ok, 1 = InvalidEnvelope, 2 = WrongPartition, 3 = Duplicate, 4 = OutOfOrderGap.
 type EventValidation {
-  #1 accepted: Bool
-  #2 error_code: I64
-  #3 next_sequence_no: I64
+  accepted: Bool
+  error_code: Int
+  next_sequence_no: Int
 }
 
+/// Capability port `EventsPort`.
 port EventsPort {
+  /// Port operation `publish`.
   fn publish(ev: EventEnvelope) -> Bool
+  /// Port operation `poll_next`.
   fn poll_next(cursor: EventCursor) -> EventEnvelope
+  /// Port operation `commit_cursor`.
   fn commit_cursor(cursor: EventCursor) -> Bool
-  fn dead_letter(ev: EventEnvelope, reason_code: I64) -> Bool
+  /// Port operation `dead_letter`.
+  fn dead_letter(ev: EventEnvelope, reason_code: Int) -> Bool
 }
 
 /// Returns true iff the envelope carries valid identifiers, schema version, and bounded payload size.
-fn is_valid_envelope(ev: EventEnvelope, max_payload_bytes: I64) -> Bool {
+fn is_valid_envelope(ev: EventEnvelope, max_payload_bytes: Int) -> Bool {
   always pos_max_payload: max_payload_bytes > 0
   when ev.event_id <= 0 {
     false
@@ -67,7 +74,7 @@ fn is_duplicate(ev: EventEnvelope, cursor: EventCursor) -> Bool {
 }
 
 /// Validates an incoming event against envelope bounds and partition ordering.
-fn validate_delivery(ev: EventEnvelope, cursor: EventCursor, max_payload_bytes: I64) -> EventValidation {
+fn validate_delivery(ev: EventEnvelope, cursor: EventCursor, max_payload_bytes: Int) -> EventValidation {
   always pos_max_payload: max_payload_bytes > 0
   when is_valid_envelope(ev, max_payload_bytes) {
     when ev.partition_key != cursor.partition_key {

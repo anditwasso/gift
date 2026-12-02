@@ -2,28 +2,34 @@
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `CborHeader`.
 type CborHeader {
-  #1 major_type: I64
-  #2 addl_info: I64
-  #3 header_bytes: I64
-  #4 arg_value: I64
+  major_type: Int
+  addl_info: Int
+  header_bytes: Int
+  arg_value: Int
 }
 
+/// Standard library type `CborFrame`.
 type CborFrame {
-  #1 offset: I64
-  #2 payload_len: I64
-  #3 depth: I64
-  #4 max_depth: I64
+  offset: Int
+  payload_len: Int
+  depth: Int
+  max_depth: Int
 }
 
+/// Capability port `CborCodecPort`.
 port CborCodecPort {
-  fn decode_header(initial_byte: I64, arg: I64) -> CborHeader
+  /// Port operation `decode_header`.
+  fn decode_header(initial_byte: Int, arg: Int) -> CborHeader
+  /// Port operation `validate_canonical`.
   fn validate_canonical(hdr: CborHeader) -> Bool
+  /// Port operation `enter_container`.
   fn enter_container(frame: CborFrame) -> CborFrame
 }
 
 /// Extracts the 3-bit RFC 8949 major type (0..7) from the initial wire byte.
-fn cbor_major_type(initial_byte: I64) -> I64 {
+fn cbor_major_type(initial_byte: Int) -> Int {
   always byte_lo: initial_byte >= 0
   always byte_hi: initial_byte <= 255
   never out_of_byte: initial_byte > 255
@@ -34,7 +40,7 @@ fn cbor_major_type(initial_byte: I64) -> I64 {
 }
 
 /// Extracts the 5-bit additional information field (0..31) from the initial wire byte.
-fn cbor_addl_info(initial_byte: I64) -> I64 {
+fn cbor_addl_info(initial_byte: Int) -> Int {
   always byte_lo: initial_byte >= 0
   always byte_hi: initial_byte <= 255
   bind ai = initial_byte % 32
@@ -44,7 +50,7 @@ fn cbor_addl_info(initial_byte: I64) -> I64 {
 }
 
 /// Returns the argument byte width for additional info (0, 1, 2, 4, 8), or -1 if invalid/indefinite.
-fn cbor_arg_byte_width(addl_info: I64) -> I64 {
+fn cbor_arg_byte_width(addl_info: Int) -> Int {
   always ai_lo: addl_info >= 0
   always ai_hi: addl_info <= 31
   when addl_info <= 23 {
@@ -58,17 +64,17 @@ fn cbor_arg_byte_width(addl_info: I64) -> I64 {
   } else when addl_info == 27 {
     8
   } else {
-    0 - 1
+    -1
   }
 }
 
 /// Returns true iff the additional info uses indefinite-length encoding (forbidden in CDE).
-fn cbor_is_indefinite_forbidden(addl_info: I64) -> Bool {
+fn cbor_is_indefinite_forbidden(addl_info: Int) -> Bool {
   addl_info == 31
 }
 
 /// Validates RFC 8949 Section 4.2.1 preferred (minimal-width) integer serialization.
-fn cbor_is_canonical_arg(addl_info: I64, arg_value: I64) -> Bool {
+fn cbor_is_canonical_arg(addl_info: Int, arg_value: Int) -> Bool {
   when arg_value < 0 {
     false
   } else when addl_info <= 23 {
@@ -87,7 +93,7 @@ fn cbor_is_canonical_arg(addl_info: I64, arg_value: I64) -> Bool {
 }
 
 /// Builds a validated CBOR header from an initial byte and decoded argument value.
-fn cbor_make_header(initial_byte: I64, arg_value: I64) -> CborHeader {
+fn cbor_make_header(initial_byte: Int, arg_value: Int) -> CborHeader {
   always byte_lo: initial_byte >= 0
   always byte_hi: initial_byte <= 255
   always non_neg_arg: arg_value >= 0

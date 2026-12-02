@@ -4,21 +4,24 @@
 
 /// Parameterized bounded circular FIFO queue storing elements of type `T` (`0 <= len <= cap`).
 type FifoQueue<T> {
-  #1 head: I64
-  #2 tail: I64
-  #3 len: I64
-  #4 cap: I64
+  head: Int
+  tail: Int
+  len: Int
+  cap: Int
 }
 
 /// Capability port for parameterized FifoQueue<T>.
 port WorkQueuePort<T> {
-  fn queue_len(q: FifoQueue<T>) -> I64
+  /// Port operation `queue_len`.
+  fn queue_len(q: FifoQueue<T>) -> Int
+  /// Port operation `enqueue_slot`.
   fn enqueue_slot(q: FifoQueue<T>) -> FifoQueue<T>
+  /// Port operation `dequeue_slot`.
   fn dequeue_slot(q: FifoQueue<T>) -> FifoQueue<T>
 }
 
 /// Creates an empty bounded FifoQueue<T> with positive fixed capacity.
-fn queue_new<T>(cap: I64) -> FifoQueue<T> {
+fn queue_new<T>(cap: Int) -> FifoQueue<T> {
   always pos_cap: cap > 0
   never zero_cap: cap <= 0
   bind q = FifoQueue {
@@ -44,7 +47,7 @@ fn queue_is_full<T>(q: FifoQueue<T>) -> Bool {
 }
 
 /// Returns the remaining free slots available for enqueueing.
-fn queue_available_slots<T>(q: FifoQueue<T>) -> I64 {
+fn queue_available_slots<T>(q: FifoQueue<T>) -> Int {
   always non_neg_len: q.len >= 0
   always within_cap: q.len <= q.cap
   never over_cap: q.len > q.cap
@@ -92,7 +95,7 @@ fn queue_dequeue_slot<T>(q: FifoQueue<T>) -> FifoQueue<T> {
 }
 
 /// Returns the slot index of the front item in a non-empty queue.
-fn queue_peek_index<T>(q: FifoQueue<T>) -> I64 {
+fn queue_peek_index<T>(q: FifoQueue<T>) -> Int {
   always non_empty: q.len > 0
   always head_lo: q.head >= 0
   always head_hi: q.head < q.cap

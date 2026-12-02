@@ -4,33 +4,37 @@
 
 /// HTTP request metadata: method 1=GET, 2=POST, 3=PUT, 4=DELETE, 5=HEAD, 6=PATCH.
 type HttpRequestMeta {
-  #1 method: I64
-  #2 proto_major: I64
-  #3 header_count: I64
-  #4 content_len: I64
+  method: Int
+  proto_major: Int
+  header_count: Int
+  content_len: Int
 }
 
 /// HTTP response metadata carrying status code, header count, body length, and keep-alive flag.
 type HttpResponseMeta {
-  #1 status: I64
-  #2 header_count: I64
-  #3 body_len: I64
-  #4 keep_alive: I64
+  status: Int
+  header_count: Int
+  body_len: Int
+  keep_alive: Int
 }
 
 /// Bounded HTTP resource limits for header counts, payload bytes, and timeouts.
 type HttpLimits {
-  #1 max_headers: I64
-  #2 max_body_bytes: I64
-  #3 timeout_ms: I64
+  max_headers: Int
+  max_body_bytes: Int
+  timeout_ms: Int
 }
 
 /// Capability-gated HTTP/1.1-2-3 client and server port.
 port HttpPort {
+  /// Port operation `send_request`.
   fn send_request(req: HttpRequestMeta) -> HttpResponseMeta
-  fn read_response(conn_id: I64) -> HttpResponseMeta
-  fn accept_request(listener_id: I64) -> HttpRequestMeta
-  fn write_response(conn_id: I64, resp: HttpResponseMeta) -> I64
+  /// Port operation `read_response`.
+  fn read_response(conn_id: Int) -> HttpResponseMeta
+  /// Port operation `accept_request`.
+  fn accept_request(listener_id: Int) -> HttpRequestMeta
+  /// Port operation `write_response`.
+  fn write_response(conn_id: Int, resp: HttpResponseMeta) -> Int
 }
 
 /// Returns conservative default HTTP request/response resource limits.
@@ -46,7 +50,7 @@ fn default_http_limits() -> HttpLimits {
 }
 
 /// Returns true iff `method` is a recognized HTTP method tag (1..6).
-fn is_valid_method(method: I64) -> Bool {
+fn is_valid_method(method: Int) -> Bool {
   when method < 1 {
     false
   } else {
@@ -55,7 +59,7 @@ fn is_valid_method(method: I64) -> Bool {
 }
 
 /// Returns true iff `status` is a valid HTTP status code (100..599).
-fn is_valid_status(status: I64) -> Bool {
+fn is_valid_status(status: Int) -> Bool {
   when status < 100 {
     false
   } else {
@@ -64,7 +68,7 @@ fn is_valid_status(status: I64) -> Bool {
 }
 
 /// Returns true iff `status` is a 2xx success code (200..299).
-fn is_success_status(status: I64) -> Bool {
+fn is_success_status(status: Int) -> Bool {
   when status < 200 {
     false
   } else {
@@ -73,7 +77,7 @@ fn is_success_status(status: I64) -> Bool {
 }
 
 /// Returns true iff `status` represents a transient retryable HTTP condition.
-fn is_retryable_status(status: I64) -> Bool {
+fn is_retryable_status(status: Int) -> Bool {
   when status == 408 {
     true
   } else when status == 429 {

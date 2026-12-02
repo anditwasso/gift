@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Canonical four-way structured-concurrency outcome (`Outcome4<T, E>`) and
 //! strict linear resource (`Box1` / `LinearObligation`) LIFO unwind tracker.
 //! Aligns with `spec/02` §4.2, `spec/03` §2.1 & §2.4, and `spec/07` (`GFABI1`).
@@ -473,6 +474,25 @@ impl LinearUnwindTracker {
     #[must_use]
     pub fn obligations(&self) -> &[LinearObligation] {
         &self.obligations
+    }
+
+    /// Verifies linear-obligation soundness for any recovery-boundary exit outcome (`Ok`, `Fail`, `Cancel`, `Halt`).
+    ///
+    /// On [`Outcome4Tag::Ok`] this delegates to [`Self::verify_normal_exit`]; on early-exit
+    /// outcomes (`Fail`, `Cancel`, `Halt`) this delegates to [`Self::verify_early_exit`] so
+    /// Recovery Algebra `R1..=R8` cannot unwind past an unconsumed `Tier L-Strict` obligation
+    /// or an `L-Iso`/`L-Adj` obligation lacking a valid cleanup handler.
+    ///
+    /// # Errors
+    /// Returns [`LinearUnwindError`] if any active linear obligation violates normal or early-exit rules.
+    pub fn verify_recovery_exit(&self, exit_tag: Outcome4Tag) -> Result<(), LinearUnwindError> {
+        match exit_tag {
+            Outcome4Tag::Ok => self.verify_normal_exit(),
+            Outcome4Tag::Fail | Outcome4Tag::Cancel | Outcome4Tag::Halt => {
+                let _ = self.verify_early_exit(exit_tag)?;
+                Ok(())
+            }
+        }
     }
 
     /// Verifies that all tracked linear obligations have been consumed before normal exit.

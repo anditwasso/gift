@@ -4,35 +4,41 @@
 
 /// Open file descriptor: mode_flags bit 1=Read, 2=Write, 4=Append, 8=Create.
 type FileDesc {
-  #1 fd: I64
-  #2 mode_flags: I64
-  #3 size_bytes: I64
-  #4 cursor: I64
+  fd: Int
+  mode_flags: Int
+  size_bytes: Int
+  cursor: Int
 }
 
 /// Filesystem metadata: kind 1=Regular, 2=Dir, 3=Symlink.
 type FileStat {
-  #1 size_bytes: I64
-  #2 kind: I64
-  #3 perm_mode: I64
-  #4 mtime_ns: I64
+  size_bytes: Int
+  kind: Int
+  perm_mode: Int
+  mtime_ns: Int
 }
 
 /// Capability-enforced open policy bounding write/create rights and maximum file size.
 type OpenPolicy {
-  #1 allow_write: I64
-  #2 allow_create: I64
-  #3 max_file_bytes: I64
+  allow_write: Int
+  allow_create: Int
+  max_file_bytes: Int
 }
 
 /// Capability-gated filesystem port.
 port FsPort {
-  fn open_file(path_id: I64, mode_flags: I64) -> FileDesc
-  fn stat_file(path_id: I64) -> FileStat
-  fn read_at(desc: FileDesc, offset: I64, len: I64) -> I64
-  fn write_at(desc: FileDesc, offset: I64, len: I64) -> I64
-  fn sync_file(desc: FileDesc) -> I64
-  fn close_file(desc: FileDesc) -> I64
+  /// Port operation `open_file`.
+  fn open_file(path_id: Int, mode_flags: Int) -> FileDesc
+  /// Port operation `stat_file`.
+  fn stat_file(path_id: Int) -> FileStat
+  /// Port operation `read_at`.
+  fn read_at(desc: FileDesc, offset: Int, len: Int) -> Int
+  /// Port operation `write_at`.
+  fn write_at(desc: FileDesc, offset: Int, len: Int) -> Int
+  /// Port operation `sync_file`.
+  fn sync_file(desc: FileDesc) -> Int
+  /// Port operation `close_file`.
+  fn close_file(desc: FileDesc) -> Int
 }
 
 /// Returns true iff the file descriptor carries a valid handle, mode, size, and cursor.
@@ -61,7 +67,7 @@ fn is_writable(desc: FileDesc) -> Bool {
 }
 
 /// Returns true iff [offset, offset + len) is a readable range within the open file.
-fn can_read_range(desc: FileDesc, offset: I64, len: I64) -> Bool {
+fn can_read_range(desc: FileDesc, offset: Int, len: Int) -> Bool {
   when is_valid_fd(desc) {
     when is_readable(desc) {
       when offset < 0 {
@@ -80,7 +86,7 @@ fn can_read_range(desc: FileDesc, offset: I64, len: I64) -> Bool {
 }
 
 /// Returns the number of unread bytes remaining from cursor to end-of-file.
-fn remaining_file_bytes(desc: FileDesc) -> I64 {
+fn remaining_file_bytes(desc: FileDesc) -> Int {
   always non_neg_cursor: desc.cursor >= 0
   always cursor_within_size: desc.cursor <= desc.size_bytes
   bind rem = desc.size_bytes - desc.cursor
@@ -89,7 +95,7 @@ fn remaining_file_bytes(desc: FileDesc) -> I64 {
 }
 
 /// Moves the file descriptor cursor to `target` within [0, size_bytes].
-fn seek_cursor(desc: FileDesc, target: I64) -> FileDesc {
+fn seek_cursor(desc: FileDesc, target: Int) -> FileDesc {
   always valid_fd_num: desc.fd >= 0
   always non_neg_target: target >= 0
   always bounded_target: target <= desc.size_bytes

@@ -1335,15 +1335,27 @@ fn is_constant_op(op: Option<OpCode>) -> bool {
 }
 
 fn is_licm_eligible(node: &UpqNode) -> bool {
+    const LICM_FORBIDDEN_MASK: u16 =
+        GVN_FORBIDDEN_MASK | NodeFlags::IS_CT_SECRET | NodeFlags::IS_DEAD_OR_ERASED;
     let Some(op) = node.opcode() else {
         return false;
     };
     op.is_pure()
         && !op.is_terminator()
-        && !matches!(op, OpCode::Nop | OpCode::Param | OpCode::Phi)
+        && !matches!(
+            op,
+            OpCode::Nop
+                | OpCode::Param
+                | OpCode::Phi
+                | OpCode::EvidenceGet
+                | OpCode::ProofWitness
+                | OpCode::GhostEval
+                | OpCode::CtSelect
+                | OpCode::FloatToInt
+        )
         && !is_constant_op(Some(op))
         && (node.flags & NodeFlags::IS_PURE) != 0
-        && (node.flags & PINNED_MASK) == 0
+        && (node.flags & LICM_FORBIDDEN_MASK) == 0
 }
 
 // ============================================================================

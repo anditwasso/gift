@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
 //! Layer 2 UPQ-SSA effect-checking driver (`gift-effect::driver`).
-//! Walks a [`UpqFunctionArena`] against its [`IrFnSig`], discharging `OpCode::EffHandle`
-//! in strict sequential order (no retroactive discharge), checking interprocedural
-//! `Call`/`TailCall` effect propagation across a [`UpqModule`], checking subeffecting
-//! for `OpCode::EffPerform`, and enforcing `ZoneTag::ZoneA` purity and CPS boundaries
-//! (`ZoneBridge`, `EffResume`, `EpochBarrier`).
+//! Walks a [`UpqFunctionArena`] against its [`IrFnSig`] in CFG-aware order,
+//! discharging `OpCode::EffHandle` / `OpCode::EvidencePush` scopes and popping
+//! `OpCode::EvidencePop` scopes with predecessor intersection at CFG joins
+//! (zero branch-to-branch handler leakage and zero retroactive discharge),
+//! checking interprocedural `Call`/`TailCall` effect propagation across a
+//! [`UpqModule`], checking subeffecting for `OpCode::EffPerform`, enforcing
+//! `ZoneTag::ZoneA` purity and CPS boundaries (`ZoneBridge`, `EffResume`,
+//! `EffAbort`, `EpochBarrier`), and aligning Recovery Algebra `R1..=R8` with
+//! [`LinearUnwindTracker`] early-exit obligations.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,6 +17,8 @@ use gift_ir::module::{BuiltinIntrinsic, IrFnSig, UpqModule};
 use gift_ir::span::Span;
 use gift_ir::upq::{NodeFlags, NodeId, OpCode, UpqFunctionArena, ZoneTag};
 
+use crate::Outcome4Tag;
+use crate::outcome4::LinearUnwindTracker;
 use crate::persisted_cps::{IdempotencyKey, IdempotencyKeySchema};
 use crate::recovery::{
     CompensateSpec, ERR_IDEMPOTENCY_KEY_EPOCH, RecoveryCombinator, RetrySpec, TimeoutSpec,
@@ -243,6 +249,41 @@ pub fn check_recovery_and_idempotency(
     diagnostics
 }
 
+/// Validates the cross-seam contract between static Recovery Algebra (`R1..=R8`) in `policy`
+/// and active linear (`Box1`) unwind obligations tracked by `tracker` under `exit_tag`.
+///
+/// Combines [`check_recovery_and_idempotency`] with [`LinearUnwindTracker::verify_recovery_exit`]
+/// so `UnwindTier::Strict` obligations forbid early-exit recovery rollback and `Tier L-Iso`/`L-Adj`
+/// obligations require registered cleanup handlers before `Retry` or `Compensate` unwinding.
+#[must_use]
+pub fn check_recovery_unwind_seam(
+    module: &UpqModule,
+    policy: &RecoveryPolicySpec,
+    tracker: &LinearUnwindTracker,
+    exit_tag: Outcome4Tag,
+) -> Vec<Diagnostic> {
+    let mut diagnostics = check_recovery_and_idempotency(module, core::slice::from_ref(policy));
+    let span = module
+        .find_sig_by_name(&policy.fn_name)
+        .and_then(|sig| module.find_fn_by_id(sig.fn_def_id))
+        .map_or(Span::DUMMY, |arena| node_span(arena, 0));
+
+    if let Err(err) = tracker.verify_recovery_exit(exit_tag) {
+        push_err(
+            &mut diagnostics,
+            DiagCode::EMemLinearEarlyExit,
+            span,
+            format!(
+                "function `{}` recovery unwind seam violation: {err:?}",
+                policy.fn_name
+            ),
+            "consume Strict linear obligations before recovery or register total cleanup handlers for Iso/Adj obligations",
+        );
+    }
+
+    diagnostics
+}
+
 fn is_io_builtin(name: &str) -> bool {
     matches!(
         BuiltinIntrinsic::from_name(name),
@@ -292,7 +333,135 @@ fn check_zone_a_cps_effect(
     }
 }
 
-/// Checks effect declarations, local handler discharge, `ZoneBridge` legality,
+#[derive(Debug, Clone)]
+struct EffectBlock {
+    start: usize,
+    end: usize,
+    succs: Vec<usize>,
+}
+
+fn collect_effect_blocks(arena: &UpqFunctionArena) -> Vec<EffectBlock> {
+    if arena.block_spans.is_empty() {
+        return vec![EffectBlock {
+            start: 0,
+            end: arena.nodes.len(),
+            succs: Vec::new(),
+        }];
+    }
+
+    let block_count = arena.block_spans.len();
+    let mut blocks = Vec::with_capacity(block_count);
+    for bs in &arena.block_spans {
+        let start = (bs.node_start as usize).min(arena.nodes.len());
+        let end = start
+            .saturating_add(bs.node_len as usize)
+            .min(arena.nodes.len());
+        let mut succ_set = BTreeSet::new();
+        if let Some(ext_succs) = arena.ext_slice(bs.succ_start, bs.succ_len) {
+            for &succ in ext_succs {
+                let s = succ as usize;
+                if s < block_count {
+                    succ_set.insert(s);
+                }
+            }
+        }
+        if succ_set.is_empty() && end > start {
+            let term = arena.nodes[end - 1];
+            match term.opcode() {
+                Some(OpCode::Jump) => {
+                    let s = term.a as usize;
+                    if s < block_count {
+                        succ_set.insert(s);
+                    }
+                }
+                Some(OpCode::Branch) => {
+                    for raw in [term.b, term.c] {
+                        let s = raw as usize;
+                        if s < block_count {
+                            succ_set.insert(s);
+                        }
+                    }
+                }
+                Some(OpCode::Switch) => {
+                    let default_blk = term.b as usize;
+                    if default_blk < block_count {
+                        succ_set.insert(default_blk);
+                    }
+                }
+                _ => {}
+            }
+        }
+        blocks.push(EffectBlock {
+            start,
+            end,
+            succs: succ_set.into_iter().collect(),
+        });
+    }
+    blocks
+}
+
+fn apply_block_handler_transitions(
+    arena: &UpqFunctionArena,
+    blk: &EffectBlock,
+    effect_names: &[String],
+    mut handlers: BTreeSet<String>,
+) -> BTreeSet<String> {
+    for node in &arena.nodes[blk.start..blk.end] {
+        match node.opcode() {
+            Some(OpCode::EffHandle | OpCode::EvidencePush) => {
+                handlers.insert(resolve_effect_name(node.a, effect_names));
+            }
+            Some(OpCode::EvidencePop) => {
+                let eff_name = resolve_effect_name(node.a, effect_names);
+                handlers.remove(&eff_name);
+            }
+            _ => {}
+        }
+    }
+    handlers
+}
+
+fn solve_block_entry_handlers(
+    arena: &UpqFunctionArena,
+    blocks: &[EffectBlock],
+    effect_names: &[String],
+) -> BTreeMap<usize, BTreeSet<String>> {
+    let mut entry_handlers: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+    if blocks.is_empty() {
+        return entry_handlers;
+    }
+
+    let mut worklist = BTreeSet::new();
+    entry_handlers.insert(0, BTreeSet::new());
+    worklist.insert(0usize);
+
+    while let Some(bid) = worklist.pop_first() {
+        let Some(in_set) = entry_handlers.get(&bid).cloned() else {
+            continue;
+        };
+        let out_set = apply_block_handler_transitions(arena, &blocks[bid], effect_names, in_set);
+        for &succ in &blocks[bid].succs {
+            match entry_handlers.get_mut(&succ) {
+                None => {
+                    entry_handlers.insert(succ, out_set.clone());
+                    worklist.insert(succ);
+                }
+                Some(existing) => {
+                    let intersected: BTreeSet<String> =
+                        existing.intersection(&out_set).cloned().collect();
+                    if intersected != *existing {
+                        *existing = intersected;
+                        worklist.insert(succ);
+                    }
+                }
+            }
+        }
+    }
+
+    entry_handlers
+}
+
+/// Checks effect declarations, CFG-scoped handler discharge, `ZoneBridge` legality,
 /// and `ZoneTag::ZoneA` purity/non-CPS invariants across all nodes in `arena`.
 #[must_use]
 pub fn check_upq_function_effects(
@@ -303,23 +472,35 @@ pub fn check_upq_function_effects(
     check_function_effects_inner(arena, sig, effect_names, None)
 }
 
-/// Module-aware effect checker that validates every function in `module`, including
-/// interprocedural `Call`/`TailCall` effect propagation against caller `declared_effects`
-/// and active `EffHandle` scopes.
+/// Module-aware effect checker that validates every function in `module` in
+/// deterministic `fn_def_id` order (`BTreeMap`), including interprocedural
+/// `Call`/`TailCall` effect propagation against caller `declared_effects`
+/// and active CFG-scoped `EffHandle` / `EvidencePush` / `EvidencePop` scopes.
 #[must_use]
 pub fn check_upq_module_effects(module: &UpqModule) -> EffectCheckReport {
     let sig_by_id: BTreeMap<u64, &IrFnSig> =
         module.fn_sigs.iter().map(|s| (s.fn_def_id, s)).collect();
+    let mut arenas_by_id: BTreeMap<u64, Vec<&UpqFunctionArena>> = BTreeMap::new();
+    for arena in &module.functions {
+        arenas_by_id.entry(arena.fn_def_id).or_default().push(arena);
+    }
+
     let (mut all_inferred, mut diagnostics, mut function_summaries) =
         (BTreeSet::new(), Vec::new(), Vec::new());
 
-    for arena in &module.functions {
-        if let Some(&sig) = sig_by_id.get(&arena.fn_def_id) {
-            let report =
-                check_function_effects_inner(arena, sig, &module.effect_names, Some(&sig_by_id));
-            all_inferred.extend(report.inferred_effects);
-            diagnostics.extend(report.diagnostics);
-            function_summaries.extend(report.function_summaries);
+    for (fn_def_id, arenas) in arenas_by_id {
+        if let Some(&sig) = sig_by_id.get(&fn_def_id) {
+            for arena in arenas {
+                let report = check_function_effects_inner(
+                    arena,
+                    sig,
+                    &module.effect_names,
+                    Some(&sig_by_id),
+                );
+                all_inferred.extend(report.inferred_effects);
+                diagnostics.extend(report.diagnostics);
+                function_summaries.extend(report.function_summaries);
+            }
         }
     }
 
@@ -338,7 +519,8 @@ fn check_function_effects_inner(
 ) -> EffectCheckReport {
     let mut diagnostics = Vec::new();
     let mut unhandled_performed: BTreeMap<String, Span> = BTreeMap::new();
-    let (mut active_handlers, mut reported_zone_a_cps) = (BTreeSet::new(), BTreeSet::new());
+    let mut all_discharged_handlers: BTreeSet<String> = BTreeSet::new();
+    let mut reported_zone_a_cps: BTreeSet<String> = BTreeSet::new();
     let mut inferred_builtin_io = false;
 
     let mut declared_row = EffectRow::pure();
@@ -346,93 +528,60 @@ fn check_function_effects_inner(
         declared_row.insert(resolve_effect_name(eff_idx, effect_names));
     }
 
-    for (idx, node) in arena.nodes.iter().enumerate() {
-        let span = node_span(arena, idx);
-        let node_zone = node.meta_decoded().zone();
-        let in_zone_a = sig.zone == ZoneTag::ZoneA || node_zone == ZoneTag::ZoneA;
+    let blocks = collect_effect_blocks(arena);
+    let entry_handlers = solve_block_entry_handlers(arena, &blocks, effect_names);
 
-        if sig.zone == ZoneTag::ZoneA && matches!(node_zone, ZoneTag::ZoneB | ZoneTag::ZoneC) {
-            push_err(
-                &mut diagnostics,
-                DiagCode::EZoneBoundary,
-                span,
-                format!(
-                    "Zone A function `{}` contains disallowed {node_zone:?} node #{idx}",
-                    sig.name
-                ),
-                "move Zone B/C operations out of Zone A or re-zone the function",
-            );
-        }
+    for (bid, blk) in blocks.iter().enumerate() {
+        let Some(mut active_handlers) = entry_handlers.get(&bid).cloned() else {
+            continue;
+        };
 
-        match node.opcode() {
-            Some(OpCode::EffHandle) => {
-                let eff_name = resolve_effect_name(node.a, effect_names);
-                if in_zone_a && is_cps_effect(&eff_name) {
-                    reported_zone_a_cps.insert(eff_name.clone());
-                    push_err(
-                        &mut diagnostics,
-                        DiagCode::EZoneBoundary,
-                        span,
-                        format!(
-                            "[{E_EFF_CPS_IN_NONCPS}] CPS/suspending effect handler for `{eff_name}` is forbidden in Zone A function `{}`",
-                            sig.name
-                        ),
-                        "handle CPS effects outside Zone A",
-                    );
-                }
-                // Handler only discharges subsequent `EffPerform`/`Call` nodes (never retroactively).
-                active_handlers.insert(eff_name);
-            }
-            Some(OpCode::EffPerform) => {
-                let eff_name = resolve_effect_name(node.a, effect_names);
-                if !active_handlers.contains(&eff_name) {
-                    unhandled_performed.entry(eff_name.clone()).or_insert(span);
-                }
-                check_zone_a_cps_effect(
-                    in_zone_a,
-                    &eff_name,
-                    span,
-                    &mut reported_zone_a_cps,
+        for idx in blk.start..blk.end {
+            let node = arena.nodes[idx];
+            let span = node_span(arena, idx);
+            let node_zone = node.meta_decoded().zone();
+            let in_zone_a = sig.zone == ZoneTag::ZoneA || node_zone == ZoneTag::ZoneA;
+
+            if sig.zone == ZoneTag::ZoneA && matches!(node_zone, ZoneTag::ZoneB | ZoneTag::ZoneC) {
+                push_err(
                     &mut diagnostics,
-                    |err| {
-                        format!(
-                            "[{E_EFF_CPS_IN_NONCPS}] suspending/CPS effect `{eff_name}` is forbidden in Zone A function `{}`: {err}",
-                            sig.name
-                        )
-                    },
-                    "move CPS/suspending effects into a Zone B/C function",
+                    DiagCode::EZoneBoundary,
+                    span,
+                    format!(
+                        "Zone A function `{}` contains disallowed {node_zone:?} node #{idx}",
+                        sig.name
+                    ),
+                    "move Zone B/C operations out of Zone A or re-zone the function",
                 );
-                if (node.flags & NodeFlags::IS_CT_SECRET) != 0 && is_cps_effect(&eff_name) {
-                    diagnostics.push(Diagnostic::error(DiagCode::ESecExposeCps, span, format!("secret-tainted CPS effect `{eff_name}` cannot suspend in function `{}`", sig.name)));
-                }
             }
-            Some(OpCode::Call | OpCode::TailCall) => {
-                if let Some(sigs) = sig_by_id
-                    && let Some(&callee_sig) = sigs.get(&u64::from(node.a))
-                {
-                    if is_io_builtin(&callee_sig.name) {
-                        if !active_handlers.contains("Io") {
-                            inferred_builtin_io = true;
-                        }
-                        if callee_sig.declared_effects.is_empty()
-                            && sig.zone == ZoneTag::ZoneA
-                            && !declared_row.contains("Io")
-                            && !active_handlers.contains("Io")
-                        {
-                            push_err(
-                                &mut diagnostics,
-                                DiagCode::EZoneBoundary,
-                                span,
-                                format!(
-                                    "Zone A function `{}` cannot invoke I/O builtin `{}` without Zone B or declared `Io` effect",
-                                    sig.name, callee_sig.name
-                                ),
-                                "move I/O calls to a Zone B function or declare/handle `Io`",
-                            );
-                        }
+
+            match node.opcode() {
+                Some(OpCode::EffHandle | OpCode::EvidencePush) => {
+                    let eff_name = resolve_effect_name(node.a, effect_names);
+                    if in_zone_a && is_cps_effect(&eff_name) {
+                        reported_zone_a_cps.insert(eff_name.clone());
+                        push_err(
+                            &mut diagnostics,
+                            DiagCode::EZoneBoundary,
+                            span,
+                            format!(
+                                "[{E_EFF_CPS_IN_NONCPS}] CPS/suspending effect handler for `{eff_name}` is forbidden in Zone A function `{}`",
+                                sig.name
+                            ),
+                            "handle CPS effects outside Zone A",
+                        );
                     }
-                    for &eff_idx in &callee_sig.declared_effects {
-                        let eff_name = resolve_effect_name(eff_idx, effect_names);
+                    // Handler only discharges subsequent `EffPerform`/`Call` nodes in scope.
+                    all_discharged_handlers.insert(eff_name.clone());
+                    active_handlers.insert(eff_name);
+                }
+                Some(OpCode::EvidencePop) => {
+                    let eff_name = resolve_effect_name(node.a, effect_names);
+                    active_handlers.remove(&eff_name);
+                }
+                Some(OpCode::EvidenceGet) => {
+                    if (node.a as usize) < effect_names.len() {
+                        let eff_name = resolve_effect_name(node.a, effect_names);
                         check_zone_a_cps_effect(
                             in_zone_a,
                             &eff_name,
@@ -441,40 +590,225 @@ fn check_function_effects_inner(
                             &mut diagnostics,
                             |err| {
                                 format!(
-                                    "[{E_EFF_CPS_IN_NONCPS}] Zone A function `{}` calls `{}` which requires CPS effect `{eff_name}`: {err}",
-                                    sig.name, callee_sig.name
+                                    "[{E_EFF_CPS_IN_NONCPS}] CPS evidence access `{eff_name}` is forbidden in Zone A function `{}`: {err}",
+                                    sig.name
                                 )
                             },
-                            "move calls to CPS-effectful functions into Zone B/C",
+                            "move CPS evidence access into a Zone B/C function",
                         );
-                        if !active_handlers.contains(&eff_name) {
-                            unhandled_performed.entry(eff_name).or_insert(span);
+                    }
+                }
+                Some(OpCode::EffPerform) => {
+                    let eff_name = resolve_effect_name(node.a, effect_names);
+                    if !active_handlers.contains(&eff_name) {
+                        unhandled_performed.entry(eff_name.clone()).or_insert(span);
+                    }
+                    check_zone_a_cps_effect(
+                        in_zone_a,
+                        &eff_name,
+                        span,
+                        &mut reported_zone_a_cps,
+                        &mut diagnostics,
+                        |err| {
+                            format!(
+                                "[{E_EFF_CPS_IN_NONCPS}] suspending/CPS effect `{eff_name}` is forbidden in Zone A function `{}`: {err}",
+                                sig.name
+                            )
+                        },
+                        "move CPS/suspending effects into a Zone B/C function",
+                    );
+                    if (node.flags & NodeFlags::IS_CT_SECRET) != 0 && is_cps_effect(&eff_name) {
+                        diagnostics.push(Diagnostic::error(
+                            DiagCode::ESecExposeCps,
+                            span,
+                            format!(
+                                "secret-tainted CPS effect `{eff_name}` cannot suspend in function `{}`",
+                                sig.name
+                            ),
+                        ));
+                    }
+                }
+                Some(OpCode::Call | OpCode::TailCall) => {
+                    if let Some(sigs) = sig_by_id
+                        && let Some(&callee_sig) = sigs.get(&u64::from(node.a))
+                    {
+                        if is_io_builtin(&callee_sig.name) {
+                            if !active_handlers.contains("Io") {
+                                inferred_builtin_io = true;
+                            }
+                            if callee_sig.declared_effects.is_empty()
+                                && sig.zone == ZoneTag::ZoneA
+                                && !declared_row.contains("Io")
+                                && !active_handlers.contains("Io")
+                            {
+                                push_err(
+                                    &mut diagnostics,
+                                    DiagCode::EZoneBoundary,
+                                    span,
+                                    format!(
+                                        "Zone A function `{}` cannot invoke I/O builtin `{}` without Zone B or declared `Io` effect",
+                                        sig.name, callee_sig.name
+                                    ),
+                                    "move I/O calls to a Zone B function or declare/handle `Io`",
+                                );
+                            }
+                        }
+                        for &eff_idx in &callee_sig.declared_effects {
+                            let eff_name = resolve_effect_name(eff_idx, effect_names);
+                            check_zone_a_cps_effect(
+                                in_zone_a,
+                                &eff_name,
+                                span,
+                                &mut reported_zone_a_cps,
+                                &mut diagnostics,
+                                |err| {
+                                    format!(
+                                        "[{E_EFF_CPS_IN_NONCPS}] Zone A function `{}` calls `{}` which requires CPS effect `{eff_name}`: {err}",
+                                        sig.name, callee_sig.name
+                                    )
+                                },
+                                "move calls to CPS-effectful functions into Zone B/C",
+                            );
+                            if !active_handlers.contains(&eff_name) {
+                                unhandled_performed.entry(eff_name).or_insert(span);
+                            }
                         }
                     }
                 }
+                Some(op @ (OpCode::EffResume | OpCode::EffAbort | OpCode::EpochBarrier)) => {
+                    if in_zone_a {
+                        push_err(
+                            &mut diagnostics,
+                            DiagCode::EZoneBoundary,
+                            span,
+                            format!(
+                                "[{E_EFF_CPS_IN_NONCPS}] CPS opcode `{}` is forbidden in Zone A function `{}`",
+                                op.name(),
+                                sig.name
+                            ),
+                            "move continuation resume, abort, or epoch barriers to Zone B/C",
+                        );
+                    }
+                }
+                Some(OpCode::ZoneBridge) => {
+                    if sig.zone == ZoneTag::ZoneA {
+                        push_err(
+                            &mut diagnostics,
+                            DiagCode::EZoneBoundary,
+                            span,
+                            format!(
+                                "`ZoneBridge` is forbidden inside pure Zone A function `{}` (node #{idx})",
+                                sig.name
+                            ),
+                            "invoke Zone A from Zone B/C rather than bridging outward from Zone A",
+                        );
+                    }
+                }
+                Some(
+                    OpCode::Nop
+                    | OpCode::Param
+                    | OpCode::Phi
+                    | OpCode::Jump
+                    | OpCode::Branch
+                    | OpCode::Switch
+                    | OpCode::Return
+                    | OpCode::CallIndirect
+                    | OpCode::Trap
+                    | OpCode::Unreachable
+                    | OpCode::ConstInt
+                    | OpCode::ConstFloat
+                    | OpCode::ConstBool
+                    | OpCode::ConstSym
+                    | OpCode::ConstUnit
+                    | OpCode::ZeroInit
+                    | OpCode::SExt
+                    | OpCode::ZExt
+                    | OpCode::Trunc
+                    | OpCode::BitCast
+                    | OpCode::IntToFloat
+                    | OpCode::FloatToInt
+                    | OpCode::IAdd
+                    | OpCode::ISub
+                    | OpCode::IMul
+                    | OpCode::IDivS
+                    | OpCode::IDivU
+                    | OpCode::IRemS
+                    | OpCode::IRemU
+                    | OpCode::INeg
+                    | OpCode::FAdd
+                    | OpCode::FSub
+                    | OpCode::FMul
+                    | OpCode::FDiv
+                    | OpCode::FNeg
+                    | OpCode::FRem
+                    | OpCode::BitAnd
+                    | OpCode::BitOr
+                    | OpCode::BitXor
+                    | OpCode::BitNot
+                    | OpCode::Shl
+                    | OpCode::ShrU
+                    | OpCode::ShrS
+                    | OpCode::ICmp
+                    | OpCode::FCmp
+                    | OpCode::Select
+                    | OpCode::StackSlot
+                    | OpCode::Load
+                    | OpCode::Store
+                    | OpCode::FieldAddr
+                    | OpCode::IndexAddr
+                    | OpCode::BorrowShared
+                    | OpCode::BorrowMut
+                    | OpCode::EndLoan
+                    | OpCode::Alloc
+                    | OpCode::Dup
+                    | OpCode::Drop
+                    | OpCode::DropReuse
+                    | OpCode::ReuseConstruct
+                    | OpCode::CowCheck
+                    | OpCode::MemCopy
+                    | OpCode::Fence
+                    | OpCode::TupleNew
+                    | OpCode::TupleProj
+                    | OpCode::StructNew
+                    | OpCode::StructProj
+                    | OpCode::EnumNew
+                    | OpCode::EnumTag
+                    | OpCode::EnumPayload
+                    | OpCode::ArrayNew
+                    | OpCode::SliceNew
+                    | OpCode::SliceLen
+                    | OpCode::SliceGet
+                    | OpCode::SliceSet
+                    | OpCode::ClosureNew
+                    | OpCode::ClosureEnv
+                    | OpCode::Assert
+                    | OpCode::Assume
+                    | OpCode::ProofWitness
+                    | OpCode::GhostEval
+                    | OpCode::CostTick
+                    | OpCode::PotentialShift
+                    | OpCode::CtDeclassify
+                    | OpCode::CtSelect
+                    | OpCode::VecSplat
+                    | OpCode::VecLoad
+                    | OpCode::VecStore
+                    | OpCode::VecBinOp
+                    | OpCode::VecReduce
+                    | OpCode::VecShuffle,
+                ) => {}
+                None => {
+                    push_err(
+                        &mut diagnostics,
+                        DiagCode::EZoneBoundary,
+                        span,
+                        format!(
+                            "reserved/unknown UPQ opcode `0x{:02X}` in function `{}` (node #{idx})",
+                            node.op, sig.name
+                        ),
+                        "reject unknown IR opcodes fail-closed before code generation",
+                    );
+                }
             }
-            Some(op @ (OpCode::EffResume | OpCode::EpochBarrier)) if in_zone_a => push_err(
-                &mut diagnostics,
-                DiagCode::EZoneBoundary,
-                span,
-                format!(
-                    "[{E_EFF_CPS_IN_NONCPS}] CPS opcode `{}` is forbidden in Zone A function `{}`",
-                    op.name(),
-                    sig.name
-                ),
-                "move continuation resume / epoch barriers to Zone B/C",
-            ),
-            Some(OpCode::ZoneBridge) if sig.zone == ZoneTag::ZoneA => push_err(
-                &mut diagnostics,
-                DiagCode::EZoneBoundary,
-                span,
-                format!(
-                    "`ZoneBridge` is forbidden inside pure Zone A function `{}` (node #{idx})",
-                    sig.name
-                ),
-                "invoke Zone A from Zone B/C rather than bridging outward from Zone A",
-            ),
-            _ => {}
         }
     }
 
@@ -530,11 +864,11 @@ fn check_function_effects_inner(
     }
 
     let mut inferred_row = residual_row;
-    if inferred_builtin_io && !active_handlers.contains("Io") {
+    if inferred_builtin_io && !all_discharged_handlers.contains("Io") {
         inferred_row.insert("Io");
     }
     let inferred_effects: Vec<String> = inferred_row.effects.into_iter().collect();
-    let discharged_effects: Vec<String> = active_handlers.into_iter().collect();
+    let discharged_effects: Vec<String> = all_discharged_handlers.into_iter().collect();
     let declared_effects: Vec<String> = declared_row.effects.into_iter().collect();
     let has_open_tail = declared_row.tail.is_some();
     let row_display = if inferred_effects.is_empty() {

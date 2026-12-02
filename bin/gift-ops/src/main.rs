@@ -53,6 +53,10 @@ COMMANDS:
     doctor     Run binary version, TCB posture, and deterministic hash self-check
     probe      Render Kubernetes /livez, /readyz, or Prometheus /metrics probe output
     replay     Verify deterministic GFTREC01 flight-recorder frames and tamper-rejection
+
+FLAGS:
+    --strict   Fail closed when required external input flags are omitted (CI mode)
+    --demo     Explicitly permit built-in fixture inputs under --strict
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,6 +243,20 @@ fn parse_flag_values(args: &[String], flag: &str) -> Result<Vec<String>, String>
 
 fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
+}
+
+fn check_strict_fixture_policy(
+    cmd: &str,
+    args: &[String],
+    has_external_input: bool,
+    required_input_hint: &str,
+) -> Result<(), String> {
+    if has_flag(args, "--strict") && !has_external_input && !has_flag(args, "--demo") {
+        return Err(format!(
+            "gift-ops {cmd} --strict requires explicit input ({required_input_hint}); pass --demo to allow built-in fixtures"
+        ));
+    }
+    Ok(())
 }
 
 fn format_pkg_error(err: &PkgError) -> String {
@@ -475,6 +493,7 @@ fn run_pkg(rest: &[String]) -> Result<String, String> {
     let manifest_path = parse_flag_value(rest, "--manifest")?;
     let root_arg = parse_flag_value(rest, "--root")?;
     let allow_effects = parse_flag_values(rest, "--allow-effect")?;
+    check_strict_fixture_policy("pkg", rest, manifest_path.is_some(), "--manifest <path>")?;
 
     let resolved = if manifest_path.is_none() && root_arg.is_none() && allow_effects.is_empty() {
         resolve_default_workspace()?
@@ -547,6 +566,12 @@ fn run_ddc(rest: &[String]) -> Result<String, String> {
     validate_flags(rest, &["--lane", "--file"], &["--dry-run"])?;
     let lane_args = parse_flag_values(rest, "--lane")?;
     let file_arg = parse_flag_value(rest, "--file")?;
+    check_strict_fixture_policy(
+        "ddc",
+        rest,
+        !lane_args.is_empty() || file_arg.is_some(),
+        "--lane <spec> or --file <path>",
+    )?;
     if !lane_args.is_empty() && file_arg.is_some() {
         return Err("ddc accepts either --lane or --file, not both".to_owned());
     }
@@ -626,6 +651,12 @@ fn run_pitr(rest: &[String]) -> Result<String, String> {
     let records_path = parse_flag_value(rest, "--records")?;
     let tombstone_args = parse_flag_values(rest, "--tombstone")?;
     let tombstones_path = parse_flag_value(rest, "--tombstones")?;
+    check_strict_fixture_policy(
+        "pitr",
+        rest,
+        records_path.is_some() || !tombstone_args.is_empty() || tombstones_path.is_some(),
+        "--records <path> / --tombstone <id>",
+    )?;
 
     let records: Vec<String> = match records_path.as_deref() {
         Some(path) => fs::read_to_string(path)
@@ -683,6 +714,12 @@ fn run_chaos(rest: &[String]) -> Result<String, String> {
     let seed_arg = parse_flag_value(rest, "--seed")?;
     let steps_arg = parse_flag_value(rest, "--steps")?;
     let scenario_arg = parse_flag_value(rest, "--scenario")?;
+    check_strict_fixture_policy(
+        "chaos",
+        rest,
+        seed_arg.is_some() || steps_arg.is_some() || scenario_arg.is_some(),
+        "--seed <u64> / --steps <n> / --scenario <name>",
+    )?;
 
     let outcomes: Vec<ChaosScenarioOutcome> =
         if seed_arg.is_none() && steps_arg.is_none() && scenario_arg.is_none() {
@@ -807,6 +844,12 @@ fn run_calibrate(rest: &[String]) -> Result<String, String> {
     validate_flags(rest, &["--samples", "--sample", "--name"], &["--dry-run"])?;
     let samples_path = parse_flag_value(rest, "--samples")?;
     let sample_args = parse_flag_values(rest, "--sample")?;
+    check_strict_fixture_policy(
+        "calibrate",
+        rest,
+        samples_path.is_some() || !sample_args.is_empty(),
+        "--samples <path> or --sample <ns>",
+    )?;
     let name =
         parse_flag_value(rest, "--name")?.unwrap_or_else(|| "gift-ops-step-latency".to_owned());
 
@@ -913,6 +956,7 @@ fn run_probe(rest: &[String]) -> Result<String, String> {
 fn run_replay(rest: &[String]) -> Result<String, String> {
     validate_flags(rest, &["--input"], &["--dry-run"])?;
     let input_path = parse_flag_value(rest, "--input")?;
+    check_strict_fixture_policy("replay", rest, input_path.is_some(), "--input <path>")?;
 
     let (stream, tip) = if let Some(path) = input_path {
         let bytes =

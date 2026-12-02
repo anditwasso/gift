@@ -2,36 +2,44 @@
 /// Zone: ZoneB | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `AuthToken`.
 type AuthToken {
-  #1 subject_id: I64
-  #2 tenant_id: I64
-  #3 issued_at_ms: I64
-  #4 expires_at_ms: I64
-  #5 role_mask: I64
-  #6 revoked: I64
+  subject_id: Int
+  tenant_id: Int
+  issued_at_ms: Int
+  expires_at_ms: Int
+  role_mask: Int
+  revoked: Int
 }
 
+/// Standard library type `TenantCap`.
 type TenantCap {
-  #1 tenant_id: I64
-  #2 required_role_bit: I64
-  #3 min_issued_at_ms: I64
+  tenant_id: Int
+  required_role_bit: Int
+  min_issued_at_ms: Int
 }
 
+/// Standard library type `AuthVerdict`.
 type AuthVerdict {
-  #1 granted: Bool
-  #2 tenant_id: I64
-  #3 reason_code: I64
+  granted: Bool
+  tenant_id: Int
+  reason_code: Int
 }
 
+/// Capability port `AuthPort`.
 port AuthPort {
-  fn verify_token(token_hash: I64, now_ms: I64) -> AuthToken
-  fn issue_tenant_cap(tenant_id: I64, role_bit: I64) -> TenantCap
-  fn revoke_subject(subject_id: I64) -> Bool
-  fn current_auth_epoch(tenant_id: I64) -> I64
+  /// Port operation `verify_token`.
+  fn verify_token(token_hash: Int, now_ms: Int) -> AuthToken
+  /// Port operation `issue_tenant_cap`.
+  fn issue_tenant_cap(tenant_id: Int, role_bit: Int) -> TenantCap
+  /// Port operation `revoke_subject`.
+  fn revoke_subject(subject_id: Int) -> Bool
+  /// Port operation `current_auth_epoch`.
+  fn current_auth_epoch(tenant_id: Int) -> Int
 }
 
 /// Returns true iff the token is expired, not yet valid, or revoked at `now_ms`.
-fn is_token_expired(tok: AuthToken, now_ms: I64) -> Bool {
+fn is_token_expired(tok: AuthToken, now_ms: Int) -> Bool {
   always valid_window: tok.expires_at_ms >= tok.issued_at_ms
   never inverted_window: tok.expires_at_ms < tok.issued_at_ms
   when tok.revoked != 0 {
@@ -44,7 +52,7 @@ fn is_token_expired(tok: AuthToken, now_ms: I64) -> Bool {
 }
 
 /// Returns remaining milliseconds before token expiry, or 0 if already expired/revoked.
-fn remaining_ttl_ms(tok: AuthToken, now_ms: I64) -> I64 {
+fn remaining_ttl_ms(tok: AuthToken, now_ms: Int) -> Int {
   always valid_window: tok.expires_at_ms >= tok.issued_at_ms
   bind rem = when is_token_expired(tok, now_ms) {
     0
@@ -56,7 +64,7 @@ fn remaining_ttl_ms(tok: AuthToken, now_ms: I64) -> I64 {
 }
 
 /// Returns true iff `role_mask` has the power-of-two `role_bit` set (e.g. 1, 2, 4, 8).
-fn has_role_mask(role_mask: I64, role_bit: I64) -> Bool {
+fn has_role_mask(role_mask: Int, role_bit: Int) -> Bool {
   always non_neg_mask: role_mask >= 0
   always pos_role_bit: role_bit > 0
   never zero_role_bit: role_bit == 0
@@ -75,7 +83,7 @@ fn is_tenant_match(tok: AuthToken, cap: TenantCap) -> Bool {
 
 /// Evaluates principal authorization against a TenantCap at `now_ms`.
 /// Reason codes: 0 = Granted, 1 = ExpiredOrRevoked, 2 = TenantMismatch, 3 = MissingRole.
-fn authorize_principal(tok: AuthToken, cap: TenantCap, now_ms: I64) -> AuthVerdict {
+fn authorize_principal(tok: AuthToken, cap: TenantCap, now_ms: Int) -> AuthVerdict {
   always valid_window: tok.expires_at_ms >= tok.issued_at_ms
   always non_neg_mask: tok.role_mask >= 0
   always pos_role_bit: cap.required_role_bit > 0

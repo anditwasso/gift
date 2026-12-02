@@ -4,29 +4,33 @@
 
 /// Zero-alloc fixed-capacity container header for elements of type `T` with `0 <= len <= cap`.
 type BoundedVec<T> {
-  #1 len: I64
-  #2 cap: I64
-  #3 elem_size: I64
-  #4 high_water: I64
+  len: Int
+  cap: Int
+  elem_size: Int
+  high_water: Int
 }
 
 /// Zero-copy bounded slice span [offset, offset + count) over a BoundedVec<T>.
 type BoundedSlice<T> {
-  #1 offset: I64
-  #2 count: I64
-  #3 cap: I64
+  offset: Int
+  count: Int
+  cap: Int
 }
 
 /// Storage capability port for parameterized BoundedVec<T>.
 port BoundedStoragePort<T> {
-  fn capacity(h: BoundedVec<T>) -> I64
+  /// Port operation `capacity`.
+  fn capacity(h: BoundedVec<T>) -> Int
+  /// Port operation `can_push`.
   fn can_push(h: BoundedVec<T>) -> Bool
+  /// Port operation `reserve_slot`.
   fn reserve_slot(h: BoundedVec<T>) -> BoundedVec<T>
+  /// Port operation `pop_slot`.
   fn pop_slot(h: BoundedVec<T>) -> BoundedVec<T>
 }
 
 /// Creates a zero-length fixed-capacity BoundedVec<T> with verified positive capacity and element size.
-fn bounded_new<T>(cap: I64, elem_size: I64) -> BoundedVec<T> {
+fn bounded_new<T>(cap: Int, elem_size: Int) -> BoundedVec<T> {
   always pos_cap: cap > 0
   always pos_elem: elem_size > 0
   never zero_cap: cap <= 0
@@ -53,7 +57,7 @@ fn bounded_is_full<T>(h: BoundedVec<T>) -> Bool {
 }
 
 /// Returns the number of free slots remaining before capacity exhaustion.
-fn bounded_remaining<T>(h: BoundedVec<T>) -> I64 {
+fn bounded_remaining<T>(h: BoundedVec<T>) -> Int {
   always non_neg_len: h.len >= 0
   always within_cap: h.len <= h.cap
   never over_cap: h.len > h.cap
@@ -98,7 +102,7 @@ fn bounded_try_pop<T>(h: BoundedVec<T>) -> BoundedVec<T> {
 }
 
 /// Computes the exact active byte footprint of the stored elements.
-fn bounded_byte_footprint<T>(h: BoundedVec<T>) -> I64 {
+fn bounded_byte_footprint<T>(h: BoundedVec<T>) -> Int {
   always non_neg_len: h.len >= 0
   always pos_elem: h.elem_size > 0
   always within_cap: h.len <= h.cap
@@ -108,7 +112,7 @@ fn bounded_byte_footprint<T>(h: BoundedVec<T>) -> I64 {
 }
 
 /// Constructs a verified zero-copy BoundedSlice<T> [offset, offset + count) with 0 <= offset <= h.len.
-fn bounded_subspan<T>(h: BoundedVec<T>, offset: I64, count: I64) -> BoundedSlice<T> {
+fn bounded_subspan<T>(h: BoundedVec<T>, offset: Int, count: Int) -> BoundedSlice<T> {
   always non_neg_offset: offset >= 0
   always offset_in_len: offset <= h.len
   always non_neg_count: count >= 0

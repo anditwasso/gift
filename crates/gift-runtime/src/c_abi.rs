@@ -742,9 +742,13 @@ impl NativeHostRuntime {
     }
 
     /// Returns the full active ABI capability mask (OS capabilities intersected with host flags).
+    ///
+    /// Type-pins `OsCapabilities::to_bits()` to `u8` so any future widening beyond 32 bits
+    /// fails to compile rather than silently truncating capability bits.
     #[must_use]
     pub const fn effective_cap_mask(&self) -> u32 {
-        let mut mask = self.capabilities.to_bits() as u32;
+        let os_bits: u8 = self.capabilities.to_bits();
+        let mut mask = os_bits as u32;
         if self.arena_enabled {
             mask |= ABI_CAP_ARENA;
         }
@@ -752,6 +756,23 @@ impl NativeHostRuntime {
             mask |= ABI_CAP_SCHED;
         }
         mask
+    }
+
+    /// Checked variant of [`Self::effective_cap_mask`] returning `None` if the runtime is poisoned
+    /// or OS capability bits cannot widen losslessly into `u32`.
+    #[must_use]
+    pub fn checked_effective_cap_mask(&self) -> Option<u32> {
+        if self.poisoned {
+            return None;
+        }
+        let mut mask = u32::from(self.capabilities.to_bits());
+        if self.arena_enabled {
+            mask |= ABI_CAP_ARENA;
+        }
+        if self.sched_enabled {
+            mask |= ABI_CAP_SCHED;
+        }
+        Some(mask)
     }
 
     /// Returns the currently effective capability bitmask for a host-issued [`CapHandle`],

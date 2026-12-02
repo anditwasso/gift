@@ -370,7 +370,7 @@ impl X86Asm {
     def_x86_ops!(fixed:
         endbr64 => [0xF3, 0x0F, 0x1E, 0xFA], cqo => [0x48, 0x99],
         movzx_rax_al => [0x48, 0x0F, 0xB6, 0xC0], syscall => [0x0F, 0x05],
-        ud2 => [0x0F, 0x0B], ret => [0xC3],
+        ud2 => [0x0F, 0x0B], ret => [0xC3], mfence => [0x0F, 0xAE, 0xF0],
     );
     def_x86_ops!(op_r: push => 0x50, pop => 0x58);
     def_x86_ops!(rr:
@@ -842,7 +842,6 @@ const fn is_noop_opcode(op: Option<OpCode>) -> bool {
                 | OpCode::PotentialShift
                 | OpCode::EndLoan
                 | OpCode::Drop
-                | OpCode::Fence
         )
     )
 }
@@ -1747,9 +1746,19 @@ impl LowerCtx<'_> {
             .ok_or_else(|| format!("invalid UPQ opcode {:#04x} at node {node_idx}", node.op))?;
 
         match op {
-            op if is_noop_opcode(Some(op)) => {}
+            OpCode::Nop
+            | OpCode::Phi
+            | OpCode::Assume
+            | OpCode::ProofWitness
+            | OpCode::GhostEval
+            | OpCode::CostTick
+            | OpCode::PotentialShift
+            | OpCode::EndLoan
+            | OpCode::Drop => {}
 
-            OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot => {
+            OpCode::Fence => asm.mfence(),
+
+            OpCode::ConstUnit | OpCode::ZeroInit | OpCode::StackSlot | OpCode::ZoneBridge => {
                 self.emit_into(asm, node_idx, |a, dst| a.xor_r32(dst, dst));
             }
 
@@ -2130,7 +2139,7 @@ impl LowerCtx<'_> {
                 self.storage.emit_epilogue(asm, true);
             }
 
-            OpCode::Trap | OpCode::Unreachable => asm.ud2(),
+            OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort => asm.ud2(),
 
             OpCode::Assert => {
                 let cond_reg = self.operand_reg_or_load(asm, node.a, Reg::Rax)?;
@@ -2138,11 +2147,56 @@ impl LowerCtx<'_> {
                 asm.jcc(Cc::E, self.trap_label);
             }
 
-            other => {
+            OpCode::Switch
+            | OpCode::CallIndirect
+            | OpCode::ConstFloat
+            | OpCode::ConstSym
+            | OpCode::IntToFloat
+            | OpCode::FloatToInt
+            | OpCode::FAdd
+            | OpCode::FSub
+            | OpCode::FMul
+            | OpCode::FDiv
+            | OpCode::FNeg
+            | OpCode::FRem
+            | OpCode::FCmp
+            | OpCode::FieldAddr
+            | OpCode::IndexAddr
+            | OpCode::BorrowShared
+            | OpCode::BorrowMut
+            | OpCode::Alloc
+            | OpCode::DropReuse
+            | OpCode::ReuseConstruct
+            | OpCode::CowCheck
+            | OpCode::MemCopy
+            | OpCode::EnumNew
+            | OpCode::EnumTag
+            | OpCode::EnumPayload
+            | OpCode::ArrayNew
+            | OpCode::SliceNew
+            | OpCode::SliceLen
+            | OpCode::SliceGet
+            | OpCode::SliceSet
+            | OpCode::EffPerform
+            | OpCode::EffHandle
+            | OpCode::EffResume
+            | OpCode::EvidenceGet
+            | OpCode::EvidencePush
+            | OpCode::EvidencePop
+            | OpCode::ClosureNew
+            | OpCode::ClosureEnv
+            | OpCode::EpochBarrier
+            | OpCode::CtDeclassify
+            | OpCode::VecSplat
+            | OpCode::VecLoad
+            | OpCode::VecStore
+            | OpCode::VecBinOp
+            | OpCode::VecReduce
+            | OpCode::VecShuffle => {
                 return Err(format!(
                     "unsupported UPQ opcode {} ({:#04x}) in x86-64 lowering at node {node_idx}",
-                    other.name(),
-                    other.as_u8()
+                    op.name(),
+                    op.as_u8()
                 ));
             }
         }

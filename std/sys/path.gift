@@ -4,24 +4,27 @@
 
 /// Normalized path metadata tracking byte length, segment depth, and traversal flags.
 type PathMeta {
-  #1 byte_len: I64
-  #2 segment_count: I64
-  #3 is_abs: I64
-  #4 has_traversal: I64
+  byte_len: Int
+  segment_count: Int
+  is_abs: Int
+  has_traversal: Int
 }
 
 /// Path validation policy bounding byte length, directory depth, and absolute paths.
 type PathPolicy {
-  #1 max_bytes: I64
-  #2 max_depth: I64
-  #3 allow_abs: I64
+  max_bytes: Int
+  max_depth: Int
+  allow_abs: Int
 }
 
 /// Pure path normalization and canonicalization port.
 port PathPort {
-  fn normalize(path_id: I64) -> PathMeta
-  fn join_segments(base_id: I64, child_id: I64) -> PathMeta
-  fn canonicalize(path_id: I64) -> PathMeta
+  /// Port operation `normalize`.
+  fn normalize(path_id: Int) -> PathMeta
+  /// Port operation `join_segments`.
+  fn join_segments(base_id: Int, child_id: Int) -> PathMeta
+  /// Port operation `canonicalize`.
+  fn canonicalize(path_id: Int) -> PathMeta
 }
 
 /// Returns conservative cross-platform path limits (4096 bytes, 64 segments, relative-only).
@@ -37,7 +40,7 @@ fn default_path_policy() -> PathPolicy {
 }
 
 /// Returns true iff `byte` is a POSIX ('/' = 47) or Windows ('\\' = 92) path separator.
-fn is_path_separator(byte: I64) -> Bool {
+fn is_path_separator(byte: Int) -> Bool {
   when byte == 47 {
     true
   } else {
@@ -46,7 +49,7 @@ fn is_path_separator(byte: I64) -> Bool {
 }
 
 /// Returns true iff `byte` is a printable non-NUL ASCII path character (32..126).
-fn is_safe_path_byte(byte: I64) -> Bool {
+fn is_safe_path_byte(byte: Int) -> Bool {
   when byte < 32 {
     false
   } else {

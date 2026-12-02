@@ -153,7 +153,7 @@ cargo run --locked -p giftc -- eject examples/v1_showcase/01_payment_ledger.gift
   -o target/ejected_ledger
 ```
 
-For real-world business applications written in pure-intent Gift, explore [`examples/product_showcase/`](examples/product_showcase/) — **10 verified production-oriented domains** (`01`..`10`, 136 proved obligations) covering an i18n error catalog, order/inventory saga, multi-tenant RBAC, API rate limiter, webhook idempotency ledger, 3-way ledger reconciliation, clinical dosage safety, circuit breaker & retry saga, config schema validator, and multi-currency FX settlement. You can also edit and run Gift live in the browser via the 333 KB Wasm32 Playground ([`playground/`](playground/)).
+For real-world business applications written in pure-intent Gift, explore [`examples/product_showcase/`](examples/product_showcase/) — **10 verified production applications** (`01`..`10`, 136 proved obligations) covering an i18n error catalog, order/inventory saga, multi-tenant RBAC, API rate limiter, webhook idempotency ledger, 3-way ledger reconciliation, clinical dosage safety, circuit breaker & retry saga, config schema validator, and multi-currency FX settlement. You can also edit and run Gift live in the browser via the 333 KB Wasm32 Playground ([`playground/`](playground/)).
 
 ## Documentation & Architecture Navigation
 
@@ -170,9 +170,9 @@ Browse the full [Documentation Hub](docs/README.md) organized by [Diátaxis](htt
 
 ## Honest Engineering Status & Verification Boundaries
 
-Gift separates what is verified today from active engineering milestones and fundamental mathematical limits. Live crate counts, Wall 2 SLOC, and theorem inventories are generated in [System Snapshot](docs/generated/SYSTEM_SNAPSHOT.md); active work is tracked in [Project Status](PROJECT_STATUS.md), [Open Gaps](OPEN_GAPS.md), and [Roadmap](ROADMAP.md).
+Gift separates what is verified today from active engineering milestones and fundamental mathematical limits. Live crate counts, Wall 2 metrics, and theorem inventories are generated in [System Snapshot](docs/generated/SYSTEM_SNAPSHOT.md); active work is tracked in [Project Status](PROJECT_STATUS.md), [Open Gaps](OPEN_GAPS.md), and [Roadmap](ROADMAP.md).
 
-Assurance tiers follow the strict lattice `T0 < L1 < L2 < L2.5 < L3` owned canonically in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md#3-honest-assurance-matrix-verified-today-vs-tested-vs-open-t0t3): `T0` wire/const parity and `L2` live `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` verification pass live, `L1` (`96` Lean 4 files, `1,775` theorems, `0 sorry`) is a statically verified baseline, and `L2.5`/`L3` extraction and certified codegen remain open under [`GAP-V3-01`](OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
+Assurance tiers follow the strict lattice `T0 < L1 < L2 < L2.5 < L3` owned canonically in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md#3-honest-assurance-matrix-verified-today-vs-tested-vs-open-t0t3): `T0` wire/constant parity plus 3-level Fractal MECE verification (`S1`–`S6` minimal orthogonal quotient and [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) enforcing 101/101 `OpCode` exhaustive coverage) and `L2` live `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` checking (paired with the 6-submodule Rust-0 emitter in [`crates/gift-codegen/src/rust0/`](crates/gift-codegen/src/rust0/)) pass live; `L1` (`96` Lean 4 files, `1,775` theorems, `0 sorry`) runs live `lake build` in external CI ([`.github/workflows/lean4-and-mece-ci.yml`](.github/workflows/lean4-and-mece-ci.yml)) while local offline checks treat it as a static baseline; and `L2.5`/`L3` extraction and certified codegen remain open under [`GAP-V3-01`](OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
 
 ## Licensing
 

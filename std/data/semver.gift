@@ -4,19 +4,22 @@
 
 /// SemVer 2.0.0 tuple: prerelease == 0 denotes a stable release; > 0 denotes pre-release rank.
 type Semver {
-  #1 major: I64
-  #2 minor: I64
-  #3 patch: I64
-  #4 prerelease: I64
+  major: Int
+  minor: Int
+  patch: Int
+  prerelease: Int
 }
 
+/// Capability port `SemverPort`.
 port SemverPort {
-  fn compare(a: Semver, b: Semver) -> I64
+  /// Port operation `compare`.
+  fn compare(a: Semver, b: Semver) -> Int
+  /// Port operation `is_compatible`.
   fn is_compatible(req: Semver, cand: Semver) -> Bool
 }
 
 /// Constructs a validated SemVer 2.0.0 version with non-negative numeric components.
-fn semver_new(major: I64, minor: I64, patch: I64, prerelease: I64) -> Semver {
+fn semver_new(major: Int, minor: Int, patch: Int, prerelease: Int) -> Semver {
   always non_neg_major: major >= 0
   always non_neg_minor: minor >= 0
   always non_neg_patch: patch >= 0
@@ -39,17 +42,17 @@ fn semver_is_stable(v: Semver) -> Bool {
 
 /// Compares two SemVer 2.0.0 versions: -1 if a < b, 0 if equal, 1 if a > b.
 /// Per SemVer 2.0.0 Section 11, a normal release (prerelease == 0) has higher precedence than a pre-release.
-fn semver_cmp(a: Semver, b: Semver) -> I64 {
+fn semver_cmp(a: Semver, b: Semver) -> Int {
   when a.major < b.major {
-    0 - 1
+    -1
   } else when a.major > b.major {
     1
   } else when a.minor < b.minor {
-    0 - 1
+    -1
   } else when a.minor > b.minor {
     1
   } else when a.patch < b.patch {
-    0 - 1
+    -1
   } else when a.patch > b.patch {
     1
   } else when a.prerelease == b.prerelease {
@@ -57,9 +60,9 @@ fn semver_cmp(a: Semver, b: Semver) -> I64 {
   } else when a.prerelease == 0 {
     1
   } else when b.prerelease == 0 {
-    0 - 1
+    -1
   } else when a.prerelease < b.prerelease {
-    0 - 1
+    -1
   } else {
     1
   }

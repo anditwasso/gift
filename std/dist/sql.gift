@@ -2,26 +2,33 @@
 /// Zone: ZoneC | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `SqlQuery`.
 type SqlQuery {
-  #1 query_id: I64
-  #2 param_count: I64
-  #3 bound_params: I64
-  #4 has_raw_taint: I64
-  #5 read_only: I64
-  #6 timeout_ms: I64
+  query_id: Int
+  param_count: Int
+  bound_params: Int
+  has_raw_taint: Int
+  read_only: Int
+  timeout_ms: Int
 }
 
+/// Standard library type `SqlResultMeta`.
 type SqlResultMeta {
-  #1 rows_affected: I64
-  #2 row_count: I64
-  #3 status_code: I64
+  rows_affected: Int
+  row_count: Int
+  status_code: Int
 }
 
+/// Capability port `SqlPort`.
 port SqlPort {
-  fn prepare(query_hash: I64, param_count: I64) -> SqlQuery
+  /// Port operation `prepare`.
+  fn prepare(query_hash: Int, param_count: Int) -> SqlQuery
+  /// Port operation `execute_query`.
   fn execute_query(q: SqlQuery) -> SqlResultMeta
+  /// Port operation `execute_write`.
   fn execute_write(q: SqlQuery) -> SqlResultMeta
-  fn close_cursor(query_id: I64) -> Bool
+  /// Port operation `close_cursor`.
+  fn close_cursor(query_id: Int) -> Bool
 }
 
 /// Returns true iff the query carries zero raw untrusted string interpolation taint.
@@ -72,7 +79,7 @@ fn bind_next_param(q: SqlQuery) -> SqlQuery {
 }
 
 /// Returns true iff a write query is permitted under the active transaction's write flag.
-fn is_write_permitted(q: SqlQuery, tx_writable: I64) -> Bool {
+fn is_write_permitted(q: SqlQuery, tx_writable: Int) -> Bool {
   when can_execute_safe(q) {
     when q.read_only == 1 {
       true

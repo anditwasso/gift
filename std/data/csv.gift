@@ -2,30 +2,37 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `CsvConfig`.
 type CsvConfig {
-  #1 delimiter: I64
-  #2 quote_byte: I64
-  #3 max_columns: I64
-  #4 max_field_bytes: I64
+  delimiter: Int
+  quote_byte: Int
+  max_columns: Int
+  max_field_bytes: Int
 }
 
+/// Standard library type `CsvCursor`.
 type CsvCursor {
-  #1 row_index: I64
-  #2 col_index: I64
-  #3 field_bytes: I64
-  #4 in_quotes: I64
+  row_index: Int
+  col_index: Int
+  field_bytes: Int
+  in_quotes: Int
 }
 
+/// Standard library type `CsvFieldSpan`.
 type CsvFieldSpan {
-  #1 row: I64
-  #2 col: I64
-  #3 start: I64
-  #4 len: I64
+  row: Int
+  col: Int
+  start: Int
+  len: Int
 }
 
+/// Capability port `CsvReaderPort`.
 port CsvReaderPort {
+  /// Port operation `config`.
   fn config() -> CsvConfig
+  /// Port operation `commit_field`.
   fn commit_field(cur: CsvCursor, cfg: CsvConfig) -> CsvCursor
+  /// Port operation `finish_row`.
   fn finish_row(cur: CsvCursor) -> CsvCursor
 }
 
@@ -55,17 +62,17 @@ fn csv_cursor_start() -> CsvCursor {
 }
 
 /// Returns true iff byte matches the configured field delimiter.
-fn csv_is_delimiter(byte: I64, cfg: CsvConfig) -> Bool {
+fn csv_is_delimiter(byte: Int, cfg: CsvConfig) -> Bool {
   byte == cfg.delimiter
 }
 
 /// Returns true iff byte matches the configured quote character.
-fn csv_is_quote(byte: I64, cfg: CsvConfig) -> Bool {
+fn csv_is_quote(byte: Int, cfg: CsvConfig) -> Bool {
   byte == cfg.quote_byte
 }
 
 /// Returns true iff byte is CR (13) or LF (10).
-fn csv_is_line_break(byte: I64) -> Bool {
+fn csv_is_line_break(byte: Int) -> Bool {
   when byte == 10 { true } else { byte == 13 }
 }
 

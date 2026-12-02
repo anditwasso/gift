@@ -2,39 +2,45 @@
 /// Zone: ZoneB | Capability: AllowFs
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `LedgerTriplet`.
 type LedgerTriplet {
-  #1 internal_cents: I64
-  #2 gateway_cents: I64
-  #3 bank_cents: I64
-  #4 tolerance_cents: I64
+  internal_cents: Int
+  gateway_cents: Int
+  bank_cents: Int
+  tolerance_cents: Int
 }
 
 /// Saga state codes: 0 = Running, 1 = Committed, 2 = Compensating, 3 = Compensated, 4 = Failed.
 type SagaStep {
-  #1 saga_id: I64
-  #2 step_index: I64
-  #3 total_steps: I64
-  #4 state: I64
-  #5 compensated_steps: I64
+  saga_id: Int
+  step_index: Int
+  total_steps: Int
+  state: Int
+  compensated_steps: Int
 }
 
 /// Action codes: 0 = Matched, 1 = InvestigateGatewayDiff, 2 = InvestigateBankDiff, 3 = EscalateBothDiffs.
 type ReconcileVerdict {
-  #1 matched: Bool
-  #2 internal_gateway_diff: I64
-  #3 gateway_bank_diff: I64
-  #4 action_code: I64
+  matched: Bool
+  internal_gateway_diff: Int
+  gateway_bank_diff: Int
+  action_code: Int
 }
 
+/// Capability port `ReconcilePort`.
 port ReconcilePort {
-  fn load_triplet(batch_id: I64) -> LedgerTriplet
-  fn record_discrepancy(batch_id: I64, verdict: ReconcileVerdict) -> Bool
+  /// Port operation `load_triplet`.
+  fn load_triplet(batch_id: Int) -> LedgerTriplet
+  /// Port operation `record_discrepancy`.
+  fn record_discrepancy(batch_id: Int, verdict: ReconcileVerdict) -> Bool
+  /// Port operation `advance_saga`.
   fn advance_saga(saga: SagaStep) -> SagaStep
-  fn trigger_compensation(saga_id: I64) -> SagaStep
+  /// Port operation `trigger_compensation`.
+  fn trigger_compensation(saga_id: Int) -> SagaStep
 }
 
 /// Returns the non-negative absolute difference between two ledger balances.
-fn abs_diff(a: I64, b: I64) -> I64 {
+fn abs_diff(a: Int, b: Int) -> Int {
   bind d = when a >= b { a - b } else { b - a }
   keep non_neg_diff: d >= 0
   d
@@ -71,7 +77,7 @@ fn evaluate_triplet(t: LedgerTriplet) -> ReconcileVerdict {
 }
 
 /// Returns true iff transitioning a saga from `from_state` to `to_state` is legal.
-fn can_transition_saga(from_state: I64, to_state: I64) -> Bool {
+fn can_transition_saga(from_state: Int, to_state: Int) -> Bool {
   when from_state == 0 {
     when to_state == 1 { true } else { to_state == 2 }
   } else when from_state == 2 {

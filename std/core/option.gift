@@ -4,8 +4,8 @@
 
 /// Parameterized null-free optional value: has_value 1 = Some, 0 = None.
 type Option<T> {
-  #1 has_value: I64
-  #2 value: T
+  has_value: Int
+  value: T
 }
 
 /// Constructs a present Option<T> carrying `val`.
@@ -44,7 +44,7 @@ fn unwrap_or<T>(opt: Option<T>, fallback: T) -> T {
 }
 
 /// Keeps the value only when present and non-negative, otherwise returns None.
-fn filter_non_neg(opt: Option<I64>) -> Option<I64> {
+fn filter_non_neg(opt: Option<Int>) -> Option<Int> {
   always valid_flag_lo: opt.has_value >= 0
   never invalid_flag_hi: opt.has_value > 1
   when opt.has_value == 1 {

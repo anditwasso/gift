@@ -4,19 +4,19 @@
 
 /// Fixed-scale base-10 decimal representing mantissa * 10^(-scale), 0 <= scale <= 18.
 type Decimal {
-  #1 mantissa: I64
-  #2 scale: I64
+  mantissa: Int
+  scale: Int
 }
 
 /// Decomposed integer and fractional components of a Decimal value.
 type DecimalParts {
-  #1 whole: I64
-  #2 frac: I64
-  #3 scale: I64
+  whole: Int
+  frac: Int
+  scale: Int
 }
 
 /// Computes 10^exp for bounded decimal scale exponents 0 <= exp <= 18.
-fn pow10_i64(exp: I64) -> I64 {
+fn pow10_i64(exp: Int) -> Int {
   always valid_lo: exp >= 0
   always valid_hi: exp <= 18
   never negative_exp: exp < 0
@@ -31,7 +31,7 @@ fn pow10_i64(exp: I64) -> I64 {
 }
 
 /// Constructs a scale-validated Decimal with 0 <= scale <= 18.
-fn decimal_new(mantissa: I64, scale: I64) -> Decimal {
+fn decimal_new(mantissa: Int, scale: Int) -> Decimal {
   always valid_scale_lo: scale >= 0
   always valid_scale_hi: scale <= 18
   never negative_scale: scale < 0
@@ -43,7 +43,7 @@ fn decimal_new(mantissa: I64, scale: I64) -> Decimal {
 }
 
 /// Constructs a zero Decimal at the given scale.
-fn decimal_zero(scale: I64) -> Decimal {
+fn decimal_zero(scale: Int) -> Decimal {
   always valid_scale_lo: scale >= 0
   always valid_scale_hi: scale <= 18
   bind d = Decimal { mantissa: 0, scale: scale }
@@ -55,7 +55,7 @@ fn decimal_zero(scale: I64) -> Decimal {
 fn decimal_neg(d: Decimal) -> Decimal {
   always valid_scale_lo: d.scale >= 0
   always valid_scale_hi: d.scale <= 18
-  bind out = Decimal { mantissa: 0 - d.mantissa, scale: d.scale }
+  bind out = Decimal { mantissa: -d.mantissa, scale: d.scale }
   keep same_scale: out.scale == d.scale
   out
 }
@@ -81,7 +81,7 @@ fn decimal_sub_same_scale(a: Decimal, b: Decimal) -> Decimal {
 }
 
 /// Scales a Decimal upward to `target_scale >= d.scale` without rounding.
-fn decimal_rescale_up(d: Decimal, target_scale: I64) -> Decimal {
+fn decimal_rescale_up(d: Decimal, target_scale: Int) -> Decimal {
   always valid_lo: d.scale >= 0
   always monotone_scale: target_scale >= d.scale
   always bounded_target: target_scale <= 18

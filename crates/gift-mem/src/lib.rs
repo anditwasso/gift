@@ -17,6 +17,7 @@ pub mod place_trie;
 pub use driver::{
     MemCheckReport, ObservabilityProjection, PerceusReuseDecision, PerceusReuseKind,
     StackIntervalBound, ZONE_A_MAX_STACK_BYTES, check_upq_function_mem, check_upq_module_mem,
+    module_mem_observability_json,
 };
 
 /// Bit 0 (`0b01`): value may be initialized (`I_may`).

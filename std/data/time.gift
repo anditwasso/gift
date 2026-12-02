@@ -2,29 +2,36 @@
 /// Zone: ZoneB | Capability: AllowClock
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `Instant`.
 type Instant {
-  #1 mono_nanos: I64
+  mono_nanos: Int
 }
 
+/// Standard library type `Timestamp`.
 type Timestamp {
-  #1 unix_secs: I64
-  #2 subsec_nanos: I64
+  unix_secs: Int
+  subsec_nanos: Int
 }
 
+/// Standard library type `CivilDate`.
 type CivilDate {
-  #1 year: I64
-  #2 month: I64
-  #3 day: I64
+  year: Int
+  month: Int
+  day: Int
 }
 
+/// Capability port `ClockPort`.
 port ClockPort {
+  /// Port operation `now_monotonic`.
   fn now_monotonic() -> Instant
+  /// Port operation `now_utc`.
   fn now_utc() -> Timestamp
-  fn elapsed_nanos(earlier: Instant, later: Instant) -> I64
+  /// Port operation `elapsed_nanos`.
+  fn elapsed_nanos(earlier: Instant, later: Instant) -> Int
 }
 
 /// Constructs a normalized UTC Unix timestamp with subsec_nanos in [0, 999_999_999].
-fn timestamp_new(unix_secs: I64, subsec_nanos: I64) -> Timestamp {
+fn timestamp_new(unix_secs: Int, subsec_nanos: Int) -> Timestamp {
   always non_neg_subsec: subsec_nanos >= 0
   always subsec_lt_sec: subsec_nanos < 1000000000
   never overflow_subsec: subsec_nanos >= 1000000000
@@ -34,7 +41,7 @@ fn timestamp_new(unix_secs: I64, subsec_nanos: I64) -> Timestamp {
 }
 
 /// Computes non-negative elapsed monotonic nanoseconds between two instants.
-fn instant_elapsed(earlier: Instant, later: Instant) -> I64 {
+fn instant_elapsed(earlier: Instant, later: Instant) -> Int {
   always non_neg_earlier: earlier.mono_nanos >= 0
   always monotonic_order: later.mono_nanos >= earlier.mono_nanos
   never clock_regression: later.mono_nanos < earlier.mono_nanos
@@ -44,7 +51,7 @@ fn instant_elapsed(earlier: Instant, later: Instant) -> I64 {
 }
 
 /// Advances a monotonic instant forward by `delta_nanos`.
-fn instant_advance(t: Instant, delta_nanos: I64) -> Instant {
+fn instant_advance(t: Instant, delta_nanos: Int) -> Instant {
   always non_neg_t: t.mono_nanos >= 0
   always non_neg_delta: delta_nanos >= 0
   never backward_step: delta_nanos < 0
@@ -54,7 +61,7 @@ fn instant_advance(t: Instant, delta_nanos: I64) -> Instant {
 }
 
 /// Shifts a UTC timestamp by `delta_secs` while preserving normalized sub-second nanos.
-fn timestamp_add_secs(ts: Timestamp, delta_secs: I64) -> Timestamp {
+fn timestamp_add_secs(ts: Timestamp, delta_secs: Int) -> Timestamp {
   always subsec_lo: ts.subsec_nanos >= 0
   always subsec_hi: ts.subsec_nanos < 1000000000
   bind out = Timestamp {
@@ -66,7 +73,7 @@ fn timestamp_add_secs(ts: Timestamp, delta_secs: I64) -> Timestamp {
 }
 
 /// Returns true iff `year` is a Gregorian leap year.
-fn is_leap_year(year: I64) -> Bool {
+fn is_leap_year(year: Int) -> Bool {
   when year % 400 == 0 {
     true
   } else when year % 100 == 0 {
@@ -77,7 +84,7 @@ fn is_leap_year(year: I64) -> Bool {
 }
 
 /// Returns the number of calendar days in (year, month) for month in [1, 12].
-fn days_in_month(year: I64, month: I64) -> I64 {
+fn days_in_month(year: Int, month: Int) -> Int {
   always month_lo: month >= 1
   always month_hi: month <= 12
   never invalid_month: month < 1

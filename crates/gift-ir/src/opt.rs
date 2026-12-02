@@ -105,8 +105,11 @@ fn is_dce_root(node: &UpqNode) -> bool {
     }
     let pinned = NodeFlags::IS_TERMINATOR
         | NodeFlags::IS_CFG_PINNED
+        | NodeFlags::IS_CT_SECRET
         | NodeFlags::HAS_UNWIND_EDGE
-        | NodeFlags::HAS_COV_HOOK;
+        | NodeFlags::HAS_COV_HOOK
+        | NodeFlags::HAS_PROOF_OBL
+        | NodeFlags::HAS_RES_CONS;
     op.is_terminator()
         || !op.is_pure()
         || (node.flags & NodeFlags::IS_PURE) == 0
@@ -122,6 +125,7 @@ fn is_dce_root(node: &UpqNode) -> bool {
                 | OpCode::Assume
                 | OpCode::EffPerform
                 | OpCode::EffHandle
+                | OpCode::FloatToInt
         )
 }
 

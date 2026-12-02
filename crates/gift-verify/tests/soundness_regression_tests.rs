@@ -1,21 +1,23 @@
-//! Soundness regression tests for `gift-verify` (`vc_gen` and `decide_hole`).
+#![forbid(unsafe_code)]
+//! Soundness regression tests for `gift-verify` (`vc_gen`, `smtlib`, `portfolio`, and `decide_hole`).
 //!
 //! Verifies fail-closed cross-contract contradiction detection in
 //! `verify_module_vc_pipeline`, preservation of valid contracts (including
-//! `examples/product_showcase/01_i18n_error_catalog.gift`), deterministic IR
-//! summary extraction (`extract_fn_ir_summary`), fail-closed contract parsing
-//! (`parse_contract_expr_strict`), and fail-closed `Unknown` handling in
-//! `solve_decide_hole` and its MARCO MUS oracle.
+//! `examples/product_showcase/01_i18n_error_catalog.gift`), deterministic 101-opcode
+//! IR summary extraction (`extract_fn_ir_summary`), fail-closed contract parsing
+//! (`parse_contract_expr_strict`), fail-closed `SolverPortfolio` behavior on
+//! nonlinear and budget-exhausted obligations, and fail-closed `Unknown` handling
+//! in `solve_decide_hole` and its MARCO MUS oracle.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use gift_ir::module::{ContractDef, IrTypeInfo, TY_I64, UpqModule};
+use gift_ir::module::{ContractDef, IrTypeInfo, TY_BOOL, TY_I64, TY_UNIT, UpqModule};
 use gift_ir::span::DebugSpan;
 use gift_ir::upq::{
-    MultGrade, NodeFlags, NodeMeta, OpCode, OperandEnc, TypeId, UnwindTier, UpqFunctionArena,
-    UpqNode, ZoneTag,
+    MultGrade, NodeFlags, NodeId, NodeMeta, OpCode, OperandEnc, TypeId, UnwindTier,
+    UpqFunctionArena, UpqNode, ZoneTag,
 };
 
 use gift_verify::decide_hole::{
@@ -23,7 +25,8 @@ use gift_verify::decide_hole::{
 };
 use gift_verify::gfc3_emit::{GFC3_FLAG_REQ_ANTI_TAUT, GFC3_MAGIC};
 use gift_verify::marco_mus::ConstraintId;
-use gift_verify::smtlib::{Term, parse_contract_expr_strict};
+use gift_verify::portfolio::{PortfolioVerdict, SolverPortfolio, VerificationFailure};
+use gift_verify::smtlib::{SmtLogic, SmtScript, Sort, Term, parse_contract_expr_strict};
 use gift_verify::vc_gen::{VcGenError, extract_fn_ir_summary, verify_module_vc_pipeline};
 use gift_verify::{UnknownReason, VerifyBudget};
 
@@ -384,6 +387,272 @@ fn extract_fn_ir_summary_oob_and_strict_parser_valid_contracts() {
         assert!(
             !matches!(term, Term::ConstBool(true) | Term::ConstInt(0)),
             "valid relational contract `{expr}` must not collapse to a trivial literal"
+        );
+    }
+}
+
+#[test]
+fn extract_fn_ir_summary_covers_extended_scalar_select_tuple_and_enum_opcodes() {
+    let mut module = UpqModule::new("ir_summary_101_opcodes");
+    module.intern_default_types();
+    let fn_def_id = 7u64;
+    module
+        .fn_param_names
+        .insert(fn_def_id, vec![String::from("x")]);
+
+    let mut arena = UpqFunctionArena::new(fn_def_id, 1);
+    let inline_meta = NodeMeta::pack(
+        ZoneTag::ZoneA,
+        UnwindTier::NoUnwind,
+        MultGrade::Unrestricted,
+        OperandEnc::Inline3,
+    );
+    let span = DebugSpan { start: 0, end: 8 };
+
+    let n_x = arena.push_node(
+        UpqNode::new(OpCode::Param, inline_meta, NodeFlags::EMPTY, 0, 0, 0),
+        TY_I64,
+        span,
+    );
+    let n_two = arena.push_node(
+        UpqNode::with_imm64(
+            OpCode::ConstInt,
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY,
+            2,
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    let n_flag = arena.push_node(
+        UpqNode::new(OpCode::ConstBool, inline_meta, NodeFlags::EMPTY, 1, 0, 0),
+        TY_BOOL,
+        span,
+    );
+    let n_zero = arena.push_node(
+        UpqNode::new(OpCode::ZeroInit, inline_meta, NodeFlags::EMPTY, 0, 0, 0),
+        TY_I64,
+        span,
+    );
+    let n_neg = arena.push_node(
+        UpqNode::new(OpCode::INeg, inline_meta, NodeFlags::EMPTY, n_x.raw(), 0, 0),
+        TY_I64,
+        span,
+    );
+    let n_q = arena.push_node(
+        UpqNode::new(
+            OpCode::IDivS,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_x.raw(),
+            n_two.raw(),
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    let n_r = arena.push_node(
+        UpqNode::new(
+            OpCode::IRemS,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_x.raw(),
+            n_two.raw(),
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    let n_chosen = arena.push_node(
+        UpqNode::new(
+            OpCode::Select,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_flag.raw(),
+            n_neg.raw(),
+            n_q.raw(),
+        ),
+        TY_I64,
+        span,
+    );
+    let n_pair = arena.push_node(
+        UpqNode::new(
+            OpCode::TupleNew,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_q.raw(),
+            n_r.raw(),
+            NodeId::NONE.raw(),
+        ),
+        TY_I64,
+        span,
+    );
+    let n_first = arena.push_node(
+        UpqNode::new(
+            OpCode::TupleProj,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_pair.raw(),
+            0,
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    let n_status = arena.push_node(
+        UpqNode::new(
+            OpCode::EnumNew,
+            inline_meta,
+            NodeFlags::EMPTY,
+            2,
+            n_r.raw(),
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    let n_tag = arena.push_node(
+        UpqNode::new(
+            OpCode::EnumTag,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_status.raw(),
+            0,
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    let n_payload = arena.push_node(
+        UpqNode::new(
+            OpCode::EnumPayload,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_status.raw(),
+            0,
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    // Non-scalar structural/control/proof opcodes must be handled explicitly without spurious equations.
+    let _ = arena.push_node(
+        UpqNode::new(OpCode::Nop, inline_meta, NodeFlags::EMPTY, 0, 0, 0),
+        TY_UNIT,
+        span,
+    );
+    let _ = arena.push_node(
+        UpqNode::new(OpCode::CostTick, inline_meta, NodeFlags::EMPTY, 1, 0, 0),
+        TY_UNIT,
+        span,
+    );
+    let _ = arena.push_node(
+        UpqNode::new(OpCode::Fence, inline_meta, NodeFlags::EMPTY, 0, 0, 0),
+        TY_UNIT,
+        span,
+    );
+
+    let mut locals = BTreeMap::new();
+    locals.insert(n_two.raw(), String::from("two"));
+    locals.insert(n_flag.raw(), String::from("flag"));
+    locals.insert(n_zero.raw(), String::from("zero"));
+    locals.insert(n_neg.raw(), String::from("neg_x"));
+    locals.insert(n_q.raw(), String::from("q"));
+    locals.insert(n_r.raw(), String::from("r"));
+    locals.insert(n_chosen.raw(), String::from("chosen"));
+    locals.insert(n_pair.raw(), String::from("pair"));
+    locals.insert(n_first.raw(), String::from("first"));
+    locals.insert(n_status.raw(), String::from("status"));
+    locals.insert(n_tag.raw(), String::from("tag"));
+    locals.insert(n_payload.raw(), String::from("payload"));
+    module.fn_local_names.insert(fn_def_id, locals);
+    module.functions.push(arena);
+
+    let facts = extract_fn_ir_summary(&module, 0);
+    assert_eq!(facts, extract_fn_ir_summary(&module, 0));
+    assert!(facts.iter().any(|f| f == "flag == true"));
+    assert!(facts.iter().any(|f| f == "zero == 0"));
+    assert!(facts.iter().any(|f| f == "neg_x == (0 - x)"));
+    assert!(facts.iter().any(|f| f == "q == (x / two)"));
+    assert!(facts.iter().any(|f| f == "r == (x % two)"));
+    assert!(
+        facts
+            .iter()
+            .any(|f| f == "chosen == (when flag { neg_x } else { q })")
+    );
+    assert!(facts.iter().any(|f| f == "pair.f0 == q"));
+    assert!(facts.iter().any(|f| f == "pair.f1 == r"));
+    assert!(facts.iter().any(|f| f == "pair == Tuple(q, r)"));
+    assert!(facts.iter().any(|f| f == "first == pair.f0"));
+    assert!(facts.iter().any(|f| f == "status.tag == 2"));
+    assert!(facts.iter().any(|f| f == "tag == status.tag"));
+    assert!(facts.iter().any(|f| f == "payload == status.payload"));
+}
+
+#[test]
+fn portfolio_builtin_fails_closed_on_nonlinear_and_exhausted_budget() {
+    let portfolio = SolverPortfolio::builtin_only(true);
+
+    // 1. Nonlinear conjecture cannot be decided by Tier-1 QF_LIA engine -> must fail closed.
+    let mut nonlinear_script = SmtScript::new(SmtLogic::QfLia);
+    nonlinear_script.declare_const("x", Sort::Int);
+    let nonlinear_conjecture =
+        Term::ge(Term::mul(Term::var("x"), Term::var("x")), Term::int_val(0));
+    let mut budget = VerifyBudget::tier1_default();
+    let verdict = portfolio.verify_validity(&nonlinear_script, &nonlinear_conjecture, &mut budget);
+    assert!(
+        !verdict.is_verified(),
+        "nonlinear obligation must never be falsely certified as Verified"
+    );
+    assert!(
+        matches!(
+            verdict,
+            PortfolioVerdict::Failed {
+                failure: VerificationFailure::UnknownVerdict { .. },
+                ..
+            }
+        ),
+        "expected UnknownVerdict for nonlinear obligation, got {verdict:?}"
+    );
+
+    // 2. Exhausted budget must fail closed even on a simple linear obligation.
+    let mut linear_script = SmtScript::new(SmtLogic::QfLia);
+    linear_script.declare_const("x", Sort::Int);
+    linear_script.assert(Term::ge(Term::var("x"), Term::int_val(0)));
+    let mut exhausted = VerifyBudget {
+        max_op_count: 0,
+        max_rlimit: 0,
+        used_op_count: 0,
+        used_rlimit: 0,
+    };
+    let linear_verdict = portfolio.verify_validity(
+        &linear_script,
+        &Term::ge(Term::var("x"), Term::int_val(0)),
+        &mut exhausted,
+    );
+    assert!(
+        !linear_verdict.is_verified(),
+        "zero-budget portfolio query must fail closed instead of certifying Verified"
+    );
+}
+
+#[test]
+fn vc_pipeline_fails_closed_on_malformed_and_overflowing_contracts() {
+    for (label, bad_expr) in [
+        ("overflow_lit", "x == 999999999999999999999999999999"),
+        ("unclosed_paren", "(x >= 0"),
+    ] {
+        let mut module = UpqModule::new("malformed_contract_mod");
+        module.contracts.push(contract("always", label, bad_expr));
+        let mut budget = VerifyBudget::tier1_default();
+        let err = verify_module_vc_pipeline(&module, [0x55u8; 32], None, &mut budget)
+            .expect_err("malformed contract must fail closed without issuing a GFC3 cert");
+        assert!(
+            matches!(err, VcGenError::ParseError { .. }),
+            "expected VcGenError::ParseError for `{bad_expr}`, got {err:?}"
         );
     }
 }

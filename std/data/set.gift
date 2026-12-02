@@ -4,28 +4,31 @@
 
 /// Parameterized deterministic ordered set metadata for element type `T` (`0 <= len <= cap`).
 type OrderedSet<T> {
-  #1 len: I64
-  #2 cap: I64
-  #3 min_key: I64
-  #4 max_key: I64
+  len: Int
+  cap: Int
+  min_key: Int
+  max_key: Int
 }
 
 /// Inclusive range envelope for elements of type `T`.
 type SetBounds<T> {
-  #1 lo: I64
-  #2 hi: I64
-  #3 count: I64
+  lo: Int
+  hi: Int
+  count: Int
 }
 
 /// Ordered set capability port parameterized by `T`.
 port OrderedSetPort<T> {
-  fn set_len(s: OrderedSet<T>) -> I64
-  fn record_insert(s: OrderedSet<T>, key: I64) -> OrderedSet<T>
+  /// Port operation `set_len`.
+  fn set_len(s: OrderedSet<T>) -> Int
+  /// Port operation `record_insert`.
+  fn record_insert(s: OrderedSet<T>, key: Int) -> OrderedSet<T>
+  /// Port operation `record_remove`.
   fn record_remove(s: OrderedSet<T>) -> OrderedSet<T>
 }
 
 /// Creates an empty deterministic OrderedSet<T> with positive fixed capacity.
-fn set_new<T>(cap: I64) -> OrderedSet<T> {
+fn set_new<T>(cap: Int) -> OrderedSet<T> {
   always pos_cap: cap > 0
   never zero_cap: cap <= 0
   bind s = OrderedSet {
@@ -45,7 +48,7 @@ fn set_is_empty<T>(s: OrderedSet<T>) -> Bool {
 }
 
 /// Returns the number of additional distinct keys the set can hold before resizing.
-fn set_remaining<T>(s: OrderedSet<T>) -> I64 {
+fn set_remaining<T>(s: OrderedSet<T>) -> Int {
   always non_neg_len: s.len >= 0
   always within_cap: s.len <= s.cap
   never over_cap: s.len > s.cap
@@ -55,7 +58,7 @@ fn set_remaining<T>(s: OrderedSet<T>) -> I64 {
 }
 
 /// Returns true iff `key` falls within the inclusive [min_key, max_key] envelope of a non-empty set.
-fn set_in_key_envelope<T>(s: OrderedSet<T>, key: I64) -> Bool {
+fn set_in_key_envelope<T>(s: OrderedSet<T>, key: Int) -> Bool {
   when s.len == 0 {
     false
   } else when key < s.min_key {
@@ -66,7 +69,7 @@ fn set_in_key_envelope<T>(s: OrderedSet<T>, key: I64) -> Bool {
 }
 
 /// Records insertion of a distinct key and updates the [min_key, max_key] envelope.
-fn set_record_insert<T>(s: OrderedSet<T>, key: I64) -> OrderedSet<T> {
+fn set_record_insert<T>(s: OrderedSet<T>, key: Int) -> OrderedSet<T> {
   always non_neg_len: s.len >= 0
   always has_space: s.len < s.cap
   never full_insert: s.len >= s.cap
@@ -113,7 +116,7 @@ fn set_record_remove<T>(s: OrderedSet<T>) -> OrderedSet<T> {
 }
 
 /// Returns the tight cardinality upper bound for the union of sets `a` and `b`.
-fn set_union_upper_bound<T>(a: OrderedSet<T>, b: OrderedSet<T>) -> I64 {
+fn set_union_upper_bound<T>(a: OrderedSet<T>, b: OrderedSet<T>) -> Int {
   always a_non_neg: a.len >= 0
   always b_non_neg: b.len >= 0
   bind bound = a.len + b.len
@@ -122,7 +125,7 @@ fn set_union_upper_bound<T>(a: OrderedSet<T>, b: OrderedSet<T>) -> I64 {
 }
 
 /// Returns the tight cardinality upper bound for the intersection of sets `a` and `b`.
-fn set_intersection_upper_bound<T>(a: OrderedSet<T>, b: OrderedSet<T>) -> I64 {
+fn set_intersection_upper_bound<T>(a: OrderedSet<T>, b: OrderedSet<T>) -> Int {
   always a_non_neg: a.len >= 0
   always b_non_neg: b.len >= 0
   bind bound = when a.len <= b.len { a.len } else { b.len }

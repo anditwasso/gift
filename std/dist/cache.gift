@@ -2,38 +2,45 @@
 /// Zone: ZoneB | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `CacheEntry`.
 type CacheEntry {
-  #1 key_hash: I64
-  #2 value_hash: I64
-  #3 created_at_ms: I64
-  #4 ttl_ms: I64
-  #5 stale_grace_ms: I64
-  #6 size_bytes: I64
+  key_hash: Int
+  value_hash: Int
+  created_at_ms: Int
+  ttl_ms: Int
+  stale_grace_ms: Int
+  size_bytes: Int
 }
 
+/// Standard library type `CacheQuota`.
 type CacheQuota {
-  #1 max_entries: I64
-  #2 current_entries: I64
-  #3 max_bytes: I64
-  #4 used_bytes: I64
+  max_entries: Int
+  current_entries: Int
+  max_bytes: Int
+  used_bytes: Int
 }
 
 /// Lookup classification: state 1 = Fresh, 2 = StaleUsable, 3 = Expired.
 type CacheLookup {
-  #1 state: I64
-  #2 age_ms: I64
-  #3 remaining_ms: I64
+  state: Int
+  age_ms: Int
+  remaining_ms: Int
 }
 
+/// Capability port `CachePort`.
 port CachePort {
-  fn get_meta(key_hash: I64) -> CacheEntry
+  /// Port operation `get_meta`.
+  fn get_meta(key_hash: Int) -> CacheEntry
+  /// Port operation `put_meta`.
   fn put_meta(entry: CacheEntry) -> Bool
-  fn invalidate(key_hash: I64) -> Bool
-  fn evict_expired(now_ms: I64) -> I64
+  /// Port operation `invalidate`.
+  fn invalidate(key_hash: Int) -> Bool
+  /// Port operation `evict_expired`.
+  fn evict_expired(now_ms: Int) -> Int
 }
 
 /// Returns true iff the cache entry is strictly within its fresh TTL at `now_ms`.
-fn is_ttl_valid(entry: CacheEntry, now_ms: I64) -> Bool {
+fn is_ttl_valid(entry: CacheEntry, now_ms: Int) -> Bool {
   always pos_ttl: entry.ttl_ms > 0
   never non_pos_ttl: entry.ttl_ms <= 0
   when now_ms < entry.created_at_ms {
@@ -44,7 +51,7 @@ fn is_ttl_valid(entry: CacheEntry, now_ms: I64) -> Bool {
 }
 
 /// Returns true iff the cache entry is past fresh TTL but still within stale-while-revalidate grace.
-fn is_stale_usable(entry: CacheEntry, now_ms: I64) -> Bool {
+fn is_stale_usable(entry: CacheEntry, now_ms: Int) -> Bool {
   always pos_ttl: entry.ttl_ms > 0
   always non_neg_grace: entry.stale_grace_ms >= 0
   when now_ms < entry.created_at_ms {
@@ -60,7 +67,7 @@ fn is_stale_usable(entry: CacheEntry, now_ms: I64) -> Bool {
 }
 
 /// Classifies a cache entry as Fresh (1), StaleUsable (2), or Expired (3).
-fn classify_entry(entry: CacheEntry, now_ms: I64) -> CacheLookup {
+fn classify_entry(entry: CacheEntry, now_ms: Int) -> CacheLookup {
   always pos_ttl: entry.ttl_ms > 0
   always non_neg_grace: entry.stale_grace_ms >= 0
   always monotonic_now: now_ms >= entry.created_at_ms
@@ -77,7 +84,7 @@ fn classify_entry(entry: CacheEntry, now_ms: I64) -> CacheLookup {
 }
 
 /// Returns true iff admitting an item of `item_bytes` fits within entry and byte quotas.
-fn can_admit(quota: CacheQuota, item_bytes: I64) -> Bool {
+fn can_admit(quota: CacheQuota, item_bytes: Int) -> Bool {
   always non_neg_item: item_bytes >= 0
   when quota.current_entries + 1 > quota.max_entries {
     false
@@ -87,7 +94,7 @@ fn can_admit(quota: CacheQuota, item_bytes: I64) -> Bool {
 }
 
 /// Updates bounded cache quota upon admitting an entry.
-fn admit_quota(quota: CacheQuota, item_bytes: I64) -> CacheQuota {
+fn admit_quota(quota: CacheQuota, item_bytes: Int) -> CacheQuota {
   always non_neg_entries: quota.current_entries >= 0
   always non_neg_used: quota.used_bytes >= 0
   always non_neg_item: item_bytes >= 0

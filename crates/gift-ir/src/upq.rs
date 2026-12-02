@@ -83,7 +83,41 @@ macro_rules! define_opcodes {
         const OP_TABLE: [OpMeta; UPQ_OPCODE_COUNT] = [
             $( OpMeta { op: OpCode::$variant, name: stringify!($variant), flags: $flags }, )*
         ];
+
+        /// Canonical ordered table of all 101 frozen `GPQ-SSA` opcodes (`0x00..=0x64`).
+        pub const ALL_OPCODES: [OpCode; 101] = [
+            $( OpCode::$variant, )*
+        ];
     };
+}
+
+/// Pairwise-disjoint 12-family algebraic MECE partition of all 101 frozen `OpCode` variants.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum OpCodeFamily {
+    /// Integer arithmetic opcodes (`IAdd`, `ISub`, `IMul`, `IDivS`, `IDivU`, `IRemS`, `IRemU`, `INeg`).
+    Arithmetic,
+    /// IEEE-754 floating-point arithmetic opcodes (`FAdd`, `FSub`, `FMul`, `FDiv`, `FNeg`, `FRem`).
+    Float,
+    /// Bitwise and shift opcodes (`BitAnd`, `BitOr`, `BitXor`, `BitNot`, `Shl`, `ShrU`, `ShrS`).
+    BitwiseShift,
+    /// Scalar comparison and conditional selection opcodes (`ICmp`, `FCmp`, `Select`).
+    ComparisonSelect,
+    /// Scalar width, sign, bitcast, and int/float conversion opcodes (`SExt`, `ZExt`, `Trunc`, `BitCast`, `IntToFloat`, `FloatToInt`).
+    ConversionCast,
+    /// SSA parameters, phi merges, calls, and control-flow terminators (`Param`, `Phi`, `Jump`, `Branch`, `Switch`, `Return`, `Call`, `TailCall`, `CallIndirect`, `Trap`, `Unreachable`).
+    ControlFlow,
+    /// Stack/heap memory, address calculation, NLL borrows, and Perceus RC/reuse opcodes (`StackSlot`, `Load`, `Store`, `FieldAddr`, `IndexAddr`, `BorrowShared`, `BorrowMut`, `EndLoan`, `Alloc`, `Dup`, `Drop`, `DropReuse`, `ReuseConstruct`, `CowCheck`, `MemCopy`).
+    MemoryPerceus,
+    /// Aggregate tuple/struct/enum/array/slice and closure opcodes (`TupleNew`, `TupleProj`, `StructNew`, `StructProj`, `EnumNew`, `EnumTag`, `EnumPayload`, `ArrayNew`, `SliceNew`, `SliceLen`, `SliceGet`, `SliceSet`, `ClosureNew`, `ClosureEnv`).
+    AggregateClosure,
+    /// Algebraic effects, evidence vectors, contracts, AARA cost, and zone bridges (`EffPerform`, `EffHandle`, `EffResume`, `EffAbort`, `EvidenceGet`, `EvidencePush`, `EvidencePop`, `Assert`, `Assume`, `ProofWitness`, `GhostEval`, `CostTick`, `PotentialShift`, `ZoneBridge`).
+    EffectContractCost,
+    /// Memory ordering fences and epoch synchronization barriers (`Fence`, `EpochBarrier`).
+    ConcurrencyBarrier,
+    /// SIMD / vector lane splat, memory, binary, reduction, and shuffle opcodes (`VecSplat`, `VecLoad`, `VecStore`, `VecBinOp`, `VecReduce`, `VecShuffle`).
+    SimdVector,
+    /// No-op, scalar/symbol/zero constants, and constant-time primitives (`Nop`, `ConstInt`, `ConstFloat`, `ConstBool`, `ConstSym`, `ConstUnit`, `ZeroInit`, `CtDeclassify`, `CtSelect`).
+    SystemConstant,
 }
 
 define_opcodes! {
@@ -200,10 +234,26 @@ define_opcodes! {
 
 const _: () = {
     let mut i = 0;
+    let mut counts = [0usize; 12];
     while i < UPQ_OPCODE_COUNT {
         assert!(OP_TABLE[i].op as usize == i);
+        assert!(ALL_OPCODES[i] as usize == i);
+        let f = ALL_OPCODES[i].family() as usize;
+        counts[f] += 1;
         i += 1;
     }
+    assert!(counts[OpCodeFamily::Arithmetic as usize] == 8);
+    assert!(counts[OpCodeFamily::Float as usize] == 6);
+    assert!(counts[OpCodeFamily::BitwiseShift as usize] == 7);
+    assert!(counts[OpCodeFamily::ComparisonSelect as usize] == 3);
+    assert!(counts[OpCodeFamily::ConversionCast as usize] == 6);
+    assert!(counts[OpCodeFamily::ControlFlow as usize] == 11);
+    assert!(counts[OpCodeFamily::MemoryPerceus as usize] == 15);
+    assert!(counts[OpCodeFamily::AggregateClosure as usize] == 14);
+    assert!(counts[OpCodeFamily::EffectContractCost as usize] == 14);
+    assert!(counts[OpCodeFamily::ConcurrencyBarrier as usize] == 2);
+    assert!(counts[OpCodeFamily::SimdVector as usize] == 6);
+    assert!(counts[OpCodeFamily::SystemConstant as usize] == 9);
 };
 
 /// Backwards-compatible alias for [`OpCode`].
@@ -245,6 +295,122 @@ impl OpCode {
     #[must_use]
     pub const fn is_pure(self) -> bool {
         (OP_TABLE[self as usize].flags & OP_PURE) != 0
+    }
+
+    /// Returns the pairwise-disjoint algebraic [`OpCodeFamily`] for this opcode.
+    ///
+    /// Exhaustively matches all 101 frozen [`OpCode`] variants without a wildcard arm so
+    /// the Rust compiler enforces completeness and disjointness at compile time.
+    #[must_use]
+    pub const fn family(self) -> OpCodeFamily {
+        match self {
+            Self::IAdd
+            | Self::ISub
+            | Self::IMul
+            | Self::IDivS
+            | Self::IDivU
+            | Self::IRemS
+            | Self::IRemU
+            | Self::INeg => OpCodeFamily::Arithmetic,
+
+            Self::FAdd | Self::FSub | Self::FMul | Self::FDiv | Self::FNeg | Self::FRem => {
+                OpCodeFamily::Float
+            }
+
+            Self::BitAnd
+            | Self::BitOr
+            | Self::BitXor
+            | Self::BitNot
+            | Self::Shl
+            | Self::ShrU
+            | Self::ShrS => OpCodeFamily::BitwiseShift,
+
+            Self::ICmp | Self::FCmp | Self::Select => OpCodeFamily::ComparisonSelect,
+
+            Self::SExt
+            | Self::ZExt
+            | Self::Trunc
+            | Self::BitCast
+            | Self::IntToFloat
+            | Self::FloatToInt => OpCodeFamily::ConversionCast,
+
+            Self::Param
+            | Self::Phi
+            | Self::Jump
+            | Self::Branch
+            | Self::Switch
+            | Self::Return
+            | Self::Call
+            | Self::TailCall
+            | Self::CallIndirect
+            | Self::Trap
+            | Self::Unreachable => OpCodeFamily::ControlFlow,
+
+            Self::StackSlot
+            | Self::Load
+            | Self::Store
+            | Self::FieldAddr
+            | Self::IndexAddr
+            | Self::BorrowShared
+            | Self::BorrowMut
+            | Self::EndLoan
+            | Self::Alloc
+            | Self::Dup
+            | Self::Drop
+            | Self::DropReuse
+            | Self::ReuseConstruct
+            | Self::CowCheck
+            | Self::MemCopy => OpCodeFamily::MemoryPerceus,
+
+            Self::TupleNew
+            | Self::TupleProj
+            | Self::StructNew
+            | Self::StructProj
+            | Self::EnumNew
+            | Self::EnumTag
+            | Self::EnumPayload
+            | Self::ArrayNew
+            | Self::SliceNew
+            | Self::SliceLen
+            | Self::SliceGet
+            | Self::SliceSet
+            | Self::ClosureNew
+            | Self::ClosureEnv => OpCodeFamily::AggregateClosure,
+
+            Self::EffPerform
+            | Self::EffHandle
+            | Self::EffResume
+            | Self::EffAbort
+            | Self::EvidenceGet
+            | Self::EvidencePush
+            | Self::EvidencePop
+            | Self::Assert
+            | Self::Assume
+            | Self::ProofWitness
+            | Self::GhostEval
+            | Self::CostTick
+            | Self::PotentialShift
+            | Self::ZoneBridge => OpCodeFamily::EffectContractCost,
+
+            Self::Fence | Self::EpochBarrier => OpCodeFamily::ConcurrencyBarrier,
+
+            Self::VecSplat
+            | Self::VecLoad
+            | Self::VecStore
+            | Self::VecBinOp
+            | Self::VecReduce
+            | Self::VecShuffle => OpCodeFamily::SimdVector,
+
+            Self::Nop
+            | Self::ConstInt
+            | Self::ConstFloat
+            | Self::ConstBool
+            | Self::ConstSym
+            | Self::ConstUnit
+            | Self::ZeroInit
+            | Self::CtDeclassify
+            | Self::CtSelect => OpCodeFamily::SystemConstant,
+        }
     }
 
     /// Returns the opcode family name from `spec/machine/upq_spine_v1.json`.
@@ -918,6 +1084,237 @@ impl UpqFunctionArena {
                     && range_in_bounds(b.pred_start, b.pred_len, self.ext_operands.len())
                     && range_in_bounds(b.succ_start, b.succ_len, self.ext_operands.len())
             })
+    }
+
+    /// Validates structural invariants, basic-block termination, and typed operand/cast
+    /// constraints across all 12 [`OpCodeFamily`] partitions against `module`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a descriptive `Err(String)` if structural validation fails, any non-empty
+    /// basic block lacks a terminator, an `ExtSlice` operand range is out of bounds, a
+    /// `ConstSym` string-pool symbol is unresolved, a `Phi` node has malformed incoming
+    /// pairs, or an arithmetic/float/cast node violates scalar type or width invariants.
+    pub fn validate_typed(&self, module: &crate::module::UpqModule) -> Result<(), String> {
+        if !self.validate() {
+            return Err(String::from(
+                "UpqFunctionArena failed structural validate() check",
+            ));
+        }
+
+        let is_float_ty = |ty: TypeId| -> bool {
+            if ty == crate::module::TY_F64 {
+                return true;
+            }
+            module
+                .type_by_id(ty)
+                .is_some_and(|info| matches!(info.name.as_str(), "F32" | "F64"))
+        };
+
+        let int_width_bits = |ty: TypeId| -> Option<u16> {
+            if ty == crate::module::TY_I64 || ty == crate::module::TY_U64 {
+                return Some(64);
+            }
+            if ty == crate::module::TY_BOOL {
+                return Some(1);
+            }
+            let name = module.type_by_id(ty)?.name.as_str();
+            match name {
+                "Bool" => Some(1),
+                "I8" | "U8" => Some(8),
+                "I16" | "U16" => Some(16),
+                "I32" | "U32" => Some(32),
+                "I64" | "U64" => Some(64),
+                "I128" | "U128" => Some(128),
+                _ => None,
+            }
+        };
+
+        for (blk_idx, span) in self.block_spans.iter().enumerate() {
+            if span.node_len == 0 {
+                continue;
+            }
+            let last_idx = (span.node_start as usize) + (span.node_len as usize) - 1;
+            let last_node = self.nodes.get(last_idx).ok_or_else(|| {
+                format!("block {blk_idx}: last node index {last_idx} out of bounds")
+            })?;
+            let Some(last_op) = last_node.opcode() else {
+                return Err(format!("block {blk_idx}: invalid terminator opcode"));
+            };
+            if !last_op.is_terminator() {
+                return Err(format!(
+                    "block {blk_idx}: unterminated block ends with non-terminator `{}`",
+                    last_op.name()
+                ));
+            }
+        }
+
+        for (idx, &node) in self.nodes.iter().enumerate() {
+            let Some(op) = node.opcode() else {
+                return Err(format!("node {idx}: invalid opcode 0x{:02x}", node.op));
+            };
+            let res_ty = self
+                .types
+                .get(idx)
+                .copied()
+                .ok_or_else(|| format!("node {idx}: missing TypeId"))?;
+
+            if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice
+                && self.ext_slice(node.a, node.b).is_none()
+            {
+                return Err(format!(
+                    "node {idx} ({}): ExtSlice ({}, {}) out of bounds",
+                    op.name(),
+                    node.a,
+                    node.b
+                ));
+            }
+
+            let op_ty = |id: u32| -> Option<TypeId> { self.types.get(id as usize).copied() };
+
+            match op.family() {
+                OpCodeFamily::Float => {
+                    if !is_float_ty(res_ty) {
+                        return Err(format!(
+                            "node {idx} ({}): float op requires float result type, got {:?}",
+                            op.name(),
+                            res_ty
+                        ));
+                    }
+                    if let Some(ta) = op_ty(node.a)
+                        && !is_float_ty(ta)
+                    {
+                        return Err(format!(
+                            "node {idx} ({}): lhs operand {} has non-float type {:?}",
+                            op.name(),
+                            node.a,
+                            ta
+                        ));
+                    }
+                    if op != OpCode::FNeg
+                        && let Some(tb) = op_ty(node.b)
+                        && !is_float_ty(tb)
+                    {
+                        return Err(format!(
+                            "node {idx} ({}): rhs operand {} has non-float type {:?}",
+                            op.name(),
+                            node.b,
+                            tb
+                        ));
+                    }
+                }
+                OpCodeFamily::Arithmetic | OpCodeFamily::BitwiseShift => {
+                    if is_float_ty(res_ty) {
+                        return Err(format!(
+                            "node {idx} ({}): integer/bitwise op cannot produce float type {:?}",
+                            op.name(),
+                            res_ty
+                        ));
+                    }
+                    if let Some(ta) = op_ty(node.a)
+                        && is_float_ty(ta)
+                    {
+                        return Err(format!(
+                            "node {idx} ({}): lhs operand {} has float type {:?}",
+                            op.name(),
+                            node.a,
+                            ta
+                        ));
+                    }
+                    if !matches!(op, OpCode::INeg | OpCode::BitNot)
+                        && let Some(tb) = op_ty(node.b)
+                        && is_float_ty(tb)
+                    {
+                        return Err(format!(
+                            "node {idx} ({}): rhs operand {} has float type {:?}",
+                            op.name(),
+                            node.b,
+                            tb
+                        ));
+                    }
+                }
+                OpCodeFamily::ConversionCast => {
+                    if let Some(src_ty) = op_ty(node.a) {
+                        match op {
+                            OpCode::SExt | OpCode::ZExt => {
+                                if let (Some(sw), Some(dw)) =
+                                    (int_width_bits(src_ty), int_width_bits(res_ty))
+                                    && dw < sw
+                                {
+                                    return Err(format!(
+                                        "node {idx} ({}): widening cast shrinks {sw}-bit to {dw}-bit",
+                                        op.name()
+                                    ));
+                                }
+                            }
+                            OpCode::Trunc => {
+                                if let (Some(sw), Some(dw)) =
+                                    (int_width_bits(src_ty), int_width_bits(res_ty))
+                                    && dw > sw
+                                {
+                                    return Err(format!(
+                                        "node {idx} ({}): Trunc widens {sw}-bit to {dw}-bit",
+                                        op.name()
+                                    ));
+                                }
+                            }
+                            OpCode::IntToFloat => {
+                                if is_float_ty(src_ty) || !is_float_ty(res_ty) {
+                                    return Err(format!(
+                                        "node {idx} (IntToFloat): invalid types {:?} -> {:?}",
+                                        src_ty, res_ty
+                                    ));
+                                }
+                            }
+                            OpCode::FloatToInt => {
+                                if !is_float_ty(src_ty) || is_float_ty(res_ty) {
+                                    return Err(format!(
+                                        "node {idx} (FloatToInt): invalid types {:?} -> {:?}",
+                                        src_ty, res_ty
+                                    ));
+                                }
+                            }
+                            OpCode::BitCast => {}
+                            _ => {}
+                        }
+                    }
+                }
+                OpCodeFamily::SystemConstant => {
+                    if op == OpCode::ConstSym
+                        && res_ty == crate::module::TY_STR
+                        && module.resolve_str_lit(node.a).is_none()
+                    {
+                        return Err(format!(
+                            "node {idx} (ConstSym): unresolved string pool sym_id {}",
+                            node.a
+                        ));
+                    }
+                }
+                OpCodeFamily::ControlFlow => {
+                    if op == OpCode::Phi
+                        && node.meta_decoded().operand_enc() == OperandEnc::ExtSlice
+                    {
+                        let slice = self
+                            .ext_slice(node.a, node.b)
+                            .ok_or_else(|| format!("node {idx} (Phi): ExtSlice out of bounds"))?;
+                        if !slice.len().is_multiple_of(2) {
+                            return Err(format!(
+                                "node {idx} (Phi): incoming ExtSlice len {} must be even (block, val) pairs",
+                                slice.len()
+                            ));
+                        }
+                    }
+                }
+                OpCodeFamily::ComparisonSelect
+                | OpCodeFamily::MemoryPerceus
+                | OpCodeFamily::AggregateClosure
+                | OpCodeFamily::EffectContractCost
+                | OpCodeFamily::ConcurrencyBarrier
+                | OpCodeFamily::SimdVector => {}
+            }
+        }
+
+        Ok(())
     }
 }
 

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Recovery Algebra static validator, 5-level `IdempotencyKind` lattice,
 //! 8 Recovery Algebra Laws (`R1..=R8`), and canonical 6x6 recovery combinator nesting matrix.
 

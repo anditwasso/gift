@@ -1757,8 +1757,33 @@ pub struct AntiTautologyWitness {
 ///
 /// Function/block `require` clauses accumulate as active premises for subsequent `ensure`
 /// clauses in the same brace scope, and `P ==> G` / `P => G` splits explicit premises.
+/// Strictly lowers all source-level contract clauses (`always`/`keep`/`never`/`require`/`ensure`)
+/// into typed [`ContractObligation`] items, failing closed on any malformed contract expression.
+///
+/// Unlike [`lower_module_contracts_to_obligations`], parse errors are never coerced to
+/// `Term::ConstBool(false)` (which would otherwise invert `never <malformed>` into a tautology
+/// or turn `<malformed> => G` into a vacuous implication).
+///
+/// # Errors
+///
+/// Returns `Err(String)` with the 1-based line number and parser diagnostic if any contract
+/// clause in `source` cannot be strictly parsed into a typed [`Term`].
+pub fn try_lower_module_contracts_to_obligations(
+    source: &str,
+) -> Result<Vec<ContractObligation>, String> {
+    lower_module_contracts_impl(source, true)
+}
+
 #[must_use]
+/// Lower all module contracts into SMT proof obligations with deterministic ordering.
 pub fn lower_module_contracts_to_obligations(source: &str) -> Vec<ContractObligation> {
+    lower_module_contracts_impl(source, false).unwrap_or_default()
+}
+
+fn lower_module_contracts_impl(
+    source: &str,
+    strict: bool,
+) -> Result<Vec<ContractObligation>, String> {
     let mut obligations = Vec::new();
     let mut active_requires: Vec<(usize, Vec<Term>, BTreeMap<String, Sort>)> = Vec::new();
     let mut brace_depth: usize = 0;
@@ -1781,9 +1806,19 @@ pub fn lower_module_contracts_to_obligations(source: &str) -> Vec<ContractObliga
                 .trim_end_matches('{')
                 .trim_end_matches(';')
                 .trim();
-            if !expr_clean.is_empty() {
+            if expr_clean.is_empty() {
+                if strict {
+                    return Err(format!("line {line_no}: empty contract expression"));
+                }
+            } else {
                 let mut vars = BTreeMap::new();
-                let (mut premise, mut goal) = parse_contract_implication(expr_clean, &mut vars);
+                let (mut premise, mut goal) = if strict {
+                    try_parse_contract_implication(expr_clean, &mut vars).map_err(|err| {
+                        format!("line {line_no}: malformed contract `{expr_clean}`: {err}")
+                    })?
+                } else {
+                    parse_contract_implication(expr_clean, &mut vars)
+                };
                 if kind == ContractClauseKind::Never {
                     goal = Term::not(goal);
                 }
@@ -1840,7 +1875,7 @@ pub fn lower_module_contracts_to_obligations(source: &str) -> Vec<ContractObliga
         }
     }
 
-    obligations
+    Ok(obligations)
 }
 
 /// Run the dual-witness anti-tautology check (`SAT(P)` and `SAT(!G)`) against `obligation`.
@@ -1983,6 +2018,25 @@ fn split_optional_label(rest: &str) -> (Option<String>, &str) {
         }
     }
     (None, s)
+}
+
+fn try_parse_contract_implication(
+    expr: &str,
+    vars: &mut BTreeMap<String, Sort>,
+) -> Result<(Term, Term), String> {
+    if let Some((lhs, rhs)) = split_top_level_implies(expr) {
+        let p = try_parse_contract_expr(lhs, vars)?;
+        let g = try_parse_contract_expr(rhs, vars)?;
+        Ok((p, g))
+    } else {
+        Ok((Term::ConstBool(true), try_parse_contract_expr(expr, vars)?))
+    }
+}
+
+fn try_parse_contract_expr(expr: &str, vars: &mut BTreeMap<String, Sort>) -> Result<Term, String> {
+    let term = parse_contract_expr_strict(expr)?;
+    crate::vc_gen::collect_var_sorts(&term, true, vars);
+    Ok(term)
 }
 
 fn parse_contract_implication(expr: &str, vars: &mut BTreeMap<String, Sort>) -> (Term, Term) {

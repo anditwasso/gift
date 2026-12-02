@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Row-polymorphic first-order algebraic effect rows, handler discharge (`with A + B`),
 //! covariant subeffect checking, and CPS boundary enforcement (`E-EFF-CPS-IN-NONCPS`).
 //! Grounded in `spec/02` §2.1, §2.2, §5.2. Zero external crates; `#![forbid(unsafe_code)]`.
@@ -87,10 +88,11 @@ impl EffectRowError {
                 context: ExecutionContext::SecretExposeScoped,
                 ..
             } => DiagCode::ESecExposeCps,
-            Self::CpsInNonCps { .. }
-            | Self::ConflictingRowTails { .. }
-            | Self::UnhandledEffects { .. }
-            | Self::RowTailMismatch { .. } => DiagCode::EEffLinearMultishot,
+            Self::CpsInNonCps { .. } => DiagCode::EEffCpsInNoncps,
+            Self::UnhandledEffects { .. } => DiagCode::EEffUndeclared,
+            Self::ConflictingRowTails { .. } | Self::RowTailMismatch { .. } => {
+                DiagCode::EEffRowMismatch
+            }
         }
     }
 }

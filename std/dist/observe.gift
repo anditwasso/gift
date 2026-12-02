@@ -2,31 +2,38 @@
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
+/// Standard library type `TraceContext`.
 type TraceContext {
-  #1 trace_id_hi: I64
-  #2 trace_id_lo: I64
-  #3 span_id: I64
-  #4 parent_span_id: I64
-  #5 trace_flags: I64
+  trace_id_hi: Int
+  trace_id_lo: Int
+  span_id: Int
+  parent_span_id: Int
+  trace_flags: Int
 }
 
+/// Standard library type `SpanRecord`.
 type SpanRecord {
-  #1 span_id: I64
-  #2 start_ns: I64
-  #3 end_ns: I64
-  #4 status_code: I64
-  #5 redacted_fields: I64
+  span_id: Int
+  start_ns: Int
+  end_ns: Int
+  status_code: Int
+  redacted_fields: Int
 }
 
+/// Standard library type `SamplePolicy`.
 type SamplePolicy {
-  #1 sample_bps: I64
-  #2 force_on_error: I64
+  sample_bps: Int
+  force_on_error: Int
 }
 
+/// Capability port `ObservePort`.
 port ObservePort {
+  /// Port operation `emit_span`.
   fn emit_span(ctx: TraceContext, span: SpanRecord) -> Bool
-  fn record_metric(metric_id: I64, value: I64) -> Bool
-  fn flush_traces() -> I64
+  /// Port operation `record_metric`.
+  fn record_metric(metric_id: Int, value: Int) -> Bool
+  /// Port operation `flush_traces`.
+  fn flush_traces() -> Int
 }
 
 /// Returns true iff the W3C TraceContext has a non-zero trace ID and non-zero span ID.
@@ -47,7 +54,7 @@ fn is_sampled(ctx: TraceContext) -> Bool {
 }
 
 /// Computes the non-negative duration of a finished span in nanoseconds.
-fn span_duration_ns(span: SpanRecord) -> I64 {
+fn span_duration_ns(span: SpanRecord) -> Int {
   always ordered_timestamps: span.end_ns >= span.start_ns
   never inverted_timestamps: span.end_ns < span.start_ns
   bind dur = span.end_ns - span.start_ns
@@ -56,7 +63,7 @@ fn span_duration_ns(span: SpanRecord) -> I64 {
 }
 
 /// Decides whether a trace should be sampled based on basis-point rate and error override.
-fn should_sample(trace_id_lo: I64, status_code: I64, policy: SamplePolicy) -> Bool {
+fn should_sample(trace_id_lo: Int, status_code: Int, policy: SamplePolicy) -> Bool {
   always valid_rate_lo: policy.sample_bps >= 0
   always valid_rate_hi: policy.sample_bps <= 10000
   when policy.force_on_error != 0 {
@@ -75,7 +82,7 @@ fn should_sample(trace_id_lo: I64, status_code: I64, policy: SamplePolicy) -> Bo
 }
 
 /// Derives a child TraceContext preserving trace ID and flags with a new span ID.
-fn child_context(parent: TraceContext, new_span_id: I64) -> TraceContext {
+fn child_context(parent: TraceContext, new_span_id: Int) -> TraceContext {
   always non_zero_child: new_span_id != 0
   always distinct_span: new_span_id != parent.span_id
   never zero_child_span: new_span_id == 0

@@ -4,24 +4,27 @@
 
 /// Parameterized growable contiguous vector storing elements of type `T` with `0 <= len <= cap`.
 type Vec<T> {
-  #1 ptr: I64
-  #2 len: I64
-  #3 cap: I64
-  #4 refcount: I64
+  ptr: Int
+  len: Int
+  cap: Int
+  refcount: Int
 }
 
 /// Zero-copy contiguous slice view over a Vec<T> covering [offset, offset + len).
 type Slice<T> {
-  #1 ptr: I64
-  #2 offset: I64
-  #3 len: I64
+  ptr: Int
+  offset: Int
+  len: Int
 }
 
 /// Heap allocation port for parameterized Vec<T> buffers.
 port VecAllocPort<T> {
-  fn alloc_vec(cap: I64) -> Vec<T>
-  fn grow_vec(v: Vec<T>, min_cap: I64) -> Vec<T>
-  fn drop_vec(v: Vec<T>) -> I64
+  /// Port operation `alloc_vec`.
+  fn alloc_vec(cap: Int) -> Vec<T>
+  /// Port operation `grow_vec`.
+  fn grow_vec(v: Vec<T>, min_cap: Int) -> Vec<T>
+  /// Port operation `drop_vec`.
+  fn drop_vec(v: Vec<T>) -> Int
 }
 
 /// Returns an empty uniquely-owned Vec<T> with zero heap allocation.
@@ -34,7 +37,7 @@ fn vec_empty<T>() -> Vec<T> {
 }
 
 /// Returns the active element count of `v`.
-fn vec_len<T>(v: Vec<T>) -> I64 {
+fn vec_len<T>(v: Vec<T>) -> Int {
   always non_neg_len: v.len >= 0
   always within_cap: v.len <= v.cap
   keep non_neg_out: v.len >= 0
@@ -42,7 +45,7 @@ fn vec_len<T>(v: Vec<T>) -> I64 {
 }
 
 /// Returns the allocated element capacity of `v`.
-fn vec_cap<T>(v: Vec<T>) -> I64 {
+fn vec_cap<T>(v: Vec<T>) -> Int {
   always non_neg_cap: v.cap >= 0
   v.cap
 }
@@ -59,7 +62,7 @@ fn vec_can_reuse_inplace<T>(v: Vec<T>) -> Bool {
 }
 
 /// Computes the next deterministic geometric capacity (>= min_cap and >= 8).
-fn vec_next_cap(cap: I64, min_cap: I64) -> I64 {
+fn vec_next_cap(cap: Int, min_cap: Int) -> Int {
   always non_neg_cap: cap >= 0
   always pos_min: min_cap > 0
   bind doubled = when cap < 4 { 8 } else { cap * 2 }
@@ -119,7 +122,7 @@ fn vec_as_slice<T>(v: Vec<T>) -> Slice<T> {
 }
 
 /// Produces a zero-copy bounds-checked Slice<T> covering [offset, offset + len) with 0 <= offset <= v.len.
-fn vec_subview<T>(v: Vec<T>, offset: I64, len: I64) -> Slice<T> {
+fn vec_subview<T>(v: Vec<T>, offset: Int, len: Int) -> Slice<T> {
   always non_neg_vec_len: v.len >= 0
   always within_cap: v.len <= v.cap
   always non_neg_offset: offset >= 0

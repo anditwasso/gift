@@ -110,6 +110,17 @@ fn json_escape(input: &str) -> String {
     out
 }
 
+fn parse_hex4(chars: &mut core::str::Chars<'_>) -> Option<u16> {
+    let mut val = 0u16;
+    for _ in 0..4 {
+        let ch = chars.next()?;
+        let b = u8::try_from(ch as u32).ok()?;
+        let nibble = decode_hex_nibble(b)?;
+        val = (val << 4) | u16::from(nibble);
+    }
+    Some(val)
+}
+
 fn json_unescape(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars();
@@ -124,6 +135,36 @@ fn json_unescape(raw: &str) -> String {
                 Some('t') => out.push('\t'),
                 Some('b') => out.push('\u{0008}'),
                 Some('f') => out.push('\u{000C}'),
+                Some('u') => {
+                    let mut look = chars.clone();
+                    if let Some(code_unit) = parse_hex4(&mut look) {
+                        chars = look;
+                        if (0xD800..=0xDBFF).contains(&code_unit) {
+                            let mut pair_look = chars.clone();
+                            if pair_look.next() == Some('\\')
+                                && pair_look.next() == Some('u')
+                                && let Some(low) = parse_hex4(&mut pair_look)
+                                && (0xDC00..=0xDFFF).contains(&low)
+                            {
+                                let scalar = 0x10000
+                                    + ((u32::from(code_unit - 0xD800)) << 10)
+                                    + u32::from(low - 0xDC00);
+                                if let Some(decoded) = char::from_u32(scalar) {
+                                    out.push(decoded);
+                                    chars = pair_look;
+                                    continue;
+                                }
+                            }
+                            out.push(char::REPLACEMENT_CHARACTER);
+                        } else if let Some(decoded) = char::from_u32(u32::from(code_unit)) {
+                            out.push(decoded);
+                        } else {
+                            out.push(char::REPLACEMENT_CHARACTER);
+                        }
+                    } else {
+                        out.push_str("\\u");
+                    }
+                }
                 Some(other) => {
                     out.push('\\');
                     out.push(other);
@@ -137,12 +178,10 @@ fn json_unescape(raw: &str) -> String {
     out
 }
 
-fn extract_json_string_field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
-    let needle = format!("\"{key}\"");
-    let start = json.find(&needle)? + needle.len();
-    let rest = json.get(start..)?.trim_start();
-    let rest = rest.strip_prefix(':')?.trim_start();
-    let rest = rest.strip_prefix('"')?;
+/// Scans a JSON string literal starting immediately after its opening `"`, returning
+/// `(raw_inner_slice, next_byte_index_after_closing_quote)`.
+fn scan_json_string(json: &str, after_open_quote: usize) -> Option<(&str, usize)> {
+    let rest = json.get(after_open_quote..)?;
     let mut escaped = false;
     for (idx, ch) in rest.char_indices() {
         if escaped {
@@ -154,28 +193,97 @@ fn extract_json_string_field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
             continue;
         }
         if ch == '"' {
-            return rest.get(..idx);
+            return Some((rest.get(..idx)?, after_open_quote + idx + 1));
         }
     }
     None
 }
 
-fn byte_offset_to_line_col(src: &str, byte_offset: usize) -> (usize, usize) {
+/// Extracts a top-level string field value for `key` from a JSON object without matching
+/// key-like substrings embedded inside other string values or nested objects.
+fn extract_json_string_field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
+    let bytes = json.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    let mut expect_key = false;
+
+    while i < bytes.len() {
+        match bytes[i] {
+            b' ' | b'\t' | b'\n' | b'\r' => i += 1,
+            b'{' => {
+                depth += 1;
+                expect_key = depth == 1;
+                i += 1;
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                expect_key = false;
+                i += 1;
+            }
+            b'[' => {
+                depth += 1;
+                expect_key = false;
+                i += 1;
+            }
+            b']' => {
+                depth = depth.saturating_sub(1);
+                expect_key = false;
+                i += 1;
+            }
+            b',' => {
+                expect_key = depth == 1;
+                i += 1;
+            }
+            b'"' => {
+                let (raw_str, next_i) = scan_json_string(json, i + 1)?;
+                i = next_i;
+                if depth == 1 && expect_key {
+                    expect_key = false;
+                    let rest = json.get(i..)?.trim_start();
+                    let after_colon = rest.strip_prefix(':')?.trim_start();
+                    let consumed = json.len() - after_colon.len();
+                    if raw_str == key {
+                        let value_after_quote = after_colon.strip_prefix('"')?;
+                        let val_start = json.len() - value_after_quote.len();
+                        let (val_slice, _) = scan_json_string(json, val_start)?;
+                        return Some(val_slice);
+                    }
+                    i = consumed;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// Converts a UTF-8 byte offset in `src` into a 1-based `(line, col_utf16)` pair
+/// aligned with browser/LSP UTF-16 code-unit columns and CRLF line endings.
+#[must_use]
+pub fn byte_offset_to_line_col_utf16(src: &str, byte_offset: usize) -> (usize, usize) {
     let clamped = byte_offset.min(src.len());
     let mut line = 1usize;
     let mut col = 1usize;
-    for (idx, ch) in src.char_indices() {
+    let mut chars = src.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
         if idx >= clamped {
             break;
+        }
+        if ch == '\r' && chars.peek().is_some_and(|&(_, next)| next == '\n') {
+            continue;
         }
         if ch == '\n' {
             line += 1;
             col = 1;
         } else {
-            col += 1;
+            col += ch.len_utf16();
         }
     }
     (line, col)
+}
+
+fn byte_offset_to_line_col(src: &str, byte_offset: usize) -> (usize, usize) {
+    byte_offset_to_line_col_utf16(src, byte_offset)
 }
 
 fn format_diag_json(code: &str, severity: &str, line: usize, col: usize, message: &str) -> String {
@@ -203,7 +311,7 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
         .or_else(|| trimmed.strip_prefix("0X"))
         .unwrap_or(trimmed);
     let bytes = stripped.as_bytes();
-    if bytes.is_empty() || bytes.len() % 2 != 0 {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);

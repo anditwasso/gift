@@ -4,27 +4,31 @@
 
 /// Bounded structured channel state tracking capacity, queued items, closed flag, and epoch.
 type ChannelState {
-  #1 cap: I64
-  #2 len: I64
-  #3 closed: I64
-  #4 epoch: I64
+  cap: Int
+  len: Int
+  closed: Int
+  epoch: Int
 }
 
 /// Disjoint half-open index ranges [left_lo, left_hi) and [right_lo, right_hi) for Fork-Join.
 type ForkJoinSpan {
-  #1 parent_epoch: I64
-  #2 left_lo: I64
-  #3 left_hi: I64
-  #4 right_lo: I64
-  #5 right_hi: I64
+  parent_epoch: Int
+  left_lo: Int
+  left_hi: Int
+  right_lo: Int
+  right_hi: Int
 }
 
 /// Structured concurrency channel and disjoint Fork-Join port.
 port SyncPort {
-  fn chan_send(ch_id: I64, msg: I64) -> I64
-  fn chan_recv(ch_id: I64) -> I64
-  fn chan_close(ch_id: I64) -> I64
-  fn fork_join(span: ForkJoinSpan) -> I64
+  /// Port operation `chan_send`.
+  fn chan_send(ch_id: Int, msg: Int) -> Int
+  /// Port operation `chan_recv`.
+  fn chan_recv(ch_id: Int) -> Int
+  /// Port operation `chan_close`.
+  fn chan_close(ch_id: Int) -> Int
+  /// Port operation `fork_join`.
+  fn fork_join(span: ForkJoinSpan) -> Int
 }
 
 /// Returns true iff `ch` maintains 0 <= len <= cap, closed in {0, 1}, and positive epoch.

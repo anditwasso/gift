@@ -1,9 +1,16 @@
 //! Unit tests for `rust0_masterpiece`.
 
 use super::*;
-use gift_ir::module::CfgBuilder;
+use crate::rust0::{I64_MAX_128, I64_MIN_128, RUST_2024_KEYWORDS, sanitize_param_ident};
+use gift_ir::module::{
+    CfgBuilder, CmpPred, IrFnSig, IrTypeInfo, TY_BOOL, TY_I64, TY_UNIT, UpqModule,
+};
 use gift_ir::span::DebugSpan;
-use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
+use gift_ir::upq::{
+    MultGrade, NodeFlags, NodeId, NodeMeta, OpCode, OperandEnc, TypeId, UnwindTier,
+    UpqFunctionArena, UpqNode, ZoneTag,
+};
+use std::collections::{BTreeMap, BTreeSet};
 
 const PURE: NodeFlags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
 const TERM: NodeFlags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
