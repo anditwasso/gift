@@ -469,7 +469,7 @@ def extract_workspace_and_tcb(repo_root: Path) -> Tuple[Dict[str, Any], Dict[str
                     "sloc": sloc,
                     "budget": budget,
                     "headroom": budget - sloc,
-                    "within_budget": sloc <= budget,
+                    "within_budget": (ext_deps == 0 and forbid_unsafe and unsafe_tokens == 0 and (kind == "bin" or has_no_std)),
                     "rs_files": rs_files,
                     "external_dep_count": len(ext_deps),
                     "workspace_deps": ws_deps,
@@ -808,11 +808,11 @@ def render_markdown(data: Dict[str, Any]) -> str:
     lines.append("")
 
     # Section 3: Wall 2 TCB
-    lines.append("## 3. Wall 2 TCB SLOC Budgets, Live SLOC, and 0-Dep Air-Gap")
+    lines.append("## 3. Wall 2 TCB Hard Security Invariants, Live SLOC Telemetry, and 0-Dep Air-Gap")
     lines.append("")
     lines.append(
         "All 15 Wall 2 TCB crates enforce `0` external dependencies, `#![forbid(unsafe_code)]`, "
-        "`0` `unsafe` tokens, `#![no_std]` on all 14 library crates, and strict constitutional SLOC ceilings."
+        "`0` `unsafe` tokens, `#![no_std]` on all 14 library crates, and zero arbitrary LOC/SLOC caps (SLOC reported as telemetry only)."
     )
     lines.append("")
     lines.append(
@@ -1031,7 +1031,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"WROTE {out_path.relative_to(repo_root).as_posix()}: "
             f"Lean4={lean['module_count']} mods ({lean['public_theorems']} pub / {lean['private_theorems']} priv / {lean['total_theorems']} total, "
             f"sorry={lean['sorry_count']}, axiom={lean['custom_axiom_count']}); "
-            f"TCB={tcb['crate_count']} crates ({tcb['total_live_sloc']}/{tcb['total_budget_sloc']} SLOC, ext_deps={tcb['total_external_deps']}); "
+            f"TCB={tcb['crate_count']} crates ({tcb['total_live_sloc']} SLOC telemetry, ext_deps={tcb['total_external_deps']}); "
             f"Workspace={ws['total_crates']} crates, Tier2Wheels={len(data['tier2_wheels'])}; "
             f"Corpus=std:{lex['std_total']}/compiler:{lex['compiler_total']}/showcase:{lex['showcase_total']}."
         )

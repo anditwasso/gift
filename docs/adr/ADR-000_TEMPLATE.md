@@ -29,7 +29,7 @@ Every proposed decision MUST satisfy the Dual-Axis MECE Concept Boundary Constit
 - [ ] **Containing Boundary**: Sibling concepts remain pairwise-disjoint and collectively exhaustive; zero dual ownership or orphan constructs introduced.
 - [ ] **Intrinsic Boundary**: Internal states, variants, lattice elements, transitions, error modes, and ceilings are total and fail-closed.
 - [ ] **Keyword Budget (`+0`)**: Zero new global, contextual, or loop-only keywords added to the frozen 21-word LL(1) surface ([`llms-spec.txt`](../../llms-spec.txt)).
-- [ ] **Wall 2 TCB Budget (`+0`)**: Zero new Wall 2 crates, zero SLOC ceiling breaches, and zero external dependencies introduced ([`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md)).
+- [ ] **Wall 2 TCB Budget (`+0`)**: Zero new Wall 2 crates, zero Wall 2 hard security invariant violations (`#![no_std]`, `#![forbid(unsafe_code)]`, `0` inline tests), and zero external dependencies introduced ([`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md)).
 
 ## Rejected Alternatives and Counterexamples
 

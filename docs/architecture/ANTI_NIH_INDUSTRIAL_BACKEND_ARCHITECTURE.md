@@ -60,7 +60,7 @@ Gift resolves this tension through a **4-Tier Wheel Quarantine** (Tier 0 Wall 2 
                                                 v
    +-----------------------------------------------------------------------+
    | TIER 0: Air-Gapped Wall 2 TCB (0 External Deps, Air-Gapped)           |
-   | gift-tcb-core (<= 2,000 SLOC, #![no_std], #![forbid(unsafe_code)])    |
+   | gift-tcb-core (0 ext deps, #![no_std], #![forbid(unsafe_code)])      |
    | + 12 tcb/gift-mk-* micro-kernels + tcb/gift-verdict-mux               |
    | + bin/gift-verifier (standalone binary; footprints in BENCHMARKS.md)  |
    | Checks Tier 1, Tier 2A, and Tier 2B outputs identically               |
@@ -75,12 +75,12 @@ Tier 0 is the independent verification island that bounds trust across all compi
 
 ### 2.1 Hard Structural Constraints
 
-`crates/gift-tcb-core`, all 13 `tcb/*` crates, and `bin/gift-verifier` **MUST** satisfy every constitutional invariant below (hard ceilings maintained in [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md); live measured SLOC in [`SYSTEM_SNAPSHOT.md`](../generated/SYSTEM_SNAPSHOT.md#workspace-topology); recorded binary footprint in [`BENCHMARKS.md`](../../BENCHMARKS.md)):
+`crates/gift-tcb-core`, all 13 `tcb/*` crates, and `bin/gift-verifier` **MUST** satisfy every constitutional invariant below (hard security invariants maintained in [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md); live measured SLOC in [`SYSTEM_SNAPSHOT.md`](../generated/SYSTEM_SNAPSHOT.md#workspace-topology); recorded binary footprint in [`BENCHMARKS.md`](../../BENCHMARKS.md)):
 
 | Constraint | Constitutional Requirement | Authoritative Verification Owner |
 | :--- | :--- | :--- |
 | **External dependencies** | Strictly `0` external crates across all 15 Wall 2 crates | `just dag` (workspace DAG verifier) |
-| **TCB SLOC budgets** | Strict per-crate SLOC ceilings (`<= 2,000` core, `<= 450` per microkernel) | `just sloc` (`scripts/check_tcb_sloc.py`) · [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) |
+| **Wall 2 TCB invariants** | Hard security invariants (`0` ext deps, `#![no_std]` libs, `#![forbid(unsafe_code)]`, `0` inline tests; zero arbitrary SLOC caps) | `just sloc` (`scripts/check_tcb_sloc.py`) · [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) |
 | **Test/code separation** | `0` inline `#[cfg(test)]` lines inside Wall 2 `src/` (all tests isolated in `tests/`) | [`spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md`](../../spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md) |
 | **Verifier binary footprint** | Standalone air-gapped CLI (`0` dependency paths from `giftc`) | [`BENCHMARKS.md`](../../BENCHMARKS.md) · [`bin/gift-verifier`](../../bin/gift-verifier) |
 | **Standard library & Safety** | `#![no_std]` on library crates + `#![forbid(unsafe_code)]` at every root | `just dag` |

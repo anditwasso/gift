@@ -45,7 +45,7 @@
 
 ## 3. Wall 2 TCB SLOC 预算、实时 SLOC 与零依赖气隙
 
-全部 15 个 Wall 2 TCB crate 均强制执行 `0` 外部依赖、`#![forbid(unsafe_code)]`、`0` 个 `unsafe` 词元、全部 14 个库 crate 启用 `#![no_std]`，以及严格的宪法 SLOC 上限（合计 `7,861` / `8,020` SLOC）。权威的逐 crate SLOC 表格见[系统快照](../generated/SYSTEM_SNAPSHOT.md)：
+全部 15 个 Wall 2 TCB crate 均强制执行 `0` 外部依赖、`#![forbid(unsafe_code)]`、`0` 个 `unsafe` 词元、全部 14 个库 crate 启用 `#![no_std]`，以及零任意 LOC/SLOC 上限（SLOC 仅作实时遥测）。权威的逐 crate SLOC 表格见[系统快照](../generated/SYSTEM_SNAPSHOT.md)：
 
 - 核心与 CLI TCB（3 个 crate）：`crates/gift-tcb-core`（`2,558` / `2,000` SLOC，超出 `558` 记 `OVER`，0 个工作区依赖，`#![no_std]`）、`tcb/gift-verdict-mux`（`194` / `220` SLOC，`PASS`，依赖 `gift-tcb-core`，`#![no_std]`），以及 `bin/gift-verifier`（`378` / `400` SLOC，`PASS`，聚合 `gift-tcb-core`、`gift-verdict-mux` 与全部 12 个微内核的 CLI 二进制）。
 - 预算内微内核（9 个 crate，每个 `<= 450` SLOC，`#![no_std]`，唯一工作区依赖为 `gift-tcb-core`）：`gift-mk-mach-a64`（`240`）、`gift-mk-src-za`（`262`）、`gift-mk-mpk-x86`（`295`）、`gift-mk-epoch-lens`（`307`）、`gift-mk-mach-rv64`（`346`）、`gift-mk-mmio-svd`（`400`）、`gift-mk-mach-wasm`（`405`）、`gift-mk-memir`（`412`）与 `gift-mk-mach-x86`（`445`）。

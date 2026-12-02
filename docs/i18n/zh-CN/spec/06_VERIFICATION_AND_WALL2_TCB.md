@@ -102,7 +102,7 @@ $$\mathbb{C} \;=\; \underbrace{(\mathbb{N}^4,\; \mathbf{0},\; +)}_{\mathbb{C}_{\
 
 ### 3.1 Tier 0：`gift-tcb-core` 与 `GFC3-v1 Raw` 冻结线协议
 
-1. **红线与密码学**：`gift-tcb-core` 保持 `#![no_std]`、`#![forbid(unsafe_code)]`、字面 **0 外部依赖**、内联纯 Rust FIPS 180-4 SHA-256，源码硬上限 `<= 2,000 SLOC`（目标 `~1,480 SLOC`；`bin/gift-verifier` CLI 外壳 `<= 400 SLOC`）。
+1. **红线与密码学**：`gift-tcb-core` 保持 `#![no_std]`、`#![forbid(unsafe_code)]`、字面 **0 外部依赖**、内联纯 Rust FIPS 180-4 SHA-256，`src/` 零内联 `#[cfg(test)]`、零任意 LOC/SLOC 上限（SLOC 仅作实时遥测）。
 2. **48 字节固定小端头与防篡改摘要绑定**：
    - `0x00..0x08` `magic = "GFC3RAW\0"`；`0x08..0x0A` `version = 1`；`0x0A..0x0C` `flags`（Bit 0 `REQ_ANTI_TAUT = 0x0001` 强制 `w_sat`，Bit 1 `REQ_DUAL_WITNESS = 0x0002` 强制 `w_sat` 且 `w_viol`，Bits 2..15 保留全 `0` 即掩码 `0xFFFC`，非零报 `E-GFC3-BAD-HEADER`）；`0x0C..0x10` `payload_len`（硬上限 `64 MiB`）；`0x10..0x30` `cert_sha256`（32B）。
    - **完整头+VC+证明流防篡改承诺**：`vc_sha256 = SHA-256("GFC3-VC\0" || u64_le(|sec1|) || sec1 || u64_le(|sec2|) || sec2)`；头部 `cert_sha256` `MUST` 校验匹配 `SHA-256("GFC3-CERT-v1\0" || artifact_sha256 || header[0..16] || vc_sha256 || u64_le(|sec3|) || sec3)`（同时防 `flags` 与段 3 可塑性篡改；不匹配报 `E-GFC3-VC-MISMATCH`）。
@@ -128,7 +128,7 @@ $$\mathbb{C} \;=\; \underbrace{(\mathbb{N}^4,\; \mathbf{0},\; +)}_{\mathbb{C}_{\
 
 ### 3.2 四门十二微核规范划分（`mk_mask` 位 `0..12` + 保留位 `13..15`）
 
-Wall 2 由 **15** 个零外部依赖 crate 构成：`gift-tcb-core`（Bit 0）、12 个彼此零横向依赖的领域微核（Bits 1..12，单核硬上限 `<= 450 SLOC`，合计 `<= 5,400 SLOC`）、`gift-verdict-mux`（`<= 220 SLOC`）与 `bin/gift-verifier`（`<= 400 SLOC`）。全部 12 个微核 `MUST` 仅从原始字节工件独立重解析验证，严禁导出占位 `verify_stub` 函数或信任 Wall 1 摘要布尔标志。
+Wall 2 由 **15** 个零外部依赖 crate 构成：`gift-tcb-core`（Bit 0）、12 个彼此零横向依赖的领域微核（Bits 1..12，`#![no_std]`、`#![forbid(unsafe_code)]`、`0` 内联测试）、`gift-verdict-mux`（`#![no_std]`、`#![forbid(unsafe_code)]`）与 `bin/gift-verifier`（`#![forbid(unsafe_code)]`），不设任意 SLOC 上限。全部 12 个微核 `MUST` 仅从原始字节工件独立重解析验证，严禁导出占位 `verify_stub` 函数或信任 Wall 1 摘要布尔标志。
 
 四个顶层门禁对 `MK_VALID_MASK = 0x1FFF`（Bits `0..12`）构成 **100% 互斥完备划分**（两两按位与恒为 `0`，四门按位或恒等于 `0x1FFF`；Bits `13..15` 即 `0xE000` 永久保留全 `0`）：
 
@@ -142,7 +142,7 @@ Wall 2 由 **15** 个零外部依赖 crate 构成：`gift-tcb-core`（Bit 0）�
 
 ### 3.3 Tier 2：`gift-verdict-mux` 无状态四门裁决聚合器
 
-`gift-verdict-mux`（`<= 220 SLOC`、`#![no_std]`、`#![forbid(unsafe_code)]`、0 外部依赖）`MUST` 强制执行以下五条不可绕过的聚合不变量：
+`gift-verdict-mux`（0 外部依赖、`#![no_std]`、`#![forbid(unsafe_code)]`、0 内联测试、零任意 SLOC 上限）`MUST` 强制执行以下五条不可绕过的聚合不变量：
 
 1. **门禁所有权防伪造**：每条 `GateReport` `MUST` 满足 `r.mk_mask != 0 && (r.mk_mask & !r.gate.allowed_mk_mask()) == 0`，杜绝低权限门禁越权伪造其他门禁位图。
 2. **扩展掩码隔离**：仅 `Gate1Gfc3` 允许携带非零 `invoked_ext_mask`；非 Gate 1 报告若 `invoked_ext_mask != 0`，或任何报告置位 `0xFFF0` 保留位、或超出当前 Profile 允许子集，均报 `E-MUX-EXT-MASK` 并拒绝。

@@ -26,7 +26,7 @@ Core 编译器与运维工作区严格划分为 **11 个无环 Crate（`crates/*
 
 | 编号 | Crate 名称 | 层级 | 核心职责 | 允许内部依赖 | 严禁依赖（CI 硬拦截） |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 01 | `gift-tcb-core` | Layer 0 | Tier 0 独立验真核（`~1,480 SLOC <= 2,000`，`GFC3-v1 Raw`、3 原语、内联 SHA-256） | **无（出度 = 0）** | **其余 10 个 `gift-*` Crate 及全部外部 Crate** |
+| 01 | `gift-tcb-core` | Layer 0 | Tier 0 独立验真核（`#![no_std]`、`#![forbid(unsafe_code)]`、`0` 外部依赖、`GFC3-v1 Raw`、3 原语、内联 SHA-256） | **无（出度 = 0）** | **其余 10 个 `gift-*` Crate 及全部外部 Crate** |
 | 02 | `gift-ir` | Layer 0 | 16B `UpqNode` / `GPQ-SSA`、`GFTSPAN1`/`GFTDEC01`/`GFI2-GUA`/`GFI2-PRIV`/`GFC3-v1 Raw` 线结构、静态因果四元组与诊断模型 | **无（出度 = 0）** | `gift-tcb-core` 及 Layer 1–4 |
 | 03 | `gift-syntax` | Layer 1 | 21 词 SWAR 词法、ASI Mealy、LL(1)+Pratt、`UpqSink`/`RowanSink`、`fmt`/`doc`/`lint` | `gift-ir` | `gift-tcb-core`、`gift-typeck`、Layer 2–4 |
 | 04 | `gift-typeck` | Layer 1 | $\mathbf{JPI}_5$ 主推断、7 子图、`GFI2-GUA`/`GFI2-PRIV` 接口切分、相干性、5 轴负能力格与 6 门禁 | `gift-ir`, `gift-syntax` | `gift-tcb-core`、Layer 2–4 |
@@ -43,7 +43,7 @@ Core 编译器与运维工作区严格划分为 **11 个无环 Crate（`crates/*
 ### 2.2 3-Binary 独立发布切分（严格互斥职责）
 
 1. **`giftc`**（`bin/giftc`，Wall 1）：独占开发、检查、构建、本地运行、测试、格式化、不动点修复、文档、因果四元组导出、跨语言绑定、LSP 3.17、MCP 2.0、编译器子系统 `doctor` 与本地 `pkg`（委托 `gift-ops-core::mvs_pkg`）；统一遵循 3 路退出码（`0`/`1`/`2`）与 `--format <human|json|sarif|llm-compact>`。当前核验入口与执行范围见 [信任边界](../TRUST_BOUNDARY.md)。
-2. **`gift-verifier`**（`bin/gift-verifier`，Wall 2）：独立离线/CI 4-Gate 终审器，外壳 `<= 400 SLOC`、`#![forbid(unsafe_code)]`、字面 0 外部第三方依赖，静态链接 `gift-tcb-core` + `tcb/gift-mk-*`（12 微核）+ `gift-verdict-mux`（传递 `&[MkEntry; 12]` 与 `S3 &[ExtCheckerFn]`），按 16-bit Profile 掩码运行期派发，并向外部真实产物开放全部 4 层门禁入口（`verify-gfc3`、`verify-gate2`、`verify-gate3`、`verify-gate4`、`gates`、`self-test`）。
+2. **`gift-verifier`**（`bin/gift-verifier`，Wall 2）：独立离线/CI 4-Gate 终审器，`#![forbid(unsafe_code)]`、字面 0 外部第三方依赖、零任意 SLOC 上限，静态链接 `gift-tcb-core` + `tcb/gift-mk-*`（12 微核）+ `gift-verdict-mux`（传递 `&[MkEntry; 12]` 与 `S3 &[ExtCheckerFn]`），按 16-bit Profile 掩码运行期派发，并向外部真实产物开放全部 4 层门禁入口（`verify-gfc3`、`verify-gate2`、`verify-gate3`、`verify-gate4`、`gates`、`self-test`）。
 3. **`gift-ops`**（`bin/gift-ops`，Wall 1 运维控制面）：独占密封 Sysroot、6 路跨架构 DDC、SPDX 2.3/CycloneDX SBOM、发布签收、GDPR PITR 粉碎审计、混沌/标定、Kubernetes 探针与指标（`probe` 独占 `/startupz`/`/livez`/`/readyz`/`/metrics`）、OTLP 遥测导出（`telemetry` 仅 OTLP 推送）、生产 `GFTREC01` 回放（`replay`）与运维控制面自检（`doctor`，使用 `ops_hardening_posture` 与 Wall 2 TCB 严格区分）；链接 `gift-ops-core` 与 `gift-ir`/`gift-syntax`/`gift-typeck`（共享单一前端消除解析器差异）。
 
 ## 3. 1K / 100K / 1M LOC 性能与内存预算模型（0-`rustc` 路径）
@@ -90,7 +90,7 @@ Core 编译器与运维工作区严格划分为 **11 个无环 Crate（`crates/*
 ## 7. 外科手术式代码落地序列（S1–S6 / Commit 1–5）
 
 结合 `appendices/C_REPO_REALITY_DELTA_94D27B90.md` 锚定的现役代码仓 8 项 P0 实盘差距，按严格最小变更面分 6 个外科阶段（对应 5 个原子可验证 Commit 簇）推进（阶段一 `<3,000 LOC` 仅统计 Core 后端/链接胶水，阶段二 Hermetic Sysroot 配置归属 `gift-ops-core`）：
-- **S1（Commit 1 · 骨架、TCB 孤岛与测试分离）**：确立 11-Crate 无环核心工作区 DAG 与 CI 门禁；剥离 `gift-tcb-core` 全部外部依赖并清空 Wall 2 `src/` 内联测试，内联 FIPS 180-4 SHA-256 并锁定 `<= 2,000 SLOC`；通过 `RT-01..08`。
+- **S1（Commit 1 · 骨架、TCB 孤岛与测试分离）**：确立 11-Crate 无环核心工作区 DAG 与 CI 门禁；剥离 `gift-tcb-core` 全部外部依赖并清空 Wall 2 `src/` 内联测试，内联 FIPS 180-4 SHA-256 并强制执行 Wall-2 硬安全不变量；通过 `RT-01..08`。
 - **S2（Commit 2 · 21 词前端与类型确定性）**：冻结 21 词（`within` 升格全局）+ `UpqSink`/`RowanSink`；废除 `usize`/`isize`，统一 `ArithFault 0x0010..0x0015`、5 轴负能力格与三层 `GFI2-GUA`/`GFI2-PRIV`/`GFI2-SRC`；通过 `RT-09..24`。
 - **S3（Commit 3 · MVS-2A、线性展开与 Wall 1/2 闭环）**：落地 16B `UpqNode`、三态 `rc_word`/`FrozenView`、Place Trie × 64-Loan NLL、`BufLease` + `OrphanDmaTable`、Wall 1 确定性 `Op-Count` 与 `GFC3-v1 Raw` 端到端闭环；通过 `RT-25..48`。
 - **S4（Commit 4 · 0-`rustc` 后端与 6 层运行时闭环）**：切断 `rustc` 主路径（`Rust-0` 降级 `--rust-ffi`），落地 `cranelift-object` + `CORE-MATH` + `gimli` + `R-01..04` + 剥离前后 `.text` 全等门禁（`<3,000 LOC` 胶水）及 6 层无环运行时栈；通过 `RT-49..56`。

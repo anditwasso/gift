@@ -11,7 +11,7 @@
 Gift 将其 27 个 crate 的工作区物理划分为两道气隙隔离的信任墙，由 [`scripts/check_star11_dag.py`](../../../scripts/check_star11_dag.py)（`just dag`）与 [`scripts/check_tcb_sloc.py`](../../../scripts/check_tcb_sloc.py)（`just sloc`）机械强制执行：
 
 - **Wall 1 — 不可信编译器、求解器、运行时与运维（`12` 个 crate）**：前端解析（`crates/gift-syntax`）、共享的 128 位 GPQ-SSA 中间表示 `UpqNode` IR 与优化遍（`crates/gift-ir`）、类型/内存/效应/SMT 验证降级（`crates/gift-typeck`、`crates/gift-mem`、`crates/gift-effect`、`crates/gift-verify`，含可选外部 SMT/Z3 求解器桥接）、多目标代码生成（`crates/gift-codegen`）、确定性虚拟机运行时（`crates/gift-runtime`）、LSP/MCP 服务器（`crates/gift-lsp`）、运维核心（`crates/gift-ops-core`）及开发者 CLI（`bin/giftc`、`bin/gift-ops`）。Wall 1 可在 [`Cargo.lock`](../../../Cargo.lock) 中经由显式 Cargo feature gate 启用经过审计的第三方依赖。
-- **Wall 2 — 独立验证可信计算基（TCB）（`15` 个 crate，`0` 外部依赖）**：`crates/gift-tcb-core`（`#![no_std]`，依赖出度为 `0`，`GFC3-v1` 证明检查器）、`12` 个 `#![no_std]` 领域微内核（`tcb/gift-mk-*`）、`tcb/gift-verdict-mux`（`#![no_std]` 四门故障关闭多路复用器）以及独立 CLI `bin/gift-verifier`。Wall 2 不接受任何来自 Wall 1 的入边，不引入任何第三方 crate，强制 `#![forbid(unsafe_code)]`，并受 `rustfmt` 后的硬性 SLOC 上限约束（[`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md)）。
+- **Wall 2 — 独立验证可信计算基（TCB）（`15` 个 crate，`0` 外部依赖）**：`crates/gift-tcb-core`（`#![no_std]`，依赖出度为 `0`，`GFC3-v1` 证明检查器）、`12` 个 `#![no_std]` 领域微内核（`tcb/gift-mk-*`）、`tcb/gift-verdict-mux`（`#![no_std]` 四门故障关闭多路复用器）以及独立 CLI `bin/gift-verifier`。Wall 2 不接受任何来自 Wall 1 的入边，不引入任何第三方 crate，强制 `#![forbid(unsafe_code)]`，且强制执行 `src/` 零内联 `#[cfg(test)]` 与零任意 LOC/SLOC 上限（[`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md)）。
 
 ```text
 Wall 1 (Untrusted Compiler, SMT/Z3 & Runtime)     Wall 2 (Isolated TCB Island, 0 External Deps)

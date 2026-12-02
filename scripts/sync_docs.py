@@ -398,6 +398,20 @@ DOMAIN_OBLIGATION_MAP: dict[str, tuple[str, str]] = {
 }
 
 
+DOMAIN_OBLIGATION_MAP_ZH: dict[str, tuple[str, str]] = {
+    "Core": ("第一定律（停机/莱斯不可判定）与所有权", "核心类型可靠度、停机/莱斯下界（`Gift41`）、MVS-2A 与 Perceus 复用、型变、分离逻辑"),
+    "Frontend": ("44 产生式 LL(1) 与香农下界", "21 关键字 LL(1) / 44 产生式文法、香农下界证明（`Gift56`）、Maranget 模式矩阵可靠度、双向 JPI_5 合一"),
+    "Semantics": ("公理 A2 与编译遍模拟", "效应行处理器、`PersistedCps` 崩溃双模拟、`Decimal<S>`/量纲、IR 遍模拟、Salsa 缓存"),
+    "Distributed": ("第五定律（CAP / BFT）与 CALM", "CALM 三层 RTT 单调性、MPST 锁、结构化取消/DST、Escrow CRDT、Quorum/Raft、CAP/BFT `3f+1`（`Gift42`）"),
+    "Security": ("TINI 信息流与能力隔离", "无干扰性（`@ct` TINI，`Gift07`）、能力沙箱、Zone C panic 防火墙、ReBAC、Merkle/SLSA 绑定"),
+    "Wall2": ("L2 Wall 2 与独立证明检查器", "Wall 2 `GFC1/GFC3` 证明核验、区间/多面体锥证书、MARCO MUS、CHC、Hop-4 Rust-0 与 LSP"),
+    "Integration": ("16 格融合（`G-01..20`）", "跨特性闭环、四轨合一、16 格融合、V3 闭环、速度帕累托"),
+    "V1": ("Clean Spec v1.0 提纯内核", "冻结 21 词文法、`lambda_GUA` 纯化核心、伴随效应演算、纪元迁移 L1、Wall 2 与常量时间"),
+    "Audit": ("机械 TCB 公理审计门禁", "标准 Lean 内核公理审计（`AxiomCheck`：仅允许 `propext`、`Classical.choice`、`Quot.sound`）+ 黄金向量"),
+    "Root": ("域总索引模块", "顶层域聚合导入（`Gift.Core`、`Gift.Wall2`、…、`Gift`）"),
+}
+
+
 def render_theorem_index(lean: dict[str, Any]) -> str:
     ax = lean["axiom_audit"]
     domain_order = ["Core", "Frontend", "Semantics", "Distributed", "Security", "Wall2", "Integration", "V1", "Audit", "Root"]
@@ -556,7 +570,7 @@ def render_theorem_index_zh(lean: dict[str, Any]) -> str:
         stats = lean["domains"].get(dom)
         if not stats:
             continue
-        law, scope = DOMAIN_OBLIGATION_MAP.get(dom, ("Formal Model", "Domain theorems"))
+        law, scope = DOMAIN_OBLIGATION_MAP_ZH.get(dom, ("形式化模型", "域定理"))
         lines.append(f"| `{dom}` | {law} | {scope} | {stats['files']} | {stats['theorems']:,} | {stats['lines']:,} |")
     lines.append(f"| **总计** | **全部 10 个 Lean 域（`0 sorry`）** | **完整 L1 抽象模型套件** | **{lean['total_files']}** | **{lean['total_theorems']:,}** | **{lean['total_lines']:,}** |")
 

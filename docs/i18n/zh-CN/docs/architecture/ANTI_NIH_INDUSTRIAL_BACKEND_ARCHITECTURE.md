@@ -60,7 +60,7 @@ Gift 通过与三二进制切分（`giftc` Wall-1 编译器/LSP/MCP、`gift-veri
                                                 v
    +-----------------------------------------------------------------------+
    | TIER 0: Air-Gapped Wall 2 TCB (0 External Deps, Air-Gapped)           |
-   | gift-tcb-core (<= 2,000 SLOC, #![no_std], #![forbid(unsafe_code)])    |
+   | gift-tcb-core (0 ext deps, #![no_std], #![forbid(unsafe_code)])      |
    | + 12 tcb/gift-mk-* micro-kernels + tcb/gift-verdict-mux               |
    | + bin/gift-verifier (standalone binary; footprints in BENCHMARKS.md)  |
    | Checks Tier 1, Tier 2A, and Tier 2B outputs identically               |
@@ -80,7 +80,7 @@ Tier 0 是约束全部编译器与代码生成通道信任边界的独立核验�
 | 约束维度 | 宪法级要求 | 权威验证归属 |
 | :--- | :--- | :--- |
 | **外部依赖** | 全部 15 个 Wall-2 Crate 严格 `0` 外部依赖 | `just dag`（工作区 DAG 校验器） |
-| **TCB SLOC 预算** | 严格单 Crate SLOC 上限（核心 `<= 2,000`，单微内核 `<= 450`） | `just sloc`（`scripts/check_tcb_sloc.py`）· [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) |
+| **Wall 2 TCB 硬安全不变量** | 硬安全不变量（`0` 外部依赖、`#![no_std]` 库、`#![forbid(unsafe_code)]`、`0` 内联测试；零任意 SLOC 上限） | `just sloc`（`scripts/check_tcb_sloc.py`）· [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) |
 | **测试与源码分离** | Wall-2 `src/` 内 `0` 行内联 `#[cfg(test)]`（所有测试隔离于 `tests/`） | [`spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md`](../../spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md) |
 | **验证器二进制体积** | 独立物理隔离 CLI（自 `giftc` 起 `0` 依赖路径） | [`BENCHMARKS.md`](../../BENCHMARKS.md) · [`bin/gift-verifier`](../../../../../bin/gift-verifier) |
 | **标准库与安全性** | 所有库 Crate `#![no_std]` + 每个根模块 `#![forbid(unsafe_code)]` | `just dag` |

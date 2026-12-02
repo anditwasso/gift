@@ -12,16 +12,16 @@
 
 | 域 | 核心定律 / 证明义务 | 已验证语义与定理范围 | `.lean` 文件数 | 公开定理数 | Lean 代码行数 |
 | :--- | :--- | :--- | ---: | ---: | ---: |
-| `Core` | Law 1 (Halting / Rice) & Ownership | Core type soundness, Halting/Rice bounds (`Gift41`), MVS-2A & Perceus reuse, variance, separation logic | 14 | 331 | 5,272 |
-| `Frontend` | 44-Prod LL(1) & Shannon Limits | 21-word LL(1) / 44-prod grammar, Shannon proof (`Gift56`), Maranget matrix soundness, bidirectional JPI_5 unification | 10 | 261 | 4,721 |
-| `Semantics` | Axiom A2 & Pass Simulation | Effect-row handlers, `PersistedCps` crash bisimulation, `Decimal<S>`/units, IR pass simulation, Salsa cache | 13 | 238 | 4,558 |
-| `Distributed` | Law 5 (CAP / BFT) & CALM | CALM 3-tier RTT monotonicity, MPST locks, structured cancel/DST, Escrow CRDT, Quorum/Raft, CAP/BFT `3f+1` (`Gift42`) | 9 | 211 | 3,370 |
-| `Security` | TINI & Capability Isolation | Noninterference (`@ct` TINI, `Gift07`), capability sandbox, Zone C panic firewall, ReBAC, Merkle/SLSA binding | 8 | 121 | 1,901 |
-| `Wall2` | L2 Wall 2 & Proof Checkers | Wall 2 `GFC1/GFC3` proof checking, interval/poly-cone certs, MARCO MUS, CHC, Hop-4 Rust-0 & LSP | 8 | 174 | 2,633 |
-| `Integration` | 16-Cell Fusion (`G-01..20`) | Cross-feature closure, Four Tracks, 16-Cell Fusion, V3 closure, Speed Pareto | 9 | 180 | 4,317 |
-| `V1` | Clean Spec v1.0 Distilled Core | Frozen 21-word grammar, `lambda_GUA` purified core, adjoint effect calculus, epoch migration L1, Wall 2 & CT | 11 | 191 | 2,884 |
-| `Audit` | Mechanical TCB Audit Gate | Standard Lean kernel axiom audit (`AxiomCheck`: `propext`, `Classical.choice`, `Quot.sound` only) + golden vectors | 2 | 35 | 1,139 |
-| `Root` | Domain Index Modules | Top-level domain barrel imports (`Gift.Core`, `Gift.Wall2`, ..., `Gift`) | 9 | 0 | 111 |
+| `Core` | 第一定律（停机/莱斯不可判定）与所有权 | 核心类型可靠度、停机/莱斯下界（`Gift41`）、MVS-2A 与 Perceus 复用、型变、分离逻辑 | 14 | 331 | 5,272 |
+| `Frontend` | 44 产生式 LL(1) 与香农下界 | 21 关键字 LL(1) / 44 产生式文法、香农下界证明（`Gift56`）、Maranget 模式矩阵可靠度、双向 JPI_5 合一 | 10 | 261 | 4,721 |
+| `Semantics` | 公理 A2 与编译遍模拟 | 效应行处理器、`PersistedCps` 崩溃双模拟、`Decimal<S>`/量纲、IR 遍模拟、Salsa 缓存 | 13 | 238 | 4,558 |
+| `Distributed` | 第五定律（CAP / BFT）与 CALM | CALM 三层 RTT 单调性、MPST 锁、结构化取消/DST、Escrow CRDT、Quorum/Raft、CAP/BFT `3f+1`（`Gift42`） | 9 | 211 | 3,370 |
+| `Security` | TINI 信息流与能力隔离 | 无干扰性（`@ct` TINI，`Gift07`）、能力沙箱、Zone C panic 防火墙、ReBAC、Merkle/SLSA 绑定 | 8 | 121 | 1,901 |
+| `Wall2` | L2 Wall 2 与独立证明检查器 | Wall 2 `GFC1/GFC3` 证明核验、区间/多面体锥证书、MARCO MUS、CHC、Hop-4 Rust-0 与 LSP | 8 | 174 | 2,633 |
+| `Integration` | 16 格融合（`G-01..20`） | 跨特性闭环、四轨合一、16 格融合、V3 闭环、速度帕累托 | 9 | 180 | 4,317 |
+| `V1` | Clean Spec v1.0 提纯内核 | 冻结 21 词文法、`lambda_GUA` 纯化核心、伴随效应演算、纪元迁移 L1、Wall 2 与常量时间 | 11 | 191 | 2,884 |
+| `Audit` | 机械 TCB 公理审计门禁 | 标准 Lean 内核公理审计（`AxiomCheck`：仅允许 `propext`、`Classical.choice`、`Quot.sound`）+ 黄金向量 | 2 | 35 | 1,139 |
+| `Root` | 域总索引模块 | 顶层域聚合导入（`Gift.Core`、`Gift.Wall2`、…、`Gift`） | 9 | 0 | 111 |
 | **总计** | **全部 10 个 Lean 域（`0 sorry`）** | **完整 L1 抽象模型套件** | **96** | **1,775** | **31,757** |
 
 ## 2. 全部 96 个 Lean 4 模块清单

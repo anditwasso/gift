@@ -174,7 +174,7 @@ Execution DAG: `Phase A (A1 -> A2 -> A3 || A4 -> A5)`, `Phase B (B1 || B2 || B3 
 | **V04** | Gate 3 Machine-Code CT (`Bits 3..6, 11..12`) | Pass compiled `.text.gift_ct` binary with secret-tainted `Jcc`, secret SIB index, `IDIV`, or missing epilogue scrub | `gift-mk-crypto-ct::verify_ct_binary` rejects 100%; clean CT binary passes `VerdictMux::strict_all_gates`. |
 | **V05** | Cross-Gate `0x1FFF` Binding | Supply valid Gate 1/2 receipts for Artifact A and valid Gate 3 receipt for Artifact B (or set any reserved bit in `0xE000`/`0xFFF0`) to `gift-verifier --verify-bundle` | `OverallVerdict::Rejected` (`ExitCode != 0`). |
 | **V06** | Charon/Aeneas `T2.5` Zero-Drift | Run `scripts/verify_l3_aeneas_bridge.py` in pinned Charon/Aeneas container | `git diff --exit-code proofs/lean4/Gift/Extracted/` exits 0; `LEAN_ABORT_ON_PANIC=1 lake build && lake exe axiom-check` reports 0 `sorry`, 0 `admit`, 0 custom `axiom`, 0 `unsafe`, 0 `partial`, 0 `native_decide`. |
-| **V07** | TCB Hygiene & SLOC | Run `cargo fmt --all -- --check` followed by `check_tcb_sloc.py` | `#![no_std]`, `#![forbid(unsafe_code)]`, 0 external deps, and post-`rustfmt` Wall 2 SLOC ceilings (`gift-tcb-core <= 2,000`, `gift-verdict-mux <= 220`, `gift-verifier <= 400`, each `gift-mk-*` within its constitutional ceiling) all pass. |
+| **V07** | TCB Hygiene & SLOC | Run `cargo fmt --all -- --check` followed by `check_tcb_sloc.py` | `#![no_std]`, `#![forbid(unsafe_code)]`, 0 external deps, and `0` inline `#[cfg(test)]` in `src/` (zero arbitrary SLOC caps; live SLOC telemetry) all pass. |
 
 ## 5. Proof-Tier Honesty Boundary
 

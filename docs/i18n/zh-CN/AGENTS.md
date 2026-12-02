@@ -50,4 +50,4 @@
 | `python -B scripts/verify_l25_tcb_equivalence.py` | Rust 到 Lean TCB 的线协议常量、操作码、位掩码与域分离标签机械一致性（`T0` / `T2.5` 桥接） |
 | `python -B scripts/check_professionalism_and_hygiene.py` | 零日记体/宣传性行话、零泄露本地路径、`spec/SSOT_LOCK.json` 完整性、测试与源码物理分离以及 Rustdoc 完备性 |
 | `python -B scripts/verify_v02_world_standard.py` | 统一预检卫生、零遗留僵尸标识符与宪法级仓库闸门检查 |
-| `just dag` · `just sloc` · `just spec-check` · `just proofs` · `just docs-sync` · `just docs-check` | 工作区 DAG 无环性、Wall-2 SLOC 上限、红队套件、Lean 4 零 `sorry` 公理审计、快照生成以及文档链接/可达性验证 |
+| `just dag` · `just sloc` · `just spec-check` · `just proofs` · `just docs-sync` · `just docs-check` | 工作区 DAG 无环性、Wall-2 硬安全不变量与 SLOC 遥测、红队套件、Lean 4 零 `sorry` 公理审计、快照生成以及文档链接/可达性验证 |

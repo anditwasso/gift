@@ -32,7 +32,7 @@ Gift 为当前发布线提供积极的安全修复与安全公告维护：
 
 ## 安全范围与信任边界
 
-以下安全类别与不可绕过的架构边界均属于本策略覆盖范围。权威威胁模型、crate 拓扑、实时 SLOC 上限、外部依赖策略与 CLI 能力标志均规范维护于 [`TRUST_BOUNDARY.md`](../../../TRUST_BOUNDARY.md)、[`SECURITY_AND_THREAT_MODEL.md`](../../reference/SECURITY_AND_THREAT_MODEL.md)、[`RFC-005`](../../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)、[`SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md) 与 [`CLI_REFERENCE.md`](../../reference/CLI_REFERENCE.md)：
+以下安全类别与不可绕过的架构边界均属于本策略覆盖范围。权威威胁模型、crate 拓扑、Wall 2 硬安全不变量与实时 SLOC 遥测、外部依赖策略与 CLI 能力标志均规范维护于 [`TRUST_BOUNDARY.md`](../../../TRUST_BOUNDARY.md)、[`SECURITY_AND_THREAT_MODEL.md`](../../reference/SECURITY_AND_THREAT_MODEL.md)、[`RFC-005`](../../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)、[`SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md) 与 [`CLI_REFERENCE.md`](../../reference/CLI_REFERENCE.md)：
 
 1. **Wall-2 可信计算基（`GFC3-v1`、微核与 `VerdictMux`）**：
    - 覆盖 `crates/gift-tcb-core`、`tcb/gift-mk-*`、`tcb/gift-verdict-mux` 与 `bin/gift-verifier`。任何绕过 `GFC3-v1` 验真、微核门禁检查、失败关闭聚合、`src/` 零内联测试隔离（[`TEST_CODE_SEPARATION_CONSTITUTION.md`](../../contributing/TEST_CODE_SEPARATION_CONSTITUTION.md)）或 TCB 依赖/SLOC 隔离（`just dag`、`just sloc`）的缺陷均定级为**严重（critical）**。

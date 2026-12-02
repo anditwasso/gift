@@ -46,13 +46,13 @@
       "zh_CN": "docs/i18n/zh-CN/.github/SUPPORT.md"
     },
     "AGENTS.md": {
-      "mirror_sha256": "c4a06c6ffc1272825e94cbec59ae8ac85f26b9ebbeefff929a44c2c983536760",
-      "source_sha256": "c4e6ecfcacde8c9fb501c6a166fdeb6f50c14ab080e4fbfdcac488adc194ea30",
+      "mirror_sha256": "b455860ba2a8ecccfb5b850583e0dde13c2eeb7ed323b11981ccce8f392d56c1",
+      "source_sha256": "c4e94aa4d2822654f97d73d3c1f24518c9b823e818d22bfeda5d01a6007dca98",
       "zh_CN": "docs/i18n/zh-CN/AGENTS.md"
     },
     "ARCHITECTURE.md": {
-      "mirror_sha256": "d5113ca343c03cecea6ab8047cf94fe706531dcb98224d8884843543bd20e421",
-      "source_sha256": "19814df7f45b65126e59b5c199acd2bc79adbc2a9b8026c534e3541331f9d65c",
+      "mirror_sha256": "bf685754914ad9abb5ffa531d1a1090691f2842b5d30e28f08547e1f82b2fec1",
+      "source_sha256": "69dea0ef88bb74a048c9e02a2460e11d112765f7b6819eb7149c85a56a155128",
       "zh_CN": "docs/i18n/zh-CN/ARCHITECTURE.md"
     },
     "BENCHMARKS.md": {
@@ -76,8 +76,8 @@
       "zh_CN": "docs/i18n/zh-CN/GOVERNANCE.md"
     },
     "MAINTAINERS.md": {
-      "mirror_sha256": "b1c68be6b83f46fc8b822016b579ac484650a1bf2ed7be6aecfa5d996eeac660",
-      "source_sha256": "698bf6803b88b22c7479b65f45e43d0809c3bc0f7179ea16bb91a1ce1b2bc1cd",
+      "mirror_sha256": "1e9426c9ff5e0aafe6ddaef835f9d19b7209b7259b8510140d12386118879d67",
+      "source_sha256": "ee52e596bfd7185f7106e3a0a57ad4f2eb9811b9a651598a84b2321da5a5306e",
       "zh_CN": "docs/i18n/zh-CN/MAINTAINERS.md"
     },
     "OPEN_GAPS.md": {
@@ -101,13 +101,13 @@
       "zh_CN": "docs/i18n/zh-CN/ROADMAP.md"
     },
     "SECURITY.md": {
-      "mirror_sha256": "8aa54514f453e81ff9bf699abd738a9c27d6a7be5595e04665cca78cc7d93568",
-      "source_sha256": "2197028c26065c9c50369a485815c205dab3cae53bb7181166cfb1edf3ddaa4e",
+      "mirror_sha256": "f332e9665c7dceef5fe2618c005aceabc891755d1d30adaee96517119afc8d27",
+      "source_sha256": "c5461b6ed222b21cdfd675615f33644ca2aabf313987330bd7ea4cdc706c0257",
       "zh_CN": "docs/i18n/zh-CN/SECURITY.md"
     },
     "STABILITY.md": {
-      "mirror_sha256": "830cf1ad4432ff8c1b6aa7de8ebc53e356d9da413e2a161727c66dcb05b1878f",
-      "source_sha256": "5fdd83b96fff7286a9b53f41af7794c5c020ec58ea5f7c6623dda070c2c66630",
+      "mirror_sha256": "f87681672dc99b04ad8ff5157d7f75d7d22df9255e4eed55b5f5313b0844921d",
+      "source_sha256": "c9dd172215b017082c0c31b737f5017808cf3f351fea32e6044c5d55a5b13790",
       "zh_CN": "docs/i18n/zh-CN/STABILITY.md"
     },
     "TRADEMARK.md": {
@@ -141,8 +141,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/README.md"
     },
     "docs/adr/ADR-000_TEMPLATE.md": {
-      "mirror_sha256": "21c538b2119e480fe7224b65fa25eb39eae7b50beaeb0b09e95b6314071b639b",
-      "source_sha256": "959fc04aac573e18739a1c9b673ce2d1a0975d9fbab0187e684a1e639906df14",
+      "mirror_sha256": "c51041e957ebb0e2f42daccbd39869c66de101c49784059f78f2c8313122f979",
+      "source_sha256": "bf7f96b7f72789e8047ddb3f5b797ff439b5d81490b292cbb51250a49e41c618",
       "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR-000_TEMPLATE.md"
     },
     "docs/adr/ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md": {
@@ -266,8 +266,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md"
     },
     "docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md": {
-      "mirror_sha256": "7d99af020e13b50d0663c62a87db592a8dfcac0bfa5892f6636b26faed430855",
-      "source_sha256": "603a4c1b72dc52b0198f016c1bf7325dc577bcd133aab6ff19f8879ba8e57b45",
+      "mirror_sha256": "f36190af3e5f98698575e6e7cb668ef41a62aae617ceee1214b6695ac1bbca9f",
+      "source_sha256": "7c61a544d57248e0ba4dd6a9fe0a436405fc58f5601855bc53b12ec41c5843a5",
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md"
     },
     "docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md": {
@@ -341,8 +341,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md"
     },
     "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md": {
-      "mirror_sha256": "16dc9a4b0bff7ea89253b09de14922ae92e3787bd8145764d9b9ee1b859cebfa",
-      "source_sha256": "a4ff79795e429c242b5d6b173422afeade86feff49aafa977d12fdf758f9e321",
+      "mirror_sha256": "495ebbea138ebfadf905b762e5408443606f93f1646197d7889974c350a7dd98",
+      "source_sha256": "b5ce4ea30cc88e34a6f874b9a8860caa2278debed7406b65a5849b6e4958251c",
       "zh_CN": "docs/i18n/zh-CN/docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md"
     },
     "docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md": {
@@ -436,8 +436,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/governance/DOCS_ARCHITECTURE.md"
     },
     "docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md": {
-      "mirror_sha256": "350f62a8586ce4ce207b68cd69b09362f8b70c1a338fd5b501a379b22d31146b",
-      "source_sha256": "9062bab62cd68e8cbe20ed5a09cdd7abfb8d960826d4e772cbc58ad2ec6154b1",
+      "mirror_sha256": "771306c8507cca0fb90159fd9e142ff94ea8281b798e6e2c2e91111314211ec2",
+      "source_sha256": "2535aa708e40d4751178678d6d3d86994c97b322847d03c7dc609db696b46679",
       "zh_CN": "docs/i18n/zh-CN/docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md"
     },
     "docs/governance/REPOSITORY_HYGIENE.md": {
@@ -502,7 +502,7 @@
     },
     "docs/reference/SECURITY_AND_THREAT_MODEL.md": {
       "mirror_sha256": "f5f2204505b80059eb5f9b9975ac54f780308b66ceebe8d4f7f832425e92fb2e",
-      "source_sha256": "d06fcac516c918e5a73ff3e7fbb0b2af7c90a9c05dc1b583da753c6878768f13",
+      "source_sha256": "d9799077c286b44fad8fc3f9a3c7b1a6d48fb86187bd0aa29404abb1daef0a86",
       "zh_CN": "docs/i18n/zh-CN/docs/reference/SECURITY_AND_THREAT_MODEL.md"
     },
     "docs/reference/STDLIB_CATALOG.md": {
@@ -527,7 +527,7 @@
     },
     "docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md": {
       "mirror_sha256": "9c6b0d576b9c724d817a893f5cefafb4d860ad43dad227b006c33da97a9449b6",
-      "source_sha256": "bd5a8aae5e906f45618b57b30bef8fce8339ffb3629b2557021781d9f0cc7b09",
+      "source_sha256": "11b68a01b45abd36dd3751e12cda7dfd50f77a2ff5e0bdf34dc6fd4c4c1e0082",
       "zh_CN": "docs/i18n/zh-CN/docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md"
     },
     "docs/rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md": {
@@ -586,7 +586,7 @@
       "zh_CN": "docs/i18n/zh-CN/proofs/README.md"
     },
     "proofs/THEOREM_INDEX.md": {
-      "mirror_sha256": "8a7e87a2844eca550e1f492199e20c673fcd9078a579bbb7a2e0fb19a3acf487",
+      "mirror_sha256": "156c66cf5b966e728db96cabf76b8af4663e269be7fc9bf5a85f9d0953d4bf27",
       "source_sha256": "f02ed8a2dbc3bfcb9ec5b3e36fa3afe1e79f37f36f6599a60d29284b1c7cef88",
       "zh_CN": "docs/i18n/zh-CN/proofs/THEOREM_INDEX.md"
     },
@@ -661,7 +661,7 @@
       "zh_CN": "docs/i18n/zh-CN/spec/05_DIRECT_IR_BACKENDS_AND_ABI.md"
     },
     "spec/06_VERIFICATION_AND_WALL2_TCB.md": {
-      "mirror_sha256": "65f63f8feb3b3357321ae6576f6c421e02d9cb036ce34de0fea8bf34746940cf",
+      "mirror_sha256": "aa2be0fc7d381fd948444c490e3494e9f82e2e621491d5bf4139a5ac4659955e",
       "source_sha256": "dced924fcf03cfd8ea6df85ba6185154eb08b72ade278b2dcf99b829e0e76075",
       "zh_CN": "docs/i18n/zh-CN/spec/06_VERIFICATION_AND_WALL2_TCB.md"
     },
@@ -676,7 +676,7 @@
       "zh_CN": "docs/i18n/zh-CN/spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md"
     },
     "spec/09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md": {
-      "mirror_sha256": "f0e7e8658a354168084ea823ce4b295b81b4590f194eee5fdf9425b1e2ca2138",
+      "mirror_sha256": "e380f07d891248828dda809347efb7438ea84a1719ea83306ee53b4149a8ea2c",
       "source_sha256": "af61daab2e186b5439ac52f0f24abd2bdf1dd665bdc35513c6d18f987cf9457e",
       "zh_CN": "docs/i18n/zh-CN/spec/09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md"
     },

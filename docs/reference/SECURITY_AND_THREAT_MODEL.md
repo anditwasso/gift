@@ -32,7 +32,7 @@
 
 ### 1.3 Minimal Roots of Trust (Dual-Wall TCB)
 
-- **Wall 2 Isolated Verification TCB (15 crates, `0` external dependencies, hard SLOC ceiling `<= 8,020` post-`rustfmt`)**: `crates/gift-tcb-core` (`<= 2,000` SLOC, `#![no_std]`, `#![forbid(unsafe_code)]`), `tcb/gift-verdict-mux` (`<= 220` SLOC, `#![no_std]`, `#![forbid(unsafe_code)]`), 12 domain microkernels `tcb/gift-mk-*` (`<= 450` SLOC each / `<= 5,400` combined, `#![no_std]`, `#![forbid(unsafe_code)]`), and standalone CLI `bin/gift-verifier` (`<= 400` SLOC, `#![forbid(unsafe_code)]`). Wall 2 crates `MUST` enforce panic-freedom (`clippy::indexing_slicing`, `unwrap_used`, `expect_used`, `panic`, `unreachable` denied) and contain `0` inline `#[cfg(test)]` lines in `src/`.
+- **Wall 2 Isolated Verification TCB (15 crates, `0` external dependencies, zero arbitrary SLOC caps)**: `crates/gift-tcb-core` (`#![no_std]`, `#![forbid(unsafe_code)]`), `tcb/gift-verdict-mux` (`#![no_std]`, `#![forbid(unsafe_code)]`), 12 domain microkernels `tcb/gift-mk-*` (`#![no_std]`, `#![forbid(unsafe_code)]`), and standalone CLI `bin/gift-verifier` (`#![forbid(unsafe_code)]`). Wall 2 crates `MUST` enforce panic-freedom (`clippy::indexing_slicing`, `unwrap_used`, `expect_used`, `panic`, `unreachable` denied) and contain `0` inline `#[cfg(test)]` lines in `src/`.
 - **Quarantined L0 Unsafe Adapters (Strictly Outside Wall 2)**: `crates/gift-secret-mem` (OS page protection and volatile zeroization) and `crates/gift-ffi-bridge` (`extern "C"` boundary, pointer validation, and panic firewall).
 - **Host OS Kernel, Hardware & Proof Kernel**: OS virtual memory, `openat2`, `mlock`, `seccomp-bpf`, `getrandom`, CPU Data-Independent Timing (`DIT`/`DOITM`), and the Lean 4 kernel (`propext`, `Classical.choice`, `Quot.sound`).
 

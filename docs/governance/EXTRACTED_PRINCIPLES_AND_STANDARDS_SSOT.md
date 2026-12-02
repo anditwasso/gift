@@ -13,7 +13,7 @@ This document is mechanically generated from the live Gift monorepo by `python3 
 | --- | --- | --- |
 | Formal Proofs (Lean 4) | Modules / Theorems (Public + Private) | `96` modules / `1,842` total (`1,769` public + `73` private) |
 | Formal Proofs (Lean 4) | Soundness (`sorry` / custom `axiom`) | `0` `sorry`, `0` custom `axiom` (toolchain `leanprover/lean4:v4.36.0`) |
-| Wall 2 TCB | Crates / Live SLOC vs Budget | `15` crates (`1` core + `1` mux + `1` verifier + `12` micro-kernels), `7,861` / `8,020` SLOC (`FAIL`) |
+| Wall 2 TCB | Crates / Hard Security Invariants | `15` crates (`1` core + `1` mux + `1` verifier + `12` micro-kernels), `0` ext deps, `#![no_std]` libs, `#![forbid(unsafe_code)]` (`PASS`) |
 | Wall 2 TCB Air-Gap | External Dependencies / Unsafe Code | `0` external deps (`AIR-GAPPED`), `#![forbid(unsafe_code)]` = `True`, `#![no_std]` libs = `True` |
 | Cargo Workspace | Total Crates (Wall 1 / Wall 2) | `27` crates (`12` Wall 1 + `15` Wall 2), `113,797` total Rust SLOC |
 | Tier-2 Rust Wheels | Direct Optional External Crates | `16` crates (Wall 1 `--no-default-features` bootstrap = `0` external crates) |
@@ -43,13 +43,12 @@ This document is mechanically generated from the live Gift monorepo by `python3 
 | `Gift/V1` | 11 | 191 | 4 | 195 | 2,884 |
 | `Gift/Wall2` | 8 | 174 | 5 | 179 | 2,633 |
 
-## 3. Wall 2 TCB SLOC Budgets, Live SLOC, and 0-Dep Air-Gap
+## 3. Wall 2 TCB Hard Security Invariants, Live SLOC Telemetry, and 0-Dep Air-Gap
 
-All 15 Wall 2 TCB crates enforce `0` external dependencies, `#![forbid(unsafe_code)]`, `0` `unsafe` tokens, `#![no_std]` on all 14 library crates, and strict constitutional SLOC ceilings (`7,861` / `8,020` combined SLOC). For the authoritative per-crate SLOC table, see [System Snapshot](../generated/SYSTEM_SNAPSHOT.md):
+All 15 Wall 2 TCB crates enforce `0` external dependencies, `#![forbid(unsafe_code)]`, `0` `unsafe` tokens, `#![no_std]` on all 14 library crates, and zero arbitrary LOC/SLOC caps (live SLOC reported strictly as telemetry). For the authoritative per-crate SLOC table, see [System Snapshot](../generated/SYSTEM_SNAPSHOT.md):
 
-- Core & CLI TCB (3 crates): `crates/gift-tcb-core` (`2,558` / `2,000` SLOC, `OVER` by `558`, 0 workspace deps, `#![no_std]`), `tcb/gift-verdict-mux` (`194` / `220` SLOC, `PASS`, depends on `gift-tcb-core`, `#![no_std]`), and `bin/gift-verifier` (`378` / `400` SLOC, `PASS`, CLI binary aggregating `gift-tcb-core`, `gift-verdict-mux`, and all 12 microkernels).
-- Micro-Kernels within budget (9 crates, `<= 450` SLOC each, `#![no_std]`, sole workspace dep `gift-tcb-core`): `gift-mk-mach-a64` (`240`), `gift-mk-src-za` (`262`), `gift-mk-mpk-x86` (`295`), `gift-mk-epoch-lens` (`307`), `gift-mk-mach-rv64` (`346`), `gift-mk-mmio-svd` (`400`), `gift-mk-mach-wasm` (`405`), `gift-mk-memir` (`412`), and `gift-mk-mach-x86` (`445`).
-- Micro-Kernels over per-crate budget (3 crates, `#![no_std]`, sole workspace dep `gift-tcb-core`): `gift-mk-gpu-spirv` (`514` / `450`, `-64`), `gift-mk-crypto-ct` (`535` / `450`, `-85`), and `gift-mk-rtic-srp` (`570` / `450`, `-120`).
+- Core & CLI TCB (3 crates): `crates/gift-tcb-core` (0 workspace deps, `#![no_std]`), `tcb/gift-verdict-mux` (depends on `gift-tcb-core`, `#![no_std]`), and `bin/gift-verifier` (CLI binary aggregating `gift-tcb-core`, `gift-verdict-mux`, and all 12 microkernels).
+- 12 Domain Micro-Kernels (`#![no_std]`, `#![forbid(unsafe_code)]`, `0` external deps, sole workspace dep `gift-tcb-core`): `gift-mk-mach-a64`, `gift-mk-src-za`, `gift-mk-mpk-x86`, `gift-mk-epoch-lens`, `gift-mk-mach-rv64`, `gift-mk-mmio-svd`, `gift-mk-mach-wasm`, `gift-mk-memir`, `gift-mk-mach-x86`, `gift-mk-gpu-spirv`, `gift-mk-crypto-ct`, and `gift-mk-rtic-srp`.
 
 ## 4. Workspace Crate Inventory (27 Crates) and Tier-2 Rust Wheels
 

@@ -32,7 +32,7 @@ Please include:
 
 ## Security Scope & Trust Boundaries
 
-The following security classes and non-bypassable architectural boundaries are in scope. Authoritative threat models, crate topology, live SLOC ceilings, external dependency policies, and CLI capability flags are maintained canonically in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md), [`SECURITY_AND_THREAT_MODEL.md`](docs/reference/SECURITY_AND_THREAT_MODEL.md), [`RFC-005`](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md), [`SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md), and [`CLI_REFERENCE.md`](docs/reference/CLI_REFERENCE.md):
+The following security classes and non-bypassable architectural boundaries are in scope. Authoritative threat models, crate topology, Wall 2 hard security invariants & live SLOC telemetry, external dependency policies, and CLI capability flags are maintained canonically in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md), [`SECURITY_AND_THREAT_MODEL.md`](docs/reference/SECURITY_AND_THREAT_MODEL.md), [`RFC-005`](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md), [`SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md), and [`CLI_REFERENCE.md`](docs/reference/CLI_REFERENCE.md):
 
 1. **Wall 2 Trusted Computing Base (`GFC3-v1`, Microkernels & `VerdictMux`)**:
    - Covers `crates/gift-tcb-core`, `tcb/gift-mk-*`, `tcb/gift-verdict-mux`, and `bin/gift-verifier`. Any bypass of `GFC3-v1` verification, microkernel gate checks, fail-closed aggregation, `0`-inline-test `src/` isolation ([`TEST_CODE_SEPARATION_CONSTITUTION.md`](docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md)), or TCB dependency/SLOC isolation (`just dag`, `just sloc`) is **critical**.

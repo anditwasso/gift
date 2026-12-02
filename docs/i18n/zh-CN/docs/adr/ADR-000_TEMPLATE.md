@@ -29,7 +29,7 @@ depends_on: []
 - [ ] **包含边界（Containing Boundary）**：同级概念保持两两互斥且联合穷尽；不引入双重归属或孤立构造。
 - [ ] **内在边界（Intrinsic Boundary）**：内部状态、变体、格元素、状态转移、错误模式与上限均保持全定义且失败关闭（fail-closed）。
 - [ ] **关键字预算（`+0`）**：向已冻结的 21 词 LL(1) 表层语法（[`llms-spec.txt`](../../../../../llms-spec.txt)）新增的全局、上下文或仅限循环关键字为零。
-- [ ] **Wall 2 TCB 预算（`+0`）**：不新增 Wall 2 crate、不突破 SLOC 上限、且不引入任何外部依赖（[`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md)）。
+- [ ] **Wall 2 TCB 预算（`+0`）**：不新增 Wall 2 crate、不违反 Wall 2 硬安全不变量（`#![no_std]`、`#![forbid(unsafe_code)]`、`0` 内联测试）、且不引入任何外部依赖（[`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md)）。
 
 ## 被拒绝的备选方案与反例
 
