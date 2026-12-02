@@ -244,6 +244,10 @@ jobs:
     name: Package verified release inputs
     needs: [source, workspace-gates, lean4-proofs, build]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     timeout-minutes: 20
     env:
       RELEASE_VERSION: ${{ needs.source.outputs.version }}
@@ -273,6 +277,14 @@ jobs:
 
       - name: Record build provenance and checksums
         run: python3 -B scripts/gift_release.py bundle dist "$RELEASE_VERSION" "$RELEASE_COMMIT" "$RELEASE_TAG_OBJECT"
+
+      - name: Generate SLSA v1.0 Build Provenance attestation
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            dist/gift-*.tar.gz
+            dist/gift-*.zip
+            dist/gift-*.cdx.json
 
       - name: Upload the release candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

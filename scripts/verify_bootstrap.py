@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Stage-0 Determinism & 4-Target Execution Parity Verification Pipeline for Gift's Compiler Fixture.
+"""Stage-0 Determinism & 4-Target Execution Parity Verification Pipeline (`ADR-078` Reference Suite).
 
-Honest Scope Boundary:
-  This script verifies Stage-0 Rust `giftc` build determinism and 4-target execution parity
-  on `compiler/bootstrap_driver.gift` plus `giftc check` across all 10 `compiler/**/*.gift` files.
-  It does NOT perform true Stage-1 -> Stage-2 -> Stage-3 end-to-end self-compilation or
-  independent two-compiler Wheeler Diverse Double-Compiling (true self-hosting remains OPEN
-  under `GAP-V3-02` in `OPEN_GAPS.md`).
+Architectural Scope (`ADR-078`):
+  Per `docs/adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md`, Rust `giftc` is
+  Gift's permanent production compiler and Stage-1/2/3 self-hosting is an explicit Non-Goal.
+  `compiler/**/*.gift` serves as the permanent **Language Expressiveness, Stage-0 Determinism
+  & 4-Target Execution Parity Reference Suite** — verifying `giftc check` across all 10
+  compiler-domain `.gift` modules, bit-exact Stage-0 Pass 1 == Pass 2 SHA-256 reproducibility,
+  independent Wall-2 `GFC3-v1` verification, and identical 4-target live execution parity.
 
 Verifies:
   1. All 10 `compiler/**/*.gift` modules (9 Zone A/B/C modules + `compiler/bootstrap_driver.gift`)
@@ -27,8 +28,8 @@ Verifies:
      Re-compiles `compiler/bootstrap_driver.gift` with the same Stage-0 `giftc` in a clean
      directory and asserts bit-exact SHA-256 identity between Pass 1 and Pass 2 for
      `elf64`, `wasm`, `gfc3`, and `rust0`.
-  5. Stage-0 `gift-ops ddc` harness smoke check (verifies exit verdict parity; true Wheeler DDC
-     and Stage-1/2/3 self-hosting remain OPEN under `GAP-V3-02`).
+  5. Stage-0 `gift-ops ddc` repeat-determinism & verdict parity check (Stage-1/2/3
+     self-hosting is formally superseded as a Non-Goal by `ADR-078`).
 """
 
 from __future__ import annotations
@@ -498,7 +499,7 @@ def main() -> int:
             f"Stage-0 Pass 2 execution mismatch: {native_host_target()}={p2_native_exit}, wasm={p2_wasm_val}, expected={verdict}"
         )
 
-    # Step 5: Stage-0 `gift-ops ddc` harness smoke check (true Wheeler DDC & Stage-1/2/3 self-hosting OPEN: GAP-V3-02)
+    # Step 5: Stage-0 `gift-ops ddc` repeat-determinism harness check (Stage-1/2/3 self-hosting Non-Goal: ADR-078)
     ddc_proc = run_cmd([str(gift_ops), "ddc"], cwd=repo_root, check=True)
     if "BIT_EXACT_AGREEMENT" not in ddc_proc.stdout:
         raise RuntimeError(f"gift-ops ddc harness check failed:\n{ddc_proc.stdout}")
@@ -508,8 +509,8 @@ def main() -> int:
 
     report = {
         "status": "PASS",
-        "verification_scope": "stage0_determinism_and_4target_parity",
-        "true_self_hosting_gap_v3_02_open": True,
+        "verification_scope": "adr076_reference_suite_stage0_determinism_and_4target_parity",
+        "self_hosting_non_goal_adr": "ADR-078",
         "giftc": str(giftc),
         "verifier": str(verifier),
         "gift_ops": str(gift_ops),
@@ -530,9 +531,9 @@ def main() -> int:
         print(json.dumps(report, indent=2))
         return 0
 
-    print("=== Gift Compiler Fixture Verification (Stage-0 Determinism & 4-Target Execution Parity) ===")
-    print("Note     : Verifies Stage-0 Rust `giftc` determinism & 4-target execution parity.")
-    print("           True Stage-1/2/3 self-hosting & Wheeler DDC remain OPEN under GAP-V3-02.")
+    print("=== Gift Reference Suite Verification (ADR-078: Stage-0 Determinism & 4-Target Parity) ===")
+    print("Note     : Per ADR-078, Rust `giftc` is the permanent production compiler (self-hosting is a Non-Goal).")
+    print("           Verifies compiler/*.gift expressiveness, Stage-0 determinism, Wall-2 GFC3, and 4-target parity.")
     print(f"giftc    : {giftc}")
     print(f"verifier : {verifier}")
     print(f"gift-ops : {gift_ops}")
@@ -553,10 +554,10 @@ def main() -> int:
             f"  {artifact:<6} ({p1_bytes[artifact]:>5} bytes) : {p1_sha[artifact]} [BIT-EXACT]"
         )
     print(f"  Pass 2 live exec  : {native_host_target()}={p2_native_exit}, wasm={p2_wasm_val} [MATCH]")
-    print(f"\n[5/5] Stage-0 `gift-ops ddc` Harness Smoke Check (True Self-Hosting OPEN: GAP-V3-02):")
+    print(f"\n[5/5] Stage-0 `gift-ops ddc` Determinism Check (Self-Hosting Non-Goal: ADR-078):")
     for line in ddc_proc.stdout.strip().splitlines():
         print(f"  {line}")
-    print("\nSTAGE-0 DETERMINISM & 4-TARGET PARITY VERIFICATION: 100% PASS (GAP-V3-02 remains OPEN)")
+    print("\nADR-078 REFERENCE SUITE (STAGE-0 DETERMINISM & 4-TARGET PARITY): 100% PASS")
     return 0
 
 

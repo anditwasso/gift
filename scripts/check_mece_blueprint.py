@@ -145,7 +145,7 @@ def match_domains(path: str) -> List[str]:
         "/" not in path
         or path.startswith(
             (
-                "docs/",
+                "docs/", "website/",
                 "spec/",
                 "scripts/",
                 "rfcs/",

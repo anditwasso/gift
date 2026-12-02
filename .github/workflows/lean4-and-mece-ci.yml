@@ -8,6 +8,8 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -127,3 +129,28 @@ jobs:
 
       - name: Run locked workspace test suite
         run: cargo test --locked --workspace
+
+  l25-aeneas-extraction:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    name: Optional L2.5 Charon/Aeneas TCB Extraction
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install Rust 1.100.0 toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.100.0"
+
+      - name: Run L2.5 mechanical Charon/Aeneas extraction check
+        run: python3 -B scripts/verify_l3_aeneas_bridge.py --run-charon-aeneas

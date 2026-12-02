@@ -60,10 +60,11 @@ jobs:
       - name: Check Clean Spec v1.0 machine manifests
         run: python3 spec/machine/check_clean_spec.py
 
-      - name: Check local documentation links and navigation
+      - name: Check local documentation links, code blocks and navigation
         run: |
           python3 -B scripts/test_check_documentation.py
           python3 -B scripts/check_documentation.py
+          python3 -B scripts/check_doc_codeblocks.py
           python3 -B scripts/verify_v02_world_standard.py
 
       - name: Run static preflight gates
@@ -148,3 +149,35 @@ jobs:
 
       - name: Verify L2.5/L3 Aeneas bridge & zero-blocker kernel
         run: python3 -B scripts/verify_l3_aeneas_bridge.py
+
+  supply-chain-audit:
+    name: Supply-Chain Security Audit (cargo-deny & cargo-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.100.0 toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.100.0"
+
+      - name: Cache Cargo registry and audit tools
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: gift-supply-chain-audit
+
+      - name: Install cargo-deny and cargo-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install --locked cargo-deny cargo-audit
+
+      - name: Run cargo-deny (licenses, advisories, bans, sources)
+        run: cargo deny check
+
+      - name: Run cargo-audit (RustSec advisory database)
+        run: cargo audit

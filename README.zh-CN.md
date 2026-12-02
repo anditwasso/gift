@@ -157,18 +157,18 @@ cargo run --locked -p giftc -- eject examples/v1_showcase/01_payment_ledger.gift
   -o target/ejected_ledger
 ```
 
-如需查看使用纯意图 Gift 编写的真实业务应用，请浏览 [`examples/product_showcase/`](examples/product_showcase/) —— **10 个已验证的生产级应用**（`01`..`10`，共 136 条已证明义务），涵盖国际化错误目录、订单/库存 Saga、多租户 RBAC、API 限流器、Webhook 幂等账本、三方对账、临床剂量安全、熔断与重试 Saga、配置模式校验器以及多币种外汇结算。你也可以通过 333 KB 的 Wasm32 Playground（[`playground/`](playground/)）在浏览器中直接编辑并运行 Gift。
+如需查看使用纯意图 Gift 编写的真实业务应用，请浏览 [`examples/product_showcase/`](examples/product_showcase/) —— **10 个已验证的生产级应用**（`01`..`10`，共 136 条已证明义务），涵盖国际化错误目录、订单/库存 Saga、多租户 RBAC、API 限流器、Webhook 幂等账本、三方对账、临床剂量安全、熔断与重试 Saga、配置模式校验器以及多币种外汇结算。你也可以通过 333 KB 的浏览器 Wasm32 Playground（[`playground/index.html`](playground/index.html)）在线编辑并运行 Gift。
 
 ## 文档与架构导航
 
-浏览按 [Diátaxis](https://diataxis.fr/) 组织并受[五平面文档架构](docs/governance/DOCS_ARCHITECTURE.md)治理的完整[文档中心](docs/README.md)，或直接跳转至所需板块：
+浏览按 [Diátaxis](https://diataxis.fr/) 组织并受[五平面文档架构](docs/governance/DOCS_ARCHITECTURE.md)治理的完整[文档中心](docs/i18n/zh-CN/docs/README.md)，或直接跳转至所需板块：
 
 | 板块 | 入口 |
 | :--- | :--- |
-| **教程** *（学习导向）* | [5 分钟快速上手](docs/tutorials/01_five_minute_quickstart.md) · [你的第一个已验证状态机](docs/tutorials/02_your_first_verified_state_machine.md) · [扩展快速入门](docs/tutorials/QUICKSTART.md) |
+| **教程** *（学习导向）* | [5 分钟快速上手](docs/tutorials/01_five_minute_quickstart.md) · [你的第一个已验证状态机](docs/tutorials/02_your_first_verified_state_machine.md) · [扩展快速入门](docs/tutorials/QUICKSTART.md) · [浏览器 Wasm Playground](playground/index.html) |
 | **操作指南** *（任务导向）* | [在 Rust Cargo 中嵌入 Gift](docs/how-to/embed_gift_in_rust_cargo.md) · [编写地道 Gift 代码](docs/guides/AUTHORING_IDIOMATIC_GIFT.md) · [代码生成与编译目标](docs/guides/CODEGEN_AND_TARGETS.md) · [测试与诊断](docs/guides/TESTING_AND_DIAGNOSTICS.md) |
-| **原理解释** *（理解导向）* | [语言哲学与选择性控制](docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [验证与证明矩阵](docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [编译器架构](docs/architecture/README.md) · [系统架构](docs/i18n/zh-CN/ARCHITECTURE.md) · [信任边界](docs/i18n/zh-CN/TRUST_BOUNDARY.md) |
-| **参考手册** *（查阅导向）* | [CLI 参考手册](docs/reference/CLI_REFERENCE.md) · [工具链与构建配置](docs/reference/TOOLCHAIN.md) · [Rust 2024 分区规范](docs/reference/RUST_2024_ZONE_PARTITION.md) · [系统快照](docs/generated/SYSTEM_SNAPSHOT.md) · [基准测试套件](benchmarks/README.md) |
+| **原理解释** *（理解导向）* | [何时不该用 Gift 与诚实对比](docs/concepts/WHEN_NOT_TO_USE_GIFT.md) · [语言哲学与选择性控制](docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [验证与证明矩阵](docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [ADR-078：永久 Rust 编译器与非自举裁决](docs/adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md) · [编译器架构](docs/architecture/README.md) · [系统架构](docs/i18n/zh-CN/ARCHITECTURE.md) · [信任边界](docs/i18n/zh-CN/TRUST_BOUNDARY.md) |
+| **参考手册** *（查阅导向）* | [CLI 参考手册](docs/reference/CLI_REFERENCE.md) · [工具链与构建配置](docs/reference/TOOLCHAIN.md) · [Rust 2024 分区规范](docs/reference/RUST_2024_ZONE_PARTITION.md) · [`v0.3.0` 发布说明](docs/releases/v0.3.0.md) · [系统快照](docs/generated/SYSTEM_SNAPSHOT.md) · [基准测试套件](benchmarks/README.md) |
 | **规范与架构图** | [Clean Spec v1.0 导航](spec/README.md) · [LLM 编写契约](llms-spec.txt) · [30 图可视化架构中心（`G01`–`G30`）](docs/diagrams/README.md) · [Lean 4 证明套件](proofs/README.md) |
 | **现行 RFC** | [RFC 流程](rfcs/README.md) · [RFC-001（泛型与后端整合）](docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md) · [RFC-002（真 GFC3 与 Wall-2）](docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) · [RFC-003（运行时与 C-ABI）](docs/rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md) · [RFC-004（十行业领域闭合）](docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) · [RFC-005（MECE 宪法）](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) |
 

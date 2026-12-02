@@ -1,6 +1,6 @@
 > **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/README.md)
 
-# Architecture Decision Records (ADR-056 .. ADR-077)
+# Architecture Decision Records (ADR-056 .. ADR-083)
 
 This index tracks Gift's retained Architecture Decision Records, their lifecycle status, and explicit supersession targets. Historical records capture the engineering constraints at decision time; current normative behavior is governed by [Clean Spec v1.0](../../spec/README.md) and the live codebase. See also [ADR Lineage Master](ADR_LINEAGE_MASTER.md), [ADR Template](ADR-000_TEMPLATE.md), and the [RFC Process](../../rfcs/README.md).
 
@@ -32,10 +32,16 @@ This index tracks Gift's retained Architecture Decision Records, their lifecycle
 | `ADR-075` | `accepted` | [`ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md`](ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md) · Three-zone ejectable Rust-0 spine and semantic outlining | Gen 6 | — |
 | `ADR-076` | `accepted` | [`ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md`](ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md) · 27-crate dual-wall isolation, frozen 21-word Clean Spec v1.0, and dual-lane backend architecture | Gen 7 (`v0.2.0`) | — |
 | `ADR-077` | `accepted` | [`ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md`](ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md) · Five-plane orthogonal SSOT, Diátaxis, and ISO 42010 documentation architecture | Gen 7 (`v0.2.0`) | — |
+| `ADR-078` | `accepted` | [`ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md`](ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md) · Permanent Rust compiler and non-self-hosting architecture | Gen 8 (`v0.3.0`) | — |
+| `ADR-079` | `accepted` | [`ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md`](ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md) · Layered MECE open-source licensing and CLA governance | Gen 8 (`v0.3.0`) | — |
+| `ADR-080` | `accepted` | [`ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md`](ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md) · Zero-drift bilingual documentation and hosted docs site | Gen 8 (`v0.3.0`) | — |
+| `ADR-081` | `accepted` | [`ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md`](ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md) · Backend consolidation and tiered emitter roles | Gen 8 (`v0.3.0`) | — |
+| `ADR-082` | `accepted` | [`ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md`](ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md) · Proof-tier honesty and epistemic boundaries | Gen 8 (`v0.3.0`) | — |
+| `ADR-083` | `accepted` | [`ADR-083_READABLE_SUBTRACTIVE_COMPRESSION_AND_NO_SLOC_CAPS.md`](ADR-083_READABLE_SUBTRACTIVE_COMPRESSION_AND_NO_SLOC_CAPS.md) · Readable subtractive compression and abolition of arbitrary SLOC caps | Gen 8 (`v0.3.0`) | — |
 
 ## 2. Normative RFCs and Domain Architecture Cross-References
 
-Architectural evolution beyond `ADR-077` is governed through normative RFCs and zero-keyword industry domain blueprints:
+Architectural evolution beyond `ADR-083` is governed through normative RFCs and zero-keyword industry domain blueprints:
 
 - [`RFC-001`](../rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md) — Full generic `TypeTable`, fixed-width scalar/array layouts, monomorphization, and backend consolidation
 - [`RFC-002`](../rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) — Typed contract lowering into Wall 2 `GFC3-v1` and mechanical `T3` extraction roadmap

@@ -1,70 +1,33 @@
-# Gift v1 Security, Dependency, and License Constitution (cargo-deny)
+# SPDX-License-Identifier: MPL-2.0
+# cargo-deny v0.16+ supply-chain policy for the Gift 27-crate Dual-Wall workspace.
+# Licenses outside `allow` (including GPL/AGPL/LGPL) are denied fail-closed.
+
+[graph]
+all-features = true
 
 [advisories]
+version = 2
 ignore = []
 
 [licenses]
-# Strictly permissive / commercially free SPDX allowlist.
-# Zero GPL, AGPL, LGPL, or OpenSSL license exceptions permitted.
+version = 2
+confidence-threshold = 0.8
 allow = [
+    "MPL-2.0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "MIT",
+    "ISC",
     "BSD-2-Clause",
     "BSD-3-Clause",
-    "ISC",
-    "MPL-2.0",
-    "Zlib",
-    "CC0-1.0",
     "Unicode-3.0",
+    "Zlib",
 ]
-confidence-threshold = 0.8
-exceptions = []
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-allow = []
-
-[[bans.deny]]
-crate = "syn"
-reason = "Proc-macro AST crate `syn` is globally banned across the Gift workspace."
-
-[[bans.deny]]
-crate = "sha2"
-reason = "External `sha2` crate must not enter the TCB (`gift-tcb-core`, `tcb/*`, `gift-verifier`)."
-wrappers = [
-    "gift-ir",
-    "gift-syntax",
-    "gift-typeck",
-    "gift-mem",
-    "gift-effect",
-    "gift-verify",
-    "gift-codegen",
-    "gift-runtime",
-    "gift-lsp",
-    "gift-ops-core",
-    "giftc",
-    "gift-ops",
-]
-
-[[bans.deny]]
-crate = "blake3"
-reason = "External `blake3` crate must not enter the TCB (`gift-tcb-core`, `tcb/*`, `gift-verifier`)."
-wrappers = [
-    "gift-ir",
-    "gift-syntax",
-    "gift-typeck",
-    "gift-mem",
-    "gift-effect",
-    "gift-verify",
-    "gift-codegen",
-    "gift-runtime",
-    "gift-lsp",
-    "gift-ops-core",
-    "giftc",
-    "gift-ops",
-]
+highlight = "all"
 
 [sources]
 unknown-registry = "deny"

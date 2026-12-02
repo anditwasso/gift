@@ -1,6 +1,6 @@
 > **语言**: [English](../../../../adr/README.md) | **简体中文**
 
-# 架构决策记录（ADR-056 .. ADR-077）
+# 架构决策记录（ADR-056 .. ADR-083）
 
 本索引跟踪 Gift 保留的架构决策记录（ADR）、其生命周期状态及明确的替代目标。历史记录反映决策当时的工程约束；当前规范性行为以 [Clean Spec v1.0](../../spec/README.md) 与活跃代码库为准。另见 [ADR 谱系总览](ADR_LINEAGE_MASTER.md)、[ADR 模板](ADR-000_TEMPLATE.md) 与 [RFC 流程](../../rfcs/README.md)。
 
@@ -32,10 +32,16 @@
 | `ADR-075` | `accepted` | [`ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md`](ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md) · 三区制可弹出 Rust-0 主干与语义外提 | Gen 6 | — |
 | `ADR-076` | `accepted` | [`ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md`](ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md) · 27-crate 双墙隔离、冻结的 21 词 Clean Spec v1.0 与双轨后端架构 | Gen 7 (`v0.2.0`) | — |
 | `ADR-077` | `accepted` | [`ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md`](ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md) · 五平面正交 SSOT、Diátaxis 与 ISO 42010 文档架构 | Gen 7 (`v0.2.0`) | — |
+| `ADR-078` | `accepted` | [`ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md`](ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md) · 永久 Rust 编译器与非自举架构 | Gen 8 (`v0.3.0`) | — |
+| `ADR-079` | `accepted` | [`ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md`](ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md) · 分层 MECE 开源许可架构与 CLA 治理 | Gen 8 (`v0.3.0`) | — |
+| `ADR-080` | `accepted` | [`ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md`](ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md) · 零漂移双语文档与托管文档站点 | Gen 8 (`v0.3.0`) | — |
+| `ADR-081` | `accepted` | [`ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md`](ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md) · 后端整合与分层发射器职责 | Gen 8 (`v0.3.0`) | — |
+| `ADR-082` | `accepted` | [`ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md`](ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md) · 证明层级诚实原则与认知边界 | Gen 8 (`v0.3.0`) | — |
+| `ADR-083` | `accepted` | [`ADR-083_READABLE_SUBTRACTIVE_COMPRESSION_AND_NO_SLOC_CAPS.md`](ADR-083_READABLE_SUBTRACTIVE_COMPRESSION_AND_NO_SLOC_CAPS.md) · 可读减法压缩与废除武断 SLOC 上限 | Gen 8 (`v0.3.0`) | — |
 
 ## 2. 规范性 RFC 与领域架构交叉引用
 
-`ADR-077` 之后的架构演进通过规范性 RFC 与零关键字行业领域蓝图进行治理：
+`ADR-083` 之后的架构演进通过规范性 RFC 与零关键字行业领域蓝图进行治理：
 
 - [`RFC-001`](../rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md) —— 完整泛型 `TypeTable`、固定宽度标量/数组布局、单态化与后端整合
 - [`RFC-002`](../rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) —— 类型化契约降级至 Wall 2 `GFC3-v1` 与机械 `T3` 提取路线图
