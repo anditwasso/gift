@@ -194,34 +194,97 @@ impl MicrokernelVerdict {
     }
 }
 
-fn recompute_min_stack_bytes_checked(cert: &MemIrCertificate<'_>) -> Option<u32> {
-    let box1_bytes = u32::try_from(cert.box1_resources.len())
-        .ok()?
-        .checked_mul(BOX1_SLOT_BYTES)?;
-    let borrow_bytes = u32::try_from(cert.active_borrows.len())
-        .ok()?
-        .checked_mul(BORROW_SLOT_BYTES)?;
-    let mut reuse_bytes = 0u32;
-    for tok in cert.reuse_tokens {
-        let slot = tok.source_size_bytes.max(tok.target_size_bytes);
-        reuse_bytes = reuse_bytes.checked_add(slot)?;
+use MemIrRejectReason as R;
+
+const fn err_cap(count: usize) -> R {
+    R::FrameTableCapacityExceeded {
+        count,
+        limit: MAX_CALL_GRAPH_FRAMES,
     }
-    let path_overhead = if cert.cfg_paths.is_empty() {
-        0u32
-    } else {
-        BOX1_SLOT_BYTES
-    };
-    box1_bytes
-        .checked_add(borrow_bytes)?
-        .checked_add(reuse_bytes)?
-        .checked_add(path_overhead)
+}
+
+const fn err_stack(bytes: u32) -> R {
+    R::StackFrameExceedsBound {
+        bytes,
+        limit: MAX_STACK_FRAME_BYTES,
+    }
+}
+
+const fn err_tampered(claimed_bytes: u32, recomputed_min_bytes: u32) -> R {
+    R::TamperedStackFrameBound {
+        claimed_bytes,
+        recomputed_min_bytes,
+    }
+}
+
+fn scaled_len(len: usize, stride: u32) -> Option<u32> {
+    u32::try_from(len).ok()?.checked_mul(stride)
+}
+
+fn tail<T>(s: &[T], i: usize) -> &[T] {
+    i.checked_add(1).and_then(|n| s.get(n..)).unwrap_or(&[])
+}
+
+fn hash_u32s(h: &mut Sha256, vals: &[u32]) {
+    vals.iter().for_each(|v| h.update(&v.to_le_bytes()));
+}
+
+fn hash_len_u32s(h: &mut Sha256, vals: &[u32]) {
+    h.update(&(vals.len() as u64).to_le_bytes());
+    hash_u32s(h, vals);
+}
+
+fn digest_cert(cert: &MemIrCertificate<'_>, extra: impl FnOnce(&mut Sha256)) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(WITNESS_DOMAIN_TAG);
+    hash_len_u32s(&mut h, cert.box1_resources);
+    h.update(&(cert.cfg_paths.len() as u64).to_le_bytes());
+    for p in cert.cfg_paths {
+        hash_u32s(&mut h, &[p.path_id]);
+        hash_len_u32s(&mut h, p.box1_uses);
+    }
+    h.update(&(cert.active_borrows.len() as u64).to_le_bytes());
+    for b in cert.active_borrows {
+        hash_u32s(&mut h, &[b.borrow_id, b.region_id]);
+        h.update(&[b.kind as u8]);
+        hash_u32s(&mut h, &[b.start_pc, b.end_pc]);
+    }
+    hash_u32s(&mut h, &[cert.stack_frame_bytes]);
+    h.update(&(cert.reuse_tokens.len() as u64).to_le_bytes());
+    for t in cert.reuse_tokens {
+        hash_u32s(
+            &mut h,
+            &[t.token_id, t.source_size_bytes, t.target_size_bytes],
+        );
+        hash_u32s(&mut h, &[t.source_align_bytes, t.target_align_bytes]);
+    }
+    hash_u32s(&mut h, &[cert.cow_fallback_count]);
+    extra(&mut h);
+    h.finalize()
 }
 
 /// Independently recomputes the minimum stack frame bytes required by the slots,
 /// active borrows, and reuse buffers declared in `cert`.
 #[must_use]
 pub fn recompute_min_stack_bytes(cert: &MemIrCertificate<'_>) -> u32 {
-    recompute_min_stack_bytes_checked(cert).unwrap_or(u32::MAX)
+    let Some(base) = scaled_len(cert.box1_resources.len(), BOX1_SLOT_BYTES)
+        .and_then(|b| b.checked_add(scaled_len(cert.active_borrows.len(), BORROW_SLOT_BYTES)?))
+        .and_then(|b| {
+            b.checked_add(if cert.cfg_paths.is_empty() {
+                0
+            } else {
+                BOX1_SLOT_BYTES
+            })
+        })
+    else {
+        return u32::MAX;
+    };
+    cert.reuse_tokens
+        .iter()
+        .try_fold(base, |a, t| {
+            a.checked_add(t.source_size_bytes.max(t.target_size_bytes))
+        })
+        .unwrap_or(u32::MAX)
 }
 
 /// Independently recomputes a single function's minimum stack frame bytes from
@@ -232,132 +295,53 @@ pub fn recompute_frame_stack_bytes(
     spill_slots: u32,
     borrow_count: usize,
 ) -> Option<u32> {
-    let mut total = FRAME_PROLOGUE_BYTES;
-    for &slot in local_slot_bytes {
-        total = total.checked_add(slot)?;
-    }
-    let spill_bytes = spill_slots.checked_mul(SPILL_SLOT_BYTES)?;
-    total = total.checked_add(spill_bytes)?;
-    let borrow_u32 = u32::try_from(borrow_count).ok()?;
-    let borrow_bytes = borrow_u32.checked_mul(BORROW_SLOT_BYTES)?;
-    total.checked_add(borrow_bytes)
+    let base = FRAME_PROLOGUE_BYTES
+        .checked_add(spill_slots.checked_mul(SPILL_SLOT_BYTES)?)?
+        .checked_add(scaled_len(borrow_count, BORROW_SLOT_BYTES)?)?;
+    local_slot_bytes
+        .iter()
+        .try_fold(base, |a, &s| a.checked_add(s))
 }
 
 /// Computes the deterministic SHA-256 witness digest over a `MemIrCertificate`.
 #[must_use]
 pub fn compute_witness_digest(cert: &MemIrCertificate<'_>) -> [u8; 32] {
-    let mut h = Sha256::new();
-    update_cert_digest(&mut h, cert);
-    h.finalize()
+    digest_cert(cert, |_| {})
 }
 
-fn update_cert_digest(h: &mut Sha256, cert: &MemIrCertificate<'_>) {
-    h.update(WITNESS_DOMAIN_TAG);
-    h.update(&(cert.box1_resources.len() as u64).to_le_bytes());
-    for &res in cert.box1_resources {
-        h.update(&res.to_le_bytes());
-    }
-    h.update(&(cert.cfg_paths.len() as u64).to_le_bytes());
-    for path in cert.cfg_paths {
-        h.update(&path.path_id.to_le_bytes());
-        h.update(&(path.box1_uses.len() as u64).to_le_bytes());
-        for &used in path.box1_uses {
-            h.update(&used.to_le_bytes());
-        }
-    }
-    h.update(&(cert.active_borrows.len() as u64).to_le_bytes());
-    for b in cert.active_borrows {
-        h.update(&b.borrow_id.to_le_bytes());
-        h.update(&b.region_id.to_le_bytes());
-        h.update(&[b.kind as u8]);
-        h.update(&b.start_pc.to_le_bytes());
-        h.update(&b.end_pc.to_le_bytes());
-    }
-    h.update(&cert.stack_frame_bytes.to_le_bytes());
-    h.update(&(cert.reuse_tokens.len() as u64).to_le_bytes());
-    for tok in cert.reuse_tokens {
-        h.update(&tok.token_id.to_le_bytes());
-        h.update(&tok.source_size_bytes.to_le_bytes());
-        h.update(&tok.target_size_bytes.to_le_bytes());
-        h.update(&tok.source_align_bytes.to_le_bytes());
-        h.update(&tok.target_align_bytes.to_le_bytes());
-    }
-    h.update(&cert.cow_fallback_count.to_le_bytes());
-}
-
-fn compute_frames_witness_digest(
-    cert: &MemIrCertificate<'_>,
-    frames: &[MemIrFrameSpec<'_>],
-    entry_fn_id: u32,
-) -> [u8; 32] {
-    let mut h = Sha256::new();
-    update_cert_digest(&mut h, cert);
-    h.update(FRAMES_WITNESS_DOMAIN_TAG);
-    h.update(&entry_fn_id.to_le_bytes());
-    h.update(&(frames.len() as u64).to_le_bytes());
-    for f in frames {
-        h.update(&f.fn_id.to_le_bytes());
-        h.update(&(f.local_slot_bytes.len() as u64).to_le_bytes());
-        for &s in f.local_slot_bytes {
-            h.update(&s.to_le_bytes());
-        }
-        h.update(&f.spill_slots.to_le_bytes());
-        h.update(&(f.callee_ids.len() as u64).to_le_bytes());
-        for &c in f.callee_ids {
-            h.update(&c.to_le_bytes());
-        }
-        h.update(&f.claimed_frame_bytes.to_le_bytes());
-    }
-    h.finalize()
-}
-
-fn check_linear_resources(cert: &MemIrCertificate<'_>) -> Result<(), MemIrRejectReason> {
+fn check_linear_resources(cert: &MemIrCertificate<'_>) -> Result<(), R> {
     for (i, &res) in cert.box1_resources.iter().enumerate() {
-        if let Some(rest) = i
-            .checked_add(1)
-            .and_then(|next| cert.box1_resources.get(next..))
-            && rest.contains(&res)
-        {
-            return Err(MemIrRejectReason::DuplicateLinearResource { resource_id: res });
+        if tail(cert.box1_resources, i).contains(&res) {
+            return Err(R::DuplicateLinearResource { resource_id: res });
         }
     }
     if !cert.box1_resources.is_empty() && cert.cfg_paths.is_empty() {
-        return Err(MemIrRejectReason::EmptyCfgPaths);
+        return Err(R::EmptyCfgPaths);
     }
     for path in cert.cfg_paths {
-        for &used in path.box1_uses {
-            if !cert.box1_resources.contains(&used) {
-                return Err(MemIrRejectReason::UndeclaredLinearResource {
-                    resource_id: used,
-                    path_id: path.path_id,
-                });
-            }
+        if let Some(&used) = path
+            .box1_uses
+            .iter()
+            .find(|u| !cert.box1_resources.contains(u))
+        {
+            return Err(R::UndeclaredLinearResource {
+                resource_id: used,
+                path_id: path.path_id,
+            });
         }
         for &res in cert.box1_resources {
-            let mut count = 0u32;
-            for &used in path.box1_uses {
-                if used == res {
-                    count =
-                        count
-                            .checked_add(1)
-                            .ok_or(MemIrRejectReason::LinearResourceDoubleUse {
-                                resource_id: res,
-                                path_id: path.path_id,
-                                count: u32::MAX,
-                            })?;
-                }
-            }
-            if count == 0 {
-                return Err(MemIrRejectReason::LinearResourceLeak {
+            let n = path.box1_uses.iter().filter(|&&u| u == res).count();
+            if n == 0 {
+                return Err(R::LinearResourceLeak {
                     resource_id: res,
                     path_id: path.path_id,
                 });
             }
-            if count > 1 {
-                return Err(MemIrRejectReason::LinearResourceDoubleUse {
+            if n > 1 {
+                return Err(R::LinearResourceDoubleUse {
                     resource_id: res,
                     path_id: path.path_id,
-                    count,
+                    count: u32::try_from(n).unwrap_or(u32::MAX),
                 });
             }
         }
@@ -365,124 +349,91 @@ fn check_linear_resources(cert: &MemIrCertificate<'_>) -> Result<(), MemIrReject
     Ok(())
 }
 
-fn check_borrows(borrows: &[ActiveBorrow]) -> Result<(), MemIrRejectReason> {
-    for b in borrows {
-        if b.start_pc > b.end_pc {
-            return Err(MemIrRejectReason::InvalidBorrowSpan {
-                borrow_id: b.borrow_id,
-            });
-        }
+fn check_borrows(borrows: &[ActiveBorrow]) -> Result<(), R> {
+    if let Some(b) = borrows.iter().find(|b| b.start_pc > b.end_pc) {
+        return Err(R::InvalidBorrowSpan {
+            borrow_id: b.borrow_id,
+        });
     }
     for (i, a) in borrows.iter().enumerate() {
-        if let Some(rest) = i.checked_add(1).and_then(|next| borrows.get(next..)) {
-            for b in rest {
-                let overlaps =
-                    a.region_id == b.region_id && a.start_pc <= b.end_pc && b.start_pc <= a.end_pc;
-                let has_mut = a.kind == BorrowKind::Mutable || b.kind == BorrowKind::Mutable;
-                if overlaps && has_mut {
-                    return Err(MemIrRejectReason::MutableAliasing {
-                        region_id: a.region_id,
-                        first_borrow: a.borrow_id,
-                        second_borrow: b.borrow_id,
-                    });
-                }
-            }
+        if let Some(b) = tail(borrows, i).iter().find(|b| {
+            a.region_id == b.region_id
+                && a.start_pc <= b.end_pc
+                && b.start_pc <= a.end_pc
+                && (a.kind == BorrowKind::Mutable || b.kind == BorrowKind::Mutable)
+        }) {
+            return Err(R::MutableAliasing {
+                region_id: a.region_id,
+                first_borrow: a.borrow_id,
+                second_borrow: b.borrow_id,
+            });
         }
     }
     Ok(())
 }
 
-fn check_certificate(cert: &MemIrCertificate<'_>) -> Result<(), MemIrRejectReason> {
+fn check_certificate(cert: &MemIrCertificate<'_>) -> Result<(), R> {
     check_linear_resources(cert)?;
     check_borrows(cert.active_borrows)?;
-    let recomputed_min_bytes = recompute_min_stack_bytes(cert);
-    if cert.stack_frame_bytes < recomputed_min_bytes {
-        return Err(MemIrRejectReason::TamperedStackFrameBound {
-            claimed_bytes: cert.stack_frame_bytes,
-            recomputed_min_bytes,
-        });
+    let min_bytes = recompute_min_stack_bytes(cert);
+    if cert.stack_frame_bytes < min_bytes {
+        return Err(err_tampered(cert.stack_frame_bytes, min_bytes));
     }
     if cert.stack_frame_bytes > MAX_STACK_FRAME_BYTES {
-        return Err(MemIrRejectReason::StackFrameExceedsBound {
-            bytes: cert.stack_frame_bytes,
-            limit: MAX_STACK_FRAME_BYTES,
+        return Err(err_stack(cert.stack_frame_bytes));
+    }
+    if let Some(t) = cert.reuse_tokens.iter().find(|t| {
+        t.source_size_bytes == 0
+            || t.source_size_bytes != t.target_size_bytes
+            || !t.source_align_bytes.is_power_of_two()
+            || t.source_align_bytes != t.target_align_bytes
+    }) {
+        return Err(R::ReuseTokenMismatch {
+            token_id: t.token_id,
         });
     }
-    for tok in cert.reuse_tokens {
-        let valid_align = tok.source_align_bytes.is_power_of_two()
-            && tok.target_align_bytes.is_power_of_two()
-            && tok.source_align_bytes == tok.target_align_bytes;
-        if tok.source_size_bytes == 0
-            || tok.source_size_bytes != tok.target_size_bytes
-            || !valid_align
-        {
-            return Err(MemIrRejectReason::ReuseTokenMismatch {
-                token_id: tok.token_id,
-            });
-        }
-    }
     if cert.cow_fallback_count != 0 {
-        return Err(MemIrRejectReason::ForbiddenCowFallback {
+        return Err(R::ForbiddenCowFallback {
             count: cert.cow_fallback_count,
         });
     }
     Ok(())
 }
 
-fn find_frame_idx(frames: &[MemIrFrameSpec<'_>], fn_id: u32) -> Option<usize> {
-    for (idx, f) in frames.iter().enumerate() {
-        if f.fn_id == fn_id {
-            return Some(idx);
-        }
-    }
-    None
+fn resolve_fn(frames: &[MemIrFrameSpec<'_>], caller_id: u32, callee_id: u32) -> Result<usize, R> {
+    frames
+        .iter()
+        .position(|f| f.fn_id == callee_id)
+        .ok_or(R::UnknownCallee {
+            caller_id,
+            callee_id,
+        })
 }
 
-fn compute_dag_max_stack(
+fn dag_max_stack(
     frames: &[MemIrFrameSpec<'_>],
-    frame_bytes: &[u32; MAX_CALL_GRAPH_FRAMES],
+    bytes: &[u32],
     idx: usize,
-    visit_state: &mut [u8; MAX_CALL_GRAPH_FRAMES],
-    memo: &mut [u32; MAX_CALL_GRAPH_FRAMES],
-) -> Result<u32, MemIrRejectReason> {
-    let cap_err = MemIrRejectReason::FrameTableCapacityExceeded {
-        count: idx,
-        limit: MAX_CALL_GRAPH_FRAMES,
-    };
+    state: &mut [(u8, u32)],
+) -> Result<u32, R> {
+    let cap_err = err_cap(idx);
     let frame = frames.get(idx).ok_or(cap_err)?;
-    let state = visit_state.get(idx).copied().ok_or(cap_err)?;
-    if state == 1 {
-        return Err(MemIrRejectReason::RecursiveCallCycle { fn_id: frame.fn_id });
+    match state.get(idx).copied().ok_or(cap_err)? {
+        (1, _) => return Err(R::RecursiveCallCycle { fn_id: frame.fn_id }),
+        (2, cached) => return Ok(cached),
+        _ => {}
     }
-    if state == 2 {
-        return memo.get(idx).copied().ok_or(cap_err);
-    }
-    *visit_state.get_mut(idx).ok_or(cap_err)? = 1;
+    *state.get_mut(idx).ok_or(cap_err)? = (1, 0);
 
     let mut max_callee = 0u32;
     for &callee_id in frame.callee_ids {
-        let Some(callee_idx) = find_frame_idx(frames, callee_id) else {
-            return Err(MemIrRejectReason::UnknownCallee {
-                caller_id: frame.fn_id,
-                callee_id,
-            });
-        };
-        let sub = compute_dag_max_stack(frames, frame_bytes, callee_idx, visit_state, memo)?;
-        if sub > max_callee {
-            max_callee = sub;
-        }
+        let ci = resolve_fn(frames, frame.fn_id, callee_id)?;
+        max_callee = max_callee.max(dag_max_stack(frames, bytes, ci, state)?);
     }
 
-    let self_bytes = frame_bytes.get(idx).copied().ok_or(cap_err)?;
-    let total =
-        self_bytes
-            .checked_add(max_callee)
-            .ok_or(MemIrRejectReason::StackFrameExceedsBound {
-                bytes: u32::MAX,
-                limit: MAX_STACK_FRAME_BYTES,
-            })?;
-    *visit_state.get_mut(idx).ok_or(cap_err)? = 2;
-    *memo.get_mut(idx).ok_or(cap_err)? = total;
+    let self_b = bytes.get(idx).copied().ok_or(cap_err)?;
+    let total = self_b.checked_add(max_callee).ok_or(err_stack(u32::MAX))?;
+    *state.get_mut(idx).ok_or(cap_err)? = (2, total);
     Ok(total)
 }
 
@@ -490,90 +441,44 @@ fn check_frames_stack_bound(
     cert: &MemIrCertificate<'_>,
     frames: &[MemIrFrameSpec<'_>],
     entry_fn_id: u32,
-) -> Result<(), MemIrRejectReason> {
+) -> Result<(), R> {
     if frames.len() > MAX_CALL_GRAPH_FRAMES {
-        return Err(MemIrRejectReason::FrameTableCapacityExceeded {
-            count: frames.len(),
-            limit: MAX_CALL_GRAPH_FRAMES,
-        });
+        return Err(err_cap(frames.len()));
     }
     let mut frame_bytes = [0u32; MAX_CALL_GRAPH_FRAMES];
     for (i, f) in frames.iter().enumerate() {
-        if let Some(rest) = i.checked_add(1).and_then(|next| frames.get(next..)) {
-            for other in rest {
-                if other.fn_id == f.fn_id {
-                    return Err(MemIrRejectReason::DuplicateFrameSpec { fn_id: f.fn_id });
-                }
-            }
+        if tail(frames, i).iter().any(|other| other.fn_id == f.fn_id) {
+            return Err(R::DuplicateFrameSpec { fn_id: f.fn_id });
         }
-        let borrow_count = if f.fn_id == entry_fn_id {
+        let borrows = if f.fn_id == entry_fn_id {
             cert.active_borrows.len()
         } else {
             0
         };
-        let recomputed =
-            recompute_frame_stack_bytes(f.local_slot_bytes, f.spill_slots, borrow_count).ok_or(
-                MemIrRejectReason::StackFrameExceedsBound {
-                    bytes: u32::MAX,
-                    limit: MAX_STACK_FRAME_BYTES,
-                },
-            )?;
-        if f.claimed_frame_bytes < recomputed {
-            return Err(MemIrRejectReason::TamperedStackFrameBound {
-                claimed_bytes: f.claimed_frame_bytes,
-                recomputed_min_bytes: recomputed,
-            });
+        let min = recompute_frame_stack_bytes(f.local_slot_bytes, f.spill_slots, borrows)
+            .ok_or(err_stack(u32::MAX))?;
+        if f.claimed_frame_bytes < min {
+            return Err(err_tampered(f.claimed_frame_bytes, min));
         }
-        let slot = frame_bytes
-            .get_mut(i)
-            .ok_or(MemIrRejectReason::FrameTableCapacityExceeded {
-                count: i,
-                limit: MAX_CALL_GRAPH_FRAMES,
-            })?;
-        *slot = f.claimed_frame_bytes.max(recomputed);
+        *frame_bytes.get_mut(i).ok_or(err_cap(i))? = f.claimed_frame_bytes.max(min);
     }
 
-    let Some(entry_idx) = find_frame_idx(frames, entry_fn_id) else {
-        return Err(MemIrRejectReason::UnknownCallee {
-            caller_id: entry_fn_id,
-            callee_id: entry_fn_id,
-        });
-    };
-
-    let mut visit_state = [0u8; MAX_CALL_GRAPH_FRAMES];
-    let mut memo = [0u32; MAX_CALL_GRAPH_FRAMES];
-    let worst_case_stack =
-        compute_dag_max_stack(frames, &frame_bytes, entry_idx, &mut visit_state, &mut memo)?;
-
-    if worst_case_stack > MAX_STACK_FRAME_BYTES {
-        return Err(MemIrRejectReason::StackFrameExceedsBound {
-            bytes: worst_case_stack,
-            limit: MAX_STACK_FRAME_BYTES,
-        });
+    let entry_idx = resolve_fn(frames, entry_fn_id, entry_fn_id)?;
+    let mut state = [(0u8, 0u32); MAX_CALL_GRAPH_FRAMES];
+    let worst = dag_max_stack(frames, &frame_bytes, entry_idx, &mut state)?;
+    if worst > MAX_STACK_FRAME_BYTES {
+        return Err(err_stack(worst));
     }
-    if cert.stack_frame_bytes < worst_case_stack {
-        return Err(MemIrRejectReason::TamperedStackFrameBound {
-            claimed_bytes: cert.stack_frame_bytes,
-            recomputed_min_bytes: worst_case_stack,
-        });
+    if cert.stack_frame_bytes < worst {
+        return Err(err_tampered(cert.stack_frame_bytes, worst));
     }
     Ok(())
 }
 
-/// Verifies an L1-MemIR certificate and returns an attested `MicrokernelVerdict`.
-#[must_use]
-pub fn verify_memir(cert: &MemIrCertificate<'_>) -> MicrokernelVerdict {
-    let witness_digest = compute_witness_digest(cert);
-    let (evidence, accepted, reject_reason) = match check_certificate(cert) {
+fn seal_verdict(witness_digest: [u8; 32], res: Result<(), R>) -> MicrokernelVerdict {
+    let (evidence, accepted, reject_reason) = match res {
         Ok(()) => (EvidenceLevel::Proven, true, None),
         Err(reason) => (EvidenceLevel::Trust, false, Some(reason)),
-    };
-    let receipt = CoreReceipt::seal(MK_ID, evidence, &witness_digest);
-    let mux_header = MuxHeader {
-        channel: MUX_CHANNEL,
-        kind: MuxFrameKind::Receipt,
-        seq: 0,
-        payload_len: 32,
     };
     MicrokernelVerdict {
         mk_id: MK_ID,
@@ -581,9 +486,20 @@ pub fn verify_memir(cert: &MemIrCertificate<'_>) -> MicrokernelVerdict {
         accepted,
         reject_reason,
         witness_digest,
-        receipt,
-        mux_header,
+        receipt: CoreReceipt::seal(MK_ID, evidence, &witness_digest),
+        mux_header: MuxHeader {
+            channel: MUX_CHANNEL,
+            kind: MuxFrameKind::Receipt,
+            seq: 0,
+            payload_len: 32,
+        },
     }
+}
+
+/// Verifies an L1-MemIR certificate and returns an attested `MicrokernelVerdict`.
+#[must_use]
+pub fn verify_memir(cert: &MemIrCertificate<'_>) -> MicrokernelVerdict {
+    seal_verdict(compute_witness_digest(cert), check_certificate(cert))
 }
 
 /// Verifies an L1-MemIR certificate together with per-function frame specs,
@@ -595,29 +511,21 @@ pub fn verify_memir_with_frames(
     frames: &[MemIrFrameSpec<'_>],
     entry_fn_id: u32,
 ) -> MicrokernelVerdict {
-    let witness_digest = compute_frames_witness_digest(cert, frames, entry_fn_id);
+    let digest = digest_cert(cert, |h| {
+        h.update(FRAMES_WITNESS_DOMAIN_TAG);
+        hash_u32s(h, &[entry_fn_id]);
+        h.update(&(frames.len() as u64).to_le_bytes());
+        for f in frames {
+            hash_u32s(h, &[f.fn_id]);
+            hash_len_u32s(h, f.local_slot_bytes);
+            hash_u32s(h, &[f.spill_slots]);
+            hash_len_u32s(h, f.callee_ids);
+            hash_u32s(h, &[f.claimed_frame_bytes]);
+        }
+    });
     let res =
         check_certificate(cert).and_then(|()| check_frames_stack_bound(cert, frames, entry_fn_id));
-    let (evidence, accepted, reject_reason) = match res {
-        Ok(()) => (EvidenceLevel::Proven, true, None),
-        Err(reason) => (EvidenceLevel::Trust, false, Some(reason)),
-    };
-    let receipt = CoreReceipt::seal(MK_ID, evidence, &witness_digest);
-    let mux_header = MuxHeader {
-        channel: MUX_CHANNEL,
-        kind: MuxFrameKind::Receipt,
-        seq: 0,
-        payload_len: 32,
-    };
-    MicrokernelVerdict {
-        mk_id: MK_ID,
-        evidence,
-        accepted,
-        reject_reason,
-        witness_digest,
-        receipt,
-        mux_header,
-    }
+    seal_verdict(digest, res)
 }
 
 /// Fail-closed legacy byte-slice entry point; returns `EvidenceLevel::Trust`.

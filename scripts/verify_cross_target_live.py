@@ -4,7 +4,7 @@
 
 Tests every `examples/v1_showcase/*.gift` program across all 10 target/verification lanes:
   1. x86_64 ELF64    : `giftc build --target elf64` + binary header check + live native execution
-  2. Wasm32          : `giftc build --target wasm32` + magic check + live `/usr/bin/node` `WebAssembly.instantiate`
+  2. Wasm32          : `giftc build --target wasm32` + magic check + `wasm-validate` (when available) + live `/usr/bin/node` `WebAssembly.instantiate`
   3. Rust-0          : `giftc build --target rust0` + `rustc -C opt-level=3 -D warnings` + live native execution
   4. Cranelift Obj   : `giftc build --target cranelift` + ELF64 relocatable object header verification
   5. Cranelift AOT   : `giftc build --target cranelift-exe` + ELF64 executable header check + live native execution
@@ -76,12 +76,14 @@ class HarnessReport:
     node: Optional[str]
     rustc: Optional[str]
     verifier_self_test: Optional[CheckResult] = None
+    langsec_http1_framer_gfc3: Optional[CheckResult] = None
     examples: List[ExampleReport] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
         st_ok = self.verifier_self_test is not None and self.verifier_self_test.passed
-        return st_ok and bool(self.examples) and all(e.passed for e in self.examples)
+        ls_ok = self.langsec_http1_framer_gfc3 is not None and self.langsec_http1_framer_gfc3.passed
+        return st_ok and ls_ok and bool(self.examples) and all(e.passed for e in self.examples)
 
 
 def run_cmd(
@@ -261,6 +263,18 @@ def check_wasm32_live(giftc: Path, node: Optional[Path], example: Path, expected
     raw = out_wasm.read_bytes()
     if len(raw) < 8 or raw[:8] != b"\x00asm\x01\x00\x00\x00":
         return CheckResult("wasm32_node_live", False, f"invalid wasm header: {raw[:8]!r}", (time.monotonic() - t0) * 1000)
+    wasm_validate_note = ""
+    wasm_validate = shutil.which("wasm-validate")
+    if wasm_validate:
+        vres = run_cmd([wasm_validate, str(out_wasm)])
+        if vres.returncode != 0:
+            return CheckResult(
+                "wasm32_node_live",
+                False,
+                f"wasm-validate failed (rc={vres.returncode}): {vres.stderr.strip() or vres.stdout.strip()}",
+                (time.monotonic() - t0) * 1000,
+            )
+        wasm_validate_note = "; wasm-validate PASS"
     if node is None:
         return CheckResult("wasm32_node_live", False, "node binary not found for WebAssembly.instantiate", (time.monotonic() - t0) * 1000)
     js = (
@@ -289,7 +303,7 @@ def check_wasm32_live(giftc: Path, node: Optional[Path], example: Path, expected
         return CheckResult("wasm32_node_live", False, f"failed to parse node output ({exc}): {nres.stdout!r}", (time.monotonic() - t0) * 1000)
     if got != expected:
         return CheckResult("wasm32_node_live", False, f"wasm32 return mismatch: got {got}, expected {expected}", (time.monotonic() - t0) * 1000)
-    return CheckResult("wasm32_node_live", True, f"Wasm32 valid ({len(raw)} bytes); node WebAssembly.instantiate main()={got}", (time.monotonic() - t0) * 1000)
+    return CheckResult("wasm32_node_live", True, f"Wasm32 valid ({len(raw)} bytes); node WebAssembly.instantiate main()={got}{wasm_validate_note}", (time.monotonic() - t0) * 1000)
 
 
 def check_rust0_live(giftc: Path, rustc: Optional[Path], example: Path, expected: int, tmpdir: Path) -> CheckResult:
@@ -443,6 +457,82 @@ def check_wall2_gfc3_and_tamper(
     )
 
 
+def check_langsec_http1_framer_gfc3(
+    giftc: Path,
+    gift_verifier: Path,
+    repo_root: Path,
+    tmpdir: Path,
+) -> CheckResult:
+    t0 = time.monotonic()
+    spec_path = repo_root / "examples/langsec_http1_framer/http1_framer_spec.gift"
+    if not spec_path.is_file():
+        return CheckResult(
+            "langsec_http1_framer_gfc3",
+            False,
+            f"missing LangSec HTTP/1.1 spec: {spec_path}",
+            (time.monotonic() - t0) * 1000,
+        )
+    cert_path = tmpdir / "http1.gfc3"
+    chk_res = run_cmd(
+        [str(giftc), "check", "--verify", "--emit-gfc3", str(cert_path), str(spec_path)],
+        cwd=repo_root,
+    )
+    if chk_res.returncode != 0:
+        return CheckResult(
+            "langsec_http1_framer_gfc3",
+            False,
+            f"giftc check --verify failed: {chk_res.stderr.strip() or chk_res.stdout.strip()}",
+            (time.monotonic() - t0) * 1000,
+        )
+    if not cert_path.is_file():
+        return CheckResult(
+            "langsec_http1_framer_gfc3",
+            False,
+            f"missing emitted GFC3 certificate: {cert_path}",
+            (time.monotonic() - t0) * 1000,
+        )
+    cert_bytes = cert_path.read_bytes()
+    if len(cert_bytes) == 0:
+        return CheckResult(
+            "langsec_http1_framer_gfc3",
+            False,
+            "emitted GFC3 certificate is empty",
+            (time.monotonic() - t0) * 1000,
+        )
+    ver_res = run_cmd(
+        [str(gift_verifier), "--verify-gfc3", str(cert_path), "--artifact", str(spec_path)],
+        cwd=repo_root,
+    )
+    if ver_res.returncode != 0 or "ACCEPTED" not in ver_res.stdout:
+        return CheckResult(
+            "langsec_http1_framer_gfc3",
+            False,
+            f"clean GFC3 not ACCEPTED (rc={ver_res.returncode}): {ver_res.stderr.strip() or ver_res.stdout.strip()}",
+            (time.monotonic() - t0) * 1000,
+        )
+    tamper_path = tmpdir / "http1.tamper.gfc3"
+    mutated = bytearray(cert_bytes)
+    mutated[len(mutated) // 2] ^= 1
+    tamper_path.write_bytes(mutated)
+    tamper_res = run_cmd(
+        [str(gift_verifier), "--verify-gfc3", str(tamper_path), "--artifact", str(spec_path)],
+        cwd=repo_root,
+    )
+    if tamper_res.returncode == 0:
+        return CheckResult(
+            "langsec_http1_framer_gfc3",
+            False,
+            "SECURITY FAILURE: 1-bit tampered http1.gfc3 was accepted by gift-verifier!",
+            (time.monotonic() - t0) * 1000,
+        )
+    return CheckResult(
+        "langsec_http1_framer_gfc3",
+        True,
+        f"http1_framer_spec.gift GFC3 ({len(cert_bytes)}B) ACCEPTED; 1-bit tamper rejected",
+        (time.monotonic() - t0) * 1000,
+    )
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Unified live cross-target verification harness for examples/v1_showcase/*.gift"
@@ -516,6 +606,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     with tempfile.TemporaryDirectory(prefix="gift_cross_target_") as td:
         tmpdir = Path(td)
+        report.langsec_http1_framer_gfc3 = check_langsec_http1_framer_gfc3(
+            giftc, gift_verifier, repo_root, tmpdir
+        )
         for ex in examples:
             expected, ref_note = get_reference_exit(giftc, ex)
             ex_rep = ExampleReport(example=ex.name, expected_exit=expected)
@@ -573,6 +666,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         st = report.verifier_self_test
         print(f"[{'PASS' if st.passed else 'FAIL'}] {st.name}: {st.detail}")
+        ls = report.langsec_http1_framer_gfc3
+        print(f"[{'PASS' if ls.passed else 'FAIL'}] {ls.name}: {ls.detail}")
         for ex_rep in report.examples:
             print(f"\n=== {ex_rep.example} (expected={ex_rep.expected_exit}) ===")
             for chk in ex_rep.checks:

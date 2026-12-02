@@ -5,12 +5,14 @@ name = "gift-wasm-client"
 version = "0.2.0"
 edition = "2024"
 license = "MPL-2.0"
-description = "Zero-dependency, safe-Rust browser WebWorker WASM bridge for the Gift Release Gate G1 Playground."
+description = "Safe-Rust browser WebWorker WASM bridge wiring gift-syntax and gift-tcb-core for the Gift Release Gate G1 Playground."
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+gift-syntax = { path = "../gift-syntax" }
+gift-tcb-core = { path = "../gift-tcb-core" }
 
 [profile.release]
 opt-level = "z"

@@ -164,30 +164,41 @@ enum TypeEntry {
     Ptr(u32, u32, u32),
 }
 
-fn push<T: Copy, const N: usize>(b: &mut [T; N], l: &mut usize, v: T) -> Result<(), SpirvError> {
-    let next = l.checked_add(1).ok_or(SpirvError::TableCapacityExceeded)?;
-    let slot = b.get_mut(*l).ok_or(SpirvError::TableCapacityExceeded)?;
-    *slot = v;
+use SpirvError as E;
+
+const fn malformed(word_offset: usize, opcode: u16, word_count: usize) -> E {
+    E::MalformedInstruction {
+        word_offset,
+        opcode,
+        word_count,
+    }
+}
+
+fn inc(n: usize) -> Result<usize, E> {
+    n.checked_add(1).ok_or(E::TableCapacityExceeded)
+}
+
+fn prefix<T>(buf: &[T], len: usize) -> Result<&[T], E> {
+    buf.get(..len).ok_or(E::TableCapacityExceeded)
+}
+
+fn push<T: Copy, const N: usize>(b: &mut [T; N], l: &mut usize, v: T) -> Result<(), E> {
+    let next = inc(*l)?;
+    *b.get_mut(*l).ok_or(E::TableCapacityExceeded)? = v;
     *l = next;
     Ok(())
 }
 
-fn word_at(inst: &[u32], idx: usize, off: usize, op: u16) -> Result<u32, SpirvError> {
+fn word_at(inst: &[u32], idx: usize, off: usize, op: u16) -> Result<u32, E> {
     inst.get(idx)
         .copied()
-        .ok_or(SpirvError::MalformedInstruction {
-            word_offset: off,
-            opcode: op,
-            word_count: inst.len(),
-        })
+        .ok_or_else(|| malformed(off, op, inst.len()))
 }
 
-fn check_id(id: u32, bound: u32) -> Result<(), SpirvError> {
-    if id == 0 || id >= bound {
-        Err(SpirvError::IdOutOfBound { id, bound })
-    } else {
-        Ok(())
-    }
+fn check_id(id: u32, bound: u32) -> Result<(), E> {
+    (id != 0 && id < bound)
+        .then_some(())
+        .ok_or(E::IdOutOfBound { id, bound })
 }
 
 fn lookup_size(types: &[TypeEntry], id: u32) -> Option<u64> {
@@ -203,33 +214,27 @@ fn type_entry(
     inst: &[u32],
     types: &[TypeEntry],
     consts: &[(u32, u64)],
-    ovf: SpirvError,
-) -> Result<Option<TypeEntry>, SpirvError> {
-    let mut tot = 0u64;
+    ovf: E,
+) -> Result<Option<TypeEntry>, E> {
     let id = word_at(inst, 1, off, op)?;
     Ok(Some(match op {
         21 | 22 => TypeEntry::Sized(id, u64::from(word_at(inst, 2, off, op)?).div_ceil(8)),
         23 | 24 | 28 => {
-            let (elem_ty, raw_cnt) = (word_at(inst, 2, off, op)?, word_at(inst, 3, off, op)?);
-            let cnt = if op == 28 {
-                consts
-                    .iter()
-                    .find_map(|&(i, v)| (i == raw_cnt).then_some(v))
-            } else {
-                Some(u64::from(raw_cnt))
-            };
+            let (elem_ty, raw) = (word_at(inst, 2, off, op)?, word_at(inst, 3, off, op)?);
+            let cnt = (op != 28)
+                .then(|| u64::from(raw))
+                .or_else(|| consts.iter().find_map(|&(i, v)| (i == raw).then_some(v)));
             let (Some(e), Some(c)) = (lookup_size(types, elem_ty), cnt) else {
                 return Ok(None);
             };
             TypeEntry::Sized(id, e.checked_mul(c).ok_or(ovf)?)
         }
         30 => {
-            let members = inst.get(2..).ok_or(SpirvError::MalformedInstruction {
-                word_offset: off,
-                opcode: op,
-                word_count: inst.len(),
-            })?;
-            for &m in members {
+            let mut tot = 0u64;
+            for &m in inst
+                .get(2..)
+                .ok_or_else(|| malformed(off, op, inst.len()))?
+            {
                 let Some(s) = lookup_size(types, m) else {
                     return Ok(None);
                 };
@@ -241,39 +246,32 @@ fn type_entry(
     }))
 }
 
-fn dfs(n: usize, f: &[u32], e: &[(usize, usize)], c: &mut [u8]) -> Result<(), SpirvError> {
-    *c.get_mut(n).ok_or(SpirvError::TableCapacityExceeded)? = 1;
-    for &(from, to) in e {
-        if from == n {
-            let color = c
-                .get(to)
-                .copied()
-                .ok_or(SpirvError::TableCapacityExceeded)?;
-            if color == 1 {
-                return Err(SpirvError::RecursiveCallDetected {
+fn dfs(n: usize, f: &[u32], e: &[(usize, usize)], c: &mut [u8]) -> Result<(), E> {
+    *c.get_mut(n).ok_or(E::TableCapacityExceeded)? = 1;
+    for &(from, to) in e.iter().filter(|&&(from, _)| from == n) {
+        match c.get(to).copied().ok_or(E::TableCapacityExceeded)? {
+            1 => {
+                return Err(E::RecursiveCallDetected {
                     caller: f.get(from).copied().unwrap_or(0),
                     callee: f.get(to).copied().unwrap_or(0),
                 });
             }
-            if color == 0 {
-                dfs(to, f, e, c)?;
-            }
+            0 => dfs(to, f, e, c)?,
+            _ => {}
         }
     }
-    *c.get_mut(n).ok_or(SpirvError::TableCapacityExceeded)? = 2;
+    *c.get_mut(n).ok_or(E::TableCapacityExceeded)? = 2;
     Ok(())
 }
 
-fn detect_call_cycle(funcs: &[u32], edges: &[(usize, u32)]) -> Result<(), SpirvError> {
+fn detect_call_cycle(funcs: &[u32], edges: &[(usize, u32)]) -> Result<(), E> {
     let mut res = [(0usize, 0usize); MAX_CALL_EDGES];
-    let edge_slice = res
-        .get_mut(..edges.len())
-        .ok_or(SpirvError::TableCapacityExceeded)?;
-    for (s, &(c, cid)) in edge_slice.iter_mut().zip(edges) {
+    let es = res.get_mut(..edges.len()).ok_or(E::TableCapacityExceeded)?;
+    for (s, &(c, cid)) in es.iter_mut().zip(edges) {
         let to = funcs
             .iter()
             .position(|&id| id == cid)
-            .ok_or(SpirvError::UnknownCallee {
+            .ok_or(E::UnknownCallee {
                 caller: funcs.get(c).copied().unwrap_or(0),
                 callee: cid,
             })?;
@@ -281,13 +279,8 @@ fn detect_call_cycle(funcs: &[u32], edges: &[(usize, u32)]) -> Result<(), SpirvE
     }
     let mut col = [0u8; MAX_FUNCS];
     for i in 0..funcs.len() {
-        if col
-            .get(i)
-            .copied()
-            .ok_or(SpirvError::TableCapacityExceeded)?
-            == 0
-        {
-            dfs(i, funcs, edge_slice, &mut col)?;
+        if col.get(i) == Some(&0) {
+            dfs(i, funcs, es, &mut col)?;
         }
     }
     Ok(())
@@ -298,36 +291,37 @@ fn detect_call_cycle(funcs: &[u32], edges: &[(usize, u32)]) -> Result<(), SpirvE
 /// # Errors
 /// Returns [`SpirvError`] if the header, CFG structure, barrier uniformity, or resource limits fail.
 pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, SpirvError> {
-    if words.len() < SPIRV_HEADER_WORDS {
-        return Err(SpirvError::HeaderTooShort { len: words.len() });
-    }
     let (Some(&magic), Some(&version), Some(&bound), Some(&schema)) =
         (words.first(), words.get(1), words.get(3), words.get(4))
     else {
-        return Err(SpirvError::HeaderTooShort { len: words.len() });
+        return Err(E::HeaderTooShort { len: words.len() });
     };
-    if magic != SPIRV_MAGIC {
-        return Err(SpirvError::InvalidMagic { found: magic });
-    }
-    if (version & 0xFF00_00FF) != 0 || ((version >> 16) & 0xFF) == 0 {
-        return Err(SpirvError::InvalidVersion { raw: version });
-    }
-    if bound == 0 {
-        return Err(SpirvError::InvalidBound);
-    }
-    if schema != 0 {
-        return Err(SpirvError::NonZeroSchema { schema });
+    match (magic, version, bound, schema) {
+        (m, _, _, _) if m != SPIRV_MAGIC => return Err(E::InvalidMagic { found: m }),
+        (_, v, _, _) if (v & 0xFF00_00FF) != 0 || ((v >> 16) & 0xFF) == 0 => {
+            return Err(E::InvalidVersion { raw: v });
+        }
+        (_, _, 0, _) => return Err(E::InvalidBound),
+        (_, _, _, s) if s != 0 => return Err(E::NonZeroSchema { schema: s }),
+        _ => {}
     }
 
-    let (mut types, mut tlen) = ([TypeEntry::Sized(0, 0); 128], 0usize);
-    let (mut consts, mut clen) = ([(0u32, 0u64); 64], 0usize);
-    let (mut funcs, mut flen) = ([0u32; MAX_FUNCS], 0usize);
-    let (mut edges, mut elen) = ([(0usize, 0u32); MAX_CALL_EDGES], 0usize);
-    let (mut ms, mut mlen) = ([0u32; 32], 0usize);
-    let (mut mt, mut mtlen) = ([(0usize, 0u32); 128], 0usize);
+    let (mut types, mut tlen, mut consts, mut clen) = (
+        [TypeEntry::Sized(0, 0); 128],
+        0usize,
+        [(0u32, 0u64); 64],
+        0usize,
+    );
+    let (mut funcs, mut flen, mut edges, mut elen) = (
+        [0u32; MAX_FUNCS],
+        0usize,
+        [(0usize, 0u32); MAX_CALL_EDGES],
+        0usize,
+    );
+    let (mut ms, mut mlen, mut mt, mut mtlen) = ([0u32; 32], 0usize, [(0usize, 0u32); 128], 0usize);
     let (mut cur_fn, mut pm, mut wg, mut insts, mut bars) =
         (None::<usize>, None::<u32>, 0u64, 0usize, 0usize);
-    let ovf = SpirvError::WorkgroupMemoryExceeded {
+    let ovf = E::WorkgroupMemoryExceeded {
         used_bytes: u64::MAX,
         max_bytes: limits.max_workgroup_bytes,
     };
@@ -336,39 +330,25 @@ pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, 
     while let Some(&head) = words.get(off) {
         let (wc, op) = ((head >> 16) as usize, (head & 0xFFFF) as u16);
         if wc == 0 {
-            return Err(SpirvError::ZeroWordCount { word_offset: off });
+            return Err(E::ZeroWordCount { word_offset: off });
         }
-        let remaining = words.len().saturating_sub(off);
-        let Some(end) = off.checked_add(wc) else {
-            return Err(SpirvError::TruncatedInstruction {
+        let (end, inst) = off
+            .checked_add(wc)
+            .and_then(|e| words.get(off..e).map(|s| (e, s)))
+            .ok_or(E::TruncatedInstruction {
                 word_offset: off,
                 declared_words: wc,
-                remaining_words: remaining,
-            });
-        };
-        let Some(inst) = words.get(off..end) else {
-            return Err(SpirvError::TruncatedInstruction {
-                word_offset: off,
-                declared_words: wc,
-                remaining_words: remaining,
-            });
-        };
-        insts = insts
-            .checked_add(1)
-            .ok_or(SpirvError::TableCapacityExceeded)?;
+                remaining_words: words.len().saturating_sub(off),
+            })?;
+        insts = inc(insts)?;
         if let Some((min, max, f)) = op_rule(op) {
-            if wc < min as usize
-                || wc > max as usize
-                || ((f & 16) != 0 && inst.get(2).copied().unwrap_or(0) == 0)
+            if !(min as usize..=max as usize).contains(&wc)
+                || ((f & 16) != 0 && inst.get(2) == Some(&0))
             {
-                return Err(SpirvError::MalformedInstruction {
-                    word_offset: off,
-                    opcode: op,
-                    word_count: wc,
-                });
+                return Err(malformed(off, op, wc));
             }
             if (f & 1) != 0 && cur_fn.is_none() {
-                return Err(SpirvError::InstructionOutsideFunction {
+                return Err(E::InstructionOutsideFunction {
                     word_offset: off,
                     opcode: op,
                 });
@@ -381,61 +361,56 @@ pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, 
         }
         match op {
             21..=24 | 28 | 30 | 32 => {
-                let ts = types.get(..tlen).ok_or(SpirvError::TableCapacityExceeded)?;
-                let cs = consts
-                    .get(..clen)
-                    .ok_or(SpirvError::TableCapacityExceeded)?;
+                let (ts, cs) = (prefix(&types, tlen)?, prefix(&consts, clen)?);
                 if let Some(te) = type_entry(op, off, inst, ts, cs, ovf)? {
                     push(&mut types, &mut tlen, te)?;
                 }
             }
             43 => {
-                let id = word_at(inst, 2, off, op)?;
                 let lo = u64::from(word_at(inst, 3, off, op)?);
                 let hi = inst.get(4).map_or(0u64, |&w| u64::from(w) << 32);
-                push(&mut consts, &mut clen, (id, lo | hi))?;
+                push(
+                    &mut consts,
+                    &mut clen,
+                    (word_at(inst, 2, off, op)?, lo | hi),
+                )?;
             }
-            59 if inst.get(3).copied() == Some(STORAGE_CLASS_WORKGROUP) => {
-                let ts = types.get(..tlen).ok_or(SpirvError::TableCapacityExceeded)?;
+            59 if inst.get(3) == Some(&STORAGE_CLASS_WORKGROUP) => {
+                let ts = prefix(&types, tlen)?;
                 let (ty_id, var_id) = (word_at(inst, 1, off, op)?, word_at(inst, 2, off, op)?);
                 let pt = ts.iter().find_map(|&e| match e {
                     TypeEntry::Ptr(id, STORAGE_CLASS_WORKGROUP, pt) if id == ty_id => Some(pt),
                     _ => None,
                 });
-                let sz = pt.and_then(|p| lookup_size(ts, p)).ok_or(
-                    SpirvError::UnknownWorkgroupType {
+                let sz = pt
+                    .and_then(|p| lookup_size(ts, p))
+                    .ok_or(E::UnknownWorkgroupType {
                         var_id,
                         type_id: pt.unwrap_or(ty_id),
-                    },
-                )?;
+                    })?;
                 wg = wg.checked_add(sz).ok_or(ovf)?;
                 if wg > limits.max_workgroup_bytes {
-                    return Err(SpirvError::WorkgroupMemoryExceeded {
+                    return Err(E::WorkgroupMemoryExceeded {
                         used_bytes: wg,
                         max_bytes: limits.max_workgroup_bytes,
                     });
                 }
             }
+            54 if cur_fn.is_some() => return Err(E::NestedFunction { word_offset: off }),
             54 => {
-                if cur_fn.is_some() {
-                    return Err(SpirvError::NestedFunction { word_offset: off });
-                }
                 let fn_id = word_at(inst, 2, off, op)?;
                 check_id(fn_id, bound)?;
                 cur_fn = Some(flen);
                 push(&mut funcs, &mut flen, fn_id)?;
                 (mlen, mtlen, pm) = (0, 0, None);
             }
-            56 => {
-                if cur_fn.is_none() {
-                    return Err(SpirvError::UnmatchedFunctionEnd { word_offset: off });
-                }
-                (cur_fn, mlen, mtlen, pm) = (None, 0, 0, None);
-            }
-            57 => {
-                let callee = word_at(inst, 3, off, op)?;
-                push(&mut edges, &mut elen, (cur_fn.unwrap_or(0), callee))?;
-            }
+            56 if cur_fn.is_none() => return Err(E::UnmatchedFunctionEnd { word_offset: off }),
+            56 => (cur_fn, mlen, mtlen, pm) = (None, 0, 0, None),
+            57 => push(
+                &mut edges,
+                &mut elen,
+                (cur_fn.unwrap_or(0), word_at(inst, 3, off, op)?),
+            )?,
             248 => {
                 let lbl = word_at(inst, 1, off, op)?;
                 let mut w = 0usize;
@@ -446,13 +421,13 @@ pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, 
                         if let Some(dst) = mt.get_mut(w) {
                             *dst = entry;
                         }
-                        w = w.checked_add(1).ok_or(SpirvError::TableCapacityExceeded)?;
+                        w = inc(w)?;
                     }
                 }
                 mtlen = w;
                 if let Some(top) = mlen.checked_sub(1)
-                    && ms.get(top).copied() == Some(lbl)
-                    && !mt.get(..w).unwrap_or(&[]).iter().any(|&(d, _)| d >= top)
+                    && ms.get(top) == Some(&lbl)
+                    && !prefix(&mt, w)?.iter().any(|&(d, _)| d >= top)
                 {
                     mlen = top;
                 }
@@ -470,48 +445,43 @@ pub fn verify_spirv(words: &[u32], limits: SpirvLimits) -> Result<SpirvVerdict, 
             250 | 251 => {
                 let m = pm
                     .take()
-                    .ok_or(SpirvError::UnstructuredDivergentBranch { word_offset: off })?;
-                let mut tgt = |t: u32| -> Result<(), SpirvError> {
+                    .ok_or(E::UnstructuredDivergentBranch { word_offset: off })?;
+                let mut tgt = |i: usize| -> Result<(), E> {
+                    let t = word_at(inst, i, off, op)?;
                     check_id(t, bound)?;
                     if t != m {
                         push(&mut mt, &mut mtlen, (mlen, t))?;
                     }
                     Ok(())
                 };
-                tgt(word_at(inst, 2, off, op)?)?;
+                tgt(2)?;
                 if op == 250 {
-                    tgt(word_at(inst, 3, off, op)?)?;
+                    tgt(3)?;
                 } else {
                     for i in (4..wc).step_by(2) {
-                        tgt(word_at(inst, i, off, op)?)?;
+                        tgt(i)?;
                     }
                 }
                 push(&mut ms, &mut mlen, m)?;
             }
             253..=255 => pm = None,
-            224 => {
-                if mlen > 0 {
-                    return Err(SpirvError::NonUniformBarrier {
-                        word_offset: off,
-                        merge_depth: mlen,
-                    });
-                }
-                bars = bars
-                    .checked_add(1)
-                    .ok_or(SpirvError::TableCapacityExceeded)?;
+            224 if mlen > 0 => {
+                return Err(E::NonUniformBarrier {
+                    word_offset: off,
+                    merge_depth: mlen,
+                });
             }
+            224 => bars = inc(bars)?,
             _ => {}
         }
         off = end;
     }
     if let Some(idx) = cur_fn {
-        return Err(SpirvError::UnclosedFunction {
+        return Err(E::UnclosedFunction {
             func_id: funcs.get(idx).copied().unwrap_or(0),
         });
     }
-    let fn_slice = funcs.get(..flen).ok_or(SpirvError::TableCapacityExceeded)?;
-    let edge_slice = edges.get(..elen).ok_or(SpirvError::TableCapacityExceeded)?;
-    detect_call_cycle(fn_slice, edge_slice)?;
+    detect_call_cycle(prefix(&funcs, flen)?, prefix(&edges, elen)?)?;
 
     let mut h = Sha256::new();
     h.update(SPIRV_DOMAIN_TAG);
