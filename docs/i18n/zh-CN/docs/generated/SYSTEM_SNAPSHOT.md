@@ -24,20 +24,20 @@
 
 | Crate | 路径 | 信任墙与运行模式 | 工作区依赖 | 直接外部依赖与特性 | 文件数 / SLOC（遥测） |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `gift-ops` | `bin/gift-ops` | Wall 1（`std`） | `gift-codegen`, `gift-ir`, `gift-ops-core`, `gift-runtime`, `gift-syntax`, `gift-typeck` | **0** | 2 文件 · 1,341 SLOC |
+| `gift-ops` | `bin/gift-ops` | Wall 1（`std`） | `gift-codegen`, `gift-ir`, `gift-ops-core`, `gift-runtime`, `gift-syntax`, `gift-typeck` | **0** | 2 文件 · 1,308 SLOC |
 | `gift-verifier` | `bin/gift-verifier` | Wall 2 (TCB)（`std CLI`） | `gift-mk-crypto-ct`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mach-a64`, `gift-mk-mach-rv64`, `gift-mk-mach-wasm`, `gift-mk-mach-x86`, `gift-mk-memir`, `gift-mk-mmio-svd`, `gift-mk-mpk-x86`, `gift-mk-rtic-srp`, `gift-mk-src-za`, `gift-tcb-core`, `gift-verdict-mux` | **0** | 1 文件 · **345** SLOC |
-| `giftc` | `bin/giftc` | Wall 1（`std`） | `gift-codegen`, `gift-effect`, `gift-ir`, `gift-lsp`, `gift-mem`, `gift-runtime`, `gift-syntax`, `gift-typeck`, `gift-verify` | `clap (opt)`, `miette (opt)`（默认: `industrial-cli`；可选: `cranelift-cross`） | 10 文件 · 3,233 SLOC |
+| `giftc` | `bin/giftc` | Wall 1（`std`） | `gift-codegen`, `gift-effect`, `gift-ir`, `gift-lsp`, `gift-mem`, `gift-runtime`, `gift-syntax`, `gift-typeck`, `gift-verify` | `clap (opt)`, `miette (opt)`（默认: `industrial-cli`；可选: `cranelift-cross`） | 10 文件 · 3,318 SLOC |
 | `gift-codegen` | `crates/gift-codegen` | Wall 1（`std`） | `gift-ir` | `cranelift-codegen (opt)`, `cranelift-frontend (opt)`, `cranelift-module (opt)`, `cranelift-object (opt)`, `object (opt)`, `target-lexicon (opt)`, `wasm-encoder (opt)`, `wasmparser (opt)`（默认: `cranelift-backend`, `wasm-wheels`；可选: `cranelift-cross`） | 75 文件 · 33,546 SLOC |
 | `gift-effect` | `crates/gift-effect` | Wall 1（`std`） | `gift-ir` | **0** | 18 文件 · 5,623 SLOC |
 | `gift-ir` | `crates/gift-ir` | Wall 1（`std`） | *(无)* | `blake3 (opt)`, `egg (opt)`（默认: `industrial-wheels`） | 67 文件 · 25,737 SLOC |
 | `gift-lsp` | `crates/gift-lsp` | Wall 1（`std`） | `gift-ir`, `gift-syntax` | `lsp-types (opt)`, `serde (opt)`, `serde_json (opt)`（默认: `industrial-lsp`） | 15 文件 · 3,917 SLOC |
 | `gift-mem` | `crates/gift-mem` | Wall 1（`std`） | `gift-ir` | **0** | 13 文件 · 4,282 SLOC |
 | `gift-ops-core` | `crates/gift-ops-core` | Wall 1（`std`） | `gift-ir` | `serde (opt)`, `toml (opt)`（默认: `industrial-ops`） | 13 文件 · 2,555 SLOC |
-| `gift-runtime` | `crates/gift-runtime` | Wall 1（`std`） | `gift-ir` | **0** | 39 文件 · 11,758 SLOC |
-| `gift-syntax` | `crates/gift-syntax` | Wall 1（`std`） | `gift-ir` | **0** | 32 文件 · 13,719 SLOC |
+| `gift-runtime` | `crates/gift-runtime` | Wall 1（`std`） | `gift-ir` | **0** | 39 文件 · 11,701 SLOC |
+| `gift-syntax` | `crates/gift-syntax` | Wall 1（`std`） | `gift-ir` | **0** | 32 文件 · 13,705 SLOC |
 | `gift-tcb-core` | `crates/gift-tcb-core` | Wall 2 (TCB)（`no_std`） | *(无)* | **0** | 6 文件 · **2,549** SLOC |
 | `gift-typeck` | `crates/gift-typeck` | Wall 1（`std`） | `gift-ir`, `gift-syntax` | **0** | 18 文件 · 7,848 SLOC |
-| `gift-verify` | `crates/gift-verify` | Wall 1（`std`） | `gift-ir` | **0** | 25 文件 · 11,528 SLOC |
+| `gift-verify` | `crates/gift-verify` | Wall 1（`std`） | `gift-ir` | **0** | 25 文件 · 11,574 SLOC |
 | `gift-mk-crypto-ct` | `tcb/gift-mk-crypto-ct` | Wall 2 (TCB)（`no_std`） | `gift-tcb-core` | **0** | 1 文件 · **450** SLOC |
 | `gift-mk-epoch-lens` | `tcb/gift-mk-epoch-lens` | Wall 2 (TCB)（`no_std`） | `gift-tcb-core` | **0** | 1 文件 · **262** SLOC |
 | `gift-mk-gpu-spirv` | `tcb/gift-mk-gpu-spirv` | Wall 2 (TCB)（`no_std`） | `gift-tcb-core` | **0** | 1 文件 · **463** SLOC |
@@ -51,9 +51,9 @@
 | `gift-mk-rtic-srp` | `tcb/gift-mk-rtic-srp` | Wall 2 (TCB)（`no_std`） | `gift-tcb-core` | **0** | 1 文件 · **411** SLOC |
 | `gift-mk-src-za` | `tcb/gift-mk-src-za` | Wall 2 (TCB)（`no_std`） | `gift-tcb-core` | **0** | 1 文件 · **644** SLOC |
 | `gift-verdict-mux` | `tcb/gift-verdict-mux` | Wall 2 (TCB)（`no_std`） | `gift-tcb-core` | **0** | 1 文件 · **373** SLOC |
-| **小计 — Wall 1（12 个 crate）** | `crates/*`（不含 `tcb-core`）、`bin/giftc`、`bin/gift-ops` | 编译器 / CLI / 运行时 | 有向无环图 | `92` 个传递锁包 | 327 文件 · **125,087** SLOC |
+| **小计 — Wall 1（12 个 crate）** | `crates/*`（不含 `tcb-core`）、`bin/giftc`、`bin/gift-ops` | 编译器 / CLI / 运行时 | 有向无环图 | `92` 个传递锁包 | 327 文件 · **125,114** SLOC |
 | **小计 — Wall 2 TCB（15 个 crate）** | `crates/gift-tcb-core`、`tcb/*`、`bin/gift-verifier` | 气隙隔离 `#![forbid(unsafe_code)]` | `0` 条 Wall 1 边 | **0** 外部 crate | 20 文件 · **7,719** SLOC |
-| **工作区总计（27 个 crate）** | `Cargo.toml`（`v0.3.0`） | Rust `2024` | 拓扑有序工作区 | `119` 个锁包 | 347 文件 · **132,806** SLOC |
+| **工作区总计（27 个 crate）** | `Cargo.toml`（`v0.3.0`） | Rust `2024` | 拓扑有序工作区 | `119` 个锁包 | 347 文件 · **132,833** SLOC |
 
 <a id="cli-inventory"></a>
 

@@ -451,8 +451,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/generated/README.md"
     },
     "docs/generated/SYSTEM_SNAPSHOT.md": {
-      "mirror_sha256": "330e2a3b960c55c5340edec72dac29ea5940851490a85e7b30543df860b80914",
-      "source_sha256": "0508cb55a1d3610bdd1f66a0fe9c35395b47a1d712ef038721b381e8709d2fee",
+      "mirror_sha256": "94f50234e3d8c7c14afc34e37446e7093fc64725054a51caa333876f791c18ec",
+      "source_sha256": "cab5d68118010c6070f050d88f61b2e8df96332f94f58e4fdc3b7ccd9bcbf5ba",
       "zh_CN": "docs/i18n/zh-CN/docs/generated/SYSTEM_SNAPSHOT.md"
     },
     "docs/governance/DOCS_ARCHITECTURE.md": {
@@ -491,8 +491,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/guides/POLYGLOT_MIGRATION.md"
     },
     "docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md": {
-      "mirror_sha256": "1a6cf2a7f2e0f3de924e0ea66c69597890aeaf2a22455f756ad30a377d41f635",
-      "source_sha256": "682045997fdb784404df03b6cb5508a63c3a455d1b7da19f574dc99be267a95c",
+      "mirror_sha256": "6efb5ad522aeec3c96ba02fe29f47b4d94efdfacb9556f7ee3f6165078c1f751",
+      "source_sha256": "f122259569797ced613776d6038749542ca4e90b01d2f20c9a97293b5439295f",
       "zh_CN": "docs/i18n/zh-CN/docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md"
     },
     "docs/guides/TESTING_AND_DIAGNOSTICS.md": {
