@@ -1,6 +1,6 @@
 > **语言**: [English](../../../../reference/CLI_REFERENCE.md) | **简体中文**
 
-# Gift CLI 参考（`v0.2.0`）
+# Gift CLI 参考
 
 [`giftc`](../../../../../bin/giftc/src/main.rs)、[`gift-verifier`](../../../../../bin/gift-verifier/src/main.rs) 与 [`gift-ops`](../../../../../bin/gift-ops/src/main.rs) 的命令、目标与参数参考。`just docs-check` 会对照调度源码校验命令键、目标键、构建目标别名、默认文件名以及核验器选项键和别名；行为描述已对照相应实现复核。规范性设计契约见 [Clean Spec §08](../../spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md)。
 

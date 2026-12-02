@@ -1,6 +1,6 @@
 > **语言**: [English](../../../../guides/AUTHORING_IDIOMATIC_GIFT.md) | **简体中文**
 
-# 编写地道 Clean Spec v1.0 Gift 代码（`v0.2.0`）
+# 编写地道 Clean Spec v1.0 Gift 代码
 
 > **精炼现行指南** — 本编写手册已与 [`spec/01`](../../../../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md)–[`03`](../../../../../spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md)、[`crates/gift-syntax/src/{token,asi}.rs`](../../../../../crates/gift-syntax/src/asi.rs) 以及 [`examples/v1_showcase/`](../../../../../examples/README.md) 对齐。关于跨语言迁移（`Rust`/`Go`/`TS`/`Python` -> Gift），请参阅 [`POLYGLOT_MIGRATION.md`](POLYGLOT_MIGRATION.md)；关于这些表层语法选择为何能消除 $\Omega(N)$ 熵，请参阅 [`LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`](../concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md)。
 

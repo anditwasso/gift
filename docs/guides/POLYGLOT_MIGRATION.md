@@ -1,6 +1,6 @@
 > **Language**: **English** | [简体中文](../i18n/zh-CN/docs/guides/POLYGLOT_MIGRATION.md)
 
-# Polyglot Migration & Incremental Interop Guide (`v0.2.0`)
+# Polyglot Migration & Incremental Interop Guide
 
 > **Distilled Active Guide** — Consolidates semantic/architectural equivalence across external ecosystems (`ROSETTA_STONE_MIGRATION_GUIDE`), Strangler Fig adoption (`EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK`), and honest semantic-lifting limits (`SEMANTIC_LIFTER_BOUNDARY_SPEC`). For the 21-word lexical syntax & rejected tokens table, see [`AUTHORING_IDIOMATIC_GIFT.md`](AUTHORING_IDIOMATIC_GIFT.md).
 
@@ -70,4 +70,4 @@ Apply four hard Clean Spec v1.0 rewrites during migration (see [`AUTHORING_IDIOM
 3. **No unbounded loops in Zone A**: rewrite `while cond` loops to bounded `for ... in ...` iteration or move unbounded event loops to Zone B/C host boundaries.
 4. **Canonical duration units**: normalize durations to `ns`, `us`, `ms`, `s`, `min`, `h` (never `m` for minutes, avoiding collision with SI meters).
 
-> **v0.2.0 CLI Scope Note**: Current `v0.2.0` (`bin/giftc/src/main.rs`) executes incremental migration through `giftc bindgen`, `giftc eject`, `giftc compat-check`, `giftc check`, and `giftc build --verify-diff` rather than automated whole-repo `lift-repo` drivers ([`OPEN_GAPS.md`](../../OPEN_GAPS.md)).
+> **CLI scope.** The current CLI (`bin/giftc/src/main.rs`) executes incremental migration through `giftc bindgen`, `giftc eject`, `giftc compat-check`, `giftc check`, and `giftc build --verify-diff` rather than automated whole-repo `lift-repo` drivers ([`OPEN_GAPS.md`](../../OPEN_GAPS.md)).

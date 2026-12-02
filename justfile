@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-# Gift Core v0.2.0 (Gift Workspace) Mechanical Gate & Developer Command Runner
+# Gift Workspace Mechanical Gates & Developer Commands
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
@@ -39,7 +39,7 @@ redteam:
 dag:
     {{python}} -B scripts/check_star11_dag.py
 
-# Mechanical TCB SLOC hard budget gate (gift-tcb-core <= 2000, gift-verdict-mux <= 220, gift-verifier <= 400)
+# Check Wall 2 security invariants and report SLOC telemetry
 sloc:
     {{python}} -B scripts/check_tcb_sloc.py
 
@@ -61,7 +61,7 @@ docs-check:
     {{python}} -B scripts/test_check_documentation.py
     {{python}} -B scripts/check_documentation.py
 
-# Build the 3 Core Release v0.2.0 binaries (giftc, gift-verifier, gift-ops)
+# Build the release binaries (giftc, gift-verifier, gift-ops)
 release-bins:
     cargo build --locked --release -p giftc -p gift-verifier -p gift-ops
 

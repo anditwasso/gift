@@ -1,6 +1,6 @@
 > **语言**: [English](../../../../guides/POLYGLOT_MIGRATION.md) | **简体中文**
 
-# 多语言迁移与渐进式互操作指南（`v0.2.0`）
+# 多语言迁移与渐进式互操作指南
 
 > **精炼现行指南** — 整合了跨生态语义/架构等价对照（`ROSETTA_STONE_MIGRATION_GUIDE`）、绞杀者模式（Strangler Fig）渐进落地流程（`EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK`），以及诚实的语义提升边界（`SEMANTIC_LIFTER_BOUNDARY_SPEC`）。关于 21 关键字词法与禁止词元表，请参阅 [`AUTHORING_IDIOMATIC_GIFT.md`](AUTHORING_IDIOMATIC_GIFT.md)。
 
@@ -70,4 +70,4 @@
 3. **Zone A 禁止无界循环**：将 `while cond` 循环改写为有界 `for ... in ...` 迭代，或将无界事件循环移至 Zone B/C 宿主边界。
 4. **规范化时长单位**：将时长统一为 `ns`、`us`、`ms`、`s`、`min`、`h`（切勿用 `m` 表示分钟，以避免与 SI 长度单位米冲突）。
 
-> **`v0.2.0` CLI 范围说明**：当前 `v0.2.0`（`bin/giftc/src/main.rs`）通过 `giftc bindgen`、`giftc eject`、`giftc compat-check`、`giftc check` 与 `giftc build --verify-diff` 执行渐进式迁移，而非自动化整仓 `lift-repo` 驱动（[`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md)）。
+> **CLI 适用范围。** 当前 CLI（`bin/giftc/src/main.rs`）通过 `giftc bindgen`、`giftc eject`、`giftc compat-check`、`giftc check` 与 `giftc build --verify-diff` 执行渐进式迁移，而非自动化整仓 `lift-repo` 驱动（[`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md)）。

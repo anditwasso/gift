@@ -2,11 +2,11 @@
 
 # 稳定性策略（Stability Policy）
 
-本文档定义 Gift（`v0.2.0`）的稳定性保障与 Edition 演进契约。当前实现状态参见 [PROJECT_STATUS.md](../../../PROJECT_STATUS.md)；未闭合缺口参见 [OPEN_GAPS.md](../../../OPEN_GAPS.md)；后续演进切线参见 [ROADMAP.md](../../../ROADMAP.md)。
+本文档定义 Gift 的稳定性保障与 Edition 演进契约。当前实现状态参见 [PROJECT_STATUS.md](../../../PROJECT_STATUS.md)；未闭合缺口参见 [OPEN_GAPS.md](../../../OPEN_GAPS.md)；后续演进切线参见 [ROADMAP.md](../../../ROADMAP.md)。
 
 Gift 遵循 [Semantic Versioning 2.0.0](https://semver.org/)（`MAJOR.MINOR.PATCH`）。在 `v1.0.0` 发布之前，核心语言与 TCB 宪法边界保持冻结，而后端、CLI、线协议格式与标准库将随 `0.y.0` 次版本持续演进。
 
-## 稳定性分级（`v0.2.0`）
+## 稳定性分级
 
 | 表层 | 状态（`0.2.x`） | 范围与 SSOT 锚点 | 变更策略 |
 | --- | --- | --- | --- |

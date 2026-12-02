@@ -134,7 +134,7 @@ Gift splits compilation (**Wall 1**, untrusted) from verification (**Wall 2**, i
 
 To confirm fail-closed behavior, flip one byte in `ledger.gift` (or `target/ledger.gfc3`) and re-run `gift-verifier`: it rejects the mismatch immediately with a non-zero exit code.
 
-> **Verification Scope Note:** In `v0.2.0`, `giftc verify` emits a valid `GFC3-v1` certificate bound to `sha256(src)` and exercises Gate 1 in `gift-verifier`. Full lowering of arbitrary `always`/`never`/`keep` obligations across Wall 2 Gates 2–4 is tracked in [`OPEN_GAPS.md`](../../OPEN_GAPS.md).
+> **Verification Scope Note:** `giftc verify` emits a valid `GFC3-v1` certificate bound to `sha256(src)` and exercises Gate 1 in `gift-verifier`. Full lowering of arbitrary `always`/`never`/`keep` obligations across Wall 2 Gates 2–4 is tracked in [`OPEN_GAPS.md`](../../OPEN_GAPS.md).
 
 ## Step 6: Compile to Native, WebAssembly, or Standalone Rust-0
 

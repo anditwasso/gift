@@ -2,7 +2,7 @@
 
 # 参与贡献 Gift
 
-感谢你为 Gift（`v0.2.0`）做出贡献。在提交 Pull Request 之前，请先阅读 [GOVERNANCE.md](GOVERNANCE.md)、[STABILITY.md](STABILITY.md)、[`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md) 以及 `docs/contributing/` 下的工程与写作宪法：
+感谢你为 Gift做出贡献。在提交 Pull Request 之前，请先阅读 [GOVERNANCE.md](GOVERNANCE.md)、[STABILITY.md](STABILITY.md)、[`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md) 以及 `docs/contributing/` 下的工程与写作宪法：
 
 - [`docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md`](../../contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md) —— 面向公众的严谨行文、术语纪律与文档卫生标准。
 - [`docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md`](../../contributing/TEST_CODE_SEPARATION_CONSTITUTION.md) —— Wall 1 / Wall 2 测试代码物理分离的强制规则。

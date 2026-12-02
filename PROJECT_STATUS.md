@@ -1,12 +1,12 @@
 > **Language**: **English** | [简体中文](docs/i18n/zh-CN/PROJECT_STATUS.md)
 
-# Gift Project Status (`v0.2.0`)
+# Gift Project Status
 
-This document summarizes the verified engineering baseline in `v0.2.0`, separates live executed evidence from static registries and open items, and links directly to each authoritative owner. Acceptance criteria for unfinished items live in [`OPEN_GAPS.md`](OPEN_GAPS.md), release cutlines live in [`ROADMAP.md`](ROADMAP.md), trust limits live in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md), the 3-level Fractal MECE (`S1`–`S6`) architecture lock lives in [`docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md`](docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md), and generated crate/SLOC inventories live in [`docs/generated/SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md).
+This document summarizes the verified engineering baseline for the current checkout, separates live executed evidence from static registries and open items, and links directly to each authoritative owner. Acceptance criteria for unfinished items live in [`OPEN_GAPS.md`](OPEN_GAPS.md), release cutlines live in [`ROADMAP.md`](ROADMAP.md), trust limits live in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md), the 3-level Fractal MECE (`S1`–`S6`) architecture lock lives in [`docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md`](docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md), and generated crate/SLOC inventories live in [`docs/generated/SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md).
 
 ## 1. Core Rust Workspace & Live Verification Baseline
 
-| Check / Component | Verified Baseline (`v0.2.0`) | Scope & Evidence Anchor |
+| Check / Component | Verified Baseline | Scope & Evidence Anchor |
 | :--- | :--- | :--- |
 | **Dual-Wall Workspace Topology & Fractal MECE (`S1`–`S6`)** | **27** Rust 2024 crates (**12** Wall 1 compiler/runtime/LSP/ops/CLI + **15** Wall 2 zero-dependency TCB crates), `#![forbid(unsafe_code)]` across all entrypoints, partitioned into **6** orthogonal Fractal MECE subsystems (`S1`–`S6`) verified by `scripts/check_mece_blueprint.py` and `scripts/check_semantic_mece.py` (**101/101** `OpCode` exhaustive coverage across all **7** IR consumers) | [`Cargo.toml`](Cargo.toml) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md`](docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md) · [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) |
 | **Wall 2 TCB Hard Security Invariants & SLOC Telemetry** | `scripts/check_tcb_sloc.py` enforces hard security invariants (`#![no_std]`, `#![forbid(unsafe_code)]`, **0** external crate dependencies, and **0** inline tests `#[cfg(test)]`) across all **15** Wall 2 crates alongside neutral SLOC telemetry; `.get()` / `checked_*` arithmetic enforced across all **12** microkernels | [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md) · [`scripts/check_tcb_sloc.py`](scripts/check_tcb_sloc.py) |

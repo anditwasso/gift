@@ -1,11 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: MPL-2.0
-# Gift v0.2.0 (giftc, gift-verifier & gift-ops) one-line installer
+# Gift (giftc, gift-verifier & gift-ops) one-line installer
 # for Linux and macOS (POSIX sh).
 # Verifies immutable GitHub Release assets and SHA-256 before installing.
 #
 # Environment overrides:
-#   GIFT_VERSION      Release tag to install (default: latest GitHub release)
+#   GIFT_VERSION      Release tag (required for a prerelease or mirror; defaults to the latest GitHub release)
 #   GIFT_REPO         GitHub owner/repo (default: sec-platform/gift)
 #   GIFT_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
 #   GIFT_RELEASE_URL  Optional HTTPS base URL overriding GitHub Releases download path
@@ -38,8 +38,8 @@ main() {
             version="$(gh release view -R "$repo" --json tagName --jq .tagName)" ||
                 die "No accessible published release was found in $repo."
         fi
-    else
-        version="${version:-v0.2.0}"
+    elif [ -z "$version" ]; then
+        die "Set GIFT_VERSION to the release tag when using GIFT_RELEASE_URL."
     fi
     case "$version" in
         v*) ;;
@@ -140,7 +140,7 @@ validate_version() {
             ;;
     esac
     if ! printf '%s\n' "$ver" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
-        die "Invalid GIFT_VERSION '${ver}': expected SemVer tag such as v0.2.0."
+        die "Invalid GIFT_VERSION '${ver}': expected a SemVer tag such as v1.2.3."
     fi
 }
 

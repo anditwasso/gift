@@ -1,4 +1,4 @@
-name: Gift Dual-Wall CI (v0.2.0)
+name: Gift Dual-Wall CI
 
 on:
   push:

@@ -67,7 +67,7 @@ cargo build --locked -p giftc -p gift-verifier
   --target rust0 -o target/fib_rust0.rs
 ```
 
-> **验证范围说明：** 在 `v0.2.0` 中，`giftc verify` 生成绑定至 `sha256(source)` 的 `GFC3-v1` 证书，并在 `gift-verifier` 中执行 Gate 1 校验。任意契约验证义务在 Wall 2 Gate 2–4 的完整降级追踪于 [`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md)。
+> **验证范围说明：** `giftc verify` 生成绑定至 `sha256(source)` 的 `GFC3-v1` 证书，并在 `gift-verifier` 中执行 Gate 1 校验。任意契约验证义务在 Wall 2 Gate 2–4 的完整降级追踪于 [`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md)。
 
 ## 4. 下一步
 

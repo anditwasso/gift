@@ -1,6 +1,6 @@
 > **Language**: **English** | [简体中文](../i18n/zh-CN/docs/reference/CLI_REFERENCE.md)
 
-# Gift CLI Reference (`v0.2.0`)
+# Gift CLI Reference
 
 Command, target, and flag reference for [`giftc`](../../bin/giftc/src/main.rs), [`gift-verifier`](../../bin/gift-verifier/src/main.rs), and [`gift-ops`](../../bin/gift-ops/src/main.rs). `just docs-check` verifies command and target keys, build target aliases and default filenames, and the verifier option keys and aliases against the dispatch source. The behavior descriptions are reviewed against those implementations. Normative design contracts live in [Clean Spec §08](../../spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md).
 

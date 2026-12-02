@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Unified Preflight Gate (v0.2 Hygiene & Constitutional Audit).
+"""Workspace Hygiene and Constitutional Preflight for Gift.
 
 Performs a complete hygiene and constitutional audit
 in a single command using only the Python 3 standard library:
@@ -507,7 +507,7 @@ def run_gate4_formatting_and_readability(
 
 def print_human_report(report: AuditReport, verbose: bool = False) -> None:
     """Emit concise, scannable audit output to stdout."""
-    print("=== Unified Preflight Gate (v0.2) ===")
+    print("=== Gift Workspace Preflight Gate ===")
 
     # Gate 1
     g1_tag = "PASS" if report.gate1_passed else "FAIL"
@@ -612,14 +612,14 @@ def print_human_report(report: AuditReport, verbose: bool = False) -> None:
         )
 
     if report.overall_passed:
-        print("PASS: v0.2 Preflight Gate verified (4/4 gates clean).")
+        print("PASS: Gift Workspace Preflight Gate verified (4/4 gates clean).")
     else:
-        print("FAIL: v0.2 Preflight Gate failed. See violations above.")
+        print("FAIL: Gift Workspace Preflight Gate failed. See violations above.")
 
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Unified Preflight Gate for Gift v0.2."
+        description="Unified Preflight Gate for the Gift workspace."
     )
     parser.add_argument(
         "--repo-root",

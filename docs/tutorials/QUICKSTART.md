@@ -67,7 +67,7 @@ Compile the same source to WebAssembly (with pre-/post-optimization VM different
   --target rust0 -o target/fib_rust0.rs
 ```
 
-> **Verification Scope Note:** In `v0.2.0`, `giftc verify` emits a `GFC3-v1` certificate bound to `sha256(source)` and exercises Gate 1 in `gift-verifier`. Full arbitrary-contract obligation lowering across Wall 2 Gates 2–4 is tracked in [`OPEN_GAPS.md`](../../OPEN_GAPS.md).
+> **Verification Scope Note:** `giftc verify` emits a `GFC3-v1` certificate bound to `sha256(source)` and exercises Gate 1 in `gift-verifier`. Full arbitrary-contract obligation lowering across Wall 2 Gates 2–4 is tracked in [`OPEN_GAPS.md`](../../OPEN_GAPS.md).
 
 ## 4. Next Steps
 

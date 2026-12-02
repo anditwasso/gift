@@ -1,6 +1,6 @@
 > **语言**: [English](../../../../reference/TOOLCHAIN.md) | **简体中文**
 
-# Gift 工具链与构建配置参考（`v0.2.0`）
+# Gift 工具链与构建配置参考
 
 本参考文档记录锁定的编译器/证明工具链、Cargo 特性通道及 VS Code 集成。精确 CLI 标志见 [CLI_REFERENCE.md](CLI_REFERENCE.md)；完整变更范围门禁与验证矩阵见 [`scripts/README.md`](../../scripts/README.md)。
 

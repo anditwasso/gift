@@ -16,7 +16,7 @@
 - [`docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`](../../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) —— 横跨规范、IR、运行时与文档的双轴 MECE 概念边界宪法。
 - [`TRUST_BOUNDARY.md`](../../../TRUST_BOUNDARY.md) 与 [`docs/reference/SECURITY_AND_THREAT_MODEL.md`](../../reference/SECURITY_AND_THREAT_MODEL.md) —— Wall 1 / Wall 2 信任边界、6 层运行时栈、双污点格与威胁模型参考。
 - [`MAINTAINERS.md`](MAINTAINERS.md) —— 与 [`.github/CODEOWNERS`](../../../.github/CODEOWNERS) 对齐的当前子系统归属映射与代码评审升级路径。
-- [`STABILITY.md`](STABILITY.md) —— Semantic Versioning 2.0.0 保障、`v0.2.0` 冻结面与实验面划分及 `1.0.0` 之后的 Edition 演进规则。
+- [`STABILITY.md`](STABILITY.md) —— Semantic Versioning 2.0.0 保障、当前工作区的稳定性分级及 `1.0.0` 之后的 Edition 演进规则。
 - [`SECURITY.md`](SECURITY.md) —— 私有漏洞披露与 TCB 安全响应策略。
 - [`rfcs/README.md`](../../../rfcs/README.md) —— 面向语言、编译器、TCB 与形式化验证实质性变更的社区 RFC 流程。
 - [`TRADEMARK.md`](TRADEMARK.md) —— 商标与品牌使用策略。

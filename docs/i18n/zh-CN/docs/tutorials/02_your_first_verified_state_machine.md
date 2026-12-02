@@ -240,7 +240,7 @@ error[E-VER-CONTRACT-VIOLATION]: postcondition `conserved_out` is falsifiable
 
 此时不会生成无效的 `GFC3-v1` 证书，而且你无需手动枚举各种余额组合就能捕获重复入账缺陷。
 
-> **证明层级诚实边界提示：** 在 `v0.2.0` 中，将任意 `always`/`never`/`keep` 义务全自动经 SMT/Farkas 降级至 Wall 2 Gate 2–4 的能力在 [`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md) 中追踪为 `GAP-V3-01`。在 `GAP-V3-01` 闭合前，请始终将内联契约与 `giftc run` 及属性测试配合使用。
+> **证明层级诚实边界提示：** 将任意 `always`/`never`/`keep` 义务全自动经 SMT/Farkas 降级至 Wall 2 Gate 2–4 的能力在 [`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md) 中追踪为 `GAP-V3-01`。在 `GAP-V3-01` 闭合前，请始终将内联契约与 `giftc run` 及属性测试配合使用。
 
 ## 第 5 步：修复缺陷并检视无 Panic 的 Rust-0 内核
 

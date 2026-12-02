@@ -2,7 +2,7 @@
 
 # Contributing to Gift
 
-Thank you for contributing to Gift (`v0.2.0`). Before opening a pull request, read [GOVERNANCE.md](GOVERNANCE.md), [STABILITY.md](STABILITY.md), [`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md), and the engineering and style constitutions under `docs/contributing/`:
+Thank you for contributing to Gift. Before opening a pull request, read [GOVERNANCE.md](GOVERNANCE.md), [STABILITY.md](STABILITY.md), [`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md), and the engineering and style constitutions under `docs/contributing/`:
 
 - [`docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md`](docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md) — Public-grade prose, terminology discipline, and documentation hygiene.
 - [`docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md`](docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md) — Mandatory Wall 1 / Wall 2 test-code physical separation rules.

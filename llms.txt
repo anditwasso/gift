@@ -1,4 +1,4 @@
-# Gift (`v0.2.0`) — Machine-Ingestible Truth Index
+# Gift — Machine-Ingestible Truth Index
 
 > Five-Plane Single-Source-of-Truth map. For LLM code generation and AI-native compiler interaction, start with [`llms-spec.txt`](llms-spec.txt). Read canonical files directly rather than caching stale prose counts.
 

@@ -6,7 +6,13 @@ All notable changes to Gift are documented in this file.
 
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/). Version entries record changes at the time. See [project status](PROJECT_STATUS.md) for the current checkout and the [release procedure](docs/governance/REPOSITORY_HYGIENE.md#release-procedure) for publication status.
 
-## [Unreleased] - v0.2.0 Production Closure
+## [0.3.0] - Technical Preview
+
+The preview includes compound-value code generation and generic instantiation, 63 standard-library modules, bilingual documentation, and additional verifier and runtime checks. The technical notes describe the available evidence, license scopes, and open gaps. [Gift v0.3.0 technical release notes](docs/releases/v0.3.0.md)
+
+## Engineering Baseline After 0.2.0
+
+This section records the earlier development baseline. See the 0.3.0 entry for the current decisions and verification scope.
 
 ### Added
 

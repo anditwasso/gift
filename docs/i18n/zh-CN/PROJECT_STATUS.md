@@ -1,14 +1,14 @@
 > **语言**: [English](../../../PROJECT_STATUS.md) | **简体中文**
 
-# Gift 项目状态（`v0.2.0`）
+# Gift 项目状态
 
 > **非规范性中文参考译本**：本文件对应规范性英文原件 [`PROJECT_STATUS.md`](../../../PROJECT_STATUS.md)。如存在表述差异，以规范性英文原件为准。
 
-本文档总结 `v0.2.0` 中经过验证的工程基线，将实时执行证据与静态注册表及未决事项明确区分，并直接链接至各权威归属文件。未完成事项的验收标准见 [`OPEN_GAPS.md`](OPEN_GAPS.md)，发布切线见 [`ROADMAP.md`](ROADMAP.md)，信任边界见 [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md)，三级全信息分形 MECE（`S1`–`S6`）架构锁定见 [`docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md`](../../architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md)，自动生成的 crate/SLOC 清单见 [`docs/generated/SYSTEM_SNAPSHOT.md`](../../generated/SYSTEM_SNAPSHOT.md)。
+本文档总结 当前签出版本经过验证的工程基线，将实时执行证据与静态注册表及未决事项明确区分，并直接链接至各权威归属文件。未完成事项的验收标准见 [`OPEN_GAPS.md`](OPEN_GAPS.md)，发布切线见 [`ROADMAP.md`](ROADMAP.md)，信任边界见 [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md)，三级全信息分形 MECE（`S1`–`S6`）架构锁定见 [`docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md`](../../architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md)，自动生成的 crate/SLOC 清单见 [`docs/generated/SYSTEM_SNAPSHOT.md`](../../generated/SYSTEM_SNAPSHOT.md)。
 
 ## 1. 核心 Rust 工作区与实时验证基线
 
-| 检查项 / 组件 | 已验证基线（`v0.2.0`） | 范围与证据锚点 |
+| 检查项 / 组件 | 已验证基线 | 范围与证据锚点 |
 | :--- | :--- | :--- |
 | **双墙工作区拓扑与全信息分形 MECE（`S1`–`S6`）** | **27** 个 Rust 2024 crate（**12** 个 Wall 1 编译器/运行时/LSP/运维/CLI + **15** 个 Wall 2 零依赖 TCB crate），全部入口强制 `#![forbid(unsafe_code)]`，划分为 **6** 个正交分形 MECE 子系统（`S1`–`S6`），经由 `scripts/check_mece_blueprint.py` 与 `scripts/check_semantic_mece.py` 验证（全部 **7** 个 IR 消费者上 **101/101** `OpCode` 完备覆盖） | [`Cargo.toml`](../../../Cargo.toml) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md`](../../architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md) · [`scripts/check_semantic_mece.py`](../../../scripts/check_semantic_mece.py) |
 | **Wall-2 独立可信计算基（TCB）硬性安全不变量与 SLOC 遥测** | `scripts/check_tcb_sloc.py` 在全部 **15** 个 Wall 2 crate 上强制执行硬性安全不变量（`#![no_std]`、`#![forbid(unsafe_code)]`、**0** 外部 crate 依赖与 **0** 内联测试 `#[cfg(test)]`）并记录中性 SLOC 遥测；全部 **12** 个微内核强制使用 `.get()` / `checked_*` 算术 | [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md) · [`scripts/check_tcb_sloc.py`](../../../scripts/check_tcb_sloc.py) |

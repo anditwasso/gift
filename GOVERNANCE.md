@@ -16,7 +16,7 @@ Companion governance and operational pointers:
 - [`docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) — Dual-Axis MECE concept boundary constitution across specifications, IR, runtime, and documentation.
 - [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md) & [`docs/reference/SECURITY_AND_THREAT_MODEL.md`](docs/reference/SECURITY_AND_THREAT_MODEL.md) — Wall 1 / Wall 2 trust boundary, 6-layer runtime stack, Dual Taint Lattice, and threat model reference.
 - [`MAINTAINERS.md`](MAINTAINERS.md) — Current subsystem ownership mapping and code-review escalation aligned with [`.github/CODEOWNERS`](.github/CODEOWNERS).
-- [`STABILITY.md`](STABILITY.md) — Semantic Versioning 2.0.0 guarantees, frozen vs. experimental surfaces at `v0.2.0`, and post-`1.0.0` edition evolution rules.
+- [`STABILITY.md`](STABILITY.md) — Semantic Versioning 2.0.0 guarantees, stability classifications for the current workspace, and post-`1.0.0` edition evolution rules.
 - [`SECURITY.md`](SECURITY.md) — Private vulnerability disclosure and TCB security response policy.
 - [`rfcs/README.md`](rfcs/README.md) — Community Request for Comments (RFC) process for substantial language, compiler, TCB, and formal-verification changes.
 - [`TRADEMARK.md`](TRADEMARK.md) — Trademark and brand usage policy.

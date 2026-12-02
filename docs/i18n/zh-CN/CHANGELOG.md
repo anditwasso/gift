@@ -6,7 +6,13 @@
 
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 与 [Semantic Versioning 2.0.0](https://semver.org/)。各版本条目记录当时的变更内容。当前签出状态参见[项目状态](../../../PROJECT_STATUS.md)，发布状态参见[发布流程](../../governance/REPOSITORY_HYGIENE.md#release-procedure)。
 
-## [Unreleased] - v0.2.0 生产闭环
+## [0.3.0] - 技术预览版
+
+本版提供复合值代码生成与泛型实例化、63 个标准库模块、双语文档，以及新增的核验器与运行时检查。技术发布说明记录可用证据、许可范围和仍待解决的问题。[Gift v0.3.0 技术发布说明](docs/releases/v0.3.0.md)
+
+## 0.2.0 之后的工程基线
+
+本节记录早期开发基线。当前裁决及验证范围见 0.3.0 条目。
 
 ### 新增（Added）
 

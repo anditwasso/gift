@@ -2,11 +2,11 @@
 
 # Stability Policy
 
-This document defines the stability guarantees and edition evolution contract for Gift (`v0.2.0`). For current implementation status see [PROJECT_STATUS.md](PROJECT_STATUS.md); for open gaps see [OPEN_GAPS.md](OPEN_GAPS.md); for forward cutlines see [ROADMAP.md](ROADMAP.md).
+This document defines the stability guarantees and edition evolution contract for Gift. For current implementation status see [PROJECT_STATUS.md](PROJECT_STATUS.md); for open gaps see [OPEN_GAPS.md](OPEN_GAPS.md); for forward cutlines see [ROADMAP.md](ROADMAP.md).
 
 Gift follows [Semantic Versioning 2.0.0](https://semver.org/) (`MAJOR.MINOR.PATCH`). Until `v1.0.0`, core language and TCB constitutional bounds are frozen while backends, CLIs, wire formats, and libraries evolve across `0.y.0` minor releases.
 
-## Stability Classification (`v0.2.0`)
+## Stability Classification
 
 | Surface | Status (`0.2.x`) | Scope & SSOT Anchors | Change Policy |
 | --- | --- | --- | --- |

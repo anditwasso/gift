@@ -134,7 +134,7 @@ Gift 将编译（**Wall 1**，非可信）与验证（**Wall 2**，隔离的 TCB
 
 若要确认失效即关闭行为，可在 `ledger.gift`（或 `target/ledger.gfc3`）中翻转任意 1 字节并重新运行 `gift-verifier`：它会立即以非零退出码拒绝不匹配的产物。
 
-> **验证范围说明：** 在 `v0.2.0` 中，`giftc verify` 生成绑定至 `sha256(src)` 的有效 `GFC3-v1` 证书，并在 `gift-verifier` 中执行 Gate 1 校验。任意 `always`/`never`/`keep` 义务在 Wall 2 Gate 2–4 的完整降级追踪于 [`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md)。
+> **验证范围说明：** `giftc verify` 生成绑定至 `sha256(src)` 的有效 `GFC3-v1` 证书，并在 `gift-verifier` 中执行 Gate 1 校验。任意 `always`/`never`/`keep` 义务在 Wall 2 Gate 2–4 的完整降级追踪于 [`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md)。
 
 ## 第 6 步：编译为原生可执行文件、WebAssembly 或独立 Rust-0
 

@@ -240,7 +240,7 @@ error[E-VER-CONTRACT-VIOLATION]: postcondition `conserved_out` is falsifiable
 
 No invalid `GFC3-v1` certificate is emitted, and you did not need to enumerate balance combinations manually to detect the double-credit.
 
-> **Honest Boundary Check:** In `v0.2.0`, full automated SMT/Farkas lowering of arbitrary `always`/`never`/`keep` obligations into Wall 2 Gates 2–4 is tracked under `GAP-V3-01` in [`OPEN_GAPS.md`](../../OPEN_GAPS.md). Always pair inline contracts with `giftc run` and property tests until `GAP-V3-01` is closed.
+> **Honest Boundary Check:** Full automated SMT/Farkas lowering of arbitrary `always`/`never`/`keep` obligations into Wall 2 Gates 2–4 is tracked under `GAP-V3-01` in [`OPEN_GAPS.md`](../../OPEN_GAPS.md). Always pair inline contracts with `giftc run` and property tests until `GAP-V3-01` is closed.
 
 ## Step 5: Fix the Bug and Inspect the Panic-Free Rust-0 Kernel
 
