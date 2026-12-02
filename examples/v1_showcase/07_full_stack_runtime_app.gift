@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// Gift Core v1.0 Showcase 07 — Full-Stack Runtime Quota & Settlement App
 /// Combines stdlib imports, exhaustive `match` dispatch, inline `always`/`never`/`keep`
 /// contracts, and bounded `for` loops into a deterministic Zone A runtime pipeline.

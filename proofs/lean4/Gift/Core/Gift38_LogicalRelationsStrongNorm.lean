@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(TypeAndEffectSoundness)
 /-! Gift38: Tait/Girard Logical Relations & Strong Normalization for Pure Zone A `core_m0`. -/
 

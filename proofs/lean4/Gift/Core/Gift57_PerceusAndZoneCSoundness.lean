@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
 /-! Gift57: Perceus `rc == 1` In-Place Reuse Observation Equivalence &
 Zone C `Untrusted<T>` Boundary Non-Contamination. -/

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Unit tests for `os_runtime` (part 3).
 
 use super::tests_p1::TempSandbox;

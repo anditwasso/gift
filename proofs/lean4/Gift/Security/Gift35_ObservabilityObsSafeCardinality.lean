@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M5) @discipline(DataAndTooling) @axis(SecurityAndIsolation)
 -- Module 35: Observability ObsSafe Non-Interference and Bounded Metric Cardinality.
 

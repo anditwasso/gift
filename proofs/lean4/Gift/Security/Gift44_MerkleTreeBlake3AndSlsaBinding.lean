@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M5) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 -- Module 44: Merkle Tree Cryptographic Inclusion Proof Soundness & SLSA L4 / GFCAS2 Binding.
 

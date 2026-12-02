@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.bounded — Parameterized zero-alloc fixed-capacity BoundedVec<T> and BoundedSlice<T>
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)

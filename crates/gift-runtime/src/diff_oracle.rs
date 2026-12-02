@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Bit-exact differential equivalence oracle and deterministic `ddmin`
 //! counterexample minimizer (`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md` §2.2 `#45`).
 

@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-CONST-00) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-! Gift15: Four Frontier Tracks Unified Pillar
 (Verification Limit, 3-Way DDC, MVS-2A Erasure, Effect Monomorphization). -/

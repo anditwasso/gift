@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-APEX-RUST0) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
 /-! # Gift65: Rust-0 Optimality & Universal Infinite-Space Runtime-Speed Pareto Frontier -/
 

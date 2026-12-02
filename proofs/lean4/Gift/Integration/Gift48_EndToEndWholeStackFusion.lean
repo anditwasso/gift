@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Scope Note (Honest Boundary): Abstract interface composition lemma over assumed per-layer
 -- VerifiedContracts; not a mechanically extracted certified compiler proof.
 -- @spec(SPEC-CONST-00) @spec(SPEC-M8)

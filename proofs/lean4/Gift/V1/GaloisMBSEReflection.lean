@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 /-! Gift Invention 3 — Code-as-Certified-MBSE (L1 Galois Reflection & Multi-Viewpoint Soundness). -/
 set_option autoImplicit false
 

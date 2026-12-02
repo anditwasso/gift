@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Unit tests for `c_abi` (part 1).
 
 use super::*;

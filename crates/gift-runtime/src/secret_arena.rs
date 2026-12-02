@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Pooled `SecretArena` with active-CT-reader quiesce barrier and DSE-hardened
 //! compiler-fence zeroization.
 

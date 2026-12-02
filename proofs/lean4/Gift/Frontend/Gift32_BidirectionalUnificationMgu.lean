@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-! # Gift32 — Robinson Unification MGU, Occurs-Check Impossibility,
 & Bidirectional Typing Stability -/

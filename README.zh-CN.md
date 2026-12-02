@@ -178,6 +178,15 @@ Gift 严格区分当前已验证能力、活跃工程里程碑与根本性的数
 
 保证层级遵循严格格 `T0 < L1 < L2 < L2.5 < L3`，规范定义见 [`TRUST_BOUNDARY.md`](docs/i18n/zh-CN/TRUST_BOUNDARY.md)：`T0` 线协议/常量一致性加上三级全信息分形 MECE 验证（`S1`–`S6` 最小正交商集及 [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) 强制的 101/101 `OpCode` 完备覆盖）与 `L2` 实时 `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` 检查（配合 [`crates/gift-codegen/src/rust0/`](crates/gift-codegen/src/rust0/) 中的 6 子模块 Rust-0 发射器）已实时通过；`L1`（`96` 个 Lean 4 文件、`1,775` 条定理、`0 sorry`）在外部 CI（[`.github/workflows/lean4-and-mece-ci.yml`](.github/workflows/lean4-and-mece-ci.yml)）中执行实时 `lake build`，本地离线检查将其视为静态基线；`L2.5`/`L3` 提取与认证代码生成仍在 [`GAP-V3-01`](docs/i18n/zh-CN/OPEN_GAPS.md#1-active-engineering-gaps-v03---v10) 下开放。
 
-## 许可协议
+## 许可协议与贡献
 
-源代码与可执行产物采用 **MPL-2.0** 许可（[LICENSE](LICENSE)）。规范与文档采用 **CC-BY-4.0** 许可（参见 [REUSE.toml](REUSE.toml)、[NOTICE](NOTICE) 与 [CITATION.cff](CITATION.cff)）。
+Gift 采用由 [REUSE.toml](REUSE.toml)（REUSE 3.2 规范）强制约束的**分层 MECE 开源许可架构**，完整许可全文存放于 [`LICENSES/`](LICENSES/)：
+
+| 层级 | 覆盖范围 | 许可协议 | 设计考量 |
+| :--- | :--- | :--- | :--- |
+| **核心工具链与 Wall-2 TCB** | 编译器（除 `gift-runtime` 外的 `crates/*`）、Wall-2 验证器（`tcb/*`、`bin/*`）、自举代码（`compiler/*`）、脚本与机器清单（`scripts/*`、`spec/machine/*`） | **MPL-2.0**（[LICENSE](LICENSE)） | 弱文件级 Copyleft，守住核心语言护城河同时兼容大厂合规使用 |
+| **用户产物层** | 标准库（`std/*`）、运行时（`crates/gift-runtime/*`）、`contracts/*`、`examples/*`、`benchmarks/*`、`playground/*` 及编译器生成/弹出的 `rust0` 输出 | **Apache-2.0 WITH LLVM-exception**（[Apache-2.0](LICENSES/Apache-2.0.txt) · [LLVM-exception](LICENSES/LLVM-exception.txt)） | 零传染，商业闭源产品可放心链接与分发编译产物 |
+| **形式化证明层** | 机械化 Lean 4 证明套件（`proofs/lean4/*`） | **Apache-2.0**（[Apache-2.0](LICENSES/Apache-2.0.txt)） | 与上游 Lean 4 及 Mathlib 生态 100% 兼容 |
+| **文档与规范** | 文档、规范性自然语言标准与架构决策记录（`docs/*`、`spec/*.md`、`*.md`） | **CC-BY-4.0**（[CC-BY-4.0](LICENSES/CC-BY-4.0.txt)）；内嵌代码片段同步豁免适用 **MIT-0**（[MIT-0](LICENSES/MIT-0.txt)） / **Apache-2.0** | 保障文档署名权，同时允许无摩擦复用代码示例 |
+
+所有代码与文档贡献均须签署 [CLA.md](CLA.md) 中的个人（ICLA）或企业（CCLA）贡献者许可协议并遵循 DCO 署名。归属与引用元数据详见 [NOTICE](NOTICE) 与 [CITATION.cff](CITATION.cff)。

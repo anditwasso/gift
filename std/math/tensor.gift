@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.math.tensor — Shape-verified Tensor<T, Shape> and TensorView<T, R> indexing
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
@@ -48,6 +49,7 @@ fn shape2d_new(rows: Int, cols: Int) -> TensorShape2D {
     rank: 2
   }
   keep valid_rank: s.rank == 2
+  keep non_neg_strides: s.stride_row >= 0 && s.stride_col >= 0
   s
 }
 
@@ -67,6 +69,7 @@ fn tensor_in_bounds_2d(shape: TensorShape2D, row: Int, col: Int) -> Bool {
 /// Computes bounds-verified linear element offset `row * stride_row + col * stride_col`.
 fn tensor_offset_2d(shape: TensorShape2D, row: Int, col: Int) -> Int {
   always bounds_2d: tensor_in_bounds_2d(shape, row, col)
+  always non_neg_strides: shape.stride_row >= 0 && shape.stride_col >= 0
   bind off = row * shape.stride_row + col * shape.stride_col
   keep non_neg_off: off >= 0
   off
@@ -77,11 +80,16 @@ fn tensor_view_slice<T, R>(view: TensorView<T, R>, start_idx: Int, view_len: Int
   always non_neg_start: start_idx >= 0
   always non_neg_len: view_len >= 0
   always within_parent: start_idx + view_len <= view.len
-  TensorView {
+  always non_neg_stride: view.stride >= 0
+  always non_neg_base: view.base_offset >= 0
+  bind sliced = TensorView {
     sample_elem: view.sample_elem,
     rank_marker: view.rank_marker,
     base_offset: view.base_offset + start_idx * view.stride,
     len: view_len,
     stride: view.stride
   }
+  keep preserved_len: sliced.len == view_len
+  keep non_neg_base_out: sliced.base_offset >= view.base_offset
+  sliced
 }

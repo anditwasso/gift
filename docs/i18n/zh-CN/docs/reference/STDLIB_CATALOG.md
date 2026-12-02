@@ -4,10 +4,10 @@
 
 | 元数据 | 规范性取值 |
 | :--- | :--- |
-| **文档范围** | 已交付 58 个 `std.*` 模块及 7 项零关键词库扩展提案的权威参考目录 |
+| **文档范围** | 已交付 63 个 `std.*` 模块及 3 项 Phase B 零关键词库扩展提案的权威参考目录 |
 | **已交付清单 SSOT** | [`std/MANIFEST.json`](../../../../../std/MANIFEST.json) · [`crates/gift-runtime/src/std_registry.rs`](../../../../../crates/gift-runtime/src/std_registry.rs) · [`crates/gift-runtime/src/os_runtime.rs`](../../../../../crates/gift-runtime/src/os_runtime.rs) |
-| **已交付模块数** | **58** 个内嵌 `.gift` 模块（`22` 个 `ZoneA` + `26` 个 `ZoneB` + `10` 个 `ZoneC`） |
-| **扩展提案** | **7** 项库层扩展提案（**尚未交付**于 `std/MANIFEST.json` 或 `STD_MODULES`） |
+| **已交付模块数** | **63** 个内嵌 `.gift` 模块（`27` 个 `ZoneA` + `26` 个 `ZoneB` + `10` 个 `ZoneC`） |
+| **扩展提案** | **3** 项 Phase B 库层扩展提案（**尚未交付**于 `std/MANIFEST.json` 或 `STD_MODULES`） |
 | **规范性用语** | RFC 2119（`MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY`） |
 
 ## 1. 能力位掩码与三区制（Zone A / B / C）治理
@@ -68,7 +68,7 @@
 | 14 | `std.slice` | `std/core/slice.gift` | `ZoneA` | `None` (`0x00`) | 是 | D04, D05, D09, D10 | 带边界检查的连续切片视图 |
 | 15 | `std.iter` | `std/core/iter.gift` | `ZoneA` | `None` (`0x00`) | 是 | D01–D10 | 确定性拉取迭代组合子 |
 
-### 2.2 数据族（`std/data/` — 14 个模块：5 个 `ZoneA`、9 个 `ZoneB`）
+### 2.2 数据族（`std/data/` — 17 个模块：8 个 `ZoneA`、9 个 `ZoneB`）
 
 | # | 模块 | 源码路径 | `ZoneTag` | `CapFlag` / `OsCapabilities` 位 | DST 确定性 | 主要领域 | 职责 |
 | :-: | :--- | :--- | :---: | :--- | :---: | :--- | :--- |
@@ -86,8 +86,11 @@
 | 27 | `std.duration` | `std/data/duration.gift` | `ZoneA` | `None` (`0x00`) | 是 | D01, D04, D09 | 受检纳秒时长算术 |
 | 28 | `std.tz` | `std/data/tz.gift` | `ZoneB` | `None` (`0x00`) | 是 | D01, D02, D03, D07 | 固定版本 IANA 时区数据库转换 |
 | 29 | `std.semver` | `std/data/semver.gift` | `ZoneA` | `None` (`0x00`) | 是 | D02, D06, D10 | 语义化版本 2.0.0 解析与比较器 |
+| 30 | `std.data.bitemporal` | `std/data/bitemporal.gift` | `ZoneA` | `None` (`0x00`) | 是 | D01, D05, D08 | 纯有效时间 × 事务时间双时态记录代数 |
+| 31 | `std.data.hold` | `std/data/hold.gift` | `ZoneA` | `None` (`0x00`) | 是 | D01, D05, D09 | 线性 `HoldLease<Q>` 托管/库存预留令牌 |
+| 32 | `std.data.crdt` | `std/data/crdt.gift` | `ZoneA` | `None` (`0x00`) | 是 | D02, D09, D10 | 纯并半格 CRDT（G-Counter、LWW、HLC） |
 
-### 2.3 系统族（`std/sys/` — 15 个模块：2 个 `ZoneA`、5 个 `ZoneB`、8 个 `ZoneC`）
+### 2.3 系统与数学族（`std/sys/` — 16 个模块：3 个 `ZoneA`、5 个 `ZoneB`、8 个 `ZoneC`；`std/math/` — 1 个模块：`ZoneA`）
 
 | # | 模块 | 源码路径 | `ZoneTag` | `CapFlag` / `OsCapabilities` 位 | DST 确定性 | 主要领域 | 职责 |
 | :-: | :--- | :--- | :---: | :--- | :---: | :--- | :--- |
@@ -106,6 +109,8 @@
 | 42 | `std.process` | `std/sys/process.gift` | `ZoneC` | `AllowSubproc`（仅门控，`0x00`） | 否 | D02, D06, D10 | 受能力门控的子进程派生 |
 | 43 | `std.wasm` | `std/sys/wasm.gift` | `ZoneB` | `None` (`0x00`) | 是 | D02, D06, D09, D10 | 沙箱化 `Wasm-Det` 模块宿主端口 |
 | 44 | `std.mmio` | `std/sys/mmio.gift` | `ZoneC` | `AllowFfi`（仅门控，`0x00`） | 否 | D04, D09 | 经 SVD 验证的嵌入式 MMIO 寄存器端口 |
+| 45 | `std.sys.privacy` | `std/sys/privacy.gift` | `ZoneA` | `None` (`0x00`) | 是 | D02, D03, D08 | 用途绑定 `PrivacyPhi` 数据衰减包装器 |
+| 46 | `std.math.tensor` | `std/math/tensor.gift` | `ZoneA` | `None` (`0x00`) | 是 | D04, D06, D07 | 静态定形带边界检查的张量代数 |
 
 ### 2.4 分布式与应用族（`std/dist/` — 14 个模块：12 个 `ZoneB`、2 个 `ZoneC`）
 
@@ -126,16 +131,12 @@
 | 57 | `std.ui` | `std/dist/ui.gift` | `ZoneB` | `None` (`0x00`) | 是 | D02, D03, D07, D10 | Pass-5 签名因果 DAG UI 原语 |
 | 58 | `std.test` | `std/dist/test.gift` | `ZoneB` | `None` (`0x00`) | 是 | D01–D10 | 单元、属性、模糊、基准与 DST 测试端口 |
 
-## 3. 标准库扩展提案（尚未交付）
+## 3. 标准库扩展提案（Phase B — 尚未交付）
 
-> **严格诚实边界**：以下列出的 **7** 个模块是由行业领域 D01–D10 驱动的**拟议零关键词库层契约**。这些模块目前均不存在于 `std/MANIFEST.json`、`crates/gift-runtime/src/std_registry.rs` 或已交付的 58 模块标准库中。实现其中任何模块 `MUST` 新增 **+0 全局关键词**与 **+0 Wall 2 TCB crate**，严格作为 Tier 1 库 `.gift` 模块与 `port` 契约落地，并附带 `port Sim` DST 覆盖。
+> **严格诚实边界**：Phase A（`std.data.bitemporal`、`std.data.hold`、`std.data.crdt`、`std.sys.privacy`、`std.math.tensor`）现已交付于 `std/MANIFEST.json`（共计 `63` 个模块）。以下列出的 **3** 个 Phase B 模块仍为由行业领域 D01–D10 驱动的**拟议零关键词库层契约**。实现其中任何模块 `MUST` 新增 **+0 全局关键词**与 **+0 Wall 2 TCB crate**，严格作为 Tier 1 库 `.gift` 模块与 `port` 契约落地，并附带 `port Sim` DST 覆盖。
 
 | 提案 | 拟议目标路径 | 拟议 `ZoneTag` | 拟议 `CapFlag` / `OsCapabilities` | 主要领域 | 零关键词库契约与核心原语 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | **`std.dist.search`** | `std/dist/search.gift` | `ZoneC`（端口）/ `ZoneB`（规划器） | `AllowNet` (`CAP_BIT_NET_LOOPBACK`, `0x01`) | D02, D05, D07, D08 | 混合词法/向量搜索端口，返回带有限 `within` 延迟与结果计数预算的 `Untrusted<SearchHit>` 分页；零原始查询字符串拼接。 |
 | **`std.dist.analytics`** | `std/dist/analytics.gift` | `ZoneB` | `AllowNet` (`0x01`) 或 `AllowFs` (`0x06`) | D01, D02, D07, D08 | 增量 OLAP 与有界窗口流式聚合（DBSP 风格增量算子），具备确定性固定顺序归约与 `Outcome4` 背压。 |
 | **`std.dist.cdc`** | `std/dist/cdc.gift` | `ZoneB` | `AllowNet` (`CAP_BIT_NET_LOOPBACK`, `0x01`) | D01, D02, D08, D09 | 变更数据捕获（CDC）流端口，携带单调 LSN/偏移游标、`fence_token` 序与面向幂等重放的 `GFCBOR1` 事件信封。 |
-| **`std.data.bitemporal`** | `std/data/bitemporal.gift` | `ZoneA` | `None` (`0x00`) | D01, D03, D07 | 纯有效时间 × 事务时间双时态记录代数，强制非重叠区间不变量（`always`/`keep`）以支持可审计的金融与临床更正。 |
-| **`std.data.crdt`** | `std/data/crdt.gift` | `ZoneA` | `None` (`0x00`) | D02, D09, D10 | 纯并半格 CRDT（G-Counter、PN-Counter、OR-Set、LWW-Register），具受检结合、交换、幂等（`ACI`）合并律以支持无协调 CALM 执行。 |
-| **`std.sys.privacy`** | `std/sys/privacy.gift` | `ZoneA` | `None` (`0x00`) | D01, D03, D06 | 用途绑定 `Phi<T, Purpose>` 受保护数据包装器，与 `Secret<T>` 并行强制编译期用途衰减、强制脱敏与 `!Observe`/`!Persist` 无干扰性。 |
-| **`std.math.tensor`** | `std/math/tensor.gift` | `ZoneA` | `None` (`0x00`) | D04, D05, D08 | 静态形状、带边界检查的确定性张量视图（`profile-compute` 下为 `DetF32`/`DetF64`），降级至 VLA-SIMD 或 SPIR-V 1.6 核且零隐式堆分配。 |

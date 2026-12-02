@@ -44,6 +44,7 @@ pub const LINUX_RV64_SYS_EXIT: i16 = 93;
 pub const LINUX_RV64_SYS_EXIT_GROUP: i16 = 94;
 
 const ELF64_RV64_BSS_ARENA_SIZE: u64 = 0x1_0000;
+const ELF64_RV64_BSS_ARENA_LIMIT: u64 = ELF64_RV64_BSS_ARENA_SIZE - 8;
 const PT_LOAD: u32 = 1;
 const PT_GNU_STACK: u32 = 0x6474_E551;
 const PF_X: u32 = 1;
@@ -1772,6 +1773,27 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
+    /// Allocates `alloc_bytes` from the 64 KiB static `.bss` bump arena into `Rv64Reg::T1`,
+    /// trapping to `self.trap_label` on overflow (clobbers `T0`, `T1`, `T2`, `T3`).
+    fn emit_bss_bump_alloc(&mut self, alloc_bytes: u64) {
+        self.asm.load_bss_addr(Rv64Reg::T1);
+        if alloc_bytes > ELF64_RV64_BSS_ARENA_LIMIT {
+            self.asm.jal(Rv64Reg::ZERO, self.trap_label);
+            return;
+        }
+        self.asm.ld(Rv64Reg::T2, Rv64Reg::T1, 0);
+        self.asm.li64(Rv64Reg::T3, alloc_bytes);
+        self.asm.add(Rv64Reg::T3, Rv64Reg::T2, Rv64Reg::T3);
+        self.asm.li64(Rv64Reg::T0, ELF64_RV64_BSS_ARENA_LIMIT);
+        let ok_lbl = self.asm.new_label();
+        self.asm.bgeu(Rv64Reg::T0, Rv64Reg::T3, ok_lbl);
+        self.asm.jal(Rv64Reg::ZERO, self.trap_label);
+        self.asm.bind_label(ok_lbl);
+        self.asm.sd(Rv64Reg::T3, Rv64Reg::T1, 0);
+        self.asm.addi(Rv64Reg::T1, Rv64Reg::T1, 8);
+        self.asm.add(Rv64Reg::T1, Rv64Reg::T1, Rv64Reg::T2);
+    }
+
     fn block_label(&self, idx: usize, ctx: &str) -> Result<Rv64Label, Rv64Error> {
         self.block_labels
             .get(idx)
@@ -2146,13 +2168,7 @@ impl<'a> LowerCtx<'a> {
                     crate::backend_common::decode_agg_or_enum_operands(self.arena, node, op)
                         .map_err(Rv64Error::OutOfBounds)?;
                 let alloc_bytes = (field_ids.len().max(1) as u64).saturating_mul(8);
-                self.asm.load_bss_addr(R::T1);
-                self.asm.ld(R::T2, R::T1, 0);
-                self.asm.li64(R::T3, alloc_bytes);
-                self.asm.add(R::T3, R::T2, R::T3);
-                self.asm.sd(R::T3, R::T1, 0);
-                self.asm.addi(R::T1, R::T1, 8);
-                self.asm.add(R::T1, R::T1, R::T2);
+                self.emit_bss_bump_alloc(alloc_bytes);
                 for (i, field_id) in field_ids.into_iter().enumerate() {
                     self.load_operand(field_id, R::T0)?;
                     self.asm
@@ -2183,13 +2199,7 @@ impl<'a> LowerCtx<'a> {
 
             OpCode::Alloc => {
                 let alloc_bytes = u64::from(node.a.max(1)).saturating_mul(8);
-                self.asm.load_bss_addr(R::T1);
-                self.asm.ld(R::T2, R::T1, 0);
-                self.asm.li64(R::T3, alloc_bytes);
-                self.asm.add(R::T3, R::T2, R::T3);
-                self.asm.sd(R::T3, R::T1, 0);
-                self.asm.addi(R::T1, R::T1, 8);
-                self.asm.add(R::T1, R::T1, R::T2);
+                self.emit_bss_bump_alloc(alloc_bytes);
                 self.store_result(node_idx, R::T1, dst);
             }
 
@@ -2201,13 +2211,7 @@ impl<'a> LowerCtx<'a> {
                 )
                 .map_err(Rv64Error::OutOfBounds)?;
                 let alloc_bytes = (payload.len().saturating_add(1) as u64).saturating_mul(8);
-                self.asm.load_bss_addr(R::T1);
-                self.asm.ld(R::T2, R::T1, 0);
-                self.asm.li64(R::T3, alloc_bytes);
-                self.asm.add(R::T3, R::T2, R::T3);
-                self.asm.sd(R::T3, R::T1, 0);
-                self.asm.addi(R::T1, R::T1, 8);
-                self.asm.add(R::T1, R::T1, R::T2);
+                self.emit_bss_bump_alloc(alloc_bytes);
                 self.asm.li64(R::T0, u64::from(node.a));
                 self.asm.sd(R::T0, R::T1, 0);
                 for (i, field_id) in payload.into_iter().enumerate() {
@@ -2249,13 +2253,7 @@ impl<'a> LowerCtx<'a> {
                 )
                 .map_err(Rv64Error::OutOfBounds)?;
                 let alloc_bytes = ((2 + elems.len()) as u64).saturating_mul(8);
-                self.asm.load_bss_addr(R::T1);
-                self.asm.ld(R::T2, R::T1, 0);
-                self.asm.li64(R::T3, alloc_bytes);
-                self.asm.add(R::T3, R::T2, R::T3);
-                self.asm.sd(R::T3, R::T1, 0);
-                self.asm.addi(R::T1, R::T1, 8);
-                self.asm.add(R::T1, R::T1, R::T2);
+                self.emit_bss_bump_alloc(alloc_bytes);
                 self.asm.addi(R::T0, R::T1, 16);
                 self.asm.sd(R::T0, R::T1, 0);
                 self.asm.li64(R::T0, elems.len() as u64);
@@ -2278,7 +2276,7 @@ impl<'a> LowerCtx<'a> {
                 self.load_operand(node.b, R::T1)?;
                 self.asm.ld(R::T2, R::T0, 8);
                 let ok_lbl = self.asm.new_label();
-                self.asm.bgeu(R::T2, R::T1, ok_lbl);
+                self.asm.bltu(R::T1, R::T2, ok_lbl);
                 self.asm.jal(R::ZERO, self.trap_label);
                 self.asm.bind_label(ok_lbl);
                 self.asm.ld(R::T0, R::T0, 0);
@@ -2288,13 +2286,7 @@ impl<'a> LowerCtx<'a> {
             }
 
             OpCode::SliceNew => {
-                self.asm.load_bss_addr(R::T1);
-                self.asm.ld(R::T2, R::T1, 0);
-                self.asm.li64(R::T3, 16);
-                self.asm.add(R::T3, R::T2, R::T3);
-                self.asm.sd(R::T3, R::T1, 0);
-                self.asm.addi(R::T1, R::T1, 8);
-                self.asm.add(R::T1, R::T1, R::T2);
+                self.emit_bss_bump_alloc(16);
                 self.load_operand(node.a, R::T0)?;
                 self.asm.sd(R::T0, R::T1, 0);
                 self.load_operand(node.b, R::T0)?;
@@ -2347,13 +2339,7 @@ impl<'a> LowerCtx<'a> {
                 {
                     let bytes = s.as_bytes();
                     let alloc_bytes = ((2 + bytes.len()) as u64).saturating_mul(8);
-                    self.asm.load_bss_addr(R::T1);
-                    self.asm.ld(R::T2, R::T1, 0);
-                    self.asm.li64(R::T3, alloc_bytes);
-                    self.asm.add(R::T3, R::T2, R::T3);
-                    self.asm.sd(R::T3, R::T1, 0);
-                    self.asm.addi(R::T1, R::T1, 8);
-                    self.asm.add(R::T1, R::T1, R::T2);
+                    self.emit_bss_bump_alloc(alloc_bytes);
                     self.asm.addi(R::T0, R::T1, 16);
                     self.asm.sd(R::T0, R::T1, 0);
                     self.asm.li64(R::T0, bytes.len() as u64);

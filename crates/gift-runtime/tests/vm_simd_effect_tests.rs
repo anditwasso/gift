@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Integration tests for deterministic 4-lane `i64` SIMD execution and
 //! algebraic effect handling (`EffHandle`/`EffPerform`/`EffResume`/`EffAbort`)
 //! in [`gift_runtime::UpqVm`].

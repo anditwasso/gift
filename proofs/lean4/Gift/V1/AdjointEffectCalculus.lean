@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- File: Gift/V1/AdjointEffectCalculus.lean
 -- Proof Tier: Level 1 (Abstract Meta-Theory; zero sorry, zero custom axioms)
 set_option autoImplicit false

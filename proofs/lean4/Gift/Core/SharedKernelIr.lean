@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M2) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(DeterminismAndNumerics)
 /-! Shared Kernel IR & exact bounded `i128` arithmetic semantics (`crates/gift-vm/src/lib.rs`). -/
 

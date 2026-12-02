@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M3) @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
 /-! # Gift03: MVS-2A Ownership, NLL Borrow Disjointness, Perceus `rc == 1` Reuse Equivalence -/
 

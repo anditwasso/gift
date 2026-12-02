@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Integration unit tests for `gift_runtime::arena`.
 
 use gift_runtime::arena::*;

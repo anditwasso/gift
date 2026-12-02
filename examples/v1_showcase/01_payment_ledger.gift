@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// Gift Core v1.0 Showcase 01 — Zone A Double-Entry Payment Ledger
 /// Demonstrates untagged records, record spread updates, and anonymous contracts.
 

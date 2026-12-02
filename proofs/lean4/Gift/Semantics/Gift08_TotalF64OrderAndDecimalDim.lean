@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(DeterminismAndNumerics)
 -- Gift 08: TotalF64 Total Order & Eq-Ord-Hash Coherence,
 -- Decimal<S> Ledger Conservation, Z^7 SI DimVec.

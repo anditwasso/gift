@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(DeterminismAndNumerics)
 /-! # Gift34: Portable Bit-Exact `std.simd` 4-Lane Equivalence &
     HFT `@in_place` Undo-Journal Rollback -/

@@ -150,6 +150,19 @@ All repository knowledge is anchored to the **Dual-Core Executable Truth** (the 
 - **Code of Conduct**: Enforcement follows [`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md). Maintainers recuse themselves from any conduct matter in which they have a direct conflict of interest.
 - **Trademarks**: Use of the Gift name, `giftc` mark, and official logos is governed by [`TRADEMARK.md`](TRADEMARK.md).
 
+### 7.1 Layered MECE Licensing & Contributor License Agreement (CLA)
+
+Gift maintains a strict four-layer MECE open-source licensing boundary defined in [`REUSE.toml`](REUSE.toml), [`NOTICE`](NOTICE), and [`LICENSES/`](LICENSES/):
+
+| Layer | Paths | License |
+| :--- | :--- | :--- |
+| **Core Compiler, Toolchain, Wall-2 TCB & Scripts** | `crates/*` (except `gift-runtime`), `tcb/*`, `bin/*`, `compiler/*`, `scripts/*`, `spec/machine/*` | **MPL-2.0** |
+| **User-Artifact Layer** | `std/*`, `crates/gift-runtime/*`, `contracts/*`, `examples/*`, `benchmarks/*`, `playground/*`, and compiler-generated / ejected `rust0` outputs | **Apache-2.0 WITH LLVM-exception** |
+| **Formal Proof Suite** | `proofs/lean4/*` | **Apache-2.0** |
+| **Documentation & Normative Prose Specs** | `docs/*`, `spec/*.md`, `*.md` | **CC-BY-4.0** (embedded code snippets dual-available under **MIT-0** / **Apache-2.0**) |
+
+Every Contributor MUST accept [`CLA.md`](CLA.md) (ICLA for individuals, CCLA for corporate entities) in addition to DCO `Signed-off-by:` trailers so the Project can maintain clean cross-layer license compliance, safety-critical qualification kits, and optional commercial dual-licensing.
+
 ## 8. Amendments
 
 Amendments to this charter MUST be proposed via pull request or RFC, undergo a minimum **14-calendar-day public comment period**, and receive approval by a **two-thirds (2/3) supermajority** of active Maintainers.

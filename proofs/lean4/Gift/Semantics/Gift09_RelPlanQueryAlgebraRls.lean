@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(SecurityAndIsolation)
 /-! # Gift 09: `RelPlan` Query Algebra, Optimizer Rewrite Soundness, & Multi-Tenant RLS Isolation -/
 

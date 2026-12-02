@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.events — CloudEvents/GFCBOR1 typed event envelopes
 /// Zone: ZoneB | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)

@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M5) @discipline(DataAndTooling) @axis(GrammarAndTooling)
 /-! # Gift 18: Salsa 2022 Incremental Compilation & Content-Addressed Proof Cache Soundness -/
 

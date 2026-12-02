@@ -92,6 +92,7 @@ impl FnEmitCtx<'_> {
         match node.opcode() {
             Some(OpCode::ICmp | OpCode::FCmp | OpCode::ConstBool) => String::from("bool"),
             Some(OpCode::ConstUnit) => String::from("()"),
+            Some(OpCode::ConstSym) => String::from("&'static str"),
             Some(OpCode::ConstFloat | OpCode::IntToFloat) => String::from("f64"),
             Some(op) if is_float_arith_op(op) => String::from("f64"),
             Some(OpCode::Param) => self
@@ -136,14 +137,29 @@ pub(super) fn emit_lowered_function(
     let used_params = arena.map_or_else(BTreeSet::new, |a| {
         collect_used_param_indices(a, &used_nodes)
     });
+    let mut_params: BTreeSet<u32> = arena.map_or_else(BTreeSet::new, |a| {
+        a.nodes
+            .iter()
+            .filter(|n| n.opcode() == Some(OpCode::SliceSet))
+            .filter_map(|n| a.nodes.get(n.a as usize))
+            .filter(|t| t.opcode() == Some(OpCode::Param))
+            .map(|t| t.a)
+            .collect()
+    });
     let params_str = sig
         .params
         .iter()
         .enumerate()
         .map(|(i, (p, ty))| {
+            let p_idx = idx_u32(i);
+            let mut_kw = if mut_params.contains(&p_idx) {
+                "mut "
+            } else {
+                ""
+            };
             format!(
-                "{}{p}: {ty}",
-                if used_params.contains(&idx_u32(i)) {
+                "{mut_kw}{}{p}: {ty}",
+                if used_params.contains(&p_idx) {
                     ""
                 } else {
                     "_"
@@ -304,6 +320,21 @@ fn try_emit_common_term(
         _ => return false,
     }
     true
+}
+
+#[must_use]
+fn is_str_operand(ctx: &FnEmitCtx<'_>, raw_id: u32) -> bool {
+    let idx = raw_id as usize;
+    let Some(&n) = ctx.arena.nodes.get(idx) else {
+        return false;
+    };
+    if matches!(n.opcode(), Some(OpCode::ConstSym)) {
+        return true;
+    }
+    if matches!(n.opcode(), Some(OpCode::IndexAddr | OpCode::SliceNew)) {
+        return is_str_operand(ctx, n.a);
+    }
+    matches!(ctx.node_ty(idx, n).as_str(), "&'static str" | "&str")
 }
 
 fn emit_non_term_stmt(
@@ -489,8 +520,18 @@ fn emit_non_term_stmt(
                         let pats: Vec<String> = (0..var.payload_fields.len())
                             .map(|i| if i == slot { String::from("__p") } else { String::from("_") })
                             .collect();
+                        let copy_expr = if matches!(
+                            res_ty.as_str(),
+                            "()" | "bool" | "i8" | "i16" | "i32" | "i64" | "i128"
+                                | "u8" | "u16" | "u32" | "u64" | "u128" | "f32" | "f64"
+                                | "&'static str" | "&str"
+                        ) {
+                            "*__p"
+                        } else {
+                            "__p.clone()"
+                        };
                         arms.push(format!(
-                            "{ty_name}::{vident}({}) => __p.clone()",
+                            "{ty_name}::{vident}({}) => {copy_expr}",
                             pats.join(", ")
                         ));
                     }
@@ -530,34 +571,72 @@ fn emit_non_term_stmt(
             (ty, expr, false, false)
         }),
         OpCode::IndexAddr => is_used.then(|| {
-            let ty = ctx.node_ty(idx, node);
-            let expr = format!(
-                "{}.tail_from(({}) as usize).ok_or(DomainError::overflow())?",
-                ctx.val_receiver(node.a),
-                ctx.val_expr(node.b)
-            );
+            let is_str = is_str_operand(ctx, node.a);
+            let ty = if is_str {
+                String::from("&str")
+            } else {
+                ctx.node_ty(idx, node)
+            };
+            let expr = if is_str {
+                format!(
+                    "{}.get(({}) as usize..).ok_or(DomainError::overflow())?",
+                    ctx.val_receiver(node.a),
+                    ctx.val_expr(node.b)
+                )
+            } else {
+                format!(
+                    "{}.tail_from(({}) as usize).ok_or(DomainError::overflow())?",
+                    ctx.val_receiver(node.a),
+                    ctx.val_expr(node.b)
+                )
+            };
             (ty, expr, true, true)
         }),
         OpCode::SliceNew => is_used.then(|| {
-            let ty = ctx.node_ty(idx, node);
-            let expr = format!(
-                "{}.subslice(0, ({}) as usize).ok_or(DomainError::overflow())?",
-                ctx.val_receiver(node.a),
-                ctx.val_expr(node.b)
-            );
-            (ty, expr, true, false)
+            let is_str = is_str_operand(ctx, node.a);
+            let ty = if is_str {
+                String::from("&str")
+            } else {
+                ctx.node_ty(idx, node)
+            };
+            let expr = if is_str {
+                format!(
+                    "{}.get(0..({}) as usize).ok_or(DomainError::overflow())?",
+                    ctx.val_receiver(node.a),
+                    ctx.val_expr(node.b)
+                )
+            } else {
+                format!(
+                    "{}.subslice(0, ({}) as usize).ok_or(DomainError::overflow())?",
+                    ctx.val_receiver(node.a),
+                    ctx.val_expr(node.b)
+                )
+            };
+            (ty, expr, true, is_str)
         }),
         OpCode::SliceLen => is_used.then(|| {
-            let expr = format!("{}.len_i64()", ctx.val_receiver(node.a));
+            let expr = if is_str_operand(ctx, node.a) {
+                format!("{}.len() as i64", ctx.val_receiver(node.a))
+            } else {
+                format!("{}.len_i64()", ctx.val_receiver(node.a))
+            };
             (String::from("i64"), expr, false, true)
         }),
         OpCode::SliceGet => is_used.then(|| {
             let res_ty = ctx.node_ty(idx, node);
-            let expr = format!(
-                "{}.get_copy(({}) as usize).ok_or(DomainError::overflow())?",
-                ctx.val_receiver(node.a),
-                ctx.val_expr(node.b)
-            );
+            let expr = if is_str_operand(ctx, node.a) {
+                format!(
+                    "{}.as_bytes().get(({}) as usize).copied().map(i64::from).ok_or(DomainError::overflow())?",
+                    ctx.val_receiver(node.a),
+                    ctx.val_expr(node.b)
+                )
+            } else {
+                format!(
+                    "{}.get_copy(({}) as usize).ok_or(DomainError::overflow())?",
+                    ctx.val_receiver(node.a),
+                    ctx.val_expr(node.b)
+                )
+            };
             (res_ty, expr, true, true)
         }),
         OpCode::SliceSet => {

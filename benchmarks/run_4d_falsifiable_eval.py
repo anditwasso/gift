@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MPL-2.0
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Four-dimensional falsifiable benchmark evaluator and static anti-cheating gate."""
 
 from __future__ import annotations

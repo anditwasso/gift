@@ -65,14 +65,19 @@
       "source_sha256": "30342936a590617529d8c9d47826a1ba85d54bdd5d84902d24a79c9241192dbd",
       "zh_CN": "docs/i18n/zh-CN/CHANGELOG.md"
     },
+    "CLA.md": {
+      "mirror_sha256": "d29315f36322ce12b91aeb064d231104865d50c14bd88108527822a83d546656",
+      "source_sha256": "0d00d3065442f74a20321d3bc91fe573825330dfd3f1019539118472e66d423f",
+      "zh_CN": "docs/i18n/zh-CN/CLA.md"
+    },
     "CONTRIBUTING.md": {
       "mirror_sha256": "49e7982cdb7f2b2f7246688a352950a3693eb4a6d7b04217f794327b443557d1",
       "source_sha256": "5fa338c5e35011dd5b3d2bba8153bf17da6ae0ca63cc76b652b8080e26b7062b",
       "zh_CN": "docs/i18n/zh-CN/CONTRIBUTING.md"
     },
     "GOVERNANCE.md": {
-      "mirror_sha256": "1ef93a705cfe84e9602c5815b1e66369132d866c7d78cb1d048dc048fece044e",
-      "source_sha256": "f89434ecc7c808fdd6f488ce1bcf657537117456a8ab357d5ea5334acbe86fb7",
+      "mirror_sha256": "3c5fda9f1809601cf90f92750749f3fb97bf820921c840f1d942b07e1d797873",
+      "source_sha256": "92457877cbbe3e13e719a364f15f854b352e4cd8226c5595e19d08943a6d0802",
       "zh_CN": "docs/i18n/zh-CN/GOVERNANCE.md"
     },
     "MAINTAINERS.md": {
@@ -81,23 +86,23 @@
       "zh_CN": "docs/i18n/zh-CN/MAINTAINERS.md"
     },
     "OPEN_GAPS.md": {
-      "mirror_sha256": "cff6242506b3495f59fb037339cf8b90167e51092d6be1cdab8286e4cb9476cc",
-      "source_sha256": "5b742249ba6593908e38afb2af7ec8aa2fcbb91bf2b8bd1b8513023033728d53",
+      "mirror_sha256": "4f90ef4ed7c7fdb0623da676995fee2addfb1a1b4fa32edecd189bca9887711b",
+      "source_sha256": "88eaeb07674b677600eacd4570194007304f09c36676fd223213e347869df7ed",
       "zh_CN": "docs/i18n/zh-CN/OPEN_GAPS.md"
     },
     "PROJECT_STATUS.md": {
-      "mirror_sha256": "4a9925851fabb5836d055b3a07c0ca6d17af4ff8714a802d5f35811e77d9f890",
-      "source_sha256": "e59af717542a120d8f467530ca377adab8ec5ec1670f238852edd2ce40343ba3",
+      "mirror_sha256": "23798259dfeb1417f56518136aad77a81ac35d4a996a37c2cfd1902b6c6924c7",
+      "source_sha256": "9756828930a89d92a6acb9cb71bad2774f2826681e9c0a9d80b88651670d183e",
       "zh_CN": "docs/i18n/zh-CN/PROJECT_STATUS.md"
     },
     "README.md": {
-      "mirror_sha256": "f0c14f7d16924ea14e886c568af5d4f7a060336becae2b5237425e12b8020c22",
-      "source_sha256": "1321878c8eddbc03fbbcf1002285108b9272e7a5420c079a892811d66a0baed2",
+      "mirror_sha256": "80f9bfb25b27124767819a87114363571293798655ad83f6285ab36705cc8fd0",
+      "source_sha256": "26c433c49bcfb7041d96d25553925c608851eef86cd798e9ac6cdc6ddc693cb3",
       "zh_CN": "README.zh-CN.md"
     },
     "ROADMAP.md": {
-      "mirror_sha256": "a6eab1ac541e73621828229fa146046033cd60e3153a79fc034931f07ac31a6b",
-      "source_sha256": "dbf940ad881273ee3fbb8be1bda692dcc47f1757f37fda2b8fdfca220ce30764",
+      "mirror_sha256": "3729461d523b87b15eaed34e9318506dd8c9beed66321c1550f3ad8ed76c0bb1",
+      "source_sha256": "6f4dbdb1920e4a3d637374fd52b3a5c1c28331220b1ab9b630c18a9c52cf8757",
       "zh_CN": "docs/i18n/zh-CN/ROADMAP.md"
     },
     "SECURITY.md": {
@@ -426,8 +431,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/generated/README.md"
     },
     "docs/generated/SYSTEM_SNAPSHOT.md": {
-      "mirror_sha256": "904b8358b32b7d732d855f4085d405b1d9f12a988e0745126f172f1fc9513694",
-      "source_sha256": "32be0510b1061ecfa319b5b7d9c4249c2db3fd1a29ec12703032b9d7dd94089d",
+      "mirror_sha256": "6583fed738c331f3639a45d1ca7cb1c0bd9795cb05c0280be89d9503ca04177c",
+      "source_sha256": "d0a57293053eeb0deb2522376710373a79b706f78f1131c24c43032b1788c293",
       "zh_CN": "docs/i18n/zh-CN/docs/generated/SYSTEM_SNAPSHOT.md"
     },
     "docs/governance/DOCS_ARCHITECTURE.md": {
@@ -506,8 +511,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/reference/SECURITY_AND_THREAT_MODEL.md"
     },
     "docs/reference/STDLIB_CATALOG.md": {
-      "mirror_sha256": "b8e1508b2ee0e0c03389a55e58e1edae47f78a09c9ac39fa9d7b19ff887ae0ad",
-      "source_sha256": "b26c6f0dd657bbbab8a2fd5126f29ef2719ac389c058ecc32ab5668eff72e01f",
+      "mirror_sha256": "866b156f35f7ca82975628f07f9720e90cbd83af7ac545ef0776e82f36faf5d4",
+      "source_sha256": "451325e1a4b962a5c04febaeb9552798522db8533f8f1cdb3e2da117f59af568",
       "zh_CN": "docs/i18n/zh-CN/docs/reference/STDLIB_CATALOG.md"
     },
     "docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md": {
@@ -586,8 +591,8 @@
       "zh_CN": "docs/i18n/zh-CN/proofs/README.md"
     },
     "proofs/THEOREM_INDEX.md": {
-      "mirror_sha256": "03b2411c0098fda7e62811c697e179da8a69f6bf19e213b3c129caf82c244c63",
-      "source_sha256": "0386211249441bc0d3f9f9e7b6355439fda40f1b84326cd62c56ea9086320284",
+      "mirror_sha256": "a3d077d189e05cce9dcd3f64c2bf3e49e003d2230db62215a2e046267e4fa47c",
+      "source_sha256": "ee3acc4fa5890779399bef5c729ee5d381b42f9dae7ea44c5ff262fe971b4929",
       "zh_CN": "docs/i18n/zh-CN/proofs/THEOREM_INDEX.md"
     },
     "proofs/lean4/README.md": {
@@ -710,5 +715,5 @@
   "normative_locale": "en",
   "schema": "gift.i18n-lock/1",
   "target_locale": "zh-CN",
-  "total_pairs": 141
+  "total_pairs": 142
 }

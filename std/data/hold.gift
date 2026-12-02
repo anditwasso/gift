@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.data.hold — Linear HoldLease<Q> scarcity conservation and reservation pool
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
@@ -64,6 +65,7 @@ fn hold_is_active<Q>(lease: HoldLease<Q>, now_ms: Int) -> Bool {
 fn acquire_hold<Q>(pool: ScarcityPool, lease_id: Int, quantity: Q, units: Int, expires_ms: Int) -> HoldAcquisition<Q> {
   always positive_units: units > 0
   always enough_stock: pool.available >= units
+  always pos_expiry: expires_ms > 0
   bind next_pool = ScarcityPool {
     pool_id: pool.pool_id,
     available: pool.available - units,
@@ -89,6 +91,7 @@ fn acquire_hold<Q>(pool: ScarcityPool, lease_id: Int, quantity: Q, units: Int, e
 /// Settles an active `HoldLease<Q>` from `reserved` into `committed_total`.
 fn commit_hold<Q>(pool: ScarcityPool, lease: HoldLease<Q>) -> ScarcityPool {
   always same_pool: lease.pool_id == pool.pool_id
+  always positive_lease_units: lease.units > 0
   always sufficient_reserved: pool.reserved >= lease.units
   never already_committed: lease.committed
   bind next_pool = ScarcityPool {
@@ -102,9 +105,19 @@ fn commit_hold<Q>(pool: ScarcityPool, lease: HoldLease<Q>) -> ScarcityPool {
   next_pool
 }
 
+/// Settles an active `HoldLease<Q>` at timestamp `now_ms`, rejecting expired leases.
+fn commit_hold_at<Q>(pool: ScarcityPool, lease: HoldLease<Q>, now_ms: Int) -> ScarcityPool {
+  always active_before_expiry: hold_is_active(lease, now_ms)
+  never expired_commit: now_ms >= lease.expires_ms
+  bind next_pool = commit_hold(pool, lease)
+  keep commit_at_conserved: pool_total(next_pool) == pool_total(pool)
+  next_pool
+}
+
 /// Releases an uncommitted `HoldLease<Q>` from `reserved` back into `available`.
 fn release_hold<Q>(pool: ScarcityPool, lease: HoldLease<Q>) -> ScarcityPool {
   always same_pool: lease.pool_id == pool.pool_id
+  always positive_release_units: lease.units > 0
   always sufficient_reserved: pool.reserved >= lease.units
   never commit_then_release: lease.committed
   bind next_pool = ScarcityPool {

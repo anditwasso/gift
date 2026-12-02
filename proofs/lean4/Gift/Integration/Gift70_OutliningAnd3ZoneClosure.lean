@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @spec(SPEC-APEX-RUST0)
 -- @discipline(SystemsAndMemory) @axis(SecurityAndIsolation)
 -- Module 70: Outlining Correctness & 3-Zone Acyclic Trust Closure

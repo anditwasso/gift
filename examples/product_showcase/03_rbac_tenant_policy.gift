@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// Multi-Tenant Enterprise RBAC & Dual-Approval Policy Engine.
 /// Enforces strict tenant isolation (zero cross-tenant authorization leaks),
 /// role-based permissions, and dual-approval thresholds for high-value transfers.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 // SPDX-License-Identifier: MPL-2.0
 //! Optional Tier-2 Cranelift compiler backend for ELF64 object emission (`spec/05_DIRECT_IR_BACKENDS_AND_ABI.md`).
@@ -750,6 +751,8 @@ pub mod imp {
         }
     }
 
+    const AGG_ARENA_DATA_CAPACITY: i64 = 1_048_576 - 8;
+
     fn clif_bump_alloc(
         obj_module: &mut ObjectModule,
         builder: &mut FunctionBuilder<'_>,
@@ -760,6 +763,16 @@ pub mod imp {
         let base_ptr = builder.ins().global_value(types::I64, gv);
         let cursor = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
         let next_cursor = builder.ins().iadd_imm(cursor, alloc_bytes);
+        let wrap = builder
+            .ins()
+            .icmp(IntCC::UnsignedLessThan, next_cursor, cursor);
+        builder.ins().trapnz(wrap, TrapCode::unwrap_user(0x15));
+        let oob = builder.ins().icmp_imm(
+            IntCC::UnsignedGreaterThan,
+            next_cursor,
+            AGG_ARENA_DATA_CAPACITY,
+        );
+        builder.ins().trapnz(oob, TrapCode::unwrap_user(0x15));
         builder
             .ins()
             .store(MemFlags::new(), next_cursor, base_ptr, 0);
@@ -1270,8 +1283,49 @@ pub mod imp {
                         let data_id = agg_arena_id.ok_or_else(|| {
                             format!("missing aggregate BSS arena in `{}`", decl.name)
                         })?;
-                        let data_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let base_val = builder.use_var(node_var(arena, node_idx, node.a)?);
                         let new_len = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let base_node = arena.nodes.get(node.a as usize).copied();
+                        let data_ptr = match base_node.and_then(|n| n.opcode()) {
+                            Some(OpCode::IndexAddr) => {
+                                let idx_node = base_node.expect("checked Some");
+                                let parent_slice =
+                                    builder.use_var(node_var(arena, node_idx, idx_node.a)?);
+                                let offset =
+                                    builder.use_var(node_var(arena, node_idx, idx_node.b)?);
+                                let parent_len = builder.ins().load(
+                                    types::I64,
+                                    MemFlags::new(),
+                                    parent_slice,
+                                    8,
+                                );
+                                let remaining = builder.ins().isub(parent_len, offset);
+                                let oob = builder.ins().icmp(
+                                    IntCC::UnsignedGreaterThan,
+                                    new_len,
+                                    remaining,
+                                );
+                                builder.ins().trapnz(oob, TrapCode::unwrap_user(0x15));
+                                base_val
+                            }
+                            Some(OpCode::FieldAddr | OpCode::Alloc) => {
+                                let neg = builder.ins().icmp_imm(IntCC::SignedLessThan, new_len, 0);
+                                builder.ins().trapnz(neg, TrapCode::unwrap_user(0x15));
+                                base_val
+                            }
+                            _ => {
+                                // Slice-of-slice: validate new_len <= parent_len and forward parent data_ptr.
+                                let parent_len =
+                                    builder.ins().load(types::I64, MemFlags::new(), base_val, 8);
+                                let oob = builder.ins().icmp(
+                                    IntCC::UnsignedGreaterThan,
+                                    new_len,
+                                    parent_len,
+                                );
+                                builder.ins().trapnz(oob, TrapCode::unwrap_user(0x15));
+                                builder.ins().load(types::I64, MemFlags::new(), base_val, 0)
+                            }
+                        };
                         let ptr = clif_bump_alloc(obj_module, &mut builder, data_id, 16);
                         builder.ins().store(MemFlags::new(), data_ptr, ptr, 0);
                         builder.ins().store(MemFlags::new(), new_len, ptr, 8);
@@ -1367,6 +1421,15 @@ pub mod imp {
                         let src_ptr = builder.ins().load(types::I64, MemFlags::new(), src, 0);
                         let dst_ptr = builder.ins().load(types::I64, MemFlags::new(), dst, 0);
                         let src_len = builder.ins().load(types::I64, MemFlags::new(), src, 8);
+                        let dst_len = builder.ins().load(types::I64, MemFlags::new(), dst, 8);
+                        let src_neg = builder.ins().icmp_imm(IntCC::SignedLessThan, src_len, 0);
+                        builder.ins().trapnz(src_neg, TrapCode::unwrap_user(0x15));
+                        let dst_neg = builder.ins().icmp_imm(IntCC::SignedLessThan, dst_len, 0);
+                        builder.ins().trapnz(dst_neg, TrapCode::unwrap_user(0x15));
+                        let oob = builder
+                            .ins()
+                            .icmp(IntCC::UnsignedGreaterThan, src_len, dst_len);
+                        builder.ins().trapnz(oob, TrapCode::unwrap_user(0x15));
                         let bytes = builder.ins().ishl_imm(src_len, 3);
                         builder.call_memmove(obj_module.target_config(), dst_ptr, src_ptr, bytes);
                         let zero = builder.ins().iconst(types::I64, 0);

@@ -176,6 +176,15 @@ Gift separates what is verified today from active engineering milestones and fun
 
 Assurance tiers follow the strict lattice `T0 < L1 < L2 < L2.5 < L3` owned canonically in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md#3-honest-assurance-matrix-verified-today-vs-tested-vs-open-t0t3): `T0` wire/constant parity plus 3-level Fractal MECE verification (`S1`–`S6` minimal orthogonal quotient and [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) enforcing 101/101 `OpCode` exhaustive coverage) and `L2` live `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` checking (paired with the 6-submodule Rust-0 emitter in [`crates/gift-codegen/src/rust0/`](crates/gift-codegen/src/rust0/)) pass live; `L1` (`96` Lean 4 files, `1,775` theorems, `0 sorry`) runs live `lake build` in external CI ([`.github/workflows/lean4-and-mece-ci.yml`](.github/workflows/lean4-and-mece-ci.yml)) while local offline checks treat it as a static baseline; and `L2.5`/`L3` extraction and certified codegen remain open under [`GAP-V3-01`](OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
 
-## Licensing
+## Licensing & Contributions
 
-Source code and executable artifacts are licensed under **MPL-2.0** ([LICENSE](LICENSE)). Specifications and documentation are licensed under **CC-BY-4.0** (see [REUSE.toml](REUSE.toml), [NOTICE](NOTICE), and [CITATION.cff](CITATION.cff)).
+Gift uses a **layered MECE open-source licensing architecture** enforced by [REUSE.toml](REUSE.toml) (REUSE 3.2) with full license texts in [`LICENSES/`](LICENSES/):
+
+| Layer | Scope | License | Rationale |
+| :--- | :--- | :--- | :--- |
+| **Core Toolchain & Wall-2 TCB** | Compiler (`crates/*` except `gift-runtime`), Wall-2 verifier (`tcb/*`, `bin/*`), bootstrap (`compiler/*`), scripts & machine manifests (`scripts/*`, `spec/machine/*`) | **MPL-2.0** ([LICENSE](LICENSE)) | Weak file-level copyleft preserving the core language moat while allowing enterprise compliance |
+| **User-Artifact Layer** | Standard library (`std/*`), runtime (`crates/gift-runtime/*`), `contracts/*`, `examples/*`, `benchmarks/*`, `playground/*`, and compiler-generated / ejected `rust0` outputs | **Apache-2.0 WITH LLVM-exception** ([Apache-2.0](LICENSES/Apache-2.0.txt) · [LLVM-exception](LICENSES/LLVM-exception.txt)) | Zero copyleft contagion for proprietary commercial products linking or distributing compiled artifacts |
+| **Formal Proof Suite** | Mechanized Lean 4 proofs (`proofs/lean4/*`) | **Apache-2.0** ([Apache-2.0](LICENSES/Apache-2.0.txt)) | 100% compatible with the upstream Lean 4 and Mathlib ecosystem |
+| **Documentation & Specifications** | Documentation, normative prose specs, and ADRs (`docs/*`, `spec/*.md`, `*.md`) | **CC-BY-4.0** ([CC-BY-4.0](LICENSES/CC-BY-4.0.txt)); embedded code snippets also under **MIT-0** ([MIT-0](LICENSES/MIT-0.txt)) / **Apache-2.0** | Open attribution for prose with frictionless snippet reuse |
+
+Contributions require accepting the Individual or Corporate Contributor License Agreement in [CLA.md](CLA.md) alongside DCO sign-off. See [NOTICE](NOTICE) and [CITATION.cff](CITATION.cff) for attribution and citation metadata.

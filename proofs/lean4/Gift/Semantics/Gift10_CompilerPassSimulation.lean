@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(VerificationAndTCB)
 -- Module 10: CompCert-Style Compiler Pass Forward Simulation, Pipeline Composition (P0 → P8),
 -- Determinism ⇒ Backward Simulation, and ANF/DCE Preservation.

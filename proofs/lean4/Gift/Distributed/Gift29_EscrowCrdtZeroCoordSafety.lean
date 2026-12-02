@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-! # Gift29: Escrow Reservations & G/PN-Counter CRDT Coordination-Free Non-Negative Safety -/
 

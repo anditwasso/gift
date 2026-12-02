@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 -- Module 21: `std.ai` Untrusted AI Policy/HITL Gate, Ledger Conservation,
 -- and Zero-Circular-Trust CEGIS.

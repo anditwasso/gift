@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Red-Team Integration Tests: RT-53 .. RT-56 (SecretArena, SIGTERM, DetMap, DST, 58 std.*).
 
 use gift_runtime::det_collections::{DetMap, DetRng};

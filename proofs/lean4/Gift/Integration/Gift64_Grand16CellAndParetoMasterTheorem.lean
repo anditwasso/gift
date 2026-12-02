@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M8) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 -- Module 64: Grand 16-Cell & Universal Pareto Master Theorem
 -- (composing Gift48, Gift58–Gift63, Gift68).

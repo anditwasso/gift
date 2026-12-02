@@ -24,6 +24,10 @@ pub const IAT_SLOT_GET_STD_HANDLE: u8 = 1;
 /// Win64 IAT fixup slot index for `WriteFile`.
 pub const IAT_SLOT_WRITE_FILE: u8 = 2;
 
+/// Maximum usable payload bytes in the 64 KiB static `.bss` aggregate arena
+/// (the first 8 bytes store the bump-allocator cursor).
+const X86_BSS_ARENA_LIMIT: i32 = 0x1_0000 - 8;
+
 /// Full 16-register x86-64 general-purpose register set (`Rax = 0 .. R15 = 15`).
 #[repr(u8)]
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -1609,6 +1613,23 @@ impl LowerCtx<'_> {
         }
     }
 
+    /// Allocates `alloc_bytes` from the 64 KiB static `.bss` bump arena into `Reg::Rax`,
+    /// trapping to `self.trap_label` on overflow (clobbers `Rax`, `Rcx`, `Rdx`).
+    fn emit_bss_bump_alloc(&self, asm: &mut X86Asm, alloc_bytes: i32) {
+        asm.lea_rip_rel32_bss(Reg::Rdx);
+        if alloc_bytes > X86_BSS_ARENA_LIMIT {
+            asm.jmp(self.trap_label);
+            return;
+        }
+        asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 0);
+        asm.lea_base_disp(Reg::Rcx, Reg::Rax, alloc_bytes);
+        asm.cmp_ri(Reg::Rcx, X86_BSS_ARENA_LIMIT);
+        asm.jcc(Cc::A, self.trap_label);
+        asm.mov_store_base_disp(Reg::Rdx, 0, Reg::Rcx);
+        asm.add_rr(Reg::Rax, Reg::Rdx);
+        asm.add_ri(Reg::Rax, 8);
+    }
+
     /// Emits `dst = src +/- imm` using 3-address `lea dst, [src + disp8/32]` when
     /// `dst != src`, or in-place `add/sub r64, imm8/32` when `dst == src`.
     fn emit_add_sub_imm(
@@ -2044,12 +2065,7 @@ impl LowerCtx<'_> {
                     crate::backend_common::decode_agg_or_enum_operands(self.arena, node, op)?;
                 let alloc_bytes = i32::try_from(fields.len().max(1).saturating_mul(8))
                     .map_err(|_| format!("aggregate too large at node {node_idx}"))?;
-                asm.lea_rip_rel32_bss(Reg::Rdx);
-                asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 0);
-                asm.lea_base_disp(Reg::Rcx, Reg::Rax, alloc_bytes);
-                asm.mov_store_base_disp(Reg::Rdx, 0, Reg::Rcx);
-                asm.add_rr(Reg::Rax, Reg::Rdx);
-                asm.add_ri(Reg::Rax, 8);
+                self.emit_bss_bump_alloc(asm, alloc_bytes);
                 for (i, field_id) in fields.into_iter().enumerate() {
                     self.load_operand(asm, field_id, Reg::Rcx)?;
                     let off = i32::try_from(i.saturating_mul(8))
@@ -2082,12 +2098,7 @@ impl LowerCtx<'_> {
             OpCode::Alloc => {
                 let alloc_bytes = i32::try_from(u64::from(node.a.max(1)).saturating_mul(8))
                     .map_err(|_| format!("Alloc too large at node {node_idx}"))?;
-                asm.lea_rip_rel32_bss(Reg::Rdx);
-                asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 0);
-                asm.lea_base_disp(Reg::Rcx, Reg::Rax, alloc_bytes);
-                asm.mov_store_base_disp(Reg::Rdx, 0, Reg::Rcx);
-                asm.add_rr(Reg::Rax, Reg::Rdx);
-                asm.add_ri(Reg::Rax, 8);
+                self.emit_bss_bump_alloc(asm, alloc_bytes);
                 self.store_result(asm, node_idx, Reg::Rax);
             }
 
@@ -2099,12 +2110,7 @@ impl LowerCtx<'_> {
                 )?;
                 let alloc_bytes = i32::try_from((1 + payload.len()).saturating_mul(8))
                     .map_err(|_| format!("enum too large at node {node_idx}"))?;
-                asm.lea_rip_rel32_bss(Reg::Rdx);
-                asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 0);
-                asm.lea_base_disp(Reg::Rcx, Reg::Rax, alloc_bytes);
-                asm.mov_store_base_disp(Reg::Rdx, 0, Reg::Rcx);
-                asm.add_rr(Reg::Rax, Reg::Rdx);
-                asm.add_ri(Reg::Rax, 8);
+                self.emit_bss_bump_alloc(asm, alloc_bytes);
                 asm.mov_imm(Reg::Rcx, i64::from(node.a));
                 asm.mov_store_base_disp(Reg::Rax, 0, Reg::Rcx);
                 for (i, field_id) in payload.into_iter().enumerate() {
@@ -2142,12 +2148,7 @@ impl LowerCtx<'_> {
                 )?;
                 let alloc_bytes = i32::try_from((2 + elems.len()).saturating_mul(8))
                     .map_err(|_| format!("array too large at node {node_idx}"))?;
-                asm.lea_rip_rel32_bss(Reg::Rdx);
-                asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 0);
-                asm.lea_base_disp(Reg::Rcx, Reg::Rax, alloc_bytes);
-                asm.mov_store_base_disp(Reg::Rdx, 0, Reg::Rcx);
-                asm.add_rr(Reg::Rax, Reg::Rdx);
-                asm.add_ri(Reg::Rax, 8);
+                self.emit_bss_bump_alloc(asm, alloc_bytes);
                 asm.lea_base_disp(Reg::Rcx, Reg::Rax, 16);
                 asm.mov_store_base_disp(Reg::Rax, 0, Reg::Rcx);
                 asm.mov_imm(Reg::Rcx, elems.len() as i64);
@@ -2166,7 +2167,7 @@ impl LowerCtx<'_> {
                 self.load_operand(asm, node.b, Reg::Rcx)?;
                 asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 8);
                 asm.cmp_rr(Reg::Rcx, Reg::Rax);
-                asm.jcc(Cc::A, self.trap_label);
+                asm.jcc(Cc::Ae, self.trap_label);
                 asm.mov_load_base_disp(Reg::Rdx, Reg::Rdx, 0);
                 asm.shl_ri8(Reg::Rcx, 3);
                 asm.lea_base_index(Reg::Rax, Reg::Rdx, Reg::Rcx);
@@ -2174,12 +2175,7 @@ impl LowerCtx<'_> {
             }
 
             OpCode::SliceNew => {
-                asm.lea_rip_rel32_bss(Reg::Rdx);
-                asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 0);
-                asm.lea_base_disp(Reg::Rcx, Reg::Rax, 16);
-                asm.mov_store_base_disp(Reg::Rdx, 0, Reg::Rcx);
-                asm.add_rr(Reg::Rax, Reg::Rdx);
-                asm.add_ri(Reg::Rax, 8);
+                self.emit_bss_bump_alloc(asm, 16);
                 self.load_operand(asm, node.a, Reg::Rcx)?;
                 asm.mov_store_base_disp(Reg::Rax, 0, Reg::Rcx);
                 self.load_operand(asm, node.b, Reg::Rcx)?;
@@ -2231,19 +2227,16 @@ impl LowerCtx<'_> {
                     let bytes = s.as_bytes();
                     let alloc_bytes = i32::try_from((2 + bytes.len()).saturating_mul(8))
                         .map_err(|_| format!("string literal too large at node {node_idx}"))?;
-                    asm.lea_rip_rel32_bss(Reg::Rdx);
-                    asm.mov_load_base_disp(Reg::Rax, Reg::Rdx, 0);
-                    asm.lea_base_disp(Reg::Rcx, Reg::Rax, alloc_bytes);
-                    asm.mov_store_base_disp(Reg::Rdx, 0, Reg::Rcx);
-                    asm.add_rr(Reg::Rax, Reg::Rdx);
-                    asm.add_ri(Reg::Rax, 8);
+                    self.emit_bss_bump_alloc(asm, alloc_bytes);
                     asm.lea_base_disp(Reg::Rcx, Reg::Rax, 16);
                     asm.mov_store_base_disp(Reg::Rax, 0, Reg::Rcx);
                     asm.mov_imm(Reg::Rcx, bytes.len() as i64);
                     asm.mov_store_base_disp(Reg::Rax, 8, Reg::Rcx);
                     for (i, &b) in bytes.iter().enumerate() {
                         asm.mov_imm(Reg::Rcx, i64::from(b));
-                        let off = i32::try_from((i + 2).saturating_mul(8)).unwrap_or(16);
+                        let off = i32::try_from((i + 2).saturating_mul(8)).map_err(|_| {
+                            format!("string literal offset overflow at node {node_idx}")
+                        })?;
                         asm.mov_store_base_disp(Reg::Rax, off, Reg::Rcx);
                     }
                     self.store_result(asm, node_idx, Reg::Rax);

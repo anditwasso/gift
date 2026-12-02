@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Domain aggregator for Gift.Integration (9 modules)
 import Gift.Integration.Gift13_UnifiedCrossFeatureSoundness
 import Gift.Integration.Gift15_FourTracksUnifiedPillar

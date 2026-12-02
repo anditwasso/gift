@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M1) @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 -- Module 07: Mode 3 IFC (TINI Non-Interference), Constant-Time Leakage Equivalence &
 -- `Secret<T>` Zeroization.

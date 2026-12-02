@@ -101,7 +101,10 @@ impl GvnKey {
     /// through `aliases` and canonicalizing commutative operands by smaller `NodeId`.
     pub fn from_node(node: &UpqNode, ty: TypeId, aliases: &[u32]) -> Option<Self> {
         use OpCode as O;
-        if (node.flags & NodeFlags::IS_PURE) == 0 || (node.flags & GVN_FORBIDDEN_MASK) != 0 {
+        if (node.flags & NodeFlags::IS_PURE) == 0
+            || (node.flags & GVN_FORBIDDEN_MASK) != 0
+            || node.meta_decoded().unwind_tier() != UnwindTier::NoUnwind
+        {
             return None;
         }
         let op = node.opcode()?;

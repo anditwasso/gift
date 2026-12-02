@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.data.crdt — Causal HLC-ordered conflict-free replicated state Crdt<S>
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
@@ -30,11 +31,13 @@ fn hlc_new(physical_ms: Int, logical: Int, node_id: Int) -> HlcStamp {
   always non_neg_phys: physical_ms >= 0
   always non_neg_log: logical >= 0
   always non_neg_node: node_id >= 0
-  HlcStamp {
+  bind stamp = HlcStamp {
     physical_ms: physical_ms,
     logical: logical,
     node_id: node_id
   }
+  keep valid_hlc: stamp.physical_ms >= 0 && stamp.logical >= 0 && stamp.node_id >= 0
+  stamp
 }
 
 /// Strict total-order comparison `lhs > rhs` lexicographically on `(physical_ms, logical, node_id)`.
@@ -50,26 +53,33 @@ fn hlc_gt(lhs: HlcStamp, rhs: HlcStamp) -> Bool {
 
 /// Least upper bound (join) of two HLC timestamps (`join(a, b) == join(b, a)`).
 fn hlc_join(lhs: HlcStamp, rhs: HlcStamp) -> HlcStamp {
-  when hlc_gt(lhs, rhs) {
+  bind out = when hlc_gt(lhs, rhs) {
     lhs
   } else {
     rhs
   }
+  keep monotonic_lhs: !hlc_gt(lhs, out)
+  keep monotonic_rhs: !hlc_gt(rhs, out)
+  out
 }
 
 /// Initializes a CRDT replica state envelope with a validated causal epoch.
 fn crdt_new<S>(state: S, hlc: HlcStamp, causal_epoch: Int, replica_count: Int) -> Crdt<S> {
   always non_neg_epoch: causal_epoch >= 0
   always pos_replicas: replica_count >= 1
-  Crdt {
+  bind env = Crdt {
     state: state,
     hlc: hlc,
     causal_epoch: causal_epoch,
     replica_count: replica_count
   }
+  keep valid_epoch: env.causal_epoch >= 0
+  keep valid_replicas: env.replica_count >= 1
+  env
 }
 
 /// Commutative, associative, idempotent Last-Write-Wins join over `Crdt<S>`.
+/// On equal HLC timestamps, deterministically breaks ties by `(causal_epoch, replica_count)`.
 fn crdt_lww_join<S>(lhs: Crdt<S>, rhs: Crdt<S>) -> Crdt<S> {
   bind merged_epoch = when lhs.causal_epoch >= rhs.causal_epoch {
     lhs.causal_epoch
@@ -81,7 +91,16 @@ fn crdt_lww_join<S>(lhs: Crdt<S>, rhs: Crdt<S>) -> Crdt<S> {
   } else {
     rhs.replica_count
   }
-  when hlc_gt(lhs.hlc, rhs.hlc) {
+  bind pick_lhs = when hlc_gt(lhs.hlc, rhs.hlc) {
+    true
+  } else when hlc_gt(rhs.hlc, lhs.hlc) {
+    false
+  } else when lhs.causal_epoch != rhs.causal_epoch {
+    lhs.causal_epoch > rhs.causal_epoch
+  } else {
+    lhs.replica_count >= rhs.replica_count
+  }
+  bind merged = when pick_lhs {
     Crdt {
       state: lhs.state,
       hlc: lhs.hlc,
@@ -96,4 +115,9 @@ fn crdt_lww_join<S>(lhs: Crdt<S>, rhs: Crdt<S>) -> Crdt<S> {
       replica_count: merged_replicas
     }
   }
+  keep epoch_monotonic: merged.causal_epoch >= lhs.causal_epoch && merged.causal_epoch >= rhs.causal_epoch
+  keep replica_monotonic: merged.replica_count >= lhs.replica_count && merged.replica_count >= rhs.replica_count
+  keep hlc_monotonic_lhs: !hlc_gt(lhs.hlc, merged.hlc)
+  keep hlc_monotonic_rhs: !hlc_gt(rhs.hlc, merged.hlc)
+  merged
 }

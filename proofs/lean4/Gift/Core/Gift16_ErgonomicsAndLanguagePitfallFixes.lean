@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M2) @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-! # Gift 16: Global Usability, Ergonomics Laws & Target-Language Pitfall Eliminations -/
 

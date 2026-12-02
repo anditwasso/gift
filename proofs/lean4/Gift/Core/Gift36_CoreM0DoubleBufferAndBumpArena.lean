@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
 /-! Gift36: Zero-Allocation `core_m0` Double-Buffered Step ABI &
     Pooled Bump Arena Epoch Soundness. -/

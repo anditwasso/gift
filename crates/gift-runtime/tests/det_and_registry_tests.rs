@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 use std::collections::BTreeSet;
 
 use gift_runtime::det_collections::{DetMap, DetRng};

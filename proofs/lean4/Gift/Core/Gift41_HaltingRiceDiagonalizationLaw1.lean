@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-! Gift41: Law #1 — Lawvere/Cantor, Halting, Rice, Sound-Implies-Incomplete,
     & 3-Valued Verifier. -/

@@ -113,6 +113,7 @@ fn is_dce_root(node: &UpqNode) -> bool {
         | NodeFlags::HAS_RES_CONS;
     op.is_terminator()
         || !op.is_pure()
+        || node.meta_decoded().unwind_tier() != UnwindTier::NoUnwind
         || (node.flags & NodeFlags::IS_PURE) == 0
         || (node.flags & pinned) != 0
         || matches!(

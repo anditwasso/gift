@@ -1343,6 +1343,60 @@ impl<'a> FuncLoweringCtx<'a> {
                 let alloc_local = self
                     .alloc_local
                     .expect("SliceNew requires $alloc_ptr local");
+                let base_node = self.arena.nodes.get(node.a as usize).copied();
+                let is_slice_of_slice = match base_node.and_then(|n| n.opcode()) {
+                    Some(OpCode::IndexAddr) => {
+                        let idx_node = base_node.expect("checked Some");
+                        // Bounds check: if new_len > (parent_len - offset) -> trap (unsigned rejects negative new_len)
+                        self.load_op(node_idx, node.b)?;
+                        self.load_op(node_idx, idx_node.a)?;
+                        self.ops.extend([
+                            WasmOp::I32WrapI64,
+                            WasmOp::I64Load {
+                                offset: 8,
+                                align: 3,
+                            },
+                        ]);
+                        self.load_op(node_idx, idx_node.b)?;
+                        self.ops.extend([
+                            WasmOp::I64Binop(OpCode::ISub),
+                            WasmOp::I64Cmp(CmpPred::GtU),
+                            WasmOp::IfVoid,
+                            WasmOp::Unreachable,
+                            WasmOp::End,
+                        ]);
+                        false
+                    }
+                    Some(OpCode::FieldAddr | OpCode::Alloc) => {
+                        // Reject negative slice length
+                        self.load_op(node_idx, node.b)?;
+                        self.ops.extend([
+                            WasmOp::I64Const(0),
+                            WasmOp::I64Cmp(CmpPred::LtS),
+                            WasmOp::IfVoid,
+                            WasmOp::Unreachable,
+                            WasmOp::End,
+                        ]);
+                        false
+                    }
+                    _ => {
+                        // Slice-of-slice: if new_len > parent_len -> trap (unsigned rejects negative new_len)
+                        self.load_op(node_idx, node.b)?;
+                        self.load_op(node_idx, node.a)?;
+                        self.ops.extend([
+                            WasmOp::I32WrapI64,
+                            WasmOp::I64Load {
+                                offset: 8,
+                                align: 3,
+                            },
+                            WasmOp::I64Cmp(CmpPred::GtU),
+                            WasmOp::IfVoid,
+                            WasmOp::Unreachable,
+                            WasmOp::End,
+                        ]);
+                        true
+                    }
+                };
                 self.ops.extend([
                     WasmOp::GlobalGet(0),
                     WasmOp::LocalTee(alloc_local),
@@ -1352,6 +1406,15 @@ impl<'a> FuncLoweringCtx<'a> {
                     WasmOp::LocalGet(alloc_local),
                 ]);
                 self.load_op(node_idx, node.a)?;
+                if is_slice_of_slice {
+                    self.ops.extend([
+                        WasmOp::I32WrapI64,
+                        WasmOp::I64Load {
+                            offset: 0,
+                            align: 3,
+                        },
+                    ]);
+                }
                 self.ops.push(WasmOp::I64Store {
                     offset: 0,
                     align: 3,
@@ -1514,11 +1577,6 @@ impl<'a> FuncLoweringCtx<'a> {
             OpCode::Load | OpCode::BitCast | OpCode::Dup => {
                 let is_stack_slot = op != OpCode::Load
                     || self
-                        .store_targets
-                        .get(node.a as usize)
-                        .copied()
-                        .unwrap_or(false)
-                    || self
                         .arena
                         .nodes
                         .get(node.a as usize)
@@ -1584,8 +1642,20 @@ impl<'a> FuncLoweringCtx<'a> {
             }
             OpCode::Store => {
                 let target_idx = self.check_node(node_idx, node.a)?;
-                self.load_op(node_idx, node.b)?;
-                self.ops.push(WasmOp::LocalSet(self.node_local(target_idx)));
+                let is_stack_slot = self.arena.nodes.get(target_idx).and_then(|n| n.opcode())
+                    == Some(OpCode::StackSlot);
+                if is_stack_slot {
+                    self.load_op(node_idx, node.b)?;
+                    self.ops.push(WasmOp::LocalSet(self.node_local(target_idx)));
+                } else {
+                    self.load_op(node_idx, node.a)?;
+                    self.ops.push(WasmOp::I32WrapI64);
+                    self.load_op(node_idx, node.b)?;
+                    self.ops.push(WasmOp::I64Store {
+                        offset: 0,
+                        align: 3,
+                    });
+                }
                 false
             }
             OpCode::Jump => {
@@ -1805,6 +1875,7 @@ fn lower_function_body(
     let mut store_targets = vec![false; arena.nodes.len()];
     for node in &arena.nodes {
         if node.opcode() == Some(OpCode::Store)
+            && arena.nodes.get(node.a as usize).and_then(|n| n.opcode()) == Some(OpCode::StackSlot)
             && let Some(slot) = store_targets.get_mut(node.a as usize)
         {
             *slot = true;

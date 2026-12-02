@@ -150,6 +150,19 @@ Gift 采用借鉴 Rust 与 CNCF 项目治理的分层共识寻求模型：
 - **行为准则**：执行遵循 [`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md)。维护者在与自身存在直接利益冲突的行为准则事项中须主动回避。
 - **商标**：Gift 名称、`giftc` 标识与官方徽标的使用受 [`TRADEMARK.md`](TRADEMARK.md) 规范。
 
+### 7.1 分层 MECE 开源许可与贡献者许可协议（CLA）
+
+Gift 在 [`REUSE.toml`](../../../REUSE.toml)、[`NOTICE`](../../../NOTICE) 与 [`LICENSES/`](../../../LICENSES/) 中维护严格的四层 MECE 开源许可边界：
+
+| 层级 | 路径范围 | 许可协议 |
+| :--- | :--- | :--- |
+| **核心编译器、工具链、Wall-2 TCB 与脚本** | `crates/*`（不含 `gift-runtime`）、`tcb/*`、`bin/*`、`compiler/*`、`scripts/*`、`spec/machine/*` | **MPL-2.0** |
+| **用户产物层** | `std/*`、`crates/gift-runtime/*`、`contracts/*`、`examples/*`、`benchmarks/*`、`playground/*` 及编译器生成/弹出的 `rust0` 输出 | **Apache-2.0 WITH LLVM-exception** |
+| **形式化证明套件** | `proofs/lean4/*` | **Apache-2.0** |
+| **文档与规范性自然语言标准** | `docs/*`、`spec/*.md`、`*.md` | **CC-BY-4.0**（内嵌代码片段同步适用 **MIT-0** / **Apache-2.0** 豁免） |
+
+所有贡献者除遵循 DCO `Signed-off-by:` 署名外，还 MUST 签署 [`CLA.md`](../../../CLA.md)（个人签署 ICLA、企业签署 CCLA），以保障项目跨层许可合规、安全关键认证工具包演进及可选商业双许可空间。
+
 ## 8. 修订
 
 本宪章的修订 MUST 通过 Pull Request 或 RFC 提出，经历至少 **14 个自然日的公开意见征询期**，并获得活跃维护者**三分之二（2/3）绝对多数**批准。

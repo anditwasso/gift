@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-WORKFLOW-01) @spec(SPEC-HB-01) @spec(SPEC-RULEBOOK-01)
 -- @spec(SPEC-OVERVIEW-EN) @spec(SPEC-PQC-01) @spec(SPEC-INDEX-00) @spec(SPEC-LIFT-01)
 -- @spec(SPEC-M8)

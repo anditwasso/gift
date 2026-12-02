@@ -54,7 +54,7 @@ pub(super) fn pass9_crate_emitter(
 pub(super) fn emit_zone_b_app_workflow(module: &UpqModule, design: &str) -> String {
     let mod_display = module_display_name(module);
     normalize_whitespace(&format!(
-        "#![forbid(unsafe_code)]\n//! Zone B workflow orchestration and `Outcome4` error mapping for `{mod_display}`.\n\n\
+        "// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception\n#![forbid(unsafe_code)]\n//! Zone B workflow orchestration and `Outcome4` error mapping for `{mod_display}`.\n\n\
          use core_domain::{{{design}, DomainError}};\n\n\
          /// Four-way `GFABI1` outcome discriminant (`#[repr(u8)]`).\n#[repr(u8)]\n{DERIVE_COPY_EQ}\npub enum Outcome4Tag {{\n    Ok = 0,\n    TypedErr = 1,\n    BoundedAbort = 2,\n    HostPanic = 3,\n}}\n\n\
          /// Typed four-way Zone B workflow outcome.\n{DERIVE_COPY_EQ}\npub enum Outcome4<T> {{\n    Ok(T),\n    TypedErr(DomainError),\n    BoundedAbort(u32),\n    HostPanic(u32),\n}}\n\n\
@@ -202,12 +202,14 @@ pub fn emit_zone_c_header(
     };
     match safety {
         ZoneCSafetyClass::Safe => format!(
-            "#![forbid(unsafe_code)]
+            "// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#![forbid(unsafe_code)]
 //! Zone C-Safe host runtime ({policy_note}) with ingress taint sanitization and panic firewall for `{mod_clean}`.
 "
         ),
         ZoneCSafetyClass::UnsafeFfi => format!(
-            "#![deny(unsafe_op_in_unsafe_fn)]
+            "// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#![deny(unsafe_op_in_unsafe_fn)]
 //! Zone C-UnsafeFFI quarantined foreign boundary ({policy_note}) behind `GFABI1`/`GFPORT1` for `{mod_clean}`.
 "
         ),

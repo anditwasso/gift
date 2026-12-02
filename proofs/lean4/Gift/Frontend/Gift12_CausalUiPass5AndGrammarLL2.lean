@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M6) @spec(SPEC-M2) @spec(SPEC-M5)
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-! # Gift12 — Pass-5 Causal UI Glitch-Freedom, Arena ABA-Freedom, & LL(2) Dispatch -/

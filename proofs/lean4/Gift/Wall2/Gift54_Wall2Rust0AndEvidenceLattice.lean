@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @spec(SPEC-M5) @spec(SPEC-M7)
 -- @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 

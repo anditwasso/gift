@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! End-to-end integration tests for real OS filesystem I/O, loopback TCP (`127.0.0.1:0`),
 //! C-ABI capability/secret isolation (`HostCallResult` + `verify_zero_pad_result`), and
 //! deterministic `GFTREC01` flight-recorder export and bit-exact replay parity.

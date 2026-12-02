@@ -721,7 +721,7 @@ fn check_r15_pedantic_attrs(_raw: &str, stripped: &str, _tokens: &[LexToken]) ->
     }) {
         return Some(v);
     }
-    (stripped.contains("pub const fn new()") && !stripped.contains("impl Default for "))
+    (stripped.contains("pub const fn new()") && !stripped.contains("Default for "))
         .then(|| String::from("type with zero-arg `pub const fn new()` is missing `impl Default`"))
 }
 

@@ -1,5 +1,5 @@
-#![forbid(unsafe_code)]
 // SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
 #![allow(clippy::needless_lifetimes, clippy::collapsible_match)]
 //! Top-level item, function, contract, port, unit, and lambda lowering for CST-to-UPQ.
 
@@ -139,9 +139,10 @@ impl<'a> ModuleLowerer<'a> {
         while !self.mono_fn_queue.is_empty() {
             let batch = core::mem::take(&mut self.mono_fn_queue);
             for pending in batch {
-                self.mono_depth += 1;
+                let prev_depth = self.mono_depth;
+                self.mono_depth = pending.mono_depth;
                 let arena = self.lower_fn_body(&pending);
-                self.mono_depth -= 1;
+                self.mono_depth = prev_depth;
                 self.module.functions.push(arena);
             }
         }
@@ -192,6 +193,7 @@ impl<'a> ModuleLowerer<'a> {
             zone,
             node,
             type_subst: BTreeMap::new(),
+            mono_depth: self.mono_depth,
         };
         let arena = self.lower_fn_body(&pending);
         self.module.functions.push(arena);
@@ -221,7 +223,7 @@ impl<'a> ModuleLowerer<'a> {
             self.generic_fn_decls.insert(name, (node, type_params));
             return None;
         }
-        self.prepare_concrete_fn_decl(name, node, BTreeMap::new())
+        self.prepare_concrete_fn_decl(name, node, BTreeMap::new(), 0)
     }
 
     pub(super) fn prepare_concrete_fn_decl(
@@ -229,6 +231,7 @@ impl<'a> ModuleLowerer<'a> {
         name: String,
         node: &'a CstNode,
         type_subst: BTreeMap<String, TypeId>,
+        mono_depth: usize,
     ) -> Option<PendingFn<'a>> {
         let (params, param_types) = self.collect_params_with_subst(
             node,
@@ -283,6 +286,7 @@ impl<'a> ModuleLowerer<'a> {
             zone,
             node,
             type_subst,
+            mono_depth,
         })
     }
 
@@ -321,17 +325,19 @@ impl<'a> ModuleLowerer<'a> {
         if let Some(&cached) = self.mono_fn_cache.get(&mangled) {
             return Some(cached);
         }
-        if self.mono_depth >= MAX_MONO_DEPTH {
+        let next_depth = self.mono_depth.saturating_add(1);
+        if self.mono_depth >= MAX_MONO_DEPTH || next_depth > MAX_MONO_DEPTH {
             self.push_code_diag(
                 DiagCode::ETypPolyRecursion,
                 span,
                 format!(
-                    "generic function monomorphization recursion limit exceeded for `{mangled}`"
+                    "HB-04: generic function monomorphization recursion limit ({MAX_MONO_DEPTH}) exceeded for `{mangled}`"
                 ),
             );
             return None;
         }
-        let pending = self.prepare_concrete_fn_decl(mangled.clone(), decl_node, subst)?;
+        let pending =
+            self.prepare_concrete_fn_decl(mangled.clone(), decl_node, subst, next_depth)?;
         let res = (pending.fn_def_id, pending.ret_type);
         self.mono_fn_cache.insert(mangled, res);
         self.mono_fn_queue.push(pending);

@@ -98,7 +98,12 @@ pub(super) fn pass5_zero_heap_types(
         let elem_ty = map_rust_type_named(&type_names, *elem, false);
         type_names.insert(*tid, format!("GiftSlice<{elem_ty}>"));
     }
-    if !slice_array_elems.is_empty() {
+    let uses_array_op = module.functions.iter().any(|f| {
+        f.nodes
+            .iter()
+            .any(|n| n.opcode() == Some(gift_ir::upq::OpCode::ArrayNew))
+    });
+    if !slice_array_elems.is_empty() || uses_array_op {
         emit_gift_slice_helper(out, module);
     }
     for info in &module.types {
@@ -406,7 +411,7 @@ fn emit_repr_c_record(
     let derive_attr = if all_copy {
         DERIVE_COPY_EQ
     } else {
-        "#[derive(Debug, Clone, PartialEq, Eq)]"
+        "#[derive(Debug, Clone, PartialEq)]"
     };
     let const_kw = "const ";
     let _ = writeln!(

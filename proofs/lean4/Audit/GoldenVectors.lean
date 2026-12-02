@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 import Gift.Core.SharedKernelIr
 import Gift.Semantics.Gift23_GiftVmBytecodeIsaAndFuel
 import Gift.Wall2.Gift02_Wall2Gfc1Kernel

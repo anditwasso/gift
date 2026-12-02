@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-! # Gift42: Fundamental Law #5 — Gilbert-Lynch CAP, BFT 3f+1 Quorum Safety/Liveness,
     and FLP Impossibility -/

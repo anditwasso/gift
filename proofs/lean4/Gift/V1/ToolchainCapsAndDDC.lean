@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Gift Core v1.0 L1: Diamond capability attenuation, TestOnly isolation, Wheeler DDC, Dual-Wall DAG.
 set_option autoImplicit false
 

@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 /-! Gift Core v1.0 L2 Wire Refinement — GFC3-CERT-v1, Anti-Taut ADT Soundness,
 & 12-MK Wall 2 Conjunction. -/
 set_option autoImplicit false

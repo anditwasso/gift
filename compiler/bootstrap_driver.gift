@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Self-hosted Gift Stage-1 Compiler Driver (3-Zone Clean Spec v1.0 Pipeline)
 /// Implements genuine source byte tokenization -> payload-enum AST parsing ->
 /// Zone B type/MemIR/effect checking -> Zone C GPQ-SSA bytecode word emission ->

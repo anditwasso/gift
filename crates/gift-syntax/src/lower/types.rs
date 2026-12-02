@@ -1,5 +1,5 @@
-#![forbid(unsafe_code)]
 // SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
 #![allow(clippy::needless_lifetimes, clippy::collapsible_match)]
 //! Type declaration, record layout (`synthesize_struct_repr`), wire-tag synthesis,
 //! and enum variant registration (`UpqModule::register_enum_variants`) for CST lowering.
@@ -13,6 +13,16 @@ use super::*;
 pub(super) enum MonoTypeArg {
     Ty(TypeId),
     ConstInt(u32),
+}
+
+pub(super) const fn align_up_u32(offset: u32, align: u32) -> u32 {
+    let a = if align == 0 { 1 } else { align };
+    let rem = offset % a;
+    if rem == 0 {
+        offset
+    } else {
+        offset.saturating_add(a - rem)
+    }
 }
 
 pub(super) fn extract_type_param_names(node: &CstNode) -> Vec<String> {
@@ -180,6 +190,78 @@ impl<'a> ModuleLowerer<'a> {
             .map_or_else(|| format!("T{}", ty.raw()), |info| info.name.clone())
     }
 
+    pub(super) fn type_size_and_align(&self, ty: TypeId) -> (u32, u32) {
+        self.module.type_by_id(ty).map_or((8, 8), |info| {
+            let align = if info.align_bytes > 0 && info.align_bytes.is_power_of_two() {
+                info.align_bytes
+            } else {
+                8
+            };
+            (info.size_bytes, align)
+        })
+    }
+
+    pub(super) fn elem_stride_bytes(&self, elem: TypeId) -> u32 {
+        let (sz, al) = self.type_size_and_align(elem);
+        align_up_u32(sz, al).max(1)
+    }
+
+    pub(super) fn intern_tuple_type(&mut self, elems: &[TypeId]) -> TypeId {
+        if elems.is_empty() {
+            return TY_UNIT;
+        }
+        let tname = format!(
+            "Tuple<{}>",
+            elems
+                .iter()
+                .map(|&t| self.type_display_name(t))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        if let Some(&id) = self.type_by_name.get(&tname) {
+            return id;
+        }
+        let mut offset = 0u32;
+        let mut max_align = 1u32;
+        let mut field_pairs = Vec::with_capacity(elems.len());
+        let mut field_layouts = Vec::with_capacity(elems.len());
+        for (i, &fty) in elems.iter().enumerate() {
+            let fname = format!("_{i}");
+            let (fsz, fal) = self.type_size_and_align(fty);
+            offset = align_up_u32(offset, fal);
+            field_pairs.push((fname.clone(), fty));
+            field_layouts.push(IrFieldLayout {
+                name: fname,
+                ty: fty,
+                byte_offset: offset,
+                byte_size: fsz,
+                align_bytes: fal,
+            });
+            offset = offset.saturating_add(fsz);
+            max_align = max_align.max(fal);
+        }
+        let total_size = align_up_u32(offset, max_align);
+        let ty_id = self.intern_named_type(
+            &tname,
+            true,
+            false,
+            false,
+            u32::try_from(elems.len()).unwrap_or(u32::MAX),
+            total_size,
+            max_align,
+        );
+        self.module.type_fields.insert(ty_id.raw(), field_pairs);
+        self.module.register_compound_layout(
+            ty_id,
+            &IrCompoundLayout::Struct {
+                fields: field_layouts,
+                size_bytes: total_size,
+                align_bytes: max_align,
+            },
+        );
+        ty_id
+    }
+
     pub(super) fn resolve_type_node_with_subst(
         &mut self,
         node: &CstNode,
@@ -195,12 +277,13 @@ impl<'a> ModuleLowerer<'a> {
                 if let Some(&id) = self.type_by_name.get(&sname) {
                     return id;
                 }
+                let elem_size_bytes = self.elem_stride_bytes(elem);
                 let id = self.intern_named_type(&sname, false, false, false, 2, 16, 8);
                 self.module.register_compound_layout(
                     id,
                     &IrCompoundLayout::Slice {
                         elem,
-                        elem_size_bytes: 8,
+                        elem_size_bytes,
                     },
                 );
                 id
@@ -216,54 +299,7 @@ impl<'a> ModuleLowerer<'a> {
                     .filter(|c| c.kind().is_type())
                     .map(|c| self.resolve_type_node_with_subst(c, subst))
                     .collect();
-                if elems.is_empty() {
-                    return TY_UNIT;
-                }
-                let tname = format!(
-                    "Tuple<{}>",
-                    elems
-                        .iter()
-                        .map(|&t| self.type_display_name(t))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-                if let Some(&id) = self.type_by_name.get(&tname) {
-                    return id;
-                }
-                let mut offset = 0u32;
-                let mut field_pairs = Vec::with_capacity(elems.len());
-                let mut field_layouts = Vec::with_capacity(elems.len());
-                for (i, &fty) in elems.iter().enumerate() {
-                    let fname = format!("_{i}");
-                    field_pairs.push((fname.clone(), fty));
-                    field_layouts.push(IrFieldLayout {
-                        name: fname,
-                        ty: fty,
-                        byte_offset: offset,
-                        byte_size: 8,
-                        align_bytes: 8,
-                    });
-                    offset = offset.saturating_add(8);
-                }
-                let ty_id = self.intern_named_type(
-                    &tname,
-                    true,
-                    false,
-                    false,
-                    u32::try_from(elems.len()).unwrap_or(u32::MAX),
-                    offset,
-                    8,
-                );
-                self.module.type_fields.insert(ty_id.raw(), field_pairs);
-                self.module.register_compound_layout(
-                    ty_id,
-                    &IrCompoundLayout::Struct {
-                        fields: field_layouts,
-                        size_bytes: offset,
-                        align_bytes: 8,
-                    },
-                );
-                ty_id
+                self.intern_tuple_type(&elems)
             }
             SyntaxKind::TypeExpr => {
                 let base_name = child_of_kind(node, SyntaxKind::TypePath).map_or_else(
@@ -336,12 +372,13 @@ impl<'a> ModuleLowerer<'a> {
             if let Some(&id) = self.type_by_name.get(&aname) {
                 return id;
             }
+            let elem_size_bytes = self.elem_stride_bytes(elem);
             let id = self.intern_named_type(&aname, false, false, false, 2, 16, 8);
             self.module.register_compound_layout(
                 id,
                 &IrCompoundLayout::Array {
                     elem,
-                    elem_size_bytes: 8,
+                    elem_size_bytes,
                     len,
                 },
             );
@@ -356,12 +393,13 @@ impl<'a> ModuleLowerer<'a> {
             if let Some(&id) = self.type_by_name.get(&sname) {
                 return id;
             }
+            let elem_size_bytes = self.elem_stride_bytes(elem);
             let id = self.intern_named_type(&sname, false, false, false, 2, 16, 8);
             self.module.register_compound_layout(
                 id,
                 &IrCompoundLayout::Slice {
                     elem,
-                    elem_size_bytes: 8,
+                    elem_size_bytes,
                 },
             );
             return id;
@@ -405,7 +443,11 @@ impl<'a> ModuleLowerer<'a> {
         if let Some(&id) = self.mono_type_cache.get(&mangled) {
             return id;
         }
-        let ty_id = self.intern_named_type(&mangled, false, false, false, 2, 16, 8);
+        let (inner_sz, inner_al) = self.type_size_and_align(inner);
+        let enum_align = 8u32.max(inner_al);
+        let payload_off = align_up_u32(8, inner_al);
+        let enum_size = align_up_u32(payload_off.saturating_add(inner_sz), enum_align).max(16);
+        let ty_id = self.intern_named_type(&mangled, false, false, false, 2, enum_size, enum_align);
         self.mono_type_cache.insert(mangled, ty_id);
         self.payload_enum_types.insert(ty_id);
         self.qualified_variant_tags
@@ -430,11 +472,11 @@ impl<'a> ModuleLowerer<'a> {
                         payload_fields: vec![IrFieldLayout {
                             name: String::from("_0"),
                             ty: inner,
-                            byte_offset: 8,
-                            byte_size: 8,
-                            align_bytes: 8,
+                            byte_offset: payload_off,
+                            byte_size: inner_sz,
+                            align_bytes: inner_al,
                         }],
-                        payload_size_bytes: 8,
+                        payload_size_bytes: payload_off.saturating_add(inner_sz).saturating_sub(8),
                     },
                     IrEnumVariantLayout {
                         tag: 1,
@@ -443,8 +485,8 @@ impl<'a> ModuleLowerer<'a> {
                         payload_size_bytes: 0,
                     },
                 ],
-                size_bytes: 16,
-                align_bytes: 8,
+                size_bytes: enum_size,
+                align_bytes: enum_align,
             },
         );
         ty_id
@@ -757,12 +799,41 @@ impl<'a> ModuleLowerer<'a> {
                 }
             }
             let has_payload = max_payload_len > 0;
+            let mut max_enum_end = 8u32;
+            let mut max_enum_align = 8u32;
+            let mut computed_variants: Vec<(
+                String,
+                u32,
+                Vec<(Option<String>, TypeId)>,
+                Vec<IrFieldLayout>,
+                u32,
+            )> = Vec::with_capacity(parsed_variants.len());
+            for (vname, tag, pfields) in parsed_variants {
+                let mut var_off = 8u32;
+                let mut var_align = 8u32;
+                let mut payload_fields = Vec::with_capacity(pfields.len());
+                for (i, (fname, fty)) in pfields.iter().enumerate() {
+                    let (fsz, fal) = self.type_size_and_align(*fty);
+                    var_off = align_up_u32(var_off, fal);
+                    payload_fields.push(IrFieldLayout {
+                        name: fname.clone().unwrap_or_else(|| format!("_{i}")),
+                        ty: *fty,
+                        byte_offset: var_off,
+                        byte_size: fsz,
+                        align_bytes: fal,
+                    });
+                    var_off = var_off.saturating_add(fsz);
+                    var_align = var_align.max(fal);
+                }
+                let payload_size_bytes = var_off.saturating_sub(8);
+                max_enum_end = max_enum_end.max(var_off);
+                max_enum_align = max_enum_align.max(var_align);
+                computed_variants.push((vname, tag, pfields, payload_fields, payload_size_bytes));
+            }
             let (sz, al) = if has_payload {
                 (
-                    u32::try_from((1 + max_payload_len) * 8)
-                        .unwrap_or(u32::MAX)
-                        .max(16),
-                    8,
+                    align_up_u32(max_enum_end, max_enum_align).max(16),
+                    max_enum_align,
                 )
             } else {
                 (4, 4)
@@ -787,28 +858,15 @@ impl<'a> ModuleLowerer<'a> {
             if has_payload {
                 self.payload_enum_types.insert(sum_ty);
             }
-            let mut variant_names = Vec::with_capacity(parsed_variants.len());
-            let mut variant_layouts = Vec::with_capacity(parsed_variants.len());
-            for (vname, tag, pfields) in parsed_variants {
+            let mut variant_names = Vec::with_capacity(computed_variants.len());
+            let mut variant_layouts = Vec::with_capacity(computed_variants.len());
+            for (vname, tag, pfields, payload_fields, payload_size_bytes) in computed_variants {
                 variant_names.push(vname.clone());
                 self.qualified_variant_tags
                     .insert((sum_ty, vname.clone()), tag);
                 self.variant_tags.insert(vname.clone(), (tag, sum_ty));
                 self.variant_payloads
-                    .insert((sum_ty, vname.clone()), (tag, pfields.clone()));
-                let payload_fields: Vec<IrFieldLayout> = pfields
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (fname, fty))| IrFieldLayout {
-                        name: fname.clone().unwrap_or_else(|| format!("_{i}")),
-                        ty: *fty,
-                        byte_offset: u32::try_from((i + 1) * 8).unwrap_or(u32::MAX),
-                        byte_size: 8,
-                        align_bytes: 8,
-                    })
-                    .collect();
-                let payload_size_bytes =
-                    u32::try_from(payload_fields.len() * 8).unwrap_or(u32::MAX);
+                    .insert((sum_ty, vname.clone()), (tag, pfields));
                 variant_layouts.push(IrEnumVariantLayout {
                     tag,
                     name: vname,

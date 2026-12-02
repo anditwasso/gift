@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MPL-2.0
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Exact paired McNemar significance test and Anti-Cheating Gate for Tier-2 evaluation."""
 
 from __future__ import annotations

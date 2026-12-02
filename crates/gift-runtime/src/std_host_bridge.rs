@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! High-level `std.sys.*` and `std.dist.*` production host-driver bridge (`StdHostBridge`).
 //!
 //! Wires `std.sys.{fs,net,http,io,crypto,secret,async_io}` and

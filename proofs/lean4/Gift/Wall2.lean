@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Domain aggregator for Gift.Wall2 (8 modules)
 import Gift.Wall2.Gift02_Wall2Gfc1Kernel
 import Gift.Wall2.Gift22_NonlinearPolyConeIntervalCert

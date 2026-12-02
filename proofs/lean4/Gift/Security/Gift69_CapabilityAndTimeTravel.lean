@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M3) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 -- Module 69: Host Capability Policy Isolation & VmSession K=256 Checkpoint Time-Travel Rewind Determinism.
 

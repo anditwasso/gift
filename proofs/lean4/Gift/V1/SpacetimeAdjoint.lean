@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- File: Gift/V1/SpacetimeAdjoint.lean — Level-1 Mechanized Core Skeleton
 -- (0 sorry, 0 axioms, 0 deps).
 set_option autoImplicit false

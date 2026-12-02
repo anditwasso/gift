@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-! # Gift 05: PersistedCps Crash-Recovery Weak Bisimulation, Idempotent Replay,
     E2 Outbox & Saga Soundness (Doc 96) -/

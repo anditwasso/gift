@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 /-!
 # Abstract Parametric LTS Forward Simulation (`UpqLts`)
 
@@ -223,7 +223,7 @@ theorem multi_target_observable_equivalence
          ⟨hCElf.symm.trans hCWasm, hCWasm.symm.trans hCRust, hCElf.symm⟩,
          ⟨hTrElf.symm.trans hTrWasm, hTrWasm.symm.trans hTrRust, hTrElf.symm⟩⟩
 
-/-! ## 5. Concrete L3 Certified Compiler & Small-Step Bisimulation (Scalars + Aggregates) -/
+/-! ## 5. T1 Abstract Core Stack-VM Compiler Forward Simulation (Scalars + Aggregates) -/
 
 inductive CoreVal where
   | i64 (v : Int)
@@ -795,7 +795,7 @@ private theorem step_compile_rust0_exact
         exact ⟨{ pc := pc + 1, stack := .i64 v :: rest, halted := some v },
           rfl, rfl, rfl, rfl⟩
 
-/-- Concrete L3 forward simulation from `UpqCoreProg` to compiled `WasmCoreProg`. -/
+/-- T1 abstract stack-VM forward simulation from `UpqCoreProg` to `WasmCoreProg`. -/
 def upqToWasmForwardSim (p : UpqCoreProg) :
     ForwardSim (upqCoreLts p) (wasmCoreLts (compileUpqToWasm p)) where
   rel := stateRel UpqCoreInstr WasmCoreInstr
@@ -830,7 +830,7 @@ def upqToWasmForwardSim (p : UpqCoreProg) :
             StarStep.step hStepLts hRefl
           simpa using hOne
 
-/-- Concrete L3 forward simulation from `UpqCoreProg` to compiled `Rust0CoreProg`. -/
+/-- T1 abstract stack-VM forward simulation from `UpqCoreProg` to `Rust0CoreProg`. -/
 def upqToRust0ForwardSim (p : UpqCoreProg) :
     ForwardSim (upqCoreLts p) (rust0CoreLts (compileUpqToRust0 p)) where
   rel := stateRel UpqCoreInstr Rust0CoreInstr
@@ -865,8 +865,8 @@ def upqToRust0ForwardSim (p : UpqCoreProg) :
             StarStep.step hStepLts hRefl
           simpa using hOne
 
-/-- End-to-end concrete L3 compiler soundness: any terminating `UpqCoreProg` compiles
-to observationally and exit-code equivalent `WasmCoreProg` and `Rust0CoreProg`. -/
+/-- T1 toy stack-VM multi-target soundness: any terminating abstract `UpqCoreProg` compiles
+to trace- and exit-code-equivalent `WasmCoreProg` and `Rust0CoreProg` (not real L3 codegen). -/
 theorem concrete_multi_target_bisim (p : UpqCoreProg)
     {tr : List ObsEvent} {code : Int}
     (hUpq : Terminates (upqCoreLts p) tr code) :
@@ -948,50 +948,101 @@ private theorem wordRegFile_set_secret_preserves_low
       cases hSec
   simp [WordRegFile.set, hne, hLow r hr]
 
+private theorem wordRegFile_set_same_preserves_low
+    (isSecret : RegId → Bool) (rf₁ rf₂ : WordRegFile)
+    (hLow : LowEquiv isSecret rf₁ rf₂) (dst : RegId) (v : BitVec 64) :
+    LowEquiv isSecret (rf₁.set dst v) (rf₂.set dst v) := by
+  intro r hr
+  unfold WordRegFile.set
+  by_cases hEq : (r == dst) = true
+  · simp [hEq]
+  · simp [hEq, hLow r hr]
+
+/-- Static non-interference discipline: secret-tainted outputs stay in secret registers,
+public outputs depend only on public inputs, and branches/loads use public operands. -/
+def CtWordInstr.taintSafe (isSecret : RegId → Bool) : CtWordInstr → Prop
+  | .ctSelect dst c t f =>
+    isSecret dst = true ∨
+      (isSecret c = false ∧ isSecret t = false ∧ isSecret f = false)
+  | .ctXor dst a b =>
+    isSecret dst = true ∨ (isSecret a = false ∧ isSecret b = false)
+  | .ctOr dst a b =>
+    isSecret dst = true ∨ (isSecret a = false ∧ isSecret b = false)
+  | .ctSub dst a b =>
+    isSecret dst = true ∨ (isSecret a = false ∧ isSecret b = false)
+  | .pubBranch c => isSecret c = false
+  | .pubLoad _ addr => isSecret addr = false
+
 def CtProgramTaintSafe (isSecret : RegId → Bool) : List CtWordInstr → Prop
   | [] => True
-  | .ctSelect dst _ _ _ :: rest =>
-    (isSecret dst = true ∨ True) ∧ CtProgramTaintSafe isSecret rest
-  | .ctXor _ _ _ :: rest => CtProgramTaintSafe isSecret rest
-  | .ctOr _ _ _ :: rest => CtProgramTaintSafe isSecret rest
-  | .ctSub _ _ _ :: rest => CtProgramTaintSafe isSecret rest
-  | .pubBranch c :: rest => isSecret c = false ∧ CtProgramTaintSafe isSecret rest
-  | .pubLoad _ addr :: rest => isSecret addr = false ∧ CtProgramTaintSafe isSecret rest
+  | ins :: rest => ins.taintSafe isSecret ∧ CtProgramTaintSafe isSecret rest
+
+private theorem stepCtWordInstr_taintSafe_sound
+    (isSecret : RegId → Bool) (pc : Nat) (ins : CtWordInstr)
+    (hSafe : ins.taintSafe isSecret)
+    (rf₁ rf₂ : WordRegFile) (hLow : LowEquiv isSecret rf₁ rf₂) :
+    LowEquiv isSecret (stepCtWordInstr pc rf₁ ins).1 (stepCtWordInstr pc rf₂ ins).1 ∧
+    (stepCtWordInstr pc rf₁ ins).2 = (stepCtWordInstr pc rf₂ ins).2 := by
+  cases ins with
+  | ctSelect dst c t f =>
+    simp only [stepCtWordInstr]
+    refine ⟨?_, rfl⟩
+    cases hSafe with
+    | inl hSec => exact wordRegFile_set_secret_preserves_low isSecret rf₁ rf₂ hLow dst hSec _ _
+    | inr hPub =>
+      obtain ⟨hc, ht, hf⟩ := hPub
+      rw [hLow c hc, hLow t ht, hLow f hf]
+      exact wordRegFile_set_same_preserves_low isSecret rf₁ rf₂ hLow dst _
+  | ctXor dst a b =>
+    simp only [stepCtWordInstr]
+    refine ⟨?_, rfl⟩
+    cases hSafe with
+    | inl hSec => exact wordRegFile_set_secret_preserves_low isSecret rf₁ rf₂ hLow dst hSec _ _
+    | inr hPub =>
+      obtain ⟨ha, hb⟩ := hPub
+      rw [hLow a ha, hLow b hb]
+      exact wordRegFile_set_same_preserves_low isSecret rf₁ rf₂ hLow dst _
+  | ctOr dst a b =>
+    simp only [stepCtWordInstr]
+    refine ⟨?_, rfl⟩
+    cases hSafe with
+    | inl hSec => exact wordRegFile_set_secret_preserves_low isSecret rf₁ rf₂ hLow dst hSec _ _
+    | inr hPub =>
+      obtain ⟨ha, hb⟩ := hPub
+      rw [hLow a ha, hLow b hb]
+      exact wordRegFile_set_same_preserves_low isSecret rf₁ rf₂ hLow dst _
+  | ctSub dst a b =>
+    simp only [stepCtWordInstr]
+    refine ⟨?_, rfl⟩
+    cases hSafe with
+    | inl hSec => exact wordRegFile_set_secret_preserves_low isSecret rf₁ rf₂ hLow dst hSec _ _
+    | inr hPub =>
+      obtain ⟨ha, hb⟩ := hPub
+      rw [hLow a ha, hLow b hb]
+      exact wordRegFile_set_same_preserves_low isSecret rf₁ rf₂ hLow dst _
+  | pubBranch c =>
+    simp only [stepCtWordInstr]
+    exact ⟨hLow, by rw [hLow c hSafe]⟩
+  | pubLoad dst addr =>
+    simp only [stepCtWordInstr]
+    have hAddr : rf₁ addr = rf₂ addr := hLow addr hSafe
+    rw [hAddr]
+    exact ⟨wordRegFile_set_same_preserves_low isSecret rf₁ rf₂ hLow dst (rf₂ addr), rfl⟩
 
 /-- **Constant-Time BitVec-64 Trace Non-Interference (`ct_taint_free_trace_equiv`)**:
-any Gate-3 taint-safe instruction sequence whose destination registers preserve `LowEquiv`
-(e.g., all secret-derived writes stay in secret-classified registers and branches/loads
-depend only on public registers) emits identical `CtLeakWordEvent` traces. -/
+derives both `LowEquiv` preservation and identical `CtLeakWordEvent` traces directly from
+the static `CtProgramTaintSafe` discipline (zero assumed `LowEquiv`-preservation premise). -/
 theorem ct_taint_free_trace_equiv
     (isSecret : RegId → Bool) (pc : Nat) (prog : List CtWordInstr)
-    (hSafe : ∀ ins, ins ∈ prog → ins.taintFree isSecret = true)
-    (hPresAll : ∀ k ins rf₁ rf₂,
-      ins ∈ prog → LowEquiv isSecret rf₁ rf₂ →
-      LowEquiv isSecret (stepCtWordInstr k rf₁ ins).1 (stepCtWordInstr k rf₂ ins).1)
+    (hSafe : CtProgramTaintSafe isSecret prog)
     (rf₁ rf₂ : WordRegFile) (hLow : LowEquiv isSecret rf₁ rf₂) :
     (evalCtWordProgram pc rf₁ prog).2 = (evalCtWordProgram pc rf₂ prog).2 := by
   induction prog generalizing pc rf₁ rf₂ with
   | nil => rfl
   | cons ins rest ih =>
-    have hTaint : ins.taintFree isSecret = true := hSafe ins (List.Mem.head rest)
-    have hLow' : LowEquiv isSecret
-        (stepCtWordInstr pc rf₁ ins).1 (stepCtWordInstr pc rf₂ ins).1 :=
-      hPresAll pc ins rf₁ rf₂ (List.Mem.head rest) hLow
-    have hEv : (stepCtWordInstr pc rf₁ ins).2 = (stepCtWordInstr pc rf₂ ins).2 := by
-      cases ins with
-      | ctSelect _ _ _ _ => rfl
-      | ctXor _ _ _ => rfl
-      | ctOr _ _ _ => rfl
-      | ctSub _ _ _ => rfl
-      | pubBranch c =>
-        simp only [CtWordInstr.taintFree, Bool.not_eq_true'] at hTaint
-        simp [stepCtWordInstr, hLow c hTaint]
-      | pubLoad _ addr =>
-        simp only [CtWordInstr.taintFree, Bool.not_eq_true'] at hTaint
-        simp [stepCtWordInstr, hLow addr hTaint]
-    have hTail := ih (pc + 1)
-      (fun x hx => hSafe x (List.Mem.tail ins hx))
-      (fun k x r₁ r₂ hx => hPresAll k x r₁ r₂ (List.Mem.tail ins hx))
+    obtain ⟨hIns, hRest⟩ := hSafe
+    obtain ⟨hLow', hEv⟩ := stepCtWordInstr_taintSafe_sound isSecret pc ins hIns rf₁ rf₂ hLow
+    have hTail := ih (pc + 1) hRest
       (stepCtWordInstr pc rf₁ ins).1
       (stepCtWordInstr pc rf₂ ins).1
       hLow'

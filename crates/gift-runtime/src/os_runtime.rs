@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Production capability-gated real OS I/O host adapter (`OsIoHost`).
 //!
 //! Enforces fail-closed capability bitmask gating (`OsCapabilities`), strict

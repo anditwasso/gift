@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! examples/langsec_http1_framer/http1_framer_spec.gift
 //!
 //! Flagship LangSec Killer Target (Release Gate G2)

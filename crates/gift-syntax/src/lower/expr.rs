@@ -1,5 +1,5 @@
-#![forbid(unsafe_code)]
 // SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
 #![allow(clippy::needless_lifetimes, clippy::collapsible_match)]
 //! Expression, statement, block, control-flow, record-spread, call, match, and
 //! pattern lowering for [`FnLowerer`].
@@ -376,55 +376,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
             return (self.emit_const_unit(span), TY_UNIT);
         }
         if is_tuple {
-            let tname = format!(
-                "Tuple<{}>",
-                elem_tys
-                    .iter()
-                    .map(|&t| self.module_lowerer.type_display_name(t))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-            let tuple_ty = if let Some(&id) = self.module_lowerer.type_by_name.get(&tname) {
-                id
-            } else {
-                let mut field_pairs = Vec::with_capacity(elem_tys.len());
-                let mut field_layouts = Vec::with_capacity(elem_tys.len());
-                let mut offset = 0u32;
-                for (i, &fty) in elem_tys.iter().enumerate() {
-                    let fname = format!("_{i}");
-                    field_pairs.push((fname.clone(), fty));
-                    field_layouts.push(gift_ir::types::IrFieldLayout {
-                        name: fname,
-                        ty: fty,
-                        byte_offset: offset,
-                        byte_size: 8,
-                        align_bytes: 8,
-                    });
-                    offset = offset.saturating_add(8);
-                }
-                let id = self.module_lowerer.intern_named_type(
-                    &tname,
-                    true,
-                    false,
-                    false,
-                    u32::try_from(elem_tys.len()).unwrap_or(u32::MAX),
-                    offset,
-                    8,
-                );
-                self.module_lowerer
-                    .module
-                    .type_fields
-                    .insert(id.raw(), field_pairs);
-                self.module_lowerer.module.register_compound_layout(
-                    id,
-                    &gift_ir::types::IrCompoundLayout::Struct {
-                        fields: field_layouts,
-                        size_bytes: offset,
-                        align_bytes: 8,
-                    },
-                );
-                id
-            };
+            let tuple_ty = self.module_lowerer.intern_tuple_type(&elem_tys);
             self.emit_ext_agg(OpCode::TupleNew, &elems, tuple_ty, span)
         } else {
             let elem_ty = elem_tys.first().copied().unwrap_or(TY_I64);
@@ -436,6 +388,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
             let arr_ty = if let Some(&id) = self.module_lowerer.type_by_name.get(&aname) {
                 id
             } else {
+                let elem_size_bytes = self.module_lowerer.elem_stride_bytes(elem_ty);
                 let id = self
                     .module_lowerer
                     .intern_named_type(&aname, false, false, false, 2, 16, 8);
@@ -443,7 +396,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
                     id,
                     &gift_ir::types::IrCompoundLayout::Array {
                         elem: elem_ty,
-                        elem_size_bytes: 8,
+                        elem_size_bytes,
                         len: Some(len_u32),
                     },
                 );
@@ -1013,6 +966,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
             let slice_ty = if let Some(&id) = self.module_lowerer.type_by_name.get(&sname) {
                 id
             } else {
+                let elem_size_bytes = self.module_lowerer.elem_stride_bytes(elem_ty);
                 let id = self
                     .module_lowerer
                     .intern_named_type(&sname, false, false, false, 2, 16, 8);
@@ -1020,7 +974,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
                     id,
                     &gift_ir::types::IrCompoundLayout::Slice {
                         elem: elem_ty,
-                        elem_size_bytes: 8,
+                        elem_size_bytes,
                     },
                 );
                 id
@@ -1082,11 +1036,17 @@ impl<'m, 's> FnLowerer<'m, 's> {
             });
 
         let (callee_id, ret_ty) = resolved.unwrap_or_else(|| {
-            let msg = format!(
-                "unresolved call target `{callee_name}` in `{}`",
-                self.fn_name
-            );
-            self.module_lowerer.push_diag(span, msg);
+            if !self
+                .module_lowerer
+                .generic_fn_decls
+                .contains_key(effective_name)
+            {
+                let msg = format!(
+                    "unresolved call target `{callee_name}` in `{}`",
+                    self.fn_name
+                );
+                self.module_lowerer.push_diag(span, msg);
+            }
             let fn_def_id = self.module_lowerer.register_fn_sig(
                 callee_name.to_string(),
                 vec![TY_I64; args.len()],

@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use gift_ir::diag::DiagCode;
 use gift_ir::types::IrCompoundLayout;
 use gift_ir::upq::OpCode;
 use gift_syntax::lower::lower_source_file;
@@ -120,5 +122,166 @@ fn main() -> Int {
         arena
             .validate_typed(m)
             .expect("semantic validation should succeed");
+    }
+}
+
+#[test]
+fn polymorphic_recursion_terminates_with_hb04_diagnostic() {
+    let src = r#"
+type Wrap<T> {
+    val: T
+}
+
+fn poly<T>(x: T) -> Int {
+    poly(Wrap { val: x })
+}
+
+fn main() -> Int {
+    poly(1)
+}
+"#;
+    let parsed = parse(src);
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "parse diagnostics: {:?}",
+        parsed.diagnostics
+    );
+    let lowered = lower_source_file("poly_rec_hb04_test", &parsed.cst, src);
+    assert!(
+        lowered
+            .diagnostics
+            .iter()
+            .any(|d| d.code == DiagCode::ETypPolyRecursion),
+        "expected HB-04 ETypPolyRecursion diagnostic, got {:?}",
+        lowered.diagnostics
+    );
+    assert!(
+        !lowered
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("unresolved call target")),
+        "unexpected spurious unresolved-call diagnostic: {:?}",
+        lowered.diagnostics
+    );
+    assert!(
+        lowered.module.functions.len() <= 20,
+        "monomorphization queue must terminate within MAX_MONO_DEPTH, got {} functions",
+        lowered.module.functions.len()
+    );
+}
+
+#[test]
+fn nonscalar_compound_layouts_compute_real_sizes_and_offsets() {
+    let src = r#"
+type Pair16 {
+    a: I64
+    b: I64
+}
+
+type PayloadMsg =
+    | Big { p: Pair16, tag_ext: I64 }
+    | Empty
+
+fn check_layouts(
+    bytes: Array<U8, 4>,
+    words: Slice<I32>,
+    tup: (Pair16, I64),
+    msg: PayloadMsg
+) -> Int {
+    len(bytes) + len(words)
+}
+"#;
+    let parsed = parse(src);
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "parse diagnostics: {:?}",
+        parsed.diagnostics
+    );
+    let lowered = lower_source_file("real_layout_test", &parsed.cst, src);
+    assert!(
+        lowered.diagnostics.is_empty(),
+        "lower diags: {:?}",
+        lowered.diagnostics
+    );
+    let m = &lowered.module;
+
+    let bytes_ty = m
+        .types
+        .iter()
+        .find(|t| t.name == "Array<U8, 4>")
+        .expect("Array<U8, 4>");
+    match m.compound_layout_of(bytes_ty.id) {
+        Some(IrCompoundLayout::Array {
+            elem_size_bytes,
+            len,
+            ..
+        }) => {
+            assert_eq!(elem_size_bytes, 1, "U8 array stride must be 1 byte");
+            assert_eq!(len, Some(4));
+        }
+        other => panic!("expected Array layout for Array<U8, 4>, got {other:?}"),
+    }
+
+    let words_ty = m
+        .types
+        .iter()
+        .find(|t| t.name == "Slice<I32>")
+        .expect("Slice<I32>");
+    match m.compound_layout_of(words_ty.id) {
+        Some(IrCompoundLayout::Slice {
+            elem_size_bytes, ..
+        }) => {
+            assert_eq!(elem_size_bytes, 4, "I32 slice stride must be 4 bytes");
+        }
+        other => panic!("expected Slice layout for Slice<I32>, got {other:?}"),
+    }
+
+    let tup_ty = m
+        .types
+        .iter()
+        .find(|t| t.name == "Tuple<Pair16, I64>")
+        .expect("Tuple<Pair16, I64>");
+    match m.compound_layout_of(tup_ty.id) {
+        Some(IrCompoundLayout::Struct {
+            fields,
+            size_bytes,
+            align_bytes,
+        }) => {
+            assert_eq!(fields.len(), 2);
+            assert_eq!(fields[0].byte_offset, 0);
+            assert_eq!(fields[0].byte_size, 16);
+            assert_eq!(fields[1].byte_offset, 16);
+            assert_eq!(fields[1].byte_size, 8);
+            assert_eq!(size_bytes, 24);
+            assert_eq!(align_bytes, 8);
+        }
+        other => panic!("expected Struct layout for Tuple<Pair16, I64>, got {other:?}"),
+    }
+
+    let msg_ty = m
+        .types
+        .iter()
+        .find(|t| t.name == "PayloadMsg")
+        .expect("PayloadMsg enum");
+    match m.compound_layout_of(msg_ty.id) {
+        Some(IrCompoundLayout::Enum {
+            variants,
+            size_bytes,
+            align_bytes,
+        }) => {
+            assert_eq!(size_bytes, 32, "8B tag + 16B Pair16 + 8B I64 = 32B");
+            assert_eq!(align_bytes, 8);
+            let big = variants
+                .iter()
+                .find(|v| v.name == "Big")
+                .expect("Big variant");
+            assert_eq!(big.payload_fields.len(), 2);
+            assert_eq!(big.payload_fields[0].byte_offset, 8);
+            assert_eq!(big.payload_fields[0].byte_size, 16);
+            assert_eq!(big.payload_fields[1].byte_offset, 24);
+            assert_eq!(big.payload_fields[1].byte_size, 8);
+            assert_eq!(big.payload_size_bytes, 24);
+        }
+        other => panic!("expected Enum layout for PayloadMsg, got {other:?}"),
     }
 }

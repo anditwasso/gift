@@ -40,6 +40,8 @@ const PF_R: u32 = 4;
 const ET_EXEC: u16 = 2;
 const EV_CURRENT: u32 = 1;
 const ELF64_A64_BSS_ARENA_SIZE: u64 = 0x1_0000;
+const ELF64_A64_BSS_ARENA_LIMIT: u64 = ELF64_A64_BSS_ARENA_SIZE - 8;
+const A64_UOFF8_MAX_BYTES: u32 = 4095 * 8;
 
 /// Linux AArch64 `SYS_write` syscall number (`x8 = 64`).
 pub const LINUX_A64_SYS_WRITE: u16 = 64;
@@ -336,6 +338,10 @@ macro_rules! a64_emit_table {
     };
     (uoff8: $($name:ident => $op:expr),* $(,)?) => {
         $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, rt: A64Reg, rn: A64Reg, byte_offset: u32) {
+            debug_assert!(
+                (byte_offset & 7) == 0 && byte_offset <= A64_UOFF8_MAX_BYTES,
+                "AArch64 uoff8 byte_offset {byte_offset} out of 0..=32760 8-byte-aligned range"
+            );
             self.emit_imm12($op, rt, rn, ((byte_offset / 8) & 0xFFF) as u16);
         })*
     };
@@ -453,6 +459,30 @@ impl A64Emitter {
     );
     a64_emit_table!(imm12: add_imm => 0x9100_0000, sub_imm => 0xD100_0000, strb_uoff => 0x3900_0000);
     a64_emit_table!(uoff8: str_uoff => 0xF900_0000, ldr_uoff => 0xF940_0000);
+
+    /// Loads `rt` from `[base + byte_offset]`, falling back to `scratch` address calculation
+    /// when `byte_offset` exceeds AArch64's 32,760-byte `imm12 * 8` unsigned-offset limit.
+    pub fn ldr_mem_at(&mut self, rt: A64Reg, base: A64Reg, byte_offset: u64, scratch: A64Reg) {
+        if byte_offset <= u64::from(A64_UOFF8_MAX_BYTES) && (byte_offset & 7) == 0 {
+            self.ldr_uoff(rt, base, byte_offset as u32);
+        } else {
+            self.mov_imm64(scratch, byte_offset);
+            self.add(scratch, base, scratch);
+            self.ldr_uoff(rt, scratch, 0);
+        }
+    }
+
+    /// Stores `rt` to `[base + byte_offset]`, falling back to `scratch` address calculation
+    /// when `byte_offset` exceeds AArch64's 32,760-byte `imm12 * 8` unsigned-offset limit.
+    pub fn str_mem_at(&mut self, rt: A64Reg, base: A64Reg, byte_offset: u64, scratch: A64Reg) {
+        if byte_offset <= u64::from(A64_UOFF8_MAX_BYTES) && (byte_offset & 7) == 0 {
+            self.str_uoff(rt, base, byte_offset as u32);
+        } else {
+            self.mov_imm64(scratch, byte_offset);
+            self.add(scratch, base, scratch);
+            self.str_uoff(rt, scratch, 0);
+        }
+    }
     a64_emit_table!(unscaled: stur => 0xF800_0000, ldur => 0xF840_0000);
     a64_emit_table!(pair: stp_pre => 0xA980_0000, ldp_post => 0xA8C0_0000);
     a64_emit_table!(br26: b => 0x1400_0000, bl => 0x9400_0000);
@@ -1425,6 +1455,25 @@ impl<'a> LowerCtx<'a> {
         Ok(())
     }
 
+    /// Allocates `alloc_bytes` from the 64 KiB static `.bss` bump arena into `A64Reg::X11`,
+    /// trapping to `self.trap_label` on overflow (clobbers `X9`, `X10`, `X11`, `X12`).
+    fn emit_bss_bump_alloc(&mut self, alloc_bytes: u64) {
+        self.asm.adrp_bss(A64Reg::X11);
+        if alloc_bytes > ELF64_A64_BSS_ARENA_LIMIT {
+            self.asm.b(self.trap_label);
+            return;
+        }
+        self.asm.ldr_uoff(A64Reg::X12, A64Reg::X11, 0);
+        self.asm.mov_imm64(A64Reg::X10, alloc_bytes);
+        self.asm.add(A64Reg::X10, A64Reg::X12, A64Reg::X10);
+        self.asm.mov_imm64(A64Reg::X9, ELF64_A64_BSS_ARENA_LIMIT);
+        self.asm.cmp(A64Reg::X10, A64Reg::X9);
+        self.asm.b_cond(A64Cond::Hi, self.trap_label);
+        self.asm.str_uoff(A64Reg::X10, A64Reg::X11, 0);
+        self.asm.add_imm(A64Reg::X11, A64Reg::X11, 8);
+        self.asm.add(A64Reg::X11, A64Reg::X11, A64Reg::X12);
+    }
+
     fn load_pair(&mut self, a: u32, b: u32) -> Result<(), A64Error> {
         self.load_operand(a, A64Reg::X9)?;
         self.load_operand(b, A64Reg::X10)
@@ -1743,27 +1792,23 @@ impl<'a> LowerCtx<'a> {
                     crate::backend_common::decode_agg_or_enum_operands(self.arena, node, op)
                         .map_err(A64Error::OutOfBounds)?;
                 let alloc_bytes = (field_ids.len().max(1) as u64).saturating_mul(8);
-                self.asm.adrp_bss(R::X11);
-                self.asm.ldr_uoff(R::X12, R::X11, 0);
-                self.asm.mov_imm64(R::X10, alloc_bytes);
-                self.asm.add(R::X10, R::X12, R::X10);
-                self.asm.str_uoff(R::X10, R::X11, 0);
-                self.asm.add_imm(R::X11, R::X11, 8);
-                self.asm.add(R::X11, R::X11, R::X12);
+                self.emit_bss_bump_alloc(alloc_bytes);
                 for (i, field_id) in field_ids.into_iter().enumerate() {
                     self.load_operand(field_id, R::X9)?;
-                    let byte_off = u32::try_from(i.saturating_mul(8))
-                        .map_err(|_| A64Error::FrameTooLarge(i.saturating_mul(8)))?;
-                    self.asm.str_uoff(R::X9, R::X11, byte_off);
+                    let byte_off = (i as u64)
+                        .checked_mul(8)
+                        .ok_or_else(|| A64Error::FrameTooLarge(i.saturating_mul(8)))?;
+                    self.asm.str_mem_at(R::X9, R::X11, byte_off, R::X10);
                 }
                 self.store_result(node_idx, R::X11)?;
             }
 
             OpCode::StructProj | OpCode::TupleProj => {
-                let byte_off = u32::try_from((node.b as usize).saturating_mul(8))
-                    .map_err(|_| A64Error::FrameTooLarge((node.b as usize).saturating_mul(8)))?;
+                let byte_off = u64::from(node.b)
+                    .checked_mul(8)
+                    .ok_or_else(|| A64Error::FrameTooLarge((node.b as usize).saturating_mul(8)))?;
                 self.load_operand(node.a, R::X9)?;
-                self.asm.ldr_uoff(R::X9, R::X9, byte_off);
+                self.asm.ldr_mem_at(R::X9, R::X9, byte_off, R::X10);
                 self.store_result(node_idx, R::X9)?;
             }
 
@@ -1777,13 +1822,7 @@ impl<'a> LowerCtx<'a> {
 
             OpCode::Alloc => {
                 let alloc_bytes = u64::from(node.a.max(1)).saturating_mul(8);
-                self.asm.adrp_bss(R::X11);
-                self.asm.ldr_uoff(R::X12, R::X11, 0);
-                self.asm.mov_imm64(R::X10, alloc_bytes);
-                self.asm.add(R::X10, R::X12, R::X10);
-                self.asm.str_uoff(R::X10, R::X11, 0);
-                self.asm.add_imm(R::X11, R::X11, 8);
-                self.asm.add(R::X11, R::X11, R::X12);
+                self.emit_bss_bump_alloc(alloc_bytes);
                 self.store_result(node_idx, R::X11)?;
             }
 
@@ -1795,20 +1834,16 @@ impl<'a> LowerCtx<'a> {
                 )
                 .map_err(A64Error::OutOfBounds)?;
                 let alloc_bytes = (payload.len().saturating_add(1) as u64).saturating_mul(8);
-                self.asm.adrp_bss(R::X11);
-                self.asm.ldr_uoff(R::X12, R::X11, 0);
-                self.asm.mov_imm64(R::X10, alloc_bytes);
-                self.asm.add(R::X10, R::X12, R::X10);
-                self.asm.str_uoff(R::X10, R::X11, 0);
-                self.asm.add_imm(R::X11, R::X11, 8);
-                self.asm.add(R::X11, R::X11, R::X12);
+                self.emit_bss_bump_alloc(alloc_bytes);
                 self.asm.mov_imm64(R::X9, u64::from(node.a));
                 self.asm.str_uoff(R::X9, R::X11, 0);
                 for (i, field_id) in payload.into_iter().enumerate() {
                     self.load_operand(field_id, R::X9)?;
-                    let byte_off = u32::try_from((i + 1).saturating_mul(8))
-                        .map_err(|_| A64Error::FrameTooLarge((i + 1).saturating_mul(8)))?;
-                    self.asm.str_uoff(R::X9, R::X11, byte_off);
+                    let byte_off = (i as u64)
+                        .checked_add(1)
+                        .and_then(|v| v.checked_mul(8))
+                        .ok_or_else(|| A64Error::FrameTooLarge((i + 1).saturating_mul(8)))?;
+                    self.asm.str_mem_at(R::X9, R::X11, byte_off, R::X10);
                 }
                 self.store_result(node_idx, R::X11)?;
             }
@@ -1820,14 +1855,16 @@ impl<'a> LowerCtx<'a> {
             }
 
             OpCode::EnumPayload => {
-                let byte_off = u32::try_from((node.b as usize).saturating_add(1).saturating_mul(8))
-                    .map_err(|_| {
+                let byte_off = u64::from(node.b)
+                    .checked_add(1)
+                    .and_then(|v| v.checked_mul(8))
+                    .ok_or_else(|| {
                         A64Error::FrameTooLarge(
                             (node.b as usize).saturating_add(1).saturating_mul(8),
                         )
                     })?;
                 self.load_operand(node.a, R::X9)?;
-                self.asm.ldr_uoff(R::X9, R::X9, byte_off);
+                self.asm.ldr_mem_at(R::X9, R::X9, byte_off, R::X10);
                 self.store_result(node_idx, R::X9)?;
             }
 
@@ -1839,22 +1876,18 @@ impl<'a> LowerCtx<'a> {
                 )
                 .map_err(A64Error::OutOfBounds)?;
                 let alloc_bytes = ((2 + elems.len()) as u64).saturating_mul(8);
-                self.asm.adrp_bss(R::X11);
-                self.asm.ldr_uoff(R::X12, R::X11, 0);
-                self.asm.mov_imm64(R::X10, alloc_bytes);
-                self.asm.add(R::X10, R::X12, R::X10);
-                self.asm.str_uoff(R::X10, R::X11, 0);
-                self.asm.add_imm(R::X11, R::X11, 8);
-                self.asm.add(R::X11, R::X11, R::X12);
+                self.emit_bss_bump_alloc(alloc_bytes);
                 self.asm.add_imm(R::X9, R::X11, 16);
                 self.asm.str_uoff(R::X9, R::X11, 0);
                 self.asm.mov_imm64(R::X9, elems.len() as u64);
                 self.asm.str_uoff(R::X9, R::X11, 8);
                 for (i, elem_id) in elems.into_iter().enumerate() {
                     self.load_operand(elem_id, R::X9)?;
-                    let byte_off = u32::try_from((i + 2).saturating_mul(8))
-                        .map_err(|_| A64Error::FrameTooLarge((i + 2).saturating_mul(8)))?;
-                    self.asm.str_uoff(R::X9, R::X11, byte_off);
+                    let byte_off = (i as u64)
+                        .checked_add(2)
+                        .and_then(|v| v.checked_mul(8))
+                        .ok_or_else(|| A64Error::FrameTooLarge((i + 2).saturating_mul(8)))?;
+                    self.asm.str_mem_at(R::X9, R::X11, byte_off, R::X10);
                 }
                 self.store_result(node_idx, R::X11)?;
             }
@@ -1864,7 +1897,7 @@ impl<'a> LowerCtx<'a> {
                 self.load_operand(node.b, R::X10)?;
                 self.asm.ldr_uoff(R::X11, R::X9, 8);
                 self.asm.cmp(R::X10, R::X11);
-                self.asm.b_cond(A64Cond::Hi, self.trap_label);
+                self.asm.b_cond(A64Cond::Cs, self.trap_label);
                 self.asm.ldr_uoff(R::X9, R::X9, 0);
                 self.asm.mov_imm64(R::X12, 3);
                 self.asm.lslv(R::X10, R::X10, R::X12);
@@ -1873,13 +1906,7 @@ impl<'a> LowerCtx<'a> {
             }
 
             OpCode::SliceNew => {
-                self.asm.adrp_bss(R::X11);
-                self.asm.ldr_uoff(R::X12, R::X11, 0);
-                self.asm.mov_imm64(R::X10, 16);
-                self.asm.add(R::X10, R::X12, R::X10);
-                self.asm.str_uoff(R::X10, R::X11, 0);
-                self.asm.add_imm(R::X11, R::X11, 8);
-                self.asm.add(R::X11, R::X11, R::X12);
+                self.emit_bss_bump_alloc(16);
                 self.load_operand(node.a, R::X9)?;
                 self.asm.str_uoff(R::X9, R::X11, 0);
                 self.load_operand(node.b, R::X9)?;
@@ -1930,21 +1957,18 @@ impl<'a> LowerCtx<'a> {
                 {
                     let bytes = s.as_bytes();
                     let alloc_bytes = ((2 + bytes.len()) as u64).saturating_mul(8);
-                    self.asm.adrp_bss(R::X11);
-                    self.asm.ldr_uoff(R::X12, R::X11, 0);
-                    self.asm.mov_imm64(R::X10, alloc_bytes);
-                    self.asm.add(R::X10, R::X12, R::X10);
-                    self.asm.str_uoff(R::X10, R::X11, 0);
-                    self.asm.add_imm(R::X11, R::X11, 8);
-                    self.asm.add(R::X11, R::X11, R::X12);
+                    self.emit_bss_bump_alloc(alloc_bytes);
                     self.asm.add_imm(R::X9, R::X11, 16);
                     self.asm.str_uoff(R::X9, R::X11, 0);
                     self.asm.mov_imm64(R::X9, bytes.len() as u64);
                     self.asm.str_uoff(R::X9, R::X11, 8);
                     for (i, &b) in bytes.iter().enumerate() {
                         self.asm.mov_imm64(R::X9, u64::from(b));
-                        let byte_off = u32::try_from((i + 2).saturating_mul(8)).unwrap_or(16);
-                        self.asm.str_uoff(R::X9, R::X11, byte_off);
+                        let byte_off = (i as u64)
+                            .checked_add(2)
+                            .and_then(|v| v.checked_mul(8))
+                            .ok_or_else(|| A64Error::FrameTooLarge((i + 2).saturating_mul(8)))?;
+                        self.asm.str_mem_at(R::X9, R::X11, byte_off, R::X10);
                     }
                     self.store_result(node_idx, R::X11)?;
                 } else {

@@ -1,5 +1,5 @@
-#![forbid(unsafe_code)]
 // SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
 #![allow(clippy::needless_lifetimes, clippy::collapsible_match)]
 //! CST-to-GPQ-SSA (`UpqModule`) lowering pass for Gift Core v1.0 (`gift-syntax`).
 //!
@@ -453,6 +453,7 @@ struct PendingFn<'a> {
     zone: ZoneTag,
     node: &'a CstNode,
     type_subst: BTreeMap<String, TypeId>,
+    mono_depth: usize,
 }
 
 const MAX_MONO_DEPTH: usize = 16;
@@ -632,12 +633,15 @@ impl<'m, 's> FnLowerer<'m, 's> {
     fn alloc_stack_slot(&mut self, ty: TypeId, mult: MultGrade, span: DebugSpan) -> NodeId {
         let slot_idx = self.next_slot_idx;
         self.next_slot_idx = self.next_slot_idx.saturating_add(1);
+        let (raw_size, raw_align) = self.module_lowerer.type_size_and_align(ty);
+        let slot_size = raw_size.max(1);
+        let slot_align = raw_align.max(1);
         self.emit_inline(
             OpCode::StackSlot,
             UnwindTier::NoUnwind,
             mult,
             NodeFlags::EMPTY,
-            [slot_idx, 8, 8],
+            [slot_idx, slot_size, slot_align],
             ty,
             span,
         )

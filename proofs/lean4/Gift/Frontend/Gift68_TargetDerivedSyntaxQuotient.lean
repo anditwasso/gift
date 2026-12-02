@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-CONST-00) @spec(SPEC-INFO-02)
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 import Gift.Core.Gift59_ParetoOptimalityFoundations

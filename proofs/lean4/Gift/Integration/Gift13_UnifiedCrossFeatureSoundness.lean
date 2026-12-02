@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-CONST-00) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-! Gift13: Unified Cross-Feature Soundness (Core λ_Gift, Heap, EffRow, Mode 3 IFC). -/
 

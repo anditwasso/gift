@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Embedded 58-module `std.*` runtime registry, 10-industry domain capability
 //! descriptors, and fail-closed Deno-style `CapabilityGate`.
 

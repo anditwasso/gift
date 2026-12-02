@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-! # Gift26: Liveness, Well-Founded Termination (`decreases`), `LeadsTo`,
     and Weak/Strong Fairness (`WF1`/`SF1`) -/

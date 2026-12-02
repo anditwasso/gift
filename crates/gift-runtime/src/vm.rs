@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! In-process deterministic `GPQ-SSA` virtual machine (`UpqVm`) executing
 //! [`gift_ir::module::UpqModule`] directly with checked integer arithmetic,
 //! step-budget metering, fail-closed capability gating, captured `stdout`,
@@ -480,10 +480,20 @@ const VM_HANDLE_TAG_MASK: u64 = 0xF000_0000_0000_0000;
 const VM_HANDLE_IDX_MASK: u64 = 0x0FFF_FFFF_FFFF_FFFF;
 const VM_SLICE_TAG: u64 = 0x2000_0000_0000_0000;
 const VM_ADDR_TAG: u64 = 0x3000_0000_0000_0000;
+/// Frozen `ArithFault::BoundsFault` trap code.
+const BOUNDS_FAULT: u16 = 0x0015;
+/// Deterministic VM heap quota exhaustion trap code (`DEFAULT_ARENA_MAX_BYTES`).
+const ARENA_QUOTA_FAULT: u16 = 0x0016;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VmAddrTarget {
-    Buf(usize, usize),
+    /// Buffer element address carrying parent slice upper bound and immutability flag.
+    Buf {
+        buf_id: usize,
+        offset: usize,
+        parent_end: usize,
+        read_only: bool,
+    },
     Agg(usize, usize),
 }
 
@@ -492,9 +502,11 @@ enum VmAddrTarget {
 struct ExecState {
     stdout: String,
     steps: u64,
+    arena_bytes: usize,
     aggregates: Vec<Vec<i64>>,
     buffers: Vec<Vec<i64>>,
-    slices: Vec<(usize, usize, usize)>,
+    str_buffers: BTreeMap<u32, usize>,
+    slices: Vec<(usize, usize, usize, bool)>,
     addrs: Vec<VmAddrTarget>,
     vectors: Vec<[i64; 4]>,
     effect_handlers: Vec<EffectHandlerFrame>,
@@ -504,28 +516,68 @@ struct ExecState {
 
 impl ExecState {
     #[inline]
+    fn charge_arena_words(&mut self, words: usize) -> Result<(), VmError> {
+        let bytes = words
+            .checked_mul(std::mem::size_of::<i64>())
+            .ok_or(VmError::Trap(ARENA_QUOTA_FAULT))?;
+        let next = self
+            .arena_bytes
+            .checked_add(bytes)
+            .ok_or(VmError::Trap(ARENA_QUOTA_FAULT))?;
+        if next > DEFAULT_ARENA_MAX_BYTES {
+            return Err(VmError::Trap(ARENA_QUOTA_FAULT));
+        }
+        self.arena_bytes = next;
+        Ok(())
+    }
+
+    fn intern_str_buffer(&mut self, sym_id: u32, text: &str) -> Result<usize, VmError> {
+        if let Some(&buf_id) = self.str_buffers.get(&sym_id) {
+            return Ok(buf_id);
+        }
+        self.charge_arena_words(text.len())?;
+        let bytes: Vec<i64> = text.bytes().map(i64::from).collect();
+        let buf_id = self.buffers.len();
+        self.buffers.push(bytes);
+        self.str_buffers.insert(sym_id, buf_id);
+        Ok(buf_id)
+    }
+
+    #[inline]
     fn alloc_slice(&mut self, elements: Vec<i64>) -> Result<i64, VmError> {
         let len = elements.len();
+        self.charge_arena_words(len)?;
         let buf_id = self.buffers.len();
         self.buffers.push(elements);
         let slice_id = self.slices.len();
-        self.slices.push((buf_id, 0, len));
+        self.slices.push((buf_id, 0, len, false));
         let tagged = VM_SLICE_TAG | (slice_id as u64);
         Ok(i64::from_le_bytes(tagged.to_le_bytes()))
     }
 
     #[inline]
-    fn alloc_subslice(&mut self, buf_id: usize, offset: usize, len: usize) -> Result<i64, VmError> {
+    fn alloc_subslice(
+        &mut self,
+        buf_id: usize,
+        offset: usize,
+        len: usize,
+        parent_end: usize,
+        read_only: bool,
+    ) -> Result<i64, VmError> {
         let buf_len = self
             .buffers
             .get(buf_id)
             .ok_or(VmError::Trap(u16::MAX))?
             .len();
-        if offset.checked_add(len).is_none_or(|end| end > buf_len) {
-            return Err(VmError::Trap(0x0015));
+        let effective_end = parent_end.min(buf_len);
+        if offset
+            .checked_add(len)
+            .is_none_or(|end| end > effective_end)
+        {
+            return Err(VmError::Trap(BOUNDS_FAULT));
         }
         let slice_id = self.slices.len();
-        self.slices.push((buf_id, offset, len));
+        self.slices.push((buf_id, offset, len, read_only));
         let tagged = VM_SLICE_TAG | (slice_id as u64);
         Ok(i64::from_le_bytes(tagged.to_le_bytes()))
     }
@@ -539,7 +591,7 @@ impl ExecState {
     }
 
     #[inline]
-    fn decode_slice(&self, raw: i64) -> Option<(usize, usize, usize)> {
+    fn decode_slice(&self, raw: i64) -> Option<(usize, usize, usize, bool)> {
         let u = u64::from_le_bytes(raw.to_le_bytes());
         if (u & VM_HANDLE_TAG_MASK) != VM_SLICE_TAG {
             return None;
@@ -958,18 +1010,28 @@ impl UpqVm {
                             let raw_ptr = read_val(&values, node.a)?;
                             if let Some(target) = state.decode_addr(raw_ptr) {
                                 values[idx] = match target {
-                                    VmAddrTarget::Buf(buf_id, off) => state
-                                        .buffers
-                                        .get(buf_id)
-                                        .and_then(|b| b.get(off))
-                                        .copied()
-                                        .ok_or(VmError::Trap(0x0015))?,
+                                    VmAddrTarget::Buf {
+                                        buf_id,
+                                        offset: off,
+                                        parent_end,
+                                        ..
+                                    } => {
+                                        if off >= parent_end {
+                                            return Err(VmError::Trap(BOUNDS_FAULT));
+                                        }
+                                        state
+                                            .buffers
+                                            .get(buf_id)
+                                            .and_then(|b| b.get(off))
+                                            .copied()
+                                            .ok_or(VmError::Trap(BOUNDS_FAULT))?
+                                    }
                                     VmAddrTarget::Agg(agg_id, fidx) => state
                                         .aggregates
                                         .get(agg_id)
                                         .and_then(|a| a.get(fidx))
                                         .copied()
-                                        .ok_or(VmError::Trap(0x0015))?,
+                                        .ok_or(VmError::Trap(BOUNDS_FAULT))?,
                                 };
                             } else {
                                 let slot_id =
@@ -985,12 +1047,20 @@ impl UpqVm {
                             let val = read_val(&values, node.b)?;
                             if let Some(target) = state.decode_addr(raw_ptr) {
                                 match target {
-                                    VmAddrTarget::Buf(buf_id, off) => {
+                                    VmAddrTarget::Buf {
+                                        buf_id,
+                                        offset: off,
+                                        parent_end,
+                                        read_only,
+                                    } => {
+                                        if read_only || off >= parent_end {
+                                            return Err(VmError::Trap(BOUNDS_FAULT));
+                                        }
                                         let slot = state
                                             .buffers
                                             .get_mut(buf_id)
                                             .and_then(|b| b.get_mut(off))
-                                            .ok_or(VmError::Trap(0x0015))?;
+                                            .ok_or(VmError::Trap(BOUNDS_FAULT))?;
                                         *slot = val;
                                     }
                                     VmAddrTarget::Agg(agg_id, fidx) => {
@@ -998,7 +1068,7 @@ impl UpqVm {
                                             .aggregates
                                             .get_mut(agg_id)
                                             .and_then(|a| a.get_mut(fidx))
-                                            .ok_or(VmError::Trap(0x0015))?;
+                                            .ok_or(VmError::Trap(BOUNDS_FAULT))?;
                                         *slot = val;
                                     }
                                 }
@@ -1018,6 +1088,7 @@ impl UpqVm {
                                 node.b,
                                 &[node.a, node.b, node.c],
                             )?;
+                            state.charge_arena_words(fields.len())?;
                             let h = i64::try_from(state.aggregates.len())
                                 .map_err(|_| VmError::Trap(u16::MAX))?;
                             state.aggregates.push(fields);
@@ -1041,6 +1112,7 @@ impl UpqVm {
                                 node.c,
                                 &[node.b, node.c],
                             )?;
+                            state.charge_arena_words(1usize.saturating_add(payload.len()))?;
                             let mut repr = Vec::with_capacity(1 + payload.len());
                             repr.push(i64::from(node.a));
                             repr.append(&mut payload);
@@ -1438,7 +1510,9 @@ impl UpqVm {
                             values[idx] = h;
                         }
                         OpCode::Alloc => {
-                            let sz = usize::try_from(node.a.max(1)).unwrap_or(1);
+                            let sz = usize::try_from(node.a.max(1))
+                                .map_err(|_| VmError::Trap(ARENA_QUOTA_FAULT))?;
+                            state.charge_arena_words(sz)?;
                             let h = i64::try_from(state.aggregates.len())
                                 .map_err(|_| VmError::Trap(u16::MAX))?;
                             state.aggregates.push(vec![0; sz]);
@@ -1446,26 +1520,38 @@ impl UpqVm {
                         }
                         OpCode::FieldAddr => {
                             let agg_id = usize::try_from(read_val(&values, node.a)?)
-                                .map_err(|_| VmError::Trap(0x0015))?;
+                                .map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
                             let fidx = node.b as usize;
-                            let agg = state.aggregates.get(agg_id).ok_or(VmError::Trap(0x0015))?;
+                            let agg = state
+                                .aggregates
+                                .get(agg_id)
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
                             if fidx >= agg.len() {
-                                return Err(VmError::Trap(0x0015));
+                                return Err(VmError::Trap(BOUNDS_FAULT));
                             }
                             values[idx] = state.alloc_addr(VmAddrTarget::Agg(agg_id, fidx));
                         }
                         OpCode::IndexAddr => {
                             let base_raw = read_val(&values, node.a)?;
                             let index = usize::try_from(read_val(&values, node.b)?)
-                                .map_err(|_| VmError::Trap(0x0015))?;
-                            if let Some((buf_id, offset, len)) = state.decode_slice(base_raw) {
-                                if index > len {
-                                    return Err(VmError::Trap(0x0015));
+                                .map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
+                            if let Some((buf_id, offset, len, read_only)) =
+                                state.decode_slice(base_raw)
+                            {
+                                if index >= len {
+                                    return Err(VmError::Trap(BOUNDS_FAULT));
                                 }
-                                values[idx] = state.alloc_addr(VmAddrTarget::Buf(
+                                let elem_off = offset
+                                    .checked_add(index)
+                                    .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                                let parent_end =
+                                    offset.checked_add(len).ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                                values[idx] = state.alloc_addr(VmAddrTarget::Buf {
                                     buf_id,
-                                    offset.saturating_add(index),
-                                ));
+                                    offset: elem_off,
+                                    parent_end,
+                                    read_only,
+                                });
                             } else if let Some(s) = resolve_vm_str_opt(
                                 cur_arena,
                                 module,
@@ -1473,15 +1559,20 @@ impl UpqVm {
                                 node.a,
                                 base_raw,
                             ) {
-                                let bytes: Vec<i64> = s.bytes().map(i64::from).collect();
-                                if index > bytes.len() {
-                                    return Err(VmError::Trap(0x0015));
+                                if index >= s.len() {
+                                    return Err(VmError::Trap(BOUNDS_FAULT));
                                 }
-                                let buf_id = state.buffers.len();
-                                state.buffers.push(bytes);
-                                values[idx] = state.alloc_addr(VmAddrTarget::Buf(buf_id, index));
+                                let sym_id = u32::try_from(base_raw)
+                                    .map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
+                                let buf_id = state.intern_str_buffer(sym_id, s)?;
+                                values[idx] = state.alloc_addr(VmAddrTarget::Buf {
+                                    buf_id,
+                                    offset: index,
+                                    parent_end: s.len(),
+                                    read_only: true,
+                                });
                             } else {
-                                return Err(VmError::Trap(0x0015));
+                                return Err(VmError::Trap(BOUNDS_FAULT));
                             }
                         }
                         OpCode::ArrayNew => {
@@ -1498,23 +1589,32 @@ impl UpqVm {
                         OpCode::SliceNew => {
                             let base_raw = read_val(&values, node.a)?;
                             let slice_len = usize::try_from(read_val(&values, node.b)?)
-                                .map_err(|_| VmError::Trap(0x0015))?;
-                            if let Some(VmAddrTarget::Buf(buf_id, off)) =
-                                state.decode_addr(base_raw)
+                                .map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
+                            if let Some(VmAddrTarget::Buf {
+                                buf_id,
+                                offset: off,
+                                parent_end,
+                                read_only,
+                            }) = state.decode_addr(base_raw)
                             {
-                                values[idx] = state.alloc_subslice(buf_id, off, slice_len)?;
-                            } else if let Some((buf_id, off, len)) = state.decode_slice(base_raw) {
-                                if slice_len > len {
-                                    return Err(VmError::Trap(0x0015));
-                                }
-                                values[idx] = state.alloc_subslice(buf_id, off, slice_len)?;
+                                values[idx] = state.alloc_subslice(
+                                    buf_id, off, slice_len, parent_end, read_only,
+                                )?;
+                            } else if let Some((buf_id, off, len, read_only)) =
+                                state.decode_slice(base_raw)
+                            {
+                                let parent_end =
+                                    off.checked_add(len).ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                                values[idx] = state.alloc_subslice(
+                                    buf_id, off, slice_len, parent_end, read_only,
+                                )?;
                             } else {
-                                return Err(VmError::Trap(0x0015));
+                                return Err(VmError::Trap(BOUNDS_FAULT));
                             }
                         }
                         OpCode::SliceLen => {
                             let base_raw = read_val(&values, node.a)?;
-                            if let Some((_, _, len)) = state.decode_slice(base_raw) {
+                            if let Some((_, _, len, _)) = state.decode_slice(base_raw) {
                                 values[idx] =
                                     i64::try_from(len).map_err(|_| VmError::Trap(u16::MAX))?;
                             } else if let Some(s) = resolve_vm_str_opt(
@@ -1527,23 +1627,26 @@ impl UpqVm {
                                 values[idx] =
                                     i64::try_from(s.len()).map_err(|_| VmError::Trap(u16::MAX))?;
                             } else {
-                                return Err(VmError::Trap(0x0015));
+                                return Err(VmError::Trap(BOUNDS_FAULT));
                             }
                         }
                         OpCode::SliceGet => {
                             let base_raw = read_val(&values, node.a)?;
                             let elem_idx = usize::try_from(read_val(&values, node.b)?)
-                                .map_err(|_| VmError::Trap(0x0015))?;
-                            if let Some((buf_id, off, len)) = state.decode_slice(base_raw) {
+                                .map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
+                            if let Some((buf_id, off, len, _)) = state.decode_slice(base_raw) {
                                 if elem_idx >= len {
-                                    return Err(VmError::Trap(0x0015));
+                                    return Err(VmError::Trap(BOUNDS_FAULT));
                                 }
+                                let pos = off
+                                    .checked_add(elem_idx)
+                                    .ok_or(VmError::Trap(BOUNDS_FAULT))?;
                                 values[idx] = state
                                     .buffers
                                     .get(buf_id)
-                                    .and_then(|b| b.get(off.saturating_add(elem_idx)))
+                                    .and_then(|b| b.get(pos))
                                     .copied()
-                                    .ok_or(VmError::Trap(0x0015))?;
+                                    .ok_or(VmError::Trap(BOUNDS_FAULT))?;
                             } else if let Some(s) = resolve_vm_str_opt(
                                 cur_arena,
                                 module,
@@ -1551,50 +1654,76 @@ impl UpqVm {
                                 node.a,
                                 base_raw,
                             ) {
-                                let b = *s.as_bytes().get(elem_idx).ok_or(VmError::Trap(0x0015))?;
+                                let b = *s
+                                    .as_bytes()
+                                    .get(elem_idx)
+                                    .ok_or(VmError::Trap(BOUNDS_FAULT))?;
                                 values[idx] = i64::from(b);
                             } else {
-                                return Err(VmError::Trap(0x0015));
+                                return Err(VmError::Trap(BOUNDS_FAULT));
                             }
                         }
                         OpCode::SliceSet => {
                             let base_raw = read_val(&values, node.a)?;
                             let elem_idx = usize::try_from(read_val(&values, node.b)?)
-                                .map_err(|_| VmError::Trap(0x0015))?;
+                                .map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
                             let new_val = read_val(&values, node.c)?;
-                            let (buf_id, off, len) =
-                                state.decode_slice(base_raw).ok_or(VmError::Trap(0x0015))?;
-                            if elem_idx >= len {
-                                return Err(VmError::Trap(0x0015));
+                            let (buf_id, off, len, read_only) = state
+                                .decode_slice(base_raw)
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                            if read_only || elem_idx >= len {
+                                return Err(VmError::Trap(BOUNDS_FAULT));
                             }
+                            let pos = off
+                                .checked_add(elem_idx)
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
                             let slot = state
                                 .buffers
                                 .get_mut(buf_id)
-                                .and_then(|b| b.get_mut(off.saturating_add(elem_idx)))
-                                .ok_or(VmError::Trap(0x0015))?;
+                                .and_then(|b| b.get_mut(pos))
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
                             *slot = new_val;
                             values[idx] = 0;
                         }
                         OpCode::MemCopy => {
                             let dst_raw = read_val(&values, node.a)?;
                             let src_raw = read_val(&values, node.b)?;
-                            if let (Some((d_id, d_off, d_len)), Some((s_id, s_off, s_len))) =
-                                (state.decode_slice(dst_raw), state.decode_slice(src_raw))
-                            {
-                                let count = d_len.min(s_len);
-                                let copied = state
-                                    .buffers
-                                    .get(s_id)
-                                    .and_then(|b| b.get(s_off..s_off + count))
-                                    .ok_or(VmError::Trap(0x0015))?
-                                    .to_vec();
-                                let dst_slice = state
-                                    .buffers
-                                    .get_mut(d_id)
-                                    .and_then(|b| b.get_mut(d_off..d_off + count))
-                                    .ok_or(VmError::Trap(0x0015))?;
-                                dst_slice.copy_from_slice(&copied);
+                            let (d_id, d_off, d_len, d_ro) = state
+                                .decode_slice(dst_raw)
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                            let (s_id, s_off, s_len, _) = state
+                                .decode_slice(src_raw)
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                            if d_ro {
+                                return Err(VmError::Trap(BOUNDS_FAULT));
                             }
+                            let count = if node.c == 0 || node.c == NodeId::NONE.raw() {
+                                d_len.min(s_len)
+                            } else {
+                                usize::try_from(read_val(&values, node.c)?)
+                                    .map_err(|_| VmError::Trap(BOUNDS_FAULT))?
+                            };
+                            if count > d_len || count > s_len {
+                                return Err(VmError::Trap(BOUNDS_FAULT));
+                            }
+                            let s_end = s_off
+                                .checked_add(count)
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                            let d_end = d_off
+                                .checked_add(count)
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                            let copied = state
+                                .buffers
+                                .get(s_id)
+                                .and_then(|b| b.get(s_off..s_end))
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?
+                                .to_vec();
+                            let dst_slice = state
+                                .buffers
+                                .get_mut(d_id)
+                                .and_then(|b| b.get_mut(d_off..d_end))
+                                .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                            dst_slice.copy_from_slice(&copied);
                             values[idx] = 0;
                         }
                         // Explicitly unsupported low-level closure/reuse/indirect-call ops.

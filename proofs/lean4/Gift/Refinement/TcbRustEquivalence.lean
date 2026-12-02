@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 /-!
 # L2 Wire-Constant Alignment Model (`GFC3-v1` & `VerdictMux`)
 

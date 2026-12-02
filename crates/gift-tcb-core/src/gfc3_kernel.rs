@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Aeneas-friendly pure `#![no_std]` verification kernel for `GFC3-v1 Raw` (`T2.5` extraction unit).
 //!
 //! Structured strictly without function pointers (`ExtCheckerFn`), const-generic byte readers,
@@ -21,7 +22,7 @@ const CAP_CLAUSES: usize = 512;
 const CAP_LITS: usize = 4096;
 const CAP_LIN_VARS: usize = 64;
 const CAP_LIN_STACK: usize = 128;
-const CAP_STEP_LITS: usize = 128;
+pub(crate) const CAP_STEP_LITS: usize = 128;
 
 /// Closed `ABI-S3` dispatch tag replacing open `ExtCheckerFn` function pointers in the pure kernel.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -80,7 +81,7 @@ enum EvalVal {
     AdtCtor(u32),
 }
 
-fn digests_equal_core(a: &[u8; 32], b: &[u8; 32]) -> bool {
+pub(crate) fn digests_equal_core(a: &[u8; 32], b: &[u8; 32]) -> bool {
     let mut diff = 0u8;
     let mut i = 0usize;
     while i < 32 {
@@ -98,7 +99,7 @@ fn digests_equal_core(a: &[u8; 32], b: &[u8; 32]) -> bool {
     diff == 0
 }
 
-fn read_u8_at(data: &[u8], pos: &mut usize) -> Result<u8, Gfc3Error> {
+pub(crate) fn read_u8_at(data: &[u8], pos: &mut usize) -> Result<u8, Gfc3Error> {
     let b = match data.get(*pos) {
         Some(&v) => v,
         None => return Err(Gfc3Error::TruncatedPayload),
@@ -133,7 +134,9 @@ fn read_bytes4(data: &[u8], off: usize, err: Gfc3Error) -> Result<[u8; 4], Gfc3E
         None => return Err(err),
     };
     let hi = read_bytes2(data, o2, err)?;
-    Ok([lo[0], lo[1], hi[0], hi[1]])
+    let [l0, l1] = lo;
+    let [h0, h1] = hi;
+    Ok([l0, l1, h0, h1])
 }
 
 fn read_bytes8(data: &[u8], off: usize, err: Gfc3Error) -> Result<[u8; 8], Gfc3Error> {
@@ -143,7 +146,9 @@ fn read_bytes8(data: &[u8], off: usize, err: Gfc3Error) -> Result<[u8; 8], Gfc3E
         None => return Err(err),
     };
     let b = read_bytes4(data, o4, err)?;
-    Ok([a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]])
+    let [a0, a1, a2, a3] = a;
+    let [b0, b1, b2, b3] = b;
+    Ok([a0, a1, a2, a3, b0, b1, b2, b3])
 }
 
 fn read_bytes32(data: &[u8], off: usize, err: Gfc3Error) -> Result<[u8; 32], Gfc3Error> {
@@ -237,7 +242,7 @@ pub fn decode_prefix_varint4_core(data: &[u8], pos: &mut usize) -> Result<u32, G
     Ok(val)
 }
 
-fn parse_header_core(input: &[u8]) -> Result<Gfc3Header, Gfc3Error> {
+pub(crate) fn parse_header_core(input: &[u8]) -> Result<Gfc3Header, Gfc3Error> {
     if input.len() < GFC3_HEADER_LEN {
         return Err(Gfc3Error::TruncatedHeader);
     }
@@ -272,7 +277,7 @@ fn parse_header_core(input: &[u8]) -> Result<Gfc3Header, Gfc3Error> {
     })
 }
 
-fn charge_fuel(fuel: &mut u64, cost: u64) -> Result<(), Gfc3Error> {
+pub(crate) fn charge_fuel(fuel: &mut u64, cost: u64) -> Result<(), Gfc3Error> {
     if *fuel < cost {
         return Err(Gfc3Error::QuotaExceeded);
     }
@@ -345,7 +350,7 @@ impl KernelLinearForm {
     }
 }
 
-struct KernelState {
+pub(crate) struct KernelState {
     terms: [KernelTerm; CAP_TERMS],
     inferred_sorts: [u8; CAP_TERMS],
     term_count: usize,
@@ -361,7 +366,7 @@ struct KernelState {
 }
 
 impl KernelState {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             terms: [KernelTerm::BoolConst(false); CAP_TERMS],
             inferred_sorts: [0xFF; CAP_TERMS],
@@ -463,7 +468,12 @@ impl KernelState {
         Ok(idx)
     }
 
-    fn push_clause(&mut self, lits: &[u32], len: usize, flags: u8) -> Result<(), Gfc3Error> {
+    pub(crate) fn push_clause(
+        &mut self,
+        lits: &[u32],
+        len: usize,
+        flags: u8,
+    ) -> Result<(), Gfc3Error> {
         let end = self
             .lit_count
             .checked_add(len)
@@ -530,11 +540,12 @@ impl KernelState {
             .ok_or(Gfc3Error::CapacityExceeded)
     }
 
-    fn check_lit(&self, lit: u32) -> Result<(), Gfc3Error> {
-        if ((lit >> 1) as usize) >= self.term_count {
+    pub(crate) fn check_lit(&mut self, lit: u32) -> Result<(), Gfc3Error> {
+        let tid = lit >> 1;
+        if (tid as usize) >= self.term_count {
             return Err(Gfc3Error::TermCycleOrOob);
         }
-        Ok(())
+        self.require_sort(tid, 0)
     }
 
     fn term_sort(&self, tid: u32) -> Option<u8> {
@@ -664,7 +675,7 @@ impl KernelState {
         Ok(())
     }
 
-    fn parse_section1(
+    pub(crate) fn parse_section1(
         &mut self,
         data: &[u8],
         pos: &mut usize,
@@ -700,6 +711,19 @@ impl KernelState {
                         return Err(Gfc3Error::InvalidSort(sort));
                     }
                     let sym_id = decode_prefix_varint4_core(data, pos)?;
+                    let mut prev = 0usize;
+                    while prev < tid {
+                        if let Some(KernelTerm::Var {
+                            sort: ps,
+                            sym_id: psym,
+                        }) = self.terms.get(prev).copied()
+                            && ps == sort
+                            && psym == sym_id
+                        {
+                            return Err(Gfc3Error::TermCycleOrOob);
+                        }
+                        prev += 1;
+                    }
                     KernelTerm::Var { sort, sym_id }
                 }
                 TERM_NOT => {
@@ -758,6 +782,7 @@ impl KernelState {
                     let ctor_tag = decode_prefix_varint4_core(data, pos)?;
                     let field_idx = decode_prefix_varint4_core(data, pos)?;
                     let arg = self.read_child_tid(data, pos, tid_u32)?;
+                    self.require_sort(arg, 2)?;
                     KernelTerm::AdtProj {
                         ctor_tag,
                         field_idx,
@@ -774,7 +799,7 @@ impl KernelState {
         Ok(())
     }
 
-    fn parse_section2(
+    pub(crate) fn parse_section2(
         &mut self,
         data: &[u8],
         pos: &mut usize,
@@ -812,7 +837,7 @@ impl KernelState {
         Ok(())
     }
 
-    fn exec_rup(
+    pub(crate) fn exec_rup(
         &mut self,
         data: &[u8],
         pos: &mut usize,
@@ -899,7 +924,7 @@ impl KernelState {
         Ok(lc == 0)
     }
 
-    fn exec_eq_chain(
+    pub(crate) fn exec_eq_chain(
         &mut self,
         data: &[u8],
         pos: &mut usize,
@@ -992,8 +1017,14 @@ impl KernelState {
                 ) if f1 == f2 && l1 == l2 && (l1 as usize) <= CAP_STEP_LITS => {
                     let mut i = 0usize;
                     while i < l1 as usize {
-                        let x = self.get_arg((s1 as usize) + i)?;
-                        let y = self.get_arg((s2 as usize) + i)?;
+                        let idx1 = (s1 as usize)
+                            .checked_add(i)
+                            .ok_or(Gfc3Error::CapacityExceeded)?;
+                        let idx2 = (s2 as usize)
+                            .checked_add(i)
+                            .ok_or(Gfc3Error::CapacityExceeded)?;
+                        let x = self.get_arg(idx1)?;
+                        let y = self.get_arg(idx2)?;
                         *pairs.get_mut(i).ok_or(Gfc3Error::CapacityExceeded)? = (x, y);
                         i += 1;
                     }
@@ -1015,8 +1046,14 @@ impl KernelState {
                 ) if ty1 == ty2 && c1 == c2 && l1 == l2 && (l1 as usize) <= CAP_STEP_LITS => {
                     let mut i = 0usize;
                     while i < l1 as usize {
-                        let x = self.get_arg((s1 as usize) + i)?;
-                        let y = self.get_arg((s2 as usize) + i)?;
+                        let idx1 = (s1 as usize)
+                            .checked_add(i)
+                            .ok_or(Gfc3Error::CapacityExceeded)?;
+                        let idx2 = (s2 as usize)
+                            .checked_add(i)
+                            .ok_or(Gfc3Error::CapacityExceeded)?;
+                        let x = self.get_arg(idx1)?;
+                        let y = self.get_arg(idx2)?;
                         *pairs.get_mut(i).ok_or(Gfc3Error::CapacityExceeded)? = (x, y);
                         i += 1;
                     }
@@ -1052,7 +1089,7 @@ impl KernelState {
         self.push_clause(&out, 1, 0)
     }
 
-    fn exec_adt_rule(
+    pub(crate) fn exec_adt_rule(
         &mut self,
         data: &[u8],
         pos: &mut usize,
@@ -1117,7 +1154,7 @@ impl KernelState {
         }
     }
 
-    fn exec_farkas(
+    pub(crate) fn exec_farkas(
         &mut self,
         data: &[u8],
         pos: &mut usize,
@@ -1158,6 +1195,8 @@ impl KernelState {
                     lf.add_const(coeff)?;
                 }
                 KernelTerm::Eq(a, b) if !neg => {
+                    self.require_sort(a, 1)?;
+                    self.require_sort(b, 1)?;
                     self.accumulate_linear(a, coeff, &mut lf, fuel)?;
                     self.accumulate_linear(b, neg_coeff, &mut lf, fuel)?;
                 }
@@ -1254,8 +1293,14 @@ impl KernelState {
                     }
                     let mut idx = 0usize;
                     while idx < l1 as usize {
-                        let x = self.get_arg((s1 as usize) + idx)?;
-                        let y = self.get_arg((s2 as usize) + idx)?;
+                        let i1 = (s1 as usize)
+                            .checked_add(idx)
+                            .ok_or(Gfc3Error::CapacityExceeded)?;
+                        let i2 = (s2 as usize)
+                            .checked_add(idx)
+                            .ok_or(Gfc3Error::CapacityExceeded)?;
+                        let x = self.get_arg(i1)?;
+                        let y = self.get_arg(i2)?;
                         let slot = stack.get_mut(sp).ok_or(Gfc3Error::CapacityExceeded)?;
                         let vx = vals
                             .get(x as usize)
@@ -1282,16 +1327,13 @@ impl KernelState {
         })
     }
 
-    fn exec_anti_taut(
+    fn eval_anti_taut_witness(
         &self,
         data: &[u8],
         pos: &mut usize,
-        sub5: u8,
+        require_premise: bool,
         fuel: &mut u64,
     ) -> Result<(), Gfc3Error> {
-        if sub5 != 0 {
-            return Err(Gfc3Error::InvalidStepSub5(sub5));
-        }
         let mut vals = [EvalVal::Unset; CAP_TERMS];
         let assign_count = decode_prefix_varint4_core(data, pos)? as usize;
         let mut a_idx = 0usize;
@@ -1373,7 +1415,10 @@ impl KernelState {
                     let mut all_set = true;
                     let mut k = 0usize;
                     while k < len as usize {
-                        let arg_tid = self.get_arg((start as usize) + k)?;
+                        let aidx = (start as usize)
+                            .checked_add(k)
+                            .ok_or(Gfc3Error::CapacityExceeded)?;
+                        let arg_tid = self.get_arg(aidx)?;
                         let arg_val = vals
                             .get(arg_tid as usize)
                             .copied()
@@ -1396,10 +1441,13 @@ impl KernelState {
             *slot = computed;
             i += 1;
         }
+        let mut checked_clauses = 0usize;
         let mut ci = 0usize;
         while ci < self.input_clause_count {
             let meta = *self.clauses.get(ci).ok_or(Gfc3Error::AntiTautFailed)?;
-            if (meta.flags & CLAUSE_FLAG_IS_PREMISE) != 0 {
+            let is_premise = (meta.flags & CLAUSE_FLAG_IS_PREMISE) != 0;
+            if is_premise == require_premise {
+                checked_clauses += 1;
                 let mut sat = false;
                 let mut li = 0usize;
                 while li < meta.len as usize {
@@ -1417,10 +1465,32 @@ impl KernelState {
             }
             ci += 1;
         }
+        if checked_clauses == 0 {
+            return Err(Gfc3Error::AntiTautFailed);
+        }
         Ok(())
     }
 
-    fn exec_del(
+    pub(crate) fn exec_anti_taut(
+        &self,
+        data: &[u8],
+        pos: &mut usize,
+        sub5: u8,
+        fuel: &mut u64,
+    ) -> Result<(), Gfc3Error> {
+        if sub5 == 0 {
+            self.eval_anti_taut_witness(data, pos, true, fuel)
+        } else if sub5 == 1 {
+            // Dual-witness mode: w_sat satisfies all premise clauses (P),
+            // and w_viol satisfies all non-premise / negated-goal clauses (!G).
+            self.eval_anti_taut_witness(data, pos, true, fuel)?;
+            self.eval_anti_taut_witness(data, pos, false, fuel)
+        } else {
+            Err(Gfc3Error::InvalidStepSub5(sub5))
+        }
+    }
+
+    pub(crate) fn exec_del(
         &mut self,
         data: &[u8],
         pos: &mut usize,
@@ -1453,10 +1523,11 @@ impl KernelState {
     }
 
     fn read_term_list(
-        &self,
+        &mut self,
         data: &[u8],
         pos: &mut usize,
         out: &mut [u32; CAP_STEP_LITS],
+        fuel: &mut u64,
     ) -> Result<usize, Gfc3Error> {
         let count = decode_prefix_varint4_core(data, pos)? as usize;
         if count > CAP_STEP_LITS {
@@ -1464,10 +1535,12 @@ impl KernelState {
         }
         let mut i = 0usize;
         while i < count {
+            charge_fuel(fuel, 1)?;
             let t = decode_prefix_varint4_core(data, pos)?;
             if (t as usize) >= self.term_count {
                 return Err(Gfc3Error::TermCycleOrOob);
             }
+            self.require_sort(t, 1)?;
             let slot = out.get_mut(i).ok_or(Gfc3Error::CapacityExceeded)?;
             *slot = t;
             i += 1;
@@ -1475,7 +1548,7 @@ impl KernelState {
         Ok(count)
     }
 
-    fn exec_res_cons(
+    pub(crate) fn exec_res_cons(
         &mut self,
         data: &[u8],
         pos: &mut usize,
@@ -1487,13 +1560,14 @@ impl KernelState {
             return Err(Gfc3Error::InvalidStepSub5(sub5));
         }
         let mut in_terms = [0u32; CAP_STEP_LITS];
-        let in_count = self.read_term_list(data, pos, &mut in_terms)?;
+        let in_count = self.read_term_list(data, pos, &mut in_terms, fuel)?;
         let mut out_terms = [0u32; CAP_STEP_LITS];
-        let out_count = self.read_term_list(data, pos, &mut out_terms)?;
+        let out_count = self.read_term_list(data, pos, &mut out_terms, fuel)?;
         let budget_term = decode_prefix_varint4_core(data, pos)?;
         if (budget_term as usize) >= self.term_count {
             return Err(Gfc3Error::TermCycleOrOob);
         }
+        self.require_sort(budget_term, 1)?;
         let proof_cid = decode_prefix_varint4_core(data, pos)?;
         let meta = self.get_clause_meta(proof_cid)?;
         if meta.len != 1 {
@@ -1504,7 +1578,12 @@ impl KernelState {
             return Err(Gfc3Error::ResConsFailed);
         }
         let (lhs, rhs) = match self.get_term(lit >> 1)? {
-            KernelTerm::Le(a, b) | KernelTerm::Eq(a, b) => (a, b),
+            KernelTerm::Le(a, b) => (a, b),
+            KernelTerm::Eq(a, b) => {
+                self.require_sort(a, 1)?;
+                self.require_sort(b, 1)?;
+                (a, b)
+            }
             _ => return Err(Gfc3Error::ResConsFailed),
         };
         let mut lf = KernelLinearForm::new();

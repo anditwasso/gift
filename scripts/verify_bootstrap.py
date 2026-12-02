@@ -1,24 +1,34 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Stage-1 / Stage-2 Self-Hosting Bootstrap Verification Pipeline for Gift's 3-Zone Compiler.
+"""Stage-0 Determinism & 4-Target Execution Parity Verification Pipeline for Gift's Compiler Fixture.
+
+Honest Scope Boundary:
+  This script verifies Stage-0 Rust `giftc` build determinism and 4-target execution parity
+  on `compiler/bootstrap_driver.gift` plus `giftc check` across all 10 `compiler/**/*.gift` files.
+  It does NOT perform true Stage-1 -> Stage-2 -> Stage-3 end-to-end self-compilation or
+  independent two-compiler Wheeler Diverse Double-Compiling (true self-hosting remains OPEN
+  under `GAP-V3-02` in `OPEN_GAPS.md`).
 
 Verifies:
   1. All 10 `compiler/**/*.gift` modules (9 Zone A/B/C modules + `compiler/bootstrap_driver.gift`)
      pass `giftc check` with 0 errors.
-  2. Stage-1 compilation of `compiler/bootstrap_driver.gift` to:
-       - Native Linux x86-64 `elf64` (0-rustc)
+  2. Stage-0 Pass 1 compilation of `compiler/bootstrap_driver.gift` to:
+       - Native Linux x86-64 `elf64` (0-rustc) and host `pe64` on Windows
        - `wasm` (Wasm32 1.0)
        - `rust0` (ejected Rust-0 compiled with `rustc --edition 2024 -C opt-level=3 -D warnings`)
        - Wall 2 `gfc3` proof certificate verified by `gift-verifier`
-  3. Live cross-target execution parity across:
-       - Stage-1 native `elf64`
-       - Stage-1 `rust0` native binary
-       - Stage-1 `wasm` via `/usr/bin/node` (`WebAssembly.instantiate`)
+  3. Live 4-target execution parity across:
+       - Native host binary (`elf64` or `pe64`)
+       - `rust0` native binary
+       - `wasm` via Node.js (`WebAssembly.instantiate`)
        - Reference `giftc run` (UpqVm)
-     Asserts 100% identical non-zero deterministic verdict across all targets.
-  4. Stage-2 clean Pass 2 reproducibility:
-     Re-compiles `compiler/bootstrap_driver.gift` in a clean directory and asserts
-     bit-exact SHA-256 identity between Pass 1 and Pass 2 for `elf64`, `wasm`, `gfc3`, and `rust0`.
+     Asserts 100% identical non-zero deterministic verdict across all 4 targets.
+  4. Stage-0 clean Pass 2 determinism:
+     Re-compiles `compiler/bootstrap_driver.gift` with the same Stage-0 `giftc` in a clean
+     directory and asserts bit-exact SHA-256 identity between Pass 1 and Pass 2 for
+     `elf64`, `wasm`, `gfc3`, and `rust0`.
+  5. Stage-0 `gift-ops ddc` harness smoke check (verifies exit verdict parity; true Wheeler DDC
+     and Stage-1/2/3 self-hosting remain OPEN under `GAP-V3-02`).
 """
 
 from __future__ import annotations
@@ -379,7 +389,10 @@ def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
     default_target_dir = os.environ.get("CARGO_TARGET_DIR") or str(repo_root / "target")
     parser = argparse.ArgumentParser(
-        description="Stage-1 / Stage-2 self-hosting bootstrap verification for Gift."
+        description=(
+            "Stage-0 determinism and 4-target execution parity verification for Gift's "
+            "compiler fixture (true Stage-1/2/3 self-hosting remains OPEN under GAP-V3-02)."
+        )
     )
     parser.add_argument("--giftc", default=None, help="Path to giftc binary")
     parser.add_argument("--verifier", default=None, help="Path to gift-verifier binary")
@@ -392,7 +405,7 @@ def main() -> int:
     parser.add_argument(
         "--work-dir",
         default=None,
-        help="Executable scratch directory for Pass 1 / Pass 2 outputs",
+        help="Executable scratch directory for Stage-0 Pass 1 / Pass 2 outputs",
     )
     parser.add_argument("--json", action="store_true", help="Emit JSON report")
     args = parser.parse_args()
@@ -419,7 +432,7 @@ def main() -> int:
             }
         )
 
-    # Step 2: Stage-1 Pass 1 compilation + Wall 2 GFC3 verification
+    # Step 2: Stage-0 Pass 1 compilation + Wall 2 GFC3 verification
     pass1 = compile_pass(
         repo_root=repo_root,
         giftc=giftc,
@@ -429,8 +442,8 @@ def main() -> int:
         compile_rust0_bin=True,
     )
 
-    # Step 3: Stage-1 live execution across native host binary, rust0, wasm, and UpqVm
-    stage1_exec = execute_targets(
+    # Step 3: Stage-0 live 4-target execution parity across native host binary, rust0, wasm, and UpqVm
+    stage0_exec = execute_targets(
         repo_root=repo_root,
         giftc=giftc,
         driver_src=driver_src,
@@ -439,14 +452,14 @@ def main() -> int:
         rust0_bin_path=Path(str(pass1["rust0_bin_path"])),
     )
 
-    verdict_values = set(stage1_exec.values())
+    verdict_values = set(stage0_exec.values())
     if len(verdict_values) != 1:
-        raise RuntimeError(f"Stage-1 cross-target parity mismatch: {stage1_exec}")
+        raise RuntimeError(f"Stage-0 4-target execution parity mismatch: {stage0_exec}")
     verdict = next(iter(verdict_values))
     if verdict <= 0 or verdict > 255:
         raise RuntimeError(f"Expected non-zero exit byte in 1..=255, got {verdict}")
 
-    # Step 4: Stage-2 clean Pass 2 reproducibility + bit-exact SHA-256 comparison
+    # Step 4: Stage-0 clean Pass 2 determinism + bit-exact SHA-256 comparison (Pass 1 == Pass 2)
     pass2 = compile_pass(
         repo_root=repo_root,
         giftc=giftc,
@@ -465,12 +478,12 @@ def main() -> int:
         repro_parity[artifact] = matched
         if not matched:
             raise RuntimeError(
-                f"Stage-2 SHA-256 mismatch for {artifact}:\n"
+                f"Stage-0 Pass 1 vs Pass 2 SHA-256 mismatch for {artifact}:\n"
                 f"  Pass 1: {p1_sha[artifact]}\n"
                 f"  Pass 2: {p2_sha[artifact]}"
             )
 
-    # Also live-verify Pass 2 native binary and Wasm execution matches Stage-1 verdict
+    # Also live-verify Pass 2 native binary and Wasm execution matches Pass 1 verdict
     node_bin = resolve_node_bin()
     p2_native_exit = run_cmd([str(pass2["native_path"])], cwd=repo_root, check=False).returncode
     p2_wasm_val = int(
@@ -482,35 +495,34 @@ def main() -> int:
     )
     if p2_native_exit != verdict or p2_wasm_val != verdict:
         raise RuntimeError(
-            f"Stage-2 execution mismatch: {native_host_target()}={p2_native_exit}, wasm={p2_wasm_val}, expected={verdict}"
+            f"Stage-0 Pass 2 execution mismatch: {native_host_target()}={p2_native_exit}, wasm={p2_wasm_val}, expected={verdict}"
         )
 
-    # Step 5: Stage-2 -> Stage-3 6-Way Diverse Double-Compiling fixed point via `gift-ops ddc`
+    # Step 5: Stage-0 `gift-ops ddc` harness smoke check (true Wheeler DDC & Stage-1/2/3 self-hosting OPEN: GAP-V3-02)
     ddc_proc = run_cmd([str(gift_ops), "ddc"], cwd=repo_root, check=True)
-    if (
-        "BIT_EXACT_AGREEMENT" not in ddc_proc.stdout
-        or "stage2_stage3_fixed_point: true" not in ddc_proc.stdout
-    ):
-        raise RuntimeError(f"Stage-2 -> Stage-3 6-way DDC fixed-point check failed:\n{ddc_proc.stdout}")
+    if "BIT_EXACT_AGREEMENT" not in ddc_proc.stdout:
+        raise RuntimeError(f"gift-ops ddc harness check failed:\n{ddc_proc.stdout}")
     m_vm = re.search(r"vm_exit:\s*(\d+)", ddc_proc.stdout)
     if not m_vm or int(m_vm.group(1)) != verdict:
-        raise RuntimeError(f"gift-ops ddc vm_exit mismatch vs Stage-1 verdict {verdict}: {ddc_proc.stdout}")
+        raise RuntimeError(f"gift-ops ddc vm_exit mismatch vs Stage-0 verdict {verdict}: {ddc_proc.stdout}")
 
     report = {
         "status": "PASS",
+        "verification_scope": "stage0_determinism_and_4target_parity",
+        "true_self_hosting_gap_v3_02_open": True,
         "giftc": str(giftc),
         "verifier": str(verifier),
         "gift_ops": str(gift_ops),
         "compiler_files_checked": len(check_results),
         "check_results": check_results,
-        "stage1_verdict": verdict,
-        "stage1_execution": stage1_exec,
-        "stage2_execution": {native_host_target(): p2_native_exit, "wasm": p2_wasm_val},
+        "stage0_verdict": verdict,
+        "stage0_pass1_execution": stage0_exec,
+        "stage0_pass2_execution": {native_host_target(): p2_native_exit, "wasm": p2_wasm_val},
         "pass1_sha256": p1_sha,
         "pass2_sha256": p2_sha,
         "artifact_bytes": pass1["bytes"],
-        "stage1_stage2_bit_exact": repro_parity,
-        "stage2_stage3_ddc_fixed_point": True,
+        "stage0_pass1_pass2_bit_exact": repro_parity,
+        "gift_ops_ddc_smoke_passed": True,
         "gfc3_verifier": pass1["verifier_stdout"],
     }
 
@@ -518,7 +530,9 @@ def main() -> int:
         print(json.dumps(report, indent=2))
         return 0
 
-    print("=== Gift 3-Zone Self-Hosting Bootstrap Verification (Stage-1 / Stage-2 / Stage-3 DDC) ===")
+    print("=== Gift Compiler Fixture Verification (Stage-0 Determinism & 4-Target Execution Parity) ===")
+    print("Note     : Verifies Stage-0 Rust `giftc` determinism & 4-target execution parity.")
+    print("           True Stage-1/2/3 self-hosting & Wheeler DDC remain OPEN under GAP-V3-02.")
     print(f"giftc    : {giftc}")
     print(f"verifier : {verifier}")
     print(f"gift-ops : {gift_ops}")
@@ -528,21 +542,21 @@ def main() -> int:
     print(f"\n[2/5] Wall 2 GFC3 Verification:")
     print(f"  {pass1['giftc_verify_stdout']}")
     print(f"  {pass1['verifier_stdout']}")
-    print(f"\n[3/5] Stage-1 Live Cross-Target Parity (verdict={verdict}):")
-    for target, code in stage1_exec.items():
+    print(f"\n[3/5] Stage-0 Live 4-Target Execution Parity (verdict={verdict}):")
+    for target, code in stage0_exec.items():
         print(f"  {target:<6} : exit/result = {code}")
     print(f"  Parity : 100% IDENTICAL across {native_host_target()}, rust0, wasm, and UpqVm")
-    print(f"\n[4/5] Stage-2 Deterministic Reproducibility (Pass 1 vs Pass 2 SHA-256):")
+    print(f"\n[4/5] Stage-0 Deterministic Reproducibility (Pass 1 vs Pass 2 SHA-256):")
     p1_bytes: Dict[str, int] = pass1["bytes"]  # type: ignore[assignment]
     for artifact in artifacts:
         print(
             f"  {artifact:<6} ({p1_bytes[artifact]:>5} bytes) : {p1_sha[artifact]} [BIT-EXACT]"
         )
-    print(f"  Stage-2 live exec : {native_host_target()}={p2_native_exit}, wasm={p2_wasm_val} [MATCH]")
-    print(f"\n[5/5] Stage-2 -> Stage-3 6-Way Diverse Double-Compiling (`gift-ops ddc`):")
+    print(f"  Pass 2 live exec  : {native_host_target()}={p2_native_exit}, wasm={p2_wasm_val} [MATCH]")
+    print(f"\n[5/5] Stage-0 `gift-ops ddc` Harness Smoke Check (True Self-Hosting OPEN: GAP-V3-02):")
     for line in ddc_proc.stdout.strip().splitlines():
         print(f"  {line}")
-    print("\nBOOTSTRAP VERIFICATION: 100% PASS")
+    print("\nSTAGE-0 DETERMINISM & 4-TARGET PARITY VERIFICATION: 100% PASS (GAP-V3-02 remains OPEN)")
     return 0
 
 

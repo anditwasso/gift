@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Gift Core v1.0 L1 Formal Proofs: 128-bit UpqNode, 15+1 Flags, Meta/VecDesc Bijections,
 -- 101 Opcodes, 9 SoA Tables, 17 Wire Structs & ABI Invariants (Lean 4.36.0)
 set_option autoImplicit false

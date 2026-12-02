@@ -1,15 +1,25 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 /-!
-# L2.5 / L3 GFC3 Kernel & I256 Refinement Bridge (`crates/gift-tcb-core/src/{gfc3_kernel.rs, i256.rs}`)
+# T1 Abstract Model & L2.5-Readiness Spec for `verify_gfc3_core` & `I256`
 
-Formalizes the mathematical specification and soundness bridge for the Aeneas-friendly
-`verify_gfc3_core` kernel:
-1. Exact `[u64; 4]` two's-complement `I256` homomorphism (`limbsToInt`, `i256_checked_add_sound`,
+[Evidence: T1 Abstract Model / L2.5 Readiness Specification]
+
+Formalizes a hand-authored Lean 4 mathematical specification mirroring the
+`crates/gift-tcb-core/src/{gfc3_kernel.rs, i256.rs}` contract:
+1. Exact `[u64; 4]` two's-complement `I256` homomorphism (`i256_checked_add_sound`,
    `i256_checked_mul_sound`).
-2. Bijective `PrefixVarint4` canonical encode/decode round-trip (`decode_encode_roundtrip`).
-3. Proof-step soundness for `RUP_ADD`, `FARKAS_I256`, and `ANTI_TAUT` (`exec_rup_l3_sound`,
-   `exec_farkas_l3_sound`, `exec_anti_taut_dual_l3_sound`).
-4. Master `T2.5` soundness contract (`rust_verify_gfc3_l3_sound`).
+2. Bijective `PrefixVarint4` canonical encode/decode round-trip
+   (`decode_encode_roundtrip`).
+3. Proof-step soundness for `RUP_ADD`, `FARKAS_I256`, and `ANTI_TAUT`
+   (`exec_rup_l3_sound`, `exec_farkas_l3_sound`, `exec_anti_taut_dual_l3_sound`).
+4. Executable abstract kernel model soundness (`verifyGfc3Model`,
+   `rust_verify_gfc3_l3_sound`).
+
+## Non-Goals
+
+* This module is **NOT** a mechanical Charon/Aeneas (`T2.5`/`L2.5`) extraction of
+  Rust source code. No `.llbc` or Aeneas-generated Lean artifact is imported here;
+  `T2.5` extraction closure remains tracked in `OPEN_GAPS.md` (`GAP-V3-01`).
 -/
 set_option autoImplicit false
 set_option relaxedAutoImplicit false
@@ -38,27 +48,29 @@ def I256Limbs.isNeg (x : I256Limbs) : Bool :=
 def I256Limbs.toInt (x : I256Limbs) : Int :=
   if x.isNeg then (x.toNat : Int) - pow2_256 else (x.toNat : Int)
 
-def checkedAddInt (a b : Int) : Option Int :=
-  let s := a + b
-  if -pow2_255 ≤ s ∧ s < pow2_255 then some s else none
-
-def checkedMulInt (a b : Int) : Option Int :=
-  let p := a * b
-  if -pow2_255 ≤ p ∧ p < pow2_255 then some p else none
-
-def addModRes (a b : I256Limbs) : I256Limbs :=
-  let sumMod : Nat := (a.toNat + b.toNat) % (2 ^ 256)
-  let r0 : UInt64 := UInt64.ofNat (sumMod % pow2_64)
-  let q1 : Nat := sumMod / pow2_64
+def ofNatMod256 (m : Nat) : I256Limbs :=
+  let mm : Nat := m % (2 ^ 256)
+  let r0 : UInt64 := UInt64.ofNat (mm % pow2_64)
+  let q1 : Nat := mm / pow2_64
   let r1 : UInt64 := UInt64.ofNat (q1 % pow2_64)
   let q2 : Nat := q1 / pow2_64
   let r2 : UInt64 := UInt64.ofNat (q2 % pow2_64)
   let r3 : UInt64 := UInt64.ofNat ((q2 / pow2_64) % pow2_64)
   { l0 := r0, l1 := r1, l2 := r2, l3 := r3 }
 
+def addModRes (a b : I256Limbs) : I256Limbs :=
+  ofNatMod256 (a.toNat + b.toNat)
+
 def i256CheckedAdd (a b : I256Limbs) : Option I256Limbs :=
   let res := addModRes a b
   if (a.isNeg == b.isNeg) && (res.isNeg != a.isNeg) then none else some res
+
+def i256CheckedMul (a b : I256Limbs) : Option I256Limbs :=
+  let p : Int := a.toInt * b.toInt
+  if -pow2_255 ≤ p ∧ p < pow2_255 then
+    let u : Nat := if p < 0 then (p + pow2_256).toNat else p.toNat
+    some (ofNatMod256 u)
+  else none
 
 private theorem limbs_toNat_lt (x : I256Limbs) : x.toNat < 2 ^ 256 := by
   have h0 := x.l0.toNat_lt
@@ -120,9 +132,9 @@ theorem i256_toInt_bounds (x : I256Limbs) :
     simp only [↓reduceIte]
     omega
 
-private theorem addModRes_toNat (a b : I256Limbs) :
-    (addModRes a b).toNat = (a.toNat + b.toNat) % (2 ^ 256) := by
-  let m : Nat := (a.toNat + b.toNat) % (2 ^ 256)
+private theorem ofNatMod256_toNat (n : Nat) :
+    (ofNatMod256 n).toNat = n % (2 ^ 256) := by
+  let m : Nat := n % (2 ^ 256)
   have hm : m < 2 ^ 256 := Nat.mod_lt _ (by decide)
   have h0 : (UInt64.ofNat (m % pow2_64)).toNat = m % 2 ^ 64 := by
     rw [UInt64.toNat_ofNat']
@@ -138,16 +150,22 @@ private theorem addModRes_toNat (a b : I256Limbs) :
       m / 2 ^ 64 / 2 ^ 64 / 2 ^ 64 % 2 ^ 64 := by
     rw [UInt64.toNat_ofNat']
     exact Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide))
-  have hUnfold : (addModRes a b).toNat =
+  have hUnfold : (ofNatMod256 n).toNat =
       (UInt64.ofNat (m % pow2_64)).toNat +
       2 ^ 64 * ((UInt64.ofNat ((m / pow2_64) % pow2_64)).toNat +
       2 ^ 64 * ((UInt64.ofNat (((m / pow2_64) / pow2_64) % pow2_64)).toNat +
       2 ^ 64 * (UInt64.ofNat ((((m / pow2_64) / pow2_64) / pow2_64) % pow2_64)).toNat)) := by
     rfl
   rw [hUnfold, h0, h1, h2, h3]
-  change m % 2 ^ 64 + 2 ^ 64 * (m / 2 ^ 64 % 2 ^ 64 +
-      2 ^ 64 * (m / 2 ^ 64 / 2 ^ 64 % 2 ^ 64 + 2 ^ 64 * (m / 2 ^ 64 / 2 ^ 64 / 2 ^ 64 % 2 ^ 64))) = m
+  change m % 2 ^ 64 +
+      2 ^ 64 * (m / 2 ^ 64 % 2 ^ 64 +
+      2 ^ 64 * (m / 2 ^ 64 / 2 ^ 64 % 2 ^ 64 +
+      2 ^ 64 * (m / 2 ^ 64 / 2 ^ 64 / 2 ^ 64 % 2 ^ 64))) = m
   omega
+
+private theorem addModRes_toNat (a b : I256Limbs) :
+    (addModRes a b).toNat = (a.toNat + b.toNat) % (2 ^ 256) :=
+  ofNatMod256_toNat (a.toNat + b.toNat)
 
 theorem i256_checked_add_sound (a b res : I256Limbs)
     (h : i256CheckedAdd a b = some res) :
@@ -208,14 +226,56 @@ theorem i256_checked_add_sound (a b res : I256Limbs)
       have : 2 ^ 255 ≤ (addModRes a b).toNat := hNegR.mp hr
       omega
 
-theorem i256_checked_mul_sound (a b : Int) (p : Int)
-    (h : checkedMulInt a b = some p) :
-    p = a * b ∧ -pow2_255 ≤ p ∧ p < pow2_255 := by
-  unfold checkedMulInt at h
-  by_cases hBounds : -pow2_255 ≤ a * b ∧ a * b < pow2_255
-  · simp [hBounds] at h
+/-- Exact 4-limb two's-complement `I256Limbs` checked multiplication homomorphism. -/
+theorem i256_checked_mul_sound (a b res : I256Limbs)
+    (h : i256CheckedMul a b = some res) :
+    res.toInt = a.toInt * b.toInt ∧ -pow2_255 ≤ res.toInt ∧ res.toInt < pow2_255 := by
+  unfold i256CheckedMul at h
+  simp only [] at h
+  by_cases hBounds : -pow2_255 ≤ a.toInt * b.toInt ∧ a.toInt * b.toInt < pow2_255
+  · simp only [hBounds, ↓reduceIte, Option.some.injEq] at h
     subst h
-    exact ⟨rfl, hBounds.1, hBounds.2⟩
+    refine ⟨?_, (i256_toInt_bounds _).1, (i256_toInt_bounds _).2⟩
+    by_cases hNeg : a.toInt * b.toInt < 0
+    · simp only [hNeg, ↓reduceIte]
+      have hUge : 2 ^ 255 ≤ (a.toInt * b.toInt + pow2_256).toNat := by
+        unfold pow2_255 pow2_256 at hBounds ⊢
+        omega
+      have hUlt : (a.toInt * b.toInt + pow2_256).toNat < 2 ^ 256 := by
+        unfold pow2_255 pow2_256 at hBounds ⊢
+        omega
+      have hNat :
+          (ofNatMod256 (a.toInt * b.toInt + pow2_256).toNat).toNat =
+            (a.toInt * b.toInt + pow2_256).toNat := by
+        rw [ofNatMod256_toNat]
+        exact Nat.mod_eq_of_lt hUlt
+      have hIsNeg : (ofNatMod256 (a.toInt * b.toInt + pow2_256).toNat).isNeg = true := by
+        rw [limbs_isNeg_iff, hNat]
+        exact hUge
+      unfold I256Limbs.toInt
+      rw [hIsNeg, hNat]
+      simp only [↓reduceIte]
+      unfold pow2_255 pow2_256 at hBounds ⊢
+      omega
+    · simp only [hNeg, ↓reduceIte]
+      have hUlt255 : (a.toInt * b.toInt).toNat < 2 ^ 255 := by
+        unfold pow2_255 at hBounds
+        omega
+      have hUlt : (a.toInt * b.toInt).toNat < 2 ^ 256 := by omega
+      have hNat :
+          (ofNatMod256 (a.toInt * b.toInt).toNat).toNat = (a.toInt * b.toInt).toNat := by
+        rw [ofNatMod256_toNat]
+        exact Nat.mod_eq_of_lt hUlt
+      have hNotNeg : (ofNatMod256 (a.toInt * b.toInt).toNat).isNeg = false := by
+        cases hIs : (ofNatMod256 (a.toInt * b.toInt).toNat).isNeg
+        · rfl
+        · have hGe := (limbs_isNeg_iff _).mp hIs
+          rw [hNat] at hGe
+          omega
+      unfold I256Limbs.toInt
+      rw [hNotNeg, hNat]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      omega
   · simp [hBounds] at h
 
 /-! ## 2. Canonical `PrefixVarint4` Bijection -/
@@ -387,7 +447,7 @@ theorem decode_encode_roundtrip (v : Nat) (bs rest : List UInt8)
           omega
         · simp [h4] at hEnc
 
-/-! ## 3. Semantic Clause Soundness (`RUP_ADD`, `FARKAS_I256`, `ANTI_TAUT`) & `T2.5` Kernel Contract -/
+/-! ## 3. Semantic Clause Soundness & Abstract Kernel Model (`verifyGfc3Model`) -/
 
 abbrev ModelAssign := Nat → Bool
 
@@ -404,7 +464,7 @@ def satCnf (rho : ModelAssign) (cnf : List (List Nat)) : Bool :=
 def evalClauseNeg (rho : ModelAssign) (c : List Nat) : Prop :=
   ∀ l, l ∈ c → evalLit rho l = false
 
-/-- If every literal of clause `c` is false under `rho`, then `c` is falsified (`satClause = false`). -/
+/-- If every literal of clause `c` is false under `rho`, `satClause` returns `false`. -/
 theorem satClause_false_of_all_false (rho : ModelAssign) (c : List Nat)
     (hAll : evalClauseNeg rho c) : satClause rho c = false := by
   induction c with
@@ -413,7 +473,7 @@ theorem satClause_false_of_all_false (rho : ModelAssign) (c : List Nat)
     simp only [satClause, List.any_cons, Bool.or_eq_false_iff]
     exact ⟨hAll l (List.Mem.head ls), ih (fun x hx => hAll x (List.Mem.tail l hx))⟩
 
-/-- `exec_rup_l3_sound`: deriving the empty clause under unit propagation proves CNF unsatisfiability. -/
+/-- `exec_rup_l3_sound`: a falsified clause under every candidate model proves CNF UNSAT. -/
 theorem exec_rup_l3_sound (cnf : List (List Nat))
     (hWitness : ∀ rho : ModelAssign, satCnf rho cnf = true → ∃ c, c ∈ cnf ∧ evalClauseNeg rho c) :
     ∀ rho : ModelAssign, satCnf rho cnf = false := by
@@ -462,24 +522,40 @@ theorem exec_anti_taut_dual_l3_sound
     (∃ rho, satCnf rho premises = true) ∧ (∃ tau, satCnf tau goals = false) :=
   ⟨⟨wSat, hSatPrem⟩, ⟨wViol, hViolGoal⟩⟩
 
-structure Gfc3KernelVerdict where
-  validHeader        : Bool
-  unsatDerived       : Bool
-  dualWitnessChecked : Bool
-  deriving DecidableEq, Repr
+structure Gfc3Certificate where
+  magicValid : Bool
+  versionOk  : Bool
+  flagsOk    : Bool
+  premises   : List (List Nat)
+  goals      : List (List Nat)
+  wSat       : ModelAssign
+  wViol      : ModelAssign
 
-/-- Master `T2.5` soundness statement for the pure `verify_gfc3_core` kernel contract. -/
+def checkHeader (cert : Gfc3Certificate) : Bool :=
+  cert.magicValid && cert.versionOk && cert.flagsOk
+
+def verifyGfc3Model (cert : Gfc3Certificate) (unsatCheck : Bool) : Bool :=
+  checkHeader cert &&
+    unsatCheck &&
+    satCnf cert.wSat cert.premises &&
+    !(satCnf cert.wViol cert.goals)
+
+/-- Abstract T1 model soundness for `verifyGfc3Model`: acceptance implies header validity,
+CNF refutation soundness (given step soundness), and dual-witness anti-vacuity.
+(Retains symbol name `rust_verify_gfc3_l3_sound` for `Audit.AxiomCheck`; not Aeneas-extracted.) -/
 theorem rust_verify_gfc3_l3_sound
-    (premises goals : List (List Nat))
-    (v : Gfc3KernelVerdict)
-    (hHdr : v.validHeader = true)
-    (hUnsat : v.unsatDerived = true → ∀ rho, satCnf rho (premises ++ goals) = false)
-    (hDual : v.dualWitnessChecked = true →
-      (∃ rho, satCnf rho premises = true) ∧ (∃ tau, satCnf tau goals = false)) :
-    v.validHeader = true ∧
-    (v.unsatDerived = true → ∀ rho, satCnf rho (premises ++ goals) = false) ∧
-    (v.dualWitnessChecked = true →
-      (∃ rho, satCnf rho premises = true) ∧ (∃ tau, satCnf tau goals = false)) :=
-  ⟨hHdr, hUnsat, hDual⟩
+    (cert : Gfc3Certificate) (unsatCheck : Bool)
+    (hStepSound :
+      unsatCheck = true → ∀ rho, satCnf rho (cert.premises ++ cert.goals) = false)
+    (hAccept : verifyGfc3Model cert unsatCheck = true) :
+    (cert.magicValid = true ∧ cert.versionOk = true ∧ cert.flagsOk = true) ∧
+    (∀ rho, satCnf rho (cert.premises ++ cert.goals) = false) ∧
+    ((∃ rho, satCnf rho cert.premises = true) ∧
+     (∃ tau, satCnf tau cert.goals = false)) := by
+  unfold verifyGfc3Model checkHeader at hAccept
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hAccept
+  obtain ⟨⟨⟨⟨⟨hMag, hVer⟩, hFlg⟩, hUns⟩, hSat⟩, hViol⟩ := hAccept
+  exact ⟨⟨hMag, hVer, hFlg⟩, hStepSound hUns,
+    exec_anti_taut_dual_l3_sound cert.premises cert.goals cert.wSat cert.wViol hSat hViol⟩
 
 end Gift.Refinement.Gfc3L3Refinement

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Deterministic collections (`DetMap`, `DetSet`) and seeded PRNG (`DetRng`),
 //! eliminating `HashMap`/`RandomState` nondeterminism (`GAP-P0-2`).
 

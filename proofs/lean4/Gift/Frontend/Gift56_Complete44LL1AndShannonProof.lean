@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-CONST-00) @spec(SPEC-INFO-02)
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-! # Gift56 — ADR-071 LL(1) FIRST-Set Disjointness, 6-Slot Basis, & Shannon Parity Minimality -/

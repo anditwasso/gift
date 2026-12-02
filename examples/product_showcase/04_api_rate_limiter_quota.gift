@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// Token-Bucket API Rate Limiter & Tiered Quota Policy.
 /// Enforces strict token bounds (`0 <= tokens <= capacity`) across Free, Pro, and
 /// Enterprise tiers and maps structured rate-limit errors to HTTP 429/400 status codes,

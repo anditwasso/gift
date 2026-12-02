@@ -2,19 +2,30 @@ Gift
 Copyright 2026 Jy Yang.
 
 This repository (https://github.com/sec-platform/gift) contains the Gift
-compiler toolchain, formal verification proofs, specifications, and
-associated documentation.
+compiler toolchain, Wall-2 independent verifier TCB, standard library,
+deterministic runtime, formal Lean 4 proof suite, normative specifications,
+and associated documentation.
 
-Licensing Summary:
-- Source code, build scripts, and executable artifacts are licensed under
-  the Mozilla Public License, v. 2.0 (MPL-2.0).
-- Documentation, normative specifications, and architecture decision
-  records are licensed under the Creative Commons Attribution 4.0
-  International License (CC-BY-4.0).
+Layered MECE Licensing Summary:
+- Core Compiler, Toolchain, Wall-2 TCB, Verifiers & Scripts
+  (crates/* except gift-runtime, tcb/*, bin/*, compiler/*, scripts/*,
+  spec/machine/*):
+  Mozilla Public License, v. 2.0 (MPL-2.0).
+- User-Artifact Layer
+  (std/*, crates/gift-runtime/*, contracts/*, examples/*, benchmarks/*,
+  playground/*, and compiler-generated / ejected rust0 runtime outputs):
+  Apache License, v. 2.0 with LLVM Exception (Apache-2.0 WITH LLVM-exception).
+- Formal Proof Suite (proofs/lean4/*):
+  Apache License, v. 2.0 (Apache-2.0).
+- Documentation, Normative Specifications & ADRs (docs/*, spec/*.md, *.md):
+  Creative Commons Attribution 4.0 International License (CC-BY-4.0);
+  embedded code snippets in documentation are additionally available under
+  MIT No Attribution (MIT-0) or Apache-2.0.
 
 Authoritative per-path license and copyright mappings are maintained in
-REUSE.toml at the repository root in accordance with the REUSE
+REUSE.toml at the repository root in accordance with the REUSE 3.2
 Specification. Full license texts are stored in the LICENSES/ directory.
+Contributor IP terms are governed by CLA.md.
 
 Third-Party Components:
 This project depends on third-party crates and packages governed by their

@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Gift Core v1.0 L1: Purified λ_GUA Core, JPI5 Lattice, E-VIS-LEAK,
 -- ArithFault, Decimal<S>, Boundary Gates 1–6.
 set_option autoImplicit false

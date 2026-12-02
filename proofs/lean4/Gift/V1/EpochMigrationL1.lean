@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Gift/V1/EpochMigrationL1.lean — Level 1 Abstract Meta-Theory (0 sorry, 0 custom axiom).
 set_option autoImplicit false
 

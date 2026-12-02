@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// Structured Business Error Catalog -> Multi-Language User Prompt & HTTP Status Mapper.
 /// Maps checkout and payment domain errors across zh-CN, en-US, and ja-JP locales
 /// while guaranteeing valid HTTP 4xx/5xx status codes and non-zero prompt template IDs.

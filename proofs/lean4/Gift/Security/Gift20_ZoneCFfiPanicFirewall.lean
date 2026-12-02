@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 -- Module 20: Zone C FFI Panic Firewall, Taint Validation, Linear Ownership & Zone Isolation.
 

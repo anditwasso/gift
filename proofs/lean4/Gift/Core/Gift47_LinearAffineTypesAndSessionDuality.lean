@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(MemoryAndResourceSafety)
 /-! Gift47: Linear & Affine Type System Soundness (Exact-Once Resource Consumption). -/
 

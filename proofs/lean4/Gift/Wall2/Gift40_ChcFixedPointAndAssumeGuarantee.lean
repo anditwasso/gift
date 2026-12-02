@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-! Gift40: Knaster-Tarski Fixed Points, CHC/Spacer Invariants, & Circular Assume-Guarantee. -/
 

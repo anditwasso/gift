@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Unit tests for `vm` (part 4).
 
 use super::tests_p1::{Tb, one_bb_mod, sig, temp_sandbox_dir};

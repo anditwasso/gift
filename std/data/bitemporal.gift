@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.data.bitemporal — Parameterized Bitemporal<T> valid-time and transaction-time records
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
@@ -67,7 +68,10 @@ fn bitemporal_visible<T>(rec: Bitemporal<T>, as_of_valid_ms: Int, as_of_tx_ms: I
 
 /// Closes an open bitemporal interval at `restate_at_ms` and opens successor version `next_payload`.
 fn bitemporal_restate<T>(prev: Bitemporal<T>, next_payload: T, restate_at_ms: Int) -> BitemporalSplit<T> {
+  always prev_active: prev.active
   always valid_cut: restate_at_ms >= prev.tx_from_ms
+  always before_tx_end: restate_at_ms < prev.tx_to_ms
+  always valid_prev_window: prev.valid_from_ms <= prev.valid_to_ms
   bind closed = Bitemporal {
     ..prev,
     tx_to_ms: restate_at_ms,
@@ -82,9 +86,14 @@ fn bitemporal_restate<T>(prev: Bitemporal<T>, next_payload: T, restate_at_ms: In
     version: prev.version + 1,
     active: true
   }
-  BitemporalSplit {
+  bind split = BitemporalSplit {
     historical: closed,
     current: opened,
     restate_at_ms: restate_at_ms
   }
+  keep contiguous_tx: split.historical.tx_to_ms == split.current.tx_from_ms
+  keep monotonic_version: split.current.version == prev.version + 1
+  keep historical_closed: !split.historical.active
+  keep current_active: split.current.active
+  split
 }

@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 -- Gift14: Frozen 44-Production LL(1) Grammar & Kernel Completeness Proof
 

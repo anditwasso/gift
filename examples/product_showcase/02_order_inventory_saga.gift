@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// E-Commerce Order & Anti-Oversell Inventory State Machine.
 /// Enforces strict stock conservation (available + reserved + sold == total)
 /// and non-negative bucket invariants across reserve, confirm, cancel, and refund transitions.

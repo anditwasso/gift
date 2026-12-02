@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Umbrella root module for the Gift formal verification suite (85 checked leaf Gift.* modules: 71 repo-fused + 11 Clean Spec v1.0 Gift.V1.* + 3 L2/L2.5 Wire/IR/TCB Refinement Gift.Refinement.*).
 import Gift.Core
 import Gift.Frontend

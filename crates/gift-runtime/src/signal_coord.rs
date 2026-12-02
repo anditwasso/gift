@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Dedicated `SignalCoordinator` state machine (modeling `pthread_sigmask` + `signalfd`
 //! coordinator thread with zero async-signal-unsafe operations in raw signal handlers).
 //!

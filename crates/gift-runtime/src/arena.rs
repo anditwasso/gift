@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //! Production-grade generational heap arena (`GenerationalArena`).
 //!
 //! Provides safe, quota-bounded heap allocations addressed by generational

@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(MemoryAndResourceSafety)
 /-! Gift39: Separation Logic (`∗`, `-∗`, `l ↦ v`) & Soundness of the Reynolds/O'Hearn Frame Rule. -/
 

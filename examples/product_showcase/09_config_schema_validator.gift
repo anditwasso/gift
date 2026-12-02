@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// Typed Service Configuration Schema Validator & Fail-Closed Guard.
 /// Enforces non-privileged port ranges, bounded read/write timeouts, monotonic
 /// connection pool bounds, and queue-capped batch sizes before service boot.
