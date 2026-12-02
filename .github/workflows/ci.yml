@@ -31,12 +31,58 @@ jobs:
     name: Dual-Wall DAG, TCB SLOC & Clean Spec Gates
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      run_rust: ${{ steps.changes.outputs.run_rust }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Detect whether Rust workspace or specs changed
+        id: changes
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          run_rust=true
+          base=""
+          head="${CURRENT_SHA:-HEAD}"
+          if [[ "${GITHUB_EVENT_NAME:-}" == "pull_request" ]]; then
+            base="$PR_BASE_SHA"
+            head="$PR_HEAD_SHA"
+          elif [[ "${GITHUB_EVENT_NAME:-}" == "push" ]]; then
+            if [[ -n "$PUSH_BEFORE_SHA" && "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+              base="$PUSH_BEFORE_SHA"
+              head="$CURRENT_SHA"
+            fi
+          fi
+          if [[ -n "$base" ]] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$base" "$head")"
+            if [[ -n "$changed" ]]; then
+              non_docs=false
+              while IFS= read -r path; do
+                [[ -z "$path" ]] && continue
+                case "$path" in
+                  *.md|docs/*|website/*|.github/workflows/pages.yml|.github/workflows/lean4-and-mece-ci.yml|.github/workflows/world_standard_gates.yml|.github/workflows/cross-platform-live.yml|.github/ISSUE_TEMPLATE/*|LICENSE*|LICENSES/*|NOTICE|CLA.md|CITATION.cff|REUSE.toml)
+                    ;;
+                  *)
+                    non_docs=true
+                    break
+                    ;;
+                esac
+              done <<< "$changed"
+              if [[ "$non_docs" == "false" ]]; then
+                run_rust=false
+              fi
+            fi
+          fi
+          echo "run_rust=$run_rust" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python 3.11
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -71,7 +117,8 @@ jobs:
         run: python3 -B scripts/preflight.py --warn-hygiene --with-sync-docs
 
   rust-workspace:
-    if: github.event_name != 'schedule'
+    needs: workspace-gates
+    if: github.event_name != 'schedule' && needs.workspace-gates.outputs.run_rust == 'true'
     name: Rust 27-Crate Workspace (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -121,6 +168,8 @@ jobs:
           cargo test --locked --workspace "${features[@]}"
 
   supply-chain-audit:
+    needs: workspace-gates
+    if: needs.workspace-gates.outputs.run_rust == 'true'
     name: Supply-Chain Security Audit (cargo-deny & cargo-audit)
     runs-on: ubuntu-latest
     timeout-minutes: 15

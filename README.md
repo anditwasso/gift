@@ -14,14 +14,14 @@ Gift is a statically checked systems programming language with a frozen **21-key
   </picture>
 </p>
 
-## Intent Source vs. Deterministic Rust-0 Output
+## Why Gift: Pure-Intent Kernels vs. Hand-Written Defensive Rust
 
-Write a concise double-entry transfer in pure-intent syntax with anonymous contracts, record spread, and polymorphic `print`:
+Gift uses **Selective Control**: you write plain domain rules (`always`, `keep`, `never`) with value semantics—no `'a` lifetimes, no `&mut`, no `;`, no `unsafe`, and no `Result`/`checked_*` ceremony. For `01_payment_ledger.gift`, `giftc eject` turns clean Gift source into a **3-crate, 7-file `#![no_std]` `#![forbid(unsafe_code)]` Rust workspace** (`116` lines in `core_domain/src/lib.rs` alone):
 
 <table>
 <tr>
-<th>Gift Pure-Intent Source</th>
-<th>Emitted Rust-0 Core (<code>#![no_std]</code>, 0 deps)</th>
+<th>Gift Pure-Intent Kernel</th>
+<th>Equivalent Hand-Written Deterministic Rust</th>
 </tr>
 <tr>
 <td>
@@ -36,22 +36,17 @@ type Ledger {
 
 /// Transfers `amt` while conserving `total`.
 fn transfer(l: Ledger, amt: Int) -> Ledger {
-  always: amt >= 0
-  always: l.from_bal >= amt
-  never: l.from_bal - amt < 0
+  always amt >= 0
+  always l.from_bal >= amt
+  never l.from_bal - amt < 0
+
   bind next = Ledger {
     ..l,
     from_bal: l.from_bal - amt,
     to_bal: l.to_bal + amt,
   }
-  keep: next.from_bal + next.to_bal == next.total
+  keep next.from_bal + next.to_bal == next.total
   next
-}
-
-fn main() {
-  bind l = Ledger { from_bal: 1000, to_bal: 250, total: 1250 }
-  bind settled = transfer(l, 150)
-  print(settled.to_bal)
 }
 ```
 
@@ -62,23 +57,49 @@ fn main() {
 #![no_std]
 #![forbid(unsafe_code)]
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct Ledger {
     pub from_bal: i64,
     pub to_bal: i64,
     pub total: i64,
 }
 
-#[must_use]
-pub fn transfer(l: Ledger, amt: i64) -> Result<Ledger, DomainError> {
-    if amt < 0 || l.from_bal < amt {
-        return Err(DomainError::invalid_input());
+#[repr(u8)]
+pub enum DomainError {
+    ArithmeticOverflow,
+    ContractViolation,
+}
+
+pub fn transfer(
+    ledger: Ledger,
+    amount: i64,
+) -> Result<Ledger, DomainError> {
+    if amount < 0 || ledger.from_bal < amount {
+        return Err(DomainError::ContractViolation);
     }
-    let from_bal = l.from_bal.checked_sub(amt).ok_or_else(DomainError::overflow)?;
-    let to_bal = l.to_bal.checked_add(amt).ok_or_else(DomainError::overflow)?;
-    let next = Ledger { from_bal, to_bal, total: l.total };
-    if next.from_bal.checked_add(next.to_bal) != Some(next.total) {
-        return Err(DomainError::contract_violation());
+    let from_bal = ledger
+        .from_bal
+        .checked_sub(amount)
+        .ok_or(DomainError::ArithmeticOverflow)?;
+    if from_bal < 0 {
+        return Err(DomainError::ContractViolation);
+    }
+    let to_bal = ledger
+        .to_bal
+        .checked_add(amount)
+        .ok_or(DomainError::ArithmeticOverflow)?;
+    let next = Ledger {
+        from_bal,
+        to_bal,
+        total: ledger.total,
+    };
+    let sum = next
+        .from_bal
+        .checked_add(next.to_bal)
+        .ok_or(DomainError::ArithmeticOverflow)?;
+    if sum != next.total {
+        return Err(DomainError::ContractViolation);
     }
     Ok(next)
 }
@@ -88,20 +109,24 @@ pub fn transfer(l: Ledger, amt: i64) -> Result<Ledger, DomainError> {
 </tr>
 </table>
 
-Drop the debit (`..l, to_bal: l.to_bal + amt` without subtracting `amt` from `from_bal`) and run `giftc verify`:
+| Dimension | Gift (`v0.3.0`) | Hand-Written Rust (`rustc` alone) |
+| :--- | :--- | :--- |
+| **Authoring Surface** | **21 frozen keywords**; zero `'a`, `&mut`, `;`, `unsafe`, or `checked_*` noise; `..l` value updates; local `bind` inference (public boundaries keep explicit domain signatures for `GFI2` cutoff & `GFABI1`). | Full systems ceremony (`'a`, `&mut`, `Result`/`?`, manual `checked_sub`/`checked_add`, error enums, `#![no_std]`/`#![forbid(unsafe_code)]` setup). |
+| **Determinism & Safety** | Domain `Int` / `Decimal<S>` (zero platform `usize`/`isize` in core), Zone A zero-heap `--strict`, deterministic `UpqVm`, isolated `Zone A <: Zone B <: Zone C`. | Silent release integer wrap / debug panic unless manually replaced with `checked_*`; arbitrary heap/float/ambient OS I/O allowed by default. |
+| **Proofs & Independent Audit** | Inline `always`/`keep`/`never` checked by non-vacuity/anti-tautology VCs (`giftc verify`) plus an independent 0-dep Wall 2 verifier (`gift-verifier`, `GFC3-v1`). | Memory and type safety only; formal contract verification requires external provers (Kani, Verus, Prusti) with no standalone proof certificate format. |
+| **Deployment & Exit Path** | Native binaries (`ELF64`, `Mach-O64`, `PE32+`), `Wasm32`, or `giftc eject` into zero-lock-in `#![no_std]` Rust 2024 Cargo workspaces. | Native `rustc` compilation directly, plus mature `crates.io` ecosystem & `1.0+` ABI stability (see [When Not to Use Gift](docs/concepts/WHEN_NOT_TO_USE_GIFT.md)). |
+
+Verify `examples/v1_showcase/01_payment_ledger.gift` and independently audit its `GFC3-v1` certificate — tampering 1 byte fails closed in Wall 2:
 
 ```text
-error[E-VER-CONTRADICTION]: postcondition is falsifiable
-  --> ledger.gift:18:3
-   |
-13 |   bind next = Ledger { ..l, to_bal: l.to_bal + amt }
-   |                        --- source balance not debited
-18 |   keep: next.from_bal + next.to_bal == next.total
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ invariant broken
-   |
-   = witness: l.from_bal = 1000, l.to_bal = 250, l.total = 1250, amt = 150
-              => next.from_bal + next.to_bal = 1400 != 1250
-   = note: Wall 2 certificate emission aborted (fail-closed)
+$ giftc verify examples/v1_showcase/01_payment_ledger.gift --emit-gfc3 target/ledger.gfc3
+giftc verify OK: examples/v1_showcase/01_payment_ledger.gift (2 fn(s), 4 obligation(s) proved, emitted target/ledger.gfc3 (508 bytes))
+
+$ gift-verifier --verify-gfc3 target/ledger.gfc3 --artifact examples/v1_showcase/01_payment_ledger.gift
+gfc3: ACCEPTED steps=2 vc_sha256=c8ee319f... attestation=0decb32f...
+
+# Modify 1 character in the verified artifact and re-run Wall 2:
+error: gfc3: REJECTED (TargetDigestMismatch) attestation=04afcebd...
 ```
 
 ## Three-Zone Selective Control
@@ -130,7 +155,7 @@ Rather than adding domain-specific syntax or bloating the Wall 2 verifier, all t
 
 ## 60-Second Quickstart
 
-Requires the pinned Rust toolchain in [`rust-toolchain.toml`](rust-toolchain.toml).
+Download signed prebuilt binaries from the [`v0.3.0` Release](https://github.com/anditwasso/gift/releases/tag/v0.3.0), or build from source with the pinned Rust toolchain in [`rust-toolchain.toml`](rust-toolchain.toml):
 
 ```sh
 # 1. Build the compiler and isolated Wall 2 verifier
@@ -174,7 +199,7 @@ Browse the full [Documentation Hub](docs/README.md) organized by [Diátaxis](htt
 
 Gift separates what is verified today from active engineering milestones and fundamental mathematical limits. Live crate counts, Wall 2 metrics, and theorem inventories are generated in [System Snapshot](docs/generated/SYSTEM_SNAPSHOT.md); active work is tracked in [Project Status](PROJECT_STATUS.md), [Open Gaps](OPEN_GAPS.md), and [Roadmap](ROADMAP.md).
 
-Assurance tiers follow the strict lattice `T0 < L1 < L2 < L2.5 < L3` owned canonically in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md#3-honest-assurance-matrix-verified-today-vs-tested-vs-open-t0t3): `T0` wire/constant parity plus 3-level Fractal MECE verification (`S1`–`S6` minimal orthogonal quotient and [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) enforcing 101/101 `OpCode` exhaustive coverage) and `L2` live `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` checking (paired with the 6-submodule Rust-0 emitter in [`crates/gift-codegen/src/rust0/`](crates/gift-codegen/src/rust0/)) pass live; `L1` (`96` Lean 4 files, `1,775` theorems, `0 sorry`) runs live `lake build` in external CI ([`.github/workflows/lean4-and-mece-ci.yml`](.github/workflows/lean4-and-mece-ci.yml)) while local offline checks treat it as a static baseline; and `L2.5`/`L3` extraction and certified codegen remain open under [`GAP-V3-01`](OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
+Assurance tiers follow the strict lattice `T0 < L1 < L2 < L2.5 < L3` owned canonically in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md#3-honest-assurance-matrix-verified-today-vs-tested-vs-open-t0t3): `T0` wire/constant parity plus 3-level Fractal MECE verification (`S1`–`S6` minimal orthogonal quotient and [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) enforcing 101/101 `OpCode` exhaustive coverage) and `L2` live `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` checking (paired with the 6-submodule Rust-0 emitter in [`crates/gift-codegen/src/rust0/`](crates/gift-codegen/src/rust0/)) pass live; `L1` (`97` Lean 4 files, `1,789` theorems, `0 sorry`) runs live `lake build` in external CI ([`.github/workflows/lean4-and-mece-ci.yml`](.github/workflows/lean4-and-mece-ci.yml)) while local offline checks treat it as a static baseline; and `L2.5`/`L3` extraction and certified codegen remain open under [`GAP-V3-01`](OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
 
 ## Licensing & Contributions
 
