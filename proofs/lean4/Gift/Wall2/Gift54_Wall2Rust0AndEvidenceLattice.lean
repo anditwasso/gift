@@ -1,57 +1,43 @@
--- SPDX-License-Identifier: MPL-2.0
--- @spec(SPEC-M4)
--- @spec(SPEC-M5)
--- @spec(SPEC-M7)
--- @discipline(FormalVerificationAndLogic)
--- @axis(VerificationAndTCB)
+-- SPDX-License-Identifier: Apache-2.0
+-- @spec(SPEC-M4) @spec(SPEC-M5) @spec(SPEC-M7)
+-- @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 
 import Gift.Semantics.Gift61_Hop2_StaticSemanticsParetoAndFullChain
 
 namespace Gift54_Wall2Rust0AndEvidenceLattice
 
-/-! ## 1. 4-Tier Evidence Lattice & Anti-Laundering Laws (`G-17`) -/
+-- 1. 4-Tier Evidence Lattice & Anti-Laundering Laws (G-17)
 
 abbrev Evidence := Gift.Hop2.Evidence
 
 def evRank : Evidence → Nat
-  | .draft => 0 | .guarded => 1 | .dst => 2 | .proven => 3
+  | .draft => 0
+  | .guarded => 1
+  | .dst => 2
+  | .proven => 3
 
-def evMeet (a b : Evidence) : Evidence :=
-  if evRank a ≤ evRank b then a else b
+def evMeet (a b : Evidence) : Evidence := if evRank a ≤ evRank b then a else b
+def evJoin (a b : Evidence) : Evidence := if evRank a ≤ evRank b then b else a
 
-def evJoin (a b : Evidence) : Evidence :=
-  if evRank a ≤ evRank b then b else a
-
-theorem evMeet_comm (a b : Evidence) : evMeet a b = evMeet b a := by
-  cases a <;> cases b <;> rfl
-
+theorem evMeet_comm (a b : Evidence) : evMeet a b = evMeet b a := by cases a <;> cases b <;> rfl
 theorem evMeet_assoc (a b c : Evidence) : evMeet (evMeet a b) c = evMeet a (evMeet b c) := by
   cases a <;> cases b <;> cases c <;> rfl
-
-theorem evMeet_idem (a : Evidence) : evMeet a a = a := by
-  cases a <;> rfl
-
+theorem evMeet_idem (a : Evidence) : evMeet a a = a := by cases a <;> rfl
 theorem evMeet_absorb_join (a b : Evidence) : evMeet a (evJoin a b) = a := by
   cases a <;> cases b <;> rfl
-
 theorem evJoin_absorb_meet (a b : Evidence) : evJoin a (evMeet a b) = a := by
   cases a <;> cases b <;> rfl
-
 theorem evMeet_anti_vacuity : evMeet .draft .proven = .draft := rfl
-
 theorem decide_hole_blocks_proven_laundering (caller : Evidence) :
-    evMeet caller .draft = .draft := by
-  cases caller <;> rfl
-
-theorem evMeet_proven_identity (e : Evidence) : evMeet .proven e = e := by
-  cases e <;> rfl
+    evMeet caller .draft = .draft := by cases caller <;> rfl
+theorem evMeet_proven_identity (e : Evidence) : evMeet .proven e = e := by cases e <;> rfl
 
 theorem evMeet_monotone (a b c d : Evidence)
     (hab : evRank a ≤ evRank b) (hcd : evRank c ≤ evRank d) :
     evRank (evMeet a c) ≤ evRank (evMeet b d) := by
   unfold evMeet; split <;> split <;> omega
 
-/-! ## 2. Wall 2 Direct Rust-0 Verification & `GFC1` Soundness (`G-17`) -/
+-- 2. Wall 2 Direct Rust-0 Verification & GFC1 Soundness (G-17)
 
 structure Rust0Artifact where
   hasForbidUnsafe : Bool
@@ -64,8 +50,7 @@ def wall2Accepts (a : Rust0Artifact) : Bool :=
 
 theorem wall2_accept_implies_safe_rust0 (a : Rust0Artifact) (h : wall2Accepts a = true) :
     a.hasForbidUnsafe = true ∧ a.hasForbiddenToken = false ∧ a.gfc1Valid = true := by
-  cases hf : a.hasForbidUnsafe <;> cases ht : a.hasForbiddenToken <;> cases hg : a.gfc1Valid <;>
-    simp [wall2Accepts, hf, ht, hg] at h ⊢
+  rcases a with ⟨f, t, g⟩; cases f <;> cases t <;> cases g <;> simp [wall2Accepts] at h ⊢
 
 structure Gfc1State where
   src : Int
@@ -89,9 +74,8 @@ def verifyGfc1Cert (c : Gfc1Cert) : Bool :=
 theorem wall2_gfc1_soundness (c : Gfc1Cert) (h_ok : verifyGfc1Cert c = true) :
     gfc1NonNeg c.post ∧ gfc1Total c.post = gfc1Total c.pre := by
   simp only [verifyGfc1Cert, decide_eq_true_eq] at h_ok
-  rcases h_ok with ⟨_, h_dst, h_amt, h_bound, h_post⟩
-  rw [h_post]; simp only [gfc1NonNeg, gfc1Total, gfc1Step]
-  exact ⟨⟨by omega, by omega⟩, by omega⟩
+  rcases h_ok with ⟨_, _, _, _, h_post⟩
+  rw [h_post]; simp only [gfc1NonNeg, gfc1Total, gfc1Step]; exact ⟨⟨by omega, by omega⟩, by omega⟩
 
 def verifyGfc1Trace (s : Gfc1State) : List Int → Bool
   | [] => decide (0 ≤ s.src ∧ 0 ≤ s.dst)
@@ -107,24 +91,17 @@ theorem wall2_gfc1_trace_soundness (amts : List Int) (s : Gfc1State)
     (h_ok : verifyGfc1Trace s amts = true) :
     gfc1NonNeg (runGfc1Trace s amts) ∧ gfc1Total (runGfc1Trace s amts) = gfc1Total s := by
   induction amts generalizing s with
-  | nil =>
-    simp only [verifyGfc1Trace, decide_eq_true_eq] at h_ok
-    exact ⟨h_ok, rfl⟩
+  | nil => simp only [verifyGfc1Trace, decide_eq_true_eq] at h_ok; exact ⟨h_ok, rfl⟩
   | cons amt rest ih =>
     simp only [verifyGfc1Trace, Bool.and_eq_true, decide_eq_true_eq] at h_ok
-    rcases h_ok with ⟨_, h_rest⟩
-    have ⟨h_nn, h_tot⟩ := ih (gfc1Step s amt) h_rest
-    refine ⟨h_nn, ?_⟩
-    simp only [runGfc1Trace]; rw [h_tot]; simp only [gfc1Total, gfc1Step]; omega
+    have ⟨h_nn, h_tot⟩ := ih (gfc1Step s amt) h_ok.2
+    exact ⟨h_nn, by simp only [runGfc1Trace]; rw [h_tot]; simp only [gfc1Total, gfc1Step]; omega⟩
 
-/-! ## 3. CoreIR AST, HoTT Lens Migration, and Digest Homomorphism (`G-19`) -/
+-- 3. CoreIR AST, HoTT Lens Migration, and Digest Homomorphism (G-19)
 
 inductive CoreIR where
-  | lit (n : Int)
-  | var (id : Nat)
-  | add (lhs rhs : CoreIR)
-  | sub (lhs rhs : CoreIR)
-  | tag (schemaVer : Nat) (body : CoreIR)
+  | lit (n : Int) | var (id : Nat) | add (lhs rhs : CoreIR)
+  | sub (lhs rhs : CoreIR) | tag (schemaVer : Nat) (body : CoreIR)
   deriving DecidableEq, Repr
 
 def evalCoreIR (env : Nat → Int) : CoreIR → Int
@@ -155,29 +132,18 @@ def migrateExpr (verMap : Nat → Nat) (varMap : Nat → Nat) : CoreIR → CoreI
 theorem migrateExpr_preserves_digest (verMap varMap : Nat → Nat)
     (h_id : ∀ (id : Nat), varMap id = id) (e : CoreIR) :
     digest (migrateExpr verMap varMap e) = digest e := by
-  induction e with
-  | lit _ => rfl
-  | var _ => simp only [migrateExpr, digest, h_id]
-  | add _ _ ihl ihr => simp only [migrateExpr, digest, ihl, ihr]
-  | sub _ _ ihl ihr => simp only [migrateExpr, digest, ihl, ihr]
-  | tag _ _ ih => simp only [migrateExpr, digest, ih]
+  induction e <;> simp_all [migrateExpr, digest]
 
 theorem migrateExpr_preserves_eval (env : Nat → Int) (verMap varMap : Nat → Nat)
     (h_env : ∀ (id : Nat), env (varMap id) = env id) (e : CoreIR) :
     evalCoreIR env (migrateExpr verMap varMap e) = evalCoreIR env e := by
-  induction e with
-  | lit _ => rfl
-  | var _ => simp only [migrateExpr, evalCoreIR, h_env]
-  | add _ _ ihl ihr => simp only [migrateExpr, evalCoreIR, ihl, ihr]
-  | sub _ _ ihl ihr => simp only [migrateExpr, evalCoreIR, ihl, ihr]
-  | tag _ _ ih => simp only [migrateExpr, evalCoreIR, ih]
+  induction e <;> simp_all [migrateExpr, evalCoreIR]
 
 theorem migration_preserves_eval_and_digest (env : Nat → Int) (verMap varMap : Nat → Nat)
     (h_id : ∀ (id : Nat), varMap id = id) (e : CoreIR) :
     evalCoreIR env (migrateExpr verMap varMap e) = evalCoreIR env e ∧
-    digest (migrateExpr verMap varMap e) = digest e := by
-  constructor
-  · apply migrateExpr_preserves_eval; intro id; rw [h_id id]
-  · exact migrateExpr_preserves_digest verMap varMap h_id e
+    digest (migrateExpr verMap varMap e) = digest e :=
+  ⟨migrateExpr_preserves_eval env verMap varMap (fun id => by rw [h_id id]) e,
+   migrateExpr_preserves_digest verMap varMap h_id e⟩
 
 end Gift54_Wall2Rust0AndEvidenceLattice

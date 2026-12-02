@@ -1,17 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.net — Capability-gated TCP/UDP sockets
 /// Zone: ZoneC | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type NetHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Network endpoint address: family 4=IPv4, 6=IPv6, port_num 1..65535.
+type SocketAddr {
+  family: Int
+  addr_hi: Int
+  addr_lo: Int
+  port_num: Int
 }
 
+/// Active socket descriptor: proto 1=TCP, 2=UDP; state 0=Closed, 1=Bound, 2=Listening, 3=Connected.
+type SocketDesc {
+  sock_fd: Int
+  proto: Int
+  state: Int
+  mtu: Int
+}
+
+/// Network budget constraining datagram sizes, connect timeout, and listen backlog.
+type NetBudget {
+  max_payload: Int
+  connect_timeout_ms: Int
+  max_backlog: Int
+}
+
+/// Capability-gated TCP/UDP socket port.
 port NetPort {
-  fn version() -> I64
-  fn check_ready(h: NetHandle) -> Bool
+  /// Port operation `tcp_connect`.
+  fn tcp_connect(addr: SocketAddr, timeout_ms: Int) -> SocketDesc
+  /// Port operation `tcp_listen`.
+  fn tcp_listen(addr: SocketAddr, backlog: Int) -> SocketDesc
+  /// Port operation `tcp_accept`.
+  fn tcp_accept(listener: SocketDesc) -> SocketDesc
+  /// Port operation `udp_bind`.
+  fn udp_bind(addr: SocketAddr) -> SocketDesc
+  /// Port operation `sock_send`.
+  fn sock_send(sock: SocketDesc, len: Int) -> Int
+  /// Port operation `sock_recv`.
+  fn sock_recv(sock: SocketDesc, max_len: Int) -> Int
+  /// Port operation `sock_close`.
+  fn sock_close(sock: SocketDesc) -> Int
 }
 
-fn default_handle() -> NetHandle {
-  NetHandle { id: 1, epoch: 1 }
+/// Returns true iff `port_num` is a valid non-zero TCP/UDP port number (1..65535).
+fn is_valid_port(port_num: Int) -> Bool {
+  when port_num < 1 {
+    false
+  } else {
+    port_num <= 65535
+  }
+}
+
+/// Returns true iff `port_num` lies in the IANA ephemeral range (49152..65535).
+fn is_ephemeral_port(port_num: Int) -> Bool {
+  when port_num < 49152 {
+    false
+  } else {
+    port_num <= 65535
+  }
+}
+
+/// Returns true iff the socket address specifies IPv4 or IPv6 with a valid port number.
+fn is_valid_socket_addr(addr: SocketAddr) -> Bool {
+  when is_valid_port(addr.port_num) {
+    when addr.family == 4 {
+      addr.addr_hi == 0
+    } else {
+      addr.family == 6
+    }
+  } else {
+    false
+  }
+}
+
+/// Returns true iff `mtu` satisfies IPv4/IPv6 minimum (68) and 16-bit packet maximum (65535).
+fn is_valid_mtu(mtu: Int) -> Bool {
+  when mtu < 68 {
+    false
+  } else {
+    mtu <= 65535
+  }
+}
+
+/// Returns true iff `sock` is open and `payload_len` fits within the socket MTU.
+fn can_send_datagram(sock: SocketDesc, payload_len: Int) -> Bool {
+  when sock.sock_fd < 0 {
+    false
+  } else when sock.state <= 0 {
+    false
+  } else when payload_len < 0 {
+    false
+  } else when is_valid_mtu(sock.mtu) {
+    payload_len <= sock.mtu
+  } else {
+    false
+  }
+}
+
+/// Clamps a requested TCP listen backlog to [1, budget.max_backlog].
+fn clamp_backlog(requested: Int, budget: NetBudget) -> Int {
+  always pos_max_backlog: budget.max_backlog >= 1
+  never zero_max_backlog: budget.max_backlog < 1
+  bind res = when requested < 1 {
+    1
+  } else when requested > budget.max_backlog {
+    budget.max_backlog
+  } else {
+    requested
+  }
+  keep at_least_one: res >= 1
+  keep within_budget: res <= budget.max_backlog
+  res
 }

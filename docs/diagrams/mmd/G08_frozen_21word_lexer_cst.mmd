@@ -1,0 +1,33 @@
+%% Source: spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md, spec/machine/grammar_21word.ebnf
+flowchart LR
+    subgraph VOCAB["Frozen 21-Word Vocabulary (17 + 2 + 2 · Zero Macros · Zero Overloading)"]
+        direction TB
+        KW17["17 Global Reserved Keywords<br/>type · fn · port · unit · bind · always · keep · never<br/>when · else · check · match · for · decide<br/>true · false · within"]
+        KW2C["2 Contextual Keywords<br/>in (CanEndStmt) · by (T_cont)"]
+        KW2L["2 Loop Control Keywords<br/>break · continue (for-only)"]
+    end
+
+    subgraph PIPE["O(N) Zero-Conflict Frontend Pipeline (gift-syntax)"]
+        direction LR
+        SWAR["Single Lexer SSOT<br/>UTF-8 · 12 Bidi Reject · CRLF->LF<br/>7 Literal Classes + GFTSPAN1"]
+        ASI["Deterministic Newline ASI<br/>Exact 10-Token T_cont + DelimStack<br/>Zero Semicolon Noise"]
+        PARSE["LL(1) Statement + Pratt Expr<br/>18-Level Precedence Table<br/>Zero Shift/Reduce Conflicts"]
+        CST["Lossless CstSink / RowanSink<br/>Trivia + Exact Byte Spans"]
+
+        SWAR --> ASI --> PARSE --> CST
+    end
+
+    FMT["gift fmt (Canonical Formatter)<br/>Triple-Gate: Idem · Comments · UpqSink AST"]
+    LOWER["gift-ir Lowering<br/>16B UpqNode + GFTSPAN1"]
+
+    VOCAB --> SWAR
+    CST --> FMT
+    CST --> LOWER
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef seam fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:1.5px
+
+    class KW17,KW2C,KW2L zoneA
+    class SWAR,ASI,PARSE,CST zoneB
+    class FMT,LOWER seam

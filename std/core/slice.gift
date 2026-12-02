@@ -1,17 +1,111 @@
-/// std.slice — Bounds-checked contiguous slice views
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// std.slice — Parameterized zero-copy bounds-checked contiguous slice views
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type SliceHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Zero-copy contiguous immutable view over `len` elements of type `T` starting at `offset`.
+type Slice<T> {
+  base: Int
+  offset: Int
+  len: Int
+  elem_size: Int
 }
 
-port SlicePort {
-  fn version() -> I64
-  fn check_ready(h: SliceHandle) -> Bool
+/// Result of splitting a Slice<T> at `mid` into [0, mid) and [mid, len).
+type SplitSlice<T> {
+  left_len: Int
+  right_offset: Int
+  right_len: Int
 }
 
-fn default_handle() -> SliceHandle {
-  SliceHandle { id: 1, epoch: 1 }
+/// Constructs a validated zero-copy contiguous Slice<T>.
+fn slice_new<T>(base: Int, offset: Int, len: Int, elem_size: Int) -> Slice<T> {
+  always non_neg_offset: offset >= 0
+  always non_neg_len: len >= 0
+  always pos_elem: elem_size > 0
+  never zero_elem: elem_size <= 0
+  bind s = Slice { base: base, offset: offset, len: len, elem_size: elem_size }
+  keep valid_offset: s.offset >= 0
+  keep valid_len: s.len >= 0
+  keep valid_elem: s.elem_size > 0
+  s
+}
+
+/// Returns the element count of `s`.
+fn slice_len<T>(s: Slice<T>) -> Int {
+  always non_neg_len: s.len >= 0
+  keep non_neg_out: s.len >= 0
+  s.len
+}
+
+/// Returns true iff `s` contains zero elements.
+fn slice_is_empty<T>(s: Slice<T>) -> Bool {
+  s.len == 0
+}
+
+/// Returns total byte span covered by `s`.
+fn slice_byte_size<T>(s: Slice<T>) -> Int {
+  always non_neg_len: s.len >= 0
+  always pos_elem: s.elem_size > 0
+  bind total = s.len * s.elem_size
+  keep non_neg_total: total >= 0
+  total
+}
+
+/// Returns true iff element index `idx` is strictly within [0, s.len).
+fn slice_in_bounds<T>(s: Slice<T>, idx: Int) -> Bool {
+  when idx < 0 {
+    false
+  } else when idx >= s.len {
+    false
+  } else {
+    true
+  }
+}
+
+/// Computes the byte address of element `idx` with static bounds verification.
+fn slice_elem_addr<T>(s: Slice<T>, idx: Int) -> Int {
+  always non_neg_offset: s.offset >= 0
+  always valid_lo: idx >= 0
+  always valid_hi: idx < s.len
+  always pos_elem: s.elem_size > 0
+  never out_of_bounds_lo: idx < 0
+  never out_of_bounds_hi: idx >= s.len
+  s.base + (s.offset + idx) * s.elem_size
+}
+
+/// Creates a zero-copy sub-window covering `count` elements starting at relative `offset` (0 <= offset <= s.len).
+fn slice_window<T>(s: Slice<T>, offset: Int, count: Int) -> Slice<T> {
+  always non_neg_base_offset: s.offset >= 0
+  always non_neg_offset: offset >= 0
+  always offset_in_len: offset <= s.len
+  always non_neg_count: count >= 0
+  always within_bounds: count <= s.len - offset
+  always pos_elem: s.elem_size > 0
+  never oob_offset: offset > s.len
+  never oob_count: count > s.len - offset
+  bind w = Slice {
+    base: s.base,
+    offset: s.offset + offset,
+    len: count,
+    elem_size: s.elem_size
+  }
+  keep exact_len: w.len == count
+  keep preserved_elem: w.elem_size == s.elem_size
+  w
+}
+
+/// Splits `s` at `mid` (0 <= mid <= s.len) and returns left/right lengths and right offset.
+fn slice_split_at<T>(s: Slice<T>, mid: Int) -> SplitSlice<T> {
+  always non_neg_offset: s.offset >= 0
+  always valid_mid_lo: mid >= 0
+  always valid_mid_hi: mid <= s.len
+  never invalid_mid: mid > s.len
+  bind res = SplitSlice {
+    left_len: mid,
+    right_offset: s.offset + mid,
+    right_len: s.len - mid
+  }
+  keep preserves_total: res.left_len + res.right_len == s.len
+  res
 }

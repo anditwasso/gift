@@ -1,8 +1,5 @@
-/-
-  Gift Core v1.0 L1 Formal Proofs — NoAllocGate, Lex4 Termination, PolyCone & PO-8
-  Strictly: autoImplicit = false, warningAsError = true, 0 sorry, 0 custom axioms.
-  Machine-checked on Lean 4.36.0.
--/
+-- SPDX-License-Identifier: Apache-2.0
+/- Gift Core v1.0 L1 Formal Proofs — NoAllocGate, Lex4 Termination, PolyCone & PO-8 (Lean 4.36.0) -/
 
 set_option autoImplicit false
 
@@ -11,24 +8,15 @@ namespace Gift.Round15Core
 /-! ## 1. `NoAllocGate` Inductive Soundness Theorem ($\Delta\text{Alloc} = 0$) -/
 
 inductive OpKind where
-  | PureArith
-  | InPlaceWrite
-  | PerceusReuseNonNull
-  | BoundedContainerTry
-  | DropOrFree
-  | HeapAlloc
-  | CowMakeMutFallback
-  | PerceusMallocFallback
+  | PureArith | InPlaceWrite | PerceusReuseNonNull | BoundedContainerTry
+  | DropOrFree | HeapAlloc | CowMakeMutFallback | PerceusMallocFallback
   deriving DecidableEq
 
 def isAllocOp : OpKind → Bool
-  | .HeapAlloc             => true
-  | .CowMakeMutFallback    => true
-  | .PerceusMallocFallback => true
-  | _                      => false
+  | .HeapAlloc | .CowMakeMutFallback | .PerceusMallocFallback => true
+  | _ => false
 
-def allocBytes (op : OpKind) (sz : Nat) : Nat :=
-  if isAllocOp op then sz else 0
+def allocBytes (op : OpKind) (sz : Nat) : Nat := if isAllocOp op then sz else 0
 
 structure TraceStep where
   op : OpKind
@@ -38,20 +26,19 @@ def totalAlloc : List TraceStep → Nat
   | []      => 0
   | s :: ss => allocBytes s.op s.sz + totalAlloc ss
 
-def NoAllocGateTrace (tr : List TraceStep) : Prop :=
-  ∀ s ∈ tr, isAllocOp s.op = false
+def NoAllocGateTrace (tr : List TraceStep) : Prop := ∀ s ∈ tr, isAllocOp s.op = false
 
 theorem no_alloc_gate_sound (tr : List TraceStep) (h : NoAllocGateTrace tr) :
     totalAlloc tr = 0 := by
   induction tr with
   | nil => rfl
   | cons s ss ih =>
-    have hs : isAllocOp s.op = false := h s (List.Mem.head ss)
-    have hss : NoAllocGateTrace ss := fun x hx => h x (List.Mem.tail s hx)
-    simp only [totalAlloc, allocBytes, hs, Bool.false_eq_true, ↓reduceIte, Nat.zero_add]
-    exact ih hss
+    simp only [totalAlloc, allocBytes, h s (List.Mem.head ss),
+      Bool.false_eq_true, ↓reduceIte, Nat.zero_add]
+    exact ih fun x hx => h x (List.Mem.tail s hx)
 
-/-! ## 2. Four-Way Concurrency Cancellation Lexicographic Rank $\mu(\mathcal{C}) \in \mathbb{N}^4$ Termination -/
+/-! ## 2. Four-Way Concurrency Cancellation Lexicographic Rank
+    $\mu(\mathcal{C}) \in \mathbb{N}^4$ Termination -/
 
 structure Lex4 where
   runCount   : Nat
@@ -75,26 +62,20 @@ def prodLex4 : (Nat × Nat × Nat × Nat) → (Nat × Nat × Nat × Nat) → Pro
   Prod.Lex (· < ·) (Prod.Lex (· < ·) (Prod.Lex (· < ·) (· < ·)))
 
 private theorem prod_lex_wf {α β : Type} {ra : α → α → Prop} {rb : β → β → Prop}
-    (ha : WellFounded ra) (hb : WellFounded rb) :
-    WellFounded (Prod.Lex ra rb) := by
-  constructor
-  intro p
-  cases p with
-  | mk a b =>
-    induction a using ha.induction generalizing b with
-    | h a iha =>
-      induction b using hb.induction with
-      | h b ihb =>
-        constructor
-        intro q hq
-        cases hq with
-        | left _ _ hlt => exact iha _ hlt _
-        | right _ hlt => exact ihb _ hlt
+    (ha : WellFounded ra) (hb : WellFounded rb) : WellFounded (Prod.Lex ra rb) := by
+  refine ⟨fun ⟨a, b⟩ => ?_⟩
+  induction a using ha.induction generalizing b with
+  | h _ iha =>
+    induction b using hb.induction with
+    | h _ ihb =>
+      constructor; intro _ hq
+      cases hq with
+      | left _ _ h => exact iha _ h _
+      | right _ h => exact ihb _ h
 
 theorem wf_prodLex4 : WellFounded prodLex4 :=
   prod_lex_wf Nat.lt_wfRel.wf
-    (prod_lex_wf Nat.lt_wfRel.wf
-      (prod_lex_wf Nat.lt_wfRel.wf Nat.lt_wfRel.wf))
+    (prod_lex_wf Nat.lt_wfRel.wf (prod_lex_wf Nat.lt_wfRel.wf Nat.lt_wfRel.wf))
 
 theorem lex4_implies_prodLex4 {a b : Lex4} (h : Lex4.lt a b) :
     prodLex4 a.toProd b.toProd := by
@@ -103,15 +84,21 @@ theorem lex4_implies_prodLex4 {a b : Lex4} (h : Lex4.lt a b) :
   · rw [Lex4.toProd, Lex4.toProd, h1]
     exact Prod.Lex.right _ (Prod.Lex.left _ _ h2)
   · rw [Lex4.toProd, Lex4.toProd, h1]
-    exact Prod.Lex.right _ (by rw [h2]; exact Prod.Lex.right _ (Prod.Lex.left _ _ h3))
+    exact Prod.Lex.right _ (by
+      rw [h2]
+      exact Prod.Lex.right _ (Prod.Lex.left _ _ h3))
   · rw [Lex4.toProd, Lex4.toProd, h1]
-    exact Prod.Lex.right _ (by rw [h2]; exact Prod.Lex.right _ (by rw [h3]; exact Prod.Lex.right _ h4))
+    exact Prod.Lex.right _ (by
+      rw [h2]
+      exact Prod.Lex.right _ (by
+        rw [h3]
+        exact Prod.Lex.right _ h4))
 
 theorem wf_lex4 : WellFounded Lex4.lt :=
-  Subrelation.wf (fun {_ _} h => lex4_implies_prodLex4 h)
-    (InvImage.wf Lex4.toProd wf_prodLex4)
+  Subrelation.wf (fun {_ _} h => lex4_implies_prodLex4 h) (InvImage.wf Lex4.toProd wf_prodLex4)
 
-/-- Any transition system whose every step strictly decreases `Lex4` terminates in finite steps (zero livelock/deadlock). -/
+/-- Any transition system whose every step strictly decreases `Lex4` terminates
+    in finite steps (zero livelock/deadlock). -/
 theorem concurrency_finite_termination {State : Type}
     (step : State → State → Prop)
     (rank : State → Lex4)
@@ -125,7 +112,7 @@ abbrev Env := Nat → Int
 
 def evalProd (evalPoly : Nat → Env → Int) (ids : List Nat) (ρ : Env) : Int :=
   match ids with
-  | []      => 1
+  | [] => 1
   | i :: is => evalPoly i ρ * evalProd evalPoly is ρ
 
 theorem evalProd_nonneg (evalPoly : Nat → Env → Int) (ρ : Env)
@@ -171,16 +158,15 @@ theorem evalIdealSum_zero (evalEq : Nat → Env → Int) (ρ : Env)
     ∀ qs, evalIdealSum evalEq ρ qs = 0
   | []      => rfl
   | q :: qs => by
-    simp only [evalIdealSum, hH q.eqId, Int.mul_zero, Int.zero_add]
-    exact evalIdealSum_zero evalEq ρ hH qs
+      simp only [evalIdealSum, hH q.eqId, Int.mul_zero, Int.zero_add]
+      exact evalIdealSum_zero evalEq ρ hH qs
 
 private theorem int_mul_self_nonneg (x : Int) : 0 ≤ x * x := by
   cases Int.le_total 0 x with
   | inl h => exact Int.mul_nonneg h h
   | inr h =>
-    have hn : 0 ≤ -x := by omega
-    have hmul : 0 ≤ (-x) * (-x) := Int.mul_nonneg hn hn
-    simpa [Int.neg_mul_neg] using hmul
+      simpa [Int.neg_mul_neg] using
+        Int.mul_nonneg (show 0 ≤ -x by omega) (show 0 ≤ -x by omega)
 
 theorem evalSosSum_nonneg (ρ : Env) :
     ∀ ss, (∀ s ∈ ss, 0 ≤ s.weight) → 0 ≤ evalSosSum ρ ss
@@ -190,7 +176,8 @@ theorem evalSosSum_nonneg (ρ : Env) :
       (Int.mul_nonneg (hs s (List.Mem.head ss)) (int_mul_self_nonneg (s.poly ρ)))
       (evalSosSum_nonneg ρ ss (fun x hx => hs x (List.Mem.tail s hx)))
 
-/-- `PolyCone` Soundness: if `ConeSum + IdealSum + SosSum + C = 0` with `C > 0`, no assignment satisfies `G ∧ H`. -/
+/-- `PolyCone` Soundness: if `ConeSum + IdealSum + SosSum + C = 0` with `C > 0`,
+    no assignment satisfies `G ∧ H`. -/
 theorem polycone_unsat_sound
     (evalIneq evalEq : Nat → Env → Int)
     (cs : List ConeItem) (qs : List IdealItem) (ss : List SosItem) (C : Int)
@@ -200,12 +187,10 @@ theorem polycone_unsat_sound
     (hId : ∀ ρ, evalConeSum evalIneq ρ cs + evalIdealSum evalEq ρ qs + evalSosSum ρ ss + C = 0) :
     ¬ ∃ ρ : Env, (∀ i, 0 ≤ evalIneq i ρ) ∧ (∀ k, evalEq k ρ = 0) := by
   rintro ⟨ρ, hG, hH⟩
-  have h1 : 0 ≤ evalConeSum evalIneq ρ cs := evalConeSum_nonneg evalIneq ρ hG cs hcs
-  have h2 : evalIdealSum evalEq ρ qs = 0 := evalIdealSum_zero evalEq ρ hH qs
-  have h3 : 0 ≤ evalSosSum ρ ss := evalSosSum_nonneg ρ ss hss
-  have h0 := hId ρ
-  rw [h2, Int.add_zero] at h0
-  omega
+  have h1 := evalConeSum_nonneg evalIneq ρ hG cs hcs
+  have h2 := evalIdealSum_zero evalEq ρ hH qs
+  have h3 := evalSosSum_nonneg ρ ss hss
+  have h0 := hId ρ; rw [h2, Int.add_zero] at h0; omega
 
 /-! ## 4. `PO-8`: Deterministic Target ISA Forward Simulation $\implies$ Backward Simulation -/
 

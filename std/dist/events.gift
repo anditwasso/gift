@@ -1,17 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.events — CloudEvents/GFCBOR1 typed event envelopes
 /// Zone: ZoneB | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type EventsHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `EventEnvelope`.
+type EventEnvelope {
+  event_id: Int
+  schema_version: Int
+  source_id: Int
+  partition_key: Int
+  sequence_no: Int
+  timestamp_ms: Int
+  payload_bytes: Int
 }
 
+/// Standard library type `EventCursor`.
+type EventCursor {
+  partition_key: Int
+  last_sequence_no: Int
+  watermark_ms: Int
+}
+
+/// Validation status: error_code 0 = Ok, 1 = InvalidEnvelope, 2 = WrongPartition, 3 = Duplicate, 4 = OutOfOrderGap.
+type EventValidation {
+  accepted: Bool
+  error_code: Int
+  next_sequence_no: Int
+}
+
+/// Capability port `EventsPort`.
 port EventsPort {
-  fn version() -> I64
-  fn check_ready(h: EventsHandle) -> Bool
+  /// Port operation `publish`.
+  fn publish(ev: EventEnvelope) -> Bool
+  /// Port operation `poll_next`.
+  fn poll_next(cursor: EventCursor) -> EventEnvelope
+  /// Port operation `commit_cursor`.
+  fn commit_cursor(cursor: EventCursor) -> Bool
+  /// Port operation `dead_letter`.
+  fn dead_letter(ev: EventEnvelope, reason_code: Int) -> Bool
 }
 
-fn default_handle() -> EventsHandle {
-  EventsHandle { id: 1, epoch: 1 }
+/// Returns true iff the envelope carries valid identifiers, schema version, and bounded payload size.
+fn is_valid_envelope(ev: EventEnvelope, max_payload_bytes: Int) -> Bool {
+  always pos_max_payload: max_payload_bytes > 0
+  when ev.event_id <= 0 {
+    false
+  } else when ev.schema_version <= 0 {
+    false
+  } else when ev.sequence_no <= 0 {
+    false
+  } else when ev.payload_bytes < 0 {
+    false
+  } else {
+    ev.payload_bytes <= max_payload_bytes
+  }
+}
+
+/// Returns true iff the event is the exact next sequence item for this partition cursor.
+fn is_in_order(ev: EventEnvelope, cursor: EventCursor) -> Bool {
+  when ev.partition_key != cursor.partition_key {
+    false
+  } else {
+    ev.sequence_no == (cursor.last_sequence_no + 1)
+  }
+}
+
+/// Returns true iff the event has already been processed by this partition cursor.
+fn is_duplicate(ev: EventEnvelope, cursor: EventCursor) -> Bool {
+  when ev.partition_key != cursor.partition_key {
+    false
+  } else {
+    ev.sequence_no <= cursor.last_sequence_no
+  }
+}
+
+/// Validates an incoming event against envelope bounds and partition ordering.
+fn validate_delivery(ev: EventEnvelope, cursor: EventCursor, max_payload_bytes: Int) -> EventValidation {
+  always pos_max_payload: max_payload_bytes > 0
+  when is_valid_envelope(ev, max_payload_bytes) {
+    when ev.partition_key != cursor.partition_key {
+      EventValidation { accepted: false, error_code: 2, next_sequence_no: cursor.last_sequence_no }
+    } else when ev.sequence_no <= cursor.last_sequence_no {
+      EventValidation { accepted: false, error_code: 3, next_sequence_no: cursor.last_sequence_no }
+    } else when ev.sequence_no == (cursor.last_sequence_no + 1) {
+      EventValidation { accepted: true, error_code: 0, next_sequence_no: ev.sequence_no }
+    } else {
+      EventValidation { accepted: false, error_code: 4, next_sequence_no: cursor.last_sequence_no }
+    }
+  } else {
+    EventValidation { accepted: false, error_code: 1, next_sequence_no: cursor.last_sequence_no }
+  }
+}
+
+/// Advances the partition cursor monotonically after accepting an in-order event.
+fn advance_cursor(cursor: EventCursor, ev: EventEnvelope) -> EventCursor {
+  always same_partition: ev.partition_key == cursor.partition_key
+  always exact_next_seq: ev.sequence_no == cursor.last_sequence_no + 1
+  never regressed_seq: ev.sequence_no <= cursor.last_sequence_no
+  bind next_wm = when ev.timestamp_ms > cursor.watermark_ms {
+    ev.timestamp_ms
+  } else {
+    cursor.watermark_ms
+  }
+  bind next = EventCursor {
+    partition_key: cursor.partition_key,
+    last_sequence_no: ev.sequence_no,
+    watermark_ms: next_wm
+  }
+  keep monotonic_seq: next.last_sequence_no > cursor.last_sequence_no
+  keep monotonic_wm: next.watermark_ms >= cursor.watermark_ms
+  next
 }

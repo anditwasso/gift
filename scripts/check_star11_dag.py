@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Wave 0 / Wave 7 Mechanical Gate: Star-11 Acyclic DAG, TCB Isolation, and Attribute Audit.
+"""Mechanical Gate: Workspace Acyclic DAG, TCB Isolation, and Attribute Audit.
 
 Invokes `cargo metadata --format-version 1 --no-deps` to verify:
-  1. Star-11 workspace dependency graph is strictly acyclic.
+  1. Workspace dependency graph is strictly acyclic.
   2. `gift-tcb-core`, all `tcb/*` micro-kernels/mux, and `gift-verifier` have
      literally 0 external dependencies; furthermore, `tcb/gift-mk-*` micro-kernels
      may ONLY depend on `gift-tcb-core` (forbidding lateral micro-kernel-to-micro-kernel
@@ -287,7 +287,7 @@ def check_attributes_and_unsafe(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Star-11 DAG & TCB isolation gate")
+    parser = argparse.ArgumentParser(description="Workspace DAG & TCB isolation gate")
     parser.add_argument(
         "--workspace-root",
         type=Path,
@@ -340,7 +340,7 @@ def main() -> int:
 
     errors: List[str] = []
 
-    # Check 1: Star-11 workspace graph is acyclic
+    # Check 1: Workspace dependency graph is acyclic
     cycle = find_cycle(adj)
     if cycle is not None:
         errors.append(f"[Check 1] Cycle detected in workspace DAG: {' -> '.join(cycle)}")
@@ -437,13 +437,13 @@ def main() -> int:
         check_attributes_and_unsafe(packages["gift-verifier"], require_no_std=False, errors=errors)
 
     if errors:
-        print(f"FAIL: Star-11 DAG & TCB isolation check failed ({len(errors)} error(s)):", file=sys.stderr)
+        print(f"FAIL: Workspace DAG & TCB isolation check failed ({len(errors)} error(s)):", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
     print(
-        f"PASS: Star-11 DAG & TCB isolation verified across {len(workspace_names)} workspace crates "
+        f"PASS: Workspace DAG & TCB isolation verified across {len(workspace_names)} workspace crates "
         f"(0 cycles, gift-tcb-core out-degree=0, {len(zero_ext_targets)} TCB crates 0 external deps, "
         f"{len(tcb_mk_crates)} micro-kernels restricted to gift-tcb-core only, "
         f"Layer-2 lateral=0, all {len(non_tcb_crates)} non-TCB crates->tcb_island unreachable, "

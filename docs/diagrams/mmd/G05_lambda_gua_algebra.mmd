@@ -1,0 +1,36 @@
+%% Source: spec/01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md, docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md
+flowchart TB
+    SURF["21-Word LL(1) Surface Grammar (17 + 2 + 2)"]
+
+    subgraph CORE["lambda_GUA: Four Orthogonal Computational Dimensions"]
+        Q["Q_comonad (Contravariant)<br/>Multiplicity {0, 1, omega} vs IR Affine<br/>MVS-2A Ownership · Perceus Saturation · CapVec5"]
+        I["I_Oct (Covariant)<br/>Numeric, Index &amp; Dual Taint Lattice<br/>Intervals -> Octagons -> Polyhedra · Untrusted/Secret"]
+        E["E_(<=k, <=t) (Covariant)<br/>Effect &amp; Recovery Bilattice<br/>Effect Rows · Outcome4 vs UnwindTier · Timed MPST"]
+        T["T_epoch (Fibration)<br/>Zero-Downtime Evolution<br/>Axiom A2 Schema / Typestate / CPS Lens"]
+
+        I -->|"Bridge 1: Phi : I -> Q<br/>AARA Binomial LP Potential"| Q
+        Q <-->|"Bridge 2: lambda_{q,e}<br/>Modal Resource-Effect Distrib."| E
+        E -->|"Bridge 3: V_t<br/>Monotonic Epoch Ratchet"| T
+        I -. "Bounded Fuel / Stack" .-> E
+    end
+
+    subgraph META["+1 Meta-Level World Boundary Algebra"]
+        REF["Ref_(K, pi) · T0-T3 Proof Tiers<br/>GFC3-v1 Proof Certificates<br/>GFTSPAN1 Observability &amp; Projection"]
+    end
+
+    WALL2["Wall 2 Linear Verifier<br/>gift-tcb-core + 12 Microkernels"]
+
+    SURF -->|"Deterministic Desugar"| CORE
+    Q --> REF
+    I --> REF
+    E --> REF
+    T --> REF
+    REF -->|"Sound Projection (Zero TCB Leak)"| WALL2
+
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef neutral fill:#ECEFF1,stroke:#455A64,color:#263238,stroke-width:1.5px
+
+    class SURF neutral
+    class Q,I,E,T zoneB
+    class REF,WALL2 zoneA

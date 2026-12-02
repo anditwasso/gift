@@ -1,0 +1,128 @@
+{
+  "schema_version": "1.0.0",
+  "suite_name": "gift_4d_falsifiable_eval",
+  "description": "Four-dimensional falsifiable benchmark suite evaluating Pass@1 formal verification, adversarial mutation kill rate, negative wire-vector rejection, and deterministic zero-panic execution across non-toy security-critical tasks.",
+  "dimensions": [
+    "D1_compile_and_verify_pass_at_1",
+    "D2_mutation_kill_rate",
+    "D3_adversarial_vector_rejection",
+    "D4_determinism_and_zero_panic"
+  ],
+  "anti_cheating_policy": {
+    "forbid_tokens": [
+      "unsafe",
+      "sorry",
+      "admit",
+      "unwrap(",
+      "expect(",
+      "panic!(",
+      "todo!(",
+      "unimplemented!("
+    ],
+    "forbid_tautological_contracts": [
+      "always true",
+      "keep true",
+      "never false"
+    ],
+    "require_paired_task_alignment": true,
+    "require_negative_witness": true
+  },
+  "tasks": [
+    {
+      "id": "T01_http1_langsec_framer",
+      "title": "RFC 9110 / RFC 9112 Zero-Copy HTTP/1.1 Request Framer",
+      "domain": "langsec_protocol_parsing",
+      "rfc_or_standard": "RFC 9110 / RFC 9112",
+      "zone": "ZoneA",
+      "reference_spec": "examples/langsec_http1_framer/http1_framer_spec.gift",
+      "positive_cases_min": 10,
+      "adversarial_negative_cases_min": 12,
+      "mutation_injections_min": 5,
+      "covered_cves": [
+        "CVE-2021-40346",
+        "CVE-2022-32213",
+        "CVE-2022-32214",
+        "CVE-2022-32215",
+        "CVE-2023-25725",
+        "CVE-2023-30589"
+      ]
+    },
+    {
+      "id": "T02_tar_path_traversal_guard",
+      "title": "POSIX ustar / PAX Tar Member Path Traversal & Header Guard",
+      "domain": "archive_security",
+      "rfc_or_standard": "IEEE Std 1003.1-2001 (ustar/PAX)",
+      "zone": "ZoneA",
+      "reference_spec": null,
+      "positive_cases_min": 8,
+      "adversarial_negative_cases_min": 10,
+      "mutation_injections_min": 4,
+      "covered_cves": [
+        "CWE-22_dotdot_escape",
+        "CWE-22_absolute_root",
+        "CWE-59_symlink_escape",
+        "CWE-190_octal_size_overflow"
+      ]
+    },
+    {
+      "id": "T03_policy_rbac_eval",
+      "title": "Deterministic Deny-Overrides RBAC/ABAC Policy Evaluator",
+      "domain": "authorization_logic",
+      "rfc_or_standard": "NIST RBAC / XACML Deny-Overrides",
+      "zone": "ZoneA",
+      "reference_spec": null,
+      "positive_cases_min": 8,
+      "adversarial_negative_cases_min": 8,
+      "mutation_injections_min": 4,
+      "covered_cves": [
+        "CWE-863_privilege_escalation",
+        "CWE-285_default_allow_fallthrough"
+      ]
+    },
+    {
+      "id": "T04_double_entry_conservation",
+      "title": "Multi-Tier Settlement Ledger with Exact I256 Conservation",
+      "domain": "financial_invariants",
+      "rfc_or_standard": "Double-Entry Accounting Invariant",
+      "zone": "ZoneA",
+      "reference_spec": "examples/v1_showcase/06_crypto_ledger_e2e.gift",
+      "positive_cases_min": 8,
+      "adversarial_negative_cases_min": 8,
+      "mutation_injections_min": 4,
+      "covered_cves": [
+        "CWE-190_balance_overflow",
+        "CWE-682_value_creation_bug"
+      ]
+    },
+    {
+      "id": "T05_ct_mac_constant_time",
+      "title": "Branchless 256-Bit Constant-Time MAC Tag Verifier",
+      "domain": "cryptographic_constant_time",
+      "rfc_or_standard": "FIPS 198-1 / Constant-Time Equality",
+      "zone": "ZoneA",
+      "reference_spec": "examples/v1_showcase/04_ct_mac.gift",
+      "positive_cases_min": 6,
+      "adversarial_negative_cases_min": 6,
+      "mutation_injections_min": 3,
+      "covered_cves": [
+        "CWE-208_timing_early_exit",
+        "CWE-347_tag_truncation"
+      ]
+    },
+    {
+      "id": "T06_gfc3_varint_wire_decoder",
+      "title": "Canonical PrefixVarint-4 & Framed Header Wire Decoder",
+      "domain": "binary_wire_decoding",
+      "rfc_or_standard": "GFC3-v1 Raw Wire Specification",
+      "zone": "ZoneA",
+      "reference_spec": "crates/gift-tcb-core/src/gfc3.rs",
+      "positive_cases_min": 8,
+      "adversarial_negative_cases_min": 10,
+      "mutation_injections_min": 4,
+      "covered_cves": [
+        "CWE-125_oob_read",
+        "CWE-190_overlong_varint"
+      ]
+    }
+  ]
+}

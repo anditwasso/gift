@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Golden cross-layer parity tests between `gift-verify`'s `gfc3_emit` / `e2e_bridge`
 //! certificate encoding and `gift-tcb-core`'s independent `verify_gfc3` verifier.
@@ -9,9 +10,9 @@
 //! header, commitment, and proof-step bytes.
 
 use gift_tcb_core::gfc3::{
-    GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_VERSION, Gfc3Error, Gfc3Header, OP_FARKAS_I256, OP_RUP_ADD,
-    TERM_I64_CONST, TERM_LE, TERM_MUL_CONST, TERM_VAR, compute_target_sha256, compute_vc_sha256,
-    encode_prefix_varint4, step_tag, verify_gfc3,
+    GFC3_FLAG_REQ_ANTI_TAUT, GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_VERSION, Gfc3Error, Gfc3Header,
+    OP_FARKAS_I256, OP_RUP_ADD, TERM_I64_CONST, TERM_LE, TERM_MUL_CONST, TERM_VAR,
+    compute_cert_sha256, compute_vc_sha256, encode_prefix_varint4, step_tag, verify_gfc3,
 };
 use gift_tcb_core::i256::I256;
 
@@ -33,14 +34,15 @@ fn assemble_certificate(
     sec3: &[u8],
 ) -> (Vec<u8>, [u8; 32]) {
     let vc_sha256 = compute_vc_sha256(sec1, sec2);
-    let target_sha256 = compute_target_sha256(artifact_sha256, &vc_sha256);
     let payload_len = (sec1.len() + sec2.len() + sec3.len()) as u32;
-    let hdr = Gfc3Header {
+    let mut hdr = Gfc3Header {
         version: GFC3_VERSION,
         flags,
         payload_len,
-        payload_sha256: target_sha256,
+        payload_sha256: [0u8; 32],
     };
+    hdr.payload_sha256 =
+        compute_cert_sha256(artifact_sha256, &hdr.prefix_bytes(), &vc_sha256, sec3);
 
     let mut bytes = Vec::with_capacity(GFC3_HEADER_LEN + payload_len as usize);
     bytes.extend_from_slice(&hdr.to_bytes());
@@ -175,10 +177,10 @@ fn golden_rup_certificate_parity_and_tamper_rejection() {
     );
 
     let mut bad_flag_req_at = bytes.clone();
-    bad_flag_req_at[10] ^= 0x01;
+    bad_flag_req_at[10] ^= GFC3_FLAG_REQ_ANTI_TAUT as u8;
     assert_eq!(
         verify_gfc3(&bad_flag_req_at, &artifact_sha256),
-        Err(Gfc3Error::MissingAntiTaut)
+        Err(Gfc3Error::TargetDigestMismatch)
     );
 
     let mut bad_commitment = bytes.clone();
@@ -192,7 +194,7 @@ fn golden_rup_certificate_parity_and_tamper_rejection() {
     bad_step_hint[bytes.len() - 1] ^= 0x02;
     assert_eq!(
         verify_gfc3(&bad_step_hint, &artifact_sha256),
-        Err(Gfc3Error::InvalidClauseRef(3))
+        Err(Gfc3Error::TargetDigestMismatch)
     );
 
     // Exhaustive single-bit tampering across every byte and bit of the certificate.
@@ -247,21 +249,20 @@ fn golden_farkas_certificate_parity_and_tamper_rejection() {
         Err(Gfc3Error::TargetDigestMismatch)
     );
 
-    // Flipping bit 0 of the first Farkas coefficient turns 1 -> 0 (non-positive).
+    // Flipping bit 0 or bit 1 of the first Farkas coefficient is caught by the Section 3 digest.
     let coeff1_offset = GFC3_HEADER_LEN + 62 + 7 + 3;
     let mut zero_coeff = bytes.clone();
     zero_coeff[coeff1_offset] ^= 0x01;
     assert_eq!(
         verify_gfc3(&zero_coeff, &artifact_sha256),
-        Err(Gfc3Error::FarkasNonPositiveCoeff)
+        Err(Gfc3Error::TargetDigestMismatch)
     );
 
-    // Flipping bit 1 of the first Farkas coefficient turns 1 -> 3 (unbalanced x term).
     let mut unbalanced_coeff = bytes.clone();
     unbalanced_coeff[coeff1_offset] ^= 0x02;
     assert_eq!(
         verify_gfc3(&unbalanced_coeff, &artifact_sha256),
-        Err(Gfc3Error::FarkasFailed)
+        Err(Gfc3Error::TargetDigestMismatch)
     );
 
     // Exhaustive single-bit tampering across every byte and bit of the certificate.

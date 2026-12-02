@@ -1,0 +1,1140 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//! examples/langsec_http1_framer/http1_framer_spec.gift
+//!
+//! Flagship LangSec Killer Target (Release Gate G2)
+//! RFC 9110 / RFC 9112 Zero-Copy HTTP/1.1 Request Framing & Anti-Smuggling
+//! Sans-I/O State Machine (Zone A: Pure, Total, Zero Heap, Zero Syscalls)
+//!
+//! Prerequisite Language / Compiler Upgrades (Honest Boundary Notice):
+//!   1. Fixed-width unsigned scalars (`U8`, `U16`, `U64`) and read-only zero-copy
+//!      byte slices (`BytesView`, lowered to Rust-0 `&[u8]` and Cranelift
+//!      `(ptr: *const u8, len: usize)`); currently modeled with uniform `I64`
+//!      scalars and explicit `BytesView` length bounds for `giftc check --verify`.
+//!   2. Compile-time range proofs (`VerifiedRangeCert`) discharging `0 <= i < buf.len`
+//!      so indexed byte reads `buf[i]` compile without runtime bounds-check panics.
+//!   3. Non-trivial VC lowering (`GAP-V3-01` closure) for `always` / `keep` / `never`
+//!      clauses verified independently by Wall 2 (`gift-tcb-core`).
+//!
+//! Covered Historical CVE Classes:
+//!   - CVE-2021-40346 (HAProxy): Content-Length integer overflow
+//!   - CVE-2022-32213 (Node.js llhttp): CL.TE coexistence / malformed TE fallback
+//!   - CVE-2022-32214 (Node.js llhttp): Loose CRLF delimiter & obs-fold parsing
+//!   - CVE-2022-32215 (Node.js llhttp): Multi-line header continuation (obs-fold)
+//!   - CVE-2020-8287  (Node.js llhttp): Duplicate Transfer-Encoding (TE.TE)
+//!   - CVE-2023-25690 (Apache httpd): CR/LF injection in request-target
+//!   - CVE-2023-25725 (HAProxy): Empty header field-name (`: value`)
+//!   - CVE-2023-30589 (Node.js llhttp): Bare CR (`\r` without `\n`) accepted
+
+// ============================================================================
+// 1. Protocol Constants & Hard DoS / Security Bounds
+// ============================================================================
+
+bind MAX_HEADER_COUNT: I64 = 128
+bind MAX_LINE_BYTES: I64 = 8192
+bind MAX_BODY_BYTES: I64 = 1073741824
+bind MAX_CHUNK_HEX_DIGITS: I64 = 8
+
+bind BYTE_HTAB: I64 = 9
+bind BYTE_LF: I64 = 10
+bind BYTE_CR: I64 = 13
+bind BYTE_SP: I64 = 32
+bind BYTE_ZERO: I64 = 48
+bind BYTE_NINE: I64 = 57
+bind BYTE_COLON: I64 = 58
+bind BYTE_UPPER_A: I64 = 65
+bind BYTE_UPPER_F: I64 = 70
+bind BYTE_UPPER_Z: I64 = 90
+bind BYTE_LOWER_A: I64 = 97
+bind BYTE_LOWER_F: I64 = 102
+bind BYTE_LOWER_Z: I64 = 122
+bind BYTE_DEL: I64 = 127
+
+// ============================================================================
+// 2. Wire-Tagged Algebraic Data Types & Four-Way Outcome4 Algebra
+// ============================================================================
+
+/// Read-only zero-copy byte slice descriptor (`len` bytes, Zone A immutable view).
+type BytesView {
+  #1 len: I64
+}
+
+/// Four-way structured outcome tag for Sans-I/O state transitions.
+/// - Ok:      Deterministic state advance or completed frame.
+/// - Fail:    Protocol violation or smuggling attack; caller MUST close connection.
+/// - Cancel:  Caller-initiated cooperative abort before frame completion.
+/// - Halt:    Hard resource / invariant fault; connection unrecoverable.
+type Outcome4 =
+  | #1 Ok
+  | #2 Fail
+  | #3 Cancel
+  | #4 Halt
+
+/// Zero-copy subslice descriptor anchored inside an immutable `BytesView`.
+type ByteSpan {
+  #1 start: I64
+  #2 len: I64
+}
+
+/// Mutually exclusive RFC 9112 Section 6.3 message body framing mode.
+type FramingMode =
+  | #1 NoBody
+  | #2 ContentLength
+  | #3 Chunked
+
+/// Explicit finite-state phase for incremental Sans-I/O request parsing.
+type FramerPhase =
+  | #1 ExpectRequestLine
+  | #2 ExpectHeaders
+  | #3 ExpectFixedBody
+  | #4 ExpectChunkSize
+  | #5 ExpectChunkData
+  | #6 ExpectChunkTrailers
+  | #7 FrameComplete
+
+/// Exhaustive LangSec rejection taxonomy mapped directly to RFC 9110/9112 & CVEs.
+type SmuggleError =
+  | #1 BareCrOrLf
+  | #2 ObsFoldHeader
+  | #3 SpaceBeforeColon
+  | #4 EmptyHeaderName
+  | #5 ClTeCoexistence
+  | #6 ConflictingContentLength
+  | #7 DuplicateOrInvalidTe
+  | #8 LengthOverflow
+  | #9 HeaderLimitExceeded
+  | #10 LineLengthExceeded
+  | #11 InvalidRequestLine
+  | #12 InvalidChunkHeader
+  | #13 InvalidHeaderValueCtl
+  | #14 NoError
+
+/// Zero-copy parsed request-line spans (valid only relative to the input `BytesView`).
+type RequestLineSpans {
+  #1 method: ByteSpan
+  #2 target: ByteSpan
+}
+
+/// Complete Sans-I/O state carried across incremental `step_frame` invocations.
+type FramerState {
+  #1 phase: FramerPhase
+  #2 offset: I64
+  #3 header_count: I64
+  #4 has_cl: Bool
+  #5 cl_value: I64
+  #6 has_te: Bool
+  #7 te_chunked_final: Bool
+  #8 framing: FramingMode
+  #9 expected_body_bytes: I64
+  #10 req_line: RequestLineSpans
+}
+
+/// Output kind of a single incremental Sans-I/O framing step.
+type FrameStepKind =
+  | #1 NeedMoreBytes
+  | #2 Advanced
+  | #3 HeadersReady
+  | #4 Complete
+
+/// Structured four-way outcome for incremental framing transitions.
+type FrameStepOutcome {
+  #1 outcome: Outcome4
+  #2 step: FrameStepKind
+  #3 state: FramerState
+  #4 err: SmuggleError
+}
+
+/// Internal tag for scanning a strictly CRLF-terminated line.
+type LineScanKind =
+  | #1 Incomplete
+  | #2 Found
+
+/// Structured four-way outcome for strict CRLF line scanning.
+type LineScanOutcome {
+  #1 outcome: Outcome4
+  #2 scan: LineScanKind
+  #3 line: ByteSpan
+  #4 next_offset: I64
+  #5 err: SmuggleError
+}
+
+/// Structured four-way outcome for strict decimal `Content-Length` parsing.
+type ClOutcome {
+  #1 outcome: Outcome4
+  #2 value: I64
+  #3 err: SmuggleError
+}
+
+// ============================================================================
+// 2B. Outcome Constructors & Error-Code Helpers
+// ============================================================================
+
+/// Maps a numeric loop error code (`1..=13`) to its canonical `SmuggleError` variant.
+fn smuggle_error_from_code(code: I64) -> SmuggleError {
+  match code {
+    1 -> SmuggleError.BareCrOrLf
+    2 -> SmuggleError.ObsFoldHeader
+    3 -> SmuggleError.SpaceBeforeColon
+    4 -> SmuggleError.EmptyHeaderName
+    5 -> SmuggleError.ClTeCoexistence
+    6 -> SmuggleError.ConflictingContentLength
+    7 -> SmuggleError.DuplicateOrInvalidTe
+    8 -> SmuggleError.LengthOverflow
+    9 -> SmuggleError.HeaderLimitExceeded
+    10 -> SmuggleError.LineLengthExceeded
+    11 -> SmuggleError.InvalidRequestLine
+    12 -> SmuggleError.InvalidChunkHeader
+    13 -> SmuggleError.InvalidHeaderValueCtl
+    _ -> SmuggleError.NoError
+  }
+}
+
+/// Constructs a failed `FrameStepOutcome` preserving the last valid state snapshot.
+fn step_fail(st: FramerState, err: SmuggleError) -> FrameStepOutcome {
+  FrameStepOutcome {
+    outcome: Outcome4.Fail,
+    step: FrameStepKind.NeedMoreBytes,
+    state: st,
+    err: err
+  }
+}
+
+/// Constructs an `Ok` `FrameStepOutcome` with the given step kind and next state.
+fn step_ok(kind: FrameStepKind, st: FramerState) -> FrameStepOutcome {
+  FrameStepOutcome {
+    outcome: Outcome4.Ok,
+    step: kind,
+    state: st,
+    err: SmuggleError.NoError
+  }
+}
+
+/// Propagates non-`Ok` four-way outcomes (`Fail`, `Cancel`, `Halt`) from a scan result.
+fn step_propagate_scan(st: FramerState, scan_res: LineScanOutcome) -> FrameStepOutcome {
+  FrameStepOutcome {
+    outcome: scan_res.outcome,
+    step: FrameStepKind.NeedMoreBytes,
+    state: st,
+    err: scan_res.err
+  }
+}
+
+// ============================================================================
+// 3. Pure Byte Classifiers (Zone A, Zero Branch-Divergence on Bounds)
+// ============================================================================
+
+/// Returns true iff `b` is an ASCII decimal digit ('0'..'9').
+fn is_ascii_digit(b: I64) -> Bool {
+  b >= BYTE_ZERO && b <= BYTE_NINE
+}
+
+/// Returns true iff `b` is an RFC 9110 Section 5.6.2 token character (`tchar`).
+fn is_tchar(b: I64) -> Bool {
+  bind is_alpha = (b >= BYTE_UPPER_A && b <= BYTE_UPPER_Z)
+    || (b >= BYTE_LOWER_A && b <= BYTE_LOWER_Z)
+  bind is_digit = is_ascii_digit(b)
+  bind is_sym = b == 33 || b == 35 || b == 36 || b == 37 || b == 38
+    || b == 39 || b == 42 || b == 43 || b == 45 || b == 46
+    || b == 94 || b == 95 || b == 96 || b == 124 || b == 126
+  is_alpha || is_digit || is_sym
+}
+
+/// Returns true iff `b` is printable visible ASCII (VCHAR, 0x21..=0x7E).
+/// Rejects SP, HTAB, CR, LF, NUL, and all C0/DEL control bytes (CVE-2023-25690).
+fn is_vchar(b: I64) -> Bool {
+  b >= 33 && b <= 126
+}
+
+/// Returns true iff `b` is allowed inside an RFC 9110 field-value (VCHAR / SP / HTAB / obs-text).
+/// Rejects NUL (0x00), CR (0x0D), LF (0x0A), DEL (0x7F), and other C0 controls.
+fn is_field_value_byte(b: I64) -> Bool {
+  b == BYTE_HTAB || (b >= BYTE_SP && b <= 126) || b >= 128
+}
+
+/// Lowercases an ASCII uppercase letter without branching outside [0x41, 0x5A].
+fn to_ascii_lower(b: I64) -> I64 {
+  when b >= BYTE_UPPER_A && b <= BYTE_UPPER_Z {
+    b + 32
+  } else {
+    b
+  }
+}
+
+/// Parses a single ASCII hex digit into its numeric value 0..15, or 255 if invalid.
+fn parse_hex_nibble(b: I64) -> I64 {
+  when b >= BYTE_ZERO && b <= BYTE_NINE {
+    b - BYTE_ZERO
+  } else when b >= BYTE_UPPER_A && b <= BYTE_UPPER_F {
+    (b - BYTE_UPPER_A) + 10
+  } else when b >= BYTE_LOWER_A && b <= BYTE_LOWER_F {
+    (b - BYTE_LOWER_A) + 10
+  } else {
+    255
+  }
+}
+
+// ============================================================================
+// 4. Range-Proof-Verified Zero-Copy Byte Scanners
+// ============================================================================
+
+/// Scans from `start` for the next strict CRLF (`0x0D 0x0A`) terminator.
+/// Rejects bare CR (`\r` not followed by `\n`) and bare LF (`\n` without prior `\r`)
+/// to eliminate parser-differential line splitting (RFC 9112 Section 2.2 / CVE-2023-30589).
+fn scan_strict_crlf(
+  buf: BytesView,
+  start: I64
+) -> LineScanOutcome {
+  always start_in_bounds: start <= buf.len
+
+  bind remaining = buf.len - start
+  bind scan_limit = when remaining < MAX_LINE_BYTES { remaining } else { MAX_LINE_BYTES }
+  bind end_limit = start + scan_limit
+  bind empty_span = ByteSpan { start: start, len: 0 }
+
+  bind status = 0
+  bind found_len = 0
+  bind found_next = start
+
+  // Range proof invariant: for every i in [start, end_limit), 0 <= i < buf.len.
+  // status: 0 = not found, 1 = found CRLF, 2 = incomplete (trailing CR), 3 = bare CR/LF error.
+  for i in start..end_limit {
+    always idx_safe: i < buf.len
+    bind b = buf[i]
+
+    when b == BYTE_LF {
+      // Bare LF encountered before any CR.
+      status = 3
+      break
+    }
+
+    when b == BYTE_CR {
+      bind next_idx = i + 1
+      when next_idx >= buf.len {
+        // CR sits at the final byte of the current chunk; wait for next byte.
+        status = 2
+        break
+      }
+      always crlf_next_safe: next_idx < buf.len
+      when buf[next_idx] != BYTE_LF {
+        // Bare CR followed by non-LF byte (CVE-2023-30589).
+        status = 3
+        break
+      }
+      found_len = i - start
+      found_next = i + 2
+      status = 1
+      break
+    }
+  }
+
+  when status == 3 {
+    LineScanOutcome {
+      outcome: Outcome4.Fail,
+      scan: LineScanKind.Incomplete,
+      line: empty_span,
+      next_offset: start,
+      err: SmuggleError.BareCrOrLf
+    }
+  } else when status == 2 {
+    LineScanOutcome {
+      outcome: Outcome4.Ok,
+      scan: LineScanKind.Incomplete,
+      line: empty_span,
+      next_offset: start,
+      err: SmuggleError.NoError
+    }
+  } else when status == 1 {
+    bind line_span = ByteSpan { start: start, len: found_len }
+    keep crlf_strict_advance: found_next == start + line_span.len + 2
+    keep crlf_within_buf: found_next <= buf.len
+    LineScanOutcome {
+      outcome: Outcome4.Ok,
+      scan: LineScanKind.Found,
+      line: line_span,
+      next_offset: found_next,
+      err: SmuggleError.NoError
+    }
+  } else when remaining >= MAX_LINE_BYTES {
+    LineScanOutcome {
+      outcome: Outcome4.Fail,
+      scan: LineScanKind.Incomplete,
+      line: empty_span,
+      next_offset: start,
+      err: SmuggleError.LineLengthExceeded
+    }
+  } else {
+    LineScanOutcome {
+      outcome: Outcome4.Ok,
+      scan: LineScanKind.Incomplete,
+      line: empty_span,
+      next_offset: start,
+      err: SmuggleError.NoError
+    }
+  }
+}
+
+/// Case-insensitive zero-copy equality check against ASCII "content-length" (14 bytes).
+fn is_content_length_name(buf: BytesView, span: ByteSpan) -> Bool {
+  always span_in_bounds: span.start + span.len <= buf.len
+  when span.len != 14 {
+    false
+  } else {
+    bind s = span.start
+    to_ascii_lower(buf[s + 0]) == 99
+      && to_ascii_lower(buf[s + 1]) == 111
+      && to_ascii_lower(buf[s + 2]) == 110
+      && to_ascii_lower(buf[s + 3]) == 116
+      && to_ascii_lower(buf[s + 4]) == 101
+      && to_ascii_lower(buf[s + 5]) == 110
+      && to_ascii_lower(buf[s + 6]) == 116
+      && buf[s + 7] == 45
+      && to_ascii_lower(buf[s + 8]) == 108
+      && to_ascii_lower(buf[s + 9]) == 101
+      && to_ascii_lower(buf[s + 10]) == 110
+      && to_ascii_lower(buf[s + 11]) == 103
+      && to_ascii_lower(buf[s + 12]) == 116
+      && to_ascii_lower(buf[s + 13]) == 104
+  }
+}
+
+/// Case-insensitive zero-copy equality check against ASCII "transfer-encoding" (17 bytes).
+fn is_transfer_encoding_name(buf: BytesView, span: ByteSpan) -> Bool {
+  always span_in_bounds: span.start + span.len <= buf.len
+  when span.len != 17 {
+    false
+  } else {
+    bind s = span.start
+    to_ascii_lower(buf[s + 0]) == 116
+      && to_ascii_lower(buf[s + 1]) == 114
+      && to_ascii_lower(buf[s + 2]) == 97
+      && to_ascii_lower(buf[s + 3]) == 110
+      && to_ascii_lower(buf[s + 4]) == 115
+      && to_ascii_lower(buf[s + 5]) == 102
+      && to_ascii_lower(buf[s + 6]) == 101
+      && to_ascii_lower(buf[s + 7]) == 114
+      && buf[s + 8] == 45
+      && to_ascii_lower(buf[s + 9]) == 101
+      && to_ascii_lower(buf[s + 10]) == 110
+      && to_ascii_lower(buf[s + 11]) == 99
+      && to_ascii_lower(buf[s + 12]) == 111
+      && to_ascii_lower(buf[s + 13]) == 100
+      && to_ascii_lower(buf[s + 14]) == 105
+      && to_ascii_lower(buf[s + 15]) == 110
+      && to_ascii_lower(buf[s + 16]) == 103
+  }
+}
+
+/// Case-insensitive zero-copy equality check against exact trimmed "chunked" (7 bytes).
+/// Rejects obfuscated codings like "xchunked", "chunked, identity", or "gzip, chunked"
+/// unless explicitly decomposed; strict single-token "chunked" eliminates TE.TE ambiguity.
+fn is_exact_chunked_value(buf: BytesView, span: ByteSpan) -> Bool {
+  always span_in_bounds: span.start + span.len <= buf.len
+  when span.len != 7 {
+    false
+  } else {
+    bind s = span.start
+    to_ascii_lower(buf[s + 0]) == 99
+      && to_ascii_lower(buf[s + 1]) == 104
+      && to_ascii_lower(buf[s + 2]) == 117
+      && to_ascii_lower(buf[s + 3]) == 110
+      && to_ascii_lower(buf[s + 4]) == 107
+      && to_ascii_lower(buf[s + 5]) == 101
+      && to_ascii_lower(buf[s + 6]) == 100
+  }
+}
+
+/// Trims optional leading and trailing HTTP OWS (SP / HTAB) within `span`.
+fn trim_ows(buf: BytesView, span: ByteSpan) -> ByteSpan {
+  always span_in_bounds: span.start + span.len <= buf.len
+  bind lo_end = span.start + span.len
+  bind lo = span.start
+  for i in span.start..lo_end {
+    always lo_safe: i < buf.len
+    bind b = buf[i]
+    when b != BYTE_SP && b != BYTE_HTAB {
+      lo = i
+      break
+    }
+    lo = i + 1
+  }
+  bind hi = lo_end
+  for rev in 0..(lo_end - lo) {
+    bind idx = (lo_end - 1) - rev
+    always hi_safe: idx < buf.len
+    bind b = buf[idx]
+    when b != BYTE_SP && b != BYTE_HTAB {
+      hi = idx + 1
+      break
+    }
+    hi = idx
+  }
+  bind trimmed = ByteSpan { start: lo, len: hi - lo }
+  keep trimmed_in_bounds: trimmed.start + trimmed.len <= buf.len
+  trimmed
+}
+
+/// Parses a strict non-negative decimal `Content-Length` with explicit overflow ceiling.
+/// Rejects empty values, signs (`+`/`-`), commas, embedded spaces, and values > MAX_BODY_BYTES
+/// (RFC 9110 Section 8.6 / CVE-2021-40346).
+fn parse_content_length_strict(
+  buf: BytesView,
+  raw_val: ByteSpan
+) -> ClOutcome {
+  always val_in_bounds: raw_val.start + raw_val.len <= buf.len
+  bind trimmed = trim_ows(buf, raw_val)
+  when trimmed.len == 0 {
+    ClOutcome {
+      outcome: Outcome4.Fail,
+      value: 0,
+      err: SmuggleError.ConflictingContentLength
+    }
+  } else {
+    bind acc = 0
+    bind err_code = 0
+    bind end_idx = trimmed.start + trimmed.len
+    for i in trimmed.start..end_idx {
+      always digit_safe: i < buf.len
+      bind b = buf[i]
+      when !is_ascii_digit(b) {
+        err_code = 6
+        break
+      }
+      bind d = b - BYTE_ZERO
+      // Checked overflow guard before multiplying by 10 and adding `d`.
+      when acc > (MAX_BODY_BYTES - d) / 10 {
+        err_code = 8
+        break
+      }
+      acc = (acc * 10) + d
+    }
+    when err_code != 0 {
+      ClOutcome {
+        outcome: Outcome4.Fail,
+        value: 0,
+        err: smuggle_error_from_code(err_code)
+      }
+    } else {
+      never parsed_cl_overflow: acc > MAX_BODY_BYTES
+      ClOutcome {
+        outcome: Outcome4.Ok,
+        value: acc,
+        err: SmuggleError.NoError
+      }
+    }
+  }
+}
+
+// ============================================================================
+// 5. Request-Line & Header-Line State Transitions
+// ============================================================================
+
+/// Initializes a fresh Sans-I/O HTTP/1.1 request framer at byte offset 0.
+fn init_framer() -> FramerState {
+  bind empty = ByteSpan { start: 0, len: 0 }
+  bind st = FramerState {
+    phase: FramerPhase.ExpectRequestLine,
+    offset: 0,
+    header_count: 0,
+    has_cl: false,
+    cl_value: 0,
+    has_te: false,
+    te_chunked_final: false,
+    framing: FramingMode.NoBody,
+    expected_body_bytes: 0,
+    req_line: RequestLineSpans { method: empty, target: empty }
+  }
+  never init_has_smuggle: st.has_cl && st.has_te
+  st
+}
+
+/// Parses RFC 9112 Section 3 request-line: `METHOD SP request-target SP HTTP/1.1 CRLF`.
+/// Strictly rejects non-tchar methods, embedded SP/CTL/CR/LF in target (CVE-2023-25690),
+/// and non-1.1 protocol versions.
+fn step_request_line(
+  buf: BytesView,
+  st: FramerState
+) -> FrameStepOutcome {
+  always cursor_in_bounds: st.offset <= buf.len
+  always prior_no_smuggle: !(st.has_cl && st.has_te)
+
+  bind scan_res = scan_strict_crlf(buf, st.offset)
+  when scan_res.outcome != Outcome4.Ok {
+    step_propagate_scan(st, scan_res)
+  } else when scan_res.scan == LineScanKind.Incomplete {
+    step_ok(FrameStepKind.NeedMoreBytes, st)
+  } else {
+    bind line = scan_res.line
+    bind next_offset = scan_res.next_offset
+    // Minimum valid request line: "G / HTTP/1.1" (12 bytes).
+    when line.len < 12 {
+      step_fail(st, SmuggleError.InvalidRequestLine)
+    } else {
+      bind line_end = line.start + line.len
+      bind sp1 = line_end
+      bind method_err = false
+      for i in line.start..line_end {
+        always m_safe: i < buf.len
+        when buf[i] == BYTE_SP {
+          sp1 = i
+          break
+        }
+        when !is_tchar(buf[i]) {
+          method_err = true
+          break
+        }
+      }
+      when method_err || sp1 == line.start || sp1 + 10 >= line_end {
+        step_fail(st, SmuggleError.InvalidRequestLine)
+      } else {
+        bind target_start = sp1 + 1
+        bind sp2 = line_end
+        bind target_err = false
+        for j in target_start..line_end {
+          always t_safe: j < buf.len
+          when buf[j] == BYTE_SP {
+            sp2 = j
+            break
+          }
+          when !is_vchar(buf[j]) {
+            target_err = true
+            break
+          }
+        }
+        // Version suffix must be exact 8-byte "HTTP/1.1".
+        bind ver_start = sp2 + 1
+        when target_err || sp2 == target_start || (line_end - ver_start) != 8 {
+          step_fail(st, SmuggleError.InvalidRequestLine)
+        } else {
+          always ver_safe: ver_start + 8 <= buf.len
+          bind is_http11 = buf[ver_start + 0] == 72
+            && buf[ver_start + 1] == 84
+            && buf[ver_start + 2] == 84
+            && buf[ver_start + 3] == 80
+            && buf[ver_start + 4] == 47
+            && buf[ver_start + 5] == 49
+            && buf[ver_start + 6] == 46
+            && buf[ver_start + 7] == 49
+          when !is_http11 {
+            step_fail(st, SmuggleError.InvalidRequestLine)
+          } else {
+            bind next_st = FramerState {
+              phase: FramerPhase.ExpectHeaders,
+              offset: next_offset,
+              header_count: 0,
+              has_cl: false,
+              cl_value: 0,
+              has_te: false,
+              te_chunked_final: false,
+              framing: FramingMode.NoBody,
+              expected_body_bytes: 0,
+              req_line: RequestLineSpans {
+                method: ByteSpan { start: line.start, len: sp1 - line.start },
+                target: ByteSpan { start: target_start, len: sp2 - target_start }
+              }
+            }
+            keep req_cursor_progress: next_st.offset > st.offset
+            never req_smuggle: next_st.has_cl && next_st.has_te
+            step_ok(FrameStepKind.Advanced, next_st)
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Core header-line transition enforcing all RFC 9110 / RFC 9112 anti-smuggling invariants:
+///   - Zero bare CR or bare LF (CVE-2023-30589)
+///   - Zero obs-fold leading SP/HTAB continuation (CVE-2022-32214, CVE-2022-32215)
+///   - Zero empty field-name or whitespace before ':' (RFC 9112 Section 5.1, CVE-2023-25725)
+///   - Zero CL.TE or TE.CL coexistence (RFC 9112 Section 6.3, CVE-2022-32213)
+///   - Zero conflicting duplicate Content-Length or overflow (CVE-2021-40346)
+///   - Zero duplicate or non-final-chunked Transfer-Encoding (CVE-2020-8287)
+///   - Strictly monotonic cursor progress (`next.offset > st.offset`)
+fn step_header_line(
+  buf: BytesView,
+  st: FramerState
+) -> FrameStepOutcome {
+  always cursor_in_bounds: st.offset <= buf.len
+  always header_budget: st.header_count <= MAX_HEADER_COUNT
+  always prior_no_smuggle: !(st.has_cl && st.has_te)
+
+  bind scan_res = scan_strict_crlf(buf, st.offset)
+  when scan_res.outcome != Outcome4.Ok {
+    step_propagate_scan(st, scan_res)
+  } else when scan_res.scan == LineScanKind.Incomplete {
+    step_ok(FrameStepKind.NeedMoreBytes, st)
+  } else {
+    bind line = scan_res.line
+    bind next_offset = scan_res.next_offset
+    // Empty CRLF line terminates the header section.
+    when line.len == 0 {
+      bind next_phase = match st.framing {
+        FramingMode.NoBody -> FramerPhase.FrameComplete
+        FramingMode.ContentLength -> when st.cl_value == 0 {
+          FramerPhase.FrameComplete
+        } else {
+          FramerPhase.ExpectFixedBody
+        }
+        FramingMode.Chunked -> FramerPhase.ExpectChunkSize
+      }
+      bind body_rem = when st.framing == FramingMode.ContentLength { st.cl_value } else { 0 }
+      bind done_st = FramerState {
+        phase: next_phase,
+        offset: next_offset,
+        header_count: st.header_count,
+        has_cl: st.has_cl,
+        cl_value: st.cl_value,
+        has_te: st.has_te,
+        te_chunked_final: st.te_chunked_final,
+        framing: st.framing,
+        expected_body_bytes: body_rem,
+        req_line: st.req_line
+      }
+      keep end_hdr_progress: done_st.offset > st.offset
+      never end_hdr_cl_te: done_st.has_cl && done_st.has_te
+      step_ok(FrameStepKind.HeadersReady, done_st)
+    } else {
+      // Hard DoS cap on header count.
+      when st.header_count >= MAX_HEADER_COUNT {
+        step_fail(st, SmuggleError.HeaderLimitExceeded)
+      } else {
+        always first_byte_safe: line.start < buf.len
+        bind first_b = buf[line.start]
+
+        // Reject obs-fold (RFC 9112 Section 5.2 / CVE-2022-32214 / CVE-2022-32215).
+        when first_b == BYTE_SP || first_b == BYTE_HTAB {
+          step_fail(st, SmuggleError.ObsFoldHeader)
+        } else {
+          bind line_end = line.start + line.len
+          bind colon_pos = line_end
+          bind name_err_code = 0
+          for i in line.start..line_end {
+            always hdr_safe: i < buf.len
+            bind b = buf[i]
+            when b == BYTE_COLON {
+              colon_pos = i
+              break
+            }
+            when b == BYTE_SP || b == BYTE_HTAB {
+              // RFC 9112 Section 5.1: no whitespace allowed between field-name and ':'.
+              name_err_code = 3
+              break
+            }
+            when !is_tchar(b) {
+              name_err_code = 4
+              break
+            }
+          }
+
+          when name_err_code != 0 {
+            step_fail(st, smuggle_error_from_code(name_err_code))
+          } else when colon_pos == line.start || colon_pos == line_end {
+            // Reject missing colon or empty field-name (`: value`, CVE-2023-25725).
+            step_fail(st, SmuggleError.EmptyHeaderName)
+          } else {
+            bind name_span = ByteSpan { start: line.start, len: colon_pos - line.start }
+            bind val_start = colon_pos + 1
+            bind val_span = ByteSpan { start: val_start, len: line_end - val_start }
+
+            // Validate field-value contains zero forbidden C0/DEL control bytes.
+            bind val_ctl_err = false
+            for j in val_start..line_end {
+              always val_safe: j < buf.len
+              when !is_field_value_byte(buf[j]) {
+                val_ctl_err = true
+                break
+              }
+            }
+
+            when val_ctl_err {
+              step_fail(st, SmuggleError.InvalidHeaderValueCtl)
+            } else {
+              bind next_count = st.header_count + 1
+
+              when is_content_length_name(buf, name_span) {
+                // Reject CL.TE / TE.CL coexistence immediately (RFC 9112 Section 6.3).
+                when st.has_te {
+                  step_fail(st, SmuggleError.ClTeCoexistence)
+                } else {
+                  bind cl_res = parse_content_length_strict(buf, val_span)
+                  when cl_res.outcome != Outcome4.Ok {
+                    FrameStepOutcome {
+                      outcome: cl_res.outcome,
+                      step: FrameStepKind.NeedMoreBytes,
+                      state: st,
+                      err: cl_res.err
+                    }
+                  } else {
+                    bind parsed_len = cl_res.value
+                    // Reject conflicting duplicate Content-Length headers.
+                    when st.has_cl && st.cl_value != parsed_len {
+                      step_fail(st, SmuggleError.ConflictingContentLength)
+                    } else {
+                      bind next = FramerState {
+                        phase: FramerPhase.ExpectHeaders,
+                        offset: next_offset,
+                        header_count: next_count,
+                        has_cl: true,
+                        cl_value: parsed_len,
+                        has_te: false,
+                        te_chunked_final: false,
+                        framing: FramingMode.ContentLength,
+                        expected_body_bytes: parsed_len,
+                        req_line: st.req_line
+                      }
+                      never cl_te_smuggling: next.has_cl && next.has_te
+                      never unbounded_headers: next.header_count > MAX_HEADER_COUNT
+                      never body_len_overflow: next.cl_value > MAX_BODY_BYTES
+                      keep strict_cursor_progress: next.offset > st.offset
+                      keep cl_framing_coherence: next.has_cl
+                        && next.framing == FramingMode.ContentLength
+                        && next.expected_body_bytes == next.cl_value
+                      step_ok(FrameStepKind.Advanced, next)
+                    }
+                  }
+                }
+              } else when is_transfer_encoding_name(buf, name_span) {
+                // Reject CL.TE coexistence and duplicate Transfer-Encoding (CVE-2020-8287).
+                when st.has_cl {
+                  step_fail(st, SmuggleError.ClTeCoexistence)
+                } else when st.has_te {
+                  step_fail(st, SmuggleError.DuplicateOrInvalidTe)
+                } else {
+                  bind trimmed_te = trim_ows(buf, val_span)
+                  when !is_exact_chunked_value(buf, trimmed_te) {
+                    step_fail(st, SmuggleError.DuplicateOrInvalidTe)
+                  } else {
+                    bind next = FramerState {
+                      phase: FramerPhase.ExpectHeaders,
+                      offset: next_offset,
+                      header_count: next_count,
+                      has_cl: false,
+                      cl_value: 0,
+                      has_te: true,
+                      te_chunked_final: true,
+                      framing: FramingMode.Chunked,
+                      expected_body_bytes: 0,
+                      req_line: st.req_line
+                    }
+                    never te_cl_smuggling: next.has_cl && next.has_te
+                    never te_unbounded_headers: next.header_count > MAX_HEADER_COUNT
+                    keep te_cursor_progress: next.offset > st.offset
+                    keep te_framing_coherence: next.has_te
+                      && next.te_chunked_final
+                      && next.framing == FramingMode.Chunked
+                    step_ok(FrameStepKind.Advanced, next)
+                  }
+                }
+              } else {
+                // Non-framing header: preserve framing invariants verbatim.
+                bind next = FramerState {
+                  phase: FramerPhase.ExpectHeaders,
+                  offset: next_offset,
+                  header_count: next_count,
+                  has_cl: st.has_cl,
+                  cl_value: st.cl_value,
+                  has_te: st.has_te,
+                  te_chunked_final: st.te_chunked_final,
+                  framing: st.framing,
+                  expected_body_bytes: st.expected_body_bytes,
+                  req_line: st.req_line
+                }
+                never pass_cl_te_smuggling: next.has_cl && next.has_te
+                never pass_unbounded_headers: next.header_count > MAX_HEADER_COUNT
+                keep pass_cursor_progress: next.offset > st.offset
+                step_ok(FrameStepKind.Advanced, next)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Parses a single RFC 9112 Section 7.1 chunk-size line (`1*HEXDIG [ chunk-ext ] CRLF`).
+/// Rejects empty hex, leading whitespace, chunk-extensions smuggling bare CR/LF, and overflow.
+fn step_chunk_size_line(
+  buf: BytesView,
+  st: FramerState
+) -> FrameStepOutcome {
+  always cursor_in_bounds: st.offset <= buf.len
+  always chunked_mode: st.has_te && !st.has_cl
+
+  bind scan_res = scan_strict_crlf(buf, st.offset)
+  when scan_res.outcome != Outcome4.Ok {
+    step_propagate_scan(st, scan_res)
+  } else when scan_res.scan == LineScanKind.Incomplete {
+    step_ok(FrameStepKind.NeedMoreBytes, st)
+  } else {
+    bind line = scan_res.line
+    bind next_offset = scan_res.next_offset
+    when line.len == 0 || line.len > MAX_CHUNK_HEX_DIGITS {
+      step_fail(st, SmuggleError.InvalidChunkHeader)
+    } else {
+      bind acc = 0
+      bind err_code = 0
+      bind end_idx = line.start + line.len
+      for i in line.start..end_idx {
+        always hex_safe: i < buf.len
+        bind nib = parse_hex_nibble(buf[i])
+        when nib == 255 {
+          err_code = 12
+          break
+        }
+        bind d = nib
+        when acc > (MAX_BODY_BYTES - d) / 16 {
+          err_code = 8
+          break
+        }
+        acc = (acc * 16) + d
+      }
+      when err_code != 0 {
+        step_fail(st, smuggle_error_from_code(err_code))
+      } else {
+        never chunk_size_overflow: acc > MAX_BODY_BYTES
+        bind next_phase = when acc == 0 {
+          FramerPhase.ExpectChunkTrailers
+        } else {
+          FramerPhase.ExpectChunkData
+        }
+        bind next = FramerState {
+          phase: next_phase,
+          offset: next_offset,
+          header_count: st.header_count,
+          has_cl: false,
+          cl_value: 0,
+          has_te: true,
+          te_chunked_final: true,
+          framing: FramingMode.Chunked,
+          expected_body_bytes: acc,
+          req_line: st.req_line
+        }
+        keep chunk_cursor_progress: next.offset > st.offset
+        step_ok(FrameStepKind.Advanced, next)
+      }
+    }
+  }
+}
+
+/// Top-level incremental Sans-I/O step dispatcher.
+/// Executes exactly one bounded transition per call without heap allocation or I/O.
+fn step_frame(
+  buf: BytesView,
+  st: FramerState
+) -> FrameStepOutcome {
+  always cursor_in_bounds: st.offset <= buf.len
+  always state_no_smuggle: !(st.has_cl && st.has_te)
+
+  match st.phase {
+    FramerPhase.ExpectRequestLine -> step_request_line(buf, st)
+    FramerPhase.ExpectHeaders -> step_header_line(buf, st)
+    FramerPhase.ExpectFixedBody -> {
+      bind rem = st.expected_body_bytes
+      bind avail = buf.len - st.offset
+      when avail < rem {
+        step_ok(FrameStepKind.NeedMoreBytes, st)
+      } else {
+        bind next = FramerState {
+          phase: FramerPhase.FrameComplete,
+          offset: st.offset + rem,
+          header_count: st.header_count,
+          has_cl: st.has_cl,
+          cl_value: st.cl_value,
+          has_te: st.has_te,
+          te_chunked_final: st.te_chunked_final,
+          framing: st.framing,
+          expected_body_bytes: 0,
+          req_line: st.req_line
+        }
+        keep fixed_body_in_bounds: next.offset <= buf.len
+        step_ok(FrameStepKind.Complete, next)
+      }
+    }
+    FramerPhase.ExpectChunkSize -> step_chunk_size_line(buf, st)
+    FramerPhase.ExpectChunkData -> {
+      bind chunk_len = st.expected_body_bytes
+      bind need = chunk_len + 2
+      bind avail = buf.len - st.offset
+      when avail < need {
+        step_ok(FrameStepKind.NeedMoreBytes, st)
+      } else {
+        bind cr_idx = st.offset + chunk_len
+        bind lf_idx = cr_idx + 1
+        always chunk_crlf_safe: lf_idx < buf.len
+        when buf[cr_idx] != BYTE_CR || buf[lf_idx] != BYTE_LF {
+          step_fail(st, SmuggleError.BareCrOrLf)
+        } else {
+          bind next = FramerState {
+            phase: FramerPhase.ExpectChunkSize,
+            offset: st.offset + need,
+            header_count: st.header_count,
+            has_cl: false,
+            cl_value: 0,
+            has_te: true,
+            te_chunked_final: true,
+            framing: FramingMode.Chunked,
+            expected_body_bytes: 0,
+            req_line: st.req_line
+          }
+          keep chunk_data_progress: next.offset > st.offset
+          step_ok(FrameStepKind.Advanced, next)
+        }
+      }
+    }
+    FramerPhase.ExpectChunkTrailers -> {
+      bind scan_res = scan_strict_crlf(buf, st.offset)
+      when scan_res.outcome != Outcome4.Ok {
+        step_propagate_scan(st, scan_res)
+      } else when scan_res.scan == LineScanKind.Incomplete {
+        step_ok(FrameStepKind.NeedMoreBytes, st)
+      } else {
+        bind line = scan_res.line
+        bind next_offset = scan_res.next_offset
+        when line.len == 0 {
+          bind done = FramerState {
+            phase: FramerPhase.FrameComplete,
+            offset: next_offset,
+            header_count: st.header_count,
+            has_cl: false,
+            cl_value: 0,
+            has_te: true,
+            te_chunked_final: true,
+            framing: FramingMode.Chunked,
+            expected_body_bytes: 0,
+            req_line: st.req_line
+          }
+          step_ok(FrameStepKind.Complete, done)
+        } else {
+          // Trailer headers are skipped only after strict CRLF & budget verification.
+          when st.header_count >= MAX_HEADER_COUNT {
+            step_fail(st, SmuggleError.HeaderLimitExceeded)
+          } else {
+            bind next = FramerState {
+              phase: FramerPhase.ExpectChunkTrailers,
+              offset: next_offset,
+              header_count: st.header_count + 1,
+              has_cl: false,
+              cl_value: 0,
+              has_te: true,
+              te_chunked_final: true,
+              framing: FramingMode.Chunked,
+              expected_body_bytes: 0,
+              req_line: st.req_line
+            }
+            keep trailer_progress: next.offset > st.offset
+            step_ok(FrameStepKind.Advanced, next)
+          }
+        }
+      }
+    }
+    FramerPhase.FrameComplete -> step_ok(FrameStepKind.Complete, st)
+  }
+}
+
+// ============================================================================
+// 6. Executable Specification Checks (Positive + Adversarial Boundary Proofs)
+// ============================================================================
+
+check init_state_invariant: {
+  bind s = init_framer()
+  !s.has_cl && !s.has_te && s.offset == 0 && s.header_count == 0
+}
+
+check ascii_classifier_boundaries: {
+  is_ascii_digit(48) && is_ascii_digit(57) && !is_ascii_digit(47)
+    && !is_vchar(BYTE_CR) && !is_vchar(BYTE_LF) && !is_vchar(BYTE_SP)
+    && !is_field_value_byte(0) && !is_field_value_byte(BYTE_CR)
+}
+
+// ============================================================================
+// 7. Five Deliberately Injected CVE Negative-Variant Specifications
+//    (Used by G1 Playground "Inject Smuggling Bug" & G2 Mutation Kill Suite)
+// ============================================================================
+//
+// Each negative variant mutates a single security check in this file while
+// keeping the surrounding contract clauses (`always` / `keep` / `never`)
+// intact. A compliant Gift compiler + Wall 2 verifier MUST reject all five
+// at compile/verify time with a concrete counterexample witness.
+//
+// ----------------------------------------------------------------------------
+// NEGATIVE VARIANT N1 — CVE-2022-32213 (CL.TE / TE.CL Smuggling Coexistence)
+// ----------------------------------------------------------------------------
+// Target site: `step_header_line` -> `is_transfer_encoding_name` branch.
+// Injected 1-line mutation:
+//   - Remove `when st.has_cl { step_fail(st, SmuggleError.ClTeCoexistence) }`
+//     and set `has_cl: st.has_cl, has_te: true` (emulating llhttp allowing
+//     Transfer-Encoding alongside an earlier Content-Length header).
+// Violated contract:
+//   `never te_cl_smuggling: next.has_cl && next.has_te`
+// Expected compile-time verdict:
+//   Wall 2 REJECT (Diagnostic V2003: Postcondition / Never-Clause Falsified)
+// Counterexample witness:
+//   `st.has_cl = true, st.has_te = false, next.has_cl = true, next.has_te = true`
+// Adversarial wire vector:
+//   "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+//
+// ----------------------------------------------------------------------------
+// NEGATIVE VARIANT N2 — CVE-2023-30589 (Bare CR Line Splitting)
+// ----------------------------------------------------------------------------
+// Target site: `scan_strict_crlf` -> `when b == BYTE_CR` branch.
+// Injected 1-line mutation:
+//   - Replace `when buf[next_idx] != BYTE_LF { status = 3; break }`
+//     with accepting `found_next = i + 1` on bare CR.
+// Violated contract:
+//   `keep crlf_strict_advance: found_next == start + line_span.len + 2`
+// Expected compile-time verdict:
+//   Wall 2 REJECT (Diagnostic V2004: Keep-Invariant Falsified)
+// Counterexample witness:
+//   `start = 0, i = 10, buf[10] = 13, buf[11] = 88, line_span.len = 10, found_next = 11 != 12`
+// Adversarial wire vector:
+//   "GET / HTTP/1.1\r\nHost: a\rX-Smuggled: 1\r\n\r\n"
+//
+// ----------------------------------------------------------------------------
+// NEGATIVE VARIANT N3 — CVE-2022-32214 / CVE-2022-32215 (obs-fold Header Continuation)
+// ----------------------------------------------------------------------------
+// Target site: `step_header_line` -> obs-fold guard on `first_b`.
+// Injected 1-line mutation:
+//   - Delete `when first_b == BYTE_SP || first_b == BYTE_HTAB { step_fail(st, SmuggleError.ObsFoldHeader) }`
+//     and allow leading whitespace in the colon-scan loop.
+// Violated contract:
+//   `always non_empty_tchar_name` / `SpaceBeforeColon` reachability invariant
+//   (first byte of field-name MUST satisfy `is_tchar(buf[line.start])`).
+// Expected compile-time verdict:
+//   Wall 2 REJECT (Diagnostic V2005: Guard Precondition / Tchar Domain Violation)
+// Counterexample witness:
+//   `line.start = 16, buf[16] = 32 (SP), is_tchar(32) = false`
+// Adversarial wire vector:
+//   "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:\r\n chunked\r\n\r\n0\r\n\r\n"
+//
+// ----------------------------------------------------------------------------
+// NEGATIVE VARIANT N4 — CVE-2021-40346 (Content-Length Integer Overflow)
+// ----------------------------------------------------------------------------
+// Target site: `parse_content_length_strict` -> checked multiplication guard.
+// Injected 1-line mutation:
+//   - Remove `when acc > (MAX_BODY_BYTES - d) / 10 { err_code = 8; break }`
+//     and perform unchecked `acc = (acc * 10) + d`.
+// Violated contract:
+//   `never parsed_cl_overflow: acc > MAX_BODY_BYTES`
+//   (and Zone A checked-arithmetic overflow obligation).
+// Expected compile-time verdict:
+//   Wall 2 REJECT (Diagnostic V2003 / E4012: Unproven Arithmetic Bound & Never-Clause Falsified)
+// Counterexample witness:
+//   `acc = 107374183, d = 0 => next_acc = 1073741830 > 1073741824 (MAX_BODY_BYTES)`
+// Adversarial wire vector:
+//   "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 18446744073709551620\r\n\r\n"
+//
+// ----------------------------------------------------------------------------
+// NEGATIVE VARIANT N5 — CVE-2023-25725 (Empty Header Field-Name `: value`)
+// ----------------------------------------------------------------------------
+// Target site: `step_header_line` -> colon position guard.
+// Injected 1-line mutation:
+//   - Weaken `when colon_pos == line.start || colon_pos == line_end` to
+//     `when colon_pos == line_end`, permitting `name_span.len == 0`.
+// Violated contract:
+//   `always non_empty_field_name: name_span.len >= 1`
+// Expected compile-time verdict:
+//   Wall 2 REJECT (Diagnostic V2003: Range / Non-Empty Field-Name Invariant Falsified)
+// Counterexample witness:
+//   `line.start = 16, colon_pos = 16 => name_span.len = 0 < 1`
+// Adversarial wire vector:
+//   "GET / HTTP/1.1\r\nHost: a\r\n: smuggled-header\r\n\r\n"

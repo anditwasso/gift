@@ -2,7 +2,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Gift v0.2.0 Star-11 (giftc, gift-verifier & gift-ops) one-line installer for Windows x86_64.
+    Gift (giftc, gift-verifier & gift-ops) one-line installer for Windows x86_64.
 .DESCRIPTION
     Downloads and verifies the Windows x86_64 Gift release with authenticated GitHub CLI.
     Checks SHA-256 before installing giftc.exe, gift-verifier.exe, and gift-ops.exe.
@@ -11,7 +11,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = $env:GIFT_VERSION,
-    [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'sec-platform/gift' }),
+    [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'anditwasso/gift' }),
     [string]$InstallDir = $(if ($env:GIFT_INSTALL_DIR) { $env:GIFT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'gift\bin' }),
     [string]$ReleaseUrl = $env:GIFT_RELEASE_URL
 )
@@ -36,7 +36,7 @@ function Assert-SafeVersion {
         throw "Invalid GIFT_VERSION '$Value': path traversal characters are forbidden."
     }
     if ($Value -notmatch '\Av[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?\z') {
-        throw "Invalid GIFT_VERSION '$Value': expected SemVer tag such as v0.2.0."
+        throw "Invalid GIFT_VERSION '$Value': expected a SemVer tag such as v1.2.3."
     }
 }
 
@@ -230,7 +230,7 @@ if (-not $ReleaseUrl) {
         }
     }
 } elseif (-not $Version) {
-    $Version = 'v0.2.0'
+    throw 'Set -Version or GIFT_VERSION to the release tag when using GIFT_RELEASE_URL.'
 }
 
 if (-not $Version.StartsWith('v')) {

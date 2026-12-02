@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(DeterminismAndNumerics)
 /-! # Gift25: DBSP Incremental View Maintenance over ℤ-Sets -/
 
@@ -20,8 +20,7 @@ theorem zAdd_neg {K : Type} (a : ZSet K) : zAdd a (zNeg a) = zZero := by
 theorem zSub_eq_add_neg {K : Type} (a b : ZSet K) : zSub a b = zAdd a (zNeg b) := by
   funext k; simp [zSub, zAdd, zNeg]; omega
 
-theorem zSub_zero {K : Type} (a : ZSet K) : zSub a zZero = a := by
-  funext k; simp [zSub, zZero]
+theorem zSub_zero {K : Type} (a : ZSet K) : zSub a zZero = a := by funext k; simp [zSub, zZero]
 
 theorem zAdd_sub_cancel {K : Type} (a b : ZSet K) : zAdd a (zSub b a) = b := by
   funext k; simp [zAdd, zSub]; omega
@@ -36,13 +35,13 @@ theorem zset_abelian_group (K : Type) :
     (∀ a : ZSet K, zAdd zZero a = a) ∧
     (∀ a : ZSet K, zAdd a zZero = a) ∧
     (∀ a : ZSet K, zAdd (zNeg a) a = zZero) ∧
-    (∀ a : ZSet K, zAdd a (zNeg a) = zZero) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, zAdd_neg⟩
-  · intro a b c; funext k; simp [zAdd]; omega
-  · intro a b; funext k; simp [zAdd]; omega
-  · intro a; funext k; simp [zAdd, zZero]
-  · intro a; funext k; simp [zAdd, zZero]
-  · intro a; funext k; simp [zAdd, zNeg, zZero]; omega
+    (∀ a : ZSet K, zAdd a (zNeg a) = zZero) :=
+  ⟨fun _ _ _ => by funext k; simp [zAdd]; omega,
+   fun _ _ => by funext k; simp [zAdd]; omega,
+   fun _ => by funext k; simp [zAdd, zZero],
+   fun _ => by funext k; simp [zAdd, zZero],
+   fun _ => by funext k; simp [zAdd, zNeg, zZero]; omega,
+   zAdd_neg⟩
 
 /-! ## 2. Discrete-Time Streams & Fundamental Theorem of DBSP -/
 
@@ -63,19 +62,15 @@ def integ {K : Type} (s : Stream (ZSet K)) : Stream (ZSet K)
 theorem integ_diff_inverse {K : Type} (s : Stream (ZSet K)) (t : Nat) :
     integ (diff s) t = s t := by
   induction t with
-  | zero => change zSub (s 0) zZero = s 0; exact zSub_zero (s 0)
-  | succ t ih =>
-    change zAdd (integ (diff s) t) (zSub (s (t + 1)) (s t)) = s (t + 1)
-    rw [ih]; exact zAdd_sub_cancel (s t) (s (t + 1))
+  | zero => exact zSub_zero (s 0)
+  | succ t ih => rw [integ, ih]; exact zAdd_sub_cancel (s t) (s (t + 1))
 
 /-- Fundamental Theorem of DBSP (Part 2): `D(I(s))[t] = s[t]`. -/
 theorem diff_integ_inverse {K : Type} (s : Stream (ZSet K)) (t : Nat) :
     diff (integ s) t = s t := by
   cases t with
-  | zero => change zSub (s 0) zZero = s 0; exact zSub_zero (s 0)
-  | succ t =>
-    change zSub (zAdd (integ s t) (s (t + 1))) (integ s t) = s (t + 1)
-    exact zSub_add_cancel (integ s t) (s (t + 1))
+  | zero => exact zSub_zero (s 0)
+  | succ t => exact zSub_add_cancel (integ s t) (s (t + 1))
 
 /-! ## 3. Linear Query Operators & DBSP Incrementalization -/
 
@@ -85,10 +80,8 @@ structure IsLinear {K V : Type} (Q : ZSet K → ZSet V) : Prop where
 
 theorem linear_preserves_neg {K V : Type} {Q : ZSet K → ZSet V}
     (hQ : IsLinear Q) (a : ZSet K) : Q (zNeg a) = zNeg (Q a) := by
-  have hSum : zAdd (Q a) (Q (zNeg a)) = zZero := by
-    rw [← hQ.map_add, zAdd_neg, hQ.map_zero]
-  funext v
-  have hv : Q a v + Q (zNeg a) v = 0 := congrFun hSum v
+  have hSum : zAdd (Q a) (Q (zNeg a)) = zZero := by rw [← hQ.map_add, zAdd_neg, hQ.map_zero]
+  funext v; have hv : Q a v + Q (zNeg a) v = 0 := congrFun hSum v
   change Q (zNeg a) v = -(Q a v); omega
 
 theorem linear_preserves_sub {K V : Type} {Q : ZSet K → ZSet V}
@@ -106,17 +99,15 @@ theorem linear_operator_incremental_equiv {K V : Type} {Q : ZSet K → ZSet V}
     diff (fun τ => Q (s τ)) t = Q (diff s t) := by
   cases t with
   | zero => change zSub (Q (s 0)) zZero = Q (zSub (s 0) zZero); rw [zSub_zero, zSub_zero]
-  | succ t =>
-    change zSub (Q (s (t + 1))) (Q (s t)) = Q (zSub (s (t + 1)) (s t))
-    rw [linear_preserves_sub hQ]
+  | succ t => exact (linear_preserves_sub hQ (s (t + 1)) (s t)).symm
 
 /-- End-to-end IVM correctness for linear views: `I(Q ∘ D(s))[t] = Q(s[t])`. -/
 theorem linear_ivm_end_to_end {K V : Type} {Q : ZSet K → ZSet V}
     (hQ : IsLinear Q) (s : Stream (ZSet K)) (t : Nat) :
     integ (fun τ => Q (diff s τ)) t = Q (s t) := by
-  have hStream : (fun τ => Q (diff s τ)) = diff (fun τ => Q (s τ)) := by
-    funext τ; exact (linear_operator_incremental_equiv hQ s τ).symm
-  rw [hStream]; exact integ_diff_inverse (fun τ => Q (s τ)) t
+  rw [show (fun τ => Q (diff s τ)) = diff (fun τ => Q (s τ)) from
+    funext fun τ => (linear_operator_incremental_equiv hQ s τ).symm]
+  exact integ_diff_inverse (fun τ => Q (s τ)) t
 
 /-! ## 4. Concrete Linear Relational Operators -/
 
@@ -134,17 +125,13 @@ def zMap {K V : Type} [DecidableEq V] : List K → (K → V) → ZSet K → ZSet
 theorem zMap_isLinear {K V : Type} [DecidableEq V] (keys : List K) (f : K → V) :
     IsLinear (zMap keys f) where
   map_add a b := by
-    funext v
-    induction keys with
+    funext v; induction keys with
     | nil => simp [zMap, zAdd]
     | cons k ks ih =>
       simp only [zMap, zAdd] at ih ⊢
-      by_cases h : f k = v
-      · simp [h, ih]; omega
-      · simp [h, ih]
+      by_cases h : f k = v <;> simp [h, ih] <;> omega
   map_zero := by
-    funext v
-    induction keys with
+    funext v; induction keys with
     | nil => simp [zMap, zZero]
     | cons k ks ih =>
       simp only [zMap, zZero] at ih ⊢
@@ -152,13 +139,11 @@ theorem zMap_isLinear {K V : Type} [DecidableEq V] (keys : List K) (f : K → V)
 
 /-! ## 5. Stream Additivity, Bilinear Incremental Joins, & Non-Linearity Counterexample -/
 
-def sAdd {K : Type} (s₁ s₂ : Stream (ZSet K)) : Stream (ZSet K) :=
-  fun t => zAdd (s₁ t) (s₂ t)
+def sAdd {K : Type} (s₁ s₂ : Stream (ZSet K)) : Stream (ZSet K) := fun t => zAdd (s₁ t) (s₂ t)
 
 theorem diff_preserves_add {K : Type} (s₁ s₂ : Stream (ZSet K)) (t : Nat) :
     diff (sAdd s₁ s₂) t = zAdd (diff s₁ t) (diff s₂ t) := by
-  funext k
-  cases t with
+  funext k; cases t with
   | zero => simp [diff, delay, sAdd, zSub, zAdd, zZero]
   | succ t => simp [diff, delay, sAdd, zSub, zAdd]; omega
 
@@ -193,12 +178,8 @@ theorem bilinear_incremental_two_term {K₁ K₂ V : Type}
     (s₁ : Stream (ZSet K₁)) (s₂ : Stream (ZSet K₂)) (t : Nat) :
     diff (fun τ => B (s₁ τ) (s₂ τ)) (t + 1) =
       zAdd (B (diff s₁ (t + 1)) (s₂ (t + 1))) (B (s₁ t) (diff s₂ (t + 1))) := by
-  have hLeft : B (zSub (s₁ (t + 1)) (s₁ t)) (s₂ (t + 1)) =
-      zSub (B (s₁ (t + 1)) (s₂ (t + 1))) (B (s₁ t) (s₂ (t + 1))) :=
-    linear_preserves_sub (bilinear_left_linear hB (s₂ (t + 1))) (s₁ (t + 1)) (s₁ t)
-  have hRight : B (s₁ t) (zSub (s₂ (t + 1)) (s₂ t)) =
-      zSub (B (s₁ t) (s₂ (t + 1))) (B (s₁ t) (s₂ t)) :=
-    linear_preserves_sub (bilinear_right_linear hB (s₁ t)) (s₂ (t + 1)) (s₂ t)
+  have hLeft := linear_preserves_sub (bilinear_left_linear hB (s₂ (t + 1))) (s₁ (t + 1)) (s₁ t)
+  have hRight := linear_preserves_sub (bilinear_right_linear hB (s₁ t)) (s₂ (t + 1)) (s₂ t)
   change zSub (B (s₁ (t + 1)) (s₂ (t + 1))) (B (s₁ t) (s₂ t)) =
     zAdd (B (zSub (s₁ (t + 1)) (s₁ t)) (s₂ (t + 1))) (B (s₁ t) (zSub (s₂ (t + 1)) (s₂ t)))
   rw [hLeft, hRight]; funext v; simp [zAdd, zSub]; omega
@@ -211,9 +192,7 @@ theorem bilinear_incremental_three_term {K₁ K₂ V : Type}
       zAdd (zAdd (B (diff s₁ (t + 1)) (s₂ t)) (B (s₁ t) (diff s₂ (t + 1))))
            (B (diff s₁ (t + 1)) (diff s₂ (t + 1))) := by
   rw [bilinear_incremental_two_term hB s₁ s₂ t]
-  have hs₂ : s₂ (t + 1) = zAdd (s₂ t) (diff s₂ (t + 1)) := by
-    change s₂ (t + 1) = zAdd (s₂ t) (zSub (s₂ (t + 1)) (s₂ t))
-    exact (zAdd_sub_cancel (s₂ t) (s₂ (t + 1))).symm
+  have hs₂ : s₂ (t + 1) = zAdd (s₂ t) (diff s₂ (t + 1)) := (zAdd_sub_cancel (s₂ t) (s₂ (t + 1))).symm
   rw [hs₂, hB.map_add_right]; funext v; simp [zAdd]; omega
 
 def zJoin {K : Type} (a b : ZSet K) : ZSet K := fun k => a k * b k
@@ -233,19 +212,14 @@ theorem bilinear_ivm_step {K₁ K₂ V : Type}
             (B (diff s₁ (t + 1)) (diff s₂ (t + 1)))) =
       B (s₁ (t + 1)) (s₂ (t + 1)) := by
   rw [← bilinear_incremental_three_term hB s₁ s₂ t]
-  change zAdd (B (s₁ t) (s₂ t)) (zSub (B (s₁ (t + 1)) (s₂ (t + 1))) (B (s₁ t) (s₂ t))) =
-    B (s₁ (t + 1)) (s₂ (t + 1))
   exact zAdd_sub_cancel (B (s₁ t) (s₂ t)) (B (s₁ (t + 1)) (s₂ (t + 1)))
 
-def zDistinct {K : Type} (a : ZSet K) : ZSet K :=
-  fun k => if a k > 0 then 1 else 0
+def zDistinct {K : Type} (a : ZSet K) : ZSet K := fun k => if a k > 0 then 1 else 0
 
 /-- Counterexample: `zDistinct` is NOT linear. -/
-theorem zDistinct_not_linear : ¬ IsLinear (@zDistinct Nat) := by
-  intro hLin
+theorem zDistinct_not_linear : ¬ IsLinear (@zDistinct Nat) := fun hLin => by
   let unit : ZSet Nat := fun _ => 1
-  have hAdd : zDistinct (zAdd unit unit) 0 = zAdd (zDistinct unit) (zDistinct unit) 0 :=
-    congrFun (hLin.map_add unit unit) 0
+  have hAdd := congrFun (hLin.map_add unit unit) 0
   have hLhs : zDistinct (zAdd unit unit) 0 = 1 := by decide
   have hRhs : zAdd (zDistinct unit) (zDistinct unit) 0 = 2 := by decide
   rw [hLhs, hRhs] at hAdd; omega

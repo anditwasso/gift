@@ -1,38 +1,72 @@
-# Gift `v0.2.0` 文档导航总枢纽（Star-11 27-Crate · Clean Spec v1.0）
+> **Language**: **English** | [简体中文](i18n/zh-CN/docs/README.md)
 
-本目录是 **Gift `v0.2.0`**（**Star-11 27-Crate 零外部依赖工作区 · 21 词 Clean Spec v1.0**）的文档索引与演进导航入口。
+# Gift Documentation & Engineering Navigation Hub
 
-> **唯一规范事实源（Single Source of Truth, SSOT）**：
-> - **`v0.2.0` 现行规范唯一真源**：位于仓库根目录的 [**`spec/`**](../spec/00_CONSTITUTION_AND_BOUNDARIES.md)（Clean Spec v1.0，10 份核心规范 + 3 份附录 + 12 份机读清单，由 [`spec/SSOT_LOCK.json`](../spec/SSOT_LOCK.json) 与 [`spec/machine/check_clean_spec.py`](../spec/machine/check_clean_spec.py) 机械锁定）。
-> - **可执行真源优先**：[`Cargo.toml`](../Cargo.toml)（27 个 Rust 2024 Crate，0 外部依赖）、[`justfile`](../justfile)（Star-11 机械门禁）、[`proofs/lean4/`](../proofs/lean4/)（93 个 Lean 4.36.0 证明模块，1,736 条公开定理，`0 sorry`）与 `spec/` 共同构成最高裁决基线。
-> - **历史 `v0.1` 演进背景**：`docs/adr/` 下的全部 ADR 及 `docs/spec/`、`docs/architecture/`、`docs/reference/`、`docs/guides/` 中遗留的 `v0.1` 文档仅保留为**历史演进背景与只读参考**；凡与根目录 `spec/` 或 `v0.2.0` Star-11 27-Crate 代码事实冲突之处，一律以 `spec/` 与可执行真源为准。
-> - **语言与合规约定**：文档与技术规范采用正式简体中文；开源法律合规与治理文件（`LICENSE`、`NOTICE`、`CITATION.cff`、`GOVERNANCE.md`、`TRADEMARK.md`、`MAINTAINERS.md`、`STABILITY.md`、`SECURITY.md`、`rfcs/`）保持英文。
+Navigate Gift documentation by your role, by task type using the [Diátaxis](https://diataxis.fr/) four-quadrant model, or directly through the normative specifications, ten-domain architecture atlas, 28-diagram visual system, and active RFCs.
 
-## 1. `v0.2.0` Clean Spec v1.0 唯一权威规范（`spec/` SSOT）
+Documentation ownership and verification gates are defined in [`DOCS_ARCHITECTURE.md`](governance/DOCS_ARCHITECTURE.md) and [`ARCHITECTURE.toml`](ARCHITECTURE.toml). Live implementation status and open engineering items are tracked in [`PROJECT_STATUS.md`](../PROJECT_STATUS.md), [`OPEN_GAPS.md`](../OPEN_GAPS.md), and [`ROADMAP.md`](../ROADMAP.md).
 
-| 规范分类 | 权威文件（`spec/`） | 覆盖范围 |
-| :--- | :--- | :--- |
-| **宪法与文法** | [`00_CONSTITUTION_AND_BOUNDARIES.md`](../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [`01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) | Clean Spec v1.0 宪法不变量、信任与可判定边界、21 词严格 LL(1) 文法（202 条展开规则，0 冲突）与格式化规范。 |
-| **类型、内存与并发** | [`02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md`](../spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md) · [`03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md`](../spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md) | 类型/效应系统与语义规则、MVS-2A 所有权、线性资源、结构化并发与确定性隔离。 |
-| **IR 与 0-`rustc` 后端** | [`04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md`](../spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md) · [`05_DIRECT_IR_BACKENDS_AND_ABI.md`](../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md) | 128-bit `UpqNode` / `GPQ-SSA` IR（101 条操作码）、0-`rustc` 原生代码生成（Linux ELF64、Windows PE32+ `.exe`、Wasm-Det）与 ABI。 |
-| **Wall 2 TCB 与线协议** | [`06_VERIFICATION_AND_WALL2_TCB.md`](../spec/06_VERIFICATION_AND_WALL2_TCB.md) · [`07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md`](../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md) | `gift-tcb-core`（`<= 2,000 SLOC`）+ 12 个 `#![no_std]` 微核 + `gift-verdict-mux` 四门禁独立验真与 17 个字节精确线结构（`GFC3-v1`、`GFTREC01` 等）。 |
-| **工具链与 Star-11 拓扑** | [`08_TOOLCHAIN_TESTING_LSP_AND_PKG.md`](../spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md) · [`09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md`](../spec/09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md) | `giftc` / `gift-verifier` / `gift-ops` 三进制切分、LSP/包管理规范与 Star-11 27-Crate 无环拓扑。 |
-| **规范附录（A–C）** | [`A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md`](../spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md) · [`B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md`](../spec/appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md) · [`C_REPO_REALITY_DELTA_94D27B90.md`](../spec/appendices/C_REPO_REALITY_DELTA_94D27B90.md) | 64 向量红队对抗矩阵、24 项扩展算法与 `decide` 生命周期、仓内现实差距锚点。 |
-| **机读 SSOT 清单** | [`SSOT_LOCK.json`](../spec/SSOT_LOCK.json) · [`check_clean_spec.py`](../spec/machine/check_clean_spec.py) · [`grammar_21word.ebnf`](../spec/machine/grammar_21word.ebnf) · [`diagnostics_v1.json`](../spec/machine/diagnostics_v1.json) · [`upq_spine_v1.json`](../spec/machine/upq_spine_v1.json) · [`wire_protocols_v1.json`](../spec/machine/wire_protocols_v1.json) · [`proof_registry_v1.json`](../spec/machine/proof_registry_v1.json) · [`redteam_64_manifest.json`](../spec/machine/redteam_64_manifest.json) | Clean Spec v1.0 全部机读基准（98 诊断码、202 BNF 规则、101 操作码、17 线结构、64 红队向量与证明注册表）。 |
+## 1. Role-Based Reading Paths
 
-## 2. `v0.2.0` Star-11 工作区、状态、治理与子系统入口
+Choose the progression that matches your goal to move from orientation to deep technical reference without unnecessary detours.
 
-- **顶层总览与状态**：[`README.md`](../README.md) · [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) · [`MASTER_STATUS_TABLE.md`](./MASTER_STATUS_TABLE.md) · [`OPEN_GAPS.md`](../OPEN_GAPS.md) · [`CHANGELOG.md`](../CHANGELOG.md) · [`ROADMAP.md`](../ROADMAP.md) · [`ARCHITECTURE.md`](../ARCHITECTURE.md)
-- **安全边界与治理**：[`TRUST_BOUNDARY.md`](../TRUST_BOUNDARY.md) · [`SECURITY.md`](../SECURITY.md) · [`GOVERNANCE.md`](../GOVERNANCE.md) · [`docs/GOVERNANCE.md`](./GOVERNANCE.md) · [`MAINTAINERS.md`](../MAINTAINERS.md) · [`STABILITY.md`](../STABILITY.md) · [`TRADEMARK.md`](../TRADEMARK.md) · [`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`rfcs/README.md`](../rfcs/README.md)
-- **工作区与机械门禁**：[`Cargo.toml`](../Cargo.toml) · [`justfile`](../justfile) · [`scripts/check_star11_dag.py`](../scripts/check_star11_dag.py) · [`scripts/check_tcb_sloc.py`](../scripts/check_tcb_sloc.py) · [`tests/redteam/manifest_check.rs`](../tests/redteam/manifest_check.rs)
-- **形式证明、自举、标准库与示例**：[`proofs/README.md`](../proofs/README.md) · [`proofs/THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md) · [`compiler/README.md`](../compiler/README.md) · [`std/README.md`](../std/README.md) · [`examples/README.md`](../examples/README.md) · [`playground/README.md`](../playground/README.md)
-- **AI 代理与开发入口**：[`llms.txt`](../llms.txt) · [`AGENTS.md`](../AGENTS.md)
+| Role | Progressive Reading Path |
+| :--- | :--- |
+| **Newcomer / App Developer** | [When Not to Use Gift](concepts/WHEN_NOT_TO_USE_GIFT.md) -> [Browser Wasm Playground](../playground/index.html) -> [5-Minute Quickstart](tutorials/01_five_minute_quickstart.md) -> [Your First Verified State Machine](tutorials/02_your_first_verified_state_machine.md) -> [Authoring Idiomatic Gift](guides/AUTHORING_IDIOMATIC_GIFT.md) -> [Standard Library Catalog](reference/STDLIB_CATALOG.md) -> [Showcase Examples](../examples/README.md) |
+| **Systems / Security Engineer** | [`ARCHITECTURE.md`](../ARCHITECTURE.md) -> [`TRUST_BOUNDARY.md`](../TRUST_BOUNDARY.md) -> [Embed Gift in Rust Cargo](how-to/embed_gift_in_rust_cargo.md) -> [Rust 2024 Zone Partition](reference/RUST_2024_ZONE_PARTITION.md) -> [Security & Threat Model](reference/SECURITY_AND_THREAT_MODEL.md) -> [Threat Model & Trust Boundary](reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md) -> [Security Ops & Supply Chain](guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md) -> [Domain Architecture Atlas](domains/README.md) |
+| **Compiler / Formal Verification Researcher** | [Clean Spec v1.0](../spec/README.md) -> [Formal Type & Effect System](../spec/01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md) -> [Verification & Proof Matrix](concepts/VERIFICATION_AND_PROOF_MATRIX.md) -> [Compiler Architecture Hub](architecture/README.md) -> [RFC-002 (GFC3 & Wall 2)](rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) -> [RFC-005 (MECE Constitution)](rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) -> [Lean 4 Theorem Index](../proofs/THEOREM_INDEX.md) |
+| **AI Agent / LLM Tooling** | [`llms.txt`](../llms.txt) -> [`llms-spec.txt`](../llms-spec.txt) -> [`AGENTS.md`](../AGENTS.md) -> [Dual-Regulator Causal Quadruple](../spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md) -> [`causal_quadruple.schema.json`](../spec/causal_quadruple.schema.json) -> [CLI Reference](reference/CLI_REFERENCE.md) -> [Error Code Encyclopedia](reference/ERROR_CODE_ENCYCLOPEDIA.md) |
 
-## 3. 历史 `v0.1` 演进背景与只读归档（Historical v0.1 Evolution Context）
+## 2. Diátaxis Four-Quadrant Map
 
-> **历史标记**：以下 `docs/` 子目录记录了 Gift 从 `v0.1` 11-Crate Rust-0 架构演进至 `v0.2.0` Star-11 27-Crate Clean Spec v1.0 的设计决策与历史脉络，**仅作历史演进背景查阅，不再作为 `v0.2.0` 现行规范裁决源**。
+See the top-level overview in [`README.md`](../README.md#documentation--architecture-navigation) or jump straight into each quadrant below:
 
-- **历史 `v0.1` ADR 决策谱系（`docs/adr/`）**：[`adr/README.md`](./adr/README.md) · [`adr/ADR_LINEAGE_MASTER.md`](./adr/ADR_LINEAGE_MASTER.md)（完整保留 `ADR-056..075` 与 `superseded/` 作为 `v0.1` 历史设计演进证据）
-- **历史 `v0.1` 规范与架构文档**：[`docs/spec/README.md`](./spec/README.md) · [`docs/architecture/README.md`](./architecture/README.md) · [`docs/reference/CLI_REFERENCE.md`](./reference/CLI_REFERENCE.md) · [`docs/DOMAIN_OWNERSHIP.toml`](./DOMAIN_OWNERSHIP.toml)
-- **历史指南与治理台账**：[仓库收口记录](./governance/REPOSITORY_HYGIENE.md) · [`docs/guides/README.md`](./guides/README.md) · [`docs/guides/RELEASE_NOTES_v0.1.0.md`](./guides/RELEASE_NOTES_v0.1.0.md) · [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](./governance/LOCAL_VERIFICATION_CHECKLIST.md) · [`docs/governance/REQUIREMENTS_TRACEABILITY_MATRIX.md`](./governance/REQUIREMENTS_TRACEABILITY_MATRIX.md) · [`docs/governance/ENGINEERING_ROADMAP_45_CLOSURE.md`](./governance/ENGINEERING_ROADMAP_45_CLOSURE.md) · [`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](./governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)
-- **历史投影与只读归档**：[`docs/generated/README.md`](./generated/README.md) · [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](./generated/SSOT_METRICS_SNAPSHOT.md) · [`contracts/README.md`](../contracts/README.md) · [`docs/archive/00_ARCHIVE_INDEX.md`](./archive/00_ARCHIVE_INDEX.md)
+- **Tutorials** *(learning-oriented — build, check, verify, and run your first end-to-end programs)*: [5-Minute Quickstart](tutorials/01_five_minute_quickstart.md) · [Your First Verified State Machine](tutorials/02_your_first_verified_state_machine.md) · [Extended Quickstart](tutorials/QUICKSTART.md) · [Browser Wasm Playground](../playground/index.html) · [Showcase Examples](../examples/README.md)
+- **How-To Guides** *(task-oriented — accomplish a concrete engineering, build, or operational task)*: [Embed Gift in Rust Cargo](how-to/embed_gift_in_rust_cargo.md) · [Authoring Idiomatic Gift](guides/AUTHORING_IDIOMATIC_GIFT.md) · [Codegen & Targets](guides/CODEGEN_AND_TARGETS.md) · [Testing & Diagnostics](guides/TESTING_AND_DIAGNOSTICS.md) · [Polyglot Migration](guides/POLYGLOT_MIGRATION.md) · [Security Ops & Supply Chain](guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md)
+- **Explanation** *(understanding-oriented — understand language design rationale, compiler architecture, and proof boundaries)*: [When Not to Use Gift](concepts/WHEN_NOT_TO_USE_GIFT.md) · [Language Philosophy & Selective Control](concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [Verification & Proof Matrix](concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [Compiler Architecture Hub](architecture/README.md) · [Multi-Target Codegen Standard](architecture/MULTI_TARGET_CODEGEN_STANDARD.md) · [Intent vs. Representation](architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) · [Unified Minimal Compiler Algebra](architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) · [Bootstrap & Trust Boundary Strategy](architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md) · [WASM Playground G1 Spec](architecture/WASM_PLAYGROUND_G1_SPEC.md) · [MECE Hard-Proof Master Blueprint](architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md) · [ADR-078: Permanent Rust Compiler & Non-Self-Hosting](adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md) · [Architecture Decision Records](adr/README.md)
+- **Reference** *(lookup-oriented — look up exact language rules, CLI flags, stdlib APIs, error codes, and snapshots)*: [Clean Spec v1.0](../spec/README.md) · [CLI Reference](reference/CLI_REFERENCE.md) · [Toolchain Reference](reference/TOOLCHAIN.md) · [Standard Library Catalog](reference/STDLIB_CATALOG.md) · [Error Code Encyclopedia](reference/ERROR_CODE_ENCYCLOPEDIA.md) · [Glossary & Terminology](reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md) · [Rust 2024 Zone Partition](reference/RUST_2024_ZONE_PARTITION.md) · [Security & Threat Model](reference/SECURITY_AND_THREAT_MODEL.md) · [Threat Model & Trust Boundary](reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md) · [4-Dim Benchmark Protocol](benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md) · [v0.3.0 Release Notes](releases/v0.3.0.md) · [Live System Snapshot](generated/SYSTEM_SNAPSHOT.md) · [Verification Scripts](../scripts/README.md)
+
+## 3. Normative & Architectural Atlas
+
+### 3.1 Normative Specifications (`spec/`) & Formal Proofs (`proofs/`)
+
+| Specification Area | Authoritative Documents & Machine Registries |
+| :--- | :--- |
+| **Clean Spec v1.0 Index & Core Chapters** | [Spec Index](../spec/README.md) · [00 Constitution & Boundaries](../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [01 Lexer, 21-Word Grammar & Fmt](../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) · [02 Type System & Effects](../spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md) · [03 MVS-2A & Concurrency](../spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md) · [04 GPQ-SSA IR & Algorithms](../spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md) · [05 Direct Backends & ABI](../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md) · [06 Verification & Wall 2 TCB](../spec/06_VERIFICATION_AND_WALL2_TCB.md) · [07 Wire Protocols & Seams](../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md) · [08 Toolchain, LSP & Pkg](../spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md) |
+| **Formal Semantics & Causal Model** | [01 Formal Type & Effect System](../spec/01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md) · [02 Operational & Cost Semantics](../spec/02_OPERATIONAL_AND_COST_SEMANTICS.md) · [03 Memory, Concurrency & ABI Model](../spec/03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md) · [04 Dual-Regulator Causal Quadruple](../spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md) |
+| **Appendices & Machine SSOT** | [Appendix A: Red-Team 64 & Benchmarks](../spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md) · [Appendix B: 24 Algorithms & `decide`](../spec/appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md) · [`grammar_21word.ebnf`](../spec/machine/grammar_21word.ebnf) · [`diagnostics_v1.json`](../spec/machine/diagnostics_v1.json) · [`upq_spine_v1.json`](../spec/machine/upq_spine_v1.json) · [`wire_protocols_v1.json`](../spec/machine/wire_protocols_v1.json) · [`rust2024_zone_abc_matrix.json`](../spec/rust2024_zone_abc_matrix.json) · [`SSOT_LOCK.json`](../spec/SSOT_LOCK.json) |
+| **Lean 4 Formal Models** | [Proofs Overview](../proofs/README.md) · [Live Theorem Index](../proofs/THEOREM_INDEX.md) |
+
+### 3.2 Ten-Domain Industry Architecture Atlas (`docs/domains/`)
+
+See the canonical [Domain Architecture Atlas Index](domains/README.md) for cross-domain synthesis across all ten production domains (`D01–D10`):
+
+- [D01 · Finance, Payments & Clearing](domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md)
+- [D02 · Cloud Backend, SaaS & Distributed Systems](domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md)
+- [D03 · Cryptography, Security & LangSec](domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md)
+- [D04 · Embedded, Real-Time & Safety-Critical](domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md)
+- [D05 · E-Commerce, Supply Chain & Enterprise](domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md)
+- [D06 · Scientific Computing, AI Tensors & Data Eng](domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md)
+- [D07 · Games, Simulation, Graphics & DSP](domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md)
+- [D08 · Healthcare, MedTech & Life Sciences](domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md)
+- [D09 · Telecom, Networking & Storage Engines](domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md)
+- [D10 · Local-First UI, Mobile, Media & DevTools](domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md)
+
+### 3.3 28-Diagram Visual Architecture System (`docs/diagrams/`)
+
+All 28 Mermaid architecture diagrams are indexed in the [28-Diagram Master Index](diagrams/README.md) and [L0–L2 Diagram Catalog](diagrams/DIAGRAM_CATALOG_L0_L2.md), validated by [`scripts/render_and_verify_diagrams.py`](../scripts/render_and_verify_diagrams.py) (see also [`ARCHITECTURE.md`](../ARCHITECTURE.md)):
+
+- **Layer L0 · Entry & Mental Model (`G01–G04`)** — System overview, Selective Control, cognitive tax, developer workflow: [G01](diagrams/mmd/G01_hero_architecture.mmd) · [G02](diagrams/mmd/G02_selective_control_tripartition.mmd) · [G03](diagrams/mmd/G03_cognitive_tax_quadrant.mmd) · [G04](diagrams/mmd/G04_quickstart_workflow.mmd)
+- **Layer L1 · Language & Core Algebra (`G05–G09`)** — `λ_GUA` algebra, three-zone seams, ejectable Rust 2024, 21-word lexer, capability lattice: [G05](diagrams/mmd/G05_lambda_gua_algebra.mmd) · [G06](diagrams/mmd/G06_three_zone_antichain_seams.mmd) · [G07](diagrams/mmd/G07_rust2024_ejectable_workspace.mmd) · [G08](diagrams/mmd/G08_frozen_21word_lexer_cst.mmd) · [G09](diagrams/mmd/G09_cap_lattice_outcome4.mmd)
+- **Layer L2 · Compiler Spine & Wall 2 (`G10–G14`)** — Single-spine pipeline, Wall 1/Wall 2 `GFC3-v1`, MVS-2A Perceus, K1–K5 kernels, `GFTSPAN1`: [G10](diagrams/mmd/G10_single_spine_pipeline.mmd) · [G11](diagrams/mmd/G11_wall1_wall2_gfc3_dataflow.mmd) · [G12](diagrams/mmd/G12_mvs2a_perceus_state_machine.mmd) · [G13](diagrams/mmd/G13_five_kernel_algebra_map.mmd) · [G14](diagrams/mmd/G14_ir_gftspan1_traceability.mmd)
+- **Layer L3 · Formal Proofs & Security (`G15–G21`)** — Proof-tier ladder, Lean 4 DAG, evidence ratchet, 16-cell closure, trust breakers, defense depth, CALM/DDC: [G15](diagrams/mmd/G15_proof_tier_ladder.mmd) · [G16](diagrams/mmd/G16_lean4_dependency_dag.mmd) · [G17](diagrams/mmd/G17_evidence_lattice_ratchet.mmd) · [G18](diagrams/mmd/G18_sixteen_cell_proof_closure.mmd) · [G19](diagrams/mmd/G19_trust_cycle_breakers.mmd) · [G20](diagrams/mmd/G20_security_threat_defense_depth.mmd) · [G21](diagrams/mmd/G21_calm_epoch_and_ddc_bootstrap.mmd)
+- **Layer L4 · AI Synergy, Benchmarks & IA (`G22–G28`)** — Causal quadruple, `decide` holes, 4-dim benchmarks, Salsa/`GFI2`, test separation, SRE, Diátaxis: [G22](diagrams/mmd/G22_dual_track_causal_quadruple.mmd) · [G23](diagrams/mmd/G23_decide_hole_workflow.mmd) · [G24](diagrams/mmd/G24_four_dim_benchmarks.mmd) · [G25](diagrams/mmd/G25_incremental_salsa_gfi2.mmd) · [G26](diagrams/mmd/G26_test_code_separation_topology.mmd) · [G27](diagrams/mmd/G27_sre_observability_and_strangler.mmd) · [G28](diagrams/mmd/G28_diataxis_docs_map.mmd)
+
+### 3.4 Active RFCs (`docs/rfcs/`), ADRs, Governance & Contributing
+
+| Area | Authoritative Documents |
+| :--- | :--- |
+| **Active RFCs (`RFC-001`–`RFC-005`)** | [RFC-001: Escape `i64` & Backend Consolidation](rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md) · [RFC-002: True `GFC3`, Independent Wall 2 & Aeneas L3](rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) · [RFC-003: Zero-Vulnerability Runtime, C-ABI & SSOT](rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md) · [RFC-004: Ten-Domain Industry Closure](rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) · [RFC-005: Dual-Axis MECE Concept Boundary Constitution](rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) · [RFC Process](../rfcs/README.md) · [RFC Template](../rfcs/0000-template.md) |
+| **Architecture Decision Records (`docs/adr/`)** | [ADR Index](adr/README.md) · [ADR-078: Permanent Rust Compiler & Non-Self-Hosting](adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md) · [ADR Lineage Master](adr/ADR_LINEAGE_MASTER.md) · [ADR Template](adr/ADR-000_TEMPLATE.md) |
+| **Governance & Standards (`docs/governance/`)** | [Docs Architecture](governance/DOCS_ARCHITECTURE.md) · [Repository Hygiene](governance/REPOSITORY_HYGIENE.md) · [Extracted Principles & Standards SSOT](governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md) · [Project Governance](../GOVERNANCE.md) · [Stability Policy](../STABILITY.md) · [Security Policy](../SECURITY.md) |
+| **Contributing, Releases, Snapshots & Archive** | [v0.3.0 Release Notes](releases/v0.3.0.md) · [Professionalism & Doc Style Guide](contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md) · [Test/Code Separation Constitution](contributing/TEST_CODE_SEPARATION_CONSTITUTION.md) · [Generated Snapshots](generated/README.md) · [Historical Archive](archive/README.md) |

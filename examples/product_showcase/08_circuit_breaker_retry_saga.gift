@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// Distributed Circuit Breaker & Bounded Exponential Backoff Retry Saga.
+/// Enforces fail-closed short-circuiting during open cooldown windows,
+/// half-open probe recovery thresholds, and strictly bounded retry backoff delays.
+
+/// Canonical circuit breaker lifecycle states.
+type BreakerState = {
+  | Closed
+  | Open
+  | HalfOpen
+}
+
+/// Deterministic circuit breaker state machine parameters and counters.
+type CircuitBreaker {
+  state_code: Int
+  consecutive_failures: Int
+  failure_threshold: Int
+  half_open_probes: Int
+  max_probes: Int
+  cooldown_ms: Int
+  opened_at_ms: Int
+}
+
+/// Bounded exponential retry policy configuration.
+type RetryPolicy {
+  attempt: Int
+  max_attempts: Int
+  base_delay_ms: Int
+  max_delay_ms: Int
+}
+
+/// Admission decision combining allow flag (0/1) with updated breaker state.
+type AllowDecision {
+  allowed: Int
+  breaker: CircuitBreaker
+}
+
+/// Maps a BreakerState variant to its canonical integer code (0=Closed, 1=Open, 2=HalfOpen).
+fn breaker_state_code(st: BreakerState) -> Int {
+  bind code = match st {
+    BreakerState.Closed -> 0
+    BreakerState.Open -> 1
+    BreakerState.HalfOpen -> 2
+    _ -> 1
+  }
+  keep valid_state_code: code >= 0 && code <= 2
+  code
+}
+
+/// Records an upstream failure at `now_ms`, tripping the breaker Open once
+/// `consecutive_failures` reaches `failure_threshold` or a HalfOpen probe fails.
+fn record_failure(cb: CircuitBreaker, now_ms: Int) -> CircuitBreaker {
+  always valid_cb_in: cb.failure_threshold > 0 && cb.max_probes > 0 && cb.cooldown_ms > 0 && cb.consecutive_failures >= 0 && cb.half_open_probes >= 0
+  always non_neg_now: now_ms >= 0
+
+  bind next = when cb.state_code == 2 {
+    CircuitBreaker {
+      ..cb,
+      state_code: 1,
+      consecutive_failures: cb.failure_threshold,
+      half_open_probes: 0,
+      opened_at_ms: now_ms
+    }
+  } else when cb.state_code == 1 {
+    CircuitBreaker {
+      ..cb,
+      consecutive_failures: cb.consecutive_failures + 1
+    }
+  } else {
+    bind fails = cb.consecutive_failures + 1
+    when fails >= cb.failure_threshold {
+      CircuitBreaker {
+        ..cb,
+        state_code: 1,
+        consecutive_failures: fails,
+        half_open_probes: 0,
+        opened_at_ms: now_ms
+      }
+    } else {
+      CircuitBreaker {
+        ..cb,
+        consecutive_failures: fails
+      }
+    }
+  }
+
+  never negative_failures: next.consecutive_failures < 0
+  never negative_probes: next.half_open_probes < 0
+  keep valid_state_out: next.state_code >= 0 && next.state_code <= 2
+  next
+}
+
+/// Evaluates whether an incoming request may proceed at `now_ms`.
+/// Enforces strict short-circuit rejection while Open and `now_ms < opened_at_ms + cooldown_ms`,
+/// transitioning to HalfOpen once the cooldown window elapses.
+fn allow_request(cb: CircuitBreaker, now_ms: Int) -> AllowDecision {
+  always valid_cb_in: cb.failure_threshold > 0 && cb.max_probes > 0 && cb.cooldown_ms > 0 && cb.consecutive_failures >= 0 && cb.half_open_probes >= 0
+  always non_neg_now: now_ms >= 0
+
+  bind dec = when cb.state_code == 0 {
+    AllowDecision { allowed: 1, breaker: cb }
+  } else when cb.state_code == 1 {
+    when now_ms >= cb.opened_at_ms + cb.cooldown_ms {
+      bind half_open = CircuitBreaker {
+        ..cb,
+        state_code: 2,
+        half_open_probes: 0
+      }
+      AllowDecision { allowed: 1, breaker: half_open }
+    } else {
+      AllowDecision { allowed: 0, breaker: cb }
+    }
+  } else {
+    when cb.half_open_probes < cb.max_probes {
+      AllowDecision { allowed: 1, breaker: cb }
+    } else {
+      AllowDecision { allowed: 0, breaker: cb }
+    }
+  }
+
+  keep valid_allow_flag: dec.allowed == 0 || dec.allowed == 1
+  never open_cooldown_bypass: cb.state_code == 1 && now_ms < cb.opened_at_ms + cb.cooldown_ms && dec.allowed == 1
+  dec
+}
+
+/// Records an upstream success, advancing HalfOpen probe progress and closing the
+/// breaker once `max_probes` consecutive probes succeed.
+fn record_success(cb: CircuitBreaker) -> CircuitBreaker {
+  always valid_cb_in: cb.failure_threshold > 0 && cb.max_probes > 0 && cb.cooldown_ms > 0 && cb.consecutive_failures >= 0 && cb.half_open_probes >= 0
+
+  bind next = when cb.state_code == 2 {
+    bind probes = cb.half_open_probes + 1
+    when probes >= cb.max_probes {
+      CircuitBreaker {
+        ..cb,
+        state_code: 0,
+        consecutive_failures: 0,
+        half_open_probes: 0
+      }
+    } else {
+      CircuitBreaker {
+        ..cb,
+        half_open_probes: probes
+      }
+    }
+  } else when cb.state_code == 0 {
+    CircuitBreaker {
+      ..cb,
+      consecutive_failures: 0
+    }
+  } else {
+    cb
+  }
+
+  never negative_probes_out: next.half_open_probes < 0
+  keep valid_state_out: next.state_code >= 0 && next.state_code <= 2
+  next
+}
+
+/// Computes the deterministic exponential backoff delay clamped strictly to `max_delay_ms`.
+fn compute_backoff_ms(policy: RetryPolicy) -> Int {
+  always valid_policy: policy.attempt >= 0 && policy.max_attempts > 0 && policy.base_delay_ms > 0 && policy.max_delay_ms >= policy.base_delay_ms
+
+  bind mult = when policy.attempt == 0 {
+    1
+  } else when policy.attempt == 1 {
+    2
+  } else when policy.attempt == 2 {
+    4
+  } else when policy.attempt == 3 {
+    8
+  } else when policy.attempt == 4 {
+    16
+  } else {
+    32
+  }
+  bind raw = policy.base_delay_ms * mult
+  bind delay = when raw > policy.max_delay_ms { policy.max_delay_ms } else { raw }
+
+  never negative_delay: delay < 0
+  keep bounded_backoff: delay >= 0 && delay <= policy.max_delay_ms
+  delay
+}
+
+/// Entry point simulating Closed -> Open trip, cooldown short-circuit rejection,
+/// Open -> HalfOpen recovery, HalfOpen -> Closed restoration, and bounded backoff clamping.
+/// Expected deterministic exit code: 50 + 40 + 45 + 45 + 25 = 205.
+fn main() -> Int {
+  bind cb0 = CircuitBreaker {
+    state_code: 0,
+    consecutive_failures: 0,
+    failure_threshold: 3,
+    half_open_probes: 0,
+    max_probes: 2,
+    cooldown_ms: 5000,
+    opened_at_ms: 0
+  }
+
+  bind f1 = record_failure(cb0, 1000)
+  bind f2 = record_failure(f1, 1000)
+  bind f3 = record_failure(f2, 1000)
+  bind s1 = when f3.state_code == breaker_state_code(BreakerState.Open) && f3.consecutive_failures == 3 && f3.opened_at_ms == 1000 { 50 } else { 0 }
+
+  bind d_deny = allow_request(f3, 3000)
+  bind s2 = when d_deny.allowed == 0 && d_deny.breaker.state_code == 1 { 40 } else { 0 }
+
+  bind d_probe = allow_request(f3, 7000)
+  bind s3 = when d_probe.allowed == 1 && d_probe.breaker.state_code == breaker_state_code(BreakerState.HalfOpen) { 45 } else { 0 }
+
+  bind p1 = record_success(d_probe.breaker)
+  bind p2 = record_success(p1)
+  bind s4 = when p2.state_code == breaker_state_code(BreakerState.Closed) && p2.consecutive_failures == 0 && p2.half_open_probes == 0 { 45 } else { 0 }
+
+  bind pol = RetryPolicy { attempt: 0, max_attempts: 6, base_delay_ms: 100, max_delay_ms: 1600 }
+  bind b0 = compute_backoff_ms(pol)
+  bind b2 = compute_backoff_ms(RetryPolicy { ..pol, attempt: 2 })
+  bind b4 = compute_backoff_ms(RetryPolicy { ..pol, attempt: 4 })
+  bind b5 = compute_backoff_ms(RetryPolicy { ..pol, attempt: 5 })
+  bind s5 = when b0 == 100 && b2 == 400 && b4 == 1600 && b5 == 1600 { 25 } else { 0 }
+
+  bind total = s1 + s2 + s3 + s4 + s5
+  keep valid_exit_code: total > 0 && total <= 255
+  total
+}

@@ -1,17 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.time — Monotonic and civil timestamps
 /// Zone: ZoneB | Capability: AllowClock
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type TimeHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `Instant`.
+type Instant {
+  mono_nanos: Int
 }
 
-port TimePort {
-  fn version() -> I64
-  fn check_ready(h: TimeHandle) -> Bool
+/// Standard library type `Timestamp`.
+type Timestamp {
+  unix_secs: Int
+  subsec_nanos: Int
 }
 
-fn default_handle() -> TimeHandle {
-  TimeHandle { id: 1, epoch: 1 }
+/// Standard library type `CivilDate`.
+type CivilDate {
+  year: Int
+  month: Int
+  day: Int
+}
+
+/// Capability port `ClockPort`.
+port ClockPort {
+  /// Port operation `now_monotonic`.
+  fn now_monotonic() -> Instant
+  /// Port operation `now_utc`.
+  fn now_utc() -> Timestamp
+  /// Port operation `elapsed_nanos`.
+  fn elapsed_nanos(earlier: Instant, later: Instant) -> Int
+}
+
+/// Constructs a normalized UTC Unix timestamp with subsec_nanos in [0, 999_999_999].
+fn timestamp_new(unix_secs: Int, subsec_nanos: Int) -> Timestamp {
+  always non_neg_subsec: subsec_nanos >= 0
+  always subsec_lt_sec: subsec_nanos < 1000000000
+  never overflow_subsec: subsec_nanos >= 1000000000
+  bind ts = Timestamp { unix_secs: unix_secs, subsec_nanos: subsec_nanos }
+  keep valid_subsec: ts.subsec_nanos < 1000000000
+  ts
+}
+
+/// Computes non-negative elapsed monotonic nanoseconds between two instants.
+fn instant_elapsed(earlier: Instant, later: Instant) -> Int {
+  always non_neg_earlier: earlier.mono_nanos >= 0
+  always monotonic_order: later.mono_nanos >= earlier.mono_nanos
+  never clock_regression: later.mono_nanos < earlier.mono_nanos
+  bind diff = later.mono_nanos - earlier.mono_nanos
+  keep non_neg_diff: diff >= 0
+  diff
+}
+
+/// Advances a monotonic instant forward by `delta_nanos`.
+fn instant_advance(t: Instant, delta_nanos: Int) -> Instant {
+  always non_neg_t: t.mono_nanos >= 0
+  always non_neg_delta: delta_nanos >= 0
+  never backward_step: delta_nanos < 0
+  bind next = Instant { mono_nanos: t.mono_nanos + delta_nanos }
+  keep monotonic_step: next.mono_nanos >= t.mono_nanos
+  next
+}
+
+/// Shifts a UTC timestamp by `delta_secs` while preserving normalized sub-second nanos.
+fn timestamp_add_secs(ts: Timestamp, delta_secs: Int) -> Timestamp {
+  always subsec_lo: ts.subsec_nanos >= 0
+  always subsec_hi: ts.subsec_nanos < 1000000000
+  bind out = Timestamp {
+    unix_secs: ts.unix_secs + delta_secs,
+    subsec_nanos: ts.subsec_nanos
+  }
+  keep preserves_subsec: out.subsec_nanos == ts.subsec_nanos
+  out
+}
+
+/// Returns true iff `year` is a Gregorian leap year.
+fn is_leap_year(year: Int) -> Bool {
+  when year % 400 == 0 {
+    true
+  } else when year % 100 == 0 {
+    false
+  } else {
+    year % 4 == 0
+  }
+}
+
+/// Returns the number of calendar days in (year, month) for month in [1, 12].
+fn days_in_month(year: Int, month: Int) -> Int {
+  always month_lo: month >= 1
+  always month_hi: month <= 12
+  never invalid_month: month < 1
+  bind days = when month == 2 {
+    when is_leap_year(year) { 29 } else { 28 }
+  } else when month == 4 {
+    30
+  } else when month == 6 {
+    30
+  } else when month == 9 {
+    30
+  } else when month == 11 {
+    30
+  } else {
+    31
+  }
+  keep valid_day_lo: days >= 28
+  keep valid_day_hi: days <= 31
+  days
+}
+
+/// Returns true iff the Gregorian civil date (year, month, day) is valid.
+fn is_valid_civil_date(d: CivilDate) -> Bool {
+  when d.month < 1 {
+    false
+  } else when d.month > 12 {
+    false
+  } else when d.day < 1 {
+    false
+  } else {
+    d.day <= days_in_month(d.year, d.month)
+  }
 }

@@ -1,17 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.ui — Pass-5 signed Causal DAG UI primitives
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type UiHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `UiNode`.
+type UiNode {
+  node_id: Int
+  parent_id: Int
+  causal_clock: Int
+  signature_valid: Int
+  dirty: Int
 }
 
+/// Standard library type `UiViewport`.
+type UiViewport {
+  width_px: Int
+  height_px: Int
+  scroll_y: Int
+  content_height_px: Int
+}
+
+/// Standard library type `UiPatch`.
+type UiPatch {
+  target_node_id: Int
+  expected_clock: Int
+  next_clock: Int
+  op_code: Int
+}
+
+/// Capability port `UiPort`.
 port UiPort {
-  fn version() -> I64
-  fn check_ready(h: UiHandle) -> Bool
+  /// Port operation `mount_node`.
+  fn mount_node(node: UiNode) -> Bool
+  /// Port operation `apply_patch`.
+  fn apply_patch(patch: UiPatch) -> UiNode
+  /// Port operation `verify_dag_sig`.
+  fn verify_dag_sig(node_id: Int, causal_clock: Int) -> Bool
+  /// Port operation `request_frame`.
+  fn request_frame(viewport: UiViewport) -> Int
 }
 
-fn default_handle() -> UiHandle {
-  UiHandle { id: 1, epoch: 1 }
+/// Returns true iff the UI node carries a verified Pass-5 signature and non-negative causal clock.
+fn is_node_verified(node: UiNode) -> Bool {
+  when node.signature_valid != 1 {
+    false
+  } else {
+    node.causal_clock >= 0
+  }
+}
+
+/// Returns true iff `patch` targets `node` with exact causal clock continuity (+1).
+fn can_apply_patch(node: UiNode, patch: UiPatch) -> Bool {
+  when is_node_verified(node) {
+    when patch.target_node_id != node.node_id {
+      false
+    } else when patch.expected_clock != node.causal_clock {
+      false
+    } else {
+      patch.next_clock == (node.causal_clock + 1)
+    }
+  } else {
+    false
+  }
+}
+
+/// Applies a verified causal patch to a UI node, advancing its causal clock monotonically.
+fn apply_causal_patch(node: UiNode, patch: UiPatch) -> UiNode {
+  always verified_node: node.signature_valid == 1
+  always matching_node: patch.target_node_id == node.node_id
+  always exact_clock: patch.expected_clock == node.causal_clock
+  always monotonic_next: patch.next_clock == node.causal_clock + 1
+  never unverified_patch: node.signature_valid != 1
+  bind next = UiNode {
+    node_id: node.node_id,
+    parent_id: node.parent_id,
+    causal_clock: patch.next_clock,
+    signature_valid: 1,
+    dirty: 1
+  }
+  keep clock_advanced: next.causal_clock > node.causal_clock
+  keep marked_dirty: next.dirty == 1
+  next
+}
+
+/// Returns true iff the viewport dimensions and scroll state are non-negative and consistent.
+fn is_valid_viewport(vp: UiViewport) -> Bool {
+  when vp.width_px <= 0 {
+    false
+  } else when vp.height_px <= 0 {
+    false
+  } else when vp.content_height_px < 0 {
+    false
+  } else {
+    vp.scroll_y >= 0
+  }
+}
+
+/// Clamps `desired_y` into the legal scroll range [0, max(0, content_height_px - height_px)].
+fn clamp_scroll_y(vp: UiViewport, desired_y: Int) -> Int {
+  always pos_height: vp.height_px > 0
+  always non_neg_content: vp.content_height_px >= 0
+  bind max_scroll = when vp.content_height_px > vp.height_px {
+    vp.content_height_px - vp.height_px
+  } else {
+    0
+  }
+  bind clamped = when desired_y < 0 {
+    0
+  } else when desired_y > max_scroll {
+    max_scroll
+  } else {
+    desired_y
+  }
+  keep non_neg_scroll: clamped >= 0
+  keep bounded_scroll: clamped <= max_scroll
+  clamped
 }

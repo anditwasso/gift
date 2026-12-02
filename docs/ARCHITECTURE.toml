@@ -1,0 +1,569 @@
+# Gift Five-Plane Documentation Registry & Single-Owner Contract
+# Enforced mechanically by scripts/check_documentation.py (`just docs-check`)
+
+schema = "gift.docs-architecture/1"
+
+[architecture]
+model = "5-plane-orthogonal-ssot-mece-diataxis-iso42010"
+portal = "docs/README.md"
+root_entrypoint = "README.md"
+archive_portal = "docs/archive/README.md"
+projection_portal = "docs/generated/README.md"
+sync_script = "scripts/sync_docs.py"
+i18n_sync_script = "scripts/check_i18n_sync.py"
+i18n_glossary = "docs/i18n/GLOSSARY.toml"
+i18n_lock = "docs/i18n/I18N_LOCK.json"
+enforce_mece = true
+forbid_archive_landfill = true
+strict_plane4_purity = true
+forbid_closed_history_in_active_docs = true
+
+[history]
+revision = "b7aface05e46c96a46e43a36a5a80bfc287d09b0"
+obligation_matrix = "docs/governance/REQUIREMENTS_TRACEABILITY_MATRIX.md"
+
+[[history.retirement_batches]]
+revision = "52b3fa8630826650712f5ead4eb3bd9dca55c92b"
+anchor = "retired-file-inventory"
+roots = [
+  ".agents/skills",
+  ".githooks",
+  "contracts",
+  "docs",
+  "playground",
+  "scripts",
+]
+
+# Single authoritative owner for every active Plane 2 & Plane 3 domain document (1-to-1 MECE bijection)
+[ownership]
+root_overview = "README.md"
+workspace_topology = "ARCHITECTURE.md"
+trust_boundary = "TRUST_BOUNDARY.md"
+project_status = "PROJECT_STATUS.md"
+open_gaps = "OPEN_GAPS.md"
+roadmap = "ROADMAP.md"
+benchmarks = "BENCHMARKS.md"
+benchmarks_suite = "benchmarks/README.md"
+governance = "GOVERNANCE.md"
+contributing = "CONTRIBUTING.md"
+cla = "CLA.md"
+stability = "STABILITY.md"
+security = "SECURITY.md"
+maintainers = "MAINTAINERS.md"
+trademark = "TRADEMARK.md"
+changelog = "CHANGELOG.md"
+agent_index = "AGENTS.md"
+machine_index = "llms.txt"
+gift_author_skill = ".agents/skills/gift-author/SKILL.md"
+gift_compiler_tcb_skill = ".agents/skills/gift-compiler-tcb/SKILL.md"
+gift_formal_proofs_skill = ".agents/skills/gift-formal-proofs/SKILL.md"
+gift_polyglot_migration_skill = ".agents/skills/gift-polyglot-migration/SKILL.md"
+gift_release_audit_skill = ".agents/skills/gift-release-audit/SKILL.md"
+gift_ssot_docs_skill = ".agents/skills/gift-ssot-docs/SKILL.md"
+rfc_process = "rfcs/README.md"
+rfc_template = "rfcs/0000-template.md"
+examples_showcase = "examples/README.md"
+example_langsec_http1_framer = "examples/langsec_http1_framer/README.md"
+example_product_showcase = "examples/product_showcase/README.md"
+stdlib_overview = "std/README.md"
+bootstrap_architecture = "compiler/README.md"
+contracts_overview = "contracts/README.md"
+vscode_extension = "editors/vscode-gift/README.md"
+proofs_overview = "proofs/README.md"
+verification_tooling = "scripts/README.md"
+docs_portal = "docs/README.md"
+docs_architecture = "docs/governance/DOCS_ARCHITECTURE.md"
+extracted_principles_ssot = "docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md"
+release_hygiene = "docs/governance/REPOSITORY_HYGIENE.md"
+world_standard_engineering_rules = "docs/governance/WORLD_STANDARD_ENGINEERING_RULES.md"
+doc_style_guide = "docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md"
+test_code_separation = "docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md"
+projection_guide = "docs/generated/README.md"
+quickstart = "docs/tutorials/QUICKSTART.md"
+tutorial_01_quickstart = "docs/tutorials/01_five_minute_quickstart.md"
+tutorial_02_verified_state_machine = "docs/tutorials/02_your_first_verified_state_machine.md"
+authoring_guide = "docs/guides/AUTHORING_IDIOMATIC_GIFT.md"
+codegen_guide = "docs/guides/CODEGEN_AND_TARGETS.md"
+testing_guide = "docs/guides/TESTING_AND_DIAGNOSTICS.md"
+polyglot_migration = "docs/guides/POLYGLOT_MIGRATION.md"
+security_ops = "docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md"
+howto_embed_gift_in_rust = "docs/how-to/embed_gift_in_rust_cargo.md"
+benchmark_protocol_4d = "docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md"
+cli_reference = "docs/reference/CLI_REFERENCE.md"
+error_code_encyclopedia = "docs/reference/ERROR_CODE_ENCYCLOPEDIA.md"
+glossary_terminology = "docs/reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md"
+rust_2024_zone_partition = "docs/reference/RUST_2024_ZONE_PARTITION.md"
+security_threat_model = "docs/reference/SECURITY_AND_THREAT_MODEL.md"
+stdlib_catalog = "docs/reference/STDLIB_CATALOG.md"
+threat_model_trust_boundary = "docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md"
+toolchain_reference = "docs/reference/TOOLCHAIN.md"
+release_v0_3_0 = "docs/releases/v0.3.0.md"
+language_philosophy = "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md"
+proof_matrix = "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md"
+when_not_to_use_gift = "docs/concepts/WHEN_NOT_TO_USE_GIFT.md"
+domains_portal = "docs/domains/README.md"
+compiler_pipeline_atlas = "docs/architecture/README.md"
+bootstrap_trust_strategy = "docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md"
+decidability_and_redlines = "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md"
+rust0_standard = "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md"
+compiler_optimality = "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md"
+dual_lane_backend = "docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md"
+compiler_algebra = "docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md"
+algorithm_ledger = "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md"
+multi_target_codegen = "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md"
+intent_vs_repr = "docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md"
+wasm_playground_spec = "docs/architecture/WASM_PLAYGROUND_G1_SPEC.md"
+mece_hard_proof_blueprint = "docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md"
+diagrams_portal = "docs/diagrams/README.md"
+diagram_catalog = "docs/diagrams/DIAGRAM_CATALOG_L0_L2.md"
+adr_index = "docs/adr/README.md"
+adr_lineage = "docs/adr/ADR_LINEAGE_MASTER.md"
+adr_template = "docs/adr/ADR-000_TEMPLATE.md"
+adr_clean_spec_star11 = "docs/adr/ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md"
+adr_five_plane_ssot = "docs/adr/ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md"
+
+[planes]
+# Plane 1: Executable & Normative Specifications (plus Cargo.toml, proofs/lean4/, crates/, tcb/, bin/)
+plane1 = [
+  "spec/README.md",
+  "spec/00_CONSTITUTION_AND_BOUNDARIES.md",
+  "spec/01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md",
+  "spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
+  "spec/02_OPERATIONAL_AND_COST_SEMANTICS.md",
+  "spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md",
+  "spec/03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md",
+  "spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md",
+  "spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md",
+  "spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md",
+  "spec/05_DIRECT_IR_BACKENDS_AND_ABI.md",
+  "spec/06_VERIFICATION_AND_WALL2_TCB.md",
+  "spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md",
+  "spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md",
+  "spec/09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md",
+  "spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md",
+  "spec/appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md",
+  "spec/appendices/C_REPO_REALITY_DELTA_94D27B90.md",
+  "proofs/lean4/README.md",
+]
+
+# Plane 2: Root Charters, Governance, RFCs, Subsystems & Agent Index
+plane2 = [
+  "README.md",
+  "ARCHITECTURE.md",
+  "TRUST_BOUNDARY.md",
+  "PROJECT_STATUS.md",
+  "OPEN_GAPS.md",
+  "ROADMAP.md",
+  "BENCHMARKS.md",
+  "benchmarks/README.md",
+  "GOVERNANCE.md",
+  "CONTRIBUTING.md",
+  "CLA.md",
+  "STABILITY.md",
+  "SECURITY.md",
+  "MAINTAINERS.md",
+  "TRADEMARK.md",
+  "CHANGELOG.md",
+  "AGENTS.md",
+  "llms.txt",
+  "rfcs/README.md",
+  "rfcs/0000-template.md",
+  "examples/README.md",
+  "examples/langsec_http1_framer/README.md",
+  "examples/product_showcase/README.md",
+  "std/README.md",
+  "compiler/README.md",
+  "contracts/README.md",
+  "editors/vscode-gift/README.md",
+  "proofs/README.md",
+  "scripts/README.md",
+  ".agents/skills/gift-author/SKILL.md",
+  ".agents/skills/gift-compiler-tcb/SKILL.md",
+  ".agents/skills/gift-formal-proofs/SKILL.md",
+  ".agents/skills/gift-polyglot-migration/SKILL.md",
+  ".agents/skills/gift-release-audit/SKILL.md",
+  ".agents/skills/gift-ssot-docs/SKILL.md",
+]
+
+# Standalone GitHub community/template files (exempt from nav-graph reachability)
+community_templates = [
+  ".github/CODE_OF_CONDUCT.md",
+  ".github/PULL_REQUEST_TEMPLATE.md",
+  ".github/SUPPORT.md",
+]
+
+# Plane 3: Diataxis + ISO 42010 Knowledge Base (`docs/`)
+plane3_tutorials = [
+  "docs/tutorials/QUICKSTART.md",
+  "docs/tutorials/01_five_minute_quickstart.md",
+  "docs/tutorials/02_your_first_verified_state_machine.md",
+]
+
+plane3_guides = [
+  "docs/guides/AUTHORING_IDIOMATIC_GIFT.md",
+  "docs/guides/CODEGEN_AND_TARGETS.md",
+  "docs/guides/TESTING_AND_DIAGNOSTICS.md",
+  "docs/guides/POLYGLOT_MIGRATION.md",
+  "docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md",
+  "docs/how-to/embed_gift_in_rust_cargo.md",
+]
+
+plane3_reference = [
+  "docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md",
+  "docs/reference/CLI_REFERENCE.md",
+  "docs/reference/ERROR_CODE_ENCYCLOPEDIA.md",
+  "docs/reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md",
+  "docs/reference/RUST_2024_ZONE_PARTITION.md",
+  "docs/reference/SECURITY_AND_THREAT_MODEL.md",
+  "docs/reference/STDLIB_CATALOG.md",
+  "docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md",
+  "docs/reference/TOOLCHAIN.md",
+  "docs/releases/v0.3.0.md",
+]
+
+plane3_concepts = [
+  "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md",
+  "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md",
+  "docs/concepts/WHEN_NOT_TO_USE_GIFT.md",
+  "docs/domains/README.md",
+]
+
+plane3_architecture = [
+  "docs/architecture/README.md",
+  "docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md",
+  "docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md",
+  "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md",
+  "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md",
+  "docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md",
+  "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md",
+  "docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md",
+  "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md",
+  "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md",
+  "docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md",
+  "docs/architecture/WASM_PLAYGROUND_G1_SPEC.md",
+  "docs/diagrams/README.md",
+  "docs/diagrams/DIAGRAM_CATALOG_L0_L2.md",
+]
+
+plane3_governance = [
+  "docs/README.md",
+  "docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md",
+  "docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md",
+  "docs/governance/DOCS_ARCHITECTURE.md",
+  "docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md",
+  "docs/governance/REPOSITORY_HYGIENE.md",
+  "docs/governance/WORLD_STANDARD_ENGINEERING_RULES.md",
+  "docs/generated/README.md",
+]
+
+plane3_adrs = [
+  "docs/adr/README.md",
+  "docs/adr/ADR_LINEAGE_MASTER.md",
+  "docs/adr/ADR-000_TEMPLATE.md",
+  "docs/adr/ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md",
+  "docs/adr/ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md",
+]
+
+# Retained ADR citations, RFC design records, and domain blueprints reached through
+# their respective catalogs. Their text does not own an active documentation domain.
+plane3_adr_history = [
+  "docs/adr/ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md",
+  "docs/adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md",
+  "docs/adr/ADR-058_FE03_LEXICAL_ZERO_SHADOW_ENTITY_LOCALITY.md",
+  "docs/adr/ADR-059_FE04_BOUNDARY_CONTRACT_FIREWALL.md",
+  "docs/adr/ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md",
+  "docs/adr/ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md",
+  "docs/adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md",
+  "docs/adr/ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md",
+  "docs/adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md",
+  "docs/adr/ADR-066_TRUTH_ALIGNMENT_AND_CONFLICT_RESOLUTION.md",
+  "docs/adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md",
+  "docs/adr/ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md",
+  "docs/adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md",
+  "docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md",
+  "docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md",
+  "docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md",
+  "docs/adr/ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md",
+  "docs/adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md",
+  "docs/adr/ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md",
+  "docs/adr/ADR-080_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md",
+  "docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md",
+  "docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md",
+  "docs/rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md",
+  "docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md",
+  "docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md",
+  "docs/domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md",
+  "docs/domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md",
+  "docs/domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md",
+  "docs/domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md",
+  "docs/domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md",
+  "docs/domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md",
+  "docs/domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md",
+  "docs/domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md",
+  "docs/domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md",
+  "docs/domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md",
+]
+
+# Plane 4: Live Machine-Generated Projections (`just docs-sync`)
+plane4_generated = [
+  "docs/generated/SYSTEM_SNAPSHOT.md",
+  "docs/i18n/zh-CN/docs/generated/SYSTEM_SNAPSHOT.md",
+  "docs/i18n/zh-CN/proofs/THEOREM_INDEX.md",
+  "proofs/THEOREM_INDEX.md",
+]
+
+# Plane 5 & Historical/Superseded Subtrees
+i18n_mirror_prefixes = ["docs/i18n/"]
+i18n_root_mirrors = ["README.zh-CN.md"]
+
+plane5_archive_prefixes = [
+  "docs/archive/",
+  "docs/adr/superseded/",
+]
+
+# Active substantive files enforced against 1-line stub regressions
+anti_stub_prefixes = [
+  "docs/tutorials/",
+  "docs/guides/",
+  "docs/reference/",
+  "docs/concepts/",
+  "docs/architecture/",
+  "docs/governance/",
+]
+anti_stub_exact = [
+  "README.md",
+  "ARCHITECTURE.md",
+  "TRUST_BOUNDARY.md",
+  "PROJECT_STATUS.md",
+  "OPEN_GAPS.md",
+  "ROADMAP.md",
+  "BENCHMARKS.md",
+  "GOVERNANCE.md",
+  "CONTRIBUTING.md",
+  "CLA.md",
+  "STABILITY.md",
+  "SECURITY.md",
+  "MAINTAINERS.md",
+  "TRADEMARK.md",
+  "AGENTS.md",
+  "examples/README.md",
+  "std/README.md",
+  "compiler/README.md",
+  "contracts/README.md",
+  "editors/vscode-gift/README.md",
+  "proofs/README.md",
+  "scripts/README.md",
+  "docs/README.md",
+  "docs/adr/README.md",
+]
+
+# 12 Mutually Exclusive Cross-Repo Relational Spines (1 owner per spine, 100% consumer linkage, 0 duplicate tables)
+[spines.crate_sloc_topology]
+owner = "docs/generated/SYSTEM_SNAPSHOT.md"
+consumers = [
+  "README.md",
+  "ARCHITECTURE.md",
+  "TRUST_BOUNDARY.md",
+  "BENCHMARKS.md",
+  "docs/architecture/README.md",
+  "docs/reference/TOOLCHAIN.md",
+  "SECURITY.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*(?:Microkernel )?Crate\s*\|\s*Path\s*\|.*Measured SLOC',
+  '(?m)^##+\s+.*Gift Workspace 27-Crate Map',
+  '(?m)^\|\s*`gift-ir`\s*\|\s*\[`crates/gift-ir/Cargo\.toml`',
+]
+
+[spines.cli_surface_contract]
+owner = "docs/reference/CLI_REFERENCE.md"
+consumers = [
+  "docs/generated/SYSTEM_SNAPSHOT.md",
+  "docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md",
+  "docs/guides/CODEGEN_AND_TARGETS.md",
+  "docs/tutorials/QUICKSTART.md",
+  "docs/reference/TOOLCHAIN.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*Canonical ID \(`--target`\)\s*\|',
+  '(?m)^\|\s*`pkg`\s*\|\s*Minimal Version Selection',
+]
+
+[[spines.cli_surface_contract.partitions]]
+anchor = "giftc-commands"
+source = "giftc_commands"
+
+[[spines.cli_surface_contract.partitions]]
+anchor = "build-targets"
+source = "giftc_targets"
+
+[[spines.cli_surface_contract.partitions]]
+anchor = "gift-verifier-options"
+source = "gift_verifier_options"
+
+[[spines.cli_surface_contract.partitions]]
+anchor = "gift-ops-commands"
+source = "gift_ops_commands"
+
+[spines.five_plane_taxonomy]
+owner = "docs/governance/DOCS_ARCHITECTURE.md"
+consumers = [
+  "README.md",
+  "docs/README.md",
+  "llms.txt",
+]
+
+[[spines.five_plane_taxonomy.partitions]]
+anchor = "documentation-planes"
+members = ["plane1", "plane2", "plane3", "plane4", "plane5"]
+
+[spines.selective_control_philosophy]
+owner = "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md"
+consumers = [
+  "docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md",
+  "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md",
+  "docs/guides/AUTHORING_IDIOMATIC_GIFT.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^###\s+1\.2\s+Orthogonal Partition:\s+Pure Human Intent',
+]
+
+[spines.causal_verification_spine]
+owner = "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md"
+consumers = [
+  "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md",
+  "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md",
+  "docs/guides/POLYGLOT_MIGRATION.md",
+  "TRUST_BOUNDARY.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*\*\*`Law 1` Undecidability\*\*',
+]
+
+[[spines.causal_verification_spine.partitions]]
+anchor = "runtime-design-invariants"
+members = ["SEC-INV-1", "SEC-INV-2", "SEC-INV-3", "SEC-INV-4", "SEC-INV-5"]
+
+[spines.human_intent_redlines]
+owner = "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md"
+consumers = [
+  "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md",
+  "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md",
+  "docs/architecture/README.md",
+]
+
+[[spines.human_intent_redlines.partitions]]
+anchor = "human-intent-redlines"
+members = ["HIR-01", "HIR-02", "HIR-03", "HIR-04", "HIR-05", "HIR-06", "HIR-07", "HIR-08", "HIR-09"]
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*\*\*`?HIR-01`?\*\*\s*\|',
+  '(?m)^###\s+2\.4\s+Rust-0 三级机械化分诊标准',
+]
+
+[spines.rust0_quality_rules]
+owner = "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md"
+consumers = [
+  "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md",
+  "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md",
+  "docs/architecture/README.md",
+]
+
+[[spines.rust0_quality_rules.partitions]]
+anchor = "rust0-audit-rules"
+source = "rust0_audit_rules"
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*\*\*`?R01`?\*\*\s*\|.*forbid\(unsafe_code\)',
+]
+
+[spines.zone_c_wheels_catalog]
+owner = "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md"
+consumers = [
+  "docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md",
+  "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md",
+  "docs/architecture/README.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*\*\*Tier 3: Zone C Host\*\*\s*\|.*ciborium',
+  '(?m)^\|\s*1\s*\|\s*`logos = "0\.14"`',
+]
+
+[spines.pipeline_pass_manager]
+owner = "docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md"
+consumers = [
+  "docs/architecture/README.md",
+  "BENCHMARKS.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*\*\*1\*\*\s*\|\s*\*\*IPO L1i Inliner\*\*',
+]
+
+[spines.delivery_closure_spine]
+owner = "PROJECT_STATUS.md"
+consumers = [
+  "OPEN_GAPS.md",
+  "ROADMAP.md",
+  "STABILITY.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^##\s+Live Checkout Status by Subsystem',
+]
+
+[spines.historical_acceptance_routing]
+owner = "OPEN_GAPS.md"
+consumers = ["docs/archive/README.md"]
+
+[[spines.historical_acceptance_routing.partitions]]
+anchor = "historical-obligation-routing"
+source = "historical_obligations"
+
+[[spines.historical_acceptance_routing.partitions]]
+anchor = "historical-requirement-routing"
+source = "historical_requirements"
+route_column = 2
+
+[spines.verification_gates_catalog]
+owner = "scripts/README.md"
+consumers = [
+  "CONTRIBUTING.md",
+  "docs/reference/TOOLCHAIN.md",
+  "docs/guides/TESTING_AND_DIAGNOSTICS.md",
+  "BENCHMARKS.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*\*\*Docs, specs metadata, or structure\*\*\s*\|.*just docs-sync',
+]
+
+[spines.adr_catalog]
+owner = "docs/adr/README.md"
+consumers = [
+  "docs/adr/ADR_LINEAGE_MASTER.md",
+]
+forbid_outside_owner_regex = [
+  '(?m)^\|\s*`ADR-061`\s*\|.*superseded/.*ADR-061',
+]
+
+[[spines.adr_catalog.partitions]]
+anchor = "adr-catalog"
+source = "adr_records"
+
+# Showcase corpus, pure-intent syntax features, and Wall 2 TCB verification contract
+[showcase]
+v1_showcase_count = 7
+v1_showcase_glob = "examples/v1_showcase/*.gift"
+product_showcase_count = 5
+product_showcase_glob = "examples/product_showcase/*.gift"
+langsec_showcase_count = 1
+langsec_showcase_file = "examples/langsec_http1_framer/http1_framer_spec.gift"
+pure_intent_features = [
+  "anonymous_contracts",
+  "record_spread",
+  "untagged_domain_types",
+  "polymorphic_print",
+]
+
+[wall2_tcb]
+external_deps = 0
+forbid_unsafe_code = true
+no_std_libs = true
+inline_tests = 0
+sloc_budget_mode = "advisory"

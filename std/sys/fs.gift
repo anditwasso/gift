@@ -1,17 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.fs — Capability-gated filesystem operations
 /// Zone: ZoneC | Capability: AllowFs
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type FsHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Open file descriptor: mode_flags bit 1=Read, 2=Write, 4=Append, 8=Create.
+type FileDesc {
+  fd: Int
+  mode_flags: Int
+  size_bytes: Int
+  cursor: Int
 }
 
+/// Filesystem metadata: kind 1=Regular, 2=Dir, 3=Symlink.
+type FileStat {
+  size_bytes: Int
+  kind: Int
+  perm_mode: Int
+  mtime_ns: Int
+}
+
+/// Capability-enforced open policy bounding write/create rights and maximum file size.
+type OpenPolicy {
+  allow_write: Int
+  allow_create: Int
+  max_file_bytes: Int
+}
+
+/// Capability-gated filesystem port.
 port FsPort {
-  fn version() -> I64
-  fn check_ready(h: FsHandle) -> Bool
+  /// Port operation `open_file`.
+  fn open_file(path_id: Int, mode_flags: Int) -> FileDesc
+  /// Port operation `stat_file`.
+  fn stat_file(path_id: Int) -> FileStat
+  /// Port operation `read_at`.
+  fn read_at(desc: FileDesc, offset: Int, len: Int) -> Int
+  /// Port operation `write_at`.
+  fn write_at(desc: FileDesc, offset: Int, len: Int) -> Int
+  /// Port operation `sync_file`.
+  fn sync_file(desc: FileDesc) -> Int
+  /// Port operation `close_file`.
+  fn close_file(desc: FileDesc) -> Int
 }
 
-fn default_handle() -> FsHandle {
-  FsHandle { id: 1, epoch: 1 }
+/// Returns true iff the file descriptor carries a valid handle, mode, size, and cursor.
+fn is_valid_fd(desc: FileDesc) -> Bool {
+  when desc.fd < 0 {
+    false
+  } else when desc.mode_flags <= 0 {
+    false
+  } else when desc.size_bytes < 0 {
+    false
+  } else when desc.cursor < 0 {
+    false
+  } else {
+    desc.cursor <= desc.size_bytes
+  }
+}
+
+/// Returns true iff the file descriptor was opened with read permission (bit 1).
+fn is_readable(desc: FileDesc) -> Bool {
+  (desc.mode_flags & 1) == 1
+}
+
+/// Returns true iff the file descriptor was opened with write permission (bit 2).
+fn is_writable(desc: FileDesc) -> Bool {
+  (desc.mode_flags & 2) == 2
+}
+
+/// Returns true iff [offset, offset + len) is a readable range within the open file.
+fn can_read_range(desc: FileDesc, offset: Int, len: Int) -> Bool {
+  when is_valid_fd(desc) {
+    when is_readable(desc) {
+      when offset < 0 {
+        false
+      } else when len < 0 {
+        false
+      } else {
+        offset + len <= desc.size_bytes
+      }
+    } else {
+      false
+    }
+  } else {
+    false
+  }
+}
+
+/// Returns the number of unread bytes remaining from cursor to end-of-file.
+fn remaining_file_bytes(desc: FileDesc) -> Int {
+  always non_neg_cursor: desc.cursor >= 0
+  always cursor_within_size: desc.cursor <= desc.size_bytes
+  bind rem = desc.size_bytes - desc.cursor
+  keep non_neg_rem: rem >= 0
+  rem
+}
+
+/// Moves the file descriptor cursor to `target` within [0, size_bytes].
+fn seek_cursor(desc: FileDesc, target: Int) -> FileDesc {
+  always valid_fd_num: desc.fd >= 0
+  always non_neg_target: target >= 0
+  always bounded_target: target <= desc.size_bytes
+  never target_past_eof: target > desc.size_bytes
+  bind next = FileDesc {
+    fd: desc.fd,
+    mode_flags: desc.mode_flags,
+    size_bytes: desc.size_bytes,
+    cursor: target
+  }
+  keep cursor_in_bounds: next.cursor <= next.size_bytes
+  keep cursor_non_neg: next.cursor >= 0
+  next
+}
+
+/// Returns true iff the file stat describes a regular file within the open policy size cap.
+fn is_within_size_limit(stat: FileStat, policy: OpenPolicy) -> Bool {
+  when stat.kind != 1 {
+    false
+  } else when stat.size_bytes < 0 {
+    false
+  } else when policy.max_file_bytes < 0 {
+    false
+  } else {
+    stat.size_bytes <= policy.max_file_bytes
+  }
 }

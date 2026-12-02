@@ -1,17 +1,107 @@
-/// std.result — Typed recoverable error values
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// std.result — Parameterized typed recoverable error values
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type ResultHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Parameterized tagged result: tag 1 = Ok(T), tag 2 = Err(E).
+type Result<T, E> {
+  tag: Int
+  ok_val: T
+  err_val: E
 }
 
-port ResultPort {
-  fn version() -> I64
-  fn check_ready(h: ResultHandle) -> Bool
+/// Constructs an Ok Result<T, E> carrying `val`.
+fn ok<T, E>(val: T, zero_err: E) -> Result<T, E> {
+  bind res = Result { tag: 1, ok_val: val, err_val: zero_err }
+  keep is_ok_tag: res.tag == 1
+  res
 }
 
-fn default_handle() -> ResultHandle {
-  ResultHandle { id: 1, epoch: 1 }
+/// Constructs an Err Result<T, E> carrying `error`.
+fn err<T, E>(zero_ok: T, error: E) -> Result<T, E> {
+  bind res = Result { tag: 2, ok_val: zero_ok, err_val: error }
+  keep is_err_tag: res.tag == 2
+  res
+}
+
+/// Returns true iff the result is Ok.
+fn is_ok<T, E>(r: Result<T, E>) -> Bool {
+  r.tag == 1
+}
+
+/// Returns true iff the result is Err.
+fn is_err<T, E>(r: Result<T, E>) -> Bool {
+  r.tag == 2
+}
+
+/// Returns the contained Ok value, or `fallback` if the result is Err.
+fn unwrap_or<T, E>(r: Result<T, E>, fallback: T) -> T {
+  always valid_tag_lo: r.tag >= 1
+  never invalid_tag_hi: r.tag > 2
+  when r.tag == 1 {
+    r.ok_val
+  } else {
+    fallback
+  }
+}
+
+/// Returns the contained Err value, or `fallback` if the result is Ok.
+fn unwrap_err_or<T, E>(r: Result<T, E>, fallback: E) -> E {
+  always valid_tag_lo: r.tag >= 1
+  never invalid_tag_hi: r.tag > 2
+  when r.tag == 2 {
+    r.err_val
+  } else {
+    fallback
+  }
+}
+
+/// Maps an Ok I64 payload by adding `delta`, leaving Err untouched.
+fn map_add(r: Result<Int, Int>, delta: Int) -> Result<Int, Int> {
+  always valid_tag_lo: r.tag >= 1
+  never invalid_tag_hi: r.tag > 2
+  when r.tag == 1 {
+    Result { tag: 1, ok_val: r.ok_val + delta, err_val: r.err_val }
+  } else {
+    r
+  }
+}
+
+/// Returns `r` if Ok, otherwise falls back to `alt`.
+fn or_result<T, E>(r: Result<T, E>, alt: Result<T, E>) -> Result<T, E> {
+  when r.tag == 1 { r } else { alt }
+}
+
+/// Standardized user-facing error catalog entry for HTTP status and localized prompt mapping.
+type ErrorCatalogEntry {
+  http_status: Int
+  retryable: Int
+  prompt_template_id: Int
+  support_code: Int
+}
+
+/// Constructs a verified ErrorCatalogEntry enforcing HTTP 4xx/5xx bounds and positive IDs.
+fn catalog_make_entry(
+  http_status: Int,
+  retryable: Int,
+  locale_offset: Int,
+  base_tpl: Int,
+  support_code: Int
+) -> ErrorCatalogEntry {
+  always valid_http_in: http_status >= 400 && http_status <= 599
+  always binary_retry_in: retryable >= 0 && retryable <= 1
+  always valid_locale_in: locale_offset >= 1000
+  always positive_base_in: base_tpl > 0
+  always valid_support_in: support_code >= 1000
+  bind tpl_id = locale_offset + base_tpl
+  never zero_tpl_id: tpl_id <= 0
+  bind entry = ErrorCatalogEntry {
+    http_status: http_status,
+    retryable: retryable,
+    prompt_template_id: tpl_id,
+    support_code: support_code
+  }
+  keep valid_http_out: entry.http_status >= 400 && entry.http_status <= 599
+  keep positive_tpl_out: entry.prompt_template_id > 1000
+  entry
 }

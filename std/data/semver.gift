@@ -1,17 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.semver — Semantic Versioning 2.0.0 parser and comparator
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type SemverHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// SemVer 2.0.0 tuple: prerelease == 0 denotes a stable release; > 0 denotes pre-release rank.
+type Semver {
+  major: Int
+  minor: Int
+  patch: Int
+  prerelease: Int
 }
 
+/// Capability port `SemverPort`.
 port SemverPort {
-  fn version() -> I64
-  fn check_ready(h: SemverHandle) -> Bool
+  /// Port operation `compare`.
+  fn compare(a: Semver, b: Semver) -> Int
+  /// Port operation `is_compatible`.
+  fn is_compatible(req: Semver, cand: Semver) -> Bool
 }
 
-fn default_handle() -> SemverHandle {
-  SemverHandle { id: 1, epoch: 1 }
+/// Constructs a validated SemVer 2.0.0 version with non-negative numeric components.
+fn semver_new(major: Int, minor: Int, patch: Int, prerelease: Int) -> Semver {
+  always non_neg_major: major >= 0
+  always non_neg_minor: minor >= 0
+  always non_neg_patch: patch >= 0
+  always non_neg_pre: prerelease >= 0
+  never neg_major: major < 0
+  bind v = Semver {
+    major: major,
+    minor: minor,
+    patch: patch,
+    prerelease: prerelease
+  }
+  keep valid_major: v.major >= 0
+  v
+}
+
+/// Returns true iff the version is a stable public API release (major >= 1 and no pre-release).
+fn semver_is_stable(v: Semver) -> Bool {
+  when v.major >= 1 { v.prerelease == 0 } else { false }
+}
+
+/// Compares two SemVer 2.0.0 versions: -1 if a < b, 0 if equal, 1 if a > b.
+/// Per SemVer 2.0.0 Section 11, a normal release (prerelease == 0) has higher precedence than a pre-release.
+fn semver_cmp(a: Semver, b: Semver) -> Int {
+  when a.major < b.major {
+    -1
+  } else when a.major > b.major {
+    1
+  } else when a.minor < b.minor {
+    -1
+  } else when a.minor > b.minor {
+    1
+  } else when a.patch < b.patch {
+    -1
+  } else when a.patch > b.patch {
+    1
+  } else when a.prerelease == b.prerelease {
+    0
+  } else when a.prerelease == 0 {
+    1
+  } else when b.prerelease == 0 {
+    -1
+  } else when a.prerelease < b.prerelease {
+    -1
+  } else {
+    1
+  }
+}
+
+/// Returns true iff candidate version satisfies caret (^req) SemVer compatibility.
+fn semver_is_compatible(req: Semver, cand: Semver) -> Bool {
+  when semver_cmp(cand, req) < 0 {
+    false
+  } else when req.major > 0 {
+    cand.major == req.major
+  } else when req.minor > 0 {
+    when cand.major == 0 { cand.minor == req.minor } else { false }
+  } else {
+    when cand.major == 0 {
+      when cand.minor == 0 { cand.patch == req.patch } else { false }
+    } else {
+      false
+    }
+  }
+}
+
+/// Bumps the major version and resets minor, patch, and prerelease to 0.
+fn semver_bump_major(v: Semver) -> Semver {
+  always non_neg_major: v.major >= 0
+  bind out = Semver { major: v.major + 1, minor: 0, patch: 0, prerelease: 0 }
+  keep stable_out: out.prerelease == 0
+  out
+}
+
+/// Bumps the minor version and resets patch and prerelease to 0.
+fn semver_bump_minor(v: Semver) -> Semver {
+  always non_neg_minor: v.minor >= 0
+  bind out = Semver { major: v.major, minor: v.minor + 1, patch: 0, prerelease: 0 }
+  keep stable_out: out.prerelease == 0
+  out
+}
+
+/// Bumps the patch version and clears any prerelease tag.
+fn semver_bump_patch(v: Semver) -> Semver {
+  always non_neg_patch: v.patch >= 0
+  bind out = Semver { major: v.major, minor: v.minor, patch: v.patch + 1, prerelease: 0 }
+  keep stable_out: out.prerelease == 0
+  out
 }

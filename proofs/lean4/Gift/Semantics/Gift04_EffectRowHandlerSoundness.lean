@@ -1,9 +1,6 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
-/-!
-# Gift 04: Algebraic Effect Row Algebra, Scoped Handler Containment,
-# Capability Attenuation, and One-Shot Continuation Linearity (Docs 92, 93, 32)
--/
+/-! # Gift04: Effect Row Algebra, Scoped Handlers, Capability Attenuation & One-Shot Linearity -/
 
 namespace Gift.EffectRowHandlerSoundness
 
@@ -22,16 +19,13 @@ def rowEmpty : EffRow := []
 def rowUnion (R₁ R₂ : EffRow) : EffRow := R₁ ++ R₂
 def rowDiff (R : EffRow) (e : Eff) : EffRow := R.filter (fun x => decide (x ≠ e))
 
-theorem memEff_rowEmpty_iff (e : Eff) : MemEff e rowEmpty ↔ False := by
-  simp [MemEff, rowEmpty]
+theorem memEff_rowEmpty_iff (e : Eff) : MemEff e rowEmpty ↔ False := by simp [MemEff, rowEmpty]
 
 theorem memEff_rowUnion_iff (e : Eff) (R₁ R₂ : EffRow) :
-    MemEff e (rowUnion R₁ R₂) ↔ MemEff e R₁ ∨ MemEff e R₂ := by
-  simp [MemEff, rowUnion]
+    MemEff e (rowUnion R₁ R₂) ↔ MemEff e R₁ ∨ MemEff e R₂ := by simp [MemEff, rowUnion]
 
 theorem memEff_rowDiff_iff (x e : Eff) (R : EffRow) :
-    MemEff x (rowDiff R e) ↔ MemEff x R ∧ x ≠ e := by
-  simp [MemEff, rowDiff]
+    MemEff x (rowDiff R e) ↔ MemEff x R ∧ x ≠ e := by simp [MemEff, rowDiff]
 
 theorem rowSub_refl (R : EffRow) : RowSub R R := fun _ h => h
 
@@ -46,11 +40,8 @@ theorem rowSub_union_right (R₁ R₂ : EffRow) : RowSub R₂ (rowUnion R₁ R�
   fun e h => (memEff_rowUnion_iff e R₁ R₂).mpr (Or.inr h)
 
 theorem rowUnion_sub {R₁ R₂ R₃ : EffRow}
-    (h₁ : RowSub R₁ R₃) (h₂ : RowSub R₂ R₃) : RowSub (rowUnion R₁ R₂) R₃ := by
-  intro e h
-  cases (memEff_rowUnion_iff e R₁ R₂).mp h with
-  | inl h1 => exact h₁ e h1
-  | inr h2 => exact h₂ e h2
+    (h₁ : RowSub R₁ R₃) (h₂ : RowSub R₂ R₃) : RowSub (rowUnion R₁ R₂) R₃ :=
+  fun e h => ((memEff_rowUnion_iff e R₁ R₂).mp h).elim (h₁ e) (h₂ e)
 
 theorem rowUnion_comm_equiv (R₁ R₂ : EffRow) :
     RowEquiv (rowUnion R₁ R₂) (rowUnion R₂ R₁) :=
@@ -59,19 +50,7 @@ theorem rowUnion_comm_equiv (R₁ R₂ : EffRow) :
 
 theorem rowUnion_assoc_equiv (R₁ R₂ R₃ : EffRow) :
     RowEquiv (rowUnion (rowUnion R₁ R₂) R₃) (rowUnion R₁ (rowUnion R₂ R₃)) := by
-  constructor
-  · intro e h
-    rcases (memEff_rowUnion_iff e _ R₃).mp h with h12 | h3
-    · rcases (memEff_rowUnion_iff e R₁ R₂).mp h12 with h1 | h2
-      · exact (memEff_rowUnion_iff e R₁ _).mpr (Or.inl h1)
-      · exact (memEff_rowUnion_iff e R₁ _).mpr (Or.inr ((memEff_rowUnion_iff e R₂ R₃).mpr (Or.inl h2)))
-    · exact (memEff_rowUnion_iff e R₁ _).mpr (Or.inr ((memEff_rowUnion_iff e R₂ R₃).mpr (Or.inr h3)))
-  · intro e h
-    rcases (memEff_rowUnion_iff e R₁ _).mp h with h1 | h23
-    · exact (memEff_rowUnion_iff e _ R₃).mpr (Or.inl ((memEff_rowUnion_iff e R₁ R₂).mpr (Or.inl h1)))
-    · rcases (memEff_rowUnion_iff e R₂ R₃).mp h23 with h2 | h3
-      · exact (memEff_rowUnion_iff e _ R₃).mpr (Or.inl ((memEff_rowUnion_iff e R₁ R₂).mpr (Or.inr h2)))
-      · exact (memEff_rowUnion_iff e _ R₃).mpr (Or.inr h3)
+  simp only [rowUnion, List.append_assoc]; exact ⟨rowSub_refl _, rowSub_refl _⟩
 
 theorem rowUnion_idem_equiv (R : EffRow) : RowEquiv (rowUnion R R) R :=
   ⟨rowUnion_sub (rowSub_refl R) (rowSub_refl R), rowSub_union_left R R⟩
@@ -110,8 +89,7 @@ def capRank : Cap → Nat
   | .root => 3
 
 theorem attenStep_rank_lt {c₁ c₂ : Cap} (h : AttenStep c₁ c₂) :
-    capRank c₂ < capRank c₁ := by
-  cases h <;> decide
+    capRank c₂ < capRank c₁ := by cases h <;> decide
 
 theorem attenuates_rank_le {c₁ c₂ : Cap} (h : Attenuates c₁ c₂) :
     capRank c₂ ≤ capRank c₁ := by
@@ -132,13 +110,12 @@ theorem attenuates_trans {c₁ c₂ c₃ : Cap}
   | step hs _ ih => exact Attenuates.step hs (ih h₂₃)
 
 theorem attenuates_antisymm {c₁ c₂ : Cap}
-    (h₁₂ : Attenuates c₁ c₂) (h₂₁ : Attenuates c₂ c₁) : c₁ = c₂ := by
-  by_cases hne : c₁ = c₂
-  · exact hne
-  · exact False.elim (Nat.not_lt.mpr (attenuates_rank_le h₂₁) (attenuates_rank_lt_of_ne h₁₂ hne))
+    (h₁₂ : Attenuates c₁ c₂) (h₂₁ : Attenuates c₂ c₁) : c₁ = c₂ :=
+  if hne : c₁ = c₂ then hne
+  else False.elim (Nat.not_lt.mpr (attenuates_rank_le h₂₁) (attenuates_rank_lt_of_ne h₁₂ hne))
 
-/-- Master capability non-escalation theorem: `Attenuates` is a partial order,
-    `dbTx <: dbRead`, `fullNet <: allowlistNet`, and escalation is impossible. -/
+/-- `Attenuates` is a partial order with `dbTx <: dbRead`, `fullNet <: allowlistNet`,
+    and no escalation. -/
 theorem capability_no_escalation :
     (∀ c, Attenuates c c) ∧
     (∀ c₁ c₂ c₃, Attenuates c₁ c₂ → Attenuates c₂ c₃ → Attenuates c₁ c₃) ∧
@@ -147,11 +124,8 @@ theorem capability_no_escalation :
     Attenuates .fullNet .allowlistNet ∧
     ¬ Attenuates .dbRead .dbTx ∧
     ¬ Attenuates .allowlistNet .fullNet :=
-  ⟨Attenuates.refl,
-   fun _ _ _ h₁ h₂ => attenuates_trans h₁ h₂,
-   fun _ _ h₁ h₂ => attenuates_antisymm h₁ h₂,
-   Attenuates.step .dbTx_to_dbRead (.refl _),
-   Attenuates.step .fullNet_to_allowlist (.refl _),
+  ⟨Attenuates.refl, fun _ _ _ => attenuates_trans, fun _ _ => attenuates_antisymm,
+   Attenuates.step .dbTx_to_dbRead (.refl _), Attenuates.step .fullNet_to_allowlist (.refl _),
    fun h => by have hle := attenuates_rank_le h; simp [capRank] at hle,
    fun h => by have hle := attenuates_rank_le h; simp [capRank] at hle⟩
 
@@ -167,16 +141,8 @@ def capEffs : Cap → EffRow
 
 theorem attenStep_preserves_effs {c₁ c₂ : Cap} (h : AttenStep c₁ c₂) :
     RowSub (capEffs c₂) (capEffs c₁) := by
-  cases h <;> intro e he <;> simp [MemEff, capEffs] at he ⊢
-  · exact Or.inr he
-  · exact he
-  · exact he
-  · exact he
-  · rcases he with rfl | rfl <;> simp
-  · simp [he]
-  · simp [he]
-  · simp [he]
-  · simp [he]
+  cases h <;> intro e he <;> simp [MemEff, capEffs] at he ⊢ <;>
+    first | (subst he; simp) | (rcases he with rfl | rfl <;> simp)
 
 theorem attenuation_sound_effRow {c₁ c₂ : Cap} (h : Attenuates c₁ c₂) :
     RowSub (capEffs c₂) (capEffs c₁) := by
@@ -237,7 +203,7 @@ private theorem handleEff_usesOnly {α : Type} {c : Comp α} {e : Eff}
     (hc : UsesOnly c R) (hh : HandlerUsesOnly h R_h) :
     UsesOnly (handleEff e h c) (rowUnion (rowDiff R e) R_h) := by
   induction hc with
-  | @pure a R' => simp only [handleEff]; exact UsesOnly.pure a _
+  | @pure a _ => exact UsesOnly.pure a _
   | @op e' k R' hmem _ ih =>
     simp only [handleEff]
     by_cases heq : e' = e
@@ -245,33 +211,28 @@ private theorem handleEff_usesOnly {α : Type} {c : Comp α} {e : Eff}
       exact usesOnly_mono (rowUnion_sub (rowSub_refl _) (rowSub_union_right (rowDiff R' e) R_h))
         (hh _ (fun v => handleEff e h (k v)) ih)
     · simp only [heq, ↓reduceIte]
-      exact UsesOnly.op (rowSub_union_left (rowDiff R' e) R_h e' ((memEff_rowDiff_iff e' e R').mpr ⟨hmem, heq⟩)) ih
+      exact UsesOnly.op
+        (rowSub_union_left (rowDiff R' e) R_h e' ((memEff_rowDiff_iff e' e R').mpr ⟨hmem, heq⟩)) ih
 
-/-- Core scoped handler discharge theorem: `handleEff e h c` uses only `(R \ {e}) ∪ R_h`
-    and completely eliminates `e` when `e ∉ R_h`. -/
+/-- `handleEff e h c` uses only `(R \ {e}) ∪ R_h` and eliminates `e` when `e ∉ R_h`. -/
 theorem handle_discharges_effect {α : Type} {c : Comp α} {e : Eff}
     {h : (Val → Comp α) → Comp α} {R R_h : EffRow}
     (hc : UsesOnly c R) (hh : HandlerUsesOnly h R_h) (hne : ¬ MemEff e R_h) :
     UsesOnly (handleEff e h c) (rowUnion (rowDiff R e) R_h) ∧
-    ¬ MemEff e (rowUnion (rowDiff R e) R_h) := by
-  refine ⟨handleEff_usesOnly hc hh, fun hmem => ?_⟩
-  rcases (memEff_rowUnion_iff e (rowDiff R e) R_h).mp hmem with hdiff | hrh
-  · exact ((memEff_rowDiff_iff e e R).mp hdiff).2 rfl
-  · exact hne hrh
+    ¬ MemEff e (rowUnion (rowDiff R e) R_h) :=
+  ⟨handleEff_usesOnly hc hh, fun hmem =>
+    ((memEff_rowUnion_iff e (rowDiff R e) R_h).mp hmem).elim
+      (fun hd => ((memEff_rowDiff_iff e e R).mp hd).2 rfl) hne⟩
 
 theorem handle_sole_effect_pure {α : Type} {c : Comp α} {e : Eff}
     {h : (Val → Comp α) → Comp α}
     (hc : UsesOnly c [e]) (hh : HandlerUsesOnly h rowEmpty) :
-    ∃ a : α, handleEff e h c = Comp.pure a := by
-  have hdis : UsesOnly (handleEff e h c) (rowUnion (rowDiff [e] e) rowEmpty) :=
-    (handle_discharges_effect hc hh (by simp [MemEff, rowEmpty])).1
-  have hsub : RowSub (rowUnion (rowDiff [e] e) rowEmpty) rowEmpty := by
-    intro x hx
+    ∃ a : α, handleEff e h c = Comp.pure a :=
+  pure_comp_never_performs <| usesOnly_mono (fun x hx => by
     rcases (memEff_rowUnion_iff x (rowDiff [e] e) rowEmpty).mp hx with hdiff | hemp
     · rcases (memEff_rowDiff_iff x e [e]).mp hdiff with ⟨hx1, hxne⟩
       exact False.elim (hxne (by simpa [MemEff] using hx1))
-    · exact hemp
-  exact pure_comp_never_performs (usesOnly_mono hsub hdis)
+    · exact hemp) (handle_discharges_effect hc hh (by simp [MemEff, rowEmpty])).1
 
 /-! ## 4. One-Shot Continuation Linearity (Doc 32 & Doc 92) -/
 
@@ -334,10 +295,15 @@ theorem noResume_zero_uses {α : Type} {b : HandlerBody α} {n : Nat}
   induction hp with
   | ret _ => rfl
   | resume _ => cases hnr
-  | perform w _ ih => cases hnr with | perform hnext => exact ih (hnext w)
+  | perform w _ ih =>
+      cases hnr with
+      | perform hnext => exact ih (hnext w)
   | seq a _ _ ih₁ ih₂ =>
-    cases hnr with
-    | seq h₁ h₂ => have := ih₁ h₁; have := ih₂ (h₂ a); omega
+      cases hnr with
+      | seq h₁ h₂ =>
+        have := ih₁ h₁
+        have := ih₂ (h₂ a)
+        omega
 
 /-- One-shot linearity soundness: every `OneShot` handler invokes `k` at most once per path. -/
 theorem oneshot_linear_use {α : Type} {b : HandlerBody α} {n : Nat}
@@ -345,20 +311,21 @@ theorem oneshot_linear_use {α : Type} {b : HandlerBody α} {n : Nat}
   induction hp with
   | ret _ => exact Nat.zero_le 1
   | resume _ => exact Nat.le_refl 1
-  | perform w _ ih => cases hos with | perform hnext => exact ih (hnext w)
+  | perform w _ ih =>
+      cases hos with
+      | perform hnext => exact ih (hnext w)
   | seq a hp₁ hp₂ ih₁ ih₂ =>
     cases hos with
     | seqLeft h₁ h₂ => have := ih₁ h₁; have := noResume_zero_uses (h₂ a) hp₂; omega
     | seqRight h₁ h₂ => have := noResume_zero_uses h₁ hp₁; have := ih₂ (h₂ a); omega
 
 theorem multishot_rejected :
-    ¬ OneShot (HandlerBody.seq (HandlerBody.resume .unit) (fun (_ : Unit) => HandlerBody.resume .unit)) := by
-  intro hos
-  have hp : PathResumes
-      (HandlerBody.seq (HandlerBody.resume .unit) (fun (_ : Unit) => HandlerBody.resume .unit)) (1 + 1) :=
-    PathResumes.seq () (PathResumes.resume .unit) (PathResumes.resume .unit)
-  have hle := oneshot_linear_use hos hp
-  omega
+    ¬ OneShot (HandlerBody.seq (HandlerBody.resume .unit)
+      (fun (_ : Unit) => HandlerBody.resume .unit)) :=
+  fun hos => by
+    have := oneshot_linear_use hos
+      (PathResumes.seq () (PathResumes.resume .unit) (PathResumes.resume .unit))
+    omega
 
 /-- End-to-end combined soundness for a one-shot structured handler. -/
 theorem oneshot_handler_full_soundness {α : Type} {c : Comp α} {e : Eff}
@@ -366,8 +333,8 @@ theorem oneshot_handler_full_soundness {α : Type} {c : Comp α} {e : Eff}
     (hc : UsesOnly c R) (hb : BodyUsesOnly b R_h) (hos : OneShot b) (hne : ¬ MemEff e R_h) :
     UsesOnly (handleEff e (evalHandlerBody b) c) (rowUnion (rowDiff R e) R_h) ∧
     ¬ MemEff e (rowUnion (rowDiff R e) R_h) ∧
-    (∀ n, PathResumes b n → n ≤ 1) := by
-  have hdis := handle_discharges_effect hc (evalHandlerBody_usesOnly hb) hne
-  exact ⟨hdis.1, hdis.2, fun _ hp => oneshot_linear_use hos hp⟩
+    (∀ n, PathResumes b n → n ≤ 1) :=
+  let hdis := handle_discharges_effect hc (evalHandlerBody_usesOnly hb) hne
+  ⟨hdis.1, hdis.2, fun _ => oneshot_linear_use hos⟩
 
 end Gift.EffectRowHandlerSoundness

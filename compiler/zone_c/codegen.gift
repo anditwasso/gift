@@ -1,11 +1,93 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Self-hosted Gift compiler module (ZoneC)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 ELF64 / Wasm32 object header magic validator and lane emitter
 
-type LaneEmitter {
-  #1 revision: I64
-  #2 status: I64
+/// Object binary header descriptor:
+/// target_kind 1=ELF64 (magic 0x7F454C46 = 2135247942),
+/// target_kind 2=Wasm32 (magic 0x0061736D = 6386541).
+type ObjectHeader {
+  magic: I64
+  target_kind: I64
+  section_count: I64
+  code_bytes: I64
 }
 
-fn emit_object(s: LaneEmitter) -> LaneEmitter {
-  LaneEmitter { revision: s.revision + 1, status: 0 }
+/// Codegen lane emission accumulator.
+type LaneEmitter {
+  emitted_sections: I64
+  total_bytes: I64
+  status: I64
+  revision: I64
+}
+
+/// Returns 1 iff magic equals the 4-byte ELF header magic 0x7F454C46 (2135247942).
+fn is_valid_elf_magic(magic: I64) -> I64 {
+  when magic == 2135247942 { 1 } else { 0 }
+}
+
+/// Returns 1 iff magic equals the 4-byte Wasm header magic 0x0061736D (6386541).
+fn is_valid_wasm_magic(magic: I64) -> I64 {
+  when magic == 6386541 { 1 } else { 0 }
+}
+
+/// Validates target magic, positive section count, and non-negative code payload size.
+fn validate_object_header(hdr: ObjectHeader) -> I64 {
+  always non_neg_sections: hdr.section_count >= 0
+  always non_neg_bytes: hdr.code_bytes >= 0
+  bind magic_ok = when hdr.target_kind == 1 {
+    is_valid_elf_magic(hdr.magic)
+  } else when hdr.target_kind == 2 {
+    is_valid_wasm_magic(hdr.magic)
+  } else {
+    0
+  }
+  when magic_ok == 1 {
+    when hdr.section_count > 0 { 1 } else { 0 }
+  } else {
+    0
+  }
+}
+
+/// Emits a validated ELF or Wasm object unit and updates lane emission counters.
+fn emit_object(s: LaneEmitter, hdr: ObjectHeader) -> LaneEmitter {
+  always non_neg_emitted: s.emitted_sections >= 0
+  always non_neg_total: s.total_bytes >= 0
+  never negative_code_bytes: hdr.code_bytes < 0
+  bind ok = validate_object_header(hdr)
+  bind add_sec = when ok == 1 { hdr.section_count } else { 0 }
+  bind add_bytes = when ok == 1 { hdr.code_bytes } else { 0 }
+  bind err = when ok == 1 { 0 } else { 1 }
+  bind next = LaneEmitter {
+    emitted_sections: s.emitted_sections + add_sec,
+    total_bytes: s.total_bytes + add_bytes,
+    status: s.status | err,
+    revision: s.revision + 1
+  }
+  keep monotonic_bytes: next.total_bytes >= s.total_bytes
+  keep monotonic_rev: next.revision == s.revision + 1
+  next
+}
+
+/// Emits a deterministic canonical UPQ-1 bytecode word sequence for a parsed AST op array.
+fn emit_upq_program(ast_ops: [I64]) -> [I64] {
+  bind out = [1431327025, len(ast_ops), 0, 0, 0, 0]
+  bind chk = 2166136261
+  bind n = len(ast_ops)
+  bind lim = when n < 4 { n } else { 4 }
+  for i in 0..lim {
+    bind op = ast_ops[i]
+    out[2 + i] = op
+    chk = (((chk ^ op) & 4294967295) * 16777619) & 4294967295
+  }
+  out
+}
+
+/// Computes deterministic FNV-1a word digest over emitted bytecode words.
+fn hash_bytecode(words: [I64]) -> I64 {
+  bind h = 2166136261
+  bind n = len(words)
+  for i in 0..n {
+    h = (((h ^ words[i]) & 4294967295) * 16777619) & 4294967295
+  }
+  h
 }

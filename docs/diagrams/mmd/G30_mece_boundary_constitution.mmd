@@ -1,0 +1,71 @@
+%% Source: docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md
+flowchart TB
+    subgraph AXES["RFC-005 Dual-Axis MECE Constitution"]
+        direction LR
+        AX_CONT["Axis A: Containing Boundary<br/>Pairwise-Disjoint Sibling Ownership<br/>Zero Orphan Capabilities &amp; Single SSOT"]
+        AX_INTR["Axis B: Intrinsic Boundary<br/>Exhaustive Internal States &amp; Error Classes<br/>Zero Overlapping Responsibilities (Fail-Closed)"]
+        AX_CONT <-->|"Orthogonal Closure"| AX_INTR
+    end
+
+    subgraph ZONES["1. Three-Zone Selective Control Partition"]
+        direction LR
+        ZA["Zone A (core_domain)<br/>Pure, Total, Zero-Alloc, &lt;= 16 KiB Stack<br/>Proven Evidence Target"]
+        ZB["Zone B (app_workflow)<br/>Managed Effects, PersistedCPS, BufLease<br/>Proven or Gated Dst Evidence"]
+        ZCS["Zone C-Safe (host_runtime)<br/>forbid(unsafe_code) Port Adapters<br/>CapabilityGate &amp; Panic Firewall"]
+        ZCF["Zone C-UnsafeFFI (ffi_quarantine)<br/>Foreign C/OS/MMIO Sandbox (Wasm-Det / MPK)<br/>Always Trust Evidence"]
+        ZCF -->|"S4: GFABI1 / Untrusted"| ZCS
+        ZCS -->|"S3: Typed Port &amp; Budgets"| ZB
+        ZB -->|"S2: Validated Total Input"| ZA
+    end
+
+    subgraph LATTICE["2. Dual Taint Lattice &amp; Evidence Tiers (T0-T3)"]
+        direction LR
+        TAINT["Dual Orthogonal Taint Lattice<br/>Integrity: Clean &lt; StaleView &lt; Untrusted<br/>Confidentiality: Public &lt; PrivacyPhi | CryptoSecret"]
+        TIERS["Honest Assurance Tiers (T0-T3)<br/>T0: Wire Parity · T1: Lean Models (0 sorry)<br/>T2: Wall 2 GFC3 Cert · T3: Extraction (Open)"]
+    end
+
+    subgraph SEAMS["3. Canonical Seams (S1-S4) &amp; Evidence Ratchet"]
+        direction LR
+        S1_S4["Frozen ABI &amp; Cross-Zone Seams (S1-S4)<br/>S1: GFPORT1 Ingress · S2: BudgetEntryV1<br/>S3: EXT_CALL Dispatch · S4: UpqViewV1 / GFABI1"]
+        RATCHET["Monotonic Evidence Ratchet (Meet Only)<br/>Proven &gt; Dst &gt; Trust · Zero Proof Laundering<br/>Fail-Closed Rejection on Silent Promotion"]
+        S1_S4 -->|"Enforces"| RATCHET
+    end
+
+    subgraph WALLS["4. Dual-Wall Trust Boundary (Wall 1 vs Wall 2)"]
+        direction LR
+        WALL1["Wall 1: Untrusted Producer (0 TCB)<br/>giftc Compiler, Optimizer &amp; Z3 / cvc5 Solvers"]
+        GFC3["GFC3-v1 Raw Certificate<br/>SHA-256 Bound · 8 Opcodes · Anti-Tautology"]
+        WALL2["Wall 2: Independent TCB (0 External Deps)<br/>gift-verifier · gift-tcb-core · 12 Microkernels · VerdictMux"]
+        WALL1 -->|"Emits Untrusted Proof"| GFC3
+        GFC3 -->|"Stateless Verify"| WALL2
+    end
+
+    subgraph LAYERS["5. Six-Layer Runtime Separation (L0-L5)"]
+        direction LR
+        L0["L0: Surface<br/>21-Word LL(1) Lexer"]
+        L1["L1: Types<br/>GiftTy &amp; CapVec5"]
+        L2["L2: Memory<br/>MVS-2A &amp; Linear Box1"]
+        L3["L3: Concurrency<br/>BufLease &amp; Fork-Join"]
+        L4["L4: Persistence<br/>GSP2 &amp; GFTREC01"]
+        L5["L5: Host Sandbox<br/>OsCapabilities &amp; FFI"]
+        L0 --> L1 --> L2 --> L3 --> L4 --> L5
+    end
+
+    AXES --> ZONES
+    AXES --> LATTICE
+    ZONES --> SEAMS
+    LATTICE --> SEAMS
+    SEAMS --> WALLS
+    WALLS --> LAYERS
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+    classDef danger fill:#FFEBEE,stroke:#C62828,color:#B71C1C,stroke-width:2px
+    classDef openGap fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:2px,stroke-dasharray: 5 5
+
+    class AX_CONT,AX_INTR,ZA,WALL2,L0,L1,L2 zoneA
+    class ZB,TAINT,GFC3,L3,L4 zoneB
+    class ZCS,WALL1,L5 zoneC
+    class ZCF,RATCHET danger
+    class TIERS,S1_S4 openGap

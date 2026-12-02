@@ -1,8 +1,9 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M2) @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 import Gift.Core.Gift59_ParetoOptimalityFoundations
 
-/-! # Gift60 — Hop 1 Full-Chain Proof (`G-01`..`G-04`) & Universal Infinite-Space Surface Syntax Pareto -/
+/-! # Gift60 — Hop 1 Full-Chain Proof (`G-01`..`G-04`) &
+    Universal Infinite-Space Surface Syntax Pareto -/
 
 namespace Gift.Hop1
 
@@ -45,10 +46,9 @@ theorem hop1_g01_ll1_unique :
     (∀ (t : TopTok) (c₁ c₂ : TopConstruct),
       firstTok c₁ = t → firstTok c₂ = t → c₁ = c₂) ∧
     (∀ (t : TopTok) (c₁ c₂ : TopConstruct),
-      ll1Table t = some c₁ → ll1Table t = some c₂ → c₁ = c₂) := by
-  refine ⟨ll1Table_sound, fun _ c₁ c₂ h₁ h₂ => firstTok_injective c₁ c₂ (h₁.trans h₂.symm), ?_⟩
-  intro _ c₁ c₂ h₁ h₂
-  rw [h₁] at h₂; cases h₂; rfl
+      ll1Table t = some c₁ → ll1Table t = some c₂ → c₁ = c₂) :=
+  ⟨ll1Table_sound, fun _ c₁ c₂ h₁ h₂ => firstTok_injective c₁ c₂ (h₁.trans h₂.symm),
+   fun _ _ _ h₁ h₂ => Option.some.inj (h₁.symm.trans h₂)⟩
 
 /-! ## 2. `G-02`: Surface-to-HIR Elaboration Soundness & Scope Hygiene -/
 
@@ -102,21 +102,17 @@ theorem elabInsert_preserves_existing (d : SurfaceDecl)
     (hins : elabInsert d env = some env') (hlook : lookupEnv x env = some k) :
     lookupEnv x env' = some k := by
   unfold elabInsert at hins
-  cases hfresh : lookupEnv d.name env with
-  | some _ => rw [hfresh] at hins; cases hins
-  | none =>
-    rw [hfresh] at hins; cases hins
-    simp only [lookupEnv, elabDecl]
-    by_cases hdx : d.name = x
-    · rw [hdx] at hfresh; rw [hfresh] at hlook; cases hlook
-    · simp only [hdx, ↓reduceIte]; exact hlook
+  cases hfresh : lookupEnv d.name env <;> rw [hfresh] at hins <;> cases hins
+  simp only [lookupEnv, elabDecl]
+  by_cases hdx : d.name = x
+  · rw [← hdx, hfresh] at hlook; cases hlook
+  · simp only [hdx, ↓reduceIte]; exact hlook
 
 theorem elabInsert_preserves_hygiene (d : SurfaceDecl) (env env' : List HirBinding)
     (hhyg : EnvHygienic env) (hins : elabInsert d env = some env') : EnvHygienic env' := by
   unfold elabInsert at hins
-  cases hfresh : lookupEnv d.name env with
-  | some _ => rw [hfresh] at hins; cases hins
-  | none => rw [hfresh] at hins; cases hins; exact ⟨hfresh, hhyg⟩
+  cases hfresh : lookupEnv d.name env <;> rw [hfresh] at hins <;> cases hins
+  exact ⟨hfresh, hhyg⟩
 
 /-- **G-02 (Elaboration Soundness & Scope Hygiene)**. -/
 theorem hop1_g02_elab_sound (ds : List SurfaceDecl) (env env' : List HirBinding)
@@ -126,14 +122,13 @@ theorem hop1_g02_elab_sound (ds : List SurfaceDecl) (env env' : List HirBinding)
       lookupEnv x env = some k → lookupEnv x env' = some k) := by
   induction ds generalizing env with
   | nil => unfold elabModule at helab; cases helab; exact ⟨hhyg, fun _ _ h => h⟩
-  | cons d rest ih =>
+  | cons d _ ih =>
     unfold elabModule at helab
-    cases hins : elabInsert d env with
-    | none => rw [hins] at helab; cases helab
-    | some env1 =>
-      rw [hins] at helab
-      have hres := ih env1 (elabInsert_preserves_hygiene d env env1 hhyg hins) helab
-      exact ⟨hres.1, fun x k hlook => hres.2 x k (elabInsert_preserves_existing d env env1 x k hins hlook)⟩
+    cases hins : elabInsert d env <;> rw [hins] at helab
+    · cases helab
+    · have hres := ih _ (elabInsert_preserves_hygiene d env _ hhyg hins) helab
+      exact ⟨hres.1, fun x k hlook =>
+        hres.2 x k (elabInsert_preserves_existing d env _ x k hins hlook)⟩
 
 /-! ## 3. `G-03`: ADR-067 P-1 Zero-Overload 22-Keyword Basis Completeness & 6-Slot Irreducibility -/
 
@@ -169,15 +164,8 @@ theorem intentOf_injective (c₁ c₂ : TopConstruct) (h : intentOf c₁ = inten
 theorem intentOf_constructFor (i : SemanticIntent) : intentOf (constructFor i) = i := by
   cases i <;> rfl
 
-theorem fullBasis_covers_all : CoversAllIntents fullBasis := by
-  intro i
-  cases i
-  · exact ⟨.typeDecl, List.Mem.head _, rfl⟩
-  · exact ⟨.entityDecl, List.Mem.tail _ (List.Mem.head _), rfl⟩
-  · exact ⟨.fnDecl, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl⟩
-  · exact ⟨.portDecl, List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl⟩
-  · exact ⟨.unitDecl, List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))), rfl⟩
-  · exact ⟨.useDecl, List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))), rfl⟩
+theorem fullBasis_covers_all : CoversAllIntents fullBasis := fun i =>
+  ⟨constructFor i, by cases i <;> decide, intentOf_constructFor i⟩
 
 def b2n : Bool → Nat
   | true  => 1
@@ -203,37 +191,16 @@ theorem hasConstruct_of_mem (c : TopConstruct) (S : List TopConstruct) (h : c �
   induction S with
   | nil => cases h
   | cons x xs ih =>
-    unfold hasConstruct
     cases h with
-    | head => simp
+    | head => exact hasConstruct_cons_eq c xs
     | tail _ htail =>
       by_cases hxc : x = c
-      · simp [hxc]
-      · simp [hxc, ih htail]
+      · subst hxc; exact hasConstruct_cons_eq x xs
+      · rw [hasConstruct_cons_ne c x xs hxc]; exact ih htail
 
 theorem countCovered_cons_le (x : TopConstruct) (xs : List TopConstruct) :
     countCovered (x :: xs) ≤ countCovered xs + 1 := by
-  unfold countCovered
-  have hb : b2n true = 1 := rfl
-  cases x
-  · rw [hasConstruct_cons_eq, hasConstruct_cons_ne .entityDecl .typeDecl xs (by decide),
-        hasConstruct_cons_ne .fnDecl .typeDecl xs (by decide), hasConstruct_cons_ne .portDecl .typeDecl xs (by decide),
-        hasConstruct_cons_ne .unitDecl .typeDecl xs (by decide), hasConstruct_cons_ne .useDecl .typeDecl xs (by decide), hb]; omega
-  · rw [hasConstruct_cons_ne .typeDecl .entityDecl xs (by decide), hasConstruct_cons_eq,
-        hasConstruct_cons_ne .fnDecl .entityDecl xs (by decide), hasConstruct_cons_ne .portDecl .entityDecl xs (by decide),
-        hasConstruct_cons_ne .unitDecl .entityDecl xs (by decide), hasConstruct_cons_ne .useDecl .entityDecl xs (by decide), hb]; omega
-  · rw [hasConstruct_cons_ne .typeDecl .fnDecl xs (by decide), hasConstruct_cons_ne .entityDecl .fnDecl xs (by decide),
-        hasConstruct_cons_eq, hasConstruct_cons_ne .portDecl .fnDecl xs (by decide),
-        hasConstruct_cons_ne .unitDecl .fnDecl xs (by decide), hasConstruct_cons_ne .useDecl .fnDecl xs (by decide), hb]; omega
-  · rw [hasConstruct_cons_ne .typeDecl .portDecl xs (by decide), hasConstruct_cons_ne .entityDecl .portDecl xs (by decide),
-        hasConstruct_cons_ne .fnDecl .portDecl xs (by decide), hasConstruct_cons_eq,
-        hasConstruct_cons_ne .unitDecl .portDecl xs (by decide), hasConstruct_cons_ne .useDecl .portDecl xs (by decide), hb]; omega
-  · rw [hasConstruct_cons_ne .typeDecl .unitDecl xs (by decide), hasConstruct_cons_ne .entityDecl .unitDecl xs (by decide),
-        hasConstruct_cons_ne .fnDecl .unitDecl xs (by decide), hasConstruct_cons_ne .portDecl .unitDecl xs (by decide),
-        hasConstruct_cons_eq, hasConstruct_cons_ne .useDecl .unitDecl xs (by decide), hb]; omega
-  · rw [hasConstruct_cons_ne .typeDecl .useDecl xs (by decide), hasConstruct_cons_ne .entityDecl .useDecl xs (by decide),
-        hasConstruct_cons_ne .fnDecl .useDecl xs (by decide), hasConstruct_cons_ne .portDecl .useDecl xs (by decide),
-        hasConstruct_cons_ne .unitDecl .useDecl xs (by decide), hasConstruct_cons_eq, hb]; omega
+  cases x <;> simp [countCovered, hasConstruct, b2n] <;> omega
 
 theorem countCovered_le_length (S : List TopConstruct) : countCovered S ≤ S.length := by
   induction S with
@@ -241,11 +208,9 @@ theorem countCovered_le_length (S : List TopConstruct) : countCovered S ≤ S.le
   | cons x xs ih => have := countCovered_cons_le x xs; simp only [List.length_cons]; omega
 
 theorem coversAllIntents_imp_mem (S : List TopConstruct)
-    (hcov : CoversAllIntents S) (i : SemanticIntent) : constructFor i ∈ S := by
-  cases hcov i with
-  | intro c hc =>
-    have heq : c = constructFor i := intentOf_injective c _ (hc.2.trans (intentOf_constructFor i).symm)
-    rw [← heq]; exact hc.1
+    (hcov : CoversAllIntents S) (i : SemanticIntent) : constructFor i ∈ S :=
+  let ⟨c, hc₁, hc₂⟩ := hcov i
+  intentOf_injective c _ (hc₂.trans (intentOf_constructFor i).symm) ▸ hc₁
 
 theorem coversAllIntents_count_eq_six (S : List TopConstruct)
     (hcov : CoversAllIntents S) : countCovered S = 6 := by
@@ -399,7 +364,8 @@ def selfHostLL1Key : SelfHostConstruct → P1KneeKw × SelfHostDisambig
   | .shInvKeep        => (.global .kwKeep,   .tokKeepBody)
   | .shInvNever       => (.global .kwNever,  .tokNeverBody)
 
-theorem selfHostPrimaryKw_mem_basis (s : SelfHostConstruct) : selfHostPrimaryKw s ∈ p1KneeBasis := by
+theorem selfHostPrimaryKw_mem_basis (s : SelfHostConstruct) :
+    selfHostPrimaryKw s ∈ p1KneeBasis := by
   cases s <;> decide
 
 theorem selfHostSecondaryKw_mem_basis (s : SelfHostConstruct) (k : P1KneeKw)
@@ -416,7 +382,8 @@ theorem selfHost_zero_cross_domain_overload (s₁ s₂ : SelfHostConstruct)
 
 def countConflictsWith (s : SelfHostConstruct) : List SelfHostConstruct → Nat
   | [] => 0
-  | t :: ts => (if s ≠ t ∧ selfHostLL1Key s = selfHostLL1Key t then 1 else 0) + countConflictsWith s ts
+  | t :: ts =>
+      (if s ≠ t ∧ selfHostLL1Key s = selfHostLL1Key t then 1 else 0) + countConflictsWith s ts
 
 def countAllConflicts : List SelfHostConstruct → List SelfHostConstruct → Nat
   | [], _ => 0
@@ -427,11 +394,15 @@ def selfHostLL1ConflictCount : Nat :=
 
 theorem selfHostLL1ConflictCount_zero : selfHostLL1ConflictCount = 0 := rfl
 
-def countOverloadsWith (kw : SelfHostConstruct → P1KneeKw) (s : SelfHostConstruct) : List SelfHostConstruct → Nat
+def countOverloadsWith (kw : SelfHostConstruct → P1KneeKw) (s : SelfHostConstruct) :
+    List SelfHostConstruct → Nat
   | [] => 0
-  | t :: ts => (if kw s = kw t ∧ selfHostDomain s ≠ selfHostDomain t then 1 else 0) + countOverloadsWith kw s ts
+  | t :: ts =>
+      (if kw s = kw t ∧ selfHostDomain s ≠ selfHostDomain t then 1 else 0) +
+        countOverloadsWith kw s ts
 
-def countAllOverloads (kw : SelfHostConstruct → P1KneeKw) : List SelfHostConstruct → List SelfHostConstruct → Nat
+def countAllOverloads (kw : SelfHostConstruct → P1KneeKw) :
+    List SelfHostConstruct → List SelfHostConstruct → Nat
   | [], _ => 0
   | s :: ss, all => countOverloadsWith kw s all + countAllOverloads kw ss all
 
@@ -465,17 +436,14 @@ theorem hop1_g03_six_construct_basis_complete :
      p1KneeOverloadCount = 0 ∧
      0 < overloaded19OverloadCount) ∧
     ((∀ (s₁ s₂ : SelfHostConstruct), selfHostLL1Key s₁ = selfHostLL1Key s₂ → s₁ = s₂) ∧
-     selfHostLL1ConflictCount = 0) := by
-  refine ⟨⟨fullBasis_covers_all, rfl, ?_⟩,
-          p1Knee_keyword_budget,
-          ⟨intentCarrierKw_mem_basis, intentCarrierKw_injective⟩,
-          ⟨selfHostPrimaryKw_mem_basis, selfHostSecondaryKw_mem_basis⟩,
-          ⟨selfHost_zero_cross_domain_overload, p1KneeOverloadCount_zero, overloaded19OverloadCount_pos⟩,
-          ⟨selfHostLL1Key_injective, selfHostLL1ConflictCount_zero⟩⟩
-  intro S hlen hcov
-  have hcnt := coversAllIntents_count_eq_six S hcov
-  have hle := countCovered_le_length S
-  omega
+     selfHostLL1ConflictCount = 0) :=
+  ⟨⟨fullBasis_covers_all, rfl, fun S hlen hcov => by
+      have := coversAllIntents_count_eq_six S hcov; have := countCovered_le_length S; omega⟩,
+   p1Knee_keyword_budget,
+   ⟨intentCarrierKw_mem_basis, intentCarrierKw_injective⟩,
+   ⟨selfHostPrimaryKw_mem_basis, selfHostSecondaryKw_mem_basis⟩,
+   ⟨selfHost_zero_cross_domain_overload, p1KneeOverloadCount_zero, overloaded19OverloadCount_pos⟩,
+   ⟨selfHostLL1Key_injective, selfHostLL1ConflictCount_zero⟩⟩
 
 /-! ## 4. `G-04`: Universal Infinite-Space Hop-1 Pareto Theorem (with ADR-067 P-1) -/
 
@@ -504,7 +472,8 @@ def Hop1StrictlyDominates (L₁ L₂ : UniversalGrammar) : Prop :=
    mdlCost L₁ < mdlCost L₂)
 
 def giftHop1Grammar (m gramB progB : Nat) : UniversalGrammar :=
-  { lookahead := 1, topHeads := m, overloadCount := 0, controlTax := 0, gramCost := gramB, progCost := progB }
+  { lookahead := 1, topHeads := m, overloadCount := 0,
+    controlTax := 0, gramCost := gramB, progCost := progB }
 
 def hop1CostVec (L : UniversalGrammar) (i : Fin 5) : Nat :=
   match i.val with
@@ -516,15 +485,13 @@ def hop1CostVec (L : UniversalGrammar) (i : Fin 5) : Nat :=
 
 private theorem fin5_forall {P : Fin 5 → Prop}
     (h0 : P ⟨0, by decide⟩) (h1 : P ⟨1, by decide⟩) (h2 : P ⟨2, by decide⟩)
-    (h3 : P ⟨3, by decide⟩) (h4 : P ⟨4, by decide⟩) : ∀ i : Fin 5, P i := by
-  intro ⟨v, hv⟩
-  match v, hv with
-  | 0, _     => exact h0
-  | 1, _     => exact h1
-  | 2, _     => exact h2
-  | 3, _     => exact h3
-  | 4, _     => exact h4
-  | n + 5, h => exact absurd h (Nat.not_lt.mpr (Nat.le_add_left 5 n))
+    (h3 : P ⟨3, by decide⟩) (h4 : P ⟨4, by decide⟩) : ∀ i : Fin 5, P i
+  | ⟨0, _⟩ => h0
+  | ⟨1, _⟩ => h1
+  | ⟨2, _⟩ => h2
+  | ⟨3, _⟩ => h3
+  | ⟨4, _⟩ => h4
+  | ⟨n + 5, h⟩ => absurd h (Nat.not_lt.mpr (Nat.le_add_left 5 n))
 
 theorem hop1StrictlyDominates_iff_paretoDominates_dual (L₁ L₂ : UniversalGrammar) :
     Hop1StrictlyDominates L₁ L₂ ↔
@@ -560,14 +527,10 @@ theorem universal_hop1_global_pareto (m gramB progB : Nat) :
     (∀ (L : UniversalGrammar),
       FeasibleHop1 m (gramB + progB) L →
       ¬ Hop1StrictlyDominates L (giftHop1Grammar m gramB progB)) := by
-  refine ⟨⟨Nat.le_refl 1, Nat.le_refl m, Nat.le_refl (gramB + progB)⟩, rfl, ?_⟩
+  refine ⟨⟨Nat.le_refl 1, Nat.le_refl m, Nat.le_refl _⟩, rfl, ?_⟩
   intro L ⟨hk, hm, hmdl⟩ ⟨_, hstrict⟩
-  rcases hstrict with hlt_k | hlt_m | hlt_ov | hlt_c | hlt_mdl
-  · exact Nat.not_lt_of_ge hk hlt_k
-  · exact Nat.not_lt_of_ge hm hlt_m
-  · exact Nat.not_lt_zero L.overloadCount hlt_ov
-  · exact Nat.not_lt_zero L.controlTax hlt_c
-  · exact Nat.not_lt_of_ge hmdl hlt_mdl
+  dsimp only [giftHop1Grammar, mdlCost] at hmdl hstrict
+  rcases hstrict with h | h | h | h | h <;> omega
 
 theorem mdl_grammar_program_tradeoff (m gramB progB : Nat) (L : UniversalGrammar)
     (hfeas : FeasibleHop1 m (gramB + progB) L) (hlt : L.gramCost < gramB) :
@@ -578,23 +541,23 @@ theorem giftHop1_dominates_any_suboptimal_feasible (m gramB progB : Nat)
     (L : UniversalGrammar) (hfeas : FeasibleHop1 m (gramB + progB) L)
     (hsub : 1 < L.lookahead ∨ m < L.topHeads ∨ 0 < L.overloadCount ∨
             0 < L.controlTax ∨ gramB + progB < mdlCost L) :
-    Hop1StrictlyDominates (giftHop1Grammar m gramB progB) L := by
-  rcases hfeas with ⟨hk, hm, hmdl⟩
-  exact ⟨⟨hk, hm, Nat.zero_le L.overloadCount, Nat.zero_le L.controlTax, hmdl⟩, hsub⟩
+    Hop1StrictlyDominates (giftHop1Grammar m gramB progB) L :=
+  ⟨⟨hfeas.1, hfeas.2.1, Nat.zero_le _, Nat.zero_le _, hfeas.2.2⟩, hsub⟩
 
 theorem giftHop1_dominates_overloaded_19kw_and_bloated_28kw
     (progB : Nat) (L₁ L₂ : UniversalGrammar)
-    (hfeas₁ : FeasibleHop1 6 (22 + progB) L₁) (h19 : L₁.gramCost ≤ 19) (hoverload : 1 ≤ L₁.overloadCount)
-    (hfeas₂ : FeasibleHop1 6 (22 + progB) L₂) (h28 : 28 ≤ L₂.gramCost) (hprog₂ : progB ≤ L₂.progCost) :
+    (hfeas₁ : FeasibleHop1 6 (22 + progB) L₁) (h19 : L₁.gramCost ≤ 19)
+    (hoverload : 1 ≤ L₁.overloadCount)
+    (hfeas₂ : FeasibleHop1 6 (22 + progB) L₂) (h28 : 28 ≤ L₂.gramCost)
+    (hprog₂ : progB ≤ L₂.progCost) :
     Hop1StrictlyDominates (giftHop1Grammar 6 22 progB) L₁ ∧
     progB + 3 ≤ L₁.progCost ∧
-    Hop1StrictlyDominates (giftHop1Grammar 6 22 progB) L₂ := by
-  have hov : 0 < L₁.overloadCount := Nat.lt_of_lt_of_le (by decide : 0 < 1) hoverload
-  have hpen₁ : progB + 3 ≤ L₁.progCost := by have := hfeas₁.2.2; unfold mdlCost at this; omega
-  have hmdl₂ : 22 + progB < mdlCost L₂ := by unfold mdlCost; omega
-  exact ⟨giftHop1_dominates_any_suboptimal_feasible 6 22 progB L₁ hfeas₁ (Or.inr (Or.inr (Or.inl hov))),
-         hpen₁,
-         giftHop1_dominates_any_suboptimal_feasible 6 22 progB L₂ hfeas₂ (Or.inr (Or.inr (Or.inr (Or.inr hmdl₂))))⟩
+    Hop1StrictlyDominates (giftHop1Grammar 6 22 progB) L₂ :=
+  ⟨giftHop1_dominates_any_suboptimal_feasible 6 22 progB L₁ hfeas₁
+      (Or.inr (Or.inr (Or.inl (by omega)))),
+   by have := hfeas₁.2.2; unfold mdlCost at this; omega,
+   giftHop1_dominates_any_suboptimal_feasible 6 22 progB L₂ hfeas₂
+     (Or.inr (Or.inr (Or.inr (Or.inr (by unfold mdlCost; omega)))))⟩
 
 def projectHop1Grammar (h : Nat) (L : Gift.Pareto.UniversalLangDesign) : UniversalGrammar :=
   { lookahead := L.parseLookahead, topHeads := h, overloadCount := L.overloadCount,
@@ -608,13 +571,11 @@ theorem hop1_feasible_universe_crosslink
         (giftHop1Grammar m B.minGrammarMdl B.minCorpusMdl) ∧
     ¬ Gift.Pareto.ParetoDominates
         (hop1CostVec (giftHop1Grammar m B.minGrammarMdl B.minCorpusMdl))
-        (hop1CostVec (projectHop1Grammar h L)) := by
+        (hop1CostVec (projectHop1Grammar h L)) :=
   have hfeas : FeasibleHop1 m (B.minGrammarMdl + B.minCorpusMdl) (projectHop1Grammar h L) :=
     ⟨Nat.le_trans B.minLookahead_pos hU.law2.1, hm, hU.law2.2⟩
-  have hndom := (universal_hop1_global_pareto m B.minGrammarMdl B.minCorpusMdl).2.2
-    (projectHop1Grammar h L) hfeas
-  exact ⟨hfeas, hndom, fun hdom =>
-    hndom ((hop1StrictlyDominates_iff_paretoDominates_dual _ _).mpr hdom)⟩
+  have hndom := (universal_hop1_global_pareto m B.minGrammarMdl B.minCorpusMdl).2.2 _ hfeas
+  ⟨hfeas, hndom, fun hdom => hndom ((hop1StrictlyDominates_iff_paretoDominates_dual _ _).mpr hdom)⟩
 
 /-- **G-04 (Universal Infinite-Space Hop-1 Pareto Optimality with ADR-067 P-1)**. -/
 theorem hop1_g04_pareto_optimal :

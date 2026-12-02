@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Wave 2 Executable Red-Team Integration Tests (`RT-29`..=`RT-40`) for `gift-effect`.
+//! Executable Red-Team Integration Tests (`RT-29`..=`RT-40`) for `gift-effect`.
 //!
 //! Directly exercises `gift_effect::{outcome4, recovery, buf_lease, persisted_cps, row_effects}`
 //! against `spec/machine/redteam_64_manifest.json` (`RT-29`..=`RT-40`) with zero mocks.
@@ -71,7 +71,10 @@ fn rt_29_place_trie_partial_move_and_lifo_linear_shell_cleanup() {
     );
 
     tracker
-        .register_cleanup(shell_id, CleanupHandler::sync_total(10, "perceus_free_shell"))
+        .register_cleanup(
+            shell_id,
+            CleanupHandler::sync_total(10, "perceus_free_shell"),
+        )
         .expect("register shell cleanup");
     tracker
         .register_cleanup(field_a, CleanupHandler::sync_total(11, "drop_p_a"))
@@ -232,7 +235,9 @@ fn rt_32_borrow_move_while_active_and_buf_lease_in_flight_uaf_rejected() {
     let mut table = OrphanDmaTable::new();
     let mut lease = table.allocate_lease(256).expect("allocate lease");
     let lease_id = lease.id();
-    lease.write_at(0, b"active-borrow").expect("write while UserOwned");
+    lease
+        .write_at(0, b"active-borrow")
+        .expect("write while UserOwned");
 
     let sub = table.submit_lease(lease).expect("submit to kernel");
     assert_eq!(
@@ -265,7 +270,9 @@ fn rt_32_borrow_move_while_active_and_buf_lease_in_flight_uaf_rejected() {
     ));
 
     // Completing terminal CQE restores ownership cleanly.
-    let outcome = table.complete_cqe(sub.sqe_id, 13).expect("complete terminal CQE");
+    let outcome = table
+        .complete_cqe(sub.sqe_id, 13)
+        .expect("complete terminal CQE");
     assert!(matches!(outcome, CqeOutcome::ReturnedToUser { .. }));
     assert!(table.check_user_read(lease_id).is_ok());
 }
@@ -464,7 +471,11 @@ fn rt_35_fork_join_mixed_outcome4_merge_suppressed_ring_and_lifo_cleanup() {
     // 3. Linear cleanup of Ok sibling payloads runs LIFO; secondary Fail does not overwrite Cancel,
     //    while secondary Halt escalates effective_tag to Halt.
     let mut tracker = LinearUnwindTracker::new();
-    let b0 = tracker.acquire("branch_0_buf", LinearResourceKind::BufLease, UnwindTier::Adj);
+    let b0 = tracker.acquire(
+        "branch_0_buf",
+        LinearResourceKind::BufLease,
+        UnwindTier::Adj,
+    );
     let b1 = tracker.acquire("branch_1_tx", LinearResourceKind::DbTx, UnwindTier::Adj);
     tracker
         .register_cleanup(b0, CleanupHandler::compensating(100, "reclaim_b0"))
@@ -491,11 +502,9 @@ fn rt_35_fork_join_mixed_outcome4_merge_suppressed_ring_and_lifo_cleanup() {
     assert_eq!(report.suppressed.total_recorded(), 2);
 
     // 4. DisjointPartition detects cache-line false sharing when two branches share a 64B line.
-    let partition = DisjointPartition::verify(
-        256,
-        &[BufferRange::new(0, 32), BufferRange::new(32, 64)],
-    )
-    .expect("disjoint ranges");
+    let partition =
+        DisjointPartition::verify(256, &[BufferRange::new(0, 32), BufferRange::new(32, 64)])
+            .expect("disjoint ranges");
     assert!(!partition.false_sharing_warnings().is_empty());
 }
 
@@ -510,11 +519,15 @@ fn rt_36_fork_join_uninterruptible_ffi_and_recovery_nesting_r4_r5_r6() {
     assert!(is_cps_effect("Async.Sleep"));
     let boundary_err = check_cps_boundary(&cps_row, ExecutionContext::NonCpsSync)
         .expect_err("RT-36: non-CPS sync context must reject suspending effects");
-    assert!(matches!(boundary_err, EffectRowError::CpsInNonCps { code, .. } if code == E_EFF_CPS_IN_NONCPS));
+    assert!(
+        matches!(boundary_err, EffectRowError::CpsInNonCps { code, .. } if code == E_EFF_CPS_IN_NONCPS)
+    );
 
     let secret_err = check_cps_boundary(&cps_row, ExecutionContext::SecretExposeScoped)
         .expect_err("RT-36: Secret::expose_scoped must reject CPS effects");
-    assert!(matches!(secret_err, EffectRowError::CpsInNonCps { code, .. } if code == E_EFF_CPS_IN_NONCPS));
+    assert!(
+        matches!(secret_err, EffectRowError::CpsInNonCps { code, .. } if code == E_EFF_CPS_IN_NONCPS)
+    );
 
     // 2. R4: Non-monotonic or wall-clock deadlines rejected.
     let wall_err = validate_timeout(TimeoutSpec {
@@ -581,7 +594,9 @@ fn rt_37_zone_a_raw_atomic_and_effect_row_subeffect_boundary() {
     let cps_in_zone_a = EffectRow::closed(["Cps.Yield"]);
     let cps_err = check_cps_boundary(&cps_in_zone_a, ExecutionContext::ZoneA)
         .expect_err("RT-37: Zone A must reject CPS effects");
-    assert!(matches!(cps_err, EffectRowError::CpsInNonCps { code, .. } if code == E_EFF_CPS_IN_NONCPS));
+    assert!(
+        matches!(cps_err, EffectRowError::CpsInNonCps { code, .. } if code == E_EFF_CPS_IN_NONCPS)
+    );
 
     // Composed handlers (`with A + B`) discharge handled effects cleanly while preserving tail.
     let body = EffectRow::open(["Log", "Metrics", "Db.Read"], "e");
@@ -671,7 +686,11 @@ fn rt_39_sigterm_quiesce_recovery_algebra_r1_r8_and_orphan_dma_drain() {
 
     // 2. LIFO quiesce unwinds WAL flush and SecretArena zeroization before exit.
     let mut tracker = LinearUnwindTracker::new();
-    let wal_id = tracker.acquire("ring_wal_fdatasync", LinearResourceKind::DbTx, UnwindTier::Adj);
+    let wal_id = tracker.acquire(
+        "ring_wal_fdatasync",
+        LinearResourceKind::DbTx,
+        UnwindTier::Adj,
+    );
     let secret_id = tracker.acquire(
         "secret_arena_zeroize",
         LinearResourceKind::Custom("SecretArena"),
@@ -755,7 +774,11 @@ fn rt_40_wasm_det_v1_cold_drain_persisted_cps_roundtrip_and_epoch_compat() {
                 ],
             )
             .with_tombstone(99),
-            StateSchema::new(1, "Done", vec![FieldSchema::required(1, "receipt", "Bytes")]),
+            StateSchema::new(
+                1,
+                "Done",
+                vec![FieldSchema::required(1, "receipt", "Bytes")],
+            ),
         ],
     );
 
@@ -773,7 +796,11 @@ fn rt_40_wasm_det_v1_cold_drain_persisted_cps_roundtrip_and_epoch_compat() {
                 ],
             )
             .with_tombstone(99),
-            StateSchema::new(1, "Done", vec![FieldSchema::required(1, "receipt", "Bytes")]),
+            StateSchema::new(
+                1,
+                "Done",
+                vec![FieldSchema::required(1, "receipt", "Bytes")],
+            ),
         ],
     );
 
@@ -820,19 +847,16 @@ fn rt_40_wasm_det_v1_cold_drain_persisted_cps_roundtrip_and_epoch_compat() {
     assert_eq!(decoded.fields[1].0, 2);
 
     // GSP2 snapshot wrapper round-trip.
-    let snap = frame_v1.to_gsp2_snapshot([0xAB; 32]).expect("to_gsp2_snapshot");
+    let snap = frame_v1
+        .to_gsp2_snapshot([0xAB; 32])
+        .expect("to_gsp2_snapshot");
     let from_snap = PersistedFrame::from_gsp2_snapshot(&snap).expect("from_gsp2_snapshot");
     assert_eq!(from_snap, decoded);
 
     // 3. Monotonic FenceTokenAuthority enforces CAS progression and rejects stale drain replays.
     let mut authority = FenceTokenAuthority::new(1, 10);
-    let next_drain_frame = PersistedFrame::new(
-        1,
-        11,
-        v1.fingerprint(),
-        1,
-        vec![(1, b"rcpt-42".to_vec())],
-    );
+    let next_drain_frame =
+        PersistedFrame::new(1, 11, v1.fingerprint(), 1, vec![(1, b"rcpt-42".to_vec())]);
     authority
         .commit_cas(1, 10, &next_drain_frame)
         .expect("advance fence_token 10 -> 11");

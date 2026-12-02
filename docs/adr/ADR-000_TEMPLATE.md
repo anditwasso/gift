@@ -1,33 +1,44 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-000_TEMPLATE.md)
+
 ---
 id: ADR-NNN
-title: "<简明、中性的中文裁决标题>"
+title: "<Concise, neutral architectural decision title>"
 status: proposed
 date: YYYY-MM-DD
-generation: "Gen 6"
-spec_domain: "<所属规范域>"
+generation: "Gen 7"
+spec_domain: "<Owning Clean Spec or RFC domain>"
 supersedes: []
 superseded_by: []
 depends_on: []
 ---
 
-# ADR-NNN：<裁决标题>
+# ADR-NNN: <Decision Title>
 
-## 背景与问题
+## Context and Problem
 
-说明本项裁决所处的技术上下文、需解决的具体工程或形式化问题，以及客观约束条件。
+Describe the technical context, the concrete engineering or formal-verification problem to resolve, and the binding constraints.
 
-## 裁决方案
+## Decision
 
-清晰、无歧义地陈述最终采纳的设计方案及其规范性要求（使用“必须 / 应当 / 禁止”等 RFC-2119 措辞）。
+State the adopted design unambiguously using [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) normative keywords (`MUST`, `MUST NOT`, `SHOULD`, `MAY`).
 
-## 被否决方案与反例
+## MECE Boundary Impact Checklist
 
-记录评审过程中考察但未予采纳的备选方案，并给出可复现的反例或否决依据。
+Every proposed decision MUST satisfy the Dual-Axis MECE Concept Boundary Constitution ([`RFC-005`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)) before acceptance:
 
-## 权衡、影响与边界
+- [ ] **Containing Boundary**: Sibling concepts remain pairwise-disjoint and collectively exhaustive; zero dual ownership or orphan constructs introduced.
+- [ ] **Intrinsic Boundary**: Internal states, variants, lattice elements, transitions, error modes, and ceilings are total and fail-closed.
+- [ ] **Keyword Budget (`+0`)**: Zero new global, contextual, or loop-only keywords added to the frozen 21-word LL(1) surface ([`llms-spec.txt`](../../llms-spec.txt)).
+- [ ] **Wall 2 TCB Budget (`+0`)**: Zero new Wall 2 crates, zero Wall 2 hard security invariant violations (`#![no_std]`, `#![forbid(unsafe_code)]`, `0` inline tests), and zero external dependencies introduced ([`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md)).
 
-客观评估正向收益、结构性代价与显式边界。
+## Rejected Alternatives and Counterexamples
 
-## 知识图谱关联边
+Document alternatives evaluated and rejected during review, including reproducible counterexamples or formal disqualifiers.
 
-声明本 ADR 与其他裁决、规范文档及验证资产之间的有向关联边。
+## Trade-Offs, Verification, and Rollback Boundaries
+
+State positive gains, structural costs, and explicit residual limits. Specify positive and negative test cases, the real verification entrypoints (`just` gates, `giftc`, `gift-verifier`), required evidence tier (`T0`–`T3`), rollback or supersession triggers, and recovery paths for affected consumers and persisted state.
+
+## Knowledge Graph Edges
+
+Declare directed links to related ADRs, normative RFCs (`RFC-001`–`RFC-005`), specifications, domain blueprints ([`docs/domains/README.md`](../domains/README.md)), and verification assets.

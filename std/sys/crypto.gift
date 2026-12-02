@@ -1,17 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.crypto — Constant-time .text.gift_ct cryptographic primitives
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type CryptoHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// 256-bit cryptographic digest or authentication tag represented as four 64-bit words.
+type Word256 {
+  w0: Int
+  w1: Int
+  w2: Int
+  w3: Int
 }
 
+/// 96-bit AEAD nonce with a strictly monotonic counter component.
+type Nonce96 {
+  hi: Int
+  lo: Int
+  counter: Int
+}
+
+/// Cryptographic algorithm descriptor: alg_id 1=Aes256Gcm, 2=ChaCha20Poly1305, 3=Blake3Mac.
+type CipherSpec {
+  alg_id: Int
+  key_bits: Int
+  tag_bits: Int
+}
+
+/// Constant-time cryptographic capability port.
 port CryptoPort {
-  fn version() -> I64
-  fn check_ready(h: CryptoHandle) -> Bool
+  /// Port operation `hash_blake3`.
+  fn hash_blake3(buf_ptr: Int, len: Int) -> Word256
+  /// Port operation `mac_compute`.
+  fn mac_compute(key_id: Int, buf_ptr: Int, len: Int) -> Word256
+  /// Port operation `aead_seal`.
+  fn aead_seal(spec: CipherSpec, nonce: Nonce96, len: Int) -> Word256
+  /// Port operation `aead_open`.
+  fn aead_open(spec: CipherSpec, nonce: Nonce96, tag: Word256) -> Int
 }
 
-fn default_handle() -> CryptoHandle {
-  CryptoHandle { id: 1, epoch: 1 }
+/// Branchless constant-time 64-bit word equality: returns 1 iff a == b, 0 otherwise.
+/// Uses pure 6-step bit-folding reduction (zero subtraction on diff, zero signed overflow
+/// across all 2^64 I64 inputs including i64::MIN).
+fn ct_word_eq(a: Int, b: Int) -> Int {
+  bind diff = a ^ b
+  bind d32 = diff | (diff >> 32)
+  bind d16 = d32 | (d32 >> 16)
+  bind d8 = d16 | (d16 >> 8)
+  bind d4 = d8 | (d8 >> 4)
+  bind d2 = d4 | (d4 >> 2)
+  bind d1 = (d2 | (d2 >> 1)) & 1
+  bind res = 1 - d1
+  keep binary_lo: res >= 0
+  keep binary_hi: res <= 1
+  res
+}
+
+/// Branchless constant-time word selection: returns if_one when cond == 1, if_zero when cond == 0.
+fn ct_word_select(cond: Int, if_one: Int, if_zero: Int) -> Int {
+  always valid_cond_lo: cond >= 0
+  always valid_cond_hi: cond <= 1
+  never invalid_cond: cond > 1
+  bind mask = -cond
+  bind inv_mask = mask ^ (-1)
+  (if_one & mask) | (if_zero & inv_mask)
+}
+
+/// Branchless XOR-OR accumulator across all four words of a 256-bit tag (0 iff equal).
+fn ct_tag_diff(expected: Word256, actual: Word256) -> Int {
+  bind d0 = expected.w0 ^ actual.w0
+  bind d1 = expected.w1 ^ actual.w1
+  bind d2 = expected.w2 ^ actual.w2
+  bind d3 = expected.w3 ^ actual.w3
+  d0 | d1 | d2 | d3
+}
+
+/// Branchless constant-time 256-bit tag equality: returns 1 iff all four words match, 0 otherwise.
+/// Uses pure 6-step bit-folding reduction (zero subtraction on diff, zero signed overflow
+/// across all 2^64 accumulated word states including i64::MIN).
+fn ct_tag_eq(expected: Word256, actual: Word256) -> Int {
+  bind diff = ct_tag_diff(expected, actual)
+  bind d32 = diff | (diff >> 32)
+  bind d16 = d32 | (d32 >> 16)
+  bind d8 = d16 | (d16 >> 8)
+  bind d4 = d8 | (d8 >> 4)
+  bind d2 = d4 | (d4 >> 2)
+  bind d1 = (d2 | (d2 >> 1)) & 1
+  bind res = 1 - d1
+  keep binary_lo: res >= 0
+  keep binary_hi: res <= 1
+  res
+}
+
+/// Advances a 96-bit AEAD nonce counter monotonically without wraparound.
+fn next_nonce(n: Nonce96) -> Nonce96 {
+  always non_neg_counter: n.counter >= 0
+  always below_max_counter: n.counter < 2147483647
+  never counter_overflow: n.counter >= 2147483647
+  bind next = Nonce96 {
+    hi: n.hi,
+    lo: n.lo,
+    counter: n.counter + 1
+  }
+  keep strictly_greater: next.counter > n.counter
+  next
+}
+
+/// Returns true iff the cipher spec uses a supported AEAD/MAC algorithm with >= 128-bit security.
+fn is_valid_cipher_spec(spec: CipherSpec) -> Bool {
+  when spec.alg_id < 1 {
+    false
+  } else when spec.alg_id > 3 {
+    false
+  } else when spec.key_bits < 256 {
+    false
+  } else {
+    spec.tag_bits >= 128
+  }
 }

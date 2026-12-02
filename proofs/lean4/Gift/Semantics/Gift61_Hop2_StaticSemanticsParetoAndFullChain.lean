@@ -1,7 +1,5 @@
--- SPDX-License-Identifier: MPL-2.0
--- @spec(SPEC-M4)
--- @discipline(TypeTheoryAndPL)
--- @axis(TypeAndEffectSoundness)
+-- SPDX-License-Identifier: Apache-2.0
+-- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 
 import Gift.Core.Gift41_HaltingRiceDiagonalizationLaw1
 import Gift.Core.Gift59_ParetoOptimalityFoundations
@@ -13,17 +11,16 @@ namespace Gift.Hop2
 /-! ## Section 1: G-05 — Closed Nominal Protocols & RFC-2451 Crate-Ownership Anchor -/
 
 inductive Protocol where
-  | eq | ord | hash | codec | add
+  | eq
+  | ord
+  | hash
+  | codec
+  | add
   deriving DecidableEq, Repr
 
 theorem protocol_closed (p : Protocol) :
     p = .eq ∨ p = .ord ∨ p = .hash ∨ p = .codec ∨ p = .add := by
-  cases p with
-  | eq    => exact Or.inl rfl
-  | ord   => exact Or.inr (Or.inl rfl)
-  | hash  => exact Or.inr (Or.inr (Or.inl rfl))
-  | codec => exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
-  | add   => exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
+  cases p <;> decide
 
 abbrev CrateId := Nat
 abbrev TypeId := Nat
@@ -62,11 +59,8 @@ theorem coherent_witness_unique {reg : List ProtocolImpl}
     (hcoh : CoherentRegistry reg) {i1 i2 : ProtocolImpl}
     (h1 : i1 ∈ reg) (h2 : i2 ∈ reg)
     (hp : i1.proto = i2.proto) (ht : i1.target = i2.target) :
-    i1.witness = i2.witness := by
-  have ha1 : i1.definingCrate = i1.target.crate := hcoh.anchor_ok i1 h1
-  have ha2 : i2.definingCrate = i2.target.crate := hcoh.anchor_ok i2 h2
-  have hc : i1.definingCrate = i2.definingCrate := by rw [ha1, ha2, ht]
-  exact hcoh.local_unique i1 i2 h1 h2 hp ht hc
+    i1.witness = i2.witness :=
+  hcoh.local_unique i1 i2 h1 h2 hp ht (by rw [hcoh.anchor_ok i1 h1, hcoh.anchor_ok i2 h2, ht])
 
 def lookupWitness : List ProtocolImpl → Protocol → NominalType → Option WitnessId
   | [], _, _ => none
@@ -84,18 +78,25 @@ theorem lookupWitness_sound
     ∃ impl : ProtocolImpl,
       impl ∈ reg ∧ impl.proto = p ∧ impl.target = t ∧ impl.witness = w := by
   induction reg with
-  | nil => intro h; cases h
+  | nil =>
+    intro h
+    cases h
   | cons hd tl ih =>
     dsimp [lookupWitness]
     cases decEq hd.proto p with
     | isTrue hp =>
       cases decEq hd.target t with
-      | isTrue ht => intro h; cases h; exact ⟨hd, List.Mem.head tl, hp, ht, rfl⟩
+      | isTrue ht =>
+        intro h
+        cases h
+        exact ⟨hd, List.Mem.head tl, hp, ht, rfl⟩
       | isFalse _ =>
-        intro h; rcases ih h with ⟨impl, hmem, hmp, hmt, hmw⟩
+        intro h
+        rcases ih h with ⟨impl, hmem, hmp, hmt, hmw⟩
         exact ⟨impl, List.Mem.tail hd hmem, hmp, hmt, hmw⟩
     | isFalse _ =>
-      intro h; rcases ih h with ⟨impl, hmem, hmp, hmt, hmw⟩
+      intro h
+      rcases ih h with ⟨impl, hmem, hmp, hmt, hmw⟩
       exact ⟨impl, List.Mem.tail hd hmem, hmp, hmt, hmw⟩
 
 theorem lookupWitness_canonical
@@ -103,7 +104,9 @@ theorem lookupWitness_canonical
     CoherentRegistry reg → impl ∈ reg → impl.proto = p → impl.target = t →
     lookupWitness reg p t = some impl.witness := by
   induction reg with
-  | nil => intro _ hmem _ _; cases hmem
+  | nil =>
+    intro _ hmem _ _
+    cases hmem
   | cons hd tl ih =>
     intro hcoh hmem hmp hmt
     dsimp [lookupWitness]
@@ -111,9 +114,9 @@ theorem lookupWitness_canonical
     | isTrue hp =>
       cases decEq hd.target t with
       | isTrue ht =>
-        have hweq : hd.witness = impl.witness :=
-          coherent_witness_unique hcoh (List.Mem.head tl) hmem (Eq.trans hp hmp.symm) (Eq.trans ht hmt.symm)
-        exact congrArg some hweq
+        exact congrArg some
+          (coherent_witness_unique hcoh (List.Mem.head tl) hmem
+            (hp.trans hmp.symm) (ht.trans hmt.symm))
       | isFalse hnt =>
         cases hmem with
         | head => exact absurd hmt hnt
@@ -137,23 +140,27 @@ theorem hop2_g05_nominal_unique :
       impl ∈ reg →
       impl.proto = p →
       impl.target = t →
-      lookupWitness reg p t = some impl.witness) := by
-  refine ⟨protocol_closed, ?_, ?_⟩
-  · intro reg p t i1 i2 hcoh h1 h2 hp1 hp2 ht1 ht2
-    have ha1 : i1.definingCrate = t.crate := by rw [hcoh.anchor_ok i1 h1, ht1]
-    have ha2 : i2.definingCrate = t.crate := by rw [hcoh.anchor_ok i2 h2, ht2]
-    exact ⟨ha1, ha2, coherent_witness_unique hcoh h1 h2 (Eq.trans hp1 hp2.symm) (Eq.trans ht1 ht2.symm)⟩
-  · intro reg p t impl hcoh hmem hmp hmt
-    exact lookupWitness_canonical reg p t impl hcoh hmem hmp hmt
+      lookupWitness reg p t = some impl.witness) :=
+  ⟨protocol_closed,
+   fun _ _ _ i1 i2 hcoh h1 h2 hp1 hp2 ht1 ht2 =>
+     ⟨by rw [hcoh.anchor_ok i1 h1, ht1], by rw [hcoh.anchor_ok i2 h2, ht2],
+      coherent_witness_unique hcoh h1 h2 (hp1.trans hp2.symm) (ht1.trans ht2.symm)⟩,
+   lookupWitness_canonical⟩
 
 /-! ## Section 2: G-06 — 4-Tier Evidence Lattice & `Qual<T, C, I>` Non-Interference -/
 
 inductive Evidence where
-  | draft | guarded | dst | proven
+  | draft
+  | guarded
+  | dst
+  | proven
   deriving DecidableEq, Repr
 
 def evRank : Evidence → Nat
-  | .draft => 0 | .guarded => 1 | .dst => 2 | .proven => 3
+  | .draft => 0
+  | .guarded => 1
+  | .dst => 2
+  | .proven => 3
 
 def evLe (a b : Evidence) : Prop := evRank a ≤ evRank b
 def evMeet (a b : Evidence) : Evidence := if evRank a ≤ evRank b then a else b
@@ -162,25 +169,35 @@ theorem evMeet_comm (a b : Evidence) : evMeet a b = evMeet b a := by cases a <;>
 theorem evMeet_anti_vacuity : evMeet .draft .proven = .draft := rfl
 theorem evMeet_draft_left (e : Evidence) : evMeet .draft e = .draft := by cases e <;> rfl
 theorem evMeet_draft_right (e : Evidence) : evMeet e .draft = .draft := by cases e <;> rfl
-theorem evRank_evMeet (a b : Evidence) : evRank (evMeet a b) = min (evRank a) (evRank b) := by
+
+theorem evRank_evMeet (a b : Evidence) :
+    evRank (evMeet a b) = min (evRank a) (evRank b) := by
   cases a <;> cases b <;> rfl
 
 theorem evMeet_le_left (a b : Evidence) : evLe (evMeet a b) a := by
-  dsimp [evLe]; rw [evRank_evMeet]; omega
+  dsimp [evLe]
+  rw [evRank_evMeet]
+  omega
 
 theorem evMeet_le_right (a b : Evidence) : evLe (evMeet a b) b := by
-  dsimp [evLe]; rw [evRank_evMeet]; omega
+  dsimp [evLe]
+  rw [evRank_evMeet]
+  omega
 
 theorem evMeet_monotone (a1 a2 b1 b2 : Evidence) (ha : evLe a1 a2) (hb : evLe b1 b2) :
     evLe (evMeet a1 b1) (evMeet a2 b2) := by
-  dsimp [evLe] at ha hb ⊢; rw [evRank_evMeet, evRank_evMeet]; omega
+  dsimp [evLe] at ha hb ⊢
+  rw [evRank_evMeet, evRank_evMeet]
+  omega
 
 inductive Conf where
-  | pub | secret
+  | pub
+  | secret
   deriving DecidableEq, Repr
 
 inductive Integ where
-  | trusted | untrusted
+  | trusted
+  | untrusted
   deriving DecidableEq, Repr
 
 structure SecQual where
@@ -199,8 +216,8 @@ def confJoin : Conf → Conf → Conf
   | .pub, .pub => .pub
 
 def integJoin : Integ → Integ → Integ
-  | .untrusted, _      => .untrusted
-  | _, .untrusted      => .untrusted
+  | .untrusted, _ => .untrusted
+  | _, .untrusted => .untrusted
   | .trusted, .trusted => .trusted
 
 def qualJoin (a b : SecQual) : SecQual :=
@@ -208,20 +225,24 @@ def qualJoin (a b : SecQual) : SecQual :=
 
 def confFlows : Conf → Conf → Bool
   | .secret, .pub => false
-  | _, _          => true
+  | _, _ => true
 
 def integFlows : Integ → Integ → Bool
   | .untrusted, .trusted => false
-  | _, _                 => true
+  | _, _ => true
 
 def qualFlows (src dst : SecQual) : Bool :=
   confFlows src.conf dst.conf && integFlows src.integ dst.integ
 
 def obsPublic {α : Type} (q : Qual α) : Option α :=
-  match q.qual.conf with | .pub => some q.val | .secret => none
+  match q.qual.conf with
+  | .pub => some q.val
+  | .secret => none
 
 def obsTrusted {α : Type} (q : Qual α) : Option α :=
-  match q.qual.integ with | .trusted => some q.val | .untrusted => none
+  match q.qual.integ with
+  | .trusted => some q.val
+  | .untrusted => none
 
 def qualCombine {α β γ : Type} (f : α → β → γ) (x : Qual α) (y : Qual β) : Qual γ :=
   { val := f x.val y.val, qual := qualJoin x.qual y.qual }
@@ -231,15 +252,22 @@ theorem qual_conf_noninterference {α β γ : Type}
     (f : α → β → γ) (s1 s2 : α) (pub : Qual β) (i1 i2 : Integ) :
     obsPublic (qualCombine f (Qual.mk s1 { conf := .secret, integ := i1 }) pub) =
     obsPublic (qualCombine f (Qual.mk s2 { conf := .secret, integ := i2 }) pub) := by
-  cases pub with | mk _ pq => cases pq with | mk pc _ => cases pc <;> rfl
+  cases pub with
+  | mk _ pq =>
+    cases pq with
+    | mk pc _ => cases pc <;> rfl
 
 /-- Integrity non-interference under `qualCombine`. -/
 theorem qual_integ_noninterference {α β γ : Type}
     (f : α → β → γ) (u : α) (tr : Qual β) (c : Conf) :
     obsTrusted (qualCombine f (Qual.mk u { conf := c, integ := .untrusted }) tr) = none := by
-  cases tr with | mk _ tq => cases tq with | mk _ ti => cases ti <;> rfl
+  cases tr with
+  | mk _ tq =>
+    cases tq with
+    | mk _ ti => cases ti <;> rfl
 
-/-- G-06 Main Export: Evidence Lattice anti-vacuity/GLB laws and `Qual<T, C, I>` non-interference. -/
+/-- G-06 Main Export: Evidence Lattice anti-vacuity/GLB laws and `Qual<T, C, I>`
+non-interference. -/
 theorem hop2_g06_soundness :
     (evMeet .draft .proven = .draft) ∧
     (∀ e : Evidence, evMeet .draft e = .draft ∧ evMeet e .draft = .draft) ∧
@@ -250,12 +278,13 @@ theorem hop2_g06_soundness :
       qualFlows { conf := c1, integ := .untrusted } { conf := c2, integ := .trusted } = false) ∧
     (∀ (α : Type) (s1 s2 : α) (i1 i2 : Integ),
       obsPublic (Qual.mk s1 { conf := .secret, integ := i1 }) =
-      obsPublic (Qual.mk s2 { conf := .secret, integ := i2 })) := by
-  refine ⟨evMeet_anti_vacuity, ?_, ?_, ?_, ?_, fun _ _ _ _ _ => rfl⟩
-  · intro e; exact ⟨evMeet_draft_left e, evMeet_draft_right e⟩
-  · intro a b; exact ⟨evMeet_comm a b, evMeet_le_left a b, evMeet_le_right a b⟩
-  · intro i1 i2; cases i1 <;> cases i2 <;> rfl
-  · intro c1 c2; cases c1 <;> cases c2 <;> rfl
+      obsPublic (Qual.mk s2 { conf := .secret, integ := i2 })) :=
+  ⟨evMeet_anti_vacuity,
+   fun e => ⟨evMeet_draft_left e, evMeet_draft_right e⟩,
+   fun a b => ⟨evMeet_comm a b, evMeet_le_left a b, evMeet_le_right a b⟩,
+   fun i1 i2 => by cases i1 <;> cases i2 <;> rfl,
+   fun c1 c2 => by cases c1 <;> cases c2 <;> rfl,
+   fun _ _ _ _ _ => rfl⟩
 
 /-! ## Section 3: G-07 — Two-Phase Verification Decision Procedure & Honest `HB-01` Boundary -/
 
@@ -277,9 +306,9 @@ inductive Expr where
   deriving DecidableEq, Repr
 
 def lookupEnv : List Ty → Nat → Option Ty
-  | [], _          => none
-  | t :: _, 0      => some t
-  | _ :: rest, n+1 => lookupEnv rest n
+  | [], _ => none
+  | t :: _, 0 => some t
+  | _ :: rest, n + 1 => lookupEnv rest n
 
 def phase1Check : List Ty → Expr → Option Ty
   | _, .eInt _ => some .tInt
@@ -292,12 +321,16 @@ def phase1Check : List Ty → Expr → Option Ty
   | env, .eEq e1 e2 =>
     match phase1Check env e1, phase1Check env e2 with
     | some t1, some t2 =>
-      match decEq t1 t2 with | isTrue _ => some .tBool | isFalse _ => none
+      match decEq t1 t2 with
+      | isTrue _ => some .tBool
+      | isFalse _ => none
     | _, _ => none
   | env, .eIf c t e =>
     match phase1Check env c, phase1Check env t, phase1Check env e with
     | some .tBool, some tt, some te =>
-      match decEq tt te with | isTrue _ => some tt | isFalse _ => none
+      match decEq tt te with
+      | isTrue _ => some tt
+      | isFalse _ => none
     | _, _, _ => none
   | env, .eLam argTy body =>
     match phase1Check (argTy :: env) body with
@@ -306,7 +339,9 @@ def phase1Check : List Ty → Expr → Option Ty
   | env, .eApp fn arg =>
     match phase1Check env fn, phase1Check env arg with
     | some (.tArrow dom cod), some argTy =>
-      match decEq dom argTy with | isTrue _ => some cod | isFalse _ => none
+      match decEq dom argTy with
+      | isTrue _ => some cod
+      | isFalse _ => none
     | _, _ => none
 
 inductive Phase1Result where
@@ -315,17 +350,22 @@ inductive Phase1Result where
   deriving DecidableEq, Repr
 
 def runPhase1HM (env : List Ty) (e : Expr) : Phase1Result :=
-  match phase1Check env e with | some t => .wellTyped t | none => .typeError
+  match phase1Check env e with
+  | some t => .wellTyped t
+  | none => .typeError
 
 theorem phase1HM_decidable_total (env : List Ty) (e : Expr) :
     (∃ t : Ty, runPhase1HM env e = .wellTyped t) ∨ runPhase1HM env e = .typeError := by
   dsimp [runPhase1HM]
   cases phase1Check env e with
   | some t => exact Or.inl ⟨t, rfl⟩
-  | none   => exact Or.inr rfl
+  | none => exact Or.inr rfl
 
 inductive LogicFragment where
-  | interval | qfIdl | qfLia | qfNia
+  | interval
+  | qfIdl
+  | qfLia
+  | qfNia
   deriving DecidableEq, Repr
 
 inductive Obligation where
@@ -336,19 +376,21 @@ inductive Obligation where
   deriving DecidableEq, Repr
 
 def classifyFragment : Obligation → LogicFragment
-  | .linearBound _ _ _  => .interval
-  | .diffBound _ _ _    => .qfIdl
-  | .linearEq _ _ _     => .qfLia
+  | .linearBound _ _ _ => .interval
+  | .diffBound _ _ _ => .qfIdl
+  | .linearEq _ _ _ => .qfLia
   | .nonLinearNia _ _ _ => .qfNia
 
 def obligationHolds : Obligation → Prop
-  | .linearBound lo x hi  => lo ≤ x ∧ x ≤ hi
-  | .diffBound x y c      => x - y ≤ c
-  | .linearEq a b c       => a + b = c
-  | .nonLinearNia x y z   => x * y = z
+  | .linearBound lo x hi => lo ≤ x ∧ x ≤ hi
+  | .diffBound x y c => x - y ≤ c
+  | .linearEq a b c => a + b = c
+  | .nonLinearNia x y z => x * y = z
 
 inductive Phase2Verdict where
-  | proven | refuted | unknownHB01
+  | proven
+  | refuted
+  | unknownHB01
   deriving DecidableEq, Repr
 
 def runPhase2 : Obligation → Phase2Verdict
@@ -360,27 +402,49 @@ def runPhase2 : Obligation → Phase2Verdict
 theorem runPhase2_sound (ob : Obligation) :
     runPhase2 ob = .proven → obligationHolds ob := by
   cases ob with
-  | linearBound lo x hi => dsimp [runPhase2, obligationHolds]; by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
-  | diffBound x y c     => dsimp [runPhase2, obligationHolds]; by_cases h : x - y ≤ c <;> simp [h]
-  | linearEq a b c      => dsimp [runPhase2, obligationHolds]; by_cases h : a + b = c <;> simp [h]
-  | nonLinearNia _ _ _  => intro h; cases h
+  | linearBound lo x hi =>
+    dsimp [runPhase2, obligationHolds]
+    by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
+  | diffBound x y c =>
+    dsimp [runPhase2, obligationHolds]
+    by_cases h : x - y ≤ c <;> simp [h]
+  | linearEq a b c =>
+    dsimp [runPhase2, obligationHolds]
+    by_cases h : a + b = c <;> simp [h]
+  | nonLinearNia _ _ _ =>
+    intro h
+    cases h
 
 theorem runPhase2_refuted_sound (ob : Obligation) :
     runPhase2 ob = .refuted → ¬ obligationHolds ob := by
   cases ob with
-  | linearBound lo x hi => dsimp [runPhase2, obligationHolds]; by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
-  | diffBound x y c     => dsimp [runPhase2, obligationHolds]; by_cases h : x - y ≤ c <;> simp [h]
-  | linearEq a b c      => dsimp [runPhase2, obligationHolds]; by_cases h : a + b = c <;> simp [h]
-  | nonLinearNia _ _ _  => intro h; cases h
+  | linearBound lo x hi =>
+    dsimp [runPhase2, obligationHolds]
+    by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
+  | diffBound x y c =>
+    dsimp [runPhase2, obligationHolds]
+    by_cases h : x - y ≤ c <;> simp [h]
+  | linearEq a b c =>
+    dsimp [runPhase2, obligationHolds]
+    by_cases h : a + b = c <;> simp [h]
+  | nonLinearNia _ _ _ =>
+    intro h
+    cases h
 
 theorem runPhase2_linear_decidable (ob : Obligation)
     (hlin : classifyFragment ob ≠ .qfNia) :
     runPhase2 ob = .proven ∨ runPhase2 ob = .refuted := by
   cases ob with
-  | linearBound lo x hi => dsimp [runPhase2]; by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
-  | diffBound x y c     => dsimp [runPhase2]; by_cases h : x - y ≤ c <;> simp [h]
-  | linearEq a b c      => dsimp [runPhase2]; by_cases h : a + b = c <;> simp [h]
-  | nonLinearNia _ _ _  => exact absurd rfl hlin
+  | linearBound lo x hi =>
+    dsimp [runPhase2]
+    by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
+  | diffBound x y c =>
+    dsimp [runPhase2]
+    by_cases h : x - y ≤ c <;> simp [h]
+  | linearEq a b c =>
+    dsimp [runPhase2]
+    by_cases h : a + b = c <;> simp [h]
+  | nonLinearNia _ _ _ => exact absurd rfl hlin
 
 theorem runPhase2_qfNia_honest_hb01 (x y z : Int) :
     runPhase2 (.nonLinearNia x y z) = .unknownHB01 ∧
@@ -399,8 +463,8 @@ def runTwoPhase (env : List Ty) (e : Expr) (ob : Obligation) : TwoPhaseVerdict :
   | .typeError => .phase1TypeError
   | .wellTyped ty =>
     match runPhase2 ob with
-    | .proven      => .phase2Proven ty
-    | .refuted     => .phase2Refuted ty
+    | .proven => .phase2Proven ty
+    | .refuted => .phase2Refuted ty
     | .unknownHB01 => .phase2UnknownHB01 ty
 
 theorem runTwoPhase_no_false_accept (env : List Ty) (e : Expr) (ob : Obligation) (ty : Ty) :
@@ -408,12 +472,21 @@ theorem runTwoPhase_no_false_accept (env : List Ty) (e : Expr) (ob : Obligation)
     runPhase1HM env e = .wellTyped ty ∧ obligationHolds ob := by
   dsimp [runTwoPhase]
   cases runPhase1HM env e with
-  | typeError => intro h; cases h
+  | typeError =>
+    intro h
+    cases h
   | wellTyped _ =>
     cases hp2 : runPhase2 ob with
-    | proven => intro h; cases h; exact ⟨rfl, runPhase2_sound ob hp2⟩
-    | refuted => intro h; cases h
-    | unknownHB01 => intro h; cases h
+    | proven =>
+      intro h
+      cases h
+      exact ⟨rfl, runPhase2_sound ob hp2⟩
+    | refuted =>
+      intro h
+      cases h
+    | unknownHB01 =>
+      intro h
+      cases h
 
 /-- G-07 Main Export: Two-phase verification decision procedure & honest `HB-01` boundary. -/
 theorem hop2_g07_decidable_boundary :
@@ -425,7 +498,8 @@ theorem hop2_g07_decidable_boundary :
     (∀ x y z : Int,
       runPhase2 (.nonLinearNia x y z) = .unknownHB01 ∧
       runPhase2 (.nonLinearNia x y z) ≠ .proven) :=
-  ⟨phase1HM_decidable_total, runPhase2_sound, runPhase2_linear_decidable, runPhase2_qfNia_honest_hb01⟩
+  ⟨phase1HM_decidable_total, runPhase2_sound, runPhase2_linear_decidable,
+   runPhase2_qfNia_honest_hb01⟩
 
 /-! ## Section 4: G-08 — Universal Infinite-Space Hop-2 Pareto Optimality (Law #1) -/
 
@@ -439,8 +513,7 @@ structure StaticLanguageDesign where
 
 def GiftSelectiveControl : StaticLanguageDesign :=
   { turingComplete := true, soundZeroFalseAccept := true,
-    decidableTotalCheck := true, zeroMechanicalTax := true,
-    zeroIntentAnnotation := false }
+    decidableTotalCheck := true, zeroMechanicalTax := true, zeroIntentAnnotation := false }
 
 def RealizesStaticVerifier (L : StaticLanguageDesign) : Prop :=
   ∀ (M : Gift41.ComputabilityModel) (Safe : Gift41.Sem → Prop),
@@ -453,7 +526,9 @@ def RealizesStaticVerifier (L : StaticLanguageDesign) : Prop :=
 def FeasibleHop2 (L : StaticLanguageDesign) : Prop := RealizesStaticVerifier L
 def Hop2FeasibleUniverse : StaticLanguageDesign → Prop := FeasibleHop2
 
-def boolScore : Bool → Nat | false => 0 | true => 1
+def boolScore : Bool → Nat
+  | false => 0
+  | true => 1
 
 def hop2ObjectiveVec (L : StaticLanguageDesign) (i : Fin 5) : Nat :=
   match i.val with
@@ -464,78 +539,92 @@ def hop2ObjectiveVec (L : StaticLanguageDesign) (i : Fin 5) : Nat :=
   | _ => boolScore L.zeroIntentAnnotation
 
 def WeaklyDominates (a b : StaticLanguageDesign) : Prop :=
-  boolScore b.turingComplete       ≤ boolScore a.turingComplete ∧
+  boolScore b.turingComplete ≤ boolScore a.turingComplete ∧
   boolScore b.soundZeroFalseAccept ≤ boolScore a.soundZeroFalseAccept ∧
-  boolScore b.decidableTotalCheck  ≤ boolScore a.decidableTotalCheck ∧
-  boolScore b.zeroMechanicalTax    ≤ boolScore a.zeroMechanicalTax ∧
+  boolScore b.decidableTotalCheck ≤ boolScore a.decidableTotalCheck ∧
+  boolScore b.zeroMechanicalTax ≤ boolScore a.zeroMechanicalTax ∧
   boolScore b.zeroIntentAnnotation ≤ boolScore a.zeroIntentAnnotation
 
 def StrictlyDominates (a b : StaticLanguageDesign) : Prop :=
   WeaklyDominates a b ∧
-  (boolScore b.turingComplete       < boolScore a.turingComplete ∨
+  (boolScore b.turingComplete < boolScore a.turingComplete ∨
    boolScore b.soundZeroFalseAccept < boolScore a.soundZeroFalseAccept ∨
-   boolScore b.decidableTotalCheck  < boolScore a.decidableTotalCheck ∨
-   boolScore b.zeroMechanicalTax    < boolScore a.zeroMechanicalTax ∨
+   boolScore b.decidableTotalCheck < boolScore a.decidableTotalCheck ∨
+   boolScore b.zeroMechanicalTax < boolScore a.zeroMechanicalTax ∨
    boolScore b.zeroIntentAnnotation < boolScore a.zeroIntentAnnotation)
 
 theorem strictlyDominates_iff_paretoDominates (a b : StaticLanguageDesign) :
     StrictlyDominates a b ↔
     Gift.Pareto.ParetoDominates (hop2ObjectiveVec a) (hop2ObjectiveVec b) := by
   constructor
-  · intro ⟨⟨h0, h1, h2, h3, h4⟩, hStrict⟩
-    refine ⟨?_, ?_⟩
-    · intro ⟨v, hv⟩
-      match v, hv with
-      | 0, _     => exact h0
-      | 1, _     => exact h1
-      | 2, _     => exact h2
-      | 3, _     => exact h3
-      | 4, _     => exact h4
-      | n + 5, h => exact absurd h (Nat.not_lt.mpr (Nat.le_add_left 5 n))
+  · rintro ⟨⟨h0, h1, h2, h3, h4⟩, hStrict⟩
+    refine ⟨fun ⟨v, hv⟩ => match v, hv with
+      | 0, _ => h0
+      | 1, _ => h1
+      | 2, _ => h2
+      | 3, _ => h3
+      | 4, _ => h4
+      | n + 5, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 5 n)), ?_⟩
     · rcases hStrict with h | h | h | h | h
-      · refine ⟨⟨0, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
-      · refine ⟨⟨1, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
-      · refine ⟨⟨2, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
-      · refine ⟨⟨3, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
-      · refine ⟨⟨4, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
-  · intro ⟨hle, j, hj⟩
-    have h0 : boolScore b.turingComplete ≤ boolScore a.turingComplete := by simpa [hop2ObjectiveVec] using hle ⟨0, by decide⟩
-    have h1 : boolScore b.soundZeroFalseAccept ≤ boolScore a.soundZeroFalseAccept := by simpa [hop2ObjectiveVec] using hle ⟨1, by decide⟩
-    have h2 : boolScore b.decidableTotalCheck ≤ boolScore a.decidableTotalCheck := by simpa [hop2ObjectiveVec] using hle ⟨2, by decide⟩
-    have h3 : boolScore b.zeroMechanicalTax ≤ boolScore a.zeroMechanicalTax := by simpa [hop2ObjectiveVec] using hle ⟨3, by decide⟩
-    have h4 : boolScore b.zeroIntentAnnotation ≤ boolScore a.zeroIntentAnnotation := by simpa [hop2ObjectiveVec] using hle ⟨4, by decide⟩
-    refine ⟨⟨h0, h1, h2, h3, h4⟩, ?_⟩
-    rcases j with ⟨v, hv⟩
+      · refine ⟨⟨0, by decide⟩, ?_⟩
+        dsimp [hop2ObjectiveVec]
+        exact h
+      · refine ⟨⟨1, by decide⟩, ?_⟩
+        dsimp [hop2ObjectiveVec]
+        exact h
+      · refine ⟨⟨2, by decide⟩, ?_⟩
+        dsimp [hop2ObjectiveVec]
+        exact h
+      · refine ⟨⟨3, by decide⟩, ?_⟩
+        dsimp [hop2ObjectiveVec]
+        exact h
+      · refine ⟨⟨4, by decide⟩, ?_⟩
+        dsimp [hop2ObjectiveVec]
+        exact h
+  · rintro ⟨hle, ⟨v, hv⟩, hj⟩
+    refine ⟨⟨by simpa [hop2ObjectiveVec] using hle ⟨0, by decide⟩,
+             by simpa [hop2ObjectiveVec] using hle ⟨1, by decide⟩,
+             by simpa [hop2ObjectiveVec] using hle ⟨2, by decide⟩,
+             by simpa [hop2ObjectiveVec] using hle ⟨3, by decide⟩,
+             by simpa [hop2ObjectiveVec] using hle ⟨4, by decide⟩⟩, ?_⟩
     match v, hv, hj with
-    | 0, _, hj    => exact Or.inl hj
-    | 1, _, hj    => exact Or.inr (Or.inl hj)
-    | 2, _, hj    => exact Or.inr (Or.inr (Or.inl hj))
-    | 3, _, hj    => exact Or.inr (Or.inr (Or.inr (Or.inl hj)))
-    | 4, _, hj    => exact Or.inr (Or.inr (Or.inr (Or.inr hj)))
+    | 0, _, hj => exact Or.inl hj
+    | 1, _, hj => exact Or.inr (Or.inl hj)
+    | 2, _, hj => exact Or.inr (Or.inr (Or.inl hj))
+    | 3, _, hj => exact Or.inr (Or.inr (Or.inr (Or.inl hj)))
+    | 4, _, hj => exact Or.inr (Or.inr (Or.inr (Or.inr hj)))
     | n + 5, h, _ => exact absurd h (Nat.not_lt.mpr (Nat.le_add_left 5 n))
 
 private theorem eq_true_of_one_le_boolScore {b : Bool} (h : 1 ≤ boolScore b) : b = true := by
-  cases b with | true => rfl | false => exact absurd h (by decide)
+  cases b with
+  | true => rfl
+  | false => exact absurd h (by decide)
 
 private theorem eq_true_of_zero_lt_boolScore {b : Bool} (h : 0 < boolScore b) : b = true := by
-  cases b with | true => rfl | false => exact absurd h (by decide)
+  cases b with
+  | true => rfl
+  | false => exact absurd h (by decide)
 
 private theorem not_one_lt_boolScore (b : Bool) : ¬ (1 < boolScore b) := by cases b <;> decide
 
 theorem giftSelectiveControl_feasible : FeasibleHop2 GiftSelectiveControl := by
   intro _ _ _ _ _ _
   refine ⟨fun _ => Gift41.Verdict.unknown, ⟨?_, ?_⟩, ?_⟩
-  · intro _ h; cases h
-  · intro _ h; cases h
-  · intro h; cases h
+  · intro _ h
+    cases h
+  · intro _ h
+    cases h
+  · intro h
+    cases h
 
-/-- Universal Hop-2 Quadrilemma Impossibility via `Gift41.three_valued_verifier_must_return_unknown`. -/
+/-- Universal Hop-2 Quadrilemma Impossibility via
+`Gift41.three_valued_verifier_must_return_unknown`. -/
 theorem hop2_universal_quadrilemma_impossible
     (M : Gift41.ComputabilityModel) (Safe : Gift41.Sem → Prop) (hNT : Gift41.NonTrivial M Safe)
     (L : StaticLanguageDesign) (hFeas : FeasibleHop2 L) :
     ¬ (L.turingComplete = true ∧ L.soundZeroFalseAccept = true ∧
        L.decidableTotalCheck = true ∧ L.zeroIntentAnnotation = true) := by
-  intro ⟨hTC, hSound, hDec, hZero⟩
+  rintro ⟨hTC, hSound, hDec, hZero⟩
   obtain ⟨v3, hV3Sound, hNoUnk⟩ := hFeas M Safe hNT hTC hSound hDec
   obtain ⟨p, hpUnk⟩ := Gift41.three_valued_verifier_must_return_unknown M Safe hNT v3 hV3Sound
   exact hNoUnk hZero p hpUnk
@@ -553,24 +642,28 @@ theorem zero_intent_forces_regression
     | true =>
       cases hDec : L.decidableTotalCheck with
       | false => exact Or.inr (Or.inr rfl)
-      | true => exact False.elim (hop2_universal_quadrilemma_impossible M Safe hNT L hFeas ⟨hTC, hSound, hDec, hZero⟩)
+      | true =>
+        exact False.elim
+          (hop2_universal_quadrilemma_impossible M Safe hNT L hFeas ⟨hTC, hSound, hDec, hZero⟩)
 
 /-- Selective Control minimum-annotation lower bound under Fundamental Law #1. -/
 theorem selective_control_min_annotation_lower_bound
     (M : Gift41.ComputabilityModel) (Safe : Gift41.Sem → Prop) (hNT : Gift41.NonTrivial M Safe)
     (L : StaticLanguageDesign) (hFeas : FeasibleHop2 L)
-    (hTC : L.turingComplete = true) (hSound : L.soundZeroFalseAccept = true) (hDec : L.decidableTotalCheck = true) :
+    (hTC : L.turingComplete = true) (hSound : L.soundZeroFalseAccept = true)
+    (hDec : L.decidableTotalCheck = true) :
     L.zeroIntentAnnotation = false := by
   cases hZero : L.zeroIntentAnnotation with
   | false => rfl
-  | true => exact False.elim (hop2_universal_quadrilemma_impossible M Safe hNT L hFeas ⟨hTC, hSound, hDec, hZero⟩)
+  | true =>
+    exact False.elim
+      (hop2_universal_quadrilemma_impossible M Safe hNT L hFeas ⟨hTC, hSound, hDec, hZero⟩)
 
 /-- Universal Infinite-Space Hop-2 Global Pareto Optimality. -/
 theorem hop2_universal_global_pareto_optimal
     (M : Gift41.ComputabilityModel) (Safe : Gift41.Sem → Prop) (hNT : Gift41.NonTrivial M Safe) :
     ∀ L : StaticLanguageDesign, FeasibleHop2 L → ¬ StrictlyDominates L GiftSelectiveControl := by
-  intro L hFeas ⟨⟨hTC, hSound, hDec, _, _⟩, hStrict⟩
-  rcases hStrict with h1 | h2 | h3 | h4 | h5
+  rintro L hFeas ⟨⟨hTC, hSound, hDec, _, _⟩, h1 | h2 | h3 | h4 | h5⟩
   · exact not_one_lt_boolScore L.turingComplete h1
   · exact not_one_lt_boolScore L.soundZeroFalseAccept h2
   · exact not_one_lt_boolScore L.decidableTotalCheck h3
@@ -600,21 +693,22 @@ theorem hop2_g08_pareto_optimal :
            L.zeroIntentAnnotation = true)) ∧
       (∀ L : StaticLanguageDesign, FeasibleHop2 L →
         L.zeroIntentAnnotation = true →
-        L.turingComplete = false ∨ L.soundZeroFalseAccept = false ∨ L.decidableTotalCheck = false) ∧
+        L.turingComplete = false ∨ L.soundZeroFalseAccept = false ∨
+          L.decidableTotalCheck = false) ∧
       (∀ L : StaticLanguageDesign, FeasibleHop2 L →
         L.turingComplete = true → L.soundZeroFalseAccept = true → L.decidableTotalCheck = true →
         L.zeroIntentAnnotation = false) ∧
       (∀ L : StaticLanguageDesign, FeasibleHop2 L →
         ¬ StrictlyDominates L GiftSelectiveControl) ∧
       (∀ L : StaticLanguageDesign, Hop2FeasibleUniverse L →
-        ¬ Gift.Pareto.ParetoDominates (hop2ObjectiveVec L) (hop2ObjectiveVec GiftSelectiveControl))) := by
-  refine ⟨giftSelectiveControl_feasible, ?_⟩
-  intro M Safe hNT
-  exact ⟨fun L hFeas => hop2_universal_quadrilemma_impossible M Safe hNT L hFeas,
-         fun L hFeas hZero => zero_intent_forces_regression M Safe hNT L hFeas hZero,
-         fun L hFeas hTC hS hD => selective_control_min_annotation_lower_bound M Safe hNT L hFeas hTC hS hD,
-         hop2_universal_global_pareto_optimal M Safe hNT,
-         hop2_universal_pareto_in_gift_pareto M Safe hNT⟩
+        ¬ Gift.Pareto.ParetoDominates (hop2ObjectiveVec L)
+          (hop2ObjectiveVec GiftSelectiveControl))) :=
+  ⟨giftSelectiveControl_feasible, fun M Safe hNT =>
+    ⟨hop2_universal_quadrilemma_impossible M Safe hNT,
+     zero_intent_forces_regression M Safe hNT,
+     selective_control_min_annotation_lower_bound M Safe hNT,
+     hop2_universal_global_pareto_optimal M Safe hNT,
+     hop2_universal_pareto_in_gift_pareto M Safe hNT⟩⟩
 
 /-! ## Section 5: Unified Hop-2 Full-Chain Closure (`G-05 ∧ G-06 ∧ G-07 ∧ G-08`) -/
 

@@ -1,17 +1,143 @@
-/// std.vec — Growable heap vector with Perceus reuse
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// std.vec — Parameterized growable heap vector with Perceus reuse and zero-copy slicing
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type VecHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Parameterized growable contiguous vector storing elements of type `T` with `0 <= len <= cap`.
+type Vec<T> {
+  ptr: Int
+  len: Int
+  cap: Int
+  refcount: Int
 }
 
-port VecPort {
-  fn version() -> I64
-  fn check_ready(h: VecHandle) -> Bool
+/// Zero-copy contiguous slice view over a Vec<T> covering [offset, offset + len).
+type Slice<T> {
+  ptr: Int
+  offset: Int
+  len: Int
 }
 
-fn default_handle() -> VecHandle {
-  VecHandle { id: 1, epoch: 1 }
+/// Heap allocation port for parameterized Vec<T> buffers.
+port VecAllocPort<T> {
+  /// Port operation `alloc_vec`.
+  fn alloc_vec(cap: Int) -> Vec<T>
+  /// Port operation `grow_vec`.
+  fn grow_vec(v: Vec<T>, min_cap: Int) -> Vec<T>
+  /// Port operation `drop_vec`.
+  fn drop_vec(v: Vec<T>) -> Int
+}
+
+/// Returns an empty uniquely-owned Vec<T> with zero heap allocation.
+fn vec_empty<T>() -> Vec<T> {
+  bind v = Vec { ptr: 0, len: 0, cap: 0, refcount: 1 }
+  keep zero_len: v.len == 0
+  keep len_within_cap: v.len <= v.cap
+  keep unique_rc: v.refcount == 1
+  v
+}
+
+/// Returns the active element count of `v`.
+fn vec_len<T>(v: Vec<T>) -> Int {
+  always non_neg_len: v.len >= 0
+  always within_cap: v.len <= v.cap
+  keep non_neg_out: v.len >= 0
+  v.len
+}
+
+/// Returns the allocated element capacity of `v`.
+fn vec_cap<T>(v: Vec<T>) -> Int {
+  always non_neg_cap: v.cap >= 0
+  v.cap
+}
+
+/// Returns true iff `v` contains zero elements.
+fn vec_is_empty<T>(v: Vec<T>) -> Bool {
+  v.len == 0
+}
+
+/// Returns true iff Perceus reference counting permits in-place mutation without cloning.
+fn vec_can_reuse_inplace<T>(v: Vec<T>) -> Bool {
+  always pos_rc: v.refcount >= 1
+  v.refcount == 1
+}
+
+/// Computes the next deterministic geometric capacity (>= min_cap and >= 8).
+fn vec_next_cap(cap: Int, min_cap: Int) -> Int {
+  always non_neg_cap: cap >= 0
+  always pos_min: min_cap > 0
+  bind doubled = when cap < 4 { 8 } else { cap * 2 }
+  bind out = when doubled >= min_cap { doubled } else { min_cap }
+  keep meets_min: out >= min_cap
+  out
+}
+
+/// Updates vector metadata for an in-place push on a uniquely-owned Vec<T> with spare capacity.
+fn vec_push_meta<T>(v: Vec<T>) -> Vec<T> {
+  always unique_owner: v.refcount == 1
+  always non_neg_len: v.len >= 0
+  always has_cap: v.len < v.cap
+  never cap_exceeded: v.len >= v.cap
+  bind out = Vec {
+    ptr: v.ptr,
+    len: v.len + 1,
+    cap: v.cap,
+    refcount: 1
+  }
+  keep len_inc: out.len == v.len + 1
+  keep within_cap: out.len <= out.cap
+  keep still_unique: out.refcount == 1
+  out
+}
+
+/// Updates vector metadata for an in-place pop on a uniquely-owned non-empty Vec<T>.
+fn vec_pop_meta<T>(v: Vec<T>) -> Vec<T> {
+  always unique_owner: v.refcount == 1
+  always non_empty: v.len > 0
+  always within_cap: v.len <= v.cap
+  never empty_pop: v.len <= 0
+  bind out = Vec {
+    ptr: v.ptr,
+    len: v.len - 1,
+    cap: v.cap,
+    refcount: 1
+  }
+  keep len_dec: out.len == v.len - 1
+  keep non_neg_len: out.len >= 0
+  keep within_cap: out.len <= out.cap
+  out
+}
+
+/// Borrows the entire Vec<T> as a zero-copy Slice<T> covering [0, v.len).
+fn vec_as_slice<T>(v: Vec<T>) -> Slice<T> {
+  always non_neg_len: v.len >= 0
+  always within_cap: v.len <= v.cap
+  bind view = Slice {
+    ptr: v.ptr,
+    offset: 0,
+    len: v.len
+  }
+  keep zero_offset: view.offset == 0
+  keep full_len: view.len == v.len
+  view
+}
+
+/// Produces a zero-copy bounds-checked Slice<T> covering [offset, offset + len) with 0 <= offset <= v.len.
+fn vec_subview<T>(v: Vec<T>, offset: Int, len: Int) -> Slice<T> {
+  always non_neg_vec_len: v.len >= 0
+  always within_cap: v.len <= v.cap
+  always non_neg_offset: offset >= 0
+  always offset_in_bounds: offset <= v.len
+  always non_neg_len: len >= 0
+  always within_vec: len <= v.len - offset
+  never oob_offset: offset > v.len
+  never oob_view: len > v.len - offset
+  bind view = Slice {
+    ptr: v.ptr,
+    offset: offset,
+    len: len
+  }
+  keep valid_offset: view.offset >= 0
+  keep valid_len: view.len == len
+  view
 }

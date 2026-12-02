@@ -1,17 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.flags — Typed feature flag evaluation
 /// Zone: ZoneB | Capability: AllowEnv
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type FlagsHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `FlagRule`.
+type FlagRule {
+  flag_id: Int
+  rollout_bps: Int
+  kill_switch: Int
+  min_version: Int
+  salt: Int
 }
 
+/// Standard library type `FlagContext`.
+type FlagContext {
+  tenant_id: Int
+  subject_hash: Int
+  app_version: Int
+  pinned_epoch: Int
+}
+
+/// Reason codes: 1 = KillSwitchOff, 2 = VersionTooLow, 3 = RolloutIncluded, 4 = RolloutExcluded.
+type FlagResult {
+  enabled: Bool
+  bucket_bps: Int
+  reason_code: Int
+}
+
+/// Capability port `FlagsPort`.
 port FlagsPort {
-  fn version() -> I64
-  fn check_ready(h: FlagsHandle) -> Bool
+  /// Port operation `fetch_rule`.
+  fn fetch_rule(flag_id: Int, pinned_epoch: Int) -> FlagRule
+  /// Port operation `record_exposure`.
+  fn record_exposure(flag_id: Int, ctx: FlagContext, res: FlagResult) -> Bool
+  /// Port operation `pin_epoch`.
+  fn pin_epoch(tenant_id: Int) -> Int
 }
 
-fn default_handle() -> FlagsHandle {
-  FlagsHandle { id: 1, epoch: 1 }
+/// Returns true iff the rollout percentage is within [0, 10000] basis points.
+fn is_valid_rollout(rule: FlagRule) -> Bool {
+  when rule.rollout_bps < 0 {
+    false
+  } else {
+    rule.rollout_bps <= 10000
+  }
+}
+
+/// Computes a deterministic basis-point bucket in [0, 9999] from subject hash and flag salt.
+fn compute_bucket_bps(subject_hash: Int, salt: Int) -> Int {
+  bind raw = (subject_hash + salt) % 10000
+  bind bucket = when raw < 0 { raw + 10000 } else { raw }
+  keep lower_bound: bucket >= 0
+  keep upper_bound: bucket < 10000
+  bucket
+}
+
+/// Returns true iff the emergency kill switch is engaged for this flag.
+fn is_killed(rule: FlagRule) -> Bool {
+  rule.kill_switch != 0
+}
+
+/// Returns true iff the flag is active at 100% rollout without an engaged kill switch.
+fn is_full_rollout(rule: FlagRule) -> Bool {
+  when rule.kill_switch != 0 {
+    false
+  } else {
+    rule.rollout_bps == 10000
+  }
+}
+
+/// Deterministically evaluates a feature flag against a pinned context.
+fn evaluate_flag(rule: FlagRule, ctx: FlagContext) -> FlagResult {
+  always valid_rollout_lo: rule.rollout_bps >= 0
+  always valid_rollout_hi: rule.rollout_bps <= 10000
+  never invalid_rollout: rule.rollout_bps > 10000
+  bind bucket = compute_bucket_bps(ctx.subject_hash, rule.salt)
+  when rule.kill_switch != 0 {
+    FlagResult { enabled: false, bucket_bps: bucket, reason_code: 1 }
+  } else when ctx.app_version < rule.min_version {
+    FlagResult { enabled: false, bucket_bps: bucket, reason_code: 2 }
+  } else when bucket < rule.rollout_bps {
+    FlagResult { enabled: true, bucket_bps: bucket, reason_code: 3 }
+  } else {
+    FlagResult { enabled: false, bucket_bps: bucket, reason_code: 4 }
+  }
 }

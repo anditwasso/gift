@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// Token-Bucket API Rate Limiter & Tiered Quota Policy.
+/// Enforces strict token bounds (`0 <= tokens <= capacity`) across Free, Pro, and
+/// Enterprise tiers and maps structured rate-limit errors to HTTP 429/400 status codes,
+/// deterministic Retry-After delays, and localized prompt template IDs.
+
+/// API subscription tiers determining burst capacity and steady refill rate.
+type QuotaTier = {
+  | Free
+  | Pro
+  | Enterprise
+}
+
+/// Supported customer locales for rate-limit prompt templates.
+type Locale = {
+  | EnUs
+  | ZhCn
+  | JaJp
+}
+
+/// Structured rate-limit rejection taxonomy.
+type RateLimitError = {
+  | BurstExhausted
+  | QuotaExceeded
+  | InvalidCost
+}
+
+/// Token-bucket state paired with remaining daily quota.
+type TokenBucket {
+  tokens: Int
+  capacity: Int
+  refill_rate: Int
+  remaining_quota: Int
+}
+
+/// Gateway response combining updated bucket state with HTTP and prompt metadata.
+type RateLimitResponse {
+  bucket: TokenBucket
+  allowed: Int
+  http_status: Int
+  retry_after_sec: Int
+  prompt_template_id: Int
+}
+
+/// Returns the burst token capacity for each subscription tier.
+fn tier_capacity(tier: QuotaTier) -> Int {
+  bind cap = match tier {
+    QuotaTier.Free -> 10
+    QuotaTier.Pro -> 100
+    QuotaTier.Enterprise -> 1000
+    _ -> 10
+  }
+  keep positive_capacity: cap > 0
+  cap
+}
+
+/// Returns the steady-state token refill rate (tokens per second) for each tier.
+fn tier_refill_rate(tier: QuotaTier) -> Int {
+  bind rate = match tier {
+    QuotaTier.Free -> 2
+    QuotaTier.Pro -> 20
+    QuotaTier.Enterprise -> 200
+    _ -> 2
+  }
+  keep positive_rate: rate > 0
+  rate
+}
+
+/// Returns the locale template namespace offset (EnUs=1000, ZhCn=2000, JaJp=3000).
+fn locale_offset(locale: Locale) -> Int {
+  bind offset = match locale {
+    Locale.EnUs -> 1000
+    Locale.ZhCn -> 2000
+    Locale.JaJp -> 3000
+    _ -> 1000
+  }
+  keep valid_offset: offset >= 1000
+  offset
+}
+
+/// Maps a rate-limit error to its canonical HTTP status code (429 or 400).
+fn error_http_status(err: RateLimitError) -> Int {
+  bind status = match err {
+    RateLimitError.BurstExhausted -> 429
+    RateLimitError.QuotaExceeded -> 429
+    RateLimitError.InvalidCost -> 400
+    _ -> 429
+  }
+  keep valid_status: status == 429 || status == 400
+  status
+}
+
+/// Maps a rate-limit error to its base prompt template ID (401..403).
+fn error_base_template(err: RateLimitError) -> Int {
+  bind base = match err {
+    RateLimitError.BurstExhausted -> 401
+    RateLimitError.QuotaExceeded -> 402
+    RateLimitError.InvalidCost -> 403
+    _ -> 499
+  }
+  keep positive_base: base > 0
+  base
+}
+
+/// Initializes a full token bucket for `tier` with a positive daily quota.
+fn init_bucket(tier: QuotaTier, daily_quota: Int) -> TokenBucket {
+  always positive_quota: daily_quota > 0
+  bind cap = tier_capacity(tier)
+  bind rate = tier_refill_rate(tier)
+  bind b = TokenBucket {
+    tokens: cap,
+    capacity: cap,
+    refill_rate: rate,
+    remaining_quota: daily_quota
+  }
+  keep bounded_init: b.tokens >= 0 && b.tokens <= b.capacity
+  b
+}
+
+/// Refills `b` after `elapsed_sec` seconds, clamped strictly to `b.capacity`.
+fn refill_bucket(b: TokenBucket, elapsed_sec: Int) -> TokenBucket {
+  always valid_bucket_in: b.tokens >= 0 && b.tokens <= b.capacity && b.capacity > 0 && b.refill_rate > 0
+  always non_neg_elapsed: elapsed_sec >= 0
+  bind raw = b.tokens + elapsed_sec * b.refill_rate
+  bind capped = when raw > b.capacity { b.capacity } else { raw }
+  bind next = TokenBucket {
+    tokens: capped,
+    capacity: b.capacity,
+    refill_rate: b.refill_rate,
+    remaining_quota: b.remaining_quota
+  }
+  never overflow_capacity: next.tokens > next.capacity
+  keep bounded_refill: next.tokens >= 0 && next.tokens <= next.capacity
+  next
+}
+
+/// Computes the ceiling Retry-After delay in seconds needed to replenish `deficit` tokens.
+fn compute_retry_after(deficit: Int, refill_rate: Int) -> Int {
+  always positive_deficit: deficit > 0
+  always positive_rate: refill_rate > 0
+  bind secs = (deficit + refill_rate - 1) / refill_rate
+  keep at_least_one_sec: secs >= 1
+  secs
+}
+
+/// Evaluates an incoming API request of `cost` tokens against `b` for `locale`.
+/// Guarantees `0 <= tokens <= capacity` on every allowed and rejected path.
+fn consume_request(b: TokenBucket, cost: Int, locale: Locale) -> RateLimitResponse {
+  always valid_bucket_in: b.tokens >= 0 && b.tokens <= b.capacity && b.capacity > 0 && b.refill_rate > 0 && b.remaining_quota >= 0
+  bind offset = locale_offset(locale)
+  bind res = when cost <= 0 {
+    RateLimitResponse {
+      bucket: b,
+      allowed: 0,
+      http_status: error_http_status(RateLimitError.InvalidCost),
+      retry_after_sec: 0,
+      prompt_template_id: offset + error_base_template(RateLimitError.InvalidCost)
+    }
+  } else when b.remaining_quota < cost {
+    RateLimitResponse {
+      bucket: b,
+      allowed: 0,
+      http_status: error_http_status(RateLimitError.QuotaExceeded),
+      retry_after_sec: 3600,
+      prompt_template_id: offset + error_base_template(RateLimitError.QuotaExceeded)
+    }
+  } else when b.tokens < cost {
+    bind wait_sec = compute_retry_after(cost - b.tokens, b.refill_rate)
+    RateLimitResponse {
+      bucket: b,
+      allowed: 0,
+      http_status: error_http_status(RateLimitError.BurstExhausted),
+      retry_after_sec: wait_sec,
+      prompt_template_id: offset + error_base_template(RateLimitError.BurstExhausted)
+    }
+  } else {
+    bind next = TokenBucket {
+      tokens: b.tokens - cost,
+      capacity: b.capacity,
+      refill_rate: b.refill_rate,
+      remaining_quota: b.remaining_quota - cost
+    }
+    RateLimitResponse {
+      bucket: next,
+      allowed: 1,
+      http_status: 200,
+      retry_after_sec: 0,
+      prompt_template_id: 0
+    }
+  }
+  never negative_tokens: res.bucket.tokens < 0
+  never exceeds_capacity: res.bucket.tokens > res.bucket.capacity
+  keep bounded_tokens_out: res.bucket.tokens >= 0 && res.bucket.tokens <= res.bucket.capacity
+  res
+}
+
+/// Entry point exercising Free, Pro, and Enterprise tiers with burst exhaustion,
+/// refill clamping, daily quota exhaustion, and localized HTTP 429/400 responses.
+/// Expected deterministic exit code: 25 + 30 + 20 + 25 + 30 + 15 + 20 = 165.
+fn main() -> Int {
+  bind free0 = init_bucket(QuotaTier.Free, 50)
+  bind r1 = consume_request(free0, 6, Locale.EnUs)
+  bind s1 = when r1.allowed == 1 && r1.http_status == 200 && r1.bucket.tokens == 4 && r1.bucket.remaining_quota == 44 { 25 } else { 0 }
+
+  bind r2 = consume_request(r1.bucket, 7, Locale.ZhCn)
+  bind s2 = when r2.allowed == 0 && r2.http_status == 429 && r2.retry_after_sec == 2 && r2.prompt_template_id == 2401 && r2.bucket.tokens == 4 { 30 } else { 0 }
+
+  bind free_refilled = refill_bucket(r2.bucket, 2)
+  bind s3 = when free_refilled.tokens == 8 { 20 } else { 0 }
+
+  bind r3 = consume_request(free_refilled, 7, Locale.EnUs)
+  bind s4 = when r3.allowed == 1 && r3.http_status == 200 && r3.bucket.tokens == 1 && r3.bucket.remaining_quota == 37 { 25 } else { 0 }
+
+  bind pro0 = init_bucket(QuotaTier.Pro, 50)
+  bind r4 = consume_request(pro0, 60, Locale.JaJp)
+  bind s5 = when r4.allowed == 0 && r4.http_status == 429 && r4.retry_after_sec == 3600 && r4.prompt_template_id == 3402 { 30 } else { 0 }
+
+  bind ent0 = init_bucket(QuotaTier.Enterprise, 5000)
+  bind r5 = consume_request(ent0, 0, Locale.EnUs)
+  bind s6 = when r5.allowed == 0 && r5.http_status == 400 && r5.prompt_template_id == 1403 { 15 } else { 0 }
+
+  bind r6 = consume_request(ent0, 250, Locale.EnUs)
+  bind s7 = when r6.allowed == 1 && r6.http_status == 200 && r6.bucket.tokens == 750 && r6.bucket.remaining_quota == 4750 { 20 } else { 0 }
+
+  bind total = s1 + s2 + s3 + s4 + s5 + s6 + s7
+  keep valid_exit_code: total > 0 && total <= 255
+  total
+}

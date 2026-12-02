@@ -1,28 +1,28 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/MAINTAINERS.md)
+
 # Maintainers
 
-This document describes subsystem ownership, review responsibilities and escalation for Gift. [`.github/CODEOWNERS`](./.github/CODEOWNERS) records the current review owner. [GOVERNANCE.md](./GOVERNANCE.md) defines the review policy.
+This document describes subsystem ownership, review responsibilities, and escalation for Gift. [`.github/CODEOWNERS`](.github/CODEOWNERS) records the active code owner; [GOVERNANCE.md](GOVERNANCE.md) defines review policy.
 
 ## Subsystem Ownership
 
-All active subsystems are currently maintained by `@QzCrane` in alignment with [`.github/CODEOWNERS`](./.github/CODEOWNERS).
+All active subsystems are currently maintained by `@QzCrane` in alignment with [`.github/CODEOWNERS`](.github/CODEOWNERS). Live crate/theorem/module inventories live in [SYSTEM_SNAPSHOT.md](docs/generated/SYSTEM_SNAPSHOT.md) and [THEOREM_INDEX.md](proofs/THEOREM_INDEX.md).
 
-| Subsystem | Owner Team | Covered Paths & Components | Primary Responsibilities |
-| :--- | :--- | :--- | :--- |
-| **Compiler & Frontend** | `@QzCrane` | [`crates/gift-ir/`](./crates/gift-ir/), [`crates/gift-syntax/`](./crates/gift-syntax/), [`crates/gift-typeck/`](./crates/gift-typeck/), [`crates/gift-mem/`](./crates/gift-mem/), [`crates/gift-effect/`](./crates/gift-effect/), [`crates/gift-verify/`](./crates/gift-verify/), [`crates/gift-codegen/`](./crates/gift-codegen/), [`crates/gift-lsp/`](./crates/gift-lsp/), [`bin/giftc/`](./bin/giftc/), [`compiler/`](./compiler/README.md) | 21-keyword LL(1) lexer/parser, UPQ SSA IR & optimizer, type/borrow/effect checking, GFC3 proof emission, 0-`rustc` native ELF64/PE64 codegen, linear-scan register allocation, Rust 2024 `GFABI1` bindgen, `giftc` CLI, and stdio LSP/MCP servers. |
-| **Formal Proofs** | `@QzCrane` | [`proofs/`](./proofs/README.md) (`proofs/lean4/` — 93 Lean 4 files, 1,736 theorems, [`proofs/lean4/Audit/AxiomCheck.lean`](./proofs/lean4/Audit/AxiomCheck.lean)) | Lean 4 specifications, mechanized theorems, zero-`sorry` / zero-`admit` / zero-custom-axiom enforcement, and acyclic domain structure. |
-| **Security / Independent TCB** | `@QzCrane` | [`crates/gift-tcb-core/`](./crates/gift-tcb-core/), [`crates/gift-verdict-mux/`](./crates/gift-verdict-mux/), [`tcb/`](./tcb/), [`bin/gift-verifier/`](./bin/gift-verifier/), [`BOUNDARY_MANIFEST.json`](./BOUNDARY_MANIFEST.json), [`SECURITY.md`](./SECURITY.md) | Zero-dependency `#![no_std]` TCB island (`gift-tcb-core <= 2,000 SLOC`, `gift-verdict-mux <= 220 SLOC`, 12 `tcb/gift-mk-* <= 450 SLOC`, `gift-verifier <= 400 SLOC`), `#![forbid(unsafe_code)]`, `GFC3-v1` proof verification, and vulnerability triage. |
-| **Runtime, Stdlib & Ops** | `@QzCrane` | [`crates/gift-runtime/`](./crates/gift-runtime/), [`crates/gift-ops-core/`](./crates/gift-ops-core/), [`bin/gift-ops/`](./bin/gift-ops/), [`std/`](./std/README.md), [`contracts/`](./contracts/README.md), [`scripts/`](./scripts/), [`.github/`](./.github/workflows/ci.yml) | Deterministic `UpqVm` execution, `SimRuntime` / `GFTREC01`, `SecretArena`, 58 `std/*/*.gift` capability-gated modules, `gift-ops` SRE/MVS/DDC/SBOM tooling, constitutional CI gates, and release automation. |
-| **Docs, Research & Specs** | `@QzCrane` | [`docs/spec/`](./docs/spec/), [`docs/adr/`](./docs/adr/README.md), [`docs/architecture/`](./docs/architecture/README.md), [`docs/guides/`](./docs/guides/), [`examples/v1_showcase/`](./examples/v1_showcase/), root governance files | Clean Spec v1.0 specifications, ADRs, preserved architecture research papers, positive 21-keyword examples, and governance documentation. |
+| Subsystem | Owner | Covered Paths & Components | Primary Responsibilities |
+| --- | --- | --- | --- |
+| **Compiler, Runtime & CLIs (Wall 1)** | `@QzCrane` | [`crates/`](crates/) (excl. `gift-tcb-core`), [`bin/giftc/`](bin/giftc/), [`bin/gift-ops/`](bin/gift-ops/), [`compiler/`](compiler/README.md) | 21-keyword LL(1) frontend, `UpqNode` IR & optimizer, type/borrow/effect checking, direct & Cranelift codegen, `UpqVm`, `GFTREC01`, `giftc`/`gift-ops` CLIs, stdio LSP/MCP. |
+| **Isolated Wall 2 TCB & Security** | `@QzCrane` | [`crates/gift-tcb-core/`](crates/gift-tcb-core/), [`tcb/`](tcb/), [`bin/gift-verifier/`](bin/gift-verifier/), [`BOUNDARY_MANIFEST.json`](BOUNDARY_MANIFEST.json), [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md) | Zero-external-dep `#![no_std]` TCB island, zero arbitrary SLOC caps (live SLOC telemetry), `#![forbid(unsafe_code)]`, `GFC3-v1` verification, vulnerability triage ([SECURITY.md](SECURITY.md)). |
+| **Formal Proofs (Lean 4)** | `@QzCrane` | [`proofs/`](proofs/README.md), [`proofs/lean4/Audit/AxiomCheck.lean`](proofs/lean4/Audit/AxiomCheck.lean), [`spec/machine/proof_registry_v1.json`](spec/machine/proof_registry_v1.json) | Lean 4.36.0 L1 abstract specifications, mechanized theorems, `0 sorry`/`0 admit`/standard-axiom audit, theorem index synchronization. |
+| **Stdlib, Contracts, Editors & CI** | `@QzCrane` | [`std/`](std/README.md), [`contracts/`](contracts/README.md), [`editors/`](editors/vscode-gift/README.md), [`scripts/`](scripts/README.md), [`.github/`](.github/workflows/ci.yml) | Capability-gated `std/*` modules, cross-language `GFABI1` contracts, editor integration, DAG/SLOC/Spec/Docs/Release CI gates. |
+| **Specs, ADRs & Knowledge Base** | `@QzCrane` | [Clean Spec](spec/README.md), [`docs/README.md`](docs/README.md), [`docs/ARCHITECTURE.toml`](docs/ARCHITECTURE.toml), [`docs/adr/`](docs/adr/README.md), [`examples/`](examples/README.md) | Clean Spec v1.0, ADRs, Diátaxis guides/reference, archive isolation, positive showcase examples, root charters. |
 
 ## Review & Merge Policy
 
-1. **Codeowner Review**: Covered changes follow the review and sole-maintainer rules in [GOVERNANCE.md](./GOVERNANCE.md). [`.github/CODEOWNERS`](./.github/CODEOWNERS) maps the current reviewer.
-2. **Mandatory Static & Toolchain Gates**: Changes must pass all Star-11 constitutional gates (`python3 scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`), plus Lean 4 axiom verification when touching `proofs/`.
-3. **Cross-Layer Closure**: Per [`GOVERNANCE.md`](./GOVERNANCE.md), changes to language syntax, compiler semantics, or boundary constraints must update corresponding tests, specifications/ADRs, and [`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md) in the same change set.
-4. **TCB & Proof-Surface Escalation**: Any change touching `crates/gift-tcb-core/`, `crates/gift-verdict-mux/`, `tcb/`, `bin/gift-verifier/`, `BOUNDARY_MANIFEST.json`, or `proofs/lean4/Audit/AxiomCheck.lean` requires explicit stability and security sign-off against [`STABILITY.md`](./STABILITY.md).
+1. **Codeowner Review**: Review and sole-maintainer self-review disclosure follow [GOVERNANCE.md](GOVERNANCE.md#41-routine-technical-changes) and [`.github/CODEOWNERS`](.github/CODEOWNERS).
+2. **Mandatory Mechanical Gates**: Every PR must pass `just docs-check`, `python -B scripts/verify_v02_world_standard.py`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `just proofs` when touching Lean models (or the combined end-to-end gate recipe in `justfile`).
+3. **Cross-Layer Closure & TCB Escalation**: Changes touching semantics, specs, Wall 2 crates, `BOUNDARY_MANIFEST.json`, or `AxiomCheck.lean` require synchronized updates across code, specs, ADRs, [PROJECT_STATUS.md](PROJECT_STATUS.md), and [OPEN_GAPS.md](OPEN_GAPS.md) in the same change set.
 
-## Security & Community Contacts
+## Community & Security Contacts
 
-- **Security Vulnerabilities**: Report privately through the GitHub Security Advisory flow described in [`SECURITY.md`](./SECURITY.md). Do not open public issues for undisclosed vulnerabilities.
-- **Contributions & Governance**: See [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`GOVERNANCE.md`](./GOVERNANCE.md), [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md), and [`STABILITY.md`](./STABILITY.md).
-- **Code of Conduct**: Community standards and enforcement are governed by [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md).
+- **Security Vulnerabilities**: Follow private disclosure in [SECURITY.md](SECURITY.md).
+- **Contributions & Conduct**: Follow [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), and [`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md).

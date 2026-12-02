@@ -15,8 +15,8 @@
 //! 10. Domain-separated SHA-256 (`GFC3-VC\0` and `GFC3-v1\0`) commitment verification & tamper rejection
 
 use gift_tcb_core::gfc3::{
-    decode_prefix_varint4, encode_prefix_varint4, Gfc3Error, Gfc3Header, GFC3_HEADER_LEN,
-    GFC3_MAGIC, GFC3_MAX_PAYLOAD_LEN, GFC3_VERSION, PREFIX_VARINT4_MAX,
+    GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_MAX_PAYLOAD_LEN, GFC3_VERSION, Gfc3Error, Gfc3Header,
+    PREFIX_VARINT4_MAX, decode_prefix_varint4, encode_prefix_varint4,
 };
 use gift_tcb_core::sha256::Sha256;
 
@@ -71,7 +71,14 @@ impl I256 {
         for i in 0..4 {
             let o = i * 8;
             limbs[i] = u64::from_le_bytes([
-                b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5], b[o + 6], b[o + 7],
+                b[o],
+                b[o + 1],
+                b[o + 2],
+                b[o + 3],
+                b[o + 4],
+                b[o + 5],
+                b[o + 6],
+                b[o + 7],
             ]);
         }
         Self(limbs)
@@ -501,7 +508,10 @@ fn verify_gfc3_frame(frame: &[u8], artifact_sha256: &[u8; 32]) -> Result<(), Ver
     let sec2_end = cur.pos;
 
     // Section 1+2 VC Commitment Verification BEFORE executing Section 3
-    let vc_sha256 = compute_vc_sha256(&payload[sec1_start..sec1_end], &payload[sec2_start..sec2_end]);
+    let vc_sha256 = compute_vc_sha256(
+        &payload[sec1_start..sec1_end],
+        &payload[sec2_start..sec2_end],
+    );
     let expected_target = compute_target_sha256(artifact_sha256, &vc_sha256);
     if expected_target != hdr.payload_sha256 {
         return Err(VerifyError::VcCommitmentMismatch);
@@ -730,7 +740,12 @@ fn golden_03_bad_magic_rejected() {
     }
     .to_bytes();
 
-    for bad_magic in [*b"GFC2RAW\0", *b"GFC3RAW1", *b"XFC3RAW\0", *b"\0\0\0\0\0\0\0\0"] {
+    for bad_magic in [
+        *b"GFC2RAW\0",
+        *b"GFC3RAW1",
+        *b"XFC3RAW\0",
+        *b"\0\0\0\0\0\0\0\0",
+    ] {
         raw[0..8].copy_from_slice(&bad_magic);
         assert_eq!(Gfc3Header::parse(&raw), Err(Gfc3Error::InvalidMagic));
     }
@@ -792,10 +807,19 @@ fn golden_05_prefix_varint4_canonical_and_overlong() {
         assert_eq!(decode_prefix_varint4(expected_bytes), Ok((val, n)));
     }
     // Low 4 bits zero -> InvalidVarintTag
-    assert_eq!(decode_prefix_varint4(&[0x00]), Err(Gfc3Error::InvalidVarintTag));
-    assert_eq!(decode_prefix_varint4(&[0xF0, 0x01, 0x02, 0x03]), Err(Gfc3Error::InvalidVarintTag));
+    assert_eq!(
+        decode_prefix_varint4(&[0x00]),
+        Err(Gfc3Error::InvalidVarintTag)
+    );
+    assert_eq!(
+        decode_prefix_varint4(&[0xF0, 0x01, 0x02, 0x03]),
+        Err(Gfc3Error::InvalidVarintTag)
+    );
     // Overlong 2-byte encoding of 0
-    assert_eq!(decode_prefix_varint4(&[0x02, 0x00]), Err(Gfc3Error::OverlongVarint));
+    assert_eq!(
+        decode_prefix_varint4(&[0x02, 0x00]),
+        Err(Gfc3Error::OverlongVarint)
+    );
     // Overflow above 2^28 - 1
     let mut tmp = [0u8; 4];
     assert_eq!(

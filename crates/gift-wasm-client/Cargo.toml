@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "gift-wasm-client"
+version = "0.2.0"
+edition = "2024"
+license = "MPL-2.0"
+description = "Safe-Rust browser WebWorker WASM bridge wiring gift-syntax and gift-tcb-core for the Gift Release Gate G1 Playground."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gift-syntax = { path = "../gift-syntax" }
+gift-tcb-core = { path = "../gift-tcb-core" }
+gift-verify = { path = "../gift-verify" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

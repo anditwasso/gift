@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M5) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 -- Module 44: Merkle Tree Cryptographic Inclusion Proof Soundness & SLSA L4 / GFCAS2 Binding.
 
@@ -26,7 +26,6 @@ def rootHash {Data Hash : Type}
   | .leaf d   => hashLeaf d
   | .node l r => hashNode (rootHash hashLeaf hashNode l) (rootHash hashLeaf hashNode r)
 
-/-- Under `CollisionResistant`, identical Merkle roots imply structurally identical trees. -/
 theorem merkle_root_binding {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode) {t₁ t₂ : MTree Data}
@@ -34,16 +33,12 @@ theorem merkle_root_binding {Data Hash : Type}
   induction t₁ generalizing t₂ with
   | leaf d₁ =>
     cases t₂ with
-    | leaf d₂ => exact congrArg MTree.leaf (hCR.leaf_inj hEq)
+    | leaf _ => exact congrArg MTree.leaf (hCR.leaf_inj hEq)
     | node _ _ => exact absurd hEq (hCR.domain_sep d₁ _ _)
-  | node l₁ r₁ ihl ihr =>
+  | node _ _ ihl ihr =>
     cases t₂ with
     | leaf d₂ => exact absurd hEq (hCR.domain_sep_symm _ _ d₂)
-    | node l₂ r₂ =>
-      have ⟨hl, hr⟩ := hCR.node_inj hEq
-      have htl := ihl hl
-      have htr := ihr hr
-      subst htl; subst htr; rfl
+    | node _ _ => have ⟨hl, hr⟩ := hCR.node_inj hEq; rw [ihl hl, ihr hr]
 
 inductive PathStep (Hash : Type) : Type where
   | goLeft (sibling : Hash) : PathStep Hash
@@ -73,8 +68,8 @@ theorem verifyProof_eq_true_iff {Data Hash : Type} [DecidableEq Hash]
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     {d : Data} {proof : MerkleProof Hash} {expectedRoot : Hash} :
     verifyProof hashLeaf hashNode d proof expectedRoot = true ↔
-      computeRoot hashLeaf hashNode d proof = expectedRoot := by
-  unfold verifyProof; exact decide_eq_true_iff
+      computeRoot hashLeaf hashNode d proof = expectedRoot :=
+  decide_eq_true_iff
 
 def lookupPath {Data : Type} : MTree Data → List Bool → Option Data
   | .leaf d, []              => some d
@@ -87,12 +82,13 @@ def generateProof {Data Hash : Type}
     MTree Data → List Bool → Option (MerkleProof Hash)
   | .leaf _, []              => some []
   | .node l r, false :: rest =>
-      (generateProof hashLeaf hashNode l rest).map (fun p => .goLeft (rootHash hashLeaf hashNode r) :: p)
+      (generateProof hashLeaf hashNode l rest).map
+        (fun p => .goLeft (rootHash hashLeaf hashNode r) :: p)
   | .node l r, true :: rest  =>
-      (generateProof hashLeaf hashNode r rest).map (fun p => .goRight (rootHash hashLeaf hashNode l) :: p)
+      (generateProof hashLeaf hashNode r rest).map
+        (fun p => .goRight (rootHash hashLeaf hashNode l) :: p)
   | _, _                     => none
 
-/-- Completeness: every valid leaf path generates a verifying inclusion proof. -/
 theorem merkle_proof_complete {Data Hash : Type}
     (hashLeaf : Data → Hash) (hashNode : Hash → Hash → Hash)
     (t : MTree Data) (dirs : List Bool) (d : Data)
@@ -102,9 +98,12 @@ theorem merkle_proof_complete {Data Hash : Type}
       proofDirs p = dirs ∧
       computeRoot hashLeaf hashNode d p = rootHash hashLeaf hashNode t := by
   induction t generalizing dirs with
-  | leaf x =>
+  | leaf _ =>
     cases dirs with
-    | nil => simp only [lookupPath, Option.some.injEq] at hLookup; subst hLookup; exact ⟨[], rfl, rfl, rfl⟩
+    | nil =>
+      simp only [lookupPath, Option.some.injEq] at hLookup
+      subst hLookup
+      exact ⟨[], rfl, rfl, rfl⟩
     | cons _ _ => simp [lookupPath] at hLookup
   | node l r ihl ihr =>
     cases dirs with
@@ -112,21 +111,14 @@ theorem merkle_proof_complete {Data Hash : Type}
     | cons b bs =>
       cases b with
       | false =>
-        simp only [lookupPath] at hLookup
         obtain ⟨p, hGen, hDirs, hComp⟩ := ihl bs hLookup
-        refine ⟨.goLeft (rootHash hashLeaf hashNode r) :: p, ?_, ?_, ?_⟩
-        · simp [generateProof, hGen]
-        · simp [proofDirs, hDirs]
-        · simp [computeRoot, rootHash, hComp]
+        exact ⟨.goLeft (rootHash hashLeaf hashNode r) :: p, by simp [generateProof, hGen],
+               by simp [proofDirs, hDirs], by simp [computeRoot, rootHash, hComp]⟩
       | true =>
-        simp only [lookupPath] at hLookup
         obtain ⟨p, hGen, hDirs, hComp⟩ := ihr bs hLookup
-        refine ⟨.goRight (rootHash hashLeaf hashNode l) :: p, ?_, ?_, ?_⟩
-        · simp [generateProof, hGen]
-        · simp [proofDirs, hDirs]
-        · simp [computeRoot, rootHash, hComp]
+        exact ⟨.goRight (rootHash hashLeaf hashNode l) :: p, by simp [generateProof, hGen],
+               by simp [proofDirs, hDirs], by simp [computeRoot, rootHash, hComp]⟩
 
-/-- Strong path-soundness & proof uniqueness under `CollisionResistant`. -/
 theorem merkle_proof_sound_and_unique {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode)
@@ -135,8 +127,7 @@ theorem merkle_proof_sound_and_unique {Data Hash : Type}
     (hRoot₁ : computeRoot hashLeaf hashNode d₁ p₁ = root)
     (hRoot₂ : computeRoot hashLeaf hashNode d₂ p₂ = root) :
     d₁ = d₂ ∧ p₁ = p₂ := by
-  have hEq : computeRoot hashLeaf hashNode d₁ p₁ = computeRoot hashLeaf hashNode d₂ p₂ :=
-    hRoot₁.trans hRoot₂.symm
+  have hEq := hRoot₁.trans hRoot₂.symm
   clear hRoot₁ hRoot₂ root
   induction dirs generalizing p₁ p₂ with
   | nil =>
@@ -146,40 +137,25 @@ theorem merkle_proof_sound_and_unique {Data Hash : Type}
       | nil => exact ⟨hCR.leaf_inj hEq, rfl⟩
       | cons s₂ _ => cases s₂ <;> simp [proofDirs] at hDirs₂
     | cons s₁ _ => cases s₁ <;> simp [proofDirs] at hDirs₁
-  | cons b rest ih =>
+  | cons b _ ih =>
     cases p₁ with
     | nil => simp [proofDirs] at hDirs₁
-    | cons s₁ r₁ =>
+    | cons s₁ _ =>
       cases p₂ with
       | nil => simp [proofDirs] at hDirs₂
-      | cons s₂ r₂ =>
+      | cons s₂ _ =>
         cases b with
         | false =>
-          cases s₁ with
-          | goRight _ => simp [proofDirs] at hDirs₁
-          | goLeft sib₁ =>
-            cases s₂ with
-            | goRight _ => simp [proofDirs] at hDirs₂
-            | goLeft sib₂ =>
-              simp only [proofDirs, List.cons.injEq, true_and] at hDirs₁ hDirs₂
-              simp only [computeRoot] at hEq
-              have ⟨hSub, hSib⟩ := hCR.node_inj hEq
-              have ⟨hData, hRest⟩ := ih hDirs₁ hDirs₂ hSub
-              subst hSib; subst hRest; exact ⟨hData, rfl⟩
+          cases s₁ <;> cases s₂ <;> simp [proofDirs] at hDirs₁ hDirs₂
+          have ⟨hSub, hSib⟩ := hCR.node_inj hEq
+          have ⟨hData, hRest⟩ := ih hDirs₁ hDirs₂ hSub
+          subst hSib; subst hRest; exact ⟨hData, rfl⟩
         | true =>
-          cases s₁ with
-          | goLeft _ => simp [proofDirs] at hDirs₁
-          | goRight sib₁ =>
-            cases s₂ with
-            | goLeft _ => simp [proofDirs] at hDirs₂
-            | goRight sib₂ =>
-              simp only [proofDirs, List.cons.injEq, true_and] at hDirs₁ hDirs₂
-              simp only [computeRoot] at hEq
-              have ⟨hSib, hSub⟩ := hCR.node_inj hEq
-              have ⟨hData, hRest⟩ := ih hDirs₁ hDirs₂ hSub
-              subst hSib; subst hRest; exact ⟨hData, rfl⟩
+          cases s₁ <;> cases s₂ <;> simp [proofDirs] at hDirs₁ hDirs₂
+          have ⟨hSib, hSub⟩ := hCR.node_inj hEq
+          have ⟨hData, hRest⟩ := ih hDirs₁ hDirs₂ hSub
+          subst hSib; subst hRest; exact ⟨hData, rfl⟩
 
-/-- Merkle inclusion soundness: two verifying proofs for the same path bind identical leaves. -/
 theorem merkle_proof_sound {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode)
@@ -189,7 +165,6 @@ theorem merkle_proof_sound {Data Hash : Type}
     (hRoot₂ : computeRoot hashLeaf hashNode d₂ p₂ = root) : d₁ = d₂ :=
   (merkle_proof_sound_and_unique hCR hDirs₁ hDirs₂ hRoot₁ hRoot₂).1
 
-/-- Tree-membership soundness: any verifying proof against `rootHash t` locates `d` in `t`. -/
 theorem merkle_proof_sound_against_tree {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode)
@@ -199,29 +174,16 @@ theorem merkle_proof_sound_against_tree {Data Hash : Type}
   induction p generalizing t with
   | nil =>
     cases t with
-    | leaf x =>
-      simp only [computeRoot, rootHash] at hComp
-      have hEq : d = x := hCR.leaf_inj hComp
-      subst hEq; rfl
-    | node _ _ =>
-      simp only [computeRoot, rootHash] at hComp
-      exact absurd hComp (hCR.domain_sep d _ _)
-  | cons step rest ih =>
+    | leaf _ => exact congrArg some (hCR.leaf_inj hComp).symm
+    | node _ _ => exact absurd hComp (hCR.domain_sep d _ _)
+  | cons step _ ih =>
     cases t with
-    | leaf x =>
-      cases step <;> (simp only [computeRoot, rootHash] at hComp; exact absurd hComp (hCR.domain_sep_symm _ _ x))
-    | node l r =>
+    | leaf x => cases step <;> exact absurd hComp (hCR.domain_sep_symm _ _ x)
+    | node _ _ =>
       cases step with
-      | goLeft _ =>
-        simp only [computeRoot, rootHash] at hComp
-        have ⟨hl, _⟩ := hCR.node_inj hComp
-        simp only [proofDirs, lookupPath]; exact ih hl
-      | goRight _ =>
-        simp only [computeRoot, rootHash] at hComp
-        have ⟨_, hr⟩ := hCR.node_inj hComp
-        simp only [proofDirs, lookupPath]; exact ih hr
+      | goLeft _ => exact ih (hCR.node_inj hComp).1
+      | goRight _ => exact ih (hCR.node_inj hComp).2
 
-/-- Tamper rejection: any modified leaf payload `d' ≠ d` fails `verifyProof`. -/
 theorem merkle_tamper_rejected {Data Hash : Type} [DecidableEq Hash]
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode)
@@ -232,9 +194,7 @@ theorem merkle_tamper_rejected {Data Hash : Type} [DecidableEq Hash]
   | false => rfl
   | true =>
     have hLookup' := merkle_proof_sound_against_tree hCR (verifyProof_eq_true_iff.mp hV)
-    rw [hDirs', hLookup] at hLookup'
-    injection hLookup' with hEq
-    exact absurd hEq.symm hNe
+    rw [hDirs', hLookup] at hLookup'; exact absurd (Option.some.inj hLookup').symm hNe
 
 def updatePath {Data : Type} : MTree Data → List Bool → Data → Option (MTree Data)
   | .leaf _, [], d'              => some (.leaf d')
@@ -250,21 +210,22 @@ theorem lookupPath_updatePath_eq {Data : Type}
     cases dirs with
     | nil => simp only [updatePath, Option.some.injEq] at hUpd; subst hUpd; rfl
     | cons _ _ => simp [updatePath] at hUpd
-  | node l r ihl ihr =>
+  | node _ _ ihl ihr =>
     cases dirs with
     | nil => simp [updatePath] at hUpd
-    | cons b bs =>
+    | cons b _ =>
       cases b with
       | false =>
         simp only [updatePath, Option.map_eq_some_iff] at hUpd
-        obtain ⟨l', hUpdL, rfl⟩ := hUpd
-        simp only [lookupPath]; exact ihl hUpdL
+        obtain ⟨_, hUpdL, rfl⟩ := hUpd
+        simp only [lookupPath]
+        exact ihl hUpdL
       | true =>
         simp only [updatePath, Option.map_eq_some_iff] at hUpd
-        obtain ⟨r', hUpdR, rfl⟩ := hUpd
-        simp only [lookupPath]; exact ihr hUpdR
+        obtain ⟨_, hUpdR, rfl⟩ := hUpd
+        simp only [lookupPath]
+        exact ihr hUpdR
 
-/-- Root sensitivity: modifying any leaf from `d` to `d' ≠ d` strictly changes `rootHash`. -/
 theorem merkle_update_changes_root {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode)
@@ -272,13 +233,9 @@ theorem merkle_update_changes_root {Data Hash : Type}
     (hLookup : lookupPath t dirs = some d)
     (hUpd : updatePath t dirs d' = some t') (hNe : d' ≠ d) :
     rootHash hashLeaf hashNode t' ≠ rootHash hashLeaf hashNode t := by
-  intro hEq
-  have hTreeEq : t' = t := merkle_root_binding hCR hEq
-  subst hTreeEq
-  have hNew := lookupPath_updatePath_eq hUpd
-  rw [hLookup] at hNew
-  injection hNew with hDEq
-  exact hNe hDEq.symm
+  intro hEq; cases merkle_root_binding hCR hEq
+  have hNew := lookupPath_updatePath_eq hUpd; rw [hLookup] at hNew
+  exact hNe (Option.some.inj hNew).symm
 
 structure SlsaProvenance (Data : Type) : Type where
   sourceTree   : MTree Data
@@ -294,18 +251,14 @@ def SlsaProvenance.digest {Data Hash : Type}
     (prov : SlsaProvenance Data) : Hash :=
   rootHash hashLeaf hashNode prov.toMTree
 
-/-- SLSA L4 provenance binding: equal GFCAS2 digests imply identical source, recipe, and artifact trees. -/
 theorem slsa_provenance_binding {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode) {p₁ p₂ : SlsaProvenance Data}
     (hEq : p₁.digest hashLeaf hashNode = p₂.digest hashLeaf hashNode) : p₁ = p₂ := by
-  have hTree : p₁.toMTree = p₂.toMTree := merkle_root_binding hCR hEq
-  cases p₁; cases p₂
-  simp only [SlsaProvenance.toMTree, MTree.node.injEq] at hTree
-  obtain ⟨⟨hSrc, hRec⟩, hArt⟩ := hTree
-  subst hSrc; subst hRec; subst hArt; rfl
+  have hTree := merkle_root_binding hCR hEq
+  cases p₁; cases p₂; simp only [SlsaProvenance.toMTree, MTree.node.injEq] at hTree
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hTree; rfl
 
-/-- SLSA L4 artifact inclusion soundness against the attested GFCAS2 provenance digest. -/
 theorem slsa_artifact_inclusion_sound {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode)
@@ -321,7 +274,6 @@ structure Gfcas2Store (Data Hash : Type) (hashLeaf : Data → Hash) where
   get : Hash → Option Data
   addressed : ∀ (h : Hash) (d : Data), get h = some d → hashLeaf d = h
 
-/-- GFCAS2 content-addressed uniqueness across any two stores. -/
 theorem gfcas2_cas_binding {Data Hash : Type}
     {hashLeaf : Data → Hash} {hashNode : Hash → Hash → Hash}
     (hCR : CollisionResistant hashLeaf hashNode)

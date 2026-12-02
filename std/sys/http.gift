@@ -1,17 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.http — Structured HTTP/1.1-2-3 client and server ports
 /// Zone: ZoneC | Capability: AllowNet
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type HttpHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// HTTP request metadata: method 1=GET, 2=POST, 3=PUT, 4=DELETE, 5=HEAD, 6=PATCH.
+type HttpRequestMeta {
+  method: Int
+  proto_major: Int
+  header_count: Int
+  content_len: Int
 }
 
+/// HTTP response metadata carrying status code, header count, body length, and keep-alive flag.
+type HttpResponseMeta {
+  status: Int
+  header_count: Int
+  body_len: Int
+  keep_alive: Int
+}
+
+/// Bounded HTTP resource limits for header counts, payload bytes, and timeouts.
+type HttpLimits {
+  max_headers: Int
+  max_body_bytes: Int
+  timeout_ms: Int
+}
+
+/// Capability-gated HTTP/1.1-2-3 client and server port.
 port HttpPort {
-  fn version() -> I64
-  fn check_ready(h: HttpHandle) -> Bool
+  /// Port operation `send_request`.
+  fn send_request(req: HttpRequestMeta) -> HttpResponseMeta
+  /// Port operation `read_response`.
+  fn read_response(conn_id: Int) -> HttpResponseMeta
+  /// Port operation `accept_request`.
+  fn accept_request(listener_id: Int) -> HttpRequestMeta
+  /// Port operation `write_response`.
+  fn write_response(conn_id: Int, resp: HttpResponseMeta) -> Int
 }
 
-fn default_handle() -> HttpHandle {
-  HttpHandle { id: 1, epoch: 1 }
+/// Returns conservative default HTTP request/response resource limits.
+fn default_http_limits() -> HttpLimits {
+  bind lim = HttpLimits {
+    max_headers: 64,
+    max_body_bytes: 10485760,
+    timeout_ms: 30000
+  }
+  keep pos_headers: lim.max_headers > 0
+  keep pos_timeout: lim.timeout_ms > 0
+  lim
+}
+
+/// Returns true iff `method` is a recognized HTTP method tag (1..6).
+fn is_valid_method(method: Int) -> Bool {
+  when method < 1 {
+    false
+  } else {
+    method <= 6
+  }
+}
+
+/// Returns true iff `status` is a valid HTTP status code (100..599).
+fn is_valid_status(status: Int) -> Bool {
+  when status < 100 {
+    false
+  } else {
+    status <= 599
+  }
+}
+
+/// Returns true iff `status` is a 2xx success code (200..299).
+fn is_success_status(status: Int) -> Bool {
+  when status < 200 {
+    false
+  } else {
+    status <= 299
+  }
+}
+
+/// Returns true iff `status` represents a transient retryable HTTP condition.
+fn is_retryable_status(status: Int) -> Bool {
+  when status == 408 {
+    true
+  } else when status == 429 {
+    true
+  } else when status == 500 {
+    true
+  } else when status == 502 {
+    true
+  } else when status == 503 {
+    true
+  } else {
+    status == 504
+  }
+}
+
+/// Returns true iff the HTTP request metadata satisfies protocol and resource limits.
+fn is_request_within_limits(req: HttpRequestMeta, lim: HttpLimits) -> Bool {
+  when is_valid_method(req.method) {
+    when req.proto_major < 1 {
+      false
+    } else when req.proto_major > 3 {
+      false
+    } else when req.header_count < 0 {
+      false
+    } else when req.header_count > lim.max_headers {
+      false
+    } else when req.content_len < 0 {
+      false
+    } else {
+      req.content_len <= lim.max_body_bytes
+    }
+  } else {
+    false
+  }
+}
+
+/// Returns true iff the HTTP response metadata carries a valid status and bounded headers/body.
+fn is_response_within_limits(resp: HttpResponseMeta, lim: HttpLimits) -> Bool {
+  when is_valid_status(resp.status) {
+    when resp.header_count < 0 {
+      false
+    } else when resp.header_count > lim.max_headers {
+      false
+    } else when resp.body_len < 0 {
+      false
+    } else {
+      resp.body_len <= lim.max_body_bytes
+    }
+  } else {
+    false
+  }
 }

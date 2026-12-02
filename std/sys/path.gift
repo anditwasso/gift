@@ -1,17 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.path — Normalized cross-platform path manipulation
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type PathHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Normalized path metadata tracking byte length, segment depth, and traversal flags.
+type PathMeta {
+  byte_len: Int
+  segment_count: Int
+  is_abs: Int
+  has_traversal: Int
 }
 
+/// Path validation policy bounding byte length, directory depth, and absolute paths.
+type PathPolicy {
+  max_bytes: Int
+  max_depth: Int
+  allow_abs: Int
+}
+
+/// Pure path normalization and canonicalization port.
 port PathPort {
-  fn version() -> I64
-  fn check_ready(h: PathHandle) -> Bool
+  /// Port operation `normalize`.
+  fn normalize(path_id: Int) -> PathMeta
+  /// Port operation `join_segments`.
+  fn join_segments(base_id: Int, child_id: Int) -> PathMeta
+  /// Port operation `canonicalize`.
+  fn canonicalize(path_id: Int) -> PathMeta
 }
 
-fn default_handle() -> PathHandle {
-  PathHandle { id: 1, epoch: 1 }
+/// Returns conservative cross-platform path limits (4096 bytes, 64 segments, relative-only).
+fn default_path_policy() -> PathPolicy {
+  bind p = PathPolicy {
+    max_bytes: 4096,
+    max_depth: 64,
+    allow_abs: 0
+  }
+  keep pos_bytes: p.max_bytes > 0
+  keep pos_depth: p.max_depth > 0
+  p
+}
+
+/// Returns true iff `byte` is a POSIX ('/' = 47) or Windows ('\\' = 92) path separator.
+fn is_path_separator(byte: Int) -> Bool {
+  when byte == 47 {
+    true
+  } else {
+    byte == 92
+  }
+}
+
+/// Returns true iff `byte` is a printable non-NUL ASCII path character (32..126).
+fn is_safe_path_byte(byte: Int) -> Bool {
+  when byte < 32 {
+    false
+  } else {
+    byte <= 126
+  }
+}
+
+/// Returns true iff `meta` is a traversal-free relative path satisfying `policy`.
+fn is_safe_relative(meta: PathMeta, policy: PathPolicy) -> Bool {
+  when meta.byte_len < 0 {
+    false
+  } else when meta.segment_count < 0 {
+    false
+  } else when meta.is_abs != 0 {
+    false
+  } else when meta.has_traversal != 0 {
+    false
+  } else when meta.byte_len > policy.max_bytes {
+    false
+  } else {
+    meta.segment_count <= policy.max_depth
+  }
+}
+
+/// Returns true iff `child` can be safely joined onto `base` without exceeding `policy`.
+fn can_join_path(base: PathMeta, child: PathMeta, policy: PathPolicy) -> Bool {
+  when is_safe_relative(child, policy) {
+    when base.has_traversal != 0 {
+      false
+    } else when base.byte_len < 0 {
+      false
+    } else when base.segment_count < 0 {
+      false
+    } else when base.byte_len + 1 + child.byte_len > policy.max_bytes {
+      false
+    } else {
+      base.segment_count + child.segment_count <= policy.max_depth
+    }
+  } else {
+    false
+  }
+}
+
+/// Computes the combined path metadata after joining a validated relative `child` onto `base`.
+fn joined_path_meta(base: PathMeta, child: PathMeta, policy: PathPolicy) -> PathMeta {
+  always no_base_traversal: base.has_traversal == 0
+  always no_child_traversal: child.has_traversal == 0
+  always relative_child: child.is_abs == 0
+  always bounded_bytes: base.byte_len + 1 + child.byte_len <= policy.max_bytes
+  always bounded_depth: base.segment_count + child.segment_count <= policy.max_depth
+  never traversal_introduced: child.has_traversal != 0
+  bind next = PathMeta {
+    byte_len: base.byte_len + 1 + child.byte_len,
+    segment_count: base.segment_count + child.segment_count,
+    is_abs: base.is_abs,
+    has_traversal: 0
+  }
+  keep within_max_bytes: next.byte_len <= policy.max_bytes
+  keep within_max_depth: next.segment_count <= policy.max_depth
+  next
 }

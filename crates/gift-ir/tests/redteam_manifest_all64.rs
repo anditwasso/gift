@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Wave 7 Final v0.2.0 Closure: Cargo-compiled integration test verifying
+//! v0.2.0 Verification Closure: Cargo-compiled integration test verifying
 //! 64/64 red-team manifest completeness (`RT-01`..`RT-64`) and full gap-free
 //! coverage across all 5 wave spec files (`tests/redteam/rt_wave1_spec.rs`..
 //! `tests/redteam/rt_wave5_spec.rs`).
@@ -370,7 +370,11 @@ fn load_manifest_vector_ids(root: &Path) -> BTreeSet<String> {
         *domain_counts.entry(domain.to_string()).or_insert(0) += 1;
     }
 
-    assert_eq!(domain_counts.len(), 8, "manifest must have 8 domains D1..D8");
+    assert_eq!(
+        domain_counts.len(),
+        8,
+        "manifest must have 8 domains D1..D8"
+    );
     for d in 1..=8 {
         let key = format!("D{d}");
         assert_eq!(

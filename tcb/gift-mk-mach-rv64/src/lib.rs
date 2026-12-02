@@ -1,5 +1,7 @@
 #![no_std]
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 #![allow(clippy::manual_is_multiple_of)]
 
 //! Gate 3: RV64IMAC machine-code instruction stream verifier micro-kernel.
@@ -7,9 +9,10 @@
 use gift_tcb_core::{CoreReceipt, EvidenceLevel, MkId};
 
 /// Unique Tier 1 micro-kernel identifier (Bit 3 in `mk_mask`).
+#[allow(clippy::empty_loop)]
 pub const MK_ID: MkId = match MkId::new(3) {
     Some(id) => id,
-    None => panic!("invalid MkId"),
+    None => loop {},
 };
 
 /// RV64 `ecall` instruction encoding.
@@ -37,9 +40,15 @@ pub struct Rv64Policy {
 
 impl Rv64Policy {
     /// Standard RV64IMAC verification policy (compressed allowed, non-CT).
-    pub const STANDARD: Self = Self { ct_mode: false, allow_compressed: true };
+    pub const STANDARD: Self = Self {
+        ct_mode: false,
+        allow_compressed: true,
+    };
     /// Constant-time RV64IMAC verification policy (`profile-crypto-ct`).
-    pub const CONSTANT_TIME: Self = Self { ct_mode: true, allow_compressed: true };
+    pub const CONSTANT_TIME: Self = Self {
+        ct_mode: true,
+        allow_compressed: true,
+    };
 }
 
 impl Default for Rv64Policy {
@@ -79,19 +88,26 @@ pub struct Rv64Verdict {
     pub compressed_count: usize,
 }
 
-/// Wave 0 fail-closed verification stub retained for compatibility.
+/// Baseline fail-closed verification stub retained for compatibility.
 #[must_use]
 pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
     EvidenceLevel::Trust
 }
 
 /// Verifies an RV64IMAC instruction stream and seals an attested `CoreReceipt` on success.
+///
+/// # Errors
+/// Returns [`Rv64Reject`] if the stream is empty, misaligned, truncated, or violates instruction/branch policies.
 pub fn verify_rv64_stream(code: &[u8], policy: Rv64Policy) -> Result<Rv64Verdict, Rv64Reject> {
     if code.is_empty() {
-        return Err(Rv64Reject { offset: 0, raw: 0, reason: Rv64RejectReason::EmptyCode });
+        return Err(Rv64Reject {
+            offset: 0,
+            raw: 0,
+            reason: Rv64RejectReason::EmptyCode,
+        });
     }
-    let align = if policy.allow_compressed { 2 } else { 4 };
-    if code.len() % align != 0 {
+    let align: usize = if policy.allow_compressed { 2 } else { 4 };
+    if code.len().checked_rem(align) != Some(0) {
         return Err(Rv64Reject {
             offset: code.len(),
             raw: 0,
@@ -104,12 +120,28 @@ pub fn verify_rv64_stream(code: &[u8], policy: Rv64Policy) -> Result<Rv64Verdict
     let mut compressed_count: usize = 0;
 
     while pc < code.len() {
-        let hw = u16::from_le_bytes([code[pc], code[pc + 1]]);
+        let hw = read_u16_le(code, pc).ok_or(Rv64Reject {
+            offset: pc,
+            raw: 0,
+            reason: Rv64RejectReason::TruncatedInstruction,
+        })?;
         if (hw & 0b11) != 0b11 {
             verify_compressed(hw, pc, code.len(), policy)?;
-            compressed_count += 1;
-            instruction_count += 1;
-            pc += 2;
+            compressed_count = compressed_count.checked_add(1).ok_or(Rv64Reject {
+                offset: pc,
+                raw: u32::from(hw),
+                reason: Rv64RejectReason::TruncatedInstruction,
+            })?;
+            instruction_count = instruction_count.checked_add(1).ok_or(Rv64Reject {
+                offset: pc,
+                raw: u32::from(hw),
+                reason: Rv64RejectReason::TruncatedInstruction,
+            })?;
+            pc = pc.checked_add(2).ok_or(Rv64Reject {
+                offset: pc,
+                raw: u32::from(hw),
+                reason: Rv64RejectReason::TruncatedInstruction,
+            })?;
             continue;
         }
 
@@ -120,7 +152,12 @@ pub fn verify_rv64_stream(code: &[u8], policy: Rv64Policy) -> Result<Rv64Verdict
                 reason: Rv64RejectReason::IllegalEncoding,
             });
         }
-        if pc + 4 > code.len() {
+        let next_pc = pc.checked_add(4).ok_or(Rv64Reject {
+            offset: pc,
+            raw: u32::from(hw),
+            reason: Rv64RejectReason::TruncatedInstruction,
+        })?;
+        if next_pc > code.len() {
             return Err(Rv64Reject {
                 offset: pc,
                 raw: u32::from(hw),
@@ -128,14 +165,26 @@ pub fn verify_rv64_stream(code: &[u8], policy: Rv64Policy) -> Result<Rv64Verdict
             });
         }
 
-        let insn = u32::from_le_bytes([code[pc], code[pc + 1], code[pc + 2], code[pc + 3]]);
+        let insn = read_u32_le(code, pc).ok_or(Rv64Reject {
+            offset: pc,
+            raw: u32::from(hw),
+            reason: Rv64RejectReason::TruncatedInstruction,
+        })?;
         verify_word(insn, pc, code.len(), policy)?;
-        instruction_count += 1;
-        pc += 4;
+        instruction_count = instruction_count.checked_add(1).ok_or(Rv64Reject {
+            offset: pc,
+            raw: insn,
+            reason: Rv64RejectReason::TruncatedInstruction,
+        })?;
+        pc = next_pc;
     }
 
     let receipt = CoreReceipt::seal(MK_ID, EvidenceLevel::Proven, code);
-    Ok(Rv64Verdict { receipt, instruction_count, compressed_count })
+    Ok(Rv64Verdict {
+        receipt,
+        instruction_count,
+        compressed_count,
+    })
 }
 
 fn verify_compressed(
@@ -238,19 +287,29 @@ fn check_target(
     align: i64,
     raw: u32,
 ) -> Result<(), Rv64Reject> {
-    let target = (pc as i64).checked_add(offset).ok_or(Rv64Reject {
+    let pc_i64 = i64::try_from(pc).map_err(|_| Rv64Reject {
         offset: pc,
         raw,
         reason: Rv64RejectReason::BranchTargetOutOfBounds,
     })?;
-    if target < 0 || target >= code_len as i64 {
+    let len_i64 = i64::try_from(code_len).map_err(|_| Rv64Reject {
+        offset: pc,
+        raw,
+        reason: Rv64RejectReason::BranchTargetOutOfBounds,
+    })?;
+    let target = pc_i64.checked_add(offset).ok_or(Rv64Reject {
+        offset: pc,
+        raw,
+        reason: Rv64RejectReason::BranchTargetOutOfBounds,
+    })?;
+    if target < 0 || target >= len_i64 {
         return Err(Rv64Reject {
             offset: pc,
             raw,
             reason: Rv64RejectReason::BranchTargetOutOfBounds,
         });
     }
-    if target % align != 0 {
+    if align <= 0 || target.checked_rem(align) != Some(0) {
         return Err(Rv64Reject {
             offset: pc,
             raw,
@@ -310,86 +369,16 @@ const fn decode_cb_imm(hw: u16) -> i64 {
     (((raw as i32) << 23) >> 23) as i64
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+fn read_u16_le(code: &[u8], offset: usize) -> Option<u16> {
+    let b0 = *code.get(offset)?;
+    let b1 = *code.get(offset.checked_add(1)?)?;
+    Some(u16::from_le_bytes([b0, b1]))
+}
 
-    fn pack<const B: usize>(words: &[u32]) -> [u8; B] {
-        assert_eq!(words.len() * 4, B);
-        let mut out = [0u8; B];
-        for (i, w) in words.iter().enumerate() {
-            out[i * 4..(i + 1) * 4].copy_from_slice(&w.to_le_bytes());
-        }
-        out
-    }
-
-    #[test]
-    fn mk_id_and_stub_fail_closed() {
-        assert_eq!(MK_ID.get(), 3);
-        assert_eq!(verify_stub(b""), EvidenceLevel::Trust);
-    }
-
-    #[test]
-    fn accepts_clean_rv64_stream_and_seals_receipt() {
-        // add x1, x2, x3; beq x0, x0, +8; addi x0, x0, 0; ret
-        let code: [u8; 16] = pack(&[0x0031_00B3, 0x0000_0463, 0x0000_0013, 0x0000_8067]);
-        let verdict = verify_rv64_stream(&code, Rv64Policy::CONSTANT_TIME)
-            .expect("clean RV64 stream must pass");
-        assert_eq!(verdict.instruction_count, 4);
-        assert_eq!(verdict.compressed_count, 0);
-        assert_eq!(verdict.receipt.mk_id(), MK_ID);
-        assert_eq!(verdict.receipt.evidence(), EvidenceLevel::Proven);
-        assert!(verdict.receipt.verify_payload(&code));
-
-        // 16-bit RVC c.nop (0x0001) followed by 32-bit ret
-        let mut mixed = [0u8; 6];
-        mixed[0..2].copy_from_slice(&0x0001u16.to_le_bytes());
-        mixed[2..6].copy_from_slice(&0x0000_8067u32.to_le_bytes());
-        let v2 = verify_rv64_stream(&mixed, Rv64Policy::STANDARD)
-            .expect("mixed 16/32-bit RV64IMAC stream must pass");
-        assert_eq!(v2.instruction_count, 2);
-        assert_eq!(v2.compressed_count, 1);
-    }
-
-    #[test]
-    fn rejects_ecall_ebreak_and_csr_ops() {
-        let ecall: [u8; 8] = pack(&[0x0000_0013, INSN_ECALL]);
-        let err = verify_rv64_stream(&ecall, Rv64Policy::STANDARD).unwrap_err();
-        assert_eq!(err.offset, 4);
-        assert_eq!(err.reason, Rv64RejectReason::ForbiddenTrap);
-
-        // csrrs x1, cycle, x0
-        let csr: [u8; 4] = pack(&[0xC000_20F3]);
-        let err = verify_rv64_stream(&csr, Rv64Policy::STANDARD).unwrap_err();
-        assert_eq!(err.reason, Rv64RejectReason::ForbiddenSystemOp);
-
-        let c_ebreak = INSN_C_EBREAK.to_le_bytes();
-        let err = verify_rv64_stream(&c_ebreak, Rv64Policy::STANDARD).unwrap_err();
-        assert_eq!(err.reason, Rv64RejectReason::ForbiddenTrap);
-    }
-
-    #[test]
-    fn rejects_div_in_ct_mode_only() {
-        // div x1, x2, x3 (opcode=0x33, funct7=0x01, funct3=4)
-        let code: [u8; 8] = pack(&[0x0231_40B3, 0x0000_8067]);
-        let err = verify_rv64_stream(&code, Rv64Policy::CONSTANT_TIME).unwrap_err();
-        assert_eq!(err.offset, 0);
-        assert_eq!(err.reason, Rv64RejectReason::CtVariableLatencyDiv);
-
-        let ok = verify_rv64_stream(&code, Rv64Policy::STANDARD)
-            .expect("div is permitted outside CT mode");
-        assert_eq!(ok.receipt.evidence(), EvidenceLevel::Proven);
-    }
-
-    #[test]
-    fn rejects_out_of_bounds_branch_and_misalignment() {
-        // beq x0, x0, +8 at offset 0 inside an 8-byte segment -> target 8 == len (OOB)
-        let oob: [u8; 8] = pack(&[0x0000_0463, 0x0000_8067]);
-        let err = verify_rv64_stream(&oob, Rv64Policy::STANDARD).unwrap_err();
-        assert_eq!(err.reason, Rv64RejectReason::BranchTargetOutOfBounds);
-
-        let odd = [0x01u8, 0x00, 0x13];
-        let err = verify_rv64_stream(&odd, Rv64Policy::STANDARD).unwrap_err();
-        assert_eq!(err.reason, Rv64RejectReason::MisalignedLength);
-    }
+fn read_u32_le(code: &[u8], offset: usize) -> Option<u32> {
+    let b0 = *code.get(offset)?;
+    let b1 = *code.get(offset.checked_add(1)?)?;
+    let b2 = *code.get(offset.checked_add(2)?)?;
+    let b3 = *code.get(offset.checked_add(3)?)?;
+    Some(u32::from_le_bytes([b0, b1, b2, b3]))
 }

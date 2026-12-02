@@ -2,6 +2,7 @@
 name = "gift-verify"
 description = "Layer 2 formal verification micro-kernel: deterministic op_count/rlimit VerifyBudget (no wall-clock), SolverBackend, and VerifyOutcome"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

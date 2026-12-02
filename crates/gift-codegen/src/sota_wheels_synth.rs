@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
-//! Effect-driven Zone C `sota-wheels` (21/21 world-standard Rust crate) synthesizer
+// SPDX-License-Identifier: MPL-2.0
+//! Effect-driven Zone C vetted industrial Rust crate synthesizer (21/21 core crates)
 //! plus the 5 audited Bytecode Alliance Cranelift Tier-2 compiler backend wheels
 //! (26 audited wheels total) and the 16 live-wired workspace industrial crates.
 //! Enforces Gift's 4-Tier Anti-NIH Constitution: Tier 0/1 stays zero-dep; Tier 2
@@ -20,7 +21,7 @@ pub enum WheelTier {
     DevTest,
 }
 
-/// Static catalog entry for one of Gift's audited `sota-wheels` crates.
+/// Static catalog entry for one of Gift's audited Zone C industrial crates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SotaWheelSpec {
     pub crate_name: &'static str,
@@ -46,40 +47,216 @@ macro_rules! wheel {
     };
 }
 
-/// Canonical 21/21 `sota-wheels` registry matching
+/// Canonical 21/21 Zone C industrial crate registry matching
 /// `docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md` §3.1.
 pub const SOTA_WHEELS_REGISTRY: [SotaWheelSpec; 21] = [
-    wheel!("logos", "0.14", "", true, Tier2Tooling, "lexer", ["CompilerFrontend"]),
-    wheel!("rowan", "0.15", "", true, Tier2Tooling, "cst", ["CompilerFrontend"]),
-    wheel!("salsa", "0.18", "", true, Tier2Tooling, "incremental", ["CompilerFrontend", "Lsp"]),
+    wheel!(
+        "logos",
+        "0.14",
+        "",
+        true,
+        Tier2Tooling,
+        "lexer",
+        ["CompilerFrontend"]
+    ),
+    wheel!(
+        "rowan",
+        "0.15",
+        "",
+        true,
+        Tier2Tooling,
+        "cst",
+        ["CompilerFrontend"]
+    ),
+    wheel!(
+        "salsa",
+        "0.18",
+        "",
+        true,
+        Tier2Tooling,
+        "incremental",
+        ["CompilerFrontend", "Lsp"]
+    ),
     wheel!("lsp-server", "0.7", "", true, Tier2Tooling, "lsp", ["Lsp"]),
     wheel!("lsp-types", "0.97", "", true, Tier2Tooling, "lsp", ["Lsp"]),
-    wheel!("miette", "7", "fancy", true, Tier2Tooling, "diagnostics", ["Cli"]),
+    wheel!(
+        "miette",
+        "7",
+        "fancy",
+        true,
+        Tier2Tooling,
+        "diagnostics",
+        ["Cli"]
+    ),
     wheel!("clap", "4", "derive", true, Tier2Tooling, "cli", ["Cli"]),
-    wheel!("toml", "0.8", "", true, Tier2Tooling, "manifest", ["Pkg", "Config"]),
-    wheel!("pubgrub", "0.2", "", true, Tier2Tooling, "pkg-solver", ["Pkg"]),
-    wheel!("blake3", "1.5", "", true, Tier1Bridge, "hashing", ["Crypto", "Hash", "Audit"]),
-    wheel!("subtle", "2.6", "", false, Tier1Bridge, "constant-time", ["Crypto", "Secret", "Auth"]),
-    wheel!("ciborium", "0.2", "", true, Tier3ZoneC, "cbor-wire", ["Codec", "Wire", "Events"]),
-    wheel!("rust_decimal", "1.36", "", true, Tier3ZoneC, "finance-decimal", ["Ledger", "Money", "Decimal"]),
-    wheel!("jiff", "0.1", "", true, Tier3ZoneC, "timezone-calendar", ["Clock", "Time", "Cron"]),
-    wheel!("tokio", "1", "rt-multi-thread, macros, sync, time", false, Tier3ZoneC, "async-runtime", ["Async", "Net", "Http", "Grpc", "Db", "Io"]),
-    wheel!("reqwest", "0.12", "rustls-tls, json", false, Tier3ZoneC, "http-client", ["Http", "Net", "Ai"]),
+    wheel!(
+        "toml",
+        "0.8",
+        "",
+        true,
+        Tier2Tooling,
+        "manifest",
+        ["Pkg", "Config"]
+    ),
+    wheel!(
+        "pubgrub",
+        "0.2",
+        "",
+        true,
+        Tier2Tooling,
+        "pkg-solver",
+        ["Pkg"]
+    ),
+    wheel!(
+        "blake3",
+        "1.5",
+        "",
+        true,
+        Tier1Bridge,
+        "hashing",
+        ["Crypto", "Hash", "Audit"]
+    ),
+    wheel!(
+        "subtle",
+        "2.6",
+        "",
+        false,
+        Tier1Bridge,
+        "constant-time",
+        ["Crypto", "Secret", "Auth"]
+    ),
+    wheel!(
+        "ciborium",
+        "0.2",
+        "",
+        true,
+        Tier3ZoneC,
+        "cbor-wire",
+        ["Codec", "Wire", "Events"]
+    ),
+    wheel!(
+        "rust_decimal",
+        "1.36",
+        "",
+        true,
+        Tier3ZoneC,
+        "finance-decimal",
+        ["Ledger", "Money", "Decimal"]
+    ),
+    wheel!(
+        "jiff",
+        "0.1",
+        "",
+        true,
+        Tier3ZoneC,
+        "timezone-calendar",
+        ["Clock", "Time", "Cron"]
+    ),
+    wheel!(
+        "tokio",
+        "1",
+        "rt-multi-thread, macros, sync, time",
+        false,
+        Tier3ZoneC,
+        "async-runtime",
+        ["Async", "Net", "Http", "Grpc", "Db", "Io"]
+    ),
+    wheel!(
+        "reqwest",
+        "0.12",
+        "rustls-tls, json",
+        false,
+        Tier3ZoneC,
+        "http-client",
+        ["Http", "Net", "Ai"]
+    ),
     wheel!("tonic", "0.12", "", true, Tier3ZoneC, "grpc", ["Grpc"]),
-    wheel!("sqlx", "0.8", "runtime-tokio, postgres", false, Tier3ZoneC, "sql-postgres", ["Db", "Sql", "Storage"]),
-    wheel!("rustls", "0.23", "", true, Tier3ZoneC, "tls", ["Tls", "Http", "Net"]),
-    wheel!("jsonwebtoken", "9", "", true, Tier3ZoneC, "jwt-auth", ["Auth", "Jwt"]),
-    wheel!("proptest", "1.5", "", true, DevTest, "property-testing", ["Test"]),
+    wheel!(
+        "sqlx",
+        "0.8",
+        "runtime-tokio, postgres",
+        false,
+        Tier3ZoneC,
+        "sql-postgres",
+        ["Db", "Sql", "Storage"]
+    ),
+    wheel!(
+        "rustls",
+        "0.23",
+        "",
+        true,
+        Tier3ZoneC,
+        "tls",
+        ["Tls", "Http", "Net"]
+    ),
+    wheel!(
+        "jsonwebtoken",
+        "9",
+        "",
+        true,
+        Tier3ZoneC,
+        "jwt-auth",
+        ["Auth", "Jwt"]
+    ),
+    wheel!(
+        "proptest",
+        "1.5",
+        "",
+        true,
+        DevTest,
+        "property-testing",
+        ["Test"]
+    ),
 ];
 
 /// Optional Tier-2 Bytecode Alliance Cranelift industrial compiler backend wheels
 /// gated behind the explicit `CompilerBackend` effect/category.
 pub const COMPILER_BACKEND_WHEELS: [SotaWheelSpec; 5] = [
-    wheel!("cranelift-codegen", "0.116", "", true, Tier2Tooling, "compiler-backend-codegen", ["CompilerBackend"]),
-    wheel!("cranelift-frontend", "0.116", "", true, Tier2Tooling, "compiler-backend-frontend", ["CompilerBackend"]),
-    wheel!("cranelift-module", "0.116", "", true, Tier2Tooling, "compiler-backend-module", ["CompilerBackend"]),
-    wheel!("cranelift-object", "0.116", "", true, Tier2Tooling, "compiler-backend-object", ["CompilerBackend"]),
-    wheel!("target-lexicon", "0.13", "", true, Tier2Tooling, "compiler-backend-target", ["CompilerBackend"]),
+    wheel!(
+        "cranelift-codegen",
+        "0.116",
+        "",
+        true,
+        Tier2Tooling,
+        "compiler-backend-codegen",
+        ["CompilerBackend"]
+    ),
+    wheel!(
+        "cranelift-frontend",
+        "0.116",
+        "",
+        true,
+        Tier2Tooling,
+        "compiler-backend-frontend",
+        ["CompilerBackend"]
+    ),
+    wheel!(
+        "cranelift-module",
+        "0.116",
+        "",
+        true,
+        Tier2Tooling,
+        "compiler-backend-module",
+        ["CompilerBackend"]
+    ),
+    wheel!(
+        "cranelift-object",
+        "0.116",
+        "",
+        true,
+        Tier2Tooling,
+        "compiler-backend-object",
+        ["CompilerBackend"]
+    ),
+    wheel!(
+        "target-lexicon",
+        "0.13",
+        "",
+        true,
+        Tier2Tooling,
+        "compiler-backend-target",
+        ["CompilerBackend"]
+    ),
 ];
 
 /// Registry of all 16 live-wired industrial crates currently integrated in the
@@ -170,10 +347,9 @@ pub const LIVE_WORKSPACE_WHEELS: &[(&str, &str, &str)] = &[
 ];
 
 /// Total count of audited wheels across the 21 runtime/tooling registry and 5 Cranelift backend wheels.
-pub const AUDITED_WHEELS_TOTAL: usize =
-    SOTA_WHEELS_REGISTRY.len() + COMPILER_BACKEND_WHEELS.len();
+pub const AUDITED_WHEELS_TOTAL: usize = SOTA_WHEELS_REGISTRY.len() + COMPILER_BACKEND_WHEELS.len();
 
-/// Iterates over all 26 audited wheels (21 core `sota-wheels` + 5 Cranelift compiler backend wheels).
+/// Iterates over all 26 audited crates (21 core Zone C crates + 5 Cranelift compiler backend crates).
 pub fn all_audited_wheels() -> impl Iterator<Item = &'static SotaWheelSpec> {
     SOTA_WHEELS_REGISTRY
         .iter()
@@ -188,11 +364,14 @@ pub struct ZoneCWheelPlan {
     pub dev_dependencies: String,
 }
 
-/// Computes the minimal effect-pruned Zone C `sota-wheels` dependency set for `module`.
+/// Computes the minimal effect-pruned Zone C industrial dependency set for `module`.
 #[must_use]
 pub fn plan_zone_c_wheels(module: &UpqModule) -> ZoneCWheelPlan {
-    let mut active_effects: BTreeSet<String> =
-        module.effect_names.iter().map(|e| e.to_ascii_lowercase()).collect();
+    let mut active_effects: BTreeSet<String> = module
+        .effect_names
+        .iter()
+        .map(|e| e.to_ascii_lowercase())
+        .collect();
     for ty in &module.types {
         let lower = ty.name.to_ascii_lowercase();
         for hint in ["ledger", "secret"] {
@@ -233,8 +412,11 @@ pub fn plan_zone_c_wheels(module: &UpqModule) -> ZoneCWheelPlan {
 /// declares the `CompilerBackend` effect.
 #[must_use]
 pub fn plan_compiler_backend_wheels(module: &UpqModule) -> ZoneCWheelPlan {
-    let active_effects: BTreeSet<String> =
-        module.effect_names.iter().map(|e| e.to_ascii_lowercase()).collect();
+    let active_effects: BTreeSet<String> = module
+        .effect_names
+        .iter()
+        .map(|e| e.to_ascii_lowercase())
+        .collect();
 
     let (mut selected, mut deps) = (Vec::new(), String::new());
     for spec in &COMPILER_BACKEND_WHEELS {
@@ -278,145 +460,5 @@ fn format_cargo_dep_line(out: &mut String, spec: &SotaWheelSpec) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn registry_contains_exact_21_sota_wheels() {
-        assert_eq!(SOTA_WHEELS_REGISTRY.len(), 21);
-        let unique: BTreeSet<&str> = SOTA_WHEELS_REGISTRY.iter().map(|s| s.crate_name).collect();
-        assert_eq!(unique.len(), 21);
-    }
-
-    #[test]
-    fn pure_module_injects_zero_zone_c_wheels() {
-        let plan = plan_zone_c_wheels(&UpqModule::new("pure_math"));
-        assert!(plan.selected_wheels.is_empty());
-        assert!(plan.cargo_toml_dependencies.is_empty());
-        assert!(plan.dev_dependencies.contains("proptest"));
-    }
-
-    #[test]
-    fn effect_pruned_zone_c_injects_exact_audited_wheels() {
-        let mut module = UpqModule::new("payment_service");
-        module.effect_names.extend(["Http", "Db", "Auth", "Clock"].map(String::from));
-        let plan = plan_zone_c_wheels(&module);
-        let names: BTreeSet<&str> = plan.selected_wheels.iter().map(|w| w.crate_name).collect();
-        for req in ["tokio", "reqwest", "rustls", "sqlx", "jsonwebtoken", "jiff", "subtle"] {
-            assert!(names.contains(req));
-        }
-        assert!(!names.contains("tonic"));
-        assert!(!names.contains("ciborium"));
-        assert!(plan.cargo_toml_dependencies.contains("default-features = false"));
-    }
-
-    #[test]
-    fn compiler_backend_catalog_contains_5_cranelift_wheels_and_26_total() {
-        assert_eq!(COMPILER_BACKEND_WHEELS.len(), 5);
-        assert_eq!(AUDITED_WHEELS_TOTAL, 26);
-
-        let backend_names: Vec<&str> = COMPILER_BACKEND_WHEELS.iter().map(|s| s.crate_name).collect();
-        for expected in [
-            "cranelift-codegen",
-            "cranelift-frontend",
-            "cranelift-module",
-            "cranelift-object",
-            "target-lexicon",
-        ] {
-            assert!(backend_names.contains(&expected));
-        }
-
-        for spec in &COMPILER_BACKEND_WHEELS {
-            assert_eq!(spec.tier, WheelTier::Tier2Tooling);
-            assert!(spec.trigger_effects.contains(&"CompilerBackend"));
-        }
-
-        let all_unique: BTreeSet<&str> = all_audited_wheels().map(|s| s.crate_name).collect();
-        assert_eq!(all_unique.len(), 26);
-    }
-
-    #[test]
-    fn compiler_backend_wheels_stay_quarantined_from_zone_c() {
-        let pure_plan = plan_compiler_backend_wheels(&UpqModule::new("pure_math"));
-        assert!(pure_plan.selected_wheels.is_empty());
-        assert!(pure_plan.cargo_toml_dependencies.is_empty());
-
-        let mut backend_mod = UpqModule::new("gift_cranelift_jit");
-        backend_mod.effect_names.push(String::from("CompilerBackend"));
-
-        let zone_c = plan_zone_c_wheels(&backend_mod);
-        assert!(zone_c.selected_wheels.is_empty());
-        assert!(zone_c.cargo_toml_dependencies.is_empty());
-
-        let backend_plan = plan_compiler_backend_wheels(&backend_mod);
-        assert_eq!(backend_plan.selected_wheels.len(), 5);
-        for expected in [
-            "cranelift-codegen",
-            "cranelift-frontend",
-            "cranelift-module",
-            "cranelift-object",
-            "target-lexicon",
-        ] {
-            assert!(backend_plan.cargo_toml_dependencies.contains(expected));
-        }
-    }
-
-    #[test]
-    fn live_workspace_wheels_registry_is_complete_and_quarantined_from_wall2_tcb() {
-        assert_eq!(LIVE_WORKSPACE_WHEELS.len(), 16);
-
-        let names: Vec<&str> = LIVE_WORKSPACE_WHEELS.iter().map(|&(name, _, _)| name).collect();
-        let unique: BTreeSet<&str> = names.iter().copied().collect();
-        assert_eq!(unique.len(), 16);
-
-        for expected in [
-            "cranelift-codegen",
-            "cranelift-frontend",
-            "cranelift-module",
-            "cranelift-object",
-            "target-lexicon",
-            "object",
-            "wasm-encoder",
-            "wasmparser",
-            "egg",
-            "blake3",
-            "serde",
-            "serde_json",
-            "lsp-types",
-            "toml",
-            "clap",
-            "miette",
-        ] {
-            assert!(names.contains(&expected), "missing live workspace wheel: {expected}");
-        }
-
-        let forbidden_tcb = ["gift-tcb-core", "gift-verifier", "gift-verdict-mux"];
-        let allowed_hosts = [
-            "gift-codegen",
-            "gift-ir",
-            "gift-lsp",
-            "gift-ops-core",
-            "giftc",
-        ];
-
-        for &(wheel_crate, workspace_crate, tier_role) in LIVE_WORKSPACE_WHEELS {
-            assert!(!wheel_crate.is_empty());
-            assert!(!workspace_crate.is_empty());
-            assert!(
-                tier_role.starts_with("Tier1Bridge:") || tier_role.starts_with("Tier2Tooling:"),
-                "unexpected tier prefix for {wheel_crate}: {tier_role}"
-            );
-
-            for host in workspace_crate.split(',').map(str::trim) {
-                assert!(
-                    !forbidden_tcb.contains(&host) && !host.starts_with("gift-mk-"),
-                    "live workspace wheel {wheel_crate} must not touch Wall 2 TCB crate {host}"
-                );
-                assert!(
-                    allowed_hosts.contains(&host),
-                    "unexpected host workspace crate {host} for {wheel_crate}"
-                );
-            }
-        }
-    }
-}
+#[path = "sota_wheels_synth_tests.rs"]
+mod tests;

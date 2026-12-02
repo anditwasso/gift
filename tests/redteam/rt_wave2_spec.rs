@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Wave 2 Red-Team Specification & Manifest Verification (`RT-17`..=`RT-40`).
+//! Red-Team Specification & Manifest Verification (`RT-17`..=`RT-40`).
 //!
 //! Directly mapped 1:1 to `spec/machine/redteam_64_manifest.json`
 //! (Domains D3, D4, and D5) and `spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md`.
@@ -409,7 +409,7 @@ fn wave2_vectors_sync_1_to_1_with_redteam_64_manifest() {
     let diags = fs::read_to_string(root.join("spec/machine/diagnostics_v1.json"))
         .expect("read diagnostics_v1.json");
     let vectors = wave2_redteam_vectors();
-    assert_eq!(vectors.len(), 24, "Wave 2 must cover RT-17..=RT-40");
+    assert_eq!(vectors.len(), 24, "Tier 2 must cover RT-17..=RT-40");
 
     let mut seen_ids = BTreeSet::new();
     for (idx, v) in vectors.iter().enumerate() {
@@ -469,7 +469,7 @@ fn wave2_vectors_sync_1_to_1_with_redteam_64_manifest() {
             assert_eq!(
                 v.expected_oracle,
                 ExpectedOracle::Pass,
-                "{}: NONE error code in Wave 2 must use O-PASS",
+                "{}: NONE error code in Tier 2 must use O-PASS",
                 v.id
             );
         }

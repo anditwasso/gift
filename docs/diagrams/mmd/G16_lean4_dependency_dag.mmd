@@ -1,0 +1,48 @@
+%% Source: proofs/README.md + proofs/THEOREM_INDEX.md + proofs/lean4/Gift.lean
+flowchart TB
+    subgraph FOUND["Foundation Layers (T1 Abstract Models)"]
+        direction LR
+        CORE["Core Domain<br/>Type Soundness · MVS-2A<br/>Multiplicity &amp; Range Algebra"]
+        FRONT["Frontend Domain<br/>21-Word LL(1) Grammar<br/>JPI5 Inference · Selective Control"]
+    end
+
+    subgraph EXEC["Semantics &amp; Distributed Layers (T1 Abstract Models)"]
+        direction LR
+        SEM["Semantics Domain<br/>Effect Rows · PersistedCps<br/>Outcome4 Lattice · Cost Bounds"]
+        DIST["Distributed Domain<br/>CALM Monotonicity · EpochLens<br/>Raft &amp; BFT Safety Invariants"]
+    end
+
+    subgraph TRUST["Security, Wall 2 &amp; Language Core (T1 Abstract Models)"]
+        direction LR
+        SEC["Security Domain<br/>IFC / TINI · Constant-Time<br/>ZoneC-Safe / ZoneC-UnsafeFFI &amp; Caps"]
+        W2["Wall2 Domain<br/>GFC3 Linear Checker · 12 Microkernels<br/>mk_mask=0x1fff · LRAT · EqChain · I256 Farkas"]
+        V1["V1 Algebra Domain<br/>4+1 Orthogonal Core<br/>Dual-Wall TCB Isolation Laws"]
+    end
+
+    subgraph CLOSURE["Parity, Master Closure &amp; Kernel Audit (T0 / T1)"]
+        direction TB
+        REF["Refinement &amp; T0 Parity Domain<br/>Gfc3WireRefinement · Forward Simulation<br/>28/28 Wall 2 Wire Constants Checked"]
+        INT["Integration Domain<br/>Grand16CellAndParetoMasterTheorem<br/>End-to-End Model Composition"]
+        AUD["Audit Domain: AxiomCheck + GoldenVectors<br/>0 sorry · 0 admit · Only propext / Classical.choice / Quot.sound"]
+    end
+
+    CORE --> SEM
+    FRONT --> SEM
+    CORE --> DIST
+    SEM --> SEC
+    SEM --> W2
+    DIST --> V1
+    SEC --> V1
+    W2 --> REF
+    V1 --> REF
+    V1 --> INT
+    REF --> INT
+    INT --> AUD
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+
+    class CORE,FRONT,SEM,DIST zoneB
+    class SEC,W2,V1,REF zoneB
+    class INT,AUD zoneA

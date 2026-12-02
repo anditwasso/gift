@@ -1,0 +1,17 @@
+%% Source: docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md, docs/guides/POLYGLOT_MIGRATION.md
+%%{init: {'theme': 'base', 'themeVariables': {'quadrant1Fill': '#E3F2FD', 'quadrant2Fill': '#E8F5E9', 'quadrant3Fill': '#ECEFF1', 'quadrant4Fill': '#FFF3E0', 'quadrant1TextFill': '#0D47A1', 'quadrant2TextFill': '#1B5E20', 'quadrant3TextFill': '#263238', 'quadrant4TextFill': '#BF360C', 'quadrantPointFill': '#1565C0', 'quadrantPointTextFill': '#111827', 'quadrantTitleFill': '#1F2937', 'quadrantXAxisTextFill': '#1F2937', 'quadrantYAxisTextFill': '#1F2937'}}}%%
+quadrantChart
+    title Cognitive Tax vs. Static & Formal Verification Depth
+    x-axis "Low Manual Representation Tax" --> "High Manual Representation Tax"
+    y-axis "Runtime / Informal Checks" --> "Deep Static & Formal Guarantees"
+    quadrant-1 "High Assurance, High Tax"
+    quadrant-2 "Pareto Frontier (Selective Control)"
+    quadrant-3 "Low Tax, Runtime Checks"
+    quadrant-4 "Manual Control, Unsafe Defaults"
+    "Gift (Selective Control)": [0.18, 0.88]
+    "Lean 4 / Coq": [0.78, 0.95]
+    "Rust": [0.72, 0.68]
+    "Zig": [0.75, 0.34]
+    "C / C++": [0.89, 0.20]
+    "Go": [0.28, 0.36]
+    "Python": [0.14, 0.16]

@@ -1,4 +1,5 @@
-//! Wave 4 Red-Team Integration Tests: RT-53 .. RT-56 (SecretArena, SIGTERM, DetMap, DST, 58 std.*).
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//! Red-Team Integration Tests: RT-53 .. RT-56 (SecretArena, SIGTERM, DetMap, DST, 58 std.*).
 
 use gift_runtime::det_collections::{DetMap, DetRng};
 use gift_runtime::dst_runtime::SimRuntime;
@@ -74,7 +75,7 @@ fn rt_55_gftrec01_flight_recorder_replay_detects_divergence() {
 
 #[test]
 fn rt_56_58_std_modules_and_fail_closed_capability_gate() {
-    assert_eq!(STD_MODULES.len(), 58);
+    assert_eq!(STD_MODULES.len(), 63);
     let gate = CapabilityGate::deny_all();
     for spec in &STD_MODULES {
         if spec.zone == StdZone::ZoneA {

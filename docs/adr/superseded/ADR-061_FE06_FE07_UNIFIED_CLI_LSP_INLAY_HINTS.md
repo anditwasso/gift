@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../i18n/zh-CN/docs/adr/superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md)
+
 ---
 id: ADR-061
 status: superseded
@@ -6,32 +8,32 @@ discipline: Toolchain/Systems-UX
 axis: Zero-Drift-Projection
 ---
 
-> **状态更新（ADR-068 取代第 1 条的一半）**：本 ADR 把"旧 30 关键字 IR"降级为 `--legacy-ir` 兼容标志；
-> `ADR-068` 已进一步**删除**该标志与整条 30 关键字表层（唯一拒绝码 `E-MIG-LEGACY-SURFACE-REMOVED`）。
-> 本文件保留原裁决文本作为历史记录，现行实施状态统一以 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 与 [`SPEC-M5`](../../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) 为准。
+> **Status Update (`ADR-068` superseded half of Decision 1)**: This ADR demoted the legacy 30-keyword IR to a `--legacy-ir` compatibility flag;
+> `ADR-068` subsequently **removed** both that flag and the entire 30-keyword surface (sole rejection code `E-MIG-LEGACY-SURFACE-REMOVED`).
+> This file preserves the original decision text as a historical record; current normative status is governed by [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) and [`SPEC-M5`](../../archive/README.md#v01-corpus-disposition).
 
-# ADR-061：`FE-06` 统一 `giftc` CLI 与 `FE-07` 原生 LSP `textDocument/inlayHint`
+# ADR-061: `FE-06` Unified `giftc` CLI & `FE-07` Native LSP `textDocument/inlayHint`
 
-- **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M5](../../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)
+- **Status**: Accepted & Locked (Historically; Superseded)
+- **Refined Specification**: [SPEC-M5](../../archive/README.md#v01-corpus-disposition)
 
-## 背景与核心冲突
-同时保留 `giftc check`（旧 30 关键字前端）与 `giftc omega`（统一 3 原语前端）会让人类开发者与 AI 陷入“究竟哪一种才是正式 Gift 语言”的双轨分裂。此外，源码省去位宽与私有类型标注后，审核人必须在编辑器内直接看清合成位宽与证明结论。
+## Context & Core Conflict
+Maintaining both `giftc check` (legacy 30-keyword frontend) and `giftc omega` (unified 3-primitive frontend) forces human developers and AI models into a dual-track split over which surface is the official Gift language. Furthermore, once bitwidths and private type annotations are omitted from source code, reviewers must be able to see synthesized bitwidths and verification verdicts directly inside the editor.
 
-## 裁决方案
-1. **统一单语言 CLI（`FE-06`）**：`giftc check`、`build`、`run`、`fmt`、`lsp`、`test`、`docs-sync` 等全部主命令默认直接使用统一前端（`unified_lexer` $\to$ `unified_cst` $\to$ `unified_direct_lower`）；旧 30 关键字 IR 降格至内部 `--legacy-ir` 兼容标志，彻底消解 `giftc omega` 分裂。
-2. **X 光透视型 LSP（`FE-07`）**：`crates/gift-cli/src/lsp/server.rs` 宣告 `"inlayHintProvider": true` 并响应 `"textDocument/inlayHint"`，在编辑器内无侵入投影推断类型、紧窄化位宽区间（如 `: u8 [0..=255]`）与 `✓ Wall2` 验证标记，同时提供悬停反例与一键修复。
+## Decision
+1. **Unified Single-Language CLI (`FE-06`)**: All primary commands (`giftc check`, `build`, `run`, `fmt`, `lsp`, `test`, `docs-sync`) default directly to the unified frontend (`unified_lexer` $\to$ `unified_cst` $\to$ `unified_direct_lower`); the legacy 30-keyword IR is demoted to an internal `--legacy-ir` compatibility flag, eliminating the `giftc omega` split.
+2. **X-Ray Observability LSP (`FE-07`)**: `crates/gift-cli/src/lsp/server.rs` advertises `"inlayHintProvider": true` and serves `"textDocument/inlayHint"`, non-intrusively projecting inferred types, narrowed bitwidth ranges (e.g., `: u8 [0..=255]`), and `✓ Wall2` verification badges inline in the editor alongside hover counterexamples and one-click quick fixes.
 
-## 被否决方案与最小反例
-- **否决方案 A（保留 `giftc omega` 平行入口）**：持续迫使用户、示例与文档在两种语法间人工搬运。
-- **否决方案 B（强制把 `: u8` 写回源代码）**：摧毁声明零噪音并把位宽调整变成破坏性源码重写。
+## Rejected Alternatives & Minimal Counterexamples
+- **Rejected Alternative A (Retaining parallel `giftc omega` entrypoint)**: Perpetually forces users, examples, and docs to port code manually between two surfaces.
+- **Rejected Alternative B (Forcing `: u8` back into source code)**: Destroys zero-noise declarations and turns bitwidth adjustments into disruptive source rewrites.
 
-## 帕累托最优理由与诚实边界
-达成单一语言心智模型、源码零样板、IDE 零死角可观测性与原有 `--legacy-ir` 兼容测试全绿的兼得局面。
+## Pareto Optimality Rationale & Honesty Boundary
+Achieves a single-language mental model, zero-boilerplate source code, zero-blind-spot IDE observability, and full compatibility across legacy `--legacy-ir` regression tests simultaneously.
 
-## 知识图谱关联边（Knowledge Graph Edges）
-- `[refines]` $\to$ [SPEC-M5](../../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)
+## Knowledge Graph Edges
+- `[refines]` $\to$ [SPEC-M5](../../archive/README.md#v01-corpus-disposition)
 - `[refines]` $\to$ `crates/gift-cli/src/main.rs`
 - `[refines]` $\to$ `crates/gift-cli/src/lsp/server.rs`
 
-> **历史语境说明（`ADR-072` / `ADR-074` 对齐）**：本 ADR 中提及的 `Gift Ω` / `giftc omega` 与旧 30 关键字仅作为废除分裂子品牌时的历史对比语境；现行唯一规范已由 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 统一收敛为单一 Gift v1.0 表层（`16+4+2=22` 关键词、单一 `{ ... }` 块、`150` 条零冲突 LL(1) 产生式）。
+> **Historical Context Note (`ADR-072` / `ADR-074` Alignment)**: References to `Gift Ω` / `giftc omega` and the legacy 30-keyword surface in this ADR serve solely as historical context for retiring the split sub-brand; the sole current specification converged under [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) into a single Gift v1.0 surface (`16+4+2=22` keywords, single `{ ... }` blocks, `150` zero-conflict LL(1) productions).

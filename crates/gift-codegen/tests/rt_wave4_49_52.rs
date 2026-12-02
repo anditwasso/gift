@@ -1,12 +1,13 @@
-//! Wave 4 Red-Team Integration Tests: RT-49 .. RT-52 (6-Lane Direct-IR, NaN, CT, GFABI1).
+// SPDX-License-Identifier: MPL-2.0
+//! Red-Team Integration Tests: RT-49 .. RT-52 (6-Lane Direct-IR, NaN, CT, GFABI1).
 
 #![forbid(unsafe_code)]
 
-use gift_codegen::abi_gfabi1::{AbiField, build_vwt, compute_struct_layout, outcome4_canonical_layout};
-use gift_codegen::ct_closure::{CtFunction, CtOp, CtViolation, run_ct_closure_pass};
-use gift_codegen::lanes::{
-    BackendLane, CANONICAL_F64_NAN_BITS, TrapCode, canonicalize_f64_bits,
+use gift_codegen::abi_gfabi1::{
+    AbiField, build_vwt, compute_struct_layout, outcome4_canonical_layout,
 };
+use gift_codegen::ct_closure::{CtFunction, CtOp, CtViolation, run_ct_closure_pass};
+use gift_codegen::lanes::{BackendLane, CANONICAL_F64_NAN_BITS, TrapCode, canonicalize_f64_bits};
 use gift_codegen::native_isa::{A64Encoder, Rv64Encoder, X86Encoder};
 use gift_codegen::spirv_emit::{SPIRV_MAGIC, compile_module_spirv, validate_spirv_binary};
 use gift_codegen::wasm_emit::{
@@ -80,8 +81,14 @@ fn rt_49_six_lane_zero_rustc_and_r02_nan_canonicalization() {
         assert!(lane.capabilities().deterministic_fp);
     }
     // Signaling NaN and negative payload NaN must collapse to exact canonical quiet NaN
-    assert_eq!(canonicalize_f64_bits(0x7FF0_0000_0000_0001), CANONICAL_F64_NAN_BITS);
-    assert_eq!(canonicalize_f64_bits(0xFFFF_FFFF_FFFF_FFFF), CANONICAL_F64_NAN_BITS);
+    assert_eq!(
+        canonicalize_f64_bits(0x7FF0_0000_0000_0001),
+        CANONICAL_F64_NAN_BITS
+    );
+    assert_eq!(
+        canonicalize_f64_bits(0xFFFF_FFFF_FFFF_FFFF),
+        CANONICAL_F64_NAN_BITS
+    );
     // R-03 BoundsFault trap code must exist at 0x0015
     assert_eq!(TrapCode::from_u16(0x0015), Some(TrapCode::BoundsFault));
 }
@@ -92,7 +99,9 @@ fn rt_50_ct_downward_closure_blocks_indirect_port_and_secret_branches() {
         CtFunction {
             name: "ecdsa_sign".into(),
             is_ct_entry: true,
-            ops: vec![CtOp::DirectCall { callee: "scalar_mul".into() }],
+            ops: vec![CtOp::DirectCall {
+                callee: "scalar_mul".into(),
+            }],
         },
         CtFunction {
             name: "scalar_mul".into(),
@@ -100,17 +109,37 @@ fn rt_50_ct_downward_closure_blocks_indirect_port_and_secret_branches() {
             ops: vec![
                 CtOp::Branch { cond_secret: true },
                 CtOp::Load { index_secret: true },
-                CtOp::DivRem { operand_secret: true },
-                CtOp::IndirectPortCall { port_name: "CurvePort".into() },
+                CtOp::DivRem {
+                    operand_secret: true,
+                },
+                CtOp::IndirectPortCall {
+                    port_name: "CurvePort".into(),
+                },
             ],
         },
     ];
     let res = run_ct_closure_pass(&fns);
     assert!(res.ct_section_functions.contains("scalar_mul"));
-    assert!(res.violations.iter().any(|v| matches!(v, CtViolation::GCt1SecretBranch { .. })));
-    assert!(res.violations.iter().any(|v| matches!(v, CtViolation::GCt2SecretMemIndex { .. })));
-    assert!(res.violations.iter().any(|v| matches!(v, CtViolation::GCt3SecretVarLatencyDiv { .. })));
-    assert!(res.violations.iter().any(|v| matches!(v, CtViolation::GCt4IndirectCallInCt { .. })));
+    assert!(
+        res.violations
+            .iter()
+            .any(|v| matches!(v, CtViolation::GCt1SecretBranch { .. }))
+    );
+    assert!(
+        res.violations
+            .iter()
+            .any(|v| matches!(v, CtViolation::GCt2SecretMemIndex { .. }))
+    );
+    assert!(
+        res.violations
+            .iter()
+            .any(|v| matches!(v, CtViolation::GCt3SecretVarLatencyDiv { .. }))
+    );
+    assert!(
+        res.violations
+            .iter()
+            .any(|v| matches!(v, CtViolation::GCt4IndirectCallInCt { .. }))
+    );
 }
 
 #[test]
@@ -125,8 +154,18 @@ fn rt_51_gfabi1_24b_outcome4_zero_pad_and_zst_sentinel() {
     assert!(build_vwt("Marker", &zst).is_noop_zst);
 
     let rec = compute_struct_layout(&[
-        AbiField { name: "flag".into(), size: 1, align: 1, is_zst: false },
-        AbiField { name: "val".into(), size: 8, align: 8, is_zst: false },
+        AbiField {
+            name: "flag".into(),
+            size: 1,
+            align: 1,
+            is_zst: false,
+        },
+        AbiField {
+            name: "val".into(),
+            size: 8,
+            align: 8,
+            is_zst: false,
+        },
     ]);
     assert_eq!(rec.field_offsets[0].1, 0);
     assert_eq!(rec.field_offsets[1].1, 8);
@@ -170,7 +209,10 @@ fn rt_52_direct_native_wasm_and_spirv_emitters_enforce_hardening() {
     assert_eq!(wasm_info.exports, ["entry"]);
 
     let spv = compile_module_spirv(&module).expect("minimal SPIR-V compute kernel must compile");
-    assert_eq!(u32::from_le_bytes([spv[0], spv[1], spv[2], spv[3]]), SPIRV_MAGIC);
+    assert_eq!(
+        u32::from_le_bytes([spv[0], spv[1], spv[2], spv[3]]),
+        SPIRV_MAGIC
+    );
     let spv_info = validate_spirv_binary(&spv).expect("emitted SPIR-V binary must validate");
     assert_eq!(spv_info.entry_point_count, 1);
 }

@@ -1,9 +1,7 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-!
-# Gift 05: PersistedCps Crash-Recovery Weak Bisimulation, Idempotent Replay,
-# E2 Transactional Outbox Invariant, and Saga Compensation Soundness (Doc 96)
--/
+/-! # Gift 05: PersistedCps Crash-Recovery Weak Bisimulation, Idempotent Replay,
+    E2 Outbox & Saga Soundness (Doc 96) -/
 
 namespace Gift05
 
@@ -52,15 +50,9 @@ structure DurableState where
   deriving DecidableEq, Repr
 
 def initRam : RamFrame := { pc := 0, acc := 0 }
-
-def initState : DurableState :=
-  { pc := 0, wal := [], ram := some initRam, db := [], outbox := [] }
-
-def applyWalRecord (_ : RamFrame) (r : StepRecord) : RamFrame :=
-  { pc := r.nextPc, acc := r.newAcc }
-
-def replayWal (wal : List StepRecord) : RamFrame :=
-  wal.foldl applyWalRecord initRam
+def initState : DurableState := { pc := 0, wal := [], ram := some initRam, db := [], outbox := [] }
+def applyWalRecord (_ : RamFrame) (r : StepRecord) : RamFrame := { pc := r.nextPc, acc := r.newAcc }
+def replayWal (wal : List StepRecord) : RamFrame := wal.foldl applyWalRecord initRam
 
 theorem replayWal_append_singleton (wal : List StepRecord) (r : StepRecord) :
     replayWal (wal ++ [r]) = { pc := r.nextPc, acc := r.newAcc } := by
@@ -78,11 +70,7 @@ def recover (s : DurableState) : DurableState :=
 /-- Crashing and recovering restores the exact pre-crash durable checkpoint state. -/
 theorem recover_after_crash_exact (s : DurableState) (hSync : RamSynced s) :
     recover (crash s) = s := by
-  rcases hSync with ⟨hRam, hPc⟩
-  cases s with
-  | mk pc wal ram db outbox =>
-    simp only [crash, recover] at *
-    simp [hRam, hPc]
+  rcases hSync with ⟨hRam, hPc⟩; cases s; simp only [crash, recover] at *; simp [hRam, hPc]
 
 /-! ## Section 2: E2 Transactional Outbox Atomic Commit & Idempotent Replay -/
 
@@ -101,15 +89,15 @@ def atomicCommit (s : DurableState) (step : WorkflowStep) : DurableState :=
   if stepCommitted s.wal step.stepId then s
   else
     { pc     := step.nextPc
-      wal    := s.wal ++ [{ stepId := step.stepId, nextPc := step.nextPc, newAcc := step.newAcc, event := step.event }]
+      wal    := s.wal ++ [{ stepId := step.stepId, nextPc := step.nextPc,
+                            newAcc := step.newAcc, event := step.event }]
       ram    := some { pc := step.nextPc, acc := step.newAcc }
       db     := s.db ++ [{ stepId := step.stepId, event := step.event }]
       outbox := s.outbox ++ [{ stepId := step.stepId, event := step.event, dispatched := false }] }
 
 theorem ramSynced_atomicCommit (s : DurableState) (step : WorkflowStep)
     (hSync : RamSynced s) : RamSynced (atomicCommit s step) := by
-  unfold atomicCommit
-  split
+  unfold atomicCommit; split
   · exact hSync
   · exact ⟨by simp [replayWal_append_singleton], by simp [replayWal_append_singleton]⟩
 
@@ -117,25 +105,23 @@ theorem ramSynced_atomicCommit (s : DurableState) (step : WorkflowStep)
 theorem idempotent_replay (s : DurableState) (step : WorkflowStep)
     (hComm : stepCommitted s.wal step.stepId = true) :
     (atomicCommit s step).db = s.db ∧ (atomicCommit s step).outbox = s.outbox := by
-  have hEq : atomicCommit s step = s := by simp [atomicCommit, hComm]
-  exact ⟨congrArg DurableState.db hEq, congrArg DurableState.outbox hEq⟩
+  simp [atomicCommit, hComm]
 
 theorem stepCommitted_after_atomicCommit (s : DurableState) (step : WorkflowStep) :
     stepCommitted (atomicCommit s step).wal step.stepId = true := by
-  unfold atomicCommit
-  split
+  unfold atomicCommit; split
   · next h => exact h
   · simp [stepCommitted]
 
 theorem idempotent_replay_after_commit (s : DurableState) (step step' : WorkflowStep)
     (hId : step'.stepId = step.stepId) :
     atomicCommit (atomicCommit s step) step' = atomicCommit s step := by
-  have hComm : stepCommitted (atomicCommit s step).wal step'.stepId = true := by
-    rw [hId]; exact stepCommitted_after_atomicCommit s step
   let s1 := atomicCommit s step
+  have hComm : stepCommitted s1.wal step'.stepId = true := by
+    rw [hId]
+    exact stepCommitted_after_atomicCommit s step
   change atomicCommit s1 step' = s1
-  have hComm1 : stepCommitted s1.wal step'.stepId = true := hComm
-  simp only [atomicCommit, hComm1, ↓reduceIte]
+  simp only [atomicCommit, hComm, ↓reduceIte]
 
 theorem idempotent_replay_after_crash_recover (s : DurableState)
     (step step' : WorkflowStep) (hId : step'.stepId = step.stepId) :
@@ -143,11 +129,10 @@ theorem idempotent_replay_after_crash_recover (s : DurableState)
     let s2 := atomicCommit (recover (crash s1)) step'
     s2.db = s1.db ∧ s2.outbox = s1.outbox := by
   intro s1 s2
-  have hComm : stepCommitted (recover (crash s1)).wal step'.stepId = true := by
+  exact idempotent_replay (recover (crash s1)) step' (by
     change stepCommitted s1.wal step'.stepId = true
     rw [hId]
-    exact stepCommitted_after_atomicCommit s step
-  exact idempotent_replay (recover (crash s1)) step' hComm
+    exact stepCommitted_after_atomicCommit s step)
 
 /-! ## Section 3: Ideal vs. Faulty Semantics & Weak Bisimulation -/
 
@@ -163,19 +148,14 @@ def observable (s : DurableState) : ObservableDurable :=
 theorem eq_of_observable_eq_of_ramSynced {s₁ s₂ : DurableState}
     (hObs : observable s₁ = observable s₂)
     (hSync₁ : RamSynced s₁) (hSync₂ : RamSynced s₂) : s₁ = s₂ := by
-  cases s₁ with
-  | mk pc₁ wal₁ ram₁ db₁ outbox₁ =>
-    cases s₂ with
-    | mk pc₂ wal₂ ram₂ db₂ outbox₂ =>
-      simp only [observable, ObservableDurable.mk.injEq] at hObs
-      rcases hObs with ⟨hWal, hDb, hOut⟩
-      rcases hSync₁ with ⟨hRam₁, hPc₁⟩
-      rcases hSync₂ with ⟨hRam₂, hPc₂⟩
-      dsimp only at hRam₁ hPc₁ hRam₂ hPc₂
-      subst hWal; subst hDb; subst hOut
-      have hPcEq : pc₁ = pc₂ := hPc₁.trans hPc₂.symm
-      have hRamEq : ram₁ = ram₂ := hRam₁.trans hRam₂.symm
-      subst hPcEq; subst hRamEq; rfl
+  rcases s₁ with ⟨pc₁, wal₁, ram₁, db₁, outbox₁⟩; rcases s₂ with ⟨pc₂, wal₂, ram₂, db₂, outbox₂⟩
+  simp only [observable, ObservableDurable.mk.injEq] at hObs
+  rcases hObs with ⟨rfl, rfl, rfl⟩
+  rcases hSync₁ with ⟨hRam₁, hPc₁⟩; rcases hSync₂ with ⟨hRam₂, hPc₂⟩
+  dsimp only at hRam₁ hPc₁ hRam₂ hPc₂
+  have hPcEq : pc₁ = pc₂ := hPc₁.trans hPc₂.symm
+  have hRamEq : ram₁ = ram₂ := hRam₁.trans hRam₂.symm
+  subst hPcEq; subst hRamEq; rfl
 
 inductive IdealStep : DurableState → DurableState → Prop where
   | commit (s : DurableState) (step : WorkflowStep) (hSync : RamSynced s) :
@@ -230,8 +210,7 @@ theorem weak_bisim_backward {sf si si' : DurableState}
     | inl _ =>
       have hRecEq : recover sf = si := eq_of_observable_eq_of_ramSynced hObs ⟨rfl, rfl⟩ hSyncI
       refine ⟨atomicCommit si step, ?_, ⟨rfl, hSync', Or.inr hSync'⟩⟩
-      apply FaultyTrace.step (FaultyStep.recover sf)
-      rw [hRecEq]
+      apply FaultyTrace.step (FaultyStep.recover sf); rw [hRecEq]
       exact FaultyTrace.step (FaultyStep.normal si step hSyncI) (FaultyTrace.refl _)
     | inr hSyncF =>
       have hEq : sf = si := eq_of_observable_eq_of_ramSynced hObs hSyncF hSyncI
@@ -251,13 +230,12 @@ theorem weak_bisim_trace {sf sf' si : DurableState}
     exact ⟨si', IdealTrace.trans hIdeal₁ hIdeal₂, hEquiv'⟩
 
 /-- For any multi-step execution with arbitrary crashes/recoveries from `initState`,
-    there exists a crash-free ideal execution matching observable durable state and `recover sf = si`. -/
+    there exists a matching ideal execution. -/
 theorem crash_recovery_bisimulation (sf : DurableState)
     (hTrace : FaultyTrace initState sf) :
     ∃ si, IdealTrace initState si ∧ CrashEquiv sf si ∧
           observable sf = observable si ∧ recover sf = si := by
-  obtain ⟨si, hIdeal, hEquiv⟩ :=
-    weak_bisim_trace ⟨rfl, ⟨rfl, rfl⟩, Or.inr ⟨rfl, rfl⟩⟩ hTrace
+  obtain ⟨si, hIdeal, hEquiv⟩ := weak_bisim_trace ⟨rfl, ⟨rfl, rfl⟩, Or.inr ⟨rfl, rfl⟩⟩ hTrace
   exact ⟨si, hIdeal, hEquiv, hEquiv.1,
     eq_of_observable_eq_of_ramSynced hEquiv.1 ⟨rfl, rfl⟩ hEquiv.2.1⟩
 
@@ -272,16 +250,15 @@ def OutboxAtomicInvariant (s : DurableState) : Prop :=
 
 theorem outboxDbLockstep_atomicCommit (s : DurableState) (step : WorkflowStep)
     (hLock : OutboxDbLockstep s) : OutboxDbLockstep (atomicCommit s step) := by
-  unfold atomicCommit
-  split
+  unfold atomicCommit; split
   · exact hLock
   · simp only [OutboxDbLockstep, List.map_append, List.map_cons, List.map_nil]
     exact congrArg (· ++ [(step.stepId, step.event)]) hLock
 
 theorem outboxDbLockstep_reachable {s : DurableState}
     (hReach : FaultyTrace initState s) : OutboxDbLockstep s := by
-  suffices ∀ s₁ s₂, FaultyTrace s₁ s₂ → OutboxDbLockstep s₁ → OutboxDbLockstep s₂ from
-    this initState s hReach rfl
+  suffices ∀ s₁ s₂, FaultyTrace s₁ s₂ → OutboxDbLockstep s₁ → OutboxDbLockstep s₂
+    from this initState s hReach rfl
   intro s₁ s₂ hTrace
   induction hTrace with
   | refl _ => exact id
@@ -338,27 +315,24 @@ theorem runCompensations_runForward {α : Type u} (steps : Saga α) (s₀ : α) 
   | cons step rest ih =>
     simp only [runForward, runCompensations, List.foldl_cons, List.reverse_cons,
       List.foldl_append, List.foldl_nil]
-    have hRest :
-        rest.reverse.foldl (fun acc st => st.undoAction acc)
-          (rest.foldl (fun s st => st.doAction s) (step.doAction s₀)) = step.doAction s₀ :=
-      ih (step.doAction s₀)
-    rw [hRest]
+    rw [show rest.reverse.foldl (fun acc st => st.undoAction acc)
+        (rest.foldl (fun s st => st.doAction s) (step.doAction s₀)) = step.doAction s₀
+      from ih (step.doAction s₀)]
     exact step.undo_do s₀
 
 def sagaExecuteAndAbort {α : Type u} (saga : Saga α) (k : Nat) (s₀ : α) : α :=
-  let executed := saga.take (k + 1)
-  runCompensations executed (runForward executed s₀)
+  let executed := saga.take (k + 1); runCompensations executed (runForward executed s₀)
 
 theorem saga_compensation_restores_state {α : Type u}
     (saga : Saga α) (k : Nat) (s₀ : α) : sagaExecuteAndAbort saga k s₀ = s₀ :=
   runCompensations_runForward (saga.take (k + 1)) s₀
 
 def execIndexed {α : Type u} (doAct : Nat → α → α) : Nat → α → α
-  | 0,     s => doAct 0 s
+  | 0, s => doAct 0 s
   | k + 1, s => doAct (k + 1) (execIndexed doAct k s)
 
 def undoIndexed {α : Type u} (undoAct : Nat → α → α) : Nat → α → α
-  | 0,     s => undoAct 0 s
+  | 0, s => undoAct 0 s
   | k + 1, s => undoIndexed undoAct k (undoAct (k + 1) s)
 
 theorem saga_indexed_compensation_restores_state {α : Type u}

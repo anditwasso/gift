@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// Clinical Dosage Safety Guard — Contraindication Veto & Ceiling Enforcer.
+/// Enforces single-dose ceilings, cumulative 24-hour daily ceilings, renal eGFR dose
+/// reduction, and hard allergy vetoes (`approved_mg == 0`) with compile-time contracts.
+
+/// Recorded patient medication allergy classification.
+type AllergyFlag = {
+  | NoAllergy
+  | PenicillinAllergy
+  | SulfaAllergy
+}
+
+/// Pharmacological drug class for contraindication matching.
+type DrugClass = {
+  | General
+  | Penicillin
+  | Sulfa
+}
+
+/// Clinical safety verdict returned by the dosage evaluator.
+type DoseVerdict = {
+  | Approved
+  | ReducedRenal
+  | VetoedAllergy
+  | VetoedOverdose
+}
+
+/// Patient biometric and renal profile used for dose calculation.
+type PatientProfile {
+  weight_kg: Int
+  egfr_ml_min: Int
+  prior_daily_mg: Int
+  allergy_code: Int
+}
+
+/// Prescribed medication dosage parameters and safety ceilings.
+type DoseOrder {
+  mg_per_kg: Int
+  max_single_mg: Int
+  max_daily_mg: Int
+  drug_code: Int
+}
+
+/// Verified administration decision with updated cumulative daily total and verdict code.
+type DoseDecision {
+  approved_mg: Int
+  new_daily_mg: Int
+  verdict_code: Int
+}
+
+/// Encodes an AllergyFlag variant as a deterministic integer code (0..=2).
+fn allergy_to_code(flag: AllergyFlag) -> Int {
+  bind code = match flag {
+    AllergyFlag.NoAllergy -> 0
+    AllergyFlag.PenicillinAllergy -> 1
+    AllergyFlag.SulfaAllergy -> 2
+    _ -> 0
+  }
+  keep valid_allergy_code: code >= 0 && code <= 2
+  code
+}
+
+/// Encodes a DrugClass variant as a deterministic integer code (0..=2).
+fn drug_to_code(drug: DrugClass) -> Int {
+  bind code = match drug {
+    DrugClass.General -> 0
+    DrugClass.Penicillin -> 1
+    DrugClass.Sulfa -> 2
+    _ -> 0
+  }
+  keep valid_drug_code: code >= 0 && code <= 2
+  code
+}
+
+/// Encodes a DoseVerdict variant as a deterministic integer code (1..=4).
+fn verdict_to_code(v: DoseVerdict) -> Int {
+  bind code = match v {
+    DoseVerdict.Approved -> 1
+    DoseVerdict.ReducedRenal -> 2
+    DoseVerdict.VetoedAllergy -> 3
+    DoseVerdict.VetoedOverdose -> 4
+    _ -> 0
+  }
+  keep valid_verdict_code: code >= 0 && code <= 4
+  code
+}
+
+/// Returns 1 iff the patient's allergy contraindicates the prescribed drug class, else 0.
+fn has_allergy_conflict(allergy_code: Int, drug_code: Int) -> Int {
+  bind flag = when (allergy_code == 1 && drug_code == 1) || (allergy_code == 2 && drug_code == 2) {
+    1
+  } else {
+    0
+  }
+  keep binary_conflict_flag: flag >= 0 && flag <= 1
+  flag
+}
+
+/// Evaluates a prescription order against patient weight, renal eGFR, prior daily intake,
+/// and allergy contraindications while proving hard ceiling and allergy-veto invariants.
+fn evaluate_dose(p: PatientProfile, o: DoseOrder) -> DoseDecision {
+  always valid_weight: p.weight_kg > 0 && p.weight_kg <= 300
+  always valid_renal_prior: p.egfr_ml_min >= 0 && p.prior_daily_mg >= 0
+  always valid_order_bounds: o.mg_per_kg > 0 && o.max_single_mg > 0 && o.max_daily_mg >= o.max_single_mg
+  always prior_within_daily: p.prior_daily_mg <= o.max_daily_mg
+
+  bind conflict = has_allergy_conflict(p.allergy_code, o.drug_code)
+  bind raw_mg = p.weight_kg * o.mg_per_kg
+  bind non_neg_raw = when raw_mg < 0 { 0 } else { raw_mg }
+  bind renal_mg = when p.egfr_ml_min < 30 {
+    non_neg_raw / 2
+  } else {
+    non_neg_raw
+  }
+  bind non_neg_renal = when renal_mg < 0 { 0 } else { renal_mg }
+  bind single_capped = when non_neg_renal > o.max_single_mg {
+    o.max_single_mg
+  } else {
+    non_neg_renal
+  }
+  bind daily_rem = o.max_daily_mg - p.prior_daily_mg
+
+  bind decision = when conflict == 1 {
+    DoseDecision {
+      approved_mg: 0,
+      new_daily_mg: p.prior_daily_mg,
+      verdict_code: verdict_to_code(DoseVerdict.VetoedAllergy)
+    }
+  } else when daily_rem == 0 {
+    DoseDecision {
+      approved_mg: 0,
+      new_daily_mg: p.prior_daily_mg,
+      verdict_code: verdict_to_code(DoseVerdict.VetoedOverdose)
+    }
+  } else when single_capped > daily_rem {
+    DoseDecision {
+      approved_mg: daily_rem,
+      new_daily_mg: p.prior_daily_mg + daily_rem,
+      verdict_code: verdict_to_code(DoseVerdict.VetoedOverdose)
+    }
+  } else when p.egfr_ml_min < 30 {
+    DoseDecision {
+      approved_mg: single_capped,
+      new_daily_mg: p.prior_daily_mg + single_capped,
+      verdict_code: verdict_to_code(DoseVerdict.ReducedRenal)
+    }
+  } else {
+    DoseDecision {
+      approved_mg: single_capped,
+      new_daily_mg: p.prior_daily_mg + single_capped,
+      verdict_code: verdict_to_code(DoseVerdict.Approved)
+    }
+  }
+
+  never negative_dose: decision.approved_mg < 0
+  never allergy_administered: conflict == 1 && decision.approved_mg != 0
+  keep single_ceiling: decision.approved_mg <= o.max_single_mg
+  keep daily_ceiling: decision.new_daily_mg <= o.max_daily_mg
+  decision
+}
+
+/// Entry point exercising 5 clinical safety scenarios:
+/// - Normal adult (70kg * 5 = 350mg Approved) -> +50
+/// - Pediatric weight cap (20kg * 10 = 200mg -> 150mg Approved) -> +50
+/// - Renal reduction (egfr=25, 80kg * 5 = 400mg -> 200mg ReducedRenal) -> +55
+/// - Penicillin allergy veto (0mg VetoedAllergy) -> +50
+/// - Daily overdose ceiling (prior=1400, max_daily=1500, raw=300 -> 100mg VetoedOverdose) -> +15
+/// Expected deterministic exit code: 50 + 50 + 55 + 50 + 15 = 220.
+fn main() -> Int {
+  bind no_allergy = allergy_to_code(AllergyFlag.NoAllergy)
+  bind pen_allergy = allergy_to_code(AllergyFlag.PenicillinAllergy)
+  bind general_drug = drug_to_code(DrugClass.General)
+  bind pen_drug = drug_to_code(DrugClass.Penicillin)
+
+  bind adult = PatientProfile { weight_kg: 70, egfr_ml_min: 90, prior_daily_mg: 0, allergy_code: no_allergy }
+  bind adult_ord = DoseOrder { mg_per_kg: 5, max_single_mg: 500, max_daily_mg: 1500, drug_code: general_drug }
+  bind d1 = evaluate_dose(adult, adult_ord)
+
+  bind ped = PatientProfile { weight_kg: 20, egfr_ml_min: 100, prior_daily_mg: 0, allergy_code: no_allergy }
+  bind ped_ord = DoseOrder { mg_per_kg: 10, max_single_mg: 150, max_daily_mg: 450, drug_code: general_drug }
+  bind d2 = evaluate_dose(ped, ped_ord)
+
+  bind renal = PatientProfile { weight_kg: 80, egfr_ml_min: 25, prior_daily_mg: 200, allergy_code: no_allergy }
+  bind renal_ord = DoseOrder { mg_per_kg: 5, max_single_mg: 500, max_daily_mg: 1000, drug_code: general_drug }
+  bind d3 = evaluate_dose(renal, renal_ord)
+
+  bind allergic = PatientProfile { ..adult, weight_kg: 65, egfr_ml_min: 80, allergy_code: pen_allergy }
+  bind pen_ord = DoseOrder { ..adult_ord, drug_code: pen_drug }
+  bind d4 = evaluate_dose(allergic, pen_ord)
+
+  bind near_cap = PatientProfile { ..adult, weight_kg: 60, prior_daily_mg: 1400 }
+  bind d5 = evaluate_dose(near_cap, adult_ord)
+
+  bind s1 = when d1.approved_mg == 350 && d1.new_daily_mg == 350 && d1.verdict_code == 1 { 50 } else { 0 }
+  bind s2 = when d2.approved_mg == 150 && d2.new_daily_mg == 150 && d2.verdict_code == 1 { 50 } else { 0 }
+  bind s3 = when d3.approved_mg == 200 && d3.new_daily_mg == 400 && d3.verdict_code == 2 { 55 } else { 0 }
+  bind s4 = when d4.approved_mg == 0 && d4.new_daily_mg == 0 && d4.verdict_code == 3 { 50 } else { 0 }
+  bind s5 = when d5.approved_mg == 100 && d5.new_daily_mg == 1500 && d5.verdict_code == 4 { 15 } else { 0 }
+
+  bind total = s1 + s2 + s3 + s4 + s5
+  keep valid_exit_code: total > 0 && total <= 255
+  total
+}

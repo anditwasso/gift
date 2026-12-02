@@ -1,17 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.duration — Checked nanosecond duration arithmetic
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type DurationHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `Duration`.
+type Duration {
+  secs: Int
+  nanos: Int
 }
 
+/// Capability port `DurationPort`.
 port DurationPort {
-  fn version() -> I64
-  fn check_ready(h: DurationHandle) -> Bool
+  /// Port operation `zero`.
+  fn zero() -> Duration
+  /// Port operation `from_millis`.
+  fn from_millis(ms: Int) -> Duration
+  /// Port operation `add_checked`.
+  fn add_checked(a: Duration, b: Duration) -> Duration
+  /// Port operation `sub_saturating`.
+  fn sub_saturating(a: Duration, b: Duration) -> Duration
 }
 
-fn default_handle() -> DurationHandle {
-  DurationHandle { id: 1, epoch: 1 }
+/// Constructs a normalized non-negative Duration with nanos in [0, 999_999_999].
+fn duration_new(secs: Int, nanos: Int) -> Duration {
+  always non_neg_secs: secs >= 0
+  always non_neg_nanos: nanos >= 0
+  always subsec_bound: nanos < 1000000000
+  never overflow_nanos: nanos >= 1000000000
+  bind d = Duration { secs: secs, nanos: nanos }
+  keep valid_secs: d.secs >= 0
+  keep valid_nanos: d.nanos < 1000000000
+  d
+}
+
+/// Returns the zero duration (0s, 0ns).
+fn duration_zero() -> Duration {
+  Duration { secs: 0, nanos: 0 }
+}
+
+/// Converts a non-negative millisecond count into a normalized Duration.
+fn duration_from_millis(ms: Int) -> Duration {
+  always non_neg_ms: ms >= 0
+  never neg_ms: ms < 0
+  bind s = ms / 1000
+  bind rem_ms = ms % 1000
+  bind d = Duration { secs: s, nanos: rem_ms * 1000000 }
+  keep valid_nanos: d.nanos < 1000000000
+  d
+}
+
+/// Converts a non-negative microsecond count into a normalized Duration.
+fn duration_from_micros(us: Int) -> Duration {
+  always non_neg_us: us >= 0
+  never neg_us: us < 0
+  bind s = us / 1000000
+  bind rem_us = us % 1000000
+  bind d = Duration { secs: s, nanos: rem_us * 1000 }
+  keep valid_nanos: d.nanos < 1000000000
+  d
+}
+
+/// Converts a normalized Duration to whole milliseconds (truncating sub-millisecond nanos).
+fn duration_to_millis(d: Duration) -> Int {
+  always non_neg_secs: d.secs >= 0
+  always valid_nanos_lo: d.nanos >= 0
+  always valid_nanos_hi: d.nanos < 1000000000
+  bind ms = d.secs * 1000 + d.nanos / 1000000
+  keep non_neg_ms: ms >= 0
+  ms
+}
+
+/// Returns true iff both seconds and nanoseconds are zero.
+fn duration_is_zero(d: Duration) -> Bool {
+  when d.secs == 0 { d.nanos == 0 } else { false }
+}
+
+/// Adds two normalized Durations with exact nanosecond carry propagation.
+fn duration_add(a: Duration, b: Duration) -> Duration {
+  always a_secs_ok: a.secs >= 0
+  always b_secs_ok: b.secs >= 0
+  always a_nanos_ok: a.nanos >= 0
+  always b_nanos_ok: b.nanos >= 0
+  always a_nanos_hi: a.nanos < 1000000000
+  always b_nanos_hi: b.nanos < 1000000000
+  bind raw_nanos = a.nanos + b.nanos
+  bind out = when raw_nanos >= 1000000000 {
+    Duration {
+      secs: a.secs + b.secs + 1,
+      nanos: raw_nanos - 1000000000
+    }
+  } else {
+    Duration {
+      secs: a.secs + b.secs,
+      nanos: raw_nanos
+    }
+  }
+  keep norm_lo: out.nanos >= 0
+  keep norm_hi: out.nanos < 1000000000
+  out
+}
+
+/// Subtracts duration b from a, saturating at zero if b > a.
+fn duration_sub_saturating(a: Duration, b: Duration) -> Duration {
+  always a_secs_ok: a.secs >= 0
+  always b_secs_ok: b.secs >= 0
+  always a_nanos_hi: a.nanos < 1000000000
+  always b_nanos_hi: b.nanos < 1000000000
+  bind out = when a.secs < b.secs {
+    duration_zero()
+  } else when a.secs == b.secs {
+    when a.nanos <= b.nanos {
+      duration_zero()
+    } else {
+      Duration { secs: 0, nanos: a.nanos - b.nanos }
+    }
+  } else when a.nanos >= b.nanos {
+    Duration { secs: a.secs - b.secs, nanos: a.nanos - b.nanos }
+  } else {
+    Duration {
+      secs: a.secs - b.secs - 1,
+      nanos: a.nanos + 1000000000 - b.nanos
+    }
+  }
+  keep non_neg_secs: out.secs >= 0
+  keep norm_hi: out.nanos < 1000000000
+  out
+}
+
+/// Compares two Durations: returns -1 if a < b, 0 if a == b, 1 if a > b.
+fn duration_cmp(a: Duration, b: Duration) -> Int {
+  when a.secs < b.secs {
+    -1
+  } else when a.secs > b.secs {
+    1
+  } else when a.nanos < b.nanos {
+    -1
+  } else when a.nanos > b.nanos {
+    1
+  } else {
+    0
+  }
 }

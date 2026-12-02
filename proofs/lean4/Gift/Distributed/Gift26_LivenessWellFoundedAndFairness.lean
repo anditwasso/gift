@@ -1,106 +1,85 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-! # Gift26: Liveness, Well-Founded Termination (`decreases`), `LeadsTo`, and Weak/Strong Fairness (`WF1`/`SF1`) -/
+/-! # Gift26: Liveness, Well-Founded Termination (`decreases`), `LeadsTo`,
+    and Weak/Strong Fairness (`WF1`/`SF1`) -/
 
 namespace Gift26
 
 /-! ## Section 1: Transition Systems and Traces -/
 
-/-- An infinite execution trace is a function from discrete time `Nat` to `State`. -/
 abbrev Trace (State : Type) : Type := Nat → State
 
-/-- A trace `tr` is a valid run of transition relation `Next` if every consecutive pair -/
 def IsRun {State : Type} (Next : State → State → Prop) (tr : Trace State) : Prop :=
   ∀ t : Nat, Next (tr t) (tr (t + 1))
 
-/-- Action `Act` is enabled in state `s` iff there exists some successor state `s'` -/
 def Enabled {State : Type} (Act : State → State → Prop) (s : State) : Prop :=
   ∃ s' : State, Act s s'
 
 /-! ## Section 2: Temporal Operators -/
 
-/-- `□ P`: state predicate `P` holds at every point in the trace. -/
 def Always {State : Type} (P : State → Prop) (tr : Trace State) : Prop :=
   ∀ t : Nat, P (tr t)
 
-/-- `◇ P`: state predicate `P` holds at some point in the trace. -/
 def Eventually {State : Type} (P : State → Prop) (tr : Trace State) : Prop :=
   ∃ t : Nat, P (tr t)
 
-/-- `◇□ P`: from some time `t₀` onward, `P` holds forever. -/
 def EventuallyAlways {State : Type} (P : State → Prop) (tr : Trace State) : Prop :=
   ∃ t₀ : Nat, ∀ t : Nat, t₀ ≤ t → P (tr t)
 
-/-- `□◇ P`: from any time `t`, `P` holds at some future time `t + k`. -/
 def InfinitelyOften {State : Type} (P : State → Prop) (tr : Trace State) : Prop :=
   ∀ t : Nat, ∃ k : Nat, P (tr (t + k))
 
-/-- `P ~> Q` (`LeadsTo`): whenever `P` holds at time `t`, `Q` holds at some time `t + k`. -/
 def LeadsTo {State : Type} (P Q : State → Prop) (tr : Trace State) : Prop :=
   ∀ t : Nat, P (tr t) → ∃ k : Nat, Q (tr (t + k))
 
 /-! ## Section 3: Well-Founded Termination (`decreases`) -/
 
-/-- A `Nat`-valued ranking function `rank` is a `decreases` witness for `Goal` under `Next` -/
 def IsRankingFunction
     {State : Type} (Next : State → State → Prop) (Goal : State → Prop)
     (rank : State → Nat) : Prop :=
   ∀ s s' : State, ¬ Goal s → Next s s' → rank s' < rank s
 
-/-- Auxiliary bounded descent lemma from any starting index `t₀`. -/
 theorem decreases_bounded_from
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop}
     {rank : State → Nat} {tr : Trace State}
     (hRun : IsRun Next tr)
     (hDec : IsRankingFunction Next Goal rank) :
     ∀ (n t₀ : Nat), rank (tr t₀) ≤ n → ∃ k : Nat, k ≤ n ∧ Goal (tr (t₀ + k)) := by
-  intro n
-  induction n with
+  intro n; induction n with
   | zero =>
     intro t₀ hLe
     by_cases hG : Goal (tr t₀)
     · exact ⟨0, Nat.le_refl 0, hG⟩
-    · exfalso
-      have hLt : rank (tr (t₀ + 1)) < rank (tr t₀) := hDec (tr t₀) (tr (t₀ + 1)) hG (hRun t₀)
-      have hZero : rank (tr t₀) = 0 := Nat.le_zero.mp hLe
-      rw [hZero] at hLt
-      exact Nat.not_lt_zero _ hLt
+    · have := hDec (tr t₀) (tr (t₀ + 1)) hG (hRun t₀); omega
   | succ n ih =>
     intro t₀ hLe
     by_cases hG : Goal (tr t₀)
-    · exact ⟨0, Nat.zero_le (n + 1), hG⟩
-    · have hLt : rank (tr (t₀ + 1)) < rank (tr t₀) := hDec (tr t₀) (tr (t₀ + 1)) hG (hRun t₀)
-      have hNextLe : rank (tr (t₀ + 1)) ≤ n :=
-        Nat.le_of_lt_succ (Nat.lt_of_lt_of_le hLt hLe)
-      rcases ih (t₀ + 1) hNextLe with ⟨k, hkLe, hkGoal⟩
-      refine ⟨k + 1, Nat.succ_le_succ hkLe, ?_⟩
-      have hEq : t₀ + (k + 1) = t₀ + 1 + k := by omega
-      rw [hEq]
-      exact hkGoal
+    · exact ⟨0, Nat.zero_le _, hG⟩
+    · rcases ih (t₀ + 1)
+          (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (hDec _ _ hG (hRun t₀)) hLe)) with
+          ⟨k, hkLe, hkGoal⟩
+      exact ⟨k + 1, Nat.succ_le_succ hkLe, by
+        rw [show t₀ + (k + 1) = t₀ + 1 + k by omega]
+        exact hkGoal⟩
 
-/-- **Well-Founded Liveness / Termination Theorem (Bounded Form)**. -/
 theorem decreases_guarantees_eventually_bounded
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop}
     {rank : State → Nat} {tr : Trace State}
     (hRun : IsRun Next tr)
     (hDec : ∀ s s', ¬ Goal s → Next s s' → rank s' < rank s) :
     ∃ t : Nat, t ≤ rank (tr 0) ∧ Goal (tr t) := by
-  have h := decreases_bounded_from hRun hDec (rank (tr 0)) 0 (Nat.le_refl (rank (tr 0)))
-  rcases h with ⟨k, hkLe, hkGoal⟩
-  refine ⟨k, hkLe, ?_⟩
-  simpa using hkGoal
+  rcases decreases_bounded_from hRun hDec (rank (tr 0)) 0 (Nat.le_refl _) with ⟨k, hkLe, hkGoal⟩
+  exact ⟨k, hkLe, by simpa using hkGoal⟩
 
-/-- **Well-Founded Liveness / Termination Theorem**. -/
 theorem decreases_guarantees_eventually
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop}
     {rank : State → Nat} {tr : Trace State}
     (hRun : IsRun Next tr)
     (hDec : ∀ s s', ¬ Goal s → Next s s' → rank s' < rank s) :
-    Eventually Goal tr := by
-  rcases decreases_guarantees_eventually_bounded hRun hDec with ⟨t, _, hGoal⟩
-  exact ⟨t, hGoal⟩
+    Eventually Goal tr :=
+  let ⟨t, _, hGoal⟩ := decreases_guarantees_eventually_bounded hRun hDec
+  ⟨t, hGoal⟩
 
-/-- General well-founded liveness over any well-founded relation `R` on an arbitrary -/
 theorem wf_decreases_from
     {State α : Type} {R : α → α → Prop} {Next : State → State → Prop}
     {Goal : State → Prop} {measure : State → α} {tr : Trace State}
@@ -109,18 +88,12 @@ theorem wf_decreases_from
     {a : α} (hAcc : Acc R a) :
     ∀ t₀ : Nat, measure (tr t₀) = a → ∃ k : Nat, Goal (tr (t₀ + k)) := by
   induction hAcc with
-  | intro x _ ih =>
+  | intro _ _ ih =>
     intro t₀ hEq
     by_cases hG : Goal (tr t₀)
     · exact ⟨0, hG⟩
-    · have hRel : R (measure (tr (t₀ + 1))) x := by
-        rw [← hEq]
-        exact hDec (tr t₀) (tr (t₀ + 1)) hG (hRun t₀)
-      rcases ih (measure (tr (t₀ + 1))) hRel (t₀ + 1) rfl with ⟨k, hkGoal⟩
-      refine ⟨k + 1, ?_⟩
-      have hIdx : t₀ + (k + 1) = t₀ + 1 + k := by omega
-      rw [hIdx]
-      exact hkGoal
+    · rcases ih _ (by rw [← hEq]; exact hDec _ _ hG (hRun t₀)) (t₀ + 1) rfl with ⟨k, hkGoal⟩
+      exact ⟨k + 1, by rw [show t₀ + (k + 1) = t₀ + 1 + k by omega]; exact hkGoal⟩
 
 theorem wf_decreases_guarantees_eventually
     {State α : Type} {R : α → α → Prop} {Next : State → State → Prop}
@@ -130,103 +103,86 @@ theorem wf_decreases_guarantees_eventually
     (hDec : ∀ s s', ¬ Goal s → Next s s' → R (measure s') (measure s)) :
     Eventually Goal tr := by
   rcases wf_decreases_from hRun hDec (hWf.apply (measure (tr 0))) 0 rfl with ⟨k, hkGoal⟩
-  refine ⟨k, ?_⟩
-  simpa using hkGoal
+  exact ⟨k, by simpa using hkGoal⟩
 
 /-! ## Section 4: Temporal `LeadsTo` (`~>`) Algebra -/
 
-/-- Reflexivity of `LeadsTo`: `P ~> P`. -/
 theorem leadsTo_refl
     {State : Type} {P : State → Prop} {tr : Trace State} :
-    LeadsTo P P tr := by
-  intro t hPt
-  exact ⟨0, hPt⟩
+    LeadsTo P P tr :=
+  fun _ hPt => ⟨0, hPt⟩
 
-/-- Transitivity of `LeadsTo`: if `P ~> Q` and `Q ~> R`, then `P ~> R`. -/
 theorem leadsTo_trans
     {State : Type} {P Q R : State → Prop} {tr : Trace State}
     (hPQ : LeadsTo P Q tr)
     (hQR : LeadsTo Q R tr) :
-    LeadsTo P R tr := by
-  intro t hPt
-  rcases hPQ t hPt with ⟨k₁, hQ⟩
-  rcases hQR (t + k₁) hQ with ⟨k₂, hR⟩
-  refine ⟨k₁ + k₂, ?_⟩
-  rw [← Nat.add_assoc]
-  exact hR
+    LeadsTo P R tr := fun t hPt =>
+  let ⟨k₁, hQ⟩ := hPQ t hPt
+  let ⟨k₂, hR⟩ := hQR (t + k₁) hQ
+  ⟨k₁ + k₂, by rw [← Nat.add_assoc]; exact hR⟩
 
-/-- Disjunction rule for `LeadsTo`: `(P₁ ~> Q) ∧ (P₂ ~> Q) → (P₁ ∨ P₂) ~> Q`. -/
 theorem leadsTo_disj
     {State : Type} {P₁ P₂ Q : State → Prop} {tr : Trace State}
     (h₁ : LeadsTo P₁ Q tr)
     (h₂ : LeadsTo P₂ Q tr) :
-    LeadsTo (fun s => P₁ s ∨ P₂ s) Q tr := by
-  intro t hP
-  rcases hP with hP₁ | hP₂
-  · exact h₁ t hP₁
-  · exact h₂ t hP₂
+    LeadsTo (fun s => P₁ s ∨ P₂ s) Q tr :=
+  fun t hP => hP.elim (h₁ t) (h₂ t)
 
-/-- If `P` holds initially (`P (tr 0)`) and `P ~> Q`, then `Eventually Q tr`. -/
 theorem leadsTo_implies_eventually
     {State : Type} {P Q : State → Prop} {tr : Trace State}
     (hInit : P (tr 0))
     (hLT : LeadsTo P Q tr) :
-    Eventually Q tr := by
-  rcases hLT 0 hInit with ⟨k, hkQ⟩
-  refine ⟨k, ?_⟩
-  simpa using hkQ
+    Eventually Q tr :=
+  let ⟨k, hkQ⟩ := hLT 0 hInit
+  ⟨k, by simpa using hkQ⟩
 
-/-- **Lamport's Lattice Rule** (Well-Founded `LeadsTo` Induction). -/
 theorem leadsTo_lattice
     {State α : Type} {R : α → α → Prop} {H : α → State → Prop} {Q : State → Prop}
     {tr : Trace State}
     (hWf : WellFounded R)
     (hStep : ∀ a, LeadsTo (H a) (fun s => Q s ∨ ∃ b, R b a ∧ H b s) tr) :
     LeadsTo (fun s => ∃ a, H a s) Q tr := by
-  have hEach : ∀ a, LeadsTo (H a) Q tr := by
-    intro a
+  have hEach : ∀ a, LeadsTo (H a) Q tr := fun a => by
     induction (hWf.apply a) with
     | intro x _ ih =>
       intro t hHx
-      rcases hStep x t hHx with ⟨k₁, hNext⟩
-      rcases hNext with hQ | ⟨b, hRbx, hHb⟩
+      rcases hStep x t hHx with ⟨k₁, hQ | ⟨b, hRbx, hHb⟩⟩
       · exact ⟨k₁, hQ⟩
       · rcases ih b hRbx (t + k₁) hHb with ⟨k₂, hQ2⟩
-        refine ⟨k₁ + k₂, ?_⟩
-        rw [← Nat.add_assoc]
-        exact hQ2
-  intro t ⟨a, hHa⟩
-  exact hEach a t hHa
+        exact ⟨k₁ + k₂, by rw [← Nat.add_assoc]; exact hQ2⟩
+  exact fun t ⟨a, hHa⟩ => hEach a t hHa
 
 /-! ## Section 5: Weak Fairness (`WeakFair`), Strong Fairness, and Lamport's `WF1` Rule -/
 
-/-- **Weak Fairness (`WF_vars(Act)`)**. -/
 def WeakFair {State : Type} (_Next Act : State → State → Prop) (tr : Trace State) : Prop :=
   ∀ t : Nat, (∀ k : Nat, Enabled Act (tr (t + k))) → ∃ k : Nat, Act (tr (t + k)) (tr (t + k + 1))
 
-/-- **Strong Fairness (`SF_vars(Act)`)**. -/
 def StrongFair {State : Type} (_Next Act : State → State → Prop) (tr : Trace State) : Prop :=
   InfinitelyOften (Enabled Act) tr →
     ∀ t : Nat, ∃ k : Nat, Act (tr (t + k)) (tr (t + k + 1))
 
-/-- Every strongly fair trace is weakly fair. -/
 theorem strongFair_implies_weakFair
     {State : Type} {Next Act : State → State → Prop} {tr : Trace State}
     (hSF : StrongFair Next Act tr) :
     WeakFair Next Act tr := by
   intro t hCont
-  have hIO : InfinitelyOften (Enabled Act) tr := by
-    intro u
-    by_cases hLe : t ≤ u
-    · refine ⟨0, ?_⟩
-      have hEq : t + (u - t) = u := Nat.add_sub_of_le hLe
-      simpa [hEq] using hCont (u - t)
-    · refine ⟨t - u, ?_⟩
-      have hEq : u + (t - u) = t := Nat.add_sub_of_le (Nat.le_of_not_ge hLe)
-      simpa [hEq] using hCont 0
-  exact hSF hIO t
+  refine hSF (fun u => ?_) t
+  by_cases hLe : t ≤ u
+  · exact ⟨0, by simpa [Nat.add_sub_of_le hLe] using hCont (u - t)⟩
+  · exact ⟨t - u, by simpa [Nat.add_sub_of_le (Nat.le_of_not_ge hLe)] using hCont 0⟩
 
-/-- **Lamport's WF1 Rule (`wf1_liveness_rule`)**. -/
+private theorem persist_always
+    {State : Type} {Next : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
+    (hRun : IsRun Next tr)
+    (hPersist : ∀ s s', P s → ¬ Q s → Next s s' → P s' ∨ Q s')
+    {t : Nat} (hPt : P (tr t)) (hNotQ : ∀ k : Nat, ¬ Q (tr (t + k))) :
+    ∀ k : Nat, P (tr (t + k)) := by
+  intro k; induction k with
+  | zero => simpa using hPt
+  | succ k ih =>
+      exact (hPersist _ _ ih (hNotQ k) (hRun (t + k))).elim id
+        fun hQ' => absurd hQ' (hNotQ (k + 1))
+
 theorem wf1_liveness_rule
     {State : Type} {Next Act : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
@@ -235,60 +191,29 @@ theorem wf1_liveness_rule
     (hActGoal : ∀ s s', P s → ¬ Q s → Act s s' → Q s')
     (hWF : WeakFair Next Act tr) :
     LeadsTo P Q tr := by
-  intro t hPt
-  apply Classical.byContradiction
-  intro hNoQ
-  have hNotQ : ∀ k : Nat, ¬ Q (tr (t + k)) := fun k hQ => hNoQ ⟨k, hQ⟩
-  have hAlwaysP : ∀ k : Nat, P (tr (t + k)) := by
-    intro k
-    induction k with
-    | zero => simpa using hPt
-    | succ k ih =>
-      have hStep : P (tr (t + k + 1)) ∨ Q (tr (t + k + 1)) :=
-        hPersist (tr (t + k)) (tr (t + k + 1)) ih (hNotQ k) (hRun (t + k))
-      rcases hStep with hP' | hQ'
-      · exact hP'
-      · exact False.elim (hNotQ (k + 1) hQ')
-  have hContEnabled : ∀ k : Nat, Enabled Act (tr (t + k)) :=
-    fun k => hEnabled (tr (t + k)) (hAlwaysP k) (hNotQ k)
-  rcases hWF t hContEnabled with ⟨k, hAct⟩
-  have hQNext : Q (tr (t + k + 1)) :=
-    hActGoal (tr (t + k)) (tr (t + k + 1)) (hAlwaysP k) (hNotQ k) hAct
-  exact hNotQ (k + 1) hQNext
+  intro t hPt; apply Classical.byContradiction; intro hNoQ
+  have hNotQ : ∀ k, ¬ Q (tr (t + k)) := fun k hQ => hNoQ ⟨k, hQ⟩
+  have hAlwaysP := persist_always hRun hPersist hPt hNotQ
+  rcases hWF t (fun k => hEnabled _ (hAlwaysP k) (hNotQ k)) with ⟨k, hAct⟩
+  exact hNotQ (k + 1) (hActGoal _ _ (hAlwaysP k) (hNotQ k) hAct)
 
-/-- **Lamport's SF1 Rule (`sf1_liveness_rule`)**. -/
 theorem sf1_liveness_rule
     {State : Type} {Next Act : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
     (hPersist : ∀ s s', P s → ¬ Q s → Next s s' → P s' ∨ Q s')
-    (hShiftEnabled : ∀ t, (∀ k, P (tr (t + k)) ∧ ¬ Q (tr (t + k))) → InfinitelyOften (Enabled Act) tr)
+    (hShiftEnabled : ∀ t,
+      (∀ k, P (tr (t + k)) ∧ ¬ Q (tr (t + k))) → InfinitelyOften (Enabled Act) tr)
     (hActGoal : ∀ s s', P s → ¬ Q s → Act s s' → Q s')
     (hSF : StrongFair Next Act tr) :
     LeadsTo P Q tr := by
-  intro t hPt
-  apply Classical.byContradiction
-  intro hNoQ
-  have hNotQ : ∀ k : Nat, ¬ Q (tr (t + k)) := fun k hQ => hNoQ ⟨k, hQ⟩
-  have hAlwaysP : ∀ k : Nat, P (tr (t + k)) := by
-    intro k
-    induction k with
-    | zero => simpa using hPt
-    | succ k ih =>
-      have hStep : P (tr (t + k + 1)) ∨ Q (tr (t + k + 1)) :=
-        hPersist (tr (t + k)) (tr (t + k + 1)) ih (hNotQ k) (hRun (t + k))
-      rcases hStep with hP' | hQ'
-      · exact hP'
-      · exact False.elim (hNotQ (k + 1) hQ')
-  have hIO : InfinitelyOften (Enabled Act) tr :=
-    hShiftEnabled t (fun k => ⟨hAlwaysP k, hNotQ k⟩)
-  rcases hSF hIO t with ⟨k, hAct⟩
-  have hQNext : Q (tr (t + k + 1)) :=
-    hActGoal (tr (t + k)) (tr (t + k + 1)) (hAlwaysP k) (hNotQ k) hAct
-  exact hNotQ (k + 1) hQNext
+  intro t hPt; apply Classical.byContradiction; intro hNoQ
+  have hNotQ : ∀ k, ¬ Q (tr (t + k)) := fun k hQ => hNoQ ⟨k, hQ⟩
+  have hAlwaysP := persist_always hRun hPersist hPt hNotQ
+  rcases hSF (hShiftEnabled t fun k => ⟨hAlwaysP k, hNotQ k⟩) t with ⟨k, hAct⟩
+  exact hNotQ (k + 1) (hActGoal _ _ (hAlwaysP k) (hNotQ k) hAct)
 
 /-! ## Section 6: Safety + Liveness Persistence -/
 
-/-- **Safety + Liveness Persistence Theorem**. -/
 theorem safety_plus_liveness_persistence
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
@@ -296,19 +221,12 @@ theorem safety_plus_liveness_persistence
     (hEv : Eventually Goal tr) :
     EventuallyAlways Goal tr := by
   rcases hEv with ⟨t₀, hGoal0⟩
-  have hFrom : ∀ k : Nat, Goal (tr (t₀ + k)) := by
-    intro k
+  have hFrom : ∀ k, Goal (tr (t₀ + k)) := fun k => by
     induction k with
     | zero => simpa using hGoal0
-    | succ k ih =>
-      exact hAbsorb (tr (t₀ + k)) (tr (t₀ + k + 1)) ih (hRun (t₀ + k))
-  refine ⟨t₀, ?_⟩
-  intro t hLe
-  have hEq : t₀ + (t - t₀) = t := Nat.add_sub_of_le hLe
-  rw [← hEq]
-  exact hFrom (t - t₀)
+    | succ k ih => exact hAbsorb _ _ ih (hRun (t₀ + k))
+  exact ⟨t₀, fun t hLe => by rw [← Nat.add_sub_of_le hLe]; exact hFrom (t - t₀)⟩
 
-/-- Corollary: combining `decreases` liveness with absorbing safety yields `EventuallyAlways Goal`. -/
 theorem decreases_plus_absorbing_persistence
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop}
     {rank : State → Nat} {tr : Trace State}
@@ -318,7 +236,6 @@ theorem decreases_plus_absorbing_persistence
     EventuallyAlways Goal tr :=
   safety_plus_liveness_persistence hRun hAbsorb (decreases_guarantees_eventually hRun hDec)
 
-/-- Corollary: combining `LeadsTo P Q` from an initial `P (tr 0)` with absorbing `Q` -/
 theorem leadsTo_plus_absorbing_persistence
     {State : Type} {Next : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
@@ -329,10 +246,8 @@ theorem leadsTo_plus_absorbing_persistence
   safety_plus_liveness_persistence hRun hAbsorb (leadsTo_implies_eventually hInit hLT)
 
 /-! ## Section 7: Concrete Verified Gift Instantiations -/
-
 namespace Examples
 
-/-- Example 1: Fuel-bounded countdown state machine. -/
 def CountdownNext (s s' : Nat) : Prop :=
   (s = 0 ∧ s' = 0) ∨ (s > 0 ∧ s' = s - 1)
 
@@ -343,32 +258,19 @@ theorem countdown_terminates_and_persists
     (∃ t : Nat, t ≤ tr 0 ∧ CountdownGoal (tr t)) ∧
     EventuallyAlways CountdownGoal tr := by
   have hDec : ∀ s s', ¬ CountdownGoal s → CountdownNext s s' → s' < s := by
-    intro s s' hNotZero hStep
-    rcases hStep with ⟨hZero, _⟩ | ⟨hPos, hSub⟩
-    · exact False.elim (hNotZero hZero)
-    · rw [hSub]
-      exact Nat.sub_lt hPos (Nat.zero_lt_one)
+    intro s s' hNZ hS; simp only [CountdownGoal, CountdownNext] at hNZ hS; omega
   have hAbsorb : ∀ s s', CountdownGoal s → CountdownNext s s' → CountdownGoal s' := by
-    intro s s' hZero hStep
-    rcases hStep with ⟨_, hZero'⟩ | ⟨hPos, _⟩
-    · exact hZero'
-    · rw [hZero] at hPos
-      exact False.elim (Nat.not_lt_zero 0 hPos)
-  refine ⟨decreases_guarantees_eventually_bounded hRun hDec, ?_⟩
-  exact decreases_plus_absorbing_persistence hRun hDec hAbsorb
+    intro s s' hZ hS; simp only [CountdownGoal, CountdownNext] at hZ hS ⊢; omega
+  exact ⟨decreases_guarantees_eventually_bounded hRun hDec,
+    decreases_plus_absorbing_persistence hRun hDec hAbsorb⟩
 
-/-- Example 2: Gift Transactional Outbox delivery state machine under Weak Fairness. -/
 inductive OutboxState where
-  | pending
-  | retrying
-  | delivered
+  | pending | retrying | delivered
   deriving DecidableEq, Repr
 
-/-- Delivery action: transitions `pending` or `retrying` into `delivered`. -/
 def DeliverAct (s s' : OutboxState) : Prop :=
   (s = .pending ∨ s = .retrying) ∧ s' = .delivered
 
-/-- Full outbox transition relation: may stutter/retry while undelivered, -/
 def OutboxNext (s s' : OutboxState) : Prop :=
   (s = .pending ∧ (s' = .pending ∨ s' = .retrying ∨ s' = .delivered)) ∨
   (s = .retrying ∧ (s' = .retrying ∨ s' = .delivered)) ∨
@@ -377,46 +279,35 @@ def OutboxNext (s s' : OutboxState) : Prop :=
 def InFlight (s : OutboxState) : Prop := s = .pending ∨ s = .retrying
 def IsDelivered (s : OutboxState) : Prop := s = .delivered
 
-/-- Under Weak Fairness of `DeliverAct`, every `InFlight` outbox message leads to `IsDelivered`. -/
 theorem outbox_wf_leadsTo_delivered
     {tr : Trace OutboxState}
     (hRun : IsRun OutboxNext tr)
     (hWF : WeakFair OutboxNext DeliverAct tr) :
     LeadsTo InFlight IsDelivered tr := by
-  apply wf1_liveness_rule (Next := OutboxNext) (Act := DeliverAct) hRun
-  · intro s s' hIn _ hNext
-    rcases hNext with ⟨_, hS'⟩ | ⟨_, hS'⟩ | ⟨hDel, _⟩
-    · rcases hS' with rfl | rfl | rfl
-      · exact Or.inl (Or.inl rfl)
-      · exact Or.inl (Or.inr rfl)
-      · exact Or.inr rfl
-    · rcases hS' with rfl | rfl
-      · exact Or.inl (Or.inr rfl)
-      · exact Or.inr rfl
-    · rcases hIn with hP | hR
-      · rw [hDel] at hP; cases hP
-      · rw [hDel] at hR; cases hR
-  · intro s hIn _
-    exact ⟨.delivered, hIn, rfl⟩
-  · intro _ _ _ _ hAct
-    exact hAct.2
-  · exact hWF
+  refine wf1_liveness_rule (Next := OutboxNext) (Act := DeliverAct) hRun ?_
+    (fun _ hIn _ => ⟨.delivered, hIn, rfl⟩) (fun _ _ _ _ hAct => hAct.2) hWF
+  intro s s' hIn _ hNext
+  rcases hNext with ⟨_, rfl | rfl | rfl⟩ | ⟨_, rfl | rfl⟩ | ⟨rfl, _⟩
+  · exact .inl (.inl rfl)
+  · exact .inl (.inr rfl)
+  · exact .inr rfl
+  · exact .inl (.inr rfl)
+  · exact .inr rfl
+  · rcases hIn with h | h <;> cases h
 
-/-- If an outbox trace starts `pending` and satisfies Weak Fairness of `DeliverAct`, -/
 theorem outbox_eventually_always_delivered
     {tr : Trace OutboxState}
     (hRun : IsRun OutboxNext tr)
     (hInit : tr 0 = .pending)
     (hWF : WeakFair OutboxNext DeliverAct tr) :
     EventuallyAlways IsDelivered tr := by
-  have hLT : LeadsTo InFlight IsDelivered tr := outbox_wf_leadsTo_delivered hRun hWF
-  have hAbsorb : ∀ s s', IsDelivered s → OutboxNext s s' → IsDelivered s' := by
-    intro s s' hDel hNext
-    rcases hNext with ⟨hP, _⟩ | ⟨hR, _⟩ | ⟨_, hDel'⟩
-    · rw [hDel] at hP; cases hP
-    · rw [hDel] at hR; cases hR
-    · exact hDel'
-  exact leadsTo_plus_absorbing_persistence hRun (Or.inl hInit) hLT hAbsorb
+  refine leadsTo_plus_absorbing_persistence hRun (.inl hInit)
+    (outbox_wf_leadsTo_delivered hRun hWF) ?_
+  intro _ _ hDel hNext
+  rcases hNext with ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, hDel'⟩
+  · rw [hDel] at h; cases h
+  · rw [hDel] at h; cases h
+  · exact hDel'
 
 end Examples
 

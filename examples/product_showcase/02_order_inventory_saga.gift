@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// E-Commerce Order & Anti-Oversell Inventory State Machine.
+/// Enforces strict stock conservation (available + reserved + sold == total)
+/// and non-negative bucket invariants across reserve, confirm, cancel, and refund transitions.
+
+/// SKU inventory ledger partitioned into available, reserved, and sold buckets.
+type Inventory {
+  total: Int
+  available: Int
+  reserved: Int
+  sold: Int
+}
+
+/// Structured transition outcome carrying updated inventory and business status codes:
+/// status_code: 200 = Ok, 400 = InvalidRequest, 409 = Conflict.
+/// error_code: 0 = None, 4001 = NonPositiveQty, 4091 = InsufficientAvailable,
+///             4092 = InsufficientReserved, 4093 = InsufficientSold.
+type OrderResult {
+  inventory: Inventory
+  status_code: Int
+  error_code: Int
+}
+
+/// Reserves `qty` units from `available` into `reserved`, rejecting oversell attempts.
+fn reserve_stock(inv: Inventory, qty: Int) -> OrderResult {
+  always conserved_in: inv.available + inv.reserved + inv.sold == inv.total
+  always non_neg_in: inv.available >= 0 && inv.reserved >= 0 && inv.sold >= 0
+  bind res = when qty <= 0 {
+    OrderResult { inventory: inv, status_code: 400, error_code: 4001 }
+  } else when inv.available < qty {
+    OrderResult { inventory: inv, status_code: 409, error_code: 4091 }
+  } else {
+    bind next = Inventory {
+      total: inv.total,
+      available: inv.available - qty,
+      reserved: inv.reserved + qty,
+      sold: inv.sold
+    }
+    OrderResult { inventory: next, status_code: 200, error_code: 0 }
+  }
+  never oversell: res.inventory.available < 0
+  keep conserved_out: res.inventory.available + res.inventory.reserved + res.inventory.sold == res.inventory.total
+  res
+}
+
+/// Confirms payment for `qty` reserved units, moving them from `reserved` into `sold`.
+fn confirm_payment(inv: Inventory, qty: Int) -> OrderResult {
+  always conserved_in: inv.available + inv.reserved + inv.sold == inv.total
+  always non_neg_in: inv.available >= 0 && inv.reserved >= 0 && inv.sold >= 0
+  bind res = when qty <= 0 {
+    OrderResult { inventory: inv, status_code: 400, error_code: 4001 }
+  } else when inv.reserved < qty {
+    OrderResult { inventory: inv, status_code: 409, error_code: 4092 }
+  } else {
+    bind next = Inventory {
+      total: inv.total,
+      available: inv.available,
+      reserved: inv.reserved - qty,
+      sold: inv.sold + qty
+    }
+    OrderResult { inventory: next, status_code: 200, error_code: 0 }
+  }
+  never negative_reserved: res.inventory.reserved < 0
+  keep conserved_out: res.inventory.available + res.inventory.reserved + res.inventory.sold == res.inventory.total
+  res
+}
+
+/// Cancels `qty` unpaid reserved units, returning them from `reserved` back to `available`.
+fn cancel_reservation(inv: Inventory, qty: Int) -> OrderResult {
+  always conserved_in: inv.available + inv.reserved + inv.sold == inv.total
+  always non_neg_in: inv.available >= 0 && inv.reserved >= 0 && inv.sold >= 0
+  bind res = when qty <= 0 {
+    OrderResult { inventory: inv, status_code: 400, error_code: 4001 }
+  } else when inv.reserved < qty {
+    OrderResult { inventory: inv, status_code: 409, error_code: 4092 }
+  } else {
+    bind next = Inventory {
+      total: inv.total,
+      available: inv.available + qty,
+      reserved: inv.reserved - qty,
+      sold: inv.sold
+    }
+    OrderResult { inventory: next, status_code: 200, error_code: 0 }
+  }
+  never negative_reserved: res.inventory.reserved < 0
+  keep conserved_out: res.inventory.available + res.inventory.reserved + res.inventory.sold == res.inventory.total
+  res
+}
+
+/// Refunds `qty` previously sold units, returning them from `sold` back to `available`.
+fn refund_order(inv: Inventory, qty: Int) -> OrderResult {
+  always conserved_in: inv.available + inv.reserved + inv.sold == inv.total
+  always non_neg_in: inv.available >= 0 && inv.reserved >= 0 && inv.sold >= 0
+  bind res = when qty <= 0 {
+    OrderResult { inventory: inv, status_code: 400, error_code: 4001 }
+  } else when inv.sold < qty {
+    OrderResult { inventory: inv, status_code: 409, error_code: 4093 }
+  } else {
+    bind next = Inventory {
+      total: inv.total,
+      available: inv.available + qty,
+      reserved: inv.reserved,
+      sold: inv.sold - qty
+    }
+    OrderResult { inventory: next, status_code: 200, error_code: 0 }
+  }
+  never negative_sold: res.inventory.sold < 0
+  keep conserved_out: res.inventory.available + res.inventory.reserved + res.inventory.sold == res.inventory.total
+  res
+}
+
+/// Entry point executing a complete order lifecycle plus an anti-oversell guard check:
+/// - Start: total=100, available=100, reserved=0, sold=0
+/// - Reserve 40 -> available=60, reserved=40, sold=0 (status=200)
+/// - Confirm 25 -> available=60, reserved=15, sold=25 (status=200)
+/// - Cancel 10  -> available=70, reserved=5,  sold=25 (status=200)
+/// - Refund 5   -> available=75, reserved=5,  sold=20 (status=200)
+/// - Oversell attempt (reserve 80 > 75) -> rejected (status=409, error=4091)
+/// Expected deterministic exit code: available(75) + reserved(5) + sold(20) + bonus(50) = 150.
+fn main() -> Int {
+  bind start = Inventory { total: 100, available: 100, reserved: 0, sold: 0 }
+  bind step1 = reserve_stock(start, 40)
+  bind step2 = confirm_payment(step1.inventory, 25)
+  bind step3 = cancel_reservation(step2.inventory, 10)
+  bind step4 = refund_order(step3.inventory, 5)
+  bind oversell_check = reserve_stock(step4.inventory, 80)
+
+  bind all_ok = when step1.status_code == 200 && step2.status_code == 200 && step3.status_code == 200 && step4.status_code == 200 {
+    25
+  } else {
+    0
+  }
+  bind oversell_blocked = when oversell_check.status_code == 409 && oversell_check.error_code == 4091 {
+    25
+  } else {
+    0
+  }
+  bind final_inv = oversell_check.inventory
+  bind exit_code = final_inv.available + final_inv.reserved + final_inv.sold + all_ok + oversell_blocked
+  keep valid_exit_code: exit_code > 0 && exit_code <= 255
+  exit_code
+}

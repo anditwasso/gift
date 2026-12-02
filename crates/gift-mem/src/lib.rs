@@ -1,9 +1,13 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
-//! Layer 2 memory and ownership micro-kernel (`gift-mem`).
+//! Wall 1 Layer 2 memory and ownership analyzer (`gift-mem`, `#![forbid(unsafe_code)]`).
 //!
 //! Strictly orthogonal to `gift-effect` and `gift-verify`, depending only on `gift-ir`.
-//! Provides [`InitState`], [`PerceusHeader`], [`RC_ATOMIC_SAT_LIMIT`], and [`drop_plan`].
+//! Implements MVS-2A NLL borrow checking (`nll`), Perceus reference-counting reuse
+//! planning (`perceus`), hierarchical `PlaceTrie` alias analysis (`place_trie`), and
+//! bounded collection layouts (`bounded`). Provides [`InitState`], [`PerceusHeader`],
+//! [`RC_ATOMIC_SAT_LIMIT`], and [`drop_plan`], emitting `E-MEM-*` diagnostics.
 
 pub mod bounded;
 pub mod driver;
@@ -11,7 +15,12 @@ pub mod nll;
 pub mod perceus;
 pub mod place_trie;
 
-pub use driver::{MemCheckReport, check_upq_function_mem};
+pub use driver::{
+    MemCheckReport, ObservabilityProjection, PerceusReuseDecision, PerceusReuseKind,
+    StackIntervalBound, ZONE_A_MAX_STACK_BYTES, check_upq_function_mem, check_upq_module_mem,
+    module_mem_observability_json,
+};
+pub use place_trie::{LinearUnwindObligation, PlaceRoot};
 
 /// Bit 0 (`0b01`): value may be initialized (`I_may`).
 pub const INIT_MAY_BIT: u8 = 0b01;
@@ -34,20 +43,41 @@ impl InitState {
         Self((i_may as u8) | ((u_may as u8) << 1))
     }
 
+    /// Returns the raw 2-bit `(I_may, U_may)` representation.
     #[must_use]
-    pub const fn bits(self) -> u8 { self.0 }
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+    /// Returns `true` if the value may be initialized (`I_may`).
     #[must_use]
-    pub const fn i_may(self) -> bool { (self.0 & INIT_MAY_BIT) != 0 }
+    pub const fn i_may(self) -> bool {
+        (self.0 & INIT_MAY_BIT) != 0
+    }
+    /// Returns `true` if the value may be uninitialized (`U_may`).
     #[must_use]
-    pub const fn u_may(self) -> bool { (self.0 & UNINIT_MAY_BIT) != 0 }
+    pub const fn u_may(self) -> bool {
+        (self.0 & UNINIT_MAY_BIT) != 0
+    }
+    /// Computes the bitwise lattice join `self ⊔ other`.
     #[must_use]
-    pub const fn join(self, other: Self) -> Self { Self((self.0 | other.0) & (INIT_MAY_BIT | UNINIT_MAY_BIT)) }
+    pub const fn join(self, other: Self) -> Self {
+        Self((self.0 | other.0) & (INIT_MAY_BIT | UNINIT_MAY_BIT))
+    }
+    /// Returns `true` iff the value is definitely initialized (`INIT`).
     #[must_use]
-    pub const fn is_definitely_init(self) -> bool { self.0 == Self::INIT.0 }
+    pub const fn is_definitely_init(self) -> bool {
+        self.0 == Self::INIT.0
+    }
+    /// Returns `true` iff the value is definitely uninitialized (`UNINIT`).
     #[must_use]
-    pub const fn is_definitely_uninit(self) -> bool { self.0 == Self::UNINIT.0 }
+    pub const fn is_definitely_uninit(self) -> bool {
+        self.0 == Self::UNINIT.0
+    }
+    /// Returns `true` iff conditional runtime drop flags are required (`MAYBE`).
     #[must_use]
-    pub const fn needs_drop_flag(self) -> bool { self.0 == Self::MAYBE.0 }
+    pub const fn needs_drop_flag(self) -> bool {
+        self.0 == Self::MAYBE.0
+    }
 }
 
 /// Top 2 bits of `PerceusHeader::rc_word` encode the tri-state reference-count mode.
@@ -88,12 +118,18 @@ pub struct PerceusHeader {
 
 impl PerceusHeader {
     const fn with_word(rc_word: u32) -> Self {
-        Self { rc_word, scoped_freeze_cnt: 0, flags: 0 }
+        Self {
+            rc_word,
+            scoped_freeze_cnt: 0,
+            flags: 0,
+        }
     }
 
     /// Creates a uniquely owned, unfrozen local header (`Local(1)`).
     #[must_use]
-    pub const fn new_unique() -> Self { Self::with_word(RC_TAG_LOCAL | 1) }
+    pub const fn new_unique() -> Self {
+        Self::with_word(RC_TAG_LOCAL | 1)
+    }
 
     /// Creates a shared atomic header initialized with `count` (saturating to `Immortal`).
     #[must_use]
@@ -107,7 +143,9 @@ impl PerceusHeader {
 
     /// Creates an immortal / saturated header.
     #[must_use]
-    pub const fn new_immortal() -> Self { Self::with_word(RC_TAG_IMMORTAL | RC_ATOMIC_SAT_LIMIT) }
+    pub const fn new_immortal() -> Self {
+        Self::with_word(RC_TAG_IMMORTAL | RC_ATOMIC_SAT_LIMIT)
+    }
 
     /// Decodes `rc_word` into its tri-state [`RcState`].
     #[must_use]
@@ -120,8 +158,11 @@ impl PerceusHeader {
         }
     }
 
+    /// Returns `true` if one or more scoped freeze guards are active.
     #[must_use]
-    pub const fn is_frozen(self) -> bool { self.scoped_freeze_cnt > 0 }
+    pub const fn is_frozen(self) -> bool {
+        self.scoped_freeze_cnt > 0
+    }
 
     /// Returns `true` iff uniquely owned (`Local(1)`) and not frozen.
     #[must_use]
@@ -167,15 +208,27 @@ impl PerceusHeader {
         next == 0 && !self.is_frozen()
     }
 
-    /// Increments `scoped_freeze_cnt`, returning the new depth or [`MemError::FreezeCountOverflow`].
+    /// Increments `scoped_freeze_cnt`, returning the new depth.
+    ///
+    /// # Errors
+    /// Returns [`MemError::FreezeCountOverflow`] if `scoped_freeze_cnt` reaches `u16::MAX`.
     pub fn acquire_scoped_freeze(&mut self) -> Result<u16, MemError> {
-        self.scoped_freeze_cnt = self.scoped_freeze_cnt.checked_add(1).ok_or(MemError::FreezeCountOverflow)?;
+        self.scoped_freeze_cnt = self
+            .scoped_freeze_cnt
+            .checked_add(1)
+            .ok_or(MemError::FreezeCountOverflow)?;
         Ok(self.scoped_freeze_cnt)
     }
 
-    /// Decrements `scoped_freeze_cnt`, returning the new depth or [`MemError::FreezeCountUnderflow`].
+    /// Decrements `scoped_freeze_cnt`, returning the new depth.
+    ///
+    /// # Errors
+    /// Returns [`MemError::FreezeCountUnderflow`] if `scoped_freeze_cnt == 0`.
     pub fn release_scoped_freeze(&mut self) -> Result<u16, MemError> {
-        self.scoped_freeze_cnt = self.scoped_freeze_cnt.checked_sub(1).ok_or(MemError::FreezeCountUnderflow)?;
+        self.scoped_freeze_cnt = self
+            .scoped_freeze_cnt
+            .checked_sub(1)
+            .ok_or(MemError::FreezeCountUnderflow)?;
         Ok(self.scoped_freeze_cnt)
     }
 }
@@ -224,91 +277,13 @@ pub fn drop_plan(slots: &[DropSlot]) -> Vec<DropStep> {
     slots
         .iter()
         .rev()
-        .map(|s| DropStep { local_id: s.local_id, action: classify_drop(s.init_state, s.scoped_freeze_cnt) })
+        .map(|s| DropStep {
+            local_id: s.local_id,
+            action: classify_drop(s.init_state, s.scoped_freeze_cnt),
+        })
         .collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn init_state_lattice_laws() {
-        let all = [InitState::BOTTOM, InitState::INIT, InitState::UNINIT, InitState::MAYBE];
-        for &a in &all {
-            assert_eq!(a.join(a), a);
-            assert_eq!(a.join(InitState::BOTTOM), a);
-            assert_eq!(InitState::BOTTOM.join(a), a);
-            assert_eq!(a.join(InitState::MAYBE), InitState::MAYBE);
-            assert_eq!(InitState::MAYBE.join(a), InitState::MAYBE);
-            for &b in &all {
-                assert_eq!(a.join(b), b.join(a));
-                for &c in &all {
-                    assert_eq!(a.join(b).join(c), a.join(b.join(c)));
-                }
-            }
-        }
-        assert_eq!(InitState::INIT.join(InitState::UNINIT), InitState::MAYBE);
-        assert_eq!(InitState::from_flags(true, false), InitState::INIT);
-        assert_eq!(InitState::from_flags(false, true), InitState::UNINIT);
-        assert!(InitState::MAYBE.needs_drop_flag());
-        assert!(!InitState::INIT.needs_drop_flag());
-    }
-
-    #[test]
-    fn perceus_header_tri_state_and_saturation() {
-        let mut hdr = PerceusHeader::new_unique();
-        assert_eq!(hdr.state(), RcState::Local(1));
-        assert!(hdr.is_unique_mutable());
-
-        hdr.inc_rc();
-        assert_eq!(hdr.state(), RcState::Local(2));
-        assert!(!hdr.is_unique_mutable());
-
-        hdr.promote_to_atomic();
-        assert_eq!(hdr.state(), RcState::Atomic(2));
-        assert!(!hdr.dec_rc());
-        assert_eq!(hdr.state(), RcState::Atomic(1));
-        assert!(hdr.dec_rc());
-        assert_eq!(hdr.state(), RcState::Atomic(0));
-
-        let mut near_sat = PerceusHeader::new_atomic(RC_ATOMIC_SAT_LIMIT - 1);
-        assert_eq!(near_sat.state(), RcState::Atomic(RC_ATOMIC_SAT_LIMIT - 1));
-        near_sat.inc_rc();
-        assert_eq!(near_sat.state(), RcState::Immortal);
-        assert!(!near_sat.dec_rc());
-        assert_eq!(near_sat.state(), RcState::Immortal);
-    }
-
-    #[test]
-    fn scoped_freeze_blocks_mutation_and_checks_bounds() {
-        let mut hdr = PerceusHeader::new_unique();
-        assert!(hdr.is_unique_mutable());
-        assert_eq!(hdr.acquire_scoped_freeze(), Ok(1));
-        assert!(hdr.is_frozen() && !hdr.is_unique_mutable());
-        assert_eq!(hdr.release_scoped_freeze(), Ok(0));
-        assert!(!hdr.is_frozen() && hdr.is_unique_mutable());
-        assert_eq!(hdr.release_scoped_freeze(), Err(MemError::FreezeCountUnderflow));
-        hdr.scoped_freeze_cnt = u16::MAX;
-        assert_eq!(hdr.acquire_scoped_freeze(), Err(MemError::FreezeCountOverflow));
-    }
-
-    #[test]
-    fn drop_plan_emits_lifo_actions() {
-        let slots = [
-            DropSlot { local_id: 1, init_state: InitState::INIT, scoped_freeze_cnt: 0 },
-            DropSlot { local_id: 2, init_state: InitState::UNINIT, scoped_freeze_cnt: 0 },
-            DropSlot { local_id: 3, init_state: InitState::MAYBE, scoped_freeze_cnt: 0 },
-            DropSlot { local_id: 4, init_state: InitState::INIT, scoped_freeze_cnt: 1 },
-        ];
-        assert_eq!(
-            drop_plan(&slots),
-            vec![
-                DropStep { local_id: 4, action: DropAction::RejectFrozen },
-                DropStep { local_id: 3, action: DropAction::ConditionalDropFlag },
-                DropStep { local_id: 2, action: DropAction::NoOp },
-                DropStep { local_id: 1, action: DropAction::StaticDrop },
-            ]
-        );
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;

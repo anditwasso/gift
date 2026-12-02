@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// Three-Way Financial Ledger Reconciliation (Internal Ledger vs PSP vs Bank Settlement).
+/// Classifies settlement entries deterministically, proves conservation of reconciled
+/// item counts and non-negative variance/settlement totals, and verifies exact fee conservation
+/// (`internal_cents == bank_cents + fee_cents`) for matched entries.
+
+/// Canonical 3-way reconciliation break classification.
+type ReconcileClass = {
+  | Matched
+  | FeeVariance
+  | TimingDiff
+  | MissingPsp
+}
+
+/// Single payment settlement record compared across internal ledger, PSP, and bank statement.
+type ThreeWayEntry {
+  internal_cents: Int
+  psp_cents: Int
+  bank_cents: Int
+  fee_cents: Int
+}
+
+/// Cumulative batch reconciliation summary tracking matched items, breaks, and settled value.
+type ReconcileSummary {
+  matched_count: Int
+  break_count: Int
+  net_variance_cents: Int
+  total_settled_cents: Int
+}
+
+/// Maps a ReconcileClass variant to its canonical numeric classification code (1..=4).
+fn reconcile_class_code(cls: ReconcileClass) -> Int {
+  bind code = match cls {
+    ReconcileClass.Matched -> 1
+    ReconcileClass.FeeVariance -> 2
+    ReconcileClass.TimingDiff -> 3
+    ReconcileClass.MissingPsp -> 4
+    _ -> 0
+  }
+  keep valid_class_code: code >= 0 && code <= 4
+  code
+}
+
+/// Classifies a 3-way settlement entry by checking PSP presence, bank settlement, and fee conservation.
+fn classify_entry(entry: ThreeWayEntry) -> ReconcileClass {
+  always non_neg_internal: entry.internal_cents >= 0
+  always non_neg_psp: entry.psp_cents >= 0
+  always non_neg_bank: entry.bank_cents >= 0
+  always non_neg_fee: entry.fee_cents >= 0
+  when entry.psp_cents == 0 {
+    ReconcileClass.MissingPsp
+  } else when entry.bank_cents == 0 {
+    ReconcileClass.TimingDiff
+  } else when entry.internal_cents == entry.bank_cents + entry.fee_cents {
+    ReconcileClass.Matched
+  } else {
+    ReconcileClass.FeeVariance
+  }
+}
+
+/// Computes the non-negative absolute variance in cents between internal ledger and bank+fee.
+fn entry_variance_cents(entry: ThreeWayEntry) -> Int {
+  always non_neg_entry: entry.internal_cents >= 0 && entry.bank_cents >= 0 && entry.fee_cents >= 0
+  bind settled_plus_fee = entry.bank_cents + entry.fee_cents
+  bind diff = when entry.internal_cents >= settled_plus_fee {
+    entry.internal_cents - settled_plus_fee
+  } else {
+    settled_plus_fee - entry.internal_cents
+  }
+  never negative_variance: diff < 0
+  keep non_neg_variance: diff >= 0
+  diff
+}
+
+/// Applies one ThreeWayEntry to a ReconcileSummary while proving count conservation and monotonicity.
+fn apply_entry(summary: ReconcileSummary, entry: ThreeWayEntry) -> ReconcileSummary {
+  always non_neg_summary: summary.matched_count >= 0 && summary.break_count >= 0 && summary.net_variance_cents >= 0 && summary.total_settled_cents >= 0
+  always non_neg_entry: entry.internal_cents >= 0 && entry.psp_cents >= 0 && entry.bank_cents >= 0 && entry.fee_cents >= 0
+
+  bind cls_code = reconcile_class_code(classify_entry(entry))
+  bind var_cents = entry_variance_cents(entry)
+  bind next = when cls_code == 1 {
+    ReconcileSummary {
+      ..summary,
+      matched_count: summary.matched_count + 1,
+      total_settled_cents: summary.total_settled_cents + entry.bank_cents
+    }
+  } else {
+    ReconcileSummary {
+      ..summary,
+      break_count: summary.break_count + 1,
+      net_variance_cents: summary.net_variance_cents + var_cents,
+      total_settled_cents: summary.total_settled_cents + entry.bank_cents
+    }
+  }
+  never neg_counts: next.matched_count < 0 || next.break_count < 0
+  keep count_conservation: next.matched_count + next.break_count == summary.matched_count + summary.break_count + 1
+  keep monotonic_settled: next.total_settled_cents >= summary.total_settled_cents
+  next
+}
+
+/// Reconciles a 4-entry clearing batch and guarantees every entry is accounted for.
+fn reconcile_batch(
+  e1: ThreeWayEntry,
+  e2: ThreeWayEntry,
+  e3: ThreeWayEntry,
+  e4: ThreeWayEntry
+) -> ReconcileSummary {
+  bind init = ReconcileSummary {
+    matched_count: 0,
+    break_count: 0,
+    net_variance_cents: 0,
+    total_settled_cents: 0
+  }
+  bind s1 = apply_entry(init, e1)
+  bind s2 = apply_entry(s1, e2)
+  bind s3 = apply_entry(s2, e3)
+  bind s4 = apply_entry(s3, e4)
+  keep batch_total_four: s4.matched_count + s4.break_count == 4
+  s4
+}
+
+/// Entry point reconciling 4 settlement entries:
+/// - e1: Matched (10000 == 9700 + 300) -> +40
+/// - e2: FeeVariance (5000 vs 4800 + 150, variance 50) -> +40
+/// - e3: TimingDiff (psp 8000, bank 0, variance 8000) -> +40
+/// - e4: MissingPsp (psp 0, bank 0, variance 3000) -> +40
+/// - Conservation (matched=1, break=3) -> +20; settled=14500 -> +20; variance=11050 -> +10
+/// Expected deterministic exit code: 40 + 40 + 40 + 40 + 20 + 20 + 10 = 210.
+fn main() -> Int {
+  bind e1 = ThreeWayEntry { internal_cents: 10000, psp_cents: 10000, bank_cents: 9700, fee_cents: 300 }
+  bind e2 = ThreeWayEntry { internal_cents: 5000, psp_cents: 5000, bank_cents: 4800, fee_cents: 150 }
+  bind e3 = ThreeWayEntry { internal_cents: 8000, psp_cents: 8000, bank_cents: 0, fee_cents: 0 }
+  bind e4 = ThreeWayEntry { internal_cents: 3000, psp_cents: 0, bank_cents: 0, fee_cents: 0 }
+
+  bind c1 = reconcile_class_code(classify_entry(e1))
+  bind c2 = reconcile_class_code(classify_entry(e2))
+  bind c3 = reconcile_class_code(classify_entry(e3))
+  bind c4 = reconcile_class_code(classify_entry(e4))
+  bind summary = reconcile_batch(e1, e2, e3, e4)
+
+  bind p1 = when c1 == 1 { 40 } else { 0 }
+  bind p2 = when c2 == 2 { 40 } else { 0 }
+  bind p3 = when c3 == 3 { 40 } else { 0 }
+  bind p4 = when c4 == 4 { 40 } else { 0 }
+  bind p5 = when summary.matched_count == 1 && summary.break_count == 3 { 20 } else { 0 }
+  bind p6 = when summary.total_settled_cents == 14500 { 20 } else { 0 }
+  bind p7 = when summary.net_variance_cents == 11050 { 10 } else { 0 }
+
+  bind total = p1 + p2 + p3 + p4 + p5 + p6 + p7
+  keep valid_exit_code: total > 0 && total <= 255
+  total
+}

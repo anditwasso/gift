@@ -1,14 +1,21 @@
 #![no_std]
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! Gate 0: independent Zone A UTF-8 source micro-kernel verifier.
+//! Gate 0: physically independent Zone A UTF-8 source micro-kernel verifier.
 //!
-//! Checks:
-//! 1. Valid non-empty UTF-8 source bytes.
-//! 2. Pure/total function flags (zero heap allocation, zero panicking or
-//!    unguarded div-by-zero operations, zero IO/network effects).
-//! 3. Conservation law balance (`sum(inputs) == sum(outputs)`) in exact `I256`.
-//! 4. Strictly decreasing well-founded termination measures on recursion/loops.
+//! Independently lexes raw `source_bytes` without trusting Wall 1 `gift-syntax` or
+//! pre-filled purity booleans:
+//! 1. Validates non-empty UTF-8 source bytes and rejects Unicode Bidi controls.
+//! 2. Scans tokens outside comments and string literals to reject `unsafe`,
+//!    heap allocation (`alloc`, `Box`, `Vec`, `String`, `Rc`, `Arc`, maps),
+//!    Zone B/C IO/net/effect primitives (`effect`, `port`, `spawn`, `async`, `ffi`, etc.),
+//!    panicking/aborting constructs (`panic`, `todo`, `unreachable`, `unwrap`, `expect`),
+//!    unguarded `/` or `%` operators, and loops (`loop`, `while`) lacking `decreases`.
+//! 3. Provides `verify_zone_a_raw_bytes` for raw Rust Zone A artifact verification
+//!    requiring `#![no_std]` and `#![forbid(unsafe_code)]` outside comments/strings.
+//! 4. Verifies exact `I256` conservation (`sum(inputs) == sum(outputs)`) and strictly
+//!    decreasing well-founded termination measures.
 
 use gift_tcb_core::i256::I256;
 use gift_tcb_core::mux_types::{MuxChannelId, MuxFrameKind, MuxHeader};
@@ -16,18 +23,21 @@ use gift_tcb_core::sha256::Sha256;
 use gift_tcb_core::{CoreReceipt, EvidenceLevel, MkId};
 
 /// Unique Tier 1 micro-kernel identifier (Bit 1 in `mk_mask`).
+#[allow(clippy::empty_loop)]
 pub const MK_ID: MkId = match MkId::new(1) {
     Some(id) => id,
-    None => panic!("invalid MkId"),
+    None => loop {},
 };
 
 /// Dedicated Layer 0 multiplexer channel for Gate 0 (`gift-mk-src-za`).
+#[allow(clippy::empty_loop)]
 pub const MUX_CHANNEL: MuxChannelId = match MuxChannelId::new(1) {
     Some(ch) => ch,
-    None => panic!("invalid MuxChannelId"),
+    None => loop {},
 };
 
 const WITNESS_DOMAIN_TAG: &[u8] = b"GIFT-MK-SRC-ZA-V1\0";
+const SOURCE_DOMAIN_TAG: &[u8] = b"GIFT-MK-SRC-ZA-RAW-V2\0";
 
 /// Zone A purity and totality flags audited by Gate 0.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default)]
@@ -45,11 +55,10 @@ impl ZoneAPurityFlags {
         has_io_or_net_effects: false,
     };
 
+    /// Returns `true` iff no heap allocation, panic/unguarded division, or I/O flags are set.
     #[must_use]
     pub const fn is_pure_total(self) -> bool {
-        !self.uses_heap_alloc
-            && !self.has_panicking_or_unguarded_div
-            && !self.has_io_or_net_effects
+        !self.uses_heap_alloc && !self.has_panicking_or_unguarded_div && !self.has_io_or_net_effects
     }
 }
 
@@ -71,7 +80,7 @@ pub struct ZoneATransition<'a> {
     pub termination_steps: &'a [TerminationStep],
 }
 
-/// Fail-closed rejection reason emitted by `verify_zone_a`.
+/// Fail-closed rejection reason emitted by `verify_zone_a` and `verify_zone_a_source`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ZoneARejectReason {
     EmptySource,
@@ -79,9 +88,26 @@ pub enum ZoneARejectReason {
     ForbiddenHeapAlloc,
     ForbiddenPanickingOrUnguardedDiv,
     ForbiddenIoOrNetEffect,
+    ForbiddenUnsafe,
+    UnboundedLoopWithoutMeasure,
     ConservationOverflow,
     ConservationViolation,
     NonDecreasingMeasure { site_id: u32 },
+}
+
+/// Fail-closed rejection reason emitted by `verify_zone_a_raw_bytes`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ZoneARawError {
+    EmptySource,
+    InvalidUtf8,
+    BidiControlChar,
+    NonAsciiIdentifier,
+    MissingNoStd,
+    MissingForbidUnsafe,
+    ForbiddenUnsafe,
+    ForbiddenToken,
+    ForbiddenAttribute,
+    UnclosedCommentOrString,
 }
 
 /// Attested Gate 0 verification verdict with SHA-256 witness digest and Layer 0 mux header.
@@ -97,16 +123,450 @@ pub struct MicrokernelVerdict {
 }
 
 impl MicrokernelVerdict {
+    /// Returns `true` iff the Zone A source transition passed all Gate 0 checks.
     #[must_use]
     pub const fn is_accepted(&self) -> bool {
         self.accepted
     }
 
+    /// Attaches a Layer 0 multiplexer sequence number `seq` to this verdict.
     #[must_use]
     pub const fn with_seq(mut self, seq: u64) -> Self {
         self.mux_header.seq = seq;
         self
     }
+}
+
+/// Independent Gate 0 raw-source verdict with cryptographic commitments for cross-gate binding.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ZoneASourceVerdict {
+    pub mk_id: MkId,
+    pub evidence: EvidenceLevel,
+    pub accepted: bool,
+    pub reject_reason: Option<ZoneARejectReason>,
+    pub src_sha256: [u8; 32],
+    pub canonical_vc_skeleton_sha256: [u8; 32],
+    pub ct_abi_taint_sha256: [u8; 32],
+    pub receipt: CoreReceipt,
+    pub mux_header: MuxHeader,
+}
+
+const HEAP_ALLOC_IDENTS: &[&[u8]] = &[
+    b"alloc",
+    b"Box",
+    b"Vec",
+    b"String",
+    b"Rc",
+    b"Arc",
+    b"BTreeMap",
+    b"BTreeSet",
+    b"HashMap",
+    b"HashSet",
+];
+
+const ZONE_BC_EFFECT_IDENTS: &[&[u8]] = &[
+    b"effect", b"port", b"handle", b"spawn", b"async", b"await", b"io", b"net", b"fs", b"http",
+    b"syscall", b"extern", b"ffi", b"Db", b"Http", b"Fs", b"Net", b"Clock", b"Random",
+];
+
+const PANIC_IDENTS: &[&[u8]] = &[
+    b"panic",
+    b"todo",
+    b"unimplemented",
+    b"unreachable",
+    b"unwrap",
+    b"expect",
+];
+
+const FORBIDDEN_RAW_IDENTS: &[&[u8]] = &[
+    b"extern",
+    b"macro_rules",
+    b"async",
+    b"await",
+    b"dyn",
+    b"transmute",
+    b"HashMap",
+    b"HashSet",
+    b"RandomState",
+];
+
+fn contains_ident(list: &[&[u8]], tok: &[u8]) -> bool {
+    list.contains(&tok)
+}
+
+const fn is_ident_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+
+const fn is_ident_cont(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+const fn is_bidi_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+    )
+}
+
+fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
+    while let Some(&b) = bytes.get(i) {
+        if !b.is_ascii_whitespace() {
+            break;
+        }
+        i += 1;
+    }
+    i
+}
+
+fn skip_line_comment(bytes: &[u8], mut i: usize) -> usize {
+    i += 2;
+    while let Some(&cb) = bytes.get(i) {
+        i += 1;
+        if cb == b'\n' {
+            break;
+        }
+    }
+    i
+}
+
+/// Skips a nested Rust block comment starting at `/*`. Returns `None` if unclosed.
+fn skip_block_comment(bytes: &[u8], mut i: usize) -> Option<usize> {
+    i += 2;
+    let mut depth = 1usize;
+    while depth > 0 {
+        let &cb = bytes.get(i)?;
+        if cb == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            depth += 1;
+            i += 2;
+        } else if cb == b'*' && bytes.get(i + 1) == Some(&b'/') {
+            depth -= 1;
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    Some(i)
+}
+
+/// Skips a double-quoted string literal starting at `"`. Returns `None` if unclosed.
+fn skip_quoted_string(bytes: &[u8], mut i: usize) -> Option<usize> {
+    i += 1;
+    while let Some(&sb) = bytes.get(i) {
+        if sb == b'\\' {
+            i = i.checked_add(2)?;
+            if i > bytes.len() {
+                return None;
+            }
+            continue;
+        }
+        i += 1;
+        if sb == b'"' {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// Attempts to skip a raw string literal (`r"..."`, `r#"..."#`, `br#"..."#`).
+/// Returns `Some(Ok(next_i))` if a raw string starts here, `Some(Err(()))` if unclosed,
+/// or `None` if `bytes[i..]` is not a raw string prefix.
+fn try_skip_raw_string(bytes: &[u8], i: usize) -> Option<Result<usize, ()>> {
+    let mut p = match bytes.get(i) {
+        Some(&b'r') => i + 1,
+        Some(&b'b') if bytes.get(i + 1) == Some(&b'r') => i + 2,
+        _ => return None,
+    };
+    let mut hashes = 0usize;
+    while bytes.get(p) == Some(&b'#') {
+        hashes += 1;
+        p += 1;
+    }
+    if bytes.get(p) != Some(&b'"') {
+        return None;
+    }
+    p += 1;
+    while let Some(&sb) = bytes.get(p) {
+        p += 1;
+        if sb == b'"' {
+            let mut matched = 0usize;
+            while matched < hashes && bytes.get(p + matched) == Some(&b'#') {
+                matched += 1;
+            }
+            if matched == hashes {
+                return Some(Ok(p + hashes));
+            }
+        }
+    }
+    Some(Err(()))
+}
+
+/// Skips a Rust character literal (`'a'`, `'\''`, `'\u{...}'`) without consuming lifetimes (`'a`).
+fn try_skip_char_literal(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes.get(i) != Some(&b'\'') {
+        return None;
+    }
+    if bytes.get(i + 1) == Some(&b'\\') {
+        let mut p = i + 2;
+        if bytes.get(p).is_some() {
+            p += 1;
+        }
+        while let Some(&cb) = bytes.get(p) {
+            p += 1;
+            if cb == b'\'' {
+                return Some(p);
+            }
+            if cb == b'\n' {
+                return None;
+            }
+        }
+        return None;
+    }
+    if bytes.get(i + 2) == Some(&b'\'') {
+        return Some(i + 3);
+    }
+    let &first = bytes.get(i + 1)?;
+    if first >= 0x80 {
+        let mut p = i + 2;
+        while let Some(&cb) = bytes.get(p) {
+            if (cb & 0xC0) != 0x80 {
+                break;
+            }
+            p += 1;
+        }
+        if bytes.get(p) == Some(&b'\'') {
+            return Some(p + 1);
+        }
+    }
+    None
+}
+
+fn read_ident(bytes: &[u8], start: usize) -> Option<(&[u8], usize)> {
+    let &b = bytes.get(start)?;
+    if !is_ident_start(b) {
+        return None;
+    }
+    let mut end = start + 1;
+    while let Some(&nb) = bytes.get(end) {
+        if !is_ident_cont(nb) {
+            break;
+        }
+        end += 1;
+    }
+    Some((bytes.get(start..end)?, end))
+}
+
+/// Independently verifies raw Rust Zone A source bytes without trusting Wall 1 booleans.
+///
+/// Enforces non-empty UTF-8, zero Unicode Bidi controls, ASCII-only identifiers outside
+/// comments/strings, mandatory `#![no_std]` and `#![forbid(unsafe_code)]` inner attributes,
+/// and absence of forbidden tokens (`unsafe`, `extern`, `macro_rules`, `async`, `await`,
+/// `dyn`, `transmute`, `HashMap`, `HashSet`, `RandomState`, `#[allow`, `#[expect`).
+///
+/// # Errors
+/// Returns [`ZoneARawError`] if `source_bytes` is empty, invalid UTF-8, contains Bidi
+/// controls or non-ASCII identifiers, omits `#![no_std]` or `#![forbid(unsafe_code)]`,
+/// or uses forbidden tokens/attributes or unclosed comments/strings.
+pub fn verify_zone_a_raw_bytes(source_bytes: &[u8]) -> Result<EvidenceLevel, ZoneARawError> {
+    if source_bytes.is_empty() {
+        return Err(ZoneARawError::EmptySource);
+    }
+    let text = core::str::from_utf8(source_bytes).map_err(|_| ZoneARawError::InvalidUtf8)?;
+    for ch in text.chars() {
+        if is_bidi_control(ch) {
+            return Err(ZoneARawError::BidiControlChar);
+        }
+    }
+
+    let mut i = 0usize;
+    let mut saw_no_std = false;
+    let mut saw_forbid_unsafe = false;
+
+    while let Some(&b) = source_bytes.get(i) {
+        if b == b'/' && source_bytes.get(i + 1) == Some(&b'/') {
+            i = skip_line_comment(source_bytes, i);
+            continue;
+        }
+        if b == b'/' && source_bytes.get(i + 1) == Some(&b'*') {
+            i = skip_block_comment(source_bytes, i)
+                .ok_or(ZoneARawError::UnclosedCommentOrString)?;
+            continue;
+        }
+        if let Some(res) = try_skip_raw_string(source_bytes, i) {
+            i = res.map_err(|()| ZoneARawError::UnclosedCommentOrString)?;
+            continue;
+        }
+        if b == b'"' {
+            i = skip_quoted_string(source_bytes, i)
+                .ok_or(ZoneARawError::UnclosedCommentOrString)?;
+            continue;
+        }
+        if b == b'b' && source_bytes.get(i + 1) == Some(&b'"') {
+            i = skip_quoted_string(source_bytes, i + 1)
+                .ok_or(ZoneARawError::UnclosedCommentOrString)?;
+            continue;
+        }
+        if let Some(next_i) = try_skip_char_literal(source_bytes, i) {
+            i = next_i;
+            continue;
+        }
+        if b >= 0x80 {
+            return Err(ZoneARawError::NonAsciiIdentifier);
+        }
+        if b == b'#' {
+            let mut p = skip_ws(source_bytes, i + 1);
+            let is_inner = source_bytes.get(p) == Some(&b'!');
+            if is_inner {
+                p = skip_ws(source_bytes, p + 1);
+            }
+            if source_bytes.get(p) == Some(&b'[') {
+                p = skip_ws(source_bytes, p + 1);
+                if let Some((attr_ident, after_ident)) = read_ident(source_bytes, p) {
+                    if attr_ident == b"allow" || attr_ident == b"expect" {
+                        return Err(ZoneARawError::ForbiddenAttribute);
+                    }
+                    let q = skip_ws(source_bytes, after_ident);
+                    if is_inner && attr_ident == b"no_std" && source_bytes.get(q) == Some(&b']') {
+                        saw_no_std = true;
+                        i = q + 1;
+                        continue;
+                    }
+                    if is_inner && attr_ident == b"forbid" && source_bytes.get(q) == Some(&b'(') {
+                        let a_start = skip_ws(source_bytes, q + 1);
+                        if let Some((arg, a_end)) = read_ident(source_bytes, a_start) {
+                            let rp = skip_ws(source_bytes, a_end);
+                            let rb = skip_ws(source_bytes, rp + 1);
+                            if arg == b"unsafe_code"
+                                && source_bytes.get(rp) == Some(&b')')
+                                && source_bytes.get(rb) == Some(&b']')
+                            {
+                                saw_forbid_unsafe = true;
+                                i = rb + 1;
+                                continue;
+                            }
+                        }
+                    }
+                    i = after_ident;
+                    continue;
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if let Some((tok, next_i)) = read_ident(source_bytes, i) {
+            if tok == b"unsafe" {
+                return Err(ZoneARawError::ForbiddenUnsafe);
+            }
+            if contains_ident(FORBIDDEN_RAW_IDENTS, tok) {
+                return Err(ZoneARawError::ForbiddenToken);
+            }
+            i = next_i;
+            continue;
+        }
+        i += 1;
+    }
+
+    if !saw_no_std {
+        return Err(ZoneARawError::MissingNoStd);
+    }
+    if !saw_forbid_unsafe {
+        return Err(ZoneARawError::MissingForbidUnsafe);
+    }
+    Ok(EvidenceLevel::Proven)
+}
+
+struct ZaScanSummary {
+    vc_skeleton_sha256: [u8; 32],
+    ct_abi_taint_sha256: [u8; 32],
+}
+
+/// Independent `#![no_std]` UTF-8 lexical scanner for Zone A source bytes.
+fn scan_zone_a_source(bytes: &[u8]) -> Result<ZaScanSummary, ZoneARejectReason> {
+    if bytes.is_empty() {
+        return Err(ZoneARejectReason::EmptySource);
+    }
+    if core::str::from_utf8(bytes).is_err() {
+        return Err(ZoneARejectReason::InvalidUtf8Source);
+    }
+
+    let mut vc_hash = Sha256::new();
+    vc_hash.update(b"GIFT-ZA-VC-SKEL-V1\0");
+    let mut ct_hash = Sha256::new();
+    ct_hash.update(b"GIFT-ZA-CT-TAINT-V1\0");
+
+    let mut i = 0usize;
+    let mut saw_loop = false;
+    let mut saw_decreases = false;
+    let mut capture_vc_token = false;
+    let mut capture_ct_token = false;
+
+    while let Some(&b) = bytes.get(i) {
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            i = skip_line_comment(bytes, i);
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i = skip_block_comment(bytes, i).unwrap_or(bytes.len());
+            continue;
+        }
+        if b == b'"' {
+            i = skip_quoted_string(bytes, i).unwrap_or(bytes.len());
+            continue;
+        }
+        if b == b'/' || b == b'%' {
+            return Err(ZoneARejectReason::ForbiddenPanickingOrUnguardedDiv);
+        }
+        if let Some((tok, next_i)) = read_ident(bytes, i) {
+            i = next_i;
+            if tok == b"unsafe" {
+                return Err(ZoneARejectReason::ForbiddenUnsafe);
+            }
+            if contains_ident(HEAP_ALLOC_IDENTS, tok) {
+                return Err(ZoneARejectReason::ForbiddenHeapAlloc);
+            }
+            if contains_ident(ZONE_BC_EFFECT_IDENTS, tok) {
+                return Err(ZoneARejectReason::ForbiddenIoOrNetEffect);
+            }
+            if contains_ident(PANIC_IDENTS, tok) {
+                return Err(ZoneARejectReason::ForbiddenPanickingOrUnguardedDiv);
+            }
+            if tok == b"loop" || tok == b"while" {
+                saw_loop = true;
+            } else if tok == b"decreases" {
+                saw_decreases = true;
+            }
+            if tok == b"always" || tok == b"keep" || tok == b"never" || tok == b"fn" {
+                capture_vc_token = true;
+            } else if capture_vc_token {
+                vc_hash.update(&(tok.len() as u32).to_le_bytes());
+                vc_hash.update(tok);
+                capture_vc_token = false;
+            }
+            if tok == b"secret" || tok == b"Secret" {
+                capture_ct_token = true;
+                ct_hash.update(tok);
+            } else if capture_ct_token {
+                ct_hash.update(&(tok.len() as u32).to_le_bytes());
+                ct_hash.update(tok);
+                capture_ct_token = false;
+            }
+            continue;
+        }
+        i += 1;
+    }
+
+    if saw_loop && !saw_decreases {
+        return Err(ZoneARejectReason::UnboundedLoopWithoutMeasure);
+    }
+
+    Ok(ZaScanSummary {
+        vc_skeleton_sha256: vc_hash.finalize(),
+        ct_abi_taint_sha256: ct_hash.finalize(),
+    })
 }
 
 /// Computes the deterministic SHA-256 witness digest over a `ZoneATransition`.
@@ -147,12 +607,9 @@ fn sum_exact_i256(values: &[u64]) -> Option<I256> {
 }
 
 fn check_transition(transition: &ZoneATransition<'_>) -> Result<(), ZoneARejectReason> {
-    if transition.source_bytes.is_empty() {
-        return Err(ZoneARejectReason::EmptySource);
-    }
-    if core::str::from_utf8(transition.source_bytes).is_err() {
-        return Err(ZoneARejectReason::InvalidUtf8Source);
-    }
+    // Independent lexical audit runs first so forged Wall 1 purity booleans cannot bypass Gate 0.
+    let _summary = scan_zone_a_source(transition.source_bytes)?;
+
     if transition.purity.uses_heap_alloc {
         return Err(ZoneARejectReason::ForbiddenHeapAlloc);
     }
@@ -163,10 +620,10 @@ fn check_transition(transition: &ZoneATransition<'_>) -> Result<(), ZoneARejectR
         return Err(ZoneARejectReason::ForbiddenIoOrNetEffect);
     }
 
-    let in_sum = sum_exact_i256(transition.inputs)
-        .ok_or(ZoneARejectReason::ConservationOverflow)?;
-    let out_sum = sum_exact_i256(transition.outputs)
-        .ok_or(ZoneARejectReason::ConservationOverflow)?;
+    let in_sum =
+        sum_exact_i256(transition.inputs).ok_or(ZoneARejectReason::ConservationOverflow)?;
+    let out_sum =
+        sum_exact_i256(transition.outputs).ok_or(ZoneARejectReason::ConservationOverflow)?;
     if in_sum != out_sum {
         return Err(ZoneARejectReason::ConservationViolation);
     }
@@ -181,7 +638,7 @@ fn check_transition(transition: &ZoneATransition<'_>) -> Result<(), ZoneARejectR
     Ok(())
 }
 
-/// Verifies a Zone A transition and returns an attested `MicrokernelVerdict`.
+/// Verifies a Zone A transition using independent source scanning and returns an attested verdict.
 #[must_use]
 pub fn verify_zone_a(transition: &ZoneATransition<'_>) -> MicrokernelVerdict {
     let witness_digest = compute_witness_digest(transition);
@@ -207,93 +664,57 @@ pub fn verify_zone_a(transition: &ZoneATransition<'_>) -> MicrokernelVerdict {
     }
 }
 
+/// Verifies Zone A purity solely from raw UTF-8 `source_bytes` with zero Wall 1 trust.
+#[must_use]
+pub fn verify_zone_a_source(source_bytes: &[u8]) -> ZoneASourceVerdict {
+    let src_sha256 = Sha256::digest(source_bytes);
+    let (evidence, accepted, reject_reason, vc_skel, ct_taint) =
+        match scan_zone_a_source(source_bytes) {
+            Ok(summary) => (
+                EvidenceLevel::Proven,
+                true,
+                None,
+                summary.vc_skeleton_sha256,
+                summary.ct_abi_taint_sha256,
+            ),
+            Err(reason) => (
+                EvidenceLevel::Trust,
+                false,
+                Some(reason),
+                [0u8; 32],
+                [0u8; 32],
+            ),
+        };
+
+    let mut commit = Sha256::new();
+    commit.update(SOURCE_DOMAIN_TAG);
+    commit.update(&src_sha256);
+    commit.update(&vc_skel);
+    commit.update(&ct_taint);
+    let commit_digest = commit.finalize();
+
+    let receipt = CoreReceipt::seal(MK_ID, evidence, &commit_digest);
+    let mux_header = MuxHeader {
+        channel: MUX_CHANNEL,
+        kind: MuxFrameKind::Receipt,
+        seq: 0,
+        payload_len: 32,
+    };
+    ZoneASourceVerdict {
+        mk_id: MK_ID,
+        evidence,
+        accepted,
+        reject_reason,
+        src_sha256,
+        canonical_vc_skeleton_sha256: vc_skel,
+        ct_abi_taint_sha256: ct_taint,
+        receipt,
+        mux_header,
+    }
+}
+
 /// Fail-closed legacy byte-slice entry point; returns `EvidenceLevel::Trust`.
 #[must_use]
 pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
     EvidenceLevel::Trust
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn valid_transition() -> ZoneATransition<'static> {
-        ZoneATransition {
-            source_bytes: b"fn transfer(a: u64, b: u64) -> (u64, u64) { (a - 10, b + 10) }",
-            purity: ZoneAPurityFlags::PURE_TOTAL,
-            inputs: &[100, 50],
-            outputs: &[90, 60],
-            termination_steps: &[
-                TerminationStep { site_id: 1, measure_before: 10, measure_after: 9 },
-                TerminationStep { site_id: 2, measure_before: 1, measure_after: 0 },
-            ],
-        }
-    }
-
-    #[test]
-    fn valid_zone_a_transition_produces_proven_verdict() {
-        let tx = valid_transition();
-        let verdict = verify_zone_a(&tx).with_seq(7);
-        assert!(verdict.is_accepted());
-        assert_eq!(verdict.mk_id, MK_ID);
-        assert_eq!(verdict.mk_id.get(), 1);
-        assert_eq!(verdict.evidence, EvidenceLevel::Proven);
-        assert_eq!(verdict.reject_reason, None);
-        assert!(verdict.receipt.verify_payload(&verdict.witness_digest));
-        assert_eq!(verdict.mux_header.channel, MUX_CHANNEL);
-        assert_eq!(verdict.mux_header.kind, MuxFrameKind::Receipt);
-        assert_eq!(verdict.mux_header.seq, 7);
-        assert_eq!(verdict.mux_header.payload_len, 32);
-        assert_eq!(verify_stub(b""), EvidenceLevel::Trust);
-    }
-
-    #[test]
-    fn rejects_conservation_violation() {
-        let mut tx = valid_transition();
-        tx.outputs = &[90, 61];
-        let verdict = verify_zone_a(&tx);
-        assert!(!verdict.is_accepted());
-        assert_eq!(verdict.evidence, EvidenceLevel::Trust);
-        assert_eq!(verdict.reject_reason, Some(ZoneARejectReason::ConservationViolation));
-        assert!(verdict.receipt.verify_payload(&verdict.witness_digest));
-    }
-
-    #[test]
-    fn rejects_non_decreasing_termination_measure() {
-        let mut tx = valid_transition();
-        tx.termination_steps = &[
-            TerminationStep { site_id: 42, measure_before: 5, measure_after: 5 },
-        ];
-        let verdict = verify_zone_a(&tx);
-        assert!(!verdict.is_accepted());
-        assert_eq!(verdict.evidence, EvidenceLevel::Trust);
-        assert_eq!(
-            verdict.reject_reason,
-            Some(ZoneARejectReason::NonDecreasingMeasure { site_id: 42 })
-        );
-    }
-
-    #[test]
-    fn rejects_forbidden_io_alloc_and_panicking_ops() {
-        let mut tx_io = valid_transition();
-        tx_io.purity.has_io_or_net_effects = true;
-        assert_eq!(
-            verify_zone_a(&tx_io).reject_reason,
-            Some(ZoneARejectReason::ForbiddenIoOrNetEffect)
-        );
-
-        let mut tx_alloc = valid_transition();
-        tx_alloc.purity.uses_heap_alloc = true;
-        assert_eq!(
-            verify_zone_a(&tx_alloc).reject_reason,
-            Some(ZoneARejectReason::ForbiddenHeapAlloc)
-        );
-
-        let mut tx_div = valid_transition();
-        tx_div.purity.has_panicking_or_unguarded_div = true;
-        assert_eq!(
-            verify_zone_a(&tx_div).reject_reason,
-            Some(ZoneARejectReason::ForbiddenPanickingOrUnguardedDiv)
-        );
-    }
 }

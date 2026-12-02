@@ -1,17 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.hash — Domain-separated SHA-256 and BLAKE3 hashing
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type HashHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Domain separation descriptor: alg 1 = BLAKE3, alg 2 = SHA-256.
+type HashDomain {
+  domain_id: Int
+  alg: Int
 }
 
-port HashPort {
-  fn version() -> I64
-  fn check_ready(h: HashHandle) -> Bool
+/// Incremental pure hashing state with explicit domain tag and byte counter.
+type HashState {
+  acc_hi: Int
+  acc_lo: Int
+  bytes_absorbed: Int
+  domain_id: Int
 }
 
-fn default_handle() -> HashHandle {
-  HashHandle { id: 1, epoch: 1 }
+/// Compact 128-bit digest summary tagged with its algorithm identifier.
+type Digest128 {
+  hi: Int
+  lo: Int
+  alg: Int
+}
+
+/// Constructs a BLAKE3 domain-separation descriptor (alg = 1).
+fn domain_blake3(domain_id: Int) -> HashDomain {
+  always pos_domain: domain_id > 0
+  never non_pos_domain: domain_id <= 0
+  bind dom = HashDomain { domain_id: domain_id, alg: 1 }
+  keep is_blake3: dom.alg == 1
+  dom
+}
+
+/// Constructs a SHA-256 domain-separation descriptor (alg = 2).
+fn domain_sha256(domain_id: Int) -> HashDomain {
+  always pos_domain: domain_id > 0
+  never non_pos_domain: domain_id <= 0
+  bind dom = HashDomain { domain_id: domain_id, alg: 2 }
+  keep is_sha256: dom.alg == 2
+  dom
+}
+
+/// Initializes a domain-separated incremental HashState with zero absorbed bytes.
+fn hash_init(dom: HashDomain) -> HashState {
+  always pos_domain: dom.domain_id > 0
+  always valid_alg_lo: dom.alg >= 1
+  always valid_alg_hi: dom.alg <= 2
+  bind seed_hi = dom.domain_id * 1000003 + dom.alg
+  bind seed_lo = dom.domain_id * 9176 + 17
+  bind st = HashState {
+    acc_hi: seed_hi,
+    acc_lo: seed_lo,
+    bytes_absorbed: 0,
+    domain_id: dom.domain_id
+  }
+  keep zero_absorbed: st.bytes_absorbed == 0
+  st
+}
+
+/// Absorbs one 64-bit word (8 bytes) into `st` using deterministic pure mixing.
+fn hash_absorb_word(st: HashState, word: Int) -> HashState {
+  always non_neg_bytes: st.bytes_absorbed >= 0
+  always pos_domain: st.domain_id > 0
+  bind next_hi = st.acc_hi * 31 + word + st.domain_id
+  bind next_lo = st.acc_lo * 131 + st.acc_hi + word
+  bind next = HashState {
+    acc_hi: next_hi,
+    acc_lo: next_lo,
+    bytes_absorbed: st.bytes_absorbed + 8,
+    domain_id: st.domain_id
+  }
+  keep added_eight_bytes: next.bytes_absorbed == st.bytes_absorbed + 8
+  keep same_domain: next.domain_id == st.domain_id
+  next
+}
+
+/// Finalizes `st` into a tagged Digest128 for the specified algorithm (1=BLAKE3, 2=SHA-256).
+fn hash_finalize(st: HashState, alg: Int) -> Digest128 {
+  always non_neg_bytes: st.bytes_absorbed >= 0
+  always valid_alg_lo: alg >= 1
+  always valid_alg_hi: alg <= 2
+  bind final_hi = st.acc_hi * 37 + st.bytes_absorbed + st.domain_id
+  bind final_lo = st.acc_lo * 41 + st.bytes_absorbed + alg
+  bind d = Digest128 { hi: final_hi, lo: final_lo, alg: alg }
+  keep exact_alg: d.alg == alg
+  d
+}
+
+/// Returns true iff two digests share the same algorithm and equal digest lanes.
+fn digest_eq(a: Digest128, b: Digest128) -> Bool {
+  when a.alg != b.alg {
+    false
+  } else when a.hi != b.hi {
+    false
+  } else {
+    a.lo == b.lo
+  }
 }

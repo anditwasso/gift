@@ -1,0 +1,48 @@
+%% Source: spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md
+stateDiagram-v2
+    [*] --> LocalUnique : Allocate 16B Header (rc_word = 1, scoped_freeze_cnt = 0)
+
+    state "Thread-Local Non-Atomic RC (rc_word > 0)" as LocalRC {
+        LocalUnique : rc_word == 1 (Physically Unique)
+        LocalShared : rc_word > 1 (Same-Thread Aliased)
+
+        LocalUnique --> LocalUnique : Mutate / DropReuse [freeze == 0] -> O(1) ReuseHit
+        LocalUnique --> LocalShared : Clone (non-atomic rc_word += 1)
+        LocalShared --> LocalShared : Clone / Drop (non-atomic +-1, rc_word > 1)
+        LocalShared --> LocalUnique : Drop (non-atomic rc_word -= 1 -> 1)
+    }
+
+    state "Escaped Atomic RC (rc_word < 0, ref_count = -rc_word)" as AtomicRC {
+        EscapedActive : Atomic fetch_sub/add (Acquire-Release Ordering)
+        EscapedSaturated : rc_word <= RC_SATURATED (I_MIN / 2)
+        EscapedActive --> EscapedSaturated : Saturation Guard (Immortalize)
+    }
+
+    state "Permanent Frozen Absorbing State (rc_word == 0)" as Frozen {
+        PureFrozen : PureFrozen(T) / Immortal Read-Only
+        PureFrozen --> PureFrozen : Zero-Cost Clone & No-Op Drop
+    }
+
+    LocalUnique --> [*] : Drop [rc_word == 1, no reuse] -> Free
+    LocalUnique --> EscapedActive : Cross-Thread Send [scoped_freeze_cnt == 0] (One-Way)
+    LocalShared --> EscapedActive : Cross-Thread Send [scoped_freeze_cnt == 0] (One-Way)
+    LocalRC --> PureFrozen : Freeze / Non-Atomic I_MAX Overflow [PureFrozen(T)]
+    EscapedActive --> [*] : Atomic fetch_add -> 0 + Acquire Fence -> Free
+
+    note right of AtomicRC
+        Monotonicity & C-ABI Seam Laws:
+        (<0) MUST NOT revert to (>0)
+        (==0) NEVER reverts or frees
+        Zone A enforces: never CowClone
+        S4 GFABI1 forbids bare ZstLinear
+    end note
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:2px
+    classDef seam fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:2px
+
+    class LocalUnique zoneA
+    class LocalShared zoneB
+    class EscapedActive,EscapedSaturated zoneC
+    class PureFrozen seam

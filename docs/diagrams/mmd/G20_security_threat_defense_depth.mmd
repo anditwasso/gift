@@ -1,0 +1,44 @@
+%% Source: SECURITY.md + docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md + docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md + spec/06_VERIFICATION_AND_WALL2_TCB.md
+flowchart TB
+    EXT["External Untrusted World<br/>Network Packets · CLI Args · Third-Party Packages · FFI Calls"]
+
+    subgraph L1["Layer 1: Supply-Chain Zero-RCE Perimeter"]
+        SC["EffectManifest &amp; GFCAS2-Pkg BLAKE3 Pinning<br/>Zero Build-Time Code Execution · Declared Capability Budget"]
+    end
+
+    subgraph L2["Layer 2: Dual Taint Lattice &amp; Capability Firewall (GATE-Z1 / GATE-Z2)"]
+        TAINT["Integrity Taint: Untrusted&lt;T&gt; &amp; Privacy Taint: Phi&lt;T, Purpose&gt;<br/>Requires Explicit Schema / Consent Gate to Discharge Taint"]
+        CAP["CapabilityGate (--allow-net / --allow-fs / --allow-clock / --allow-env / --allow-ai)<br/>Default-Deny Least Privilege at Process Boundary"]
+        TAINT --> CAP
+    end
+
+    subgraph L3["Layer 3: Zone C Host &amp; Memory Isolation (ABI-S1 / ABI-S2)"]
+        PANIC["Zone C Panic Firewall (Unwind / Sandbox) + BufLease DMA Bounds<br/>C-ABI Unwind Trap · Optional Wasm-Det / MPK Sandbox"]
+    end
+
+    subgraph L4["Layer 4: Confidentiality Taint &amp; Constant-Time Execution (Wall 2C)"]
+        CT["Secret&lt;T&gt; -&gt; .text.gift_ct Hardware CT Guard (G-CT-1 to G-CT-4)<br/>Enforces DIT / DOITM / Zkt · Zero Secret-Dependent Branches or Loads"]
+    end
+
+    subgraph L5["Layer 5: Secret Memory Lifecycle &amp; Clean Exit"]
+        SEC["SecretArena (Non-Pageable · Red-Zoned)<br/>Volatile Zeroization Guaranteed Before _exit(0) on SIGTERM"]
+    end
+
+    CORE["Zone A Pure Kernel (Proof Tier T2)<br/>Zero Ambient Authority · Proven Conservation Invariants"]
+
+    EXT --> SC
+    SC --> TAINT
+    CAP --> PANIC
+    PANIC --> CT
+    CT --> SEC
+    SEC --> CORE
+
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef danger fill:#FFEBEE,stroke:#C62828,color:#B71C1C,stroke-width:2px
+
+    class EXT danger
+    class SC,TAINT,CAP zoneC
+    class PANIC,CT zoneB
+    class SEC,CORE zoneA

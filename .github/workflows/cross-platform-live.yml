@@ -1,0 +1,255 @@
+name: Gift Cross-Platform Live Execution & Proof Matrix
+
+on:
+  push:
+    branches:
+      - main
+      - feat/**
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gift-cross-platform-live-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: 1
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_LTO: thin
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 4
+
+jobs:
+  linux-x86_64-and-qemu:
+    name: Linux x86_64 Native + QEMU AArch64/RISC-V64 Live Execution
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install Rust 1.100.0 toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.100.0"
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: cross-platform-live-linux-x86_64
+
+      - name: Build release giftc and gift-verifier binaries
+        run: cargo build --release -p giftc -p gift-verifier
+
+      - name: Run cross-target live verification harness
+        run: python3 -B scripts/verify_cross_target_live.py
+
+      - name: Verify Stage-0 determinism and execution parity
+        run: python3 -B scripts/verify_bootstrap.py
+
+      - name: Run L2.5 TCB equivalence verification
+        run: python3 -B scripts/verify_l25_tcb_equivalence.py
+
+      - name: Verify constitution and standards SSOT extraction
+        run: python3 -B scripts/extract_constitution_and_standards.py --check
+
+      - name: Install qemu-user for AArch64 and RISC-V 64 live execution
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+
+      - name: Compile and live-execute AArch64 and RISC-V 64 ELF64 showcases under QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          GIFTC="./target/release/giftc"
+          OUT_DIR="$(mktemp -d)"
+          trap 'rm -rf "$OUT_DIR"' EXIT
+
+          declare -A EXPECTED=(
+            ["01_payment_ledger.gift"]=400
+            ["02_fib_compute.gift"]=42
+            ["03_outcome4_async.gift"]=64
+            ["04_ct_mac.gift"]=1
+            ["05_multifile_stdlib_app.gift"]=57
+            ["06_crypto_ledger_e2e.gift"]=998
+            ["07_full_stack_runtime_app.gift"]=215
+          )
+
+          for src in examples/v1_showcase/*.gift; do
+            base="$(basename "$src")"
+            exp="${EXPECTED[$base]}"
+            exp_posix=$(( exp % 256 ))
+
+            a64_bin="$OUT_DIR/${base%.gift}.aarch64"
+            "$GIFTC" build "$src" --target aarch64-elf64 -o "$a64_bin"
+            chmod +x "$a64_bin"
+            set +e
+            qemu-aarch64 "$a64_bin"
+            rc_a64=$?
+            set -e
+            if [[ "$rc_a64" -ne "$exp_posix" ]]; then
+              echo "FAIL aarch64-elf64 $base: expected exit $exp_posix (raw $exp), got $rc_a64" >&2
+              exit 1
+            fi
+            echo "PASS aarch64-elf64 $base -> exit $rc_a64 (raw $exp)"
+
+            rv64_bin="$OUT_DIR/${base%.gift}.riscv64"
+            "$GIFTC" build "$src" --target riscv64-elf64 -o "$rv64_bin"
+            chmod +x "$rv64_bin"
+            set +e
+            qemu-riscv64 "$rv64_bin"
+            rc_rv64=$?
+            set -e
+            if [[ "$rc_rv64" -ne "$exp_posix" ]]; then
+              echo "FAIL riscv64-elf64 $base: expected exit $exp_posix (raw $exp), got $rc_rv64" >&2
+              exit 1
+            fi
+            echo "PASS riscv64-elf64 $base -> exit $rc_rv64 (raw $exp)"
+          done
+
+  macos-arm64-native:
+    if: github.event_name != 'pull_request'
+    name: macOS ARM64 Native Mach-O64 Execution & codesign Verification
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.100.0 toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.100.0"
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: cross-platform-live-macos-arm64
+
+      - name: Build release giftc binary
+        run: cargo build --release -p giftc
+
+      - name: Compile, verify LC_CODE_SIGNATURE with codesign, and natively execute Mach-O64 showcases
+        shell: bash
+        run: |
+          set -euo pipefail
+          GIFTC="./target/release/giftc"
+          OUT_DIR="$(mktemp -d)"
+          trap 'rm -rf "$OUT_DIR"' EXIT
+
+          run_case() {
+            local src="$1"
+            local exp="$2"
+            local base
+            base="$(basename "$src")"
+            local exp_posix=$(( exp % 256 ))
+            local bin="$OUT_DIR/${base%.gift}.macho64"
+
+            "$GIFTC" build "$src" --target aarch64-macho64 -o "$bin"
+            chmod +x "$bin"
+
+            otool -l "$bin" | grep -q "LC_CODE_SIGNATURE"
+            codesign -dvv "$bin" 2>&1
+            codesign --verify --strict "$bin"
+
+            set +e
+            "$bin"
+            local rc=$?
+            set -e
+            if [[ "$rc" -ne "$exp_posix" ]]; then
+              echo "FAIL aarch64-macho64 $base: expected exit $exp_posix (raw $exp), got $rc" >&2
+              exit 1
+            fi
+            echo "PASS aarch64-macho64 $base -> codesign OK, native exit $rc (raw $exp)"
+          }
+
+          run_case "examples/v1_showcase/01_payment_ledger.gift" 400
+          run_case "examples/v1_showcase/02_fib_compute.gift" 42
+          run_case "examples/v1_showcase/03_outcome4_async.gift" 64
+          run_case "examples/v1_showcase/04_ct_mac.gift" 1
+          run_case "examples/v1_showcase/05_multifile_stdlib_app.gift" 57
+          run_case "examples/v1_showcase/06_crypto_ledger_e2e.gift" 998
+          run_case "examples/v1_showcase/07_full_stack_runtime_app.gift" 215
+
+  windows-x86_64-native:
+    name: Windows x86_64 Native PE32+ Execution
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.100.0 toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.100.0"
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: cross-platform-live-windows-x86_64
+
+      - name: Build release giftc binary
+        run: cargo build --release -p giftc
+
+      - name: Compile and natively execute PE32+ showcases
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $giftc = ".\target\release\giftc.exe"
+          $outDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gift-pe64-" + [System.Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $outDir | Out-Null
+
+          $cases = @(
+            @{ File = "examples\v1_showcase\01_payment_ledger.gift"; Expected = 400 },
+            @{ File = "examples\v1_showcase\02_fib_compute.gift"; Expected = 42 },
+            @{ File = "examples\v1_showcase\03_outcome4_async.gift"; Expected = 64 },
+            @{ File = "examples\v1_showcase\04_ct_mac.gift"; Expected = 1 },
+            @{ File = "examples\v1_showcase\05_multifile_stdlib_app.gift"; Expected = 57 },
+            @{ File = "examples\v1_showcase\06_crypto_ledger_e2e.gift"; Expected = 998 },
+            @{ File = "examples\v1_showcase\07_full_stack_runtime_app.gift"; Expected = 215 }
+          )
+
+          try {
+            foreach ($case in $cases) {
+              $src = $case.File
+              $exp = $case.Expected
+              $stem = [System.IO.Path]::GetFileNameWithoutExtension($src)
+              $exe = Join-Path $outDir "$stem.exe"
+
+              & $giftc build $src --target pe64 -o $exe
+              if ($LASTEXITCODE -ne 0) {
+                throw "giftc build --target pe64 failed for $src with exit code $LASTEXITCODE"
+              }
+
+              $proc = Start-Process -FilePath $exe -NoNewWindow -Wait -PassThru
+              $rc = $proc.ExitCode
+              if ($rc -ne $exp) {
+                throw "FAIL pe64 ${stem}.gift: expected exit $exp, got $rc"
+              }
+              Write-Host "PASS pe64 ${stem}.gift -> native exit $rc"
+            }
+          } finally {
+            Remove-Item -Recurse -Force $outDir -ErrorAction SilentlyContinue
+          }

@@ -1,0 +1,42 @@
+%% Source: spec/06_VERIFICATION_AND_WALL2_TCB.md + docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md + TRUST_BOUNDARY.md
+flowchart TB
+    subgraph LAT["Monotonic Evidence Semilattice (Meet Only · S1-S4 Ratchet)"]
+        direction TB
+        PROVEN["Proven (Top Element)<br/>Wall 2 GFC3-v1 Verified (T0/T1/T2)<br/>Zero Trust Holes · ZoneA Core"]
+        DST["Dst (Middle Element)<br/>Deterministic Simulation (SimRuntime)<br/>UpqVm Differential Oracle &amp; Fuzzing"]
+        TRUST["Trust (Bottom Element)<br/>Explicit decide(&quot;reason&quot;) Hole<br/>S1/S4 ZoneC-Safe &amp; ZoneC-UnsafeFFI"]
+
+        PROVEN -->|"Compose with Dst (Proven meet Dst = Dst)"| DST
+        DST -->|"S1/S3 Compose with Trust (Dst meet Trust = Trust)"| TRUST
+        PROVEN -->|"S2/S4 Compose with ZoneC (Proven meet Trust = Trust)"| TRUST
+    end
+
+    subgraph BAN["Forbidden Proof Laundering (Wall 1 Untrusted by Wall 2)"]
+        direction TB
+        LAUNDER["Attempted Silent Promotion<br/>Trust -&gt; Proven or Dst -&gt; Proven<br/>Without Independent Wall 2 Receipt"]
+        MUX["Wall 2: gift-verdict-mux (&lt;= 220 SLOC)<br/>4 Gates · 12 Microkernels (mk_mask=0x1fff)<br/>Unified artifact_sha256 · SealedGateReport"]
+        LAUNDER -.-x|"BLOCKED: E-VER-LAUNDER / E-TCB-SELF-CERT"| MUX
+    end
+
+    subgraph DISCHARGE["Legitimate Obligation Discharge Path"]
+        direction LR
+        REFINE["Replace decide(&quot;reason&quot;) with<br/>Pure Contract + GFC3-v1 Proof"]
+        REVERIFY["Wall 2 Stateless Re-Verification<br/>Fresh OverallVerdict::Accepted (Proven)"]
+        REFINE --> REVERIFY
+    end
+
+    TRUST -. "Requires Explicit Source Change" .-> REFINE
+    REVERIFY --> PROVEN
+    PROVEN --> MUX
+    DST --> MUX
+    TRUST --> MUX
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+    classDef danger fill:#FFEBEE,stroke:#C62828,color:#B71C1C,stroke-width:2px
+
+    class PROVEN,MUX,REVERIFY zoneA
+    class DST,REFINE zoneB
+    class TRUST zoneC
+    class LAUNDER danger

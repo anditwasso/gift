@@ -1,18 +1,25 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
-//! Layer 2 formal verification micro-kernel (`gift-verify`).
+//! Wall 1 Layer 2 formal verification engine (`gift-verify`, `#![forbid(unsafe_code)]`).
 //!
 //! Strictly orthogonal to `gift-mem` and `gift-effect`, depending only on `gift-ir`.
-//! Enforces deterministic verification budgets strictly via `op_count` and solver `rlimit`
-//! (wall-clock timers are intentionally excluded from budget types).
+//! Orchestrates congruence/EUF arithmetic, MARCO MUS/MCS diagnosis, solver portfolio
+//! dispatch, and `GFC3-v1` proof-certificate emission (`gfc3_emit`) for independent
+//! Wall 2 checking (`gift-tcb-core`). Enforces deterministic budgets via `op_count`
+//! and solver `rlimit` (excluding wall-clock timers) and emits `E-VER-*` diagnostics.
 
 pub mod congruence_euf_arith;
+pub mod decide_hole;
 pub mod e2e_bridge;
 pub mod gfc3_emit;
 pub mod marco_mus;
 pub mod portfolio;
 pub mod range_cert;
 pub mod smtlib;
+pub mod vc_gen;
+
+pub use vc_gen::compile_module_contracts_to_vc;
 
 /// Reason a verification budget was exhausted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,8 +66,11 @@ impl VerifyBudget {
         Self::new(1_000_000, 500_000)
     }
 
-    /// Charges deterministic solver operations, returning [`BudgetExhausted::OpCountLimit`]
-    /// if the cumulative count exceeds `max_op_count`.
+    /// Charges deterministic solver operations.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BudgetExhausted::OpCountLimit`] if the cumulative count exceeds `max_op_count`.
     pub fn charge_ops(&mut self, ops: u64) -> Result<(), BudgetExhausted> {
         let next = self.used_op_count.saturating_add(ops);
         self.used_op_count = next;
@@ -74,8 +84,11 @@ impl VerifyBudget {
         }
     }
 
-    /// Charges solver `rlimit` units, returning [`BudgetExhausted::RlimitLimit`]
-    /// if the cumulative usage exceeds `max_rlimit`.
+    /// Charges solver `rlimit` units.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BudgetExhausted::RlimitLimit`] if the cumulative usage exceeds `max_rlimit`.
     pub fn charge_rlimit(&mut self, rlimit: u64) -> Result<(), BudgetExhausted> {
         let next = self.used_rlimit.saturating_add(rlimit);
         self.used_rlimit = next;
@@ -212,85 +225,15 @@ impl VerifyOutcome {
     }
 }
 
+pub use smtlib::{
+    AntiTautologyWitness, ContractClauseKind, ContractObligation, check_non_vacuity,
+    lower_module_contracts_to_obligations, verify_non_vacuous,
+};
+
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "lib_tests.rs"]
+mod tests;
 
-    #[test]
-    fn verify_budget_enforces_op_count_and_rlimit() {
-        let mut budget = VerifyBudget::new(100, 50);
-        assert!(!budget.is_exhausted());
-        assert_eq!(budget.remaining_ops(), 100);
-        assert_eq!(budget.remaining_rlimit(), 50);
-
-        assert_eq!(budget.charge_ops(60), Ok(()));
-        assert_eq!(budget.remaining_ops(), 40);
-        assert_eq!(
-            budget.charge_ops(41),
-            Err(BudgetExhausted::OpCountLimit {
-                used: 101,
-                max: 100,
-            })
-        );
-        assert!(budget.is_exhausted());
-
-        let mut rbudget = VerifyBudget::new(1_000, 20);
-        assert_eq!(rbudget.charge_rlimit(20), Ok(()));
-        assert_eq!(rbudget.remaining_rlimit(), 0);
-        assert!(!rbudget.is_exhausted());
-        assert_eq!(
-            rbudget.charge_rlimit(1),
-            Err(BudgetExhausted::RlimitLimit { used: 21, max: 20 })
-        );
-        assert!(rbudget.is_exhausted());
-    }
-
-    #[test]
-    fn solver_backend_metadata() {
-        assert!(SolverBackend::Tier1InProc.is_in_process());
-        assert_eq!(SolverBackend::Tier1InProc.tier(), 1);
-        assert_eq!(SolverBackend::Tier1InProc.binary_name(), None);
-
-        assert!(!SolverBackend::Z3Process.is_in_process());
-        assert_eq!(SolverBackend::Z3Process.tier(), 2);
-        assert_eq!(SolverBackend::Z3Process.binary_name(), Some("z3"));
-
-        assert!(!SolverBackend::Cvc5Process.is_in_process());
-        assert_eq!(SolverBackend::Cvc5Process.tier(), 2);
-        assert_eq!(SolverBackend::Cvc5Process.binary_name(), Some("cvc5"));
-    }
-
-    #[test]
-    fn verify_outcome_classification() {
-        let proved = VerifyOutcome::Proved {
-            backend: SolverBackend::Tier1InProc,
-            ops_used: 42,
-            rlimit_used: 10,
-        };
-        assert!(proved.is_proved());
-        assert!(!proved.is_refuted());
-        assert!(!proved.is_unknown());
-        assert_eq!(proved.backend(), SolverBackend::Tier1InProc);
-
-        let refuted = VerifyOutcome::Refuted {
-            backend: SolverBackend::Z3Process,
-            counterexample_summary: String::from("x = -1"),
-            ops_used: 120,
-            rlimit_used: 80,
-        };
-        assert!(refuted.is_refuted());
-        assert_eq!(refuted.backend(), SolverBackend::Z3Process);
-
-        let unknown = VerifyOutcome::Unknown {
-            backend: SolverBackend::Cvc5Process,
-            reason: UnknownReason::BudgetExhausted(BudgetExhausted::RlimitLimit {
-                used: 500_001,
-                max: 500_000,
-            }),
-            ops_used: 900,
-            rlimit_used: 500_001,
-        };
-        assert!(unknown.is_unknown());
-        assert_eq!(unknown.backend(), SolverBackend::Cvc5Process);
-    }
-}
+#[cfg(test)]
+#[path = "contract_lower_tests.rs"]
+mod contract_lower_tests;

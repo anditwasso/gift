@@ -1,13 +1,11 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(DeterminismAndNumerics)
-/-!
-# Gift 08: `TotalF64` Total Order & Eq-Ord-Hash Coherence, `Decimal<S>` Exact Ledger Conservation,
-# and `Z^7` SI Dimensional Vector Algebra (Doc 101)
--/
+-- Gift 08: TotalF64 Total Order & Eq-Ord-Hash Coherence,
+-- Decimal<S> Ledger Conservation, Z^7 SI DimVec.
 
 namespace Gift08
 
-/-! ## Part 1: `TotalF64` Canonical Bit-Level Representation & Total Order -/
+-- Part 1: TotalF64 Canonical Bit-Level Representation & Total Order
 
 def SIGN_MASK  : UInt64 := 0x8000000000000000
 def ALL_ONES   : UInt64 := 0xFFFFFFFFFFFFFFFF
@@ -21,18 +19,11 @@ def isNaN (bits : UInt64) : Bool :=
   (bits &&& EXP_MASK == EXP_MASK) && (bits &&& FRAC_MASK != 0)
 
 def canonicalize (bits : UInt64) : UInt64 :=
-  if isNaN bits then CANON_QNAN
-  else if bits == NEG_ZERO then POS_ZERO
-  else bits
+  if isNaN bits then CANON_QNAN else if bits == NEG_ZERO then POS_ZERO else bits
 
 theorem canonicalize_idempotent (b : UInt64) :
     canonicalize (canonicalize b) = canonicalize b := by
-  unfold canonicalize
-  split
-  · rfl
-  · split
-    · rfl
-    · simp
+  unfold canonicalize; split <;> first | rfl | (split <;> first | rfl | simp)
 
 def totalOrderKey (bits : UInt64) : UInt64 :=
   if (bits &&& SIGN_MASK) != 0 then bits ^^^ ALL_ONES else bits ^^^ SIGN_MASK
@@ -41,15 +32,13 @@ def fromTotalOrderKey (key : UInt64) : UInt64 :=
   if (key &&& SIGN_MASK) != 0 then key ^^^ SIGN_MASK else key ^^^ ALL_ONES
 
 private theorem uint64_xor_cancel (x m : UInt64) : (x ^^^ m) ^^^ m = x := by
-  apply UInt64.eq_of_toBitVec_eq
-  simp [UInt64.toBitVec_xor, BitVec.xor_assoc]
+  apply UInt64.eq_of_toBitVec_eq; simp [UInt64.toBitVec_xor, BitVec.xor_assoc]
 
 private theorem sign_mask_getLsbD_lt (i : Nat) (hlt : i < 63) :
     SIGN_MASK.toBitVec.getLsbD i = false := by
   have : SIGN_MASK.toBitVec = BitVec.ofNat 64 (2 ^ 63) := rfl
   rw [this, BitVec.getLsbD_ofNat]
-  have hdiv : 2 ^ 63 / 2 ^ i = 2 ^ (63 - i) := by
-    rw [Nat.pow_div (Nat.le_of_lt hlt) (by decide)]
+  have hdiv : 2 ^ 63 / 2 ^ i = 2 ^ (63 - i) := by rw [Nat.pow_div (Nat.le_of_lt hlt) (by decide)]
   simp [Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv]; omega
 
 private theorem sign_mask_and_all_ones (b : UInt64) :
@@ -57,10 +46,7 @@ private theorem sign_mask_and_all_ones (b : UInt64) :
   apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [UInt64.toBitVec_and, UInt64.toBitVec_xor, BitVec.getLsbD_and, BitVec.getLsbD_xor]
   by_cases h63 : i = 63
-  · subst h63
-    have ha : ALL_ONES.toBitVec.getLsbD 63 = true := rfl
-    have hs : SIGN_MASK.toBitVec.getLsbD 63 = true := rfl
-    rw [ha, hs]; cases b.toBitVec.getLsbD 63 <;> rfl
+  · subst h63; cases b.toBitVec.getLsbD 63 <;> rfl
   · rw [sign_mask_getLsbD_lt i (by omega)]; simp
 
 private theorem sign_mask_and_sign_mask (b : UInt64) :
@@ -68,27 +54,24 @@ private theorem sign_mask_and_sign_mask (b : UInt64) :
   apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [UInt64.toBitVec_and, UInt64.toBitVec_xor, BitVec.getLsbD_and, BitVec.getLsbD_xor]
   by_cases h63 : i = 63
-  · subst h63
-    have hs : SIGN_MASK.toBitVec.getLsbD 63 = true := rfl
-    rw [hs]; cases b.toBitVec.getLsbD 63 <;> rfl
+  · subst h63; cases b.toBitVec.getLsbD 63 <;> rfl
   · rw [sign_mask_getLsbD_lt i (by omega)]; simp
 
 private theorem and_sign_mask_cases (b : UInt64) :
     (b &&& SIGN_MASK) = 0 ∨ (b &&& SIGN_MASK) = SIGN_MASK := by
-  have hbit : ((b &&& SIGN_MASK).toBitVec.getLsbD 63 = false) ∨
-              ((b &&& SIGN_MASK).toBitVec.getLsbD 63 = true) := by
-    cases (b &&& SIGN_MASK).toBitVec.getLsbD 63 <;> simp
-  rcases hbit with h0 | h1
-  · left
+  cases h : (b &&& SIGN_MASK).toBitVec.getLsbD 63 with
+  | false =>
+    left
     apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i hi
     by_cases h63 : i = 63
-    · subst h63; simpa using h0
+    · subst h63; simpa using h
     · simp only [UInt64.toBitVec_and, BitVec.getLsbD_and]
       simp [sign_mask_getLsbD_lt i (by omega)]
-  · right
+  | true =>
+    right
     apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i hi
     by_cases h63 : i = 63
-    · subst h63; rw [h1]; rfl
+    · subst h63; rw [h]; rfl
     · simp only [UInt64.toBitVec_and, BitVec.getLsbD_and]
       simp [sign_mask_getLsbD_lt i (by omega)]
 
@@ -96,23 +79,22 @@ theorem fromTotalOrderKey_totalOrderKey (b : UInt64) :
     fromTotalOrderKey (totalOrderKey b) = b := by
   unfold totalOrderKey fromTotalOrderKey
   rcases and_sign_mask_cases b with h0 | h1
-  · have hcond : ((b &&& SIGN_MASK) != 0) = false := by simp [h0]
-    rw [hcond]; simp only [Bool.false_eq_true, ↓reduceIte]
-    have hkey : ((b ^^^ SIGN_MASK) &&& SIGN_MASK) = SIGN_MASK := by
-      rw [sign_mask_and_sign_mask, h0]; rfl
-    have hcond2 : (((b ^^^ SIGN_MASK) &&& SIGN_MASK) != 0) = true := by rw [hkey]; rfl
-    rw [hcond2]; simp only [↓reduceIte]; exact uint64_xor_cancel b SIGN_MASK
-  · have hcond : ((b &&& SIGN_MASK) != 0) = true := by rw [h1]; rfl
-    rw [hcond]; simp only [↓reduceIte]
-    have hkey : ((b ^^^ ALL_ONES) &&& SIGN_MASK) = 0 := by
-      rw [sign_mask_and_all_ones, h1]; rfl
-    have hcond2 : (((b ^^^ ALL_ONES) &&& SIGN_MASK) != 0) = false := by rw [hkey]; rfl
-    rw [hcond2]; simp only [Bool.false_eq_true, ↓reduceIte]; exact uint64_xor_cancel b ALL_ONES
+  · rw [show ((b &&& SIGN_MASK) != 0) = false by simp [h0]]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [show (((b ^^^ SIGN_MASK) &&& SIGN_MASK) != 0) = true by
+      rw [sign_mask_and_sign_mask, h0]
+      rfl]
+    simp only [↓reduceIte]; exact uint64_xor_cancel b SIGN_MASK
+  · rw [show ((b &&& SIGN_MASK) != 0) = true by rw [h1]; rfl]
+    simp only [↓reduceIte]
+    rw [show (((b ^^^ ALL_ONES) &&& SIGN_MASK) != 0) = false by
+      rw [sign_mask_and_all_ones, h1]
+      rfl]
+    simp only [Bool.false_eq_true, ↓reduceIte]; exact uint64_xor_cancel b ALL_ONES
 
 theorem totalOrderKey_injective {a b : UInt64}
     (h : totalOrderKey a = totalOrderKey b) : a = b := by
-  have := congrArg fromTotalOrderKey h
-  simpa [fromTotalOrderKey_totalOrderKey] using this
+  have := congrArg fromTotalOrderKey h; simpa [fromTotalOrderKey_totalOrderKey] using this
 
 structure TotalF64 where
   bits : UInt64
@@ -129,13 +111,11 @@ def le (a b : TotalF64) : Prop := a.key ≤ b.key
 def cmp (a b : TotalF64) : Ordering := compare a.key b.key
 
 def hash (a : TotalF64) : UInt64 :=
-  let x := a.bits
-  let x := (x ^^^ (x >>> 30)) * 0xbf58476d1ce4e5b9
+  let x := (a.bits ^^^ (a.bits >>> 30)) * 0xbf58476d1ce4e5b9
   let x := (x ^^^ (x >>> 27)) * 0x94d049bb133111eb
   x ^^^ (x >>> 31)
 
-theorem neg_zero_eq_pos_zero : ofBits NEG_ZERO = ofBits POS_ZERO := by
-  apply ext; rfl
+theorem neg_zero_eq_pos_zero : ofBits NEG_ZERO = ofBits POS_ZERO := by apply ext; rfl
 
 theorem nan_unique (b₁ b₂ : UInt64) (h₁ : isNaN b₁ = true) (h₂ : isNaN b₂ = true) :
     ofBits b₁ = ofBits b₂ := by
@@ -143,41 +123,35 @@ theorem nan_unique (b₁ b₂ : UInt64) (h₁ : isNaN b₁ = true) (h₂ : isNaN
 
 end TotalF64
 
-theorem totalF64_le_refl (a : TotalF64) : TotalF64.le a a :=
-  Nat.le_refl a.key.toNat
+theorem totalF64_le_refl (a : TotalF64) : TotalF64.le a a := Nat.le_refl a.key.toNat
 
 theorem totalF64_le_antisymm (a b : TotalF64)
-    (hab : TotalF64.le a b) (hba : TotalF64.le b a) : a = b := by
-  have hkey : a.key = b.key :=
-    UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (Nat.le_antisymm hab hba))
-  exact TotalF64.ext (totalOrderKey_injective hkey)
+    (hab : TotalF64.le a b) (hba : TotalF64.le b a) : a = b :=
+  TotalF64.ext
+    (totalOrderKey_injective
+      (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (Nat.le_antisymm hab hba))))
 
 theorem totalF64_le_trans (a b c : TotalF64)
-    (hab : TotalF64.le a b) (hbc : TotalF64.le b c) : TotalF64.le a c :=
-  Nat.le_trans hab hbc
+    (hab : TotalF64.le a b) (hbc : TotalF64.le b c) : TotalF64.le a c := Nat.le_trans hab hbc
 
 theorem totalF64_le_total (a b : TotalF64) : TotalF64.le a b ∨ TotalF64.le b a :=
   Nat.le_total a.key.toNat b.key.toNat
 
-/-- 100% Eq-Ord-Hash coherence on `TotalF64`. -/
 theorem totalF64_eq_ord_hash_coherent (a b : TotalF64) :
     (TotalF64.cmp a b = .eq ↔ a = b) ∧ (a = b → TotalF64.hash a = TotalF64.hash b) := by
-  constructor
-  · constructor
-    · intro hcmp
-      unfold TotalF64.cmp at hcmp
-      have hkey : a.key = b.key := by
-        simp only [compare, compareOfLessAndEq] at hcmp
-        split at hcmp
-        · contradiction
-        · split at hcmp
-          · assumption
-          · contradiction
-      exact TotalF64.ext (totalOrderKey_injective hkey)
-    · intro hab; subst hab; unfold TotalF64.cmp; simp [compare, compareOfLessAndEq]
-  · intro hab; subst hab; rfl
+  refine ⟨⟨fun hcmp => ?_,
+           fun hab => by
+             subst hab
+             simp [TotalF64.cmp, compare, compareOfLessAndEq]⟩,
+          fun hab => by subst hab; rfl⟩
+  unfold TotalF64.cmp at hcmp; simp only [compare, compareOfLessAndEq] at hcmp
+  have hkey : a.key = b.key := by
+    split at hcmp
+    · contradiction
+    · split at hcmp <;> first | assumption | contradiction
+  exact TotalF64.ext (totalOrderKey_injective hkey)
 
-/-! ## Part 2: `Decimal<S>` Fixed-Scale Exact Arithmetic & Ledger Conservation -/
+-- Part 2: Decimal<S> Fixed-Scale Exact Arithmetic & Ledger Conservation
 
 structure Decimal (scale : Nat) where
   mantissa : Int
@@ -192,7 +166,6 @@ def zero {s : Nat} : Decimal s := ⟨0⟩
 def add {s : Nat} (a b : Decimal s) : Decimal s := ⟨a.mantissa + b.mantissa⟩
 def sub {s : Nat} (a b : Decimal s) : Decimal s := ⟨a.mantissa - b.mantissa⟩
 def neg {s : Nat} (a : Decimal s) : Decimal s := ⟨-a.mantissa⟩
-
 def transfer {s : Nat} (fromBal toBal amt : Decimal s) : Decimal s × Decimal s :=
   (sub fromBal amt, add toBal amt)
 
@@ -226,13 +199,15 @@ theorem postEntry_sum {s : Nat} (accounts : List (Decimal s)) (idx : Nat) (delta
     sum (postEntry accounts idx delta) = add (sum accounts) delta := by
   induction accounts generalizing idx with
   | nil => cases hidx
-  | cons b bs ih =>
+  | cons _ _ ih =>
     cases idx with
     | zero => simp only [postEntry, sum]; apply ext; simp only [add]; omega
     | succ n =>
       simp only [postEntry, sum]
       rw [ih n (Nat.lt_of_succ_lt_succ hidx)]
-      apply ext; simp only [add]; omega
+      apply ext
+      simp only [add]
+      omega
 
 end Decimal
 
@@ -240,7 +215,6 @@ theorem decimal_add_assoc {s : Nat} (a b c : Decimal s) :
     Decimal.add (Decimal.add a b) c = Decimal.add a (Decimal.add b c) := by
   apply Decimal.ext; exact Int.add_assoc a.mantissa b.mantissa c.mantissa
 
-/-- Double-entry transfer conservation: `balA' + balB' = balA + balB`. -/
 theorem decimal_transfer_conservation {s : Nat} (balA balB amt : Decimal s) :
     let (balA', balB') := Decimal.transfer balA balB amt
     Decimal.add balA' balB' = Decimal.add balA balB := by
@@ -252,18 +226,14 @@ private theorem postEntries_sum_aux {s : Nat}
     Decimal.sum (Decimal.postEntries accounts entries) =
       Decimal.add (Decimal.sum accounts) (Decimal.sum (entries.map Prod.snd)) := by
   induction entries generalizing accounts with
-  | nil =>
-    simp only [Decimal.postEntries, List.map_nil, Decimal.sum]
-    exact (Decimal.add_zero (Decimal.sum accounts)).symm
+  | nil => exact (Decimal.add_zero (Decimal.sum accounts)).symm
   | cons e es ih =>
     simp only [Decimal.postEntries, List.map_cons, Decimal.sum]
-    have he : e.1 < accounts.length := hvalid e (List.Mem.head es)
     have hvalid' : ∀ e' ∈ es, e'.1 < (Decimal.postEntry accounts e.1 e.2).length := fun e' he' => by
       rw [Decimal.postEntry_length]; exact hvalid e' (List.Mem.tail e he')
-    rw [ih (Decimal.postEntry accounts e.1 e.2) hvalid', Decimal.postEntry_sum accounts e.1 e.2 he]
+    rw [ih _ hvalid', Decimal.postEntry_sum accounts e.1 e.2 (hvalid e (List.Mem.head es))]
     exact decimal_add_assoc (Decimal.sum accounts) e.2 (Decimal.sum (es.map Prod.snd))
 
-/-- Multi-entry balanced ledger conservation invariant. -/
 theorem decimal_multi_entry_ledger_conservation {s : Nat}
     (accounts : List (Decimal s)) (entries : List (Nat × Decimal s))
     (hvalid : ∀ e ∈ entries, e.1 < accounts.length)
@@ -271,7 +241,7 @@ theorem decimal_multi_entry_ledger_conservation {s : Nat}
     Decimal.sum (Decimal.postEntries accounts entries) = Decimal.sum accounts := by
   rw [postEntries_sum_aux entries accounts hvalid, hbalanced, Decimal.add_zero]
 
-/-! ## Part 3: `Z^7` SI Dimensional Vector Algebra -/
+-- Part 3: Z^7 SI Dimensional Vector Algebra
 
 structure DimVec where
   m   : Int
@@ -284,17 +254,14 @@ structure DimVec where
   deriving DecidableEq, Repr
 
 def dimOne : DimVec := ⟨0, 0, 0, 0, 0, 0, 0⟩
-
 def dimMul (d₁ d₂ : DimVec) : DimVec :=
-  ⟨d₁.m + d₂.m, d₁.kg + d₂.kg, d₁.s + d₂.s, d₁.a + d₂.a, d₁.k + d₂.k, d₁.mol + d₂.mol, d₁.cd + d₂.cd⟩
-
+  ⟨d₁.m + d₂.m, d₁.kg + d₂.kg, d₁.s + d₂.s, d₁.a + d₂.a,
+   d₁.k + d₂.k, d₁.mol + d₂.mol, d₁.cd + d₂.cd⟩
 def dimDiv (d₁ d₂ : DimVec) : DimVec :=
-  ⟨d₁.m - d₂.m, d₁.kg - d₂.kg, d₁.s - d₂.s, d₁.a - d₂.a, d₁.k - d₂.k, d₁.mol - d₂.mol, d₁.cd - d₂.cd⟩
+  ⟨d₁.m - d₂.m, d₁.kg - d₂.kg, d₁.s - d₂.s, d₁.a - d₂.a,
+   d₁.k - d₂.k, d₁.mol - d₂.mol, d₁.cd - d₂.cd⟩
+def dimInv (d : DimVec) : DimVec := ⟨-d.m, -d.kg, -d.s, -d.a, -d.k, -d.mol, -d.cd⟩
 
-def dimInv (d : DimVec) : DimVec :=
-  ⟨-d.m, -d.kg, -d.s, -d.a, -d.k, -d.mol, -d.cd⟩
-
-/-- `DimVec` under `(dimMul, dimOne, dimInv, dimDiv)` forms an Abelian group with unit cancellation. -/
 theorem dim_abelian_group :
     (∀ d₁ d₂ d₃ : DimVec, dimMul (dimMul d₁ d₂) d₃ = dimMul d₁ (dimMul d₂ d₃)) ∧
     (∀ d₁ d₂ : DimVec, dimMul d₁ d₂ = dimMul d₂ d₁) ∧
@@ -307,8 +274,18 @@ theorem dim_abelian_group :
   , fun d₁ d₂ => by cases d₁; cases d₂; simp only [dimMul, Int.add_comm]
   , fun d => by cases d; simp only [dimMul, dimOne, Int.add_zero]
   , fun d => by cases d; simp only [dimMul, dimOne, Int.zero_add]
-  , fun d => by cases d; simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]; exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
-  , fun d => by cases d; simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]; exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
-  , fun d₁ d₂ => by cases d₁; cases d₂; simp only [dimDiv, dimMul, DimVec.mk.injEq]; exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩ ⟩
+  , fun d => by
+      cases d
+      simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
+  , fun d => by
+      cases d
+      simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
+  , fun d₁ d₂ => by
+      cases d₁
+      cases d₂
+      simp only [dimDiv, dimMul, DimVec.mk.injEq]
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega ⟩
 
 end Gift08

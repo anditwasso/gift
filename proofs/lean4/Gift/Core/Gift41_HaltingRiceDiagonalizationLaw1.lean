@@ -1,7 +1,7 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
-/-! Gift41: Fundamental Law #1 — Lawvere/Cantor Diagonalization, Halting Undecidability,
-    Rice's Theorem, Sound-Implies-Incomplete, and 3-Valued Verifier Mandatory-Unknown. -/
+/-! Gift41: Law #1 — Lawvere/Cantor, Halting, Rice, Sound-Implies-Incomplete,
+    & 3-Valued Verifier. -/
 
 namespace Gift41
 
@@ -64,18 +64,14 @@ theorem self_halting_undecidable (M : ComputabilityModel) :
     ¬ ∃ H : Prog → Bool, DecidesSelfHalting M H := by
   rintro ⟨H, hH⟩
   obtain ⟨p_diag, hp_diag⟩ := M.diag_closure (fun p _ => H p)
-  have h1 : M.Halts p_diag p_diag ↔ H p_diag = false := hp_diag p_diag
-  have h2 : H p_diag = true ↔ M.Halts p_diag p_diag := hH p_diag
+  have h1 := hp_diag p_diag; have h2 := hH p_diag
   cases hVal : H p_diag
-  · have hTrue : H p_diag = true := h2.mpr (h1.mpr hVal)
-    rw [hVal] at hTrue; cases hTrue
-  · have hFalse : H p_diag = false := h1.mp (h2.mp hVal)
-    rw [hVal] at hFalse; cases hFalse
+  · have h := h2.mpr (h1.mpr hVal); rw [hVal] at h; cases h
+  · have h := h1.mp (h2.mp hVal); rw [hVal] at h; cases h
 
 theorem halting_undecidable (M : ComputabilityModel) :
-    ¬ ∃ H : Prog → Nat → Bool, DecidesHalting M H := by
-  rintro ⟨H, hH⟩
-  exact self_halting_undecidable M ⟨fun p => H p p, fun p => hH p p⟩
+    ¬ ∃ H : Prog → Nat → Bool, DecidesHalting M H :=
+  fun ⟨H, hH⟩ => self_halting_undecidable M ⟨fun p => H p p, fun p => hH p p⟩
 
 /-! ## 4. Rice's Theorem (Extensional & Semantic Forms) -/
 
@@ -88,7 +84,6 @@ def DecidesSemProp (M : ComputabilityModel) (P : Sem → Prop) (V : Prog → Boo
 def Extensional (M : ComputabilityModel) (Q : Prog → Prop) : Prop :=
   ∀ p q : Prog, M.SemEquiv p q → (Q p ↔ Q q)
 
-/-- Rice's Theorem (axiom-free extensional form). -/
 theorem rice_theorem_extensional (M : ComputabilityModel) (Q : Prog → Prop)
     (hExt : Extensional M Q) (hYes : ∃ p_yes : Prog, Q p_yes) (hNo : ∃ p_no : Prog, ¬ Q p_no) :
     ¬ ∃ V : Prog → Bool, ∀ p : Prog, V p = true ↔ Q p := by
@@ -96,34 +91,31 @@ theorem rice_theorem_extensional (M : ComputabilityModel) (Q : Prog → Prop)
   rcases hYes with ⟨p_yes, hp_yes⟩
   rcases hNo with ⟨p_no, hp_no⟩
   cases hDiv : V M.p_div
-  · apply self_halting_undecidable M
-    refine ⟨fun e => V (M.reduce p_yes e), fun e => ⟨fun hTrue => ?_, fun hHalt => ?_⟩⟩
-    · have hQ : Q (M.reduce p_yes e) := (hV _).mp hTrue
-      cases hEval : (M.eval e e).isSome
-      · have hDivTrue : V M.p_div = true :=
-          (hV M.p_div).mpr ((hExt _ _ ((M.reduce_sem_cases p_yes e).2 hEval)).mp hQ)
-        rw [hDiv] at hDivTrue; cases hDivTrue
+  · refine self_halting_undecidable M
+      ⟨fun e => V (M.reduce p_yes e), fun e => ⟨fun hTrue => ?_, fun hHalt => ?_⟩⟩
+    · cases hEval : (M.eval e e).isSome
+      · have h := (hV M.p_div).mpr
+          ((hExt _ _ ((M.reduce_sem_cases p_yes e).2 hEval)).mp ((hV _).mp hTrue))
+        rw [hDiv] at h; cases h
       · exact hEval
     · exact (hV _).mpr ((hExt _ _ ((M.reduce_sem_cases p_yes e).1 hHalt)).mpr hp_yes)
   · have hQDiv : Q M.p_div := (hV M.p_div).mp hDiv
-    apply self_halting_undecidable M
-    refine ⟨fun e => !(V (M.reduce p_no e)), fun e => ⟨fun hNotTrue => ?_, fun hHalt => ?_⟩⟩
+    refine self_halting_undecidable M
+      ⟨fun e => !(V (M.reduce p_no e)), fun e => ⟨fun hNotTrue => ?_, fun hHalt => ?_⟩⟩
     · have hVFalse : V (M.reduce p_no e) = false := by
-        cases h : V (M.reduce p_no e)
-        · rfl
-        · dsimp at hNotTrue; rw [h] at hNotTrue; cases hNotTrue
+        cases h : V (M.reduce p_no e) with
+        | false => rfl
+        | true => dsimp at hNotTrue; rw [h] at hNotTrue; cases hNotTrue
       cases hEval : (M.eval e e).isSome
-      · have hVTrue : V (M.reduce p_no e) = true :=
-          (hV _).mpr ((hExt _ _ ((M.reduce_sem_cases p_no e).2 hEval)).mpr hQDiv)
-        rw [hVFalse] at hVTrue; cases hVTrue
+      · have h := (hV _).mpr ((hExt _ _ ((M.reduce_sem_cases p_no e).2 hEval)).mpr hQDiv)
+        rw [hVFalse] at h; cases h
       · exact hEval
-    · have hVFalse : V (M.reduce p_no e) = false := by
-        cases h : V (M.reduce p_no e)
-        · rfl
-        · exact False.elim (hp_no ((hExt _ _ ((M.reduce_sem_cases p_no e).1 hHalt)).mp ((hV _).mp h)))
-      dsimp; rw [hVFalse]; rfl
+    · cases h : V (M.reduce p_no e) with
+      | false => dsimp; rw [h]; rfl
+      | true =>
+        exact False.elim
+          (hp_no ((hExt _ _ ((M.reduce_sem_cases p_no e).1 hHalt)).mp ((hV _).mp h)))
 
-/-- Rice's Theorem (semantic form), derived directly from `rice_theorem_extensional`. -/
 theorem rice_theorem (M : ComputabilityModel) (P : Sem → Prop) (hNT : NonTrivial M P) :
     ¬ ∃ V : Prog → Bool, DecidesSemProp M P V :=
   rice_theorem_extensional M (fun p => P (M.sem p))
@@ -144,19 +136,17 @@ theorem sound_verifier_not_complete (M : ComputabilityModel) (Safe : Sem → Pro
 
 theorem sound_incomplete_corollary (M : ComputabilityModel) (Safe : Sem → Prop)
     (hNT : NonTrivial M Safe) (verify : Prog → Bool) (hSound : SoundVerifier M Safe verify) :
-    ∃ p : Prog, Safe (M.sem p) ∧ verify p = false := by
-  apply Classical.byContradiction
-  intro hNoWitness
-  apply sound_verifier_not_complete M Safe hNT verify hSound
-  intro p hSafe
-  cases hVer : verify p
-  · exact False.elim (hNoWitness ⟨p, hSafe, hVer⟩)
-  · rfl
+    ∃ p : Prog, Safe (M.sem p) ∧ verify p = false :=
+  Classical.byContradiction fun hNoWitness =>
+    sound_verifier_not_complete M Safe hNT verify hSound fun p hSafe => by
+      cases hVer : verify p with
+      | false => exact False.elim (hNoWitness ⟨p, hSafe, hVer⟩)
+      | true => rfl
 
 inductive Verdict : Type where
-  | proved  : Verdict
-  | refuted : Verdict
-  | unknown : Verdict
+  | proved
+  | refuted
+  | unknown
   deriving DecidableEq, Repr
 
 def SoundVerdict3 (M : ComputabilityModel) (Safe : Sem → Prop) (v3 : Prog → Verdict) : Prop :=
@@ -165,21 +155,24 @@ def SoundVerdict3 (M : ComputabilityModel) (Safe : Sem → Prop) (v3 : Prog → 
 
 theorem three_valued_verifier_must_return_unknown (M : ComputabilityModel) (Safe : Sem → Prop)
     (hNT : NonTrivial M Safe) (v3 : Prog → Verdict) (hSound : SoundVerdict3 M Safe v3) :
-    ∃ p : Prog, v3 p = .unknown := by
-  apply Classical.byContradiction
-  intro hNeverUnknown
-  apply rice_theorem M Safe hNT
-  refine ⟨fun p => match v3 p with | .proved => true | _ => false, fun p => ⟨fun hTrue => ?_, fun hSafe => ?_⟩⟩
-  · cases hv : v3 p
-    · exact hSound.1 p hv
-    · dsimp at hTrue; rw [hv] at hTrue; cases hTrue
-    · dsimp at hTrue; rw [hv] at hTrue; cases hTrue
-  · cases hv : v3 p
-    · dsimp; rw [hv]
-    · exact False.elim (hSound.2 p hv hSafe)
-    · exact False.elim (hNeverUnknown ⟨p, hv⟩)
+    ∃ p : Prog, v3 p = .unknown :=
+  Classical.byContradiction fun hNeverUnknown =>
+    rice_theorem M Safe hNT
+      ⟨fun p =>
+          match v3 p with
+          | .proved => true
+          | _ => false,
+        fun p =>
+      ⟨(fun hTrue => by
+          cases hv : v3 p with
+          | proved => exact hSound.1 p hv
+          | refuted | unknown => dsimp at hTrue; rw [hv] at hTrue; cases hTrue),
+       (fun hSafe => by
+          cases hv : v3 p with
+          | proved => dsimp; rw [hv]
+          | refuted => exact False.elim (hSound.2 p hv hSafe)
+          | unknown => exact False.elim (hNeverUnknown ⟨p, hv⟩))⟩⟩
 
-/-- Unified Gift Fundamental Law #1: packs Cantor, Halting, Rice, and 3-valued incompleteness. -/
 theorem gift_fundamental_law_1 (M : ComputabilityModel) :
     (¬ ∃ f : Nat → (Nat → Bool), ∀ g : Nat → Bool, ∃ n : Nat, f n = g) ∧
     (¬ ∃ H : Prog → Nat → Bool, DecidesHalting M H) ∧
@@ -190,8 +183,7 @@ theorem gift_fundamental_law_1 (M : ComputabilityModel) :
     (∀ (Safe : Sem → Prop), NonTrivial M Safe →
       ∀ v3 : Prog → Verdict, SoundVerdict3 M Safe v3 →
         ∃ p : Prog, v3 p = .unknown) :=
-  ⟨cantor_no_surjection, halting_undecidable M, fun P hNT => rice_theorem M P hNT,
-   fun Safe hNT verify hSound => sound_incomplete_corollary M Safe hNT verify hSound,
-   fun Safe hNT v3 hSound => three_valued_verifier_must_return_unknown M Safe hNT v3 hSound⟩
+  ⟨cantor_no_surjection, halting_undecidable M, rice_theorem M,
+   sound_incomplete_corollary M, three_valued_verifier_must_return_unknown M⟩
 
 end Gift41

@@ -1,19 +1,30 @@
-# Gift v0.2.0 单仓 AI 导航图（Star-11 27-Crate SSOT）
-> 实态快照: Gift v0.2.0 | 27 Rust 2024 Crates (0 外部依赖, 27/27 `#![forbid(unsafe_code)]`) | 93 Lean 4.36.0 文件 (1,736 公开定理, 0 sorry) | 58 `std.*` 模块 | 9 `compiler/zone_*/*.gift` | 64/64 Red-Team 向量
+# Gift — Machine-Ingestible Truth Index
 
-## 核心权威入口
-- [架构总入口](ARCHITECTURE.md): 27-Crate Star-11 无环拓扑（11 `crates/gift-*` + 12 `tcb/gift-mk-*` + `tcb/gift-verdict-mux` + 3 `bin/{giftc,gift-verifier,gift-ops}`），0 外部依赖
-- [信任边界手册](TRUST_BOUNDARY.md): Wall 2 TCB 硬上限 — `gift-tcb-core` (1,695/2,000 SLOC, `#![no_std]`, 0 deps)、`gift-verdict-mux` (158/220 SLOC)、`bin/gift-verifier` (315/400 SLOC)、12 微内核 (<= 450 SLOC/核)
-- [边界清单 JSON](BOUNDARY_MANIFEST.json): 27 个 Crate 的机读 Star-11 层级、依赖与 Wall 1/Wall 2 边界契约
-- [项目实态](PROJECT_STATUS.md) | [开放缺口](OPEN_GAPS.md) | [路线图](ROADMAP.md) | [稳定性契约](STABILITY.md) | [Agent 索引](AGENTS.md)
+> Five-Plane Single-Source-of-Truth map. For LLM code generation and AI-native compiler interaction, start with [`llms-spec.txt`](llms-spec.txt). Read canonical files directly rather than caching stale prose counts.
 
-## 规范、代码生成与证明真源
-- [21 词 Clean Spec v1.0](spec/): `spec/machine/check_clean_spec.py` 机械校验（202 BNF 规则、0 LL(1) 冲突、`128-bit` `UpqNode` 101 操作码、17 线缆结构、98 诊断、64/64 Red-Team）
-- [0-`rustc` 6 通道 Direct-IR](crates/gift-codegen/): 主路径直接发射 ELF64、Windows PE32+ `.exe`、Wasm-Det、RV64、A64、SPIR-V；可选 `giftc bindgen --lang rust` Rust 2024 互操作
-- [形式化证明](proofs/lean4/): 93 份 Lean 4.36.0 文件、1,736 条公开定理、`0 sorry` / `0 admit` / `0 custom axiom`（[公理白名单](proofs/lean4/Audit/AxiomCheck.lean)）
-- [标准库与自举](std/): 58 个 `std.*` 模块；[三区自举编译器](compiler/): 9 份 `compiler/zone_{a,b,c}/*.gift`
-- [文档治理](docs/DOMAIN_OWNERSHIP.toml) | [宪法与数字](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | [ADR 索引](docs/adr/README.md)
+## Plane 0 — LLM Language & AI Interaction Contract
+- [llms-spec.txt](llms-spec.txt) — Authoritative self-contained LLM reference for Gift Core v1.0: frozen 21-word LL(1) EBNF grammar, 18-level Pratt precedence, Three-Zone Selective Control (`Zone A`/`B`/`C-Safe`/`C-UnsafeFFI`/`PolyZone`) & `S1–S4` seams, Dual Taint Lattice, `D01–D10` zero-keyword domain closure, `T0–T3` proof tiers, `Outcome4` recovery algebra, `--llm-compact`, `gift.causal_quadruple.v1`, and MCP 2.0 tool contract
 
-## 机械门禁与工作区入口
-- `just wave0-gate` | `just dag` (`scripts/check_star11_dag.py`) | `just sloc` (`scripts/check_tcb_sloc.py`) | `just spec-check` | `just proofs`
-- CLI 三分隔离: `bin/giftc`（编译/UpqVm/6 通道 Direct-IR/LSP/MCP/bindgen）| `bin/gift-verifier`（独立 Wall 2 4-Gate 核验）| `bin/gift-ops`（SBOM/DDC/MVS/PITR/chaos）
+## Plane 1 — Executable & Normative Truth
+- [Clean Spec v1.0 (`spec/`)](spec/README.md) — Normative specification chapters, formal type & effect system ([`01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md`](spec/01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md)), frozen 21-word lexer/grammar ([`01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md)), Rust 2024 Zone matrix ([`rust2024_zone_abc_matrix.json`](spec/rust2024_zone_abc_matrix.json)), appendices, and `spec/machine/` registries
+- [Cargo.toml](Cargo.toml) & [Cargo.lock](Cargo.lock) — 27-crate Dual-Wall workspace (12 Wall 1 crates + 15 Wall 2 zero-dependency TCB crates)
+- [proofs/lean4/Gift.lean](proofs/lean4/Gift.lean) & [Audit/AxiomCheck.lean](proofs/lean4/Audit/AxiomCheck.lean) — Lean 4.36.0 abstract formal models (`0 sorry`, `0` custom axioms)
+- [examples/v1_showcase/](examples/README.md) (7 `.gift` showcase programs) · [std/MANIFEST.json](std/MANIFEST.json) (58 stdlib modules) · [compiler/](compiler/README.md) (10 bootstrap sources) · [contracts/](contracts/README.md)
+
+## Plane 2 — Architecture, RFCs, Domain Atlas & Trust Boundary
+- [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) · [PROJECT_STATUS.md](PROJECT_STATUS.md) · [OPEN_GAPS.md](OPEN_GAPS.md) · [ROADMAP.md](ROADMAP.md) · [STABILITY.md](STABILITY.md) · [GOVERNANCE.md](GOVERNANCE.md) · [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)
+- [Ten-Industry Domain Architecture Atlas (`docs/domains/`)](docs/domains/README.md) — Zero-keyword MECE blueprints across `D01` Finance, `D02` Cloud/SaaS, `D03` Cryptography/LangSec, `D04` Embedded/Real-Time, `D05` E-Commerce/ERP, `D06` Scientific/AI, `D07` Games/DSP, `D08` Healthcare/MedTech, `D09` Telecom/Storage, and `D10` Local-First/UI/DevTools
+- [Normative RFCs (`docs/rfcs/`)](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) — [`RFC-001`](docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md) (TypeTable & Backends), [`RFC-002`](docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) (Wall 2 & T3 Extraction), [`RFC-003`](docs/rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md) (Runtime ABI Firewall), [`RFC-004`](docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) (Ten-Domain Closure & Dual Taint Lattice), [`RFC-005`](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) (Dual-Axis MECE Constitution)
+
+## Plane 3 — Knowledge Base (`docs/`, Diátaxis)
+- [docs/README.md](docs/README.md), [docs/governance/DOCS_ARCHITECTURE.md](docs/governance/DOCS_ARCHITECTURE.md), & [docs/ARCHITECTURE.toml](docs/ARCHITECTURE.toml) — Documentation portal, Five-Plane taxonomy owner, and machine-enforced ownership registry
+- **Tutorials**: [60-Second Quickstart](docs/tutorials/QUICKSTART.md) · [5-Minute Quickstart](docs/tutorials/01_five_minute_quickstart.md) · [Your First Verified State Machine](docs/tutorials/02_your_first_verified_state_machine.md)
+- **How-To & Guides**: [Embed Gift in Rust Cargo](docs/how-to/embed_gift_in_rust_cargo.md) · [Authoring Idiomatic Gift](docs/guides/AUTHORING_IDIOMATIC_GIFT.md) · [Codegen & Targets](docs/guides/CODEGEN_AND_TARGETS.md) · [Testing & Diagnostics](docs/guides/TESTING_AND_DIAGNOSTICS.md) · [Security Ops & Supply Chain](docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md)
+- **Reference (`docs/reference/`)**: [CLI Reference](docs/reference/CLI_REFERENCE.md) · [Toolchain Reference](docs/reference/TOOLCHAIN.md) · [Rust 2024 Zone Partition](docs/reference/RUST_2024_ZONE_PARTITION.md)
+
+## Plane 4 — Deterministic Generated Projections
+- [docs/generated/SYSTEM_SNAPSHOT.md](docs/generated/SYSTEM_SNAPSHOT.md) — Live crate matrix, Wall 2 SLOC, and CLI surface summary
+- [proofs/THEOREM_INDEX.md](proofs/THEOREM_INDEX.md) — Live Lean 4 theorem index
+
+## Plane 5 — Historical Provenance Portal
+- [docs/archive/README.md](docs/archive/README.md) — Git provenance portal and retired-tree disposition map

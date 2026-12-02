@@ -1,6 +1,8 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md)
+
 ---
 id: ADR-075
-title: "三区可弹出 Rust-0 单一发射主干、TargetProfile / EntrypointDescriptor 契约与 SEME-Result 语义外提"
+title: "Three-Zone Ejectable Rust-0 Single Emission Spine, TargetProfile / EntrypointDescriptor Contracts & SEME-Result Semantic Outlining"
 status: accepted
 date: 2026-11-29
 generation: "Gen 6"
@@ -14,99 +16,108 @@ depends_on:
   - ADR-074
 ---
 
-# ADR-075：三区可弹出 Rust-0 单一发射主干、TargetProfile / EntrypointDescriptor 契约与 SEME-Result 语义外提
+# ADR-075: Three-Zone Ejectable Rust-0 Single Emission Spine, TargetProfile / EntrypointDescriptor Contracts & SEME-Result Semantic Outlining
 
-- **状态**：`已采纳（Accepted）`
-- **日期**：2026-11-29
-- **裁决范围**：[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md)、[`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)、[`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md)、[`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md)、[`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md)、[`docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](../architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md)
-- **前序承接关系**：直接承接 [`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)（Zone A/B/C 三区边界）、[`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 关键字与单主干架构）、[`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)（`EB-2` 三区边界与词典序帕累托约束）、[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)（人/AI/LSP 三方帕累托与生态迁移边界）
+- **Status**: `Accepted`
+- **Date**: 2026-11-29
+- **Decision Scope**: [`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../archive/README.md#v01-corpus-disposition), [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../archive/README.md#v01-corpus-disposition), [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../archive/README.md#v01-corpus-disposition), [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../archive/README.md#v01-corpus-disposition), [`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../archive/README.md#v01-corpus-disposition), [`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../archive/README.md#v01-corpus-disposition), [Rust-0 Codegen Standard](../architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md)
+- **Preceding Lineage**: Directly builds upon [`ADR-065`](ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) (Three-Zone Zone A/B/C boundaries), [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) (P-1 zero-overload 22-keyword surface and Single-Spine architecture), [`ADR-073`](ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) (`EB-2` Three-Zone boundary and lexicographic Pareto constraints), and [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) (tripartite human/AI/LSP Pareto and ecosystem migration boundaries)
 
-## 1. 背景与问题
+## 1. Context & Problem
 
-在将已通过 Wall 2 形式化核验的 Gift 程序降级（Lower）为可直接由 `rustc --edition 2024` 独立编译的 Rust-0 产物时，既有代码生成管线面临三项亟待固化的结构性工程问题：
+When lowering Gift programs that have passed Wall-2 formal verification into standalone Rust-0 artifacts directly compilable by `rustc --edition 2024`, the existing code-generation pipeline faced three structural engineering problems requiring formal resolution:
 
-1. **发射主干分叉与三区耦合漂移风险**：单文件 `SingleCrate` 发射路径与三区六边形工作区（`ThreeZoneHexagonalWorkspace`）若缺乏统一的**单一发射主干（Single Emission Spine）**及强类型 `TargetProfile` / `EntrypointDescriptor` 契约，极易在 `Zone A`（纯领域核）与 `Zone B/C`（工作流/宿主效应）之间出现重复降级逻辑、隐式依赖渗透或目标配置漂移；
-2. **大型函数与状态机变迁臂的代码膨胀与不可读性**：长流程业务逻辑或复杂 `design` 状态机在直接内联展开后，会生成数百行的单一 Rust-0 函数体，不仅破坏人类审查与 AI 增量推理的局部性，还会导致局部寄存器/栈槽压力膨胀；
-3. **朴素行号切片（LOC-based Splitting）的语义破坏性**：任意行数切分可能割裂控制流支配边界、改变共享可变状态的借用方式，并破坏目标栈预算及双向源码追溯。
+1. **Emission-Spine Forking & Three-Zone Coupling Drift**: Without a unified **Single Emission Spine** and strongly typed `TargetProfile` / `EntrypointDescriptor` contracts, the `SingleCrate` path and the `ThreeZoneHexagonalWorkspace` path risked duplicated lowering logic, implicit dependency leakage between `Zone A` (pure domain core) and `Zone B/C` (workflow/host effects), and target-configuration drift;
+2. **Code Bloat & Unreadability in Large Functions and State-Machine Transition Arms**: Direct inline expansion of long business workflows or complex `design` state machines produced monolithic Rust-0 function bodies spanning hundreds of lines, degrading both human reviewability and incremental AI reasoning locality while inflating local register and stack-slot pressure;
+3. **Semantic Destruction from Naive LOC-Based Splitting**: Arbitrary line-count splitting can sever control-flow dominance boundaries, alter shared/mutable borrowing patterns, and break target stack budgets and bidirectional source traceability.
 
-为此，本裁决正式锁定 **Single Emission Spine + 3-Zone Rust-0 工作区架构**、**`TargetProfile` / `EntrypointDescriptor` 契约**，以及基于 **SEME-Result CFG 支配树割集（Dominator-Tree Cutset）的自动语义外提与确定性机械命名规范**。
+Accordingly, this decision formally locks the **Single Emission Spine + Three-Zone Rust-0 Workspace Architecture**, the **`TargetProfile` / `EntrypointDescriptor` contracts**, and **automatic SEME-Result CFG Dominator-Tree Cutset Semantic Outlining with deterministic mechanical naming**.
 
-## 2. 裁决方案
+## 2. Decision
 
-### 2.1 单一发射主干（Single Emission Spine）与三区可弹出工作区（3-Zone Workspace）
+### 2.1 Single Emission Spine & Three-Zone Ejectable Workspace
 
-1. **单一发射主干**：全部 Rust-0 代码生成路径 **MUST** 收敛于 Stage 6A 单一主干，禁止维护语义分叉的并行发射器。主干依据模块依赖图（`O(V + E)` Tarjan SCC 凝聚无环 DAG）确定性路由为 `SingleCrate`（纯 Zone A）或 `ThreeZoneHexagonalWorkspace`（三区工作区）。
-2. **严格无环三区隔离（`Zone C -> Zone B -> Zone A`）**：可弹出 Rust 2024 工作区 **MUST** 物理隔离为以下三区，且由静态验证门禁保证零逆向依赖与 100% `#![forbid(unsafe_code)]`：
-   - **Zone A（`core_domain`）**：纯 `#![no_std]` + `#![forbid(unsafe_code)]` 领域内核，**MUST** 保持严格零外部 Cargo 依赖（0 第三方 crate），仅包含 `types`、`error`、`state`、`logic` 模块及确定性不变量集成测试；
-   - **Zone B（`app_workflow`）**：端口特质（Port Traits）与应用编排工作流，**MUST** 仅依赖 `core_domain`，禁止直接依赖 Zone C 具体适配器或宿主 IO crate；
-   - **Zone C（`host_runtime`）**：唯一装配根与效应宿主适配器，依赖 `core_domain`、`app_workflow` 及严格依据 `active_effects` 裁剪的最小轮子集（零多余外部依赖，零对 Gift 编译器内部 crate 的厂商锁定）。
+1. **Single Emission Spine**: All Rust-0 code-generation paths **MUST** converge on the Stage 6A Single Emission Spine; maintaining semantically forked parallel emitters is forbidden. The spine deterministically routes emission based on the module dependency graph (`O(V + E)` Tarjan SCC condensation acyclic DAG) to either `SingleCrate` (pure Zone A) or `ThreeZoneHexagonalWorkspace` (Three-Zone workspace).
+2. **Strict Acyclic Three-Zone Isolation (`Zone C -> Zone B -> Zone A`)**: Ejected Rust 2024 workspaces **MUST** be physically isolated into the following three zones, with static verification gates enforcing zero reverse dependencies and 100% `#![forbid(unsafe_code)]`:
+   - **Zone A (`core_domain`)**: Pure `#![no_std]` + `#![forbid(unsafe_code)]` domain kernel that **MUST** maintain strictly zero external Cargo dependencies (0 third-party crates), containing only `types`, `error`, `state`, and `logic` modules plus deterministic invariant integration tests;
+   - **Zone B (`app_workflow`)**: Port traits and application orchestration workflows that **MUST** depend solely on `core_domain`, forbidden from directly depending on concrete Zone C adapters or host I/O crates;
+   - **Zone C (`host_runtime`)**: Sole composition root and effect host adapters, depending on `core_domain`, `app_workflow`, and the minimal wheel set pruned strictly by `active_effects` (zero extraneous external dependencies and zero vendor lock-in to internal Gift compiler crates).
 
-### 2.2 `TargetProfile` 与 `EntrypointDescriptor` 契约
+### 2.2 `TargetProfile` & `EntrypointDescriptor` Contracts
 
-1. **`TargetProfile` 强类型目标画像**：发射主干 **MUST** 显式受单一 `TargetProfile`（`Server` / `Wasm` / `Embedded` / `Dst`）约束：
-   - `Embedded`（`#![no_std]`）与 `Wasm` 受目标派生栈预算 `max_step_stack_bytes <= target.thread_stack_bytes / 4`（配置源 `gift.toml [limits.core_m0]`）刚性约束；
-   - `Dst`（确定性仿真测试）自动将全部 Zone C 宿主端口切换为确定性内存/种子仿真适配器，消除非确定性时钟与 OS IO。
-2. **`EntrypointDescriptor` 显式入口描述符**：工作区单一装配根的入口绑定 **MUST** 由 `EntrypointDescriptor` 显式声明（承载入口模块、入口函数/`design` 引擎、绑定 `TargetProfile`、激活 `port` 能力集与目标栈/燃料预算），严格遵守 `HIR-09`（禁止在缺失显式架构声明时静默猜测宏观入口）。
+1. **Strongly Typed `TargetProfile`**: The emission spine **MUST** be constrained explicitly by a single `TargetProfile` (`Server` / `Wasm` / `Embedded` / `Dst`):
+   - `Embedded` (`#![no_std]`) and `Wasm` are hard-constrained by the target-derived stack budget `max_step_stack_bytes <= target.thread_stack_bytes / 4` (configured in `gift.toml [limits.core_m0]`);
+   - `Dst` (Deterministic Simulation Testing) automatically switches all Zone C host ports to deterministic in-memory / seeded simulation adapters, eliminating non-deterministic clocks and OS I/O.
+2. **Explicit `EntrypointDescriptor`**: Entrypoint bindings at the workspace's single composition root **MUST** be declared explicitly via `EntrypointDescriptor` (carrying the entry module, entry function / `design` engine, bound `TargetProfile`, active `port` capability set, and target stack/fuel budgets), strictly obeying `HIR-09` (forbidding silent guessing of macroscopic entrypoints when explicit architectural declarations are absent).
 
-### 2.3 SEME-Result CFG / 支配树割集语义外提（Semantic Outlining）
+### 2.3 SEME-Result CFG / Dominator-Tree Cutset Semantic Outlining
 
-自动语义外提器实现于 [`rust0_semantic_outliner.rs`](../../crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs)（状态封装于 `OutlinePassCtx<'a>`，全部辅助函数参数严格 `<= 4`），**MUST** 满足以下数学与工程约束：
+The automatic semantic outliner implemented in [`rust0_semantic_outliner.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs) (state encapsulated in `OutlinePassCtx<'a>`, all helper functions strictly `<= 4` parameters) **MUST** satisfy the following mathematical and engineering constraints:
 
-1. **SEME-Result 割集合法性判据**：对过程内控制流图（CFG）计算精确前向支配集 `dom` 与后向后支配集 `pdom`。候选区域 $C$ 锚定于 `(entry, merge)` 为合法 SEME-Result 割集，当且仅当：
-   - **单入口不变量（Single Entry）**：`entry` 支配全部 $u \in C$，且 $C \setminus \{\text{entry}\}$ 不存在来自 $C$ 外部的前驱边；
-   - **Result 出口一致性（Uniform Result-Exit）**：$C$ 对外部的正常控制流出口至多收敛于唯一合并节点 `merge`（且在无早退分支时 `merge` 严格后支配 `entry`），其余外向边仅允许为结构化 `FallibleExit` 早退/守卫失败边。
-2. **目标成本策略**：先证明候选区域的控制流、所有权、效果顺序和异常出口保持，再根据目标的调用开销、参数及返回值布局和实测收益选择候选。语句权重、入口参数数、活出值数与名称显示长度属于成本及可读性参数。资源上限按目标合同核验。
-3. **无锁无克隆借用优先 ABI（`ParamPassMode` & `ReturnAbi`）**：
-   - 入口参数传递严格依据活跃性与读写分析分为四态：`ParamPassMode::{ByValueCopy, BySharedRef, ByMutRef, ByValueMove}`；
-   - 严格 **禁止** 生成 `RefCell`、**禁止** `unsafe`、**禁止** 隐式 `.clone()`（末次使用且非 `Copy` 的只读绑定直接触发 `ByValueMove`，持久只读绑定使用 `&T` `BySharedRef`，原地更新使用 `&mut T` `ByMutRef`）；
-   - 返回 ABI 确定性分类为 `ReturnAbi::{Unit, SingleValue, Tuple, Fallible}`。
+1. **SEME-Result Cutset Legality Criterion**: Compute exact forward dominator sets `dom` and reverse post-dominator sets `pdom` over the intra-procedural CFG. A candidate region $C$ anchored at `(entry, merge)` is a legal SEME-Result cutset if and only if:
+   - **Single-Entry Invariant**: `entry` dominates all $u \in C$, and $C \setminus \{\text{entry}\}$ has no incoming predecessor edges from outside $C$;
+   - **Uniform Result-Exit Invariant**: Normal control-flow exits from $C$ converge to at most one unique merge node `merge` (where `merge` strictly post-dominates `entry` in the absence of early exits), and all other outgoing edges are strictly structured `FallibleExit` early-return / guard-failure edges.
+2. **Target Cost Policy**: Prove preservation of control flow, ownership, effect ordering, and exceptional exits first, then select candidates according to target call overhead, parameter/return layout, and measured benefit. Statement weight, live-in parameter count, live-out value count, and display-name length are cost and readability parameters. Resource ceilings are verified against target contracts.
+3. **Lock-Free, Clone-Free Borrow-First ABI (`ParamPassMode` & `ReturnAbi`)**:
+   - Live-in parameter passing is classified strictly from liveness and read/write analysis into four modes: `ParamPassMode::{ByValueCopy, BySharedRef, ByMutRef, ByValueMove}`;
+   - Generation of `RefCell`, `unsafe`, or implicit `.clone()` is strictly **forbidden** (last-use non-`Copy` read-only bindings trigger `ByValueMove` directly, persistent read-only bindings pass `&T` via `BySharedRef`, and in-place updates pass `&mut T` via `ByMutRef`);
+   - Return ABIs are deterministically classified as `ReturnAbi::{Unit, SingleValue, Tuple, Fallible}`.
 
-### 2.4 六级优先语义角色（`OutlineRole`）与确定性机械命名
+### 2.4 Six-Level Semantic Priority Roles (`OutlineRole`) & Deterministic Mechanical Naming
 
-当多个互不相交的 SEME-Result 割集竞争时，按严格优先级 `1..=6` 贪心无重叠选取，并使用下表唯一确定性模板生成纯 ASCII `snake_case` 函数名：
+When multiple disjoint SEME-Result cutsets compete, non-overlapping regions are greedily selected in strict priority order `1..=6`, generating pure-ASCII `snake_case` function names via the unique deterministic templates below:
 
-| 优先级 | `OutlineRole` 变体 | 精确命名模板 | 语义归属 |
+| Priority | `OutlineRole` Variant | Exact Naming Template | Semantic Role |
 | :---: | :--- | :--- | :--- |
-| `1` | `DesignTransitionArm` | `apply_{design}_{cmd}` | `design` 状态机指令变迁臂 |
-| `2` | `InvariantCheck` | `verify_{type_name}_invariants` | 实体/记录不变式核验块 |
-| `3` | `GuardBlock` | `validate_{parent}_guards` | 前置条件与早退守卫块 |
-| `4` | `MatchDispatch` | `dispatch_{parent}_{scrutinee}` | 穷尽 `match` 分发核 |
-| `5` | `BoundedLoopKernel` | `compute_{parent}_{loop_var}_step` | 有界 `for` 循环计算核 |
-| `6` | `PurePhase` | `{parent}_phase_{label}` | 顺序纯阶段计算块 |
+| `1` | `DesignTransitionArm` | `apply_{design}_{cmd}` | `design` state-machine command transition arm |
+| `2` | `InvariantCheck` | `verify_{type_name}_invariants` | Entity/record invariant verification block |
+| `3` | `GuardBlock` | `validate_{parent}_guards` | Precondition and early-exit guard block |
+| `4` | `MatchDispatch` | `dispatch_{parent}_{scrutinee}` | Exhaustive `match` dispatch core |
+| `5` | `BoundedLoopKernel` | `compute_{parent}_{loop_var}_step` | Bounded `for`-loop computational kernel |
+| `6` | `PurePhase` | `{parent}_phase_{label}` | Sequential pure-phase computation block |
 
-命名规范化还 **MUST** 强制执行以下三条守卫：
-1. **Rust 2024 关键字守卫**：命中全部 53 个 Rust 2024 严格/保留/弱关键字（显式包含 `gen`）时，确定性追加 `_fn` 后缀（同时保证总字节数 `<= 48`）；
-2. **唯一零噪音原则（Zero-Noise）**：若归一化后的主干名在作用域 `used_idents: BTreeSet<String>` 中唯一，**MUST** 直接使用纯净语义名，严禁附加任何随机或哈希后缀；
-3. **确定性 FNV-1a-64 碰撞消解**：仅当发生命名碰撞时，截取前 `<= 43` 字节主干并基于语义键计算 FNV-1a-64 折叠 4 位十六进制后缀 `_<hex4>`，配合确定性线性探测（`wrapping_add(probe)`）直至 `used_idents` 无冲突（全过程仅使用 `BTreeMap`/`BTreeSet`，零 `HashMap`/`HashSet`）。
+Name normalization **MUST** additionally enforce three guards:
+1. **Rust 2024 Keyword Guard**: Whenever a generated identifier matches any of the 53 Rust 2024 strict/reserved/weak keywords (explicitly including `gen`), deterministically append `_fn` (while keeping total byte length `<= 48`);
+2. **Zero-Noise Uniqueness Principle**: If the normalized stem is unique in the scoped `used_idents: BTreeSet<String>`, the emitter **MUST** use the clean semantic name verbatim without appending any random or hash suffix;
+3. **Deterministic FNV-1a-64 Collision Resolution**: Only upon an actual naming collision, truncate the stem to `<= 43` bytes and append a 4-hex-digit FNV-1a-64 folded suffix `_<hex4>` derived from the semantic key, with deterministic linear probing (`wrapping_add(probe)`) until unique in `used_idents` (exclusively using `BTreeMap`/`BTreeSet`, zero `HashMap`/`HashSet`).
 
-### 2.5 单层外提与目标派生栈预算
+### 2.5 Flat Single-Level Outlining & Target-Derived Stack Budgets
 
-语义外提 **MUST** 保持严格单层扁平（Flat Single-Level）：
-- 原函数 `depth == 0`，被外提的辅助函数标记为 `nesting_depth == 1`；
-- 外提器 **MUST NOT** 对已外提的辅助函数（`already_outlined == true`）执行二次嵌套外提（触发 `ERR_OUTLINE_REENTRY_FORBIDDEN` 确定性拒绝）；
-- 一次外提至多在单个被替换区域增加一层调用。跨函数调用链可经过多个各自外提的区域，因此整个调用图的深度可增加多层。对最终调用图按目标重新累计栈字节，并用 [`stack_bound.rs`](../../crates/gift-v1-frontend/src/analysis/security/stack_bound.rs) 的目标派生预算 `<= target.thread_stack_bytes / 4` 验证。资源无法证明时，该外提方案没有发布资格。AST 模型结果和机器栈结果分别保存证据。
+Semantic Outlining **MUST** remain strictly flat single-level:
+- The original function has `depth == 0`, and each outlined helper is marked `nesting_depth == 1`;
+- The outliner **MUST NOT** recursively re-outline an already outlined helper (`already_outlined == true`), deterministically rejecting reentry with `ERR_OUTLINE_REENTRY_FORBIDDEN`;
+- A single outline adds at most one call frame at its replaced region. Because cross-function call chains may traverse multiple independently outlined regions, overall call-graph depth can grow by multiple frames. Total stack bytes are re-accumulated across the final call graph for the target and verified against the target-derived budget `<= target.thread_stack_bytes / 4` in [`stack_bound.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/analysis/security/stack_bound.rs). If resource bounds cannot be proved, the outlining plan is ineligible for release. AST-model results and machine-stack results are archived as separate evidence.
 
-### 2.6 `GFTSPAN2` 双向源码追溯与局部变量重映射
+### 2.6 `GFTSPAN2` Bidirectional Source Traceability & Local-Variable Remapping
 
-外提保留原始来源、变换后的符号和局部变量到参数及返回槽的结构化关联。最终发射器记录准确的生成字节范围。可持久化的跨度表须按 [线协议规范](../spec/ref/wire_formats.schema.json) 编码为 GFTSPAN2 并绑定对应产物。早期注释仅记录调试信息。只有编码器、独立解码器和实际 DAP/LSP 消费者对同一产物完成往返，才可以验收端到端追溯。
+Outlining preserves structured links between original source spans, transformed symbols, and remappings from local variables to parameters and return slots. The final emitter records exact generated byte ranges. Persistent span tables must be encoded as `GFTSPAN2` per the [Wire Protocol Specification](../archive/README.md#v01-corpus-disposition) and bound to their corresponding artifacts. Early-stage comments carry debug metadata only. End-to-end traceability is accepted only after the encoder, an independent decoder, and real DAP/LSP consumers round-trip the same artifact.
 
-## 3. 被否决方案与反例
+## 3. Rejected Alternatives & Counterexamples
 
-1. **按任意行数上限（如 `> 40 LOC`）机械切分函数**：
-   - **否决依据**：与 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[code_layout].forbid_loc_based_splitting = true` 及 Parnas 变更轴原则相悖；在 Gift 中已证反例为：跨循环内部早退边机械截断会导致局部可变借用生命期逃逸，迫使代码生成器退化为 `Rc<RefCell<_>>` 或 `.clone()`，同时生成 `helper_1`、`helper_2` 等破坏 AI/人类可读性的无意义符号。
-2. **多级递归嵌套外提（Multi-Level Outlining）**：
-   - **否决依据**：多级外提使栈帧深度增量不可预测（`+k` 随代码结构增长），在 `Embedded`（64 KiB 线程栈 -> 16 KiB `core_m0` 步预算）等受限目标上可能突破 `thread_stack_bytes / 4` 硬边界，且增加冷热指令跳转惩罚。
-3. **无条件在所有外提函数名后追加哈希后缀**：
-   - **否决依据**：无碰撞时追加 `_a3f1` 属于典型的信息熵噪音，直接劣化 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定的人类审查可读性与 LSP 联想友好度；仅在确定性碰撞时启用 FNV-1a-64 `_<hex4>` 线性探测方可兼顾唯一性与零噪音。
+1. **Mechanical Function Splitting by Arbitrary Line-Count Thresholds (e.g., `> 40 LOC`)**:
+   - **Rejection Basis**: Directly contradicts [`docs/DOMAIN_OWNERSHIP.toml`](../archive/README.md#v01-corpus-disposition) `[code_layout].forbid_loc_based_splitting = true` and Parnas's axis-of-change principle. Demonstrated counterexample in Gift: splitting across an inner-loop early-exit edge forces local mutable borrow lifetimes to escape, degrading codegen to `Rc<RefCell<_>>` or `.clone()` while emitting meaningless symbols like `helper_1` and `helper_2` that harm human and AI readability.
+2. **Multi-Level Recursive Outlining**:
+   - **Rejection Basis**: Produces unpredictable stack-frame depth growth (`+k` scaling with code structure), risking breaches of the `thread_stack_bytes / 4` hard ceiling on constrained targets such as `Embedded` (64 KiB thread stack -> 16 KiB `core_m0` step budget) while adding hot/cold branch overhead.
+3. **Unconditionally Appending Hash Suffixes to All Outlined Function Names**:
+   - **Rejection Basis**: Appending `_a3f1` in the absence of collisions is pure entropy noise that degrades human reviewability and LSP completion ergonomics locked by [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md); invoking FNV-1a-64 `_<hex4>` linear probing strictly on collision achieves both uniqueness and zero noise.
 
-## 4. 权衡、影响与边界
+## 4. Trade-Offs, Impact & Boundaries
 
-- **设计目标**：两种拓扑消费同一发射计划。通过合法区域识别、所有权验证和目标资源验收外提函数。生成代码使用可读的语义名称，来源关联经 GFTSPAN2 传递。实现状态由 [开放缺口台账](../../OPEN_GAPS.md) 记录。
-- **结构性代价**：编译器 Stage 6A 需维护过程内 CFG 支配/后支配分析及 `OutlineSpanRecord` / `LocalRemapEntry` 索引状态；对参数超过 `6` 个或活出变量超过 `4` 个的极端高耦合代码块，外提器选择诚实跳过而非强行打包状态结构体，保留原有内联形态。
-- **诚实边界**：本裁决定义的 SEME-Result 外提工作于经过前期类型、借用与 Wall 2 核验的 IR 之上，不替代前端 MVS-2A 所有权检查；跨 Zone C FFI 的不安全边界与未闭环项仍严格受 [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) 与 [`OPEN_GAPS.md`](../../OPEN_GAPS.md) 约束。
+- **Design Goal**: Both workspace topologies consume the same emission plan. Outlining operates through legal region identification, ownership verification, and target resource acceptance. Generated code uses readable semantic names, and provenance flows through `GFTSPAN2`. Implementation status is tracked in the [Open Gaps Ledger](../../OPEN_GAPS.md).
+- **Structural Cost**: Compiler Stage 6A must maintain intra-procedural CFG dominator/post-dominator analyses along with `OutlineSpanRecord` / `LocalRemapEntry` index state; for highly coupled code blocks with more than `6` live-in parameters or more than `4` live-out variables, the outliner honestly skips outlining rather than synthesizing ad-hoc state structs, preserving the original inline form.
+- **Honesty Boundary**: The SEME-Result outlining specified here operates on IR already validated by type, borrow, and Wall-2 checks and does not replace frontend MVS-2a ownership checking; unsafe boundaries across Zone C FFI and remaining open items remain strictly governed by [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) and [`OPEN_GAPS.md`](../../OPEN_GAPS.md).
 
-## 5. 知识图谱关联边
+## 5. Knowledge Graph Edges
 
-- **前序承接**：[`ADR-065`](./ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) · [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) · [`ADR-073`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) · [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
-- **约束规范**：[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md) · [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) · [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) · [`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) · [`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md)
-- **实现锚点**：[`crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs`](../../crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs) · [`crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs`](../../crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs) · [`crates/gift-v1-frontend/src/analysis/security/stack_bound.rs`](../../crates/gift-v1-frontend/src/analysis/security/stack_bound.rs)
+- **Preceding Lineage**: [`ADR-065`](ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md) · [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) · [`ADR-073`](ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) · [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
+- **Governing Specifications**: [`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../archive/README.md#v01-corpus-disposition) · [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../archive/README.md#v01-corpus-disposition) · [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](../archive/README.md#v01-corpus-disposition) · [`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../archive/README.md#v01-corpus-disposition) · [`docs/architecture/LIFETIME_SPEED_PARETO_AND_EJECTABLE_RUST.md`](../archive/README.md#v01-corpus-disposition)
+- **Implementation Anchors**: [`crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/rust0/rust0_semantic_outliner.rs) · [`crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs) · [`crates/gift-v1-frontend/src/analysis/security/stack_bound.rs`](https://github.com/sec-platform/gift/blob/94d27b90af29ac56e5fafd69c1233ccfbde9088d/crates/gift-v1-frontend/src/analysis/security/stack_bound.rs)
+## 6. MECE Reconciliation Note (Current Clean Spec v1.0 Authority)
+
+This historical decision record is preserved verbatim above for provenance. Under the current Gift Core v1.0 normative specifications, the following boundaries reconcile and supersede legacy v0.1 clauses:
+
+- **Physical Zone C Bifurcation (`ZoneC-Safe` vs. `ZoneC-UnsafeFFI`)**: The uniform `#![forbid(unsafe_code)]` Zone C clause in §2.1 is refined into two disjoint crate tiers governed by [`spec/rust2024_zone_abc_matrix.json`](../../spec/rust2024_zone_abc_matrix.json) (12 categories, 107 normative rules), [`docs/reference/RUST_2024_ZONE_PARTITION.md`](../reference/RUST_2024_ZONE_PARTITION.md), and [`RFC-005`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) (§4):
+  - **`ZoneC-Safe` (`host_runtime`)**: Unconditionally enforces `#![forbid(unsafe_code)]` for CLI, configuration, capability gating, `Untrusted<T>` ingress sanitization, `Secret<T>` zeroization, port implementations, and panic-containment coordination.
+  - **`ZoneC-UnsafeFFI` (`host_ffi_quarantine`)**: Emitted only when FFI, inline assembly, GPU, or `PtrInt` effects are declared; enforces `#![deny(unsafe_code)]`, `#![forbid(unsafe_op_in_unsafe_fn)]`, `#![forbid(undocumented_unsafe_blocks)]`, per-block `// SAFETY:` proofs, `Untrusted<T>` output wrapping, and `MXCSR`/`FPCR` save/restore.
+- **Panic-Firewall Mode Exclusivity**: Ejected workspaces MUST select either `InProcessUnwindFirewall` (`panic = "unwind"`, `catch_unwind` confined solely to `run_panic_firewall`) or `OutOfProcessSandbox` (`panic = "abort"`, zero `catch_unwind`, `Wasm-Det`/RLBox or OS-process isolation).
+- **Direct-IR Primary Spine**: Under [`spec/05_DIRECT_IR_BACKENDS_AND_ABI.md`](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md), three-zone Rust-0 emission serves as the optional zero-lock-in ejection and FFI bindgen lane alongside the primary zero-`rustc` Direct-IR backends.

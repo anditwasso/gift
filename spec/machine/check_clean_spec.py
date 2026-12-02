@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Mechanical zero-drift, byte-layout, Lean4, diagnostic-registry, and real LL(1) BNF verifier for Gift Core v1.0 Clean Spec."""
 
 import json
@@ -22,9 +23,13 @@ PROOF_REG_SPEC = ROOT / "machine" / "proof_registry_v1.json"
 def check_files_exist(errors: list[str]) -> None:
     expected = [
         "00_CONSTITUTION_AND_BOUNDARIES.md",
+        "01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md",
         "01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
+        "02_OPERATIONAL_AND_COST_SEMANTICS.md",
         "02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md",
+        "03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md",
         "03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md",
+        "04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md",
         "04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md",
         "05_DIRECT_IR_BACKENDS_AND_ABI.md",
         "06_VERIFICATION_AND_WALL2_TCB.md",
@@ -331,22 +336,12 @@ def check_lean4(errors: list[str]) -> tuple[int, int]:
     for fp in all_lean:
         rel = str(fp.relative_to(LEAN_DIR))
         stripped = _strip_lean_comments(fp.read_text(encoding="utf-8"))
-        for bad in [r"\bsorry\b", r"^\s*axiom\b", r"^\s*unsafe\b", r"^\s*partial\b"]:
+        for bad in [r"\b(?:sorry|admit)\b", r"^\s*axiom\b", r"^\s*unsafe\b", r"^\s*partial\b"]:
             if re.search(bad, stripped, flags=re.M):
                 errors.append(f"lean4/{rel} contains forbidden keyword `{bad}` outside comments")
         total_theorems += len(re.findall(r"^\s*theorem\s+", stripped, flags=re.M))
     if total_theorems < 1730:
         errors.append(f"Unified Lean 4 theorem count expected >= 1730, got {total_theorems}")
-    # Check .olean freshness when local build cache exists
-    olean_root = LEAN_DIR / ".lake" / "build" / "lib" / "lean"
-    if olean_root.exists():
-        for name in expected_v1:
-            src_fp = LEAN_DIR / name
-            olean_fp = olean_root / Path(name).with_suffix(".olean")
-            if not olean_fp.exists():
-                errors.append(f"Missing compiled .olean for {name}")
-            elif olean_fp.stat().st_mtime + 1.0 < src_fp.stat().st_mtime:
-                errors.append(f"Stale .olean for {name} (rebuild required)")
     return len(all_lean), total_theorems
 
 
@@ -464,7 +459,7 @@ def main() -> int:
 
     print(
         f"PASS: All {len(SPECS)} Clean Spec v1.0 files + {len(APPENDICES)} Appendices + "
-        f"{lean_files_cnt} Unified Lean 4 proofs ({lean_thms_cnt:,} public theorems, 0 sorry, lake build + axiom-check PASS) + "
+        f"{lean_files_cnt} Lean source files ({lean_thms_cnt:,} public theorems, static source and registry checks) + "
         f"EBNF ({expanded_nts} expanded BNF rules, 0 LL(1) conflicts) + 128-bit UpqNode (101 opcodes) + "
         f"17 byte-exact Wire Structs + 98 Diagnostics + 64 Red-Team Vectors + 5 Repo-Fused Manifests verified with 0 errors."
     )

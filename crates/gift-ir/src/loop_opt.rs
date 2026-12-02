@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Deterministic loop optimization: Wu-Larus static branch probability & block
 //! frequency estimation, Scalar Evolution (SCEV), Loop Strength Reduction (LSR),
 //! bounded loop unroll planning, and Tail-Call Optimization (TCO) detection over
@@ -40,13 +41,9 @@ const MAX_SCEV_PROPAGATION_ROUNDS: usize = 32;
 /// Deterministic static branch probability and fixed-point block frequency profile.
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
 pub struct WuLarusProfile {
-    /// Per-edge branch probabilities in integer basis points (`0..=10_000`).
     pub edge_probs_bps: BTreeMap<(BlockId, BlockId), u32>,
-    /// Fixed-point block execution frequencies indexed by `BlockId::index()`.
     pub block_freqs: Vec<u64>,
-    /// Number of propagation iterations executed.
     pub iterations: usize,
-    /// `true` if block frequency propagation converged to an exact fixed point.
     pub converged: bool,
 }
 
@@ -60,7 +57,11 @@ impl WuLarusProfile {
     /// Fixed-point execution frequency of `block`, or `0` if out of bounds.
     #[must_use]
     pub fn block_freq(&self, block: BlockId) -> u64 {
-        if block.is_none() { 0 } else { self.block_freqs.get(block.index()).copied().unwrap_or(0) }
+        if block.is_none() {
+            0
+        } else {
+            self.block_freqs.get(block.index()).copied().unwrap_or(0)
+        }
     }
 }
 
@@ -80,7 +81,8 @@ pub fn estimate_wu_larus_frequencies_with_cfg(
     dom: &DomTree,
 ) -> WuLarusProfile {
     let num_blocks = cfg.num_blocks();
-    if num_blocks == 0 || cfg.entry().is_none() || !dom.is_reachable(cfg.entry()) {
+    let entry = cfg.entry();
+    if num_blocks == 0 || entry.is_none() || !dom.is_reachable(entry) {
         return WuLarusProfile {
             block_freqs: vec![0; num_blocks],
             converged: true,
@@ -93,7 +95,9 @@ pub fn estimate_wu_larus_frequencies_with_cfg(
     for &u in dom.rpo() {
         match cfg.succs(u) {
             [] => {}
-            &[s0] => { edge_probs_bps.insert((u, s0), BPS_SCALE); }
+            &[s0] => {
+                edge_probs_bps.insert((u, s0), BPS_SCALE);
+            }
             &[s0, s1] => {
                 let (p0, p1) = classify_two_way_branch(arena, dom, &loop_forest, u, s0, s1);
                 edge_probs_bps.insert((u, s0), p0);
@@ -103,7 +107,6 @@ pub fn estimate_wu_larus_frequencies_with_cfg(
         }
     }
 
-    let entry = cfg.entry();
     let mut block_freqs = vec![0u64; num_blocks];
     block_freqs[entry.index()] = ENTRY_BLOCK_FREQ;
     let (mut iterations, mut converged) = (0usize, false);
@@ -112,14 +115,21 @@ pub fn estimate_wu_larus_frequencies_with_cfg(
         iterations = iter;
         let mut changed = false;
         for &b in dom.rpo() {
-            let mut acc = if b == entry { u128::from(ENTRY_BLOCK_FREQ) } else { 0 };
+            let mut acc = if b == entry {
+                u128::from(ENTRY_BLOCK_FREQ)
+            } else {
+                0
+            };
             for &pred in cfg.preds(b) {
-                if !dom.is_reachable(pred) { continue; }
-                let pred_freq = u128::from(block_freqs[pred.index()]);
-                let prob = u128::from(edge_probs_bps.get(&(pred, b)).copied().unwrap_or(0));
-                acc = acc.saturating_add((pred_freq.saturating_mul(prob)) / u128::from(BPS_SCALE));
+                if !dom.is_reachable(pred) {
+                    continue;
+                }
+                let pf = u128::from(block_freqs[pred.index()]);
+                let p = u128::from(edge_probs_bps.get(&(pred, b)).copied().unwrap_or(0));
+                acc = acc.saturating_add(pf.saturating_mul(p) / u128::from(BPS_SCALE));
             }
-            let capped = u64::try_from(acc.min(u128::from(MAX_BLOCK_FREQ))).unwrap_or(MAX_BLOCK_FREQ);
+            let capped =
+                u64::try_from(acc.min(u128::from(MAX_BLOCK_FREQ))).unwrap_or(MAX_BLOCK_FREQ);
             let slot = &mut block_freqs[b.index()];
             if *slot != capped {
                 *slot = capped;
@@ -131,16 +141,27 @@ pub fn estimate_wu_larus_frequencies_with_cfg(
             break;
         }
     }
-
-    WuLarusProfile { edge_probs_bps, block_freqs, iterations, converged }
+    WuLarusProfile {
+        edge_probs_bps,
+        block_freqs,
+        iterations,
+        converged,
+    }
 }
 
 const fn split_bps(first_matches: bool, match_bps: u32) -> (u32, u32) {
-    if first_matches { (match_bps, BPS_SCALE - match_bps) } else { (BPS_SCALE - match_bps, match_bps) }
+    if first_matches {
+        (match_bps, BPS_SCALE - match_bps)
+    } else {
+        (BPS_SCALE - match_bps, match_bps)
+    }
 }
 
 fn is_trap_block(arena: &UpqFunctionArena, block: BlockId) -> bool {
-    matches!(last_opcode(arena, block), Some(OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort))
+    matches!(
+        last_opcode(arena, block),
+        Some(OpCode::Trap | OpCode::Unreachable | OpCode::EffAbort)
+    )
 }
 
 fn classify_two_way_branch(
@@ -152,11 +173,28 @@ fn classify_two_way_branch(
     s1: BlockId,
 ) -> (u32, u32) {
     let d = loop_forest.loop_depth(from);
-    let is_ret = |b| matches!(last_opcode(arena, b), Some(OpCode::Return | OpCode::TailCall));
+    let is_ret = |b| {
+        matches!(
+            last_opcode(arena, b),
+            Some(OpCode::Return | OpCode::TailCall)
+        )
+    };
     for (m0, m1, bps) in [
-        (is_trap_block(arena, s0), is_trap_block(arena, s1), WU_LARUS_TRAP_EXIT_BPS),
-        (dom.dominates(s0, from), dom.dominates(s1, from), WU_LARUS_LOOP_BACKEDGE_BPS),
-        (d > 0 && loop_forest.loop_depth(s0) >= d, d > 0 && loop_forest.loop_depth(s1) >= d, WU_LARUS_LOOP_BACKEDGE_BPS),
+        (
+            is_trap_block(arena, s0),
+            is_trap_block(arena, s1),
+            WU_LARUS_TRAP_EXIT_BPS,
+        ),
+        (
+            dom.dominates(s0, from),
+            dom.dominates(s1, from),
+            WU_LARUS_LOOP_BACKEDGE_BPS,
+        ),
+        (
+            d > 0 && loop_forest.loop_depth(s0) >= d,
+            d > 0 && loop_forest.loop_depth(s1) >= d,
+            WU_LARUS_LOOP_BACKEDGE_BPS,
+        ),
         (is_ret(s0), is_ret(s1), WU_LARUS_RETURN_EXIT_BPS),
     ] {
         if m0 != m1 {
@@ -174,17 +212,14 @@ fn assign_multiway_branch_probs(
 ) {
     let traps: Vec<bool> = succs.iter().map(|&s| is_trap_block(arena, s)).collect();
     let active = traps.iter().filter(|&&t| !t).count();
-    let all_traps = active == 0;
-    let denom = u32::try_from(if all_traps { succs.len() } else { active }).unwrap_or(1);
-    let (base, rem) = (BPS_SCALE / denom, (BPS_SCALE % denom) as usize);
-    let mut seen = 0usize;
+    let denom = u32::try_from(if active == 0 { succs.len() } else { active }).unwrap_or(1);
+    let (base, rem, mut seen) = (BPS_SCALE / denom, (BPS_SCALE % denom) as usize, 0usize);
     for (&s, &is_trap) in succs.iter().zip(&traps) {
-        let prob = if !all_traps && is_trap {
+        let prob = if active > 0 && is_trap {
             WU_LARUS_TRAP_EXIT_BPS
         } else {
-            let bonus = u32::from(seen < rem);
             seen += 1;
-            base + bonus
+            base + u32::from(seen <= rem)
         };
         edge_probs_bps.insert((from, s), prob);
     }
@@ -199,11 +234,8 @@ pub enum ScevExpr {
     Constant(i64),
     /// Affine induction recurrence `{start, +, step}_L` anchored at `loop_header`.
     AddRec {
-        /// Initial value on iteration `0`.
         start: i64,
-        /// Constant per-iteration additive step.
         step: i64,
-        /// Raw [`BlockId`] index of the governing natural loop header.
         loop_header: u32,
     },
     /// Unanalyzable or non-affine expression.
@@ -211,7 +243,29 @@ pub enum ScevExpr {
 }
 
 const fn checked_add_sub(a: i64, b: i64, sub: bool) -> Option<i64> {
-    if sub { a.checked_sub(b) } else { a.checked_add(b) }
+    if sub {
+        a.checked_sub(b)
+    } else {
+        a.checked_add(b)
+    }
+}
+
+const fn opt_const(v: Option<i64>) -> ScevExpr {
+    match v {
+        Some(c) => ScevExpr::Constant(c),
+        None => ScevExpr::Unknown,
+    }
+}
+
+const fn opt_addrec(start: Option<i64>, step: Option<i64>, loop_header: u32) -> ScevExpr {
+    match (start, step) {
+        (Some(start), Some(step)) => ScevExpr::AddRec {
+            start,
+            step,
+            loop_header,
+        },
+        _ => ScevExpr::Unknown,
+    }
 }
 
 impl ScevExpr {
@@ -232,83 +286,88 @@ impl ScevExpr {
     #[must_use]
     pub const fn scale(self, factor: i64) -> Self {
         match self {
-            Self::Constant(c) => match c.checked_mul(factor) {
-                Some(v) => Self::Constant(v),
-                None => Self::Unknown,
-            },
-            Self::AddRec { start, step, loop_header } => {
-                match (start.checked_mul(factor), step.checked_mul(factor)) {
-                    (Some(start), Some(step)) => Self::AddRec { start, step, loop_header },
-                    _ => Self::Unknown,
-                }
-            }
+            Self::Constant(c) => opt_const(c.checked_mul(factor)),
+            Self::AddRec {
+                start,
+                step,
+                loop_header,
+            } => opt_addrec(
+                start.checked_mul(factor),
+                step.checked_mul(factor),
+                loop_header,
+            ),
             Self::Unknown => Self::Unknown,
         }
     }
 
     const fn combine(self, other: Self, sub: bool) -> Self {
         match (self, other) {
-            (Self::Constant(a), Self::Constant(b)) => match checked_add_sub(a, b, sub) {
-                Some(v) => Self::Constant(v),
-                None => Self::Unknown,
-            },
-            (Self::AddRec { start, step, loop_header }, Self::Constant(c)) => {
-                match checked_add_sub(start, c, sub) {
-                    Some(start) => Self::AddRec { start, step, loop_header },
-                    None => Self::Unknown,
-                }
-            }
-            (Self::Constant(c), Self::AddRec { start, step, loop_header }) if !sub => {
-                match start.checked_add(c) {
-                    Some(start) => Self::AddRec { start, step, loop_header },
-                    None => Self::Unknown,
-                }
-            }
+            (Self::Constant(a), Self::Constant(b)) => opt_const(checked_add_sub(a, b, sub)),
             (
-                Self::AddRec { start: s1, step: st1, loop_header: h1 },
-                Self::AddRec { start: s2, step: st2, loop_header: h2 },
-            ) if h1 == h2 => match (checked_add_sub(s1, s2, sub), checked_add_sub(st1, st2, sub)) {
-                (Some(start), Some(step)) => Self::AddRec { start, step, loop_header: h1 },
-                _ => Self::Unknown,
-            },
+                Self::AddRec {
+                    start,
+                    step,
+                    loop_header,
+                },
+                Self::Constant(c),
+            ) => opt_addrec(checked_add_sub(start, c, sub), Some(step), loop_header),
+            (
+                Self::Constant(c),
+                Self::AddRec {
+                    start,
+                    step,
+                    loop_header,
+                },
+            ) if !sub => opt_addrec(start.checked_add(c), Some(step), loop_header),
+            (
+                Self::AddRec {
+                    start: s1,
+                    step: st1,
+                    loop_header: h1,
+                },
+                Self::AddRec {
+                    start: s2,
+                    step: st2,
+                    loop_header: h2,
+                },
+            ) if h1 == h2 => opt_addrec(
+                checked_add_sub(s1, s2, sub),
+                checked_add_sub(st1, st2, sub),
+                h1,
+            ),
             _ => Self::Unknown,
         }
     }
 
     /// Adds two SCEV expressions using checked arithmetic.
     #[must_use]
-    pub const fn add(self, other: Self) -> Self { self.combine(other, false) }
+    pub const fn add(self, other: Self) -> Self {
+        self.combine(other, false)
+    }
 
     /// Subtracts `other` from `self` using checked arithmetic.
     #[must_use]
-    pub const fn sub(self, other: Self) -> Self { self.combine(other, true) }
+    pub const fn sub(self, other: Self) -> Self {
+        self.combine(other, true)
+    }
 }
 
 /// Loop Strength Reduction (LSR) candidate replacing `c * {start, +, step}_L`.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct LsrCandidate {
-    /// Loop-body `OpCode::IMul` node to be strength-reduced.
     pub mul_node: NodeId,
-    /// Governing natural loop header block.
     pub loop_header: BlockId,
-    /// Base induction variable node (`{base_start, +, base_step}_L`).
     pub base_iv_node: NodeId,
-    /// Constant scale factor `c`.
     pub scale_factor: i64,
-    /// Derived recurrence initial value (`base_start * c`).
     pub reduced_start: i64,
-    /// Derived recurrence additive stride (`base_step * c`).
     pub reduced_step: i64,
 }
 
 /// Deterministic analysis output returned by [`analyze_scev_and_lsr`].
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
 pub struct ScevLsrReport {
-    /// Analyzed non-`Unknown` SCEV expressions keyed by [`NodeId`].
     pub exprs: BTreeMap<NodeId, ScevExpr>,
-    /// Basic induction variable `Phi` nodes discovered per natural loop header.
     pub basic_ivs: BTreeMap<BlockId, Vec<NodeId>>,
-    /// Strength-reduction candidates sorted by `(loop_header, mul_node)`.
     pub lsr_candidates: Vec<LsrCandidate>,
 }
 
@@ -328,21 +387,26 @@ fn phi_incoming_values(
     if phi_node.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
         return arena
             .ext_slice(phi_node.a, phi_node.b)
-            .map(|slice| {
+            .map_or_else(Vec::new, |slice| {
                 slice
                     .as_chunks::<2>()
                     .0
                     .iter()
-                    .filter_map(|&[p, v]| NodeId(v).is_some().then_some((Some(BlockId(p)), NodeId(v))))
+                    .filter_map(|&[p, v]| {
+                        NodeId(v).is_some().then_some((Some(BlockId(p)), NodeId(v)))
+                    })
                     .collect()
-            })
-            .unwrap_or_default();
+            });
     }
     let mut raw_ops = Vec::with_capacity(3);
     node_operand_ids(arena, phi_node, &mut raw_ops);
     let preds = cfg.preds(header);
     if preds.len() == raw_ops.len() {
-        preds.iter().zip(raw_ops).map(|(&p, v)| (Some(p), NodeId(v))).collect()
+        preds
+            .iter()
+            .zip(raw_ops)
+            .map(|(&p, v)| (Some(p), NodeId(v)))
+            .collect()
     } else {
         raw_ops.into_iter().map(|v| (None, NodeId(v))).collect()
     }
@@ -358,17 +422,31 @@ fn match_basic_iv_phi(
     exprs: &BTreeMap<NodeId, ScevExpr>,
 ) -> Option<(i64, i64, NodeId)> {
     let incoming = phi_incoming_values(arena, cfg, header, arena.node(phi_id)?);
-    if incoming.len() < 2 { return None; }
+    if incoming.len() < 2 {
+        return None;
+    }
     let (mut outside, mut inside) = (Vec::new(), Vec::new());
     for (pred_opt, val_id) in incoming {
         let is_in = pred_opt.map_or_else(
-            || node_to_block.get(val_id.index()).is_some_and(|b| loop_blocks.contains(b)),
+            || {
+                node_to_block
+                    .get(val_id.index())
+                    .is_some_and(|b| loop_blocks.contains(b))
+            },
             |p| loop_blocks.contains(&p),
         );
-        if is_in { inside.push(val_id); } else { outside.push(val_id); }
+        if is_in {
+            inside.push(val_id);
+        } else {
+            outside.push(val_id);
+        }
     }
-    if outside.len() != 1 || inside.len() != 1 { return None; }
-    let ScevExpr::Constant(start) = exprs.get(&outside[0]).copied()? else { return None; };
+    if outside.len() != 1 || inside.len() != 1 {
+        return None;
+    }
+    let ScevExpr::Constant(start) = exprs.get(&outside[0]).copied()? else {
+        return None;
+    };
     let latch_id = inside[0];
     let latch = arena.node(latch_id)?;
     let const_of = |raw: u32| match exprs.get(&NodeId(raw)) {
@@ -395,7 +473,9 @@ fn record_scev(
         return false;
     }
     exprs.insert(node_id, derived);
-    if let Some(orig) = origin { iv_origin.insert(node_id, orig); }
+    if let Some(orig) = origin {
+        iv_origin.insert(node_id, orig);
+    }
     true
 }
 
@@ -413,7 +493,9 @@ fn analyze_scev_and_lsr_with_loops(
     let node_to_block = build_node_to_block(arena);
     for (idx, node) in arena.nodes.iter().enumerate() {
         if let Some(val) = const_int_value(node) {
-            report.exprs.insert(NodeId(idx as u32), ScevExpr::Constant(val));
+            report
+                .exprs
+                .insert(NodeId(idx as u32), ScevExpr::Constant(val));
         }
     }
 
@@ -425,19 +507,45 @@ fn analyze_scev_and_lsr_with_loops(
     let mut iv_origin = BTreeMap::new();
 
     for lp in &loop_forest.loops {
-        let Some(loop_blocks) = loop_block_sets.get(&lp.header) else { continue; };
+        let Some(loop_blocks) = loop_block_sets.get(&lp.header) else {
+            continue;
+        };
         for idx in block_node_range(arena, lp.header) {
-            if arena.nodes[idx].opcode() != Some(OpCode::Phi) { continue; }
+            if arena.nodes[idx].opcode() != Some(OpCode::Phi) {
+                continue;
+            }
             let phi_id = NodeId(idx as u32);
             let Some((start, step, latch_id)) = match_basic_iv_phi(
-                arena, cfg, &node_to_block, loop_blocks, lp.header, phi_id, &report.exprs,
-            ) else { continue; };
+                arena,
+                cfg,
+                &node_to_block,
+                loop_blocks,
+                lp.header,
+                phi_id,
+                &report.exprs,
+            ) else {
+                continue;
+            };
             let loop_header = lp.header.raw();
-            report.exprs.insert(phi_id, ScevExpr::AddRec { start, step, loop_header });
+            report.exprs.insert(
+                phi_id,
+                ScevExpr::AddRec {
+                    start,
+                    step,
+                    loop_header,
+                },
+            );
             iv_origin.insert(phi_id, phi_id);
             report.basic_ivs.entry(lp.header).or_default().push(phi_id);
             if let Some(next_start) = start.checked_add(step) {
-                report.exprs.insert(latch_id, ScevExpr::AddRec { start: next_start, step, loop_header });
+                report.exprs.insert(
+                    latch_id,
+                    ScevExpr::AddRec {
+                        start: next_start,
+                        step,
+                        loop_header,
+                    },
+                );
                 iv_origin.insert(latch_id, phi_id);
             }
         }
@@ -448,46 +556,87 @@ fn analyze_scev_and_lsr_with_loops(
         let mut changed = false;
         for &blk in dom.rpo() {
             for idx in block_node_range(arena, blk) {
-                let node_id = NodeId(idx as u32);
                 let node = &arena.nodes[idx];
-                let Some(op) = node.opcode() else { continue; };
-                if !matches!(op, OpCode::IAdd | OpCode::ISub | OpCode::IMul) { continue; }
-                let (a_id, b_id) = (NodeId(node.a), NodeId(node.b));
-                let (Some(&ea), Some(&eb)) = (report.exprs.get(&a_id), report.exprs.get(&b_id)) else {
+                let Some(op) = node
+                    .opcode()
+                    .filter(|o| matches!(o, OpCode::IAdd | OpCode::ISub | OpCode::IMul))
+                else {
+                    continue;
+                };
+                let (node_id, a_id, b_id) = (NodeId(idx as u32), NodeId(node.a), NodeId(node.b));
+                let (Some(&ea), Some(&eb)) = (report.exprs.get(&a_id), report.exprs.get(&b_id))
+                else {
                     continue;
                 };
                 match op {
                     OpCode::IAdd | OpCode::ISub => {
-                        let derived = if op == OpCode::IAdd { ea.add(eb) } else { ea.sub(eb) };
-                        let orig = iv_origin.get(&a_id).or_else(|| iv_origin.get(&b_id)).copied();
-                        changed |= record_scev(&mut report.exprs, &mut iv_origin, node_id, derived, orig);
+                        let derived = if op == OpCode::IAdd {
+                            ea.add(eb)
+                        } else {
+                            ea.sub(eb)
+                        };
+                        let orig = iv_origin
+                            .get(&a_id)
+                            .or_else(|| iv_origin.get(&b_id))
+                            .copied();
+                        changed |=
+                            record_scev(&mut report.exprs, &mut iv_origin, node_id, derived, orig);
                     }
                     OpCode::IMul => match (ea, eb) {
                         (ScevExpr::Constant(x), ScevExpr::Constant(y)) => {
                             if let Some(prod) = x.checked_mul(y) {
                                 changed |= record_scev(
-                                    &mut report.exprs, &mut iv_origin, node_id, ScevExpr::Constant(prod), None,
+                                    &mut report.exprs,
+                                    &mut iv_origin,
+                                    node_id,
+                                    ScevExpr::Constant(prod),
+                                    None,
                                 );
                             }
                         }
                         (ScevExpr::Constant(c), iv @ ScevExpr::AddRec { .. })
                         | (iv @ ScevExpr::AddRec { .. }, ScevExpr::Constant(c)) => {
-                            let iv_op = if matches!(ea, ScevExpr::AddRec { .. }) { a_id } else { b_id };
+                            let iv_op = if matches!(ea, ScevExpr::AddRec { .. }) {
+                                a_id
+                            } else {
+                                b_id
+                            };
                             let derived = iv.scale(c);
-                            let ScevExpr::AddRec { start: reduced_start, step: reduced_step, loop_header } =
-                                derived else { continue; };
+                            let ScevExpr::AddRec {
+                                start: reduced_start,
+                                step: reduced_step,
+                                loop_header,
+                            } = derived
+                            else {
+                                continue;
+                            };
                             let base_iv = iv_origin.get(&iv_op).copied().unwrap_or(iv_op);
                             changed |= record_scev(
-                                &mut report.exprs, &mut iv_origin, node_id, derived, Some(base_iv),
+                                &mut report.exprs,
+                                &mut iv_origin,
+                                node_id,
+                                derived,
+                                Some(base_iv),
                             );
                             let header = BlockId(loop_header);
-                            if loop_block_sets.get(&header).is_some_and(|s| s.contains(&blk))
-                                && reduced_step != 0 && c != 0 && c != 1
+                            if loop_block_sets
+                                .get(&header)
+                                .is_some_and(|s| s.contains(&blk))
+                                && reduced_step != 0
+                                && c != 0
+                                && c != 1
                             {
-                                lsr_map.insert((header, node_id), LsrCandidate {
-                                    mul_node: node_id, loop_header: header, base_iv_node: base_iv,
-                                    scale_factor: c, reduced_start, reduced_step,
-                                });
+                                lsr_map.insert(
+                                    (header, node_id),
+                                    LsrCandidate {
+                                        mul_node: node_id,
+                                        loop_header: header,
+                                        base_iv_node: base_iv,
+                                        scale_factor: c,
+                                        reduced_start,
+                                        reduced_step,
+                                    },
+                                );
                             }
                         }
                         _ => {}
@@ -496,9 +645,10 @@ fn analyze_scev_and_lsr_with_loops(
                 }
             }
         }
-        if !changed { break; }
+        if !changed {
+            break;
+        }
     }
-
     report.lsr_candidates = lsr_map.into_values().collect();
     report
 }
@@ -508,41 +658,35 @@ fn analyze_scev_and_lsr_with_loops(
 /// Configuration bounds for [`plan_bounded_unroll`].
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct UnrollConfig {
-    /// Maximum constant trip count eligible for full unrolling.
     pub max_full_unroll: u64,
-    /// Strict maximum post-unroll node budget per loop (`original_nodes * factor <= max_node_budget`).
     pub max_node_budget: usize,
 }
 
 impl Default for UnrollConfig {
-    fn default() -> Self { Self { max_full_unroll: 8, max_node_budget: 128 } }
+    fn default() -> Self {
+        Self {
+            max_full_unroll: 8,
+            max_node_budget: 128,
+        }
+    }
 }
 
 /// Strategy selected by [`plan_bounded_unroll`] for a natural loop.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum UnrollKind {
-    /// Full unrolling of a loop with known constant trip count `<= max_full_unroll`.
     Full,
-    /// Partial unrolling by bounded factor `2` or `4` within the node budget.
     Partial,
 }
 
 /// Deterministic unroll plan for a single natural loop.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct UnrollPlan {
-    /// Header block of the target natural loop.
     pub loop_header: BlockId,
-    /// Selected unrolling strategy (`Full` or `Partial`).
     pub kind: UnrollKind,
-    /// Unroll factor (`trip_count` for `Full`, or `2` / `4` for `Partial`).
     pub factor: u32,
-    /// Proven constant trip count, if statically determinable via SCEV.
     pub trip_count: Option<u64>,
-    /// Original IR node count across all blocks of the natural loop.
     pub original_nodes: usize,
-    /// Estimated total IR nodes after unrolling (`original_nodes * factor`).
     pub estimated_nodes: usize,
-    /// `true` if a remainder/epilogue loop is needed after partial unrolling.
     pub needs_epilogue: bool,
 }
 
@@ -559,7 +703,6 @@ pub fn plan_bounded_unroll(arena: &UpqFunctionArena, config: UnrollConfig) -> Ve
 
     let scev = analyze_scev_and_lsr_with_loops(arena, &cfg, &dom, &loop_forest);
     let mut plans = Vec::new();
-
     for lp in &loop_forest.loops {
         let original_nodes: usize = lp
             .blocks
@@ -567,12 +710,20 @@ pub fn plan_bounded_unroll(arena: &UpqFunctionArena, config: UnrollConfig) -> Ve
             .filter_map(|b| arena.block_spans.get(b.index()))
             .map(|span| span.node_len as usize)
             .sum();
-        if original_nodes == 0 || original_nodes > config.max_node_budget { continue; }
+        if original_nodes == 0 || original_nodes > config.max_node_budget {
+            continue;
+        }
 
         let loop_blocks: BTreeSet<BlockId> = lp.blocks.iter().copied().collect();
         let trip_count = compute_constant_trip_count(arena, lp, &loop_blocks, &scev.exprs);
-        let mk_plan = |kind, factor, estimated_nodes, needs_epilogue| UnrollPlan {
-            loop_header: lp.header, kind, factor, trip_count, original_nodes, estimated_nodes, needs_epilogue,
+        let mk = |kind, factor, estimated_nodes, needs_epilogue| UnrollPlan {
+            loop_header: lp.header,
+            kind,
+            factor,
+            trip_count,
+            original_nodes,
+            estimated_nodes,
+            needs_epilogue,
         };
 
         if let Some(tc) = trip_count
@@ -581,21 +732,24 @@ pub fn plan_bounded_unroll(arena: &UpqFunctionArena, config: UnrollConfig) -> Ve
         {
             let est = original_nodes.saturating_mul(factor as usize);
             if est <= config.max_node_budget {
-                plans.push(mk_plan(UnrollKind::Full, factor, est, false));
+                plans.push(mk(UnrollKind::Full, factor, est, false));
                 continue;
             }
         }
-
         for factor in [4u32, 2u32] {
             let est = original_nodes.saturating_mul(factor as usize);
-            if est <= config.max_node_budget && !trip_count.is_some_and(|tc| tc < u64::from(factor)) {
-                let needs_epilogue = trip_count.is_none_or(|tc| tc % u64::from(factor) != 0);
-                plans.push(mk_plan(UnrollKind::Partial, factor, est, needs_epilogue));
+            if est <= config.max_node_budget && !trip_count.is_some_and(|tc| tc < u64::from(factor))
+            {
+                plans.push(mk(
+                    UnrollKind::Partial,
+                    factor,
+                    est,
+                    trip_count.is_none_or(|tc| tc % u64::from(factor) != 0),
+                ));
                 break;
             }
         }
     }
-
     plans
 }
 
@@ -607,48 +761,115 @@ fn compute_constant_trip_count(
 ) -> Option<u64> {
     let header_raw = lp.header.raw();
     for &blk in &lp.blocks {
-        let Some((_, term)) = last_non_nop_node(arena, blk) else { continue; };
-        if term.opcode() != Some(OpCode::Branch) { continue; }
-        let (true_in, false_in) =
-            (loop_blocks.contains(&BlockId(term.b)), loop_blocks.contains(&BlockId(term.c)));
-        let Some(cond) = (true_in != false_in).then(|| arena.node(NodeId(term.a))).flatten() else {
+        let Some((_, term)) = last_non_nop_node(arena, blk) else {
             continue;
         };
-        let Some(raw_pred) =
-            (cond.opcode() == Some(OpCode::ICmp)).then(|| CmpPred::from_u32(cond.c)).flatten()
-        else { continue; };
-        let pred = if true_in { raw_pred } else { invert_cmp_pred(raw_pred) };
-        let base_tc = match (exprs.get(&NodeId(cond.a)).copied(), exprs.get(&NodeId(cond.b)).copied()) {
-            (Some(ScevExpr::AddRec { start, step, loop_header }), Some(ScevExpr::Constant(bound)))
-                if loop_header == header_raw => eval_trip_count_for_addrec(start, step, bound, pred),
-            (Some(ScevExpr::Constant(bound)), Some(ScevExpr::AddRec { start, step, loop_header }))
-                if loop_header == header_raw => eval_trip_count_for_addrec(start, step, bound, swap_cmp_pred(pred)),
+        if term.opcode() != Some(OpCode::Branch) {
+            continue;
+        }
+        let (t_in, f_in) = (
+            loop_blocks.contains(&BlockId(term.b)),
+            loop_blocks.contains(&BlockId(term.c)),
+        );
+        let Some(cond) = (t_in != f_in).then(|| arena.node(NodeId(term.a))).flatten() else {
+            continue;
+        };
+        let Some(raw_pred) = (cond.opcode() == Some(OpCode::ICmp))
+            .then(|| CmpPred::from_u32(cond.c))
+            .flatten()
+        else {
+            continue;
+        };
+        let pred = if t_in {
+            raw_pred
+        } else {
+            invert_cmp_pred(raw_pred)
+        };
+        let base_tc = match (
+            exprs.get(&NodeId(cond.a)).copied(),
+            exprs.get(&NodeId(cond.b)).copied(),
+        ) {
+            (
+                Some(ScevExpr::AddRec {
+                    start,
+                    step,
+                    loop_header,
+                }),
+                Some(ScevExpr::Constant(bound)),
+            ) if loop_header == header_raw => eval_trip_count_for_addrec(start, step, bound, pred),
+            (
+                Some(ScevExpr::Constant(bound)),
+                Some(ScevExpr::AddRec {
+                    start,
+                    step,
+                    loop_header,
+                }),
+            ) if loop_header == header_raw => {
+                eval_trip_count_for_addrec(start, step, bound, swap_cmp_pred(pred))
+            }
             _ => None,
         };
         if let Some(tc) = base_tc {
-            return if blk == lp.header { Some(tc) } else { tc.checked_add(1) };
+            return if blk == lp.header {
+                Some(tc)
+            } else {
+                tc.checked_add(1)
+            };
         }
     }
     None
 }
 
-fn eval_trip_count_for_addrec(start: i64, step: i64, bound: i64, continue_pred: CmpPred) -> Option<u64> {
-    if step == 0 { return None; }
-    let normalized = match continue_pred {
-        CmpPred::LtU if start >= 0 && bound >= 0 => CmpPred::LtS,
-        CmpPred::LeU if start >= 0 && bound >= 0 => CmpPred::LeS,
-        CmpPred::GtU if start >= 0 && bound >= 0 => CmpPred::GtS,
-        CmpPred::GeU if start >= 0 && bound >= 0 => CmpPred::GeS,
-        other => other,
+fn eval_trip_count_for_addrec(
+    start: i64,
+    step: i64,
+    bound: i64,
+    continue_pred: CmpPred,
+) -> Option<u64> {
+    if step == 0 {
+        return None;
+    }
+    let normalized = if start >= 0 && bound >= 0 {
+        match continue_pred {
+            CmpPred::LtU => CmpPred::LtS,
+            CmpPred::LeU => CmpPred::LeS,
+            CmpPred::GtU => CmpPred::GtS,
+            CmpPred::GeU => CmpPred::GeS,
+            other => other,
+        }
+    } else {
+        continue_pred
     };
     let (s, d, b, pred) = if step > 0 {
-        (i128::from(start), i128::from(step), i128::from(bound), normalized)
+        (
+            i128::from(start),
+            i128::from(step),
+            i128::from(bound),
+            normalized,
+        )
     } else {
-        (-i128::from(start), -i128::from(step), -i128::from(bound), swap_cmp_pred(normalized))
+        (
+            -i128::from(start),
+            -i128::from(step),
+            -i128::from(bound),
+            swap_cmp_pred(normalized),
+        )
     };
     let trips = match pred {
-        CmpPred::LtS => if s >= b { 0 } else { ((b - s - 1) / d) + 1 },
-        CmpPred::LeS => if s > b { 0 } else { ((b - s) / d) + 1 },
+        CmpPred::LtS => {
+            if s >= b {
+                0
+            } else {
+                ((b - s - 1) / d) + 1
+            }
+        }
+        CmpPred::LeS => {
+            if s > b {
+                0
+            } else {
+                ((b - s) / d) + 1
+            }
+        }
         CmpPred::Ne if s == b => 0,
         CmpPred::Ne if b > s && (b - s) % d == 0 => (b - s) / d,
         _ => return None,
@@ -656,21 +877,35 @@ fn eval_trip_count_for_addrec(start: i64, step: i64, bound: i64, continue_pred: 
     u64::try_from(trips).ok()
 }
 
-const fn invert_cmp_pred(pred: CmpPred) -> CmpPred {
-    use CmpPred::*;
+pub(crate) const fn invert_cmp_pred(pred: CmpPred) -> CmpPred {
+    use CmpPred as C;
     match pred {
-        Eq => Ne, Ne => Eq,
-        LtS => GeS, LeS => GtS, GtS => LeS, GeS => LtS,
-        LtU => GeU, LeU => GtU, GtU => LeU, GeU => LtU,
+        C::Eq => C::Ne,
+        C::Ne => C::Eq,
+        C::LtS => C::GeS,
+        C::LeS => C::GtS,
+        C::GtS => C::LeS,
+        C::GeS => C::LtS,
+        C::LtU => C::GeU,
+        C::LeU => C::GtU,
+        C::GtU => C::LeU,
+        C::GeU => C::LtU,
     }
 }
 
 const fn swap_cmp_pred(pred: CmpPred) -> CmpPred {
-    use CmpPred::*;
+    use CmpPred as C;
     match pred {
-        Eq => Eq, Ne => Ne,
-        LtS => GtS, LeS => GeS, GtS => LtS, GeS => LeS,
-        LtU => GtU, LeU => GeU, GtU => LtU, GeU => LeU,
+        C::Eq => C::Eq,
+        C::Ne => C::Ne,
+        C::LtS => C::GtS,
+        C::LeS => C::GeS,
+        C::GtS => C::LtS,
+        C::GeS => C::LeS,
+        C::LtU => C::GtU,
+        C::LeU => C::GeU,
+        C::GtU => C::LtU,
+        C::GeU => C::LeU,
     }
 }
 
@@ -679,24 +914,17 @@ const fn swap_cmp_pred(pred: CmpPred) -> CmpPred {
 /// Classification of a self-recursive tail-call site eligible for TCO.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum TcoKind {
-    /// Explicit self-recursive `OpCode::TailCall` terminator.
     ExplicitTailCall,
-    /// Self-recursive `OpCode::Call` immediately followed by `OpCode::Return(call_node)`.
     CallFollowedByReturn,
 }
 
 /// Self-recursive tail-call candidate detected by [`detect_tco_candidates`].
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct TcoCandidate {
-    /// Basic block containing the tail-recursive call.
     pub block: BlockId,
-    /// The `OpCode::TailCall` or `OpCode::Call` node.
     pub call_node: NodeId,
-    /// Associated `OpCode::Return` node, or `None` for [`TcoKind::ExplicitTailCall`].
     pub return_node: Option<NodeId>,
-    /// Target `fn_def_id` (equals `arena.fn_def_id`).
     pub callee_fn_def_id: u64,
-    /// Tail-call classification.
     pub kind: TcoKind,
 }
 
@@ -711,29 +939,38 @@ pub fn detect_tco_candidates(arena: &UpqFunctionArena) -> Vec<TcoCandidate> {
     for b_idx in 0..arena.block_spans.len() {
         let block = BlockId(b_idx as u32);
         let mut rev = block_non_nop_rev(arena, block);
-        let Some((last_id, last_node)) = rev.next() else { continue; };
-
+        let Some((last_id, last_node)) = rev.next() else {
+            continue;
+        };
         let matched = match last_node.opcode() {
             Some(OpCode::TailCall) if is_self_no_unwind(last_node) => {
                 Some((last_id, None, TcoKind::ExplicitTailCall))
             }
             Some(OpCode::Return) => rev.next().and_then(|(prev_id, prev_node)| {
                 let returns_call = last_node.a == prev_id.raw()
-                    || (last_node.a == NodeId::NONE.raw() && arena.node_type(prev_id) == Some(TypeId::UNIT));
-                (prev_node.opcode() == Some(OpCode::Call) && is_self_no_unwind(prev_node) && returns_call)
+                    || (last_node.a == NodeId::NONE.raw()
+                        && arena.node_type(prev_id) == Some(TypeId::UNIT));
+                (prev_node.opcode() == Some(OpCode::Call)
+                    && is_self_no_unwind(prev_node)
+                    && returns_call)
                     .then_some((prev_id, Some(last_id), TcoKind::CallFollowedByReturn))
             }),
             _ => None,
         };
         if let Some((call_node, return_node, kind)) = matched {
-            candidates.push(TcoCandidate { block, call_node, return_node, callee_fn_def_id: self_id, kind });
+            candidates.push(TcoCandidate {
+                block,
+                call_node,
+                return_node,
+                callee_fn_def_id: self_id,
+                kind,
+            });
         }
     }
-
     candidates
 }
 
-// Shared Internal Helpers
+// Shared Internal Helpers (also reused by `structurizer`)
 
 fn compute_cfg_dom_loops(arena: &UpqFunctionArena) -> (CfgView, DomTree, LoopForest) {
     let cfg = build_cfg_view(arena);
@@ -742,14 +979,20 @@ fn compute_cfg_dom_loops(arena: &UpqFunctionArena) -> (CfgView, DomTree, LoopFor
     (cfg, dom, loops)
 }
 
-fn build_cfg_view(arena: &UpqFunctionArena) -> CfgView {
+pub(crate) fn build_cfg_view(arena: &UpqFunctionArena) -> CfgView {
     let num_blocks = arena.block_spans.len();
-    if num_blocks == 0 { return CfgView::new(0, BlockId::NONE); }
+    if num_blocks == 0 {
+        return CfgView::new(0, BlockId::NONE);
+    }
     let mut cfg = CfgView::new(num_blocks, BlockId(0));
     for (b_idx, span) in arena.block_spans.iter().enumerate() {
         let from = BlockId(b_idx as u32);
-        if span.succ_len > 0 && let Some(succs) = arena.ext_slice(span.succ_start, span.succ_len) {
-            for &succ_raw in succs { cfg.add_edge(from, BlockId(succ_raw)); }
+        if span.succ_len > 0
+            && let Some(succs) = arena.ext_slice(span.succ_start, span.succ_len)
+        {
+            for &succ_raw in succs {
+                cfg.add_edge(from, BlockId(succ_raw));
+            }
         } else if let Some((_, term)) = last_non_nop_node(arena, from) {
             match term.opcode() {
                 Some(OpCode::Jump) => cfg.add_edge(from, BlockId(term.a)),
@@ -764,10 +1007,19 @@ fn build_cfg_view(arena: &UpqFunctionArena) -> CfgView {
     cfg
 }
 
-fn block_node_range(arena: &UpqFunctionArena, block: BlockId) -> Range<usize> {
-    let Some(span) = arena.block_spans.get(block.index()) else { return 0..0; };
+pub(crate) fn block_range(arena: &UpqFunctionArena, block: BlockId) -> Option<Range<usize>> {
+    let span = arena.block(block)?;
     let start = (span.node_start as usize).min(arena.nodes.len());
-    start..start.saturating_add(span.node_len as usize).min(arena.nodes.len())
+    Some(
+        start
+            ..start
+                .saturating_add(span.node_len as usize)
+                .min(arena.nodes.len()),
+    )
+}
+
+fn block_node_range(arena: &UpqFunctionArena, block: BlockId) -> Range<usize> {
+    block_range(arena, block).unwrap_or(0..0)
 }
 
 fn block_non_nop_rev(
@@ -788,17 +1040,19 @@ fn last_opcode(arena: &UpqFunctionArena, block: BlockId) -> Option<OpCode> {
     last_non_nop_node(arena, block).and_then(|(_, n)| n.opcode())
 }
 
-fn build_node_to_block(arena: &UpqFunctionArena) -> Vec<BlockId> {
+pub(crate) fn build_node_to_block(arena: &UpqFunctionArena) -> Vec<BlockId> {
     let mut map = vec![BlockId::NONE; arena.nodes.len()];
     for b_idx in 0..arena.block_spans.len() {
         let bid = BlockId(b_idx as u32);
-        for slot in &mut map[block_node_range(arena, bid)] { *slot = bid; }
+        map[block_node_range(arena, bid)].fill(bid);
     }
     map
 }
 
-fn const_int_value(node: &UpqNode) -> Option<i64> {
-    if node.opcode() != Some(OpCode::ConstInt) { return None; }
+pub(crate) fn const_int_value(node: &UpqNode) -> Option<i64> {
+    if node.opcode() != Some(OpCode::ConstInt) {
+        return None;
+    }
     match node.meta_decoded().operand_enc() {
         OperandEnc::Imm64 => node.imm64().map(|v| v as i64),
         OperandEnc::Inline3 => Some(i64::from(node.a as i32)),
@@ -807,252 +1061,9 @@ fn const_int_value(node: &UpqNode) -> Option<i64> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::module::{CfgBuilder, TY_BOOL, TY_I64, TY_UNIT};
-    use crate::span::DebugSpan;
-    use crate::upq::{MultGrade, NodeMeta, UnwindTier, ZoneTag};
+#[path = "loop_opt_p1_tests.rs"]
+mod tests_p1;
 
-    struct TestIr(CfgBuilder);
-
-    impl TestIr {
-        fn new() -> Self { Self(CfgBuilder::new()) }
-        fn meta(enc: OperandEnc) -> NodeMeta {
-            NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted, enc)
-        }
-        fn pure() -> NodeFlags { NodeFlags::EMPTY.with(NodeFlags::IS_PURE) }
-        fn term() -> NodeFlags {
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED)
-        }
-        fn blocks<const N: usize>(&mut self) -> [BlockId; N] { std::array::from_fn(|_| self.0.new_block()) }
-        fn sw(&mut self, blk: BlockId) { self.0.switch_to_block(blk); }
-        fn op(&mut self, op: OpCode, flags: NodeFlags, a: u32, b: u32, c: u32, ty: TypeId) -> NodeId {
-            self.0.emit(UpqNode::new(op, Self::meta(OperandEnc::Inline3), flags, a, b, c), ty, DebugSpan::DUMMY)
-        }
-        fn const_i64(&mut self, val: i64) -> NodeId {
-            let n = UpqNode::with_imm64(
-                OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind,
-                MultGrade::Unrestricted, Self::pure(), val as u64, 0,
-            );
-            self.0.emit(n, TY_I64, DebugSpan::DUMMY)
-        }
-        fn param(&mut self, idx: u32, ty: TypeId) -> NodeId { self.op(OpCode::Param, Self::pure(), idx, 0, 0, ty) }
-        fn jmp(&mut self, from: BlockId, to: BlockId) {
-            self.op(OpCode::Jump, Self::term(), to.raw(), 0, 0, TY_UNIT);
-            self.0.add_edge(from, to);
-        }
-        fn br(&mut self, from: BlockId, cond: NodeId, t: BlockId, f: BlockId) {
-            self.op(OpCode::Branch, Self::term(), cond.raw(), t.raw(), f.raw(), TY_UNIT);
-            self.0.add_edge(from, t);
-            self.0.add_edge(from, f);
-        }
-        fn ret(&mut self, val: NodeId) -> NodeId { self.op(OpCode::Return, Self::term(), val.raw(), 0, 0, TY_UNIT) }
-        fn finish(self, fn_id: u64) -> UpqFunctionArena { self.0.finish(fn_id, 1) }
-    }
-
-    fn build_counted_loop_ex(
-        fn_id: u64, start: i64, step: i64, bound: i64, pred: CmpPred, scale: i64, step_op: OpCode, scale_lhs: bool,
-    ) -> (UpqFunctionArena, BlockId, NodeId, NodeId) {
-        let mut ir = TestIr::new();
-        let [b0, b1, b2, b3] = ir.blocks();
-        ir.sw(b0);
-        let (c_start, c_step, c_bound, c_scale) =
-            (ir.const_i64(start), ir.const_i64(step), ir.const_i64(bound), ir.const_i64(scale));
-        ir.jmp(b0, b1);
-
-        let (phi_off, phi_len) = ir.0.push_ext_operands(&[b0.raw(), c_start.raw(), b2.raw(), 0]);
-        ir.sw(b1);
-        let iv = ir.0.emit(
-            UpqNode::new(OpCode::Phi, TestIr::meta(OperandEnc::ExtSlice), TestIr::pure(), phi_off, phi_len, 0),
-            TY_I64, DebugSpan::DUMMY,
-        );
-        let cond = ir.op(OpCode::ICmp, TestIr::pure(), iv.raw(), c_bound.raw(), pred.as_u32(), TY_BOOL);
-        ir.br(b1, cond, b2, b3);
-
-        ir.sw(b2);
-        let (ml, mr) = if scale_lhs { (c_scale, iv) } else { (iv, c_scale) };
-        let mul = ir.op(OpCode::IMul, TestIr::pure(), ml.raw(), mr.raw(), 0, TY_I64);
-        let iv_next = ir.op(step_op, TestIr::pure(), iv.raw(), c_step.raw(), 0, TY_I64);
-        ir.jmp(b2, b1);
-
-        ir.sw(b3);
-        ir.ret(iv);
-
-        let mut arena = ir.finish(fn_id);
-        arena.ext_operands[(phi_off + 3) as usize] = iv_next.raw();
-        (arena, b1, iv, mul)
-    }
-
-    fn build_counted_loop(start: i64, step: i64, bound: i64, pred: CmpPred, scale: i64) -> (UpqFunctionArena, BlockId, NodeId, NodeId) {
-        build_counted_loop_ex(100, start, step, bound, pred, scale, OpCode::IAdd, false)
-    }
-
-    #[test]
-    fn wu_larus_heuristics_trap_return_and_equal_branches() {
-        let mut ir = TestIr::new();
-        let [entry, trap_blk, mid, early_ret, diamond, left, right, join] = ir.blocks();
-        ir.sw(entry);
-        let (p0, p1, p2, c0) = (ir.param(0, TY_BOOL), ir.param(1, TY_BOOL), ir.param(2, TY_BOOL), ir.const_i64(0));
-        ir.br(entry, p0, trap_blk, mid);
-        ir.sw(trap_blk); ir.op(OpCode::Trap, TestIr::term(), 0, 0, 0, TY_UNIT);
-        ir.sw(mid); ir.br(mid, p1, early_ret, diamond);
-        ir.sw(early_ret); ir.ret(c0);
-        ir.sw(diamond); ir.br(diamond, p2, left, right);
-        ir.sw(left); ir.jmp(left, join);
-        ir.sw(right); ir.jmp(right, join);
-        ir.sw(join); ir.ret(c0);
-
-        let profile = estimate_wu_larus_frequencies(&ir.finish(1));
-        assert!(profile.converged);
-        for (a, b, bps) in [
-            (entry, trap_blk, 0), (entry, mid, 10_000), (mid, early_ret, 2_800),
-            (mid, diamond, 7_200), (diamond, left, 5_000), (diamond, right, 5_000),
-        ] {
-            assert_eq!(profile.edge_prob_bps(a, b), bps);
-        }
-        for (blk, freq) in [
-            (entry, 10_000), (trap_blk, 0), (mid, 10_000), (early_ret, 2_800),
-            (diamond, 7_200), (left, 3_600), (right, 3_600), (join, 7_200),
-        ] {
-            assert_eq!(profile.block_freq(blk), freq);
-        }
-    }
-
-    #[test]
-    fn wu_larus_loop_backedge_8800_bps_and_converged_frequency() {
-        let (arena, header, _, _) = build_counted_loop(0, 1, 10, CmpPred::LtS, 4);
-        let (entry, body, exit) = (BlockId(0), BlockId(2), BlockId(3));
-        let profile = estimate_wu_larus_frequencies(&arena);
-        assert!(profile.converged);
-        assert_eq!(profile.edge_prob_bps(header, body), 8_800);
-        assert_eq!(profile.edge_prob_bps(header, exit), 1_200);
-        assert_eq!(profile.edge_prob_bps(body, header), 10_000);
-        let (hf, bf, ef) = (profile.block_freq(header), profile.block_freq(body), profile.block_freq(exit));
-        assert_eq!(profile.block_freq(entry), ENTRY_BLOCK_FREQ);
-        assert!(hf > 80_000 && hf <= 83_334 && bf > 70_000 && bf < hf);
-        assert!((9_900..=10_000).contains(&ef));
-        assert_eq!(profile, estimate_wu_larus_frequencies(&arena));
-    }
-
-    #[test]
-    fn wu_larus_unreachable_block_gets_zero_probability() {
-        let mut ir = TestIr::new();
-        let [b0, b_unreach, b_ok] = ir.blocks();
-        ir.sw(b0);
-        let (cond, val) = (ir.param(0, TY_BOOL), ir.const_i64(7));
-        ir.br(b0, cond, b_ok, b_unreach);
-        ir.sw(b_unreach); ir.op(OpCode::Unreachable, TestIr::term(), 0, 0, 0, TY_UNIT);
-        ir.sw(b_ok); ir.ret(val);
-
-        let profile = estimate_wu_larus_frequencies(&ir.finish(2));
-        assert_eq!(profile.edge_prob_bps(b0, b_unreach), 0);
-        assert_eq!(profile.edge_prob_bps(b0, b_ok), 10_000);
-        assert_eq!(profile.block_freq(b_unreach), 0);
-        assert_eq!(profile.block_freq(b_ok), 10_000);
-    }
-
-    #[test]
-    fn scev_infers_addrec_and_lsr_reduces_loop_mul_to_incremental_add() {
-        let (arena, header, iv_node, mul_node) = build_counted_loop(2, 3, 32, CmpPred::LtS, 8);
-        let report = analyze_scev_and_lsr(&arena);
-        assert_eq!(report.exprs.get(&iv_node), Some(&ScevExpr::AddRec { start: 2, step: 3, loop_header: header.raw() }));
-        assert_eq!(report.exprs.get(&mul_node), Some(&ScevExpr::AddRec { start: 16, step: 24, loop_header: header.raw() }));
-        assert_eq!(report.basic_ivs.get(&header), Some(&vec![iv_node]));
-        assert_eq!(report.lsr_candidates, vec![LsrCandidate {
-            mul_node, loop_header: header, base_iv_node: iv_node,
-            scale_factor: 8, reduced_start: 16, reduced_step: 24,
-        }]);
-        let mul_expr = report.exprs[&mul_node];
-        assert_eq!((mul_expr.evaluate_at(0), mul_expr.evaluate_at(1), mul_expr.evaluate_at(5)), (Some(16), Some(40), Some(136)));
-    }
-
-    #[test]
-    fn scev_handles_countdown_isub_iv_and_overflow_fails_closed() {
-        let (arena, b1, iv, mul) = build_counted_loop_ex(101, 10, 2, 0, CmpPred::GtS, 4, OpCode::ISub, true);
-        let report = analyze_scev_and_lsr(&arena);
-        assert_eq!(report.exprs.get(&iv), Some(&ScevExpr::AddRec { start: 10, step: -2, loop_header: b1.raw() }));
-        assert_eq!(report.lsr_candidates.len(), 1);
-        assert_eq!(
-            (report.lsr_candidates[0].mul_node, report.lsr_candidates[0].reduced_start, report.lsr_candidates[0].reduced_step),
-            (mul, 40, -8)
-        );
-        let huge = ScevExpr::AddRec { start: i64::MAX, step: 1, loop_header: 1 };
-        assert_eq!(huge.scale(2), ScevExpr::Unknown);
-        assert_eq!(huge.add(ScevExpr::Constant(1)), ScevExpr::Unknown);
-    }
-
-    #[test]
-    fn bounded_unroll_plans_full_unroll_for_small_constant_trip_count() {
-        let (arena, header, _, _) = build_counted_loop(0, 1, 6, CmpPred::LtS, 4);
-        assert_eq!(
-            plan_bounded_unroll(&arena, UnrollConfig { max_full_unroll: 8, max_node_budget: 64 }),
-            vec![UnrollPlan {
-                loop_header: header, kind: UnrollKind::Full, factor: 6,
-                trip_count: Some(6), original_nodes: 6, estimated_nodes: 36, needs_epilogue: false,
-            }]
-        );
-    }
-
-    #[test]
-    fn bounded_unroll_plans_partial_factor_4_or_2_and_enforces_node_budget() {
-        let (arena, header, _, _) = build_counted_loop(0, 1, 100, CmpPred::LtS, 4);
-        let cfg = |budget| UnrollConfig { max_full_unroll: 8, max_node_budget: budget };
-        for (budget, factor, est) in [(30, 4, 24), (15, 2, 12)] {
-            let plans = plan_bounded_unroll(&arena, cfg(budget));
-            assert_eq!(plans.len(), 1);
-            assert_eq!(
-                (plans[0].loop_header, plans[0].kind, plans[0].factor, plans[0].estimated_nodes, plans[0].needs_epilogue),
-                (header, UnrollKind::Partial, factor, est, false)
-            );
-        }
-        assert!(plan_bounded_unroll(&arena, cfg(10)).is_empty());
-        let (arena_odd, _, _, _) = build_counted_loop(0, 1, 101, CmpPred::LtS, 4);
-        let plans_odd = plan_bounded_unroll(&arena_odd, cfg(64));
-        assert_eq!(plans_odd.len(), 1);
-        assert_eq!((plans_odd[0].factor, plans_odd[0].needs_epilogue), (4, true));
-    }
-
-    #[test]
-    fn tco_detects_explicit_tailcall_and_call_return_and_rejects_non_tco() {
-        let (self_fn_id, other_fn_id): (u64, u64) = (42, 99);
-        let mut ir = TestIr::new();
-        let [entry, b_explicit, b_call_ret, b_non_tail, b_other_callee, b_unwind] = ir.blocks();
-        ir.sw(entry);
-        let (arg, one, cond) = (ir.param(0, TY_I64), ir.const_i64(1), ir.param(1, TY_BOOL));
-        ir.br(entry, cond, b_explicit, b_call_ret);
-
-        let call = |ir: &mut TestIr, op, flags, callee: u64| {
-            ir.op(op, flags, callee as u32, arg.raw(), NodeId::NONE.raw(), TY_I64)
-        };
-        ir.sw(b_explicit);
-        let explicit_tc = call(&mut ir, OpCode::TailCall, TestIr::term(), self_fn_id);
-        ir.sw(b_call_ret);
-        let call_ret_node = call(&mut ir, OpCode::Call, NodeFlags::EMPTY, self_fn_id);
-        ir.op(OpCode::Nop, TestIr::pure(), 0, 0, 0, TY_UNIT);
-        let ret_node = ir.ret(call_ret_node);
-        ir.sw(b_non_tail);
-        let non_tail = call(&mut ir, OpCode::Call, NodeFlags::EMPTY, self_fn_id);
-        let plus_one = ir.op(OpCode::IAdd, TestIr::pure(), non_tail.raw(), one.raw(), 0, TY_I64);
-        ir.ret(plus_one);
-        ir.sw(b_other_callee);
-        let other = call(&mut ir, OpCode::Call, NodeFlags::EMPTY, other_fn_id);
-        ir.ret(other);
-        ir.sw(b_unwind);
-        let unwind = call(&mut ir, OpCode::Call, NodeFlags::EMPTY.with(NodeFlags::HAS_UNWIND_EDGE), self_fn_id);
-        ir.ret(unwind);
-
-        assert_eq!(
-            detect_tco_candidates(&ir.finish(self_fn_id)),
-            vec![
-                TcoCandidate {
-                    block: b_explicit, call_node: explicit_tc, return_node: None,
-                    callee_fn_def_id: self_fn_id, kind: TcoKind::ExplicitTailCall,
-                },
-                TcoCandidate {
-                    block: b_call_ret, call_node: call_ret_node, return_node: Some(ret_node),
-                    callee_fn_def_id: self_fn_id, kind: TcoKind::CallFollowedByReturn,
-                },
-            ]
-        );
-    }
-}
+#[cfg(test)]
+#[path = "loop_opt_p2_tests.rs"]
+mod tests_p2;

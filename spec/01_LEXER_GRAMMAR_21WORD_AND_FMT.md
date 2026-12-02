@@ -1,80 +1,129 @@
-# 01 · 21 词冻结词法、LL(1) 文法与无损格式化工具链
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md)
 
-| 元数据项 | 规范值 |
+# 01 · Frozen 21-Word Lexer, LL(1) Grammar & Lossless Formatting Toolchain
+
+| Metadata | Normative Value |
 | :--- | :--- |
-| **文档编号** | `GIFT-CLEAN-SPEC-01` |
-| **规范版本** | `Gift Core v1.0`（Clean Spec v1.0 SSOT） |
-| **适用范围** | `gift-syntax`（词法器、ASI Mealy 状态机、事件流解析器、`UpqSink`、`RowanSink`）、`gift fmt`、`gift doc`、`gift lint` |
-| **规范用语** | 本文档中的 `MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY` 按 [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) 解释 |
+| **Document ID** | `GIFT-CLEAN-SPEC-01` |
+| **Specification Version** | `Gift Core v1.0` (Clean Spec v1.0 SSOT) |
+| **Scope** | `gift-syntax` (Single Lexer SSOT, ASI Mealy state machine, event-stream parser, `CstSink`/`RowanSink`, `UpqSink`), `gift fmt`, `gift doc`, `gift lint` |
+| **Normative Language** | `MUST`, `MUST NOT`, `SHALL`, `SHOULD`, and `MAY` in this document are to be interpreted as described in [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) |
 
-## 1. 词法宪法与 21 词冻结词表
+## 1. Lexical Constitution & Frozen 21-Word Vocabulary
 
-### 1.1 编码与源文本前提
+### 1.1 Encoding, Single Lexer SSOT & Byte Boundaries
 
-1. 所有 Gift 源文件（`.gift`）`MUST` 为合法 UTF-8 编码，且 `MUST NOT` 包含 U+0000（NUL）及未转义双向控制字符（Unicode Bidi 控制符 U+202A..U+202E、U+2066..U+2069 出现于注释与字符串外或未转义位置 `MUST` 触发词法拒绝 `E-LEX-BIDI`）。
-2. 行结束符 `SHALL` 归一化为 LF（`\n`）；词法器 `MUST` 接受 CRLF（`\r\n`）并将其作为单个 `Newline` 词元处理，孤立 CR（`\r`）`MUST` 触发 `E-LEX-CR`。
-3. 源文件字节长度上限为 `u32::MAX`（4 GiB），保证所有 `GFTSPAN1` 字节区间偏移可无损表示为 `(u32, u32)`。
+All frontend tools (parser, `gift fmt`, `gift doc`, `gift lint`, and module loader) `MUST` consume the token stream or lossless CST produced by the single canonical lexer (Single Lexer SSOT) and `MUST NOT` maintain independent line-level scanners.
 
-### 1.2 21 词冻结词表（17 全局 + 2 上下文 + 2 循环）
-
-Gift Core v1.0 词表永久冻结为 **21 个关键字**，划分为三个严格正交的词法层级：
-
-| 层级 | 数量 | 冻结词表 | 词法与作用域规则 |
-| :--- | :---: | :--- | :--- |
-| **全局保留字（Global）** | 17 | `type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`, `within` | 词法器直接产出专属 `SyntaxKind`；`MUST NOT` 在任何位置用作 `LowerIdent` 或字段/参数/模块名 |
-| **上下文关键字（Contextual）** | 2 | `in`, `by` | 词法器产出普通 `LowerIdent`；解析器仅在确定无歧义语法位（`for Pat in Expr` 与 `by Path ('(' ArgList? ')')?`）将其识别为关键字，其余位置可作普通标识符 |
-| **循环域关键字（Loop-Only）** | 2 | `break`, `continue` | 词法器直接产出专属 `SyntaxKind`；解析器仅允许其出现在直接或间接包裹于 `for` 循环体内的语句/表达式位置（不可跨越 `fn` 或闭包边界），循环体外出现 `MUST` 报错 `E-SYN-LOOP-CTRL-OUTSIDE` |
-
-#### 1.2.1 `within` 升格全局保留字的 LL(1) 必然性证明
-
-`within` 用于界定资源、时间或事务预算域（`within Expr Block`）。在表达式起始位（`FIRST(Expr)`），若 `within` 仅为上下文关键字，则面对 `within (timeout) { work() }` 与函数调用 `within (timeout)` 时，单词元前瞻（$k=1$）无法区分 `WithinExpr` 与 `CallExpr`，必须穿透任意长度括号观察后续 `{`，破坏 LL(1)。将 `within` 正式升格为第 17 个全局保留字后，全套文法实现 **0 LL(1) 冲突**（经机械 FIRST/FOLLOW 校验器验证）。
-
-### 1.3 严格零容忍禁用清单（Zero-Surface-Debt）
-
-以下符号与语法机制在 Gift Core v1.0 词法与文法层永久禁止，遇到时 `MUST` 立即拒绝编译：
-
-| 禁用项 | 诊断代码 | 规范性替代机制 |
-| :--- | :--- | :--- |
-| **`@`（属性/注解前缀）** | `E-LEX-NO-AT` | 派生使用 `by Path(...)`；线缆编号使用 `#N`；静态检查抑制使用 `// gift-lint: allow(...)` |
-| **`;`（显式分号）** | `E-LEX-NO-SEMI` | 语句边界完全由第 5 节 ASI Mealy 状态机基于换行符确定性插入 `VirtualSemi` |
-| **`/* ... */`（块注释）** | `E-LEX-NO-BLOCK-COMMENT` | 仅允许单行注释 `//`、外层文档注释 `///` 与内层模块文档注释 `//!` |
-| **`?.`（可选链操作符）** | `E-LEX-NO-OPT-CHAIN` | 使用后缀 `?` 传播、`??` 缺省合并、`match` 模式匹配及 `|>` 右侧尾随 `?` 自动抬升 |
-| **`unsafe`（非安全逃生舱）** | `E-SYN-NO-UNSAFE` | 外部边界与副作用契约一律通过 `port` 声明并受 3-Zone 与证据格管辖 |
-| **宏系统与过程宏** | `E-SYN-NO-MACRO` | 封闭式 `by Path(...)` 派生 + 零能力 `Wasm-Det` 纯函数生成器 |
-| **通配导入 `*`（`bind a.*`）** | `E-SYN-WILDCARD-IMPORT` | `TopBindDecl` 仅允许精确路径导入与具名花括号列表导入，文法层封杀 `*` |
-
-### 1.4 注释词法（仅单行三态）
-
-词法器 `MUST` 仅识别以下三种单行注释（均从起始标记延伸至 `\n` 或 `EOF`，不含 `\n` 本身）：
-
-1. **`//!`（`InnerDocComment`）**：内层文档注释，归属当前模块/源文件。
-2. **`///`（`OuterDocComment`）**：外层文档注释，归属紧随其后的声明项（`////` 及以上视为普通 `LineComment`）。
-3. **`//`（`LineComment`）**：普通行注释（含结构化 `// gift-lint: allow(..., reason = "...")` 指令）。
-
-### 1.5 大小写词法二分与命名空间不交性
-
-| 词元类别 | 正则定义 | 唯一归属命名空间 | 典型语法角色 |
+| Byte / Scalar Class | Exact Condition | Lexical Action & Normative Constraint | Diagnostic Code |
 | :--- | :--- | :--- | :--- |
-| **`UpperIdent`** | `[A-Z][A-Za-z0-9_]*` 或 `_[A-Z][A-Za-z0-9_]*` | `TypeNS` | 名义类型、代数和构造器、端口 `port`、单位 `unit`、类型参数（`_` 前缀表文件私有 `private(_)`） |
-| **`LowerIdent`** | `[a-z][A-Za-z0-9_]*` 或 `_[a-z0-9][A-Za-z0-9_]*` | `ValueNS ⊎ ModNS` | 函数、局部变量、顶层常量、字段名、模块名、参数名（`_` 前缀表文件私有 `private(_)`，与 `UpperIdent` 严格不交；**双下划线 `__*` 一律词法拒绝并报 `E-LEX-DOUBLE-UNDERSCORE`**） |
-| **`Underscore`** | `_`（单下划线） | 通配/丢弃/墓碑 | 模式通配符、忽略绑定、`#k: _` 线缆墓碑 |
+| **File length overflow** | `src.len() > u32::MAX` (> 4 GiB) | Abort lexing immediately so all `GFTSPAN1` byte ranges fit losslessly in `(u32, u32)` | Hard lexical rejection (length overflow) |
+| **Invalid UTF-8** | Any invalid UTF-8 byte sequence | Reject source file loading | Hard lexical rejection (encoding error) |
+| **NUL character** | `U+0000` anywhere (code, comments, strings, invalid block comments) | Reject immediately; `MUST NOT` skip or swallow | Hard lexical rejection (NUL forbidden) |
+| **Bidi control characters (12 code points)** | `U+061C`, `U+200E`, `U+200F`, `U+202A..=U+202E`, `U+2066..=U+2069` anywhere (code, comments, string literals) | Reject immediately with diagnostic span pointing to the UTF-8 byte range | `E-LEX-BIDI` |
+| **Line endings** | `\n` or `\r\n` normalized to a single `Newline` token; bare `\r` (not immediately followed by `\n`, including inside comments) rejected | `gift fmt` always emits LF (`\n`) | `E-LEX-CR` |
 
-**命名空间严格不交公理**：在任意同一词法作用域 $S$ 中，`MUST` 满足 $\text{ModNS}(S) \cap \text{ValueNS}(S) = \emptyset$；违者报告 `E-RES-MOD-VAL-COLLISION`。
+### 1.2 Frozen 21-Word Canonical Vocabulary (`17 + 2 + 2 = 21`)
 
-### 1.6 字面量与操作符词元
+The Gift Core v1.0 keyword vocabulary is permanently and uniquely frozen at **21 keywords (`17 global + 2 contextual + 2 loop-only`)**. Earlier draft counts (`16 + 4 + 2`, `14 + 3 + 2`) are superseded; this document and `machine/grammar_21word.ebnf` are the sole authorities.
 
-- **整数与十进制字面量**：`IntLit`（十/十六/二/八进制）与 `DecLit`。**词法最长匹配消歧律**：若整数后紧跟 `..` 或 `.LowerIdent`（如 `0.abs()`），词法器 `MUST` 仅切分出 `IntLit`，将 `..` 或 `.` 留作后续词元。
-- **带单位字面量**：数字后紧接无空白 `LowerIdent` 后缀（如 `50ms`、`100usd`）构成 `UnitLit`，绑定至作用域内 `unit` 声明。
-- **字符串字面量**：双引号 `"..."` 支持转义与嵌套插值 `\{Expr}`；词法器维护插值花括号深度栈，单遍 $O(N)$ 扫描。
+All ASCII lowercase word tokens form a strict 5-way mutually exclusive, collectively exhaustive (MECE) partition at the lexical layer:
 
-## 2. 顶层左因子化与核心 LL(1) 文法（EBNF）
+| Partition Slot | Count | Exact Vocabulary | Tokenization & Scope Rules |
+| :--- | :---: | :--- | :--- |
+| **1. Global Reserved Keywords** | 17 | `type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`, `within` | Lexer emits dedicated `SyntaxKind`; `MUST NOT` be used as `LowerIdent`, field name, parameter name, or module name anywhere |
+| **2. Contextual Keywords** | 2 | `in`, `by` | Lexer emits `KwIn`/`KwBy` in O(1); satisfies `is_lower_ident_like() == true` across parser, ASI, formatter, and lowering; acts as a keyword only in unambiguous positions (§1.2.2) and as a normal identifier elsewhere |
+| **3. Loop-Only Keywords** | 2 | `break`, `continue` | Lexer emits dedicated `SyntaxKind`; permitted only inside a directly or indirectly enclosing `for` loop body; **`MUST NOT` cross `fn`, lambda (`\|\|` / `\|...\|`), or `check` boundaries**; outside a loop `MUST` emit `E-SYN-LOOP-CTRL-OUTSIDE` |
+| **4. Forbidden Legacy Words** | Closed set | See §1.3 (including `unsafe`, `usize`, `isize`, `let`, `mut`, `if`, `while`, `return`, `pub`, `export`, `use`, `as`, etc.) | Hard-rejected at lexical or grammar layer; **cannot be suppressed by `gift lint`** |
+| **5. Ordinary Lowercase Identifiers (`LowerIdent`)** | All remaining | `[a-z][A-Za-z0-9_]*` or `_[a-z0-9][A-Za-z0-9_]*` (excluding slots 1–4 and `__*`) | Belongs to `ValueNS ⊎ ModNS` |
 
-本文法严格满足 **LL(1)**（表达式内部由第 4 节 18 级 Pratt 解析器承接），`VS` 表示由第 5 节 ASI Mealy 状态机插入的 `VirtualSemi`。完整机检文法同步冻结于 `machine/grammar_21word.ebnf`。
+#### 1.2.1 LL(1) Necessity Proof for Promoting `within` to Global Keyword
 
-### 2.1 编译单元与顶层声明
+`within` delimits a resource, time, or transaction budget region (`within ExprNoStruct Block`). At expression start (`FIRST(Expr)`), if `within` were merely contextual, single-token lookahead ($k = 1$) could not distinguish `WithinExpr` (`within (timeout) { work() }`) from `CallExpr` (`within (timeout)`) without scanning past arbitrary balanced parentheses for a trailing `{`, violating LL(1). Promoting `within` to the 17th global reserved keyword achieves **0 LL(1) conflicts** across the entire grammar.
+
+#### 1.2.2 Contextual Keywords (`in`, `by`) Exact Grammar Positions & ASI Classification
+
+| Token | Keyword Trigger Position (Sole Legal Sites) | Ordinary Identifier Sites | ASI Classification (§5) |
+| :--- | :--- | :--- | :--- |
+| **`in`** | Exclusively `ForExpr ::= 'for' Pattern 'in' ExprNoStruct Block` | Valid as local variable, parameter, field, function, or module name | Member of $T_{\text{end}}$ (`CanEndStmt`); **never** in $T_{\text{cont}}$ |
+| **`by`** | `DeriveClause` on `TypeDecl`/`UnitDecl`, `EffectClause` on `FnDecl`/`PortMember`, capability bounds in `TypeParamBound` | Valid as local variable, parameter, field, function, or module name | Member of $T_{\text{cont}}$ (line-leading `by` suppresses `VS`; an expression statement starting with identifier `by` after a $T_{\text{end}}$ line requires explicit binding or parentheses) |
+
+### 1.3 Zero-Tolerance Forbidden Surface List (Zero-Surface-Debt)
+
+The following symbols, keywords, and constructs are permanently forbidden in Gift Core v1.0. Lexical and grammatical hard rejections have single responsibility and **`MUST NOT`** be downgraded to suppressible `gift lint` rules:
+
+| Category | Forbidden Item | Rejection Layer | Diagnostic Code (`diagnostics_v1.json`) | Normative Replacement |
+| :--- | :--- | :--- | :--- | :--- |
+| **Symbols / Comments** | `@` (attribute/annotation prefix) | Lexer | `E-LEX-NO-AT` | `by Path(...)` for derives; optional `#N` for wire tags; `// gift-lint: allow(...)` for lint suppression |
+| **Symbols / Comments** | `;` (explicit semicolon) | Lexer | `E-LEX-NO-SEMI` | Statement boundaries are deterministically inserted as `VS` by the §5 ASI Mealy state machine |
+| **Symbols / Comments** | `/* ... */` (block comment) | Lexer | `E-LEX-NO-BLOCK-COMMENT` | Single-line comments only: `//`, `///`, `//!` |
+| **Symbols / Comments** | `?.` (optional chaining operator) | Lexer | `E-LEX-NO-OPT-CHAIN` | Postfix `?` propagation, `??` coalescing, `match`, and trailing `?` auto-lift on `\|>` |
+| **Symbols / Comments** | `__*` (double-underscore identifier) | Lexer | `E-LEX-DOUBLE-UNDERSCORE` | Single leading underscore `_name` for file-private items |
+| **Safety / Macros / Imports** | `unsafe` (unsafe escape hatch) | Lexer | `E-SYN-NO-UNSAFE` | External boundaries and side effects are declared via `port` under 3-Zone Selective Control |
+| **Safety / Macros / Imports** | Macro calls `ident!(...)` (expr, top-level, or type position) | Grammar | `E-SYN-NO-MACRO` | Closed `by Path(...)` derives + zero-capability `Wasm-Det` pure generators |
+| **Safety / Macros / Imports** | Wildcard imports `*` (`bind a.*` / `bind *`) | Grammar | `E-SYN-WILDCARD-IMPORT` | `TopBindDecl` permits only exact paths and explicit braced import lists |
+| **Abolished Legacy Words / Types** | `usize`, `isize` (pointer-width integers) | Lexer / Type | Hard rejection (pointer-width integers forbidden) | Canonical `Int` (64-bit domain integer) or explicit fixed-width `U8..U128`, `I8..I128` (`PtrInt` in Zone C) |
+| **Abolished Legacy Words / Types** | `let`, `mut`, `var`, `if`, `while`, `return`, `async`, `await` | Grammar | Hard rejection (non-21-word keyword) | `bind`, `when`/`else`, `for`, tail expression/`break`, `by Effect` |
+| **Abolished Visibility Syntax** | `pub`, `export`, `use`, `as`, `::`, dual-source TOML export lists | Grammar / Module | Hard rejection (see §1.5) | Zero-keyword 4-tier visibility lattice (`_` / `pkg` / `workspace.gift` / `lib.gift`) and `bind a.b: alias` |
+
+### 1.4 Comment Lexing (Single-Line Tri-State Only)
+
+The lexer `MUST` recognize exclusively the following three single-line comment forms (each extending from its opening delimiter to `\n` or `EOF`, excluding `\n` itself):
+
+1. **`//!` (`InnerDocComment`)**: Inner module documentation comment, permitted only before the first `TopItem` of a `SourceFile`. Any `//!` appearing after the first `TopItem` `MUST` be rejected and `MUST NOT` be silently dropped or merged across files.
+2. **`///` (`OuterDocComment`)**: Outer item documentation comment attached to the immediately following declaration (`////` or more consecutive slashes lex as ordinary `LineComment`). The formatter `MUST` preserve the token distinction between `OuterDocComment` and `LineComment`.
+3. **`//` (`LineComment`)**: Ordinary line comment (including structured `// gift-lint: allow(..., reason = "...")` directives).
+
+### 1.5 Case-Split Lexical Partition, Namespace Disjointness & Zero-Keyword Visibility Matrix
+
+#### 1.5.1 Lexical Partition & Namespace Disjointness Axiom
+
+| Token Class | Regular Definition | Unique Namespace | Typical Syntactic Roles |
+| :--- | :--- | :--- | :--- |
+| **`UpperIdent`** | `[A-Z][A-Za-z0-9_]*` or `_[A-Z][A-Za-z0-9_]*` | `TypeNS` | Nominal types, sum constructors, `port`, `unit`, type parameters |
+| **`LowerIdent`** | `[a-z][A-Za-z0-9_]*` or `_[a-z0-9][A-Za-z0-9_]*` | `ValueNS ⊎ ModNS` | Functions, local variables, top-level constants, fields, modules, parameters |
+| **`Underscore`** | `_` (single underscore) | Wildcard / Discard / Tombstone | Wildcard pattern, ignored binding, `#k: _` wire tombstone |
+
+- **Strict Namespace Disjointness Axiom**: Within any single lexical scope $S$, $\text{ModNS}(S) \cap \text{ValueNS}(S) = \emptyset$ `MUST` hold; collisions emit `E-RES-MOD-VAL-COLLISION`.
+- **Zero-Keyword 4-Tier Visibility Lattice**:
+  $$\text{private(\_)} \;\sqsubset\; \text{pkg (package-internal default)} \;\sqsubset\; \text{workspace (\texttt{workspace.gift} facade export)} \;\sqsubset\; \text{public (\texttt{lib.gift} facade export)}$$
+
+#### 1.5.2 `_` / `_name` / `__name` Complete Syntactic MECE Matrix
+
+| Syntactic Position | Bare `_` | `_name` (`_[a-z0-9]...` or `_[A-Z]...`) | `__name` |
+| :--- | :--- | :--- | :--- |
+| **Top-level `fn` / `type` / `port` / `unit` / `bind`** | Permitted only in `bind _ = expr` (discard evaluation) | `private(_)` file-private; cross-file references `MUST` emit `E-VIS-PRIVATE-ITEM` | `E-LEX-DOUBLE-UNDERSCORE` |
+| **Record field (`FieldDecl`)** | Permitted only as `#k: _` (`FieldTombstone`) | `private(_)` module-private field; external access `MUST` emit `E-VIS-PRIVATE-FIELD` | `E-LEX-DOUBLE-UNDERSCORE` |
+| **Sum variant (`VariantDecl`)** | Permitted only as `#k: _` (`VariantTombstone`) | **Forbidden** (variants inherit parent `type` visibility to preserve external exhaustive `match`) | `E-LEX-DOUBLE-UNDERSCORE` |
+| **Port method (`PortMember`)** | **Forbidden** | **Forbidden** (port methods inherit parent `port` visibility) | `E-LEX-DOUBLE-UNDERSCORE` |
+| **Local `bind` / parameter / `Pattern`** | `WildcardPat` (wildcard discard) | Explicitly unused local binding (silences unused-variable lint; **not** a visibility modifier) | `E-LEX-DOUBLE-UNDERSCORE` |
+| **Facade files (`lib.gift` / `workspace.gift`)** | Forbidden (`E-VIS-FACADE-NON-EXPORT`) | Re-exporting private symbols is forbidden (`E-VIS-FACADE-NON-EXPORT`); duplicate exports emit `E-VIS-EXPORT-COLLISION`; leaking private types in public signatures emits `E-VIS-LEAK`; manifest drift emits `E-VIS-MANIFEST-DRIFT` | `E-LEX-DOUBLE-UNDERSCORE` |
+
+### 1.6 Complete Literal Universe & String Interpolation
+
+All literals partition strictly into 7 mutually exclusive lexical classes:
+
+| Literal Class | Exact Lexical Rule | CST Token | Typing & Lowering Contract |
+| :--- | :--- | :--- | :--- |
+| **`IntLit`** | `0[xX][0-9a-fA-F](_?[0-9a-fA-F])*` \| `0[bB][01](_?[01])*` \| `0[oO][0-7](_?[0-7])*` \| `[0-9](_?[0-9])*` (trailing `_` forbidden; longest-match stops before `..` or `.LowerIdent`, e.g. `0..10` and `0.abs()`) | `IntLit` | Fixed-width integer (default `Int` / `I64`, or contextually typed as `I8..I128`/`U8..U128`) |
+| **`DecLit`** | `[0-9](_?[0-9])* '.' [0-9](_?[0-9])*` (exact decimal without `e`/`E`, trailing `_` forbidden) | `DecLit` | Losslessly lowered to `Decimal<S>` in decimal context, or IEEE 754-2019 `F64`/`F32` in float context |
+| **`FloatLit`** | `[0-9](_?[0-9])* ('.' [0-9](_?[0-9])*)? [eE] [+-]? [0-9](_?[0-9])*` | `FloatLit` | IEEE 754-2019 `F64`/`F32` (`CORE-MATH` $\le 0.5$ ULP) |
+| **`UnitLit`** | `([0-9](_?[0-9])* ('.' [0-9](_?[0-9])*)?) [a-z][A-Za-z0-9_]*` (no `_` between number and suffix; no radix prefix or scientific notation) | `UnitLit` | Split at first `[a-z]` into `(IntLit \| DecLit, LowerIdent)` bound to in-scope `unit` declaration without truncating fractional digits |
+| **`StringLit`** | `"([^"\\\r\0] \| Escape)*"` (plain string without interpolation) | `StringLit` | UTF-8 `Str` |
+| **`InterpString`** | Double-quoted string with nested `\{Expr}` interpolation; lexer maintains an interpolation brace-depth stack in a single $O(N)$ pass | `StringStart`, `StringMid`, `StringEnd` | Lowered to `Str` segment concatenation; `MUST NOT` drop any subexpression |
+| **`BoolLit`** | `true` \| `false` | `KwTrue` / `KwFalse` | `Bool` |
+
+- **Valid Escape Set**: Only `\n`, `\r`, `\t`, `\\`, `\"`, `\{`, `\}`, `\0`, and `\u{HEX{1,6}}` (valid Unicode scalar value) are permitted inside strings; any other escape sequence `MUST` be rejected lexically.
+- **Signed Numeric Patterns**: `Pattern` permits prefix unary `-` before numeric literals (e.g. `-42`, `-3.5`, `-50ms`) as `LiteralPat`.
+
+## 2. Top-Level Left-Factoring & Core LL(1) Grammar (EBNF)
+
+This grammar is strictly **LL(1)** (expressions are parsed by the 18-level Pratt parser in §4). `VS` denotes the zero-width `VirtualSemi` emitted by the §5 ASI Mealy state machine. The complete machine-checked EBNF is frozen in `machine/grammar_21word.ebnf`.
+
+### 2.1 Compilation Unit & Top-Level Declarations
 
 ```ebnf
-SourceFile      ::= InnerDoc* TopItem* EOF
+SourceFile      ::= InnerDoc* TopItemList? EOF
 
 TopItemList     ::= TopItem TopItemTail
 TopItemTail     ::= VS TopItemList? |
@@ -91,7 +140,7 @@ TopItem         ::= OuterDoc*
                     )
 ```
 
-### 2.2 左因子化 `TopBindDecl`（统一导入与顶层常量，文法封杀 `*`）
+### 2.2 Left-Factored `TopBindDecl` (Unified Imports, Facade Re-Exports & Top-Level Bindings)
 
 ```ebnf
 TopBindDecl     ::= 'bind'
@@ -105,14 +154,20 @@ TopBindDecl     ::= 'bind'
 TopBindIdentTail::= ':' TypeExpr '=' Expr | '=' Expr | '.' TopBindPathTail
 TopBindPathTail ::= LowerIdent TopBindSubTail? | UpperIdent TopBindPathUpperTail? | '{' ImportItemList '}'
 TopBindSubTail  ::= '.' TopBindPathTail | ':' LowerIdent
+TopBindBareUpperTail ::= ('.' UpperIdent)* CtorPatTail? TypeAnnotOpt '=' Expr
+TopBindPathUpperTail ::= '.' UpperIdent ('.' UpperIdent)* CtorPatTail? TypeAnnotOpt '=' Expr
+                       | CtorPatTail TypeAnnotOpt '=' Expr
+                       | '=' Expr
+                       | ':' TypeExpr ('=' Expr)?
 ImportItemList  ::= ImportItem ImportItemTail
 ImportItemTail  ::= ',' ImportItemList? |
 ImportItem      ::= LowerIdent (':' LowerIdent)? | UpperIdent (':' UpperIdent)?
 ```
 
-`FIRST(TopBindIdentTail)` 三分支首符为 `{ ':' }`、`{ '=' }`、`{ '.' }`，严格两两不交；`ImportItem` 不包含 `*`，在文法层彻底封杀通配导入（完整辅助尾产生式见 `machine/grammar_21word.ebnf`）。
+- The three alternatives of `FIRST(TopBindIdentTail)` start with pairwise-disjoint tokens `{ ':' }`, `{ '=' }`, `{ '.' }`; `ImportItem` excludes `*`, eliminating wildcard imports at the grammar level (`E-SYN-WILDCARD-IMPORT`).
+- **Facade Alias Constraint**: In the `':' TypeExpr ('=' Expr)?` branch of `TopBindPathUpperTail`, when `= Expr` is omitted (type import / facade alias `bind mod.Type: AliasType`), `TypeExpr` `MUST` be a single bare `UpperIdent`.
 
-### 2.3 `type` 声明：`#N` 永久线缆标签、`#k: _` 墓碑与 `by` 派生
+### 2.3 `type` Declarations: Optional `#N` Wire Tags, `#k: _` Tombstones & `by` Derives
 
 ```ebnf
 TypeDecl        ::= 'type' UpperIdent TypeParamList?
@@ -147,7 +202,7 @@ DeriveItem      ::= TypePath ('(' ArgList? ')')?
 TypePath        ::= (LowerIdent '.')* UpperIdent
 ```
 
-### 2.4 函数、端口、单位与规范契约声明
+### 2.4 Functions, Ports, Units & Specification Contracts
 
 ```ebnf
 FnDecl          ::= 'fn' LowerIdent TypeParamList?
@@ -170,13 +225,15 @@ PortMember      ::= OuterDoc* 'fn' LowerIdent TypeParamList?
 
 UnitDecl        ::= 'unit' UpperIdent ('=' TypeExpr)? DeriveClause?
 
-AlwaysDecl      ::= 'always' LowerIdent? ':' Expr
-KeepDecl        ::= 'keep'   LowerIdent? ':' Expr
-NeverDecl       ::= 'never'  LowerIdent? ':' Expr
+AlwaysDecl      ::= 'always' (LowerIdent ':' Expr | ':'? Expr)
+KeepDecl        ::= 'keep'   (LowerIdent ':' Expr | ':'? Expr)
+NeverDecl       ::= 'never'  (LowerIdent ':' Expr | ':'? Expr)
 CheckDecl       ::= 'check'  LowerIdent? (Block | ':' Expr)
 ```
 
-### 2.5 语句、块、控制流与循环返回值
+`CheckDecl` accepts only `Block` or `: Expr` (**no** `check <cond> else <err>` form); entering a `CheckDecl` body resets loop nesting depth to `0` (outer `break`/`continue` are forbidden inside `check`).
+
+### 2.5 Statements, Blocks, Control Flow, `decide` & Loop Return Values
 
 ```ebnf
 Block           ::= '{' BlockItemList? '}'
@@ -186,13 +243,18 @@ BlockItem       ::= LocalBindStmt | FnDecl | AlwaysDecl | KeepDecl | NeverDecl |
 
 LocalBindStmt   ::= 'bind' Pattern TypeAnnotOpt '=' Expr
 
-Pattern         ::= LowerIdent PatternIdentTail?
+Pattern         ::= OrPattern
+OrPattern       ::= AtomPattern ('|' AtomPattern)*
+AtomPattern     ::= LowerIdent PatternIdentTail?
                   | UpperIdent ('.' UpperIdent)* CtorPatTail?
-                  | '_' | Literal | '(' PatternList? ')'
+                  | '.' UpperIdent CtorPatTail?
+                  | '_' | Literal | '-' (IntLit | DecLit | FloatLit | UnitLit)
+                  | '(' PatternList? ')'
 PatternIdentTail::= '.' (LowerIdent '.')* UpperIdent ('.' UpperIdent)* CtorPatTail?
 
 FieldPat        ::= LowerIdent (':' Pattern)?
-Literal         ::= IntLit | DecLit | UnitLit | StringLit | 'true' | 'false'
+Literal         ::= IntLit | DecLit | FloatLit | UnitLit | StringLit | 'true' | 'false'
+InterpString    ::= StringStart Expr (StringMid Expr)* StringEnd
 ExprStmt        ::= Expr
 
 WhenExpr        ::= 'when' ExprNoStruct Block ('else' (WhenExpr | Block))?
@@ -208,12 +270,14 @@ BreakNoBlock    ::= 'break' ExprNoBlock?
 ContinueExpr    ::= 'continue'
 ```
 
-**`for ... { break expr } -> T?` 规范**：
-- 若循环体内存在携值 `break expr`（所有携值 `break` 统一收敛为 `T`），则 `ForExpr` 类型为 `T?`（触发 `break expr` 得有值，自然耗尽得空值）；
-- 若仅含无值 `break` 或不含 `break`，则 `ForExpr` 类型为 `Unit`；
-- 同一循环内 `MUST NOT` 混用携值与无值 `break`（`E-TYP-BREAK-MIX`）。
+- **Canonical `decide` Syntax**: `DecideExpr ::= 'decide' StringLit?` (parenthesis-free keyword expression matching `when`/`within`; function-call syntax `decide("reason")` and interpolated strings inside `decide` are forbidden). `decide` bridges two planes: (1) compile-time synthesis (`Unique` auto-patch, `Ambiguous` -> `E-DECIDE-AMBIGUOUS`/`W-DECIDE-AMBIGUOUS`, `Unsat` -> `E-DECIDE-UNSAT`, `FuelExhausted` -> `E-DECIDE-FUEL-EXHAUSTED`); (2) human audit governance (`gift.decisions.toml`, with production strict mode failing closed on any unresolved `decide`).
+- **`for ... { break expr } -> T?` Typing**:
+  - If the loop body contains value-carrying `break expr` (all unifying to `T`), the `ForExpr` has type `T?` (`Some(v)` on break, `None` on natural exhaustion).
+  - If the loop contains only bare `break` or no `break`, the `ForExpr` has type `Unit`.
+  - Mixing bare and value-carrying `break` inside the same loop `MUST` emit `E-TYP-BREAK-MIX`.
+- **`ExprNoStruct` Boundary**: Bare struct literals and unparenthesized block-bodied lambdas are disallowed in `when`/`match`/`for`/`within` condition positions (write `when (|| { true }) { ... }`), guaranteeing that the first `{` unambiguously opens the control-flow body.
 
-### 2.6 类型表达式与 `>>` 词元切分律
+### 2.6 Type Expressions & `>>` Token-Splitting Law
 
 ```ebnf
 TypeExpr        ::= TypePath ('<' TypeArgList '>')? '?'?
@@ -222,11 +286,24 @@ TypeExpr        ::= TypePath ('<' TypeArgList '>')? '?'?
 TypeParenTail   ::= '->' ('{' TypePathList '}')? TypeExpr | '?'?
 ```
 
-定长数组统一写为 `Array<T, N>`（如 `Array<U8, 32>`，`TypeParam ::= UpperIdent (':' TypeExpr)? ('=' TypeArg)?`，`TypeArg ::= TypeExpr | IntLit`），切片写为 `[T]`，全程严格 0 `;`。解析 `TypeArgList` 闭合 `>` 时，若预读到 `>>`、`>>=` 或 `>=`，解析器 `MUST` 逻辑消费首个 `>` 并将剩余 `>`、`>=` 或 `=` 留供外层继续消费。完整左因子化无冲突 EBNF（含 `Pattern`、`TopBindDecl`、`FieldOrTombstone`/`VariantItem`、`Block`、`Arg`、`LambdaExpr`（支持 `||` 零参及无类型标注参数）、`ExprNoStruct` 与 `PortMember EffectClause?`）以 `machine/grammar_21word.ebnf` 为唯一权威。
+Fixed-size arrays are written `Array<T, N>` (e.g. `Array<U8, 32>`, `TypeArg ::= TypeExpr | IntLit`), and slices are written `[T]`, with strictly zero `;`. When closing `TypeArgList` with `>`, if the lookahead token is `>>`, `>>=`, or `>=`, the parser `MUST` logically consume the leading `>` and leave the remainder (`>`, `>=`, or `=`) for enclosing constructs.
 
-## 3. 后缀 `.<T>` 泛型实参与 `|>` 右侧尾随 `?` 自动抬升
+### 2.7 Pure-Intent Surface Ergonomics (Zero New Keywords, 0 LL(1) Conflicts)
 
-### 3.1 调用点显式泛型实参 `.<T>`
+All pure-intent ergonomics operate strictly inside the frozen 21-word LL(1) grammar with `+0` keywords and `+0` Wall-2 TCB expansion:
+
+1. **Canonical `Int` Domain Integer Alias**: `Int` is the standard pure-intent signed 64-bit integer alias (lowering identically to `I64`), while explicit fixed-width `I8..I128` / `U8..U128` remain available for binary protocols and FFI.
+2. **Optional `#1..#N` Wire Tags**: Field and variant wire tags (`#1`, `#2`, ...) are optional in pure-intent records and sum types; omitting them auto-synthesizes deterministic declaration-order indices. Explicit `#k` tags are required only when pinning wire-stable schemas or declaring `#k: _` tombstones.
+3. **Anonymous Contracts**: Contract labels on `always`, `keep`, and `never` are optional (`always: Expr` / `always Expr`, `keep: Expr` / `keep Expr`, `never: Expr` / `never Expr`), alongside named contracts (`always positive: x > 0`).
+4. **Functional Record Spread (`{ ..base, ... }`)**: Record construction supports spread-first updates `TypeName { ..base, field: new_val }`, copying unmodified fields from `base` without mutating it.
+5. **Polymorphic `print(...)`**: `print(x)` dispatches statically by argument type across integers (`PrintI64`), booleans, and UTF-8 strings (`WriteStdout`), eliminating low-level `print_i64` boilerplate in user-facing code.
+6. **Leading-Dot `.Variant` Shorthand**: In type-directed expression and pattern positions (e.g. `match` arms, returns, arguments), `.Variant` resolves unambiguously to the expected sum type without repeating the `UpperIdent` prefix.
+7. **`A | B` Match Or-Patterns**: `MatchArm` patterns support `|` alternation (`Pattern ::= AtomPattern ('|' AtomPattern)*`) for grouping equivalent cases without duplicating arm bodies.
+8. **Prefix Unary `-`**: Level-17 prefix unary `-` (`(_, 33)`) and signed numeric patterns (`-42`, `-3.5`, `-50ms`) are first-class, with `-` strictly excluded from $T_{\text{cont}}$ so newline-separated unary negation never mis-attaches as binary subtraction.
+
+## 3. Postfix `.<T>` Generic Arguments & `|>` Trailing `?` Auto-Lift
+
+### 3.1 Call-Site Explicit Generic Arguments `.<T>`
 
 ```ebnf
 PostfixOp       ::= '.' ('<' TypeArgList '>' | LowerIdent | UpperIdent | IntLit)
@@ -235,100 +312,126 @@ PostfixOp       ::= '.' ('<' TypeArgList '>' | LowerIdent | UpperIdent | IntLit)
                   | '?'
 ```
 
-在 `.` 之后，单词元前瞻 `{ '<' }`、`{ LowerIdent }`、`{ IntLit }` 两两不交。
+Immediately after `.`, single-token lookahead sets `{ '<' }`, `{ LowerIdent }`, `{ UpperIdent }`, and `{ IntLit }` are pairwise disjoint.
 
-### 3.2 `|>` 管道右侧尾随 `?` 自动抬升律
+### 3.2 `|>` Right-Hand Trailing `?` Auto-Lift Law
 
-当 `lhs |> rhs` 中 `rhs` 顶层节点为 `TryExpr(inner)`（即右侧带有尾随 `?`）时，规范性降级规则将其自动抬升为对管道结果的传播：
+When `lhs |> rhs` has a top-level `TryExpr(inner)` on the right-hand side (trailing `?`), lowering `MUST` lift `?` over the piped call result so `lhs` is never dropped:
 
 $$\text{desugar}(e_1 \mathbin{\texttt{|>}} f\texttt{?}) \equiv (e_1 \mathbin{\texttt{|>}} f)\texttt{?}, \quad \text{desugar}(e_1 \mathbin{\texttt{|>}} f(a_1, \dots, a_k)\texttt{?}) \equiv f(e_1, a_1, \dots, a_k)\texttt{?}$$
 
-非尾随内部 `?`（如 `e1 |> f(x?)`）仅作用于参数 `x`，不触发管道抬升。
+Interior non-trailing `?` (e.g. `e1 |> f(x?)`) applies strictly to argument `x` and does not trigger pipe lifting.
 
-## 4. 18 级 Pratt 表达式优先级表
+## 4. 18-Level Pratt Expression Precedence Table
 
-| 级别 | 类别 | 操作符 / 形式 | 结合性 | 绑定力 `(l_bp, r_bp)` | 说明 |
+Expression precedence is strictly frozen at **18 levels** (`bp 1..35`):
+
+| Level | Category | Operators / Forms | Associativity | Binding Power `(l_bp, r_bp)` | Normative Notes |
 | :---: | :--- | :--- | :---: | :---: | :--- |
-| **1** | 匿名函数（Lambda） | `\|\| Expr` 或 `\|LambdaParamList?\| Expr` | 前缀右结合 | `(_, 1)` | 支持无类型标注参数与零参 `\|\|`；允许体内出现赋值表达式 |
-| **2** | 赋值与复合赋值 | `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `\|=`, `^=`, `<<=`, `>>=` | 非结合 | `(2, 2)` | 仅允许合法左值；显式拒绝链式赋值（`E-SYN-CHAIN-ASSIGN`） |
-| **3** | 缺省合并 | `??` | 右结合 | `(6, 5)` | 低于 `\|>`，使 `a \|> f ?? fb` 解析为 `(a \|> f) ?? fb` |
-| **4** | 规范逻辑蕴含 | `==>`, `<==>` | 右结合 | `(8, 7)` | 用于 `always`/`keep`/`never`/`check` 契约 |
-| **5** | 逻辑或 | `\|\|` | 左结合 | `(9, 10)` | 短路求值 |
-| **6** | 逻辑与 | `&&` | 左结合 | `(11, 12)` | 短路求值 |
-| **7** | 相等性比较 | `==`, `!=` | 非结合 | `(13, 13)` | 禁止 `a == b == c` |
-| **8** | 序关系比较 | `<`, `<=`, `>`, `>=` | 非结合 | `(15, 15)` | 禁止 `a < b < c` |
-| **9** | 管道应用 | `\|>` | 左结合 | `(17, 18)` | 高于比较与逻辑，支持 `x \|> f == 0` 与右侧尾随 `?` 自动抬升 |
-| **10** | 范围构造 | `..`, `..=` | 非结合 | `(19, 19)` | 高于 `\|>`，使 `0..10 \|> sum` 无需括号 |
-| **11** | 按位或 | `\|` | 左结合 | `(21, 22)` | 仅中缀位置 |
-| **12** | 按位异或 | `^` | 左结合 | `(23, 24)` | 中缀 |
-| **13** | 按位与 | `&` | 左结合 | `(25, 26)` | 中缀 |
-| **14** | 移位 | `<<`, `>>` | 左结合 | `(27, 28)` | 右操作数固定 `U32` |
-| **15** | 加减 | `+`, `-` | 左结合 | `(29, 30)` | 中缀 |
-| **16** | 乘除取模 | `*`, `/`, `%` | 左结合 | `(31, 32)` | 中缀 |
-| **17** | 前缀一元 | `-`, `!`, `~` | 前缀右结合 | `(_, 33)` | `-a.b()?` 解析为 `-(a.b()?)` |
-| **18** | 后缀链 | `.field`, `.UpperIdent`, `.0`, `.<T>`, `(args)`, `[idx]`, `?` | 后缀左结合 | `(35, _)` | 自由左结合链式组合（含 `.Variant` 枚举路径与 `BreakExpr`/`LambdaExpr` Level-1 `nud`） |
+| **1** | Lambda & Value Break | `\|\| Expr`, `\|LambdaParamList?\| Expr`, `break Expr?` | Prefix right | `(_, 1)` | Supports untyped params and zero-arg `\|\|`; permits assignment inside body |
+| **2** | Assignment & Compound Assignment | `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `\|=`, `^=`, `<<=`, `>>=` | Non-assoc | `(2, 2)` | Valid lvalues only (`PathExpr \| FieldExpr \| IndexExpr`); rejects chained assignment (`E-SYN-CHAIN-ASSIGN`) |
+| **3** | Null/Option Coalescing | `??` | Right | `(6, 5)` | Lower than `\|>`, so `a \|> f ?? fb` parses as `(a \|> f) ?? fb` |
+| **4** | Contract Implication | `==>`, `<==>` | Right | `(8, 7)` | Used in `always`/`keep`/`never`/`check` contracts |
+| **5** | Logical OR | `\|\|` | Left | `(9, 10)` | Short-circuiting |
+| **6** | Logical AND | `&&` | Left | `(11, 12)` | Short-circuiting |
+| **7** | Equality Comparison | `==`, `!=` | Non-assoc | `(13, 13)` | Rejects `a == b == c` |
+| **8** | Ordering Comparison | `<`, `<=`, `>`, `>=` | Non-assoc | `(15, 15)` | Rejects `a < b < c` |
+| **9** | Pipe Application | `\|>` | Left | `(17, 18)` | Higher than comparisons/logic (`x \|> f == 0`); supports §3.2 trailing `?` auto-lift |
+| **10** | Range Construction | `..`, `..=` | Non-assoc | `(19, 19)` | Higher than `\|>`, so `0..10 \|> sum` needs no parens |
+| **11** | Bitwise OR | `\|` | Left | `(21, 22)` | Infix position only |
+| **12** | Bitwise XOR | `^` | Left | `(23, 24)` | Infix |
+| **13** | Bitwise AND | `&` | Left | `(25, 26)` | Infix |
+| **14** | Bit Shifts | `<<`, `>>` | Left | `(27, 28)` | Right operand is fixed `U32` |
+| **15** | Addition / Subtraction | `+`, `-` | Left | `(29, 30)` | Infix |
+| **16** | Multiplication / Division / Remainder | `*`, `/`, `%` | Left | `(31, 32)` | Infix |
+| **17** | Prefix Unary | `-`, `!`, `~` | Prefix right | `(_, 33)` | `-a.b()?` parses as `-(a.b()?)` |
+| **18** | Postfix Chain | `.field`, `.UpperIdent`, `.0`, `.<T>`, `(args)`, `[idx]`, `?` | Postfix left | `(35, _)` | Free left-associative chaining (including `.Variant` enum paths) |
 
-## 5. 换行感知 ASI Mealy 状态机（0 `;` 机制）
+## 5. Newline-Aware ASI Mealy State Machine (Zero-`;` Mechanism)
 
-定义 Mealy 机 $M = (Q, \Sigma, \Gamma, \delta, \lambda, q_0)$：
-- **状态集**：$Q = \{ \text{Start}, \text{CanTerm} \} \times \text{DelimStack}$，其中 `DelimStack ::= (Paren | Bracket | Brace)*`；仅当栈顶为 `Paren` 或 `Bracket` 时抑制 `VS`，栈顶为 `Brace`（如括号内嵌套闭包体 `map(|x| { ... })`）或栈空时正常发射 `VS`。
-- **可终止词元集** $T_{\text{end}}$：`LowerIdent`, `UpperIdent`, `Underscore`（`_`，保障 `#k: _` 墓碑发射 `VS`）, `IntLit`, `DecLit`, `UnitLit`, `StringLit`, `true`, `false`, `break`, `continue`, `decide`, `)`, `]`, `}`, `?`（以及由解析器上下文确认的泛型闭合 `>` / 切分后 `>>`）。
-- **行首续行抑制集** $T_{\text{cont}}$：`.`, `|>`, `??`, `else`, `by`, `->`, `||`, `&&`, `==>`, `<==>`。
-- **转移与输出**：
-  - 在 $(\text{CanTerm}, s)$ 且 `s.top() ∉ {Paren, Bracket}` 时遇 `Newline`：若下一非 Trivia 词元 $t_{\text{next}} \notin T_{\text{cont}}$，发射 `VirtualSemi` 并转至 $(\text{Start}, s)$；若 $t_{\text{next}} \in T_{\text{cont}}$，不发射 `VirtualSemi`；
-  - 当 `s.top() ∈ {Paren, Bracket}`（如多行参数列表或数组字面量内部）遇 `Newline` 抑制 `VirtualSemi`；当嵌套进入 `Brace`（如 `map(|x| { ... })`）时栈顶变为 `Brace`，正常发射 `VirtualSemi`；
-  - `(` 与 `[` 不属于 $T_{\text{cont}}$，彻底防止跨行隐式函数调用陷阱；
-  - `VirtualSemi` 为零宽度合成事件，在 `RowanSink` 中不写入物理字符。
+The entire frontend (parser and formatter) `MUST` share the single authoritative ASI Mealy state machine $M = (Q, \Sigma, \Gamma, \delta, \lambda, q_0)$:
 
-## 6. 双宿单遍前端架构（`Vec<ParseEvent>` → `UpqSink` / `RowanSink`）
+- **State Set**: $Q = \{ \text{Start}, \text{CanTerm} \} \times \text{DelimStack}$, where `DelimStack ::= (Paren | Bracket | Brace)*` (bounded nesting depth), with initial state $q_0 = (\text{Start}, \varepsilon)$.
+- **Statement-Terminating Token Set** $T_{\text{end}}$: `LowerIdent` (including `KwIn`), `UpperIdent`, `Underscore` (`_`, ensuring `#k: _` tombstones emit `VS`), `IntLit`, `DecLit`, `FloatLit`, `UnitLit`, `StringLit`, `StringEnd`, `true`, `false`, `break`, `continue`, `decide`, `)`, `]`, `}`, `?`.
+- **Exact 10-Token Line-Leading Continuation Set** $T_{\text{cont}}$:
+  $$T_{\text{cont}} = \{ \texttt{.}, \texttt{|>}, \texttt{??}, \texttt{else}, \texttt{by}, \texttt{->}, \texttt{||}, \texttt{\&\&}, \texttt{==>}, \texttt{<==>} \}$$
+  - **Strictly Excluded Tokens**: `-`, `|`, `+`, `*`, `/`, `(`, and `[` **`MUST NOT`** be added to $T_{\text{cont}}$. This guarantees `bind x = a\n-b` (unary minus), `foo()\n|x| x + 1` (lambda), and `f\n(x)` deterministically insert `VS` rather than mis-merging. Multi-line binary arithmetic places the operator at end-of-line (keeping state `Start`) or inside `(...)`.
+  - **Zero-Arg Lambda Rule**: Because `||` belongs to $T_{\text{cont}}$, a zero-arg lambda `|| expr` on a new line immediately following a `CanTerm` expression `MUST` be delimited via `bind f = || expr` or `(|| expr)`.
+- **Parser-Driven Generic Closing `>` / `>>` Termination Law**: `>` and `>>` are not unconditionally placed in $T_{\text{end}}$ or $T_{\text{cont}}$ during pre-scanning; when the parser consumes the final closing `>` of a `TypeArgList` (with no leftover split `>`), if followed by `Newline` while `stack.top() ∉ {Paren, Bracket}` and $t_{\text{next}} \notin T_{\text{cont}}$, the parser synthesizes `VirtualSemi`. This allows both `type Grid = Vec<Vec<Int>>\nfn main() {}` to terminate cleanly and `a >\nb` to continue cleanly.
 
-核心解析器不直接构建树节点，仅向线性缓冲 `Vec<ParseEvent>`（含 `StartNode { kind, forward_parent }`、`Token { kind, n_raw_tokens }`、`FinishNode`、`Error`、`Tombstone`）追加事件，同一事件流零拷贝驱动两个宿主：
+### 5.1 Exhaustive ASI Transition & Output Table
 
-1. **`UpqSink`（编译器快路径宿主）**：写入 16B `UpqSpine` 与 `GFTSPAN1` `(u32, u32)` 区间，丢弃普通空白与 `//` 行注释，供中端分析与 Salsa 增量查询消费。
-2. **`RowanSink`（无损 CST 宿主，基于 [`rowan`](https://crates.io/crates/rowan)）**：构建不可变线程安全红绿树，满足 `root.text() == source` 100% 字节无损，供 `gift fmt`、`gift doc`、`gift lint` 与 `gift-lsp` 消费。
+| Current State `(Mode, stack.top())` | Input Token / Event | Next Non-Trivia Token $t_{\text{next}}$ | Action & Stack Transition | Emitted Output | Next State |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| `(Start, any)` | `Newline` | Any | None | None (suppressed) | `(Start, stack)` |
+| `(CanTerm, Empty \| Brace)` | `Newline` | $t_{\text{next}} \notin T_{\text{cont}}$ | None | **`VirtualSemi`** | `(Start, stack)` |
+| `(CanTerm, Empty \| Brace)` | `Newline` | $t_{\text{next}} \in T_{\text{cont}}$ | None | None (continuation) | `(Start, stack)` |
+| `(CanTerm, Paren \| Bracket)` | `Newline` | Any | None | None (inside delimiters) | `(CanTerm, stack)` |
+| `(any, any)` | `(` / `[` / `{` | — | `stack.push(Paren \| Bracket \| Brace)` | Pass token through | `(Start, stack')` |
+| `(any, matching)` | `)` / `]` / `}` | — | `stack.pop()`, then update mode | Pass token through | `(CanTerm, stack')` |
+| `(any, mismatch \| Empty)` | `)` / `]` / `}` | — | Do not pop, preserve mode, record delimiter mismatch | Error recovery | `(Mode, stack)` |
+| `(any, any)` | $t \in T_{\text{end}}$ (non-closing delimiter) | — | None | Pass token through | `(CanTerm, stack)` |
+| `(any, any)` | Other non-trivia tokens (operators, `,`, `:`, line-start keywords) | — | None | Pass token through | `(Start, stack)` |
+| `(any, any)` | Whitespace / Comments (Trivia) | — | None | Pass trivia through | `(Mode, stack)` |
+| `(CanTerm, Empty \| Brace)` | `EOF` | — | None | Implicit statement end | `(Start, stack)` |
 
-> **21 词极简文法端到端示例（权威机器 EBNF 见 `machine/grammar_21word.ebnf`）**：
+`VirtualSemi` is a zero-width synthetic event that writes no physical bytes into the lossless CST.
+
+## 6. Dual-Sink Single-Pass Frontend Architecture (`Vec<ParseEvent>` -> `CstSink` / `UpqSink`)
+
+The core parser does not construct tree nodes directly; it appends events to a flat `Vec<ParseEvent>` (`StartNode { kind, forward_parent }`, `Token { kind, n_raw_tokens }`, `FinishNode`, `Error`, `Tombstone`) driving two sinks from the same event stream:
+
+1. **`CstSink` / `RowanSink` (Lossless CST Sink)**: `CstSink` is a zero-external-dependency self-hosted lossless CST sink (with optional [`rowan`](https://crates.io/crates/rowan) red-green tree backend `RowanSink`) strictly satisfying `root.text() == source` byte-for-byte for `gift fmt`, `gift doc`, `gift lint`, `gift-lsp`, and mid-end lowering.
+2. **`UpqSink` (Structural Spine & Isomorphism Sink)**: Emits fixed 16-byte `UpqSpineEntry` records and `GFTSPAN1` `(u32, u32)` spans while discarding whitespace and `//` comments, feeding `gift fmt` Gate 3 (AST isomorphism verification) and incremental spine hashing.
+3. **Strict Separation of Error Tokens vs. Error Nodes**: `SyntaxKind` `MUST` separate leaf lexical error tokens (`ErrorToken`, `is_node() == false`) from composite syntax-recovery nodes (`ErrorNode`, `is_node() == true`); uncategorized syntax errors `MUST NOT` be mis-mapped to `E-SYN-CHAIN-ASSIGN`.
+
+> **End-to-End 21-Word Pure-Intent Example (Normative Machine EBNF: `machine/grammar_21word.ebnf`)**:
 > ```gift
-> type OrderState = { | #1 Pending | #2 Paid(Decimal<2>) | #3 _ }
+> type OrderState = { | Pending | Paid(Decimal<2>) }
 > fn settle(s: OrderState, cap: Ledger) -> Outcome4 by Ledger {
->   always chk: s != OrderState.Pending
+>   always: s != .Pending
 >   within GasBudget(1000) { cap.commit(s) }
 > }
 > ```
 
-## 7. Trivia 三分挂载、`WillBreak` 与无损格式化/文档/静态检查工具链
+## 7. Tri-Slot Trivia Attachment, `WillBreak` & Lossless Formatting / Doc / Lint Toolchain
 
-### 7.1 Trivia 三分挂载律（Trailing / Leading / Dangling）
+### 7.1 Tri-Slot Trivia Attachment Law (Trailing / Leading / Dangling)
 
-`CommentAttachPass` 在单遍 CST 遍历中将每条注释确定性归属至三个互斥槽位之一：
-1. **Trailing**：位于有效语法节点 $N_{\text{prev}}$ 同物理行之后（中间无 `\n`）→ 挂载到 $N_{\text{prev}}$ 的 `trailing_comments`。
-2. **Leading**：位于独立行且后续存在同父容器有效节点 $N_{\text{next}}$ → 挂载到 $N_{\text{next}}$ 的 `leading_comments`（`///` 强制贴紧目标声明）。
-3. **Dangling**：位于空容器 `{ }`/`( )`/`[ ]` 内部或文件末尾 → 挂载到父容器或 `SourceFile` 的 `dangling_comments`。
+`CommentAttachPass` deterministically assigns every comment in a single CST traversal to exactly one of three mutually exclusive slots:
 
-### 7.2 `WillBreak` 防 `//` 吞代码不变量
+1. **Trailing**: Appears on the same physical line after a syntax node $N_{\text{prev}}$ (no intervening `\n`) -> attached to $N_{\text{prev}}$'s `trailing_comments`.
+2. **Leading**: Appears on its own line with a subsequent sibling node $N_{\text{next}}$ in the same container -> attached to $N_{\text{next}}$'s `leading_comments` (`///` is pinned directly to its target declaration).
+3. **Dangling**: Appears inside an empty container `{ }`/`( )`/`[ ]` or at end-of-file -> attached to the enclosing container's or `SourceFile`'s `dangling_comments`.
 
-`gift fmt` 采用 Wadler-Lindig `Doc` IR。所有单行注释节点（`LineComment` / `OuterDocComment` / `InnerDocComment`）均携带固有属性 **`WillBreak = true`**，且该属性沿父 `Group` 向上传播：凡包含 `//` 注释的任意 `Group` `MUST` 强制以 Break 模式排版，绝不允许被压平为 Flat 单行，从数学上杜绝 `//` 吞噬同行后续代码。
+### 7.2 `WillBreak` Invariant Preventing `//` Code Swallowing
 
-### 7.3 `gift fmt` 三重机械门禁
+`gift fmt` consumes the canonical lexer and `DelimStack` (forbidding scalar bracket-depth approximations) using a Wadler-Lindig `Doc` IR. Every single-line comment node (`LineComment`, `OuterDocComment`, `InnerDocComment`) carries the intrinsic property **`WillBreak = true`**, which propagates upward to every enclosing `Group`: any `Group` containing a `//` comment `MUST` lay out in Break mode and can never be flattened onto a single line, mathematically eliminating `//` comment swallowing of trailing code.
 
-每次 `gift fmt` 输出落盘前（以及 `--check` 与 CI 门禁中）`MUST` 机械校验三项不变量，任一违背均中止写出并报 ICE：
-1. **幂等性（Idempotence）**：`fmt(fmt(src)) == fmt(src)` 逐字节全等。
-2. **注释守恒（Comment Conservation）**：格式化前后所有 `//`/`///`/`//!` 词元序列（规范化行尾空白后）100% 逐条保序守恒，零丢失、零重复。
-3. **AST 同构（AST Isomorphism）**：格式化前后经 `UpqSink` 生成的规范化语法拓扑 100% 同构（等价于语义零漂移）。
+### 7.3 `gift fmt` Triple Mechanical Gate
 
-### 7.4 `gift doc`（`pulldown-cmark` + 5 模式 Doctest）
+Before writing formatted output to disk (and in `--check` / CI mode), `gift fmt` `MUST` mechanically verify three invariants, aborting with an internal error on any violation:
 
-- `gift doc` 从 `RowanSink` 提取 `//!` 与 `///` 文档注释，使用商用免费轮子 `pulldown-cmark` 渲染离线静态 HTML 与 JSON 索引。
-- 文档中的 ```` ```gift ```` 代码块支持 **5 种确定性 Doctest 模式**（通过代码块信息串声明，零 `@` 语法）：
-  1. 默认运行（`gift`）：编译并在 `port Test` 下执行通过；
-  2. 仅编译（`gift,no_run`）：通过词法、类型、效应与借用检查但不执行；
-  3. 预期编译失败（`gift,compile_fail`）：验证必须触发预期诊断码；
-  4. 确定性仿真（`gift,sim`）：在固定种子 `port Sim` 沙盒下运行；
-  5. 忽略文档示例（`gift,ignore`）：跳过编译但仍执行词法校验。
+1. **Idempotence**: `fmt(fmt(src)) == fmt(src)` byte-for-byte.
+2. **Comment Conservation**: The ordered sequence of all `//`/`///`/`//!` comment tokens (after trailing-whitespace normalization) is 100% preserved with zero drops and zero duplicates.
+3. **AST Isomorphism**: The canonical syntax-spine topology produced by full re-parsing + `UpqSink` before and after formatting `MUST` be 100% isomorphic (raw token-list comparison alone cannot catch cross-line ASI re-association and is forbidden as a substitute).
 
-### 7.5 `gift lint`（零 `@` 配置与审计化抑制）
+### 7.4 `gift doc` & 5-Mode Deterministic Doctest Boundary
 
-- 规则等级（`allow` / `warn` / `deny` / `forbid`）统一在项目根 `gift.toml` 的 `[lints]` 表中声明，支持工作区继承。
-- 局部单点抑制严禁使用 `@`，`MUST` 使用结构化行注释：
-  `// gift-lint: allow(<lint_id>, reason = "<非空理由>")`
-- `reason` 字段为必填非空字符串；缺失理由或引用不存在的 `lint_id` `MUST` 触发 `E-LINT-INVALID-DIRECTIVE`。所有诊断同步支持 OASIS SARIF 2.1.0 输出。
+- `gift doc` `MUST` extract `//!` (file header only) and `///` doc comments directly from the canonical lexer/CST (never from inside multi-line string literals), rendering offline static HTML and JSON indices.
+- Fenced ```` ```gift ```` blocks in doc comments support exclusively **5 mutually exclusive deterministic Doctest modes** declared via fence info strings (zero `@` syntax; combining mutually exclusive modes or unclosed fences `MUST` be rejected):
+
+| Mode Slot | Fence Info String | Execution Stage & Capability Sandbox | Pass Criterion |
+| :---: | :--- | :--- | :--- |
+| **1** | `gift` (default, `run`) | Full compile and execute under `port Test` | Zero compile errors and exit code `0` |
+| **2** | `gift,no_run` | Full lex, parse, type, effect, memory, and verify checks; no execution | Zero compile errors |
+| **3** | `gift,compile_fail` | Full compile-time checks (optional expected diagnostic code) | `MUST` fail compilation matching expected code; compiling cleanly fails the doctest |
+| **4** | `gift,sim` | Full compile and execute inside seeded `port Sim` deterministic simulation sandbox | Deterministic replay passes with zero violations |
+| **5** | `gift,ignore` | Skips type-checking and execution, still runs canonical lexing | Passes lexical validity check |
+
+### 7.5 `gift lint` (4-Tier Rule Lattice & Audited Suppression)
+
+- Lint severity is strictly partitioned into 4 tiers: **`allow` / `warn` / `deny` / `forbid`**, declared in the workspace/package root `gift.toml` `[lints]` table with workspace inheritance.
+- Local single-site suppression forbids `@` and `MUST` use a structured line comment attached per §7.1 `CommentAttachPass` (`Trailing` suppresses the current line's node; `Leading` suppresses the immediately following AST node):
+  `// gift-lint: allow(<lint_id>, reason = "<non-empty rationale>")`
+- `reason` is mandatory and non-empty; omitting `reason`, referencing an unknown `lint_id`, or attempting to suppress a **`forbid`-level rule** or any §1.3 hard lexical/grammatical rejection `MUST` emit `E-LINT-INVALID-DIRECTIVE`. All diagnostics support OASIS SARIF 2.1.0 output.

@@ -1,17 +1,89 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.uuid — Deterministic UUIDv7/UUIDv4 identifiers
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type UuidHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `Uuid128`.
+type Uuid128 {
+  hi: Int
+  lo: Int
+  version: Int
+  variant: Int
 }
 
-port UuidPort {
-  fn version() -> I64
-  fn check_ready(h: UuidHandle) -> Bool
+/// Standard library type `UuidV7Parts`.
+type UuidV7Parts {
+  unix_ts_ms: Int
+  rand_a: Int
+  rand_b: Int
 }
 
-fn default_handle() -> UuidHandle {
-  UuidHandle { id: 1, epoch: 1 }
+/// Capability port `UuidGenPort`.
+port UuidGenPort {
+  /// Port operation `make_v7`.
+  fn make_v7(parts: UuidV7Parts) -> Uuid128
+  /// Port operation `make_v4`.
+  fn make_v4(seed_hi: Int, seed_lo: Int) -> Uuid128
+  /// Port operation `is_valid_rfc9562`.
+  fn is_valid_rfc9562(u: Uuid128) -> Bool
+}
+
+/// Returns the RFC 9562 Nil UUID (all bits zero).
+fn uuid_nil() -> Uuid128 {
+  Uuid128 { hi: 0, lo: 0, version: 0, variant: 0 }
+}
+
+/// Returns true iff the UUID is the Nil UUID.
+fn uuid_is_nil(u: Uuid128) -> Bool {
+  when u.hi == 0 { u.lo == 0 } else { false }
+}
+
+/// Returns true iff the UUID carries the RFC 9562 variant code (0b10 == 2).
+fn uuid_is_rfc9562_variant(u: Uuid128) -> Bool {
+  u.variant == 2
+}
+
+/// Returns true iff the UUID is a valid RFC 9562 Version 7 time-ordered identifier.
+fn uuid_is_v7(u: Uuid128) -> Bool {
+  when u.version == 7 { u.variant == 2 } else { false }
+}
+
+/// Returns true iff the UUID is a valid RFC 9562 Version 4 random identifier.
+fn uuid_is_v4(u: Uuid128) -> Bool {
+  when u.version == 4 { u.variant == 2 } else { false }
+}
+
+/// Deterministically constructs an RFC 9562 UUIDv7 from a 48-bit Unix ms timestamp and 12-bit/62-bit seeds.
+fn uuid_make_v7(parts: UuidV7Parts) -> Uuid128 {
+  always non_neg_ts: parts.unix_ts_ms >= 0
+  always rand_a_lo: parts.rand_a >= 0
+  always rand_a_hi: parts.rand_a <= 4095
+  always non_neg_rand_b: parts.rand_b >= 0
+  never rand_a_overflow: parts.rand_a > 4095
+  bind hi_word = parts.unix_ts_ms * 65536 + 28672 + parts.rand_a
+  bind out = Uuid128 {
+    hi: hi_word,
+    lo: parts.rand_b,
+    version: 7,
+    variant: 2
+  }
+  keep ver_seven: out.version == 7
+  keep var_rfc: out.variant == 2
+  out
+}
+
+/// Lexicographically compares two UUIDs: -1 if a < b, 0 if equal, 1 if a > b.
+/// Preserves monotonic timestamp ordering for UUIDv7 values.
+fn uuid_cmp_lex(a: Uuid128, b: Uuid128) -> Int {
+  when a.hi < b.hi {
+    -1
+  } else when a.hi > b.hi {
+    1
+  } else when a.lo < b.lo {
+    -1
+  } else when a.lo > b.lo {
+    1
+  } else {
+    0
+  }
 }

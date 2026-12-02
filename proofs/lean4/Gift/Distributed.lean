@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- Domain aggregator for Gift.Distributed (9 modules)
 import Gift.Distributed.Gift06_DistributedCalmMpstLocks
 import Gift.Distributed.Gift17_StructuredConcurrencyCancelDst

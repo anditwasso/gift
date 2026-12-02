@@ -1,0 +1,213 @@
+{
+  "Gift Function": {
+    "scope": "gift",
+    "prefix": [
+      "fn",
+      "func"
+    ],
+    "body": [
+      "/// ${1:Brief summary of function behavior.}",
+      "fn ${2:name}(${3:param}: ${4:Int}) -> ${5:Int} {",
+      "  ${0:param}",
+      "}"
+    ],
+    "description": "Gift v1.0 pure function declaration"
+  },
+  "Gift Effectful Function": {
+    "scope": "gift",
+    "prefix": [
+      "fne",
+      "fn-effect",
+      "fn-by"
+    ],
+    "body": [
+      "/// ${1:Brief summary of effectful function.}",
+      "fn ${2:name}(${3:param}: ${4:Text}) -> Outcome4<${5:Text}, ${6:Text}> by ${7:IO} {",
+      "  ${0:Outcome4.Ok(param)}",
+      "}"
+    ],
+    "description": "Gift v1.0 effect-annotated function declaration with Outcome4 return"
+  },
+  "Gift Main Entry Point": {
+    "scope": "gift",
+    "prefix": "main",
+    "body": [
+      "fn main() -> Int {",
+      "  ${0:0}",
+      "}"
+    ],
+    "description": "Gift v1.0 deterministic main entry point"
+  },
+  "Gift Record Type": {
+    "scope": "gift",
+    "prefix": [
+      "type",
+      "record"
+    ],
+    "body": [
+      "/// ${1:Record type declaration.}",
+      "type ${2:RecordName} {",
+      "  ${3:field_a}: ${4:Int}",
+      "  ${5:field_b}: ${6:Text}",
+      "}$0"
+    ],
+    "description": "Gift v1.0 record type declaration"
+  },
+  "Gift Algebraic Sum Type (ADT)": {
+    "scope": "gift",
+    "prefix": [
+      "type-sum",
+      "enum",
+      "adt"
+    ],
+    "body": [
+      "type ${1:Name} =",
+      "  | ${2:VariantA}",
+      "  | ${3:VariantB}(${4:payload}: ${5:Int})$0"
+    ],
+    "description": "Gift v1.0 algebraic sum type (ADT) declaration"
+  },
+  "Gift Port Capability": {
+    "scope": "gift",
+    "prefix": "port",
+    "body": [
+      "port ${1:PortName} {",
+      "  fn ${2:operation}(${3:req}: ${4:Request}) -> Outcome4<${5:Response}, ${6:PortError}>",
+      "}$0"
+    ],
+    "description": "Gift v1.0 capability port interface declaration"
+  },
+  "Gift Bind Binding": {
+    "scope": "gift",
+    "prefix": "bind",
+    "body": [
+      "bind ${1:name} = ${0:value}"
+    ],
+    "description": "Gift v1.0 immutable value binding (bind)"
+  },
+  "Gift Standard Library Bind (bind std.*)": {
+    "scope": "gift",
+    "prefix": [
+      "bind std",
+      "bind-std",
+      "import-std"
+    ],
+    "body": [
+      "bind std.${1|io,crypto,decimal,http,json,time,fs,net,math,collections,sync,log|}.${2:item}$0"
+    ],
+    "description": "Bind a Gift v1.0 standard library module (bind std.*)"
+  },
+  "Gift Match Expression": {
+    "scope": "gift",
+    "prefix": "match",
+    "body": [
+      "match ${1:value} {",
+      "  .${2:VariantA} -> ${3:result_a}",
+      "  .${4:VariantB}(${5:x}) -> ${0:x}",
+      "}"
+    ],
+    "description": "Gift v1.0 exhaustive pattern match expression"
+  },
+  "Gift Outcome4 Match Expression": {
+    "scope": "gift",
+    "prefix": [
+      "match-outcome4",
+      "outcome4-match"
+    ],
+    "body": [
+      "match ${1:outcome} {",
+      "  .Ok(${2:val}) -> ${3:val}",
+      "  .Fail(${4:err}) -> ${5:fallback}",
+      "  .Cancel -> ${6:cancelled}",
+      "  .Halt -> ${0:halted}",
+      "}"
+    ],
+    "description": "Gift v1.0 four-way Outcome4 exhaustive match (.Ok, .Fail, .Cancel, .Halt)"
+  },
+  "Gift Always / Keep / Never Verification Block": {
+    "scope": "gift",
+    "prefix": [
+      "always",
+      "keep",
+      "never",
+      "verify",
+      "contract"
+    ],
+    "body": [
+      "always ${1:pre_label}: ${2:input >= 0}",
+      "keep ${3:transition_label}: ${4:next >= old(prev)}",
+      "never ${5:forbidden_label}: ${6:next < 0}$0"
+    ],
+    "description": "Gift v1.0 formal verification invariant block (always, keep, never)"
+  },
+  "Gift When / Else Expression": {
+    "scope": "gift",
+    "prefix": [
+      "when",
+      "when-else"
+    ],
+    "body": [
+      "when ${1:condition} {",
+      "  ${2:then_branch}",
+      "} else {",
+      "  ${0:else_branch}",
+      "}"
+    ],
+    "description": "Gift v1.0 conditional when/else expression"
+  },
+  "Gift For Loop": {
+    "scope": "gift",
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:collection} {",
+      "  ${0:item}",
+      "}"
+    ],
+    "description": "Gift v1.0 bounded for-in loop"
+  },
+  "Gift Within Budget Block": {
+    "scope": "gift",
+    "prefix": "within",
+    "body": [
+      "within ${1:25ms} {",
+      "  ${0:work()}",
+      "}"
+    ],
+    "description": "Gift v1.0 bounded time/resource budget block"
+  },
+  "Gift Check Assertion": {
+    "scope": "gift",
+    "prefix": "check",
+    "body": [
+      "check ${1:label}: ${2:condition}$0"
+    ],
+    "description": "Gift v1.0 static/runtime check assertion"
+  },
+  "Gift Decide Typed Hole": {
+    "scope": "gift",
+    "prefix": "decide",
+    "body": [
+      "decide \"${1:reason}\"$0"
+    ],
+    "description": "Gift v1.0 expression-level typed hole (decide)"
+  },
+  "Gift Print Statement": {
+    "scope": "gift",
+    "prefix": "print",
+    "body": [
+      "print(\"${1:message}\")$0"
+    ],
+    "description": "Gift v1.0 print output call"
+  },
+  "Gift Secret Type": {
+    "scope": "gift",
+    "prefix": [
+      "Secret",
+      "secret"
+    ],
+    "body": [
+      "Secret<${1:Bytes}>$0"
+    ],
+    "description": "Gift v1.0 constant-time IFC Secret<T> wrapper type"
+  }
+}

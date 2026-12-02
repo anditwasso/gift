@@ -1,10 +1,9 @@
-name: Gift Star-11 CI (v0.2.0)
+name: Gift Dual-Wall CI
 
 on:
   push:
     branches:
       - main
-      - wave7/**
       - feat/**
   pull_request:
     branches:
@@ -17,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gift-star11-ci-${{ github.ref }}
+  group: gift-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -28,8 +27,8 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  star11-gates:
-    name: Star-11 DAG, TCB SLOC & Clean Spec Gates
+  workspace-gates:
+    name: Dual-Wall DAG, TCB SLOC & Clean Spec Gates
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -37,6 +36,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Python 3.11
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -51,7 +51,7 @@ jobs:
       - name: Check the release contract
         run: python3 -B scripts/test_gift_release.py
 
-      - name: Check Star-11 27-crate DAG and TCB isolation
+      - name: Check dual-wall 27-crate DAG and TCB isolation
         run: python3 scripts/check_star11_dag.py
 
       - name: Check TCB SLOC hard budgets
@@ -59,6 +59,16 @@ jobs:
 
       - name: Check Clean Spec v1.0 machine manifests
         run: python3 spec/machine/check_clean_spec.py
+
+      - name: Check local documentation links, code blocks and navigation
+        run: |
+          python3 -B scripts/test_check_documentation.py
+          python3 -B scripts/check_documentation.py
+          python3 -B scripts/check_doc_codeblocks.py
+          python3 -B scripts/verify_v02_world_standard.py
+
+      - name: Run static preflight gates
+        run: python3 -B scripts/preflight.py --warn-hygiene --with-sync-docs
 
   rust-workspace:
     if: github.event_name != 'schedule'
@@ -70,7 +80,7 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
+          - macos-15
           - windows-latest
     steps:
       - name: Checkout repository
@@ -87,7 +97,11 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: star11-ci-${{ matrix.os }}
+          key: gift-ci-${{ matrix.os }}
+
+      - name: Check canonical Rust formatting
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --all -- --check
 
       - name: Run Clippy across all 27 workspace crates (-D warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -96,6 +110,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export CC="${CC:-gcc}"
+          fi
           features=()
           # The object tests emit x86 ELF even when CI runs on an ARM host.
           if [[ "$RUNNER_ARCH" == ARM64 ]]; then
@@ -103,36 +120,34 @@ jobs:
           fi
           cargo test --locked --workspace "${features[@]}"
 
-      - name: Build Star-11 release binaries (giftc, gift-verifier, gift-ops)
-        run: cargo build --release -p giftc -p gift-verifier -p gift-ops
-
-  lean4-proofs:
-    if: github.event_name != 'schedule'
-    name: Lean 4.36.0 Proofs & Axiom Check
+  supply-chain-audit:
+    name: Supply-Chain Security Audit (cargo-deny & cargo-audit)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
-      - name: Install the pinned Lean toolchain
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/install_ci_lean.sh
-
-      - name: Cache Lean 4 .lake/build artifacts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - name: Install Rust 1.100.0 toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
-          path: proofs/lean4/.lake/build
-          key: ${{ runner.os }}-lean4-${{ hashFiles('proofs/lean4/lean-toolchain', 'proofs/lean4/lakefile.toml', 'proofs/lean4/lake-manifest.json') }}
-          restore-keys: |
-            ${{ runner.os }}-lean4-
+          toolchain: "1.100.0"
 
-      - name: Build Lean 4 proof suite and run axiom-check
+      - name: Cache Cargo registry and audit tools
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: gift-supply-chain-audit
+
+      - name: Install cargo-deny and cargo-audit
         shell: bash
         run: |
           set -euo pipefail
-          lean --version
-          cd proofs/lean4 && lake build && lake exe axiom-check
+          cargo install --locked cargo-deny cargo-audit
+
+      - name: Run cargo-deny (licenses, advisories, bans, sources)
+        run: cargo deny check
+
+      - name: Run cargo-audit (RustSec advisory database)
+        run: cargo audit

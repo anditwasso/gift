@@ -1,6 +1,7 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
-/-! Gift57: Perceus `rc == 1` In-Place Reuse Observation Equivalence & Zone C `Untrusted<T>` Boundary Non-Contamination. -/
+/-! Gift57: Perceus `rc == 1` In-Place Reuse Observation Equivalence &
+Zone C `Untrusted<T>` Boundary Non-Contamination. -/
 
 namespace Gift57
 
@@ -23,12 +24,8 @@ structure Cell where
 abbrev Heap := Addr → Option Cell
 abbrev Env  := Var → Addr
 
-def updateHeap (h : Heap) (a : Addr) (c : Option Cell) : Heap :=
-  fun x => if x = a then c else h x
-
-def updateEnv (env : Env) (x : Var) (a : Addr) : Env :=
-  fun v => if v = x then a else env v
-
+def updateHeap (h : Heap) (a : Addr) (c : Option Cell) : Heap := fun x => if x = a then c else h x
+def updateEnv (env : Env) (x : Var) (a : Addr) : Env := fun v => if v = x then a else env v
 def readVal (h : Heap) (a : Addr) : Option Val := (h a).map Cell.payload
 def observe (env : Env) (h : Heap) (v : Var) : Option Val := readVal h (env v)
 
@@ -57,8 +54,7 @@ def evalPerceusUpdate (env : Env) (h : Heap) (x : Var) (newVal : Val) (aFresh : 
     Env × Heap × Nat :=
   match h (env x) with
   | some c =>
-    if c.rc = 1 then
-      (env, updateHeap h (env x) (some { payload := newVal, rc := 1 }), 0)
+    if c.rc = 1 then (env, updateHeap h (env x) (some { payload := newVal, rc := 1 }), 0)
     else evalPureUpdate env h x newVal aFresh
   | none => evalPureUpdate env h x newVal aFresh
 
@@ -69,7 +65,8 @@ theorem dropOldCell_other (h : Heap) (a b : Addr) (hne : b ≠ a) :
   | none => rfl
   | some c => by_cases hle : c.rc ≤ 1 <;> simp [hle, updateHeap, hne]
 
-/-- Under `RefCountSound` and `rc = 1`, Perceus in-place reuse is observationally equivalent to pure allocation. -/
+/-- Under `RefCountSound` and `rc = 1`, Perceus in-place reuse is observationally equivalent
+to pure allocation. -/
 theorem perceus_reuse_obs_equiv
     (env : Env) (h : Heap) (x : Var) (c : Cell) (newVal : Val) (aFresh : Addr)
     (hSound : RefCountSound env h) (hCell : h (env x) = some c)
@@ -78,14 +75,14 @@ theorem perceus_reuse_obs_equiv
     let (eV, hV, _) := evalPureUpdate    env h x newVal aFresh
     ObsEquiv eP hP eV hV := by
   simp only [evalPerceusUpdate, hCell, hRc1, ite_true, evalPureUpdate]
-  intro v; unfold observe readVal
+  intro v
+  unfold observe readVal
   by_cases hv : v = x
-  · subst hv; simp [updateHeap, updateEnv]
-  · have hNoAlias : env v ≠ env x := hSound x v c hCell hRc1 hv
-    have hNotFresh : env v ≠ aFresh := hFresh.1 v
-    have hDrop : dropOldCell h (env x) (env v) = h (env v) :=
-      dropOldCell_other h (env x) (env v) hNoAlias
-    simp [updateHeap, updateEnv, hv, hNoAlias, hNotFresh, hDrop]
+  · subst hv
+    simp [updateHeap, updateEnv]
+  · have hNoAlias := hSound x v c hCell hRc1 hv
+    simp [updateHeap, updateEnv, hv, hNoAlias, hFresh.1 v,
+          dropOldCell_other h (env x) (env v) hNoAlias]
 
 /-- Perceus `rc == 1` in-place reuse performs strictly zero heap allocations. -/
 theorem perceus_reuse_zero_alloc
@@ -103,14 +100,14 @@ theorem perceus_reuse_preserves_rc_sound
   simp only [evalPerceusUpdate, hCell, hRc1, ite_true]
   intro u w cu hcu hrc hw
   by_cases hu : env u = env x
-  · have hux : u = x := by
-      by_cases hneq : u = x
-      · exact hneq
-      · exact False.elim (hSound x u c hCell hRc1 hneq hu)
-    subst hux; exact hSound u w c hCell hRc1 hw
+  · have hux : u = x :=
+      if hneq : u = x then hneq else False.elim (hSound x u c hCell hRc1 hneq hu)
+    subst hux
+    exact hSound u w c hCell hRc1 hw
   · exact hSound u w cu (by simpa [updateHeap, hu] using hcu) hrc hw
 
-/-- Full branch equivalence: for any refcount state (`rc = 1` or `rc > 1`), Perceus matches pure semantics. -/
+/-- Full branch equivalence: for any refcount state (`rc = 1` or `rc > 1`), Perceus matches
+pure semantics. -/
 theorem perceus_step_obs_equiv_all_rc
     (env : Env) (h : Heap) (x : Var) (newVal : Val) (aFresh : Addr)
     (hSound : RefCountSound env h) (hFresh : IsFresh env h aFresh) :
@@ -118,11 +115,16 @@ theorem perceus_step_obs_equiv_all_rc
     let (eV, hV, _) := evalPureUpdate    env h x newVal aFresh
     ObsEquiv eP hP eV hV := by
   cases hCell : h (env x) with
-  | none => simp only [evalPerceusUpdate, hCell]; intro _; rfl
+  | none =>
+    simp only [evalPerceusUpdate, hCell]
+    intro _
+    rfl
   | some c =>
     by_cases hRc1 : c.rc = 1
     · exact perceus_reuse_obs_equiv env h x c newVal aFresh hSound hCell hRc1 hFresh
-    · simp only [evalPerceusUpdate, hCell, hRc1, ite_false]; intro _; rfl
+    · simp only [evalPerceusUpdate, hCell, hRc1, ite_false]
+      intro _
+      rfl
 
 /-! ### Part II: Zone C `Untrusted<T>` + `catch_unwind` Non-Contamination of `core_m0` -/
 
@@ -153,13 +155,13 @@ def catchUnwindFirewall {α β : Type} {Safe : β → Prop}
     | none       => .rejected "zone_c_taint_validation_failed"
     | some clean => .admitted clean
 
-def coreM0Step {S β : Type} (applySafe : S → β → S)
-    (st : S) (res : BoundaryResult β) : S :=
+def coreM0Step {S β : Type} (applySafe : S → β → S) (st : S) (res : BoundaryResult β) : S :=
   match res with
   | .rejected _ => st
   | .admitted b => applySafe st b
 
-/-- Single-step non-contamination: any Zone C outcome (panic or untrusted payload) preserves `Inv`. -/
+/-- Single-step non-contamination: any Zone C outcome (panic or untrusted payload)
+preserves `Inv`. -/
 theorem zoneC_firewall_invariant_preservation {S α β : Type}
     {Inv : S → Prop} {Safe : β → Prop}
     (v : BoundaryValidator α β Safe) (applySafe : S → β → S)
@@ -172,15 +174,14 @@ theorem zoneC_firewall_invariant_preservation {S α β : Type}
     simp only [catchUnwindFirewall]
     cases hVal : v.validate u.raw with
     | none => simpa [coreM0Step] using hInv
-    | some clean =>
-      simp only [coreM0Step]
-      exact hSafePres st clean hInv (v.sound u.raw clean hVal)
+    | some clean => exact hSafePres st clean hInv (v.sound u.raw clean hVal)
 
 def coreM0RunTrace {S α β : Type} {Safe : β → Prop}
     (v : BoundaryValidator α β Safe) (applySafe : S → β → S) :
     S → List (ZoneCOutcome α) → S
   | st, [] => st
-  | st, out :: rest => coreM0RunTrace v applySafe (coreM0Step applySafe st (catchUnwindFirewall v out)) rest
+  | st, out :: rest =>
+    coreM0RunTrace v applySafe (coreM0Step applySafe st (catchUnwindFirewall v out)) rest
 
 /-- Multi-step trace non-contamination: arbitrary sequences of Zone C calls preserve `Inv`. -/
 theorem zoneC_trace_non_contamination {S α β : Type}
@@ -192,7 +193,8 @@ theorem zoneC_trace_non_contamination {S α β : Type}
   induction trace with
   | nil => exact fun _ hInv => hInv
   | cons out _ ih =>
-    exact fun st hInv => ih _ (zoneC_firewall_invariant_preservation v applySafe hSafePres st hInv out)
+    exact fun st hInv =>
+      ih _ (zoneC_firewall_invariant_preservation v applySafe hSafePres st hInv out)
 
 /-! ### Concrete `core_m0` Instantiation: Bounded Conservation Ledger -/
 
@@ -216,25 +218,32 @@ def transferValidator : BoundaryValidator Int Nat SafeTransfer where
     · simp only [hPos, ite_true] at h
       by_cases hBound : raw.toNat ≤ 1000000
       · simp only [hBound, ite_true, Option.some.injEq] at h
-        subst h; refine ⟨?_, hBound⟩; omega
+        subst h
+        exact ⟨by omega, hBound⟩
       · simp [hBound] at h
     · simp [hPos] at h
 
 def applyTransfer (s : CoreM0Ledger) (amt : Nat) : CoreM0Ledger :=
-  if amt ≤ s.acctA then { acctA := s.acctA - amt, acctB := s.acctB + amt, total := s.total } else s
+  if amt ≤ s.acctA then
+    { acctA := s.acctA - amt, acctB := s.acctB + amt, total := s.total }
+  else s
 
 theorem applyTransfer_preserves_inv (s : CoreM0Ledger) (amt : Nat)
     (hInv : LedgerInv s) (_hSafe : SafeTransfer amt) :
     LedgerInv (applyTransfer s amt) := by
   unfold applyTransfer LedgerInv at *
   by_cases hle : amt ≤ s.acctA
-  · simp only [hle, ite_true]; omega
-  · simp only [hle, ite_false]; exact hInv
+  · simp only [hle, ite_true]
+    omega
+  · simp only [hle, ite_false]
+    exact hInv
 
-/-- Concrete `core_m0` conservation ledger is unconditionally immune to Zone C panics and untrusted inputs. -/
+/-- Concrete `core_m0` conservation ledger is unconditionally immune to Zone C panics and
+untrusted inputs. -/
 theorem coreM0_concrete_bounded_conservation
     (trace : List (ZoneCOutcome Int)) (init : CoreM0Ledger) (hInit : LedgerInv init) :
     LedgerInv (coreM0RunTrace transferValidator applyTransfer init trace) :=
-  zoneC_trace_non_contamination transferValidator applyTransfer applyTransfer_preserves_inv trace init hInit
+  zoneC_trace_non_contamination
+    transferValidator applyTransfer applyTransfer_preserves_inv trace init hInit
 
 end Gift57

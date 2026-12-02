@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Maranget optimal decision-tree compiler and switch jump-table density planner.
 
 use std::collections::BTreeSet;
@@ -12,33 +13,59 @@ pub const LINEAR_CHAIN_MAX_ARMS: usize = 3;
 /// Lowering strategy selected for a switch statement or sub-range.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwitchStrategy {
-    JumpTable { base: i64, len: usize, table: Vec<u32> },
-    BalancedBinaryTree { pivot: i64, less: Box<SwitchStrategy>, greater_or_equal: Box<SwitchStrategy> },
-    LinearChain { arms: Vec<(i64, u32)> },
+    JumpTable {
+        base: i64,
+        len: usize,
+        table: Vec<u32>,
+    },
+    BalancedBinaryTree {
+        pivot: i64,
+        less: Box<SwitchStrategy>,
+        greater_or_equal: Box<SwitchStrategy>,
+    },
+    LinearChain {
+        arms: Vec<(i64, u32)>,
+    },
 }
 
 impl SwitchStrategy {
+    /// Returns the worst-case comparison/dispatch depth of this strategy.
     #[must_use]
     pub fn worst_case_depth(&self) -> u32 {
         match self {
             Self::JumpTable { .. } => 1,
             Self::LinearChain { arms } => u32::try_from(arms.len()).unwrap_or(u32::MAX),
-            Self::BalancedBinaryTree { less, greater_or_equal, .. } => {
-                1u32.saturating_add(less.worst_case_depth().max(greater_or_equal.worst_case_depth()))
-            }
+            Self::BalancedBinaryTree {
+                less,
+                greater_or_equal,
+                ..
+            } => 1u32.saturating_add(
+                less.worst_case_depth()
+                    .max(greater_or_equal.worst_case_depth()),
+            ),
         }
     }
 
+    /// Evaluates the lowered switch strategy for `discriminant`.
     #[must_use]
     pub fn eval(&self, discriminant: i64, default_block: u32) -> u32 {
         match self {
-            Self::JumpTable { base, table, .. } => usize::try_from(i128::from(discriminant) - i128::from(*base))
-                .ok()
-                .and_then(|idx| table.get(idx).copied())
-                .unwrap_or(default_block),
-            Self::BalancedBinaryTree { pivot, less, greater_or_equal } => {
-                if discriminant < *pivot { less } else { greater_or_equal }.eval(discriminant, default_block)
+            Self::JumpTable { base, table, .. } => {
+                usize::try_from(i128::from(discriminant) - i128::from(*base))
+                    .ok()
+                    .and_then(|idx| table.get(idx).copied())
+                    .unwrap_or(default_block)
             }
+            Self::BalancedBinaryTree {
+                pivot,
+                less,
+                greater_or_equal,
+            } => if discriminant < *pivot {
+                less
+            } else {
+                greater_or_equal
+            }
+            .eval(discriminant, default_block),
             Self::LinearChain { arms } => arms
                 .iter()
                 .find_map(|&(d, target)| (d == discriminant).then_some(target))
@@ -58,6 +85,7 @@ pub struct SwitchPlan {
 }
 
 impl SwitchPlan {
+    /// Evaluates this switch plan for `discriminant`.
     #[must_use]
     pub fn eval(&self, discriminant: i64) -> u32 {
         self.strategy.eval(discriminant, self.default_block)
@@ -109,7 +137,8 @@ fn find_clusters(arms: &[(i64, u32)]) -> Vec<ArmCluster> {
                 if span <= 0 || (max_k * 10_000) / span < i128::from(MIN_JUMP_TABLE_DENSITY_BPS) {
                     break;
                 }
-                if compute_density_bps(end - i + 1, arms[i].0, end_disc) >= MIN_JUMP_TABLE_DENSITY_BPS
+                if compute_density_bps(end - i + 1, arms[i].0, end_disc)
+                    >= MIN_JUMP_TABLE_DENSITY_BPS
                     && usize::try_from(span).is_ok()
                 {
                     best_end = Some(end);
@@ -127,11 +156,17 @@ fn find_clusters(arms: &[(i64, u32)]) -> Vec<ArmCluster> {
     clusters
 }
 
-fn build_cluster_tree(arms: &[(i64, u32)], clusters: &[ArmCluster], default_block: u32) -> SwitchStrategy {
+fn build_cluster_tree(
+    arms: &[(i64, u32)],
+    clusters: &[ArmCluster],
+    default_block: u32,
+) -> SwitchStrategy {
     if clusters.len() == 1 {
         return match clusters[0] {
             ArmCluster::Dense(s, e) => build_jump_table(&arms[s..=e], default_block),
-            ArmCluster::Single(idx) => SwitchStrategy::LinearChain { arms: vec![arms[idx]] },
+            ArmCluster::Single(idx) => SwitchStrategy::LinearChain {
+                arms: vec![arms[idx]],
+            },
         };
     }
     if clusters.len() <= LINEAR_CHAIN_MAX_ARMS
@@ -140,12 +175,17 @@ fn build_cluster_tree(arms: &[(i64, u32)], clusters: &[ArmCluster], default_bloc
         return SwitchStrategy::LinearChain {
             arms: clusters
                 .iter()
-                .filter_map(|&c| match c { ArmCluster::Single(idx) => Some(arms[idx]), ArmCluster::Dense(..) => None })
+                .filter_map(|&c| match c {
+                    ArmCluster::Single(idx) => Some(arms[idx]),
+                    ArmCluster::Dense(..) => None,
+                })
                 .collect(),
         };
     }
     let mid = clusters.len() / 2;
-    let pivot = match clusters[mid] { ArmCluster::Dense(s, _) | ArmCluster::Single(s) => arms[s].0 };
+    let pivot = match clusters[mid] {
+        ArmCluster::Dense(s, _) | ArmCluster::Single(s) => arms[s].0,
+    };
     SwitchStrategy::BalancedBinaryTree {
         pivot,
         less: Box::new(build_cluster_tree(arms, &clusters[..mid], default_block)),
@@ -184,7 +224,13 @@ pub fn plan_switch_lowering(arms: &[(i64, u32)], default_block: u32) -> SwitchPl
         build_cluster_tree(&normalized, &clusters, default_block)
     };
     let worst_case_depth = strategy.worst_case_depth();
-    SwitchPlan { strategy, default_block, arm_count, density_bps, worst_case_depth }
+    SwitchPlan {
+        strategy,
+        default_block,
+        arm_count,
+        density_bps,
+        worst_case_depth,
+    }
 }
 
 /// A single cell in a Maranget pattern matrix.
@@ -202,6 +248,7 @@ pub struct PatternRow {
 }
 
 impl PatternRow {
+    /// Constructs a [`PatternRow`] mapping `patterns` to `arm`.
     #[must_use]
     pub fn new(patterns: Vec<Pattern>, arm: usize) -> Self {
         Self { patterns, arm }
@@ -213,16 +260,25 @@ impl PatternRow {
 pub enum DecisionTree {
     Leaf(usize),
     Fail,
-    Switch { col: usize, cases: Vec<(i64, DecisionTree)>, default: Box<DecisionTree> },
+    Switch {
+        col: usize,
+        cases: Vec<(i64, DecisionTree)>,
+        default: Box<DecisionTree>,
+    },
 }
 
 impl DecisionTree {
+    /// Evaluates this decision tree against `scrutinees`, returning the matched arm.
     #[must_use]
     pub fn eval(&self, scrutinees: &[i64]) -> Option<usize> {
         match self {
             Self::Leaf(arm) => Some(*arm),
             Self::Fail => None,
-            Self::Switch { col, cases, default } => {
+            Self::Switch {
+                col,
+                cases,
+                default,
+            } => {
                 let value = *scrutinees.get(*col)?;
                 match cases.binary_search_by_key(&value, |&(tag, _)| tag) {
                     Ok(idx) => cases[idx].1.eval(scrutinees),
@@ -232,20 +288,34 @@ impl DecisionTree {
         }
     }
 
+    /// Returns the maximum decision-tree test depth.
     #[must_use]
     pub fn max_depth(&self) -> usize {
         match self {
             Self::Leaf(_) | Self::Fail => 0,
             Self::Switch { cases, default, .. } => {
-                1 + cases.iter().map(|(_, sub)| sub.max_depth()).max().unwrap_or(0).max(default.max_depth())
+                1 + cases
+                    .iter()
+                    .map(|(_, sub)| sub.max_depth())
+                    .max()
+                    .unwrap_or(0)
+                    .max(default.max_depth())
             }
         }
     }
 
+    /// Returns `true` if any root-to-leaf path tests the same column twice.
     #[must_use]
     pub fn has_redundant_tests(&self) -> bool {
         fn visit(tree: &DecisionTree, seen: &mut BTreeSet<usize>) -> bool {
-            let DecisionTree::Switch { col, cases, default } = tree else { return false; };
+            let DecisionTree::Switch {
+                col,
+                cases,
+                default,
+            } = tree
+            else {
+                return false;
+            };
             if !seen.insert(*col) {
                 return true;
             }
@@ -256,12 +326,14 @@ impl DecisionTree {
         visit(self, &mut BTreeSet::new())
     }
 
+    /// Returns the total number of nodes in this decision tree.
     #[must_use]
     pub fn node_count(&self) -> usize {
         match self {
             Self::Leaf(_) | Self::Fail => 1,
             Self::Switch { cases, default, .. } => {
-                1 + cases.iter().map(|(_, sub)| sub.node_count()).sum::<usize>() + default.node_count()
+                1 + cases.iter().map(|(_, sub)| sub.node_count()).sum::<usize>()
+                    + default.node_count()
             }
         }
     }
@@ -278,20 +350,28 @@ fn specialize_rows(rows: &[PatternRow], pos: usize, target: Option<i64>) -> Vec<
             let mut patterns = Vec::with_capacity(row.patterns.len().saturating_sub(1));
             patterns.extend_from_slice(&row.patterns[..pos]);
             patterns.extend_from_slice(&row.patterns[pos + 1..]);
-            PatternRow { patterns, arm: row.arm }
+            PatternRow {
+                patterns,
+                arm: row.arm,
+            }
         })
         .collect()
 }
 
 fn compile_matrix(rows: &[PatternRow], active_cols: &[usize]) -> DecisionTree {
-    let Some(first_row) = rows.first() else { return DecisionTree::Fail; };
+    let Some(first_row) = rows.first() else {
+        return DecisionTree::Fail;
+    };
     if active_cols.is_empty() || first_row.patterns.iter().all(|&p| p == Pattern::Wildcard) {
         return DecisionTree::Leaf(first_row.arm);
     }
 
     let (mut best_pos, mut best_score) = (0, 0);
     for pos in 0..active_cols.len() {
-        let score = rows.iter().filter(|r| r.patterns[pos] != Pattern::Wildcard).count();
+        let score = rows
+            .iter()
+            .filter(|r| r.patterns[pos] != Pattern::Wildcard)
+            .count();
         if score > best_score {
             (best_pos, best_score) = (pos, score);
         }
@@ -299,7 +379,10 @@ fn compile_matrix(rows: &[PatternRow], active_cols: &[usize]) -> DecisionTree {
 
     let tags: BTreeSet<i64> = rows
         .iter()
-        .filter_map(|r| match r.patterns[best_pos] { Pattern::Tag(t) => Some(t), Pattern::Wildcard => None })
+        .filter_map(|r| match r.patterns[best_pos] {
+            Pattern::Tag(t) => Some(t),
+            Pattern::Wildcard => None,
+        })
         .collect();
     let remaining_cols: Vec<usize> = active_cols
         .iter()
@@ -319,7 +402,11 @@ fn compile_matrix(rows: &[PatternRow], active_cols: &[usize]) -> DecisionTree {
     if cases.is_empty() {
         default_tree
     } else {
-        DecisionTree::Switch { col: active_cols[best_pos], cases, default: Box::new(default_tree) }
+        DecisionTree::Switch {
+            col: active_cols[best_pos],
+            cases,
+            default: Box::new(default_tree),
+        }
     }
 }
 
@@ -345,147 +432,5 @@ pub fn compile_decision_tree(matrix: Vec<PatternRow>) -> DecisionTree {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn row(pats: &[Option<i64>], arm: usize) -> PatternRow {
-        PatternRow::new(pats.iter().map(|p| p.map_or(Pattern::Wildcard, Pattern::Tag)).collect(), arm)
-    }
-
-    fn reference_match(matrix: &[PatternRow], scrutinees: &[i64]) -> Option<usize> {
-        matrix.iter().find_map(|r| {
-            r.patterns
-                .iter()
-                .zip(scrutinees)
-                .all(|(&p, &v)| p == Pattern::Wildcard || p == Pattern::Tag(v))
-                .then_some(r.arm)
-        })
-    }
-
-    #[test]
-    fn dense_jump_table_contiguous_zero_to_seven() {
-        let arms: Vec<(i64, u32)> = (0..=7).map(|d| (d, (d as u32) + 10)).collect();
-        let plan = plan_switch_lowering(&arms, 99);
-        assert_eq!((plan.arm_count, plan.density_bps, plan.worst_case_depth), (8, 10_000, 1));
-        assert_eq!(plan.strategy, SwitchStrategy::JumpTable { base: 0, len: 8, table: vec![10, 11, 12, 13, 14, 15, 16, 17] });
-        for d in -2..=10 {
-            assert_eq!(plan.eval(d), if (0..=7).contains(&d) { (d as u32) + 10 } else { 99 });
-        }
-    }
-
-    #[test]
-    fn dense_jump_table_with_gaps_at_exact_threshold() {
-        let arms = [(0, 1), (3, 2), (6, 3), (9, 4)];
-        let plan = plan_switch_lowering(&arms, 77);
-        assert_eq!((plan.density_bps, plan.worst_case_depth), (4_000, 1));
-        assert_eq!(plan.strategy, SwitchStrategy::JumpTable { base: 0, len: 10, table: vec![1, 77, 77, 2, 77, 77, 3, 77, 77, 4] });
-        for d in -1..=11 {
-            assert_eq!(plan.eval(d), arms.iter().find(|&&(k, _)| k == d).map_or(77, |&(_, b)| b));
-        }
-    }
-
-    #[test]
-    fn sparse_arms_lower_to_balanced_binary_tree() {
-        let arms = [
-            (1, 10), (1_000, 20), (1_000_000, 30), (1_000_000_000, 40),
-            (2_000_000_000, 50), (3_000_000_000, 60), (4_000_000_000, 70), (5_000_000_000, 80),
-        ];
-        let plan = plan_switch_lowering(&arms, 999);
-        assert_eq!((plan.arm_count, plan.worst_case_depth), (8, 4));
-        assert!(plan.density_bps < MIN_JUMP_TABLE_DENSITY_BPS);
-        assert!(matches!(plan.strategy, SwitchStrategy::BalancedBinaryTree { .. }));
-        for &(disc, target) in &arms {
-            assert_eq!((plan.eval(disc), plan.eval(disc - 1), plan.eval(disc + 1)), (target, 999, 999));
-        }
-        assert_eq!((plan.eval(i64::MIN), plan.eval(i64::MAX)), (999, 999));
-    }
-
-    #[test]
-    fn tiny_arm_sets_lower_to_linear_chain() {
-        let empty = plan_switch_lowering(&[], 42);
-        assert_eq!((empty.worst_case_depth, empty.density_bps, empty.eval(0)), (0, 0, 42));
-        assert!(matches!(empty.strategy, SwitchStrategy::LinearChain { .. }));
-
-        let three = plan_switch_lowering(&[(10, 1), (20, 2), (30, 3)], 42);
-        assert_eq!(three.worst_case_depth, 3);
-        assert_eq!(three.strategy, SwitchStrategy::LinearChain { arms: vec![(10, 1), (20, 2), (30, 3)] });
-        assert_eq!((three.eval(10), three.eval(20), three.eval(30), three.eval(15)), (1, 2, 3, 42));
-    }
-
-    #[test]
-    fn mixed_dense_cluster_and_sparse_outliers() {
-        let arms = [(-1_000_000, 1), (10, 10), (11, 11), (12, 12), (13, 13), (14, 14), (15, 15), (1_000_000, 2)];
-        let plan = plan_switch_lowering(&arms, 0);
-        assert!(matches!(plan.strategy, SwitchStrategy::BalancedBinaryTree { .. }));
-        assert!(plan.worst_case_depth <= 3);
-
-        fn has_jt(s: &SwitchStrategy, want_base: i64, want_len: usize) -> bool {
-            match s {
-                SwitchStrategy::JumpTable { base, len, .. } => *base == want_base && *len == want_len,
-                SwitchStrategy::BalancedBinaryTree { less, greater_or_equal, .. } => {
-                    has_jt(less, want_base, want_len) || has_jt(greater_or_equal, want_base, want_len)
-                }
-                SwitchStrategy::LinearChain { .. } => false,
-            }
-        }
-        assert!(has_jt(&plan.strategy, 10, 6));
-        for &(disc, target) in &arms {
-            assert_eq!(plan.eval(disc), target);
-        }
-        assert_eq!((plan.eval(9), plan.eval(16), plan.eval(0)), (0, 0, 0));
-    }
-
-    #[test]
-    fn i128_overflow_safe_density_across_full_i64_range() {
-        assert_eq!((compute_density_bps(2, i64::MIN, i64::MAX), compute_density_bps(0, 0, 10), compute_density_bps(4, 10, 5)), (0, 0, 0));
-        let plan = plan_switch_lowering(&[(i64::MIN, 1), (-1, 2), (0, 3), (i64::MAX, 4)], 9);
-        assert_eq!(plan.density_bps, 0);
-        assert!(matches!(plan.strategy, SwitchStrategy::BalancedBinaryTree { .. }));
-        for (d, want) in [(i64::MIN, 1), (i64::MIN + 1, 9), (-1, 2), (0, 3), (1, 9), (i64::MAX - 1, 9), (i64::MAX, 4)] {
-            assert_eq!(plan.eval(d), want);
-        }
-    }
-
-    #[test]
-    fn maranget_necessity_selects_highest_score_column() {
-        let matrix = vec![
-            row(&[None, Some(1), Some(10)], 0), row(&[Some(7), Some(2), None], 1),
-            row(&[None, Some(3), Some(20)], 2), row(&[None, None, None], 3),
-        ];
-        let tree = compile_decision_tree(matrix.clone());
-        assert!(!tree.has_redundant_tests() && tree.max_depth() <= 2);
-        assert!(matches!(tree, DecisionTree::Switch { col: 1, .. }));
-        for c0 in [0, 7] {
-            for c1 in [0, 1, 2, 3] {
-                for c2 in [0, 10, 20] {
-                    assert_eq!(tree.eval(&[c0, c1, c2]), reference_match(&matrix, &[c0, c1, c2]));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn maranget_tie_breaks_deterministically_by_leftmost_column() {
-        let matrix = vec![row(&[Some(1), Some(10)], 0), row(&[Some(2), Some(20)], 1)];
-        let tree = compile_decision_tree(matrix.clone());
-        assert!(!tree.has_redundant_tests() && matches!(tree, DecisionTree::Switch { col: 0, .. }));
-        for c0 in [0, 1, 2] {
-            for c1 in [0, 10, 20] {
-                assert_eq!(tree.eval(&[c0, c1]), reference_match(&matrix, &[c0, c1]));
-            }
-        }
-    }
-
-    #[test]
-    fn maranget_empty_and_non_exhaustive_and_compacted_trees() {
-        assert_eq!(compile_decision_tree(Vec::new()), DecisionTree::Fail);
-        let compacted = compile_decision_tree(vec![row(&[Some(1), None], 0), row(&[None, None], 0)]);
-        assert_eq!((compacted.node_count(), compacted), (1, DecisionTree::Leaf(0)));
-
-        let tree = compile_decision_tree(vec![row(&[Some(1), Some(1)], 10), row(&[Some(2), None], 20)]);
-        assert!(!tree.has_redundant_tests());
-        for (input, want) in [([1, 1], Some(10)), ([1, 2], None), ([2, 99], Some(20)), ([3, 1], None)] {
-            assert_eq!(tree.eval(&input), want);
-        }
-    }
-}
+#[path = "jump_table_match_tests.rs"]
+mod tests;

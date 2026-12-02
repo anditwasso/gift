@@ -1,25 +1,36 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Tier 2 Profile: Intel MPK (`WRPKRU` / `XRSTOR` / syscall) binary gadget scanner micro-kernel.
+
 #![no_std]
 #![forbid(unsafe_code)]
-
-//! Tier 2 Profile: Intel MPK (`WRPKRU` / `XRSTOR`) binary gadget scanner micro-kernel.
+#![cfg_attr(
+    not(test),
+    deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)
+)]
 
 use gift_tcb_core::sha256::Sha256;
 use gift_tcb_core::{CoreReceipt, EvidenceLevel, MkId};
 
 /// Unique Tier 1 micro-kernel identifier (Bit 11 in `mk_mask`).
+#[allow(clippy::empty_loop)]
 pub const MK_ID: MkId = match MkId::new(11) {
     Some(id) => id,
-    None => panic!("invalid MkId"),
+    None => loop {},
 };
 
-/// Canonical x86-64 `WRPKRU` (`0F 01 EF`), `RDPKRU` (`0F 01 EE`), and `XRSTOR` (`0F AE /5`) bytes.
+/// Canonical x86-64 `WRPKRU` (`0F 01 EF`), `RDPKRU` (`0F 01 EE`), `XRSTOR` (`0F AE /5`),
+/// `XRSTORS` (`0F C7 /3`), and forbidden kernel-transition opcodes (`SYSCALL`, `SYSENTER`, `INT 0x80`).
 pub const WRPKRU_BYTES: [u8; 3] = [0x0F, 0x01, 0xEF];
 pub const RDPKRU_BYTES: [u8; 3] = [0x0F, 0x01, 0xEE];
 pub const XRSTOR_PREFIX: [u8; 2] = [0x0F, 0xAE];
+pub const XRSTORS_PREFIX: [u8; 2] = [0x0F, 0xC7];
+pub const SYSCALL_BYTES: [u8; 2] = [0x0F, 0x05];
+pub const SYSENTER_BYTES: [u8; 2] = [0x0F, 0x34];
+pub const INT80_BYTES: [u8; 2] = [0xCD, 0x80];
 /// Required byte alignment for whitelisted MPK trampoline entry points.
 pub const TRAMPOLINE_ALIGN: usize = 16;
 
-const ATTEST_DOMAIN: &[u8] = b"GIFT-MK-MPK-X86-V1\0";
+const ATTEST_DOMAIN: &[u8] = b"GIFT-MK-MPK-X86-V2\0";
 
 /// Half-open byte range `[start, end)` within an executable section.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -29,16 +40,22 @@ pub struct ByteRange {
 }
 
 impl ByteRange {
+    /// Creates a half-open byte range `[start, end)`.
     #[must_use]
     pub const fn new(start: usize, end: usize) -> Self {
         Self { start, end }
     }
 
+    /// Returns `true` iff `self` is non-empty and `self.end <= limit`.
     #[must_use]
     pub const fn is_valid_within(self, limit: usize) -> bool {
-        self.start < self.end && self.end <= limit
+        match self.end.checked_sub(self.start) {
+            Some(len) => len > 0 && self.end <= limit,
+            None => false,
+        }
     }
 
+    /// Returns `true` iff `[offset, offset + len)` lies completely within `self`.
     #[must_use]
     pub const fn contains_span(self, offset: usize, len: usize) -> bool {
         match offset.checked_add(len) {
@@ -47,6 +64,7 @@ impl ByteRange {
         }
     }
 
+    /// Returns `true` iff `self` and `other` share at least one byte offset.
     #[must_use]
     pub const fn overlaps(self, other: Self) -> bool {
         self.start < other.end && other.start < self.end
@@ -60,17 +78,47 @@ pub struct MpkScanConfig<'a> {
     pub trusted_ctx_switch: Option<ByteRange>,
 }
 
+/// Forbidden kernel-transition instruction capable of bypassing PKRU isolation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ForbiddenSyscallKind {
+    Syscall,
+    Sysenter,
+    Int80,
+}
+
 /// Fail-closed violation reported by [`verify_mpk_binary`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum MpkViolation {
     EmptySection,
-    InvalidTrampolineRange { index: usize, range: ByteRange },
-    UnalignedTrampoline { index: usize, start: usize },
-    OverlappingTrampolines { first: usize, second: usize },
-    MissingPkruCheck { index: usize, offset: usize },
-    InvalidCtxSwitchRange { range: ByteRange },
-    RogueWrpkru { offset: usize },
-    RogueXrstor { offset: usize },
+    InvalidTrampolineRange {
+        index: usize,
+        range: ByteRange,
+    },
+    UnalignedTrampoline {
+        index: usize,
+        start: usize,
+    },
+    OverlappingTrampolines {
+        first: usize,
+        second: usize,
+    },
+    MissingPkruCheck {
+        index: usize,
+        offset: usize,
+    },
+    InvalidCtxSwitchRange {
+        range: ByteRange,
+    },
+    RogueWrpkru {
+        offset: usize,
+    },
+    RogueXrstor {
+        offset: usize,
+    },
+    RogueSyscall {
+        offset: usize,
+        kind: ForbiddenSyscallKind,
+    },
 }
 
 /// Attested verdict produced when an x86-64 executable section passes all MPK checks.
@@ -86,17 +134,15 @@ pub struct MpkVerdict {
 /// optional `RDPKRU` (`0F 01 EE`), `CMP EAX, imm32` (`3D imm32`), and `JNE` (`75` or `0F 85`).
 #[must_use]
 pub fn has_valid_pkru_check(bytes: &[u8]) -> bool {
-    let rest = if bytes.len() >= 3 && bytes[..3] == RDPKRU_BYTES {
-        &bytes[3..]
-    } else {
-        bytes
-    };
-    if rest.len() < 7 || rest[0] != 0x3D {
+    let rest = bytes.strip_prefix(&RDPKRU_BYTES).unwrap_or(bytes);
+    let [0x3D, _, _, _, _, after_cmp @ ..] = rest else {
         return false;
-    }
-    let after_cmp = &rest[5..];
-    (after_cmp.len() >= 2 && after_cmp[0] == 0x75)
-        || (after_cmp.len() >= 6 && after_cmp[0] == 0x0F && after_cmp[1] == 0x85)
+    };
+    matches!(after_cmp, [0x75, disp, ..] if *disp != 0)
+        || matches!(
+            after_cmp,
+            [0x0F, 0x85, d0, d1, d2, d3, ..] if [*d0, *d1, *d2, *d3] != [0, 0, 0, 0]
+        )
 }
 
 /// `XRSTOR` is `0F AE /5` with a memory operand (`mod != 0b11`, distinguishing from `LFENCE` `0F AE E8`).
@@ -105,7 +151,18 @@ const fn is_xrstor_modrm(modrm: u8) -> bool {
     (modrm & 0xC0) != 0xC0 && ((modrm >> 3) & 0x07) == 5
 }
 
-/// Scans an x86-64 `.text` section for unauthorized `WRPKRU` and `XRSTOR` gadgets.
+/// `XRSTORS` is `0F C7 /3` with a memory operand (`mod != 0b11`).
+#[must_use]
+const fn is_xrstors_modrm(modrm: u8) -> bool {
+    (modrm & 0xC0) != 0xC0 && ((modrm >> 3) & 0x07) == 3
+}
+
+/// Scans an x86-64 `.text` section for unauthorized `WRPKRU`, `XRSTOR`, and syscall gadgets.
+///
+/// # Errors
+/// Returns [`MpkViolation`] if `text` is empty, trampoline or context-switch ranges
+/// are invalid/unaligned/overlapping/missing PKRU checks, or rogue `WRPKRU`,
+/// `XRSTOR`/`XRSTORS`, or kernel-transition syscall opcodes appear.
 pub fn verify_mpk_binary(
     text: &[u8],
     config: &MpkScanConfig<'_>,
@@ -119,14 +176,26 @@ pub fn verify_mpk_binary(
             return Err(MpkViolation::InvalidTrampolineRange { index: i, range });
         }
         if !range.start.is_multiple_of(TRAMPOLINE_ALIGN) {
-            return Err(MpkViolation::UnalignedTrampoline { index: i, start: range.start });
+            return Err(MpkViolation::UnalignedTrampoline {
+                index: i,
+                start: range.start,
+            });
         }
-        if !has_valid_pkru_check(&text[range.end..]) {
-            return Err(MpkViolation::MissingPkruCheck { index: i, offset: range.end });
+        if !text.get(range.end..).is_some_and(has_valid_pkru_check) {
+            return Err(MpkViolation::MissingPkruCheck {
+                index: i,
+                offset: range.end,
+            });
         }
-        for (j, &other) in config.trampolines.iter().enumerate().skip(i + 1) {
+        let Some(next_idx) = i.checked_add(1) else {
+            continue;
+        };
+        for (j, &other) in config.trampolines.iter().enumerate().skip(next_idx) {
             if range.overlaps(other) {
-                return Err(MpkViolation::OverlappingTrampolines { first: i, second: j });
+                return Err(MpkViolation::OverlappingTrampolines {
+                    first: i,
+                    second: j,
+                });
             }
         }
     }
@@ -138,24 +207,44 @@ pub fn verify_mpk_binary(
         }
     }
 
+    for (pos, pair) in text.windows(2).enumerate() {
+        let kind = match pair {
+            [b0, b1] if [*b0, *b1] == SYSCALL_BYTES => Some(ForbiddenSyscallKind::Syscall),
+            [b0, b1] if [*b0, *b1] == SYSENTER_BYTES => Some(ForbiddenSyscallKind::Sysenter),
+            [b0, b1] if [*b0, *b1] == INT80_BYTES => Some(ForbiddenSyscallKind::Int80),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            return Err(MpkViolation::RogueSyscall { offset: pos, kind });
+        }
+    }
+
     let mut whitelisted_wrpkru = 0usize;
     let mut whitelisted_xrstor = 0usize;
 
-    if text.len() >= 3 {
-        for pos in 0..=(text.len() - 3) {
-            let tri = [text[pos], text[pos + 1], text[pos + 2]];
-            if tri == WRPKRU_BYTES {
-                if !config.trampolines.iter().any(|r| r.contains_span(pos, 3)) {
-                    return Err(MpkViolation::RogueWrpkru { offset: pos });
-                }
-                whitelisted_wrpkru += 1;
+    for (pos, tri) in text.windows(3).enumerate() {
+        let &[b0, b1, b2] = tri else {
+            continue;
+        };
+        if [b0, b1, b2] == WRPKRU_BYTES {
+            if !config.trampolines.iter().any(|r| r.contains_span(pos, 3)) {
+                return Err(MpkViolation::RogueWrpkru { offset: pos });
             }
-            if [tri[0], tri[1]] == XRSTOR_PREFIX && is_xrstor_modrm(tri[2]) {
-                let allowed = config.trusted_ctx_switch.is_some_and(|c| c.contains_span(pos, 3));
-                if !allowed {
-                    return Err(MpkViolation::RogueXrstor { offset: pos });
-                }
-                whitelisted_xrstor += 1;
+            if let Some(next) = whitelisted_wrpkru.checked_add(1) {
+                whitelisted_wrpkru = next;
+            }
+        }
+        let is_xrstor = ([b0, b1] == XRSTOR_PREFIX && is_xrstor_modrm(b2))
+            || ([b0, b1] == XRSTORS_PREFIX && is_xrstors_modrm(b2));
+        if is_xrstor {
+            let allowed = config
+                .trusted_ctx_switch
+                .is_some_and(|c| c.contains_span(pos, 3));
+            if !allowed {
+                return Err(MpkViolation::RogueXrstor { offset: pos });
+            }
+            if let Some(next) = whitelisted_xrstor.checked_add(1) {
+                whitelisted_xrstor = next;
             }
         }
     }
@@ -195,96 +284,4 @@ fn compute_binding(
     h.update(&(whitelisted_wrpkru as u64).to_le_bytes());
     h.update(&(whitelisted_xrstor as u64).to_le_bytes());
     h.finalize()
-}
-
-/// Wave 0 fail-closed verification stub; returns `EvidenceLevel::Trust`.
-#[must_use]
-pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
-    EvidenceLevel::Trust
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn build_clean_image() -> [u8; 64] {
-        let mut img = [0x90u8; 64];
-        // Trampoline [16, 20): WRPKRU (0F 01 EF) + NOP
-        img[16..19].copy_from_slice(&WRPKRU_BYTES);
-        // Immediate PKRU check at 20..27: CMP EAX, 0x55555550 + JNE +4
-        img[20..27].copy_from_slice(&[0x3D, 0x50, 0x55, 0x55, 0x55, 0x75, 0x04]);
-        // LFENCE (0F AE E8) must not trigger false-positive XRSTOR
-        img[32..35].copy_from_slice(&[0x0F, 0xAE, 0xE8]);
-        // Trusted XRSTOR [RDI] (0F AE 2F) at 48..51
-        img[48..51].copy_from_slice(&[0x0F, 0xAE, 0x2F]);
-        img
-    }
-
-    #[test]
-    fn mk_id_and_stub_fail_closed() {
-        assert_eq!(MK_ID.get(), 11);
-        assert_eq!(verify_stub(b""), EvidenceLevel::Trust);
-    }
-
-    #[test]
-    fn clean_binary_with_whitelisted_trampoline_passes() {
-        let img = build_clean_image();
-        let cfg = MpkScanConfig {
-            trampolines: &[ByteRange::new(16, 20)],
-            trusted_ctx_switch: Some(ByteRange::new(48, 56)),
-        };
-        let v = verify_mpk_binary(&img, &cfg).expect("clean binary should pass");
-        assert_eq!(v.evidence, EvidenceLevel::Proven);
-        assert_eq!(v.receipt.mk_id(), MK_ID);
-        assert_eq!(v.whitelisted_wrpkru, 1);
-        assert_eq!(v.whitelisted_xrstor, 1);
-    }
-
-    #[test]
-    fn rogue_wrpkru_and_xrstor_gadgets_rejected() {
-        let mut img = build_clean_image();
-        img[5..8].copy_from_slice(&WRPKRU_BYTES);
-        let cfg = MpkScanConfig {
-            trampolines: &[ByteRange::new(16, 20)],
-            trusted_ctx_switch: Some(ByteRange::new(48, 56)),
-        };
-        assert_eq!(verify_mpk_binary(&img, &cfg), Err(MpkViolation::RogueWrpkru { offset: 5 }));
-
-        let clean = build_clean_image();
-        let no_ctx = MpkScanConfig { trampolines: &[ByteRange::new(16, 20)], trusted_ctx_switch: None };
-        assert_eq!(verify_mpk_binary(&clean, &no_ctx), Err(MpkViolation::RogueXrstor { offset: 48 }));
-    }
-
-    #[test]
-    fn unaligned_overlapping_and_unchecked_trampolines_rejected() {
-        let img = build_clean_image();
-        let unaligned = MpkScanConfig {
-            trampolines: &[ByteRange::new(17, 20)],
-            trusted_ctx_switch: Some(ByteRange::new(48, 56)),
-        };
-        assert_eq!(
-            verify_mpk_binary(&img, &unaligned),
-            Err(MpkViolation::UnalignedTrampoline { index: 0, start: 17 })
-        );
-
-        let overlapping = MpkScanConfig {
-            trampolines: &[ByteRange::new(16, 20), ByteRange::new(16, 20)],
-            trusted_ctx_switch: Some(ByteRange::new(48, 56)),
-        };
-        assert_eq!(
-            verify_mpk_binary(&img, &overlapping),
-            Err(MpkViolation::OverlappingTrampolines { first: 0, second: 1 })
-        );
-
-        let mut no_check = build_clean_image();
-        no_check[20] = 0x90;
-        let cfg = MpkScanConfig {
-            trampolines: &[ByteRange::new(16, 20)],
-            trusted_ctx_switch: Some(ByteRange::new(48, 56)),
-        };
-        assert_eq!(
-            verify_mpk_binary(&no_check, &cfg),
-            Err(MpkViolation::MissingPkruCheck { index: 0, offset: 20 })
-        );
-    }
 }

@@ -1,0 +1,37 @@
+%% Source: spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md + spec/06_VERIFICATION_AND_WALL2_TCB.md
+flowchart LR
+    HOLE["Explicit Proof / Policy Hole<br/>decide(&quot;non-linear bound&quot;) in .gift Source"]
+
+    subgraph CHECK["Wall 1 Compiler &amp; Diagnostic Plane"]
+        direction TB
+        TAG["Typed Evidence Tagging<br/>Assigns EvidenceLevel = Trust<br/>Zero Silent Coercion or Hidden Assumption"]
+        DIAG["Structured LSP / CLI Diagnostic<br/>Emits GFTSPAN1 Anchor, Goal Context<br/>and SMT Counterexample / MARCO MUS"]
+        TAG --> DIAG
+    end
+
+    subgraph RESOLVE["Three Explicit Resolution Paths"]
+        direction TB
+        R1["Path A: Discharge to Proven<br/>Add Invariant / Linear Witness<br/>Wall 2 Verifies GFC3 Certificate"]
+        R2["Path B: Bound via Dst<br/>Attach SimRuntime Property Suite<br/>Promotes Evidence to Dst Tier"]
+        R3["Path C: Keep Audited Trust<br/>Explicitly Recorded in Verdict Manifest<br/>Blocked in --strict-proven Release Gate"]
+    end
+
+    GATE["Wall 2: gift-verdict-mux<br/>Publishes Unforgeable ProfileVerdict<br/>(Proven | Dst | Trust | Rejected)"]
+
+    HOLE --> TAG
+    DIAG --> R1
+    DIAG --> R2
+    DIAG --> R3
+    R1 --> GATE
+    R2 --> GATE
+    R3 --> GATE
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+    classDef openGap fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:2px,stroke-dasharray: 5 5
+
+    class HOLE openGap
+    class TAG,DIAG,R2 zoneB
+    class R1,GATE zoneA
+    class R3 zoneC

@@ -1,5 +1,5 @@
 {
-  "source_repo_head": "94d27b90",
+  "source_repo_head": "v0.1-predecessor-baseline",
   "trust_boundary_sha256": "913455c17d21e620232d21d7c3904428ceee1e5382da99ebc1ea503a072e587a",
   "open_gaps_sha256": "a40e30f6a6bb570a8c0408e66bc95fa3bf535eca2349b9307f77e96cf09b838b",
   "boundary_manifest_sha256": "13c6683b7cf64ff430ae53174bc95065c8c5d1c939d894df9dc2d47dc6bb35ee",

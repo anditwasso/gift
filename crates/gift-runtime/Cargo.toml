@@ -1,9 +1,10 @@
 [package]
 name = "gift-runtime"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "Apache-2.0 WITH LLVM-exception"
 
 [dependencies]
 gift-ir = { path = "../gift-ir" }

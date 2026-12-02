@@ -1,0 +1,65 @@
+%% Source: docs/rfcs/RFC-004_WORLD_TEN_INDUSTRY_DOMAIN_CLOSURE.md
+flowchart TB
+    INV["14+3+2 Frozen Core Grammar (+0 Global Keywords, +0 Wall 2 TCB)<br/>Unidirectional Isolation: Zone C -&gt; Zone B -&gt; Zone A · Dual Taint Lattice (CryptoSecret vs PrivacyPhi)"]
+
+    subgraph DOMAINS["RFC-004 Ten-Industry MECE Domain Closure (D01-D10)"]
+        direction LR
+        D01["D01 Finance/Clearing<br/>Dec128 · Bitemporal · Outbox"]
+        D02["D02 Cloud/SaaS/OLAP<br/>TenantCap · Sagas · Search/CDC"]
+        D03["D03 Crypto/PQC/LangSec<br/>Secret · .text.gift_ct · Parsers"]
+        D04["D04 Embedded/Safety-Critical<br/>no_std · MMIO-SVD · RTIC-SRP"]
+        D05["D05 E-Commerce/Supply Chain<br/>HoldLease · CALM · Pricing"]
+        D06["D06 Scientific/AI Tensors<br/>TotalF64 · Tensor · AI Airlock"]
+        D07["D07 Games/Sim/DSP<br/>ECS · Audio DSP · SPIR-V/Wasm"]
+        D08["D08 Healthcare/PHI/FHIR<br/>Phi&lt;T,P&gt; · Unit · Consent/Audit"]
+        D09["D09 Telecom/eBPF/Storage<br/>PageLease · io_uring · Raft"]
+        D10["D10 Local-First/CRDT/UI<br/>Crdt · Causal UI · Wasm &lt;16 KiB"]
+    end
+
+    subgraph ZONES["Three-Zone Selective Control &amp; Capability-Gated Host Boundary"]
+        direction LR
+        ZA["Zone A: Core Decision (core_m0)<br/>Pure Total · never: CowClone · &lt;=16 KiB Stack<br/>std.decimal · std.unit · std.outcome4 · std.crypto · std.bounded"]
+        ZB["Zone B: Managed Workflows (dist_m2)<br/>Effect Rows (by Port) · PersistedCPS · BufLease<br/>std.tx · std.outbox · std.auth · std.cron · std.observe · std.reconcile"]
+        ZCS["Zone C-Safe: Managed Host Adapters<br/>Untrusted&lt;T&gt; Ingress · Panic Firewall (Outcome4.HALT)<br/>std.http · std.tls · std.sql · std.fs · std.json · std.ai"]
+        ZCU["Zone C-UnsafeFFI: Quarantined Native/HW Ports<br/>Wasm-Det SFI · MPK+Seccomp · SVD MMIO · Panic Firewall<br/>std.mmio · DPDK/io_uring · Vulkan/Audio · HSM/PQC Wheels"]
+    end
+
+    subgraph VERIFY["Air-Gapped Wall 2 TCB (+0 Crates, +0 SLOC) &amp; Shared Library Extensions"]
+        direction LR
+        W2["Wall 2 Verifier (15 Crates · 0 External Deps)<br/>GFC3-v1 · src-za · memir · crypto-ct · mmio-svd · rtic-srp · gpu-spirv · mpk-x86 · mach-*"]
+        EXT["Zero-Keyword Tier-1 Library Extensions (Planned)<br/>Bitemporal&lt;T&gt; · HoldLease&lt;Q&gt; · Phi&lt;T,P&gt; · Tensor · Crdt&lt;S&gt; · PageLease · std.search/analytics/cdc"]
+    end
+
+    INV --> D01
+    INV --> D02
+    INV --> D03
+    INV --> D04
+    INV --> D05
+    INV --> D06
+    INV --> D07
+    INV --> D08
+    INV --> D09
+    INV --> D10
+
+    D01 & D03 & D04 & D06 & D07 & D08 --> ZA
+    D01 & D02 & D05 & D08 & D09 & D10 --> ZB
+    D02 & D05 & D06 & D08 & D10 --> ZCS
+    D03 & D04 & D07 & D09 --> ZCU
+
+    ZCU -. "Untrusted&lt;T&gt; + S1 GFPORT1" .-> ZB
+    ZCS -. "Untrusted&lt;T&gt; + S1 GFPORT1" .-> ZB
+    ZB -->|"Validated Pure Values"| ZA
+    ZA -->|"GFC3-v1 + Receipts"| W2
+    ZB -. "Additive Pure-Library Extensions" .-> EXT
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+    classDef danger fill:#FFEBEE,stroke:#C62828,color:#B71C1C,stroke-width:2px
+    classDef openGap fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:2px,stroke-dasharray: 5 5
+
+    class INV,ZA,W2 zoneA
+    class D01,D02,D03,D04,D05,D06,D07,D08,D09,D10,ZB zoneB
+    class ZCS zoneC
+    class ZCU danger
+    class EXT openGap

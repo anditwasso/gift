@@ -1,17 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.reconcile — Three-way ledger reconciliation sagas
 /// Zone: ZoneB | Capability: AllowFs
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type ReconcileHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `LedgerTriplet`.
+type LedgerTriplet {
+  internal_cents: Int
+  gateway_cents: Int
+  bank_cents: Int
+  tolerance_cents: Int
 }
 
+/// Saga state codes: 0 = Running, 1 = Committed, 2 = Compensating, 3 = Compensated, 4 = Failed.
+type SagaStep {
+  saga_id: Int
+  step_index: Int
+  total_steps: Int
+  state: Int
+  compensated_steps: Int
+}
+
+/// Action codes: 0 = Matched, 1 = InvestigateGatewayDiff, 2 = InvestigateBankDiff, 3 = EscalateBothDiffs.
+type ReconcileVerdict {
+  matched: Bool
+  internal_gateway_diff: Int
+  gateway_bank_diff: Int
+  action_code: Int
+}
+
+/// Capability port `ReconcilePort`.
 port ReconcilePort {
-  fn version() -> I64
-  fn check_ready(h: ReconcileHandle) -> Bool
+  /// Port operation `load_triplet`.
+  fn load_triplet(batch_id: Int) -> LedgerTriplet
+  /// Port operation `record_discrepancy`.
+  fn record_discrepancy(batch_id: Int, verdict: ReconcileVerdict) -> Bool
+  /// Port operation `advance_saga`.
+  fn advance_saga(saga: SagaStep) -> SagaStep
+  /// Port operation `trigger_compensation`.
+  fn trigger_compensation(saga_id: Int) -> SagaStep
 }
 
-fn default_handle() -> ReconcileHandle {
-  ReconcileHandle { id: 1, epoch: 1 }
+/// Returns the non-negative absolute difference between two ledger balances.
+fn abs_diff(a: Int, b: Int) -> Int {
+  bind d = when a >= b { a - b } else { b - a }
+  keep non_neg_diff: d >= 0
+  d
+}
+
+/// Returns true iff internal, gateway, and bank ledgers all agree within `tolerance_cents`.
+fn is_three_way_matched(t: LedgerTriplet) -> Bool {
+  always non_neg_tol: t.tolerance_cents >= 0
+  bind ig = abs_diff(t.internal_cents, t.gateway_cents)
+  bind gb = abs_diff(t.gateway_cents, t.bank_cents)
+  when ig > t.tolerance_cents {
+    false
+  } else {
+    gb <= t.tolerance_cents
+  }
+}
+
+/// Evaluates a three-way ledger triplet and classifies any reconciliation mismatch.
+fn evaluate_triplet(t: LedgerTriplet) -> ReconcileVerdict {
+  always non_neg_tol: t.tolerance_cents >= 0
+  bind ig = abs_diff(t.internal_cents, t.gateway_cents)
+  bind gb = abs_diff(t.gateway_cents, t.bank_cents)
+  when ig <= t.tolerance_cents {
+    when gb <= t.tolerance_cents {
+      ReconcileVerdict { matched: true, internal_gateway_diff: ig, gateway_bank_diff: gb, action_code: 0 }
+    } else {
+      ReconcileVerdict { matched: false, internal_gateway_diff: ig, gateway_bank_diff: gb, action_code: 2 }
+    }
+  } else when gb <= t.tolerance_cents {
+    ReconcileVerdict { matched: false, internal_gateway_diff: ig, gateway_bank_diff: gb, action_code: 1 }
+  } else {
+    ReconcileVerdict { matched: false, internal_gateway_diff: ig, gateway_bank_diff: gb, action_code: 3 }
+  }
+}
+
+/// Returns true iff transitioning a saga from `from_state` to `to_state` is legal.
+fn can_transition_saga(from_state: Int, to_state: Int) -> Bool {
+  when from_state == 0 {
+    when to_state == 1 { true } else { to_state == 2 }
+  } else when from_state == 2 {
+    when to_state == 3 { true } else { to_state == 4 }
+  } else {
+    false
+  }
+}
+
+/// Initiates compensation on a Running saga.
+fn begin_compensation(saga: SagaStep) -> SagaStep {
+  always must_be_running: saga.state == 0
+  always valid_progress: saga.step_index >= 0
+  never already_terminal: saga.state == 1
+  bind next = SagaStep {
+    saga_id: saga.saga_id,
+    step_index: saga.step_index,
+    total_steps: saga.total_steps,
+    state: 2,
+    compensated_steps: saga.compensated_steps
+  }
+  keep is_compensating: next.state == 2
+  next
+}
+
+/// Applies one compensation step, transitioning to Compensated once all executed steps are undone.
+fn apply_compensation_step(saga: SagaStep) -> SagaStep {
+  always must_be_compensating: saga.state == 2
+  always pending_undo: saga.compensated_steps < saga.step_index
+  never over_compensated: saga.compensated_steps >= saga.step_index
+  bind next_comp = saga.compensated_steps + 1
+  bind next_state = when next_comp == saga.step_index { 3 } else { 2 }
+  bind next = SagaStep {
+    saga_id: saga.saga_id,
+    step_index: saga.step_index,
+    total_steps: saga.total_steps,
+    state: next_state,
+    compensated_steps: next_comp
+  }
+  keep bounded_comp: next.compensated_steps <= next.step_index
+  next
 }

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
 //! Zero-`Pin` linear completion-based async I/O (`BufLease`, `OrphanDmaTable`) and
 //! `Disjoint Fork-Join` partition verification (`DisjointPartition`).
@@ -19,8 +20,17 @@ pub const DEFAULT_CACHE_LINE_SIZE: usize = 64;
 pub struct BufLeaseId(pub u64);
 
 impl BufLeaseId {
-    #[must_use] pub const fn new(id: u64) -> Self { Self(id) }
-    #[must_use] pub const fn raw(self) -> u64 { self.0 }
+    /// Creates a new [`BufLeaseId`] wrapping the raw numeric identifier `id`.
+    #[must_use]
+    pub const fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    /// Returns the underlying raw `u64` identifier.
+    #[must_use]
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
 }
 
 impl fmt::Display for BufLeaseId {
@@ -39,9 +49,19 @@ pub enum LeaseState {
 }
 
 impl LeaseState {
-    #[must_use] pub const fn is_user_owned(self) -> bool { matches!(self, Self::UserOwned) }
-    #[must_use] pub const fn is_kernel_custody(self) -> bool {
-        matches!(self, Self::SubmittedToKernel { .. } | Self::OrphanedPendingCqe { .. })
+    /// Returns `true` if the lease is currently owned by user-space.
+    #[must_use]
+    pub const fn is_user_owned(self) -> bool {
+        matches!(self, Self::UserOwned)
+    }
+
+    /// Returns `true` if the lease is currently held by the kernel ring.
+    #[must_use]
+    pub const fn is_kernel_custody(self) -> bool {
+        matches!(
+            self,
+            Self::SubmittedToKernel { .. } | Self::OrphanedPendingCqe { .. }
+        )
     }
 
     fn require_user_owned(
@@ -51,22 +71,35 @@ impl LeaseState {
     ) -> Result<(), DmaLeaseError> {
         match self {
             Self::UserOwned => Ok(()),
-            Self::SubmittedToKernel { sqe_id } => {
-                Err(DmaLeaseError::UseAfterSubmit { lease_id, sqe_id, attempted_op })
-            }
-            Self::OrphanedPendingCqe { sqe_id, cancel_sqe_id } => {
-                Err(DmaLeaseError::OrphanedInFlight { lease_id, sqe_id, cancel_sqe_id, attempted_op })
-            }
-            Self::ReturnedToPool => {
-                Err(DmaLeaseError::AlreadyReturnedToPool { lease_id, attempted_op })
-            }
+            Self::SubmittedToKernel { sqe_id } => Err(DmaLeaseError::UseAfterSubmit {
+                lease_id,
+                sqe_id,
+                attempted_op,
+            }),
+            Self::OrphanedPendingCqe {
+                sqe_id,
+                cancel_sqe_id,
+            } => Err(DmaLeaseError::OrphanedInFlight {
+                lease_id,
+                sqe_id,
+                cancel_sqe_id,
+                attempted_op,
+            }),
+            Self::ReturnedToPool => Err(DmaLeaseError::AlreadyReturnedToPool {
+                lease_id,
+                attempted_op,
+            }),
         }
     }
 }
 
 /// Unwind tier classification for DMA submission checks (`spec/03` §2.1 & §3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DmaUnwindTier { Strict, Iso, Adj }
+pub enum DmaUnwindTier {
+    Strict,
+    Iso,
+    Adj,
+}
 
 /// Zero-`Pin` linear buffer lease for completion-based async I/O (intentionally non-`Copy`/`Clone`).
 #[derive(Debug, PartialEq, Eq)]
@@ -79,33 +112,78 @@ pub struct BufLease {
 }
 
 impl BufLease {
+    /// Allocates a new user-owned [`BufLease`] zero-initialized to `capacity` bytes.
     #[must_use]
     pub fn new(id: BufLeaseId, capacity: usize) -> Self {
-        Self { id, capacity, state: LeaseState::UserOwned, data: vec![0u8; capacity], last_transferred: 0 }
+        Self {
+            id,
+            capacity,
+            state: LeaseState::UserOwned,
+            data: vec![0u8; capacity],
+            last_transferred: 0,
+        }
     }
 
-    #[must_use] pub const fn id(&self) -> BufLeaseId { self.id }
-    #[must_use] pub const fn capacity(&self) -> usize { self.capacity }
-    #[must_use] pub const fn state(&self) -> LeaseState { self.state }
-    #[must_use] pub const fn last_transferred(&self) -> usize { self.last_transferred }
+    /// Returns the unique [`BufLeaseId`] of this buffer lease.
+    #[must_use]
+    pub const fn id(&self) -> BufLeaseId {
+        self.id
+    }
 
+    /// Returns the fixed byte capacity of this buffer lease.
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Returns the current [`LeaseState`] of this buffer lease.
+    #[must_use]
+    pub const fn state(&self) -> LeaseState {
+        self.state
+    }
+
+    /// Returns the byte count transferred by the most recent CQE completion.
+    #[must_use]
+    pub const fn last_transferred(&self) -> usize {
+        self.last_transferred
+    }
+
+    /// Returns an immutable slice view of the buffer when user-owned.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError`] (`UseAfterSubmit`, `OrphanedInFlight`, or `AlreadyReturnedToPool`)
+    /// if the lease is not currently in [`LeaseState::UserOwned`].
     pub fn read_bytes(&self) -> Result<&[u8], DmaLeaseError> {
         self.state.require_user_owned(self.id, "read")?;
         Ok(&self.data)
     }
 
+    /// Returns a mutable slice view of the buffer when user-owned.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError`] (`UseAfterSubmit`, `OrphanedInFlight`, or `AlreadyReturnedToPool`)
+    /// if the lease is not currently in [`LeaseState::UserOwned`].
     pub fn write_bytes_mut(&mut self) -> Result<&mut [u8], DmaLeaseError> {
         self.state.require_user_owned(self.id, "write")?;
         Ok(&mut self.data)
     }
 
+    /// Copies `src` into the buffer starting at `offset` when user-owned and in bounds.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError`] if the lease is not [`LeaseState::UserOwned`], or
+    /// [`DmaLeaseError::OutOfBoundsWrite`] if `offset + src.len()` overflows or exceeds `capacity`.
     pub fn write_at(&mut self, offset: usize, src: &[u8]) -> Result<(), DmaLeaseError> {
         self.state.require_user_owned(self.id, "write")?;
-        let end = offset.checked_add(src.len()).filter(|&e| e <= self.capacity).ok_or(
-            DmaLeaseError::OutOfBoundsWrite {
-                lease_id: self.id, offset, write_len: src.len(), capacity: self.capacity,
-            },
-        )?;
+        let end = offset
+            .checked_add(src.len())
+            .filter(|&e| e <= self.capacity)
+            .ok_or(DmaLeaseError::OutOfBoundsWrite {
+                lease_id: self.id,
+                offset,
+                write_len: src.len(),
+                capacity: self.capacity,
+            })?;
         self.data[offset..end].copy_from_slice(src);
         Ok(())
     }
@@ -114,17 +192,30 @@ impl BufLease {
 /// Operation kind recorded in the deterministic SQE submission log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SqeOp {
-    DmaIo { lease_id: BufLeaseId, capacity: usize },
-    AsyncCancel { opcode: u8, target_sqe_id: u64, lease_id: BufLeaseId },
+    DmaIo {
+        lease_id: BufLeaseId,
+        capacity: usize,
+    },
+    AsyncCancel {
+        opcode: u8,
+        target_sqe_id: u64,
+        lease_id: BufLeaseId,
+    },
 }
 
 /// Deterministic audit entry for each SQE submitted to the kernel ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SqeRecord { pub sqe_id: u64, pub op: SqeOp }
+pub struct SqeRecord {
+    pub sqe_id: u64,
+    pub op: SqeOp,
+}
 
 /// Non-owning receipt returned to user-space upon transferring a [`BufLease`] to the kernel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct IoSubmission { pub lease_id: BufLeaseId, pub sqe_id: u64 }
+pub struct IoSubmission {
+    pub lease_id: BufLeaseId,
+    pub sqe_id: u64,
+}
 
 /// Receipt returned when an in-flight operation is cancelled and parked in [`OrphanDmaTable`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -138,30 +229,72 @@ pub struct CancelSubmission {
 /// Result of processing a CQE in [`OrphanDmaTable`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum CqeOutcome {
-    PartialProgress { lease_id: BufLeaseId, sqe_id: u64, bytes_transferred: usize },
-    ReturnedToUser { lease: BufLease, sqe_id: u64, bytes_transferred: usize },
+    PartialProgress {
+        lease_id: BufLeaseId,
+        sqe_id: u64,
+        bytes_transferred: usize,
+    },
+    ReturnedToUser {
+        lease: BufLease,
+        sqe_id: u64,
+        bytes_transferred: usize,
+    },
     ReclaimedOrphanToPool {
-        lease_id: BufLeaseId, sqe_id: u64, cancel_sqe_id: u64, bytes_transferred: usize,
+        lease_id: BufLeaseId,
+        sqe_id: u64,
+        cancel_sqe_id: u64,
+        bytes_transferred: usize,
     },
 }
 
 /// Error returned by [`BufLease`] and [`OrphanDmaTable`] operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DmaLeaseError {
-    DmaTierViolation { lease_id: BufLeaseId, tier: DmaUnwindTier },
-    UseAfterSubmit { lease_id: BufLeaseId, sqe_id: u64, attempted_op: &'static str },
+    DmaTierViolation {
+        lease_id: BufLeaseId,
+        tier: DmaUnwindTier,
+    },
+    UseAfterSubmit {
+        lease_id: BufLeaseId,
+        sqe_id: u64,
+        attempted_op: &'static str,
+    },
     OrphanedInFlight {
-        lease_id: BufLeaseId, sqe_id: u64, cancel_sqe_id: u64, attempted_op: &'static str,
+        lease_id: BufLeaseId,
+        sqe_id: u64,
+        cancel_sqe_id: u64,
+        attempted_op: &'static str,
     },
-    AlreadyReturnedToPool { lease_id: BufLeaseId, attempted_op: &'static str },
-    DuplicateActiveLease { lease_id: BufLeaseId, state: LeaseState },
-    UnknownSqe { sqe_id: u64 },
-    AlreadyOrphaned { sqe_id: u64, cancel_sqe_id: u64 },
-    DuplicateCqe { sqe_id: u64 },
+    AlreadyReturnedToPool {
+        lease_id: BufLeaseId,
+        attempted_op: &'static str,
+    },
+    DuplicateActiveLease {
+        lease_id: BufLeaseId,
+        state: LeaseState,
+    },
+    UnknownSqe {
+        sqe_id: u64,
+    },
+    AlreadyOrphaned {
+        sqe_id: u64,
+        cancel_sqe_id: u64,
+    },
+    DuplicateCqe {
+        sqe_id: u64,
+    },
     TransferExceedsCapacity {
-        lease_id: BufLeaseId, sqe_id: u64, bytes_transferred: usize, capacity: usize,
+        lease_id: BufLeaseId,
+        sqe_id: u64,
+        bytes_transferred: usize,
+        capacity: usize,
     },
-    OutOfBoundsWrite { lease_id: BufLeaseId, offset: usize, write_len: usize, capacity: usize },
+    OutOfBoundsWrite {
+        lease_id: BufLeaseId,
+        offset: usize,
+        write_len: usize,
+        capacity: usize,
+    },
     SequenceOverflow,
 }
 
@@ -180,14 +313,23 @@ pub struct OrphanDmaTable {
 }
 
 impl OrphanDmaTable {
-    #[must_use] pub fn new() -> Self { Self::default() }
+    /// Creates an empty [`OrphanDmaTable`] with zero active submissions.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
 
+    /// Allocates a fresh [`BufLease`] of `capacity` bytes registered as [`LeaseState::UserOwned`].
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError::SequenceOverflow`] if the lease ID counter saturates `u64::MAX`.
     pub fn allocate_lease(&mut self, capacity: usize) -> Result<BufLease, DmaLeaseError> {
         let lease_id = BufLeaseId(Self::next_seq(&mut self.next_lease_id)?);
         self.lease_states.insert(lease_id, LeaseState::UserOwned);
         Ok(BufLease::new(lease_id, capacity))
     }
 
+    /// Pops and resets a reclaimed [`BufLease`] from the internal buffer pool, if available.
     #[must_use]
     pub fn acquire_from_pool(&mut self) -> Option<BufLease> {
         let mut lease = self.pool.pop()?;
@@ -196,54 +338,116 @@ impl OrphanDmaTable {
         Some(lease)
     }
 
+    /// Submits `lease` to the kernel I/O ring under the default [`DmaUnwindTier::Adj`] tier.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError`] if `lease` is not user-owned, is already tracked in non-user
+    /// custody, or if the SQE sequence counter overflows.
     pub fn submit_lease(&mut self, lease: BufLease) -> Result<IoSubmission, DmaLeaseError> {
         self.submit_lease_in_tier(lease, DmaUnwindTier::Adj)
     }
 
+    /// Submits `lease` to the kernel I/O ring after verifying `tier == DmaUnwindTier::Adj`.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError::DmaTierViolation`] if `tier != DmaUnwindTier::Adj`,
+    /// [`DmaLeaseError::DuplicateActiveLease`] or a custody error if `lease` is not user-owned,
+    /// or [`DmaLeaseError::SequenceOverflow`] if the SQE ID counter overflows.
     pub fn submit_lease_in_tier(
         &mut self,
         mut lease: BufLease,
         tier: DmaUnwindTier,
     ) -> Result<IoSubmission, DmaLeaseError> {
         if tier != DmaUnwindTier::Adj {
-            return Err(DmaLeaseError::DmaTierViolation { lease_id: lease.id, tier });
+            return Err(DmaLeaseError::DmaTierViolation {
+                lease_id: lease.id,
+                tier,
+            });
         }
         lease.state.require_user_owned(lease.id, "submit")?;
         if let Some(&state) = self.lease_states.get(&lease.id)
             && !state.is_user_owned()
         {
-            return Err(DmaLeaseError::DuplicateActiveLease { lease_id: lease.id, state });
+            return Err(DmaLeaseError::DuplicateActiveLease {
+                lease_id: lease.id,
+                state,
+            });
         }
 
         let sqe_id = Self::next_seq(&mut self.next_sqe_id)?;
         let (lease_id, capacity) = (lease.id, lease.capacity);
         self.transition_lease(&mut lease, LeaseState::SubmittedToKernel { sqe_id });
         self.in_flight.insert(sqe_id, lease);
-        self.sqe_log.push(SqeRecord { sqe_id, op: SqeOp::DmaIo { lease_id, capacity } });
+        self.sqe_log.push(SqeRecord {
+            sqe_id,
+            op: SqeOp::DmaIo { lease_id, capacity },
+        });
         Ok(IoSubmission { lease_id, sqe_id })
     }
 
+    /// Cancels an in-flight SQE and moves its [`BufLease`] into orphan custody until CQE.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError::AlreadyOrphaned`] if `sqe_id` was already cancelled,
+    /// [`DmaLeaseError::UnknownSqe`] if `sqe_id` is not in flight, or
+    /// [`DmaLeaseError::SequenceOverflow`] if the SQE ID counter overflows.
     pub fn cancel_in_flight(&mut self, sqe_id: u64) -> Result<CancelSubmission, DmaLeaseError> {
         if let Some(&(_, cancel_sqe_id)) = self.orphaned.get(&sqe_id) {
-            return Err(DmaLeaseError::AlreadyOrphaned { sqe_id, cancel_sqe_id });
+            return Err(DmaLeaseError::AlreadyOrphaned {
+                sqe_id,
+                cancel_sqe_id,
+            });
         }
-        let mut lease = self.in_flight.remove(&sqe_id).ok_or(DmaLeaseError::UnknownSqe { sqe_id })?;
+        let mut lease = self
+            .in_flight
+            .remove(&sqe_id)
+            .ok_or(DmaLeaseError::UnknownSqe { sqe_id })?;
         let cancel_sqe_id = Self::next_seq(&mut self.next_sqe_id)?;
         let lease_id = lease.id;
 
-        self.transition_lease(&mut lease, LeaseState::OrphanedPendingCqe { sqe_id, cancel_sqe_id });
+        self.transition_lease(
+            &mut lease,
+            LeaseState::OrphanedPendingCqe {
+                sqe_id,
+                cancel_sqe_id,
+            },
+        );
         self.orphaned.insert(sqe_id, (lease, cancel_sqe_id));
         self.sqe_log.push(SqeRecord {
             sqe_id: cancel_sqe_id,
-            op: SqeOp::AsyncCancel { opcode: IORING_OP_ASYNC_CANCEL, target_sqe_id: sqe_id, lease_id },
+            op: SqeOp::AsyncCancel {
+                opcode: IORING_OP_ASYNC_CANCEL,
+                target_sqe_id: sqe_id,
+                lease_id,
+            },
         });
-        Ok(CancelSubmission { lease_id, target_sqe_id: sqe_id, cancel_sqe_id, opcode: IORING_OP_ASYNC_CANCEL })
+        Ok(CancelSubmission {
+            lease_id,
+            target_sqe_id: sqe_id,
+            cancel_sqe_id,
+            opcode: IORING_OP_ASYNC_CANCEL,
+        })
     }
 
-    pub fn complete_cqe(&mut self, sqe_id: u64, bytes_transferred: usize) -> Result<CqeOutcome, DmaLeaseError> {
+    /// Completes a terminal CQE for `sqe_id` with zero flags.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError::DuplicateCqe`], [`DmaLeaseError::UnknownSqe`], or
+    /// [`DmaLeaseError::TransferExceedsCapacity`] if validation fails.
+    pub fn complete_cqe(
+        &mut self,
+        sqe_id: u64,
+        bytes_transferred: usize,
+    ) -> Result<CqeOutcome, DmaLeaseError> {
         self.complete_cqe_with_flags(sqe_id, bytes_transferred, 0)
     }
 
+    /// Processes a kernel CQE for `sqe_id` with raw `cqe_flags` (handling `IORING_CQE_F_MORE`).
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError::DuplicateCqe`] if `sqe_id` already completed,
+    /// [`DmaLeaseError::UnknownSqe`] if `sqe_id` is not active or orphaned, or
+    /// [`DmaLeaseError::TransferExceedsCapacity`] if `bytes_transferred` exceeds lease capacity.
     pub fn complete_cqe_with_flags(
         &mut self,
         sqe_id: u64,
@@ -256,42 +460,76 @@ impl OrphanDmaTable {
         let is_more = (cqe_flags & IORING_CQE_F_MORE) != 0;
 
         if let Some(lease) = self.in_flight.get_mut(&sqe_id) {
-            if let Some(partial) = Self::record_cqe_progress(lease, sqe_id, bytes_transferred, is_more)? {
+            if let Some(partial) =
+                Self::record_cqe_progress(lease, sqe_id, bytes_transferred, is_more)?
+            {
                 return Ok(partial);
             }
-            let mut lease = self.in_flight.remove(&sqe_id).ok_or(DmaLeaseError::UnknownSqe { sqe_id })?;
+            let mut lease = self
+                .in_flight
+                .remove(&sqe_id)
+                .ok_or(DmaLeaseError::UnknownSqe { sqe_id })?;
             self.transition_lease(&mut lease, LeaseState::UserOwned);
             self.completed_sqes.insert(sqe_id);
-            return Ok(CqeOutcome::ReturnedToUser { lease, sqe_id, bytes_transferred });
+            return Ok(CqeOutcome::ReturnedToUser {
+                lease,
+                sqe_id,
+                bytes_transferred,
+            });
         }
 
         if let Some((lease, _)) = self.orphaned.get_mut(&sqe_id) {
-            if let Some(partial) = Self::record_cqe_progress(lease, sqe_id, bytes_transferred, is_more)? {
+            if let Some(partial) =
+                Self::record_cqe_progress(lease, sqe_id, bytes_transferred, is_more)?
+            {
                 return Ok(partial);
             }
-            let (lease, cancel_sqe_id) =
-                self.orphaned.remove(&sqe_id).ok_or(DmaLeaseError::UnknownSqe { sqe_id })?;
+            let (lease, cancel_sqe_id) = self
+                .orphaned
+                .remove(&sqe_id)
+                .ok_or(DmaLeaseError::UnknownSqe { sqe_id })?;
             let lease_id = lease.id;
             self.completed_sqes.insert(sqe_id);
             self.park_in_pool(lease);
             return Ok(CqeOutcome::ReclaimedOrphanToPool {
-                lease_id, sqe_id, cancel_sqe_id, bytes_transferred,
+                lease_id,
+                sqe_id,
+                cancel_sqe_id,
+                bytes_transferred,
             });
         }
 
         Err(DmaLeaseError::UnknownSqe { sqe_id })
     }
 
+    /// Verifies that `lease_id` is in [`LeaseState::UserOwned`] before a user-space read.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError`] if `lease_id` is currently in kernel custody or returned to pool.
     pub fn check_user_read(&self, lease_id: BufLeaseId) -> Result<(), DmaLeaseError> {
         self.check_user_access(lease_id, "read")
     }
+
+    /// Verifies that `lease_id` is in [`LeaseState::UserOwned`] before a user-space write.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError`] if `lease_id` is currently in kernel custody or returned to pool.
     pub fn check_user_write(&self, lease_id: BufLeaseId) -> Result<(), DmaLeaseError> {
         self.check_user_access(lease_id, "write")
     }
+
+    /// Verifies that `lease_id` is in [`LeaseState::UserOwned`] before releasing or freeing.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError`] if `lease_id` is currently in kernel custody or already freed.
     pub fn check_user_free(&self, lease_id: BufLeaseId) -> Result<(), DmaLeaseError> {
         self.check_user_access(lease_id, "free")
     }
 
+    /// Releases a user-owned [`BufLease`] back into the internal buffer pool.
+    ///
+    /// # Errors
+    /// Returns [`DmaLeaseError`] if `lease` is not currently in [`LeaseState::UserOwned`].
     pub fn release_user_lease(&mut self, lease: BufLease) -> Result<BufLeaseId, DmaLeaseError> {
         lease.state.require_user_owned(lease.id, "free")?;
         self.check_user_access(lease.id, "free")?;
@@ -300,16 +538,40 @@ impl OrphanDmaTable {
         Ok(id)
     }
 
-    #[must_use] pub fn lease_state(&self, lease_id: BufLeaseId) -> Option<LeaseState> {
+    /// Returns the tracked [`LeaseState`] for `lease_id`, if known.
+    #[must_use]
+    pub fn lease_state(&self, lease_id: BufLeaseId) -> Option<LeaseState> {
         self.lease_states.get(&lease_id).copied()
     }
-    #[must_use] pub fn in_flight_count(&self) -> usize { self.in_flight.len() }
-    #[must_use] pub fn orphan_count(&self) -> usize { self.orphaned.len() }
-    #[must_use] pub fn pool_len(&self) -> usize { self.pool.len() }
-    #[must_use] pub fn sqe_log(&self) -> &[SqeRecord] { &self.sqe_log }
+
+    /// Returns the number of active in-flight SQE submissions.
+    #[must_use]
+    pub fn in_flight_count(&self) -> usize {
+        self.in_flight.len()
+    }
+
+    /// Returns the number of cancelled submissions awaiting terminal CQE in orphan custody.
+    #[must_use]
+    pub fn orphan_count(&self) -> usize {
+        self.orphaned.len()
+    }
+
+    /// Returns the number of reclaimed leases currently parked in the buffer pool.
+    #[must_use]
+    pub fn pool_len(&self) -> usize {
+        self.pool.len()
+    }
+
+    /// Returns the ordered audit log of submitted SQE records.
+    #[must_use]
+    pub fn sqe_log(&self) -> &[SqeRecord] {
+        &self.sqe_log
+    }
 
     fn next_seq(counter: &mut u64) -> Result<u64, DmaLeaseError> {
-        let next = counter.checked_add(1).ok_or(DmaLeaseError::SequenceOverflow)?;
+        let next = counter
+            .checked_add(1)
+            .ok_or(DmaLeaseError::SequenceOverflow)?;
         *counter = next;
         Ok(next)
     }
@@ -332,16 +594,25 @@ impl OrphanDmaTable {
     ) -> Result<Option<CqeOutcome>, DmaLeaseError> {
         if bytes_transferred > lease.capacity {
             return Err(DmaLeaseError::TransferExceedsCapacity {
-                lease_id: lease.id, sqe_id, bytes_transferred, capacity: lease.capacity,
+                lease_id: lease.id,
+                sqe_id,
+                bytes_transferred,
+                capacity: lease.capacity,
             });
         }
         lease.last_transferred = bytes_transferred;
         Ok(is_more.then_some(CqeOutcome::PartialProgress {
-            lease_id: lease.id, sqe_id, bytes_transferred,
+            lease_id: lease.id,
+            sqe_id,
+            bytes_transferred,
         }))
     }
 
-    fn check_user_access(&self, lease_id: BufLeaseId, op: &'static str) -> Result<(), DmaLeaseError> {
+    fn check_user_access(
+        &self,
+        lease_id: BufLeaseId,
+        op: &'static str,
+    ) -> Result<(), DmaLeaseError> {
         self.lease_states
             .get(&lease_id)
             .copied()
@@ -352,13 +623,33 @@ impl OrphanDmaTable {
 
 /// Half-open byte sub-range `[start, end)` of a buffer for `Disjoint Fork-Join`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BufferRange { pub start: usize, pub end: usize }
+pub struct BufferRange {
+    pub start: usize,
+    pub end: usize,
+}
 
 impl BufferRange {
-    #[must_use] pub const fn new(start: usize, end: usize) -> Self { Self { start, end } }
-    #[must_use] pub const fn len(self) -> usize { self.end.saturating_sub(self.start) }
-    #[must_use] pub const fn is_empty(self) -> bool { self.start >= self.end }
-    #[must_use] pub const fn is_disjoint_from(self, other: Self) -> bool {
+    /// Constructs a half-open byte range `[start, end)`.
+    #[must_use]
+    pub const fn new(start: usize, end: usize) -> Self {
+        Self { start, end }
+    }
+
+    /// Returns the byte length of the range (`0` if `start >= end`).
+    #[must_use]
+    pub const fn len(self) -> usize {
+        self.end.saturating_sub(self.start)
+    }
+
+    /// Returns `true` if the range contains zero bytes (`start >= end`).
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.start >= self.end
+    }
+
+    /// Returns `true` if `self` and `other` do not overlap.
+    #[must_use]
+    pub const fn is_disjoint_from(self, other: Self) -> bool {
         self.end <= other.start || other.end <= self.start
     }
 }
@@ -374,14 +665,33 @@ pub struct FalseSharingWarning {
 /// Error returned when a `Disjoint Fork-Join` partition proof fails (`E-MEM-DISJOINT-FAIL`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DisjointPartitionError {
-    InvertedRange { branch_index: usize, start: usize, end: usize },
-    OutOfBounds { branch_index: usize, range: BufferRange, buffer_len: usize },
-    OverlappingRanges {
-        left_branch: usize, left: BufferRange, right_branch: usize, right: BufferRange,
+    InvertedRange {
+        branch_index: usize,
+        start: usize,
+        end: usize,
     },
-    LeaseNotUserOwned { lease_id: BufLeaseId, state: LeaseState },
-    BufferLengthMismatch { expected: usize, actual: usize },
-    InvalidCacheLineSize { cache_line_size: usize },
+    OutOfBounds {
+        branch_index: usize,
+        range: BufferRange,
+        buffer_len: usize,
+    },
+    OverlappingRanges {
+        left_branch: usize,
+        left: BufferRange,
+        right_branch: usize,
+        right: BufferRange,
+    },
+    LeaseNotUserOwned {
+        lease_id: BufLeaseId,
+        state: LeaseState,
+    },
+    BufferLengthMismatch {
+        expected: usize,
+        actual: usize,
+    },
+    InvalidCacheLineSize {
+        cache_line_size: usize,
+    },
 }
 
 /// Verified non-overlapping `[start, end)` partition of a buffer for `Disjoint Fork-Join`.
@@ -393,10 +703,24 @@ pub struct DisjointPartition {
 }
 
 impl DisjointPartition {
-    pub fn verify(buffer_len: usize, ranges: &[BufferRange]) -> Result<Self, DisjointPartitionError> {
+    /// Verifies that `ranges` are valid, in-bounds, and pairwise disjoint over `buffer_len`
+    /// using [`DEFAULT_CACHE_LINE_SIZE`] for false-sharing detection.
+    ///
+    /// # Errors
+    /// Returns [`DisjointPartitionError`] (`InvertedRange`, `OutOfBounds`, or `OverlappingRanges`)
+    /// if any range is invalid or overlaps another range.
+    pub fn verify(
+        buffer_len: usize,
+        ranges: &[BufferRange],
+    ) -> Result<Self, DisjointPartitionError> {
         Self::verify_with_cache_line(buffer_len, ranges, DEFAULT_CACHE_LINE_SIZE)
     }
 
+    /// Verifies `ranges` over `buffer_len` using an explicit `cache_line_size` in bytes.
+    ///
+    /// # Errors
+    /// Returns [`DisjointPartitionError::InvalidCacheLineSize`] if `cache_line_size == 0`, or
+    /// `InvertedRange`, `OutOfBounds`, or `OverlappingRanges` if any range fails validation.
     pub fn verify_with_cache_line(
         buffer_len: usize,
         ranges: &[BufferRange],
@@ -408,11 +732,17 @@ impl DisjointPartition {
         for (branch_index, &range) in ranges.iter().enumerate() {
             if range.start > range.end {
                 return Err(DisjointPartitionError::InvertedRange {
-                    branch_index, start: range.start, end: range.end,
+                    branch_index,
+                    start: range.start,
+                    end: range.end,
                 });
             }
             if range.end > buffer_len {
-                return Err(DisjointPartitionError::OutOfBounds { branch_index, range, buffer_len });
+                return Err(DisjointPartitionError::OutOfBounds {
+                    branch_index,
+                    range,
+                    buffer_len,
+                });
             }
         }
 
@@ -421,7 +751,10 @@ impl DisjointPartition {
             let ((left_branch, left), (right_branch, right)) = (pair[0], pair[1]);
             if !left.is_disjoint_from(right) {
                 return Err(DisjointPartitionError::OverlappingRanges {
-                    left_branch, left, right_branch, right,
+                    left_branch,
+                    left,
+                    right_branch,
+                    right,
                 });
             }
         }
@@ -436,35 +769,70 @@ impl DisjointPartition {
                 let cache_line = range.start / cache_line_size;
                 if (prev.end - 1) / cache_line_size == cache_line {
                     false_sharing_warnings.push(FalseSharingWarning {
-                        left_branch, right_branch: branch, cache_line,
+                        left_branch,
+                        right_branch: branch,
+                        cache_line,
                     });
                 }
             }
             prev_non_empty = Some((branch, range));
         }
 
-        Ok(Self { buffer_len, ranges: ranges.to_vec(), false_sharing_warnings })
+        Ok(Self {
+            buffer_len,
+            ranges: ranges.to_vec(),
+            false_sharing_warnings,
+        })
     }
 
-    pub fn verify_lease(lease: &BufLease, ranges: &[BufferRange]) -> Result<Self, DisjointPartitionError> {
+    /// Verifies a disjoint partition over a user-owned [`BufLease`].
+    ///
+    /// # Errors
+    /// Returns [`DisjointPartitionError::LeaseNotUserOwned`] if `lease` is not user-owned,
+    /// or [`DisjointPartitionError`] if `ranges` fail bounds or disjointness checks.
+    pub fn verify_lease(
+        lease: &BufLease,
+        ranges: &[BufferRange],
+    ) -> Result<Self, DisjointPartitionError> {
         if !lease.state().is_user_owned() {
             return Err(DisjointPartitionError::LeaseNotUserOwned {
-                lease_id: lease.id(), state: lease.state(),
+                lease_id: lease.id(),
+                state: lease.state(),
             });
         }
         Self::verify(lease.capacity(), ranges)
     }
 
-    #[must_use] pub const fn buffer_len(&self) -> usize { self.buffer_len }
-    #[must_use] pub fn ranges(&self) -> &[BufferRange] { &self.ranges }
-    #[must_use] pub fn false_sharing_warnings(&self) -> &[FalseSharingWarning] {
+    /// Returns the total buffer length in bytes covered by this partition.
+    #[must_use]
+    pub const fn buffer_len(&self) -> usize {
+        self.buffer_len
+    }
+
+    /// Returns the ordered slice of verified [`BufferRange`] partitions.
+    #[must_use]
+    pub fn ranges(&self) -> &[BufferRange] {
+        &self.ranges
+    }
+
+    /// Returns any advisory [`FalseSharingWarning`] diagnostics detected across cache lines.
+    #[must_use]
+    pub fn false_sharing_warnings(&self) -> &[FalseSharingWarning] {
         &self.false_sharing_warnings
     }
 
-    pub fn split_mut<'a>(&self, buf: &'a mut [u8]) -> Result<Vec<&'a mut [u8]>, DisjointPartitionError> {
+    /// Splits `buf` into non-overlapping mutable sub-slices matching `self.ranges()` order.
+    ///
+    /// # Errors
+    /// Returns [`DisjointPartitionError::BufferLengthMismatch`] if `buf.len() != self.buffer_len()`.
+    pub fn split_mut<'a>(
+        &self,
+        buf: &'a mut [u8],
+    ) -> Result<Vec<&'a mut [u8]>, DisjointPartitionError> {
         if buf.len() != self.buffer_len {
             return Err(DisjointPartitionError::BufferLengthMismatch {
-                expected: self.buffer_len, actual: buf.len(),
+                expected: self.buffer_len,
+                actual: buf.len(),
             });
         }
         let mut slots: Vec<Option<&'a mut [u8]>> = (0..self.ranges.len()).map(|_| None).collect();
@@ -487,162 +855,8 @@ impl DisjointPartition {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn assert_user_ops_rejected(
-        table: &OrphanDmaTable,
-        lease_id: BufLeaseId,
-        expected: impl Fn(&'static str) -> DmaLeaseError,
-    ) {
-        assert_eq!(table.check_user_read(lease_id), Err(expected("read")));
-        assert_eq!(table.check_user_write(lease_id), Err(expected("write")));
-        assert_eq!(table.check_user_free(lease_id), Err(expected("free")));
-    }
-
-    #[test]
-    fn normal_submit_and_cqe_returns_linear_ownership() {
-        let mut table = OrphanDmaTable::new();
-        let mut lease = table.allocate_lease(128).expect("allocate lease");
-        let lease_id = lease.id();
-        assert_eq!((lease.state(), table.lease_state(lease_id)), (LeaseState::UserOwned, Some(LeaseState::UserOwned)));
-
-        lease.write_at(0, b"gift-io").expect("user-owned write");
-        assert_eq!(&lease.read_bytes().expect("user-owned read")[..7], b"gift-io");
-
-        let sub = table.submit_lease(lease).expect("submit to kernel");
-        assert_eq!((sub.lease_id, sub.sqe_id, table.in_flight_count(), table.orphan_count()), (lease_id, 1, 1, 0));
-        assert_eq!(table.lease_state(lease_id), Some(LeaseState::SubmittedToKernel { sqe_id: 1 }));
-
-        let partial = table.complete_cqe_with_flags(sub.sqe_id, 32, IORING_CQE_F_MORE).expect("partial CQE");
-        assert_eq!(partial, CqeOutcome::PartialProgress { lease_id, sqe_id: 1, bytes_transferred: 32 });
-        assert_eq!(table.in_flight_count(), 1);
-
-        let CqeOutcome::ReturnedToUser { lease: returned, sqe_id, bytes_transferred } =
-            table.complete_cqe(sub.sqe_id, 64).expect("terminal CQE")
-        else {
-            panic!("expected ReturnedToUser");
-        };
-        assert_eq!(
-            (sqe_id, bytes_transferred, returned.id(), returned.state(), returned.last_transferred()),
-            (1, 64, lease_id, LeaseState::UserOwned, 64)
-        );
-        assert_eq!(&returned.read_bytes().expect("readable after CQE")[..7], b"gift-io");
-        assert_eq!((table.in_flight_count(), table.pool_len()), (0, 0));
-        assert_eq!(table.complete_cqe(sub.sqe_id, 64), Err(DmaLeaseError::DuplicateCqe { sqe_id: 1 }));
-    }
-
-    #[test]
-    fn cancel_before_cqe_parks_orphan_and_reclaims_on_terminal_cqe() {
-        let mut table = OrphanDmaTable::new();
-        let lease = table.allocate_lease(256).expect("allocate lease");
-        let lease_id = lease.id();
-        let sub = table.submit_lease(lease).expect("submit");
-        assert_eq!(table.in_flight_count(), 1);
-
-        let cancel = table.cancel_in_flight(sub.sqe_id).expect("cancel in-flight");
-        assert_eq!((cancel.lease_id, cancel.target_sqe_id, cancel.opcode), (lease_id, sub.sqe_id, IORING_OP_ASYNC_CANCEL));
-        assert_ne!(cancel.cancel_sqe_id, sub.sqe_id);
-        assert_eq!((table.in_flight_count(), table.orphan_count(), table.pool_len()), (0, 1, 0));
-        assert_eq!(
-            table.lease_state(lease_id),
-            Some(LeaseState::OrphanedPendingCqe { sqe_id: sub.sqe_id, cancel_sqe_id: cancel.cancel_sqe_id })
-        );
-        assert_eq!(
-            table.sqe_log().last(),
-            Some(&SqeRecord {
-                sqe_id: cancel.cancel_sqe_id,
-                op: SqeOp::AsyncCancel { opcode: IORING_OP_ASYNC_CANCEL, target_sqe_id: sub.sqe_id, lease_id },
-            })
-        );
-        assert_eq!(
-            table.cancel_in_flight(sub.sqe_id),
-            Err(DmaLeaseError::AlreadyOrphaned { sqe_id: sub.sqe_id, cancel_sqe_id: cancel.cancel_sqe_id })
-        );
-
-        let outcome = table.complete_cqe(sub.sqe_id, 0).expect("orphan CQE");
-        assert_eq!(outcome, CqeOutcome::ReclaimedOrphanToPool {
-            lease_id, sqe_id: sub.sqe_id, cancel_sqe_id: cancel.cancel_sqe_id, bytes_transferred: 0,
-        });
-        assert_eq!((table.orphan_count(), table.pool_len(), table.lease_state(lease_id)), (0, 1, Some(LeaseState::ReturnedToPool)));
-
-        let reused = table.acquire_from_pool().expect("buffer in pool");
-        assert_eq!((reused.id(), reused.state(), table.pool_len()), (lease_id, LeaseState::UserOwned, 0));
-    }
-
-    #[test]
-    fn uaf_and_double_free_rejected_while_in_flight_orphaned_or_pooled() {
-        let mut table = OrphanDmaTable::new();
-        let lease = table.allocate_lease(64).expect("allocate");
-        let lease_id = lease.id();
-
-        let strict_lease = table.allocate_lease(64).expect("allocate strict");
-        let strict_id = strict_lease.id();
-        assert_eq!(
-            table.submit_lease_in_tier(strict_lease, DmaUnwindTier::Strict),
-            Err(DmaLeaseError::DmaTierViolation { lease_id: strict_id, tier: DmaUnwindTier::Strict })
-        );
-
-        let sub = table.submit_lease(lease).expect("submit");
-        assert_user_ops_rejected(&table, lease_id, |attempted_op| DmaLeaseError::UseAfterSubmit {
-            lease_id, sqe_id: sub.sqe_id, attempted_op,
-        });
-
-        let cancel = table.cancel_in_flight(sub.sqe_id).expect("cancel");
-        assert_user_ops_rejected(&table, lease_id, |attempted_op| DmaLeaseError::OrphanedInFlight {
-            lease_id, sqe_id: sub.sqe_id, cancel_sqe_id: cancel.cancel_sqe_id, attempted_op,
-        });
-
-        table.complete_cqe(sub.sqe_id, 16).expect("reclaim orphan");
-        assert_eq!(table.check_user_free(lease_id), Err(DmaLeaseError::AlreadyReturnedToPool { lease_id, attempted_op: "free" }));
-        assert_eq!(table.check_user_read(lease_id), Err(DmaLeaseError::AlreadyReturnedToPool { lease_id, attempted_op: "read" }));
-    }
-
-    #[test]
-    fn disjoint_partition_accepts_non_overlapping_and_splits_mutably() {
-        let ranges = [BufferRange::new(128, 192), BufferRange::new(0, 64), BufferRange::new(64, 128)];
-        let part = DisjointPartition::verify(256, &ranges).expect("valid disjoint partition");
-        assert_eq!(part.buffer_len(), 256);
-        assert!(part.false_sharing_warnings().is_empty());
-
-        let mut buf = vec![0u8; 256];
-        {
-            let mut slices = part.split_mut(&mut buf).expect("safe split_mut");
-            assert_eq!(slices.len(), 3);
-            for (slice, fill) in slices.iter_mut().zip([0xAA, 0xBB, 0xCC]) {
-                slice.fill(fill);
-            }
-        }
-        for (range, expected) in [(0..64, 0xBB), (64..128, 0xCC), (128..192, 0xAA), (192..256, 0x00)] {
-            assert!(buf[range].iter().all(|&b| b == expected));
-        }
-
-        let shared = [BufferRange::new(0, 16), BufferRange::new(16, 32)];
-        let warn_part = DisjointPartition::verify(64, &shared).expect("disjoint");
-        assert_eq!(
-            warn_part.false_sharing_warnings(),
-            &[FalseSharingWarning { left_branch: 0, right_branch: 1, cache_line: 0 }]
-        );
-    }
-
-    #[test]
-    fn disjoint_partition_rejects_overlaps_bounds_and_inversions() {
-        for (a, b) in [((0, 50), (40, 80)), ((10, 90), (20, 30))] {
-            let (left, right) = (BufferRange::new(a.0, a.1), BufferRange::new(b.0, b.1));
-            assert_eq!(
-                DisjointPartition::verify(100, &[left, right]),
-                Err(DisjointPartitionError::OverlappingRanges { left_branch: 0, left, right_branch: 1, right })
-            );
-        }
-        assert_eq!(
-            DisjointPartition::verify(64, &[BufferRange::new(32, 65)]),
-            Err(DisjointPartitionError::OutOfBounds {
-                branch_index: 0, range: BufferRange::new(32, 65), buffer_len: 64,
-            })
-        );
-        assert_eq!(
-            DisjointPartition::verify(64, &[BufferRange::new(20, 10)]),
-            Err(DisjointPartitionError::InvertedRange { branch_index: 0, start: 20, end: 10 })
-        );
-    }
-}
+#[path = "buf_lease_p1_tests.rs"]
+mod buf_lease_p1_tests;
+#[cfg(test)]
+#[path = "buf_lease_p2_tests.rs"]
+mod buf_lease_p2_tests;

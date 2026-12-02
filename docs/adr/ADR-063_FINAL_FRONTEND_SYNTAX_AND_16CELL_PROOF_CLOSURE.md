@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)
+
 ---
 id: ADR-063
 status: frozen
@@ -7,20 +9,26 @@ discipline: PL/Frontend-Paradigm
 axis: Paradigm-Closure
 ---
 
-# ADR-063：4×4 闭环证明总纲、纯值方法 + 唯一 `<-` 跃迁与 `Never` 早退统一
+# ADR-063: 4×4 Closed-Loop Proof Charter, Pure Value Methods + Unique `<-` Transitions, and `Never` Early-Exit Unification
 
-- **状态**：已裁决锁定（Accepted & Locked；表层语法已由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 进一步演进收口，`superseded_in_surface_by: ADR-072, ADR-074`）
-- **精化规范**：[宪法总纲](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [SPEC-M2](../spec/M2_SYNTAX_CST_FMT.md) · [SPEC-M3](../spec/M3_SCOPE_MODULE_EDITION.md) · [SPEC-M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md)
+- **Status**: Accepted & Locked (surface syntax further refined and converged by [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md), `superseded_in_surface_by: ADR-072, ADR-074`)
+- **Refines**: [Core Constitution](../archive/README.md#v01-corpus-disposition) · [SPEC-M2](../archive/README.md#v01-corpus-disposition) · [SPEC-M3](../archive/README.md#v01-corpus-disposition) · [SPEC-M4](../archive/README.md#v01-corpus-disposition)
 
-## 背景与核心冲突
-自举试写 Wall 2 核验器与 `LeaseManager`/`ImpactGraph` BFS 时，暴露出表层语法“半函数式 + 半命令式”接缝冲突：纯函数内 `for` 循环局部累加器、嵌套早退退出、集合可变方法 `.insert()` 与 `<-` 视觉不一致、以及无 `else` 语句级 `when` 边界不统一。
+## Context & Core Conflict
+Self-hosting trials implementing the Wall-2 TCB verifier and `LeaseManager`/`ImpactGraph` BFS exposed a "half-functional / half-imperative" paradigm seam conflict in the surface syntax: local accumulators inside pure-function `for` loops, nested early exits, visual inconsistency between mutating collection methods like `.insert()` and `<-`, and unaligned boundaries for statement-level `when` without `else`.
 
-## 裁决方案（单公理焊死范式接缝）
-1. **4 跳 × 4 公理（16 格 / `G-01..G-20`）封闭证明总纲**：从 `意图 -> 源码 -> 语法树 -> 语义核 -> 物理执行` 4 次不可约相变 × `{唯一性, 保真性, 完备性, 最优性}` 唯一导出全部 20 项证明目标。
-2. **纯值方法 + 唯一 `<-` 跃迁 + Perceus 原地复用**：全语言彻底取消可变方法（一切 `a.f(b)` 100% 纯值无副作用），状态变更（含实体字段与纯函数内有界 `for` 局部槽位）唯一使用 `<-`/`+=`/`-=`（如 `visited <- visited.with(next)`），由 MVS-2A + Perceus 在引用计数为 1 时零拷贝原地更新。
-3. **`Never`($\bot$) 与 `()`($\top$) 统一控制流**：`check cond else { e }` 强制 $e : \text{Never}$（含 `Err(...)?` 与有界 `for` 内 `break`）；语句级省略 `else` 的 `when cond { ... }` 当且仅当分支类型为 `()` 或 `Never`。
-4. **单风格唯一 `{ ... }` 块与方括号映射 `[:]`**：砍掉双模式 `:` 缩进块，与圆括号具名构造 `Vault(k: v)` 严格 LL(1) 正交。
+## Decision (Single-Axiom Seam Closure)
+1. **4 Hops × 4 Axioms (16-Cell / `G-01..G-20`) Closed Proof Charter**: The 4 irreducible phase transitions `Intent -> Source -> Syntax Tree -> Semantic Kernel -> Physical Execution` crossed with `{Uniqueness, Fidelity, Completeness, Optimality}` uniquely derive all 20 proof goals.
+2. **Pure Value Methods + Unique `<-` Transition + Perceus In-Place Reuse**: Eliminate mutating methods language-wide (every `a.f(b)` is 100% pure value semantics with zero side effects); state transitions (including entity fields and bounded `for`-loop local slots inside pure functions) exclusively use `<-`/`+=`/`-=` (e.g., `visited <- visited.with(next)`), lowered by MVS-2a + Perceus to zero-copy in-place updates whenever reference count equals 1.
+3. **`Never`($\bot$) and `()`($\top$) Unified Control Flow**: `check cond else { e }` mandates $e : \text{Never}$ (including `Err(...)?` and `break` inside bounded `for` loops); statement-level `when cond { ... }` omitting `else` is legal if and only if the branch type is `()` or `Never`.
+4. **Single-Style `{ ... }` Blocks and Bracket Map Literal `[:]`**: Remove dual-mode `:` indentation blocks, achieving strict LL(1) orthogonality with parenthesized named construction `Vault(k: v)`.
 
-## 知识图谱关联边（Knowledge Graph Edges）
-- `[refines]` $\to$ [SPEC-M2 句法与 CST 层](../spec/M2_SYNTAX_CST_FMT.md)
+## Knowledge Graph Edges
+- `[refines]` $\to$ [SPEC-M2 Syntax & CST Layer](../archive/README.md#v01-corpus-disposition)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
+
+## MECE & Normative Cross-References
+
+- **Current Frozen 21-Word Surface & Grammar**: [`../../llms-spec.txt`](../../llms-spec.txt) · [`../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md)
+- **Unified Proof Tiers (`T0`–`T3`) & 16-Cell Closure**: [`../concepts/VERIFICATION_AND_PROOF_MATRIX.md`](../concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [`../../spec/06_VERIFICATION_AND_WALL2_TCB.md`](../../spec/06_VERIFICATION_AND_WALL2_TCB.md)
+- **MECE Concept Boundary Constitution**: [`../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)

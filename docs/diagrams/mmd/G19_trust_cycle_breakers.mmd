@@ -1,0 +1,50 @@
+%% Source: spec/06_VERIFICATION_AND_WALL2_TCB.md + TRUST_BOUNDARY.md
+flowchart TB
+    subgraph V2["TCB Tier 2: Verdict Aggregator (Depth 2)"]
+        MUX["gift-verdict-mux (&lt;= 220 SLOC · no_std)<br/>Aggregates mk_mask &amp; ABI-S3 invoked_ext_mask (0..=3)"]
+    end
+
+    subgraph V1["TCB Tier 1: 12 Domain Microkernels (Depth 1 · Zero Peer Dependencies)"]
+        direction LR
+        MK_SRC["gift-mk-src-za<br/>Gate 0 Zone A Parser"]
+        MK_MEM["gift-mk-memir<br/>Gate 2 MVS-2A / Linear"]
+        MK_ARCH["4 Arch Kernels<br/>x86 · a64 · rv64 · wasm"]
+        MK_PROF["6 Profile Kernels<br/>ct · mpk · epoch · spirv · svd · rtic"]
+    end
+
+    subgraph V0["TCB Tier 0: Root Proof Kernel (Depth 0 · Zero Out-Degree)"]
+        CORE["gift-tcb-core (&lt;= 2,000 SLOC · no_std · 0 External Deps)<br/>SHA-256 · LRAT · EqChain · I256 Farkas · Dual-Witness ANTI_TAUT"]
+    end
+
+    subgraph BREAKERS["Six Anti-Cycle Barriers (AC-1 to AC-6 · Proof Tiers T0 to T3)"]
+        direction LR
+        AC1["AC-1: Hardware SVD Hash Anchor<br/>Cuts MMIO Spec Circularity"]
+        AC2["AC-2: Gate 0 Independent Parser<br/>Cuts Wall 1 Frontend Trust"]
+        AC3["AC-3: 6-Way Cross-Arch DDC<br/>Cuts Compiler Trusting-Trust"]
+        AC4["AC-4: Zero Shared Crates<br/>Cuts Wall 1 / Wall 2 Coupling"]
+        AC5["AC-5: Stateless Disk Re-Hash<br/>Cuts Cached Verdict Poisoning"]
+        AC6["AC-6: Monotonic Evidence Meet<br/>Unproved &lt; Trust &lt; Runtime &lt; Dst &lt; Proven"]
+    end
+
+    MUX --> MK_SRC
+    MUX --> MK_MEM
+    MUX --> MK_ARCH
+    MUX --> MK_PROF
+    MUX --> CORE
+    MK_SRC --> CORE
+    MK_MEM --> CORE
+    MK_ARCH --> CORE
+    MK_PROF --> CORE
+
+    MK_SRC -.-x|"FORBIDDEN: Peer Edge"| MK_MEM
+    CORE -.-x|"FORBIDDEN: Upward Edge"| MUX
+
+    BREAKERS -. "Enforces Strict Acyclic Depth <= 2 (T0-T3 Honesty)" .-> V1
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef danger fill:#FFEBEE,stroke:#C62828,color:#B71C1C,stroke-width:1.5px
+
+    class CORE,MUX zoneA
+    class MK_SRC,MK_MEM,MK_ARCH,MK_PROF zoneB
+    class AC1,AC2,AC3,AC4,AC5,AC6 danger

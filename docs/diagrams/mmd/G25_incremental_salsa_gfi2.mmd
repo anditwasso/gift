@@ -1,0 +1,22 @@
+%% Source: spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md + ARCHITECTURE.md
+sequenceDiagram
+    autonumber
+    actor Dev as Developer / AI Agent
+    participant LSP as gift-lsp (Salsa Query Engine)
+    participant GFI as GFI2-GUA Fingerprint (256B)
+    participant MOD as Edited Module M
+    participant DEP as Direct Consumer Modules
+
+    Dev->>LSP: Edit private function body in M
+    LSP->>MOD: Re-parse CST &amp; re-check M locally
+    MOD->>GFI: Recompute 256B public interface hash
+    GFI-->>LSP: Hash UNCHANGED (0-Hop Early Cutoff)
+    LSP-->>Dev: Sub-50ms diagnostics + Inlay Hints (0 downstream work)
+
+    Dev->>LSP: Modify exported signature in M
+    LSP->>MOD: Re-parse CST &amp; re-check M
+    MOD->>GFI: Recompute 256B public interface hash
+    GFI-->>LSP: Hash CHANGED (Invalidate 1-Hop Dependents)
+    LSP->>DEP: Re-check ONLY direct consumers of changed symbol
+    DEP-->>LSP: Updated diagnostics &amp; GFC3 delta
+    LSP-->>Dev: Incremental diagnostics without full workspace rebuild

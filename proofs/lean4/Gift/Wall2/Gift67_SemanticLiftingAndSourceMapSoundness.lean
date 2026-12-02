@@ -1,10 +1,6 @@
--- SPDX-License-Identifier: MPL-2.0
--- Scope Note (Honest Boundary): Abstract bisimulation, sourcemap, and shadow-oracle specification lemmas; concrete Rust lifter/oracle implementations are audited separately.
--- @spec(SPEC-M4)
--- @spec(SPEC-M5)
--- @spec(SPEC-M7)
--- @discipline(DataAndTooling)
--- @axis(GrammarAndTooling)
+-- SPDX-License-Identifier: Apache-2.0
+-- Scope Note: Abstract bisimulation, sourcemap, and shadow-oracle specification lemmas.
+-- @spec(SPEC-M4) @spec(SPEC-M5) @spec(SPEC-M7) @discipline(DataAndTooling) @axis(GrammarAndTooling)
 
 namespace Gift.Wall2.Gift67
 
@@ -27,76 +23,75 @@ theorem runTrace_append {S I : Type} (step : S → I → S) (s : S) (t1 t2 : Lis
     runTrace step s (t1 ++ t2) = runTrace step (runTrace step s t1) t2 := by
   induction t1 generalizing s with
   | nil => rfl
-  | cons i rest ih => simp only [runTrace]; exact ih (step s i)
+  | cons i _ ih => simp only [runTrace]; exact ih (step s i)
 
 theorem zone_a_trace_bisim {SF SG I : Type} (L : ZoneALifting SF SG I) (s : SF) (trace : List I) :
     L.liftState (runTrace L.foreignStep s trace) = runTrace L.giftStep (L.liftState s) trace := by
   induction trace generalizing s with
   | nil => rfl
-  | cons i rest ih => simp only [runTrace]; rw [ih (L.foreignStep s i), L.step_comm s i]
+  | cons i _ ih => simp only [runTrace]; rw [ih (L.foreignStep s i), L.step_comm s i]
 
 /-! ## 2. `decide()` Hole Conservatism -/
 
 inductive HoleStatus where
-  | unresolved | resolved
+  | unresolved
+  | resolved
   deriving DecidableEq, Repr
 
 inductive ModuleItem where
-  | verifiedFn (name : String)
-  | decideHole (id : Nat) (status : HoleStatus)
+  | verifiedFn (name : String) | decideHole (id : Nat) (status : HoleStatus)
   deriving DecidableEq, Repr
 
 inductive CertLevel where
-  | verifiedComplete | incompleteWithHoles | rejected
+  | verifiedComplete
+  | incompleteWithHoles
+  | rejected
   deriving DecidableEq, Repr
 
 def isUnresolvedHole : ModuleItem → Bool
-  | .verifiedFn _             => false
-  | .decideHole _ .resolved   => false
   | .decideHole _ .unresolved => true
+  | _ => false
 
 def holeWeight : ModuleItem → Nat
-  | .verifiedFn _             => 0
-  | .decideHole _ .resolved   => 0
   | .decideHole _ .unresolved => 1
+  | _ => 0
 
 def unresolvedHoleCount : List ModuleItem → Nat
-  | []      => 0
+  | [] => 0
   | x :: xs => holeWeight x + unresolvedHoleCount xs
 
-def HasUnresolvedHole (items : List ModuleItem) : Prop :=
-  ∃ x ∈ items, isUnresolvedHole x = true
+def HasUnresolvedHole (items : List ModuleItem) : Prop := ∃ x ∈ items, isUnresolvedHole x = true
 
 def certifyModule (items : List ModuleItem) : CertLevel :=
   if unresolvedHoleCount items = 0 then .verifiedComplete else .incompleteWithHoles
 
-abbrev VerifiedComplete (items : List ModuleItem) : Prop :=
-  certifyModule items = .verifiedComplete
+abbrev VerifiedComplete (items : List ModuleItem) : Prop := certifyModule items = .verifiedComplete
 
 theorem holeWeight_of_unresolved (x : ModuleItem) (h : isUnresolvedHole x = true) :
     holeWeight x = 1 := by
   cases x with
   | verifiedFn _ => cases h
-  | decideHole _ st => cases st with | unresolved => rfl | resolved => cases h
+  | decideHole _ st =>
+      cases st with
+      | unresolved => rfl
+      | resolved => cases h
 
 theorem unresolvedHoleCount_pos_of_mem (items : List ModuleItem) (x : ModuleItem)
     (h_mem : x ∈ items) (h_unres : isUnresolvedHole x = true) : unresolvedHoleCount items > 0 := by
   induction items with
   | nil => cases h_mem
-  | cons hd tl ih =>
+  | cons _ _ ih =>
     simp only [unresolvedHoleCount]
     cases h_mem with
     | head => rw [holeWeight_of_unresolved x h_unres]; omega
-    | tail _ h_tl => have h_pos := ih h_tl; omega
+    | tail _ h_tl => have := ih h_tl; omega
 
 theorem decide_hole_prevents_verified_complete (items : List ModuleItem)
     (h_hole : HasUnresolvedHole items) : ¬ VerifiedComplete items := by
   rcases h_hole with ⟨x, h_mem, h_unres⟩
   have h_pos := unresolvedHoleCount_pos_of_mem items x h_mem h_unres
   intro h_cert; unfold VerifiedComplete certifyModule at h_cert
-  split at h_cert
-  · omega
-  · cases h_cert
+  split at h_cert <;> first | omega | cases h_cert
 
 /-! ## 3. Differential Shadow Oracle Soundness -/
 
@@ -117,11 +112,9 @@ def UncaughtMismatch {I O : Type} (v : ShadowVerdict I O) : Prop :=
 theorem shadow_oracle_mismatch_refutes_equivalence {I O : Type} (legacy lifted : I → O)
     (corpus : List (ShadowVerdict I O)) (h_faithful : ∀ v ∈ corpus, VerdictFaithful legacy lifted v)
     (h_mismatch : ∃ v ∈ corpus, UncaughtMismatch v) : ¬ GloballyEquivalent legacy lifted := by
-  intro h_equiv
-  rcases h_mismatch with ⟨v, h_mem, h_neq, _⟩
+  intro h_equiv; rcases h_mismatch with ⟨v, h_mem, h_neq, _⟩
   rcases h_faithful v h_mem with ⟨h_leg, h_lift⟩
-  have h_eq : lifted v.input = legacy v.input := h_equiv v.input
-  rw [← h_leg, ← h_lift] at h_eq; exact h_neq h_eq
+  exact h_neq (by rw [h_leg, h_lift]; exact h_equiv v.input)
 
 /-! ## 4. Bidirectional SourceMap Roundtrip -/
 
@@ -137,11 +130,11 @@ structure SpanEntry where
   deriving DecidableEq, Repr
 
 def lookupRust : List SpanEntry → Span → Option Span
-  | [],      _ => none
+  | [], _ => none
   | e :: es, g => if e.giftSpan = g then some e.rustSpan else lookupRust es g
 
 def lookupGift : List SpanEntry → Span → Option Span
-  | [],      _ => none
+  | [], _ => none
   | e :: es, r => if e.rustSpan = r then some e.giftSpan else lookupGift es r
 
 def TableInjective (tbl : List SpanEntry) : Prop :=
@@ -168,7 +161,8 @@ theorem lookupGift_some_mem (tbl : List SpanEntry) (r g : Span) (h : lookupGift 
     · rcases ih h with ⟨e, h_mem, h_g, h_r⟩; exact ⟨e, List.Mem.tail hd h_mem, h_g, h_r⟩
 
 theorem lookupGift_of_mem_injective (tbl : List SpanEntry) (e : SpanEntry)
-    (h_inj : TableInjective tbl) (h_mem : e ∈ tbl) : lookupGift tbl e.rustSpan = some e.giftSpan := by
+    (h_inj : TableInjective tbl) (h_mem : e ∈ tbl) :
+    lookupGift tbl e.rustSpan = some e.giftSpan := by
   induction tbl with
   | nil => cases h_mem
   | cons hd tl ih =>
@@ -177,10 +171,13 @@ theorem lookupGift_of_mem_injective (tbl : List SpanEntry) (e : SpanEntry)
     · rename_i h_rne
       cases h_mem with
       | head => exact absurd rfl h_rne
-      | tail _ h_tl => exact ih (fun e1 h1 e2 h2 => h_inj e1 (List.Mem.tail hd h1) e2 (List.Mem.tail hd h2)) h_tl
+      | tail _ h_tl =>
+        exact ih (fun e1 h1 e2 h2 =>
+          h_inj e1 (List.Mem.tail hd h1) e2 (List.Mem.tail hd h2)) h_tl
 
 theorem lookupRust_of_mem_injective (tbl : List SpanEntry) (e : SpanEntry)
-    (h_inj : TableInjective tbl) (h_mem : e ∈ tbl) : lookupRust tbl e.giftSpan = some e.rustSpan := by
+    (h_inj : TableInjective tbl) (h_mem : e ∈ tbl) :
+    lookupRust tbl e.giftSpan = some e.rustSpan := by
   induction tbl with
   | nil => cases h_mem
   | cons hd tl ih =>
@@ -189,7 +186,9 @@ theorem lookupRust_of_mem_injective (tbl : List SpanEntry) (e : SpanEntry)
     · rename_i h_gne
       cases h_mem with
       | head => exact absurd rfl h_gne
-      | tail _ h_tl => exact ih (fun e1 h1 e2 h2 => h_inj e1 (List.Mem.tail hd h1) e2 (List.Mem.tail hd h2)) h_tl
+      | tail _ h_tl =>
+        exact ih (fun e1 h1 e2 h2 =>
+          h_inj e1 (List.Mem.tail hd h1) e2 (List.Mem.tail hd h2)) h_tl
 
 theorem sourcemap_roundtrip_gift_rust_gift (tbl : List SpanEntry) (span r : Span)
     (h_inj : TableInjective tbl) (h_fwd : lookupRust tbl span = some r) :
@@ -215,12 +214,14 @@ inductive Pred (V : Type) where
   deriving DecidableEq, Repr
 
 def evalArith {V : Type} (m : V → Nat) : ArithExpr V → Nat
-  | .lit n => n | .var v => m v
+  | .lit n => n
+  | .var v => m v
   | .add e1 e2 => evalArith m e1 + evalArith m e2
   | .mul e1 e2 => evalArith m e1 * evalArith m e2
 
 def evalPred {V : Type} (m : V → Nat) : Pred V → Bool
-  | .tt => true | .ff => false
+  | .tt => true
+  | .ff => false
   | .eq e1 e2 => Nat.beq (evalArith m e1) (evalArith m e2)
   | .lt e1 e2 => Nat.blt (evalArith m e1) (evalArith m e2)
   | .neg p => !(evalPred m p)
@@ -228,12 +229,14 @@ def evalPred {V : Type} (m : V → Nat) : Pred V → Bool
   | .disj p1 p2 => evalPred m p1 || evalPred m p2
 
 def renameArith {V1 V2 : Type} (f : V1 → V2) : ArithExpr V1 → ArithExpr V2
-  | .lit n => .lit n | .var v => .var (f v)
+  | .lit n => .lit n
+  | .var v => .var (f v)
   | .add e1 e2 => .add (renameArith f e1) (renameArith f e2)
   | .mul e1 e2 => .mul (renameArith f e1) (renameArith f e2)
 
 def renamePred {V1 V2 : Type} (f : V1 → V2) : Pred V1 → Pred V2
-  | .tt => .tt | .ff => .ff
+  | .tt => .tt
+  | .ff => .ff
   | .eq e1 e2 => .eq (renameArith f e1) (renameArith f e2)
   | .lt e1 e2 => .lt (renameArith f e1) (renameArith f e2)
   | .neg p => .neg (renamePred f p)
@@ -249,29 +252,27 @@ def VarRenamingInjective {VG VS : Type} (rename : VG → VS) : Prop :=
 theorem evalArith_rename {VG VS : Type} (rename : VG → VS) (m : VS → Nat) (e : ArithExpr VG) :
     evalArith (renameModel rename m) e = evalArith m (renameArith rename e) := by
   induction e with
-  | lit _ => rfl | var _ => rfl
-  | add _ _ ih1 ih2 => simp only [evalArith, renameArith, ih1, ih2]
-  | mul _ _ ih1 ih2 => simp only [evalArith, renameArith, ih1, ih2]
+  | lit _ | var _ => rfl
+  | add _ _ ih1 ih2 | mul _ _ ih1 ih2 => simp only [evalArith, renameArith, ih1, ih2]
 
 theorem evalPred_rename {VG VS : Type} (rename : VG → VS) (m : VS → Nat) (p : Pred VG) :
     evalGift (renameModel rename m) p = evalSmt m (renamePred rename p) := by
   induction p with
-  | tt => rfl | ff => rfl
-  | eq _ _ => simp only [evalGift, evalSmt, evalPred, renamePred, evalArith_rename]
-  | lt _ _ => simp only [evalGift, evalSmt, evalPred, renamePred, evalArith_rename]
-  | neg _ ih => simp only [evalGift, evalSmt, evalPred, renamePred] at ih ⊢; rw [ih]
-  | conj _ _ ih1 ih2 => simp only [evalGift, evalSmt, evalPred, renamePred] at ih1 ih2 ⊢; rw [ih1, ih2]
-  | disj _ _ ih1 ih2 => simp only [evalGift, evalSmt, evalPred, renamePred] at ih1 ih2 ⊢; rw [ih1, ih2]
+  | tt | ff => rfl
+  | eq _ _ | lt _ _ => simp only [evalGift, evalSmt, evalPred, renamePred, evalArith_rename]
+  | neg _ ih =>
+      simp only [evalGift, evalSmt, evalPred, renamePred] at ih ⊢
+      rw [ih]
+  | conj _ _ ih1 ih2 | disj _ _ ih1 ih2 =>
+      simp only [evalGift, evalSmt, evalPred, renamePred] at ih1 ih2 ⊢
+      rw [ih1, ih2]
 
 theorem smt_counterexample_falsification_sound {VG VS : Type} (rename : VG → VS) (m : VS → Nat)
     (p : Pred VG) (_h_inj : VarRenamingInjective rename)
     (h_sat_neg : evalSmt m (.neg (renamePred rename p)) = true) :
     evalGift (renameModel rename m) p = false := by
-  rw [evalPred_rename rename m p]
-  simp only [evalSmt, evalPred] at h_sat_neg ⊢
-  cases h : evalPred m (renamePred rename p) with
-  | false => rfl
-  | true => rw [h] at h_sat_neg; cases h_sat_neg
+  rw [evalPred_rename]; simp only [evalSmt, evalPred] at h_sat_neg ⊢
+  cases h : evalPred m (renamePred rename p) <;> simp_all
 
 theorem smt_injective_renaming_no_aliasing {VG VS : Type} [DecidableEq VS]
     (rename : VG → VS) (m : VS → Nat) (v v' : VG) (val : Nat)
@@ -299,11 +300,8 @@ theorem semantic_lifting_and_sourcemap_master :
       VarRenamingInjective rename →
       evalSmt m (.neg (renamePred rename p)) = true →
       evalGift (renameModel rename m) p = false) :=
-  ⟨fun L s i => zone_a_single_step_bisim L s i,
-   fun L s trace => zone_a_trace_bisim L s trace,
-   decide_hole_prevents_verified_complete,
-   fun legacy lifted corpus hf hm => shadow_oracle_mismatch_refutes_equivalence legacy lifted corpus hf hm,
-   sourcemap_roundtrip_gift_rust_gift,
-   fun rename m p hi hs => smt_counterexample_falsification_sound rename m p hi hs⟩
+  ⟨zone_a_single_step_bisim, zone_a_trace_bisim, decide_hole_prevents_verified_complete,
+   shadow_oracle_mismatch_refutes_equivalence, sourcemap_roundtrip_gift_rust_gift,
+   smt_counterexample_falsification_sound⟩
 
 end Gift.Wall2.Gift67

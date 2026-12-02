@@ -1,272 +1,190 @@
+> **Language**: **English** | [简体中文](README.zh-CN.md)
+
 # Gift
 
-**Deterministic, formally verified systems programming — built on a 21-word LL(1) intent language, a Full Anti-NIH Industrial Wheel compiler (Cranelift, Wasm32, E-Graph, Rust-0), and an air-gapped 0-dependency Wall 2 Trusted Computing Base.**
+Gift is a statically checked systems programming language with a frozen **21-keyword** LL(1) grammar, inline specification contracts (`always`, `keep`, `never`), deterministic execution, and an independent zero-dependency certificate verifier (**Wall 2**). You state domain invariants directly inside your functions; the compiler verifies them, emits native executables, WebAssembly, or standalone `#![no_std]` `#![forbid(unsafe_code)]` Rust 2024 code, and produces a verifiable `GFC3-v1` certificate.
 
-[![Version](https://img.shields.io/badge/version-v0.2.0-blue.svg)](./CHANGELOG.md)
-[![Spec](https://img.shields.io/badge/spec-Star--11%20Clean%20Spec%20v1.0-informational.svg)](./spec/00_CONSTITUTION_AND_BOUNDARIES.md)
-[![License](https://img.shields.io/badge/license-MPL--2.0%20%2F%20CC--BY--4.0-green.svg)](./REUSE.toml)
-[![Unsafe](https://img.shields.io/badge/unsafe__code-forbid%20(27%2F27)-brightgreen.svg)](./TRUST_BOUNDARY.md)
-[![Wall 2 TCB Deps](https://img.shields.io/badge/Wall%202%20TCB%20deps-0%20(air--gapped)-brightgreen.svg)](./docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md)
-[![Lean 4](https://img.shields.io/badge/Lean%204.36.0-93%20modules%20%7C%201%2C736%20theorems%20%7C%200%20sorry-blueviolet.svg)](./proofs/lean4/)
+> **Falsifiable in 60 seconds:** Clone the repository, run `giftc doctor`, verify any example in `examples/v1_showcase/`, tamper with one arithmetic invariant or one byte of the `.gfc3` certificate, and confirm that the compiler or `gift-verifier` rejects it fail-closed.
 
-Gift pairs a **21-word LL(1) surface language** with a **Wave 22 Full Anti-NIH Industrial Wheel Stack** enabled by default across its Tier-2 compiler and tooling crates—Bytecode Alliance **Cranelift** (`ISLE` + `regalloc2` multi-arch native backend for `--target cranelift`, `cranelift-aarch64`, `cranelift-riscv64`), Bytecode Alliance **Wasm32** (`wasm-encoder` + `wasmparser`, `163 B` verified on `02_fib_compute.gift`), UW PLSE **`egg`** E-Graph + **`blake3`**, **`lsp-types`/`serde_json`/`serde`/`toml`/`clap`/`miette`**, **Handcrafted Rust-0** ejection (`giftc eject`) with **21/21 effect-pruned Zone C `Zone C industrial wheels`**, and **4-language polyglot bindgen** (`rust`, `ts`, `python`, `wit`)—alongside a `--no-default-features` 0-dep Tier-1 bootstrap lane. Every compiled artifact and proof certificate is audited by an **air-gapped, strictly 0-dependency Wall 2 verifier** (`gift-tcb-core <= 2,000 SLOC` + 12 `#![no_std]` `tcb/gift-mk-*` microkernels + `501 KB` `gift-verifier`), backed by **93 Lean 4.36.0 proof modules** (`1,736` theorems, `0 sorry`).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/rendered/G01_hero_architecture.dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/rendered/G01_hero_architecture.light.svg">
+    <img alt="Gift Single-Spine Compiler Pipeline and Dual-Wall Trust Boundary Architecture" src="docs/diagrams/rendered/G01_hero_architecture.light.svg" width="960">
+  </picture>
+</p>
 
----
+## Intent Source vs. Deterministic Rust-0 Output
 
-## Star-11 Architecture & Wave 22 Anti-NIH Stack
+Write a concise double-entry transfer in pure-intent syntax with anonymous contracts, record spread, and polymorphic `print`:
 
-Gift enforces a strict, mechanically checked acyclic DAG across **27 Rust 2024 crates** (`27/27` `#![forbid(unsafe_code)]`, `0` Layer-2 lateral edges). The untrusted **Wall 1** compiler and tooling crates use audited industrial wheels by default (with `--no-default-features` preserved for 0-dep bootstrap), while the independent **Wall 2 TCB** verification island remains strictly **0 external dependencies**, `#![no_std]`, `#![forbid(unsafe_code)]`, and completely air-gapped (`0` reachable paths from `giftc`).
-
-```text
-                       21-word .gift source (Clean Spec v1.0, LL(1), 0 conflicts)
-                                                  │
-                                                  ▼
-                                        crates/gift-syntax
-                                (lexer · CST · WillBreak fmt · lower)
-                                                  │
-                                                  ▼
-                                          crates/gift-ir
-         (128-bit UpqNode GPQ-SSA · 101 opcodes · 98 diagnostics · UW PLSE `egg` + `blake3`)
-       [Unified PassManager: Cytron SSA -> SCCP/GVN/LICM -> SROA -> E-Graph -> LoopOpt ->
-        Polyhedral/SLP -> Click GCM -> IPO Inliner -> JumpTable -> Liveness -> ReprSynth -> Structurizer]
-                                                  │
-             ┌────────────────────┬───────────────┴───────────────┬────────────────────┐
-             ▼                    ▼                               ▼                    ▼
-     crates/gift-typeck    crates/gift-mem                crates/gift-effect   crates/gift-verify
-     (types & contracts)   (MVS-2A linear)                (capability rows)    (SolverPortfolio + GFC3)
-             └────────────────────┴───────────────┬───────────────┴────────────────────┘
-                                                  │
-                       ┌──────────────────────────┴──────────────────────────┐
-                       ▼                                                     ▼
-     Tier 2A: Industrial Codegen (Default)                       Tier 2B: Ejectable & Polyglot Interop
-       (crates/gift-codegen; --no-default-features = 0-dep)        (crates/gift-codegen)
-     ┌───────────────────────────────────────────┐               ┌───────────────────────────────────────────┐
-     │ • Cranelift (ISLE + regalloc2 + object):  │               │ • Handcrafted Rust-0 (2024) & 3-Zone      │
-     │   --target cranelift / cranelift-aarch64  │               │   Ejectable Workspace (`giftc eject`,     │
-     │   / cranelift-riscv64                     │               │   VerifiedRange, R01-R16 10,000 bps)      │
-     │ • Wasm32 (`wasm-encoder` + `wasmparser`): │               │ • Zone C Ejected Runtime:                 │
-     │   163 B verified on `02_fib_compute.gift` │               │   21/21 effect-pruned `Zone C industrial wheels`       │
-     │ • 0-dep Tier 1 bootstrap emitters:        │               │ • 4-Language Polyglot Bindgen             │
-     │   elf64, pe64, aarch64-*, riscv64, spirv  │               │   (`rust` | `ts` | `python` | `wit`)      │
-     └─────────────────────┬─────────────────────┘               └───────────────────────────────────────────┘
-                           │ (untrusted artifact + GFC3-v1 certificate)
-  ═════════════════════════╪═══════════════════ WALL 1 / WALL 2 BOUNDARY ════════════════════════════
-                           ▼
-     Tier 0: Air-Gapped Wall 2 TCB (bin/gift-verifier: 501 KB, 0 external deps, 0 paths from giftc)
-     ┌─────────────────────────────────────────────────────────────────────────────────────────┐
-     │ Gate 1 (Core):     crates/gift-tcb-core (1,695 / 2,000 SLOC, #![no_std], 0 ext deps)    │
-     │ Gate 2 (Src/Mem):  tcb/gift-mk-src-za · tcb/gift-mk-memir                               │
-     │ Gate 3 (Mach/Sec): tcb/gift-mk-mach-{rv64,a64,x86,wasm} · gift-mk-mpk-x86 · crypto-ct   │
-     │ Gate 4 (Domain):   tcb/gift-mk-epoch-lens · gpu-spirv · mmio-svd · rtic-srp             │
-     │ Verdict Mux:       tcb/gift-verdict-mux (158 / 220 SLOC, #![no_std], fail-closed)       │
-     └─────────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-### Wave 22 Full Anti-NIH Industrial Wheel Stack (Enabled by Default)
-
-Full architectural rationale, feature flags, and threat model are specified in [`docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](./docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md):
-
-| Layer | Crates / Surface | Industrial Wheels Enabled by Default |
-| :--- | :--- | :--- |
-| **Native Multi-Arch Backend** | `crates/gift-codegen` (`cranelift-backend`) | Bytecode Alliance `cranelift-codegen`, `cranelift-frontend`, `cranelift-module`, `cranelift-object`, `target-lexicon`, `object` (`ISLE` + `regalloc2`, `--target cranelift` / `cranelift-aarch64` / `cranelift-riscv64`) |
-| **Wasm32 Lane** | `crates/gift-codegen` (`wasm-wheels`) | Bytecode Alliance `wasm-encoder` + `wasmparser` (`163 B` verified on `02_fib_compute.gift`) |
-| **Middle-End & Crypto** | `crates/gift-ir` (`industrial-wheels`) | UW PLSE `egg` E-Graph equality saturation + `blake3` |
-| **LSP / Ops / CLI** | `gift-lsp`, `gift-ops-core`, `bin/giftc` | `lsp-types` + `serde_json` + `serde` + `toml` + `clap` + `miette` |
-| **Zone C Ejected Runtime** | `giftc eject` (`sota_wheels_synth.rs`) | **21/21** effect-pruned `Zone C industrial wheels` (Zone A/B `core_domain` remains 0-dep) |
-| **Wall 2 TCB (Air-Gapped)** | `gift-tcb-core` + 12 `tcb/gift-mk-*` + `gift-verdict-mux` + `gift-verifier` (`501 KB`) | Strictly **`0` external dependencies**, `#![no_std]`, `#![forbid(unsafe_code)]`, air-gapped |
-
-### Honest Proof-Tier Boundaries (`L1` / `L2` / `L3`)
-
-- **L1 — Abstract Model Proof (Established)**: 93 Lean 4.36.0 modules (`1,736` theorems, `0 sorry`) formalize core IR semantics and type/effect laws. Does **not** prove faithfulness of the Rust compiler, `egg`, Cranelift, or LLVM implementations.
-- **L2 — Exported VC / Per-Build Verification (Established & Enforced)**: Per-artifact `GFC3` certificates, `VerifiedRange` `i128` proofs, `R01–R16` (`10,000 bps`) Rust-0 audits, `wasmparser` validation, and independent air-gapped Tier 0 Wall 2 micro-kernel checks (`501 KB` `gift-verifier`). Does **not** prove full semantic equivalence of arbitrary machine-code sequences.
-- **L3 — Certified Refinement / Translation Validation (Not Yet Achieved)**: Machine-checked end-to-end semantic preservation from GPQ-SSA through `ISLE`/`regalloc2` or LLVM to machine code remains open; mitigated via Wall 2 checking and multi-lane `--verify-diff` differential verification.
-
----
-
-## Gift at a Glance
-
-Real, verbatim 21-word `.gift` source from [`examples/v1_showcase/01_payment_ledger.gift`](./examples/v1_showcase/01_payment_ledger.gift) — wire-tagged records (`#1`, `#2`, `#3`) paired with inline `always` / `never` / `keep` verification contracts:
+<table>
+<tr>
+<th>Gift Pure-Intent Source</th>
+<th>Emitted Rust-0 Core (<code>#![no_std]</code>, 0 deps)</th>
+</tr>
+<tr>
+<td>
 
 ```gift
-//! Gift Core v1.0 Showcase 01 — Zone A Double-Entry Payment Ledger
-//! Demonstrates wire-tagged records and inline always/keep/never verification contracts.
-
-/// Wire-stable double-entry ledger state (Zone A, pure total arithmetic).
+/// Double-entry account ledger.
 type Ledger {
-  #1 from_bal: I64
-  #2 to_bal: I64
-  #3 total: I64
+  from_bal: Int
+  to_bal: Int
+  total: Int
 }
 
-/// Transfers `amount` from `from_bal` to `to_bal` while conserving total value.
-fn transfer(ledger: Ledger, amount: I64) -> Ledger {
-  always positive_amount: amount >= 0
-  always sufficient_funds: ledger.from_bal >= amount
-  never negative_source: ledger.from_bal - amount < 0
+/// Transfers `amt` while conserving `total`.
+fn transfer(l: Ledger, amt: Int) -> Ledger {
+  always: amt >= 0
+  always: l.from_bal >= amt
+  never: l.from_bal - amt < 0
   bind next = Ledger {
-    from_bal: ledger.from_bal - amount,
-    to_bal: ledger.to_bal + amount,
-    total: ledger.total
+    ..l,
+    from_bal: l.from_bal - amt,
+    to_bal: l.to_bal + amt,
   }
-  keep conservation_of_money: next.from_bal + next.to_bal == next.total
+  keep: next.from_bal + next.to_bal == next.total
   next
 }
 
-/// Entry point returning the verified recipient balance after a deterministic transfer.
-fn main() -> I64 {
-  bind initial = Ledger {
-    from_bal: 1000,
-    to_bal: 250,
-    total: 1250
-  }
-  bind settled = transfer(initial, 150)
-  settled.to_bal
+fn main() {
+  bind l = Ledger { from_bal: 1000, to_bal: 250, total: 1250 }
+  bind settled = transfer(l, 150)
+  print(settled.to_bal)
 }
 ```
 
-And deterministic Zone B compute from [`examples/v1_showcase/02_fib_compute.gift`](./examples/v1_showcase/02_fib_compute.gift):
+</td>
+<td>
 
-```gift
-//! Gift Core v1.0 Showcase 02 — Zone B Deterministic Compute
-//! Demonstrates pure helper composition, Fibonacci recurrence, and print_i64 output.
+```rust
+#![no_std]
+#![forbid(unsafe_code)]
 
-/// Adds two signed 64-bit integers.
-fn add_pair(a: I64, b: I64) -> I64 {
-  a + b
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ledger {
+    pub from_bal: i64,
+    pub to_bal: i64,
+    pub total: i64,
 }
 
-/// Computes the n-th Fibonacci number deterministically.
-fn fib(n: I64) -> I64 {
-  when n <= 1 {
-    n
-  } else {
-    add_pair(fib(n - 1), fib(n - 2))
-  }
-}
-
-/// Entry point computing 42 (fib(8) + fib(8) = 21 + 21) and printing it.
-fn main() -> I64 {
-  bind half = fib(8)
-  bind answer = add_pair(half, half)
-  print_i64(answer)
-  answer
+#[must_use]
+pub fn transfer(l: Ledger, amt: i64) -> Result<Ledger, DomainError> {
+    if amt < 0 || l.from_bal < amt {
+        return Err(DomainError::invalid_input());
+    }
+    let from_bal = l.from_bal.checked_sub(amt).ok_or_else(DomainError::overflow)?;
+    let to_bal = l.to_bal.checked_add(amt).ok_or_else(DomainError::overflow)?;
+    let next = Ledger { from_bal, to_bal, total: l.total };
+    if next.from_bal.checked_add(next.to_bal) != Some(next.total) {
+        return Err(DomainError::contract_violation());
+    }
+    Ok(next)
 }
 ```
 
----
+</td>
+</tr>
+</table>
+
+Drop the debit (`..l, to_bal: l.to_bal + amt` without subtracting `amt` from `from_bal`) and run `giftc verify`:
+
+```text
+error[E-VER-CONTRADICTION]: postcondition is falsifiable
+  --> ledger.gift:18:3
+   |
+13 |   bind next = Ledger { ..l, to_bal: l.to_bal + amt }
+   |                        --- source balance not debited
+18 |   keep: next.from_bal + next.to_bal == next.total
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ invariant broken
+   |
+   = witness: l.from_bal = 1000, l.to_bal = 250, l.total = 1250, amt = 150
+              => next.from_bal + next.to_bal = 1400 != 1250
+   = note: Wall 2 certificate emission aborted (fail-closed)
+```
+
+## Three-Zone Selective Control
+
+Gift separates pure decision logic from durable orchestration and external host I/O through an enforced zone boundary (see [System Architecture](ARCHITECTURE.md#3-three-zone-selective-control-and-rust-2024-zone-partition), [Constitution & Boundaries](spec/00_CONSTITUTION_AND_BOUNDARIES.md), and [Rust 2024 Zone Partition](docs/reference/RUST_2024_ZONE_PARTITION.md)):
+
+- **Zone A (Core Decision — `core_domain`)**: Total, bounded stack, `never: CowClone` default; `#![forbid(unsafe_code)]`, zero ambient I/O; `Proven` evidence floor (fail-closed in `--strict`).
+- **Zone B (Orchestration — `app_workflow`)**: Bounded loops, `PersistedCPS`, explicit `within` budgets; `#![forbid(unsafe_code)]`, `port`-mediated I/O; `Proven` or gated `Dst` evidence floor.
+- **Zone C-Safe (Host Adapters — `host_runtime`)**: Safe host SDKs, sockets, storage drivers; `#![forbid(unsafe_code)]`, Panic Firewall + `Untrusted<T>` taint ingress; `Trust` evidence floor.
+- **Zone C-UnsafeFFI (Quarantine — `host_ffi_quarantine`)**: Optional raw FFI, `PtrInt`, hardware/driver shims; `#![deny(unsafe_op_in_unsafe_fn)]` + `// SAFETY:`, sandboxed; `Trust` + Sandbox evidence floor.
+
+## Ten-Industry Zero-Keyword Domain Coverage
+
+Rather than adding domain-specific syntax or bloating the Wall 2 verifier, all ten major software industries map onto the same frozen 21-keyword surface (`+0` keywords, `+0` Wall 2 SLOC). See the [Domain Architecture Atlas](docs/domains/README.md) and [RFC-004](docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) for the canonical cross-domain primitive matrix and library roadmap:
+
+- [`D01` — Finance, Payments, Clearing, Treasury & Double-Entry Ledgers](docs/domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md): `std.decimal`/`Dec128`, `Outcome4`, `std.tx`, `std.outbox`, `std.reconcile`, CALM shards.
+- [`D02` — Cloud Backend, SaaS, Microservices, Search, OLAP & CDC](docs/domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md): `std.auth`, `PersistedCPS`, `std.cron`, `std.ratelimit`, `std.outbox`, `StaleView<T>`.
+- [`D03` — Cryptography, Security, LangSec, Post-Quantum & Privacy](docs/domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md): `std.crypto` (`.text.gift_ct`), `std.secret`, total parsers, `gift-mk-crypto-ct`, `gift-mk-mpk-x86`.
+- [`D04` — Embedded, Real-Time, Automotive, Aerospace & Robotics](docs/domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md): `std.unit`, `within` budgets, `std.mmio`, `std.ring`, `gift-mk-mmio-svd`, `gift-mk-rtic-srp`.
+- [`D05` — E-Commerce, Supply Chain, Logistics, Travel & Bitemporal ERP](docs/domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md): `HoldLease<Q>`, `Bitemporal<T>`, `std.decimal`, `PersistedCPS`, `gift-mk-epoch-lens`.
+- [`D06` — Scientific Computing, AI/ML Tensor Systems & Streaming Data](docs/domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md): `CORE-MATH` `F64`, `Tensor<T, Shape>`, `std.ai` (`Untrusted<AgentProposal>`), `gift-mk-gpu-spirv`.
+- [`D07` — Game Engines, Real-Time Simulation, Spatial/CAD 3D & DSP](docs/domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md): `never: CowClone`, `FrozenTopologyArena`, `GSP2`/`GFTREC01` rollback, `BufLease`, `gift-mk-mach-wasm`.
+- [`D08` — Healthcare, MedTech, Clinical Safety & Life Sciences](docs/domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md): `Phi<T, Purpose>`, `std.unit`, `std.decimal`, `ConsentPort`/`AuditPort`, `gift-mk-rtic-srp`.
+- [`D09` — Telecom, 5G/NFV, High-Speed Networking, OS/eBPF & Storage](docs/domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md): `PageLease<4096>`, `BufLease<S, N>`, `OrphanDmaTable`, `CausalFrame` `PCT-d`, `gift-mk-mpk-x86`.
+- [`D10` — Local-First Apps, Reactive UI/Wasm, Mobile/Edge & DevTools](docs/domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md): `Crdt<S>`, `std.ui` (`< 16 KiB` Wasm-Det), `PersistedCPS`, `GFI2-GUA`, MCP 2.0.
 
 ## 60-Second Quickstart
 
-**Prerequisites:** Rust `1.100.0` (pinned in [`rust-toolchain.toml`](./rust-toolchain.toml)), Python `3.11+`, and [`just`](https://github.com/casey/just). Default builds enable the Wave 22 Anti-NIH industrial wheel stack in Wall 1; `gift-verifier` and all Wall 2 TCB crates fetch **0 external crates** (and `--no-default-features` preserves the 0-dep Tier-1 bootstrap build).
+Requires the pinned Rust toolchain in [`rust-toolchain.toml`](rust-toolchain.toml).
 
-### 1. Build the 3 Workspace Binaries & Run Mechanical Gates
+```sh
+# 1. Build the compiler and isolated Wall 2 verifier
+cargo build --locked -p giftc -p gift-verifier
 
-```bash
-# Run the full Star-11 mechanical gate suite (check, clippy, test, DAG, TCB SLOC, Clean Spec, Lean 4)
-just wave0-gate
+# 2. Check environment health and toolchain readiness
+cargo run --locked -p giftc -- doctor
 
-# Build the three isolated workspace binaries (giftc, gift-verifier, gift-ops)
-just release-bins
+# 3. Type-check and execute a double-entry payment ledger in the deterministic VM
+cargo run --locked -p giftc -- check examples/v1_showcase/01_payment_ledger.gift
+cargo run --locked -p giftc -- run examples/v1_showcase/01_payment_ledger.gift
+
+# 4. Emit a GFC3-v1 certificate and verify it independently with Wall 2
+cargo run --locked -p giftc -- verify examples/v1_showcase/01_payment_ledger.gift \
+  --emit-gfc3 target/ledger.gfc3
+cargo run --locked -p gift-verifier -- \
+  --verify-gfc3 target/ledger.gfc3 \
+  --artifact examples/v1_showcase/01_payment_ledger.gift
+
+# 5. Eject a standalone #![no_std] Rust 2024 Cargo workspace (zero runtime lock-in)
+cargo run --locked -p giftc -- eject examples/v1_showcase/01_payment_ledger.gift \
+  -o target/ejected_ledger
 ```
 
-### 2. Compile, Inspect, Execute, Eject, and Audit
+For real-world business applications written in pure-intent Gift, explore [`examples/product_showcase/`](examples/product_showcase/) — **10 verified production applications** (`01`..`10`, 136 proved obligations) covering an i18n error catalog, order/inventory saga, multi-tenant RBAC, API rate limiter, webhook idempotency ledger, 3-way ledger reconciliation, clinical dosage safety, circuit breaker & retry saga, config schema validator, and multi-currency FX settlement. You can also edit and run Gift live in the browser via the 333 KB Wasm32 Playground ([`playground/index.html`](playground/index.html)).
 
-```bash
-# Health check across all 9 linked compiler/runtime subsystems
-./target/release/giftc doctor
+## Documentation & Architecture Navigation
 
-# Frontend check + formal verification + GFC3-v1 proof certificate emission
-./target/release/giftc check examples/v1_showcase/01_payment_ledger.gift --verify --emit-gfc3 target/ledger.gfc3
+Browse the full [Documentation Hub](docs/README.md) organized by [Diátaxis](https://diataxis.fr/) and governed by the [Five-Plane Documentation Architecture](docs/governance/DOCS_ARCHITECTURE.md), or jump directly to the area you need:
 
-# Inspect compiler-synthesized representations (ReprSynth), VerifiedRange certs, and optimization passes
-./target/release/giftc inspect examples/v1_showcase/02_fib_compute.gift
-
-# Execute in the deterministic UpqVm with deny-by-default CapabilityGate
-./target/release/giftc run examples/v1_showcase/02_fib_compute.gift
-
-# Industrial Cranelift multi-arch native builds (ISLE + regalloc2, enabled by default)
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target cranelift         -o target/fib.clif.o     --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target cranelift-aarch64 -o target/fib.clif.a64.o --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target cranelift-riscv64 -o target/fib.clif.rv64.o --verify-diff
-
-# Direct-IR, Wasm32 (wasm-encoder + wasmparser), SPIR-V, and Handcrafted Rust-0 builds
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target elf64           -o target/fib.elf      --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target pe64            -o target/fib.exe      --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target aarch64-elf64   -o target/fib.a64.elf  --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target aarch64-macho64 -o target/fib.macho64  --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target riscv64-elf64   -o target/fib.rv64.elf --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target wasm32          -o target/fib.wasm     --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target spirv           -o target/fib.spv      --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target rust0           -o target/fib_rust0.rs --verify-diff
-
-# Eject a 3-Zone acyclic Rust 2024 workspace (VerifiedRange proof erasure + 21/21 effect-pruned Zone C Zone C industrial wheels)
-./target/release/giftc eject --lang rust examples/v1_showcase/01_payment_ledger.gift -o target/ejected_ledger
-
-# Generate polyglot FFI bindings across all 4 supported languages (rust | ts | python | wit)
-./target/release/giftc bindgen --lang rust   examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.rs
-./target/release/giftc bindgen --lang ts     examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.d.ts
-./target/release/giftc bindgen --lang python examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.pyi
-./target/release/giftc bindgen --lang wit    examples/v1_showcase/01_payment_ledger.gift -o target/ledger_interop.wit
-
-# Independent Wall 2 4-Gate TCB audit (separate 501 KB 0-dep binary, zero shared path with giftc)
-./target/release/gift-verifier --gates
-./target/release/gift-verifier --self-test
-./target/release/gift-verifier --verify-gfc3 target/ledger.gfc3 --artifact examples/v1_showcase/01_payment_ledger.gift
-
-# Supply-chain, reproducibility (6-lane DDC), SBOM, sysroot, and chaos ops
-./target/release/gift-ops sbom
-./target/release/gift-ops ddc
-./target/release/gift-ops sysroot
-./target/release/gift-ops chaos
-```
-
----
-
-## Verified Metrics & Engineering Invariants (`v0.2.0` / Wave 22)
-
-Every metric below is mechanically enforced in CI via [`justfile`](./justfile) and verified against the current repository (full per-target footprints and SLOC tables in [`BENCHMARKS.md`](./BENCHMARKS.md)):
-
-| Invariant | Verified Value (`v0.2.0` / Wave 22) | Mechanical Gate / Source |
-| :--- | :--- | :--- |
-| **Workspace Crates** | **27 crates** (`11` `crates/` · `13` `tcb/` · `3` `bin/`, `resolver = "3"`, Rust 2024, MSRV `1.100`) | [`Cargo.toml`](./Cargo.toml), `just dag` |
-| **Wall 2 TCB External Deps** | Strictly **`0`** across `gift-tcb-core`, 12 `tcb/gift-mk-*`, `gift-verdict-mux`, and `bin/gift-verifier` (`501 KB`, `#![no_std]` core/kernels, air-gapped) | [`TRUST_BOUNDARY.md`](./TRUST_BOUNDARY.md), `just dag` |
-| **Wall 1 Industrial Wheel Stack** | Enabled by default: Cranelift (`ISLE`+`regalloc2`+`object`), `wasm-encoder`+`wasmparser`, `egg`+`blake3`, `lsp-types`+`serde_json`+`serde`+`toml`+`clap`+`miette`, plus **21/21** Zone C `Zone C industrial wheels` (`--no-default-features` retains 0-dep bootstrap) | [`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](./docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md) |
-| **Memory-Safety Posture** | **`27 / 27`** `#![forbid(unsafe_code)]` (`0` exceptions) | [`scripts/check_star11_dag.py`](./scripts/check_star11_dag.py) |
-| **Star-11 DAG Integrity** | **`0` cycles**, **`0` Layer-2 lateral edges**, **`0` Wall 1 → Wall 2 paths** | [`BOUNDARY_MANIFEST.json`](./BOUNDARY_MANIFEST.json), `just dag` |
-| **Build Targets & Bindgen** | **Cranelift multi-arch** (`cranelift`, `cranelift-aarch64`, `cranelift-riscv64`) + **8 Direct-IR / Rust-0 targets** (`elf64`, `pe64`, `aarch64-elf64`, `aarch64-macho64`, `riscv64-elf64`, `wasm32`, `spirv`, `rust0`) · **4 bindgen languages** (`rust`, `ts`, `python`, `wit`) | [`BENCHMARKS.md`](./BENCHMARKS.md), `bin/giftc` |
-| **Measured Footprints (`02_fib_compute.gift`)** | **Wasm32 `163 B`** (`wasm-encoder` + `wasmparser`) · **Linux ELF64 `4,369 B`** · **AArch64 ELF64 `4,484 B`** · **PE64 `2,048 B`** · **Mach-O64 `49,152 B`** · **RV64 ELF64 `4,700 B`** · **SPIR-V `876 B`** · **Handcrafted Rust-0 `2,843 B`** (`2` `VerifiedRange` certs) | [`BENCHMARKS.md`](./BENCHMARKS.md), `giftc build --verify-diff` |
-| **Wall 2 TCB Core SLOC** | **`1,695 / 2,000 SLOC`** (`crates/gift-tcb-core`, `#![no_std]`, out-degree `0`) | [`scripts/check_tcb_sloc.py`](./scripts/check_tcb_sloc.py), `just sloc` |
-| **Wall 2 Microkernels & Mux** | **12 `#![no_std]` microkernels** (each `<= 450 SLOC`), `gift-verdict-mux` (`158 / 220 SLOC`), `bin/gift-verifier` (`315 / 400 SLOC`, `501 KB` binary) | [`TRUST_BOUNDARY.md`](./TRUST_BOUNDARY.md), `just sloc` |
-| **Formal Proofs (Lean 4.36.0)** | **93 modules**, **1,736 public theorems**, **`0 sorry` / `0 admit` / `0 custom axiom`** (`L1` model; `L2` per-build Wall 2; `L3` open) | [`proofs/lean4/`](./proofs/lean4/), `just proofs` |
-| **Clean Spec v1.0** | **21-word LL(1)** (`202` BNF rules, `0` conflicts), `128-bit` `UpqNode` (`101` opcodes), `17` wire structs, `98` diagnostics | [`spec/machine/check_clean_spec.py`](./spec/machine/check_clean_spec.py), `just spec-check` |
-| **Red-Team Adversarial Suite** | **`64 / 64` vectors** verified | [`tests/redteam/manifest_check.rs`](./tests/redteam/manifest_check.rs), `just test` |
-| **Standard Library & Bootstrap** | **`58` `std/*.gift`** modules · **`9` `compiler/zone_{a,b,c}/*.gift`** bootstrap files | [`std/`](./std/), [`compiler/`](./compiler/) |
-
-Honest boundaries and remaining `v0.3 -> v1.0` work (including `L3` translation validation, live external Z3/cvc5 solver CI integration, and Stage-2 self-hosting bootstrap) are tracked transparently in [`OPEN_GAPS.md`](./OPEN_GAPS.md).
-
----
-
-## Repository Map & Documentation
-
-| Path | Description |
+| Area | Start Here |
 | :--- | :--- |
-| [`spec/`](./spec/) | **Clean Spec v1.0 SSOT** — 10 normative specification chapters (`00`–`09`), 3 appendices (incl. [64 Red-Team Vectors & Benchmarks](./spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md)), and machine-checked manifests. |
-| [`docs/INDEX.md`](./docs/INDEX.md) | **Master Documentation Hub** — unified index of Clean Spec v1.0, architectural specifications (`docs/architecture/`), ADRs (`docs/adr/`), Lean 4 proofs, and engineering guides. |
-| [`docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](./docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md) | **Wave 22 Full Anti-NIH Industrial Backend Architecture** — default Tier-2 wheel stack (Cranelift, `wasm-encoder`/`wasmparser`, `egg`, `blake3`, LSP/Ops/CLI, 21/21 Zone C `Zone C industrial wheels`), air-gapped 0-dep Wall 2 TCB, and honest `L1`/`L2`/`L3` proof tiers. |
-| [`docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md`](./docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) | **Pure Intent vs. Representation Separation** — Selective Control Axiom, `ReprSynth` compiler representation synthesis, `VerifiedRange` proof erasure, and Observability Symmetry (`giftc inspect`). |
-| [`docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](./docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md) | **Multi-Target Codegen Standard** — 12-pass optimization & synthesis spine across native, Wasm32, SPIR-V, and Handcrafted Rust-0 targets with Wall 2 TCB closure. |
-| [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Star-11 27-crate layered topology, trust boundaries, and domain ownership links. |
-| [`BENCHMARKS.md`](./BENCHMARKS.md) | Reproducible multi-target binary footprints, 12-pass pipeline inventory, and Wall 2 TCB SLOC audit. |
-| [`TRUST_BOUNDARY.md`](./TRUST_BOUNDARY.md) | `<10`-minute read-only security auditor runbook for Wall 1 / Wall 2 isolation, TCB SLOC caps, and Lean 4 axiom checks. |
-| [`PROJECT_STATUS.md`](./PROJECT_STATUS.md) · [`OPEN_GAPS.md`](./OPEN_GAPS.md) | Live `v0.2.0` engineering snapshot and honest `v0.3 -> v1.0` gap tracker. |
-| [`GOVERNANCE.md`](./GOVERNANCE.md) · [`CONTRIBUTING.md`](./CONTRIBUTING.md) | Project governance, Trunk-Based development workflow, and `just` verification gates. |
-| [`SECURITY.md`](./SECURITY.md) · [`STABILITY.md`](./STABILITY.md) · [`CHANGELOG.md`](./CHANGELOG.md) | Vulnerability disclosure policy, compatibility guarantees, and release history. |
-| [`crates/`](./crates/) · [`tcb/`](./tcb/) · [`bin/`](./bin/) | The 27 Rust 2024 crates (`11` core crates, `13` air-gapped 0-dep Wall 2 TCB crates, `3` CLI binaries). |
-| [`proofs/lean4/`](./proofs/lean4/) | 93 Lean 4.36.0 proof modules (`1,736` theorems, `0 sorry`) and [`Audit/AxiomCheck.lean`](./proofs/lean4/Audit/AxiomCheck.lean). |
-| [`std/`](./std/) · [`compiler/`](./compiler/) · [`examples/`](./examples/) | 58 `std.*` modules, 9 Stage-1 bootstrap compiler files, and runnable v1.0 showcase examples. |
+| **Tutorials** *(learning-oriented)* | [5-Minute Quickstart](docs/tutorials/01_five_minute_quickstart.md) · [Your First Verified State Machine](docs/tutorials/02_your_first_verified_state_machine.md) · [Extended Quickstart](docs/tutorials/QUICKSTART.md) · [Browser Wasm Playground](playground/index.html) |
+| **How-To Guides** *(task-oriented)* | [Embed Gift in Rust Cargo](docs/how-to/embed_gift_in_rust_cargo.md) · [Authoring Idiomatic Gift](docs/guides/AUTHORING_IDIOMATIC_GIFT.md) · [Codegen & Targets](docs/guides/CODEGEN_AND_TARGETS.md) · [Testing & Diagnostics](docs/guides/TESTING_AND_DIAGNOSTICS.md) |
+| **Explanation** *(understanding-oriented)* | [When Not to Use Gift](docs/concepts/WHEN_NOT_TO_USE_GIFT.md) · [Language Philosophy & Selective Control](docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [Verification & Proof Matrix](docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [ADR-078: Permanent Rust Compiler](docs/adr/ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md) · [Compiler Architecture](docs/architecture/README.md) · [System Architecture](ARCHITECTURE.md) · [Trust Boundary](TRUST_BOUNDARY.md) |
+| **Reference** *(lookup-oriented)* | [CLI Reference](docs/reference/CLI_REFERENCE.md) · [Toolchain & Profiles](docs/reference/TOOLCHAIN.md) · [Rust 2024 Zone Partition](docs/reference/RUST_2024_ZONE_PARTITION.md) · [v0.3.0 Release Notes](docs/releases/v0.3.0.md) · [System Snapshot](docs/generated/SYSTEM_SNAPSHOT.md) · [Benchmark Suite](benchmarks/README.md) |
+| **Specifications & Diagrams** | [Clean Spec v1.0 Navigator](spec/README.md) · [LLM Authoring Contract](llms-spec.txt) · [30-Diagram Visual Architecture Hub (`G01`–`G30`)](docs/diagrams/README.md) · [Lean 4 Proof Suite](proofs/README.md) |
+| **Active RFCs** | [RFC Process](rfcs/README.md) · [RFC-001 (Generics & Backends)](docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md) · [RFC-002 (True GFC3 & Wall 2)](docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md) · [RFC-003 (Runtime & C-ABI)](docs/rfcs/RFC-003_ZERO_VULNERABILITY_RUNTIME_CABI_AND_SSOT.md) · [RFC-004 (Ten-Domain Closure)](docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) · [RFC-005 (MECE Constitution)](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) |
 
----
+## Honest Engineering Status & Verification Boundaries
 
-## License & Citation
+Gift separates what is verified today from active engineering milestones and fundamental mathematical limits. Live crate counts, Wall 2 metrics, and theorem inventories are generated in [System Snapshot](docs/generated/SYSTEM_SNAPSHOT.md); active work is tracked in [Project Status](PROJECT_STATUS.md), [Open Gaps](OPEN_GAPS.md), and [Roadmap](ROADMAP.md).
 
-Source code is licensed under the **Mozilla Public License 2.0** ([`LICENSE`](./LICENSE)); documentation and specification prose are licensed under **CC-BY-4.0** (see [`REUSE.toml`](./REUSE.toml)). Attribution, trademark, and academic citation metadata are in [`NOTICE`](./NOTICE), [`TRADEMARK.md`](./TRADEMARK.md), and [`CITATION.cff`](./CITATION.cff).
+Assurance tiers follow the strict lattice `T0 < L1 < L2 < L2.5 < L3` owned canonically in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md#3-honest-assurance-matrix-verified-today-vs-tested-vs-open-t0t3): `T0` wire/constant parity plus 3-level Fractal MECE verification (`S1`–`S6` minimal orthogonal quotient and [`scripts/check_semantic_mece.py`](scripts/check_semantic_mece.py) enforcing 101/101 `OpCode` exhaustive coverage) and `L2` live `z3 4.8.12 + cvc5 1.0.3` / Wall-2 `GFC3-v1` checking (paired with the 6-submodule Rust-0 emitter in [`crates/gift-codegen/src/rust0/`](crates/gift-codegen/src/rust0/)) pass live; `L1` (`96` Lean 4 files, `1,775` theorems, `0 sorry`) runs live `lake build` in external CI ([`.github/workflows/lean4-and-mece-ci.yml`](.github/workflows/lean4-and-mece-ci.yml)) while local offline checks treat it as a static baseline; and `L2.5`/`L3` extraction and certified codegen remain open under [`GAP-V3-01`](OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
+
+## Licensing & Contributions
+
+Gift uses a **layered MECE open-source licensing architecture** enforced by [REUSE.toml](REUSE.toml) (REUSE 3.2) with full license texts in [`LICENSES/`](LICENSES/):
+
+| Layer | Scope | License | Rationale |
+| :--- | :--- | :--- | :--- |
+| **Core Toolchain & Wall-2 TCB** | Compiler (`crates/*` except `gift-runtime`), Wall-2 verifier (`tcb/*`, `bin/*`), bootstrap (`compiler/*`), scripts & machine manifests (`scripts/*`, `spec/machine/*`) | **MPL-2.0** ([LICENSE](LICENSE)) | Weak file-level copyleft preserving the core language moat while allowing enterprise compliance |
+| **User-Artifact Layer** | Standard library (`std/*`), runtime (`crates/gift-runtime/*`), `contracts/*`, `examples/*`, `benchmarks/*`, `playground/*`, and compiler-generated / ejected `rust0` outputs | **Apache-2.0 WITH LLVM-exception** ([Apache-2.0](LICENSES/Apache-2.0.txt) · [LLVM-exception](LICENSES/LLVM-exception.txt)) | Zero copyleft contagion for proprietary commercial products linking or distributing compiled artifacts |
+| **Formal Proof Suite** | Mechanized Lean 4 proofs (`proofs/lean4/*`) | **Apache-2.0** ([Apache-2.0](LICENSES/Apache-2.0.txt)) | 100% compatible with the upstream Lean 4 and Mathlib ecosystem |
+| **Documentation & Specifications** | Documentation, normative prose specs, and ADRs (`docs/*`, `spec/*.md`, `*.md`) | **CC-BY-4.0** ([CC-BY-4.0](LICENSES/CC-BY-4.0.txt)); embedded code snippets also under **MIT-0** ([MIT-0](LICENSES/MIT-0.txt)) / **Apache-2.0** | Open attribution for prose with frictionless snippet reuse |
+
+Contributions require accepting the Individual or Corporate Contributor License Agreement in [CLA.md](CLA.md) alongside DCO sign-off. See [NOTICE](NOTICE) and [CITATION.cff](CITATION.cff) for attribution and citation metadata.

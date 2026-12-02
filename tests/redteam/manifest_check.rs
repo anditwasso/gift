@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Wave 0 Red-Team 64-Vector Manifest Fixture Verification.
+//! Red-Team 64-Vector Manifest Fixture Verification.
 //!
 //! Zero external crate dependencies: compiles standalone with
 //! `rustc --edition 2021 --test tests/redteam/manifest_check.rs`

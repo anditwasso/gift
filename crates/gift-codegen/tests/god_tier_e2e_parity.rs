@@ -1,4 +1,5 @@
-//! End-to-End God-Tier Compiler Algorithm & Multi-Target Parity Suite.
+// SPDX-License-Identifier: MPL-2.0
+//! End-to-End Compiler Algorithm & Multi-Target Parity Suite.
 //!
 //! Validates the full `gift-ir` + `gift-codegen` optimization, analysis,
 //! differential-equivalence, multi-target binary emission, polyglot bindgen,
@@ -20,15 +21,11 @@ use std::collections::BTreeMap;
 use gift_codegen::aarch64::{
     ELF64_A64_TEXT_FILE_OFFSET, ELF64_A64_TEXT_VADDR, EM_AARCH64, emit_elf64_aarch64,
 };
-use gift_codegen::elf64::{
-    ELF64_TEXT_FILE_OFFSET, ELF64_TEXT_VADDR, compile_upq_to_linux_elf64,
-};
+use gift_codegen::elf64::{ELF64_TEXT_FILE_OFFSET, ELF64_TEXT_VADDR, compile_upq_to_linux_elf64};
 use gift_codegen::macho64::{
     CPU_TYPE_ARM64, MH_EXECUTE, MH_MAGIC_64, emit_macho64_aarch64, validate_macho64,
 };
-use gift_codegen::pe64::{
-    IMAGE_FILE_MACHINE_AMD64, PE32PLUS_MAGIC, compile_upq_to_windows_pe64,
-};
+use gift_codegen::pe64::{IMAGE_FILE_MACHINE_AMD64, PE32PLUS_MAGIC, compile_upq_to_windows_pe64};
 use gift_codegen::persisted_cps_emit::{
     CpsEmitConfig, check_balanced_delimiters, emit_persisted_cps_rust,
 };
@@ -50,8 +47,7 @@ use gift_codegen::ssa_graph_color::{
     allocate_registers_irc, build_interference_graph, verify_irc_coloring,
 };
 use gift_codegen::wasm_emit::{
-    WASM_CLIENT_BUDGET_BYTES, WASM_MAGIC, WASM_VERSION, compile_module_wasm32,
-    validate_wasm_binary,
+    WASM_CLIENT_BUDGET_BYTES, WASM_MAGIC, WASM_VERSION, compile_module_wasm32, validate_wasm_binary,
 };
 use gift_ir::egraph::{EGraphConfig, optimize_module_egraph};
 use gift_ir::ipo_inliner::{IpoConfig, inline_small_callees};
@@ -118,7 +114,12 @@ fn emit_param(builder: &mut CfgBuilder, zone: ZoneTag, idx: u32, ty: TypeId) -> 
     builder.emit(
         UpqNode::new(
             OpCode::Param,
-            NodeMeta::pack(zone, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
+            NodeMeta::pack(
+                zone,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                OperandEnc::Inline3,
+            ),
             NodeFlags::EMPTY.with(NodeFlags::IS_CFG_PINNED),
             idx,
             0,
@@ -139,7 +140,12 @@ fn emit_pure_binop(
     builder.emit(
         UpqNode::new(
             op,
-            NodeMeta::pack(zone, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
+            NodeMeta::pack(
+                zone,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                OperandEnc::Inline3,
+            ),
             NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
             lhs.raw(),
             rhs.raw(),
@@ -160,7 +166,12 @@ fn emit_icmp(
     builder.emit(
         UpqNode::new(
             OpCode::ICmp,
-            NodeMeta::pack(zone, UnwindTier::NoUnwind, MultGrade::Unrestricted, OperandEnc::Inline3),
+            NodeMeta::pack(
+                zone,
+                UnwindTier::NoUnwind,
+                MultGrade::Unrestricted,
+                OperandEnc::Inline3,
+            ),
             NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
             lhs.raw(),
             rhs.raw(),
@@ -212,7 +223,12 @@ fn emit_branch(
     builder.emit(
         UpqNode::new(
             OpCode::Branch,
-            NodeMeta::pack(zone, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3),
+            NodeMeta::pack(
+                zone,
+                UnwindTier::NoUnwind,
+                MultGrade::Zero,
+                OperandEnc::Inline3,
+            ),
             NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
             cond.raw(),
             then_bb.raw(),
@@ -227,7 +243,12 @@ fn emit_return(builder: &mut CfgBuilder, zone: ZoneTag, value: NodeId) -> NodeId
     builder.emit(
         UpqNode::new(
             OpCode::Return,
-            NodeMeta::pack(zone, UnwindTier::NoUnwind, MultGrade::Zero, OperandEnc::Inline3),
+            NodeMeta::pack(
+                zone,
+                UnwindTier::NoUnwind,
+                MultGrade::Zero,
+                OperandEnc::Inline3,
+            ),
             NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
             value.raw(),
             0,
@@ -295,7 +316,10 @@ fn build_payment_ledger_module() -> UpqModule {
     let next_to = emit_pure_binop(&mut tb, ZoneTag::ZoneA, OpCode::IAdd, p_to, p_amt);
     emit_return(&mut tb, ZoneTag::ZoneA, next_to);
     let transfer_arena = tb.finish(TRANSFER_FN_ID, 0);
-    assert!(transfer_arena.validate(), "transfer_to_bal arena must validate");
+    assert!(
+        transfer_arena.validate(),
+        "transfer_to_bal arena must validate"
+    );
 
     // fn main() -> I64 { transfer_to_bal(250, 150) + 0 } -> 400
     let mut mb = CfgBuilder::new();
@@ -312,7 +336,10 @@ fn build_payment_ledger_module() -> UpqModule {
     let _dead_sum = emit_pure_binop(&mut mb, ZoneTag::ZoneA, OpCode::IAdd, dead_a, dead_b);
     emit_return(&mut mb, ZoneTag::ZoneA, normalized);
     let main_arena = mb.finish(MAIN_FN_ID, 0);
-    assert!(main_arena.validate(), "payment_ledger main arena must validate");
+    assert!(
+        main_arena.validate(),
+        "payment_ledger main arena must validate"
+    );
 
     module.fn_sigs.push(IrFnSig {
         fn_def_id: TRANSFER_FN_ID,
@@ -414,7 +441,10 @@ fn build_fib_compute_module() -> UpqModule {
     emit_return(&mut mb, ZoneTag::ZoneB, times_one);
 
     let main_arena = mb.finish(MAIN_FN_ID, 0);
-    assert!(main_arena.validate(), "fib_compute main arena must validate");
+    assert!(
+        main_arena.validate(),
+        "fib_compute main arena must validate"
+    );
 
     module.fn_sigs.push(IrFnSig {
         fn_def_id: ADD_PAIR_FN_ID,
@@ -500,7 +530,10 @@ fn build_untagged_record_module() -> UpqModule {
     let _gvn_dead = emit_pure_binop(&mut mb, ZoneTag::ZoneA, OpCode::IAdd, dup_c20, dup_c22);
     emit_return(&mut mb, ZoneTag::ZoneA, res);
     let main_arena = mb.finish(MAIN_FN_ID, 0);
-    assert!(main_arena.validate(), "untagged_receipt main arena must validate");
+    assert!(
+        main_arena.validate(),
+        "untagged_receipt main arena must validate"
+    );
 
     module.fn_sigs.push(IrFnSig {
         fn_def_id: SCALE_ADD_FN_ID,
@@ -549,11 +582,29 @@ fn build_slp_4lane_arena() -> UpqFunctionArena {
 
     let mut lanes = Vec::with_capacity(4);
     for (&l, &r) in lhs.iter().zip(rhs.iter()) {
-        lanes.push(emit_pure_binop(&mut builder, ZoneTag::ZoneA, OpCode::IAdd, l, r));
+        lanes.push(emit_pure_binop(
+            &mut builder,
+            ZoneTag::ZoneA,
+            OpCode::IAdd,
+            l,
+            r,
+        ));
     }
 
-    let sum_lo = emit_pure_binop(&mut builder, ZoneTag::ZoneA, OpCode::IAdd, lanes[0], lanes[1]);
-    let sum_hi = emit_pure_binop(&mut builder, ZoneTag::ZoneA, OpCode::IAdd, lanes[2], lanes[3]);
+    let sum_lo = emit_pure_binop(
+        &mut builder,
+        ZoneTag::ZoneA,
+        OpCode::IAdd,
+        lanes[0],
+        lanes[1],
+    );
+    let sum_hi = emit_pure_binop(
+        &mut builder,
+        ZoneTag::ZoneA,
+        OpCode::IAdd,
+        lanes[2],
+        lanes[3],
+    );
     let total = emit_pure_binop(&mut builder, ZoneTag::ZoneA, OpCode::IAdd, sum_lo, sum_hi);
     emit_return(&mut builder, ZoneTag::ZoneA, total);
 
@@ -604,7 +655,10 @@ fn build_persisted_cps_workflow_arena() -> UpqFunctionArena {
     emit_return(&mut builder, ZoneTag::ZoneB, final_val);
 
     let arena = builder.finish(200, 0);
-    assert!(arena.validate(), "PersistedCps workflow arena must validate");
+    assert!(
+        arena.validate(),
+        "PersistedCps workflow arena must validate"
+    );
     arena
 }
 
@@ -701,18 +755,18 @@ fn eval_upq_function(
                     values[idx] = values[node.a as usize] | values[node.b as usize];
                 }
                 OpCode::Shl => {
-                    let shift = u32::try_from(values[node.b as usize].cast_unsigned() & 63)
-                        .unwrap_or(0);
+                    let shift =
+                        u32::try_from(values[node.b as usize].cast_unsigned() & 63).unwrap_or(0);
                     values[idx] = values[node.a as usize].wrapping_shl(shift);
                 }
                 OpCode::ShrS => {
-                    let shift = u32::try_from(values[node.b as usize].cast_unsigned() & 63)
-                        .unwrap_or(0);
+                    let shift =
+                        u32::try_from(values[node.b as usize].cast_unsigned() & 63).unwrap_or(0);
                     values[idx] = values[node.a as usize].wrapping_shr(shift);
                 }
                 OpCode::ShrU => {
-                    let shift = u32::try_from(values[node.b as usize].cast_unsigned() & 63)
-                        .unwrap_or(0);
+                    let shift =
+                        u32::try_from(values[node.b as usize].cast_unsigned() & 63).unwrap_or(0);
                     values[idx] = values[node.a as usize]
                         .cast_unsigned()
                         .wrapping_shr(shift)
@@ -875,9 +929,13 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
     let pe_x64 = compile_upq_to_windows_pe64(module)
         .unwrap_or_else(|e| panic!("{label}: PE64 x86-64 failed: {e}"));
     assert_eq!(&pe_x64[0..2], b"MZ", "{label}: PE64 MZ magic");
-    let pe_off = u32::from_le_bytes([pe_x64[0x3C], pe_x64[0x3D], pe_x64[0x3E], pe_x64[0x3F]])
-        as usize;
-    assert_eq!(&pe_x64[pe_off..pe_off + 4], b"PE\0\0", "{label}: PE signature");
+    let pe_off =
+        u32::from_le_bytes([pe_x64[0x3C], pe_x64[0x3D], pe_x64[0x3E], pe_x64[0x3F]]) as usize;
+    assert_eq!(
+        &pe_x64[pe_off..pe_off + 4],
+        b"PE\0\0",
+        "{label}: PE signature"
+    );
     assert_eq!(
         u16::from_le_bytes([pe_x64[pe_off + 4], pe_x64[pe_off + 5]]),
         IMAGE_FILE_MACHINE_AMD64,
@@ -906,9 +964,15 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
     let macho_info = validate_macho64(&macho)
         .unwrap_or_else(|e| panic!("{label}: Mach-O64 validation failed: {e:?}"));
     assert_eq!(macho_info.magic, MH_MAGIC_64, "{label}: MH_MAGIC_64");
-    assert_eq!(macho_info.cputype, CPU_TYPE_ARM64, "{label}: CPU_TYPE_ARM64");
+    assert_eq!(
+        macho_info.cputype, CPU_TYPE_ARM64,
+        "{label}: CPU_TYPE_ARM64"
+    );
     assert_eq!(macho_info.filetype, MH_EXECUTE, "{label}: MH_EXECUTE");
-    assert!(macho_info.text_size > 0, "{label}: Mach-O64 __text must be non-empty");
+    assert!(
+        macho_info.text_size > 0,
+        "{label}: Mach-O64 __text must be non-empty"
+    );
 
     // 5. ELF64 RISC-V 64
     let elf_rv64 = emit_elf64_riscv64(module)
@@ -916,11 +980,14 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
     let rv_info = validate_elf64_riscv64(&elf_rv64)
         .unwrap_or_else(|e| panic!("{label}: ELF64 RISC-V 64 validation failed: {e:?}"));
     assert_eq!(rv_info.e_machine, EM_RISCV, "{label}: EM_RISCV (243)");
-    assert!(rv_info.text_size > 0, "{label}: RV64 text segment must be non-empty");
+    assert!(
+        rv_info.text_size > 0,
+        "{label}: RV64 text segment must be non-empty"
+    );
 
     // 6. Wasm32 (< 16 KiB client budget)
-    let wasm = compile_module_wasm32(module)
-        .unwrap_or_else(|e| panic!("{label}: Wasm32 failed: {e:?}"));
+    let wasm =
+        compile_module_wasm32(module).unwrap_or_else(|e| panic!("{label}: Wasm32 failed: {e:?}"));
     let wasm_info = validate_wasm_binary(&wasm)
         .unwrap_or_else(|e| panic!("{label}: Wasm32 validation failed: {e:?}"));
     assert_eq!(&wasm[0..4], &WASM_MAGIC, "{label}: Wasm magic");
@@ -930,19 +997,34 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
         "{label}: Wasm32 binary ({} B) must stay under 16 KiB",
         wasm_info.total_bytes
     );
-    assert!(wasm_info.within_client_budget, "{label}: Wasm32 client budget flag");
+    assert!(
+        wasm_info.within_client_budget,
+        "{label}: Wasm32 client budget flag"
+    );
 
     // 7. SPIR-V 1.6
     let spv = compile_module_spirv(module)
         .unwrap_or_else(|e| panic!("{label}: SPIR-V 1.6 failed: {e:?}"));
     let spv_info = validate_spirv_binary(&spv)
         .unwrap_or_else(|e| panic!("{label}: SPIR-V 1.6 validation failed: {e:?}"));
-    assert_eq!(spv_info.version, SPIRV_VERSION_1_6, "{label}: SPIR-V 1.6 version");
-    assert_eq!(spv_info.generator_id, SPIRV_GENERATOR_GIFT, "{label}: GIFT generator ID");
-    assert!(spv_info.entry_point_count >= 1, "{label}: SPIR-V entry point required");
-    assert!(spv_info.function_count >= 1, "{label}: SPIR-V functions required");
+    assert_eq!(
+        spv_info.version, SPIRV_VERSION_1_6,
+        "{label}: SPIR-V 1.6 version"
+    );
+    assert_eq!(
+        spv_info.generator_id, SPIRV_GENERATOR_GIFT,
+        "{label}: GIFT generator ID"
+    );
+    assert!(
+        spv_info.entry_point_count >= 1,
+        "{label}: SPIR-V entry point required"
+    );
+    assert!(
+        spv_info.function_count >= 1,
+        "{label}: SPIR-V functions required"
+    );
 
-    // 8. Masterpiece Rust-0 + 3-Zone EjectedWorkspace (10,000 bps audit)
+    // 8. Ejectable Rust-0 + 3-Zone EjectedWorkspace (10,000 bps audit)
     let single_rs = emit_single_crate_rust0(module, &[]);
     let single_report = audit_rust0_masterpiece(&single_rs);
     assert_eq!(
@@ -952,7 +1034,7 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
     );
     assert!(
         single_report.is_masterpiece(),
-        "{label}: single-crate Rust-0 must be masterpiece"
+        "{label}: single-crate Rust-0 must be idiomatic"
     );
 
     let workspace = emit_masterpiece_rust0(module, &[]);
@@ -975,7 +1057,10 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
             "{label}: {rs_path} audit failed with violations: {:?}",
             report.violations
         );
-        assert!(report.is_masterpiece(), "{label}: {rs_path} must score 10,000 bps");
+        assert!(
+            report.is_masterpiece(),
+            "{label}: {rs_path} must score 10,000 bps"
+        );
     }
 }
 
@@ -987,9 +1072,10 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
 fn test_showcase_and_untagged_gift_sources_present() {
     assert!(
         PAYMENT_LEDGER_GIFT_SRC.contains("type Ledger")
-            && PAYMENT_LEDGER_GIFT_SRC.contains("#1 from_bal: I64")
+            && PAYMENT_LEDGER_GIFT_SRC.contains("from_bal: Int")
+            && !PAYMENT_LEDGER_GIFT_SRC.contains("#1")
             && PAYMENT_LEDGER_GIFT_SRC.contains("fn transfer("),
-        "01_payment_ledger.gift must declare wire-tagged Ledger and transfer"
+        "01_payment_ledger.gift must declare pure-intent untagged Ledger and transfer"
     );
     assert!(
         FIB_COMPUTE_GIFT_SRC.contains("fn add_pair(")
@@ -1031,7 +1117,10 @@ fn test_full_opt_pipeline_and_bit_exact_differential_parity() {
     // 2. 01_payment_ledger.gift: bit-exact exit_value == 400 before vs after full pipeline.
     let ledger_pre = build_payment_ledger_module();
     let ledger_pre_val = eval_upq_module(&ledger_pre);
-    assert_eq!(ledger_pre_val, 400, "pre-opt payment_ledger must evaluate to 400");
+    assert_eq!(
+        ledger_pre_val, 400,
+        "pre-opt payment_ledger must evaluate to 400"
+    );
 
     let mut ledger_post = ledger_pre;
     run_full_optimization_and_analysis_pipeline(&mut ledger_post);
@@ -1044,7 +1133,10 @@ fn test_full_opt_pipeline_and_bit_exact_differential_parity() {
     // 3. Untagged record module: bit-exact exit_value == 42 before vs after full pipeline.
     let untagged_pre = build_untagged_record_module();
     let untagged_pre_val = eval_upq_module(&untagged_pre);
-    assert_eq!(untagged_pre_val, 42, "pre-opt untagged_receipt must evaluate to 42");
+    assert_eq!(
+        untagged_pre_val, 42,
+        "pre-opt untagged_receipt must evaluate to 42"
+    );
 
     let mut untagged_post = untagged_pre;
     run_full_optimization_and_analysis_pipeline(&mut untagged_post);
@@ -1074,7 +1166,11 @@ fn test_all_8_targets_multi_arch_and_masterpiece_parity() {
 fn test_all_4_polyglot_bindgen_languages_parity() {
     for (label, module, expected_type) in [
         ("01_payment_ledger", build_payment_ledger_module(), "Ledger"),
-        ("untagged_receipt", build_untagged_record_module(), "TransferReceipt"),
+        (
+            "untagged_receipt",
+            build_untagged_record_module(),
+            "TransferReceipt",
+        ),
     ] {
         // 1. Rust 2024
         let rust_src = emit_rust_2024_interop(&module);
@@ -1158,14 +1254,20 @@ fn test_persisted_cps_and_simd_native_avx2_neon() {
     assert!(has_w4, "4-lane independent IAdd arena must emit a W4 pack");
 
     let avx2_bytes = emit_slp_packs_x86_avx2(&packs);
-    assert!(!avx2_bytes.is_empty(), "AVX2 emitter must produce machine code");
+    assert!(
+        !avx2_bytes.is_empty(),
+        "AVX2 emitter must produce machine code"
+    );
     assert!(
         avx2_bytes.ends_with(&[0xC5, 0xF8, 0x77]),
         "256-bit AVX2 emission must terminate with VZEROUPPER (C5 F8 77)"
     );
 
     let neon_bytes = emit_slp_packs_a64_neon(&packs);
-    assert!(!neon_bytes.is_empty(), "AArch64 NEON emitter must produce machine code");
+    assert!(
+        !neon_bytes.is_empty(),
+        "AArch64 NEON emitter must produce machine code"
+    );
     assert!(
         neon_bytes.len().is_multiple_of(4),
         "AArch64 NEON machine code must be 4-byte instruction-aligned"
@@ -1173,7 +1275,7 @@ fn test_persisted_cps_and_simd_native_avx2_neon() {
 }
 
 // ============================================================================
-// Wave 20 Machine-Code & Rust-0 Quality Regression Gates (02_fib_compute.gift)
+// Machine-Code & Rust-0 Quality Regression Gates (02_fib_compute.gift)
 // ============================================================================
 
 /// Builds the optimized `02_fib_compute.gift` module with semantic parameter
@@ -1228,7 +1330,10 @@ fn verify_wall2_aarch64_elf64(elf: &[u8]) {
     const EXC_HLT: u32 = 0xD440_0000;
 
     let text_off = usize::try_from(ELF64_A64_TEXT_FILE_OFFSET).expect("text offset fits usize");
-    assert!(elf.len() > text_off, "AArch64 ELF64 must contain non-empty .text");
+    assert!(
+        elf.len() > text_off,
+        "AArch64 ELF64 must contain non-empty .text"
+    );
     assert_eq!(&elf[0..4], b"\x7fELF", "AArch64 ELF64 magic");
     assert_eq!((elf[4], elf[5]), (2, 1), "AArch64 ELFCLASS64 + ELFDATA2LSB");
     assert_eq!(u16::from_le_bytes([elf[16], elf[17]]), 2, "AArch64 ET_EXEC");
@@ -1265,7 +1370,10 @@ fn verify_wall2_aarch64_elf64(elf: &[u8]) {
         "AArch64 .text must be 4-byte instruction-aligned"
     );
     let (chunks, rem) = text.as_chunks::<4>();
-    assert!(rem.is_empty(), "AArch64 .text must have no trailing partial word");
+    assert!(
+        rem.is_empty(),
+        "AArch64 .text must have no trailing partial word"
+    );
 
     let mut svc_count = 0usize;
     let mut brk_count = 0usize;
@@ -1321,13 +1429,20 @@ fn verify_wall2_rv64_elf64(elf: &[u8]) {
     let info = validate_elf64_riscv64(elf)
         .unwrap_or_else(|e| panic!("RV64 ELF64 structural validation failed: {e:?}"));
     assert_eq!(info.e_machine, EM_RISCV, "RV64 e_machine must be EM_RISCV");
-    let text_off = usize::try_from(info.text_file_offset).expect("RV64 text_file_offset fits usize");
+    let text_off =
+        usize::try_from(info.text_file_offset).expect("RV64 text_file_offset fits usize");
     let text_len = usize::try_from(info.text_size).expect("RV64 text_size fits usize");
-    assert!(text_len > 0 && text_len.is_multiple_of(4), "RV64 .text must be non-empty and 4-byte aligned");
+    assert!(
+        text_len > 0 && text_len.is_multiple_of(4),
+        "RV64 .text must be non-empty and 4-byte aligned"
+    );
 
     let text = &elf[text_off..text_off + text_len];
     let (chunks, rem) = text.as_chunks::<4>();
-    assert!(rem.is_empty(), "RV64 .text must have no trailing partial word");
+    assert!(
+        rem.is_empty(),
+        "RV64 .text must have no trailing partial word"
+    );
 
     let mut ecall_count = 0usize;
     let mut ebreak_count = 0usize;
@@ -1335,8 +1450,16 @@ fn verify_wall2_rv64_elf64(elf: &[u8]) {
         let pc = idx * 4;
         let word = u32::from_le_bytes(*chunk);
         assert_ne!(word, u32::MAX, "RV64 illegal all-ones word at pc {pc:#x}");
-        assert_eq!(word & 0b11, 0b11, "RV64 word must use 32-bit encoding at pc {pc:#x}");
-        assert_ne!(word & 0x1F, 0x1F, "RV64 illegal >32-bit encoding at pc {pc:#x}");
+        assert_eq!(
+            word & 0b11,
+            0b11,
+            "RV64 word must use 32-bit encoding at pc {pc:#x}"
+        );
+        assert_ne!(
+            word & 0x1F,
+            0x1F,
+            "RV64 illegal >32-bit encoding at pc {pc:#x}"
+        );
 
         let opcode = word & 0x7F;
         if opcode == OPCODE_SYSTEM {
@@ -1354,7 +1477,9 @@ fn verify_wall2_rv64_elf64(elf: &[u8]) {
                 decode_rv64_j_imm(word)
             };
             let pc_i64 = i64::try_from(pc).expect("pc fits i64");
-            let target = pc_i64.checked_add(rel).expect("RV64 branch target overflow");
+            let target = pc_i64
+                .checked_add(rel)
+                .expect("RV64 branch target overflow");
             let target_usize = usize::try_from(target).unwrap_or_else(|_| {
                 panic!("RV64 branch target {target} underflows .text at pc {pc:#x}")
             });
@@ -1429,8 +1554,11 @@ fn verify_wall2_wasm32_det(wasm: &[u8]) {
             );
             last_rank = rank;
         }
-        let sec_len = usize::try_from(read_uleb128_u32(wasm, &mut pos)).expect("sec_len fits usize");
-        let sec_end = pos.checked_add(sec_len).expect("Wasm32 section length overflow");
+        let sec_len =
+            usize::try_from(read_uleb128_u32(wasm, &mut pos)).expect("sec_len fits usize");
+        let sec_end = pos
+            .checked_add(sec_len)
+            .expect("Wasm32 section length overflow");
         assert!(sec_end <= wasm.len(), "Wasm32 truncated section {sec_id}");
 
         let payload = &wasm[pos..sec_end];
@@ -1460,9 +1588,11 @@ fn verify_wall2_wasm32_det(wasm: &[u8]) {
             let mut cpos = 0usize;
             let count = read_uleb128_u32(payload, &mut cpos);
             for _ in 0..count {
-                let body_len =
-                    usize::try_from(read_uleb128_u32(payload, &mut cpos)).expect("body_len fits usize");
-                let body_end = cpos.checked_add(body_len).expect("Wasm32 body length overflow");
+                let body_len = usize::try_from(read_uleb128_u32(payload, &mut cpos))
+                    .expect("body_len fits usize");
+                let body_end = cpos
+                    .checked_add(body_len)
+                    .expect("Wasm32 body length overflow");
                 assert!(body_end <= payload.len(), "Wasm32 truncated code body");
                 let body = &payload[cpos..body_end];
                 assert!(
@@ -1475,14 +1605,20 @@ fn verify_wall2_wasm32_det(wasm: &[u8]) {
         }
         pos = sec_end;
     }
-    assert!(code_bodies >= 1, "Wasm32 module must contain at least one code body");
+    assert!(
+        code_bodies >= 1,
+        "Wasm32 module must contain at least one code body"
+    );
 }
 
 #[test]
 fn test_fib_compute_x86_64_elf64_size_and_native_upqvm_parity() {
     let fib_mod = build_named_fib_compute_module();
     let expected_val = eval_upq_module(&fib_mod);
-    assert_eq!(expected_val, 42, "02_fib_compute UpqVm oracle must return 42");
+    assert_eq!(
+        expected_val, 42,
+        "02_fib_compute UpqVm oracle must return 42"
+    );
 
     let elf_x64 = compile_upq_to_linux_elf64(&fib_mod)
         .expect("02_fib_compute Linux x86-64 ELF64 compilation must succeed");
@@ -1516,10 +1652,12 @@ fn test_fib_compute_x86_64_elf64_size_and_native_upqvm_parity() {
         use std::os::unix::fs::PermissionsExt;
         use std::process::Command;
 
-        let tmp_path = std::env::temp_dir().join(format!(
-            "gift_god_tier_fib_parity_{}.elf",
-            std::process::id()
-        ));
+        #[path = "../../../tests/support/scratch.rs"]
+        mod scratch;
+
+        let dir = scratch::ScratchDir::new("god_tier_fib_parity")
+            .expect("create temporary ELF64 parity directory");
+        let tmp_path = dir.join("fib.elf");
         std::fs::write(&tmp_path, &elf_x64).expect("write temporary x86-64 ELF64 binary");
         let mut perms = std::fs::metadata(&tmp_path)
             .expect("stat temporary x86-64 ELF64 binary")
@@ -1528,7 +1666,6 @@ fn test_fib_compute_x86_64_elf64_size_and_native_upqvm_parity() {
         std::fs::set_permissions(&tmp_path, perms).expect("chmod +x temporary x86-64 ELF64 binary");
 
         let exec_res = Command::new(&tmp_path).output();
-        let _ = std::fs::remove_file(&tmp_path);
 
         if let Ok(output) = exec_res {
             let native_exit = output
@@ -1586,7 +1723,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
         .find_fn_by_name("fib")
         .expect("02_fib_compute module must retain recursive `fib` arena");
 
-    // Attach Wall 2 VerifiedRange certificates to live arithmetic nodes in `fib`.
+    // Attach compiler-side range metadata to arithmetic nodes in `fib`.
     let certs: Vec<VerifiedRangeCert> = fib_arena
         .nodes
         .iter()
@@ -1628,7 +1765,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
         "core_domain/src/lib.rs must not regress to generic `p0` parameter name"
     );
 
-    // 2. Wall 2 VerifiedRange proof erasure comments + branchless wrapping arithmetic.
+    // 2. Range annotations and branchless wrapping arithmetic.
     assert!(
         core_lib.contains("/* proof_cert: wall2_fib_range_ok */"),
         "core_domain/src/lib.rs must emit VerifiedRange proof erasure comments"
@@ -1638,7 +1775,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
         "core_domain/src/lib.rs must erase proven overflow checks into wrapping arithmetic"
     );
 
-    // 3. 10,000 bps R01-R16 Masterpiece audit.
+    // 3. 10,000 bps R01-R16 Rust-0 quality audit.
     let report = audit_rust0_masterpiece(core_lib);
     assert_eq!(
         report.score_bps, MASTERPIECE_MAX_BPS,
@@ -1653,10 +1790,16 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
         report.total_rules, MASTERPIECE_RULE_COUNT,
         "R01-R16 auditor must evaluate all 16 rules"
     );
-    assert!(report.is_masterpiece(), "core_domain/src/lib.rs must be 10,000 bps masterpiece");
+    assert!(
+        report.is_masterpiece(),
+        "core_domain/src/lib.rs must be 10,000 bps idiomatic"
+    );
 
     // 4. Zero unnecessary dead boilerplate (DCE, structured CFG, no_std hygiene).
-    assert!(core_lib.contains("#![no_std]"), "core_domain/src/lib.rs must be #![no_std]");
+    assert!(
+        core_lib.contains("#![no_std]"),
+        "core_domain/src/lib.rs must be #![no_std]"
+    );
     assert!(
         core_lib.contains("#![forbid(unsafe_code)]"),
         "core_domain/src/lib.rs must forbid unsafe_code"
@@ -1690,7 +1833,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
 }
 
 // ============================================================================
-// Wave 22 Full Anti-NIH Industrial Wheel Stack Parity Gate (02_fib_compute.gift)
+// Full Anti-NIH Industrial Crate Stack Parity Gate (02_fib_compute.gift)
 // ============================================================================
 
 #[cfg(all(feature = "cranelift-backend", feature = "wasm-wheels"))]
@@ -1704,10 +1847,9 @@ fn test_fib_compute_full_industrial_wheel_stack() {
     use gift_ir::hash::blake3_256;
 
     const BLAKE3_EMPTY_VECTOR: [u8; 32] = [
-        0xaf, 0x13, 0x49, 0xb9, 0xf5, 0xf9, 0xa1, 0xa6,
-        0xa0, 0x40, 0x4d, 0xea, 0x36, 0xdc, 0xc9, 0x49,
-        0x9b, 0xcb, 0x25, 0xc9, 0xad, 0xc1, 0x12, 0xb7,
-        0xcc, 0x9a, 0x93, 0xca, 0xe4, 0x1f, 0x32, 0x62,
+        0xaf, 0x13, 0x49, 0xb9, 0xf5, 0xf9, 0xa1, 0xa6, 0xa0, 0x40, 0x4d, 0xea, 0x36, 0xdc, 0xc9,
+        0x49, 0x9b, 0xcb, 0x25, 0xc9, 0xad, 0xc1, 0x12, 0xb7, 0xcc, 0x9a, 0x93, 0xca, 0xe4, 0x1f,
+        0x32, 0x62,
     ];
 
     assert!(

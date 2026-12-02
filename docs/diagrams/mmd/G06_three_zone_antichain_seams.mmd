@@ -1,0 +1,42 @@
+%% Source: spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md, docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md
+flowchart TB
+    subgraph ZC["Zone C (Z_C): ZoneC-Safe &amp; ZoneC-UnsafeFFI (host_runtime / app_host)"]
+        ZC_BODY["OS I/O · Network · Wall Clock · Quarantined FFI<br/>ZoneC-Safe (forbid unsafe) | ZoneC-UnsafeFFI (Panic Firewall)<br/>Dual Taint: Untrusted&lt;T&gt; Ingress · Secret&lt;T&gt; Guard · CapabilityGate"]
+    end
+
+    subgraph ZB["Zone B (Z_B): Managed Effectful Workflows (app_workflow / dist_m2)"]
+        ZB_BODY["Port Traits · Explicit Effect Rows (by Eff) · CapVec5<br/>Outcome4 vs UnwindTier · PersistedCPS (GSP2) · CALM Tiers<br/>MVS-2A Perceus Heap · Bounded Collections"]
+    end
+
+    subgraph ZA["Zone A (Z_A): Pure Deterministic Kernel (core_domain / core_m0)"]
+        ZA_BODY["#![no_std] · Zero External Deps · Zero Heap Alloc<br/>MVS-2A Zero CowClone · PolyZone Instantiation · No Ambient Clock<br/>Total Terminating Logic + Conservation Contracts"]
+    end
+
+    subgraph SEAMS["Frozen Core-Extension &amp; Host ABI Seams (S1-S5)"]
+        direction LR
+        S1["S1: GFPORT1 (96B)<br/>align=8 · GFCBOR1 + Outcome4"]
+        S2["S2: BudgetEntryV1 (24B)<br/>8 Resource Kinds · Monotonic"]
+        S3["S3: GFC3 EXT_CALL (0b110)<br/>Read-Only Slice · Fail-Closed"]
+        S4["S4: UpqViewV1 (208B)<br/>Zero-Copy 10-Section SoA"]
+        S5["S5: GFABI1 &amp; Host Bridge<br/>StdHostBridge / NativeHostAbi<br/>CausalFrame-M64 Boundary"]
+    end
+
+    ZC_BODY -->|"ALLOWED: Dependency &amp; Capability Injection"| ZB_BODY
+    ZB_BODY -->|"ALLOWED: Pure Kernel Call"| ZA_BODY
+    ZC_BODY -->|"ALLOWED: Direct Pure Kernel Call"| ZA_BODY
+
+    ZA_BODY -.-x|"FORBIDDEN: Z_A MUST NOT depend on Z_B/Z_C"| ZB_BODY
+    ZB_BODY -.-x|"FORBIDDEN: Z_B MUST NOT import concrete Z_C adapters"| ZC_BODY
+
+    ZC_BODY <-->|"Cross-Boundary Contract"| SEAMS
+    ZB_BODY <-->|"Port &amp; Budget Enforcement"| SEAMS
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:2px
+    classDef seam fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:1.5px
+
+    class ZA_BODY zoneA
+    class ZB_BODY zoneB
+    class ZC_BODY zoneC
+    class S1,S2,S3,S4,S5 seam

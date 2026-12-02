@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Constant-time `.text.gift_ct` downward cloning closure & `G-CT-1..G-CT-4` static verifier.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -30,11 +31,27 @@ pub struct CtFunction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CtViolation {
-    GCt1SecretBranch { func: String, op_idx: usize },
-    GCt2SecretMemIndex { func: String, op_idx: usize },
-    GCt3SecretVarLatencyDiv { func: String, op_idx: usize },
-    GCt4IndirectCallInCt { func: String, op_idx: usize, port: String },
-    MissingCallee { caller: String, callee: String },
+    GCt1SecretBranch {
+        func: String,
+        op_idx: usize,
+    },
+    GCt2SecretMemIndex {
+        func: String,
+        op_idx: usize,
+    },
+    GCt3SecretVarLatencyDiv {
+        func: String,
+        op_idx: usize,
+    },
+    GCt4IndirectCallInCt {
+        func: String,
+        op_idx: usize,
+        port: String,
+    },
+    MissingCallee {
+        caller: String,
+        callee: String,
+    },
 }
 
 /// Output of the downward CT cloning closure pass.
@@ -78,7 +95,9 @@ pub fn run_ct_closure_pass(functions: &[CtFunction]) -> CtClosureResult {
                         op_idx: idx,
                     });
                 }
-                CtOp::DivRem { operand_secret: true } => {
+                CtOp::DivRem {
+                    operand_secret: true,
+                } => {
                     violations.push(CtViolation::GCt3SecretVarLatencyDiv {
                         func: fname.clone(),
                         op_idx: idx,
@@ -103,8 +122,12 @@ pub fn run_ct_closure_pass(functions: &[CtFunction]) -> CtClosureResult {
                 }
                 CtOp::Branch { cond_secret: false }
                 | CtOp::CtSelect { .. }
-                | CtOp::Load { index_secret: false }
-                | CtOp::DivRem { operand_secret: false }
+                | CtOp::Load {
+                    index_secret: false,
+                }
+                | CtOp::DivRem {
+                    operand_secret: false,
+                }
                 | CtOp::CtAlu => {}
             }
         }
@@ -117,52 +140,5 @@ pub fn run_ct_closure_pass(functions: &[CtFunction]) -> CtClosureResult {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn downward_ct_closure_promotes_callees_and_passes_clean_ct() {
-        let fns = vec![
-            CtFunction {
-                name: "hmac_verify".into(),
-                is_ct_entry: true,
-                ops: vec![
-                    CtOp::DirectCall { callee: "ct_eq_bytes".into() },
-                    CtOp::CtSelect { cond_secret: true },
-                ],
-            },
-            CtFunction {
-                name: "ct_eq_bytes".into(),
-                is_ct_entry: false,
-                ops: vec![CtOp::CtAlu],
-            },
-        ];
-        let res = run_ct_closure_pass(&fns);
-        assert!(res.violations.is_empty());
-        assert!(res.ct_section_functions.contains("hmac_verify"));
-        assert!(res.ct_section_functions.contains("ct_eq_bytes"));
-    }
-
-    #[test]
-    fn rejects_all_four_g_ct_violations_even_in_transitive_callee() {
-        let fns = vec![
-            CtFunction {
-                name: "sign_tx".into(),
-                is_ct_entry: true,
-                ops: vec![CtOp::DirectCall { callee: "helper".into() }],
-            },
-            CtFunction {
-                name: "helper".into(),
-                is_ct_entry: false,
-                ops: vec![
-                    CtOp::Branch { cond_secret: true },
-                    CtOp::Load { index_secret: true },
-                    CtOp::DivRem { operand_secret: true },
-                    CtOp::IndirectPortCall { port_name: "HashPort".into() },
-                ],
-            },
-        ];
-        let res = run_ct_closure_pass(&fns);
-        assert_eq!(res.violations.len(), 4);
-    }
-}
+#[path = "ct_closure_tests.rs"]
+mod tests;

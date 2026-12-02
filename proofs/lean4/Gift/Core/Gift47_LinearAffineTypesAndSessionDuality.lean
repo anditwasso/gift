@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(MemoryAndResourceSafety)
 /-! Gift47: Linear & Affine Type System Soundness (Exact-Once Resource Consumption). -/
 
@@ -47,34 +47,26 @@ theorem split_countRes {Γ Γ₁ Γ₂ : LinCtx} (h : Split Γ Γ₁ Γ₂) (r :
     countRes r Γ = countRes r Γ₁ + countRes r Γ₂ := by
   induction h with
   | nil => simp [countRes]
-  | left _ _ ih => simp only [countRes, ih]; omega
-  | right _ _ ih => simp only [countRes, ih]; omega
+  | left _ _ ih | right _ _ ih => simp only [countRes, ih]; omega
 
-/-- Linear conservation: every execution consumes each resource the exact count in `Γ`. -/
 theorem linear_trace_count_exact {Γ : LinCtx} {e : LinExpr} (ht : LinTyped Γ e) (r : ResId) :
     countRes r (execTrace e) = countRes r Γ := by
   induction ht with
   | unit => rfl
   | consume _ => simp [execTrace, countRes]
   | seq hsplit _ _ ih₁ ih₂ =>
-    simp only [execTrace]
-    rw [countRes_append, ih₁, ih₂, ← split_countRes hsplit]
-  | branch _ _ ih₁ ih₂ =>
-    simp only [execTrace]; split
-    · exact ih₁
-    · exact ih₂
+      simp only [execTrace]
+      rw [countRes_append, ih₁, ih₂, ← split_countRes hsplit]
+  | branch _ _ ih₁ ih₂ => simp only [execTrace]; split <;> assumption
 
 theorem countRes_eq_zero_of_not_mem {xs : List ResId} {r : ResId}
     (hnot : r ∉ xs) : countRes r xs = 0 := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    simp only [countRes]
-    have hne : (x == r) = false := by
-      simp only [beq_eq_false_iff_ne]
-      exact fun hx => hnot (hx ▸ List.mem_cons_self)
-    rw [hne]
-    simp [ih (fun hm => hnot (List.mem_cons_of_mem x hm))]
+    have hne : (x == r) = false :=
+      beq_eq_false_iff_ne.mpr (fun hx => hnot (hx ▸ List.mem_cons_self))
+    simp [countRes, hne, ih (fun hm => hnot (List.mem_cons_of_mem x hm))]
 
 theorem countRes_eq_one_of_nodup_mem {xs : List ResId} {r : ResId}
     (hnd : xs.Nodup) (hmem : r ∈ xs) : countRes r xs = 1 := by
@@ -82,19 +74,12 @@ theorem countRes_eq_one_of_nodup_mem {xs : List ResId} {r : ResId}
   | nil => cases hmem
   | cons x xs ih =>
     rcases List.nodup_cons.mp hnd with ⟨hnotmem, hndxs⟩
-    simp only [countRes]
     cases List.mem_cons.mp hmem with
-    | inl heq =>
-      subst heq
-      simp [countRes_eq_zero_of_not_mem hnotmem]
+    | inl heq => subst heq; simp [countRes, countRes_eq_zero_of_not_mem hnotmem]
     | inr htail =>
-      have hne : (x == r) = false := by
-        simp only [beq_eq_false_iff_ne]
-        exact fun hx => hnotmem (hx ▸ htail)
-      rw [hne]
-      simp [ih hndxs htail]
+      have hne : (x == r) = false := beq_eq_false_iff_ne.mpr (fun hx => hnotmem (hx ▸ htail))
+      simp [countRes, hne, ih hndxs htail]
 
-/-- Exact-once resource consumption (zero leak, zero double-use) for any `Nodup` context `Γ`. -/
 theorem linear_exact_once_no_leak_no_double_use {Γ : LinCtx} {e : LinExpr}
     (hnd : Γ.Nodup) (ht : LinTyped Γ e) :
     (∀ r ∈ Γ, countRes r (execTrace e) = 1) ∧
@@ -102,12 +87,10 @@ theorem linear_exact_once_no_leak_no_double_use {Γ : LinCtx} {e : LinExpr}
   ⟨fun r hmem => by rw [linear_trace_count_exact ht r]; exact countRes_eq_one_of_nodup_mem hnd hmem,
    fun r hnot => by rw [linear_trace_count_exact ht r]; exact countRes_eq_zero_of_not_mem hnot⟩
 
-/-- Double-use rejection: consuming `[r]` twice in sequence is untypable. -/
 theorem linear_double_use_rejected (r : ResId) :
     ¬ LinTyped [r] (.seq (.consume r) (.consume r)) := by
   intro h; have hc := linear_trace_count_exact h r; simp [execTrace, countRes] at hc
 
-/-- Resource leak rejection: dropping `[r]` via `.unit` is untypable. -/
 theorem linear_leak_rejected (r : ResId) : ¬ LinTyped [r] .unit := by
   intro h; have hc := linear_trace_count_exact h r; simp [execTrace, countRes] at hc
 

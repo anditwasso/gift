@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M2) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-! # Gift Core Calculus (λ_Gift) — Small-Step Semantics, Typing, and Soundness -/
 
@@ -7,18 +7,14 @@ namespace GiftCore
 
 abbrev EffRow := List Nat
 
-def EffSub (E₁ E₂ : EffRow) : Prop :=
-  ∀ e, e ∈ E₁ → e ∈ E₂
+def EffSub (E₁ E₂ : EffRow) : Prop := ∀ e, e ∈ E₁ → e ∈ E₂
 
-theorem EffSub.refl (E : EffRow) : EffSub E E :=
-  fun _ h => h
+theorem EffSub.refl (E : EffRow) : EffSub E E := fun _ h => h
 
 theorem EffSub.trans {E₁ E₂ E₃ : EffRow} (h₁ : EffSub E₁ E₂) (h₂ : EffSub E₂ E₃) :
-    EffSub E₁ E₃ :=
-  fun e he => h₂ e (h₁ e he)
+    EffSub E₁ E₃ := fun e he => h₂ e (h₁ e he)
 
-theorem EffSub.nil (E : EffRow) : EffSub [] E :=
-  fun _ h => nomatch h
+theorem EffSub.nil (E : EffRow) : EffSub [] E := fun _ h => nomatch h
 
 /-- Core λ_Gift types. -/
 inductive Ty : Type where
@@ -127,74 +123,98 @@ def sub0 (s : Expr) : Nat → Expr
   | 0     => s
   | n + 1 => .var n
 
-def subst0 (s : Expr) (e : Expr) : Expr :=
-  subst (sub0 s) e
+def subst0 (s : Expr) (e : Expr) : Expr := subst (sub0 s) e
 
 theorem rename_isValue {ρ : Nat → Nat} {v : Expr} (hv : IsValue v) :
     IsValue (rename ρ v) := by
-  induction hv with
-  | vUnit => exact .vUnit
-  | vBool => exact .vBool
-  | vInt  => exact .vInt
-  | vLam  => exact .vLam
-  | vPair _ _ ih₁ ih₂ => exact .vPair ih₁ ih₂
-  | vInl _ ih => exact .vInl ih
-  | vInr _ ih => exact .vInr ih
+  induction hv <;> constructor <;> assumption
 
 theorem subst_isValue {σ : Nat → Expr} {v : Expr} (hv : IsValue v) :
     IsValue (subst σ v) := by
-  induction hv with
-  | vUnit => exact .vUnit
-  | vBool => exact .vBool
-  | vInt  => exact .vInt
-  | vLam  => exact .vLam
-  | vPair _ _ ih₁ ih₂ => exact .vPair ih₁ ih₂
-  | vInl _ ih => exact .vInl ih
-  | vInr _ ih => exact .vInr ih
+  induction hv <;> constructor <;> assumption
 
 /-! ## 4. Call-by-Value Small-Step Operational Semantics -/
 
 /-- Call-by-value small-step reduction relation `e ⟶ e'`. -/
 inductive Step : Expr → Expr → Prop where
-  | appL          {e₁ e₁' e₂ : Expr} : Step e₁ e₁' → Step (.app e₁ e₂) (.app e₁' e₂)
-  | appR          {v₁ e₂ e₂' : Expr} : IsValue v₁ → Step e₂ e₂' → Step (.app v₁ e₂) (.app v₁ e₂')
-  | appBeta       {A : Ty} {body v₂ : Expr} : IsValue v₂ → Step (.app (.vLam A body) v₂) (subst0 v₂ body)
-  | appFailL      {k : Nat} {e₂ : Expr} : Step (.app (.fail k) e₂) (.fail k)
-  | appFailR      {v₁ : Expr} {k : Nat} : IsValue v₁ → Step (.app v₁ (.fail k)) (.fail k)
-  | letStep       {e₁ e₁' e₂ : Expr} : Step e₁ e₁' → Step (.letIn e₁ e₂) (.letIn e₁' e₂)
-  | letBeta       {v₁ e₂ : Expr} : IsValue v₁ → Step (.letIn v₁ e₂) (subst0 v₁ e₂)
-  | letFail       {k : Nat} {e₂ : Expr} : Step (.letIn (.fail k) e₂) (.fail k)
-  | ifStep        {c c' t f : Expr} : Step c c' → Step (.ifElse c t f) (.ifElse c' t f)
-  | ifTrue        {t f : Expr} : Step (.ifElse (.vBool true) t f) t
-  | ifFalse       {t f : Expr} : Step (.ifElse (.vBool false) t f) f
-  | ifFail        {k : Nat} {t f : Expr} : Step (.ifElse (.fail k) t f) (.fail k)
-  | mkPairL       {e₁ e₁' e₂ : Expr} : Step e₁ e₁' → Step (.mkPair e₁ e₂) (.mkPair e₁' e₂)
-  | mkPairR       {v₁ e₂ e₂' : Expr} : IsValue v₁ → Step e₂ e₂' → Step (.mkPair v₁ e₂) (.mkPair v₁ e₂')
-  | mkPairVal     {v₁ v₂ : Expr} : IsValue v₁ → IsValue v₂ → Step (.mkPair v₁ v₂) (.vPair v₁ v₂)
-  | mkPairFailL   {k : Nat} {e₂ : Expr} : Step (.mkPair (.fail k) e₂) (.fail k)
-  | mkPairFailR   {v₁ : Expr} {k : Nat} : IsValue v₁ → Step (.mkPair v₁ (.fail k)) (.fail k)
-  | fstStep       {e e' : Expr} : Step e e' → Step (.fst e) (.fst e')
-  | fstVal        {v₁ v₂ : Expr} : IsValue v₁ → IsValue v₂ → Step (.fst (.vPair v₁ v₂)) v₁
-  | fstFail       {k : Nat} : Step (.fst (.fail k)) (.fail k)
-  | sndStep       {e e' : Expr} : Step e e' → Step (.snd e) (.snd e')
-  | sndVal        {v₁ v₂ : Expr} : IsValue v₁ → IsValue v₂ → Step (.snd (.vPair v₁ v₂)) v₂
-  | sndFail       {k : Nat} : Step (.snd (.fail k)) (.fail k)
-  | inlStep       {e e' : Expr} : Step e e' → Step (.inl e) (.inl e')
-  | inlVal        {v : Expr} : IsValue v → Step (.inl v) (.vInl v)
-  | inlFail       {k : Nat} : Step (.inl (.fail k)) (.fail k)
-  | inrStep       {e e' : Expr} : Step e e' → Step (.inr e) (.inr e')
-  | inrVal        {v : Expr} : IsValue v → Step (.inr v) (.vInr v)
-  | inrFail       {k : Nat} : Step (.inr (.fail k)) (.fail k)
-  | caseStep      {s s' l r : Expr} : Step s s' → Step (.caseOf s l r) (.caseOf s' l r)
-  | caseInl       {v l r : Expr} : IsValue v → Step (.caseOf (.vInl v) l r) (subst0 v l)
-  | caseInr       {v l r : Expr} : IsValue v → Step (.caseOf (.vInr v) l r) (subst0 v r)
-  | caseFail      {k : Nat} {l r : Expr} : Step (.caseOf (.fail k) l r) (.fail k)
-  | absurdStep    {e e' : Expr} : Step e e' → Step (.absurd e) (.absurd e')
-  | absurdFail    {k : Nat} : Step (.absurd (.fail k)) (.fail k)
-  | catchStep     {k : Nat} {b b' h : Expr} : Step b b' → Step (.catch k b h) (.catch k b' h)
-  | catchVal      {k : Nat} {v h : Expr} : IsValue v → Step (.catch k v h) v
-  | catchFailHit  {k : Nat} {h : Expr} : Step (.catch k (.fail k) h) h
-  | catchFailMiss {k k' : Nat} {h : Expr} : k' ≠ k → Step (.catch k (.fail k') h) (.fail k')
+  | appL {e₁ e₁' e₂ : Expr} :
+      Step e₁ e₁' → Step (.app e₁ e₂) (.app e₁' e₂)
+  | appR {v₁ e₂ e₂' : Expr} :
+      IsValue v₁ → Step e₂ e₂' → Step (.app v₁ e₂) (.app v₁ e₂')
+  | appBeta {A : Ty} {body v₂ : Expr} :
+      IsValue v₂ → Step (.app (.vLam A body) v₂) (subst0 v₂ body)
+  | appFailL {k : Nat} {e₂ : Expr} :
+      Step (.app (.fail k) e₂) (.fail k)
+  | appFailR {v₁ : Expr} {k : Nat} :
+      IsValue v₁ → Step (.app v₁ (.fail k)) (.fail k)
+  | letStep {e₁ e₁' e₂ : Expr} :
+      Step e₁ e₁' → Step (.letIn e₁ e₂) (.letIn e₁' e₂)
+  | letBeta {v₁ e₂ : Expr} :
+      IsValue v₁ → Step (.letIn v₁ e₂) (subst0 v₁ e₂)
+  | letFail {k : Nat} {e₂ : Expr} :
+      Step (.letIn (.fail k) e₂) (.fail k)
+  | ifStep {c c' t f : Expr} :
+      Step c c' → Step (.ifElse c t f) (.ifElse c' t f)
+  | ifTrue {t f : Expr} :
+      Step (.ifElse (.vBool true) t f) t
+  | ifFalse {t f : Expr} :
+      Step (.ifElse (.vBool false) t f) f
+  | ifFail {k : Nat} {t f : Expr} :
+      Step (.ifElse (.fail k) t f) (.fail k)
+  | mkPairL {e₁ e₁' e₂ : Expr} :
+      Step e₁ e₁' → Step (.mkPair e₁ e₂) (.mkPair e₁' e₂)
+  | mkPairR {v₁ e₂ e₂' : Expr} :
+      IsValue v₁ → Step e₂ e₂' → Step (.mkPair v₁ e₂) (.mkPair v₁ e₂')
+  | mkPairVal {v₁ v₂ : Expr} :
+      IsValue v₁ → IsValue v₂ → Step (.mkPair v₁ v₂) (.vPair v₁ v₂)
+  | mkPairFailL {k : Nat} {e₂ : Expr} :
+      Step (.mkPair (.fail k) e₂) (.fail k)
+  | mkPairFailR {v₁ : Expr} {k : Nat} :
+      IsValue v₁ → Step (.mkPair v₁ (.fail k)) (.fail k)
+  | fstStep {e e' : Expr} :
+      Step e e' → Step (.fst e) (.fst e')
+  | fstVal {v₁ v₂ : Expr} :
+      IsValue v₁ → IsValue v₂ → Step (.fst (.vPair v₁ v₂)) v₁
+  | fstFail {k : Nat} :
+      Step (.fst (.fail k)) (.fail k)
+  | sndStep {e e' : Expr} :
+      Step e e' → Step (.snd e) (.snd e')
+  | sndVal {v₁ v₂ : Expr} :
+      IsValue v₁ → IsValue v₂ → Step (.snd (.vPair v₁ v₂)) v₂
+  | sndFail {k : Nat} :
+      Step (.snd (.fail k)) (.fail k)
+  | inlStep {e e' : Expr} :
+      Step e e' → Step (.inl e) (.inl e')
+  | inlVal {v : Expr} :
+      IsValue v → Step (.inl v) (.vInl v)
+  | inlFail {k : Nat} :
+      Step (.inl (.fail k)) (.fail k)
+  | inrStep {e e' : Expr} :
+      Step e e' → Step (.inr e) (.inr e')
+  | inrVal {v : Expr} :
+      IsValue v → Step (.inr v) (.vInr v)
+  | inrFail {k : Nat} :
+      Step (.inr (.fail k)) (.fail k)
+  | caseStep {s s' l r : Expr} :
+      Step s s' → Step (.caseOf s l r) (.caseOf s' l r)
+  | caseInl {v l r : Expr} :
+      IsValue v → Step (.caseOf (.vInl v) l r) (subst0 v l)
+  | caseInr {v l r : Expr} :
+      IsValue v → Step (.caseOf (.vInr v) l r) (subst0 v r)
+  | caseFail {k : Nat} {l r : Expr} :
+      Step (.caseOf (.fail k) l r) (.fail k)
+  | absurdStep {e e' : Expr} :
+      Step e e' → Step (.absurd e) (.absurd e')
+  | absurdFail {k : Nat} :
+      Step (.absurd (.fail k)) (.fail k)
+  | catchStep {k : Nat} {b b' h : Expr} :
+      Step b b' → Step (.catch k b h) (.catch k b' h)
+  | catchVal {k : Nat} {v h : Expr} :
+      IsValue v → Step (.catch k v h) v
+  | catchFailHit {k : Nat} {h : Expr} :
+      Step (.catch k (.fail k) h) h
+  | catchFailMiss {k k' : Nat} {h : Expr} :
+      k' ≠ k → Step (.catch k (.fail k') h) (.fail k')
 
 /-- Reflexive-transitive closure of `Step`. -/
 inductive MultiStep : Expr → Expr → Prop where
@@ -217,265 +237,272 @@ theorem step_deterministic {e e₁ e₂ : Expr} (h₁ : Step e e₁) (h₂ : Ste
   induction h₁ generalizing e₂ with
   | appL hs₁ ih =>
     cases h₂ with
-    | appL hs₂       => rw [ih hs₂]
-    | appR hv₁ _     => exact False.elim (val_irreducible hv₁ hs₁)
-    | appBeta _      => exact False.elim (val_irreducible .vLam hs₁)
-    | appFailL       => exact False.elim (fail_irreducible hs₁)
-    | appFailR hv₁   => exact False.elim (val_irreducible hv₁ hs₁)
+    | appL hs₂ => rw [ih hs₂]
+    | appR hv₁ _ => exact (val_irreducible hv₁ hs₁).elim
+    | appFailR hv₁ => exact (val_irreducible hv₁ hs₁).elim
+    | appBeta _ | appFailL => cases hs₁
   | appR hv₁ hs₁ ih =>
     cases h₂ with
-    | appL hs₂       => exact False.elim (val_irreducible hv₁ hs₂)
-    | appR _ hs₂     => rw [ih hs₂]
-    | appBeta hv₂    => exact False.elim (val_irreducible hv₂ hs₁)
-    | appFailL       => cases hv₁
-    | appFailR _     => exact False.elim (fail_irreducible hs₁)
+    | appL hs₂ => exact (val_irreducible hv₁ hs₂).elim
+    | appR _ hs₂ => rw [ih hs₂]
+    | appBeta hv₂ => exact (val_irreducible hv₂ hs₁).elim
+    | appFailL => cases hv₁
+    | appFailR _ => cases hs₁
   | appBeta hv₂ =>
     cases h₂ with
-    | appL hs₂       => exact False.elim (val_irreducible .vLam hs₂)
-    | appR _ hs₂     => exact False.elim (val_irreducible hv₂ hs₂)
-    | appBeta _      => rfl
-    | appFailR _     => cases hv₂
+    | appL hs₂ => cases hs₂
+    | appR _ hs₂ => exact (val_irreducible hv₂ hs₂).elim
+    | appBeta _ => rfl
+    | appFailR _ => cases hv₂
   | appFailL =>
     cases h₂ with
-    | appL hs₂       => exact False.elim (fail_irreducible hs₂)
-    | appR hv₁ _     => cases hv₁
-    | appFailL       => rfl
-    | appFailR hv₁   => cases hv₁
+    | appL hs₂ => cases hs₂
+    | appR hv₁ _ => cases hv₁
+    | appFailL => rfl
+    | appFailR hv₁ => cases hv₁
   | appFailR hv₁ =>
     cases h₂ with
-    | appL hs₂       => exact False.elim (val_irreducible hv₁ hs₂)
-    | appR _ hs₂     => exact False.elim (fail_irreducible hs₂)
-    | appBeta hv₂    => cases hv₂
-    | appFailL       => cases hv₁
-    | appFailR _     => rfl
+    | appL hs₂ => exact (val_irreducible hv₁ hs₂).elim
+    | appR _ hs₂ => cases hs₂
+    | appBeta hv₂ => cases hv₂
+    | appFailL => cases hv₁
+    | appFailR _ => rfl
   | letStep hs₁ ih =>
     cases h₂ with
-    | letStep hs₂    => rw [ih hs₂]
-    | letBeta hv₁    => exact False.elim (val_irreducible hv₁ hs₁)
-    | letFail        => exact False.elim (fail_irreducible hs₁)
+    | letStep hs₂ => rw [ih hs₂]
+    | letBeta hv₁ => exact (val_irreducible hv₁ hs₁).elim
+    | letFail => cases hs₁
   | letBeta hv₁ =>
     cases h₂ with
-    | letStep hs₂    => exact False.elim (val_irreducible hv₁ hs₂)
-    | letBeta _      => rfl
-    | letFail        => cases hv₁
+    | letStep hs₂ => exact (val_irreducible hv₁ hs₂).elim
+    | letBeta _ => rfl
+    | letFail => cases hv₁
   | letFail =>
     cases h₂ with
-    | letStep hs₂    => exact False.elim (fail_irreducible hs₂)
-    | letBeta hv₁    => cases hv₁
-    | letFail        => rfl
+    | letStep hs₂ => cases hs₂
+    | letBeta hv₁ => cases hv₁
+    | letFail => rfl
   | ifStep hs₁ ih =>
     cases h₂ with
-    | ifStep hs₂     => rw [ih hs₂]
-    | ifTrue         => exact False.elim (val_irreducible .vBool hs₁)
-    | ifFalse        => exact False.elim (val_irreducible .vBool hs₁)
-    | ifFail         => exact False.elim (fail_irreducible hs₁)
+    | ifStep hs₂ => rw [ih hs₂]
+    | ifTrue | ifFalse | ifFail => cases hs₁
   | ifTrue =>
     cases h₂ with
-    | ifStep hs₂     => exact False.elim (val_irreducible .vBool hs₂)
-    | ifTrue         => rfl
+    | ifStep hs₂ => cases hs₂
+    | ifTrue => rfl
   | ifFalse =>
     cases h₂ with
-    | ifStep hs₂     => exact False.elim (val_irreducible .vBool hs₂)
-    | ifFalse        => rfl
+    | ifStep hs₂ => cases hs₂
+    | ifFalse => rfl
   | ifFail =>
     cases h₂ with
-    | ifStep hs₂     => exact False.elim (fail_irreducible hs₂)
-    | ifFail         => rfl
+    | ifStep hs₂ => cases hs₂
+    | ifFail => rfl
   | mkPairL hs₁ ih =>
     cases h₂ with
-    | mkPairL hs₂    => rw [ih hs₂]
-    | mkPairR hv₁ _  => exact False.elim (val_irreducible hv₁ hs₁)
-    | mkPairVal hv₁ _ => exact False.elim (val_irreducible hv₁ hs₁)
-    | mkPairFailL    => exact False.elim (fail_irreducible hs₁)
-    | mkPairFailR hv₁ => exact False.elim (val_irreducible hv₁ hs₁)
+    | mkPairL hs₂ => rw [ih hs₂]
+    | mkPairR hv₁ _ => exact (val_irreducible hv₁ hs₁).elim
+    | mkPairVal hv₁ _ => exact (val_irreducible hv₁ hs₁).elim
+    | mkPairFailL => cases hs₁
+    | mkPairFailR hv₁ => exact (val_irreducible hv₁ hs₁).elim
   | mkPairR hv₁ hs₁ ih =>
     cases h₂ with
-    | mkPairL hs₂    => exact False.elim (val_irreducible hv₁ hs₂)
-    | mkPairR _ hs₂  => rw [ih hs₂]
-    | mkPairVal _ hv₂ => exact False.elim (val_irreducible hv₂ hs₁)
-    | mkPairFailL    => cases hv₁
-    | mkPairFailR _  => exact False.elim (fail_irreducible hs₁)
+    | mkPairL hs₂ => exact (val_irreducible hv₁ hs₂).elim
+    | mkPairR _ hs₂ => rw [ih hs₂]
+    | mkPairVal _ hv₂ => exact (val_irreducible hv₂ hs₁).elim
+    | mkPairFailL => cases hv₁
+    | mkPairFailR _ => cases hs₁
   | mkPairVal hv₁ hv₂ =>
     cases h₂ with
-    | mkPairL hs₂    => exact False.elim (val_irreducible hv₁ hs₂)
-    | mkPairR _ hs₂  => exact False.elim (val_irreducible hv₂ hs₂)
-    | mkPairVal _ _  => rfl
-    | mkPairFailL    => cases hv₁
-    | mkPairFailR _  => cases hv₂
+    | mkPairL hs₂ => exact (val_irreducible hv₁ hs₂).elim
+    | mkPairR _ hs₂ => exact (val_irreducible hv₂ hs₂).elim
+    | mkPairVal _ _ => rfl
+    | mkPairFailL => cases hv₁
+    | mkPairFailR _ => cases hv₂
   | mkPairFailL =>
     cases h₂ with
-    | mkPairL hs₂    => exact False.elim (fail_irreducible hs₂)
-    | mkPairR hv₁ _  => cases hv₁
+    | mkPairL hs₂ => cases hs₂
+    | mkPairR hv₁ _ => cases hv₁
     | mkPairVal hv₁ _ => cases hv₁
-    | mkPairFailL    => rfl
+    | mkPairFailL => rfl
     | mkPairFailR hv₁ => cases hv₁
   | mkPairFailR hv₁ =>
     cases h₂ with
-    | mkPairL hs₂    => exact False.elim (val_irreducible hv₁ hs₂)
-    | mkPairR _ hs₂  => exact False.elim (fail_irreducible hs₂)
+    | mkPairL hs₂ => exact (val_irreducible hv₁ hs₂).elim
+    | mkPairR _ hs₂ => cases hs₂
     | mkPairVal _ hv₂ => cases hv₂
-    | mkPairFailL    => cases hv₁
-    | mkPairFailR _  => rfl
+    | mkPairFailL => cases hv₁
+    | mkPairFailR _ => rfl
   | fstStep hs₁ ih =>
     cases h₂ with
-    | fstStep hs₂    => rw [ih hs₂]
-    | fstVal hv₁ hv₂ => exact False.elim (val_irreducible (.vPair hv₁ hv₂) hs₁)
-    | fstFail        => exact False.elim (fail_irreducible hs₁)
-  | fstVal hv₁ hv₂ =>
+    | fstStep hs₂ => rw [ih hs₂]
+    | fstVal _ _ | fstFail => cases hs₁
+  | fstVal _ _ =>
     cases h₂ with
-    | fstStep hs₂    => exact False.elim (val_irreducible (.vPair hv₁ hv₂) hs₂)
-    | fstVal _ _     => rfl
+    | fstStep hs₂ => cases hs₂
+    | fstVal _ _ => rfl
   | fstFail =>
     cases h₂ with
-    | fstStep hs₂    => exact False.elim (fail_irreducible hs₂)
-    | fstFail        => rfl
+    | fstStep hs₂ => cases hs₂
+    | fstFail => rfl
   | sndStep hs₁ ih =>
     cases h₂ with
-    | sndStep hs₂    => rw [ih hs₂]
-    | sndVal hv₁ hv₂ => exact False.elim (val_irreducible (.vPair hv₁ hv₂) hs₁)
-    | sndFail        => exact False.elim (fail_irreducible hs₁)
-  | sndVal hv₁ hv₂ =>
+    | sndStep hs₂ => rw [ih hs₂]
+    | sndVal _ _ | sndFail => cases hs₁
+  | sndVal _ _ =>
     cases h₂ with
-    | sndStep hs₂    => exact False.elim (val_irreducible (.vPair hv₁ hv₂) hs₂)
-    | sndVal _ _     => rfl
+    | sndStep hs₂ => cases hs₂
+    | sndVal _ _ => rfl
   | sndFail =>
     cases h₂ with
-    | sndStep hs₂    => exact False.elim (fail_irreducible hs₂)
-    | sndFail        => rfl
+    | sndStep hs₂ => cases hs₂
+    | sndFail => rfl
   | inlStep hs₁ ih =>
     cases h₂ with
-    | inlStep hs₂    => rw [ih hs₂]
-    | inlVal hv      => exact False.elim (val_irreducible hv hs₁)
-    | inlFail        => exact False.elim (fail_irreducible hs₁)
+    | inlStep hs₂ => rw [ih hs₂]
+    | inlVal hv => exact (val_irreducible hv hs₁).elim
+    | inlFail => cases hs₁
   | inlVal hv =>
     cases h₂ with
-    | inlStep hs₂    => exact False.elim (val_irreducible hv hs₂)
-    | inlVal _       => rfl
-    | inlFail        => cases hv
+    | inlStep hs₂ => exact (val_irreducible hv hs₂).elim
+    | inlVal _ => rfl
+    | inlFail => cases hv
   | inlFail =>
     cases h₂ with
-    | inlStep hs₂    => exact False.elim (fail_irreducible hs₂)
-    | inlVal hv      => cases hv
-    | inlFail        => rfl
+    | inlStep hs₂ => cases hs₂
+    | inlVal hv => cases hv
+    | inlFail => rfl
   | inrStep hs₁ ih =>
     cases h₂ with
-    | inrStep hs₂    => rw [ih hs₂]
-    | inrVal hv      => exact False.elim (val_irreducible hv hs₁)
-    | inrFail        => exact False.elim (fail_irreducible hs₁)
+    | inrStep hs₂ => rw [ih hs₂]
+    | inrVal hv => exact (val_irreducible hv hs₁).elim
+    | inrFail => cases hs₁
   | inrVal hv =>
     cases h₂ with
-    | inrStep hs₂    => exact False.elim (val_irreducible hv hs₂)
-    | inrVal _       => rfl
-    | inrFail        => cases hv
+    | inrStep hs₂ => exact (val_irreducible hv hs₂).elim
+    | inrVal _ => rfl
+    | inrFail => cases hv
   | inrFail =>
     cases h₂ with
-    | inrStep hs₂    => exact False.elim (fail_irreducible hs₂)
-    | inrVal hv      => cases hv
-    | inrFail        => rfl
+    | inrStep hs₂ => cases hs₂
+    | inrVal hv => cases hv
+    | inrFail => rfl
   | caseStep hs₁ ih =>
     cases h₂ with
-    | caseStep hs₂   => rw [ih hs₂]
-    | caseInl hv     => exact False.elim (val_irreducible (.vInl hv) hs₁)
-    | caseInr hv     => exact False.elim (val_irreducible (.vInr hv) hs₁)
-    | caseFail       => exact False.elim (fail_irreducible hs₁)
-  | caseInl hv =>
+    | caseStep hs₂ => rw [ih hs₂]
+    | caseInl _ | caseInr _ | caseFail => cases hs₁
+  | caseInl _ =>
     cases h₂ with
-    | caseStep hs₂   => exact False.elim (val_irreducible (.vInl hv) hs₂)
-    | caseInl _      => rfl
-  | caseInr hv =>
+    | caseStep hs₂ => cases hs₂
+    | caseInl _ => rfl
+  | caseInr _ =>
     cases h₂ with
-    | caseStep hs₂   => exact False.elim (val_irreducible (.vInr hv) hs₂)
-    | caseInr _      => rfl
+    | caseStep hs₂ => cases hs₂
+    | caseInr _ => rfl
   | caseFail =>
     cases h₂ with
-    | caseStep hs₂   => exact False.elim (fail_irreducible hs₂)
-    | caseFail       => rfl
+    | caseStep hs₂ => cases hs₂
+    | caseFail => rfl
   | absurdStep hs₁ ih =>
     cases h₂ with
     | absurdStep hs₂ => rw [ih hs₂]
-    | absurdFail     => exact False.elim (fail_irreducible hs₁)
+    | absurdFail => cases hs₁
   | absurdFail =>
     cases h₂ with
-    | absurdStep hs₂ => exact False.elim (fail_irreducible hs₂)
-    | absurdFail     => rfl
+    | absurdStep hs₂ => cases hs₂
+    | absurdFail => rfl
   | catchStep hs₁ ih =>
     cases h₂ with
-    | catchStep hs₂     => rw [ih hs₂]
-    | catchVal hv       => exact False.elim (val_irreducible hv hs₁)
-    | catchFailHit      => exact False.elim (fail_irreducible hs₁)
-    | catchFailMiss _   => exact False.elim (fail_irreducible hs₁)
+    | catchStep hs₂ => rw [ih hs₂]
+    | catchVal hv => exact (val_irreducible hv hs₁).elim
+    | catchFailHit | catchFailMiss _ => cases hs₁
   | catchVal hv =>
     cases h₂ with
-    | catchStep hs₂     => exact False.elim (val_irreducible hv hs₂)
-    | catchVal _        => rfl
-    | catchFailHit      => cases hv
-    | catchFailMiss _   => cases hv
+    | catchStep hs₂ => exact (val_irreducible hv hs₂).elim
+    | catchVal _ => rfl
+    | catchFailHit | catchFailMiss _ => cases hv
   | catchFailHit =>
     cases h₂ with
-    | catchStep hs₂     => exact False.elim (fail_irreducible hs₂)
-    | catchVal hv       => cases hv
-    | catchFailHit      => rfl
-    | catchFailMiss hne => exact False.elim (hne rfl)
+    | catchStep hs₂ => cases hs₂
+    | catchVal hv => cases hv
+    | catchFailHit => rfl
+    | catchFailMiss hne => exact (hne rfl).elim
   | catchFailMiss hne =>
     cases h₂ with
-    | catchStep hs₂     => exact False.elim (fail_irreducible hs₂)
-    | catchVal hv       => cases hv
-    | catchFailHit      => exact False.elim (hne rfl)
-    | catchFailMiss _   => rfl
+    | catchStep hs₂ => cases hs₂
+    | catchVal hv => cases hv
+    | catchFailHit => exact (hne rfl).elim
+    | catchFailMiss _ => rfl
 
 /-! ## 6. Typing Judgment with Effect Row Subsumption -/
 
 /-- Typing judgment `Γ ⊢ e : T ! E` with effect row subsumption. -/
 inductive HasType : Ctx → Expr → Ty → EffRow → Prop where
-  | tUnit   {Γ : Ctx} {E : EffRow} : HasType Γ .vUnit .unit E
-  | tBool   {Γ : Ctx} {b : Bool} {E : EffRow} : HasType Γ (.vBool b) .bool E
-  | tInt    {Γ : Ctx} {n : Int} {E : EffRow} : HasType Γ (.vInt n) .int E
-  | tVar    {Γ : Ctx} {i : Nat} {T : Ty} {E : EffRow} : Γ[i]? = some T → HasType Γ (.var i) T E
-  | tLam    {Γ : Ctx} {A B : Ty} {body : Expr} {Ef E : EffRow} : HasType (A :: Γ) body B Ef →
-              HasType Γ (.vLam A body) (.fn A B Ef) E
-  | tVPair  {Γ : Ctx} {v₁ v₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} : IsValue v₁ → IsValue v₂ →
-              HasType Γ v₁ T₁ E → HasType Γ v₂ T₂ E →
-              HasType Γ (.vPair v₁ v₂) (.pair T₁ T₂) E
-  | tVInl   {Γ : Ctx} {v : Expr} {T₁ T₂ : Ty} {E : EffRow} : IsValue v → HasType Γ v T₁ E →
-              HasType Γ (.vInl v) (.sum T₁ T₂) E
-  | tVInr   {Γ : Ctx} {v : Expr} {T₁ T₂ : Ty} {E : EffRow} : IsValue v → HasType Γ v T₂ E →
-              HasType Γ (.vInr v) (.sum T₁ T₂) E
-  | tApp    {Γ : Ctx} {e₁ e₂ : Expr} {A B : Ty} {Ef E : EffRow} : HasType Γ e₁ (.fn A B Ef) E →
-              HasType Γ e₂ A E →
-              EffSub Ef E →
-              HasType Γ (.app e₁ e₂) B E
-  | tLet    {Γ : Ctx} {e₁ e₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e₁ T₁ E →
-              HasType (T₁ :: Γ) e₂ T₂ E →
-              HasType Γ (.letIn e₁ e₂) T₂ E
-  | tIf     {Γ : Ctx} {c t f : Expr} {T : Ty} {E : EffRow} : HasType Γ c .bool E →
-              HasType Γ t T E →
-              HasType Γ f T E →
-              HasType Γ (.ifElse c t f) T E
-  | tMkPair {Γ : Ctx} {e₁ e₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e₁ T₁ E →
-              HasType Γ e₂ T₂ E →
-              HasType Γ (.mkPair e₁ e₂) (.pair T₁ T₂) E
-  | tFst    {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e (.pair T₁ T₂) E →
-              HasType Γ (.fst e) T₁ E
-  | tSnd    {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e (.pair T₁ T₂) E →
-              HasType Γ (.snd e) T₂ E
-  | tInl    {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e T₁ E →
-              HasType Γ (.inl e) (.sum T₁ T₂) E
-  | tInr    {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e T₂ E →
-              HasType Γ (.inr e) (.sum T₁ T₂) E
-  | tCase   {Γ : Ctx} {s l r : Expr} {T₁ T₂ T : Ty} {E : EffRow} : HasType Γ s (.sum T₁ T₂) E →
-              HasType (T₁ :: Γ) l T E →
-              HasType (T₂ :: Γ) r T E →
-              HasType Γ (.caseOf s l r) T E
-  | tAbsurd {Γ : Ctx} {e : Expr} {T : Ty} {E : EffRow} : HasType Γ e .never E →
-              HasType Γ (.absurd e) T E
-  | tFail   {Γ : Ctx} {k : Nat} {T : Ty} {E : EffRow} : k ∈ E →
-              HasType Γ (.fail k) T E
-  | tCatch  {Γ : Ctx} {body : Expr} {T : Ty} {k : Nat} {E : EffRow} {handler : Expr} :
-              HasType Γ body T (k :: E) →
-              HasType Γ handler T E →
-              HasType Γ (.catch k body handler) T E
-  | tSub    {Γ : Ctx} {e : Expr} {T : Ty} {E₁ E₂ : EffRow} : HasType Γ e T E₁ → EffSub E₁ E₂ →
-              HasType Γ e T E₂
+  | tUnit {Γ : Ctx} {E : EffRow} :
+      HasType Γ .vUnit .unit E
+  | tBool {Γ : Ctx} {b : Bool} {E : EffRow} :
+      HasType Γ (.vBool b) .bool E
+  | tInt {Γ : Ctx} {n : Int} {E : EffRow} :
+      HasType Γ (.vInt n) .int E
+  | tVar {Γ : Ctx} {i : Nat} {T : Ty} {E : EffRow} :
+      Γ[i]? = some T → HasType Γ (.var i) T E
+  | tLam {Γ : Ctx} {A B : Ty} {body : Expr} {Ef E : EffRow} :
+      HasType (A :: Γ) body B Ef →
+      HasType Γ (.vLam A body) (.fn A B Ef) E
+  | tVPair {Γ : Ctx} {v₁ v₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      IsValue v₁ → IsValue v₂ →
+      HasType Γ v₁ T₁ E → HasType Γ v₂ T₂ E →
+      HasType Γ (.vPair v₁ v₂) (.pair T₁ T₂) E
+  | tVInl {Γ : Ctx} {v : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      IsValue v → HasType Γ v T₁ E →
+      HasType Γ (.vInl v) (.sum T₁ T₂) E
+  | tVInr {Γ : Ctx} {v : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      IsValue v → HasType Γ v T₂ E →
+      HasType Γ (.vInr v) (.sum T₁ T₂) E
+  | tApp {Γ : Ctx} {e₁ e₂ : Expr} {A B : Ty} {Ef E : EffRow} :
+      HasType Γ e₁ (.fn A B Ef) E →
+      HasType Γ e₂ A E → EffSub Ef E →
+      HasType Γ (.app e₁ e₂) B E
+  | tLet {Γ : Ctx} {e₁ e₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      HasType Γ e₁ T₁ E →
+      HasType (T₁ :: Γ) e₂ T₂ E →
+      HasType Γ (.letIn e₁ e₂) T₂ E
+  | tIf {Γ : Ctx} {c t f : Expr} {T : Ty} {E : EffRow} :
+      HasType Γ c .bool E →
+      HasType Γ t T E → HasType Γ f T E →
+      HasType Γ (.ifElse c t f) T E
+  | tMkPair {Γ : Ctx} {e₁ e₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      HasType Γ e₁ T₁ E →
+      HasType Γ e₂ T₂ E →
+      HasType Γ (.mkPair e₁ e₂) (.pair T₁ T₂) E
+  | tFst {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      HasType Γ e (.pair T₁ T₂) E →
+      HasType Γ (.fst e) T₁ E
+  | tSnd {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      HasType Γ e (.pair T₁ T₂) E →
+      HasType Γ (.snd e) T₂ E
+  | tInl {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      HasType Γ e T₁ E →
+      HasType Γ (.inl e) (.sum T₁ T₂) E
+  | tInr {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} :
+      HasType Γ e T₂ E →
+      HasType Γ (.inr e) (.sum T₁ T₂) E
+  | tCase {Γ : Ctx} {s l r : Expr} {T₁ T₂ T : Ty} {E : EffRow} :
+      HasType Γ s (.sum T₁ T₂) E →
+      HasType (T₁ :: Γ) l T E → HasType (T₂ :: Γ) r T E →
+      HasType Γ (.caseOf s l r) T E
+  | tAbsurd {Γ : Ctx} {e : Expr} {T : Ty} {E : EffRow} :
+      HasType Γ e .never E →
+      HasType Γ (.absurd e) T E
+  | tFail {Γ : Ctx} {k : Nat} {T : Ty} {E : EffRow} :
+      k ∈ E → HasType Γ (.fail k) T E
+  | tCatch {Γ : Ctx} {body : Expr} {T : Ty} {k : Nat} {E : EffRow} {handler : Expr} :
+      HasType Γ body T (k :: E) →
+      HasType Γ handler T E →
+      HasType Γ (.catch k body handler) T E
+  | tSub {Γ : Ctx} {e : Expr} {T : Ty} {E₁ E₂ : EffRow} :
+      HasType Γ e T E₁ → EffSub E₁ E₂ →
+      HasType Γ e T E₂
 
 /-! ## 7. Value Purity, Uninhabitedness of `Never`, and Canonical Forms -/
 
@@ -485,15 +512,13 @@ theorem value_pure {Γ : Ctx} {v : Expr} {T : Ty} {E : EffRow}
   induction hty with
   | tUnit => exact .tUnit
   | tBool => exact .tBool
-  | tInt  => exact .tInt
+  | tInt => exact .tInt
   | tLam hbody => exact .tLam hbody
   | tVPair hv₁ hv₂ _ _ ih₁ ih₂ => exact .tVPair hv₁ hv₂ (ih₁ hv₁) (ih₂ hv₂)
   | tVInl hv₁ _ ih => exact .tVInl hv₁ (ih hv₁)
   | tVInr hv₁ _ ih => exact .tVInr hv₁ (ih hv₁)
   | tSub _ _ ih => exact ih hv
-  | tVar _ | tApp _ _ _ | tLet _ _ | tIf _ _ _ | tMkPair _ _
-  | tFst _ | tSnd _ | tInl _ | tInr _ | tCase _ _ _ | tAbsurd _
-  | tFail _ | tCatch _ _ => cases hv
+  | _ => cases hv
 
 /-- No closed value has type `Ty.never` (⊥). -/
 theorem never_uninhabited {v : Expr} {E : EffRow}
@@ -502,11 +527,8 @@ theorem never_uninhabited {v : Expr} {E : EffRow}
   generalize hT : Ty.never = T at hty
   induction hty with
   | tSub _ _ ih => exact ih hv hΓ hT
-  | tUnit | tBool | tInt | tLam _ | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ =>
-    cases hT
-  | tVar _ | tApp _ _ _ | tLet _ _ | tIf _ _ _ | tMkPair _ _
-  | tFst _ | tSnd _ | tInl _ | tInr _ | tCase _ _ _ | tAbsurd _
-  | tFail _ | tCatch _ _ => cases hv
+  | tUnit | tBool | tInt | tLam _ | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ => cases hT
+  | _ => cases hv
 
 /-- Canonical forms for `Ty.bool`. -/
 theorem canonical_forms_bool {v : Expr} {E : EffRow}
@@ -517,11 +539,8 @@ theorem canonical_forms_bool {v : Expr} {E : EffRow}
   induction hty with
   | tBool => exact ⟨_, rfl⟩
   | tSub _ _ ih => exact ih hv hΓ hT
-  | tUnit | tInt | tLam _ | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ =>
-    cases hT
-  | tVar _ | tApp _ _ _ | tLet _ _ | tIf _ _ _ | tMkPair _ _
-  | tFst _ | tSnd _ | tInl _ | tInr _ | tCase _ _ _ | tAbsurd _
-  | tFail _ | tCatch _ _ => cases hv
+  | tUnit | tInt | tLam _ | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ => cases hT
+  | _ => cases hv
 
 /-- Canonical forms for `Ty.fn`. -/
 theorem canonical_forms_fn {v : Expr} {A B : Ty} {Ef E : EffRow}
@@ -534,11 +553,8 @@ theorem canonical_forms_fn {v : Expr} {A B : Ty} {Ef E : EffRow}
     cases hT
     exact ⟨_, rfl⟩
   | tSub _ _ ih => exact ih hv hΓ hT
-  | tUnit | tBool | tInt | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ =>
-    cases hT
-  | tVar _ | tApp _ _ _ | tLet _ _ | tIf _ _ _ | tMkPair _ _
-  | tFst _ | tSnd _ | tInl _ | tInr _ | tCase _ _ _ | tAbsurd _
-  | tFail _ | tCatch _ _ => cases hv
+  | tUnit | tBool | tInt | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ => cases hT
+  | _ => cases hv
 
 /-- Canonical forms for `Ty.pair`. -/
 theorem canonical_forms_pair {v : Expr} {T₁ T₂ : Ty} {E : EffRow}
@@ -549,11 +565,8 @@ theorem canonical_forms_pair {v : Expr} {T₁ T₂ : Ty} {E : EffRow}
   induction hty with
   | tVPair hv₁ hv₂ _ _ => exact ⟨_, _, rfl, hv₁, hv₂⟩
   | tSub _ _ ih => exact ih hv hΓ hT
-  | tUnit | tBool | tInt | tLam _ | tVInl _ _ | tVInr _ _ =>
-    cases hT
-  | tVar _ | tApp _ _ _ | tLet _ _ | tIf _ _ _ | tMkPair _ _
-  | tFst _ | tSnd _ | tInl _ | tInr _ | tCase _ _ _ | tAbsurd _
-  | tFail _ | tCatch _ _ => cases hv
+  | tUnit | tBool | tInt | tLam _ | tVInl _ _ | tVInr _ _ => cases hT
+  | _ => cases hv
 
 /-- Canonical forms for `Ty.sum`. -/
 theorem canonical_forms_sum {v : Expr} {T₁ T₂ : Ty} {E : EffRow}
@@ -565,11 +578,8 @@ theorem canonical_forms_sum {v : Expr} {T₁ T₂ : Ty} {E : EffRow}
   | tVInl hv₁ _ => exact Or.inl ⟨_, rfl, hv₁⟩
   | tVInr hv₂ _ => exact Or.inr ⟨_, rfl, hv₂⟩
   | tSub _ _ ih => exact ih hv hΓ hT
-  | tUnit | tBool | tInt | tLam _ | tVPair _ _ _ _ =>
-    cases hT
-  | tVar _ | tApp _ _ _ | tLet _ _ | tIf _ _ _ | tMkPair _ _
-  | tFst _ | tSnd _ | tInl _ | tInr _ | tCase _ _ _ | tAbsurd _
-  | tFail _ | tCatch _ _ => cases hv
+  | tUnit | tBool | tInt | tLam _ | tVPair _ _ _ _ => cases hT
+  | _ => cases hv
 
 /-! ## 8. Inversion Lemmas (Through Effect Row Subsumption) -/
 
@@ -656,7 +666,7 @@ theorem renaming_preservation {Γ Δ : Ctx} {ρ : Nat → Nat} {e : Expr} {T : T
   induction hty generalizing Δ ρ with
   | tUnit => exact .tUnit
   | tBool => exact .tBool
-  | tInt  => exact .tInt
+  | tInt => exact .tInt
   | tVar hget => exact .tVar (hρ _ _ hget)
   | tLam _ ih => exact .tLam (ih hρ.lift)
   | tVPair hv₁ hv₂ _ _ ih₁ ih₂ =>
@@ -702,10 +712,11 @@ theorem subst_preservation {Γ Δ : Ctx} {σ : Nat → Expr} {e : Expr} {T : Ty}
   induction hty generalizing Δ σ with
   | tUnit => exact .tUnit
   | tBool => exact .tBool
-  | tInt  => exact .tInt
+  | tInt => exact .tInt
   | tVar hget => exact .tSub (hσ _ _ hget) (EffSub.nil _)
   | tLam _ ih => exact .tLam (ih hσ.lift)
-  | tVPair hv₁ hv₂ _ _ ih₁ ih₂ => exact .tVPair (subst_isValue hv₁) (subst_isValue hv₂) (ih₁ hσ) (ih₂ hσ)
+  | tVPair hv₁ hv₂ _ _ ih₁ ih₂ =>
+    exact .tVPair (subst_isValue hv₁) (subst_isValue hv₂) (ih₁ hσ) (ih₂ hσ)
   | tVInl hv _ ih => exact .tVInl (subst_isValue hv) (ih hσ)
   | tVInr hv _ ih => exact .tVInr (subst_isValue hv) (ih hσ)
   | tApp _ _ hsub ih₁ ih₂ => exact .tApp (ih₁ hσ) (ih₂ hσ) hsub
@@ -726,14 +737,12 @@ theorem subst_preservation {Γ Δ : Ctx} {σ : Nat → Expr} {e : Expr} {T : Ty}
 theorem subst0_preservation {Γ : Ctx} {A T : Ty} {v e : Expr} {E Ev : EffRow}
     (he : HasType (A :: Γ) e T E) (hv : IsValue v) (hval : HasType Γ v A Ev) :
     HasType Γ (subst0 v e) T E := by
-  have hpure : HasType Γ v A [] := value_pure hv hval
-  refine subst_preservation he ?_
-  intro i U hi
+  refine subst_preservation he fun i _ hi => ?_
   cases i with
   | zero =>
     cases hi
-    exact hpure
-  | succ n => exact .tVar hi
+    exact value_pure hv hval
+  | succ _ => exact .tVar hi
 
 /-! ## 10. Subject Reduction (Preservation) -/
 
@@ -742,16 +751,14 @@ theorem preservation_ctx {Γ : Ctx} {e e' : Expr} {T : Ty} {E : EffRow}
     (hty : HasType Γ e T E) (hs : Step e e') :
     HasType Γ e' T E := by
   induction hty generalizing e' with
-  | tUnit | tBool | tInt | tVar _ | tLam _ | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ | tFail _ =>
-    cases hs
+  | tUnit | tBool | tInt | tVar _ | tLam _
+  | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ | tFail _ => cases hs
   | tSub _ hsub ih => exact .tSub (ih hs) hsub
   | tApp h₁ h₂ hsub ih₁ ih₂ =>
     cases hs with
     | appL hs₁ => exact .tApp (ih₁ hs₁) h₂ hsub
     | appR _ hs₂ => exact .tApp h₁ (ih₂ hs₂) hsub
-    | appBeta hv₂ =>
-      have ⟨_, hbody⟩ := inv_vLam h₁
-      exact .tSub (subst0_preservation hbody hv₂ h₂) hsub
+    | appBeta hv₂ => exact .tSub (subst0_preservation (inv_vLam h₁).2 hv₂ h₂) hsub
     | appFailL => exact .tFail (inv_fail h₁)
     | appFailR _ => exact .tFail (inv_fail h₂)
   | tLet h₁ h₂ ih₁ _ =>
@@ -808,12 +815,12 @@ theorem preservation_ctx {Γ : Ctx} {e e' : Expr} {T : Ty} {E : EffRow}
     | catchVal hv => exact .tSub (value_pure hv hb) (EffSub.nil _)
     | catchFailHit => exact hh
     | catchFailMiss hne =>
-      have hk := inv_fail hb
-      cases hk with
-      | head => exact False.elim (hne rfl)
+      cases inv_fail hb with
+      | head => exact (hne rfl).elim
       | tail _ hmem => exact .tFail hmem
 
-/-- Subject Reduction (Preservation) for closed expressions: if `⊢ e : T ! E` and `e ⟶ e'`, then `⊢ e... -/
+/-- Subject Reduction (Preservation) for closed expressions:
+    if `⊢ e : T ! E` and `e ⟶ e'`, then `⊢ e' : T ! E`. -/
 theorem preservation {e e' : Expr} {T : Ty} {E : EffRow}
     (hty : HasType [] e T E) (hs : Step e e') :
     HasType [] e' T E :=
@@ -829,7 +836,7 @@ theorem progress {e : Expr} {T : Ty} {E : EffRow}
   induction hty with
   | tUnit => exact Or.inl .vUnit
   | tBool => exact Or.inl .vBool
-  | tInt  => exact Or.inl .vInt
+  | tInt => exact Or.inl .vInt
   | tVar hget =>
     subst hΓ
     cases hget
@@ -837,11 +844,11 @@ theorem progress {e : Expr} {T : Ty} {E : EffRow}
   | tVPair hv₁ hv₂ _ _ => exact Or.inl (.vPair hv₁ hv₂)
   | tVInl hv _ => exact Or.inl (.vInl hv)
   | tVInr hv _ => exact Or.inl (.vInr hv)
-  | tApp h₁ h₂ _ ih₁ ih₂ =>
+  | tApp h₁ _ _ ih₁ ih₂ =>
     subst hΓ
-    rcases ih₁ rfl with hv₁ | ⟨k, rfl⟩ | ⟨e₁', hs₁⟩
-    · rcases ih₂ rfl with hv₂ | ⟨k, rfl⟩ | ⟨e₂', hs₂⟩
-      · obtain ⟨body, rfl⟩ := canonical_forms_fn hv₁ h₁
+    rcases ih₁ rfl with hv₁ | ⟨_, rfl⟩ | ⟨_, hs₁⟩
+    · rcases ih₂ rfl with hv₂ | ⟨_, rfl⟩ | ⟨_, hs₂⟩
+      · obtain ⟨_, rfl⟩ := canonical_forms_fn hv₁ h₁
         exact Or.inr (Or.inr ⟨_, .appBeta hv₂⟩)
       · exact Or.inr (Or.inr ⟨_, .appFailR hv₁⟩)
       · exact Or.inr (Or.inr ⟨_, .appR hv₁ hs₂⟩)
@@ -849,23 +856,23 @@ theorem progress {e : Expr} {T : Ty} {E : EffRow}
     · exact Or.inr (Or.inr ⟨_, .appL hs₁⟩)
   | tLet _ _ ih₁ _ =>
     subst hΓ
-    rcases ih₁ rfl with hv₁ | ⟨k, rfl⟩ | ⟨e₁', hs₁⟩
+    rcases ih₁ rfl with hv₁ | ⟨_, rfl⟩ | ⟨_, hs₁⟩
     · exact Or.inr (Or.inr ⟨_, .letBeta hv₁⟩)
     · exact Or.inr (Or.inr ⟨_, .letFail⟩)
     · exact Or.inr (Or.inr ⟨_, .letStep hs₁⟩)
   | tIf hc _ _ ihc _ _ =>
     subst hΓ
-    rcases ihc rfl with hvc | ⟨k, rfl⟩ | ⟨c', hsc⟩
+    rcases ihc rfl with hvc | ⟨_, rfl⟩ | ⟨_, hsc⟩
     · obtain ⟨b, rfl⟩ := canonical_forms_bool hvc hc
       cases b with
-      | true  => exact Or.inr (Or.inr ⟨_, .ifTrue⟩)
+      | true => exact Or.inr (Or.inr ⟨_, .ifTrue⟩)
       | false => exact Or.inr (Or.inr ⟨_, .ifFalse⟩)
     · exact Or.inr (Or.inr ⟨_, .ifFail⟩)
     · exact Or.inr (Or.inr ⟨_, .ifStep hsc⟩)
   | tMkPair _ _ ih₁ ih₂ =>
     subst hΓ
-    rcases ih₁ rfl with hv₁ | ⟨k, rfl⟩ | ⟨e₁', hs₁⟩
-    · rcases ih₂ rfl with hv₂ | ⟨k, rfl⟩ | ⟨e₂', hs₂⟩
+    rcases ih₁ rfl with hv₁ | ⟨_, rfl⟩ | ⟨_, hs₁⟩
+    · rcases ih₂ rfl with hv₂ | ⟨_, rfl⟩ | ⟨_, hs₂⟩
       · exact Or.inr (Or.inr ⟨_, .mkPairVal hv₁ hv₂⟩)
       · exact Or.inr (Or.inr ⟨_, .mkPairFailR hv₁⟩)
       · exact Or.inr (Or.inr ⟨_, .mkPairR hv₁ hs₂⟩)
@@ -873,48 +880,48 @@ theorem progress {e : Expr} {T : Ty} {E : EffRow}
     · exact Or.inr (Or.inr ⟨_, .mkPairL hs₁⟩)
   | tFst h ih =>
     subst hΓ
-    rcases ih rfl with hv | ⟨k, rfl⟩ | ⟨e', hs⟩
-    · obtain ⟨v₁, v₂, rfl, hv₁, hv₂⟩ := canonical_forms_pair hv h
+    rcases ih rfl with hv | ⟨_, rfl⟩ | ⟨_, hs⟩
+    · obtain ⟨_, _, rfl, hv₁, hv₂⟩ := canonical_forms_pair hv h
       exact Or.inr (Or.inr ⟨_, .fstVal hv₁ hv₂⟩)
     · exact Or.inr (Or.inr ⟨_, .fstFail⟩)
     · exact Or.inr (Or.inr ⟨_, .fstStep hs⟩)
   | tSnd h ih =>
     subst hΓ
-    rcases ih rfl with hv | ⟨k, rfl⟩ | ⟨e', hs⟩
-    · obtain ⟨v₁, v₂, rfl, hv₁, hv₂⟩ := canonical_forms_pair hv h
+    rcases ih rfl with hv | ⟨_, rfl⟩ | ⟨_, hs⟩
+    · obtain ⟨_, _, rfl, hv₁, hv₂⟩ := canonical_forms_pair hv h
       exact Or.inr (Or.inr ⟨_, .sndVal hv₁ hv₂⟩)
     · exact Or.inr (Or.inr ⟨_, .sndFail⟩)
     · exact Or.inr (Or.inr ⟨_, .sndStep hs⟩)
   | tInl _ ih =>
     subst hΓ
-    rcases ih rfl with hv | ⟨k, rfl⟩ | ⟨e', hs⟩
+    rcases ih rfl with hv | ⟨_, rfl⟩ | ⟨_, hs⟩
     · exact Or.inr (Or.inr ⟨_, .inlVal hv⟩)
     · exact Or.inr (Or.inr ⟨_, .inlFail⟩)
     · exact Or.inr (Or.inr ⟨_, .inlStep hs⟩)
   | tInr _ ih =>
     subst hΓ
-    rcases ih rfl with hv | ⟨k, rfl⟩ | ⟨e', hs⟩
+    rcases ih rfl with hv | ⟨_, rfl⟩ | ⟨_, hs⟩
     · exact Or.inr (Or.inr ⟨_, .inrVal hv⟩)
     · exact Or.inr (Or.inr ⟨_, .inrFail⟩)
     · exact Or.inr (Or.inr ⟨_, .inrStep hs⟩)
   | tCase hsc _ _ ihs _ _ =>
     subst hΓ
-    rcases ihs rfl with hv | ⟨k, rfl⟩ | ⟨s', hs⟩
-    · rcases canonical_forms_sum hv hsc with ⟨v₁, rfl, hv₁⟩ | ⟨v₂, rfl, hv₂⟩
+    rcases ihs rfl with hv | ⟨_, rfl⟩ | ⟨_, hs⟩
+    · rcases canonical_forms_sum hv hsc with ⟨_, rfl, hv₁⟩ | ⟨_, rfl, hv₂⟩
       · exact Or.inr (Or.inr ⟨_, .caseInl hv₁⟩)
       · exact Or.inr (Or.inr ⟨_, .caseInr hv₂⟩)
     · exact Or.inr (Or.inr ⟨_, .caseFail⟩)
     · exact Or.inr (Or.inr ⟨_, .caseStep hs⟩)
   | tAbsurd h ih =>
     subst hΓ
-    rcases ih rfl with hv | ⟨k, rfl⟩ | ⟨e', hs⟩
-    · exact False.elim (never_uninhabited hv h)
+    rcases ih rfl with hv | ⟨_, rfl⟩ | ⟨_, hs⟩
+    · exact (never_uninhabited hv h).elim
     · exact Or.inr (Or.inr ⟨_, .absurdFail⟩)
     · exact Or.inr (Or.inr ⟨_, .absurdStep hs⟩)
   | tFail _ => exact Or.inr (Or.inl ⟨_, rfl⟩)
   | @tCatch _ _ _ k _ _ _ _ ihb _ =>
     subst hΓ
-    rcases ihb rfl with hv | ⟨k', rfl⟩ | ⟨b', hs⟩
+    rcases ihb rfl with hv | ⟨k', rfl⟩ | ⟨_, hs⟩
     · exact Or.inr (Or.inr ⟨_, .catchVal hv⟩)
     · if hEq : k' = k then
         subst hEq
@@ -934,20 +941,21 @@ theorem multi_step_preservation {e e' : Expr} {T : Ty} {E : EffRow}
   | refl => exact hty
   | step hs _ ih => exact ih (preservation hty hs)
 
-/-- Multi-step soundness (Type Safety): every state reachable from a well-typed closed expression `⊢... -/
+/-- Multi-step soundness (Type Safety):
+    every reachable state is well-typed and either a value, a `fail`, or can step. -/
 theorem multi_step_soundness {e e' : Expr} {T : Ty} {E : EffRow}
     (hty : HasType [] e T E) (hms : MultiStep e e') :
-    HasType [] e' T E ∧ (IsValue e' ∨ (∃ k, e' = .fail k) ∨ (∃ e'', Step e' e'')) := by
-  have hty' := multi_step_preservation hty hms
-  exact ⟨hty', progress hty'⟩
+    HasType [] e' T E ∧ (IsValue e' ∨ (∃ k, e' = .fail k) ∨ (∃ e'', Step e' e'')) :=
+  let hty' := multi_step_preservation hty hms
+  ⟨hty', progress hty'⟩
 
-/-- Effect Safety for Pure Expressions: a well-typed pure expression (`⊢ e : T ! []`) can never reduc... -/
+/-- Effect Safety for Pure Expressions:
+    a well-typed pure expression (`⊢ e : T ! []`) never reduces to `fail`. -/
 theorem pure_never_fails {e e' : Expr} {T : Ty}
     (hty : HasType [] e T []) (hms : MultiStep e e') :
     ¬ (∃ k, e' = .fail k) := by
-  rintro ⟨k, rfl⟩
-  have hty' := multi_step_preservation hty hms
-  exact nomatch (inv_fail hty')
+  rintro ⟨_, rfl⟩
+  exact nomatch inv_fail (multi_step_preservation hty hms)
 
 /-! ## 13. Shared-Core Rust–Lean Parity Anchor -/
 
@@ -961,43 +969,38 @@ structure SharedCoreParityAnchor where
 
 def canonicalParityAnchor : SharedCoreParityAnchor :=
   { surfaceKeywordCount := 22
-    gfc1OpcodeCount     := 22
-    cryptoDomainCount   := 22
-    stackBoundDivisor   := 4 }
+    gfc1OpcodeCount := 22
+    cryptoDomainCount := 22
+    stackBoundDivisor := 4 }
 
 def SharedCoreParityAnchor.WellFormed (a : SharedCoreParityAnchor) : Prop :=
-  a.surfaceKeywordCount = 22 ∧
-  a.gfc1OpcodeCount = 22 ∧
-  a.cryptoDomainCount = 22 ∧
-  a.stackBoundDivisor = 4 ∧
-  a.surfaceKeywordCount > 0 ∧
-  a.gfc1OpcodeCount > 0 ∧
-  a.cryptoDomainCount > 0 ∧
-  a.stackBoundDivisor > 0 ∧
-  a.surfaceKeywordCount = a.gfc1OpcodeCount ∧
-  a.gfc1OpcodeCount = a.cryptoDomainCount ∧
-  16384 % a.stackBoundDivisor = 0
+  a.surfaceKeywordCount = 22 ∧ a.gfc1OpcodeCount = 22 ∧ a.cryptoDomainCount = 22 ∧
+  a.stackBoundDivisor = 4 ∧ a.surfaceKeywordCount > 0 ∧ a.gfc1OpcodeCount > 0 ∧
+  a.cryptoDomainCount > 0 ∧ a.stackBoundDivisor > 0 ∧ a.surfaceKeywordCount = a.gfc1OpcodeCount ∧
+  a.gfc1OpcodeCount = a.cryptoDomainCount ∧ 16384 % a.stackBoundDivisor = 0
 
-/-- Constructive proof that `canonicalParityAnchor` satisfies every field of the shared-core parity c... -/
+/-- Constructive proof that `canonicalParityAnchor` satisfies every field
+    of the shared-core parity contract. -/
 theorem canonicalParityAnchor_wellFormed :
     canonicalParityAnchor.WellFormed :=
-  ⟨rfl, rfl, rfl, rfl,
-   by decide, by decide, by decide, by decide,
-   rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, by decide, by decide, by decide, by decide, rfl, rfl, rfl⟩
 
-/-- Zero-drift uniqueness: any well-formed `SharedCoreParityAnchor` is equal to `canonicalParityAnchor`. -/
+/-- Zero-drift uniqueness: any well-formed `SharedCoreParityAnchor`
+    is equal to `canonicalParityAnchor`. -/
 theorem SharedCoreParityAnchor.eq_canonical {a : SharedCoreParityAnchor}
     (hwf : a.WellFormed) : a = canonicalParityAnchor := by
-  cases a with
-  | mk sk op cd sd =>
-    unfold WellFormed at hwf
-    rcases hwf with ⟨hsk, hop, hcd, hsd, _⟩
-    subst hsk; subst hop; subst hcd; subst hsd
-    rfl
+  rcases a with ⟨sk, op, cd, sd⟩
+  unfold WellFormed at hwf
+  rcases hwf with ⟨rfl, rfl, rfl, rfl, _⟩
+  rfl
 
-/-- Constructive stack-frame safety bound: dividing any stack `budget` by `canonicalParityAnchor.stac... -/
+/-- Constructive stack-frame safety bound:
+    dividing any stack `budget` by `canonicalParityAnchor.stackBoundDivisor`. -/
 theorem canonicalParityAnchor_stack_frame_bound (budget : Nat) :
     budget / canonicalParityAnchor.stackBoundDivisor ≤ budget ∧
     16384 / canonicalParityAnchor.stackBoundDivisor = 4096 :=
-  ⟨by change budget / 4 ≤ budget; omega, rfl⟩
+  ⟨(by
+    change budget / 4 ≤ budget
+    omega), rfl⟩
+
 end GiftCore

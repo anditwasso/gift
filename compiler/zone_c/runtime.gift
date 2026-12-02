@@ -1,11 +1,71 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Self-hosted Gift compiler module (ZoneC)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 deterministic VM fuel accounting and arena quiescence verifier
 
-type ArenaCoord {
-  #1 revision: I64
-  #2 status: I64
+/// Deterministic VM execution fuel meter obeying fuel_remaining + fuel_consumed == fuel_limit.
+type FuelMeter {
+  fuel_remaining: I64
+  fuel_consumed: I64
+  fuel_limit: I64
+  trapped: I64
+  revision: I64
 }
 
+/// Arena quiescence coordinator tracking live linear buffer leases across epochs.
+type ArenaCoord {
+  live_leases: I64
+  epoch: I64
+  status: I64
+  revision: I64
+}
+
+/// Returns 1 iff the VM meter is not trapped and has at least `cost` fuel remaining.
+fn has_sufficient_fuel(m: FuelMeter, cost: I64) -> I64 {
+  always non_neg_cost: cost >= 0
+  when m.trapped == 0 {
+    when m.fuel_remaining >= cost { 1 } else { 0 }
+  } else {
+    0
+  }
+}
+
+/// Charges `cost` VM fuel units while conserving fuel_remaining + fuel_consumed == fuel_limit.
+fn charge_fuel(m: FuelMeter, cost: I64) -> FuelMeter {
+  always non_neg_cost: cost >= 0
+  always non_neg_rem: m.fuel_remaining >= 0
+  always conserved_in: m.fuel_remaining + m.fuel_consumed == m.fuel_limit
+  never negative_limit: m.fuel_limit < 0
+  bind ok = has_sufficient_fuel(m, cost)
+  bind next_rem = when ok == 1 { m.fuel_remaining - cost } else { m.fuel_remaining }
+  bind next_used = when ok == 1 { m.fuel_consumed + cost } else { m.fuel_consumed }
+  bind next_trap = when ok == 1 { m.trapped } else { 1 }
+  bind next = FuelMeter {
+    fuel_remaining: next_rem,
+    fuel_consumed: next_used,
+    fuel_limit: m.fuel_limit,
+    trapped: next_trap,
+    revision: m.revision + 1
+  }
+  keep conserved_out: next.fuel_remaining + next.fuel_consumed == next.fuel_limit
+  keep non_neg_next_rem: next.fuel_remaining >= 0
+  keep monotonic_rev: next.revision == m.revision + 1
+  next
+}
+
+/// Advances the arena epoch only when zero live leases remain; flags lease leaks otherwise.
 fn quiesce_zero(s: ArenaCoord) -> ArenaCoord {
-  ArenaCoord { revision: s.revision + 1, status: 0 }
+  always non_neg_leases: s.live_leases >= 0
+  always non_neg_epoch: s.epoch >= 0
+  bind clean = when s.live_leases == 0 { 1 } else { 0 }
+  bind next_epoch = when clean == 1 { s.epoch + 1 } else { s.epoch }
+  bind err = when clean == 1 { 0 } else { 1 }
+  bind next = ArenaCoord {
+    live_leases: s.live_leases,
+    epoch: next_epoch,
+    status: s.status | err,
+    revision: s.revision + 1
+  }
+  keep monotonic_epoch: next.epoch >= s.epoch
+  keep monotonic_rev: next.revision == s.revision + 1
+  next
 }

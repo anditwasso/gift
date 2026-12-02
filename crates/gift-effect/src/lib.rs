@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: MPL-2.0
 
-//! Layer 2 effect and structured-concurrency micro-kernel (`gift-effect`).
+//! Wall 1 Layer 2 effect and structured-concurrency analyzer (`gift-effect`, `#![forbid(unsafe_code)]`).
 //!
 //! Strictly orthogonal to `gift-mem` and `gift-verify`, depending only on `gift-ir`.
 //! Provides:
-//! - [`Outcome4Tag`] and [`merge_outcomes`] enforcing the strict precedence order
-//!   `HALT > CANCEL > FAIL > OK`.
-//! - [`SuppressedCleanupRing`]: fixed-capacity ring buffer (default `N = 4`) recording suppressed
-//!   cleanup outcomes without heap allocation.
+//! - [`Outcome4Tag`] and [`merge_outcomes`] enforcing `HALT > CANCEL > FAIL > OK`.
+//! - [`SuppressedCleanupRing`]: fixed-capacity ring buffer (default `N = 4`) recording
+//!   suppressed cleanup outcomes without heap allocation.
 //! - [`BufLeaseState`]: linear one-shot I/O buffer lease state machine.
+//!
+//! Emits canonical `E-EFF-*` diagnostics.
 
 pub mod buf_lease;
 pub mod driver;
@@ -17,7 +19,11 @@ pub mod persisted_cps;
 pub mod recovery;
 pub mod row_effects;
 
-pub use driver::{EffectCheckReport, check_upq_function_effects};
+pub use driver::{
+    EffectCheckReport, FunctionEffectSummary, RecoveryPolicySpec, check_recovery_and_idempotency,
+    check_recovery_unwind_seam, check_upq_function_effects, check_upq_module_effects,
+};
+pub use outcome4::{LinearUnwindError, LinearUnwindTracker, UnwindTier};
 
 /// Four-level structured-concurrency outcome tag with strict severity precedence:
 /// `Halt > Cancel > Fail > Ok`.
@@ -45,11 +51,7 @@ impl Outcome4Tag {
 /// Merges two outcomes under the strict order `HALT > CANCEL > FAIL > OK`.
 #[must_use]
 pub const fn merge_outcomes(lhs: Outcome4Tag, rhs: Outcome4Tag) -> Outcome4Tag {
-    if lhs.rank() >= rhs.rank() {
-        lhs
-    } else {
-        rhs
-    }
+    if lhs.rank() >= rhs.rank() { lhs } else { rhs }
 }
 
 /// Folds a slice of outcomes under [`merge_outcomes`], defaulting to [`Outcome4Tag::Ok`] if empty.
@@ -197,6 +199,9 @@ pub enum BufLeaseError {
 
 impl BufLeaseState {
     /// Transitions `Owned -> InFlight { op_id }`.
+    ///
+    /// # Errors
+    /// Returns [`BufLeaseError::InvalidTransition`] if `self` is not [`BufLeaseState::Owned`].
     pub const fn submit(self, op_id: u64) -> Result<Self, BufLeaseError> {
         match self {
             Self::Owned => Ok(Self::InFlight { op_id }),
@@ -208,6 +213,10 @@ impl BufLeaseState {
     }
 
     /// Transitions `InFlight { op_id } -> Returned` if `op_id` matches.
+    ///
+    /// # Errors
+    /// Returns [`BufLeaseError::OpIdMismatch`] if `self` is `InFlight` with a different `op_id`,
+    /// or [`BufLeaseError::InvalidTransition`] if `self` is not [`BufLeaseState::InFlight`].
     pub const fn complete(self, op_id: u64) -> Result<Self, BufLeaseError> {
         match self {
             Self::InFlight { op_id: expected } if expected == op_id => Ok(Self::Returned),
@@ -223,6 +232,9 @@ impl BufLeaseState {
     }
 
     /// Transitions `Returned -> Owned`.
+    ///
+    /// # Errors
+    /// Returns [`BufLeaseError::InvalidTransition`] if `self` is not [`BufLeaseState::Returned`].
     pub const fn reclaim(self) -> Result<Self, BufLeaseError> {
         match self {
             Self::Returned => Ok(Self::Owned),
@@ -247,98 +259,5 @@ impl BufLeaseState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn outcome4_strict_precedence_order() {
-        assert!(Outcome4Tag::Halt > Outcome4Tag::Cancel);
-        assert!(Outcome4Tag::Cancel > Outcome4Tag::Fail);
-        assert!(Outcome4Tag::Fail > Outcome4Tag::Ok);
-
-        let all = [
-            Outcome4Tag::Ok,
-            Outcome4Tag::Fail,
-            Outcome4Tag::Cancel,
-            Outcome4Tag::Halt,
-        ];
-        for &a in &all {
-            assert_eq!(merge_outcomes(a, a), a);
-            assert_eq!(merge_outcomes(a, Outcome4Tag::Ok), a);
-            assert_eq!(merge_outcomes(a, Outcome4Tag::Halt), Outcome4Tag::Halt);
-            for &b in &all {
-                assert_eq!(merge_outcomes(a, b), merge_outcomes(b, a));
-            }
-        }
-
-        assert_eq!(
-            merge_all_outcomes(&[Outcome4Tag::Ok, Outcome4Tag::Fail, Outcome4Tag::Cancel]),
-            Outcome4Tag::Cancel
-        );
-        assert_eq!(merge_all_outcomes(&[]), Outcome4Tag::Ok);
-    }
-
-    #[test]
-    fn suppressed_cleanup_ring_4_wraparound_preserves_highest() {
-        let mut ring: SuppressedCleanupRing<4> = SuppressedCleanupRing::new();
-        assert_eq!(ring.capacity(), 4);
-        assert!(ring.is_empty());
-
-        ring.push(SuppressedCleanupEntry {
-            tag: Outcome4Tag::Halt,
-            cleanup_id: 1,
-            code: 100,
-        });
-        for id in 2..=6 {
-            ring.push(SuppressedCleanupEntry {
-                tag: Outcome4Tag::Fail,
-                cleanup_id: id,
-                code: id * 10,
-            });
-        }
-
-        assert_eq!(ring.len(), 4);
-        assert_eq!(ring.total_recorded(), 6);
-        assert_eq!(ring.overflow_count(), 2);
-        // Even though entry #1 (Halt) was evicted from the 4-slot ring, highest_suppressed keeps Halt.
-        assert_eq!(ring.highest_suppressed(), Outcome4Tag::Halt);
-
-        let ids: Vec<u32> = ring
-            .entries_oldest_first()
-            .into_iter()
-            .map(|e| e.cleanup_id)
-            .collect();
-        assert_eq!(ids, vec![3, 4, 5, 6]);
-    }
-
-    #[test]
-    fn buf_lease_state_machine() {
-        let s0 = BufLeaseState::Owned;
-        assert!(s0.is_accessible());
-
-        let s1 = s0.submit(42).expect("Owned -> InFlight");
-        assert_eq!(s1, BufLeaseState::InFlight { op_id: 42 });
-        assert!(!s1.is_accessible());
-        assert!(s1.submit(43).is_err());
-
-        assert_eq!(
-            s1.complete(99),
-            Err(BufLeaseError::OpIdMismatch {
-                expected: 42,
-                got: 99,
-            })
-        );
-
-        let s2 = s1.complete(42).expect("InFlight -> Returned");
-        assert_eq!(s2, BufLeaseState::Returned);
-        assert!(s2.is_accessible());
-
-        let s3 = s2.reclaim().expect("Returned -> Owned");
-        assert_eq!(s3, BufLeaseState::Owned);
-
-        let poisoned = s1.poison();
-        assert!(!poisoned.is_accessible());
-        assert!(poisoned.reclaim().is_err());
-        assert!(poisoned.submit(7).is_err());
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;

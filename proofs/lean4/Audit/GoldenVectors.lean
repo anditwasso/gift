@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 import Gift.Core.SharedKernelIr
 import Gift.Semantics.Gift23_GiftVmBytecodeIsaAndFuel
 import Gift.Wall2.Gift02_Wall2Gfc1Kernel
@@ -901,7 +901,7 @@ def v1GoldenVectors : List V1GoldenVector :=
   , ⟨"GV-37", "Gift.V1.Wall2TCBAndCTSignal", "gv37_wall2_no_evidence_laundering",
       "3-level EvidenceLevel infimum prevents Dst/Trust laundering into Proven", true⟩
   , ⟨"GV-38", "Gift.V1.ToolchainCapsAndDDC", "gv38_star11_tcb_isolation",
-      "Star-11 DAG isolates gift-tcb-core from giftc and gift-ops", true⟩ ]
+      "Dual-Wall DAG isolates gift-tcb-core from giftc and gift-ops", true⟩ ]
 
 theorem v1GoldenVectors_count : v1GoldenVectors.length = 8 := by decide
 

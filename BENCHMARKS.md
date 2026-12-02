@@ -1,136 +1,57 @@
-# Gift `v0.2.0` Benchmarks & Artifact Footprints
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/BENCHMARKS.md)
 
-Reproducible engineering benchmark, 8-target binary & Rust-0 footprint, Wall 2 Trusted Computing Base (TCB) SLOC, and 12-pass compiler optimization & synthesis report for **Gift `v0.2.0`** (Star-11 27-crate Rust 2024 workspace, MSRV `1.100`, `0` external crate dependencies).
+# Gift Verified Footprints & Reproducible Benchmarks (`v0.2.0`)
 
-Every number in this report corresponds directly to the checked-in `v0.2.0` Star-11 workspace and can be reproduced locally with the commands in [Reproducible Verification Commands](#5-reproducible-verification-commands).
-
----
-
-## 1. 0-`rustc` 8-Target Native, Wasm32, SPIR-V & Handcrafted Rust-0 Footprints
-
-Measured on `examples/v1_showcase/02_fib_compute.gift` compiled directly from `UpqModule` via `giftc build` with zero external assembler, linker, or `rustc` invocation:
-
-| Target Lane | CLI Flag (`--target`) | Output Format | Measured Size | Budget / Verification Notes |
-| :--- | :--- | :--- | ---: | :--- |
-| **Linux x86-64** | `elf64` (`linux-x86_64`) | ELF64 executable | **4,513 B** (4.41 KiB) | `< 16 KiB` budget (`PASS`) |
-| **Windows x86-64** | `pe64` (`win64`) | PE32+ `.exe` | **2,048 B** (2.00 KiB) | `< 16 KiB` budget (`PASS`) |
-| **Linux AArch64** | `aarch64-elf64` (`linux-aarch64`) | ELF64 AArch64 executable | **4,608 B** (4.50 KiB) | `< 16 KiB` budget (`PASS`) |
-| **macOS ARM64** | `aarch64-macho64` (`macho64`, `macos-arm64`) | Mach-O64 ARM64 executable | **49,152 B** (48.00 KiB) | 3 × 16 KiB Apple Silicon page-aligned segments |
-| **Linux RISC-V 64** | `riscv64-elf64` (`riscv64`, `rv64`) | ELF64 RV64 executable | **4,700 B** (4.59 KiB) | `< 16 KiB` budget (`PASS`) |
-| **WebAssembly 32** | `wasm` (`wasm32`) | Deterministic Wasm32 (`.wasm`) | **252 B** (0.25 KiB) | `< 16 KiB` budget (`PASS`) |
-| **SPIR-V GPU** | `spirv` (`spv`) | SPIR-V binary (`.spv`) | **876 B** (0.86 KiB) | `< 16 KiB` budget (`PASS`) |
-| **Handcrafted Rust-0** | `rust0` | Ejectable Rust 2024 source (`.rs`) | **2,843 B** (2.78 KiB) | `2` `VerifiedRange` certs + real parameter names (`PASS`) |
-
-> **Note on macOS ARM64 (`49,152 B`)**: Apple Silicon (`arm64`) Mach-O executables require `16,384 B` (16 KiB) page alignment per load segment, yielding an exact minimum 3-page layout (`3 × 16,384 B = 49,152 B`). All other native, Wasm32, SPIR-V, and Handcrafted Rust-0 targets emit well below the `16 KiB` target ceiling.
->
-> **Note on Handcrafted Rust-0 (`2,843 B`)**: Emits human-readable, `#![forbid(unsafe_code)]` Rust 2024 with preserved source parameter names and `2` Wall 2 `VerifiedRange` proof-erasure certificates on `02_fib_compute.gift` (and full 3-Zone workspace ejection via `giftc eject`).
+This document records **reproducible `v0.2.0` binary size footprints, baseline cross-target verification results, and timing commands** for the Gift Workspace. To avoid split conflicting tables:
+- **Live Crate Topology, External Dependencies & Wall 2 TCB SLOC**: generated automatically in [`SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md#workspace-topology).
+- **12-Pass Mid-End Pipeline & Target Comparison**: maintained canonically in [`docs/architecture/README.md`](docs/architecture/README.md) and [`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md#3-unified-single-entry-passmanager--middle-end-wheels-gift-ir).
 
 ---
 
-## 2. Release Toolchain Binary Footprints
+## 1. Recorded `--no-default-features` Release Binary Footprints
 
-Built via `cargo build --release -p giftc -p gift-verifier -p gift-ops` across the 27-crate Star-11 workspace with **`0` external Cargo dependencies**:
+These are historical footprints from before Wall 1 enabled industrial features by default. Measure the current checkout using the commands below and record the revision, target, profile, and resolved features with the result. [Build profiles](docs/reference/TOOLCHAIN.md#2-build-feature-profiles-wall-1-dual-lane-vs-wall-2-zero-dep)
 
-| Binary | Crate Path | Role | Release Size | External Crates |
-| :--- | :--- | :--- | ---: | ---: |
-| `giftc` | `bin/giftc` | Compiler, 12-pass optimizer & synthesizer, 8-target backend (`elf64`, `pe64`, `aarch64-elf64`, `aarch64-macho64`, `riscv64-elf64`, `wasm`, `spirv`, `rust0`), `UpqVm`, `eject`, `inspect`, formatter, LSP/MCP, 4-language bindgen (`rust`, `ts`, `python`, `wit`) | **~1.9 MB** | `0` |
-| `gift-verifier` | `bin/gift-verifier` | Independent Wall 2 4-Gate TCB auditor (`GFC3-v1` + 12 `#![no_std]` microkernels) | **~501 KB** | `0` |
-| `gift-ops` | `bin/gift-ops` | Supply-chain, SBOM, DDC, sysroot, PITR, chaos, telemetry, and calibration CLI | **~667 KB** | `0` |
+| Measurement Artifact (`--no-default-features`) | Recorded Release Size | Profile Notes & Authority Pointer |
+| :--- | ---: | :--- |
+| **`target/release/giftc`** | **~1.9 MB** | Historical compiler/runtime/bindgen baseline. [Current workspace snapshot](docs/generated/SYSTEM_SNAPSHOT.md) |
+| **`target/release/gift-verifier`** | **~501 KB** | Air-gapped Wall 2 TCB verifier (`0` external crates in all profiles; 15/15 SLOC budgets; 12 real micro-kernels wired in `--self-test`; [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md)). |
+| **`target/release/gift-ops`** | **~667 KB** | Standalone Day-2 SRE ops/SBOM/DDC binary baseline (`GFTREC01`, `/metrics`, `/livez`/`/readyz`, `doctor`; `GAP-V3-04` scope in [`CLI_REFERENCE.md`](docs/reference/CLI_REFERENCE.md)). |
 
----
-
-## 3. Wall 2 TCB SLOC Audit (`scripts/check_tcb_sloc.py`)
-
-Non-empty, non-comment Rust source lines (SLOC) under `src/**/*.rs`, mechanically enforced against hard constitutional ceilings by `scripts/check_tcb_sloc.py`:
-
-### Constitutional Core & Verifier Crates
-
-| Crate | Path | Measured SLOC | Hard Budget | Headroom | `#![no_std]` | `#![forbid(unsafe_code)]` |
-| :--- | :--- | ---: | ---: | ---: | :---: | :---: |
-| `gift-tcb-core` | `crates/gift-tcb-core` (`5` files) | **1,695** | `<= 2,000` | `305` | Yes | Yes |
-| `gift-verdict-mux` | `tcb/gift-verdict-mux` (`1` file) | **158** | `<= 220` | `62` | Yes | Yes |
-| `gift-verifier` | `bin/gift-verifier` (`1` file) | **315** | `<= 400` | `85` | `std` CLI | Yes |
-
-### 12 Independent `#![no_std]` TCB Microkernels (`<= 450 SLOC` each)
-
-All 12 microkernels are strictly bounded to `182–349 / 450 SLOC` (`3,504 / 5,400 SLOC` combined), `#![no_std]`, `#![forbid(unsafe_code)]`, and `0` external dependencies:
-
-| Microkernel Crate | Path | Measured SLOC | Hard Budget | Headroom |
-| :--- | :--- | ---: | ---: | ---: |
-| `gift-mk-crypto-ct` | `tcb/gift-mk-crypto-ct` | **343** | `<= 450` | `107` |
-| `gift-mk-epoch-lens` | `tcb/gift-mk-epoch-lens` | **272** | `<= 450` | `178` |
-| `gift-mk-gpu-spirv` | `tcb/gift-mk-gpu-spirv` | **349** | `<= 450` | `101` |
-| `gift-mk-mach-a64` | `tcb/gift-mk-mach-a64` | **182** | `<= 450` | `268` |
-| `gift-mk-mach-rv64` | `tcb/gift-mk-mach-rv64` | **332** | `<= 450` | `118` |
-| `gift-mk-mach-wasm` | `tcb/gift-mk-mach-wasm` | **322** | `<= 450` | `128` |
-| `gift-mk-mach-x86` | `tcb/gift-mk-mach-x86` | **324** | `<= 450` | `126` |
-| `gift-mk-memir` | `tcb/gift-mk-memir` | **293** | `<= 450` | `157` |
-| `gift-mk-mmio-svd` | `tcb/gift-mk-mmio-svd` | **259** | `<= 450` | `191` |
-| `gift-mk-mpk-x86` | `tcb/gift-mk-mpk-x86` | **241** | `<= 450` | `209` |
-| `gift-mk-rtic-srp` | `tcb/gift-mk-rtic-srp` | **336** | `<= 450` | `114` |
-| `gift-mk-src-za` | `tcb/gift-mk-src-za` | **251** | `<= 450` | `199` |
-| **Total Wall 2 TCB (15 crates)** | `gift-tcb-core` + `verdict-mux` + `verifier` + 12 `gift-mk-*` | **5,672** | `<= 8,020` | `2,348` |
+> Default builds (`cargo build --release --locked -p giftc`) include Wall 1 feature-gated industrial dependencies (`cranelift-*`, `wasm-*`, `egg`, `blake3`, `clap`, `miette`, `serde`, `lsp-types`); `gift-verifier` remains strictly zero external dependencies in all profiles.
 
 ---
 
-## 4. Complete 12-Pass Optimization & Synthesis Pipeline
+## 2. Verified Baseline Live Execution & Determinism Matrix
 
-All IR optimization, representation synthesis, proof-erasure, and register-allocation passes are implemented in pure, zero-dependency, `#![forbid(unsafe_code)]` Rust using deterministic `BTreeMap`/`BTreeSet` structures (zero `HashMap`/`RandomState` nondeterminism):
+- **Cross-Target Showcase (`scripts/verify_cross_target_live.py`)**: **6/6** `examples/v1_showcase/*.gift` (`01_payment_ledger`, `02_fib_compute`, `03_outcome4_async`, `04_ct_mac`, `05_multifile_stdlib_app` linking `std.core.{math,num}` with `9/17` tree-shaking, `06_crypto_ledger_e2e`) achieve **61/61 live cross-target checks PASS** across:
+  - Live native Linux x86-64 ELF64 execution, live Node Wasm32 `WebAssembly.instantiate`, and live `rustc -O3 -D warnings` Rust-0 execution;
+  - Cranelift ELF64 object, AArch64 ELF64, RISC-V 64 ELF64, Mach-O64 ad-hoc SHA-256 `LC_CODE_SIGNATURE`, and PE32+ binary-format verification;
+  - Wall 2 `GFC3-v1` certificate verification + **`10,168/10,168`** exhaustive 1-bit tamper rejection.
+- **Stage-1/Stage-2 Bootstrap (`scripts/verify_bootstrap.py`)**: **10/10** `compiler/**/*.gift` modules pass `giftc check`; `compiler/bootstrap_driver.gift` achieves identical 4-target deterministic verdict **`108`** across native `elf64`, `rust0`, Node `wasm`, and `UpqVm`, with bit-exact **Pass 1 == Pass 2 SHA-256** reproducibility across `elf64`, `wasm`, `gfc3`, and `rust0`.
+- **Lean 4.36.0 Formal Kernel (`proofs/lean4/`)**: **95** modules, **1,820** theorems (**1,771** public + **49** private; `lake build` **193** jobs, `lake exe axiom-check` **27,337** decls, `0 sorry`, `0` custom `axiom`), covering L1 Abstract Model + L2 Wire/IR Refinement (`Gfc3WireRefinement.lean`, `BackendBisimulation.lean`).
 
-```text
-IPO L1i Inliner -> SCCP/GVN/LICM -> E-Graph -> Click GCM -> Polyhedral GCD/Banerjee + SLP
-  -> Pettis-Hansen -> Linear-Scan & George-Appel IRC -> ReprSynth
-  -> VerifiedRange Proof Erasure -> Native AVX2/NEON + PersistedCps + Handcrafted Rust-0
+---
+
+## 3. Reproducible Benchmark & Inspection Commands
+
+```sh
+# 1. Measure release binary sizes with defaults disabled for the selected packages
+cargo build --release --locked --no-default-features -p giftc -p gift-verifier -p gift-ops
+ls -lh target/release/giftc* target/release/gift-verifier* target/release/gift-ops*
+
+# 2. Inspect compiler IR and optimization counters, including Wall 1 range records
+cargo run --release --locked -p giftc -- inspect examples/v1_showcase/02_fib_compute.gift
+
+# 3. Verify 0-diff optimization equivalence on UpqVm and emit native/wasm/rust0 artifacts
+cargo run --release --locked -p giftc -- build examples/v1_showcase/02_fib_compute.gift --target elf64 -o target/fib.out --verify-diff
+cargo run --release --locked -p giftc -- build examples/v1_showcase/02_fib_compute.gift --target wasm -o target/fib.wasm --verify-diff
+
+# 4. Run the full 61/61 live cross-target showcase matrix and Stage-1/Stage-2 bootstrap check
+python3 -B scripts/verify_cross_target_live.py
+python3 -B scripts/verify_bootstrap.py
 ```
 
-| Pass | Name & Algorithm | Implementation |
-| :-: | :--- | :--- |
-| **1** | **IPO L1i Inliner** — Interprocedural call-graph inlining bounded by L1i cache-footprint budgets | `crates/gift-ir/src/ipo_inliner.rs` |
-| **2** | **SCCP / GVN / LICM** — Sparse Conditional Constant Propagation, Global Value Numbering, and Loop-Invariant Code Motion over SSA `UpqModule` | `crates/gift-ir/src/sccp_gvn_licm.rs` |
-| **3** | **E-Graph** — Fuel-bounded equality saturation with algebraic rewrites and cost-guided extraction | `crates/gift-ir/src/egraph.rs` |
-| **4** | **Click GCM** — Click Global Code Motion over sea-of-nodes / dominator trees | `crates/gift-ir/src/sea_of_nodes_gcm.rs`, `crates/gift-ir/src/dom.rs`, `crates/gift-ir/src/opt.rs` |
-| **5** | **Polyhedral GCD / Banerjee + SLP** — Loop-dependence analysis and Superword-Level Parallelism vectorization | `crates/gift-ir/src/polyhedral_vec.rs`, `crates/gift-ir/src/opt.rs` |
-| **6** | **Pettis-Hansen** — Exact dataflow liveness analysis and profile/structure-guided basic-block layout | `crates/gift-ir/src/liveness_layout.rs` |
-| **7** | **Linear-Scan & George-Appel IRC** — Fast Linear-Scan and George-Appel Iterated Register Coalescing graph-coloring allocators | `crates/gift-codegen/src/regalloc.rs`, `crates/gift-codegen/src/ssa_graph_color.rs` |
-| **8** | **ReprSynth** — Deterministic compiler synthesis of wire tags, integer widths, and cache-line struct layouts | `crates/gift-ir/src/repr_synth.rs` |
-| **9** | **VerifiedRange Proof Erasure** — Interval-certificate derivation (`2` certs on `02_fib_compute.gift`) to discharge overflow/bounds traps | `crates/gift-verify/src/range_cert.rs` |
-| **10** | **Native AVX2 / NEON** — Architecture-specific SIMD vector lowering for x86-64 AVX2 and AArch64 NEON | `crates/gift-codegen/src/simd_native.rs` |
-| **11** | **PersistedCps** — Zero-`async`-coloring state-machine splitting and continuation emission | `crates/gift-codegen/src/persisted_cps_emit.rs`, `crates/gift-effect/src/persisted_cps.rs` |
-| **12** | **Handcrafted Rust-0 & 0-`rustc` Codegen** — Direct 0-`rustc` emitters (`elf64.rs`, `pe64.rs`, `aarch64.rs`, `macho64.rs`, `riscv64.rs`, `wasm_emit.rs`, `spirv_emit.rs`) plus Handcrafted Rust-0 with real parameter names (`rust0_masterpiece.rs`) | `crates/gift-codegen/src/` |
+For cross-target machine verification gates (`--verify-diff`, `audit_rust0_masterpiece == 10_000`, `validate_wasm_binary`), see [`MULTI_TARGET_CODEGEN_STANDARD.md §8`](docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md#8-unified-mechanical-verification-gate-matrix) and [`scripts/README.md`](scripts/README.md).
 
-Pass `--no-opt` to `giftc build` to compare unoptimized vs. optimized codegen, `--verify-diff` to cross-check semantic equivalence against the deterministic `UpqVm` interpreter, or run `giftc inspect <file.gift>` to inspect `ReprSynth` decisions and `VerifiedRange` certificates.
-
----
-
-## 5. Reproducible Verification Commands
-
-Run the following commands from the repository root to re-verify every footprint, SLOC ceiling, and constitutional gate locally:
-
-```bash
-# 1. Build the 3 zero-dependency release binaries and inspect their footprints
-cargo build --release -p giftc -p gift-verifier -p gift-ops
-ls -lh target/release/giftc target/release/gift-verifier target/release/gift-ops
-
-# 2. Emit all 8 targets for 02_fib_compute.gift with differential VM verification and measure exact byte sizes
-mkdir -p target/bench
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target elf64           -o target/bench/fib.elf64           --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target pe64            -o target/bench/fib.exe             --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target aarch64-elf64   -o target/bench/fib.aarch64.elf64   --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target aarch64-macho64 -o target/bench/fib.aarch64.macho64 --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target riscv64-elf64   -o target/bench/fib.rv64.elf64      --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target wasm            -o target/bench/fib.wasm            --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target spirv           -o target/bench/fib.spv             --verify-diff
-./target/release/giftc build examples/v1_showcase/02_fib_compute.gift --target rust0           -o target/bench/fib_rust0.rs        --verify-diff
-wc -c target/bench/fib.* target/bench/fib_rust0.rs
-
-# 3. Inspect ReprSynth decisions and VerifiedRange proof certificates
-./target/release/giftc inspect examples/v1_showcase/02_fib_compute.gift
-
-# 4. Reproduce the exact Wall 2 TCB SLOC audit table
-python3 scripts/check_tcb_sloc.py
-
-# 5. Run the unified v0.2 world-standard preflight, lint, and workspace test gates
-python3 scripts/verify_v02_world_standard.py
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
+For a performance comparison, pin the revisions, machine and target, compiler and options, workload, warmup, samples, and statistic. Verify final values and separately record observable effects before comparing speed. Declare whether allocation, stack and artifact size are measured, derived or fixture inputs, with units and method. Handwritten comparisons can isolate a design choice. A compiler claim needs the emitted artifact and equivalent execution on the claimed target. [Rust-0 evidence boundary](docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary)

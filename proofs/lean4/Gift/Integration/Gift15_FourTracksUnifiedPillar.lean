@@ -1,10 +1,7 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-CONST-00) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
-/-! Gift15: Four Frontier Tracks Unified Pillar combining:
-    (I) Verification Limit (Wall 1 untrusted prover + Wall 2 sound checker + gradual mode),
-    (II) Certified Compilation & 3-Way DDC (LLVM / Cranelift / gift-vm),
-    (III) Zero-Cost MVS-2A Memory Safety Erasure, and
-    (IV) Zero-Cost Algebraic Effect Evidence-Passing & Monomorphization. -/
+/-! Gift15: Four Frontier Tracks Unified Pillar
+(Verification Limit, 3-Way DDC, MVS-2A Erasure, Effect Monomorphization). -/
 
 namespace Gift15_FourTracksUnifiedPillar
 
@@ -35,24 +32,25 @@ theorem untrusted_prover_immunity
     {Formula Cert : Type} {Valid : Formula → Prop} {check : Formula → Cert → Bool}
     (hSound : CheckerSound Valid check) (P : Formula → Option Cert) (φ : Formula)
     (hAcc : strictCompile P check φ = true) : Valid φ := by
-  unfold strictCompile at hAcc
-  cases hP : P φ with
-  | none => rw [hP] at hAcc; contradiction
+  unfold strictCompile at hAcc; cases hP : P φ with
+  | none => simp [hP] at hAcc
   | some c => rw [hP] at hAcc; exact hSound φ c hAcc
 
 def compileObligation {Formula Cert : Type}
     (mode : BuildMode) (P : Formula → Option Cert) (check : Formula → Cert → Bool)
     (φ : Formula) : ObligationStatus :=
   if strictCompile P check φ then .Proven
-  else match mode with | .strict => .Rejected | .dev => .RuntimeGuarded
+  else
+    match mode with
+    | .strict => .Rejected
+    | .dev => .RuntimeGuarded
 
 theorem proven_implies_valid
     {Formula Cert : Type} {Valid : Formula → Prop} {check : Formula → Cert → Bool}
     (hSound : CheckerSound Valid check) (mode : BuildMode)
     (P : Formula → Option Cert) (φ : Formula)
     (hProv : compileObligation mode P check φ = .Proven) : Valid φ := by
-  unfold compileObligation at hProv
-  cases hSC : strictCompile P check φ with
+  unfold compileObligation at hProv; cases hSC : strictCompile P check φ with
   | true => exact untrusted_prover_immunity hSound P φ hSC
   | false => rw [hSC] at hProv; cases mode <;> simp at hProv
 
@@ -60,10 +58,9 @@ theorem strict_accepted_implies_valid
     {Formula Cert : Type} {Valid : Formula → Prop} {check : Formula → Cert → Bool}
     (hSound : CheckerSound Valid check) (P : Formula → Option Cert) (φ : Formula)
     (hNotRej : compileObligation .strict P check φ ≠ .Rejected) : Valid φ := by
-  unfold compileObligation at hNotRej
-  cases hSC : strictCompile P check φ with
+  unfold compileObligation at hNotRej; cases hSC : strictCompile P check φ with
   | true => exact untrusted_prover_immunity hSound P φ hSC
-  | false => rw [hSC] at hNotRej; simp at hNotRej
+  | false => simp [hSC] at hNotRej
 
 def compileModule {Formula Cert : Type}
     (mode : BuildMode) (P : Formula → Option Cert) (check : Formula → Cert → Bool)
@@ -78,11 +75,8 @@ def strictModuleAccepted {Formula Cert : Type}
 theorem strict_module_all_valid
     {Formula Cert : Type} {Valid : Formula → Prop} {check : Formula → Cert → Bool}
     (hSound : CheckerSound Valid check) (P : Formula → Option Cert) (obs : List Formula)
-    (hAcc : strictModuleAccepted P check obs) : ∀ φ ∈ obs, Valid φ := by
-  intro φ hMem
-  have hEntry : (φ, compileObligation .strict P check φ) ∈ compileModule .strict P check obs := by
-    unfold compileModule; exact List.mem_map.mpr ⟨φ, hMem, rfl⟩
-  exact strict_accepted_implies_valid hSound P φ (hAcc _ hEntry)
+    (hAcc : strictModuleAccepted P check obs) : ∀ φ ∈ obs, Valid φ :=
+  fun φ hMem => strict_accepted_implies_valid hSound P φ (hAcc _ (List.mem_map.mpr ⟨φ, hMem, rfl⟩))
 
 def devRuntimeSafe {Formula : Type} (guard : Formula → Bool)
     (status : ObligationStatus) (φ : Formula) : Bool :=
@@ -101,13 +95,11 @@ theorem gradual_mode_end_to_end_safety
   cases hSt : compileObligation mode P check φ with
   | Proven => exact proven_implies_valid hSound mode P φ hSt
   | RuntimeGuarded => rw [hSt] at hSafe; exact hGuard φ hSafe
-  | Rejected => rw [hSt] at hSafe; simp [devRuntimeSafe] at hSafe
+  | Rejected => simp [hSt, devRuntimeSafe] at hSafe
 
 inductive ArithFormula where
-  | eqConst (a b : Int)
-  | leConst (a b : Int)
-  | conj (φ₁ φ₂ : ArithFormula)
-  | imp (φ₁ φ₂ : ArithFormula)
+  | eqConst (a b : Int) | leConst (a b : Int)
+  | conj (φ₁ φ₂ : ArithFormula) | imp (φ₁ φ₂ : ArithFormula)
   deriving DecidableEq, Repr
 
 def ArithValid : ArithFormula → Prop
@@ -131,21 +123,21 @@ def arithCheck : ArithFormula → ArithCert → Bool
 
 /-- Concrete Wall 2 kernel soundness witnessing Pillar I non-vacuity. -/
 theorem arithCheck_sound : CheckerSound ArithValid arithCheck := by
-  intro φ c
-  induction c generalizing φ with
-  | refl => cases φ <;> simp [arithCheck, ArithValid]
-  | leEval => cases φ <;> simp [arithCheck, ArithValid]
-  | conjIntro c₁ c₂ ih₁ ih₂ =>
+  intro φ c; induction c generalizing φ with
+  | refl | leEval => cases φ <;> simp [arithCheck, ArithValid]
+  | conjIntro _ _ ih₁ ih₂ =>
       cases φ with
       | conj φ₁ φ₂ =>
           simp only [arithCheck, Bool.and_eq_true, ArithValid]
-          intro ⟨h₁, h₂⟩; exact ⟨ih₁ φ₁ h₁, ih₂ φ₂ h₂⟩
+          exact fun ⟨h₁, h₂⟩ => ⟨ih₁ φ₁ h₁, ih₂ φ₂ h₂⟩
       | _ => simp [arithCheck]
-  | mp prem cPrem cImp ihPrem ihImp =>
-      cases φ <;> (simp only [arithCheck, Bool.and_eq_true]; intro ⟨h₁, h₂⟩; exact ihImp _ h₂ (ihPrem prem h₁))
+  | mp prem _ _ ihP ihI =>
+      cases φ <;>
+        (simp only [arithCheck, Bool.and_eq_true]
+         exact fun ⟨h₁, h₂⟩ => ihI _ h₂ (ihP prem h₁))
   | impRefl =>
       cases φ with
-      | imp φ₁ φ₂ => simp only [arithCheck, decide_eq_true_eq, ArithValid]; intro hEq h; exact hEq ▸ h
+      | imp _ _ => simp only [arithCheck, decide_eq_true_eq, ArithValid]; exact fun hEq h => hEq ▸ h
       | _ => simp [arithCheck]
 
 end TrackA_VerificationLimit
@@ -192,19 +184,17 @@ theorem ddc_soundness
     (SpecEval : Prog → Out) (B : TripleBackends Prog Out) (prog : Prog) (o : Out)
     (hFaithful : AtLeastOneFaithful SpecEval B prog)
     (hAgree : ddcAgree B prog = some o) : o = SpecEval prog := by
-  unfold ddcAgree at hAgree
-  split at hAgree
-  · rename_i hCond
-    simp only [Bool.and_eq_true, beq_iff_eq] at hCond
-    obtain ⟨h12, h23⟩ := hCond
-    injection hAgree with hEq; subst hEq
-    rcases hFaithful with hL | hC | hV
-    · exact hL
-    · exact h12.trans hC
-    · exact (h12.trans h23).trans hV
+  unfold ddcAgree at hAgree; split at hAgree
+  · rename_i hCond; simp only [Bool.and_eq_true, beq_iff_eq] at hCond
+    obtain ⟨h12, h23⟩ := hCond; injection hAgree with hEq; subst hEq
+    rcases hFaithful with h | h | h
+    · exact h
+    · exact h12.trans h
+    · exact (h12.trans h23).trans h
   · contradiction
 
-/-- Single-backend miscompilation detection: ≥1 faithful + ≥1 buggy backend implies `ddcAgree = none`. -/
+/-- Single-backend miscompilation detection: ≥1 faithful + ≥1 buggy backend implies
+`ddcAgree = none`. -/
 theorem ddc_detects_single_backend_bug
     {Prog Out : Type} [BEq Out] [LawfulBEq Out]
     (SpecEval : Prog → Out) (B : TripleBackends Prog Out) (prog : Prog)
@@ -214,14 +204,10 @@ theorem ddc_detects_single_backend_bug
   cases h : ddcAgree B prog with
   | none => rfl
   | some o =>
-      exfalso
-      have hSpec := ddc_soundness SpecEval B prog o hOneFaithful h
-      unfold ddcAgree at h
-      split at h
-      · rename_i hCond
-        simp only [Bool.and_eq_true, beq_iff_eq] at hCond
-        obtain ⟨h12, h23⟩ := hCond
-        injection h with hEq; subst hEq
+      exfalso; have hSpec := ddc_soundness SpecEval B prog o hOneFaithful h
+      unfold ddcAgree at h; split at h
+      · rename_i hCond; simp only [Bool.and_eq_true, beq_iff_eq] at hCond
+        obtain ⟨h12, h23⟩ := hCond; injection h with hEq; subst hEq
         obtain ⟨id, hBug⟩ := hOneBuggy
         cases id with
         | llvm => exact hBug hSpec
@@ -229,7 +215,8 @@ theorem ddc_detects_single_backend_bug
         | giftVm => exact hBug ((h12.trans h23).symm.trans hSpec)
       · contradiction
 
-def ddcMajority {Prog Out : Type} [BEq Out] (B : TripleBackends Prog Out) (prog : Prog) : Option Out :=
+def ddcMajority {Prog Out : Type} [BEq Out]
+    (B : TripleBackends Prog Out) (prog : Prog) : Option Out :=
   if B.llvm prog == B.cranelift prog then some (B.llvm prog)
   else if B.llvm prog == B.giftVm prog then some (B.llvm prog)
   else if B.cranelift prog == B.giftVm prog then some (B.cranelift prog)
@@ -266,17 +253,12 @@ abbrev RegId := Nat
 abbrev BufId := Nat
 
 inductive MemProg where
-  | skip
-  | setConst (dst : RegId) (val : Int)
-  | addReg (dst r₁ r₂ : RegId)
-  | acquireShared (buf : BufId)
-  | releaseShared (buf : BufId)
-  | acquireExcl (buf : BufId)
-  | releaseExcl (buf : BufId)
+  | skip | setConst (dst : RegId) (val : Int) | addReg (dst r₁ r₂ : RegId)
+  | acquireShared (buf : BufId) | releaseShared (buf : BufId)
+  | acquireExcl (buf : BufId) | releaseExcl (buf : BufId)
   | readIdx (dst : RegId) (buf : BufId) (idx : Nat)
   | writeIdx (buf : BufId) (idx : Nat) (src : RegId)
-  | seq (p₁ p₂ : MemProg)
-  | ifZero (cond : RegId) (pThen pElse : MemProg)
+  | seq (p₁ p₂ : MemProg) | ifZero (cond : RegId) (pThen pElse : MemProg)
   deriving Repr
 
 inductive SafetyTrap where
@@ -306,10 +288,8 @@ def listSetUnchecked (xs : List Int) (i : Nat) (v : Int) : List Int :=
 theorem listSetUnchecked_length (xs : List Int) (i : Nat) (v : Int) :
     (listSetUnchecked xs i v).length = xs.length := by
   induction xs generalizing i with
-  | nil => simp [listSetUnchecked]
-  | cons hd tl ih => cases i with
-    | zero => simp [listSetUnchecked]
-    | succ n => simp [listSetUnchecked, ih]
+  | nil => rfl
+  | cons _ _ ih => cases i <;> simp [listSetUnchecked, ih]
 
 def listGetChecked (xs : List Int) (i : Nat) : Option Int :=
   match xs, i with
@@ -327,10 +307,10 @@ theorem listGetChecked_eq_some_unchecked (xs : List Int) (i : Nat) (h : i < xs.l
     listGetChecked xs i = some (listGetUnchecked xs i) := by
   induction xs generalizing i with
   | nil => simp at h
-  | cons hd tl ih =>
+  | cons _ _ ih =>
       cases i with
       | zero => rfl
-      | succ n => simp only [List.length_cons, Nat.succ_lt_succ_iff] at h; exact ih n h
+      | succ n => exact ih n (Nat.lt_of_succ_lt_succ h)
 
 def acquireSharedMode : BorrowMode → Option BorrowMode
   | .Free      => some (.Shared 1)
@@ -373,7 +353,8 @@ def evalChecked : MemProg → CheckedState → Except SafetyTrap CheckedState
       match st.borrow b with
       | .Exclusive =>
           if idx < (st.heap b).length then
-            .ok { st with heap := fnUpdate st.heap b (listSetUnchecked (st.heap b) idx (st.regs src)) }
+            .ok { st with
+              heap := fnUpdate st.heap b (listSetUnchecked (st.heap b) idx (st.regs src)) }
           else .error .BoundsViolation
       | _ => .error .BorrowViolation
   | .seq p₁ p₂, st =>
@@ -388,7 +369,8 @@ def evalErased : MemProg → ErasedState → ErasedState
   | .setConst dst val, st => { st with regs := fnUpdate st.regs dst val }
   | .addReg dst r₁ r₂, st => { st with regs := fnUpdate st.regs dst (st.regs r₁ + st.regs r₂) }
   | .acquireShared _, st | .releaseShared _, st | .acquireExcl _, st | .releaseExcl _, st => st
-  | .readIdx dst b idx, st => { st with regs := fnUpdate st.regs dst (listGetUnchecked (st.heap b) idx) }
+  | .readIdx dst b idx, st =>
+      { st with regs := fnUpdate st.regs dst (listGetUnchecked (st.heap b) idx) }
   | .writeIdx b idx src, st =>
       { st with heap := fnUpdate st.heap b (listSetUnchecked (st.heap b) idx (st.regs src)) }
   | .seq p₁ p₂, st => evalErased p₂ (evalErased p₁ st)
@@ -413,70 +395,68 @@ inductive SafeProg : StaticCtx → MemProg → StaticCtx → Prop where
       releaseSharedMode (Γ.bMap b) = some m' →
       SafeProg Γ (.releaseShared b) { Γ with bMap := fnUpdate Γ.bMap b m' }
   | acquireExcl {Γ b} :
-      Γ.bMap b = .Free → SafeProg Γ (.acquireExcl b) { Γ with bMap := fnUpdate Γ.bMap b .Exclusive }
+      Γ.bMap b = .Free →
+      SafeProg Γ (.acquireExcl b) { Γ with bMap := fnUpdate Γ.bMap b .Exclusive }
   | releaseExcl {Γ b} :
-      Γ.bMap b = .Exclusive → SafeProg Γ (.releaseExcl b) { Γ with bMap := fnUpdate Γ.bMap b .Free }
-  | readIdx {Γ dst b idx} : Γ.bMap b ≠ .Exclusive → idx < Γ.lenMap b → SafeProg Γ (.readIdx dst b idx) Γ
-  | writeIdx {Γ b idx src} : Γ.bMap b = .Exclusive → idx < Γ.lenMap b → SafeProg Γ (.writeIdx b idx src) Γ
+      Γ.bMap b = .Exclusive →
+      SafeProg Γ (.releaseExcl b) { Γ with bMap := fnUpdate Γ.bMap b .Free }
+  | readIdx {Γ dst b idx} :
+      Γ.bMap b ≠ .Exclusive → idx < Γ.lenMap b → SafeProg Γ (.readIdx dst b idx) Γ
+  | writeIdx {Γ b idx src} :
+      Γ.bMap b = .Exclusive → idx < Γ.lenMap b → SafeProg Γ (.writeIdx b idx src) Γ
   | seq {Γ₀ Γ₁ Γ₂ p₁ p₂} : SafeProg Γ₀ p₁ Γ₁ → SafeProg Γ₁ p₂ Γ₂ → SafeProg Γ₀ (.seq p₁ p₂) Γ₂
   | ifZero {Γ Γ' cond pThen pElse} :
       SafeProg Γ pThen Γ' → SafeProg Γ pElse Γ' → SafeProg Γ (.ifZero cond pThen pElse) Γ'
 
 theorem fnUpdate_congr {α : Type} {f g : Nat → α} (h : ∀ x, f x = g x) (k : Nat) (v : α) :
     ∀ x, fnUpdate f k v x = fnUpdate g k v x := by
-  intro x; unfold fnUpdate; split
-  · rfl
-  · exact h x
+  intro x; unfold fnUpdate; split <;> first | rfl | exact h x
 
 /-- Trap-freedom, state-invariant preservation, and bit-exact erasure simulation. -/
 theorem safe_prog_checked_eq_erased {Γ Γ' : StaticCtx} {p : MemProg} (hSafe : SafeProg Γ p Γ') :
     ∀ st : CheckedState, StateMatches Γ st →
       ∃ st' : CheckedState,
-        evalChecked p st = .ok st' ∧ StateMatches Γ' st' ∧ st'.toErased = evalErased p st.toErased := by
+        evalChecked p st = .ok st' ∧ StateMatches Γ' st' ∧
+          st'.toErased = evalErased p st.toErased := by
   induction hSafe with
   | skip => intro st hM; exact ⟨st, rfl, hM, rfl⟩
   | setConst => intro st hM; exact ⟨{ st with regs := fnUpdate st.regs _ _ }, rfl, hM, rfl⟩
   | addReg => intro st hM; exact ⟨{ st with regs := fnUpdate st.regs _ _ }, rfl, hM, rfl⟩
-  | @acquireShared Γ b m' hAcq =>
+  | @acquireShared _ b m' hAcq =>
       intro st ⟨hLen, hBor⟩
-      have hStAcq : acquireSharedMode (st.borrow b) = some m' := by rw [hBor b]; exact hAcq
-      exact ⟨{ st with borrow := fnUpdate st.borrow b m' }, by simp [evalChecked, hStAcq],
-        ⟨hLen, fnUpdate_congr hBor b m'⟩, rfl⟩
-  | @releaseShared Γ b m' hRel =>
+      exact ⟨{ st with borrow := fnUpdate st.borrow b m' },
+        by simp [evalChecked, hBor b, hAcq], ⟨hLen, fnUpdate_congr hBor b m'⟩, rfl⟩
+  | @releaseShared _ b m' hRel =>
       intro st ⟨hLen, hBor⟩
-      have hStRel : releaseSharedMode (st.borrow b) = some m' := by rw [hBor b]; exact hRel
-      exact ⟨{ st with borrow := fnUpdate st.borrow b m' }, by simp [evalChecked, hStRel],
-        ⟨hLen, fnUpdate_congr hBor b m'⟩, rfl⟩
-  | @acquireExcl Γ b hFree =>
+      exact ⟨{ st with borrow := fnUpdate st.borrow b m' },
+        by simp [evalChecked, hBor b, hRel], ⟨hLen, fnUpdate_congr hBor b m'⟩, rfl⟩
+  | @acquireExcl _ b hFree =>
       intro st ⟨hLen, hBor⟩
-      have hStFree : st.borrow b = .Free := (hBor b).trans hFree
-      exact ⟨{ st with borrow := fnUpdate st.borrow b .Exclusive }, by simp [evalChecked, hStFree],
-        ⟨hLen, fnUpdate_congr hBor b .Exclusive⟩, rfl⟩
-  | @releaseExcl Γ b hExcl =>
+      exact ⟨{ st with borrow := fnUpdate st.borrow b .Exclusive },
+        by simp [evalChecked, hBor b, hFree], ⟨hLen, fnUpdate_congr hBor b .Exclusive⟩, rfl⟩
+  | @releaseExcl _ b hExcl =>
       intro st ⟨hLen, hBor⟩
-      have hStExcl : st.borrow b = .Exclusive := (hBor b).trans hExcl
-      exact ⟨{ st with borrow := fnUpdate st.borrow b .Free }, by simp [evalChecked, hStExcl],
-        ⟨hLen, fnUpdate_congr hBor b .Free⟩, rfl⟩
-  | @readIdx Γ dst b idx hNotExcl hLt =>
+      exact ⟨{ st with borrow := fnUpdate st.borrow b .Free },
+        by simp [evalChecked, hBor b, hExcl], ⟨hLen, fnUpdate_congr hBor b .Free⟩, rfl⟩
+  | @readIdx _ dst b idx hNotExcl hLt =>
       intro st ⟨hLen, hBor⟩
-      have hStNotExcl : st.borrow b ≠ .Exclusive := by rw [hBor b]; exact hNotExcl
-      have hStLt : idx < (st.heap b).length := by rw [hLen b]; exact hLt
-      have hGet := listGetChecked_eq_some_unchecked (st.heap b) idx hStLt
-      refine ⟨{ st with regs := fnUpdate st.regs dst (listGetUnchecked (st.heap b) idx) }, ?_, ⟨hLen, hBor⟩, rfl⟩
-      unfold evalChecked
-      cases hB : st.borrow b with
-      | Exclusive => exact absurd hB hStNotExcl
-      | Free => simp [hGet]
-      | Shared _ => simp [hGet]
-  | @writeIdx Γ b idx src hExcl hLt =>
+      have hGet := listGetChecked_eq_some_unchecked (st.heap b) idx (by rw [hLen b]; exact hLt)
+      refine ⟨{ st with regs := fnUpdate st.regs dst (listGetUnchecked (st.heap b) idx) },
+        ?_, ⟨hLen, hBor⟩, rfl⟩
+      unfold evalChecked; cases hB : st.borrow b with
+      | Exclusive => exact absurd ((hBor b).symm.trans hB) hNotExcl
+      | Free | Shared _ => simp [hGet]
+  | @writeIdx _ b idx src hExcl hLt =>
       intro st ⟨hLen, hBor⟩
-      have hStExcl : st.borrow b = .Exclusive := (hBor b).trans hExcl
       have hStLt : idx < (st.heap b).length := by rw [hLen b]; exact hLt
       let arr' := listSetUnchecked (st.heap b) idx (st.regs src)
-      refine ⟨{ st with heap := fnUpdate st.heap b arr' }, by simp [evalChecked, hStExcl, hStLt, arr'], ?_, rfl⟩
-      refine ⟨fun b' => ?_, hBor⟩
-      dsimp only [fnUpdate]; split
-      · rename_i hEq; have hEq' : b' = b := eq_of_beq hEq; subst hEq'
+      refine ⟨{ st with heap := fnUpdate st.heap b arr' },
+        by simp [evalChecked, hBor b, hExcl, hStLt, arr'], ⟨fun b' => ?_, hBor⟩, rfl⟩
+      dsimp only [fnUpdate]
+      split
+      · rename_i hEq
+        have hEq' : b' = b := eq_of_beq hEq
+        subst hEq'
         rw [listSetUnchecked_length, hLen b']
       · exact hLen b'
   | seq _ _ ih₁ ih₂ =>
@@ -484,18 +464,21 @@ theorem safe_prog_checked_eq_erased {Γ Γ' : StaticCtx} {p : MemProg} (hSafe : 
       obtain ⟨st₁, hEv₁, hM₁, hEr₁⟩ := ih₁ st hM
       obtain ⟨st₂, hEv₂, hM₂, hEr₂⟩ := ih₂ st₁ hM₁
       exact ⟨st₂, by simp [evalChecked, hEv₁, hEv₂], hM₂, by simp [evalErased, hEr₂, hEr₁]⟩
-  | @ifZero Γ Γ' cond pThen pElse _ _ ihT ihE =>
-      intro st hM
-      by_cases hCond : st.regs cond == 0
+  | @ifZero _ _ cond pThen pElse _ _ ihT ihE =>
+      intro st hM; by_cases hCond : st.regs cond == 0
       · obtain ⟨st', hEv, hM', hEr⟩ := ihT st hM
         refine ⟨st', by simp [evalChecked, hCond, hEv], hM', ?_⟩
         unfold evalErased
-        change st'.toErased = if (st.regs cond == 0) = true then evalErased pThen st.toErased else evalErased pElse st.toErased
+        change st'.toErased =
+          if (st.regs cond == 0) = true then evalErased pThen st.toErased
+          else evalErased pElse st.toErased
         simp [hCond, hEr]
       · obtain ⟨st', hEv, hM', hEr⟩ := ihE st hM
         refine ⟨st', by simp [evalChecked, hCond, hEv], hM', ?_⟩
         unfold evalErased
-        change st'.toErased = if (st.regs cond == 0) = true then evalErased pThen st.toErased else evalErased pElse st.toErased
+        change st'.toErased =
+          if (st.regs cond == 0) = true then evalErased pThen st.toErased
+          else evalErased pElse st.toErased
         simp [hCond, hEr]
 
 def evalCheckedObservable (p : MemProg) (st : CheckedState) : Except SafetyTrap ErasedState :=
@@ -507,7 +490,7 @@ theorem zero_cost_erasure_equivalence
     (st : CheckedState) (hMatch : StateMatches Γ st) :
     evalCheckedObservable p st = .ok (evalErased p st.toErased) := by
   obtain ⟨st', hEv, _, hEr⟩ := safe_prog_checked_eq_erased hSafe st hMatch
-  unfold evalCheckedObservable; rw [hEv]; simp [Except.map, hEr]
+  simp [evalCheckedObservable, hEv, Except.map, hEr]
 
 def runtimeCheckCountErased : MemProg → Nat
   | .seq p₁ p₂ | .ifZero _ p₁ p₂ => runtimeCheckCountErased p₁ + runtimeCheckCountErased p₂
@@ -516,8 +499,7 @@ def runtimeCheckCountErased : MemProg → Nat
 /-- Erased native execution performs zero runtime bounds or borrow checks. -/
 theorem erased_zero_runtime_checks (p : MemProg) : runtimeCheckCountErased p = 0 := by
   induction p with
-  | seq _ _ ih₁ ih₂ => simp [runtimeCheckCountErased, ih₁, ih₂]
-  | ifZero _ _ _ ih₁ ih₂ => simp [runtimeCheckCountErased, ih₁, ih₂]
+  | seq _ _ ih₁ ih₂ | ifZero _ _ _ ih₁ ih₂ => simp [runtimeCheckCountErased, ih₁, ih₂]
   | _ => rfl
 
 end TrackC_ZeroCostMemorySafetyErasure
@@ -537,9 +519,7 @@ abbrev HandlerStack := List HandlerFrame
 abbrev StaticEvidence := EffTag → Option (Int → Int)
 
 inductive EffExpr where
-  | lit (n : Int)
-  | var (x : VarId)
-  | add (e₁ e₂ : EffExpr)
+  | lit (n : Int) | var (x : VarId) | add (e₁ e₂ : EffExpr)
   | letIn (x : VarId) (e₁ e₂ : EffExpr)
   | perform (tag : EffTag) (arg : EffExpr)
   | withHandler (tag : EffTag) (f : Int → Int) (body : EffExpr)
@@ -599,25 +579,23 @@ theorem evidence_passing_equivalence (stk : HandlerStack) (env : VarId → Int) 
     evalStaticEvidence (compileEvidence stk) env p = evalDynHandler stk env p := by
   induction p generalizing stk env with
   | lit _ | var _ => rfl
-  | add e₁ e₂ ih₁ ih₂ => simp only [evalStaticEvidence, evalDynHandler]; rw [ih₁ stk env, ih₂ stk env]
-  | letIn x e₁ e₂ ih₁ ih₂ =>
+  | add _ _ ih₁ ih₂ => simp only [evalStaticEvidence, evalDynHandler]; rw [ih₁ stk env, ih₂ stk env]
+  | letIn x e₁ _ ih₁ ih₂ =>
       simp only [evalStaticEvidence, evalDynHandler]; rw [ih₁ stk env]
       cases evalDynHandler stk env e₁ with
       | none => rfl
       | some v₁ => exact ih₂ stk (envUpdate env x v₁)
-  | perform tag arg ih =>
-      simp only [evalStaticEvidence, evalDynHandler, compileEvidence]; rw [ih stk env]
-  | withHandler tag f body ih =>
+  | perform _ _ ih =>
+      simp only [evalStaticEvidence, evalDynHandler, compileEvidence]
+      rw [ih stk env]
+  | withHandler tag f _ ih =>
       simp only [evalStaticEvidence, evalDynHandler]
       rw [← compileEvidence_cons { tag := tag, impl := f } stk]
       exact ih ({ tag := tag, impl := f } :: stk) env
 
 inductive PureExpr where
-  | lit (n : Int)
-  | var (x : VarId)
-  | add (e₁ e₂ : PureExpr)
-  | letIn (x : VarId) (e₁ e₂ : PureExpr)
-  | directCall (f : Int → Int) (arg : PureExpr)
+  | lit (n : Int) | var (x : VarId) | add (e₁ e₂ : PureExpr)
+  | letIn (x : VarId) (e₁ e₂ : PureExpr) | directCall (f : Int → Int) (arg : PureExpr)
   | unhandledTrap
 
 def evalPure (env : VarId → Int) : PureExpr → Option Int
@@ -652,8 +630,10 @@ theorem monomorphize_eq_static_evidence (ev : StaticEvidence) (env : VarId → I
     evalPure env (monomorphize ev p) = evalStaticEvidence ev env p := by
   induction p generalizing ev env with
   | lit _ | var _ => rfl
-  | add e₁ e₂ ih₁ ih₂ => simp only [monomorphize, evalPure, evalStaticEvidence]; rw [ih₁ ev env, ih₂ ev env]
-  | letIn x e₁ e₂ ih₁ ih₂ =>
+  | add _ _ ih₁ ih₂ =>
+      simp only [monomorphize, evalPure, evalStaticEvidence]
+      rw [ih₁ ev env, ih₂ ev env]
+  | letIn x e₁ _ ih₁ ih₂ =>
       simp only [monomorphize, evalPure, evalStaticEvidence]; rw [ih₁ ev env]
       cases evalStaticEvidence ev env e₁ with
       | none => rfl
@@ -662,12 +642,14 @@ theorem monomorphize_eq_static_evidence (ev : StaticEvidence) (env : VarId → I
       simp only [monomorphize, evalStaticEvidence]
       cases hEv : ev tag with
       | none => simp [evalPure]
-      | some f => simp only [evalPure]; rw [ih ev env]; cases evalStaticEvidence ev env arg <;> rfl
-  | withHandler tag f body ih =>
-      simp only [monomorphize, evalStaticEvidence]; exact ih (updateEvidence ev tag f) env
+      | some _ => simp only [evalPure]; rw [ih ev env]; cases evalStaticEvidence ev env arg <;> rfl
+  | withHandler tag f _ ih =>
+      simp only [monomorphize, evalStaticEvidence]
+      exact ih (updateEvidence ev tag f) env
 
 /-- End-to-end zero-cost monomorphization equivalence with dynamic handler stacks. -/
-theorem monomorphize_zero_dispatch_equivalence (stk : HandlerStack) (env : VarId → Int) (p : EffExpr) :
+theorem monomorphize_zero_dispatch_equivalence
+    (stk : HandlerStack) (env : VarId → Int) (p : EffExpr) :
     evalPure env (monomorphize (compileEvidence stk) p) = evalDynHandler stk env p := by
   rw [monomorphize_eq_static_evidence, evidence_passing_equivalence]
 
@@ -681,9 +663,10 @@ theorem monomorphize_zero_dynamic_dispatch (ev : StaticEvidence) (p : EffExpr) :
     pureDynamicDispatchCount (monomorphize ev p) = 0 := by
   induction p generalizing ev with
   | lit _ | var _ => rfl
-  | add _ _ ih₁ ih₂ => simp [monomorphize, pureDynamicDispatchCount, ih₁, ih₂]
-  | letIn _ _ _ ih₁ ih₂ => simp [monomorphize, pureDynamicDispatchCount, ih₁, ih₂]
-  | perform tag _ ih => simp only [monomorphize]; cases ev tag <;> simp [pureDynamicDispatchCount, ih]
+  | add _ _ ih₁ ih₂ | letIn _ _ _ ih₁ ih₂ => simp [monomorphize, pureDynamicDispatchCount, ih₁, ih₂]
+  | perform tag _ ih =>
+      simp only [monomorphize]
+      cases ev tag <;> simp [pureDynamicDispatchCount, ih]
   | withHandler tag f _ ih => simp only [monomorphize]; exact ih (updateEvidence ev tag f)
 
 end TrackD_ZeroCostEffectEvidencePassing
@@ -692,10 +675,8 @@ end TrackD_ZeroCostEffectEvidencePassing
 
 namespace UnifiedPillar
 
-open TrackA_VerificationLimit
-open TrackB_CertifiedCompilationDDC
-open TrackC_ZeroCostMemorySafetyErasure
-open TrackD_ZeroCostEffectEvidencePassing
+open TrackA_VerificationLimit TrackB_CertifiedCompilationDDC
+open TrackC_ZeroCostMemorySafetyErasure TrackD_ZeroCostEffectEvidencePassing
 
 /-- Grand unified theorem simultaneously certifying Pillars I–IV. -/
 theorem gift_four_tracks_unified_pillar
@@ -704,7 +685,8 @@ theorem gift_four_tracks_unified_pillar
     (hStrictAcc : strictCompile P check φ = true)
     {Prog Out : Type} [BEq Out] [LawfulBEq Out]
     (SpecEval : Prog → Out) (B : TripleBackends Prog Out) (prog : Prog) (compiledOut : Out)
-    (hOneFaithful : AtLeastOneFaithful SpecEval B prog) (hDdcAgree : ddcAgree B prog = some compiledOut)
+    (hOneFaithful : AtLeastOneFaithful SpecEval B prog)
+    (hDdcAgree : ddcAgree B prog = some compiledOut)
     {Γ Γ' : StaticCtx} (memP : MemProg) (hSafeMem : SafeProg Γ memP Γ')
     (st : CheckedState) (hStateMatch : StateMatches Γ st)
     (stk : HandlerStack) (env : VarId → Int) (effP : EffExpr) :

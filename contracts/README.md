@@ -1,49 +1,19 @@
-# Gift Cross-Language Contracts & `GFABI1` Bindings (`v0.2.0`)
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/contracts/README.md)
 
-This directory stores cross-language IDL specifications and generated client/FFI binding sources for **Gift `v0.2.0`** (27-crate **Star-11** workspace), kept physically isolated from the normative machine specs in [`spec/machine/`](../spec/machine/) and documentation in [`docs/`](../docs/).
+# Gift Cross-Language Contracts
 
-## `GFABI1` Stable ABI Contract
+Use the [Clean Spec wire and ABI chapter](../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md) for normative layouts and the [stability policy](../STABILITY.md) for versioning. To integrate or migrate a real slice, generate declarations from its current Gift source and verify the consumer across the seam. [Migration workflow](../docs/guides/POLYGLOT_MIGRATION.md)
 
-All cross-language binary interfaces in `v0.2.0` are governed by **`GFABI1`** (`crates/gift-codegen/src/abi_gfabi1.rs`):
+## Generate and check bindings
 
-- **Declaration-order layout**: Struct fields are laid out strictly in source declaration order with zero field reordering and zero niche compression.
-- **`ZERO-PAD-INVARIANT`**: Every inter-field and trailing padding byte range `[start, end)` is explicitly tracked and must be zero-initialized.
-- **Canonical `Outcome4` (24 bytes)**: `tag: u8` + 7-byte zero pad + 16-byte payload union.
-- **1-byte ZST sentinel**: Zero-sized structs occupy a 1-byte zeroed sentinel slot across ABI boundaries.
-- **Dynamic-boundary descriptors**: `VWT_v1` (Value Witness Table) and `PWT_v1` (Protocol/Port Witness Table) describe layout, ownership, and port evidence across `.so`/`.dll`/Wasm boundaries.
-
-## Generating Bindings & Target Artifacts (`bin/giftc`)
-
-Use the `v0.2.0` Star-11 compiler binary (`bin/giftc`) to emit `GFABI1`-compliant Rust bindings and 0-`rustc` native or deterministic WebAssembly artifacts:
-
-```bash
-# Generate GFABI1-compliant Rust FFI bindings
-giftc bindgen --lang rust <file.gift>
-
-# Compile 0-rustc target artifacts (Wasm-Det, Linux ELF64, Windows PE32+ .exe)
-giftc build <file.gift> --target wasm  -o target/module.wasm
-giftc build <file.gift> --target elf64 -o target/module.elf
-giftc build <file.gift> --target pe64  -o target/module.exe
-
-# Check, emit GFC3-v1 proof certificate, and audit via independent Wall 2 verifier
-giftc check <file.gift> --verify --emit-gfc3 target/module.gfc3
-gift-verifier --verify-gfc3 target/module.gfc3 --artifact-sha256 <64-hex-sha256>
+```sh
+giftc bindgen --lang rust examples/v1_showcase/01_payment_ledger.gift
 ```
 
-For editor and AI-agent contract inspection over stdio:
+The [CLI reference](../docs/reference/CLI_REFERENCE.md#giftc-commands) lists accepted binding languages. Use an application-owned schema and compatibility tests for HTTP or RPC interfaces. Cross-process wire compatibility, failure handling and provider readback have separate acceptance evidence. [Open obligations](../OPEN_GAPS.md#4-historical-acceptance-obligations)
 
-```bash
-giftc lsp --stdio
-giftc mcp --stdio
-```
+Treat a generated declaration, an encoded value and the profile of a running host as three integration surfaces. Check generated symbols for collisions, compile or import the declarations in the named host, then round-trip real boundary values with both supported schema versions if the contract evolves. Check tag identity, old and unknown fields, exact numeric representations and deny paths as specified by the application contract. A component host also validates the declared imports and binds the expected exports before the first call. For embedded state transitions, assert that rejected inputs or a full outbox preserve committed state and externally visible output. [Schema and ABI contract](../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md)
 
-## Contract Artifacts in `contracts/`
+## Predecessor examples
 
-| File | Target / Standard | Description |
-| :--- | :--- | :--- |
-| `openapi_3_1.json` | OpenAPI 3.1 | HTTP / JSON service interface specification. |
-| `service.proto` | Protobuf v3 / gRPC | RPC service and message wire definitions. |
-| `component.wit` | Wasm Component Model (WIT) | Deterministic WebAssembly (`Wasm-Det`) component interface. |
-| `client.d.ts` | TypeScript | Strongly typed client declarations and interface stubs. |
-| `client.py` | Python 3 | Frozen dataclass and `Protocol` client bindings. |
-| `embedded_no_std.rs` | Rust `#![no_std]` | `#![forbid(unsafe_code)]` static interface bindings aligned with `GFABI1` for embedded targets. |
+The predecessor OpenAPI, Protobuf, WIT, TypeScript, Python and embedded Rust examples are reproducible from their original Git paths. They belong to the predecessor interface and its example sources. [Historical provenance](../docs/archive/README.md#retired-executable-and-interface-examples)

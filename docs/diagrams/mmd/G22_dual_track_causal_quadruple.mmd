@@ -1,0 +1,37 @@
+%% Source: spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md + spec/causal_quadruple.schema.json + docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md + spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md
+flowchart TB
+    INTENT["Human / AI Author<br/>Pure 21-Word .gift Source (Minimal Domain Intent)"]
+    GATE["Untrusted&lt;Proposal&gt; Static Policy Gate (GATE-Z1 / GATE-Z2)<br/>LL(1) Parse · JPI5 Typecheck · Capability Budget Check"]
+
+    subgraph REG["Dual-Track Visibility Regulator (Single Source of Truth)"]
+        direction LR
+        PROD["Production Surface: Hard Hiding<br/>Clean .gift Surface Only<br/>Zero Lifetime / Bitwidth / Padding / Async-Color Noise"]
+        XRAY["Audit, IDE &amp; AI Surface: Full X-Ray<br/>giftc inspect · --llm-compact · LSP 3.17 · MCP 2.0<br/>Exposes VerifiedRange, ReprSynth, Perceus &amp; CALM RTT"]
+    end
+
+    subgraph QUAD["gift.causal_quadruple.v1 (CQ0 to CQ3 · GFTSPAN1 + CausalFrame-M64)"]
+        direction LR
+        Q1["CQ0: SourceIntent<br/>8B GFTSPAN1 + AST Node"]
+        Q2["CQ1: DerivedRepr<br/>UpqNode + Width + Layout"]
+        Q3["CQ2: ProofEvidence<br/>GFC3-v1 + T0-T3 / EvidenceLevel"]
+        Q4["CQ3: RuntimeEffect<br/>GFTREC01 Trace + Outcome4"]
+        Q1 --> Q2 --> Q3 --> Q4
+        Q4 -. "Counterexample &amp; MARCO MUS Back-Projection" .-> Q1
+    end
+
+    INTENT --> GATE
+    GATE --> PROD
+    GATE --> XRAY
+    PROD --> Q1
+    XRAY --> Q2
+    Q3 -. "Structured Machine Feedback (--llm-compact / MCP 2.0)" .-> INTENT
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:2px
+    classDef openGap fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:1.5px
+
+    class PROD zoneA
+    class XRAY zoneB
+    class GATE zoneC
+    class Q1,Q2,Q3,Q4 openGap

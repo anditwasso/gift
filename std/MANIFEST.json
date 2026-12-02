@@ -1,6 +1,6 @@
 {
   "schema": "gift-std-manifest-v1",
-  "count": 58,
+  "count": 63,
   "modules": [
     {
       "name": "std.core",
@@ -407,6 +407,41 @@
       "zone": "ZoneB",
       "capability": "None",
       "description": "Unit, Property, Fuzz, Bench, and DST test ports"
+    },
+    {
+      "name": "std.bitemporal",
+      "path": "std/data/bitemporal.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Bitemporal<T> valid-time and transaction-time records with interval restatement"
+    },
+    {
+      "name": "std.hold",
+      "path": "std/data/hold.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Linear HoldLease<Q> reservation and ScarcityPool conservation"
+    },
+    {
+      "name": "std.privacy",
+      "path": "std/sys/privacy.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Purpose-indexed Phi<T, Purpose> privacy envelope with consent and audit ports"
+    },
+    {
+      "name": "std.tensor",
+      "path": "std/math/tensor.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Shape-verified Tensor<T, Shape> and TensorView<T, R> indexing"
+    },
+    {
+      "name": "std.crdt",
+      "path": "std/data/crdt.gift",
+      "zone": "ZoneA",
+      "capability": "None",
+      "description": "Convergent HLC-ordered conflict-free replicated state Crdt<S>"
     }
   ]
 }

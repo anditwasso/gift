@@ -1,0 +1,28 @@
+%% Source: BENCHMARKS.md + spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md
+flowchart TB
+    subgraph MEASURED["Verified Baseline Measurements (Pinned Revision · Reproducible CI Harness)"]
+        direction LR
+        M1["Binary Footprint<br/>gift-verifier: ~501 KB (no_std TCB)<br/>giftc: ~1.9 MB (Multi-Target)"]
+        M2["Tamper Resistance<br/>10,168 / 10,168 1-Bit GFC3<br/>Mutations Rejected (100%)"]
+        M3["Solver Efficiency<br/>Hub-Projection Octagon<br/>89.9x Speedup vs Naive DBM"]
+    end
+
+    subgraph MATRIX["Four-Dimensional Falsifiable Comparison (C vs Rust vs Gift)"]
+        direction LR
+        D1["Dim 1: Execution Speed<br/>C / Rust: Native O3 Baseline<br/>Gift: Cranelift AOT &amp; Rust-0 O3<br/>(Hardware Cycles Benchmarked Per Commit)"]
+        D2["Dim 2: Memory &amp; Binary Size<br/>C: Manual · Rust: Zero-Cost Borrow<br/>Gift: MVS-2A Perceus In-Place Reuse<br/>+ Zero-Pad Struct ReprSynth"]
+        D3["Dim 3: Formal &amp; Security Proof<br/>C: Unchecked · Rust: Memory Safety<br/>Gift: Air-Gapped Wall 2 GFC3 +<br/>96-Module Lean 4 T0/T1/T2"]
+        D4["Dim 4: Cognitive &amp; AI Entropy<br/>C/Rust: Lifetimes, Widths &amp; Macros<br/>Gift: 21-Word LL(1) Pure Intent<br/>+ Zero-Noise Production Surface"]
+    end
+
+    HONEST["Falsifiability Rule (BENCHMARKS.md)<br/>Never Mix Unmeasured Estimates with Measured Series;<br/>Every Hardware Timing Plot Binds Git SHA, CPU/OS &amp; Repro Command"]
+
+    MEASURED --> MATRIX
+    MATRIX --> HONEST
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+
+    class M1,M2,M3,HONEST zoneA
+    class D1,D2,D3,D4 zoneB

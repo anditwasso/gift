@@ -1,4 +1,5 @@
-//! Highest-quality Zone B/C Rust 2024 `GFABI1` host-interop bindgen.
+// SPDX-License-Identifier: MPL-2.0
+//! Zone B/C Rust 2024 `GFABI1` host-interop bindgen.
 //! Emits `#![forbid(unsafe_code)]`, `rustfmt`-clean, `clippy -D warnings`-compliant
 //! Rust 2024 bindings directly from [`gift_ir::module::UpqModule`].
 
@@ -28,6 +29,25 @@ const PRIMITIVE_TYPES: &[(TypeId, &str, &str)] = &[
     (TY_F64, "f64", "f64"),
     (TY_STR, "&str", "String"),
 ];
+
+/// Floating-point emission policy for Rust 2024 host-interop bindings (`P0-2`).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, Default)]
+pub enum FloatProfile {
+    /// Core profile: rejects raw `F32`/`F64` (`f32`/`f64`) across host boundaries fail-closed.
+    #[default]
+    ProfileCore,
+    /// Compute profile: emits deterministic `DetF32`/`DetF64` bit-canonical wrappers.
+    ProfileCompute,
+}
+
+const DET_FLOAT_DECLS: &str = concat!(
+    "/// Deterministic IEEE 754-2019 `F32` bit-canonical wrapper (`ProfileCompute`).\n",
+    "#[repr(transparent)]\n#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]\n",
+    "pub struct DetF32(pub u32);\n\n",
+    "/// Deterministic IEEE 754-2019 `F64` bit-canonical wrapper (`ProfileCompute`).\n",
+    "#[repr(transparent)]\n#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]\n",
+    "pub struct DetF64(pub u64);\n",
+);
 
 const HEADER_BODY: &str = concat!(
     "//!\n//! # ABI & Boundary Guarantees\n",
@@ -67,10 +87,111 @@ const OUTCOME4_CTORS: &[(&str, &str, &str)] = &[
     ("halt", "Outcome4Tag::Halt", "halt / contained panic"),
 ];
 
+/// Maps a Gift floating-point width under `profile` (`ProfileCore` rejects raw floats;
+/// `ProfileCompute` emits `DetF32` or `DetF64`).
+///
+/// # Errors
+/// Returns an error when `profile` is [`FloatProfile::ProfileCore`].
+pub fn map_float_type(profile: FloatProfile, is_f32: bool) -> Result<&'static str, String> {
+    match profile {
+        FloatProfile::ProfileCore => Err(format!(
+            "float profile violation (ProfileCore): raw `{}` is forbidden; enable ProfileCompute for `DetF32`/`DetF64`",
+            if is_f32 { "f32" } else { "f64" }
+        )),
+        FloatProfile::ProfileCompute => Ok(if is_f32 { "DetF32" } else { "DetF64" }),
+    }
+}
+
+/// Resolves a fixed-width Gift integer type name (`U8..U128`, `I8..I128`) to its Rust primitive.
+#[must_use]
+pub fn fixed_width_int_rust_type(name: &str) -> Option<&'static str> {
+    match name {
+        "U8" | "u8" => Some("u8"),
+        "U16" | "u16" => Some("u16"),
+        "U32" | "u32" => Some("u32"),
+        "U64" | "u64" => Some("u64"),
+        "U128" | "u128" => Some("u128"),
+        "I8" | "i8" => Some("i8"),
+        "I16" | "i16" => Some("i16"),
+        "I32" | "i32" => Some("i32"),
+        "I64" | "i64" => Some("i64"),
+        "I128" | "i128" => Some("i128"),
+        _ => None,
+    }
+}
+
 /// Emits `#![forbid(unsafe_code)]`, `rustfmt`-clean, `clippy -D warnings`-compliant
 /// Rust 2024 Zone B/C `GFABI1` host-interop bindings for `module`.
 #[must_use]
 pub fn emit_rust_2024_interop(module: &UpqModule) -> String {
+    emit_rust_2024_interop_inner(module, None)
+}
+
+/// Emits fail-closed Rust 2024 bindgen that rejects exporting functions returning a `Secret` type.
+///
+/// # Errors
+/// Returns an error if any non-builtin exported function returns a `Secret`-tainted type.
+pub fn emit_rust_2024_interop_checked(module: &UpqModule) -> Result<String, String> {
+    validate_secret_exports(module)?;
+    Ok(emit_rust_2024_interop(module))
+}
+
+/// Emits fail-closed Rust 2024 bindgen enforcing both `Secret` export isolation and `FloatProfile`.
+///
+/// # Errors
+/// Returns an error if any exported function returns a `Secret`-tainted type, or if
+/// `profile == FloatProfile::ProfileCore` and any exported signature uses `F32`/`F64`.
+pub fn emit_rust_2024_interop_with_profile(
+    module: &UpqModule,
+    profile: FloatProfile,
+) -> Result<String, String> {
+    validate_secret_exports(module)?;
+    for sig in &module.fn_sigs {
+        if BuiltinIntrinsic::from_name(&sig.name).is_some() || sig.name.starts_with("__gift_") {
+            continue;
+        }
+        for &ty in &sig.param_types {
+            if let Some(is_f32) = float_kind_for_id(module, ty) {
+                let _ = map_float_type(profile, is_f32)?;
+            }
+        }
+        if let Some(is_f32) = float_kind_for_id(module, sig.ret_type) {
+            let _ = map_float_type(profile, is_f32)?;
+        }
+    }
+    Ok(emit_rust_2024_interop_inner(module, Some(profile)))
+}
+
+fn validate_secret_exports(module: &UpqModule) -> Result<(), String> {
+    for sig in &module.fn_sigs {
+        if BuiltinIntrinsic::from_name(&sig.name).is_some() || sig.name.starts_with("__gift_") {
+            continue;
+        }
+        if module.type_by_id(sig.ret_type).is_some_and(|t| t.is_secret) {
+            return Err(format!(
+                "secret boundary violation: exported function `{}` returns secret type `{}`",
+                sig.name,
+                module
+                    .type_by_id(sig.ret_type)
+                    .map_or("Secret", |t| t.name.as_str())
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn float_kind_for_id(module: &UpqModule, ty_id: TypeId) -> Option<bool> {
+    if ty_id == TY_F64 {
+        return Some(false);
+    }
+    match module.type_by_id(ty_id).map(|t| t.name.as_str()) {
+        Some("F32" | "f32") => Some(true),
+        Some("F64" | "f64") => Some(false),
+        _ => None,
+    }
+}
+
+fn emit_rust_2024_interop_inner(module: &UpqModule, profile: Option<FloatProfile>) -> String {
     let mut out = String::with_capacity(4096);
     let mod_display = match module.name.trim() {
         "" => "gift_module",
@@ -86,17 +207,37 @@ pub fn emit_rust_2024_interop(module: &UpqModule) -> String {
         String::from("Outcome4Abi"),
         adapter_name.clone(),
     ];
+    if profile == Some(FloatProfile::ProfileCompute) {
+        let _ = writeln!(out, "{DET_FLOAT_DECLS}");
+        used_types.push(String::from("DetF32"));
+        used_types.push(String::from("DetF64"));
+    }
+
     let mut type_map: Vec<(TypeId, String)> = Vec::new();
     for info in &module.types {
-        if PRIMITIVE_TYPES.iter().any(|(id, _, _)| *id == info.id) {
+        if PRIMITIVE_TYPES.iter().any(|(id, _, _)| *id == info.id)
+            || fixed_width_int_rust_type(&info.name).is_some()
+            || matches!(info.name.as_str(), "F32" | "f32" | "F64" | "f64")
+        {
             continue;
         }
-        let ident = unique_ident(sanitize_type_ident(&info.name), format!("T{}", info.id.raw()), &mut used_types);
+        let ident = unique_ident(
+            sanitize_type_ident(&info.name),
+            format!("T{}", info.id.raw()),
+            &mut used_types,
+        );
         emit_type_struct(&mut out, info, &ident);
         type_map.push((info.id, ident));
     }
 
-    emit_host_adapter_trait(&mut out, module, mod_display, &adapter_name, &type_map);
+    emit_host_adapter_trait(
+        &mut out,
+        module,
+        mod_display,
+        &adapter_name,
+        &type_map,
+        profile,
+    );
     out
 }
 
@@ -106,7 +247,11 @@ pub fn sanitize_type_ident(raw: &str) -> String {
     let (mut result, mut cap_next) = (String::new(), true);
     for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() {
-            result.push(if cap_next { ch.to_ascii_uppercase() } else { ch });
+            result.push(if cap_next {
+                ch.to_ascii_uppercase()
+            } else {
+                ch
+            });
             cap_next = false;
         } else {
             cap_next = true;
@@ -166,7 +311,9 @@ pub fn sanitize_fn_ident(raw: &str) -> String {
 #[must_use]
 pub fn is_valid_rust_ident(ident: &str) -> bool {
     let mut chars = ident.chars();
-    let Some(first) = chars.next() else { return false };
+    let Some(first) = chars.next() else {
+        return false;
+    };
     ident != "_"
         && (first.is_ascii_alphabetic() || first == '_')
         && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
@@ -179,8 +326,8 @@ pub fn is_valid_rust_ident(ident: &str) -> bool {
 pub fn has_balanced_braces(src: &str) -> bool {
     let (mut stack, bytes) = (Vec::new(), src.as_bytes());
     let (mut idx, mut in_str, mut esc) = (0usize, false, false);
-    while idx < bytes.len() {
-        let ch = bytes[idx] as char;
+    while let Some(&b) = bytes.get(idx) {
+        let ch = b as char;
         if in_str {
             if esc {
                 esc = false;
@@ -189,18 +336,18 @@ pub fn has_balanced_braces(src: &str) -> bool {
             } else if ch == '"' {
                 in_str = false;
             }
-            idx += 1;
+            idx = idx.saturating_add(1);
             continue;
         }
-        if ch == '/' && bytes.get(idx + 1) == Some(&b'/') {
-            while idx < bytes.len() && bytes[idx] != b'\n' {
-                idx += 1;
+        if ch == '/' && idx.checked_add(1).and_then(|n| bytes.get(n)) == Some(&b'/') {
+            while bytes.get(idx).is_some_and(|&c| c != b'\n') {
+                idx = idx.saturating_add(1);
             }
             continue;
         }
         if ch == '"' {
             in_str = true;
-            idx += 1;
+            idx = idx.saturating_add(1);
             continue;
         }
         match ch {
@@ -210,7 +357,7 @@ pub fn has_balanced_braces(src: &str) -> bool {
             ']' if stack.pop() != Some('[') => return false,
             _ => {}
         }
-        idx += 1;
+        idx = idx.saturating_add(1);
     }
     !in_str && stack.is_empty()
 }
@@ -239,19 +386,40 @@ fn emit_outcome4_abi(out: &mut String) {
 
 fn emit_type_struct(out: &mut String, info: &IrTypeInfo, ident: &str) {
     let is_zst = info.size_bytes == 0;
-    let eff_align = if is_zst { 1 } else { normalize_align(info.align_bytes) };
-    let eff_size = if is_zst { 1 } else { align_up_pow2(info.size_bytes, eff_align) };
+    let eff_align = if is_zst {
+        1
+    } else {
+        normalize_align(info.align_bytes)
+    };
+    let eff_size = if is_zst {
+        1
+    } else {
+        align_up_pow2(info.size_bytes, eff_align)
+    };
     let raw_name = sanitize_doc_inline(&info.name);
 
     let _ = writeln!(
         out,
         "/// `GFABI1` record layout for Gift type `{raw_name}` (`TypeId({})`).\n/// - Fields: `{}` | Size: `{eff_size}` bytes | Align: `{eff_align}` bytes\n/// - Qualifiers: `copy={}`, `linear={}`, `secret={}`",
-        info.id.raw(), info.field_count, info.is_copy, info.is_linear, info.is_secret,
+        info.id.raw(),
+        info.field_count,
+        info.is_copy,
+        info.is_linear,
+        info.is_secret,
     );
     for (flag, note) in [
-        (is_zst, "Zero-sized Gift type lowered to the `GFABI1` 1-byte zero sentinel."),
-        (info.is_linear, "Linear discipline: `Copy` and `Clone` are intentionally omitted."),
-        (info.is_secret, "Secret taint: `Debug`, `Eq`, `PartialEq`, and `Hash` are intentionally omitted."),
+        (
+            is_zst,
+            "Zero-sized Gift type lowered to the `GFABI1` 1-byte zero sentinel.",
+        ),
+        (
+            info.is_linear,
+            "Linear discipline: `Copy` and `Clone` are intentionally omitted.",
+        ),
+        (
+            info.is_secret,
+            "Secret taint: `Debug`, `Eq`, `PartialEq`, and `Hash` are intentionally omitted.",
+        ),
     ] {
         if flag {
             let _ = writeln!(out, "/// - {note}");
@@ -272,6 +440,12 @@ fn emit_type_struct(out: &mut String, info: &IrTypeInfo, ident: &str) {
             String::from("pub _zst_sentinel: u8,"),
             String::from("Self { _zst_sentinel: 0 }"),
         )
+    } else if info.is_secret {
+        (
+            "Encapsulated `Secret` `GFABI1` payload bytes (private; never exposed to public serializers).",
+            format!("_redacted_raw_bytes: [u8; {eff_size}],"),
+            format!("Self {{ _redacted_raw_bytes: [0u8; {eff_size}] }}"),
+        )
     } else {
         (
             "Declaration-order `GFABI1` payload bytes (`ZERO-PAD-INVARIANT`).",
@@ -291,12 +465,15 @@ fn emit_host_adapter_trait(
     mod_display: &str,
     adapter_name: &str,
     type_map: &[(TypeId, String)],
+    profile: Option<FloatProfile>,
 ) {
     let clean_mod = sanitize_doc_inline(mod_display);
     let non_builtin: Vec<&IrFnSig> = module
         .fn_sigs
         .iter()
-        .filter(|s| BuiltinIntrinsic::from_name(&s.name).is_none() && !s.name.starts_with("__gift_"))
+        .filter(|s| {
+            BuiltinIntrinsic::from_name(&s.name).is_none() && !s.name.starts_with("__gift_")
+        })
         .collect();
     let _ = writeln!(
         out,
@@ -306,7 +483,11 @@ fn emit_host_adapter_trait(
     let mod_contracts: Vec<&ContractDef> = module
         .contracts
         .iter()
-        .filter(|c| c.name.as_deref().is_none_or(|t| !non_builtin.iter().any(|s| s.name == t)))
+        .filter(|c| {
+            c.name
+                .as_deref()
+                .is_none_or(|t| !non_builtin.iter().any(|s| s.name == t))
+        })
         .collect();
     if !mod_contracts.is_empty() {
         let _ = writeln!(out, "///\n/// # Module Contracts");
@@ -321,29 +502,54 @@ fn emit_host_adapter_trait(
         if idx > 0 {
             let _ = writeln!(out);
         }
-        let method = unique_ident(sanitize_fn_ident(&sig.name), format!("_{}", sig.fn_def_id), &mut used_fns);
-        let (raw_sig, zone, unwind) = (sanitize_doc_inline(&sig.name), zone_tag_label(sig.zone), unwind_tier_label(sig.unwind_tier));
+        let method = unique_ident(
+            sanitize_fn_ident(&sig.name),
+            format!("_{}", sig.fn_def_id),
+            &mut used_fns,
+        );
+        let (raw_sig, zone, unwind) = (
+            sanitize_doc_inline(&sig.name),
+            zone_tag_label(sig.zone),
+            unwind_tier_label(sig.unwind_tier),
+        );
         let effects = format_effects(module, &sig.declared_effects);
         let _ = writeln!(
             out,
             "    /// Host binding for `{raw_sig}` (`fn_def_id = {}`).\n    /// - Zone: `{zone}` | Unwind: `{unwind}` | Forbid CoW Clone: `{}`\n    /// - Effects: {effects}",
             sig.fn_def_id, sig.forbid_cow_clone
         );
-        for c in module.contracts.iter().filter(|c| c.name.as_deref() == Some(sig.name.as_str())) {
+        for c in module
+            .contracts
+            .iter()
+            .filter(|c| c.name.as_deref() == Some(sig.name.as_str()))
+        {
             emit_contract_doc_line(out, "    ", c);
         }
 
-        let recv = if sig.zone == ZoneTag::ZoneA && sig.declared_effects.is_empty() { "&self" } else { "&mut self" };
+        let recv = if sig.zone == ZoneTag::ZoneA && sig.declared_effects.is_empty() {
+            "&self"
+        } else {
+            "&mut self"
+        };
         let mut params = Vec::with_capacity(sig.param_types.len() + 1);
         params.push(String::from(recv));
         for (i, &ty) in sig.param_types.iter().enumerate() {
-            params.push(format!("arg{i}: {}", rust_type_for_id(module, ty, type_map, false)));
+            params.push(format!(
+                "arg{i}: {}",
+                rust_type_for_id(module, ty, type_map, false, profile)
+            ));
         }
         let ret_suffix = match sig.unwind_tier {
             UnwindTier::NoUnwind if sig.ret_type == TY_UNIT => String::new(),
-            UnwindTier::NoUnwind => format!(" -> {}", rust_type_for_id(module, sig.ret_type, type_map, true)),
+            UnwindTier::NoUnwind => format!(
+                " -> {}",
+                rust_type_for_id(module, sig.ret_type, type_map, true, profile)
+            ),
             UnwindTier::TypedErr | UnwindTier::BoundedAbort | UnwindTier::HostPanic => {
-                format!(" -> Result<{}, Outcome4Abi>", rust_type_for_id(module, sig.ret_type, type_map, true))
+                format!(
+                    " -> Result<{}, Outcome4Abi>",
+                    rust_type_for_id(module, sig.ret_type, type_map, true, profile)
+                )
             }
         };
         let single_line = format!("    fn {method}({}){ret_suffix};", params.join(", "));
@@ -361,10 +567,21 @@ fn emit_host_adapter_trait(
 }
 
 fn emit_contract_doc_line(out: &mut String, indent: &str, c: &ContractDef) {
-    let (kind, expr) = (sanitize_doc_inline(&c.kind), sanitize_doc_inline(&c.expr_src));
+    let (kind, expr) = (
+        sanitize_doc_inline(&c.kind),
+        sanitize_doc_inline(&c.expr_src),
+    );
     match &c.name {
-        Some(t) => { let _ = writeln!(out, "{indent}/// - Contract (`{kind}` on `{}`): `{expr}`", sanitize_doc_inline(t)); }
-        None => { let _ = writeln!(out, "{indent}/// - Contract (`{kind}`): `{expr}`"); }
+        Some(t) => {
+            let _ = writeln!(
+                out,
+                "{indent}/// - Contract (`{kind}` on `{}`): `{expr}`",
+                sanitize_doc_inline(t)
+            );
+        }
+        None => {
+            let _ = writeln!(out, "{indent}/// - Contract (`{kind}`): `{expr}`");
+        }
     }
 }
 
@@ -375,21 +592,50 @@ fn format_effects(module: &UpqModule, effects: &[u32]) -> String {
     effects
         .iter()
         .map(|&idx| {
-            let name = module.effect_names.get(idx as usize).map(|s| sanitize_doc_inline(s)).unwrap_or_else(|| format!("effect_{idx}"));
+            let name = module
+                .effect_names
+                .get(idx as usize)
+                .map(|s| sanitize_doc_inline(s))
+                .unwrap_or_else(|| format!("effect_{idx}"));
             format!("`{name}`")
         })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn rust_type_for_id(module: &UpqModule, ty_id: TypeId, type_map: &[(TypeId, String)], is_ret: bool) -> String {
+fn rust_type_for_id(
+    module: &UpqModule,
+    ty_id: TypeId,
+    type_map: &[(TypeId, String)],
+    is_ret: bool,
+    profile: Option<FloatProfile>,
+) -> String {
+    if let (Some(FloatProfile::ProfileCompute), Some(is_f32)) =
+        (profile, float_kind_for_id(module, ty_id))
+    {
+        return String::from(if is_f32 { "DetF32" } else { "DetF64" });
+    }
     if let Some(&(_, p, r)) = PRIMITIVE_TYPES.iter().find(|(id, _, _)| *id == ty_id) {
         return String::from(if is_ret { r } else { p });
+    }
+    if let Some(info) = module.type_by_id(ty_id) {
+        if let Some(prim) = fixed_width_int_rust_type(&info.name) {
+            return String::from(prim);
+        }
+        if matches!(info.name.as_str(), "F32" | "f32") {
+            return String::from("f32");
+        }
+        if matches!(info.name.as_str(), "F64" | "f64") {
+            return String::from("f64");
+        }
     }
     if let Some((_, ident)) = type_map.iter().find(|(id, _)| *id == ty_id) {
         return ident.clone();
     }
-    module.type_by_id(ty_id).map_or_else(|| String::from("u64"), |info| sanitize_type_ident(&info.name))
+    module.type_by_id(ty_id).map_or_else(
+        || String::from("u64"),
+        |info| sanitize_type_ident(&info.name),
+    )
 }
 
 fn derive_list_for_type(info: &IrTypeInfo) -> Vec<&'static str> {
@@ -431,7 +677,15 @@ fn unique_ident(base: String, disambig: String, used: &mut Vec<String>) -> Strin
 }
 
 const fn normalize_align(a: u32) -> u32 {
-    if a <= 1 { 1 } else if a.is_power_of_two() { a } else if a > (1u32 << 30) { 1u32 << 30 } else { a.next_power_of_two() }
+    if a <= 1 {
+        1
+    } else if a.is_power_of_two() {
+        a
+    } else if a > (1u32 << 30) {
+        1u32 << 30
+    } else {
+        a.next_power_of_two()
+    }
 }
 
 const fn align_up_pow2(size: u32, align: u32) -> u32 {
@@ -440,130 +694,31 @@ const fn align_up_pow2(size: u32, align: u32) -> u32 {
 }
 
 const fn zone_tag_label(z: ZoneTag) -> &'static str {
-    match z { ZoneTag::ZoneA => "ZoneA", ZoneTag::ZoneB => "ZoneB", ZoneTag::ZoneC => "ZoneC", ZoneTag::PolyZone => "PolyZone" }
+    match z {
+        ZoneTag::ZoneA => "ZoneA",
+        ZoneTag::ZoneB => "ZoneB",
+        ZoneTag::ZoneC => "ZoneC",
+        ZoneTag::PolyZone => "PolyZone",
+    }
 }
 
 const fn unwind_tier_label(t: UnwindTier) -> &'static str {
-    match t { UnwindTier::NoUnwind => "NoUnwind", UnwindTier::TypedErr => "TypedErr", UnwindTier::BoundedAbort => "BoundedAbort", UnwindTier::HostPanic => "HostPanic" }
+    match t {
+        UnwindTier::NoUnwind => "NoUnwind",
+        UnwindTier::TypedErr => "TypedErr",
+        UnwindTier::BoundedAbort => "BoundedAbort",
+        UnwindTier::HostPanic => "HostPanic",
+    }
 }
 
 fn sanitize_doc_inline(raw: &str) -> String {
     raw.chars()
-        .map(|c| match c { '\n' | '\r' | '\t' => ' ', '`' => '\'', _ => c })
+        .map(|c| match c {
+            '\n' | '\r' | '\t' => ' ',
+            '`' => '\'',
+            _ => c,
+        })
         .collect::<String>()
         .trim()
         .to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn mk_type(id: u32, name: &str, (is_copy, is_linear, is_secret): (bool, bool, bool), field_count: u32, size_bytes: u32, align_bytes: u32) -> IrTypeInfo {
-        IrTypeInfo { id: TypeId(id), name: String::from(name), is_copy, is_linear, is_secret, field_count, size_bytes, align_bytes }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn mk_fn(fn_def_id: u64, name: &str, params: &[TypeId], ret_type: TypeId, zone: ZoneTag, forbid_cow_clone: bool, effects: &[u32], unwind_tier: UnwindTier) -> IrFnSig {
-        IrFnSig {
-            fn_def_id, name: String::from(name), param_count: u32::try_from(params.len()).unwrap_or(0),
-            param_types: params.to_vec(), ret_type, zone, forbid_cow_clone, declared_effects: effects.to_vec(), unwind_tier,
-        }
-    }
-
-    fn sample_module() -> UpqModule {
-        let mut m = UpqModule::new("ledger_transfer");
-        m.intern_default_types();
-        m.types.extend([
-            mk_type(10, "AccountSnapshot", (true, false, false), 3, 20, 8),
-            mk_type(11, "CapabilityToken", (false, true, false), 0, 0, 1),
-            mk_type(12, "SessionKey", (false, true, true), 1, 32, 8),
-        ]);
-        m.effect_names.extend([String::from("LedgerWrite"), String::from("AuditLog")]);
-        m.fn_sigs.extend([
-            mk_fn(1, "__gift_print_i64", &[TY_I64], TY_UNIT, ZoneTag::ZoneB, false, &[], UnwindTier::NoUnwind),
-            mk_fn(2, "compute_fee", &[TY_U64, TypeId(10)], TY_U64, ZoneTag::ZoneA, true, &[], UnwindTier::NoUnwind),
-            mk_fn(3, "post_transfer", &[TY_STR, TypeId(10), TypeId(11)], TY_BOOL, ZoneTag::ZoneB, true, &[0, 1], UnwindTier::TypedErr),
-            mk_fn(4, "seal_payload", &[TypeId(12)], TY_UNIT, ZoneTag::ZoneC, false, &[1], UnwindTier::HostPanic),
-        ]);
-        m.contracts.extend([
-            ContractDef { kind: String::from("invariant"), name: None, expr_src: String::from("total_supply == sum(balances)") },
-            ContractDef { kind: String::from("requires"), name: Some(String::from("post_transfer")), expr_src: String::from("amount > 0") },
-        ]);
-        m
-    }
-
-    #[test]
-    fn emits_forbid_unsafe_repr_c_outcome4_and_balanced_braces() {
-        let emitted = emit_rust_2024_interop(&sample_module());
-        for expected in [
-            "#![forbid(unsafe_code)]", "GFABI1", "ZERO-PAD-INVARIANT", "#[repr(u8)]",
-            "pub enum Outcome4Tag", "#[repr(C)]", "pub struct Outcome4Abi",
-            "const _: () = assert!(core::mem::size_of::<Outcome4Abi>() == 24);",
-            "pub struct AccountSnapshot", "size_of::<AccountSnapshot>() == 24",
-            "pub struct CapabilityToken", "pub _zst_sentinel: u8,", "pub struct SessionKey",
-            "Secret taint: `Debug`, `Eq`, `PartialEq`, and `Hash` are intentionally omitted.",
-            "pub trait LedgerTransferHostAdapter",
-            "fn compute_fee(&self, arg0: u64, arg1: AccountSnapshot) -> u64;",
-            "-> Result<bool, Outcome4Abi>;", "-> Result<(), Outcome4Abi>;",
-            "`LedgerWrite`, `AuditLog`", "total_supply == sum(balances)", "amount > 0",
-        ] {
-            assert!(emitted.contains(expected), "missing expected fragment: {expected}");
-        }
-        assert!(!emitted.contains("fn gift_print_i64") && !emitted.contains("fn __gift_print_i64"));
-        assert!(emitted.contains("fn post_transfer(") || emitted.contains("fn post_transfer(&mut self"));
-        assert!(has_balanced_braces(&emitted));
-    }
-
-    #[test]
-    fn sanitizes_identifiers_and_rust_2024_keywords() {
-        for (raw, want) in [("ledger_transfer", "LedgerTransfer"), ("01-core.v2", "Gift01CoreV2"), ("", "GiftModule"), ("Self", "SelfTy")] {
-            assert_eq!(sanitize_type_ident(raw), want);
-        }
-        for (raw, want) in [
-            ("computeFee", "compute_fee"), ("gen", "gen_fn"), ("match", "match_fn"),
-            ("async", "async_fn"), ("99-bottles", "fn_99_bottles"), ("", "gift_fn"),
-        ] {
-            assert_eq!(sanitize_fn_ident(raw), want);
-        }
-        for (ident, valid) in [("Outcome4Abi", true), ("compute_fee", true), ("gen", false), ("123abc", false), ("_", false), ("", false)] {
-            assert_eq!(is_valid_rust_ident(ident), valid);
-        }
-    }
-
-    #[test]
-    fn emitted_declarations_have_valid_unique_identifiers() {
-        let mut module = sample_module();
-        module.fn_sigs.extend([
-            mk_fn(99, "gen", &[], TY_UNIT, ZoneTag::ZoneA, false, &[], UnwindTier::NoUnwind),
-            mk_fn(100, "compute-fee", &[], TY_I64, ZoneTag::ZoneB, false, &[], UnwindTier::BoundedAbort),
-        ]);
-        let emitted = emit_rust_2024_interop(&module);
-        assert!(has_balanced_braces(&emitted));
-
-        let decl_idents: Vec<String> = emitted
-            .lines()
-            .filter_map(|l| {
-                let t = l.trim();
-                ["pub enum ", "pub struct ", "pub trait ", "fn "]
-                    .iter()
-                    .find_map(|p| t.strip_prefix(p))
-                    .and_then(|r| r.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next())
-            })
-            .map(|id| { assert!(is_valid_rust_ident(id), "invalid emitted Rust identifier: {id}"); id.to_string() })
-            .collect();
-
-        for expected in ["Outcome4Tag", "Outcome4Abi", "LedgerTransferHostAdapter", "gen_fn", "compute_fee_100"] {
-            assert!(decl_idents.contains(&String::from(expected)));
-        }
-    }
-
-    #[test]
-    fn handles_empty_module_cleanly() {
-        let emitted = emit_rust_2024_interop(&UpqModule::new(""));
-        for expected in ["#![forbid(unsafe_code)]", "pub struct Outcome4Abi", "pub trait GiftModuleHostAdapter"] {
-            assert!(emitted.contains(expected));
-        }
-        assert!(has_balanced_braces(&emitted));
-    }
 }

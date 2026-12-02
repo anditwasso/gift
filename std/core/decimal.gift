@@ -1,17 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.decimal — Exact fixed-scale Decimal<S<=18> arithmetic
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type DecimalHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Fixed-scale base-10 decimal representing mantissa * 10^(-scale), 0 <= scale <= 18.
+type Decimal {
+  mantissa: Int
+  scale: Int
 }
 
-port DecimalPort {
-  fn version() -> I64
-  fn check_ready(h: DecimalHandle) -> Bool
+/// Decomposed integer and fractional components of a Decimal value.
+type DecimalParts {
+  whole: Int
+  frac: Int
+  scale: Int
 }
 
-fn default_handle() -> DecimalHandle {
-  DecimalHandle { id: 1, epoch: 1 }
+/// Computes 10^exp for bounded decimal scale exponents 0 <= exp <= 18.
+fn pow10_i64(exp: Int) -> Int {
+  always valid_lo: exp >= 0
+  always valid_hi: exp <= 18
+  never negative_exp: exp < 0
+  never overflow_exp: exp > 18
+  bind res = when exp == 0 {
+    1
+  } else {
+    10 * pow10_i64(exp - 1)
+  }
+  keep positive_pow10: res >= 1
+  res
+}
+
+/// Constructs a scale-validated Decimal with 0 <= scale <= 18.
+fn decimal_new(mantissa: Int, scale: Int) -> Decimal {
+  always valid_scale_lo: scale >= 0
+  always valid_scale_hi: scale <= 18
+  never negative_scale: scale < 0
+  never excess_scale: scale > 18
+  bind d = Decimal { mantissa: mantissa, scale: scale }
+  keep scale_in_lo: d.scale >= 0
+  keep scale_in_hi: d.scale <= 18
+  d
+}
+
+/// Constructs a zero Decimal at the given scale.
+fn decimal_zero(scale: Int) -> Decimal {
+  always valid_scale_lo: scale >= 0
+  always valid_scale_hi: scale <= 18
+  bind d = Decimal { mantissa: 0, scale: scale }
+  keep is_zero: d.mantissa == 0
+  d
+}
+
+/// Negates a Decimal while preserving its scale.
+fn decimal_neg(d: Decimal) -> Decimal {
+  always valid_scale_lo: d.scale >= 0
+  always valid_scale_hi: d.scale <= 18
+  bind out = Decimal { mantissa: -d.mantissa, scale: d.scale }
+  keep same_scale: out.scale == d.scale
+  out
+}
+
+/// Adds two Decimals sharing an identical scale without precision loss.
+fn decimal_add_same_scale(a: Decimal, b: Decimal) -> Decimal {
+  always same_scale: a.scale == b.scale
+  always valid_scale_lo: a.scale >= 0
+  always valid_scale_hi: a.scale <= 18
+  bind out = Decimal { mantissa: a.mantissa + b.mantissa, scale: a.scale }
+  keep preserved_scale: out.scale == a.scale
+  out
+}
+
+/// Subtracts `b` from `a` where both share an identical scale.
+fn decimal_sub_same_scale(a: Decimal, b: Decimal) -> Decimal {
+  always same_scale: a.scale == b.scale
+  always valid_scale_lo: a.scale >= 0
+  always valid_scale_hi: a.scale <= 18
+  bind out = Decimal { mantissa: a.mantissa - b.mantissa, scale: a.scale }
+  keep preserved_scale: out.scale == a.scale
+  out
+}
+
+/// Scales a Decimal upward to `target_scale >= d.scale` without rounding.
+fn decimal_rescale_up(d: Decimal, target_scale: Int) -> Decimal {
+  always valid_lo: d.scale >= 0
+  always monotone_scale: target_scale >= d.scale
+  always bounded_target: target_scale <= 18
+  bind factor = pow10_i64(target_scale - d.scale)
+  bind out = Decimal { mantissa: d.mantissa * factor, scale: target_scale }
+  keep exact_target: out.scale == target_scale
+  out
+}
+
+/// Splits a Decimal into its truncated integer part and signed fractional mantissa.
+fn decimal_split_parts(d: Decimal) -> DecimalParts {
+  always valid_scale_lo: d.scale >= 0
+  always valid_scale_hi: d.scale <= 18
+  bind divisor = pow10_i64(d.scale)
+  bind whole = d.mantissa / divisor
+  bind frac = d.mantissa % divisor
+  bind parts = DecimalParts { whole: whole, frac: frac, scale: d.scale }
+  keep exact_reconstruct: parts.whole * divisor + parts.frac == d.mantissa
+  parts
 }

@@ -1,0 +1,35 @@
+%% Source: spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md + docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md
+flowchart TB
+    subgraph CALM["CALM 3-Tier Coordination &amp; Zero-Downtime EpochLens"]
+        direction LR
+        C0["Tier 0: 0-RTT Monotone<br/>Conflict-Free Replicated Ops<br/>Zero Coordination Barrier"]
+        C1["Tier 1: 0-RTT Escrow<br/>Local Bounded Quota Split<br/>Rebalance Only on Exhaustion"]
+        C2["Tier 2: &gt;= 1-RTT Barrier<br/>Non-Monotone Global State<br/>Explicit Consensus / Tx Lock"]
+        LENS["GSP2 EpochLens&lt;V1, V2&gt; (BLAKE3_keyed MAC)<br/>gift compat-check -&gt; CAS Hot Upgrade<br/>Fallback: Wasm-Det Cold Drain"]
+        C0 --> LENS
+        C1 --> LENS
+        C2 --> LENS
+    end
+
+    subgraph DDC["6-Way Cross-Architecture Diverse Double-Compiling (DDC)"]
+        direction LR
+        SRC["Self-Hosted Gift Compiler Source<br/>compiler/zone_a · zone_b · zone_c"]
+        SEED1["Diverse Seed A<br/>rustc (x86_64 Linux)"]
+        SEED2["Diverse Seed B<br/>Cranelift / Direct (AArch64 / RV64)"]
+        P1["Pass 1 Artifact<br/>Compiler Binary B1"]
+        P2["Pass 2 Artifact<br/>Compiler Binary B2"]
+        EQ["Bitwise SHA-256 Equality Gate (T0 / T2)<br/>SHA256(B1) == SHA256(B2)<br/>Refutes Trusting-Trust Backdoor"]
+
+        SRC --> SEED1 --> P1 --> EQ
+        SRC --> SEED2 --> P2 --> EQ
+    end
+
+    LENS -. "Deterministic Binary Provenance (T0-T3)" .-> EQ
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+
+    class C0,C1,LENS,EQ zoneA
+    class C2,SRC,P1,P2 zoneB
+    class SEED1,SEED2 zoneC

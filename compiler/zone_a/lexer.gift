@@ -1,11 +1,12 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Self-hosted Gift compiler module (ZoneA)
 /// Clean Spec v1.0 21-word deterministic token classification FSM
 
 type LexerState {
-  #1 pos: I64
-  #2 emitted: I64
-  #3 status: I64
-  #4 revision: I64
+  pos: I64
+  emitted: I64
+  status: I64
+  revision: I64
 }
 
 /// Rejects forbidden single-byte lexemes: semicolon (59) and at-sign (64).
@@ -49,4 +50,28 @@ fn lex_next(s: LexerState, b0: I64, b1: I64) -> LexerState {
   keep monotonic_pos: next.pos == s.pos + 1
   keep monotonic_rev: next.revision == s.revision + 1
   next
+}
+
+/// Payload-carrying token produced by the Stage-1 slice lexer.
+type Token =
+  | TokIdent(I64)
+  | TokInt(I64)
+  | TokOp(I64)
+  | TokEof
+
+/// Scans an ASCII byte slice and counts accepted non-whitespace lexemes (negative on forbidden lexeme).
+fn lex_program_bytes(src: [I64]) -> I64 {
+  bind count = 0
+  bind err = 0
+  bind n = len(src)
+  for i in 0..n {
+    bind b = src[i]
+    bind bad = is_forbidden_byte(b)
+    err = err | bad
+    bind cls = classify_byte(b)
+    when cls >= 2 {
+      count = count + 1
+    }
+  }
+  when err == 0 { count } else { -1 }
 }

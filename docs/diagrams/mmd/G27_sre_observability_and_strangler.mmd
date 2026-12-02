@@ -1,0 +1,29 @@
+%% Source: docs/guides/SECURITY_OPS_AND_SUPPLY_CHAIN.md + docs/guides/POLYGLOT_MIGRATION.md
+flowchart LR
+    subgraph SRE["Day-2 SRE Observability &amp; Graceful Shutdown"]
+        direction TB
+        RUN["Active Service (gift-ops)<br/>/livez · /readyz · /metrics<br/>GFTREC01 Deterministic Flight Recorder"]
+        TERM["SIGTERM Received<br/>Stop New Ingress · Drain In-Flight<br/>Shadow Replay Verification"]
+        EXIT["Zeroize SecretArena<br/>Deterministic _exit(0)<br/>Zero Tail-Latency Teardown"]
+        RUN --> TERM --> EXIT
+    end
+
+    subgraph MIG["Strangler Fig Legacy Migration"]
+        direction TB
+        LEG["Legacy System<br/>C / C++ / Rust / Go / Python"]
+        PORT["Zone C port + Panic Firewall<br/>Isolates High-Risk Core State Machine"]
+        GIFT["Zone A Gift Pure Core<br/>Verified Invariants + GFC3"]
+        SDK["giftc bindgen Output<br/>Native Rust / TS / Python / WIT SDK"]
+        LEG --> PORT --> GIFT --> SDK
+        SDK -. "Incremental Cutover" .-> LEG
+    end
+
+    GIFT -. "Production Telemetry &amp; Replay" .-> RUN
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+
+    class GIFT,EXIT zoneA
+    class RUN,TERM,SDK zoneB
+    class LEG,PORT zoneC

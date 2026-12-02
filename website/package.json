@@ -1,0 +1,18 @@
+{
+  "name": "gift-docs-site",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "VitePress bilingual documentation site and live Wasm playground host for Gift",
+  "license": "MPL-2.0",
+  "scripts": {
+    "prepare:site": "python3 scripts/prepare_site.py",
+    "docs:dev": "python3 scripts/prepare_site.py && vitepress dev",
+    "docs:build": "python3 scripts/prepare_site.py && vitepress build",
+    "docs:preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.3",
+    "vue": "^3.5.13"
+  }
+}

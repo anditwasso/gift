@@ -1,17 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.cbor — Canonical GFCBOR1 RFC 8949 CDE wire codec
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type CborHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `CborHeader`.
+type CborHeader {
+  major_type: Int
+  addl_info: Int
+  header_bytes: Int
+  arg_value: Int
 }
 
-port CborPort {
-  fn version() -> I64
-  fn check_ready(h: CborHandle) -> Bool
+/// Standard library type `CborFrame`.
+type CborFrame {
+  offset: Int
+  payload_len: Int
+  depth: Int
+  max_depth: Int
 }
 
-fn default_handle() -> CborHandle {
-  CborHandle { id: 1, epoch: 1 }
+/// Capability port `CborCodecPort`.
+port CborCodecPort {
+  /// Port operation `decode_header`.
+  fn decode_header(initial_byte: Int, arg: Int) -> CborHeader
+  /// Port operation `validate_canonical`.
+  fn validate_canonical(hdr: CborHeader) -> Bool
+  /// Port operation `enter_container`.
+  fn enter_container(frame: CborFrame) -> CborFrame
+}
+
+/// Extracts the 3-bit RFC 8949 major type (0..7) from the initial wire byte.
+fn cbor_major_type(initial_byte: Int) -> Int {
+  always byte_lo: initial_byte >= 0
+  always byte_hi: initial_byte <= 255
+  never out_of_byte: initial_byte > 255
+  bind mt = initial_byte / 32
+  keep mt_lo: mt >= 0
+  keep mt_hi: mt <= 7
+  mt
+}
+
+/// Extracts the 5-bit additional information field (0..31) from the initial wire byte.
+fn cbor_addl_info(initial_byte: Int) -> Int {
+  always byte_lo: initial_byte >= 0
+  always byte_hi: initial_byte <= 255
+  bind ai = initial_byte % 32
+  keep ai_lo: ai >= 0
+  keep ai_hi: ai <= 31
+  ai
+}
+
+/// Returns the argument byte width for additional info (0, 1, 2, 4, 8), or -1 if invalid/indefinite.
+fn cbor_arg_byte_width(addl_info: Int) -> Int {
+  always ai_lo: addl_info >= 0
+  always ai_hi: addl_info <= 31
+  when addl_info <= 23 {
+    0
+  } else when addl_info == 24 {
+    1
+  } else when addl_info == 25 {
+    2
+  } else when addl_info == 26 {
+    4
+  } else when addl_info == 27 {
+    8
+  } else {
+    -1
+  }
+}
+
+/// Returns true iff the additional info uses indefinite-length encoding (forbidden in CDE).
+fn cbor_is_indefinite_forbidden(addl_info: Int) -> Bool {
+  addl_info == 31
+}
+
+/// Validates RFC 8949 Section 4.2.1 preferred (minimal-width) integer serialization.
+fn cbor_is_canonical_arg(addl_info: Int, arg_value: Int) -> Bool {
+  when arg_value < 0 {
+    false
+  } else when addl_info <= 23 {
+    arg_value == addl_info
+  } else when addl_info == 24 {
+    when arg_value >= 24 { arg_value <= 255 } else { false }
+  } else when addl_info == 25 {
+    when arg_value >= 256 { arg_value <= 65535 } else { false }
+  } else when addl_info == 26 {
+    when arg_value >= 65536 { arg_value <= 4294967295 } else { false }
+  } else when addl_info == 27 {
+    arg_value >= 4294967296
+  } else {
+    false
+  }
+}
+
+/// Builds a validated CBOR header from an initial byte and decoded argument value.
+fn cbor_make_header(initial_byte: Int, arg_value: Int) -> CborHeader {
+  always byte_lo: initial_byte >= 0
+  always byte_hi: initial_byte <= 255
+  always non_neg_arg: arg_value >= 0
+  bind mt = cbor_major_type(initial_byte)
+  bind ai = cbor_addl_info(initial_byte)
+  bind width = cbor_arg_byte_width(ai)
+  always definite_width: width >= 0
+  never forbidden_indef: ai == 31
+  bind hdr = CborHeader {
+    major_type: mt,
+    addl_info: ai,
+    header_bytes: 1 + width,
+    arg_value: arg_value
+  }
+  keep valid_hdr_bytes: hdr.header_bytes >= 1
+  hdr
+}
+
+/// Enters a nested CBOR array/map container while enforcing maximum nesting depth.
+fn cbor_push_depth(frame: CborFrame) -> CborFrame {
+  always non_neg_depth: frame.depth >= 0
+  always within_limit: frame.depth < frame.max_depth
+  never exceeds_limit: frame.depth >= frame.max_depth
+  bind next = CborFrame {
+    offset: frame.offset,
+    payload_len: frame.payload_len,
+    depth: frame.depth + 1,
+    max_depth: frame.max_depth
+  }
+  keep depth_bounded: next.depth <= next.max_depth
+  next
+}
+
+/// Exits a nested CBOR container and decrements nesting depth.
+fn cbor_pop_depth(frame: CborFrame) -> CborFrame {
+  always positive_depth: frame.depth > 0
+  never underflow_depth: frame.depth <= 0
+  bind next = CborFrame {
+    offset: frame.offset,
+    payload_len: frame.payload_len,
+    depth: frame.depth - 1,
+    max_depth: frame.max_depth
+  }
+  keep non_neg_depth: next.depth >= 0
+  next
 }

@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "source_root": "/working_dir/c_b3247c47b179469f/clean_spec_v1",
-  "generated_at_utc": "2026-11-30T13:46:32Z",
-  "total_files": 25,
-  "total_bytes": 397595,
-  "bundle_sha256": "7c98b33181790c93c4c36839575aef15eab0120f30397597d3f02b6f4d71b43f",
+  "source_root": "spec",
+  "generated_at_utc": "2026-12-01T16:34:40Z",
+  "total_files": 32,
+  "total_bytes": 920259,
+  "bundle_sha256": "45cfc9b6fc5243e6a229dcbeb377a890f247d4532701e69709bb395b93b31679",
   "adaptations": [
     {
       "path": "machine/check_clean_spec.py",
@@ -14,78 +14,108 @@
   "files": [
     {
       "path": "00_CONSTITUTION_AND_BOUNDARIES.md",
-      "bytes": 22473,
-      "sha256": "9da8c690f2f8fe264a1c4173fab2fe3733e7d8ce714db52c81557994cf7be4df"
+      "bytes": 39163,
+      "sha256": "03eeeeffbee520853b914db5b2d1442caadd4133adc37759086f2899bce87d36"
+    },
+    {
+      "path": "01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md",
+      "bytes": 51803,
+      "sha256": "5aae169a028731757dabc093d85e5f5d947be8163d5a57565d726194bff90f99"
     },
     {
       "path": "01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
-      "bytes": 22238,
-      "sha256": "4a9b35402e37086cf8f89ed1c980e60c86e2a6e35f75ede36e8394627883e657"
+      "bytes": 37557,
+      "sha256": "0fc504b1fdeda90a4fc8c3618e54005122671fe13f86e67db4afb167a63c1f6d"
+    },
+    {
+      "path": "02_OPERATIONAL_AND_COST_SEMANTICS.md",
+      "bytes": 27453,
+      "sha256": "035a3896cd4409d53518f691218901b97b5ba35eae4919396a5c70b2b4c9b125"
     },
     {
       "path": "02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md",
-      "bytes": 18060,
-      "sha256": "2bd0b50337146a647f036876a55ec7e84a23314ac3c123bb8569f9480584a76a"
+      "bytes": 31989,
+      "sha256": "79f10fc1d7d8e4623766404449d5be065956493cf0e06a04238c697eb1cba991"
+    },
+    {
+      "path": "03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md",
+      "bytes": 36008,
+      "sha256": "94bd237e298f825e51e8a2f09b77e97a7f57190de235f94740dd981fe3574144"
     },
     {
       "path": "03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md",
-      "bytes": 17200,
-      "sha256": "95a0641e66e825a59cc9a6c2ab3d805eb3a7be45929b5a1f123dc6edcb3da2d5"
+      "bytes": 30905,
+      "sha256": "649428ff01f18926073b151072fef9786fab4bbb4aa321949b638faf5b680e32"
+    },
+    {
+      "path": "04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md",
+      "bytes": 36426,
+      "sha256": "aff73f3a0d75455513d25900f4e6bdf5eb113362190994539a8c7e2c459b0ea8"
     },
     {
       "path": "04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md",
-      "bytes": 12689,
-      "sha256": "05732974649c17a3c074113c87b8b8b363fcf8c3cd02006d9add23e39c9794f5"
+      "bytes": 26717,
+      "sha256": "67c14c059e05c2dd18b0111cbf6fa3328232966aee805986cf935333c27d1535"
     },
     {
       "path": "05_DIRECT_IR_BACKENDS_AND_ABI.md",
-      "bytes": 12373,
-      "sha256": "b456d04040a6a27b7adaf82f442c463b05b63ccf4761b6668de43acee3f33129"
+      "bytes": 33625,
+      "sha256": "874ffef1497f3f3a864a7d5d67cc1bc987706dbed96c39a82c019682a6df605d"
     },
     {
       "path": "06_VERIFICATION_AND_WALL2_TCB.md",
-      "bytes": 13089,
-      "sha256": "d3c32344b36d9a65473d79bd830ea777f8e3b86972ee425489baad85dd4f08da"
+      "bytes": 30054,
+      "sha256": "dced924fcf03cfd8ea6df85ba6185154eb08b72ade278b2dcf99b829e0e76075"
     },
     {
       "path": "07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md",
-      "bytes": 12903,
-      "sha256": "ed38f9578dec9d864626c353353d74ac1eb24a661985866c17a76041764f8a61"
+      "bytes": 30633,
+      "sha256": "5248a4e781c1b68029b7d372a763bc92641ea379a155a37d5037e711c6c279cd"
     },
     {
       "path": "08_TOOLCHAIN_TESTING_LSP_AND_PKG.md",
-      "bytes": 9165,
-      "sha256": "76cae2b8c59f1070c8028a8cb68be6c50d5792e616e55c7e8e843f13521830be"
+      "bytes": 21585,
+      "sha256": "d81224a2382a51a95cd58dd0e7f3de8fddd633c6350418ed31a1fb85ff6d0804"
     },
     {
       "path": "09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md",
-      "bytes": 13062,
-      "sha256": "31ac924ad09f766d5893a4e1a6cf311d6547ba2dbef57439a5d185c0830e9a2f"
+      "bytes": 16441,
+      "sha256": "af61daab2e186b5439ac52f0f24abd2bdf1dd665bdc35513c6d18f987cf9457e"
+    },
+    {
+      "path": "README.md",
+      "bytes": 10001,
+      "sha256": "b23fce9126b4fe1ce6e328263966c0ce18d1cd066408f10108eed8217c94f55e"
     },
     {
       "path": "appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md",
-      "bytes": 6368,
-      "sha256": "b00d1ff7332f1fca2c2587acf8b2deacd7e8104f40cab799aa3683e8c66a7aa6"
+      "bytes": 20668,
+      "sha256": "0797a24088d9e12737e1c04c2947f3acfcbd8335d74dd92288064358dd79618a"
     },
     {
       "path": "appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md",
-      "bytes": 7601,
-      "sha256": "0b2c0251cac07c15fa6c4cbdf46b1a12ad51066a800da2faa3b390187eb8a3b6"
+      "bytes": 8787,
+      "sha256": "a8d41c09324a94392406ddb03b5a13fbe9009f16cea8dace1eb02c81deeab6f3"
     },
     {
       "path": "appendices/C_REPO_REALITY_DELTA_94D27B90.md",
-      "bytes": 3978,
-      "sha256": "2f1448c5a19c108b7ac715a8edd90361199ce0f4d1480133cefeb019db2e10ee"
+      "bytes": 6996,
+      "sha256": "cd64c94cda2c58063a065d6d17022a54ecab58f4d485af948a7bd29b17303af4"
+    },
+    {
+      "path": "causal_quadruple.schema.json",
+      "bytes": 20714,
+      "sha256": "f4f399ca2501d35d6c664164c8095a31987d981f0ae971c5437d5598d2a47a1e"
     },
     {
       "path": "machine/check_clean_spec.py",
-      "bytes": 21117,
-      "sha256": "306adb4550655de2c789c45cd0f33d1a66d194482dd524aa1291f3ff7605d81e"
+      "bytes": 20805,
+      "sha256": "0c77903f426e8c5e1322a45d0497106ea7ae9bfdf1ee0ddc66d02a7f6049de36"
     },
     {
       "path": "machine/diagnostics_v1.json",
-      "bytes": 16774,
-      "sha256": "f7e409b541f2abbb54c83d9c825682ed9ab65c340ac1a17a54f4e8ac8d9eba78"
+      "bytes": 32838,
+      "sha256": "e7843f751866a60778b08ed50364b2b3d76e255ed88967f3d956e162cf5908cd"
     },
     {
       "path": "machine/grammar_21word.ebnf",
@@ -94,8 +124,8 @@
     },
     {
       "path": "machine/proof_registry_v1.json",
-      "bytes": 25091,
-      "sha256": "89ba81f1609e6f7b1bbdbf75206d9076641ee670ef36842eb08ac78b554c557e"
+      "bytes": 26205,
+      "sha256": "c2a87b877eb611a26243ac3b1102bc91e2c8c862015626993d2b6094f8dfb6bf"
     },
     {
       "path": "machine/redteam_64_manifest.json",
@@ -104,28 +134,28 @@
     },
     {
       "path": "machine/repo_fused/contracts_index.json",
-      "bytes": 1572,
-      "sha256": "247f56c779b09eacf8028dfcf1a526850215ee6a69e301b13227ea50021e9977"
+      "bytes": 1589,
+      "sha256": "0de1514116c7e90efbc8c281c6fe21721b79c498ff57fe99b823db477b1d9503"
     },
     {
       "path": "machine/repo_fused/repo_diagnostics_crosswalk.json",
-      "bytes": 56788,
-      "sha256": "b9821e56f4120d1cc6af21aa6aca5b553b2b22eaf996e16bf97146feeedce793"
+      "bytes": 56805,
+      "sha256": "c8fb74f7893af099206754df3d7bf4cdd764cb283aa14a7484b67ea14d3245c1"
     },
     {
       "path": "machine/repo_fused/repo_extra_anchors.json",
-      "bytes": 4039,
-      "sha256": "fbfe46a8c205b8e366ec2f9a24a18d0fe65d2d0b3ac59c1213af482557e43fbd"
+      "bytes": 4056,
+      "sha256": "29ff314d58573bd639c85c27f4130c415a27a3e84114929e24f58869a6dda048"
     },
     {
       "path": "machine/repo_fused/repo_governance_fusion.json",
-      "bytes": 7708,
-      "sha256": "ca78c366ee08aa08962ad2b1b719118be7299db16faa8f167297fe832f0bc232"
+      "bytes": 7725,
+      "sha256": "638b7e475dfd06f3e4476bfabcd4945128222268ae4c6da1779bd9a3e1d41aa4"
     },
     {
       "path": "machine/repo_fused/stdlib_58_manifest.json",
-      "bytes": 37022,
-      "sha256": "5b9135f4ea8e43ca46ae4b6d94db33d8df5d00a4c1a63c7ce9d7dbe39902a97c"
+      "bytes": 37039,
+      "sha256": "0795e73ad40a771484e9ce314cf1689d2f74b17bf1c5ba53c2fa2bcb835a3bce"
     },
     {
       "path": "machine/upq_spine_v1.json",
@@ -136,6 +166,12 @@
       "path": "machine/wire_protocols_v1.json",
       "bytes": 21384,
       "sha256": "4ccae587ed086aeb8f179da10fe97d74460be22cf98e52a74aaf5eb882f469b5"
+    },
+    {
+      "path": "rust2024_zone_abc_matrix.json",
+      "bytes": 159387,
+      "sha256": "c46542b7cde63c8d0243772b9f9b4a264daf5167d5855555ceff06f7d6e0370f"
     }
-  ]
+  ],
+  "file_count": 32
 }

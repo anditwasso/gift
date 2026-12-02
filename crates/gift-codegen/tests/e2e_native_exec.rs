@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! End-to-end native & Wasm-Det codegen integration tests for `UpqModule`.
 //!
 //! Builds a real `gift_ir::module::UpqModule` (`fn main() -> I64 { 20 + 22 }`)
@@ -90,7 +91,10 @@ fn build_add_20_22_module() -> UpqModule {
     );
 
     let arena = builder.finish(MAIN_FN_ID, 0);
-    assert!(arena.validate(), "constructed UpqFunctionArena must pass structural validation");
+    assert!(
+        arena.validate(),
+        "constructed UpqFunctionArena must pass structural validation"
+    );
 
     module.fn_sigs.push(IrFnSig {
         fn_def_id: MAIN_FN_ID,
@@ -125,7 +129,10 @@ fn e2e_upq_to_linux_elf64_valid_header_and_machine() {
     let elf = compile_upq_to_linux_elf64(&module)
         .expect("compile_upq_to_linux_elf64 should emit a valid ELF64 binary");
 
-    assert!(elf.len() >= 120, "ELF64 image must include 64B ehdr + 56B phdr + code");
+    assert!(
+        elf.len() >= 120,
+        "ELF64 image must include 64B ehdr + 56B phdr + code"
+    );
     assert_eq!(&elf[0..4], b"\x7fELF", "ELF magic bytes mismatch");
     assert_eq!(elf[4], 2, "ELF class must be ELFCLASS64 (2)");
     assert_eq!(elf[5], 1, "ELF data encoding must be little-endian (1)");
@@ -139,7 +146,10 @@ fn e2e_upq_to_linux_elf64_valid_header_and_machine() {
     let e_entry = u64::from_le_bytes([
         elf[24], elf[25], elf[26], elf[27], elf[28], elf[29], elf[30], elf[31],
     ]);
-    assert!(e_entry >= 0x0040_0000, "ELF e_entry must point into loadable virtual address space");
+    assert!(
+        e_entry >= 0x0040_0000,
+        "ELF e_entry must point into loadable virtual address space"
+    );
 }
 
 #[test]
@@ -148,19 +158,35 @@ fn e2e_upq_to_windows_pe64_valid_headers_and_kernel32_imports() {
     let pe = compile_upq_to_windows_pe64(&module)
         .expect("compile_upq_to_windows_pe64 should emit a valid PE32+ executable");
 
-    assert!(pe.len() >= 0x100, "PE32+ image must contain DOS, COFF, Optional, and section headers");
+    assert!(
+        pe.len() >= 0x100,
+        "PE32+ image must contain DOS, COFF, Optional, and section headers"
+    );
     assert_eq!(&pe[0..2], b"MZ", "DOS header magic must be MZ");
 
     let pe_off = u32::from_le_bytes([pe[0x3C], pe[0x3D], pe[0x3E], pe[0x3F]]) as usize;
-    assert!(pe_off + 26 <= pe.len(), "e_lfanew must point inside PE image");
-    assert_eq!(&pe[pe_off..pe_off + 4], b"PE\0\0", "NT signature must be PE\\0\\0");
+    assert!(
+        pe_off + 26 <= pe.len(),
+        "e_lfanew must point inside PE image"
+    );
+    assert_eq!(
+        &pe[pe_off..pe_off + 4],
+        b"PE\0\0",
+        "NT signature must be PE\\0\\0"
+    );
 
     let machine = u16::from_le_bytes([pe[pe_off + 4], pe[pe_off + 5]]);
-    assert_eq!(machine, 0x8664, "COFF Machine must be IMAGE_FILE_MACHINE_AMD64 (0x8664)");
+    assert_eq!(
+        machine, 0x8664,
+        "COFF Machine must be IMAGE_FILE_MACHINE_AMD64 (0x8664)"
+    );
 
     let opt_off = pe_off + 24;
     let opt_magic = u16::from_le_bytes([pe[opt_off], pe[opt_off + 1]]);
-    assert_eq!(opt_magic, 0x020B, "Optional header magic must be PE32+ (0x020B)");
+    assert_eq!(
+        opt_magic, 0x020B,
+        "Optional header magic must be PE32+ (0x020B)"
+    );
 
     assert!(
         contains_ascii_case_insensitive(&pe, b"kernel32.dll"),
@@ -186,9 +212,16 @@ fn e2e_upq_to_wasm_det_valid_v1_module() {
     let wasm = compile_module_wasm32(&module)
         .expect("compile_module_wasm32 should emit a valid Wasm-Det v1 module");
 
-    assert!(wasm.len() >= 8, "Wasm-Det binary must contain 8-byte header");
+    assert!(
+        wasm.len() >= 8,
+        "Wasm-Det binary must contain 8-byte header"
+    );
     assert_eq!(&wasm[0..4], b"\0asm", "Wasm magic bytes must be \\0asm");
-    assert_eq!(&wasm[4..8], &1u32.to_le_bytes(), "Wasm binary version must be 1");
+    assert_eq!(
+        &wasm[4..8],
+        &1u32.to_le_bytes(),
+        "Wasm binary version must be 1"
+    );
     assert!(
         contains_subslice(&wasm, b"main"),
         "Wasm-Det module must export the main entry function"

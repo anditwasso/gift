@@ -1,17 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.ai — Untrusted<AgentProposal> AI orchestration port
 /// Zone: ZoneC | Capability: AllowAi
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type AiHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `AiBudget`.
+type AiBudget {
+  max_tokens: Int
+  used_tokens: Int
+  max_cost_micros: Int
+  used_cost_micros: Int
 }
 
+/// Standard library type `AgentProposal`.
+type AgentProposal {
+  proposal_id: Int
+  model_tier: Int
+  confidence_bps: Int
+  token_cost: Int
+  taint_verified: Int
+  human_approved: Int
+}
+
+/// Standard library type `AiDecision`.
+type AiDecision {
+  allowed: Bool
+  remaining_tokens: Int
+  reason_code: Int
+}
+
+/// Capability port `AiPort`.
 port AiPort {
-  fn version() -> I64
-  fn check_ready(h: AiHandle) -> Bool
+  /// Port operation `propose`.
+  fn propose(model_tier: Int, prompt_hash: Int) -> AgentProposal
+  /// Port operation `verify_proposal`.
+  fn verify_proposal(p: AgentProposal) -> Bool
+  /// Port operation `remaining_budget`.
+  fn remaining_budget(session_id: Int) -> AiBudget
+  /// Port operation `revoke_session`.
+  fn revoke_session(session_id: Int) -> Bool
 }
 
-fn default_handle() -> AiHandle {
-  AiHandle { id: 1, epoch: 1 }
+/// Returns true iff the proposal passed taint verification and meets the confidence floor.
+fn is_proposal_trusted(p: AgentProposal, min_confidence_bps: Int) -> Bool {
+  always valid_floor_lo: min_confidence_bps >= 0
+  always valid_floor_hi: min_confidence_bps <= 10000
+  when p.taint_verified != 1 {
+    false
+  } else when p.confidence_bps < min_confidence_bps {
+    false
+  } else when p.token_cost < 0 {
+    false
+  } else {
+    true
+  }
+}
+
+/// Returns true iff the budget can absorb the requested token and cost amounts.
+fn has_budget(b: AiBudget, req_tokens: Int, req_cost_micros: Int) -> Bool {
+  always non_neg_req_tokens: req_tokens >= 0
+  always non_neg_req_cost: req_cost_micros >= 0
+  when b.used_tokens + req_tokens > b.max_tokens {
+    false
+  } else when b.used_cost_micros + req_cost_micros > b.max_cost_micros {
+    false
+  } else {
+    true
+  }
+}
+
+/// Consumes tokens and cost from an AI budget while enforcing hard ceiling invariants.
+fn consume_budget(b: AiBudget, req_tokens: Int, req_cost_micros: Int) -> AiBudget {
+  always non_neg_used_tokens: b.used_tokens >= 0
+  always non_neg_used_cost: b.used_cost_micros >= 0
+  always non_neg_req_tokens: req_tokens >= 0
+  always non_neg_req_cost: req_cost_micros >= 0
+  always within_token_cap: b.used_tokens + req_tokens <= b.max_tokens
+  always within_cost_cap: b.used_cost_micros + req_cost_micros <= b.max_cost_micros
+  never token_overrun: b.used_tokens + req_tokens > b.max_tokens
+  never cost_overrun: b.used_cost_micros + req_cost_micros > b.max_cost_micros
+  bind next = AiBudget {
+    max_tokens: b.max_tokens,
+    used_tokens: b.used_tokens + req_tokens,
+    max_cost_micros: b.max_cost_micros,
+    used_cost_micros: b.used_cost_micros + req_cost_micros
+  }
+  keep bounded_tokens: next.used_tokens <= next.max_tokens
+  keep bounded_cost: next.used_cost_micros <= next.max_cost_micros
+  next
+}
+
+/// Returns true iff the proposal requires explicit human approval before execution.
+fn requires_human_gate(p: AgentProposal, auto_approve_bps: Int) -> Bool {
+  always valid_auto_lo: auto_approve_bps >= 0
+  always valid_auto_hi: auto_approve_bps <= 10000
+  when p.human_approved == 1 {
+    false
+  } else when p.confidence_bps >= auto_approve_bps {
+    p.taint_verified != 1
+  } else {
+    true
+  }
+}
+
+/// Evaluates an untrusted agent proposal against trust floor and budget limits.
+/// Reason codes: 0 = Allowed, 1 = UntrustedOrLowConfidence, 2 = BudgetExceeded.
+fn evaluate_proposal(p: AgentProposal, b: AiBudget, min_confidence_bps: Int, cost_micros: Int) -> AiDecision {
+  always valid_floor: min_confidence_bps >= 0
+  always non_neg_cost: cost_micros >= 0
+  always non_neg_cap: b.max_tokens >= b.used_tokens
+  bind rem = b.max_tokens - b.used_tokens
+  when is_proposal_trusted(p, min_confidence_bps) {
+    when has_budget(b, p.token_cost, cost_micros) {
+      AiDecision {
+        allowed: true,
+        remaining_tokens: rem - p.token_cost,
+        reason_code: 0
+      }
+    } else {
+      AiDecision {
+        allowed: false,
+        remaining_tokens: rem,
+        reason_code: 2
+      }
+    }
+  } else {
+    AiDecision {
+      allowed: false,
+      remaining_tokens: rem,
+      reason_code: 1
+    }
+  }
 }

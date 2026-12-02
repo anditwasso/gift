@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Frozen 16-byte `UpqNode` GPQ-SSA spine, 9-table SoA `UpqFunctionArena`,
 //! and `S4` `UpqViewV1` (208B) layout.
 //!
@@ -19,12 +20,16 @@ macro_rules! define_u32_id {
             impl $name {
                 /// Sentinel value denoting absence.
                 pub const NONE: Self = Self(u32::MAX);
+                /// Returns `true` if this handle is the `NONE` sentinel.
                 #[must_use]
                 pub const fn is_none(self) -> bool { self.0 == u32::MAX }
+                /// Returns `true` if this handle refers to a valid slot.
                 #[must_use]
                 pub const fn is_some(self) -> bool { self.0 != u32::MAX }
+                /// Returns the raw `u32` handle value.
                 #[must_use]
                 pub const fn raw(self) -> u32 { self.0 }
+                /// Returns the handle index as a `usize`.
                 #[must_use]
                 pub const fn index(self) -> usize { self.0 as usize }
             }
@@ -79,7 +84,41 @@ macro_rules! define_opcodes {
         const OP_TABLE: [OpMeta; UPQ_OPCODE_COUNT] = [
             $( OpMeta { op: OpCode::$variant, name: stringify!($variant), flags: $flags }, )*
         ];
+
+        /// Canonical ordered table of all 101 frozen `GPQ-SSA` opcodes (`0x00..=0x64`).
+        pub const ALL_OPCODES: [OpCode; 101] = [
+            $( OpCode::$variant, )*
+        ];
     };
+}
+
+/// Pairwise-disjoint 12-family algebraic MECE partition of all 101 frozen `OpCode` variants.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum OpCodeFamily {
+    /// Integer arithmetic opcodes (`IAdd`, `ISub`, `IMul`, `IDivS`, `IDivU`, `IRemS`, `IRemU`, `INeg`).
+    Arithmetic,
+    /// IEEE-754 floating-point arithmetic opcodes (`FAdd`, `FSub`, `FMul`, `FDiv`, `FNeg`, `FRem`).
+    Float,
+    /// Bitwise and shift opcodes (`BitAnd`, `BitOr`, `BitXor`, `BitNot`, `Shl`, `ShrU`, `ShrS`).
+    BitwiseShift,
+    /// Scalar comparison and conditional selection opcodes (`ICmp`, `FCmp`, `Select`).
+    ComparisonSelect,
+    /// Scalar width, sign, bitcast, and int/float conversion opcodes (`SExt`, `ZExt`, `Trunc`, `BitCast`, `IntToFloat`, `FloatToInt`).
+    ConversionCast,
+    /// SSA parameters, phi merges, calls, and control-flow terminators (`Param`, `Phi`, `Jump`, `Branch`, `Switch`, `Return`, `Call`, `TailCall`, `CallIndirect`, `Trap`, `Unreachable`).
+    ControlFlow,
+    /// Stack/heap memory, address calculation, NLL borrows, and Perceus RC/reuse opcodes (`StackSlot`, `Load`, `Store`, `FieldAddr`, `IndexAddr`, `BorrowShared`, `BorrowMut`, `EndLoan`, `Alloc`, `Dup`, `Drop`, `DropReuse`, `ReuseConstruct`, `CowCheck`, `MemCopy`).
+    MemoryPerceus,
+    /// Aggregate tuple/struct/enum/array/slice and closure opcodes (`TupleNew`, `TupleProj`, `StructNew`, `StructProj`, `EnumNew`, `EnumTag`, `EnumPayload`, `ArrayNew`, `SliceNew`, `SliceLen`, `SliceGet`, `SliceSet`, `ClosureNew`, `ClosureEnv`).
+    AggregateClosure,
+    /// Algebraic effects, evidence vectors, contracts, AARA cost, and zone bridges (`EffPerform`, `EffHandle`, `EffResume`, `EffAbort`, `EvidenceGet`, `EvidencePush`, `EvidencePop`, `Assert`, `Assume`, `ProofWitness`, `GhostEval`, `CostTick`, `PotentialShift`, `ZoneBridge`).
+    EffectContractCost,
+    /// Memory ordering fences and epoch synchronization barriers (`Fence`, `EpochBarrier`).
+    ConcurrencyBarrier,
+    /// SIMD / vector lane splat, memory, binary, reduction, and shuffle opcodes (`VecSplat`, `VecLoad`, `VecStore`, `VecBinOp`, `VecReduce`, `VecShuffle`).
+    SimdVector,
+    /// No-op, scalar/symbol/zero constants, and constant-time primitives (`Nop`, `ConstInt`, `ConstFloat`, `ConstBool`, `ConstSym`, `ConstUnit`, `ZeroInit`, `CtDeclassify`, `CtSelect`).
+    SystemConstant,
 }
 
 define_opcodes! {
@@ -196,10 +235,26 @@ define_opcodes! {
 
 const _: () = {
     let mut i = 0;
+    let mut counts = [0usize; 12];
     while i < UPQ_OPCODE_COUNT {
         assert!(OP_TABLE[i].op as usize == i);
+        assert!(ALL_OPCODES[i] as usize == i);
+        let f = ALL_OPCODES[i].family() as usize;
+        counts[f] += 1;
         i += 1;
     }
+    assert!(counts[OpCodeFamily::Arithmetic as usize] == 8);
+    assert!(counts[OpCodeFamily::Float as usize] == 6);
+    assert!(counts[OpCodeFamily::BitwiseShift as usize] == 7);
+    assert!(counts[OpCodeFamily::ComparisonSelect as usize] == 3);
+    assert!(counts[OpCodeFamily::ConversionCast as usize] == 6);
+    assert!(counts[OpCodeFamily::ControlFlow as usize] == 11);
+    assert!(counts[OpCodeFamily::MemoryPerceus as usize] == 15);
+    assert!(counts[OpCodeFamily::AggregateClosure as usize] == 14);
+    assert!(counts[OpCodeFamily::EffectContractCost as usize] == 14);
+    assert!(counts[OpCodeFamily::ConcurrencyBarrier as usize] == 2);
+    assert!(counts[OpCodeFamily::SimdVector as usize] == 6);
+    assert!(counts[OpCodeFamily::SystemConstant as usize] == 9);
 };
 
 /// Backwards-compatible alias for [`OpCode`].
@@ -212,24 +267,152 @@ impl OpCode {
     /// Decodes a raw `u8` opcode, returning `None` for reserved slots `0x65..=0xFF`.
     #[must_use]
     pub const fn from_u8(raw: u8) -> Option<Self> {
-        if (raw as usize) < UPQ_OPCODE_COUNT { Some(OP_TABLE[raw as usize].op) } else { None }
+        if (raw as usize) < UPQ_OPCODE_COUNT {
+            Some(OP_TABLE[raw as usize].op)
+        } else {
+            None
+        }
     }
 
     /// Returns the frozen `u8` opcode discriminant (`0x00..=0x64`).
     #[must_use]
-    pub const fn as_u8(self) -> u8 { self as u8 }
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
 
     /// Returns the canonical mnemonic name matching `spec/machine/upq_spine_v1.json`.
     #[must_use]
-    pub const fn name(self) -> &'static str { OP_TABLE[self as usize].name }
+    pub const fn name(self) -> &'static str {
+        OP_TABLE[self as usize].name
+    }
 
     /// Returns `true` if this opcode terminates a basic block's control flow.
     #[must_use]
-    pub const fn is_terminator(self) -> bool { (OP_TABLE[self as usize].flags & OP_TERM) != 0 }
+    pub const fn is_terminator(self) -> bool {
+        (OP_TABLE[self as usize].flags & OP_TERM) != 0
+    }
 
     /// Returns `true` if this opcode is referentially transparent (non-trapping, pure).
     #[must_use]
-    pub const fn is_pure(self) -> bool { (OP_TABLE[self as usize].flags & OP_PURE) != 0 }
+    pub const fn is_pure(self) -> bool {
+        (OP_TABLE[self as usize].flags & OP_PURE) != 0
+    }
+
+    /// Returns the pairwise-disjoint algebraic [`OpCodeFamily`] for this opcode.
+    ///
+    /// Exhaustively matches all 101 frozen [`OpCode`] variants without a wildcard arm so
+    /// the Rust compiler enforces completeness and disjointness at compile time.
+    #[must_use]
+    pub const fn family(self) -> OpCodeFamily {
+        match self {
+            Self::IAdd
+            | Self::ISub
+            | Self::IMul
+            | Self::IDivS
+            | Self::IDivU
+            | Self::IRemS
+            | Self::IRemU
+            | Self::INeg => OpCodeFamily::Arithmetic,
+
+            Self::FAdd | Self::FSub | Self::FMul | Self::FDiv | Self::FNeg | Self::FRem => {
+                OpCodeFamily::Float
+            }
+
+            Self::BitAnd
+            | Self::BitOr
+            | Self::BitXor
+            | Self::BitNot
+            | Self::Shl
+            | Self::ShrU
+            | Self::ShrS => OpCodeFamily::BitwiseShift,
+
+            Self::ICmp | Self::FCmp | Self::Select => OpCodeFamily::ComparisonSelect,
+
+            Self::SExt
+            | Self::ZExt
+            | Self::Trunc
+            | Self::BitCast
+            | Self::IntToFloat
+            | Self::FloatToInt => OpCodeFamily::ConversionCast,
+
+            Self::Param
+            | Self::Phi
+            | Self::Jump
+            | Self::Branch
+            | Self::Switch
+            | Self::Return
+            | Self::Call
+            | Self::TailCall
+            | Self::CallIndirect
+            | Self::Trap
+            | Self::Unreachable => OpCodeFamily::ControlFlow,
+
+            Self::StackSlot
+            | Self::Load
+            | Self::Store
+            | Self::FieldAddr
+            | Self::IndexAddr
+            | Self::BorrowShared
+            | Self::BorrowMut
+            | Self::EndLoan
+            | Self::Alloc
+            | Self::Dup
+            | Self::Drop
+            | Self::DropReuse
+            | Self::ReuseConstruct
+            | Self::CowCheck
+            | Self::MemCopy => OpCodeFamily::MemoryPerceus,
+
+            Self::TupleNew
+            | Self::TupleProj
+            | Self::StructNew
+            | Self::StructProj
+            | Self::EnumNew
+            | Self::EnumTag
+            | Self::EnumPayload
+            | Self::ArrayNew
+            | Self::SliceNew
+            | Self::SliceLen
+            | Self::SliceGet
+            | Self::SliceSet
+            | Self::ClosureNew
+            | Self::ClosureEnv => OpCodeFamily::AggregateClosure,
+
+            Self::EffPerform
+            | Self::EffHandle
+            | Self::EffResume
+            | Self::EffAbort
+            | Self::EvidenceGet
+            | Self::EvidencePush
+            | Self::EvidencePop
+            | Self::Assert
+            | Self::Assume
+            | Self::ProofWitness
+            | Self::GhostEval
+            | Self::CostTick
+            | Self::PotentialShift
+            | Self::ZoneBridge => OpCodeFamily::EffectContractCost,
+
+            Self::Fence | Self::EpochBarrier => OpCodeFamily::ConcurrencyBarrier,
+
+            Self::VecSplat
+            | Self::VecLoad
+            | Self::VecStore
+            | Self::VecBinOp
+            | Self::VecReduce
+            | Self::VecShuffle => OpCodeFamily::SimdVector,
+
+            Self::Nop
+            | Self::ConstInt
+            | Self::ConstFloat
+            | Self::ConstBool
+            | Self::ConstSym
+            | Self::ConstUnit
+            | Self::ZeroInit
+            | Self::CtDeclassify
+            | Self::CtSelect => OpCodeFamily::SystemConstant,
+        }
+    }
 
     /// Returns the opcode family name from `spec/machine/upq_spine_v1.json`.
     #[must_use]
@@ -294,21 +477,45 @@ impl NodeMeta {
         Self((zone as u8) | ((unwind as u8) << 2) | ((mult as u8) << 4) | ((enc as u8) << 6))
     }
 
+    /// Constructs a [`NodeMeta`] from a raw packed byte.
     #[must_use]
-    pub const fn from_raw(raw: u8) -> Self { Self(raw) }
+    pub const fn from_raw(raw: u8) -> Self {
+        Self(raw)
+    }
+    /// Returns the raw packed `u8` representation.
     #[must_use]
-    pub const fn raw(self) -> u8 { self.0 }
+    pub const fn raw(self) -> u8 {
+        self.0
+    }
+    /// Extracts the [`ZoneTag`] field from the packed metadata.
     #[must_use]
-    pub const fn zone(self) -> ZoneTag { ZoneTag::from_bits(self.0 & Self::ZONE_MASK) }
+    pub const fn zone(self) -> ZoneTag {
+        ZoneTag::from_bits(self.0 & Self::ZONE_MASK)
+    }
+    /// Extracts the [`UnwindTier`] field from the packed metadata.
     #[must_use]
-    pub const fn unwind_tier(self) -> UnwindTier { UnwindTier::from_bits((self.0 & Self::UNWIND_MASK) >> 2) }
+    pub const fn unwind_tier(self) -> UnwindTier {
+        UnwindTier::from_bits((self.0 & Self::UNWIND_MASK) >> 2)
+    }
+    /// Extracts the [`MultGrade`] field from the packed metadata.
     #[must_use]
-    pub const fn mult_grade(self) -> MultGrade { MultGrade::from_bits((self.0 & Self::MULT_MASK) >> 4) }
+    pub const fn mult_grade(self) -> MultGrade {
+        MultGrade::from_bits((self.0 & Self::MULT_MASK) >> 4)
+    }
+    /// Extracts the [`OperandEnc`] field from the packed metadata.
     #[must_use]
-    pub const fn operand_enc(self) -> OperandEnc { OperandEnc::from_bits((self.0 & Self::OPERAND_ENC_MASK) >> 6) }
+    pub const fn operand_enc(self) -> OperandEnc {
+        OperandEnc::from_bits((self.0 & Self::OPERAND_ENC_MASK) >> 6)
+    }
+    /// Unpacks all four metadata fields as `(ZoneTag, UnwindTier, MultGrade, OperandEnc)`.
     #[must_use]
     pub const fn unpack(self) -> (ZoneTag, UnwindTier, MultGrade, OperandEnc) {
-        (self.zone(), self.unwind_tier(), self.mult_grade(), self.operand_enc())
+        (
+            self.zone(),
+            self.unwind_tier(),
+            self.mult_grade(),
+            self.operand_enc(),
+        )
     }
 }
 
@@ -339,22 +546,45 @@ impl NodeFlags {
     /// Bitmask of all 15 defined non-reserved flags (`0x7FFF`).
     pub const VALID_MASK: u16 = 0x7FFF;
 
+    /// Constructs [`NodeFlags`] from a raw `u16` if no reserved bits are set.
     #[must_use]
     pub const fn from_raw(raw: u16) -> Option<Self> {
-        if (raw & Self::RESERVED_ZERO) != 0 { None } else { Some(Self(raw)) }
+        if (raw & Self::RESERVED_ZERO) != 0 {
+            None
+        } else {
+            Some(Self(raw))
+        }
     }
+    /// Returns the raw `u16` bitmask.
     #[must_use]
-    pub const fn raw(self) -> u16 { self.0 }
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+    /// Returns `true` if no reserved flag bits are set.
     #[must_use]
-    pub const fn is_valid(self) -> bool { (self.0 & Self::RESERVED_ZERO) == 0 }
+    pub const fn is_valid(self) -> bool {
+        (self.0 & Self::RESERVED_ZERO) == 0
+    }
+    /// Returns `true` if all bits in `mask` are set.
     #[must_use]
-    pub const fn contains(self, mask: u16) -> bool { (self.0 & mask) == mask }
+    pub const fn contains(self, mask: u16) -> bool {
+        (self.0 & mask) == mask
+    }
+    /// Returns a copy with the valid bits in `mask` set.
     #[must_use]
-    pub const fn with(self, mask: u16) -> Self { Self((self.0 | mask) & Self::VALID_MASK) }
+    pub const fn with(self, mask: u16) -> Self {
+        Self((self.0 | mask) & Self::VALID_MASK)
+    }
+    /// Returns a copy with the bits in `mask` cleared.
     #[must_use]
-    pub const fn without(self, mask: u16) -> Self { Self(self.0 & !mask) }
+    pub const fn without(self, mask: u16) -> Self {
+        Self(self.0 & !mask)
+    }
+    /// Returns the bitwise union of `self` and `other`.
     #[must_use]
-    pub const fn union(self, other: Self) -> Self { Self((self.0 | other.0) & Self::VALID_MASK) }
+    pub const fn union(self, other: Self) -> Self {
+        Self((self.0 | other.0) & Self::VALID_MASK)
+    }
 }
 
 /// Frozen 16-byte, 16-byte-aligned `GPQ-SSA` IR node.
@@ -375,7 +605,14 @@ impl UpqNode {
     /// Constructs a new `UpqNode` from typed header fields and raw operands.
     #[must_use]
     pub const fn new(op: OpCode, meta: NodeMeta, flags: NodeFlags, a: u32, b: u32, c: u32) -> Self {
-        Self { op: op.as_u8(), meta: meta.raw(), flags: flags.raw() & NodeFlags::VALID_MASK, a, b, c }
+        Self {
+            op: op.as_u8(),
+            meta: meta.raw(),
+            flags: flags.raw() & NodeFlags::VALID_MASK,
+            a,
+            b,
+            c,
+        }
     }
 
     /// Constructs a new `UpqNode` carrying a 64-bit little-endian immediate in `(a, b)`.
@@ -403,12 +640,22 @@ impl UpqNode {
         }
     }
 
+    /// Decodes the node's [`OpCode`], returning `None` if unknown.
     #[must_use]
-    pub const fn opcode(self) -> Option<OpCode> { OpCode::from_u8(self.op) }
+    pub const fn opcode(self) -> Option<OpCode> {
+        OpCode::from_u8(self.op)
+    }
+    /// Returns the decoded [`NodeMeta`] for this node.
     #[must_use]
-    pub const fn meta_decoded(self) -> NodeMeta { NodeMeta::from_raw(self.meta) }
+    pub const fn meta_decoded(self) -> NodeMeta {
+        NodeMeta::from_raw(self.meta)
+    }
+    /// Returns validated [`NodeFlags`], or `None` if reserved bits are set.
     #[must_use]
-    pub const fn flags_checked(self) -> Option<NodeFlags> { NodeFlags::from_raw(self.flags) }
+    pub const fn flags_checked(self) -> Option<NodeFlags> {
+        NodeFlags::from_raw(self.flags)
+    }
+    /// Returns `true` if both opcode and flag bits are valid.
     #[must_use]
     pub const fn is_valid_header(self) -> bool {
         self.op <= UPQ_OP_MAX_VALID && (self.flags & NodeFlags::RESERVED_ZERO) == 0
@@ -437,8 +684,18 @@ impl VecDesc {
 
     /// Packs all 5 fields into a `VecDesc`, returning `None` if any narrow field overflows.
     #[must_use]
-    pub const fn pack(elem: u8, width: u8, mode: u8, tile_log2: u8, mask_delta: u16) -> Option<Self> {
-        if elem > Self::ELEM_MAX || width > Self::WIDTH_MAX || mode > Self::MODE_MAX || tile_log2 > Self::TILE_LOG2_MAX {
+    pub const fn pack(
+        elem: u8,
+        width: u8,
+        mode: u8,
+        tile_log2: u8,
+        mask_delta: u16,
+    ) -> Option<Self> {
+        if elem > Self::ELEM_MAX
+            || width > Self::WIDTH_MAX
+            || mode > Self::MODE_MAX
+            || tile_log2 > Self::TILE_LOG2_MAX
+        {
             return None;
         }
         Some(Self(
@@ -450,25 +707,56 @@ impl VecDesc {
         ))
     }
 
+    /// Constructs a [`VecDesc`] from a raw packed `u32`.
     #[must_use]
-    pub const fn from_raw(raw: u32) -> Self { Self(raw) }
+    pub const fn from_raw(raw: u32) -> Self {
+        Self(raw)
+    }
+    /// Returns the raw packed `u32` descriptor.
     #[must_use]
-    pub const fn raw(self) -> u32 { self.0 }
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+    /// Extracts the element type nibble.
     #[must_use]
-    pub const fn elem(self) -> u8 { (self.0 & Self::ELEM_MASK) as u8 }
+    pub const fn elem(self) -> u8 {
+        (self.0 & Self::ELEM_MASK) as u8
+    }
+    /// Extracts the vector lane-width nibble.
     #[must_use]
-    pub const fn width(self) -> u8 { ((self.0 & Self::WIDTH_MASK) >> 4) as u8 }
+    pub const fn width(self) -> u8 {
+        ((self.0 & Self::WIDTH_MASK) >> 4) as u8
+    }
+    /// Extracts the vector mode nibble.
     #[must_use]
-    pub const fn mode(self) -> u8 { ((self.0 & Self::MODE_MASK) >> 6) as u8 }
+    pub const fn mode(self) -> u8 {
+        ((self.0 & Self::MODE_MASK) >> 6) as u8
+    }
+    /// Extracts the base-2 logarithm of the tile size.
     #[must_use]
-    pub const fn tile_log2(self) -> u8 { ((self.0 & Self::TILE_LOG2_MASK) >> 10) as u8 }
+    pub const fn tile_log2(self) -> u8 {
+        ((self.0 & Self::TILE_LOG2_MASK) >> 10) as u8
+    }
+    /// Extracts the 15-bit mask delta.
     #[must_use]
-    pub const fn mask_delta(self) -> u16 { ((self.0 & Self::MASK_DELTA_MASK) >> 16) as u16 }
+    pub const fn mask_delta(self) -> u16 {
+        ((self.0 & Self::MASK_DELTA_MASK) >> 16) as u16
+    }
+    /// Returns `true` if the mask delta overflows into an extension table.
     #[must_use]
-    pub const fn has_mask_overflow(self) -> bool { self.mask_delta() == Self::MASK_DELTA_OVERFLOW }
+    pub const fn has_mask_overflow(self) -> bool {
+        self.mask_delta() == Self::MASK_DELTA_OVERFLOW
+    }
+    /// Unpacks `(elem, width, mode, tile_log2, mask_delta)` from the descriptor.
     #[must_use]
     pub const fn unpack(self) -> (u8, u8, u8, u8, u16) {
-        (self.elem(), self.width(), self.mode(), self.tile_log2(), self.mask_delta())
+        (
+            self.elem(),
+            self.width(),
+            self.mode(),
+            self.tile_log2(),
+            self.mask_delta(),
+        )
     }
 }
 
@@ -491,6 +779,7 @@ pub struct BlockSpan {
 }
 
 impl BlockSpan {
+    /// Constructs a [`BlockSpan`] covering `[node_start, node_start + node_len)`.
     #[must_use]
     pub const fn new(node_start: u32, node_len: u32) -> Self {
         Self {
@@ -504,10 +793,16 @@ impl BlockSpan {
             loop_depth_and_flags: 0,
         }
     }
+    /// Returns the loop nesting depth of this block.
     #[must_use]
-    pub const fn loop_depth(self) -> u16 { (self.loop_depth_and_flags & 0xFFFF) as u16 }
+    pub const fn loop_depth(self) -> u16 {
+        (self.loop_depth_and_flags & 0xFFFF) as u16
+    }
+    /// Returns the raw block flags.
     #[must_use]
-    pub const fn block_flags(self) -> u16 { (self.loop_depth_and_flags >> 16) as u16 }
+    pub const fn block_flags(self) -> u16 {
+        (self.loop_depth_and_flags >> 16) as u16
+    }
 }
 
 /// Warm sparse side-table #4 (`quant_weights`, 16B, align 4; `HAS_QUANT_WEIGHT`).
@@ -591,6 +886,7 @@ const fn range_in_bounds(start: u32, len: u32, cap: usize) -> bool {
 macro_rules! sparse_table_accessors {
     ($($attach:ident, $get:ident, $field:ident, $ty:ty, $flag:ident);* $(;)?) => {
         $(
+            /// Attaches or updates a sparse side-table entry on its target node.
             pub fn $attach(&mut self, item: $ty) -> bool {
                 let Some(node) = self.node_mut(item.node) else { return false };
                 node.flags = (node.flags | NodeFlags::$flag) & NodeFlags::VALID_MASK;
@@ -602,6 +898,7 @@ macro_rules! sparse_table_accessors {
                 true
             }
 
+            /// Looks up the sparse side-table entry for `id`, if present.
             #[must_use]
             pub fn $get(&self, id: NodeId) -> Option<&$ty> {
                 let node = self.node(id)?;
@@ -613,11 +910,17 @@ macro_rules! sparse_table_accessors {
 }
 
 impl UpqFunctionArena {
+    /// Creates an empty [`UpqFunctionArena`] for the given function and epoch.
     #[must_use]
     pub fn new(fn_def_id: u64, spine_epoch: u64) -> Self {
-        Self { spine_epoch, fn_def_id, ..Self::default() }
+        Self {
+            spine_epoch,
+            fn_def_id,
+            ..Self::default()
+        }
     }
 
+    /// Appends a node with its type and source span, returning its [`NodeId`].
     pub fn push_node(&mut self, node: UpqNode, ty: TypeId, span: DebugSpan) -> NodeId {
         let idx = u32::try_from(self.nodes.len()).expect("UpqFunctionArena node count overflow");
         self.nodes.push(node);
@@ -626,59 +929,132 @@ impl UpqFunctionArena {
         NodeId(idx)
     }
 
+    /// Appends extended operand words and returns `(offset, len)`.
     pub fn push_ext_operands(&mut self, operands: &[u32]) -> (u32, u32) {
-        let offset = u32::try_from(self.ext_operands.len())
-            .expect("UpqFunctionArena ext_operands overflow");
+        let offset =
+            u32::try_from(self.ext_operands.len()).expect("UpqFunctionArena ext_operands overflow");
         let len = u32::try_from(operands.len()).expect("ext_operands slice len overflow");
         self.ext_operands.extend_from_slice(operands);
         (offset, len)
     }
 
+    /// Returns the extended operand slice at `(offset, len)`, or `None` if out of bounds.
     #[must_use]
     pub fn ext_slice(&self, offset: u32, len: u32) -> Option<&[u32]> {
         let start = offset as usize;
-        self.ext_operands.get(start..start.checked_add(len as usize)?)
+        self.ext_operands
+            .get(start..start.checked_add(len as usize)?)
     }
 
+    /// Appends a basic block span and returns its [`BlockId`].
     pub fn push_block(&mut self, block: BlockSpan) -> BlockId {
         let idx = u32::try_from(self.block_spans.len()).expect("UpqFunctionArena block overflow");
         self.block_spans.push(block);
         BlockId(idx)
     }
 
+    /// Returns the number of nodes in the arena.
     #[must_use]
-    pub fn node_count(&self) -> usize { self.nodes.len() }
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+    /// Returns the number of basic blocks in the arena.
     #[must_use]
-    pub fn block_count(&self) -> usize { self.block_spans.len() }
+    pub fn block_count(&self) -> usize {
+        self.block_spans.len()
+    }
+    /// Returns an immutable reference to the node for `id`.
     #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&UpqNode> {
-        if id.is_none() { None } else { self.nodes.get(id.index()) }
+        if id.is_none() {
+            None
+        } else {
+            self.nodes.get(id.index())
+        }
     }
+    /// Returns a mutable reference to the node for `id`.
     #[must_use]
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut UpqNode> {
-        if id.is_none() { None } else { self.nodes.get_mut(id.index()) }
+        if id.is_none() {
+            None
+        } else {
+            self.nodes.get_mut(id.index())
+        }
     }
+    /// Returns the [`TypeId`] associated with `id`.
     #[must_use]
     pub fn node_type(&self, id: NodeId) -> Option<TypeId> {
-        if id.is_none() { None } else { self.types.get(id.index()).copied() }
+        if id.is_none() {
+            None
+        } else {
+            self.types.get(id.index()).copied()
+        }
     }
+    /// Returns the [`DebugSpan`] associated with `id`.
     #[must_use]
     pub fn node_span(&self, id: NodeId) -> Option<DebugSpan> {
-        if id.is_none() { None } else { self.debug_spans.get(id.index()).copied() }
+        if id.is_none() {
+            None
+        } else {
+            self.debug_spans.get(id.index()).copied()
+        }
     }
+    /// Returns the [`DebugSpan`] for `id`, if within bounds.
     #[must_use]
     pub fn span_by_id(&self, id: SpanId) -> Option<DebugSpan> {
-        if id.is_none() { None } else { self.debug_spans.get(id.index()).copied() }
+        if id.is_none() {
+            None
+        } else {
+            self.debug_spans.get(id.index()).copied()
+        }
     }
+
+    /// Resolves a `GFTSPAN1` source span for `node` for reverse traceability.
+    #[must_use]
+    pub fn node_trace_span(&self, node: NodeId) -> Option<DebugSpan> {
+        self.node_span(node)
+    }
+
+    /// Collects all `GFTSPAN1` [`DebugSpan`] entries in node-index order.
+    #[must_use]
+    pub fn collect_gftspan1_spans(&self) -> Vec<DebugSpan> {
+        self.debug_spans
+            .iter()
+            .map(|&s| {
+                if s.start <= s.end {
+                    s
+                } else {
+                    DebugSpan::new(s.start, s.start).unwrap_or(DebugSpan::DUMMY)
+                }
+            })
+            .collect()
+    }
+
+    /// Encodes this arena's `debug_spans` as contiguous 8-byte little-endian `GFTSPAN1` records.
+    #[must_use]
+    pub fn encode_debug_spans_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.debug_spans.len() * 8);
+        for span in self.collect_gftspan1_spans() {
+            out.extend_from_slice(&span.to_le_bytes());
+        }
+        out
+    }
+    /// Returns an immutable reference to the [`BlockSpan`] for `id`.
     #[must_use]
     pub fn block(&self, id: BlockId) -> Option<&BlockSpan> {
-        if id.is_none() { None } else { self.block_spans.get(id.index()) }
+        if id.is_none() {
+            None
+        } else {
+            self.block_spans.get(id.index())
+        }
     }
+    /// Returns the slice of [`UpqNode`] items belonging to block `id`.
     #[must_use]
     pub fn block_nodes(&self, id: BlockId) -> Option<&[UpqNode]> {
         let span = self.block(id)?;
         let start = span.node_start as usize;
-        self.nodes.get(start..start.checked_add(span.node_len as usize)?)
+        self.nodes
+            .get(start..start.checked_add(span.node_len as usize)?)
     }
 
     sparse_table_accessors! {
@@ -689,6 +1065,7 @@ impl UpqFunctionArena {
         attach_cov_hook,     cov_hook,     cov_hooks,     CovHook,     HAS_COV_HOOK;
     }
 
+    /// Returns the byte size of the hot working set (`nodes` + `ext_operands` + `blocks`).
     #[must_use]
     pub fn hot_working_set_bytes(&self) -> usize {
         self.nodes.len() * size_of::<UpqNode>()
@@ -709,6 +1086,245 @@ impl UpqFunctionArena {
                     && range_in_bounds(b.succ_start, b.succ_len, self.ext_operands.len())
             })
     }
+
+    /// Validates structural invariants, basic-block termination, and typed operand/cast
+    /// constraints across all 12 [`OpCodeFamily`] partitions against `module`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a descriptive `Err(String)` if structural validation fails, any non-empty
+    /// basic block lacks a terminator, an `ExtSlice` operand range is out of bounds, a
+    /// `ConstSym` string-pool symbol is unresolved, a `Phi` node has malformed incoming
+    /// pairs, or an arithmetic/float/cast node violates scalar type or width invariants.
+    pub fn validate_typed(&self, module: &crate::module::UpqModule) -> Result<(), String> {
+        if !self.validate() {
+            return Err(String::from(
+                "UpqFunctionArena failed structural validate() check",
+            ));
+        }
+
+        let is_float_ty = |ty: TypeId| -> bool {
+            if ty == crate::module::TY_F64 {
+                return true;
+            }
+            module
+                .type_by_id(ty)
+                .is_some_and(|info| matches!(info.name.as_str(), "F32" | "F64"))
+        };
+
+        let int_width_bits = |ty: TypeId| -> Option<u16> {
+            if ty == crate::module::TY_I64 || ty == crate::module::TY_U64 {
+                return Some(64);
+            }
+            if ty == crate::module::TY_BOOL {
+                return Some(1);
+            }
+            let name = module.type_by_id(ty)?.name.as_str();
+            match name {
+                "Bool" => Some(1),
+                "I8" | "U8" => Some(8),
+                "I16" | "U16" => Some(16),
+                "I32" | "U32" => Some(32),
+                "I64" | "U64" => Some(64),
+                "I128" | "U128" => Some(128),
+                _ => None,
+            }
+        };
+
+        for (blk_idx, span) in self.block_spans.iter().enumerate() {
+            if span.node_len == 0 {
+                continue;
+            }
+            let last_idx = (span.node_start as usize) + (span.node_len as usize) - 1;
+            let last_node = self.nodes.get(last_idx).ok_or_else(|| {
+                format!("block {blk_idx}: last node index {last_idx} out of bounds")
+            })?;
+            let Some(last_op) = last_node.opcode() else {
+                return Err(format!("block {blk_idx}: invalid terminator opcode"));
+            };
+            if !last_op.is_terminator() {
+                return Err(format!(
+                    "block {blk_idx}: unterminated block ends with non-terminator `{}`",
+                    last_op.name()
+                ));
+            }
+        }
+
+        for (idx, &node) in self.nodes.iter().enumerate() {
+            let Some(op) = node.opcode() else {
+                return Err(format!("node {idx}: invalid opcode 0x{:02x}", node.op));
+            };
+            let res_ty = self
+                .types
+                .get(idx)
+                .copied()
+                .ok_or_else(|| format!("node {idx}: missing TypeId"))?;
+
+            if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
+                let (ext_off, ext_len) = match op {
+                    OpCode::Call
+                    | OpCode::TailCall
+                    | OpCode::CallIndirect
+                    | OpCode::EnumNew
+                    | OpCode::ReuseConstruct
+                    | OpCode::EffPerform
+                    | OpCode::Switch => (node.b, node.c),
+                    _ => (node.a, node.b),
+                };
+                if self.ext_slice(ext_off, ext_len).is_none() {
+                    return Err(format!(
+                        "node {idx} ({}): ExtSlice ({ext_off}, {ext_len}) out of bounds",
+                        op.name()
+                    ));
+                }
+            }
+
+            let op_ty = |id: u32| -> Option<TypeId> { self.types.get(id as usize).copied() };
+
+            match op.family() {
+                OpCodeFamily::Float => {
+                    if !is_float_ty(res_ty) {
+                        return Err(format!(
+                            "node {idx} ({}): float op requires float result type, got {:?}",
+                            op.name(),
+                            res_ty
+                        ));
+                    }
+                    if let Some(ta) = op_ty(node.a)
+                        && !is_float_ty(ta)
+                    {
+                        return Err(format!(
+                            "node {idx} ({}): lhs operand {} has non-float type {:?}",
+                            op.name(),
+                            node.a,
+                            ta
+                        ));
+                    }
+                    if op != OpCode::FNeg
+                        && let Some(tb) = op_ty(node.b)
+                        && !is_float_ty(tb)
+                    {
+                        return Err(format!(
+                            "node {idx} ({}): rhs operand {} has non-float type {:?}",
+                            op.name(),
+                            node.b,
+                            tb
+                        ));
+                    }
+                }
+                OpCodeFamily::Arithmetic | OpCodeFamily::BitwiseShift => {
+                    if is_float_ty(res_ty) {
+                        return Err(format!(
+                            "node {idx} ({}): integer/bitwise op cannot produce float type {:?}",
+                            op.name(),
+                            res_ty
+                        ));
+                    }
+                    if let Some(ta) = op_ty(node.a)
+                        && is_float_ty(ta)
+                    {
+                        return Err(format!(
+                            "node {idx} ({}): lhs operand {} has float type {:?}",
+                            op.name(),
+                            node.a,
+                            ta
+                        ));
+                    }
+                    if !matches!(op, OpCode::INeg | OpCode::BitNot)
+                        && let Some(tb) = op_ty(node.b)
+                        && is_float_ty(tb)
+                    {
+                        return Err(format!(
+                            "node {idx} ({}): rhs operand {} has float type {:?}",
+                            op.name(),
+                            node.b,
+                            tb
+                        ));
+                    }
+                }
+                OpCodeFamily::ConversionCast => {
+                    if let Some(src_ty) = op_ty(node.a) {
+                        match op {
+                            OpCode::SExt | OpCode::ZExt => {
+                                if let (Some(sw), Some(dw)) =
+                                    (int_width_bits(src_ty), int_width_bits(res_ty))
+                                    && dw < sw
+                                {
+                                    return Err(format!(
+                                        "node {idx} ({}): widening cast shrinks {sw}-bit to {dw}-bit",
+                                        op.name()
+                                    ));
+                                }
+                            }
+                            OpCode::Trunc => {
+                                if let (Some(sw), Some(dw)) =
+                                    (int_width_bits(src_ty), int_width_bits(res_ty))
+                                    && dw > sw
+                                {
+                                    return Err(format!(
+                                        "node {idx} ({}): Trunc widens {sw}-bit to {dw}-bit",
+                                        op.name()
+                                    ));
+                                }
+                            }
+                            OpCode::IntToFloat => {
+                                if is_float_ty(src_ty) || !is_float_ty(res_ty) {
+                                    return Err(format!(
+                                        "node {idx} (IntToFloat): invalid types {:?} -> {:?}",
+                                        src_ty, res_ty
+                                    ));
+                                }
+                            }
+                            OpCode::FloatToInt => {
+                                if !is_float_ty(src_ty) || is_float_ty(res_ty) {
+                                    return Err(format!(
+                                        "node {idx} (FloatToInt): invalid types {:?} -> {:?}",
+                                        src_ty, res_ty
+                                    ));
+                                }
+                            }
+                            OpCode::BitCast => {}
+                            _ => {}
+                        }
+                    }
+                }
+                OpCodeFamily::SystemConstant => {
+                    if op == OpCode::ConstSym
+                        && res_ty == crate::module::TY_STR
+                        && module.resolve_str_lit(node.a).is_none()
+                    {
+                        return Err(format!(
+                            "node {idx} (ConstSym): unresolved string pool sym_id {}",
+                            node.a
+                        ));
+                    }
+                }
+                OpCodeFamily::ControlFlow => {
+                    if op == OpCode::Phi
+                        && node.meta_decoded().operand_enc() == OperandEnc::ExtSlice
+                    {
+                        let slice = self
+                            .ext_slice(node.a, node.b)
+                            .ok_or_else(|| format!("node {idx} (Phi): ExtSlice out of bounds"))?;
+                        if !slice.len().is_multiple_of(2) {
+                            return Err(format!(
+                                "node {idx} (Phi): incoming ExtSlice len {} must be even (block, val) pairs",
+                                slice.len()
+                            ));
+                        }
+                    }
+                }
+                OpCodeFamily::ComparisonSelect
+                | OpCodeFamily::MemoryPerceus
+                | OpCodeFamily::AggregateClosure
+                | OpCodeFamily::EffectContractCost
+                | OpCodeFamily::ConcurrencyBarrier
+                | OpCodeFamily::SimdVector => {}
+            }
+        }
+
+        Ok(())
+    }
 }
 
 /// 16-byte ABI-stable slice descriptor used inside [`UpqViewV1`].
@@ -721,8 +1337,15 @@ pub struct UpqSliceRef {
 }
 
 impl UpqSliceRef {
+    /// Returns an empty [`UpqSliceRef`] with the given element stride.
     #[must_use]
-    pub const fn empty(elem_stride: u32) -> Self { Self { ptr: 0, len: 0, elem_stride } }
+    pub const fn empty(elem_stride: u32) -> Self {
+        Self {
+            ptr: 0,
+            len: 0,
+            elem_stride,
+        }
+    }
 }
 
 /// Frozen 208-byte `S4` read-only zero-copy view across the `UpqNode` spine and 9 SoA tables.
@@ -754,6 +1377,7 @@ impl UpqViewV1 {
     pub const VERSION: u16 = 1;
     pub const STRUCT_SIZE: u32 = 208;
 
+    /// Returns an empty [`UpqViewV1`] for the given epoch and function ID.
     #[must_use]
     pub const fn empty(spine_epoch: u64, fn_def_id: u64) -> Self {
         Self {
@@ -783,7 +1407,9 @@ impl UpqViewV1 {
     pub const fn validate_header(&self) -> bool {
         let mut i = 0;
         while i < 16 {
-            if self.reserved_ext[i] != 0 { return false; }
+            if self.reserved_ext[i] != 0 {
+                return false;
+            }
             i += 1;
         }
         self.magic[0] == Self::MAGIC[0]
@@ -839,171 +1465,9 @@ const _: () = {
 };
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "upq_p1_tests.rs"]
+mod p1_tests;
 
-    #[test]
-    fn all_101_opcodes_roundtrip_names_and_properties() {
-        let mut count = 0usize;
-        for raw in 0u8..=UPQ_OP_MAX_VALID {
-            let op = OpCode::from_u8(raw).expect("frozen opcode must decode");
-            assert_eq!(op.as_u8(), raw);
-            assert!(!op.name().is_empty());
-            assert!(!op.family_name().is_empty());
-            if op.is_terminator() {
-                assert!(!op.is_pure(), "terminator opcode {} must not be pure", op.name());
-            }
-            count += 1;
-        }
-        assert_eq!(count, OpCode::COUNT);
-        assert_eq!(count, 101);
-        for raw in (UPQ_OP_MAX_VALID + 1)..=u8::MAX {
-            assert!(OpCode::from_u8(raw).is_none(), "reserved opcode {raw:#04x} must fail closed");
-        }
-
-        assert_eq!(OpCode::Nop.name(), "Nop");
-        assert_eq!(OpCode::VecShuffle.name(), "VecShuffle");
-        assert_eq!(OpCode::VecShuffle.as_u8(), 0x64);
-
-        for op in [
-            OpCode::Jump, OpCode::Branch, OpCode::Switch, OpCode::Return,
-            OpCode::TailCall, OpCode::Trap, OpCode::Unreachable, OpCode::EffAbort,
-        ] {
-            assert!(op.is_terminator());
-        }
-        for op in [OpCode::Call, OpCode::IAdd] { assert!(!op.is_terminator()); }
-        for op in [OpCode::IAdd, OpCode::ConstInt, OpCode::Select, OpCode::VecBinOp] {
-            assert!(op.is_pure());
-        }
-        for op in [OpCode::IDivS, OpCode::Store, OpCode::Load, OpCode::EffPerform, OpCode::Assert] {
-            assert!(!op.is_pure());
-        }
-    }
-
-    #[test]
-    fn node_meta_full_256_bijection() {
-        for raw in 0u8..=u8::MAX {
-            let (zone, unwind, mult, enc) = NodeMeta::from_raw(raw).unpack();
-            assert_eq!(NodeMeta::pack(zone, unwind, mult, enc).raw(), raw, "meta bijection failed at {raw:#04x}");
-        }
-    }
-
-    #[test]
-    fn node_flags_masks_and_reserved_zero() {
-        let all_15 = NodeFlags::IS_PURE | NodeFlags::IS_COMMUTATIVE | NodeFlags::IS_ASSOCIATIVE
-            | NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED | NodeFlags::IS_CT_SECRET
-            | NodeFlags::IS_REUSE_CANDIDATE | NodeFlags::IS_ZERO_ALLOC | NodeFlags::IS_LOOP_INVARIANT
-            | NodeFlags::IS_DEAD_OR_ERASED | NodeFlags::HAS_PROOF_OBL | NodeFlags::HAS_QUANT_WEIGHT
-            | NodeFlags::HAS_RES_CONS | NodeFlags::HAS_UNWIND_EDGE | NodeFlags::HAS_COV_HOOK;
-        assert_eq!(all_15, NodeFlags::VALID_MASK);
-        assert_eq!(all_15 & NodeFlags::RESERVED_ZERO, 0);
-        assert_eq!(all_15 | NodeFlags::RESERVED_ZERO, u16::MAX);
-        assert!(NodeFlags::from_raw(NodeFlags::IS_CFG_PINNED).is_some());
-        assert!(NodeFlags::from_raw(NodeFlags::VALID_MASK).is_some());
-        assert!(NodeFlags::from_raw(NodeFlags::RESERVED_ZERO).is_none());
-        assert!(NodeFlags::from_raw(NodeFlags::IS_PURE | NodeFlags::RESERVED_ZERO).is_none());
-    }
-
-    #[test]
-    fn vec_desc_pack_unpack_bijection_and_overflow() {
-        for (e, w, m, t, d) in [(0u8, 0u8, 0u8, 0u8, 0u16), (15, 3, 15, 63, 0xFFFF), (7, 2, 9, 42, 0x1234), (1, 1, 0, 5, 0x00FF)] {
-            let desc = VecDesc::pack(e, w, m, t, d).expect("in-range VecDesc fields must pack");
-            assert_eq!(desc.unpack(), (e, w, m, t, d));
-            assert_eq!(desc.has_mask_overflow(), d == VecDesc::MASK_DELTA_OVERFLOW);
-        }
-        for (e, w, m, t) in [(16, 0, 0, 0), (0, 4, 0, 0), (0, 0, 16, 0), (0, 0, 0, 64)] {
-            assert!(VecDesc::pack(e, w, m, t, 0).is_none());
-        }
-    }
-
-    #[test]
-    fn upq_node_16b_and_imm64_roundtrip() {
-        assert_eq!(size_of::<UpqNode>(), 16);
-        assert_eq!(align_of::<UpqNode>(), 16);
-        assert_eq!(size_of::<UpqSliceRef>(), 16);
-        assert_eq!(size_of::<UpqViewV1>(), 208);
-
-        let node = UpqNode::with_imm64(
-            UpqOp::ConstInt,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            0x0123_4567_89AB_CDEF,
-            7,
-        );
-        assert!(node.is_valid_header());
-        assert_eq!(node.opcode(), Some(OpCode::ConstInt));
-        assert_eq!(node.imm64(), Some(0x0123_4567_89AB_CDEF));
-        assert_eq!(node.c, 7);
-
-        let mut view = UpqViewV1::empty(1, 42);
-        assert!(view.validate_header());
-        view.reserved_ext[15] = 1;
-        assert!(!view.validate_header());
-    }
-
-    #[test]
-    fn arena_soa_construction_and_roundtrip_lookups() {
-        let mut arena = UpqFunctionArena::new(1001, 7);
-        let mk = |op, mult, flags, a, b| {
-            UpqNode::new(
-                op,
-                NodeMeta::pack(ZoneTag::ZoneA, UnwindTier::NoUnwind, mult, OperandEnc::Inline3),
-                NodeFlags::EMPTY.with(flags),
-                a, b, 0,
-            )
-        };
-        let sp = |a, b| DebugSpan::new(a, b).expect("valid span");
-
-        let p0 = arena.push_node(mk(OpCode::Param, MultGrade::Linear, NodeFlags::IS_PURE, 0, 0), TypeId(1), sp(0, 5));
-        let c0 = arena.push_node(
-            UpqNode::with_imm64(
-                OpCode::ConstInt, ZoneTag::ZoneA, UnwindTier::NoUnwind, MultGrade::Unrestricted,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE), 42, 0,
-            ),
-            TypeId(1), sp(6, 8),
-        );
-        let add = arena.push_node(
-            mk(OpCode::IAdd, MultGrade::Affine, NodeFlags::IS_PURE | NodeFlags::IS_COMMUTATIVE | NodeFlags::IS_ASSOCIATIVE, p0.raw(), c0.raw()),
-            TypeId(1), sp(9, 15),
-        );
-        let (ext_off, ext_len) = arena.push_ext_operands(&[p0.raw(), c0.raw(), add.raw()]);
-        assert_eq!(arena.ext_slice(ext_off, ext_len), Some(&[0, 1, 2][..]));
-
-        let ret = arena.push_node(
-            mk(OpCode::Return, MultGrade::Zero, NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED, add.raw(), 0),
-            TypeId::UNIT, sp(16, 24),
-        );
-
-        let b0 = arena.push_block(BlockSpan::new(0, 4));
-        assert_eq!(b0, BlockId(0));
-        assert_eq!(arena.block_nodes(b0).map(<[UpqNode]>::len), Some(4));
-        assert_eq!(arena.node_type(add), Some(TypeId(1)));
-        assert_eq!(arena.node_span(ret), DebugSpan::new(16, 24));
-        assert_eq!(arena.span_by_id(SpanId(3)), DebugSpan::new(16, 24));
-
-        assert!(arena.quant_weight(add).is_none());
-        assert!(arena.res_cons(add).is_none());
-        assert!(arena.proof_obl(add).is_none());
-        assert!(arena.unwind_edge(ret).is_none());
-        assert!(arena.cov_hook(ret).is_none());
-
-        assert!(arena.attach_quant_weight(QuantWeight { node: add, latency_cycles: 1, code_size: 4, alloc_delta: 0 }));
-        assert!(arena.attach_res_cons(ResCons { node: add, frac_num: 1, frac_den: 2, potential_degree: 1, mult_budget: 1, cost_coeff: 3, flags: 0 }));
-        assert!(arena.attach_proof_obl(ProofObl { node: add, obl_kind: 2, zone: ZoneTag::ZoneA as u16, formula_hash: 0xDEAD_BEEF_CAFE_BABE, rlimit_budget: 10_000 }));
-        assert!(arena.attach_unwind_edge(UnwindEdge { node: ret, target_block: b0, handler_node: NodeId::NONE, tier_and_flags: UnwindTier::TypedErr as u32 }));
-        assert!(arena.attach_cov_hook(CovHook { node: ret, counter_id: 99, span_id: SpanId(3) }));
-
-        assert_eq!(arena.quant_weight(add).map(|w| w.latency_cycles), Some(1));
-        assert_eq!(arena.res_cons(add).map(|r| (r.frac_num, r.frac_den)), Some((1, 2)));
-        assert_eq!(arena.proof_obl(add).map(|p| p.formula_hash), Some(0xDEAD_BEEF_CAFE_BABE));
-        assert_eq!(arena.unwind_edge(ret).map(|u| u.target_block), Some(b0));
-        assert_eq!(arena.cov_hook(ret).map(|c| c.counter_id), Some(99));
-
-        assert!(!arena.attach_quant_weight(QuantWeight { node: NodeId::NONE, ..QuantWeight::default() }));
-        assert!(arena.node(NodeId::NONE).is_none());
-        assert!(arena.validate());
-        assert_eq!(arena.hot_working_set_bytes(), 124);
-    }
-}
+#[cfg(test)]
+#[path = "upq_p2_tests.rs"]
+mod p2_tests;

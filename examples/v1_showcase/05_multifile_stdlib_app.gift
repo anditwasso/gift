@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// Gift Core v1.0 Showcase 05 — Multi-File Standard Library Linking & Tree-Shaking
+/// Demonstrates linking `std.core.math` and `std.core.num` with reachability pruning.
+
+use std.core.math
+use std.core.num
+
+/// Combines linked math and bounded-arithmetic primitives into a deterministic score.
+fn compute_verified_score(a: Int, b: Int, raw_delta: Int) -> Int {
+  always pos_a: a > 0
+  always pos_b: b > 0
+  bind g = gcd_i64(a, b)
+  bind mag = abs_i64(raw_delta)
+  bind clamped = clamp_i64(g + mag, 10, 40)
+  bind div_res = checked_div(120, 4)
+  bind bounds = IntBounds { min_val: 0, max_val: 100 }
+  bind total = saturating_add(clamped, div_res.value, bounds)
+  keep in_bounds: total >= 0
+  total
+}
+
+/// Entry point computing 57: gcd(84, 36)=12, abs(-15)=15, clamp(27, 10, 40)=27,
+/// checked_div(120, 4)=30, saturating_add(27, 30, [0, 100])=57.
+fn main() -> Int {
+  compute_verified_score(84, 36, -15)
+}

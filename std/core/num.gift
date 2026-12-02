@@ -1,17 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.num — Checked fixed-width integer arithmetic
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type NumHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Checked integer arithmetic outcome: ok 1 = valid value, 0 = overflow or domain error.
+type CheckedI64 {
+  ok: Int
+  value: Int
 }
 
-port NumPort {
-  fn version() -> I64
-  fn check_ready(h: NumHandle) -> Bool
+/// Inclusive representable integer bounds [min_val, max_val].
+type IntBounds {
+  min_val: Int
+  max_val: Int
 }
 
-fn default_handle() -> NumHandle {
-  NumHandle { id: 1, epoch: 1 }
+/// Constructs a successful CheckedI64 carrying `v`.
+fn checked_ok(v: Int) -> CheckedI64 {
+  bind out = CheckedI64 { ok: 1, value: v }
+  keep is_valid: out.ok == 1
+  out
+}
+
+/// Constructs a failed CheckedI64 representing overflow or division by zero.
+fn checked_err() -> CheckedI64 {
+  bind out = CheckedI64 { ok: 0, value: 0 }
+  keep is_invalid: out.ok == 0
+  out
+}
+
+/// Performs bounds-checked addition within [bounds.min_val, bounds.max_val].
+fn checked_add_bounded(a: Int, b: Int, bounds: IntBounds) -> CheckedI64 {
+  always ordered_bounds: bounds.min_val <= bounds.max_val
+  never inverted_bounds: bounds.min_val > bounds.max_val
+  bind sum = a + b
+  when sum < bounds.min_val {
+    checked_err()
+  } else when sum > bounds.max_val {
+    checked_err()
+  } else {
+    checked_ok(sum)
+  }
+}
+
+/// Performs bounds-checked subtraction within [bounds.min_val, bounds.max_val].
+fn checked_sub_bounded(a: Int, b: Int, bounds: IntBounds) -> CheckedI64 {
+  always ordered_bounds: bounds.min_val <= bounds.max_val
+  never inverted_bounds: bounds.min_val > bounds.max_val
+  bind diff = a - b
+  when diff < bounds.min_val {
+    checked_err()
+  } else when diff > bounds.max_val {
+    checked_err()
+  } else {
+    checked_ok(diff)
+  }
+}
+
+/// Performs checked integer division, returning checked_err() when divisor is zero.
+fn checked_div(a: Int, b: Int) -> CheckedI64 {
+  when b == 0 {
+    checked_err()
+  } else {
+    checked_ok(a / b)
+  }
+}
+
+/// Performs checked integer remainder, returning checked_err() when divisor is zero.
+fn checked_rem(a: Int, b: Int) -> CheckedI64 {
+  when b == 0 {
+    checked_err()
+  } else {
+    checked_ok(a % b)
+  }
+}
+
+/// Performs saturating addition clamped to [bounds.min_val, bounds.max_val].
+fn saturating_add(a: Int, b: Int, bounds: IntBounds) -> Int {
+  always ordered_bounds: bounds.min_val <= bounds.max_val
+  bind sum = a + b
+  bind res = when sum < bounds.min_val {
+    bounds.min_val
+  } else when sum > bounds.max_val {
+    bounds.max_val
+  } else {
+    sum
+  }
+  keep ge_min: res >= bounds.min_val
+  keep le_max: res <= bounds.max_val
+  res
+}
+
+/// Returns true iff `x` is a positive integer power of two.
+fn is_power_of_two(x: Int) -> Bool {
+  when x <= 0 {
+    false
+  } else when x == 1 {
+    true
+  } else when x % 2 != 0 {
+    false
+  } else {
+    is_power_of_two(x / 2)
+  }
 }

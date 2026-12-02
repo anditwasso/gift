@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/// Multi-Currency FX Treasury & Nostro/Vostro Fixed-Point Settlement Engine.
+/// Uses exact basis-point integer arithmetic (10000 bps = 1.0000) to prove strict
+/// conservation across principal credit, spread fee, and sub-unit rounding dust.
+
+/// Basis-point foreign exchange quote with notional guardrails.
+type FxQuote {
+  rate_bps: Int
+  spread_bps: Int
+  min_notional_minor: Int
+  max_notional_minor: Int
+}
+
+/// Dual-account treasury ledger tracking source Nostro, destination Vostro,
+/// accumulated spread fees, and explicit rounding-dust reserve.
+type NostroVostro {
+  src_nostro: Int
+  dst_vostro: Int
+  fee_pool: Int
+  dust_reserve: Int
+}
+
+/// Deterministic FX settlement receipt proving exact minor-unit conservation.
+type FxSettlement {
+  gross_minor: Int
+  credited_minor: Int
+  spread_fee_minor: Int
+  dust_minor: Int
+  next_ledger: NostroVostro
+}
+
+/// Computes the exact gross converted minor units at `rate_bps` (10000 bps = 1.0000).
+fn convert_gross_minor(notional: Int, rate_bps: Int) -> Int {
+  always positive_notional: notional > 0
+  always positive_rate: rate_bps > 0
+  bind gross = (notional * rate_bps) / 10000
+  keep non_neg_gross: gross >= 0
+  gross
+}
+
+/// Settles `notional` minor units from `ledger.src_nostro` under `quote`,
+/// partitioning `gross_minor` exactly into `credited_minor + spread_fee_minor + dust_minor`.
+fn settle_fx(ledger: NostroVostro, quote: FxQuote, notional: Int) -> FxSettlement {
+  always valid_quote: quote.rate_bps > 0 && quote.spread_bps >= 0 && quote.spread_bps < 1000 && quote.min_notional_minor > 0 && quote.max_notional_minor >= quote.min_notional_minor
+  always valid_notional: notional >= quote.min_notional_minor && notional <= quote.max_notional_minor
+  always funded_nostro: ledger.src_nostro >= notional && ledger.dst_vostro >= 0 && ledger.fee_pool >= 0 && ledger.dust_reserve >= 0
+
+  bind gross = convert_gross_minor(notional, quote.rate_bps)
+  bind raw_fee_num = gross * quote.spread_bps
+  bind spread_fee = raw_fee_num / 10000
+  bind rem = raw_fee_num - spread_fee * 10000
+  bind dust = when rem > 0 && gross > spread_fee { 1 } else { 0 }
+  bind credited = gross - spread_fee - dust
+
+  bind next_ledger = NostroVostro {
+    ..ledger,
+    src_nostro: ledger.src_nostro - notional,
+    dst_vostro: ledger.dst_vostro + credited,
+    fee_pool: ledger.fee_pool + spread_fee,
+    dust_reserve: ledger.dust_reserve + dust
+  }
+
+  bind out = FxSettlement {
+    gross_minor: gross,
+    credited_minor: credited,
+    spread_fee_minor: spread_fee,
+    dust_minor: dust,
+    next_ledger: next_ledger
+  }
+
+  never negative_credit: out.credited_minor < 0
+  never negative_fee: out.spread_fee_minor < 0
+  never negative_dust: out.dust_minor < 0
+  never negative_nostro: out.next_ledger.src_nostro < 0
+  keep fx_conservation: out.credited_minor + out.spread_fee_minor + out.dust_minor == out.gross_minor
+  keep ledger_conservation: out.next_ledger.dst_vostro + out.next_ledger.fee_pool + out.next_ledger.dust_reserve == ledger.dst_vostro + ledger.fee_pool + ledger.dust_reserve + out.gross_minor
+  out
+}
+
+/// Entry point executing USD->EUR (zero dust) and JPY->SGD (non-zero dust) settlements
+/// and verifying cumulative Nostro/Vostro balance conservation.
+/// Expected deterministic exit code: 90 + 90 + 45 = 225.
+fn main() -> Int {
+  bind ledger0 = NostroVostro {
+    src_nostro: 500000,
+    dst_vostro: 100000,
+    fee_pool: 0,
+    dust_reserve: 0
+  }
+
+  bind usd_eur = FxQuote {
+    rate_bps: 9200,
+    spread_bps: 50,
+    min_notional_minor: 1000,
+    max_notional_minor: 1000000
+  }
+  bind r1 = settle_fx(ledger0, usd_eur, 100000)
+  bind s1 = when r1.gross_minor == 92000 && r1.credited_minor == 91540 && r1.spread_fee_minor == 460 && r1.dust_minor == 0 { 90 } else { 0 }
+
+  bind jpy_sgd = FxQuote {
+    rate_bps: 90,
+    spread_bps: 25,
+    min_notional_minor: 100,
+    max_notional_minor: 1000000
+  }
+  bind r2 = settle_fx(r1.next_ledger, jpy_sgd, 100000)
+  bind s2 = when r2.gross_minor == 900 && r2.credited_minor == 897 && r2.spread_fee_minor == 2 && r2.dust_minor == 1 { 90 } else { 0 }
+
+  bind s3 = when r2.next_ledger.src_nostro == 300000 && r2.next_ledger.dst_vostro + r2.next_ledger.fee_pool + r2.next_ledger.dust_reserve == 192900 { 45 } else { 0 }
+
+  bind total = s1 + s2 + s3
+  keep valid_exit_code: total > 0 && total <= 255
+  total
+}

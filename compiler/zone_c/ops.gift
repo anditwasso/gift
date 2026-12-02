@@ -1,11 +1,83 @@
+// SPDX-License-Identifier: MPL-2.0
 /// Self-hosted Gift compiler module (ZoneC)
-/// Clean Spec v1.0 21-word bootstrap component
+/// Clean Spec v1.0 Minimal Version Selection (MVS) semver comparison and DDC verifier
 
-type OpsContext {
-  #1 revision: I64
-  #2 status: I64
+/// Semantic version triple (major.minor.patch), all non-negative.
+type SemVer {
+  major: I64
+  minor: I64
+  patch: I64
 }
 
+/// Build and release ops context tracking MVS selection and Diverse Double-Compiling hashes.
+type OpsContext {
+  selected_major: I64
+  selected_minor: I64
+  selected_patch: I64
+  ddc_hash_a: I64
+  ddc_hash_b: I64
+  status: I64
+  revision: I64
+}
+
+/// Lexicographically compares two SemVer triples: returns -1 (a < b), 0 (a == b), or 1 (a > b).
+fn cmp_semver(a: SemVer, b: SemVer) -> I64 {
+  always non_neg_a_maj: a.major >= 0
+  always non_neg_a_min: a.minor >= 0
+  always non_neg_a_pat: a.patch >= 0
+  always non_neg_b_maj: b.major >= 0
+  always non_neg_b_min: b.minor >= 0
+  always non_neg_b_pat: b.patch >= 0
+  when a.major < b.major {
+    -1
+  } else when a.major > b.major {
+    1
+  } else when a.minor < b.minor {
+    -1
+  } else when a.minor > b.minor {
+    1
+  } else when a.patch < b.patch {
+    -1
+  } else when a.patch > b.patch {
+    1
+  } else {
+    0
+  }
+}
+
+/// Returns 1 iff candidate `cand` satisfies minimum requirement `req` within the same major line.
+fn is_semver_compatible(req: SemVer, cand: SemVer) -> I64 {
+  when req.major == cand.major {
+    bind ord = cmp_semver(cand, req)
+    when ord >= 0 { 1 } else { 0 }
+  } else {
+    0
+  }
+}
+
+/// Minimal Version Selection: picks the maximum of two compatible minimum version constraints.
+fn mvs_select(a: SemVer, b: SemVer) -> SemVer {
+  always same_major: a.major == b.major
+  never major_mismatch: a.major != b.major
+  bind ord = cmp_semver(a, b)
+  bind chosen = when ord >= 0 { a } else { b }
+  keep preserves_major: chosen.major == a.major
+  chosen
+}
+
+/// Verifies Diverse Double-Compiling (DDC) reproducibility by comparing independent build hashes.
 fn verify_ddc(s: OpsContext) -> OpsContext {
-  OpsContext { revision: s.revision + 1, status: 0 }
+  always non_neg_rev: s.revision >= 0
+  bind mismatch = when s.ddc_hash_a == s.ddc_hash_b { 0 } else { 1 }
+  bind next = OpsContext {
+    selected_major: s.selected_major,
+    selected_minor: s.selected_minor,
+    selected_patch: s.selected_patch,
+    ddc_hash_a: s.ddc_hash_a,
+    ddc_hash_b: s.ddc_hash_b,
+    status: s.status | mismatch,
+    revision: s.revision + 1
+  }
+  keep monotonic_rev: next.revision == s.revision + 1
+  next
 }

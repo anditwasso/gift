@@ -1,0 +1,3677 @@
+{
+  "spec_version": "1.0.0",
+  "title": "Rust 2024 Edition Zone A/B/C Partition Matrix (Normative SSOT)",
+  "rust_edition": "2024",
+  "msrv": "1.100",
+  "normative_language": "RFC 2119",
+  "baseline_commit": "da24c036",
+  "rule_count": 107,
+  "category_count": 12,
+  "status_legend": {
+    "ALLOW": "Unconditionally permitted within the specified zone.",
+    "RESTRICT": "Conditionally permitted only when all static preconditions and profile constraints are satisfied; violations MUST fail closed at compile time.",
+    "FORBID": "Prohibited within the specified zone; required capabilities MUST be lifted to a higher-privilege zone across a typed contract boundary.",
+    "PERM_FORBID": "Permanently prohibited across all zones (Zone A, Zone B, Zone C-Safe, Zone C-FFI) and Trusted Computing Base (TCB) crates.",
+    "REQUIRED": "Mandatory structural invariant that MUST be present and verified for every crate in the specified zone."
+  },
+  "zone_definitions": {
+    "zone_a": {
+      "crate": "core_domain",
+      "crate_attributes": [
+        "#![no_std]",
+        "#![forbid(unsafe_code)]"
+      ],
+      "external_dependencies": 0,
+      "summary": "Pure, total, deterministic, zero-heap, zero-panic, zero-lifetime-parameter domain computation core verified by Wall 1 AST/MIR gates and Wall 2 TCB (`gift-mk-src-za`)."
+    },
+    "zone_b": {
+      "crate": "app_workflow",
+      "crate_attributes": [
+        "#![forbid(unsafe_code)]"
+      ],
+      "allowed_dependencies": [
+        "core_domain"
+      ],
+      "summary": "Deterministic workflow orchestration, typed `Outcome4` error mapping, bounded/fallible ordered collections, and serializable `PersistedCps` state machines communicating with host capabilities strictly via effect port traits."
+    },
+    "zone_c_safe": {
+      "crate": "host_runtime",
+      "crate_attributes": [
+        "#![forbid(unsafe_code)]"
+      ],
+      "summary": "Memory-safe host composition root handling CLI, configuration, capability gating, `Untrusted<T>` ingress sanitization, `Secret<T>` zeroization, audited host crates port adapters, and panic-containment orchestration."
+    },
+    "zone_c_ffi": {
+      "crate": "host_ffi_quarantine",
+      "crate_attributes": [
+        "#![deny(unsafe_code)]",
+        "#![forbid(unsafe_op_in_unsafe_fn)]"
+      ],
+      "summary": "Physically isolated quarantine crate emitted solely when C/Zig FFI, inline assembly, CUDA kernels, or `PtrInt` effects are declared; requires per-block `#[allow(unsafe_code)]`, mandatory `// SAFETY:` proofs, `Untrusted<T>` ingress wrapping, and `MXCSR`/`FPCR` save/restore."
+    }
+  },
+  "p0_adjudications": [
+    {
+      "id": "P0-1",
+      "audit_ref": "G16-05",
+      "title": "Runtime Panic Strategy Contradiction (`panic = \"abort\"` vs. `std::panic::catch_unwind`)",
+      "baseline_conflict": "Workspace `Cargo.toml:70` sets `[profile.release] panic = \"abort\"`, while `crates/gift-codegen/src/rust0_emitter.rs:670,682` and `ADR-065 §4` rely on `std::panic::catch_unwind(AssertUnwindSafe(f))` as the Zone C panic firewall. Under `panic = \"abort\"`, `catch_unwind` catches nothing and the process terminates immediately with SIGABRT.",
+      "normative_ruling": "Ejected and host workspaces MUST select one of two mutually exclusive isolation modes: (1) `InProcessUnwindFirewall`, which MUST compile with `panic = \"unwind\"`, confine `catch_unwind` solely to `run_panic_firewall`, and pair C-FFI exports with `extern \"C\"` auto-abort; or (2) `OutOfProcessSandbox`, which compiles with `panic = \"abort\"`, MUST NOT emit or invoke `catch_unwind`, and isolates Zone C-FFI inside Wasm-Det, RLBox, or OS process boundaries. CI MUST fail closed if `panic = \"abort\"` and `catch_unwind` coexist in the same crate.",
+      "affected_rules": [
+        "O-06",
+        "U-04",
+        "K-09"
+      ]
+    },
+    {
+      "id": "P0-2",
+      "audit_ref": "G16-07",
+      "title": "Zone A Primitive Floating-Point Policy Conflict",
+      "baseline_conflict": "`ADR-072` and `ADR-074 §1` prohibit raw floating-point types in Zone A/B, whereas `spec/02 §4.3`, `spec/03 §4.4`, `spec/05 §3`, and `crates/gift-codegen/src/rust_bindgen.rs:29` (`TY_F64 -> f64`) permit `F32`/`F64` with canonical quiet NaN and `CORE-MATH` constraints without enforcing them in `rust0_emitter.rs`.",
+      "normative_ruling": "Zone A and Zone B default to `profile-core` (financial, ledger, and pure logic domains), where raw `f32`/`f64` and floating-point arithmetic MUST be `FORBID` (exact `Decimal` or fixed-point integers MUST be used). Scientific and numerical domains MAY opt into `profile-compute`, where floating-point is `RESTRICT`ed to `DetF32`/`DetF64` wrappers enforcing RNE rounding, canonical quiet NaN (`0x7FC0_0000` / `0x7FF8_0000_0000_0000`) at all observable boundaries, IEEE 754-2019 `minimum`/`maximum`, `gift-libm` (`CORE-MATH`) transcendentals, deterministic saturating float-to-int helpers, and zero `fast-math`. `f16` and `f128` are `PERM_FORBID` across all profiles.",
+      "affected_rules": [
+        "L-05",
+        "T-03",
+        "A-06",
+        "P-05",
+        "M-04"
+      ]
+    },
+    {
+      "id": "P0-3",
+      "audit_ref": "G16-06",
+      "title": "Zone C `unsafe` Boundary Contradiction",
+      "baseline_conflict": "`ADR-075 §2.2` and `crates/gift-codegen/src/rust0_emitter.rs:669` mandate `#![forbid(unsafe_code)]` across all three zones including `host_runtime`, whereas `ADR-065 §4` and `spec/00 §4` assign C/Zig FFI, inline assembly, CUDA kernels, and `PtrInt` to Zone C — all of which require `unsafe` in Rust 2024.",
+      "normative_ruling": "Zone C MUST be physically bifurcated into two distinct crate tiers: (1) **Zone C-Safe** (`host_runtime`), the primary orchestration shell enforcing `#![forbid(unsafe_code)]` unconditionally for CLI, configuration, capability gating, `Untrusted<T>` sanitization, `Secret<T>` zeroization, audited host crates adapters, and `Outcome4` mapping; and (2) **Zone C-FFI** (`host_ffi_quarantine`), emitted ONLY when FFI/ASM/CUDA/`PtrInt` effects are declared, enforcing `#![deny(unsafe_code)]`, `#![forbid(unsafe_op_in_unsafe_fn)]`, `#![forbid(undocumented_unsafe_blocks)]`, per-block `#[allow(unsafe_code)]` with mandatory `// SAFETY:` proofs, `Untrusted<T>` ingress wrapping, and `MXCSR`/`FPCR` save/restore.",
+      "affected_rules": [
+        "U-01",
+        "U-02",
+        "U-03",
+        "U-04",
+        "U-05",
+        "U-06",
+        "U-07",
+        "U-08",
+        "K-01"
+      ]
+    },
+    {
+      "id": "P0-4",
+      "audit_ref": "G16-03",
+      "title": "Substring Scanning Bypass vs. `syn` AST & MIR Mechanical Gates",
+      "baseline_conflict": "`crates/gift-codegen/src/rust0_emitter.rs:2113-2435` implements `AUDIT_RULES` (`R01`-`R16`) via comment-stripped substring and word matching (`AnySubstr`/`AnyWord`). This misses `#[expect(...)]`, spaced `#[ allow(...)]`, `#[cfg_attr(..., allow(...))]`, `assert*!`, raw indexing `arr[i]`, raw `/` and `%`, function pointers `fn(...)`, `DefaultHasher`, `Vec::new()`/`Box::new()`, and suffers from an `R13` logic defect where a single `pub const fn new(` masks all non-const `pub fn new(` in the same file.",
+      "normative_ruling": "Substring/regex scanning for Rust 2024 compliance MUST be retired. Wall 1 MUST enforce zone compliance through a full Rust 2024 `syn` 2.x AST verifier (`rust0_zone_ast_audit.rs`) driven directly by `spec/rust2024_zone_abc_matrix.json`, reinforced by per-zone `rustc`/`clippy` lints, `clippy.toml` disallowed symbol lists, and MIR checks for indirect calls, panic reachability, and static stack bounds.",
+      "affected_rules": [
+        "L-12",
+        "T-11",
+        "A-01",
+        "A-02",
+        "A-07",
+        "M-01",
+        "M-02",
+        "K-02"
+      ]
+    },
+    {
+      "id": "P0-5",
+      "audit_ref": "G16-01",
+      "title": "Wall 2 AST Verifier Vacuum and Zombie `E-W2-*` Diagnostic Codes",
+      "baseline_conflict": "`ADR-065 §3, §5` (marked `accepted`) claims Wall 2 depends on `{syn, sha2}` via `rust0_ast_verifier.rs`, while `spec/06 §3` and `spec/appendices/C_REPO_REALITY_DELTA_94D27B90.md` (`GAP-P0-4`) removed `{syn, sha2}` and deleted `rust0_ast_verifier.rs` without installing a replacement gate, leaving 12 unemitted `E-W2-*` zombie diagnostics in `spec/machine/repo_fused/repo_diagnostics_crosswalk.json:1402-1558`.",
+      "normative_ruling": "`ADR-065`'s `{syn, sha2}` Wall 2 clause is superseded. Wall 2 MUST retain its zero-dependency `#![no_std]` air-gap, while full Rust 2024 AST verification resides in Wall 1 (`syn` 2.x) paired with an independent zero-dependency lexical state machine in Wall 2 (`gift-mk-src-za`). Every `E-W2-*` diagnostic code MUST map 1:1 to a rule in `spec/rust2024_zone_abc_matrix.json`; unmapped zombie codes MUST be eliminated.",
+      "affected_rules": [
+        "L-08",
+        "T-12",
+        "B-01",
+        "A-07",
+        "U-01",
+        "C-01",
+        "M-02"
+      ]
+    },
+    {
+      "id": "P0-6",
+      "audit_ref": "G16-02",
+      "title": "Wall 2 TCB Boolean-Trust Shell (`gift-mk-src-za`)",
+      "baseline_conflict": "`spec/06 §3.2` claims `gift-mk-src-za` independently parses raw Zone A UTF-8 source bytes, but `tcb/gift-mk-src-za/src/lib.rs:34-51,144-176` only calls `core::str::from_utf8` and then blindly trusts three caller-supplied booleans (`ZoneAPurityFlags`) from untrusted Wall 1 to issue `EvidenceLevel::Proven`, while `bin/gift-verifier/src/main.rs:40-47` only feeds hardcoded self-test literals.",
+      "normative_ruling": "`gift-mk-src-za` MUST NOT trust any caller-supplied purity booleans. Within its `<= 450 SLOC`, zero-dependency `#![no_std]` budget, it MUST independently scan raw UTF-8 `source_bytes` via a deterministic lexical state machine to verify valid non-empty UTF-8, ASCII-only identifiers, zero Bidi codepoints, mandatory `#![no_std]` + `#![forbid(unsafe_code)]`, and zero forbidden tokens (`unsafe`, `extern`, `macro_rules`, `async`, `await`, `gen`, `dyn`, `static mut`, `transmute`, `HashMap`, `HashSet`, `RandomState`, `alloc`, `allow`, `expect`). `gift-verifier` MUST expose `--verify-zone-a <path>` wired into `VerdictMux`.",
+      "affected_rules": [
+        "L-01",
+        "L-02",
+        "L-08",
+        "U-01",
+        "C-01",
+        "M-01",
+        "M-02",
+        "K-01",
+        "K-02"
+      ]
+    },
+    {
+      "id": "P0-7",
+      "audit_ref": "G16-04",
+      "title": "Unaudited Emission Paths, Discarded Audit Reports, and Broken Topology Check",
+      "baseline_conflict": "(1) `bin/giftc/src/main.rs:940` (`giftc build --target rust0`) calls `emit_single_crate_rust0` without running any audit; (2) `crates/gift-codegen/src/rust0_emitter.rs:207` discards its result via `let _core_audit = audit_rust0_crate(&core_lib);`; (3) `bin/giftc/src/main.rs:1146` (`giftc eject`) audits only `core_domain` (zero auditing on Zone B or Zone C); and (4) `verify_three_zone_acyclic_deps` (`rust0_emitter.rs:2252-2271`) is never called by `run_eject` and hardcodes `host.len() == 2`, colliding with `--audited-host-crates` dependency injection.",
+      "normative_ruling": "All Rust-0 emission paths (`giftc build --target rust0` and `giftc eject`) MUST execute fail-closed zone-specific AST verification across every emitted crate (`core_domain` -> Zone A, `app_workflow` -> Zone B, `host_runtime` -> Zone C-Safe, `host_ffi_quarantine` -> Zone C-FFI). Discarded audit calls MUST be removed. `verify_three_zone_acyclic_deps` MUST be invoked unconditionally during `eject` and MUST verify: Zone A has 0 dependencies, Zone B depends solely on `core_domain`, and Zone C external dependencies are 100% present in `AUDITED_HOST_CRATE_REGISTRY` and matched to declared `active_effects`.",
+      "affected_rules": [
+        "K-08",
+        "K-09"
+      ]
+    }
+  ],
+  "lint_profiles": {
+    "zone_a": {
+      "crate": "core_domain",
+      "rustc": {
+        "unsafe_code": "forbid",
+        "unsafe_op_in_unsafe_fn": "forbid",
+        "non_ascii_idents": "forbid",
+        "text_direction_codepoint_in_comment": "forbid",
+        "text_direction_codepoint_in_literal": "forbid",
+        "static_mut_refs": "forbid",
+        "unaligned_references": "forbid",
+        "illegal_floating_point_literal_pattern": "forbid",
+        "unreachable_patterns": "forbid",
+        "bare_trait_objects": "forbid",
+        "missing_docs": "deny",
+        "elided_lifetimes_in_paths": "deny"
+      },
+      "clippy": {
+        "arithmetic_side_effects": "forbid",
+        "integer_division": "forbid",
+        "integer_division_remainder_used": "deny",
+        "indexing_slicing": "forbid",
+        "unwrap_used": "forbid",
+        "expect_used": "forbid",
+        "panic": "forbid",
+        "panic_in_result_fn": "forbid",
+        "todo": "forbid",
+        "unimplemented": "forbid",
+        "unreachable": "forbid",
+        "dbg_macro": "forbid",
+        "print_stdout": "forbid",
+        "print_stderr": "forbid",
+        "as_conversions": "forbid",
+        "float_arithmetic": "forbid",
+        "float_cmp": "forbid",
+        "lossy_float_literal": "forbid",
+        "mem_forget": "forbid",
+        "empty_drop": "forbid",
+        "rc_mutex": "forbid",
+        "undocumented_unsafe_blocks": "forbid",
+        "wildcard_imports": "forbid",
+        "large_stack_arrays": "forbid",
+        "large_stack_frames": "forbid",
+        "wildcard_enum_match_arm": "deny"
+      },
+      "clippy_toml": {
+        "disallowed_types": [
+          "std::collections::HashMap",
+          "std::collections::HashSet",
+          "std::hash::RandomState",
+          "std::collections::hash_map::DefaultHasher",
+          "core::cell::Cell",
+          "core::cell::RefCell",
+          "core::cell::OnceCell",
+          "core::cell::UnsafeCell",
+          "core::pin::Pin",
+          "core::marker::PhantomPinned",
+          "core::mem::ManuallyDrop",
+          "core::sync::atomic::AtomicBool",
+          "core::sync::atomic::AtomicI8",
+          "core::sync::atomic::AtomicI16",
+          "core::sync::atomic::AtomicI32",
+          "core::sync::atomic::AtomicI64",
+          "core::sync::atomic::AtomicIsize",
+          "core::sync::atomic::AtomicU8",
+          "core::sync::atomic::AtomicU16",
+          "core::sync::atomic::AtomicU32",
+          "core::sync::atomic::AtomicU64",
+          "core::sync::atomic::AtomicUsize",
+          "core::sync::atomic::AtomicPtr"
+        ],
+        "disallowed_methods": [
+          "slice::split_at",
+          "slice::split_at_mut",
+          "slice::copy_from_slice",
+          "slice::clone_from_slice",
+          "str::split_at",
+          "core::ptr::addr_eq",
+          "core::ptr::hash",
+          "core::iter::repeat",
+          "core::iter::from_fn",
+          "core::iter::successors",
+          "f32::sin",
+          "f32::cos",
+          "f32::tan",
+          "f32::exp",
+          "f32::ln",
+          "f32::powf",
+          "f64::sin",
+          "f64::cos",
+          "f64::tan",
+          "f64::exp",
+          "f64::ln",
+          "f64::powf"
+        ],
+        "disallowed_macros": [
+          "core::panic",
+          "std::panic",
+          "core::todo",
+          "core::unimplemented",
+          "core::unreachable",
+          "core::assert",
+          "core::assert_eq",
+          "core::assert_ne",
+          "core::debug_assert",
+          "core::debug_assert_eq",
+          "core::debug_assert_ne",
+          "std::dbg",
+          "std::println",
+          "std::eprintln",
+          "std::print",
+          "std::eprint",
+          "alloc::vec",
+          "alloc::format",
+          "core::env",
+          "core::option_env",
+          "core::include",
+          "core::include_str",
+          "core::include_bytes",
+          "core::arch::asm",
+          "core::arch::global_asm",
+          "core::arch::naked_asm"
+        ]
+      }
+    },
+    "zone_b": {
+      "crate": "app_workflow",
+      "rustc": {
+        "unsafe_code": "forbid",
+        "unsafe_op_in_unsafe_fn": "forbid",
+        "non_ascii_idents": "forbid",
+        "text_direction_codepoint_in_comment": "forbid",
+        "text_direction_codepoint_in_literal": "forbid",
+        "static_mut_refs": "forbid",
+        "unaligned_references": "forbid",
+        "illegal_floating_point_literal_pattern": "forbid",
+        "unreachable_patterns": "forbid",
+        "missing_docs": "deny"
+      },
+      "clippy": {
+        "arithmetic_side_effects": "forbid",
+        "integer_division": "forbid",
+        "indexing_slicing": "forbid",
+        "unwrap_used": "forbid",
+        "expect_used": "forbid",
+        "panic": "forbid",
+        "panic_in_result_fn": "forbid",
+        "todo": "forbid",
+        "unimplemented": "forbid",
+        "unreachable": "forbid",
+        "dbg_macro": "forbid",
+        "print_stdout": "forbid",
+        "print_stderr": "forbid",
+        "as_conversions": "forbid",
+        "float_arithmetic": "forbid",
+        "float_cmp": "forbid",
+        "lossy_float_literal": "forbid",
+        "mem_forget": "forbid",
+        "empty_drop": "forbid",
+        "rc_mutex": "forbid",
+        "undocumented_unsafe_blocks": "forbid",
+        "wildcard_imports": "deny",
+        "large_stack_arrays": "deny",
+        "large_stack_frames": "deny",
+        "significant_drop_in_scrutinee": "deny",
+        "needless_collect": "deny",
+        "redundant_clone": "deny"
+      },
+      "clippy_toml": {
+        "disallowed_types": [
+          "std::collections::HashMap",
+          "std::collections::HashSet",
+          "std::hash::RandomState",
+          "std::collections::hash_map::DefaultHasher",
+          "alloc::collections::LinkedList",
+          "core::cell::Cell",
+          "core::cell::RefCell",
+          "core::cell::OnceCell",
+          "core::cell::UnsafeCell",
+          "core::pin::Pin",
+          "core::marker::PhantomPinned",
+          "core::mem::ManuallyDrop",
+          "std::sync::Mutex",
+          "std::sync::RwLock",
+          "std::sync::Condvar",
+          "std::sync::Barrier",
+          "std::sync::Once",
+          "std::sync::OnceLock",
+          "std::sync::LazyLock",
+          "std::fs::File",
+          "std::net::TcpStream",
+          "std::net::UdpSocket",
+          "std::time::SystemTime",
+          "std::time::Instant"
+        ],
+        "disallowed_methods": [
+          "slice::split_at",
+          "slice::copy_from_slice",
+          "str::split_at",
+          "core::ptr::addr_eq",
+          "std::thread::spawn",
+          "std::thread::scope",
+          "std::process::exit",
+          "std::process::abort",
+          "std::env::var",
+          "std::env::args",
+          "alloc::boxed::Box::leak"
+        ],
+        "disallowed_macros": [
+          "std::panic",
+          "core::todo",
+          "core::unimplemented",
+          "core::unreachable",
+          "std::dbg",
+          "std::println",
+          "std::eprintln",
+          "std::thread_local",
+          "core::env",
+          "core::option_env",
+          "core::include",
+          "core::arch::asm"
+        ]
+      }
+    },
+    "zone_c_safe": {
+      "crate": "host_runtime",
+      "rustc": {
+        "unsafe_code": "forbid",
+        "unsafe_op_in_unsafe_fn": "forbid",
+        "non_ascii_idents": "forbid",
+        "text_direction_codepoint_in_comment": "forbid",
+        "text_direction_codepoint_in_literal": "forbid",
+        "static_mut_refs": "forbid",
+        "unaligned_references": "forbid",
+        "illegal_floating_point_literal_pattern": "forbid",
+        "unreachable_patterns": "forbid",
+        "missing_docs": "deny"
+      },
+      "clippy": {
+        "arithmetic_side_effects": "deny",
+        "integer_division": "deny",
+        "indexing_slicing": "deny",
+        "unwrap_used": "forbid",
+        "expect_used": "forbid",
+        "panic": "forbid",
+        "panic_in_result_fn": "forbid",
+        "todo": "forbid",
+        "unimplemented": "forbid",
+        "unreachable": "forbid",
+        "dbg_macro": "forbid",
+        "as_conversions": "deny",
+        "lossy_float_literal": "forbid",
+        "mem_forget": "forbid",
+        "empty_drop": "forbid",
+        "rc_mutex": "forbid",
+        "undocumented_unsafe_blocks": "forbid",
+        "wildcard_imports": "deny",
+        "large_stack_arrays": "deny",
+        "large_stack_frames": "deny",
+        "exit": "deny"
+      },
+      "clippy_toml": {
+        "disallowed_types": [
+          "core::cell::UnsafeCell"
+        ],
+        "disallowed_methods": [
+          "std::env::set_var",
+          "std::env::remove_var"
+        ],
+        "disallowed_macros": [
+          "core::todo",
+          "core::unimplemented",
+          "std::dbg",
+          "core::include",
+          "core::arch::asm",
+          "core::arch::global_asm",
+          "core::arch::naked_asm"
+        ]
+      }
+    },
+    "zone_c_ffi": {
+      "crate": "host_ffi_quarantine",
+      "rustc": {
+        "unsafe_code": "deny",
+        "unsafe_op_in_unsafe_fn": "forbid",
+        "non_ascii_idents": "forbid",
+        "text_direction_codepoint_in_comment": "forbid",
+        "text_direction_codepoint_in_literal": "forbid",
+        "static_mut_refs": "forbid",
+        "unaligned_references": "forbid",
+        "illegal_floating_point_literal_pattern": "forbid",
+        "unreachable_patterns": "forbid",
+        "improper_ctypes_definitions": "forbid",
+        "missing_docs": "deny"
+      },
+      "clippy": {
+        "arithmetic_side_effects": "deny",
+        "integer_division": "deny",
+        "indexing_slicing": "deny",
+        "unwrap_used": "forbid",
+        "expect_used": "forbid",
+        "panic": "forbid",
+        "panic_in_result_fn": "forbid",
+        "todo": "forbid",
+        "unimplemented": "forbid",
+        "unreachable": "forbid",
+        "dbg_macro": "forbid",
+        "as_conversions": "warn",
+        "cast_possible_truncation": "deny",
+        "cast_sign_loss": "deny",
+        "cast_possible_wrap": "deny",
+        "lossy_float_literal": "forbid",
+        "mem_forget": "forbid",
+        "empty_drop": "forbid",
+        "rc_mutex": "forbid",
+        "undocumented_unsafe_blocks": "forbid",
+        "transmute_ptr_to_ptr": "deny",
+        "missing_transmute_annotations": "deny",
+        "wildcard_imports": "deny",
+        "large_stack_arrays": "deny",
+        "large_stack_frames": "deny"
+      },
+      "clippy_toml": {
+        "disallowed_types": [],
+        "disallowed_methods": [
+          "core::mem::uninitialized",
+          "core::mem::transmute"
+        ],
+        "disallowed_macros": [
+          "core::todo",
+          "core::unimplemented",
+          "std::dbg",
+          "core::include"
+        ]
+      }
+    }
+  },
+  "categories": [
+    {
+      "id": "lexical_literals_macros",
+      "table_number": 1,
+      "title": "Lexical Elements, Literals, Declarative Macros, and Procedural Macros",
+      "prefix": "L"
+    },
+    {
+      "id": "primitives_numerics_types",
+      "table_number": 2,
+      "title": "Primitive Types, Numerics, Compound Types, and Dynamically Sized Types",
+      "prefix": "T"
+    },
+    {
+      "id": "generics_traits_rpit",
+      "table_number": 3,
+      "title": "Generics, Traits, Associated Types, HRTB, RPIT, and Trait Objects",
+      "prefix": "G"
+    },
+    {
+      "id": "lifetimes_borrowing_interior_mutability",
+      "table_number": 4,
+      "title": "Lifetimes, Borrowing, Reborrows, and Interior Mutability",
+      "prefix": "B"
+    },
+    {
+      "id": "expressions_control_flow_closures_gen",
+      "table_number": 5,
+      "title": "Expressions, Control Flow, Closures, Generators, and Recursion",
+      "prefix": "E"
+    },
+    {
+      "id": "arithmetic_casts_indexing_slicing",
+      "table_number": 6,
+      "title": "Arithmetic, Overflow, Bitwise Operations, Casts, Indexing, and Slicing",
+      "prefix": "A"
+    },
+    {
+      "id": "patterns_exhaustiveness_ergonomics",
+      "table_number": 7,
+      "title": "Pattern Matching, Exhaustiveness, and Edition 2024 Ergonomics",
+      "prefix": "P"
+    },
+    {
+      "id": "ownership_drop_unwind_panic",
+      "table_number": 8,
+      "title": "Ownership, Drop Semantics, Temporary Lifetimes, Unwind, and Panic",
+      "prefix": "O"
+    },
+    {
+      "id": "unsafe_raw_pointers_ffi_asm",
+      "table_number": 9,
+      "title": "Unsafe Code, Raw Pointers, FFI, ABI Boundaries, and Inline Assembly",
+      "prefix": "U"
+    },
+    {
+      "id": "concurrency_async_atomics_ordering",
+      "table_number": 10,
+      "title": "Concurrency, Async/Await, Send/Sync, Atomics, and Memory Ordering",
+      "prefix": "C"
+    },
+    {
+      "id": "alloc_collections_hashing_determinism",
+      "table_number": 11,
+      "title": "Allocation, Standard Collections, Hashing, Floating-Point Determinism, and Ambient Authority",
+      "prefix": "M"
+    },
+    {
+      "id": "attributes_cfg_visibility_crate_lints",
+      "table_number": 12,
+      "title": "Attributes, Conditional Compilation, Module Visibility, Build Scripts, and Crate Lints",
+      "prefix": "K"
+    }
+  ],
+  "rules": [
+    {
+      "id": "L-01",
+      "category": "lexical_literals_macros",
+      "construct": "Non-ASCII identifiers (RFC 2457)",
+      "fls_reference": "FLS §2.1",
+      "zone_a": {
+        "status": "PERM_FORBID",
+        "condition": "MUST NOT appear anywhere in Zone A source."
+      },
+      "zone_b": {
+        "status": "PERM_FORBID",
+        "condition": "MUST NOT appear anywhere in Zone B source."
+      },
+      "zone_c": {
+        "status": "PERM_FORBID",
+        "c_safe": "PERM_FORBID",
+        "c_ffi": "PERM_FORBID",
+        "condition": "MUST NOT appear in any host, FFI, or workspace crate."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(non_ascii_idents)",
+        "syn_ast_rule": "AST-L01: Reject any syn::Ident whose string representation contains bytes outside 0x00..=0x7F.",
+        "mir_check": "N/A (enforced lexically before MIR lowering)",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-ASCII-IDENT",
+        "diag_code": "E-W2-NON-ASCII-IDENT"
+      },
+      "rationale": "Prevents Unicode homoglyph (confusable) spoofing attacks and cross-platform linker symbol drift."
+    },
+    {
+      "id": "L-02",
+      "category": "lexical_literals_macros",
+      "construct": "Unicode bidirectional control characters (Trojan Source: U+202A..U+202E, U+2066..U+2069)",
+      "fls_reference": "FLS §2.1",
+      "zone_a": {
+        "status": "PERM_FORBID",
+        "condition": "MUST NOT appear in source, comments, or string literals."
+      },
+      "zone_b": {
+        "status": "PERM_FORBID",
+        "condition": "MUST NOT appear in source, comments, or string literals."
+      },
+      "zone_c": {
+        "status": "PERM_FORBID",
+        "c_safe": "PERM_FORBID",
+        "c_ffi": "PERM_FORBID",
+        "condition": "Zero tolerance across all crates and generated artifacts."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(text_direction_codepoint_in_comment), forbid(text_direction_codepoint_in_literal)",
+        "syn_ast_rule": "AST-L02: Reject any source buffer containing Unicode bidirectional override or isolate codepoints.",
+        "mir_check": "N/A (enforced on raw UTF-8 source bytes)",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-BIDI",
+        "diag_code": "E-W2-BIDI-CODEPOINT"
+      },
+      "rationale": "Eliminates visual reordering attacks that conceal malicious control flow during human code review."
+    },
+    {
+      "id": "L-03",
+      "category": "lexical_literals_macros",
+      "construct": "Raw identifiers (`r#ident`, including Rust 2024 `r#gen`)",
+      "fls_reference": "FLS §2.2",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "MAY appear only for externally fixed wire field names that cannot be renamed; emitted code SHOULD prefer `_fn`/`_val` suffixes."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Same as Zone A; prefer deterministic ASCII suffixes over raw identifiers."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C for interoperation with external crates and FFI bindings."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L03: Restrict `r#` identifiers in Zone A/B to allowlisted protocol-field contexts.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-CGN-RAW-IDENT"
+      },
+      "rationale": "Preserves clean, unambiguous identifier hygiene in core domain and workflow code while permitting external interop in Zone C."
+    },
+    {
+      "id": "L-04",
+      "category": "lexical_literals_macros",
+      "construct": "Fixed-width integer literals and suffixes (`0u8`, `42i64`, `1_000u128`)",
+      "fls_reference": "FLS §2.3.2",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "MUST use explicit fixed-width integer types; `usize`/`isize` suffixes MUST NOT be used (see T-02)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Same as Zone A; `usize`/`isize` suffixes MUST NOT be used."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Zone C-FFI MAY use `usize`/`isize` suffixes solely for FFI buffer-length bridging."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L04: Reject `syn::LitInt` with `usize` or `isize` suffix in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-USIZE-LITERAL"
+      },
+      "rationale": "Guarantees bit-exact integer representation across 32-bit (Wasm32/RV32) and 64-bit targets."
+    },
+    {
+      "id": "L-05",
+      "category": "lexical_literals_macros",
+      "construct": "Floating-point literals (`1.5f64`, `3.14f32`)",
+      "fls_reference": "FLS §2.3.3",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "FORBID under default financial/logic profile (`profile-core`); under `profile-compute`, MUST be finite, non-lossy literals wrapped in `DetF32`/`DetF64`."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Same as Zone A; MUST NOT be used for monetary conservation or equality keys."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C; values crossing into Zone A/B MUST pass `Untrusted<T>` validation and NaN canonicalization."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L05: Reject `syn::LitFloat` in Zone A/B unless `profile-compute` is explicitly enabled.",
+        "mir_check": "N/A",
+        "clippy_lint": "forbid(clippy::lossy_float_literal), deny(clippy::float_arithmetic)",
+        "wall2_check": "W2-NO-RAW-FLOAT",
+        "diag_code": "E-W2-FLOAT-FORBIDDEN"
+      },
+      "rationale": "Resolves floating-point determinism conflicts: financial domains enforce exact `Decimal`/fixed-point arithmetic while scientific compute profiles enforce canonical IEEE 754 representation."
+    },
+    {
+      "id": "L-06",
+      "category": "lexical_literals_macros",
+      "construct": "String, byte-string, and raw string literals (`\"...\"`, `b\"...\"`, `r#\"...\"#`)",
+      "fls_reference": "FLS §2.3.4",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Permitted as static immutable `&'static str` or `&'static [u8]` references."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Permitted as static immutable references."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L06: Allow `Lit::Str` and `Lit::ByteStr` subject to L-02 Bidi checks.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-UTF8",
+        "diag_code": null
+      },
+      "rationale": "Immutable static string and byte literals require zero heap allocation and are fully deterministic."
+    },
+    {
+      "id": "L-07",
+      "category": "lexical_literals_macros",
+      "construct": "C-string literals (`c\"...\"` of type `&'static core::ffi::CStr`, Edition 2021/2024)",
+      "fls_reference": "FLS §2.3.4",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; Zone A has zero C-FFI surface."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B; Zone B does not invoke C ABI functions."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted exclusively in Zone C-FFI for zero-copy NUL-terminated static `CStr` construction."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L07: Reject `syn::Lit::CStr` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-CSTR-FORBIDDEN"
+      },
+      "rationale": "Restricts C ABI string representations strictly to the quarantined FFI layer."
+    },
+    {
+      "id": "L-08",
+      "category": "lexical_literals_macros",
+      "construct": "Declarative macro definitions (`macro_rules!`)",
+      "fls_reference": "FLS §20.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT define macros in Zone A; preserves 1:1 source-to-IR auditability."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT define custom macros in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "MAY be used in Zone C only for internal zero-logic boilerplate whose expanded AST passes full zone auditing; zero macros SHOULD be preferred."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L08: Reject `syn::Item::Macro` defining `macro_rules!` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-MACRO-RULES",
+        "diag_code": "E-W2-MACRO"
+      },
+      "rationale": "Prevents hidden control flow, token-tree expansion bombs, and opaque code generation inside verified cores."
+    },
+    {
+      "id": "L-09",
+      "category": "lexical_literals_macros",
+      "construct": "Procedural macros (`proc-macro` crates, `#[proc_macro]`, `#[proc_macro_attribute]`, `#[proc_macro_derive]`)",
+      "fls_reference": "FLS §20.2",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT depend on or invoke procedural macros; prevents compile-time arbitrary host execution."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT depend on third-party procedural macros."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted in Zone C ONLY for allowlisted deterministic derives in the vetted audited host crates registry (e.g., `serde::Serialize/Deserialize`, `clap::Parser`)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L09: Reject `#[proc_macro*]` items in all generated crates; verify crate dependency graph via `cargo metadata`.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-PROC-MACRO"
+      },
+      "rationale": "Eliminates supply-chain compile-time remote code execution (RCE) and non-deterministic macro expansion."
+    },
+    {
+      "id": "L-10",
+      "category": "lexical_literals_macros",
+      "construct": "Built-in standard derive macros (`Copy`, `Clone`, `Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Hash`, `Default`)",
+      "fls_reference": "FLS §20.2",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "ONLY the 9 core built-in derives are permitted; `Secret<T>` types MUST NOT derive `Debug`, `Eq`, `PartialEq`, `Ord`, `PartialOrd`, or `Hash`."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Same as Zone A (maps to the 5 Gift `by` protocols plus `Copy`, `Clone`, `Default`)."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Zone C MAY additionally use allowlisted `serde` derives."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L10: Validate every `#[derive(...)]` path against the zone allowlist and enforce `Secret<T>` non-derivation.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-DERIVE-FORBIDDEN"
+      },
+      "rationale": "Prevents accidental secret leakage via formatting or timing-vulnerable equality comparisons."
+    },
+    {
+      "id": "L-11",
+      "category": "lexical_literals_macros",
+      "construct": "Pure compile-time zero-side-effect built-in macros (`matches!`, `cfg!`, `stringify!`, `concat!`, `core::compile_error!`)",
+      "fls_reference": "FLS §20",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "ONLY `{matches!, cfg!, stringify!, concat!, core::compile_error!}` are permitted (zero allocation, zero panic)."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Same as Zone A, plus `core::format_args!` exclusively when writing to bounded buffers."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L11: Reject any `Expr::Macro`, `Stmt::Macro`, or `Item::Macro` in Zone A/B whose path is outside the zone allowlist.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-MACRO-ALLOWLIST",
+        "diag_code": "E-W2-MACRO"
+      },
+      "rationale": "Ensures macro invocations in pure zones cannot introduce hidden allocations, panics, or host I/O."
+    },
+    {
+      "id": "L-12",
+      "category": "lexical_literals_macros",
+      "construct": "Panicking, debugging, I/O, and allocating macros (`panic!`, `todo!`, `unimplemented!`, `unreachable!`, `assert*!`, `debug_assert*!`, `dbg!`, `println!`, `eprintln!`, `print!`, `vec!`, `format!`)",
+      "fls_reference": "FLS §20",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; violates zero-panic, zero-alloc, and zero-I/O guarantees."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "MUST NOT use `panic!`, `todo!`, `unimplemented!`, `unreachable!`, `assert*!`, `dbg!`, `println!`, `eprintln!`, `print!`; `vec!`/`format!` MAY be used only on budgeted managed paths (prefer `try_reserve`)."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "MUST NOT use `todo!`, `unimplemented!`, `dbg!`; Zone C-Safe MUST NOT use raw `panic!`; structured telemetry MUST route through audit ports."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L12: Reject forbidden macro invocations across Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "MIR-L12: Verify zero reachable calls to `core::panicking::*` in Zone A.",
+        "clippy_lint": "forbid(clippy::panic, clippy::todo, clippy::unimplemented, clippy::unreachable, clippy::dbg_macro, clippy::print_stdout, clippy::print_stderr)",
+        "wall2_check": "W2-LEX-NO-PANIC-MACROS",
+        "diag_code": "E-W2-PANIC"
+      },
+      "rationale": "Prevents unrecoverable aborts, debug-artifact leakage, and untracked heap or stdout side effects."
+    },
+    {
+      "id": "L-13",
+      "category": "lexical_literals_macros",
+      "construct": "Compile-time environment and source-inclusion macros (`env!`, `option_env!`, `include!`, `include_str!`, `include_bytes!`, `file!`, `line!`, `column!`, `module_path!`)",
+      "fls_reference": "FLS §20",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; breaks reproducible builds and leaks host filesystem paths."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B; build metadata MUST be injected via locked constants."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C MAY invoke only `env!(\"CARGO_PKG_VERSION\")`; `include!` and arbitrary environment reads MUST NOT be used."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-L13: Reject all compile-time env/include/location macros except the Zone C `CARGO_PKG_VERSION` allowlist.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-macros in clippy.toml",
+        "wall2_check": null,
+        "diag_code": "E-W2-NONDET-MACRO"
+      },
+      "rationale": "Preserves bit-reproducible builds and prevents module-boundary bypass via `include!`."
+    },
+    {
+      "id": "L-14",
+      "category": "lexical_literals_macros",
+      "construct": "Declarative Macros 2.0 (`macro foo { ... }`)",
+      "fls_reference": "FLS §20 (unstable)",
+      "zone_a": {
+        "status": "PERM_FORBID",
+        "condition": "Unstable nightly feature; permanently prohibited."
+      },
+      "zone_b": {
+        "status": "PERM_FORBID",
+        "condition": "Unstable nightly feature; permanently prohibited."
+      },
+      "zone_c": {
+        "status": "PERM_FORBID",
+        "c_safe": "PERM_FORBID",
+        "c_ffi": "PERM_FORBID",
+        "condition": "Unstable nightly feature; permanently prohibited."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc stable hard error",
+        "syn_ast_rule": "AST-L14: Reject any unstable `macro` item syntax.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-UNSTABLE-FEATURE"
+      },
+      "rationale": "All zones target stable Rust 2024 (MSRV 1.100) with zero nightly feature gates."
+    },
+    {
+      "id": "T-01",
+      "category": "primitives_numerics_types",
+      "construct": "Fixed-width integers (`u8`..`u128`, `i8`..`i128`), `bool`, and `char`",
+      "fls_reference": "FLS §4.1",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Preferred scalar types with identical layout and overflow boundaries across all targets."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-T01: Permit fixed-width integer, boolean, and scalar character types (arithmetic governed by A-01..A-04).",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Provides portable, architecture-independent data representation."
+    },
+    {
+      "id": "T-02",
+      "category": "primitives_numerics_types",
+      "construct": "Pointer-width integers (`usize`, `isize`)",
+      "fls_reference": "FLS §4.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A domain types or arithmetic; slice lengths MUST be wrapped in bounded `u32`/`u64` helpers."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B workflow logic."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C solely at Rust slice and C-FFI boundaries (mapped to `PtrInt` with `!Codec`, `!DetHash`, `!Persisted`, `!ZoneA`) and MUST be narrowed immediately to fixed-width integers."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-T02: Reject type paths resolving to `usize` or `isize` in Zone A and Zone B (except `const N: usize` generic parameters in G-02).",
+        "mir_check": "N/A",
+        "clippy_lint": "deny(clippy::cast_possible_truncation)",
+        "wall2_check": "W2-NO-USIZE-ISIZE",
+        "diag_code": "E-W2-PTR-WIDTH-INT"
+      },
+      "rationale": "Eliminates 32-bit (Wasm32/RV32) vs. 64-bit divergence that breaks cross-architecture bit-exact determinism."
+    },
+    {
+      "id": "T-03",
+      "category": "primitives_numerics_types",
+      "construct": "IEEE 754 floating-point types (`f32`, `f64`, and unstable `f16`/`f128`)",
+      "fls_reference": "FLS §4.1",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "FORBID under default `profile-core`; under `profile-compute`, permitted ONLY via `DetF32`/`DetF64` enforcing RNE rounding, canonical quiet NaN, and `CORE-MATH`. `f16`/`f128` are `PERM_FORBID`."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Same as Zone A; MUST NOT serve as `BTreeMap` keys or equality/hash inputs."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Raw `f32`/`f64` permitted in Zone C; values entering Zone A/B MUST pass `is_finite()` validation or NaN canonicalization. `f16`/`f128` are `PERM_FORBID`."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-T03: Reject raw `f32`/`f64` in Zone A/B under `profile-core`; reject `f16`/`f128` globally.",
+        "mir_check": "MIR-T03: Verify `profile-compute` float boundaries emit canonical quiet NaN normalization.",
+        "clippy_lint": "deny(clippy::float_arithmetic), forbid(clippy::float_cmp)",
+        "wall2_check": "W2-FLOAT-PROFILE",
+        "diag_code": "E-W2-FLOAT-FORBIDDEN"
+      },
+      "rationale": "Adjudicates baseline conflict P0-2 (`G16-07`): isolates exact financial arithmetic from scientific floating-point compute."
+    },
+    {
+      "id": "T-04",
+      "category": "primitives_numerics_types",
+      "construct": "Non-zero integer wrappers (`core::num::NonZero<T>`, `NonZeroU8`..`NonZeroI128`)",
+      "fls_reference": "FLS §4.1",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Encouraged for niche optimization; construction MUST use checked `NonZero::new` (never `new_unchecked`)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted via checked constructors."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code)",
+        "syn_ast_rule": "AST-T04: Allow `NonZero*` types; `new_unchecked` is blocked by U-01.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Enables zero-overhead option niche optimization without sacrificing memory safety."
+    },
+    {
+      "id": "T-05",
+      "category": "primitives_numerics_types",
+      "construct": "Unit type `()` and zero-sized types (ZSTs)",
+      "fls_reference": "FLS §4.2",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Permitted for pure type-state witnesses; linear ZSTs (`ZstLinear`) MUST NOT cross `GFABI1` boundaries."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Permitted subject to `GFABI1` linear-ZST prohibition."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "ALLOW",
+        "c_ffi": "RESTRICT",
+        "condition": "Across C-FFI boundaries, ZSTs MUST be represented as a 1-byte sentinel per `GFABI1`."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-T05: Reject bare ZST fields inside `#[repr(C)]` FFI structs in Zone C-FFI.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-ABI-LINEAR-ZST-FORBIDDEN"
+      },
+      "rationale": "Prevents zero-byte aliasing forgery of linear resources and C/Rust ABI layout mismatches."
+    },
+    {
+      "id": "T-06",
+      "category": "primitives_numerics_types",
+      "construct": "Never type `!` (Rust 2024 fallback changed from `()` to `!`)",
+      "fls_reference": "FLS §4.1",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Permitted for control-flow divergence (`return`/`break`/`continue`) and uninhabited enums (`enum Void {}`); infinite `loop {} -> !` is FORBID in Zone A."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Permitted for service loops and explicit `Outcome4::Halt` divergence."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc Edition 2024 never-type fallback rules",
+        "syn_ast_rule": "AST-T06: Permit `!` in uninhabited types and structured exits; reject unbounded diverging loops in Zone A (see E-04).",
+        "mir_check": "MIR-T06: Verify absence of non-terminating CFG cycles in Zone A.",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-NON-TERMINATING"
+      },
+      "rationale": "Preserves total function termination in Zone A while honoring Rust 2024 never-type fallback semantics."
+    },
+    {
+      "id": "T-07",
+      "category": "primitives_numerics_types",
+      "construct": "Fixed-size arrays `[T; N]`",
+      "fls_reference": "FLS §4.2",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Permitted only when individual array size and cumulative call-graph stack frame satisfy static stack bound (`<= target.thread_stack_bytes / 4`; embedded default `<= 16 KiB`)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Subject to task frame budget (`CausalFrame` cap)."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted subject to host stack guard pages."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-T07: Extract array lengths and flag oversized stack arrays in Zone A.",
+        "mir_check": "MIR-T07: Compute worst-case static call-graph stack frame sum across all monomorphized Zone A functions.",
+        "clippy_lint": "forbid(clippy::large_stack_arrays), forbid(clippy::large_stack_frames)",
+        "wall2_check": "W2-STACK-BOUND",
+        "diag_code": "E-W2-STACK-OVERFLOW"
+      },
+      "rationale": "Prevents silent stack overflow and unrecoverable guard-page traps in `#![no_std]` and embedded targets."
+    },
+    {
+      "id": "T-08",
+      "category": "primitives_numerics_types",
+      "construct": "Tuples `(T1, T2, ...)`, structs, and enums",
+      "fls_reference": "FLS §4.3",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Fieldless enums MUST carry `#[repr(u8)]`; unit newtypes MUST carry `#[repr(transparent)]`; private structs SHOULD order fields by descending alignment; `design` roots MAY use `#[repr(C, align(64))]`."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Same layout hygiene as Zone A."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Types crossing C-FFI MUST carry `#[repr(C)]` with explicit zero-initialized `_pad` fields (`ZERO-PAD-INVARIANT`)."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(improper_ctypes_definitions)",
+        "syn_ast_rule": "AST-T08: Enforce `#[repr(u8)]` on fieldless enums and `#[repr(transparent)]` on single-field unit newtypes.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-CGN-REPR-HYGIENE"
+      },
+      "rationale": "Ensures deterministic memory layout, zero uninitialized padding leakage, and cache-line alignment where required."
+    },
+    {
+      "id": "T-09",
+      "category": "primitives_numerics_types",
+      "construct": "Untagged unions (`union`)",
+      "fls_reference": "FLS §4.4",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; reading union fields requires `unsafe`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted exclusively in Zone C-FFI to match external C union ABIs; every field read MUST reside inside a tag-checked `unsafe` block with a `// SAFETY:` proof."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code)",
+        "syn_ast_rule": "AST-T09: Reject `syn::Item::Union` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-UNION-FORBIDDEN"
+      },
+      "rationale": "Eliminates type-punning undefined behavior outside the quarantined FFI layer."
+    },
+    {
+      "id": "T-10",
+      "category": "primitives_numerics_types",
+      "construct": "Dynamically sized types (DSTs): `[T]`, `str`, and custom `?Sized` structs",
+      "fls_reference": "FLS §4.5",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "ONLY borrowed slices `&[T]`, `&mut [T]`, and `&str` are permitted; custom DST structs and heap-owned `Box<[T]>`/`Arc<[T]>` are FORBID."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Borrowed slices and managed owned `Box<[T]>`/`String` are permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-T10: Reject custom `?Sized` struct definitions and heap-wrapped DSTs in Zone A.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-DST-FORBIDDEN"
+      },
+      "rationale": "Maintains zero heap allocation and statically known stack layouts in Zone A."
+    },
+    {
+      "id": "T-11",
+      "category": "primitives_numerics_types",
+      "construct": "Function pointer types (`fn(A) -> B`) and indirect calls",
+      "fls_reference": "FLS §4.6",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; unpredictable indirect call targets defeat static call-graph stack analysis and constant-time auditing (`G-CT-1`)."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Prefer closed enum tag dispatch; MUST NOT store function pointers across `Persisted` suspension boundaries."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Zone C-FFI MAY use `extern \"C\" fn(...)` callbacks wrapped in the panic firewall."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-T11: Reject `syn::Type::BareFn` in Zone A.",
+        "mir_check": "MIR-T11: Reject indirect `TerminatorKind::Call` operands in Zone A MIR.",
+        "clippy_lint": null,
+        "wall2_check": "W2-NO-INDIRECT-CALL",
+        "diag_code": "E-W2-INDIRECT-CALL"
+      },
+      "rationale": "Guarantees a statically closed call graph required for provable termination, stack bounds, and constant-time execution."
+    },
+    {
+      "id": "T-12",
+      "category": "primitives_numerics_types",
+      "construct": "Trait object types (`dyn Trait`, dynamic vtable dispatch)",
+      "fls_reference": "FLS §4.7",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; breaks static monomorphization, stack-bound analysis, and zero-heap boundaries."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Borrowed `&dyn PortTrait` MAY be used for port injection (static `<P: Port>` SHOULD be preferred); `Box<dyn Trait>` MUST NOT cross `Persisted` boundaries."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C composition roots (e.g., `Box<dyn Error>`, `Arc<dyn Port>`)."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(bare_trait_objects)",
+        "syn_ast_rule": "AST-T12: Reject `syn::Type::TraitObject` in Zone A.",
+        "mir_check": "MIR-T12: Reject virtual vtable dispatch (`InstanceDef::Virtual`) in Zone A.",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-DYN",
+        "diag_code": "E-W2-DYN"
+      },
+      "rationale": "Preserves closed static dispatch and zero dynamic allocation in Zone A."
+    },
+    {
+      "id": "T-13",
+      "category": "primitives_numerics_types",
+      "construct": "Type aliases (`type Alias = T`) and `impl Trait` (APIT/RPIT)",
+      "fls_reference": "FLS §4.8",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "`type` aliases are ALLOW; `impl Trait` is RESTRICT to private zero-alloc iterator pipelines with explicit capture discipline (see G-05)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Permitted subject to G-05 capture hygiene."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "deny(elided_lifetimes_in_paths)",
+        "syn_ast_rule": "AST-T13: Enforce G-05 restrictions on `Type::ImplTrait` in Zone A.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-CGN-RPIT-CAPTURE"
+      },
+      "rationale": "Prevents accidental lifetime capture and opaque API leakage in Zone A."
+    },
+    {
+      "id": "G-01",
+      "category": "generics_traits_rpit",
+      "construct": "Rank-1 parametric generics (`<T: Bound>`) and `where` clauses",
+      "fls_reference": "FLS §12.1",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Permitted under strict Rank-1 monomorphization bounded by compiler instantiation limits (`[limits.mono]`)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted within monomorphization budget."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-G01: Permit Rank-1 generic parameters and `where` bounds.",
+        "mir_check": "MIR-G01: Enforce monomorphization instance count budget to prevent exponential code bloat.",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Provides zero-cost abstraction with deterministic compile-time instantiation bounds."
+    },
+    {
+      "id": "G-02",
+      "category": "generics_traits_rpit",
+      "construct": "Const generics (`<const N: usize>`)",
+      "fls_reference": "FLS §12.1",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Core mechanism for stack-allocated fixed-capacity containers (`BoundedVec<T, N>`); every instantiated `N` MUST be accounted for in static stack bounds."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-G02: Permit `GenericParam::Const` in all zones.",
+        "mir_check": "MIR-G02: Evaluate all monomorphized `const N` values during static stack-frame summation.",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Enables heap-free, bounds-checked fixed-capacity data structures in Zone A."
+    },
+    {
+      "id": "G-03",
+      "category": "generics_traits_rpit",
+      "construct": "Trait definitions and implementations (including default methods, associated constants, associated types)",
+      "fls_reference": "FLS §11",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Restricted to closed domain protocols (`Eq`, `Ord`, `Hash`, `Debug`, `Codec`, `core::error::Error`, `Default`); `unsafe trait`/`unsafe impl` are FORBID."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Additionally permitted to define Zone B effect port traits (`pub trait StoragePort`, etc.)."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Zone C implements Zone B port traits and integrates external crates."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code)",
+        "syn_ast_rule": "AST-G03: Reject `unsafe trait` and `unsafe impl` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-UNSAFE-TRAIT"
+      },
+      "rationale": "Enforces strict coherence and isolates capability port implementations to Zone C."
+    },
+    {
+      "id": "G-04",
+      "category": "generics_traits_rpit",
+      "construct": "Generic Associated Types (GATs: `type Item<'a>` / `type Out<T>`)",
+      "fls_reference": "FLS §11.2",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; introduces higher-kinded lifetime constraints that break Rank-1 principal inference and the zero-`'a` contract."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B; port traits MUST remain first-order."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C when consuming vetted external crates (e.g., `tower`, `hyper`)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-G04: Reject `syn::TraitItemType` or `syn::ImplItemType` with non-empty `generics` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-GAT-FORBIDDEN"
+      },
+      "rationale": "Preserves first-order type inference and simple, auditable port signatures."
+    },
+    {
+      "id": "G-05",
+      "category": "generics_traits_rpit",
+      "construct": "Rust 2024 RPIT default lifetime capture and `use<..>` precise capture syntax (RFC 3498 / 3617)",
+      "fls_reference": "FLS §12.4",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "In Edition 2024, `-> impl Trait` captures all in-scope type and lifetime parameters by default; Zone A `pub fn` MUST NOT return `impl Trait` (use concrete types), and private helpers returning `impl Iterator` MUST specify explicit `use<..>` bounds or capture no references."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Public port methods SHOULD return concrete types; any `-> impl Trait` MUST declare explicit `use<..>` capture bounds."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc Edition 2024 RPIT capture rules",
+        "syn_ast_rule": "AST-G05: Reject `Type::ImplTrait` in Zone A `pub fn` return types; require `PreciseCapturingArgs` (`use<..>`) on private Zone A/B RPIT returns.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-CGN-RPIT-CAPTURE"
+      },
+      "rationale": "Prevents Edition 2024 implicit lifetime over-capturing from breaking caller borrow scopes."
+    },
+    {
+      "id": "G-06",
+      "category": "generics_traits_rpit",
+      "construct": "Higher-Ranked Trait Bounds (HRTB: `for<'a> Fn(&'a T)`)",
+      "fls_reference": "FLS §12.2",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in user or emitted Zone A signatures (sole compiler-signed exception: inlined `Secret::expose_scoped`)."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Permitted only for standard combinators (`Untrusted::validate`, `Secret::expose_scoped` with `!CPS` constraint)."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-G06: Reject `syn::BoundLifetimes` (`for<...>`) in Zone A outside compiler-verified `expose_scoped`.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-HRTB-FORBIDDEN"
+      },
+      "rationale": "Maintains zero explicit lifetimes and first-order signatures in Zone A."
+    },
+    {
+      "id": "G-07",
+      "category": "generics_traits_rpit",
+      "construct": "Async functions in traits (AFIT) and `-> impl Future` in traits (Rust 1.75+/2024)",
+      "fls_reference": "FLS §11",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; Zone A is strictly synchronous and total."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Zone B suspension MUST lower to serializable `PersistedCps` state machines; raw AFIT producing unserializable anonymous `Future`s MUST NOT cross `Persisted` boundaries."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C host adapters with explicit `Send` bounds where required."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-G07: Reject `TraitItemFn.sig.asyncness.is_some()` in Zone A and in Zone B `Persisted` modules.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-ASYNC"
+      },
+      "rationale": "Prevents opaque, unserializable compiler-generated `Future` types from breaking `GSP2` durable checkpointing."
+    },
+    {
+      "id": "G-08",
+      "category": "generics_traits_rpit",
+      "construct": "Trait specialization (`min_specialization`) and negative trait impls (`impl !Send`)",
+      "fls_reference": "FLS §11 (unstable)",
+      "zone_a": {
+        "status": "PERM_FORBID",
+        "condition": "Unstable nightly feature; breaks global coherence and monotonicity."
+      },
+      "zone_b": {
+        "status": "PERM_FORBID",
+        "condition": "Unstable nightly feature; permanently prohibited."
+      },
+      "zone_c": {
+        "status": "PERM_FORBID",
+        "c_safe": "PERM_FORBID",
+        "c_ffi": "PERM_FORBID",
+        "condition": "Unstable nightly feature; permanently prohibited."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc stable hard error",
+        "syn_ast_rule": "AST-G08: Reject `default` impl items and negative `impl !Trait` syntax.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-UNSTABLE-FEATURE"
+      },
+      "rationale": "Ensures sound trait coherence on stable Rust 2024."
+    },
+    {
+      "id": "G-09",
+      "category": "generics_traits_rpit",
+      "construct": "Marker and auto traits (`Copy`, `Sized`, `Send`, `Sync`, `Unpin`, `UnwindSafe`, `AssertUnwindSafe`)",
+      "fls_reference": "FLS §11.3",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "`Copy`/`Sized` are ALLOW; all Zone A types MUST remain `Unpin`; manual `unsafe impl Send/Sync` and `AssertUnwindSafe` are FORBID."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Cross-suspension frames MUST satisfy `Send + 'static + Unpin`; `AssertUnwindSafe` is FORBID."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "`AssertUnwindSafe` is permitted in Zone C ONLY inside the single `run_panic_firewall` wrapper."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code)",
+        "syn_ast_rule": "AST-G09: Reject `AssertUnwindSafe` in Zone A and Zone B; block manual `unsafe impl Send/Sync` via U-01.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-UNWIND-ASSERT"
+      },
+      "rationale": "Prevents unsound concurrency claims and unauthorized unwind-safety overrides."
+    },
+    {
+      "id": "G-10",
+      "category": "generics_traits_rpit",
+      "construct": "Polymorphic recursion (recursive generic instantiation)",
+      "fls_reference": "FLS §12.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT occur; unbounded generic instantiation causes compiler non-termination or OOM."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT occur."
+      },
+      "zone_c": {
+        "status": "FORBID",
+        "c_safe": "FORBID",
+        "c_ffi": "FORBID",
+        "condition": "MUST NOT occur across any zone."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc recursion_limit",
+        "syn_ast_rule": "AST-G10: Detect cyclic generic type argument growth across function call graphs.",
+        "mir_check": "MIR-G10: Bound monomorphization instantiation depth strictly.",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-POLY-RECURSION"
+      },
+      "rationale": "Guarantees decidable compilation and bounded binary size."
+    },
+    {
+      "id": "B-01",
+      "category": "lifetimes_borrowing_interior_mutability",
+      "construct": "Explicit named lifetime parameters (`'a`, `struct Foo<'a>`, `fn f<'a>(...)`)",
+      "fls_reference": "FLS §15.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Zone A MUST uphold the zero-`'a` contract: named lifetimes MUST NOT appear on structs, enums, or function signatures (only elided borrows `&T`/`&mut T`/`&[T]`/`&str` and `'static` constants are permitted)."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Structs and persisted workflow frames MUST be `'static` (zero `'a`); function signatures SHOULD use lifetime elision, permitting at most a single explicit lifetime on multi-input slice views."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Standard Rust lifetimes permitted in Zone C for external crate integration."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-B01: Reject any `syn::Lifetime` other than `'static` or `'_` in Zone A.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-NO-LIFETIME",
+        "diag_code": "E-W2-LIFETIME"
+      },
+      "rationale": "Eliminates lifetime viral propagation and guarantees self-contained value semantics in Zone A."
+    },
+    {
+      "id": "B-02",
+      "category": "lifetimes_borrowing_interior_mutability",
+      "construct": "Shared borrows (`&T`) and exclusive mutable borrows (`&mut T`, including NLL reborrows)",
+      "fls_reference": "FLS §15.2",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Permitted for zero-copy read views (`&T`, `&str`, `&[T]`) and in-place MVS-2A state updates (`&mut State`)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc MIR NLL borrow checker",
+        "syn_ast_rule": "AST-B02: Permit standard shared and mutable references.",
+        "mir_check": "MIR-B02: Verified by rustc NLL borrow checker.",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Provides zero-copy aliasing safety and in-place mutation without heap overhead."
+    },
+    {
+      "id": "B-03",
+      "category": "lifetimes_borrowing_interior_mutability",
+      "construct": "Static immutable constants (`const`, inline `const { ... }`, immutable `static`)",
+      "fls_reference": "FLS §10.1",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Pure `const` items and inline `const { ... }` blocks are ALLOW; immutable `static` items are permitted ONLY when the type contains zero interior mutability."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Permitted for immutable values without interior mutability."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Zone C MAY additionally use `OnceLock`/`LazyLock` for read-only process configuration."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-B03: Verify Zone A `Item::Static` has no `mut` and no interior-mutability types (`Cell`, `RefCell`, `Atomic*`, `Mutex`, `UnsafeCell`).",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-MUTABLE-STATIC"
+      },
+      "rationale": "Ensures global items cannot introduce hidden mutable state into pure functions."
+    },
+    {
+      "id": "B-04",
+      "category": "lifetimes_borrowing_interior_mutability",
+      "construct": "Mutable global variables (`static mut`, Rust 2024 `static_mut_refs` hard error)",
+      "fls_reference": "FLS §10.1",
+      "zone_a": {
+        "status": "PERM_FORBID",
+        "condition": "Permanently prohibited; destroys purity and is a primary source of aliasing UB."
+      },
+      "zone_b": {
+        "status": "PERM_FORBID",
+        "condition": "Permanently prohibited."
+      },
+      "zone_c": {
+        "status": "PERM_FORBID",
+        "c_safe": "PERM_FORBID",
+        "c_ffi": "PERM_FORBID",
+        "condition": "Permanently prohibited even in Zone C-FFI (use `Atomic*`, `Mutex`, or `&raw` synchronization primitives instead)."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code), forbid(static_mut_refs)",
+        "syn_ast_rule": "AST-B04: Reject every `syn::ItemStatic` with `StaticMutability::Mut` across all zones.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-STATIC-MUT",
+        "diag_code": "E-W2-STATIC-MUT"
+      },
+      "rationale": "Eliminates unsynchronized global mutable state and data-race UB globally."
+    },
+    {
+      "id": "B-05",
+      "category": "lifetimes_borrowing_interior_mutability",
+      "construct": "Single-threaded interior mutability (`Cell<T>`, `RefCell<T>`, `OnceCell<T>`)",
+      "fls_reference": "FLS §15.3",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "`RefCell` panics on runtime borrow violation; `Cell` introduces shared mutable aliasing violating MVS-2A uniqueness."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Zone B state MUST flow through explicit `&mut` or linear channels."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted in Zone C solely for local adapter encapsulation; MUST NOT cross `Sync` or `Persisted` boundaries."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-B05: Reject `core::cell::{Cell, RefCell, OnceCell}` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-types: core::cell::* in clippy.toml",
+        "wall2_check": null,
+        "diag_code": "E-W2-INTERIOR-MUT"
+      },
+      "rationale": "Prevents runtime borrow panics and hidden aliasing side effects."
+    },
+    {
+      "id": "B-06",
+      "category": "lifetimes_borrowing_interior_mutability",
+      "construct": "Low-level interior mutability primitives (`UnsafeCell<T>`, `SyncUnsafeCell<T>`)",
+      "fls_reference": "FLS §15.3",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Bypasses shared-immutability axioms and requires `unsafe` to dereference."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-Safe is FORBID; Zone C-FFI SHOULD reuse standard `Atomic*`/`Mutex` rather than raw `UnsafeCell`."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code)",
+        "syn_ast_rule": "AST-B06: Reject `UnsafeCell` and `SyncUnsafeCell` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-types: core::cell::UnsafeCell in clippy.toml",
+        "wall2_check": null,
+        "diag_code": "E-W2-UNSAFE-CELL"
+      },
+      "rationale": "Confines raw aliasing escape hatches strictly to audited FFI/synchronization primitives."
+    },
+    {
+      "id": "B-07",
+      "category": "lifetimes_borrowing_interior_mutability",
+      "construct": "Self-referential structs, `Pin<&mut T>`, and `PhantomPinned`",
+      "fls_reference": "FLS §15.4",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "All Zone A types MUST be `Unpin` and freely movable; use integer index handles instead of self-references."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Zone B `PersistedCps` frames MUST be serializable and `Unpin`."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted in Zone C solely inside runtime executors polling external `Future`s."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-B07: Reject `core::pin::Pin` and `core::marker::PhantomPinned` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-types: core::pin::Pin, core::marker::PhantomPinned",
+        "wall2_check": null,
+        "diag_code": "E-W2-PIN-FORBIDDEN"
+      },
+      "rationale": "Guarantees trivial relocatability and deterministic serialization of domain and workflow state."
+    },
+    {
+      "id": "B-08",
+      "category": "lifetimes_borrowing_interior_mutability",
+      "construct": "Variance marker `core::marker::PhantomData<T>`",
+      "fls_reference": "FLS §15.5",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Permitted for zero-cost dimensional units and type-state tags; MUST NOT carry named `'a` lifetimes."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-B08: Verify `PhantomData` type arguments in Zone A contain no non-`'static` lifetimes.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Supports zero-overhead compile-time unit and state-machine invariants."
+    },
+    {
+      "id": "E-01",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Sequential blocks `{ ... }`, `if / else`, `if let`, and `match`",
+      "fls_reference": "FLS §8",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "All branches MUST be exhaustive; `if let` temporary drop ordering follows Edition 2024 rules (see O-04)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc exhaustiveness checking",
+        "syn_ast_rule": "AST-E01: Permit structured branching constructs.",
+        "mir_check": "N/A",
+        "clippy_lint": "deny(clippy::exhaustive_enums)",
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Core deterministic structured control flow."
+    },
+    {
+      "id": "E-02",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Rust 2024 `let`-chains (`if let Some(x) = a && let Ok(y) = b`, Rust 1.88+)",
+      "fls_reference": "FLS §8.3",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Pure short-circuiting evaluation lowering to standard branch MIR with reduced nesting."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc --edition 2024",
+        "syn_ast_rule": "AST-E02: Permit `Expr::Let` inside `&&` chains.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Reduces rightward drift while maintaining identical zero-overhead MIR semantics."
+    },
+    {
+      "id": "E-03",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Bounded `for` loops (`for x in 0..n`, `for x in slice.iter()`)",
+      "fls_reference": "FLS §8.4",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "MUST iterate over a finite statically bounded range (`Range`/`RangeInclusive`) or finite slice with step `>= 1`; infinite iterators (`0..`, `core::iter::repeat`, `from_fn`, `successors`) are FORBID."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Bounded loops permitted; long-running iterations MUST attach fuel budgets via `within`."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-E03: Reject `RangeFrom` (`a..`) and unbounded iterator constructors in Zone A `for` loops.",
+        "mir_check": "MIR-E03: Verify finite iteration bound in Zone A loop headers.",
+        "clippy_lint": "disallowed-methods: core::iter::repeat, core::iter::from_fn, core::iter::successors",
+        "wall2_check": null,
+        "diag_code": "E-W2-UNBOUNDED-LOOP"
+      },
+      "rationale": "Guarantees termination of iterative loops in Zone A."
+    },
+    {
+      "id": "E-04",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Unbounded loops (`loop {}`, `while cond {}`, `while let`)",
+      "fls_reference": "FLS §8.4",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "FORBID by default in Zone A; MAY appear ONLY when annotated with a compiler-generated, Wall-2-verified strictly decreasing termination measure (`#[gift_bounded_measure]`)."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "MUST bind an explicit `within` fuel or step budget yielding `Outcome4::Cancel`/`BoundedAbort` upon exhaustion."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Host event loops permitted under watchdog and `SIGTERM` coordination."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-E04: Reject `Expr::Loop` and `Expr::While` in Zone A unless bearing a verified `#[gift_bounded_measure]` attribute.",
+        "mir_check": "MIR-E04: Verify monotonic measure decrease on every back-edge of approved Zone A loops.",
+        "clippy_lint": null,
+        "wall2_check": "W2-TERMINATION-MEASURE",
+        "diag_code": "E-W2-UNBOUNDED-LOOP"
+      },
+      "rationale": "Enforces total termination in Zone A and bounded liveness in Zone B."
+    },
+    {
+      "id": "E-05",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Labeled jumps and early exits (`break 'lbl val`, `continue 'lbl`, `return`)",
+      "fls_reference": "FLS §8.4",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Under `Tier L-Strict`, early exit is FORBID while any linear resource (`Box_1`) remains unconsumed; permitted for ordinary values."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Permitted with automatic `Tier L-Iso`/`L-Adj` LIFO cleanup blocks."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-E05: Permit structured exits subject to linear-resource consumption analysis.",
+        "mir_check": "MIR-E05: Verify zero live unconsumed linear tokens on `Return`/early-exit paths (`E-MEM-LINEAR-EARLY-EXIT`).",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-MEM-LINEAR-EARLY-EXIT"
+      },
+      "rationale": "Prevents silent linear-resource leaks on early return paths."
+    },
+    {
+      "id": "E-06",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Error propagation operator `?` (`Try` trait)",
+      "fls_reference": "FLS §8.5",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Permitted strictly for typed `Result<T, DomainError>` and `Option<T>`; implicit lossy `From` conversions that erase failure context are FORBID."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Maps cleanly to `Outcome4::TypedErr`."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-E06: Permit `Expr::Try` (`?`).",
+        "mir_check": "N/A",
+        "clippy_lint": "warn(clippy::question_mark)",
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Provides ergonomic, zero-panic total error propagation."
+    },
+    {
+      "id": "E-07",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Synchronous closures (`|x| ...`, `move |x| ...`)",
+      "fls_reference": "FLS §8.6",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Permitted ONLY as non-escaping, monomorphically inlined zero-heap closures (e.g., `.try_fold`, `Option::map`); returning escaping closures or boxing `Box<dyn Fn>` is FORBID."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Permitted; MUST NOT be stored across `Persisted` suspension boundaries (anonymous closure types are non-serializable)."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-E07: Reject returning closure types (`impl Fn*`) or storing closures in structs in Zone A.",
+        "mir_check": "MIR-E07: Confirm all Zone A closures are statically resolved without heap capture.",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-ESCAPING-CLOSURE"
+      },
+      "rationale": "Enables functional combinators without introducing dynamic dispatch or heap allocation."
+    },
+    {
+      "id": "E-08",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Rust 2024 async closures (`async || {}`, `async move || {}`, Rust 1.85+)",
+      "fls_reference": "FLS §8.6",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; asynchronous state machines are prohibited."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Zone B concurrency MUST lower to `PersistedCps` state machines; raw Rust async closures are FORBID."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C host async adapters."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc --edition 2024",
+        "syn_ast_rule": "AST-E08: Reject `syn::ExprClosure` with `asyncness.is_some()` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-ASYNC",
+        "diag_code": "E-W2-ASYNC"
+      },
+      "rationale": "Prevents opaque Edition 2024 coroutine closures from violating Zone A synchrony and Zone B durable serialization."
+    },
+    {
+      "id": "E-09",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Rust 2024 generators (`gen {}`, `async gen {}`, `gen fn`, RFC 3513; `gen` reserved keyword)",
+      "fls_reference": "FLS §8 (Edition 2024 reserved)",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; hidden coroutine state machines defeat static stack-bound and zero-`'a` auditing."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B; hidden state machines cannot satisfy `GSP2` cross-epoch persistence."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "FORBID",
+        "condition": "MAY be used in Zone C-Safe only after full rustc stabilization for non-persisted streaming adapters."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc --edition 2024 keyword guard",
+        "syn_ast_rule": "AST-E09: Reject any `gen` block or `gen fn` construct in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-GEN",
+        "diag_code": "E-W2-GEN-FORBIDDEN"
+      },
+      "rationale": "Blocks implicit stackful/stackless generator transforms from entering deterministic cores."
+    },
+    {
+      "id": "E-10",
+      "category": "expressions_control_flow_closures_gen",
+      "construct": "Direct recursion and mutual recursion",
+      "fls_reference": "FLS §8",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Unbounded recursion is FORBID; permitted ONLY with a Wall-2-verified well-founded decreasing measure (`TerminationStep`) and proven `max_depth * frame_size <= stack_budget`."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "MUST be bounded by an explicit depth or fuel budget."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted under host guard-page and `sigaltstack` protection."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-E10: Construct static call graph and flag direct/mutual cycles lacking termination witnesses.",
+        "mir_check": "MIR-E10: Run Tarjan strongly-connected-component (SCC) cycle detection and stack-depth bound verification.",
+        "clippy_lint": null,
+        "wall2_check": "W2-CALL-CYCLE",
+        "diag_code": "E-W2-CALL-CYCLE"
+      },
+      "rationale": "Eliminates stack exhaustion and non-termination in Zone A."
+    },
+    {
+      "id": "A-01",
+      "category": "arithmetic_casts_indexing_slicing",
+      "construct": "Raw arithmetic operators (`+`, `-`, `*`, unary `-x`)",
+      "fls_reference": "FLS §8.2.1",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "FORBID by default (debug panics vs. release wrapping diverge); Zone A MUST use `checked_*` or `saturating_*`, and MAY erase to raw/wrapping ops ONLY when backed by a Wall-2-verified `VerifiedRangeCert`."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "MUST use `checked_*` or `saturating_*` by default; MUST NOT rely on debug/release overflow divergence."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "MUST NOT allow unverified wraparound in security-sensitive bounds or buffer-length calculations."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-A01: Reject unchecked `BinOp::Add/Sub/Mul` and `UnOp::Neg` in Zone A/B unless paired with a `VerifiedRangeCert`.",
+        "mir_check": "MIR-A01: Verify every `CheckedBinaryOp` in Zone A without a range certificate lowers through checked arithmetic.",
+        "clippy_lint": "forbid(clippy::arithmetic_side_effects)",
+        "wall2_check": "W2-RANGE-CERT",
+        "diag_code": "E-W2-ARITH-OVERFLOW"
+      },
+      "rationale": "Eliminates silent integer wraparound and debug-vs-release semantic divergence."
+    },
+    {
+      "id": "A-02",
+      "category": "arithmetic_casts_indexing_slicing",
+      "construct": "Raw division and remainder (`/`, `%`, including signed `MIN / -1` and `MIN % -1`)",
+      "fls_reference": "FLS §8.2.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear raw in Zone A (triggers panic and x86-64 `#DE` hardware trap on zero divisor or `MIN / -1`); MUST use `checked_div`/`checked_rem`/`checked_div_euclid` unless `rhs != 0 && !(lhs == MIN && rhs == -1)` is statically proven."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A; MUST return `DomainError::DivisionByZero` or overflow error."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "SHOULD use checked division to prevent `#DE` crashes on untrusted input."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-A02: Reject `BinOp::Div` and `BinOp::Rem` in Zone A and Zone B.",
+        "mir_check": "MIR-A02: Verify zero unguarded `Div`/`Rem` MIR operations in Zone A.",
+        "clippy_lint": "forbid(clippy::arithmetic_side_effects), deny(clippy::integer_division), deny(clippy::integer_division_remainder_used)",
+        "wall2_check": "W2-NO-RAW-DIV",
+        "diag_code": "E-W2-DIV-ZERO"
+      },
+      "rationale": "Eliminates hardware divide-by-zero traps and signed-minimum overflow panics."
+    },
+    {
+      "id": "A-03",
+      "category": "arithmetic_casts_indexing_slicing",
+      "construct": "Raw bit-shift operators (`<<`, `>>`)",
+      "fls_reference": "FLS §8.2.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Shift counts `>= bit_width` panic in debug and mask in release; MUST use `checked_shl`/`checked_shr` or a statically verified constant shift `< bit_width`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "SHOULD use explicit `checked_shl/shr` or `wrapping_shl/shr` to declare intent."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-A03: Reject variable `BinOp::Shl`/`BinOp::Shr` in Zone A and Zone B.",
+        "mir_check": "MIR-A03: Verify shift RHS is strictly `< bit_width` when raw shifts are emitted.",
+        "clippy_lint": "forbid(clippy::arithmetic_side_effects)",
+        "wall2_check": null,
+        "diag_code": "E-W2-SHIFT-OVERFLOW"
+      },
+      "rationale": "Prevents cross-profile shift-overflow traps."
+    },
+    {
+      "id": "A-04",
+      "category": "arithmetic_casts_indexing_slicing",
+      "construct": "Bitwise logical operations (`&`, `|`, `^`, `!` on integers and booleans)",
+      "fls_reference": "FLS §8.2.2",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Total, panic-free, overflow-free, and constant-time (compatible with `profile-crypto-ct`)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-A04: Permit bitwise logical operators on integer and boolean operands.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Total single-cycle operations with zero undefined behavior."
+    },
+    {
+      "id": "A-05",
+      "category": "arithmetic_casts_indexing_slicing",
+      "construct": "Raw cast operator (`as`, e.g. `x as i32`, `f as u64`, `x as *const u8`)",
+      "fls_reference": "FLS §8.2.3",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; `as` silently truncates or flips signs. Lossless widening MUST use `From::from`; narrowing MUST use `TryFrom::try_from`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-Safe is FORBID; Zone C-FFI MAY use audited `as` casts for C scalar/pointer interop with truncation and sign-loss lints denied."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-A05: Reject `syn::Expr::Cast` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": "forbid(clippy::as_conversions), deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_possible_wrap)",
+        "wall2_check": null,
+        "diag_code": "E-W2-AS-CAST"
+      },
+      "rationale": "Eliminates silent integer truncation, sign-inversion bugs, and accidental pointer casts."
+    },
+    {
+      "id": "A-06",
+      "category": "arithmetic_casts_indexing_slicing",
+      "construct": "Float-to-integer conversions (`f as i64` vs. deterministic saturating helpers)",
+      "fls_reference": "FLS §8.2.3",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Raw `as` MUST NOT be used; `profile-compute` MUST invoke deterministic saturating helpers pinning `NaN -> 0`, `+Inf/overflow -> MAX`, `-Inf/underflow -> MIN`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Values crossing into Zone A/B MUST use deterministic saturating conversion or `is_finite()` checks."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-A06: Blocked by AST-A05 (`Expr::Cast` rejection).",
+        "mir_check": "N/A",
+        "clippy_lint": "forbid(clippy::as_conversions, clippy::cast_possible_truncation)",
+        "wall2_check": null,
+        "diag_code": "E-W2-FLOAT-CAST"
+      },
+      "rationale": "Guarantees identical float-to-integer conversion semantics across x86-64, AArch64, and RISC-V."
+    },
+    {
+      "id": "A-07",
+      "category": "arithmetic_casts_indexing_slicing",
+      "construct": "Raw array/slice indexing (`arr[i]`) and slicing (`arr[a..b]`)",
+      "fls_reference": "FLS §8.2.4",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Out-of-bounds indexing panics at runtime; MUST use `.get(i)`/`.get_mut(i)`/`.get(a..b)` returning `Option`, except where compiler-emitted code holds a `VerifiedRangeCert` proving `0 <= i < N`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A; raw `[i]` MUST NOT be used."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-Safe MUST NOT use raw indexing on untrusted inputs to prevent DoS panics."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-A07: Reject `syn::Expr::Index` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "MIR-A07: Verify zero unguarded `AssertKind::BoundsCheck` terminators in Zone A.",
+        "clippy_lint": "forbid(clippy::indexing_slicing)",
+        "wall2_check": "W2-NO-INDEXING",
+        "diag_code": "E-W2-INDEX"
+      },
+      "rationale": "Eliminates runtime out-of-bounds panics across all verified zones."
+    },
+    {
+      "id": "A-08",
+      "category": "arithmetic_casts_indexing_slicing",
+      "construct": "Panicking slice and string boundary methods (`split_at`, `split_at_mut`, `swap`, `copy_from_slice`, `clone_from_slice`, `str::split_at`)",
+      "fls_reference": "FLS §8.2.4",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Panics on length mismatch or non-UTF-8 char boundary; MUST use `split_at_checked` (Rust 1.80+) or explicit length-verified `Result` helpers."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "SHOULD prefer `*_checked` variants across Zone C."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-A08: Reject method calls matching the panicking slice/str denylist in Zone A and Zone B.",
+        "mir_check": "MIR-A08: Confirmed by zero reachable `core::panicking::*` calls in Zone A.",
+        "clippy_lint": "disallowed-methods: slice::split_at, slice::copy_from_slice, slice::clone_from_slice, str::split_at",
+        "wall2_check": null,
+        "diag_code": "E-W2-PANIC-CALL"
+      },
+      "rationale": "Closes subtle panic vectors that bypass raw `arr[i]` indexing checks."
+    },
+    {
+      "id": "P-01",
+      "category": "patterns_exhaustiveness_ergonomics",
+      "construct": "Exhaustive `match` (structs, enums, tuples, booleans, inclusive integer ranges `0..=9`)",
+      "fls_reference": "FLS §7.1",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Enforced by Maranget exhaustiveness checking; closed domain enums MUST NOT use wildcard `_ =>` arms that silently swallow future variants."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "`Outcome4` MUST be matched exhaustively across all four states (`HIR-04`)."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc exhaustiveness checking",
+        "syn_ast_rule": "AST-P01: Enforce explicit variant enumeration on closed internal enums in Zone A/B.",
+        "mir_check": "N/A",
+        "clippy_lint": "deny(clippy::wildcard_enum_match_arm)",
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Ensures compile-time detection of unhandled domain states during schema evolution."
+    },
+    {
+      "id": "P-02",
+      "category": "patterns_exhaustiveness_ergonomics",
+      "construct": "Or-patterns (`A | B`), match guards (`if cond`), `@`-bindings, and slice patterns (`[first, rest @ ..]`)",
+      "fls_reference": "FLS §7.2",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Pure declarative destructuring with zero allocation and zero panic; guard expressions remain subject to all Zone A expression rules."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-P02: Recursively audit match guard expressions under the active zone ruleset.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Enables expressive, safe destructuring without runtime failure modes."
+    },
+    {
+      "id": "P-03",
+      "category": "patterns_exhaustiveness_ergonomics",
+      "construct": "Irrefutable destructuring (`let (a, b) = ...`) and `let ... else { return ...; }`",
+      "fls_reference": "FLS §7.3",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Idiomatic zero-nesting early exit; subject to `Tier L-Strict` linear-resource checks (E-05)."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc irrefutability check",
+        "syn_ast_rule": "AST-P03: Permit `LocalInit.diverge` (`let-else`).",
+        "mir_check": "MIR-P03: Verified alongside E-05 linear-resource liveness.",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Improves control-flow clarity without introducing panics."
+    },
+    {
+      "id": "P-04",
+      "category": "patterns_exhaustiveness_ergonomics",
+      "construct": "Rust 2024 match ergonomics restrictions (RFC 3627: forbids mixing explicit `ref`/`mut` in non-default binding modes or `&` skipping multiple references)",
+      "fls_reference": "FLS §7.4",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "MUST conform strictly to Edition 2024 match ergonomics rules."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "MUST conform strictly to Edition 2024 match ergonomics rules."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "MUST conform strictly to Edition 2024 match ergonomics rules."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc --edition 2024 hard error",
+        "syn_ast_rule": "AST-P04: Enforced natively by Edition 2024 parser and type checker.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Eliminates ambiguous implicit reference-binding layers in pattern matching."
+    },
+    {
+      "id": "P-05",
+      "category": "patterns_exhaustiveness_ergonomics",
+      "construct": "Floating-point literal patterns (`match x { 1.0 => ... }`)",
+      "fls_reference": "FLS §7.2",
+      "zone_a": {
+        "status": "PERM_FORBID",
+        "condition": "Permanently prohibited; exact float matching has hazardous `-0.0` and `NaN` semantics."
+      },
+      "zone_b": {
+        "status": "PERM_FORBID",
+        "condition": "Permanently prohibited."
+      },
+      "zone_c": {
+        "status": "PERM_FORBID",
+        "c_safe": "PERM_FORBID",
+        "c_ffi": "PERM_FORBID",
+        "condition": "Permanently prohibited across all zones."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(illegal_floating_point_literal_pattern)",
+        "syn_ast_rule": "AST-P05: Reject `syn::Pat::Lit` containing `Lit::Float` across all zones.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-FLOAT-PAT"
+      },
+      "rationale": "Prevents non-deterministic and counterintuitive NaN/signed-zero pattern matching."
+    },
+    {
+      "id": "P-06",
+      "category": "patterns_exhaustiveness_ergonomics",
+      "construct": "Unreachable patterns and unreachable match arms",
+      "fls_reference": "FLS §7.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Dead arms conceal logic defects or vacuous contracts."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "FORBID",
+        "c_safe": "FORBID",
+        "c_ffi": "FORBID",
+        "condition": "Prohibited across all zones."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unreachable_patterns), deny(unreachable_code)",
+        "syn_ast_rule": "AST-P06: Enforced via rustc `unreachable_patterns = forbid`.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-UNREACHABLE-PAT"
+      },
+      "rationale": "Guarantees every branch in verified and host code is reachable and intentional."
+    },
+    {
+      "id": "O-01",
+      "category": "ownership_drop_unwind_panic",
+      "construct": "Move semantics and bitwise `Copy`",
+      "fls_reference": "FLS §15",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Core value-semantics foundation; oversized structs SHOULD NOT blindly derive `Copy` to avoid implicit stack `memcpy` blowups."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc move checker",
+        "syn_ast_rule": "AST-O01: Permit standard ownership transfer and `Copy`.",
+        "mir_check": "N/A",
+        "clippy_lint": "warn(clippy::large_types_passed_by_value)",
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Provides zero-cost ownership tracking."
+    },
+    {
+      "id": "O-02",
+      "category": "ownership_drop_unwind_panic",
+      "construct": "Custom `Drop` implementations (`impl Drop for T`)",
+      "fls_reference": "FLS §15.6",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Ordinary Zone A value types SHOULD have trivial destruction (no custom `Drop`); the sole permitted exception is `Secret<T>`'s non-elidable zeroizing `Drop` (MUST be total, zero-alloc, zero-panic, zero-I/O)."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Permitted only for `Tier L-Iso` (total, synchronous, panic-free cleanup) and `Tier L-Adj` compensation registration; `Drop` MUST NEVER panic."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted for host OS handles (files, sockets); `Drop` MUST NEVER panic (prevents double-panic abort)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-O02: Reject `impl Drop` in Zone A for any type other than compiler-recognized `Secret<T>`.",
+        "mir_check": "MIR-O02: Verify `Drop::drop` bodies in Zone A/B contain zero reachable panic paths.",
+        "clippy_lint": "forbid(clippy::empty_drop), forbid(clippy::panic_in_result_fn)",
+        "wall2_check": null,
+        "diag_code": "E-W2-CUSTOM-DROP"
+      },
+      "rationale": "Prevents hidden destructor side effects, double-panic aborts, and accidental secret retention."
+    },
+    {
+      "id": "O-03",
+      "category": "ownership_drop_unwind_panic",
+      "construct": "Destructor skipping (`core::mem::forget`, `ManuallyDrop<T>`, `Box::leak`)",
+      "fls_reference": "FLS §15.6",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Bypasses linear-resource (`Box_1`) consumption and `Secret<T>` zeroization invariants."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A; linear leases MUST be explicitly consumed."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted in Zone C ONLY on `SIGTERM` `LEAK_ON_EXIT` shutdown paths or Zone C-FFI ownership handoff to C (`SecretArena` is permanently exempt from `LEAK_ON_EXIT`)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-O03: Reject `mem::forget`, `ManuallyDrop`, and `Box::leak` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "forbid(clippy::mem_forget); disallowed-types: ManuallyDrop; disallowed-methods: Box::leak",
+        "wall2_check": null,
+        "diag_code": "E-W2-MEM-FORGET"
+      },
+      "rationale": "Guarantees deterministic zeroization of secrets and closure of linear resource leases."
+    },
+    {
+      "id": "O-04",
+      "category": "ownership_drop_unwind_panic",
+      "construct": "Rust 2024 `if let` and tail-expression temporary lifetime shortening (RFC 3606)",
+      "fls_reference": "FLS §15.6",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Edition 2024 drops `if let` scrutinee temporaries before `else` and block tail temporaries before block locals; Zone A is largely immune due to trivial destruction, while `Secret<T>` early zeroization MUST remain borrow-clean."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Scrutinees or tail expressions holding leases or guards MUST use explicit `let` bindings rather than relying on implicit temporary drop order."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Standard Edition 2024 semantics apply."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc --edition 2024",
+        "syn_ast_rule": "AST-O04: Flag significant-drop temporaries in `if let` scrutinees in Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "deny(clippy::significant_drop_in_scrutinee)",
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Prevents subtle lock-order or lease-release bugs introduced by Edition 2024 temporary lifetime shortening."
+    },
+    {
+      "id": "O-05",
+      "category": "ownership_drop_unwind_panic",
+      "construct": "`core::mem::MaybeUninit<T>`, `zeroed()`, and deprecated `uninitialized()`",
+      "fls_reference": "FLS §15.7",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "`assume_init` requires `unsafe`; `mem::uninitialized` is `PERM_FORBID`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted solely in Zone C-FFI for C out-parameter buffers with `// SAFETY:` proofs; `mem::uninitialized` is `PERM_FORBID` globally."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code), forbid(deprecated)",
+        "syn_ast_rule": "AST-O05: Reject `MaybeUninit`, `mem::zeroed`, and `mem::uninitialized` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-MAYBE-UNINIT"
+      },
+      "rationale": "Eliminates uninitialized-memory undefined behavior outside quarantined FFI out-parameters."
+    },
+    {
+      "id": "O-06",
+      "category": "ownership_drop_unwind_panic",
+      "construct": "Panic and stack unwinding (`std::panic::catch_unwind`, `resume_unwind`, `set_hook`, `panic_any`)",
+      "fls_reference": "FLS §16",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Zone A MUST be statically panic-free (`NoUnwind`) and MUST NOT link `std::panic`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Zone B errors MUST flow exclusively through `Outcome4`; panics MUST NOT be used for control flow."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Adjudicates P0-1 (`G16-05`): Under `InProcessUnwindFirewall`, Zone C-Safe MAY invoke `catch_unwind` solely inside `run_panic_firewall` AND the crate MUST compile with `panic = \"unwind\"`. Under `OutOfProcessSandbox` (`panic = \"abort\"`), `catch_unwind` MUST NOT be used; isolation MUST use Wasm-Det/RLBox/OS process boundaries. `resume_unwind` MUST NEVER cross zone boundaries."
+      },
+      "enforcement": {
+        "rustc_lint": "CI profile coherence gate: `panic = \"abort\"` + `catch_unwind` => hard error",
+        "syn_ast_rule": "AST-O06: Reject all `std::panic::*` calls in Zone A and Zone B; restrict `catch_unwind` in Zone C-Safe solely to `run_panic_firewall`.",
+        "mir_check": "MIR-O06: Verify `NoUnwind` attribute on all Zone A entry points.",
+        "clippy_lint": null,
+        "wall2_check": "W2-NO-PANIC-RUNTIME",
+        "diag_code": "E-W2-PANIC-FIREWALL-MISMATCH"
+      },
+      "rationale": "Resolves the fatal contradiction where `panic = \"abort\"` silently nullifies `catch_unwind` firewalls."
+    },
+    {
+      "id": "O-07",
+      "category": "ownership_drop_unwind_panic",
+      "construct": "Process termination primitives (`std::process::exit`, `std::process::abort`)",
+      "fls_reference": "FLS §16",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "FORBID",
+        "condition": "Normal Zone C paths MUST return `ExitCode`; `_exit(0)` MAY be called only in `host_runtime/src/main.rs` after `SecretArena` zeroization and `Ring_Wal` `fdatasync`."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-O07: Reject `std::process::exit` and `std::process::abort` outside the top-level Zone C signal coordinator.",
+        "mir_check": "N/A",
+        "clippy_lint": "deny(clippy::exit)",
+        "wall2_check": null,
+        "diag_code": "E-W2-PROCESS-EXIT"
+      },
+      "rationale": "Prevents abrupt termination from skipping secret zeroization or WAL durability flushes."
+    },
+    {
+      "id": "U-01",
+      "category": "unsafe_raw_pointers_ffi_asm",
+      "construct": "`unsafe { ... }` blocks, `unsafe fn`, `unsafe trait`, and `unsafe impl`",
+      "fls_reference": "FLS §19.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Enforced via `#![forbid(unsafe_code)]` and Wall 2 lexical scanning."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Enforced via `#![forbid(unsafe_code)]`."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Adjudicates P0-3 (`G16-06`): Zone C-Safe (`host_runtime`) MUST enforce `#![forbid(unsafe_code)]`. Controlled `unsafe` is permitted ONLY in the physically isolated `host_ffi_quarantine` crate (Zone C-FFI) under `#[deny(unsafe_code)]`, `#![forbid(unsafe_op_in_unsafe_fn)]`, `#![forbid(undocumented_unsafe_blocks)]`, per-block `#[allow(unsafe_code)]`, and mandatory `// SAFETY:` proofs."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code) [A/B/C-Safe]; deny(unsafe_code) + forbid(unsafe_op_in_unsafe_fn) [C-FFI]",
+        "syn_ast_rule": "AST-U01: Reject any `unsafe` block, fn, trait, or impl in Zone A, Zone B, and Zone C-Safe; require `// SAFETY:` doc/comment in Zone C-FFI.",
+        "mir_check": "N/A",
+        "clippy_lint": "forbid(clippy::undocumented_unsafe_blocks)",
+        "wall2_check": "W2-LEX-NO-UNSAFE",
+        "diag_code": "E-W2-UNSAFE"
+      },
+      "rationale": "Preserves a 100% memory-safe orchestration shell while isolating unavoidable C/Zig/ASM/GPU FFI calls inside a strictly audited quarantine crate."
+    },
+    {
+      "id": "U-02",
+      "category": "unsafe_raw_pointers_ffi_asm",
+      "construct": "Raw pointer types (`*const T`, `*mut T`) and Rust 2024 `&raw const` / `&raw mut` operators",
+      "fls_reference": "FLS §4.6 / §8.2",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A even without dereferencing; prevents pointer-address entropy leakage."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted solely inside Zone C-FFI; raw pointers MUST NEVER escape into Zone A or Zone B (convert to `Untrusted<T>` values or opaque handles)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-U02: Reject `syn::Type::Ptr` and `syn::Expr::RawAddr` (`&raw`) in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": "deny(clippy::as_ptr_cast_mut)",
+        "wall2_check": null,
+        "diag_code": "E-W2-RAW-PTR"
+      },
+      "rationale": "Eliminates ASLR address leakage and raw pointer provenance hazards outside the FFI boundary."
+    },
+    {
+      "id": "U-03",
+      "category": "unsafe_raw_pointers_ffi_asm",
+      "construct": "Rust 2024 `unsafe extern \"ABI\" { safe fn ...; unsafe fn ...; }` blocks (RFC 3484)",
+      "fls_reference": "FLS §19.2",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted solely in Zone C-FFI using Rust 2024 `unsafe extern \"C\"` syntax; external functions MUST NOT be marked `safe fn` without a mechanically auditable safety invariant; all return values MUST be wrapped in `Untrusted<T>` with `MXCSR`/`FPCR` save/restore."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc --edition 2024 requires `unsafe extern` + forbid(unsafe_code)",
+        "syn_ast_rule": "AST-U03: Reject `syn::Item::ForeignMod` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-EXTERN",
+        "diag_code": "E-W2-EXTERN-FORBIDDEN"
+      },
+      "rationale": "Enforces Rust 2024 FFI safety annotations and prevents foreign state corruption (e.g., FTZ/DAZ flags) from contaminating Zone A/B."
+    },
+    {
+      "id": "U-04",
+      "category": "unsafe_raw_pointers_ffi_asm",
+      "construct": "Exported `extern \"C\"` / `\"C-unwind\"` / `\"system\"` functions and non-Rust ABIs",
+      "fls_reference": "FLS §19.2",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Zone A is a pure Rust library; C ABI shims are generated exclusively in Zone C-FFI via `GFABI1`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-FFI exports MUST prefer `extern \"C\"` (auto-abort on cross-FFI unwind in Rust 1.81+) paired with internal `catch_unwind` converting panics to `Outcome4Abi::Halt`."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-U04: Reject `ItemFn.sig.abi.is_some()` in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-ABI-EXPORT"
+      },
+      "rationale": "Prevents undefined behavior from Rust unwinding across foreign stack frames."
+    },
+    {
+      "id": "U-05",
+      "category": "unsafe_raw_pointers_ffi_asm",
+      "construct": "Rust 2024 `#[unsafe(...)]` attribute family (`#[unsafe(no_mangle)]`, `#[unsafe(export_name)]`, `#[unsafe(link_section)]`, `#[unsafe(naked)]`)",
+      "fls_reference": "FLS §19.3",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Symbol hijacking, arbitrary section placement, and naked functions are prohibited in Zone A."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted solely in Zone C-FFI or embedded startup stubs using Rust 2024 `#[unsafe(...)]` syntax with linker-script verification and `// SAFETY:` proof."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc --edition 2024 requires `#[unsafe(...)]` + forbid(unsafe_code)",
+        "syn_ast_rule": "AST-U05: Reject `no_mangle`, `export_name`, `link_section`, and `naked` attributes in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-UNSAFE-ATTR"
+      },
+      "rationale": "Prevents linker symbol collisions and ABI corruption."
+    },
+    {
+      "id": "U-06",
+      "category": "unsafe_raw_pointers_ffi_asm",
+      "construct": "Inline assembly (`core::arch::asm!`, `global_asm!`, `naked_asm!`)",
+      "fls_reference": "FLS §19.4",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Prohibited in Rust-0 Zone A source (Direct CT machine code is emitted separately and verified by `gift-mk-crypto-ct`)."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted solely in Zone C-FFI with explicit hardware-architecture allowlist, manual security sign-off, and Wall 2C verification."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code)",
+        "syn_ast_rule": "AST-U06: Reject `asm!`, `global_asm!`, and `naked_asm!` macro invocations in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-INLINE-ASM"
+      },
+      "rationale": "Prevents arbitrary unverified machine instructions from bypassing compiler and TCB safety invariants."
+    },
+    {
+      "id": "U-07",
+      "category": "unsafe_raw_pointers_ffi_asm",
+      "construct": "Memory reinterpretation and aliasing bypasses (`transmute`, `transmute_copy`, `ptr::read/write`, `slice::from_raw_parts`, `str::from_utf8_unchecked`, `unreachable_unchecked`)",
+      "fls_reference": "FLS §19.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-Safe is FORBID; Zone C-FFI MUST NOT `transmute` across differing alignments or uninitialized padding (use `to_le_bytes`/`from_le_bytes` instead)."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unsafe_code)",
+        "syn_ast_rule": "AST-U07: Reject `transmute`, `transmute_copy`, and `*_unchecked` symbols in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": "deny(clippy::transmute_ptr_to_ptr, clippy::missing_transmute_annotations)",
+        "wall2_check": "W2-LEX-NO-TRANSMUTE",
+        "diag_code": "E-W2-TRANSMUTE"
+      },
+      "rationale": "Eliminates type-punning, invalid-discriminant, and uninitialized-padding UB."
+    },
+    {
+      "id": "U-08",
+      "category": "unsafe_raw_pointers_ffi_asm",
+      "construct": "Rust 2024 newly-`unsafe` stdlib APIs (`std::env::set_var`, `std::env::remove_var`, `CommandExt::pre_exec`)",
+      "fls_reference": "FLS §19.1 (Edition 2024)",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone B."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-Safe is FORBID; Zone C-FFI MAY invoke `set_var`/`remove_var` only during single-threaded process startup before spawning threads."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc --edition 2024 + forbid(unsafe_code)",
+        "syn_ast_rule": "AST-U08: Automatically blocked by `forbid(unsafe_code)` in Edition 2024; disallowed-methods in Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-methods: std::env::set_var, std::env::remove_var",
+        "wall2_check": null,
+        "diag_code": "E-W2-UNSAFE-ENV"
+      },
+      "rationale": "Prevents POSIX data-race undefined behavior when mutating process environment variables in multi-threaded programs."
+    },
+    {
+      "id": "C-01",
+      "category": "concurrency_async_atomics_ordering",
+      "construct": "`async fn`, `async {}`, `async move {}`, and `.await`",
+      "fls_reference": "FLS §8.7",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Zone A is strictly synchronous and deterministic with zero coroutines or suspension points."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Raw Rust `async` is FORBID in core Zone B orchestration (suspension MUST lower to serializable `PersistedCps` state machines); MAY appear only in explicitly marked non-persisted adapters."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Standard `async`/`await` permitted in Zone C host runtime drivers (e.g., `tokio`, `compio`)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-C01: Reject `sig.asyncness`, `Expr::Async`, and `Expr::Await` in Zone A and in Zone B `Persisted` modules.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-ASYNC",
+        "diag_code": "E-W2-ASYNC"
+      },
+      "rationale": "Guarantees deterministic synchronous execution in Zone A and durable `GSP2` checkpoint serialization in Zone B."
+    },
+    {
+      "id": "C-02",
+      "category": "concurrency_async_atomics_ordering",
+      "construct": "Raw atomic types (`core::sync::atomic::Atomic*`) and memory fences (`fence`, `compiler_fence`)",
+      "fls_reference": "FLS §17.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Zone A MUST NOT use raw atomic variables, RMW operations, or fences (`E-MEM-ATOMIC-ZONE`)."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Permitted ONLY via the typed `port Atomic` abstraction; direct business-logic calls to `Atomic*` are FORBID."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C runtime and `ACTIVE_CT_LEASES` quiescence barriers."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-C02: Reject `core::sync::atomic::*` in Zone A and outside `port Atomic` wrappers in Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-types: core::sync::atomic::* [Zone A]",
+        "wall2_check": null,
+        "diag_code": "E-MEM-ATOMIC-ZONE"
+      },
+      "rationale": "Enforces explicit concurrency effects and prevents unverified lock-free data races."
+    },
+    {
+      "id": "C-03",
+      "category": "concurrency_async_atomics_ordering",
+      "construct": "Atomic memory ordering `Ordering::Relaxed` (and deprecated `Consume`)",
+      "fls_reference": "FLS §17.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "All atomics are prohibited in Zone A."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Illegal for synchronization in Zone B; `port Atomic` restricts valid orderings strictly to `{Acquire, Release, AcqRel, SeqCst}`."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted in Zone C ONLY for non-synchronizing monotonic telemetry counters with an inline justification comment."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-C03: Reject `Ordering::Relaxed` path references in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-MEM-ATOMIC-RELAXED"
+      },
+      "rationale": "Eliminates out-of-thin-air and weak-memory reordering bugs in distributed workflow code."
+    },
+    {
+      "id": "C-04",
+      "category": "concurrency_async_atomics_ordering",
+      "construct": "Strong atomic memory orderings (`Acquire`, `Release`, `AcqRel`, `SeqCst`)",
+      "fls_reference": "FLS §17.1",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "All atomics are prohibited in Zone A."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Permitted ONLY inside `port Atomic` implementations."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted in Zone C."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-C04: Verify Zone B atomic ordering references occur only inside `port Atomic` modules.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": null
+      },
+      "rationale": "Provides well-defined happens-before synchronization semantics."
+    },
+    {
+      "id": "C-05",
+      "category": "concurrency_async_atomics_ordering",
+      "construct": "OS thread spawning and thread-local storage (`std::thread::spawn`, `scope`, `thread_local!`, `LocalKey`)",
+      "fls_reference": "FLS §17",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "`#![no_std]` Zone A has zero OS threads; structured parallelism uses compiler-proven disjoint fork-join slice reductions."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Zone B concurrency MUST route through `StructuredScheduler` / `CausalFrame`; raw OS threads and implicit TLS state are FORBID."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C host runtime and dedicated `SIGTERM` signal coordinator thread."
+      },
+      "enforcement": {
+        "rustc_lint": "Enforced by `#![no_std]` in Zone A",
+        "syn_ast_rule": "AST-C05: Reject `std::thread::*` and `thread_local!` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-methods: std::thread::spawn, std::thread::scope; disallowed-macros: thread_local! [Zone B]",
+        "wall2_check": null,
+        "diag_code": "E-W2-THREAD-FORBIDDEN"
+      },
+      "rationale": "Prevents orphaned background threads, ambient TLS state, and non-deterministic scheduling."
+    },
+    {
+      "id": "C-06",
+      "category": "concurrency_async_atomics_ordering",
+      "construct": "Blocking synchronization primitives (`std::sync::Mutex`, `RwLock`, `Condvar`, `Barrier`, `Once`, `OnceLock`, `LazyLock`)",
+      "fls_reference": "FLS §17",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Introduces deadlock, lock poisoning (`PoisonError`), unbounded blocking, and OS dependencies."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Zone B uses CALM monotonic state or structured message passing; blocking OS locks are FORBID."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted in Zone C host adapters (`parking_lot` or explicit `PoisonError` handling SHOULD be used; `.lock().unwrap()` is FORBID)."
+      },
+      "enforcement": {
+        "rustc_lint": "Enforced by `#![no_std]` in Zone A",
+        "syn_ast_rule": "AST-C06: Reject `std::sync::{Mutex, RwLock, Condvar, Barrier, Once, OnceLock, LazyLock}` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-types: std::sync::* [Zone B]; forbid(clippy::unwrap_used)",
+        "wall2_check": null,
+        "diag_code": "E-W2-SYNC-LOCK"
+      },
+      "rationale": "Eliminates deadlock and mutex-poisoning panic cascades in pure and workflow zones."
+    },
+    {
+      "id": "C-07",
+      "category": "concurrency_async_atomics_ordering",
+      "construct": "Reference-counted smart pointers (`alloc::sync::Arc<T>`, `alloc::rc::Rc<T>`)",
+      "fls_reference": "FLS §15",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Requires heap allocation and shared ownership."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Permitted ONLY as compiler-managed MVS-2A/Perceus internals (tri-state saturated `rc_word`); user code MUST NOT escape raw `Rc`/`Arc`."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Zone C dependency injection MAY use `Arc<dyn Port>`; `Rc<Mutex<T>>` is FORBID."
+      },
+      "enforcement": {
+        "rustc_lint": "Enforced by `#![no_std]` + zero `extern crate alloc` in Zone A",
+        "syn_ast_rule": "AST-C07: Reject `Arc`/`Rc` in Zone A and unguarded user-level `Rc`/`Arc` in Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "forbid(clippy::rc_mutex)",
+        "wall2_check": null,
+        "diag_code": "E-W2-ALLOC-FORBIDDEN"
+      },
+      "rationale": "Prevents reference-cycle leaks and untracked heap sharing in Zone A/B."
+    },
+    {
+      "id": "M-01",
+      "category": "alloc_collections_hashing_determinism",
+      "construct": "Heap-allocated containers (`extern crate alloc`, `Vec`, `Box`, `String`, `BTreeMap`, `BTreeSet`, `VecDeque`, `BinaryHeap`, `LinkedList`)",
+      "fls_reference": "FLS §15",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Zone A MUST enforce zero heap allocation (`extern crate alloc` is FORBID); ONLY stack-allocated fixed-capacity `BoundedVec<T, N>`, `BoundedMap<K, V, N>`, and borrowed slices are permitted."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Permitted ONLY for deterministic ordered containers (`Vec`, `String`, `BTreeMap`, `BTreeSet`, `VecDeque`) with fallible `try_reserve` (`TryAlloc`) preferred for large allocations; `LinkedList` is FORBID."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Prefer `BTreeMap`/`BTreeSet` for deterministic iteration; unordered containers MUST NOT leak iteration order into outputs or signatures."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-M01: Reject `Item::ExternCrate` for `alloc` and any `alloc::*`/`Vec`/`Box`/`String` paths in Zone A; reject `LinkedList` in Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-types: alloc::collections::LinkedList [Zone B]",
+        "wall2_check": "W2-LEX-NO-ALLOC",
+        "diag_code": "E-W2-ALLOC-FORBIDDEN"
+      },
+      "rationale": "Closes gap G16-08 (`#![no_std]` alone does not block `extern crate alloc`) and guarantees O(1)/bounded stack memory in Zone A."
+    },
+    {
+      "id": "M-02",
+      "category": "alloc_collections_hashing_determinism",
+      "construct": "Randomized hash collections and hashers (`std::collections::HashMap`, `HashSet`, `RandomState`, `DefaultHasher`)",
+      "fls_reference": "FLS §18",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "`RandomState` injects OS entropy causing non-deterministic iteration order (`E-CGN-P1-NONDET-HASH`)."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A; Zone B MUST use `BTreeMap`/`BTreeSet` or deterministic fixed-seed `SipHash`/`BLAKE3` tables."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted in Zone C ONLY for internal HashDoS-resistant caches; iteration order MUST NEVER be serialized, hashed, or returned to Zone A/B."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-M02: Reject `HashMap`, `HashSet`, `RandomState`, `DefaultHasher`, and randomized `ahash`/`hashbrown` states in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-types: std::collections::{HashMap, HashSet}, std::hash::{RandomState, DefaultHasher}",
+        "wall2_check": "W2-LEX-NO-HASHMAP",
+        "diag_code": "E-W2-HASH-COLL"
+      },
+      "rationale": "Guarantees bit-exact deterministic simulation testing (DST) replay across runs and hosts."
+    },
+    {
+      "id": "M-03",
+      "category": "alloc_collections_hashing_determinism",
+      "construct": "Unbudgeted intermediate heap allocations and implicit clones (`.collect::<Vec<_>>()`, `.iter().cloned()`, `.to_string()`, `.to_owned()`)",
+      "fls_reference": "FLS §15",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Violates Zone A zero heap allocation and `never: CowClone`."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Hot paths MUST avoid redundant intermediate `Vec` allocations and blind `.clone()`; MVS-2A `CowFallback` MUST emit LSP/CLI observability diagnostics."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Unconditionally permitted."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-M03: Reject `.collect()`, `.to_string()`, `.to_owned()` heap allocations in Zone A.",
+        "mir_check": "N/A",
+        "clippy_lint": "deny(clippy::needless_collect, clippy::redundant_clone)",
+        "wall2_check": null,
+        "diag_code": "E-CGN-HIDDEN-ALLOC"
+      },
+      "rationale": "Prevents hidden allocation spikes and enforces zero-copy pipeline discipline."
+    },
+    {
+      "id": "M-04",
+      "category": "alloc_collections_hashing_determinism",
+      "construct": "Floating-point non-determinism boundaries (NaN payloads, `-0.0`, `min`/`max`, implicit FMA, host `libm` transcendentals)",
+      "fls_reference": "FLS §4.1 / IEEE 754-2019",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Under `profile-compute`, all observable boundaries (`to_bits`, `total_cmp`, `Display`, `GFABI1`, `GFCBOR1`) MUST canonicalize quiet NaN (`0x7FC0_0000` / `0x7FF8_0000_0000_0000`), use IEEE 754-2019 `minimum`/`maximum`, forbid `fast-math`, and route transcendentals through `gift-libm` (`CORE-MATH`) instead of host `libm`."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Same as Zone A under `profile-compute`."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-FFI MUST save and restore `MXCSR`/`FPCR` across foreign calls to prevent FTZ/DAZ mode contamination."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-M04: Reject host `f32`/`f64` transcendental methods (`sin`, `cos`, `tan`, `exp`, `ln`, `powf`, etc.) in Zone A and Zone B.",
+        "mir_check": "MIR-M04: Verify canonical NaN barrier insertion on observable float exits.",
+        "clippy_lint": "disallowed-methods: f32::{sin,cos,tan,exp,ln,powf}, f64::{sin,cos,tan,exp,ln,powf}",
+        "wall2_check": null,
+        "diag_code": "E-W2-FLOAT-NONDET"
+      },
+      "rationale": "Eliminates cross-CPU and cross-OS ULP drift in deterministic floating-point computation."
+    },
+    {
+      "id": "M-05",
+      "category": "alloc_collections_hashing_determinism",
+      "construct": "Ambient non-deterministic host APIs (`SystemTime::now`, `Instant::now`, `std::env::*`, `std::fs::*`, `std::net::*`, `std::io::*`, `rand::thread_rng`)",
+      "fls_reference": "FLS §18",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Destroys pure-function referential transparency and DST determinism."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Direct calls are FORBID in Zone B; all host I/O, clocks, and entropy MUST flow through injected effect ports (`port Clock`, `port Fs`, `port Net`, `port Rand`)."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Sole legal host implementation zone; all external OS payloads MUST be wrapped in `Untrusted<T>` before entering Zone B/A."
+      },
+      "enforcement": {
+        "rustc_lint": "Enforced by `#![no_std]` in Zone A",
+        "syn_ast_rule": "AST-M05: Reject `std::{fs, net, env, time, process, io}` and `rand::thread_rng` in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-types/methods: std::{fs, net, env, time, process, io} [Zone B]",
+        "wall2_check": "W2-NO-IO",
+        "diag_code": "E-W2-IO"
+      },
+      "rationale": "Enforces object-capability security and 100% deterministic simulation testability."
+    },
+    {
+      "id": "M-06",
+      "category": "alloc_collections_hashing_determinism",
+      "construct": "Pointer address comparison and hashing (`core::ptr::addr_eq`, `ptr::hash`, `p as usize`)",
+      "fls_reference": "FLS §18",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "ASLR randomized virtual addresses directly violate cross-run determinism."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Permitted in Zone C ONLY for internal process-local identity caches; MUST NEVER leak into business outputs or sort keys."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-M06: Reject `ptr::addr_eq`, `ptr::hash`, and pointer-to-integer casts in Zone A and Zone B.",
+        "mir_check": "N/A",
+        "clippy_lint": "disallowed-methods: core::ptr::addr_eq, core::ptr::hash",
+        "wall2_check": null,
+        "diag_code": "E-W2-PTR-ENTROPY"
+      },
+      "rationale": "Prevents ASLR entropy from contaminating deterministic state transitions."
+    },
+    {
+      "id": "M-07",
+      "category": "alloc_collections_hashing_determinism",
+      "construct": "Custom global allocators (`#[global_allocator]`) and `alloc_error_handler`",
+      "fls_reference": "FLS §15",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Zone A performs zero heap allocation."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Zone B is a library crate and MUST NOT install global allocators."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "FORBID",
+        "condition": "Permitted ONLY in the top-level Zone C binary (`host_runtime/src/main.rs`) using an audited allowlisted allocator (e.g., `mimalloc`, `jemalloc`)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-M07: Reject `#[global_allocator]` outside `host_runtime/src/main.rs`.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-GLOBAL-ALLOC"
+      },
+      "rationale": "Prevents library crates from hijacking process-wide allocation semantics."
+    },
+    {
+      "id": "K-01",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Crate-root safety headers (`#![no_std]` and `#![forbid(unsafe_code)]`)",
+      "fls_reference": "FLS §13",
+      "zone_a": {
+        "status": "REQUIRED",
+        "condition": "`core_domain/src/lib.rs` MUST declare BOTH `#![no_std]` and `#![forbid(unsafe_code)]` at crate root."
+      },
+      "zone_b": {
+        "status": "REQUIRED",
+        "condition": "`app_workflow/src/lib.rs` MUST declare `#![forbid(unsafe_code)]` at crate root (MAY declare `#![no_std]` + `alloc`)."
+      },
+      "zone_c": {
+        "status": "REQUIRED",
+        "c_safe": "REQUIRED",
+        "c_ffi": "REQUIRED",
+        "condition": "Zone C-Safe (`host_runtime`) MUST declare `#![forbid(unsafe_code)]`; Zone C-FFI (`host_ffi_quarantine`) MUST declare `#![deny(unsafe_code)]` and `#![forbid(unsafe_op_in_unsafe_fn)]`."
+      },
+      "enforcement": {
+        "rustc_lint": "Crate-root inner attributes enforced by rustc",
+        "syn_ast_rule": "AST-K01: Verify exact inner crate attributes in `syn::File.attrs` for every zone.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-CRATE-HEADERS",
+        "diag_code": "E-W2-MISSING-HEADER"
+      },
+      "rationale": "Establishes non-overridable compiler safety baselines at the root of every crate."
+    },
+    {
+      "id": "K-02",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Lint suppression attributes (`#[allow(...)]`, `#![allow(...)]`, and Rust 2024 `#[expect(...)]`, `#![expect(...)]`)",
+      "fls_reference": "FLS §13 (Edition 2024)",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Emitted Zone A code MUST NOT contain any `allow` or `expect` suppression (including `#[cfg_attr(..., allow/expect(...))]`); MUST compile with zero warnings under `-D warnings` and `clippy::pedantic`."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "FORBID",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-Safe is FORBID; Zone C-FFI MAY use scoped `#[allow(unsafe_code)]` ONLY on individual blocks carrying a `// SAFETY:` proof."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-K02: Reject any `syn::Attribute` resolving to `allow` or `expect` (recursively inspecting `cfg_attr` payloads) in Zone A, Zone B, and Zone C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": "W2-LEX-NO-ALLOW-EXPECT",
+        "diag_code": "E-W2-LINT-SUPPRESSION"
+      },
+      "rationale": "Closes bypasses in G16-03 (`#[expect(...)]`, spaced `#[ allow(...)]`, and `cfg_attr` indirection)."
+    },
+    {
+      "id": "K-03",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Unstable compiler feature gates (`#![feature(...)]`)",
+      "fls_reference": "FLS §13",
+      "zone_a": {
+        "status": "PERM_FORBID",
+        "condition": "All crates target stable Rust 2024 (MSRV 1.100); nightly feature gates are permanently prohibited."
+      },
+      "zone_b": {
+        "status": "PERM_FORBID",
+        "condition": "Permanently prohibited."
+      },
+      "zone_c": {
+        "status": "PERM_FORBID",
+        "c_safe": "PERM_FORBID",
+        "c_ffi": "PERM_FORBID",
+        "condition": "Permanently prohibited across all zones."
+      },
+      "enforcement": {
+        "rustc_lint": "rustc stable hard error",
+        "syn_ast_rule": "AST-K03: Reject any `#[feature(...)]` or `#![feature(...)]` attribute globally.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-UNSTABLE-FEATURE"
+      },
+      "rationale": "Guarantees long-term toolchain stability and reproducibility on stable Rust releases."
+    },
+    {
+      "id": "K-04",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Conditional compilation (`#[cfg(...)]` and `#[cfg_attr(...)]`)",
+      "fls_reference": "FLS §13.1",
+      "zone_a": {
+        "status": "RESTRICT",
+        "condition": "Permitted ONLY for `#[cfg(test)]` and locked target/profile allowlists; `#[cfg_attr(..., allow/expect(...))]` is FORBID."
+      },
+      "zone_b": {
+        "status": "RESTRICT",
+        "condition": "Same as Zone A, plus `#[cfg(feature = \"dst\")]` for deterministic simulation port switching."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "ALLOW",
+        "condition": "Permitted for host OS adaptation (`target_os = \"linux\" | \"macos\" | \"windows\"`)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-K04: Recursively audit `cfg_attr` inner attributes against all zone prohibitions.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-CFG-BYPASS"
+      },
+      "rationale": "Prevents conditional compilation from hiding unverified code paths or lint suppressions."
+    },
+    {
+      "id": "K-05",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Memory layout and optimization attributes (`#[repr(...)]`, `#[inline]`, `#[cold]`, `#[must_use]`)",
+      "fls_reference": "FLS §13.2",
+      "zone_a": {
+        "status": "ALLOW",
+        "condition": "Fieldless enums MUST use `#[repr(u8)]`; unit newtypes MUST use `#[repr(transparent)]`; error constructors SHOULD use `#[cold]`; value-returning `pub fn` MUST use `#[must_use]`. `#[repr(packed)]` is FORBID."
+      },
+      "zone_b": {
+        "status": "ALLOW",
+        "condition": "Same as Zone A; `#[repr(packed)]` is FORBID."
+      },
+      "zone_c": {
+        "status": "ALLOW",
+        "c_safe": "ALLOW",
+        "c_ffi": "RESTRICT",
+        "condition": "Zone C-FFI MAY use `#[repr(C, packed)]` solely for wire/hardware headers without taking unaligned references."
+      },
+      "enforcement": {
+        "rustc_lint": "forbid(unaligned_references)",
+        "syn_ast_rule": "AST-K05: Enforce `#[repr(u8)]`, `#[repr(transparent)]`, `#[must_use]`, and reject `#[repr(packed)]` in Zone A/B/C-Safe.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-CGN-ATTR-HYGIENE"
+      },
+      "rationale": "Prevents unaligned-reference UB while guaranteeing clean ABI layouts and unused-result diagnostics."
+    },
+    {
+      "id": "K-06",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Build scripts (`build.rs`) and compile-time host execution",
+      "fls_reference": "Cargo Reference",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "Zone A MUST have zero `build.rs` scripts and zero compile-time side effects."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Zone B MUST have zero `build.rs` scripts."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Emitted workspace crates MUST have zero authored `build.rs`; transitive `build.rs` is permitted ONLY in vetted audited host crates crates locked by `cargo-deny` and `GFCAS2-Pkg`."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-K06: Verified via `cargo metadata` checking `targets[*].kind` for `custom-build`.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-BUILD-SCRIPT"
+      },
+      "rationale": "Eliminates arbitrary compile-time code execution during `cargo check` / `cargo build`."
+    },
+    {
+      "id": "K-07",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Wildcard imports (`use foo::*;`) and implicit glob re-exports",
+      "fls_reference": "FLS §14",
+      "zone_a": {
+        "status": "FORBID",
+        "condition": "MUST NOT appear in Zone A; prevents namespace pollution and upstream symbol shadowing."
+      },
+      "zone_b": {
+        "status": "FORBID",
+        "condition": "Same as Zone A."
+      },
+      "zone_c": {
+        "status": "RESTRICT",
+        "c_safe": "RESTRICT",
+        "c_ffi": "RESTRICT",
+        "condition": "Explicit named imports SHOULD be used everywhere; globs are permitted ONLY inside `#[cfg(test)]` modules (`use super::*;`)."
+      },
+      "enforcement": {
+        "rustc_lint": "N/A",
+        "syn_ast_rule": "AST-K07: Reject `syn::UseTree::Glob` outside `#[cfg(test)]` modules.",
+        "mir_check": "N/A",
+        "clippy_lint": "forbid(clippy::wildcard_imports)",
+        "wall2_check": null,
+        "diag_code": "E-CGN-WILDCARD-IMPORT"
+      },
+      "rationale": "Guarantees explicit, auditable symbol provenance for every identifier."
+    },
+    {
+      "id": "K-08",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Unidirectional acyclic dependency topology (`Zone C -> Zone B -> Zone A`)",
+      "fls_reference": "Cargo Workspace",
+      "zone_a": {
+        "status": "REQUIRED",
+        "condition": "`core_domain/Cargo.toml` MUST have ZERO external dependencies and ZERO dependencies on Zone B or Zone C."
+      },
+      "zone_b": {
+        "status": "REQUIRED",
+        "condition": "`app_workflow/Cargo.toml` MUST depend ONLY on `core_domain` (zero host/IO external crates)."
+      },
+      "zone_c": {
+        "status": "REQUIRED",
+        "c_safe": "REQUIRED",
+        "c_ffi": "REQUIRED",
+        "condition": "`host_runtime/Cargo.toml` MUST depend only on `core_domain`, `app_workflow`, optional `host_ffi_quarantine`, and `AUDITED_HOST_CRATE_REGISTRY` crates statically pruned by `active_effects`."
+      },
+      "enforcement": {
+        "rustc_lint": "Cargo workspace resolver v3 DAG",
+        "syn_ast_rule": "AST-K08: Enforced by `verify_three_zone_acyclic_deps` (replacing hardcoded `host.len() == 2` with registry + effect-set validation).",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-W2-TOPOLOGY-VIOLATION"
+      },
+      "rationale": "Guarantees strict downward-only dependency flow and zero transitive contamination of Zone A/B."
+    },
+    {
+      "id": "K-09",
+      "category": "attributes_cfg_visibility_crate_lints",
+      "construct": "Crate-level `Cargo.toml` `[lints]` and per-zone `clippy.toml` injection",
+      "fls_reference": "Cargo Reference",
+      "zone_a": {
+        "status": "REQUIRED",
+        "condition": "Every emitted Zone A crate MUST embed the full Zone A `[lints]` table and `core_domain/clippy.toml`."
+      },
+      "zone_b": {
+        "status": "REQUIRED",
+        "condition": "Every emitted Zone B crate MUST embed the Zone B `[lints]` table and `app_workflow/clippy.toml`."
+      },
+      "zone_c": {
+        "status": "REQUIRED",
+        "c_safe": "REQUIRED",
+        "c_ffi": "REQUIRED",
+        "condition": "Every emitted Zone C-Safe and Zone C-FFI crate MUST embed its corresponding `[lints]` table and `clippy.toml`."
+      },
+      "enforcement": {
+        "rustc_lint": "Mandatory `[workspace.lints]` + per-crate `[lints]`",
+        "syn_ast_rule": "AST-K09: Verified by `pass9_crate_emitter` and CI manifest verification.",
+        "mir_check": "N/A",
+        "clippy_lint": null,
+        "wall2_check": null,
+        "diag_code": "E-CGN-MISSING-LINTS"
+      },
+      "rationale": "Closes gap G16-11 so ejected workspaces enforce the exact same compiler/Clippy gates as the compiler pipeline."
+    }
+  ]
+}

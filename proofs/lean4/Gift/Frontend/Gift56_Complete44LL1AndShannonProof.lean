@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-CONST-00) @spec(SPEC-INFO-02)
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-! # Gift56 — ADR-071 LL(1) FIRST-Set Disjointness, 6-Slot Basis, & Shannon Parity Minimality -/
@@ -19,12 +19,12 @@ inductive TopItem where
   deriving DecidableEq, Repr
 
 def firstItem : TopItem → List Tok
-  | .typeDecl   => [.kwType]
+  | .typeDecl => [.kwType]
   | .entityDecl => [.kwEntity]
-  | .fnDecl     => [.kwFn]
-  | .portDecl   => [.kwPort]
-  | .unitDecl   => [.kwUnit]
-  | .useDecl    => [.kwUse]
+  | .fnDecl => [.kwFn]
+  | .portDecl => [.kwPort]
+  | .unitDecl => [.kwUnit]
+  | .useDecl => [.kwUse]
 
 inductive StmtForm where
   | letStmt | varStmt | ifStmt | matchStmt | checkStmt | forStmt | whileStmt
@@ -32,19 +32,19 @@ inductive StmtForm where
   deriving DecidableEq, Repr
 
 def firstStmt : StmtForm → List Tok
-  | .letStmt       => [.kwLet]
-  | .varStmt       => [.kwVar]
-  | .ifStmt        => [.kwIf]
-  | .matchStmt     => [.kwMatch]
-  | .checkStmt     => [.kwCheck]
-  | .forStmt       => [.kwFor]
-  | .whileStmt     => [.kwWhile]
+  | .letStmt => [.kwLet]
+  | .varStmt => [.kwVar]
+  | .ifStmt => [.kwIf]
+  | .matchStmt => [.kwMatch]
+  | .checkStmt => [.kwCheck]
+  | .forStmt => [.kwFor]
+  | .whileStmt => [.kwWhile]
   | .withLeaseStmt => [.kwWithLease]
   | .invariantStmt => [.kwAlways, .kwKeep, .kwNever]
-  | .decideStmt    => [.kwDecide]
-  | .jumpStmt      => [.kwReturn, .kwBreak, .kwContinue]
-  | .exprStmt      => [.tokIdent, .tokLParen, .tokLBrace, .tokLBracket,
-                       .tokIntLit, .tokStrLit, .tokBoolLit]
+  | .decideStmt => [.kwDecide]
+  | .jumpStmt => [.kwReturn, .kwBreak, .kwContinue]
+  | .exprStmt =>
+    [.tokIdent, .tokLParen, .tokLBrace, .tokLBracket, .tokIntLit, .tokStrLit, .tokBoolLit]
 
 def DisjointList {α : Type} (xs ys : List α) : Prop := ∀ (x : α), x ∈ xs → x ∉ ys
 
@@ -63,23 +63,19 @@ theorem memBool_false_imp_not_mem {α : Type} [DecidableEq α]
     (x : α) (ys : List α) (h : memBool x ys = false) : x ∉ ys := by
   induction ys with
   | nil => intro hmem; cases hmem
-  | cons y rest ih =>
-    intro hmem
-    unfold memBool at h
-    by_cases hxy : x = y
-    · simp [hxy] at h
-    · simp [hxy] at h
-      cases hmem with
-      | head => exact hxy rfl
-      | tail _ htail => exact ih h htail
+  | cons y _ ih =>
+    intro hmem; unfold memBool at h
+    by_cases hxy : x = y <;> simp [hxy] at h
+    cases hmem with
+    | head => exact hxy rfl
+    | tail _ htail => exact ih h htail
 
 theorem disjointBool_sound {α : Type} [DecidableEq α]
     (xs ys : List α) (h : disjointBool xs ys = true) : DisjointList xs ys := by
   induction xs with
   | nil => intro _ hmem; cases hmem
-  | cons x rest ih =>
-    intro z hmem
-    unfold disjointBool at h
+  | cons x _ ih =>
+    intro z hmem; unfold disjointBool at h
     cases hmb : memBool x ys with
     | true => rw [hmb] at h; cases h
     | false =>
@@ -90,43 +86,40 @@ theorem disjointBool_sound {α : Type} [DecidableEq α]
 
 theorem firstItem_pairwise_disjoint (a b : TopItem) (hab : a ≠ b) :
     DisjointList (firstItem a) (firstItem b) := by
-  apply disjointBool_sound
-  cases a <;> cases b <;> first | exact absurd rfl hab | rfl
+  apply disjointBool_sound; cases a <;> cases b <;> first | exact absurd rfl hab | rfl
 
 theorem firstStmt_pairwise_disjoint (a b : StmtForm) (hab : a ≠ b) :
     DisjointList (firstStmt a) (firstStmt b) := by
-  apply disjointBool_sound
-  cases a <;> cases b <;> first | exact absurd rfl hab | rfl
+  apply disjointBool_sound; cases a <;> cases b <;> first | exact absurd rfl hab | rfl
 
 theorem firstItem_firstStmt_disjoint (a : TopItem) (s : StmtForm) :
     DisjointList (firstItem a) (firstStmt s) := by
-  apply disjointBool_sound
-  cases a <;> cases s <;> rfl
+  apply disjointBool_sound; cases a <;> cases s <;> rfl
 
 def dispatchItem : Tok → Option TopItem
-  | .kwType   => some .typeDecl
+  | .kwType => some .typeDecl
   | .kwEntity => some .entityDecl
-  | .kwFn     => some .fnDecl
-  | .kwPort   => some .portDecl
-  | .kwUnit   => some .unitDecl
-  | .kwUse    => some .useDecl
-  | _         => none
+  | .kwFn => some .fnDecl
+  | .kwPort => some .portDecl
+  | .kwUnit => some .unitDecl
+  | .kwUse => some .useDecl
+  | _ => none
 
 def dispatchStmt : Tok → Option StmtForm
-  | .kwLet       => some .letStmt
-  | .kwVar       => some .varStmt
-  | .kwIf        => some .ifStmt
-  | .kwMatch     => some .matchStmt
-  | .kwCheck     => some .checkStmt
-  | .kwFor       => some .forStmt
-  | .kwWhile     => some .whileStmt
+  | .kwLet => some .letStmt
+  | .kwVar => some .varStmt
+  | .kwIf => some .ifStmt
+  | .kwMatch => some .matchStmt
+  | .kwCheck => some .checkStmt
+  | .kwFor => some .forStmt
+  | .kwWhile => some .whileStmt
   | .kwWithLease => some .withLeaseStmt
   | .kwAlways | .kwKeep | .kwNever => some .invariantStmt
-  | .kwDecide    => some .decideStmt
+  | .kwDecide => some .decideStmt
   | .kwReturn | .kwBreak | .kwContinue => some .jumpStmt
   | .tokIdent | .tokLParen | .tokLBrace | .tokLBracket
   | .tokIntLit | .tokStrLit | .tokBoolLit => some .exprStmt
-  | _            => none
+  | _ => none
 
 def allMatch {α β : Type} [DecidableEq β] (f : α → Option β) (target : β) : List α → Bool
   | [] => true
@@ -141,9 +134,8 @@ theorem allMatch_sound {α β : Type} [DecidableEq β]
     ∀ (x : α), x ∈ xs → f x = some target := by
   induction xs with
   | nil => intro _ hmem; cases hmem
-  | cons a rest ih =>
-    intro x hmem
-    unfold allMatch at h
+  | cons a _ ih =>
+    intro x hmem; unfold allMatch at h
     cases hfa : f a with
     | none => rw [hfa] at h; cases h
     | some y =>
@@ -156,32 +148,24 @@ theorem allMatch_sound {α β : Type} [DecidableEq β]
       · simp [hy] at h
 
 theorem dispatchItem_sound (a : TopItem) (t : Tok) (ht : t ∈ firstItem a) :
-    dispatchItem t = some a :=
-  allMatch_sound dispatchItem a (firstItem a) (by cases a <;> rfl) t ht
+    dispatchItem t = some a := allMatch_sound dispatchItem a (firstItem a) (by cases a <;> rfl) t ht
 
 theorem dispatchStmt_sound (s : StmtForm) (t : Tok) (ht : t ∈ firstStmt s) :
-    dispatchStmt t = some s :=
-  allMatch_sound dispatchStmt s (firstStmt s) (by cases s <;> rfl) t ht
+    dispatchStmt t = some s := allMatch_sound dispatchStmt s (firstStmt s) (by cases s <;> rfl) t ht
 
 theorem firstItem_unique_owner (a b : TopItem) (t : Tok)
-    (ha : t ∈ firstItem a) (hb : t ∈ firstItem b) : a = b := by
-  have h1 := dispatchItem_sound a t ha
-  have h2 := dispatchItem_sound b t hb
-  rw [h1] at h2; injection h2
+    (ha : t ∈ firstItem a) (hb : t ∈ firstItem b) : a = b :=
+  Option.some.inj ((dispatchItem_sound a t ha).symm.trans (dispatchItem_sound b t hb))
 
 theorem firstStmt_unique_owner (a b : StmtForm) (t : Tok)
-    (ha : t ∈ firstStmt a) (hb : t ∈ firstStmt b) : a = b := by
-  have h1 := dispatchStmt_sound a t ha
-  have h2 := dispatchStmt_sound b t hb
-  rw [h1] at h2; injection h2
+    (ha : t ∈ firstStmt a) (hb : t ∈ firstStmt b) : a = b :=
+  Option.some.inj ((dispatchStmt_sound a t ha).symm.trans (dispatchStmt_sound b t hb))
 
 theorem dispatchItem_complete (t : Tok) (a : TopItem) (h : dispatchItem t = some a) :
-    t ∈ firstItem a := by
-  cases t <;> simp [dispatchItem] at h <;> subst h <;> simp [firstItem]
+    t ∈ firstItem a := by cases t <;> simp [dispatchItem] at h <;> subst h <;> simp [firstItem]
 
 theorem dispatchStmt_complete (t : Tok) (s : StmtForm) (h : dispatchStmt t = some s) :
-    t ∈ firstStmt s := by
-  cases t <;> simp [dispatchStmt] at h <;> subst h <;> simp [firstStmt]
+    t ∈ firstStmt s := by cases t <;> simp [dispatchStmt] at h <;> subst h <;> simp [firstStmt]
 
 theorem dispatchItem_dispatchStmt_exclusive (t : Tok) (a : TopItem) (s : StmtForm)
     (hi : dispatchItem t = some a) (hs : dispatchStmt t = some s) : False :=
@@ -189,12 +173,13 @@ theorem dispatchItem_dispatchStmt_exclusive (t : Tok) (a : TopItem) (s : StmtFor
 
 theorem unowned_delimiter_tokens_rejected :
     (∀ a : TopItem, Tok.tokEof ∉ firstItem a ∧ Tok.tokDotDot ∉ firstItem a) ∧
-    (∀ s : StmtForm, Tok.tokEof ∉ firstStmt s ∧ Tok.tokDotDot ∉ firstStmt s) := by
-  refine ⟨fun a => ⟨fun h => ?_, fun h => ?_⟩, fun s => ⟨fun h => ?_, fun h => ?_⟩⟩
-  · cases dispatchItem_sound a .tokEof h
-  · cases dispatchItem_sound a .tokDotDot h
-  · cases dispatchStmt_sound s .tokEof h
-  · cases dispatchStmt_sound s .tokDotDot h
+    (∀ s : StmtForm, Tok.tokEof ∉ firstStmt s ∧ Tok.tokDotDot ∉ firstStmt s) :=
+  ⟨fun a =>
+     ⟨(fun h => by cases dispatchItem_sound a .tokEof h),
+      (fun h => by cases dispatchItem_sound a .tokDotDot h)⟩,
+   fun s =>
+     ⟨(fun h => by cases dispatchStmt_sound s .tokEof h),
+      (fun h => by cases dispatchStmt_sound s .tokDotDot h)⟩⟩
 
 def classifyHead : List Tok → Option (Sum TopItem StmtForm)
   | [] => none
@@ -209,8 +194,7 @@ def classifyHead : List Tok → Option (Sum TopItem StmtForm)
 theorem classifyHead_item_suffix_independent (a : TopItem) (t : Tok) (rest : List Tok)
     (ht : t ∈ firstItem a) :
     classifyHead (t :: rest) = some (Sum.inl a) := by
-  have hd := dispatchItem_sound a t ht
-  dsimp only [classifyHead]; rw [hd]
+  dsimp only [classifyHead]; rw [dispatchItem_sound a t ht]
 
 theorem classifyHead_stmt_suffix_independent (s : StmtForm) (t : Tok) (rest : List Tok)
     (ht : t ∈ firstStmt s) :
@@ -219,7 +203,7 @@ theorem classifyHead_stmt_suffix_independent (s : StmtForm) (t : Tok) (rest : Li
   have hdi : dispatchItem t = none := by
     cases h : dispatchItem t with
     | none => rfl
-    | some a => exact absurd h (fun hEq => dispatchItem_dispatchStmt_exclusive t a s hEq hds)
+    | some a => exact False.elim (dispatchItem_dispatchStmt_exclusive t a s h hds)
   dsimp only [classifyHead]; rw [hdi, hds]
 
 /-! ## `G-05`: 6 Orthogonal Intent Slots Reference Calculus Encoding -/
@@ -234,17 +218,13 @@ def slotBasis : List IntentSlot :=
 theorem six_intent_slots_complete : slotBasis.length = 6 := rfl
 
 theorem removing_any_slot_strictly_reduces_basis (s : IntentSlot) :
-    (slotBasis.filter (fun x => x != s)).length = 5 := by
-  cases s <;> decide
+    (slotBasis.filter (fun x => x != s)).length = 5 := by cases s <;> decide
 
 theorem removing_slot_excludes_and_shrinks (s : IntentSlot) :
     (slotBasis.filter (fun x => x != s)).length < slotBasis.length ∧
-    s ∉ slotBasis.filter (fun x => x != s) := by
-  constructor
-  · rw [removing_any_slot_strictly_reduces_basis s, six_intent_slots_complete]; omega
-  · intro hMem
-    have hCond := (List.mem_filter.mp hMem).2
-    cases s <;> simp at hCond
+    s ∉ slotBasis.filter (fun x => x != s) :=
+  ⟨by rw [removing_any_slot_strictly_reduces_basis s, six_intent_slots_complete]; omega,
+   fun hMem => by have hCond := (List.mem_filter.mp hMem).2; cases s <;> simp at hCond⟩
 
 /-! ## `G-06`: Shannon Source-Channel Parity Minimality -/
 
@@ -259,14 +239,13 @@ def shouldKeepMarker (m : SyntaxMarker) : Bool :=
 theorem shouldKeepMarker_true_iff (m : SyntaxMarker) :
     shouldKeepMarker m = true ↔
       (m.hasZeroConditionalEntropy = false ∨ m.hasErrorDetectionPower = true) := by
-  cases m with
-  | mk z d => cases z <;> cases d <;> simp [shouldKeepMarker]
+  rcases m with ⟨z, d⟩; cases z <;> cases d <;> simp [shouldKeepMarker]
 
 theorem filter_length_le {α : Type} (p : α → Bool) (xs : List α) :
     (xs.filter p).length ≤ xs.length := by
   induction xs with
   | nil => simp [List.filter]
-  | cons x rest ih =>
+  | cons x _ ih =>
     cases hx : p x <;> simp [List.filter, hx] <;> omega
 
 theorem parity_filter_sound (ms : List SyntaxMarker) (m : SyntaxMarker) :
@@ -287,6 +266,8 @@ theorem parity_filter_strictly_shrinks_on_mechanical (ms : List SyntaxMarker)
       have hStrict := ih hTail
       cases hx : shouldKeepMarker x with
       | true => simp only [List.filter_cons, hx, ↓reduceIte, List.length_cons]; omega
-      | false => simp only [List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte, List.length_cons]; omega
+      | false =>
+        simp only [List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte, List.length_cons]
+        omega
 
 end Gift56_Complete44LL1AndShannonProof

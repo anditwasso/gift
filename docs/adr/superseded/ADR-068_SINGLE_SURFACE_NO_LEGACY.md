@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../i18n/zh-CN/docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)
+
 ---
 id: ADR-068
 status: superseded
@@ -6,64 +8,64 @@ discipline: Compiler/Surface-Consolidation
 axis: Single-Surface-No-Legacy
 ---
 
-# ADR-068：单一表层终态——删除 30 关键字 legacy 与 `v27_*` 对照实现
+# ADR-068: Single-Surface End State — Retiring the 30-Keyword Legacy Surface & `v27_*` Parallel Implementations
 
-- **状态**：`已取代（Superseded；单一表层收口与 GAP-01..03 规范层现由 ADR-072 / ADR-074 正式承接闭合）`
-- **日期**：2026-11-26（2026-11-27 校准集成测试与 `v27_*` 盘点；历史指针统一指向 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）
-- **裁决**：Gift 的**唯一表层**是原生极简正交语法（`unit` / `decide` / `port` / `bind` / `always` / `keep` / `never` / `check` / `for` / `match` / `when`，唯一 `{ ... }` 块，`=` 与 `<-` 分区）。以下三类资产**在终态必须全部不存在**：
-  1. **30 关键字 legacy 表面**（`module` / `type` / `fn` / `let` / `effect` / `spec` / `design` / `use` / `pub` 等）及其解析、降级、格式化路径；
-  2. **`--legacy-ir` 逃生门**（`is_legacy_ir_source` 的拒绝提示与 `cmd_check_legacy` 分支）；
-  3. **`v27_*` 对照实现**（收敛期用于验证原生语义的第二套管线及辅助导出模块，终态须更名并入唯一主干命名）。
+- **Status**: `Superseded (single-surface consolidation and normative GAP-01..03 closure are now governed by ADR-072 / ADR-074)`
+- **Date**: 2026-11-26 (2026-11-27 calibration of integration tests and `v27_*` inventory; historical pointers unify onto [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md))
+- **Decision**: Gift's **sole surface** is the native minimal orthogonal syntax (`unit` / `decide` / `port` / `bind` / `always` / `keep` / `never` / `check` / `for` / `match` / `when`, exclusive `{ ... }` blocks, separated `=` and `<-`). All three asset classes below **must be completely absent in the end state**:
+  1. **The 30-keyword legacy surface** (`module` / `type` / `fn` / `let` / `effect` / `spec` / `design` / `use` / `pub`, etc.) and its parsing, lowering, and formatting paths;
+  2. **The `--legacy-ir` escape hatch** (`is_legacy_ir_source` rejection prompt and `cmd_check_legacy` branch);
+  3. **`v27_*` parallel implementations** (the second pipeline and auxiliary exporter modules used during convergence to verify native semantics, which must be renamed and merged into the Single-Spine naming).
 
-## 1. 为什么不能一次性直接删除
+## 1. Why Immediate One-Shot Deletion Is Infeasible
 
-删除是**动作**，不是**决策**。当前实测依赖面：
+Deletion is an **action**, not a **decision**. Measured dependency footprint:
 
-| 依赖对象 | 数量 | 说明 |
+| Dependency Target | Count | Description |
 | :--- | :---: | :--- |
-| 领域集成测试套件 | **16** 个文件（`crates/gift-cli/tests/integration/*.rs`） | 单一 CLI 测试入口 `main.rs` 及 15 个领域集成测试模块，覆盖 CLI、DST、差分、fuzz 与一致性证据（部分用例仍覆盖兼容表面） |
-| 正向示例程序 | **17** 个文件（`examples/{basics,blueprints,workspaces}/**/*.gift`） | `basics/` 8 个、`blueprints/` 6 个、`workspaces/vault_ledger/` 3 个；原历史 `examples/v1_0_*` 中的负向用例已按正负分离规则迁至 `tests/` |
-| legacy 专用前端模块 | **5** 个核心模块（`crates/gift-v1-frontend/src/frontend/` 下 `error_recovering_cst.rs`、`omega_lexer.rs`、`omega_elaborator.rs`、`omega_fmt.rs`、`formatter.rs`） | 另有 `codegen/` 2 个与 `fuzzers/` 2 个历史 `omega_*` 辅助模块，仍被既有回归用例引用 |
-| `v27_*` 模块文件 | **9** 个文件（全位于 `crates/gift-v1-frontend/src/`） | `frontend/` 3 个（`v27_unified_lexer.rs`、`v27_unified_cst.rs`、`v27_unified_direct_lower.rs`）、`codegen/` 4 个（`v27_interp.rs`、`v27_lean_exporter.rs`、`v27_polyglot_sdk_bindgen.rs`、`v27_quint_exporter.rs`）、`fuzzers/` 2 个（`v27_backend_compiles_tests.rs`、`v27_final_paradigm_checker.rs`）；`gift-cli` 中已无 `v27_*` 分发文件 |
+| Domain integration test suite | **16** files (`crates/gift-cli/tests/integration/*.rs`) | Single CLI test harness `main.rs` plus 15 domain integration test modules covering CLI, DST, differential checks, fuzzing, and conformance evidence (some cases still exercise the compatibility surface) |
+| Positive example programs | **17** files (`examples/{basics,blueprints,workspaces}/**/*.gift`) | `basics/` (8), `blueprints/` (6), `workspaces/vault_ledger/` (3); negative cases from historical `examples/v1_0_*` were moved to `tests/` under positive/negative separation |
+| Legacy-only frontend modules | **5** core modules (`error_recovering_cst.rs`, `omega_lexer.rs`, `omega_elaborator.rs`, `omega_fmt.rs`, `formatter.rs` under `crates/gift-v1-frontend/src/frontend/`) | Plus 2 historical `omega_*` helper modules in `codegen/` and 2 in `fuzzers/` still referenced by existing regression suites |
+| `v27_*` module files | **9** files (all under `crates/gift-v1-frontend/src/`) | `frontend/` (3: `v27_unified_lexer.rs`, `v27_unified_cst.rs`, `v27_unified_direct_lower.rs`), `codegen/` (4: `v27_interp.rs`, `v27_lean_exporter.rs`, `v27_polyglot_sdk_bindgen.rs`, `v27_quint_exporter.rs`), `fuzzers/` (2: `v27_backend_compiles_tests.rs`, `v27_final_paradigm_checker.rs`); zero `v27_*` dispatch files remain in `gift-cli` |
 
-直接删除会使 `crates/gift-cli/tests/integration/*.rs` 中的既有门禁与部分多文件夹具同时变红，等价于**用删证据代替删债**。这与“不削弱断言、不跳过测试”的红线正面冲突，因此终态目标必须分期达成，且**每一期结束时全量套件必须为绿**。
+Deleting them outright would turn existing gates in `crates/gift-cli/tests/integration/*.rs` and multi-file fixtures red simultaneously—equivalent to **deleting evidence instead of paying down debt**. Because that directly violates the "never weaken assertions, never skip tests" red line, the end state must be reached in phases, with **the entire test suite green at the end of every phase**.
 
-## 2. 三期实施与每期验收判据
+## 2. Three-Phase Execution & Machine-Checkable Acceptance Criteria
 
-**关键事实（本 ADR 修订依据）**：原生完整管线（`v27_unified_lexer` → `v27_unified_cst` → `v27_unified_direct_lower` → `emit_rust0`）**已经能端到端跑通全部三份自举 Crucible 程序**——实测 `crucible_01_lexer_fsm_end_to_end`、`crucible_02_ledger_transition_end_to_end`、`crucible_03_rule_engine_timeout_and_check` 与 6 条负向用例共 **9 passed / 0 failed**。因此终态**不需要**把原生能力“移植进旧 `unified_direct_lower`”——那是重复劳动，且会把已完成的实现再写一遍。
+**Key Fact (Basis for This ADR Revision)**: The complete native pipeline (`v27_unified_lexer` → `v27_unified_cst` → `v27_unified_direct_lower` → `emit_rust0`) **already executes all three self-hosting Crucible programs end to end**—verified `crucible_01_lexer_fsm_end_to_end`, `crucible_02_ledger_transition_end_to_end`, `crucible_03_rule_engine_timeout_and_check`, plus 6 negative cases totaling **9 passed / 0 failed**. Therefore, the end state does **not** require backporting native capabilities into the legacy `unified_direct_lower`—doing so would duplicate already completed work.
 
-真正的工程缺口只有一个：**将剩余依赖旧表面的集成测试与工作区示例完成等价迁移，并把 9 个 `v27_*` 模块正式更名并入唯一主干**。
+Only one real engineering gap remains: **migrating the remaining integration tests and workspace examples off the legacy surface, then renaming and merging the 9 `v27_*` modules into the Single-Spine**.
 
-| 期 | 目标 | 完成判据（机器可验） |
+| Phase | Objective | Machine-Checkable Completion Criteria |
 | :---: | :--- | :--- |
-| **P1 · 主链换向（已完成）** | `check` 默认走原生管线；旧 30 关键字表面经 `is_legacy_ir_source` 要求 `--legacy-ir`；v1.0-unified 表面保留为 `cmd_check_unified` 供既有门禁使用，不再作为 CLI 默认 | 实测：`tests/conformance/crucible/` 全部用例在默认 `giftc check` 下通过；旧语法源码默认返回 `E-IR-LEGACY-REQUIRES-FLAG`、加 `--legacy-ir` 返回 `OK`；全量套件绿 |
-| **P2 · 表面迁移** | 逐项迁移 `crates/gift-cli/tests/integration/*.rs`（16 个文件）与 `examples/`（17 个正向 `.gift` 文件）中仍依赖旧表面的用例，按“等价重写 / 保留为词法拒绝负例”分类收口 | 全量套件绿；`grep -rl '^module \|^fn \|^effect ' examples/ crates/gift-cli/tests/integration/` 仅命中显式标注的 `--legacy-ir` 兼容用例；每处负例具备对应词法/句法拒绝断言 |
-| **P3 · 删除与主干归一** | 删除 v1.0-unified 解析/降级路径（`unified_direct_lower` 的 legacy 分支、`error_recovering_cst`、`omega_*`、`formatter`）、`--legacy-ir` 全部分支，并将 `crates/gift-v1-frontend/src/` 下 9 个 `v27_*` 模块更名并入唯一主干命名 | 全量套件绿；`grep -rn "legacy-ir\|v27_unified\|omega_lexer\|error_recovering_cst" crates/` 为 0 命中；`docs-sync --verify-ssot` 返回 `IN_SYNC` |
+| **P1 · Default Pipeline Cutover (Completed)** | `check` defaults to the native pipeline; legacy 30-keyword surface requires `--legacy-ir` via `is_legacy_ir_source`; v1.0-unified surface remains available as `cmd_check_unified` for existing gates rather than the CLI default | Verified: all `tests/conformance/crucible/` cases pass under default `giftc check`; legacy source returns `E-IR-LEGACY-REQUIRES-FLAG` by default and `OK` with `--legacy-ir`; full suite green |
+| **P2 · Surface Migration** | Incrementally migrate remaining legacy-dependent cases across `crates/gift-cli/tests/integration/*.rs` (16 files) and `examples/` (17 positive `.gift` files), classifying each as "equivalent rewrite" or "retained lexical-rejection negative test" | Full suite green; `grep -rl '^module \|^fn \|^effect ' examples/ crates/gift-cli/tests/integration/` matches only explicitly marked `--legacy-ir` compatibility cases; every negative case asserts lexical/syntactic rejection |
+| **P3 · Deletion & Spine Unification** | Delete v1.0-unified parse/lowering paths (legacy branches of `unified_direct_lower`, `error_recovering_cst`, `omega_*`, `formatter`) and all `--legacy-ir` branches; rename and merge all 9 `v27_*` modules under `crates/gift-v1-frontend/src/` into canonical Single-Spine names | Full suite green; `grep -rn "legacy-ir\|v27_unified\|omega_lexer\|error_recovering_cst" crates/` returns 0 hits; `docs-sync --verify-ssot` returns `IN_SYNC` |
 
-**禁止的顺序错误**：P3 不得早于 P2 完成。P2 未完成即删 legacy，会使既有集成测试与工作区夹具失去可运行的表面——那是用删证据代替删债，与“不削弱断言”红线正面冲突。
+**Forbidden Ordering Violation**: P3 must not precede P2. Deleting legacy paths before P2 completes leaves existing integration tests and workspace fixtures without a runnable surface—substituting evidence deletion for debt retirement in violation of the non-weakening red line.
 
-**已废弃的早期 P1 方案**：早期草案曾计划把原生能力反向移植进 3,359 行的旧 `unified_direct_lower` 后再删除 `v27_*`；该方案属于重复实现且需复刻 15 类原生构造，已正式废弃，以本节三期方案为准。
+**Deprecated Early P1 Plan**: An earlier draft proposed backporting native capabilities into the 3,359-line legacy `unified_direct_lower` before deleting `v27_*`; that plan duplicated 15 native construct implementations and is formally deprecated in favor of this three-phase plan.
 
-## 3. 终态的架构约束
+## 3. End-State Architectural Constraints
 
-1. **唯一管线**：`unified_lexer` → `unified_cst` → `unified_direct_lower` → `emit_rust0`；任何第二条解析路径视为架构债。
-2. **单一表层**：[`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md) 与 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）构成表层语法的权威定义；`SPEC-M1` 的封禁表（`fn`/`let`/`module`/`@`/`;`/`:` 缩进/手写位宽/尾随闭包）在终态由**词法级拒绝**实现，而非“解析后降级”。
-3. **负例的身份**：验证“旧表面被拒绝”的测试在终态仍然存在，但其断言对象从“降级后可运行”改为“词法/句法阶段直接拒绝”，并统一指向词法封禁族（如 `E-LEX-NO-FN-KW`、`E-LEX-NO-MODULE-KW`、`E-LEX-NO-MANUAL-BITWIDTH`）。
-4. **删除的证据义务**：每次删除前须给出反事实——被删对象是否有独立价值、真实消费者、失败恢复成本；删除后须以 `docs-sync --verify-ssot`、`scripts/check_ssot.py` 与全量套件回读。
+1. **Single Pipeline**: `unified_lexer` → `unified_cst` → `unified_direct_lower` → `emit_rust0`; any second parsing path constitutes architectural debt.
+2. **Single Surface**: [`docs/spec/M2_SYNTAX_CST_FMT.md`](../../archive/README.md#v01-corpus-disposition) and `ADR-071` (`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`) form the authoritative surface grammar definition; the `SPEC-M1` ban list (`fn`/`let`/`module`/`@`/`;`/`:`-indentation/manual bitwidths/trailing closures) is enforced via **lexical-level rejection** in the end state rather than post-parse lowering errors.
+3. **Role of Negative Tests**: Tests verifying that the legacy surface is rejected remain in the end state, but their assertions shift from "runs after demotion" to "rejected directly at the lexical/syntactic stage" under canonical lexical ban codes (such as `E-LEX-NO-FN-KW`, `E-LEX-NO-MODULE-KW`, `E-LEX-NO-MANUAL-BITWIDTH`).
+4. **Evidentiary Obligation Before Deletion**: Every deletion must be preceded by a counterfactual check—whether the removed unit has independent value, live consumers, or failure-recovery cost—and followed by readback verification via `docs-sync --verify-ssot`, `scripts/check_ssot.py`, and the full test suite.
 
-## 4. 与既有裁决及 `ADR-071` 的关系
+## 4. Relationship to Prior Decisions & `ADR-071`
 
-- 本 ADR 裁决**实现层面允许存在几套解析路径**，表层语法由 `SPEC-M2`、`ADR-063`/`ADR-064`/`ADR-066`/`ADR-067` 确立，并由 **`ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）在规范层面完成单一极简正交表层、16 格证明闭环与 `GAP-01..03` 的正式收口**。
-- `ADR-067` §2.2/§2.3/§2.4 已否决的双模式 `:`、尾随闭包、手写位宽，在本 ADR 的终态下由词法拒绝兜底，不再需要“降级后报错”的中间态。
+- This ADR governs **how many parsing paths may coexist in the implementation**; surface syntax is established by `SPEC-M2` and `ADR-063`/`ADR-064`/`ADR-066`/`ADR-067`, and formally closed at the specification layer by **`ADR-071` (`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`)** covering the minimal orthogonal surface, 16-cell proof closure, and `GAP-01..03`.
+- Dual-mode `:`, trailing closures, and manual bitwidths rejected in `ADR-067` §2.2/§2.3/§2.4 are backed by direct lexical rejection in this ADR's end state, eliminating intermediate "error-after-lowering" states.
 
-## 5. 已知语言级缺口（规范层已由 `ADR-071` 闭合，实现贯通追踪表）
+## 5. Known Language-Level Gaps (Normatively Closed by `ADR-071`, Implementation Wiring Tracker)
 
-本节登记“规范层已由 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）正式闭合、编译器主干实现尚待全链路贯通”的条目。在对应实现接线完成并通过集成测试验证前，**发布说明与对外陈述不得声称运行时已具备该能力**：
+This section registers items formally closed at the specification layer by `ADR-071` (`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`) whose full end-to-end compiler-spine wiring remained pending. Until wiring completes and passes integration tests, **release notes and external claims must not assert runtime availability**:
 
-| 编号 | 缺口 | 规范层闭环状态 | 实现现状证据与接通所需的贯通改动 |
+| ID | Gap | Normative Closure Status | Current Implementation Evidence & Required End-to-End Wiring |
 | :---: | :--- | :--- | :--- |
-| **GAP-01** | 量纲数值（`100USD`、`10.50d`）表层入口 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`） | 原生词法器当前仅产出 `IntLit`/`FloatLit`/`DurationLit`（后缀 `ns/us/ms/s/m`）；`HirType` 仅有 `Int`/`Float`/`Duration`；`decimal_units_lowering.rs` 的 `UnitDim`/`QuantityType`/`SurfaceQtyExpr`→`ErasedI128Expr` 尚无表层入口。接通需完成：词法加单位后缀 → `CstType`/`HirType` 加 `Decimal<C, scale>` → 发射 `i128` + 标度对齐的 checked 运算 → `v27_interp` 同步 → 新增义务（同名单位才可加减比较、标度必须对齐）。`examples/basics/` 中的金额当前为 `Int`，属迁移过渡现状 |
-| **GAP-02** | 原生管线 HIR 类型检查器接线 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`） | `cmd_check` 当前仅执行 lex→parse→lower；`v27_final_paradigm_checker` 具备独立 AST 与 `E-PAR-*`/`E-TYP-*` 族，但尚未接入 HIR。接通需增加 HIR→检查器适配层；当前以各阶段降级期义务（操作数相容、未知类型名、未绑定变量、空集合歧义、非穷尽匹配）兜底覆盖常见错误 |
-| **GAP-03** | 多文件模块装配层接线 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md` 与 [`SPEC-M3`](../../spec/M3_SCOPE_MODULE_EDITION.md) §2） | 原生顶层项当前仅含 `unit`/`port`/`decide`/不变式/`bind`；`examples/workspaces/vault_ledger` 的多文件结构在原生管线尚待接入文件即模块与 `gift.toml` 工作区装配层；在此之前多文件示例保留为兼容夹具 |
+| **GAP-01** | Surface entry for dimensional quantities (`100USD`, `10.50d`) | **Spec Closed** (`ADR-071`: `docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`) | Native lexer currently emits only `IntLit`/`FloatLit`/`DurationLit` (suffixes `ns/us/ms/s/m`); `HirType` covers only `Int`/`Float`/`Duration`; `decimal_units_lowering.rs` (`UnitDim`/`QuantityType`/`SurfaceQtyExpr`→`ErasedI128Expr`) lacks a surface entrypoint. Wiring requires: lexer unit suffixes → `Decimal<C, scale>` in `CstType`/`HirType` → scale-aligned checked `i128` emission → `v27_interp` sync → new obligations (same-unit addition/subtraction/comparison and scale alignment). Amounts in `examples/basics/` currently use `Int` as a transitional measure |
+| **GAP-02** | HIR type-checker wiring on the native pipeline | **Spec Closed** (`ADR-071`: `docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`) | `cmd_check` currently runs only lex→parse→lower; `v27_final_paradigm_checker` has an independent AST and `E-PAR-*`/`E-TYP-*` families not yet wired to HIR. Wiring requires an HIR-to-checker adapter layer; lowering-stage obligations (operand compatibility, unknown type names, unbound variables, ambiguous empty collections, non-exhaustive matches) currently backstop common errors |
+| **GAP-03** | Multi-file module assembly wiring | **Spec Closed** (`ADR-071`: `docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md` & [`SPEC-M3`](../../archive/README.md#v01-corpus-disposition) §2) | Native top-level items currently cover only `unit`/`port`/`decide`/invariants/`bind`; the multi-file layout of `examples/workspaces/vault_ledger` awaits file-as-module and `gift.toml` workspace-assembly wiring in the native pipeline; until then, multi-file examples remain compatibility fixtures |
 
-> **历史指针注记**：本文件正文保留为历史档案；现行唯一表层与规范闭环统一以 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 为准。
+> **Historical Pointer Note**: The body of this file is retained as a historical archive; the sole current surface and normative closure are governed by [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) and [`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md).

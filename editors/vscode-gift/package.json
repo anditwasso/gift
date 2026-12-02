@@ -1,14 +1,14 @@
 {
   "name": "gift-lang",
   "displayName": "Gift Language Support",
-  "description": "TextMate syntax highlighting, bracket/comment editing configuration, snippets, problem matchers, a zero-dependency stdio LSP client (giftc lsp), and a DAP 1.68 + GFTREC01 time-travel debug adapter (giftc debug --dap) for the Gift programming language.",
-  "version": "0.1.0",
+  "description": "Gift v1.0 language support for VS Code: TextMate syntax highlighting, LSP 3.17 semantic tokens, inlay hints, diagnostics, formatting, snippets, bracket/comment editing configuration, a zero-dependency stdio LSP 3.17 client (giftc lsp --stdio), and a DAP 1.68 + GFTREC01 time-travel debug adapter (giftc debug --dap).",
+  "version": "1.0.0",
   "publisher": "gift-lang",
   "license": "MPL-2.0",
   "main": "./extension.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sec-platform/gift.git"
+    "url": "https://github.com/anditwasso/gift.git"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -25,12 +25,14 @@
     "formal-verification",
     "syntax-highlighting",
     "lsp",
+    "lsp-3.17",
+    "semantic-tokens",
     "dap",
     "debugger",
     "time-travel"
   ],
   "scripts": {
-    "lint": "node --check extension.js && node -e \"for (const f of ['package.json','language-configuration.json','syntaxes/gift.tmLanguage.json']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('vscode-gift lint OK');\"",
+    "lint": "node --check extension.js && node -e \"for (const f of ['package.json','language-configuration.json','syntaxes/gift.tmLanguage.json','snippets/gift.code-snippets']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('vscode-gift lint OK');\"",
     "package": "npx --yes @vscode/vsce package --no-dependencies"
   },
   "activationEvents": [
@@ -71,7 +73,103 @@
     "snippets": [
       {
         "language": "gift",
-        "path": "./snippets/gift.json"
+        "path": "./snippets/gift.code-snippets"
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "effect",
+        "superType": "type",
+        "description": "Gift algebraic effect capability (e.g., IO, Net, Clock, Crypto)"
+      },
+      {
+        "id": "contract",
+        "superType": "keyword",
+        "description": "Gift formal verification contract clause (always, keep, never)"
+      },
+      {
+        "id": "wireTag",
+        "superType": "decorator",
+        "description": "Gift wire-stable field or variant tag (e.g., #1, #2)"
+      },
+      {
+        "id": "secret",
+        "superType": "type",
+        "description": "Gift constant-time IFC Secret<T> type or binding"
+      },
+      {
+        "id": "typedHole",
+        "superType": "keyword",
+        "description": "Gift expression-level typed hole (decide)"
+      },
+      {
+        "id": "unitType",
+        "superType": "type",
+        "description": "Gift dimensional unit declaration or unit-suffixed quantity"
+      }
+    ],
+    "semanticTokenModifiers": [
+      {
+        "id": "secret",
+        "description": "Symbol carries Secret<T> confidentiality taint"
+      },
+      {
+        "id": "pure",
+        "description": "Function has empty effect row (Zone A pure total)"
+      },
+      {
+        "id": "constantTime",
+        "description": "Symbol is verified constant-time (.text.gift_ct)"
+      },
+      {
+        "id": "verified",
+        "description": "Contract or function verified by Wall 2 solver"
+      },
+      {
+        "id": "linear",
+        "description": "Linear or affine resource lease (e.g., BufLease, OneShotLease)"
+      },
+      {
+        "id": "effectful",
+        "description": "Function declares one or more capability effects"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "gift",
+        "scopes": {
+          "namespace": ["entity.name.namespace.gift"],
+          "type": ["entity.name.type.gift"],
+          "type.defaultLibrary": ["support.type.primitive.gift"],
+          "struct": ["entity.name.type.struct.gift", "entity.name.type.gift"],
+          "enum": ["entity.name.type.enum.gift", "entity.name.type.gift"],
+          "enumMember": ["entity.name.type.variant.gift"],
+          "interface": ["entity.name.type.interface.gift", "entity.name.type.gift"],
+          "typeParameter": ["entity.name.type.parameter.gift"],
+          "function": ["entity.name.function.gift"],
+          "function.pure": ["entity.name.function.pure.gift", "entity.name.function.gift"],
+          "function.constantTime": ["entity.name.function.ct.gift", "entity.name.function.gift"],
+          "function.effectful": ["entity.name.function.effectful.gift", "entity.name.function.gift"],
+          "method": ["entity.name.function.method-call.gift"],
+          "parameter": ["variable.parameter.gift"],
+          "variable": ["variable.other.gift"],
+          "variable.secret": ["variable.other.secret.gift", "support.type.builtin.gift"],
+          "variable.linear": ["variable.other.linear.gift", "variable.other.gift"],
+          "property": ["variable.other.property.gift"],
+          "keyword": ["keyword.control.gift"],
+          "comment": ["comment.line.double-slash.gift"],
+          "comment.documentation": ["comment.line.documentation.gift"],
+          "string": ["string.quoted.double.gift"],
+          "number": ["constant.numeric.integer.gift"],
+          "operator": ["keyword.operator.arithmetic.gift"],
+          "effect": ["entity.name.type.effect.gift", "support.type.effect.gift"],
+          "contract": ["keyword.control.contract.gift"],
+          "contract.verified": ["keyword.control.contract.verified.gift", "keyword.control.contract.gift"],
+          "wireTag": ["entity.other.attribute-name.wire-tag.gift"],
+          "secret": ["support.type.builtin.gift"],
+          "typedHole": ["keyword.control.verification.gift"],
+          "unitType": ["constant.numeric.unit.gift", "entity.name.type.gift"]
+        }
       }
     ],
     "problemMatchers": [
@@ -127,12 +225,12 @@
         "gift.lsp.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable the built-in zero-dependency stdio LSP client for the Gift Language Server (giftc lsp)."
+          "description": "Enable the built-in zero-dependency stdio LSP 3.17 client for the Gift Language Server (giftc lsp --stdio)."
         },
         "gift.lsp.path": {
           "type": "string",
           "default": "giftc",
-          "description": "Path to the giftc executable used to launch the Gift Language Server (giftc lsp)."
+          "description": "Path to the giftc executable used to launch the Gift Language Server (giftc lsp --stdio)."
         },
         "gift.lsp.serverArgs": {
           "type": "array",
@@ -140,9 +238,10 @@
             "type": "string"
           },
           "default": [
-            "lsp"
+            "lsp",
+            "--stdio"
           ],
-          "description": "Command-line arguments passed to giftc to start the LSP server over stdio."
+          "description": "Command-line arguments passed to giftc to start the LSP 3.17 server over stdio."
         },
         "gift.lsp.trace.server": {
           "type": "string",
@@ -152,7 +251,64 @@
             "verbose"
           ],
           "default": "off",
-          "description": "Traces JSON-RPC communication between VS Code and the Gift Language Server."
+          "description": "Traces JSON-RPC 2.0 communication between VS Code and the Gift Language Server."
+        },
+        "gift.lsp.semanticTokens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable LSP 3.17 semantic token highlighting (textDocument/semanticTokens/full) for effects, contracts, wire tags, and Secret<T> symbols."
+        },
+        "gift.lsp.inlayHints.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable LSP 3.17 inlay hints (textDocument/inlayHint) for inferred types, parameter names, and effect rows."
+        },
+        "gift.lsp.inlayHints.typeHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inferred type inlay hints on bind declarations."
+        },
+        "gift.lsp.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show parameter name inlay hints at function call sites."
+        },
+        "gift.lsp.inlayHints.effectHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inferred effect row inlay hints on function declarations."
+        },
+        "gift.lsp.diagnostics.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable live LSP 3.17 diagnostics (textDocument/publishDiagnostics and pull diagnostics)."
+        },
+        "gift.lsp.diagnostics.verifyContracts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Verify formal contracts (always, keep, never) during background LSP analysis."
+        },
+        "gift.lsp.formatting.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable LSP 3.17 document formatting (textDocument/formatting)."
+        },
+        "gift.lsp.codeActions.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable LSP 3.17 quick fixes and 1-step fix-it code actions (textDocument/codeAction)."
+        },
+        "gift.lsp.completion.autoImport": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer automatic std.* module import completions."
+        },
+        "gift.lsp.maxNumberOfProblems": {
+          "type": "integer",
+          "default": 100,
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Maximum number of diagnostics reported per .gift document."
         },
         "gift.dap.path": {
           "type": "string",
@@ -263,9 +419,11 @@
   },
   "giftLsp": {
     "status": "active",
+    "protocol": "lsp-3.17",
     "command": "giftc",
     "args": [
-      "lsp"
+      "lsp",
+      "--stdio"
     ],
     "transport": "stdio",
     "languageIds": [
@@ -273,6 +431,20 @@
     ],
     "fileExtensions": [
       ".gift"
+    ],
+    "capabilities": [
+      "diagnostics",
+      "hover",
+      "definition",
+      "references",
+      "completion",
+      "signatureHelp",
+      "documentSymbol",
+      "formatting",
+      "codeAction",
+      "inlayHint",
+      "rename",
+      "semanticTokens"
     ]
   },
   "giftDap": {

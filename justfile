@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: MPL-2.0
-# Gift Core v0.2.0 (Star-11) Mechanical Gate & Developer Command Runner
+# Gift Workspace Mechanical Gates & Developer Commands
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
+set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
+
+python := if os() == "windows" { "python" } else { "python3" }
+redteam_binary := if os() == "windows" { "./target/redteam/manifest_check.exe" } else { "./target/redteam/manifest_check" }
+invoke := if os() == "windows" { "&" } else { "" }
 
 # List available recipes
 default:
-    @just --list
+    @{{invoke}} "{{just_executable()}}" --list
 
 # Check Rust formatting across the entire workspace
 fmt:
@@ -13,49 +18,58 @@ fmt:
 
 # Type-check all workspace crates and targets
 check:
-    cargo check --workspace --all-targets
+    cargo check --locked --workspace --all-targets
 
 # Run Clippy with warnings denied across the entire workspace
 clippy:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --locked --workspace --all-targets -- -D warnings
 
 # Run workspace unit/integration tests and the 64-vector red-team manifest check
-test:
-    cargo test --workspace
-    @mkdir -p target/redteam
-    rustc --edition 2021 -D warnings --test tests/redteam/manifest_check.rs -o target/redteam/manifest_check
-    ./target/redteam/manifest_check
+test: workspace-test redteam
 
-# Mechanical Star-11 DAG, TCB zero-out-degree/zero-ext-deps, and #![forbid(unsafe_code)]/#![no_std] gate
+workspace-test:
+    cargo test --locked --workspace
+
+redteam:
+    {{python}} -B -c "from pathlib import Path; Path('target/redteam').mkdir(parents=True, exist_ok=True)"
+    rustc --edition 2021 -D warnings --test tests/redteam/manifest_check.rs -o {{redteam_binary}}
+    {{redteam_binary}}
+
+# Mechanical workspace DAG, TCB zero-out-degree/zero-ext-deps, and #![forbid(unsafe_code)]/#![no_std] gate
 dag:
-    python3 scripts/check_star11_dag.py
+    {{python}} -B scripts/check_star11_dag.py
 
-# Mechanical TCB SLOC hard budget gate (gift-tcb-core <= 2000, gift-verdict-mux <= 220, gift-verifier <= 400)
+# Check Wall 2 security invariants and report SLOC telemetry
 sloc:
-    python3 scripts/check_tcb_sloc.py
+    {{python}} -B scripts/check_tcb_sloc.py
 
 # Verify Clean Spec v1.0 machine manifests + 64-vector red-team manifest consistency
-spec-check:
-    python3 spec/machine/check_clean_spec.py
-    @mkdir -p target/redteam
-    rustc --edition 2021 -D warnings --test tests/redteam/manifest_check.rs -o target/redteam/manifest_check
-    ./target/redteam/manifest_check
+spec-check: clean-spec redteam
 
-# Run all Star-11 Python mechanical gates (DAG, TCB SLOC, Clean Spec)
-gates:
-    python3 scripts/check_star11_dag.py
-    python3 scripts/check_tcb_sloc.py
-    python3 spec/machine/check_clean_spec.py
+clean-spec:
+    {{python}} -B spec/machine/check_clean_spec.py
 
-# Build the 3 Star-11 v0.2.0 release binaries (giftc, gift-verifier, gift-ops)
+# Run all Gift Workspace Python mechanical gates (DAG, TCB SLOC, Clean Spec)
+gates: dag sloc clean-spec
+
+# Regenerate deterministic documentation snapshots (docs/generated/SYSTEM_SNAPSHOT.md, proofs/THEOREM_INDEX.md)
+docs-sync:
+    {{python}} -B scripts/sync_docs.py
+
+# Check repository-local documentation links, registry, CLI parity, sync freshness, and navigation
+docs-check:
+    {{python}} -B scripts/test_check_documentation.py
+    {{python}} -B scripts/check_documentation.py
+
+# Build the release binaries (giftc, gift-verifier, gift-ops)
 release-bins:
-    cargo build --release -p giftc -p gift-verifier -p gift-ops
+    cargo build --locked --release -p giftc -p gift-verifier -p gift-ops
 
-# Verify all 93 Lean 4 proof modules have 0 sorry/admit (outside comments) and run lake build + axiom-check
+# Run the Lean kernel build and axiom audit using the proof directory's toolchain
+[working-directory('proofs/lean4')]
 proofs:
-    @python3 -c 'import pathlib, re, sys; strip = lambda s: re.sub(r"--[^\n]*", "", re.sub(r"/-.*?-/", "", s, flags=re.S)); files = sorted(pathlib.Path("proofs/lean4").rglob("*.lean")); assert len(files) == 93, f"expected 93 .lean files, found {len(files)}"; bad = [str(f) for f in files if re.search(r"\b(?:sorry|admit)\b", strip(f.read_text(encoding="utf-8")))]; sys.exit(f"FAIL: sorry/admit found in {bad}") if bad else print(f"PASS: {len(files)} Lean 4 files verified (0 sorry/admit).")'
-    @if command -v lake >/dev/null 2>&1; then (cd proofs/lean4 && lake build && lake exe axiom-check); else echo "INFO: lake not installed in PATH; static 0-sorry check passed."; fi
+    lake build
+    lake exe axiom-check
 
-# Run all Star-11 mechanical gates end-to-end
-wave0-gate: check clippy test dag sloc spec-check proofs
-    @echo "PASS: Star-11 gate completed cleanly."
+# Run all Gift Workspace mechanical gates end-to-end
+preflight-gate: check clippy test dag sloc spec-check docs-check proofs

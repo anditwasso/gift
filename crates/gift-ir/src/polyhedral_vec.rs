@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Affine loop dependence analysis (exact `i128` GCD + Banerjee inequality
 //! tests) and deterministic Superword-Level Parallelism (SLP) auto-vectorization
 //! planner over [`UpqFunctionArena`].
@@ -23,16 +24,23 @@ pub struct AffineExpr {
 }
 
 impl AffineExpr {
+    /// Constructs an [`AffineExpr`] for `base_sym` with `coeffs` and `offset`.
     #[must_use]
     pub fn new(base_sym: u32, coeffs: Vec<i64>, offset: i64) -> Self {
-        Self { base_sym, coeffs, offset }
+        Self {
+            base_sym,
+            coeffs,
+            offset,
+        }
     }
 
+    /// Constructs a rank-0 constant [`AffineExpr`] at `offset`.
     #[must_use]
     pub fn constant(base_sym: u32, offset: i64) -> Self {
         Self::new(base_sym, Vec::new(), offset)
     }
 
+    /// Returns the number of loop-induction dimensions.
     #[must_use]
     pub fn rank(&self) -> usize {
         self.coeffs.len()
@@ -60,19 +68,26 @@ pub struct LoopBound {
 }
 
 impl LoopBound {
+    /// Constructs a closed integer loop bound `[lo, hi]`.
     #[must_use]
     pub const fn new(lo: i64, hi: i64) -> Self {
         Self { lo, hi }
     }
 
+    /// Returns `true` if `lo > hi` (zero trip count).
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.lo > self.hi
     }
 
+    /// Returns the exact number of iterations in `[lo, hi]`.
     #[must_use]
     pub const fn trip_count(self) -> i128 {
-        if self.lo > self.hi { 0 } else { (self.hi as i128) - (self.lo as i128) + 1 }
+        if self.lo > self.hi {
+            0
+        } else {
+            (self.hi as i128) - (self.lo as i128) + 1
+        }
     }
 }
 
@@ -151,14 +166,22 @@ fn run_affine_check(
 #[must_use]
 pub fn gcd_dependence_test(a: &AffineExpr, b: &AffineExpr) -> DependenceVerdict {
     run_affine_check(a, b, |rhs| {
-        let g = a.coeffs.iter().chain(&b.coeffs).fold(0i128, |acc, &c| gcd_i128(acc, i128::from(c)));
+        let g = a
+            .coeffs
+            .iter()
+            .chain(&b.coeffs)
+            .fold(0i128, |acc, &c| gcd_i128(acc, i128::from(c)));
         Some(if g == 0 { rhs != 0 } else { rhs % g != 0 })
     })
 }
 
 /// Computes exact `(LB, UB)` bounds for `sum_k (a_k * i_k - b_k * j_k)` over `[lo_k, hi_k]`.
 #[must_use]
-pub fn banerjee_bounds(a: &AffineExpr, b: &AffineExpr, bounds: &[LoopBound]) -> Option<(i128, i128)> {
+pub fn banerjee_bounds(
+    a: &AffineExpr,
+    b: &AffineExpr,
+    bounds: &[LoopBound],
+) -> Option<(i128, i128)> {
     if a.coeffs.len() > bounds.len() || b.coeffs.len() > bounds.len() {
         return None;
     }
@@ -168,8 +191,16 @@ pub fn banerjee_bounds(a: &AffineExpr, b: &AffineExpr, bounds: &[LoopBound]) -> 
         let (lo, hi) = (i128::from(bound.lo), i128::from(bound.hi));
         let pos_sum = ak.max(0).checked_add((-bk).max(0))?;
         let neg_sum = (-ak).max(0).checked_add(bk.max(0))?;
-        lb = lb.checked_add(pos_sum.checked_mul(lo)?.checked_sub(neg_sum.checked_mul(hi)?)?)?;
-        ub = ub.checked_add(pos_sum.checked_mul(hi)?.checked_sub(neg_sum.checked_mul(lo)?)?)?;
+        lb = lb.checked_add(
+            pos_sum
+                .checked_mul(lo)?
+                .checked_sub(neg_sum.checked_mul(hi)?)?,
+        )?;
+        ub = ub.checked_add(
+            pos_sum
+                .checked_mul(hi)?
+                .checked_sub(neg_sum.checked_mul(lo)?)?,
+        )?;
     }
     Some((lb, ub))
 }
@@ -197,16 +228,21 @@ pub fn affine_dependence_test(
     b: &AffineExpr,
     bounds: &[LoopBound],
 ) -> DependenceVerdict {
-    let DependenceVerdict::PossibleDependence { min_distance: d_gcd } = gcd_dependence_test(a, b)
+    let DependenceVerdict::PossibleDependence {
+        min_distance: d_gcd,
+    } = gcd_dependence_test(a, b)
     else {
         return DependenceVerdict::Independent;
     };
-    let DependenceVerdict::PossibleDependence { min_distance: d_ban } =
-        banerjee_dependence_test(a, b, bounds)
+    let DependenceVerdict::PossibleDependence {
+        min_distance: d_ban,
+    } = banerjee_dependence_test(a, b, bounds)
     else {
         return DependenceVerdict::Independent;
     };
-    DependenceVerdict::PossibleDependence { min_distance: d_gcd.max(d_ban) }
+    DependenceVerdict::PossibleDependence {
+        min_distance: d_gcd.max(d_ban),
+    }
 }
 
 /// Supported SIMD lane widths for SLP auto-vectorization.
@@ -219,11 +255,13 @@ pub enum SlpWidth {
 }
 
 impl SlpWidth {
+    /// Returns the number of SIMD lanes for this vector width.
     #[must_use]
     pub const fn lanes(self) -> usize {
         self as usize
     }
 
+    /// Returns the UPQ `VecDesc` width encoding (`0` for W2, `1` for W4).
     #[must_use]
     pub const fn vec_desc_width(self) -> u8 {
         match self {
@@ -243,6 +281,7 @@ pub struct SlpCostDelta {
 }
 
 impl SlpCostDelta {
+    /// Returns total vectorized cost including pack and extract overhead.
     #[must_use]
     pub const fn total_vector_cost(self) -> u32 {
         self.vector_op_cost
@@ -250,11 +289,13 @@ impl SlpCostDelta {
             .saturating_add(self.extract_overhead)
     }
 
+    /// Returns `scalar_cost - total_vector_cost()` (positive when profitable).
     #[must_use]
     pub const fn net_savings(self) -> i64 {
         (self.scalar_cost as i64) - (self.total_vector_cost() as i64)
     }
 
+    /// Returns `true` if vectorization yields strictly positive net savings.
     #[must_use]
     pub const fn is_profitable(self) -> bool {
         self.net_savings() > 0
@@ -277,7 +318,15 @@ pub struct SlpPack {
 /// Returns `true` if `op` is a pure binary integer/bitwise arithmetic opcode eligible for SLP.
 #[must_use]
 pub const fn is_slp_vectorizable_op(op: OpCode) -> bool {
-    matches!(op, OpCode::IAdd | OpCode::ISub | OpCode::IMul | OpCode::BitAnd | OpCode::BitOr | OpCode::BitXor)
+    matches!(
+        op,
+        OpCode::IAdd
+            | OpCode::ISub
+            | OpCode::IMul
+            | OpCode::BitAnd
+            | OpCode::BitOr
+            | OpCode::BitXor
+    )
 }
 
 #[must_use]
@@ -326,7 +375,9 @@ fn compute_block_ancestors(
     let mut ancestors: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
     let mut operand_buf = Vec::new();
     for idx in node_start..node_end {
-        let Ok(raw_id) = u32::try_from(idx) else { break };
+        let Ok(raw_id) = u32::try_from(idx) else {
+            break;
+        };
         node_operand_ids(arena, &arena.nodes[idx], &mut operand_buf);
         let mut set = BTreeSet::new();
         for &raw_op in &operand_buf {
@@ -370,13 +421,19 @@ fn collect_isomorphic_groups(
 ) -> Vec<(IsomorphicKey, Vec<SlpCandidate>)> {
     let mut groups: BTreeMap<IsomorphicKey, Vec<SlpCandidate>> = BTreeMap::new();
     for idx in node_start..node_end {
-        let Ok(raw_id) = u32::try_from(idx) else { break };
+        let Ok(raw_id) = u32::try_from(idx) else {
+            break;
+        };
         let node = &arena.nodes[idx];
         if (node.flags & NodeFlags::IS_DEAD_OR_ERASED) != 0 {
             continue;
         }
-        let Some(op) = node.opcode().filter(|&op| is_slp_vectorizable_op(op)) else { continue };
-        let Some((lhs, rhs)) = extract_binary_operands(arena, node) else { continue };
+        let Some(op) = node.opcode().filter(|&op| is_slp_vectorizable_op(op)) else {
+            continue;
+        };
+        let Some((lhs, rhs)) = extract_binary_operands(arena, node) else {
+            continue;
+        };
         let meta = node.meta_decoded();
         let key = IsomorphicKey {
             op,
@@ -384,14 +441,21 @@ fn collect_isomorphic_groups(
             zone: meta.zone(),
             unwind: meta.unwind_tier(),
         };
-        groups.entry(key).or_default().push(SlpCandidate { node_id: NodeId(raw_id), lhs, rhs });
+        groups.entry(key).or_default().push(SlpCandidate {
+            node_id: NodeId(raw_id),
+            lhs,
+            rhs,
+        });
     }
     let mut ordered: Vec<_> = groups
         .into_iter()
         .filter_map(|(key, cands)| Some((cands.first()?.node_id, key, cands)))
         .collect();
     ordered.sort_by_key(|(first, key, _)| (*first, *key));
-    ordered.into_iter().map(|(_, key, cands)| (key, cands)).collect()
+    ordered
+        .into_iter()
+        .map(|(_, key, cands)| (key, cands))
+        .collect()
 }
 
 struct BlockSlpPlanner<'a> {
@@ -464,9 +528,13 @@ impl BlockSlpPlanner<'_> {
 pub fn plan_slp_vectorization(arena: &UpqFunctionArena) -> Vec<SlpPack> {
     let mut all_packs = Vec::new();
     for (block_idx, block_span) in arena.block_spans.iter().enumerate() {
-        let Ok(raw_block_id) = u32::try_from(block_idx) else { break };
+        let Ok(raw_block_id) = u32::try_from(block_idx) else {
+            break;
+        };
         let node_start = block_span.node_start as usize;
-        let Some(raw_end) = node_start.checked_add(block_span.node_len as usize) else { continue };
+        let Some(raw_end) = node_start.checked_add(block_span.node_len as usize) else {
+            continue;
+        };
         let node_end = raw_end.min(arena.nodes.len());
         if node_start >= node_end {
             continue;
@@ -519,183 +587,13 @@ pub fn analyze_module_slp(module: &UpqModule) -> ModuleSlpSummary {
     } else {
         0
     };
-    ModuleSlpSummary { total_packs, total_vectorized_lanes, estimated_speedup_bps }
+    ModuleSlpSummary {
+        total_packs,
+        total_vectorized_lanes,
+        estimated_speedup_bps,
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::span::DebugSpan;
-    use crate::upq::{BlockSpan, MultGrade, NodeMeta};
-
-    fn push_pure(arena: &mut UpqFunctionArena, op: OpCode, a: u32, b: u32) -> NodeId {
-        let meta = NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::Inline3,
-        );
-        let node = UpqNode::new(op, meta, NodeFlags::EMPTY.with(NodeFlags::IS_PURE), a, b, NodeId::NONE.raw());
-        arena.push_node(node, TypeId(1), DebugSpan::default())
-    }
-
-    fn push_params(arena: &mut UpqFunctionArena, range: std::ops::Range<u32>) -> Vec<NodeId> {
-        range.map(|idx| push_pure(arena, OpCode::Param, idx, NodeId::NONE.raw())).collect()
-    }
-
-    fn seal_block(arena: &mut UpqFunctionArena) -> BlockId {
-        arena.push_block(BlockSpan::new(0, u32::try_from(arena.node_count()).expect("fits in u32")))
-    }
-
-    fn build_four_wide_arith_arena(func_id: u32) -> (UpqFunctionArena, BlockId, Vec<NodeId>, Vec<NodeId>) {
-        let mut arena = UpqFunctionArena::new(u64::from(func_id), 1);
-        let (a, b) = (push_params(&mut arena, 0..4), push_params(&mut arena, 4..8));
-        let sums: Vec<_> = (0..4).map(|k| push_pure(&mut arena, OpCode::IAdd, a[k].raw(), b[k].raw())).collect();
-        let prods: Vec<_> = (0..4).map(|k| push_pure(&mut arena, OpCode::IMul, sums[k].raw(), a[k].raw())).collect();
-        let block_id = seal_block(&mut arena);
-        (arena, block_id, sums, prods)
-    }
-
-    fn build_dep_chain_arena(func_id: u32, depth: usize) -> UpqFunctionArena {
-        let mut arena = UpqFunctionArena::new(u64::from(func_id), 1);
-        let p = push_params(&mut arena, 0..2);
-        let mut prev = p[0];
-        for _ in 0..depth {
-            prev = push_pure(&mut arena, OpCode::IAdd, prev.raw(), p[1].raw());
-        }
-        seal_block(&mut arena);
-        arena
-    }
-
-    fn build_two_wide_imul_arena(func_id: u32, include_add: bool) -> (UpqFunctionArena, Vec<NodeId>) {
-        let mut arena = UpqFunctionArena::new(u64::from(func_id), 1);
-        let p = push_params(&mut arena, 0..4);
-        if include_add {
-            push_pure(&mut arena, OpCode::IAdd, p[0].raw(), p[2].raw());
-            push_pure(&mut arena, OpCode::IAdd, p[1].raw(), p[3].raw());
-        }
-        let muls = vec![
-            push_pure(&mut arena, OpCode::IMul, p[0].raw(), p[2].raw()),
-            push_pure(&mut arena, OpCode::IMul, p[1].raw(), p[3].raw()),
-        ];
-        seal_block(&mut arena);
-        (arena, muls)
-    }
-
-    #[test]
-    fn test_gcd_independence_even_vs_odd() {
-        let (a, b) = (AffineExpr::new(0, vec![2], 0), AffineExpr::new(0, vec![2], 1));
-        assert_eq!(gcd_dependence_test(&a, &b), DependenceVerdict::Independent);
-    }
-
-    #[test]
-    fn test_gcd_independence_multidimensional() {
-        let (a, b) = (AffineExpr::new(7, vec![4, 6], 0), AffineExpr::new(7, vec![4, 6], 1));
-        assert_eq!(gcd_dependence_test(&a, &b), DependenceVerdict::Independent);
-    }
-
-    #[test]
-    fn test_gcd_disjoint_base_symbols() {
-        let (a, b) = (AffineExpr::new(1, vec![1], 0), AffineExpr::new(2, vec![1], 0));
-        assert_eq!(gcd_dependence_test(&a, &b), DependenceVerdict::Independent);
-    }
-
-    #[test]
-    fn test_banerjee_disjoint_interval_independence() {
-        let (a, b) = (AffineExpr::new(0, vec![1], 0), AffineExpr::new(0, vec![1], 100));
-        let bounds = [LoopBound::new(0, 49)];
-        assert_eq!(banerjee_bounds(&a, &b, &bounds), Some((-49, 49)));
-        assert_eq!(banerjee_dependence_test(&a, &b, &bounds), DependenceVerdict::Independent);
-        assert_eq!(affine_dependence_test(&a, &b, &bounds), DependenceVerdict::Independent);
-    }
-
-    #[test]
-    fn test_banerjee_empty_loop_nest_is_independent() {
-        let (a, b) = (AffineExpr::new(0, vec![1], 0), AffineExpr::new(0, vec![1], 0));
-        let bounds = [LoopBound::new(10, 5)];
-        assert!(bounds[0].is_empty());
-        assert_eq!(bounds[0].trip_count(), 0);
-        assert_eq!(banerjee_dependence_test(&a, &b, &bounds), DependenceVerdict::Independent);
-    }
-
-    #[test]
-    fn test_true_raw_dependence_detection() {
-        let (a, b) = (AffineExpr::new(0, vec![1], 0), AffineExpr::new(0, vec![1], 1));
-        let bounds = [LoopBound::new(0, 49)];
-        let dep = DependenceVerdict::PossibleDependence { min_distance: 1 };
-        assert_eq!(gcd_dependence_test(&a, &b), dep);
-        assert_eq!(banerjee_dependence_test(&a, &b, &bounds), dep);
-        assert_eq!(affine_dependence_test(&a, &b, &bounds), dep);
-    }
-
-    #[test]
-    fn test_combined_affine_test_gcd_refines_banerjee() {
-        let (a, b) = (AffineExpr::new(0, vec![2], 0), AffineExpr::new(0, vec![2], 1));
-        let bounds = [LoopBound::new(0, 49)];
-        assert!(matches!(
-            banerjee_dependence_test(&a, &b, &bounds),
-            DependenceVerdict::PossibleDependence { .. }
-        ));
-        assert_eq!(affine_dependence_test(&a, &b, &bounds), DependenceVerdict::Independent);
-    }
-
-    #[test]
-    fn test_slp_four_wide_isomorphic_arith_pack_discovery() {
-        let (arena, block_id, sums, prods) = build_four_wide_arith_arena(1);
-        let packs = plan_slp_vectorization(&arena);
-        assert_eq!(packs.len(), 2);
-
-        assert_eq!(packs[0].block, block_id);
-        assert_eq!(packs[0].scalar_op, OpCode::IAdd);
-        assert_eq!(packs[0].width, SlpWidth::W4);
-        assert_eq!(packs[0].lanes, sums);
-        assert!(packs[0].cost.is_profitable());
-        assert_eq!(packs[0].cost.net_savings(), 2);
-
-        assert_eq!(packs[1].block, block_id);
-        assert_eq!(packs[1].scalar_op, OpCode::IMul);
-        assert_eq!(packs[1].width, SlpWidth::W4);
-        assert_eq!(packs[1].lanes, prods);
-        assert_eq!(packs[1].cost.pack_overhead, 3);
-        assert!(packs[1].cost.is_profitable());
-        assert_eq!(packs[1].cost.net_savings(), 11);
-
-        assert_eq!(packs, plan_slp_vectorization(&arena));
-    }
-
-    #[test]
-    fn test_slp_rejects_intra_pack_data_dependence() {
-        assert!(plan_slp_vectorization(&build_dep_chain_arena(2, 4)).is_empty());
-    }
-
-    #[test]
-    fn test_slp_profitability_gate_for_width_two() {
-        let (arena, muls) = build_two_wide_imul_arena(3, true);
-        let packs = plan_slp_vectorization(&arena);
-        assert_eq!(packs.len(), 1);
-        assert_eq!(packs[0].scalar_op, OpCode::IMul);
-        assert_eq!(packs[0].width, SlpWidth::W2);
-        assert_eq!(packs[0].lanes, muls);
-        assert!(packs[0].cost.is_profitable());
-        assert_eq!(packs[0].cost.net_savings(), 2);
-    }
-
-    #[test]
-    fn test_analyze_module_slp_aggregates_across_functions() {
-        let empty = UpqModule::new("empty_slp");
-        assert_eq!(analyze_module_slp(&empty), ModuleSlpSummary::default());
-
-        let (f1, _, _, _) = build_four_wide_arith_arena(10);
-        let (f2, _) = build_two_wide_imul_arena(11, false);
-        let f3 = build_dep_chain_arena(12, 2);
-
-        let mut module = UpqModule::new("slp_module_test");
-        module.functions.extend([f1, f2, f3]);
-
-        let summary = analyze_module_slp(&module);
-        assert_eq!(summary.total_packs, 3);
-        assert_eq!(summary.total_vectorized_lanes, 10);
-        assert_eq!(summary.estimated_speedup_bps, 4_054);
-        assert_eq!(summary, analyze_module_slp(&module));
-    }
-}
+#[path = "polyhedral_vec_tests.rs"]
+mod tests;

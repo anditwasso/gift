@@ -1,20 +1,17 @@
--- SPDX-License-Identifier: MPL-2.0
+-- SPDX-License-Identifier: Apache-2.0
 -- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-! # Gift28 — Maranget Pattern-Match Exhaustiveness, Redundancy, & Decision Tree Soundness -/
 
 namespace Gift28
 
-/-! ### Part 1: Closed ADT Constructors, Nested Values, and Nested Patterns -/
-
+-- Part 1: Closed ADT Constructors, Nested Values, and Nested Patterns
 inductive Ctor where
   | c0 | c1 | c2
   deriving DecidableEq, Repr, BEq
 
 instance : LawfulBEq Ctor where
-  eq_of_beq {a b} h := by
-    cases a <;> cases b <;> first | rfl | contradiction
-  rfl {a} := by
-    cases a <;> rfl
+  eq_of_beq {a b} h := by cases a <;> cases b <;> first | rfl | contradiction
+  rfl {a} := by cases a <;> rfl
 
 def Ctor.arity : Ctor → Nat
   | .c0 => 0
@@ -33,7 +30,6 @@ inductive Pat where
 mutual
 def isWellTypedVal : Val → Bool
   | .vCtor c args => (args.length == c.arity) && isWellTypedValList args
-
 def isWellTypedValList : List Val → Bool
   | [] => true
   | v :: vs => isWellTypedVal v && isWellTypedValList vs
@@ -46,7 +42,6 @@ mutual
 def isWellTypedPat : Pat → Bool
   | .pWild => true
   | .pCtor c sub => (sub.length == c.arity) && isWellTypedPatList sub
-
 def isWellTypedPatList : List Pat → Bool
   | [] => true
   | p :: ps => isWellTypedPat p && isWellTypedPatList ps
@@ -58,102 +53,80 @@ abbrev WellTypedPats (ps : List Pat) : Prop := isWellTypedPatList ps = true
 mutual
 def patMatches : Pat → Val → Bool
   | .pWild, _ => true
-  | .pCtor c sub, .vCtor c' args =>
-      if c == c' then patMatchesList sub args else false
-
+  | .pCtor c sub, .vCtor c' args => if c == c' then patMatchesList sub args else false
 def patMatchesList : List Pat → List Val → Bool
   | [], [] => true
   | p :: ps, v :: vs => patMatches p v && patMatchesList ps vs
   | _, _ => false
 end
 
-/-! ### Helper Lemmas on Lists, Well-Typedness, and `patMatchesList` -/
-
+-- Helper Lemmas on Lists, Well-Typedness, and patMatchesList
 theorem isWellTypedValList_append (xs ys : List Val) :
     isWellTypedValList (xs ++ ys) = (isWellTypedValList xs && isWellTypedValList ys) := by
   induction xs with
   | nil => simp [isWellTypedValList]
-  | cons x xs ih =>
-    simp [isWellTypedValList, ih, Bool.and_assoc]
+  | cons _ _ ih => simp [isWellTypedValList, ih, Bool.and_assoc]
 
 theorem isWellTypedPatList_append (xs ys : List Pat) :
     isWellTypedPatList (xs ++ ys) = (isWellTypedPatList xs && isWellTypedPatList ys) := by
   induction xs with
   | nil => simp [isWellTypedPatList]
-  | cons x xs ih =>
-    simp [isWellTypedPatList, ih, Bool.and_assoc]
+  | cons _ _ ih => simp [isWellTypedPatList, ih, Bool.and_assoc]
 
 theorem isWellTypedPatList_replicate_wild (n : Nat) :
     isWellTypedPatList (List.replicate n Pat.pWild) = true := by
   induction n with
   | zero => rfl
-  | succ n ih => simp [List.replicate, isWellTypedPatList, isWellTypedPat, ih]
+  | succ _ ih => simp [List.replicate, isWellTypedPatList, isWellTypedPat, ih]
 
 theorem patMatchesList_length_eq {ps : List Pat} {vs : List Val}
     (h : patMatchesList ps vs = true) : ps.length = vs.length := by
   induction ps generalizing vs with
-  | nil =>
-    cases vs with
-    | nil => rfl
-    | cons _ _ => simp [patMatchesList] at h
-  | cons p ps ih =>
+  | nil => cases vs <;> simp_all [patMatchesList]
+  | cons _ _ ih =>
     cases vs with
     | nil => simp [patMatchesList] at h
-    | cons v vs =>
-      simp [patMatchesList] at h
-      simp [ih h.2]
+    | cons _ _ => simp [patMatchesList] at h; simp [ih h.2]
 
 theorem patMatchesList_append {ps1 ps2 : List Pat} {vs1 vs2 : List Val}
     (hlen : ps1.length = vs1.length) :
-    patMatchesList (ps1 ++ ps2) (vs1 ++ vs2) = (patMatchesList ps1 vs1 && patMatchesList ps2 vs2) := by
+    patMatchesList (ps1 ++ ps2) (vs1 ++ vs2) =
+      (patMatchesList ps1 vs1 && patMatchesList ps2 vs2) := by
   induction ps1 generalizing vs1 with
-  | nil =>
-    cases vs1 with
-    | nil => simp [patMatchesList]
-    | cons _ _ => simp at hlen
-  | cons p ps1 ih =>
+  | nil => cases vs1 <;> simp_all [patMatchesList]
+  | cons _ _ ih =>
     cases vs1 with
     | nil => simp at hlen
-    | cons v vs1 =>
-      simp at hlen
-      simp [patMatchesList, ih hlen, Bool.and_assoc]
+    | cons _ _ => simp at hlen; simp [patMatchesList, ih hlen, Bool.and_assoc]
 
 theorem patMatchesList_replicate_wild {n : Nat} {vs : List Val} (hlen : vs.length = n) :
     patMatchesList (List.replicate n Pat.pWild) vs = true := by
   induction n generalizing vs with
-  | zero =>
-    cases vs with
-    | nil => rfl
-    | cons _ _ => simp at hlen
-  | succ n ih =>
+  | zero => cases vs <;> simp_all [patMatchesList]
+  | succ _ ih =>
     cases vs with
     | nil => simp at hlen
-    | cons v vs =>
-      simp at hlen
-      simp [List.replicate, patMatchesList, patMatches, ih hlen]
+    | cons _ _ => simp at hlen; simp [List.replicate, patMatchesList, patMatches, ih hlen]
 
 def dummyVal : Val := .vCtor .c0 []
 
-theorem dummyVal_wellTyped : WellTypedVal dummyVal := by
-  rfl
+theorem dummyVal_wellTyped : WellTypedVal dummyVal := rfl
 
 theorem isWellTypedValList_replicate_dummy (n : Nat) :
     isWellTypedValList (List.replicate n dummyVal) = true := by
   induction n with
   | zero => rfl
-  | succ n ih =>
-    simp only [List.replicate, isWellTypedValList, ih, Bool.and_true]
-    exact dummyVal_wellTyped
+  | succ _ ih =>
+      simp only [List.replicate, isWellTypedValList, ih, Bool.and_true]
+      exact dummyVal_wellTyped
 
-/-! ### Part 2: Pattern Matrix, Specialization, Default Matrix, and Termination Measures -/
-
+-- Part 2: Pattern Matrix, Specialization, Default Matrix, and Termination Measures
 abbrev Matrix := List (List Pat)
 
 mutual
 def patCtorCount : Pat → Nat
   | .pWild => 0
   | .pCtor _ sub => 1 + patListCtorCount sub
-
 def patListCtorCount : List Pat → Nat
   | [] => 0
   | p :: ps => patCtorCount p + patListCtorCount ps
@@ -167,14 +140,13 @@ theorem patListCtorCount_append (xs ys : List Pat) :
     patListCtorCount (xs ++ ys) = patListCtorCount xs + patListCtorCount ys := by
   induction xs with
   | nil => simp [patListCtorCount]
-  | cons x xs ih =>
-    simp [patListCtorCount, ih, Nat.add_assoc]
+  | cons _ _ ih => simp [patListCtorCount, ih, Nat.add_assoc]
 
 theorem patListCtorCount_replicate_wild (n : Nat) :
     patListCtorCount (List.replicate n Pat.pWild) = 0 := by
   induction n with
   | zero => rfl
-  | succ n ih => simp [List.replicate, patListCtorCount, patCtorCount, ih]
+  | succ _ ih => simp [List.replicate, patListCtorCount, patCtorCount, ih]
 
 def MatrixWF (w : Nat) (M : Matrix) : Prop :=
   ∀ r ∈ M, r.length = w ∧ WellTypedPats r
@@ -182,8 +154,7 @@ def MatrixWF (w : Nat) (M : Matrix) : Prop :=
 def specializeRow (c : Ctor) : List Pat → Option (List Pat)
   | [] => none
   | .pWild :: ps => some (List.replicate c.arity Pat.pWild ++ ps)
-  | .pCtor c' sub :: ps =>
-      if c == c' then some (sub ++ ps) else none
+  | .pCtor c' sub :: ps => if c == c' then some (sub ++ ps) else none
 
 def specialize (c : Ctor) : Matrix → Matrix
   | [] => []
@@ -205,31 +176,25 @@ def hasCtorHead (c : Ctor) : Matrix → Bool
 def isCompleteSignature (M : Matrix) : Bool :=
   hasCtorHead .c0 M && hasCtorHead .c1 M && hasCtorHead .c2 M
 
-/-! #### Termination & Well-Formedness Lemmas for `specialize` and `defaultMat` -/
-
+-- Termination & Well-Formedness Lemmas for specialize and defaultMat
 theorem matrixCtorCount_specialize_le (c : Ctor) (M : Matrix) :
     matrixCtorCount (specialize c M) ≤ matrixCtorCount M := by
   induction M with
   | nil => simp [specialize, matrixCtorCount]
   | cons r rs ih =>
     cases r with
-    | nil =>
-      simp only [specialize, specializeRow, matrixCtorCount, patListCtorCount]
-      omega
+    | nil => simp only [specialize, specializeRow, matrixCtorCount, patListCtorCount]; omega
     | cons p ps =>
       cases p with
       | pWild =>
         simp only [specialize, specializeRow, matrixCtorCount, patListCtorCount, patCtorCount,
-          patListCtorCount_append, patListCtorCount_replicate_wild]
-        omega
+          patListCtorCount_append, patListCtorCount_replicate_wild]; omega
       | pCtor c' sub =>
         by_cases h : c == c'
         · simp only [specialize, specializeRow, h, ↓reduceIte, matrixCtorCount, patListCtorCount,
-            patCtorCount, patListCtorCount_append]
-          omega
+            patCtorCount, patListCtorCount_append]; omega
         · simp only [specialize, specializeRow, h, Bool.false_eq_true, ↓reduceIte, matrixCtorCount,
-            patListCtorCount, patCtorCount]
-          omega
+            patListCtorCount, patCtorCount]; omega
 
 theorem matrixCtorCount_specialize_lt_of_hasCtorHead (c : Ctor) (M : Matrix)
     (h : hasCtorHead c M = true) :
@@ -239,29 +204,32 @@ theorem matrixCtorCount_specialize_lt_of_hasCtorHead (c : Ctor) (M : Matrix)
   | cons r rs ih =>
     cases r with
     | nil =>
-      simp [hasCtorHead] at h
-      have hlt := ih h
-      simp only [specialize, specializeRow, matrixCtorCount, patListCtorCount]
-      omega
+      simp [hasCtorHead] at h; have hlt := ih h
+      simp only [specialize, specializeRow, matrixCtorCount, patListCtorCount]; omega
     | cons p ps =>
       cases p with
       | pWild =>
-        simp [hasCtorHead] at h
-        have hlt := ih h
+        simp [hasCtorHead] at h; have hlt := ih h
         simp only [specialize, specializeRow, matrixCtorCount, patListCtorCount, patCtorCount,
-          patListCtorCount_append, patListCtorCount_replicate_wild]
-        omega
+          patListCtorCount_append, patListCtorCount_replicate_wild]; omega
       | pCtor c' sub =>
         by_cases heq : c == c'
         · have hle := matrixCtorCount_specialize_le c rs
           simp only [specialize, specializeRow, heq, ↓reduceIte, matrixCtorCount, patListCtorCount,
-            patCtorCount, patListCtorCount_append]
+            patCtorCount, patListCtorCount_append]; omega
+        · simp [hasCtorHead, heq] at h; have hlt := ih h
+          simp only [specialize, specializeRow, heq, Bool.false_eq_true, ↓reduceIte,
+            matrixCtorCount, patListCtorCount, patCtorCount]
           omega
-        · simp [hasCtorHead, heq] at h
-          have hlt := ih h
-          simp only [specialize, specializeRow, heq, Bool.false_eq_true, ↓reduceIte, matrixCtorCount,
-            patListCtorCount, patCtorCount]
-          omega
+
+private theorem matrixCtorCount_specialize_lt_of_complete (c : Ctor) (M : Matrix)
+    (hcomp : isCompleteSignature M = true) :
+    matrixCtorCount (specialize c M) < matrixCtorCount M := by
+  simp only [isCompleteSignature, Bool.and_eq_true] at hcomp
+  cases c
+  · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c0 M hcomp.1.1
+  · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c1 M hcomp.1.2
+  · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c2 M hcomp.2
 
 theorem matrixCtorCount_defaultMat_le (M : Matrix) :
     matrixCtorCount (defaultMat M) ≤ matrixCtorCount M := by
@@ -269,41 +237,41 @@ theorem matrixCtorCount_defaultMat_le (M : Matrix) :
   | nil => simp [defaultMat, matrixCtorCount]
   | cons r rs ih =>
     cases r with
-    | nil =>
-      simp only [defaultMat, matrixCtorCount, patListCtorCount]
-      omega
+    | nil => simp only [defaultMat, matrixCtorCount, patListCtorCount]; omega
     | cons p ps =>
-      cases p with
-      | pWild =>
-        simp only [defaultMat, matrixCtorCount, patListCtorCount, patCtorCount]
-        omega
-      | pCtor c' sub =>
-        simp only [defaultMat, matrixCtorCount, patListCtorCount, patCtorCount]
-        omega
+        cases p <;>
+          (simp only [defaultMat, matrixCtorCount, patListCtorCount, patCtorCount]
+           omega)
+
+private theorem lex_defaultMat_lt (M : Matrix) (qs : List Pat) :
+    Prod.Lex (· < ·) (· < ·)
+      (matrixCtorCount (defaultMat M) + patListCtorCount qs, qs.length)
+      (matrixCtorCount M + patListCtorCount (.pWild :: qs), (.pWild :: qs).length) := by
+  have hle := matrixCtorCount_defaultMat_le M
+  by_cases heq : matrixCtorCount (defaultMat M) < matrixCtorCount M
+  · apply Prod.Lex.left; simp only [patListCtorCount, patCtorCount]; omega
+  · have hsame : matrixCtorCount (defaultMat M) + patListCtorCount qs =
+                 matrixCtorCount M + patListCtorCount (.pWild :: qs) := by
+      simp only [patListCtorCount, patCtorCount]; omega
+    rw [hsame]; apply Prod.Lex.right; simp
 
 theorem matrixWF_specialize {w : Nat} {M : Matrix} (c : Ctor)
     (hM : MatrixWF (w + 1) M) : MatrixWF (c.arity + w) (specialize c M) := by
   induction M with
-  | nil =>
-    intro r hr
-    simp [specialize] at hr
+  | nil => intro _ hr; simp [specialize] at hr
   | cons r rs ih =>
     have hr0 := hM r (List.Mem.head rs)
-    have hrs : MatrixWF (w + 1) rs := fun x hx => hM x (List.Mem.tail r hx)
-    have ih' := ih hrs
+    have ih' := ih (fun x hx => hM x (List.Mem.tail r hx))
     cases r with
     | nil => simp at hr0
     | cons p ps =>
       cases p with
       | pWild =>
-        intro x hx
-        simp only [specialize, specializeRow, List.mem_cons] at hx
+        intro x hx; simp only [specialize, specializeRow, List.mem_cons] at hx
         rcases hx with rfl | hx
         · constructor
           · simp [List.length_append, List.length_replicate]
-            have hlen := hr0.1
-            simp at hlen
-            omega
+            have hlen := hr0.1; simp at hlen; omega
           · simp [WellTypedPats, isWellTypedPatList_append, isWellTypedPatList_replicate_wild]
             have hwt := hr0.2
             simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt
@@ -311,19 +279,14 @@ theorem matrixWF_specialize {w : Nat} {M : Matrix} (c : Ctor)
         · exact ih' x hx
       | pCtor c' sub =>
         by_cases heq : c == c'
-        · have hcc : c = c' := eq_of_beq heq
-          subst hcc
+        · have hcc : c = c' := eq_of_beq heq; subst hcc
           intro x hx
           simp only [specialize, specializeRow, beq_self_eq_true, ↓reduceIte, List.mem_cons] at hx
           rcases hx with rfl | hx
-          · have hwt := hr0.2
-            simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt
-            have hlen := hr0.1
-            simp at hlen
-            constructor
-            · simp [List.length_append]
-              omega
-            · simp [WellTypedPats, isWellTypedPatList_append, hwt.1.2, hwt.2]
+          · have hwt := hr0.2; simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt
+            have hlen := hr0.1; simp at hlen
+            exact ⟨by simp [List.length_append]; omega,
+              by simp [WellTypedPats, isWellTypedPatList_append, hwt.1.2, hwt.2]⟩
           · exact ih' x hx
         · intro x hx
           simp only [specialize, specializeRow, heq, Bool.false_eq_true, ↓reduceIte] at hx
@@ -332,36 +295,26 @@ theorem matrixWF_specialize {w : Nat} {M : Matrix} (c : Ctor)
 theorem matrixWF_defaultMat {w : Nat} {M : Matrix}
     (hM : MatrixWF (w + 1) M) : MatrixWF w (defaultMat M) := by
   induction M with
-  | nil =>
-    intro r hr
-    simp [defaultMat] at hr
+  | nil => intro _ hr; simp [defaultMat] at hr
   | cons r rs ih =>
     have hr0 := hM r (List.Mem.head rs)
-    have hrs : MatrixWF (w + 1) rs := fun x hx => hM x (List.Mem.tail r hx)
-    have ih' := ih hrs
+    have ih' := ih (fun x hx => hM x (List.Mem.tail r hx))
     cases r with
     | nil => simp at hr0
     | cons p ps =>
       cases p with
       | pWild =>
-        intro x hx
-        simp only [defaultMat, List.mem_cons] at hx
+        intro x hx; simp only [defaultMat, List.mem_cons] at hx
         rcases hx with rfl | hx
         · constructor
-          · have hlen := hr0.1
-            simp at hlen
-            exact hlen
+          · have hlen := hr0.1; simp at hlen; exact hlen
           · have hwt := hr0.2
             simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt
             exact hwt
         · exact ih' x hx
-      | pCtor c' sub =>
-        intro x hx
-        simp only [defaultMat] at hx
-        exact ih' x hx
+      | pCtor _ _ => intro x hx; simp only [defaultMat] at hx; exact ih' x hx
 
-/-! #### Semantic Preservation Lemmas for `specialize` and `defaultMat` -/
-
+-- Semantic Preservation Lemmas for specialize and defaultMat
 theorem specialize_matches_to_orig {c : Ctor} {M : Matrix} {args vs : List Val}
     (hargs : args.length = c.arity)
     (hM : ∀ r ∈ M, WellTypedPats r)
@@ -376,8 +329,7 @@ theorem specialize_matches_to_orig {c : Ctor} {M : Matrix} {args vs : List Val}
     cases r with
     | nil =>
       simp only [specialize, specializeRow] at hr'
-      obtain ⟨r0, hr0, hm0⟩ := ih hwts hr'
-      exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
+      obtain ⟨r0, hr0, hm0⟩ := ih hwts hr'; exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
     | cons p ps =>
       cases p with
       | pWild =>
@@ -386,24 +338,19 @@ theorem specialize_matches_to_orig {c : Ctor} {M : Matrix} {args vs : List Val}
         · rw [patMatchesList_append (by simp [List.length_replicate, hargs])] at hmatch
           simp only [Bool.and_eq_true] at hmatch
           exact ⟨.pWild :: ps, List.Mem.head rs, by simp [patMatchesList, patMatches, hmatch.2]⟩
-        · obtain ⟨r0, hr0, hm0⟩ := ih hwts hr'
-          exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
+        · obtain ⟨r0, hr0, hm0⟩ := ih hwts hr'; exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
       | pCtor c' sub =>
         by_cases heq : c == c'
-        · have hcc : c = c' := eq_of_beq heq
-          subst hcc
+        · have hcc : c = c' := eq_of_beq heq; subst hcc
           simp only [specialize, specializeRow, beq_self_eq_true, ↓reduceIte, List.mem_cons] at hr'
           rcases hr' with rfl | hr'
           · simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt0
-            rw [patMatchesList_append (by omega)] at hmatch
-            simp only [Bool.and_eq_true] at hmatch
+            rw [patMatchesList_append (by omega)] at hmatch; simp only [Bool.and_eq_true] at hmatch
             exact ⟨.pCtor c sub :: ps, List.Mem.head rs,
               by simp [patMatchesList, patMatches, hmatch.1, hmatch.2]⟩
-          · obtain ⟨r0, hr0, hm0⟩ := ih hwts hr'
-            exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
+          · obtain ⟨r0, hr0, hm0⟩ := ih hwts hr'; exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
         · simp only [specialize, specializeRow, heq, Bool.false_eq_true, ↓reduceIte] at hr'
-          obtain ⟨r0, hr0, hm0⟩ := ih hwts hr'
-          exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
+          obtain ⟨r0, hr0, hm0⟩ := ih hwts hr'; exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
 
 theorem orig_matches_to_specialize {c : Ctor} {M : Matrix} {args vs : List Val}
     (hargs : args.length = c.arity)
@@ -424,21 +371,17 @@ theorem orig_matches_to_specialize {c : Ctor} {M : Matrix} {args vs : List Val}
         cases p with
         | pWild =>
           simp [patMatchesList, patMatches] at hmatch
-          refine ⟨List.replicate c.arity Pat.pWild ++ ps, ?_, ?_⟩
-          · simp [specialize, specializeRow]
-          · rw [patMatchesList_append (by simp [List.length_replicate, hargs])]
-            simp [patMatchesList_replicate_wild hargs, hmatch]
+          refine ⟨List.replicate c.arity Pat.pWild ++ ps, by simp [specialize, specializeRow], ?_⟩
+          rw [patMatchesList_append (by simp [List.length_replicate, hargs])]
+          simp [patMatchesList_replicate_wild hargs, hmatch]
         | pCtor c' sub =>
           simp only [patMatchesList, patMatches, Bool.and_eq_true] at hmatch
           by_cases heq : c' == c
-          · have hcc : c' = c := eq_of_beq heq
-            subst hcc
+          · have hcc : c' = c := eq_of_beq heq; subst hcc
             simp only [beq_self_eq_true, ↓reduceIte] at hmatch
             simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt0
-            refine ⟨sub ++ ps, ?_, ?_⟩
-            · simp [specialize, specializeRow]
-            · rw [patMatchesList_append (by omega)]
-              simp [hmatch.1, hmatch.2]
+            refine ⟨sub ++ ps, by simp [specialize, specializeRow], ?_⟩
+            rw [patMatchesList_append (by omega)]; simp [hmatch.1, hmatch.2]
           · simp [heq] at hmatch
     · obtain ⟨r', hr', hm'⟩ := ih hwts hr
       refine ⟨r', ?_, hm'⟩
@@ -457,20 +400,17 @@ theorem defaultMat_matches_to_orig {M : Matrix} {v : Val} {vs : List Val}
     cases r with
     | nil =>
       simp only [defaultMat] at hr'
-      obtain ⟨r0, hr0, hm0⟩ := ih hr'
-      exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
+      obtain ⟨r0, hr0, hm0⟩ := ih hr'; exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
     | cons p ps =>
       cases p with
       | pWild =>
         simp only [defaultMat, List.mem_cons] at hr'
         rcases hr' with rfl | hr'
         · exact ⟨.pWild :: r', List.Mem.head rs, by simp [patMatchesList, patMatches, hmatch]⟩
-        · obtain ⟨r0, hr0, hm0⟩ := ih hr'
-          exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
-      | pCtor c' sub =>
+        · obtain ⟨r0, hr0, hm0⟩ := ih hr'; exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
+      | pCtor _ _ =>
         simp only [defaultMat] at hr'
-        obtain ⟨r0, hr0, hm0⟩ := ih hr'
-        exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
+        obtain ⟨r0, hr0, hm0⟩ := ih hr'; exact ⟨r0, List.Mem.tail _ hr0, hm0⟩
 
 theorem orig_matches_to_defaultMat_of_no_ctor {c : Ctor} {M : Matrix} {args vs : List Val}
     (hno : hasCtorHead c M = false)
@@ -487,25 +427,21 @@ theorem orig_matches_to_defaultMat_of_no_ctor {c : Ctor} {M : Matrix} {args vs :
       | cons p ps =>
         cases p with
         | pWild =>
-          simp [patMatchesList, patMatches] at hmatch
-          exact ⟨ps, by simp [defaultMat], hmatch⟩
+            simp [patMatchesList, patMatches] at hmatch
+            exact ⟨ps, by simp [defaultMat], hmatch⟩
         | pCtor c' sub =>
           simp only [hasCtorHead, Bool.or_eq_false_iff] at hno
           simp only [patMatchesList, patMatches, Bool.and_eq_true] at hmatch
           by_cases heq : c' == c
-          · have hcc : c' = c := eq_of_beq heq
-            subst hcc
-            simp at hno
+          · have hcc : c' = c := eq_of_beq heq; subst hcc; simp at hno
           · simp [heq] at hmatch
     · have hno' : hasCtorHead c rs = false := by
         cases r0 with
         | nil => exact hno
-        | cons p0 ps0 =>
+        | cons p0 _ =>
           cases p0 with
           | pWild => exact hno
-          | pCtor ck _ =>
-            simp only [hasCtorHead, Bool.or_eq_false_iff] at hno
-            exact hno.2
+          | pCtor _ _ => simp only [hasCtorHead, Bool.or_eq_false_iff] at hno; exact hno.2
       obtain ⟨r', hr', hm'⟩ := ih hno' hr
       refine ⟨r', ?_, hm'⟩
       cases r0 with
@@ -515,13 +451,11 @@ theorem orig_matches_to_defaultMat_of_no_ctor {c : Ctor} {M : Matrix} {args vs :
         | pWild => exact List.Mem.tail ps0 hr'
         | pCtor _ _ => exact hr'
 
-/-! ### Part 3: Maranget's Usefulness Algorithm `useful` and Exhaustiveness Checker `isExhaustive` -/
-
+-- Part 3: Maranget's Usefulness Algorithm useful and Exhaustiveness Checker isExhaustive
 def useful (M : Matrix) (q : List Pat) : Bool :=
   match q with
   | [] => M.isEmpty
-  | .pCtor c sub :: qs =>
-      useful (specialize c M) (sub ++ qs)
+  | .pCtor c sub :: qs => useful (specialize c M) (sub ++ qs)
   | .pWild :: qs =>
       if _h : isCompleteSignature M then
         useful (specialize .c0 M) (List.replicate Ctor.c0.arity Pat.pWild ++ qs) ||
@@ -531,43 +465,26 @@ def useful (M : Matrix) (q : List Pat) : Bool :=
         useful (defaultMat M) qs
 termination_by (matrixCtorCount M + patListCtorCount q, q.length)
 decreasing_by
-  · apply Prod.Lex.left
-    have hle := matrixCtorCount_specialize_le c M
-    simp only [patListCtorCount, patCtorCount, patListCtorCount_append]
+  · apply Prod.Lex.left; have := matrixCtorCount_specialize_le c M
+    simp only [patListCtorCount, patCtorCount, patListCtorCount_append]; omega
+  · apply Prod.Lex.left; have := matrixCtorCount_specialize_lt_of_complete .c0 M _h
+    simp only [patListCtorCount, patCtorCount, patListCtorCount_append,
+      patListCtorCount_replicate_wild]
     omega
-  · apply Prod.Lex.left
-    simp only [isCompleteSignature, Bool.and_eq_true] at _h
-    have hlt := matrixCtorCount_specialize_lt_of_hasCtorHead .c0 M _h.1.1
-    simp only [patListCtorCount, patCtorCount, patListCtorCount_append, patListCtorCount_replicate_wild]
+  · apply Prod.Lex.left; have := matrixCtorCount_specialize_lt_of_complete .c1 M _h
+    simp only [patListCtorCount, patCtorCount, patListCtorCount_append,
+      patListCtorCount_replicate_wild]
     omega
-  · apply Prod.Lex.left
-    simp only [isCompleteSignature, Bool.and_eq_true] at _h
-    have hlt := matrixCtorCount_specialize_lt_of_hasCtorHead .c1 M _h.1.2
-    simp only [patListCtorCount, patCtorCount, patListCtorCount_append, patListCtorCount_replicate_wild]
+  · apply Prod.Lex.left; have := matrixCtorCount_specialize_lt_of_complete .c2 M _h
+    simp only [patListCtorCount, patCtorCount, patListCtorCount_append,
+      patListCtorCount_replicate_wild]
     omega
-  · apply Prod.Lex.left
-    simp only [isCompleteSignature, Bool.and_eq_true] at _h
-    have hlt := matrixCtorCount_specialize_lt_of_hasCtorHead .c2 M _h.2
-    simp only [patListCtorCount, patCtorCount, patListCtorCount_append, patListCtorCount_replicate_wild]
-    omega
-  · have hle := matrixCtorCount_defaultMat_le M
-    by_cases heq : matrixCtorCount (defaultMat M) < matrixCtorCount M
-    · apply Prod.Lex.left
-      simp only [patListCtorCount, patCtorCount]
-      omega
-    · have hsame : matrixCtorCount (defaultMat M) + patListCtorCount qs =
-                   matrixCtorCount M + patListCtorCount (.pWild :: qs) := by
-        simp only [patListCtorCount, patCtorCount]
-        omega
-      rw [hsame]
-      apply Prod.Lex.right
-      simp
+  · exact lex_defaultMat_lt M qs
 
 def isExhaustive (pats : List Pat) : Bool :=
   isWellTypedPatList pats && !useful (pats.map (fun p => [p])) [.pWild]
 
-/-! ### Part 4: Soundness and Completeness of `useful` & `maranget_exhaustiveness_sound` -/
-
+-- Part 4: Soundness and Completeness of useful & maranget_exhaustiveness_sound
 theorem useful_false_sound (M : Matrix) (q : List Pat)
     (hM : MatrixWF q.length M) (hq : WellTypedPats q)
     (hU : useful M q = false) :
@@ -588,8 +505,7 @@ theorem useful_false_sound (M : Matrix) (q : List Pat)
         | nil => exact ⟨[], List.Mem.head rs, rfl⟩
         | cons _ _ => simp at hr
   | .pCtor c sub :: qs =>
-    intro vs hvs hmatch
-    rw [useful] at hU
+    intro vs hvs hmatch; rw [useful] at hU
     cases vs with
     | nil => simp [patMatchesList] at hmatch
     | cons v vs' =>
@@ -597,28 +513,23 @@ theorem useful_false_sound (M : Matrix) (q : List Pat)
       | vCtor c' args =>
         simp only [patMatchesList, patMatches, Bool.and_eq_true] at hmatch
         by_cases heq : c == c'
-        · have hcc : c = c' := eq_of_beq heq
-          subst hcc
+        · have hcc : c = c' := eq_of_beq heq; subst hcc
           simp only [beq_self_eq_true, ↓reduceIte] at hmatch
-          simp only [WellTypedVals, isWellTypedValList, isWellTypedVal, Bool.and_eq_true,
-            beq_iff_eq] at hvs
-          simp only [WellTypedPats, isWellTypedPatList, isWellTypedPat, Bool.and_eq_true,
-            beq_iff_eq] at hq
+          simp only [WellTypedVals, isWellTypedValList, isWellTypedVal,
+            Bool.and_eq_true, beq_iff_eq] at hvs
+          simp only [WellTypedPats, isWellTypedPatList, isWellTypedPat,
+            Bool.and_eq_true, beq_iff_eq] at hq
           have hM' : MatrixWF (sub ++ qs).length (specialize c M) := by
-            have h1 := matrixWF_specialize c hM
-            have hlen : (sub ++ qs).length = c.arity + qs.length := by
-              simp [List.length_append, hq.1.1]
-            rw [hlen]
-            exact h1
+            rw [show (sub ++ qs).length = c.arity + qs.length by simp [List.length_append, hq.1.1]]
+            exact matrixWF_specialize c hM
           have hq' : WellTypedPats (sub ++ qs) := by
             simp [WellTypedPats, isWellTypedPatList_append, hq.1.2, hq.2]
           have hvs' : WellTypedVals (args ++ vs') := by
             simp [WellTypedVals, isWellTypedValList_append, hvs.1.2, hvs.2]
           have hm' : patMatchesList (sub ++ qs) (args ++ vs') = true := by
-            rw [patMatchesList_append (by omega)]
-            simp [hmatch.1, hmatch.2]
-          obtain ⟨r', hr', hrm⟩ := useful_false_sound (specialize c M) (sub ++ qs) hM' hq' hU
-            (args ++ vs') hvs' hm'
+            rw [patMatchesList_append (by omega)]; simp [hmatch.1, hmatch.2]
+          obtain ⟨r', hr', hrm⟩ :=
+            useful_false_sound (specialize c M) (sub ++ qs) hM' hq' hU (args ++ vs') hvs' hm'
           exact specialize_matches_to_orig hvs.1.1 (fun r hr => (hM r hr).2) hr' hrm
         · simp [heq] at hmatch
   | .pWild :: qs =>
@@ -634,60 +545,41 @@ theorem useful_false_sound (M : Matrix) (q : List Pat)
       · simp only [hcomp, ↓reduceDIte, Bool.or_eq_false_iff] at hU
         cases v with
         | vCtor c args =>
-          have hwtv := hvs.1
-          simp only [isWellTypedVal, Bool.and_eq_true, beq_iff_eq] at hwtv
+          have hwtv := hvs.1; simp only [isWellTypedVal, Bool.and_eq_true, beq_iff_eq] at hwtv
           have hUc : useful (specialize c M) (List.replicate c.arity Pat.pWild ++ qs) = false := by
             cases c
             · exact hU.1.1
             · exact hU.1.2
             · exact hU.2
           have hM' : MatrixWF (List.replicate c.arity Pat.pWild ++ qs).length (specialize c M) := by
-            have h1 := matrixWF_specialize c hM
-            have hlen : (List.replicate c.arity Pat.pWild ++ qs).length = c.arity + qs.length := by
-              simp [List.length_append, List.length_replicate]
-            rw [hlen]
-            exact h1
+            rw [show (List.replicate c.arity Pat.pWild ++ qs).length = c.arity + qs.length by
+              simp [List.length_append, List.length_replicate]]
+            exact matrixWF_specialize c hM
           have hq' : WellTypedPats (List.replicate c.arity Pat.pWild ++ qs) := by
             simp [WellTypedPats, isWellTypedPatList_append, isWellTypedPatList_replicate_wild, hq]
           have hvs' : WellTypedVals (args ++ vs') := by
             simp [WellTypedVals, isWellTypedValList_append, hwtv.2, hvs.2]
-          have hm' : patMatchesList (List.replicate c.arity Pat.pWild ++ qs) (args ++ vs') = true := by
+          have hm' :
+              patMatchesList (List.replicate c.arity Pat.pWild ++ qs) (args ++ vs') = true := by
             rw [patMatchesList_append (by simp [List.length_replicate, hwtv.1])]
             simp [patMatchesList_replicate_wild hwtv.1, hmatch]
-          have hlt : matrixCtorCount (specialize c M) < matrixCtorCount M := by
-            simp only [isCompleteSignature, Bool.and_eq_true] at hcomp
-            cases c
-            · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c0 M hcomp.1.1
-            · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c1 M hcomp.1.2
-            · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c2 M hcomp.2
+          have hlt := matrixCtorCount_specialize_lt_of_complete c M hcomp
           obtain ⟨r', hr', hrm⟩ := useful_false_sound (specialize c M)
             (List.replicate c.arity Pat.pWild ++ qs) hM' hq' hUc (args ++ vs') hvs' hm'
           exact specialize_matches_to_orig hwtv.1 (fun r hr => (hM r hr).2) hr' hrm
       · simp only [hcomp] at hU
-        have hM' : MatrixWF qs.length (defaultMat M) := matrixWF_defaultMat hM
-        obtain ⟨r', hr', hrm⟩ := useful_false_sound (defaultMat M) qs hM' hq hU vs' hvs.2 hmatch
+        obtain ⟨r', hr', hrm⟩ :=
+          useful_false_sound (defaultMat M) qs (matrixWF_defaultMat hM) hq hU vs' hvs.2 hmatch
         exact defaultMat_matches_to_orig hr' hrm
 termination_by (matrixCtorCount M + patListCtorCount q, q.length)
 decreasing_by
+  · apply Prod.Lex.left; have := matrixCtorCount_specialize_le c M
+    simp only [patListCtorCount, patCtorCount, patListCtorCount_append]; omega
   · apply Prod.Lex.left
-    have hle := matrixCtorCount_specialize_le c M
-    simp only [patListCtorCount, patCtorCount, patListCtorCount_append]
+    simp only [patListCtorCount, patCtorCount, patListCtorCount_append,
+      patListCtorCount_replicate_wild]
     omega
-  · apply Prod.Lex.left
-    simp only [patListCtorCount, patCtorCount, patListCtorCount_append, patListCtorCount_replicate_wild]
-    omega
-  · have hle := matrixCtorCount_defaultMat_le M
-    by_cases heq : matrixCtorCount (defaultMat M) < matrixCtorCount M
-    · apply Prod.Lex.left
-      simp only [patListCtorCount, patCtorCount]
-      omega
-    · have hsame : matrixCtorCount (defaultMat M) + patListCtorCount qs =
-                   matrixCtorCount M + patListCtorCount (.pWild :: qs) := by
-        simp only [patListCtorCount, patCtorCount]
-        omega
-      rw [hsame]
-      apply Prod.Lex.right
-      simp
+  · exact lex_defaultMat_lt M qs
 
 theorem useful_true_complete (M : Matrix) (q : List Pat)
     (hM : MatrixWF q.length M) (hq : WellTypedPats q)
@@ -698,103 +590,80 @@ theorem useful_true_complete (M : Matrix) (q : List Pat)
   | [] =>
     rw [useful] at hU
     cases M with
-    | nil =>
-      exact ⟨[], rfl, rfl, fun _ hr => by simp at hr⟩
+    | nil => exact ⟨[], rfl, rfl, fun _ hr => by simp at hr⟩
     | cons _ _ => simp at hU
   | .pCtor c sub :: qs =>
     rw [useful] at hU
-    simp only [WellTypedPats, isWellTypedPatList, isWellTypedPat, Bool.and_eq_true,
-      beq_iff_eq] at hq
+    simp only [WellTypedPats, isWellTypedPatList, isWellTypedPat,
+      Bool.and_eq_true, beq_iff_eq] at hq
     have hM' : MatrixWF (sub ++ qs).length (specialize c M) := by
-      have h1 := matrixWF_specialize c hM
-      have hlen : (sub ++ qs).length = c.arity + qs.length := by
-        simp [List.length_append, hq.1.1]
-      rw [hlen]
-      exact h1
+      rw [show (sub ++ qs).length = c.arity + qs.length by simp [List.length_append, hq.1.1]]
+      exact matrixWF_specialize c hM
     have hq' : WellTypedPats (sub ++ qs) := by
       simp [WellTypedPats, isWellTypedPatList_append, hq.1.2, hq.2]
     obtain ⟨vs', hvs', hm', hno'⟩ := useful_true_complete (specialize c M) (sub ++ qs) hM' hq' hU
-    have hlen_vs' := patMatchesList_length_eq hm'
-    simp only [List.length_append] at hlen_vs'
-    let args := vs'.take c.arity
-    let rest := vs'.drop c.arity
+    have hlen_vs' := patMatchesList_length_eq hm'; simp only [List.length_append] at hlen_vs'
+    let args := vs'.take c.arity; let rest := vs'.drop c.arity
     have hsplit : vs' = args ++ rest := (List.take_append_drop c.arity vs').symm
-    have hargs_len : args.length = c.arity := by
-      simp [args, List.length_take]
-      omega
+    have hargs_len : args.length = c.arity := by simp [args, List.length_take]; omega
     rw [hsplit] at hvs' hm' hno'
     unfold WellTypedVals at hvs'
     rw [isWellTypedValList_append] at hvs'
     simp only [Bool.and_eq_true] at hvs'
-    rw [patMatchesList_append (by omega)] at hm'
-    simp only [Bool.and_eq_true] at hm'
-    refine ⟨Val.vCtor c args :: rest, ?_, ?_, ?_⟩
-    · simp [WellTypedVals, isWellTypedValList, isWellTypedVal, hargs_len, hvs'.1, hvs'.2]
-    · simp [patMatchesList, patMatches, hm'.1, hm'.2]
-    · intro r hr
-      cases hmr : patMatchesList r (Val.vCtor c args :: rest) with
-      | false => rfl
-      | true =>
-        obtain ⟨r', hr', hm''⟩ := orig_matches_to_specialize hargs_len (fun x hx => (hM x hx).2) hr hmr
-        have hfalse := hno' r' hr'
-        rw [hm''] at hfalse
-        cases hfalse
+    rw [patMatchesList_append (by omega)] at hm'; simp only [Bool.and_eq_true] at hm'
+    refine ⟨Val.vCtor c args :: rest,
+      by simp [WellTypedVals, isWellTypedValList, isWellTypedVal, hargs_len, hvs'.1, hvs'.2],
+      by simp [patMatchesList, patMatches, hm'.1, hm'.2], fun r hr => ?_⟩
+    cases hmr : patMatchesList r (Val.vCtor c args :: rest) with
+    | false => rfl
+    | true =>
+      obtain ⟨r', hr', hm''⟩ :=
+        orig_matches_to_specialize hargs_len (fun x hx => (hM x hx).2) hr hmr
+      have hfalse := hno' r' hr'; rw [hm''] at hfalse; cases hfalse
   | .pWild :: qs =>
     simp only [WellTypedPats, isWellTypedPatList, isWellTypedPat, Bool.true_and] at hq
     rw [useful] at hU
     by_cases hcomp : isCompleteSignature M = true
     · simp only [hcomp, ↓reduceDIte, Bool.or_eq_true] at hU
-      have hbranch : ∃ c : Ctor,
-          useful (specialize c M) (List.replicate c.arity Pat.pWild ++ qs) = true := by
+      have hbranch :
+          ∃ c : Ctor, useful (specialize c M) (List.replicate c.arity Pat.pWild ++ qs) = true := by
         rcases hU with (h0 | h1) | h2
         · exact ⟨.c0, h0⟩
         · exact ⟨.c1, h1⟩
         · exact ⟨.c2, h2⟩
       obtain ⟨c, hUc⟩ := hbranch
       have hM' : MatrixWF (List.replicate c.arity Pat.pWild ++ qs).length (specialize c M) := by
-        have h1 := matrixWF_specialize c hM
-        have hlen : (List.replicate c.arity Pat.pWild ++ qs).length = c.arity + qs.length := by
-          simp [List.length_append, List.length_replicate]
-        rw [hlen]
-        exact h1
+        rw [show (List.replicate c.arity Pat.pWild ++ qs).length = c.arity + qs.length by
+          simp [List.length_append, List.length_replicate]]
+        exact matrixWF_specialize c hM
       have hq' : WellTypedPats (List.replicate c.arity Pat.pWild ++ qs) := by
         simp [WellTypedPats, isWellTypedPatList_append, isWellTypedPatList_replicate_wild, hq]
-      have hlt : matrixCtorCount (specialize c M) < matrixCtorCount M := by
-        simp only [isCompleteSignature, Bool.and_eq_true] at hcomp
-        cases c
-        · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c0 M hcomp.1.1
-        · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c1 M hcomp.1.2
-        · exact matrixCtorCount_specialize_lt_of_hasCtorHead .c2 M hcomp.2
+      have hlt := matrixCtorCount_specialize_lt_of_complete c M hcomp
       obtain ⟨vs', hvs', hm', hno'⟩ := useful_true_complete (specialize c M)
         (List.replicate c.arity Pat.pWild ++ qs) hM' hq' hUc
       have hlen_vs' := patMatchesList_length_eq hm'
       simp only [List.length_append, List.length_replicate] at hlen_vs'
-      let args := vs'.take c.arity
-      let rest := vs'.drop c.arity
+      let args := vs'.take c.arity; let rest := vs'.drop c.arity
       have hsplit : vs' = args ++ rest := (List.take_append_drop c.arity vs').symm
-      have hargs_len : args.length = c.arity := by
-        simp [args, List.length_take]
-        omega
+      have hargs_len : args.length = c.arity := by simp [args, List.length_take]; omega
       rw [hsplit] at hvs' hm' hno'
       unfold WellTypedVals at hvs'
       rw [isWellTypedValList_append] at hvs'
       simp only [Bool.and_eq_true] at hvs'
       rw [patMatchesList_append (by simp [List.length_replicate, hargs_len])] at hm'
       simp only [Bool.and_eq_true] at hm'
-      refine ⟨Val.vCtor c args :: rest, ?_, ?_, ?_⟩
-      · simp [WellTypedVals, isWellTypedValList, isWellTypedVal, hargs_len, hvs'.1, hvs'.2]
-      · simp [patMatchesList, patMatches, hm'.2]
-      · intro r hr
-        cases hmr : patMatchesList r (Val.vCtor c args :: rest) with
-        | false => rfl
-        | true =>
-          obtain ⟨r', hr', hm''⟩ := orig_matches_to_specialize hargs_len (fun x hx => (hM x hx).2) hr hmr
-          have hfalse := hno' r' hr'
-          rw [hm''] at hfalse
-          cases hfalse
+      refine ⟨Val.vCtor c args :: rest,
+        by simp [WellTypedVals, isWellTypedValList, isWellTypedVal, hargs_len, hvs'.1, hvs'.2],
+        by simp [patMatchesList, patMatches, hm'.2], fun r hr => ?_⟩
+      cases hmr : patMatchesList r (Val.vCtor c args :: rest) with
+      | false => rfl
+      | true =>
+        obtain ⟨r', hr', hm''⟩ :=
+          orig_matches_to_specialize hargs_len (fun x hx => (hM x hx).2) hr hmr
+        have hfalse := hno' r' hr'; rw [hm''] at hfalse; cases hfalse
     · simp only [hcomp] at hU
-      have hM' : MatrixWF qs.length (defaultMat M) := matrixWF_defaultMat hM
-      obtain ⟨vs', hvs', hm', hno'⟩ := useful_true_complete (defaultMat M) qs hM' hq hU
+      obtain ⟨vs', hvs', hm', hno'⟩ :=
+        useful_true_complete (defaultMat M) qs (matrixWF_defaultMat hM) hq hU
       have hmiss : ∃ c : Ctor, hasCtorHead c M = false := by
         cases h0 : hasCtorHead .c0 M
         · exact ⟨.c0, h0⟩
@@ -802,55 +671,35 @@ theorem useful_true_complete (M : Matrix) (q : List Pat)
           · exact ⟨.c1, h1⟩
           · cases h2 : hasCtorHead .c2 M
             · exact ⟨.c2, h2⟩
-            · exfalso
-              apply hcomp
-              simp [isCompleteSignature, h0, h1, h2]
+            · exfalso; apply hcomp; simp [isCompleteSignature, h0, h1, h2]
       obtain ⟨c, hnoC⟩ := hmiss
       let args := List.replicate c.arity dummyVal
-      refine ⟨Val.vCtor c args :: vs', ?_, ?_, ?_⟩
-      · simp [WellTypedVals, isWellTypedValList, isWellTypedVal, args, List.length_replicate,
-          isWellTypedValList_replicate_dummy, hvs']
-      · simp [patMatchesList, patMatches, hm']
-      · intro r hr
-        cases hmr : patMatchesList r (Val.vCtor c args :: vs') with
-        | false => rfl
-        | true =>
-          obtain ⟨r', hr', hm''⟩ := orig_matches_to_defaultMat_of_no_ctor hnoC hr hmr
-          have hfalse := hno' r' hr'
-          rw [hm''] at hfalse
-          cases hfalse
+      refine ⟨Val.vCtor c args :: vs',
+        by simp [WellTypedVals, isWellTypedValList, isWellTypedVal, args,
+          List.length_replicate, isWellTypedValList_replicate_dummy, hvs'],
+        by simp [patMatchesList, patMatches, hm'], fun r hr => ?_⟩
+      cases hmr : patMatchesList r (Val.vCtor c args :: vs') with
+      | false => rfl
+      | true =>
+        obtain ⟨r', hr', hm''⟩ := orig_matches_to_defaultMat_of_no_ctor hnoC hr hmr
+        have hfalse := hno' r' hr'; rw [hm''] at hfalse; cases hfalse
 termination_by (matrixCtorCount M + patListCtorCount q, q.length)
 decreasing_by
+  · apply Prod.Lex.left; have := matrixCtorCount_specialize_le c M
+    simp only [patListCtorCount, patCtorCount, patListCtorCount_append]; omega
   · apply Prod.Lex.left
-    have hle := matrixCtorCount_specialize_le c M
-    simp only [patListCtorCount, patCtorCount, patListCtorCount_append]
+    simp only [patListCtorCount, patCtorCount, patListCtorCount_append,
+      patListCtorCount_replicate_wild]
     omega
-  · apply Prod.Lex.left
-    simp only [patListCtorCount, patCtorCount, patListCtorCount_append, patListCtorCount_replicate_wild]
-    omega
-  · have hle := matrixCtorCount_defaultMat_le M
-    by_cases heq : matrixCtorCount (defaultMat M) < matrixCtorCount M
-    · apply Prod.Lex.left
-      simp only [patListCtorCount, patCtorCount]
-      omega
-    · have hsame : matrixCtorCount (defaultMat M) + patListCtorCount qs =
-                   matrixCtorCount M + patListCtorCount (.pWild :: qs) := by
-        simp only [patListCtorCount, patCtorCount]
-        omega
-      rw [hsame]
-      apply Prod.Lex.right
-      simp
+  · exact lex_defaultMat_lt M qs
 
 theorem matrixWF_of_pats {pats : List Pat} (hwt : WellTypedPats pats) :
     MatrixWF 1 (pats.map (fun p => [p])) := by
   induction pats with
-  | nil =>
-    intro r hr
-    simp at hr
+  | nil => intro _ hr; simp at hr
   | cons p ps ih =>
     simp only [WellTypedPats, isWellTypedPatList, Bool.and_eq_true] at hwt
-    intro r hr
-    simp only [List.map, List.mem_cons] at hr
+    intro r hr; simp only [List.map, List.mem_cons] at hr
     rcases hr with rfl | hr
     · exact ⟨rfl, by simp [WellTypedPats, isWellTypedPatList, hwt.1]⟩
     · exact ih hwt.2 r hr
@@ -860,24 +709,18 @@ theorem maranget_exhaustiveness_sound (pats : List Pat)
     ∀ v : Val, WellTypedVal v → ∃ p ∈ pats, patMatches p v = true := by
   intro v hv
   simp only [isExhaustive, Bool.and_eq_true, Bool.not_eq_true'] at hexh
-  have hM : MatrixWF 1 (pats.map (fun p => [p])) := matrixWF_of_pats hexh.1
-  have hq : WellTypedPats [.pWild] := rfl
-  have hvs : WellTypedVals [v] := by simp [WellTypedVals, isWellTypedValList, hv]
-  have hm : patMatchesList [.pWild] [v] = true := rfl
-  obtain ⟨r, hr, hrm⟩ := useful_false_sound (pats.map (fun p => [p])) [.pWild] hM hq hexh.2 [v] hvs hm
-  rw [List.mem_map] at hr
-  obtain ⟨p, hp, rfl⟩ := hr
-  simp only [patMatchesList, Bool.and_true] at hrm
-  exact ⟨p, hp, hrm⟩
+  obtain ⟨r, hr, hrm⟩ := useful_false_sound (pats.map (fun p => [p])) [.pWild]
+    (matrixWF_of_pats hexh.1) rfl hexh.2 [v] (by simp [WellTypedVals, isWellTypedValList, hv]) rfl
+  rw [List.mem_map] at hr; obtain ⟨p, hp, rfl⟩ := hr
+  simp only [patMatchesList, Bool.and_true] at hrm; exact ⟨p, hp, hrm⟩
 
 theorem maranget_exhaustiveness_complete (pats : List Pat)
     (hwt : WellTypedPats pats)
     (hnot : isExhaustive pats = false) :
     ∃ v : Val, WellTypedVal v ∧ ∀ p ∈ pats, patMatches p v = false := by
   simp only [isExhaustive, hwt, Bool.true_and, Bool.not_eq_false'] at hnot
-  have hM : MatrixWF 1 (pats.map (fun p => [p])) := matrixWF_of_pats hwt
-  have hq : WellTypedPats [.pWild] := rfl
-  obtain ⟨vs, hvs, hm, hno⟩ := useful_true_complete (pats.map (fun p => [p])) [.pWild] hM hq hnot
+  obtain ⟨vs, hvs, hm, hno⟩ :=
+    useful_true_complete (pats.map (fun p => [p])) [.pWild] (matrixWF_of_pats hwt) rfl hnot
   cases vs with
   | nil => simp [patMatchesList] at hm
   | cons v rest =>
@@ -885,21 +728,16 @@ theorem maranget_exhaustiveness_complete (pats : List Pat)
     | cons _ _ => simp [patMatchesList] at hm
     | nil =>
       simp only [WellTypedVals, isWellTypedValList, Bool.and_true] at hvs
-      refine ⟨v, hvs, ?_⟩
-      intro p hp
+      refine ⟨v, hvs, fun p hp => ?_⟩
       have hfp := hno [p] (List.mem_map_of_mem (f := fun p => [p]) hp)
-      simp only [patMatchesList, Bool.and_true] at hfp
-      exact hfp
+      simp only [patMatchesList, Bool.and_true] at hfp; exact hfp
 
-/-! ### Part 5: First-Match Semantics & Redundant Arm Unreachability -/
-
+-- Part 5: First-Match Semantics & Redundant Arm Unreachability
 def firstMatchFrom (idx : Nat) : List Pat → Val → Option Nat
   | [], _ => none
-  | p :: ps, v =>
-      if patMatches p v then some idx else firstMatchFrom (idx + 1) ps v
+  | p :: ps, v => if patMatches p v then some idx else firstMatchFrom (idx + 1) ps v
 
-def firstMatch (pats : List Pat) (v : Val) : Option Nat :=
-  firstMatchFrom 0 pats v
+def firstMatch (pats : List Pat) (v : Val) : Option Nat := firstMatchFrom 0 pats v
 
 theorem firstMatchFrom_lt_of_match {idx : Nat} {pats : List Pat} {v : Val} {p : Pat}
     (hp : p ∈ pats) (hm : patMatches p v = true) :
@@ -909,14 +747,11 @@ theorem firstMatchFrom_lt_of_match {idx : Nat} {pats : List Pat} {v : Val} {p : 
   | cons q qs ih =>
     simp only [firstMatchFrom]
     by_cases hq : patMatches q v = true
-    · simp only [hq, ↓reduceIte]
-      exact ⟨idx, rfl, by simp⟩
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte]
-      simp only [List.mem_cons] at hp
+    · simp only [hq, ↓reduceIte]; exact ⟨idx, rfl, by simp⟩
+    · simp only [hq, Bool.false_eq_true, ↓reduceIte]; simp only [List.mem_cons] at hp
       rcases hp with rfl | hp
       · exact absurd hm hq
-      · obtain ⟨k, hk, hlt⟩ := ih (idx := idx + 1) hp
-        exact ⟨k, hk, by simp; omega⟩
+      · obtain ⟨k, hk, hlt⟩ := ih (idx := idx + 1) hp; exact ⟨k, hk, by simp; omega⟩
 
 theorem firstMatchFrom_lt {idx : Nat} {pats : List Pat} {v : Val} {k : Nat}
     (h : firstMatchFrom idx pats v = some k) : k < idx + pats.length := by
@@ -925,11 +760,8 @@ theorem firstMatchFrom_lt {idx : Nat} {pats : List Pat} {v : Val} {k : Nat}
   | cons q qs ih =>
     simp only [firstMatchFrom] at h
     by_cases hq : patMatches q v = true
-    · simp only [hq, ↓reduceIte, Option.some.injEq] at h
-      simp; omega
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte] at h
-      have hlt := ih h
-      simp; omega
+    · simp only [hq, ↓reduceIte, Option.some.injEq] at h; simp; omega
+    · simp only [hq, Bool.false_eq_true, ↓reduceIte] at h; have := ih h; simp; omega
 
 theorem firstMatchFrom_append_left {idx : Nat} {xs ys : List Pat} {v : Val} {k : Nat}
     (h : firstMatchFrom idx xs v = some k) :
@@ -939,10 +771,8 @@ theorem firstMatchFrom_append_left {idx : Nat} {xs ys : List Pat} {v : Val} {k :
   | cons q qs ih =>
     simp only [List.cons_append, firstMatchFrom]
     by_cases hq : patMatches q v = true
-    · simp only [firstMatchFrom, hq, ↓reduceIte] at h ⊢
-      exact h
-    · simp only [firstMatchFrom, hq, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      exact ih h
+    · simp only [firstMatchFrom, hq, ↓reduceIte] at h ⊢; exact h
+    · simp only [firstMatchFrom, hq, Bool.false_eq_true, ↓reduceIte] at h ⊢; exact ih h
 
 theorem firstMatchFrom_none_append {idx : Nat} {xs ys : List Pat} {v : Val}
     (h : firstMatchFrom idx xs v = none) :
@@ -955,10 +785,7 @@ theorem firstMatchFrom_none_append {idx : Nat} {xs ys : List Pat} {v : Val}
     · simp [hq] at h
     · simp only [hq, Bool.false_eq_true, ↓reduceIte] at h
       simp only [List.cons_append, firstMatchFrom, hq, Bool.false_eq_true, ↓reduceIte]
-      rw [ih h]
-      congr 1
-      simp
-      omega
+      rw [ih h]; congr 1; simp; omega
 
 theorem firstMatchFrom_ge {idx : Nat} {pats : List Pat} {v : Val} {k : Nat}
     (h : firstMatchFrom idx pats v = some k) : idx ≤ k := by
@@ -967,11 +794,8 @@ theorem firstMatchFrom_ge {idx : Nat} {pats : List Pat} {v : Val} {k : Nat}
   | cons q qs ih =>
     simp only [firstMatchFrom] at h
     by_cases hq : patMatches q v = true
-    · simp only [hq, ↓reduceIte, Option.some.injEq] at h
-      omega
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte] at h
-      have hge := ih h
-      omega
+    · simp only [hq, ↓reduceIte, Option.some.injEq] at h; omega
+    · simp only [hq, Bool.false_eq_true, ↓reduceIte] at h; have := ih h; omega
 
 theorem redundant_arm_never_reached
     (pre mid post : List Pat) (p₁ p₂ : Pat)
@@ -979,34 +803,24 @@ theorem redundant_arm_never_reached
     ∀ v : Val,
       firstMatch (pre ++ [p₁] ++ mid ++ [p₂] ++ post) v ≠
         some (pre.length + 1 + mid.length) := by
-  intro v hEq
-  unfold firstMatch at hEq
+  intro v hEq; unfold firstMatch at hEq
   let prefix1 := pre ++ [p₁] ++ mid
-  have hreassoc : pre ++ [p₁] ++ mid ++ [p₂] ++ post = prefix1 ++ (p₂ :: post) := by
-    simp [prefix1, List.append_assoc]
-  rw [hreassoc] at hEq
+  rw [show pre ++ [p₁] ++ mid ++ [p₂] ++ post = prefix1 ++ (p₂ :: post) by
+    simp [prefix1, List.append_assoc]] at hEq
   have hlen : prefix1.length = pre.length + 1 + mid.length := by
-    simp [prefix1, List.length_append]
-    omega
+    simp [prefix1, List.length_append]; omega
   cases hpre : firstMatchFrom 0 prefix1 v with
   | some k =>
-    have hres := firstMatchFrom_append_left (ys := p₂ :: post) hpre
-    rw [hres] at hEq
-    injection hEq with hk
-    have hlt := firstMatchFrom_lt hpre
-    omega
+    rw [firstMatchFrom_append_left (ys := p₂ :: post) hpre] at hEq
+    injection hEq with hk; have := firstMatchFrom_lt hpre; omega
   | none =>
     rw [firstMatchFrom_none_append hpre] at hEq
     simp only [Nat.zero_add, hlen, firstMatchFrom] at hEq
     by_cases hp2 : patMatches p₂ v = true
-    · have hp1 : patMatches p₁ v = true := hsub v hp2
-      have hmem : p₁ ∈ prefix1 := by simp [prefix1]
-      obtain ⟨k, hk, _⟩ := firstMatchFrom_lt_of_match (idx := 0) hmem hp1
-      rw [hpre] at hk
-      cases hk
-    · simp only [hp2, Bool.false_eq_true, ↓reduceIte] at hEq
-      have hge := firstMatchFrom_ge hEq
-      omega
+    · obtain ⟨_, hk, _⟩ :=
+        firstMatchFrom_lt_of_match (idx := 0) (by simp [prefix1] : p₁ ∈ prefix1) (hsub v hp2)
+      rw [hpre] at hk; cases hk
+    · simp only [hp2, Bool.false_eq_true, ↓reduceIte] at hEq; have := firstMatchFrom_ge hEq; omega
 
 theorem maranget_redundancy_never_reached
     (prefixPats suffixPats : List Pat) (p : Pat)
@@ -1014,36 +828,24 @@ theorem maranget_redundancy_never_reached
     (hdead : useful (prefixPats.map (fun q => [q])) [p] = false) :
     ∀ v : Val, WellTypedVal v →
       firstMatch (prefixPats ++ p :: suffixPats) v ≠ some prefixPats.length := by
-  intro v hv hEq
-  unfold firstMatch at hEq
+  intro v hv hEq; unfold firstMatch at hEq
   cases hpre : firstMatchFrom 0 prefixPats v with
   | some k =>
-    have hres := firstMatchFrom_append_left (ys := p :: suffixPats) hpre
-    rw [hres] at hEq
-    injection hEq with hk
-    have hlt := firstMatchFrom_lt hpre
-    omega
+    rw [firstMatchFrom_append_left (ys := p :: suffixPats) hpre] at hEq
+    injection hEq with hk; have := firstMatchFrom_lt hpre; omega
   | none =>
-    rw [firstMatchFrom_none_append hpre] at hEq
-    simp only [Nat.zero_add, firstMatchFrom] at hEq
+    rw [firstMatchFrom_none_append hpre] at hEq; simp only [Nat.zero_add, firstMatchFrom] at hEq
     by_cases hpv : patMatches p v = true
-    · have hM := matrixWF_of_pats hpre_wt
-      have hq : WellTypedPats [p] := by simp [WellTypedPats, isWellTypedPatList, hp_wt]
-      have hvs : WellTypedVals [v] := by simp [WellTypedVals, isWellTypedValList, hv]
-      have hm : patMatchesList [p] [v] = true := by simp [patMatchesList, hpv]
-      obtain ⟨r, hr, hrm⟩ := useful_false_sound (prefixPats.map (fun q => [q])) [p] hM hq hdead [v] hvs hm
-      rw [List.mem_map] at hr
-      obtain ⟨q, hq_mem, rfl⟩ := hr
+    · obtain ⟨r, hr, hrm⟩ := useful_false_sound (prefixPats.map (fun q => [q])) [p]
+        (matrixWF_of_pats hpre_wt) (by simp [WellTypedPats, isWellTypedPatList, hp_wt]) hdead
+        [v] (by simp [WellTypedVals, isWellTypedValList, hv]) (by simp [patMatchesList, hpv])
+      rw [List.mem_map] at hr; obtain ⟨q, hq_mem, rfl⟩ := hr
       simp only [patMatchesList, Bool.and_true] at hrm
-      obtain ⟨k, hk, _⟩ := firstMatchFrom_lt_of_match (idx := 0) hq_mem hrm
-      rw [hpre] at hk
-      cases hk
-    · simp only [hpv, Bool.false_eq_true, ↓reduceIte] at hEq
-      have hge := firstMatchFrom_ge hEq
-      omega
+      obtain ⟨_, hk, _⟩ := firstMatchFrom_lt_of_match (idx := 0) hq_mem hrm
+      rw [hpre] at hk; cases hk
+    · simp only [hpv, Bool.false_eq_true, ↓reduceIte] at hEq; have := firstMatchFrom_ge hEq; omega
 
-/-! ### Part 6: Decision Tree Compilation & Exact Equivalence with First-Match Scan -/
-
+-- Part 6: Decision Tree Compilation & Exact Equivalence with First-Match Scan
 inductive DTree where
   | dFail
   | dLeaf (arm : Nat)
@@ -1063,8 +865,7 @@ def evalDTree : DTree → List Val → Option Nat
       | .c2 => evalDTree b2 (args ++ vs)
   | .dSwitch _ _ _, [] => none
 
-def evalDTreeVal (t : DTree) (v : Val) : Option Nat :=
-  evalDTree t [v]
+def evalDTreeVal (t : DTree) (v : Val) : Option Nat := evalDTree t [v]
 
 abbrev CMatrix := List (List Pat × Nat)
 
@@ -1103,11 +904,9 @@ def specializeC (c : Ctor) : CMatrix → CMatrix
 
 def firstMatchC : CMatrix → List Val → Option Nat
   | [], _ => none
-  | (ps, arm) :: rs, vs =>
-      if patMatchesList ps vs then some arm else firstMatchC rs vs
+  | (ps, arm) :: rs, vs => if patMatchesList ps vs then some arm else firstMatchC rs vs
 
-/-! #### Termination & Well-Formedness Lemmas for `compileC` -/
-
+-- Termination & Well-Formedness Lemmas for compileC
 theorem cMatrixCtorCount_specializeC_le (c : Ctor) (C : CMatrix) :
     cMatrixCtorCount (specializeC c C) ≤ cMatrixCtorCount C := by
   induction C with
@@ -1115,23 +914,18 @@ theorem cMatrixCtorCount_specializeC_le (c : Ctor) (C : CMatrix) :
   | cons row rs ih =>
     rcases row with ⟨r, arm⟩
     cases r with
-    | nil =>
-      simp only [specializeC, specializeRow, cMatrixCtorCount, patListCtorCount]
-      omega
+    | nil => simp only [specializeC, specializeRow, cMatrixCtorCount, patListCtorCount]; omega
     | cons p ps =>
       cases p with
       | pWild =>
         simp only [specializeC, specializeRow, cMatrixCtorCount, patListCtorCount, patCtorCount,
-          patListCtorCount_append, patListCtorCount_replicate_wild]
-        omega
+          patListCtorCount_append, patListCtorCount_replicate_wild]; omega
       | pCtor c' sub =>
         by_cases h : c == c'
         · simp only [specializeC, specializeRow, h, ↓reduceIte, cMatrixCtorCount, patListCtorCount,
-            patCtorCount, patListCtorCount_append]
-          omega
+            patCtorCount, patListCtorCount_append]; omega
         · simp only [specializeC, specializeRow, h, Bool.false_eq_true, ↓reduceIte,
-            cMatrixCtorCount, patListCtorCount, patCtorCount]
-          omega
+            cMatrixCtorCount, patListCtorCount, patCtorCount]; omega
 
 theorem cMatrixCtorCount_specializeC_lt_of_col0HasCtor (c : Ctor) (C : CMatrix)
     (h : col0HasCtor C = true) :
@@ -1142,27 +936,21 @@ theorem cMatrixCtorCount_specializeC_lt_of_col0HasCtor (c : Ctor) (C : CMatrix)
     rcases row with ⟨r, arm⟩
     cases r with
     | nil =>
-      simp [col0HasCtor] at h
-      have hlt := ih h
-      simp only [specializeC, specializeRow, cMatrixCtorCount, patListCtorCount]
-      omega
+      simp [col0HasCtor] at h; have hlt := ih h
+      simp only [specializeC, specializeRow, cMatrixCtorCount, patListCtorCount]; omega
     | cons p ps =>
       cases p with
       | pWild =>
-        simp [col0HasCtor] at h
-        have hlt := ih h
+        simp [col0HasCtor] at h; have hlt := ih h
         simp only [specializeC, specializeRow, cMatrixCtorCount, patListCtorCount, patCtorCount,
-          patListCtorCount_append, patListCtorCount_replicate_wild]
-        omega
+          patListCtorCount_append, patListCtorCount_replicate_wild]; omega
       | pCtor c' sub =>
         have hle := cMatrixCtorCount_specializeC_le c rs
         by_cases heq : c == c'
         · simp only [specializeC, specializeRow, heq, ↓reduceIte, cMatrixCtorCount,
-            patListCtorCount, patCtorCount, patListCtorCount_append]
-          omega
+            patListCtorCount, patCtorCount, patListCtorCount_append]; omega
         · simp only [specializeC, specializeRow, heq, Bool.false_eq_true, ↓reduceIte,
-            cMatrixCtorCount, patListCtorCount, patCtorCount]
-          omega
+            cMatrixCtorCount, patListCtorCount, patCtorCount]; omega
 
 theorem cMatrixCtorCount_dropCol0C_le (C : CMatrix) :
     cMatrixCtorCount (dropCol0C C) ≤ cMatrixCtorCount C := by
@@ -1170,38 +958,41 @@ theorem cMatrixCtorCount_dropCol0C_le (C : CMatrix) :
   | nil => simp [dropCol0C, cMatrixCtorCount]
   | cons row rs ih =>
     rcases row with ⟨r, arm⟩
-    cases r with
-    | nil =>
-      simp only [dropCol0C, cMatrixCtorCount, patListCtorCount]
+    cases r <;> (simp only [dropCol0C, cMatrixCtorCount, patListCtorCount]; omega)
+
+private theorem lex_dropCol0C_lt (ps : List Pat) (arm : Nat) (rs : CMatrix) (hps : ps ≠ []) :
+    Prod.Lex (· < ·) (· < ·)
+      (cMatrixCtorCount (dropCol0C ((ps, arm) :: rs)), cMatrixWidth (dropCol0C ((ps, arm) :: rs)))
+      (cMatrixCtorCount ((ps, arm) :: rs), cMatrixWidth ((ps, arm) :: rs)) := by
+  have hle := cMatrixCtorCount_dropCol0C_le ((ps, arm) :: rs)
+  by_cases hlt : cMatrixCtorCount (dropCol0C ((ps, arm) :: rs)) < cMatrixCtorCount ((ps, arm) :: rs)
+  · apply Prod.Lex.left; exact hlt
+  · have hsame :
+        cMatrixCtorCount (dropCol0C ((ps, arm) :: rs)) = cMatrixCtorCount ((ps, arm) :: rs) := by
       omega
-    | cons p ps =>
-      simp only [dropCol0C, cMatrixCtorCount, patListCtorCount]
-      omega
+    rw [hsame]; apply Prod.Lex.right
+    cases ps with
+    | nil => exact absurd rfl hps
+    | cons _ _ => simp [dropCol0C, cMatrixWidth]
 
 theorem cMatrixWF_specializeC {w : Nat} {C : CMatrix} (c : Ctor)
     (hC : CMatrixWF (w + 1) C) : CMatrixWF (c.arity + w) (specializeC c C) := by
   induction C with
-  | nil =>
-    intro row hrow
-    simp [specializeC] at hrow
+  | nil => intro _ hrow; simp [specializeC] at hrow
   | cons row rs ih =>
     rcases row with ⟨r, arm⟩
     have hr0 := hC (r, arm) (List.Mem.head rs)
-    have hrs : CMatrixWF (w + 1) rs := fun x hx => hC x (List.Mem.tail _ hx)
-    have ih' := ih hrs
+    have ih' := ih (fun x hx => hC x (List.Mem.tail _ hx))
     cases r with
     | nil => simp at hr0
     | cons p ps =>
       cases p with
       | pWild =>
-        intro x hx
-        simp only [specializeC, specializeRow, List.mem_cons] at hx
+        intro x hx; simp only [specializeC, specializeRow, List.mem_cons] at hx
         rcases hx with rfl | hx
         · constructor
           · simp [List.length_append, List.length_replicate]
-            have hlen := hr0.1
-            simp at hlen
-            omega
+            have hlen := hr0.1; simp at hlen; omega
           · simp [WellTypedPats, isWellTypedPatList_append, isWellTypedPatList_replicate_wild]
             have hwt := hr0.2
             simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt
@@ -1209,19 +1000,15 @@ theorem cMatrixWF_specializeC {w : Nat} {C : CMatrix} (c : Ctor)
         · exact ih' x hx
       | pCtor c' sub =>
         by_cases heq : c == c'
-        · have hcc : c = c' := eq_of_beq heq
-          subst hcc
+        · have hcc : c = c' := eq_of_beq heq; subst hcc
           intro x hx
-          simp only [specializeC, specializeRow, beq_self_eq_true, ↓reduceIte, List.mem_cons] at hx
+          simp only [specializeC, specializeRow, beq_self_eq_true, ↓reduceIte,
+            List.mem_cons] at hx
           rcases hx with rfl | hx
-          · have hwt := hr0.2
-            simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt
-            have hlen := hr0.1
-            simp at hlen
-            constructor
-            · simp [List.length_append]
-              omega
-            · simp [WellTypedPats, isWellTypedPatList_append, hwt.1.2, hwt.2]
+          · have hwt := hr0.2; simp [WellTypedPats, isWellTypedPatList, isWellTypedPat] at hwt
+            have hlen := hr0.1; simp at hlen
+            exact ⟨by simp [List.length_append]; omega,
+              by simp [WellTypedPats, isWellTypedPatList_append, hwt.1.2, hwt.2]⟩
           · exact ih' x hx
         · intro x hx
           simp only [specializeC, specializeRow, heq, Bool.false_eq_true, ↓reduceIte] at hx
@@ -1230,42 +1017,32 @@ theorem cMatrixWF_specializeC {w : Nat} {C : CMatrix} (c : Ctor)
 theorem cMatrixWF_dropCol0C {w : Nat} {C : CMatrix}
     (hC : CMatrixWF (w + 1) C) : CMatrixWF w (dropCol0C C) := by
   induction C with
-  | nil =>
-    intro row hrow
-    simp [dropCol0C] at hrow
+  | nil => intro _ hrow; simp [dropCol0C] at hrow
   | cons row rs ih =>
     rcases row with ⟨r, arm⟩
     have hr0 := hC (r, arm) (List.Mem.head rs)
-    have hrs : CMatrixWF (w + 1) rs := fun x hx => hC x (List.Mem.tail _ hx)
-    have ih' := ih hrs
+    have ih' := ih (fun x hx => hC x (List.Mem.tail _ hx))
     cases r with
     | nil => simp at hr0
     | cons p ps =>
-      intro x hx
-      simp only [dropCol0C, List.mem_cons] at hx
+      intro x hx; simp only [dropCol0C, List.mem_cons] at hx
       rcases hx with rfl | hx
       · constructor
-        · have hlen := hr0.1
-          simp at hlen
-          exact hlen
-        · have hwt := hr0.2
-          simp [WellTypedPats, isWellTypedPatList] at hwt
-          exact hwt.2
+        · have hlen := hr0.1; simp at hlen; exact hlen
+        · have hwt := hr0.2; simp [WellTypedPats, isWellTypedPatList] at hwt; exact hwt.2
       · exact ih' x hx
 
 def compileC (C : CMatrix) : DTree :=
   match C with
   | [] => .dFail
   | (ps, arm) :: rs =>
-      if allWild ps then
-        .dLeaf arm
+      if allWild ps then .dLeaf arm
       else if _h : col0HasCtor ((ps, arm) :: rs) then
         .dSwitch
           (compileC (specializeC .c0 ((ps, arm) :: rs)))
           (compileC (specializeC .c1 ((ps, arm) :: rs)))
           (compileC (specializeC .c2 ((ps, arm) :: rs)))
-      else
-        .dSkip (compileC (dropCol0C ((ps, arm) :: rs)))
+      else .dSkip (compileC (dropCol0C ((ps, arm) :: rs)))
 termination_by (cMatrixCtorCount C, cMatrixWidth C)
 decreasing_by
   · apply Prod.Lex.left
@@ -1274,46 +1051,30 @@ decreasing_by
     exact cMatrixCtorCount_specializeC_lt_of_col0HasCtor .c1 ((ps, arm) :: rs) _h
   · apply Prod.Lex.left
     exact cMatrixCtorCount_specializeC_lt_of_col0HasCtor .c2 ((ps, arm) :: rs) _h
-  · have hle := cMatrixCtorCount_dropCol0C_le ((ps, arm) :: rs)
-    by_cases hlt : cMatrixCtorCount (dropCol0C ((ps, arm) :: rs)) < cMatrixCtorCount ((ps, arm) :: rs)
-    · apply Prod.Lex.left
-      exact hlt
-    · have hsame : cMatrixCtorCount (dropCol0C ((ps, arm) :: rs)) = cMatrixCtorCount ((ps, arm) :: rs) := by
-        omega
-      rw [hsame]
-      apply Prod.Lex.right
-      cases ps with
-      | nil => simp [allWild] at *
-      | cons p ps' =>
-        simp [dropCol0C, cMatrixWidth]
+  · exact lex_dropCol0C_lt ps arm rs (by intro h; subst h; simp [allWild] at *)
 
 def indexPats (idx : Nat) : List Pat → CMatrix
   | [] => []
   | p :: ps => ([p], idx) :: indexPats (idx + 1) ps
 
-def compileDTree (pats : List Pat) : DTree :=
-  compileC (indexPats 0 pats)
+def compileDTree (pats : List Pat) : DTree := compileC (indexPats 0 pats)
 
-/-! #### Semantic Equivalence Lemmas for `compileC` and `compileDTree` -/
-
+-- Semantic Equivalence Lemmas for compileC and compileDTree
 theorem patMatchesList_of_allWild {ps : List Pat} {vs : List Val}
     (haw : allWild ps = true) (hlen : ps.length = vs.length) :
     patMatchesList ps vs = true := by
   induction ps generalizing vs with
-  | nil =>
-    cases vs with
-    | nil => rfl
-    | cons _ _ => simp at hlen
+  | nil => cases vs <;> simp_all [patMatchesList]
   | cons p ps ih =>
     cases p with
     | pCtor _ _ => simp [allWild] at haw
     | pWild =>
       cases vs with
       | nil => simp at hlen
-      | cons v vs =>
-        simp at hlen
-        simp [allWild] at haw
-        simp [patMatchesList, patMatches, ih haw hlen]
+      | cons _ _ =>
+          simp at hlen
+          simp [allWild] at haw
+          simp [patMatchesList, patMatches, ih haw hlen]
 
 theorem firstMatchC_dropCol0C {w : Nat} {C : CMatrix} {v : Val} {vs : List Val}
     (hC : CMatrixWF (w + 1) C)
@@ -1352,7 +1113,8 @@ theorem firstMatchC_specializeC {w : Nat} {C : CMatrix} {c : Ctor} {args vs : Li
     | cons p ps =>
       cases p with
       | pWild =>
-        simp only [firstMatchC, specializeC, specializeRow, patMatchesList, patMatches, Bool.true_and]
+        simp only [firstMatchC, specializeC, specializeRow, patMatchesList, patMatches,
+          Bool.true_and]
         rw [patMatchesList_append (by simp [List.length_replicate, hargs]),
           patMatchesList_replicate_wild hargs, Bool.true_and]
         by_cases hm : patMatchesList ps vs = true
@@ -1360,11 +1122,10 @@ theorem firstMatchC_specializeC {w : Nat} {C : CMatrix} {c : Ctor} {args vs : Li
         · simp [hm, ih hrs]
       | pCtor c' sub =>
         by_cases heq : c == c'
-        · have hcc : c = c' := eq_of_beq heq
-          subst hcc
+        · have hcc : c = c' := eq_of_beq heq; subst hcc
           have hwt := hr0.2
-          simp only [WellTypedPats, isWellTypedPatList, isWellTypedPat, Bool.and_eq_true,
-            beq_iff_eq] at hwt
+          simp only [WellTypedPats, isWellTypedPatList, isWellTypedPat,
+            Bool.and_eq_true, beq_iff_eq] at hwt
           simp only [firstMatchC, specializeC, specializeRow, beq_self_eq_true, ↓reduceIte,
             patMatchesList, patMatches]
           rw [patMatchesList_append (by omega)]
@@ -1374,10 +1135,7 @@ theorem firstMatchC_specializeC {w : Nat} {C : CMatrix} {c : Ctor} {args vs : Li
         · have hneq : (c' == c) = false := by
             cases h' : c' == c with
             | false => rfl
-            | true =>
-              have hcc : c' = c := eq_of_beq h'
-              subst hcc
-              simp at heq
+            | true => have hcc : c' = c := eq_of_beq h'; subst hcc; simp at heq
           simp only [firstMatchC, specializeC, specializeRow, heq, hneq, Bool.false_eq_true,
             ↓reduceIte, patMatchesList, patMatches, Bool.false_and]
           exact ih hrs
@@ -1386,20 +1144,14 @@ theorem compileC_equiv (C : CMatrix) (vs : List Val)
     (hC : CMatrixWF vs.length C) (hvs : WellTypedVals vs) :
     evalDTree (compileC C) vs = firstMatchC C vs := by
   match C with
-  | [] =>
-    rw [compileC]
-    rfl
+  | [] => rw [compileC]; rfl
   | (ps, arm) :: rs =>
     rw [compileC]
     by_cases haw : allWild ps = true
     · simp only [haw, ↓reduceIte, evalDTree, firstMatchC]
-      have hlen : ps.length = vs.length := (hC (ps, arm) (List.Mem.head rs)).1
-      simp [patMatchesList_of_allWild haw hlen]
+      simp [patMatchesList_of_allWild haw (hC (ps, arm) (List.Mem.head rs)).1]
     · simp only [haw, Bool.false_eq_true, ↓reduceIte]
-      have hps_nonempty : ps ≠ [] := by
-        intro hnil
-        subst hnil
-        simp [allWild] at haw
+      have hps_nonempty : ps ≠ [] := by intro hnil; subst hnil; simp [allWild] at haw
       cases vs with
       | nil =>
         have hlen := (hC (ps, arm) (List.Mem.head rs)).1
@@ -1412,58 +1164,35 @@ theorem compileC_equiv (C : CMatrix) (vs : List Val)
         · simp only [hcol, ↓reduceDIte]
           cases v with
           | vCtor c args =>
-            have hwtv := hvs.1
-            simp only [isWellTypedVal, Bool.and_eq_true, beq_iff_eq] at hwtv
+            have hwtv := hvs.1; simp only [isWellTypedVal, Bool.and_eq_true, beq_iff_eq] at hwtv
             have hC' : CMatrixWF (args ++ vs').length (specializeC c ((ps, arm) :: rs)) := by
-              have h1 := cMatrixWF_specializeC c hC
-              have hlen : (args ++ vs').length = c.arity + vs'.length := by
-                simp [List.length_append, hwtv.1]
-              rw [hlen]
-              exact h1
+              rw [show (args ++ vs').length = c.arity + vs'.length by
+                simp [List.length_append, hwtv.1]]
+              exact cMatrixWF_specializeC c hC
             have hvs' : WellTypedVals (args ++ vs') := by
               simp [WellTypedVals, isWellTypedValList_append, hwtv.2, hvs.2]
-            have hlt : cMatrixCtorCount (specializeC c ((ps, arm) :: rs)) <
-                       cMatrixCtorCount ((ps, arm) :: rs) :=
-              cMatrixCtorCount_specializeC_lt_of_col0HasCtor c ((ps, arm) :: rs) hcol
+            have hlt := cMatrixCtorCount_specializeC_lt_of_col0HasCtor c ((ps, arm) :: rs) hcol
             have ih := compileC_equiv (specializeC c ((ps, arm) :: rs)) (args ++ vs') hC' hvs'
-            rw [firstMatchC_specializeC hC hwtv.1]
-            cases c <;> exact ih
+            rw [firstMatchC_specializeC hC hwtv.1]; cases c <;> exact ih
         · simp only [hcol, Bool.false_eq_true, ↓reduceDIte, evalDTree]
           have hno : col0HasCtor ((ps, arm) :: rs) = false := by
             cases h : col0HasCtor ((ps, arm) :: rs)
             · rfl
             · exact absurd h hcol
-          have hC' : CMatrixWF vs'.length (dropCol0C ((ps, arm) :: rs)) :=
-            cMatrixWF_dropCol0C hC
-          have ih := compileC_equiv (dropCol0C ((ps, arm) :: rs)) vs' hC' hvs.2
           rw [firstMatchC_dropCol0C hC hno]
-          exact ih
+          exact compileC_equiv (dropCol0C ((ps, arm) :: rs)) vs' (cMatrixWF_dropCol0C hC) hvs.2
 termination_by (cMatrixCtorCount C, cMatrixWidth C)
 decreasing_by
-  · apply Prod.Lex.left
-    exact hlt
-  · have hle := cMatrixCtorCount_dropCol0C_le ((ps, arm) :: rs)
-    by_cases hlt' : cMatrixCtorCount (dropCol0C ((ps, arm) :: rs)) < cMatrixCtorCount ((ps, arm) :: rs)
-    · apply Prod.Lex.left
-      exact hlt'
-    · have hsame : cMatrixCtorCount (dropCol0C ((ps, arm) :: rs)) = cMatrixCtorCount ((ps, arm) :: rs) := by
-        omega
-      rw [hsame]
-      apply Prod.Lex.right
-      cases ps with
-      | nil => exact absurd rfl hps_nonempty
-      | cons p ps' => simp [dropCol0C, cMatrixWidth]
+  · apply Prod.Lex.left; exact hlt
+  · exact lex_dropCol0C_lt ps arm rs hps_nonempty
 
 theorem cMatrixWF_indexPats {idx : Nat} {pats : List Pat} (hwt : WellTypedPats pats) :
     CMatrixWF 1 (indexPats idx pats) := by
   induction pats generalizing idx with
-  | nil =>
-    intro row hrow
-    simp [indexPats] at hrow
+  | nil => intro _ hrow; simp [indexPats] at hrow
   | cons p ps ih =>
     simp only [WellTypedPats, isWellTypedPatList, Bool.and_eq_true] at hwt
-    intro row hrow
-    simp only [indexPats, List.mem_cons] at hrow
+    intro row hrow; simp only [indexPats, List.mem_cons] at hrow
     rcases hrow with rfl | hrow
     · exact ⟨rfl, by simp [WellTypedPats, isWellTypedPatList, hwt.1]⟩
     · exact ih hwt.2 row hrow
@@ -1482,11 +1211,9 @@ theorem dtree_compilation_equiv (pats : List Pat)
     (hwt : WellTypedPats pats) :
     ∀ v : Val, WellTypedVal v →
       evalDTreeVal (compileDTree pats) v = firstMatch pats v := by
-  intro v hv
-  unfold evalDTreeVal compileDTree firstMatch
-  have hC : CMatrixWF [v].length (indexPats 0 pats) := cMatrixWF_indexPats hwt
-  have hvs : WellTypedVals [v] := by simp [WellTypedVals, isWellTypedValList, hv]
-  rw [compileC_equiv (indexPats 0 pats) [v] hC hvs]
+  intro v hv; unfold evalDTreeVal compileDTree firstMatch
+  rw [compileC_equiv (indexPats 0 pats) [v] (cMatrixWF_indexPats hwt)
+    (by simp [WellTypedVals, isWellTypedValList, hv])]
   exact firstMatchC_indexPats 0 pats v
 
 theorem dtree_exhaustive_never_fails (pats : List Pat)
@@ -1498,7 +1225,6 @@ theorem dtree_exhaustive_never_fails (pats : List Pat)
     exact hexh.1
   rw [dtree_compilation_equiv pats hwt v hv]
   obtain ⟨p, hp, hm⟩ := maranget_exhaustiveness_sound pats hexh v hv
-  obtain ⟨k, hk, _⟩ := firstMatchFrom_lt_of_match (idx := 0) hp hm
-  exact ⟨k, hk⟩
+  obtain ⟨k, hk, _⟩ := firstMatchFrom_lt_of_match (idx := 0) hp hm; exact ⟨k, hk⟩
 
 end Gift28

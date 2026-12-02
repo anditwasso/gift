@@ -1,17 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /// std.test — Unit, Property, Fuzz, Bench, and DST test ports
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type TestHandle {
-  #1 id: I64
-  #2 epoch: I64
+/// Standard library type `DstSeed`.
+type DstSeed {
+  seed_hi: Int
+  seed_lo: Int
+  virtual_clock_ms: Int
+  fault_rate_bps: Int
 }
 
+/// Standard library type `TestRunSummary`.
+type TestRunSummary {
+  total_cases: Int
+  passed_cases: Int
+  failed_cases: Int
+  skipped_cases: Int
+}
+
+/// Standard library type `BenchBudget`.
+type BenchBudget {
+  iterations: Int
+  elapsed_ns: Int
+  max_avg_ns: Int
+}
+
+/// Capability port `TestPort`.
 port TestPort {
-  fn version() -> I64
-  fn check_ready(h: TestHandle) -> Bool
+  /// Port operation `next_random`.
+  fn next_random(seed: DstSeed) -> Int
+  /// Port operation `advance_virtual_clock`.
+  fn advance_virtual_clock(delta_ms: Int) -> Int
+  /// Port operation `inject_fault`.
+  fn inject_fault(fault_kind: Int) -> Bool
+  /// Port operation `report_summary`.
+  fn report_summary(summary: TestRunSummary) -> Bool
 }
 
-fn default_handle() -> TestHandle {
-  TestHandle { id: 1, epoch: 1 }
+/// Returns true iff summary counts are non-negative and partition `total_cases`.
+fn is_valid_summary(s: TestRunSummary) -> Bool {
+  when s.total_cases < 0 {
+    false
+  } else when s.passed_cases < 0 {
+    false
+  } else when s.failed_cases < 0 {
+    false
+  } else when s.skipped_cases < 0 {
+    false
+  } else {
+    (s.passed_cases + s.failed_cases + s.skipped_cases) == s.total_cases
+  }
+}
+
+/// Returns true iff at least one test executed and zero cases failed.
+fn all_passed(s: TestRunSummary) -> Bool {
+  when is_valid_summary(s) {
+    when s.total_cases > 0 {
+      s.failed_cases == 0
+    } else {
+      false
+    }
+  } else {
+    false
+  }
+}
+
+/// Records one passing test case while preserving the summary partition invariant.
+fn record_pass(s: TestRunSummary) -> TestRunSummary {
+  always valid_total: s.passed_cases + s.failed_cases + s.skipped_cases == s.total_cases
+  always non_neg_total: s.total_cases >= 0
+  bind next = TestRunSummary {
+    total_cases: s.total_cases + 1,
+    passed_cases: s.passed_cases + 1,
+    failed_cases: s.failed_cases,
+    skipped_cases: s.skipped_cases
+  }
+  keep preserves_partition: next.passed_cases + next.failed_cases + next.skipped_cases == next.total_cases
+  next
+}
+
+/// Records one failing test case while preserving the summary partition invariant.
+fn record_fail(s: TestRunSummary) -> TestRunSummary {
+  always valid_total: s.passed_cases + s.failed_cases + s.skipped_cases == s.total_cases
+  always non_neg_total: s.total_cases >= 0
+  bind next = TestRunSummary {
+    total_cases: s.total_cases + 1,
+    passed_cases: s.passed_cases,
+    failed_cases: s.failed_cases + 1,
+    skipped_cases: s.skipped_cases
+  }
+  keep preserves_partition: next.passed_cases + next.failed_cases + next.skipped_cases == next.total_cases
+  next
+}
+
+/// Returns true iff the benchmark average latency per iteration stays within `max_avg_ns`.
+fn is_within_bench_budget(b: BenchBudget) -> Bool {
+  always pos_iterations: b.iterations > 0
+  always non_neg_elapsed: b.elapsed_ns >= 0
+  always pos_budget: b.max_avg_ns > 0
+  never zero_iterations: b.iterations == 0
+  (b.elapsed_ns / b.iterations) <= b.max_avg_ns
+}
+
+/// Returns true iff deterministic fault injection triggers for `draw_bps` in [0, 9999].
+fn should_inject_fault(seed: DstSeed, draw_bps: Int) -> Bool {
+  always valid_rate_lo: seed.fault_rate_bps >= 0
+  always valid_rate_hi: seed.fault_rate_bps <= 10000
+  always valid_draw_lo: draw_bps >= 0
+  always valid_draw_hi: draw_bps < 10000
+  draw_bps < seed.fault_rate_bps
 }
