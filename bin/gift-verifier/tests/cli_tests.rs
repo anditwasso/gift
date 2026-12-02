@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
+use std::fs;
 use std::process::{Command, Output};
-use std::{env, fs};
 
 use gift_tcb_core::gfc3::{
     GFC3_VERSION, Gfc3Header, OP_RUP_ADD, TERM_VAR, compute_cert_sha256, compute_vc_sha256,
     step_tag,
 };
 use gift_tcb_core::sha256::Sha256;
+
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 
 fn run_verifier(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_gift-verifier"))
@@ -69,11 +72,9 @@ fn cli_flags_and_selftest_pass() {
 
 #[test]
 fn verify_gfc3_with_artifact_file_pass() {
-    let (dir, pid) = (env::temp_dir(), std::process::id());
-    let (art_path, gfc_path) = (
-        dir.join(format!("gift_verifier_cli_test_{pid}.gift")),
-        dir.join(format!("gift_verifier_cli_test_{pid}.gfc3")),
-    );
+    let dir = scratch::ScratchDir::new("verify-gfc3").expect("create verifier test directory");
+    let art_path = dir.join("artifact.gift");
+    let gfc_path = dir.join("artifact.gfc3");
     let art_bytes = b"fn main() -> Int { 0 }\n";
     fs::write(&art_path, art_bytes).expect("write artifact");
     fs::write(&gfc_path, build_selftest_gfc3(&Sha256::digest(art_bytes))).expect("write gfc3");
@@ -84,7 +85,6 @@ fn verify_gfc3_with_artifact_file_pass() {
         "--artifact",
         art_path.to_str().unwrap(),
     ]);
-    let _ = (fs::remove_file(&art_path), fs::remove_file(&gfc_path));
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("gfc3: ACCEPTED"));
 }
@@ -92,11 +92,9 @@ fn verify_gfc3_with_artifact_file_pass() {
 #[test]
 fn verify_zone_a_flag_passes_clean_and_rejects_unsafe() {
     assert!(!run_verifier(&["--verify-zone-a"]).status.success());
-    let (dir, pid) = (env::temp_dir(), std::process::id());
-    let (ok_path, bad_path) = (
-        dir.join(format!("gift_verifier_cli_za_ok_{pid}.rs")),
-        dir.join(format!("gift_verifier_cli_za_bad_{pid}.rs")),
-    );
+    let dir = scratch::ScratchDir::new("verify-zone-a").expect("create verifier test directory");
+    let ok_path = dir.join("clean.rs");
+    let bad_path = dir.join("unsafe.rs");
     fs::write(
         &ok_path,
         b"#![no_std]\n#![forbid(unsafe_code)]\npub fn f(x: i64) -> i64 { x }\n",
@@ -110,7 +108,6 @@ fn verify_zone_a_flag_passes_clean_and_rejects_unsafe() {
 
     let ok_out = run_verifier(&["--verify-zone-a", &ok_path.to_string_lossy()]);
     let bad_out = run_verifier(&["--verify-zone-a", &bad_path.to_string_lossy()]);
-    let _ = (fs::remove_file(&ok_path), fs::remove_file(&bad_path));
 
     assert!(ok_out.status.success());
     assert!(String::from_utf8_lossy(&ok_out.stdout).starts_with("zone-a: PASS"));

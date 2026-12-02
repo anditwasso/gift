@@ -19,6 +19,9 @@ use gift_runtime::dst_runtime::{SimFault, SimRuntime};
 use gift_runtime::os_runtime::OsCapabilities;
 use gift_runtime::vm::{UpqVm, VmError, VmTypedValue};
 
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+
 fn meta(enc: OperandEnc) -> NodeMeta {
     NodeMeta::pack(
         ZoneTag::ZoneA,
@@ -247,9 +250,10 @@ fn vm_enum_and_rodata_write_stdout_with_fail_closed_traps() {
 
 #[test]
 fn c_abi_enforces_zero_pad_secret_guard_and_max_buffer_bytes() {
+    let sandbox = scratch::ScratchDir::new("r7_vm_abi").expect("create C ABI test sandbox");
     let mut rt = NativeHostRuntime::with_sandbox(
         256,
-        std::env::temp_dir(),
+        sandbox.path(),
         SchedulerConfig::default(),
         OsCapabilities::allow_all(),
     );

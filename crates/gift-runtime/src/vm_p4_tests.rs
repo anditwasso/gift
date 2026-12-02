@@ -37,7 +37,7 @@ fn runtime_host_e2e_fuses_vm_arena_os_io_and_scheduler() {
     clock_mod.entry_fn_id = Some(FN_MAIN);
 
     // 1. Fail-closed by default: both VM clock effect and OS fs write are denied.
-    let mut denied_host = RuntimeHost::new(&sandbox);
+    let mut denied_host = RuntimeHost::new(sandbox.path());
     assert!(matches!(
         denied_host.run_module(&clock_mod),
         Err(VmError::CapabilityDenied(_))
@@ -57,7 +57,7 @@ fn runtime_host_e2e_fuses_vm_arena_os_io_and_scheduler() {
         .with_fs_read(true)
         .with_fs_write(true)
         .with_clock_monotonic(true);
-    let mut host = RuntimeHost::new(&sandbox)
+    let mut host = RuntimeHost::new(sandbox.path())
         .with_arena_quota(4096)
         .with_capabilities(caps)
         .with_scheduler_config(SchedulerConfig {
@@ -139,8 +139,6 @@ fn runtime_host_e2e_fuses_vm_arena_os_io_and_scheduler() {
     assert_eq!(host.scheduler.task_outcome(t2), Some(&TaskOutcome::Ok(112)));
     assert_eq!(host.scheduler.active_task_count(), 0);
     assert_ne!(host.scheduler.trace_digest(), 0);
-
-    let _ = std::fs::remove_dir_all(&sandbox);
 }
 
 #[test]
@@ -148,7 +146,7 @@ fn runtime_host_scheduler_fail_fast_cascades_on_vm_trap() {
     let sandbox = temp_sandbox_dir("fail_fast");
     let mut gate = CapabilityGate::deny_all();
     gate.grant(CapFlag::AllowFs);
-    let mut host = RuntimeHost::new(&sandbox).with_capability_gate(gate);
+    let mut host = RuntimeHost::new(sandbox.path()).with_capability_gate(gate);
     assert!(host.os.capabilities().fs_read);
     assert!(host.os.capabilities().fs_write);
     assert!(!host.os.capabilities().net_loopback);
@@ -198,6 +196,4 @@ fn runtime_host_scheduler_fail_fast_cascades_on_vm_trap() {
         }))
     );
     assert!(outcome.is_cancel());
-
-    let _ = std::fs::remove_dir_all(&sandbox);
 }

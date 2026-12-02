@@ -3,39 +3,24 @@
 
 use super::*;
 use crate::lower::lower_source_file;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 
-struct TempDir {
-    path: PathBuf,
-}
+struct TempDir(scratch::ScratchDir);
 
 impl TempDir {
     fn new(label: &str) -> Self {
-        let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!(
-            "gift_modloader_{label}_{}_{id}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).expect("create temp test dir");
-        Self { path }
+        Self(scratch::ScratchDir::new(label).expect("create module loader test directory"))
     }
 
     fn write(&self, rel: &str, content: &str) -> PathBuf {
-        let full = self.path.join(rel);
+        let full = self.0.path().join(rel);
         if let Some(parent) = full.parent() {
             fs::create_dir_all(parent).expect("create parent dirs");
         }
         fs::write(&full, content).expect("write temp file");
         full
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
     }
 }
 

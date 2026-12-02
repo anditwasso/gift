@@ -34,7 +34,7 @@ use gift_runtime::diff_oracle::run_vm_differential;
 use gift_verify::range_cert::derive_verified_ranges;
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{self, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -293,36 +293,77 @@ void __gift_print_i64(long long v) { printf("%lld\n", v); }
 int main(void) { return (int)(gift_entry_main() & 0xFF); }
 "#;
 
-pub(crate) fn link_cranelift_executable(obj_bytes: &[u8], out_path: &str) -> Result<usize, String> {
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let tmp_dir = env::temp_dir();
-    let obj_path = tmp_dir.join(format!("giftc_clif_{pid}_{seq}.o"));
-    let stub_path = tmp_dir.join(format!("giftc_clif_{pid}_{seq}_stub.c"));
+struct LinkWorkspace(PathBuf);
 
-    write_file(&obj_path, obj_bytes)?;
-    if let Err(err) = write_file(&stub_path, CRANELIFT_C_SHIM) {
-        let _ = fs::remove_file(&obj_path);
-        return Err(err);
+impl LinkWorkspace {
+    fn create(output_dir: &Path) -> std::io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let pid = std::process::id();
+        let builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
+            builder.mode(0o700);
+            builder
+        };
+        // Creation is exclusive. An old or pre-created entry never grants permission to use it.
+        for _ in 0..16 {
+            let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+            let workspace = output_dir.join(format!(".giftc-link-{pid}-{seq}"));
+            match builder.create(&workspace) {
+                Ok(()) => return Ok(Self(workspace)),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not allocate a fresh linker workspace",
+        ))
     }
+}
 
+impl Drop for LinkWorkspace {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub(crate) fn link_cranelift_executable(obj_bytes: &[u8], out_path: &str) -> Result<usize, String> {
     let cc = env::var("CC")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| String::from("cc"));
+    // Rust can implicitly start cmd.exe when a batch file is selected as the program.
+    #[cfg(windows)]
+    if Path::new(cc.trim_end_matches(['.', ' ']))
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("bat") || ext.eq_ignore_ascii_case("cmd"))
+    {
+        return Err("CC must select a native compiler executable on Windows".into());
+    }
+    let output_path = path::absolute(out_path)
+        .map_err(|e| format!("failed to resolve executable output {out_path}: {e}"))?;
+    let output_dir = output_path
+        .parent()
+        .ok_or_else(|| format!("executable output needs a parent directory: {out_path}"))?;
+    let workspace = LinkWorkspace::create(output_dir)
+        .map_err(|e| format!("failed to create linker workspace for {out_path}: {e}"))?;
+    let obj_path = workspace.0.join("module.o");
+    let stub_path = workspace.0.join("entry.c");
+    let linked_path = workspace.0.join("linked.exe");
+
+    write_file(&obj_path, obj_bytes)?;
+    write_file(&stub_path, CRANELIFT_C_SHIM)?;
+
     let output = Command::new(&cc)
         .arg(&stub_path)
         .arg(&obj_path)
         .arg("-o")
-        .arg(out_path)
-        .output();
-
-    let _ = fs::remove_file(&obj_path);
-    let _ = fs::remove_file(&stub_path);
-
-    let output =
-        output.map_err(|e| format!("failed to invoke C linker `{cc}` for cranelift-exe: {e}"))?;
+        .arg(&linked_path)
+        .output()
+        .map_err(|e| format!("failed to invoke C linker `{cc}` for cranelift-exe: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
@@ -332,8 +373,22 @@ pub(crate) fn link_cranelift_executable(obj_bytes: &[u8], out_path: &str) -> Res
         ));
     }
 
-    let meta = fs::metadata(out_path)
+    let meta = fs::symlink_metadata(&linked_path)
         .map_err(|e| format!("failed to stat linked executable {out_path}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!(
+            "linker output for {out_path} is not a regular file"
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&linked_path, fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("failed to chmod +x {out_path}: {e}"))?;
+    }
+    // The caller's path is a filesystem destination. The linker only sees absolute owned paths.
+    fs::rename(&linked_path, &output_path)
+        .map_err(|e| format!("failed to publish linked executable {out_path}: {e}"))?;
     Ok(usize::try_from(meta.len()).unwrap_or(usize::MAX))
 }
 
@@ -420,7 +475,6 @@ pub(crate) fn run_build(rest: &[String]) -> Result<String, String> {
             | BuildTarget::Aarch64Elf64
             | BuildTarget::Aarch64Macho64
             | BuildTarget::Riscv64Elf64
-            | BuildTarget::CraneliftExe
     ) {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&out_path, fs::Permissions::from_mode(0o755))
@@ -450,8 +504,8 @@ pub(crate) fn run_eject(rest: &[String]) -> Result<String, String> {
     let out_dir = flag_value(rest, "-o").unwrap_or_else(|| String::from("ejected_rust0"));
     let (_, mut front) = load_and_compile(input)?;
     let opt_note = run_supreme_opt_pipeline(&mut front.module);
-    let certs = collect_range_certs(&front.module);
-    let mut ws = emit_masterpiece_rust0(&front.module, &certs);
+    let verified_ranges = collect_range_certs(&front.module);
+    let mut ws = emit_masterpiece_rust0(&front.module, &verified_ranges);
 
     let wheel_plan = plan_zone_c_wheels(&front.module);
     if has_flag(rest, "--audited-wheels")
@@ -487,7 +541,7 @@ pub(crate) fn run_eject(rest: &[String]) -> Result<String, String> {
     Ok(format!(
         "giftc eject OK ({lang}): {input} -> {out_dir}/ ({} files, {} VerifiedRange certs, audit={} bps, {opt_note})",
         ws.files.len(),
-        certs.len(),
+        verified_ranges.len(),
         audit.score_bps
     ))
 }
@@ -536,7 +590,7 @@ pub(crate) fn inspect_module(path: &str, src: &str) -> Result<String, String> {
         .saturating_mul(100)
         .checked_div(irc_tot)
         .unwrap_or(100);
-    let range_certs = collect_range_certs(&front.module);
+    let verified_ranges = collect_range_certs(&front.module);
 
     Ok(format!(
         "giftc inspect OK: {path}\n\
@@ -558,7 +612,7 @@ pub(crate) fn inspect_module(path: &str, src: &str) -> Result<String, String> {
         opt.slp_lanes,
         opt.folded_constants,
         opt.dce_eliminated,
-        range_certs.len()
+        verified_ranges.len()
     ))
 }
 

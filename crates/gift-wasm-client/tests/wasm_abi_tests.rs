@@ -51,9 +51,9 @@ fn format_and_emit_rust0_return_canonical_output() {
 
 #[test]
 fn verify_gfc3_raw_rejects_malformed_inputs_fail_closed() {
-    let missing_cert = check_and_compile_json(r#"{"cmd":"verify_gfc3_raw","source":"fn main() -> I64 { 0 }"}"#);
-    assert!(missing_cert.contains(r#""ok":false"#), "got: {missing_cert}");
-    assert!(missing_cert.contains(r#""verdict":"REJECTED""#), "got: {missing_cert}");
+    let missing_field_resp = check_and_compile_json(r#"{"cmd":"verify_gfc3_raw","source":"fn main() -> I64 { 0 }"}"#);
+    assert!(missing_field_resp.contains(r#""ok":false"#), "got: {missing_field_resp}");
+    assert!(missing_field_resp.contains(r#""verdict":"REJECTED""#), "got: {missing_field_resp}");
 
     let bad_hex = check_and_compile_json(
         r#"{"cmd":"verify_gfc3_raw","source":"fn main() -> I64 { 0 }","certBytesHex":"ZZZZ"}"#,
@@ -61,11 +61,11 @@ fn verify_gfc3_raw_rejects_malformed_inputs_fail_closed() {
     assert!(bad_hex.contains(r#""ok":false"#), "got: {bad_hex}");
     assert!(bad_hex.contains(r#""verdict":"REJECTED""#), "got: {bad_hex}");
 
-    let short_cert = check_and_compile_json(
+    let short_hex_resp = check_and_compile_json(
         r#"{"cmd":"verify_gfc3_raw","source":"fn main() -> I64 { 0 }","certBytesHex":"deadbeef"}"#,
     );
-    assert!(short_cert.contains(r#""ok":false"#), "got: {short_cert}");
-    assert!(short_cert.contains(r#""verdict":"REJECTED""#), "got: {short_cert}");
+    assert!(short_hex_resp.contains(r#""ok":false"#), "got: {short_hex_resp}");
+    assert!(short_hex_resp.contains(r#""verdict":"REJECTED""#), "got: {short_hex_resp}");
 }
 
 #[test]

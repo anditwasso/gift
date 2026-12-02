@@ -7,13 +7,12 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use gift_lsp::json_rpc::{JsonVal, parse_json};
 
-static TEST_SEQ: AtomicU64 = AtomicU64::new(0);
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 
 const DAP_SAMPLE_PROGRAM: &str = r#"/// Sample program for DAP integration tests.
 fn helper(a: Int, b: Int) -> Int {
@@ -32,15 +31,6 @@ fn main() -> Int {
 
 fn giftc_bin() -> &'static str {
     env!("CARGO_BIN_EXE_giftc")
-}
-
-fn temp_program_path(tag: &str) -> PathBuf {
-    let seq = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("giftc_dap_r8_{tag}_{}_{seq}", std::process::id()));
-    fs::create_dir_all(&dir).expect("create temp dir");
-    let file = dir.join("sample.gift");
-    fs::write(&file, DAP_SAMPLE_PROGRAM).expect("write sample.gift");
-    file
 }
 
 fn frame_crlf(payload: &str) -> Vec<u8> {
@@ -74,17 +64,19 @@ fn decode_crlf_frames(raw: &[u8]) -> Vec<JsonVal> {
 
 #[test]
 fn dap_full_session_crlf_breakpoints_stepping_and_secret_redaction() {
-    let prog_path = temp_program_path("full");
-    let prog_str = prog_path.to_string_lossy().replace('\\', "/");
+    let dir = scratch::ScratchDir::new("dap").expect("create DAP test directory");
+    let prog_path = dir.join("sample.gift");
+    fs::write(&prog_path, DAP_SAMPLE_PROGRAM).expect("write sample.gift");
+    let prog_json = JsonVal::Str(prog_path.to_string_lossy().replace('\\', "/")).to_json_string();
 
     let requests = [
         r#"{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"gift"}}"#
             .to_owned(),
         format!(
-            r#"{{"seq":2,"type":"request","command":"launch","arguments":{{"program":"{prog_str}","stopOnEntry":true}}}}"#
+            r#"{{"seq":2,"type":"request","command":"launch","arguments":{{"program":{prog_json},"stopOnEntry":true}}}}"#
         ),
         format!(
-            r#"{{"seq":3,"type":"request","command":"setBreakpoints","arguments":{{"source":{{"path":"{prog_str}"}},"breakpoints":[{{"line":11}},{{"line":12}}]}}}}"#
+            r#"{{"seq":3,"type":"request","command":"setBreakpoints","arguments":{{"source":{{"path":{prog_json}}},"breakpoints":[{{"line":11}},{{"line":12}}]}}}}"#
         ),
         r#"{"seq":4,"type":"request","command":"configurationDone"}"#.to_owned(),
         r#"{"seq":5,"type":"request","command":"threads"}"#.to_owned(),
@@ -118,9 +110,6 @@ fn dap_full_session_crlf_breakpoints_stepping_and_secret_redaction() {
     }
 
     let output = child.wait_with_output().expect("wait for giftc");
-    if let Some(dir) = prog_path.parent() {
-        let _ = fs::remove_dir_all(dir);
-    }
 
     assert!(
         output.status.success(),

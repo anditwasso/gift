@@ -1652,10 +1652,12 @@ fn test_fib_compute_x86_64_elf64_size_and_native_upqvm_parity() {
         use std::os::unix::fs::PermissionsExt;
         use std::process::Command;
 
-        let tmp_path = std::env::temp_dir().join(format!(
-            "gift_god_tier_fib_parity_{}.elf",
-            std::process::id()
-        ));
+        #[path = "../../../tests/support/scratch.rs"]
+        mod scratch;
+
+        let dir = scratch::ScratchDir::new("god_tier_fib_parity")
+            .expect("create temporary ELF64 parity directory");
+        let tmp_path = dir.join("fib.elf");
         std::fs::write(&tmp_path, &elf_x64).expect("write temporary x86-64 ELF64 binary");
         let mut perms = std::fs::metadata(&tmp_path)
             .expect("stat temporary x86-64 ELF64 binary")
@@ -1664,7 +1666,6 @@ fn test_fib_compute_x86_64_elf64_size_and_native_upqvm_parity() {
         std::fs::set_permissions(&tmp_path, perms).expect("chmod +x temporary x86-64 ELF64 binary");
 
         let exec_res = Command::new(&tmp_path).output();
-        let _ = std::fs::remove_file(&tmp_path);
 
         if let Ok(output) = exec_res {
             let native_exit = output

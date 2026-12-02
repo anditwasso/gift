@@ -71,8 +71,6 @@ pub const SECURITY_REGRESSION_VECTORS: [SecurityRegressionVector; 8] = [
 mod tests {
     use std::fs;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-    use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     use gift_codegen::wasm_emit::{encode_minimal_wasm_module, validate_wasm_binary};
     use gift_mk_mach_a64::{A64Policy, A64RejectReason, verify_a64_stream};
@@ -88,14 +86,11 @@ mod tests {
     use gift_runtime::std_host_bridge::{BoundedCache, BridgeError, StdHostBridge};
     use gift_tcb_core::gfc3::verify_gfc3;
 
-    fn temp_sandbox_dir(tag: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let dir = std::env::temp_dir().join(format!("gift_rt_{tag}_{nanos}"));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("create temp sandbox dir");
-        dir
+    #[path = "../support/scratch.rs"]
+    mod scratch;
+
+    fn temp_sandbox_dir(tag: &str) -> scratch::ScratchDir {
+        scratch::ScratchDir::new(tag).expect("create temp sandbox dir")
     }
 
     #[test]
@@ -105,7 +100,7 @@ mod tests {
         let secret_file = outside.join("secret.txt");
         fs::write(&secret_file, b"TOP_SECRET").expect("write outside secret");
 
-        let mut host = OsIoHost::new(&root).with_capabilities(OsCapabilities::ALL);
+        let mut host = OsIoHost::new(root.path()).with_capabilities(OsCapabilities::ALL);
 
         // 1. Direct parent-directory traversal must fail closed.
         let trav = host.fs_read_file("../sec01_outside/secret.txt");
@@ -122,14 +117,11 @@ mod tests {
         #[cfg(unix)]
         {
             let sym_path = root.join("sym_escape");
-            if std::os::unix::fs::symlink(&outside, &sym_path).is_ok() {
+            if std::os::unix::fs::symlink(outside.path(), &sym_path).is_ok() {
                 let sym_res = host.fs_read_file("sym_escape/secret.txt");
                 assert!(sym_res.is_err(), "symlink escape must be rejected");
             }
         }
-
-        let _ = fs::remove_dir_all(&root);
-        let _ = fs::remove_dir_all(&outside);
     }
 
     #[test]
@@ -142,12 +134,11 @@ mod tests {
         assert!(validate_net_host_addr(imds, &policy).is_err());
 
         let root = temp_sandbox_dir("sec02");
-        let host = OsIoHost::new(&root)
+        let host = OsIoHost::new(root.path())
             .with_capabilities(OsCapabilities::ALL)
             .with_net_policy(policy);
         assert!(host.validate_network_host(loopback).is_err());
         assert!(host.validate_network_host(imds).is_err());
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -178,7 +169,7 @@ mod tests {
     #[test]
     fn rt_sec_04_c_abi_cap_handle_and_panic_firewall() {
         let root = temp_sandbox_dir("sec04");
-        let mut rt = NativeHostRuntime::with_sandbox(&root, OsCapabilities::ALL);
+        let mut rt = NativeHostRuntime::with_sandbox(root.path(), OsCapabilities::ALL);
 
         // 1. Legacy handle-less call must fail closed even if frame.cap_mask is all-ones.
         let forged_frame = HostCallFrame::new(HostOpCode::ClockMonotonicNow, u32::MAX, 0, 0, 0);
@@ -194,8 +185,6 @@ mod tests {
         assert!(rt.revoke_capability(handle).is_ok());
         let (res_revoked, _) = rt.call_with_handle(handle, forged_frame, &[]);
         assert_eq!(res_revoked.status, HostStatus::CapabilityDenied);
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

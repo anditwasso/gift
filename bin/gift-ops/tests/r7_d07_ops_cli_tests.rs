@@ -3,38 +3,31 @@
 
 #![forbid(unsafe_code)]
 
-use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use gift_ir::hash::sha256;
 use gift_ops_core::flight_recorder::{FlightRecorderBuilder, FrameKind};
 
-static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 
 struct TempFile {
     path: PathBuf,
+    _dir: scratch::ScratchDir,
 }
 
 impl TempFile {
     fn new(tag: &str, bytes: &[u8]) -> Self {
-        let id = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let path =
-            env::temp_dir().join(format!("gift_ops_r7_{}_{}_{}", std::process::id(), id, tag));
+        let dir = scratch::ScratchDir::new("gift-ops").expect("create CLI test directory");
+        let path = dir.join(tag);
         fs::write(&path, bytes).expect("write temp test file");
-        Self { path }
+        Self { path, _dir: dir }
     }
 
     fn as_str(&self) -> &str {
         self.path.to_str().expect("utf8 temp path")
-    }
-}
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
     }
 }
 

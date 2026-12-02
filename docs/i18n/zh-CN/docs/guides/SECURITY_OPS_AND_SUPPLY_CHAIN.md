@@ -2,15 +2,16 @@
 
 # 安全运维、发布验证与供应链指南
 
-> **精炼现行指南** — 将长期有效的供应链安全契约（`PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT`）、运维手册实践（`ARCHITECTURE_RUNBOOK`）以及现行 `gift-ops` / 私有发布机制与 [`bin/gift-ops/src/main.rs`](../../../../../bin/gift-ops/src/main.rs)、[`.github/workflows/release.yml`](../../../../../.github/workflows/release.yml) 和 [`docs/governance/REPOSITORY_HYGIENE.md`](../governance/REPOSITORY_HYGIENE.md) 对齐整合。
+> **精炼现行指南** — 将长期有效的供应链安全契约（`PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT`）、运维手册实践（`ARCHITECTURE_RUNBOOK`）以及现行 `gift-ops` / 发布机制与 [`bin/gift-ops/src/main.rs`](../../../../../bin/gift-ops/src/main.rs)、[`.github/workflows/release.yml`](../../../../../.github/workflows/release.yml) 和 [`docs/governance/REPOSITORY_HYGIENE.md`](../governance/REPOSITORY_HYGIENE.md) 对齐整合。
 
-## 1. 私有发布溯源与安装器验证
+## 1. 发布溯源与安装器验证
 
-Gift 已配置的官方二进制发布路径使用私有 GitHub Releases。[发布流程](../governance/REPOSITORY_HYGIENE.md#release-procedure)描述了签名、发布与已记录的发布状态；[发布工作流](../../../../../.github/workflows/release.yml)负责产出候选产物。
+Gift 通过 GitHub Releases 发布官方二进制。[发布流程](../governance/REPOSITORY_HYGIENE.md#release-procedure)记录签名、发布与状态。[发布工作流](../../../../../.github/workflows/release.yml)负责产出候选产物。
 
 - **产物校验**：安装脚本 [`scripts/install.sh`](../../../../../scripts/install.sh) 与 [`scripts/install.ps1`](../../../../../scripts/install.ps1) 要求已认证的 GitHub CLI（`gh`），针对 Linux（`x86_64` / `aarch64`）、macOS（`arm64`）或 Windows（`x86_64`）下载发布资产，并对照 `SHA256SUMS` 校验密码学摘要。
 - **软件物料清单（SBOM）**：发布工作流在发布归档旁同步产出 CycloneDX 1.5 SBOM 元数据；本地发布契约不变量由 `python -B scripts/test_gift_release.py` 与 `python -B scripts/check_repository_hygiene.py` 校验。
-- **托管平台约束**：鉴于仓库目前为私有状态，GitHub 套餐对托管分支保护与证明（attestation）服务的限制已透明记录在 `REPOSITORY_HYGIENE.md` 与 `OPEN_GAPS.md`（`GAP-V1-02`）中，绝不夸大合规宣称。
+- **构建信任边界。** 发布作业检出 GitHub 事件固定的版本，并在干净的运行器上构建。签名标签通过源版本核验后，证明作业使用同一次运行中的候选产物。
+- **代码扫描。** 主分支保护检查候选提交的 CodeQL 结果。确认误报时，在对应告警中记录经过核实的数据来源和信任边界。[CodeQL 工作流](../../../../../.github/workflows/codeql-analysis.yml)
 
 ## 2. 运维生命周期与 `gift-ops` 作用域（`GAP-V3-04`）
 

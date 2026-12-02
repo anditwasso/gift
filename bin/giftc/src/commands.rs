@@ -95,21 +95,21 @@ pub(crate) fn run_check_or_verify(rest: &[String], force_verify: bool) -> Result
         }
         let n = summary.certificate.bytes.len();
         if force_verify {
-            let cert = emit_gfc3.as_deref().map_or_else(
+            let gfc3_note = emit_gfc3.as_deref().map_or_else(
                 || format!(", GFC3 certificate {n} bytes"),
                 |o| format!(", emitted {o} ({n} bytes)"),
             );
             return Ok(format!(
-                "giftc verify OK: {path} ({} fn(s), {} obligation(s) proved{link}{cert})",
+                "giftc verify OK: {path} ({} fn(s), {} obligation(s) proved{link}{gfc3_note})",
                 front.checked_functions, summary.obligations_proved
             ));
         }
-        let cert = emit_gfc3.as_deref().map_or_else(
+        let gfc3_note = emit_gfc3.as_deref().map_or_else(
             || format!(", GFC3 ({n} bytes)"),
             |o| format!(", GFC3 -> {o} ({n} bytes)"),
         );
         return Ok(format!(
-            "giftc check+verify OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), {} obligation(s) proved{link}{cert})",
+            "giftc check+verify OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), {} obligation(s) proved{link}{gfc3_note})",
             front.token_count,
             front.checked_functions,
             front.checked_types,

@@ -2,15 +2,16 @@
 
 # Security Operations, Release Verification & Supply-Chain Guide
 
-> **Distilled Active Guide** — Consolidates enduring supply-chain security contracts (`PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT`), operational runbook practices (`ARCHITECTURE_RUNBOOK`), and live `gift-ops` / private release mechanics against [`bin/gift-ops/src/main.rs`](../../bin/gift-ops/src/main.rs), [`.github/workflows/release.yml`](../../.github/workflows/release.yml), and [`docs/governance/REPOSITORY_HYGIENE.md`](../governance/REPOSITORY_HYGIENE.md).
+> **Distilled Active Guide** — Consolidates enduring supply-chain security contracts (`PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT`), operational runbook practices (`ARCHITECTURE_RUNBOOK`), and live `gift-ops` / release mechanics against [`bin/gift-ops/src/main.rs`](../../bin/gift-ops/src/main.rs), [`.github/workflows/release.yml`](../../.github/workflows/release.yml), and [`docs/governance/REPOSITORY_HYGIENE.md`](../governance/REPOSITORY_HYGIENE.md).
 
-## 1. Private Release Provenance & Installer Verification
+## 1. Release Provenance & Installer Verification
 
-Gift's configured publication path for official binaries uses private GitHub Releases. The [release procedure](../governance/REPOSITORY_HYGIENE.md#release-procedure) describes signing, publication, and the recorded release state. The [release workflow](../../.github/workflows/release.yml) produces candidate artifacts.
+Gift publishes official binaries through GitHub Releases. The [release procedure](../governance/REPOSITORY_HYGIENE.md#release-procedure) describes signing, publication, and the recorded release state. The [release workflow](../../.github/workflows/release.yml) produces candidate artifacts.
 
 - **Artifact Verification**: Installers [`scripts/install.sh`](../../scripts/install.sh) and [`scripts/install.ps1`](../../scripts/install.ps1) require authenticated GitHub CLI (`gh`), download release assets cleanly for Linux (`x86_64` / `aarch64`), macOS (`arm64`), or Windows (`x86_64`), and verify cryptographic digests against `SHA256SUMS`.
 - **Bill of Materials**: The release workflow emits CycloneDX 1.5 SBOM metadata alongside release archives; local release contract invariants are verified by `python -B scripts/test_gift_release.py` and `python -B scripts/check_repository_hygiene.py`.
-- **Provider Constraints**: Because the repository is currently private, GitHub plan constraints on hosted branch protection and attestation services are recorded transparently in `REPOSITORY_HYGIENE.md` and `OPEN_GAPS.md` (`GAP-V1-02`) without inflated compliance claims.
+- **Build trust boundary.** Release jobs check out the GitHub event revision and build on clean runners. Attestation consumes the candidate artifacts of the same run after the signed tag passes source verification.
+- **Code scanning.** Main branch protection evaluates CodeQL results for the candidate. For a false-positive disposition, record the verified source of the value and the relevant trust boundary on the corresponding alert. [CodeQL workflow](../../.github/workflows/codeql-analysis.yml)
 
 ## 2. Operations Lifecycle & `gift-ops` Scope (`GAP-V3-04`)
 

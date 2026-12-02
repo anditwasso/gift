@@ -35,13 +35,12 @@ fn std_host_calls_fail_closed_without_host_or_when_unregistered() {
     // 2. Unregistered std.* host call MUST fail closed even with a live RuntimeHost.
     let sandbox = temp_sandbox_dir("unregistered_host_call");
     let caps = OsCapabilities::deny_all().with_clock_monotonic(true);
-    let mut host = RuntimeHost::new(&sandbox).with_capabilities(caps);
+    let mut host = RuntimeHost::new(sandbox.path()).with_capabilities(caps);
     let unknown_mod = build_host_call_mod("std.time.unregistered_op");
     assert!(matches!(
         host.run_module(&unknown_mod),
         Err(VmError::CapabilityDenied(_))
     ));
-    let _ = std::fs::remove_dir_all(&sandbox);
 }
 
 #[test]

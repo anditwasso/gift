@@ -7,6 +7,9 @@ use crate::build_targets::link_cranelift_executable;
 use crate::build_targets::{BuildTarget, emit_target_bytes, parse_build_target};
 use gift_runtime::UpqVm;
 
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+
 const SMOKE_42: &str = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";
 
 fn args(items: &[&str]) -> Vec<String> {
@@ -99,8 +102,9 @@ fn build_target_cranelift_exe_parses_and_links_native_binary() {
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        let bin_path =
-            std::env::temp_dir().join(format!("giftc_clif_exe_test_{}.out", std::process::id()));
+        let dir =
+            scratch::ScratchDir::new("cranelift-exe").expect("create executable test directory");
+        let bin_path = dir.join("test.out");
         let bin_str = bin_path.to_str().expect("utf8 temp path");
         let linked_size =
             link_cranelift_executable(&obj, bin_str).expect("cc links cranelift-exe native binary");
@@ -108,7 +112,6 @@ fn build_target_cranelift_exe_parses_and_links_native_binary() {
         let status = std::process::Command::new(&bin_path)
             .status()
             .expect("execute linked binary");
-        let _ = std::fs::remove_file(&bin_path);
         assert_eq!(
             status.code(),
             Some(42),
@@ -119,8 +122,7 @@ fn build_target_cranelift_exe_parses_and_links_native_binary() {
 
 #[test]
 fn build_emits_gftspan1_traceability_sidecar_and_check_supports_llm_compact() {
-    let tmp_dir = std::env::temp_dir().join(format!("giftc_w8_t78_{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&tmp_dir);
+    let tmp_dir = scratch::ScratchDir::new("sidecar").expect("create sidecar test directory");
     let src_path = tmp_dir.join("smoke.gift");
     let out_path = tmp_dir.join("smoke.wasm");
     let span_path = tmp_dir.join("smoke.gftspan1");
@@ -159,8 +161,6 @@ fn build_emits_gftspan1_traceability_sidecar_and_check_supports_llm_compact() {
     assert!(inspect_msg.contains("exported"));
     let jsonl = std::fs::read_to_string(&jsonl_path).expect("read causal jsonl");
     assert!(jsonl.contains("gift.causal_quadruple.v1"));
-
-    let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
 fn fs_read(p: &std::path::Path) -> Vec<u8> {
