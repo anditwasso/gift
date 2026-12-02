@@ -3,20 +3,20 @@
 
 /// Semantic version triple (major.minor.patch), all non-negative.
 type SemVer {
-  #1 major: I64
-  #2 minor: I64
-  #3 patch: I64
+  major: I64
+  minor: I64
+  patch: I64
 }
 
 /// Build and release ops context tracking MVS selection and Diverse Double-Compiling hashes.
 type OpsContext {
-  #1 selected_major: I64
-  #2 selected_minor: I64
-  #3 selected_patch: I64
-  #4 ddc_hash_a: I64
-  #5 ddc_hash_b: I64
-  #6 status: I64
-  #7 revision: I64
+  selected_major: I64
+  selected_minor: I64
+  selected_patch: I64
+  ddc_hash_a: I64
+  ddc_hash_b: I64
+  status: I64
+  revision: I64
 }
 
 /// Lexicographically compares two SemVer triples: returns -1 (a < b), 0 (a == b), or 1 (a > b).
@@ -28,15 +28,15 @@ fn cmp_semver(a: SemVer, b: SemVer) -> I64 {
   always non_neg_b_min: b.minor >= 0
   always non_neg_b_pat: b.patch >= 0
   when a.major < b.major {
-    0 - 1
+    -1
   } else when a.major > b.major {
     1
   } else when a.minor < b.minor {
-    0 - 1
+    -1
   } else when a.minor > b.minor {
     1
   } else when a.patch < b.patch {
-    0 - 1
+    -1
   } else when a.patch > b.patch {
     1
   } else {

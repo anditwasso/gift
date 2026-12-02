@@ -46,19 +46,27 @@ struct DiagMeta {
 }
 
 macro_rules! define_diag_codes {
-    ($(($variant:ident, $code:literal, $cat:literal, $summary:literal)),* $(,)?) => {
-        /// Canonical Gift Core v1.0 diagnostic codes (exact 126 codes from `diagnostics_v1.json`).
+    (
+        core: [$(($variant:ident, $code:literal, $cat:literal, $summary:literal)),* $(,)?],
+        extended: [$(($ext_variant:ident, $ext_code:literal, $ext_cat:literal, $ext_summary:literal)),* $(,)?] $(,)?
+    ) => {
+        /// Canonical Gift Core v1.0 diagnostic codes (126 core + 4 extended registry codes).
         #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
         pub enum DiagCode {
             $($variant,)*
+            $($ext_variant,)*
         }
 
         impl DiagCode {
-            /// All 126 canonical Gift Core v1.0 diagnostic codes in sorted order.
+            /// All 126 core canonical Gift Core v1.0 diagnostic codes in sorted order.
             pub const ALL: [Self; 126] = [$(Self::$variant,)*];
 
-            const META: [DiagMeta; 126] = [
+            /// All 130 canonical + extended diagnostic codes (bijective with `diagnostics_v1.json`).
+            pub const ALL_EXTENDED: [Self; 130] = [$(Self::$variant,)* $(Self::$ext_variant,)*];
+
+            const META: [DiagMeta; 130] = [
                 $(DiagMeta { code: $code, category: $cat, summary: $summary },)*
+                $(DiagMeta { code: $ext_code, category: $ext_cat, summary: $ext_summary },)*
             ];
 
             /// Returns the exact canonical string identifier (e.g. `"E-LEX-DOUBLE-UNDERSCORE"`).
@@ -106,6 +114,7 @@ macro_rules! define_diag_codes {
             pub fn from_code_str(code: &str) -> Option<Self> {
                 match code {
                     $($code => Some(Self::$variant),)*
+                    $($ext_code => Some(Self::$ext_variant),)*
                     _ => None,
                 }
             }
@@ -114,6 +123,7 @@ macro_rules! define_diag_codes {
 }
 
 define_diag_codes! {
+    core: [
     (EAbiLinearZstForbidden, "E-ABI-LINEAR-ZST-FORBIDDEN", "02_abi", "Zero-sized linear type (`Linear + Size==0`) forbidden across ABI."),
     (EAbiSecretExport, "E-ABI-SECRET-EXPORT", "02_abi", "`Secret<T>` cannot cross public/FFI ABI boundary."),
     (EApiAmbiguousStrLen, "E-API-AMBIGUOUS-STR-LEN", "02_types", "Ambiguous `.len()` on string; must specify `.byte_len()` or `.char_count()`."),
@@ -240,6 +250,13 @@ define_diag_codes! {
     (WOwnLayoutWidened, "W-OWN-LAYOUT-WIDENED", "03_memory", "Struct or enum memory layout widened due to alignment or ownership padding."),
     (WPatRedundant, "W-PAT-REDUNDANT", "02_types", "Match arm or pattern is unreachable/redundant."),
     (WSecTerminationChannel, "W-SEC-TERMINATION-CHANNEL", "05_ct", "Potential secret-dependent termination channel."),
+    ],
+    extended: [
+    (EEffNonReentrant, "E-EFF-NON-REENTRANT", "02_effects", "Effect handler re-entrancy violation; handler cannot re-enter while active."),
+    (ETypBudgetExceeded, "E-TYP-BUDGET-EXCEEDED", "02_types", "Type-checker inference or constraint solver exceeded deterministic budget."),
+    (EVerEvidenceLaundering, "E-VER-EVIDENCE-LAUNDERING", "06_verify", "Attempted to launder unverified or lower-tier evidence into a higher proof tier."),
+    (EVerContradiction, "E-VER-CONTRADICTION", "06_verify", "Contract premises or assertions are mutually contradictory (vacuous truth)."),
+    ],
 }
 
 impl fmt::Display for DiagCode {

@@ -19,7 +19,8 @@ pub mod recovery;
 pub mod row_effects;
 
 pub use driver::{
-    EffectCheckReport, FunctionEffectSummary, check_upq_function_effects, check_upq_module_effects,
+    EffectCheckReport, FunctionEffectSummary, RecoveryPolicySpec, check_recovery_and_idempotency,
+    check_upq_function_effects, check_upq_module_effects,
 };
 
 /// Four-level structured-concurrency outcome tag with strict severity precedence:

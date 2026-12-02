@@ -1,4 +1,5 @@
-#![forbid(unsafe_code)]
+#![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
+#![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
 
 //! Browser WebWorker WASM bridge for the Gift Release Gate G1 Playground.
 //!
@@ -18,18 +19,21 @@
 //!   verifies them against the SHA-256 artifact digest via the Wall 2 TCB
 //!   (`gift_tcb_core::gfc3::verify_gfc3` and `gift_tcb_core::sha256::Sha256`).
 //!
-//! ## Safe Exported ABI Note (Rust 2024)
-//! Because this crate enforces `#![forbid(unsafe_code)]`, Rust 2024's
-//! `#[unsafe(no_mangle)]` attribute is intentionally omitted. All public
-//! entrypoints (`check_and_compile_json` and `wasm_abi_version`) are pure safe
-//! Rust exports that compile cleanly to `wasm32-unknown-unknown` (`cdylib` and
-//! `rlib`).
+//! ## Safe Core & Quarantined Wasm32 C-ABI (Rust 2024)
+//! Host builds enforce `#![forbid(unsafe_code)]` across the entire crate. On
+//! `wasm32`, `src/lib.rs` remains `#![deny(unsafe_code)]` while the thin
+//! `#[cfg(target_arch = "wasm32")] mod wasm_abi` shim exports five `u32`-only
+//! linear-memory C-ABI symbols (`gift_abi_version`, `gift_alloc`,
+//! `gift_dealloc`, `gift_eval_json`, `gift_out_ptr`).
 //!
 //! ## WebWorker RPC Contract (`docs/architecture/WASM_PLAYGROUND_G1_SPEC.md`)
 //! - Input JSON:
 //!   `{"cmd":"check"|"verify_run"|"emit_rust0"|"format"|"verify_gfc3_raw","source":"...","certBytesHex":"...","artifactHex":"..."}`
 //! - Output JSON:
 //!   `{"ok":bool,"proofTier":"L2-VC-GFC3","elapsedMs":number,"diagnostics":[...],...}`
+
+#[cfg(target_arch = "wasm32")]
+mod wasm_abi;
 
 use core::fmt::Write as _;
 

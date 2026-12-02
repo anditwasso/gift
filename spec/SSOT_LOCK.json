@@ -3,8 +3,8 @@
   "source_root": "spec",
   "generated_at_utc": "2026-12-01T16:34:40Z",
   "total_files": 32,
-  "total_bytes": 875343,
-  "bundle_sha256": "543c25faffba659d8e1f67b1467527138d23cdb2748358e10ae19210491171b5",
+  "total_bytes": 891746,
+  "bundle_sha256": "45cfc9b6fc5243e6a229dcbeb377a890f247d4532701e69709bb395b93b31679",
   "adaptations": [
     {
       "path": "machine/check_clean_spec.py",
@@ -24,8 +24,8 @@
     },
     {
       "path": "01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
-      "bytes": 34478,
-      "sha256": "09334ee26d27286acacbb7e920c468b51377b0a99f41b0f0a3b6202d81a6b57d"
+      "bytes": 37451,
+      "sha256": "55ac57eca17c81a3b9c93ad4df1151092e52d3064180d86891c80587560f81f8"
     },
     {
       "path": "02_OPERATIONAL_AND_COST_SEMANTICS.md",
@@ -114,8 +114,8 @@
     },
     {
       "path": "machine/diagnostics_v1.json",
-      "bytes": 19408,
-      "sha256": "79947ae123fff7831a1503fdc45fa15b5cd5c4242022c3fe61dc370cee9222e9"
+      "bytes": 32838,
+      "sha256": "e7843f751866a60778b08ed50364b2b3d76e255ed88967f3d956e162cf5908cd"
     },
     {
       "path": "machine/grammar_21word.ebnf",

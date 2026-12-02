@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod causal_export;
+mod dap;
 
 use std::{
     env, fs, io,
@@ -1293,205 +1294,17 @@ fn run_lsp(rest: &[String]) -> Result<String, String> {
     }
 }
 
-const DAP_MAX_FRAME_BYTES: usize = 1024 * 1024;
-
-fn extract_json_u64(json: &str, key: &str) -> Option<u64> {
-    let needle = format!(r#""{key}""#);
-    let pos = json.find(&needle)?;
-    let rest = json.get(pos + needle.len()..)?;
-    let colon = rest.find(':')?;
-    let after = rest.get(colon + 1..)?.trim_start();
-    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-    (!digits.is_empty())
-        .then(|| digits.parse::<u64>().ok())
-        .flatten()
-}
-
-fn extract_json_str<'a>(json: &'a str, key: &str) -> Option<&'a str> {
-    let needle = format!(r#""{key}""#);
-    let pos = json.find(&needle)?;
-    let rest = json.get(pos + needle.len()..)?;
-    let colon = rest.find(':')?;
-    let after = rest.get(colon + 1..)?.trim_start();
-    let after_quote = after.strip_prefix('"')?;
-    let end = after_quote.find('"')?;
-    after_quote.get(..end)
-}
-
-fn write_dap_frame<W: io::Write>(writer: &mut W, payload: &str) -> Result<(), String> {
-    let header = format!(
-        "Content-Length: {}
-
-",
-        payload.len()
-    );
-    writer
-        .write_all(header.as_bytes())
-        .and_then(|()| writer.write_all(payload.as_bytes()))
-        .and_then(|()| writer.flush())
-        .map_err(|e| format!("dap write error: {e}"))
-}
-
-fn read_dap_frame<R: io::BufRead>(reader: &mut R) -> Result<Option<String>, String> {
-    let mut content_len: Option<usize> = None;
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let n = reader
-            .read_line(&mut line)
-            .map_err(|e| format!("dap read error: {e}"))?;
-        if n == 0 {
-            return Ok(None);
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            if content_len.is_some() {
-                break;
-            }
-            continue;
-        }
-        if let Some((k, v)) = trimmed.split_once(':')
-            && k.trim().eq_ignore_ascii_case("Content-Length")
-        {
-            let parsed = v
-                .trim()
-                .parse::<usize>()
-                .map_err(|_| format!("invalid DAP Content-Length: {}", v.trim()))?;
-            if parsed > DAP_MAX_FRAME_BYTES {
-                return Err(format!("DAP frame exceeds {DAP_MAX_FRAME_BYTES} bytes"));
-            }
-            content_len = Some(parsed);
-        }
-    }
-    let len = content_len.ok_or_else(|| String::from("missing DAP Content-Length header"))?;
-    let mut buf = vec![0u8; len];
-    reader
-        .read_exact(&mut buf)
-        .map_err(|e| format!("dap body read error: {e}"))?;
-    String::from_utf8(buf)
-        .map(Some)
-        .map_err(|e| format!("invalid UTF-8 DAP body: {e}"))
-}
-
-fn serve_dap<R: io::BufRead, W: io::Write>(
-    reader: &mut R,
-    writer: &mut W,
-    program: Option<&str>,
-) -> Result<usize, String> {
-    let mut next_seq: u64 = 1;
-    let mut handled: usize = 0;
-    let mut _active_program: Option<String> = program.map(str::to_owned);
-    while let Some(body) = read_dap_frame(reader)? {
-        let req_seq = extract_json_u64(&body, "seq").unwrap_or(0);
-        let cmd = extract_json_str(&body, "command").unwrap_or("");
-        handled += 1;
-        match cmd {
-            "initialize" => {
-                let resp = format!(
-                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"initialize","body":{{"supportsConfigurationDoneRequest":true,"supportsTerminateRequest":true}}}}"#
-                );
-                next_seq += 1;
-                write_dap_frame(writer, &resp)?;
-                let evt = format!(r#"{{"seq":{next_seq},"type":"event","event":"initialized"}}"#);
-                next_seq += 1;
-                write_dap_frame(writer, &evt)?;
-            }
-            "launch" => {
-                if let Some(prog) = extract_json_str(&body, "program") {
-                    _active_program = Some(prog.to_owned());
-                }
-                let resp = format!(
-                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"launch"}}"#
-                );
-                next_seq += 1;
-                write_dap_frame(writer, &resp)?;
-            }
-            "configurationDone" => {
-                let resp = format!(
-                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"configurationDone"}}"#
-                );
-                next_seq += 1;
-                write_dap_frame(writer, &resp)?;
-            }
-            "threads" => {
-                let resp = format!(
-                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"threads","body":{{"threads":[{{"id":1,"name":"gift-main"}}]}}}}"#
-                );
-                next_seq += 1;
-                write_dap_frame(writer, &resp)?;
-            }
-            "disconnect" => {
-                let resp = format!(
-                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"disconnect"}}"#
-                );
-                next_seq += 1;
-                write_dap_frame(writer, &resp)?;
-                let evt = format!(r#"{{"seq":{next_seq},"type":"event","event":"terminated"}}"#);
-                write_dap_frame(writer, &evt)?;
-                break;
-            }
-            other => {
-                let resp = format!(
-                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":false,"command":"{other}","message":"unsupported DAP command"}}"#
-                );
-                next_seq += 1;
-                write_dap_frame(writer, &resp)?;
-            }
-        }
-    }
-    Ok(handled)
-}
-
-fn run_debug_self_test(program: Option<&str>) -> Result<String, String> {
-    let prog = program.unwrap_or("examples/v1_showcase/01_payment_ledger.gift");
-    let requests = [
-        r#"{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"gift"}}"#
-            .to_owned(),
-        format!(
-            r#"{{"seq":2,"type":"request","command":"launch","arguments":{{"program":"{prog}"}}}}"#
-        ),
-        r#"{"seq":3,"type":"request","command":"configurationDone"}"#.to_owned(),
-        r#"{"seq":4,"type":"request","command":"threads"}"#.to_owned(),
-        r#"{"seq":5,"type":"request","command":"disconnect"}"#.to_owned(),
-    ];
-    let mut input = Vec::new();
-    for req in &requests {
-        write_dap_frame(&mut input, req)?;
-    }
-    let mut cursor = io::Cursor::new(input);
-    let mut out = Vec::new();
-    let handled = serve_dap(&mut cursor, &mut out, Some(prog))?;
-    let rendered = String::from_utf8(out).map_err(|e| format!("dap output utf8 error: {e}"))?;
-    for expected in [
-        r#""command":"initialize""#,
-        r#""event":"initialized""#,
-        r#""command":"launch""#,
-        r#""command":"configurationDone""#,
-        r#""command":"threads""#,
-        r#""name":"gift-main""#,
-        r#""command":"disconnect""#,
-        r#""event":"terminated""#,
-    ] {
-        if !rendered.contains(expected) {
-            return Err(format!("dap self-test missing expected token {expected}"));
-        }
-    }
-    Ok(format!(
-        "giftc debug --dap --self-test OK ({handled} DAP requests verified: initialize, launch, configurationDone, threads, disconnect)"
-    ))
-}
-
 fn run_debug(rest: &[String]) -> Result<String, String> {
     let program = flag_value(rest, "--program");
     if has_flag(rest, "--self-test") {
-        return run_debug_self_test(program.as_deref());
+        return dap::run_dap_self_test(program.as_deref());
     }
     if has_flag(rest, "--dap") {
         let stdin = io::stdin();
         let stdout = io::stdout();
         let mut r = stdin.lock();
         let mut w = stdout.lock();
-        let _ = serve_dap(&mut r, &mut w, program.as_deref())?;
+        let _ = dap::run_dap_server(&mut r, &mut w, program.as_deref())?;
         return Ok(String::new());
     }
     Ok("giftc: routed subcommand `debug` (pass --dap [--program <path>] or --self-test)".into())

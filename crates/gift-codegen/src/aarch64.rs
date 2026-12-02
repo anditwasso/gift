@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use gift_ir::liveness_layout::plan_pettis_hansen_layout;
-use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
+use gift_ir::module::{BuiltinIntrinsic, CmpPred, IrTypeInfo, TY_BOOL, TY_I64, UpqModule};
 use gift_ir::sea_of_nodes_gcm::{run_gcm, verify_gcm_dominance_soundness};
-use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
+use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode};
 
 use crate::regalloc::{ALLOCATABLE_REGS, Location};
 use crate::ssa_graph_color::allocate_registers_irc;
@@ -523,6 +523,28 @@ impl A64Emitter {
         self.emit_u32(
             0x9B00_8000 | (rm.enc() << 16) | (ra.enc() << 10) | (rn.enc() << 5) | rd.enc(),
         );
+    }
+
+    /// Emits `SBFX rd, rn, #0, #width` (`SBFM rd, rn, #0, #(width - 1)`) sign-extending
+    /// the low `width` bits (`1..=64`) of `rn` into 64-bit `rd` (`SXTB`/`SXTH`/`SXTW`).
+    pub fn sbfx_low(&mut self, rd: A64Reg, rn: A64Reg, width: u8) {
+        if width == 0 || width >= 64 {
+            self.mov_rr(rd, rn);
+            return;
+        }
+        let imms = u32::from(width - 1) & 0x3F;
+        self.emit_u32(0x9340_0000 | (imms << 10) | (rn.enc() << 5) | rd.enc());
+    }
+
+    /// Emits `UBFX rd, rn, #0, #width` (`UBFM rd, rn, #0, #(width - 1)`) zero-extending
+    /// and masking the low `width` bits (`1..=64`) of `rn` into 64-bit `rd` (`UXTB`/`UXTH`/`UXTW`).
+    pub fn ubfx_low(&mut self, rd: A64Reg, rn: A64Reg, width: u8) {
+        if width == 0 || width >= 64 {
+            self.mov_rr(rd, rn);
+            return;
+        }
+        let imms = u32::from(width - 1) & 0x3F;
+        self.emit_u32(0xD340_0000 | (imms << 10) | (rn.enc() << 5) | rd.enc());
     }
 
     /// Emits branchless conditional select `CSEL rd, rn, rm, cond`.
@@ -1185,6 +1207,43 @@ enum BranchCond {
     NonZero(A64Reg),
 }
 
+fn scalar_type_bit_width(types: &[IrTypeInfo], ty: TypeId) -> Option<u8> {
+    if ty == TY_BOOL {
+        return Some(1);
+    }
+    let info = types.iter().find(|t| t.id == ty)?;
+    match info.name.as_str() {
+        "Bool" | "bool" => Some(1),
+        "I8" | "U8" | "i8" | "u8" => Some(8),
+        "I16" | "U16" | "i16" | "u16" => Some(16),
+        "I32" | "U32" | "i32" | "u32" => Some(32),
+        _ if info.field_count == 0 && info.size_bytes == 1 => Some(8),
+        _ if info.field_count == 0 && info.size_bytes == 2 => Some(16),
+        _ if info.field_count == 0 && info.size_bytes == 4 => Some(32),
+        _ => None,
+    }
+}
+
+fn resolve_cast_width_bits(
+    types: &[IrTypeInfo],
+    primary_ty: TypeId,
+    secondary_ty: Option<TypeId>,
+    hint_b: u32,
+) -> u8 {
+    if let Some(w) = scalar_type_bit_width(types, primary_ty) {
+        return w;
+    }
+    if let Some(sec) = secondary_ty
+        && let Some(w) = scalar_type_bit_width(types, sec)
+    {
+        return w;
+    }
+    match hint_b {
+        1 | 8 | 16 | 32 => hint_b as u8,
+        _ => 64,
+    }
+}
+
 struct LowerCtx<'a> {
     asm: &'a mut A64Emitter,
     module: &'a UpqModule,
@@ -1616,13 +1675,49 @@ impl<'a> LowerCtx<'a> {
                 self.store_result(node_idx, R::X9)?;
             }
 
-            OpCode::Load
-            | OpCode::SExt
-            | OpCode::ZExt
-            | OpCode::Trunc
-            | OpCode::BitCast
-            | OpCode::Dup => {
+            OpCode::Load | OpCode::BitCast | OpCode::Dup => {
                 self.load_operand(node.a, R::X9)?;
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::SExt => {
+                self.load_operand(node.a, R::X9)?;
+                let src_ty = self
+                    .arena
+                    .types
+                    .get(node.a as usize)
+                    .copied()
+                    .unwrap_or(TY_I64);
+                let width = resolve_cast_width_bits(&self.module.types, src_ty, None, node.b);
+                if width < 64 {
+                    self.asm.sbfx_low(R::X9, R::X9, width);
+                }
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::ZExt => {
+                self.load_operand(node.a, R::X9)?;
+                let src_ty = self
+                    .arena
+                    .types
+                    .get(node.a as usize)
+                    .copied()
+                    .unwrap_or(TY_I64);
+                let dst_ty = self.arena.types.get(node_idx).copied();
+                let width = resolve_cast_width_bits(&self.module.types, src_ty, dst_ty, node.b);
+                if width < 64 {
+                    self.asm.ubfx_low(R::X9, R::X9, width);
+                }
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::Trunc => {
+                self.load_operand(node.a, R::X9)?;
+                let dst_ty = self.arena.types.get(node_idx).copied().unwrap_or(TY_I64);
+                let width = resolve_cast_width_bits(&self.module.types, dst_ty, None, node.b);
+                if width < 64 {
+                    self.asm.ubfx_low(R::X9, R::X9, width);
+                }
                 self.store_result(node_idx, R::X9)?;
             }
 

@@ -521,7 +521,8 @@ pub fn build_initialize_result_json(
         CodeActionKind, CodeActionOptions, CodeActionProviderCapability, CompletionOptions,
         HoverProviderCapability, InitializeResult, OneOf, RenameOptions, SemanticTokensFullOptions,
         SemanticTokensOptions, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
-        TextDocumentSyncCapability, TextDocumentSyncKind, WorkDoneProgressOptions,
+        SignatureHelpOptions, TextDocumentSyncCapability, TextDocumentSyncKind,
+        WorkDoneProgressOptions,
     };
 
     let result = InitializeResult {
@@ -529,6 +530,12 @@ pub fn build_initialize_result_json(
             text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
             hover_provider: Some(HoverProviderCapability::Simple(true)),
             definition_provider: Some(OneOf::Left(true)),
+            document_symbol_provider: Some(OneOf::Left(true)),
+            signature_help_provider: Some(SignatureHelpOptions {
+                trigger_characters: Some(vec!["(".to_string(), ",".to_string()]),
+                retrigger_characters: Some(vec![",".to_string()]),
+                work_done_progress_options: WorkDoneProgressOptions::default(),
+            }),
             inlay_hint_provider: Some(OneOf::Left(true)),
             document_formatting_provider: Some(OneOf::Left(true)),
             completion_provider: Some(CompletionOptions {
@@ -588,12 +595,39 @@ pub fn encode_lsp_diagnostic_json(
     message: &str,
     code: &str,
 ) -> Result<String, String> {
+    encode_lsp_diagnostic_range_json(line, col, line, col, 1, message, code)
+}
+
+/// Constructs a typed `lsp_types::Diagnostic` with full UTF-16 range and severity (`1..=4`)
+/// and serializes it to JSON via `serde_json`.
+///
+/// # Errors
+///
+/// Returns an error string if `serde_json` fails to serialize the diagnostic.
+#[cfg(feature = "industrial-lsp")]
+pub fn encode_lsp_diagnostic_range_json(
+    start_line: u32,
+    start_col_utf16: u32,
+    end_line: u32,
+    end_col_utf16: u32,
+    severity: u8,
+    message: &str,
+    code: &str,
+) -> Result<String, String> {
     use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
 
-    let pos = Position::new(line, col);
+    let sev = match severity {
+        1 => DiagnosticSeverity::ERROR,
+        2 => DiagnosticSeverity::WARNING,
+        3 => DiagnosticSeverity::INFORMATION,
+        _ => DiagnosticSeverity::HINT,
+    };
     let diagnostic = Diagnostic {
-        range: Range::new(pos, pos),
-        severity: Some(DiagnosticSeverity::ERROR),
+        range: Range::new(
+            Position::new(start_line, start_col_utf16),
+            Position::new(end_line, end_col_utf16),
+        ),
+        severity: Some(sev),
         code: Some(NumberOrString::String(code.to_string())),
         source: Some("gift-lsp".to_string()),
         message: message.to_string(),

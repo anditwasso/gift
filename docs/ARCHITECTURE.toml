@@ -107,6 +107,7 @@ algorithm_ledger = "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md"
 multi_target_codegen = "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md"
 intent_vs_repr = "docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md"
 wasm_playground_spec = "docs/architecture/WASM_PLAYGROUND_G1_SPEC.md"
+mece_hard_proof_blueprint = "docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md"
 diagrams_portal = "docs/diagrams/README.md"
 diagram_catalog = "docs/diagrams/DIAGRAM_CATALOG_L0_L2.md"
 adr_index = "docs/adr/README.md"
@@ -224,6 +225,7 @@ plane3_architecture = [
   "docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md",
   "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md",
   "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md",
+  "docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md",
   "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md",
   "docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md",
   "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md",

@@ -10,11 +10,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::smtlib::{
-    BuiltinDecisionEngine, CheckSatResult, ProofTrace, SmtScript, Term, emit_smt2,
+    BuiltinDecisionEngine, CheckSatResult, EvalValue, Model, ProofTrace, SmtScript, Term, emit_smt2,
 };
 use crate::{SolverBackend, UnknownReason, VerifyBudget, VerifyOutcome};
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+const MIN_EXTERNAL_TIMEOUT_MS: u64 = 1;
+const MAX_EXTERNAL_TIMEOUT_MS: u64 = 300_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PortfolioStrategy {
@@ -287,6 +289,17 @@ impl SolverPortfolio {
         last
     }
 
+    const fn bounded_timeout_ms(&self) -> u64 {
+        let ms = self.config.external_timeout_ms;
+        if ms < MIN_EXTERNAL_TIMEOUT_MS {
+            MIN_EXTERNAL_TIMEOUT_MS
+        } else if ms > MAX_EXTERNAL_TIMEOUT_MS {
+            MAX_EXTERNAL_TIMEOUT_MS
+        } else {
+            ms
+        }
+    }
+
     fn run_external(
         &self,
         backend: SolverBackend,
@@ -300,7 +313,7 @@ impl SolverPortfolio {
             binary,
             args,
             smt_text,
-            Duration::from_millis(self.config.external_timeout_ms),
+            Duration::from_millis(self.bounded_timeout_ms()),
         );
         self.interpret_external_run(backend, script, run, budget)
     }
@@ -310,7 +323,13 @@ impl SolverPortfolio {
         let emit_alethe_proof = self.config.strict || self.config.require_carcara_proof;
         let rlimit = format!("--rlimit={}", budget.remaining_rlimit().max(1));
         let seed = format!("--seed={}", self.config.random_seed);
-        let mut args = vec!["--lang=smt2", rlimit.as_str(), seed.as_str()];
+        let tlimit = format!("--tlimit={}", self.bounded_timeout_ms());
+        let mut args = vec![
+            "--lang=smt2",
+            rlimit.as_str(),
+            seed.as_str(),
+            tlimit.as_str(),
+        ];
         if emit_alethe_proof {
             smt_text.push_str("(get-proof)\n");
             args.push("--produce-proofs");
@@ -334,9 +353,12 @@ impl SolverPortfolio {
         let rlimit = format!("rlimit={}", budget.remaining_rlimit().max(1));
         let sat_seed = format!("sat.random_seed={}", self.config.random_seed);
         let smt_seed = format!("smt.random_seed={}", self.config.random_seed);
+        let timeout_secs = self.bounded_timeout_ms().div_ceil(1000).max(1);
+        let tlimit = format!("-T:{timeout_secs}");
         let args = [
             "-in",
             "-smt2",
+            tlimit.as_str(),
             rlimit.as_str(),
             sat_seed.as_str(),
             smt_seed.as_str(),
@@ -394,6 +416,26 @@ impl SolverPortfolio {
 
         match first_line {
             "sat" => {
+                if let Some(model) = parse_smt2_model(&rest) {
+                    let fully_evaluable = script.assertions.iter().all(term_is_model_evaluable);
+                    let falsified = script
+                        .assertions
+                        .iter()
+                        .any(|t| model.eval_term(t) == Some(EvalValue::Bool(false)));
+                    if falsified || (fully_evaluable && !model.verifies_all(&script.assertions)) {
+                        return fail(
+                            UnknownReason::BackendUnavailable,
+                            VerificationFailure::UnverifiedExternalProof {
+                                backend,
+                                detail: format!(
+                                    "external solver claimed sat, but parsed model failed Model::verifies_all: {}",
+                                    model.summary()
+                                ),
+                            },
+                        );
+                    }
+                    return Some(PortfolioVerdict::refuted(backend, 1, 1, model.summary()));
+                }
                 let summary = if rest.is_empty() {
                     String::from("sat (model omitted by external solver)")
                 } else {
@@ -474,7 +516,7 @@ impl SolverPortfolio {
             &self.config.carcara_binary,
             &["check", proof_str.as_str(), problem_str.as_str()],
             "",
-            Duration::from_millis(self.config.external_timeout_ms),
+            Duration::from_millis(self.bounded_timeout_ms()),
         ) {
             Ok(out) if out.exit_code == Some(0) && out.stdout.trim() == "valid" => Ok(()),
             Ok(out) => Err(format!(
@@ -549,17 +591,27 @@ fn run_subprocess_with_timeout(
             }
         })?;
 
-    if let Some(mut stdin) = child.stdin.take()
-        && !stdin_payload.is_empty()
-    {
-        let _ = stdin.write_all(stdin_payload.as_bytes());
-    }
+    let stdin_handle = child.stdin.take().map(|mut stdin| {
+        let payload = stdin_payload.as_bytes().to_vec();
+        thread::spawn(move || {
+            if !payload.is_empty() {
+                let _ = stdin.write_all(&payload);
+            }
+            drop(stdin);
+        })
+    });
 
     let (stdout_handle, stderr_handle) = (
         spawn_pipe_reader(child.stdout.take()),
         spawn_pipe_reader(child.stderr.take()),
     );
-    let deadline = Instant::now() + timeout;
+    let clamped = timeout.clamp(
+        Duration::from_millis(MIN_EXTERNAL_TIMEOUT_MS),
+        Duration::from_millis(MAX_EXTERNAL_TIMEOUT_MS),
+    );
+    let deadline = Instant::now()
+        .checked_add(clamped)
+        .unwrap_or_else(Instant::now);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
@@ -569,18 +621,132 @@ fn run_subprocess_with_timeout(
         }
     };
     match status {
-        Ok(status) => Ok(SubprocessOutput {
-            exit_code: status.code(),
-            stdout: stdout_handle.join().unwrap_or_default(),
-            stderr: stderr_handle.join().unwrap_or_default(),
-        }),
+        Ok(status) => {
+            if let Some(h) = stdin_handle {
+                let _ = h.join();
+            }
+            Ok(SubprocessOutput {
+                exit_code: status.code(),
+                stdout: stdout_handle.join().unwrap_or_default(),
+                stderr: stderr_handle.join().unwrap_or_default(),
+            })
+        }
         Err(err) => {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = stdout_handle.join();
-            let _ = stderr_handle.join();
             Err(err)
         }
+    }
+}
+
+fn term_is_model_evaluable(term: &Term) -> bool {
+    match term {
+        Term::ConstBool(_) | Term::ConstInt(_) | Term::Var(_) => true,
+        Term::Not(a) => term_is_model_evaluable(a),
+        Term::And(xs) | Term::Or(xs) | Term::Add(xs) => xs.iter().all(term_is_model_evaluable),
+        Term::Implies(a, b)
+        | Term::Eq(a, b)
+        | Term::Lt(a, b)
+        | Term::Le(a, b)
+        | Term::Sub(a, b)
+        | Term::Mul(a, b) => term_is_model_evaluable(a) && term_is_model_evaluable(b),
+        Term::Ite(c, t, e) => {
+            term_is_model_evaluable(c) && term_is_model_evaluable(t) && term_is_model_evaluable(e)
+        }
+        Term::Select(_, _) | Term::Store(_, _, _) => false,
+    }
+}
+
+fn tokenize_smt2_model(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+        } else if b == b';' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if b == b'(' || b == b')' {
+            tokens.push((b as char).to_string());
+            i += 1;
+        } else if b == b'|' {
+            let start = i + 1;
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'|' {
+                i += 1;
+            }
+            tokens.push(text[start..i.min(bytes.len())].to_string());
+            if i < bytes.len() {
+                i += 1;
+            }
+        } else {
+            let start = i;
+            while i < bytes.len()
+                && !bytes[i].is_ascii_whitespace()
+                && bytes[i] != b'('
+                && bytes[i] != b')'
+            {
+                i += 1;
+            }
+            tokens.push(text[start..i].to_string());
+        }
+    }
+    tokens
+}
+
+fn parse_smt2_model(text: &str) -> Option<Model> {
+    let tokens = tokenize_smt2_model(text);
+    let mut model = Model::default();
+    let mut i = 0;
+    while i + 6 < tokens.len() {
+        if tokens[i] == "("
+            && tokens[i + 1] == "define-fun"
+            && tokens[i + 3] == "("
+            && tokens[i + 4] == ")"
+        {
+            let name = &tokens[i + 2];
+            let sort = &tokens[i + 5];
+            if sort == "Bool" {
+                match tokens[i + 6].as_str() {
+                    "true" => {
+                        model.bools.insert(name.clone(), true);
+                        i += 7;
+                        continue;
+                    }
+                    "false" => {
+                        model.bools.insert(name.clone(), false);
+                        i += 7;
+                        continue;
+                    }
+                    _ => {}
+                }
+            } else if sort == "Int" {
+                if tokens[i + 6] == "("
+                    && i + 9 < tokens.len()
+                    && tokens[i + 7] == "-"
+                    && tokens[i + 9] == ")"
+                    && let Ok(mag) = tokens[i + 8].parse::<i128>()
+                    && let Ok(val) = i64::try_from(-mag)
+                {
+                    model.ints.insert(name.clone(), val);
+                    i += 10;
+                    continue;
+                } else if let Ok(val) = tokens[i + 6].parse::<i64>() {
+                    model.ints.insert(name.clone(), val);
+                    i += 7;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    if model.bools.is_empty() && model.ints.is_empty() {
+        None
+    } else {
+        Some(model)
     }
 }
 

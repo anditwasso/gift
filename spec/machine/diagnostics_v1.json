@@ -1,8 +1,8 @@
 {
   "schema_version": "gift-diagnostics-v1",
-  "total_codes": 112,
-  "error_count": 109,
-  "warning_count": 3,
+  "total_codes": 185,
+  "error_count": 177,
+  "warning_count": 8,
   "diagnostics": {
     "E-ABI-LINEAR-ZST-FORBIDDEN": {
       "severity": "error",
@@ -19,10 +19,20 @@
       "subsystem": "02_types",
       "summary": "Ambiguous `.len()` on string; must specify `.byte_len()` or `.char_count()`."
     },
+    "E-CAP-BUDGET-EXCEEDED": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Type or operation exceeded declared capability budget."
+    },
     "E-CAP-NO-CODEC": {
       "severity": "error",
       "subsystem": "02_types",
       "summary": "Type requires `Codec` capability for wire/persistence boundary."
+    },
+    "E-CAP-NOT-COPY": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Type does not satisfy the `Copy` capability bound."
     },
     "E-CAP-NOT-PERSISTED": {
       "severity": "error",
@@ -33,6 +43,101 @@
       "severity": "error",
       "subsystem": "02_types",
       "summary": "Type lacks `Send` capability across concurrency boundary."
+    },
+    "E-CAP-PERSISTED-INVARIANT": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Persisted type violates deterministic serialization or schema-evolution invariant."
+    },
+    "E-CGN-P1-CONST-FN-MISSED": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Pure compile-time evaluable function missed `const fn` emission in Rust-0 audit."
+    },
+    "E-CGN-P1-ENUM-REPR": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted enum missing explicit deterministic `#[repr(...)]` attribute."
+    },
+    "E-CGN-P1-ERROR-NOSTD": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Zone A `#![no_std]` codegen referenced `std::error::Error` instead of `core::error::Error`."
+    },
+    "E-CGN-P1-INCOMPLETE-STUB": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 artifact contains an incomplete `todo!()` or `unimplemented!()` stub."
+    },
+    "E-CGN-P1-INTERMEDIATE-VEC": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Zero-alloc Zone A codegen allocated an intermediate heap `Vec`."
+    },
+    "E-CGN-P1-LAYOUT-CONTRACT": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 struct layout drifted from `GFABI1` size/alignment contract."
+    },
+    "E-CGN-P1-LINEAR-SCAN": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Codegen emitted prohibited O(n) linear scan where indexed/bounded lookup is required."
+    },
+    "E-CGN-P1-NONDET-HASH": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 code uses non-deterministic `HashMap`/`HashSet` instead of `BTreeMap`/`BTreeSet`."
+    },
+    "E-CGN-P1-PEDANTIC-ATTR": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 module missing required pedantic/safety lint attributes."
+    },
+    "E-CGN-P1-REDUNDANT-CLONE": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 code performs redundant `.clone()` on a `Copy` or uniquely owned value."
+    },
+    "E-CGN-P1-SUPPRESSED-WARNING": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 artifact contains forbidden `#[allow(warnings)]` suppression."
+    },
+    "E-CGN-P1-TRANSMUTE": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 artifact contains forbidden `mem::transmute` call."
+    },
+    "E-CGN-P1-UNBALANCED-RUST": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 source has unbalanced braces, brackets, or parentheses."
+    },
+    "E-CGN-P1-UNSAFE": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Zone A/B Rust-0 module violates `#![forbid(unsafe_code)]`."
+    },
+    "E-CGN-P1-UNSAFE-BLOCK": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 code contains an unauthorized `unsafe { ... }` block."
+    },
+    "E-CGN-P1-UNWRAP-PANIC": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Emitted Rust-0 code contains panicking `.unwrap()` or `.expect()` call."
+    },
+    "E-CGN-ZONEC-TAINT-BOUNDARY": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Zone C FFI boundary missing ingress taint validation guard."
+    },
+    "E-CGN-ZONEC-UNWIND-POLICY": {
+      "severity": "error",
+      "subsystem": "05_codegen",
+      "summary": "Zone C FFI boundary missing panic-containment unwind firewall."
     },
     "E-COH-CYCLE": {
       "severity": "error",
@@ -89,6 +194,16 @@
       "subsystem": "04_decide",
       "summary": "`decide` obligation is unsatisfiable."
     },
+    "E-DIST-CALM-VIOLATION": {
+      "severity": "error",
+      "subsystem": "07_distributed",
+      "summary": "Non-monotonic operation violates CALM distributed consistency barrier."
+    },
+    "E-EFF-CPS-IN-NONCPS": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "CPS/resumable effect invoked outside CPS-capable context."
+    },
     "E-EFF-LINEAR-MULTISHOT": {
       "severity": "error",
       "subsystem": "02_effects",
@@ -103,6 +218,26 @@
       "severity": "error",
       "subsystem": "02_effects",
       "summary": "Zone A function failed structural termination check."
+    },
+    "E-EFF-ROW-MISMATCH": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Function or handler effect row does not match declared effect signature."
+    },
+    "E-EFF-UNDECLARED": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Effect performed without declaration in function signature or enclosing handler."
+    },
+    "E-FMT-SYNTAX": {
+      "severity": "error",
+      "subsystem": "01_parser",
+      "summary": "Formatter refused to format source containing syntax errors."
+    },
+    "E-FUEL-EXHAUSTED": {
+      "severity": "error",
+      "subsystem": "07_runtime",
+      "summary": "Deterministic execution exhausted its configured step/fuel budget."
     },
     "E-GFC3-BAD-HEADER": {
       "severity": "error",
@@ -164,6 +299,21 @@
       "subsystem": "01_lexer",
       "summary": "Legacy `@` attribute sigil is forbidden in Gift v1.0 surface syntax."
     },
+    "E-LEX-INVALID-IDENT": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Identifier violates ASCII/NFC lexical rules or reserved bitwidth syntax."
+    },
+    "E-LEX-INVALID-LITERAL": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Malformed numeric, radix, exponent, or string literal."
+    },
+    "E-LEX-INVALID-NUMBER": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Malformed numeric literal in lexer input."
+    },
     "E-LEX-NO-AT": {
       "severity": "error",
       "subsystem": "01_lexer",
@@ -183,6 +333,16 @@
       "severity": "error",
       "subsystem": "01_lexer",
       "summary": "Explicit `;` statement separator prohibited; ASI via VS only."
+    },
+    "E-LEX-UNEXPECTED-CHAR": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Unexpected or invalid character encountered by lexer."
+    },
+    "E-LEX-UNTERMINATED-STRING": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Unterminated string literal reached end of line or file."
     },
     "E-LIC-FORBIDDEN": {
       "severity": "error",
@@ -228,6 +388,16 @@
       "severity": "error",
       "subsystem": "03_memory",
       "summary": "Linear value left unconsumed on early return/`?`/`break` path."
+    },
+    "E-MEM-LINEAR-ISO-CLEANUP": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Tier L-Iso linear resource registered a non-total or asynchronous cleanup handler."
+    },
+    "E-MEM-LINEAR-LEAK": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Strict linear (`Box1`) resource left unconsumed on normal exit."
     },
     "E-MEM-LINEAR-SPLIT-STATE": {
       "severity": "error",
@@ -314,6 +484,11 @@
       "subsystem": "05_ct",
       "summary": "Secret value flows into observable timing, memory-access, or I/O sink."
     },
+    "E-OBS-UNBOUNDED-CARDINALITY": {
+      "severity": "error",
+      "subsystem": "05_obs",
+      "summary": "Observability metric/label has unbounded cardinality."
+    },
     "E-PKG-CAP-ESCAPE": {
       "severity": "error",
       "subsystem": "08_pkg",
@@ -329,6 +504,11 @@
       "subsystem": "08_pkg",
       "summary": "Cyclic package or module dependency detected in workspace graph."
     },
+    "E-PKG-DIAMOND-CONFLICT": {
+      "severity": "error",
+      "subsystem": "08_pkg",
+      "summary": "Incompatible diamond dependency versions in package graph."
+    },
     "E-PKG-EFFECT-MISMATCH": {
       "severity": "error",
       "subsystem": "08_pkg",
@@ -343,6 +523,51 @@
       "severity": "error",
       "subsystem": "02_ports",
       "summary": "`port` interface is not object-safe."
+    },
+    "E-REC-COMPENSATE-NON-IDEMPOTENT": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R2 violated: compensator action is not idempotent."
+    },
+    "E-REC-FORBIDDEN-AUTO-RETRY": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R3 violated: Retry must never intercept `Cancel` or `Halt`."
+    },
+    "E-REC-IDEMPOTENCY-KEY-EPOCH": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R8 violated: idempotency key derives from `code_epoch`."
+    },
+    "E-REC-INVALID-NESTING": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R6 violated: forbidden combinator nesting in 6x6 recovery matrix."
+    },
+    "E-REC-NESTED-COMPENSATE": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R5 violated: nested `Compensate(Compensate)` breaks flat LIFO rollback."
+    },
+    "E-REC-NON-MONOTONIC-DEADLINE": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R4 violated: timeout uses non-monotonic clock, zero duration, or exceeds outer deadline."
+    },
+    "E-REC-RETRY-NON-IDEMPOTENT": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R1 violated: cannot retry non-idempotent operation without idempotency key."
+    },
+    "E-REC-TX-IN-PARALLEL": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R8 violated: compensatable transaction inside uncoordinated parallel fan-out."
+    },
+    "E-REC-UNBOUNDED-RECURSION": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Recovery Law R7 violated: retry attempt count outside `1..=1024` or nested `Retry(Retry)`."
     },
     "E-REGR-ORPHAN": {
       "severity": "error",
@@ -369,6 +594,16 @@
       "subsystem": "02_secret",
       "summary": "Secret-dependent program counter / branch cannot persist."
     },
+    "E-SEC-SECRET-LEAKAGE": {
+      "severity": "error",
+      "subsystem": "02_secret",
+      "summary": "Secret value leaked into non-secret sink, interpolation, or log."
+    },
+    "E-SEC-TAINT-UNVALIDATED-INGRESS": {
+      "severity": "error",
+      "subsystem": "02_secret",
+      "summary": "Unvalidated external ingress data reached privileged sink."
+    },
     "E-STAR11-COUPLING": {
       "severity": "error",
       "subsystem": "09_star11",
@@ -388,6 +623,16 @@
       "severity": "error",
       "subsystem": "01_syntax",
       "summary": "Chained assignment (`a = b = c`) prohibited."
+    },
+    "E-SYN-EMPTY": {
+      "severity": "error",
+      "subsystem": "01_parser",
+      "summary": "Empty source input provided where a Gift module or expression was expected."
+    },
+    "E-SYN-EXPECTED-ITEM": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "Expected top-level declaration or structural syntax item."
     },
     "E-SYN-FORBIDDEN-BLOCK-COMMENT": {
       "severity": "error",
@@ -414,6 +659,16 @@
       "subsystem": "01_syntax",
       "summary": "`break` or `continue` used outside an enclosing `for` loop."
     },
+    "E-SYN-MAX-DEPTH": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "Parser AST/expression nesting exceeded deterministic recursion limit."
+    },
+    "E-SYN-MAX-NESTING-DEPTH": {
+      "severity": "error",
+      "subsystem": "01_parser",
+      "summary": "Delimiter nesting depth exceeded lexer/ASI safety limit."
+    },
     "E-SYN-NO-MACRO": {
       "severity": "error",
       "subsystem": "01_syntax",
@@ -428,6 +683,21 @@
       "severity": "error",
       "subsystem": "01_syntax",
       "summary": "`unsafe` keyword prohibited in Gift Core."
+    },
+    "E-SYN-PARSE": {
+      "severity": "error",
+      "subsystem": "01_parser",
+      "summary": "Syntax error encountered while parsing Gift source."
+    },
+    "E-SYN-UNEXPECTED-TOKEN": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "Unexpected token encountered during LL(1) parsing."
+    },
+    "E-SYN-UNMATCHED-DELIM": {
+      "severity": "error",
+      "subsystem": "01_parser",
+      "summary": "Unmatched closing or unclosed delimiter in virtual-semicolon (ASI) stream."
     },
     "E-SYN-WILDCARD-IMPORT": {
       "severity": "error",
@@ -464,10 +734,20 @@
       "subsystem": "05_runtime",
       "summary": "Wall-clock time used in deterministic deadline context."
     },
+    "E-TYP-001": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "General type error / type mismatch in surface type checker."
+    },
     "E-TYP-AMBIGUOUS": {
       "severity": "error",
       "subsystem": "02_types",
       "summary": "Ambiguous type inference requires explicit annotation."
+    },
+    "E-TYP-ARITY-MISMATCH": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Call or type constructor argument count does not match declaration."
     },
     "E-TYP-BREAK-MIX": {
       "severity": "error",
@@ -479,25 +759,70 @@
       "subsystem": "02_types",
       "summary": "Type inference or monomorphization exceeded deterministic complexity budget."
     },
+    "E-TYP-MISMATCH": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Expression type does not match expected type."
+    },
+    "E-TYP-MISSING-FIELD": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Required record/struct field missing in initializer or pattern."
+    },
+    "E-TYP-NON-EXHAUSTIVE": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Pattern match does not cover all reachable variants."
+    },
     "E-TYP-POLY-RECURSION": {
       "severity": "error",
       "subsystem": "02_types",
       "summary": "Polymorphic recursion without explicit rank annotation."
+    },
+    "E-TYP-UNKNOWN-IDENT": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Unresolved identifier, method, or type name in scope."
     },
     "E-UPG-IDEMPOTENCY-EPOCH": {
       "severity": "error",
       "subsystem": "05_runtime",
       "summary": "Idempotency key epoch mismatch during replay/upgrade."
     },
+    "E-VER-CONTRADICTION": {
+      "severity": "error",
+      "subsystem": "06_verify",
+      "summary": "Contract premises or assertions are mutually contradictory (vacuous truth)."
+    },
+    "E-VER-COUNTEREXAMPLE": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "Verifier produced a concrete counterexample refuting obligation."
+    },
     "E-VER-EVIDENCE-LAUNDERING": {
       "severity": "error",
       "subsystem": "06_verify",
       "summary": "Attempted to upgrade Unproved/Runtime evidence to Proven without Wall 2 receipt."
     },
+    "E-VER-INDEX-UNPROVED": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "Slice/array index or nonlinear invariant could not be proved in bounds."
+    },
     "E-VER-LAUNDER": {
       "severity": "error",
       "subsystem": "06_tcb",
       "summary": "Attempted proof/verdict laundering across Zone boundary."
+    },
+    "E-VER-LOOP-BOUND": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "Loop termination measure or iteration bound could not be proved."
+    },
+    "E-VER-TIMEOUT": {
+      "severity": "error",
+      "subsystem": "06_tcb",
+      "summary": "Verification solver exceeded deterministic time/fuel budget."
     },
     "E-VER-WALLCLOCK-BANNED": {
       "severity": "error",
@@ -534,6 +859,21 @@
       "subsystem": "02_visibility",
       "summary": "Access to private module item outside defining scope."
     },
+    "E-WASM-BOUNDS": {
+      "severity": "error",
+      "subsystem": "08_toolchain",
+      "summary": "Wasm guest/host ABI buffer slice exceeded linear-memory bounds."
+    },
+    "E-WASM-RPC": {
+      "severity": "error",
+      "subsystem": "08_toolchain",
+      "summary": "Malformed or unsupported JSON-RPC request in Wasm browser client."
+    },
+    "E-WASM-UTF8": {
+      "severity": "error",
+      "subsystem": "08_toolchain",
+      "summary": "Invalid UTF-8 byte sequence crossed the Wasm guest/host ABI boundary."
+    },
     "E-ZONE-BOUNDARY": {
       "severity": "error",
       "subsystem": "02_zones",
@@ -549,15 +889,40 @@
       "subsystem": "02_zones",
       "summary": "Pointer-to-integer cast (`ptr2int`) forbidden outside Zone C."
     },
+    "W-DEAD-CODE": {
+      "severity": "warning",
+      "subsystem": "02_types",
+      "summary": "Unreachable or dead code detected after control-flow termination."
+    },
     "W-DECIDE-AMBIGUOUS": {
       "severity": "warning",
       "subsystem": "04_decide",
       "summary": "Non-strict `decide` encountered ambiguous solution."
     },
+    "W-LIFT-FLOAT-TO-DECIMAL": {
+      "severity": "warning",
+      "subsystem": "02_types",
+      "summary": "Floating-point literal implicitly lifted to exact Decimal representation."
+    },
     "W-MEM-FALSE-SHARING": {
       "severity": "warning",
       "subsystem": "03_memory",
       "summary": "Adjacent atomic/mutable fields may suffer cache-line false sharing."
+    },
+    "W-MONO-QUOTA": {
+      "severity": "warning",
+      "subsystem": "02_mono",
+      "summary": "Monomorphization specialization count approaching configured quota."
+    },
+    "W-OWN-LAYOUT-WIDENED": {
+      "severity": "warning",
+      "subsystem": "03_memory",
+      "summary": "Struct or enum memory layout widened due to alignment or ownership padding."
+    },
+    "W-PAT-REDUNDANT": {
+      "severity": "warning",
+      "subsystem": "02_types",
+      "summary": "Match arm or pattern is unreachable/redundant."
     },
     "W-SEC-TERMINATION-CHANNEL": {
       "severity": "warning",

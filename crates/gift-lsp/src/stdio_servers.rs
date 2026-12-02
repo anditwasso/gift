@@ -79,6 +79,14 @@ pub fn serve_lsp<R: BufRead, W: Write>(
                         ("textDocumentSync", JsonVal::Int(1)),
                         ("hoverProvider", JsonVal::Bool(true)),
                         ("definitionProvider", JsonVal::Bool(true)),
+                        ("documentSymbolProvider", JsonVal::Bool(true)),
+                        (
+                            "signatureHelpProvider",
+                            obj([
+                                ("triggerCharacters", JsonVal::Array(vec![s("("), s(",")])),
+                                ("retriggerCharacters", JsonVal::Array(vec![s(",")])),
+                            ]),
+                        ),
                         ("documentFormattingProvider", JsonVal::Bool(true)),
                         ("inlayHintProvider", JsonVal::Bool(true)),
                     ]);
@@ -128,12 +136,16 @@ pub fn serve_lsp<R: BufRead, W: Write>(
                 let res = word_at(index, params)
                     .and_then(|w| index.goto_definition(&w))
                     .map_or(JsonVal::Null, |sym| {
-                        let len = i64::try_from(sym.name.len()).unwrap_or(0);
                         obj([
                             ("uri", s(&sym.uri)),
                             (
                                 "range",
-                                lsp_range(i64::from(sym.line), 0, i64::from(sym.line), len),
+                                lsp_range(
+                                    i64::from(sym.line),
+                                    i64::from(sym.col_utf16),
+                                    i64::from(sym.line),
+                                    i64::from(sym.end_col_utf16),
+                                ),
                             ),
                         ])
                     });
@@ -186,6 +198,14 @@ pub fn serve_lsp<R: BufRead, W: Write>(
             #[cfg(feature = "industrial-lsp")]
             "textDocument/semanticTokens/full" => {
                 id.map(|req_id| dispatch_semantic_tokens(req_id, index, params))
+            }
+            #[cfg(feature = "industrial-lsp")]
+            "textDocument/documentSymbol" => {
+                id.map(|req_id| dispatch_document_symbol(req_id, index, params))
+            }
+            #[cfg(feature = "industrial-lsp")]
+            "textDocument/signatureHelp" => {
+                id.map(|req_id| dispatch_signature_help(req_id, index, params))
             }
             "textDocument/inlayHint" => id.map(|req_id| {
                 let uri = extract_text_doc_uri(params).unwrap_or("");
@@ -366,6 +386,38 @@ fn dispatch_semantic_tokens(
     };
     let tokens = crate::ide_features::semantic_tokens_full(index, uri);
     to_json_val(req_id, &tokens)
+}
+
+#[cfg(feature = "industrial-lsp")]
+fn dispatch_document_symbol(
+    req_id: JsonVal,
+    index: &WorkspaceIndex,
+    params: Option<&JsonVal>,
+) -> JsonVal {
+    let Some(uri) = extract_text_doc_uri(params) else {
+        return json_rpc_error(req_id, ERR_INVALID_PARAMS, "Missing textDocument.uri");
+    };
+    let syms = crate::ide_features::document_symbols(index, uri);
+    to_json_val(req_id, &syms)
+}
+
+#[cfg(feature = "industrial-lsp")]
+fn dispatch_signature_help(
+    req_id: JsonVal,
+    index: &WorkspaceIndex,
+    params: Option<&JsonVal>,
+) -> JsonVal {
+    let Some((uri, pos)) = extract_text_doc_position(params) else {
+        return json_rpc_error(
+            req_id,
+            ERR_INVALID_PARAMS,
+            "Missing textDocument or position",
+        );
+    };
+    match crate::ide_features::signature_help(index, uri, &pos) {
+        Some(help) => to_json_val(req_id, &help),
+        None => json_rpc_result(req_id, JsonVal::Null),
+    }
 }
 
 #[cfg(feature = "industrial-lsp")]
@@ -592,16 +644,29 @@ fn publish_diagnostics<W: Write>(
         .iter()
         .map(|d| {
             #[cfg(feature = "industrial-lsp")]
-            if let Ok(raw) =
-                crate::json_rpc::encode_lsp_diagnostic_json(d.line, 0, &d.message, &d.code)
-                && let Ok(val) = parse_json(&raw)
+            if let Ok(raw) = crate::json_rpc::encode_lsp_diagnostic_range_json(
+                d.line,
+                d.col_utf16,
+                d.end_line,
+                d.end_col_utf16,
+                d.severity,
+                &d.message,
+                &d.code,
+            ) && let Ok(val) = parse_json(&raw)
             {
                 return val;
             }
-            let line = i64::from(d.line);
             obj([
-                ("range", lsp_range(line, 0, line, 1)),
-                ("severity", JsonVal::Int(1)),
+                (
+                    "range",
+                    lsp_range(
+                        i64::from(d.line),
+                        i64::from(d.col_utf16),
+                        i64::from(d.end_line),
+                        i64::from(d.end_col_utf16),
+                    ),
+                ),
+                ("severity", JsonVal::Int(i64::from(d.severity))),
                 ("code", s(&d.code)),
                 ("source", s("gift-lsp")),
                 ("message", s(&d.message)),

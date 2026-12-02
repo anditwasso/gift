@@ -494,6 +494,7 @@ impl LinearForm {
 
 struct State {
     terms: [TermNode; CAP_TERMS],
+    inferred_sorts: [u8; CAP_TERMS],
     term_count: usize,
     consts: [I256; CAP_CONSTS],
     const_count: usize,
@@ -510,6 +511,7 @@ impl State {
     const fn new() -> Self {
         Self {
             terms: [TermNode::BoolConst(false); CAP_TERMS],
+            inferred_sorts: [0xFF; CAP_TERMS],
             term_count: 0,
             consts: [I256::ZERO; CAP_CONSTS],
             const_count: 0,
@@ -670,10 +672,37 @@ impl State {
         }
     }
 
-    fn require_sort(&self, tid: u32, expected: u8) -> Result<(), Gfc3Error> {
-        match self.term_sort(tid) {
-            Some(s) if s != expected => Err(Gfc3Error::InvalidSort(s)),
-            _ => Ok(()),
+    fn effective_sort(&self, tid: u32) -> Option<u8> {
+        if let Some(s) = self.term_sort(tid) {
+            return Some(s);
+        }
+        self.inferred_sorts
+            .get(tid as usize)
+            .copied()
+            .filter(|&s| s != 0xFF)
+    }
+
+    fn require_sort(&mut self, tid: u32, expected: u8) -> Result<(), Gfc3Error> {
+        if let Some(s) = self.term_sort(tid) {
+            return if s == expected {
+                Ok(())
+            } else {
+                Err(Gfc3Error::InvalidSort(s))
+            };
+        }
+        // `App` and `AdtProj` lack inline sort tags in Section 1; latch their
+        // first constrained sort and fail closed on any conflicting sort use.
+        let slot = self
+            .inferred_sorts
+            .get_mut(tid as usize)
+            .ok_or(Gfc3Error::TermCycleOrOob)?;
+        if *slot == 0xFF {
+            *slot = expected;
+            Ok(())
+        } else if *slot == expected {
+            Ok(())
+        } else {
+            Err(Gfc3Error::InvalidSort(*slot))
         }
     }
 
@@ -799,7 +828,15 @@ impl State {
                     self.require_sort(a, 0)?;
                     TermNode::Not(a)
                 }
-                TERM_EQ => TermNode::Eq(read_child(cur)?, read_child(cur)?),
+                TERM_EQ => {
+                    let (a, b) = (read_child(cur)?, read_child(cur)?);
+                    if let Some(sa) = self.effective_sort(a) {
+                        self.require_sort(b, sa)?;
+                    } else if let Some(sb) = self.effective_sort(b) {
+                        self.require_sort(a, sb)?;
+                    }
+                    TermNode::Eq(a, b)
+                }
                 TERM_LE => {
                     let (a, b) = (read_child(cur)?, read_child(cur)?);
                     self.require_sort(a, 1)?;
@@ -1523,7 +1560,7 @@ impl State {
         fuel: &mut u64,
         res_cons_mask: &mut u8,
     ) -> Result<(), Gfc3Error> {
-        if sub5 == 0 || (sub5 & !0x07) != 0 {
+        if !matches!(sub5, 0x01 | 0x02 | 0x04) {
             return Err(Gfc3Error::InvalidStepSub5(sub5));
         }
         let mut in_terms = [0u32; CAP_STEP_LITS];
@@ -1550,21 +1587,26 @@ impl State {
         self.accumulate_linear(lhs, I256::ONE, &mut lf, fuel)?;
         self.accumulate_linear(rhs, I256::NEG_ONE, &mut lf, fuel)?;
         // Subtract expected obligation so `lf - target == const >= 0` proves `target <= lf <= 0`.
-        if sub5 == 0x01 {
-            self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
-        } else if (sub5 & 0x02) != 0 {
-            for &t in out_terms.iter().take(out_count) {
-                self.accumulate_linear(t, I256::NEG_ONE, &mut lf, fuel)?;
+        match sub5 {
+            0x01 => {
+                self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
             }
-            for &t in in_terms.iter().take(in_count) {
-                self.accumulate_linear(t, I256::ONE, &mut lf, fuel)?;
+            0x02 => {
+                for &t in out_terms.iter().take(out_count) {
+                    self.accumulate_linear(t, I256::NEG_ONE, &mut lf, fuel)?;
+                }
+                for &t in in_terms.iter().take(in_count) {
+                    self.accumulate_linear(t, I256::ONE, &mut lf, fuel)?;
+                }
+                self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
             }
-            self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
-        } else {
-            for &t in out_terms.iter().take(out_count) {
-                self.accumulate_linear(t, I256::NEG_ONE, &mut lf, fuel)?;
+            0x04 => {
+                for &t in out_terms.iter().take(out_count) {
+                    self.accumulate_linear(t, I256::NEG_ONE, &mut lf, fuel)?;
+                }
+                self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
             }
-            self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
+            _ => return Err(Gfc3Error::InvalidStepSub5(sub5)),
         }
         if !lf.all_vars_zero() || lf.constant.is_neg() {
             return Err(Gfc3Error::ResConsFailed);

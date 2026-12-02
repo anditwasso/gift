@@ -121,6 +121,13 @@ impl GenerationalArena {
         self.resolve_slot(handle).is_ok()
     }
 
+    /// Returns `true` if `handle` currently points to a live [`AllocKind::Secret`] allocation.
+    #[must_use]
+    pub fn is_secret(&self, handle: ArenaHandle) -> bool {
+        self.resolve_slot(handle)
+            .is_ok_and(|slot| slot.kind == AllocKind::Secret)
+    }
+
     /// Allocates a zero-initialized buffer of `size` bytes with the given [`AllocKind`].
     ///
     /// # Errors

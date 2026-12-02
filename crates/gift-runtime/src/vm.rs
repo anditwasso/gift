@@ -440,6 +440,9 @@ pub struct UpqVm {
     /// Optional UTF-8 symbol/string table resolved by [`OpCode::ConstSym`] and
     /// [`BuiltinIntrinsic::WriteStdout`].
     pub sym_table: Vec<String>,
+    /// Optional module `.rodata` byte buffer resolved by packed `(len << 32) | offset`
+    /// descriptors in [`BuiltinIntrinsic::WriteStdout`].
+    pub rodata: Vec<u8>,
 }
 
 impl Default for UpqVm {
@@ -448,6 +451,7 @@ impl Default for UpqVm {
             gate: CapabilityGate::deny_all(),
             max_steps: DEFAULT_MAX_STEPS,
             sym_table: Vec::new(),
+            rodata: Vec::new(),
         }
     }
 }
@@ -503,6 +507,19 @@ impl UpqVm {
     #[must_use]
     pub fn sym_table(&self) -> &[String] {
         &self.sym_table
+    }
+
+    /// Builder helper attaching a module `.rodata` byte buffer for UTF-8 slice resolution.
+    #[must_use]
+    pub fn with_rodata(mut self, rodata: Vec<u8>) -> Self {
+        self.rodata = rodata;
+        self
+    }
+
+    /// Returns the currently attached module `.rodata` byte buffer.
+    #[must_use]
+    pub fn rodata(&self) -> &[u8] {
+        &self.rodata
     }
 
     /// Executes `module`'s entry function (`entry_fn_id`, falling back to `"main"`).
@@ -712,6 +729,83 @@ impl UpqVm {
                                 _ => i64::from(node.a as i32),
                             };
                         }
+                        OpCode::ConstFloat => {
+                            let raw_bits = match node.meta_decoded().operand_enc() {
+                                OperandEnc::Imm64 => node.imm64().unwrap_or(0),
+                                _ => (u64::from(node.b) << 32) | u64::from(node.a),
+                            };
+                            values[idx] = canonical_f64_bits(f64::from_bits(raw_bits));
+                        }
+                        OpCode::SExt => {
+                            let v = read_val(&values, node.a)?;
+                            values[idx] = match node.b {
+                                8 => i64::from(v as i8),
+                                16 => i64::from(v as i16),
+                                32 => i64::from(v as i32),
+                                _ => v,
+                            };
+                        }
+                        OpCode::ZExt => {
+                            let v = read_val(&values, node.a)?;
+                            values[idx] = match node.b {
+                                8 => i64::from(v as u8),
+                                16 => i64::from(v as u16),
+                                32 => i64::from(v as u32),
+                                _ => v,
+                            };
+                        }
+                        OpCode::Trunc => {
+                            let v = read_val(&values, node.a)?;
+                            values[idx] = match node.b {
+                                8 => v & 0xFF,
+                                16 => v & 0xFFFF,
+                                32 => v & 0xFFFF_FFFF,
+                                _ => v,
+                            };
+                        }
+                        OpCode::BitCast => values[idx] = read_val(&values, node.a)?,
+                        OpCode::IntToFloat => {
+                            values[idx] = canonical_f64_bits(read_val(&values, node.a)? as f64);
+                        }
+                        OpCode::FloatToInt => {
+                            let f = decode_f64(read_val(&values, node.a)?);
+                            if !f.is_finite() || f < (i64::MIN as f64) || f >= ((1u64 << 63) as f64)
+                            {
+                                return Err(VmError::IntOverflow);
+                            }
+                            values[idx] = f as i64;
+                        }
+                        OpCode::FAdd
+                        | OpCode::FSub
+                        | OpCode::FMul
+                        | OpCode::FDiv
+                        | OpCode::FRem => {
+                            let (lhs, rhs) = (
+                                decode_f64(read_val(&values, node.a)?),
+                                decode_f64(read_val(&values, node.b)?),
+                            );
+                            let res = match op {
+                                OpCode::FAdd => lhs + rhs,
+                                OpCode::FSub => lhs - rhs,
+                                OpCode::FMul => lhs * rhs,
+                                OpCode::FDiv => lhs / rhs,
+                                _ => lhs % rhs,
+                            };
+                            values[idx] = canonical_f64_bits(res);
+                        }
+                        OpCode::FNeg => {
+                            values[idx] =
+                                canonical_f64_bits(-decode_f64(read_val(&values, node.a)?));
+                        }
+                        OpCode::FCmp => {
+                            let (lhs, rhs) = (
+                                decode_f64(read_val(&values, node.a)?),
+                                decode_f64(read_val(&values, node.b)?),
+                            );
+                            let pred =
+                                CmpPred::from_u32(node.c).ok_or(VmError::UnsupportedOp(node.op))?;
+                            values[idx] = i64::from(eval_fcmp(pred, lhs, rhs));
+                        }
                         OpCode::ConstBool => values[idx] = i64::from(node.a != 0),
                         OpCode::ConstSym => {
                             values[idx] = if node.b == 0 {
@@ -790,6 +884,38 @@ impl UpqVm {
                                 .copied()
                                 .ok_or(VmError::Trap(u16::MAX))?;
                         }
+                        OpCode::EnumNew => {
+                            let mut payload = decode_operands(
+                                cur_arena,
+                                &values,
+                                node,
+                                node.b,
+                                node.c,
+                                &[node.b, node.c],
+                            )?;
+                            let mut repr = Vec::with_capacity(1 + payload.len());
+                            repr.push(i64::from(node.a));
+                            repr.append(&mut payload);
+                            let h = i64::try_from(state.aggregates.len())
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            state.aggregates.push(repr);
+                            values[idx] = h;
+                        }
+                        OpCode::EnumTag => {
+                            let h = usize::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            let repr = state.aggregates.get(h).ok_or(VmError::Trap(u16::MAX))?;
+                            values[idx] = repr.first().copied().ok_or(VmError::Trap(u16::MAX))?;
+                        }
+                        OpCode::EnumPayload => {
+                            let h = usize::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            let repr = state.aggregates.get(h).ok_or(VmError::Trap(u16::MAX))?;
+                            let slot = 1usize
+                                .checked_add(node.b as usize)
+                                .ok_or(VmError::Trap(u16::MAX))?;
+                            values[idx] = repr.get(slot).copied().ok_or(VmError::Trap(u16::MAX))?;
+                        }
                         OpCode::Assert => {
                             if read_val(&values, node.a)? == 0 {
                                 let code = if node.b == 0 || node.b == NodeId::NONE.raw() {
@@ -813,6 +939,32 @@ impl UpqVm {
                             } else {
                                 node.c
                             });
+                            (prev_block, cur_block, branched) = (cur_block, target, true);
+                            break;
+                        }
+                        OpCode::Switch => {
+                            let scrut = read_val(&values, node.a)?;
+                            let target = match node.meta_decoded().operand_enc() {
+                                OperandEnc::ExtSlice => {
+                                    let table = cur_arena
+                                        .ext_slice(node.b, node.c)
+                                        .ok_or(VmError::Trap(u16::MAX))?;
+                                    let (default_blk, pairs) = if table.len() % 2 == 1 {
+                                        (BlockId(table[0]), &table[1..])
+                                    } else {
+                                        (BlockId(0), table)
+                                    };
+                                    let mut matched = default_blk;
+                                    for pair in pairs.as_chunks::<2>().0 {
+                                        if i64::from(pair[0] as i32) == scrut {
+                                            matched = BlockId(pair[1]);
+                                            break;
+                                        }
+                                    }
+                                    matched
+                                }
+                                _ => BlockId(if scrut == 0 { node.b } else { node.c }),
+                            };
                             (prev_block, cur_block, branched) = (cur_block, target, true);
                             break;
                         }
@@ -847,6 +999,7 @@ impl UpqVm {
                             if let Some(res) = try_exec_special_call(
                                 &self.gate,
                                 &self.sym_table,
+                                &self.rodata,
                                 module,
                                 callee_id,
                                 &call_args,
@@ -901,6 +1054,7 @@ impl UpqVm {
         if let Some(res) = try_exec_special_call(
             &self.gate,
             &self.sym_table,
+            &self.rodata,
             module,
             callee_id,
             call_args,
@@ -934,6 +1088,7 @@ fn lookup_binop(op: OpCode) -> Option<BinOpFn> {
 fn try_exec_special_call(
     gate: &CapabilityGate,
     sym_table: &[String],
+    rodata: &[u8],
     module: &UpqModule,
     callee_id: u64,
     call_args: &[i64],
@@ -942,7 +1097,7 @@ fn try_exec_special_call(
 ) -> Result<Option<i64>, VmError> {
     if let Some(sig) = module.find_sig_by_id(callee_id) {
         if let Some(intrinsic) = BuiltinIntrinsic::from_name(&sig.name) {
-            return exec_builtin(intrinsic, call_args, sym_table, state).map(Some);
+            return exec_builtin(intrinsic, call_args, sym_table, rodata, state).map(Some);
         }
         if sig.name.starts_with("std.") {
             check_capability(gate, &sig.name)?;
@@ -1012,6 +1167,32 @@ fn read_val(values: &[i64], raw_node_id: u32) -> Result<i64, VmError> {
         .get(id.index())
         .copied()
         .ok_or(VmError::Trap(u16::MAX))
+}
+
+#[inline]
+fn canonical_f64_bits(v: f64) -> i64 {
+    let bits = if v.is_nan() {
+        VmTypedValue::CANONICAL_QNAN_F64_BITS
+    } else {
+        v.to_bits()
+    };
+    i64::from_le_bytes(bits.to_le_bytes())
+}
+
+#[inline]
+fn decode_f64(raw: i64) -> f64 {
+    f64::from_bits(u64::from_le_bytes(raw.to_le_bytes()))
+}
+
+fn eval_fcmp(pred: CmpPred, lhs: f64, rhs: f64) -> bool {
+    match pred {
+        CmpPred::Eq => lhs == rhs,
+        CmpPred::Ne => lhs != rhs,
+        CmpPred::LtS | CmpPred::LtU => lhs < rhs,
+        CmpPred::LeS | CmpPred::LeU => lhs <= rhs,
+        CmpPred::GtS | CmpPred::GtU => lhs > rhs,
+        CmpPred::GeS | CmpPred::GeU => lhs >= rhs,
+    }
 }
 
 fn eval_icmp(pred: CmpPred, lhs: i64, rhs: i64) -> bool {
@@ -1101,6 +1282,7 @@ fn exec_builtin(
     intrinsic: BuiltinIntrinsic,
     args: &[i64],
     sym_table: &[String],
+    rodata: &[u8],
     state: &mut ExecState,
 ) -> Result<i64, VmError> {
     let val = args.first().copied().unwrap_or(0);
@@ -1110,7 +1292,21 @@ fn exec_builtin(
             Ok(0)
         }
         BuiltinIntrinsic::WriteStdout => {
-            if let Some(text) = usize::try_from(val).ok().and_then(|idx| sym_table.get(idx)) {
+            let raw = u64::from_le_bytes(val.to_le_bytes());
+            let offset = (raw & 0xFFFF_FFFF) as u32;
+            let len = (raw >> 32) as u32;
+            if !rodata.is_empty() && len > 0 {
+                const BOUNDS_FAULT: u16 = 0x0015;
+                let start = usize::try_from(offset).map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
+                let length = usize::try_from(len).map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
+                let end = start
+                    .checked_add(length)
+                    .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                let slice = rodata.get(start..end).ok_or(VmError::Trap(BOUNDS_FAULT))?;
+                let text = std::str::from_utf8(slice).map_err(|_| VmError::Trap(u16::MAX))?;
+                let _ = writeln!(state.stdout, "{text}");
+            } else if let Some(text) = usize::try_from(val).ok().and_then(|idx| sym_table.get(idx))
+            {
                 let _ = writeln!(state.stdout, "{text}");
             } else {
                 let _ = write!(state.stdout, "{val}");

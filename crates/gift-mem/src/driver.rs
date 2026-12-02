@@ -10,18 +10,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gift_ir::diag::{DiagCode, DiagSeverity, Diagnostic};
-use gift_ir::module::{IrFnSig, IrTypeInfo};
+use gift_ir::module::{IrFnSig, IrTypeInfo, UpqModule};
 use gift_ir::span::Span;
 use gift_ir::upq::{
     MultGrade, NodeFlags, NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode, ZoneTag,
 };
 
 use crate::nll::{
-    BasicBlock, BorrowCfg, BorrowChecker, BorrowError, BorrowKind, MAX_LOANS, Point, Stmt,
-    places_conflict,
+    BasicBlock, BorrowCfg, BorrowChecker, BorrowError, BorrowKind, MAX_LOANS, NllAnalysis, Point,
+    Stmt, places_conflict,
 };
 use crate::perceus::{CowClonePolicy, Uniqueness};
 use crate::place_trie::{Place, PlaceError, PlaceTrie};
+
+/// Maximum static stack frame footprint permitted in Zone A functions (16 KiB).
+pub const ZONE_A_MAX_STACK_BYTES: u32 = 16_384;
 
 /// Perceus mutation/reuse strategy selected at a source span.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -242,6 +245,7 @@ struct MemDriver<'a> {
     slot_places: BTreeMap<u32, Place>,
     uniqueness: BTreeMap<u32, Uniqueness>,
     point_to_node: BTreeMap<Point, usize>,
+    drop_reuse_points: Vec<(usize, Point, Place)>,
     diagnostics: Vec<Diagnostic>,
     emitted: BTreeSet<(u32, u32, u32, DiagCode)>,
     observability: ObservabilityProjection,
@@ -262,6 +266,7 @@ impl<'a> MemDriver<'a> {
             slot_places: BTreeMap::new(),
             uniqueness: BTreeMap::new(),
             point_to_node: BTreeMap::new(),
+            drop_reuse_points: Vec::new(),
             diagnostics: Vec::new(),
             emitted: BTreeSet::new(),
             observability: ObservabilityProjection {
@@ -291,18 +296,16 @@ impl<'a> MemDriver<'a> {
                         self.declared_slots.insert(node_id);
                         self.slot_places.insert(node_id, Place::local(node_id));
                         self.uniqueness.insert(node_id, Uniqueness::Unique);
-                        let fields = self
-                            .arena
-                            .types
-                            .get(node_idx)
-                            .copied()
-                            .and_then(|ty| {
-                                self.slot_types.insert(node_id, ty);
-                                self.lookup_type(ty)
-                            })
-                            .map_or(0, |info| info.field_count);
+                        let type_info = self.arena.types.get(node_idx).copied().and_then(|ty| {
+                            self.slot_types.insert(node_id, ty);
+                            self.lookup_type(ty)
+                        });
+                        let fields = type_info.map_or(0, |info| info.field_count);
                         let span = self.span_for_node(node_idx);
-                        let byte_size_estimate = fields.max(1).saturating_mul(8);
+                        let byte_size_estimate = type_info
+                            .map(|info| info.size_bytes)
+                            .filter(|&sz| sz > 0)
+                            .unwrap_or_else(|| fields.max(1).saturating_mul(8));
                         self.observability.total_stack_bytes_estimate = self
                             .observability
                             .total_stack_bytes_estimate
@@ -615,6 +618,8 @@ impl<'a> MemDriver<'a> {
                         self.record_stmt(blk.id, node_idx, &mut stmts, stmt);
                     }
                     if op == OpCode::DropReuse {
+                        let drop_point =
+                            Point::new(blk.id, index_to_u32(stmts.len().saturating_sub(1)));
                         let target_u = self
                             .uniqueness
                             .get(&place.root)
@@ -636,6 +641,7 @@ impl<'a> MemDriver<'a> {
                                     .to_string(),
                             )
                         };
+                        let decision_idx = self.observability.reuse_decisions.len();
                         self.observability
                             .reuse_decisions
                             .push(PerceusReuseDecision {
@@ -645,6 +651,10 @@ impl<'a> MemDriver<'a> {
                                 kind,
                                 reason,
                             });
+                        if self.declared_slots.contains(&place.root) {
+                            self.drop_reuse_points
+                                .push((decision_idx, drop_point, place));
+                        }
                     }
                 }
                 OpCode::Load => {
@@ -783,6 +793,24 @@ impl<'a> MemDriver<'a> {
             }
         }
         (stmts, checked)
+    }
+
+    fn refine_drop_reuse_with_nll(&mut self, nll: &NllAnalysis) {
+        for (decision_idx, point, place) in &self.drop_reuse_points {
+            let live_set = nll.live_loans_at(*point);
+            let has_nll_conflict = live_set.iter().any(|loan_id| {
+                nll.loans
+                    .get(loan_id.index())
+                    .is_some_and(|loan| places_conflict(&loan.place, place))
+            });
+            if has_nll_conflict
+                && let Some(dec) = self.observability.reuse_decisions.get_mut(*decision_idx)
+            {
+                dec.kind = PerceusReuseKind::CowFallback;
+                dec.reason = "DropReuse fell back to CowFallback due to cross-block live NLL loan"
+                    .to_string();
+            }
+        }
     }
 
     fn emit_nll_errors(&mut self, errors: &[BorrowError]) {
@@ -1029,8 +1057,27 @@ pub fn check_upq_function_mem(
     }
 
     let nll_analysis = BorrowChecker::analyze(&borrow_cfg);
+    driver.refine_drop_reuse_with_nll(&nll_analysis);
     driver.emit_nll_errors(&nll_analysis.errors);
     let lifo_drop_slots = driver.check_linear_exits(&final_trie.unwrap_or(linear_trie));
+
+    if sig.zone == ZoneTag::ZoneA
+        && driver.observability.total_stack_bytes_estimate > ZONE_A_MAX_STACK_BYTES
+    {
+        let span = driver
+            .observability
+            .stack_bounds
+            .last()
+            .map_or(Span::DUMMY, |b| b.span);
+        driver.push_diag(
+            DiagCode::EMemStackBound,
+            span,
+            format!(
+                "Zone A function `{}` stack estimate {}B exceeds {ZONE_A_MAX_STACK_BYTES}B limit",
+                sig.name, driver.observability.total_stack_bytes_estimate
+            ),
+        );
+    }
 
     MemCheckReport {
         checked_nodes,
@@ -1038,6 +1085,23 @@ pub fn check_upq_function_mem(
         diagnostics: driver.diagnostics,
         observability: driver.observability,
     }
+}
+
+/// Checks every function in `module` in deterministic ascending `fn_def_id` order.
+#[must_use]
+pub fn check_upq_module_mem(module: &UpqModule) -> Vec<MemCheckReport> {
+    let ordered: BTreeMap<u64, &UpqFunctionArena> = module
+        .functions
+        .iter()
+        .map(|arena| (arena.fn_def_id, arena))
+        .collect();
+    ordered
+        .into_iter()
+        .filter_map(|(fn_def_id, arena)| {
+            let sig = module.find_sig_by_id(fn_def_id)?;
+            Some(check_upq_function_mem(arena, sig, &module.types))
+        })
+        .collect()
 }
 
 fn collect_block_slices(arena: &UpqFunctionArena) -> Vec<BlockSlice> {

@@ -85,7 +85,7 @@
       {
         "id": "contract",
         "superType": "keyword",
-        "description": "Gift formal verification contract clause (always, keep, never, require, ensure, invariant)"
+        "description": "Gift formal verification contract clause (always, keep, never)"
       },
       {
         "id": "wireTag",
@@ -286,7 +286,7 @@
         "gift.lsp.diagnostics.verifyContracts": {
           "type": "boolean",
           "default": true,
-          "description": "Verify formal contracts (always, keep, never, require, ensure, invariant) during background LSP analysis."
+          "description": "Verify formal contracts (always, keep, never) during background LSP analysis."
         },
         "gift.lsp.formatting.enabled": {
           "type": "boolean",

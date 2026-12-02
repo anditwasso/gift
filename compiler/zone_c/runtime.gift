@@ -3,19 +3,19 @@
 
 /// Deterministic VM execution fuel meter obeying fuel_remaining + fuel_consumed == fuel_limit.
 type FuelMeter {
-  #1 fuel_remaining: I64
-  #2 fuel_consumed: I64
-  #3 fuel_limit: I64
-  #4 trapped: I64
-  #5 revision: I64
+  fuel_remaining: I64
+  fuel_consumed: I64
+  fuel_limit: I64
+  trapped: I64
+  revision: I64
 }
 
 /// Arena quiescence coordinator tracking live linear buffer leases across epochs.
 type ArenaCoord {
-  #1 live_leases: I64
-  #2 epoch: I64
-  #3 status: I64
-  #4 revision: I64
+  live_leases: I64
+  epoch: I64
+  status: I64
+  revision: I64
 }
 
 /// Returns 1 iff the VM meter is not trapped and has at least `cost` fuel remaining.

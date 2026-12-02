@@ -49,6 +49,19 @@ KNOWN_SHOWCASE_EXPECTED: Dict[str, int] = {
     "07_full_stack_runtime_app.gift": 215,
 }
 
+KNOWN_PRODUCT_SHOWCASE_EXPECTED: Dict[str, int] = {
+    "01_i18n_error_catalog.gift": 136,
+    "02_order_inventory_saga.gift": 150,
+    "03_rbac_tenant_policy.gift": 180,
+    "04_api_rate_limiter_quota.gift": 165,
+    "05_webhook_idempotency_ledger.gift": 195,
+    "06_ledger_reconciliation_3way.gift": 210,
+    "07_clinical_dosage_safety.gift": 220,
+    "08_circuit_breaker_retry_saga.gift": 205,
+    "09_config_schema_validator.gift": 215,
+    "10_multi_currency_fx_settlement.gift": 225,
+}
+
 
 @dataclass
 class CheckResult:
@@ -542,8 +555,11 @@ def verify_product_showcases(
     *,
     repo_root: Optional[Path] = None,
     tmpdir: Optional[Path] = None,
+    rustc_path: Optional[Path] = None,
 ) -> List[CheckResult]:
-    """Verify every `examples/product_showcase/*.gift` program via check, GFC3 emit+verify, and run."""
+    """Verify all 10 `examples/product_showcase/*.gift` programs (`01..10`) via check,
+    GFC3 emit+verify + 1-bit tamper rejection, golden `run` exit parity, and `rust0` native exec.
+    """
     root = repo_root if repo_root is not None else Path(__file__).resolve().parent.parent
     showcase_dir = (root / "examples" / "product_showcase").resolve()
     files = sorted(showcase_dir.glob("*.gift")) if showcase_dir.is_dir() else []
@@ -555,6 +571,25 @@ def verify_product_showcases(
                 f"no .gift files found in {showcase_dir}",
             )
         ]
+
+    discovered_names = {p.name for p in files}
+    missing_expected = [
+        fname for fname in KNOWN_PRODUCT_SHOWCASE_EXPECTED if fname not in discovered_names
+    ]
+    if missing_expected:
+        return [
+            CheckResult(
+                "product_showcase_discovery",
+                False,
+                f"missing expected product showcase file(s): {', '.join(missing_expected)}",
+            )
+        ]
+
+    resolved_rustc = rustc_path
+    if resolved_rustc is None:
+        found_rustc = shutil.which("rustc")
+        if found_rustc:
+            resolved_rustc = Path(found_rustc)
 
     def _run_all(work_dir: Path) -> List[CheckResult]:
         results: List[CheckResult] = []
@@ -606,6 +641,26 @@ def verify_product_showcases(
                 )
                 continue
 
+            cert_bytes = cert_path.read_bytes()
+            tamper_path = work_dir / f"{prog.stem}.product.tamper.gfc3"
+            mutated = bytearray(cert_bytes)
+            mutated[len(mutated) // 2] ^= 1
+            tamper_path.write_bytes(mutated)
+            tamper_res = run_cmd(
+                [str(verifier), "--verify-gfc3", str(tamper_path), "--artifact", str(prog)],
+                cwd=root,
+            )
+            if tamper_res.returncode == 0:
+                results.append(
+                    CheckResult(
+                        name,
+                        False,
+                        f"SECURITY FAILURE: 1-bit tampered {prog.stem}.product.gfc3 was accepted by gift-verifier!",
+                        (time.monotonic() - t0) * 1000,
+                    )
+                )
+                continue
+
             run_res = run_cmd([str(giftc), "run", str(prog)], cwd=root)
             run_combined = f"{run_res.stdout}\n{run_res.stderr}"
             m = PRODUCT_EXIT_RE.search(run_combined)
@@ -620,12 +675,43 @@ def verify_product_showcases(
                 )
                 continue
 
-            cert_len = cert_path.stat().st_size
+            actual_exit = int(m.group(1))
+            expected_exit = KNOWN_PRODUCT_SHOWCASE_EXPECTED.get(prog.name)
+            if expected_exit is not None and actual_exit != expected_exit:
+                results.append(
+                    CheckResult(
+                        name,
+                        False,
+                        f"golden exit mismatch: got {actual_exit}, expected {expected_exit}",
+                        (time.monotonic() - t0) * 1000,
+                    )
+                )
+                continue
+
+            rust0_res = check_rust0_live(
+                giftc,
+                resolved_rustc,
+                prog,
+                expected_exit if expected_exit is not None else actual_exit,
+                work_dir,
+            )
+            if not rust0_res.passed:
+                results.append(
+                    CheckResult(
+                        name,
+                        False,
+                        f"rust0 live parity failed: {rust0_res.detail}",
+                        (time.monotonic() - t0) * 1000,
+                    )
+                )
+                continue
+
+            cert_len = len(cert_bytes)
             results.append(
                 CheckResult(
                     name,
                     True,
-                    f"check OK; GFC3 ({cert_len}B) ACCEPTED; run exit={m.group(1)}",
+                    f"check OK; GFC3 ({cert_len}B) ACCEPTED + 1-bit tamper rejected; run exit={actual_exit}; rust0 OK",
                     (time.monotonic() - t0) * 1000,
                 )
             )
@@ -714,7 +800,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             giftc, gift_verifier, repo_root, tmpdir
         )
         report.product_showcases = verify_product_showcases(
-            giftc, gift_verifier, repo_root=repo_root, tmpdir=tmpdir
+            giftc, gift_verifier, repo_root=repo_root, tmpdir=tmpdir, rustc_path=rustc_path
         )
         for ex in examples:
             expected, ref_note = get_reference_exit(giftc, ex)

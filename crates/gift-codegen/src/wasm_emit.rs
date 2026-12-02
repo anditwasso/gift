@@ -14,8 +14,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
-use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
+use gift_ir::module::{BuiltinIntrinsic, CmpPred, IrTypeInfo, UpqModule};
+use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena};
 
 /// Gift deterministic Wasm client binary size budget (`< 16 KiB`).
 pub const WASM_CLIENT_BUDGET_BYTES: usize = 16_384;
@@ -318,6 +318,9 @@ enum WasmOp {
     I32Add,
     I32WrapI64,
     I64ExtendI32U,
+    I64Extend8S,
+    I64Extend16S,
+    I64Extend32S,
     I64Cmp(CmpPred),
     I64Binop(OpCode),
 }
@@ -335,6 +338,49 @@ struct CompiledFnMeta {
     param_count: u32,
     type_idx: u32,
     export_name: Option<String>,
+}
+
+fn type_width_bits(types: &[IrTypeInfo], ty: Option<TypeId>) -> Option<u8> {
+    let tid = ty?;
+    let info = types.iter().find(|t| t.id == tid)?;
+    match info.name.as_str() {
+        "Bool" | "bool" => Some(1),
+        "I8" | "U8" | "i8" | "u8" => Some(8),
+        "I16" | "U16" | "i16" | "u16" => Some(16),
+        "I32" | "U32" | "i32" | "u32" => Some(32),
+        "I64" | "U64" | "i64" | "u64" | "Int" => Some(64),
+        _ => match info.size_bytes {
+            1 => Some(8),
+            2 => Some(16),
+            4 => Some(32),
+            _ => None,
+        },
+    }
+}
+
+fn resolve_cast_width_bits(
+    types: &[IrTypeInfo],
+    primary_ty: Option<TypeId>,
+    secondary_ty: Option<TypeId>,
+    hint_b: u32,
+) -> u8 {
+    if let Some(w) = type_width_bits(types, primary_ty)
+        && w < 64
+    {
+        return w;
+    }
+    if let Some(w) = type_width_bits(types, secondary_ty)
+        && w < 64
+    {
+        return w;
+    }
+    match hint_b {
+        1 => 1,
+        8 => 8,
+        16 => 16,
+        32 => 32,
+        _ => 64,
+    }
 }
 
 fn module_uses_linear_memory(module: &UpqModule) -> bool {
@@ -502,6 +548,9 @@ fn wasm_op_to_instruction(op: &WasmOp) -> wasm_encoder::Instruction<'_> {
         WasmOp::I32Add => I::I32Add,
         WasmOp::I32WrapI64 => I::I32WrapI64,
         WasmOp::I64ExtendI32U => I::I64ExtendI32U,
+        WasmOp::I64Extend8S => I::I64Extend8S,
+        WasmOp::I64Extend16S => I::I64Extend16S,
+        WasmOp::I64Extend32S => I::I64Extend32S,
         WasmOp::I64Cmp(pred) => CMP_TABLE
             .iter()
             .find(|(p, _)| p == pred)
@@ -720,6 +769,9 @@ fn encode_body_fallback(body: &LoweredBody) -> Vec<u8> {
             WasmOp::I32Add => out.push(0x6A),
             WasmOp::I32WrapI64 => out.push(0xA7),
             WasmOp::I64ExtendI32U => out.push(0xAD),
+            WasmOp::I64Extend8S => out.push(0xC2),
+            WasmOp::I64Extend16S => out.push(0xC3),
+            WasmOp::I64Extend32S => out.push(0xC4),
             WasmOp::Br(v)
             | WasmOp::BrIf(v)
             | WasmOp::Call(v)
@@ -1102,13 +1154,54 @@ impl<'a> FuncLoweringCtx<'a> {
                     ]);
                     true
                 }
-                OpCode::Load
-                | OpCode::SExt
-                | OpCode::ZExt
-                | OpCode::Trunc
-                | OpCode::BitCast
-                | OpCode::Dup => {
+                OpCode::Load | OpCode::BitCast | OpCode::Dup => {
                     self.load_op(node_idx, node.a)?;
+                    true
+                }
+                OpCode::SExt => {
+                    self.load_op(node_idx, node.a)?;
+                    let src_ty = self.arena.types.get(node.a as usize).copied();
+                    let dst_ty = self.arena.types.get(node_idx).copied();
+                    let width = resolve_cast_width_bits(&self.module.types, src_ty, dst_ty, node.b);
+                    match width {
+                        1 => self.ops.extend([
+                            WasmOp::I64Const(63),
+                            WasmOp::I64Binop(OpCode::Shl),
+                            WasmOp::I64Const(63),
+                            WasmOp::I64Binop(OpCode::ShrS),
+                        ]),
+                        8 => self.ops.push(WasmOp::I64Extend8S),
+                        16 => self.ops.push(WasmOp::I64Extend16S),
+                        32 => self.ops.push(WasmOp::I64Extend32S),
+                        _ => {}
+                    }
+                    true
+                }
+                OpCode::ZExt | OpCode::Trunc => {
+                    self.load_op(node_idx, node.a)?;
+                    let dst_ty = self.arena.types.get(node_idx).copied();
+                    let src_ty = if op == OpCode::ZExt {
+                        self.arena.types.get(node.a as usize).copied()
+                    } else {
+                        None
+                    };
+                    let width = resolve_cast_width_bits(&self.module.types, dst_ty, src_ty, node.b);
+                    match width {
+                        1 => self
+                            .ops
+                            .extend([WasmOp::I64Const(0x1), WasmOp::I64Binop(OpCode::BitAnd)]),
+                        8 => self
+                            .ops
+                            .extend([WasmOp::I64Const(0xFF), WasmOp::I64Binop(OpCode::BitAnd)]),
+                        16 => self
+                            .ops
+                            .extend([WasmOp::I64Const(0xFFFF), WasmOp::I64Binop(OpCode::BitAnd)]),
+                        32 => self.ops.extend([
+                            WasmOp::I64Const(0xFFFF_FFFF),
+                            WasmOp::I64Binop(OpCode::BitAnd),
+                        ]),
+                        _ => {}
+                    }
                     true
                 }
                 OpCode::Store => {

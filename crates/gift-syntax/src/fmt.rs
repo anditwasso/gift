@@ -560,6 +560,11 @@ fn tokenize(src: &str) -> Result<Vec<Token>, FormatError> {
                 tokens.push(Token::new(TokenKind::Literal, &src[start..i], start));
             }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                if let Some(end) = try_scan_prefixed_string(src, i)? {
+                    i = end;
+                    tokens.push(Token::new(TokenKind::Literal, &src[start..i], start));
+                    continue;
+                }
                 while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                     i += 1;
                 }
@@ -603,6 +608,48 @@ fn tokenize(src: &str) -> Result<Vec<Token>, FormatError> {
         return Err(FormatError::UnbalancedDelimiter { offset, found });
     }
     Ok(tokens)
+}
+
+fn try_scan_raw_string(
+    src: &str,
+    hash_start: usize,
+    lit_start: usize,
+) -> Result<Option<usize>, FormatError> {
+    let b = src.as_bytes();
+    let mut hashes = 0usize;
+    while b.get(hash_start + hashes) == Some(&b'#') {
+        hashes += 1;
+    }
+    if b.get(hash_start + hashes) != Some(&b'"') {
+        return Ok(None);
+    }
+    let mut i = hash_start + hashes + 1;
+    while i < b.len() {
+        if b[i] == b'"'
+            && b.get(i + 1..i + 1 + hashes)
+                .is_some_and(|s| s.iter().all(|&c| c == b'#'))
+        {
+            return Ok(Some(i + 1 + hashes));
+        }
+        i += 1;
+    }
+    Err(FormatError::UnterminatedString { offset: lit_start })
+}
+
+fn try_scan_prefixed_string(src: &str, start: usize) -> Result<Option<usize>, FormatError> {
+    let b = src.as_bytes();
+    match b.get(start).copied() {
+        Some(b'b') if b.get(start + 1) == Some(&b'"') => Ok(Some(scan_string(src, start + 1)?)),
+        Some(b'b')
+            if b.get(start + 1) == Some(&b'r') && matches!(b.get(start + 2), Some(b'"' | b'#')) =>
+        {
+            try_scan_raw_string(src, start + 2, start)
+        }
+        Some(b'r') if matches!(b.get(start + 1), Some(b'"' | b'#')) => {
+            try_scan_raw_string(src, start + 1, start)
+        }
+        _ => Ok(None),
+    }
 }
 
 fn scan_string(src: &str, start: usize) -> Result<usize, FormatError> {
@@ -970,9 +1017,14 @@ fn split_into_items(
                     TokenKind::Newline if depth == 0 && can_term => {
                         let continues = tokens[i + 1..]
                             .iter()
-                            .find(|t| !t.kind.is_trivia())
-                            .is_some_and(|nt| {
-                                nt.kind.is_asi_cont(&nt.text)
+                            .enumerate()
+                            .find(|(_, t)| !t.kind.is_trivia())
+                            .is_some_and(|(rel, nt)| {
+                                let is_leading_variant_dot = nt.kind == TokenKind::Dot
+                                    && tokens
+                                        .get(i + 1 + rel + 1)
+                                        .is_some_and(|after| after.kind == TokenKind::UpperIdent);
+                                (!is_leading_variant_dot && nt.kind.is_asi_cont(&nt.text))
                                     || (first_kind == TokenKind::KwType
                                         && nt.kind == TokenKind::Pipe)
                             });
@@ -1421,7 +1473,8 @@ fn needs_space_before(
     }
 
     match curr.kind {
-        RParen | RBracket | Comma | Colon | Dot | Question => return false,
+        RParen | RBracket | Comma | Colon | Question => return false,
+        Dot => return !p.kind.is_value_end() && !matches!(p.kind, LParen | LBracket),
         RangeOp => return !p.kind.is_value_end() && !matches!(p.kind, LParen | LBracket),
         LParen => {
             return !matches!(

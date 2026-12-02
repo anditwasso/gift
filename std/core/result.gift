@@ -70,3 +70,37 @@ fn map_add(r: Result<I64, I64>, delta: I64) -> Result<I64, I64> {
 fn or_result<T, E>(r: Result<T, E>, alt: Result<T, E>) -> Result<T, E> {
   when r.tag == 1 { r } else { alt }
 }
+
+/// Standardized user-facing error catalog entry for HTTP status and localized prompt mapping.
+type ErrorCatalogEntry {
+  http_status: Int
+  retryable: Int
+  prompt_template_id: Int
+  support_code: Int
+}
+
+/// Constructs a verified ErrorCatalogEntry enforcing HTTP 4xx/5xx bounds and positive IDs.
+fn catalog_make_entry(
+  http_status: Int,
+  retryable: Int,
+  locale_offset: Int,
+  base_tpl: Int,
+  support_code: Int
+) -> ErrorCatalogEntry {
+  always valid_http_in: http_status >= 400 && http_status <= 599
+  always binary_retry_in: retryable >= 0 && retryable <= 1
+  always valid_locale_in: locale_offset >= 1000
+  always positive_base_in: base_tpl > 0
+  always valid_support_in: support_code >= 1000
+  bind tpl_id = locale_offset + base_tpl
+  never zero_tpl_id: tpl_id <= 0
+  bind entry = ErrorCatalogEntry {
+    http_status: http_status,
+    retryable: retryable,
+    prompt_template_id: tpl_id,
+    support_code: support_code
+  }
+  keep valid_http_out: entry.http_status >= 400 && entry.http_status <= 599
+  keep positive_tpl_out: entry.prompt_template_id > 1000
+  entry
+}

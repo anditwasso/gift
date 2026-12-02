@@ -16,7 +16,7 @@ use gift_ir::module::{
     BuiltinIntrinsic, CfgBuilder, CmpPred, ContractDef, IrFnSig, IrTypeInfo, TY_BOOL, TY_F64,
     TY_I64, TY_STR, TY_U64, TY_UNIT, UpqModule,
 };
-use gift_ir::repr_synth::{ReprSynthError, WireFieldSpec, synthesize_wire_tags};
+use gift_ir::repr_synth::{StructFieldSpec, synthesize_struct_repr};
 use gift_ir::span::DebugSpan;
 use gift_ir::upq::{
     BlockId, MultGrade, NodeFlags, NodeId, NodeMeta, OpCode, OperandEnc, ProofObl, TypeId,
@@ -430,17 +430,10 @@ fn parse_unit_literal_int(raw: &str) -> Option<i64> {
         .flatten()
 }
 
-fn extract_wire_tag(node: &CstNode) -> Option<u32> {
-    let lit = first_direct_token(
-        child_of_kind(node, SyntaxKind::WireTag)?,
-        SyntaxKind::IntLit,
-    )?;
-    u32::try_from(parse_int_literal(lit.text())?).ok()
-}
-
+#[allow(dead_code)]
 fn synthesize_record_wire_tags(
     record_body: &CstNode,
-) -> Result<(usize, BTreeMap<String, u32>), ReprSynthError> {
+) -> Result<(usize, BTreeMap<String, u32>), gift_ir::repr_synth::ReprSynthError> {
     let mut field_specs = Vec::new();
     let mut tombstones: BTreeMap<String, u32> = BTreeMap::new();
     for (idx, child) in record_body.child_nodes().enumerate() {
@@ -448,7 +441,10 @@ fn synthesize_record_wire_tags(
             SyntaxKind::FieldDecl => {
                 let name = first_lower_ident_token(child)
                     .map_or_else(|| format!("_f{idx}"), |t| t.text().to_string());
-                field_specs.push(WireFieldSpec::new(name, extract_wire_tag(child)));
+                field_specs.push(gift_ir::repr_synth::WireFieldSpec::new(
+                    name,
+                    extract_wire_tag(child),
+                ));
             }
             SyntaxKind::FieldTombstone => {
                 if let Some(tag) = extract_wire_tag(child) {
@@ -458,11 +454,67 @@ fn synthesize_record_wire_tags(
             _ => {}
         }
     }
-    let tags = synthesize_wire_tags(
+    let tags = gift_ir::repr_synth::synthesize_wire_tags(
         &field_specs,
         (!tombstones.is_empty()).then_some(&tombstones),
     )?;
     Ok((field_specs.len(), tags))
+}
+
+fn extract_wire_tag(node: &CstNode) -> Option<u32> {
+    let lit = first_direct_token(
+        child_of_kind(node, SyntaxKind::WireTag)?,
+        SyntaxKind::IntLit,
+    )?;
+    u32::try_from(parse_int_literal(lit.text())?).ok()
+}
+
+fn has_linear_type_marker(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("linear")
+        || lower.contains("affine")
+        || lower.contains("secret")
+        || lower.contains("lease")
+        || lower.contains("resource")
+}
+
+fn type_decl_capability_flags(node: &CstNode, name: &str) -> (bool, bool) {
+    let mut is_secret = name == "Secret" || name.eq_ignore_ascii_case("secret");
+    let mut is_linear = is_secret || has_linear_type_marker(name);
+    let mut after_by = false;
+    for elem in node.children() {
+        match elem {
+            crate::cst::CstElement::Token(tok) if tok.kind() == SyntaxKind::KwBy => {
+                after_by = true;
+            }
+            crate::cst::CstElement::Token(tok)
+                if after_by && tok.kind() == SyntaxKind::UpperIdent =>
+            {
+                let cap = tok.text();
+                if cap == "Secret" {
+                    is_secret = true;
+                    is_linear = true;
+                } else if matches!(cap, "Linear" | "Affine" | "Lease" | "Resource") {
+                    is_linear = true;
+                }
+            }
+            crate::cst::CstElement::Node(child) if after_by => {
+                for tok in direct_tokens(child) {
+                    if tok.kind() == SyntaxKind::UpperIdent {
+                        let cap = tok.text();
+                        if cap == "Secret" {
+                            is_secret = true;
+                            is_linear = true;
+                        } else if matches!(cap, "Linear" | "Affine" | "Lease" | "Resource") {
+                            is_linear = true;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (is_linear, is_secret)
 }
 
 // ---------------------------------------------------------------------------
@@ -534,6 +586,7 @@ impl<'a> ModuleLowerer<'a> {
         &mut self,
         name: &str,
         is_copy: bool,
+        is_linear: bool,
         is_secret: bool,
         field_count: u32,
         size_bytes: u32,
@@ -542,16 +595,23 @@ impl<'a> ModuleLowerer<'a> {
         if let Some(&existing) = self.type_by_name.get(name) {
             return existing;
         }
+        let effective_linear = is_linear || is_secret;
+        let effective_copy = is_copy && !effective_linear;
+        let effective_size = if effective_linear && size_bytes == 0 {
+            8
+        } else {
+            size_bytes
+        };
         let id = TypeId(self.next_type_id);
         self.next_type_id = self.next_type_id.saturating_add(1);
         self.module.types.push(IrTypeInfo {
             id,
             name: name.to_string(),
-            is_copy,
-            is_linear: false,
+            is_copy: effective_copy,
+            is_linear: effective_linear,
             is_secret,
             field_count,
-            size_bytes,
+            size_bytes: effective_size,
             align_bytes,
         });
         self.type_by_name.insert(name.to_string(), id);
@@ -569,11 +629,13 @@ impl<'a> ModuleLowerer<'a> {
             .iter()
             .find(|&&(c, l, _, _)| name == c || name == l)
         {
-            let id = self.intern_named_type(canon, true, false, 0, size, align);
+            let id = self.intern_named_type(canon, true, false, false, 0, size, align);
             self.type_by_name.insert(lower.to_string(), id);
             return id;
         }
-        self.intern_named_type(name, false, name == "Secret", 0, 8, 8)
+        let is_secret = name == "Secret";
+        let is_linear = is_secret || has_linear_type_marker(name);
+        self.intern_named_type(name, false, is_linear, is_secret, 0, 8, 8)
     }
 
     fn resolve_type_node(&mut self, node: &CstNode) -> TypeId {
@@ -720,7 +782,7 @@ impl<'a> ModuleLowerer<'a> {
                 SyntaxKind::TypeDecl => self.register_type_decl(item),
                 SyntaxKind::UnitDecl => {
                     if let Some(tok) = first_direct_token(item, SyntaxKind::UpperIdent) {
-                        self.intern_named_type(tok.text(), true, false, 1, 8, 8);
+                        self.intern_named_type(tok.text(), true, false, false, 1, 8, 8);
                     }
                 }
                 SyntaxKind::PortDecl => {
@@ -730,7 +792,9 @@ impl<'a> ModuleLowerer<'a> {
                         let methods =
                             u32::try_from(children_of_kind(item, SyntaxKind::PortMember).count())
                                 .unwrap_or(u32::MAX);
-                        let ty_id = self.intern_named_type(name, false, false, methods, 8, 8);
+                        let is_linear = has_linear_type_marker(name);
+                        let ty_id =
+                            self.intern_named_type(name, false, is_linear, false, methods, 8, 8);
                         self.module.port_type_ids.insert(ty_id.raw());
                     }
                 }
@@ -757,28 +821,81 @@ impl<'a> ModuleLowerer<'a> {
         else {
             return;
         };
+        let (is_linear, is_secret) = type_decl_capability_flags(node, name);
         if let Some(record_body) = child_of_kind(node, SyntaxKind::RecordBody) {
-            let count = match synthesize_record_wire_tags(record_body) {
-                Ok((count, _)) => count,
-                Err(err) => {
-                    self.push_diag(
-                        to_debug_span(record_body.text_range()),
-                        format!("record `{name}` wire-tag synthesis failed: {err}"),
-                    );
-                    children_of_kind(record_body, SyntaxKind::FieldDecl).count()
+            let mut fields: Vec<(String, TypeId)> = Vec::new();
+            let mut field_specs: Vec<StructFieldSpec> = Vec::new();
+            let mut tombstones: BTreeMap<String, u32> = BTreeMap::new();
+            for (idx, child) in record_body.child_nodes().enumerate() {
+                match child.kind() {
+                    SyntaxKind::FieldDecl => {
+                        let fname = first_lower_ident_token(child)
+                            .map_or_else(|| format!("field_{idx}"), |t| t.text().to_string());
+                        let fty = self.resolve_type_opt(child, TY_I64);
+                        let (fsz, fal, ftype_name) =
+                            self.module.types.iter().find(|t| t.id == fty).map_or(
+                                (8usize, 8usize, String::from("i64")),
+                                |info| {
+                                    let al = usize::try_from(info.align_bytes).unwrap_or(8);
+                                    let valid_al = if al > 0 && al.is_power_of_two() {
+                                        al
+                                    } else {
+                                        8
+                                    };
+                                    (
+                                        usize::try_from(info.size_bytes).unwrap_or(8),
+                                        valid_al,
+                                        info.name.clone(),
+                                    )
+                                },
+                            );
+                        field_specs.push(StructFieldSpec::fixed(
+                            fname.clone(),
+                            fsz,
+                            fal,
+                            ftype_name,
+                            extract_wire_tag(child),
+                        ));
+                        fields.push((fname, fty));
+                    }
+                    SyntaxKind::FieldTombstone => {
+                        if let Some(tag) = extract_wire_tag(child) {
+                            tombstones.insert(format!("__tombstone_{idx}"), tag);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let fc = u32::try_from(fields.len()).unwrap_or(u32::MAX);
+            let (size_bytes, align_bytes) = if field_specs.is_empty() {
+                (0, 1)
+            } else {
+                match synthesize_struct_repr(
+                    &field_specs,
+                    (!tombstones.is_empty()).then_some(&tombstones),
+                ) {
+                    Ok(repr) => (
+                        u32::try_from(repr.total_size).unwrap_or(u32::MAX),
+                        u32::try_from(repr.total_align).unwrap_or(8),
+                    ),
+                    Err(err) => {
+                        self.push_diag(
+                            to_debug_span(record_body.text_range()),
+                            format!("record `{name}` wire-tag synthesis failed: {err}"),
+                        );
+                        (fc.saturating_mul(8), 8)
+                    }
                 }
             };
-            let fields: Vec<(String, TypeId)> =
-                children_of_kind(record_body, SyntaxKind::FieldDecl)
-                    .enumerate()
-                    .map(|(idx, field)| {
-                        let fname = first_lower_ident_token(field)
-                            .map_or_else(|| format!("field_{idx}"), |t| t.text().to_string());
-                        (fname, self.resolve_type_opt(field, TY_I64))
-                    })
-                    .collect();
-            let fc = u32::try_from(count).unwrap_or(u32::MAX);
-            let ty_id = self.intern_named_type(name, true, false, fc, fc.saturating_mul(8), 8);
+            let ty_id = self.intern_named_type(
+                name,
+                !is_linear,
+                is_linear,
+                is_secret,
+                fc,
+                size_bytes,
+                align_bytes,
+            );
             if !fields.is_empty() {
                 self.module.type_fields.insert(ty_id.raw(), fields);
             }
@@ -791,7 +908,15 @@ impl<'a> ModuleLowerer<'a> {
                     .any(|c| c.kind().is_type() || c.kind() == SyntaxKind::RecordBody)
             });
             let (sz, al) = if has_payload { (16, 8) } else { (4, 4) };
-            let sum_ty = self.intern_named_type(name, !has_payload, false, vc, sz, al);
+            let sum_ty = self.intern_named_type(
+                name,
+                !has_payload && !is_linear,
+                is_linear,
+                is_secret,
+                vc,
+                sz,
+                al,
+            );
             for (idx, vdecl) in variants.iter().enumerate() {
                 if let Some(vtok) = first_direct_token(vdecl, SyntaxKind::UpperIdent) {
                     self.variant_tags.insert(
@@ -804,7 +929,7 @@ impl<'a> ModuleLowerer<'a> {
             let target_id = self.resolve_type_node(alias_ty);
             self.type_by_name.insert(name.to_string(), target_id);
         } else {
-            self.intern_named_type(name, false, false, 0, 8, 8);
+            self.intern_named_type(name, false, is_linear, is_secret, 0, 8, 8);
         }
     }
 
@@ -1672,14 +1797,23 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
     fn lower_path(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let Some(tok) = direct_tokens(node).next() else {
+        let mut toks = direct_tokens(node);
+        let Some(first) = toks.next() else {
             return (self.emit_const_int(0, span), TY_I64);
         };
+        let (is_leading_dot, tok) = if first.kind() == SyntaxKind::Dot {
+            match toks.next() {
+                Some(next) => (true, next),
+                None => return (self.emit_const_int(0, span), TY_I64),
+            }
+        } else {
+            (false, first)
+        };
         let name = tok.text();
-        if let Some(res) = self.resolve_local_or_const(name, span) {
+        if !is_leading_dot && let Some(res) = self.resolve_local_or_const(name, span) {
             return res;
         }
-        if tok.kind() == SyntaxKind::UpperIdent {
+        if is_leading_dot || tok.kind() == SyntaxKind::UpperIdent {
             if let Some(&(tag, sum_ty)) = self.module_lowerer.variant_tags.get(name) {
                 return (
                     self.emit_imm64(OpCode::ConstInt, i64::from(tag) as u64, sum_ty, span),
@@ -2460,7 +2594,6 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
         for arm in arms {
             let arm_span = to_debug_span(arm.text_range());
-            let pat = arm.child_nodes().find(|c| c.kind().is_pattern());
             let has_guard = first_direct_token(arm, SyntaxKind::KwWhen).is_some();
             let arm_exprs: Vec<&CstNode> = expr_children(arm).collect();
             let (guard_node, body_node) = if has_guard && arm_exprs.len() >= 2 {
@@ -2470,8 +2603,26 @@ impl<'m, 's> FnLowerer<'m, 's> {
             };
 
             self.scopes.push(BTreeMap::new());
-            let pat_cond =
-                pat.and_then(|p| self.lower_pattern_test(p, scrut_val, scrut_ty, arm_span));
+            let mut pat_cond: Option<NodeId> = None;
+            for pat in arm.child_nodes().filter(|c| c.kind().is_pattern()) {
+                match self.lower_pattern_test(pat, scrut_val, scrut_ty, arm_span) {
+                    None => {
+                        pat_cond = None;
+                        break;
+                    }
+                    Some(cond) => {
+                        pat_cond = Some(match pat_cond {
+                            Some(prev) => self.emit_pure(
+                                OpCode::BitOr,
+                                [prev.raw(), cond.raw(), 0],
+                                TY_BOOL,
+                                arm_span,
+                            ),
+                            None => cond,
+                        });
+                    }
+                }
+            }
             let arm_body_blk = self.cfg.new_block();
 
             let next_test_blk = if pat_cond.is_none() && guard_node.is_none() {

@@ -4,11 +4,11 @@
 /// Ownership state for a MemIR place:
 /// state 0=Uninit, 1=Owned, 2=SharedBorrowed, 3=MutBorrowed, 4=Moved.
 type PlaceState {
-  #1 place_id: I64
-  #2 state: I64
-  #3 active_loans: I64
-  #4 status: I64
-  #5 revision: I64
+  place_id: I64
+  state: I64
+  active_loans: I64
+  status: I64
+  revision: I64
 }
 
 /// Returns 1 iff the place can be read without violating aliasing or use-after-move.

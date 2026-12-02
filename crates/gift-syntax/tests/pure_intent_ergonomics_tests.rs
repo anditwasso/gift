@@ -389,3 +389,150 @@ fn transform(base: State) -> State {
         "unexpected space in record spread:\n{formatted}"
     );
 }
+
+#[test]
+fn leading_dot_variant_parses_cleanly() {
+    let src = "\
+type Status =
+    | Pending
+    | Active(I64)
+
+fn default_status() -> Status {
+    .Pending
+}
+
+fn unwrap_status(s: Status) -> I64 {
+    match s {
+        .Active(v) -> v
+        .Pending -> 0
+    }
+}
+";
+    let parsed = parse(src);
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "parse errors: {:?}",
+        parsed.diagnostics
+    );
+    assert_eq!(parsed.cst.text(), src);
+}
+
+#[test]
+fn match_or_pattern_parses_cleanly() {
+    let src = "\
+type Color =
+    | A
+    | B
+    | C
+
+fn classify(c: Color) -> I64 {
+    match c {
+        A | B -> 1
+        C -> 2
+    }
+}
+";
+    let parsed = parse(src);
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "parse errors: {:?}",
+        parsed.diagnostics
+    );
+    assert!(has_cst_kind(&parsed.cst, SyntaxKind::MatchArm));
+    assert_eq!(parsed.cst.text(), src);
+}
+
+#[test]
+fn format_source_preserves_raw_strings_leading_dot_and_or_patterns() {
+    let src = "\
+fn raw_banner() -> Str {
+    r#\"hello\"#
+}
+
+fn classify(x: State) -> I64 {
+    bind s = .Pending
+    match x {
+        A | B -> 1
+        .Active -> 2
+    }
+}
+";
+    let cfg = FormatConfig::default();
+    let formatted = format_source(src, &cfg).expect("format_source should succeed");
+    let formatted_twice = format_source(&formatted, &cfg).expect("format_source idempotence");
+    assert_eq!(formatted, formatted_twice);
+    assert!(
+        formatted.contains(r##"r#"hello"#"##),
+        "expected raw string `r#\"hello\"#` preserved:\n{formatted}"
+    );
+    assert!(
+        formatted.contains(".Pending"),
+        "expected leading-dot `.Pending` preserved:\n{formatted}"
+    );
+    assert!(
+        formatted.contains(".Active"),
+        "expected leading-dot `.Active` preserved:\n{formatted}"
+    );
+    assert!(
+        formatted.contains("A | B"),
+        "expected or-pattern `A | B` preserved:\n{formatted}"
+    );
+}
+
+#[test]
+fn struct_lowering_computes_nonzero_repr_layout_and_is_deterministic() {
+    let src = "\
+type OrderPacket {
+    flag: Bool,
+    amount: I64,
+    tag: U8,
+}
+
+fn read_amount(p: OrderPacket) -> I64 {
+    p.amount
+}
+";
+    let parsed = parse(src);
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "parse errors: {:?}",
+        parsed.diagnostics
+    );
+
+    let lowered_a = lower_source_file("layout_demo", &parsed.cst, src);
+    let lowered_b = lower_source_file("layout_demo", &parsed.cst, src);
+    assert!(
+        lowered_a.diagnostics.is_empty(),
+        "lowering diagnostics: {:?}",
+        lowered_a.diagnostics
+    );
+    assert!(
+        lowered_b.diagnostics.is_empty(),
+        "lowering diagnostics: {:?}",
+        lowered_b.diagnostics
+    );
+
+    let info_a = lowered_a
+        .module
+        .types
+        .iter()
+        .find(|t| t.name == "OrderPacket")
+        .expect("OrderPacket IrTypeInfo");
+    let info_b = lowered_b
+        .module
+        .types
+        .iter()
+        .find(|t| t.name == "OrderPacket")
+        .expect("OrderPacket IrTypeInfo");
+
+    assert!(info_a.size_bytes > 0, "expected non-zero size_bytes");
+    assert!(info_a.align_bytes > 0, "expected non-zero align_bytes");
+    assert_eq!(
+        info_a.size_bytes % info_a.align_bytes,
+        0,
+        "size_bytes must be a multiple of align_bytes"
+    );
+    assert_eq!(info_a.field_count, 3);
+    assert_eq!(info_a, info_b);
+    assert_eq!(lowered_a.module.types, lowered_b.module.types);
+}

@@ -179,6 +179,14 @@ pub const fn synthesize_int_repr(lo: i128, hi: i128) -> IntRepr {
     IntRepr::I128
 }
 
+/// Narrows proven integer bounds `[min, max]` to the minimal exact signed or unsigned
+/// [`IntRepr`] bitwidth (`U8`/`U16`/`U32`/`U64` when `min >= 0`, `I8`/`I16`/`I32`/`I64`
+/// when `min < 0`, falling back to [`IntRepr::I128`] for wider intervals or when `min > max`).
+#[must_use]
+pub const fn narrow_int_bounds_to_repr(min: i128, max: i128) -> IntRepr {
+    synthesize_int_repr(min, max)
+}
+
 /// Errors produced during representation or wire-tag synthesis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReprSynthError {

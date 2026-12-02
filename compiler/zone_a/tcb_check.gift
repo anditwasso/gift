@@ -2,12 +2,12 @@
 /// Clean Spec v1.0 Wall 2 GFC3 magic/header and proof-step validator
 
 type Gfc3Cursor {
-  #1 magic: I64
-  #2 version: I64
-  #3 steps: I64
-  #4 hash_acc: I64
-  #5 status: I64
-  #6 revision: I64
+  magic: I64
+  version: I64
+  steps: I64
+  hash_acc: I64
+  status: I64
+  revision: I64
 }
 
 /// Validates GFC3 certificate magic (0x47464333 = 1195787059) and format version 3.

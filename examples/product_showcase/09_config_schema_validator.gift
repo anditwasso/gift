@@ -1,0 +1,136 @@
+/// Typed Service Configuration Schema Validator & Fail-Closed Guard.
+/// Enforces non-privileged port ranges, bounded read/write timeouts, monotonic
+/// connection pool bounds, and queue-capped batch sizes before service boot.
+
+/// Structured configuration schema validation error taxonomy.
+type ConfigErrorCode = {
+  | Valid
+  | InvalidPort
+  | TimeoutOutOfRange
+  | PoolOrderViolation
+  | BatchExceedsQueue
+}
+
+/// Production service runtime configuration parameters.
+type ServiceConfig {
+  listen_port: Int
+  read_timeout_ms: Int
+  write_timeout_ms: Int
+  min_pool: Int
+  max_pool: Int
+  batch_size: Int
+  queue_cap: Int
+}
+
+/// Fail-closed validation verdict carrying normalized safe timeout bounds.
+type ValidationReport {
+  valid_flag: Int
+  error_code: Int
+  normalized_timeout_ms: Int
+}
+
+/// Maps a ConfigErrorCode variant to its stable numeric error code (0 = Valid).
+fn config_error_id(err: ConfigErrorCode) -> Int {
+  bind code = match err {
+    ConfigErrorCode.Valid -> 0
+    ConfigErrorCode.InvalidPort -> 101
+    ConfigErrorCode.TimeoutOutOfRange -> 102
+    ConfigErrorCode.PoolOrderViolation -> 103
+    ConfigErrorCode.BatchExceedsQueue -> 104
+    _ -> 199
+  }
+  keep non_neg_error_id: code >= 0
+  code
+}
+
+/// Clamps a timeout in milliseconds into the safe operational envelope [100, 60000].
+fn clamp_timeout_ms(ms: Int) -> Int {
+  always non_neg_ms: ms >= 0
+  bind out = when ms < 100 {
+    100
+  } else when ms > 60000 {
+    60000
+  } else {
+    ms
+  }
+  keep safe_timeout_envelope: out >= 100 && out <= 60000
+  out
+}
+
+/// Validates a ServiceConfig fail-closed across port, timeout, pool, and batch invariants.
+fn validate_config(cfg: ServiceConfig) -> ValidationReport {
+  always non_neg_inputs: cfg.queue_cap >= 0 && cfg.read_timeout_ms >= 0 && cfg.write_timeout_ms >= 0
+
+  bind rep = when cfg.listen_port < 1024 || cfg.listen_port > 65535 {
+    ValidationReport {
+      valid_flag: 0,
+      error_code: config_error_id(ConfigErrorCode.InvalidPort),
+      normalized_timeout_ms: 5000
+    }
+  } else when cfg.read_timeout_ms < 100 || cfg.read_timeout_ms > 60000 || cfg.write_timeout_ms < 100 || cfg.write_timeout_ms > 60000 {
+    ValidationReport {
+      valid_flag: 0,
+      error_code: config_error_id(ConfigErrorCode.TimeoutOutOfRange),
+      normalized_timeout_ms: clamp_timeout_ms(cfg.read_timeout_ms)
+    }
+  } else when cfg.min_pool < 1 || cfg.min_pool > cfg.max_pool || cfg.max_pool > 512 {
+    ValidationReport {
+      valid_flag: 0,
+      error_code: config_error_id(ConfigErrorCode.PoolOrderViolation),
+      normalized_timeout_ms: cfg.read_timeout_ms
+    }
+  } else when cfg.batch_size < 1 || cfg.batch_size > cfg.queue_cap {
+    ValidationReport {
+      valid_flag: 0,
+      error_code: config_error_id(ConfigErrorCode.BatchExceedsQueue),
+      normalized_timeout_ms: cfg.read_timeout_ms
+    }
+  } else {
+    ValidationReport {
+      valid_flag: 1,
+      error_code: config_error_id(ConfigErrorCode.Valid),
+      normalized_timeout_ms: cfg.read_timeout_ms
+    }
+  }
+
+  keep binary_valid_flag: rep.valid_flag == 0 || rep.valid_flag == 1
+  never valid_on_bad_port: rep.valid_flag == 1 && (cfg.listen_port < 1024 || cfg.listen_port > 65535)
+  never valid_on_inverted_pool: rep.valid_flag == 1 && cfg.min_pool > cfg.max_pool
+  never valid_on_oversized_batch: rep.valid_flag == 1 && cfg.batch_size > cfg.queue_cap
+  keep valid_or_error_code: rep.valid_flag == 1 || rep.error_code > 0
+  keep safe_normalized_timeout: rep.normalized_timeout_ms >= 100 && rep.normalized_timeout_ms <= 60000
+  rep
+}
+
+/// Entry point validating one production configuration and four fail-closed error cases.
+/// Expected deterministic exit code: 60 + 40 + 40 + 40 + 35 = 215.
+fn main() -> Int {
+  bind prod = ServiceConfig {
+    listen_port: 8080,
+    read_timeout_ms: 5000,
+    write_timeout_ms: 10000,
+    min_pool: 4,
+    max_pool: 64,
+    batch_size: 32,
+    queue_cap: 256
+  }
+
+  bind r1 = validate_config(prod)
+  bind s1 = when r1.valid_flag == 1 && r1.error_code == 0 && r1.normalized_timeout_ms == 5000 { 60 } else { 0 }
+
+  bind r2 = validate_config(ServiceConfig { ..prod, listen_port: 80 })
+  bind s2 = when r2.valid_flag == 0 && r2.error_code == 101 { 40 } else { 0 }
+
+  bind r3 = validate_config(ServiceConfig { ..prod, min_pool: 32, max_pool: 16 })
+  bind s3 = when r3.valid_flag == 0 && r3.error_code == 103 { 40 } else { 0 }
+
+  bind r4 = validate_config(ServiceConfig { ..prod, batch_size: 512, queue_cap: 256 })
+  bind s4 = when r4.valid_flag == 0 && r4.error_code == 104 { 40 } else { 0 }
+
+  bind r5 = validate_config(ServiceConfig { ..prod, read_timeout_ms: 90000 })
+  bind s5 = when r5.valid_flag == 0 && r5.error_code == 102 && r5.normalized_timeout_ms == 60000 { 35 } else { 0 }
+
+  bind total = s1 + s2 + s3 + s4 + s5
+  keep valid_exit_code: total > 0 && total <= 255
+  total
+}

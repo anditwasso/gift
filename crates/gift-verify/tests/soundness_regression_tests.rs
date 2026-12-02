@@ -2,22 +2,29 @@
 //!
 //! Verifies fail-closed cross-contract contradiction detection in
 //! `verify_module_vc_pipeline`, preservation of valid contracts (including
-//! `examples/product_showcase/01_i18n_error_catalog.gift`), and fail-closed
-//! `Unknown` handling in `solve_decide_hole` and its MARCO MUS oracle.
+//! `examples/product_showcase/01_i18n_error_catalog.gift`), deterministic IR
+//! summary extraction (`extract_fn_ir_summary`), fail-closed contract parsing
+//! (`parse_contract_expr_strict`), and fail-closed `Unknown` handling in
+//! `solve_decide_hole` and its MARCO MUS oracle.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use gift_ir::module::{ContractDef, TY_I64, UpqModule};
+use gift_ir::module::{ContractDef, IrTypeInfo, TY_I64, UpqModule};
 use gift_ir::span::DebugSpan;
+use gift_ir::upq::{
+    MultGrade, NodeFlags, NodeMeta, OpCode, OperandEnc, TypeId, UnwindTier, UpqFunctionArena,
+    UpqNode, ZoneTag,
+};
 
 use gift_verify::decide_hole::{
     DecideHoleConstraint, DecideHoleMetadata, DecideSolveError, solve_decide_hole,
 };
 use gift_verify::gfc3_emit::{GFC3_FLAG_REQ_ANTI_TAUT, GFC3_MAGIC};
 use gift_verify::marco_mus::ConstraintId;
-use gift_verify::smtlib::Term;
-use gift_verify::vc_gen::{VcGenError, verify_module_vc_pipeline};
+use gift_verify::smtlib::{Term, parse_contract_expr_strict};
+use gift_verify::vc_gen::{VcGenError, extract_fn_ir_summary, verify_module_vc_pipeline};
 use gift_verify::{UnknownReason, VerifyBudget};
 
 fn contract(kind: &str, name: &str, expr_src: &str) -> ContractDef {
@@ -209,4 +216,174 @@ fn decide_hole_marco_oracle_unknown_never_fabricates_mus() {
         err,
         DecideSolveError::Unknown(UnknownReason::IncompleteTheory)
     );
+}
+
+#[test]
+fn extract_fn_ir_summary_captures_arithmetic_and_records() {
+    let mut module = UpqModule::new("ir_summary_arithmetic_records");
+    module.intern_default_types();
+
+    let transfer_ty = TypeId(10);
+    module.types.push(IrTypeInfo {
+        id: transfer_ty,
+        name: String::from("Transfer"),
+        is_copy: true,
+        is_linear: false,
+        is_secret: false,
+        field_count: 2,
+        size_bytes: 16,
+        align_bytes: 8,
+    });
+    module.type_fields.insert(
+        transfer_ty.raw(),
+        vec![
+            (String::from("total"), TY_I64),
+            (String::from("fee"), TY_I64),
+        ],
+    );
+
+    let fn_def_id = 1u64;
+    module
+        .fn_param_names
+        .insert(fn_def_id, vec![String::from("amount")]);
+
+    let mut arena = UpqFunctionArena::new(fn_def_id, 1);
+    let inline_meta = NodeMeta::pack(
+        ZoneTag::ZoneA,
+        UnwindTier::NoUnwind,
+        MultGrade::Unrestricted,
+        OperandEnc::Inline3,
+    );
+    let span = DebugSpan { start: 0, end: 8 };
+
+    let n_amount = arena.push_node(
+        UpqNode::new(OpCode::Param, inline_meta, NodeFlags::EMPTY, 0, 0, 0),
+        TY_I64,
+        span,
+    );
+    let n_fee = arena.push_node(
+        UpqNode::with_imm64(
+            OpCode::ConstInt,
+            ZoneTag::ZoneA,
+            UnwindTier::NoUnwind,
+            MultGrade::Unrestricted,
+            NodeFlags::EMPTY,
+            5,
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    let n_total = arena.push_node(
+        UpqNode::new(
+            OpCode::IAdd,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_amount.raw(),
+            n_fee.raw(),
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+    let n_rec = arena.push_node(
+        UpqNode::new(
+            OpCode::StructNew,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_total.raw(),
+            n_fee.raw(),
+            0,
+        ),
+        transfer_ty,
+        span,
+    );
+    let n_out = arena.push_node(
+        UpqNode::new(
+            OpCode::StructProj,
+            inline_meta,
+            NodeFlags::EMPTY,
+            n_rec.raw(),
+            0,
+            0,
+        ),
+        TY_I64,
+        span,
+    );
+
+    let mut locals = BTreeMap::new();
+    locals.insert(n_fee.raw(), String::from("fee"));
+    locals.insert(n_total.raw(), String::from("total"));
+    locals.insert(n_rec.raw(), String::from("rec"));
+    locals.insert(n_out.raw(), String::from("out_total"));
+    module.fn_local_names.insert(fn_def_id, locals);
+    module.functions.push(arena);
+
+    let facts_first = extract_fn_ir_summary(&module, 0);
+    let facts_second = extract_fn_ir_summary(&module, 0);
+    assert!(
+        !facts_first.is_empty(),
+        "expected non-empty IR summary facts"
+    );
+    assert_eq!(
+        facts_first, facts_second,
+        "extract_fn_ir_summary must be deterministic across repeated calls"
+    );
+    assert!(facts_first.iter().any(|f| f == "fee == 5"));
+    assert!(facts_first.iter().any(|f| f == "total == (amount + fee)"));
+    assert!(facts_first.iter().any(|f| f == "rec.total == total"));
+    assert!(facts_first.iter().any(|f| f == "rec.fee == fee"));
+    assert!(
+        facts_first
+            .iter()
+            .any(|f| f == "rec == Transfer(total: total, fee: fee)")
+    );
+    assert!(facts_first.iter().any(|f| f == "out_total == rec.total"));
+}
+
+#[test]
+fn parse_contract_expr_strict_rejects_malformed_and_overflow() {
+    let invalid_cases = [
+        "",
+        "   ",
+        "x ==",
+        "(x >= 0",
+        "x >= 0)",
+        "x @ y",
+        "x == 1 2",
+        "x == 999999999999999999999999999999",
+        "x == 9223372036854775808",
+        "x == -9223372036854775809",
+    ];
+
+    for expr in invalid_cases {
+        let Err(err) = parse_contract_expr_strict(expr) else {
+            panic!("malformed or overflowing contract `{expr}` must fail closed with Err");
+        };
+        assert!(
+            !err.is_empty(),
+            "expected non-empty diagnostic for invalid contract `{expr}`"
+        );
+    }
+}
+
+#[test]
+fn extract_fn_ir_summary_oob_and_strict_parser_valid_contracts() {
+    let empty_module = UpqModule::new("empty_summary_mod");
+    assert!(extract_fn_ir_summary(&empty_module, 0).is_empty());
+    assert!(extract_fn_ir_summary(&empty_module, 42).is_empty());
+
+    let valid_cases = [
+        "x >= 0 && (x + 1) > 0",
+        "balance - fee >= 0",
+        "delta >= -9223372036854775807",
+    ];
+    for expr in valid_cases {
+        let term = parse_contract_expr_strict(expr)
+            .unwrap_or_else(|e| panic!("valid contract `{expr}` should parse, got: {e}"));
+        assert!(
+            !matches!(term, Term::ConstBool(true) | Term::ConstInt(0)),
+            "valid relational contract `{expr}` must not collapse to a trivial literal"
+        );
+    }
 }

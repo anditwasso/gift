@@ -13,6 +13,11 @@ use gift_ir::module::{BuiltinIntrinsic, IrFnSig, UpqModule};
 use gift_ir::span::Span;
 use gift_ir::upq::{NodeFlags, NodeId, OpCode, UpqFunctionArena, ZoneTag};
 
+use crate::persisted_cps::{IdempotencyKey, IdempotencyKeySchema};
+use crate::recovery::{
+    CompensateSpec, ERR_IDEMPOTENCY_KEY_EPOCH, RecoveryCombinator, RetrySpec, TimeoutSpec,
+    validate_compensate, validate_nesting, validate_retry, validate_timeout,
+};
 use crate::row_effects::{
     E_EFF_CPS_IN_NONCPS, EffectRow, EffectRowError, ExecutionContext, check_cps_boundary,
     is_cps_effect, subeffect_check,
@@ -81,6 +86,161 @@ impl EffectCheckReport {
             .iter()
             .any(|d| d.severity == DiagSeverity::Error)
     }
+
+    /// Serializes this report's inferred effects and per-function summaries into
+    /// deterministic JSON (`BTreeMap`/`BTreeSet` order) for symmetric CLI/LSP projection.
+    #[must_use]
+    pub fn to_observability_json(&self) -> String {
+        let sorted_effects: BTreeSet<&str> =
+            self.inferred_effects.iter().map(String::as_str).collect();
+        let effects_json: Vec<String> = sorted_effects
+            .into_iter()
+            .map(|e| format!("\"{}\"", e.replace('\\', "\\\\").replace('"', "\\\"")))
+            .collect();
+        let sorted_summaries: BTreeMap<(u64, &str), &FunctionEffectSummary> = self
+            .function_summaries
+            .iter()
+            .map(|s| ((s.fn_def_id, s.fn_name.as_str()), s))
+            .collect();
+        let summaries_json: Vec<String> = sorted_summaries
+            .into_values()
+            .map(FunctionEffectSummary::to_json_summary)
+            .collect();
+        format!(
+            "{{\"ok\":{},\"inferred_effects\":[{}],\"diagnostic_count\":{},\"function_summaries\":[{}]}}",
+            self.is_ok(),
+            effects_json.join(","),
+            self.diagnostics.len(),
+            summaries_json.join(",")
+        )
+    }
+}
+
+/// Static recovery combinator and idempotency-key policy bound to a function in an [`UpqModule`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RecoveryPolicySpec {
+    /// Target function name in the checked module.
+    pub fn_name: String,
+    /// Optional `Retry` specification checked against laws `R1`, `R3`, `R7`, and `R8`.
+    pub retry: Option<RetrySpec>,
+    /// Optional `Compensate` specification checked against laws `R2` and `R8`.
+    pub compensate: Option<CompensateSpec>,
+    /// Optional `Timeout` specification checked against law `R4`.
+    pub timeout: Option<TimeoutSpec>,
+    /// Ordered `(outer, inner)` combinator nestings checked against [`crate::recovery::NESTING_MATRIX`] (`R5`/`R6`).
+    pub nestings: Vec<(RecoveryCombinator, RecoveryCombinator)>,
+    /// Optional [`IdempotencyKeySchema`] checked for `code_epoch` / build-version hygiene (`R8`).
+    pub idempotency_key: Option<IdempotencyKeySchema>,
+}
+
+/// Validates static Recovery Algebra laws (`R1`–`R8`), the 6x6 combinator nesting matrix,
+/// and `IdempotencyKey` epoch-token hygiene across `policies` attached to `module`.
+#[must_use]
+pub fn check_recovery_and_idempotency(
+    module: &UpqModule,
+    policies: &[RecoveryPolicySpec],
+) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    let fn_span_by_name: BTreeMap<&str, Span> = module
+        .fn_sigs
+        .iter()
+        .filter_map(|sig| {
+            let arena = module.find_fn_by_id(sig.fn_def_id)?;
+            Some((sig.name.as_str(), node_span(arena, 0)))
+        })
+        .collect();
+
+    for policy in policies {
+        let span = fn_span_by_name
+            .get(policy.fn_name.as_str())
+            .copied()
+            .unwrap_or(Span::DUMMY);
+
+        if let Some(retry) = policy.retry
+            && let Err(err) = validate_retry(retry)
+        {
+            let code = if err.code == ERR_IDEMPOTENCY_KEY_EPOCH {
+                DiagCode::EUpgIdempotencyEpoch
+            } else {
+                DiagCode::EEffRowMismatch
+            };
+            push_err(
+                &mut diagnostics,
+                code,
+                span,
+                format!(
+                    "[{}] function `{}`: {}",
+                    err.code, policy.fn_name, err.message
+                ),
+                "use an idempotent operation or supply a pure domain IdempotencyKey",
+            );
+        }
+
+        if let Some(comp) = policy.compensate
+            && let Err(err) = validate_compensate(comp)
+        {
+            let code = if err.code == ERR_IDEMPOTENCY_KEY_EPOCH {
+                DiagCode::EUpgIdempotencyEpoch
+            } else {
+                DiagCode::EEffRowMismatch
+            };
+            push_err(
+                &mut diagnostics,
+                code,
+                span,
+                format!(
+                    "[{}] function `{}`: {}",
+                    err.code, policy.fn_name, err.message
+                ),
+                "ensure forward actions are compensatable and compensators are retry-safe",
+            );
+        }
+
+        if let Some(timeout) = policy.timeout
+            && let Err(err) = validate_timeout(timeout)
+        {
+            push_err(
+                &mut diagnostics,
+                DiagCode::EEffRowMismatch,
+                span,
+                format!(
+                    "[{}] function `{}`: {}",
+                    err.code, policy.fn_name, err.message
+                ),
+                "use a positive monotonic deadline bounded by any enclosing timeout",
+            );
+        }
+
+        for &(outer, inner) in &policy.nestings {
+            if let Err(err) = validate_nesting(outer, inner) {
+                push_err(
+                    &mut diagnostics,
+                    DiagCode::EEffRowMismatch,
+                    span,
+                    format!(
+                        "[{}] function `{}` forbids {:?}({:?}): {}",
+                        err.code, policy.fn_name, outer, inner, err.message
+                    ),
+                    "reorder recovery combinators to satisfy the canonical 6x6 NESTING_MATRIX",
+                );
+            }
+        }
+
+        if let Some(schema) = &policy.idempotency_key
+            && let Err(err) = IdempotencyKey::validate_schema(schema)
+        {
+            let code = err.diag_code().unwrap_or(DiagCode::EUpgIdempotencyEpoch);
+            push_err(
+                &mut diagnostics,
+                code,
+                span,
+                format!("function `{}`: {err}", policy.fn_name),
+                "derive IdempotencyKey strictly from stable domain identifiers, never code_epoch",
+            );
+        }
+    }
+
+    diagnostics
 }
 
 fn is_io_builtin(name: &str) -> bool {

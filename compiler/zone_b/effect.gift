@@ -3,11 +3,11 @@
 
 /// Bitmask effect row state (1=IO, 2=Net, 4=Fs, 8=Clock, 16=Rand, 32=Async).
 type EffectRowState {
-  #1 required_mask: I64
-  #2 allowed_mask: I64
-  #3 discharged_count: I64
-  #4 status: I64
-  #5 revision: I64
+  required_mask: I64
+  allowed_mask: I64
+  discharged_count: I64
+  status: I64
+  revision: I64
 }
 
 /// Computes the bitmask of required effects that are NOT permitted by allowed_mask.

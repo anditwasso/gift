@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gift_ir::{
+    diag::DiagSeverity,
     hash::sha256,
     span::{DebugSpan, GFTSPAN1_MAGIC, LineIndex},
 };
@@ -21,13 +22,19 @@ pub struct LspPosition {
     pub character_utf16: u32,
 }
 
-/// Indexed top-level symbol metadata for workspace navigation and hover.
+/// Indexed top-level symbol metadata for workspace navigation, hover, and `documentSymbol`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymbolEntry {
     pub name: String,
     pub kind: &'static str,
     pub uri: String,
     pub line: u32,
+    pub col_utf16: u32,
+    pub end_col_utf16: u32,
+    pub range_start_line: u32,
+    pub range_start_col: u32,
+    pub range_end_line: u32,
+    pub range_end_col: u32,
     pub signature: String,
 }
 
@@ -37,6 +44,10 @@ pub struct LspDiagnostic {
     pub uri: String,
     pub code: String,
     pub line: u32,
+    pub col_utf16: u32,
+    pub end_line: u32,
+    pub end_col_utf16: u32,
+    pub severity: u8,
     pub message: String,
     pub machine_applicable_fix: Option<String>,
 }
@@ -452,12 +463,21 @@ struct DocIndexOutcome {
 
 fn index_single_document(uri: &str, text: &str) -> DocIndexOutcome {
     let (lex_out, parse_out, line_idx) = (lex(text), parse(text), LineIndex::new(text));
-    let mk_diag = |start: u32, code: String, message: String| {
+    let mk_diag = |start: u32, end: u32, severity: u8, code: String, message: String| {
         let machine_applicable_fix = synthesize_machine_fix(&code, &message);
+        let start_lc = line_idx.line_col(start);
+        let mut end_lc = line_idx.line_col(end.max(start));
+        if end_lc.line == start_lc.line && end_lc.col_utf16 <= start_lc.col_utf16 {
+            end_lc.col_utf16 = start_lc.col_utf16.saturating_add(1);
+        }
         LspDiagnostic {
             uri: uri.to_string(),
             code,
-            line: line_idx.line_col(start).line,
+            line: start_lc.line,
+            col_utf16: start_lc.col_utf16,
+            end_line: end_lc.line,
+            end_col_utf16: end_lc.col_utf16,
+            severity,
             message,
             machine_applicable_fix,
         }
@@ -465,13 +485,26 @@ fn index_single_document(uri: &str, text: &str) -> DocIndexOutcome {
     let mut diagnostics: Vec<_> = lex_out
         .errors
         .iter()
-        .map(|e| mk_diag(e.start, format!("{:?}", e.kind), e.message.clone()))
+        .map(|e| {
+            mk_diag(
+                e.start,
+                e.end,
+                1,
+                format!("{:?}", e.kind),
+                e.message.clone(),
+            )
+        })
         .collect();
     diagnostics.extend(parse_out.diagnostics.iter().map(|d| {
         let code = d
             .code
             .map_or_else(|| "E-SYN-PARSE".to_string(), |c| c.as_str().to_string());
-        mk_diag(d.span.start, code, d.message.clone())
+        let severity = match d.severity {
+            DiagSeverity::Error => 1,
+            DiagSeverity::Warning => 2,
+            DiagSeverity::Note => 3,
+        };
+        mk_diag(d.span.start, d.span.end, severity, code, d.message.clone())
     }));
 
     let mut symbols = Vec::new();
@@ -493,7 +526,7 @@ fn index_single_document(uri: &str, text: &str) -> DocIndexOutcome {
                 }
             }
             SyntaxKind::FnDecl => {
-                if let Some((name, name_start)) = first_ident_in_node(node) {
+                if let Some((name, name_start, name_end)) = first_ident_in_node(node) {
                     let sig = extract_fn_signature(node);
                     let effects = extract_effect_clause_text(node);
                     if !name.starts_with('_') {
@@ -508,18 +541,14 @@ fn index_single_document(uri: &str, text: &str) -> DocIndexOutcome {
                     let full_fn_tokens = canonical_node_tokens(node);
                     item_semantic_hashes
                         .insert(format!("fn:{name}"), sha256(full_fn_tokens.as_bytes()));
-                    symbols.push(SymbolEntry {
-                        name,
-                        kind: "fn",
-                        uri: uri.to_string(),
-                        line: line_idx.line_col(name_start).line,
-                        signature: sig,
-                    });
+                    symbols.push(make_symbol_entry(
+                        name, "fn", uri, node, name_start, name_end, &line_idx, sig,
+                    ));
                     collect_fn_inlay_hints(node, &line_idx, &mut cst_inlay_hints);
                 }
             }
             SyntaxKind::TypeDecl => {
-                if let Some((name, name_start)) = first_ident_in_node(node) {
+                if let Some((name, name_start, name_end)) = first_ident_in_node(node) {
                     let sig = canonical_node_tokens(node);
                     if !name.starts_with('_') {
                         gfi2_gua_blob.push_str("type:");
@@ -527,48 +556,36 @@ fn index_single_document(uri: &str, text: &str) -> DocIndexOutcome {
                         gfi2_gua_blob.push('\n');
                     }
                     item_semantic_hashes.insert(format!("type:{name}"), sha256(sig.as_bytes()));
-                    symbols.push(SymbolEntry {
-                        name,
-                        kind: "type",
-                        uri: uri.to_string(),
-                        line: line_idx.line_col(name_start).line,
-                        signature: sig,
-                    });
+                    symbols.push(make_symbol_entry(
+                        name, "type", uri, node, name_start, name_end, &line_idx, sig,
+                    ));
                     collect_type_inlay_hints(node, &line_idx, &mut cst_inlay_hints);
                 }
             }
             SyntaxKind::PortDecl => {
-                if let Some((name, name_start)) = first_ident_in_node(node) {
+                if let Some((name, name_start, name_end)) = first_ident_in_node(node) {
                     let sig = canonical_node_tokens(node);
                     if !name.starts_with('_') {
                         gfi2_gua_blob.push_str("port:");
                         gfi2_gua_blob.push_str(&sig);
                         gfi2_gua_blob.push('\n');
                     }
-                    symbols.push(SymbolEntry {
-                        name,
-                        kind: "port",
-                        uri: uri.to_string(),
-                        line: line_idx.line_col(name_start).line,
-                        signature: sig,
-                    });
+                    symbols.push(make_symbol_entry(
+                        name, "port", uri, node, name_start, name_end, &line_idx, sig,
+                    ));
                 }
             }
             SyntaxKind::UnitDecl => {
-                if let Some((name, name_start)) = first_ident_in_node(node) {
+                if let Some((name, name_start, name_end)) = first_ident_in_node(node) {
                     let sig = canonical_node_tokens(node);
                     if !name.starts_with('_') {
                         gfi2_gua_blob.push_str("unit:");
                         gfi2_gua_blob.push_str(&sig);
                         gfi2_gua_blob.push('\n');
                     }
-                    symbols.push(SymbolEntry {
-                        name,
-                        kind: "unit",
-                        uri: uri.to_string(),
-                        line: line_idx.line_col(name_start).line,
-                        signature: sig,
-                    });
+                    symbols.push(make_symbol_entry(
+                        name, "unit", uri, node, name_start, name_end, &line_idx, sig,
+                    ));
                 }
             }
             SyntaxKind::AlwaysDecl
@@ -600,12 +617,44 @@ fn index_single_document(uri: &str, text: &str) -> DocIndexOutcome {
     }
 }
 
-fn first_ident_in_node(node: &CstNode) -> Option<(String, u32)> {
+#[allow(clippy::too_many_arguments)]
+fn make_symbol_entry(
+    name: String,
+    kind: &'static str,
+    uri: &str,
+    node: &CstNode,
+    name_start: u32,
+    name_end: u32,
+    line_idx: &LineIndex,
+    signature: String,
+) -> SymbolEntry {
+    let sel_start = line_idx.line_col(name_start);
+    let sel_end = line_idx.line_col(name_end.max(name_start));
+    let node_range = node.text_range();
+    let rng_start = line_idx.line_col(node_range.start.min(name_start));
+    let rng_end = line_idx.line_col(node_range.end.max(name_end));
+    SymbolEntry {
+        name,
+        kind,
+        uri: uri.to_string(),
+        line: sel_start.line,
+        col_utf16: sel_start.col_utf16,
+        end_col_utf16: sel_end.col_utf16.max(sel_start.col_utf16),
+        range_start_line: rng_start.line,
+        range_start_col: rng_start.col_utf16,
+        range_end_line: rng_end.line,
+        range_end_col: rng_end.col_utf16,
+        signature,
+    }
+}
+
+fn first_ident_in_node(node: &CstNode) -> Option<(String, u32, u32)> {
     for el in node.children() {
         if let CstElement::Token(tok) = el
             && matches!(tok.kind(), SyntaxKind::LowerIdent | SyntaxKind::UpperIdent)
         {
-            return Some((tok.text().to_string(), tok.text_range().start));
+            let range = tok.text_range();
+            return Some((tok.text().to_string(), range.start, range.end));
         }
     }
     None

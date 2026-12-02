@@ -9,9 +9,9 @@
 use std::collections::BTreeMap;
 
 use gift_ir::liveness_layout::plan_pettis_hansen_layout;
-use gift_ir::module::{BuiltinIntrinsic, CmpPred, UpqModule};
+use gift_ir::module::{BuiltinIntrinsic, CmpPred, IrTypeInfo, UpqModule};
 use gift_ir::sea_of_nodes_gcm::{run_gcm, verify_gcm_dominance_soundness};
-use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena, UpqNode};
+use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode};
 
 use crate::regalloc::{ALLOCATABLE_REGS, CALLEE_SAVED_REGS, Location, allocate_registers};
 use crate::ssa_graph_color::allocate_registers_irc;
@@ -415,6 +415,27 @@ impl X86Asm {
         }
         self.code
             .extend_from_slice(&[0x31, Self::modrm(3, src.low3(), dst.low3())]);
+    }
+
+    /// Emits `mov dst32, dst32` (`[REX] 89 /r`), zero-extending the lower 32 bits of `dst` into 64 bits.
+    pub fn zext_r32(&mut self, dst: Reg) {
+        if dst.is_ext() {
+            self.code.push(Self::rex(false, true, false, true));
+        }
+        self.code
+            .extend_from_slice(&[0x89, Self::modrm(3, dst.low3(), dst.low3())]);
+    }
+
+    /// Emits `shl dst, imm8` (`REX.W C1 /4 ib`), shifting `dst` left by `imm & 63`.
+    pub fn shl_ri8(&mut self, dst: Reg, imm: u8) {
+        self.emit_ext_r(0xC1, 4, dst);
+        self.code.push(imm);
+    }
+
+    /// Emits `sar dst, imm8` (`REX.W C1 /7 ib`), arithmetic right-shifting `dst` by `imm & 63`.
+    pub fn sar_ri8(&mut self, dst: Reg, imm: u8) {
+        self.emit_ext_r(0xC1, 7, dst);
+        self.code.push(imm);
     }
 
     /// Emits `mov dst, imm64` (10-byte 64-bit immediate load).
@@ -1333,6 +1354,55 @@ impl FnStorage {
     }
 }
 
+/// Resolves `(bit_width, is_signed)` for a cast operand/result `TypeId`, falling back to `hint_b`.
+fn resolve_cast_width(types: &[IrTypeInfo], ty: TypeId, hint_b: u32) -> (u8, bool) {
+    if let Some(info) = types.iter().find(|t| t.id == ty) {
+        match info.name.as_str() {
+            "Bool" | "bool" => return (1, false),
+            "I8" | "i8" => return (8, true),
+            "U8" | "u8" => return (8, false),
+            "I16" | "i16" => return (16, true),
+            "U16" | "u16" => return (16, false),
+            "I32" | "i32" => return (32, true),
+            "U32" | "u32" => return (32, false),
+            "I64" | "i64" | "Int" | "ISize" => {
+                if matches!(hint_b, 1 | 8 | 16 | 32) {
+                    return (hint_b as u8, true);
+                }
+                return (64, true);
+            }
+            "U64" | "u64" | "USize" => {
+                if matches!(hint_b, 1 | 8 | 16 | 32) {
+                    return (hint_b as u8, false);
+                }
+                return (64, false);
+            }
+            _ => match info.size_bytes {
+                1 => return (8, false),
+                2 => return (16, false),
+                4 => return (32, false),
+                _ => {}
+            },
+        }
+    }
+    if matches!(hint_b, 1 | 8 | 16 | 32 | 64) {
+        (hint_b as u8, false)
+    } else {
+        (64, false)
+    }
+}
+
+/// Emits x86-64 unsigned width masking on `dst` for `width` in `{1, 8, 16, 32}`.
+fn emit_zext_mask(asm: &mut X86Asm, dst: Reg, width: u8) {
+    match width {
+        1 => asm.and_ri(dst, 0x1),
+        8 => asm.and_ri(dst, 0xFF),
+        16 => asm.and_ri(dst, 0xFFFF),
+        32 => asm.zext_r32(dst),
+        _ => {}
+    }
+}
+
 struct LowerCtx<'a> {
     module: &'a UpqModule,
     arena: &'a UpqFunctionArena,
@@ -1872,13 +1942,63 @@ impl LowerCtx<'_> {
                 }
             }
 
-            OpCode::Load
-            | OpCode::SExt
-            | OpCode::ZExt
-            | OpCode::Trunc
-            | OpCode::BitCast
-            | OpCode::Dup => {
+            OpCode::Load | OpCode::BitCast | OpCode::Dup => {
                 self.emit_into_try(asm, node_idx, |a, dst| self.load_operand(a, node.a, dst))?;
+            }
+
+            OpCode::SExt => {
+                let src_ty = self
+                    .arena
+                    .types
+                    .get(node.a as usize)
+                    .copied()
+                    .unwrap_or(TypeId(0));
+                let (width, _) = resolve_cast_width(&self.module.types, src_ty, node.b);
+                self.emit_into_try(asm, node_idx, |a, dst| {
+                    self.load_operand(a, node.a, dst)?;
+                    if width < 64 {
+                        let shift = 64 - width;
+                        a.shl_ri8(dst, shift);
+                        a.sar_ri8(dst, shift);
+                    }
+                    Ok(())
+                })?;
+            }
+
+            OpCode::ZExt => {
+                let dst_ty = self.arena.types.get(node_idx).copied().unwrap_or(TypeId(0));
+                let src_ty = self
+                    .arena
+                    .types
+                    .get(node.a as usize)
+                    .copied()
+                    .unwrap_or(TypeId(0));
+                let (dst_w, _) = resolve_cast_width(&self.module.types, dst_ty, 0);
+                let (src_w, _) = resolve_cast_width(&self.module.types, src_ty, node.b);
+                let width = if dst_w < 64 { dst_w } else { src_w };
+                self.emit_into_try(asm, node_idx, |a, dst| {
+                    self.load_operand(a, node.a, dst)?;
+                    emit_zext_mask(a, dst, width);
+                    Ok(())
+                })?;
+            }
+
+            OpCode::Trunc => {
+                let dst_ty = self.arena.types.get(node_idx).copied().unwrap_or(TypeId(0));
+                let (width, is_signed) = resolve_cast_width(&self.module.types, dst_ty, node.b);
+                self.emit_into_try(asm, node_idx, |a, dst| {
+                    self.load_operand(a, node.a, dst)?;
+                    if width < 64 {
+                        if is_signed {
+                            let shift = 64 - width;
+                            a.shl_ri8(dst, shift);
+                            a.sar_ri8(dst, shift);
+                        } else {
+                            emit_zext_mask(a, dst, width);
+                        }
+                    }
+                    Ok(())
+                })?;
             }
 
             OpCode::Store => {

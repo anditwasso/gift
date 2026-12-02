@@ -18,13 +18,16 @@ in a single command using only the Python 3 standard library:
        - `scripts/check_star11_dag.py`
        - `scripts/check_tcb_sloc.py`
        - `spec/machine/check_clean_spec.py`
+       - `scripts/check_mece_blueprint.py`
 
   3. Exact Asset Counts, Required Files & Legacy Artifact Absence:
      Verifies exact file counts:
-       - `examples/v1_showcase/` : 7 `.gift` files (including `07_full_stack_runtime_app.gift`)
-       - `std/`                  : 58 `.gift` files
-       - `compiler/`             : 10 `.gift` files
-       - `proofs/lean4/`         : 96 `.lean` files (including `Gift/Refinement/TcbRustEquivalence.lean`)
+       - `examples/v1_showcase/`         : 7 `.gift` files (including `07_full_stack_runtime_app.gift`)
+       - `examples/product_showcase/`    : 10 `.gift` files
+       - `examples/langsec_http1_framer/`: 1 `.gift` file
+       - `std/`                          : 58 `.gift` files
+       - `compiler/`                     : 10 `.gift` files
+       - `proofs/lean4/`                 : 96 `.lean` files (including `Gift/Refinement/TcbRustEquivalence.lean`)
      And asserts legacy paths are completely removed:
        - `examples/basics`
        - `.github/workflows/rust-lean-ci.yml`
@@ -66,10 +69,13 @@ CONSTITUTIONAL_SUBGATES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("scripts/check_rust2024_zone_matrix.py", ()),
     ("scripts/check_professionalism_and_hygiene.py", ()),
     ("scripts/sync_docs.py", ("--check",)),
+    ("scripts/check_mece_blueprint.py", ()),
 )
 
 EXPECTED_ASSET_COUNTS: Tuple[Tuple[str, Optional[str], int], ...] = (
     ("examples/v1_showcase", ".gift", 7),
+    ("examples/product_showcase", ".gift", 10),
+    ("examples/langsec_http1_framer", ".gift", 1),
     ("std", ".gift", 58),
     ("compiler", ".gift", 10),
     ("proofs/lean4", ".lean", 96),

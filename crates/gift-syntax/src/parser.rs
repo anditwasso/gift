@@ -351,11 +351,21 @@ fn build_asi_stream(raw_tokens: &[Token]) -> (Vec<InputToken>, Vec<ParseDiagnost
     for (idx, &tok) in raw_tokens.iter().enumerate() {
         let class = token_to_asi_class(tok.kind);
         let next = if class == AsiClass::Newline {
-            raw_tokens[idx + 1..]
-                .iter()
-                .map(|t| token_to_asi_class(t.kind))
-                .find(|c| !matches!(c, AsiClass::Trivia | AsiClass::Newline))
-                .unwrap_or(AsiClass::Eof)
+            let mut non_trivia = raw_tokens[idx + 1..].iter().filter(|t| {
+                !matches!(
+                    token_to_asi_class(t.kind),
+                    AsiClass::Trivia | AsiClass::Newline
+                )
+            });
+            non_trivia.next().map_or(AsiClass::Eof, |t| {
+                if t.kind == T::Dot
+                    && matches!(non_trivia.next(), Some(n) if n.kind == T::UpperIdent)
+                {
+                    AsiClass::LinePrefix
+                } else {
+                    token_to_asi_class(t.kind)
+                }
+            })
         } else {
             AsiClass::Eof
         };
@@ -1238,7 +1248,7 @@ impl<'a> Parser<'a> {
                 if p.at(T::LBrace) {
                     p.parse_block();
                 } else if p.eat(T::Eq) {
-                    p.parse_expr(FULL);
+                    p.parse_required_expr(FULL, "expected expression after `=` in function body");
                 } else {
                     p.error(None, "expected `{ ... }` or `= expr` for function body");
                 }
@@ -1364,11 +1374,27 @@ impl<'a> Parser<'a> {
                     p.complete(m, S::IdentPat);
                 }
             }
+            Lookahead::Token(T::Dot) if p.nth(1) == Lookahead::Token(T::UpperIdent) => {
+                p.node(S::CtorPat, |p| {
+                    p.bump();
+                    p.bump();
+                    p.eat_dot_upper_chain();
+                    p.parse_ctor_pat_tail_opt();
+                })
+            }
             Lookahead::Token(T::UpperIdent) => p.node(S::CtorPat, |p| {
                 p.bump();
                 p.eat_dot_upper_chain();
                 p.parse_ctor_pat_tail_opt();
             }),
+            Lookahead::Token(T::Dot) if p.nth(1) == Lookahead::Token(T::UpperIdent) => {
+                p.node(S::CtorPat, |p| {
+                    p.bump();
+                    p.bump();
+                    p.eat_dot_upper_chain();
+                    p.parse_ctor_pat_tail_opt();
+                })
+            }
             Lookahead::Token(T::Underscore) => p.bump_node(S::WildcardPat),
             Lookahead::Token(k) if is_literal_kind(k) => p.bump_node(S::LiteralPat),
             Lookahead::Token(T::Minus)
@@ -1409,7 +1435,10 @@ impl<'a> Parser<'a> {
                 Self::parse_pattern,
             );
         } else if self.at(T::LBrace) {
-            self.parse_brace_list(BraceSep::CommaBreak, "record pattern", |p| {
+            self.parse_brace_list(BraceSep::OptComma, "record pattern", |p| {
+                if p.eat(T::DotDot) {
+                    return;
+                }
                 p.node(S::FieldPat, |p| {
                     p.expect_lower_ident_like("expected field name in record pattern");
                     if p.eat(T::Colon) {
@@ -1591,6 +1620,13 @@ impl<'a> Parser<'a> {
                 self.bump_node(S::PathExpr);
                 return Some(true);
             }
+            T::Dot if self.nth(1) == Lookahead::Token(T::UpperIdent) => {
+                self.node(S::PathExpr, |p| {
+                    p.bump();
+                    p.bump();
+                });
+                return Some(true);
+            }
             T::LBrace => {
                 return full.then(|| {
                     self.parse_block();
@@ -1604,6 +1640,9 @@ impl<'a> Parser<'a> {
                 p.parse_brace_list(BraceSep::OptComma, "`match` expression", |p| {
                     p.node(S::MatchArm, |p| {
                         p.parse_pattern();
+                        while p.eat(T::Pipe) {
+                            p.parse_pattern();
+                        }
                         if p.at_vs() && p.nth(1) == Lookahead::Token(T::KwWhen) {
                             p.bump();
                         }
@@ -1803,6 +1842,7 @@ impl<'a> Parser<'a> {
                 | T::Bang
                 | T::Tilde,
             ) => true,
+            Lookahead::Token(T::Dot) if self.nth(1) == Lookahead::Token(T::UpperIdent) => true,
             Lookahead::Token(T::LBrace) => full,
             _ => false,
         }

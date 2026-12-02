@@ -465,6 +465,28 @@ impl Rv64Asm {
         ));
     }
 
+    /// Emits `SRLI rd, rs1, shamt` (RV64I 6-bit shift right logical immediate, `0..=63`).
+    pub fn srli(&mut self, rd: Rv64Reg, rs1: Rv64Reg, shamt: u8) {
+        self.emit_u32(Self::encode_i(
+            OPCODE_OP_IMM,
+            rd,
+            0b101,
+            rs1,
+            i16::from(shamt & 0x3F),
+        ));
+    }
+
+    /// Emits `SRAI rd, rs1, shamt` (RV64I 6-bit shift right arithmetic immediate, `0..=63`).
+    pub fn srai(&mut self, rd: Rv64Reg, rs1: Rv64Reg, shamt: u8) {
+        self.emit_u32(Self::encode_i(
+            OPCODE_OP_IMM,
+            rd,
+            0b101,
+            rs1,
+            0x0400 | i16::from(shamt & 0x3F),
+        ));
+    }
+
     /// Emits `JAL rd, target` (PC-relative jump-and-link with label fixup, `±1 MiB`).
     pub fn jal(&mut self, rd: Rv64Reg, target: Rv64Label) {
         self.emit_fixup(Self::encode_j(rd, 0), target, Rv64FixupKind::JumpJ);
@@ -1586,6 +1608,60 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
+    fn type_width_bits(&self, idx: usize) -> Option<u8> {
+        let ty = self.arena.types.get(idx).copied()?;
+        let info = self.module.type_by_id(ty)?;
+        match info.name.as_str() {
+            "Bool" | "bool" => Some(1),
+            "I8" | "U8" | "i8" | "u8" => Some(8),
+            "I16" | "U16" | "i16" | "u16" => Some(16),
+            "I32" | "U32" | "i32" | "u32" => Some(32),
+            "I64" | "U64" | "i64" | "u64" => Some(64),
+            _ => match info.size_bytes {
+                1 => Some(8),
+                2 => Some(16),
+                4 => Some(32),
+                _ => None,
+            },
+        }
+    }
+
+    fn resolve_cast_width_bits(
+        &self,
+        src_idx: usize,
+        dst_idx: usize,
+        hint_b: u32,
+        prefer_src: bool,
+    ) -> u8 {
+        let primary = if prefer_src {
+            self.type_width_bits(src_idx)
+        } else {
+            self.type_width_bits(dst_idx)
+        };
+        if let Some(w) = primary
+            && w < 64
+        {
+            return w;
+        }
+        let secondary = if prefer_src {
+            self.type_width_bits(dst_idx)
+        } else {
+            None
+        };
+        if let Some(w) = secondary
+            && w < 64
+        {
+            return w;
+        }
+        match hint_b {
+            1 => 1,
+            8 => 8,
+            16 => 16,
+            32 => 32,
+            _ => 64,
+        }
+    }
+
     fn lower_function(&mut self, fn_label: Rv64Label) -> Result<(), Rv64Error> {
         // Structural validation + Sea-of-Nodes GCM dominance + George & Appel IRC sanity.
         if !self.arena.validate()
@@ -2001,12 +2077,40 @@ impl<'a> LowerCtx<'a> {
                 self.store_result(node_idx, R::T0, dst);
             }
 
-            OpCode::Load
-            | OpCode::SExt
-            | OpCode::ZExt
-            | OpCode::Trunc
-            | OpCode::BitCast
-            | OpCode::Dup => {
+            OpCode::SExt => {
+                self.load_operand(node.a, R::T0)?;
+                let width = self.resolve_cast_width_bits(node.a as usize, node_idx, node.b, true);
+                if width < 64 {
+                    let shamt = 64 - width;
+                    self.asm.slli(R::T0, R::T0, shamt);
+                    self.asm.srai(R::T0, R::T0, shamt);
+                }
+                self.store_result(node_idx, R::T0, dst);
+            }
+
+            OpCode::ZExt => {
+                self.load_operand(node.a, R::T0)?;
+                let width = self.resolve_cast_width_bits(node.a as usize, node_idx, node.b, true);
+                if width < 64 {
+                    let shamt = 64 - width;
+                    self.asm.slli(R::T0, R::T0, shamt);
+                    self.asm.srli(R::T0, R::T0, shamt);
+                }
+                self.store_result(node_idx, R::T0, dst);
+            }
+
+            OpCode::Trunc => {
+                self.load_operand(node.a, R::T0)?;
+                let width = self.resolve_cast_width_bits(node.a as usize, node_idx, node.b, false);
+                if width < 64 {
+                    let shamt = 64 - width;
+                    self.asm.slli(R::T0, R::T0, shamt);
+                    self.asm.srli(R::T0, R::T0, shamt);
+                }
+                self.store_result(node_idx, R::T0, dst);
+            }
+
+            OpCode::Load | OpCode::BitCast | OpCode::Dup => {
                 self.load_operand(node.a, R::T0)?;
                 self.store_result(node_idx, R::T0, dst);
             }

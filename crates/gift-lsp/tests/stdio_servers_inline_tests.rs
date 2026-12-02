@@ -38,7 +38,7 @@ fn lsp_e2e_stdio_ide_features_roundtrip() {
         "fn deposit(acc: Account, unused_fee: I64) -> I64 {\n",
         "  acc.balance\n",
         "}\n",
-        "use std.\n",
+        "bind std.\n",
     );
     let doc_b = concat!(
         "fn main(acct: Account) -> I64 {\n",
@@ -85,10 +85,10 @@ fn lsp_e2e_stdio_ide_features_roundtrip() {
     push_frame(&mut input, &open_a.to_string());
     push_frame(&mut input, &open_b.to_string());
 
-    // 2: completion after `use std.` (line 7, char 8)
+    // 2: completion after `bind std.` (line 7, char 9)
     push_frame(
         &mut input,
-        r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///workspace/account.gift"},"position":{"line":7,"character":8}}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///workspace/account.gift"},"position":{"line":7,"character":9}}}"#,
     );
     // 3: completion for struct fields after `acc.` (line 5, char 6 -> right after dot)
     push_frame(
@@ -170,7 +170,7 @@ fn lsp_e2e_stdio_ide_features_roundtrip() {
             .is_some_and(|a| !a.is_empty())
     );
 
-    // Verify `use std.` completions
+    // Verify `bind std.` completions
     let std_items = frame_by_id(&frames, 2)["result"]
         .as_array()
         .expect("std completion array");

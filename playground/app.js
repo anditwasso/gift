@@ -23,10 +23,24 @@
   // Dedicated Web Worker source (in-memory Blob, zero external network/CDN calls)
   const workerScript = `
     let wasmExports = null;
+    function hasValidWasmAbi(exports) {
+      return Boolean(
+        exports &&
+        exports.memory instanceof WebAssembly.Memory &&
+        typeof exports.gift_abi_version === "function" &&
+        exports.gift_abi_version() === 1 &&
+        typeof exports.gift_alloc === "function" &&
+        typeof exports.gift_dealloc === "function" &&
+        typeof exports.gift_eval_json === "function" &&
+        typeof exports.gift_out_ptr === "function"
+      );
+    }
+
     self.onmessage = async (ev) => {
       const msg = ev.data;
       const t0 = performance.now();
       if (msg.cmd === "init") {
+        wasmExports = null;
         try {
           const resp = await fetch(msg.wasmUrl);
           if (!resp.ok) {
@@ -36,14 +50,23 @@
           const bytes = await resp.arrayBuffer();
           const mod = await WebAssembly.compile(bytes);
           const inst = await WebAssembly.instantiate(mod, {});
+          if (!hasValidWasmAbi(inst.exports)) {
+            self.postMessage({
+              id: msg.id,
+              ok: false,
+              wasmReady: false,
+              reason: "WASM ABI mismatch: expected gift_abi_version() === 1 and linear-memory exports"
+            });
+            return;
+          }
           wasmExports = inst.exports;
-          self.postMessage({ id: msg.id, ok: true, wasmReady: true });
+          self.postMessage({ id: msg.id, ok: true, wasmReady: true, abiVersion: 1 });
         } catch (err) {
           self.postMessage({ id: msg.id, ok: false, wasmReady: false, reason: String(err) });
         }
         return;
       }
-      if (!wasmExports || typeof wasmExports.check_and_compile_json !== "function") {
+      if (!hasValidWasmAbi(wasmExports)) {
         self.postMessage({
           id: msg.id,
           ok: false,
@@ -54,17 +77,29 @@
         return;
       }
       try {
-        const raw = wasmExports.check_and_compile_json(JSON.stringify({
+        const req = {
           cmd: msg.cmd,
           source: msg.source,
           fuelCap: 100000
-        }));
+        };
+        const bytes = new TextEncoder().encode(JSON.stringify(req));
+        const inPtr = wasmExports.gift_alloc(bytes.length);
+        new Uint8Array(wasmExports.memory.buffer, inPtr, bytes.length).set(bytes);
+        let outLen = 0;
+        try {
+          outLen = wasmExports.gift_eval_json(inPtr, bytes.length);
+        } finally {
+          wasmExports.gift_dealloc(inPtr, bytes.length);
+        }
+        const outPtr = wasmExports.gift_out_ptr();
+        const outStr = new TextDecoder().decode(new Uint8Array(wasmExports.memory.buffer, outPtr, outLen));
+        const resp = JSON.parse(outStr);
         self.postMessage({
           id: msg.id,
           ok: true,
           wasmReady: true,
           elapsedMs: Math.round(performance.now() - t0),
-          payload: JSON.parse(raw)
+          payload: resp
         });
       } catch (err) {
         self.postMessage({
@@ -107,6 +142,13 @@
     });
   }
 
+  async function initWasmWorker() {
+    const initRes = await callWorkerWithWatchdog({ cmd: "init", wasmUrl: WASM_URL });
+    wasmLinked = Boolean(initRes.wasmReady);
+    elWasmStatus.textContent = wasmLinked ? "WASM: Ready (64 MiB)" : "WASM: Offline Preview";
+    return wasmLinked;
+  }
+
   function setBanner(kind, text) {
     elBanner.className = "banner " + kind;
     elBanner.textContent = text;
@@ -124,7 +166,8 @@
 
   function renderOfflinePreview(preset, source) {
     // Anti-Simulation Rule: never fabricate a green Wall 2 VERIFIED badge without live WASM.
-    if (preset && preset.expected_diagnostic) {
+    const matchesPreset = Boolean(preset && source === preset.source);
+    if (matchesPreset && preset.expected_diagnostic) {
       const d = preset.expected_diagnostic;
       setBanner(
         "err",
@@ -135,7 +178,7 @@
         `Counterexample Witness:\n  ${d.witness}\n\nInjected Diff:\n${preset.diff_note || ""}`;
       return;
     }
-    if (preset && preset.rust0_reference) {
+    if (matchesPreset && preset.rust0_reference) {
       setBanner(
         "warn",
         "[PREVIEW · WASM NOT BUILT] Showing deterministic Rust-0 reference output. Build `crates/gift-wasm-client` for live browser compilation."
@@ -149,11 +192,13 @@
       "[WASM NOT BUILT] Build `crates/gift-wasm-client` (`wasm32-unknown-unknown`) and place `gift_wasm_client_bg.wasm` in `playground/` for live Wall 2 GFC3 verification."
     );
     renderMeta([
-      preset ? preset.badge : "CUSTOM BUFFER",
+      matchesPreset && preset ? preset.badge : "CUSTOM BUFFER",
       `Source Bytes: ${source.length}`,
       "Proof Tier: L2-VC-GFC3 (Awaiting WASM)"
     ]);
-    elOutputCode.textContent = preset ? preset.summary : "Ready for live WASM compilation.";
+    elOutputCode.textContent = matchesPreset && preset
+      ? preset.summary
+      : "Live compilation of custom editor edits requires `gift_wasm_client_bg.wasm`.";
   }
 
   async function runCurrentBuffer(cmdOverride) {
@@ -166,10 +211,21 @@
     if (res.timeout) {
       setBanner("err", `TIMEOUT (${WATCHDOG_MS}ms watchdog) — Web Worker terminated and respawned.`);
       renderMeta(["Watchdog Triggered", "Fuel Cap: 100,000"]);
+      if (wasmLinked) {
+        await initWasmWorker();
+      }
       return;
     }
 
-    if (res.wasmReady && res.payload) {
+    if (res.wasmReady) {
+      wasmLinked = true;
+      elWasmStatus.textContent = "WASM: Ready (64 MiB)";
+      if (!res.ok || !res.payload) {
+        setBanner("err", `WASM_EXEC_ERROR: ${res.error || "Invalid JSON response"}`);
+        renderMeta([`cmd=${cmd}`, `bytes=${source.length}`, `elapsed=${res.elapsedMs ?? 0}ms`]);
+        elOutputCode.textContent = res.error || "Unknown WASM execution error.";
+        return;
+      }
       const p = res.payload;
       if (p.proofTier) {
         elProofTier.textContent = `Proof Tier: ${p.proofTier}`;
@@ -187,6 +243,8 @@
       return;
     }
 
+    wasmLinked = false;
+    elWasmStatus.textContent = "WASM: Offline Preview";
     renderOfflinePreview(activePreset, source);
   }
 
@@ -221,9 +279,7 @@
       setBanner("err", `Failed to load presets.json: ${String(err)}`);
     }
 
-    const initRes = await callWorkerWithWatchdog({ cmd: "init", wasmUrl: WASM_URL });
-    wasmLinked = Boolean(initRes.wasmReady);
-    elWasmStatus.textContent = wasmLinked ? "WASM: Ready (64 MiB)" : "WASM: Offline Preview";
+    await initWasmWorker();
 
     document.getElementById("btn-preset-valid").addEventListener("click", () => {
       selectPreset("valid_http1_framer");

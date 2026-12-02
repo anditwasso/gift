@@ -6,31 +6,31 @@
 
 /// Zone A lexical, parser, and GFC3 header accumulator.
 type ZoneAReport {
-  #1 pos: I64
-  #2 tokens: I64
-  #3 lex_checksum: I64
-  #4 status: I64
-  #5 revision: I64
+  pos: I64
+  tokens: I64
+  lex_checksum: I64
+  status: I64
+  revision: I64
 }
 
 /// Zone B type, effect, and linear MemIR balance accumulator.
 type ZoneBReport {
-  #1 checked_types: I64
-  #2 remaining_effects: I64
-  #3 live_loans: I64
-  #4 linear_balance: I64
-  #5 status: I64
-  #6 revision: I64
+  checked_types: I64
+  remaining_effects: I64
+  live_loans: I64
+  linear_balance: I64
+  status: I64
+  revision: I64
 }
 
 /// Zone C IR/bytecode digest, object header validation, and fuel accounting record.
 type ZoneCReport {
-  #1 ir_digest: I64
-  #2 elf_ok: I64
-  #3 wasm_ok: I64
-  #4 fuel_remaining: I64
-  #5 fuel_consumed: I64
-  #6 status: I64
+  ir_digest: I64
+  elf_ok: I64
+  wasm_ok: I64
+  fuel_remaining: I64
+  fuel_consumed: I64
+  status: I64
 }
 
 /// Rejects forbidden single-byte lexemes: semicolon (59) and at-sign (64).

@@ -138,11 +138,13 @@ ArgIdentTail         ::= ':' Expr | ExprContAfterIdent ;
 ```
 
 Nested generics split `>>`, `>>=`, `>=` logically (`Array<Array<U8, 4>, 8>`). Fixed arrays: `Array<T, N>`; slices: `[T]`; optionals: `T?`.
-Pure-intent ergonomics:
+Pure-intent ergonomics (zero new keywords, 0 LL(1) conflicts):
+- `Int` is the canonical pure-intent signed 64-bit domain integer alias (`I64`), alongside explicit `I8..I128`/`U8..U128`.
 - Wire tags (`#1..#N`) on record fields and sum variants are optional (auto-synthesized in declaration order by default; add explicit `#k` tags only when pinning wire-stable schemas or `#k: _` tombstones).
-- Contract labels on `always`, `keep`, and `never` are optional (`always: Expr`, `keep: Expr`, `never: Expr`).
+- Contract labels on `always`, `keep`, and `never` are optional (`always: Expr`, `keep: Expr`, `never: Expr`, or `always Expr`).
 - Functional record update supports spread syntax: `Type { ..base, field: val }`.
 - `print(x)` is polymorphic over integers, booleans, and UTF-8 strings.
+- Leading-dot `.Variant` enum shorthand, `A | B` match or-patterns, and prefix unary `-` (including signed numeric patterns) are first-class.
 
 ## 3. 18-Level Pratt Precedence & Newline ASI Mealy Machine
 
@@ -298,7 +300,7 @@ fn safe_ratio(a: I64, b: I64) -> I64? {
 Every compiler diagnostic, hidden optimization projection (Perceus reuse/`CowFallback`, bitwidth narrowing, struct packing, cold outlining), counterexample witness, MARCO MUS/MCS, and `decide` resolution projects from one canonical **`gift.causal_quadruple.v1`** record:
 `(ArtifactSpan [GFTSPAN1], ConstraintSet [MUS/MCS], EvidenceVerdict [Proven|Dst|Trust], MachinePatch [MachineApplicable|MaybeIncorrect])`.
 
-CLI `--llm-compact` (`giftc check --llm-compact`, `giftc verify --llm-compact`, `giftc lint|inspect|build --llm-compact`, `--format <human|json|sarif|llm-compact>`):
+Live CLI `--llm-compact` (`giftc check <file.gift> [--verify] [--emit-gfc3 <out.gfc3>] --llm-compact`, `giftc verify <file.gift> [--emit-gfc3 <out.gfc3>] --llm-compact`, `giftc inspect <file.gift> [--target <arch>] --llm-compact`):
 - Pipe-delimited (`|`) lines to `stdout` (`|`/`\n` escaped as `\|`/`\n`). Exit codes: `0` clean, `1` diagnostics failed, `2` internal/IO error. 70–85% fewer tokens than verbose/SARIF output.
 - Record prefixes:
   - `OK|<cmd>|<path>|fn=<N>|ty=<N>|node=<N>|err=0|warn=<W>`
@@ -315,17 +317,16 @@ P|b210..216|MachineApplicable|0
 ```
 
 Offline causal export (`gift.causal_quadruple.v1`, `spec/causal_quadruple.schema.json`):
-- `giftc inspect <file.gift> --export-causal-quadruple <path|-> --with-proofs --strict-span-audit`
+- `giftc inspect <file.gift> --export-causal-quadruple <path|-> [--with-gftspan-sidecar]`
   Emits canonical `gift.causal_quadruple.v1` JSONL with `quadruple_id` (`sha256:...`).
 
-MCP 2.0 JSON-RPC tools (`gift-lsp` stdio bridge — 8 tools):
+MCP 2.0 JSON-RPC tools (`gift-lsp` / `giftc mcp --stdio` bridge — 7 live tools):
 1. `gift.check_document(uri, text?, include_verify?)` -> `diagnostics[]` (code, range, byte_span, message, notes, witness, marco_mus, machine_applicable_patches), `revision`, 64-hex `gfi2_gua_sha256`.
 2. `gift.gfi2_summary(uri)` -> 64-hex `gfi2_gua_sha256`, `gfi2_priv_sha256`, `revision`, `early_cutoff_hits`, `dependencies[]`.
 3. `gift.hover_symbol(uri, position)` -> full type signature, effects, Zone tag, `GFTSPAN1` range.
 4. `gift.goto_definition(uri, position)` -> target `uri`, UTF-16 `range`, `byte_span`, `span_id`.
-5. `gift.solve_decide_hole(uri, hole_id | position)` -> `Unique` + `TextEdit` / `Ambiguous` + 2 witnesses / `Unsat` + MARCO MUS & MCS / `FuelExhausted`.
+5. `gift.resolve_decide_hole(uri, hole_id | position)` -> `Unique` + `TextEdit` / `Ambiguous` + 2 witnesses / `Unsat` + MARCO MUS & MCS / `FuelExhausted`.
 6. `gift.inlay_hints(uri, range?, categories?)` -> Perceus, bitwidth/layout, cold outlining, `decide`/Zone projections.
-7. `gift.export_causal_quadruple(uri, symbol?)` -> `gift.causal_quadruple.v1` JSON array.
-8. `gift.apply_patch_preview(uri, patches)` -> zero-disk-mutation diagnostic delta (`before_errors -> after_errors`).
+7. `gift.inspect_causal_quadruple(uri, symbol?)` -> `gift.causal_quadruple.v1` JSON array.
 
-Agent repair loop: edit `.gift` -> `giftc check --llm-compact` / `giftc verify --llm-compact` (or `gift.check_document`) -> `gift.solve_decide_hole` -> verify via `gift.apply_patch_preview` -> commit. Never weaken `always`/`keep`/`never`/`check` contracts (`SpecImmutableGuard`).
+Agent repair loop: edit `.gift` -> `giftc check --llm-compact` / `giftc verify --llm-compact` (or `gift.check_document`) -> `gift.resolve_decide_hole` -> re-check via `gift.check_document` / `gift.inspect_causal_quadruple` -> commit. Never weaken `always`/`keep`/`never`/`check` contracts (`SpecImmutableGuard`).

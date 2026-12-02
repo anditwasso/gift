@@ -237,6 +237,26 @@ impl SimRuntime {
         out
     }
 
+    /// Exports each recorded [`TraceRecord`] as a `(seq, virtual_time_ns, canonical_payload)`
+    /// frame tuple for ingestion by `gift_ops_core::flight_recorder::FlightRecorderBuilder`.
+    #[must_use]
+    pub fn export_gftrec01_frames(&self) -> Vec<(u64, u64, Vec<u8>)> {
+        let mut frames = Vec::with_capacity(self.trace.len());
+        for rec in &self.trace {
+            let (fault_tag, fault_arg) = fault_wire(rec.fault);
+            let mut payload = Vec::with_capacity(26 + rec.actor.len());
+            payload.extend_from_slice(&(rec.actor.len() as u32).to_le_bytes());
+            payload.extend_from_slice(rec.actor.as_bytes());
+            payload.extend_from_slice(&rec.payload_tag.to_le_bytes());
+            payload.push(fault_tag);
+            payload.extend_from_slice(&fault_arg.to_le_bytes());
+            payload.push(u8::from(rec.dropped));
+            payload.extend_from_slice(&rec.state_digest.to_le_bytes());
+            frames.push((rec.seq, rec.virtual_time_ns, payload));
+        }
+        frames
+    }
+
     /// Verifies that a recorded `GFTREC01` byte stream matches this runtime's trace bit-for-bit.
     ///
     /// # Errors

@@ -10,48 +10,48 @@ This file is generated from manifests and source. Run `just docs-sync` to refres
 | Workspace Version & Rust Edition | `0.2.0` / Rust `2024` (MSRV `1.100`) | [Cargo.toml](../../Cargo.toml) |
 | Workspace Crate Topology | **27 crates** (12 Wall 1 + 15 Wall 2 TCB) | [Cargo.toml](../../Cargo.toml) |
 | Resolved Lockfile Packages | **119 total** (27 workspace + 92 Wall 1 transitive crates; Wall 2 = **0** external) | [Cargo.lock](../../Cargo.lock) |
-| Wall 2 TCB Measured SLOC | **7,249 / 8,020 SLOC** across 15 crates (all `<= budget`) | [check_tcb_sloc.py](../../scripts/check_tcb_sloc.py) |
-| Clean Spec v1.0 | **14 chapters + 3 appendices**, **21 keywords** (17 global + 2 contextual + 2 loop-only), **101 opcodes**, **17 wire structs**, **112 diagnostics**, **64 red-team vectors** | [spec/README.md](../../spec/README.md) |
+| Wall 2 TCB Hard Invariants & Advisory SLOC | **0** ext deps · `#![no_std]` (libs) · `#![forbid(unsafe_code)]` · **0** inline tests; **7,288 / 8,020 SLOC** across 15 crates (5 over advisory SLOC budget) | [check_tcb_sloc.py](../../scripts/check_tcb_sloc.py) |
+| Clean Spec v1.0 | **14 chapters + 3 appendices**, **21 keywords** (17 global + 2 contextual + 2 loop-only), **101 opcodes**, **17 wire structs**, **185 diagnostics**, **64 red-team vectors** | [spec/README.md](../../spec/README.md) |
 | Lean 4 Formal Models | **96 `.lean` files**, **1,775 theorems**, **0 `sorry`** (`leanprover/lean4:v4.36.0`) | [THEOREM_INDEX.md](../../proofs/THEOREM_INDEX.md) |
 | CLI Surface | `giftc`: **18** subcommands / **12** targets; `gift-ops`: **12** subcommands; `gift-verifier`: **10** flags | [CLI_REFERENCE.md](../reference/CLI_REFERENCE.md) |
-| Gift Sources | **7** showcase programs, **58** stdlib modules, **10** bootstrap sources | [examples/](../../examples/README.md) · [std/](../../std/README.md) · [compiler/](../../compiler/README.md) |
+| Gift Sources | **18** verified `.gift` examples (7 `v1_showcase` + 10 `product_showcase` + 1 `langsec_http1_framer`), **58** stdlib modules, **10** bootstrap sources | [examples/](../../examples/README.md) · [std/](../../std/README.md) · [compiler/](../../compiler/README.md) |
 
 <a id="workspace-topology"></a>
 
 ## 2. Workspace Topology, Dependencies, and SLOC
 
-| Crate | Path | Wall & Runtime Mode | Workspace Deps | Direct External Deps & Features | Files / SLOC (TCB Budget) |
+| Crate | Path | Wall & Runtime Mode | Workspace Deps | Direct External Deps & Features | Files / SLOC (Advisory TCB Budget) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `gift-ops` | `bin/gift-ops` | Wall 1 (`std`) | `gift-ir`, `gift-ops-core` | **0** | 2 files · 686 SLOC |
+| `gift-ops` | `bin/gift-ops` | Wall 1 (`std`) | `gift-ir`, `gift-ops-core` | **0** | 2 files · 1,114 SLOC |
 | `gift-verifier` | `bin/gift-verifier` | Wall 2 (TCB) (`std CLI`) | `gift-mk-crypto-ct`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mach-a64`, `gift-mk-mach-rv64`, `gift-mk-mach-wasm`, `gift-mk-mach-x86`, `gift-mk-memir`, `gift-mk-mmio-svd`, `gift-mk-mpk-x86`, `gift-mk-rtic-srp`, `gift-mk-src-za`, `gift-tcb-core`, `gift-verdict-mux` | **0** | 1 files · **345 / 400** (55 left) |
-| `giftc` | `bin/giftc` | Wall 1 (`std`) | `gift-codegen`, `gift-effect`, `gift-ir`, `gift-lsp`, `gift-mem`, `gift-runtime`, `gift-syntax`, `gift-typeck`, `gift-verify` | `clap (opt)`, `miette (opt)` (default: `industrial-cli`; opt: `cranelift-cross`) | 6 files · 2,690 SLOC |
-| `gift-codegen` | `crates/gift-codegen` | Wall 1 (`std`) | `gift-ir` | `cranelift-codegen (opt)`, `cranelift-frontend (opt)`, `cranelift-module (opt)`, `cranelift-object (opt)`, `object (opt)`, `target-lexicon (opt)`, `wasm-encoder (opt)`, `wasmparser (opt)` (default: `cranelift-backend`, `wasm-wheels`; opt: `cranelift-cross`) | 69 files · 30,358 SLOC |
-| `gift-effect` | `crates/gift-effect` | Wall 1 (`std`) | `gift-ir` | **0** | 18 files · 5,068 SLOC |
-| `gift-ir` | `crates/gift-ir` | Wall 1 (`std`) | *(none)* | `blake3 (opt)`, `egg (opt)` (default: `industrial-wheels`) | 67 files · 25,030 SLOC |
-| `gift-lsp` | `crates/gift-lsp` | Wall 1 (`std`) | `gift-ir`, `gift-syntax` | `lsp-types (opt)`, `serde (opt)`, `serde_json (opt)` (default: `industrial-lsp`) | 10 files · 3,416 SLOC |
-| `gift-mem` | `crates/gift-mem` | Wall 1 (`std`) | `gift-ir` | **0** | 13 files · 4,065 SLOC |
+| `giftc` | `bin/giftc` | Wall 1 (`std`) | `gift-codegen`, `gift-effect`, `gift-ir`, `gift-lsp`, `gift-mem`, `gift-runtime`, `gift-syntax`, `gift-typeck`, `gift-verify` | `clap (opt)`, `miette (opt)` (default: `industrial-cli`; opt: `cranelift-cross`) | 7 files · 3,090 SLOC |
+| `gift-codegen` | `crates/gift-codegen` | Wall 1 (`std`) | `gift-ir` | `cranelift-codegen (opt)`, `cranelift-frontend (opt)`, `cranelift-module (opt)`, `cranelift-object (opt)`, `object (opt)`, `target-lexicon (opt)`, `wasm-encoder (opt)`, `wasmparser (opt)` (default: `cranelift-backend`, `wasm-wheels`; opt: `cranelift-cross`) | 69 files · 31,039 SLOC |
+| `gift-effect` | `crates/gift-effect` | Wall 1 (`std`) | `gift-ir` | **0** | 18 files · 5,208 SLOC |
+| `gift-ir` | `crates/gift-ir` | Wall 1 (`std`) | *(none)* | `blake3 (opt)`, `egg (opt)` (default: `industrial-wheels`) | 67 files · 25,049 SLOC |
+| `gift-lsp` | `crates/gift-lsp` | Wall 1 (`std`) | `gift-ir`, `gift-syntax` | `lsp-types (opt)`, `serde (opt)`, `serde_json (opt)` (default: `industrial-lsp`) | 10 files · 3,769 SLOC |
+| `gift-mem` | `crates/gift-mem` | Wall 1 (`std`) | `gift-ir` | **0** | 13 files · 4,123 SLOC |
 | `gift-ops-core` | `crates/gift-ops-core` | Wall 1 (`std`) | `gift-ir` | `serde (opt)`, `toml (opt)` (default: `industrial-ops`) | 13 files · 2,555 SLOC |
-| `gift-runtime` | `crates/gift-runtime` | Wall 1 (`std`) | `gift-ir` | **0** | 39 files · 10,750 SLOC |
-| `gift-syntax` | `crates/gift-syntax` | Wall 1 (`std`) | `gift-ir` | **0** | 26 files · 11,948 SLOC |
-| `gift-tcb-core` | `crates/gift-tcb-core` | Wall 2 (TCB) (`no_std`) | *(none)* | **0** | 5 files · **2,090 / 2,000** (-90 left) |
-| `gift-typeck` | `crates/gift-typeck` | Wall 1 (`std`) | `gift-ir`, `gift-syntax` | **0** | 18 files · 7,270 SLOC |
-| `gift-verify` | `crates/gift-verify` | Wall 1 (`std`) | `gift-ir` | **0** | 25 files · 10,928 SLOC |
+| `gift-runtime` | `crates/gift-runtime` | Wall 1 (`std`) | `gift-ir` | **0** | 39 files · 10,979 SLOC |
+| `gift-syntax` | `crates/gift-syntax` | Wall 1 (`std`) | `gift-ir` | **0** | 26 files · 12,189 SLOC |
+| `gift-tcb-core` | `crates/gift-tcb-core` | Wall 2 (TCB) (`no_std`) | *(none)* | **0** | 5 files · **2,129 / 2,000** (+129 over advisory) |
+| `gift-typeck` | `crates/gift-typeck` | Wall 1 (`std`) | `gift-ir`, `gift-syntax` | **0** | 18 files · 7,363 SLOC |
+| `gift-verify` | `crates/gift-verify` | Wall 1 (`std`) | `gift-ir` | **0** | 25 files · 10,887 SLOC |
 | `gift-mk-crypto-ct` | `tcb/gift-mk-crypto-ct` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **450 / 450** (0 left) |
 | `gift-mk-epoch-lens` | `tcb/gift-mk-epoch-lens` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **262 / 450** (188 left) |
-| `gift-mk-gpu-spirv` | `tcb/gift-mk-gpu-spirv` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **463 / 450** (-13 left) |
+| `gift-mk-gpu-spirv` | `tcb/gift-mk-gpu-spirv` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **463 / 450** (+13 over advisory) |
 | `gift-mk-mach-a64` | `tcb/gift-mk-mach-a64` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **186 / 450** (264 left) |
 | `gift-mk-mach-rv64` | `tcb/gift-mk-mach-rv64` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **332 / 450** (118 left) |
 | `gift-mk-mach-wasm` | `tcb/gift-mk-mach-wasm` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **397 / 450** (53 left) |
 | `gift-mk-mach-x86` | `tcb/gift-mk-mach-x86` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **355 / 450** (95 left) |
-| `gift-mk-memir` | `tcb/gift-mk-memir` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **453 / 450** (-3 left) |
+| `gift-mk-memir` | `tcb/gift-mk-memir` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **453 / 450** (+3 over advisory) |
 | `gift-mk-mmio-svd` | `tcb/gift-mk-mmio-svd` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **262 / 450** (188 left) |
 | `gift-mk-mpk-x86` | `tcb/gift-mk-mpk-x86` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **237 / 450** (213 left) |
 | `gift-mk-rtic-srp` | `tcb/gift-mk-rtic-srp` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **411 / 450** (39 left) |
-| `gift-mk-src-za` | `tcb/gift-mk-src-za` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **644 / 450** (-194 left) |
-| `gift-verdict-mux` | `tcb/gift-verdict-mux` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **362 / 220** (-142 left) |
-| **Subtotal — Wall 1 (12 crates)** | `crates/*` (excl. `tcb-core`), `bin/giftc`, `bin/gift-ops` | Compiler / CLI / Runtime | Directed DAG | `92` transitive lock pkgs | 306 files · **114,764** SLOC |
-| **Subtotal — Wall 2 TCB (15 crates)** | `crates/gift-tcb-core`, `tcb/*`, `bin/gift-verifier` | Air-gapped `#![forbid(unsafe_code)]` | `0` Wall 1 edges | **0** external crates | 19 files · **7,249 / 8,020** (771 left) |
-| **Workspace Total (27 crates)** | `Cargo.toml` (`v0.2.0`) | Rust `2024` | Topological Workspace | `119` lock pkgs | 325 files · **122,013** SLOC |
+| `gift-mk-src-za` | `tcb/gift-mk-src-za` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **644 / 450** (+194 over advisory) |
+| `gift-verdict-mux` | `tcb/gift-verdict-mux` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **362 / 220** (+142 over advisory) |
+| **Subtotal — Wall 1 (12 crates)** | `crates/*` (excl. `tcb-core`), `bin/giftc`, `bin/gift-ops` | Compiler / CLI / Runtime | Directed DAG | `92` transitive lock pkgs | 307 files · **117,365** SLOC |
+| **Subtotal — Wall 2 TCB (15 crates)** | `crates/gift-tcb-core`, `tcb/*`, `bin/gift-verifier` | Air-gapped `#![forbid(unsafe_code)]` | `0` Wall 1 edges | **0** external crates | 19 files · **7,288 / 8,020** (732 left) |
+| **Workspace Total (27 crates)** | `Cargo.toml` (`v0.2.0`) | Rust `2024` | Topological Workspace | `119` lock pkgs | 326 files · **124,653** SLOC |
 
 <a id="cli-inventory"></a>
 

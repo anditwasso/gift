@@ -353,6 +353,22 @@ fn pass1_borrow_elision(
     result
 }
 
+fn is_discriminant_enum_type(module: &UpqModule, ty: TypeId) -> bool {
+    if module.fields_of(ty).is_some_and(|f| !f.is_empty()) || module.functions.is_empty() {
+        return false;
+    }
+    let used_in_sig = module
+        .fn_sigs
+        .iter()
+        .any(|sig| sig.ret_type == ty || sig.param_types.contains(&ty));
+    let used_in_field = module.types.iter().any(|other| {
+        module
+            .fields_of(other.id)
+            .is_some_and(|flds| flds.iter().any(|(_, fty)| *fty == ty))
+    });
+    used_in_sig || used_in_field
+}
+
 fn pass5_zero_heap_types(
     out: &mut String,
     module: &UpqModule,
@@ -373,6 +389,15 @@ fn pass5_zero_heap_types(
             builtin_scalar_ids.insert(info.id.raw());
             continue;
         }
+        if matches!(
+            classify_type_layout(info),
+            TypeLayoutKind::Record | TypeLayoutKind::DesignState
+        ) && is_discriminant_enum_type(module, info.id)
+        {
+            type_names.insert(info.id.raw(), String::from("i64"));
+            builtin_scalar_ids.insert(info.id.raw());
+            continue;
+        }
         let name = alloc_unique_name(&mut used_types, sanitize_type_ident(&info.name), |b, n| {
             if n == 0 {
                 format!("{b}{}", info.id.raw())
@@ -382,6 +407,19 @@ fn pass5_zero_heap_types(
         });
         type_names.insert(info.id.raw(), name);
     }
+    let discriminant_type_names: BTreeSet<String> = module
+        .types
+        .iter()
+        .filter(|info| {
+            !builtin_scalar_ids.contains(&info.id.raw())
+                && matches!(
+                    classify_type_layout(info),
+                    TypeLayoutKind::Record | TypeLayoutKind::DesignState
+                )
+                && is_discriminant_enum_type(module, info.id)
+        })
+        .filter_map(|info| type_names.get(&info.id.raw()).cloned())
+        .collect();
     for info in &module.types {
         if builtin_scalar_ids.contains(&info.id.raw()) {
             continue;
@@ -401,10 +439,12 @@ fn pass5_zero_heap_types(
                                 sanitize_field_ident(raw, i),
                                 map_rust_type_named(&type_names, *fty, false),
                             );
-                            let (init, fdoc) = (
-                                default_value_for_rust_ty(&rty),
-                                format!("Record field `{fname}`."),
-                            );
+                            let init = if discriminant_type_names.contains(&rty) {
+                                String::from("0")
+                            } else {
+                                default_value_for_rust_ty(&rty)
+                            };
+                            let fdoc = format!("Record field `{fname}`.");
                             (fname, rty, fdoc, init)
                         })
                         .collect();
@@ -415,8 +455,20 @@ fn pass5_zero_heap_types(
                         &spec,
                     );
                 }
+                _ if discriminant_type_names.contains(&name) => {
+                    let _ = writeln!(
+                        out,
+                        "/// Discriminant-represented sum type `{name}`.\npub type {name} = i64;\n"
+                    );
+                }
                 _ => emit_zero_pad_record(out, &name, info.field_count),
             },
+            TypeLayoutKind::DesignState if discriminant_type_names.contains(&name) => {
+                let _ = writeln!(
+                    out,
+                    "/// Discriminant-represented sum type `{name}`.\npub type {name} = i64;\n"
+                );
+            }
             TypeLayoutKind::DesignState => {
                 emit_design_state_struct(out, &name);
                 primary_design.get_or_insert(name);

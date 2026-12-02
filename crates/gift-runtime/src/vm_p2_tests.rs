@@ -197,8 +197,8 @@ fn enforces_assert_trap_step_limit_and_capability_gate() {
 
     assert_eq!(
         vm.run_module(&one_bb_mod("unsupported", |t, _| {
-            t.i64(OpCode::FAdd, 0, 0, 0);
+            t.i64(OpCode::Fence, 0, 0, 0);
         })),
-        Err(VmError::UnsupportedOp(OpCode::FAdd.as_u8()))
+        Err(VmError::UnsupportedOp(OpCode::Fence.as_u8()))
     );
 }

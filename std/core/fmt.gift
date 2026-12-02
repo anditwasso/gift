@@ -116,3 +116,32 @@ fn fmt_is_valid_radix(radix: I64) -> Bool {
     false
   }
 }
+
+/// Supported customer presentation locales for reusable i18n formatting.
+type LocaleCode = {
+  | ZhCn
+  | EnUs
+  | JaJp
+}
+
+/// Returns the deterministic template namespace offset for a locale:
+/// ZhCn = 1000 (zh-CN), EnUs = 2000 (en-US), JaJp = 3000 (ja-JP).
+fn i18n_locale_offset(locale: LocaleCode) -> Int {
+  bind offset = match locale {
+    LocaleCode.ZhCn -> 1000
+    LocaleCode.EnUs -> 2000
+    LocaleCode.JaJp -> 3000
+    _ -> 2000
+  }
+  keep valid_locale_offset: offset >= 1000
+  offset
+}
+
+/// Computes a positive, locale-scoped prompt template identifier from `(locale, base_tpl)`.
+fn i18n_template_id(locale: LocaleCode, base_tpl: Int) -> Int {
+  always positive_base_tpl: base_tpl > 0
+  bind tpl = i18n_locale_offset(locale) + base_tpl
+  never non_positive_tpl: tpl <= 0
+  keep valid_scoped_tpl: tpl > 1000
+  tpl
+}

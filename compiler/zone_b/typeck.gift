@@ -3,18 +3,18 @@
 
 /// Nominal type descriptor: kind 0=TypeVar, 1=I64, 2=Bool, 3=Record, 4=Port, 5=Fn.
 type TypeEntry {
-  #1 type_id: I64
-  #2 kind: I64
-  #3 zone_rank: I64
-  #4 wire_tag_count: I64
+  type_id: I64
+  kind: I64
+  zone_rank: I64
+  wire_tag_count: I64
 }
 
 /// JPI-5 type-checking state accumulator across AST nodes.
 type Jpi5State {
-  #1 checked_nodes: I64
-  #2 unified_pairs: I64
-  #3 status: I64
-  #4 revision: I64
+  checked_nodes: I64
+  unified_pairs: I64
+  status: I64
+  revision: I64
 }
 
 /// Returns 1 iff lhs and rhs are type-compatible (identical type_id, or either is a TypeVar).

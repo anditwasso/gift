@@ -5,18 +5,18 @@
 /// target_kind 1=ELF64 (magic 0x7F454C46 = 2135247942),
 /// target_kind 2=Wasm32 (magic 0x0061736D = 6386541).
 type ObjectHeader {
-  #1 magic: I64
-  #2 target_kind: I64
-  #3 section_count: I64
-  #4 code_bytes: I64
+  magic: I64
+  target_kind: I64
+  section_count: I64
+  code_bytes: I64
 }
 
 /// Codegen lane emission accumulator.
 type LaneEmitter {
-  #1 emitted_sections: I64
-  #2 total_bytes: I64
-  #3 status: I64
-  #4 revision: I64
+  emitted_sections: I64
+  total_bytes: I64
+  status: I64
+  revision: I64
 }
 
 /// Returns 1 iff magic equals the 4-byte ELF header magic 0x7F454C46 (2135247942).

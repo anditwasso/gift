@@ -75,6 +75,91 @@ const fn check_scale(scale: u8) -> Result<(), DecimalError> {
     }
 }
 
+/// Validates that a fixed-point `Decimal<S>` scale lies within `0..=MAX_DECIMAL_SCALE`.
+///
+/// # Errors
+///
+/// Returns [`DecimalError::ScaleOutOfRange`] if `scale > MAX_DECIMAL_SCALE`.
+pub const fn check_decimal_scale(scale: u8) -> Result<u8, DecimalError> {
+    match check_scale(scale) {
+        Ok(()) => Ok(scale),
+        Err(e) => Err(e),
+    }
+}
+
+/// Computes the exact aligned result scale `max(lhs_scale, rhs_scale)` for fixed-point
+/// `Decimal<S>` addition.
+///
+/// # Errors
+///
+/// Returns [`DecimalError::ScaleOutOfRange`] if either `lhs_scale` or `rhs_scale` exceeds
+/// [`MAX_DECIMAL_SCALE`].
+pub const fn check_decimal_add_scale(lhs_scale: u8, rhs_scale: u8) -> Result<u8, DecimalError> {
+    if let Err(e) = check_scale(lhs_scale) {
+        return Err(e);
+    }
+    if let Err(e) = check_scale(rhs_scale) {
+        return Err(e);
+    }
+    if lhs_scale >= rhs_scale {
+        Ok(lhs_scale)
+    } else {
+        Ok(rhs_scale)
+    }
+}
+
+/// Computes the exact aligned result scale `max(lhs_scale, rhs_scale)` for fixed-point
+/// `Decimal<S>` subtraction.
+///
+/// # Errors
+///
+/// Returns [`DecimalError::ScaleOutOfRange`] if either `lhs_scale` or `rhs_scale` exceeds
+/// [`MAX_DECIMAL_SCALE`].
+pub const fn check_decimal_sub_scale(lhs_scale: u8, rhs_scale: u8) -> Result<u8, DecimalError> {
+    check_decimal_add_scale(lhs_scale, rhs_scale)
+}
+
+/// Computes the exact lossless product scale `lhs_scale + rhs_scale` for fixed-point
+/// `Decimal<S>` multiplication without silent precision loss.
+///
+/// # Errors
+///
+/// Returns [`DecimalError::ScaleOutOfRange`] if `lhs_scale`, `rhs_scale`, or their sum
+/// `lhs_scale + rhs_scale` exceeds [`MAX_DECIMAL_SCALE`].
+pub const fn check_decimal_mul_scale(lhs_scale: u8, rhs_scale: u8) -> Result<u8, DecimalError> {
+    if let Err(e) = check_scale(lhs_scale) {
+        return Err(e);
+    }
+    if let Err(e) = check_scale(rhs_scale) {
+        return Err(e);
+    }
+    let combined = lhs_scale.saturating_add(rhs_scale);
+    match check_scale(combined) {
+        Ok(()) => Ok(combined),
+        Err(e) => Err(e),
+    }
+}
+
+/// Validates operand and explicit target scales for fixed-point `Decimal<S>` division.
+///
+/// # Errors
+///
+/// Returns [`DecimalError::ScaleOutOfRange`] if `lhs_scale`, `rhs_scale`, or `target_scale`
+/// exceeds [`MAX_DECIMAL_SCALE`].
+pub const fn check_decimal_div_scale(
+    lhs_scale: u8,
+    rhs_scale: u8,
+    target_scale: u8,
+) -> Result<u8, DecimalError> {
+    if let Err(e) = check_scale(lhs_scale) {
+        return Err(e);
+    }
+    if let Err(e) = check_scale(rhs_scale) {
+        return Err(e);
+    }
+    check_decimal_scale(target_scale)
+}
+
 const fn pow10_u128(exp: u8) -> u128 {
     POW10[exp as usize]
 }

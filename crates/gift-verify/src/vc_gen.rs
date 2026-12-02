@@ -14,15 +14,17 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gift_ir::hash::{HashDomain, domain_hash_fields};
-use gift_ir::module::UpqModule;
+use gift_ir::module::{CmpPred, UpqModule};
+use gift_ir::upq::{OpCode, OperandEnc};
 
 use crate::gfc3_emit::{
     DagTerm, Gfc3Emitter, ProofStep, TermSort, WitnessAssign, WitnessValue, encode_lit,
     i256_from_i64,
 };
+use crate::portfolio::{PortfolioConfig, SolverPortfolio};
 use crate::smtlib::{
     AaraBinomialPotential, AaraCostCertificate, AaraCostConstraint, BuiltinDecisionEngine,
-    CheckSatResult, EvalValue, Model, SmtLogic, SmtScript, Sort, Term,
+    CheckSatResult, EvalValue, Model, ProofTrace, SmtLogic, SmtScript, Sort, Term,
     verify_aara_binomial_cost_bound,
 };
 use crate::{UnknownReason, VerifyBudget};
@@ -608,6 +610,121 @@ fn negate_term_nnf(term: &Term) -> Term {
         Term::Implies(a, b) => Term::and(vec![(**a).clone(), negate_term_nnf(b)]),
         other => Term::not(other.clone()),
     }
+}
+
+/// Deterministically summarizes `ConstInt`, `Add`, `Sub`, `Mul`, `Cmp`, `Record`, and `FieldGet`
+/// SSA dataflow facts for `module.functions[fn_idx]` using ordered `BTreeMap` resolution.
+///
+/// Returns an empty `Vec` if `fn_idx` is out of bounds.
+#[must_use]
+pub fn extract_fn_ir_summary(module: &UpqModule, fn_idx: usize) -> Vec<String> {
+    let Some(arena) = module.functions.get(fn_idx) else {
+        return Vec::new();
+    };
+    let mut node_names: BTreeMap<u32, String> = BTreeMap::new();
+    for (idx, &node) in arena.nodes.iter().enumerate() {
+        let nid = idx as u32;
+        let name = if node.opcode() == Some(OpCode::Param) {
+            module
+                .param_name(arena.fn_def_id, node.a as usize)
+                .map_or_else(|| format!("p{}", node.a), str::to_owned)
+        } else if let Some(local) = module.local_name(arena.fn_def_id, nid) {
+            local.to_owned()
+        } else {
+            format!("v{nid}")
+        };
+        node_names.insert(nid, name);
+    }
+
+    let resolve = |names: &BTreeMap<u32, String>, id: u32| -> String {
+        names.get(&id).cloned().unwrap_or_else(|| format!("v{id}"))
+    };
+
+    let mut facts = Vec::new();
+    for (idx, &node) in arena.nodes.iter().enumerate() {
+        let Some(op) = node.opcode() else {
+            continue;
+        };
+        let nid = idx as u32;
+        let lhs = resolve(&node_names, nid);
+        let enc = node.meta_decoded().operand_enc();
+        match op {
+            OpCode::ConstInt => {
+                let val = match enc {
+                    OperandEnc::Imm64 => node.imm64().map(|v| v as i64),
+                    OperandEnc::Inline3 => Some(i64::from(node.a as i32)),
+                    _ => None,
+                };
+                if let Some(v) = val {
+                    facts.push(format!("{lhs} == {v}"));
+                }
+            }
+            OpCode::IAdd => {
+                let (a, b) = (resolve(&node_names, node.a), resolve(&node_names, node.b));
+                facts.push(format!("{lhs} == ({a} + {b})"));
+            }
+            OpCode::ISub => {
+                let (a, b) = (resolve(&node_names, node.a), resolve(&node_names, node.b));
+                facts.push(format!("{lhs} == ({a} - {b})"));
+            }
+            OpCode::IMul => {
+                let (a, b) = (resolve(&node_names, node.a), resolve(&node_names, node.b));
+                facts.push(format!("{lhs} == ({a} * {b})"));
+            }
+            OpCode::ICmp => {
+                let pred = match CmpPred::from_u32(node.c) {
+                    Some(CmpPred::Eq) => "==",
+                    Some(CmpPred::Ne) => "!=",
+                    Some(CmpPred::LtS | CmpPred::LtU) => "<",
+                    Some(CmpPred::LeS | CmpPred::LeU) => "<=",
+                    Some(CmpPred::GtS | CmpPred::GtU) => ">",
+                    Some(CmpPred::GeS | CmpPred::GeU) => ">=",
+                    None => continue,
+                };
+                let (a, b) = (resolve(&node_names, node.a), resolve(&node_names, node.b));
+                facts.push(format!("{lhs} == ({a} {pred} {b})"));
+            }
+            OpCode::StructNew => {
+                let ty_id = arena.types.get(idx).copied();
+                let ty_name = ty_id
+                    .and_then(|t| module.type_by_id(t))
+                    .map_or("Record", |t| t.name.as_str());
+                let field_defs = ty_id.and_then(|t| module.fields_of(t));
+                let inline_ops = [node.a, node.b, node.c];
+                let raw_ops: &[u32] = if enc == OperandEnc::ExtSlice {
+                    arena.ext_slice(node.a, node.b).unwrap_or(&[])
+                } else {
+                    let count = field_defs
+                        .map_or(3, |fs| fs.len().min(3))
+                        .min(inline_ops.len());
+                    &inline_ops[..count]
+                };
+                let mut pairs = Vec::with_capacity(raw_ops.len());
+                for (f_idx, &val_id) in raw_ops.iter().enumerate() {
+                    let fname = field_defs
+                        .and_then(|fs| fs.get(f_idx))
+                        .map_or_else(|| format!("f{f_idx}"), |(n, _)| n.clone());
+                    let val_name = resolve(&node_names, val_id);
+                    pairs.push(format!("{fname}: {val_name}"));
+                    facts.push(format!("{lhs}.{fname} == {val_name}"));
+                }
+                facts.push(format!("{lhs} == {ty_name}({})", pairs.join(", ")));
+            }
+            OpCode::StructProj => {
+                let base = resolve(&node_names, node.a);
+                let field_label = arena
+                    .types
+                    .get(node.a as usize)
+                    .copied()
+                    .and_then(|t| module.fields_of(t))
+                    .and_then(|fs| fs.get(node.b as usize))
+                    .map_or_else(|| format!("f{}", node.b), |(n, _)| n.clone());
+                facts.push(format!("{lhs} == {base}.{field_label}"));
+            }
+            _ => {}
+        }
+    }
+    facts
 }
 
 /// Compiles all `always` / `keep` / `never` contracts in `module` into non-tautological
@@ -1206,6 +1323,14 @@ fn solve_sat_with_fallback(
         && model.verifies_all(&script.assertions)
     {
         return CheckSatResult::Sat(model);
+    }
+    let portfolio = SolverPortfolio::new(PortfolioConfig {
+        external_timeout_ms: 5_000,
+        ..PortfolioConfig::default()
+    });
+    let verdict = portfolio.prove_unsat(script, budget);
+    if verdict.is_verified() {
+        return CheckSatResult::Unsat(ProofTrace::default());
     }
     primary
 }

@@ -215,7 +215,7 @@ pub mod imp {
     use std::collections::BTreeMap;
     use std::str::FromStr;
 
-    use cranelift_codegen::ir::condcodes::IntCC;
+    use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
     use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, MemFlags, TrapCode, Value, types};
     use cranelift_codegen::isa;
     use cranelift_codegen::settings::{self, Configurable};
@@ -224,21 +224,26 @@ pub mod imp {
         DataDescription, DataId, FuncId, Linkage, Module, default_libcall_names,
     };
     use cranelift_object::{ObjectBuilder, ObjectModule};
-    use gift_ir::module::{CmpPred, TY_UNIT, UpqModule};
-    use gift_ir::upq::{NodeId, OpCode, OperandEnc, UpqFunctionArena};
+    use gift_ir::module::{
+        CmpPred, IrTypeInfo, TY_BOOL, TY_F64, TY_I64, TY_U64, TY_UNIT, UpqModule,
+    };
+    use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena};
     use object::{Object, ObjectSection, ObjectSymbol};
     use target_lexicon::Triple;
 
-    use super::{ClifAbiTy, CraneliftEmitResult, CraneliftTarget, VerifiedObjectSummary};
+    use super::{
+        ClifAbiTy, CraneliftEmitResult, CraneliftTarget, GiftScalarTy, VerifiedObjectSummary,
+    };
 
     const OPT_LEVEL: &str = "speed";
+    const CANONICAL_QNAN_F64_BITS: u64 = 0x7FF8_0000_0000_0000;
 
     #[derive(Debug, Clone)]
     struct DeclaredFn {
         func_id: FuncId,
         name: String,
-        param_count: usize,
-        returns_value: bool,
+        param_tys: Vec<ClifAbiTy>,
+        ret_ty: Option<ClifAbiTy>,
     }
 
     const TARGET_TRIPLES: &[(CraneliftTarget, &str)] = &[
@@ -322,9 +327,10 @@ pub mod imp {
                 )
             })?;
 
-            ctx.func.signature = build_signature(&obj_module, decl.param_count, decl.returns_value);
+            ctx.func.signature = build_typed_signature(&obj_module, &decl.param_tys, decl.ret_ty);
 
             lower_function(
+                module,
                 arena,
                 decl,
                 &declared,
@@ -365,7 +371,6 @@ pub mod imp {
         Triple::from_str(spec).map_err(|e| format!("invalid Cranelift triple `{spec}`: {e}"))
     }
 
-    #[allow(dead_code)]
     fn push_abi_ty(params: &mut Vec<AbiParam>, ty: ClifAbiTy) {
         match ty {
             ClifAbiTy::I8 => params.push(AbiParam::new(types::I8)),
@@ -386,7 +391,6 @@ pub mod imp {
     ///
     /// # Errors
     /// Returns an error if `obj_module` fails to declare or define `symbol_name`.
-    #[allow(dead_code)]
     pub fn define_rodata_bytes(
         obj_module: &mut ObjectModule,
         symbol_name: &str,
@@ -407,7 +411,6 @@ pub mod imp {
     ///
     /// # Errors
     /// Returns an error if `obj_module` fails to declare or define `symbol_name`.
-    #[allow(dead_code)]
     pub fn define_rodata_str(
         obj_module: &mut ObjectModule,
         symbol_name: &str,
@@ -417,7 +420,6 @@ pub mod imp {
     }
 
     /// Builds a Cranelift IR signature from `ClifAbiTy` parameter and return types.
-    #[allow(dead_code)]
     pub fn build_typed_signature(
         obj_module: &ObjectModule,
         params: &[ClifAbiTy],
@@ -433,19 +435,113 @@ pub mod imp {
         sig
     }
 
-    fn build_signature(
-        obj_module: &ObjectModule,
-        param_count: usize,
-        returns_value: bool,
-    ) -> cranelift_codegen::ir::Signature {
-        let mut sig = obj_module.make_signature();
-        for _ in 0..param_count {
-            sig.params.push(AbiParam::new(types::I64));
+    fn resolve_gift_scalar_ty(module_types: &[IrTypeInfo], ty: TypeId) -> Option<GiftScalarTy> {
+        if ty == TY_I64 {
+            return Some(GiftScalarTy::I64);
         }
-        if returns_value {
-            sig.returns.push(AbiParam::new(types::I64));
+        if ty == TY_U64 {
+            return Some(GiftScalarTy::U64);
         }
-        sig
+        if ty == TY_F64 {
+            return Some(GiftScalarTy::F64);
+        }
+        let info = module_types.iter().find(|t| t.id == ty)?;
+        match info.name.as_str() {
+            "I8" | "i8" => Some(GiftScalarTy::I8),
+            "U8" | "u8" => Some(GiftScalarTy::U8),
+            "I16" | "i16" => Some(GiftScalarTy::I16),
+            "U16" | "u16" => Some(GiftScalarTy::U16),
+            "I32" | "i32" => Some(GiftScalarTy::I32),
+            "U32" | "u32" => Some(GiftScalarTy::U32),
+            "I64" | "i64" | "Int" => Some(GiftScalarTy::I64),
+            "U64" | "u64" => Some(GiftScalarTy::U64),
+            "I128" | "i128" => Some(GiftScalarTy::I128),
+            "U128" | "u128" => Some(GiftScalarTy::U128),
+            "F32" | "f32" => Some(GiftScalarTy::F32),
+            "F64" | "f64" => Some(GiftScalarTy::F64),
+            _ => None,
+        }
+    }
+
+    fn resolve_clif_abi_ty(module_types: &[IrTypeInfo], ty: TypeId) -> ClifAbiTy {
+        resolve_gift_scalar_ty(module_types, ty)
+            .map_or(ClifAbiTy::I64, GiftScalarTy::to_clif_abi_ty)
+    }
+
+    fn resolve_cast_width_bits(module_types: &[IrTypeInfo], ty: TypeId, hint_b: u32) -> u8 {
+        if ty == TY_BOOL {
+            return 1;
+        }
+        if let Some(scalar) = resolve_gift_scalar_ty(module_types, ty) {
+            return match scalar {
+                GiftScalarTy::I8 | GiftScalarTy::U8 => 8,
+                GiftScalarTy::I16 | GiftScalarTy::U16 => 16,
+                GiftScalarTy::I32 | GiftScalarTy::U32 => 32,
+                _ => match hint_b {
+                    1 | 8 | 16 | 32 | 64 => hint_b as u8,
+                    _ => 64,
+                },
+            };
+        }
+        if let Some(info) = module_types.iter().find(|t| t.id == ty)
+            && matches!(info.name.as_str(), "Bool" | "bool")
+        {
+            return 1;
+        }
+        match hint_b {
+            1 | 8 | 16 | 32 | 64 => hint_b as u8,
+            _ => 64,
+        }
+    }
+
+    fn abi_val_to_i64_slot(builder: &mut FunctionBuilder<'_>, val: Value, ty: ClifAbiTy) -> Value {
+        match ty {
+            ClifAbiTy::I64 | ClifAbiTy::FatPtr => val,
+            ClifAbiTy::I8 | ClifAbiTy::I16 | ClifAbiTy::I32 => {
+                builder.ins().uextend(types::I64, val)
+            }
+            ClifAbiTy::I128 => builder.ins().ireduce(types::I64, val),
+            ClifAbiTy::F32 => {
+                let bits32 = builder.ins().bitcast(types::I32, MemFlags::new(), val);
+                builder.ins().uextend(types::I64, bits32)
+            }
+            ClifAbiTy::F64 => builder.ins().bitcast(types::I64, MemFlags::new(), val),
+        }
+    }
+
+    fn i64_slot_to_abi_val(builder: &mut FunctionBuilder<'_>, val: Value, ty: ClifAbiTy) -> Value {
+        match ty {
+            ClifAbiTy::I64 | ClifAbiTy::FatPtr => val,
+            ClifAbiTy::I8 => builder.ins().ireduce(types::I8, val),
+            ClifAbiTy::I16 => builder.ins().ireduce(types::I16, val),
+            ClifAbiTy::I32 => builder.ins().ireduce(types::I32, val),
+            ClifAbiTy::I128 => builder.ins().sextend(types::I128, val),
+            ClifAbiTy::F32 => {
+                let bits32 = builder.ins().ireduce(types::I32, val);
+                builder.ins().bitcast(types::F32, MemFlags::new(), bits32)
+            }
+            ClifAbiTy::F64 => builder.ins().bitcast(types::F64, MemFlags::new(), val),
+        }
+    }
+
+    fn canon_f64_to_i64_slot(builder: &mut FunctionBuilder<'_>, fval: Value) -> Value {
+        let bits = builder.ins().bitcast(types::I64, MemFlags::new(), fval);
+        let is_nan = builder.ins().fcmp(FloatCC::NotEqual, fval, fval);
+        let qnan = builder
+            .ins()
+            .iconst(types::I64, CANONICAL_QNAN_F64_BITS as i64);
+        builder.ins().select(is_nan, qnan, bits)
+    }
+
+    fn map_float_cmp_pred(pred: CmpPred) -> FloatCC {
+        match pred {
+            CmpPred::Eq => FloatCC::Equal,
+            CmpPred::Ne => FloatCC::NotEqual,
+            CmpPred::LtS | CmpPred::LtU => FloatCC::LessThan,
+            CmpPred::LeS | CmpPred::LeU => FloatCC::LessThanOrEqual,
+            CmpPred::GtS | CmpPred::GtU => FloatCC::GreaterThan,
+            CmpPred::GeS | CmpPred::GeU => FloatCC::GreaterThanOrEqual,
+        }
     }
 
     fn resolve_param_count(sig_param_count: u32, arena: Option<&UpqFunctionArena>) -> usize {
@@ -463,19 +559,19 @@ pub mod imp {
     fn declare_one(
         obj_module: &mut ObjectModule,
         name: &str,
-        param_count: usize,
-        returns_value: bool,
+        param_tys: Vec<ClifAbiTy>,
+        ret_ty: Option<ClifAbiTy>,
         linkage: Linkage,
     ) -> Result<DeclaredFn, String> {
-        let clif_sig = build_signature(obj_module, param_count, returns_value);
+        let clif_sig = build_typed_signature(obj_module, &param_tys, ret_ty);
         let func_id = obj_module
             .declare_function(name, linkage, &clif_sig)
             .map_err(|e| format!("failed to declare function `{name}`: {e}"))?;
         Ok(DeclaredFn {
             func_id,
             name: name.to_string(),
-            param_count,
-            returns_value,
+            param_tys,
+            ret_ty,
         })
     }
 
@@ -502,13 +598,28 @@ pub mod imp {
                 }
                 _ => fn_sig.name.as_str(),
             };
-            let returns_value = is_entry || fn_sig.ret_type != TY_UNIT;
+            let param_tys: Vec<ClifAbiTy> = (0..param_count)
+                .map(|i| {
+                    fn_sig
+                        .param_types
+                        .get(i)
+                        .copied()
+                        .map_or(ClifAbiTy::I64, |ty| resolve_clif_abi_ty(&module.types, ty))
+                })
+                .collect();
+            let ret_ty = if is_entry {
+                Some(ClifAbiTy::I64)
+            } else if fn_sig.ret_type == TY_UNIT {
+                None
+            } else {
+                Some(resolve_clif_abi_ty(&module.types, fn_sig.ret_type))
+            };
             let linkage = if arena.is_some() {
                 Linkage::Export
             } else {
                 Linkage::Import
             };
-            let decl = declare_one(obj_module, export_name, param_count, returns_value, linkage)?;
+            let decl = declare_one(obj_module, export_name, param_tys, ret_ty, linkage)?;
             declared.insert(fn_sig.fn_def_id, decl);
         }
 
@@ -528,7 +639,14 @@ pub mod imp {
                 _ => fallback_name.as_str(),
             };
             let param_count = resolve_param_count(0, Some(arena));
-            let decl = declare_one(obj_module, export_name, param_count, true, Linkage::Export)?;
+            let param_tys = vec![ClifAbiTy::I64; param_count];
+            let decl = declare_one(
+                obj_module,
+                export_name,
+                param_tys,
+                Some(ClifAbiTy::I64),
+                Linkage::Export,
+            )?;
             declared.insert(arena.fn_def_id, decl);
         }
 
@@ -636,6 +754,7 @@ pub mod imp {
     }
 
     fn lower_function(
+        module: &UpqModule,
         arena: &UpqFunctionArena,
         decl: &DeclaredFn,
         declared: &BTreeMap<u64, DeclaredFn>,
@@ -723,7 +842,13 @@ pub mod imp {
                                 decl.name
                             )
                         })?;
-                        builder.def_var(dst_var, val);
+                        let abi_ty = decl
+                            .param_tys
+                            .get(param_idx)
+                            .copied()
+                            .unwrap_or(ClifAbiTy::I64);
+                        let slot_val = abi_val_to_i64_slot(&mut builder, val, abi_ty);
+                        builder.def_var(dst_var, slot_val);
                     }
 
                     OpCode::ConstInt => {
@@ -784,12 +909,143 @@ pub mod imp {
                         builder.def_var(dst_var, res);
                     }
 
-                    OpCode::Load
-                    | OpCode::SExt
-                    | OpCode::ZExt
-                    | OpCode::Trunc
-                    | OpCode::BitCast
-                    | OpCode::Dup => {
+                    OpCode::ConstFloat => {
+                        let raw_bits = node.imm64().unwrap_or_else(|| u64::from(node.a));
+                        let canonical = if f64::from_bits(raw_bits).is_nan() {
+                            CANONICAL_QNAN_F64_BITS
+                        } else {
+                            raw_bits
+                        };
+                        let val = builder.ins().iconst(types::I64, canonical as i64);
+                        builder.def_var(dst_var, val);
+                    }
+
+                    OpCode::FAdd | OpCode::FSub | OpCode::FMul | OpCode::FDiv => {
+                        let lhs_i = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let rhs_i = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let lhs = builder.ins().bitcast(types::F64, MemFlags::new(), lhs_i);
+                        let rhs = builder.ins().bitcast(types::F64, MemFlags::new(), rhs_i);
+                        let f_res = match op {
+                            OpCode::FAdd => builder.ins().fadd(lhs, rhs),
+                            OpCode::FSub => builder.ins().fsub(lhs, rhs),
+                            OpCode::FMul => builder.ins().fmul(lhs, rhs),
+                            OpCode::FDiv => builder.ins().fdiv(lhs, rhs),
+                            _ => unreachable!(),
+                        };
+                        let res = canon_f64_to_i64_slot(&mut builder, f_res);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::FNeg => {
+                        let src_i = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let src_f = builder.ins().bitcast(types::F64, MemFlags::new(), src_i);
+                        let neg_f = builder.ins().fneg(src_f);
+                        let res = builder.ins().bitcast(types::I64, MemFlags::new(), neg_f);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::FCmp => {
+                        let pred = CmpPred::from_u32(node.c).ok_or_else(|| {
+                            format!(
+                                "invalid FCmp predicate {} in `{}` node {node_idx}",
+                                node.c, decl.name
+                            )
+                        })?;
+                        let lhs_i = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let rhs_i = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let lhs = builder.ins().bitcast(types::F64, MemFlags::new(), lhs_i);
+                        let rhs = builder.ins().bitcast(types::F64, MemFlags::new(), rhs_i);
+                        let cmp_i8 = builder.ins().fcmp(map_float_cmp_pred(pred), lhs, rhs);
+                        let res = builder.ins().uextend(types::I64, cmp_i8);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::IntToFloat => {
+                        let src = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let fval = builder.ins().fcvt_from_sint(types::F64, src);
+                        let res = builder.ins().bitcast(types::I64, MemFlags::new(), fval);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::FloatToInt => {
+                        let src_i = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let src_f = builder.ins().bitcast(types::F64, MemFlags::new(), src_i);
+                        let res = builder.ins().fcvt_to_sint(types::I64, src_f);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::SExt => {
+                        let src = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let src_ty = arena.types.get(node.a as usize).copied().unwrap_or(TY_I64);
+                        let width = resolve_cast_width_bits(&module.types, src_ty, node.b);
+                        let res = match width {
+                            1 => {
+                                let shift = builder.ins().iconst(types::I64, 63);
+                                let shl = builder.ins().ishl(src, shift);
+                                builder.ins().sshr(shl, shift)
+                            }
+                            8 => {
+                                let narrow = builder.ins().ireduce(types::I8, src);
+                                builder.ins().sextend(types::I64, narrow)
+                            }
+                            16 => {
+                                let narrow = builder.ins().ireduce(types::I16, src);
+                                builder.ins().sextend(types::I64, narrow)
+                            }
+                            32 => {
+                                let narrow = builder.ins().ireduce(types::I32, src);
+                                builder.ins().sextend(types::I64, narrow)
+                            }
+                            _ => src,
+                        };
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::ZExt | OpCode::Trunc => {
+                        let src = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let target_ty = arena.types.get(node_idx).copied().unwrap_or(TY_I64);
+                        let width = if op == OpCode::ZExt {
+                            let src_ty =
+                                arena.types.get(node.a as usize).copied().unwrap_or(TY_I64);
+                            let sw = resolve_cast_width_bits(&module.types, src_ty, 0);
+                            if sw < 64 {
+                                sw
+                            } else {
+                                resolve_cast_width_bits(&module.types, target_ty, node.b)
+                            }
+                        } else {
+                            resolve_cast_width_bits(&module.types, target_ty, node.b)
+                        };
+                        let res = match width {
+                            1 => {
+                                let mask = builder.ins().iconst(types::I64, 1);
+                                builder.ins().band(src, mask)
+                            }
+                            8 => {
+                                let narrow = builder.ins().ireduce(types::I8, src);
+                                builder.ins().uextend(types::I64, narrow)
+                            }
+                            16 => {
+                                let narrow = builder.ins().ireduce(types::I16, src);
+                                builder.ins().uextend(types::I64, narrow)
+                            }
+                            32 => {
+                                let narrow = builder.ins().ireduce(types::I32, src);
+                                builder.ins().uextend(types::I64, narrow)
+                            }
+                            _ => src,
+                        };
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::BitCast => {
+                        let src = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let as_f64 = builder.ins().bitcast(types::F64, MemFlags::new(), src);
+                        let res = builder.ins().bitcast(types::I64, MemFlags::new(), as_f64);
+                        builder.def_var(dst_var, res);
+                    }
+
+                    OpCode::Load | OpCode::Dup => {
                         let src_var = node_var(arena, node_idx, node.a)?;
                         let src = builder.use_var(src_var);
                         builder.def_var(dst_var, src);
@@ -969,36 +1225,46 @@ pub mod imp {
                                 .to_vec(),
                             _ => [node.b, node.c]
                                 .into_iter()
-                                .take(callee.param_count)
+                                .take(callee.param_tys.len())
                                 .filter(|&id| id != NodeId::NONE.raw())
                                 .collect(),
                         };
-                        if arg_ids.len() != callee.param_count {
+                        if arg_ids.len() != callee.param_tys.len() {
                             return Err(format!(
                                 "call arity mismatch in `{}` calling `{}`: expected {}, got {}",
                                 decl.name,
                                 callee.name,
-                                callee.param_count,
+                                callee.param_tys.len(),
                                 arg_ids.len()
                             ));
                         }
                         let mut arg_vals = Vec::with_capacity(arg_ids.len());
-                        for arg_id in arg_ids {
+                        for (arg_idx, arg_id) in arg_ids.into_iter().enumerate() {
                             let arg_var = node_var(arena, node_idx, arg_id)?;
-                            arg_vals.push(builder.use_var(arg_var));
+                            let raw = builder.use_var(arg_var);
+                            let abi_ty = callee
+                                .param_tys
+                                .get(arg_idx)
+                                .copied()
+                                .unwrap_or(ClifAbiTy::I64);
+                            arg_vals.push(i64_slot_to_abi_val(&mut builder, raw, abi_ty));
                         }
                         let local_callee =
                             obj_module.declare_func_in_func(callee.func_id, builder.func);
                         let call_inst = builder.ins().call(local_callee, &arg_vals);
-                        let ret_val = match builder.inst_results(call_inst).first().copied() {
-                            Some(v) => v,
-                            None => builder.ins().iconst(types::I64, 0),
+                        let ret_val = match (
+                            builder.inst_results(call_inst).first().copied(),
+                            callee.ret_ty,
+                        ) {
+                            (Some(v), Some(rt)) => abi_val_to_i64_slot(&mut builder, v, rt),
+                            _ => builder.ins().iconst(types::I64, 0),
                         };
                         builder.def_var(dst_var, ret_val);
 
                         if op == OpCode::TailCall {
-                            if decl.returns_value {
-                                builder.ins().return_(&[ret_val]);
+                            if let Some(rt) = decl.ret_ty {
+                                let abi_ret = i64_slot_to_abi_val(&mut builder, ret_val, rt);
+                                builder.ins().return_(&[abi_ret]);
                             } else {
                                 builder.ins().return_(&[]);
                             }
@@ -1007,14 +1273,15 @@ pub mod imp {
                     }
 
                     OpCode::Return => {
-                        if decl.returns_value {
+                        if let Some(rt) = decl.ret_ty {
                             let ret_val = if node.a == NodeId::NONE.raw() {
                                 builder.ins().iconst(types::I64, 0)
                             } else {
                                 let ret_var = node_var(arena, node_idx, node.a)?;
                                 builder.use_var(ret_var)
                             };
-                            builder.ins().return_(&[ret_val]);
+                            let abi_ret = i64_slot_to_abi_val(&mut builder, ret_val, rt);
+                            builder.ins().return_(&[abi_ret]);
                         } else {
                             builder.ins().return_(&[]);
                         }
@@ -1047,9 +1314,10 @@ pub mod imp {
                     let copies = collect_phi_copies(arena, cur_block, blk_idx + 1)?;
                     emit_parallel_phi_copies(&mut builder, &copies);
                     builder.ins().jump(clif_blocks[blk_idx + 1], &[]);
-                } else if decl.returns_value {
+                } else if let Some(rt) = decl.ret_ty {
                     let zero = builder.ins().iconst(types::I64, 0);
-                    builder.ins().return_(&[zero]);
+                    let abi_zero = i64_slot_to_abi_val(&mut builder, zero, rt);
+                    builder.ins().return_(&[abi_zero]);
                 } else {
                     builder.ins().return_(&[]);
                 }

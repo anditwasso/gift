@@ -22,6 +22,7 @@ use crate::jpi5::{
     Expr, Jpi5Error, Jpi5Solver, Multiplicity, PrincipalJudgment, Scheme, Ty, TypeEnv,
     infer_zero_tax_principal,
 };
+use crate::lattice::TypeModifiers;
 use crate::visibility::{IdentCase, Visibility, classify_ident_case};
 
 /// Aggregate outcome of running [`check_upq_module`] over a [`UpqModule`].
@@ -196,6 +197,41 @@ pub fn check_upq_module(module: &UpqModule) -> TypeckReport {
         checked_types: module.types.len(),
         diagnostics,
     }
+}
+
+/// Backfills any `TY_UNIT` or unresolved function return types in `module.fn_sigs`
+/// from the corresponding function arena's `Return` value node type, then runs
+/// [`check_upq_module`].
+#[must_use]
+pub fn infer_and_check_upq_module(module: &mut UpqModule) -> TypeckReport {
+    let known_types: BTreeSet<TypeId> = module.types.iter().map(|t| t.id).collect();
+    let mut inferred_returns: BTreeMap<u64, TypeId> = BTreeMap::new();
+
+    for arena in &module.functions {
+        for node in &arena.nodes {
+            if node.opcode() != Some(OpCode::Return) || node.a == NodeId::NONE.raw() {
+                continue;
+            }
+            if let Some(&ret_ty) = arena.types.get(node.a as usize)
+                && ret_ty != TY_UNIT
+                && ret_ty.is_some()
+                && (known_types.is_empty() || known_types.contains(&ret_ty))
+            {
+                inferred_returns.insert(arena.fn_def_id, ret_ty);
+                break;
+            }
+        }
+    }
+
+    for sig in &mut module.fn_sigs {
+        let needs_backfill = sig.ret_type == TY_UNIT
+            || (!known_types.is_empty() && !known_types.contains(&sig.ret_type));
+        if needs_backfill && let Some(&inferred_ty) = inferred_returns.get(&sig.fn_def_id) {
+            sig.ret_type = inferred_ty;
+        }
+    }
+
+    check_upq_module(module)
 }
 
 /// Converts a canonical Gift surface/IR type string (including `Outcome4<T, E>`,
@@ -1032,6 +1068,7 @@ fn run_jpi5_principal_check(
     };
 
     let mut solver = Jpi5Solver::new();
+    register_module_nominal_modifiers(&mut solver, module);
     match infer_zero_tax_principal(&mut solver, &env, &expr) {
         Ok(judgment) => {
             check_principal_multiplicities(
@@ -1060,6 +1097,22 @@ fn run_jpi5_principal_check(
                     ),
                 );
             }
+        }
+    }
+}
+
+fn register_module_nominal_modifiers(solver: &mut Jpi5Solver, module: &UpqModule) {
+    for ty in &module.types {
+        if ty.id.raw() > TY_STR.raw() || ty.is_linear || ty.is_secret {
+            solver.register_nominal_modifiers(
+                ty.name.clone(),
+                TypeModifiers {
+                    has_linear: ty.is_linear,
+                    is_secret: ty.is_secret,
+                    non_copy: !ty.is_copy,
+                    ..TypeModifiers::default()
+                },
+            );
         }
     }
 }

@@ -463,6 +463,12 @@ const _: () = assert!(core::mem::offset_of!(HostCallResult, value) == 8);
 const _: () = assert!(core::mem::offset_of!(HostCallResult, bytes_len) == 16);
 const _: () = assert!(core::mem::offset_of!(HostCallResult, _pad2) == 20);
 
+/// Verifies the `GFABI1` `ZERO-PAD-INVARIANT` (`_pad == 0 && _pad2 == 0`) on a [`HostCallResult`].
+#[must_use]
+pub const fn verify_zero_pad_result(res: &HostCallResult) -> bool {
+    res._pad == 0 && res._pad2 == 0
+}
+
 /// Packs `(slot, generation)` into a 64-bit ABI handle identifier.
 #[must_use]
 pub const fn pack_arena_handle_id(slot: u32, generation: u32) -> u64 {
@@ -1073,11 +1079,11 @@ impl NativeHostRuntime {
     }
 
     fn handle_arena_read_i64(&self, frame: HostCallFrame) -> HostCallResult {
-        if self.secret_handles.contains(&frame.arg0) {
-            return HostCallResult::err(HostStatus::SecretBoundaryViolation);
-        }
         let (len, offset) = unpack_len_offset(frame.arg1);
         let handle = unpack_arena_handle(frame.arg0, len);
+        if self.secret_handles.contains(&frame.arg0) || self.arena.is_secret(handle) {
+            return HostCallResult::err(HostStatus::SecretBoundaryViolation);
+        }
         match self.arena.read_i64(handle, offset as usize) {
             Ok(val) => HostCallResult::ok(val, 0),
             Err(err) => HostCallResult::err(HostStatus::from(err)),
@@ -1105,6 +1111,9 @@ impl NativeHostRuntime {
     }
 
     fn handle_fs_write_atomic(&mut self, frame: HostCallFrame, payload: &[u8]) -> HostCallResult {
+        if let Err(status) = validate_bounded_buffer(payload, MAX_ABI_BUFFER_BYTES) {
+            return HostCallResult::err(status);
+        }
         let Ok(path_len) = usize::try_from(frame.arg0) else {
             return HostCallResult::err(HostStatus::InvalidArg);
         };
@@ -1149,8 +1158,13 @@ impl NativeHostRuntime {
         };
         match self.os_host.fs_read_file(rel_path) {
             Ok(bytes) => {
-                let len_i64 = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
-                let len_u32 = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+                if let Err(status) = validate_bounded_buffer(&bytes, MAX_ABI_BUFFER_BYTES) {
+                    return (HostCallResult::err(status), Vec::new());
+                }
+                let Ok(len_u32) = u32::try_from(bytes.len()) else {
+                    return (HostCallResult::err(HostStatus::PayloadTooLarge), Vec::new());
+                };
+                let len_i64 = i64::from(len_u32);
                 (HostCallResult::ok(len_i64, len_u32), bytes)
             }
             Err(ref err) => (HostCallResult::err(HostStatus::from(err)), Vec::new()),
@@ -1162,6 +1176,9 @@ impl NativeHostRuntime {
         frame: HostCallFrame,
         payload: &[u8],
     ) -> (HostCallResult, Vec<u8>) {
+        if let Err(status) = validate_bounded_buffer(payload, MAX_ABI_BUFFER_BYTES) {
+            return (HostCallResult::err(status), Vec::new());
+        }
         let Ok(port) = u16::try_from(frame.arg0) else {
             return (HostCallResult::err(HostStatus::InvalidArg), Vec::new());
         };
@@ -1176,8 +1193,13 @@ impl NativeHostRuntime {
         let addr = SocketAddr::from((ip, port));
         match self.os_host.tcp_exchange(addr, payload) {
             Ok(resp) => {
-                let len_i64 = i64::try_from(resp.len()).unwrap_or(i64::MAX);
-                let len_u32 = u32::try_from(resp.len()).unwrap_or(u32::MAX);
+                if let Err(status) = validate_bounded_buffer(&resp, MAX_ABI_BUFFER_BYTES) {
+                    return (HostCallResult::err(status), Vec::new());
+                }
+                let Ok(len_u32) = u32::try_from(resp.len()) else {
+                    return (HostCallResult::err(HostStatus::PayloadTooLarge), Vec::new());
+                };
+                let len_i64 = i64::from(len_u32);
                 (HostCallResult::ok(len_i64, len_u32), resp)
             }
             Err(ref err) => (HostCallResult::err(HostStatus::from(err)), Vec::new()),
