@@ -23,13 +23,11 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 
-ADVISORY_PROD_BUDGETS: Dict[str, int] = {
-    "gift-tcb-core": 2000,
-    "gift-verdict-mux": 220,
-    "gift-verifier": 400,
-}
-
-ADVISORY_MK_BUDGET: int = 450
+CORE_TCB_CRATES: Tuple[str, ...] = (
+    "gift-tcb-core",
+    "gift-verdict-mux",
+    "gift-verifier",
+)
 EXPECTED_MICROKERNEL_COUNT: int = 12
 
 FALLBACK_PATHS: Dict[str, Tuple[str, ...]] = {
@@ -247,7 +245,7 @@ def locate_crate_dirs(workspace_root: Path) -> Dict[str, Path]:
             continue
         for cargo_toml in sorted(base.rglob("Cargo.toml")):
             pkg_name = parse_package_name(cargo_toml)
-            if pkg_name in ADVISORY_PROD_BUDGETS and pkg_name not in found:
+            if pkg_name in CORE_TCB_CRATES and pkg_name not in found:
                 found[pkg_name] = cargo_toml.parent
 
     for pkg_name, candidates in FALLBACK_PATHS.items():
@@ -313,11 +311,10 @@ def main() -> int:
 
     crate_dirs = locate_crate_dirs(workspace_root)
     errors: List[str] = []
-    advisories: List[str] = []
     total_prod = 0
     total_test = 0
 
-    for pkg_name, ref_budget in ADVISORY_PROD_BUDGETS.items():
+    for pkg_name in CORE_TCB_CRATES:
         crate_dir = crate_dirs.get(pkg_name)
         if crate_dir is None or not (crate_dir / "src").is_dir():
             errors.append(f"{pkg_name}: crate `src/` directory not found")
@@ -331,13 +328,11 @@ def main() -> int:
         total_prod += prod
         total_test += test
         rel_dir = crate_dir.relative_to(workspace_root)
-        tag = "FAIL" if inv_errs else ("OK" if prod <= ref_budget else "INFO")
+        tag = "FAIL" if inv_errs else "OK"
         print(
-            f"  [{tag:4s}] {pkg_name:<20s} prod={prod:4d} (ref<={ref_budget:<4d}) test={test:4d} SLOC  "
+            f"  [{tag:4s}] {pkg_name:<20s} prod={prod:4d} SLOC  test={test:4d} SLOC  "
             f"({len(per_file)} files, {rel_dir})"
         )
-        if prod > ref_budget:
-            advisories.append(f"{pkg_name}: prod SLOC {prod} > advisory ref {ref_budget}")
         if args.verbose:
             for fpath, p_cnt, t_cnt in per_file:
                 print(f"         - {fpath.relative_to(workspace_root)}: prod={p_cnt}, test={t_cnt}")
@@ -362,13 +357,11 @@ def main() -> int:
         total_prod += prod
         total_test += test
         rel_dir = crate_dir.relative_to(workspace_root)
-        tag = "FAIL" if inv_errs else ("OK" if prod <= ADVISORY_MK_BUDGET else "INFO")
+        tag = "FAIL" if inv_errs else "OK"
         print(
-            f"  [{tag:4s}] {pkg_name:<20s} prod={prod:4d} (ref<={ADVISORY_MK_BUDGET:<4d}) test={test:4d} SLOC  "
+            f"  [{tag:4s}] {pkg_name:<20s} prod={prod:4d} SLOC  test={test:4d} SLOC  "
             f"({len(per_file)} files, {rel_dir})"
         )
-        if prod > ADVISORY_MK_BUDGET:
-            advisories.append(f"{pkg_name}: prod SLOC {prod} > advisory ref {ADVISORY_MK_BUDGET}")
         if args.verbose:
             for fpath, p_cnt, t_cnt in per_file:
                 print(f"         - {fpath.relative_to(workspace_root)}: prod={p_cnt}, test={t_cnt}")
@@ -382,7 +375,7 @@ def main() -> int:
     print(
         f"PASS: All 15 Wall 2 TCB crates satisfy hard security invariants "
         f"(0 ext deps, #![forbid(unsafe_code)], #![no_std] libs; "
-        f"prod={total_prod} SLOC, test={total_test} SLOC, advisories={len(advisories)})."
+        f"prod={total_prod} SLOC, test={total_test} SLOC)."
     )
     return 0
 

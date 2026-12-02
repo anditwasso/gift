@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Fail-closed Global MECE 10-Domain Partition & Corpus Verifier.
+"""Fail-closed Proof-Grade 6-Stratum Minimal Orthogonal MECE Partition & Corpus Verifier.
 
 Verifies two invariants across the repository:
 1. Every existing repository file maps to exactly one architectural domain
-   (D01 through D10) under ten order-independent, pairwise-disjoint predicates:
+   (S1 through S6) under six order-independent, whole-crate, pairwise-disjoint predicates:
      - unowned == 0 (collective exhaustiveness)
      - multi_owned == 0 (pairwise disjointness)
 2. Canonical corpus file counts match the locked specification exactly:
@@ -31,16 +31,12 @@ ROOT = Path(__file__).resolve().parent.parent
 EXCLUDED_DIRS = {".git", "target", "__pycache__", "node_modules"}
 
 DOMAIN_TITLES: List[Tuple[str, str]] = [
-    ("D01", "Surface Syntax, Lexer, Parser, CST, Formatter & Doc Extractor"),
-    ("D02", "Static Semantics, CST-to-IR Lowering, Typeck & Repr Synthesis"),
-    ("D03", "Core SSA IR (UpqModule), Optimizations, E-Graph & Wire"),
-    ("D04", "Formal Verification, Air-Gapped Wall-2 TCB, Lean 4 & Redteam"),
-    ("D05", "Memory Ownership (gift-mem), Algebraic Effects & Outcome4"),
-    ("D06", "Multi-Target Codegen & Polyglot ABI"),
-    ("D07", "Runtime VM, Security Arenas, C-ABI & Day-2 Ops Telemetry"),
-    ("D08", "Standard Library (std/) & Real-World Business Showcases"),
-    ("D09", "DX, CLI (giftc), LSP/MCP, DAP, Playground, Editors & Bootstrap"),
-    ("D10", "Governance, SSOT Registries, Specs, Diataxis Docs, Diagrams & CI"),
+    ("S1", "Language Frontend, Type System & Canonical UPQ-SSA IR"),
+    ("S2", "Formal Verification, Independent Wall-2 TCB & Lean 4 Metatheory"),
+    ("S3", "Static Semantics (Mem/Effects), Multi-Target Codegen & Runtime/Ops"),
+    ("S4", "Standard Library (std/) & Executable Showcase Corpus"),
+    ("S5", "Developer Tooling (CLI/LSP/DAP/Wasm), Playground, Editors & Bootstrap"),
+    ("S6", "Specifications, Architecture Governance, Diagrams & CI Automation"),
 ]
 
 # (corpus_label, path_prefix, file_suffix, expected_count)
@@ -97,25 +93,14 @@ def _walk_repo_files(root: Path) -> List[str]:
 
 
 def match_domains(path: str) -> List[str]:
-    """Evaluate all 10 order-independent domain predicates; MECE requires len == 1."""
+    """Evaluate all 6 minimal orthogonal stratum predicates; MECE requires len == 1.
+
+    Every Cargo crate belongs wholly to a single stratum (zero intra-crate carving).
+    """
     hits: List[str] = []
 
-    if path.startswith("crates/gift-syntax/") and not path.startswith(
-        "crates/gift-syntax/src/lower"
-    ):
-        hits.append("D01")
-
-    if (
-        path.startswith("crates/gift-syntax/src/lower")
-        or path.startswith("crates/gift-typeck/")
-        or path.startswith("crates/gift-ir/src/repr_synth")
-    ):
-        hits.append("D02")
-
-    if path.startswith("crates/gift-ir/") and not path.startswith(
-        "crates/gift-ir/src/repr_synth"
-    ):
-        hits.append("D03")
+    if path.startswith(("crates/gift-syntax/", "crates/gift-typeck/", "crates/gift-ir/")):
+        hits.append("S1")
 
     if path.startswith(
         (
@@ -127,19 +112,22 @@ def match_domains(path: str) -> List[str]:
             "tests/",
         )
     ):
-        hits.append("D04")
+        hits.append("S2")
 
-    if path.startswith(("crates/gift-mem/", "crates/gift-effect/")):
-        hits.append("D05")
-
-    if path.startswith("crates/gift-codegen/"):
-        hits.append("D06")
-
-    if path.startswith(("crates/gift-runtime/", "crates/gift-ops-core/", "bin/gift-ops/")):
-        hits.append("D07")
+    if path.startswith(
+        (
+            "crates/gift-mem/",
+            "crates/gift-effect/",
+            "crates/gift-codegen/",
+            "crates/gift-runtime/",
+            "crates/gift-ops-core/",
+            "bin/gift-ops/",
+        )
+    ):
+        hits.append("S3")
 
     if path.startswith(("std/", "examples/")):
-        hits.append("D08")
+        hits.append("S4")
 
     if path.startswith(
         (
@@ -151,7 +139,7 @@ def match_domains(path: str) -> List[str]:
             "compiler/",
         )
     ):
-        hits.append("D09")
+        hits.append("S5")
 
     if (
         "/" not in path
@@ -172,7 +160,7 @@ def match_domains(path: str) -> List[str]:
         )
         or path in ("proofs/README.md", "proofs/THEOREM_INDEX.md")
     ):
-        hits.append("D10")
+        hits.append("S6")
 
     return hits
 
@@ -261,7 +249,7 @@ def main() -> int:
 
     if passed:
         print(
-            f"PASS: MECE 10-domain partition & 7 corpus counts verified "
+            f"PASS: MECE 6-stratum minimal orthogonal partition & 7 corpus counts verified "
             f"({assigned}/{len(files)} files, 0 unowned, 0 overlapping)"
         )
         return 0
