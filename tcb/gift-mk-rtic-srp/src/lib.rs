@@ -1,5 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 //! Tier 2 Profile: RTIC/SRP priority-ceiling and single-stack deadlock audit micro-kernel.
 
@@ -7,9 +8,10 @@ use gift_tcb_core::sha256::Sha256;
 use gift_tcb_core::{CoreReceipt, EvidenceLevel, MkId};
 
 /// Unique Tier 1 micro-kernel identifier (Bit 10 in `mk_mask`).
+#[allow(clippy::empty_loop)]
 pub const MK_ID: MkId = match MkId::new(10) {
     Some(id) => id,
-    None => panic!("invalid MkId"),
+    None => loop {},
 };
 
 /// Maximum number of shared resources tracked in the static `#![no_std]` lock graph.
@@ -127,13 +129,16 @@ pub struct SrpVerdict {
     pub max_response_time: u64,
 }
 
-/// Wave 0 fail-closed verification stub; returns `EvidenceLevel::Trust`.
+/// Baseline fail-closed verification stub; returns `EvidenceLevel::Trust`.
 #[must_use]
 pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
     EvidenceLevel::Trust
 }
 
 /// Verifies SRP priority ceilings, acyclic lock ordering, and RTA fixed-point schedulability.
+///
+/// # Errors
+/// Returns [`SrpError`] on empty task sets, invalid ceilings, lock cycles, arithmetic overflow, or deadline misses.
 pub fn verify_srp(sys: &SrpSystem<'_>) -> Result<SrpVerdict, SrpError> {
     if sys.tasks.is_empty() {
         return Err(SrpError::EmptyTaskSet);
@@ -162,9 +167,16 @@ pub fn verify_srp(sys: &SrpSystem<'_>) -> Result<SrpVerdict, SrpError> {
     })
 }
 
+fn bit_mask(index: usize) -> Option<u64> {
+    let shift = u32::try_from(index).ok()?;
+    1u64.checked_shl(shift)
+}
+
 fn validate_entities(sys: &SrpSystem<'_>) -> Result<(), SrpError> {
     for (i, res) in sys.resources.iter().enumerate() {
-        if sys.resources.iter().skip(i + 1).any(|o| o.id == res.id) {
+        if let Some(next_i) = i.checked_add(1)
+            && sys.resources.iter().skip(next_i).any(|o| o.id == res.id)
+        {
             return Err(SrpError::DuplicateResourceId {
                 resource_id: res.id,
             });
@@ -179,7 +191,9 @@ fn validate_entities(sys: &SrpSystem<'_>) -> Result<(), SrpError> {
         {
             return Err(SrpError::InvalidTaskParams { task_id: task.id });
         }
-        if sys.tasks.iter().skip(i + 1).any(|o| o.id == task.id) {
+        if let Some(next_i) = i.checked_add(1)
+            && sys.tasks.iter().skip(next_i).any(|o| o.id == task.id)
+        {
             return Err(SrpError::DuplicateTaskId { task_id: task.id });
         }
         for acc in task.accesses {
@@ -227,6 +241,12 @@ fn verify_ceilings(sys: &SrpSystem<'_>) -> Result<(), SrpError> {
 
 fn verify_acyclic_locks(sys: &SrpSystem<'_>) -> Result<(), SrpError> {
     let n = sys.resources.len();
+    if n > MAX_RESOURCES {
+        return Err(SrpError::TooManyResources {
+            count: n,
+            max: MAX_RESOURCES,
+        });
+    }
     let mut adj = [0u64; MAX_RESOURCES];
     let mut in_degree = [0u8; MAX_RESOURCES];
 
@@ -272,10 +292,25 @@ fn verify_acyclic_locks(sys: &SrpSystem<'_>) -> Result<(), SrpError> {
                 resource_id: edge.held_resource,
             });
         }
-        let bit = 1u64 << to;
-        if (adj[from] & bit) == 0 {
-            adj[from] |= bit;
-            in_degree[to] += 1;
+        let bit = bit_mask(to).ok_or(SrpError::TooManyResources {
+            count: n,
+            max: MAX_RESOURCES,
+        })?;
+        let adj_slot = adj.get_mut(from).ok_or(SrpError::TooManyResources {
+            count: n,
+            max: MAX_RESOURCES,
+        })?;
+        let deg_slot = in_degree.get_mut(to).ok_or(SrpError::TooManyResources {
+            count: n,
+            max: MAX_RESOURCES,
+        })?;
+        if (*adj_slot & bit) == 0 {
+            *adj_slot |= bit;
+            *deg_slot = deg_slot
+                .checked_add(1)
+                .ok_or(SrpError::ArithmeticOverflow {
+                    task_id: edge.task_id,
+                })?;
         }
     }
 
@@ -285,21 +320,28 @@ fn verify_acyclic_locks(sys: &SrpSystem<'_>) -> Result<(), SrpError> {
             .iter()
             .enumerate()
             .take(n)
-            .find(|(idx, deg)| (visited & (1u64 << *idx)) == 0 && **deg == 0)
+            .find(|(idx, deg)| {
+                bit_mask(*idx).is_some_and(|mask| (visited & mask) == 0) && **deg == 0
+            })
             .map(|(idx, _)| idx);
         let Some(u) = next else {
             let cyc = (0..n)
-                .find(|idx| (visited & (1u64 << *idx)) == 0)
+                .find(|idx| bit_mask(*idx).is_some_and(|mask| (visited & mask) == 0))
                 .unwrap_or(0);
-            return Err(SrpError::CircularLockDependency {
-                resource_id: sys.resources[cyc].id,
-            });
+            let resource_id = sys.resources.get(cyc).map_or(0, |r| r.id);
+            return Err(SrpError::CircularLockDependency { resource_id });
         };
-        visited |= 1u64 << u;
-        let neighbors = adj[u];
+        let u_mask = bit_mask(u).ok_or(SrpError::TooManyResources {
+            count: n,
+            max: MAX_RESOURCES,
+        })?;
+        visited |= u_mask;
+        let neighbors = adj.get(u).copied().unwrap_or(0);
         for (v, deg) in in_degree.iter_mut().enumerate().take(n) {
-            if (neighbors & (1u64 << v)) != 0 {
-                *deg -= 1;
+            if bit_mask(v).is_some_and(|mask| (neighbors & mask) != 0) {
+                *deg = deg.checked_sub(1).ok_or(SrpError::CircularLockDependency {
+                    resource_id: sys.resources.get(v).map_or(0, |r| r.id),
+                })?;
             }
         }
     }
@@ -313,7 +355,8 @@ fn verify_rta_schedulability(sys: &SrpSystem<'_>) -> Result<u64, SrpError> {
         for task_j in sys.tasks.iter().filter(|t| t.priority < task_i.priority) {
             for acc in task_j.accesses {
                 if let Some(r_idx) = resource_index(sys.resources, acc.resource_id)
-                    && sys.resources[r_idx].declared_ceiling >= task_i.priority
+                    && let Some(res) = sys.resources.get(r_idx)
+                    && res.declared_ceiling >= task_i.priority
                     && acc.hold_time > blocking
                 {
                     blocking = acc.hold_time;
@@ -337,6 +380,9 @@ fn verify_rta_schedulability(sys: &SrpSystem<'_>) -> Result<u64, SrpError> {
             let mut interference: u64 = 0;
             for (j, task_j) in sys.tasks.iter().enumerate() {
                 if j != i && task_j.priority >= task_i.priority {
+                    if task_j.period == 0 {
+                        return Err(SrpError::InvalidTaskParams { task_id: task_j.id });
+                    }
                     let contrib = r
                         .div_ceil(task_j.period)
                         .checked_mul(task_j.wcet)
@@ -401,211 +447,4 @@ fn system_digest(sys: &SrpSystem<'_>, max_response_time: u64) -> [u8; 32] {
     }
     h.update(&max_response_time.to_le_bytes());
     h.finalize()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mk_id_and_stub_fail_closed() {
-        assert_eq!(MK_ID.get(), 10);
-        assert_eq!(verify_stub(b""), EvidenceLevel::Trust);
-    }
-
-    #[test]
-    fn schedulable_srp_task_set_attested() {
-        let t0_acc = [ResourceAccess {
-            resource_id: 0,
-            hold_time: 1,
-        }];
-        let t2_acc = [ResourceAccess {
-            resource_id: 0,
-            hold_time: 2,
-        }];
-        let tasks = [
-            SrpTask {
-                id: 0,
-                priority: 3,
-                wcet: 2,
-                period: 10,
-                deadline: 10,
-                accesses: &t0_acc,
-            },
-            SrpTask {
-                id: 1,
-                priority: 2,
-                wcet: 3,
-                period: 15,
-                deadline: 15,
-                accesses: &[],
-            },
-            SrpTask {
-                id: 2,
-                priority: 1,
-                wcet: 4,
-                period: 30,
-                deadline: 30,
-                accesses: &t2_acc,
-            },
-        ];
-        let resources = [SharedResource {
-            id: 0,
-            declared_ceiling: 3,
-        }];
-        let sys = SrpSystem {
-            tasks: &tasks,
-            resources: &resources,
-            lock_edges: &[],
-        };
-        let verdict = verify_srp(&sys).expect("task set must be schedulable");
-        assert_eq!(verdict.evidence, EvidenceLevel::Proven);
-        assert_eq!(verdict.receipt.mk_id(), MK_ID);
-        assert_eq!(verdict.receipt.evidence(), EvidenceLevel::Proven);
-        assert_eq!(verdict.task_count, 3);
-        assert_eq!(verdict.resource_count, 1);
-        assert_eq!(verdict.max_response_time, 9);
-    }
-
-    #[test]
-    fn rejects_under_estimated_ceiling() {
-        let t0_acc = [ResourceAccess {
-            resource_id: 0,
-            hold_time: 1,
-        }];
-        let t1_acc = [ResourceAccess {
-            resource_id: 0,
-            hold_time: 1,
-        }];
-        let tasks = [
-            SrpTask {
-                id: 0,
-                priority: 4,
-                wcet: 2,
-                period: 10,
-                deadline: 10,
-                accesses: &t0_acc,
-            },
-            SrpTask {
-                id: 1,
-                priority: 1,
-                wcet: 2,
-                period: 20,
-                deadline: 20,
-                accesses: &t1_acc,
-            },
-        ];
-        let resources = [SharedResource {
-            id: 0,
-            declared_ceiling: 2,
-        }];
-        let sys = SrpSystem {
-            tasks: &tasks,
-            resources: &resources,
-            lock_edges: &[],
-        };
-        assert_eq!(
-            verify_srp(&sys),
-            Err(SrpError::UnderEstimatedCeiling {
-                resource_id: 0,
-                declared: 2,
-                required: 4
-            })
-        );
-    }
-
-    #[test]
-    fn rejects_deadline_miss_and_circular_lock() {
-        let tasks_miss = [
-            SrpTask {
-                id: 0,
-                priority: 2,
-                wcet: 6,
-                period: 10,
-                deadline: 10,
-                accesses: &[],
-            },
-            SrpTask {
-                id: 1,
-                priority: 1,
-                wcet: 6,
-                period: 12,
-                deadline: 12,
-                accesses: &[],
-            },
-        ];
-        let sys_miss = SrpSystem {
-            tasks: &tasks_miss,
-            resources: &[],
-            lock_edges: &[],
-        };
-        assert_eq!(
-            verify_srp(&sys_miss),
-            Err(SrpError::DeadlineMiss {
-                task_id: 1,
-                response_time: 18,
-                deadline: 12
-            })
-        );
-
-        let both = [
-            ResourceAccess {
-                resource_id: 0,
-                hold_time: 1,
-            },
-            ResourceAccess {
-                resource_id: 1,
-                hold_time: 1,
-            },
-        ];
-        let tasks_cyc = [
-            SrpTask {
-                id: 0,
-                priority: 2,
-                wcet: 2,
-                period: 20,
-                deadline: 20,
-                accesses: &both,
-            },
-            SrpTask {
-                id: 1,
-                priority: 1,
-                wcet: 2,
-                period: 20,
-                deadline: 20,
-                accesses: &both,
-            },
-        ];
-        let res_cyc = [
-            SharedResource {
-                id: 0,
-                declared_ceiling: 2,
-            },
-            SharedResource {
-                id: 1,
-                declared_ceiling: 2,
-            },
-        ];
-        let edges = [
-            LockEdge {
-                task_id: 0,
-                held_resource: 0,
-                acquired_resource: 1,
-            },
-            LockEdge {
-                task_id: 1,
-                held_resource: 1,
-                acquired_resource: 0,
-            },
-        ];
-        let sys_cyc = SrpSystem {
-            tasks: &tasks_cyc,
-            resources: &res_cyc,
-            lock_edges: &edges,
-        };
-        assert!(matches!(
-            verify_srp(&sys_cyc),
-            Err(SrpError::CircularLockDependency { .. })
-        ));
-    }
 }

@@ -21,3 +21,9 @@ axis: Shannon-Intent-Optimality
    - `TD-4`：`port` 独占脏外部效应，纯静态泛型约束用结构函数签名 `T: { ... }`；
    - `TD-5`：砍掉双模式 `:` 缩进块，唯一锁定 `{ ... }` 代码块与 `[:]` 映射。
 4. **20 项封闭证明目标（`G-01`–`G-20`）**：严格由 4 跳相变（$I \to S \to T \to C \to M$）× 4 公理（唯一、保真、完备、最优）导出，由 `Gift01`–`Gift55` 首尾复合闭环。
+
+## MECE & Normative Cross-References
+
+- **Selective Control & Zero-Keyword Domain Closure**: [`../concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`](../concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [`../rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md`](../rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md)
+- **Normative Core Constitution & Proof Matrix**: [`../../spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [`../concepts/VERIFICATION_AND_PROOF_MATRIX.md`](../concepts/VERIFICATION_AND_PROOF_MATRIX.md)
+- **MECE Concept Boundary Constitution**: [`../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)

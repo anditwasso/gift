@@ -6,26 +6,36 @@ discipline: PL/Grammar-CST
 axis: Orthogonal-Syntax
 ---
 
-# ADR-056：`FE-01` 具名实体圆括号构造与 `{ ... }` 代码块正交分离
+# ADR-056: `FE-01` Parenthesized Entity Construction vs. `{ ... }` Block Orthogonality
 
-- **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M2](../archive/README.md#v01-corpus-disposition) · 机检定理位于 `Gift14_Complete44LL1Grammar.lean`
+- **Status**: Accepted & Locked
+- **Refined Spec**: [SPEC-M2](../archive/README.md#v01-corpus-disposition) · Machine-checked theorems in `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`
 
-## 背景与核心冲突
-在 C 家族与 Rust 等语言中，`{ ... }` 同时用于表示代码块和具名结构体字面量（`UpperIdent { field: val }`），导致控制流条件位出现经典 LL(1)/LR 移进-归约冲突（如 `when x { ... }`），被迫强加条件小括号 `if (cond)` 或脆弱的解析回溯启发式。
+## Context & Core Conflict
 
-## 裁决方案
-1. **具名实体/记录构造统一使用圆括号**：如 `Vault(buyer: 100, seller: 0)` 与和类型变体构造 `Transfer(amount: 10)`，一律采用 `( ... )`。
-2. **`{ ... }` 全语言独占代码块语义**：在 `when`、`else`、`match`、`port`、`bind`、`UpperIdent`、`LowerIdent(...)` 之后出现 `{ ... }` 无条件识别为代码块（表达式位中需改写记录时则用显式 `..base` 前导字面量 `{ ..base, f: v }` 区分）。
-3. **直降 CST 废除中间源码拼接**：通过单遍无损 `unified_cst.rs` 与 `unified_direct_lower.rs` 直接构建 `Program` AST，消灭多遍字符串拼接脆弱路径。
+In C-family languages and Rust, `{ ... }` is overloaded for both code blocks and named struct literals (`UpperIdent { field: val }`), creating classic LL(1)/LR shift-reduce conflicts in control-flow conditions (such as `when x { ... }`). Languages then have to mandate parentheses around conditions (`if (cond)`) or rely on fragile parser backtracking heuristics.
 
-## 被否决方案与最小反例
-- **否决方案 A（复用 `UpperIdent { ... }` 构造）**：最小反例 `when Flag { buyer: 1 }` —— LL(1) 解析器看到 `UpperIdent` 后跟 `{` 时，无法在 1 个前瞻符下分辨是构造条件值还是进入 `when` 块，除非退化为 LL(k) 或强迫 `when (Flag { buyer: 1 }) { ... }`。
-- **否决方案 B（引入 `new Vault(...)` 前缀关键字）**：将全局关键字从 12 膨胀至 13，破坏冻结宪法总账。
+## Decision
 
-## 帕累托最优理由与诚实边界
-实现严格 LL(1) 零冲突（`ll1ConflictCount = 0`）、零新增关键字、条件位彻底免除冗余圆括号。诚实代价：从 Rust 花括号构造迁移的源码遵循诊断附带的 `MachineApplicable` 修复提示将 `Vault { ... }` 替换为 `Vault(...)`。
+1. **Parenthesized Named Entity / Record Construction**: Named entity/record construction (e.g., `Vault(buyer: 100, seller: 0)`) and sum-variant construction (`Transfer(amount: 10)`) use `( ... )`.
+2. **Exclusive `{ ... }` Code-Block Semantics**: Following `when`, `else`, `match`, `port`, `bind`, `UpperIdent`, or `LowerIdent(...)`, `{ ... }` is unconditionally parsed as a code block (record updates in expression position use explicit `..base` leading syntax `{ ..base, f: v }`).
+3. **Direct CST-to-AST Lowering**: Replace multi-pass string splicing with single-pass lossless CST lowering (`unified_cst.rs` and `unified_direct_lower.rs`) directly into the `Program` AST.
 
-## 知识图谱关联边（Knowledge Graph Edges）
-- `[refines]` $\to$ [SPEC-M2](../archive/README.md#v01-corpus-disposition)
-- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`
+## Rejected Alternatives & Minimal Counterexamples
+
+- **Rejected Alternative A (Reusing `UpperIdent { ... }` construction)**: Minimal counterexample `when Flag { buyer: 1 }` — an LL(1) parser seeing `UpperIdent` followed by `{` cannot distinguish a constructed condition value from the `when` body with `k = 1` lookahead unless it degrades to LL(k) or mandates `when (Flag { buyer: 1 }) { ... }`.
+- **Rejected Alternative B (Introducing a `new Vault(...)` prefix keyword)**: Expands the frozen global keyword budget without resolving the underlying grammar orthogonality.
+
+## Pareto Rationale & Honest Boundary
+
+Achieves strict zero-conflict LL(1) parsing (`ll1ConflictCount = 0`), zero new keywords, and parenthesis-free control-flow conditions. Honest trade-off: code migrated from Rust brace-literal syntax follows `MachineApplicable` diagnostics to rewrite `Vault { ... }` as `Vault(...)` (or uses the Clean Spec v1.0 `ExprNoStruct` rule where applicable).
+
+## Knowledge Graph Edges
+
+- `[refines]` -> [SPEC-M2](../archive/README.md#v01-corpus-disposition)
+- `[proves]` -> `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`
+
+## MECE & Normative Cross-References
+
+- **Normative Grammar & Parser**: [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) · [`spec/machine/grammar_21word.ebnf`](../../spec/machine/grammar_21word.ebnf)
+- **MECE Boundary Constitution**: [`RFC-005` §2 (Surface Syntax, 21-Word Keyword Partition & Namespace Disjointness)](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)

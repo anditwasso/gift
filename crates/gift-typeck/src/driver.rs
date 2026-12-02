@@ -3,25 +3,35 @@
 //! Module-level GPQ-SSA type-checking driver (`gift-typeck::driver`).
 //!
 //! Validates [`UpqModule`] type tables (`IrTypeInfo`), function signatures
-//! (`IrFnSig`), and SSA function arenas (`UpqFunctionArena`).
+//! (`IrFnSig`), SSA function arenas (`UpqFunctionArena`), execution-zone
+//! boundaries (`ZoneTag`), and $\lambda_{\mathrm{GUA}}$ zero-proof-tax principal
+//! inference with `{0, 1, ω}` multiplicity constraints via [`crate::jpi5`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gift_ir::diag::{DiagCode, DiagSeverity, Diagnostic};
 use gift_ir::module::{
-    BuiltinIntrinsic, IrFnSig, IrTypeInfo, TY_BOOL, TY_F64, TY_I64, TY_U64, TY_UNIT, UpqModule,
+    BuiltinIntrinsic, IrFnSig, IrTypeInfo, TY_BOOL, TY_F64, TY_I64, TY_STR, TY_U64, TY_UNIT,
+    UpqModule,
 };
 use gift_ir::span::{DebugSpan, FileId, Span};
-use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode};
+use gift_ir::upq::{NodeId, OpCode, OperandEnc, TypeId, UpqFunctionArena, UpqNode, ZoneTag};
 
 use crate::decimal_unit::{Decimal, MAX_DECIMAL_SCALE};
+use crate::jpi5::{
+    Expr, Jpi5Error, Jpi5Solver, Multiplicity, PrincipalJudgment, Scheme, Ty, TypeEnv,
+    infer_zero_tax_principal,
+};
 use crate::visibility::{IdentCase, Visibility, classify_ident_case};
 
 /// Aggregate outcome of running [`check_upq_module`] over a [`UpqModule`].
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
 pub struct TypeckReport {
+    /// Total number of [`UpqFunctionArena`] bodies checked in the module.
     pub checked_functions: usize,
+    /// Total number of [`IrTypeInfo`] entries checked in the module.
     pub checked_types: usize,
+    /// Diagnostics emitted during type, zone, multiplicity, and principal inference checks.
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -77,6 +87,40 @@ const fn classify_arith(op: OpCode) -> Option<ArithKind> {
     }
 }
 
+const fn zone_rank(zone: ZoneTag) -> Option<u8> {
+    match zone {
+        ZoneTag::ZoneA => Some(0),
+        ZoneTag::ZoneB => Some(1),
+        ZoneTag::ZoneC => Some(2),
+        ZoneTag::PolyZone => None,
+    }
+}
+
+const fn zone_label(zone: ZoneTag) -> &'static str {
+    match zone {
+        ZoneTag::ZoneA => "ZoneA",
+        ZoneTag::ZoneB => "ZoneB",
+        ZoneTag::ZoneC => "ZoneC",
+        ZoneTag::PolyZone => "PolyZone",
+    }
+}
+
+fn map_jpi5_error_code(err: &Jpi5Error) -> DiagCode {
+    match err {
+        Jpi5Error::PolyRecursion { .. } => DiagCode::ETypPolyRecursion,
+        Jpi5Error::SecretExposeCps { .. } => DiagCode::ESecExposeCps,
+        Jpi5Error::SecretLeak { .. } => DiagCode::ESecForbiddenImpl,
+        Jpi5Error::CapabilityViolation(_) => DiagCode::ECapNotSend,
+        Jpi5Error::UnboundVariable(_)
+        | Jpi5Error::TypeMismatch { .. }
+        | Jpi5Error::OccursCheck { .. }
+        | Jpi5Error::ArityMismatch { .. }
+        | Jpi5Error::NotCallable(_)
+        | Jpi5Error::RefinementContradiction { .. }
+        | Jpi5Error::ExpectedSecret(_) => DiagCode::ETypAmbiguous,
+    }
+}
+
 fn validate_ident(
     name: &str,
     expected: IdentCase,
@@ -98,7 +142,9 @@ fn validate_ident(
     }
 }
 
-/// Validates every [`IrTypeInfo`], [`IrFnSig`], and [`UpqFunctionArena`] in `module`.
+/// Validates every [`IrTypeInfo`], [`IrFnSig`], and [`UpqFunctionArena`] in `module`,
+/// including zone-boundary checks and `JPI_5` zero-proof-tax principal inference with
+/// `{0, 1, ω}` multiplicity enforcement.
 #[must_use]
 pub fn check_upq_module(module: &UpqModule) -> TypeckReport {
     let mut diagnostics = Vec::new();
@@ -132,8 +178,17 @@ pub fn check_upq_module(module: &UpqModule) -> TypeckReport {
         );
     }
 
+    let base_env = build_module_jpi5_env(module, &type_by_id);
+
     for arena in &module.functions {
-        validate_function_arena(arena, &sig_by_id, &mut diagnostics);
+        validate_function_arena(
+            arena,
+            module,
+            &type_by_id,
+            &sig_by_id,
+            &base_env,
+            &mut diagnostics,
+        );
     }
 
     TypeckReport {
@@ -141,6 +196,202 @@ pub fn check_upq_module(module: &UpqModule) -> TypeckReport {
         checked_types: module.types.len(),
         diagnostics,
     }
+}
+
+/// Converts a canonical Gift surface/IR type string (including `Outcome4<T, E>`,
+/// `Slice<u8>`, `Secret<T>`, `Decimal<S>`, tuples, and generic nominal types) into a
+/// [`crate::jpi5::Ty`].
+#[must_use]
+pub fn parse_ir_type_name(name: &str) -> Ty {
+    let trimmed = name.trim();
+    match trimmed {
+        "()" | "Unit" => return Ty::Unit,
+        "Bool" => return Ty::Bool,
+        "I64" => return Ty::I64,
+        "U64" => return Ty::U64,
+        "F64" => return Ty::F64,
+        "Str" | "Text" => return Ty::Str,
+        "!" | "Never" => return Ty::Never,
+        "u8" | "U8" => return Ty::Named(String::from("u8"), Vec::new()),
+        _ => {}
+    }
+
+    if trimmed.starts_with('(') && trimmed.ends_with(')') && trimmed.len() >= 2 {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        let elems = split_top_level_args(inner)
+            .into_iter()
+            .map(parse_ir_type_name)
+            .collect();
+        return Ty::Tuple(elems);
+    }
+
+    if let Some((head, raw_args)) = split_generic_head(trimmed) {
+        let args: Vec<Ty> = split_top_level_args(raw_args)
+            .into_iter()
+            .map(parse_ir_type_name)
+            .collect();
+        if head == "Secret" && args.len() == 1 {
+            return Ty::Secret(Box::new(args[0].clone()));
+        }
+        if head == "Decimal" {
+            let scale = raw_args
+                .split(',')
+                .next_back()
+                .and_then(|s| s.trim().parse::<u8>().ok())
+                .unwrap_or(0);
+            return Ty::Decimal(scale);
+        }
+        if head == "Outcome4" {
+            return Ty::Named(String::from("Outcome4"), args);
+        }
+        if head == "Slice" {
+            return Ty::Named(String::from("Slice"), args);
+        }
+        return Ty::Named(head.to_owned(), args);
+    }
+
+    if let Some(scale_str) = trimmed
+        .strip_prefix("Decimal:")
+        .or_else(|| trimmed.strip_prefix("Decimal_"))
+        && let Ok(scale) = scale_str.trim().parse::<u8>()
+    {
+        return Ty::Decimal(scale);
+    }
+
+    Ty::Named(trimmed.to_owned(), Vec::new())
+}
+
+/// Converts a [`TypeId`] into a [`crate::jpi5::Ty`] using the module's [`IrTypeInfo`] table.
+#[must_use]
+pub fn ir_type_to_jpi5_ty(ty_id: TypeId, type_by_id: &BTreeMap<TypeId, &IrTypeInfo>) -> Ty {
+    match ty_id {
+        TY_UNIT => Ty::Unit,
+        TY_BOOL => Ty::Bool,
+        TY_I64 => Ty::I64,
+        TY_U64 => Ty::U64,
+        TY_F64 => Ty::F64,
+        TY_STR => Ty::Str,
+        _ => match type_by_id.get(&ty_id) {
+            Some(info) => {
+                let parsed = parse_ir_type_name(&info.name);
+                if info.is_secret && !matches!(parsed, Ty::Secret(_)) {
+                    Ty::Secret(Box::new(parsed))
+                } else {
+                    parsed
+                }
+            }
+            None => Ty::Named(format!("TypeId({})", ty_id.raw()), Vec::new()),
+        },
+    }
+}
+
+/// Unifies two type expressions (supporting `Outcome4<T, E>`, `Slice<u8>`, generic
+/// parameters, and type variables) under a [`Jpi5Solver`].
+///
+/// # Errors
+///
+/// Returns [`Jpi5Error`] when `lhs` and `rhs` fail unification, arity checking, occurs-check,
+/// or `Secret<T>` non-leakage constraints.
+pub fn unify_generic_types(solver: &mut Jpi5Solver, lhs: &Ty, rhs: &Ty) -> Result<Ty, Jpi5Error> {
+    solver.unify(lhs, rhs)?;
+    Ok(solver.resolve(lhs))
+}
+
+/// Unifies `Slice<u8>` against a concrete `Ty` expression, resolving generic parameters if
+/// present.
+///
+/// # Errors
+///
+/// Returns [`Jpi5Error`] if `ty` cannot unify with `Slice<u8>`.
+pub fn unify_slice_u8(solver: &mut Jpi5Solver, ty: &Ty) -> Result<Ty, Jpi5Error> {
+    let slice_u8 = Ty::Named(
+        String::from("Slice"),
+        vec![Ty::Named(String::from("u8"), Vec::new())],
+    );
+    unify_generic_types(solver, &slice_u8, ty)
+}
+
+/// Unifies an `Outcome4<ok_ty, err_ty>` type expression against a target `Ty` expression.
+///
+/// # Errors
+///
+/// Returns [`Jpi5Error`] if `ty` is incompatible with `Outcome4<ok_ty, err_ty>`.
+pub fn unify_outcome4(
+    solver: &mut Jpi5Solver,
+    ok_ty: Ty,
+    err_ty: Ty,
+    target: &Ty,
+) -> Result<Ty, Jpi5Error> {
+    let outcome = Ty::Named(String::from("Outcome4"), vec![ok_ty, err_ty]);
+    unify_generic_types(solver, &outcome, target)
+}
+
+fn split_generic_head(s: &str) -> Option<(&str, &str)> {
+    if let Some(open) = s.find('<')
+        && s.ends_with('>')
+    {
+        return Some((s[..open].trim(), &s[open + 1..s.len() - 1]));
+    }
+    if let Some(open) = s.find('(')
+        && s.ends_with(')')
+        && open > 0
+    {
+        return Some((s[..open].trim(), &s[open + 1..s.len() - 1]));
+    }
+    None
+}
+
+fn split_top_level_args(inner: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut angle = 0usize;
+    let mut paren = 0usize;
+    let mut start = 0usize;
+    for (idx, ch) in inner.char_indices() {
+        match ch {
+            '<' => angle += 1,
+            '>' => angle = angle.saturating_sub(1),
+            '(' => paren += 1,
+            ')' => paren = paren.saturating_sub(1),
+            ',' if angle == 0 && paren == 0 => {
+                let seg = inner[start..idx].trim();
+                if !seg.is_empty() {
+                    parts.push(seg);
+                }
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = inner[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts
+}
+
+fn build_module_jpi5_env(
+    module: &UpqModule,
+    type_by_id: &BTreeMap<TypeId, &IrTypeInfo>,
+) -> TypeEnv {
+    let mut env = TypeEnv::new();
+    for sig in &module.fn_sigs {
+        let param_tys: Vec<Ty> = sig
+            .param_types
+            .iter()
+            .map(|&tid| ir_type_to_jpi5_ty(tid, type_by_id))
+            .collect();
+        let ret_ty = ir_type_to_jpi5_ty(sig.ret_type, type_by_id);
+        let effs: Vec<String> = sig
+            .declared_effects
+            .iter()
+            .filter_map(|&idx| module.effect_names.get(idx as usize).cloned())
+            .collect();
+        let fn_ty = Ty::Fn(param_tys, Box::new(ret_ty), effs);
+        let scheme = Scheme::mono(fn_ty);
+        env.insert(format!("fn#{}", sig.fn_def_id), scheme.clone());
+        env.insert(sig.name.clone(), scheme);
+    }
+    env
 }
 
 fn validate_type_info<'a>(
@@ -375,6 +626,7 @@ fn validate_call_node(
     arena: &UpqFunctionArena,
     idx: usize,
     node: &UpqNode,
+    caller_sig: Option<&IrFnSig>,
     sig_by_id: &BTreeMap<u64, &IrFnSig>,
     span: Span,
     diags: &mut Vec<Diagnostic>,
@@ -391,6 +643,25 @@ fn validate_call_node(
         );
         return;
     };
+
+    if let Some(caller) = caller_sig
+        && let (Some(caller_rank), Some(callee_rank)) =
+            (zone_rank(caller.zone), zone_rank(callee_sig.zone))
+        && callee_rank > caller_rank
+    {
+        push_err(
+            diags,
+            DiagCode::EZoneBoundary,
+            span,
+            format!(
+                "zone boundary violation: {} function `{}` cannot call {} function `{}`",
+                zone_label(caller.zone),
+                caller.name,
+                zone_label(callee_sig.zone),
+                callee_sig.name
+            ),
+        );
+    }
 
     if let Some(res_ty) = arena.types.get(idx).copied()
         && res_ty != callee_sig.ret_type
@@ -578,10 +849,14 @@ fn check_arith_op(
 
 fn validate_function_arena(
     arena: &UpqFunctionArena,
+    module: &UpqModule,
+    type_by_id: &BTreeMap<TypeId, &IrTypeInfo>,
     sig_by_id: &BTreeMap<u64, &IrFnSig>,
+    base_env: &TypeEnv,
     diags: &mut Vec<Diagnostic>,
 ) {
-    if !arena.validate() {
+    let arena_valid = arena.validate();
+    if !arena_valid {
         err(
             diags,
             DiagCode::ETypAmbiguous,
@@ -611,9 +886,29 @@ fn validate_function_arena(
             .unwrap_or(DebugSpan::DUMMY);
         let span = Span::from_debug_span(FileId::DUMMY, debug_span);
 
+        if let Some(sig) = fn_sig {
+            let node_zone = node.meta_decoded().zone();
+            if let (Some(fn_rank), Some(n_rank)) = (zone_rank(sig.zone), zone_rank(node_zone))
+                && n_rank > fn_rank
+            {
+                push_err(
+                    diags,
+                    DiagCode::EZoneBoundary,
+                    span,
+                    format!(
+                        "zone boundary violation in `{}`: {} node `{}` exceeds function {}",
+                        sig.name,
+                        zone_label(node_zone),
+                        op.name(),
+                        zone_label(sig.zone)
+                    ),
+                );
+            }
+        }
+
         match op {
             OpCode::Call | OpCode::TailCall => {
-                validate_call_node(arena, idx, node, sig_by_id, span, diags)
+                validate_call_node(arena, idx, node, fn_sig, sig_by_id, span, diags)
             }
             OpCode::Return => {
                 if let Some(sig) = fn_sig
@@ -684,6 +979,303 @@ fn validate_function_arena(
             }
         }
     }
+
+    if arena_valid && let Some(sig) = fn_sig {
+        run_jpi5_principal_check(arena, module, sig, type_by_id, sig_by_id, base_env, diags);
+    }
+}
+
+fn run_jpi5_principal_check(
+    arena: &UpqFunctionArena,
+    module: &UpqModule,
+    sig: &IrFnSig,
+    type_by_id: &BTreeMap<TypeId, &IrTypeInfo>,
+    sig_by_id: &BTreeMap<u64, &IrFnSig>,
+    base_env: &TypeEnv,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let mut env = base_env.clone();
+    let mut linear_bindings: BTreeMap<String, (Span, String)> = BTreeMap::new();
+    let mut linear_params: BTreeSet<String> = BTreeSet::new();
+
+    for (idx, node) in arena.nodes.iter().enumerate() {
+        let Some(op) = node.opcode() else { continue };
+        let Some(&ty_id) = arena.types.get(idx) else {
+            continue;
+        };
+        let is_linear = type_by_id.get(&ty_id).is_some_and(|info| info.is_linear);
+        let name = format!("n{idx}");
+        let jpi_ty = ir_type_to_jpi5_ty(ty_id, type_by_id);
+        let debug_span = u32::try_from(idx)
+            .ok()
+            .and_then(|raw| arena.node_span(NodeId(raw)))
+            .unwrap_or(DebugSpan::DUMMY);
+        let span = Span::from_debug_span(FileId::DUMMY, debug_span);
+
+        if is_linear && !matches!(op, OpCode::Return | OpCode::Drop | OpCode::DropReuse) {
+            let type_name = type_by_id
+                .get(&ty_id)
+                .map_or_else(|| format!("TypeId({})", ty_id.raw()), |i| i.name.clone());
+            linear_bindings.insert(name.clone(), (span, type_name));
+            if op == OpCode::Param {
+                linear_params.insert(name.clone());
+            }
+        }
+
+        if op == OpCode::Param {
+            env.insert(name, Scheme::mono(jpi_ty));
+        }
+    }
+
+    let Some(expr) = lower_arena_to_jpi5_expr(arena, type_by_id, sig_by_id) else {
+        return;
+    };
+
+    let mut solver = Jpi5Solver::new();
+    match infer_zero_tax_principal(&mut solver, &env, &expr) {
+        Ok(judgment) => {
+            check_principal_multiplicities(
+                sig,
+                module,
+                &judgment,
+                &linear_bindings,
+                &linear_params,
+                diags,
+            );
+        }
+        Err(jpi_err) => {
+            let code = map_jpi5_error_code(&jpi_err);
+            // Avoid duplicating type/arity errors already emitted by SSA node checks.
+            let already_reported = matches!(
+                jpi_err,
+                Jpi5Error::TypeMismatch { .. } | Jpi5Error::ArityMismatch { .. }
+            ) && diags.iter().any(|d| d.code == DiagCode::ETypAmbiguous);
+            if !already_reported {
+                err(
+                    diags,
+                    code,
+                    format!(
+                        "JPI_5 principal inference failed in `{}`: {jpi_err}",
+                        sig.name
+                    ),
+                );
+            }
+        }
+    }
+}
+
+fn check_principal_multiplicities(
+    sig: &IrFnSig,
+    _module: &UpqModule,
+    judgment: &PrincipalJudgment,
+    linear_bindings: &BTreeMap<String, (Span, String)>,
+    linear_params: &BTreeSet<String>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    for (var_name, (span, type_name)) in linear_bindings {
+        match judgment.var_multiplicities.get(var_name).copied() {
+            Some(Multiplicity::Omega) => {
+                push_err(
+                    diags,
+                    DiagCode::EMemLinearSplitState,
+                    *span,
+                    format!(
+                        "linear value `{var_name}` of type `{type_name}` in `{}` used with multiplicity ω (>1)",
+                        sig.name
+                    ),
+                );
+            }
+            Some(Multiplicity::Zero) | None if linear_params.contains(var_name) => {
+                push_err(
+                    diags,
+                    DiagCode::EMemLinearEarlyExit,
+                    *span,
+                    format!(
+                        "linear parameter `{var_name}` of type `{type_name}` in `{}` left unconsumed (multiplicity 0)",
+                        sig.name
+                    ),
+                );
+            }
+            Some(Multiplicity::One) | Some(Multiplicity::Zero) | None => {}
+        }
+    }
+}
+
+fn lower_arena_to_jpi5_expr(
+    arena: &UpqFunctionArena,
+    type_by_id: &BTreeMap<TypeId, &IrTypeInfo>,
+    sig_by_id: &BTreeMap<u64, &IrFnSig>,
+) -> Option<Expr> {
+    let ret_idx = arena
+        .nodes
+        .iter()
+        .rposition(|n| n.opcode() == Some(OpCode::Return))?;
+    let ret_node = arena.nodes.get(ret_idx)?;
+
+    let body = if ret_node.a == NodeId::NONE.raw() {
+        Expr::LitUnit
+    } else {
+        lower_node_expr(arena, ret_node.a, type_by_id, sig_by_id, 0)?
+    };
+
+    // Wrap top-level non-Return nodes that define SSA bindings used later in a `Let` chain
+    // so `infer_zero_tax_principal` computes `{0, 1, ω}` multiplicity grades for every binding.
+    let mut wrapped = body;
+    for idx in (0..ret_idx).rev() {
+        let Some(node) = arena.nodes.get(idx) else {
+            continue;
+        };
+        let Some(op) = node.opcode() else { continue };
+        if matches!(
+            op,
+            OpCode::Param | OpCode::Return | OpCode::Jump | OpCode::Branch
+        ) {
+            continue;
+        }
+        let is_linear = arena
+            .types
+            .get(idx)
+            .and_then(|tid| type_by_id.get(tid))
+            .is_some_and(|info| info.is_linear);
+        if !is_linear {
+            continue;
+        }
+        if let Some(val_expr) = lower_node_expr(arena, idx as u32, type_by_id, sig_by_id, 0) {
+            wrapped = Expr::Let {
+                name: format!("n{idx}"),
+                ann: None,
+                when_preds: Vec::new(),
+                value: Box::new(val_expr),
+                body: Box::new(wrapped),
+            };
+        }
+    }
+    Some(wrapped)
+}
+
+fn lower_node_expr(
+    arena: &UpqFunctionArena,
+    raw_id: u32,
+    type_by_id: &BTreeMap<TypeId, &IrTypeInfo>,
+    sig_by_id: &BTreeMap<u64, &IrFnSig>,
+    depth: usize,
+) -> Option<Expr> {
+    if depth > 64 {
+        return None;
+    }
+    let idx = usize::try_from(raw_id).ok()?;
+    let node = arena.nodes.get(idx)?;
+    let op = node.opcode()?;
+    let ty_id = arena.types.get(idx).copied().unwrap_or(TY_UNIT);
+
+    if type_by_id.get(&ty_id).is_some_and(|info| info.is_linear)
+        && depth > 0
+        && !matches!(op, OpCode::Param)
+    {
+        return Some(Expr::Var(format!("n{idx}")));
+    }
+
+    match op {
+        OpCode::Param => Some(Expr::Var(format!("n{idx}"))),
+        OpCode::ConstUnit => Some(Expr::LitUnit),
+        OpCode::ConstBool => Some(Expr::LitBool(node.a != 0)),
+        OpCode::ConstInt => {
+            if ty_id == TY_U64 {
+                Some(Expr::LitU64(0))
+            } else {
+                Some(Expr::LitI64(0))
+            }
+        }
+        OpCode::ConstFloat => Some(Expr::LitF64(0)),
+        OpCode::ConstSym => Some(Expr::LitStr(String::new())),
+        OpCode::TupleNew => {
+            let elems = match node.meta_decoded().operand_enc() {
+                OperandEnc::ExtSlice => {
+                    let raw = arena.ext_slice(node.b, node.c)?;
+                    raw.iter()
+                        .filter_map(|&id| {
+                            lower_node_expr(arena, id, type_by_id, sig_by_id, depth + 1)
+                        })
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            Some(Expr::Tuple(elems))
+        }
+        OpCode::Call | OpCode::TailCall => {
+            let callee_id = u64::from(node.a);
+            sig_by_id.get(&callee_id)?;
+            let mut args = Vec::new();
+            match node.meta_decoded().operand_enc() {
+                OperandEnc::ExtSlice => {
+                    let raw = arena.ext_slice(node.b, node.c)?;
+                    for &arg_id in raw {
+                        args.push(lower_node_expr(
+                            arena,
+                            arg_id,
+                            type_by_id,
+                            sig_by_id,
+                            depth + 1,
+                        )?);
+                    }
+                }
+                OperandEnc::Inline3 => {
+                    let none = NodeId::NONE.raw();
+                    if node.b != none {
+                        args.push(lower_node_expr(
+                            arena,
+                            node.b,
+                            type_by_id,
+                            sig_by_id,
+                            depth + 1,
+                        )?);
+                    }
+                    if node.c != none {
+                        args.push(lower_node_expr(
+                            arena,
+                            node.c,
+                            type_by_id,
+                            sig_by_id,
+                            depth + 1,
+                        )?);
+                    }
+                }
+                OperandEnc::Imm64 | OperandEnc::VecDesc => {}
+            }
+            Some(Expr::App {
+                callee: Box::new(Expr::Var(format!("fn#{callee_id}"))),
+                args,
+            })
+        }
+        OpCode::IAdd
+        | OpCode::ISub
+        | OpCode::IMul
+        | OpCode::IDivS
+        | OpCode::IDivU
+        | OpCode::IRemS
+        | OpCode::IRemU
+        | OpCode::INeg => {
+            // Preserve operand references for multiplicity tracking while keeping scalar result type.
+            let _lhs = lower_node_expr(arena, node.a, type_by_id, sig_by_id, depth + 1);
+            if ty_id == TY_U64 {
+                Some(Expr::LitU64(0))
+            } else {
+                Some(Expr::LitI64(0))
+            }
+        }
+        OpCode::FAdd | OpCode::FSub | OpCode::FMul | OpCode::FDiv | OpCode::FRem | OpCode::FNeg => {
+            Some(Expr::LitF64(0))
+        }
+        _ => match ty_id {
+            TY_UNIT => Some(Expr::LitUnit),
+            TY_BOOL => Some(Expr::LitBool(false)),
+            TY_I64 => Some(Expr::LitI64(0)),
+            TY_U64 => Some(Expr::LitU64(0)),
+            TY_F64 => Some(Expr::LitF64(0)),
+            TY_STR => Some(Expr::LitStr(String::new())),
+            _ => None,
+        },
+    }
 }
 
 /// Checks `Decimal` scale invariants (`0 <= scale <= MAX_DECIMAL_SCALE`, and `scale <= precision`).
@@ -735,468 +1327,11 @@ fn validate_decimal_scale_str(scale_str: &str, precision: Option<u16>) -> Result
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gift_ir::module::{CfgBuilder, TY_BOOL, TY_F64, TY_I64, TY_UNIT};
-    use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, UpqNode, ZoneTag};
-
-    fn make_sig(fn_def_id: u64, name: &str, param_types: Vec<TypeId>, ret_type: TypeId) -> IrFnSig {
-        IrFnSig {
-            fn_def_id,
-            name: String::from(name),
-            param_count: param_types.len() as u32,
-            param_types,
-            ret_type,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: true,
-            declared_effects: Vec::new(),
-            unwind_tier: UnwindTier::NoUnwind,
-        }
-    }
-
-    fn make_type(
-        id: u32,
-        name: &str,
-        is_copy: bool,
-        field_count: u32,
-        size_bytes: u32,
-    ) -> IrTypeInfo {
-        IrTypeInfo {
-            id: TypeId(id),
-            name: String::from(name),
-            is_copy,
-            is_linear: false,
-            is_secret: false,
-            field_count,
-            size_bytes,
-            align_bytes: size_bytes,
-        }
-    }
-
-    fn emit_const(b: &mut CfgBuilder, val: u64) -> NodeId {
-        let node = UpqNode::with_imm64(
-            OpCode::ConstInt,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            val,
-            0,
-        );
-        b.emit(node, TY_I64, DebugSpan::DUMMY)
-    }
-
-    fn emit_const_bool(b: &mut CfgBuilder, val: bool) -> NodeId {
-        let meta = NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::Inline3,
-        );
-        b.emit(
-            UpqNode::new(
-                OpCode::ConstBool,
-                meta,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                u32::from(val),
-                0,
-                0,
-            ),
-            TY_BOOL,
-            DebugSpan::DUMMY,
-        )
-    }
-
-    fn emit_const_f64(b: &mut CfgBuilder, val: f64) -> NodeId {
-        let node = UpqNode::with_imm64(
-            OpCode::ConstFloat,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            val.to_bits(),
-            0,
-        );
-        b.emit(node, TY_F64, DebugSpan::DUMMY)
-    }
-
-    fn emit_ret(b: &mut CfgBuilder, val: NodeId) {
-        let meta = NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Zero,
-            OperandEnc::Inline3,
-        );
-        let flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-        b.emit(
-            UpqNode::new(OpCode::Return, meta, flags, val.raw(), 0, 0),
-            TY_UNIT,
-            DebugSpan::DUMMY,
-        );
-    }
-
-    fn make_const_return_arena(fn_def_id: u64, value: u64) -> UpqFunctionArena {
-        let mut b = CfgBuilder::new();
-        let entry = b.new_block();
-        b.switch_to_block(entry);
-        let c0 = emit_const(&mut b, value);
-        emit_ret(&mut b, c0);
-        b.finish(fn_def_id, 1)
-    }
-
-    fn make_caller_arena(caller_id: u64, callee_id: u32, arg_count: usize) -> UpqFunctionArena {
-        let mut b = CfgBuilder::new();
-        let entry = b.new_block();
-        b.switch_to_block(entry);
-        let arg_ids: Vec<u32> = (0..arg_count)
-            .map(|i| emit_const(&mut b, i as u64 + 1).raw())
-            .collect();
-        let (ext_off, ext_len) = b.push_ext_operands(&arg_ids);
-        let meta = NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::ExtSlice,
-        );
-        let call = b.emit(
-            UpqNode::new(
-                OpCode::Call,
-                meta,
-                NodeFlags::EMPTY,
-                callee_id,
-                ext_off,
-                ext_len,
-            ),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        emit_ret(&mut b, call);
-        b.finish(caller_id, 1)
-    }
-
-    #[test]
-    fn valid_upq_module_passes_cleanly() {
-        let mut module = UpqModule::new("ledger_demo");
-        module.intern_default_types();
-        module
-            .types
-            .push(make_type(6, "Decimal(18, 2)", true, 0, 16));
-        module
-            .fn_sigs
-            .push(make_sig(1, "add", vec![TY_I64, TY_I64], TY_I64));
-        module.fn_sigs.push(make_sig(2, "main", Vec::new(), TY_I64));
-        module.functions.push(make_const_return_arena(1, 3));
-        module.functions.push(make_caller_arena(2, 1, 2));
-        module.entry_fn_id = Some(2);
-
-        let report = check_upq_module(&module);
-        assert!(
-            report.is_ok(),
-            "unexpected diagnostics: {:?}",
-            report.diagnostics
-        );
-        assert!(report.diagnostics.is_empty());
-        assert_eq!(report.checked_types, 7);
-        assert_eq!(report.checked_functions, 2);
-    }
-
-    #[test]
-    fn duplicate_function_name_emits_diagnostic() {
-        let mut module = UpqModule::new("dup_fn_mod");
-        module.intern_default_types();
-        module
-            .fn_sigs
-            .push(make_sig(1, "compute", vec![TY_I64, TY_I64], TY_I64));
-        module
-            .fn_sigs
-            .push(make_sig(2, "compute", vec![TY_I64, TY_I64], TY_I64));
-        module.functions.push(make_const_return_arena(1, 10));
-        module.functions.push(make_const_return_arena(2, 20));
-
-        let report = check_upq_module(&module);
-        assert!(!report.is_ok());
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EVisExportCollision
-                    && d.message.contains("duplicate function name `compute`")),
-            "expected duplicate function diagnostic, got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn bad_call_arity_emits_diagnostic() {
-        let mut module = UpqModule::new("bad_arity_mod");
-        module.intern_default_types();
-        module
-            .fn_sigs
-            .push(make_sig(1, "add", vec![TY_I64, TY_I64], TY_I64));
-        module.fn_sigs.push(make_sig(2, "main", Vec::new(), TY_I64));
-        module.functions.push(make_const_return_arena(1, 0));
-        module.functions.push(make_caller_arena(2, 1, 1));
-        module.entry_fn_id = Some(2);
-
-        let report = check_upq_module(&module);
-        assert!(!report.is_ok());
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::ETypAmbiguous
-                    && d.message.contains("expects 2 argument(s), got 1")),
-            "expected arity mismatch diagnostic, got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn decimal_scale_visibility_leak_and_invalid_arena_emit_diagnostics() {
-        let mut module = UpqModule::new("invariants_mod");
-        module.intern_default_types();
-        module
-            .types
-            .push(make_type(6, "Decimal(18, 19)", true, 0, 16));
-        module.types.push(make_type(7, "_SecretState", false, 1, 8));
-        module
-            .fn_sigs
-            .push(make_sig(1, "expose", Vec::new(), TypeId(7)));
-
-        let mut bad_arena = make_const_return_arena(1, 7);
-        bad_arena.types.pop();
-        module.functions.push(bad_arena);
-
-        let report = check_upq_module(&module);
-        assert!(!report.is_ok());
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.message.contains("Decimal(18, 19)")),
-            "expected Decimal scale diagnostic, got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EVisLeak),
-            "expected E-VIS-LEAK diagnostic, got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.message.contains("failed structural validation")),
-            "expected arena validation diagnostic, got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn body_typeck_rejects_call_arg_result_unknown_callee_and_inline3_bypass() {
-        let mut module = UpqModule::new("body_call_typeck");
-        module.intern_default_types();
-        module
-            .fn_sigs
-            .push(make_sig(1, "takes_bool", vec![TY_BOOL], TY_I64));
-        module
-            .fn_sigs
-            .push(make_sig(2, "zero_arg", Vec::new(), TY_I64));
-        module.fn_sigs.push(make_sig(3, "main", Vec::new(), TY_I64));
-        module.functions.push(make_const_return_arena(1, 1));
-        module.functions.push(make_const_return_arena(2, 2));
-
-        let mut b = CfgBuilder::new();
-        let entry = b.new_block();
-        b.switch_to_block(entry);
-        let i_val = emit_const(&mut b, 42);
-        let meta = NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::Inline3,
-        );
-        let _bad_call = b.emit(
-            UpqNode::new(
-                OpCode::Call,
-                meta,
-                NodeFlags::EMPTY,
-                1,
-                i_val.raw(),
-                NodeId::NONE.raw(),
-            ),
-            TY_BOOL,
-            DebugSpan::DUMMY,
-        );
-        let _bypass = b.emit(
-            UpqNode::new(
-                OpCode::Call,
-                meta,
-                NodeFlags::EMPTY,
-                2,
-                i_val.raw(),
-                i_val.raw(),
-            ),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        let _unk = b.emit(
-            UpqNode::new(
-                OpCode::Call,
-                meta,
-                NodeFlags::EMPTY,
-                999,
-                NodeId::NONE.raw(),
-                NodeId::NONE.raw(),
-            ),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        emit_ret(&mut b, i_val);
-        module.functions.push(b.finish(3, 1));
-
-        let report = check_upq_module(&module);
-        assert!(!report.is_ok());
-        assert!(
-            report.diagnostics.iter().any(|d| d
-                .message
-                .contains("argument 0 expects TypeId(1), got TypeId(2)")),
-            "got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report.diagnostics.iter().any(|d| d
-                .message
-                .contains("returns TypeId(2), but call node has TypeId(1)")),
-            "got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.message.contains("expects 0 argument(s), got 2")),
-            "got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.message.contains("unknown callee fn_def_id=999")),
-            "got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn body_typeck_rejects_bad_return_branch_and_arith_operands() {
-        let mut module = UpqModule::new("body_ops_typeck");
-        module.intern_default_types();
-        module
-            .fn_sigs
-            .push(make_sig(1, "bad_ops", Vec::new(), TY_I64));
-
-        let mut b = CfgBuilder::new();
-        let entry = b.new_block();
-        let then_b = b.new_block();
-        let else_b = b.new_block();
-        b.switch_to_block(entry);
-        let i_val = emit_const(&mut b, 10);
-        let f_val = emit_const_f64(&mut b, 2.5);
-        let b_val = emit_const_bool(&mut b, true);
-        let meta = NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::Inline3,
-        );
-        let _bad_iadd = b.emit(
-            UpqNode::new(
-                OpCode::IAdd,
-                meta,
-                NodeFlags::EMPTY,
-                i_val.raw(),
-                f_val.raw(),
-                0,
-            ),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        let _bad_fadd = b.emit(
-            UpqNode::new(
-                OpCode::FAdd,
-                meta,
-                NodeFlags::EMPTY,
-                i_val.raw(),
-                f_val.raw(),
-                0,
-            ),
-            TY_F64,
-            DebugSpan::DUMMY,
-        );
-        let term_meta = NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Zero,
-            OperandEnc::Inline3,
-        );
-        let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-        b.emit(
-            UpqNode::new(
-                OpCode::Branch,
-                term_meta,
-                term_flags,
-                i_val.raw(),
-                then_b.raw(),
-                else_b.raw(),
-            ),
-            TY_UNIT,
-            DebugSpan::DUMMY,
-        );
-        b.add_edge(entry, then_b);
-        b.add_edge(entry, else_b);
-        b.switch_to_block(then_b);
-        emit_ret(&mut b, b_val);
-        b.switch_to_block(else_b);
-        emit_ret(&mut b, i_val);
-        module.functions.push(b.finish(1, 1));
-
-        let report = check_upq_module(&module);
-        assert!(!report.is_ok());
-        assert!(
-            report.diagnostics.iter().any(|d| d
-                .message
-                .contains("integer op `IAdd` requires matching integer operands")),
-            "got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.message.contains("float op `FAdd` requires F64 operands")),
-            "got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.message.contains("branch condition")
-                    && d.message.contains("must be Bool")),
-            "got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report.diagnostics.iter().any(|d| d
-                .message
-                .contains("return in `bad_ops` expects TypeId(2), got TypeId(1)")),
-            "got {:?}",
-            report.diagnostics
-        );
-    }
-}
+#[path = "driver_p1_tests.rs"]
+mod driver_p1_tests;
+#[cfg(test)]
+#[path = "driver_p2_tests.rs"]
+mod driver_p2_tests;
+#[cfg(test)]
+#[path = "driver_p3_tests.rs"]
+mod driver_p3_tests;

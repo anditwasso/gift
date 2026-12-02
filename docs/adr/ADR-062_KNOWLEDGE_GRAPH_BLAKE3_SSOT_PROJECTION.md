@@ -32,3 +32,9 @@ axis: Zero-Drift-Projection
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M5](../archive/README.md#v01-corpus-disposition)
 - `[refines]` $\to$ `crates/gift-cli/src/docs_publisher.rs`
+
+## MECE & Normative Cross-References
+
+- **Current Documentation Architecture & Single-Owner Registry**: [`../governance/DOCS_ARCHITECTURE.md`](../governance/DOCS_ARCHITECTURE.md) · [`../ARCHITECTURE.toml`](../ARCHITECTURE.toml) · [`../../llms.txt`](../../llms.txt)
+- **MECE Concept Boundary Constitution**: [`../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)
+- **Live Generated Projections**: [`../generated/SYSTEM_SNAPSHOT.md`](../generated/SYSTEM_SNAPSHOT.md) · [`../../proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)

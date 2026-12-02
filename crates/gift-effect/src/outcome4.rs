@@ -22,6 +22,7 @@ pub enum ArithFaultCode {
 }
 
 impl ArithFaultCode {
+    /// Returns the frozen numeric `ArithFault` code (`0x0010..=0x0015`).
     #[must_use]
     pub const fn code(self) -> u64 {
         self as u64
@@ -40,6 +41,7 @@ pub enum CancelReason {
 }
 
 impl CancelReason {
+    /// Returns the numeric wire code for this cancellation reason.
     #[must_use]
     pub const fn code(self) -> u64 {
         match self {
@@ -65,6 +67,7 @@ pub enum HaltReason {
 }
 
 impl HaltReason {
+    /// Returns the numeric wire code for this terminal halt reason.
     #[must_use]
     pub const fn code(self) -> u64 {
         match self {
@@ -97,6 +100,7 @@ pub enum Outcome4Exit<E> {
 }
 
 impl<E> Outcome4Exit<E> {
+    /// Returns the non-`Ok` [`Outcome4Tag`] for this exit payload.
     #[must_use]
     pub const fn tag(&self) -> Outcome4Tag {
         match self {
@@ -106,6 +110,7 @@ impl<E> Outcome4Exit<E> {
         }
     }
 
+    /// Transforms the `Fail` error payload using `f`, leaving `Cancel` and `Halt` unchanged.
     pub fn map_fail<E2, F: FnOnce(E) -> E2>(self, f: F) -> Outcome4Exit<E2> {
         match self {
             Self::Fail(e) => Outcome4Exit::Fail(f(e)),
@@ -122,6 +127,7 @@ impl<E> From<E> for Outcome4Exit<E> {
 }
 
 impl<T, E> Outcome4<T, E> {
+    /// Returns the four-way [`Outcome4Tag`] discriminant of this outcome.
     #[must_use]
     pub const fn tag(&self) -> Outcome4Tag {
         match self {
@@ -132,35 +138,43 @@ impl<T, E> Outcome4<T, E> {
         }
     }
 
+    /// Returns the frozen `GFABI1` numeric tag (`0=OK`, `1=FAIL`, `2=CANCEL`, `3=HALT`).
     #[must_use]
     pub const fn abi_tag(&self) -> u8 {
         self.tag().rank()
     }
+    /// Returns `true` if this outcome is [`Outcome4::Ok`].
     #[must_use]
     pub const fn is_ok(&self) -> bool {
         matches!(self, Self::Ok(_))
     }
+    /// Returns `true` if this outcome is [`Outcome4::Fail`].
     #[must_use]
     pub const fn is_fail(&self) -> bool {
         matches!(self, Self::Fail(_))
     }
+    /// Returns `true` if this outcome is [`Outcome4::Cancel`].
     #[must_use]
     pub const fn is_cancel(&self) -> bool {
         matches!(self, Self::Cancel(_))
     }
+    /// Returns `true` if this outcome is [`Outcome4::Halt`].
     #[must_use]
     pub const fn is_terminal_halt(&self) -> bool {
         matches!(self, Self::Halt(_))
     }
 
+    /// Maps an `Ok` value using `f`, preserving `Fail`, `Cancel`, and `Halt`.
     pub fn map<U, F: FnOnce(T) -> U>(self, f: F) -> Outcome4<U, E> {
         self.and_then(|v| Outcome4::Ok(f(v)))
     }
 
+    /// Maps a `Fail` error using `f`, preserving `Ok`, `Cancel`, and `Halt`.
     pub fn map_err<E2, F: FnOnce(E) -> E2>(self, f: F) -> Outcome4<T, E2> {
         self.or_else(|e| Outcome4::Fail(f(e)))
     }
 
+    /// Chains a fallible continuation `f` when `self` is `Ok`.
     pub fn and_then<U, F: FnOnce(T) -> Outcome4<U, E>>(self, f: F) -> Outcome4<U, E> {
         match self {
             Self::Ok(v) => f(v),
@@ -180,6 +194,11 @@ impl<T, E> Outcome4<T, E> {
         }
     }
 
+    /// Converts this outcome into a standard `Result` for `?` propagation.
+    ///
+    /// # Errors
+    /// Returns [`Outcome4Exit::Fail`], [`Outcome4Exit::Cancel`], or
+    /// [`Outcome4Exit::Halt`] when `self` is not [`Outcome4::Ok`].
     pub fn into_result(self) -> Result<T, Outcome4Exit<E>> {
         match self {
             Self::Ok(v) => Ok(v),
@@ -189,6 +208,7 @@ impl<T, E> Outcome4<T, E> {
         }
     }
 
+    /// Reconstructs an [`Outcome4`] from a [`Result<T, Outcome4Exit<E>>`].
     #[must_use]
     pub fn from_result(res: Result<T, Outcome4Exit<E>>) -> Self {
         match res {
@@ -250,6 +270,7 @@ pub struct CleanupHandler {
 }
 
 impl CleanupHandler {
+    /// Constructs a synchronous, total, zero-alloc cleanup handler for `Tier L-Iso`/`L-Adj`.
     #[must_use]
     pub fn sync_total(cleanup_id: u32, label: impl Into<String>) -> Self {
         Self {
@@ -259,6 +280,7 @@ impl CleanupHandler {
             is_compensating: false,
         }
     }
+    /// Constructs an asynchronous compensating cleanup handler for `Tier L-Adj`.
     #[must_use]
     pub fn compensating(cleanup_id: u32, label: impl Into<String>) -> Self {
         Self {
@@ -327,6 +349,7 @@ pub enum LinearUnwindError {
 }
 
 impl LinearUnwindError {
+    /// Returns the canonical `E-MEM-*` diagnostic code associated with this error, if any.
     #[must_use]
     pub const fn diagnostic_code(&self) -> Option<&'static str> {
         match self {
@@ -358,6 +381,7 @@ pub struct LinearUnwindTracker {
 }
 
 impl LinearUnwindTracker {
+    /// Creates an empty [`LinearUnwindTracker`].
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -381,6 +405,7 @@ impl LinearUnwindTracker {
         Ok(ob)
     }
 
+    /// Registers a newly acquired linear (`Box1`) resource and returns its obligation ID.
     pub fn acquire(
         &mut self,
         name: impl Into<String>,
@@ -400,6 +425,14 @@ impl LinearUnwindTracker {
         id
     }
 
+    /// Attaches a deterministic cleanup handler to an active linear obligation.
+    ///
+    /// # Errors
+    /// Returns [`LinearUnwindError::UnknownObligation`] if `obligation_id` is absent,
+    /// [`LinearUnwindError::AlreadyConsumed`] if already consumed,
+    /// [`LinearUnwindError::DuplicateCleanupHandler`] if a handler is already registered,
+    /// or [`LinearUnwindError::InvalidIsoCleanup`] if a `Tier L-Iso` resource registers a
+    /// non-total/non-synchronous handler.
     pub fn register_cleanup(
         &mut self,
         obligation_id: u64,
@@ -420,21 +453,32 @@ impl LinearUnwindTracker {
         Ok(())
     }
 
+    /// Marks `obligation_id` as explicitly consumed along the normal execution path.
+    ///
+    /// # Errors
+    /// Returns [`LinearUnwindError::UnknownObligation`] if `obligation_id` is absent or
+    /// [`LinearUnwindError::AlreadyConsumed`] if it was already consumed.
     pub fn consume(&mut self, obligation_id: u64) -> Result<(), LinearUnwindError> {
         self.active_mut(obligation_id)?.consumed = true;
         Ok(())
     }
 
+    /// Returns the number of currently unconsumed linear obligations.
     #[must_use]
     pub fn active_count(&self) -> usize {
         self.obligations.iter().filter(|o| !o.consumed).count()
     }
 
+    /// Returns all tracked linear obligations in acquisition order.
     #[must_use]
     pub fn obligations(&self) -> &[LinearObligation] {
         &self.obligations
     }
 
+    /// Verifies that all tracked linear obligations have been consumed before normal exit.
+    ///
+    /// # Errors
+    /// Returns [`LinearUnwindError::UnconsumedResource`] if any obligation remains unconsumed.
     pub fn verify_normal_exit(&self) -> Result<(), LinearUnwindError> {
         if let Some(ob) = self.obligations.iter().rev().find(|o| !o.consumed) {
             return Err(LinearUnwindError::UnconsumedResource {
@@ -446,6 +490,13 @@ impl LinearUnwindTracker {
         Ok(())
     }
 
+    /// Builds the LIFO cleanup plan required for an early exit with `exit_tag`.
+    ///
+    /// # Errors
+    /// Returns [`LinearUnwindError::StrictTierEarlyExit`] if any live obligation is in
+    /// `Tier L-Strict`, [`LinearUnwindError::MissingCleanupHandler`] if a `Tier L-Iso`/`L-Adj`
+    /// obligation lacks a handler, or [`LinearUnwindError::InvalidIsoCleanup`] if a
+    /// `Tier L-Iso` handler is not synchronous and total.
     pub fn verify_early_exit(
         &self,
         exit_tag: Outcome4Tag,
@@ -485,6 +536,11 @@ impl LinearUnwindTracker {
         Ok(plan)
     }
 
+    /// Executes the verified LIFO cleanup plan for an early exit, recording secondary
+    /// cleanup failures into `SuppressedCleanupRing<4>` without overwriting `exit_tag`.
+    ///
+    /// # Errors
+    /// Propagates any [`LinearUnwindError`] from [`Self::verify_early_exit`].
     pub fn unwind_on_exit<F>(
         &mut self,
         exit_tag: Outcome4Tag,
@@ -526,202 +582,5 @@ impl LinearUnwindTracker {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn acquire_lease_adj(tracker: &mut LinearUnwindTracker) -> u64 {
-        let id = tracker.acquire("io_buf", LinearResourceKind::BufLease, UnwindTier::Adj);
-        tracker
-            .register_cleanup(
-                id,
-                CleanupHandler::compensating(101, "BufLease::orphan_cancel"),
-            )
-            .expect("register BufLease cleanup");
-        id
-    }
-
-    #[test]
-    fn outcome4_all_four_tags_match_gfabi1_and_combinators() {
-        let ok: Outcome4<u32, &str> = Outcome4::Ok(21);
-        let fail: Outcome4<u32, &str> = Outcome4::Fail("bad_input");
-        let cancel: Outcome4<u32, &str> = Outcome4::Cancel(CancelReason::DeadlineExceeded);
-        let halt: Outcome4<u32, &str> =
-            Outcome4::Halt(HaltReason::ArithFault(ArithFaultCode::DivByZero));
-
-        for (out, tag, is_halt) in [
-            (&ok, WireOutcome4::TAG_OK, false),
-            (&fail, WireOutcome4::TAG_FAIL, false),
-            (&cancel, WireOutcome4::TAG_CANCEL, false),
-            (&halt, WireOutcome4::TAG_HALT, true),
-        ] {
-            assert_eq!((out.abi_tag(), out.is_terminal_halt()), (tag, is_halt));
-        }
-        assert!(ok.is_ok() && fail.is_fail() && cancel.is_cancel());
-
-        assert_eq!(ok.clone().map(|x| x * 2), Outcome4::Ok(42));
-        assert_eq!(ok.and_then(|x| Outcome4::Ok(x + 1)), Outcome4::Ok(22));
-        for non_ok in [&fail, &cancel, &halt] {
-            assert_eq!(non_ok.clone().map(|x| x * 2), *non_ok);
-            assert_eq!(non_ok.clone().and_then(|x| Outcome4::Ok(x + 1)), *non_ok);
-        }
-        assert_eq!(
-            fail.or_else(|_| Outcome4::<u32, &str>::Ok(99)),
-            Outcome4::Ok(99)
-        );
-        for unrec in [&cancel, &halt] {
-            assert_eq!(
-                unrec.clone().or_else(|_| Outcome4::<u32, &str>::Ok(99)),
-                *unrec
-            );
-        }
-        let wire_halt = halt.to_wire(0, 0);
-        assert_eq!(
-            (wire_halt.tag, wire_halt.code_or_meta, wire_halt.pad0),
-            (3, 0x0011, [0u8; 7])
-        );
-    }
-
-    #[test]
-    fn outcome4_question_mark_propagation() {
-        let pipeline = |s1: Outcome4<u32, &'static str>, s2: Outcome4<u32, &'static str>| {
-            Outcome4::from_result((|| Ok(s1.into_result()? + s2.into_result()?))())
-        };
-        let halt = Outcome4::Halt(HaltReason::ArithFault(ArithFaultCode::Overflow));
-        for (a, b, expected) in [
-            (Outcome4::Ok(10), Outcome4::Ok(32), Outcome4::Ok(42)),
-            (
-                Outcome4::Fail("step1_err"),
-                Outcome4::Ok(32),
-                Outcome4::Fail("step1_err"),
-            ),
-            (
-                Outcome4::Ok(10),
-                Outcome4::Cancel(CancelReason::ParentScope),
-                Outcome4::Cancel(CancelReason::ParentScope),
-            ),
-            (halt.clone(), Outcome4::Fail("unreachable"), halt),
-        ] {
-            assert_eq!(pipeline(a, b), expected);
-        }
-    }
-
-    #[test]
-    fn dual_linear_resources_buf_lease_and_db_tx_lifo_cleanup_on_fail_and_cancel() {
-        for exit_tag in [Outcome4Tag::Fail, Outcome4Tag::Cancel] {
-            let mut tracker = LinearUnwindTracker::new();
-            let lease_id = acquire_lease_adj(&mut tracker);
-            let tx_id = tracker.acquire("db_tx", LinearResourceKind::DbTx, UnwindTier::Adj);
-            tracker
-                .register_cleanup(tx_id, CleanupHandler::compensating(102, "Db.Tx::rollback"))
-                .expect("register Db.Tx cleanup");
-            assert_eq!(tracker.active_count(), 2);
-
-            let mut order = Vec::new();
-            let report = tracker
-                .unwind_on_exit(exit_tag, |step| {
-                    order.push((step.obligation_id, step.kind, step.handler.label.clone()));
-                    if step.kind == LinearResourceKind::DbTx {
-                        (Outcome4Tag::Fail, 500)
-                    } else {
-                        (Outcome4Tag::Ok, 0)
-                    }
-                })
-                .expect("unwind succeeds");
-
-            assert_eq!(
-                order,
-                vec![
-                    (
-                        tx_id,
-                        LinearResourceKind::DbTx,
-                        "Db.Tx::rollback".to_string()
-                    ),
-                    (
-                        lease_id,
-                        LinearResourceKind::BufLease,
-                        "BufLease::orphan_cancel".to_string()
-                    ),
-                ]
-            );
-            assert_eq!(
-                (report.primary_tag, report.effective_tag),
-                (exit_tag, exit_tag)
-            );
-            assert_eq!(
-                (
-                    report.suppressed.len(),
-                    report.suppressed.highest_suppressed()
-                ),
-                (1, Outcome4Tag::Fail)
-            );
-            assert_eq!(tracker.active_count(), 0);
-            assert!(tracker.verify_normal_exit().is_ok());
-        }
-    }
-
-    #[test]
-    fn rejects_leaked_linear_resource_without_cleanup_on_early_exit() {
-        let mut tracker = LinearUnwindTracker::new();
-        let _ = acquire_lease_adj(&mut tracker);
-        let tx_id = tracker.acquire("db_tx", LinearResourceKind::DbTx, UnwindTier::Adj);
-
-        let err = tracker
-            .verify_early_exit(Outcome4Tag::Fail)
-            .expect_err("reject leaked Db.Tx");
-        assert_eq!(
-            err,
-            LinearUnwindError::MissingCleanupHandler {
-                obligation_id: tx_id,
-                resource_name: "db_tx".to_string(),
-                exit_tag: Outcome4Tag::Fail,
-                code: ERR_LINEAR_EARLY_EXIT,
-            }
-        );
-        assert_eq!(err.diagnostic_code(), Some("E-MEM-LINEAR-EARLY-EXIT"));
-        assert_eq!(
-            tracker
-                .verify_early_exit(Outcome4Tag::Cancel)
-                .expect_err("reject Cancel")
-                .diagnostic_code(),
-            Some("E-MEM-LINEAR-EARLY-EXIT")
-        );
-        assert_eq!(
-            tracker
-                .verify_normal_exit()
-                .expect_err("reject normal leak")
-                .diagnostic_code(),
-            Some("E-MEM-LINEAR-LEAK")
-        );
-    }
-
-    #[test]
-    fn enforces_tier_strict_and_tier_iso_rules() {
-        let mut strict = LinearUnwindTracker::new();
-        let tok_id = strict.acquire(
-            "lock_tok",
-            LinearResourceKind::ZstLinear,
-            UnwindTier::Strict,
-        );
-        strict
-            .register_cleanup(tok_id, CleanupHandler::sync_total(1, "ZstLinear::release"))
-            .expect("handler allowed");
-        assert_eq!(
-            strict
-                .verify_early_exit(Outcome4Tag::Fail)
-                .expect_err("Strict rejects")
-                .diagnostic_code(),
-            Some("E-MEM-LINEAR-EARLY-EXIT")
-        );
-        strict.consume(tok_id).expect("consume token");
-        assert!(strict.verify_early_exit(Outcome4Tag::Fail).is_ok());
-
-        let mut iso = LinearUnwindTracker::new();
-        let buf_id = iso.acquire("iso_buf", LinearResourceKind::BufLease, UnwindTier::Iso);
-        assert_eq!(
-            iso.register_cleanup(buf_id, CleanupHandler::compensating(2, "async_cleanup"))
-                .expect_err("Iso rejects")
-                .diagnostic_code(),
-            Some("E-MEM-LINEAR-ISO-CLEANUP")
-        );
-    }
-}
+#[path = "outcome4_tests.rs"]
+mod tests;

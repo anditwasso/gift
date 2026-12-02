@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! Wave 2 Red-Team integration test suite for `gift-typeck` (`RT-17` through `RT-28`).
+//! Red-Team integration test suite for `gift-typeck` (`RT-17` through `RT-28`).
 //!
 //! Strictly matches `spec/machine/redteam_64_manifest.json` and
 //! `spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md`:

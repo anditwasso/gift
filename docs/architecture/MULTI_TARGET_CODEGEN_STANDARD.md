@@ -1,11 +1,9 @@
-# Gift v0.2.0 Multi-Target Code Generation Quality Standard (`MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD`)
+# Gift v0.2.0 Multi-Target Code Generation Quality Standard (`MULTI_TARGET_CODEGEN_STANDARD`)
 
 - **Document ID**: `GIFT-ARCH-MULTI-TARGET-CODEGEN-STD-2026` · **Version `v0.2.0`**
-- **Architecture scope.** Design for the [current workspace](../generated/SYSTEM_SNAPSHOT.md#workspace-topology). [Toolchain profiles](../reference/TOOLCHAIN.md) define package features, and the [trust boundary](../../TRUST_BOUNDARY.md) defines assurance for emitted artifacts.
+- **Architecture scope.** Design for the [current workspace](../generated/SYSTEM_SNAPSHOT.md#workspace-topology) across the 3-binary toolchain (`giftc`, `gift-verifier`, `gift-ops`) and 4-tier wheel quarantine ([`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md)). [Toolchain profiles](../reference/TOOLCHAIN.md) define package features, the [trust boundary](../../TRUST_BOUNDARY.md) defines unified `T0`–`T3` assurance for emitted artifacts, [`SECURITY_AND_THREAT_MODEL.md`](../reference/SECURITY_AND_THREAT_MODEL.md) defines the 6-layer runtime defense-in-depth stack, and [`docs/domains/README.md`](../domains/README.md) maps all ten computing industries (`D01`–`D10`) onto these targets with zero new global keywords.
 - **Normative Language**: RFC 2119 / RFC 8174 (`MUST`, `MUST NOT`, `SHALL`, `SHOULD`, `MAY`).
-- **Scope & Honesty Axis**: Every crate path, type name, constant, algorithm, and Wall 2 TCB microkernel below is grounded in the live Star-11 tree (planned extensions remain flagged inline; no fabricated runtime benchmarks).
-
----
+- **Scope & Honesty Axis**: Every crate path, type name, constant, algorithm, and Wall 2 TCB microkernel below is grounded in the live 27-crate workspace tree (planned extensions remain flagged inline; no fabricated runtime benchmarks).
 
 ## 0. Architectural Invariants Shared Across All Six Targets
 
@@ -17,14 +15,12 @@ All six Gift compilation targets consume the same canonical SSA intermediate rep
    - **R-01 (`OverflowPolicy`)**: The design distinguishes trapped overflow, saturation and explicit wrapping. The [Rust-0 evidence boundary](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary) explains where the current compiler uses range information.
    - **R-02 (Deterministic NaN Canonicalization)**: Observable IEEE-754 bit boundaries **MUST** canonicalize any NaN to `CANONICAL_F64_NAN_BITS = 0x7FF8_0000_0000_0000` (`canonicalize_f64_bits`) and `CANONICAL_F32_NAN_BITS = 0x7FC0_0000` (`canonicalize_f32_bits`).
    - **R-03 (`TrapCode`)**: Canonical trap codes `0x0010..=0x0015` (`IntOverflow = 0x0010`, `DivByZero = 0x0011`, `NullOrUninit = 0x0012`, `StackOverflow = 0x0013`, `ContractViolation = 0x0014`, `BoundsFault = 0x0015`).
-4. **Independent validation design.** Target artifacts have designated microkernel checks. The current standalone certificate CLI executes Gate 1. The [artifact integration gap](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10) owns binding real compiler outputs to the full applicable check chain.
+4. **Independent Validation (`T0`–`T3` Proof Tiers)**: Target artifacts have designated Wall 2 microkernel checks (`T2`). The current standalone `gift-verifier` CLI executes Gate 1; full Gate 2–4 binding and `T3` mechanical extraction are tracked under [GAP-V3-01](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
 5. **Zone & Constant-Time Isolation**: Optimizations **MUST NOT** cross `ZoneTag` boundaries illegally, float pinned/side-effecting or secret-tainted operations, or break `.text.gift_ct` constant-time isolation.
-
----
 
 ## 1. Target 1 — Native Machine Code (`x86-64` ELF64/PE64, `AArch64` ELF64/Mach-O64, `RISC-V 64` ELF64)
 
-### 1.1 Supported Targets & Star-11 Emitter Modules
+### 1.1 Supported Targets & Workspace Emitter Modules
 
 | Target Triple / Container | `giftc` Flag (`bin/giftc/src/main.rs`) | Emitter Modules (`crates/gift-codegen/src/`) | Container / ABI Constants | Wall 2 TCB Gate (`tcb/`) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -41,17 +37,17 @@ Every native release build **SHALL** execute the following deterministic pass sp
 ```text
 UpqModule (GPQ-SSA)
   │
-  ├─► [1] IPO Inliner (32 KiB L1i code-size budget)         [Wave 11 Extension]
+  ├─► [1] IPO Inliner (32 KiB L1i code-size budget)         [Planned Extension]
   ├─► [2] SCCP / GVN / LICM + Constant Fold & DCE           [Implemented: gift-ir/src/{sccp_gvn_licm,opt}.rs]
   ├─► [3] E-Graph Equality Saturation (fuel-bounded)        [Implemented: gift-ir/src/egraph.rs]
   ├─► [4] Click Global Code Motion (GCM)                    [Implemented: gift-ir/src/sea_of_nodes_gcm.rs]
   ├─► [5] Polyhedral GCD/Banerjee + SLP Auto-Vectorization  [Implemented: gift-ir/src/polyhedral_vec.rs]
   ├─► [6] Pettis-Hansen Hot Fall-Through Block Layout       [Implemented: gift-ir/src/liveness_layout.rs]
   ├─► [7] George-Appel IRC Graph-Coloring Register Alloc    [Implemented: gift-codegen/src/ssa_graph_color.rs]
-  └─► [8] Native ISA + AVX2/NEON SIMD + CET/BTI + CT Closure [Implemented: x86_64/aarch64/riscv64/ct_closure.rs; AVX2/NEON lowering Wave 11 Extension]
+  └─► [8] Native ISA + AVX2/NEON SIMD + CET/BTI + CT Closure [Implemented: x86_64/aarch64/riscv64/ct_closure.rs; AVX2/NEON lowering Planned Extension]
 ```
 
-#### Stage 1 — Interprocedural Inliner (`32 KiB` L1i Budget) `[Wave 11 Extension]`
+#### Stage 1 — Interprocedural Inliner (`32 KiB` L1i Budget) `[Planned Extension]`
 - **Contract**: Computes a deterministic bottom-up call-graph order (via `crates/gift-ir/src/dom.rs::compute_sccs`) and inlines small, hot, non-recursive callees subject to a hard per-hot-region `32 KiB` (`32_768` bytes) L1 instruction-cache budget.
 - **Invariants**:
   - **MUST NOT** inline a non-CT callee into a `.text.gift_ct` caller without first cloning and verifying the callee under `G-CT-1..G-CT-4`.
@@ -92,7 +88,7 @@ UpqModule (GPQ-SSA)
 
 #### Stage 8 — Native Emission, AVX2/NEON SIMD, CET/BTI & `.text.gift_ct` Closure
 - **Native Code & Container Emission** (`[Implemented]`): Direct machine-code encoding in `x86_64.rs` (`elf64.rs`, `pe64.rs`), `aarch64.rs` (`macho64.rs`), and `riscv64.rs`.
-- **Native AVX2 / NEON SIMD Lowering** (`[Wave 11 Extension]`): Lowers profitable `SlpPack` nodes from Stage 5 to x86-64 AVX2 (`ymm0`–`ymm15`, 256-bit `vpaddq`/`vpmullq`/`vaddpd`) and AArch64 NEON (`v0`–`v31`, 128-bit `add.2d`/`fadd.2d`), preserving R-02 NaN canonicalization at observable boundaries.
+- **Native AVX2 / NEON SIMD Lowering** (`[Planned Extension]`): Lowers profitable `SlpPack` nodes from Stage 5 to x86-64 AVX2 (`ymm0`–`ymm15`, 256-bit `vpaddq`/`vpmullq`/`vaddpd`) and AArch64 NEON (`v0`–`v31`, 128-bit `add.2d`/`fadd.2d`), preserving R-02 NaN canonicalization at observable boundaries.
 - **Hardware Control-Flow Integrity (CET / BTI)**:
   - x86-64 indirect/entry landing pads **MUST** emit `endbr64` (`ENDBR64_BYTES = [0xF3, 0x0F, 0x1E, 0xFA]`) when `X86VerifyPolicy::require_cet_endbr64` is active.
   - AArch64 function entries **MUST** emit `bti c` (`0xD503_245F`) or `bti jc` (`0xD503_24DF`) when `A64Policy::require_bti` is active.
@@ -109,13 +105,11 @@ UpqModule (GPQ-SSA)
 4. Structural container validators: `validate_macho64` (`macho64.rs`), `validate_elf64_riscv64` (`riscv64.rs`), ELF64/PE64 header checks (`crates/gift-codegen/tests/e2e_native_exec.rs`).
 5. Wall 2 TCB microkernels: `gift-mk-mach-x86::verify_x86_64`, `gift-mk-mach-a64::verify_a64_stream`, `gift-mk-mach-rv64::verify_rv64_stream`, `gift-mk-crypto-ct::verify_ct_module`, `gift-mk-mpk-x86::verify_mpk_binary`.
 
----
+## 2. Target 2 — Ejectable Zero-Overhead Rust 2024 (Single-Crate & 3-Zone Acyclic Workspace)
 
-## 2. Target 2 — Ejectable Masterpiece Rust 2024 (Single-Crate & 3-Zone Acyclic Workspace)
+### 2.1 Idiomatic Standard & Module Architecture
 
-### 2.1 Hand-Written Idiomatic Standard & Module Architecture
-
-Target 2 (`giftc build --target rust0`, `crates/gift-codegen/src/rust0_masterpiece.rs`) produces human-maintainable, zero-dependency Rust 2024 code indistinguishable from hand-written systems Rust, supporting two packaging topologies:
+Target 2 (`giftc build --target rust0`, `crates/gift-codegen/src/rust0_masterpiece.rs`) produces human-maintainable, zero-dependency Rust 2024 code supporting two packaging topologies:
 - **Single-Crate Ejection** (`emit_single_crate_rust0`): Self-contained `#![forbid(unsafe_code)]` Rust 2024 module.
 - **3-Zone Acyclic Workspace Ejection** (`emit_masterpiece_rust0` -> `EjectedWorkspace`):
   1. `core_domain` (Zone A): `#![no_std]`-compatible pure domain logic, **0 crate dependencies**.
@@ -125,7 +119,7 @@ Target 2 (`giftc build --target rust0`, `crates/gift-codegen/src/rust0_masterpie
 
 ### 2.2 Idiomatic Reconstruction & Optimization Passes
 
-1. **Structured Control-Flow Reconstruction (`structurizer.rs`)** `[Wave 11 Extension; baseline straight-line & CFG lowering implemented in rust0_masterpiece.rs]`:
+1. **Structured Control-Flow Reconstruction (`structurizer.rs`)** `[Planned Extension; baseline straight-line & CFG lowering implemented in rust0_masterpiece.rs]`:
    - Reconstructs structured `if`/`else`, `while`, and `loop`/`break`/`continue` ASTs from `UpqFunctionArena` using the dominator tree (`dom.rs::DomTree`), post-dominators, and natural loop forest (`dom.rs::compute_loops`).
    - **Hard Gate**: Reducible CFGs **MUST** emit **zero** `match __pc` state-machine dispatch loops. Only genuinely irreducible multi-entry loops may fall back to an explicit minimal dispatcher.
 2. **Single-Use Constant & Expression Inlining**:
@@ -134,7 +128,7 @@ Target 2 (`giftc build --target rust0`, `crates/gift-codegen/src/rust0_masterpie
 3. **Compiler-side `VerifiedRange` erasure (`crates/gift-verify/src/range_cert.rs` + `rust0_masterpiece.rs`)**. Today the emitter consumes Wall 1-derived range material. Independent checking and binding to emitted artifacts are tracked under `GAP-V3-01`.
    - `derive_verified_ranges` propagates exact `i128` closed intervals (`[I64_MIN_I128, I64_MAX_I128]`) and mints content-addressed `VerifiedRange` certificates with `proof_cert_id` formatted as `GFC3-RNG-<32-hex>`.
    - `can_erase_overflow` + `emit_arith_expr` downgrade checked arithmetic to branchless `wrapping_add` / `wrapping_sub` / `wrapping_mul` annotated with inline `/* GFC3-RNG-<hex> */` audit comments **if and only if** the `i128` result interval is proven in-bounds. Missing or out-of-range proofs **MUST** fail closed to `checked_*` with `#[cold]` error paths.
-4. **Automatic Bit-Width Narrowing & Representation Synthesis (`repr_synth.rs`)** `[Wave 11 Extension; unit/record/design layout implemented in rust0_masterpiece.rs::pass5_zero_heap_types]`:
+4. **Automatic Bit-Width Narrowing & Representation Synthesis (`repr_synth.rs`)** `[Planned Extension; unit/record/design layout implemented in rust0_masterpiece.rs::pass5_zero_heap_types]`:
    - Consumes proven `VerifiedRange` intervals on private fields and locals to narrow `i64` to the smallest exact integer type (`u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `NonZeroU8`..`NonZeroU64`) without changing observable `GFABI1` public signatures.
    - Enforces `#[repr(transparent)]` for `unit` newtypes, natural-alignment descending zero-padding field order for private `record`s, `#[repr(u8)]` for fieldless enums, and `#[repr(C, align(64))]` for `design` state-machine roots.
 5. **Borrow-First Signatures & `const fn` / Error Ergonomics (`rust0_masterpiece.rs`)** `[Implemented]`:
@@ -142,9 +136,9 @@ Target 2 (`giftc build --target rust0`, `crates/gift-codegen/src/rust0_masterpie
    - Pure constructors lift to `pub const fn new(...)` paired with `impl Default`.
    - Domain errors implement `core::fmt::Display` + `core::error::Error` (`#![no_std]`-clean) with `#[cold]` rejection constructors (`pass7_error_ergonomics`).
 
-### 2.3 The `10,000 bps` `R01–R16` Masterpiece Audit Gate (`audit_rust0_masterpiece`)
+### 2.3 The `10,000 bps` `R01–R16` Rust-0 Audit Gate (`audit_rust0_masterpiece`)
 
-Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rules passed)** in `crates/gift-codegen/src/rust0_masterpiece.rs::audit_rust0_masterpiece` (comment- and string-literal-stripped scan). The canonical rule-by-rule specification for **`R01`–`R16`** (`E-CGN-P1-UNSAFE` through `E-CGN-P1-UNBALANCED-RUST`, covering `#![forbid(unsafe_code)]`, zero `#[allow]`, zero panic/transmute/`HashMap`/intermediate `Vec`/linear scan/cloned loops, layout `#[repr(...)]`, `const fn`/`#[must_use]`, `#![no_std]` `core::error::Error`, and balanced formatting) is maintained in a single place: [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md §3`](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#3-16-%E6%9D%A1-clippy-pedantic-%E4%B8%8E-rustc--d-warnings-%E7%BB%88%E6%80%81%E8%BE%93%E5%87%BA%E5%A5%91%E7%BA%A6).
+Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rules passed)** in `crates/gift-codegen/src/rust0_masterpiece.rs::audit_rust0_masterpiece` (comment- and string-literal-stripped scan). The canonical rule-by-rule specification for **`R01`–`R16`** (`E-CGN-P1-UNSAFE` through `E-CGN-P1-UNBALANCED-RUST`) is maintained in a single place: [Rust-0 Codegen Standard §3](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#3-16-%E6%9D%A1-clippy-pedantic-%E4%B8%8E-rustc--d-warnings-%E7%BB%88%E6%80%81%E8%BE%93%E5%87%BA%E5%A5%91%E7%BA%A6).
 
 ### 2.4 Rust-0 Mechanical Verification Gates
 1. `audit_rust0_masterpiece(src).score_bps == 10_000` (`16/16` rules, `violations.is_empty()`).
@@ -152,13 +146,11 @@ Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rul
 3. `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings <file>.rs` (zero warnings).
 4. `cargo clippy --all-targets -- -D warnings` on ejected 3-zone workspaces (zero warnings, zero `#[allow(...)]`).
 
----
-
 ## 3. Target 3 — Deterministic Wasm32 1.0 + Component Model WIT (`wasm_emit.rs` + `polyglot_bindgen.rs`)
 
 ### 3.1 Binary & Interface Architecture (`[Implemented]`)
 - **Wasm 1.0 Direct Binary Compiler (`crates/gift-codegen/src/wasm_emit.rs`, `wasm_spirv.rs`)**:
-  - Emits standard WebAssembly 1.0 binary streams (`WASM_MAGIC = *b"\0asm"`, `WASM_VERSION = 1`) via deterministic unsigned/signed LEB128 encoders (`encode_uleb128`, `encode_sleb128_i32`, `encode_sleb128_i64`) with zero external dependencies.
+  - Emits standard WebAssembly 1.0 binary streams (`WASM_MAGIC = *b"\0asm"`, `WASM_VERSION = 1`) via deterministic unsigned/signed LEB128 encoders (`encode_uleb128`, `encode_sleb128_i32`, `encode_sleb128_i64`) or default-enabled `wasm-encoder` + `wasmparser`.
   - Canonical section order: Section 1 (`Type`: deduplicated `(i64*) -> i64` signatures), Section 3 (`Function`), Section 7 (`Export`: `main` plus all named functions), Section 10 (`Code`: `i64` SSA locals and deterministic structured control flow).
 - **Component Model WIT Emitter (`crates/gift-codegen/src/polyglot_bindgen.rs::emit_wit_interface`)**:
   - Emits deterministic `.wit` interface files directly from `UpqModule` using `sanitize_wit_kebab_ident`, mapping `Outcome4` and module `IrTypeInfo` records without schema drift.
@@ -173,8 +165,6 @@ Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rul
 1. `validate_wasm_binary(&bytes)` (`crates/gift-codegen/src/wasm_emit.rs`) succeeds and reports `within_client_budget == true` (`total_bytes < 16_384`).
 2. Wall 2 TCB microkernel `tcb/gift-mk-mach-wasm::verify_wasm_det(&bytes, WasmDetPolicy { max_pages })` returns `Ok(WasmVerdict)` verifying magic, version `1`, strictly ascending known section IDs, and bounded memory pages.
 3. `has_balanced_delimiters(&wit_src, "//") == true` for companion WIT interfaces.
-
----
 
 ## 4. Target 4 — SPIR-V 1.6 Compute GPU (`spirv_emit.rs`)
 
@@ -195,8 +185,6 @@ Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rul
 1. `validate_spirv_binary(&bytes)` (`crates/gift-codegen/src/spirv_emit.rs`) **MUST** verify 4-byte alignment, `SPIRV_MAGIC`, `SPIRV_VERSION_1_6`, non-zero `bound`, exact instruction word-count framing, and that every `<id>` operand lies strictly within `1..bound`.
 2. Wall 2 TCB microkernel `tcb/gift-mk-gpu-spirv::verify_spirv(&words, SpirvLimits { max_workgroup_bytes })` **MUST** accept the stream and verify workgroup shared-memory bounds.
 
----
-
 ## 5. Target 5 — Polyglot Idiomatic SDKs (`polyglot_bindgen.rs` & `rust_bindgen.rs`)
 
 All polyglot SDKs are synthesized directly from a single `UpqModule` (`IrTypeInfo`, `IrFnSig`) in deterministic `BTreeMap` order with zero external dependencies (`[Implemented]`):
@@ -209,12 +197,10 @@ All polyglot SDKs are synthesized directly from a single `UpqModule` (`IrTypeInf
 
 - **Zero-Drift Schema Parity**: Because TypeScript, Python, WIT, and Rust `GFABI1` bindings are all projected in one pass from the identical `UpqModule` IR, field names, tag discriminants (`ok`/`fail`/`cancel`/`halt`), and function arities cannot drift across languages.
 
----
-
 ## 6. Target 6 — Zero-Cost `PersistedCps` Resumable State Machines (`persisted_cps.rs` + `persisted_cps_emit.rs`)
 
 ### 6.1 Minimal Live-Across-Yield `#[repr(C)]` Zero-Padding Frame
-- **Liveness-Driven Frame Minimization** (`[Wave 11 Extension]` in `crates/gift-codegen/src/persisted_cps_emit.rs`, consuming `[Implemented]` `crates/gift-ir/src/liveness_layout.rs::compute_liveness_and_last_uses` and `pack_record_layout`):
+- **Liveness-Driven Frame Minimization** (`[Planned Extension]` in `crates/gift-codegen/src/persisted_cps_emit.rs`, consuming `[Implemented]` `crates/gift-ir/src/liveness_layout.rs::compute_liveness_and_last_uses` and `pack_record_layout`):
   - At every CPS suspension point (`yield` / `await` / `park`), ONLY SSA values strictly live across the suspension boundary are captured in the per-state frame.
   - Captured fields are packed in descending natural alignment order into a `#[repr(C)]` zero-padding frame struct, eliminating wasted checkpoint bytes and guaranteeing deterministic byte layout.
   - Non-CPS contexts are statically forbidden from invoking CPS effects (`crates/gift-effect/src/row_effects.rs::check_cps_boundary`, diagnostic `E-EFF-CPS-IN-NONCPS`).
@@ -233,12 +219,10 @@ All polyglot SDKs are synthesized directly from a single `UpqModule` (`IrTypeInf
   - Rejects fail-closed on `NonMonotonicEpoch`, `EmptyConservationHash`, `ConservationHashMismatch`, `DuplicateV1Tag`, `DuplicateV2Tag`, `TombstoneReused`, `TombstoneDropped`, `UnmappedV1Tag`, `DuplicateTransition`, `UnknownV1SourceTag`, `UnknownV2TargetTag`, `DuplicateV2TargetTag`, or `MissingV2Tombstone`.
   - Returns an attested `EpochLensVerdict` sealed with a `gift_tcb_core::CoreReceipt` (Bit 7 in `mk_mask`).
 
----
-
 ## 7. Unified 3-Way Bit-Exact Differential Oracle (`crates/gift-runtime/src/diff_oracle.rs`)
 
-### 7.1 Bit-Exact Semantic Equivalence Envelope (`[Implemented]`)
-To guarantee that no optimization pass or backend lowering introduces miscompilation, Gift runs a unified differential oracle (`crates/gift-runtime/src/diff_oracle.rs`) comparing canonical `OracleOutcome { exit_code: i64, stdout: String, step_count: u64 }` records via `OracleOutcome::bit_exact_eq` (strict equality of `exit_code` and byte-for-byte `stdout`):
+### 7.1 Bit-Exact Semantic Equivalence Envelope (`L5` Test Plane)
+To guarantee that no optimization pass or backend lowering introduces miscompilation, Gift runs a unified differential oracle (`crates/gift-runtime/src/diff_oracle.rs`) comparing canonical `OracleOutcome { terminal: LaneTerminal (Return | Trap), step_count: u64, audit_digest: [u8; 32] }` records via `OracleOutcome::bit_exact_eq` (ensuring trap-vs-return divergences never pass silently):
 
 ```text
                        ┌──► [Lane A] Unoptimized UpqVm (crates/gift-runtime/src/vm.rs)
@@ -257,15 +241,13 @@ To guarantee that no optimization pass or backend lowering introduces miscompila
 ```
 
 ### 7.2 Oracle Contracts & Automated Witness Minimization
-1. **`run_vm_differential`**: Executes the unoptimized `UpqModule` on `UpqVm` (`DEFAULT_MAX_STEPS = 1_000_000`), clones and runs the full `gift-ir` optimization pipeline, re-executes on `UpqVm`, and compares via `compare_outcomes` (optionally accepting a third native/Rust-0 `OracleOutcome` for full 3-way and 4-way verification).
-2. **Failure Reporting**: Any mismatch in `exit_code` or `stdout` produces a `DifferentialReport` identifying the exact diverging lane pair; miscompilation is treated as a P0 release blocker.
+1. **`run_vm_differential`**: Executes the unoptimized `UpqModule` on `UpqVm` (`DEFAULT_MAX_STEPS = 1_000_000`), clones and runs the full `gift-ir` optimization pipeline, re-executes on `UpqVm`, and compares both `Return` and `Trap` terminals via `compare_outcomes` (optionally accepting a third native/Rust-0 `OracleOutcome` for full 3-way and 4-way verification).
+2. **Failure Reporting**: Any mismatch in terminal state, `exit_code`, `stdout`, or audit digest produces a `DifferentialReport` identifying the exact diverging lane pair; miscompilation is treated as a P0 release blocker.
 3. **Deterministic Delta Debugging (`ddmin_minimize` / `ddmin_minimize_bounded`)**: Automatically shrinks any failing input or IR node sequence to a 1-minimal reproducing witness within a deterministic iteration ceiling (`DDMIN_MAX_ITERATIONS = 4_096`).
-
----
 
 ## 8. Unified Mechanical Verification Gate Matrix
 
-| Target / Subsystem | Primary Star-11 Crates | Wall 2 TCB Microkernels (`tcb/`) | Automated Verification Commands (Run Locally on Host Toolchain) |
+| Target / Subsystem | Primary Workspace Crates | Wall 2 TCB Microkernels (`tcb/`) | Automated Verification Commands (Run Locally on Host Toolchain) |
 | :--- | :--- | :--- | :--- |
 | **Target 1: Native (`x86-64`, `AArch64`, `RV64`)** | `crates/gift-ir`, `crates/gift-codegen` | `gift-mk-mach-{x86,a64,rv64}`, `gift-mk-mpk-x86`, `gift-mk-crypto-ct`, `gift-verdict-mux` | `cargo test -p gift-ir -p gift-codegen --tests` |
 | **Target 2: Ejectable Rust 2024 (`rust0`)** | `crates/gift-codegen`, `crates/gift-verify` | `gift-mk-src-za`, `gift-mk-memir`, `gift-tcb-core` | `cargo test -p gift-codegen rust0_masterpiece`; `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings <out>.rs`; `cargo clippy --all-targets -- -D warnings` |
@@ -274,4 +256,4 @@ To guarantee that no optimization pass or backend lowering introduces miscompila
 | **Target 5: Polyglot SDKs (TS / Py / Rust `GFABI1`)** | `crates/gift-codegen` (`polyglot_bindgen.rs`, `rust_bindgen.rs`, `abi_gfabi1.rs`) | `gift-tcb-core` | `cargo test -p gift-codegen polyglot_bindgen rust_bindgen abi_gfabi1` |
 | **Target 6: `PersistedCps` & Axiom A2** | `crates/gift-effect` (`persisted_cps.rs`), `crates/gift-ir` (`liveness_layout.rs`) | `gift-mk-epoch-lens`, `gift-verdict-mux` | `cargo test -p gift-effect persisted_cps`; `cargo test -p gift-mk-epoch-lens` |
 | **3-Way Differential Oracle** | `crates/gift-runtime` (`diff_oracle.rs`, `vm.rs`) | `gift-verdict-mux` | `cargo test -p gift-runtime diff_oracle` |
-| **Workspace DAG & TCB SLOC Ceilings** | All 27 Star-11 crates | `bin/gift-verifier` (`--self-test`) | `just dag && just sloc && cargo test --workspace --locked` |
+| **Workspace DAG & TCB SLOC Ceilings** | All 27 workspace crates | `bin/gift-verifier` (`--self-test`) | `just dag && just sloc && cargo test --workspace --locked` |

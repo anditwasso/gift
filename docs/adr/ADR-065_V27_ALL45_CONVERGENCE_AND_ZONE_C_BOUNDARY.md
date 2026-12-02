@@ -43,9 +43,9 @@ related:
 
 ## 2. 决策一：v2.7 全量 45 项收敛与 11-Crate 无环 DAG 架构（#1–#45）
 
-Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix）与 4 个集成包（Integration01–Integration04）完成 `#1`–`#45` 全量收敛：
+Gift v2.7 通过 13 个并行工作流与 4 个集成包完成 `#1`–`#45` 全量收敛：
 
-### 2.1 前端语法与形式化对齐（Track01 / Track02 / Track06 / Track06-Fix）
+### 2.1 前端语法与形式化对齐（#1–#18）
 
 - **历史 14 个冻结全局关键字（#3, #10，已由 `ADR-072` 收敛至 `22` 词）**：历史基线为 `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `port`, `bind`, `unit`, `decide`, `true`, `false` 辅以 `3` 个上下文关键字（`by`, `within`, `round`）与 `2` 个循环域关键字（`break`, `continue`）；现行统一 v1.0 极简正交表层已由 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 正式收敛至 `16+4+2=22` 词。
 - **真 LL(1) 单一主干与单一 `{ ... }` 块（#6, #11, #12）**：严格单 Token 前瞻（零回溯、零 `peek2()`），`<= 44` 条 CST 产生式，与 [`Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean)（Lean 4 Core 零 `sorry`/`admit`/自定义 `axiom`/`native_decide`）完全对齐；词法层硬拒绝 `?.` 与 `@` 属性前缀（`N-04` 零 `@` 语法表面，模式标注、标签与校验契约一律由零 `@` 模式元数据与清单承载）；`FE-04` 明确区分通配符 `_` 与模块私有标识符 `_helper`（降级为 `pub(crate)`）。
@@ -62,7 +62,7 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix）与 4 �
 - **历史兼容核退役**：旧版 `crates/gift-author-kernel/` 已在确认零活跃跨 Crate 消费者且全部有效不变量被吸收后，依据 [`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 完成物理退役；双轨前端文件清理路线由 [`ADR-068`](superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P1–P3 治理。
 - **低内存确定性构建**：通过 `.cargo/config.toml` 与 `Cargo.toml` Profile 锁定 `jobs = 1`、关闭默认 DWARF 调试信息与确定性链接参数。
 
-### 2.3 工具链治理、数据语义与 Wire 协议闭环（Track10 / Track11 / Track12：#35–#45）
+### 2.3 工具链治理、数据语义与 Wire 协议闭环（#35–#45）
 
 - **SSOT 与迁移工具（#35–#38）**：`ssot_sync.rs` 与 `scripts/check_ssot.py` 执行硬失败门禁（Rust 源码 `@spec(...)` 追溯 100%、文档 0 死链、Lean 全量模块 0-`sorry`（口径见 [`SSOT_METRICS_SNAPSHOT.md`](../archive/README.md#v01-corpus-disposition)）、`docs/spec/ref/` 4 件套 + `.sync_lock.json` 与 `<= 800` Token `llms.txt`）；`migrate_v24.rs` 无损迁移 v2.3 -> v2.4；`fmt_and_doctor.rs` 提供 100 列 / 2 空格零配置格式化（侧车 `TriviaMap`）与 `giftc doctor`。
 - **双时态、零 `@` 模式演化与 CALM（#39–#41）**：追加式双时态账本 + Belnap FOUR 四值逻辑 + Chisholm 义务追踪；采用**零 `@` 双向模式透镜元数据**（schema lens metadata，通过 `gift.toml` 与 `GFI1` 模式清单声明字段映射、线缆标签与校验契约，不在 Gift 源码表层引入任何 `@` 语法记号）保障 N-1/N+1 混合集群无损往返与非阻塞 PostgreSQL DDL；CALM 单调性静态分析自动插入最小 Epoch Seal 屏障。
@@ -140,3 +140,18 @@ SPEC-M6 明确划定 Gift 与前端生态的职责边界：绝不重造 CSS 布�
 - **验收项 8（双时态与零 `@` 模式透镜）**：双时态 Chisholm + 零 `@` 模式透镜元数据（schema lens metadata）N-1/N+1 双向往返无损验证。
 
 本决策自 2026-11-26 起生效，作为 Gift v2.7 全量 45 项架构收敛与 Zone C 防火墙边界的权威架构契约，并由 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 承接 v1.0 统一表层与 `Outcome4<T, E>` 闭环。
+
+## MECE Reconciliation Note (`ZoneC-Safe` vs. `ZoneC-UnsafeFFI`)
+
+While this historical record established the logical Zone C firewall boundary and early dependency baseline, the normative MECE architecture refines logical Zone C into two orthogonal physical sub-zones under [`../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) and [`../../spec/rust2024_zone_abc_matrix.json`](../../spec/rust2024_zone_abc_matrix.json):
+
+- **`ZoneC-Safe` (`host_runtime`)**: Enforces `#![forbid(unsafe_code)]`, hosts safe external adapters and `InProcessUnwindFirewall` (`panic = "unwind"` with `catch_unwind` containment), and seals all outputs in `Untrusted<T>` (`GATE-Z1`/`GATE-Z2`).
+- **`ZoneC-UnsafeFFI` (`host_ffi_quarantine`, optional)**: Isolates `extern "C"`, inline assembly, `PtrInt`, and hardware/driver FFI under `#![deny(unsafe_code)]`, `#![forbid(unsafe_op_in_unsafe_fn)]`, mandatory `// SAFETY:` proofs, and `OutOfProcessSandbox` / Wasm-Det / MPK containment.
+
+Additionally, the isolated Wall 2 TCB (`crates/gift-tcb-core`, `tcb/*`, `bin/gift-verifier`) now enforces literally zero external dependencies (replacing the historical `{syn, sha2}` note above), as governed by [`../../TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md).
+
+## MECE & Normative Cross-References
+
+- **MECE Concept Boundary Constitution**: [`../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)
+- **Rust 2024 Zone A/B/C Matrix & Partition**: [`../../spec/rust2024_zone_abc_matrix.json`](../../spec/rust2024_zone_abc_matrix.json) · [`../reference/RUST_2024_ZONE_PARTITION.md`](../reference/RUST_2024_ZONE_PARTITION.md)
+- **Current Core Constitution & Trust Boundary**: [`../../spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [`../../TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md)

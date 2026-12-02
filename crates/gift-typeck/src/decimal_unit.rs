@@ -91,6 +91,10 @@ pub struct Decimal {
 
 impl Decimal {
     /// Constructs a `Decimal` with the given `mantissa` and `scale` (`0..=18`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::ScaleOutOfRange`] if `scale > MAX_DECIMAL_SCALE`.
     pub const fn new(mantissa: i128, scale: u8) -> Result<Self, DecimalError> {
         match check_scale(scale) {
             Ok(()) => Ok(Self { mantissa, scale }),
@@ -98,9 +102,16 @@ impl Decimal {
         }
     }
 
+    /// Returns a zero `Decimal` with the requested `scale` (`0..=18`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::ScaleOutOfRange`] if `scale > MAX_DECIMAL_SCALE`.
     pub const fn zero(scale: u8) -> Result<Self, DecimalError> {
         Self::new(0, scale)
     }
+
+    /// Constructs a scale-0 `Decimal` from an exact `i128` integer.
     #[must_use]
     pub const fn from_i128(value: i128) -> Self {
         Self {
@@ -108,18 +119,26 @@ impl Decimal {
             scale: 0,
         }
     }
+
+    /// Returns the unscaled signed `i128` mantissa.
     #[must_use]
     pub const fn mantissa(self) -> i128 {
         self.mantissa
     }
+
+    /// Returns the fractional decimal scale (`0..=18`).
     #[must_use]
     pub const fn scale(self) -> u8 {
         self.scale
     }
+
+    /// Returns `true` when the decimal value is zero.
     #[must_use]
     pub const fn is_zero(self) -> bool {
         self.mantissa == 0
     }
+
+    /// Returns `true` when the decimal value is strictly negative.
     #[must_use]
     pub const fn is_negative(self) -> bool {
         self.mantissa < 0
@@ -135,15 +154,30 @@ impl Decimal {
         }
     }
 
+    /// Negates `self` while preserving its scale.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::Overflow`] if `self.mantissa == i128::MIN`.
     pub const fn checked_neg(self) -> Result<Self, DecimalError> {
         self.with_mantissa(self.mantissa.checked_neg())
     }
 
+    /// Computes the absolute value of `self` while preserving its scale.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::Overflow`] if `self.mantissa == i128::MIN`.
     pub const fn checked_abs(self) -> Result<Self, DecimalError> {
         self.with_mantissa(self.mantissa.checked_abs())
     }
 
     /// Rescales `self` to `new_scale` (`0..=18`) using `mode` when reducing precision.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::ScaleOutOfRange`] if `new_scale > MAX_DECIMAL_SCALE`,
+    /// or [`DecimalError::Overflow`] if scaling up or rounding exceeds `i128` bounds.
     pub fn rescale(self, new_scale: u8, mode: RoundingMode) -> Result<Self, DecimalError> {
         check_scale(new_scale)?;
         let mantissa = match new_scale.cmp(&self.scale) {
@@ -165,19 +199,39 @@ impl Decimal {
         })
     }
 
+    /// Adds `self` and `rhs` after aligning both operands to `self.scale.max(rhs.scale)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::Overflow`] if alignment scaling or addition exceeds `i128` bounds.
     pub fn checked_add(self, rhs: Self) -> Result<Self, DecimalError> {
         self.align_binary(rhs, i128::checked_add)
     }
 
+    /// Subtracts `rhs` from `self` after aligning both operands to `self.scale.max(rhs.scale)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::Overflow`] if alignment scaling or subtraction exceeds `i128` bounds.
     pub fn checked_sub(self, rhs: Self) -> Result<Self, DecimalError> {
         self.align_binary(rhs, i128::checked_sub)
     }
 
+    /// Multiplies `self` by `rhs` and rounds to `self.scale.max(rhs.scale)` under `mode`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::Overflow`] if the rounded product exceeds `i128` bounds.
     pub fn checked_mul(self, rhs: Self, mode: RoundingMode) -> Result<Self, DecimalError> {
         self.checked_mul_to_scale(rhs, self.scale.max(rhs.scale), mode)
     }
 
-    /// Checked multiplication rounded directly to an explicit `target_scale` (`0..=18`).
+    /// Multiplies `self` by `rhs` and rounds directly to `target_scale` (`0..=18`) under `mode`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::ScaleOutOfRange`] if `target_scale > MAX_DECIMAL_SCALE`,
+    /// or [`DecimalError::Overflow`] if the scaled product exceeds `i128` bounds.
     pub fn checked_mul_to_scale(
         self,
         rhs: Self,
@@ -213,11 +267,23 @@ impl Decimal {
         })
     }
 
+    /// Divides `self` by `rhs` and rounds to `self.scale.max(rhs.scale)` under `mode`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::DivisionByZero`] if `rhs` is zero, or
+    /// [`DecimalError::Overflow`] if the rounded quotient exceeds `i128` bounds.
     pub fn checked_div(self, rhs: Self, mode: RoundingMode) -> Result<Self, DecimalError> {
         self.checked_div_to_scale(rhs, self.scale.max(rhs.scale), mode)
     }
 
-    /// Checked division rounded directly to an explicit `target_scale` (`0..=18`).
+    /// Divides `self` by `rhs` and rounds directly to `target_scale` (`0..=18`) under `mode`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::ScaleOutOfRange`] if `target_scale > MAX_DECIMAL_SCALE`,
+    /// [`DecimalError::DivisionByZero`] if `rhs` is zero, or [`DecimalError::Overflow`]
+    /// if the rounded quotient exceeds `i128` bounds.
     pub fn checked_div_to_scale(
         self,
         rhs: Self,
@@ -279,6 +345,13 @@ impl Decimal {
     }
 
     /// Parses a decimal literal string (e.g. `"-123.45"`, `"0.00"`, `"+42"`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecimalError::InvalidFormat`] if `input` is empty, has multiple decimal
+    /// points, contains non-ASCII digits, or has no digits; [`DecimalError::ScaleOutOfRange`]
+    /// if the fractional part exceeds [`MAX_DECIMAL_SCALE`]; or [`DecimalError::Overflow`]
+    /// if the parsed mantissa exceeds `i128` bounds.
     pub fn parse(input: &str) -> Result<Self, DecimalError> {
         let bytes = input.as_bytes();
         let (neg, rest) = match bytes.first() {
@@ -591,6 +664,7 @@ impl SiBase {
         Self::Luminosity,
     ];
 
+    /// Returns the canonical SI unit symbol for `self`.
     #[must_use]
     pub const fn symbol(self) -> &'static str {
         SI_SYMBOLS[self as usize]
@@ -679,24 +753,31 @@ impl Dimension {
         Self(v)
     }
 
+    /// Constructs a `Dimension` from an explicit 7-element SI exponent vector.
     #[must_use]
     pub const fn new(exponents: [i8; 7]) -> Self {
         Self(exponents)
     }
+
+    /// Returns the underlying 7-element SI exponent array.
     #[must_use]
     pub const fn exponents(self) -> [i8; 7] {
         self.0
     }
+
+    /// Returns the exponent for the given SI `base` dimension.
     #[must_use]
     pub const fn get(self, base: SiBase) -> i8 {
         self.0[base as usize]
     }
+
+    /// Returns `true` when all seven SI exponents are zero.
     #[must_use]
     pub const fn is_dimensionless(self) -> bool {
         self.eq_dim(Self::DIMENSIONLESS)
     }
 
-    /// Constant-time dimensional equality check usable in `const fn` contexts.
+    /// Returns `true` when `self` and `rhs` have identical SI exponents.
     #[must_use]
     pub const fn eq_dim(self, rhs: Self) -> bool {
         let mut i = 0;
@@ -729,12 +810,29 @@ impl Dimension {
         Ok(Self(out))
     }
 
+    /// Multiplies two dimensions by adding their SI exponents component-wise.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::ExponentOverflow`] if any summed exponent overflows `i8`.
     pub const fn checked_mul(self, rhs: Self) -> Result<Self, UnitError> {
         self.apply(rhs.0, DimOp::Mul)
     }
+
+    /// Divides `self` by `rhs` by subtracting their SI exponents component-wise.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::ExponentOverflow`] if any subtracted exponent overflows `i8`.
     pub const fn checked_div(self, rhs: Self) -> Result<Self, UnitError> {
         self.apply(rhs.0, DimOp::Div)
     }
+
+    /// Raises `self` to the integer power `exp` by scaling all SI exponents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::ExponentOverflow`] if any scaled exponent overflows `i8`.
     pub const fn checked_pow(self, exp: i8) -> Result<Self, UnitError> {
         self.apply([exp; 7], DimOp::Pow)
     }
@@ -774,6 +872,7 @@ pub struct UnitExpr {
 macro_rules! unit_ctors {
     ($($fn_name:ident => $dim:ident),* $(,)?) => {
         $(
+            /// Returns a [`UnitExpr`] for the corresponding canonical SI base dimension.
             #[must_use]
             pub const fn $fn_name() -> Self { Self::new(Dimension::$dim) }
         )*
@@ -781,10 +880,13 @@ macro_rules! unit_ctors {
 }
 
 impl UnitExpr {
+    /// Constructs a `UnitExpr` wrapping `dim`.
     #[must_use]
     pub const fn new(dim: Dimension) -> Self {
         Self { dim }
     }
+
+    /// Returns the underlying SI [`Dimension`] of `self`.
     #[must_use]
     pub const fn dimension(self) -> Dimension {
         self.dim
@@ -820,18 +922,47 @@ impl UnitExpr {
         }
     }
 
+    /// Verifies dimensional compatibility for addition and returns the shared unit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::DimensionMismatch`] if `self` and `rhs` have different dimensions.
     pub const fn add(self, rhs: Self) -> Result<Self, UnitError> {
         self.check_same(rhs, "add")
     }
+
+    /// Verifies dimensional compatibility for subtraction and returns the shared unit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::DimensionMismatch`] if `self` and `rhs` have different dimensions.
     pub const fn sub(self, rhs: Self) -> Result<Self, UnitError> {
         self.check_same(rhs, "sub")
     }
+
+    /// Multiplies two unit expressions by adding their SI exponents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::ExponentOverflow`] if any resulting exponent overflows `i8`.
     pub const fn mul(self, rhs: Self) -> Result<Self, UnitError> {
         Self::map_dim(self.dim.checked_mul(rhs.dim))
     }
+
+    /// Divides `self` by `rhs` by subtracting their SI exponents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::ExponentOverflow`] if any resulting exponent overflows `i8`.
     pub const fn div(self, rhs: Self) -> Result<Self, UnitError> {
         Self::map_dim(self.dim.checked_div(rhs.dim))
     }
+
+    /// Raises `self` to the integer power `exp`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::ExponentOverflow`] if any scaled exponent overflows `i8`.
     pub const fn pow(self, exp: i8) -> Result<Self, UnitError> {
         Self::map_dim(self.dim.checked_pow(exp))
     }
@@ -844,161 +975,5 @@ impl fmt::Display for UnitExpr {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reject_scale_greater_than_18() {
-        let d = Decimal::new(100, 2).expect("scale 2 is valid");
-        for (res, scale) in [
-            (Decimal::new(1, 19), 19),
-            (Decimal::zero(25), 25),
-            (d.rescale(19, RoundingMode::HalfEven), 19),
-            (Decimal::parse("0.1234567890123456789"), 19),
-        ] {
-            assert_eq!(res, Err(DecimalError::ScaleOutOfRange { scale, max: 18 }));
-        }
-        let max_scale = Decimal::parse("0.123456789012345678").expect("scale 18 is valid");
-        assert_eq!(max_scale.scale(), 18);
-        assert_eq!(max_scale.to_string(), "0.123456789012345678");
-    }
-
-    #[test]
-    fn overflow_detection_across_operations() {
-        let (max, min) = (
-            Decimal::new(i128::MAX, 0).expect("valid"),
-            Decimal::new(i128::MIN, 0).expect("valid"),
-        );
-        let (one, two) = (
-            Decimal::new(1, 0).expect("valid"),
-            Decimal::new(2, 0).expect("valid"),
-        );
-        let tiny = Decimal::parse("0.01").expect("valid");
-        for res in [
-            max.checked_add(one),
-            min.checked_sub(one),
-            min.checked_neg(),
-            max.checked_mul(two, RoundingMode::Trunc),
-            max.checked_div_to_scale(tiny, 0, RoundingMode::Trunc),
-            max.rescale(1, RoundingMode::Trunc),
-        ] {
-            assert_eq!(res, Err(DecimalError::Overflow));
-        }
-        let zero = Decimal::zero(2).expect("valid");
-        assert_eq!(
-            one.checked_div(zero, RoundingMode::HalfEven),
-            Err(DecimalError::DivisionByZero)
-        );
-    }
-
-    #[test]
-    fn bankers_rounding_and_all_rounding_modes() {
-        const CASES: &[(&str, RoundingMode, &str)] = &[
-            ("2.5", RoundingMode::HalfEven, "2"),
-            ("3.5", RoundingMode::HalfEven, "4"),
-            ("-2.5", RoundingMode::HalfEven, "-2"),
-            ("-3.5", RoundingMode::HalfEven, "-4"),
-            ("2.5", RoundingMode::HalfUp, "3"),
-            ("-2.5", RoundingMode::HalfUp, "-3"),
-            ("2.1", RoundingMode::Floor, "2"),
-            ("-2.1", RoundingMode::Floor, "-3"),
-            ("2.1", RoundingMode::Ceil, "3"),
-            ("-2.1", RoundingMode::Ceil, "-2"),
-            ("-2.9", RoundingMode::Trunc, "-2"),
-        ];
-        for &(input, mode, expected) in CASES {
-            assert_eq!(
-                Decimal::parse(input)
-                    .unwrap()
-                    .rescale(0, mode)
-                    .unwrap()
-                    .to_string(),
-                expected
-            );
-        }
-    }
-
-    #[test]
-    fn parse_format_and_arithmetic_exactness() {
-        let (a, b) = (
-            Decimal::parse("12.34").unwrap(),
-            Decimal::parse("5.6").unwrap(),
-        );
-        assert_eq!(a.checked_add(b).unwrap().to_string(), "17.94");
-        assert_eq!(a.checked_sub(b).unwrap().to_string(), "6.74");
-
-        let one = Decimal::parse("1.00").unwrap();
-        for (lhs, expected) in [("1.005", "1.00"), ("1.015", "1.02")] {
-            assert_eq!(
-                Decimal::parse(lhs)
-                    .unwrap()
-                    .checked_mul_to_scale(one, 2, RoundingMode::HalfEven)
-                    .unwrap()
-                    .to_string(),
-                expected
-            );
-        }
-        let d2 = Decimal::from_i128(2);
-        for (num, expected) in [(5, "2"), (7, "4")] {
-            assert_eq!(
-                Decimal::from_i128(num)
-                    .checked_div(d2, RoundingMode::HalfEven)
-                    .unwrap()
-                    .to_string(),
-                expected
-            );
-        }
-        let neg_zero = Decimal::parse("-0.00").unwrap();
-        assert_eq!(neg_zero.mantissa(), 0);
-        assert_eq!(neg_zero.to_string(), "0.00");
-        assert_eq!(Decimal::parse("-0.05").unwrap().to_string(), "-0.05");
-        for bad in ["", ".", "1.2.3", "12a"] {
-            assert_eq!(Decimal::parse(bad), Err(DecimalError::InvalidFormat));
-        }
-    }
-
-    #[test]
-    fn dimensional_algebra_mismatch_and_overflow() {
-        let (m, s, kg) = (UnitExpr::meter(), UnitExpr::second(), UnitExpr::kilogram());
-        for (res, op) in [(m.add(s), "add"), (m.sub(s), "sub")] {
-            assert_eq!(
-                res,
-                Err(UnitError::DimensionMismatch {
-                    op,
-                    lhs: Dimension::LENGTH,
-                    rhs: Dimension::TIME
-                })
-            );
-        }
-        assert_eq!(m.add(m), Ok(m));
-
-        let velocity = m.div(s).expect("m / s must succeed");
-        assert_eq!(velocity.dimension(), Dimension::new([1, 0, -1, 0, 0, 0, 0]));
-        assert_eq!(velocity.to_string(), "m*s^-1");
-
-        let force = kg
-            .mul(m)
-            .unwrap()
-            .div(s.pow(2).expect("s^2"))
-            .expect("kg*m/s^2");
-        assert_eq!(force.dimension(), Dimension::new([1, 1, -2, 0, 0, 0, 0]));
-
-        let huge = UnitExpr::new(Dimension::new([100, 0, 0, 0, 0, 0, 0]));
-        let neg_huge = UnitExpr::new(Dimension::new([-100, 0, 0, 0, 0, 0, 0]));
-        for (res, lhs, rhs, op) in [
-            (huge.mul(huge), 100, 100, "mul"),
-            (huge.pow(2), 100, 2, "pow"),
-            (neg_huge.div(huge), -100, 100, "div"),
-        ] {
-            assert_eq!(
-                res,
-                Err(UnitError::ExponentOverflow {
-                    base: SiBase::Length,
-                    lhs,
-                    rhs,
-                    op
-                })
-            );
-        }
-    }
-}
+#[path = "decimal_unit_tests.rs"]
+mod tests;

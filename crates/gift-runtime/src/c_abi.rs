@@ -3,11 +3,19 @@
 //!
 //! Exposes [`GenerationalArena`], [`OsIoHost`], and [`StructuredScheduler`] to native-compiled
 //! Gift targets (Cranelift, Rust-0, and Wasm hosts) through fixed-layout `#[repr(C)]` call and
-//! result frames with compile-time layout assertions and fail-closed capability gating on every
-//! operation.
+//! result frames with:
+//! - compile-time layout assertions on every ABI frame and handle type;
+//! - an outer `std::panic::catch_unwind` panic firewall on every host boundary entry point that
+//!   converts any internal panic into [`HostStatus::InternalPanic`] and permanently poisons the
+//!   runtime (`HostStatus::RuntimePoisoned`) rather than unwinding across an ABI boundary;
+//! - a host-managed, unforgeable generational capability table (`CapHandle`) that never trusts
+//!   caller-supplied raw capability bitmasks to grant authority; and
+//! - fail-closed secret-allocation read guards (`HostStatus::SecretBoundaryViolation`).
 
 use core::fmt;
+use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 
 use crate::arena::{AllocKind, ArenaError, ArenaHandle, GenerationalArena};
@@ -16,6 +24,9 @@ use crate::os_runtime::{
     CAP_BIT_CLOCK_MONOTONIC, CAP_BIT_CLOCK_WALL, CAP_BIT_FS_READ, CAP_BIT_FS_WRITE,
     CAP_BIT_NET_LOOPBACK, OsCapabilities, OsIoError, OsIoHost,
 };
+
+/// Maximum number of capability slots maintained in a single [`NativeHostRuntime`] CSpace.
+const MAX_CAP_SLOTS: usize = 4096;
 
 /// ABI capability bit for loopback TCP network operations (mirrors [`CAP_BIT_NET_LOOPBACK`]).
 pub const ABI_CAP_NET_LOOPBACK: u32 = CAP_BIT_NET_LOOPBACK as u32;
@@ -40,7 +51,7 @@ pub const ABI_CAP_ALL: u32 = ABI_CAP_NET_LOOPBACK
     | ABI_CAP_ARENA
     | ABI_CAP_SCHED;
 
-/// Fixed-discriminant operation codes accepted by [`NativeHostRuntime::call`].
+/// Fixed-discriminant operation codes accepted by [`NativeHostRuntime::call_with_handle`].
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HostOpCode {
@@ -55,7 +66,7 @@ pub enum HostOpCode {
     /// `arg0` = packed `(generation << 32) | slot`, `arg1` = packed `(len << 32) | offset`,
     /// `arg2` = `i64` bit pattern.
     ArenaWriteI64 = 3,
-    /// Read a little-endian `i64` from a live [`GenerationalArena`] allocation.
+    /// Read a little-endian `i64` from a live non-secret [`GenerationalArena`] allocation.
     /// `arg0` = packed `(generation << 32) | slot`, `arg1` = packed `(len << 32) | offset`.
     /// Returns the read `i64` in `value`.
     ArenaReadI64 = 4,
@@ -121,6 +132,12 @@ impl HostOpCode {
 impl TryFrom<u32> for HostOpCode {
     type Error = HostStatus;
 
+    /// Converts a raw `u32` opcode into a [`HostOpCode`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostStatus::UnknownOpcode`] when `value` does not match any valid
+    /// [`HostOpCode`] discriminant.
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         Self::from_u32(value).ok_or(HostStatus::UnknownOpcode)
     }
@@ -134,10 +151,12 @@ pub enum HostStatus {
     Ok = 0,
     /// Opcode is not recognized by this host ABI.
     UnknownOpcode = -1,
-    /// Caller or host lacked the required capability bit (fail-closed).
+    /// Caller handle was missing, invalid, revoked, or lacked the required capability bit.
     CapabilityDenied = -2,
     /// One or more frame arguments or payload bytes were malformed.
     InvalidArg = -3,
+    /// Host capability table reached its maximum slot capacity.
+    CapabilityTableFull = -4,
     /// Arena memory quota exceeded.
     ArenaQuotaExceeded = -10,
     /// Arena handle was invalid or forged.
@@ -150,6 +169,8 @@ pub enum HostStatus {
     ArenaZeroSize = -14,
     /// Arena slot generation counter overflowed `u32::MAX`.
     ArenaGenerationOverflow = -15,
+    /// Attempted to read raw bytes/words across the ABI boundary from a secret allocation.
+    SecretBoundaryViolation = -16,
     /// Filesystem path attempted traversal or symlink escape outside `sandbox_root`.
     PathTraversal = -20,
     /// Network operation targeted a non-loopback address.
@@ -158,7 +179,14 @@ pub enum HostStatus {
     PayloadTooLarge = -22,
     /// Underlying OS I/O error occurred.
     IoError = -23,
+    /// An internal Rust panic was caught by the ABI panic firewall and converted deterministically.
+    InternalPanic = -100,
+    /// The host runtime was permanently poisoned by a prior caught panic and rejects all calls.
+    RuntimePoisoned = -101,
 }
+
+/// Alias for [`HostStatus`] matching the RFC-003 ABI status naming convention.
+pub type AbiStatus = HostStatus;
 
 impl HostStatus {
     /// Returns the raw `i32` ABI status code.
@@ -193,19 +221,72 @@ impl From<&OsIoError> for HostStatus {
     }
 }
 
+/// Unforgeable host-issued generational capability handle (`#[repr(C)]`, 8 bytes).
+///
+/// Callers cannot mint or elevate authority by fabricating raw permission bitmasks.
+/// Every [`CapHandle`] is allocated inside the host's private capability table and
+/// validated by `(slot_idx, generation)` on every boundary call.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct CapHandle {
+    /// Zero-based index into the host runtime's private capability table.
+    pub slot_idx: u32,
+    /// Monotonic generation counter preventing use-after-revoke and ABA handle reuse.
+    pub generation: u32,
+}
+
+impl CapHandle {
+    /// Sentinel invalid capability handle (`generation == 0`) that is always rejected.
+    pub const INVALID: Self = Self {
+        slot_idx: u32::MAX,
+        generation: 0,
+    };
+
+    /// Packs this handle into a 64-bit wire value `(generation << 32) | slot_idx`.
+    #[must_use]
+    pub const fn pack_u64(self) -> u64 {
+        ((self.generation as u64) << 32) | (self.slot_idx as u64)
+    }
+
+    /// Unpacks a 64-bit wire value `(generation << 32) | slot_idx` into a [`CapHandle`].
+    #[must_use]
+    pub const fn unpack_u64(raw: u64) -> Self {
+        Self {
+            slot_idx: (raw & 0xFFFF_FFFF) as u32,
+            generation: (raw >> 32) as u32,
+        }
+    }
+
+    /// Returns `true` when `generation == 0`, indicating an unissued or sentinel handle.
+    #[must_use]
+    pub const fn is_null(self) -> bool {
+        self.generation == 0
+    }
+}
+
 /// Fixed-layout C-ABI call frame passed from native Gift code into the host bridge.
+///
+/// The `cap_mask` field is retained strictly for `#[repr(C)]` wire compatibility and optional
+/// monotonic narrowing; it is **never** trusted to grant authority without a valid host-issued
+/// [`CapHandle`].
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HostCallFrame {
+    /// Encoded [`HostOpCode`] discriminant.
     pub opcode: u32,
+    /// Optional caller-requested narrowing bitmask (`0` inherits the full handle mask;
+    /// non-zero values are intersected with the host-issued handle mask and can never elevate).
     pub cap_mask: u32,
+    /// First opcode-specific 64-bit argument.
     pub arg0: u64,
+    /// Second opcode-specific 64-bit argument.
     pub arg1: u64,
+    /// Third opcode-specific 64-bit argument.
     pub arg2: u64,
 }
 
 impl HostCallFrame {
-    /// Constructs a raw [`HostCallFrame`] for `opcode` and `cap_mask`.
+    /// Constructs a raw [`HostCallFrame`] for `opcode` and optional narrowing `cap_mask`.
     #[must_use]
     pub const fn new(opcode: HostOpCode, cap_mask: u32, arg0: u64, arg1: u64, arg2: u64) -> Self {
         Self {
@@ -305,14 +386,19 @@ impl HostCallFrame {
     }
 }
 
-/// Fixed-layout C-ABI result frame returned by [`NativeHostRuntime::call`].
+/// Fixed-layout C-ABI result frame returned by [`NativeHostRuntime::call_with_handle`].
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HostCallResult {
+    /// Deterministic [`HostStatus`] code (`0` for success, negative for error).
     pub status: i32,
+    /// Explicit zeroed alignment padding.
     pub _pad: u32,
+    /// Primary 64-bit return value (or `0` on error).
     pub value: i64,
+    /// Output byte length (or `0` when no output buffer is returned).
     pub bytes_len: u32,
+    /// Explicit zeroed trailing alignment padding.
     pub _pad2: u32,
 }
 
@@ -361,8 +447,11 @@ impl HostCallResult {
 // Compile-time ABI layout locks (exact byte sizes and field offsets).
 const _: () = assert!(core::mem::size_of::<HostOpCode>() == 4);
 const _: () = assert!(core::mem::size_of::<HostStatus>() == 4);
+const _: () = assert!(core::mem::size_of::<CapHandle>() == 8);
 const _: () = assert!(core::mem::size_of::<HostCallFrame>() == 32);
 const _: () = assert!(core::mem::size_of::<HostCallResult>() == 24);
+const _: () = assert!(core::mem::offset_of!(CapHandle, slot_idx) == 0);
+const _: () = assert!(core::mem::offset_of!(CapHandle, generation) == 4);
 const _: () = assert!(core::mem::offset_of!(HostCallFrame, opcode) == 0);
 const _: () = assert!(core::mem::offset_of!(HostCallFrame, cap_mask) == 4);
 const _: () = assert!(core::mem::offset_of!(HostCallFrame, arg0) == 8);
@@ -406,14 +495,153 @@ pub const fn unpack_len_offset(packed: u64) -> (u32, u32) {
     (len, offset)
 }
 
-/// Trait implemented by zero-unsafe native host ABI dispatchers.
+/// Maximum byte length permitted for NUL-terminated C-string ABI buffers (64 KiB).
+pub const MAX_C_STR_BYTES: usize = 64 * 1024;
+
+/// Maximum byte length permitted for bounded host ABI byte buffers (16 MiB).
+pub const MAX_ABI_BUFFER_BYTES: usize = 16 * 1024 * 1024;
+
+/// Executes `f` inside a `std::panic::catch_unwind` panic firewall, converting any host panic
+/// into a fail-closed static error message rather than unwinding across an ABI boundary.
+///
+/// # Errors
+///
+/// Returns `Err("host panic caught by ABI panic firewall")` if `f` panics.
+pub fn run_panic_firewall<T, F: FnOnce() -> T>(f: F) -> Result<T, &'static str> {
+    catch_unwind(AssertUnwindSafe(f)).map_err(|_| "host panic caught by ABI panic firewall")
+}
+
+/// Validates a bounded, NUL-terminated UTF-8 C-string byte slice without `unsafe`.
+///
+/// Requires `1 <= max_len <= MAX_C_STR_BYTES`, `buf.len() <= max_len`, a single trailing
+/// NUL terminator (`0x00`), zero embedded interior NUL bytes, and valid UTF-8 content.
+///
+/// # Errors
+///
+/// Returns:
+/// - [`HostStatus::InvalidArg`] if `max_len` is zero or exceeds [`MAX_C_STR_BYTES`], if `buf`
+///   lacks a trailing NUL terminator, contains an interior NUL byte, or is not valid UTF-8;
+/// - [`HostStatus::PayloadTooLarge`] if `buf.len() > max_len`.
+pub fn validate_c_str_bytes(buf: &[u8], max_len: usize) -> Result<&str, HostStatus> {
+    if max_len == 0 || max_len > MAX_C_STR_BYTES {
+        return Err(HostStatus::InvalidArg);
+    }
+    if buf.len() > max_len {
+        return Err(HostStatus::PayloadTooLarge);
+    }
+    let Some((&0, body)) = buf.split_last() else {
+        return Err(HostStatus::InvalidArg);
+    };
+    if body.contains(&0) {
+        return Err(HostStatus::InvalidArg);
+    }
+    core::str::from_utf8(body).map_err(|_| HostStatus::InvalidArg)
+}
+
+/// Validates that an ABI byte buffer satisfies `buf.len() <= max_len <= MAX_ABI_BUFFER_BYTES`.
+///
+/// # Errors
+///
+/// Returns:
+/// - [`HostStatus::InvalidArg`] if `max_len > MAX_ABI_BUFFER_BYTES`;
+/// - [`HostStatus::PayloadTooLarge`] if `buf.len() > max_len`.
+pub fn validate_bounded_buffer(buf: &[u8], max_len: usize) -> Result<&[u8], HostStatus> {
+    if max_len > MAX_ABI_BUFFER_BYTES {
+        return Err(HostStatus::InvalidArg);
+    }
+    if buf.len() > max_len {
+        return Err(HostStatus::PayloadTooLarge);
+    }
+    Ok(buf)
+}
+
+/// Validates a non-empty, NUL-free, length-bounded UTF-8 path slice for host filesystem ops.
+///
+/// # Errors
+///
+/// Returns:
+/// - [`HostStatus::InvalidArg`] if `max_len` is zero or exceeds [`MAX_C_STR_BYTES`], or if
+///   `path_bytes` is empty, contains a NUL byte, or is not valid UTF-8;
+/// - [`HostStatus::PayloadTooLarge`] if `path_bytes.len() > max_len`.
+pub fn validate_utf8_path_bytes(path_bytes: &[u8], max_len: usize) -> Result<&str, HostStatus> {
+    if max_len == 0 || max_len > MAX_C_STR_BYTES || path_bytes.is_empty() {
+        return Err(HostStatus::InvalidArg);
+    }
+    if path_bytes.len() > max_len {
+        return Err(HostStatus::PayloadTooLarge);
+    }
+    if path_bytes.contains(&0) {
+        return Err(HostStatus::InvalidArg);
+    }
+    core::str::from_utf8(path_bytes).map_err(|_| HostStatus::InvalidArg)
+}
+
+/// Trait implemented by zero-unsafe native host ABI dispatchers enforcing unforgeable
+/// host-issued capability handles and panic containment across the ABI boundary.
 pub trait NativeHostAbi {
-    /// Dispatches a fixed-layout [`HostCallFrame`] and auxiliary byte payload.
+    /// Issues a host-managed unforgeable [`CapHandle`] whose effective rights are strictly
+    /// intersected with the host's active least-privilege capability mask.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostStatus::RuntimePoisoned`] if the runtime is poisoned after a caught panic,
+    /// [`HostStatus::CapabilityDenied`] if the attenuated mask is empty,
+    /// [`HostStatus::CapabilityTableFull`] if the capability table has no free slots, or
+    /// [`HostStatus::InternalPanic`] if an internal panic is caught.
+    fn issue_capability(&mut self, requested_mask: u32) -> Result<CapHandle, HostStatus>;
+
+    /// Derives a monotonically attenuated child [`CapHandle`] from `parent` by intersecting
+    /// `parent`'s rights with `sub_mask` and the host's active capability mask.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostStatus::RuntimePoisoned`] if the runtime is poisoned,
+    /// [`HostStatus::CapabilityDenied`] if `parent` is invalid/revoked or the resulting mask is
+    /// empty, [`HostStatus::CapabilityTableFull`] if the capability table is full, or
+    /// [`HostStatus::InternalPanic`] if an internal panic is caught.
+    fn attenuate_capability(
+        &mut self,
+        parent: CapHandle,
+        sub_mask: u32,
+    ) -> Result<CapHandle, HostStatus>;
+
+    /// Revokes a previously issued [`CapHandle`], permanently invalidating it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostStatus::RuntimePoisoned`] if the runtime is poisoned,
+    /// [`HostStatus::CapabilityDenied`] if `handle` is invalid or already revoked, or
+    /// [`HostStatus::InternalPanic`] if an internal panic is caught.
+    fn revoke_capability(&mut self, handle: CapHandle) -> Result<(), HostStatus>;
+
+    /// Dispatches a fixed-layout [`HostCallFrame`] and auxiliary byte payload authorized
+    /// exclusively by a host-issued [`CapHandle`] behind a panic firewall.
+    fn call_with_handle(
+        &mut self,
+        handle: CapHandle,
+        frame: HostCallFrame,
+        payload: &[u8],
+    ) -> (HostCallResult, Vec<u8>);
+
+    /// Legacy handle-less dispatch entry point retained for source compatibility.
+    ///
+    /// Always fails closed with [`HostStatus::CapabilityDenied`] (or
+    /// [`HostStatus::RuntimePoisoned`] if poisoned) because caller-supplied `frame.cap_mask`
+    /// bitmasks are never trusted without a host-issued [`CapHandle`].
     fn call(&mut self, frame: HostCallFrame, payload: &[u8]) -> (HostCallResult, Vec<u8>);
 }
 
+/// Internal entry in [`NativeHostRuntime`]'s private capability table (`cspace`).
+#[derive(Debug, Clone, Copy)]
+struct CapSlot {
+    generation: u32,
+    granted_mask: u32,
+    active: bool,
+}
+
 /// Capability-gated native host runtime bridging [`GenerationalArena`], [`OsIoHost`],
-/// and [`StructuredScheduler`] through [`HostCallFrame`] / [`HostCallResult`].
+/// and [`StructuredScheduler`] through [`HostCallFrame`] / [`HostCallResult`] behind an
+/// unforgeable capability table and `catch_unwind` panic firewall.
 pub struct NativeHostRuntime {
     arena: GenerationalArena,
     os_host: OsIoHost,
@@ -421,10 +649,14 @@ pub struct NativeHostRuntime {
     capabilities: OsCapabilities,
     arena_enabled: bool,
     sched_enabled: bool,
+    cap_table: Vec<CapSlot>,
+    secret_handles: BTreeSet<u64>,
+    poisoned: bool,
 }
 
 impl fmt::Debug for NativeHostRuntime {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let active_caps = self.cap_table.iter().filter(|slot| slot.active).count();
         f.debug_struct("NativeHostRuntime")
             .field("arena_stats", &self.arena.stats())
             .field("os_capabilities", &self.capabilities)
@@ -432,6 +664,8 @@ impl fmt::Debug for NativeHostRuntime {
             .field("active_tasks", &self.scheduler.active_task_count())
             .field("arena_enabled", &self.arena_enabled)
             .field("sched_enabled", &self.sched_enabled)
+            .field("active_capabilities", &active_caps)
+            .field("poisoned", &self.poisoned)
             .finish()
     }
 }
@@ -453,6 +687,9 @@ impl NativeHostRuntime {
             capabilities,
             arena_enabled: true,
             sched_enabled: true,
+            cap_table: Vec::new(),
+            secret_handles: BTreeSet::new(),
+            poisoned: false,
         }
     }
 
@@ -491,6 +728,13 @@ impl NativeHostRuntime {
         self.capabilities
     }
 
+    /// Returns `true` if a panic was caught at the ABI boundary and this runtime is permanently
+    /// locked out (`HostStatus::RuntimePoisoned`).
+    #[must_use]
+    pub const fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
     /// Returns the full active ABI capability mask (OS capabilities intersected with host flags).
     #[must_use]
     pub const fn effective_cap_mask(&self) -> u32 {
@@ -504,6 +748,110 @@ impl NativeHostRuntime {
         mask
     }
 
+    /// Returns the currently effective capability bitmask for a host-issued [`CapHandle`],
+    /// intersected with [`Self::effective_cap_mask`], or `None` if the handle is invalid,
+    /// revoked, or the runtime is poisoned.
+    #[must_use]
+    pub fn capability_mask(&self, handle: CapHandle) -> Option<u32> {
+        if self.poisoned || handle.generation == 0 {
+            return None;
+        }
+        let idx = usize::try_from(handle.slot_idx).ok()?;
+        let slot = self.cap_table.get(idx)?;
+        if !slot.active || slot.generation != handle.generation {
+            return None;
+        }
+        Some(slot.granted_mask & self.effective_cap_mask())
+    }
+
+    /// Issues a host-managed unforgeable [`CapHandle`] whose granted rights are strictly
+    /// intersected with [`Self::effective_cap_mask`] (least-privilege enforcement).
+    ///
+    /// Wrapped in a `catch_unwind` panic firewall so panics never unwind across the boundary.
+    ///
+    /// # Errors
+    ///
+    /// Returns:
+    /// - [`HostStatus::RuntimePoisoned`] if the runtime was poisoned by a prior panic;
+    /// - [`HostStatus::CapabilityDenied`] if `requested_mask & effective_cap_mask() == 0`;
+    /// - [`HostStatus::CapabilityTableFull`] if all capability slots are occupied or retired;
+    /// - [`HostStatus::InternalPanic`] if an unexpected internal panic is caught.
+    pub fn issue_capability(&mut self, requested_mask: u32) -> Result<CapHandle, HostStatus> {
+        if self.poisoned {
+            return Err(HostStatus::RuntimePoisoned);
+        }
+        match run_panic_firewall(|| self.issue_capability_inner(requested_mask)) {
+            Ok(result) => result,
+            Err(_) => {
+                self.poisoned = true;
+                Err(HostStatus::InternalPanic)
+            }
+        }
+    }
+
+    /// Derives a monotonically attenuated child [`CapHandle`] from `parent`, intersecting
+    /// `parent`'s rights with `sub_mask` and [`Self::effective_cap_mask`].
+    ///
+    /// Wrapped in a `catch_unwind` panic firewall so panics never unwind across the boundary.
+    ///
+    /// # Errors
+    ///
+    /// Returns:
+    /// - [`HostStatus::RuntimePoisoned`] if the runtime is poisoned;
+    /// - [`HostStatus::CapabilityDenied`] if `parent` is invalid/revoked or the intersection
+    ///   with `sub_mask` is empty;
+    /// - [`HostStatus::CapabilityTableFull`] if the capability table has no available slots;
+    /// - [`HostStatus::InternalPanic`] if an unexpected internal panic is caught.
+    pub fn attenuate_capability(
+        &mut self,
+        parent: CapHandle,
+        sub_mask: u32,
+    ) -> Result<CapHandle, HostStatus> {
+        if self.poisoned {
+            return Err(HostStatus::RuntimePoisoned);
+        }
+        match run_panic_firewall(|| {
+            let Some(parent_mask) = self.capability_mask(parent) else {
+                return Err(HostStatus::CapabilityDenied);
+            };
+            let attenuated = parent_mask & sub_mask;
+            if attenuated == 0 {
+                return Err(HostStatus::CapabilityDenied);
+            }
+            self.issue_capability_inner(attenuated)
+        }) {
+            Ok(result) => result,
+            Err(_) => {
+                self.poisoned = true;
+                Err(HostStatus::InternalPanic)
+            }
+        }
+    }
+
+    /// Revokes a host-issued [`CapHandle`], permanently invalidating future boundary calls
+    /// presenting that handle.
+    ///
+    /// Wrapped in a `catch_unwind` panic firewall so panics never unwind across the boundary.
+    ///
+    /// # Errors
+    ///
+    /// Returns:
+    /// - [`HostStatus::RuntimePoisoned`] if the runtime is poisoned;
+    /// - [`HostStatus::CapabilityDenied`] if `handle` is invalid or already revoked;
+    /// - [`HostStatus::InternalPanic`] if an unexpected internal panic is caught.
+    pub fn revoke_capability(&mut self, handle: CapHandle) -> Result<(), HostStatus> {
+        if self.poisoned {
+            return Err(HostStatus::RuntimePoisoned);
+        }
+        match run_panic_firewall(|| self.revoke_capability_inner(handle)) {
+            Ok(result) => result,
+            Err(_) => {
+                self.poisoned = true;
+                Err(HostStatus::InternalPanic)
+            }
+        }
+    }
+
     /// Returns a shared reference to the underlying [`GenerationalArena`].
     #[must_use]
     pub const fn arena(&self) -> &GenerationalArena {
@@ -515,15 +863,13 @@ impl NativeHostRuntime {
         &mut self.arena
     }
 
-    /// Returns a shared reference to the underlying [`OsIoHost`].
+    /// Returns a read-only reference to the underlying [`OsIoHost`].
+    ///
+    /// Mutable direct access (`os_host_mut`) is intentionally prohibited to prevent bypassing
+    /// host capability enforcement and audit logging.
     #[must_use]
     pub const fn os_host(&self) -> &OsIoHost {
         &self.os_host
-    }
-
-    /// Returns a mutable reference to the underlying [`OsIoHost`].
-    pub const fn os_host_mut(&mut self) -> &mut OsIoHost {
-        &mut self.os_host
     }
 
     /// Returns a shared reference to the underlying [`StructuredScheduler`].
@@ -537,21 +883,130 @@ impl NativeHostRuntime {
         &mut self.scheduler
     }
 
-    /// Verifies that both the caller's `frame.cap_mask` and this host's active capabilities
-    /// authorize `op` (strict fail-closed check).
-    const fn authorize(&self, op: HostOpCode, caller_cap_mask: u32) -> bool {
-        let required = op.required_cap_bit();
-        (caller_cap_mask & required) != 0 && (self.effective_cap_mask() & required) != 0
+    /// Dispatches a [`HostCallFrame`] and payload authorized exclusively by a host-issued
+    /// [`CapHandle`] inside a `catch_unwind` panic firewall.
+    ///
+    /// Caller-supplied `frame.cap_mask` values can only narrow (never expand) the rights
+    /// recorded for `handle` in the host's private capability table. Any internal panic is
+    /// caught, sets [`Self::is_poisoned`], and returns [`HostStatus::InternalPanic`].
+    pub fn call_with_handle(
+        &mut self,
+        handle: CapHandle,
+        frame: HostCallFrame,
+        payload: &[u8],
+    ) -> (HostCallResult, Vec<u8>) {
+        if self.poisoned {
+            return (HostCallResult::err(HostStatus::RuntimePoisoned), Vec::new());
+        }
+        match run_panic_firewall(|| self.dispatch_with_handle(handle, frame, payload)) {
+            Ok(result) => result,
+            Err(_) => {
+                self.poisoned = true;
+                (HostCallResult::err(HostStatus::InternalPanic), Vec::new())
+            }
+        }
     }
 
-    /// Dispatches a [`HostCallFrame`] and payload with fail-closed capability enforcement on
-    /// every operation.
+    /// Legacy handle-less dispatch entry point retained strictly for source compatibility.
+    ///
+    /// Always fails closed with [`HostStatus::CapabilityDenied`] (or
+    /// [`HostStatus::RuntimePoisoned`] if poisoned) behind a `catch_unwind` panic firewall,
+    /// because caller-supplied `frame.cap_mask` bitmasks are never trusted without a
+    /// host-issued [`CapHandle`]. Use [`Self::call_with_handle`] with a handle minted via
+    /// [`Self::issue_capability`].
     pub fn call(&mut self, frame: HostCallFrame, payload: &[u8]) -> (HostCallResult, Vec<u8>) {
+        if self.poisoned {
+            return (HostCallResult::err(HostStatus::RuntimePoisoned), Vec::new());
+        }
+        match run_panic_firewall(|| {
+            let _ = (frame, payload);
+            (
+                HostCallResult::err(HostStatus::CapabilityDenied),
+                Vec::new(),
+            )
+        }) {
+            Ok(result) => result,
+            Err(_) => {
+                self.poisoned = true;
+                (HostCallResult::err(HostStatus::InternalPanic), Vec::new())
+            }
+        }
+    }
+
+    fn issue_capability_inner(&mut self, requested_mask: u32) -> Result<CapHandle, HostStatus> {
+        let granted_mask = requested_mask & self.effective_cap_mask();
+        if granted_mask == 0 {
+            return Err(HostStatus::CapabilityDenied);
+        }
+        for (idx, slot) in self.cap_table.iter_mut().enumerate() {
+            if !slot.active && slot.generation < u32::MAX {
+                slot.generation = slot.generation.saturating_add(1);
+                slot.granted_mask = granted_mask;
+                slot.active = true;
+                let slot_idx = u32::try_from(idx).map_err(|_| HostStatus::CapabilityTableFull)?;
+                return Ok(CapHandle {
+                    slot_idx,
+                    generation: slot.generation,
+                });
+            }
+        }
+        if self.cap_table.len() >= MAX_CAP_SLOTS {
+            return Err(HostStatus::CapabilityTableFull);
+        }
+        let slot_idx =
+            u32::try_from(self.cap_table.len()).map_err(|_| HostStatus::CapabilityTableFull)?;
+        self.cap_table.push(CapSlot {
+            generation: 1,
+            granted_mask,
+            active: true,
+        });
+        Ok(CapHandle {
+            slot_idx,
+            generation: 1,
+        })
+    }
+
+    fn revoke_capability_inner(&mut self, handle: CapHandle) -> Result<(), HostStatus> {
+        if handle.generation == 0 {
+            return Err(HostStatus::CapabilityDenied);
+        }
+        let idx = usize::try_from(handle.slot_idx).map_err(|_| HostStatus::CapabilityDenied)?;
+        let Some(slot) = self.cap_table.get_mut(idx) else {
+            return Err(HostStatus::CapabilityDenied);
+        };
+        if !slot.active || slot.generation != handle.generation {
+            return Err(HostStatus::CapabilityDenied);
+        }
+        slot.active = false;
+        slot.granted_mask = 0;
+        Ok(())
+    }
+
+    /// Authorizes `op` strictly against the host-issued `handle` intersected with the host's
+    /// active capabilities. Any non-zero `frame_cap_mask` can only narrow (never elevate) rights.
+    fn authorize_handle(&self, handle: CapHandle, op: HostOpCode, frame_cap_mask: u32) -> bool {
+        let Some(host_granted) = self.capability_mask(handle) else {
+            return false;
+        };
+        let effective = if frame_cap_mask == 0 {
+            host_granted
+        } else {
+            host_granted & frame_cap_mask
+        };
+        (effective & op.required_cap_bit()) != 0
+    }
+
+    fn dispatch_with_handle(
+        &mut self,
+        handle: CapHandle,
+        frame: HostCallFrame,
+        payload: &[u8],
+    ) -> (HostCallResult, Vec<u8>) {
         let Ok(op) = HostOpCode::try_from(frame.opcode) else {
             return (HostCallResult::err(HostStatus::UnknownOpcode), Vec::new());
         };
 
-        if !self.authorize(op, frame.cap_mask) {
+        if !self.authorize_handle(handle, op, frame.cap_mask) {
             return (
                 HostCallResult::err(HostStatus::CapabilityDenied),
                 Vec::new(),
@@ -584,6 +1039,9 @@ impl NativeHostRuntime {
         match self.arena.alloc(size, kind) {
             Ok(handle) => {
                 let packed = pack_arena_handle_id(handle.slot, handle.generation);
+                if matches!(kind, AllocKind::Secret) {
+                    self.secret_handles.insert(packed);
+                }
                 HostCallResult::ok(i64::from_le_bytes(packed.to_le_bytes()), handle.len)
             }
             Err(err) => HostCallResult::err(HostStatus::from(err)),
@@ -596,7 +1054,10 @@ impl NativeHostRuntime {
         };
         let handle = unpack_arena_handle(frame.arg0, len);
         match self.arena.dealloc(handle) {
-            Ok(()) => HostCallResult::ok(0, 0),
+            Ok(()) => {
+                self.secret_handles.remove(&frame.arg0);
+                HostCallResult::ok(0, 0)
+            }
             Err(err) => HostCallResult::err(HostStatus::from(err)),
         }
     }
@@ -612,6 +1073,9 @@ impl NativeHostRuntime {
     }
 
     fn handle_arena_read_i64(&self, frame: HostCallFrame) -> HostCallResult {
+        if self.secret_handles.contains(&frame.arg0) {
+            return HostCallResult::err(HostStatus::SecretBoundaryViolation);
+        }
         let (len, offset) = unpack_len_offset(frame.arg1);
         let handle = unpack_arena_handle(frame.arg0, len);
         match self.arena.read_i64(handle, offset as usize) {
@@ -644,13 +1108,16 @@ impl NativeHostRuntime {
         let Ok(path_len) = usize::try_from(frame.arg0) else {
             return HostCallResult::err(HostStatus::InvalidArg);
         };
-        if path_len == 0 || path_len > payload.len() {
+        if path_len == 0 {
             return HostCallResult::err(HostStatus::InvalidArg);
         }
-        let Ok(rel_path) = core::str::from_utf8(&payload[..path_len]) else {
+        let Some((path_bytes, data)) = payload.split_at_checked(path_len) else {
             return HostCallResult::err(HostStatus::InvalidArg);
         };
-        let data = &payload[path_len..];
+        let rel_path = match validate_utf8_path_bytes(path_bytes, MAX_C_STR_BYTES) {
+            Ok(path) => path,
+            Err(status) => return HostCallResult::err(status),
+        };
         match self.os_host.fs_write_file_atomic(rel_path, data) {
             Ok(written) => {
                 let written_i64 = i64::try_from(written).unwrap_or(i64::MAX);
@@ -671,16 +1138,14 @@ impl NativeHostRuntime {
             let Ok(path_len) = usize::try_from(frame.arg0) else {
                 return (HostCallResult::err(HostStatus::InvalidArg), Vec::new());
             };
-            if path_len > payload.len() {
+            let Some(slice) = payload.get(..path_len) else {
                 return (HostCallResult::err(HostStatus::InvalidArg), Vec::new());
-            }
-            &payload[..path_len]
+            };
+            slice
         };
-        if path_bytes.is_empty() {
-            return (HostCallResult::err(HostStatus::InvalidArg), Vec::new());
-        }
-        let Ok(rel_path) = core::str::from_utf8(path_bytes) else {
-            return (HostCallResult::err(HostStatus::InvalidArg), Vec::new());
+        let rel_path = match validate_utf8_path_bytes(path_bytes, MAX_C_STR_BYTES) {
+            Ok(path) => path,
+            Err(status) => return (HostCallResult::err(status), Vec::new()),
         };
         match self.os_host.fs_read_file(rel_path) {
             Ok(bytes) => {
@@ -731,401 +1196,45 @@ impl NativeHostRuntime {
 }
 
 impl NativeHostAbi for NativeHostRuntime {
+    fn issue_capability(&mut self, requested_mask: u32) -> Result<CapHandle, HostStatus> {
+        Self::issue_capability(self, requested_mask)
+    }
+
+    fn attenuate_capability(
+        &mut self,
+        parent: CapHandle,
+        sub_mask: u32,
+    ) -> Result<CapHandle, HostStatus> {
+        Self::attenuate_capability(self, parent, sub_mask)
+    }
+
+    fn revoke_capability(&mut self, handle: CapHandle) -> Result<(), HostStatus> {
+        Self::revoke_capability(self, handle)
+    }
+
+    fn call_with_handle(
+        &mut self,
+        handle: CapHandle,
+        frame: HostCallFrame,
+        payload: &[u8],
+    ) -> (HostCallResult, Vec<u8>) {
+        Self::call_with_handle(self, handle, frame, payload)
+    }
+
     fn call(&mut self, frame: HostCallFrame, payload: &[u8]) -> (HostCallResult, Vec<u8>) {
         Self::call(self, frame, payload)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::async_sched::{NurseryPolicy, StepResult, TaskOutcome, TaskSpec};
-    use std::fs;
-    use std::io::{Read, Write};
-    use std::path::Path;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::thread;
-
-    static TEST_SANDBOX_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-    struct TempSandbox {
-        dir: PathBuf,
-    }
-
-    impl TempSandbox {
-        fn new(label: &str) -> Self {
-            let seq = TEST_SANDBOX_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!(
-                "gift_c_abi_{}_{}_{}",
-                label,
-                std::process::id(),
-                seq
-            ));
-            fs::create_dir_all(&dir).expect("create temp sandbox dir");
-            Self { dir }
-        }
-
-        fn path(&self) -> &Path {
-            &self.dir
-        }
-    }
-
-    impl Drop for TempSandbox {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    fn encode_write_payload(rel_path: &str, data: &[u8]) -> (u64, Vec<u8>) {
-        let mut buf = Vec::with_capacity(rel_path.len() + data.len());
-        buf.extend_from_slice(rel_path.as_bytes());
-        buf.extend_from_slice(data);
-        (rel_path.len() as u64, buf)
-    }
-
-    #[test]
-    fn deterministic_c_abi_layout_sizes_and_offsets() {
-        assert_eq!(core::mem::size_of::<HostOpCode>(), 4);
-        assert_eq!(core::mem::size_of::<HostStatus>(), 4);
-        assert_eq!(core::mem::size_of::<HostCallFrame>(), 32);
-        assert_eq!(core::mem::size_of::<HostCallResult>(), 24);
-
-        assert_eq!(core::mem::offset_of!(HostCallFrame, opcode), 0);
-        assert_eq!(core::mem::offset_of!(HostCallFrame, cap_mask), 4);
-        assert_eq!(core::mem::offset_of!(HostCallFrame, arg0), 8);
-        assert_eq!(core::mem::offset_of!(HostCallFrame, arg1), 16);
-        assert_eq!(core::mem::offset_of!(HostCallFrame, arg2), 24);
-
-        assert_eq!(core::mem::offset_of!(HostCallResult, status), 0);
-        assert_eq!(core::mem::offset_of!(HostCallResult, _pad), 4);
-        assert_eq!(core::mem::offset_of!(HostCallResult, value), 8);
-        assert_eq!(core::mem::offset_of!(HostCallResult, bytes_len), 16);
-        assert_eq!(core::mem::offset_of!(HostCallResult, _pad2), 20);
-
-        assert_eq!(HostOpCode::ArenaAlloc as u32, 1);
-        assert_eq!(HostOpCode::ArenaFree as u32, 2);
-        assert_eq!(HostOpCode::ArenaWriteI64 as u32, 3);
-        assert_eq!(HostOpCode::ArenaReadI64 as u32, 4);
-        assert_eq!(HostOpCode::ClockMonoNs as u32, 10);
-        assert_eq!(HostOpCode::ClockWallNs as u32, 11);
-        assert_eq!(HostOpCode::FsWriteAtomic as u32, 20);
-        assert_eq!(HostOpCode::FsRead as u32, 21);
-        assert_eq!(HostOpCode::TcpLoopbackEcho as u32, 30);
-        assert_eq!(HostOpCode::SchedStep as u32, 40);
-    }
-
-    #[test]
-    fn arena_alloc_write_read_free_and_uaf_via_abi_frames() {
-        let sandbox = TempSandbox::new("arena_abi");
-        let mut rt = NativeHostRuntime::with_sandbox(
-            256,
-            sandbox.path(),
-            SchedulerConfig::default(),
-            OsCapabilities::deny_all(),
-        );
-
-        // Allocate 16 bytes (Normal).
-        let (alloc_res, out) = rt.call(
-            HostCallFrame::arena_alloc(ABI_CAP_ARENA, 16, AllocKind::Normal),
-            &[],
-        );
-        assert!(out.is_empty());
-        assert_eq!(alloc_res.status, HostStatus::Ok.code());
-        assert_eq!(alloc_res.bytes_len, 16);
-        let handle = alloc_res.as_arena_handle().expect("valid arena handle");
-        assert_eq!(handle.slot, 0);
-        assert_eq!(handle.generation, 1);
-        assert_eq!(handle.len, 16);
-
-        // Write negative i64 at offset 8 and read it back.
-        let sentinel: i64 = -0x0123_4567_89ab_cdef;
-        let (w_res, _) = rt.call(
-            HostCallFrame::arena_write_i64(ABI_CAP_ARENA, handle, 8, sentinel),
-            &[],
-        );
-        assert_eq!(w_res.status, HostStatus::Ok.code());
-
-        let (r_res, _) = rt.call(HostCallFrame::arena_read_i64(ABI_CAP_ARENA, handle, 8), &[]);
-        assert_eq!(r_res.status, HostStatus::Ok.code());
-        assert_eq!(r_res.value, sentinel);
-
-        // Out-of-bounds write is rejected cleanly.
-        let (oob_res, _) = rt.call(
-            HostCallFrame::arena_write_i64(ABI_CAP_ARENA, handle, 12, 7),
-            &[],
-        );
-        assert_eq!(oob_res.status, HostStatus::ArenaOutOfBounds.code());
-
-        // Free the handle.
-        let (free_res, _) = rt.call(HostCallFrame::arena_free(ABI_CAP_ARENA, handle), &[]);
-        assert_eq!(free_res.status, HostStatus::Ok.code());
-
-        // Subsequent read, write, and double-free fail with ArenaUseAfterFree.
-        let (uaf_read, _) = rt.call(HostCallFrame::arena_read_i64(ABI_CAP_ARENA, handle, 0), &[]);
-        assert_eq!(uaf_read.status, HostStatus::ArenaUseAfterFree.code());
-
-        let (uaf_write, _) = rt.call(
-            HostCallFrame::arena_write_i64(ABI_CAP_ARENA, handle, 0, 99),
-            &[],
-        );
-        assert_eq!(uaf_write.status, HostStatus::ArenaUseAfterFree.code());
-
-        let (uaf_free, _) = rt.call(HostCallFrame::arena_free(ABI_CAP_ARENA, handle), &[]);
-        assert_eq!(uaf_free.status, HostStatus::ArenaUseAfterFree.code());
-
-        // Secret allocation zeroizes on free via ABI.
-        let (sec_res, _) = rt.call(
-            HostCallFrame::arena_alloc(ABI_CAP_ARENA, 16, AllocKind::Secret),
-            &[],
-        );
-        let sec_handle = sec_res.as_arena_handle().expect("valid secret handle");
-        assert_eq!(sec_handle.slot, 0);
-        assert_eq!(sec_handle.generation, 2);
-        let (sec_free, _) = rt.call(HostCallFrame::arena_free(ABI_CAP_ARENA, sec_handle), &[]);
-        assert_eq!(sec_free.status, HostStatus::Ok.code());
-        assert_eq!(rt.arena().stats().secret_zeroizations, 1);
-
-        // Zero-size and quota-exceeded errors surface with exact status codes.
-        let (zero_res, _) = rt.call(
-            HostCallFrame::arena_alloc(ABI_CAP_ARENA, 0, AllocKind::Normal),
-            &[],
-        );
-        assert_eq!(zero_res.status, HostStatus::ArenaZeroSize.code());
-
-        let (quota_res, _) = rt.call(
-            HostCallFrame::arena_alloc(ABI_CAP_ARENA, 1024, AllocKind::Normal),
-            &[],
-        );
-        assert_eq!(quota_res.status, HostStatus::ArenaQuotaExceeded.code());
-    }
-
-    #[test]
-    fn monotonic_and_wall_clock_via_abi() {
-        let sandbox = TempSandbox::new("clocks");
-        let caps = OsCapabilities::deny_all()
-            .with_clock_monotonic(true)
-            .with_clock_wall(true);
-        let mut rt =
-            NativeHostRuntime::with_sandbox(64, sandbox.path(), SchedulerConfig::default(), caps);
-
-        let (m1, _) = rt.call(HostCallFrame::clock_mono_ns(ABI_CAP_CLOCK_MONOTONIC), &[]);
-        let (m2, _) = rt.call(HostCallFrame::clock_mono_ns(ABI_CAP_CLOCK_MONOTONIC), &[]);
-        assert_eq!(m1.status, HostStatus::Ok.code());
-        assert_eq!(m2.status, HostStatus::Ok.code());
-        assert!(m1.value >= 0);
-        assert!(m2.value >= m1.value);
-
-        let (w1, _) = rt.call(HostCallFrame::clock_wall_ns(ABI_CAP_CLOCK_WALL), &[]);
-        assert_eq!(w1.status, HostStatus::Ok.code());
-        assert!(w1.value > 0);
-    }
-
-    #[test]
-    fn sandboxed_file_write_read_and_traversal_denial() {
-        let sandbox = TempSandbox::new("fs_sandbox");
-        let caps = OsCapabilities::deny_all()
-            .with_fs_read(true)
-            .with_fs_write(true);
-        let mut rt =
-            NativeHostRuntime::with_sandbox(64, sandbox.path(), SchedulerConfig::default(), caps);
-
-        let body = b"hello from native gift abi";
-        let (path_len, payload) = encode_write_payload("nested/msg.txt", body);
-        let (w_res, w_out) = rt.call(
-            HostCallFrame::fs_write_atomic(ABI_CAP_FS_WRITE, path_len),
-            &payload,
-        );
-        assert!(w_out.is_empty());
-        assert_eq!(w_res.status, HostStatus::Ok.code());
-        assert_eq!(w_res.value, body.len() as i64);
-
-        let (r_res, r_out) = rt.call(HostCallFrame::fs_read(ABI_CAP_FS_READ), b"nested/msg.txt");
-        assert_eq!(r_res.status, HostStatus::Ok.code());
-        assert_eq!(r_res.value, body.len() as i64);
-        assert_eq!(r_res.bytes_len, body.len() as u32);
-        assert_eq!(r_out, body);
-
-        // Parent directory traversal and absolute paths are denied.
-        let (trav_len, trav_payload) = encode_write_payload("../escape.txt", b"bad");
-        let (trav_w, _) = rt.call(
-            HostCallFrame::fs_write_atomic(ABI_CAP_FS_WRITE, trav_len),
-            &trav_payload,
-        );
-        assert_eq!(trav_w.status, HostStatus::PathTraversal.code());
-
-        let (trav_r, trav_out) = rt.call(HostCallFrame::fs_read(ABI_CAP_FS_READ), b"../escape.txt");
-        assert_eq!(trav_r.status, HostStatus::PathTraversal.code());
-        assert!(trav_out.is_empty());
-
-        let (abs_r, abs_out) = rt.call(HostCallFrame::fs_read(ABI_CAP_FS_READ), b"/etc/passwd");
-        assert_eq!(abs_r.status, HostStatus::PathTraversal.code());
-        assert!(abs_out.is_empty());
-    }
-
-    #[test]
-    fn capability_denied_rejection_fail_closed() {
-        let sandbox = TempSandbox::new("cap_denied");
-        let mut denied_rt = NativeHostRuntime::with_sandbox(
-            128,
-            sandbox.path(),
-            SchedulerConfig::default(),
-            OsCapabilities::deny_all(),
-        );
-
-        // Caller passing cap_mask = 0 is denied on every op (including arena & scheduler).
-        let (r_arena, _) = denied_rt.call(HostCallFrame::arena_alloc(0, 8, AllocKind::Normal), &[]);
-        assert_eq!(r_arena.status, HostStatus::CapabilityDenied.code());
-
-        let (r_sched, _) = denied_rt.call(HostCallFrame::sched_step(0), &[]);
-        assert_eq!(r_sched.status, HostStatus::CapabilityDenied.code());
-
-        // Caller claiming OS capability bits is still denied when host OsCapabilities is deny_all.
-        let (r_mono, _) = denied_rt.call(HostCallFrame::clock_mono_ns(ABI_CAP_ALL), &[]);
-        assert_eq!(r_mono.status, HostStatus::CapabilityDenied.code());
-
-        let (r_wall, _) = denied_rt.call(HostCallFrame::clock_wall_ns(ABI_CAP_ALL), &[]);
-        assert_eq!(r_wall.status, HostStatus::CapabilityDenied.code());
-
-        let (path_len, payload) = encode_write_payload("denied.txt", b"nope");
-        let (r_fsw, _) = denied_rt.call(
-            HostCallFrame::fs_write_atomic(ABI_CAP_ALL, path_len),
-            &payload,
-        );
-        assert_eq!(r_fsw.status, HostStatus::CapabilityDenied.code());
-
-        let (r_fsr, _) = denied_rt.call(HostCallFrame::fs_read(ABI_CAP_ALL), b"denied.txt");
-        assert_eq!(r_fsr.status, HostStatus::CapabilityDenied.code());
-
-        let (r_tcp, _) = denied_rt.call(HostCallFrame::tcp_loopback_echo(ABI_CAP_ALL, 9), b"hi");
-        assert_eq!(r_tcp.status, HostStatus::CapabilityDenied.code());
-
-        // Even when host grants all OS caps, caller omitting the specific bit is denied.
-        let mut allowed_rt = NativeHostRuntime::with_sandbox(
-            128,
-            sandbox.path(),
-            SchedulerConfig::default(),
-            OsCapabilities::allow_all(),
-        )
-        .with_arena_enabled(false)
-        .with_sched_enabled(false);
-
-        let (r_no_caller_bit, _) =
-            allowed_rt.call(HostCallFrame::clock_mono_ns(ABI_CAP_FS_READ), &[]);
-        assert_eq!(r_no_caller_bit.status, HostStatus::CapabilityDenied.code());
-
-        let (r_host_arena_off, _) = allowed_rt.call(
-            HostCallFrame::arena_alloc(ABI_CAP_ARENA, 8, AllocKind::Normal),
-            &[],
-        );
-        assert_eq!(r_host_arena_off.status, HostStatus::CapabilityDenied.code());
-
-        let (r_host_sched_off, _) = allowed_rt.call(HostCallFrame::sched_step(ABI_CAP_SCHED), &[]);
-        assert_eq!(r_host_sched_off.status, HostStatus::CapabilityDenied.code());
-    }
-
-    #[test]
-    fn tcp_loopback_echo_and_non_loopback_rejection() {
-        let sandbox = TempSandbox::new("tcp_echo");
-        let caps = OsCapabilities::deny_all().with_net_loopback(true);
-        let mut rt =
-            NativeHostRuntime::with_sandbox(64, sandbox.path(), SchedulerConfig::default(), caps);
-
-        let listener = rt
-            .os_host_mut()
-            .tcp_bind_loopback(0)
-            .expect("bind loopback");
-        let port = listener.local_addr().expect("local addr").port();
-
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept client");
-            let mut req = Vec::new();
-            stream.read_to_end(&mut req).expect("read request");
-            stream.write_all(&req).expect("write echo");
-            stream.flush().expect("flush echo");
-        });
-
-        let msg = b"ping-via-c-abi";
-        let (res, echoed) = rt.call(
-            HostCallFrame::tcp_loopback_echo(ABI_CAP_NET_LOOPBACK, port),
-            msg,
-        );
-        server.join().expect("server thread joined");
-
-        assert_eq!(res.status, HostStatus::Ok.code());
-        assert_eq!(res.value, msg.len() as i64);
-        assert_eq!(res.bytes_len, msg.len() as u32);
-        assert_eq!(echoed, msg);
-
-        // Non-loopback IPv4 (8.8.8.8) passed in arg1 must be rejected.
-        let non_loopback_ip = u32::from(Ipv4Addr::new(8, 8, 8, 8));
-        let bad_frame = HostCallFrame::new(
-            HostOpCode::TcpLoopbackEcho,
-            ABI_CAP_NET_LOOPBACK,
-            port as u64,
-            non_loopback_ip as u64,
-            0,
-        );
-        let (bad_res, bad_out) = rt.call(bad_frame, b"blocked");
-        assert_eq!(bad_res.status, HostStatus::NonLoopbackAddress.code());
-        assert!(bad_out.is_empty());
-    }
-
-    #[test]
-    fn scheduler_step_and_unknown_opcode_via_trait() {
-        let sandbox = TempSandbox::new("sched_abi");
-        let mut rt = NativeHostRuntime::with_sandbox(
-            64,
-            sandbox.path(),
-            SchedulerConfig::default(),
-            OsCapabilities::deny_all(),
-        );
-
-        let nursery = rt
-            .scheduler_mut()
-            .open_nursery(None, "abi-root", NurseryPolicy::FailFast, None)
-            .expect("open nursery");
-        let task_id = rt
-            .scheduler_mut()
-            .spawn_task(nursery, TaskSpec::new("worker"), |_ctx| {
-                StepResult::Complete {
-                    outcome: TaskOutcome::Ok(42),
-                    fuel_used: 1,
-                    elapsed_ns: 10,
-                }
-            })
-            .expect("spawn task");
-
-        let abi: &mut dyn NativeHostAbi = &mut rt;
-
-        // First step polls the spawned task and returns its TaskId.
-        let (step1, _) = abi.call(HostCallFrame::sched_step(ABI_CAP_SCHED), &[]);
-        assert_eq!(step1.status, HostStatus::Ok.code());
-        assert_eq!(step1.value, task_id.0 as i64);
-
-        // Second step observes an empty ready queue and returns 0.
-        let (step2, _) = abi.call(HostCallFrame::sched_step(ABI_CAP_SCHED), &[]);
-        assert_eq!(step2.status, HostStatus::Ok.code());
-        assert_eq!(step2.value, 0);
-
-        // Unknown opcode returns UnknownOpcode.
-        let unknown = HostCallFrame {
-            opcode: 999,
-            cap_mask: ABI_CAP_ALL,
-            arg0: 0,
-            arg1: 0,
-            arg2: 0,
-        };
-        let (unk_res, _) = abi.call(unknown, &[]);
-        assert_eq!(unk_res.status, HostStatus::UnknownOpcode.code());
-
-        // Invalid AllocKind returns InvalidArg.
-        let bad_kind = HostCallFrame::new(HostOpCode::ArenaAlloc, ABI_CAP_ARENA, 8, 99, 0);
-        let (bad_res, _) = abi.call(bad_kind, &[]);
-        assert_eq!(bad_res.status, HostStatus::InvalidArg.code());
-
-        assert_eq!(
-            rt.scheduler().task_outcome(task_id),
-            Some(&TaskOutcome::Ok(42))
-        );
-    }
-}
+#[path = "c_abi_p1_tests.rs"]
+mod tests_p1;
+#[cfg(test)]
+#[path = "c_abi_p2_tests.rs"]
+mod tests_p2;
+#[cfg(test)]
+#[path = "c_abi_p3_tests.rs"]
+mod tests_p3;
+#[cfg(test)]
+#[path = "c_abi_p4_tests.rs"]
+mod tests_p4;

@@ -19,10 +19,12 @@ pub type Digest32 = [u8; 32];
 pub struct ModuleId(pub String);
 
 impl ModuleId {
+    /// Creates a [`ModuleId`] from a module path string.
     #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
+    /// Returns the module identifier string slice.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -58,12 +60,14 @@ pub enum ModuleGraphError {
 }
 
 impl ModuleGraphError {
+    /// Returns the canonical `DiagCode` for this module-graph error.
     #[must_use]
     pub const fn diag_code(&self) -> DiagCode {
         match self {
             Self::CycleDetected { .. } | Self::UnknownModule { .. } => DiagCode::EModPkgCycle,
         }
     }
+    /// Returns the canonical `E-*` diagnostic code string for this error.
     #[must_use]
     pub const fn code_str(&self) -> &'static str {
         self.diag_code().as_str()
@@ -113,31 +117,38 @@ fn adj_list(map: &BTreeMap<ModuleId, BTreeSet<ModuleId>>, module: &ModuleId) -> 
 }
 
 impl ModuleGraph {
+    /// Creates an empty [`ModuleGraph`].
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
+    /// Returns the number of registered modules in the graph.
     #[must_use]
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
+    /// Returns `true` if the graph contains no modules.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
+    /// Returns `true` if `module` is registered in the graph.
     #[must_use]
     pub fn contains(&self, module: &ModuleId) -> bool {
         self.nodes.contains(module)
     }
+    /// Returns the sorted direct dependencies of `module`.
     #[must_use]
     pub fn dependencies(&self, module: &ModuleId) -> Vec<ModuleId> {
         adj_list(&self.deps, module)
     }
+    /// Returns the sorted direct reverse dependents of `module`.
     #[must_use]
     pub fn dependents(&self, module: &ModuleId) -> Vec<ModuleId> {
         adj_list(&self.rdeps, module)
     }
 
+    /// Registers `module` in the graph if not already present.
     pub fn add_module(&mut self, module: impl Into<ModuleId>) {
         let m = module.into();
         self.nodes.insert(m.clone());
@@ -145,6 +156,7 @@ impl ModuleGraph {
         self.rdeps.entry(m).or_default();
     }
 
+    /// Adds a directed dependency edge `from -> depends_on`.
     pub fn add_dependency(&mut self, from: impl Into<ModuleId>, depends_on: impl Into<ModuleId>) {
         let (from, dep) = (from.into(), depends_on.into());
         self.add_module(from.clone());
@@ -268,6 +280,9 @@ impl ModuleGraph {
     }
 
     /// Returns a deterministic dependencies-first topological ordering (lexicographic tie-break).
+    ///
+    /// # Errors
+    /// Returns `ModuleGraphError` if a cycle is detected.
     pub fn topological_sort(&self) -> Result<Vec<ModuleId>, ModuleGraphError> {
         self.ensure_acyclic()?;
         let mut remaining: BTreeMap<ModuleId, usize> = BTreeMap::new();
@@ -301,6 +316,7 @@ impl ModuleGraph {
 pub struct Revision(pub u64);
 
 impl Revision {
+    /// Returns the next monotonic [`Revision`] counter.
     #[must_use]
     pub const fn next(self) -> Self {
         Self(self.0 + 1)
@@ -315,18 +331,22 @@ pub struct ModuleSource {
 }
 
 impl ModuleSource {
+    /// Creates an empty `ModuleAst` with no public or private items.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
+    /// Adds a public exported item signature to the module AST.
     pub fn with_public(mut self, name: impl Into<String>, sig: impl Into<String>) -> Self {
         self.public_items.insert(name.into(), sig.into());
         self
     }
+    /// Adds a private implementation body to the module AST.
     pub fn with_private(mut self, name: impl Into<String>, body: impl Into<String>) -> Self {
         self.private_bodies.insert(name.into(), body.into());
         self
     }
+    /// Computes the separated `GFI2-GUA` and `GFI2-PRIV` digests for this module.
     #[must_use]
     pub fn digests(&self) -> ModuleDigests {
         ModuleDigests {
@@ -357,6 +377,7 @@ fn hash_entries(
     h.finalize()
 }
 
+/// Computes the deterministic `GFI2-GUA` digest over public item signatures.
 #[must_use]
 pub fn compute_gfi2_gua(public_items: &BTreeMap<String, String>) -> Digest32 {
     hash_entries(HashDomain::Gfi2GuaMod, public_items, |h, name, sig| {
@@ -366,6 +387,7 @@ pub fn compute_gfi2_gua(public_items: &BTreeMap<String, String>) -> Digest32 {
     })
 }
 
+/// Computes the deterministic `GFI2-PRIV` digest over private item bodies.
 #[must_use]
 pub fn compute_gfi2_priv(private_bodies: &BTreeMap<String, String>) -> Digest32 {
     hash_entries(HashDomain::Gfi2Priv, private_bodies, |h, name, body| {
@@ -405,27 +427,33 @@ pub struct IncrementalDb {
 }
 
 impl IncrementalDb {
+    /// Creates an empty incremental `IncrementalTypeckEngine`.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
+    /// Returns the current monotonic [`Revision`] of the incremental engine.
     #[must_use]
     pub const fn current_revision(&self) -> Revision {
         self.revision
     }
+    /// Returns a shared reference to the underlying [`ModuleGraph`].
     #[must_use]
     pub const fn graph(&self) -> &ModuleGraph {
         &self.graph
     }
+    /// Returns the cached [`TypecheckSummary`] for `module`, if available.
     #[must_use]
     pub fn summary(&self, module: &ModuleId) -> Option<&TypecheckSummary> {
         self.summaries.get(module)
     }
+    /// Returns how many times `module` has been re-typechecked.
     #[must_use]
     pub fn typecheck_count(&self, module: &ModuleId) -> u64 {
         self.summaries.get(module).map_or(0, |s| s.typecheck_count)
     }
 
+    /// Updates the AST of `module` and invalidates affected cached digests.
     pub fn set_module_source(
         &mut self,
         module: impl Into<ModuleId>,
@@ -438,6 +466,7 @@ impl IncrementalDb {
         self.revision
     }
 
+    /// Registers a dependency edge `from -> depends_on` and bumps the revision.
     pub fn add_dependency(
         &mut self,
         from: impl Into<ModuleId>,
@@ -448,6 +477,10 @@ impl IncrementalDb {
         self.revision
     }
 
+    /// Typechecks `module` incrementally, reusing cached summaries via `GFI2-GUA` early cutoff.
+    ///
+    /// # Errors
+    /// Returns [`ModuleGraphError`] if a dependency cycle exists or `check_fn` fails.
     pub fn typecheck_module<F>(
         &mut self,
         module: &ModuleId,
@@ -460,6 +493,10 @@ impl IncrementalDb {
         self.typecheck_module_unchecked(module, typecheck_fn)
     }
 
+    /// Typechecks all registered modules in topological dependency order.
+    ///
+    /// # Errors
+    /// Returns [`ModuleGraphError`] on dependency cycles or `check_fn` failure.
     pub fn typecheck_all<F>(
         &mut self,
         typecheck_fn: &mut F,
@@ -542,149 +579,5 @@ impl IncrementalDb {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ids(names: &[&str]) -> Vec<ModuleId> {
-        names.iter().copied().map(ModuleId::from).collect()
-    }
-    fn src(name: &str, sig: &str, body: &str) -> ModuleSource {
-        ModuleSource::new()
-            .with_public(name, sig)
-            .with_private(name, body)
-    }
-    fn run_all(db: &mut IncrementalDb) -> (BTreeMap<ModuleId, QueryOutcome>, Vec<ModuleId>) {
-        let mut executed = Vec::new();
-        let outcomes = db
-            .typecheck_all(&mut |m, _, _| executed.push(m.clone()))
-            .unwrap();
-        (outcomes, executed)
-    }
-
-    #[test]
-    fn cycle_detection_reports_exact_cycle_path_and_toposort_is_deterministic() {
-        let mut g = ModuleGraph::new();
-        for (a, b) in [
-            ("app", "lib_b"),
-            ("app", "lib_a"),
-            ("lib_a", "core"),
-            ("lib_b", "core"),
-        ] {
-            g.add_dependency(a, b);
-        }
-        assert_eq!(g.detect_cycle(), None);
-        assert_eq!(
-            g.topological_sort().unwrap(),
-            ids(&["core", "lib_a", "lib_b", "app"])
-        );
-
-        let mut cyclic = ModuleGraph::new();
-        for (a, b) in [("a", "b"), ("b", "c"), ("c", "a")] {
-            cyclic.add_dependency(a, b);
-        }
-        let cycle = cyclic.detect_cycle().expect("cycle must be detected");
-        assert_eq!(cycle, ids(&["a", "b", "c", "a"]));
-        let err = cyclic.topological_sort().unwrap_err();
-        assert_eq!(err.diag_code(), DiagCode::EModPkgCycle);
-        assert_eq!(err, ModuleGraphError::CycleDetected { cycle });
-        assert_eq!(
-            cyclic.strongly_connected_components(),
-            vec![ids(&["a", "b", "c"])]
-        );
-    }
-
-    #[test]
-    fn early_cutoff_skips_downstream_when_gfi2_gua_unchanged_and_invalidates_when_changed() {
-        let mut db = IncrementalDb::new();
-        let (core, mid, app) = (
-            ModuleId::from("core"),
-            ModuleId::from("mid"),
-            ModuleId::from("app"),
-        );
-
-        db.set_module_source(core.clone(), src("add", "fn(I64, I64) -> I64", "a + b"));
-        db.set_module_source(
-            mid.clone(),
-            src("double", "fn(I64) -> I64", "core.add(x, x)"),
-        );
-        db.set_module_source(app.clone(), src("main", "fn() -> I64", "mid.double(21)"));
-        db.add_dependency(mid.clone(), core.clone());
-        db.add_dependency(app.clone(), mid.clone());
-
-        let (o1, e1) = run_all(&mut db);
-        assert_eq!(
-            (o1[&core], o1[&mid], o1[&app]),
-            (
-                QueryOutcome::Recomputed,
-                QueryOutcome::Recomputed,
-                QueryOutcome::Recomputed
-            )
-        );
-        assert_eq!(e1, vec![core.clone(), mid.clone(), app.clone()]);
-        let rev_after_cold = db.current_revision();
-
-        db.set_module_source(
-            core.clone(),
-            src("add", "fn(I64, I64) -> I64", "let tmp = a; tmp + b"),
-        );
-        let (o2, e2) = run_all(&mut db);
-        assert_eq!(
-            (o2[&core], o2[&mid], o2[&app]),
-            (
-                QueryOutcome::Recomputed,
-                QueryOutcome::EarlyCutoff,
-                QueryOutcome::EarlyCutoff
-            )
-        );
-        assert_eq!(e2, vec![core.clone()]);
-        assert_eq!(
-            (
-                db.typecheck_count(&core),
-                db.typecheck_count(&mid),
-                db.typecheck_count(&app)
-            ),
-            (2, 1, 1)
-        );
-        assert_eq!(db.summary(&core).unwrap().gua_changed_at, rev_after_cold);
-
-        let rev_gua = db.set_module_source(
-            core.clone(),
-            src("add", "fn(I128, I128) -> I128", "let tmp = a; tmp + b"),
-        );
-        let (o3, e3) = run_all(&mut db);
-        assert_eq!(
-            (o3[&core], o3[&mid], o3[&app]),
-            (
-                QueryOutcome::Recomputed,
-                QueryOutcome::Recomputed,
-                QueryOutcome::EarlyCutoff
-            )
-        );
-        assert_eq!(e3, vec![core.clone(), mid.clone()]);
-        assert_eq!(db.summary(&core).unwrap().gua_changed_at, rev_gua);
-        assert_eq!(
-            (
-                db.typecheck_count(&core),
-                db.typecheck_count(&mid),
-                db.typecheck_count(&app)
-            ),
-            (3, 2, 1)
-        );
-
-        db.set_module_source(
-            mid.clone(),
-            src("double", "fn(I128) -> I128", "core.add(x, x)"),
-        );
-        let (o4, e4) = run_all(&mut db);
-        assert_eq!(
-            (o4[&core], o4[&mid], o4[&app]),
-            (
-                QueryOutcome::EarlyCutoff,
-                QueryOutcome::Recomputed,
-                QueryOutcome::Recomputed
-            )
-        );
-        assert_eq!(e4, vec![mid.clone(), app.clone()]);
-        assert_eq!(db.typecheck_count(&app), 2);
-    }
-}
+#[path = "module_graph_tests.rs"]
+mod tests;

@@ -2,7 +2,7 @@
 
 本目录为完整可独立 `lake build` 与 `lake exe axiom-check` 的 Lean 4.36.0 统一证明工程（`autoImplicit = false`、`relaxedAutoImplicit = false`、`warningAsError = true`、0 外部网络依赖、0 `sorry`、0 自定义 `axiom`、0 `unsafe`、0 `partial`）。
 
-## 1. Wave 24–25 实机验证记录
+## 1. 实机验证基线记录
 
 以下结果记录当前检出的 Lean 4.36.0 核验基线，可随时在本目录重新运行 `lake build` 与 `lake exe axiom-check` 复现：
 - **`lake build`**：全部 **95** 个 `.lean` 模块、**193** 个构建任务（jobs）100% 编译通过，共 **1,820** 条机器证明定理（**1,771** 条公开定理 + **49** 条私有定理；0 `sorry`、0 `admit`、0 自定义 `axiom`），涵盖 L1 抽象元理论核心与新增的 L2 线协议/IR 后端精化模块。

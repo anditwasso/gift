@@ -25,12 +25,14 @@ pub struct SequentialSpec<S, I, O> {
 }
 
 impl<S, I, O> SequentialSpec<S, I, O> {
+    /// Creates a sequential specification from `initial_state` and transition function `step`.
     pub fn new(initial_state: S, step: fn(&S, &I) -> (S, O)) -> Self {
         Self {
             initial_state,
             step,
         }
     }
+    /// Applies the sequential transition function to `state` and `input`.
     pub fn apply(&self, state: &S, input: &I) -> (S, O) {
         (self.step)(state, input)
     }
@@ -211,28 +213,34 @@ pub struct PartitionMatrix {
 }
 
 impl PartitionMatrix {
+    /// Creates a fully connected reachability matrix for `node_count` cluster nodes.
     pub fn fully_connected(node_count: usize) -> Self {
         Self {
             node_count,
             blocked: vec![false; node_count.saturating_mul(node_count)],
         }
     }
+    /// Returns the total number of cluster nodes in this matrix.
     pub fn node_count(&self) -> usize {
         self.node_count
     }
+    /// Returns `true` if `from` can deliver packets to `to`.
     pub fn can_deliver(&self, from: usize, to: usize) -> bool {
         from < self.node_count && to < self.node_count && !self.blocked[from * self.node_count + to]
     }
+    /// Blocks directed packet delivery from `from` to `to` (when `from != to`).
     pub fn block_link(&mut self, from: usize, to: usize) {
         if from < self.node_count && to < self.node_count && from != to {
             self.blocked[from * self.node_count + to] = true;
         }
     }
+    /// Restores directed packet delivery from `from` to `to`.
     pub fn heal_link(&mut self, from: usize, to: usize) {
         if from < self.node_count && to < self.node_count {
             self.blocked[from * self.node_count + to] = false;
         }
     }
+    /// Blocks all bidirectional links between `group_a` and `group_b`.
     pub fn isolate_symmetric(&mut self, group_a: &[usize], group_b: &[usize]) {
         for &a in group_a {
             for &b in group_b {
@@ -241,9 +249,11 @@ impl PartitionMatrix {
             }
         }
     }
+    /// Restores full bidirectional connectivity across all nodes.
     pub fn heal_all(&mut self) {
         self.blocked.fill(false);
     }
+    /// Returns `true` if any node pair has asymmetric reachability.
     pub fn is_asymmetric(&self) -> bool {
         (0..self.node_count).any(|i| {
             ((i + 1)..self.node_count).any(|j| self.can_deliver(i, j) != self.can_deliver(j, i))
@@ -340,6 +350,7 @@ pub struct JepsenChaosSchedule {
 }
 
 impl JepsenChaosSchedule {
+    /// Generates a deterministic [`JepsenChaosSchedule`] from `seed` and `config`.
     pub fn generate(seed: u64, config: JepsenChaosConfig) -> Self {
         let root = DetRng::from_seed(seed);
         Self {
@@ -353,6 +364,7 @@ impl JepsenChaosSchedule {
         }
     }
 
+    /// Returns the active [`PartitionMatrix`] at `time_ns`, if any epoch covers it.
     pub fn partition_at(&self, time_ns: u64) -> Option<&PartitionMatrix> {
         self.partition_epochs
             .iter()
@@ -360,22 +372,26 @@ impl JepsenChaosSchedule {
             .map(|e| &e.matrix)
     }
 
+    /// Returns `true` if at least one partition epoch is asymmetric.
     pub fn has_asymmetric_partition(&self) -> bool {
         self.partition_epochs
             .iter()
             .any(|e| e.matrix.is_asymmetric())
     }
 
+    /// Returns the skewed local clock timestamp for `node` at `true_time_ns`.
     pub fn node_clock_ns(&self, node: usize, true_time_ns: u64) -> u64 {
         true_time_ns.saturating_add_signed(self.clock_skew_ns.get(node).copied().unwrap_or(0))
     }
 
+    /// Returns `true` if `node` is inside a crash window at `time_ns`.
     pub fn is_node_crashed(&self, node: usize, time_ns: u64) -> bool {
         self.crash_windows
             .iter()
             .any(|w| w.node == node && (w.crash_time_ns..w.restart_time_ns).contains(&time_ns))
     }
 
+    /// Returns `true` if `from` and `to` are live and connected at `time_ns`.
     pub fn can_deliver(&self, from: usize, to: usize, time_ns: u64) -> bool {
         from < self.node_count
             && to < self.node_count
@@ -386,6 +402,7 @@ impl JepsenChaosSchedule {
                 .is_none_or(|m| m.can_deliver(from, to))
     }
 
+    /// Samples a deterministic [`ScheduledPacket`] fault decision for a message at `send_time_ns`.
     pub fn inject_message_fault(
         &self,
         from: usize,
@@ -520,148 +537,5 @@ fn build_crash_windows(cfg: &JepsenChaosConfig, rng: &mut DetRng) -> Vec<CrashWi
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    enum RegisterInput {
-        Write(u64),
-        Read,
-    }
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    enum RegisterOutput {
-        Ack,
-        Value(u64),
-    }
-
-    fn register_step(state: &u64, input: &RegisterInput) -> (u64, RegisterOutput) {
-        match *input {
-            RegisterInput::Write(v) => (v, RegisterOutput::Ack),
-            RegisterInput::Read => (*state, RegisterOutput::Value(*state)),
-        }
-    }
-
-    fn write_op(cid: u32, call: u64, ret: u64, v: u64) -> HistoryOp<RegisterInput, RegisterOutput> {
-        HistoryOp {
-            client_id: cid,
-            call_time: call,
-            return_time: ret,
-            input: RegisterInput::Write(v),
-            output: RegisterOutput::Ack,
-        }
-    }
-    fn read_op(cid: u32, call: u64, ret: u64, v: u64) -> HistoryOp<RegisterInput, RegisterOutput> {
-        HistoryOp {
-            client_id: cid,
-            call_time: call,
-            return_time: ret,
-            input: RegisterInput::Read,
-            output: RegisterOutput::Value(v),
-        }
-    }
-
-    #[test]
-    fn concurrent_register_history_is_linearizable_with_valid_witness() {
-        let spec = SequentialSpec::new(0u64, register_step);
-        let history = vec![
-            write_op(1, 0, 10, 10),
-            write_op(2, 2, 12, 20),
-            read_op(3, 3, 9, 20),
-            read_op(4, 11, 15, 10),
-        ];
-        match check_linearizability(&history, &spec, 1_000) {
-            LinearizabilityVerdict::Linearizable { witness_order } => {
-                assert_eq!(witness_order, vec![1, 2, 0, 3]);
-                assert!(verify_linearization_witness(
-                    &history,
-                    &spec,
-                    &witness_order
-                ));
-            }
-            other => panic!("expected Linearizable verdict, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn stale_read_history_is_caught_as_non_linearizable() {
-        let spec = SequentialSpec::new(0u64, register_step);
-        let history = vec![
-            write_op(1, 0, 5, 1),
-            write_op(2, 6, 10, 2),
-            read_op(3, 11, 15, 1),
-        ];
-        match check_linearizability(&history, &spec, 1_000) {
-            LinearizabilityVerdict::NonLinearizable { explored_states } => {
-                assert!(explored_states >= 1)
-            }
-            other => panic!("expected NonLinearizable verdict, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn linearizability_checker_respects_step_budget_and_empty_history() {
-        let spec = SequentialSpec::new(0u64, register_step);
-        assert_eq!(
-            check_linearizability(&[], &spec, 0),
-            LinearizabilityVerdict::Linearizable {
-                witness_order: Vec::new()
-            }
-        );
-        let history = vec![
-            write_op(1, 0, 10, 1),
-            write_op(2, 0, 10, 2),
-            read_op(3, 11, 15, 99),
-        ];
-        assert_eq!(
-            check_linearizability(&history, &spec, 1),
-            LinearizabilityVerdict::BudgetExhausted
-        );
-    }
-
-    #[test]
-    fn jepsen_asymmetric_partition_schedule_is_deterministic_across_identical_seeds() {
-        let config = JepsenChaosConfig {
-            node_count: 5,
-            duration_ns: 12_000_000_000,
-            epoch_count: 6,
-            asymmetric_link_drop_bps: 3_500,
-            max_clock_skew_ns: 25_000_000,
-            drop_bps: 1_000,
-            reorder_bps: 2_000,
-            duplicate_bps: 1_000,
-            max_reorder_delay_ns: 15_000_000,
-            max_crash_windows: 4,
-            min_crash_duration_ns: 250_000_000,
-            max_crash_duration_ns: 1_000_000_000,
-        };
-        let seed = 0xCAFE_BABE_1234_5678;
-        let sched_a = JepsenChaosSchedule::generate(seed, config.clone());
-        let sched_b = JepsenChaosSchedule::generate(seed, config.clone());
-        assert_eq!(sched_a, sched_b);
-        assert_ne!(
-            sched_a,
-            JepsenChaosSchedule::generate(seed.wrapping_add(1), config.clone())
-        );
-        assert!(sched_a.has_asymmetric_partition());
-        assert_eq!(sched_a.clock_skew_ns.len(), config.node_count);
-        for &skew in &sched_a.clock_skew_ns {
-            assert!(skew.unsigned_abs() <= config.max_clock_skew_ns.unsigned_abs());
-        }
-        let sample = |sched: &JepsenChaosSchedule| -> Vec<ScheduledPacket> {
-            let mut rng = DetRng::from_seed(seed ^ 0x55AA_55AA);
-            (0..25u64)
-                .map(|s| {
-                    let from = (s as usize) % config.node_count;
-                    sched.inject_message_fault(
-                        from,
-                        (from + 1) % config.node_count,
-                        s.saturating_mul(400_000_000),
-                        5_000_000,
-                        &mut rng,
-                    )
-                })
-                .collect()
-        };
-        assert_eq!(sample(&sched_a), sample(&sched_b));
-    }
-}
+#[path = "jepsen_linearizability_tests.rs"]
+mod tests;

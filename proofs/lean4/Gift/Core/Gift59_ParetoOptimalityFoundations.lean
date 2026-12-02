@@ -1,9 +1,19 @@
 -- SPDX-License-Identifier: MPL-2.0
--- Scope Note (Honest Boundary): Axiomatized design-space partial-order model over explicit
--- lower-bound predicates; not an empirical benchmark or mechanized proof of the Rust compiler.
 -- @spec(SPEC-M8) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
--- Gift59: Multi-Objective Pareto Optimality & Universal Infinite-Space Global Frontier
--- (O1..O8, ADR-067 P-1, Laws #1..#5).
+/-!
+# Gift59: Multi-Objective Pareto Optimality & Feasible-Region Frontier
+
+`[Evidence: T1 Abstract Model]`
+
+Formalizes multi-objective Pareto dominance, strictly positive weighted-sum scalarization,
+and an abstract design-space model (`O1..O8`, `ADR-067 P-1`, `Laws #1..#5`).
+
+## Scope and Non-Goals
+* This module establishes a **non-dominated frontier strictly under the given axiomatized
+  feasible-region constraints** (`PhysicalBounds` and `IsPhysicallyFeasible`).
+* It does **not** constitute an empirical benchmark, a runtime performance measurement, or a
+  universal optimality claim detached from empirical benchmarks and compiler implementation.
+-/
 
 namespace Gift.Pareto
 

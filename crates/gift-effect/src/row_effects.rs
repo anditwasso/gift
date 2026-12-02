@@ -49,6 +49,7 @@ pub enum ExecutionContext {
 }
 
 impl ExecutionContext {
+    /// Returns `true` if this execution context permits suspending/CPS effects.
     #[must_use]
     pub const fn allows_cps(self) -> bool {
         matches!(self, Self::CpsAllowed)
@@ -78,6 +79,7 @@ pub enum EffectRowError {
 }
 
 impl EffectRowError {
+    /// Maps this effect-row error to its canonical compiler [`DiagCode`].
     #[must_use]
     pub const fn diag_code(&self) -> DiagCode {
         match self {
@@ -142,6 +144,7 @@ pub struct EffectRow {
 }
 
 impl EffectRow {
+    /// Returns an empty, closed (pure) [`EffectRow`].
     #[must_use]
     pub const fn pure() -> Self {
         Self {
@@ -149,6 +152,8 @@ impl EffectRow {
             tail: None,
         }
     }
+
+    /// Constructs a closed [`EffectRow`] containing `effects` and no tail variable.
     #[must_use]
     pub fn closed<I: IntoIterator<Item = S>, S: Into<String>>(effects: I) -> Self {
         Self {
@@ -156,6 +161,8 @@ impl EffectRow {
             tail: None,
         }
     }
+
+    /// Constructs an open [`EffectRow`] containing `effects` and polymorphic `tail`.
     #[must_use]
     pub fn open<I: IntoIterator<Item = S>, S: Into<String>>(
         effects: I,
@@ -166,26 +173,42 @@ impl EffectRow {
             tail: Some(tail.into()),
         }
     }
+
+    /// Returns `true` if this row has no effects and no open tail variable.
     #[must_use]
     pub fn is_pure(&self) -> bool {
         self.effects.is_empty() && self.tail.is_none()
     }
+
+    /// Returns `true` if this row has no open tail variable.
     #[must_use]
     pub const fn is_closed(&self) -> bool {
         self.tail.is_none()
     }
+
+    /// Returns `true` if this row carries an open tail variable.
     #[must_use]
     pub const fn is_open(&self) -> bool {
         self.tail.is_some()
     }
+
+    /// Returns `true` if `effect` is explicitly listed in this row.
     #[must_use]
     pub fn contains(&self, effect: &str) -> bool {
         self.effects.contains(effect)
     }
+
+    /// Inserts `effect` into this row's concrete effect set.
     pub fn insert(&mut self, effect: impl Into<String>) {
         self.effects.insert(effect.into());
     }
 
+    /// Returns the union of `self` and `other`, unifying compatible row tails.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EffectRowError::ConflictingRowTails`] if both rows have distinct open tail
+    /// variables.
     pub fn union(&self, other: &Self) -> Result<Self, EffectRowError> {
         let tail = match (&self.tail, &other.tail) {
             (None, None) => None,
@@ -203,6 +226,7 @@ impl EffectRow {
         Ok(Self { effects, tail })
     }
 
+    /// Substitutes tail variable `var` with `replacement` when `self.tail` matches `var`.
     #[must_use]
     pub fn substitute_tail(&self, var: &str, replacement: &Self) -> Self {
         if self.tail.as_deref() != Some(var) {
@@ -225,6 +249,7 @@ pub struct EffectHandler {
 }
 
 impl EffectHandler {
+    /// Constructs a handler that discharges `effects` without introducing new effects.
     #[must_use]
     pub fn discharging<I: IntoIterator<Item = S>, S: Into<String>>(effects: I) -> Self {
         Self {
@@ -232,11 +257,20 @@ impl EffectHandler {
             introduced: EffectRow::pure(),
         }
     }
+
+    /// Attaches an `introduced` effect row to this handler and returns the updated handler.
     #[must_use]
     pub fn with_introduced(mut self, introduced: EffectRow) -> Self {
         self.introduced = introduced;
         self
     }
+
+    /// Composes `self` with `other`, combining handled effects and taking the union of introduced rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EffectRowError::ConflictingRowTails`] if the introduced rows of `self` and
+    /// `other` have distinct open tail variables.
     pub fn compose(&self, other: &Self) -> Result<Self, EffectRowError> {
         let mut handled = self.handled.clone();
         handled.extend(other.handled.iter().cloned());
@@ -248,6 +282,11 @@ impl EffectHandler {
 }
 
 /// Discharges effects handled by `handler` from `body`, then composes `handler.introduced`.
+///
+/// # Errors
+///
+/// Returns [`EffectRowError::ConflictingRowTails`] if `body` and `handler.introduced` have
+/// distinct open tail variables.
 pub fn discharge_handler(
     body: &EffectRow,
     handler: &EffectHandler,
@@ -260,6 +299,12 @@ pub fn discharge_handler(
 }
 
 /// Checks covariant subeffecting `actual ⊑ allowed` (`spec/02` §2.2).
+///
+/// # Errors
+///
+/// Returns [`EffectRowError::UnhandledEffects`] if `actual` contains effects absent from
+/// `allowed`, or [`EffectRowError::RowTailMismatch`] if an open tail in `actual` is not
+/// matched by `allowed`.
 pub fn subeffect_check(actual: &EffectRow, allowed: &EffectRow) -> Result<(), EffectRowError> {
     let missing = diff_set(&actual.effects, &allowed.effects);
     if !missing.is_empty() {
@@ -284,6 +329,11 @@ pub fn is_cps_effect(effect_name: &str) -> bool {
 }
 
 /// Enforces the CPS boundary, rejecting `E-EFF-CPS-IN-NONCPS` in non-CPS contexts.
+///
+/// # Errors
+///
+/// Returns [`EffectRowError::CpsInNonCps`] if `context` forbids CPS effects and `row`
+/// contains a suspending/CPS effect or an open tail variable.
 pub fn check_cps_boundary(
     row: &EffectRow,
     context: ExecutionContext,
@@ -291,7 +341,12 @@ pub fn check_cps_boundary(
     check_cps_boundary_with_custom(row, context, &BTreeSet::new())
 }
 
-/// Variant of [`check_cps_boundary`] additionally treating `extra_cps_effects` as CPS.
+/// Checks the CPS boundary while additionally treating `extra_cps_effects` as CPS effects.
+///
+/// # Errors
+///
+/// Returns [`EffectRowError::CpsInNonCps`] if `context` forbids CPS effects and `row`
+/// contains a built-in or custom CPS effect or an open tail variable.
 pub fn check_cps_boundary_with_custom(
     row: &EffectRow,
     context: ExecutionContext,
@@ -318,150 +373,5 @@ pub fn check_cps_boundary_with_custom(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn handler_discharge_with_composed_handlers() {
-        let body = EffectRow::open(["Db", "Clock", "Net", "Log"], "r");
-        let combined = EffectHandler::discharging(["Db"])
-            .compose(
-                &EffectHandler::discharging(["Net", "Clock"])
-                    .with_introduced(EffectRow::closed(["Metrics"])),
-            )
-            .expect("compose handlers");
-        let after = discharge_handler(&body, &combined).expect("discharge");
-        assert_eq!(after, EffectRow::open(["Log", "Metrics"], "r"));
-        for removed in ["Db", "Net", "Clock"] {
-            assert!(!after.contains(removed));
-        }
-        for kept in ["Log", "Metrics"] {
-            assert!(after.contains(kept));
-        }
-    }
-
-    #[test]
-    fn row_composition_and_tail_substitution() {
-        let r1 = EffectRow::open(["Db"], "e");
-        let composed = r1
-            .union(&EffectRow::closed(["Log"]))
-            .expect("open + closed");
-        assert_eq!(composed, EffectRow::open(["Db", "Log"], "e"));
-        assert_eq!(
-            r1.union(&EffectRow::open(["Clock"], "e"))
-                .expect("same tail"),
-            EffectRow::open(["Db", "Clock"], "e")
-        );
-        assert_eq!(
-            r1.union(&EffectRow::open(["Net"], "f")),
-            Err(EffectRowError::ConflictingRowTails {
-                lhs: "e".to_owned(),
-                rhs: "f".to_owned()
-            })
-        );
-        let instantiated = composed.substitute_tail("e", &EffectRow::closed(["Metrics"]));
-        assert!(instantiated.is_closed());
-        assert_eq!(instantiated, EffectRow::closed(["Db", "Log", "Metrics"]));
-    }
-
-    #[test]
-    fn subeffect_check_closed_and_open_rows() {
-        let (pure, db, db_log) = (
-            EffectRow::pure(),
-            EffectRow::closed(["Db"]),
-            EffectRow::closed(["Db", "Log"]),
-        );
-        let (db_e, db_log_e, db_f) = (
-            EffectRow::open(["Db"], "e"),
-            EffectRow::open(["Db", "Log"], "e"),
-            EffectRow::open(["Db"], "f"),
-        );
-        for (a, b) in [
-            (&pure, &db_log),
-            (&db, &db_log),
-            (&db, &db_e),
-            (&db_e, &db_log_e),
-        ] {
-            assert!(subeffect_check(a, b).is_ok());
-        }
-        assert_eq!(
-            subeffect_check(&db_log, &db),
-            Err(EffectRowError::UnhandledEffects {
-                missing: BTreeSet::from(["Log".to_owned()])
-            })
-        );
-        assert_eq!(
-            subeffect_check(&db_e, &db_log),
-            Err(EffectRowError::RowTailMismatch {
-                actual_tail: Some("e".to_owned()),
-                allowed_tail: None
-            })
-        );
-        assert_eq!(
-            subeffect_check(&db_e, &db_f),
-            Err(EffectRowError::RowTailMismatch {
-                actual_tail: Some("e".to_owned()),
-                allowed_tail: Some("f".to_owned())
-            })
-        );
-    }
-
-    #[test]
-    fn cps_boundary_rejects_e_eff_cps_in_noncps() {
-        let sync_row = EffectRow::closed(["State", "Log"]);
-        let cps_row = EffectRow::closed(["State", "Suspend", "IoFlight"]);
-        let open_row = EffectRow::open(["State"], "e");
-
-        for ctx in [
-            ExecutionContext::ZoneA,
-            ExecutionContext::NonCpsSync,
-            ExecutionContext::SecretExposeScoped,
-        ] {
-            assert!(check_cps_boundary(&sync_row, ctx).is_ok());
-        }
-        for row in [&cps_row, &open_row] {
-            assert!(check_cps_boundary(row, ExecutionContext::CpsAllowed).is_ok());
-        }
-        assert_eq!(
-            check_cps_boundary(&cps_row, ExecutionContext::ZoneA).unwrap_err(),
-            EffectRowError::CpsInNonCps {
-                code: E_EFF_CPS_IN_NONCPS,
-                context: ExecutionContext::ZoneA,
-                offending_effects: BTreeSet::from(["IoFlight".to_owned(), "Suspend".to_owned()]),
-                open_tail: None,
-            }
-        );
-        assert!(matches!(
-            check_cps_boundary(&cps_row, ExecutionContext::NonCpsSync).unwrap_err(),
-            EffectRowError::CpsInNonCps {
-                code: E_EFF_CPS_IN_NONCPS,
-                context: ExecutionContext::NonCpsSync,
-                ..
-            }
-        ));
-        assert_eq!(
-            check_cps_boundary(&cps_row, ExecutionContext::SecretExposeScoped)
-                .unwrap_err()
-                .diag_code(),
-            DiagCode::ESecExposeCps
-        );
-        assert_eq!(
-            check_cps_boundary(&open_row, ExecutionContext::ZoneA).unwrap_err(),
-            EffectRowError::CpsInNonCps {
-                code: E_EFF_CPS_IN_NONCPS,
-                context: ExecutionContext::ZoneA,
-                offending_effects: BTreeSet::new(),
-                open_tail: Some("e".to_owned()),
-            }
-        );
-        let custom_set = BTreeSet::from(["DbTxnSuspend".to_owned()]);
-        assert!(
-            check_cps_boundary_with_custom(
-                &EffectRow::closed(["DbTxnSuspend"]),
-                ExecutionContext::NonCpsSync,
-                &custom_set
-            )
-            .is_err()
-        );
-    }
-}
+#[path = "row_effects_tests.rs"]
+mod tests;

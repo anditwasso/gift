@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "source_root": "/working_dir/c_b3247c47b179469f/clean_spec_v1",
-  "generated_at_utc": "2026-11-30T13:46:32Z",
-  "total_files": 25,
-  "total_bytes": 397595,
-  "bundle_sha256": "7c98b33181790c93c4c36839575aef15eab0120f30397597d3f02b6f4d71b43f",
+  "source_root": "spec",
+  "generated_at_utc": "2026-12-01T16:34:40Z",
+  "total_files": 32,
+  "total_bytes": 875139,
+  "bundle_sha256": "543c25faffba659d8e1f67b1467527138d23cdb2748358e10ae19210491171b5",
   "adaptations": [
     {
       "path": "machine/check_clean_spec.py",
@@ -14,58 +14,83 @@
   "files": [
     {
       "path": "00_CONSTITUTION_AND_BOUNDARIES.md",
-      "bytes": 22473,
-      "sha256": "9da8c690f2f8fe264a1c4173fab2fe3733e7d8ce714db52c81557994cf7be4df"
+      "bytes": 34957,
+      "sha256": "8d4749e17e8f4f48bc80f56bee39ae51c48c34a7f63e68f76ba9d79675681024"
+    },
+    {
+      "path": "01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md",
+      "bytes": 51696,
+      "sha256": "26c0343a8eb9f313e715f557bafdf3fdfb09b6c4a94ca7fbaabef28c1c44c168"
     },
     {
       "path": "01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
-      "bytes": 22238,
-      "sha256": "4a9b35402e37086cf8f89ed1c980e60c86e2a6e35f75ede36e8394627883e657"
+      "bytes": 34478,
+      "sha256": "09334ee26d27286acacbb7e920c468b51377b0a99f41b0f0a3b6202d81a6b57d"
+    },
+    {
+      "path": "02_OPERATIONAL_AND_COST_SEMANTICS.md",
+      "bytes": 27345,
+      "sha256": "d30b97c23f8836251b32cf46ae11f7029fcc91b3d727d2fbdba8b8c9e9519b51"
     },
     {
       "path": "02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md",
-      "bytes": 18060,
-      "sha256": "2bd0b50337146a647f036876a55ec7e84a23314ac3c123bb8569f9480584a76a"
+      "bytes": 28507,
+      "sha256": "ce3b1861d58ab0cccd7a61d264cda618853cb2fccfed48f67885d6d2e6c7f191"
+    },
+    {
+      "path": "03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md",
+      "bytes": 35898,
+      "sha256": "9d4db6f5a63eecc0b67a38aa228fc5ef3dfd383588354f854a27863f59e3f34e"
     },
     {
       "path": "03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md",
-      "bytes": 17200,
-      "sha256": "95a0641e66e825a59cc9a6c2ab3d805eb3a7be45929b5a1f123dc6edcb3da2d5"
+      "bytes": 28180,
+      "sha256": "47604ed15666837c5a748bbbb66e486fd62c7777c7efa1c36a28576e77e8f946"
+    },
+    {
+      "path": "04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md",
+      "bytes": 36312,
+      "sha256": "6fad5f268c5dce1e7d352e9935f379228f139845710bbd54fae9d43af26cca2e"
     },
     {
       "path": "04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md",
-      "bytes": 12689,
-      "sha256": "05732974649c17a3c074113c87b8b8b363fcf8c3cd02006d9add23e39c9794f5"
+      "bytes": 24168,
+      "sha256": "f4d9d5e8b522465f2c4ac4f3c274ea83ea5e8e70c52bd621edc4744793cb4128"
     },
     {
       "path": "05_DIRECT_IR_BACKENDS_AND_ABI.md",
-      "bytes": 12373,
-      "sha256": "b456d04040a6a27b7adaf82f442c463b05b63ccf4761b6668de43acee3f33129"
+      "bytes": 30446,
+      "sha256": "d56ca723e3af8b960ed29e32217e00e556479eedeca3568bbd8e22bbe945a4f5"
     },
     {
       "path": "06_VERIFICATION_AND_WALL2_TCB.md",
-      "bytes": 13089,
-      "sha256": "d3c32344b36d9a65473d79bd830ea777f8e3b86972ee425489baad85dd4f08da"
+      "bytes": 26880,
+      "sha256": "75cd2b7d89e7fcab2fa9eb9e6db07cb9a848daff4c7a02d2820df23f5979c2fb"
     },
     {
       "path": "07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md",
-      "bytes": 12903,
-      "sha256": "ed38f9578dec9d864626c353353d74ac1eb24a661985866c17a76041764f8a61"
+      "bytes": 29222,
+      "sha256": "b1412beffbee8b68a63d608bf0fd6029941e986c46326f3ab79ae83ea10f24e0"
     },
     {
       "path": "08_TOOLCHAIN_TESTING_LSP_AND_PKG.md",
-      "bytes": 9165,
-      "sha256": "76cae2b8c59f1070c8028a8cb68be6c50d5792e616e55c7e8e843f13521830be"
+      "bytes": 19960,
+      "sha256": "024cf90bb5a35cd069cc34bcc49c7b5e096d32b5074458278a3d283a697bf34d"
     },
     {
       "path": "09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md",
-      "bytes": 13062,
-      "sha256": "31ac924ad09f766d5893a4e1a6cf311d6547ba2dbef57439a5d185c0830e9a2f"
+      "bytes": 15053,
+      "sha256": "248614db7d3d27359dd53982e60671b30db52e14f9ebafc17486f5867d45b9f8"
+    },
+    {
+      "path": "README.md",
+      "bytes": 9920,
+      "sha256": "9beca1b8430771e1b3d140197cb20636975d0fcb50c9383306bd7acd878c3934"
     },
     {
       "path": "appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md",
-      "bytes": 6368,
-      "sha256": "b00d1ff7332f1fca2c2587acf8b2deacd7e8104f40cab799aa3683e8c66a7aa6"
+      "bytes": 18617,
+      "sha256": "4c14f991082620b6e16149b151af95d49b350c4dc87c7846df2bbabe67ce29be"
     },
     {
       "path": "appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md",
@@ -74,18 +99,23 @@
     },
     {
       "path": "appendices/C_REPO_REALITY_DELTA_94D27B90.md",
-      "bytes": 3978,
-      "sha256": "2f1448c5a19c108b7ac715a8edd90361199ce0f4d1480133cefeb019db2e10ee"
+      "bytes": 6264,
+      "sha256": "e7b369993bd262214256e67f4f859a4139dcbe564a667d8c468094a74749f359"
+    },
+    {
+      "path": "causal_quadruple.schema.json",
+      "bytes": 20714,
+      "sha256": "f4f399ca2501d35d6c664164c8095a31987d981f0ae971c5437d5598d2a47a1e"
     },
     {
       "path": "machine/check_clean_spec.py",
-      "bytes": 21117,
-      "sha256": "306adb4550655de2c789c45cd0f33d1a66d194482dd524aa1291f3ff7605d81e"
+      "bytes": 20770,
+      "sha256": "014d8b3e2c1b8103a808747c187550070968bb2764478d682ce5e5cb97f7350c"
     },
     {
       "path": "machine/diagnostics_v1.json",
-      "bytes": 16774,
-      "sha256": "f7e409b541f2abbb54c83d9c825682ed9ab65c340ac1a17a54f4e8ac8d9eba78"
+      "bytes": 19408,
+      "sha256": "79947ae123fff7831a1503fdc45fa15b5cd5c4242022c3fe61dc370cee9222e9"
     },
     {
       "path": "machine/grammar_21word.ebnf",
@@ -94,8 +124,8 @@
     },
     {
       "path": "machine/proof_registry_v1.json",
-      "bytes": 25091,
-      "sha256": "89ba81f1609e6f7b1bbdbf75206d9076641ee670ef36842eb08ac78b554c557e"
+      "bytes": 25942,
+      "sha256": "96f335233443ff2f1259ae516392590300faeb857a612e8a018f9b7ce5b023b1"
     },
     {
       "path": "machine/redteam_64_manifest.json",
@@ -136,6 +166,12 @@
       "path": "machine/wire_protocols_v1.json",
       "bytes": 21384,
       "sha256": "4ccae587ed086aeb8f179da10fe97d74460be22cf98e52a74aaf5eb882f469b5"
+    },
+    {
+      "path": "rust2024_zone_abc_matrix.json",
+      "bytes": 159387,
+      "sha256": "c46542b7cde63c8d0243772b9f9b4a264daf5167d5855555ceff06f7d6e0370f"
     }
-  ]
+  ],
+  "file_count": 32
 }

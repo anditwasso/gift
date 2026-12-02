@@ -1,0 +1,31 @@
+%% Source: ARCHITECTURE.md + Cargo.toml + scripts/check_tcb_sloc.py
+flowchart TB
+    subgraph PROD["Production Source Plane (Measured Post-rustfmt SLOC)"]
+        direction LR
+        W1_SRC["crates/gift-*/src/**<br/>Compiler, IR, Runtime &amp; Tooling<br/>Zero Inline #[cfg(test)] Modules"]
+        W2_SRC["tcb/gift-*/src/**<br/>#![no_std] · #![forbid(unsafe_code)]<br/>Hard TCB SLOC Budgets Enforced"]
+    end
+
+    subgraph VERIFY["Physically Separated Verification &amp; Example Planes"]
+        direction LR
+        INT_TEST["crates/*/tests/**<br/>Integration, Property, Fuzz<br/>&amp; Differential Oracle Suites"]
+        NEG_FIX["tests/fixtures/**<br/>Negative Parse/Type/TCB Rejection<br/>&amp; 1-Bit Tamper Stress Corpora"]
+        EXAMP["examples/v1_showcase/**<br/>7 Runnable End-to-End Positive<br/>User Showcases (CI Executed)"]
+    end
+
+    GATE["CI Hygiene &amp; SLOC Gate<br/>cargo fmt --check · check_tcb_sloc.py<br/>Blocks Inline Test Bloat in Production Crates"]
+
+    INT_TEST -->|"Exercises Public API Only"| W1_SRC
+    INT_TEST -->|"Exercises Public API Only"| W2_SRC
+    NEG_FIX -->|"Asserts Fail-Closed Rejection"| W2_SRC
+    EXAMP -->|"Compiles &amp; Runs End-to-End"| W1_SRC
+    W1_SRC --> GATE
+    W2_SRC --> GATE
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+
+    class W2_SRC,GATE zoneA
+    class W1_SRC,EXAMP zoneB
+    class INT_TEST,NEG_FIX zoneC

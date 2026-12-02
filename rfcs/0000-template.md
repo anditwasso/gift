@@ -86,4 +86,4 @@ Explain the proposal clearly with minimal valid Gift examples showing before-and
 
 - Open questions to resolve before FCP.
 - Name the actual consumer, the positive and negative acceptance cases, and the observable evidence needed for closure. Where deployment is part of the claim, state the production feedback and observation window.
-- Concrete closure steps across [`spec/`](../spec/README.md), [`docs/adr/`](../docs/adr/README.md), `proofs/lean4/`, Rust crates, [`PROJECT_STATUS.md`](../PROJECT_STATUS.md), [`OPEN_GAPS.md`](../OPEN_GAPS.md), `just docs-sync`, and `just wave0-gate`.
+- Concrete closure steps across [`spec/`](../spec/README.md), [`docs/adr/`](../docs/adr/README.md), `proofs/lean4/`, Rust crates, [`PROJECT_STATUS.md`](../PROJECT_STATUS.md), [`OPEN_GAPS.md`](../OPEN_GAPS.md), `just docs-sync`, and `just gates`.

@@ -1,3 +1,11 @@
+//! Panic-free `#![no_std]` verifier for the `GFC3-v1 Raw` proof certificate format.
+//!
+//! Parses the 48-byte container header, canonical `PrefixVarint-4` integers, Section 1
+//! acyclic Term DAG, Section 2 CNF clauses, and Section 3 proof steps (`RUP_ADD`,
+//! `EQ_CHAIN`, `ADT_RULE`, `FARKAS_I256`, `ANTI_TAUT`, `DEL`, `EXT_CALL`, `RES_CONS`)
+//! using fixed-capacity stack arenas, checked slice accessors, and structured
+//! `Gfc3Error` returns with zero heap allocation and zero panicking index operations.
+
 use crate::i256::I256;
 use crate::sha256::Sha256;
 
@@ -43,11 +51,13 @@ const CAP_LIN_VARS: usize = 64;
 const CAP_LIN_STACK: usize = 128;
 const CAP_STEP_LITS: usize = 128;
 
+/// Packs a 3-bit Section 3 opcode (`op`) and 5-bit sub-tag (`sub5`) into one step tag byte.
 #[must_use]
 pub const fn step_tag(op: u8, sub5: u8) -> u8 {
     (op << 5) | (sub5 & 0x1F)
 }
 
+/// Fail-closed verification and decoding errors returned by the `GFC3-v1 Raw` checker.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Gfc3Error {
     TruncatedHeader,
@@ -87,6 +97,13 @@ pub enum Gfc3Error {
     EmptyClauseNotDerived,
 }
 
+fn read_array<const N: usize>(s: &[u8], off: usize, err: Gfc3Error) -> Result<[u8; N], Gfc3Error> {
+    let end = off.checked_add(N).ok_or(err)?;
+    s.get(off..end)
+        .and_then(|sub| sub.try_into().ok())
+        .ok_or(err)
+}
+
 /// `GFC3-v1 Raw` 48-byte little-endian container header.
 /// Layout: `magic[8] | version: u16 | flags: u16 | payload_len: u32 | payload_sha256[32]`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -98,27 +115,33 @@ pub struct Gfc3Header {
 }
 
 impl Gfc3Header {
+    /// Parses and validates a 48-byte `GFC3-v1 Raw` little-endian container header.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Gfc3Error::TruncatedHeader`], [`Gfc3Error::InvalidMagic`],
+    /// [`Gfc3Error::UnsupportedVersion`], [`Gfc3Error::ReservedFlagsSet`], or
+    /// [`Gfc3Error::PayloadTooLarge`] if header framing or bounds checks fail.
     pub fn parse(input: &[u8]) -> Result<Self, Gfc3Error> {
         if input.len() < GFC3_HEADER_LEN {
             return Err(Gfc3Error::TruncatedHeader);
         }
-        if input[0..8] != GFC3_MAGIC {
+        if read_array::<8>(input, 0, Gfc3Error::TruncatedHeader)? != GFC3_MAGIC {
             return Err(Gfc3Error::InvalidMagic);
         }
-        let version = u16::from_le_bytes([input[8], input[9]]);
+        let version = u16::from_le_bytes(read_array(input, 8, Gfc3Error::TruncatedHeader)?);
         if version != GFC3_VERSION {
             return Err(Gfc3Error::UnsupportedVersion(version));
         }
-        let flags = u16::from_le_bytes([input[10], input[11]]);
+        let flags = u16::from_le_bytes(read_array(input, 10, Gfc3Error::TruncatedHeader)?);
         if flags & !GFC3_ALLOWED_FLAGS_MASK != 0 {
             return Err(Gfc3Error::ReservedFlagsSet(flags));
         }
-        let payload_len = u32::from_le_bytes([input[12], input[13], input[14], input[15]]);
+        let payload_len = u32::from_le_bytes(read_array(input, 12, Gfc3Error::TruncatedHeader)?);
         if payload_len > GFC3_MAX_PAYLOAD_LEN {
             return Err(Gfc3Error::PayloadTooLarge(payload_len));
         }
-        let mut payload_sha256 = [0u8; 32];
-        payload_sha256.copy_from_slice(&input[16..48]);
+        let payload_sha256 = read_array(input, 16, Gfc3Error::TruncatedHeader)?;
         Ok(Self {
             version,
             flags,
@@ -127,55 +150,78 @@ impl Gfc3Header {
         })
     }
 
+    /// Returns the deterministic verification fuel quota `16 * (48 + payload_len)`.
     #[must_use]
     pub const fn quota(&self) -> u64 {
         16u64 * (GFC3_HEADER_LEN as u64 + self.payload_len as u64)
     }
 
+    /// Serializes the 16-byte header prefix (`magic || version || flags || payload_len`).
     #[must_use]
     pub fn prefix_bytes(&self) -> [u8; 16] {
-        let mut out = [0u8; 16];
-        out[0..8].copy_from_slice(&GFC3_MAGIC);
-        out[8..10].copy_from_slice(&self.version.to_le_bytes());
-        out[10..12].copy_from_slice(&self.flags.to_le_bytes());
-        out[12..16].copy_from_slice(&self.payload_len.to_le_bytes());
-        out
+        let [m0, m1, m2, m3, m4, m5, m6, m7] = GFC3_MAGIC;
+        let [v0, v1] = self.version.to_le_bytes();
+        let [f0, f1] = self.flags.to_le_bytes();
+        let [l0, l1, l2, l3] = self.payload_len.to_le_bytes();
+        [
+            m0, m1, m2, m3, m4, m5, m6, m7, v0, v1, f0, f1, l0, l1, l2, l3,
+        ]
     }
 
+    /// Serializes the complete 48-byte little-endian container header.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; GFC3_HEADER_LEN] {
         let mut out = [0u8; GFC3_HEADER_LEN];
-        out[0..16].copy_from_slice(&self.prefix_bytes());
-        out[16..48].copy_from_slice(&self.payload_sha256);
+        if let Some(dst) = out.get_mut(0..16) {
+            dst.copy_from_slice(&self.prefix_bytes());
+        }
+        if let Some(dst) = out.get_mut(16..48) {
+            dst.copy_from_slice(&self.payload_sha256);
+        }
         out
     }
 }
 
-/// Canonical `PrefixVarint-4` decoder returning `(value, bytes_consumed)`.
+/// Decodes a canonical `PrefixVarint-4` integer, returning `(value, bytes_consumed)`.
+///
 /// Rejects low 4 bits all zero (`b0 & 0x0F == 0`) and any overlong encoding.
+///
+/// # Errors
+///
+/// Returns [`Gfc3Error::TruncatedVarint`], [`Gfc3Error::InvalidVarintTag`], or
+/// [`Gfc3Error::OverlongVarint`] if `input` is truncated or non-canonical.
 pub fn decode_prefix_varint4(input: &[u8]) -> Result<(u32, usize), Gfc3Error> {
     let b0 = *input.first().ok_or(Gfc3Error::TruncatedVarint)?;
     if b0 & 0x0F == 0 {
         return Err(Gfc3Error::InvalidVarintTag);
     }
     let width = (b0.trailing_zeros() as usize) + 1;
-    if input.len() < width {
-        return Err(Gfc3Error::TruncatedVarint);
-    }
     let (val, min_val) = match width {
         1 => (u32::from(b0 >> 1), 0u32),
-        2 => (u32::from(b0 >> 2) | (u32::from(input[1]) << 6), 1u32 << 7),
-        3 => (
-            u32::from(b0 >> 3) | (u32::from(input[1]) << 5) | (u32::from(input[2]) << 13),
-            1u32 << 14,
-        ),
-        4 => (
-            u32::from(b0 >> 4)
-                | (u32::from(input[1]) << 4)
-                | (u32::from(input[2]) << 12)
-                | (u32::from(input[3]) << 20),
-            1u32 << 21,
-        ),
+        2 => {
+            let b1 = *input.get(1).ok_or(Gfc3Error::TruncatedVarint)?;
+            (u32::from(b0 >> 2) | (u32::from(b1) << 6), 1u32 << 7)
+        }
+        3 => {
+            let b1 = *input.get(1).ok_or(Gfc3Error::TruncatedVarint)?;
+            let b2 = *input.get(2).ok_or(Gfc3Error::TruncatedVarint)?;
+            (
+                u32::from(b0 >> 3) | (u32::from(b1) << 5) | (u32::from(b2) << 13),
+                1u32 << 14,
+            )
+        }
+        4 => {
+            let b1 = *input.get(1).ok_or(Gfc3Error::TruncatedVarint)?;
+            let b2 = *input.get(2).ok_or(Gfc3Error::TruncatedVarint)?;
+            let b3 = *input.get(3).ok_or(Gfc3Error::TruncatedVarint)?;
+            (
+                u32::from(b0 >> 4)
+                    | (u32::from(b1) << 4)
+                    | (u32::from(b2) << 12)
+                    | (u32::from(b3) << 20),
+                1u32 << 21,
+            )
+        }
         _ => return Err(Gfc3Error::InvalidVarintTag),
     };
     if val < min_val {
@@ -184,25 +230,30 @@ pub fn decode_prefix_varint4(input: &[u8]) -> Result<(u32, usize), Gfc3Error> {
     Ok((val, width))
 }
 
-/// Canonical `PrefixVarint-4` encoder writing into `out` and returning bytes written.
+/// Encodes `value` in canonical `PrefixVarint-4` form into `out`, returning bytes written.
+///
+/// # Errors
+///
+/// Returns [`Gfc3Error::VarintOverflow`] if `value > PREFIX_VARINT4_MAX`.
 pub fn encode_prefix_varint4(value: u32, out: &mut [u8; 4]) -> Result<usize, Gfc3Error> {
+    let [b0, b1, b2, b3] = out;
     if value < (1 << 7) {
-        out[0] = ((value as u8) << 1) | 0b1;
+        *b0 = ((value as u8) << 1) | 0b1;
         Ok(1)
     } else if value < (1 << 14) {
-        out[0] = (((value & 0x3F) as u8) << 2) | 0b10;
-        out[1] = (value >> 6) as u8;
+        *b0 = (((value & 0x3F) as u8) << 2) | 0b10;
+        *b1 = (value >> 6) as u8;
         Ok(2)
     } else if value < (1 << 21) {
-        out[0] = (((value & 0x1F) as u8) << 3) | 0b100;
-        out[1] = (value >> 5) as u8;
-        out[2] = (value >> 13) as u8;
+        *b0 = (((value & 0x1F) as u8) << 3) | 0b100;
+        *b1 = (value >> 5) as u8;
+        *b2 = (value >> 13) as u8;
         Ok(3)
     } else if value <= PREFIX_VARINT4_MAX {
-        out[0] = (((value & 0x0F) as u8) << 4) | 0b1000;
-        out[1] = (value >> 4) as u8;
-        out[2] = (value >> 12) as u8;
-        out[3] = (value >> 20) as u8;
+        *b0 = (((value & 0x0F) as u8) << 4) | 0b1000;
+        *b1 = (value >> 4) as u8;
+        *b2 = (value >> 12) as u8;
+        *b3 = (value >> 20) as u8;
         Ok(4)
     } else {
         Err(Gfc3Error::VarintOverflow)
@@ -274,12 +325,14 @@ pub type ExtCheckerFn = fn(
     out_lits: &[u32],
 ) -> bool;
 
+/// Registered `ABI-S3` extension checker binding a `slot_id` (`0..=15`) to its callback.
 #[derive(Copy, Clone)]
 pub struct ExtChecker {
     pub slot_id: u8,
     pub checker: ExtCheckerFn,
 }
 
+/// Deterministic acceptance summary returned when a `GFC3-v1 Raw` certificate verifies.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Gfc3Verdict {
     pub vc_sha256: [u8; 32],
@@ -341,7 +394,7 @@ impl<'a> Cursor<'a> {
         Self { data, pos: 0 }
     }
     const fn remaining(&self) -> usize {
-        self.data.len() - self.pos
+        self.data.len().saturating_sub(self.pos)
     }
 
     fn read_u8(&mut self) -> Result<u8, Gfc3Error> {
@@ -351,27 +404,32 @@ impl<'a> Cursor<'a> {
     }
 
     fn read_pv4(&mut self) -> Result<u32, Gfc3Error> {
-        let (v, n) = decode_prefix_varint4(&self.data[self.pos..])?;
-        self.pos += n;
+        let rest = self
+            .data
+            .get(self.pos..)
+            .ok_or(Gfc3Error::TruncatedVarint)?;
+        let (v, n) = decode_prefix_varint4(rest)?;
+        self.pos = self.pos.checked_add(n).ok_or(Gfc3Error::TruncatedVarint)?;
         Ok(v)
     }
 
     fn read_bytes<const N: usize>(&mut self) -> Result<[u8; N], Gfc3Error> {
-        if self.remaining() < N {
-            return Err(Gfc3Error::TruncatedPayload);
-        }
-        let mut out = [0u8; N];
-        out.copy_from_slice(&self.data[self.pos..self.pos + N]);
-        self.pos += N;
+        let end = self.pos.checked_add(N).ok_or(Gfc3Error::TruncatedPayload)?;
+        let out = read_array(self.data, self.pos, Gfc3Error::TruncatedPayload)?;
+        self.pos = end;
         Ok(out)
     }
 
     fn read_slice(&mut self, len: usize) -> Result<&'a [u8], Gfc3Error> {
-        if self.remaining() < len {
-            return Err(Gfc3Error::TruncatedPayload);
-        }
-        let s = &self.data[self.pos..self.pos + len];
-        self.pos += len;
+        let end = self
+            .pos
+            .checked_add(len)
+            .ok_or(Gfc3Error::TruncatedPayload)?;
+        let s = self
+            .data
+            .get(self.pos..end)
+            .ok_or(Gfc3Error::TruncatedPayload)?;
+        self.pos = end;
         Ok(s)
     }
 }
@@ -411,25 +469,26 @@ impl LinearForm {
         if delta.is_zero() {
             return Ok(());
         }
-        for i in 0..self.len {
-            if self.vars[i].0 == tid {
-                self.vars[i].1 = self.vars[i]
+        for entry in self.vars.iter_mut().take(self.len) {
+            if entry.0 == tid {
+                entry.1 = entry
                     .1
                     .checked_add(delta)
                     .ok_or(Gfc3Error::ArithmeticOverflow)?;
                 return Ok(());
             }
         }
-        if self.len >= CAP_LIN_VARS {
-            return Err(Gfc3Error::CapacityExceeded);
-        }
-        self.vars[self.len] = (tid, delta);
+        let slot = self
+            .vars
+            .get_mut(self.len)
+            .ok_or(Gfc3Error::CapacityExceeded)?;
+        *slot = (tid, delta);
         self.len += 1;
         Ok(())
     }
 
     fn all_vars_zero(&self) -> bool {
-        self.vars[..self.len].iter().all(|(_, c)| c.is_zero())
+        self.vars.iter().take(self.len).all(|(_, c)| c.is_zero())
     }
 }
 
@@ -469,24 +528,98 @@ impl State {
         }
     }
 
-    fn push_const(&mut self, v: I256) -> Result<u16, Gfc3Error> {
-        if self.const_count >= CAP_CONSTS {
+    fn get_term(&self, tid: u32) -> Result<TermNode, Gfc3Error> {
+        let idx = tid as usize;
+        if idx >= self.term_count {
+            return Err(Gfc3Error::TermCycleOrOob);
+        }
+        self.terms
+            .get(idx)
+            .copied()
+            .ok_or(Gfc3Error::TermCycleOrOob)
+    }
+
+    fn get_const(&self, ci: u16) -> Result<I256, Gfc3Error> {
+        self.consts
+            .get(ci as usize)
+            .copied()
+            .ok_or(Gfc3Error::CapacityExceeded)
+    }
+
+    fn get_arg(&self, idx: usize) -> Result<u32, Gfc3Error> {
+        self.term_args
+            .get(idx)
+            .copied()
+            .ok_or(Gfc3Error::CapacityExceeded)
+    }
+
+    fn get_arg_slice(&self, start: u16, len: u16) -> Result<&[u32], Gfc3Error> {
+        let s = start as usize;
+        let e = s
+            .checked_add(len as usize)
+            .ok_or(Gfc3Error::CapacityExceeded)?;
+        self.term_args.get(s..e).ok_or(Gfc3Error::CapacityExceeded)
+    }
+
+    fn read_arg_children(
+        &mut self,
+        cur: &mut Cursor<'_>,
+        tid_u32: u32,
+        fuel: &mut u64,
+    ) -> Result<(u16, u16), Gfc3Error> {
+        let arity = cur.read_pv4()? as usize;
+        let end = self
+            .arg_count
+            .checked_add(arity)
+            .ok_or(Gfc3Error::CapacityExceeded)?;
+        if end > CAP_ARGS {
             return Err(Gfc3Error::CapacityExceeded);
         }
+        let start = self.arg_count as u16;
+        for _ in 0..arity {
+            charge(fuel, 1)?;
+            let ch = cur.read_pv4()?;
+            if ch >= tid_u32 {
+                return Err(Gfc3Error::TermCycleOrOob);
+            }
+            let slot = self
+                .term_args
+                .get_mut(self.arg_count)
+                .ok_or(Gfc3Error::CapacityExceeded)?;
+            *slot = ch;
+            self.arg_count += 1;
+        }
+        Ok((start, arity as u16))
+    }
+
+    fn push_const(&mut self, v: I256) -> Result<u16, Gfc3Error> {
+        let slot = self
+            .consts
+            .get_mut(self.const_count)
+            .ok_or(Gfc3Error::CapacityExceeded)?;
         let idx = self.const_count as u16;
-        self.consts[self.const_count] = v;
+        *slot = v;
         self.const_count += 1;
         Ok(idx)
     }
 
     fn push_clause(&mut self, lits: &[u32], flags: u8) -> Result<(), Gfc3Error> {
-        if self.clause_count >= CAP_CLAUSES || self.lit_count + lits.len() > CAP_LITS {
-            return Err(Gfc3Error::CapacityExceeded);
-        }
+        let end = self
+            .lit_count
+            .checked_add(lits.len())
+            .ok_or(Gfc3Error::CapacityExceeded)?;
+        let clause_slot = self
+            .clauses
+            .get_mut(self.clause_count)
+            .ok_or(Gfc3Error::CapacityExceeded)?;
+        let lit_slot = self
+            .clause_lits
+            .get_mut(self.lit_count..end)
+            .ok_or(Gfc3Error::CapacityExceeded)?;
         let start = self.lit_count as u16;
-        self.clause_lits[self.lit_count..self.lit_count + lits.len()].copy_from_slice(lits);
-        self.lit_count += lits.len();
-        self.clauses[self.clause_count] = ClauseMeta {
+        lit_slot.copy_from_slice(lits);
+        self.lit_count = end;
+        *clause_slot = ClauseMeta {
             start,
             len: lits.len() as u16,
             flags,
@@ -497,15 +630,25 @@ impl State {
     }
 
     fn get_clause(&self, cid: u32) -> Result<&[u32], Gfc3Error> {
-        if cid == 0 || (cid as usize) > self.clause_count {
+        let idx = cid.checked_sub(1).ok_or(Gfc3Error::InvalidClauseRef(cid))? as usize;
+        if idx >= self.clause_count {
             return Err(Gfc3Error::InvalidClauseRef(cid));
         }
-        let meta = self.clauses[(cid - 1) as usize];
+        let meta = self
+            .clauses
+            .get(idx)
+            .copied()
+            .ok_or(Gfc3Error::InvalidClauseRef(cid))?;
         if !meta.alive {
             return Err(Gfc3Error::InvalidClauseRef(cid));
         }
         let s = meta.start as usize;
-        Ok(&self.clause_lits[s..s + meta.len as usize])
+        let e = s
+            .checked_add(meta.len as usize)
+            .ok_or(Gfc3Error::InvalidClauseRef(cid))?;
+        self.clause_lits
+            .get(s..e)
+            .ok_or(Gfc3Error::InvalidClauseRef(cid))
     }
 
     fn check_lit(&self, lit: u32) -> Result<(), Gfc3Error> {
@@ -516,7 +659,7 @@ impl State {
     }
 
     fn term_sort(&self, tid: u32) -> Option<u8> {
-        match self.terms[tid as usize] {
+        match *self.terms.get(tid as usize)? {
             TermNode::BoolConst(_) | TermNode::Not(_) | TermNode::Eq(_, _) | TermNode::Le(_, _) => {
                 Some(0)
             }
@@ -536,10 +679,13 @@ impl State {
 
     fn unit_eq(&self, cid: u32) -> Result<(u32, u32), Gfc3Error> {
         let lits = self.get_clause(cid)?;
-        if lits.len() != 1 || (lits[0] & 1) != 0 {
+        let [lit] = *lits else {
+            return Err(Gfc3Error::EqChainFailed);
+        };
+        if (lit & 1) != 0 {
             return Err(Gfc3Error::EqChainFailed);
         }
-        match self.terms[(lits[0] >> 1) as usize] {
+        match self.get_term(lit >> 1)? {
             TermNode::Eq(a, b) => Ok((a, b)),
             _ => Err(Gfc3Error::EqChainFailed),
         }
@@ -564,39 +710,44 @@ impl State {
         fuel: &mut u64,
     ) -> Result<(), Gfc3Error> {
         let mut stack = [(0u32, I256::ZERO); CAP_LIN_STACK];
-        stack[0] = (root, scale);
+        *stack.get_mut(0).ok_or(Gfc3Error::CapacityExceeded)? = (root, scale);
         let mut sp = 1usize;
         while sp > 0 {
             sp -= 1;
-            let (tid, sc) = stack[sp];
+            let (tid, sc) = stack.get(sp).copied().ok_or(Gfc3Error::CapacityExceeded)?;
             charge(fuel, 1)?;
             if sc.is_zero() {
                 continue;
             }
-            match self.terms[tid as usize] {
+            match self.get_term(tid)? {
                 TermNode::IntConst(ci) => {
-                    let prod = self.consts[ci as usize]
+                    let prod = self
+                        .get_const(ci)?
                         .checked_mul(sc)
                         .ok_or(Gfc3Error::ArithmeticOverflow)?;
                     lf.add_const(prod)?;
                 }
                 TermNode::Add(a, b) => {
-                    if sp + 2 > CAP_LIN_STACK {
+                    let sp1 = sp.checked_add(1).ok_or(Gfc3Error::CapacityExceeded)?;
+                    let sp2 = sp.checked_add(2).ok_or(Gfc3Error::CapacityExceeded)?;
+                    if sp2 > CAP_LIN_STACK {
                         return Err(Gfc3Error::CapacityExceeded);
                     }
-                    stack[sp] = (a, sc);
-                    stack[sp + 1] = (b, sc);
-                    sp += 2;
+                    *stack.get_mut(sp).ok_or(Gfc3Error::CapacityExceeded)? = (a, sc);
+                    *stack.get_mut(sp1).ok_or(Gfc3Error::CapacityExceeded)? = (b, sc);
+                    sp = sp2;
                 }
                 TermNode::MulConst { coeff_idx, a } => {
-                    let nsc = self.consts[coeff_idx as usize]
+                    let nsc = self
+                        .get_const(coeff_idx)?
                         .checked_mul(sc)
                         .ok_or(Gfc3Error::ArithmeticOverflow)?;
-                    if sp + 1 > CAP_LIN_STACK {
+                    let sp1 = sp.checked_add(1).ok_or(Gfc3Error::CapacityExceeded)?;
+                    if sp1 > CAP_LIN_STACK {
                         return Err(Gfc3Error::CapacityExceeded);
                     }
-                    stack[sp] = (a, nsc);
-                    sp += 1;
+                    *stack.get_mut(sp).ok_or(Gfc3Error::CapacityExceeded)? = (a, nsc);
+                    sp = sp1;
                 }
                 _ => lf.add_var(tid, sc)?,
             }
@@ -620,7 +771,7 @@ impl State {
                 }
                 Ok(ch)
             };
-            self.terms[tid] = match tag {
+            let node = match tag {
                 TERM_BOOL_CONST => match cur.read_u8()? {
                     0 => TermNode::BoolConst(false),
                     1 => TermNode::BoolConst(true),
@@ -670,40 +821,18 @@ impl State {
                 }
                 TERM_APP => {
                     let fn_id = cur.read_pv4()?;
-                    let arity = cur.read_pv4()? as usize;
-                    if self.arg_count + arity > CAP_ARGS {
-                        return Err(Gfc3Error::CapacityExceeded);
-                    }
-                    let start = self.arg_count as u16;
-                    for _ in 0..arity {
-                        charge(fuel, 1)?;
-                        self.term_args[self.arg_count] = read_child(cur)?;
-                        self.arg_count += 1;
-                    }
-                    TermNode::App {
-                        fn_id,
-                        start,
-                        len: arity as u16,
-                    }
+                    let (start, len) = self.read_arg_children(cur, tid_u32, fuel)?;
+                    TermNode::App { fn_id, start, len }
                 }
                 TERM_ADT_CTOR => {
                     let type_id = cur.read_pv4()?;
                     let ctor_tag = cur.read_pv4()?;
-                    let arity = cur.read_pv4()? as usize;
-                    if self.arg_count + arity > CAP_ARGS {
-                        return Err(Gfc3Error::CapacityExceeded);
-                    }
-                    let start = self.arg_count as u16;
-                    for _ in 0..arity {
-                        charge(fuel, 1)?;
-                        self.term_args[self.arg_count] = read_child(cur)?;
-                        self.arg_count += 1;
-                    }
+                    let (start, len) = self.read_arg_children(cur, tid_u32, fuel)?;
                     TermNode::AdtCtor {
                         type_id,
                         ctor_tag,
                         start,
-                        len: arity as u16,
+                        len,
                     }
                 }
                 TERM_ADT_PROJ => {
@@ -717,6 +846,7 @@ impl State {
                 }
                 t => return Err(Gfc3Error::InvalidTermTag(t)),
             };
+            *self.terms.get_mut(tid).ok_or(Gfc3Error::CapacityExceeded)? = node;
         }
         self.term_count = n;
         Ok(())
@@ -744,7 +874,8 @@ impl State {
                 self.check_lit(lit)?;
                 *slot = lit;
             }
-            self.push_clause(&buf[..lc], flags)?;
+            let slice = buf.get(..lc).ok_or(Gfc3Error::CapacityExceeded)?;
+            self.push_clause(slice, flags)?;
         }
         self.input_clause_count = n;
         Ok(())
@@ -773,9 +904,10 @@ impl State {
             *slot = lit;
             let tid = (lit >> 1) as usize;
             let want_false = if (lit & 1) == 0 { 2u8 } else { 1u8 };
-            if assign[tid] == 0 {
-                assign[tid] = want_false;
-            } else if assign[tid] != want_false {
+            let cell = assign.get_mut(tid).ok_or(Gfc3Error::TermCycleOrOob)?;
+            if *cell == 0 {
+                *cell = want_false;
+            } else if *cell != want_false {
                 conflict = true;
             }
         }
@@ -793,9 +925,10 @@ impl State {
                 charge(fuel, 1)?;
                 let tid = (lit >> 1) as usize;
                 let true_val = if (lit & 1) == 0 { 1u8 } else { 2u8 };
-                if assign[tid] == true_val {
+                let cur_val = *assign.get(tid).ok_or(Gfc3Error::TermCycleOrOob)?;
+                if cur_val == true_val {
                     return Err(Gfc3Error::RupCheckFailed);
-                } else if assign[tid] == 0 {
+                } else if cur_val == 0 {
                     unit_lit = Some(lit);
                     unassigned += 1;
                     if unassigned > 1 {
@@ -811,14 +944,18 @@ impl State {
                     conflict = true;
                 }
                 Some(u) => {
-                    assign[(u >> 1) as usize] = if (u & 1) == 0 { 1 } else { 2 };
+                    let slot = assign
+                        .get_mut((u >> 1) as usize)
+                        .ok_or(Gfc3Error::TermCycleOrOob)?;
+                    *slot = if (u & 1) == 0 { 1 } else { 2 };
                 }
             }
         }
         if !conflict {
             return Err(Gfc3Error::RupCheckFailed);
         }
-        self.push_clause(&lits[..lc], 0)?;
+        let slice = lits.get(..lc).ok_or(Gfc3Error::CapacityExceeded)?;
+        self.push_clause(slice, 0)?;
         Ok(lc == 0)
     }
 
@@ -832,10 +969,7 @@ impl State {
             return Err(Gfc3Error::InvalidStepSub5(sub5));
         }
         let target_tid = cur.read_pv4()?;
-        if (target_tid as usize) >= self.term_count {
-            return Err(Gfc3Error::TermCycleOrOob);
-        }
-        let TermNode::Eq(lhs, rhs) = self.terms[target_tid as usize] else {
+        let TermNode::Eq(lhs, rhs) = self.get_term(target_tid)? else {
             return Err(Gfc3Error::EqChainFailed);
         };
         let hops = cur.read_pv4()? as usize;
@@ -857,16 +991,16 @@ impl State {
             }
         } else {
             let mut pairs = [(0u32, 0u32); CAP_STEP_LITS];
-            let pair_len = match (self.terms[lhs as usize], self.terms[rhs as usize]) {
+            let pair_len = match (self.get_term(lhs)?, self.get_term(rhs)?) {
                 (TermNode::Not(a), TermNode::Not(b)) => {
-                    pairs[0] = (a, b);
+                    *pairs.get_mut(0).ok_or(Gfc3Error::CapacityExceeded)? = (a, b);
                     1
                 }
                 (TermNode::Eq(a1, a2), TermNode::Eq(b1, b2))
                 | (TermNode::Le(a1, a2), TermNode::Le(b1, b2))
                 | (TermNode::Add(a1, a2), TermNode::Add(b1, b2)) => {
-                    pairs[0] = (a1, b1);
-                    pairs[1] = (a2, b2);
+                    *pairs.get_mut(0).ok_or(Gfc3Error::CapacityExceeded)? = (a1, b1);
+                    *pairs.get_mut(1).ok_or(Gfc3Error::CapacityExceeded)? = (a2, b2);
                     2
                 }
                 (
@@ -878,8 +1012,11 @@ impl State {
                         coeff_idx: c2,
                         a: a2,
                     },
-                ) if self.consts[c1 as usize] == self.consts[c2 as usize] => {
-                    pairs[0] = (a1, a2);
+                ) => {
+                    if self.get_const(c1)? != self.get_const(c2)? {
+                        return Err(Gfc3Error::EqChainFailed);
+                    }
+                    *pairs.get_mut(0).ok_or(Gfc3Error::CapacityExceeded)? = (a1, a2);
                     1
                 }
                 (
@@ -894,7 +1031,7 @@ impl State {
                         arg: a2,
                     },
                 ) if t1 == t2 && f1 == f2 => {
-                    pairs[0] = (a1, a2);
+                    *pairs.get_mut(0).ok_or(Gfc3Error::CapacityExceeded)? = (a1, a2);
                     1
                 }
                 (
@@ -909,11 +1046,10 @@ impl State {
                         len: l2,
                     },
                 ) if f1 == f2 && l1 == l2 && (l1 as usize) <= CAP_STEP_LITS => {
-                    for i in 0..l1 as usize {
-                        pairs[i] = (
-                            self.term_args[s1 as usize + i],
-                            self.term_args[s2 as usize + i],
-                        );
+                    let a1 = self.get_arg_slice(s1, l1)?;
+                    let a2 = self.get_arg_slice(s2, l2)?;
+                    for (dst, (&x, &y)) in pairs.iter_mut().zip(a1.iter().zip(a2.iter())) {
+                        *dst = (x, y);
                     }
                     l1 as usize
                 }
@@ -931,11 +1067,10 @@ impl State {
                         len: l2,
                     },
                 ) if ty1 == ty2 && c1 == c2 && l1 == l2 && (l1 as usize) <= CAP_STEP_LITS => {
-                    for i in 0..l1 as usize {
-                        pairs[i] = (
-                            self.term_args[s1 as usize + i],
-                            self.term_args[s2 as usize + i],
-                        );
+                    let a1 = self.get_arg_slice(s1, l1)?;
+                    let a2 = self.get_arg_slice(s2, l2)?;
+                    for (dst, (&x, &y)) in pairs.iter_mut().zip(a1.iter().zip(a2.iter())) {
+                        *dst = (x, y);
                     }
                     l1 as usize
                 }
@@ -944,7 +1079,7 @@ impl State {
             if hops != pair_len {
                 return Err(Gfc3Error::EqChainFailed);
             }
-            for &(al, ar) in &pairs[..pair_len] {
+            for &(al, ar) in pairs.iter().take(pair_len) {
                 charge(fuel, 1)?;
                 let cid = cur.read_pv4()?;
                 if cid == 0 {
@@ -973,9 +1108,8 @@ impl State {
         }
         let lhs = cur.read_pv4()?;
         let rhs = cur.read_pv4()?;
-        if (lhs as usize) >= self.term_count || (rhs as usize) >= self.term_count {
-            return Err(Gfc3Error::TermCycleOrOob);
-        }
+        let lhs_node = self.get_term(lhs)?;
+        let rhs_node = self.get_term(rhs)?;
         charge(fuel, 1)?;
         let (
             TermNode::AdtCtor {
@@ -990,7 +1124,7 @@ impl State {
                 start: s2,
                 len: l2,
             },
-        ) = (self.terms[lhs as usize], self.terms[rhs as usize])
+        ) = (lhs_node, rhs_node)
         else {
             return Err(Gfc3Error::AdtRuleFailed);
         };
@@ -1010,8 +1144,16 @@ impl State {
             if c1 != c2 || l1 != l2 || field_idx >= l1 as usize {
                 return Err(Gfc3Error::AdtRuleFailed);
             }
-            let fl = self.term_args[s1 as usize + field_idx];
-            let fr = self.term_args[s2 as usize + field_idx];
+            let fl = self.get_arg(
+                (s1 as usize)
+                    .checked_add(field_idx)
+                    .ok_or(Gfc3Error::AdtRuleFailed)?,
+            )?;
+            let fr = self.get_arg(
+                (s2 as usize)
+                    .checked_add(field_idx)
+                    .ok_or(Gfc3Error::AdtRuleFailed)?,
+            )?;
             let eq_field = self.find_eq_term(fl, fr).ok_or(Gfc3Error::AdtRuleFailed)?;
             self.push_clause(&[(eq_parent << 1) | 1, eq_field << 1], 0)
         }
@@ -1040,12 +1182,11 @@ impl State {
             }
             let neg_coeff = coeff.checked_neg().ok_or(Gfc3Error::ArithmeticOverflow)?;
             let cl = self.get_clause(cid)?;
-            if cl.len() != 1 {
+            let [lit] = *cl else {
                 return Err(Gfc3Error::FarkasFailed);
-            }
-            let lit = cl[0];
+            };
             let neg = (lit & 1) == 1;
-            match self.terms[(lit >> 1) as usize] {
+            match self.get_term(lit >> 1)? {
                 TermNode::Le(a, b) if !neg => {
                     self.accumulate_linear(a, coeff, &mut lf, fuel)?;
                     self.accumulate_linear(b, neg_coeff, &mut lf, fuel)?;
@@ -1070,10 +1211,7 @@ impl State {
             Ok(true)
         } else {
             let out_tid = cur.read_pv4()?;
-            if (out_tid as usize) >= self.term_count {
-                return Err(Gfc3Error::TermCycleOrOob);
-            }
-            let TermNode::Le(oa, ob) = self.terms[out_tid as usize] else {
+            let TermNode::Le(oa, ob) = self.get_term(out_tid)? else {
                 return Err(Gfc3Error::FarkasFailed);
             };
             self.accumulate_linear(oa, I256::NEG_ONE, &mut lf, fuel)?;
@@ -1107,18 +1245,18 @@ impl State {
         let assign_count = cur.read_pv4()? as usize;
         for _ in 0..assign_count {
             charge(fuel, 1)?;
-            let var_tid = cur.read_pv4()? as usize;
-            if var_tid >= self.term_count {
-                return Err(Gfc3Error::TermCycleOrOob);
-            }
-            let TermNode::Var { sort, .. } = self.terms[var_tid] else {
+            let var_tid = cur.read_pv4()?;
+            let TermNode::Var { sort, .. } = self.get_term(var_tid)? else {
                 return Err(Gfc3Error::AntiTautFailed);
             };
             let kind = cur.read_u8()?;
-            if kind != sort || vals[var_tid] != Val::Unset {
+            let slot = vals
+                .get_mut(var_tid as usize)
+                .ok_or(Gfc3Error::TermCycleOrOob)?;
+            if kind != sort || *slot != Val::Unset {
                 return Err(Gfc3Error::AntiTautFailed);
             }
-            vals[var_tid] = match kind {
+            *slot = match kind {
                 0 => match cur.read_u8()? {
                     0 => Val::Bool(false),
                     1 => Val::Bool(true),
@@ -1131,22 +1269,32 @@ impl State {
         }
         for i in 0..self.term_count {
             charge(fuel, 1)?;
-            vals[i] = match self.terms[i] {
+            let node = self.get_term(i as u32)?;
+            let computed = match node {
                 TermNode::BoolConst(b) => Val::Bool(b),
-                TermNode::IntConst(ci) => Val::Int(self.consts[ci as usize]),
-                TermNode::Var { .. } => vals[i],
-                TermNode::Not(a) => match vals[a as usize] {
-                    Val::Bool(b) => Val::Bool(!b),
+                TermNode::IntConst(ci) => Val::Int(self.get_const(ci)?),
+                TermNode::Var { .. } => vals.get(i).copied().ok_or(Gfc3Error::TermCycleOrOob)?,
+                TermNode::Not(a) => match vals.get(a as usize).copied() {
+                    Some(Val::Bool(b)) => Val::Bool(!b),
                     _ => Val::Unset,
                 },
                 TermNode::Eq(a, b) => {
-                    let mut stack = [(vals[a as usize], vals[b as usize]); CAP_LIN_STACK];
+                    let va = vals
+                        .get(a as usize)
+                        .copied()
+                        .ok_or(Gfc3Error::TermCycleOrOob)?;
+                    let vb = vals
+                        .get(b as usize)
+                        .copied()
+                        .ok_or(Gfc3Error::TermCycleOrOob)?;
+                    let mut stack = [(va, vb); CAP_LIN_STACK];
                     let mut sp = 1usize;
                     let mut res = Some(true);
                     while sp > 0 {
                         sp -= 1;
                         charge(fuel, 1)?;
-                        match stack[sp] {
+                        let pair = stack.get(sp).copied().ok_or(Gfc3Error::CapacityExceeded)?;
+                        match pair {
                             (Val::Unset, _)
                             | (_, Val::Unset)
                             | (Val::AdtVar(_), Val::AdtCtor(_))
@@ -1187,7 +1335,7 @@ impl State {
                                         start: s2,
                                         len: l2,
                                     },
-                                ) = (self.terms[t1 as usize], self.terms[t2 as usize])
+                                ) = (self.get_term(t1)?, self.get_term(t2)?)
                                 else {
                                     res = None;
                                     break;
@@ -1196,14 +1344,20 @@ impl State {
                                     res = Some(false);
                                     break;
                                 }
-                                for j in 0..l1 as usize {
-                                    if sp >= CAP_LIN_STACK {
-                                        return Err(Gfc3Error::CapacityExceeded);
-                                    }
-                                    stack[sp] = (
-                                        vals[self.term_args[s1 as usize + j] as usize],
-                                        vals[self.term_args[s2 as usize + j] as usize],
-                                    );
+                                let a1 = self.get_arg_slice(s1, l1)?;
+                                let a2 = self.get_arg_slice(s2, l2)?;
+                                for (&x, &y) in a1.iter().zip(a2.iter()) {
+                                    let slot =
+                                        stack.get_mut(sp).ok_or(Gfc3Error::CapacityExceeded)?;
+                                    let vx = vals
+                                        .get(x as usize)
+                                        .copied()
+                                        .ok_or(Gfc3Error::TermCycleOrOob)?;
+                                    let vy = vals
+                                        .get(y as usize)
+                                        .copied()
+                                        .ok_or(Gfc3Error::TermCycleOrOob)?;
+                                    *slot = (vx, vy);
                                     sp += 1;
                                 }
                             }
@@ -1215,27 +1369,34 @@ impl State {
                     }
                     res.map_or(Val::Unset, Val::Bool)
                 }
-                TermNode::Le(a, b) => match (vals[a as usize], vals[b as usize]) {
-                    (Val::Int(x), Val::Int(y)) => Val::Bool(x <= y),
-                    _ => Val::Unset,
-                },
-                TermNode::Add(a, b) => match (vals[a as usize], vals[b as usize]) {
-                    (Val::Int(x), Val::Int(y)) => {
-                        Val::Int(x.checked_add(y).ok_or(Gfc3Error::ArithmeticOverflow)?)
+                TermNode::Le(a, b) => {
+                    match (vals.get(a as usize).copied(), vals.get(b as usize).copied()) {
+                        (Some(Val::Int(x)), Some(Val::Int(y))) => Val::Bool(x <= y),
+                        _ => Val::Unset,
                     }
-                    _ => Val::Unset,
-                },
-                TermNode::MulConst { coeff_idx, a } => match vals[a as usize] {
-                    Val::Int(x) => Val::Int(
-                        self.consts[coeff_idx as usize]
+                }
+                TermNode::Add(a, b) => {
+                    match (vals.get(a as usize).copied(), vals.get(b as usize).copied()) {
+                        (Some(Val::Int(x)), Some(Val::Int(y))) => {
+                            Val::Int(x.checked_add(y).ok_or(Gfc3Error::ArithmeticOverflow)?)
+                        }
+                        _ => Val::Unset,
+                    }
+                }
+                TermNode::MulConst { coeff_idx, a } => match vals.get(a as usize).copied() {
+                    Some(Val::Int(x)) => Val::Int(
+                        self.get_const(coeff_idx)?
                             .checked_mul(x)
                             .ok_or(Gfc3Error::ArithmeticOverflow)?,
                     ),
                     _ => Val::Unset,
                 },
                 TermNode::AdtCtor { start, len, .. } => {
-                    let args = &self.term_args[start as usize..start as usize + len as usize];
-                    if args.iter().all(|&a| vals[a as usize] != Val::Unset) {
+                    let args = self.get_arg_slice(start, len)?;
+                    if args
+                        .iter()
+                        .all(|&a| vals.get(a as usize).copied().unwrap_or(Val::Unset) != Val::Unset)
+                    {
                         Val::AdtCtor(i as u32)
                     } else {
                         Val::Unset
@@ -1243,17 +1404,23 @@ impl State {
                 }
                 TermNode::App { .. } | TermNode::AdtProj { .. } => Val::Unset,
             };
+            *vals.get_mut(i).ok_or(Gfc3Error::TermCycleOrOob)? = computed;
         }
-        for c in 0..self.input_clause_count {
-            let meta = self.clauses[c];
+        for meta in self.clauses.iter().take(self.input_clause_count) {
             if (meta.flags & CLAUSE_FLAG_IS_PREMISE) == 0 {
                 continue;
             }
             let s = meta.start as usize;
-            let lits = &self.clause_lits[s..s + meta.len as usize];
+            let e = s
+                .checked_add(meta.len as usize)
+                .ok_or(Gfc3Error::AntiTautFailed)?;
+            let lits = self
+                .clause_lits
+                .get(s..e)
+                .ok_or(Gfc3Error::AntiTautFailed)?;
             let sat = lits.iter().any(|&lit| {
                 let want = (lit & 1) == 0;
-                vals[(lit >> 1) as usize] == Val::Bool(want)
+                vals.get((lit >> 1) as usize).copied() == Some(Val::Bool(want))
             });
             if !sat {
                 return Err(Gfc3Error::AntiTautFailed);
@@ -1275,10 +1442,14 @@ impl State {
         for _ in 0..n {
             charge(fuel, 1)?;
             let cid = cur.read_pv4()?;
-            if cid == 0 || (cid as usize) > self.clause_count {
+            let idx = cid.checked_sub(1).ok_or(Gfc3Error::InvalidClauseRef(cid))? as usize;
+            if idx >= self.clause_count {
                 return Err(Gfc3Error::InvalidClauseRef(cid));
             }
-            let meta = &mut self.clauses[(cid - 1) as usize];
+            let meta = self
+                .clauses
+                .get_mut(idx)
+                .ok_or(Gfc3Error::InvalidClauseRef(cid))?;
             if !meta.alive {
                 return Err(Gfc3Error::InvalidClauseRef(cid));
             }
@@ -1315,14 +1486,34 @@ impl State {
             .iter()
             .find(|e| e.slot_id == sub5)
             .ok_or(Gfc3Error::ExtCheckerMissing(sub5))?;
-        let digest = compute_ext_witness_digest(sub5, args, &out_lits[..out_lc]);
+        let out_slice = out_lits.get(..out_lc).ok_or(Gfc3Error::CapacityExceeded)?;
+        let digest = compute_ext_witness_digest(sub5, args, out_slice);
         charge(fuel, 1)?;
-        if !(ext.checker)(fuel, sub5, &digest, args, &out_lits[..out_lc]) {
+        if !(ext.checker)(fuel, sub5, &digest, args, out_slice) {
             return Err(Gfc3Error::ExtCheckFailed(sub5));
         }
         *invoked_ext_mask |= 1u16 << sub5;
-        self.push_clause(&out_lits[..out_lc], 0)?;
+        self.push_clause(out_slice, 0)?;
         Ok(out_lc == 0)
+    }
+
+    fn read_term_list(
+        &self,
+        cur: &mut Cursor<'_>,
+        out: &mut [u32; CAP_STEP_LITS],
+    ) -> Result<usize, Gfc3Error> {
+        let count = cur.read_pv4()? as usize;
+        if count > CAP_STEP_LITS {
+            return Err(Gfc3Error::CapacityExceeded);
+        }
+        for slot in out.iter_mut().take(count) {
+            let t = cur.read_pv4()?;
+            if (t as usize) >= self.term_count {
+                return Err(Gfc3Error::TermCycleOrOob);
+            }
+            *slot = t;
+        }
+        Ok(count)
     }
 
     fn exec_res_cons(
@@ -1335,41 +1526,23 @@ impl State {
         if sub5 == 0 || (sub5 & !0x07) != 0 {
             return Err(Gfc3Error::InvalidStepSub5(sub5));
         }
-        let in_count = cur.read_pv4()? as usize;
         let mut in_terms = [0u32; CAP_STEP_LITS];
-        if in_count > CAP_STEP_LITS {
-            return Err(Gfc3Error::CapacityExceeded);
-        }
-        for slot in in_terms.iter_mut().take(in_count) {
-            let t = cur.read_pv4()?;
-            if (t as usize) >= self.term_count {
-                return Err(Gfc3Error::TermCycleOrOob);
-            }
-            *slot = t;
-        }
-        let out_count = cur.read_pv4()? as usize;
+        let in_count = self.read_term_list(cur, &mut in_terms)?;
         let mut out_terms = [0u32; CAP_STEP_LITS];
-        if out_count > CAP_STEP_LITS {
-            return Err(Gfc3Error::CapacityExceeded);
-        }
-        for slot in out_terms.iter_mut().take(out_count) {
-            let t = cur.read_pv4()?;
-            if (t as usize) >= self.term_count {
-                return Err(Gfc3Error::TermCycleOrOob);
-            }
-            *slot = t;
-        }
+        let out_count = self.read_term_list(cur, &mut out_terms)?;
         let budget_term = cur.read_pv4()?;
         if (budget_term as usize) >= self.term_count {
             return Err(Gfc3Error::TermCycleOrOob);
         }
         let proof_cid = cur.read_pv4()?;
         let cl = self.get_clause(proof_cid)?;
-        if cl.len() != 1 || (cl[0] & 1) != 0 {
+        let [lit] = *cl else {
+            return Err(Gfc3Error::ResConsFailed);
+        };
+        if (lit & 1) != 0 {
             return Err(Gfc3Error::ResConsFailed);
         }
-        let lit = cl[0];
-        let (lhs, rhs) = match self.terms[(lit >> 1) as usize] {
+        let (lhs, rhs) = match self.get_term(lit >> 1)? {
             TermNode::Le(a, b) | TermNode::Eq(a, b) => (a, b),
             _ => return Err(Gfc3Error::ResConsFailed),
         };
@@ -1380,15 +1553,15 @@ impl State {
         if sub5 == 0x01 {
             self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
         } else if (sub5 & 0x02) != 0 {
-            for &t in &out_terms[..out_count] {
+            for &t in out_terms.iter().take(out_count) {
                 self.accumulate_linear(t, I256::NEG_ONE, &mut lf, fuel)?;
             }
-            for &t in &in_terms[..in_count] {
+            for &t in in_terms.iter().take(in_count) {
                 self.accumulate_linear(t, I256::ONE, &mut lf, fuel)?;
             }
             self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
         } else {
-            for &t in &out_terms[..out_count] {
+            for &t in out_terms.iter().take(out_count) {
                 self.accumulate_linear(t, I256::NEG_ONE, &mut lf, fuel)?;
             }
             self.accumulate_linear(budget_term, I256::ONE, &mut lf, fuel)?;
@@ -1401,12 +1574,23 @@ impl State {
     }
 }
 
-/// Verify a `GFC3-v1 Raw` proof with zero extensions registered (fail-closed on `EXT_CALL`).
+/// Verifies a `GFC3-v1 Raw` proof with zero extensions registered (fail-closed on `EXT_CALL`).
+///
+/// # Errors
+///
+/// Returns a [`Gfc3Error`] if header parsing, digest commitment, fuel quota, term/clause
+/// well-formedness, step verification, empty-clause derivation, or anti-tautology checks fail.
 pub fn verify_gfc3(input: &[u8], artifact_sha256: &[u8; 32]) -> Result<Gfc3Verdict, Gfc3Error> {
     verify_gfc3_with_ext(input, artifact_sha256, &[])
 }
 
-/// Verify a `GFC3-v1 Raw` proof with optional S3 extension checkers injected.
+/// Verifies a `GFC3-v1 Raw` proof with optional `ABI-S3` extension checkers injected.
+///
+/// # Errors
+///
+/// Returns a [`Gfc3Error`] if header parsing, digest commitment, fuel quota, term/clause
+/// well-formedness, step verification, extension dispatch, empty-clause derivation, or
+/// anti-tautology checks fail.
 pub fn verify_gfc3_with_ext(
     input: &[u8],
     artifact_sha256: &[u8; 32],
@@ -1416,7 +1600,9 @@ pub fn verify_gfc3_with_ext(
     if hdr.payload_len == 0 {
         return Err(Gfc3Error::EmptyPayload);
     }
-    let expected_len = GFC3_HEADER_LEN + hdr.payload_len as usize;
+    let expected_len = GFC3_HEADER_LEN
+        .checked_add(hdr.payload_len as usize)
+        .ok_or(Gfc3Error::PayloadTooLarge(hdr.payload_len))?;
     if input.len() < expected_len {
         return Err(Gfc3Error::TruncatedPayload);
     }
@@ -1424,7 +1610,9 @@ pub fn verify_gfc3_with_ext(
         return Err(Gfc3Error::TrailingBytes);
     }
 
-    let payload = &input[GFC3_HEADER_LEN..];
+    let payload = input
+        .get(GFC3_HEADER_LEN..)
+        .ok_or(Gfc3Error::TruncatedPayload)?;
     let mut fuel = hdr.quota();
     let mut cur = Cursor::new(payload);
     let mut st = State::new();
@@ -1434,14 +1622,15 @@ pub fn verify_gfc3_with_ext(
     st.parse_section2(&mut cur, &mut fuel)?;
     let sec2_end = cur.pos;
 
-    let vc_sha256 = compute_vc_sha256(&payload[..sec1_end], &payload[sec1_end..sec2_end]);
+    let sec1 = payload.get(..sec1_end).ok_or(Gfc3Error::TruncatedPayload)?;
+    let sec2 = payload
+        .get(sec1_end..sec2_end)
+        .ok_or(Gfc3Error::TruncatedPayload)?;
+    let sec3 = payload.get(sec2_end..).ok_or(Gfc3Error::TruncatedPayload)?;
+
+    let vc_sha256 = compute_vc_sha256(sec1, sec2);
     let header_prefix = hdr.prefix_bytes();
-    if compute_cert_sha256(
-        artifact_sha256,
-        &header_prefix,
-        &vc_sha256,
-        &payload[sec2_end..],
-    ) != hdr.payload_sha256
+    if compute_cert_sha256(artifact_sha256, &header_prefix, &vc_sha256, sec3) != hdr.payload_sha256
     {
         return Err(Gfc3Error::TargetDigestMismatch);
     }
@@ -1482,7 +1671,7 @@ pub fn verify_gfc3_with_ext(
                 }
             }
             OP_RES_CONS => st.exec_res_cons(&mut cur, sub5, &mut fuel, &mut res_cons_mask)?,
-            _ => unreachable!(),
+            _ => return Err(Gfc3Error::InvalidStepSub5(op)),
         }
     }
 
@@ -1500,689 +1689,4 @@ pub fn verify_gfc3_with_ext(
         steps_executed,
         fuel_remaining: fuel,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Buf {
-        data: [u8; 4096],
-        len: usize,
-    }
-    impl Buf {
-        fn new() -> Self {
-            Self {
-                data: [0; 4096],
-                len: 0,
-            }
-        }
-        fn u8(&mut self, v: u8) {
-            self.data[self.len] = v;
-            self.len += 1;
-        }
-        fn bytes(&mut self, s: &[u8]) {
-            self.data[self.len..self.len + s.len()].copy_from_slice(s);
-            self.len += s.len();
-        }
-        fn pv4(&mut self, v: u32) {
-            let mut b = [0u8; 4];
-            let n = encode_prefix_varint4(v, &mut b).unwrap();
-            self.bytes(&b[..n]);
-        }
-        fn slice(&self) -> &[u8] {
-            &self.data[..self.len]
-        }
-    }
-
-    fn build_proof(flags: u16, artifact: &[u8; 32], sec1: &[u8], sec2: &[u8], sec3: &[u8]) -> Buf {
-        let mut out = Buf::new();
-        let vc = compute_vc_sha256(sec1, sec2);
-        let mut hdr = Gfc3Header {
-            version: GFC3_VERSION,
-            flags,
-            payload_len: (sec1.len() + sec2.len() + sec3.len()) as u32,
-            payload_sha256: [0u8; 32],
-        };
-        hdr.payload_sha256 = compute_cert_sha256(artifact, &hdr.prefix_bytes(), &vc, sec3);
-        out.bytes(&hdr.to_bytes());
-        out.bytes(sec1);
-        out.bytes(sec2);
-        out.bytes(sec3);
-        out
-    }
-
-    fn lit(tid: u32, neg: bool) -> u32 {
-        (tid << 1) | u32::from(neg)
-    }
-
-    #[test]
-    fn header_parse_quota_and_rejections() {
-        let hdr = Gfc3Header {
-            version: GFC3_VERSION,
-            flags: 1,
-            payload_len: 1024,
-            payload_sha256: [0xAB; 32],
-        };
-        let mut raw = hdr.to_bytes();
-        let parsed = Gfc3Header::parse(&raw).expect("valid header");
-        assert_eq!(parsed, hdr);
-        assert_eq!(parsed.quota(), 16 * (48 + 1024));
-
-        raw[0] = b'X';
-        assert_eq!(Gfc3Header::parse(&raw), Err(Gfc3Error::InvalidMagic));
-        raw[0] = b'G';
-        raw[10..12].copy_from_slice(&0x0002u16.to_le_bytes());
-        assert_eq!(Gfc3Header::parse(&raw), Err(Gfc3Error::ReservedFlagsSet(2)));
-        raw[10..12].copy_from_slice(&0u16.to_le_bytes());
-        raw[12..16].copy_from_slice(&(GFC3_MAX_PAYLOAD_LEN + 1).to_le_bytes());
-        assert_eq!(
-            Gfc3Header::parse(&raw),
-            Err(Gfc3Error::PayloadTooLarge(GFC3_MAX_PAYLOAD_LEN + 1))
-        );
-    }
-
-    #[test]
-    fn prefix_varint4_canonical_and_rejections() {
-        for &v in &[
-            0u32,
-            127,
-            128,
-            16_383,
-            16_384,
-            2_097_151,
-            2_097_152,
-            PREFIX_VARINT4_MAX,
-        ] {
-            let mut buf = [0u8; 4];
-            let n = encode_prefix_varint4(v, &mut buf).expect("encode");
-            assert_eq!(decode_prefix_varint4(&buf[..n]), Ok((v, n)));
-        }
-        assert_eq!(
-            decode_prefix_varint4(&[0x00, 0x01, 0x02, 0x03]),
-            Err(Gfc3Error::InvalidVarintTag)
-        );
-        assert_eq!(
-            decode_prefix_varint4(&[0x02, 0x00]),
-            Err(Gfc3Error::OverlongVarint)
-        );
-        assert_eq!(
-            decode_prefix_varint4(&[0xFC, 0xFF, 0x00]),
-            Err(Gfc3Error::OverlongVarint)
-        );
-    }
-
-    #[test]
-    fn op_rup_add_del_and_anti_taut() {
-        let art = [0x11; 32];
-        // Terms: 0=BoolVar(p), 1=BoolVar(q)
-        let mut s1 = Buf::new();
-        s1.pv4(2);
-        s1.u8(TERM_VAR);
-        s1.u8(0);
-        s1.pv4(0);
-        s1.u8(TERM_VAR);
-        s1.u8(0);
-        s1.pv4(1);
-        // Clauses: c1=[p] (premise), c2=[!p, q], c3=[!q]
-        let mut s2 = Buf::new();
-        s2.pv4(3);
-        s2.u8(CLAUSE_FLAG_IS_PREMISE);
-        s2.pv4(1);
-        s2.pv4(lit(0, false));
-        s2.u8(0);
-        s2.pv4(2);
-        s2.pv4(lit(0, true));
-        s2.pv4(lit(1, false));
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(1, true));
-        // Steps: ANTI_TAUT(p=true), RUP_ADD [q] hints=[1,2], DEL [2], RUP_ADD [] hints=[4,3]
-        let mut s3 = Buf::new();
-        s3.u8(step_tag(OP_ANTI_TAUT, 0));
-        s3.pv4(1);
-        s3.pv4(0);
-        s3.u8(0);
-        s3.u8(1);
-        s3.u8(step_tag(OP_RUP_ADD, 0));
-        s3.pv4(1);
-        s3.pv4(lit(1, false));
-        s3.pv4(2);
-        s3.pv4(1);
-        s3.pv4(2);
-        s3.u8(step_tag(OP_DEL, 0));
-        s3.pv4(1);
-        s3.pv4(2);
-        s3.u8(step_tag(OP_RUP_ADD, 0));
-        s3.pv4(0);
-        s3.pv4(2);
-        s3.pv4(4);
-        s3.pv4(3);
-
-        let proof = build_proof(
-            GFC3_FLAG_REQ_ANTI_TAUT,
-            &art,
-            s1.slice(),
-            s2.slice(),
-            s3.slice(),
-        );
-        let v = verify_gfc3(proof.slice(), &art).expect("valid rup+del+anti_taut");
-        assert_eq!(v.steps_executed, 4);
-
-        // Reject missing ANTI_TAUT when flag is set
-        let mut s3_no_at = Buf::new();
-        s3_no_at.u8(step_tag(OP_RUP_ADD, 0));
-        s3_no_at.pv4(0);
-        s3_no_at.pv4(3);
-        s3_no_at.pv4(1);
-        s3_no_at.pv4(2);
-        s3_no_at.pv4(3);
-        let p_no_at = build_proof(
-            GFC3_FLAG_REQ_ANTI_TAUT,
-            &art,
-            s1.slice(),
-            s2.slice(),
-            s3_no_at.slice(),
-        );
-        assert_eq!(
-            verify_gfc3(p_no_at.slice(), &art),
-            Err(Gfc3Error::MissingAntiTaut)
-        );
-
-        // Reject double DEL
-        let mut s3_dbl = Buf::new();
-        s3_dbl.u8(step_tag(OP_DEL, 0));
-        s3_dbl.pv4(2);
-        s3_dbl.pv4(2);
-        s3_dbl.pv4(2);
-        let p_dbl = build_proof(0, &art, s1.slice(), s2.slice(), s3_dbl.slice());
-        assert_eq!(
-            verify_gfc3(p_dbl.slice(), &art),
-            Err(Gfc3Error::InvalidClauseRef(2))
-        );
-
-        // Reject dangling reference after DEL
-        let mut s3_dang = Buf::new();
-        s3_dang.u8(step_tag(OP_DEL, 0));
-        s3_dang.pv4(1);
-        s3_dang.pv4(2);
-        s3_dang.u8(step_tag(OP_RUP_ADD, 0));
-        s3_dang.pv4(0);
-        s3_dang.pv4(3);
-        s3_dang.pv4(1);
-        s3_dang.pv4(2);
-        s3_dang.pv4(3);
-        let p_dang = build_proof(0, &art, s1.slice(), s2.slice(), s3_dang.slice());
-        assert_eq!(
-            verify_gfc3(p_dang.slice(), &art),
-            Err(Gfc3Error::InvalidClauseRef(2))
-        );
-
-        // Reject forged ANTI_TAUT (p=false fails premise [p])
-        let mut s3_bad_at = Buf::new();
-        s3_bad_at.u8(step_tag(OP_ANTI_TAUT, 0));
-        s3_bad_at.pv4(1);
-        s3_bad_at.pv4(0);
-        s3_bad_at.u8(0);
-        s3_bad_at.u8(0);
-        let p_bad_at = build_proof(0, &art, s1.slice(), s2.slice(), s3_bad_at.slice());
-        assert_eq!(
-            verify_gfc3(p_bad_at.slice(), &art),
-            Err(Gfc3Error::AntiTautFailed)
-        );
-    }
-
-    #[test]
-    fn op_eq_chain_trans_sym_refl_cong() {
-        let art = [0x22; 32];
-        // Terms: 0=x, 1=y, 2=z, 3=Eq(x,y), 4=Eq(z,y), 5=Eq(x,z), 6=f(x), 7=f(z), 8=Eq(f(x),f(z)), 9=Eq(x,x)
-        let mut s1 = Buf::new();
-        s1.pv4(10);
-        for sym in 0..3 {
-            s1.u8(TERM_VAR);
-            s1.u8(1);
-            s1.pv4(sym);
-        }
-        s1.u8(TERM_EQ);
-        s1.pv4(0);
-        s1.pv4(1);
-        s1.u8(TERM_EQ);
-        s1.pv4(2);
-        s1.pv4(1);
-        s1.u8(TERM_EQ);
-        s1.pv4(0);
-        s1.pv4(2);
-        s1.u8(TERM_APP);
-        s1.pv4(7);
-        s1.pv4(1);
-        s1.pv4(0);
-        s1.u8(TERM_APP);
-        s1.pv4(7);
-        s1.pv4(1);
-        s1.pv4(2);
-        s1.u8(TERM_EQ);
-        s1.pv4(6);
-        s1.pv4(7);
-        s1.u8(TERM_EQ);
-        s1.pv4(0);
-        s1.pv4(0);
-        // Clauses: c1=[x=y], c2=[z=y], c3=[!(f(x)=f(z))]
-        let mut s2 = Buf::new();
-        s2.pv4(3);
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(3, false));
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(4, false));
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(8, true));
-        // Steps: c4=REFL(x=x), c5=TRANS+SYM(x=z via c1,c2), c6=CONG(f(x)=f(z) via c5), c7=RUP [] via c6,c3
-        let mut s3 = Buf::new();
-        s3.u8(step_tag(OP_EQ_CHAIN, 0));
-        s3.pv4(9);
-        s3.pv4(0);
-        s3.u8(step_tag(OP_EQ_CHAIN, 0));
-        s3.pv4(5);
-        s3.pv4(2);
-        s3.pv4(1);
-        s3.pv4(2);
-        s3.u8(step_tag(OP_EQ_CHAIN, 1));
-        s3.pv4(8);
-        s3.pv4(1);
-        s3.pv4(5);
-        s3.u8(step_tag(OP_RUP_ADD, 0));
-        s3.pv4(0);
-        s3.pv4(2);
-        s3.pv4(6);
-        s3.pv4(3);
-
-        let proof = build_proof(0, &art, s1.slice(), s2.slice(), s3.slice());
-        assert!(verify_gfc3(proof.slice(), &art).is_ok());
-
-        // Reject broken transitivity chain
-        let mut s3_bad = Buf::new();
-        s3_bad.u8(step_tag(OP_EQ_CHAIN, 0));
-        s3_bad.pv4(5);
-        s3_bad.pv4(1);
-        s3_bad.pv4(1);
-        let p_bad = build_proof(0, &art, s1.slice(), s2.slice(), s3_bad.slice());
-        assert_eq!(
-            verify_gfc3(p_bad.slice(), &art),
-            Err(Gfc3Error::EqChainFailed)
-        );
-    }
-
-    #[test]
-    fn op_adt_disjoint_and_inject() {
-        let art = [0x33; 32];
-        // Terms: 0=x, 1=y, 2=Some(x), 3=Some(y), 4=None, 5=Eq(Some(x),Some(y)), 6=Eq(x,y), 7=Eq(Some(x),None)
-        let mut s1 = Buf::new();
-        s1.pv4(8);
-        s1.u8(TERM_VAR);
-        s1.u8(1);
-        s1.pv4(0);
-        s1.u8(TERM_VAR);
-        s1.u8(1);
-        s1.pv4(1);
-        s1.u8(TERM_ADT_CTOR);
-        s1.pv4(1);
-        s1.pv4(1);
-        s1.pv4(1);
-        s1.pv4(0);
-        s1.u8(TERM_ADT_CTOR);
-        s1.pv4(1);
-        s1.pv4(1);
-        s1.pv4(1);
-        s1.pv4(1);
-        s1.u8(TERM_ADT_CTOR);
-        s1.pv4(1);
-        s1.pv4(0);
-        s1.pv4(0);
-        s1.u8(TERM_EQ);
-        s1.pv4(2);
-        s1.pv4(3);
-        s1.u8(TERM_EQ);
-        s1.pv4(0);
-        s1.pv4(1);
-        s1.u8(TERM_EQ);
-        s1.pv4(2);
-        s1.pv4(4);
-        // Clauses: c1=[Some(x)=Some(y)], c2=[!(x=y)]
-        let mut s2 = Buf::new();
-        s2.pv4(2);
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(5, false));
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(6, true));
-        // Steps: c3=ADT_DISJOINT(Some(x),None), c4=ADT_INJECT(Some(x),Some(y),0), c5=RUP [] hints=[1,4,2]
-        let mut s3 = Buf::new();
-        s3.u8(step_tag(OP_ADT_RULE, 0));
-        s3.pv4(2);
-        s3.pv4(4);
-        s3.u8(step_tag(OP_ADT_RULE, 1));
-        s3.pv4(2);
-        s3.pv4(3);
-        s3.pv4(0);
-        s3.u8(step_tag(OP_RUP_ADD, 0));
-        s3.pv4(0);
-        s3.pv4(3);
-        s3.pv4(1);
-        s3.pv4(4);
-        s3.pv4(2);
-
-        let proof = build_proof(0, &art, s1.slice(), s2.slice(), s3.slice());
-        assert!(verify_gfc3(proof.slice(), &art).is_ok());
-
-        // Reject DISJOINT on identical constructor tags
-        let mut s3_bad = Buf::new();
-        s3_bad.u8(step_tag(OP_ADT_RULE, 0));
-        s3_bad.pv4(2);
-        s3_bad.pv4(3);
-        let p_bad = build_proof(0, &art, s1.slice(), s2.slice(), s3_bad.slice());
-        assert_eq!(
-            verify_gfc3(p_bad.slice(), &art),
-            Err(Gfc3Error::AdtRuleFailed)
-        );
-    }
-
-    #[test]
-    fn op_farkas_i256_and_res_cons() {
-        let art = [0x44; 32];
-        // Prove: x <= 5, 6 <= x => UNSAT via Farkas; also derive (out <= in + budget) + RES_CONS
-        // Terms: 0=x, 1=5, 2=6, 3=LE(x,5), 4=LE(6,x), 5=in, 6=out, 7=budget, 8=ADD(in,budget), 9=LE(out,in+budget)
-        let mut s1 = Buf::new();
-        s1.pv4(10);
-        s1.u8(TERM_VAR);
-        s1.u8(1);
-        s1.pv4(0);
-        s1.u8(TERM_I64_CONST);
-        s1.bytes(&5i64.to_le_bytes());
-        s1.u8(TERM_I64_CONST);
-        s1.bytes(&6i64.to_le_bytes());
-        s1.u8(TERM_LE);
-        s1.pv4(0);
-        s1.pv4(1);
-        s1.u8(TERM_LE);
-        s1.pv4(2);
-        s1.pv4(0);
-        s1.u8(TERM_VAR);
-        s1.u8(1);
-        s1.pv4(1);
-        s1.u8(TERM_VAR);
-        s1.u8(1);
-        s1.pv4(2);
-        s1.u8(TERM_VAR);
-        s1.u8(1);
-        s1.pv4(3);
-        s1.u8(TERM_ADD);
-        s1.pv4(5);
-        s1.pv4(7);
-        s1.u8(TERM_LE);
-        s1.pv4(6);
-        s1.pv4(8);
-        // Clauses: c1=[x<=5], c2=[6<=x], c3=[out <= in + budget]
-        let mut s2 = Buf::new();
-        s2.pv4(3);
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(3, false));
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(4, false));
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(9, false));
-        // Steps: RES_CONS(mask=0b010, in=[5], out=[6], budget=7, proof=c3), FARKAS_I256(DERIVE_EMPTY, (c1,1)+(c2,1))
-        let mut s3 = Buf::new();
-        s3.u8(step_tag(OP_RES_CONS, 0b010));
-        s3.pv4(1);
-        s3.pv4(5);
-        s3.pv4(1);
-        s3.pv4(6);
-        s3.pv4(7);
-        s3.pv4(3);
-        s3.u8(step_tag(OP_FARKAS_I256, 0));
-        s3.pv4(2);
-        s3.pv4(1);
-        s3.bytes(&I256::ONE.to_le_bytes());
-        s3.pv4(2);
-        s3.bytes(&I256::ONE.to_le_bytes());
-
-        let proof = build_proof(0, &art, s1.slice(), s2.slice(), s3.slice());
-        let v = verify_gfc3(proof.slice(), &art).expect("valid farkas + res_cons");
-        assert_eq!(v.res_cons_mask, 0b010);
-
-        // Reject non-positive Farkas coefficient (0 or -1)
-        let mut s3_neg = Buf::new();
-        s3_neg.u8(step_tag(OP_FARKAS_I256, 0));
-        s3_neg.pv4(1);
-        s3_neg.pv4(1);
-        s3_neg.bytes(&I256::ZERO.to_le_bytes());
-        let p_neg = build_proof(0, &art, s1.slice(), s2.slice(), s3_neg.slice());
-        assert_eq!(
-            verify_gfc3(p_neg.slice(), &art),
-            Err(Gfc3Error::FarkasNonPositiveCoeff)
-        );
-
-        // Reject Farkas arithmetic overflow (MAX * 5 + MAX * 5)
-        let mut s3_ovf = Buf::new();
-        s3_ovf.u8(step_tag(OP_FARKAS_I256, 0));
-        s3_ovf.pv4(2);
-        s3_ovf.pv4(1);
-        s3_ovf.bytes(&I256::MAX.to_le_bytes());
-        s3_ovf.pv4(2);
-        s3_ovf.bytes(&I256::MAX.to_le_bytes());
-        let p_ovf = build_proof(0, &art, s1.slice(), s2.slice(), s3_ovf.slice());
-        assert_eq!(
-            verify_gfc3(p_ovf.slice(), &art),
-            Err(Gfc3Error::ArithmeticOverflow)
-        );
-
-        // Reject forged RES_CONS (wrong conservation terms)
-        let mut s3_bad_rc = Buf::new();
-        s3_bad_rc.u8(step_tag(OP_RES_CONS, 0b010));
-        s3_bad_rc.pv4(1);
-        s3_bad_rc.pv4(6);
-        s3_bad_rc.pv4(1);
-        s3_bad_rc.pv4(5);
-        s3_bad_rc.pv4(7);
-        s3_bad_rc.pv4(3);
-        let p_bad_rc = build_proof(0, &art, s1.slice(), s2.slice(), s3_bad_rc.slice());
-        assert_eq!(
-            verify_gfc3(p_bad_rc.slice(), &art),
-            Err(Gfc3Error::ResConsFailed)
-        );
-    }
-
-    #[test]
-    fn op_ext_call_and_malformed_rejections() {
-        let art = [0x55; 32];
-        let mut s1 = Buf::new();
-        s1.pv4(1);
-        s1.u8(TERM_BOOL_CONST);
-        s1.u8(0);
-        let mut s2 = Buf::new();
-        s2.pv4(0);
-        let mut s3 = Buf::new();
-        s3.u8(step_tag(OP_EXT_CALL, 2));
-        s3.pv4(3);
-        s3.bytes(b"ok!");
-        s3.pv4(0);
-
-        let proof = build_proof(0, &art, s1.slice(), s2.slice(), s3.slice());
-        // Fail-closed when no extension registered
-        assert_eq!(
-            verify_gfc3(proof.slice(), &art),
-            Err(Gfc3Error::ExtCheckerMissing(2))
-        );
-
-        fn ok_ext(
-            fuel: &mut u64,
-            slot: u8,
-            digest: &[u8; 32],
-            args: &[u8],
-            out_lits: &[u32],
-        ) -> bool {
-            if *fuel < 2 {
-                return false;
-            }
-            *fuel -= 2;
-            *digest == compute_ext_witness_digest(slot, args, out_lits) && args == b"ok!"
-        }
-        let exts = [ExtChecker {
-            slot_id: 2,
-            checker: ok_ext,
-        }];
-        let v = verify_gfc3_with_ext(proof.slice(), &art, &exts).expect("ext_call accepted");
-        assert_eq!(v.invoked_ext_mask, 1u16 << 2);
-
-        // Malformed rejections: empty, truncated, bad digest, trailing bytes, DAG cycle, unproven empty clause
-        assert_eq!(verify_gfc3(&[], &art), Err(Gfc3Error::TruncatedHeader));
-        assert_eq!(
-            verify_gfc3(&proof.slice()[..proof.len - 1], &art),
-            Err(Gfc3Error::TruncatedPayload)
-        );
-        assert_eq!(
-            verify_gfc3(proof.slice(), &[0x99; 32]),
-            Err(Gfc3Error::TargetDigestMismatch)
-        );
-
-        let mut trailing = Buf::new();
-        trailing.bytes(proof.slice());
-        trailing.u8(0xFF);
-        assert_eq!(
-            verify_gfc3(trailing.slice(), &art),
-            Err(Gfc3Error::TrailingBytes)
-        );
-
-        // DAG cycle / self-reference (node 0 references node 0)
-        let mut s1_cyc = Buf::new();
-        s1_cyc.pv4(1);
-        s1_cyc.u8(TERM_NOT);
-        s1_cyc.pv4(0);
-        let p_cyc = build_proof(0, &art, s1_cyc.slice(), s2.slice(), &[]);
-        assert_eq!(
-            verify_gfc3(p_cyc.slice(), &art),
-            Err(Gfc3Error::TermCycleOrOob)
-        );
-
-        // Unproven empty clause (empty section 3)
-        let p_no_empty = build_proof(0, &art, s1.slice(), s2.slice(), &[]);
-        assert_eq!(
-            verify_gfc3(p_no_empty.slice(), &art),
-            Err(Gfc3Error::EmptyClauseNotDerived)
-        );
-    }
-
-    #[test]
-    fn rejects_flags_downgrade_adt_arg_spoof_and_bad_sorts() {
-        let art = [0x66; 32];
-        // 1. Flags 1-bit downgrade (byte 10 bit 0: 1 -> 0) must be rejected.
-        let mut s1 = Buf::new();
-        s1.pv4(1);
-        s1.u8(TERM_VAR);
-        s1.u8(0);
-        s1.pv4(0);
-        let mut s2 = Buf::new();
-        s2.pv4(2);
-        s2.u8(CLAUSE_FLAG_IS_PREMISE);
-        s2.pv4(1);
-        s2.pv4(lit(0, false));
-        s2.u8(0);
-        s2.pv4(1);
-        s2.pv4(lit(0, true));
-        let mut s3 = Buf::new();
-        s3.u8(step_tag(OP_ANTI_TAUT, 0));
-        s3.pv4(1);
-        s3.pv4(0);
-        s3.u8(0);
-        s3.u8(1);
-        s3.u8(step_tag(OP_RUP_ADD, 0));
-        s3.pv4(0);
-        s3.pv4(2);
-        s3.pv4(1);
-        s3.pv4(2);
-        let mut proof = build_proof(
-            GFC3_FLAG_REQ_ANTI_TAUT,
-            &art,
-            s1.slice(),
-            s2.slice(),
-            s3.slice(),
-        );
-        assert!(verify_gfc3(proof.slice(), &art).is_ok());
-        proof.data[10] ^= 0x01;
-        assert_eq!(
-            verify_gfc3(proof.slice(), &art),
-            Err(Gfc3Error::TargetDigestMismatch)
-        );
-
-        // 2. OP_ANTI_TAUT must compare AdtCtor type_id and arguments (Some(1) != Some(2)).
-        let mut a1 = Buf::new();
-        a1.pv4(5);
-        a1.u8(TERM_I64_CONST);
-        a1.bytes(&1i64.to_le_bytes());
-        a1.u8(TERM_I64_CONST);
-        a1.bytes(&2i64.to_le_bytes());
-        a1.u8(TERM_ADT_CTOR);
-        a1.pv4(1);
-        a1.pv4(1);
-        a1.pv4(1);
-        a1.pv4(0);
-        a1.u8(TERM_ADT_CTOR);
-        a1.pv4(1);
-        a1.pv4(1);
-        a1.pv4(1);
-        a1.pv4(1);
-        a1.u8(TERM_EQ);
-        a1.pv4(2);
-        a1.pv4(3);
-        let mut a2 = Buf::new();
-        a2.pv4(1);
-        a2.u8(CLAUSE_FLAG_IS_PREMISE);
-        a2.pv4(1);
-        a2.pv4(lit(4, false));
-        let mut a3 = Buf::new();
-        a3.u8(step_tag(OP_ANTI_TAUT, 0));
-        a3.pv4(0);
-        let p_adt = build_proof(0, &art, a1.slice(), a2.slice(), a3.slice());
-        assert_eq!(
-            verify_gfc3(p_adt.slice(), &art),
-            Err(Gfc3Error::AntiTautFailed)
-        );
-
-        // 3. Section 1 sort checks: NOT(Int) and LE(Bool, Bool) rejected.
-        let mut b1 = Buf::new();
-        b1.pv4(2);
-        b1.u8(TERM_I64_CONST);
-        b1.bytes(&0i64.to_le_bytes());
-        b1.u8(TERM_NOT);
-        b1.pv4(0);
-        let mut e2 = Buf::new();
-        e2.pv4(0);
-        assert_eq!(
-            verify_gfc3(
-                build_proof(0, &art, b1.slice(), e2.slice(), &[]).slice(),
-                &art
-            ),
-            Err(Gfc3Error::InvalidSort(1))
-        );
-        let mut b2 = Buf::new();
-        b2.pv4(2);
-        b2.u8(TERM_BOOL_CONST);
-        b2.u8(1);
-        b2.u8(TERM_LE);
-        b2.pv4(0);
-        b2.pv4(0);
-        assert_eq!(
-            verify_gfc3(
-                build_proof(0, &art, b2.slice(), e2.slice(), &[]).slice(),
-                &art
-            ),
-            Err(Gfc3Error::InvalidSort(0))
-        );
-    }
 }

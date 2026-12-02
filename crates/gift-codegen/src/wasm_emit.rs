@@ -8,8 +8,8 @@
 //! `wasmparser::validate`. A compact zero-dependency fallback encoder is
 //! retained under `#[cfg(not(feature = "wasm-wheels"))]`.
 //!
-//! Enforces the `< 16 KiB` client budget ([`WASM_CLIENT_BUDGET_BYTES`]) and
-//! structural validation ([`validate_wasm_binary`]).
+//! Enforces the `< 16 KiB` client budget (`WASM_CLIENT_BUDGET_BYTES`) and
+//! structural validation (`validate_wasm_binary`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -25,6 +25,9 @@ pub const WASM_MAGIC: [u8; 4] = *b"\0asm";
 pub const WASM_VERSION: u32 = 1;
 /// Initial linear-memory bump-pointer offset for aggregate allocations (`$heap_ptr`).
 const HEAP_PTR_INIT: i32 = 16;
+/// Deterministic linear-memory upper bound in 64 KiB Wasm pages (`16 MiB`),
+/// strictly aligned with `gift-mk-mach-wasm::DEFAULT_MAX_PAGES`.
+pub const WASM_DEFAULT_MAX_PAGES: u32 = 256;
 
 // Section IDs & value/signature tags
 const SEC_CUSTOM: u8 = 0;
@@ -116,7 +119,7 @@ pub enum WasmEmitError {
         offset: u32,
         len: u32,
     },
-    /// Emitted `.wasm` binary meets or exceeds [`WASM_CLIENT_BUDGET_BYTES`].
+    /// Emitted `.wasm` binary meets or exceeds `WASM_CLIENT_BUDGET_BYTES`.
     ClientBudgetExceeded {
         actual_bytes: usize,
         budget_bytes: usize,
@@ -216,7 +219,7 @@ fn val_err(msg: impl Into<String>) -> WasmEmitError {
     WasmEmitError::ValidationFailed(msg.into())
 }
 
-/// Structural summary returned by [`validate_wasm_binary`] on a well-formed `.wasm` module.
+/// Structural summary returned by `validate_wasm_binary` on a well-formed `.wasm` module.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct WasmModuleInfo {
     /// Binary format version (must be `1`).
@@ -274,7 +277,7 @@ pub fn encode_sleb128_i64(mut val: i64, out: &mut Vec<u8>) {
     }
 }
 
-#[cfg(any(test, not(feature = "wasm-wheels")))]
+#[cfg(not(feature = "wasm-wheels"))]
 fn push_section(id: u8, payload: &[u8], out: &mut Vec<u8>) {
     out.push(id);
     encode_uleb128(
@@ -346,10 +349,15 @@ fn module_uses_linear_memory(module: &UpqModule) -> bool {
 }
 
 /// Compiles an [`UpqModule`] into a deterministic, self-validated WebAssembly 1.0
-/// (`.wasm`) binary enforcing the `< 16 KiB` client budget ([`WASM_CLIENT_BUDGET_BYTES`]).
+/// (`.wasm`) binary enforcing the `< 16 KiB` client budget (`WASM_CLIENT_BUDGET_BYTES`).
 ///
 /// Under the default `wasm-wheels` feature, binary encoding is performed directly
 /// by Bytecode Alliance `wasm-encoder` and validated by `wasmparser::validate`.
+///
+/// # Errors
+///
+/// Returns [`WasmEmitError`] if the module is empty, an arena fails validation, an opcode
+/// is unsupported, the `< 16 KiB` client budget is exceeded, or binary validation fails.
 pub fn compile_module_wasm32(module: &UpqModule) -> Result<Vec<u8>, WasmEmitError> {
     if module.functions.is_empty() {
         return Err(WasmEmitError::EmptyModule);
@@ -556,7 +564,7 @@ fn encode_module_with_wasm_encoder(
         let mut memories = MemorySection::new();
         memories.memory(MemoryType {
             minimum: 1,
-            maximum: None,
+            maximum: Some(u64::from(WASM_DEFAULT_MAX_PAGES)),
             memory64: false,
             shared: false,
             page_size_log2: None,
@@ -617,8 +625,9 @@ fn encode_module_fallback(
     });
     if needs_memory {
         emit_vec(SEC_MEMORY, 1, &mut out, &|s| {
-            s.push(0x00);
+            s.push(0x01);
             encode_uleb128(1, s);
+            encode_uleb128(WASM_DEFAULT_MAX_PAGES, s);
         });
         emit_vec(SEC_GLOBAL, 1, &mut out, &|s| {
             s.extend_from_slice(&[VALTYPE_I32, 0x01, 0x41]);
@@ -1557,6 +1566,11 @@ fn validate_code_expr(ops: &[u8]) -> Result<(), WasmEmitError> {
 /// Structurally validates a WebAssembly 1.0 binary module, checking magic, version,
 /// section ordering and boundaries, type/function/export/code payloads, control-flow
 /// nesting balance, and absence of non-deterministic atomic opcodes.
+///
+/// # Errors
+///
+/// Returns [`WasmEmitError::ValidationFailed`] if the binary header, sections, payloads,
+/// or structured control-flow invariants are violated.
 pub fn validate_wasm_binary(bytes: &[u8]) -> Result<WasmModuleInfo, WasmEmitError> {
     if bytes.len() < 8 {
         return Err(val_err("binary shorter than 8-byte Wasm header"));
@@ -1692,6 +1706,10 @@ fn validate_code_section(payload: &[u8]) -> Result<u32, WasmEmitError> {
 }
 
 /// Validates a WebAssembly binary using the Bytecode Alliance `wasmparser` crate.
+///
+/// # Errors
+///
+/// Returns an error string if `wasmparser::validate` rejects `bytes`.
 #[cfg(feature = "wasm-wheels")]
 pub fn validate_wasm_with_wasmparser(bytes: &[u8]) -> Result<(), String> {
     wasmparser::validate(bytes)
@@ -1759,686 +1777,5 @@ pub fn encode_minimal_wasm_module(export_name: &str, const_ret: i64) -> Vec<u8> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gift_ir::module::{CfgBuilder, IrFnSig, TY_BOOL, TY_I64, TY_UNIT};
-    use gift_ir::span::DebugSpan;
-    use gift_ir::upq::{BlockId, MultGrade, NodeFlags, NodeMeta, UnwindTier, UpqNode, ZoneTag};
-
-    fn meta(enc: OperandEnc) -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            enc,
-        )
-    }
-
-    fn emit_pure(
-        cfg: &mut CfgBuilder,
-        op: OpCode,
-        a: u32,
-        b: u32,
-        c: u32,
-        ty: gift_ir::upq::TypeId,
-    ) -> NodeId {
-        let f = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
-        cfg.emit(
-            UpqNode::new(op, meta(OperandEnc::Inline3), f, a, b, c),
-            ty,
-            DebugSpan::DUMMY,
-        )
-    }
-
-    fn emit_term(cfg: &mut CfgBuilder, op: OpCode, a: u32, b: u32, c: u32) {
-        let f = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-        cfg.emit(
-            UpqNode::new(op, meta(OperandEnc::Inline3), f, a, b, c),
-            TY_UNIT,
-            DebugSpan::DUMMY,
-        );
-    }
-
-    fn emit_param(cfg: &mut CfgBuilder, idx: u32) -> NodeId {
-        emit_pure(cfg, OpCode::Param, idx, 0, 0, TY_I64)
-    }
-    fn emit_ret(cfg: &mut CfgBuilder, val: NodeId) {
-        emit_term(cfg, OpCode::Return, val.raw(), 0, 0);
-    }
-    fn emit_jmp(cfg: &mut CfgBuilder, blk: BlockId) {
-        emit_term(cfg, OpCode::Jump, blk.raw(), 0, 0);
-    }
-
-    fn emit_c64(cfg: &mut CfgBuilder, val: i64) -> NodeId {
-        let node = UpqNode::with_imm64(
-            OpCode::ConstInt,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            val as u64,
-            0,
-        );
-        cfg.emit(node, TY_I64, DebugSpan::DUMMY)
-    }
-
-    fn emit_phi(cfg: &mut CfgBuilder, pairs: &[u32]) -> NodeId {
-        let (off, len) = cfg.push_ext_operands(pairs);
-        let f = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
-        cfg.emit(
-            UpqNode::new(OpCode::Phi, meta(OperandEnc::ExtSlice), f, off, len, 0),
-            TY_I64,
-            DebugSpan::DUMMY,
-        )
-    }
-
-    fn emit_call(cfg: &mut CfgBuilder, enc: OperandEnc, callee: u32, b: u32, c: u32) -> NodeId {
-        cfg.emit(
-            UpqNode::new(OpCode::Call, meta(enc), NodeFlags::EMPTY, callee, b, c),
-            TY_I64,
-            DebugSpan::DUMMY,
-        )
-    }
-
-    fn emit_agg(cfg: &mut CfgBuilder, op: OpCode, fields: &[u32]) -> NodeId {
-        let (off, len) = cfg.push_ext_operands(fields);
-        let f = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
-        cfg.emit(
-            UpqNode::new(op, meta(OperandEnc::ExtSlice), f, off, len, 0),
-            TY_I64,
-            DebugSpan::DUMMY,
-        )
-    }
-
-    fn make_module(name: &str, sigs: &[(u64, &str, u32)], entry_id: u64) -> UpqModule {
-        let mut module = UpqModule::new(name);
-        module.intern_default_types();
-        for &(fn_def_id, fn_name, param_count) in sigs {
-            module.fn_sigs.push(IrFnSig {
-                fn_def_id,
-                name: String::from(fn_name),
-                param_count,
-                param_types: vec![TY_I64; param_count as usize],
-                ret_type: TY_I64,
-                zone: ZoneTag::ZoneA,
-                forbid_cow_clone: true,
-                declared_effects: Vec::new(),
-                unwind_tier: UnwindTier::NoUnwind,
-            });
-        }
-        module.entry_fn_id = Some(entry_id);
-        module
-    }
-
-    #[test]
-    fn leb128_unsigned_and_signed_edge_cases() {
-        let uleb: &[(u32, &[u8])] = &[
-            (0, &[0x00]),
-            (127, &[0x7F]),
-            (128, &[0x80, 0x01]),
-            (16_384, &[0x80, 0x80, 0x01]),
-            (u32::MAX, &[0xFF, 0xFF, 0xFF, 0xFF, 0x0F]),
-        ];
-        let sleb: &[(i64, &[u8])] = &[
-            (0, &[0x00]),
-            (-1, &[0x7F]),
-            (63, &[0x3F]),
-            (64, &[0xC0, 0x00]),
-            (-64, &[0x40]),
-            (-65, &[0xBF, 0x7F]),
-            (
-                i64::MAX,
-                &[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00],
-            ),
-            (
-                i64::MIN,
-                &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x7F],
-            ),
-        ];
-        let mut buf = Vec::new();
-        for &(v, exp) in uleb {
-            buf.clear();
-            encode_uleb128(v, &mut buf);
-            assert_eq!(buf.as_slice(), exp);
-        }
-        for &(v, exp) in sleb {
-            buf.clear();
-            encode_sleb128_i64(v, &mut buf);
-            assert_eq!(buf.as_slice(), exp);
-        }
-        for &(v, exp) in &[(0i32, &[0x00][..]), (-1, &[0x7F]), (64, &[0xC0, 0x00])] {
-            buf.clear();
-            encode_sleb128_i32(v, &mut buf);
-            assert_eq!(buf.as_slice(), exp);
-        }
-    }
-
-    #[test]
-    fn compile_arithmetic_bitwise_and_cmp() {
-        let mut module = make_module("arith_suite", &[(1, "main", 2)], 1);
-        let mut cfg = CfgBuilder::new();
-        let entry = cfg.new_block();
-        cfg.switch_to_block(entry);
-        let (p0, p1) = (emit_param(&mut cfg, 0), emit_param(&mut cfg, 1));
-        let mut acc = p0;
-        for (op, rhs) in [
-            (OpCode::IAdd, p1),
-            (OpCode::ISub, p1),
-            (OpCode::IMul, p0),
-            (OpCode::IDivS, p1),
-            (OpCode::IRemS, p0),
-            (OpCode::BitAnd, p1),
-            (OpCode::BitOr, p0),
-            (OpCode::BitXor, p1),
-            (OpCode::Shl, p1),
-            (OpCode::ShrS, p1),
-            (OpCode::ShrU, p1),
-        ] {
-            acc = emit_pure(&mut cfg, op, acc.raw(), rhs.raw(), 0, TY_I64);
-        }
-        let cmp = emit_pure(
-            &mut cfg,
-            OpCode::ICmp,
-            acc.raw(),
-            p0.raw(),
-            CmpPred::GeS.as_u32(),
-            TY_BOOL,
-        );
-        let sel = emit_pure(
-            &mut cfg,
-            OpCode::Select,
-            cmp.raw(),
-            acc.raw(),
-            p1.raw(),
-            TY_I64,
-        );
-        emit_ret(&mut cfg, sel);
-        module.functions.push(cfg.finish(1, 1));
-
-        let wasm = compile_module_wasm32(&module).expect("arith compilation should succeed");
-        let info = validate_wasm_binary(&wasm).expect("validator round-trip should pass");
-        assert_eq!(
-            (
-                info.version,
-                info.type_count,
-                info.function_count,
-                info.code_body_count
-            ),
-            (1, 1, 1, 1)
-        );
-        assert_eq!(info.exports, ["main"]);
-        assert!(info.within_client_budget);
-        // i64.add, i64.div_s, i64.rem_s, i64.ge_s, i64.extend_i32_u, select
-        for op in [0x7Cu8, 0x7F, 0x81, 0x59, 0xAD, 0x1B] {
-            assert!(wasm.contains(&op));
-        }
-    }
-
-    #[test]
-    fn compile_diamond_branch_with_phi() {
-        let mut module = make_module("branch_phi", &[(1, "main", 1)], 1);
-        let mut cfg = CfgBuilder::new();
-        let (b_entry, b_then, b_else, b_merge) = (
-            cfg.new_block(),
-            cfg.new_block(),
-            cfg.new_block(),
-            cfg.new_block(),
-        );
-
-        cfg.switch_to_block(b_entry);
-        let (p0, zero) = (emit_param(&mut cfg, 0), emit_c64(&mut cfg, 0));
-        let cond = emit_pure(
-            &mut cfg,
-            OpCode::ICmp,
-            p0.raw(),
-            zero.raw(),
-            CmpPred::GtS.as_u32(),
-            TY_BOOL,
-        );
-        emit_term(
-            &mut cfg,
-            OpCode::Branch,
-            cond.raw(),
-            b_then.raw(),
-            b_else.raw(),
-        );
-
-        cfg.switch_to_block(b_then);
-        let v_then = emit_c64(&mut cfg, 100);
-        emit_jmp(&mut cfg, b_merge);
-
-        cfg.switch_to_block(b_else);
-        let v_else = emit_c64(&mut cfg, -100);
-        emit_jmp(&mut cfg, b_merge);
-
-        cfg.switch_to_block(b_merge);
-        let merged = emit_phi(
-            &mut cfg,
-            &[b_then.raw(), v_then.raw(), b_else.raw(), v_else.raw()],
-        );
-        emit_ret(&mut cfg, merged);
-        for (src, dst) in [
-            (b_entry, b_then),
-            (b_entry, b_else),
-            (b_then, b_merge),
-            (b_else, b_merge),
-        ] {
-            cfg.add_edge(src, dst);
-        }
-        module.functions.push(cfg.finish(1, 1));
-
-        let wasm = compile_module_wasm32(&module).expect("branch/phi compilation should succeed");
-        let info = validate_wasm_binary(&wasm).expect("branch/phi binary should validate");
-        assert!(info.within_client_budget);
-        // loop, block, br_table, br_if
-        for op in [0x03u8, 0x02, 0x0E, 0x0D] {
-            assert!(wasm.contains(&op));
-        }
-    }
-
-    #[test]
-    fn compile_counting_loop_with_phi_accumulator() {
-        let mut module = make_module("loop_sum", &[(1, "sum_to", 1)], 1);
-        let mut cfg = CfgBuilder::new();
-        let (b_entry, b_header, b_body, b_exit) = (
-            cfg.new_block(),
-            cfg.new_block(),
-            cfg.new_block(),
-            cfg.new_block(),
-        );
-
-        cfg.switch_to_block(b_entry);
-        let (n, zero, one) = (
-            emit_param(&mut cfg, 0),
-            emit_c64(&mut cfg, 0),
-            emit_c64(&mut cfg, 1),
-        );
-        emit_jmp(&mut cfg, b_header);
-
-        cfg.switch_to_block(b_header);
-        let i_phi = emit_phi(&mut cfg, &[b_entry.raw(), zero.raw(), b_body.raw(), 9]);
-        let acc_phi = emit_phi(&mut cfg, &[b_entry.raw(), zero.raw(), b_body.raw(), 8]);
-        let cond = emit_pure(
-            &mut cfg,
-            OpCode::ICmp,
-            i_phi.raw(),
-            n.raw(),
-            CmpPred::LtS.as_u32(),
-            TY_BOOL,
-        );
-        emit_term(
-            &mut cfg,
-            OpCode::Branch,
-            cond.raw(),
-            b_body.raw(),
-            b_exit.raw(),
-        );
-
-        cfg.switch_to_block(b_body);
-        let acc_next = emit_pure(
-            &mut cfg,
-            OpCode::IAdd,
-            acc_phi.raw(),
-            i_phi.raw(),
-            0,
-            TY_I64,
-        );
-        let i_next = emit_pure(&mut cfg, OpCode::IAdd, i_phi.raw(), one.raw(), 0, TY_I64);
-        assert_eq!((acc_next.raw(), i_next.raw()), (8, 9));
-        emit_jmp(&mut cfg, b_header);
-
-        cfg.switch_to_block(b_exit);
-        emit_ret(&mut cfg, acc_phi);
-        module.functions.push(cfg.finish(1, 1));
-
-        let wasm = compile_module_wasm32(&module).expect("loop compilation should succeed");
-        let info = validate_wasm_binary(&wasm).expect("loop binary should validate");
-        assert_eq!(info.exports, ["sum_to"]);
-        assert!(info.within_client_budget);
-    }
-
-    #[test]
-    fn compile_multi_function_calls_and_exports() {
-        let mut module = make_module(
-            "multi_fn",
-            &[(1, "add2", 2), (2, "sum3", 3), (3, "main", 0)],
-            3,
-        );
-
-        let mut cfg1 = CfgBuilder::new();
-        let b1 = cfg1.new_block();
-        cfg1.switch_to_block(b1);
-        let (a, b) = (emit_param(&mut cfg1, 0), emit_param(&mut cfg1, 1));
-        let s = emit_pure(&mut cfg1, OpCode::IAdd, a.raw(), b.raw(), 0, TY_I64);
-        emit_ret(&mut cfg1, s);
-        module.functions.push(cfg1.finish(1, 1));
-
-        let mut cfg2 = CfgBuilder::new();
-        let b2 = cfg2.new_block();
-        cfg2.switch_to_block(b2);
-        let (x, y, z) = (
-            emit_param(&mut cfg2, 0),
-            emit_param(&mut cfg2, 1),
-            emit_param(&mut cfg2, 2),
-        );
-        let xy = emit_call(&mut cfg2, OperandEnc::Inline3, 1, x.raw(), y.raw());
-        let xyz = emit_pure(&mut cfg2, OpCode::IAdd, xy.raw(), z.raw(), 0, TY_I64);
-        emit_ret(&mut cfg2, xyz);
-        module.functions.push(cfg2.finish(2, 1));
-
-        let mut cfg3 = CfgBuilder::new();
-        let b3 = cfg3.new_block();
-        cfg3.switch_to_block(b3);
-        let (c10, c20, c12) = (
-            emit_c64(&mut cfg3, 10),
-            emit_c64(&mut cfg3, 20),
-            emit_c64(&mut cfg3, 12),
-        );
-        let (off, len) = cfg3.push_ext_operands(&[c10.raw(), c20.raw(), c12.raw()]);
-        let res = emit_call(&mut cfg3, OperandEnc::ExtSlice, 2, off, len);
-        emit_ret(&mut cfg3, res);
-        module.functions.push(cfg3.finish(3, 1));
-
-        let wasm = compile_module_wasm32(&module).expect("multi-fn compile should succeed");
-        let info = validate_wasm_binary(&wasm).expect("multi-fn binary should validate");
-        assert_eq!(
-            (info.type_count, info.function_count, info.code_body_count),
-            (3, 3, 3)
-        );
-        assert_eq!(info.exports, ["add2", "sum3", "main"]);
-        assert!(wasm.contains(&0x10)); // call
-        assert!(info.within_client_budget);
-    }
-
-    #[test]
-    fn compile_struct_tuple_and_assert_in_linear_memory() {
-        let mut module = make_module("agg_assert", &[(1, "transfer", 2), (2, "main", 0)], 2);
-
-        // transfer(ledger, amount) -> StructNew(ledger.0 - amount, ledger.1 + amount, ledger.2)
-        let mut tr = CfgBuilder::new();
-        let b_tr = tr.new_block();
-        tr.switch_to_block(b_tr);
-        let (p_ledger, p_amount) = (emit_param(&mut tr, 0), emit_param(&mut tr, 1));
-        let zero = emit_c64(&mut tr, 0);
-        let pos_cond = emit_pure(
-            &mut tr,
-            OpCode::ICmp,
-            p_amount.raw(),
-            zero.raw(),
-            CmpPred::GeS.as_u32(),
-            TY_BOOL,
-        );
-        tr.emit(
-            UpqNode::new(
-                OpCode::Assert,
-                meta(OperandEnc::Inline3),
-                NodeFlags::EMPTY,
-                pos_cond.raw(),
-                0,
-                0,
-            ),
-            TY_UNIT,
-            DebugSpan::DUMMY,
-        );
-        let f0 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 0, 0, TY_I64);
-        let f1 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 1, 0, TY_I64);
-        let f2 = emit_pure(&mut tr, OpCode::StructProj, p_ledger.raw(), 2, 0, TY_I64);
-        let nf0 = emit_pure(&mut tr, OpCode::ISub, f0.raw(), p_amount.raw(), 0, TY_I64);
-        let nf1 = emit_pure(&mut tr, OpCode::IAdd, f1.raw(), p_amount.raw(), 0, TY_I64);
-        let next = emit_agg(
-            &mut tr,
-            OpCode::StructNew,
-            &[nf0.raw(), nf1.raw(), f2.raw()],
-        );
-        emit_ret(&mut tr, next);
-        module.functions.push(tr.finish(1, 1));
-
-        // main() -> TupleNew/TupleProj + StructNew/StructProj
-        let mut m = CfgBuilder::new();
-        let b_m = m.new_block();
-        m.switch_to_block(b_m);
-        let (c1000, c250, c1250, c150) = (
-            emit_c64(&mut m, 1000),
-            emit_c64(&mut m, 250),
-            emit_c64(&mut m, 1250),
-            emit_c64(&mut m, 150),
-        );
-        let init = emit_agg(
-            &mut m,
-            OpCode::StructNew,
-            &[c1000.raw(), c250.raw(), c1250.raw()],
-        );
-        let settled = emit_call(&mut m, OperandEnc::Inline3, 1, init.raw(), c150.raw());
-        let s_from = emit_pure(&mut m, OpCode::StructProj, settled.raw(), 0, 0, TY_I64);
-        let s_to = emit_pure(&mut m, OpCode::StructProj, settled.raw(), 1, 0, TY_I64);
-        let pair = emit_agg(&mut m, OpCode::TupleNew, &[s_from.raw(), s_to.raw()]);
-        let res = emit_pure(&mut m, OpCode::TupleProj, pair.raw(), 1, 0, TY_I64);
-        emit_ret(&mut m, res);
-        module.functions.push(m.finish(2, 1));
-
-        let wasm =
-            compile_module_wasm32(&module).expect("struct/tuple/assert compile should succeed");
-        let info = validate_wasm_binary(&wasm).expect("struct/tuple/assert binary should validate");
-        assert!(info.within_client_budget);
-        assert_eq!(info.exports, ["transfer", "main"]);
-        assert!(info.section_ids.contains(&5), "must emit MemorySection (5)");
-        assert!(info.section_ids.contains(&6), "must emit GlobalSection (6)");
-        // global.get, global.set, i64.store, i64.load, i32.eqz, if, unreachable
-        for op in [0x23u8, 0x24, 0x37, 0x29, 0x45, 0x04, 0x00] {
-            assert!(
-                wasm.contains(&op),
-                "expected opcode {op:#04x} in emitted wasm"
-            );
-        }
-        #[cfg(feature = "wasm-wheels")]
-        assert!(wasmparser::validate(&wasm).is_ok());
-    }
-
-    #[test]
-    fn validator_rejects_malformed_and_atomic_binaries() {
-        for bad in [
-            &[0x00, 0x61][..],
-            b"BAD!\x01\x00\x00\x00",
-            b"\0asm\x02\x00\x00\x00",
-            &[0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x10],
-        ] {
-            assert!(validate_wasm_binary(bad).is_err());
-        }
-        let mut atomic = Vec::new();
-        atomic.extend_from_slice(&WASM_MAGIC);
-        atomic.extend_from_slice(&WASM_VERSION.to_le_bytes());
-        push_section(
-            SEC_TYPE,
-            &[0x01, 0x60, 0x00, 0x01, VALTYPE_I64],
-            &mut atomic,
-        );
-        push_section(SEC_FUNCTION, &[0x01, 0x00], &mut atomic);
-        push_section(SEC_CODE, &[0x01, 0x03, 0x00, 0xFE, OP_END], &mut atomic);
-        assert!(validate_wasm_binary(&atomic).is_err());
-    }
-
-    #[test]
-    fn enforces_16kib_client_budget() {
-        let mut module = make_module("oversized", &[(1, "main", 0)], 1);
-        let mut cfg = CfgBuilder::new();
-        let entry = cfg.new_block();
-        cfg.switch_to_block(entry);
-        let mut prev = emit_c64(&mut cfg, 1);
-        for i in 0..1_500i64 {
-            let c = emit_c64(&mut cfg, i64::MAX - i);
-            prev = emit_pure(&mut cfg, OpCode::IAdd, prev.raw(), c.raw(), 0, TY_I64);
-        }
-        emit_ret(&mut cfg, prev);
-        module.functions.push(cfg.finish(1, 1));
-
-        let err = compile_module_wasm32(&module).expect_err("oversized module must fail budget");
-        assert!(matches!(
-            err,
-            WasmEmitError::ClientBudgetExceeded { actual_bytes, budget_bytes: WASM_CLIENT_BUDGET_BYTES }
-                if actual_bytes >= WASM_CLIENT_BUDGET_BYTES
-        ));
-    }
-
-    #[test]
-    fn constant_folding_inlines_int_and_bool_and_shrinks_wasm() {
-        let mut module = make_module("const_fold", &[(1, "main", 0)], 1);
-        let mut cfg = CfgBuilder::new();
-        let entry = cfg.new_block();
-        cfg.switch_to_block(entry);
-        let a = emit_c64(&mut cfg, 40);
-        let b = emit_c64(&mut cfg, 2);
-        let flag = emit_pure(&mut cfg, OpCode::ConstBool, 1, 0, 0, TY_BOOL);
-        let sum = emit_pure(&mut cfg, OpCode::IAdd, a.raw(), b.raw(), 0, TY_I64);
-        let sel = emit_pure(
-            &mut cfg,
-            OpCode::Select,
-            flag.raw(),
-            sum.raw(),
-            b.raw(),
-            TY_I64,
-        );
-        emit_ret(&mut cfg, sel);
-        module.functions.push(cfg.finish(1, 1));
-
-        let wasm = compile_module_wasm32(&module).expect("const fold compile should succeed");
-        let info = validate_wasm_binary(&wasm).expect("const fold binary should validate");
-        assert!(info.within_client_budget);
-        // i64.const, i32.const, select
-        for op in [0x42u8, 0x41, 0x1B] {
-            assert!(wasm.contains(&op));
-        }
-        assert!(
-            wasm.len() < 64,
-            "folded constant-only module should be compact (< 64 bytes), got {} bytes",
-            wasm.len()
-        );
-    }
-
-    #[test]
-    fn peephole_fuses_local_tee_forwards_single_use_and_drops_dead_sets() {
-        let run = |mut ops: Vec<WasmOp>| {
-            peephole_optimize_wasm_ops(&mut ops);
-            ops
-        };
-
-        assert_eq!(
-            run(vec![
-                WasmOp::I64Const(7),
-                WasmOp::LocalSet(2),
-                WasmOp::LocalGet(2),
-                WasmOp::Return,
-                WasmOp::End
-            ]),
-            [WasmOp::I64Const(7), WasmOp::Return, WasmOp::End]
-        );
-        assert_eq!(
-            run(vec![
-                WasmOp::I64Const(7),
-                WasmOp::LocalSet(2),
-                WasmOp::LocalGet(2),
-                WasmOp::LocalGet(2),
-                WasmOp::I64Binop(OpCode::IAdd),
-                WasmOp::Return,
-                WasmOp::End,
-            ]),
-            [
-                WasmOp::I64Const(7),
-                WasmOp::LocalTee(2),
-                WasmOp::LocalGet(2),
-                WasmOp::I64Binop(OpCode::IAdd),
-                WasmOp::Return,
-                WasmOp::End,
-            ]
-        );
-        assert_eq!(
-            run(vec![
-                WasmOp::LocalGet(0),
-                WasmOp::LocalGet(1),
-                WasmOp::I64Binop(OpCode::IAdd),
-                WasmOp::LocalSet(3),
-                WasmOp::I64Const(0),
-                WasmOp::End,
-            ]),
-            [
-                WasmOp::LocalGet(0),
-                WasmOp::LocalGet(1),
-                WasmOp::I64Binop(OpCode::IAdd),
-                WasmOp::Drop,
-                WasmOp::I64Const(0),
-                WasmOp::End,
-            ]
-        );
-        assert_eq!(
-            run(vec![
-                WasmOp::I64Const(9),
-                WasmOp::LocalSet(4),
-                WasmOp::I64Const(0),
-                WasmOp::End
-            ]),
-            [WasmOp::I64Const(0), WasmOp::End]
-        );
-
-        // End-to-end module verifying local.tee (0x22) + drop (0x1A) + < 16 KiB valid Wasm 1.0
-        let mut module = make_module("peephole_e2e", &[(1, "main", 2)], 1);
-        let mut cfg = CfgBuilder::new();
-        let entry = cfg.new_block();
-        cfg.switch_to_block(entry);
-        let (p0, p1) = (emit_param(&mut cfg, 0), emit_param(&mut cfg, 1));
-        let s = emit_pure(&mut cfg, OpCode::IAdd, p0.raw(), p1.raw(), 0, TY_I64);
-        let sq = emit_pure(&mut cfg, OpCode::IMul, s.raw(), s.raw(), 0, TY_I64);
-        let c5 = emit_c64(&mut cfg, 5);
-        let res = emit_pure(&mut cfg, OpCode::IAdd, sq.raw(), c5.raw(), 0, TY_I64);
-        let _dead = emit_pure(&mut cfg, OpCode::ISub, p0.raw(), p1.raw(), 0, TY_I64);
-        emit_ret(&mut cfg, res);
-        module.functions.push(cfg.finish(1, 1));
-
-        let wasm = compile_module_wasm32(&module).expect("peephole e2e compile should succeed");
-        let info = validate_wasm_binary(&wasm).expect("peephole e2e binary should validate");
-        assert!(info.within_client_budget);
-        assert!(wasm.contains(&0x22)); // local.tee
-        assert!(wasm.contains(&0x1A)); // drop
-    }
-
-    #[cfg(feature = "wasm-wheels")]
-    #[test]
-    fn wasm_wheels_compile_module_wasm32_passes_wasmparser() {
-        let mut module = make_module("wasmparser_check", &[(1, "add_one", 1)], 1);
-        let mut cfg = CfgBuilder::new();
-        let entry = cfg.new_block();
-        cfg.switch_to_block(entry);
-        let p0 = emit_param(&mut cfg, 0);
-        let one = emit_c64(&mut cfg, 1);
-        let sum = emit_pure(&mut cfg, OpCode::IAdd, p0.raw(), one.raw(), 0, TY_I64);
-        emit_ret(&mut cfg, sum);
-        module.functions.push(cfg.finish(1, 1));
-
-        let wasm = compile_module_wasm32(&module).expect("compile_module_wasm32 should succeed");
-        assert!(validate_wasm_with_wasmparser(&wasm).is_ok());
-        assert!(wasmparser::validate(&wasm).is_ok());
-        assert!(validate_wasm_with_wasmparser(b"not-valid-wasm").is_err());
-    }
-
-    #[cfg(feature = "wasm-wheels")]
-    #[test]
-    fn wasm_wheels_encoder_outputs_pass_wasmparser_and_validator() {
-        for (wasm, expected_export) in [
-            (emit_i64_identity_module_with_wasm_encoder(), "identity"),
-            (encode_minimal_wasm_module("answer", 42), "answer"),
-        ] {
-            assert!(wasmparser::validate(&wasm).is_ok());
-            assert!(validate_wasm_with_wasmparser(&wasm).is_ok());
-            let info = validate_wasm_binary(&wasm).expect("encoder module should validate");
-            assert_eq!(
-                (
-                    info.version,
-                    info.type_count,
-                    info.function_count,
-                    info.code_body_count
-                ),
-                (1, 1, 1, 1)
-            );
-            assert_eq!(info.exports, [expected_export]);
-            assert!(info.within_client_budget);
-        }
-    }
-}
+#[path = "wasm_emit_inline_tests.rs"]
+mod inline_tests;

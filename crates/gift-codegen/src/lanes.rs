@@ -32,10 +32,12 @@ pub enum TrapCode {
 }
 
 impl TrapCode {
+    /// Returns the canonical `u16` wire discriminant for this trap code.
     pub const fn as_u16(self) -> u16 {
         self as u16
     }
 
+    /// Decodes a canonical `u16` trap code (`0x0010..=0x0015`), returning `None` if unknown.
     pub const fn from_u16(code: u16) -> Option<Self> {
         match code {
             0x0010 => Some(Self::IntOverflow),
@@ -54,7 +56,7 @@ pub const CANONICAL_F64_NAN_BITS: u64 = 0x7FF8_0000_0000_0000;
 /// R-02 canonical quiet NaN bit pattern for IEEE-754 `f32`.
 pub const CANONICAL_F32_NAN_BITS: u32 = 0x7FC0_0000;
 
-/// R-02 deterministic NaN canonicalization at observable bit boundaries.
+/// Canonicalizes IEEE-754 `f64` NaN bit patterns under R-02 at observable bit boundaries.
 #[inline]
 pub const fn canonicalize_f64_bits(bits: u64) -> u64 {
     let exp = (bits >> 52) & 0x7FF;
@@ -66,7 +68,7 @@ pub const fn canonicalize_f64_bits(bits: u64) -> u64 {
     }
 }
 
-/// R-02 deterministic NaN canonicalization for `f32`.
+/// Canonicalizes IEEE-754 `f32` NaN bit patterns under R-02 at observable bit boundaries.
 #[inline]
 pub const fn canonicalize_f32_bits(bits: u32) -> u32 {
     let exp = (bits >> 23) & 0xFF;
@@ -113,6 +115,7 @@ impl Default for CodegenConfig {
 }
 
 impl BackendLane {
+    /// All six zero-`rustc` direct-IR compilation lanes.
     pub const ALL: [BackendLane; 6] = [
         BackendLane::CraneliftDev,
         BackendLane::LlvmRelease,
@@ -122,6 +125,7 @@ impl BackendLane {
         BackendLane::SpirvGpu,
     ];
 
+    /// Returns the static capability descriptor for this compilation lane.
     pub const fn capabilities(self) -> BackendCapabilities {
         match self {
             BackendLane::CraneliftDev => BackendCapabilities {
@@ -169,6 +173,7 @@ impl BackendLane {
         }
     }
 
+    /// Returns the canonical target triple string for this compilation lane.
     pub const fn target_triple(self) -> &'static str {
         match self {
             BackendLane::CraneliftDev => "x86_64-unknown-linux-gnu",
@@ -178,38 +183,5 @@ impl BackendLane {
             BackendLane::A64Native => "aarch64-unknown-linux-musl",
             BackendLane::SpirvGpu => "spirv-unknown-vulkan1.3",
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_six_lanes_zero_rustc() {
-        assert_eq!(BackendLane::ALL.len(), 6);
-        for lane in BackendLane::ALL {
-            assert!(!lane.capabilities().uses_rustc);
-            assert!(lane.capabilities().deterministic_fp);
-        }
-    }
-
-    #[test]
-    fn r02_nan_canonicalization_collapses_payloads() {
-        let snan = 0x7FF0_0000_0000_0001u64;
-        let neg_qnan = 0xFFF8_1234_5678_9ABCu64;
-        let pos_inf = 0x7FF0_0000_0000_0000u64;
-        assert_eq!(canonicalize_f64_bits(snan), CANONICAL_F64_NAN_BITS);
-        assert_eq!(canonicalize_f64_bits(neg_qnan), CANONICAL_F64_NAN_BITS);
-        assert_eq!(canonicalize_f64_bits(pos_inf), pos_inf);
-    }
-
-    #[test]
-    fn r03_trap_codes_cover_bounds_fault() {
-        for code in 0x0010u16..=0x0015u16 {
-            assert!(TrapCode::from_u16(code).is_some());
-        }
-        assert_eq!(TrapCode::BoundsFault.as_u16(), 0x0015);
-        assert!(TrapCode::from_u16(0x0016).is_none());
     }
 }

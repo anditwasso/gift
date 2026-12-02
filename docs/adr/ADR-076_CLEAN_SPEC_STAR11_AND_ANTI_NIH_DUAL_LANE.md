@@ -1,26 +1,32 @@
-# ADR-076：Clean Spec v1.0 21 词终态收口、Star-11 27-Crate 分离与 Dual-Lane Anti-NIH 架构
+# ADR-076: Clean Spec v1.0 21-Word Closure, 27-Crate Dual-Wall Topology, and Dual-Lane Anti-NIH Architecture
 
-- **状态**：`accepted`（Gen 7 · `v0.2.0` 现行基准）
-- **日期**：`2026-12-01`
-- **前序决策**：[`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)、[`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)、[`ADR-075`](ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md)
-- **权威落脚**：[`Clean Spec v1.0`](../../spec/README.md) · [`Cargo.toml`](../../Cargo.toml) · [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) · [`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](../architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md)
+- **Status**: `accepted` (`v0.2.0` baseline)
+- **Date**: `2026-12-01`
+- **Supersedes / Builds On**: [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md), [`ADR-073`](ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md), [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md), [`ADR-075`](ADR-075_THREE_ZONE_RUST0_AND_SEMANTIC_OUTLINING.md)
+- **Authoritative Anchors**: [`Clean Spec v1.0`](../../spec/README.md) · [`Cargo.toml`](../../Cargo.toml) · [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) · [`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](../architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md) · [`Domain Atlas`](../domains/README.md) · [`RFC-005`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)
 
-## 1. 背景与决策动因
+## 1. Context and Motivation
 
-`v0.1` 时期采用 11/14-Crate 结构和 22 关键字探索词表（部分前端原型与文档长期混用早期内部架构命名）。随着 `UpqNode` 128-bit GPQ-SSA 脊柱定型、独立 12 个 `#![no_std]` 领域验证微内核落地以及多目标直出/Cranelift 工业后端集成，工作区、规范与信任边界需要一次彻底正交收敛。
+Early `v0.1` prototypes used an exploratory 11/14-crate layout and a 22-keyword vocabulary while mixing legacy internal naming across frontend drafts and documentation. Once the 128-bit `UpqNode` GPQ-SSA compiler spine, twelve `#![no_std]` domain verification microkernels, and multi-target native/Cranelift industrial backends stabilized, the workspace, language specification, trust boundary, and domain extension model required a single orthogonal convergence under the [Dual-Axis MECE Concept Boundary Constitution (`RFC-005`)](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md).
 
-## 2. 核心架构裁决
+## 2. Core Architectural Decisions
 
-1. **规范表层收敛至 Clean Spec v1.0（21 关键字、`17 + 2 + 2`）**：
-   - 将 `within` 正式确定为第 17 个全局关键字以消除 `within (...) { ... }` 下的 LL(1) 前瞻歧义；`in`/`by` 为 2 个上下文关键字，`break`/`continue` 为 2 个循环关键字；舍入等能力下沉至类型/标准库原语，实现 `202` 条展开产生式 **0 LL(1) 冲突**。
-   - 全部规范文档与机读清单统一收口至 [`spec/`](../../spec/README.md) 与 [`spec/machine/`](../../spec/machine/)。
-2. **Star-11 27-Crate 双墙拓扑（Wall 1 $\perp$ Wall 2）**：
-   - **Wall 1（12 Crates）**：`crates/gift-{ir,syntax,typeck,mem,effect,verify,codegen,runtime,lsp,ops-core}` 与 `bin/{giftc,gift-ops}`，默认按显式 Cargo 特性启用工业级依赖（Cranelift、`wasm-encoder`/`wasmparser`、`egg`、`blake3`、`clap`、`miette`、`lsp-types`、`serde`、`toml`），并保留 `--no-default-features` 零第三方依赖自举编译路径。
-   - **Wall 2（15 Crates，严格 0 外部依赖）**：`crates/gift-tcb-core`（出度 `0`、`<= 2,000 SLOC`）、`12` 个 `tcb/gift-mk-*`（各 `<= 450 SLOC`）、`tcb/gift-verdict-mux`（`<= 220 SLOC`）与 `bin/gift-verifier`（`<= 400 SLOC`），库 Crate 全部 `#![no_std]`，全工作区 27/27 根模块强制 `#![forbid(unsafe_code)]`。
-   - 由 [`scripts/check_star11_dag.py`](../../scripts/check_star11_dag.py)（`just dag`）与 [`scripts/check_tcb_sloc.py`](../../scripts/check_tcb_sloc.py)（`just sloc`）机械强制。
-3. **诚实证明分层（L1 / L2 / L3）与缺口透明**：
-   - Lean 4（93 模块）覆盖 L1 抽象形式模型；`gift-verifier` Gate 1 与 `--verify-diff` 构成当前 L2 检查路径；源码全自动证明下降、Gate 2–4 端到端接线、Stage-2 自举与 `gift-ops` 真实持久化统一登记于 [`OPEN_GAPS.md`](../../OPEN_GAPS.md)。
+1. **Frozen Clean Spec v1.0 Surface (`21` Keywords, `17 + 2 + 2`)**:
+   - Promote `within` to the 17th global keyword to eliminate LL(1) lookahead ambiguity in `within (...) { ... }` blocks; retain `in`/`by` as 2 contextual keywords and `break`/`continue` as 2 loop-only keywords.
+   - Lower rounding modes and domain-specific abstractions into types and standard library modules, yielding `202` expanded grammar productions with **0 LL(1) conflicts**.
+   - Consolidate all normative specifications and machine-readable manifests under [`spec/`](../../spec/README.md) and [`spec/machine/`](../../spec/machine/).
+2. **27-Crate Dual-Wall Topology (`Wall 1 ⊥ Wall 2`) and 3-Binary Split**:
+   - **Wall 1 (`12` Crates)**: `crates/gift-{ir,syntax,typeck,mem,effect,verify,codegen,runtime,lsp,ops-core}` and `bin/{giftc,gift-ops}`. Industrial dependencies (Cranelift, `wasm-encoder`/`wasmparser`, `egg`, `blake3`, `clap`, `miette`, `lsp-types`, `serde`, `toml`) are gated behind explicit Cargo features under the 4-tier Anti-NIH wheel quarantine, while preserving a `--no-default-features` zero-third-party bootstrap path.
+   - **Wall 2 (`15` Crates, strictly `0` external dependencies)**: `crates/gift-tcb-core` (out-degree `0`, `<= 2,000 SLOC`), `12` domain microkernels `tcb/gift-mk-*` (each `<= 450 SLOC`), `tcb/gift-verdict-mux` (`<= 220 SLOC`), and `bin/gift-verifier` (`<= 400 SLOC`). All Wall 2 library crates enforce `#![no_std]`, and all 27 crate roots enforce `#![forbid(unsafe_code)]`.
+   - **3-Binary Responsibility Split**: `giftc` (compile, check, format, LSP/MCP), `gift-verifier` (physically independent Wall 2 certificate and differential checker), and `gift-ops` (deployment, compliance, and operational tooling), mechanically enforced by the [workspace DAG checker](../../scripts/check_star11_dag.py) (`just dag`) and [`scripts/check_tcb_sloc.py`](../../scripts/check_tcb_sloc.py) (`just sloc`).
+3. **Zero-Keyword 10-Industry Domain Closure**:
+   - All ten vertical industry architectures (`D01`–`D10`) compose directly over the frozen 21-word core, `std.*` modules, and Zone A/B/C boundaries without adding global keywords or expanding Wall 2 TCB surface, cataloged in the [Domain Atlas](../domains/README.md) and [`RFC-004`](../rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md).
+4. **Unified Proof Tiers (`T0`–`T3`) and Honest Gap Ledger**:
+   - Proof claims follow the unified `T0`–`T3` hierarchy defined in [`RFC-005`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) and [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md): 96 Lean 4 modules (`0 sorry`, `0` custom axioms) establish abstract soundness, while `gift-verifier` Gate 1 and `--verify-diff` provide the active mechanical check path.
+   - Unclosed work—including end-to-end source-to-GFC3 lowering, Gate 2–4 wiring, Stage-2 self-hosting, and durable `gift-ops` persistence—is tracked transparently in [`OPEN_GAPS.md`](../../OPEN_GAPS.md).
+5. **Five-Plane SSOT & Diátaxis Alignment**:
+   - Documentation ownership, machine-projected workspace facts, and Diátaxis navigation are governed by [`ADR-077`](ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md) and [`DOCS_ARCHITECTURE.md`](../governance/DOCS_ARCHITECTURE.md).
 
-## 3. 后果与门禁
+## 3. Consequences and Enforcement Gates
 
-- 任何恢复 `v0.1` 退休命名、削弱 Wall 2 零外部依赖边界或越界宣称未闭环能力的提交均由 `scripts/verify_v02_world_standard.py`、`just dag`、`just sloc` 与 `just spec-check` 立即拒绝。
+- Any commit that reintroduces retired `v0.1` naming, weakens the Wall 2 zero-external-dependency boundary, violates MECE concept-boundary ownership, or overclaims unclosed capabilities is rejected by [`scripts/verify_v02_world_standard.py`](../../scripts/verify_v02_world_standard.py), `just dag`, `just sloc`, `just spec-check`, and `just docs-check`.

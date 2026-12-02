@@ -1,47 +1,51 @@
-/// std.map — Deterministic ordered map (zero HashMap entropy)
+/// std.map — Parameterized deterministic ordered map (zero HashMap entropy)
 /// Zone: ZoneB | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type OrderedMapMeta {
+/// Parameterized deterministic ordered map metadata for keys `K` and values `V` (`0 <= len <= cap`).
+type OrderedMap<K, V> {
   #1 len: I64
   #2 cap: I64
   #3 height: I64
   #4 revision: I64
 }
 
-type MapEntryProbe {
+/// Deterministic lookup probe result for key type `K`.
+type MapEntryProbe<K> {
   #1 key_order: I64
   #2 slot_index: I64
   #3 found: I64
 }
 
-port OrderedMapPort {
-  fn map_len(m: OrderedMapMeta) -> I64
-  fn record_insert(m: OrderedMapMeta) -> OrderedMapMeta
-  fn record_remove(m: OrderedMapMeta) -> OrderedMapMeta
+/// Ordered map capability port parameterized by `K` and `V`.
+port OrderedMapPort<K, V> {
+  fn map_len(m: OrderedMap<K, V>) -> I64
+  fn record_insert(m: OrderedMap<K, V>) -> OrderedMap<K, V>
+  fn record_remove(m: OrderedMap<K, V>) -> OrderedMap<K, V>
 }
 
-/// Initializes deterministic ordered map metadata with positive initial capacity.
-fn map_new(cap: I64) -> OrderedMapMeta {
+/// Initializes deterministic OrderedMap<K, V> metadata with positive initial capacity.
+fn map_new<K, V>(cap: I64) -> OrderedMap<K, V> {
   always pos_cap: cap > 0
   never zero_cap: cap <= 0
-  bind m = OrderedMapMeta {
+  bind m = OrderedMap {
     len: 0,
     cap: cap,
     height: 1,
     revision: 0
   }
   keep empty_init: m.len == 0
+  keep within_cap: m.len <= m.cap
   m
 }
 
 /// Returns true iff the ordered map contains zero entries.
-fn map_is_empty(m: OrderedMapMeta) -> Bool {
+fn map_is_empty<K, V>(m: OrderedMap<K, V>) -> Bool {
   m.len == 0
 }
 
 /// Computes the deterministic fill ratio in permille (0..1000).
-fn map_load_permille(m: OrderedMapMeta) -> I64 {
+fn map_load_permille<K, V>(m: OrderedMap<K, V>) -> I64 {
   always non_neg_len: m.len >= 0
   always pos_cap: m.cap > 0
   always within_cap: m.len <= m.cap
@@ -53,7 +57,7 @@ fn map_load_permille(m: OrderedMapMeta) -> I64 {
 }
 
 /// Returns true iff the map has reached or exceeded the 75% deterministic resize threshold.
-fn map_needs_grow(m: OrderedMapMeta) -> Bool {
+fn map_needs_grow<K, V>(m: OrderedMap<K, V>) -> Bool {
   map_load_permille(m) >= 750
 }
 
@@ -65,28 +69,29 @@ fn map_next_capacity(cap: I64) -> I64 {
   next
 }
 
-/// Records an insertion into the ordered map, incrementing length and deterministic revision.
-fn map_record_insert(m: OrderedMapMeta) -> OrderedMapMeta {
+/// Records an insertion into OrderedMap<K, V>, incrementing length and deterministic revision.
+fn map_record_insert<K, V>(m: OrderedMap<K, V>) -> OrderedMap<K, V> {
   always non_neg_len: m.len >= 0
   always has_space: m.len < m.cap
   never full_insert: m.len >= m.cap
-  bind out = OrderedMapMeta {
+  bind out = OrderedMap {
     len: m.len + 1,
     cap: m.cap,
     height: m.height,
     revision: m.revision + 1
   }
   keep len_inc: out.len == m.len + 1
+  keep within_cap: out.len <= out.cap
   keep rev_inc: out.revision == m.revision + 1
   out
 }
 
-/// Records a removal from a non-empty ordered map, decrementing length and bumping revision.
-fn map_record_remove(m: OrderedMapMeta) -> OrderedMapMeta {
+/// Records a removal from a non-empty OrderedMap<K, V>, decrementing length and bumping revision.
+fn map_record_remove<K, V>(m: OrderedMap<K, V>) -> OrderedMap<K, V> {
   always non_empty: m.len > 0
   always within_cap: m.len <= m.cap
   never empty_remove: m.len <= 0
-  bind out = OrderedMapMeta {
+  bind out = OrderedMap {
     len: m.len - 1,
     cap: m.cap,
     height: m.height,
@@ -94,10 +99,11 @@ fn map_record_remove(m: OrderedMapMeta) -> OrderedMapMeta {
   }
   keep len_dec: out.len == m.len - 1
   keep non_neg_len: out.len >= 0
+  keep within_cap: out.len <= out.cap
   out
 }
 
 /// Returns true iff a deterministic key probe located an existing entry.
-fn map_probe_found(p: MapEntryProbe) -> Bool {
+fn map_probe_found<K>(p: MapEntryProbe<K>) -> Bool {
   p.found == 1
 }

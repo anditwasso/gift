@@ -1,3 +1,9 @@
+//! Independent zero-dependency Wall 2 Trusted Computing Base (TCB) verifier CLI.
+//!
+//! Verifies `GFC3-v1` proof certificates (`--verify-gfc3`), raw Zone A Rust-0 source
+//! files (`--verify-zone-a`), gate inventories (`--gates`), and internal micro-kernel
+//! self-checks (`--self-test`) fail-closed through `gift-verdict-mux`.
+
 #![forbid(unsafe_code)]
 
 use std::{env, fmt::Debug, fs, process::ExitCode};
@@ -122,6 +128,9 @@ enum Action {
         artifact_sha256: [u8; 32],
         artifact_path: Option<String>,
     },
+    VerifyZoneA {
+        path: String,
+    },
 }
 
 fn parse_hex32(raw: &str) -> Result<[u8; 32], String> {
@@ -145,7 +154,7 @@ fn to_hex(bytes: &[u8; 32]) -> String {
 
 fn parse_args<I: IntoIterator<Item = S>, S: Into<String>>(args: I) -> Result<Action, String> {
     let mut iter = args.into_iter().map(Into::into);
-    let (mut gfc3_path, mut sha, mut art_path) = (None, None, None);
+    let (mut gfc3_path, mut sha, mut art_path, mut zone_a_path) = (None, None, None, None);
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Action::Help),
@@ -155,6 +164,9 @@ fn parse_args<I: IntoIterator<Item = S>, S: Into<String>>(args: I) -> Result<Act
             "--verify-gfc3" => {
                 gfc3_path = Some(iter.next().ok_or("missing path for --verify-gfc3")?)
             }
+            "--verify-zone-a" => {
+                zone_a_path = Some(iter.next().ok_or("missing path for --verify-zone-a")?)
+            }
             "--artifact" => art_path = Some(iter.next().ok_or("missing path for --artifact")?),
             "--artifact-sha256" => {
                 let h = iter.next().ok_or("missing hex for --artifact-sha256")?;
@@ -162,6 +174,12 @@ fn parse_args<I: IntoIterator<Item = S>, S: Into<String>>(args: I) -> Result<Act
             }
             other => return Err(format!("unknown argument: {other}")),
         }
+    }
+    if let Some(path) = zone_a_path {
+        if gfc3_path.is_some() || art_path.is_some() || sha.is_some() {
+            return Err("--verify-zone-a cannot be combined with --verify-gfc3 flags".to_owned());
+        }
+        return Ok(Action::VerifyZoneA { path });
     }
     if art_path.is_some() && sha.is_some() {
         return Err("cannot specify both --artifact and --artifact-sha256".to_owned());
@@ -306,15 +324,31 @@ fn run_verify_gfc3(path: &str, artifact_sha256: &[u8; 32]) -> Result<String, Str
     }
 }
 
+fn run_verify_zone_a(path: &str) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let src_sha256 = Sha256::digest(&bytes);
+    match gift_mk_src_za::verify_zone_a_raw_bytes(&bytes) {
+        Ok(evidence) => Ok(format!(
+            "zone-a: PASS path={path} evidence={evidence:?} sha256={}",
+            to_hex(&src_sha256)
+        )),
+        Err(err) => Err(format!(
+            "zone-a: FAIL path={path} reason={err:?} sha256={}",
+            to_hex(&src_sha256)
+        )),
+    }
+}
+
 fn dispatch(action: Action) -> Result<String, String> {
     match action {
         Action::Help => Ok(
-            "gift-verifier [--version] [--help] [--gates] [--self-test] [--verify-gfc3 <path> [--artifact <path> | --artifact-sha256 <hex64>]]"
+            "gift-verifier [--version] [--help] [--gates] [--self-test] [--verify-zone-a <path>] [--verify-gfc3 <path> [--artifact <path> | --artifact-sha256 <hex64>]]"
                 .to_owned(),
         ),
         Action::Version => Ok(format!("gift-verifier {VERSION}")),
         Action::Gates => Ok(format_gates()),
         Action::SelfTest => run_self_test(),
+        Action::VerifyZoneA { path } => run_verify_zone_a(&path),
         Action::VerifyGfc3 { path, artifact_sha256, artifact_path } => {
             let digest = match artifact_path {
                 Some(ap) => Sha256::digest(&fs::read(&ap).map_err(|e| format!("failed to read artifact {ap}: {e}"))?),
@@ -335,68 +369,5 @@ fn main() -> ExitCode {
             eprintln!("error: {err}");
             ExitCode::FAILURE
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cli_flags_and_selftest_pass() {
-        assert_eq!(parse_args(Vec::<String>::new()), Ok(Action::Help));
-        for (f, a) in [
-            ("--version", Action::Version),
-            ("--gates", Action::Gates),
-            ("--self-test", Action::SelfTest),
-        ] {
-            assert_eq!(parse_args([f]), Ok(a));
-        }
-        assert!(parse_args(["--verify-gfc3", "p.gfc3"]).is_err());
-        assert_eq!(
-            parse_args(["--verify-gfc3", "out.gfc3", "--artifact", "foo.gift"]),
-            Ok(Action::VerifyGfc3 {
-                path: "out.gfc3".into(),
-                artifact_sha256: [0; 32],
-                artifact_path: Some("foo.gift".into())
-            })
-        );
-        assert!(
-            parse_args([
-                "--verify-gfc3",
-                "p.gfc3",
-                "--artifact",
-                "a.gift",
-                "--artifact-sha256",
-                &"00".repeat(32)
-            ])
-            .is_err()
-        );
-        assert!(parse_args(["--bogus"]).is_err());
-        let out = run_self_test().expect("self-test passes");
-        assert!(out.contains("PASS") && out.contains("mk_mask=0x1fff"));
-        assert!(format_gates().contains("gift-mk-crypto-ct"));
-    }
-
-    #[test]
-    fn verify_gfc3_with_artifact_file_pass() {
-        let (dir, pid) = (env::temp_dir(), std::process::id());
-        let (art_path, gfc_path) = (
-            dir.join(format!("gift_verifier_test_{pid}.gift")),
-            dir.join(format!("gift_verifier_test_{pid}.gfc3")),
-        );
-        let art_bytes = b"fn main() -> Int { 0 }\n";
-        fs::write(&art_path, art_bytes).expect("write artifact");
-        fs::write(&gfc_path, build_selftest_gfc3(&Sha256::digest(art_bytes))).expect("write gfc3");
-        let act = parse_args([
-            "--verify-gfc3",
-            gfc_path.to_str().unwrap(),
-            "--artifact",
-            art_path.to_str().unwrap(),
-        ])
-        .unwrap();
-        let res = dispatch(act);
-        let _ = (fs::remove_file(&art_path), fs::remove_file(&gfc_path));
-        assert!(res.expect("verify passes").starts_with("gfc3: ACCEPTED"));
     }
 }

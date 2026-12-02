@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Wave 8 Unified World-Standard Preflight Gate (v0.2 Hygiene & Constitutional Audit).
+"""Unified Preflight Gate (v0.2 Hygiene & Constitutional Audit).
 
-Performs a complete, zero-mercy world-standard hygiene and constitutional audit
+Performs a complete hygiene and constitutional audit
 in a single command using only the Python 3 standard library:
 
   1. Forbidden Legacy v0.1 Zombie String Scan:
@@ -58,10 +58,14 @@ FORBIDDEN_ZOMBIE_STRINGS: Tuple[str, ...] = (
     "{syn, sha2}",
 )
 
-CONSTITUTIONAL_SUBGATES: Tuple[str, ...] = (
-    "scripts/check_star11_dag.py",
-    "scripts/check_tcb_sloc.py",
-    "spec/machine/check_clean_spec.py",
+CONSTITUTIONAL_SUBGATES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("scripts/check_star11_dag.py", ()),
+    ("scripts/check_tcb_sloc.py", ()),
+    ("spec/machine/check_clean_spec.py", ()),
+    ("scripts/render_and_verify_diagrams.py", ("--check",)),
+    ("scripts/check_rust2024_zone_matrix.py", ()),
+    ("scripts/check_professionalism_and_hygiene.py", ()),
+    ("scripts/sync_docs.py", ("--check",)),
 )
 
 EXPECTED_ASSET_COUNTS: Tuple[Tuple[str, Optional[str], int], ...] = (
@@ -306,14 +310,15 @@ def run_gate1_zombie_audit(
 
 
 def run_gate2_constitutional_subgates(repo_root: Path) -> List[SubgateResult]:
-    """Gate 2: Run Star-11 DAG, TCB SLOC, and Clean Spec verification scripts."""
+    """Gate 2: Run constitutional, diagram, Zone matrix, hygiene, and SSOT sync sub-gates."""
     results: List[SubgateResult] = []
-    for rel_script in CONSTITUTIONAL_SUBGATES:
+    for rel_script, args in CONSTITUTIONAL_SUBGATES:
         script_path = repo_root / rel_script
+        display_cmd = f"{rel_script} {' '.join(args)}".strip()
         if not script_path.is_file():
             results.append(
                 SubgateResult(
-                    script=rel_script,
+                    script=display_cmd,
                     returncode=127,
                     passed=False,
                     stdout="",
@@ -323,7 +328,7 @@ def run_gate2_constitutional_subgates(repo_root: Path) -> List[SubgateResult]:
             continue
 
         proc = subprocess.run(
-            [sys.executable, str(script_path)],
+            [sys.executable, str(script_path), *args],
             cwd=str(repo_root),
             capture_output=True,
             text=True,
@@ -331,7 +336,7 @@ def run_gate2_constitutional_subgates(repo_root: Path) -> List[SubgateResult]:
         )
         results.append(
             SubgateResult(
-                script=rel_script,
+                script=display_cmd,
                 returncode=proc.returncode,
                 passed=proc.returncode == 0,
                 stdout=proc.stdout.strip(),
@@ -491,7 +496,7 @@ def run_gate4_formatting_and_readability(
 
 def print_human_report(report: AuditReport, verbose: bool = False) -> None:
     """Emit concise, scannable audit output to stdout."""
-    print("=== Wave 8 Unified World-Standard Preflight Gate (v0.2) ===")
+    print("=== Unified Preflight Gate (v0.2) ===")
 
     # Gate 1
     g1_tag = "PASS" if report.gate1_passed else "FAIL"
@@ -596,14 +601,14 @@ def print_human_report(report: AuditReport, verbose: bool = False) -> None:
         )
 
     if report.overall_passed:
-        print("PASS: v0.2 World-Standard Preflight Gate verified (4/4 gates clean).")
+        print("PASS: v0.2 Preflight Gate verified (4/4 gates clean).")
     else:
-        print("FAIL: v0.2 World-Standard Preflight Gate failed. See violations above.")
+        print("FAIL: v0.2 Preflight Gate failed. See violations above.")
 
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Wave 8 Unified World-Standard Preflight Gate for Gift v0.2."
+        description="Unified Preflight Gate for Gift v0.2."
     )
     parser.add_argument(
         "--repo-root",

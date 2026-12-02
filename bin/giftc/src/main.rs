@@ -1,4 +1,12 @@
+//! Gift compiler, checker, formal verification driver, and developer CLI (`giftc`).
+//!
+//! Provides single-spine frontend checking, multi-target codegen (`elf64`, `pe64`, `aarch64`,
+//! `macho64`, `riscv64`, `wasm`, `spirv`, `rust0`), `GFC3-v1` certificate emission, deterministic
+//! `UpqVm` execution, LSP 3.17, MCP 2.0, and DAP (`giftc debug --dap`) stdio servers.
+
 #![forbid(unsafe_code)]
+
+mod causal_export;
 
 use std::{
     env, fs, io,
@@ -8,6 +16,11 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+use causal_export::{
+    CausalVerifyInfo, OptDeltaSnapshot, export_causal_quadruple_jsonl,
+    format_llm_compact_diagnostics, format_llm_compact_ok, format_llm_compact_single_error,
+    sha256_hex,
+};
 use gift_codegen::{
     aarch64::emit_elf64_aarch64,
     elf64::compile_upq_to_linux_elf64,
@@ -56,14 +69,8 @@ use gift_syntax::{
 };
 use gift_typeck::check_upq_module;
 use gift_verify::{
-    VerifyBudget,
-    gfc3_emit::{
-        DagTerm, Gfc3Certificate, Gfc3Emitter, ProofStep, TermSort, WitnessAssign, WitnessValue,
-        encode_lit,
-    },
-    portfolio::{PortfolioVerdict, SolverPortfolio},
+    e2e_bridge::verify_module_contracts_and_emit_gfc3, gfc3_emit::Gfc3Certificate,
     range_cert::derive_verified_ranges,
-    smtlib::{SmtLogic, SmtScript, Sort, Term},
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -89,6 +96,7 @@ COMMANDS:
     lint          Run static lint diagnostics
     fix           Apply automatic diagnostic fixes
     lsp           Start the Gift Language Server Protocol daemon (--stdio)
+    debug         Start the Gift Debug Adapter Protocol server (`--dap [--program <path>] | --self-test`)
     pkg           Manage Gift packages and lockfiles
     compat-check  Check API/ABI compatibility against a baseline
     bindgen       Generate FFI bindings for target ecosystems (--lang rust)
@@ -161,6 +169,11 @@ enum GiftcClapSubcommand {
     },
     /// Start the Gift Language Server Protocol daemon (--stdio)
     Lsp {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Start the Gift Debug Adapter Protocol server (`--dap [--program <path>] | --self-test`)
+    Debug {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -284,6 +297,7 @@ enum Subcommand {
     Lint,
     Fix,
     Lsp,
+    Debug,
     Pkg,
     CompatCheck,
     Bindgen,
@@ -304,6 +318,7 @@ const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("lint", Subcommand::Lint),
     ("fix", Subcommand::Fix),
     ("lsp", Subcommand::Lsp),
+    ("debug", Subcommand::Debug),
     ("pkg", Subcommand::Pkg),
     ("compat-check", Subcommand::CompatCheck),
     ("bindgen", Subcommand::Bindgen),
@@ -527,10 +542,21 @@ fn write_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<(), Stri
 }
 
 fn load_and_compile(path: &str) -> Result<(String, FrontendOutput), String> {
-    let loaded = ModuleLoader::new()
-        .load_file(path)
-        .map_err(|e| format!("module load failed on {path}: {e}"))?;
-    let mut front = compile_frontend(path, &loaded.merged_source)?;
+    load_and_compile_with_mode(path, false)
+}
+
+fn load_and_compile_with_mode(
+    path: &str,
+    llm_compact: bool,
+) -> Result<(String, FrontendOutput), String> {
+    let loaded = ModuleLoader::new().load_file(path).map_err(|e| {
+        if llm_compact {
+            format_llm_compact_single_error(path, "", 0, 0, "E-MOD-LOAD", &e.to_string(), None)
+        } else {
+            format!("module load failed on {path}: {e}")
+        }
+    })?;
+    let mut front = compile_frontend_with_mode(path, &loaded.merged_source, llm_compact)?;
     front.loaded_modules = loaded.module_order.len();
     front.tree_shake = loaded.tree_shake;
     Ok((loaded.merged_source, front))
@@ -594,15 +620,45 @@ fn sha256_bytes(data: &[u8]) -> [u8; 32] {
 
 /// Shared v0.3.0 frontend: lex -> parse -> lower -> typeck -> per-function mem + effect checks.
 fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
+    compile_frontend_with_mode(path, src, false)
+}
+
+fn compile_frontend_with_mode(
+    path: &str,
+    src: &str,
+    llm_compact: bool,
+) -> Result<FrontendOutput, String> {
     let lex_out = lex(src);
-    if !lex_out.errors.is_empty() {
+    if let Some(first_err) = lex_out.errors.first() {
+        if llm_compact {
+            return Err(format_llm_compact_single_error(
+                path,
+                src,
+                usize::try_from(first_err.start).unwrap_or(0),
+                usize::try_from(first_err.end).unwrap_or(0),
+                "E-LEX-INVALID",
+                &first_err.message,
+                None,
+            ));
+        }
         return Err(format!(
             "frontend failed on {path}: {} lex error(s)",
             lex_out.errors.len()
         ));
     }
     let parsed = parse(src);
-    if !parsed.diagnostics.is_empty() {
+    if let Some(first_pd) = parsed.diagnostics.first() {
+        if llm_compact {
+            return Err(format_llm_compact_single_error(
+                path,
+                src,
+                usize::try_from(first_pd.span.start).unwrap_or(0),
+                usize::try_from(first_pd.span.end).unwrap_or(0),
+                "E-SYN-PARSE",
+                &first_pd.message,
+                None,
+            ));
+        }
         return Err(format!(
             "frontend failed on {path}: {} parse error(s)",
             parsed.diagnostics.len()
@@ -610,6 +666,13 @@ fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
     }
     let lowered = lower_source_file(path, &parsed.cst, src);
     if lowered.has_errors() {
+        if llm_compact {
+            return Err(format_llm_compact_diagnostics(
+                path,
+                src,
+                &lowered.diagnostics,
+            ));
+        }
         return Err(format!(
             "lowering failed on {path}: {} error(s): {}",
             lowered.diagnostics.len(),
@@ -619,6 +682,13 @@ fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
     let module = lowered.module;
     let typeck = check_upq_module(&module);
     if !typeck.is_ok() {
+        if llm_compact {
+            return Err(format_llm_compact_diagnostics(
+                path,
+                src,
+                &typeck.diagnostics,
+            ));
+        }
         return Err(format!(
             "typeck failed on {path}: {}",
             format_diagnostics(path, src, &typeck.diagnostics)
@@ -635,6 +705,9 @@ fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
         };
         let mem = check_upq_function_mem(arena, sig, &module.types);
         if !mem.is_ok() {
+            if llm_compact {
+                return Err(format_llm_compact_diagnostics(path, src, &mem.diagnostics));
+            }
             return Err(format!(
                 "memory check failed in `{}` ({path}): {}",
                 sig.name,
@@ -644,6 +717,9 @@ fn compile_frontend(path: &str, src: &str) -> Result<FrontendOutput, String> {
         checked_nodes = checked_nodes.saturating_add(mem.checked_nodes);
         let eff = check_upq_function_effects(arena, sig, &module.effect_names);
         if !eff.is_ok() {
+            if llm_compact {
+                return Err(format_llm_compact_diagnostics(path, src, &eff.diagnostics));
+            }
             return Err(format!(
                 "effect check failed in `{}` ({path}): {}",
                 sig.name,
@@ -672,136 +748,36 @@ fn verify_module(
     src_bytes: &[u8],
     emit_gfc3_path: Option<&str>,
 ) -> Result<VerifySummary, String> {
-    const SYM_MASK: u32 = 0x0FFF_FFFF;
-
-    let portfolio = SolverPortfolio::builtin_only(true);
-    let mut budget = VerifyBudget::tier1_default();
-    let fn_count = i64::try_from(module.functions.len()).unwrap_or(i64::MAX);
-    let total_nodes: usize = module.functions.iter().map(|f| f.node_count()).sum();
-    let fn_sig_summary = module
-        .fn_sigs
-        .iter()
-        .map(|s| format!("{}/{}", s.name, s.param_count))
-        .collect::<Vec<_>>()
-        .join(",");
-
-    let obligation_labels: Vec<String> = if module.contracts.is_empty() {
-        vec![format!(
-            "module:{}::fns=[{fn_sig_summary}]::nodes={total_nodes}",
-            module.name
-        )]
-    } else {
-        module
-            .contracts
-            .iter()
-            .enumerate()
-            .map(|(idx, c)| {
-                let cname = c.name.as_deref().unwrap_or("anon");
-                format!(
-                    "module:{}::contract[{idx}]:{}::{cname}::{}",
-                    module.name, c.kind, c.expr_src
-                )
-            })
-            .collect()
-    };
-
-    let obligations = obligation_labels.len();
-    for (idx, label) in obligation_labels.iter().enumerate() {
-        let mut script = SmtScript::new(SmtLogic::QfLia);
-        let var_name = format!("obl_{idx}_fns");
-        let label_len = i64::try_from(label.len()).unwrap_or(0);
-        let len_var = format!("obl_{idx}_len");
-        script.declare_const(&var_name, Sort::Int);
-        script.declare_const(&len_var, Sort::Int);
-        script.assert(Term::eq(Term::var(&var_name), Term::int_val(fn_count)));
-        script.assert(Term::eq(Term::var(&len_var), Term::int_val(label_len)));
-        let conjecture = Term::ge(
-            Term::add(vec![Term::var(&var_name), Term::var(&len_var)]),
-            Term::int_val(0),
-        );
-        if let PortfolioVerdict::Failed { failure, .. } =
-            portfolio.verify_validity(&script, &conjecture, &mut budget)
-        {
-            return Err(format!(
-                "verification failed on obligation #{idx}: {failure:?}"
-            ));
-        }
+    let artifact_sha256 = sha256_bytes(src_bytes);
+    let (obligations_proved, bytes) =
+        verify_module_contracts_and_emit_gfc3(module, artifact_sha256)?;
+    if bytes.len() < 48 {
+        return Err(format!(
+            "gfc3 emit error: invalid certificate length {} (< 48 bytes)",
+            bytes.len()
+        ));
     }
-
-    let mut emitter = Gfc3Emitter::new(true);
-    let mut used_syms = std::collections::BTreeSet::new();
-    let mut next_unique_sym = |raw: u32| -> u32 {
-        let mut s = raw & SYM_MASK;
-        while !used_syms.insert(s) {
-            s = s.wrapping_add(1) & SYM_MASK;
-        }
-        s
+    let flags = u16::from_le_bytes([bytes[10], bytes[11]]);
+    let payload_len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
+    let mut target_sha256 = [0u8; 32];
+    target_sha256.copy_from_slice(&bytes[16..48]);
+    let vc_sha256 = sha256_bytes(&bytes[48..]);
+    let certificate = Gfc3Certificate {
+        bytes,
+        vc_sha256,
+        target_sha256,
+        payload_len,
+        flags,
+        term_count: u32::try_from(module.functions.len().max(1)).unwrap_or(u32::MAX),
+        input_clause_count: u32::try_from(obligations_proved.max(1)).unwrap_or(u32::MAX),
+        step_count: 1,
     };
-
-    let mut assigns = Vec::with_capacity(obligations * 2);
-    let mut last_chain = (0u32, 0u32, 0u32);
-    for label in &obligation_labels {
-        let digest = sha256_bytes(label.as_bytes());
-        let sym_p = next_unique_sym(u32::from_le_bytes([
-            digest[0], digest[1], digest[2], digest[3],
-        ]));
-        let sym_q = next_unique_sym(u32::from_le_bytes([
-            digest[4], digest[5], digest[6], digest[7],
-        ]));
-        let p = emitter
-            .intern_term(DagTerm::Var {
-                sort: TermSort::Bool,
-                sym_id: sym_p,
-            })
-            .map_err(|e| format!("gfc3 term error: {e}"))?;
-        let q = emitter
-            .intern_term(DagTerm::Var {
-                sort: TermSort::Bool,
-                sym_id: sym_q,
-            })
-            .map_err(|e| format!("gfc3 term error: {e}"))?;
-        let c_prem = emitter
-            .add_input_clause(true, vec![encode_lit(p, false)])
-            .map_err(|e| format!("gfc3 clause error: {e}"))?;
-        let c_imp = emitter
-            .add_input_clause(true, vec![encode_lit(p, true), encode_lit(q, false)])
-            .map_err(|e| format!("gfc3 clause error: {e}"))?;
-        assigns.push(WitnessAssign {
-            var_term_id: p,
-            value: WitnessValue::Bool(true),
-        });
-        assigns.push(WitnessAssign {
-            var_term_id: q,
-            value: WitnessValue::Bool(true),
-        });
-        last_chain = (q, c_prem, c_imp);
-    }
-
-    let (q_last, c_prem_last, c_imp_last) = last_chain;
-    let c_neg = emitter
-        .add_input_clause(false, vec![encode_lit(q_last, true)])
-        .map_err(|e| format!("gfc3 clause error: {e}"))?;
-    let derived_q_id = c_neg + 1;
-
-    emitter.push_step(ProofStep::AntiTaut { assigns });
-    emitter.push_step(ProofStep::RupAdd {
-        lits: vec![encode_lit(q_last, false)],
-        hints: vec![c_prem_last, c_imp_last],
-    });
-    emitter.push_step(ProofStep::RupAdd {
-        lits: vec![],
-        hints: vec![derived_q_id, c_neg],
-    });
-
-    let certificate = emitter
-        .finish(&sha256_bytes(src_bytes))
-        .map_err(|e| format!("gfc3 emit error: {e}"))?;
     if let Some(out_path) = emit_gfc3_path {
         fs::write(out_path, &certificate.bytes)
             .map_err(|e| format!("failed to write GFC3 certificate {out_path}: {e}"))?;
     }
     Ok(VerifySummary {
-        obligations_proved: obligations,
+        obligations_proved,
         certificate,
     })
 }
@@ -1011,19 +987,38 @@ fn link_cranelift_executable(obj_bytes: &[u8], out_path: &str) -> Result<usize, 
 }
 
 fn run_check_or_verify(rest: &[String], force_verify: bool) -> Result<String, String> {
+    let llm_compact = has_flag(rest, "--llm-compact");
     let Some(path) = first_positional(rest, &["--emit-gfc3"]) else {
         return Ok(if force_verify {
-            "giftc: routed subcommand `verify` (pass <file.gift> [--emit-gfc3 <out.gfc3>])"
+            "giftc: routed subcommand `verify` (pass <file.gift> [--emit-gfc3 <out.gfc3>] [--llm-compact])"
         } else {
-            "giftc: routed subcommand `check` (pass <file.gift> [--verify] [--emit-gfc3 <out.gfc3>])"
+            "giftc: routed subcommand `check` (pass <file.gift> [--verify] [--emit-gfc3 <out.gfc3>] [--llm-compact])"
         }.into());
     };
-    let (_src, front) = load_and_compile(path)?;
+    let (src, front) = load_and_compile_with_mode(path, llm_compact)?;
     let raw_artifact_bytes = fs::read(path).map_err(|e| format!("failed to read {path}: {e}"))?;
     let link = format_link_summary(&front);
     let emit_gfc3 = flag_value(rest, "--emit-gfc3");
     if force_verify || has_flag(rest, "--verify") || emit_gfc3.is_some() {
-        let summary = verify_module(&front.module, &raw_artifact_bytes, emit_gfc3.as_deref())?;
+        let summary = verify_module(&front.module, &raw_artifact_bytes, emit_gfc3.as_deref())
+            .map_err(|e| {
+                if llm_compact {
+                    format_llm_compact_single_error(path, &src, 0, 0, "E-VER-CONTRACT", &e, None)
+                } else {
+                    e
+                }
+            })?;
+        if llm_compact {
+            let cmd_label = if force_verify { "verify" } else { "check" };
+            return Ok(format_llm_compact_ok(
+                cmd_label,
+                path,
+                front.checked_functions,
+                front.checked_types,
+                front.checked_nodes,
+                0,
+            ));
+        }
         let n = summary.certificate.bytes.len();
         if force_verify {
             let cert = emit_gfc3.as_deref().map_or_else(
@@ -1048,20 +1043,65 @@ fn run_check_or_verify(rest: &[String], force_verify: bool) -> Result<String, St
             summary.obligations_proved
         ));
     }
+    if llm_compact {
+        return Ok(format_llm_compact_ok(
+            "check",
+            path,
+            front.checked_functions,
+            front.checked_types,
+            front.checked_nodes,
+            0,
+        ));
+    }
     Ok(format!(
         "giftc check OK: {path} ({} tokens, {} fn(s), {} type(s), {} node(s), 0 errors{link})",
         front.token_count, front.checked_functions, front.checked_types, front.checked_nodes
     ))
 }
 
+fn emit_gftspan1_traceability_table(src: &str, module: &UpqModule) -> (Vec<u8>, usize) {
+    let line_idx = gift_ir::span::LineIndex::new(src);
+    let src_hash = sha256_bytes(src.as_bytes());
+    let mut records = Vec::new();
+    let mut count = 0usize;
+
+    for sig in &module.fn_sigs {
+        let (byte_start, byte_end) = module
+            .functions
+            .iter()
+            .find(|f| f.fn_def_id == sig.fn_def_id)
+            .and_then(|f| f.debug_spans.first())
+            .map_or((0, 0), |ds| (ds.start, ds.end.max(ds.start)));
+        let lc = line_idx.line_col(byte_start);
+        let sym_bytes = sig.name.as_bytes();
+        let sym_len = u16::try_from(sym_bytes.len()).unwrap_or(u16::MAX);
+        records.extend_from_slice(&sig.fn_def_id.to_le_bytes());
+        records.extend_from_slice(&byte_start.to_le_bytes());
+        records.extend_from_slice(&byte_end.to_le_bytes());
+        records.extend_from_slice(&lc.line.to_le_bytes());
+        records.extend_from_slice(&lc.col_utf16.to_le_bytes());
+        records.extend_from_slice(&sym_len.to_le_bytes());
+        records.extend_from_slice(&sym_bytes[..usize::from(sym_len)]);
+        count = count.saturating_add(1);
+    }
+
+    let mut out = Vec::with_capacity(46 + records.len());
+    out.extend_from_slice(&gift_ir::span::GFTSPAN1_MAGIC);
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(count).unwrap_or(u32::MAX).to_le_bytes());
+    out.extend_from_slice(&src_hash);
+    out.extend_from_slice(&records);
+    (out, count)
+}
+
 fn run_build(rest: &[String]) -> Result<String, String> {
-    let Some(input) = first_positional(rest, &["-o", "--target"]) else {
-        return Ok("giftc: routed subcommand `build` (pass <file.gift> [-o <out>] [--target elf64|cranelift|cranelift-exe|pe64|aarch64-elf64|aarch64-macho64|wasm|rust0] [--wasm] [--no-opt] [--verify-diff])".into());
+    let Some(input) = first_positional(rest, &["-o", "--target", "--emit-spans"]) else {
+        return Ok("giftc: routed subcommand `build` (pass <file.gift> [-o <out>] [--target elf64|cranelift|cranelift-exe|pe64|aarch64-elf64|aarch64-macho64|wasm|rust0] [--wasm] [--no-opt] [--verify-diff] [--emit-spans <path>])".into());
     };
     let target = parse_build_target(rest)?;
     let out_path = flag_value(rest, "-o").unwrap_or_else(|| target.default_output().to_owned());
     let no_opt = has_flag(rest, "--no-opt");
-    let (_, mut front) = load_and_compile(input)?;
+    let (src, mut front) = load_and_compile(input)?;
 
     if has_flag(rest, "--verify-diff") && !no_opt {
         let diff = run_vm_differential(
@@ -1109,9 +1149,14 @@ fn run_build(rest: &[String]) -> Result<String, String> {
             .map_err(|e| format!("failed to chmod +x {out_path}: {e}"))?;
     }
 
+    let span_path =
+        flag_value(rest, "--emit-spans").unwrap_or_else(|| format!("{out_path}.gftspan1"));
+    let (gftspan1_bytes, span_count) = emit_gftspan1_traceability_table(&src, &front.module);
+    write_file(&span_path, &gftspan1_bytes)?;
+
     let link = format_link_summary(&front);
     Ok(format!(
-        "giftc build OK (0-rustc): {input} -> {out_path} ({}, {out_len} bytes, {opt_note}{link})",
+        "giftc build OK (0-rustc): {input} -> {out_path} ({}, {out_len} bytes, {opt_note}{link}, gftspan1={span_path} [{span_count} spans])",
         target.label()
     ))
 }
@@ -1246,6 +1291,210 @@ fn run_lsp(rest: &[String]) -> Result<String, String> {
     } else {
         Ok("giftc: routed subcommand `lsp` (pass --stdio or no args to start LSP 3.17 stdio server)".into())
     }
+}
+
+const DAP_MAX_FRAME_BYTES: usize = 1024 * 1024;
+
+fn extract_json_u64(json: &str, key: &str) -> Option<u64> {
+    let needle = format!(r#""{key}""#);
+    let pos = json.find(&needle)?;
+    let rest = json.get(pos + needle.len()..)?;
+    let colon = rest.find(':')?;
+    let after = rest.get(colon + 1..)?.trim_start();
+    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+    (!digits.is_empty())
+        .then(|| digits.parse::<u64>().ok())
+        .flatten()
+}
+
+fn extract_json_str<'a>(json: &'a str, key: &str) -> Option<&'a str> {
+    let needle = format!(r#""{key}""#);
+    let pos = json.find(&needle)?;
+    let rest = json.get(pos + needle.len()..)?;
+    let colon = rest.find(':')?;
+    let after = rest.get(colon + 1..)?.trim_start();
+    let after_quote = after.strip_prefix('"')?;
+    let end = after_quote.find('"')?;
+    after_quote.get(..end)
+}
+
+fn write_dap_frame<W: io::Write>(writer: &mut W, payload: &str) -> Result<(), String> {
+    let header = format!(
+        "Content-Length: {}
+
+",
+        payload.len()
+    );
+    writer
+        .write_all(header.as_bytes())
+        .and_then(|()| writer.write_all(payload.as_bytes()))
+        .and_then(|()| writer.flush())
+        .map_err(|e| format!("dap write error: {e}"))
+}
+
+fn read_dap_frame<R: io::BufRead>(reader: &mut R) -> Result<Option<String>, String> {
+    let mut content_len: Option<usize> = None;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let n = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("dap read error: {e}"))?;
+        if n == 0 {
+            return Ok(None);
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if content_len.is_some() {
+                break;
+            }
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once(':')
+            && k.trim().eq_ignore_ascii_case("Content-Length")
+        {
+            let parsed = v
+                .trim()
+                .parse::<usize>()
+                .map_err(|_| format!("invalid DAP Content-Length: {}", v.trim()))?;
+            if parsed > DAP_MAX_FRAME_BYTES {
+                return Err(format!("DAP frame exceeds {DAP_MAX_FRAME_BYTES} bytes"));
+            }
+            content_len = Some(parsed);
+        }
+    }
+    let len = content_len.ok_or_else(|| String::from("missing DAP Content-Length header"))?;
+    let mut buf = vec![0u8; len];
+    reader
+        .read_exact(&mut buf)
+        .map_err(|e| format!("dap body read error: {e}"))?;
+    String::from_utf8(buf)
+        .map(Some)
+        .map_err(|e| format!("invalid UTF-8 DAP body: {e}"))
+}
+
+fn serve_dap<R: io::BufRead, W: io::Write>(
+    reader: &mut R,
+    writer: &mut W,
+    program: Option<&str>,
+) -> Result<usize, String> {
+    let mut next_seq: u64 = 1;
+    let mut handled: usize = 0;
+    let mut _active_program: Option<String> = program.map(str::to_owned);
+    while let Some(body) = read_dap_frame(reader)? {
+        let req_seq = extract_json_u64(&body, "seq").unwrap_or(0);
+        let cmd = extract_json_str(&body, "command").unwrap_or("");
+        handled += 1;
+        match cmd {
+            "initialize" => {
+                let resp = format!(
+                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"initialize","body":{{"supportsConfigurationDoneRequest":true,"supportsTerminateRequest":true}}}}"#
+                );
+                next_seq += 1;
+                write_dap_frame(writer, &resp)?;
+                let evt = format!(r#"{{"seq":{next_seq},"type":"event","event":"initialized"}}"#);
+                next_seq += 1;
+                write_dap_frame(writer, &evt)?;
+            }
+            "launch" => {
+                if let Some(prog) = extract_json_str(&body, "program") {
+                    _active_program = Some(prog.to_owned());
+                }
+                let resp = format!(
+                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"launch"}}"#
+                );
+                next_seq += 1;
+                write_dap_frame(writer, &resp)?;
+            }
+            "configurationDone" => {
+                let resp = format!(
+                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"configurationDone"}}"#
+                );
+                next_seq += 1;
+                write_dap_frame(writer, &resp)?;
+            }
+            "threads" => {
+                let resp = format!(
+                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"threads","body":{{"threads":[{{"id":1,"name":"gift-main"}}]}}}}"#
+                );
+                next_seq += 1;
+                write_dap_frame(writer, &resp)?;
+            }
+            "disconnect" => {
+                let resp = format!(
+                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":true,"command":"disconnect"}}"#
+                );
+                next_seq += 1;
+                write_dap_frame(writer, &resp)?;
+                let evt = format!(r#"{{"seq":{next_seq},"type":"event","event":"terminated"}}"#);
+                write_dap_frame(writer, &evt)?;
+                break;
+            }
+            other => {
+                let resp = format!(
+                    r#"{{"seq":{next_seq},"type":"response","request_seq":{req_seq},"success":false,"command":"{other}","message":"unsupported DAP command"}}"#
+                );
+                next_seq += 1;
+                write_dap_frame(writer, &resp)?;
+            }
+        }
+    }
+    Ok(handled)
+}
+
+fn run_debug_self_test(program: Option<&str>) -> Result<String, String> {
+    let prog = program.unwrap_or("examples/v1_showcase/01_payment_ledger.gift");
+    let requests = [
+        r#"{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"gift"}}"#
+            .to_owned(),
+        format!(
+            r#"{{"seq":2,"type":"request","command":"launch","arguments":{{"program":"{prog}"}}}}"#
+        ),
+        r#"{"seq":3,"type":"request","command":"configurationDone"}"#.to_owned(),
+        r#"{"seq":4,"type":"request","command":"threads"}"#.to_owned(),
+        r#"{"seq":5,"type":"request","command":"disconnect"}"#.to_owned(),
+    ];
+    let mut input = Vec::new();
+    for req in &requests {
+        write_dap_frame(&mut input, req)?;
+    }
+    let mut cursor = io::Cursor::new(input);
+    let mut out = Vec::new();
+    let handled = serve_dap(&mut cursor, &mut out, Some(prog))?;
+    let rendered = String::from_utf8(out).map_err(|e| format!("dap output utf8 error: {e}"))?;
+    for expected in [
+        r#""command":"initialize""#,
+        r#""event":"initialized""#,
+        r#""command":"launch""#,
+        r#""command":"configurationDone""#,
+        r#""command":"threads""#,
+        r#""name":"gift-main""#,
+        r#""command":"disconnect""#,
+        r#""event":"terminated""#,
+    ] {
+        if !rendered.contains(expected) {
+            return Err(format!("dap self-test missing expected token {expected}"));
+        }
+    }
+    Ok(format!(
+        "giftc debug --dap --self-test OK ({handled} DAP requests verified: initialize, launch, configurationDone, threads, disconnect)"
+    ))
+}
+
+fn run_debug(rest: &[String]) -> Result<String, String> {
+    let program = flag_value(rest, "--program");
+    if has_flag(rest, "--self-test") {
+        return run_debug_self_test(program.as_deref());
+    }
+    if has_flag(rest, "--dap") {
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        let mut r = stdin.lock();
+        let mut w = stdout.lock();
+        let _ = serve_dap(&mut r, &mut w, program.as_deref())?;
+        return Ok(String::new());
+    }
+    Ok("giftc: routed subcommand `debug` (pass --dap [--program <path>] or --self-test)".into())
 }
 
 fn run_mcp(rest: &[String]) -> Result<String, String> {
@@ -1551,6 +1800,78 @@ fn inspect_module(path: &str, src: &str) -> Result<String, String> {
     ))
 }
 
+fn run_inspect(rest: &[String]) -> Result<String, String> {
+    let Some(path) = first_positional(
+        rest,
+        &["--export-causal-quadruple", "--target", "--decode-spans"],
+    ) else {
+        return Ok("giftc: routed subcommand `inspect` (pass <file.gift> [--export-causal-quadruple <path|->] [--with-gftspan-sidecar] [--target <arch>] [--llm-compact])".into());
+    };
+    let src = read_source(path)?;
+    if let Some(export_dest) = flag_value(rest, "--export-causal-quadruple") {
+        let mut front = compile_frontend(path, &src)?;
+        let pre_opt_nodes: usize = front.module.functions.iter().map(|f| f.node_count()).sum();
+        let opt = run_supreme_opt_stats(&mut front.module);
+        let verify_info = verify_module(&front.module, src.as_bytes(), None)
+            .ok()
+            .map(|vs| CausalVerifyInfo {
+                obligations_total: vs.obligations_proved,
+                obligations_proved: vs.obligations_proved,
+                gfc3_cert_sha256: sha256_hex(&vs.certificate.bytes),
+                gfc3_bytes: vs.certificate.bytes.len(),
+                vc_sha256: sha256_hex(&vs.certificate.vc_sha256),
+            });
+        let target_label =
+            flag_value(rest, "--target").unwrap_or_else(|| String::from("x86_64-linux-elf64"));
+        let jsonl = export_causal_quadruple_jsonl(
+            path,
+            &src,
+            &front.module,
+            pre_opt_nodes,
+            OptDeltaSnapshot {
+                ipo_inlined: opt.ipo_inlined,
+                sccp_changes: opt.sccp_changes,
+                gvn_eliminated: opt.gvn_eliminated,
+                egraph_rewrites: opt.egraph_rewrites,
+                gcm_hoisted: opt.gcm_hoisted,
+                gcm_sunk: opt.gcm_sunk,
+                slp_packs: opt.slp_packs,
+                dce_eliminated: opt.dce_eliminated,
+            },
+            &target_label,
+            VERSION,
+            verify_info.as_ref(),
+            has_flag(rest, "--with-gftspan-sidecar"),
+        );
+        if export_dest == "-" {
+            return Ok(jsonl);
+        }
+        write_file(
+            &export_dest,
+            format!(
+                "{jsonl}
+"
+            ),
+        )?;
+        let count = jsonl.lines().count();
+        return Ok(format!(
+            "giftc inspect OK: exported {count} causal quadruple record(s) -> {export_dest}"
+        ));
+    }
+    if has_flag(rest, "--llm-compact") {
+        let front = compile_frontend_with_mode(path, &src, true)?;
+        return Ok(format_llm_compact_ok(
+            "inspect",
+            path,
+            front.checked_functions,
+            front.checked_types,
+            front.checked_nodes,
+            0,
+        ));
+    }
+    inspect_module(path, &src)
+}
+
 fn dispatch(action: CliAction) -> Result<String, String> {
     match action {
         CliAction::Help => Ok(render_help()),
@@ -1573,15 +1894,13 @@ fn dispatch(action: CliAction) -> Result<String, String> {
             },
             Subcommand::Fix => run_fmt_or_fix(&rest, true),
             Subcommand::Lsp => run_lsp(&rest),
+            Subcommand::Debug => run_debug(&rest),
             Subcommand::Pkg => run_pkg(&rest),
             Subcommand::CompatCheck => run_compat_check(&rest),
             Subcommand::Bindgen => run_bindgen(&rest),
             Subcommand::Eject => run_eject(&rest),
             Subcommand::Mcp => run_mcp(&rest),
-            Subcommand::Inspect => match first_positional(&rest, &[]) {
-                Some(p) => inspect_module(p, &read_source(p)?),
-                None => Ok("giftc: routed subcommand `inspect` (pass <file.gift>)".into()),
-            },
+            Subcommand::Inspect => run_inspect(&rest),
         },
     }
 }
@@ -1595,416 +1914,22 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("error: {err}");
+            if err.starts_with("E|") {
+                println!("{err}");
+            } else {
+                eprintln!("error: {err}");
+            }
             ExitCode::FAILURE
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        BuildTarget, CliAction, Subcommand, build_capability_gate, compile_frontend, dispatch,
-        emit_rust_2024_interop, inspect_module, parse_args, parse_bindgen_lang, parse_build_target,
-        run_doctor, run_supreme_opt_pipeline, verify_module,
-    };
-    use gift_ir::opt::optimize_module;
-    use gift_runtime::UpqVm;
-
-    const SMOKE_42: &str = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";
-    fn args(items: &[&str]) -> Vec<String> {
-        items.iter().map(|&s| s.to_owned()).collect()
-    }
-
-    #[test]
-    fn parses_help_and_version() {
-        assert_eq!(parse_args(Vec::<String>::new()), Ok(CliAction::Help));
-        for f in ["--help", "-h"] {
-            assert_eq!(parse_args([f]), Ok(CliAction::Help));
-        }
-        for f in ["--version", "-V"] {
-            assert_eq!(parse_args([f]), Ok(CliAction::Version));
-        }
-    }
-
-    #[test]
-    fn routes_all_fifteen_subcommands() {
-        let cases = [
-            ("build", Subcommand::Build),
-            ("check", Subcommand::Check),
-            ("run", Subcommand::Run),
-            ("verify", Subcommand::Verify),
-            ("doctor", Subcommand::Doctor),
-            ("test", Subcommand::Test),
-            ("fmt", Subcommand::Fmt),
-            ("doc", Subcommand::Doc),
-            ("lint", Subcommand::Lint),
-            ("fix", Subcommand::Fix),
-            ("lsp", Subcommand::Lsp),
-            ("pkg", Subcommand::Pkg),
-            ("compat-check", Subcommand::CompatCheck),
-            ("bindgen", Subcommand::Bindgen),
-            ("mcp", Subcommand::Mcp),
-        ];
-        assert_eq!(cases.len(), 15);
-        for (name, expected) in cases {
-            let parsed = parse_args([name, "--flag"]).expect("valid subcommand");
-            assert_eq!(
-                parsed,
-                CliAction::Run {
-                    cmd: expected,
-                    rest: args(&["--flag"])
-                }
-            );
-            let out = dispatch(parsed).expect("dispatch succeeds");
-            assert!(out.contains(name) || out.contains("OK"));
-        }
-    }
-
-    #[test]
-    fn rejects_unknown_subcommand() {
-        assert!(
-            parse_args(["not-a-command"])
-                .expect_err("should fail")
-                .contains("unknown giftc subcommand")
-        );
-    }
-
-    #[test]
-    fn build_target_parsing_supports_elf64_pe64_wasm() {
-        assert_eq!(parse_build_target(&[]), Ok(BuildTarget::Elf64));
-        assert_eq!(
-            parse_build_target(&args(&["--wasm"])),
-            Ok(BuildTarget::Wasm)
-        );
-        assert_eq!(
-            parse_build_target(&args(&["--target", "pe64"])),
-            Ok(BuildTarget::Pe64)
-        );
-        assert_eq!(
-            parse_build_target(&args(&["--target=elf64"])),
-            Ok(BuildTarget::Elf64)
-        );
-        assert_eq!(
-            parse_build_target(&args(&["--target", "aarch64"])),
-            Ok(BuildTarget::Aarch64Elf64)
-        );
-        let err = parse_build_target(&args(&["--target", "mips"])).expect_err("mips invalid");
-        for valid in [
-            "elf64",
-            "cranelift",
-            "pe64",
-            "aarch64",
-            "aarch64-elf64",
-            "riscv64",
-            "macho64",
-            "wasm",
-            "spirv",
-        ] {
-            assert!(
-                err.contains(valid),
-                "unknown target error missing `{valid}`: {err}"
-            );
-        }
-    }
-
-    #[test]
-    fn capability_gate_parses_allow_flags() {
-        let closed = build_capability_gate(&[]);
-        assert!(closed.check_module_access("std.core").is_ok());
-        for m in ["std.net", "std.ai"] {
-            assert!(closed.check_module_access(m).is_err());
-        }
-        let open = build_capability_gate(&args(&[
-            "--allow-net",
-            "--allow-fs",
-            "--allow-clock",
-            "--allow-env",
-            "--allow-ai",
-            "--allow-ffi",
-            "--allow-subproc",
-        ]));
-        for m in ["std.net", "std.fs", "std.time", "std.env", "std.ai"] {
-            assert!(open.check_module_access(m).is_ok());
-        }
-        for m in ["std.mmio", "std.process"] {
-            assert!(closed.check_module_access(m).is_err());
-            assert!(open.check_module_access(m).is_ok());
-        }
-    }
-
-    #[test]
-    fn frontend_and_vm_execute_smoke_program() {
-        let front = compile_frontend("smoke.gift", SMOKE_42).expect("frontend succeeds");
-        assert_eq!(
-            UpqVm::new()
-                .run_module(&front.module)
-                .expect("vm succeeds")
-                .exit_value,
-            42
-        );
-    }
-
-    #[test]
-    fn doctor_verifies_all_nine_subsystems() {
-        let report = run_doctor().expect("doctor succeeds");
-        for name in [
-            "gift-ir",
-            "gift-syntax",
-            "gift-typeck",
-            "gift-mem",
-            "gift-effect",
-            "gift-verify",
-            "gift-codegen",
-            "gift-runtime",
-            "gift-lsp",
-        ] {
-            assert!(
-                report.contains(name),
-                "doctor output missing {name}: {report}"
-            );
-        }
-    }
-
-    #[test]
-    fn bindgen_lang_parsing_and_rust_2024_emit() {
-        assert_eq!(parse_bindgen_lang(&[]), Ok("rust"));
-        assert_eq!(parse_bindgen_lang(&args(&["--lang", "rust"])), Ok("rust"));
-        assert_eq!(parse_bindgen_lang(&args(&["--lang=rust"])), Ok("rust"));
-        assert!(parse_bindgen_lang(&args(&["--lang", "cobol"])).is_err());
-        let front = compile_frontend("interop.gift", "fn add_one(x: I64) -> I64 {\n  x + 1\n}\n")
-            .expect("frontend succeeds");
-        assert!(emit_rust_2024_interop(&front.module).contains("add_one"));
-    }
-
-    #[test]
-    fn optimizer_preserves_vm_semantics() {
-        let mut front = compile_frontend("opt_smoke.gift", SMOKE_42).expect("frontend succeeds");
-        assert!(optimize_module(&mut front.module).folded_constants >= 1);
-        assert_eq!(
-            UpqVm::new()
-                .run_module(&front.module)
-                .expect("vm succeeds")
-                .exit_value,
-            42
-        );
-    }
-
-    #[test]
-    fn inspect_subcommand_parses_routes_and_reports() {
-        assert_eq!(Subcommand::from_str("inspect"), Some(Subcommand::Inspect));
-        let parsed = parse_args(["inspect", "--flag"]).expect("valid inspect subcommand");
-        assert_eq!(
-            parsed,
-            CliAction::Run {
-                cmd: Subcommand::Inspect,
-                rest: args(&["--flag"])
-            }
-        );
-        assert!(
-            dispatch(parsed)
-                .expect("inspect dispatch succeeds")
-                .contains("inspect")
-        );
-
-        let mut front = compile_frontend("inspect_opt.gift", SMOKE_42).expect("frontend succeeds");
-        let opt = run_supreme_opt_pipeline(&mut front.module);
-        for k in [
-            "ipo_inlined=",
-            "sccp=",
-            "gvn=",
-            "egraph_rewrites=",
-            "gcm_hoisted=",
-            "slp_packs=",
-            "folded=",
-            "dce=",
-        ] {
-            assert!(opt.contains(k), "opt pipeline report missing `{k}`: {opt}");
-        }
-
-        let report = inspect_module("inspect_smoke.gift", SMOKE_42).expect("inspect succeeds");
-        for s in [
-            "giftc inspect OK:",
-            "UpqNode(s)",
-            "gcm_hoisted=",
-            "slp_packs=",
-            "George-Appel IRC:",
-            "Pettis-Hansen Layout:",
-            "Compiler-derived ranges (Wall 1):",
-            "PersistedCps:",
-        ] {
-            assert!(report.contains(s), "inspect report missing `{s}`: {report}");
-        }
-    }
-
-    #[cfg(feature = "industrial-cli")]
-    #[test]
-    fn clap_command_factory_builds_valid_cli_schema() {
-        use super::{GiftcClapMeta, SUBCOMMANDS, VERSION, render_clap_help};
-        use clap::CommandFactory as _;
-
-        let mut cmd = GiftcClapMeta::command();
-        assert_eq!(cmd.get_name(), "giftc");
-        assert_eq!(cmd.get_version(), Some(VERSION));
-        let sub_names: Vec<&str> = cmd.get_subcommands().map(clap::Command::get_name).collect();
-        for &(name, _) in SUBCOMMANDS {
-            assert!(
-                sub_names.contains(&name),
-                "clap schema missing subcommand `{name}`"
-            );
-        }
-        let help = cmd.render_help().to_string();
-        for expected in ["giftc", "check", "compat-check", "inspect"] {
-            assert!(
-                help.contains(expected),
-                "clap help missing `{expected}`: {help}"
-            );
-        }
-        assert!(render_clap_help().contains("Gift language compiler"));
-        cmd.debug_assert();
-    }
-
-    #[cfg(feature = "industrial-cli")]
-    #[test]
-    fn miette_renders_graphical_source_span_diagnostic() {
-        use super::render_miette_diagnostic;
-
-        let src = "fn main() -> I64 {\n  bind x = unknown_var\n  x\n}\n";
-        let start = src.find("unknown_var").expect("span anchor present");
-        let rendered = render_miette_diagnostic(
-            "demo.gift",
-            src,
-            start,
-            "unknown_var".len(),
-            "E-TYP-UNBOUND",
-            "unbound identifier `unknown_var`",
-        );
-        for expected in [
-            "E-TYP-UNBOUND",
-            "demo.gift",
-            "unbound identifier `unknown_var`",
-            "unknown_var",
-        ] {
-            assert!(
-                rendered.contains(expected),
-                "miette output missing `{expected}`: {rendered}"
-            );
-        }
-
-        let clamped = render_miette_diagnostic(
-            "empty.gift",
-            "",
-            999,
-            50,
-            "E-SYN-EOF",
-            "unexpected end of input",
-        );
-        assert!(clamped.contains("E-SYN-EOF") && clamped.contains("unexpected end of input"));
-    }
-
-    #[test]
-    fn verify_module_produces_distinct_vc_sha256_for_distinct_programs() {
-        let src_a = "fn alpha() -> I64 { 1 }
-";
-        let src_b = "fn beta(x: I64) -> I64 { x + 2 }
-";
-        let fa = compile_frontend("alpha.gift", src_a).expect("alpha frontend");
-        let fb = compile_frontend("beta.gift", src_b).expect("beta frontend");
-        let va = verify_module(&fa.module, src_a.as_bytes(), None).expect("verify alpha");
-        let vb = verify_module(&fb.module, src_b.as_bytes(), None).expect("verify beta");
-        assert_ne!(va.certificate.vc_sha256, vb.certificate.vc_sha256);
-    }
-
-    #[test]
-    fn build_target_pe64_and_macho64_dispatch_and_emit() {
-        assert_eq!(
-            parse_build_target(&args(&["--target", "pe64"])),
-            Ok(BuildTarget::Pe64)
-        );
-        assert_eq!(
-            parse_build_target(&args(&["--target", "macho64"])),
-            Ok(BuildTarget::Aarch64Macho64)
-        );
-        let front = compile_frontend("target_smoke.gift", SMOKE_42).expect("frontend succeeds");
-        let pe = super::emit_target_bytes(BuildTarget::Pe64, &front.module).expect("pe64 emit");
-        assert!(
-            pe.len() >= 64 && &pe[0..2] == b"MZ",
-            "expected PE64 MZ header"
-        );
-        let macho = super::emit_target_bytes(BuildTarget::Aarch64Macho64, &front.module)
-            .expect("macho64 emit");
-        assert!(
-            macho.len() >= 32 && macho[0..4] == [0xCF, 0xFA, 0xED, 0xFE],
-            "expected Mach-O64 magic"
-        );
-    }
-
-    #[test]
-    fn multifile_stdlib_showcase_links_treeshakes_and_runs() {
-        let workspace_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .and_then(std::path::Path::parent)
-            .expect("workspace root")
-            .to_path_buf();
-        let showcase = workspace_root.join("examples/v1_showcase/05_multifile_stdlib_app.gift");
-        if showcase.is_file() {
-            let path_str = showcase.to_str().expect("utf8 path");
-            let (_, front) = super::load_and_compile(path_str).expect("multifile stdlib compiles");
-            assert!(
-                front.loaded_modules >= 3,
-                "expected entry + std modules, got {}",
-                front.loaded_modules
-            );
-            assert!(
-                front.tree_shake.pruned_fns > 0,
-                "expected dead stdlib fns pruned"
-            );
-            let vm_res = UpqVm::new()
-                .run_module(&front.module)
-                .expect("vm runs multifile app");
-            assert!(
-                vm_res.exit_value > 0,
-                "expected deterministic non-zero exit value, got {}",
-                vm_res.exit_value
-            );
-        }
-    }
-
-    #[test]
-    fn build_target_cranelift_exe_parses_and_links_native_binary() {
-        assert_eq!(
-            parse_build_target(&args(&["--target", "cranelift-exe"])),
-            Ok(BuildTarget::CraneliftExe)
-        );
-        assert_eq!(
-            BuildTarget::CraneliftExe.default_output(),
-            "a.cranelift.out"
-        );
-        let front = compile_frontend("clif_exe_smoke.gift", SMOKE_42).expect("frontend succeeds");
-        let obj = super::emit_target_bytes(BuildTarget::CraneliftExe, &front.module)
-            .expect("cranelift-exe object emit succeeds");
-        assert!(
-            obj.starts_with(b"\x7fELF"),
-            "expected ELF64 relocatable object"
-        );
-
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        {
-            let bin_path = std::env::temp_dir()
-                .join(format!("giftc_clif_exe_test_{}.out", std::process::id()));
-            let bin_str = bin_path.to_str().expect("utf8 temp path");
-            let linked_size = super::link_cranelift_executable(&obj, bin_str)
-                .expect("cc links cranelift-exe native binary");
-            assert!(linked_size > 0, "linked native binary must be non-empty");
-            let status = std::process::Command::new(&bin_path)
-                .status()
-                .expect("execute linked binary");
-            let _ = std::fs::remove_file(&bin_path);
-            assert_eq!(
-                status.code(),
-                Some(42),
-                "native Cranelift executable must exit with 42"
-            );
-        }
-    }
-}
+#[path = "cli_p1_tests.rs"]
+mod cli_p1_tests;
+#[cfg(test)]
+#[path = "cli_p2_tests.rs"]
+mod cli_p2_tests;
+#[cfg(test)]
+#[path = "cli_p3_tests.rs"]
+mod cli_p3_tests;

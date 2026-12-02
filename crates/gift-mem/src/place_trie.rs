@@ -21,6 +21,7 @@ pub struct Place {
 }
 
 impl Place {
+    /// Creates a root [`Place`] for local variable `root`.
     #[must_use]
     pub fn local(root: u32) -> Self {
         Self {
@@ -28,11 +29,13 @@ impl Place {
             path: Vec::new(),
         }
     }
+    /// Creates a [`Place`] with an explicit projection `path`.
     #[must_use]
     pub fn new(root: u32, path: Vec<ProjElem>) -> Self {
         Self { root, path }
     }
 
+    /// Returns a child [`Place`] extended by projection element `elem`.
     #[must_use]
     pub fn project(&self, elem: ProjElem) -> Self {
         let mut path = Vec::with_capacity(self.path.len() + 1);
@@ -44,23 +47,28 @@ impl Place {
         }
     }
 
+    /// Returns a child [`Place`] projecting record field `field_idx`.
     #[must_use]
     pub fn field(&self, field_idx: u32) -> Self {
         self.project(ProjElem::Field(field_idx))
     }
+    /// Returns a child [`Place`] projecting an array/slice index.
     #[must_use]
     pub fn index(&self) -> Self {
         self.project(ProjElem::Index)
     }
+    /// Returns a child [`Place`] downcasting to enum variant `variant_idx`.
     #[must_use]
     pub fn downcast(&self, variant_idx: u32) -> Self {
         self.project(ProjElem::Downcast(variant_idx))
     }
+    /// Returns a child [`Place`] dereferencing `self`.
     #[must_use]
     pub fn deref_proj(&self) -> Self {
         self.project(ProjElem::Deref)
     }
 
+    /// Returns the immediate parent [`Place`], or `None` if `self` is a root local.
     #[must_use]
     pub fn parent(&self) -> Option<Self> {
         (!self.path.is_empty()).then(|| Self {
@@ -69,6 +77,7 @@ impl Place {
         })
     }
 
+    /// Returns `true` if `self` is a path prefix of `other`.
     #[must_use]
     pub fn is_prefix_of(&self, other: &Self) -> bool {
         self.root == other.root
@@ -378,6 +387,7 @@ pub struct PlaceTrie {
 }
 
 impl PlaceTrie {
+    /// Creates an empty [`PlaceTrie`].
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -394,6 +404,7 @@ impl PlaceTrie {
             .ok_or(PlaceError::UnknownLocal(place.root))
     }
 
+    /// Declares an uninitialized local `local_id` in deterministic declaration order.
     pub fn declare_local(&mut self, local_id: u32) {
         if let Entry::Vacant(entry) = self.roots.entry(local_id) {
             self.decl_order.push(local_id);
@@ -401,6 +412,7 @@ impl PlaceTrie {
         }
     }
 
+    /// Declares an uninitialized local `local_id` with `field_count` known fields.
     pub fn declare_local_with_fields(&mut self, local_id: u32, field_count: u32) {
         match self.roots.entry(local_id) {
             Entry::Vacant(entry) => {
@@ -413,6 +425,10 @@ impl PlaceTrie {
         }
     }
 
+    /// Registers known child projections under `place`.
+    ///
+    /// # Errors
+    /// Returns [`PlaceError::UnknownLocal`] if `place.root` has not been declared.
     pub fn register_children(
         &mut self,
         place: &Place,
@@ -422,21 +438,32 @@ impl PlaceTrie {
             .register_children_at(&place.path, elems);
         Ok(())
     }
+    /// Returns the local variable IDs in declaration order.
     #[must_use]
     pub fn declaration_order(&self) -> &[u32] {
         &self.decl_order
     }
+    /// Queries the current [`InitState`] of `place`, or `None` if `place.root` is unknown.
     #[must_use]
     pub fn state_of(&self, place: &Place) -> Option<InitState> {
         self.roots
             .get(&place.root)
             .map(|r| r.query_path(&place.path).0)
     }
+    /// Marks `place` and its subtree as initialized.
+    ///
+    /// # Errors
+    /// Returns [`PlaceError::UnknownLocal`] if `place.root` has not been declared.
     pub fn mark_init(&mut self, place: &Place) -> Result<(), PlaceError> {
         self.root_mut(place)?
             .set_at_path(&place.path, InitState::Init);
         Ok(())
     }
+    /// Marks `place` and its subtree as moved after verifying readability.
+    ///
+    /// # Errors
+    /// Returns [`PlaceError::UnknownLocal`], [`PlaceError::UseOfUninit`],
+    /// [`PlaceError::UseAfterMove`], or [`PlaceError::UseOfPartiallyMoved`].
     pub fn mark_moved(&mut self, place: &Place) -> Result<(), PlaceError> {
         self.check_readable(place)?;
         self.root_mut(place)?
@@ -444,6 +471,11 @@ impl PlaceTrie {
         Ok(())
     }
 
+    /// Verifies that `place` is fully initialized and readable.
+    ///
+    /// # Errors
+    /// Returns [`PlaceError::UnknownLocal`], [`PlaceError::UseOfUninit`],
+    /// [`PlaceError::UseAfterMove`], or [`PlaceError::UseOfPartiallyMoved`].
     pub fn check_readable(&self, place: &Place) -> Result<(), PlaceError> {
         match self.root(place)?.query_path(&place.path).0 {
             InitState::Init => Ok(()),
@@ -453,6 +485,10 @@ impl PlaceTrie {
         }
     }
 
+    /// Determines whether writing to `place` is clean or requires dropping an existing value.
+    ///
+    /// # Errors
+    /// Returns [`PlaceError::UnknownLocal`] if `place.root` has not been declared.
     pub fn check_reinit(&self, place: &Place) -> Result<ReinitStatus, PlaceError> {
         let (state, maybe_init) = self.root(place)?.query_path(&place.path);
         Ok(match state {
@@ -463,6 +499,7 @@ impl PlaceTrie {
         })
     }
 
+    /// Joins two branch [`PlaceTrie`] states conservatively at a CFG merge point.
     #[must_use]
     pub fn join_branches(a: &Self, b: &Self) -> Self {
         let mut decl_order = a.decl_order.clone();
@@ -480,6 +517,7 @@ impl PlaceTrie {
         Self { decl_order, roots }
     }
 
+    /// Synthesizes deterministic LIFO drop obligations for all live places.
     #[must_use]
     pub fn compute_lifo_drops(&self) -> Vec<DropObligation> {
         let mut drops = Vec::new();
@@ -493,143 +531,5 @@ impl PlaceTrie {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn drop_ob(place: Place, kind: DropKind) -> DropObligation {
-        DropObligation { place, kind }
-    }
-
-    #[test]
-    fn partial_move_field_a_allows_reading_field_b() {
-        let mut trie = PlaceTrie::new();
-        trie.declare_local_with_fields(0, 2);
-        let (s, sa, sb) = (
-            Place::local(0),
-            Place::local(0).field(0),
-            Place::local(0).field(1),
-        );
-
-        assert_eq!(trie.check_reinit(&s), Ok(ReinitStatus::Clean));
-        assert!(trie.mark_init(&s).is_ok());
-        assert_eq!(trie.state_of(&s), Some(InitState::Init));
-
-        assert!(trie.mark_moved(&sa).is_ok());
-        assert_eq!(
-            (trie.state_of(&s), trie.state_of(&sa), trie.state_of(&sb)),
-            (
-                Some(InitState::PartiallyMoved),
-                Some(InitState::Moved),
-                Some(InitState::Init)
-            )
-        );
-        assert_eq!(trie.check_readable(&sb), Ok(()));
-        assert_eq!(
-            trie.check_readable(&sa),
-            Err(PlaceError::UseAfterMove(sa.clone()))
-        );
-        assert_eq!(
-            trie.check_readable(&s),
-            Err(PlaceError::UseOfPartiallyMoved(s))
-        );
-
-        let sa_nested = sa.field(0);
-        assert_eq!(trie.state_of(&sa_nested), Some(InitState::Moved));
-        assert_eq!(
-            trie.check_readable(&sa_nested),
-            Err(PlaceError::UseAfterMove(sa_nested))
-        );
-    }
-
-    #[test]
-    fn rebuilding_partially_moved_struct_restores_full_init() {
-        let mut trie = PlaceTrie::new();
-        trie.declare_local_with_fields(0, 2);
-        let (s, sa, sb) = (
-            Place::local(0),
-            Place::local(0).field(0),
-            Place::local(0).field(1),
-        );
-
-        assert!(trie.mark_init(&s).is_ok());
-        assert!(trie.mark_moved(&sa).is_ok());
-        assert_eq!(trie.check_reinit(&sa), Ok(ReinitStatus::Clean));
-        assert_eq!(trie.check_reinit(&s), Ok(ReinitStatus::OverwritePartial));
-
-        assert!(trie.mark_init(&sa).is_ok());
-        assert_eq!(
-            (trie.state_of(&sa), trie.state_of(&sb), trie.state_of(&s)),
-            (
-                Some(InitState::Init),
-                Some(InitState::Init),
-                Some(InitState::Init)
-            )
-        );
-        assert_eq!(trie.check_readable(&s), Ok(()));
-        assert_eq!(trie.check_reinit(&s), Ok(ReinitStatus::OverwriteLive));
-    }
-
-    #[test]
-    fn conditional_branch_init_and_move_join_conservatively() {
-        let mut base = PlaceTrie::new();
-        base.declare_local(0);
-        base.declare_local(1);
-        base.declare_local_with_fields(2, 2);
-        let (x, y, s) = (Place::local(0), Place::local(1), Place::local(2));
-
-        assert!(base.mark_init(&y).is_ok());
-        assert!(base.mark_init(&s).is_ok());
-
-        let mut branch_a = base.clone();
-        assert!(branch_a.mark_init(&x).is_ok());
-        assert!(branch_a.mark_moved(&s.field(0)).is_ok());
-        let mut branch_b = base;
-        assert!(branch_b.mark_moved(&y).is_ok());
-
-        let joined = PlaceTrie::join_branches(&branch_a, &branch_b);
-        assert_eq!(joined.state_of(&x), Some(InitState::PartiallyMoved));
-        assert!(joined.check_readable(&x).is_err());
-        assert_eq!(
-            joined.check_reinit(&x),
-            Ok(ReinitStatus::ConditionalDropRequired)
-        );
-        assert_eq!(joined.state_of(&y), Some(InitState::PartiallyMoved));
-        assert!(joined.check_readable(&y).is_err());
-        assert_eq!(
-            joined.state_of(&s.field(0)),
-            Some(InitState::PartiallyMoved)
-        );
-        assert_eq!(joined.check_readable(&s.field(1)), Ok(()));
-        assert_eq!(
-            joined.compute_lifo_drops(),
-            vec![
-                drop_ob(s.field(1), DropKind::Static),
-                drop_ob(s.field(0), DropKind::Conditional),
-                drop_ob(y, DropKind::Conditional),
-                drop_ob(x, DropKind::Conditional),
-            ]
-        );
-    }
-
-    #[test]
-    fn lifo_drop_ordering_skips_moved_subfields_and_uninit_locals() {
-        let mut trie = PlaceTrie::new();
-        trie.declare_local(10);
-        trie.declare_local(20);
-        trie.declare_local_with_fields(30, 3);
-        trie.declare_local(40);
-        assert!(trie.mark_init(&Place::local(10)).is_ok());
-        assert!(trie.mark_init(&Place::local(30)).is_ok());
-        assert!(trie.mark_moved(&Place::local(30).field(1)).is_ok());
-        assert!(trie.mark_init(&Place::local(40)).is_ok());
-        assert!(trie.mark_moved(&Place::local(40)).is_ok());
-        assert_eq!(
-            trie.compute_lifo_drops(),
-            vec![
-                drop_ob(Place::local(30).field(2), DropKind::Static),
-                drop_ob(Place::local(30).field(0), DropKind::Static),
-                drop_ob(Place::local(10), DropKind::Static),
-            ]
-        );
-    }
-}
+#[path = "place_trie_tests.rs"]
+mod tests;

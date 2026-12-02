@@ -1,27 +1,40 @@
-/// std.str — UTF-8 validated string operations
+/// std.str — Parameterized zero-copy UTF-8 validated string slices
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-type StrSlice {
-  #1 ptr: I64
-  #2 byte_len: I64
-  #3 char_count: I64
-  #4 utf8_valid: I64
+/// Encoding provenance marker for validated UTF-8 string views.
+type Utf8 {
+  #1 marker: I64
 }
 
-/// Returns the UTF-8 byte length of the string slice.
-fn str_len(s: StrSlice) -> I64 {
+/// Encoding provenance marker for validated 7-bit ASCII string views.
+type Ascii {
+  #1 marker: I64
+}
+
+/// Parameterized zero-copy string slice view over validated bytes with encoding tag `E`.
+type StrSlice<E> {
+  #1 ptr: I64
+  #2 offset: I64
+  #3 byte_len: I64
+  #4 char_count: I64
+  #5 utf8_valid: I64
+}
+
+/// Returns the byte length of the string slice.
+fn str_len<E>(s: StrSlice<E>) -> I64 {
+  always non_neg_offset: s.offset >= 0
   always non_neg_bytes: s.byte_len >= 0
   keep non_neg_len: s.byte_len >= 0
   s.byte_len
 }
 
 /// Returns true iff the string slice contains zero bytes.
-fn is_empty(s: StrSlice) -> Bool {
+fn is_empty<E>(s: StrSlice<E>) -> Bool {
   s.byte_len == 0
 }
 
-/// Returns true iff b is a valid 7-bit ASCII byte (0..127).
+/// Returns true iff `b` is a valid 7-bit ASCII byte (0..127).
 fn is_ascii_byte(b: I64) -> Bool {
   when b >= 0 {
     b <= 127
@@ -30,7 +43,7 @@ fn is_ascii_byte(b: I64) -> Bool {
   }
 }
 
-/// Returns true iff b is a UTF-8 continuation byte (0x80..0xBF = 128..191).
+/// Returns true iff `b` is a UTF-8 continuation byte (0x80..0xBF = 128..191).
 fn is_utf8_continuation(b: I64) -> Bool {
   when b >= 128 {
     b <= 191
@@ -60,15 +73,19 @@ fn utf8_char_width(lead: I64) -> I64 {
   }
 }
 
-/// Slices a validated ASCII-aligned sub-string [start, start + len).
-fn str_sub_ascii(s: StrSlice, start: I64, len: I64) -> StrSlice {
+/// Zero-copy slices a validated ASCII-aligned sub-string [offset, offset + len) with 0 <= offset <= byte_len.
+fn str_sub_ascii<E>(s: StrSlice<E>, offset: I64, len: I64) -> StrSlice<E> {
   always valid_utf8: s.utf8_valid == 1
-  always non_neg_start: start >= 0
+  always non_neg_base_offset: s.offset >= 0
+  always non_neg_offset: offset >= 0
+  always offset_in_bounds: offset <= s.byte_len
   always non_neg_len: len >= 0
-  always within_bounds: start + len <= s.byte_len
-  never exceeds_source: start + len > s.byte_len
+  always within_bounds: len <= s.byte_len - offset
+  never oob_offset: offset > s.byte_len
+  never exceeds_source: len > s.byte_len - offset
   bind next = StrSlice {
-    ptr: s.ptr + start,
+    ptr: s.ptr,
+    offset: s.offset + offset,
     byte_len: len,
     char_count: len,
     utf8_valid: 1

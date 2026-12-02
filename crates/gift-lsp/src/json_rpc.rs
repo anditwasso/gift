@@ -19,6 +19,7 @@ pub enum JsonVal {
 }
 
 impl JsonVal {
+    /// Returns the inner string slice if this value is [`JsonVal::Str`].
     #[must_use]
     pub fn as_str(&self) -> Option<&str> {
         match self {
@@ -26,6 +27,8 @@ impl JsonVal {
             _ => None,
         }
     }
+
+    /// Returns the inner 64-bit integer if this value is [`JsonVal::Int`].
     #[must_use]
     pub fn as_i64(&self) -> Option<i64> {
         match self {
@@ -33,6 +36,8 @@ impl JsonVal {
             _ => None,
         }
     }
+
+    /// Returns the inner boolean if this value is [`JsonVal::Bool`].
     #[must_use]
     pub fn as_bool(&self) -> Option<bool> {
         match self {
@@ -40,6 +45,8 @@ impl JsonVal {
             _ => None,
         }
     }
+
+    /// Returns the inner element slice if this value is [`JsonVal::Array`].
     #[must_use]
     pub fn as_array(&self) -> Option<&[JsonVal]> {
         match self {
@@ -47,6 +54,8 @@ impl JsonVal {
             _ => None,
         }
     }
+
+    /// Returns the inner key-value map if this value is [`JsonVal::Object`].
     #[must_use]
     pub fn as_object(&self) -> Option<&BTreeMap<String, JsonVal>> {
         match self {
@@ -54,6 +63,8 @@ impl JsonVal {
             _ => None,
         }
     }
+
+    /// Looks up `key` if this value is [`JsonVal::Object`], returning `None` otherwise.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&JsonVal> {
         self.as_object().and_then(|m| m.get(key))
@@ -122,6 +133,12 @@ fn write_escaped_str(out: &mut String, s: &str) {
 }
 
 /// Parses a JSON string into a [`JsonVal`].
+///
+/// # Errors
+///
+/// Returns an error string if `input` exceeds the maximum nesting depth, terminates
+/// unexpectedly, contains invalid JSON syntax, literals, numbers, string escapes, or UTF-8,
+/// or has trailing non-whitespace characters.
 pub fn parse_json(input: &str) -> Result<JsonVal, String> {
     let mut parser = JsonParser {
         bytes: input.as_bytes(),
@@ -389,6 +406,11 @@ impl<'a> JsonParser<'a> {
 }
 
 /// Reads a single JSON-RPC 2.0 `Content-Length` framed payload (`Ok(None)` on clean EOF).
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if reading from `reader` fails, EOF occurs mid-header or mid-body,
+/// the `Content-Length` header is missing or malformed, or the payload is not valid UTF-8.
 pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
     let (mut content_length, mut line, mut saw_any_header) = (None, String::new(), false);
     loop {
@@ -427,6 +449,10 @@ pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> 
 }
 
 /// Writes a single JSON-RPC 2.0 `Content-Length` framed payload and flushes the stream.
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if writing the header or payload or flushing `writer` fails.
 pub fn write_lsp_frame<W: Write>(writer: &mut W, payload: &str) -> io::Result<()> {
     write!(
         writer,
@@ -482,6 +508,10 @@ pub fn json_rpc_notification(method: impl Into<String>, params: JsonVal) -> Json
 
 /// Constructs a typed `lsp_types::InitializeResult` with full LSP 3.17 IDE capabilities
 /// and serializes it to JSON via `serde_json`.
+///
+/// # Errors
+///
+/// Returns an error string if `serde_json` fails to serialize the initialize result.
 #[cfg(feature = "industrial-lsp")]
 pub fn build_initialize_result_json(
     server_name: &str,
@@ -499,6 +529,7 @@ pub fn build_initialize_result_json(
             text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
             hover_provider: Some(HoverProviderCapability::Simple(true)),
             definition_provider: Some(OneOf::Left(true)),
+            inlay_hint_provider: Some(OneOf::Left(true)),
             document_formatting_provider: Some(OneOf::Left(true)),
             completion_provider: Some(CompletionOptions {
                 trigger_characters: Some(vec![".".to_string()]),
@@ -536,12 +567,20 @@ pub fn build_initialize_result_json(
 }
 
 /// Parses a JSON-RPC payload into a `serde_json::Value`.
+///
+/// # Errors
+///
+/// Returns an error string if `payload` is not valid JSON.
 #[cfg(feature = "industrial-lsp")]
 pub fn parse_jsonrpc_value(payload: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(payload).map_err(|err| err.to_string())
 }
 
 /// Constructs a typed `lsp_types::Diagnostic` and serializes it to JSON via `serde_json`.
+///
+/// # Errors
+///
+/// Returns an error string if `serde_json` fails to serialize the diagnostic.
 #[cfg(feature = "industrial-lsp")]
 pub fn encode_lsp_diagnostic_json(
     line: u32,
@@ -564,85 +603,5 @@ pub fn encode_lsp_diagnostic_json(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Cursor;
-
-    #[test]
-    fn json_parse_and_roundtrip() {
-        let src = r#"{"arr":[1,-2,true,false,null],"emoji":"\uD83D\uDE00","text":"a\nb\"c"}"#;
-        let parsed = parse_json(src).expect("valid json");
-        assert_eq!(parsed.get("emoji").and_then(JsonVal::as_str), Some("😀"));
-        assert_eq!(
-            parsed.get("text").and_then(JsonVal::as_str),
-            Some("a\nb\"c")
-        );
-        assert_eq!(
-            parse_json(&parsed.to_json_string()).expect("roundtrip"),
-            parsed
-        );
-    }
-
-    #[test]
-    fn lsp_frame_roundtrip() {
-        let mut buf = Vec::new();
-        write_lsp_frame(&mut buf, "{\"jsonrpc\":\"2.0\"}").expect("write frame");
-        let mut cursor = Cursor::new(buf);
-        assert_eq!(
-            read_lsp_frame(&mut cursor).expect("read frame").as_deref(),
-            Some("{\"jsonrpc\":\"2.0\"}")
-        );
-        assert_eq!(read_lsp_frame(&mut cursor).expect("eof"), None);
-    }
-
-    #[cfg(feature = "industrial-lsp")]
-    #[test]
-    fn industrial_lsp_initialize_result_roundtrip() {
-        use lsp_types::{InitializeResult, TextDocumentSyncCapability, TextDocumentSyncKind};
-
-        let json =
-            build_initialize_result_json("gift-lsp", "0.2.0").expect("serialize InitializeResult");
-        let value =
-            parse_jsonrpc_value(&json).expect("parse InitializeResult as serde_json::Value");
-        assert_eq!(value["serverInfo"]["name"], "gift-lsp");
-        assert_eq!(value["serverInfo"]["version"], "0.2.0");
-
-        let decoded: InitializeResult =
-            serde_json::from_str(&json).expect("deserialize InitializeResult");
-        assert_eq!(
-            decoded.capabilities.text_document_sync,
-            Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
-        );
-        assert!(decoded.capabilities.completion_provider.is_some());
-        assert!(decoded.capabilities.references_provider.is_some());
-        assert!(decoded.capabilities.rename_provider.is_some());
-        assert!(decoded.capabilities.code_action_provider.is_some());
-        assert!(decoded.capabilities.semantic_tokens_provider.is_some());
-        let info = decoded.server_info.expect("server_info present");
-        assert_eq!(info.name, "gift-lsp");
-        assert_eq!(info.version.as_deref(), Some("0.2.0"));
-    }
-
-    #[cfg(feature = "industrial-lsp")]
-    #[test]
-    fn industrial_lsp_diagnostic_roundtrip() {
-        use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
-
-        let json = encode_lsp_diagnostic_json(12, 4, "type mismatch", "E-TYPE-001")
-            .expect("serialize Diagnostic");
-        let value = parse_jsonrpc_value(&json).expect("parse Diagnostic as serde_json::Value");
-        assert_eq!(value["message"], "type mismatch");
-        assert_eq!(value["code"], "E-TYPE-001");
-
-        let decoded: Diagnostic = serde_json::from_str(&json).expect("deserialize Diagnostic");
-        let expected_pos = Position::new(12, 4);
-        assert_eq!(decoded.range, Range::new(expected_pos, expected_pos));
-        assert_eq!(decoded.severity, Some(DiagnosticSeverity::ERROR));
-        assert_eq!(
-            decoded.code,
-            Some(NumberOrString::String("E-TYPE-001".to_string()))
-        );
-        assert_eq!(decoded.source.as_deref(), Some("gift-lsp"));
-        assert_eq!(decoded.message, "type mismatch");
-    }
-}
+#[path = "json_rpc_tests.rs"]
+mod tests;

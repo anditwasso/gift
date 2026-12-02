@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
+  <title>Gift LangSec Playground — Gate G1 (Zero-Install WASM)</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #121826;
+      --panel-alt: #182032;
+      --border: #27324a;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --ok-bg: rgba(34, 197, 94, 0.14);
+      --err: #ef4444;
+      --err-bg: rgba(239, 68, 68, 0.16);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f4f6fb;
+      --panel: #ffffff;
+      --panel-alt: #eef2f9;
+      --border: #cfd8e8;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+      --ok: #15803d;
+      --ok-bg: rgba(21, 128, 61, 0.12);
+      --err: #b91c1c;
+      --err-bg: rgba(185, 28, 28, 0.12);
+      --warn: #b45309;
+      --warn-bg: rgba(180, 83, 9, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.02em;
+    }
+
+    .pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--muted);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    button {
+      cursor: pointer;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      transition: border-color 0.15s ease, transform 0.08s ease;
+    }
+    button:hover { border-color: var(--accent); }
+    button:active { transform: translateY(1px); }
+
+    button.btn-valid { border-color: var(--ok); background: var(--ok-bg); }
+    button.btn-bug { border-color: var(--err); background: var(--err-bg); }
+    button.btn-rust0 { border-color: var(--accent); }
+
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 14px;
+      padding: 14px 20px 20px;
+    }
+
+    @media (max-width: 960px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      min-height: 520px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--muted);
+    }
+
+    textarea#editor {
+      flex: 1;
+      width: 100%;
+      border: 0;
+      resize: none;
+      padding: 14px;
+      background: transparent;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.55;
+      outline: none;
+      tab-size: 2;
+    }
+
+    .output-body {
+      flex: 1;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: auto;
+    }
+
+    .banner {
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .banner.ok { border-color: var(--ok); background: var(--ok-bg); color: var(--text); }
+    .banner.err { border-color: var(--err); background: var(--err-bg); color: var(--text); }
+    .banner.warn { border-color: var(--warn); background: var(--warn-bg); color: var(--text); }
+
+    pre#output-code {
+      margin: 0;
+      padding: 12px;
+      border-radius: 6px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Gift LangSec Playground</span>
+      <span class="pill" id="proof-tier-pill">Proof Tier: L2-VC-GFC3</span>
+      <span class="pill" id="wasm-status-pill">WASM: Initializing...</span>
+    </div>
+    <div class="controls">
+      <button type="button" class="btn-valid" id="btn-preset-valid">1. Valid RFC 9110 HTTP/1.1 Framer</button>
+      <button type="button" class="btn-bug" id="btn-preset-bug">2. Injected CL.TE Smuggling Bug</button>
+      <button type="button" class="btn-rust0" id="btn-preset-rust0">3. Inspect Deterministic Rust-0 Output</button>
+      <button type="button" id="btn-run-current">Run Editor Buffer</button>
+      <button type="button" id="btn-theme-toggle" aria-label="Toggle color theme">Theme: Dark</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="card" aria-label="Gift Source Editor">
+      <div class="card-header">
+        <span id="active-file-label">examples/langsec_http1_framer/http1_framer_spec.gift</span>
+        <span>Zero-CDN Static · 2000ms Watchdog</span>
+      </div>
+      <textarea id="editor" spellcheck="false" aria-label="Gift source code"></textarea>
+    </section>
+
+    <section class="card" aria-label="Verification and Codegen Output">
+      <div class="card-header">
+        <span>Wall 2 Verifier &amp; Rust-0 Output</span>
+        <span id="elapsed-label">0 ms</span>
+      </div>
+      <div class="output-body">
+        <div class="banner warn" id="verdict-banner">Loading presets...</div>
+        <div class="meta-row" id="meta-row"></div>
+        <pre id="output-code"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

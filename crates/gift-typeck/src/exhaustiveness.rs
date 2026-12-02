@@ -66,6 +66,7 @@ pub struct ConstructorSpec {
 }
 
 impl ConstructorSpec {
+    /// Creates a [`ConstructorSpec`] with `name` and field domain `fields`.
     #[must_use]
     pub fn new(name: impl Into<String>, fields: Vec<ConstructorSet>) -> Self {
         Self {
@@ -73,10 +74,12 @@ impl ConstructorSpec {
             fields,
         }
     }
+    /// Creates a zero-arity [`ConstructorSpec`] for a unit variant `name`.
     #[must_use]
     pub fn unit(name: impl Into<String>) -> Self {
         Self::new(name, Vec::new())
     }
+    /// Returns the number of payload fields carried by this constructor.
     #[must_use]
     pub fn arity(&self) -> usize {
         self.fields.len()
@@ -94,10 +97,12 @@ pub enum ConstructorSet {
 }
 
 impl ConstructorSet {
+    /// Returns the finite two-element boolean constructor domain.
     #[must_use]
     pub const fn bool() -> Self {
         Self::Bool
     }
+    /// Returns the full signed 64-bit integer constructor domain.
     #[must_use]
     pub const fn int_full() -> Self {
         Self::IntRange {
@@ -105,23 +110,28 @@ impl ConstructorSet {
             max: i64::MAX,
         }
     }
+    /// Returns a closed integer range constructor domain `[min, max]`.
     #[must_use]
     pub const fn int_range(min: i64, max: i64) -> Self {
         Self::IntRange { min, max }
     }
+    /// Returns a finite algebraic sum-type constructor domain from `variants`.
     #[must_use]
     pub const fn enum_type(variants: Vec<ConstructorSpec>) -> Self {
         Self::Enum(variants)
     }
+    /// Returns a product/tuple constructor domain from `fields`.
     #[must_use]
     pub const fn tuple(fields: Vec<Self>) -> Self {
         Self::Tuple(fields)
     }
+    /// Returns an open infinite constructor domain.
     #[must_use]
     pub const fn open() -> Self {
         Self::Open
     }
 
+    /// Returns `true` if at least one concrete value inhabits this constructor set.
     #[must_use]
     pub fn is_inhabited(&self) -> bool {
         match self {
@@ -572,114 +582,5 @@ fn partition_intervals(expanded: &[Vec<Pattern>], lo: i64, hi: i64) -> Vec<(i64,
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ctor(name: &str, args: Vec<Pattern>) -> Pattern {
-        Pattern::Ctor(name.into(), args)
-    }
-    fn option_bool_type() -> ConstructorSet {
-        ConstructorSet::enum_type(vec![
-            ConstructorSpec::unit("None"),
-            ConstructorSpec::new("Some", vec![ConstructorSet::bool()]),
-        ])
-    }
-    fn color_type() -> ConstructorSet {
-        ConstructorSet::enum_type(
-            ["Red", "Green", "Blue"]
-                .into_iter()
-                .map(ConstructorSpec::unit)
-                .collect(),
-        )
-    }
-
-    #[test]
-    fn complete_bool_enum_and_int_range_matches() {
-        let cases = [
-            (
-                ConstructorSet::bool(),
-                vec![Pattern::Bool(true), Pattern::Bool(false)],
-            ),
-            (
-                color_type(),
-                vec![
-                    ctor("Red", vec![]),
-                    Pattern::Or(vec![ctor("Green", vec![]), ctor("Blue", vec![])]),
-                ],
-            ),
-            (
-                ConstructorSet::int_range(0, 10),
-                vec![Pattern::IntRange(0, 4), Pattern::IntRange(5, 10)],
-            ),
-        ];
-        for (scrutinee, arms) in cases {
-            let r = check_match_exhaustiveness(&scrutinee, &arms);
-            assert!(
-                r.is_exhaustive && r.missing_witnesses.is_empty() && r.unreachable_arms.is_empty()
-            );
-        }
-    }
-
-    #[test]
-    fn missing_enum_variants_produce_exact_witnesses() {
-        let r = check_match_exhaustiveness(&color_type(), &[ctor("Red", vec![])]);
-        assert!(!r.is_exhaustive && r.unreachable_arms.is_empty());
-        assert_eq!(
-            r.missing_witnesses,
-            vec![ctor("Green", vec![]), ctor("Blue", vec![])]
-        );
-    }
-
-    #[test]
-    fn nested_tuple_and_enum_missing_witnesses() {
-        let scrutinee = ConstructorSet::tuple(vec![ConstructorSet::bool(), option_bool_type()]);
-        let arms = vec![
-            Pattern::Tuple(vec![Pattern::Bool(true), Pattern::Wildcard]),
-            Pattern::Tuple(vec![Pattern::Bool(false), ctor("None", vec![])]),
-            Pattern::Tuple(vec![
-                Pattern::Bool(false),
-                ctor("Some", vec![Pattern::Bool(true)]),
-            ]),
-        ];
-        let r = check_match_exhaustiveness(&scrutinee, &arms);
-        assert!(!r.is_exhaustive && r.unreachable_arms.is_empty());
-        assert_eq!(
-            r.missing_witnesses,
-            vec![Pattern::Tuple(vec![
-                Pattern::Bool(false),
-                ctor("Some", vec![Pattern::Bool(false)])
-            ])]
-        );
-        assert_eq!(r.missing_witnesses[0].to_string(), "(false, Some(false))");
-    }
-
-    #[test]
-    fn unreachable_and_redundant_arms_detected() {
-        let r = check_match_exhaustiveness(
-            &color_type(),
-            &[
-                ctor("Red", vec![]),
-                ctor("Red", vec![]),
-                Pattern::Wildcard,
-                ctor("Blue", vec![]),
-            ],
-        );
-        assert!(r.is_exhaustive && r.missing_witnesses.is_empty());
-        assert_eq!(r.unreachable_arms, vec![1, 3]);
-    }
-
-    #[test]
-    fn int_range_gap_witnesses_and_subsumed_arm() {
-        let r = check_match_exhaustiveness(
-            &ConstructorSet::int_range(0, 10),
-            &[
-                Pattern::IntRange(0, 3),
-                Pattern::IntRange(1, 2),
-                Pattern::IntRange(7, 10),
-            ],
-        );
-        assert!(!r.is_exhaustive);
-        assert_eq!(r.unreachable_arms, vec![1]);
-        assert_eq!(r.missing_witnesses, vec![Pattern::IntRange(4, 6)]);
-    }
-}
+#[path = "exhaustiveness_tests.rs"]
+mod tests;

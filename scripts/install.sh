@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MPL-2.0
-# Gift v0.2.0 Star-11 (giftc, gift-verifier & gift-ops) one-line installer
+# Gift v0.2.0 (giftc, gift-verifier & gift-ops) one-line installer
 # for Linux and macOS (POSIX sh).
 # Verifies immutable GitHub Release assets and SHA-256 before installing.
 #

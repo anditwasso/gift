@@ -6,69 +6,73 @@ discipline: Meta/Design-Tradeoff
 axis: Rejected-Alternatives-Register
 ---
 
-# ADR-067：语法帕累托权衡的拐点与永久否决方案登记
+# ADR-067: Syntax Pareto Knees and Permanent Rejected-Alternatives Register
 
-- **状态**：`已采纳（随 SPEC-M2 一同冻结）`
-- **日期**：2026-11-26
-- **裁决范围**：`docs/spec/M2_SYNTAX_CST_FMT.md` 表层语法的一切"可再精简"提案
-- **动机**：`docs/spec` 只记录**采纳了什么**，不记录**否决了什么以及为什么**。缺少否决记录时，被否方案会以"还能再省几个词"的形式反复回潮。本 ADR 把 10 条帕累托权衡的拐点与 5 个永久否决方案固化，作为任何"再精简"提案的准入门槛。
+- **Status**: `Accepted (Historical Gen 6 design-tradeoff register; current 21-keyword normative grammar locked in Clean Spec v1.0)`
+- **Date**: 2026-11-26
+- **Scope**: All surface-syntax reduction proposals targeting the core grammar
+- **Motivation**: Language specifications record *what was adopted* but not *what was rejected and why*. Without a permanent rejected-alternatives register, previously falsified minimalism proposals repeatedly resurface. This ADR locks ten Pareto tradeoff knees (`P-1`–`P-10`) and five rejected or risk-tracked syntax alternatives as mandatory entry gates for future syntax proposals.
 
-## 1. 十组对立性质的帕累托拐点（`P-1`–`P-10`）
+## 1. Ten Orthogonal Pareto Knees (`P-1`–`P-10`)
 
-| 轨道 | 张力（A ↔ B） | 压过头的真实崩点 | 冻结拐点 |
+| Knee | Tension (A vs. B) | Over-Compression Failure Mode | Locked Pareto Knee |
 | :---: | :--- | :--- | :--- |
-| **`P-1`** | 词汇量 ↔ 语义重载熵 | 把 `when` 重载为分支/早退/前置/模式守卫四用，把 `port` 重载为"脏效应 + 纯类型约束"，一个词跨两个正交语义域（*Complecting*） | **一词一义**：宁可多 2–3 个零歧义词，绝不让 1 个词跨正交语义域 |
-| **`P-2`** | 写入省力 ↔ 审阅自足 | 全隐式位宽 + `=` 一符四用：写时省 5 字符，`git diff` 时人脑要模拟符号表与线性规划 | **边界显式、内部零噪**：`port`/导出签名/`<-` 跃迁一眼可见，私有推导与位宽零噪音 |
-| **`P-3`** | 形式极简 ↔ 人脑直觉流畅 | 砍 `never` 逼人做德摩根取反；砍 `true`/`false` 换成 `True`/`False` 逼人按 Shift 且与业务构造子混色；`when c else` 缺独立词造成悬空错觉 | **人脑零反演**：保留 `true`/`false`、保留 `never`，扁平早退独立为 `check c else { ... }` |
-| **`P-4`** | 局部自足 ↔ 重构 Diff 爆炸 | 砍掉别名后深层调用写长路径，移动一个文件引发全仓数百行 diff | **`gift.toml` 稳定别名 + 禁 `import *` 通配**，兼得零污染与 $O(1)$ 重构 diff |
-| **`P-5`** | 机械 LL(1) ↔ 数学自然度 | 纯前缀 Lisp 易解析但反人类；C++ `<T>` + `{}` 自然但文法不可判定 | **`Vault(buyer: 100)` + `{ ... }` + 14 级 Pratt + 链式不等式 + 线性 `<T>`**（少见的双赢零妥协点） |
-| **`P-6`** | 标点极简 ↔ 错误恢复爆炸半径 | 缩进/无块定界语法在"写到一半"时整文件失步，LSP 全屏飘红 | **唯一 `{ ... }` 定界 + 刚性格首同步点 `SyncSet`**，爆炸半径死锁在单块内 |
-| **`P-7`** | 视觉排版 ↔ $O(1)$ Git Diff | 列对齐 + 禁尾逗号：改 1 个字段名污染 20 行 diff | **零列对齐 + 强制尾逗号 + `pretty` 严格幂等**，增删一项恒为 1 行 diff |
-| **`P-8`** | 概念大统一 ↔ 纯/脏心智分层 | 纯数据记录与带状态机实体外观无差别，读者必须通读整块才能判断有无内部状态 | **律法与跃迁算符分层**：纯值只有字段/变体与 `=`；有状态实体独享 `<-`/`+=`/`-=` 与律法 |
-| **`P-9`** | 规约表达力 ↔ 编译可预测性 | 完整依赖类型什么都能证，但日常业务陷入证明泥潭与求解器超时 | **两相解耦**：Phase 1 纯结构 HM（零 SMT 必停机）+ Phase 2 线性/Octagon/区间 + `QF_NIA` 诚实边界 + `decide` 洞 |
-| **`P-10`** | 语法冻结 ↔ 十年演进能力 | 死锁不改积累历史包袱（C++）；破坏式升级撕裂生态（Python 2→3） | **`edition` + `rowan` 无损 CST `giftc migrate` + 迁移前后 `CoreIR` 哈希等价自检** |
+| **`P-1`** | Vocabulary Size vs. Semantic Overloading Entropy | Overloading `when` across branching, early exit, preconditions, and pattern guards, or overloading `port` across impure effects and pure type bounds (complecting orthogonal domains) | **One word, one meaning**: prefer 2–3 unambiguous keywords over overloading a single keyword across orthogonal semantic domains. |
+| **`P-2`** | Write Conciseness vs. Review Self-Sufficiency | Fully implicit widths and four-way overloaded `=` save keystrokes while forcing human reviewers to simulate symbol tables during code review | **Explicit boundaries, zero internal noise**: keep `port`, export signatures, and state transitions immediately visible while keeping private inference noise-free. |
+| **`P-3`** | Formal Minimality vs. Human Reading Fluency | Removing `never` forces De Morgan negation; replacing `true`/`false` with `True`/`False` collides visually with user constructors; omitting a dedicated guard keyword creates dangling-clause ambiguity | **Zero mental inversion**: preserve `true`, `false`, `never`, and dedicated flat guard syntax. |
+| **`P-4`** | Local Self-Sufficiency vs. Refactoring Diff Blast Radius | Removing module aliases causes deep call paths and multi-hundred-line diffs when moving a file | **Explicit path aliases with zero wildcard imports (`*`)**: zero namespace pollution with $O(1)$ refactor diffs. |
+| **`P-5`** | Mechanical LL(1) vs. Mathematical Naturalness | Prefix-only S-expressions are easy to parse but unnatural; C++ `<T>` with `{}` is ambiguous without backtracking | **Deterministic LL(1) + Pratt precedence + non-backtracking `<T>`** with zero lookahead ambiguity. |
+| **`P-6`** | Punctuation Minimality vs. Error-Recovery Blast Radius | Indentation-sensitive blocks lose synchronization across an entire file mid-edit in LSP | **Single `{ ... }` block delimiters** with rigid synchronization anchors bounding error recovery to a single block. |
+| **`P-7`** | Visual Column Alignment vs. $O(1)$ Git Diffs | Column alignment and banned trailing commas turn single-field renames into 20-line diffs | **Zero column alignment and strictly idempotent canonical formatting** keeping single-item edits to 1-line diffs. |
+| **`P-8`** | Conceptual Unification vs. Pure/Stateful Mental Layering | Making pure data records visually indistinguishable from stateful transitions forces full-block reading to detect side effects | **Explicit separation** between pure value bindings/records and stateful or effectful boundaries. |
+| **`P-9`** | Specification Expressiveness vs. Compile Predictability | Full dependent types invite solver timeouts and proof burden in everyday business logic | **Two-phase decoupling**: decidable Rank-1 structural inference (zero SMT) + bounded linear/Octagon/interval verification + explicit `QF_NIA` boundary (`decide` holes). |
+| **`P-10`** | Grammar Freeze vs. Ten-Year Evolvability | Freezing indefinitely accumulates legacy debt; breaking upgrades fracture ecosystems | **Edition gates + lossless CST migration tooling** backed by IR semantic equivalence checks. |
 
-## 2. 被否决方案登记（重新提案的必要条件）
+## 2. Rejected-Alternatives Register (Entry Gate for Re-Proposals)
 
-### 2.1 否决 A：9 全局关键词极简版（4 处压过头）
+### 2.1 Rejected A: 9-Global-Keyword Hyper-Minimalism (Four Over-Compressions)
 
-曾以"数学下界"名义压到 9 个全局关键词，经上述 10 条尺子复核，**4 处为数字好看而牺牲读写直觉**，故整体否决并回退至 `14 + 3 + 2`（后续已由 [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 在零语义重载约束下外科手术式扩展至 `16+4+2=22` 词，并由 [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 补齐 `TRAP-1..7` 伪优雅陷阱台账）：
+A 9-global-keyword variant was evaluated and rejected because four cuts degraded reading clarity solely to reduce keyword count (later converged through [`ADR-072`](ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md), [`ADR-074`](ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md), and frozen at 21 keywords in [`ADR-076`](ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md)):
 
-| 压过头的项 | 错误做法 | 恢复的裁决 | 判据 |
+| Over-Compressed Item | Rejected Approach | Restored Decision | Governing Knee |
 | :--- | :--- | :--- | :--- |
-| 布尔字面量 | 砍 `true`/`false`，改用 `True`/`False` | **恢复 `true` / `false`**（+2 词） | `P-3` 人脑零反演：不让全人类天天按 Shift，也不让布尔与业务构造子混色 |
-| 禁令表达 | 砍 `never`，逼写 `always !(shipped && !paid)` | **恢复 `never`**（+1 词） | `P-3`：强迫人脑做德摩根取反，读速与错率同时恶化 |
-| 扁平早退 | 复用 `when c else { ... }` 兼任守卫 | **独立为 `check c else { ... }`**（+1 词） | `P-1` 一词一义：`when` 兼做分支与守卫产生视觉卡顿 |
-| 纯能力约束 | 把 `T: Ord` 也叫成 `port` | **`port` 只代表脏外部世界**（`Db`/`Net`/`Clock`），纯约束独立表达 | `P-1`：纯数学概念不得被效应边界污染 |
+| Boolean literals | Remove `true`/`false` in favor of `True`/`False` | **Keep `true` / `false`** | `P-3`: avoids Shift friction and visual collision with domain sum constructors |
+| Prohibition contracts | Remove `never`, forcing `always !(shipped && !paid)` | **Keep `never`** | `P-3`: avoids forced De Morgan inversion |
+| Flat guard / check | Reuse `when ... else` as a flat guard | **Keep `check` distinct from `when`** | `P-1`: prevents visual and semantic overloading |
+| Pure capability bounds | Overload `port` for pure type constraints | **Restrict `port` strictly to external effect boundaries** | `P-1`: keeps pure algebra separate from impure effects |
 
-**前提条件**：任何再次提出"减少全局关键词"的提案，必须提交 $\Delta L_{\text{total}} = \Delta L(G) + \Delta\sum_p L(p\mid G)$ 的实测计算（`TR-28`），并逐条回应 `P-1`–`P-10` 的拐点；只以 $L(G)$ 变小为论据的提案一律驳回。
+**Re-proposal Precondition**: Any future proposal to reduce the global keyword count MUST present empirical total description length $\Delta L_{\text{total}} = \Delta L(G) + \Delta\sum_p L(p\mid G)$ and address every knee `P-1`–`P-10`; arguments based solely on shrinking $L(G)$ are rejected.
 
-### 2.2 否决 B：双模式 `:` 缩进块
+### 2.2 Rejected B: Dual-Mode `:` Indentation Blocks
 
-- **声称收益**：省去花括号，缩进即结构。
-- **否决理由**：① 与唯一 `{ ... }` 块并存即产生两套块语义，违反 `P-1`；② 同一控制头部混写单行 `:` 与多行缩进块不可判定（历史诊断 `E-SYN-MIXED-BLOCK-MODE` 即此病灶）；③ 打字中途缩进错位导致整文件失步，直接击穿 `P-6` 的爆炸半径上界；④ $\Delta L_{\text{total}} > 0$。
-- **取代**：`ADR-063`/`ADR-064` 唯一 `{ ... }` 定界 + `reject_colon_block_if_present()`（`E-SYN-BLOCK-BRACE-ONLY`）。
+- **Claimed Benefit**: Fewer braces via significant indentation.
+- **Rejection Rationale**: Coexisting with `{ ... }` violates `P-1` (dual block semantics), makes mixed single-line `:` vs. multi-line indentation undecidable, breaks `P-6` LSP error-recovery isolation mid-edit, and increases total description length ($\Delta L_{\text{total}} > 0$).
+- **Replacement**: Exclusive `{ ... }` block delimiters.
 
-### 2.3 否决 C：Kotlin/Swift 式尾随闭包 `foo(a) { ... }`
+### 2.3 Rejected C: Trailing Closures (`foo(a) { ... }`)
 
-- **声称收益**：DSL 观感顺滑。
-- **否决理由**：与"`{}` 独占代码块、`()` 独占构造"的正交性冲突，产生 `foo(a) { }` 到底是构造还是块调用的 1-lookahead 二义，直接破坏 `P-5` 的零回溯；且诱发"块被当作最后一参"的隐式语义（`P-8` 心智分层）。
-- **取代**：闭包一律显式作实参 `foo(a, (x) => ...)`；`E-SYN-FORBIDDEN-TRAILING-CLOSURE`。
+- **Claimed Benefit**: Concise DSL aesthetics.
+- **Rejection Rationale**: Collides with the orthogonality of `()` (calls/construction) vs. `{}` (blocks), introducing 1-token lookahead ambiguity (`P-5`) and implicit last-argument closure semantics (`P-8`).
+- **Replacement**: Pass closures explicitly as arguments.
 
-### 2.4 否决 D：手写位宽 `u8..i128`
+### 2.4 Rejected D: Unconstrained Ad-Hoc Bitwidths Without Representation Synthesis
 
-- **声称收益**：性能可控、内存布局确定。
-- **否决理由**：① 位宽是**机械细节**，其表层编码长度按 `T-17`/`T-18` 应为 0 bit；② 手写位宽使 ABI 随远处代码隐性变化，违反 `TR-05` 组合不变性；③ 与 `FE-05` 自动最优位宽合成互斥；④ 抬高 `P-2` 审阅负荷。
-- **取代**：`FE-05` 自动位宽合成（`Karr ⊗ Octagon ⊗ Interval` + `QF_NIA` 诚实边界 `HB-01`）；`E-LEX-NO-MANUAL-BITWIDTH`。
+- **Claimed Benefit**: Manual control over bitwidths at every local binding.
+- **Rejection Rationale**: Historical rationale noted that unconstrained manual bitwidth clutter raises `P-2` review friction when internal representations can be synthesized from proven value intervals (`FE-05`), while Clean Spec v1.0 subsequently standardized explicit fixed-width types (`I8..I128`, `U8..U128`) at ABI/wire boundaries alongside `repr_synth` narrowing and permanent prohibition of `usize`/`isize` (`spec/02` §4.1).
 
-### 2.5 保留但记录风险：`if` → `when` 的 KL 散度税
+### 2.5 Retained With Documented Risk: `if` -> `when` Pretraining Prior Tax
 
-- **事实**：`if` 与 `when` 在主流 BPE 词表中同为 1 Token，改名**零 Token 收益**，却支付预训练分布偏移税（`LLM-3` 高危点 ③）。
-- **保留理由（非 Token 收益）**：`when` 同时承担 `when ... { }` 分支、`when` 模式守卫与"省略 `else` 需体类型为 `()`/`Never`"的统一规则，与 `match`/`check` 共享同一 LL(1) 预测位；改回 `if` 会重新引入 `if`/`when` 同义双词（违反 `P-1`）。
-- **结论**：保留 `when`，并在 `SPEC-M1` 的封禁表中显式列入"`if` 为高频误写"，由 LL(1) 掩码与 `--llm-compact` 诊断共同吸收该税。
+- **Observation**: `if` and `when` both encode as 1 BPE token, yielding zero token savings while incurring a pretraining distribution shift for LLM authoring.
+- **Retention Rationale**: `when` unifies conditional branching and pattern guards under a single LL(1) keyword without introducing synonymous `if`/`when` duplication (`P-1`). The shift is absorbed via LL(1) grammar guidance and `--llm-compact` diagnostics.
 
-## 3. 后果
+## 3. Consequences
 
-1. `docs/spec/M2_SYNTAX_CST_FMT.md` 的表层语法变更必须回溯到本 ADR 的 5 个否决项；命中任一项即需先修订本 ADR，不得直接在规范中改。
-2. 新增否决项时追加 §2.6 起的小节，`status` 保持 `frozen`，并在 `ADR_LINEAGE` 登记取代/被取代关系。
-3. 本 ADR 不引入新诊断码；被否决方案的现存历史诊断（如 `E-SYN-MIXED-BLOCK-MODE`）仅属旧 30 关键字兼容面，不得在新前端复用。
+1. Any proposed change to the frozen 21-word surface grammar MUST check against this five-item register and amend this ADR before altering normative specifications.
+2. Newly rejected alternatives are appended starting at §2.6 while preserving historical entries in [`ADR_LINEAGE_MASTER.md`](ADR_LINEAGE_MASTER.md).
+3. Retired diagnostic codes from pre-v1.0 compatibility layers MUST NOT be reused in the active 21-keyword frontend.
+
+## MECE & Normative Cross-References
+
+- **Ten-Domain Industrial Closure**: [`RFC-004: Ten-Domain Industrial Closure`](../rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md)
+- **Dual-Axis MECE Constitution**: [`RFC-005: Dual-Axis MECE Concept Boundary Constitution`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)
+- **Normative Core Specifications**: [`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) · [`spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md`](../../spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md) · [`spec/README.md`](../../spec/README.md)

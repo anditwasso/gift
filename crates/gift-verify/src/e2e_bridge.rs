@@ -5,14 +5,27 @@
 //! `gift_tcb_core::gfc3::verify_gfc3` without introducing any Cargo dependency
 //! on `gift-tcb-core` or external crates.
 
+use gift_ir::module::UpqModule;
+
 pub use crate::gfc3_emit::verify_module_contracts_and_emit_gfc3;
 
-use crate::gfc3_emit::{DagTerm, Gfc3Emitter, ProofStep, TermSort, encode_lit, i256_from_i64};
+use crate::gfc3_emit::{
+    DagTerm, GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_MAX_PAYLOAD_LEN, GFC3_VERSION, Gfc3Emitter,
+    ProofStep, TermSort, encode_lit, i256_from_i64,
+};
+
+/// Bitmask of valid header flag bits (`REQ_ANTI_TAUT = 0x0001`, `REQ_DUAL_WITNESS = 0x0002`).
+const GFC3_ALLOWED_FLAGS: u16 = 0x0003;
 
 /// Emits a semantically sound `GFC3-v1 Raw` RUP refutation certificate
 /// (`Assume(p)` + `Assume(!p)` -> `RUP_ADD([])`) committed to `artifact_sha256`.
 ///
 /// The emitted byte stream is byte-compatible with `gift_tcb_core::gfc3::verify_gfc3`.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if term interning, input clause encoding, or final
+/// `GFC3-v1 Raw` serialization fails in [`Gfc3Emitter`].
 pub fn emit_verified_rup_certificate(artifact_sha256: [u8; 32]) -> Result<Vec<u8>, String> {
     let mut emitter = Gfc3Emitter::new(false);
     let p = emitter
@@ -44,6 +57,11 @@ pub fn emit_verified_rup_certificate(artifact_sha256: [u8; 32]) -> Result<Vec<u8
 /// (`x <= 0` and `-x <= -1` -> empty clause) committed to `artifact_sha256`.
 ///
 /// The emitted byte stream is byte-compatible with `gift_tcb_core::gfc3::verify_gfc3`.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if term interning, input clause encoding, or final
+/// `GFC3-v1 Raw` serialization fails in [`Gfc3Emitter`].
 pub fn emit_verified_farkas_certificate(artifact_sha256: [u8; 32]) -> Result<Vec<u8>, String> {
     let mut emitter = Gfc3Emitter::new(false);
     let x = emitter
@@ -90,101 +108,85 @@ pub fn emit_verified_farkas_certificate(artifact_sha256: [u8; 32]) -> Result<Vec
     Ok(cert.bytes)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{emit_verified_farkas_certificate, emit_verified_rup_certificate};
-    use crate::gfc3_emit::{
-        GFC3_HEADER_LEN, GFC3_MAGIC, GFC3_VERSION, OP_FARKAS_I256, compute_cert_sha256,
-        compute_vc_sha256, step_tag,
-    };
-
-    #[test]
-    fn rup_certificate_header_version_and_commitment() {
-        let artifact = [0xA5u8; 32];
-        let bytes = emit_verified_rup_certificate(artifact).expect("rup cert emits");
-
-        let expected_sec1: [u8; 4] = [0x03, 0x03, 0x00, 0x01];
-        let expected_sec2: [u8; 7] = [0x05, 0x00, 0x03, 0x01, 0x00, 0x03, 0x03];
-        let expected_sec3: [u8; 5] = [0x00, 0x01, 0x05, 0x03, 0x05];
-        let expected_payload_len =
-            (expected_sec1.len() + expected_sec2.len() + expected_sec3.len()) as u32;
-
-        assert_eq!(bytes.len(), GFC3_HEADER_LEN + expected_payload_len as usize);
-        assert_eq!(&bytes[0..8], &GFC3_MAGIC);
-        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), GFC3_VERSION);
-        assert_eq!(u16::from_le_bytes([bytes[10], bytes[11]]), 0);
-        assert_eq!(
-            u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
-            expected_payload_len
-        );
-
-        let sec1 = &bytes[GFC3_HEADER_LEN..GFC3_HEADER_LEN + expected_sec1.len()];
-        let sec2_start = GFC3_HEADER_LEN + expected_sec1.len();
-        let sec2 = &bytes[sec2_start..sec2_start + expected_sec2.len()];
-        let sec3_start = sec2_start + expected_sec2.len();
-        let sec3 = &bytes[sec3_start..];
-
-        assert_eq!(sec1, &expected_sec1);
-        assert_eq!(sec2, &expected_sec2);
-        assert_eq!(sec3, &expected_sec3);
-
-        let expected_vc = compute_vc_sha256(sec1, sec2);
-        let mut hdr_prefix = [0u8; 16];
-        hdr_prefix.copy_from_slice(&bytes[0..16]);
-        let expected_target = compute_cert_sha256(&artifact, &hdr_prefix, &expected_vc, sec3);
-        assert_eq!(&bytes[16..48], &expected_target);
+/// Validates the 48-byte `GFC3-v1 Raw` envelope header and exact payload framing
+/// of `cert_bytes`, returning the declared `payload_len` on success.
+///
+/// This pre-flight check enforces wire framing on the Wall 1 producer side while
+/// leaving independent cryptographic and proof-step verification to
+/// `gift_tcb_core::gfc3::verify_gfc3` in Wall 2.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if `cert_bytes` is shorter than 48 bytes, has a mismatched
+/// magic or version word, sets reserved flag bits, declares a zero or oversized
+/// payload, has a non-exact trailing byte length, or carries an all-zero digest.
+pub fn verify_gfc3_envelope_header(cert_bytes: &[u8]) -> Result<u32, String> {
+    let header = cert_bytes
+        .get(..GFC3_HEADER_LEN)
+        .ok_or_else(|| format!("GFC3 certificate truncated: {} bytes", cert_bytes.len()))?;
+    if header.get(0..8) != Some(GFC3_MAGIC.as_slice()) {
+        return Err("GFC3 header magic mismatch".to_string());
     }
-
-    #[test]
-    fn farkas_certificate_header_version_and_commitment() {
-        let artifact = [0x5Au8; 32];
-        let bytes = emit_verified_farkas_certificate(artifact).expect("farkas cert emits");
-
-        let sec1_len = 62usize;
-        let sec2_len = 7usize;
-        let sec3_len = 68usize;
-        let expected_payload_len = (sec1_len + sec2_len + sec3_len) as u32;
-
-        assert_eq!(bytes.len(), GFC3_HEADER_LEN + expected_payload_len as usize);
-        assert_eq!(&bytes[0..8], &GFC3_MAGIC);
-        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), GFC3_VERSION);
-        assert_eq!(u16::from_le_bytes([bytes[10], bytes[11]]), 0);
-        assert_eq!(
-            u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
-            expected_payload_len
-        );
-
-        let sec1 = &bytes[GFC3_HEADER_LEN..GFC3_HEADER_LEN + sec1_len];
-        let sec2_start = GFC3_HEADER_LEN + sec1_len;
-        let sec2 = &bytes[sec2_start..sec2_start + sec2_len];
-        let sec3_start = sec2_start + sec2_len;
-        let sec3 = &bytes[sec3_start..];
-
-        assert_eq!(sec2, &[0x05, 0x00, 0x03, 0x11, 0x00, 0x03, 0x15]);
-        assert_eq!(sec3.len(), sec3_len);
-        assert_eq!(sec3[0], step_tag(OP_FARKAS_I256, 0));
-        assert_eq!(sec3[1], 0x05);
-
-        let expected_vc = compute_vc_sha256(sec1, sec2);
-        let mut hdr_prefix = [0u8; 16];
-        hdr_prefix.copy_from_slice(&bytes[0..16]);
-        let expected_target = compute_cert_sha256(&artifact, &hdr_prefix, &expected_vc, sec3);
-        assert_eq!(&bytes[16..48], &expected_target);
+    let version = u16::from_le_bytes([
+        *header.get(8).ok_or("GFC3 header missing version")?,
+        *header.get(9).ok_or("GFC3 header missing version")?,
+    ]);
+    if version != GFC3_VERSION {
+        return Err(format!("GFC3 unsupported version: {version}"));
     }
-
-    #[test]
-    fn distinct_artifacts_produce_distinct_commitments() {
-        let a1 = [0x11u8; 32];
-        let a2 = [0x22u8; 32];
-
-        let rup1 = emit_verified_rup_certificate(a1).expect("rup1");
-        let rup2 = emit_verified_rup_certificate(a2).expect("rup2");
-        assert_eq!(&rup1[GFC3_HEADER_LEN..], &rup2[GFC3_HEADER_LEN..]);
-        assert_ne!(&rup1[16..48], &rup2[16..48]);
-
-        let fk1 = emit_verified_farkas_certificate(a1).expect("fk1");
-        let fk2 = emit_verified_farkas_certificate(a2).expect("fk2");
-        assert_eq!(&fk1[GFC3_HEADER_LEN..], &fk2[GFC3_HEADER_LEN..]);
-        assert_ne!(&fk1[16..48], &fk2[16..48]);
+    let flags = u16::from_le_bytes([
+        *header.get(10).ok_or("GFC3 header missing flags")?,
+        *header.get(11).ok_or("GFC3 header missing flags")?,
+    ]);
+    if (flags & !GFC3_ALLOWED_FLAGS) != 0 {
+        return Err(format!("GFC3 reserved header flags set: {flags:#06x}"));
     }
+    let payload_len = u32::from_le_bytes([
+        *header.get(12).ok_or("GFC3 header missing payload_len")?,
+        *header.get(13).ok_or("GFC3 header missing payload_len")?,
+        *header.get(14).ok_or("GFC3 header missing payload_len")?,
+        *header.get(15).ok_or("GFC3 header missing payload_len")?,
+    ]);
+    if payload_len == 0 || payload_len > GFC3_MAX_PAYLOAD_LEN {
+        return Err(format!("GFC3 invalid payload_len: {payload_len}"));
+    }
+    let expected_total = usize::try_from(payload_len)
+        .ok()
+        .and_then(|n| GFC3_HEADER_LEN.checked_add(n))
+        .ok_or_else(|| "GFC3 payload_len overflow".to_string())?;
+    if cert_bytes.len() != expected_total {
+        return Err(format!(
+            "GFC3 length mismatch: got {} bytes, expected {expected_total}",
+            cert_bytes.len()
+        ));
+    }
+    let digest = header.get(16..48).ok_or("GFC3 header missing digest")?;
+    if digest.iter().all(|&b| b == 0) {
+        return Err("GFC3 header commitment digest is all-zero".to_string());
+    }
+    Ok(payload_len)
 }
+
+/// Runs the end-to-end Wall 1 contract verification bridge (`vc_gen` -> `gfc3_emit`
+/// -> envelope framing validation) for `module` committed to `artifact_sha256`.
+///
+/// Returns `(obligations_verified, gfc3_bytes)` ready for independent Wall 2
+/// replay via `gift_tcb_core::gfc3::verify_gfc3`.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if any contract in `module` is falsified, vacuous, or
+/// tautological, if `GFC3-v1 Raw` emission fails, or if the emitted envelope
+/// fails [`verify_gfc3_envelope_header`].
+pub fn verify_contract_end_to_end(
+    module: &UpqModule,
+    artifact_sha256: [u8; 32],
+) -> Result<(usize, Vec<u8>), String> {
+    let (obligations, bytes) = verify_module_contracts_and_emit_gfc3(module, artifact_sha256)?;
+    let _payload_len = verify_gfc3_envelope_header(&bytes)?;
+    Ok((obligations, bytes))
+}
+
+#[cfg(test)]
+#[path = "e2e_bridge_tests.rs"]
+mod tests;

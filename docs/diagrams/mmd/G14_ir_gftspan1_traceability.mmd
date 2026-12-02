@@ -1,0 +1,35 @@
+%% Source: spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md
+flowchart TB
+    subgraph FWD["Forward Lowering & Representation Synthesis Channel"]
+        direction LR
+        F1["Pure .gift Domain Intent<br/>Fixed-Width Int · Decimal&lt;S&gt; · Unit"]
+        F2["Lossless CST -> 16B UpqNode SSA<br/>101 Opcodes · Explicit Control & Value Edges"]
+        F3["i128 Interval + CEGAR Octagon<br/>VerifiedRange & Conservation Bounds"]
+        F4["ReprSynth Width Narrowing<br/>U8/U16/I32/I64 Packing · Trap Erasure"]
+        F5["Direct IR Backends & Wall 2 Proofs<br/>ELF/PE/Mach-O/RV64/Wasm/SPIR-V · Rust-0 · GFC3-v1"]
+
+        F1 --> F2 --> F3 --> F4 --> F5
+    end
+
+    subgraph REV["Reverse Provenance Channel (GFTSPAN1 Side-Table · Zero Hot-Path Overhead)"]
+        direction LR
+        R3["Failure / Audit Event<br/>GFC3 Refutation · S1-S4 C-ABI Seam<br/>6-Layer Runtime Outcome4 / GFTREC01"]
+        R2["GFTSPAN1 Lookup Table<br/>(file_id, byte_span, utf16_pos)<br/>Bijective Node-to-Span Mapping"]
+        R1["Exact Source Diagnostic & Causal Quadruple<br/>MARCO MUS · --llm-compact<br/>LSP 3.17 Inlay Hints & 8-Tool MCP 2.0"]
+
+        R3 --> R2 --> R1
+    end
+
+    F2 -. "Emit GFTSPAN1 Side-Table" .-> R2
+    F5 -. "Anchor Counterexample / Trap" .-> R3
+    R1 -. "Actionable Patch to Author / AI" .-> F1
+
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:2px
+    classDef seam fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:2px
+
+    class F1,F2,F4 zoneB
+    class F3 zoneA
+    class F5 zoneC
+    class R1,R2,R3 seam

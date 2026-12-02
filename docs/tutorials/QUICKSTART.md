@@ -1,67 +1,76 @@
-# Gift 5 分钟快速上手（`v0.2.0` Star-11 Tutorial）
+# 60-Second Time-to-First-Proof Quickstart
 
-本教程带你在本地构建 `v0.2.0` Star-11 工具链，运行符合 [Clean Spec v1.0](../../spec/README.md) 21 词语法的示例程序，观察 `giftc inspect` 优化与证明摘要，生成多目标产物，并使用隔离在 Wall 2 的独立验证器 `gift-verifier` 核验演示证书。
+This quickstart takes you from a clean checkout to your first independently verified `GFC3-v1` certificate in 60 seconds. You will build the compiler (`giftc`) and isolated Wall 2 verifier (`gift-verifier`), run the real showcase suite (`01_payment_ledger.gift`, `02_fib_compute.gift`, and `05_multifile_stdlib_app.gift`), inspect compact machine-readable diagnostics (`--llm-compact`), and verify cryptographic certificate binding fail-closed.
 
-## 1. 从源码构建工具链
+## 1. Build the Toolchain
 
-在检出仓库根目录，确认 Rust 工具链与 [`rust-toolchain.toml`](../../rust-toolchain.toml) 一致后锁定构建三个二进制：
-
-```sh
-cargo build --locked -p giftc -p gift-verifier -p gift-ops
-cargo run --locked -p giftc -- doctor
-```
-
-`giftc doctor` 会依次对 `gift-ir`、`gift-syntax`、`gift-typeck`、`gift-mem`、`gift-effect`、`gift-verify`、`gift-codegen`、`gift-runtime` 与 `gift-lsp` 共 9 个链接子系统做烟雾自检，同时输出当前嵌入式标准库模块数与目标发射字节长度。
-
-## 2. 检查与运行 Clean Spec v1.0 示例
-
-运行 [examples/v1_showcase/](../../examples/README.md) 中的双式记账核与确定性斐波那契样例：
+From the repository root (using the pinned toolchain in [`rust-toolchain.toml`](../../rust-toolchain.toml)):
 
 ```sh
-cargo run --locked -p giftc -- check examples/v1_showcase/01_payment_ledger.gift
-cargo run --locked -p giftc -- run examples/v1_showcase/02_fib_compute.gift
+cargo build --locked -p giftc -p gift-verifier
+./target/debug/giftc doctor
+./target/debug/gift-verifier --self-test
 ```
 
-注意观察 [`01_payment_ledger.gift`](../../examples/v1_showcase/01_payment_ledger.gift) 的 Clean Spec v1.0 写法：
+`giftc doctor` runs in-memory checks across all compiler, verification, codegen, runtime, and LSP subsystems. `gift-verifier --self-test` exercises the zero-dependency `#![no_std]` Wall 2 verifier, all 12 micro-kernels, and the fail-closed verdict multiplexer.
 
-- **线缆序号类型**：`type Ledger { #1 from_bal: I64 ... }` 显式冻结字段序号 `#1`..`#3`。
-- **声明式契约**：函数体直接使用 `always`（前置）、`never`（禁令）与 `keep`（后置守恒），无需 `;`、无需 `return`、无需 `@`。
-- **显式能力隔离**：纯计算无需额外能力标志；若源码调用外部能力模块（`std.net`、`std.fs` 等），须显式传入 `--allow-net` / `--allow-fs` 等标志（见 [CLI 参考](../reference/CLI_REFERENCE.md)）。
+## 2. 60-Second Time-to-First-Proof Flow
 
-## 3. 查看静态综合与优化报告（`giftc inspect`）
-
-用 `giftc inspect` 查看 IR、优化、寄存器分配、块布局、Wall 1 区间推导和可恢复帧的汇总。独立证书校验见下方的 verifier 步骤。
+Run static checking, compact diagnostic output, deterministic VM execution, and independent Wall 2 certificate verification across three canonical [Clean Spec v1.0](../../spec/README.md) showcase programs:
 
 ```sh
-cargo run --locked -p giftc -- inspect examples/v1_showcase/02_fib_compute.gift
+# 1. Static type, zone, and contract check on the Zone A payment ledger
+./target/debug/giftc check examples/v1_showcase/01_payment_ledger.gift
+
+# 2. Emit compact, token-efficient diagnostics for CI or AI-assisted workflows
+./target/debug/giftc check --llm-compact examples/v1_showcase/01_payment_ledger.gift
+
+# 3. Execute deterministically with CapabilityGate::deny_all()
+./target/debug/giftc run examples/v1_showcase/01_payment_ledger.gift
+./target/debug/giftc run examples/v1_showcase/02_fib_compute.gift
+./target/debug/giftc run examples/v1_showcase/05_multifile_stdlib_app.gift
+
+# 4. Emit a GFC3-v1 certificate (Wall 1) and verify it independently (Wall 2)
+./target/debug/giftc verify examples/v1_showcase/01_payment_ledger.gift \
+  --emit-gfc3 target/ledger.gfc3
+./target/debug/gift-verifier \
+  --verify-gfc3 target/ledger.gfc3 \
+  --artifact examples/v1_showcase/01_payment_ledger.gift
 ```
 
-## 4. 生成多目标产物并运行执行期差分校验
+### Verified Showcase Outputs
 
-`giftc build` 支持 11 个目标（包括 7 个直出原生/字节码目标、`rust0` 源码及 3 个 Cranelift ELF 对象目标；详细清单见 [CODEGEN_AND_TARGETS.md](../guides/CODEGEN_AND_TARGETS.md)）：
+| Showcase Program | Demonstrated Capability | Deterministic VM Output |
+| :--- | :--- | :--- |
+| [`01_payment_ledger.gift`](../../examples/v1_showcase/01_payment_ledger.gift) | Zone A double-entry ledger with `#1`..`#3` wire tags and `always`/`never`/`keep` contracts | `exit=400` (`settled.to_bal`) |
+| [`02_fib_compute.gift`](../../examples/v1_showcase/02_fib_compute.gift) | Zone B deterministic compute (`fib(8) + fib(8)`) with `print_i64` output | prints `42`, `exit=42` |
+| [`05_multifile_stdlib_app.gift`](../../examples/v1_showcase/05_multifile_stdlib_app.gift) | Multi-file `use std.core.math` and `use std.core.num` linking with dead-function pruning | `exit=57` |
+
+Every showcase uses Gift's frozen **21-keyword** LL(1) syntax: zero `@` attributes, zero `;` semicolons, and zero `/* */` block comments.
+
+## 3. Inspect IR, Emit Targets, and Run Differential Checks
+
+Inspect the lowered 16-byte `UpqNode` SSA IR and optimizer summary:
 
 ```sh
-cargo run --locked -p giftc -- build examples/v1_showcase/02_fib_compute.gift --target wasm -o target/fib.wasm --verify-diff
-cargo run --locked -p giftc -- build examples/v1_showcase/02_fib_compute.gift --target rust0 -o target/fib_rust0.rs
+./target/debug/giftc inspect examples/v1_showcase/02_fib_compute.gift
 ```
 
-说明：输出目录 `target/` 须已存在（在 `cargo build` 后已自动创建）；`--verify-diff` 会在 100,000 步预算内对优化前后的 `UpqVm` 执行结果做逐比特差分比对。
-
-## 5. 发射证书并用独立 Wall 2 `gift-verifier` 核验
-
-在信任边界下，Compiler（Wall 1）与 Verifier（Wall 2）物理隔离（详见 [TRUST_BOUNDARY.md](../../TRUST_BOUNDARY.md)）：
+Compile the same source to WebAssembly (with pre-/post-optimization VM differential checking) or standalone `#![no_std]` Rust 2024:
 
 ```sh
-cargo run --locked -p giftc -- verify examples/v1_showcase/01_payment_ledger.gift --emit-gfc3 target/ledger.gfc3
-cargo run --locked -p gift-verifier -- --verify-gfc3 target/ledger.gfc3 --artifact examples/v1_showcase/01_payment_ledger.gift
-cargo run --locked -p gift-verifier -- --gates
-cargo run --locked -p gift-verifier -- --self-test
+./target/debug/giftc build examples/v1_showcase/02_fib_compute.gift \
+  --target wasm -o target/fib.wasm --verify-diff
+./target/debug/giftc build examples/v1_showcase/02_fib_compute.gift \
+  --target rust0 -o target/fib_rust0.rs
 ```
 
-> **诚实边界提示**：当前 `v0.2.0` 中 `giftc verify` 下降的是绑定源码字节 SHA-256 的演示证明义务，`gift-verifier --verify-gfc3` 执行 **Gate 1** 核验；完整源码合约自动下降与 Gate 2–4 端到端实测见 [OPEN_GAPS.md](../../OPEN_GAPS.md)。
+> **Verification Scope Note:** In `v0.2.0`, `giftc verify` emits a `GFC3-v1` certificate bound to `sha256(source)` and exercises Gate 1 in `gift-verifier`. Full arbitrary-contract obligation lowering across Wall 2 Gates 2–4 is tracked in [`OPEN_GAPS.md`](../../OPEN_GAPS.md).
 
-## 6. 下一步导览
+## 4. Next Steps
 
-- 学习Clean Spec 21 词习惯用法与避坑指南 → [AUTHORING_IDIOMATIC_GIFT.md](../guides/AUTHORING_IDIOMATIC_GIFT.md)
-- 查阅全部命令、标志与 11 个构建目标 → [CLI_REFERENCE.md](../reference/CLI_REFERENCE.md) · [TOOLCHAIN.md](../reference/TOOLCHAIN.md)
-- 理解核心语言哲学与选择性控制原则 → [LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md](../concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md)
+- Author a verified program from scratch in [Tutorial 01: 5-Minute Quickstart](01_five_minute_quickstart.md).
+- Build a panic-free `Outcome4` state machine and catch an injected conservation bug in [Tutorial 02: Your First Verified State Machine](02_your_first_verified_state_machine.md).
+- Embed Gift's `#![no_std]` Rust-0 kernel inside an existing Cargo workspace in [How-To: Embed Gift in an Existing Rust Cargo Project](../how-to/embed_gift_in_rust_cargo.md).
+- Explore production architectures across all 10 computing industries (`D01`–`D10`) in the [Domain Architecture Atlas](../domains/README.md).
+- Browse all CLI subcommands, flags, and 12 build targets in the [CLI Reference](../reference/CLI_REFERENCE.md) and [Toolchain Reference](../reference/TOOLCHAIN.md).

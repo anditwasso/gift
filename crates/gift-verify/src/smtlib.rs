@@ -21,6 +21,7 @@ pub enum SmtLogic {
 }
 
 impl SmtLogic {
+    /// Returns the canonical SMT-LIB2 logic name string.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -42,6 +43,7 @@ pub enum Sort {
 }
 
 impl Sort {
+    /// Formats this sort in SMT-LIB2 v2.6 syntax.
     #[must_use]
     pub fn to_smt2(&self) -> String {
         match self {
@@ -95,61 +97,78 @@ pub enum Term {
 
 macro_rules! term_bin_ctors {
     ($($fn_name:ident => $variant:ident),* $(,)?) => {
-        $(#[must_use] pub fn $fn_name(lhs: Self, rhs: Self) -> Self { Self::$variant(Box::new(lhs), Box::new(rhs)) })*
+        $(
+            /// Constructs a binary SMT-LIB2 term node.
+            #[must_use]
+            pub fn $fn_name(lhs: Self, rhs: Self) -> Self { Self::$variant(Box::new(lhs), Box::new(rhs)) }
+        )*
     };
 }
 
 impl Term {
+    /// Constructs a Boolean constant term.
     #[must_use]
     pub const fn bool_val(value: bool) -> Self {
         Self::ConstBool(value)
     }
+    /// Constructs a 64-bit signed integer constant term.
     #[must_use]
     pub const fn int_val(value: i64) -> Self {
         Self::ConstInt(value)
     }
+    /// Constructs a symbolic variable reference term.
     #[must_use]
     pub fn var(name: impl Into<String>) -> Self {
         Self::Var(name.into())
     }
+    /// Constructs a logical negation term.
     #[must_use]
     pub fn not(inner: Self) -> Self {
         Self::Not(Box::new(inner))
     }
+    /// Constructs an n-ary logical conjunction term.
     #[must_use]
     pub fn and(terms: Vec<Self>) -> Self {
         Self::And(terms)
     }
+    /// Constructs an n-ary logical disjunction term.
     #[must_use]
     pub fn or(terms: Vec<Self>) -> Self {
         Self::Or(terms)
     }
+    /// Constructs an n-ary integer addition term.
     #[must_use]
     pub fn add(terms: Vec<Self>) -> Self {
         Self::Add(terms)
     }
+    /// Constructs an inequality term `(not (= lhs rhs))`.
     #[must_use]
     pub fn neq(lhs: Self, rhs: Self) -> Self {
         Self::not(Self::eq(lhs, rhs))
     }
+    /// Constructs a strict greater-than comparison term.
     #[must_use]
     pub fn gt(lhs: Self, rhs: Self) -> Self {
         Self::lt(rhs, lhs)
     }
+    /// Constructs a greater-than-or-equal comparison term.
     #[must_use]
     pub fn ge(lhs: Self, rhs: Self) -> Self {
         Self::le(rhs, lhs)
     }
     term_bin_ctors!(implies => Implies, eq => Eq, lt => Lt, le => Le, sub => Sub, mul => Mul, select => Select);
+    /// Constructs an if-then-else term.
     #[must_use]
     pub fn ite(cond: Self, then_branch: Self, else_branch: Self) -> Self {
         Self::Ite(Box::new(cond), Box::new(then_branch), Box::new(else_branch))
     }
+    /// Constructs an SMT array store term.
     #[must_use]
     pub fn store(array: Self, index: Self, value: Self) -> Self {
         Self::Store(Box::new(array), Box::new(index), Box::new(value))
     }
 
+    /// Formats this term in SMT-LIB2 v2.6 S-expression syntax.
     #[must_use]
     pub fn to_smt2(&self) -> String {
         let mut out = String::new();
@@ -222,6 +241,7 @@ pub struct SmtScript {
 }
 
 impl SmtScript {
+    /// Creates a new SMT-LIB2 script configured with `logic`, proofs, and models enabled.
     #[must_use]
     pub fn new(logic: SmtLogic) -> Self {
         Self {
@@ -233,24 +253,29 @@ impl SmtScript {
             assertions: Vec::new(),
         }
     }
+    /// Declares a constant symbol with the given `sort` in the script.
     pub fn declare_const(&mut self, name: impl Into<String>, sort: Sort) -> &mut Self {
         self.decls.insert(name.into(), sort);
         self
     }
+    /// Registers an algebraic datatype declaration in the script.
     pub fn declare_adt(&mut self, decl: AdtDecl) -> &mut Self {
         self.adts.push(decl);
         self
     }
+    /// Appends a Boolean assertion to the script.
     pub fn assert(&mut self, term: Term) -> &mut Self {
         self.assertions.push(term);
         self
     }
+    /// Clones this script with `(not conjecture)` appended for refutation checking.
     #[must_use]
     pub fn with_negated_conjecture(&self, conjecture: &Term) -> Self {
         let mut cloned = self.clone();
         cloned.assertions.push(Term::not(conjecture.clone()));
         cloned
     }
+    /// Renders this script into deterministic SMT-LIB2 v2.6 text.
     #[must_use]
     pub fn emit_smt2(&self) -> String {
         emit_smt2(self)
@@ -329,6 +354,7 @@ pub struct Model {
 }
 
 impl Model {
+    /// Formats a deterministic human-readable summary of Boolean and integer assignments.
     #[must_use]
     pub fn summary(&self) -> String {
         let parts: Vec<String> = self
@@ -364,6 +390,7 @@ impl Model {
         Some(!short_circuit)
     }
 
+    /// Evaluates `term` concretely under this model, returning `None` for unsupported/unbound subterms.
     #[must_use]
     pub fn eval_term(&self, term: &Term) -> Option<EvalValue> {
         match term {
@@ -402,6 +429,7 @@ impl Model {
         }
     }
 
+    /// Returns `true` iff every term in `assertions` evaluates to `true` under this model.
     #[must_use]
     pub fn verifies_all(&self, assertions: &[Term]) -> bool {
         assertions
@@ -462,6 +490,7 @@ pub struct BuiltinDecisionEngine {
 }
 
 impl BuiltinDecisionEngine {
+    /// Creates a deterministic Tier 1 decision engine with default ITE-lifting and lemma limits.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -470,6 +499,7 @@ impl BuiltinDecisionEngine {
         }
     }
 
+    /// Checks satisfiability of `script` within deterministic `budget` operation limits.
     pub fn check_sat(&self, script: &SmtScript, budget: &mut VerifyBudget) -> CheckSatResult {
         if script.assertions.is_empty() {
             return CheckSatResult::Sat(default_model_for_decls(&script.decls));
@@ -497,6 +527,7 @@ impl BuiltinDecisionEngine {
         .solve(budget)
     }
 
+    /// Checks validity of `conjecture` under `script` by refuting its negation.
     pub fn check_valid(
         &self,
         script: &SmtScript,
@@ -1081,7 +1112,13 @@ impl<'a> DpllTSolver<'a> {
         match self.search(budget) {
             Ok(Some(model)) => CheckSatResult::Sat(model),
             Ok(None) if self.encountered_incomplete => {
-                CheckSatResult::Unknown(UnknownReason::IncompleteTheory)
+                if let Some(model) =
+                    try_sound_small_model_witness(self.decls, self.original_assertions)
+                {
+                    CheckSatResult::Sat(model)
+                } else {
+                    CheckSatResult::Unknown(UnknownReason::IncompleteTheory)
+                }
             }
             Ok(None) => CheckSatResult::Unsat(self.proof_trace.clone()),
             Err(reason) => CheckSatResult::Unknown(reason),
@@ -1451,18 +1488,22 @@ pub struct AaraBinomialPotential {
 }
 
 impl AaraBinomialPotential {
+    /// Constructs an AARA binomial potential from its non-negative basis coefficients.
     #[must_use]
     pub fn new(coeffs: Vec<i128>) -> Self {
         Self { coeffs }
     }
+    /// Returns the polynomial degree `d` of this binomial potential.
     #[must_use]
     pub fn degree(&self) -> usize {
         self.coeffs.len().saturating_sub(1)
     }
+    /// Returns `true` iff all potential coefficients are present and non-negative.
     #[must_use]
     pub fn is_non_negative(&self) -> bool {
         !self.coeffs.is_empty() && self.coeffs.iter().all(|&q| q >= 0)
     }
+    /// Evaluates `Φ(n)` using checked `i128` arithmetic, returning `None` on negative `n` or overflow.
     #[must_use]
     pub fn eval(&self, n: i128) -> Option<i128> {
         if n < 0 {
@@ -1475,6 +1516,7 @@ impl AaraBinomialPotential {
                 acc.checked_add(q.checked_mul(binomial_i128(n, k)?)?)
             })
     }
+    /// Applies the Pascal identity shift `Φ(n + 1)` in the binomial basis, returning `None` on overflow.
     #[must_use]
     pub fn shift_one(&self) -> Option<Self> {
         let coeffs = (0..self.coeffs.len())
@@ -1486,6 +1528,7 @@ impl AaraBinomialPotential {
             .collect::<Option<Vec<_>>>()?;
         Some(Self { coeffs })
     }
+    /// Applies `delta` consecutive Pascal identity shifts `Φ(n + delta)`.
     #[must_use]
     pub fn shift_by(&self, delta: u32) -> Option<Self> {
         let mut cur = self.clone();
@@ -1508,6 +1551,7 @@ pub struct AaraCostConstraint {
 }
 
 impl AaraCostConstraint {
+    /// Constructs a base-case cost constraint at size `0`.
     #[must_use]
     pub fn base(label: impl Into<String>, step_cost: i128) -> Self {
         Self {
@@ -1519,10 +1563,12 @@ impl AaraCostConstraint {
             preserves_potential: false,
         }
     }
+    /// Constructs an inductive step cost constraint with constant `step_cost`.
     #[must_use]
     pub fn step(label: impl Into<String>, min_size: u32, size_delta: u32, step_cost: i128) -> Self {
         Self::poly_step(label, min_size, size_delta, step_cost, Vec::new())
     }
+    /// Constructs an inductive step cost constraint with polynomial step cost coefficients.
     #[must_use]
     pub fn poly_step(
         label: impl Into<String>,
@@ -1674,138 +1720,751 @@ fn binomial_i128(n: i128, k: usize) -> Option<i128> {
     Some(acc)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Kind of `.gift` source contract clause lowered into a verification obligation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ContractClauseKind {
+    Always,
+    Keep,
+    Never,
+    Require,
+    Ensure,
+}
 
-    fn int_script(vars: &[&str], assertions: Vec<Term>) -> SmtScript {
-        let mut s = SmtScript::new(SmtLogic::QfLia);
-        for &v in vars {
-            s.declare_const(v, Sort::Int);
+/// Concrete verification obligation lowered from a `.gift` source contract clause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContractObligation {
+    pub kind: ContractClauseKind,
+    pub line: usize,
+    pub label: Option<String>,
+    pub raw_expr: String,
+    pub premise: Term,
+    pub goal: Term,
+    pub vars: BTreeMap<String, Sort>,
+}
+
+/// Dual-witness anti-tautology certificate proving both:
+/// 1. `w_sat_model`: premise `P` is satisfiable (non-vacuous; blocks ex falso quodlibet).
+/// 2. `w_viol_model`: goal negation `!G` is satisfiable (non-tautological; blocks `true` goals).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AntiTautologyWitness {
+    pub w_sat_model: String,
+    pub w_viol_model: String,
+    pub non_vacuous: bool,
+}
+
+/// Lower all `always`, `keep`, `never`, `require`, and `ensure` contract clauses in `.gift`
+/// source text into concrete [`ContractObligation`] items with 1-based source line numbers.
+///
+/// Function/block `require` clauses accumulate as active premises for subsequent `ensure`
+/// clauses in the same brace scope, and `P ==> G` / `P => G` splits explicit premises.
+#[must_use]
+pub fn lower_module_contracts_to_obligations(source: &str) -> Vec<ContractObligation> {
+    let mut obligations = Vec::new();
+    let mut active_requires: Vec<(usize, Vec<Term>, BTreeMap<String, Sort>)> = Vec::new();
+    let mut brace_depth: usize = 0;
+    let mut in_block_comment = false;
+
+    for (zero_idx, raw_line) in source.lines().enumerate() {
+        let line_no = zero_idx + 1;
+        let cleaned = strip_comments(raw_line, &mut in_block_comment);
+        let trimmed = cleaned.trim();
+
+        let open_braces = cleaned.bytes().filter(|&b| b == b'{').count();
+        let close_braces = cleaned.bytes().filter(|&b| b == b'}').count();
+
+        if !trimmed.is_empty()
+            && let Some((kind, rest)) = match_contract_keyword(trimmed)
+        {
+            let (label, expr_body) = split_optional_label(rest);
+            let expr_clean = expr_body
+                .trim()
+                .trim_end_matches('{')
+                .trim_end_matches(';')
+                .trim();
+            if !expr_clean.is_empty() {
+                let mut vars = BTreeMap::new();
+                let (mut premise, mut goal) = parse_contract_implication(expr_clean, &mut vars);
+                if kind == ContractClauseKind::Never {
+                    goal = Term::not(goal);
+                }
+                if kind == ContractClauseKind::Require {
+                    let req_term = if matches!(premise, Term::ConstBool(true)) {
+                        goal.clone()
+                    } else {
+                        Term::implies(premise.clone(), goal.clone())
+                    };
+                    active_requires.push((brace_depth, vec![req_term], vars.clone()));
+                } else if kind == ContractClauseKind::Ensure {
+                    let mut req_terms = Vec::new();
+                    for (scope_depth, terms, req_vars) in &active_requires {
+                        if *scope_depth <= brace_depth {
+                            req_terms.extend(terms.iter().cloned());
+                            for (k, v) in req_vars {
+                                vars.entry(k.clone()).or_insert(v.clone());
+                            }
+                        }
+                    }
+                    if !req_terms.is_empty() {
+                        if !matches!(premise, Term::ConstBool(true)) {
+                            req_terms.push(premise);
+                        }
+                        premise = if req_terms.len() == 1 {
+                            req_terms
+                                .into_iter()
+                                .next()
+                                .unwrap_or(Term::ConstBool(true))
+                        } else {
+                            Term::and(req_terms)
+                        };
+                    }
+                }
+
+                obligations.push(ContractObligation {
+                    kind,
+                    line: line_no,
+                    label,
+                    raw_expr: expr_clean.to_string(),
+                    premise,
+                    goal,
+                    vars,
+                });
+            }
         }
-        for a in assertions {
-            s.assert(a);
+
+        brace_depth = brace_depth
+            .saturating_add(open_braces)
+            .saturating_sub(close_braces);
+        active_requires.retain(|(d, _, _)| *d <= brace_depth);
+        if close_braces > 0 && brace_depth == 0 {
+            active_requires.clear();
         }
-        s
     }
 
-    #[test]
-    fn aara_linear_d1_verifies_exact_bound() {
-        let pot = AaraBinomialPotential::new(vec![2, 3]);
-        let cert = verify_aara_binomial_cost_bound(
-            &pot,
-            &[
-                AaraCostConstraint::base("exit", 2),
-                AaraCostConstraint::step("loop_step", 1, 1, 3),
-            ],
-        );
-        assert!(cert.verified, "expected verified, got {:?}", cert.violation);
-        assert_eq!(
-            (
-                cert.degree,
-                &cert.constraint_slacks[0].1,
-                &cert.constraint_slacks[1].1
-            ),
-            (1, &vec![0, 3], &vec![0, 0])
-        );
-        for n in 1..=20 {
-            assert_eq!(pot.eval(n), Some(3 + pot.eval(n - 1).expect("eval")));
-        }
-    }
+    obligations
+}
 
-    #[test]
-    fn aara_quadratic_d2_verifies_nested_loop_bound() {
-        let pot = AaraBinomialPotential::new(vec![1, 1, 2]);
-        let cert = verify_aara_binomial_cost_bound(
-            &pot,
-            &[
-                AaraCostConstraint::base("exit", 1),
-                AaraCostConstraint::poly_step("outer_step", 1, 1, 1, vec![0, 2]),
-            ],
-        );
-        assert!(cert.verified, "expected verified, got {:?}", cert.violation);
-        assert_eq!(
-            (cert.degree, &cert.constraint_slacks[1].1),
-            (2, &vec![0, 0, 0])
-        );
-        for n in 1..=15 {
-            let (phi_n, phi_prev) = (
-                pot.eval(n).expect("eval n"),
-                pot.eval(n - 1).expect("eval n-1"),
-            );
-            assert_eq!(phi_n, n * n + 1);
-            assert_eq!(phi_n, 1 + 2 * (n - 1) + phi_prev);
-        }
-    }
+/// Run the dual-witness anti-tautology check (`SAT(P)` and `SAT(!G)`) against `obligation`.
+///
+/// - If `P` is unsatisfiable (vacuous premise), `w_sat_model` is empty and `non_vacuous` is `false`.
+/// - If `!G` is unsatisfiable (trivial tautology), `w_viol_model` is empty and `non_vacuous` is `false`.
+pub fn check_non_vacuity(
+    obligation: &ContractObligation,
+    budget: &mut VerifyBudget,
+) -> AntiTautologyWitness {
+    let engine = BuiltinDecisionEngine::new();
+    let mut all_vars = obligation.vars.clone();
+    collect_free_vars(&obligation.premise, Sort::Int, &mut all_vars);
+    collect_free_vars(&obligation.goal, Sort::Int, &mut all_vars);
 
-    #[test]
-    fn aara_rejects_under_provisioned_budgets() {
-        let lin = verify_aara_binomial_cost_bound(
-            &AaraBinomialPotential::new(vec![2, 2]),
-            &[AaraCostConstraint::step("loop", 1, 1, 3)],
-        );
-        assert!(
-            !lin.verified
-                && lin.constraint_slacks[0].1 == vec![-1, 0]
-                && lin.violation.as_deref().is_some_and(|v| v.contains("k=0"))
-        );
-        let quad = verify_aara_binomial_cost_bound(
-            &AaraBinomialPotential::new(vec![1, 1, 1]),
-            &[AaraCostConstraint::poly_step("outer", 1, 1, 1, vec![0, 2])],
-        );
-        assert!(
-            !quad.verified
-                && quad.constraint_slacks[0].1 == vec![0, -1, 0]
-                && quad.violation.as_deref().is_some_and(|v| v.contains("k=1"))
-        );
-        assert!(
-            !verify_aara_binomial_cost_bound(&AaraBinomialPotential::new(vec![5, -1]), &[])
-                .verified
-        );
-        assert!(
-            !verify_aara_binomial_cost_bound(
-                &AaraBinomialPotential::new(vec![10, 10]),
-                &[AaraCostConstraint::step("bad", 1, 2, 1)]
-            )
-            .verified
-        );
+    let mut sat_script = SmtScript::new(SmtLogic::QfLia);
+    for (name, sort) in &all_vars {
+        sat_script.declare_const(name.clone(), sort.clone());
     }
+    sat_script.assert(obligation.premise.clone());
+    let w_sat_model = match engine.check_sat(&sat_script, budget) {
+        CheckSatResult::Sat(model) => model.summary(),
+        CheckSatResult::Unsat(_) | CheckSatResult::Unknown(_) => String::new(),
+    };
 
-    #[test]
-    fn aara_pascal_shift_matches_direct_evaluation() {
-        let pot = AaraBinomialPotential::new(vec![3, 5, 7, 11]);
-        let shifted = pot.shift_by(4).expect("shift_by 4");
-        for n in 0..=12 {
-            assert_eq!(shifted.eval(n), pot.eval(n + 4));
-        }
+    let mut viol_script = SmtScript::new(SmtLogic::QfLia);
+    for (name, sort) in &all_vars {
+        viol_script.declare_const(name.clone(), sort.clone());
     }
+    viol_script.assert(Term::not(obligation.goal.clone()));
+    let w_viol_model = match engine.check_sat(&viol_script, budget) {
+        CheckSatResult::Sat(model) => model.summary(),
+        CheckSatResult::Unsat(_) | CheckSatResult::Unknown(_) => String::new(),
+    };
 
-    #[test]
-    fn smt2_emission_and_tier1_solver_soundness() {
-        let unsat = int_script(
-            &["x", "y"],
-            vec![
-                Term::le(Term::var("x"), Term::var("y")),
-                Term::lt(Term::var("y"), Term::var("x")),
-            ],
-        );
-        assert!(unsat.emit_smt2().contains("(set-logic QF_LIA)"));
-        let engine = BuiltinDecisionEngine::new();
-        let mut budget = VerifyBudget::tier1_default();
-        assert!(matches!(
-            engine.check_sat(&unsat, &mut budget),
-            CheckSatResult::Unsat(_)
+    let non_vacuous = !w_sat_model.is_empty() && !w_viol_model.is_empty();
+    AntiTautologyWitness {
+        w_sat_model,
+        w_viol_model,
+        non_vacuous,
+    }
+}
+
+/// Fail-closed wrapper around [`check_non_vacuity`] returning `Err` when either witness fails.
+///
+/// # Errors
+///
+/// Returns an error if the premise is unsatisfiable (`SAT(P)` failed) or the goal is a
+/// trivial tautology (`SAT(!G)` failed).
+pub fn verify_non_vacuous(
+    obligation: &ContractObligation,
+    budget: &mut VerifyBudget,
+) -> Result<AntiTautologyWitness, String> {
+    let witness = check_non_vacuity(obligation, budget);
+    if witness.w_sat_model.is_empty() {
+        return Err(format!(
+            "line {}: vacuous contract premise `{}` (SAT(P) failed)",
+            obligation.line, obligation.raw_expr
         ));
-        let sat = int_script(
-            &["x", "y"],
-            vec![
-                Term::le(Term::int_val(0), Term::var("x")),
-                Term::lt(Term::var("x"), Term::var("y")),
-            ],
-        );
-        match engine.check_sat(&sat, &mut budget) {
-            CheckSatResult::Sat(model) => assert!(model.verifies_all(&sat.assertions)),
-            other => panic!("expected Sat, got {other:?}"),
+    }
+    if witness.w_viol_model.is_empty() {
+        return Err(format!(
+            "line {}: trivial tautology in contract goal `{}` (SAT(!G) failed)",
+            obligation.line, obligation.raw_expr
+        ));
+    }
+    Ok(witness)
+}
+
+fn strip_comments(line: &str, in_block: &mut bool) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0usize;
+    let mut in_str = false;
+
+    while i < bytes.len() {
+        if *in_block {
+            if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                *in_block = false;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if !in_str && i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            break;
+        }
+        if !in_str && i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            *in_block = true;
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'"' && (i == 0 || bytes[i - 1] != b'\\') {
+            in_str = !in_str;
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+fn match_contract_keyword(trimmed: &str) -> Option<(ContractClauseKind, &str)> {
+    const KEYWORDS: &[(&str, ContractClauseKind)] = &[
+        ("always", ContractClauseKind::Always),
+        ("keep", ContractClauseKind::Keep),
+        ("never", ContractClauseKind::Never),
+        ("require", ContractClauseKind::Require),
+        ("ensure", ContractClauseKind::Ensure),
+    ];
+    for &(kw, kind) in KEYWORDS {
+        if let Some(rest) = trimmed.strip_prefix(kw)
+            && rest.chars().next().is_some_and(char::is_whitespace)
+        {
+            return Some((kind, rest.trim_start()));
         }
     }
+    None
+}
+
+fn split_optional_label(rest: &str) -> (Option<String>, &str) {
+    let s = rest.trim_start();
+    if let Some(after_quote) = s.strip_prefix('"')
+        && let Some(end_quote) = after_quote.find('"')
+    {
+        let label = &after_quote[..end_quote];
+        let tail = after_quote[end_quote + 1..].trim_start();
+        if let Some(expr) = tail.strip_prefix(':') {
+            return (Some(label.to_string()), expr.trim_start());
+        }
+    }
+    if let Some(colon_idx) = s.find(':') {
+        let head = s[..colon_idx].trim();
+        if !head.is_empty()
+            && head
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return (Some(head.to_string()), s[colon_idx + 1..].trim_start());
+        }
+    }
+    (None, s)
+}
+
+fn parse_contract_implication(expr: &str, vars: &mut BTreeMap<String, Sort>) -> (Term, Term) {
+    if let Some((lhs, rhs)) = split_top_level_implies(expr) {
+        let p = parse_contract_expr(lhs, vars);
+        let g = parse_contract_expr(rhs, vars);
+        (p, g)
+    } else {
+        (Term::ConstBool(true), parse_contract_expr(expr, vars))
+    }
+}
+
+fn split_top_level_implies(expr: &str) -> Option<(&str, &str)> {
+    let bytes = expr.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b'=' if depth == 0 => {
+                if i + 2 < bytes.len() && bytes[i + 1] == b'=' && bytes[i + 2] == b'>' {
+                    return Some((expr[..i].trim(), expr[i + 3..].trim()));
+                }
+                if i + 1 < bytes.len() && bytes[i + 1] == b'>' {
+                    return Some((expr[..i].trim(), expr[i + 2..].trim()));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CToken {
+    LParen,
+    RParen,
+    Not,
+    And,
+    Or,
+    Implies,
+    Eq,
+    Neq,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Plus,
+    Minus,
+    Star,
+    Int(i64),
+    Bool(bool),
+    Ident(String),
+}
+
+fn tokenize_contract_expr(src: &str) -> Vec<CToken> {
+    let bytes = src.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        let nxt = bytes.get(i + 1).copied().unwrap_or(0);
+        let nxt2 = bytes.get(i + 2).copied().unwrap_or(0);
+        match b {
+            b'(' => {
+                tokens.push(CToken::LParen);
+                i += 1;
+            }
+            b')' => {
+                tokens.push(CToken::RParen);
+                i += 1;
+            }
+            b'+' => {
+                tokens.push(CToken::Plus);
+                i += 1;
+            }
+            b'-' => {
+                tokens.push(CToken::Minus);
+                i += 1;
+            }
+            b'*' => {
+                tokens.push(CToken::Star);
+                i += 1;
+            }
+            b'&' if nxt == b'&' => {
+                tokens.push(CToken::And);
+                i += 2;
+            }
+            b'|' if nxt == b'|' => {
+                tokens.push(CToken::Or);
+                i += 2;
+            }
+            b'=' if nxt == b'=' && nxt2 == b'>' => {
+                tokens.push(CToken::Implies);
+                i += 3;
+            }
+            b'=' if nxt == b'>' => {
+                tokens.push(CToken::Implies);
+                i += 2;
+            }
+            b'=' if nxt == b'=' => {
+                tokens.push(CToken::Eq);
+                i += 2;
+            }
+            b'!' if nxt == b'=' => {
+                tokens.push(CToken::Neq);
+                i += 2;
+            }
+            b'!' => {
+                tokens.push(CToken::Not);
+                i += 1;
+            }
+            b'<' if nxt == b'=' => {
+                tokens.push(CToken::Le);
+                i += 2;
+            }
+            b'<' => {
+                tokens.push(CToken::Lt);
+                i += 1;
+            }
+            b'>' if nxt == b'=' => {
+                tokens.push(CToken::Ge);
+                i += 2;
+            }
+            b'>' => {
+                tokens.push(CToken::Gt);
+                i += 1;
+            }
+            c if c.is_ascii_digit() => {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let num_str: String = src[start..i].chars().filter(|&ch| ch != '_').collect();
+                let val = num_str.parse::<i64>().unwrap_or(0);
+                tokens.push(CToken::Int(val));
+            }
+            c if c.is_ascii_alphabetic() || c == b'_' => {
+                let start = i;
+                while i < bytes.len()
+                    && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'.')
+                {
+                    i += 1;
+                }
+                let word = &src[start..i];
+                match word {
+                    "true" => tokens.push(CToken::Bool(true)),
+                    "false" => tokens.push(CToken::Bool(false)),
+                    "and" => tokens.push(CToken::And),
+                    "or" => tokens.push(CToken::Or),
+                    "not" => tokens.push(CToken::Not),
+                    _ => tokens.push(CToken::Ident(word.replace('.', "_"))),
+                }
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    tokens
+}
+
+struct ContractParser<'a> {
+    tokens: &'a [CToken],
+    pos: usize,
+    vars: &'a mut BTreeMap<String, Sort>,
+}
+
+impl<'a> ContractParser<'a> {
+    fn peek(&self) -> Option<&CToken> {
+        self.tokens.get(self.pos)
+    }
+
+    fn next(&mut self) -> Option<CToken> {
+        let tok = self.tokens.get(self.pos).cloned();
+        if tok.is_some() {
+            self.pos += 1;
+        }
+        tok
+    }
+
+    fn parse_implies(&mut self) -> Term {
+        let lhs = self.parse_or();
+        if self.peek() == Some(&CToken::Implies) {
+            self.next();
+            let rhs = self.parse_implies();
+            Term::implies(lhs, rhs)
+        } else {
+            lhs
+        }
+    }
+
+    fn parse_or(&mut self) -> Term {
+        let mut items = vec![self.parse_and()];
+        while self.peek() == Some(&CToken::Or) {
+            self.next();
+            items.push(self.parse_and());
+        }
+        if items.len() == 1 {
+            items.into_iter().next().unwrap_or(Term::ConstBool(true))
+        } else {
+            Term::or(items)
+        }
+    }
+
+    fn parse_and(&mut self) -> Term {
+        let mut items = vec![self.parse_cmp()];
+        while self.peek() == Some(&CToken::And) {
+            self.next();
+            items.push(self.parse_cmp());
+        }
+        if items.len() == 1 {
+            items.into_iter().next().unwrap_or(Term::ConstBool(true))
+        } else {
+            Term::and(items)
+        }
+    }
+
+    fn parse_cmp(&mut self) -> Term {
+        let lhs = self.parse_add();
+        match self.peek() {
+            Some(CToken::Eq) => {
+                self.next();
+                let rhs = self.parse_add();
+                Term::eq(lhs, rhs)
+            }
+            Some(CToken::Neq) => {
+                self.next();
+                let rhs = self.parse_add();
+                Term::neq(lhs, rhs)
+            }
+            Some(CToken::Lt) => {
+                self.next();
+                let rhs = self.parse_add();
+                Term::lt(lhs, rhs)
+            }
+            Some(CToken::Le) => {
+                self.next();
+                let rhs = self.parse_add();
+                Term::le(lhs, rhs)
+            }
+            Some(CToken::Gt) => {
+                self.next();
+                let rhs = self.parse_add();
+                Term::gt(lhs, rhs)
+            }
+            Some(CToken::Ge) => {
+                self.next();
+                let rhs = self.parse_add();
+                Term::ge(lhs, rhs)
+            }
+            _ => lhs,
+        }
+    }
+
+    fn parse_add(&mut self) -> Term {
+        let mut lhs = self.parse_mul();
+        loop {
+            match self.peek() {
+                Some(CToken::Plus) => {
+                    self.next();
+                    let rhs = self.parse_mul();
+                    lhs = Term::add(vec![lhs, rhs]);
+                }
+                Some(CToken::Minus) => {
+                    self.next();
+                    let rhs = self.parse_mul();
+                    lhs = Term::sub(lhs, rhs);
+                }
+                _ => break,
+            }
+        }
+        lhs
+    }
+
+    fn parse_mul(&mut self) -> Term {
+        let mut lhs = self.parse_unary();
+        while self.peek() == Some(&CToken::Star) {
+            self.next();
+            let rhs = self.parse_unary();
+            lhs = Term::mul(lhs, rhs);
+        }
+        lhs
+    }
+
+    fn parse_unary(&mut self) -> Term {
+        match self.peek() {
+            Some(CToken::Not) => {
+                self.next();
+                let inner = self.parse_unary();
+                Term::not(inner)
+            }
+            Some(CToken::Minus) => {
+                self.next();
+                let inner = self.parse_unary();
+                match inner {
+                    Term::ConstInt(v) => Term::ConstInt(v.saturating_neg()),
+                    other => Term::sub(Term::ConstInt(0), other),
+                }
+            }
+            _ => self.parse_primary(),
+        }
+    }
+
+    fn parse_primary(&mut self) -> Term {
+        match self.next() {
+            Some(CToken::LParen) => {
+                let inner = self.parse_implies();
+                if self.peek() == Some(&CToken::RParen) {
+                    self.next();
+                }
+                inner
+            }
+            Some(CToken::Int(v)) => Term::ConstInt(v),
+            Some(CToken::Bool(b)) => Term::ConstBool(b),
+            Some(CToken::Ident(name)) => {
+                self.vars.entry(name.clone()).or_insert(Sort::Int);
+                Term::Var(name)
+            }
+            _ => Term::ConstBool(true),
+        }
+    }
+}
+
+fn parse_contract_expr(expr: &str, vars: &mut BTreeMap<String, Sort>) -> Term {
+    let tokens = tokenize_contract_expr(expr);
+    if tokens.is_empty() {
+        return Term::ConstBool(true);
+    }
+    let mut parser = ContractParser {
+        tokens: &tokens,
+        pos: 0,
+        vars,
+    };
+    let term = parser.parse_implies();
+    infer_bool_var_sorts(&term, vars);
+    term
+}
+
+fn infer_bool_var_sorts(term: &Term, vars: &mut BTreeMap<String, Sort>) {
+    match term {
+        Term::Not(inner) => {
+            if let Term::Var(name) = inner.as_ref() {
+                vars.insert(name.clone(), Sort::Bool);
+            } else {
+                infer_bool_var_sorts(inner, vars);
+            }
+        }
+        Term::And(items) | Term::Or(items) => {
+            for item in items {
+                if let Term::Var(name) = item {
+                    vars.insert(name.clone(), Sort::Bool);
+                } else {
+                    infer_bool_var_sorts(item, vars);
+                }
+            }
+        }
+        Term::Implies(lhs, rhs) => {
+            if let Term::Var(name) = lhs.as_ref() {
+                vars.insert(name.clone(), Sort::Bool);
+            } else {
+                infer_bool_var_sorts(lhs, vars);
+            }
+            if let Term::Var(name) = rhs.as_ref() {
+                vars.insert(name.clone(), Sort::Bool);
+            } else {
+                infer_bool_var_sorts(rhs, vars);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_free_vars(term: &Term, default_sort: Sort, vars: &mut BTreeMap<String, Sort>) {
+    match term {
+        Term::ConstBool(_) | Term::ConstInt(_) => {}
+        Term::Var(name) => {
+            vars.entry(name.clone()).or_insert(default_sort);
+        }
+        Term::Not(inner) => collect_free_vars(inner, Sort::Bool, vars),
+        Term::And(items) | Term::Or(items) => {
+            for item in items {
+                collect_free_vars(item, Sort::Bool, vars);
+            }
+        }
+        Term::Implies(a, b) => {
+            collect_free_vars(a, Sort::Bool, vars);
+            collect_free_vars(b, Sort::Bool, vars);
+        }
+        Term::Eq(a, b)
+        | Term::Lt(a, b)
+        | Term::Le(a, b)
+        | Term::Sub(a, b)
+        | Term::Mul(a, b)
+        | Term::Select(a, b) => {
+            collect_free_vars(a, Sort::Int, vars);
+            collect_free_vars(b, Sort::Int, vars);
+        }
+        Term::Add(items) => {
+            for item in items {
+                collect_free_vars(item, Sort::Int, vars);
+            }
+        }
+        Term::Ite(c, t, e) | Term::Store(c, t, e) => {
+            collect_free_vars(c, default_sort.clone(), vars);
+            collect_free_vars(t, default_sort.clone(), vars);
+            collect_free_vars(e, default_sort, vars);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "smtlib_tests.rs"]
+mod tests;
+
+fn try_sound_small_model_witness(
+    decls: &BTreeMap<String, Sort>,
+    assertions: &[Term],
+) -> Option<Model> {
+    let mut base = Model::default();
+    let mut int_vars = Vec::new();
+    let mut bool_vars = Vec::new();
+    for (name, sort) in decls {
+        match sort {
+            Sort::Int => {
+                base.ints.insert(name.clone(), 0);
+                int_vars.push(name.clone());
+            }
+            Sort::Bool => {
+                base.bools.insert(name.clone(), false);
+                bool_vars.push(name.clone());
+            }
+            _ => {}
+        }
+    }
+    if base.verifies_all(assertions) {
+        return Some(base);
+    }
+    for &val in &[1i64, -1, 2, -2, 10] {
+        let mut m = base.clone();
+        for v in &int_vars {
+            m.ints.insert(v.clone(), val);
+        }
+        if m.verifies_all(assertions) {
+            return Some(m);
+        }
+    }
+    for v in &int_vars {
+        for &val in &[1i64, -1, 2, -2, 5, 10] {
+            let mut m = base.clone();
+            m.ints.insert(v.clone(), val);
+            if m.verifies_all(assertions) {
+                return Some(m);
+            }
+        }
+    }
+    for b in &bool_vars {
+        let mut m = base.clone();
+        m.bools.insert(b.clone(), true);
+        if m.verifies_all(assertions) {
+            return Some(m);
+        }
+    }
+    if int_vars.len() <= 4 {
+        let vals = [0i64, 1, -1, 2];
+        let total = vals.len().pow(u32::try_from(int_vars.len()).unwrap_or(0));
+        for mut idx in 0..total {
+            let mut m = base.clone();
+            for v in &int_vars {
+                m.ints.insert(v.clone(), vals[idx % vals.len()]);
+                idx /= vals.len();
+            }
+            if m.verifies_all(assertions) {
+                return Some(m);
+            }
+        }
+    }
+    None
 }

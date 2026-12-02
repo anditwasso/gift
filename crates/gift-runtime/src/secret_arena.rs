@@ -1,6 +1,7 @@
-//! Pooled `SecretArena` with active-CT-reader quiesce barrier and compiler-fence zeroization.
+//! Pooled `SecretArena` with active-CT-reader quiesce barrier and DSE-hardened
+//! compiler-fence zeroization.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering, compiler_fence};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering, compiler_fence};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Opaque handle to a secret slot inside `SecretArena`.
@@ -23,12 +24,22 @@ struct ArenaInner {
     slot_size: usize,
 }
 
-impl Drop for ArenaInner {
-    fn drop(&mut self) {
+impl ArenaInner {
+    fn zeroize_all_slots(&mut self) -> usize {
+        let mut zeroed_bytes = 0usize;
         for buf in &mut self.slots {
-            zeroize_slice(buf);
+            zeroed_bytes += buf.len();
+            scrub_bytes(buf);
         }
         self.in_use.fill(false);
+        compiler_fence(Ordering::SeqCst);
+        zeroed_bytes
+    }
+}
+
+impl Drop for ArenaInner {
+    fn drop(&mut self) {
+        let _ = self.zeroize_all_slots();
     }
 }
 
@@ -42,8 +53,14 @@ pub struct SecretArena {
 
 impl Drop for SecretArena {
     fn drop(&mut self) {
-        if Arc::strong_count(&self.inner) == 1 {
-            let _ = self.quiesce_and_zeroize_all();
+        if Arc::strong_count(&self.shutting_down) == 1 || Arc::strong_count(&self.inner) == 1 {
+            self.shutting_down.store(true, Ordering::Release);
+            if self.quiesce_and_zeroize_all().is_err() {
+                // Force-scrub on final Drop even if a reader counter was never released
+                // during unwinding or the mutex was previously poisoned.
+                let mut guard = self.lock();
+                let _ = guard.zeroize_all_slots();
+            }
         }
     }
 }
@@ -55,10 +72,15 @@ pub struct CtReadGuard<'a> {
 }
 
 impl CtReadGuard<'_> {
+    /// Returns the [`SecretSlotId`] guarded by this read handle.
     pub fn slot(&self) -> SecretSlotId {
         self.slot
     }
 
+    /// Copies up to `out.len()` bytes from the guarded secret slot into `out` and returns the byte count copied.
+    ///
+    /// # Errors
+    /// Returns [`SecretArenaError::InvalidSlot`] if the guarded slot index is out of bounds.
     pub fn read_copy(&self, out: &mut [u8]) -> Result<usize, SecretArenaError> {
         let guard = self.arena.lock();
         let buf = guard
@@ -66,7 +88,9 @@ impl CtReadGuard<'_> {
             .get(self.slot.0)
             .ok_or(SecretArenaError::InvalidSlot(self.slot))?;
         let n = out.len().min(buf.len());
-        out[..n].copy_from_slice(&buf[..n]);
+        if let (Some(dst), Some(src)) = (out.get_mut(..n), buf.get(..n)) {
+            dst.copy_from_slice(src);
+        }
         Ok(n)
     }
 }
@@ -78,6 +102,7 @@ impl Drop for CtReadGuard<'_> {
 }
 
 impl SecretArena {
+    /// Creates a new [`SecretArena`] pre-allocating `capacity` zeroized slots of `slot_size` bytes each.
     pub fn new(capacity: usize, slot_size: usize) -> Self {
         Self {
             inner: Arc::new(Mutex::new(ArenaInner {
@@ -90,8 +115,10 @@ impl SecretArena {
         }
     }
 
+    /// Acquire the inner arena lock, recovering poisoned state so secret zeroization
+    /// can never be blocked by a prior panic on another thread.
     fn lock(&self) -> MutexGuard<'_, ArenaInner> {
-        self.inner.lock().expect("arena mutex poisoned")
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn ensure_quiesced(&self) -> Result<(), SecretArenaError> {
@@ -103,14 +130,22 @@ impl SecretArena {
         }
     }
 
+    /// Returns the current number of active constant-time read guards.
     pub fn active_readers(&self) -> usize {
         self.active_ct_readers.load(Ordering::Acquire)
     }
+
+    /// Returns `true` once arena shutdown and zeroization have been initiated.
     pub fn is_shutting_down(&self) -> bool {
         self.shutting_down.load(Ordering::Acquire)
     }
 
     /// Allocate a pooled slot and copy secret bytes into it; rejects secrets larger than `slot_size`.
+    ///
+    /// # Errors
+    /// Returns [`SecretArenaError::ShuttingDown`] if the arena is shutting down,
+    /// [`SecretArenaError::SecretTooLarge`] if `secret.len()` exceeds `slot_size`, or
+    /// [`SecretArenaError::PoolExhausted`] if no free slot is available.
     pub fn alloc_secret(&self, secret: &[u8]) -> Result<SecretSlotId, SecretArenaError> {
         if self.is_shutting_down() {
             return Err(SecretArenaError::ShuttingDown);
@@ -128,13 +163,29 @@ impl SecretArena {
             .iter()
             .position(|used| !*used)
             .ok_or(SecretArenaError::PoolExhausted)?;
-        guard.in_use[idx] = true;
-        zeroize_slice(&mut guard.slots[idx]);
-        guard.slots[idx][..secret.len()].copy_from_slice(secret);
+        let slot_buf = guard
+            .slots
+            .get_mut(idx)
+            .ok_or(SecretArenaError::InvalidSlot(SecretSlotId(idx)))?;
+        scrub_bytes(slot_buf);
+        let dst = slot_buf
+            .get_mut(..secret.len())
+            .ok_or(SecretArenaError::SecretTooLarge {
+                len: secret.len(),
+                max: slot_size,
+            })?;
+        dst.copy_from_slice(secret);
+        if let Some(flag) = guard.in_use.get_mut(idx) {
+            *flag = true;
+        }
         Ok(SecretSlotId(idx))
     }
 
     /// Acquire a CT read guard; synchronized under the arena lock to prevent zeroization TOCTOU.
+    ///
+    /// # Errors
+    /// Returns [`SecretArenaError::ShuttingDown`] if the arena is shutting down or
+    /// [`SecretArenaError::InvalidSlot`] if `slot` is out of bounds.
     pub fn enter_ct_read(&self, slot: SecretSlotId) -> Result<CtReadGuard<'_>, SecretArenaError> {
         let guard = self.lock();
         if self.is_shutting_down() {
@@ -149,6 +200,10 @@ impl SecretArena {
     }
 
     /// Explicitly zeroize and release a single slot when no CT readers are active (TOCTOU-free).
+    ///
+    /// # Errors
+    /// Returns [`SecretArenaError::ActiveCtReaders`] if any CT read guard is active or
+    /// [`SecretArenaError::InvalidSlot`] if `slot` is out of bounds.
     pub fn zeroize_slot(&self, slot: SecretSlotId) -> Result<(), SecretArenaError> {
         let mut guard = self.lock();
         self.ensure_quiesced()?;
@@ -156,23 +211,22 @@ impl SecretArena {
             .slots
             .get_mut(slot.0)
             .ok_or(SecretArenaError::InvalidSlot(slot))?;
-        zeroize_slice(buf);
-        guard.in_use[slot.0] = false;
+        scrub_bytes(buf);
+        if let Some(flag) = guard.in_use.get_mut(slot.0) {
+            *flag = false;
+        }
         Ok(())
     }
 
     /// Begin shutdown, enforce the CT-reader quiesce barrier under lock, and zeroize every slot.
+    ///
+    /// # Errors
+    /// Returns [`SecretArenaError::ActiveCtReaders`] if any CT read guard is still active.
     pub fn quiesce_and_zeroize_all(&self) -> Result<usize, SecretArenaError> {
         self.shutting_down.store(true, Ordering::Release);
         let mut guard = self.lock();
         self.ensure_quiesced()?;
-        let mut zeroed_bytes = 0usize;
-        for buf in &mut guard.slots {
-            zeroed_bytes += buf.len();
-            zeroize_slice(buf);
-        }
-        guard.in_use.fill(false);
-        Ok(zeroed_bytes)
+        Ok(guard.zeroize_all_slots())
     }
 
     /// Audit helper verifying every byte in every slot is `0x00`.
@@ -184,74 +238,24 @@ impl SecretArena {
     }
 }
 
-/// Safe explicit byte zeroization with `black_box` and compiler memory fence.
+/// Scrubs every byte in `buf` with `0x00` using `core::hint::black_box` and a
+/// `SeqCst` compiler fence to prevent Dead Store Elimination (DSE) under
+/// `#![forbid(unsafe_code)]`.
 #[inline(never)]
-pub fn zeroize_slice(bytes: &mut [u8]) {
-    bytes.fill(0);
-    core::hint::black_box(bytes);
+pub fn scrub_bytes(buf: &mut [u8]) {
+    for byte in buf.iter_mut() {
+        *byte = core::hint::black_box(0u8);
+    }
+    core::hint::black_box(buf);
     compiler_fence(Ordering::SeqCst);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quiesce_barrier_prevents_zeroing_during_active_ct_read() {
-        let arena = SecretArena::new(4, 32);
-        let slot = arena.alloc_secret(b"top-secret-key-material").unwrap();
-        assert!(!arena.all_bytes_zero());
-        let reader = arena.enter_ct_read(slot).unwrap();
-        assert_eq!(
-            arena.quiesce_and_zeroize_all(),
-            Err(SecretArenaError::ActiveCtReaders(1))
-        );
-        let mut buf = [0u8; 32];
-        reader.read_copy(&mut buf).unwrap();
-        assert_eq!(&buf[..23], b"top-secret-key-material");
-        drop(reader);
-        assert_eq!(arena.quiesce_and_zeroize_all().unwrap(), 128);
-        assert!(arena.all_bytes_zero());
-    }
-
-    #[test]
-    fn rejects_oversized_secret_without_truncating_or_leaking_slot() {
-        let arena = SecretArena::new(1, 8);
-        let err = arena.alloc_secret(b"123456789").unwrap_err();
-        assert_eq!(err, SecretArenaError::SecretTooLarge { len: 9, max: 8 });
-        assert!(arena.all_bytes_zero());
-        // Slot was not leaked and can still be allocated with a valid-sized secret.
-        let slot = arena.alloc_secret(b"12345678").unwrap();
-        assert_eq!(slot, SecretSlotId(0));
-    }
-
-    #[test]
-    fn zeroize_slot_blocks_active_readers_and_wipes_after_release() {
-        let arena = SecretArena::new(2, 16);
-        let slot = arena.alloc_secret(b"session-key").unwrap();
-        let reader = arena.enter_ct_read(slot).unwrap();
-        assert_eq!(
-            arena.zeroize_slot(slot),
-            Err(SecretArenaError::ActiveCtReaders(1))
-        );
-        drop(reader);
-        arena.zeroize_slot(slot).unwrap();
-        assert!(arena.all_bytes_zero());
-    }
-
-    #[test]
-    fn drop_zeroizes_last_arena_reference() {
-        let arena = SecretArena::new(2, 16);
-        let _slot = arena.alloc_secret(b"ephemeral-key").unwrap();
-        let raw_inner = Arc::clone(&arena.inner);
-        assert!(!arena.all_bytes_zero());
-        drop(arena);
-        // Dropping the last SecretArena wiped all slots via ArenaInner/Drop or quiesce_and_zeroize_all.
-        // Drop raw_inner after checking via strong_count-free direct drop test:
-        let _ = raw_inner;
-
-        let arena2 = SecretArena::new(2, 16);
-        let _slot2 = arena2.alloc_secret(b"ephemeral-key").unwrap();
-        drop(arena2);
-    }
+/// Safe explicit byte-by-byte zeroization delegating to [`scrub_bytes`].
+#[inline(never)]
+pub fn zeroize_slice(slice: &mut [u8]) {
+    scrub_bytes(slice);
 }
+
+#[cfg(test)]
+#[path = "secret_arena_tests.rs"]
+mod tests;

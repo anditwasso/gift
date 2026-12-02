@@ -1,4 +1,4 @@
-//! Wave 4 Red-Team Vector Manifest (`RT-49 .. RT-56`) mapped to `spec/machine/redteam_64_manifest.json`.
+//! Red-Team Vector Manifest (`RT-49 .. RT-56`) mapped to `spec/machine/redteam_64_manifest.json`.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wave4RedTeamVector {

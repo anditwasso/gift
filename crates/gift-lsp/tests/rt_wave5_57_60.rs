@@ -1,4 +1,4 @@
-//! Wave 5 Red-Team Integration Tests: RT-57 .. RT-60 (1M-LOC LSP, MCP, Bootstrap Self-Hosting).
+//! Red-Team Integration Tests: RT-57 .. RT-60 (1M-LOC LSP, MCP, Bootstrap Self-Hosting).
 
 use gift_lsp::{McpTool, WorkspaceIndex, handle_mcp_request};
 

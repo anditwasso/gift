@@ -4,7 +4,7 @@ This guide covers developer validation workflows, Clean Spec v1.0 diagnostic fam
 
 ## 1. Repository Gates by Change Scope
 
-All repository-wide mechanical gates (`just docs-sync`, `just docs-check`, `verify_v02_world_standard.py`, `just dag`, `just sloc`, `just spec-check`, `just proofs`, `just wave0-gate`) are indexed cleanly in one authoritative trigger matrix: [**`scripts/README.md`**](../../scripts/README.md#verification-commands).
+All repository-wide mechanical gates (`just docs-sync`, `just docs-check`, `verify_v02_world_standard.py`, `just dag`, `just sloc`, `just spec-check`, `just gates`, `just proofs`) are indexed cleanly in one authoritative trigger matrix: [**`scripts/README.md`**](../../scripts/README.md#verification-commands).
 
 > On ARM64 hosts, pass `--features gift-codegen/cranelift-cross` when running `cargo test --workspace` ([`ci.yml`](../../.github/workflows/ci.yml)).
 
@@ -26,7 +26,7 @@ With the default `industrial-cli` feature enabled, `giftc` renders source spans 
 
 ### Historical Diagnostic Crosswalk Discipline
 
-For legacy bug reports or `94d27b90` migration tickets, look up the imported association in [`spec/machine/repo_fused/repo_diagnostics_crosswalk.json`](../../spec/machine/repo_fused/repo_diagnostics_crosswalk.json), then verify the actual emitting predicate and source span in the current crate before acting. Known predicate shifts (such as historical Bidi vs chain assignment, capability budget vs missing codec, and stack overflow vs atomic-zone ordering) are tracked in [`OPEN_GAPS.md`](../../OPEN_GAPS.md#historical-requirement-routing).
+For legacy bug reports or predecessor-workspace migration tickets, look up the imported association in [`spec/machine/repo_fused/repo_diagnostics_crosswalk.json`](../../spec/machine/repo_fused/repo_diagnostics_crosswalk.json), then verify the actual emitting predicate and source span in the current crate before acting. Known predicate shifts (such as historical Bidi vs chain assignment, capability budget vs missing codec, and stack overflow vs atomic-zone ordering) are tracked in [`OPEN_GAPS.md`](../../OPEN_GAPS.md#historical-requirement-routing).
 
 ---
 

@@ -1,0 +1,45 @@
+%% Source: spec/04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md
+flowchart TB
+    SRC[".gift Workspace + gift.toml"]
+
+    subgraph FRONT["Frontend & Static Analysis Plane"]
+        SYN["gift-syntax<br/>SWAR Lexer · ASI · 21-Word LL(1) CST"]
+        TCK["gift-typeck<br/>JPI5 · TypeCap5 (L_26) · Q4 · Dual Taint · Maranget"]
+        MEM["gift-mem<br/>InitState · PlaceTrie · 64-Loan NLL · Perceus"]
+        EFF["gift-effect<br/>EffectRow · BufLease · Outcome4 · PersistedCps (GSP2)"]
+    end
+
+    SPINE["gift-ir Single Spine: GPQ-SSA UpqModule (16B UpqNode · 101 Opcodes · GFTSPAN1 · BTreeMap/BTreeSet)<br/>PassManager (K1-K5): IPO -> SCCP/GVN/LICM -> E-Graph -> GCM -> Polyhedral/SLP -> Pettis-Hansen -> ReprSynth -> Structurizer"]
+
+    subgraph BACK["Three-Lane Codegen & Execution Backends"]
+        T1["Tier 1: Direct Bootstrap Emitters<br/>ELF64 · PE64 · Mach-O64 · AArch64<br/>RV64 · Wasm-Det · SPIR-V 1.6"]
+        T2A["Tier 2A: Audited Compiler Backends<br/>Cranelift AOT (cranelift-exe / obj)<br/>wasm-encoder / wasmparser"]
+        T2B["Tier 2B: Ejectable Rust-0<br/>9-Pass 3-Zone Rust 2024 (A/B/C-Safe/C-UnsafeFFI)<br/>giftc bindgen (rust/ts/py/wit)"]
+        VM["gift-runtime<br/>UpqVm · GenerationalArena · SecretArena · OsIoHost<br/>StructuredScheduler · c_abi · StdHostBridge"]
+    end
+
+    subgraph SIDE["Verification & Developer Plane"]
+        V1["gift-verify (Wall 1)<br/>i128 Range · CEGAR Octagon<br/>Nelson-Oppen · AARA LP · GFC3-v1 / GFCBOR1"]
+        DX["gift-lsp & gift-ops<br/>GFI2-GUA · LSP 3.17 / MCP · gift.causal_quadruple.v1<br/>GFTREC01 · SBOM · 6-Way DDC · PITR"]
+    end
+
+    SRC --> SYN --> SPINE
+    SPINE <--> TCK
+    SPINE <--> MEM
+    SPINE <--> EFF
+    SPINE --> T1
+    SPINE --> T2A
+    SPINE --> T2B
+    SPINE --> VM
+    SPINE --> V1
+    SPINE --> DX
+
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2.5px
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+    classDef neutral fill:#ECEFF1,stroke:#455A64,color:#263238,stroke-width:1.5px
+
+    class SRC,SYN,TCK,MEM,EFF neutral
+    class SPINE zoneB
+    class V1,DX zoneA
+    class T1,T2A,T2B,VM zoneC

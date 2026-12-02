@@ -35,17 +35,21 @@ pub struct EufSolver {
 }
 
 impl EufSolver {
+    /// Creates an empty EUF congruence-closure solver.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Allocates and registers a fresh EUF term identifier.
+    /// Allocates and registers a fresh shared term identifier.
     pub fn new_term(&mut self) -> u32 {
         let id = self.uf.push();
         self.terms.insert(id);
         id
     }
 
+    /// Ensures `term` exists in the union-find structure and active term set.
     pub fn ensure_term(&mut self, term: u32) {
         while self.uf.len() <= term as usize {
             self.uf.push();
@@ -53,6 +57,7 @@ impl EufSolver {
         self.terms.insert(term);
     }
 
+    /// Interns or returns the existing term ID for application `func(args...)`.
     pub fn add_app(&mut self, func: u32, args: Vec<u32>) -> u32 {
         if let Some(&existing) = self.exact_apps.get(&(func, args.clone())) {
             return existing;
@@ -65,6 +70,8 @@ impl EufSolver {
         term
     }
 
+    /// Associates `term` with application `func(args...)` and propagates congruences.
+    /// Associates `term` with application `func(args...)` in the EUF theory.
     pub fn register_app(&mut self, term: u32, func: u32, args: Vec<u32>) {
         self.ensure_term(term);
         for &arg in &args {
@@ -75,16 +82,20 @@ impl EufSolver {
         self.propagate();
     }
 
+    /// Returns the canonical equivalence-class representative for `term`, registering it if needed.
     pub fn find(&mut self, term: u32) -> u32 {
         self.ensure_term(term);
         self.uf.find(term)
     }
 
+    /// Returns the canonical representative for `term` without path compression.
     #[must_use]
     pub fn find_immutable(&self, term: u32) -> u32 {
         self.uf.find_const(term)
     }
 
+    /// Asserts `a = b` and propagates resulting congruences.
+    /// Asserts equality `a = b` in the EUF theory.
     pub fn assert_eq(&mut self, a: u32, b: u32) {
         let (ra, rb) = (self.find(a), self.find(b));
         if ra != rb {
@@ -93,6 +104,8 @@ impl EufSolver {
         }
     }
 
+    /// Records a disequality constraint `a != b`.
+    /// Asserts disequality `a != b` in the EUF theory.
     pub fn assert_neq(&mut self, a: u32, b: u32) {
         self.ensure_term(a);
         self.ensure_term(b);
@@ -122,10 +135,12 @@ impl EufSolver {
         }
     }
 
+    /// Returns `true` iff `a` and `b` are currently in the same equivalence class.
     pub fn are_equal(&mut self, a: u32, b: u32) -> bool {
         self.find(a) == self.find(b)
     }
 
+    /// Checks satisfiability of all asserted equalities and disequalities.
     pub fn check_sat(&mut self) -> EufResult {
         self.propagate();
         for &(lhs, rhs) in &self.disequalities {
@@ -138,15 +153,18 @@ impl EufSolver {
         EufResult::Sat
     }
 
+    /// Returns the current canonical application signature table.
     #[must_use]
     pub fn signature_table(&self) -> &BTreeMap<AppSignature, u32> {
         &self.sig_table
     }
+    /// Returns a copy of all registered EUF term identifiers.
     #[must_use]
     pub fn terms(&self) -> BTreeSet<u32> {
         self.terms.clone()
     }
 
+    /// Groups all registered terms by their canonical equivalence-class representative.
     pub fn equivalence_classes(&mut self) -> BTreeMap<u32, Vec<u32>> {
         let mut classes: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for &t in &self.terms {
@@ -181,11 +199,13 @@ pub struct IdlSolver {
 }
 
 impl IdlSolver {
+    /// Creates an empty `QF_IDL` difference-logic solver.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Adds difference constraint `x - y <= bound` and returns its edge index.
     pub fn add_constraint(&mut self, x: u32, y: u32, bound: i128) -> usize {
         self.variables.insert(x);
         self.variables.insert(y);
@@ -194,19 +214,24 @@ impl IdlSolver {
         idx
     }
 
+    /// Adds `x <= y` (`x - y <= 0`) and returns its edge index.
     pub fn add_le(&mut self, x: u32, y: u32) -> usize {
         self.add_constraint(x, y, 0)
     }
+    /// Adds `x < y` (`x - y <= -1`) and returns its edge index.
     pub fn add_lt(&mut self, x: u32, y: u32) -> usize {
         self.add_constraint(x, y, -1)
     }
+    /// Adds `x == y` as paired `x <= y` and `y <= x` constraints.
     pub fn add_eq(&mut self, x: u32, y: u32) -> (usize, usize) {
         (self.add_constraint(x, y, 0), self.add_constraint(y, x, 0))
     }
+    /// Returns all asserted difference constraints in insertion order.
     #[must_use]
     pub fn constraints(&self) -> &[DiffConstraint] {
         &self.constraints
     }
+    /// Returns the set of all variables referenced by difference constraints.
     #[must_use]
     pub fn variables(&self) -> &BTreeSet<u32> {
         &self.variables
@@ -340,6 +365,7 @@ pub struct LinearInequality {
 }
 
 impl LinearInequality {
+    /// Constructs a GCD-normalized linear inequality `sum(a_i * x_i) <= rhs`.
     #[must_use]
     pub fn new(coeffs: BTreeMap<u32, i128>, rhs: i128) -> Self {
         let mut ineq = Self {
@@ -558,45 +584,58 @@ fn share_pairs(members: &[u32], mut emit: impl FnMut(u32, u32) -> bool) -> bool 
 }
 
 impl NelsonOppenCombiner {
+    /// Creates an empty Nelson-Oppen EUF + QF_IDL combiner.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
+    /// Returns a shared reference to the underlying EUF solver.
     #[must_use]
     pub fn euf(&self) -> &EufSolver {
         &self.euf
     }
+    /// Returns a mutable reference to the underlying EUF solver.
     pub fn euf_mut(&mut self) -> &mut EufSolver {
         &mut self.euf
     }
+    /// Returns a shared reference to the underlying QF_IDL solver.
     #[must_use]
     pub fn idl(&self) -> &IdlSolver {
         &self.idl
     }
+    /// Returns a mutable reference to the underlying QF_IDL solver.
     pub fn idl_mut(&mut self) -> &mut IdlSolver {
         &mut self.idl
     }
+    /// Allocates and registers a fresh shared term identifier.
     pub fn new_term(&mut self) -> u32 {
         self.euf.new_term()
     }
+    /// Interns or returns the existing term ID for application `func(args...)`.
     pub fn add_app(&mut self, func: u32, args: Vec<u32>) -> u32 {
         self.euf.add_app(func, args)
     }
+    /// Associates `term` with application `func(args...)` in the EUF theory.
     pub fn register_app(&mut self, term: u32, func: u32, args: Vec<u32>) {
         self.euf.register_app(term, func, args);
     }
+    /// Asserts equality `a = b` in the EUF theory.
     pub fn assert_eq(&mut self, a: u32, b: u32) {
         self.euf.assert_eq(a, b);
     }
+    /// Asserts disequality `a != b` in the EUF theory.
     pub fn assert_neq(&mut self, a: u32, b: u32) {
         self.euf.assert_neq(a, b);
     }
+    /// Asserts `x - y <= bound` in the QF_IDL theory.
     pub fn assert_diff(&mut self, x: u32, y: u32, bound: i128) -> usize {
         self.idl.add_constraint(x, y, bound)
     }
+    /// Asserts `x <= y` in the QF_IDL theory.
     pub fn assert_le(&mut self, x: u32, y: u32) -> usize {
         self.idl.add_le(x, y)
     }
+    /// Asserts `x < y` in the QF_IDL theory.
     pub fn assert_lt(&mut self, x: u32, y: u32) -> usize {
         self.idl.add_lt(x, y)
     }
@@ -675,242 +714,5 @@ impl NelsonOppenCombiner {
 // ---- Comprehensive Unit Tests ----
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ineq(terms: &[(u32, i128)], rhs: i128) -> LinearInequality {
-        LinearInequality::new(terms.iter().copied().collect(), rhs)
-    }
-
-    #[test]
-    fn euf_basic_congruence_unsat() {
-        let mut euf = EufSolver::new();
-        let (a, b) = (euf.new_term(), euf.new_term());
-        let (fa, fb) = (euf.add_app(100, vec![a]), euf.add_app(100, vec![b]));
-        euf.assert_eq(a, b);
-        euf.assert_neq(fa, fb);
-        assert_eq!(
-            euf.check_sat(),
-            EufResult::Unsat {
-                violated_disequality: (fa, fb)
-            }
-        );
-    }
-
-    #[test]
-    fn euf_nested_congruence_fixed_point() {
-        let mut euf = EufSolver::new();
-        let (a, b) = (euf.new_term(), euf.new_term());
-        let f3a = (0..3).fold(a, |acc, _| euf.add_app(1, vec![acc]));
-        let f3b = (0..3).fold(b, |acc, _| euf.add_app(1, vec![acc]));
-        euf.assert_neq(f3a, f3b);
-        assert_eq!(euf.check_sat(), EufResult::Sat);
-        euf.assert_eq(a, b);
-        assert_eq!(
-            euf.check_sat(),
-            EufResult::Unsat {
-                violated_disequality: (f3a, f3b)
-            }
-        );
-        assert!(euf.are_equal(f3a, f3b));
-    }
-
-    #[test]
-    fn euf_distinct_functions_remain_sat() {
-        let mut euf = EufSolver::new();
-        let (a, b) = (euf.new_term(), euf.new_term());
-        let (fa, gb) = (euf.add_app(1, vec![a]), euf.add_app(2, vec![b]));
-        euf.assert_eq(a, b);
-        euf.assert_neq(fa, gb);
-        assert_eq!(euf.check_sat(), EufResult::Sat);
-        assert!(!euf.are_equal(fa, gb));
-        assert_eq!(euf.signature_table().len(), 2);
-    }
-
-    #[test]
-    fn euf_multi_arity_congruence() {
-        let mut euf = EufSolver::new();
-        let (x1, y1, x2, y2) = (
-            euf.new_term(),
-            euf.new_term(),
-            euf.new_term(),
-            euf.new_term(),
-        );
-        let (hx, hy) = (euf.add_app(7, vec![x1, x2]), euf.add_app(7, vec![y1, y2]));
-        euf.assert_eq(x1, y1);
-        euf.assert_neq(hx, hy);
-        assert_eq!(euf.check_sat(), EufResult::Sat);
-        euf.assert_eq(x2, y2);
-        assert_eq!(
-            euf.check_sat(),
-            EufResult::Unsat {
-                violated_disequality: (hx, hy)
-            }
-        );
-    }
-
-    #[test]
-    fn idl_negative_cycle_unsat_core() {
-        let mut idl = IdlSolver::new();
-        let (c0, c1, c2) = (
-            idl.add_constraint(0, 1, 1),
-            idl.add_constraint(1, 2, 1),
-            idl.add_constraint(2, 0, -3),
-        );
-        let _unrelated = idl.add_constraint(10, 11, 5);
-        let IdlResult::Unsat(core) = idl.check_sat() else {
-            panic!("expected UNSAT");
-        };
-        assert_eq!(core.len(), 3);
-        assert_eq!(
-            core.iter().copied().collect::<BTreeSet<_>>(),
-            BTreeSet::from([c0, c1, c2])
-        );
-        assert!(
-            core.iter()
-                .map(|&i| idl.constraints()[i].bound)
-                .sum::<i128>()
-                < 0
-        );
-    }
-
-    #[test]
-    fn idl_sat_model_verifies_all_constraints() {
-        let mut idl = IdlSolver::new();
-        for (x, y, b) in [(0, 1, 3), (1, 2, -2), (2, 0, 0), (3, 0, 10)] {
-            idl.add_constraint(x, y, b);
-        }
-        let IdlResult::Sat(model) = idl.check_sat() else {
-            panic!("expected SAT");
-        };
-        for c in idl.constraints() {
-            assert!(model[&c.x] - model[&c.y] <= c.bound);
-        }
-    }
-
-    #[test]
-    fn idl_self_loop_negative_unsat() {
-        let mut idl = IdlSolver::new();
-        let c0 = idl.add_constraint(5, 5, -1);
-        assert_eq!(idl.check_sat(), IdlResult::Unsat(vec![c0]));
-    }
-
-    #[test]
-    fn idl_entailed_equality_transitive_chain() {
-        let mut idl = IdlSolver::new();
-        for (x, y) in [(1, 2), (2, 3), (3, 1), (4, 1)] {
-            idl.add_le(x, y);
-        }
-        let IdlResult::Sat(model) = idl.check_sat() else {
-            panic!("expected SAT");
-        };
-        assert_eq!(idl.entailed_equality_classes(&model), vec![vec![1, 2, 3]]);
-    }
-
-    #[test]
-    fn fourier_motzkin_unsat_system() {
-        let ineqs = [
-            ineq(&[(0, 1), (1, 1)], 1),
-            ineq(&[(0, -1), (1, 1)], 1),
-            ineq(&[(1, -1)], -2),
-        ];
-        assert_eq!(fourier_motzkin_sat(&ineqs, 64), FmResult::Unsat);
-    }
-
-    #[test]
-    fn fourier_motzkin_sat_system() {
-        let ineqs = [
-            ineq(&[(0, 2), (1, 3)], 12),
-            ineq(&[(0, -1), (1, 1)], 1),
-            ineq(&[(0, -1)], 0),
-            ineq(&[(1, -1)], 0),
-        ];
-        assert_eq!(fourier_motzkin_sat(&ineqs, 64), FmResult::Sat);
-    }
-
-    #[test]
-    fn fourier_motzkin_respects_budget_cap() {
-        let ineqs: Vec<_> = (1_u32..=3)
-            .flat_map(|i| {
-                [
-                    ineq(&[(0, 1), (i, 1)], 10),
-                    ineq(&[(0, -1), (i + 10, 1)], 10),
-                ]
-            })
-            .collect();
-        assert_eq!(fourier_motzkin_sat(&ineqs, 4), FmResult::BudgetExceeded);
-        assert_eq!(fourier_motzkin_sat(&ineqs, 64), FmResult::Sat);
-    }
-
-    #[test]
-    fn nelson_oppen_idl_to_euf_unsat() {
-        let mut no = NelsonOppenCombiner::new();
-        let (x, y) = (no.new_term(), no.new_term());
-        let (fx, fy) = (no.add_app(42, vec![x]), no.add_app(42, vec![y]));
-        no.assert_le(x, y);
-        no.assert_le(y, x);
-        no.assert_neq(fx, fy);
-        let NelsonOppenResult::UnsatEuf {
-            violated_disequality,
-            rounds,
-        } = no.check_sat()
-        else {
-            panic!("expected UnsatEuf");
-        };
-        assert_eq!(violated_disequality, (fx, fy));
-        assert!(rounds >= 2);
-    }
-
-    #[test]
-    fn nelson_oppen_euf_to_idl_unsat() {
-        let mut no = NelsonOppenCombiner::new();
-        let (a, b) = (no.new_term(), no.new_term());
-        let (fa, fb) = (no.add_app(7, vec![a]), no.add_app(7, vec![b]));
-        no.assert_eq(a, b);
-        no.assert_lt(fa, fb);
-        let NelsonOppenResult::UnsatIdl {
-            negative_cycle,
-            rounds,
-        } = no.check_sat()
-        else {
-            panic!("expected UnsatIdl");
-        };
-        assert!(!negative_cycle.is_empty());
-        assert_eq!(rounds, 1);
-    }
-
-    #[test]
-    fn nelson_oppen_multi_round_ping_pong_unsat() {
-        let mut no = NelsonOppenCombiner::new();
-        let (x, y, w) = (no.new_term(), no.new_term(), no.new_term());
-        let (fx, fy) = (no.add_app(1, vec![x]), no.add_app(1, vec![y]));
-        let (gfx, gw) = (no.add_app(2, vec![fx]), no.add_app(2, vec![w]));
-        for (l, r) in [(x, y), (y, x), (fx, w), (w, fy)] {
-            no.assert_le(l, r);
-        }
-        no.assert_neq(gfx, gw);
-        let NelsonOppenResult::UnsatEuf {
-            violated_disequality,
-            rounds,
-        } = no.check_sat()
-        else {
-            panic!("expected UnsatEuf");
-        };
-        assert_eq!(violated_disequality, (gfx, gw));
-        assert!(rounds >= 3);
-    }
-
-    #[test]
-    fn nelson_oppen_combined_sat() {
-        let mut no = NelsonOppenCombiner::new();
-        let (x, y) = (no.new_term(), no.new_term());
-        let (fx, fy) = (no.add_app(1, vec![x]), no.add_app(1, vec![y]));
-        no.assert_le(x, y);
-        no.assert_neq(fx, fy);
-        let NelsonOppenResult::Sat { idl_model, rounds } = no.check_sat() else {
-            panic!("expected Sat");
-        };
-        assert!(idl_model[&x] <= idl_model[&y]);
-        assert_eq!(rounds, 1);
-    }
-}
+#[path = "congruence_euf_arith_tests.rs"]
+mod tests;

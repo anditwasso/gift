@@ -1,11 +1,11 @@
-//! Real 0-`rustc` AArch64 (ARM64) machine-code emitter, `UpqModule` compiler,
+//! Direct AArch64 (ARM64) machine-code emitter, `UpqModule` compiler,
 //! and Linux AArch64 ELF64 binary emitter.
 //!
 //! Emits fixed-width 32-bit little-endian ARMv8-A instructions for Linux AArch64
 //! (`SVC #0`, `x8`) and macOS ARM64 (`SVC #0x80`, `x16`), including `_start`,
-//! `__gift_trap`, `__gift_print_i64`, and GPQ-SSA lowering from [`UpqModule`].
+//! `__gift_trap`, `__gift_print_i64`, and GPQ-SSA lowering from [`gift_ir::module::UpqModule`].
 //!
-//! Zero external crates; `#![forbid(unsafe_code)]` inherited from crate root.
+//! Zero external crates; `#![forbid(unsafe_code)]` inherited from crate root (`spec/05_DIRECT_IR_BACKENDS_AND_ABI.md`).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -188,10 +188,12 @@ impl A64Reg {
         Self::X6,
         Self::X7,
     ];
+    /// Constructs an AArch64 register from its low 5-bit architectural index.
     #[must_use]
     pub const fn from_index(idx: u8) -> Self {
         Self(idx & 0x1F)
     }
+    /// Returns the 5-bit architectural register encoding.
     #[must_use]
     pub const fn enc(self) -> u32 {
         (self.0 & 0x1F) as u32
@@ -215,6 +217,7 @@ pub enum A64Cond {
 }
 
 impl A64Cond {
+    /// Converts a GPQ-SSA [`CmpPred`] into the corresponding AArch64 condition code.
     #[must_use]
     pub const fn from_cmp_pred(pred: CmpPred) -> Self {
         match pred {
@@ -230,14 +233,17 @@ impl A64Cond {
             CmpPred::GeU => Self::Cs,
         }
     }
+    /// Returns the 4-bit architectural condition encoding.
     #[must_use]
     pub const fn enc(self) -> u32 {
         self as u32
     }
+    /// Returns the inverted 4-bit condition encoding (toggles bit 0).
     #[must_use]
     pub const fn invert_enc(self) -> u32 {
         (self as u32) ^ 1
     }
+    /// Returns the logical negation of this condition code.
     #[must_use]
     pub const fn invert(self) -> Self {
         match self {
@@ -253,6 +259,7 @@ impl A64Cond {
             Self::Le => Self::Gt,
         }
     }
+    /// Returns the equivalent condition code when comparison operands are swapped.
     #[must_use]
     pub const fn swap_operands(self) -> Self {
         match self {
@@ -318,55 +325,60 @@ pub struct A64Emitter {
 
 macro_rules! a64_emit_table {
     (mov_wide: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, rd: A64Reg, imm16: u16, hw: u8) { self.emit_mov_wide($op, rd, imm16, hw); })*
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, rd: A64Reg, imm16: u16, hw: u8) { self.emit_mov_wide($op, rd, imm16, hw); })*
     };
     (dp_reg: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, rd: A64Reg, rn: A64Reg, rm: A64Reg) { self.emit_dp_reg($op, rd, rn, rm); })*
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, rd: A64Reg, rn: A64Reg, rm: A64Reg) { self.emit_dp_reg($op, rd, rn, rm); })*
     };
     (imm12: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, rd: A64Reg, rn: A64Reg, imm12: u16) { self.emit_imm12($op, rd, rn, imm12); })*
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, rd: A64Reg, rn: A64Reg, imm12: u16) { self.emit_imm12($op, rd, rn, imm12); })*
     };
     (uoff8: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, rt: A64Reg, rn: A64Reg, byte_offset: u32) {
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, rt: A64Reg, rn: A64Reg, byte_offset: u32) {
             self.emit_imm12($op, rt, rn, ((byte_offset / 8) & 0xFFF) as u16);
         })*
     };
     (unscaled: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, rt: A64Reg, rn: A64Reg, simm9: i16) { self.emit_unscaled($op, rt, rn, simm9); })*
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, rt: A64Reg, rn: A64Reg, simm9: i16) { self.emit_unscaled($op, rt, rn, simm9); })*
     };
     (pair: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, rt1: A64Reg, rt2: A64Reg, rn: A64Reg, imm7: i8) { self.emit_pair($op, rt1, rt2, rn, imm7); })*
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, rt1: A64Reg, rt2: A64Reg, rn: A64Reg, imm7: i8) { self.emit_pair($op, rt1, rt2, rn, imm7); })*
     };
     (br26: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, target: A64Label) { self.emit_branch($op, target, BranchFixupKind::Imm26); })*
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, target: A64Label) { self.emit_branch($op, target, BranchFixupKind::Imm26); })*
     };
     (br19_reg: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, rt: A64Reg, target: A64Label) { self.emit_branch($op | rt.enc(), target, BranchFixupKind::Imm19); })*
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, rt: A64Reg, target: A64Label) { self.emit_branch($op | rt.enc(), target, BranchFixupKind::Imm19); })*
     };
     (sys: $($name:ident => $op:expr),* $(,)?) => {
-        $(pub fn $name(&mut self, imm16: u16) { self.emit_u32($op | (u32::from(imm16) << 5)); })*
+        $(#[doc = concat!("Emits AArch64 `", stringify!($name), "`.")] pub fn $name(&mut self, imm16: u16) { self.emit_u32($op | (u32::from(imm16) << 5)); })*
     };
 }
 
 impl A64Emitter {
     #[must_use]
+    /// Creates an empty AArch64 instruction buffer.
     pub fn new() -> Self {
         Self::default()
     }
     #[must_use]
+    /// Returns the current emitted byte offset.
     pub fn offset(&self) -> usize {
         self.code.len()
     }
 
+    /// Allocates a new unbound branch target label.
     pub fn new_label(&mut self) -> A64Label {
         let id = A64Label(self.labels.len() as u32);
         self.labels.push(None);
         id
     }
 
+    /// Binds `label` to the current instruction byte offset.
     pub fn bind_label(&mut self, label: A64Label) {
         self.labels[label.0 as usize] = Some(self.code.len());
     }
+    /// Appends a single little-endian 32-bit ARMv8-A instruction word.
     pub fn emit_u32(&mut self, word: u32) {
         self.code.extend_from_slice(&word.to_le_bytes());
     }
@@ -446,6 +458,7 @@ impl A64Emitter {
     a64_emit_table!(br19_reg: cbz => 0xB400_0000, cbnz => 0xB500_0000);
     a64_emit_table!(sys: svc => 0xD400_0001, brk => 0xD420_0000);
 
+    /// Emits a compact `MOVZ`/`MOVK` sequence loading 64-bit immediate `val` into `rd`.
     pub fn mov_imm64(&mut self, rd: A64Reg, val: u64) {
         self.movz(rd, (val & 0xFFFF) as u16, 0);
         for hw in 1u8..4 {
@@ -456,56 +469,70 @@ impl A64Emitter {
         }
     }
 
+    /// Emits a 64-bit register-to-register move (`ORR rd, XZR, rm`), eliding self-moves.
     pub fn mov_rr(&mut self, rd: A64Reg, rm: A64Reg) {
         if rd != rm {
             self.orr(rd, A64Reg::XZR, rm);
         }
     }
+    /// Emits `ADD rd, rn, #0` to transfer between general-purpose registers and `SP`.
     pub fn mov_sp(&mut self, rd: A64Reg, rn: A64Reg) {
         if rd != rn {
             self.add_imm(rd, rn, 0);
         }
     }
+    /// Emits `NEG rd, rm` (`SUB rd, XZR, rm`).
     pub fn neg(&mut self, rd: A64Reg, rm: A64Reg) {
         self.sub(rd, A64Reg::XZR, rm);
     }
+    /// Emits bitwise NOT (`MVN rd, rm` / `ORN rd, XZR, rm`).
     pub fn mvn(&mut self, rd: A64Reg, rm: A64Reg) {
         self.emit_dp_reg(0xAA20_0000, rd, A64Reg::XZR, rm);
     }
+    /// Emits `CMP rn, rm` (`SUBS XZR, rn, rm`) updating NZCV flags.
     pub fn cmp(&mut self, rn: A64Reg, rm: A64Reg) {
         self.emit_dp_reg(0xEB00_0000, A64Reg::XZR, rn, rm);
     }
+    /// Emits `CMP rn, #imm12` (`SUBS XZR, rn, #imm12`) updating NZCV flags.
     pub fn cmp_imm(&mut self, rn: A64Reg, imm12: u16) {
         self.emit_imm12(0xF100_0000, A64Reg::XZR, rn, imm12);
     }
+    /// Emits `CSET rd, cond` setting `rd` to `1` if `cond` holds and `0` otherwise.
     pub fn cset(&mut self, rd: A64Reg, cond: A64Cond) {
         self.emit_u32(0x9A9F_07E0 | (cond.invert_enc() << 12) | rd.enc());
     }
+    /// Emits a PC-relative conditional branch `B.<cond> target` with label fixup.
     pub fn b_cond(&mut self, cond: A64Cond, target: A64Label) {
         self.emit_branch(0x5400_0000 | cond.enc(), target, BranchFixupKind::Imm19);
     }
+    /// Emits `RET` returning to the address in link register `X30`.
     pub fn ret(&mut self) {
         self.emit_u32(OP_RET);
     }
+    /// Emits a 64-bit store from `rt` to the frame-pointer slot `[FP + disp]`.
     pub fn str_fp_slot(&mut self, rt: A64Reg, disp: i32) {
         self.emit_fp_slot(false, rt, disp);
     }
+    /// Emits a 64-bit load into `rt` from the frame-pointer slot `[FP + disp]`.
     pub fn ldr_fp_slot(&mut self, rt: A64Reg, disp: i32) {
         self.emit_fp_slot(true, rt, disp);
     }
 
+    /// Emits `MSUB rd, rn, rm, ra` computing `ra - (rn * rm)`.
     pub fn msub(&mut self, rd: A64Reg, rn: A64Reg, rm: A64Reg, ra: A64Reg) {
         self.emit_u32(
             0x9B00_8000 | (rm.enc() << 16) | (ra.enc() << 10) | (rn.enc() << 5) | rd.enc(),
         );
     }
 
+    /// Emits branchless conditional select `CSEL rd, rn, rm, cond`.
     pub fn csel(&mut self, rd: A64Reg, rn: A64Reg, rm: A64Reg, cond: A64Cond) {
         self.emit_u32(
             0x9A80_0000 | (rm.enc() << 16) | (cond.enc() << 12) | (rn.enc() << 5) | rd.enc(),
         );
     }
 
+    /// Emits stack-pointer subtraction `SUB SP, SP, #bytes` for frame allocation.
     pub fn sub_sp(&mut self, bytes: u32) {
         if bytes == 0 {
             return;
@@ -524,6 +551,7 @@ impl A64Emitter {
         self.emit_u32(0x9000_0000 | rd.enc());
     }
 
+    /// Emits an OS-specific supervisor call (`SVC #0` on Linux, `SVC #0x80` on macOS).
     pub fn emit_syscall(&mut self, os: A64TargetOs, linux_num: u16, macos_num: u16) {
         let (reg, num, svc_imm) = match os {
             A64TargetOs::Linux => (A64Reg::X8, linux_num, 0),
@@ -577,6 +605,11 @@ impl A64Emitter {
     }
 
     /// Resolves all PC-relative branch fixups and returns a [`CompiledA64`] image.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`A64Error::UnboundLabel`] if a branch targets an unbound label, or
+    /// [`A64Error::BranchOutOfRange`] if a branch displacement exceeds its instruction encoding.
     pub fn finish(
         mut self,
         mut entry_offset: usize,
@@ -613,7 +646,12 @@ impl A64Emitter {
     }
 }
 
-/// Compiles a complete [`UpqModule`] into executable AArch64 machine code for `os`.
+/// Compiles a complete [`gift_ir::module::UpqModule`] into executable AArch64 machine code for `os`.
+///
+/// # Errors
+///
+/// Returns [`A64Error`] if entry-point resolution fails, an arena fails validation, an
+/// opcode or predicate is unsupported, a frame overflows, or branch fixup resolution fails.
 pub fn compile_module_aarch64(
     module: &UpqModule,
     os: A64TargetOs,
@@ -748,6 +786,10 @@ pub fn emit_elf64_aarch64_from_image(image: &CompiledA64) -> Vec<u8> {
 }
 
 /// Compiles `module` for Linux AArch64 and emits a complete ELF64 (`EM_AARCH64`) binary.
+///
+/// # Errors
+///
+/// Propagates any [`A64Error`] returned by [`compile_module_aarch64`].
 pub fn emit_elf64_aarch64(module: &UpqModule) -> Result<Vec<u8>, A64Error> {
     Ok(emit_elf64_aarch64_from_image(&compile_module_aarch64(
         module,
@@ -1754,1414 +1796,5 @@ impl<'a> LowerCtx<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gift_ir::module::{CfgBuilder, IrFnSig, TY_BOOL, TY_I64, TY_UNIT};
-    use gift_ir::span::DebugSpan;
-    use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, TypeId, UnwindTier, UpqNode, ZoneTag};
-
-    fn read_u16_le(buf: &[u8], off: usize) -> u16 {
-        u16::from_le_bytes([buf[off], buf[off + 1]])
-    }
-    fn read_u64_le(buf: &[u8], off: usize) -> u64 {
-        u64::from_le_bytes(buf[off..off + 8].try_into().expect("8-byte slice"))
-    }
-    fn code_words(bytes: &[u8]) -> Vec<u32> {
-        bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|c| u32::from_le_bytes(*c))
-            .collect()
-    }
-
-    fn mk_meta(grade: MultGrade) -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            grade,
-            OperandEnc::Inline3,
-        )
-    }
-    fn meta_in() -> NodeMeta {
-        mk_meta(MultGrade::Unrestricted)
-    }
-    fn meta_ext() -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::ExtSlice,
-        )
-    }
-    fn pure_f() -> NodeFlags {
-        NodeFlags::EMPTY.with(NodeFlags::IS_PURE)
-    }
-    fn term_f() -> NodeFlags {
-        NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED)
-    }
-
-    fn mk_sig(fn_def_id: u64, name: &str, param_types: Vec<TypeId>, ret_type: TypeId) -> IrFnSig {
-        IrFnSig {
-            fn_def_id,
-            name: String::from(name),
-            param_count: param_types.len() as u32,
-            param_types,
-            ret_type,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: true,
-            declared_effects: Vec::new(),
-            unwind_tier: UnwindTier::NoUnwind,
-        }
-    }
-
-    fn emit_const(cfg: &mut CfgBuilder, val: u64, flags: NodeFlags) -> NodeId {
-        let node = UpqNode::with_imm64(
-            OpCode::ConstInt,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            flags,
-            val,
-            0,
-        );
-        cfg.emit(node, TY_I64, DebugSpan::DUMMY)
-    }
-
-    fn emit_op(
-        cfg: &mut CfgBuilder,
-        op: OpCode,
-        meta: NodeMeta,
-        flags: NodeFlags,
-        a: u32,
-        b: u32,
-        c: u32,
-        ty: TypeId,
-    ) -> NodeId {
-        cfg.emit(UpqNode::new(op, meta, flags, a, b, c), ty, DebugSpan::DUMMY)
-    }
-
-    fn emit_pure(cfg: &mut CfgBuilder, op: OpCode, a: u32, b: u32, c: u32, ty: TypeId) -> NodeId {
-        emit_op(cfg, op, meta_in(), pure_f(), a, b, c, ty)
-    }
-
-    fn emit_struct_new(cfg: &mut CfgBuilder, fields: &[u32]) -> NodeId {
-        let (off, len) = cfg.push_ext_operands(fields);
-        emit_op(
-            cfg,
-            OpCode::StructNew,
-            meta_ext(),
-            pure_f(),
-            off,
-            len,
-            0,
-            TY_I64,
-        )
-    }
-
-    fn emit_ret(cfg: &mut CfgBuilder, val: NodeId) {
-        emit_op(
-            cfg,
-            OpCode::Return,
-            meta_in(),
-            term_f(),
-            val.raw(),
-            0,
-            0,
-            TY_UNIT,
-        );
-    }
-
-    fn push_fn(
-        m: &mut UpqModule,
-        id: u64,
-        name: &str,
-        params: Vec<TypeId>,
-        ret: TypeId,
-        cfg: CfgBuilder,
-    ) {
-        m.fn_sigs.push(mk_sig(id, name, params, ret));
-        m.functions.push(cfg.finish(id, 1));
-    }
-
-    fn sample_const_module(val: u64) -> UpqModule {
-        let mut module = UpqModule::new("a64_const_test");
-        module.intern_default_types();
-        let mut cfg = CfgBuilder::new();
-        let entry = cfg.new_block();
-        cfg.switch_to_block(entry);
-        let c = emit_const(&mut cfg, val, pure_f());
-        emit_op(
-            &mut cfg,
-            OpCode::Return,
-            mk_meta(MultGrade::Zero),
-            term_f(),
-            c.raw(),
-            0,
-            0,
-            TY_UNIT,
-        );
-        push_fn(&mut module, 1, "main", Vec::new(), TY_I64, cfg);
-        module.entry_fn_id = Some(1);
-        module
-    }
-
-    #[test]
-    fn a64_emitter_exact_instruction_word_encodings() {
-        use A64Reg as R;
-        let mut asm = A64Emitter::new();
-        let lbl = asm.new_label();
-
-        asm.stp_pre(R::FP, R::LR, R::SP, -2);
-        asm.mov_sp(R::FP, R::SP);
-        asm.movz(R::X8, 93, 0);
-        asm.movk(R::X0, 0x1234, 1);
-        for f in [
-            A64Emitter::add,
-            A64Emitter::sub,
-            A64Emitter::mul,
-            A64Emitter::sdiv,
-        ] {
-            f(&mut asm, R::X0, R::X1, R::X2);
-        }
-        asm.msub(R::X3, R::X0, R::X2, R::X1);
-        for f in [
-            A64Emitter::and,
-            A64Emitter::orr,
-            A64Emitter::eor,
-            A64Emitter::lslv,
-            A64Emitter::lsrv,
-            A64Emitter::asrv,
-        ] {
-            f(&mut asm, R::X0, R::X1, R::X2);
-        }
-        asm.cmp(R::X1, R::X2);
-        asm.cset(R::X0, A64Cond::Eq);
-        asm.cset(R::X0, A64Cond::Lt);
-        asm.cbz(R::X0, lbl);
-        asm.svc(0);
-        asm.svc(0x80);
-        asm.ldp_post(R::FP, R::LR, R::SP, 2);
-        asm.bind_label(lbl);
-        asm.ret();
-
-        let img = asm
-            .finish(0, A64TargetOs::Linux)
-            .expect("branch fixups must resolve");
-        const EXPECTED: [u32; 23] = [
-            0xA9BF_7BFD,
-            0x9100_03FD,
-            0xD280_0BA8,
-            0xF2A2_4680,
-            0x8B02_0020,
-            0xCB02_0020,
-            0x9B02_7C20,
-            0x9AC2_0C20,
-            0x9B02_8403,
-            0x8A02_0020,
-            0xAA02_0020,
-            0xCA02_0020,
-            0x9AC2_2020,
-            0x9AC2_2420,
-            0x9AC2_2820,
-            0xEB02_003F,
-            0x9A9F_17E0,
-            0x9A9F_A7E0,
-            0xB400_0080,
-            0xD400_0001,
-            0xD400_1001,
-            0xA8C1_7BFD,
-            0xD65F_03C0,
-        ];
-        assert_eq!(code_words(&img.code), EXPECTED);
-    }
-
-    #[test]
-    fn elf64_aarch64_header_and_segments_are_valid() {
-        let elf = emit_elf64_aarch64(&sample_const_module(42))
-            .expect("AArch64 ELF64 emission must succeed");
-        let text_off = ELF64_A64_TEXT_FILE_OFFSET as usize;
-        assert!(elf.len() > text_off && (elf.len() - text_off).is_multiple_of(4));
-        assert_eq!(&elf[0..6], &[0x7F, b'E', b'L', b'F', 2, 1]);
-
-        for (off, exp) in [
-            (16, ET_EXEC),
-            (18, EM_AARCH64),
-            (52, ELF64_A64_EHDR_SIZE),
-            (54, ELF64_A64_PHDR_SIZE),
-            (56, 2),
-        ] {
-            assert_eq!(read_u16_le(&elf, off), exp);
-        }
-        let code_len = (elf.len() as u64) - ELF64_A64_TEXT_FILE_OFFSET;
-        for (off, exp) in [(64, PT_LOAD), (68, PF_R | PF_X)] {
-            assert_eq!(read_u32_le(&elf, off), exp);
-        }
-        for (off, exp) in [
-            (24, ELF64_A64_TEXT_VADDR),
-            (32, 64),
-            (72, ELF64_A64_TEXT_FILE_OFFSET),
-            (80, ELF64_A64_TEXT_VADDR),
-            (96, code_len),
-            (104, code_len),
-        ] {
-            assert_eq!(read_u64_le(&elf, off), exp);
-        }
-        assert_eq!(read_u32_le(&elf, text_off) >> 26, 0b100101);
-        assert_eq!(read_u32_le(&elf, text_off + 4), 0xD280_0BC8);
-        assert_eq!(read_u32_le(&elf, text_off + 8), 0xD400_0001);
-    }
-
-    #[test]
-    fn compile_module_aarch64_handles_macos_syscalls_arith_cmp_branch_and_print() {
-        let mut module = UpqModule::new("a64_full_test");
-        module.intern_default_types();
-        module
-            .fn_sigs
-            .push(mk_sig(100, "print_i64", vec![TY_I64], TY_UNIT));
-
-        let mut cfg = CfgBuilder::new();
-        let (b0, b_then, b_else) = (cfg.new_block(), cfg.new_block(), cfg.new_block());
-        cfg.switch_to_block(b0);
-        let (a, b) = (
-            emit_const(&mut cfg, 100, NodeFlags::EMPTY),
-            emit_const(&mut cfg, 7, NodeFlags::EMPTY),
-        );
-        let rem = emit_op(
-            &mut cfg,
-            OpCode::IRemS,
-            meta_in(),
-            NodeFlags::EMPTY,
-            a.raw(),
-            b.raw(),
-            0,
-            TY_I64,
-        );
-        let cmp = emit_op(
-            &mut cfg,
-            OpCode::ICmp,
-            meta_in(),
-            NodeFlags::EMPTY,
-            rem.raw(),
-            b.raw(),
-            CmpPred::LtS as u32,
-            TY_BOOL,
-        );
-        emit_op(
-            &mut cfg,
-            OpCode::Branch,
-            meta_in(),
-            term_f(),
-            cmp.raw(),
-            b_then.0,
-            b_else.0,
-            TY_UNIT,
-        );
-
-        cfg.switch_to_block(b_then);
-        emit_op(
-            &mut cfg,
-            OpCode::Call,
-            meta_in(),
-            NodeFlags::EMPTY,
-            100,
-            rem.raw(),
-            NodeId::NONE.raw(),
-            TY_UNIT,
-        );
-        emit_ret(&mut cfg, rem);
-        cfg.switch_to_block(b_else);
-        emit_ret(&mut cfg, b);
-
-        push_fn(&mut module, 1, "main", Vec::new(), TY_I64, cfg);
-        module.entry_fn_id = Some(1);
-
-        let compiled =
-            compile_module_aarch64(&module, A64TargetOs::MacOs).expect("macOS ARM64 compilation");
-        assert_eq!(compiled.entry_offset, 0);
-        assert_eq!(compiled.os, A64TargetOs::MacOs);
-        assert!(compiled.code.len().is_multiple_of(4));
-        assert_eq!(read_u32_le(&compiled.code, 0) >> 26, 0b100101);
-        assert_eq!(read_u32_le(&compiled.code, 4), 0xD280_0030);
-        assert_eq!(read_u32_le(&compiled.code, 8), 0xD400_1001);
-    }
-
-    #[test]
-    fn a64_pettis_hansen_cold_block_sinking_and_fallthrough_elision() {
-        let term_meta = mk_meta(MultGrade::Zero);
-        let mut cfg = CfgBuilder::new();
-        let (b0, b1_cold, b2_hot, b3_exit) = (
-            cfg.new_block(),
-            cfg.new_block(),
-            cfg.new_block(),
-            cfg.new_block(),
-        );
-
-        cfg.switch_to_block(b0);
-        let cond = emit_const(&mut cfg, 1, pure_f());
-        emit_op(
-            &mut cfg,
-            OpCode::Branch,
-            term_meta,
-            term_f(),
-            cond.raw(),
-            b2_hot.raw(),
-            b1_cold.raw(),
-            TY_UNIT,
-        );
-        cfg.add_edge(b0, b1_cold);
-        cfg.add_edge(b0, b2_hot);
-
-        cfg.switch_to_block(b1_cold);
-        emit_op(
-            &mut cfg,
-            OpCode::Trap,
-            term_meta,
-            term_f(),
-            0,
-            0,
-            0,
-            TY_UNIT,
-        );
-
-        cfg.switch_to_block(b2_hot);
-        let val = emit_const(&mut cfg, 42, pure_f());
-        emit_op(
-            &mut cfg,
-            OpCode::Jump,
-            term_meta,
-            term_f(),
-            b3_exit.raw(),
-            0,
-            0,
-            TY_UNIT,
-        );
-        cfg.add_edge(b2_hot, b3_exit);
-
-        cfg.switch_to_block(b3_exit);
-        emit_op(
-            &mut cfg,
-            OpCode::Return,
-            term_meta,
-            term_f(),
-            val.raw(),
-            0,
-            0,
-            TY_UNIT,
-        );
-
-        let ph_arena = cfg.finish(2, 1);
-        let layout = plan_pettis_hansen_layout(&ph_arena);
-        assert_eq!(layout.cold_blocks, vec![b1_cold.raw()]);
-        assert_eq!(
-            layout.ordered_blocks,
-            vec![b0.raw(), b2_hot.raw(), b3_exit.raw(), b1_cold.raw()]
-        );
-        assert!(layout.fallthrough_edges >= 2);
-
-        let mut ph_mod = UpqModule::new("a64_pettis_hansen_demo");
-        ph_mod.intern_default_types();
-        ph_mod.fn_sigs.push(mk_sig(2, "main", Vec::new(), TY_I64));
-        ph_mod.functions.push(ph_arena.clone());
-        ph_mod.entry_fn_id = Some(2);
-
-        let mut ph_asm = A64Emitter::new();
-        let (ph_fn_lbl, ph_print_lbl, ph_trap_lbl) =
-            (ph_asm.new_label(), ph_asm.new_label(), ph_asm.new_label());
-        let ph_fn_labels = BTreeMap::from([(2, ph_fn_lbl)]);
-        LowerCtx::new(
-            &mut ph_asm,
-            &ph_mod,
-            &ph_arena,
-            &ph_fn_labels,
-            ph_print_lbl,
-            ph_trap_lbl,
-        )
-        .lower_function(ph_fn_lbl)
-        .expect("AArch64 Pettis-Hansen lowering must succeed");
-
-        assert_eq!(ph_asm.fixups.len(), 1);
-        assert_eq!(ph_asm.fixups[0].kind, BranchFixupKind::Imm19);
-        ph_asm.bind_label(ph_print_lbl);
-        ph_asm.bind_label(ph_trap_lbl);
-        let ph_img = ph_asm
-            .finish(0, A64TargetOs::Linux)
-            .expect("AArch64 fixups must resolve");
-        let words = code_words(&ph_img.code);
-
-        assert!(
-            words.iter().all(|&w| (w >> 26) != 0b000101),
-            "redundant unconditional B jumps must be elided"
-        );
-        let hot_ret_pos = words
-            .iter()
-            .position(|&w| w == OP_RET)
-            .expect("hot RET must be emitted");
-        let cold_brk_pos = words
-            .iter()
-            .position(|&w| w == 0xD420_0020)
-            .expect("cold BRK #1 must be emitted");
-        assert!(cold_brk_pos > hot_ret_pos);
-    }
-
-    fn lower_single_fn_words(arena: UpqFunctionArena, param_types: Vec<TypeId>) -> Vec<u32> {
-        let fn_id = arena.fn_def_id;
-        let mut module = UpqModule::new("a64_opt_test");
-        module.intern_default_types();
-        module
-            .fn_sigs
-            .push(mk_sig(fn_id, "main", param_types, TY_I64));
-        module.functions.push(arena.clone());
-        module.entry_fn_id = Some(fn_id);
-
-        let mut asm = A64Emitter::new();
-        let (fn_lbl, print_lbl, trap_lbl) = (asm.new_label(), asm.new_label(), asm.new_label());
-        let fn_labels = BTreeMap::from([(fn_id, fn_lbl)]);
-        LowerCtx::new(&mut asm, &module, &arena, &fn_labels, print_lbl, trap_lbl)
-            .lower_function(fn_lbl)
-            .expect("AArch64 lowering must succeed");
-        asm.bind_label(print_lbl);
-        asm.bind_label(trap_lbl);
-        code_words(
-            &asm.finish(0, A64TargetOs::Linux)
-                .expect("AArch64 fixups must resolve")
-                .code,
-        )
-    }
-
-    #[test]
-    fn a64_fused_cmp_imm12_and_b_cond_elides_cset_cbnz_and_const() {
-        let mut cfg = CfgBuilder::new();
-        let (b0, b_then, b_else) = (cfg.new_block(), cfg.new_block(), cfg.new_block());
-        cfg.switch_to_block(b0);
-        let p0 = emit_pure(&mut cfg, OpCode::Param, 0, 0, 0, TY_I64);
-        let c10 = emit_const(&mut cfg, 10, pure_f());
-        let cmp = emit_pure(
-            &mut cfg,
-            OpCode::ICmp,
-            p0.raw(),
-            c10.raw(),
-            CmpPred::LtS as u32,
-            TY_BOOL,
-        );
-        emit_op(
-            &mut cfg,
-            OpCode::Branch,
-            meta_in(),
-            term_f(),
-            cmp.raw(),
-            b_then.raw(),
-            b_else.raw(),
-            TY_UNIT,
-        );
-        cfg.add_edge(b0, b_then);
-        cfg.add_edge(b0, b_else);
-
-        cfg.switch_to_block(b_then);
-        emit_ret(&mut cfg, p0);
-        cfg.switch_to_block(b_else);
-        let zero = emit_const(&mut cfg, 0, pure_f());
-        emit_ret(&mut cfg, zero);
-
-        let words = lower_single_fn_words(cfg.finish(3, 1), vec![TY_I64]);
-
-        // CMP X9, #10 => 0xF100_0000 | (10 << 10) | (9 << 5) | 31 = 0xF100_293F
-        let cmp_pos = words
-            .iter()
-            .position(|&w| w == 0xF100_293F)
-            .expect("fused CMP X9, #10 must be emitted");
-        let b_cond_word = words[cmp_pos + 1];
-        assert_eq!(
-            b_cond_word & 0xFF00_0010,
-            0x5400_0000,
-            "CMP #10 must be immediately followed by B.<cond>"
-        );
-        assert!(
-            [A64Cond::Lt.enc(), A64Cond::Ge.enc()].contains(&(b_cond_word & 0xF)),
-            "B.<cond> must test LT or inverted GE"
-        );
-        assert!(
-            words.iter().all(|&w| (w & 0xFFFF_0FE0) != 0x9A9F_07E0),
-            "CSET must be elided when ICmp is fused with Branch"
-        );
-        assert!(
-            words
-                .iter()
-                .all(|&w| (w >> 24) != 0xB4 && (w >> 24) != 0xB5),
-            "CBZ/CBNZ must be elided when ICmp is fused with Branch"
-        );
-        assert!(
-            !words.contains(&0xD280_0149),
-            "immediate-only constant #10 must not be materialized via MOVZ X9, #10"
-        );
-    }
-
-    #[test]
-    fn a64_imm12_alu_fusion_emits_sub_and_add_imm_without_movz() {
-        let mut cfg = CfgBuilder::new();
-        let entry = cfg.new_block();
-        cfg.switch_to_block(entry);
-        let p0 = emit_pure(&mut cfg, OpCode::Param, 0, 0, 0, TY_I64);
-        let c1 = emit_const(&mut cfg, 1, pure_f());
-        let sub = emit_pure(&mut cfg, OpCode::ISub, p0.raw(), c1.raw(), 0, TY_I64);
-        let c42 = emit_const(&mut cfg, 42, pure_f());
-        let add = emit_pure(&mut cfg, OpCode::IAdd, sub.raw(), c42.raw(), 0, TY_I64);
-        emit_ret(&mut cfg, add);
-
-        let words = lower_single_fn_words(cfg.finish(4, 1), vec![TY_I64]);
-
-        // SUB X9, X9, #1 => 0xD100_0529; ADD X9, X9, #42 => 0x9100_A929
-        assert!(
-            words.contains(&0xD100_0529),
-            "SUB X9, X9, #1 must be emitted directly"
-        );
-        assert!(
-            words.contains(&0x9100_A929),
-            "ADD X9, X9, #42 must be emitted directly"
-        );
-        assert!(
-            !words.contains(&0xD280_0029),
-            "MOVZ X9, #1 must be skipped for immediate-only constant"
-        );
-        assert!(
-            !words.contains(&0xD280_0549),
-            "MOVZ X9, #42 must be skipped for immediate-only constant"
-        );
-        assert!(
-            !words.contains(&0xCB0A_0129),
-            "register-register SUB X9, X9, X10 must not be emitted"
-        );
-        assert!(
-            !words.contains(&0x8B0A_0129),
-            "register-register ADD X9, X9, X10 must not be emitted"
-        );
-    }
-
-    #[test]
-    fn a64_peephole_skips_self_move_and_fallthrough_branch() {
-        use A64Reg as R;
-        let mut asm = A64Emitter::new();
-        let next = asm.new_label();
-
-        asm.mov_rr(R::X9, R::X9);
-        asm.mov_sp(R::SP, R::SP);
-        asm.mov_rr(R::X0, R::X1);
-        asm.b(next);
-        asm.bind_label(next);
-        asm.ret();
-
-        let img = asm
-            .finish(0, A64TargetOs::Linux)
-            .expect("peephole finish must succeed");
-        assert_eq!(code_words(&img.code), [0xAA01_03E0, OP_RET]);
-    }
-
-    /// Mirrors `gift-mk-mach-a64::verify_a64_stream` instruction invariants
-    /// (non-empty, non-zero encodings, no supervisor/debug traps, and optional CT div ban).
-    fn assert_mk_mach_a64_clean(words: &[u32], ct_mode: bool) {
-        const EXC_MASK: u32 = 0xFFE0_001F;
-        const EXC_TRAPS: [u32; 5] = [
-            0xD400_0001,
-            0xD400_0002,
-            0xD400_0003,
-            0xD420_0000,
-            0xD440_0000,
-        ];
-        const DIV_MASK: u32 = 0x7FE0_F800;
-        const DIV_PATTERN: u32 = 0x1AC0_0800;
-
-        assert!(
-            !words.is_empty(),
-            "AArch64 instruction stream must be non-empty"
-        );
-        for (idx, &word) in words.iter().enumerate() {
-            assert_ne!(word, 0, "illegal zero UDF word at instruction {idx}");
-            assert!(
-                !EXC_TRAPS.contains(&(word & EXC_MASK)),
-                "forbidden supervisor/debug trap {word:#010x} at instruction {idx}"
-            );
-            if ct_mode {
-                assert_ne!(
-                    word & DIV_MASK,
-                    DIV_PATTERN,
-                    "forbidden variable-latency div {word:#010x} at instruction {idx}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a64_branchless_csel_for_select_encoding_and_lowering() {
-        use A64Reg as R;
-        let mut asm = A64Emitter::new();
-        asm.cmp_imm(R::X9, 0);
-        asm.csel(R::X0, R::X1, R::X2, A64Cond::Ne);
-        asm.csel(R::X9, R::X10, R::X11, A64Cond::Ne);
-        asm.ret();
-        let img = asm
-            .finish(0, A64TargetOs::Linux)
-            .expect("CSEL emitter finish must succeed");
-        let direct_words = code_words(&img.code);
-        assert_eq!(
-            direct_words,
-            [0xF100_013F, 0x9A82_1020, 0x9A8B_1149, OP_RET]
-        );
-        assert_mk_mach_a64_clean(&direct_words, true);
-
-        let mut cfg = CfgBuilder::new();
-        let entry = cfg.new_block();
-        cfg.switch_to_block(entry);
-        let cond = emit_pure(&mut cfg, OpCode::Param, 0, 0, 0, TY_I64);
-        let t_val = emit_pure(&mut cfg, OpCode::Param, 1, 0, 0, TY_I64);
-        let f_val = emit_pure(&mut cfg, OpCode::Param, 2, 0, 0, TY_I64);
-        let sel = emit_pure(
-            &mut cfg,
-            OpCode::Select,
-            cond.raw(),
-            t_val.raw(),
-            f_val.raw(),
-            TY_I64,
-        );
-        emit_ret(&mut cfg, sel);
-
-        let words = lower_single_fn_words(cfg.finish(10, 1), vec![TY_I64, TY_I64, TY_I64]);
-        let cmp_pos = words
-            .iter()
-            .position(|&w| w == 0xF100_013F)
-            .expect("Select must emit CMP X9, #0");
-        assert_eq!(
-            words[cmp_pos + 1],
-            0x9A8B_1149,
-            "CMP X9, #0 must be immediately followed by CSEL X9, X10, X11, NE"
-        );
-        assert!(
-            words
-                .iter()
-                .all(|&w| (w >> 26) != 0b000101 && !matches!(w >> 24, 0x54 | 0xB4 | 0xB5)),
-            "branchless Select must emit zero branch instructions"
-        );
-        assert_mk_mach_a64_clean(&words, true);
-    }
-
-    #[test]
-    fn a64_tail_call_lowers_to_epilogue_restore_and_unconditional_b() {
-        let mut callee_cfg = CfgBuilder::new();
-        let cb = callee_cfg.new_block();
-        callee_cfg.switch_to_block(cb);
-        let cp0 = emit_pure(&mut callee_cfg, OpCode::Param, 0, 0, 0, TY_I64);
-        let c1 = emit_const(&mut callee_cfg, 1, pure_f());
-        let res = emit_pure(
-            &mut callee_cfg,
-            OpCode::IAdd,
-            cp0.raw(),
-            c1.raw(),
-            0,
-            TY_I64,
-        );
-        emit_ret(&mut callee_cfg, res);
-        let callee_arena = callee_cfg.finish(2, 1);
-
-        let mut caller_cfg = CfgBuilder::new();
-        let ce = caller_cfg.new_block();
-        caller_cfg.switch_to_block(ce);
-        let p0 = emit_pure(&mut caller_cfg, OpCode::Param, 0, 0, 0, TY_I64);
-        emit_op(
-            &mut caller_cfg,
-            OpCode::TailCall,
-            meta_in(),
-            term_f(),
-            2,
-            p0.raw(),
-            NodeId::NONE.raw(),
-            TY_I64,
-        );
-        let caller_arena = caller_cfg.finish(1, 1);
-
-        let mut module = UpqModule::new("a64_tailcall_test");
-        module.intern_default_types();
-        module.fn_sigs.push(mk_sig(1, "main", vec![TY_I64], TY_I64));
-        module.fn_sigs.push(mk_sig(2, "add1", vec![TY_I64], TY_I64));
-        module.functions.push(caller_arena.clone());
-        module.functions.push(callee_arena.clone());
-        module.entry_fn_id = Some(1);
-
-        let mut asm = A64Emitter::new();
-        let (caller_lbl, callee_lbl, print_lbl, trap_lbl) = (
-            asm.new_label(),
-            asm.new_label(),
-            asm.new_label(),
-            asm.new_label(),
-        );
-        let fn_labels = BTreeMap::from([(1, caller_lbl), (2, callee_lbl)]);
-
-        LowerCtx::new(
-            &mut asm,
-            &module,
-            &caller_arena,
-            &fn_labels,
-            print_lbl,
-            trap_lbl,
-        )
-        .lower_function(caller_lbl)
-        .expect("caller lowering must succeed");
-        let callee_byte_off = asm.offset();
-
-        LowerCtx::new(
-            &mut asm,
-            &module,
-            &callee_arena,
-            &fn_labels,
-            print_lbl,
-            trap_lbl,
-        )
-        .lower_function(callee_lbl)
-        .expect("callee lowering must succeed");
-
-        asm.bind_label(print_lbl);
-        asm.bind_label(trap_lbl);
-        let img = asm
-            .finish(0, A64TargetOs::Linux)
-            .expect("tail-call fixups must resolve");
-        let words = code_words(&img.code);
-        let callee_word_off = callee_byte_off / 4;
-        let caller_words = &words[..callee_word_off];
-
-        assert!(
-            caller_words.iter().all(|&w| (w >> 26) != 0b100101),
-            "TailCall must not emit BL"
-        );
-        let b_pos = caller_words
-            .iter()
-            .position(|&w| (w >> 26) == 0b000101)
-            .expect("TailCall must emit unconditional B");
-        assert!(b_pos >= 2, "B must be preceded by epilogue restore");
-        assert_eq!(
-            caller_words[b_pos - 2],
-            0x9100_03BF,
-            "MOV SP, FP must precede LDP"
-        );
-        assert_eq!(
-            caller_words[b_pos - 1],
-            0xA8C1_7BFD,
-            "LDP FP, LR, [SP], #16 must precede B"
-        );
-
-        let imm26 = (caller_words[b_pos] & 0x03FF_FFFF) as i32;
-        assert_eq!(
-            (b_pos as isize + ((imm26 << 6) >> 6) as isize) as usize,
-            callee_word_off
-        );
-        assert_mk_mach_a64_clean(&words, true);
-    }
-
-    #[test]
-    fn a64_leaf_frame_elision_skips_stp_ldp_and_preserves_non_leaf_frame() {
-        let mut leaf_cfg = CfgBuilder::new();
-        let lb = leaf_cfg.new_block();
-        leaf_cfg.switch_to_block(lb);
-        let lp0 = emit_pure(&mut leaf_cfg, OpCode::Param, 0, 0, 0, TY_I64);
-        let lp1 = emit_pure(&mut leaf_cfg, OpCode::Param, 1, 0, 0, TY_I64);
-        let sum = emit_pure(&mut leaf_cfg, OpCode::IAdd, lp0.raw(), lp1.raw(), 0, TY_I64);
-        emit_ret(&mut leaf_cfg, sum);
-        let leaf_words = lower_single_fn_words(leaf_cfg.finish(20, 1), vec![TY_I64, TY_I64]);
-
-        for forbidden in [0xA9BF_7BFD, 0xA8C1_7BFD, 0x9100_03FD, 0x9100_03BF] {
-            assert!(
-                !leaf_words.contains(&forbidden),
-                "leaf function must skip frame word {forbidden:#010x}"
-            );
-        }
-        assert!(
-            leaf_words.contains(&OP_RET),
-            "leaf function must return directly via RET"
-        );
-        assert_mk_mach_a64_clean(&leaf_words, true);
-
-        let mut spill_cfg = CfgBuilder::new();
-        let sb = spill_cfg.new_block();
-        spill_cfg.switch_to_block(sb);
-        let sp0 = emit_pure(&mut spill_cfg, OpCode::Param, 0, 0, 0, TY_I64);
-        let slot = emit_op(
-            &mut spill_cfg,
-            OpCode::StackSlot,
-            meta_in(),
-            NodeFlags::EMPTY,
-            0,
-            0,
-            0,
-            TY_I64,
-        );
-        emit_op(
-            &mut spill_cfg,
-            OpCode::Store,
-            meta_in(),
-            NodeFlags::EMPTY,
-            slot.raw(),
-            sp0.raw(),
-            0,
-            TY_UNIT,
-        );
-        let loaded = emit_op(
-            &mut spill_cfg,
-            OpCode::Load,
-            meta_in(),
-            NodeFlags::EMPTY,
-            slot.raw(),
-            0,
-            0,
-            TY_I64,
-        );
-        emit_ret(&mut spill_cfg, loaded);
-        let spill_words = lower_single_fn_words(spill_cfg.finish(21, 1), vec![TY_I64]);
-
-        assert!(
-            spill_words.contains(&0xA9BF_7BFD),
-            "stack-using function must emit STP x29, x30"
-        );
-        assert!(
-            spill_words.contains(&0xA8C1_7BFD),
-            "stack-using function must emit LDP x29, x30"
-        );
-        assert_mk_mach_a64_clean(&spill_words, true);
-    }
-
-    #[test]
-    fn a64_parallel_phi_swap_and_struct_bss_emit_cleanly() {
-        let mut m = UpqModule::new("a64_phi_struct");
-        m.intern_default_types();
-
-        let mut cfg = CfgBuilder::new();
-        let (b0, b1, b2) = (cfg.new_block(), cfg.new_block(), cfg.new_block());
-        for (s, d) in [(b0, b1), (b1, b1), (b1, b2)] {
-            cfg.add_edge(s, d);
-        }
-        cfg.switch_to_block(b0);
-        let (c1, c2, c0) = (
-            emit_const(&mut cfg, 10, pure_f()),
-            emit_const(&mut cfg, 20, pure_f()),
-            emit_const(&mut cfg, 0, pure_f()),
-        );
-        emit_op(
-            &mut cfg,
-            OpCode::Jump,
-            meta_in(),
-            term_f(),
-            b1.raw(),
-            0,
-            0,
-            TY_UNIT,
-        );
-
-        cfg.switch_to_block(b1);
-        let (o1, l1) = cfg.push_ext_operands(&[b0.raw(), c1.raw(), b1.raw(), 5]); // swapped phi_b
-        let phi_a = emit_op(
-            &mut cfg,
-            OpCode::Phi,
-            meta_ext(),
-            pure_f(),
-            o1,
-            l1,
-            0,
-            TY_I64,
-        );
-        let (o2, l2) = cfg.push_ext_operands(&[b0.raw(), c2.raw(), b1.raw(), phi_a.raw()]);
-        let phi_b = emit_op(
-            &mut cfg,
-            OpCode::Phi,
-            meta_ext(),
-            pure_f(),
-            o2,
-            l2,
-            0,
-            TY_I64,
-        );
-        emit_op(
-            &mut cfg,
-            OpCode::Branch,
-            meta_in(),
-            term_f(),
-            c0.raw(),
-            b1.raw(),
-            b2.raw(),
-            TY_UNIT,
-        );
-
-        cfg.switch_to_block(b2);
-        let st = emit_struct_new(&mut cfg, &[phi_a.raw(), phi_b.raw()]);
-        let p = emit_pure(&mut cfg, OpCode::StructProj, st.raw(), 1, 0, TY_I64);
-        emit_ret(&mut cfg, p);
-
-        push_fn(&mut m, 1, "main", Vec::new(), TY_I64, cfg);
-        m.entry_fn_id = Some(1);
-
-        let img = compile_module_aarch64(&m, A64TargetOs::Linux).expect("a64 compile");
-        assert_eq!(img.bss_fixups.len(), 1);
-        let elf = emit_elf64_aarch64_from_image(&img);
-        assert_eq!(
-            read_u16_le(&elf, 56),
-            3,
-            "a64 ELF64 with StructNew must emit 3 phdrs"
-        );
-    }
-
-    fn decode_adrp_page_delta(word: u32) -> i64 {
-        let immlo = ((word >> 29) & 0x3) as i64;
-        let immhi = ((word >> 5) & 0x7_FFFF) as i64;
-        (((immhi << 2) | immlo) << 43) >> 43
-    }
-
-    #[test]
-    fn a64_abi_sp_alignment_exit_group_and_callee_saved_invariants() {
-        let mut callee_cfg = CfgBuilder::new();
-        let cb = callee_cfg.new_block();
-        callee_cfg.switch_to_block(cb);
-        let p0 = emit_pure(&mut callee_cfg, OpCode::Param, 0, 0, 0, TY_I64);
-        let p8 = emit_pure(&mut callee_cfg, OpCode::Param, 8, 0, 0, TY_I64);
-        let sum = emit_pure(&mut callee_cfg, OpCode::IAdd, p0.raw(), p8.raw(), 0, TY_I64);
-        emit_ret(&mut callee_cfg, sum);
-
-        let mut main_cfg = CfgBuilder::new();
-        let mb = main_cfg.new_block();
-        main_cfg.switch_to_block(mb);
-        let arg_ids: Vec<u32> = (1..=9u64)
-            .map(|i| emit_const(&mut main_cfg, i, pure_f()).raw())
-            .collect();
-        let (ao, al) = main_cfg.push_ext_operands(&arg_ids);
-        let call = emit_op(
-            &mut main_cfg,
-            OpCode::Call,
-            meta_ext(),
-            NodeFlags::EMPTY,
-            2,
-            ao,
-            al,
-            TY_I64,
-        );
-        emit_ret(&mut main_cfg, call);
-
-        let mut m = UpqModule::new("a64_abi_invariants");
-        m.intern_default_types();
-        push_fn(&mut m, 1, "main", Vec::new(), TY_I64, main_cfg);
-        push_fn(&mut m, 2, "sum9", vec![TY_I64; 9], TY_I64, callee_cfg);
-        m.entry_fn_id = Some(1);
-
-        let elf = emit_elf64_aarch64(&m).expect("AArch64 ABI ELF64 emission");
-        let words = code_words(&elf[ELF64_A64_TEXT_FILE_OFFSET as usize..]);
-
-        assert_eq!(
-            words[1], 0xD280_0BC8,
-            "_start must load LINUX_A64_SYS_EXIT_GROUP (94) into X8"
-        );
-        assert_eq!(words[2], 0xD400_0001, "_start must execute SVC #0");
-
-        for &w in &words {
-            if (w & 0xFFC0_03FF) == 0xD100_03FF {
-                let imm12 = (w >> 10) & 0xFFF;
-                assert_eq!(
-                    imm12 % 16,
-                    0,
-                    "SUB SP, SP, #{imm12} violates 16-byte SP alignment"
-                );
-            }
-            let rd = w & 0x1F;
-            let is_branch_or_sys = matches!(w >> 26, 0b000101 | 0b100101)
-                || matches!(w >> 24, 0x54 | 0xB4 | 0xB5 | 0xD4 | 0xD6)
-                || matches!(w & 0xFFC0_0000, 0xF900_0000 | 0x3900_0000 | 0xA980_0000)
-                || (w & 0xFFE0_0C00) == 0xF800_0000;
-            if !is_branch_or_sys {
-                assert!(
-                    !(18..=28).contains(&rd),
-                    "word {w:#010x} writes callee-saved/platform register X{rd}"
-                );
-            }
-        }
-        let stp_count = words.iter().filter(|&&w| w == 0xA9BF_7BFD).count();
-        let ldp_count = words.iter().filter(|&&w| w == 0xA8C1_7BFD).count();
-        assert!(
-            stp_count >= 2 && ldp_count >= stp_count,
-            "STP/LDP FP,LR prologue/epilogue mismatch"
-        );
-    }
-
-    #[test]
-    fn a64_adrp_add_bss_relocation_math_exact() {
-        for &(pc_vaddr, bss_vaddr) in &[
-            (0x0040_1040u64, 0x0040_2000u64),
-            (0x0040_1FFCu64, 0x0040_2000u64),
-            (0x0040_1000u64, 0x0040_5000u64),
-            (0x0040_1234u64, 0x0050_0000u64),
-        ] {
-            let mut buf = (0x9000_0000u32 | A64Reg::X11.enc()).to_le_bytes();
-            patch_adrp_bss(&mut buf, 0, pc_vaddr, bss_vaddr);
-            let patched = u32::from_le_bytes(buf);
-            assert_eq!(patched & 0x9F00_001F, 0x9000_0000 | A64Reg::X11.enc());
-            let resolved = ((pc_vaddr & !0xFFF) as i64) + (decode_adrp_page_delta(patched) << 12);
-            assert_eq!(
-                resolved as u64, bss_vaddr,
-                "ADRP relocation mismatch for pc={pc_vaddr:#x} bss={bss_vaddr:#x}"
-            );
-        }
-    }
-
-    #[test]
-    fn a64_four_showcases_elf64_headers_relocations_and_ct_select() {
-        // Showcase 01: Payment Ledger (StructNew + StructProj + Assert + Call).
-        let s01 = {
-            let mut m = UpqModule::new("01_payment_ledger");
-            m.intern_default_types();
-            let mut tcfg = CfgBuilder::new();
-            let tb = tcfg.new_block();
-            tcfg.switch_to_block(tb);
-            let (led, amt) = (
-                emit_pure(&mut tcfg, OpCode::Param, 0, 0, 0, TY_I64),
-                emit_pure(&mut tcfg, OpCode::Param, 1, 0, 0, TY_I64),
-            );
-            let from_bal = emit_pure(&mut tcfg, OpCode::StructProj, led.raw(), 0, 0, TY_I64);
-            let to_bal = emit_pure(&mut tcfg, OpCode::StructProj, led.raw(), 1, 0, TY_I64);
-            let tot = emit_pure(&mut tcfg, OpCode::StructProj, led.raw(), 2, 0, TY_I64);
-            let ok = emit_pure(
-                &mut tcfg,
-                OpCode::ICmp,
-                from_bal.raw(),
-                amt.raw(),
-                CmpPred::GeS as u32,
-                TY_BOOL,
-            );
-            emit_op(
-                &mut tcfg,
-                OpCode::Assert,
-                meta_in(),
-                NodeFlags::EMPTY,
-                ok.raw(),
-                0,
-                0,
-                TY_UNIT,
-            );
-            let nf = emit_pure(
-                &mut tcfg,
-                OpCode::ISub,
-                from_bal.raw(),
-                amt.raw(),
-                0,
-                TY_I64,
-            );
-            let nt = emit_pure(&mut tcfg, OpCode::IAdd, to_bal.raw(), amt.raw(), 0, TY_I64);
-            let next = emit_struct_new(&mut tcfg, &[nf.raw(), nt.raw(), tot.raw()]);
-            emit_ret(&mut tcfg, next);
-            push_fn(&mut m, 2, "transfer", vec![TY_I64, TY_I64], TY_I64, tcfg);
-
-            let mut mcfg = CfgBuilder::new();
-            let mb = mcfg.new_block();
-            mcfg.switch_to_block(mb);
-            let (c1000, c250, c1250) = (
-                emit_const(&mut mcfg, 1000, pure_f()),
-                emit_const(&mut mcfg, 250, pure_f()),
-                emit_const(&mut mcfg, 1250, pure_f()),
-            );
-            let init = emit_struct_new(&mut mcfg, &[c1000.raw(), c250.raw(), c1250.raw()]);
-            let c150 = emit_const(&mut mcfg, 150, pure_f());
-            let settled = emit_op(
-                &mut mcfg,
-                OpCode::Call,
-                meta_in(),
-                NodeFlags::EMPTY,
-                2,
-                init.raw(),
-                c150.raw(),
-                TY_I64,
-            );
-            let out = emit_pure(&mut mcfg, OpCode::StructProj, settled.raw(), 1, 0, TY_I64);
-            emit_ret(&mut mcfg, out);
-            push_fn(&mut m, 1, "main", Vec::new(), TY_I64, mcfg);
-            m.entry_fn_id = Some(1);
-            m
-        };
-
-        // Showcase 02: Fib Compute (recursion + Branch + print_i64).
-        let s02 = {
-            let mut m = UpqModule::new("02_fib_compute");
-            m.intern_default_types();
-            m.fn_sigs
-                .push(mk_sig(100, "print_i64", vec![TY_I64], TY_UNIT));
-            let mut fcfg = CfgBuilder::new();
-            let (b0, b_base, b_rec) = (fcfg.new_block(), fcfg.new_block(), fcfg.new_block());
-            for d in [b_base, b_rec] {
-                fcfg.add_edge(b0, d);
-            }
-            fcfg.switch_to_block(b0);
-            let n = emit_pure(&mut fcfg, OpCode::Param, 0, 0, 0, TY_I64);
-            let c1 = emit_const(&mut fcfg, 1, pure_f());
-            let cmp = emit_pure(
-                &mut fcfg,
-                OpCode::ICmp,
-                n.raw(),
-                c1.raw(),
-                CmpPred::LeS as u32,
-                TY_BOOL,
-            );
-            emit_op(
-                &mut fcfg,
-                OpCode::Branch,
-                meta_in(),
-                term_f(),
-                cmp.raw(),
-                b_base.raw(),
-                b_rec.raw(),
-                TY_UNIT,
-            );
-            fcfg.switch_to_block(b_base);
-            emit_ret(&mut fcfg, n);
-            fcfg.switch_to_block(b_rec);
-            let c2 = emit_const(&mut fcfg, 2, pure_f());
-            let n1 = emit_pure(&mut fcfg, OpCode::ISub, n.raw(), c1.raw(), 0, TY_I64);
-            let n2 = emit_pure(&mut fcfg, OpCode::ISub, n.raw(), c2.raw(), 0, TY_I64);
-            let r1 = emit_op(
-                &mut fcfg,
-                OpCode::Call,
-                meta_in(),
-                NodeFlags::EMPTY,
-                2,
-                n1.raw(),
-                NodeId::NONE.raw(),
-                TY_I64,
-            );
-            let r2 = emit_op(
-                &mut fcfg,
-                OpCode::Call,
-                meta_in(),
-                NodeFlags::EMPTY,
-                2,
-                n2.raw(),
-                NodeId::NONE.raw(),
-                TY_I64,
-            );
-            let sum = emit_pure(&mut fcfg, OpCode::IAdd, r1.raw(), r2.raw(), 0, TY_I64);
-            emit_ret(&mut fcfg, sum);
-            push_fn(&mut m, 2, "fib", vec![TY_I64], TY_I64, fcfg);
-
-            let mut mcfg = CfgBuilder::new();
-            let mb = mcfg.new_block();
-            mcfg.switch_to_block(mb);
-            let c8 = emit_const(&mut mcfg, 8, pure_f());
-            let half = emit_op(
-                &mut mcfg,
-                OpCode::Call,
-                meta_in(),
-                NodeFlags::EMPTY,
-                2,
-                c8.raw(),
-                NodeId::NONE.raw(),
-                TY_I64,
-            );
-            let ans = emit_pure(&mut mcfg, OpCode::IAdd, half.raw(), half.raw(), 0, TY_I64);
-            emit_op(
-                &mut mcfg,
-                OpCode::Call,
-                meta_in(),
-                NodeFlags::EMPTY,
-                100,
-                ans.raw(),
-                NodeId::NONE.raw(),
-                TY_UNIT,
-            );
-            emit_ret(&mut mcfg, ans);
-            push_fn(&mut m, 1, "main", Vec::new(), TY_I64, mcfg);
-            m.entry_fn_id = Some(1);
-            m
-        };
-
-        // Showcase 03: Outcome4 Async (branchless arithmetic + ShrS + Assert).
-        let s03 = {
-            let mut m = UpqModule::new("03_outcome4_async");
-            m.intern_default_types();
-            let mut dcfg = CfgBuilder::new();
-            let db = dcfg.new_block();
-            dcfg.switch_to_block(db);
-            let (len, epoch) = (
-                emit_pure(&mut dcfg, OpCode::Param, 0, 0, 0, TY_I64),
-                emit_pure(&mut dcfg, OpCode::Param, 1, 0, 0, TY_I64),
-            );
-            let (c0, c63) = (
-                emit_const(&mut dcfg, 0, pure_f()),
-                emit_const(&mut dcfg, 63, pure_f()),
-            );
-            let pos = emit_pure(
-                &mut dcfg,
-                OpCode::ICmp,
-                epoch.raw(),
-                c0.raw(),
-                CmpPred::GtS as u32,
-                TY_BOOL,
-            );
-            emit_op(
-                &mut dcfg,
-                OpCode::Assert,
-                meta_in(),
-                NodeFlags::EMPTY,
-                pos.raw(),
-                0,
-                0,
-                TY_UNIT,
-            );
-            let neg_len = emit_pure(&mut dcfg, OpCode::ISub, c0.raw(), len.raw(), 0, TY_I64);
-            let sign = emit_pure(&mut dcfg, OpCode::ShrS, neg_len.raw(), c63.raw(), 0, TY_I64);
-            let is_ok = emit_pure(&mut dcfg, OpCode::ISub, c0.raw(), sign.raw(), 0, TY_I64);
-            let code = emit_pure(&mut dcfg, OpCode::IMul, is_ok.raw(), len.raw(), 0, TY_I64);
-            emit_ret(&mut dcfg, code);
-            push_fn(
-                &mut m,
-                2,
-                "dispatch_frame",
-                vec![TY_I64, TY_I64],
-                TY_I64,
-                dcfg,
-            );
-
-            let mut mcfg = CfgBuilder::new();
-            let mb = mcfg.new_block();
-            mcfg.switch_to_block(mb);
-            let (c64, c1) = (
-                emit_const(&mut mcfg, 64, pure_f()),
-                emit_const(&mut mcfg, 1, pure_f()),
-            );
-            let res = emit_op(
-                &mut mcfg,
-                OpCode::Call,
-                meta_in(),
-                NodeFlags::EMPTY,
-                2,
-                c64.raw(),
-                c1.raw(),
-                TY_I64,
-            );
-            emit_ret(&mut mcfg, res);
-            push_fn(&mut m, 1, "main", Vec::new(), TY_I64, mcfg);
-            m.entry_fn_id = Some(1);
-            m
-        };
-
-        // Showcase 04: CT MAC (StructNew + StructProj + BitXor + BitOr + CtSelect).
-        let s04 = {
-            let mut m = UpqModule::new("04_ct_mac");
-            m.intern_default_types();
-            let mut vcfg = CfgBuilder::new();
-            let vb = vcfg.new_block();
-            vcfg.switch_to_block(vb);
-            let (exp, act) = (
-                emit_pure(&mut vcfg, OpCode::Param, 0, 0, 0, TY_I64),
-                emit_pure(&mut vcfg, OpCode::Param, 1, 0, 0, TY_I64),
-            );
-            let e0 = emit_pure(&mut vcfg, OpCode::StructProj, exp.raw(), 0, 0, TY_I64);
-            let a0 = emit_pure(&mut vcfg, OpCode::StructProj, act.raw(), 0, 0, TY_I64);
-            let e1 = emit_pure(&mut vcfg, OpCode::StructProj, exp.raw(), 1, 0, TY_I64);
-            let a1 = emit_pure(&mut vcfg, OpCode::StructProj, act.raw(), 1, 0, TY_I64);
-            let d0 = emit_pure(&mut vcfg, OpCode::BitXor, e0.raw(), a0.raw(), 0, TY_I64);
-            let d1 = emit_pure(&mut vcfg, OpCode::BitXor, e1.raw(), a1.raw(), 0, TY_I64);
-            let diff = emit_pure(&mut vcfg, OpCode::BitOr, d0.raw(), d1.raw(), 0, TY_I64);
-            let (c0, c1) = (
-                emit_const(&mut vcfg, 0, pure_f()),
-                emit_const(&mut vcfg, 1, pure_f()),
-            );
-            let sel = emit_pure(
-                &mut vcfg,
-                OpCode::CtSelect,
-                diff.raw(),
-                c0.raw(),
-                c1.raw(),
-                TY_I64,
-            );
-            emit_ret(&mut vcfg, sel);
-            push_fn(
-                &mut m,
-                2,
-                "ct_verify_mac",
-                vec![TY_I64, TY_I64],
-                TY_I64,
-                vcfg,
-            );
-
-            let mut mcfg = CfgBuilder::new();
-            let mb = mcfg.new_block();
-            mcfg.switch_to_block(mb);
-            let (w0, w1) = (
-                emit_const(&mut mcfg, 101, pure_f()),
-                emit_const(&mut mcfg, 202, pure_f()),
-            );
-            let t_exp = emit_struct_new(&mut mcfg, &[w0.raw(), w1.raw()]);
-            let t_act = emit_struct_new(&mut mcfg, &[w0.raw(), w1.raw()]);
-            let ok = emit_op(
-                &mut mcfg,
-                OpCode::Call,
-                meta_in(),
-                NodeFlags::EMPTY,
-                2,
-                t_exp.raw(),
-                t_act.raw(),
-                TY_I64,
-            );
-            emit_ret(&mut mcfg, ok);
-            push_fn(&mut m, 1, "main", Vec::new(), TY_I64, mcfg);
-            m.entry_fn_id = Some(1);
-            m
-        };
-
-        for (name, module, expect_bss, expect_csel) in [
-            ("01_payment_ledger", s01, true, false),
-            ("02_fib_compute", s02, false, false),
-            ("03_outcome4_async", s03, false, false),
-            ("04_ct_mac", s04, true, true),
-        ] {
-            let img = compile_module_aarch64(&module, A64TargetOs::Linux)
-                .unwrap_or_else(|e| panic!("AArch64 compile failed for {name}: {e}"));
-            let elf = emit_elf64_aarch64_from_image(&img);
-            let text_off = ELF64_A64_TEXT_FILE_OFFSET as usize;
-            assert_eq!(&elf[0..4], b"\x7FELF", "{name}: ELF magic");
-            assert_eq!(read_u16_le(&elf, 16), ET_EXEC, "{name}: ET_EXEC");
-            assert_eq!(read_u16_le(&elf, 18), EM_AARCH64, "{name}: EM_AARCH64");
-            assert_eq!(
-                read_u64_le(&elf, 24),
-                ELF64_A64_TEXT_VADDR,
-                "{name}: e_entry"
-            );
-            assert_eq!(
-                read_u16_le(&elf, 56),
-                if expect_bss { 3 } else { 2 },
-                "{name}: e_phnum"
-            );
-            assert_eq!(
-                read_u32_le(&elf, text_off + 4),
-                0xD280_0BC8,
-                "{name}: SYS_exit_group=94"
-            );
-            assert_eq!(
-                read_u32_le(&elf, text_off + 8),
-                0xD400_0001,
-                "{name}: SVC #0"
-            );
-
-            let words = code_words(&elf[text_off..]);
-            if expect_bss {
-                assert!(
-                    !img.bss_fixups.is_empty(),
-                    "{name}: expected BSS ADRP fixups"
-                );
-                let bss_vaddr = read_u64_le(&elf, 64 + 56 + 16);
-                for &fix_off in &img.bss_fixups {
-                    let pc_vaddr = ELF64_A64_TEXT_VADDR + (fix_off as u64);
-                    let resolved = ((pc_vaddr & !0xFFF) as i64)
-                        + (decode_adrp_page_delta(read_u32_le(&elf, text_off + fix_off)) << 12);
-                    assert_eq!(
-                        resolved as u64, bss_vaddr,
-                        "{name}: ADRP relocation must target bss_vaddr"
-                    );
-                }
-            }
-            if expect_csel {
-                assert!(
-                    words.contains(&0x9A8B_1149),
-                    "{name}: expected branchless CSEL X9, X10, X11, NE"
-                );
-            }
-        }
-    }
-}
+#[path = "aarch64_tests.rs"]
+mod tests;

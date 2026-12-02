@@ -40,7 +40,7 @@
     "sorry": 0
   },
   "total_modules_indexed": 96,
-  "total_theorems_indexed": 1769,
+  "total_theorems_indexed": 1775,
   "modules": [
     {
       "path": "Audit/AxiomCheck.lean",
@@ -92,7 +92,7 @@
       "path": "Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean",
       "origin": "repo_94d27b90",
       "lines": 551,
-      "theorems": 25,
+      "theorems": 31,
       "sorry": 0,
       "sha256": "3ec240dc9e197c7e287fe7860d9419ad45bb0ed37ac1810a6cae98091946ef58"
     },

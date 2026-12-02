@@ -75,7 +75,7 @@ fn push_len_str(buf: &mut Vec<u8>, s: &str) {
     buf.push(0);
 }
 
-/// Generate a deterministic, zero-dependency SPDX 2.3 JSON SBOM.
+/// Generates a deterministic, zero-dependency SPDX 2.3 JSON SBOM.
 pub fn generate_spdx_json(root_name: &str, resolved: &BTreeMap<String, PackageSpec>) -> String {
     let mut ns_seed = b"GIFT-SPDX-2.3\0".to_vec();
     ns_seed.extend_from_slice(root_name.as_bytes());
@@ -151,7 +151,7 @@ pub fn generate_spdx_json(root_name: &str, resolved: &BTreeMap<String, PackageSp
     out
 }
 
-/// Generate a deterministic, zero-dependency CycloneDX 1.5 JSON SBOM.
+/// Generates a deterministic, zero-dependency CycloneDX 1.5 JSON SBOM.
 pub fn generate_cyclonedx_json(
     root_name: &str,
     resolved: &BTreeMap<String, PackageSpec>,
@@ -211,6 +211,7 @@ pub fn generate_cyclonedx_json(
     out
 }
 
+/// Offline sysroot manifest bound to a deterministic SHA-256 ABI key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SysrootManifest {
     pub version: String,
@@ -219,6 +220,7 @@ pub struct SysrootManifest {
     pub abi_key: [u8; 32],
 }
 
+/// Computes the domain-separated SHA-256 ABI key for an offline sysroot manifest.
 pub fn compute_sysroot_key(version: &str, target: &str, std_count: usize) -> [u8; 32] {
     let mut buf = b"GIFT-SYSROOT-V1\0".to_vec();
     push_len_str(&mut buf, version);
@@ -228,6 +230,7 @@ pub fn compute_sysroot_key(version: &str, target: &str, std_count: usize) -> [u8
 }
 
 impl SysrootManifest {
+    /// Constructs a [`SysrootManifest`] and binds its deterministic `abi_key`.
     pub fn new(version: impl Into<String>, target: impl Into<String>, std_count: usize) -> Self {
         let (version, target) = (version.into(), target.into());
         let abi_key = compute_sysroot_key(&version, &target, std_count);
@@ -238,11 +241,13 @@ impl SysrootManifest {
             abi_key,
         }
     }
+    /// Verifies that `self.abi_key` matches the recomputed sysroot ABI key.
     pub fn verify_key(&self) -> bool {
         self.abi_key == compute_sysroot_key(&self.version, &self.target, self.std_count)
     }
 }
 
+/// Signed publication receipt committing lockfile, SBOM, and DDC verification state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublishReceipt {
     pub pkg_name: String,
@@ -254,11 +259,13 @@ pub struct PublishReceipt {
 }
 
 impl PublishReceipt {
+    /// Returns `true` iff diverse double-compiling verification succeeded for this receipt.
     pub const fn is_publishable(&self) -> bool {
         self.ddc_ok
     }
 }
 
+/// Builds a domain-separated SHA-256 [`PublishReceipt`] binding lockfile, SBOM, and DDC state.
 pub fn build_publish_receipt(
     pkg_name: &str,
     version: SemVer,
@@ -284,6 +291,7 @@ pub fn build_publish_receipt(
     }
 }
 
+/// Result of GDPR point-in-time-recovery (PITR) scrub replay with post-shred Merkle root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PitrReplayResult {
     pub scrubbed_records: Vec<String>,
@@ -328,6 +336,7 @@ fn is_tombstoned(record: &str, tombstones: &BTreeSet<String>) -> bool {
             .is_some_and(|(prefix, _)| tombstones.contains(prefix))
 }
 
+/// Replays GDPR PITR scrubbing against `tombstones` and returns sorted records and their Merkle root.
 pub fn replay_pitr_scrub(
     records: &[String],
     tombstones: &BTreeSet<String>,
@@ -343,6 +352,7 @@ pub fn replay_pitr_scrub(
 }
 
 impl PitrReplayResult {
+    /// Replays PITR scrubbing and constructs a [`PitrReplayResult`] with the purged record count.
     pub fn from_replay(records: &[String], tombstones: &BTreeSet<String>) -> Self {
         let (scrubbed_records, post_shred_merkle_root) = replay_pitr_scrub(records, tombstones);
         let purged_count = records.len().saturating_sub(scrubbed_records.len());
@@ -354,6 +364,7 @@ impl PitrReplayResult {
     }
 }
 
+/// Recorded outcome of a single seeded chaos fault-injection scenario.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChaosScenarioOutcome {
     pub scenario: String,
@@ -362,6 +373,7 @@ pub struct ChaosScenarioOutcome {
     pub recovered: bool,
 }
 
+/// Aggregated summary and SHA-256 digest across a suite of chaos scenarios.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChaosSummary {
     pub total_scenarios: usize,
@@ -373,6 +385,7 @@ pub struct ChaosSummary {
 }
 
 impl ChaosSummary {
+    /// Aggregates [`ChaosScenarioOutcome`] entries into a deterministic [`ChaosSummary`] digest.
     pub fn from_outcomes(outcomes: &[ChaosScenarioOutcome]) -> Self {
         let (mut passed, mut failed, mut total_faults) = (0usize, 0usize, 0u64);
         let mut buf = b"GIFT-CHAOS-SUMMARY-V1\0".to_vec();
@@ -399,6 +412,7 @@ impl ChaosSummary {
     }
 }
 
+/// Single labeled gauge metric for Prometheus and OTLP telemetry export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TelemetryMetric {
     pub name: String,
@@ -407,6 +421,7 @@ pub struct TelemetryMetric {
     pub labels: BTreeMap<String, String>,
 }
 
+/// Dual-format telemetry bundle containing Prometheus exposition text and OTLP JSON.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TelemetryExport {
     pub service_name: String,
@@ -428,6 +443,7 @@ fn prom_escape_label(val: &str) -> String {
 }
 
 impl TelemetryExport {
+    /// Renders both Prometheus exposition text and OTLP JSON payloads for `metrics`.
     pub fn from_metrics(service_name: &str, metrics: &[TelemetryMetric]) -> Self {
         Self {
             service_name: service_name.to_string(),
@@ -436,6 +452,7 @@ impl TelemetryExport {
         }
     }
 
+    /// Renders `metrics` in Prometheus text exposition format (`HELP`, `TYPE`, and gauge lines).
     pub fn render_prometheus_text(metrics: &[TelemetryMetric]) -> String {
         let mut out = String::new();
         for m in metrics {
@@ -454,6 +471,7 @@ impl TelemetryExport {
         out
     }
 
+    /// Renders `metrics` in OpenTelemetry OTLP/JSON `resourceMetrics` format.
     pub fn render_otlp_json(service_name: &str, metrics: &[TelemetryMetric]) -> String {
         let mut out = format!(
             "{{\n  \"resourceMetrics\": [\n    {{\n      \"resource\": {{\n        \"attributes\": [\n          {{\n            \"key\": \"service.name\",\n            \"value\": {{ \"stringValue\": {} }}\n          }}\n        ]\n      }},\n      \"scopeMetrics\": [\n        {{\n          \"scope\": {{ \"name\": \"gift-ops-core\" }},\n          \"metrics\": [",
@@ -489,6 +507,7 @@ impl TelemetryExport {
     }
 }
 
+/// Percentile latency calibration summary in nanoseconds for a benchmark sample set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CalibrationReport {
     pub benchmark_name: String,
@@ -511,6 +530,7 @@ fn nearest_rank_percentile(sorted: &[u64], pct: usize) -> u64 {
 }
 
 impl CalibrationReport {
+    /// Computes min, p50, p95, p99, max, and mean nanosecond latencies from `samples_ns`.
     pub fn from_samples(benchmark_name: &str, samples_ns: &[u64]) -> Option<Self> {
         if samples_ns.is_empty() {
             return None;
@@ -532,192 +552,8 @@ impl CalibrationReport {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_resolved() -> BTreeMap<String, PackageSpec> {
-        BTreeMap::from([
-            (
-                "http".to_string(),
-                PackageSpec {
-                    name: "http".into(),
-                    version: SemVer::new(1, 2, 3),
-                    source_hash: [0xab; 32],
-                    deps: vec![("json".into(), SemVer::new(1, 0, 0))],
-                    declared_effects: BTreeSet::from(["port Clock".into(), "port Net".into()]),
-                },
-            ),
-            (
-                "json".to_string(),
-                PackageSpec {
-                    name: "json".into(),
-                    version: SemVer::new(1, 0, 0),
-                    source_hash: [0xcd; 32],
-                    deps: vec![],
-                    declared_effects: BTreeSet::new(),
-                },
-            ),
-        ])
-    }
-
-    #[test]
-    fn spdx_2_3_json_contains_hashes_purls_effects_and_edges() {
-        let resolved = sample_resolved();
-        let spdx = generate_spdx_json("demo-app", &resolved);
-        for s in [
-            "\"spdxVersion\": \"SPDX-2.3\"",
-            "\"name\": \"demo-app\"",
-            "pkg:gift/http@1.2.3",
-            "pkg:gift/json@1.0.0",
-            "\"gift:declared_effects\": [\"port Clock\", \"port Net\"]",
-            "\"relationshipType\": \"DEPENDS_ON\"",
-        ] {
-            assert!(spdx.contains(s));
-        }
-        assert!(spdx.contains(&"ab".repeat(32)) && spdx.contains(&"cd".repeat(32)));
-        assert_eq!(spdx, generate_spdx_json("demo-app", &resolved));
-    }
-
-    #[test]
-    fn cyclonedx_1_5_json_contains_hashes_purls_effects_and_dependencies() {
-        let resolved = sample_resolved();
-        let cdx = generate_cyclonedx_json("demo-app", &resolved);
-        for s in [
-            "\"bomFormat\": \"CycloneDX\"",
-            "\"specVersion\": \"1.5\"",
-            "\"purl\": \"pkg:gift/http@1.2.3\"",
-            "\"purl\": \"pkg:gift/json@1.0.0\"",
-            "\"alg\": \"SHA-256\"",
-            "\"name\": \"gift:declared_effects\"",
-            "\"value\": \"port Clock,port Net\"",
-            "\"dependsOn\": [\"pkg:gift/json@1.0.0\"]",
-        ] {
-            assert!(cdx.contains(s));
-        }
-        assert!(cdx.contains(&"ab".repeat(32)));
-        assert_eq!(cdx, generate_cyclonedx_json("demo-app", &resolved));
-    }
-
-    #[test]
-    fn sysroot_manifest_key_is_deterministic_and_sensitive_to_inputs() {
-        let m1 = SysrootManifest::new("0.2.0", "x86_64-unknown-linux-gnu", 58);
-        assert!(m1.verify_key());
-        assert_eq!(
-            m1.abi_key,
-            compute_sysroot_key("0.2.0", "x86_64-unknown-linux-gnu", 58)
-        );
-        assert_ne!(
-            m1.abi_key,
-            compute_sysroot_key("0.2.0", "aarch64-unknown-linux-gnu", 58)
-        );
-        assert_ne!(
-            m1.abi_key,
-            compute_sysroot_key("0.2.0", "x86_64-unknown-linux-gnu", 59)
-        );
-    }
-
-    #[test]
-    fn publish_receipt_binds_all_fields_and_gates_on_ddc() {
-        let (lock, sbom) = (sha256(b"lock"), sha256(b"sbom"));
-        let ok = build_publish_receipt("http", SemVer::new(1, 2, 3), lock, sbom, true);
-        let bad = build_publish_receipt("http", SemVer::new(1, 2, 3), lock, sbom, false);
-        assert!(ok.is_publishable() && !bad.is_publishable());
-        assert_ne!(ok.receipt_digest, bad.receipt_digest);
-    }
-
-    #[test]
-    fn pitr_scrub_replay_purges_tombstones_sorts_and_computes_merkle_root() {
-        let records = ["u3:order-9", "u1:order-1", "u2:order-5", "u2"].map(String::from);
-        let tombstones = BTreeSet::from(["u2".to_string()]);
-        let (scrubbed, root) = replay_pitr_scrub(&records, &tombstones);
-        assert_eq!(
-            scrubbed,
-            vec!["u1:order-1".to_string(), "u3:order-9".to_string()]
-        );
-        let res = PitrReplayResult::from_replay(&records, &tombstones);
-        assert_eq!(
-            (
-                res.scrubbed_records,
-                res.post_shred_merkle_root,
-                res.purged_count
-            ),
-            (scrubbed, root, 2)
-        );
-        let (empty, empty_root) = replay_pitr_scrub(&["u2".to_string()], &tombstones);
-        assert!(empty.is_empty() && empty_root != root);
-    }
-
-    #[test]
-    fn chaos_summary_aggregates_outcomes_and_faults() {
-        let outcomes = [
-            ChaosScenarioOutcome {
-                scenario: "disk-full".into(),
-                seed: 42,
-                injected_faults: 3,
-                recovered: true,
-            },
-            ChaosScenarioOutcome {
-                scenario: "net-partition".into(),
-                seed: 99,
-                injected_faults: 5,
-                recovered: false,
-            },
-        ];
-        let s = ChaosSummary::from_outcomes(&outcomes);
-        assert_eq!(
-            (
-                s.total_scenarios,
-                s.passed_scenarios,
-                s.failed_scenarios,
-                s.total_injected_faults,
-                s.all_recovered
-            ),
-            (2, 1, 1, 8, false)
-        );
-    }
-
-    #[test]
-    fn telemetry_export_renders_prometheus_and_otlp_json() {
-        let metrics = [TelemetryMetric {
-            name: "gift_vm_steps_total".into(),
-            help: "Total VM steps executed".into(),
-            value: 1024,
-            labels: BTreeMap::from([("lane".into(), "reference-vm".into())]),
-        }];
-        let e = TelemetryExport::from_metrics("gift-ops", &metrics);
-        assert!(e.prometheus_text.contains("# HELP gift_vm_steps_total"));
-        assert!(
-            e.prometheus_text
-                .contains("# TYPE gift_vm_steps_total gauge")
-        );
-        assert!(
-            e.prometheus_text
-                .contains("gift_vm_steps_total{lane=\"reference-vm\"} 1024")
-        );
-        assert!(
-            e.otlp_json.contains("\"resourceMetrics\"")
-                && e.otlp_json.contains("\"stringValue\": \"gift-ops\"")
-                && e.otlp_json.contains("\"asInt\": \"1024\"")
-        );
-    }
-
-    #[test]
-    fn calibration_report_computes_p50_p95_p99_ns() {
-        assert!(CalibrationReport::from_samples("empty", &[]).is_none());
-        let samples: Vec<u64> = (1..=100).rev().collect();
-        let r = CalibrationReport::from_samples("verify_step", &samples).unwrap();
-        assert_eq!(r.benchmark_name, "verify_step");
-        assert_eq!(
-            (
-                r.sample_count,
-                r.min_ns,
-                r.p50_ns,
-                r.p95_ns,
-                r.p99_ns,
-                r.max_ns,
-                r.mean_ns
-            ),
-            (100, 1, 50, 95, 99, 100, 50)
-        );
-    }
-}
+#[path = "sre_ops_p1_tests.rs"]
+mod tests_p1;
+#[cfg(test)]
+#[path = "sre_ops_p2_tests.rs"]
+mod tests_p2;

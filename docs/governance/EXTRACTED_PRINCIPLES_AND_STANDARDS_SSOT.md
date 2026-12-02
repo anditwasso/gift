@@ -204,4 +204,4 @@ All `16` direct external crates are confined strictly to Wall 1 and gated behind
 | `verify_script` | `scripts/verify_v02_world_standard.py` |
 | `docs_sync_command` | `just docs-sync` |
 | `docs_check_command` | `just docs-check` |
-| `sync_command` | `just wave0-gate` |
+| `sync_command` | `just gates` (full suite: `just check clippy test docs-check proofs`) |

@@ -288,7 +288,7 @@ consumers = [
 ]
 forbid_outside_owner_regex = [
   '(?m)^\|\s*(?:Microkernel )?Crate\s*\|\s*Path\s*\|.*Measured SLOC',
-  '(?m)^##+\s+.*Star-11 27-Crate Workspace Map',
+  '(?m)^##+\s+.*Gift Workspace 27-Crate Map',
   '(?m)^\|\s*`gift-ir`\s*\|\s*\[`crates/gift-ir/Cargo\.toml`',
 ]
 

@@ -78,6 +78,93 @@ const BINOP_TABLE: &[(OpCode, BinOpFn)] = &[
     }),
 ];
 
+/// Typed scalar and `.rodata` slice value representation for [`UpqVm`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VmTypedValue {
+    /// Signed 8-bit integer.
+    I8(i8),
+    /// Signed 16-bit integer.
+    I16(i16),
+    /// Signed 32-bit integer.
+    I32(i32),
+    /// Signed 64-bit integer.
+    I64(i64),
+    /// Signed 128-bit integer.
+    I128(i128),
+    /// Unsigned 8-bit integer.
+    U8(u8),
+    /// Unsigned 16-bit integer.
+    U16(u16),
+    /// Unsigned 32-bit integer.
+    U32(u32),
+    /// Unsigned 64-bit integer.
+    U64(u64),
+    /// Unsigned 128-bit integer.
+    U128(u128),
+    /// IEEE 754-2019 binary32 floating-point scalar.
+    F32(f32),
+    /// IEEE 754-2019 binary64 floating-point scalar.
+    F64(f64),
+    /// Boolean scalar.
+    Bool(bool),
+    /// Read-only `.rodata` byte-slice descriptor (`offset..offset + len`).
+    RodataSlice {
+        /// Byte offset into the module's `.rodata` buffer.
+        offset: u32,
+        /// Byte length of the slice.
+        len: u32,
+    },
+}
+
+impl VmTypedValue {
+    /// Canonical quiet NaN bit pattern for IEEE 754-2019 `F32`.
+    pub const CANONICAL_QNAN_F32_BITS: u32 = 0x7FC0_0000;
+    /// Canonical quiet NaN bit pattern for IEEE 754-2019 `F64`.
+    pub const CANONICAL_QNAN_F64_BITS: u64 = 0x7FF8_0000_0000_0000;
+
+    /// Constructs a [`Self::F32`], normalizing any NaN payload to canonical quiet NaN.
+    #[must_use]
+    pub fn canonical_f32(v: f32) -> Self {
+        if v.is_nan() {
+            Self::F32(f32::from_bits(Self::CANONICAL_QNAN_F32_BITS))
+        } else {
+            Self::F32(v)
+        }
+    }
+
+    /// Constructs a [`Self::F64`], normalizing any NaN payload to canonical quiet NaN.
+    #[must_use]
+    pub fn canonical_f64(v: f64) -> Self {
+        if v.is_nan() {
+            Self::F64(f64::from_bits(Self::CANONICAL_QNAN_F64_BITS))
+        } else {
+            Self::F64(v)
+        }
+    }
+
+    /// Converts an integer or boolean [`VmTypedValue`] losslessly into `i64`.
+    ///
+    /// # Errors
+    /// Returns [`VmError::IntOverflow`] if an `I128`, `U64`, or `U128` value exceeds the
+    /// signed `i64` range, or [`VmError::Trap`] if invoked on `F32`, `F64`, or `RodataSlice`.
+    pub fn to_i64_checked(&self) -> Result<i64, VmError> {
+        match *self {
+            Self::I8(v) => Ok(i64::from(v)),
+            Self::I16(v) => Ok(i64::from(v)),
+            Self::I32(v) => Ok(i64::from(v)),
+            Self::I64(v) => Ok(v),
+            Self::I128(v) => i64::try_from(v).map_err(|_| VmError::IntOverflow),
+            Self::U8(v) => Ok(i64::from(v)),
+            Self::U16(v) => Ok(i64::from(v)),
+            Self::U32(v) => Ok(i64::from(v)),
+            Self::U64(v) => i64::try_from(v).map_err(|_| VmError::IntOverflow),
+            Self::U128(v) => i64::try_from(v).map_err(|_| VmError::IntOverflow),
+            Self::Bool(b) => Ok(i64::from(b)),
+            Self::F32(_) | Self::F64(_) | Self::RodataSlice { .. } => Err(VmError::Trap(u16::MAX)),
+        }
+    }
+}
+
 /// Deterministic execution result returned by [`UpqVm::run_module`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VmRunResult {
@@ -199,12 +286,21 @@ impl RuntimeHost {
     }
 
     /// Executes `module`'s entry function with this host attached for OS effect dispatch.
+    ///
+    /// # Errors
+    /// Returns [`VmError`] if the entry function is missing, a capability check fails,
+    /// checked arithmetic overflows or divides by zero, the step budget is exceeded, or a
+    /// runtime trap occurs.
     pub fn run_module(&mut self, module: &UpqModule) -> Result<VmRunResult, VmError> {
         let vm = self.vm.clone();
         vm.run_module_with_host(module, self)
     }
 
     /// Executes an explicit `fn_def_id` in `module` with this host attached.
+    ///
+    /// # Errors
+    /// Returns [`VmError::EntryNotFound`] if `fn_def_id` is absent, or any [`VmError`]
+    /// raised during execution.
     pub fn run_function(
         &mut self,
         module: &UpqModule,
@@ -216,6 +312,9 @@ impl RuntimeHost {
     }
 
     /// Allocates an 8-byte slot in `self.arena` and stores `value` in little-endian form.
+    ///
+    /// # Errors
+    /// Returns [`ArenaError`] if the arena byte quota is exceeded or the write fails.
     pub fn alloc_and_store_i64(
         &mut self,
         value: i64,
@@ -227,11 +326,18 @@ impl RuntimeHost {
     }
 
     /// Reads an `i64` stored at offset `0` in `self.arena`.
+    ///
+    /// # Errors
+    /// Returns [`ArenaError`] if `handle` is stale, invalid, or shorter than 8 bytes.
     pub fn read_i64(&self, handle: ArenaHandle) -> Result<i64, ArenaError> {
         self.arena.read_i64(handle, 0)
     }
 
     /// Executes `module` on this host and stores its `exit_value` in `self.arena`.
+    ///
+    /// # Errors
+    /// Returns [`VmError`] if module execution fails, or [`VmError::Trap`] if storing the
+    /// result into `self.arena` exceeds the arena quota.
     pub fn run_module_into_arena(
         &mut self,
         module: &UpqModule,
@@ -246,6 +352,10 @@ impl RuntimeHost {
 
     /// Executes `module` on this host and atomically persists its output under `rel_path`
     /// inside `self.os`'s sandbox root.
+    ///
+    /// # Errors
+    /// Returns [`VmError`] if module execution fails, filesystem capability is denied, or
+    /// atomic persistence inside `self.os`'s sandbox fails.
     pub fn run_module_and_persist(
         &mut self,
         module: &UpqModule,
@@ -267,6 +377,10 @@ impl RuntimeHost {
     ///
     /// Consumes cooperative fuel proportional to executed VM instructions (`steps.max(1)`)
     /// and maps [`VmRunResult`] / [`VmError`] onto the 4-way [`TaskOutcome`] lattice.
+    ///
+    /// # Errors
+    /// Returns [`SchedError`] if `nursery_id` is invalid, closed, or the scheduler task
+    /// limit is exceeded.
     pub fn spawn_vm_task(
         &mut self,
         nursery_id: NurseryId,
@@ -375,12 +489,20 @@ impl UpqVm {
     }
 
     /// Executes `module`'s entry function (`entry_fn_id`, falling back to `"main"`).
+    ///
+    /// # Errors
+    /// Returns [`VmError::EntryNotFound`] if no entry function exists, or any [`VmError`]
+    /// encountered during execution.
     pub fn run_module(&self, module: &UpqModule) -> Result<VmRunResult, VmError> {
         let entry = resolve_entry(module)?;
         self.run_arena(module, entry, &[], None)
     }
 
     /// Executes `module`'s entry function with a [`RuntimeHost`] attached for OS effect dispatch.
+    ///
+    /// # Errors
+    /// Returns [`VmError::EntryNotFound`] if no entry function exists, or any [`VmError`]
+    /// encountered during host-attached execution.
     pub fn run_module_with_host(
         &self,
         module: &UpqModule,
@@ -391,6 +513,10 @@ impl UpqVm {
     }
 
     /// Executes an explicit function `fn_def_id` in `module` with `args`.
+    ///
+    /// # Errors
+    /// Returns [`VmError::EntryNotFound`] if `fn_def_id` is not present in `module`, or
+    /// any [`VmError`] encountered during execution.
     pub fn run_function(
         &self,
         module: &UpqModule,
@@ -404,6 +530,10 @@ impl UpqVm {
     }
 
     /// Executes an explicit function `fn_def_id` in `module` with `args` and a [`RuntimeHost`].
+    ///
+    /// # Errors
+    /// Returns [`VmError::EntryNotFound`] if `fn_def_id` is not present in `module`, or
+    /// any [`VmError`] encountered during host-attached execution.
     pub fn run_function_with_host(
         &self,
         module: &UpqModule,
@@ -415,6 +545,59 @@ impl UpqVm {
             .find_fn_by_id(fn_def_id)
             .ok_or(VmError::EntryNotFound)?;
         self.run_arena(module, arena, args, Some(host))
+    }
+
+    /// Looks up a bounds-checked byte slice `offset..offset + len` in a module `.rodata` table.
+    ///
+    /// # Errors
+    /// Returns [`VmError::Trap`] with frozen `ArithFault::BoundsFault` (`0x0015`) if
+    /// `offset + len` overflows `usize` or exceeds `rodata.len()`.
+    pub fn lookup_rodata_bytes<'a>(
+        &self,
+        rodata: &'a [u8],
+        offset: u32,
+        len: u32,
+    ) -> Result<&'a [u8], VmError> {
+        const BOUNDS_FAULT: u16 = 0x0015;
+        let start = usize::try_from(offset).map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
+        let length = usize::try_from(len).map_err(|_| VmError::Trap(BOUNDS_FAULT))?;
+        let end = start
+            .checked_add(length)
+            .ok_or(VmError::Trap(BOUNDS_FAULT))?;
+        rodata.get(start..end).ok_or(VmError::Trap(BOUNDS_FAULT))
+    }
+
+    /// Looks up and validates a UTF-8 string slice `offset..offset + len` in a `.rodata` table.
+    ///
+    /// # Errors
+    /// Returns [`VmError::Trap`] with `0x0015` (`BoundsFault`) if out of bounds, or
+    /// `u16::MAX` if the slice is not valid UTF-8.
+    pub fn lookup_rodata_str<'a>(
+        &self,
+        rodata: &'a [u8],
+        offset: u32,
+        len: u32,
+    ) -> Result<&'a str, VmError> {
+        let bytes = self.lookup_rodata_bytes(rodata, offset, len)?;
+        std::str::from_utf8(bytes).map_err(|_| VmError::Trap(u16::MAX))
+    }
+
+    /// Resolves a [`VmTypedValue::RodataSlice`] descriptor against `rodata` as a UTF-8 string.
+    ///
+    /// # Errors
+    /// Returns [`VmError::Trap`] if `value` is not [`VmTypedValue::RodataSlice`], if the
+    /// slice is out of bounds (`0x0015`), or if the bytes are not valid UTF-8.
+    pub fn lookup_rodata_value<'a>(
+        &self,
+        rodata: &'a [u8],
+        value: VmTypedValue,
+    ) -> Result<&'a str, VmError> {
+        match value {
+            VmTypedValue::RodataSlice { offset, len } => {
+                self.lookup_rodata_str(rodata, offset, len)
+            }
+            _ => Err(VmError::Trap(u16::MAX)),
+        }
     }
 
     fn run_arena(
@@ -745,8 +928,12 @@ fn try_exec_special_call(
 }
 
 fn exec_std_host_call(name: &str, host: Option<&mut RuntimeHost>) -> Result<i64, VmError> {
+    // P0-06 fail-closed: never silently return Ok(0) when no RuntimeHost is attached
+    // or when the requested `std.*` host call is unregistered/unauthorized.
     let Some(host) = host else {
-        return Ok(0);
+        return Err(VmError::CapabilityDenied(format!(
+            "host runtime required for std host call `{name}`"
+        )));
     };
     match name {
         "std.time.monotonic_ns" | "std.time.now" => {
@@ -763,7 +950,9 @@ fn exec_std_host_call(name: &str, host: Option<&mut RuntimeHost>) -> Result<i64,
                 .map_err(|e| e.to_vm_error())?;
             Ok(i64::try_from(nanos).unwrap_or(i64::MAX))
         }
-        _ => Ok(0),
+        _ => Err(VmError::CapabilityDenied(format!(
+            "unregistered or unauthorized std host call `{name}`"
+        ))),
     }
 }
 
@@ -939,768 +1128,17 @@ fn check_capability(gate: &CapabilityGate, name: &str) -> Result<(), VmError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::arena::ArenaError;
-    use crate::async_sched::{CancelReason, NurseryPolicy, SchedulingMode};
-    use crate::os_runtime::{AuditDecision, OsEffectKind};
-    use crate::std_registry::CapFlag;
-    use gift_ir::module::{CfgBuilder, IrFnSig, TY_BOOL, TY_I64, TY_UNIT};
-    use gift_ir::span::DebugSpan;
-    use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static SANDBOX_TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-    fn temp_sandbox_dir(tag: &str) -> PathBuf {
-        let id = SANDBOX_TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "gift_runtime_host_test_{}_{}_{}",
-            tag,
-            std::process::id(),
-            id
-        ));
-        std::fs::create_dir_all(&dir).expect("create temp sandbox dir");
-        dir
-    }
-
-    fn meta(enc: OperandEnc) -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            enc,
-        )
-    }
-
-    fn inline_node(op: OpCode, a: u32, b: u32, c: u32) -> UpqNode {
-        let flags = if op.is_terminator() {
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED)
-        } else {
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE)
-        };
-        UpqNode::new(op, meta(OperandEnc::Inline3), flags, a, b, c)
-    }
-
-    fn ext_node(op: OpCode, a: u32, b: u32, c: u32) -> UpqNode {
-        UpqNode::new(op, meta(OperandEnc::ExtSlice), NodeFlags::EMPTY, a, b, c)
-    }
-
-    fn sig(fn_def_id: u64, name: &str, param_count: u32) -> IrFnSig {
-        IrFnSig {
-            fn_def_id,
-            name: String::from(name),
-            param_count,
-            param_types: vec![TY_I64; param_count as usize],
-            ret_type: TY_I64,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: true,
-            declared_effects: Vec::new(),
-            unwind_tier: UnwindTier::NoUnwind,
-        }
-    }
-
-    struct Tb(CfgBuilder);
-
-    impl Tb {
-        fn new() -> Self {
-            Self(CfgBuilder::new())
-        }
-        fn entry() -> (Self, BlockId) {
-            let mut t = Self::new();
-            let bb = t.0.new_block();
-            t.0.switch_to_block(bb);
-            (t, bb)
-        }
-        fn c(&mut self, val: i64) -> NodeId {
-            let n = UpqNode::with_imm64(
-                OpCode::ConstInt,
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                val as u64,
-                0,
-            );
-            self.0.emit(n, TY_I64, DebugSpan::DUMMY)
-        }
-        fn i64(&mut self, op: OpCode, a: u32, b: u32, c: u32) -> NodeId {
-            self.0
-                .emit(inline_node(op, a, b, c), TY_I64, DebugSpan::DUMMY)
-        }
-        fn bool(&mut self, op: OpCode, a: u32, b: u32, c: u32) -> NodeId {
-            self.0
-                .emit(inline_node(op, a, b, c), TY_BOOL, DebugSpan::DUMMY)
-        }
-        fn unit(&mut self, op: OpCode, a: u32, b: u32, c: u32) -> NodeId {
-            self.0
-                .emit(inline_node(op, a, b, c), TY_UNIT, DebugSpan::DUMMY)
-        }
-        fn ret(&mut self, raw: u32) {
-            self.unit(OpCode::Return, raw, 0, 0);
-        }
-        fn call_ext(&mut self, fn_id: u64, args: &[u32], is_unit: bool) -> NodeId {
-            let (off, len) = self.0.push_ext_operands(args);
-            let ty = if is_unit { TY_UNIT } else { TY_I64 };
-            self.0.emit(
-                ext_node(OpCode::Call, fn_id as u32, off, len),
-                ty,
-                DebugSpan::DUMMY,
-            )
-        }
-        fn agg(&mut self, op: OpCode, fields: &[u32]) -> NodeId {
-            let (off, len) = self.0.push_ext_operands(fields);
-            self.0
-                .emit(ext_node(op, off, len, 0), TY_UNIT, DebugSpan::DUMMY)
-        }
-        fn single_mod(self, name: &str, set_entry: bool) -> UpqModule {
-            let mut m = UpqModule::new(name);
-            m.fn_sigs.push(sig(1, "main", 0));
-            m.functions.push(self.0.finish(1, 1));
-            if set_entry {
-                m.entry_fn_id = Some(1);
-            }
-            m
-        }
-    }
-
-    fn one_bb_mod(name: &str, build: impl FnOnce(&mut Tb, BlockId)) -> UpqModule {
-        let (mut t, bb) = Tb::entry();
-        build(&mut t, bb);
-        t.single_mod(name, false)
-    }
-
-    #[test]
-    fn executes_arithmetic_and_bitwise_operations() {
-        // (((10 + 25) - 5) * 4 / 3 % 11) negated, then ((-7 & 0xFF) | 0x100) ^ 0x05 == 508
-        let (mut t, _) = Tb::entry();
-        let [c10, c25, c5, c4, c3, c11, cmask, cbit, cxor] =
-            [10, 25, 5, 4, 3, 11, 0xFF, 0x100, 0x05].map(|v| t.c(v));
-        let v = t.i64(OpCode::IAdd, c10.raw(), c25.raw(), 0);
-        let v = t.i64(OpCode::ISub, v.raw(), c5.raw(), 0);
-        let v = t.i64(OpCode::IMul, v.raw(), c4.raw(), 0);
-        let v = t.i64(OpCode::IDivS, v.raw(), c3.raw(), 0);
-        let v = t.i64(OpCode::IRemS, v.raw(), c11.raw(), 0);
-        let v = t.i64(OpCode::INeg, v.raw(), 0, 0);
-        let v = t.i64(OpCode::BitAnd, v.raw(), cmask.raw(), 0);
-        let v = t.i64(OpCode::BitOr, v.raw(), cbit.raw(), 0);
-        let v = t.i64(OpCode::BitXor, v.raw(), cxor.raw(), 0);
-        t.ret(v.raw());
-
-        let mut module = t.single_mod("arith_test", true);
-        module.intern_default_types();
-        let res = UpqVm::new().run_module(&module).expect("arith run failed");
-        assert_eq!(res.exit_value, 508);
-        assert!(res.stdout.is_empty());
-        assert_eq!(res.steps, 19);
-    }
-
-    #[test]
-    fn detects_div_by_zero_and_checked_overflow() {
-        let vm = UpqVm::new();
-        for (name, op, lhs_v, rhs_opt, expected) in [
-            ("div0", OpCode::IDivS, 42, Some(0), VmError::DivByZero),
-            (
-                "ovf_add",
-                OpCode::IAdd,
-                i64::MAX,
-                Some(1),
-                VmError::IntOverflow,
-            ),
-            (
-                "ovf_div",
-                OpCode::IDivS,
-                i64::MIN,
-                Some(-1),
-                VmError::IntOverflow,
-            ),
-            (
-                "ovf_neg",
-                OpCode::INeg,
-                i64::MIN,
-                None,
-                VmError::IntOverflow,
-            ),
-        ] {
-            let m = one_bb_mod(name, |t, _| {
-                let lhs = t.c(lhs_v);
-                let rhs_raw = rhs_opt.map_or(0, |r| t.c(r).raw());
-                let out = t.i64(op, lhs.raw(), rhs_raw, 0);
-                t.ret(out.raw());
-            });
-            assert_eq!(vm.run_module(&m), Err(expected));
-        }
-    }
-
-    #[test]
-    fn executes_branching_and_icmp() {
-        // if (7 < 12) then 100 else 200
-        let mut t = Tb::new();
-        let (entry, then_bb, else_bb) = (t.0.new_block(), t.0.new_block(), t.0.new_block());
-        t.0.switch_to_block(entry);
-        let (lhs, rhs) = (t.c(7), t.c(12));
-        let cmp = t.bool(OpCode::ICmp, lhs.raw(), rhs.raw(), CmpPred::LtS.as_u32());
-        t.unit(OpCode::Branch, cmp.raw(), then_bb.raw(), else_bb.raw());
-        for (bb, val) in [(then_bb, 100), (else_bb, 200)] {
-            t.0.switch_to_block(bb);
-            let v = t.c(val);
-            t.ret(v.raw());
-            t.0.add_edge(entry, bb);
-        }
-        let res = UpqVm::new()
-            .run_module(&t.single_mod("branch_test", true))
-            .expect("branch run failed");
-        assert_eq!(res.exit_value, 100);
-    }
-
-    #[test]
-    fn executes_counted_loop_sum_1_to_10() {
-        // Sum 1..=10 == 55 using entry -> header -> body -> header, header -> exit.
-        let mut t = Tb::new();
-        let (entry, header, body, exit) = (
-            t.0.new_block(),
-            t.0.new_block(),
-            t.0.new_block(),
-            t.0.new_block(),
-        );
-        t.0.switch_to_block(entry);
-        let [i0, acc0, limit, one] = [1, 0, 10, 1].map(|v| t.c(v));
-        t.unit(OpCode::Jump, header.raw(), 0, 0);
-
-        // Pre-computed sequential node IDs: entry (0..5), header (5..9), body (9..12).
-        let (acc_next_id, i_next_id) = (NodeId(9), NodeId(10));
-        let (pi_off, pi_len) =
-            t.0.push_ext_operands(&[entry.raw(), i0.raw(), body.raw(), i_next_id.raw()]);
-        let (pa_off, pa_len) =
-            t.0.push_ext_operands(&[entry.raw(), acc0.raw(), body.raw(), acc_next_id.raw()]);
-
-        t.0.switch_to_block(header);
-        let i_phi = t.0.emit(
-            ext_node(OpCode::Phi, pi_off, pi_len, 0),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        let acc_phi = t.0.emit(
-            ext_node(OpCode::Phi, pa_off, pa_len, 0),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        let cond = t.bool(
-            OpCode::ICmp,
-            i_phi.raw(),
-            limit.raw(),
-            CmpPred::LeS.as_u32(),
-        );
-        t.unit(OpCode::Branch, cond.raw(), body.raw(), exit.raw());
-
-        t.0.switch_to_block(body);
-        let acc_next = t.i64(OpCode::IAdd, acc_phi.raw(), i_phi.raw(), 0);
-        let i_next = t.i64(OpCode::IAdd, i_phi.raw(), one.raw(), 0);
-        assert_eq!(acc_next, acc_next_id);
-        assert_eq!(i_next, i_next_id);
-        t.unit(OpCode::Jump, header.raw(), 0, 0);
-
-        t.0.switch_to_block(exit);
-        t.ret(acc_phi.raw());
-        for (from, to) in [
-            (entry, header),
-            (header, body),
-            (header, exit),
-            (body, header),
-        ] {
-            t.0.add_edge(from, to);
-        }
-
-        let res = UpqVm::new()
-            .run_module(&t.single_mod("loop_sum", true))
-            .expect("loop run failed");
-        assert_eq!(res.exit_value, 55);
-        assert!(res.steps > 50);
-    }
-
-    #[test]
-    fn executes_recursive_factorial_and_captures_print_i64() {
-        const FN_MAIN: u64 = 1;
-        const FN_FACT: u64 = 2;
-        const FN_PRINT: u64 = 3;
-
-        // fact(n): if n <= 1 { 1 } else { n * fact(n - 1) }
-        let mut f = Tb::new();
-        let (f_entry, f_base, f_rec) = (f.0.new_block(), f.0.new_block(), f.0.new_block());
-        f.0.switch_to_block(f_entry);
-        let n = f.i64(OpCode::Param, 0, 0, 0);
-        let one = f.c(1);
-        let cmp = f.bool(OpCode::ICmp, n.raw(), one.raw(), CmpPred::LeS.as_u32());
-        f.unit(OpCode::Branch, cmp.raw(), f_base.raw(), f_rec.raw());
-        f.0.switch_to_block(f_base);
-        f.ret(one.raw());
-        f.0.switch_to_block(f_rec);
-        let n_minus_1 = f.i64(OpCode::ISub, n.raw(), one.raw(), 0);
-        let sub_res = f.i64(
-            OpCode::Call,
-            FN_FACT as u32,
-            n_minus_1.raw(),
-            NodeId::NONE.raw(),
-        );
-        let prod = f.i64(OpCode::IMul, n.raw(), sub_res.raw(), 0);
-        f.ret(prod.raw());
-
-        // main(): r = fact(6); print_i64(r); return r
-        let (mut m, _) = Tb::entry();
-        let c6 = m.c(6);
-        let fact6 = m.call_ext(FN_FACT, &[c6.raw()], false);
-        m.call_ext(FN_PRINT, &[fact6.raw()], true);
-        m.ret(fact6.raw());
-
-        let mut module = UpqModule::new("recursive_fact");
-        module.fn_sigs.extend([
-            sig(FN_MAIN, "main", 0),
-            sig(FN_FACT, "fact", 1),
-            sig(FN_PRINT, "print_i64", 1),
-        ]);
-        module
-            .functions
-            .extend([m.0.finish(FN_MAIN, 1), f.0.finish(FN_FACT, 1)]);
-        // Deliberately leave entry_fn_id = None to test fallback to "main".
-        let res = UpqVm::new()
-            .run_module(&module)
-            .expect("recursive run failed");
-        assert_eq!(res.exit_value, 720);
-        assert_eq!(res.stdout, "720\n");
-        assert!(res.steps > 20);
-    }
-
-    #[test]
-    fn enforces_assert_trap_step_limit_and_capability_gate() {
-        let vm = UpqVm::new();
-        assert_eq!(
-            vm.run_module(&one_bb_mod("assert_fail", |t, _| {
-                let fls = t.bool(OpCode::ConstBool, 0, 0, 0);
-                t.unit(OpCode::Assert, fls.raw(), 7, 0);
-                t.ret(NodeId::NONE.raw());
-            })),
-            Err(VmError::Trap(7))
-        );
-        assert_eq!(
-            vm.run_module(&one_bb_mod("trap42", |t, _| {
-                t.unit(OpCode::Trap, 42, 0, 0);
-            })),
-            Err(VmError::Trap(42))
-        );
-        assert_eq!(
-            UpqVm::new()
-                .with_max_steps(32)
-                .run_module(&one_bb_mod("inf_loop", |t, bb| {
-                    t.unit(OpCode::Jump, bb.raw(), 0, 0);
-                })),
-            Err(VmError::StepLimitExceeded)
-        );
-        assert_eq!(
-            vm.run_module(&UpqModule::new("empty")),
-            Err(VmError::EntryNotFound)
-        );
-
-        let mut m5 = one_bb_mod("net_gated", |t, _| {
-            let v = t.c(9);
-            t.ret(v.raw());
-        });
-        m5.effect_names.push(String::from("std.net"));
-        m5.fn_sigs[0].declared_effects.push(0);
-        assert!(matches!(
-            vm.run_module(&m5),
-            Err(VmError::CapabilityDenied(_))
-        ));
-        let mut gate = CapabilityGate::deny_all();
-        gate.grant(CapFlag::AllowNet);
-        assert_eq!(
-            UpqVm::new()
-                .with_gate(gate)
-                .run_module(&m5)
-                .expect("granted net run failed")
-                .exit_value,
-            9
-        );
-
-        assert_eq!(
-            vm.run_module(&one_bb_mod("unsupported", |t, _| {
-                t.i64(OpCode::FAdd, 0, 0, 0);
-            })),
-            Err(VmError::UnsupportedOp(OpCode::FAdd.as_u8()))
-        );
-    }
-
-    #[test]
-    fn executes_struct_tuple_aggregates_and_both_print_intrinsics() {
-        const FN_MAIN: u64 = 1;
-        const FN_TRANSFER: u64 = 2;
-        const FN_PRINT_SHORT: u64 = 3;
-        const FN_PRINT_CANON: u64 = 4;
-
-        // transfer(ledger, amount) -> StructNew(ledger.0 - amount, ledger.1 + amount, ledger.2)
-        let (mut tr, _) = Tb::entry();
-        let p_ledger = tr.unit(OpCode::Param, 0, 0, 0);
-        let p_amt = tr.i64(OpCode::Param, 1, 0, 0);
-        let [f_from, f_to, f_tot] =
-            [0, 1, 2].map(|i| tr.i64(OpCode::StructProj, p_ledger.raw(), i, 0));
-        let next_from = tr.i64(OpCode::ISub, f_from.raw(), p_amt.raw(), 0);
-        let next_to = tr.i64(OpCode::IAdd, f_to.raw(), p_amt.raw(), 0);
-        let next_struct = tr.agg(
-            OpCode::StructNew,
-            &[next_from.raw(), next_to.raw(), f_tot.raw()],
-        );
-        tr.ret(next_struct.raw());
-
-        // main(): initial = StructNew(1000, 250, 1250); settled = transfer(initial, 150);
-        // pair = TupleNew(settled.0, settled.1); print_i64(pair.0); __gift_print_i64(pair.1); return pair.1
-        let (mut m, _) = Tb::entry();
-        let [c1000, c250, c1250, c150] = [1000, 250, 1250, 150].map(|v| m.c(v));
-        let initial = m.agg(OpCode::StructNew, &[c1000.raw(), c250.raw(), c1250.raw()]);
-        let settled = m.call_ext(FN_TRANSFER, &[initial.raw(), c150.raw()], true);
-        let [s_from, s_to] = [0, 1].map(|i| m.i64(OpCode::StructProj, settled.raw(), i, 0));
-        let pair = m.agg(OpCode::TupleNew, &[s_from.raw(), s_to.raw()]);
-        let [p0, p1] = [0, 1].map(|i| m.i64(OpCode::TupleProj, pair.raw(), i, 0));
-        m.call_ext(FN_PRINT_SHORT, &[p0.raw()], true);
-        m.call_ext(FN_PRINT_CANON, &[p1.raw()], true);
-        m.ret(p1.raw());
-
-        let mut module = UpqModule::new("aggregates_and_print");
-        module.fn_sigs.extend([
-            sig(FN_MAIN, "main", 0),
-            sig(FN_TRANSFER, "transfer", 2),
-            sig(FN_PRINT_SHORT, "print_i64", 1),
-            sig(FN_PRINT_CANON, "__gift_print_i64", 1),
-        ]);
-        module
-            .functions
-            .extend([m.0.finish(FN_MAIN, 1), tr.0.finish(FN_TRANSFER, 1)]);
-        module.entry_fn_id = Some(FN_MAIN);
-
-        let res = UpqVm::new()
-            .run_module(&module)
-            .expect("struct/tuple run failed");
-        assert_eq!(res.exit_value, 400);
-        assert_eq!(res.stdout, "850\n400\n");
-    }
-
-    #[test]
-    fn capability_gate_fails_closed_on_unrecognized_effects_and_allows_pure() {
-        let vm_deny = UpqVm::new();
-        let vm_allow = UpqVm::new().with_gate(CapabilityGate::allow_all());
-
-        // Unrecognized non-empty effect fails closed under deny_all, allowed under allow_all.
-        let mut m_unknown = one_bb_mod("unknown_eff", |t, _| {
-            let v = t.c(7);
-            t.ret(v.raw());
-        });
-        m_unknown
-            .effect_names
-            .push(String::from("CustomVaultEffect"));
-        m_unknown.fn_sigs[0].declared_effects.push(0);
-        assert!(matches!(
-            vm_deny.run_module(&m_unknown),
-            Err(VmError::CapabilityDenied(_))
-        ));
-        assert_eq!(vm_allow.run_module(&m_unknown).unwrap().exit_value, 7);
-
-        // Pure and empty effect names are always allowed.
-        for eff in ["", "pure", "Pure"] {
-            let mut m_pure = one_bb_mod("pure_eff", |t, _| {
-                let v = t.c(11);
-                t.ret(v.raw());
-            });
-            m_pure.effect_names.push(String::from(eff));
-            m_pure.fn_sigs[0].declared_effects.push(0);
-            assert_eq!(vm_deny.run_module(&m_pure).unwrap().exit_value, 11);
-        }
-    }
-
-    #[test]
-    fn tail_call_tco_runs_deep_recursion_in_constant_stack() {
-        const FN_MAIN: u64 = 1;
-        const FN_SUM_TAIL: u64 = 2;
-
-        // sum_tail(n, acc): if n <= 0 { acc } else { tailcall sum_tail(n - 1, acc + n) }
-        let mut f = Tb::new();
-        let (entry, base, rec) = (f.0.new_block(), f.0.new_block(), f.0.new_block());
-        f.0.switch_to_block(entry);
-        let n = f.i64(OpCode::Param, 0, 0, 0);
-        let acc = f.i64(OpCode::Param, 1, 0, 0);
-        let zero = f.c(0);
-        let one = f.c(1);
-        let cmp = f.bool(OpCode::ICmp, n.raw(), zero.raw(), CmpPred::LeS.as_u32());
-        f.unit(OpCode::Branch, cmp.raw(), base.raw(), rec.raw());
-        f.0.switch_to_block(base);
-        f.ret(acc.raw());
-        f.0.switch_to_block(rec);
-        let n_next = f.i64(OpCode::ISub, n.raw(), one.raw(), 0);
-        let acc_next = f.i64(OpCode::IAdd, acc.raw(), n.raw(), 0);
-        let (off, len) = f.0.push_ext_operands(&[n_next.raw(), acc_next.raw()]);
-        f.0.emit(
-            ext_node(OpCode::TailCall, FN_SUM_TAIL as u32, off, len),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-
-        // main(): sum_tail(2000, 0) -> 2000 * 2001 / 2 = 2_001_000 (depth > MAX_CALL_DEPTH = 1024)
-        let (mut m, _) = Tb::entry();
-        let c2000 = m.c(2000);
-        let c0 = m.c(0);
-        let r = m.call_ext(FN_SUM_TAIL, &[c2000.raw(), c0.raw()], false);
-        m.ret(r.raw());
-
-        let mut module = UpqModule::new("tco_deep");
-        module
-            .fn_sigs
-            .extend([sig(FN_MAIN, "main", 0), sig(FN_SUM_TAIL, "sum_tail", 2)]);
-        module
-            .functions
-            .extend([m.0.finish(FN_MAIN, 1), f.0.finish(FN_SUM_TAIL, 1)]);
-        module.entry_fn_id = Some(FN_MAIN);
-
-        let res = UpqVm::new()
-            .run_module(&module)
-            .expect("deep tail call failed");
-        assert_eq!(res.exit_value, 2_001_000);
-    }
-
-    #[test]
-    fn ct_select_and_oob_projection_and_invalid_load_trap() {
-        let vm = UpqVm::new();
-
-        // Branchless CtSelect for true/false and extreme values.
-        for (cond, t_v, f_v, expected) in [
-            (1, i64::MIN, i64::MAX, i64::MIN),
-            (0, i64::MIN, i64::MAX, i64::MAX),
-            (-42, 123, 456, 123),
-        ] {
-            let m = one_bb_mod("ct_select", |t, _| {
-                let c = t.c(cond);
-                let tv = t.c(t_v);
-                let fv = t.c(f_v);
-                let out = t.i64(OpCode::CtSelect, c.raw(), tv.raw(), fv.raw());
-                t.ret(out.raw());
-            });
-            assert_eq!(vm.run_module(&m).unwrap().exit_value, expected);
-        }
-
-        // OOB StructProj traps instead of silently returning 0.
-        let m_oob_struct = one_bb_mod("oob_struct", |t, _| {
-            let v1 = t.c(10);
-            let s = t.agg(OpCode::StructNew, &[v1.raw()]);
-            let bad = t.i64(OpCode::StructProj, s.raw(), 1, 0);
-            t.ret(bad.raw());
-        });
-        assert_eq!(vm.run_module(&m_oob_struct), Err(VmError::Trap(u16::MAX)));
-
-        // OOB TupleProj traps instead of silently returning 0.
-        let m_oob_tuple = one_bb_mod("oob_tuple", |t, _| {
-            let v1 = t.c(10);
-            let tup = t.agg(OpCode::TupleNew, &[v1.raw()]);
-            let bad = t.i64(OpCode::TupleProj, tup.raw(), 5, 0);
-            t.ret(bad.raw());
-        });
-        assert_eq!(vm.run_module(&m_oob_tuple), Err(VmError::Trap(u16::MAX)));
-
-        // Invalid Load on unallocated stack slot traps instead of returning 0.
-        let m_bad_load = one_bb_mod("bad_load", |t, _| {
-            let bogus_slot = t.c(999);
-            let val = t.i64(OpCode::Load, bogus_slot.raw(), 0, 0);
-            t.ret(val.raw());
-        });
-        assert_eq!(vm.run_module(&m_bad_load), Err(VmError::Trap(u16::MAX)));
-    }
-
-    #[test]
-    fn runtime_host_e2e_fuses_vm_arena_os_io_and_scheduler() {
-        const FN_MAIN: u64 = 1;
-        const FN_CLOCK: u64 = 2;
-        const FN_PRINT: u64 = 3;
-
-        let sandbox = temp_sandbox_dir("e2e");
-
-        // Build a module that queries `std.time.monotonic_ns`, adds 42, prints, and returns it.
-        let (mut clk_b, _) = Tb::entry();
-        let now_ns = clk_b.call_ext(FN_CLOCK, &[], false);
-        let c42 = clk_b.c(42);
-        let sum = clk_b.i64(OpCode::IAdd, now_ns.raw(), c42.raw(), 0);
-        clk_b.call_ext(FN_PRINT, &[sum.raw()], true);
-        clk_b.ret(sum.raw());
-
-        let mut clock_mod = UpqModule::new("clock_bridge");
-        clock_mod.effect_names.push(String::from("std.time"));
-        let mut main_sig = sig(FN_MAIN, "main", 0);
-        main_sig.declared_effects.push(0);
-        clock_mod.fn_sigs.extend([
-            main_sig,
-            sig(FN_CLOCK, "std.time.monotonic_ns", 0),
-            sig(FN_PRINT, "print_i64", 1),
-        ]);
-        clock_mod.functions.push(clk_b.0.finish(FN_MAIN, 1));
-        clock_mod.entry_fn_id = Some(FN_MAIN);
-
-        // 1. Fail-closed by default: both VM clock effect and OS fs write are denied.
-        let mut denied_host = RuntimeHost::new(&sandbox);
-        assert!(matches!(
-            denied_host.run_module(&clock_mod),
-            Err(VmError::CapabilityDenied(_))
-        ));
-        let pure_mod = one_bb_mod("pure_val", |t, _| {
-            let [a, b] = [19, 23].map(|v| t.c(v));
-            let res = t.i64(OpCode::IMul, a.raw(), b.raw(), 0);
-            t.ret(res.raw());
-        });
-        assert!(matches!(
-            denied_host.run_module_and_persist(&pure_mod, "blocked.txt"),
-            Err(VmError::CapabilityDenied(_))
-        ));
-
-        // 2. Grant synchronized capabilities across UpqVm and OsIoHost.
-        let caps = OsCapabilities::deny_all()
-            .with_fs_read(true)
-            .with_fs_write(true)
-            .with_clock_monotonic(true);
-        let mut host = RuntimeHost::new(&sandbox)
-            .with_arena_quota(4096)
-            .with_capabilities(caps)
-            .with_scheduler_config(SchedulerConfig {
-                max_tasks: 16,
-                default_fuel_budget: 500,
-                scheduling_mode: SchedulingMode::PriorityFifo,
-            });
-
-        // 3. Execute UpqVm + OsIoHost bridge and verify audit trail + persisted file.
-        let clk_res = host
-            .run_module_and_persist(&clock_mod, "reports/clock_run.txt")
-            .expect("host clock + persist run failed");
-        assert!(clk_res.exit_value >= 42);
-        assert_eq!(clk_res.stdout, format!("{}\n", clk_res.exit_value));
-        let persisted = host
-            .os
-            .fs_read_file("reports/clock_run.txt")
-            .expect("sandbox read failed");
-        assert_eq!(persisted, clk_res.stdout.as_bytes());
-        assert!(host.os.audit_log().iter().any(|e| {
-            e.effect == OsEffectKind::ClockMonotonic && e.decision == AuditDecision::Allowed
-        }));
-        assert!(host.os.audit_log().iter().any(|e| {
-            e.effect == OsEffectKind::FsWriteFileAtomic && e.decision == AuditDecision::Allowed
-        }));
-
-        // 4. Execute UpqVm into GenerationalArena (Secret slot), verify read + zeroize + UAF guard.
-        let (arena_res, secret_handle) = host
-            .run_module_into_arena(&pure_mod, AllocKind::Secret)
-            .expect("run_module_into_arena failed");
-        assert_eq!(arena_res.exit_value, 437);
-        assert!(host.arena.is_live(secret_handle));
-        assert_eq!(host.read_i64(secret_handle), Ok(437));
-        host.arena
-            .dealloc(secret_handle)
-            .expect("secret dealloc failed");
-        assert_eq!(host.arena.stats().secret_zeroizations, 1);
-        assert_eq!(host.read_i64(secret_handle), Err(ArenaError::UseAfterFree));
-
-        // 5. Execute multiple UpqVm modules inside StructuredScheduler nursery.
-        let nursery = host
-            .scheduler
-            .open_nursery(
-                None,
-                "wave26_vm_nursery",
-                NurseryPolicy::FailFast,
-                Some(10_000),
-            )
-            .expect("open nursery");
-
-        let shift_mod = one_bb_mod("shift_calc", |t, _| {
-            let [a, b] = [7, 4].map(|v| t.c(v));
-            let s = t.i64(OpCode::Shl, a.raw(), b.raw(), 0);
-            t.ret(s.raw());
-        });
-
-        let t1 = host
-            .spawn_vm_task(
-                nursery,
-                TaskSpec::new("vm_mul").with_priority(10).with_fuel(200),
-                pure_mod,
-                None,
-                Vec::new(),
-            )
-            .expect("spawn t1");
-        let t2 = host
-            .spawn_vm_task(
-                nursery,
-                TaskSpec::new("vm_shift").with_priority(5).with_fuel(200),
-                shift_mod,
-                None,
-                Vec::new(),
-            )
-            .expect("spawn t2");
-
-        let nursery_outcome = host.scheduler.join_nursery(nursery).expect("join nursery");
-        assert_eq!(nursery_outcome, TaskOutcome::Ok(437));
-        assert_eq!(host.scheduler.task_outcome(t1), Some(&TaskOutcome::Ok(437)));
-        assert_eq!(host.scheduler.task_outcome(t2), Some(&TaskOutcome::Ok(112)));
-        assert_eq!(host.scheduler.active_task_count(), 0);
-        assert_ne!(host.scheduler.trace_digest(), 0);
-
-        let _ = std::fs::remove_dir_all(&sandbox);
-    }
-
-    #[test]
-    fn runtime_host_scheduler_fail_fast_cascades_on_vm_trap() {
-        let sandbox = temp_sandbox_dir("fail_fast");
-        let mut gate = CapabilityGate::deny_all();
-        gate.grant(CapFlag::AllowFs);
-        let mut host = RuntimeHost::new(&sandbox).with_capability_gate(gate);
-        assert!(host.os.capabilities().fs_read);
-        assert!(host.os.capabilities().fs_write);
-        assert!(!host.os.capabilities().net_loopback);
-
-        let nursery = host
-            .scheduler
-            .open_nursery(None, "fail_fast_vm", NurseryPolicy::FailFast, None)
-            .expect("open nursery");
-
-        let trap_mod = one_bb_mod("trap_worker", |t, _| {
-            t.unit(OpCode::Trap, 99, 0, 0);
-        });
-        let ok_mod = one_bb_mod("ok_worker", |t, _| {
-            let v = t.c(123);
-            t.ret(v.raw());
-        });
-
-        let t_fail = host
-            .spawn_vm_task(
-                nursery,
-                TaskSpec::new("high_prio_trap").with_priority(20),
-                trap_mod,
-                None,
-                Vec::new(),
-            )
-            .expect("spawn trap task");
-        let t_sibling = host
-            .spawn_vm_task(
-                nursery,
-                TaskSpec::new("low_prio_sibling").with_priority(1),
-                ok_mod,
-                None,
-                Vec::new(),
-            )
-            .expect("spawn sibling task");
-
-        let outcome = host.scheduler.join_nursery(nursery).expect("join nursery");
-        assert_eq!(
-            host.scheduler.task_outcome(t_fail),
-            Some(&TaskOutcome::Fail(99))
-        );
-        assert_eq!(
-            host.scheduler.task_outcome(t_sibling),
-            Some(&TaskOutcome::Cancel(CancelReason::SiblingFailed {
-                nursery,
-                source: t_fail,
-            }))
-        );
-        assert!(outcome.is_cancel());
-
-        let _ = std::fs::remove_dir_all(&sandbox);
-    }
-}
+#[path = "vm_p1_tests.rs"]
+mod tests_p1;
+#[cfg(test)]
+#[path = "vm_p2_tests.rs"]
+mod tests_p2;
+#[cfg(test)]
+#[path = "vm_p3_tests.rs"]
+mod tests_p3;
+#[cfg(test)]
+#[path = "vm_p4_tests.rs"]
+mod tests_p4;
+#[cfg(test)]
+#[path = "vm_p5_tests.rs"]
+mod tests_p5;

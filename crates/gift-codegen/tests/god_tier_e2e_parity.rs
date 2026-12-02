@@ -1,4 +1,4 @@
-//! End-to-End God-Tier Compiler Algorithm & Multi-Target Parity Suite.
+//! End-to-End Compiler Algorithm & Multi-Target Parity Suite.
 //!
 //! Validates the full `gift-ir` + `gift-codegen` optimization, analysis,
 //! differential-equivalence, multi-target binary emission, polyglot bindgen,
@@ -1023,7 +1023,7 @@ fn assert_all_8_targets_valid(module: &UpqModule, label: &str) {
         "{label}: SPIR-V functions required"
     );
 
-    // 8. Masterpiece Rust-0 + 3-Zone EjectedWorkspace (10,000 bps audit)
+    // 8. Ejectable Rust-0 + 3-Zone EjectedWorkspace (10,000 bps audit)
     let single_rs = emit_single_crate_rust0(module, &[]);
     let single_report = audit_rust0_masterpiece(&single_rs);
     assert_eq!(
@@ -1273,7 +1273,7 @@ fn test_persisted_cps_and_simd_native_avx2_neon() {
 }
 
 // ============================================================================
-// Wave 20 Machine-Code & Rust-0 Quality Regression Gates (02_fib_compute.gift)
+// Machine-Code & Rust-0 Quality Regression Gates (02_fib_compute.gift)
 // ============================================================================
 
 /// Builds the optimized `02_fib_compute.gift` module with semantic parameter
@@ -1772,7 +1772,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
         "core_domain/src/lib.rs must erase proven overflow checks into wrapping arithmetic"
     );
 
-    // 3. 10,000 bps R01-R16 Masterpiece audit.
+    // 3. 10,000 bps R01-R16 Rust-0 quality audit.
     let report = audit_rust0_masterpiece(core_lib);
     assert_eq!(
         report.score_bps, MASTERPIECE_MAX_BPS,
@@ -1830,7 +1830,7 @@ fn test_fib_compute_rust0_semantic_fib_proof_erasure_and_zero_dead_boilerplate()
 }
 
 // ============================================================================
-// Wave 22 Full Anti-NIH Industrial Wheel Stack Parity Gate (02_fib_compute.gift)
+// Full Anti-NIH Industrial Crate Stack Parity Gate (02_fib_compute.gift)
 // ============================================================================
 
 #[cfg(all(feature = "cranelift-backend", feature = "wasm-wheels"))]

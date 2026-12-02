@@ -88,11 +88,13 @@ pub enum PortfolioVerdict {
 }
 
 impl PortfolioVerdict {
+    /// Returns `true` if the obligation was conclusively verified.
     #[must_use]
     pub const fn is_verified(&self) -> bool {
         matches!(self, Self::Verified { .. })
     }
 
+    /// Returns `true` if a counterexample refuted the obligation.
     #[must_use]
     pub const fn is_refuted(&self) -> bool {
         matches!(
@@ -104,6 +106,7 @@ impl PortfolioVerdict {
         )
     }
 
+    /// Returns the underlying solver [`VerifyOutcome`] for this verdict.
     #[must_use]
     pub const fn outcome(&self) -> &VerifyOutcome {
         match self {
@@ -170,6 +173,7 @@ pub struct SolverPortfolio {
 }
 
 impl SolverPortfolio {
+    /// Creates a new [`SolverPortfolio`] with the supplied configuration.
     #[must_use]
     pub const fn new(config: PortfolioConfig) -> Self {
         Self {
@@ -178,11 +182,13 @@ impl SolverPortfolio {
         }
     }
 
+    /// Creates a [`SolverPortfolio`] using [`PortfolioConfig::default`].
     #[must_use]
     pub fn with_defaults() -> Self {
         Self::new(PortfolioConfig::default())
     }
 
+    /// Creates a [`SolverPortfolio`] restricted solely to the in-process Tier-1 engine.
     #[must_use]
     pub fn builtin_only(strict: bool) -> Self {
         Self::new(PortfolioConfig {
@@ -192,11 +198,13 @@ impl SolverPortfolio {
         })
     }
 
+    /// Returns the active [`PortfolioConfig`].
     #[must_use]
     pub const fn config(&self) -> &PortfolioConfig {
         &self.config
     }
 
+    /// Checks validity of `conjecture` under `script` by proving its negation unsatisfiable.
     pub fn verify_validity(
         &self,
         script: &SmtScript,
@@ -206,6 +214,7 @@ impl SolverPortfolio {
         self.prove_unsat(&script.with_negated_conjecture(conjecture), budget)
     }
 
+    /// Attempts to prove `script` unsatisfiable according to the configured [`PortfolioStrategy`].
     pub fn prove_unsat(&self, script: &SmtScript, budget: &mut VerifyBudget) -> PortfolioVerdict {
         match self.config.strategy {
             PortfolioStrategy::BuiltinOnly => self.run_builtin(script, budget),
@@ -298,17 +307,15 @@ impl SolverPortfolio {
 
     fn run_cvc5(&self, script: &SmtScript, budget: &mut VerifyBudget) -> Option<PortfolioVerdict> {
         let mut smt_text = emit_smt2(script);
-        smt_text.push_str("(get-proof)\n");
+        let emit_alethe_proof = self.config.strict || self.config.require_carcara_proof;
         let rlimit = format!("--rlimit={}", budget.remaining_rlimit().max(1));
         let seed = format!("--seed={}", self.config.random_seed);
-        let args = [
-            "--lang",
-            "smt2",
-            "--produce-proofs",
-            "--proof-format-mode=alethe",
-            rlimit.as_str(),
-            seed.as_str(),
-        ];
+        let mut args = vec!["--lang=smt2", rlimit.as_str(), seed.as_str()];
+        if emit_alethe_proof {
+            smt_text.push_str("(get-proof)\n");
+            args.push("--produce-proofs");
+            args.push("--proof-format-mode=alethe");
+        }
         self.run_external(
             SolverBackend::Cvc5Process,
             &self.config.cvc5_binary,
@@ -578,199 +585,5 @@ fn run_subprocess_with_timeout(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::smtlib::{AdtConstructor, AdtDecl, AdtField, SmtLogic, Sort};
-
-    fn lia_x() -> SmtScript {
-        let mut script = SmtScript::new(SmtLogic::QfLia);
-        script.declare_const("x", Sort::Int);
-        script
-    }
-
-    fn verify_builtin(script: &SmtScript, conj: &Term) -> PortfolioVerdict {
-        SolverPortfolio::builtin_only(true).verify_validity(
-            script,
-            conj,
-            &mut VerifyBudget::tier1_default(),
-        )
-    }
-
-    #[test]
-    fn valid_theorem_x_gt_0_implies_x_plus_1_gt_0_is_proved() {
-        let script = lia_x();
-        let conjecture = Term::implies(
-            Term::gt(Term::var("x"), Term::int_val(0)),
-            Term::gt(
-                Term::add(vec![Term::var("x"), Term::int_val(1)]),
-                Term::int_val(0),
-            ),
-        );
-        let verdict = verify_builtin(&script, &conjecture);
-        assert!(
-            verdict.is_verified(),
-            "expected valid theorem to be proved: {verdict:?}"
-        );
-        assert!(verdict.outcome().is_proved());
-        assert_eq!(verdict.outcome().backend(), SolverBackend::Tier1InProc);
-    }
-
-    #[test]
-    fn invalid_formula_x_gt_0_implies_x_gt_10_returns_sat_counterexample() {
-        let script = lia_x();
-        let conjecture = Term::implies(
-            Term::gt(Term::var("x"), Term::int_val(0)),
-            Term::gt(Term::var("x"), Term::int_val(10)),
-        );
-        let verdict = verify_builtin(&script, &conjecture);
-        assert!(
-            !verdict.is_verified(),
-            "invalid formula must NEVER be verified"
-        );
-        assert!(
-            verdict.is_refuted(),
-            "expected Sat counterexample: {verdict:?}"
-        );
-        assert!(verdict.outcome().is_refuted());
-
-        match BuiltinDecisionEngine::new().check_valid(
-            &script,
-            &conjecture,
-            &mut VerifyBudget::tier1_default(),
-        ) {
-            CheckSatResult::Sat(model) => {
-                let x_val = *model.ints.get("x").expect("counterexample must assign x");
-                assert!(
-                    x_val > 0 && x_val <= 10,
-                    "counterexample x={x_val} out of range"
-                );
-            }
-            other => panic!("expected Sat(Model) counterexample, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn congruence_closure_proves_array_select_equality() {
-        let mut script = SmtScript::new(SmtLogic::QfAuflia);
-        script.declare_const("m", Sort::Array(Box::new(Sort::Int), Box::new(Sort::Int)));
-        for v in ["a", "b"] {
-            script.declare_const(v, Sort::Int);
-        }
-        let conjecture = Term::implies(
-            Term::and(vec![
-                Term::eq(Term::var("a"), Term::var("b")),
-                Term::eq(
-                    Term::select(Term::var("m"), Term::var("a")),
-                    Term::int_val(7),
-                ),
-            ]),
-            Term::eq(
-                Term::select(Term::var("m"), Term::var("b")),
-                Term::int_val(7),
-            ),
-        );
-        let verdict = verify_builtin(&script, &conjecture);
-        assert!(
-            verdict.is_verified(),
-            "congruence theorem should be proved: {verdict:?}"
-        );
-    }
-
-    #[test]
-    fn propositional_chain_and_budget_exhaustion_under_strict_mode() {
-        let mut script = SmtScript::new(SmtLogic::QfLia);
-        for v in ["p", "q", "r"] {
-            script.declare_const(v, Sort::Bool);
-        }
-        let conjecture = Term::implies(
-            Term::and(vec![
-                Term::var("p"),
-                Term::implies(Term::var("p"), Term::var("q")),
-                Term::implies(Term::var("q"), Term::var("r")),
-            ]),
-            Term::var("r"),
-        );
-        let portfolio = SolverPortfolio::builtin_only(true);
-        assert!(
-            portfolio
-                .verify_validity(&script, &conjecture, &mut VerifyBudget::tier1_default())
-                .is_verified()
-        );
-        let exhausted =
-            portfolio.verify_validity(&script, &conjecture, &mut VerifyBudget::new(1, 1));
-        assert!(!exhausted.is_verified());
-        assert!(exhausted.outcome().is_unknown());
-    }
-
-    #[test]
-    fn missing_external_binaries_fall_back_to_builtin_engine() {
-        let script = lia_x();
-        let conjecture = Term::implies(
-            Term::ge(Term::var("x"), Term::int_val(5)),
-            Term::ge(Term::var("x"), Term::int_val(0)),
-        );
-        let portfolio = SolverPortfolio::new(PortfolioConfig {
-            strict: true,
-            strategy: PortfolioStrategy::ExternalWithBuiltinFallback,
-            cvc5_binary: String::from("__nonexistent_cvc5_binary__"),
-            z3_binary: String::from("__nonexistent_z3_binary__"),
-            carcara_binary: String::from("__nonexistent_carcara_binary__"),
-            ..PortfolioConfig::default()
-        });
-        let verdict =
-            portfolio.verify_validity(&script, &conjecture, &mut VerifyBudget::tier1_default());
-        assert!(
-            verdict.is_verified(),
-            "expected clean fallback to builtin engine: {verdict:?}"
-        );
-        assert_eq!(verdict.outcome().backend(), SolverBackend::Tier1InProc);
-    }
-
-    #[test]
-    fn smtlib2_emission_is_deterministic_with_proofs_and_logics() {
-        let mut script = SmtScript::new(SmtLogic::QfAuflia);
-        script.declare_adt(AdtDecl {
-            name: String::from("OptInt"),
-            constructors: vec![
-                AdtConstructor {
-                    name: String::from("None"),
-                    fields: Vec::new(),
-                },
-                AdtConstructor {
-                    name: String::from("Some"),
-                    fields: vec![AdtField {
-                        name: String::from("val"),
-                        sort: Sort::Int,
-                    }],
-                },
-            ],
-        });
-        script.declare_const("arr", Sort::Array(Box::new(Sort::Int), Box::new(Sort::Int)));
-        script.declare_const("bv", Sort::BitVec(32));
-        script.declare_const("x", Sort::Int);
-        script.assert(Term::eq(
-            Term::select(
-                Term::store(Term::var("arr"), Term::var("x"), Term::int_val(-42)),
-                Term::var("x"),
-            ),
-            Term::int_val(-42),
-        ));
-
-        let emitted = emit_smt2(&script);
-        assert_eq!(emitted, script.emit_smt2());
-        for needle in [
-            "(set-option :produce-proofs true)",
-            "(set-logic QF_AUFLIA)",
-            "(declare-datatype OptInt ((None) (Some (val Int))))",
-            "(declare-const arr (Array Int Int))",
-            "(declare-const bv (_ BitVec 32))",
-            "(declare-const x Int)",
-            "(assert (= (select (store arr x (- 42)) x) (- 42)))",
-        ] {
-            assert!(emitted.contains(needle));
-        }
-        assert!(emitted.ends_with("(check-sat)\n"));
-        assert!(emit_smt2(&SmtScript::new(SmtLogic::QfLia)).contains("(set-logic QF_LIA)"));
-        assert!(emit_smt2(&SmtScript::new(SmtLogic::QfBv)).contains("(set-logic QF_BV)"));
-    }
-}
+#[path = "portfolio_tests.rs"]
+mod tests;

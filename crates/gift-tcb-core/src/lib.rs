@@ -1,3 +1,9 @@
+//! Zero-dependency `#![no_std]` Wall 2 Trusted Computing Base (TCB) core library.
+//!
+//! Provides the canonical evidence-level lattice, bounded micro-kernel identifiers,
+//! SHA-256 receipt sealing, exact 256-bit signed arithmetic, Layer 0 multiplexer
+//! header types, and the panic-free `GFC3-v1 Raw` proof-certificate verifier.
+
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -18,6 +24,7 @@ pub enum EvidenceLevel {
 }
 
 impl EvidenceLevel {
+    /// Decodes a raw `u8` tag into an [`EvidenceLevel`], returning `None` if out of range.
     #[must_use]
     pub const fn from_u8(raw: u8) -> Option<Self> {
         match raw {
@@ -28,6 +35,7 @@ impl EvidenceLevel {
         }
     }
 
+    /// Returns the canonical `u8` wire discriminant for this evidence tier.
     #[must_use]
     pub const fn as_u8(self) -> u8 {
         self as u8
@@ -40,8 +48,10 @@ impl EvidenceLevel {
 pub struct MkId(u8);
 
 impl MkId {
+    /// Maximum valid micro-kernel identifier (`12`).
     pub const MAX: u8 = 12;
 
+    /// Constructs a bounded [`MkId`] when `raw <= MkId::MAX`, otherwise returns `None`.
     #[must_use]
     pub const fn new(raw: u8) -> Option<Self> {
         if raw <= Self::MAX {
@@ -51,6 +61,7 @@ impl MkId {
         }
     }
 
+    /// Returns the underlying micro-kernel index (`0..=12`).
     #[must_use]
     pub const fn get(self) -> u8 {
         self.0
@@ -69,6 +80,7 @@ pub struct CoreReceipt {
 }
 
 impl CoreReceipt {
+    /// Seals a domain-separated SHA-256 receipt over `(mk_id, evidence, payload)`.
     #[must_use]
     pub fn seal(mk_id: MkId, evidence: EvidenceLevel, payload: &[u8]) -> Self {
         let digest = Self::compute_digest(mk_id, evidence, payload);
@@ -80,21 +92,25 @@ impl CoreReceipt {
         }
     }
 
+    /// Returns the micro-kernel identifier bound to this receipt.
     #[must_use]
     pub const fn mk_id(&self) -> MkId {
         self.mk_id
     }
 
+    /// Returns the evidence tier committed in this receipt.
     #[must_use]
     pub const fn evidence(&self) -> EvidenceLevel {
         self.evidence
     }
 
+    /// Returns the 32-byte SHA-256 commitment digest of this receipt.
     #[must_use]
     pub const fn digest(&self) -> &[u8; 32] {
         &self.digest
     }
 
+    /// Verifies that `payload` reproduces this receipt's SHA-256 commitment digest.
     #[must_use]
     pub fn verify_payload(&self, payload: &[u8]) -> bool {
         Self::compute_digest(self.mk_id, self.evidence, payload) == self.digest
@@ -107,27 +123,5 @@ impl CoreReceipt {
         h.update(&(payload.len() as u64).to_le_bytes());
         h.update(payload);
         h.finalize()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CoreReceipt, EvidenceLevel, MkId};
-
-    #[test]
-    fn evidence_mk_id_and_receipt() {
-        assert!(EvidenceLevel::Trust < EvidenceLevel::Dst);
-        assert!(EvidenceLevel::Dst < EvidenceLevel::Proven);
-        assert_eq!(EvidenceLevel::from_u8(2), Some(EvidenceLevel::Proven));
-        assert_eq!(EvidenceLevel::from_u8(3), None);
-        assert_eq!(MkId::new(12).map(MkId::get), Some(12));
-        assert!(MkId::new(13).is_none());
-
-        let mk = MkId::new(5).expect("valid mk_id");
-        let r = CoreReceipt::seal(mk, EvidenceLevel::Proven, b"kernel-proof");
-        assert_eq!(r.mk_id(), mk);
-        assert_eq!(r.evidence(), EvidenceLevel::Proven);
-        assert!(r.verify_payload(b"kernel-proof"));
-        assert!(!r.verify_payload(b"tampered"));
     }
 }

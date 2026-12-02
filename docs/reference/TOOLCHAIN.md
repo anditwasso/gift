@@ -42,6 +42,6 @@ Build targets emitted by `giftc build` are cataloged in [CLI_REFERENCE.md#build-
 
 ## 3. Task Runner (`justfile`) & VS Code Extension
 
-[`justfile`](../../justfile) exposes composable entrypoints (`just check`, `just clippy`, `just test`, `just dag`, `just sloc`, `just spec-check`, `just docs-sync`, `just docs-check`, `just gates`, `just proofs`, `just wave0-gate`); see the full scope-to-invariant matrix in [`scripts/README.md`](../../scripts/README.md#verification-commands).
+[`justfile`](../../justfile) exposes composable entrypoints (`just check`, `just clippy`, `just test`, `just dag`, `just sloc`, `just spec-check`, `just docs-sync`, `just docs-check`, `just gates`, `just proofs`); see the full scope-to-invariant matrix in [`scripts/README.md`](../../scripts/README.md#verification-commands).
 
 VS Code integration settings live in [`editors/vscode-gift/README.md`](../../editors/vscode-gift/README.md) (`gift.lsp.path`, `gift.lsp.enabled`, `gift.lsp.serverArgs`, `gift.lsp.trace.server`, `gift.dap.path`, `gift.dap.args`).

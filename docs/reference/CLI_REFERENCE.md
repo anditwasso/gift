@@ -1,4 +1,4 @@
-# Gift CLI Reference (`v0.2.0` Star-11)
+# Gift CLI Reference (`v0.2.0`)
 
 Command, target, and flag reference for [`giftc`](../../bin/giftc/src/main.rs), [`gift-verifier`](../../bin/gift-verifier/src/main.rs), and [`gift-ops`](../../bin/gift-ops/src/main.rs). `just docs-check` verifies command and target keys, build target aliases and default filenames, and the verifier option keys and aliases against the dispatch source. The behavior descriptions are reviewed against those implementations. Normative design contracts live in [Clean Spec §08](../../spec/08_TOOLCHAIN_TESTING_LSP_AND_PKG.md).
 
@@ -24,7 +24,7 @@ Global options: `--help` / `-h` / `help`, `--version` / `-V`. Non-zero exit (`Ex
 | `pkg` | `giftc pkg [init \| lock \| check] [dir]` | `init`: writes minimal `gift.toml` (`edition = "2026"`); `lock`: hashes `gift.toml` with SHA-256 into `gift.lock`; `check` (default, dir `.`): reports `gift.toml` / `gift.lock` presence. |
 | `compat-check` | `giftc compat-check <baseline.gift> <candidate.gift>` | Checks public function signature compatibility: reports removed symbols, parameter-count shifts, and return-type changes. |
 | `bindgen` | `giftc bindgen [--lang rust\|ts\|typescript\|py\|python\|wit] <file.gift> [-o <path>]` | Generates host interop bindings (`rust` default). Writes to `-o <path>` or prints to stdout. |
-| `eject` | `giftc eject <file.gift> [-o <out_dir>] [--sota-wheels]` | Emits a three-zone Rust 2024 workspace (`core_domain/`, `app_workflow/`, `host_runtime/`, default directory `ejected_rust0/`). The emitter consumes compiler-derived ranges and the CLI audits generated domain source. `--sota-wheels` appends selected Zone C dependencies to `host_runtime/Cargo.toml`. The shared parser accepts `--lang` and echoes its value in status output. Workspace output is Rust for every accepted value. |
+| `eject` | `giftc eject <file.gift> [-o <out_dir>] [optional Zone C ecosystem-crate flag]` | Emits a three-zone Rust 2024 workspace (`core_domain/`, `app_workflow/`, `host_runtime/`, default directory `ejected_rust0/`). The emitter consumes compiler-derived ranges and the CLI audits generated domain source. Passing the optional Zone C ecosystem-crate flag appends curated Zone C dependencies to `host_runtime/Cargo.toml`. The shared parser accepts `--lang` and echoes its value in status output. Workspace output is Rust for every accepted value. |
 | `mcp` | `giftc mcp [--stdio \| <file.gift> [symbol]]` | `--stdio`: runs line-delimited JSON-RPC MCP server; `<file.gift>`: returns document check JSON; `<file.gift> <symbol>`: returns symbol hover JSON. |
 | `inspect` | `giftc inspect <file.gift>` | Prints IR counts (`fn`, `block`, `UpqNode`), optimizer stats, George–Appel IRC hit rate/spills/coalesced moves, Pettis–Hansen hot/cold blocks, compiler-derived range records (Wall 1), and `PersistedCps` frame analysis. The independent verifier has its own entry point below. |
 

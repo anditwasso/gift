@@ -1,4 +1,4 @@
-//! Wave 5 Red-Team Vector Manifest (`RT-57 .. RT-64`) completing 64/64 vectors.
+//! Red-Team Vector Manifest (`RT-57 .. RT-64`) completing 64/64 vectors.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wave5RedTeamVector {

@@ -1,0 +1,49 @@
+%% Source: ARCHITECTURE.md, TRUST_BOUNDARY.md, spec/00_CONSTITUTION_AND_BOUNDARIES.md
+flowchart TB
+    SRC["21-Word LL(1) .gift Source<br/>Zero @ / ; / Macros · 10-Domain Zero-Keyword Core"]
+
+    subgraph W1["Wall 1: Untrusted Compiler, Runtime & Tooling (12 Crates · Industrial Wheels)"]
+        direction LR
+        FE["gift-syntax<br/>SWAR Lexer · ASI · CST"]
+        IR["gift-ir<br/>16B UpqNode SSA Spine<br/>101 Opcodes · K1-K5 12-Pass"]
+        CHK["Static Analysis<br/>gift-typeck · gift-mem · gift-effect"]
+        VER["gift-verify<br/>i128 Range · CEGAR Octagon<br/>AARA LP · GFC3 Emitter"]
+        CG["gift-codegen<br/>Direct 7 Targets · Cranelift AOT<br/>Wasm32 · Rust-0 4-Crate Zone Eject"]
+        RT["gift-runtime & Tooling<br/>6-Layer Runtime · UpqVm · StdHostBridge<br/>gift-lsp (LSP/MCP) · gift-ops"]
+
+        FE --> IR
+        IR --> CHK --> IR
+        IR --> VER
+        IR --> CG
+        IR --> RT
+    end
+
+    WIRE["GFC3-v1 Raw Certificate + Artifact SHA-256<br/>Zero Shared Crates · Pure Byte-Stream Air-Gap"]
+
+    subgraph W2["Wall 2: Air-Gapped TCB Island (15 Crates · 0 External Deps · forbid(unsafe_code))"]
+        direction LR
+        T0["Tier 0: gift-tcb-core<br/>no_std · <= 2,000 SLOC<br/>LRAT · EqChain · I256 Farkas"]
+        T1["Tier 1: 12 Domain Microkernels<br/>tcb/gift-mk-* · no_std<br/><= 450 SLOC each · Zero Peer Deps"]
+        T2["Tier 2: gift-verdict-mux<br/>no_std · <= 220 SLOC<br/>Fail-Closed ProfileVerdict"]
+
+        T1 --> T0
+        T0 --> T2
+        T1 --> T2
+    end
+
+    LEAN["Lean 4.36.0 Formal Kernel (proofs/lean4)<br/>96 Modules · 0 sorry · 0 Custom Axioms<br/>L1 Abstract + L2 Wire/IR + T0 Parity"]
+
+    SRC --> FE
+    VER -. "Untrusted Proof Bytes" .-> WIRE
+    CG -. "Emitted Binary / Artifact" .-> WIRE
+    WIRE --> T0
+    WIRE --> T1
+    LEAN -. "T0 Mechanical Cross-Check" .-> T0
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef redline fill:#FFEBEE,stroke:#C62828,color:#B71C1C,stroke-width:2px
+
+    class SRC,FE,IR,CHK,VER,CG,RT zoneB
+    class WIRE redline
+    class T0,T1,T2,LEAN zoneA

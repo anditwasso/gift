@@ -42,6 +42,7 @@ pub struct SteensgaardAnalyzer {
 }
 
 impl SteensgaardAnalyzer {
+    /// Creates an empty [`SteensgaardAnalyzer`].
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -122,6 +123,7 @@ impl SteensgaardAnalyzer {
         }
     }
 
+    /// Adds an address-of constraint `dst = &target`.
     pub fn add_addr_of(&mut self, dst: u32, target: u32) {
         let (dst_cls, loc_cls) = (
             self.ensure_class(dst, false),
@@ -130,6 +132,7 @@ impl SteensgaardAnalyzer {
         self.link_points_to(dst_cls, loc_cls);
     }
 
+    /// Adds a pointer copy constraint `dst = src`.
     pub fn add_copy(&mut self, dst: u32, src: u32) {
         let (dst_cls, src_cls) = (self.ensure_class(dst, false), self.ensure_class(src, false));
         let src_pt = self.ensure_points_to(src_cls);
@@ -137,6 +140,7 @@ impl SteensgaardAnalyzer {
         self.propagate_unknown(src_cls, dst_cls);
     }
 
+    /// Adds a pointer load constraint `dst = *src`.
     pub fn add_load(&mut self, dst: u32, src: u32) {
         let (dst_cls, src_cls) = (self.ensure_class(dst, false), self.ensure_class(src, false));
         let src_pt = self.ensure_points_to(src_cls);
@@ -145,6 +149,7 @@ impl SteensgaardAnalyzer {
         self.propagate_unknown(src_cls, dst_cls);
     }
 
+    /// Adds a pointer store constraint `*dst = src`.
     pub fn add_store(&mut self, dst: u32, src: u32) {
         let (dst_cls, src_cls) = (self.ensure_class(dst, false), self.ensure_class(src, false));
         let (dst_pt, src_pt) = (
@@ -155,6 +160,7 @@ impl SteensgaardAnalyzer {
         self.propagate_unknown(dst_cls, src_pt);
     }
 
+    /// Adds a memory-copy constraint unifying pointees of `dst` and `src`.
     pub fn add_memcopy(&mut self, dst: u32, src: u32) {
         let (dst_cls, src_cls) = (self.ensure_class(dst, false), self.ensure_class(src, false));
         let (dst_pt, src_pt) = (
@@ -213,16 +219,19 @@ impl SteensgaardAnalyzer {
         }
     }
 
+    /// Returns the total number of equivalence classes allocated.
     #[must_use]
     pub fn class_count(&self) -> usize {
         self.classes.len()
     }
+    /// Returns the canonical equivalence-class index for `var`, if present.
     #[must_use]
     pub fn representative(&self, var: u32) -> Option<usize> {
         self.var_to_class
             .get(&var)
             .map(|&c| self.uf.find_const(c) as usize)
     }
+    /// Path-compresses all entries in the underlying [`UnionFind`] forest.
     pub fn compress_all(&mut self) {
         for i in 0..self.uf.len() {
             let _ = self.uf.find(i as u32);
@@ -333,6 +342,7 @@ pub enum EscapeState {
 }
 
 impl EscapeState {
+    /// Returns the lattice join (least upper bound) of `self` and `other`.
     #[must_use]
     pub const fn join(self, other: Self) -> Self {
         if (self as u8) >= (other as u8) {
@@ -353,10 +363,12 @@ pub struct EscapeReport {
 }
 
 impl EscapeReport {
+    /// Returns the computed [`EscapeState`] for `slot_node`, if tracked.
     #[must_use]
     pub fn state_of(&self, slot_node: u32) -> Option<EscapeState> {
         self.slot_states.get(&slot_node).copied()
     }
+    /// Returns `true` if `slot_node` is proven [`EscapeState::NoEscape`].
     #[must_use]
     pub fn is_non_escaping(&self, slot_node: u32) -> bool {
         self.state_of(slot_node) == Some(EscapeState::NoEscape)
@@ -600,10 +612,12 @@ pub struct SroaPlan {
 }
 
 impl SroaPlan {
+    /// Returns `true` if `slot_node` is scheduled for scalar replacement.
     #[must_use]
     pub fn is_promotable(&self, slot_node: u32) -> bool {
         self.replacements.iter().any(|r| r.slot_node == slot_node)
     }
+    /// Returns the [`SroaReplacement`] plan for `slot_node`, if promotable.
     #[must_use]
     pub fn replacement_for(&self, slot_node: u32) -> Option<&SroaReplacement> {
         self.replacements.iter().find(|r| r.slot_node == slot_node)
@@ -799,298 +813,9 @@ fn collect_merge_operands(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::module::{TY_BOOL, TY_I64, TY_U64, TY_UNIT};
-    use crate::span::DebugSpan;
-    use crate::upq::{MultGrade, NodeFlags, NodeMeta, OperandEnc, UnwindTier, ZoneTag};
+#[path = "alias_escape_sroa_p1_tests.rs"]
+mod tests_p1;
 
-    struct TestIr(UpqFunctionArena);
-    impl TestIr {
-        fn new(fn_id: u32, params: u16) -> Self {
-            Self(UpqFunctionArena::new(u64::from(fn_id), u64::from(params)))
-        }
-        fn meta(enc: OperandEnc) -> NodeMeta {
-            NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                enc,
-            )
-        }
-        fn op(&mut self, op: OpCode, a: u32, b: u32, c: u32, ty: TypeId) -> u32 {
-            let flags = if op.is_pure() {
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE)
-            } else {
-                NodeFlags::EMPTY
-            };
-            self.0
-                .push_node(
-                    UpqNode::new(op, Self::meta(OperandEnc::Inline3), flags, a, b, c),
-                    ty,
-                    DebugSpan::DUMMY,
-                )
-                .raw()
-        }
-        fn param(&mut self, idx: u32, ty: TypeId) -> u32 {
-            self.op(OpCode::Param, idx, 0, 0, ty)
-        }
-        fn slot(&mut self, size: u32, ty: TypeId) -> u32 {
-            self.op(OpCode::StackSlot, size, 8, 0, ty)
-        }
-        fn field(&mut self, base: u32, offset: u32, ty: TypeId) -> u32 {
-            self.op(OpCode::FieldAddr, base, offset, 0, ty)
-        }
-        fn load(&mut self, ptr: u32, ty: TypeId) -> u32 {
-            self.op(OpCode::Load, ptr, 0, 0, ty)
-        }
-        fn store(&mut self, ptr: u32, val: u32) -> u32 {
-            self.op(OpCode::Store, ptr, val, 0, TY_UNIT)
-        }
-        fn const_int(&mut self, val: i64, ty: TypeId) -> u32 {
-            let node = UpqNode::with_imm64(
-                OpCode::ConstInt,
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                val as u64,
-                0,
-            );
-            self.0.push_node(node, ty, DebugSpan::DUMMY).raw()
-        }
-        fn call_ext(&mut self, callee: u32, args: &[u32]) -> u32 {
-            let (off, len) = self.0.push_ext_operands(args);
-            self.0
-                .push_node(
-                    UpqNode::new(
-                        OpCode::Call,
-                        Self::meta(OperandEnc::ExtSlice),
-                        NodeFlags::EMPTY,
-                        callee,
-                        off,
-                        len,
-                    ),
-                    TY_UNIT,
-                    DebugSpan::DUMMY,
-                )
-                .raw()
-        }
-    }
-
-    #[test]
-    fn steensgaard_no_alias_must_alias_and_may_alias() {
-        let mut aa = SteensgaardAnalyzer::new();
-        for c in [
-            PointsToConstraint::AddrOf {
-                dst: 1,
-                target: 100,
-            },
-            PointsToConstraint::AddrOf {
-                dst: 2,
-                target: 200,
-            },
-            PointsToConstraint::Copy { dst: 3, src: 1 },
-        ] {
-            aa.add_constraint(c);
-        }
-        for (a, b, exp) in [
-            (1, 2, AliasResult::NoAlias),
-            (3, 2, AliasResult::NoAlias),
-            (1, 3, AliasResult::MustAlias),
-            (1, 1, AliasResult::MustAlias),
-            (1, 999, AliasResult::MayAlias),
-        ] {
-            assert_eq!(aa.query_alias(a, b), exp);
-        }
-        aa.add_addr_of(2, 100);
-        assert_eq!(
-            (aa.query_alias(1, 2), aa.query_alias(2, 3)),
-            (AliasResult::MayAlias, AliasResult::MayAlias)
-        );
-    }
-
-    #[test]
-    fn steensgaard_load_store_and_order_independence() {
-        let mut aa = SteensgaardAnalyzer::new();
-        aa.add_copy(11, 10);
-        for (d, t) in [(10, 500), (12, 600), (20, 700)] {
-            aa.add_addr_of(d, t);
-        }
-        aa.add_store(20, 11);
-        aa.add_load(13, 20);
-        aa.mark_unknown(30);
-        for (a, b, exp) in [
-            (10, 11, AliasResult::MustAlias),
-            (13, 10, AliasResult::MustAlias),
-            (13, 12, AliasResult::NoAlias),
-            (13, 30, AliasResult::MayAlias),
-        ] {
-            assert_eq!(aa.query_alias(a, b), exp);
-        }
-    }
-
-    #[test]
-    fn steensgaard_from_arena_disjoint_slots_and_param() {
-        let mut ir = TestIr::new(1, 1);
-        let (param, slot_a, slot_b) = (
-            ir.param(0, TY_I64),
-            ir.slot(24, TY_I64),
-            ir.slot(24, TY_I64),
-        );
-        let (field_a0, field_a1) = (ir.field(slot_a, 0, TY_I64), ir.field(slot_a, 1, TY_I64));
-        let aa = SteensgaardAnalyzer::from_arena(&ir.0);
-        for (a, b, exp) in [
-            (slot_a, slot_b, AliasResult::NoAlias),
-            (field_a0, slot_b, AliasResult::NoAlias),
-            (field_a0, field_a1, AliasResult::MayAlias),
-            (slot_a, param, AliasResult::MayAlias),
-        ] {
-            assert_eq!(aa.query_alias(a, b), exp);
-        }
-    }
-
-    #[test]
-    fn escape_analysis_propagates_through_call_return_and_stores() {
-        let mut ir = TestIr::new(2, 1);
-        let (ext_param, c42) = (ir.param(0, TY_I64), ir.const_int(42, TY_I64));
-        let (slot_local, slot_call, slot_transitive, slot_ext_store, slot_ret) = (
-            ir.slot(16, TY_I64),
-            ir.slot(16, TY_I64),
-            ir.slot(8, TY_I64),
-            ir.slot(8, TY_I64),
-            ir.slot(8, TY_I64),
-        );
-        let f_local = ir.field(slot_local, 0, TY_I64);
-        ir.store(f_local, c42);
-        ir.load(f_local, TY_I64);
-        let f_call = ir.field(slot_call, 0, TY_I64);
-        ir.call_ext(99, &[f_call]);
-        ir.store(slot_call, slot_transitive);
-        ir.store(ext_param, slot_ext_store);
-        ir.op(OpCode::Return, slot_ret, 0, 0, TY_UNIT);
-
-        let report = analyze_escapes(&ir.0);
-        assert!(
-            report.is_non_escaping(slot_local) && report.non_escaping_slots == vec![slot_local]
-        );
-        for (slot, expected) in [
-            (slot_local, EscapeState::NoEscape),
-            (slot_call, EscapeState::ArgEscape),
-            (slot_transitive, EscapeState::ArgEscape),
-            (slot_ext_store, EscapeState::GlobalEscape),
-            (slot_ret, EscapeState::GlobalEscape),
-        ] {
-            assert_eq!(report.state_of(slot), Some(expected));
-        }
-    }
-
-    #[test]
-    fn sroa_scalarizes_non_escaping_three_field_record() {
-        let mut ir = TestIr::new(3, 1);
-        let record = ir.slot(24, TY_I64);
-        let (v0, v1_a, v1_b, v2) = (
-            ir.const_int(10, TY_I64),
-            ir.const_int(20, TY_U64),
-            ir.const_int(30, TY_U64),
-            ir.op(OpCode::ConstBool, 1, 0, 0, TY_BOOL),
-        );
-        let (f0, f1, f2) = (
-            ir.field(record, 0, TY_I64),
-            ir.field(record, 1, TY_U64),
-            ir.field(record, 2, TY_BOOL),
-        );
-        ir.store(f0, v0);
-        let (l0_a, l0_b) = (ir.load(f0, TY_I64), ir.load(f0, TY_I64));
-        ir.store(f1, v1_a);
-        ir.store(f1, v1_b);
-        ir.load(f1, TY_U64);
-        ir.store(f2, v2);
-        ir.load(f2, TY_BOOL);
-        let sum = ir.op(OpCode::IAdd, l0_a, l0_b, 0, TY_I64);
-        ir.op(OpCode::Return, sum, 0, 0, TY_UNIT);
-
-        let plan = plan_sroa(&ir.0);
-        assert!(
-            plan.rejected_slots.is_empty()
-                && plan.replacements.len() == 1
-                && plan.is_promotable(record)
-        );
-        assert_eq!(
-            (plan.total_loads_promoted, plan.total_stores_promoted),
-            (4, 4)
-        );
-        let rep = plan
-            .replacement_for(record)
-            .expect("3-field record must be scalarized");
-        assert_eq!(
-            (
-                rep.slot_node,
-                rep.loads_promoted,
-                rep.stores_promoted,
-                rep.scalar_fields.len()
-            ),
-            (record, 4, 4, 3)
-        );
-        for (f, (off, ty, l, s)) in
-            rep.scalar_fields
-                .iter()
-                .zip([(0, TY_I64, 2, 1), (1, TY_U64, 1, 2), (2, TY_BOOL, 1, 1)])
-        {
-            assert_eq!(
-                (
-                    f.field_offset,
-                    f.field_type,
-                    f.loads_promoted,
-                    f.stores_promoted
-                ),
-                (off, ty, l, s)
-            );
-        }
-    }
-
-    #[test]
-    fn sroa_rejects_dynamic_index_escape_memcopy_and_address_taken() {
-        let mut ir = TestIr::new(4, 1);
-        let (idx_param, c1, len) = (
-            ir.param(0, TY_I64),
-            ir.const_int(1, TY_I64),
-            ir.const_int(16, TY_I64),
-        );
-        let (slot_dyn, slot_esc, slot_mc_dst, slot_mc_src, slot_direct, slot_addr, slot_holder) = (
-            ir.slot(32, TY_I64),
-            ir.slot(16, TY_I64),
-            ir.slot(16, TY_I64),
-            ir.slot(16, TY_I64),
-            ir.slot(8, TY_I64),
-            ir.slot(16, TY_I64),
-            ir.slot(8, TY_I64),
-        );
-        let elem_ptr = ir.op(OpCode::IndexAddr, slot_dyn, idx_param, 0, TY_I64);
-        ir.store(elem_ptr, c1);
-        ir.call_ext(5, &[slot_esc]);
-        ir.op(OpCode::MemCopy, slot_mc_dst, slot_mc_src, len, TY_UNIT);
-        ir.load(slot_direct, TY_I64);
-        let f_addr = ir.field(slot_addr, 0, TY_I64);
-        ir.store(slot_holder, f_addr);
-
-        let plan = plan_sroa(&ir.0);
-        assert!(plan.replacements.is_empty());
-        let reasons: BTreeMap<u32, SroaRejectReason> = plan
-            .rejected_slots
-            .iter()
-            .map(|r| (r.slot_node, r.reason))
-            .collect();
-        for (slot, expected) in [
-            (slot_dyn, SroaRejectReason::DynamicIndexAddr),
-            (slot_esc, SroaRejectReason::Escaped(EscapeState::ArgEscape)),
-            (slot_mc_dst, SroaRejectReason::MemCopyUsed),
-            (slot_mc_src, SroaRejectReason::MemCopyUsed),
-            (slot_direct, SroaRejectReason::DirectAggregateAccess),
-            (slot_addr, SroaRejectReason::AddressTakenOrAliased),
-            (slot_holder, SroaRejectReason::DirectAggregateAccess),
-        ] {
-            assert_eq!(reasons.get(&slot), Some(&expected));
-        }
-    }
-}
+#[cfg(test)]
+#[path = "alias_escape_sroa_p2_tests.rs"]
+mod tests_p2;

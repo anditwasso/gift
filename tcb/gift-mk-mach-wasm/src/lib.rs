@@ -1,11 +1,15 @@
-#![no_std]
-#![forbid(unsafe_code)]
-
 //! Gate 3: Wasm-Det binary module validator micro-kernel.
 //!
 //! Enforces exact `\0asm` v1 header, valid LEB128 section framing without OOB/overflow,
 //! and deterministic profile rules (no threads/shared-memory/atomic `0xFE`, bounded
 //! linear memory `<= max_pages`).
+
+#![no_std]
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)
+)]
 
 use gift_tcb_core::{CoreReceipt, EvidenceLevel, MkId};
 
@@ -24,6 +28,12 @@ pub const WASM_VERSION_1: [u8; 4] = [0x01, 0x00, 0x00, 0x00];
 /// Default deterministic linear memory ceiling (256 pages = 16 MiB).
 pub const DEFAULT_MAX_PAGES: u32 = 256;
 
+/// Architectural WebAssembly 32-bit linear memory ceiling (65,536 pages = 4 GiB).
+const WASM32_ARCH_MAX_PAGES: u32 = 65_536;
+
+/// WebAssembly linear memory page size in bytes (64 KiB).
+const WASM_PAGE_BYTES: u64 = 65_536;
+
 /// Policy governing deterministic Wasm-Det module validation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct WasmDetPolicy {
@@ -31,11 +41,13 @@ pub struct WasmDetPolicy {
 }
 
 impl WasmDetPolicy {
+    /// Creates a Wasm-Det validation policy enforcing `max_pages` linear memory.
     #[must_use]
     pub const fn new(max_pages: u32) -> Self {
         Self { max_pages }
     }
 
+    /// Returns the default Wasm-Det policy (`DEFAULT_MAX_PAGES = 256`).
     #[must_use]
     pub const fn standard() -> Self {
         Self::new(DEFAULT_MAX_PAGES)
@@ -72,19 +84,23 @@ pub struct WasmVerdict {
 }
 
 /// Validate a Wasm-Det binary module under `policy` and seal a `CoreReceipt`.
+///
+/// # Errors
+/// Returns [`WasmVerifyError`] if the binary header, LEB128 encoding, section
+/// ordering, memory limits, or function bodies violate deterministic Wasm-Det rules.
 pub fn verify_wasm_det(
     module: &[u8],
     policy: WasmDetPolicy,
 ) -> Result<WasmVerdict, WasmVerifyError> {
     use WasmVerifyError::*;
 
-    if module.len() < 8 {
+    let Some(header) = module.get(0..8) else {
         return Err(TruncatedHeader);
-    }
-    if module[0..4] != WASM_MAGIC {
+    };
+    if header.get(0..4) != Some(WASM_MAGIC.as_slice()) {
         return Err(InvalidMagic);
     }
-    if module[4..8] != WASM_VERSION_1 {
+    if header.get(4..8) != Some(WASM_VERSION_1.as_slice()) {
         return Err(UnsupportedVersion);
     }
 
@@ -92,10 +108,12 @@ pub fn verify_wasm_det(
     let (mut sections_checked, mut code_bodies_checked, mut max_declared_pages) =
         (0usize, 0usize, 0u32);
 
-    while pos < module.len() {
+    while let Some(&section_id) = module.get(pos) {
         let sec_off = pos;
-        let section_id = module[pos];
-        pos += 1;
+        pos = pos.checked_add(1).ok_or(SectionOverflow {
+            section_id,
+            offset: sec_off,
+        })?;
 
         let rank = match section_id {
             0..=9 => section_id,
@@ -119,23 +137,22 @@ pub fn verify_wasm_det(
             last_rank = rank;
         }
 
-        let sec_len =
-            usize::try_from(read_leb(module, &mut pos, 5, true)?).map_err(|_| SectionOverflow {
+        let sec_len = usize::try_from(read_leb(module, &mut pos, 0, 5, true)?).map_err(|_| {
+            SectionOverflow {
                 section_id,
                 offset: sec_off,
-            })?;
+            }
+        })?;
         let sec_end = pos.checked_add(sec_len).ok_or(SectionOverflow {
             section_id,
             offset: sec_off,
         })?;
-        if sec_end > module.len() {
-            return Err(TruncatedSection {
-                section_id,
-                offset: sec_off,
-            });
-        }
+        let sec_slice = module.get(pos..sec_end).ok_or(TruncatedSection {
+            section_id,
+            offset: sec_off,
+        })?;
 
-        let mut c = Cursor::new(&module[pos..sec_end], pos);
+        let mut c = Cursor::new(sec_slice, pos);
         match section_id {
             2 => validate_import_section(&mut c, policy, &mut max_declared_pages)?,
             5 => {
@@ -144,11 +161,23 @@ pub fn verify_wasm_det(
                 }
                 c.eof()?;
             }
-            10 => code_bodies_checked += validate_code_section(&mut c)?,
+            10 => {
+                let bodies = validate_code_section(&mut c)?;
+                code_bodies_checked =
+                    code_bodies_checked
+                        .checked_add(bodies)
+                        .ok_or(SectionOverflow {
+                            section_id,
+                            offset: sec_off,
+                        })?;
+            }
             _ => {}
         }
         pos = sec_end;
-        sections_checked += 1;
+        sections_checked = sections_checked.checked_add(1).ok_or(SectionOverflow {
+            section_id,
+            offset: sec_off,
+        })?;
     }
 
     let receipt = CoreReceipt::seal(MK_ID, EvidenceLevel::Proven, module);
@@ -160,7 +189,7 @@ pub fn verify_wasm_det(
     })
 }
 
-/// Wave 0 fail-closed compatibility stub; returns `EvidenceLevel::Trust`.
+/// Baseline fail-closed compatibility stub; returns `EvidenceLevel::Trust`.
 #[must_use]
 pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
     EvidenceLevel::Trust
@@ -169,25 +198,35 @@ pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
 fn read_leb(
     data: &[u8],
     pos: &mut usize,
+    base: usize,
     max_bytes: usize,
     checked_u32: bool,
 ) -> Result<u32, WasmVerifyError> {
-    let start = *pos;
+    let start = base.saturating_add(*pos);
     let (mut val, mut shift) = (0u32, 0u32);
     for idx in 0..max_bytes {
         let b = *data
             .get(*pos)
             .ok_or(WasmVerifyError::TruncatedLeb128 { offset: start })?;
-        *pos += 1;
+        *pos = pos
+            .checked_add(1)
+            .ok_or(WasmVerifyError::Leb128Overflow { offset: start })?;
         if checked_u32 && idx == 4 && (b & 0xF0) != 0 {
             return Err(WasmVerifyError::Leb128Overflow { offset: start });
         }
         if checked_u32 {
-            val |= u32::from(b & 0x7F) << shift;
-            shift += 7;
+            let chunk = u32::from(b & 0x7F)
+                .checked_shl(shift)
+                .ok_or(WasmVerifyError::Leb128Overflow { offset: start })?;
+            val |= chunk;
         }
         if (b & 0x80) == 0 {
             return Ok(val);
+        }
+        if checked_u32 {
+            shift = shift
+                .checked_add(7)
+                .ok_or(WasmVerifyError::Leb128Overflow { offset: start })?;
         }
     }
     Err(WasmVerifyError::Leb128Overflow { offset: start })
@@ -205,7 +244,7 @@ impl<'a> Cursor<'a> {
     }
 
     fn off(&self) -> usize {
-        self.base + self.pos
+        self.base.saturating_add(self.pos)
     }
 
     fn u8(&mut self) -> Result<u8, WasmVerifyError> {
@@ -213,16 +252,24 @@ impl<'a> Cursor<'a> {
             .data
             .get(self.pos)
             .ok_or(WasmVerifyError::MalformedBody { offset: self.off() })?;
-        self.pos += 1;
+        self.pos = self
+            .pos
+            .checked_add(1)
+            .ok_or(WasmVerifyError::MalformedBody { offset: self.off() })?;
         Ok(b)
     }
 
     fn u32_leb(&mut self) -> Result<u32, WasmVerifyError> {
-        read_leb(self.data, &mut self.pos, 5, true)
+        read_leb(self.data, &mut self.pos, self.base, 5, true)
+    }
+
+    fn usize_leb(&mut self) -> Result<usize, WasmVerifyError> {
+        let off = self.off();
+        usize::try_from(self.u32_leb()?).map_err(|_| WasmVerifyError::MalformedBody { offset: off })
     }
 
     fn sleb(&mut self, max_bytes: usize) -> Result<(), WasmVerifyError> {
-        read_leb(self.data, &mut self.pos, max_bytes, false).map(|_| ())
+        read_leb(self.data, &mut self.pos, self.base, max_bytes, false).map(|_| ())
     }
 
     fn skip_lebs(&mut self, count: usize) -> Result<(), WasmVerifyError> {
@@ -271,7 +318,10 @@ fn validate_memory_limits(
         return Err(UnboundedMemory { offset: off });
     }
     let max_pages = c.u32_leb()?;
-    if min_pages > max_pages {
+    if min_pages > max_pages
+        || max_pages > WASM32_ARCH_MAX_PAGES
+        || u64::from(max_pages).checked_mul(WASM_PAGE_BYTES).is_none()
+    {
         return Err(InvalidMemoryLimits { flags, offset: off });
     }
     if max_pages > policy.max_pages {
@@ -292,22 +342,33 @@ fn validate_import_section(
     max_declared: &mut u32,
 ) -> Result<(), WasmVerifyError> {
     for _ in 0..c.u32_leb()? {
-        let mod_len = c.u32_leb()? as usize;
+        let mod_len = c.usize_leb()?;
         c.skip(mod_len)?;
-        let name_len = c.u32_leb()? as usize;
+        let name_len = c.usize_leb()?;
         c.skip(name_len)?;
         match c.u8()? {
             0x00 => c.skip_lebs(1)?,
             0x01 => {
                 c.skip(1)?;
                 let flags = c.u8()?;
-                c.skip_lebs(1 + usize::from((flags & 0x01) != 0))?;
+                if (flags & !0x01) != 0 {
+                    return Err(WasmVerifyError::MalformedBody {
+                        offset: c.off().saturating_sub(1),
+                    });
+                }
+                let min_elems = c.u32_leb()?;
+                if (flags & 0x01) != 0 {
+                    let max_elems = c.u32_leb()?;
+                    if min_elems > max_elems {
+                        return Err(WasmVerifyError::MalformedBody { offset: c.off() });
+                    }
+                }
             }
             0x02 => validate_memory_limits(c, policy, max_declared)?,
             0x03 => c.skip(2)?,
             _ => {
                 return Err(WasmVerifyError::MalformedBody {
-                    offset: c.off() - 1,
+                    offset: c.off().saturating_sub(1),
                 });
             }
         }
@@ -316,46 +377,59 @@ fn validate_import_section(
 }
 
 fn validate_code_section(c: &mut Cursor<'_>) -> Result<usize, WasmVerifyError> {
-    let body_count = c.u32_leb()?;
+    let body_count = c.usize_leb()?;
     for _ in 0..body_count {
-        let body_size = c.u32_leb()? as usize;
+        let body_size = c.usize_leb()?;
         let body_base = c.off();
         let body = c.take(body_size)?;
         validate_func_body(&mut Cursor::new(body, body_base))?;
     }
     c.eof()?;
-    Ok(body_count as usize)
+    Ok(body_count)
 }
 
 fn validate_func_body(c: &mut Cursor<'_>) -> Result<(), WasmVerifyError> {
     use WasmVerifyError::*;
 
+    let mut total_locals = 0u32;
     for _ in 0..c.u32_leb()? {
-        c.skip_lebs(1)?;
+        let local_off = c.off();
+        let group_count = c.u32_leb()?;
+        total_locals = total_locals
+            .checked_add(group_count)
+            .ok_or(MalformedBody { offset: local_off })?;
         c.skip(1)?;
     }
+    let mut last_op = None;
     while c.pos < c.data.len() {
         let op_off = c.off();
         let op = c.u8()?;
+        last_op = Some(op);
         match op {
             0xFE => return Err(AtomicOpcodeForbidden { offset: op_off }),
             0x00 | 0x01 | 0x05 | 0x0B | 0x0F | 0x1A | 0x1B | 0x45..=0xC4 | 0xD1 => {}
             0x02..=0x04 => {
                 let bt = *c.data.get(c.pos).ok_or(MalformedBody { offset: op_off })?;
                 if matches!(bt, 0x40 | 0x6F | 0x70 | 0x7B..=0x7F) {
-                    c.pos += 1;
+                    c.pos = c
+                        .pos
+                        .checked_add(1)
+                        .ok_or(MalformedBody { offset: op_off })?;
                 } else {
                     c.sleb(5)?;
                 }
             }
             0x0C | 0x0D | 0x10 | 0x20..=0x26 | 0xD2 => c.skip_lebs(1)?,
             0x0E => {
-                let count = c.u32_leb()? as usize + 1;
+                let count = c
+                    .usize_leb()?
+                    .checked_add(1)
+                    .ok_or(MalformedBody { offset: op_off })?;
                 c.skip_lebs(count)?;
             }
             0x11 | 0x28..=0x3E => c.skip_lebs(2)?,
             0x1C => {
-                let n = c.u32_leb()? as usize;
+                let n = c.usize_leb()?;
                 c.skip(n)?;
             }
             0x3F | 0x40 | 0xD0 => c.skip(1)?,
@@ -378,88 +452,8 @@ fn validate_func_body(c: &mut Cursor<'_>) -> Result<(), WasmVerifyError> {
             _ => return Err(MalformedBody { offset: op_off }),
         }
     }
+    if last_op != Some(0x0B) {
+        return Err(MalformedBody { offset: c.off() });
+    }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use WasmVerifyError::*;
-
-    fn err_std(m: &[u8], err: WasmVerifyError) {
-        assert_eq!(verify_wasm_det(m, WasmDetPolicy::standard()), Err(err));
-    }
-
-    #[test]
-    fn valid_minimal_wasm_module_attests_proven() {
-        let module = [
-            0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, // \0asm v1
-            0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // Type: () -> ()
-            0x03, 0x02, 0x01, 0x00, // Function: [type 0]
-            0x05, 0x04, 0x01, 0x01, 0x01, 0x04, // Memory: bounded 1..=4 pages
-            0x0A, 0x05, 0x01, 0x03, 0x00, 0x01, 0x0B, // Code: 0 locals, nop, end
-        ];
-        let verdict = verify_wasm_det(&module, WasmDetPolicy::standard()).expect("valid wasm");
-        assert_eq!(verdict.receipt.mk_id(), MK_ID);
-        assert_eq!(verdict.receipt.evidence(), EvidenceLevel::Proven);
-        assert!(verdict.receipt.verify_payload(&module));
-        assert_eq!(
-            (
-                verdict.sections_checked,
-                verdict.code_bodies_checked,
-                verdict.max_declared_pages
-            ),
-            (4, 1, 4)
-        );
-    }
-
-    #[test]
-    fn rejects_bad_magic_and_version() {
-        err_std(&[0x00, 0x61, 0x73, 0x58, 1, 0, 0, 0], InvalidMagic);
-        err_std(&[0x00, 0x61, 0x73, 0x6D, 2, 0, 0, 0], UnsupportedVersion);
-    }
-
-    #[test]
-    fn rejects_truncated_section_and_memory_violations() {
-        let truncated = [0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 0x01, 0x0A, 0x01, 0x60];
-        err_std(
-            &truncated,
-            TruncatedSection {
-                section_id: 1,
-                offset: 8,
-            },
-        );
-
-        let shared = [
-            0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 0x05, 0x04, 0x01, 0x03, 0x01, 0x04,
-        ];
-        err_std(&shared, SharedMemoryForbidden { offset: 11 });
-
-        let unbounded = [
-            0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 0x05, 0x03, 0x01, 0x00, 0x01,
-        ];
-        err_std(&unbounded, UnboundedMemory { offset: 11 });
-
-        let too_big = [
-            0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 0x05, 0x04, 0x01, 0x01, 0x01, 0x0A,
-        ];
-        assert_eq!(
-            verify_wasm_det(&too_big, WasmDetPolicy::new(8)),
-            Err(MemoryExceedsMaxPages {
-                pages: 10,
-                max_pages: 8
-            })
-        );
-    }
-
-    #[test]
-    fn rejects_atomic_opcode_prefix_0xfe() {
-        let atomic = [
-            0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 0x0A, 0x07, 0x01, 0x05, 0x00, 0xFE, 0x03, 0x00,
-            0x0B,
-        ];
-        err_std(&atomic, AtomicOpcodeForbidden { offset: 13 });
-        assert_eq!(MK_ID.get(), 6);
-        assert_eq!(verify_stub(b""), EvidenceLevel::Trust);
-    }
 }

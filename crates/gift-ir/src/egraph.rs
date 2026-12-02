@@ -29,10 +29,12 @@ use crate::upq::{
 pub struct EClassId(pub u32);
 
 impl EClassId {
+    /// Returns the raw `u32` equivalence-class identifier.
     #[must_use]
     pub const fn raw(self) -> u32 {
         self.0
     }
+    /// Returns this identifier widened to `usize` for slice indexing.
     #[must_use]
     pub const fn index(self) -> usize {
         self.0 as usize
@@ -404,6 +406,7 @@ pub struct EGraphStats {
 }
 
 impl EGraphStats {
+    /// Accumulates counters and fuel-exhaustion state from `other` into `self`.
     pub fn merge(&mut self, other: Self) {
         self.iterations += other.iterations;
         self.enodes_created += other.enodes_created;
@@ -523,6 +526,7 @@ pub struct EGraph {
 }
 
 impl EGraph {
+    /// Creates an empty [`EGraph`] bounded by `config`.
     #[must_use]
     pub fn new(config: EGraphConfig) -> Self {
         Self {
@@ -537,28 +541,35 @@ impl EGraph {
         }
     }
 
+    /// Finds the canonical representative of `id` with path compression.
     pub fn canonicalize(&mut self, id: EClassId) -> EClassId {
         EClassId(self.uf.find(id.raw()))
     }
+    /// Finds the canonical representative of `id` without path compression.
     #[must_use]
     pub fn find_const(&self, id: EClassId) -> EClassId {
         EClassId(self.uf.find_const(id.raw()))
     }
+    /// Returns `true` if `a` and `b` belong to the same equivalence class.
     pub fn equiv(&mut self, a: EClassId, b: EClassId) -> bool {
         self.uf.same_set(a.raw(), b.raw())
     }
+    /// Returns the number of active equivalence classes.
     #[must_use]
     pub fn class_count(&self) -> usize {
         self.classes.len()
     }
+    /// Returns the number of hashconsed E-nodes.
     #[must_use]
     pub fn enode_count(&self) -> usize {
         self.hashcons.len()
     }
+    /// Returns `true` if node or iteration fuel has been exhausted.
     #[must_use]
     pub const fn is_fuel_exhausted(&self) -> bool {
         self.fuel_exhausted
     }
+    /// Returns the [`EClass`] record for `id`, if present.
     pub fn class(&self, id: EClassId) -> Option<&EClass> {
         self.classes.get(&self.find_const(id))
     }
@@ -2474,419 +2485,13 @@ pub fn simplify_sexpr_with_egg(_expr: &str) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::module::{CfgBuilder, TY_UNIT};
+#[path = "egraph_p1_tests.rs"]
+mod tests_p1;
 
-    fn add(eg: &mut EGraph, n: ENode) -> EClassId {
-        eg.add(n).expect("add enode")
-    }
+#[cfg(test)]
+#[path = "egraph_p2_tests.rs"]
+mod tests_p2;
 
-    fn emit_param(b: &mut CfgBuilder, index: u32) -> NodeId {
-        b.emit(
-            make_inline_op(OpCode::Param, ZoneTag::ZoneA, false, true, index, 0, 0),
-            TY_I64,
-            DebugSpan::DUMMY,
-        )
-    }
-
-    fn emit_const_int(b: &mut CfgBuilder, val: i64) -> NodeId {
-        b.emit(
-            make_const_int(ZoneTag::ZoneA, false, val),
-            TY_I64,
-            DebugSpan::DUMMY,
-        )
-    }
-
-    fn emit_binop(b: &mut CfgBuilder, op: OpCode, a: NodeId, rhs: NodeId) -> NodeId {
-        b.emit(
-            make_inline_op(
-                op,
-                ZoneTag::ZoneA,
-                false,
-                op.is_pure(),
-                a.raw(),
-                rhs.raw(),
-                0,
-            ),
-            TY_I64,
-            DebugSpan::DUMMY,
-        )
-    }
-
-    fn build_single_block(
-        fn_id: u32,
-        build_ret: impl FnOnce(&mut CfgBuilder) -> NodeId,
-    ) -> UpqFunctionArena {
-        let mut b = CfgBuilder::new();
-        let entry = b.new_block();
-        b.switch_to_block(entry);
-        let ret_val = build_ret(&mut b);
-        b.emit(
-            UpqNode::new(
-                OpCode::Return,
-                NodeMeta::pack(
-                    ZoneTag::ZoneA,
-                    UnwindTier::NoUnwind,
-                    MultGrade::Zero,
-                    OperandEnc::Inline3,
-                ),
-                NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED),
-                ret_val.raw(),
-                0,
-                0,
-            ),
-            TY_UNIT,
-            DebugSpan::DUMMY,
-        );
-        b.finish(u64::from(fn_id), 1)
-    }
-
-    #[test]
-    fn congruence_closure_merges_parent_enodes() {
-        let mut eg = EGraph::new(EGraphConfig::default());
-        let (a, b, c) = (
-            add(&mut eg, ENode::Var(0)),
-            add(&mut eg, ENode::Var(1)),
-            add(&mut eg, ENode::Var(2)),
-        );
-        let (add_ac, add_bc) = (
-            add(&mut eg, ENode::Add(a, c)),
-            add(&mut eg, ENode::Add(b, c)),
-        );
-        assert!(!eg.equiv(add_ac, add_bc));
-        eg.union(a, b);
-        eg.rebuild();
-        assert!(eg.equiv(a, b));
-        assert!(eg.equiv(add_ac, add_bc));
-    }
-
-    #[test]
-    fn unsound_div_cancel_and_trapping_shift_strength_reduction_are_rejected() {
-        let mut eg = EGraph::new(EGraphConfig::default());
-        let (a, four, one) = (
-            add(&mut eg, ENode::Var(0)),
-            add(&mut eg, ENode::ConstInt(4)),
-            add(&mut eg, ENode::ConstInt(1)),
-        );
-        let mul4 = add(&mut eg, ENode::Mul(a, four));
-        let div4 = add(&mut eg, ENode::SDiv(mul4, four));
-        let dbl = add(&mut eg, ENode::Add(a, a));
-        let div1 = add(&mut eg, ENode::SDiv(a, one));
-
-        let _ = eg.saturate();
-        // (a * 4) / 4 must NOT cancel to `a` (unsound on overflow).
-        assert!(!eg.equiv(div4, a));
-        // Trapping `a * 4` and `a + a` must NOT rewrite to `Shl`.
-        let best = eg.extract(&CostModel::default());
-        assert!(!matches!(best[&eg.canonicalize(mul4)].1, ENode::Shl(_, _)));
-        assert!(!matches!(best[&eg.canonicalize(dbl)].1, ENode::Shl(_, _)));
-        // Sound `a / 1 -> a` MUST still hold.
-        assert!(eg.equiv(div1, a));
-        assert_eq!(best[&eg.canonicalize(div1)], (1, ENode::Var(0)));
-    }
-
-    #[test]
-    fn identity_x_sub_x_equals_zero() {
-        let mut eg = EGraph::new(EGraphConfig::default());
-        let x = add(&mut eg, ENode::Var(7));
-        let sub = add(&mut eg, ENode::Sub(x, x));
-        assert!(!eg.saturate().fuel_exhausted);
-        let best = eg.extract(&CostModel::default());
-        assert_eq!(best[&eg.canonicalize(sub)], (1, ENode::ConstInt(0)));
-    }
-
-    #[test]
-    fn overflow_constant_folding_skips_wrapping_for_trapping_ops() {
-        let mut eg = EGraph::new(EGraphConfig::default());
-        let cmax = add(&mut eg, ENode::ConstInt(i64::MAX));
-        let cmin = add(&mut eg, ENode::ConstInt(i64::MIN));
-        let c1 = add(&mut eg, ENode::ConstInt(1));
-        let c2 = add(&mut eg, ENode::ConstInt(2));
-        let ovf_add = add(&mut eg, ENode::Add(cmax, c1));
-        let ovf_sub = add(&mut eg, ENode::Sub(cmin, c1));
-        let ovf_mul = add(&mut eg, ENode::Mul(cmax, c2));
-        let ovf_neg = add(&mut eg, ENode::Neg(cmin));
-        let safe_add = add(&mut eg, ENode::Add(c1, c2));
-
-        assert!(!eg.saturate().fuel_exhausted);
-        let best = eg.extract(&CostModel::default());
-        assert!(!matches!(
-            best[&eg.canonicalize(ovf_add)].1,
-            ENode::ConstInt(_)
-        ));
-        assert!(!matches!(
-            best[&eg.canonicalize(ovf_sub)].1,
-            ENode::ConstInt(_)
-        ));
-        assert!(!matches!(
-            best[&eg.canonicalize(ovf_mul)].1,
-            ENode::ConstInt(_)
-        ));
-        assert!(!matches!(
-            best[&eg.canonicalize(ovf_neg)].1,
-            ENode::ConstInt(_)
-        ));
-        assert_eq!(best[&eg.canonicalize(safe_add)], (1, ENode::ConstInt(3)));
-    }
-
-    #[test]
-    fn fuel_exhaustion_is_fail_closed() {
-        let mut arena = build_single_block(10, |b| {
-            let (a, c2) = (emit_param(b, 0), emit_const_int(b, 2));
-            let (m1, m2) = (
-                emit_binop(b, OpCode::IMul, a, c2),
-                emit_binop(b, OpCode::IMul, a, c2),
-            );
-            emit_binop(b, OpCode::IAdd, m1, m2)
-        });
-        let snapshot = arena.clone();
-        let stats = optimize_function_egraph(
-            &mut arena,
-            EGraphConfig {
-                max_enodes: 2,
-                max_iters: 4,
-            },
-        );
-        assert!(stats.fuel_exhausted);
-        assert_eq!(stats.nodes_rewritten, 0);
-        assert_eq!(arena, snapshot);
-        assert!(arena.validate());
-    }
-
-    #[test]
-    fn upq_function_arena_roundtrip_simplifies_sound_identities() {
-        let mut arena = build_single_block(42, |b| {
-            let (a, c0, c1) = (emit_param(b, 0), emit_const_int(b, 0), emit_const_int(b, 1));
-            let add0 = emit_binop(b, OpCode::IAdd, a, c0);
-            let mul1 = emit_binop(b, OpCode::IMul, add0, c1);
-            emit_binop(b, OpCode::IDivS, mul1, c1)
-        });
-        assert!(arena.validate());
-        let stats = optimize_function_egraph(&mut arena, EGraphConfig::default());
-        assert!(arena.validate());
-        assert!(!stats.fuel_exhausted);
-        assert!(stats.nodes_rewritten > 0);
-        assert_eq!(arena.spine_epoch, 2);
-        let ret = arena.nodes.last().expect("return node");
-        assert_eq!(ret.opcode(), Some(OpCode::Return));
-        assert_eq!(arena.nodes[ret.a as usize].opcode(), Some(OpCode::Param));
-    }
-
-    #[test]
-    fn upq_function_arena_preserves_overflow_traps_and_rejects_unsound_div_cancel() {
-        let mut arena = build_single_block(43, |b| {
-            let (a, c4) = (emit_param(b, 0), emit_const_int(b, 4));
-            let m = emit_binop(b, OpCode::IMul, a, c4);
-            emit_binop(b, OpCode::IDivS, m, c4)
-        });
-        let stats = optimize_function_egraph(&mut arena, EGraphConfig::default());
-        assert!(arena.validate());
-        assert_eq!(stats.nodes_rewritten, 0);
-        assert!(arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::IMul)));
-        assert!(
-            arena
-                .nodes
-                .iter()
-                .any(|n| n.opcode() == Some(OpCode::IDivS))
-        );
-        assert!(!arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::Shl)));
-    }
-
-    #[test]
-    fn upq_module_egraph_optimizes_all_functions() {
-        let arena = build_single_block(1, |b| {
-            let x = emit_param(b, 0);
-            emit_binop(b, OpCode::ISub, x, x)
-        });
-        let mut module = UpqModule::new("egraph_test");
-        module.intern_default_types();
-        module.functions.push(arena);
-        let stats = optimize_module_egraph(&mut module, EGraphConfig::default());
-        assert!(!stats.fuel_exhausted);
-        assert!(stats.nodes_rewritten > 0);
-        let func = &module.functions[0];
-        assert!(func.validate());
-        let ret = func.nodes.last().expect("return node");
-        assert_eq!(ret.opcode(), Some(OpCode::Return));
-        assert_eq!(const_int_value(&func.nodes[ret.a as usize]), Some(0));
-    }
-
-    #[test]
-    fn algebraic_annihilation_rules_extract_identities() {
-        let mut eg = EGraph::new(EGraphConfig::default());
-        let x = add(&mut eg, ENode::Var(3));
-        let sub_self = add(&mut eg, ENode::Sub(x, x));
-        let xor_self = add(&mut eg, ENode::Xor(x, x));
-        let and_self = add(&mut eg, ENode::And(x, x));
-        let or_self = add(&mut eg, ENode::Or(x, x));
-
-        assert!(!eg.saturate().fuel_exhausted);
-        let best = eg.extract(&CostModel::default());
-
-        assert_eq!(best[&eg.canonicalize(sub_self)], (1, ENode::ConstInt(0)));
-        assert_eq!(best[&eg.canonicalize(xor_self)], (1, ENode::ConstInt(0)));
-        assert_eq!(best[&eg.canonicalize(and_self)], (1, ENode::Var(3)));
-        assert_eq!(best[&eg.canonicalize(or_self)], (1, ENode::Var(3)));
-    }
-
-    #[test]
-    fn constant_reassociation_extracts_same_sign_sum_and_guards_overflow() {
-        let mut eg = EGraph::new(EGraphConfig::default());
-        let x = add(&mut eg, ENode::Var(0));
-        let c10 = add(&mut eg, ENode::ConstInt(10));
-        let c25 = add(&mut eg, ENode::ConstInt(25));
-        let c7 = add(&mut eg, ENode::ConstInt(7));
-        let cm7 = add(&mut eg, ENode::ConstInt(-7));
-
-        let inner = add(&mut eg, ENode::Add(x, c10));
-        let outer = add(&mut eg, ENode::Add(inner, c25));
-        // Opposite-sign `(7 + x) + (-7)` must NOT cancel to `x` because `7 + i64::MAX` traps.
-        let cancel_inner = add(&mut eg, ENode::Add(c7, x));
-        let cancel_outer = add(&mut eg, ENode::Add(cm7, cancel_inner));
-
-        let _ = eg.saturate();
-        let best = eg.extract(&CostModel::default());
-
-        let (outer_cost, outer_node) = best[&eg.canonicalize(outer)];
-        assert_eq!(outer_cost, 4);
-        assert!(matches!(
-            outer_node,
-            ENode::Add(lhs, rhs)
-                if (best[&eg.find_const(lhs)].1 == ENode::Var(0)
-                    && best[&eg.find_const(rhs)].1 == ENode::ConstInt(35))
-                    || (best[&eg.find_const(lhs)].1 == ENode::ConstInt(35)
-                        && best[&eg.find_const(rhs)].1 == ENode::Var(0))
-        ));
-        assert!(!eg.equiv(cancel_outer, x));
-
-        // Overflowing constant pair (i64::MAX + 1) must not reassociate and wrap to i64::MIN.
-        let mut eg_ovf = EGraph::new(EGraphConfig::default());
-        let y = add(&mut eg_ovf, ENode::Var(1));
-        let cmax = add(&mut eg_ovf, ENode::ConstInt(i64::MAX));
-        let c1 = add(&mut eg_ovf, ENode::ConstInt(1));
-        let ovf_inner = add(&mut eg_ovf, ENode::Add(y, cmax));
-        let ovf_outer = add(&mut eg_ovf, ENode::Add(ovf_inner, c1));
-
-        assert!(!eg_ovf.saturate().fuel_exhausted);
-        let best_ovf = eg_ovf.extract(&CostModel::default());
-        assert_eq!(best_ovf[&eg_ovf.canonicalize(ovf_outer)].0, 7);
-        assert!(
-            !best_ovf
-                .values()
-                .any(|&(_, n)| n == ENode::ConstInt(i64::MIN))
-        );
-    }
-
-    #[test]
-    fn upq_function_arena_reassociates_same_sign_constants_without_unsound_shift() {
-        let mut arena = build_single_block(77, |b| {
-            let x = emit_param(b, 0);
-            let c10 = emit_const_int(b, 10);
-            let c25 = emit_const_int(b, 25);
-            let c8 = emit_const_int(b, 8);
-            let add1 = emit_binop(b, OpCode::IAdd, x, c10);
-            let add2 = emit_binop(b, OpCode::IAdd, add1, c25);
-            emit_binop(b, OpCode::IMul, add2, c8)
-        });
-        assert!(arena.validate());
-        let stats = optimize_function_egraph(&mut arena, EGraphConfig::default());
-        assert!(arena.validate());
-        assert!(!stats.fuel_exhausted);
-        assert!(stats.nodes_rewritten > 0);
-        // Trapping IMul by 8 must remain IMul (not unsoundly rewritten to Shl).
-        assert!(arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::IMul)));
-        assert!(!arena.nodes.iter().any(|n| n.opcode() == Some(OpCode::Shl)));
-
-        let ret = arena.nodes.last().expect("return node");
-        assert_eq!(ret.opcode(), Some(OpCode::Return));
-        let mul = arena.nodes[ret.a as usize];
-        assert_eq!(mul.opcode(), Some(OpCode::IMul));
-        let (a_node, b_node) = (arena.nodes[mul.a as usize], arena.nodes[mul.b as usize]);
-        let sum = if a_node.opcode() == Some(OpCode::IAdd) {
-            a_node
-        } else {
-            b_node
-        };
-        assert_eq!(sum.opcode(), Some(OpCode::IAdd));
-        let (lhs, rhs) = (&arena.nodes[sum.a as usize], &arena.nodes[sum.b as usize]);
-        let folded_ok = (lhs.opcode() == Some(OpCode::Param) && const_int_value(rhs) == Some(35))
-            || (rhs.opcode() == Some(OpCode::Param) && const_int_value(lhs) == Some(35));
-        assert!(folded_ok);
-    }
-
-    #[test]
-    fn ct_secret_taint_is_ored_on_merge_and_never_algebraically_rewritten() {
-        // 1. Built-in EGraph: OR is_secret across merged classes & skip rewriting secret classes.
-        let mut eg = EGraph::new(EGraphConfig::default());
-        let a = add(&mut eg, ENode::Var(0));
-        let b = add(&mut eg, ENode::Var(1));
-        eg.mark_secret(b);
-        assert!(!eg.is_secret(a));
-        assert!(eg.is_secret(b));
-        let merged = eg.union(a, b);
-        assert!(eg.is_secret(merged));
-        assert!(eg.is_secret(a));
-
-        let s_xor = add(&mut eg, ENode::Xor(a, a));
-        eg.mark_secret(s_xor);
-        let _ = eg.saturate();
-        let best = eg.extract(&CostModel::default());
-        assert!(matches!(best[&eg.canonicalize(s_xor)].1, ENode::Xor(_, _)));
-
-        // 2. UPQ arena: IS_CT_SECRET node is never algebraically rewritten by optimize_function_egraph.
-        let mut arena = build_single_block(88, |b| {
-            let s = b.emit(
-                make_inline_op(OpCode::Param, ZoneTag::ZoneA, true, true, 0, 0, 0),
-                TY_I64,
-                DebugSpan::DUMMY,
-            );
-            b.emit(
-                make_inline_op(
-                    OpCode::BitXor,
-                    ZoneTag::ZoneA,
-                    true,
-                    true,
-                    s.raw(),
-                    s.raw(),
-                    0,
-                ),
-                TY_I64,
-                DebugSpan::DUMMY,
-            )
-        });
-        let snapshot = arena.clone();
-        let stats = optimize_function_egraph(&mut arena, EGraphConfig::default());
-        assert!(arena.validate());
-        assert_eq!(stats.nodes_rewritten, 0);
-        assert_eq!(arena, snapshot);
-        assert!(arena.nodes.iter().any(
-            |n| n.opcode() == Some(OpCode::BitXor) && (n.flags & NodeFlags::IS_CT_SECRET) != 0
-        ));
-    }
-
-    #[cfg(feature = "industrial-wheels")]
-    #[test]
-    fn egg_bridge_simplifies_arithmetic_and_shift_identities() {
-        assert_eq!(
-            simplify_sexpr_with_egg("(* (+ x 0) 2)"),
-            Ok("(<< x 1)".to_string())
-        );
-        assert_eq!(simplify_sexpr_with_egg("(- y y)"), Ok("0".to_string()));
-        assert_eq!(
-            simplify_sexpr_with_egg("(+ z z)"),
-            Ok("(<< z 1)".to_string())
-        );
-        assert_eq!(
-            simplify_sexpr_with_egg("(* (+ a 0) 1)"),
-            Ok("a".to_string())
-        );
-        assert_eq!(simplify_sexpr_with_egg("(* x 0)"), Ok("0".to_string()));
-    }
-
-    #[cfg(not(feature = "industrial-wheels"))]
-    #[test]
-    fn egg_bridge_fallback_reports_missing_feature() {
-        assert!(simplify_sexpr_with_egg("(* (+ x 0) 2)").is_err());
-    }
-}
+#[cfg(test)]
+#[path = "egraph_p3_tests.rs"]
+mod tests_p3;

@@ -172,46 +172,55 @@ impl TokenKind {
 
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` is one of the 17 global reserved Gift keywords.
     pub const fn is_core_keyword(self) -> bool {
         self.has_any(F_CORE_KW)
     }
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` is a contextual keyword (`in` or `by`).
     pub const fn is_contextual_keyword(self) -> bool {
         self.has_any(F_CTX_KW)
     }
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` is a loop-only control keyword (`break` or `continue`).
     pub const fn is_loop_keyword(self) -> bool {
         self.has_any(F_LOOP_KW)
     }
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` belongs to the frozen 21-word keyword set.
     pub const fn is_keyword(self) -> bool {
         self.has_any(F_CORE_KW | F_CTX_KW | F_LOOP_KW)
     }
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` is `true` or `false`.
     pub const fn is_bool_lit(self) -> bool {
         self.has_any(F_BOOL)
     }
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` is `LowerIdent` or `UpperIdent`.
     pub const fn is_ident(self) -> bool {
         self.has_any(F_IDENT)
     }
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` is `LowerIdent` or a contextual keyword usable as an identifier.
     pub const fn is_lower_ident_like(self) -> bool {
         self.has_any(F_LOWER_LIKE)
     }
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` is whitespace, a newline, or a comment.
     pub const fn is_trivia(self) -> bool {
         self.has_any(F_TRIVIA)
     }
     #[inline]
     #[must_use]
+    /// Returns `true` if `self` is a line, outer doc, or inner doc comment.
     pub const fn is_comment(self) -> bool {
         self.has_any(F_COMMENT)
     }
@@ -295,21 +304,25 @@ const _: () = assert!(std::mem::size_of::<Token>() == 12);
 impl Token {
     #[inline]
     #[must_use]
+    /// Constructs a [`Token`] spanning `[start, start + len)` with the given `kind`.
     pub const fn new(kind: TokenKind, start: u32, len: u32) -> Self {
         Self { kind, start, len }
     }
     #[inline]
     #[must_use]
+    /// Returns the exclusive UTF-8 end byte offset of this token.
     pub const fn end(self) -> u32 {
         self.start + self.len
     }
     #[inline]
     #[must_use]
+    /// Returns the half-open `Range<usize>` byte span of this token.
     pub const fn range(self) -> Range<usize> {
         (self.start as usize)..((self.start + self.len) as usize)
     }
     #[inline]
     #[must_use]
+    /// Returns the substring of `src` covered by this token, or `""` if out of bounds.
     pub fn slice(self, src: &str) -> &str {
         &src[self.range()]
     }
@@ -348,6 +361,7 @@ const LEX_ERROR_CODES: [&str; 11] = [
 impl LexErrorKind {
     #[inline]
     #[must_use]
+    /// Returns the canonical `E-LEX-*` diagnostic code for this lex error kind.
     pub const fn code(self) -> &'static str {
         LEX_ERROR_CODES[self as usize]
     }
@@ -364,6 +378,7 @@ pub struct LexError {
 
 impl LexError {
     #[must_use]
+    /// Constructs a [`LexError`] covering `[start, end)` with `message`.
     pub fn new(kind: LexErrorKind, start: u32, end: u32, message: impl Into<String>) -> Self {
         Self {
             kind,
@@ -388,76 +403,5 @@ impl fmt::Display for LexError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn token_size_is_12_bytes() {
-        assert_eq!(std::mem::size_of::<Token>(), 12);
-    }
-
-    #[test]
-    fn phf_table_has_21_unique_entries_and_zero_collisions() {
-        assert_eq!(
-            KW_PHF_TABLE.iter().filter(|slot| slot.is_some()).count(),
-            21
-        );
-        for &(kw, expected_kind) in &ALL_KEYWORDS_21 {
-            assert_eq!(
-                kw_phf_lookup(kw),
-                Some(expected_kind),
-                "PHF lookup failed for `{kw}`"
-            );
-            assert!(expected_kind.is_keyword());
-        }
-    }
-
-    #[test]
-    fn phf_rejects_non_keywords_and_legacy_words() {
-        const NON_KEYWORDS: &[&str] = &[
-            "",
-            "a",
-            "x",
-            "let",
-            "var",
-            "if",
-            "while",
-            "loop",
-            "return",
-            "struct",
-            "enum",
-            "trait",
-            "impl",
-            "pub",
-            "mut",
-            "unsafe",
-            "usize",
-            "Type",
-            "Fn",
-            "TRUE",
-            "FALSE",
-            "continues",
-            "within_scope",
-            "by_ref",
-            "in_place",
-        ];
-        for &word in NON_KEYWORDS {
-            assert_eq!(kw_phf_lookup(word), None, "unexpected PHF hit for `{word}`");
-        }
-    }
-
-    #[test]
-    fn keyword_tier_counts_match_clean_spec_v1() {
-        let count =
-            |p: fn(TokenKind) -> bool| ALL_KEYWORDS_21.iter().filter(|(_, k)| p(*k)).count();
-        let (core, ctx, loop_only) = (
-            count(TokenKind::is_core_keyword),
-            count(TokenKind::is_contextual_keyword),
-            count(TokenKind::is_loop_keyword),
-        );
-        assert_eq!(
-            (core, ctx, loop_only, core + ctx + loop_only),
-            (17, 2, 2, 21)
-        );
-    }
-}
+#[path = "token_tests.rs"]
+mod tests;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! Wave 3 Red-Team Specification & Manifest Verification (`RT-41`..=`RT-48`).
+//! Red-Team Specification & Manifest Verification (`RT-41`..=`RT-48`).
 //!
 //! Directly mapped 1:1 to `spec/machine/redteam_64_manifest.json`
 //! (Domain D6: `Solver_AntiTaut_Wall2`) and

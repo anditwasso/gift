@@ -1,9 +1,15 @@
 #![forbid(unsafe_code)]
-//! Gift production runtime: generational heap arena (`GenerationalArena`), capability-gated
-//! OS I/O host (`OsIoHost`), deterministic structured-concurrency scheduler
-//! (`StructuredScheduler`), pooled `SecretArena`, `SIGTERM` coordinator, deterministic collections
-//! (`GAP-P0-2` fix), Tier-2 `SimRuntime` (`GFTREC01`), 58-module `std.*` capability gate,
-//! and in-process deterministic `UpqVm` with unified `RuntimeHost` facade.
+//! Zone C-Safe production runtime (`gift-runtime`, `#![forbid(unsafe_code)]`).
+//!
+//! Provides the generational heap arena ([`GenerationalArena`]), capability-gated
+//! OS I/O host ([`OsIoHost`]), deterministic structured-concurrency scheduler
+//! ([`StructuredScheduler`]), pooled [`SecretArena`], `SIGTERM` [`SignalCoordinator`],
+//! deterministic collections ([`DetMap`], [`DetSet`], [`DetRng`]), `GFTREC01`
+//! [`SimRuntime`], 58-module `std.*` [`CapabilityGate`], and the deterministic
+//! [`UpqVm`] execution engine behind the unified [`RuntimeHost`] facade.
+//!
+//! Runtime, capability, and arena violations fail closed via [`ArenaError`],
+//! [`SchedError`], [`OsIoError`], and [`VmError`] (`E-RUN-*` / `E-CAP-*`).
 
 pub mod arena;
 pub mod async_sched;

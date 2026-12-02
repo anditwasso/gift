@@ -24,3 +24,9 @@ axis: Paradigm-Closure
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M2 句法与 CST 层](../archive/README.md#v01-corpus-disposition)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
+
+## MECE & Normative Cross-References
+
+- **Current Frozen 21-Word Surface & Grammar**: [`../../llms-spec.txt`](../../llms-spec.txt) · [`../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md)
+- **Unified Proof Tiers (`T0`–`T3`) & 16-Cell Closure**: [`../concepts/VERIFICATION_AND_PROOF_MATRIX.md`](../concepts/VERIFICATION_AND_PROOF_MATRIX.md) · [`../../spec/06_VERIFICATION_AND_WALL2_TCB.md`](../../spec/06_VERIFICATION_AND_WALL2_TCB.md)
+- **MECE Concept Boundary Constitution**: [`../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)

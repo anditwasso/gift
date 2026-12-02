@@ -1,6 +1,6 @@
 ---
 name: gift-compiler-tcb
-description: Develop or audit the Gift Rust compiler, runtime, CLI, LSP, wire formats, and isolated Wall 2 verifier in the Star-11 workspace.
+description: Develop or audit the Gift Rust compiler, runtime, CLI, LSP, wire formats, and isolated Wall 2 verifier in the dual-wall workspace.
 ---
 
 # gift-compiler-tcb

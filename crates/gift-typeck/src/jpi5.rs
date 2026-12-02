@@ -213,6 +213,7 @@ pub struct RefinementPred {
 }
 
 impl RefinementPred {
+    /// Creates a refinement predicate `lhs <op> rhs`.
     #[must_use]
     pub fn new(lhs: impl Into<String>, op: RefinementOp, rhs: RefinementTerm) -> Self {
         Self {
@@ -239,6 +240,7 @@ pub struct Scheme {
 }
 
 impl Scheme {
+    /// Wraps a monomorphic [`Ty`] in a [`Scheme`] with zero quantified variables.
     #[must_use]
     pub fn mono(ty: Ty) -> Self {
         Self {
@@ -257,23 +259,28 @@ pub struct TypeEnv {
 }
 
 impl TypeEnv {
+    /// Creates an empty [`TypeEnv`] mapping.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
+    /// Binds `name` to `scheme` in the type environment.
     pub fn insert(&mut self, name: impl Into<String>, scheme: Scheme) {
         self.bindings.insert(name.into(), scheme);
     }
+    /// Looks up the type scheme bound to `name`, if present.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&Scheme> {
         self.bindings.get(name)
     }
+    /// Returns a cloned environment extended with `name -> scheme`.
     #[must_use]
     pub fn extend(&self, name: impl Into<String>, scheme: Scheme) -> Self {
         let mut next = self.clone();
         next.insert(name, scheme);
         next
     }
+    /// Collects all unbound type-variable IDs across the environment.
     #[must_use]
     pub fn free_vars(&self) -> BTreeSet<u32> {
         let mut out = BTreeSet::new();
@@ -463,6 +470,7 @@ pub enum Jpi5Error {
 }
 
 impl Jpi5Error {
+    /// Returns the canonical `E-*` diagnostic code for this JPI5 error.
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
@@ -565,6 +573,7 @@ impl Default for Jpi5Solver {
 }
 
 impl Jpi5Solver {
+    /// Creates a fresh `Jpi5Inferer` with default polymorphic-recursion limits.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -581,11 +590,13 @@ impl Jpi5Solver {
         }
     }
 
+    /// Configures the maximum polymorphic-recursion instantiation depth.
     #[must_use]
     pub const fn with_max_poly_rec_depth(mut self, max_depth: usize) -> Self {
         self.max_poly_rec_depth = max_depth;
         self
     }
+    /// Registers explicit capability modifiers for nominal type `name`.
     pub fn register_nominal_modifiers(&mut self, name: impl Into<String>, mods: TypeModifiers) {
         self.nominal_modifiers.insert(name.into(), mods);
     }
@@ -594,10 +605,12 @@ impl Jpi5Solver {
             self.uf.push();
         }
     }
+    /// Allocates a fresh unconstrained unification type variable.
     pub fn fresh_var(&mut self) -> Ty {
         Ty::Var(self.uf.push())
     }
 
+    /// Allocates a fresh unification type variable constrained by `required` capabilities.
     pub fn fresh_var_with_caps(&mut self, required: CapMask) -> Ty {
         let id = self.uf.push();
         if required.bits() != 0 {
@@ -606,6 +619,10 @@ impl Jpi5Solver {
         Ty::Var(id)
     }
 
+    /// Constrains type variable `var` to satisfy `required` capabilities.
+    ///
+    /// # Errors
+    /// Returns [`Jpi5Error`] if `var` is already resolved to a type lacking `required`.
     pub fn require_var_caps(&mut self, var: u32, required: CapMask) -> Result<(), Jpi5Error> {
         match self.resolve(&Ty::Var(var)) {
             Ty::Var(v) => {
@@ -622,6 +639,7 @@ impl Jpi5Solver {
         }
     }
 
+    /// Follows unification substitutions recursively to normalize `ty`.
     #[must_use]
     pub fn resolve(&self, ty: &Ty) -> Ty {
         ty.map_vars(&mut |v| {
@@ -632,6 +650,7 @@ impl Jpi5Solver {
         })
     }
 
+    /// Returns `true` if unification variable `var` occurs free inside `ty`.
     #[must_use]
     pub fn occurs(&self, var: u32, ty: &Ty) -> bool {
         self.resolve(ty)
@@ -652,6 +671,10 @@ impl Jpi5Solver {
         Ok(())
     }
 
+    /// Unifies `lhs` and `rhs` under Rank-1 structural equality and capability bounds.
+    ///
+    /// # Errors
+    /// Returns [`Jpi5Error`] on type mismatch, occurs-check cycle, or capability violation.
     pub fn unify(&mut self, lhs: &Ty, rhs: &Ty) -> Result<(), Jpi5Error> {
         let (a, b) = (self.resolve(lhs), self.resolve(rhs));
         if a == b {
@@ -719,6 +742,7 @@ impl Jpi5Solver {
         Ok(())
     }
 
+    /// Computes the 5-axis [`CapMask`] satisfied by `ty`.
     #[must_use]
     pub fn infer_caps(&self, ty: &Ty) -> CapMask {
         match self.resolve(ty) {
@@ -752,6 +776,10 @@ impl Jpi5Solver {
         }
     }
 
+    /// Verifies that `ty` satisfies all `required` capability axes.
+    ///
+    /// # Errors
+    /// Returns [`Jpi5Error::CapabilityViolation`] if any required axis is missing.
     pub fn check_type_caps(&self, ty: &Ty, required: CapMask) -> Result<(), Jpi5Error> {
         let resolved = self.resolve(ty);
         if resolved.contains_secret() {
@@ -762,6 +790,7 @@ impl Jpi5Solver {
             .map_err(Jpi5Error::CapabilityViolation)
     }
 
+    /// Generalizes free type variables in `ty` not bound in `env` into a [`Scheme`].
     #[must_use]
     pub fn generalize(&self, env: &TypeEnv, ty: &Ty) -> Scheme {
         let resolved = self.resolve(ty);
@@ -787,6 +816,7 @@ impl Jpi5Solver {
         }
     }
 
+    /// Instantiates a quantified [`Scheme`] with fresh unification variables.
     pub fn instantiate(&mut self, scheme: &Scheme) -> Ty {
         let mapping: BTreeMap<u32, Ty> = scheme
             .quantified
@@ -804,6 +834,10 @@ impl Jpi5Solver {
             .map_vars(&mut |v| mapping.get(&v).cloned().unwrap_or(Ty::Var(v)))
     }
 
+    /// Attaches a `when` refinement predicate to `symbol` and checks consistency.
+    ///
+    /// # Errors
+    /// Returns `Jpi5Error` if predicates conflict.
     pub fn attach_when(
         &mut self,
         symbol: impl Into<String>,
@@ -814,11 +848,16 @@ impl Jpi5Solver {
         self.check_refinement_consistency(&sym)
     }
 
+    /// Returns the slice of refinement predicates attached to `symbol`.
     #[must_use]
     pub fn refinements_for(&self, symbol: &str) -> &[RefinementPred] {
         self.refinements.get(symbol).map_or(&[], Vec::as_slice)
     }
 
+    /// Verifies that all refinement predicates attached to `symbol` are mutually consistent.
+    ///
+    /// # Errors
+    /// Returns `Jpi5Error` if bounds are unsatisfiable.
     pub fn check_refinement_consistency(&self, symbol: &str) -> Result<(), Jpi5Error> {
         let Some(preds) = self.refinements.get(symbol) else {
             return Ok(());
@@ -831,6 +870,10 @@ impl Jpi5Solver {
             })
     }
 
+    /// Enters a generic instantiation frame for `fn_name` and checks recursion depth.
+    ///
+    /// # Errors
+    /// Returns `Jpi5Error` if depth exceeds `max_poly_rec_depth`.
     pub fn enter_poly_instantiation(
         &mut self,
         fn_name: &str,
@@ -857,6 +900,7 @@ impl Jpi5Solver {
         Ok(())
     }
 
+    /// Pops the active generic instantiation frame for `fn_name`.
     pub fn exit_poly_instantiation(&mut self, fn_name: &str) {
         if let Some(stack) = self.poly_rec_stacks.get_mut(fn_name) {
             stack.pop();
@@ -866,9 +910,17 @@ impl Jpi5Solver {
         }
     }
 
+    /// Infers the principal type, capability mask, and effect row for `expr` in `env`.
+    ///
+    /// # Errors
+    /// Returns [`Jpi5Error`] on unbound variables, type/capability mismatches, or cycles.
     pub fn infer(&mut self, env: &TypeEnv, expr: &Expr) -> Result<Inferred, Jpi5Error> {
         self.infer_inner(env, expr, false)
     }
+    /// Checks `expr` against `expected` type in `env` via bidirectional unification.
+    ///
+    /// # Errors
+    /// Returns [`Jpi5Error`] if inference fails or `expr` does not unify with `expected`.
     pub fn check(
         &mut self,
         env: &TypeEnv,
@@ -877,6 +929,10 @@ impl Jpi5Solver {
     ) -> Result<Inferred, Jpi5Error> {
         self.check_inner(env, expr, expected, false)
     }
+    /// Infers the zero-annotation principal judgment for `expr` in `env`.
+    ///
+    /// # Errors
+    /// Returns [`Jpi5Error`] if `expr` fails type, capability, or refinement checking.
     pub fn infer_zero_tax_principal(
         &mut self,
         env: &TypeEnv,
@@ -1142,6 +1198,7 @@ impl Jpi5Solver {
         }
     }
 
+    /// Computes the canonical monomorphization key for `item` instantiated at `type_args`.
     #[must_use]
     pub fn canonicalize(&self, item: &str, type_args: &[Ty]) -> CanonicalPair {
         let (mut alpha_map, mut next_alpha) = (BTreeMap::new(), 0u32);
@@ -1181,6 +1238,9 @@ impl Jpi5Solver {
 
 /// Zero-Proof-Tax Principal Inference ($\lambda_{\mathrm{GUA}}$): unifies HM principal types,
 /// `{0, 1, ω}` multiplicity grades, `ClosedInterval` refinement bounds, and AARA fuel potential.
+///
+/// # Errors
+/// Returns [`Jpi5Error`] if `expr` fails type, capability, or refinement checking.
 pub fn infer_zero_tax_principal(
     solver: &mut Jpi5Solver,
     env: &TypeEnv,
@@ -1596,259 +1656,5 @@ fn shape_ty_string(ty: &Ty) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn var(name: &str) -> Expr {
-        Expr::Var(name.to_owned())
-    }
-    fn lam(params: &[&str], body: Expr) -> Expr {
-        Expr::Lam {
-            params: params.iter().map(|&p| (p.to_owned(), None)).collect(),
-            body: Box::new(body),
-            effects: Vec::new(),
-        }
-    }
-    fn app(callee: Expr, args: Vec<Expr>) -> Expr {
-        Expr::App {
-            callee: Box::new(callee),
-            args,
-        }
-    }
-    fn let_e(name: &str, when_preds: Vec<RefinementPred>, value: Expr, body: Expr) -> Expr {
-        Expr::Let {
-            name: name.to_owned(),
-            ann: None,
-            when_preds,
-            value: Box::new(value),
-            body: Box::new(body),
-        }
-    }
-
-    #[test]
-    fn hm_inference_and_generic_instantiation() {
-        let mut solver = Jpi5Solver::new();
-        let expr = let_e(
-            "id",
-            Vec::new(),
-            lam(&["x"], var("x")),
-            Expr::Tuple(vec![
-                app(var("id"), vec![Expr::LitI64(42)]),
-                app(var("id"), vec![Expr::LitBool(true)]),
-            ]),
-        );
-        let inf = solver
-            .infer(&TypeEnv::new(), &expr)
-            .expect("HM let-polymorphism");
-        assert_eq!(
-            (inf.ty, inf.caps),
-            (Ty::Tuple(vec![Ty::I64, Ty::Bool]), CapMask::ALL)
-        );
-    }
-
-    #[test]
-    fn occurs_check_rejects_infinite_type() {
-        let mut solver = Jpi5Solver::new();
-        let v = solver.fresh_var();
-        let rec = Ty::Fn(vec![v.clone()], Box::new(Ty::I64), Vec::new());
-        assert!(matches!(
-            solver.unify(&v, &rec),
-            Err(Jpi5Error::OccursCheck { var: 0, .. })
-        ));
-        assert!(matches!(
-            solver.infer(&TypeEnv::new(), &lam(&["x"], app(var("x"), vec![var("x")]))),
-            Err(Jpi5Error::OccursCheck { .. })
-        ));
-    }
-
-    #[test]
-    fn secret_non_leakage_and_expose_scoped_gate() {
-        let mut solver = Jpi5Solver::new();
-        let sec_i64 = Ty::Secret(Box::new(Ty::I64));
-        let leak_err = solver.unify(&sec_i64, &Ty::I64).expect_err("Secret leak");
-        assert!(
-            matches!(leak_err, Jpi5Error::SecretLeak { .. })
-                && leak_err.code() == E_SEC_FORBIDDEN_IMPL
-        );
-        let pf_var = solver.fresh_var_with_caps(CapMask::PURE_FROZEN);
-        assert_eq!(
-            solver
-                .unify(&pf_var, &sec_i64)
-                .expect_err("PureFrozen")
-                .code(),
-            E_SEC_FORBIDDEN_IMPL
-        );
-        let env = TypeEnv::new().extend("key", Scheme::mono(sec_i64.clone()));
-        let bad = Expr::ExposeScoped {
-            secret: Box::new(var("key")),
-            param: "plain".into(),
-            body: Box::new(var("plain")),
-        };
-        assert!(matches!(
-            solver.infer(&env, &bad),
-            Err(Jpi5Error::SecretLeak { .. })
-        ));
-        let good = Expr::ExposeScoped {
-            secret: Box::new(var("key")),
-            param: "plain".into(),
-            body: Box::new(Expr::WrapSecret(Box::new(var("plain")))),
-        };
-        let ok = solver
-            .infer(&env, &good)
-            .expect("re-wrapping inside expose_scoped");
-        assert!(
-            ok.ty == sec_i64 && ok.pc_secret && !ok.caps.is_pure_frozen() && !ok.caps.is_codec()
-        );
-    }
-
-    #[test]
-    fn monokey_and_shapekey_stability() {
-        let mut solver = Jpi5Solver::new();
-        let (v1, v2) = (solver.fresh_var(), solver.fresh_var());
-        let (p1, p2) = (
-            solver.canonicalize("std::vec::push", &[v1, Ty::I64]),
-            solver.canonicalize("std::vec::push", &[v2, Ty::I64]),
-        );
-        assert_eq!((p1.mono, p1.shape), (p2.mono, p2.shape));
-        let (m_i64, m_u64) = (
-            solver.canonicalize("core::swap", &[Ty::I64]),
-            solver.canonicalize("core::swap", &[Ty::U64]),
-        );
-        assert!(
-            m_i64.mono != m_u64.mono
-                && m_i64.shape == m_u64.shape
-                && m_i64.shape.shape_sig == "(W64)"
-        );
-        let fn_a = Ty::Fn(
-            vec![Ty::I64],
-            Box::new(Ty::Unit),
-            vec!["Net".into(), "Clock".into()],
-        );
-        let fn_b = Ty::Fn(
-            vec![Ty::I64],
-            Box::new(Ty::Unit),
-            vec!["Clock".into(), "Net".into()],
-        );
-        assert_eq!(
-            solver.canonicalize("run_task", &[fn_a]).mono,
-            solver.canonicalize("run_task", &[fn_b]).mono
-        );
-    }
-
-    #[test]
-    fn poly_recursion_guard_and_when_refinements() {
-        let mut solver = Jpi5Solver::new().with_max_poly_rec_depth(4);
-        let mut cur = Ty::I64;
-        for step in 0..4 {
-            let res = solver.enter_poly_instantiation("grow", std::slice::from_ref(&cur));
-            if step < 3 {
-                assert!(res.is_ok());
-            } else {
-                assert_eq!(
-                    res.expect_err("growing poly rec").code(),
-                    E_TYP_POLY_RECURSION
-                );
-            }
-            cur = Ty::Named("Box".into(), vec![cur]);
-        }
-        assert!(
-            solver
-                .attach_when(
-                    "idx",
-                    RefinementPred::new("idx", RefinementOp::Ge, RefinementTerm::IntConst(0))
-                )
-                .is_ok()
-        );
-        assert!(
-            solver
-                .attach_when(
-                    "idx",
-                    RefinementPred::new("idx", RefinementOp::Lt, RefinementTerm::IntConst(10))
-                )
-                .is_ok()
-        );
-        assert_eq!(solver.refinements_for("idx").len(), 2);
-        assert!(matches!(
-            solver.attach_when(
-                "idx",
-                RefinementPred::new("idx", RefinementOp::Gt, RefinementTerm::IntConst(20))
-            ),
-            Err(Jpi5Error::RefinementContradiction { .. })
-        ));
-    }
-
-    #[test]
-    fn zero_tax_principal_inference_pure_erased_linear_omega() {
-        let (mut solver, env) = (Jpi5Solver::new(), TypeEnv::new());
-        let pure_if = Expr::If {
-            cond: Box::new(Expr::LitBool(true)),
-            then_branch: Box::new(Expr::LitI64(10)),
-            else_branch: Box::new(Expr::LitI64(42)),
-        };
-        let j_pure = infer_zero_tax_principal(&mut solver, &env, &pure_if).expect("pure if");
-        assert!(
-            j_pure.ty == Ty::I64
-                && j_pure.effects.is_empty()
-                && j_pure.zero_annotations
-                && j_pure.interval == ClosedInterval::Range(10, 42)
-                && j_pure.fuel_potential == 3
-        );
-
-        for (expr, var_name, mult, iv, fuel) in [
-            (
-                lam(&["ghost"], Expr::LitUnit),
-                "ghost",
-                Multiplicity::Zero,
-                Some(ClosedInterval::singleton(0)),
-                None,
-            ),
-            (lam(&["x"], var("x")), "x", Multiplicity::One, None, Some(2)),
-            (
-                lam(&["x"], Expr::Tuple(vec![var("x"), var("x")])),
-                "x",
-                Multiplicity::Omega,
-                None,
-                Some(4),
-            ),
-        ] {
-            let j = infer_zero_tax_principal(&mut solver, &env, &expr).expect("lambda judgment");
-            assert!(
-                j.zero_annotations
-                    && j.multiplicity == mult
-                    && j.var_multiplicities.get(var_name) == Some(&mult)
-            );
-            if let Some(exp_iv) = iv {
-                assert_eq!(j.interval, exp_iv);
-            }
-            if let Some(exp_f) = fuel {
-                assert_eq!(j.fuel_potential, exp_f);
-            }
-        }
-
-        let lease_env = TypeEnv::new().extend(
-            "buf",
-            Scheme::mono(Ty::Named("BufLease".into(), Vec::new())),
-        );
-        let j_lease =
-            infer_zero_tax_principal(&mut solver, &lease_env, &var("buf")).expect("linear lease");
-        assert!(j_lease.multiplicity == Multiplicity::One && !j_lease.caps.is_copy());
-
-        let refined = let_e(
-            "n",
-            vec![
-                RefinementPred::new("n", RefinementOp::Ge, RefinementTerm::IntConst(0)),
-                RefinementPred::new("n", RefinementOp::Le, RefinementTerm::IntConst(100)),
-            ],
-            Expr::LitI64(25),
-            var("n"),
-        );
-        let j_ref = infer_zero_tax_principal(&mut solver, &env, &refined).expect("refined let");
-        assert!(
-            j_ref.zero_annotations
-                && j_ref.ty == Ty::I64
-                && j_ref.multiplicity == Multiplicity::One
-                && j_ref.interval == ClosedInterval::singleton(25)
-                && j_ref.fuel_potential == 3
-        );
-    }
-}
+#[path = "jpi5_tests.rs"]
+mod tests;

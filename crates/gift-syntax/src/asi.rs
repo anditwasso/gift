@@ -28,10 +28,12 @@ pub enum DelimKind {
 
 impl DelimKind {
     #[must_use]
+    /// Returns the opening ASCII delimiter character for `self`.
     pub const fn open_char(self) -> char {
         DELIM_CHARS[self as usize].0
     }
     #[must_use]
+    /// Returns the closing ASCII delimiter character for `self`.
     pub const fn close_char(self) -> char {
         DELIM_CHARS[self as usize].1
     }
@@ -58,10 +60,12 @@ pub enum AsiClass {
 
 impl AsiClass {
     #[must_use]
+    /// Returns `true` if this token class is horizontal whitespace or a comment.
     pub const fn is_trivia(self) -> bool {
         matches!(self, Self::Trivia)
     }
     #[must_use]
+    /// Returns `true` if this token class is in `T_cont` and suppresses a preceding `VirtualSemi`.
     pub const fn suppresses_preceding_semi(self) -> bool {
         matches!(self, Self::BinaryContinuation)
     }
@@ -100,6 +104,7 @@ pub enum AsiError {
 
 impl AsiError {
     #[must_use]
+    /// Returns the canonical diagnostic code for this ASI error.
     pub const fn code(&self) -> &'static str {
         match self {
             Self::MaxNestingDepthExceeded { .. } => E_SYN_MAX_NESTING_DEPTH,
@@ -151,6 +156,7 @@ impl Default for DelimStack {
 
 impl DelimStack {
     #[must_use]
+    /// Creates an empty [`DelimStack`] enforcing `max_depth` nesting.
     pub fn new(max_depth: usize) -> Self {
         Self {
             stack: Vec::new(),
@@ -158,34 +164,45 @@ impl DelimStack {
         }
     }
     #[must_use]
+    /// Returns the innermost active delimiter on the stack, if non-empty.
     pub fn top(&self) -> Option<DelimKind> {
         self.stack.last().copied()
     }
     #[must_use]
+    /// Returns the current delimiter nesting depth.
     pub fn depth(&self) -> usize {
         self.stack.len()
     }
     #[must_use]
+    /// Returns the configured maximum nesting depth.
     pub const fn max_depth(&self) -> usize {
         self.max_depth
     }
     #[must_use]
+    /// Returns `true` if the delimiter stack is empty.
     pub fn is_empty(&self) -> bool {
         self.stack.is_empty()
     }
     #[must_use]
+    /// Returns the active delimiters from outermost to innermost.
     pub fn as_slice(&self) -> &[DelimKind] {
         &self.stack
     }
+    /// Clears all tracked delimiters from the stack.
     pub fn clear(&mut self) {
         self.stack.clear();
     }
 
     #[must_use]
+    /// Returns `true` if the innermost delimiter is `(` or `[`, suppressing `VirtualSemi`.
     pub fn suppresses_virtual_semi(&self) -> bool {
         matches!(self.top(), Some(DelimKind::Paren | DelimKind::Bracket))
     }
 
+    /// Pushes an opening delimiter onto the stack.
+    ///
+    /// # Errors
+    /// Returns [`AsiError::MaxNestingDepthExceeded`] if `depth() >= max_depth()`.
     pub fn push(&mut self, delim: DelimKind) -> Result<(), AsiError> {
         if self.stack.len() >= self.max_depth {
             return Err(AsiError::MaxNestingDepthExceeded {
@@ -197,6 +214,11 @@ impl DelimStack {
         Ok(())
     }
 
+    /// Pops a matching closing delimiter from the stack.
+    ///
+    /// # Errors
+    /// Returns [`AsiError::MismatchedDelimiter`] if the top delimiter differs from `found`,
+    /// or [`AsiError::UnmatchedCloseDelimiter`] if the stack is empty.
     pub fn pop(&mut self, found: DelimKind) -> Result<(), AsiError> {
         match self.stack.last().copied() {
             Some(expected) if expected == found => {
@@ -232,10 +254,12 @@ impl Default for AsiMachine {
 
 impl AsiMachine {
     #[must_use]
+    /// Creates a new [`AsiMachine`] with the default nesting depth limit.
     pub fn new() -> Self {
         Self::with_max_depth(DEFAULT_MAX_NESTING_DEPTH)
     }
     #[must_use]
+    /// Creates a new [`AsiMachine`] with a custom maximum delimiter nesting depth.
     pub fn with_max_depth(max_depth: usize) -> Self {
         Self {
             mode: AsiMode::Start,
@@ -244,30 +268,37 @@ impl AsiMachine {
         }
     }
     #[must_use]
+    /// Returns the current statement-termination readiness mode.
     pub const fn mode(&self) -> AsiMode {
         self.mode
     }
     #[must_use]
+    /// Returns a reference to the active [`DelimStack`].
     pub const fn delim_stack(&self) -> &DelimStack {
         &self.delim_stack
     }
     #[must_use]
+    /// Returns the current delimiter nesting depth.
     pub fn depth(&self) -> usize {
         self.delim_stack.depth()
     }
     #[must_use]
+    /// Returns the configured maximum delimiter nesting depth.
     pub const fn max_depth(&self) -> usize {
         self.delim_stack.max_depth()
     }
     #[must_use]
+    /// Returns `true` if the active delimiter stack suppresses `VirtualSemi` emission.
     pub fn suppresses_virtual_semi(&self) -> bool {
         self.delim_stack.suppresses_virtual_semi()
     }
     #[must_use]
+    /// Returns all delimiter errors recorded during stream processing.
     pub fn errors(&self) -> &[AsiError] {
         &self.errors
     }
 
+    /// Resets the ASI machine to its initial `Start` state with an empty stack.
     pub fn reset(&mut self) {
         self.mode = AsiMode::Start;
         self.delim_stack.clear();
@@ -275,12 +306,18 @@ impl AsiMachine {
     }
 
     #[must_use]
+    /// Returns `true` if a newline in the current state emits `VirtualSemi` before `next_non_trivia`.
     pub fn should_insert_virtual_semi(&self, next_non_trivia: AsiClass) -> bool {
         self.mode == AsiMode::CanTerm
             && !self.delim_stack.suppresses_virtual_semi()
             && !next_non_trivia.suppresses_preceding_semi()
     }
 
+    /// Advances the ASI state machine by one token class and optional lookahead.
+    ///
+    /// # Errors
+    /// Returns [`AsiError`] if an opening delimiter exceeds `max_depth()` or a closing
+    /// delimiter is unmatched or mismatched.
     pub fn step(
         &mut self,
         current: AsiClass,
@@ -318,6 +355,10 @@ impl AsiMachine {
         }
     }
 
+    /// Processes a token slice through the ASI Mealy machine, inserting [`AsiStreamItem::VirtualSemi`] tokens.
+    ///
+    /// # Errors
+    /// Returns [`AsiError`] if any delimiter exceeds `max_depth()`, is mismatched, or remains unclosed.
     pub fn process_stream<T: Clone>(
         &mut self,
         tokens: &[(T, AsiClass)],
@@ -387,188 +428,5 @@ pub fn classify_text(text: &str) -> AsiClass {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn run_tokens(raw: &[&str]) -> Vec<AsiStreamItem<String>> {
-        let classified: Vec<_> = raw
-            .iter()
-            .map(|&t| (t.to_string(), classify_text(t)))
-            .collect();
-        AsiMachine::new()
-            .process_stream(&classified)
-            .expect("ASI stream should succeed")
-    }
-
-    fn count_virtual_semis(items: &[AsiStreamItem<String>]) -> usize {
-        items
-            .iter()
-            .filter(|item| matches!(item, AsiStreamItem::VirtualSemi))
-            .count()
-    }
-
-    #[test]
-    fn multiline_binary_expression_suppresses_virtual_semi() {
-        const CASES: &[&[&str]] = &[
-            &["a", "+", "\n", "b"],
-            &["a", "\n", "+", "b"],
-            &["x", "\n", "|>", "f", "\n", "??", "fallback"],
-            &["p", "\n", "&&", "q", "\n", "==>", "r"],
-        ];
-        for &tokens in CASES {
-            assert_eq!(count_virtual_semis(&run_tokens(tokens)), 0);
-        }
-    }
-
-    #[test]
-    fn return_or_break_followed_by_newline_and_expr_inserts_virtual_semi() {
-        let break_stream = run_tokens(&["break", "\n", "expr"]);
-        assert_eq!(count_virtual_semis(&break_stream), 1);
-        assert_eq!(
-            break_stream,
-            vec![
-                AsiStreamItem::Token("break".into()),
-                AsiStreamItem::VirtualSemi,
-                AsiStreamItem::Token("\n".into()),
-                AsiStreamItem::Token("expr".into()),
-            ]
-        );
-        let return_stream = run_tokens(&["return", "\n", "expr"]);
-        assert_eq!(count_virtual_semis(&return_stream), 1);
-        assert_eq!(return_stream[1], AsiStreamItem::VirtualSemi);
-    }
-
-    #[test]
-    fn chained_method_calls_across_lines_and_comments() {
-        let chained = run_tokens(&[
-            "items",
-            "\n",
-            "// filter active",
-            "\n",
-            ".",
-            "filter",
-            "(",
-            "pred",
-            ")",
-            "\n",
-            ".",
-            "map",
-            "(",
-            "f",
-            ")",
-            "\n",
-            "next_stmt",
-        ]);
-        assert_eq!(count_virtual_semis(&chained), 1);
-        let vs = chained
-            .iter()
-            .position(|x| matches!(x, AsiStreamItem::VirtualSemi))
-            .unwrap();
-        assert_eq!(chained[vs + 2], AsiStreamItem::Token("next_stmt".into()));
-    }
-
-    #[test]
-    fn parens_and_brackets_suppress_while_braces_enable_virtual_semi() {
-        const CASES: &[(&[&str], usize)] = &[
-            (&["f", "(", "a", "\n", "b", ")"], 0),
-            (&["[", "1", "\n", "2", "]"], 0),
-            (
-                &[
-                    "map", "(", "{", "a", "\n", "b", "}", "\n", "c", ")", "\n", "d",
-                ],
-                2,
-            ),
-        ];
-        for &(tokens, expected) in CASES {
-            assert_eq!(count_virtual_semis(&run_tokens(tokens)), expected);
-        }
-    }
-
-    #[test]
-    fn open_paren_or_bracket_on_next_line_does_not_suppress_virtual_semi() {
-        for tokens in [
-            &["foo", "\n", "(", "x", ")"][..],
-            &["arr", "\n", "[", "0", "]"][..],
-        ] {
-            assert_eq!(count_virtual_semis(&run_tokens(tokens)), 1);
-        }
-    }
-
-    #[test]
-    fn else_and_by_suppress_virtual_semi() {
-        const CASES: &[&[&str]] = &[
-            &["when", "cond", "{", "a", "}", "\n", "else", "{", "b", "}"],
-            &["type", "Foo", "{", "x", ":", "Int", "}", "\n", "by", "Eq"],
-        ];
-        for &tokens in CASES {
-            assert_eq!(count_virtual_semis(&run_tokens(tokens)), 0);
-        }
-    }
-
-    #[test]
-    fn multiple_blank_lines_emit_at_most_one_virtual_semi() {
-        assert_eq!(
-            count_virtual_semis(&run_tokens(&["a", "\n", "\n", "\n", "b"])),
-            1
-        );
-    }
-
-    #[test]
-    fn deep_nesting_guard_enforces_max_depth() {
-        let mut m = AsiMachine::with_max_depth(4);
-        for _ in 0..4 {
-            assert_eq!(
-                m.step(AsiClass::OpenDelim(DelimKind::Paren), AsiClass::Eof),
-                Ok(AsiAction::Continue)
-            );
-        }
-        assert_eq!(m.depth(), 4);
-        let err = m
-            .step(AsiClass::OpenDelim(DelimKind::Brace), AsiClass::Eof)
-            .unwrap_err();
-        assert_eq!(
-            err,
-            AsiError::MaxNestingDepthExceeded {
-                max_depth: 4,
-                delim: DelimKind::Brace
-            }
-        );
-        assert_eq!(
-            (err.code(), m.errors().len(), m.depth()),
-            (E_SYN_MAX_NESTING_DEPTH, 1, 4)
-        );
-    }
-
-    #[test]
-    fn mismatched_and_unmatched_delimiters_report_errors_without_panicking() {
-        let mut m = AsiMachine::new();
-        let unmatched = m
-            .step(AsiClass::CloseDelim(DelimKind::Paren), AsiClass::Eof)
-            .unwrap_err();
-        assert_eq!(
-            unmatched,
-            AsiError::UnmatchedCloseDelimiter {
-                found: DelimKind::Paren
-            }
-        );
-        assert_eq!(m.mode(), AsiMode::CanTerm);
-
-        m.reset();
-        m.step(AsiClass::OpenDelim(DelimKind::Paren), AsiClass::Eof)
-            .unwrap();
-        let mismatched = m
-            .step(AsiClass::CloseDelim(DelimKind::Brace), AsiClass::Eof)
-            .unwrap_err();
-        assert_eq!(
-            mismatched,
-            AsiError::MismatchedDelimiter {
-                expected: DelimKind::Paren,
-                found: DelimKind::Brace
-            }
-        );
-        assert_eq!(
-            (mismatched.code(), m.errors().len()),
-            (E_SYN_UNMATCHED_DELIM, 1)
-        );
-    }
-}
+#[path = "asi_tests.rs"]
+mod tests;

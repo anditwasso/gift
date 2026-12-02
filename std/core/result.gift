@@ -1,43 +1,40 @@
-/// std.result — Typed recoverable error values
+/// std.result — Parameterized typed recoverable error values
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-/// Tagged result for I64 payloads: tag 1 = Ok, tag 2 = Err.
-type ResultI64 {
+/// Parameterized tagged result: tag 1 = Ok(T), tag 2 = Err(E).
+type Result<T, E> {
   #1 tag: I64
-  #2 ok_val: I64
-  #3 err_code: I64
+  #2 ok_val: T
+  #3 err_val: E
 }
 
-/// Constructs an Ok ResultI64 carrying `val`.
-fn ok_i64(val: I64) -> ResultI64 {
-  bind res = ResultI64 { tag: 1, ok_val: val, err_code: 0 }
+/// Constructs an Ok Result<T, E> carrying `val`.
+fn ok<T, E>(val: T, zero_err: E) -> Result<T, E> {
+  bind res = Result { tag: 1, ok_val: val, err_val: zero_err }
   keep is_ok_tag: res.tag == 1
-  keep zero_err: res.err_code == 0
   res
 }
 
-/// Constructs an Err ResultI64 carrying a non-zero error code.
-fn err_i64(code: I64) -> ResultI64 {
-  always non_zero_code: code != 0
-  never zero_err_code: code == 0
-  bind res = ResultI64 { tag: 2, ok_val: 0, err_code: code }
+/// Constructs an Err Result<T, E> carrying `error`.
+fn err<T, E>(zero_ok: T, error: E) -> Result<T, E> {
+  bind res = Result { tag: 2, ok_val: zero_ok, err_val: error }
   keep is_err_tag: res.tag == 2
   res
 }
 
 /// Returns true iff the result is Ok.
-fn is_ok(r: ResultI64) -> Bool {
+fn is_ok<T, E>(r: Result<T, E>) -> Bool {
   r.tag == 1
 }
 
 /// Returns true iff the result is Err.
-fn is_err(r: ResultI64) -> Bool {
+fn is_err<T, E>(r: Result<T, E>) -> Bool {
   r.tag == 2
 }
 
 /// Returns the contained Ok value, or `fallback` if the result is Err.
-fn unwrap_or(r: ResultI64, fallback: I64) -> I64 {
+fn unwrap_or<T, E>(r: Result<T, E>, fallback: T) -> T {
   always valid_tag_lo: r.tag >= 1
   never invalid_tag_hi: r.tag > 2
   when r.tag == 1 {
@@ -47,18 +44,29 @@ fn unwrap_or(r: ResultI64, fallback: I64) -> I64 {
   }
 }
 
-/// Maps an Ok payload by adding `delta`, leaving Err untouched.
-fn map_add(r: ResultI64, delta: I64) -> ResultI64 {
+/// Returns the contained Err value, or `fallback` if the result is Ok.
+fn unwrap_err_or<T, E>(r: Result<T, E>, fallback: E) -> E {
+  always valid_tag_lo: r.tag >= 1
+  never invalid_tag_hi: r.tag > 2
+  when r.tag == 2 {
+    r.err_val
+  } else {
+    fallback
+  }
+}
+
+/// Maps an Ok I64 payload by adding `delta`, leaving Err untouched.
+fn map_add(r: Result<I64, I64>, delta: I64) -> Result<I64, I64> {
   always valid_tag_lo: r.tag >= 1
   never invalid_tag_hi: r.tag > 2
   when r.tag == 1 {
-    ResultI64 { tag: 1, ok_val: r.ok_val + delta, err_code: 0 }
+    Result { tag: 1, ok_val: r.ok_val + delta, err_val: r.err_val }
   } else {
     r
   }
 }
 
 /// Returns `r` if Ok, otherwise falls back to `alt`.
-fn or_result(r: ResultI64, alt: ResultI64) -> ResultI64 {
+fn or_result<T, E>(r: Result<T, E>, alt: Result<T, E>) -> Result<T, E> {
   when r.tag == 1 { r } else { alt }
 }

@@ -1,0 +1,30 @@
+%% Source: docs/tutorials/QUICKSTART.md, docs/reference/CLI_REFERENCE.md, README.md
+flowchart LR
+    EX["7 Showcase Entrypoints<br/>examples/v1_showcase/01..07<br/>Single-File · Multi-File · Full-Stack"]
+
+    subgraph CLI["giftc Single-Binary Developer Loop (Wall 1)"]
+        direction LR
+        S1["1. giftc doctor & check<br/>LL(1) · JPI5 · MVS-2A · Effects"]
+        S2["2. giftc run<br/>UpqVm + StdHostBridge<br/>Fast Dev Execution"]
+        S3["3. giftc inspect<br/>VerifiedRange · ReprSynth<br/>Perceus Reuse · CALM RTT"]
+        S4["4. giftc build<br/>--target cranelift-exe | wasm32<br/>Emits Artifact + GFC3-v1"]
+
+        S1 --> S2 --> S3 --> S4
+    end
+
+    S5["5. gift-verifier verify<br/>Independent Wall 2 Binary<br/>Air-Gapped GFC3 Check -> Verdict"]
+    S6["6. giftc eject --rust2024<br/>Zone A / B / C-Safe / C-UnsafeFFI<br/>Zero Gift Compiler Lock-In"]
+
+    EX --> S1
+    S4 -->|"Binary + .gfc3"| S5
+    S4 -. "Optional Rust-0 Exit" .-> S6
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:2px
+    classDef neutral fill:#ECEFF1,stroke:#455A64,color:#263238,stroke-width:1.5px
+
+    class EX neutral
+    class S1,S2,S3,S4 zoneB
+    class S5 zoneA
+    class S6 zoneC

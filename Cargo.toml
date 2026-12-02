@@ -63,9 +63,18 @@ mount_crate = "crates/gift-ir"
 tests_dir = "tests/redteam"
 owner = "W0-10"
 
+# Aligned with `docs/reference/RUST_2024_ZONE_PARTITION.md` P0-1 (`G16-05`):
+# Workspace host release builds use `InProcessUnwindFirewall` (`panic = "unwind"`)
+# so Zone C `std::panic::catch_unwind` panic containment remains active in release mode.
 [profile.release]
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+panic = "unwind"
 strip = "symbols"
+
+# Dedicated `OutOfProcessSandbox` / Zone A `no_std` / air-gapped Wall 2 TCB release profile.
+# Crates built with `--profile release-sandbox` MUST NOT emit or invoke `catch_unwind`.
+[profile.release-sandbox]
+inherits = "release"
+panic = "abort"

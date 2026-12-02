@@ -405,4 +405,123 @@ theorem traceStackBytes_le_target_bound
         rw [maxStack_unfold]
         exact hBound main)
   ⟨h3, Nat.le_trans h3 hLaw⟩
+/-! SECTION 5: Calf Step-Counted Cost Semantics & Perceus Zero-Extra-Allocation -/
+
+/-- Calf-style step-counted cost pair separating computation `steps` from `allocs`. -/
+structure CalfCost where
+  steps  : Nat
+  allocs : Nat
+  deriving DecidableEq, Repr
+
+/-- Monoidal addition of `CalfCost` across sequential execution steps. -/
+def CalfCost.add (c₁ c₂ : CalfCost) : CalfCost :=
+  { steps := c₁.steps + c₂.steps, allocs := c₁.allocs + c₂.allocs }
+
+/-- Componentwise partial order on `CalfCost` (`c₁ ≤ c₂`). -/
+def CalfCost.le (c₁ c₂ : CalfCost) : Prop :=
+  c₁.steps ≤ c₂.steps ∧ c₁.allocs ≤ c₂.allocs
+
+/-- Calf cost-aware outcome pairing a semantic state `α` with a `CalfCost`. -/
+structure CalfOutcome (α : Type) where
+  state : α
+  cost  : CalfCost
+
+/-- Value-equivalence coupled with a Calf cost upper bound (`o₁.cost ≤ o₂.cost`). -/
+def CalfCostRefines {α : Type} (Equiv : α → α → Prop)
+    (o₁ o₂ : CalfOutcome α) : Prop :=
+  Equiv o₁.state o₂.state ∧ CalfCost.le o₁.cost o₂.cost
+
+/-- Costed Perceus in-place reuse step: 1 computation step and 0 heap allocations. -/
+def stepPerceusReuseCosted (h : Heap) (env : Env) (a : Addr) (newVal : Val) :
+    CalfOutcome (Heap × Env) :=
+  { state := stepPerceusReuse h env a newVal
+    cost  := { steps := 1, allocs := 0 } }
+
+/-- Costed functional drop + fresh allocation step: 1 computation step and 1 heap allocation. -/
+def stepFunctionalCosted (h : Heap) (env : Env) (x : RootId) (a fresh : Addr) (newVal : Val) :
+    CalfOutcome (Heap × Env) :=
+  { state := stepFunctional h env x a fresh newVal
+    cost  := { steps := 1, allocs := 1 } }
+
+/-- Calf `CalfCost.le` is preserved under `CalfCost.add`. -/
+theorem calf_cost_add_mono {a₁ a₂ b₁ b₂ : CalfCost}
+    (h₁ : CalfCost.le a₁ b₁) (h₂ : CalfCost.le a₂ b₂) :
+    CalfCost.le (CalfCost.add a₁ a₂) (CalfCost.add b₁ b₂) :=
+  ⟨Nat.add_le_add h₁.1 h₂.1, Nat.add_le_add h₁.2 h₂.2⟩
+
+/-- **Perceus Reuse Zero-Extra-Allocation Cost Theorem (`perceus_reuse_zero_extra_alloc_cost`)**:
+Under `rc == 1` uniqueness, in-place reuse is observationally equivalent to functional drop +
+fresh allocation while incurring strictly zero heap allocations (`allocs = 0 ≤ 1`). -/
+theorem perceus_reuse_zero_extra_alloc_cost
+    (h : Heap) (env : Env) (x : RootId) (a fresh : Addr) (oldVal newVal : Val)
+    (hRootX : env x = Option.some a)
+    (hRc1 : h a = Option.some (1, oldVal))
+    (hUnique : ∀ r : RootId, r ≠ x → env r ≠ Option.some a)
+    (hFreshNe : fresh ≠ a)
+    (hFreshUnref : ∀ r : RootId, env r ≠ Option.some fresh) :
+    let oReuse := stepPerceusReuseCosted h env a newVal
+    let oFunc := stepFunctionalCosted h env x a fresh newVal
+    CalfCostRefines
+      (fun s₁ s₂ => ∀ r : RootId, readRoot s₁.1 s₁.2 r = readRoot s₂.1 s₂.2 r)
+      oReuse oFunc ∧ oReuse.cost.allocs = 0 := by
+  exact ⟨⟨perceus_reuse_equiv h env x a fresh oldVal newVal
+    hRootX hRc1 hUnique hFreshNe hFreshUnref,
+    ⟨Nat.le_refl 1, Nat.zero_le 1⟩⟩, rfl⟩
+
+/-- Calf step-counted NLL trace judgment tracking `steps` and `allocs` for MVS-2A
+borrow/release sequences. -/
+inductive CostedNllSteps : BorrowState → BorrowState → CalfCost → Prop where
+  | refl (s : BorrowState) :
+      CostedNllSteps s s { steps := 0, allocs := 0 }
+  | step {s₁ s₂ s₃ : BorrowState} {c : CalfCost} :
+      CostedNllSteps s₁ s₂ c →
+      NllStep s₂ s₃ →
+      CostedNllSteps s₁ s₃ (CalfCost.add c { steps := 1, allocs := 0 })
+
+/-- Costed NLL traces preserve `NoDataRace` disjointness. -/
+theorem costed_nll_preserves_disjointness {s₁ s₂ : BorrowState} {c : CalfCost}
+    (hTrace : CostedNllSteps s₁ s₂ c) (hSafe : NoDataRace s₁) : NoDataRace s₂ := by
+  induction hTrace with
+  | refl => exact hSafe
+  | step _ hStep ih =>
+    cases hStep with
+    | mkBorrow l h p hCan => exact borrow_preserves_disjointness _ l h p ih hCan
+    | mkRelease l h => exact release_preserves_disjointness _ l h ih
+
+/-- **MVS-2A Cost Monotonicity & Zero-Allocation Bound (`mvs2a_cost_monotone_bound`)**:
+Every MVS-2A NLL borrow/release step monotonically increases `steps` while incurring
+strictly zero heap allocations (`allocs = 0`). -/
+theorem mvs2a_cost_monotone_bound {s₁ s₂ s₃ : BorrowState} {c : CalfCost}
+    (hTrace : CostedNllSteps s₁ s₂ c) (_hStep : NllStep s₂ s₃) :
+    c.allocs = 0 ∧
+    CalfCost.le c (CalfCost.add c { steps := 1, allocs := 0 }) := by
+  have hZero : c.allocs = 0 := by
+    induction hTrace with
+    | refl _ => rfl
+    | step _ _ ih => simp [CalfCost.add, ih]
+  exact ⟨hZero, ⟨Nat.le_succ c.steps, Nat.le_refl c.allocs⟩⟩
+/-- Single-step Calf-style cost record separating heap allocation delta from time steps. -/
+structure CostStep where
+  allocDelta : Nat
+  timeSteps  : Nat
+  deriving DecidableEq, Repr
+
+/-- Perceus reuse step cost: `allocDelta = 0` when `rc = 1` (in-place reuse), else `1`. -/
+def perceusReuseCost (rc : Nat) : CostStep :=
+  if rc = 1 then { allocDelta := 0, timeSteps := 1 }
+  else { allocDelta := 1, timeSteps := 1 }
+
+/-- **Perceus Unique-Ref Zero-Alloc Theorem (`perceus_reuse_zero_alloc_when_unique`)**:
+When `rc = 1`, `perceusReuseCost rc` incurs strictly zero heap allocation delta. -/
+theorem perceus_reuse_zero_alloc_when_unique (rc : Nat) (h : rc = 1) :
+    (perceusReuseCost rc).allocDelta = 0 := by
+  simp [perceusReuseCost, h]
+
+/-- **Perceus Fallback Allocation Upper Bound (`perceus_reuse_cost_le_fallback`)**:
+For every reference count `rc`, `perceusReuseCost rc` allocates at most 1 cell. -/
+theorem perceus_reuse_cost_le_fallback (rc : Nat) :
+    (perceusReuseCost rc).allocDelta ≤ 1 := by
+  by_cases h : rc = 1
+  · simp [perceusReuseCost, h]
+  · simp [perceusReuseCost, h]
 end Gift03

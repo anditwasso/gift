@@ -1,4 +1,4 @@
-//! Wave 4 Red-Team Integration Tests: RT-53 .. RT-56 (SecretArena, SIGTERM, DetMap, DST, 58 std.*).
+//! Red-Team Integration Tests: RT-53 .. RT-56 (SecretArena, SIGTERM, DetMap, DST, 58 std.*).
 
 use gift_runtime::det_collections::{DetMap, DetRng};
 use gift_runtime::dst_runtime::SimRuntime;

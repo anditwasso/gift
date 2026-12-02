@@ -2,9 +2,13 @@
 //! Bit-exact with `spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md` and `spec/machine/wire_protocols_v1.json`.
 //! Zero external dependencies; `#![forbid(unsafe_code)]` (inherited from `lib.rs`).
 
+use crate::hash::sha256;
+use crate::module::UpqModule;
 use crate::span::{DebugSpan, GFTSPAN1_MAGIC};
-use core::fmt;
+use crate::upq::{NodeId, UpqFunctionArena, UpqNode};
+use core::fmt::{self, Write as _};
 use core::mem::{align_of, offset_of, size_of};
+use std::collections::BTreeMap;
 
 // --- Common WireError & Zero-Copy WireCursor / WireWriter / WireCodec ---
 
@@ -461,6 +465,11 @@ macro_rules! wire_struct {
                 $(WireCodec::write_le(&self.$field, &mut out, &mut pos);)+
                 debug_assert_eq!(pos, $size); out
             }
+            /// Decodes this fixed-size wire struct from `input`.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`WireError`] if `input` has the wrong length or fails field validation.
             pub fn decode(input: &[u8]) -> Result<Self, WireError> {
                 let mut c = WireCursor::exact(input, $size)?;
                 Ok(Self { $($field: wire_struct!(@r &mut c; $($kind($($arg)*))?)),+ })
@@ -475,6 +484,11 @@ macro_rules! wire_enum {
         #[repr(u16)] #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
         pub enum $name { $($var = $val),+ }
         impl $name {
+            /// Converts a raw `u16` discriminant into this enum variant.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`WireError::InvalidEnum`] if `v` does not match a defined variant.
             pub const fn from_u16(v: u16) -> Result<Self, WireError> {
                 match v { $($val => Ok(Self::$var),)+ _ => Err(WireError::InvalidEnum { field: $field, value: v as u32 }) }
             }
@@ -484,6 +498,11 @@ macro_rules! wire_enum {
         #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
         pub enum $name { $($var,)+ $ext(u16) }
         impl $name {
+            /// Converts a raw `u16` discriminant into a known or extension enum variant.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`WireError::InvalidEnum`] if `v` is neither a defined variant nor in `0x8000..=0xFFFF`.
             #[must_use] pub const fn to_u16(self) -> u16 { match self { $(Self::$var => $val,)+ Self::$ext(v) => v } }
             pub const fn from_u16(v: u16) -> Result<Self, WireError> {
                 match v { $($val => Ok(Self::$var),)+ 0x8000..=0xFFFF => Ok(Self::$ext(v)), _ => Err(WireError::InvalidEnum { field: $field, value: v as u32 }) }
@@ -505,6 +524,7 @@ pub enum OutcomeTag {
     Halt = 3,
 }
 impl OutcomeTag {
+    /// Decodes an [`OutcomeTag`] from a raw byte, failing closed to [`OutcomeTag::Halt`] for unknown tags.
     #[must_use]
     pub const fn from_u8_fail_closed(tag: u8) -> Self {
         match tag {
@@ -527,6 +547,7 @@ pub struct Outcome4 {
 }
 impl Outcome4 {
     pub_consts! { u8: TAG_OK = 0, TAG_FAIL = 1, TAG_CANCEL = 2, TAG_HALT = 3; u64: HALT_CODE_MALFORMED_ABI = 0xFFFF_0001; }
+    /// Constructs an `Ok` [`Outcome4`] envelope carrying `payload_or_ptr`.
     #[must_use]
     pub const fn ok(payload_or_ptr: u64) -> Self {
         Self {
@@ -536,6 +557,7 @@ impl Outcome4 {
             payload_or_ptr,
         }
     }
+    /// Constructs a `Fail` [`Outcome4`] envelope with `code_or_meta` and `payload_or_ptr`.
     #[must_use]
     pub const fn fail(code_or_meta: u64, payload_or_ptr: u64) -> Self {
         Self {
@@ -545,6 +567,7 @@ impl Outcome4 {
             payload_or_ptr,
         }
     }
+    /// Constructs a `Cancel` [`Outcome4`] envelope with `code_or_meta`.
     #[must_use]
     pub const fn cancel(code_or_meta: u64) -> Self {
         Self {
@@ -554,6 +577,7 @@ impl Outcome4 {
             payload_or_ptr: 0,
         }
     }
+    /// Constructs a `Halt` [`Outcome4`] envelope with `code_or_meta`.
     #[must_use]
     pub const fn halt(code_or_meta: u64) -> Self {
         Self {
@@ -563,6 +587,7 @@ impl Outcome4 {
             payload_or_ptr: 0,
         }
     }
+    /// Validates an [`Outcome4`] envelope, failing closed to `Halt` if `tag >= 4` or `pad0` is non-zero.
     #[must_use]
     pub const fn from_raw_fail_closed(raw: Self) -> Self {
         if raw.tag < 4 && matches!(raw.pad0, [0, 0, 0, 0, 0, 0, 0]) {
@@ -571,10 +596,12 @@ impl Outcome4 {
             Self::halt(Self::HALT_CODE_MALFORMED_ABI)
         }
     }
+    /// Returns the fail-closed [`OutcomeTag`] for this envelope.
     #[must_use]
     pub const fn outcome_tag(self) -> OutcomeTag {
         OutcomeTag::from_u8_fail_closed(Self::from_raw_fail_closed(self).tag)
     }
+    /// Serializes this [`Outcome4`] envelope into canonical 24-byte little-endian layout.
     #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 24] {
         let (c, p, d) = (
@@ -587,6 +614,7 @@ impl Outcome4 {
             c[6], c[7], p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7],
         ]
     }
+    /// Deserializes an [`Outcome4`] from 24 little-endian bytes, failing closed on malformed fields.
     #[must_use]
     pub const fn from_le_bytes_fail_closed(b: [u8; 24]) -> Self {
         Self::from_raw_fail_closed(Self {
@@ -600,6 +628,11 @@ impl Outcome4 {
             ]),
         })
     }
+    /// Strictly decodes an [`Outcome4`] envelope from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if `input.len() != 24`, `tag >= 4`, or `pad0` is non-zero.
     pub fn decode_strict(input: &[u8]) -> Result<Self, WireError> {
         let mut c = WireCursor::exact(input, OUTCOME4_BYTES)?;
         let tag = c.read_u8()?;
@@ -630,6 +663,11 @@ pub enum PrefixVarintError {
     Overlong,
 }
 
+/// Encodes a `u32` into 1..=4-byte prefix-varint4 format and returns `(bytes, len)`.
+///
+/// # Errors
+///
+/// Returns [`PrefixVarintError::ValueOutOfRange`] if `val > PREFIX_VARINT4_MAX`.
 pub const fn encode_prefix_varint4(val: u32) -> Result<([u8; 4], usize), PrefixVarintError> {
     if val <= 0x7F {
         Ok(([((val << 1) | 0b0001) as u8, 0, 0, 0], 1))
@@ -645,6 +683,11 @@ pub const fn encode_prefix_varint4(val: u32) -> Result<([u8; 4], usize), PrefixV
         Err(PrefixVarintError::ValueOutOfRange)
     }
 }
+/// Decodes a prefix-varint4 value from `input` and returns `(value, bytes_read)`.
+///
+/// # Errors
+///
+/// Returns [`PrefixVarintError`] on empty/truncated input, zero low nibble, or overlong encoding.
 pub const fn decode_prefix_varint4(input: &[u8]) -> Result<(u32, usize), PrefixVarintError> {
     if input.is_empty() {
         return Err(PrefixVarintError::UnexpectedEof);
@@ -685,6 +728,11 @@ pub_consts! {
     u64: GFC3_QUOTA_MULTIPLIER = 16;
     usize: GFC3_RAW_HEADER_BYTES = 48, GFC3_MAX_TERMS = 262_144, GFC3_MAX_CLAUSES = 131_072, GFC3_MAX_STEPS = 524_288;
 }
+/// Validates that no reserved bits are set in an extension mask.
+///
+/// # Errors
+///
+/// Returns [`WireError::InvalidFlags`] if any reserved bit in `mask` is non-zero.
 pub const fn validate_ext_mask(mask: u16) -> Result<(), WireError> {
     check_flags(mask as u32, EXT_MASK_RESERVED_ZERO_MASK as u32)
 }
@@ -709,6 +757,7 @@ pub struct Gfc3RawHeader {
     pub target_sha256: [u8; 32],
 }
 impl Gfc3RawHeader {
+    /// Constructs a [`Gfc3RawHeader`] with canonical magic and version.
     #[must_use]
     pub const fn new(flags: u16, payload_len: u32, target_sha256: [u8; 32]) -> Self {
         Self {
@@ -719,6 +768,11 @@ impl Gfc3RawHeader {
             target_sha256,
         }
     }
+    /// Validates the header magic, version, reserved flags, and payload length bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Gfc3HeaderError`] if magic, version, reserved flags, or `payload_len` are invalid.
     pub const fn validate(&self) -> Result<(), Gfc3HeaderError> {
         let [b'G', b'F', b'C', b'3', b'R', b'A', b'W', 0] = self.magic else {
             return Err(Gfc3HeaderError::BadMagic);
@@ -737,14 +791,17 @@ impl Gfc3RawHeader {
         }
         Ok(())
     }
+    /// Returns `true` if `GFC3_FLAG_REQ_ANTI_TAUT` is set.
     #[must_use]
     pub const fn requires_anti_taut(&self) -> bool {
         (self.flags & GFC3_FLAG_REQ_ANTI_TAUT) != 0
     }
+    /// Computes the deterministic verification step quota for this certificate header.
     #[must_use]
     pub const fn step_quota(&self) -> u64 {
         GFC3_QUOTA_MULTIPLIER * (GFC3_RAW_HEADER_BYTES as u64 + self.payload_len as u64)
     }
+    /// Serializes this [`Gfc3RawHeader`] into canonical 48-byte little-endian layout.
     #[must_use]
     pub const fn to_le_bytes(&self) -> [u8; GFC3_RAW_HEADER_BYTES] {
         let mut out = [0u8; GFC3_RAW_HEADER_BYTES];
@@ -768,6 +825,7 @@ impl Gfc3RawHeader {
         }
         out
     }
+    /// Deserializes a [`Gfc3RawHeader`] from 48 little-endian bytes without validating invariants.
     #[must_use]
     pub const fn from_le_bytes(b: &[u8; GFC3_RAW_HEADER_BYTES]) -> Self {
         let mut target_sha256 = [0u8; 32];
@@ -784,6 +842,11 @@ impl Gfc3RawHeader {
             target_sha256,
         }
     }
+    /// Decodes and validates a [`Gfc3RawHeader`] from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if `input` has the wrong length or fails header invariant checks.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         let hdr =
             Self::from_le_bytes(&WireCursor::exact(input, GFC3_RAW_HEADER_BYTES)?.read_array()?);
@@ -866,11 +929,21 @@ pub struct ExtCallFrame {
     pub out_lits: Vec<u32>,
 }
 impl ExtCallFrame {
+    /// Encodes this [`ExtCallFrame`] into canonical wire bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if `ext_slot_id` exceeds `EXT_CALL_MAX_SLOT_ID` or varint encoding fails.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         let mut out = Vec::new();
         self.encode_into(&mut out)?;
         Ok(out)
     }
+    /// Appends the canonical wire encoding of this [`ExtCallFrame`] into `out`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if `ext_slot_id` exceeds `EXT_CALL_MAX_SLOT_ID` or varint encoding fails.
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<(), WireError> {
         if self.ext_slot_id > EXT_CALL_MAX_SLOT_ID {
             return Err(WireError::InvalidEnum {
@@ -884,6 +957,11 @@ impl ExtCallFrame {
         w.push_bytes(&self.args);
         w.push_pv4_slice(&self.out_lits)
     }
+    /// Decodes an [`ExtCallFrame`] from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] on invalid opcode, truncated input, trailing bytes, or DoS limit violation.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         let mut c = WireCursor::new(input);
         let tag = c.read_u8()?;
@@ -993,6 +1071,11 @@ const fn check_var_sort(sort: u8) -> Result<u8, WireError> {
 }
 
 impl Gfc3Payload {
+    /// Encodes this [`Gfc3Payload`] into canonical `GFC3RAW` payload bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if term/clause/step counts exceed DoS limits, DAG order is violated, or a field is invalid.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         check_dos("GFC3.term_count", self.terms.len(), GFC3_MAX_TERMS)?;
         check_dos(
@@ -1164,6 +1247,11 @@ impl Gfc3Payload {
         }
         Ok(out)
     }
+    /// Decodes a [`Gfc3Payload`] from `input`, enforcing DAG ordering and DoS bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] on truncated/trailing bytes, invalid tags, DAG violations, or DoS limit exceeded.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         check_dos(
             "GFC3.payload_len",
@@ -1319,6 +1407,11 @@ impl Gfc3Payload {
     }
 }
 impl Gfc3RawCert {
+    /// Encodes this [`Gfc3RawCert`] (48-byte header followed by canonical payload) into bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if the payload is empty, exceeds `GFC3_RAW_MAX_PAYLOAD_LEN`, or fails encoding.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         let payload_bytes = self.payload.encode()?;
         if payload_bytes.is_empty() {
@@ -1339,6 +1432,11 @@ impl Gfc3RawCert {
         w.push_bytes(&payload_bytes);
         Ok(out)
     }
+    /// Decodes and validates a complete [`Gfc3RawCert`] from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] on header validation failure, length mismatch, or malformed payload.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         let (header, rest) = decode_prefix(
             input,
@@ -1368,6 +1466,7 @@ wire_struct!(Gfupq1Header, size = GFUPQ1_HEADER_BYTES;
     24 => fn_def_id: u64, 32 => content_sha256: [u8; 32],
 );
 impl Gfupq1Header {
+    /// Constructs a [`Gfupq1Header`] for the given epoch, function ID, and content hash.
     #[must_use]
     pub const fn new(spine_epoch: u64, fn_def_id: u64, content_sha256: [u8; 32]) -> Self {
         Self {
@@ -1395,6 +1494,11 @@ pub struct Gfupq1File {
 impl Gfupq1File {
     pub const PAYLOAD_BASE_OFFSET: usize =
         GFUPQ1_HEADER_BYTES + (GFUPQ1_SECTION_COUNT as usize) * GFUPQ1_SECTION_ENTRY_BYTES;
+    /// Encodes this [`Gfupq1File`] into canonical `GFUPQ1` binary bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if section 0 alignment is not 16 or header/directory validation fails.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         if self.sections[0].elem_align != 16 {
             return Err(WireError::InvariantViolation(
@@ -1410,6 +1514,11 @@ impl Gfupq1File {
         w.push_bytes(&self.payload);
         Ok(out)
     }
+    /// Decodes and validates a [`Gfupq1File`] from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] on header/directory errors, out-of-order sections, or out-of-bounds offsets.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         let (header, rest) = decode_prefix(
             input,
@@ -1491,6 +1600,7 @@ wire_struct!(Gfi2PrivHeader, size = GFI2_PRIV_HEADER_BYTES;
     12 => reserved_zero: u32 = zero("GFI2_PRIV_header.reserved_zero"), 16 => priv_root_sha256: [u8; 32],
 );
 impl Gfi2PrivHeader {
+    /// Constructs a `Gfi2PrivMeta` header for private interface metadata.
     #[must_use]
     pub const fn new(priv_slot_count: u32, priv_root_sha256: [u8; 32]) -> Self {
         Self {
@@ -1508,6 +1618,11 @@ pub struct Gfi2GuaFile {
     pub imports: Vec<Gfi2ImportEntry>,
 }
 impl Gfi2GuaFile {
+    /// Encodes this [`Gfi2GuaFile`] into canonical `GFI2` binary bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if header or slot entry validation fails.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         let mut hdr = self.header;
         hdr.export_slot_count = self.slots.len() as u32;
@@ -1527,6 +1642,11 @@ impl Gfi2GuaFile {
         }
         Ok(out)
     }
+    /// Decodes and validates a [`Gfi2GuaFile`] from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] on invalid header/entries, table size overflow, or length mismatch.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         let (header, rest) = decode_prefix(
             input,
@@ -1578,6 +1698,11 @@ wire_struct!(VwtV1, size = VWT_V1_BYTES;
     24 => type_id: u64, 32 => clone_fn: u64, 40 => drop_fn: u64, 48 => move_fn: u64, 56 => zero_pad_fn: u64,
 );
 impl VwtV1 {
+    /// Validates that `VWT_CAP_HAS_LINEAR` is cleared before crossing the `GFABI1` boundary.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError::InvariantViolation`] if `VWT_CAP_HAS_LINEAR` is set.
     pub const fn validate_cross_abi(&self) -> Result<(), WireError> {
         if (self.cap_flags & VWT_CAP_HAS_LINEAR) != 0 {
             Err(WireError::InvariantViolation(
@@ -1610,6 +1735,7 @@ pub enum CborValue {
     Zst,
 }
 impl CborValue {
+    /// Constructs a [`CborValue::Negative`] from a negative `i64`, returning `None` for non-negative values.
     pub const fn from_negative_i64(v: i64) -> Option<Self> {
         if v < 0 {
             Some(Self::Negative((-1i64).wrapping_sub(v) as u64))
@@ -1677,6 +1803,11 @@ fn cbor_encode_value(val: &CborValue, out: &mut Vec<u8>, depth: usize) -> Result
     }
     Ok(())
 }
+/// Encodes `val` into canonical deterministic `GFCBOR1` bytes.
+///
+/// # Errors
+///
+/// Returns [`WireError`] if nesting depth, unsorted map keys, or allocation limits are violated.
 pub fn encode_gfcbor1(val: &CborValue) -> Result<Vec<u8>, WireError> {
     let mut out = Vec::new();
     cbor_encode_value(val, &mut out, 0)?;
@@ -1804,9 +1935,19 @@ impl<'a> CborDecoder<'a> {
         }
     }
 }
+/// Decodes a canonical `GFCBOR1` value from `input` using default depth and allocation limits.
+///
+/// # Errors
+///
+/// Returns [`WireError`] on malformed CBOR, non-canonical encoding, trailing bytes, or DoS limit exceeded.
 pub fn decode_gfcbor1(input: &[u8]) -> Result<CborValue, WireError> {
     decode_gfcbor1_with_limits(input, GFCBOR1_MAX_DEPTH, GFCBOR1_MAX_ALLOC_BYTES)
 }
+/// Decodes a canonical `GFCBOR1` value from `input` with explicit `max_depth` and `max_alloc` bounds.
+///
+/// # Errors
+///
+/// Returns [`WireError`] on malformed CBOR, non-canonical encoding, trailing bytes, or limit exceeded.
 pub fn decode_gfcbor1_with_limits(
     input: &[u8],
     max_depth: usize,
@@ -1839,6 +1980,7 @@ wire_struct!(Gftrec01FileHeader, size = GFTREC01_FILE_HEADER_BYTES;
     10 => flags: u16 = flags(0xFFFF), 12 => reserved_zero: u32 = zero("GFTREC01_file_header.reserved_zero"), 16 => trace_id: [u8; 16],
 );
 impl Gftrec01FileHeader {
+    /// Constructs a [`Gftrec01FileHeader`] for the given 128-bit `trace_id`.
     #[must_use]
     pub const fn new(trace_id: u128) -> Self {
         Self {
@@ -1849,6 +1991,7 @@ impl Gftrec01FileHeader {
             trace_id: trace_id.to_le_bytes(),
         }
     }
+    /// Returns the little-endian `u128` trace identifier.
     #[must_use]
     pub const fn trace_id_u128(&self) -> u128 {
         u128::from_le_bytes(self.trace_id)
@@ -1870,6 +2013,11 @@ pub struct Gftrec01Stream {
     pub tail_chain_blake3: [u8; 32],
 }
 impl Gftrec01Stream {
+    /// Encodes this [`Gftrec01Stream`] into canonical `GFTREC01` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if frame `seq_no` is non-monotonic or header validation fails.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         let mut out = Vec::new();
         let mut w = WireWriter(&mut out);
@@ -1888,6 +2036,11 @@ impl Gftrec01Stream {
         w.push_bytes(&self.tail_chain_blake3);
         Ok(out)
     }
+    /// Decodes and validates a [`Gftrec01Stream`] from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] on invalid headers, non-monotonic `seq_no`, or truncated frame payloads.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         let (file_header, rest) = decode_prefix(
             input,
@@ -1925,6 +2078,7 @@ wire_struct!(Gsp2Header, size = GSP2_HEADER_BYTES;
     8 => epoch_id: u64, 16 => fence_token: u64, 24 => state_machine_blake3: [u8; 32], 56 => state_tag: u32, 60 => payload_len: u32,
 );
 impl Gsp2Header {
+    /// Constructs a [`Gsp2Header`] for a state snapshot.
     #[must_use]
     pub const fn new(
         epoch_id: u64,
@@ -1952,6 +2106,11 @@ pub struct Gsp2Snapshot {
     pub mac_blake3: [u8; 32],
 }
 impl Gsp2Snapshot {
+    /// Encodes this [`Gsp2Snapshot`] into canonical `GSP2` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if header validation fails.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         let mut hdr = self.header;
         hdr.payload_len = self.payload.len() as u32;
@@ -1962,6 +2121,11 @@ impl Gsp2Snapshot {
         w.push_bytes(&self.mac_blake3);
         Ok(out)
     }
+    /// Decodes and validates a [`Gsp2Snapshot`] from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] on invalid header, length mismatch, or truncated payload/MAC.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         let (header, rest) = decode_prefix(
             input,
@@ -1990,6 +2154,7 @@ wire_struct!(Gftspan1Header, size = GFTSPAN1_HEADER_BYTES;
     10 => flags: u16 = flags(0xFFFF), 12 => span_count: u32,
 );
 impl Gftspan1Header {
+    /// Constructs a [`Gftspan1Header`] for `span_count` entries.
     #[must_use]
     pub const fn new(span_count: u32) -> Self {
         Self {
@@ -2005,6 +2170,36 @@ pub struct Gftspan1Table {
     pub spans: Vec<DebugSpan>,
 }
 impl Gftspan1Table {
+    /// Builds a `GFTSPAN1` table from a single [`UpqFunctionArena`].
+    #[must_use]
+    pub fn from_arena(arena: &UpqFunctionArena) -> Self {
+        Self {
+            spans: arena.collect_gftspan1_spans(),
+        }
+    }
+
+    /// Builds a flattened `GFTSPAN1` table across all functions in an [`UpqModule`].
+    #[must_use]
+    pub fn from_module(module: &UpqModule) -> Self {
+        let total = module.functions.iter().map(|f| f.debug_spans.len()).sum();
+        let mut spans = Vec::with_capacity(total);
+        for func in &module.functions {
+            spans.extend(func.collect_gftspan1_spans());
+        }
+        Self { spans }
+    }
+
+    /// Resolves a `GFTSPAN1` entry by its dense span index for reverse traceability.
+    #[must_use]
+    pub fn resolve(&self, index: usize) -> Option<DebugSpan> {
+        self.spans.get(index).copied()
+    }
+
+    /// Encodes this [`Gftspan1Table`] into canonical `GFTSPAN1` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError::InvalidSpan`] if any span has `start > end`.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         let mut out = Vec::with_capacity(GFTSPAN1_HEADER_BYTES + self.spans.len() * 8);
         out.extend_from_slice(&Gftspan1Header::new(self.spans.len() as u32).to_le_bytes());
@@ -2019,6 +2214,11 @@ impl Gftspan1Table {
         }
         Ok(out)
     }
+    /// Decodes and validates a [`Gftspan1Table`] from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] on invalid header, size overflow, length mismatch, or invalid span bounds.
     pub fn decode(input: &[u8]) -> Result<Self, WireError> {
         let (hdr, rest) = decode_prefix(
             input,
@@ -2073,6 +2273,7 @@ wire_struct!(BudgetEntryV1, size = BUDGET_ENTRY_V1_BYTES, align = 8;
     4 => pad0: u32 = zero("BudgetEntryV1.pad0"), 8 => limit: u64, 16 => consumed: u64,
 );
 impl BudgetEntryV1 {
+    /// Constructs a [`BudgetEntryV1`] for the given resource kind, flags, limit, and consumed count.
     #[must_use]
     pub const fn new(kind: BudgetResourceKind, flags: u16, limit: u64, consumed: u64) -> Self {
         Self {
@@ -2083,6 +2284,11 @@ impl BudgetEntryV1 {
             consumed,
         }
     }
+    /// Validates that `after` preserves immutable budget fields and satisfies `consumed_before <= consumed_after <= limit`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError::NonZeroReserved`] or [`WireError::InvariantViolation`] if any invariant is broken.
     pub const fn validate_post_call(&self, after: &Self) -> Result<(), WireError> {
         if after.pad0 != 0 {
             return Err(WireError::NonZeroReserved {
@@ -2141,557 +2347,1004 @@ const _: () = {
     );
 };
 
+// --- 14. Production GFTSPAN1 / GFUPQ1 Module & Arena Traceability Pipeline (D23-02) ---
+
+/// Function-level span directory entry mapping `(fn_def_id, node_id)` into a flattened
+/// module-wide [`Gftspan1Table`].
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub struct Gftspan1FnRange {
+    pub fn_def_id: u64,
+    pub base_span_idx: u32,
+    pub span_count: u32,
+}
+
+impl UpqModule {
+    /// Builds the module-wide [`Gftspan1Table`] from all lowered/outlined functions so
+    /// every IR lowering and Outlining run produces reversible `GFTSPAN1` records.
+    #[must_use]
+    pub fn build_gftspan1_table(&self) -> Gftspan1Table {
+        Gftspan1Table::from_module(self)
+    }
+
+    /// Builds the per-function span index into [`Self::build_gftspan1_table`].
+    #[must_use]
+    pub fn build_gftspan1_index(&self) -> Vec<Gftspan1FnRange> {
+        let mut index = Vec::with_capacity(self.functions.len());
+        let mut offset: u32 = 0;
+        for func in &self.functions {
+            let count = u32::try_from(func.debug_spans.len()).unwrap_or(u32::MAX);
+            index.push(Gftspan1FnRange {
+                fn_def_id: func.fn_def_id,
+                base_span_idx: offset,
+                span_count: count,
+            });
+            offset = offset.saturating_add(count);
+        }
+        index
+    }
+
+    /// Encodes the module-wide [`Gftspan1Table`] into canonical `GFTSPAN1` binary bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if any span in the generated table has `start > end`.
+    pub fn export_gftspan1_bytes(&self) -> Result<Vec<u8>, WireError> {
+        self.build_gftspan1_table().encode()
+    }
+
+    /// Reverse-resolves `(fn_def_id, node_id)` from a serialized `GFTSPAN1` binary blob.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if `gftspan1_bytes` fails `GFTSPAN1` decoding or validation.
+    pub fn resolve_gftspan1_from_bytes(
+        &self,
+        gftspan1_bytes: &[u8],
+        fn_def_id: u64,
+        node: NodeId,
+    ) -> Result<Option<DebugSpan>, WireError> {
+        if node.is_none() {
+            return Ok(None);
+        }
+        let table = Gftspan1Table::decode(gftspan1_bytes)?;
+        let index = self.build_gftspan1_index();
+        let Some(range) = index.into_iter().find(|r| r.fn_def_id == fn_def_id) else {
+            return Ok(None);
+        };
+        if node.index() >= range.span_count as usize {
+            return Ok(None);
+        }
+        Ok(table.resolve((range.base_span_idx as usize).saturating_add(node.index())))
+    }
+}
+
+impl UpqFunctionArena {
+    /// Exports this function arena's source spans as canonical `GFTSPAN1` binary bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if any span in the arena has `start > end`.
+    pub fn export_gftspan1_bytes(&self) -> Result<Vec<u8>, WireError> {
+        Gftspan1Table::from_arena(self).encode()
+    }
+
+    /// Serializes this function arena into a `GFUPQ1` binary container whose section 6
+    /// carries the validated `GFTSPAN1` span table bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if building or encoding the `GFUPQ1` file fails.
+    pub fn export_gfupq1_bytes(&self) -> Result<Vec<u8>, WireError> {
+        Gfupq1File::from_arena(self)?.encode()
+    }
+}
+
+impl Gfupq1File {
+    /// Packs an [`UpqFunctionArena`] into a [`Gfupq1File`], embedding encoded `GFTSPAN1`
+    /// traceability data in section 6 (`debug_spans`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError`] if encoding the arena's `GFTSPAN1` debug span table fails.
+    pub fn from_arena(arena: &UpqFunctionArena) -> Result<Self, WireError> {
+        let mut payload = Vec::new();
+        let mut sections = [Gfupq1SectionEntry::default(); 10];
+        let base = Self::PAYLOAD_BASE_OFFSET;
+
+        let mut push_section = |kind: u16, align: u16, count: usize, bytes: &[u8]| {
+            while !(base + payload.len()).is_multiple_of(usize::from(align)) {
+                payload.push(0);
+            }
+            let byte_offset = u32::try_from(base + payload.len()).unwrap_or(u32::MAX);
+            payload.extend_from_slice(bytes);
+            sections[usize::from(kind)] = Gfupq1SectionEntry {
+                section_kind: kind,
+                elem_align: align,
+                elem_count: u32::try_from(count).unwrap_or(u32::MAX),
+                byte_offset,
+                byte_len: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+            };
+        };
+
+        // Section 0: UpqNode (16B align)
+        let mut nodes_bytes = Vec::with_capacity(arena.nodes.len() * size_of::<UpqNode>());
+        for n in &arena.nodes {
+            nodes_bytes.push(n.op);
+            nodes_bytes.push(n.meta);
+            nodes_bytes.extend_from_slice(&n.flags.to_le_bytes());
+            nodes_bytes.extend_from_slice(&n.a.to_le_bytes());
+            nodes_bytes.extend_from_slice(&n.b.to_le_bytes());
+            nodes_bytes.extend_from_slice(&n.c.to_le_bytes());
+        }
+        push_section(0, 16, arena.nodes.len(), &nodes_bytes);
+
+        // Section 1: ext_operands (4B align)
+        let mut ext_bytes = Vec::with_capacity(arena.ext_operands.len() * 4);
+        for &v in &arena.ext_operands {
+            ext_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        push_section(1, 4, arena.ext_operands.len(), &ext_bytes);
+
+        // Section 2: block_spans count placeholder (4B align)
+        push_section(2, 4, arena.block_spans.len(), &[]);
+
+        // Section 3: types (4B align)
+        let mut ty_bytes = Vec::with_capacity(arena.types.len() * 4);
+        for &t in &arena.types {
+            ty_bytes.extend_from_slice(&t.raw().to_le_bytes());
+        }
+        push_section(3, 4, arena.types.len(), &ty_bytes);
+
+        // Section 4..5: warm quant_weights & res_cons (4B align)
+        push_section(4, 4, arena.quant_weights.len(), &[]);
+        push_section(5, 4, arena.res_cons.len(), &[]);
+
+        // Section 6: GFTSPAN1 encoded table (4B align)
+        let gftspan_bytes = Gftspan1Table::from_arena(arena).encode()?;
+        push_section(6, 4, arena.debug_spans.len(), &gftspan_bytes);
+
+        // Section 7..9: cold proof_obls, unwind_edges, cov_hooks (8B / 4B / 4B align)
+        push_section(7, 8, arena.proof_obls.len(), &[]);
+        push_section(8, 4, arena.unwind_edges.len(), &[]);
+        push_section(9, 4, arena.cov_hooks.len(), &[]);
+
+        let content_sha256 = sha256(&payload);
+        Ok(Self {
+            header: Gfupq1Header::new(arena.spine_epoch, arena.fn_def_id, content_sha256),
+            sections,
+            payload,
+        })
+    }
+}
+
+// --- 15. Bidirectional GFTSPAN1 Provenance & Cross-Layer Causal Quadruple (gift.causal_quadruple.v1) ---
+
+/// Classification of bidirectional `GFTSPAN1` compiler provenance records.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
+#[repr(u8)]
+pub enum Gftspan1ProvenanceKind {
+    PerceusReuse = 1,
+    BitwidthNarrowing = 2,
+    ColdOutlining = 3,
+    DecideHole = 4,
+}
+
+impl Gftspan1ProvenanceKind {
+    /// Returns the canonical lowercase snake_case name of this decision kind.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PerceusReuse => "perceus_reuse",
+            Self::BitwidthNarrowing => "bitwidth_narrowing",
+            Self::ColdOutlining => "cold_outlining",
+            Self::DecideHole => "decide_hole",
+        }
+    }
+}
+
+/// Bidirectional source-traceability record linking `(fn_def_id, node_id, span_id)`
+/// to compiler decisions (Perceus reuse, bitwidth narrowing, cold outlining, `decide` holes).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Gftspan1ProvenanceRecord {
+    pub kind: Gftspan1ProvenanceKind,
+    pub fn_def_id: u64,
+    pub node_id: NodeId,
+    pub span_id: u32,
+    pub span: DebugSpan,
+    pub detail: String,
+}
+
+impl Gftspan1Table {
+    /// Constructs a bidirectional provenance record anchored to `span_id` in this table.
+    #[must_use]
+    pub fn build_provenance_record(
+        &self,
+        fn_def_id: u64,
+        node_id: NodeId,
+        span_id: u32,
+        kind: Gftspan1ProvenanceKind,
+        detail: impl Into<String>,
+    ) -> Option<Gftspan1ProvenanceRecord> {
+        let span = self.resolve(span_id as usize)?;
+        Some(Gftspan1ProvenanceRecord {
+            kind,
+            fn_def_id,
+            node_id,
+            span_id,
+            span,
+            detail: detail.into(),
+        })
+    }
+
+    /// Extracts bidirectional Perceus reuse, bitwidth narrowing, and cold outlining
+    /// provenance records from a [`CausalQuadrupleRecord`].
+    #[must_use]
+    pub fn provenance_from_quadruple(
+        &self,
+        record: &CausalQuadrupleRecord,
+    ) -> Vec<Gftspan1ProvenanceRecord> {
+        let fn_id = u64::from(record.l0_intent.fn_def_id);
+        let mut out = Vec::with_capacity(
+            record.mid_ir.perceus_decisions.len()
+                + record.mid_ir.type_refinements.len()
+                + record.physical_cost.layout_outlining.outlined_spans.len(),
+        );
+        for pd in &record.mid_ir.perceus_decisions {
+            let span = self
+                .resolve(pd.span_id as usize)
+                .unwrap_or(DebugSpan::DUMMY);
+            out.push(Gftspan1ProvenanceRecord {
+                kind: Gftspan1ProvenanceKind::PerceusReuse,
+                fn_def_id: fn_id,
+                node_id: NodeId(pd.node_id),
+                span_id: pd.span_id,
+                span,
+                detail: format!("{}:{}:{}", pd.opcode, pd.uniqueness, pd.strategy),
+            });
+        }
+        for tr in &record.mid_ir.type_refinements {
+            let span = self
+                .resolve(tr.span_id as usize)
+                .unwrap_or(DebugSpan::DUMMY);
+            out.push(Gftspan1ProvenanceRecord {
+                kind: Gftspan1ProvenanceKind::BitwidthNarrowing,
+                fn_def_id: fn_id,
+                node_id: NodeId(tr.node_id),
+                span_id: tr.span_id,
+                span,
+                detail: format!(
+                    "{}->{}[-{}b]",
+                    tr.surface_type, tr.synthesized_repr, tr.bitwidth_saved_bits
+                ),
+            });
+        }
+        for os in &record.physical_cost.layout_outlining.outlined_spans {
+            let span = self
+                .resolve(os.span_id as usize)
+                .unwrap_or(DebugSpan::DUMMY);
+            out.push(Gftspan1ProvenanceRecord {
+                kind: Gftspan1ProvenanceKind::ColdOutlining,
+                fn_def_id: fn_id,
+                node_id: NodeId::NONE,
+                span_id: os.span_id,
+                span,
+                detail: format!("blk{}:{}:{}", os.block_id, os.category, os.section),
+            });
+        }
+        out
+    }
+}
+
+/// Frozen schema discriminator for `gift.causal_quadruple.v1`.
+pub const CAUSAL_QUADRUPLE_SCHEMA_VERSION: &str = "gift.causal_quadruple.v1";
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum CausalUnitKind {
+    Function,
+    DecideHole,
+    ContractObligation,
+}
+
+impl CausalUnitKind {
+    /// Returns the canonical lowercase name of this causal node kind.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Function => "function",
+            Self::DecideHole => "decide_hole",
+            Self::ContractObligation => "contract_obligation",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum CausalZone {
+    ZoneA,
+    ZoneB,
+    ZoneC,
+    PolyZone,
+}
+
+impl CausalZone {
+    /// Returns the canonical zone identifier string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ZoneA => "ZoneA",
+            Self::ZoneB => "ZoneB",
+            Self::ZoneC => "ZoneC",
+            Self::PolyZone => "PolyZone",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Default)]
+pub struct Utf16Position {
+    pub line: u32,
+    pub character: u32,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Default)]
+pub struct Gftspan1Ref {
+    pub file_id: u32,
+    pub span_id: u32,
+    pub byte_start: u32,
+    pub byte_end: u32,
+    pub utf16_start: Utf16Position,
+    pub utf16_end: Utf16Position,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct ModuleDescriptor {
+    pub name: String,
+    pub uri: String,
+    pub gfi2_gua_sha256: String,
+    pub gfi2_priv_sha256: String,
+    pub zone: CausalZone,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct DeclaredContractRef {
+    pub kind: String,
+    pub name: Option<String>,
+    pub expr_src: String,
+    pub span_id: u32,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct L0Intent {
+    pub symbol: String,
+    pub fn_def_id: u32,
+    pub span_gftspan1: Gftspan1Ref,
+    pub ast_kind: String,
+    pub source_excerpt: String,
+    pub declared_contracts: Vec<DeclaredContractRef>,
+    pub declared_effects: Vec<String>,
+    pub decide_hint: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Default)]
+pub struct OptDeltas {
+    pub ipo_inlined: u32,
+    pub sccp_changes: u32,
+    pub gvn_eliminated: u32,
+    pub egraph_rewrites: u32,
+    pub gcm_hoisted: u32,
+    pub gcm_sunk: u32,
+    pub slp_packs: u32,
+    pub dce_eliminated: u32,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Default)]
+pub struct VerifiedRangeRef {
+    pub min: i64,
+    pub max: i64,
+    pub proof_cert_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TypeRefinement {
+    pub node_id: u32,
+    pub span_id: u32,
+    pub surface_type: String,
+    pub verified_range: VerifiedRangeRef,
+    pub synthesized_repr: String,
+    pub bitwidth_saved_bits: u32,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PerceusDecisionRecord {
+    pub node_id: u32,
+    pub span_id: u32,
+    pub opcode: String,
+    pub uniqueness: String,
+    pub strategy: String,
+    pub forbid_cow_clone: bool,
+    pub aliasing_span_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct SmtConstraintRef {
+    pub constraint_id: u32,
+    pub origin_span_id: u32,
+    pub logic: String,
+    pub formula: String,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Default)]
+pub struct L1MidIrConstraints {
+    pub spine_epoch: u32,
+    pub node_count_pre_opt: u32,
+    pub node_count_post_opt: u32,
+    pub block_count: u32,
+    pub opt_deltas: OptDeltas,
+    pub type_refinements: Vec<TypeRefinement>,
+    pub perceus_decisions: Vec<PerceusDecisionRecord>,
+    pub constraints_smt: Vec<SmtConstraintRef>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Default)]
+pub struct DecideResolutionRef {
+    pub hole_id: Option<u32>,
+    pub status: String,
+    pub unique_witness_expr: Option<String>,
+    pub ambiguous_witnesses: Vec<String>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct MarcoSourceSpanRef {
+    pub span_id: u32,
+    pub line: u32,
+    pub col_utf16: u32,
+    pub excerpt: String,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct MarcoMusEntryRef {
+    pub constraint_ids: Vec<u32>,
+    pub source_spans: Vec<MarcoSourceSpanRef>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Default)]
+pub struct MarcoMusReportRef {
+    pub status: String,
+    pub oracle_queries: u32,
+    pub muses: Vec<MarcoMusEntryRef>,
+    pub mcses: Vec<Vec<u32>>,
+    pub counterexample_model: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Default)]
+pub struct L2ProofCounterexample {
+    pub verdict: String,
+    pub proof_tier: String,
+    pub gfc3_cert_sha256: Option<String>,
+    pub gfc3_bytes: u32,
+    pub vc_sha256: Option<String>,
+    pub obligations_total: u32,
+    pub obligations_proved: u32,
+    pub decide_resolution: DecideResolutionRef,
+    pub marco_mus: MarcoMusReportRef,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Default)]
+pub struct IrcRegallocStats {
+    pub k_regs: u32,
+    pub hit_rate_pct: u8,
+    pub register_assigned: u32,
+    pub total_values: u32,
+    pub spill_slots: u32,
+    pub actual_spills: u32,
+    pub moves_coalesced: u32,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct OutlinedSpanRef {
+    pub block_id: u32,
+    pub category: String,
+    pub section: String,
+    pub span_id: u32,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Default)]
+pub struct LayoutOutliningStats {
+    pub ordered_blocks: u32,
+    pub hot_fallthroughs: u32,
+    pub cold_blocks_sunk: u32,
+    pub outlined_spans: Vec<OutlinedSpanRef>,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Default)]
+pub struct MemoryFootprintStats {
+    pub stack_frame_bytes: u32,
+    pub cps_resumable: bool,
+    pub cps_suspension_points: u32,
+    pub cps_live_fields: u32,
+    pub cps_frame_bytes: u32,
+    pub struct_packing_saved_bytes: u32,
+    pub heap_alloc_sites: u32,
+    pub reuse_sites: u32,
+    pub cow_fallback_sites: u32,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Default)]
+pub struct CostBoundsStats {
+    pub static_cost_ticks: u64,
+    pub worst_case_fuel: u64,
+    pub calm_epoch_barriers: u32,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Default)]
+pub struct L3PhysicalCostProfile {
+    pub target: String,
+    pub irc_regalloc: IrcRegallocStats,
+    pub layout_outlining: LayoutOutliningStats,
+    pub memory_footprint: MemoryFootprintStats,
+    pub cost_bounds: CostBoundsStats,
+}
+
+/// Deterministic, content-addressed four-layer causal alignment record
+/// conforming to `spec/causal_quadruple.schema.json` (`gift.causal_quadruple.v1`).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct CausalQuadrupleRecord {
+    pub schema_version: String,
+    pub quadruple_id: String,
+    pub toolchain_version: String,
+    pub unit_kind: CausalUnitKind,
+    pub module: ModuleDescriptor,
+    pub l0_intent: L0Intent,
+    pub mid_ir: L1MidIrConstraints,
+    pub verification: L2ProofCounterexample,
+    pub physical_cost: L3PhysicalCostProfile,
+}
+
+impl CausalQuadrupleRecord {
+    /// Constructs a [`CausalQuadrupleRecord`] and computes its content-addressed
+    /// `quadruple_id` (`sha256:<64-hex>`) from the canonical JSON of the four layers.
+    #[must_use]
+    pub fn new(
+        toolchain_version: impl Into<String>,
+        unit_kind: CausalUnitKind,
+        module: ModuleDescriptor,
+        l0_intent: L0Intent,
+        mid_ir: L1MidIrConstraints,
+        verification: L2ProofCounterexample,
+        physical_cost: L3PhysicalCostProfile,
+    ) -> Self {
+        let quadruple_id =
+            Self::compute_quadruple_id(&l0_intent, &mid_ir, &verification, &physical_cost);
+        Self {
+            schema_version: String::from(CAUSAL_QUADRUPLE_SCHEMA_VERSION),
+            quadruple_id,
+            toolchain_version: toolchain_version.into(),
+            unit_kind,
+            module,
+            l0_intent,
+            mid_ir,
+            verification,
+            physical_cost,
+        }
+    }
+
+    /// Recomputes and updates [`Self::quadruple_id`] in place after any mutation.
+    pub fn recompute_quadruple_id(&mut self) {
+        self.quadruple_id = Self::compute_quadruple_id(
+            &self.l0_intent,
+            &self.mid_ir,
+            &self.verification,
+            &self.physical_cost,
+        );
+    }
+
+    /// Computes `"sha256:" || lower_hex(SHA256(canonical_json(4 layers)))`.
+    #[must_use]
+    pub fn compute_quadruple_id(
+        l0: &L0Intent,
+        l1: &L1MidIrConstraints,
+        l2: &L2ProofCounterexample,
+        l3: &L3PhysicalCostProfile,
+    ) -> String {
+        let mut canonical = String::with_capacity(512);
+        canonical.push_str(r#"{"l0_intent":"#);
+        write_l0_intent(&mut canonical, l0);
+        canonical.push_str(r#","l1_mid_ir_constraints":"#);
+        write_l1_mid_ir(&mut canonical, l1);
+        canonical.push_str(r#","l2_proof_counterexample":"#);
+        write_l2_proof(&mut canonical, l2);
+        canonical.push_str(r#","l3_physical_cost_profile":"#);
+        write_l3_cost(&mut canonical, l3);
+        canonical.push('}');
+
+        let digest = sha256(canonical.as_bytes());
+        let mut out = String::with_capacity(7 + 64);
+        out.push_str("sha256:");
+        for b in digest {
+            let _ = write!(out, "{b:02x}");
+        }
+        out
+    }
+
+    /// Serializes this record as one deterministic canonical JSONL line.
+    #[must_use]
+    pub fn to_jsonl_line(&self) -> String {
+        let mut out = String::with_capacity(1024);
+        out.push_str(r#"{"schema_version":"#);
+        write_json_str(&mut out, &self.schema_version);
+        out.push_str(r#","quadruple_id":"#);
+        write_json_str(&mut out, &self.quadruple_id);
+        out.push_str(r#","toolchain_version":"#);
+        write_json_str(&mut out, &self.toolchain_version);
+        out.push_str(r#","unit_kind":"#);
+        write_json_str(&mut out, self.unit_kind.as_str());
+        out.push_str(r#","module":"#);
+        write_module_descriptor(&mut out, &self.module);
+        out.push_str(r#","l0_intent":"#);
+        write_l0_intent(&mut out, &self.l0_intent);
+        out.push_str(r#","l1_mid_ir_constraints":"#);
+        write_l1_mid_ir(&mut out, &self.mid_ir);
+        out.push_str(r#","l2_proof_counterexample":"#);
+        write_l2_proof(&mut out, &self.verification);
+        out.push_str(r#","l3_physical_cost_profile":"#);
+        write_l3_cost(&mut out, &self.physical_cost);
+        out.push('}');
+        out
+    }
+
+    /// Sorts records deterministically per `spec/04` §2.1.3 and serializes them to UTF-8 JSONL.
+    #[must_use]
+    pub fn sort_and_export_jsonl(records: &mut [Self]) -> String {
+        records.sort_by(|a, b| {
+            a.module
+                .uri
+                .cmp(&b.module.uri)
+                .then_with(|| {
+                    a.l0_intent
+                        .span_gftspan1
+                        .file_id
+                        .cmp(&b.l0_intent.span_gftspan1.file_id)
+                })
+                .then_with(|| a.l0_intent.fn_def_id.cmp(&b.l0_intent.fn_def_id))
+                .then_with(|| {
+                    a.l0_intent
+                        .span_gftspan1
+                        .byte_start
+                        .cmp(&b.l0_intent.span_gftspan1.byte_start)
+                })
+                .then_with(|| a.unit_kind.as_str().cmp(b.unit_kind.as_str()))
+        });
+        let mut out = String::new();
+        for (i, rec) in records.iter().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            out.push_str(&rec.to_jsonl_line());
+        }
+        out
+    }
+}
+
+fn write_json_str(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str(r#"\""#),
+            '\\' => out.push_str(r#"\\"#),
+            '\n' => out.push_str(r#"\n"#),
+            '\r' => out.push_str(r#"\r"#),
+            '\t' => out.push_str(r#"\t"#),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn write_opt_str(out: &mut String, s: Option<&str>) {
+    match s {
+        Some(v) => write_json_str(out, v),
+        None => out.push_str("null"),
+    }
+}
+
+fn write_json_array<T>(out: &mut String, items: &[T], mut f: impl FnMut(&mut String, &T)) {
+    out.push('[');
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        f(out, item);
+    }
+    out.push(']');
+}
+
+fn write_utf16_pos(out: &mut String, p: Utf16Position) {
+    let _ = write!(out, r#"{{"line":{},"character":{}}}"#, p.line, p.character);
+}
+
+fn write_gftspan1_ref(out: &mut String, r: &Gftspan1Ref) {
+    let _ = write!(
+        out,
+        r#"{{"file_id":{},"span_id":{},"byte_start":{},"byte_end":{},"utf16_start":"#,
+        r.file_id, r.span_id, r.byte_start, r.byte_end
+    );
+    write_utf16_pos(out, r.utf16_start);
+    out.push_str(r#","utf16_end":"#);
+    write_utf16_pos(out, r.utf16_end);
+    out.push('}');
+}
+
+fn write_module_descriptor(out: &mut String, m: &ModuleDescriptor) {
+    out.push_str(r#"{"name":"#);
+    write_json_str(out, &m.name);
+    out.push_str(r#","uri":"#);
+    write_json_str(out, &m.uri);
+    out.push_str(r#","gfi2_gua_sha256":"#);
+    write_json_str(out, &m.gfi2_gua_sha256);
+    out.push_str(r#","gfi2_priv_sha256":"#);
+    write_json_str(out, &m.gfi2_priv_sha256);
+    out.push_str(r#","zone":"#);
+    write_json_str(out, m.zone.as_str());
+    out.push('}');
+}
+
+fn write_l0_intent(out: &mut String, l0: &L0Intent) {
+    out.push_str(r#"{"symbol":"#);
+    write_json_str(out, &l0.symbol);
+    let _ = write!(out, r#","fn_def_id":{},"span_gftspan1":"#, l0.fn_def_id);
+    write_gftspan1_ref(out, &l0.span_gftspan1);
+    out.push_str(r#","ast_kind":"#);
+    write_json_str(out, &l0.ast_kind);
+    out.push_str(r#","source_excerpt":"#);
+    write_json_str(out, &l0.source_excerpt);
+    out.push_str(r#","declared_contracts":"#);
+    write_json_array(out, &l0.declared_contracts, |o, c| {
+        o.push_str(r#"{"kind":"#);
+        write_json_str(o, &c.kind);
+        o.push_str(r#","name":"#);
+        write_opt_str(o, c.name.as_deref());
+        o.push_str(r#","expr_src":"#);
+        write_json_str(o, &c.expr_src);
+        let _ = write!(o, r#","span_id":{}}}"#, c.span_id);
+    });
+    out.push_str(r#","declared_effects":"#);
+    write_json_array(out, &l0.declared_effects, |o, e| write_json_str(o, e));
+    out.push_str(r#","decide_hint":"#);
+    write_opt_str(out, l0.decide_hint.as_deref());
+    out.push('}');
+}
+
+fn write_l1_mid_ir(out: &mut String, l1: &L1MidIrConstraints) {
+    let d = &l1.opt_deltas;
+    let _ = write!(
+        out,
+        concat!(
+            r#"{{"spine_epoch":{},"node_count_pre_opt":{},"node_count_post_opt":{},"block_count":{},"#,
+            r#""opt_deltas":{{"ipo_inlined":{},"sccp_changes":{},"gvn_eliminated":{},"egraph_rewrites":{},"#,
+            r#""gcm_hoisted":{},"gcm_sunk":{},"slp_packs":{},"dce_eliminated":{}}},"type_refinements":"#
+        ),
+        l1.spine_epoch,
+        l1.node_count_pre_opt,
+        l1.node_count_post_opt,
+        l1.block_count,
+        d.ipo_inlined,
+        d.sccp_changes,
+        d.gvn_eliminated,
+        d.egraph_rewrites,
+        d.gcm_hoisted,
+        d.gcm_sunk,
+        d.slp_packs,
+        d.dce_eliminated
+    );
+    write_json_array(out, &l1.type_refinements, |o, tr| {
+        let _ = write!(
+            o,
+            r#"{{"node_id":{},"span_id":{},"surface_type":"#,
+            tr.node_id, tr.span_id
+        );
+        write_json_str(o, &tr.surface_type);
+        let _ = write!(
+            o,
+            r#","verified_range":{{"min":{},"max":{},"proof_cert_id":"#,
+            tr.verified_range.min, tr.verified_range.max
+        );
+        match tr.verified_range.proof_cert_id {
+            Some(id) => {
+                let _ = write!(o, "{id}");
+            }
+            None => o.push_str("null"),
+        }
+        o.push_str(r#"},"synthesized_repr":"#);
+        write_json_str(o, &tr.synthesized_repr);
+        let _ = write!(o, r#","bitwidth_saved_bits":{}}}"#, tr.bitwidth_saved_bits);
+    });
+    out.push_str(r#","perceus_decisions":"#);
+    write_json_array(out, &l1.perceus_decisions, |o, pd| {
+        let _ = write!(
+            o,
+            r#"{{"node_id":{},"span_id":{},"opcode":"#,
+            pd.node_id, pd.span_id
+        );
+        write_json_str(o, &pd.opcode);
+        o.push_str(r#","uniqueness":"#);
+        write_json_str(o, &pd.uniqueness);
+        o.push_str(r#","strategy":"#);
+        write_json_str(o, &pd.strategy);
+        let _ = write!(
+            o,
+            r#","forbid_cow_clone":{},"aliasing_span_id":"#,
+            pd.forbid_cow_clone
+        );
+        match pd.aliasing_span_id {
+            Some(id) => {
+                let _ = write!(o, "{id}");
+            }
+            None => o.push_str("null"),
+        }
+        o.push('}');
+    });
+    out.push_str(r#","constraints_smt":"#);
+    write_json_array(out, &l1.constraints_smt, |o, sc| {
+        let _ = write!(
+            o,
+            r#"{{"constraint_id":{},"origin_span_id":{},"logic":"#,
+            sc.constraint_id, sc.origin_span_id
+        );
+        write_json_str(o, &sc.logic);
+        o.push_str(r#","formula":"#);
+        write_json_str(o, &sc.formula);
+        o.push('}');
+    });
+    out.push('}');
+}
+
+fn write_l2_proof(out: &mut String, l2: &L2ProofCounterexample) {
+    out.push_str(r#"{"verdict":"#);
+    write_json_str(out, &l2.verdict);
+    out.push_str(r#","proof_tier":"#);
+    write_json_str(out, &l2.proof_tier);
+    out.push_str(r#","gfc3_cert_sha256":"#);
+    write_opt_str(out, l2.gfc3_cert_sha256.as_deref());
+    let _ = write!(out, r#","gfc3_bytes":{},"vc_sha256":"#, l2.gfc3_bytes);
+    write_opt_str(out, l2.vc_sha256.as_deref());
+    let _ = write!(
+        out,
+        r#","obligations_total":{},"obligations_proved":{},"decide_resolution":{{"hole_id":"#,
+        l2.obligations_total, l2.obligations_proved
+    );
+    match l2.decide_resolution.hole_id {
+        Some(id) => {
+            let _ = write!(out, "{id}");
+        }
+        None => out.push_str("null"),
+    }
+    out.push_str(r#","status":"#);
+    write_json_str(out, &l2.decide_resolution.status);
+    out.push_str(r#","unique_witness_expr":"#);
+    write_opt_str(out, l2.decide_resolution.unique_witness_expr.as_deref());
+    out.push_str(r#","ambiguous_witnesses":"#);
+    write_json_array(out, &l2.decide_resolution.ambiguous_witnesses, |o, w| {
+        write_json_str(o, w);
+    });
+    out.push_str(r#"},"marco_mus":{"status":"#);
+    write_json_str(out, &l2.marco_mus.status);
+    let _ = write!(
+        out,
+        r#","oracle_queries":{},"muses":"#,
+        l2.marco_mus.oracle_queries
+    );
+    write_json_array(out, &l2.marco_mus.muses, |o, m| {
+        o.push_str(r#"{"constraint_ids":"#);
+        write_json_array(o, &m.constraint_ids, |oo, cid| {
+            let _ = write!(oo, "{cid}");
+        });
+        o.push_str(r#","source_spans":"#);
+        write_json_array(o, &m.source_spans, |oo, sp| {
+            let _ = write!(
+                oo,
+                r#"{{"span_id":{},"line":{},"col_utf16":{},"excerpt":"#,
+                sp.span_id, sp.line, sp.col_utf16
+            );
+            write_json_str(oo, &sp.excerpt);
+            oo.push('}');
+        });
+        o.push('}');
+    });
+    out.push_str(r#","mcses":"#);
+    write_json_array(out, &l2.marco_mus.mcses, |o, mcs| {
+        write_json_array(o, mcs, |oo, cid| {
+            let _ = write!(oo, "{cid}");
+        });
+    });
+    out.push_str(r#","counterexample_model":"#);
+    match &l2.marco_mus.counterexample_model {
+        None => out.push_str("null"),
+        Some(map) => {
+            out.push('{');
+            for (i, (k, v)) in map.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_json_str(out, k);
+                out.push(':');
+                write_json_str(out, v);
+            }
+            out.push('}');
+        }
+    }
+    out.push_str("}}");
+}
+
+fn write_l3_cost(out: &mut String, l3: &L3PhysicalCostProfile) {
+    let irc = &l3.irc_regalloc;
+    let lay = &l3.layout_outlining;
+    let mem = &l3.memory_footprint;
+    let cb = &l3.cost_bounds;
+    out.push_str(r#"{"target":"#);
+    write_json_str(out, &l3.target);
+    let _ = write!(
+        out,
+        concat!(
+            r#","irc_regalloc":{{"k_regs":{},"hit_rate_pct":{},"register_assigned":{},"#,
+            r#""total_values":{},"spill_slots":{},"actual_spills":{},"moves_coalesced":{}}},"#,
+            r#""layout_outlining":{{"ordered_blocks":{},"hot_fallthroughs":{},"cold_blocks_sunk":{},"outlined_spans":"#
+        ),
+        irc.k_regs,
+        irc.hit_rate_pct,
+        irc.register_assigned,
+        irc.total_values,
+        irc.spill_slots,
+        irc.actual_spills,
+        irc.moves_coalesced,
+        lay.ordered_blocks,
+        lay.hot_fallthroughs,
+        lay.cold_blocks_sunk
+    );
+    write_json_array(out, &lay.outlined_spans, |o, os| {
+        let _ = write!(o, r#"{{"block_id":{},"category":"#, os.block_id);
+        write_json_str(o, &os.category);
+        o.push_str(r#","section":"#);
+        write_json_str(o, &os.section);
+        let _ = write!(o, r#","span_id":{}}}"#, os.span_id);
+    });
+    let _ = write!(
+        out,
+        concat!(
+            r#"}},"memory_footprint":{{"stack_frame_bytes":{},"cps_resumable":{},"#,
+            r#""cps_suspension_points":{},"cps_live_fields":{},"cps_frame_bytes":{},"#,
+            r#""struct_packing_saved_bytes":{},"heap_alloc_sites":{},"reuse_sites":{},"cow_fallback_sites":{}}},"#,
+            r#""cost_bounds":{{"static_cost_ticks":{},"worst_case_fuel":{},"calm_epoch_barriers":{}}}}}"#
+        ),
+        mem.stack_frame_bytes,
+        mem.cps_resumable,
+        mem.cps_suspension_points,
+        mem.cps_live_fields,
+        mem.cps_frame_bytes,
+        mem.struct_packing_saved_bytes,
+        mem.heap_alloc_sites,
+        mem.reuse_sites,
+        mem.cow_fallback_sites,
+        cb.static_cost_ticks,
+        cb.worst_case_fuel,
+        cb.calm_epoch_barriers
+    );
+}
+
 // --- Comprehensive Unit Tests (All 17 Wire Protocols + Malformed Rejections) ---
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use WireError as E;
+#[path = "wire_p1_tests.rs"]
+mod p1_tests;
 
-    fn patch(bytes: &[u8], off: usize, rep: &[u8]) -> Vec<u8> {
-        let mut out = bytes.to_vec();
-        out[off..off + rep.len()].copy_from_slice(rep);
-        out
-    }
-    fn rt_fixed<T: PartialEq + fmt::Debug, const N: usize>(
-        v: &T,
-        enc: fn(&T) -> [u8; N],
-        dec: fn(&[u8]) -> Result<T, WireError>,
-    ) -> [u8; N] {
-        let b = enc(v);
-        assert_eq!(dec(&b).as_ref(), Ok(v));
-        b
-    }
-    fn rt_vec<T: PartialEq + fmt::Debug>(
-        v: &T,
-        enc: fn(&T) -> Result<Vec<u8>, WireError>,
-        dec: fn(&[u8]) -> Result<T, WireError>,
-    ) -> Vec<u8> {
-        let b = enc(v).expect("roundtrip encode");
-        assert_eq!(dec(&b).as_ref(), Ok(v));
-        b
-    }
-    macro_rules! rt_f {
-        ($v:expr, $t:ty) => {
-            rt_fixed(&$v, <$t>::to_le_bytes, <$t>::decode)
-        };
-    }
-    macro_rules! rt_v {
-        ($v:expr, $t:ty) => {
-            rt_vec(&$v, <$t>::encode, <$t>::decode)
-        };
-    }
-    macro_rules! assert_err {
-        ($expr:expr, $pat:pat) => {
-            assert!(matches!($expr, Err($pat)));
-        };
-    }
-    macro_rules! assert_patches_err {
-        ($dec:expr, $bytes:expr; $(($off:expr, $rep:expr) => $pat:pat),+ $(,)?) => { $(assert_err!($dec(&patch($bytes, $off, $rep)), $pat);)+ };
-    }
+#[cfg(test)]
+#[path = "wire_p2_tests.rs"]
+mod p2_tests;
 
-    #[test]
-    fn outcome4_fail_closed_and_strict_decode() {
-        let ok = Outcome4::ok(0xDEAD_BEEF);
-        assert_eq!(
-            (
-                Outcome4::from_raw_fail_closed(ok),
-                Outcome4::from_le_bytes_fail_closed(ok.to_le_bytes())
-            ),
-            (ok, ok)
-        );
-        let mut bad_pad = rt_fixed(&ok, |v| v.to_le_bytes(), Outcome4::decode_strict);
-        for tag in 4u8..=10 {
-            let m = Outcome4 {
-                tag,
-                pad0: [0; 7],
-                code_or_meta: 123,
-                payload_or_ptr: 456,
-            };
-            let c = Outcome4::from_raw_fail_closed(m);
-            assert_eq!(
-                (c.tag, c.code_or_meta),
-                (Outcome4::TAG_HALT, Outcome4::HALT_CODE_MALFORMED_ABI)
-            );
-            assert_err!(
-                Outcome4::decode_strict(&m.to_le_bytes()),
-                E::InvalidEnum { .. }
-            );
-        }
-        bad_pad[3] = 0x01;
-        assert_eq!(
-            Outcome4::from_le_bytes_fail_closed(bad_pad).tag,
-            Outcome4::TAG_HALT
-        );
-        assert_err!(Outcome4::decode_strict(&bad_pad), E::NonZeroReserved { .. });
-        assert_err!(Outcome4::decode_strict(&bad_pad[..23]), E::Truncated { .. });
-    }
+#[cfg(test)]
+#[path = "wire_p3_tests.rs"]
+mod p3_tests;
 
-    #[test]
-    fn prefix_varint4_boundaries_and_rejections() {
-        for (val, exp) in [
-            (0u32, 1usize),
-            (1, 1),
-            (0x7F, 1),
-            (0x80, 2),
-            (0x3FFF, 2),
-            (0x4000, 3),
-            (0x1F_FFFF, 3),
-            (0x20_0000, 4),
-            (PREFIX_VARINT4_MAX, 4),
-        ] {
-            let (buf, len) = encode_prefix_varint4(val).expect("in-range value");
-            assert_eq!(
-                (len, decode_prefix_varint4(&buf[..len])),
-                (exp, Ok((val, exp)))
-            );
-        }
-        assert_eq!(
-            encode_prefix_varint4(PREFIX_VARINT4_MAX + 1),
-            Err(PrefixVarintError::ValueOutOfRange)
-        );
-        for (raw, err) in [
-            (&[][..], PrefixVarintError::UnexpectedEof),
-            (&[0x00], PrefixVarintError::InvalidLowNibbleZero),
-            (&[0x02, 0x00], PrefixVarintError::Overlong),
-            (&[0x04, 0x00, 0x00], PrefixVarintError::Overlong),
-            (&[0x08, 0x00, 0x00, 0x00], PrefixVarintError::Overlong),
-        ] {
-            assert_eq!(decode_prefix_varint4(raw), Err(err));
-        }
-    }
-
-    #[test]
-    fn gfc3_raw_full_3section_roundtrip_and_rejections() {
-        use {Gfc3AntiTautAssign as A, Gfc3AntiTautVal as V, Gfc3Step as S, Gfc3Term as T};
-        let payload = Gfc3Payload {
-            terms: vec![
-                T::BoolConst(true),
-                T::I256Const([0x11; 32]),
-                T::I64Const(-42),
-                T::Var { sort: 1, sym_id: 7 },
-                T::Not(0),
-                T::Eq(1, 2),
-                T::Le(2, 3),
-                T::Add(2, 3),
-                T::MulConst {
-                    coeff_le: [0x02; 32],
-                    a: 3,
-                },
-                T::App {
-                    fn_id: 9,
-                    args: vec![1, 2],
-                },
-                T::AdtCtor {
-                    type_id: 1,
-                    ctor_tag: 2,
-                    fields: vec![0, 3],
-                },
-                T::AdtProj {
-                    ctor_tag: 2,
-                    field_idx: 1,
-                    arg: 10,
-                },
-            ],
-            clauses: vec![
-                Gfc3Clause {
-                    flags: GFC3_CLAUSE_FLAG_IS_PREMISE,
-                    lits: vec![0, 9],
-                },
-                Gfc3Clause {
-                    flags: 0,
-                    lits: vec![10, 11],
-                },
-            ],
-            steps: vec![
-                S::RupAdd {
-                    lits: vec![0],
-                    hints: vec![1, 2],
-                },
-                S::EqChain {
-                    is_cong: true,
-                    target_eq_term: 5,
-                    hops: vec![1],
-                },
-                S::AdtRule {
-                    is_inject: false,
-                    lhs_term: 10,
-                    rhs_term: 10,
-                    field_idx: None,
-                },
-                S::AdtRule {
-                    is_inject: true,
-                    lhs_term: 10,
-                    rhs_term: 10,
-                    field_idx: Some(1),
-                },
-                S::FarkasI256 {
-                    derive_le: true,
-                    pairs: vec![(1, [0x01; 32])],
-                    out_le_term: Some(6),
-                },
-                S::AntiTaut {
-                    assigns: vec![
-                        A {
-                            var_term_id: 3,
-                            value: V::I64(5),
-                        },
-                        A {
-                            var_term_id: 0,
-                            value: V::Bool(true),
-                        },
-                    ],
-                },
-                S::Del {
-                    clause_ids: vec![1],
-                },
-                S::ExtCall(ExtCallFrame {
-                    ext_slot_id: 3,
-                    args: vec![0xCA, 0xFE],
-                    out_lits: vec![2],
-                }),
-                S::ResCons {
-                    res_mask_3b: 0b111,
-                    in_terms: vec![2],
-                    out_terms: vec![3],
-                    budget_term: 1,
-                    proof_clause_id: 2,
-                },
-            ],
-        };
-        let mut cert = Gfc3RawCert {
-            header: Gfc3RawHeader::new(GFC3_FLAG_REQ_ANTI_TAUT, 1, [0xAB; 32]),
-            payload,
-        };
-        let encoded = cert.encode().expect("encode gfc3 cert");
-        cert.header.payload_len = (encoded.len() - GFC3_RAW_HEADER_BYTES) as u32;
-        assert_eq!(Gfc3RawCert::decode(&encoded), Ok(cert));
-        assert_patches_err!(Gfc3RawCert::decode, &encoded; (0, b"X") => E::BadMagic);
-        let mut trailing = encoded;
-        trailing.push(0);
-        assert_err!(
-            Gfc3RawCert::decode(&trailing),
-            E::TrailingBytes { extra: 1 }
-        );
-        assert_err!(
-            Gfc3Payload {
-                terms: vec![T::Not(0)],
-                clauses: vec![],
-                steps: vec![]
-            }
-            .encode(),
-            E::InvariantViolation(_)
-        );
-    }
-
-    #[test]
-    fn gfupq1_roundtrip_and_rejections() {
-        let sections = core::array::from_fn(|i| Gfupq1SectionEntry {
-            section_kind: i as u16,
-            elem_align: if i == 0 { 16 } else { 8 },
-            elem_count: 1,
-            byte_offset: Gfupq1File::PAYLOAD_BASE_OFFSET as u32,
-            byte_len: 16,
-        });
-        let bytes = rt_v!(
-            Gfupq1File {
-                header: Gfupq1Header::new(7, 42, [0x33; 32]),
-                sections,
-                payload: vec![0xAA; 16]
-            },
-            Gfupq1File
-        );
-        assert_patches_err!(Gfupq1File::decode, &bytes;
-            (0, b"Z") => E::BadMagic, (8, &2u16.to_le_bytes()) => E::UnsupportedVersion { expected: 1, actual: 2 },
-            (GFUPQ1_HEADER_BYTES + 2, &8u16.to_le_bytes()) => E::InvariantViolation(_));
-    }
-
-    #[test]
-    fn gfi2_gua_and_priv_roundtrip_and_rejections() {
-        let slot = Gfi2SlotEntry {
-            slot_kind: Gfi2SlotKind::Fn as u16,
-            visibility: Gfi2Visibility::Public as u16,
-            flags: 0,
-            wire_tag_or_zero: 99,
-            slot_key_sha256: [1; 32],
-            nominal_sig_sha256: [2; 32],
-            abi_layout_sha256: [3; 32],
-            proof_contract_sha256: [4; 32],
-        };
-        let file = Gfi2GuaFile {
-            header: Gfi2GuaHeader {
-                magic: GFI2_GUA_MAGIC,
-                format_version: GFI2_GUA_VERSION,
-                abi_epoch: GFI2_GUA_ABI_EPOCH,
-                flags: GFI2_FLAG_HAS_GFABI1_EXPORTS | GFI2_FLAG_HAS_EPOCH_LENS,
-                code_epoch: 12,
-                export_slot_count: 1,
-                import_dep_count: 1,
-                module_id_sha256: [7; 32],
-                nominal_slot_root_sha256: [8; 32],
-                abi_layout_root_sha256: [9; 32],
-                proof_contract_root_sha256: [10; 32],
-                dep_closure_sha256: [11; 32],
-                reserved_zero: [0; 32],
-                export_digest_sha256: [12; 32],
-            },
-            slots: vec![slot],
-            imports: vec![Gfi2ImportEntry {
-                dep_module_id_sha256: [5; 32],
-                dep_export_digest_sha256: [6; 32],
-            }],
-        };
-        let bytes = rt_v!(file, Gfi2GuaFile);
-        assert_patches_err!(Gfi2GuaFile::decode, &bytes; (200, &[1]) => E::NonZeroReserved { .. });
-        assert_patches_err!(Gfi2SlotEntry::decode, &slot.to_le_bytes(); (0, &99u16.to_le_bytes()) => E::InvalidEnum { .. });
-        let pb = rt_f!(Gfi2PrivHeader::new(3, [0xEE; 32]), Gfi2PrivHeader);
-        assert_patches_err!(Gfi2PrivHeader::decode, &pb; (12, &[1]) => E::NonZeroReserved { .. });
-    }
-
-    #[test]
-    fn vwt_v1_and_pwt_v1_roundtrip_and_rejections() {
-        let vwt = VwtV1 {
-            abi_version: VWT_V1_ABI_VERSION,
-            cap_flags: VWT_CAP_IS_SEND | VWT_CAP_IS_ZST_IMMORTAL,
-            align: 1,
-            size: 1,
-            stride: 1,
-            type_id: 0x1234,
-            clone_fn: 0x100,
-            drop_fn: 0x200,
-            move_fn: 0x300,
-            zero_pad_fn: 0x400,
-        };
-        assert!(vwt.validate_cross_abi().is_ok());
-        let vb = rt_f!(vwt, VwtV1);
-        let mut linear = vwt;
-        linear.cap_flags |= VWT_CAP_HAS_LINEAR;
-        assert!(linear.validate_cross_abi().is_err());
-        assert_patches_err!(VwtV1::decode, &vb; (2, &0x0100u16.to_le_bytes()) => E::InvalidFlags { .. });
-        let pwt = PwtV1 {
-            abi_version: PWT_V1_ABI_VERSION,
-            flags: 0,
-            method_count: 4,
-            super_pwt_count: 1,
-            reserved_zero: 0,
-            trait_id: 0x5678,
-            vwt_ptr: 0x1000,
-            methods_ptr: 0x2000,
-            super_pwts_ptr: 0x3000,
-        };
-        let pb = rt_f!(pwt, PwtV1);
-        assert_patches_err!(PwtV1::decode, &pb; (12, &[1]) => E::NonZeroReserved { .. });
-    }
-
-    #[test]
-    fn gfcbor1_canonical_zst_sorted_keys_and_dos_guards() {
-        use CborValue as C;
-        assert_eq!(
-            rt_vec(&C::Zst, encode_gfcbor1, decode_gfcbor1),
-            vec![GFCBOR1_ZST_BYTE]
-        );
-        let arr = C::Array(vec![
-            C::Zst,
-            C::from_negative_i64(-10).unwrap(),
-            C::Bytes(vec![1, 2, 3]),
-        ]);
-        let map = C::Map(vec![
-            (C::Unsigned(100), C::Text("hundred".into())),
-            (C::Unsigned(1), C::Bool(true)),
-            (C::Unsigned(2), arr.clone()),
-        ]);
-        assert_eq!(
-            decode_gfcbor1(&encode_gfcbor1(&map).expect("encode map")).expect("decode map"),
-            C::Map(vec![
-                (C::Unsigned(1), C::Bool(true)),
-                (C::Unsigned(2), arr),
-                (C::Unsigned(100), C::Text("hundred".into()))
-            ]),
-        );
-        for bad in [
-            &[0xA2, 0x02, 0xF5, 0x01, 0xF5][..],
-            &[0xA2, 0x01, 0xF5, 0x01, 0xF4],
-            &[0x18, 0x00],
-            &[0x9F, 0xFF],
-        ] {
-            assert_err!(decode_gfcbor1(bad), E::InvalidCbor(_));
-        }
-        assert_err!(decode_gfcbor1(&[0xF6, 0x00]), E::TrailingBytes { extra: 1 });
-        let mut deep = vec![0x81; GFCBOR1_MAX_DEPTH + 1];
-        deep.push(0xF6);
-        assert_err!(
-            decode_gfcbor1(&deep),
-            E::DosLimitExceeded {
-                limit: "GFCBOR1.depth",
-                ..
-            }
-        );
-        let big = encode_gfcbor1(&C::Bytes(vec![0; 512])).unwrap();
-        assert_err!(
-            decode_gfcbor1_with_limits(&big, GFCBOR1_MAX_DEPTH, 256),
-            E::DosLimitExceeded {
-                limit: "GFCBOR1.alloc_bytes",
-                ..
-            }
-        );
-    }
-
-    #[test]
-    fn gftrec01_roundtrip_and_rejections() {
-        let mk = |seq_no, kind: Gftrec01FrameKind, fill, payload: Vec<u8>| Gftrec01Frame {
-            header: Gftrec01FrameHeader {
-                seq_no,
-                frame_kind: kind.to_u16(),
-                flags: 0,
-                payload_len: payload.len() as u32,
-                causal_frame_m64: [fill; 32],
-            },
-            payload,
-        };
-        let stream = Gftrec01Stream {
-            file_header: Gftrec01FileHeader::new(0x0123_4567_89AB_CDEF_FEDC_BA98_7654_3210),
-            frames: vec![
-                mk(
-                    0,
-                    Gftrec01FrameKind::SessionStart,
-                    0x11,
-                    vec![GFCBOR1_ZST_BYTE],
-                ),
-                mk(
-                    1,
-                    Gftrec01FrameKind::ExtensionDiag(0x8001),
-                    0x22,
-                    vec![0x01, 0x02],
-                ),
-            ],
-            tail_chain_blake3: [0x99; 32],
-        };
-        let bytes = rt_v!(stream, Gftrec01Stream);
-        assert_patches_err!(Gftrec01Stream::decode, &bytes;
-            (0, b"X") => E::BadMagic, (GFTREC01_FILE_HEADER_BYTES, &5u64.to_le_bytes()) => E::InvariantViolation(_),
-            (GFTREC01_FILE_HEADER_BYTES + 8, &0x000Du16.to_le_bytes()) => E::InvalidEnum { .. });
-    }
-
-    #[test]
-    fn gsp2_roundtrip_and_rejections() {
-        let bytes = rt_v!(
-            Gsp2Snapshot {
-                header: Gsp2Header::new(10, 42, [0x44; 32], 3, 1),
-                payload: vec![GFCBOR1_ZST_BYTE],
-                mac_blake3: [0x77; 32]
-            },
-            Gsp2Snapshot
-        );
-        assert_patches_err!(Gsp2Snapshot::decode, &bytes; (4, &1u16.to_le_bytes()) => E::UnsupportedVersion { expected: 2, actual: 1 });
-        assert_err!(
-            Gsp2Snapshot::decode(&bytes[..bytes.len() - 1]),
-            E::Truncated { .. }
-        );
-    }
-
-    #[test]
-    fn gftspan1_roundtrip_and_rejections() {
-        let bytes = rt_v!(
-            Gftspan1Table {
-                spans: vec![
-                    DebugSpan::new(0, 10).unwrap(),
-                    DebugSpan::new(10, 42).unwrap()
-                ]
-            },
-            Gftspan1Table
-        );
-        let bad = patch(
-            &patch(&bytes, 16, &50u32.to_le_bytes()),
-            20,
-            &10u32.to_le_bytes(),
-        );
-        assert_eq!(
-            Gftspan1Table::decode(&bad),
-            Err(E::InvalidSpan { start: 50, end: 10 })
-        );
-    }
-
-    #[test]
-    fn seams_s1_s2_s3_s4_roundtrip_and_rejections() {
-        let port = Gfport1 {
-            magic: GFPORT1_MAGIC,
-            version: GFPORT1_VERSION,
-            op_flags: GFPORT1_OP_FLAG_IDEMPOTENT_RETRY | GFPORT1_OP_FLAG_DETERMINISTIC_REPLAY,
-            port_id: 7,
-            op_id: 3,
-            req_ptr: 0x1000,
-            req_len: 16,
-            resp_cap: 64,
-            resp_ptr: 0x2000,
-            resp_len: 8,
-            budget_count: 2,
-            budget_ptr: 0x3000,
-            causal_seq: 99,
-            outcome: Outcome4::ok(42),
-            reserved_zero: 0,
-        };
-        let pbytes = rt_f!(port, Gfport1);
-        assert_patches_err!(Gfport1::decode, &pbytes; (6, &0x0008u16.to_le_bytes()) => E::InvalidFlags { .. });
-        let flags = BUDGET_FLAG_HARD_LIMIT | BUDGET_FLAG_MONOTONIC_STRICT;
-        let (b0, b1, b_over) = (
-            BudgetEntryV1::new(BudgetResourceKind::CpuFuel, flags, 1000, 100),
-            BudgetEntryV1::new(BudgetResourceKind::CpuFuel, flags, 1000, 250),
-            BudgetEntryV1::new(BudgetResourceKind::CpuFuel, flags, 1000, 1001),
-        );
-        assert!(b0.validate_post_call(&b1).is_ok());
-        let _ = rt_f!(b0, BudgetEntryV1);
-        assert!(b1.validate_post_call(&b0).is_err() && b0.validate_post_call(&b_over).is_err());
-        let _ = rt_v!(
-            ExtCallFrame {
-                ext_slot_id: 15,
-                args: vec![1, 2, 3],
-                out_lits: vec![4, 5]
-            },
-            ExtCallFrame
-        );
-        assert_err!(
-            ExtCallFrame {
-                ext_slot_id: 16,
-                args: vec![],
-                out_lits: vec![]
-            }
-            .encode(),
-            E::InvalidEnum { .. }
-        );
-        assert!(
-            validate_ext_mask(EXT_MASK_INTERVAL_PADE | EXT_MASK_AARA_LOG).is_ok()
-                && validate_ext_mask(0x0010).is_err()
-        );
-        let (sref, d) = (
-            UpqSliceRef {
-                ptr: 0xDEAD_0000,
-                len: 64,
-                elem_stride: 16,
-            },
-            UpqSliceRef::default(),
-        );
-        let _ = rt_f!(sref, UpqSliceRef);
-        let view = UpqViewV1 {
-            magic: UPQ_VIEW_V1_MAGIC,
-            version: UPQ_VIEW_V1_VERSION,
-            flags: 0,
-            struct_size: UPQ_VIEW_V1_BYTES as u32,
-            reserved_zero: 0,
-            spine_epoch: 5,
-            fn_def_id: 12,
-            nodes: sref,
-            ext_operands: d,
-            block_spans: d,
-            types: d,
-            quant_weights: d,
-            res_cons: d,
-            debug_spans: d,
-            proof_obls: d,
-            unwind_edges: d,
-            cov_hooks: d,
-            reserved_ext: [0; 16],
-        };
-        let vbytes = rt_f!(view, UpqViewV1);
-        assert_patches_err!(UpqViewV1::decode, &vbytes; (200, &[0xFF]) => E::NonZeroReserved { .. });
-    }
-}
+#[cfg(test)]
+#[path = "wire_p4_tests.rs"]
+mod p4_tests;

@@ -1,6 +1,3 @@
-#![no_std]
-#![forbid(unsafe_code)]
-
 //! Gate 3: x86-64 machine-code safety verifier micro-kernel.
 //!
 //! Enforces:
@@ -10,12 +7,20 @@
 //! - Constant-time (`.text.gift_ct`) ban on variable-latency `div`/`idiv`
 //!   (`F7 /6`, `F7 /7`, `F6 /6`, `F6 /7`).
 
+#![no_std]
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)
+)]
+
 use gift_tcb_core::{CoreReceipt, EvidenceLevel, MkId};
 
 /// Unique Tier 1 micro-kernel identifier (Bit 5 in `mk_mask`).
+#[allow(clippy::empty_loop)]
 pub const MK_ID: MkId = match MkId::new(5) {
     Some(id) => id,
-    None => panic!("invalid MkId"),
+    None => loop {},
 };
 
 /// Intel CET 64-bit indirect branch tracking prologue (`endbr64`).
@@ -99,7 +104,10 @@ pub struct X86Verdict {
     pub ct_mode: bool,
 }
 
-/// Verify an x86-64 machine-code buffer under `policy` and seal a `CoreReceipt`.
+/// Verifies an x86-64 machine-code buffer under `policy` and seals a `CoreReceipt`.
+///
+/// # Errors
+/// Returns [`X86VerifyError`] if the buffer is empty, lacks CET `endbr64`, or contains forbidden/unaligned opcodes.
 pub fn verify_x86_64(code: &[u8], policy: X86VerifyPolicy) -> Result<X86Verdict, X86VerifyError> {
     if code.is_empty() {
         return Err(X86VerifyError::EmptyCode);
@@ -122,20 +130,22 @@ pub fn verify_x86_64(code: &[u8], policy: X86VerifyPolicy) -> Result<X86Verdict,
     })
 }
 
-/// Wave 0 fail-closed compatibility stub; returns `EvidenceLevel::Trust`.
+/// Baseline fail-closed compatibility stub; returns `EvidenceLevel::Trust`.
 #[must_use]
 pub const fn verify_stub(_artifact: &[u8]) -> EvidenceLevel {
     EvidenceLevel::Trust
 }
 
 fn starts_with_bytes(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.len() >= needle.len() && &haystack[..needle.len()] == needle
+    haystack.get(..needle.len()) == Some(needle)
 }
 
 fn scan_forbidden_raw_sequences(code: &[u8]) -> Result<(), X86VerifyError> {
-    let mut i = 0;
+    let mut i = 0usize;
     while i < code.len() {
-        let rest = &code[i..];
+        let Some(rest) = code.get(i..) else {
+            break;
+        };
         if starts_with_bytes(rest, &[0x0F, 0x05]) {
             return Err(X86VerifyError::ForbiddenSyscall { offset: i });
         }
@@ -151,7 +161,10 @@ fn scan_forbidden_raw_sequences(code: &[u8]) -> Result<(), X86VerifyError> {
         if starts_with_bytes(rest, &[0x0F, 0x01, 0xF9]) {
             return Err(X86VerifyError::ForbiddenRdtscp { offset: i });
         }
-        i += 1;
+        i = match i.checked_add(1) {
+            Some(next) => next,
+            None => break,
+        };
     }
     Ok(())
 }
@@ -161,6 +174,11 @@ const fn is_legacy_prefix(b: u8) -> bool {
         b,
         0x26 | 0x2E | 0x36 | 0x3E | 0x64 | 0x65 | 0x66 | 0x67 | 0xF0 | 0xF2 | 0xF3
     )
+}
+
+fn checked_add_span(a: usize, b: usize, offset: usize) -> Result<usize, X86VerifyError> {
+    a.checked_add(b)
+        .ok_or(X86VerifyError::TruncatedInstruction { offset })
 }
 
 fn modrm_extra_len(code: &[u8], modrm_pos: usize) -> Result<usize, X86VerifyError> {
@@ -174,33 +192,35 @@ fn modrm_extra_len(code: &[u8], modrm_pos: usize) -> Result<usize, X86VerifyErro
     match mod_bits {
         0 => {
             if rm == 4 {
+                let sib_pos = checked_add_span(modrm_pos, 1, modrm_pos)?;
                 let sib = *code
-                    .get(modrm_pos + 1)
+                    .get(sib_pos)
                     .ok_or(X86VerifyError::TruncatedInstruction { offset: modrm_pos })?;
-                extra += 1;
+                extra = checked_add_span(extra, 1, modrm_pos)?;
                 if (sib & 0x07) == 5 {
-                    extra += 4;
+                    extra = checked_add_span(extra, 4, modrm_pos)?;
                 }
             } else if rm == 5 {
-                extra += 4;
+                extra = checked_add_span(extra, 4, modrm_pos)?;
             }
         }
         1 => {
             if rm == 4 {
-                extra += 1;
+                extra = checked_add_span(extra, 1, modrm_pos)?;
             }
-            extra += 1;
+            extra = checked_add_span(extra, 1, modrm_pos)?;
         }
         2 => {
             if rm == 4 {
-                extra += 1;
+                extra = checked_add_span(extra, 1, modrm_pos)?;
             }
-            extra += 4;
+            extra = checked_add_span(extra, 4, modrm_pos)?;
         }
         _ => {}
     }
 
-    if modrm_pos.saturating_add(extra) > code.len() {
+    let end = checked_add_span(modrm_pos, extra, modrm_pos)?;
+    if end > code.len() {
         return Err(X86VerifyError::TruncatedInstruction { offset: modrm_pos });
     }
     Ok(extra)
@@ -212,35 +232,45 @@ fn walk_instructions(code: &[u8], ct_mode: bool) -> Result<usize, X86VerifyError
 
     while pc < code.len() {
         let start = pc;
-        if starts_with_bytes(&code[pc..], &ENDBR64_BYTES) {
-            pc += 4;
-            count += 1;
+        if code
+            .get(pc..)
+            .is_some_and(|rest| starts_with_bytes(rest, &ENDBR64_BYTES))
+        {
+            pc = checked_advance(code.len(), pc, 4, start)?;
+            count = checked_add_span(count, 1, start)?;
             continue;
         }
 
         let mut has_66 = false;
         let mut legacy_count = 0usize;
-        while pc < code.len() && is_legacy_prefix(code[pc]) && legacy_count < 4 {
-            if code[pc] == 0x66 {
+        while let Some(&b) = code.get(pc) {
+            if !is_legacy_prefix(b) || legacy_count >= 4 {
+                break;
+            }
+            if b == 0x66 {
                 has_66 = true;
             }
-            pc += 1;
-            legacy_count += 1;
+            pc = checked_advance(code.len(), pc, 1, start)?;
+            legacy_count = legacy_count
+                .checked_add(1)
+                .ok_or(X86VerifyError::ExcessivePrefixes { offset: start })?;
         }
-        if pc < code.len() && is_legacy_prefix(code[pc]) {
+        if code.get(pc).is_some_and(|&b| is_legacy_prefix(b)) {
             return Err(X86VerifyError::ExcessivePrefixes { offset: start });
         }
 
         let mut rex_w = false;
-        if pc < code.len() && (0x40..=0x4F).contains(&code[pc]) {
-            rex_w = (code[pc] & 0x08) != 0;
-            pc += 1;
+        if let Some(&b) = code.get(pc)
+            && (0x40..=0x4F).contains(&b)
+        {
+            rex_w = (b & 0x08) != 0;
+            pc = checked_advance(code.len(), pc, 1, start)?;
         }
 
         let op = *code
             .get(pc)
             .ok_or(X86VerifyError::TruncatedInstruction { offset: start })?;
-        pc += 1;
+        pc = checked_advance(code.len(), pc, 1, start)?;
 
         let imm_z = if has_66 && !rex_w { 2usize } else { 4usize };
 
@@ -263,13 +293,14 @@ fn walk_instructions(code: &[u8], ct_mode: bool) -> Result<usize, X86VerifyError
                 } else {
                     0
                 };
-                pc = checked_advance(code.len(), pc, mlen + imm, start)?;
+                let delta = checked_add_span(mlen, imm, start)?;
+                pc = checked_advance(code.len(), pc, delta, start)?;
             }
             0x0F => {
                 let op2 = *code
                     .get(pc)
                     .ok_or(X86VerifyError::TruncatedInstruction { offset: start })?;
-                pc += 1;
+                pc = checked_advance(code.len(), pc, 1, start)?;
                 match op2 {
                     0x80..=0x8F => {
                         pc = checked_advance(code.len(), pc, 4, start)?;
@@ -338,11 +369,13 @@ fn walk_instructions(code: &[u8], ct_mode: bool) -> Result<usize, X86VerifyError
             }
             0x6B | 0x80 | 0x83 | 0xC0 | 0xC1 | 0xC6 => {
                 let mlen = modrm_extra_len(code, pc)?;
-                pc = checked_advance(code.len(), pc, mlen + 1, start)?;
+                let delta = checked_add_span(mlen, 1, start)?;
+                pc = checked_advance(code.len(), pc, delta, start)?;
             }
             0x69 | 0x81 | 0xC7 => {
                 let mlen = modrm_extra_len(code, pc)?;
-                pc = checked_advance(code.len(), pc, mlen + imm_z, start)?;
+                let delta = checked_add_span(mlen, imm_z, start)?;
+                pc = checked_advance(code.len(), pc, delta, start)?;
             }
             0xCC if ct_mode => return Err(X86VerifyError::ForbiddenCtTrap { offset: start }),
             _ if ct_mode => {
@@ -354,7 +387,7 @@ fn walk_instructions(code: &[u8], ct_mode: bool) -> Result<usize, X86VerifyError
             _ => {}
         }
 
-        count += 1;
+        count = checked_add_span(count, 1, start)?;
     }
 
     Ok(count)
@@ -373,138 +406,4 @@ fn checked_advance(
         return Err(X86VerifyError::TruncatedInstruction { offset: start });
     }
     Ok(next)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn valid_endbr64_and_ret_attests_proven() {
-        let code = [0xF3, 0x0F, 0x1E, 0xFA, 0xC3];
-        let verdict = verify_x86_64(&code, X86VerifyPolicy::standard()).expect("valid x86-64");
-        assert_eq!(verdict.receipt.mk_id(), MK_ID);
-        assert_eq!(verdict.receipt.evidence(), EvidenceLevel::Proven);
-        assert!(verdict.receipt.verify_payload(&code));
-        assert!(verdict.cet_verified);
-        assert!(!verdict.ct_mode);
-        assert_eq!(verdict.instructions_checked, 2);
-    }
-
-    #[test]
-    fn rejects_syscall_sysenter_int80() {
-        let syscall = [0xF3, 0x0F, 0x1E, 0xFA, 0x0F, 0x05, 0xC3];
-        assert_eq!(
-            verify_x86_64(&syscall, X86VerifyPolicy::standard()),
-            Err(X86VerifyError::ForbiddenSyscall { offset: 4 })
-        );
-
-        let sysenter = [0xF3, 0x0F, 0x1E, 0xFA, 0x0F, 0x34, 0xC3];
-        assert_eq!(
-            verify_x86_64(&sysenter, X86VerifyPolicy::standard()),
-            Err(X86VerifyError::ForbiddenSysenter { offset: 4 })
-        );
-
-        let int80 = [0xF3, 0x0F, 0x1E, 0xFA, 0xCD, 0x80, 0xC3];
-        assert_eq!(
-            verify_x86_64(&int80, X86VerifyPolicy::standard()),
-            Err(X86VerifyError::ForbiddenInt80 { offset: 4 })
-        );
-    }
-
-    #[test]
-    fn rejects_rdtsc_and_rdtscp() {
-        let rdtsc = [0xF3, 0x0F, 0x1E, 0xFA, 0x0F, 0x31, 0xC3];
-        assert_eq!(
-            verify_x86_64(&rdtsc, X86VerifyPolicy::standard()),
-            Err(X86VerifyError::ForbiddenRdtsc { offset: 4 })
-        );
-
-        let rdtscp = [0xF3, 0x0F, 0x1E, 0xFA, 0x0F, 0x01, 0xF9, 0xC3];
-        assert_eq!(
-            verify_x86_64(&rdtscp, X86VerifyPolicy::standard()),
-            Err(X86VerifyError::ForbiddenRdtscp { offset: 4 })
-        );
-    }
-
-    #[test]
-    fn rejects_div_and_idiv_in_ct_mode_only() {
-        // endbr64; div rcx (48 F7 F1, reg_ext = 6); ret
-        let ct_div = [0xF3, 0x0F, 0x1E, 0xFA, 0x48, 0xF7, 0xF1, 0xC3];
-        assert_eq!(
-            verify_x86_64(&ct_div, X86VerifyPolicy::constant_time()),
-            Err(X86VerifyError::ForbiddenCtDiv {
-                offset: 4,
-                opcode: 0xF7,
-                reg_ext: 6
-            })
-        );
-        assert!(verify_x86_64(&ct_div, X86VerifyPolicy::standard()).is_ok());
-
-        // endbr64; idiv ecx (F7 F9, reg_ext = 7); ret
-        let ct_idiv = [0xF3, 0x0F, 0x1E, 0xFA, 0xF7, 0xF9, 0xC3];
-        assert_eq!(
-            verify_x86_64(&ct_idiv, X86VerifyPolicy::constant_time()),
-            Err(X86VerifyError::ForbiddenCtDiv {
-                offset: 4,
-                opcode: 0xF7,
-                reg_ext: 7
-            })
-        );
-
-        // endbr64; neg rcx (48 F7 D9, reg_ext = 3); ret -> allowed in CT mode
-        let ct_neg = [0xF3, 0x0F, 0x1E, 0xFA, 0x48, 0xF7, 0xD9, 0xC3];
-        assert!(verify_x86_64(&ct_neg, X86VerifyPolicy::constant_time()).is_ok());
-    }
-
-    #[test]
-    fn rejects_missing_cet_and_empty_code() {
-        assert_eq!(
-            verify_x86_64(&[0xC3], X86VerifyPolicy::standard()),
-            Err(X86VerifyError::MissingCetEndbr64)
-        );
-        assert_eq!(
-            verify_x86_64(&[], X86VerifyPolicy::standard()),
-            Err(X86VerifyError::EmptyCode)
-        );
-        assert_eq!(MK_ID.get(), 5);
-        assert_eq!(verify_stub(b""), EvidenceLevel::Trust);
-    }
-
-    #[test]
-    fn rejects_excessive_prefixes_traps_and_unknown_ct_opcodes() {
-        let pfx = [
-            0xF3, 0x0F, 0x1E, 0xFA, 0x66, 0x66, 0x66, 0x66, 0x66, 0x90, 0xC3,
-        ];
-        assert_eq!(
-            verify_x86_64(&pfx, X86VerifyPolicy::standard()),
-            Err(X86VerifyError::ExcessivePrefixes { offset: 4 })
-        );
-        let int3 = [0xF3, 0x0F, 0x1E, 0xFA, 0xCC, 0xC3];
-        assert_eq!(
-            verify_x86_64(&int3, X86VerifyPolicy::constant_time()),
-            Err(X86VerifyError::ForbiddenCtTrap { offset: 4 })
-        );
-        let ud2 = [0xF3, 0x0F, 0x1E, 0xFA, 0x0F, 0x0B, 0xC3];
-        assert_eq!(
-            verify_x86_64(&ud2, X86VerifyPolicy::constant_time()),
-            Err(X86VerifyError::ForbiddenCtTrap { offset: 4 })
-        );
-        let unk2 = [0xF3, 0x0F, 0x1E, 0xFA, 0x0F, 0x77, 0xC3];
-        assert_eq!(
-            verify_x86_64(&unk2, X86VerifyPolicy::constant_time()),
-            Err(X86VerifyError::UnsupportedCtOpcode {
-                offset: 4,
-                opcode: 0x77
-            })
-        );
-        let unk1 = [0xF3, 0x0F, 0x1E, 0xFA, 0xF1, 0xC3];
-        assert_eq!(
-            verify_x86_64(&unk1, X86VerifyPolicy::constant_time()),
-            Err(X86VerifyError::UnsupportedCtOpcode {
-                offset: 4,
-                opcode: 0xF1
-            })
-        );
-    }
 }

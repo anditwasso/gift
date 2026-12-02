@@ -1,0 +1,666 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gift-lang.org/schemas/causal_quadruple_v1.json",
+  "title": "Gift Cross-Layer Causal Quadruple (gift.causal_quadruple.v1)",
+  "description": "Deterministic, content-addressed four-layer causal alignment record (L0 Intent, L1 Mid-IR & Constraints, L2 Proof/MARCO-MUS Counterexample, L3 Physical Cost Profile) emitted by giftc inspect --export-causal-quadruple and MCP gift.export_causal_quadruple.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "quadruple_id",
+    "toolchain_version",
+    "unit_kind",
+    "module",
+    "l0_intent",
+    "l1_mid_ir_constraints",
+    "l2_proof_counterexample",
+    "l3_physical_cost_profile"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri",
+      "description": "Optional URI reference to this JSON Schema."
+    },
+    "schema_version": {
+      "const": "gift.causal_quadruple.v1",
+      "description": "Frozen schema version discriminator."
+    },
+    "quadruple_id": {
+      "$ref": "#/$defs/Sha256Prefixed",
+      "description": "Content-addressed digest: sha256:<hex(SHA256(canonical_json(l0 || l1 || l2 || l3)))>."
+    },
+    "toolchain_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "SemVer string of the emitting Gift toolchain."
+    },
+    "unit_kind": {
+      "type": "string",
+      "enum": ["function", "decide_hole", "contract_obligation"],
+      "description": "Granularity of this atomic causal record."
+    },
+    "module": {
+      "$ref": "#/$defs/ModuleDescriptor"
+    },
+    "gftspan1_provenance": {
+      "$ref": "#/$defs/Gftspan1Provenance",
+      "description": "Optional GFTSPAN1 sidecar provenance header binding all span_id references in this record to an audited source span table."
+    },
+    "l0_intent": {
+      "$ref": "#/$defs/L0Intent"
+    },
+    "l1_mid_ir_constraints": {
+      "$ref": "#/$defs/L1MidIrConstraints"
+    },
+    "l2_proof_counterexample": {
+      "$ref": "#/$defs/L2ProofCounterexample"
+    },
+    "l3_physical_cost_profile": {
+      "$ref": "#/$defs/L3PhysicalCostProfile"
+    }
+  },
+  "$defs": {
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase 64-character hexadecimal SHA-256 digest."
+    },
+    "Sha256Prefixed": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Algorithm-prefixed lowercase SHA-256 digest."
+    },
+    "U32": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "U64": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ProofTier": {
+      "type": "string",
+      "enum": [
+        "T0_UNPROVED",
+        "T1_RUNTIME_CHECKED",
+        "T2_WALL2_CERTIFIED",
+        "T3_LEAN4_EXTRACTED"
+      ],
+      "description": "Unified four-level assurance tier. Legacy aliases mapped on ingestion: None -> T0_UNPROVED; L1_Abstract -> T1_RUNTIME_CHECKED; L2_ExportedVC -> T2_WALL2_CERTIFIED."
+    },
+    "TaintTag": {
+      "type": "string",
+      "enum": [
+        "CryptoSecret",
+        "PrivacyPhi",
+        "Untrusted",
+        "Clean"
+      ],
+      "description": "Explicit Dual Taint Lattice tag spanning confidentiality (CryptoSecret, PrivacyPhi) and integrity (Untrusted, Clean)."
+    },
+    "TaintAnnotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "span_id", "taint_tag", "pc_secret"],
+      "properties": {
+        "node_id": { "$ref": "#/$defs/U32" },
+        "span_id": { "$ref": "#/$defs/U32" },
+        "taint_tag": { "$ref": "#/$defs/TaintTag" },
+        "pc_secret": {
+          "type": "boolean",
+          "description": "True when control-flow program counter is influenced by a CryptoSecret branch."
+        }
+      }
+    },
+    "Utf16Position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "character"],
+      "properties": {
+        "line": { "$ref": "#/$defs/U32" },
+        "character": { "$ref": "#/$defs/U32" }
+      }
+    },
+    "Gftspan1Ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_id",
+        "span_id",
+        "byte_start",
+        "byte_end",
+        "utf16_start",
+        "utf16_end"
+      ],
+      "properties": {
+        "file_id": { "$ref": "#/$defs/U32" },
+        "span_id": { "$ref": "#/$defs/U32" },
+        "byte_start": { "$ref": "#/$defs/U32" },
+        "byte_end": { "$ref": "#/$defs/U32" },
+        "utf16_start": { "$ref": "#/$defs/Utf16Position" },
+        "utf16_end": { "$ref": "#/$defs/Utf16Position" },
+        "source_sha256": {
+          "$ref": "#/$defs/Sha256Hex",
+          "description": "Optional SHA-256 digest of the UTF-8 source file owning file_id."
+        },
+        "origin_kind": {
+          "type": "string",
+          "enum": ["Source", "Desugared", "Synthetic", "DeriveSynthesized"],
+          "description": "Optional GFTSPAN1 provenance classification for this span."
+        },
+        "parent_span_id": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Optional enclosing parent GFTSPAN1 span_id for desugared or synthesized spans."
+        }
+      }
+    },
+    "Gftspan1SidecarHeader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["record_type", "gftspan1_sha256", "span_count"],
+      "properties": {
+        "record_type": { "const": "gftspan1_header" },
+        "gftspan1_sha256": { "$ref": "#/$defs/Sha256Hex" },
+        "span_count": { "$ref": "#/$defs/U32" },
+        "source_uri": { "type": "string", "minLength": 1 },
+        "encoding": { "const": "utf-8" }
+      }
+    },
+    "Gftspan1Provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gftspan1_sha256", "span_count", "strict_span_audit"],
+      "properties": {
+        "gftspan1_sha256": { "$ref": "#/$defs/Sha256Hex" },
+        "span_count": { "$ref": "#/$defs/U32" },
+        "strict_span_audit": {
+          "type": "boolean",
+          "description": "True iff every node and obligation span_id was verified present in the GFTSPAN1 sidecar table."
+        },
+        "source_sha256": { "$ref": "#/$defs/Sha256Hex" }
+      }
+    },
+    "ModuleDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "uri",
+        "gfi2_gua_sha256",
+        "gfi2_priv_sha256",
+        "zone"
+      ],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "uri": { "type": "string", "minLength": 1 },
+        "gfi2_gua_sha256": { "$ref": "#/$defs/Sha256Hex" },
+        "gfi2_priv_sha256": { "$ref": "#/$defs/Sha256Hex" },
+        "zone": {
+          "type": "string",
+          "enum": ["ZoneA", "ZoneB", "ZoneC", "PolyZone"]
+        }
+      }
+    },
+    "DeclaredContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "expr_src", "span_id"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["always", "keep", "never", "check"]
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "expr_src": { "type": "string", "minLength": 1 },
+        "span_id": { "$ref": "#/$defs/U32" }
+      }
+    },
+    "L0Intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "symbol",
+        "fn_def_id",
+        "span_gftspan1",
+        "ast_kind",
+        "source_excerpt",
+        "declared_contracts",
+        "declared_effects",
+        "decide_hint"
+      ],
+      "properties": {
+        "symbol": { "type": "string", "minLength": 1 },
+        "fn_def_id": { "$ref": "#/$defs/U32" },
+        "span_gftspan1": { "$ref": "#/$defs/Gftspan1Ref" },
+        "ast_kind": {
+          "type": "string",
+          "enum": ["FnDecl", "DecideExpr", "ContractDecl"]
+        },
+        "source_excerpt": { "type": "string" },
+        "declared_contracts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/DeclaredContract" }
+        },
+        "declared_effects": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "declared_taint_tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/TaintTag" },
+          "description": "Optional Dual Taint Lattice tags declared on inputs, outputs, or scoped handles of this unit."
+        },
+        "decide_hint": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "OptDeltas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ipo_inlined",
+        "sccp_changes",
+        "gvn_eliminated",
+        "egraph_rewrites",
+        "gcm_hoisted",
+        "gcm_sunk",
+        "slp_packs",
+        "dce_eliminated"
+      ],
+      "properties": {
+        "ipo_inlined": { "$ref": "#/$defs/U32" },
+        "sccp_changes": { "$ref": "#/$defs/U32" },
+        "gvn_eliminated": { "$ref": "#/$defs/U32" },
+        "egraph_rewrites": { "$ref": "#/$defs/U32" },
+        "gcm_hoisted": { "$ref": "#/$defs/U32" },
+        "gcm_sunk": { "$ref": "#/$defs/U32" },
+        "slp_packs": { "$ref": "#/$defs/U32" },
+        "dce_eliminated": { "$ref": "#/$defs/U32" }
+      }
+    },
+    "VerifiedRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max", "proof_cert_id"],
+      "properties": {
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "proof_cert_id": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        }
+      }
+    },
+    "TypeRefinement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "span_id",
+        "surface_type",
+        "verified_range",
+        "synthesized_repr",
+        "bitwidth_saved_bits"
+      ],
+      "properties": {
+        "node_id": { "$ref": "#/$defs/U32" },
+        "span_id": { "$ref": "#/$defs/U32" },
+        "surface_type": { "type": "string", "minLength": 1 },
+        "verified_range": { "$ref": "#/$defs/VerifiedRange" },
+        "synthesized_repr": {
+          "type": "string",
+          "enum": ["U8", "U16", "U32", "U64", "U128", "I8", "I16", "I32", "I64", "I128"]
+        },
+        "bitwidth_saved_bits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120
+        }
+      }
+    },
+    "PerceusDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "span_id",
+        "opcode",
+        "uniqueness",
+        "strategy",
+        "forbid_cow_clone"
+      ],
+      "properties": {
+        "node_id": { "$ref": "#/$defs/U32" },
+        "span_id": { "$ref": "#/$defs/U32" },
+        "opcode": {
+          "type": "string",
+          "enum": ["DropReuse", "ReuseConstruct", "CowCheck"]
+        },
+        "uniqueness": {
+          "type": "string",
+          "enum": ["Unique", "Shared"]
+        },
+        "strategy": {
+          "type": "string",
+          "enum": ["InPlaceReuse", "CowFallback"]
+        },
+        "forbid_cow_clone": { "type": "boolean" },
+        "aliasing_span_id": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "SmtConstraint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["constraint_id", "origin_span_id", "logic", "formula"],
+      "properties": {
+        "constraint_id": { "$ref": "#/$defs/U32" },
+        "origin_span_id": { "$ref": "#/$defs/U32" },
+        "logic": {
+          "type": "string",
+          "enum": ["QF_IDL", "QF_LIA", "QF_UFLIA", "QF_UF", "QF_ADT", "QF_BV", "OCTAGON"]
+        },
+        "formula": { "type": "string", "minLength": 1 }
+      }
+    },
+    "L1MidIrConstraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spine_epoch",
+        "node_count_pre_opt",
+        "node_count_post_opt",
+        "block_count",
+        "opt_deltas",
+        "type_refinements",
+        "perceus_decisions",
+        "constraints_smt"
+      ],
+      "properties": {
+        "spine_epoch": { "$ref": "#/$defs/U32" },
+        "node_count_pre_opt": { "$ref": "#/$defs/U32" },
+        "node_count_post_opt": { "$ref": "#/$defs/U32" },
+        "block_count": { "$ref": "#/$defs/U32" },
+        "opt_deltas": { "$ref": "#/$defs/OptDeltas" },
+        "type_refinements": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TypeRefinement" }
+        },
+        "perceus_decisions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PerceusDecision" }
+        },
+        "taint_annotations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TaintAnnotation" },
+          "description": "Optional per-node Dual Taint Lattice propagation records."
+        },
+        "constraints_smt": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SmtConstraint" }
+        }
+      }
+    },
+    "DecideResolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hole_id",
+        "status",
+        "unique_witness_expr",
+        "ambiguous_witnesses"
+      ],
+      "properties": {
+        "hole_id": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "status": {
+          "type": "string",
+          "enum": ["None", "Unique", "Ambiguous", "Unsat", "FuelExhausted"]
+        },
+        "unique_witness_expr": {
+          "type": ["string", "null"]
+        },
+        "ambiguous_witnesses": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "MarcoSourceSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["span_id", "line", "col_utf16", "excerpt"],
+      "properties": {
+        "span_id": { "$ref": "#/$defs/U32" },
+        "line": { "$ref": "#/$defs/U32" },
+        "col_utf16": { "$ref": "#/$defs/U32" },
+        "excerpt": { "type": "string" }
+      }
+    },
+    "MarcoMusEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["constraint_ids", "source_spans"],
+      "properties": {
+        "constraint_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/U32" }
+        },
+        "source_spans": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/MarcoSourceSpan" }
+        }
+      }
+    },
+    "MarcoMusReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "oracle_queries",
+        "muses",
+        "mcses",
+        "counterexample_model"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["NotInvoked", "Complete", "LimitReached", "BudgetExhausted"]
+        },
+        "oracle_queries": { "$ref": "#/$defs/U32" },
+        "muses": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MarcoMusEntry" }
+        },
+        "mcses": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/$defs/U32" }
+          }
+        },
+        "counterexample_model": {
+          "type": ["object", "null"],
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "L2ProofCounterexample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "proof_tier",
+        "gfc3_cert_sha256",
+        "gfc3_bytes",
+        "vc_sha256",
+        "obligations_total",
+        "obligations_proved",
+        "decide_resolution",
+        "marco_mus"
+      ],
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "enum": ["Proven", "Refuted", "Ambiguous", "FuelExhausted", "Unchecked"]
+        },
+        "proof_tier": {
+          "$ref": "#/$defs/ProofTier"
+        },
+        "taint_tags_verified": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/TaintTag" },
+          "description": "Optional set of Dual Taint Lattice tags discharged or audited for this verification unit."
+        },
+        "gfc3_cert_sha256": {
+          "oneOf": [
+            { "$ref": "#/$defs/Sha256Hex" },
+            { "type": "null" }
+          ]
+        },
+        "gfc3_bytes": { "$ref": "#/$defs/U32" },
+        "vc_sha256": {
+          "oneOf": [
+            { "$ref": "#/$defs/Sha256Hex" },
+            { "type": "null" }
+          ]
+        },
+        "obligations_total": { "$ref": "#/$defs/U32" },
+        "obligations_proved": { "$ref": "#/$defs/U32" },
+        "decide_resolution": { "$ref": "#/$defs/DecideResolution" },
+        "marco_mus": { "$ref": "#/$defs/MarcoMusReport" }
+      }
+    },
+    "IrcRegallocStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "k_regs",
+        "hit_rate_pct",
+        "register_assigned",
+        "total_values",
+        "spill_slots",
+        "actual_spills",
+        "moves_coalesced"
+      ],
+      "properties": {
+        "k_regs": { "$ref": "#/$defs/U32" },
+        "hit_rate_pct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "register_assigned": { "$ref": "#/$defs/U32" },
+        "total_values": { "$ref": "#/$defs/U32" },
+        "spill_slots": { "$ref": "#/$defs/U32" },
+        "actual_spills": { "$ref": "#/$defs/U32" },
+        "moves_coalesced": { "$ref": "#/$defs/U32" }
+      }
+    },
+    "OutlinedSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block_id", "category", "section", "span_id"],
+      "properties": {
+        "block_id": { "$ref": "#/$defs/U32" },
+        "category": {
+          "type": "string",
+          "enum": ["ColdError", "ColdTrap", "ColdRare", "ColdPanic"]
+        },
+        "section": { "type": "string", "minLength": 1 },
+        "span_id": { "$ref": "#/$defs/U32" }
+      }
+    },
+    "LayoutOutliningStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordered_blocks",
+        "hot_fallthroughs",
+        "cold_blocks_sunk",
+        "outlined_spans"
+      ],
+      "properties": {
+        "ordered_blocks": { "$ref": "#/$defs/U32" },
+        "hot_fallthroughs": { "$ref": "#/$defs/U32" },
+        "cold_blocks_sunk": { "$ref": "#/$defs/U32" },
+        "outlined_spans": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OutlinedSpan" }
+        }
+      }
+    },
+    "MemoryFootprintStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stack_frame_bytes",
+        "cps_resumable",
+        "cps_suspension_points",
+        "cps_live_fields",
+        "cps_frame_bytes",
+        "struct_packing_saved_bytes",
+        "heap_alloc_sites",
+        "reuse_sites",
+        "cow_fallback_sites"
+      ],
+      "properties": {
+        "stack_frame_bytes": { "$ref": "#/$defs/U32" },
+        "cps_resumable": { "type": "boolean" },
+        "cps_suspension_points": { "$ref": "#/$defs/U32" },
+        "cps_live_fields": { "$ref": "#/$defs/U32" },
+        "cps_frame_bytes": { "$ref": "#/$defs/U32" },
+        "struct_packing_saved_bytes": { "$ref": "#/$defs/U32" },
+        "heap_alloc_sites": { "$ref": "#/$defs/U32" },
+        "reuse_sites": { "$ref": "#/$defs/U32" },
+        "cow_fallback_sites": { "$ref": "#/$defs/U32" }
+      }
+    },
+    "CostBoundsStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "static_cost_ticks",
+        "worst_case_fuel",
+        "calm_epoch_barriers"
+      ],
+      "properties": {
+        "static_cost_ticks": { "$ref": "#/$defs/U64" },
+        "worst_case_fuel": { "$ref": "#/$defs/U64" },
+        "calm_epoch_barriers": { "$ref": "#/$defs/U32" }
+      }
+    },
+    "L3PhysicalCostProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "irc_regalloc",
+        "layout_outlining",
+        "memory_footprint",
+        "cost_bounds"
+      ],
+      "properties": {
+        "target": { "type": "string", "minLength": 1 },
+        "irc_regalloc": { "$ref": "#/$defs/IrcRegallocStats" },
+        "layout_outlining": { "$ref": "#/$defs/LayoutOutliningStats" },
+        "memory_footprint": { "$ref": "#/$defs/MemoryFootprintStats" },
+        "cost_bounds": { "$ref": "#/$defs/CostBoundsStats" }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! Wave 3 Red-Team integration test suite for `gift-verify` (`RT-41` through `RT-48`).
+//! Red-Team integration test suite for `gift-verify` (`RT-41` through `RT-48`).
 //!
 //! Covers Domain D6 (`Solver_AntiTaut_Wall2`) against
 //! `spec/06_VERIFICATION_AND_WALL2_TCB.md`, `spec/machine/redteam_64_manifest.json`,

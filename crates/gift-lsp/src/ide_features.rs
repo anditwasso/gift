@@ -244,7 +244,10 @@ pub fn references(
 
 /// Validates the identifier under `(uri, pos)` for `textDocument/prepareRename`.
 ///
-/// Rejects Gift v1.0 keywords and invalid identifiers with an `ERR_INVALID_PARAMS` error.
+/// # Errors
+///
+/// Returns `Err((ERR_INVALID_PARAMS, message))` if the token under the cursor is a frozen
+/// Gift v1.0 keyword or is not a renamable identifier.
 pub fn prepare_rename(
     index: &WorkspaceIndex,
     uri: &str,
@@ -277,6 +280,12 @@ pub fn prepare_rename(
 }
 
 /// Performs workspace-wide `textDocument/rename` of the identifier at `(uri, pos)` to `new_name`.
+///
+/// # Errors
+///
+/// Returns `Err((ERR_INVALID_PARAMS, message))` if [`prepare_rename`] fails, no renamable
+/// identifier exists at `(uri, pos)`, or `new_name` is a frozen Gift keyword or invalid
+/// identifier.
 #[allow(clippy::mutable_key_type)] // `lsp_types::WorkspaceEdit::changes` requires `HashMap<Uri, Vec<TextEdit>>`.
 pub fn rename(
     index: &WorkspaceIndex,
@@ -935,56 +944,5 @@ fn find_contract_insert_position(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn completion_handles_bind_std_prefix_and_filtering() {
-        let mut idx = WorkspaceIndex::new();
-        idx.update_document("file:///imports.gift", "bind std.l\n");
-        let CompletionResponse::Array(items) = completion(
-            &idx,
-            "file:///imports.gift",
-            &LspPosition {
-                line: 0,
-                character_utf16: 10,
-            },
-        ) else {
-            panic!("expected completion array");
-        };
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].label, "ledger");
-        assert_eq!(items[0].kind, Some(CompletionItemKind::MODULE));
-    }
-
-    #[test]
-    fn rename_rejects_keyword_target_and_double_underscore() {
-        let mut idx = WorkspaceIndex::new();
-        idx.update_document("file:///r.gift", "fn compute(val: I64) -> I64 { val }\n");
-        let pos = LspPosition {
-            line: 0,
-            character_utf16: 4,
-        };
-        assert!(rename(&idx, "file:///r.gift", &pos, "match").is_err());
-        assert!(rename(&idx, "file:///r.gift", &pos, "__bad").is_err());
-        let ok = rename(&idx, "file:///r.gift", &pos, "eval").expect("valid rename");
-        assert_eq!(ok.changes.expect("changes").len(), 1);
-    }
-
-    #[test]
-    fn semantic_tokens_cover_comments_strings_numbers_and_operators() {
-        let mut idx = WorkspaceIndex::new();
-        idx.update_document(
-            "file:///sem.gift",
-            "// header\nfn greet(name: String) -> I64 {\n  let_x = 42 + 1\n}\n",
-        );
-        let tokens = semantic_tokens_full(&idx, "file:///sem.gift");
-        assert!(tokens.data.iter().any(|t| t.token_type == TOK_COMMENT));
-        assert!(tokens.data.iter().any(|t| t.token_type == TOK_KEYWORD));
-        assert!(tokens.data.iter().any(|t| t.token_type == TOK_FUNCTION));
-        assert!(tokens.data.iter().any(|t| t.token_type == TOK_PARAMETER));
-        assert!(tokens.data.iter().any(|t| t.token_type == TOK_TYPE));
-        assert!(tokens.data.iter().any(|t| t.token_type == TOK_NUMBER));
-        assert!(tokens.data.iter().any(|t| t.token_type == TOK_OPERATOR));
-    }
-}
+#[path = "ide_features_tests.rs"]
+mod tests;

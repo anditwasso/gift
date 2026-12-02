@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Wave 2 Red-Team Specification & Manifest Verification (`RT-17`..=`RT-40`).
+//! Red-Team Specification & Manifest Verification (`RT-17`..=`RT-40`).
 //!
 //! Directly mapped 1:1 to `spec/machine/redteam_64_manifest.json`
 //! (Domains D3, D4, and D5) and `spec/appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md`.

@@ -1,10 +1,8 @@
-# Unified Minimal Compiler Algebra: Grand Unification & Radical Subtraction Manifesto
+# Unified Minimal Compiler Algebra: Five-Kernel Consolidation Architecture
 
-This page describes algebraic design views over the [current compiler paths](README.md) and [algorithm catalog](COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md). [Clean Spec](../../spec/README.md) owns normative contracts, and the source determines which operators a path currently invokes.
+This page describes algebraic design views over the [current compiler paths](README.md), the [algorithm catalog](COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md), and the [10-industry zero-keyword domain atlas](../domains/README.md). [Clean Spec](../../spec/README.md) owns normative contracts, and the source determines which operators a path currently invokes.
 
----
-
-## 0. First-Principles Philosophical Constitution Anchor (`λ_GUA` 4+1 Mother Algebra)
+## 0. First-Principles Algebraic Constitution (`λ_GUA` 4+1 Mother Algebra)
 
 The following model separates resources, numerical constraints, effects, epochs, and refinement. The named operators are useful design references. Their coverage of concrete compiler paths needs implementation evidence.
 
@@ -16,7 +14,7 @@ The following model separates resources, numerical constraints, effects, epochs,
    - $I_{\text{Oct}}$: Covariant index & numeric constraint domain (Intervals $\to$ Packed Octagons $\to$ Local Polyhedra).
    - $E_{(\le k, \le t)}$: Covariant effect & recovery bilattice (`Outcome4`, effect rows, timed affine MPST).
    - $T_{\text{epoch}}$: Epoch fibration (Axiom A2 zero-downtime schema / typestate / CPS migration).
-   - $\operatorname{Ref}_{(K,\pi)}$: Meta-level refinement & projection (`GFC3-v1` proof certificates & `GFTSPAN1` observability).
+   - $\operatorname{Ref}_{(K,\pi)}$: Meta-level refinement & projection (`GFC3-v1` proof certificates & `GFTSPAN1`/`GFTDEC01` observability).
    - **Exactly 3 Canonical Bridge Laws:** Potential bridge $\Phi : I \to Q$ (AARA cost semantics), modal distribution $\lambda_{q,e}$ (resource-effect interaction), and monotonic epoch ratchet $V_t$.
 
 2. **Five illustrative algorithm families with library implementations.** Their statements depend on the stated models and applicable inputs. End-to-end use and hardware performance require separate evidence.
@@ -26,13 +24,13 @@ The following model separates resources, numerical constraints, effects, epochs,
    4. **CALM 3-Tier Automatic RTT Lower-Bound Synthesis — LIVE (`crates/gift-effect/src/persisted_cps.rs`):** Implements `CalmRttTier`, `classify_effect_label_tier`, `CalmSynthesisVerdict`, and `synthesize_calm_rtt_tier`, saturating information-theoretic RTT lower bounds (`0 RTT` monotone / `0 RTT` Escrow bounded / `>= 1 RTT` coordination barrier).
    5. **Zero-Proof-Tax Principal Inference — LIVE (`crates/gift-typeck/src/jpi5.rs`):** Implements `Multiplicity::{Zero, One, Omega}`, `PrincipalJudgment`, and `infer_zero_tax_principal`, unifying Hindley-Milner + `{0, 1, ω}` multiplicity + Packed Octagon/Liquid refinement + AARA LP so human authors declare pure intent without annotation tax.
 
-3. **Proof-Tier Honesty Law (`L1` / `L2` / `L3`):**
-   - **`L1` (Abstract Model):** Mechanized Lean 4 proofs over abstract IR/calculus models (live counts and `0 sorry` status in [`THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)).
-   - **`L2` (Checker / Differential Oracle):** Scope and current evidence are tracked at the [trust boundary](../../TRUST_BOUNDARY.md).
-   - **`L3` (Certified Compiler End-to-End Bisimulation):** Machine-checked end-to-end equivalence from source AST to emitted machine bytes (CompCert/CakeML bar) — **not yet claimed in `v0.2.0`**.
-   - **Constitutional Rule:** NEVER package `L1` abstract models or `L2` differential checks as `L3` certified-compiler bisimulation.
-
----
+3. **Unified Proof-Tier Honesty Law (`T0`–`T3`):**
+   - **`T0` (Wire-Constant Parity):** Automated byte-for-byte Rust-to-Lean cross-check of wire constants, opcodes, bitmasks, and domain tags.
+   - **`T1` (Abstract Model):** Mechanized Lean 4 proofs over abstract IR/calculus models (live counts and `0 sorry` status in [`THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)).
+   - **`T2` (Checker / Differential Oracle):** Independent Wall 2 certificate checking and `--verify-diff` verification; scope and current evidence are tracked at the [trust boundary](../../TRUST_BOUNDARY.md).
+   - **`T2.5` (Cross-Extracted TCB Equivalence):** Mechanical Lean-to-Rust TCB constant and predicate correspondence (`TcbRustEquivalence.lean`).
+   - **`T3` (Certified Compiler End-to-End Bisimulation):** Machine-checked end-to-end equivalence from source AST to emitted machine bytes (CompCert/CakeML bar) — **not yet claimed in `v0.2.0`**.
+   - **Constitutional Rule:** NEVER package `T1` abstract models or `T2` differential checks as `T3` certified-compiler bisimulation.
 
 ## 1. Algebraic views of the implementation
 
@@ -53,11 +51,9 @@ The table relates operator families to selected catalog entries. Read bounds und
 | **K2** | **Congruence-Closure Union-Find Engine** ($\langle U, \text{find}, \text{union}, \text{canon}, \text{rebuild} \rangle$) | E-Graph Equality Saturation, GVN, EUF Congruence Closure, Steensgaard Points-To Alias, HM + Zero-Proof-Tax Principal Inference (`jpi5.rs`), Pettis-Hansen Chain Merging, PGO/BOLT C3 Clustering (`#011`, `#027`, `#050`, `#052–#053`, `#058`, `#065`) | $O(N \cdot \alpha(N))$ base union-find; $O(N \log N)$ congruence rebuild |
 | **K3** | **Dominator-Tree Structural Spine** ($\langle \text{idom}, \text{DF}, \text{LCA}, \text{LoopTree}, \text{ipdom} \rangle$) | `Hybrid-SemiNCA-BLT`, Cytron DF / Minimal SSA / Out-of-SSA, Click Sea-of-Nodes GCM, Natural Loops / LICM / SCEV / LSR / Unroll / TCO, Hammock/Loop CFG-to-AST Structurizer (`#048–#049`, `#054–#055`, `#060`) | $O((V + E)\alpha(E, V))$ build; $O(1)$–$O(\log V)$ queries |
 | **K4** | **Interference & Dependency DAG Engine** ($\langle G_{\text{live}}, G_{\text{int}}, D_{\text{dep}} \rangle$) | Sparse Backward Liveness, Live-Across-Yield CPS Minimization + CALM 3-Tier RTT Synthesis, SSA Chordal $O(\|V\|+\|E\|)$ LexBFS-PEO + George-Appel IRC Graph Coloring (subsuming Linear-Scan), Maximal-Munch ISel, Critical-Path List Scheduling, SLP Isomorphic Pack Discovery (`#026`, `#056`, `#058`, `#062–#064`, `#066`, `#078`) | $O(\|B\| \cdot \|V\|)$ liveness; $O(\|V\|+\|E\|)$ LexBFS-PEO / IRC round; $O(\|N\| \log \|N\|)$ list sched |
-| **K5** | **Soundness, Differential Oracle & Anti-NIH Boundary** ($\text{Verify} \circ \text{Emit}$, $\text{Oracle}_3$, $\text{Prune}_{\text{eff}}$) | Wall 2 `GFC3-v1` + 12 Micro-Kernels + `VerdictMux`, Nelson-Oppen + Fixed-Degree $d$ AARA Binomial-Basis LP (`smtlib.rs`), MARCO MUS / QuickXplain, 3-Way Bit-Exact Differential Oracle (`ddmin`), Wing-Gong Linearizability + Jepsen Chaos, 4-Tier `sota-wheels` (21/21 effect-pruned crates) (`#027–#032`, `#033–#045`, `#081–#088`, `#091–#095`) | Linear $O(\|P\|)$ Wall 2 TCB check; deterministic `op_count` / `fuel` bounds |
+| **K5** | **Soundness, Differential Oracle & 4-Tier Wheel Boundary** ($\text{Verify} \circ \text{Emit}$, $\text{Oracle}_3$, $\text{Prune}_{\text{eff}}$) | Wall 2 `GFC3-v1` + 12 Micro-Kernels + `VerdictMux`, Nelson-Oppen + Fixed-Degree $d$ AARA Binomial-Basis LP (`smtlib.rs`), MARCO MUS / QuickXplain, 6-Layer Runtime Stack & 3-Way Bit-Exact Differential Oracle (`ddmin`), Wing-Gong Linearizability + Jepsen Chaos, 4-Tier Wheel Quarantine (21/21 Zone C effect-pruned crates) (`#027–#032`, `#033–#045`, `#081–#088`, `#091–#095`) | Linear $O(\|P\|)$ Wall 2 TCB check; deterministic `op_count` / `fuel` bounds |
 
-The [Clean Spec observability contract](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) asks derived choices to remain traceable. Current `giftc inspect` reports aggregate counters. Keep precise source-to-artifact reporting distinct from those aggregates.
-
----
+The [Clean Spec observability contract](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) asks derived choices to remain traceable via `GFTSPAN1` and `GFTDEC01`. Current `giftc inspect` reports aggregate counters. Keep precise source-to-artifact reporting distinct from those aggregates.
 
 ## 2. Kernel 1 — Monotone Lattice Fixed-Point Engine
 
@@ -107,8 +103,6 @@ pub trait Lattice: Clone + Eq {
 
 By Rice's Theorem and the undecidability of `QF_NIA` (Hilbert's Tenth Problem), no finite-time widening or local CEGAR operator can decide all nonlinear arithmetic bounds. When $\nabla$ or `OctagonZone` fuel exhaustion over-approximates a nonlinear recurrence to $\top$, Kernel 1 MUST fail closed: `ReprSynth` retains the widest safe storage type, and `VerifiedRange` retains checked overflow guards rather than speculating.
 
----
-
 ## 3. Kernel 2 — Congruence-Closure Union-Find Engine
 
 ### 3.1 Algebraic Specification
@@ -137,9 +131,7 @@ The shared `gift-ir::unified_kernel::UnionFind` replaces standalone union-find i
 
 ### 3.3 Why E-Graph + GVN Subsumes Ad-Hoc Peephole Passes
 
-In `crates/gift-ir/src/opt.rs` (`1,396` SLOC pre-Wave 14, now compressed to `344` LOC), algebraic identities (`x + 0`, `x * 1`, `x ^ x`, double negation) were originally implemented as sequential, phase-order-sensitive AST/IR rewrites. Under Kernel 2, pure algebraic identities live in the fuel-bounded E-Graph (`egraph.rs`) and `sccp_gvn_licm.rs`, while `opt.rs` remains a thin compatibility facade with deterministic termination via explicit `fuel`, `node_limit`, and `iter_limit` counters.
-
----
+In `crates/gift-ir/src/opt.rs` (originally `1,396` SLOC, now compressed to `344` LOC), algebraic identities (`x + 0`, `x * 1`, `x ^ x`, double negation) were originally implemented as sequential, phase-order-sensitive AST/IR rewrites. Under Kernel 2, pure algebraic identities live in the fuel-bounded E-Graph (`egraph.rs`) and `sccp_gvn_licm.rs`, while `opt.rs` remains a thin compatibility facade with deterministic termination via explicit `fuel`, `node_limit`, and `iter_limit` counters.
 
 ## 4. Kernel 3 — Dominator-Tree Structural Spine
 
@@ -167,8 +159,6 @@ A single cached `DomTree` spine plus shared `unified_kernel::node_operand_ids` f
 | **Natural Loops / LICM / SCEV / LSR / Bounded Unrolling / TCO** (`loop_opt.rs`) | `LoopTree`, back-edges, preheaders, Wu-Larus edge weights, `node_operand_ids` | Hoists pure non-trapping invariants to preheaders; reduces affine induction recurrences (`{base, +, step}`) via checked strength reduction; caps unrolling by L1i byte budget; lowers self-tail-calls only when linear cleanup obligations are empty. |
 | **Hammock / Natural-Loop CFG-to-AST Structurizer** (`structurizer.rs`) | `idom` + dual `ipdom` + `LoopTree`, `node_operand_ids` | Recovers structured `if`/`else`, `while`/`loop`, `break`/`continue` ASTs directly from GPQ-SSA for idiomatic Rust-0 emission and SPIR-V structured merge headers; falls back deterministically to a verified state-machine loop for irreducible CFGs. |
 
----
-
 ## 5. Kernel 4 — Interference & Dependency DAG Engine
 
 ### 5.1 Algebraic Specification
@@ -183,9 +173,9 @@ Backend lowering, register allocation, instruction selection, scheduling, and SI
 
 ### 5.2 Subsuming Linear-Scan: SSA Chordal LexBFS-PEO + George-Appel IRC
 
-Prior to Wave 14, `gift-codegen` maintained two full register allocators (`regalloc.rs` at `924` LOC and `ssa_graph_color.rs` at `1,430` LOC). For SSA-form IR, interference graphs are **chordal** before coalescing, admitting exact $O(|V| + |E|)$ coloring via Lexicographic Breadth-First Search Perfect Elimination Ordering (`lex_bfs_peo`, `is_perfect_elimination_order`, `color_chordal_ssa_peo`), with George-Appel Iterated Register Coalescing (`allocate_registers_irc`, `verify_irc_coloring`) providing move/Phi coalescing and general-CFG fallback.
+Prior to consolidation, `gift-codegen` maintained two full register allocators (`regalloc.rs` at `924` LOC and `ssa_graph_color.rs` at `1,430` LOC). For SSA-form IR, interference graphs are **chordal** before coalescing, admitting exact $O(|V| + |E|)$ coloring via Lexicographic Breadth-First Search Perfect Elimination Ordering (`lex_bfs_peo`, `is_perfect_elimination_order`, `color_chordal_ssa_peo`), with George-Appel Iterated Register Coalescing (`allocate_registers_irc`, `verify_irc_coloring`) providing move/Phi coalescing and general-CFG fallback.
 
-In Waves 14–15, **`crates/gift-codegen/src/ssa_graph_color.rs`** landed the live $O(|V| + |E|)$ LexBFS-PEO exact coloring engine alongside George-Appel IRC, and **`crates/gift-codegen/src/regalloc.rs`** was compressed from `924` LOC to a `249` LOC thin compatibility facade delegating to the unified coloring spine.
+**`crates/gift-codegen/src/ssa_graph_color.rs`** provides the live $O(|V| + |E|)$ LexBFS-PEO exact coloring engine alongside George-Appel IRC, and **`crates/gift-codegen/src/regalloc.rs`** serves as a `249` LOC thin compatibility facade delegating to the unified coloring spine.
 
 ### 5.3 Unified Engine & Subsumed Passes
 
@@ -198,19 +188,17 @@ In Waves 14–15, **`crates/gift-codegen/src/ssa_graph_color.rs`** landed the li
 | **Critical-Path Latency List Scheduling** (`isel_sched.rs`) | $D_{\text{dep}}$ (block DAG) | Ready-queue priority by longest latency path to sink, tie-broken by `NodeId`; strictly respects memory and trap barrier edges. |
 | **SLP Isomorphic Pack Discovery & Native SIMD Bridge** (`polyhedral_vec.rs`, `simd_native.rs`) | $D_{\text{dep}}$ + `i128` GCD/Banerjee dependence test | Groups isomorphic independent scalar chains into `128b`/`256b` `SlpPack`s only when `SlpCostDelta > 0`, lowering directly to AVX2 VEX and AArch64 NEON. |
 
----
+## 6. Kernel 5 — Soundness, Differential Oracle, 6-Layer Runtime & 4-Tier Wheel Boundary
 
-## 6. Kernel 5 — Soundness, Differential Oracle & Anti-NIH Boundary
+This view relates the algorithm being checked, its producer and its independent or comparative evidence across the 3-binary split (`giftc`, `gift-verifier`, `gift-ops`). The boundaries are distinct.
 
-This view relates the algorithm being checked, its producer and its independent or comparative evidence. The boundaries are distinct.
+- **Independent checkers (`gift-verifier`, Wall 2).** The [trust boundary](../../TRUST_BOUNDARY.md) owns verifier modes, receipts, dependencies and scope. Current SLOC is in the [workspace snapshot](../generated/SYSTEM_SNAPSHOT.md#workspace-topology).
+- **Compiler-side reasoning (`giftc`, Wall 1).** [The range analysis and solver library](../../crates/gift-verify/) runs inside Wall 1. The [Rust-0 evidence boundary](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary) records the path that consumes the derived intervals.
+- **6-Layer runtime stack & differential checks (`gift-runtime`).** The [security reference](../reference/SECURITY_AND_THREAT_MODEL.md) owns the L0–L5 acyclic runtime stack. The [current CLI](../reference/CLI_REFERENCE.md#giftc-commands) compares two VM runs with `--verify-diff`. [Open gaps](../../OPEN_GAPS.md) own native parity and production integration evidence.
 
-- **Independent checkers.** The [trust boundary](../../TRUST_BOUNDARY.md) owns verifier modes, receipts, dependencies and scope. Current SLOC is in the [workspace snapshot](../generated/SYSTEM_SNAPSHOT.md#workspace-topology).
-- **Compiler-side reasoning.** [The range analysis and solver library](../../crates/gift-verify/) runs inside Wall 1. The [Rust-0 evidence boundary](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary) records the path that consumes the derived intervals.
-- **Differential and runtime checks.** The [current CLI](../reference/CLI_REFERENCE.md#giftc-commands) compares two VM runs with `--verify-diff`. The [runtime library](../../crates/gift-runtime/) also contains linearizability and fault-schedule helpers. [Open gaps](../../OPEN_GAPS.md) own native parity and production integration evidence.
+### 6.2 4-Tier Anti-NIH Wheel Quarantine Boundary (`21/21` Effect-Pruned Catalog)
 
-### 6.2 4-Tier Anti-NIH `sota-wheels` Quarantine Boundary (`21/21` Effect-Pruned Catalog)
-
-See the [Zone C catalog and its boundary](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md). Workspace build profiles and selected features are described by the [toolchain reference](../reference/TOOLCHAIN.md).
+See the [4-tier wheel quarantine and Zone C catalog](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md). Workspace build profiles and selected features are described by the [toolchain reference](../reference/TOOLCHAIN.md).
 
 ## 7. Reading the catalog through these views
 
@@ -218,9 +206,9 @@ Keep the entry ID in the [catalog](COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md). Tags 
 
 ## 8. Constitutional Non-Negotiables During Algebraic Unification
 
-Radical subtraction MUST NEVER weaken any constitutional guarantee in [`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) (live measured SLOC and hard budgets reside in [`SYSTEM_SNAPSHOT.md`](../generated/SYSTEM_SNAPSHOT.md#workspace-topology)):
+Consolidation MUST NEVER weaken any constitutional guarantee in [`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) (live measured SLOC and hard budgets reside in [`SYSTEM_SNAPSHOT.md`](../generated/SYSTEM_SNAPSHOT.md#workspace-topology)):
 
-1. **Wall 2 TCB Air-Gap Is Untouchable:** `gift-tcb-core`, the `12` `tcb/gift-mk-*` micro-kernels, and `tcb/gift-verdict-mux` MUST stay strictly within their constitutional SLOC ceilings (`TRUST_BOUNDARY.md`) and MUST NEVER depend on Kernels 1–4 or share mutable optimizer code with Wall 1.
-2. **Dependency boundaries.** Strict zero external dependencies apply to Wall 2. Wall 1 features and optional ejected dependencies have separate owners. [Toolchain](../reference/TOOLCHAIN.md) · [Zone C](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)
+1. **Wall 2 TCB Air-Gap Is Untouchable:** `gift-tcb-core`, the `12` `tcb/gift-mk-*` micro-kernels, and `tcb/gift-verdict-mux` MUST stay strictly within their constitutional SLOC ceilings (`TRUST_BOUNDARY.md`), contain `0` inline `#[cfg(test)]` code in `src/`, and MUST NEVER depend on Kernels 1–4 or share mutable optimizer code with Wall 1.
+2. **Dependency boundaries.** Strict zero external dependencies apply to Wall 2. Wall 1 features and optional ejected Tier 3 dependencies have separate owners. [Toolchain](../reference/TOOLCHAIN.md) · [Zone C](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)
 3. **Behavior evidence.** Run the [engineering gates](../../scripts/README.md) and the applicable [actual Rust-0 checks](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary). Claims involving target execution require a target run in addition to VM differential evidence.
-4. **Zero Regressions in Observability Symmetry:** Consolidating passes into Kernels 1–4 MUST preserve `GFTSPAN1` provenance and `giftc inspect` visibility for every range proof, bit-width synthesis, register spill, and effect-row wheel-pruning decision.
+4. **Zero Regressions in Observability Symmetry:** Consolidating passes into Kernels 1–4 MUST preserve `GFTSPAN1` / `GFTDEC01` provenance and `giftc inspect` visibility for every range proof, bit-width synthesis, register spill, and effect-row wheel-pruning decision.

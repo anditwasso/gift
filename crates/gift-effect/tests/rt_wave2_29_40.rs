@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Wave 2 Executable Red-Team Integration Tests (`RT-29`..=`RT-40`) for `gift-effect`.
+//! Executable Red-Team Integration Tests (`RT-29`..=`RT-40`) for `gift-effect`.
 //!
 //! Directly exercises `gift_effect::{outcome4, recovery, buf_lease, persisted_cps, row_effects}`
 //! against `spec/machine/redteam_64_manifest.json` (`RT-29`..=`RT-40`) with zero mocks.

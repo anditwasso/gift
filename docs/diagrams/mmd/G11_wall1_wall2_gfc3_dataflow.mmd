@@ -1,0 +1,51 @@
+%% Source: spec/06_VERIFICATION_AND_WALL2_TCB.md
+flowchart LR
+    subgraph W1["Wall 1: Untrusted Solver & Compiler (0 TCB Trust)"]
+        S_T1["Tier 1 In-Process (<5ms)<br/>QF_IDL · Packed Octagon (W<=16)<br/>EUF · 2-Rule ADT · AARA LP"]
+        S_T2["Tier 2 Out-of-Process Pool<br/>z3 / cvc5 + carcara Alethe Refiner"]
+        S_T3["Tier 3 Async CI<br/>Z3 Spacer CHC Invariants"]
+        EMIT["GFC3-v1 Raw Serializer<br/>48B Header + 3-Section Linear Stream<br/>Bound to GFTSPAN1 & GFCBOR1"]
+
+        S_T1 -->|"Escalate on QF_NIA"| S_T2
+        S_T2 -->|"Inductive Invariant"| S_T3
+        S_T1 --> EMIT
+        S_T2 --> EMIT
+        S_T3 --> EMIT
+    end
+
+    DISK["Raw Disk Inputs (Re-Hashed by Wall 2)<br/>Zone A UTF-8 Source · Emitted Binary · gift.lock SVD"]
+
+    subgraph W2["Wall 2: Air-Gapped Verifier (15 Crates · 0 External Deps · Max Depth = 2)"]
+        G0["Gate 0 (AC-2)<br/>gift-mk-src-za<br/>Independent Zone A Lexical Scanner"]
+        G1["Gate 1 (Tier 0 Core <= 2,000 SLOC)<br/>gift-tcb-core (no_std)<br/>SHA-256 · LRAT · EqChain · I256 Farkas · ANTI_TAUT"]
+        G2["Gate 2<br/>gift-mk-memir<br/>Linear Box1 · <= 16 KiB Stack · Zero CowFallback"]
+        G3["Gate 3 (4 Arch Microkernels)<br/>mach-x86 · mach-a64 · mach-rv64 · mach-wasm"]
+        GP["6 Profile Microkernels (On-Demand)<br/>crypto-ct · mpk-x86 · epoch-lens<br/>gpu-spirv · mmio-svd (AC-1) · rtic-srp"]
+        MUX["Tier 2: gift-verdict-mux (<= 220 SLOC)<br/>mk_mask: u16 + invoked_ext_mask: u16<br/>Monotonic Evidence Meet (AC-6)"]
+
+        G0 --> G1
+        G2 --> G1
+        G3 --> G1
+        GP --> G1
+        G0 --> MUX
+        G1 --> MUX
+        G2 --> MUX
+        G3 --> MUX
+        GP --> MUX
+    end
+
+    VERDICT["Unforgeable ProfileVerdict<br/>Trust <= Dst <= Proven | Rejected (Anti-Laundering)"]
+
+    EMIT -->|"GFC3-v1 Raw Bytes Only (AC-4)"| G1
+    DISK -->|"Stateless Re-Hash (AC-5)"| G0
+    DISK --> G3
+    DISK --> GP
+    MUX --> VERDICT
+
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef redline fill:#FFEBEE,stroke:#C62828,color:#B71C1C,stroke-width:2px
+
+    class S_T1,S_T2,S_T3,EMIT zoneC
+    class G0,G1,G2,G3,GP,MUX,VERDICT zoneA
+    class DISK redline

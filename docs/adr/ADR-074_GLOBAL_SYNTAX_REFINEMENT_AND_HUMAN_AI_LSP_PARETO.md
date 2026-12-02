@@ -149,7 +149,7 @@ $$\mathbf{J}_{\text{tri}}(L) = \big( J_{\text{human}}(L),\ J_{\text{AI}}(L),\ J_
 ## 5. 诚实边界与实施状态说明
 
 1. **形式化约束与经验度量的区分**：第 1 节的 3 处文法缺陷修复、第 2 节 6 项化简的“零新增全局关键字 / 0 LL(1) 冲突”属性、第 3 节 7 项伪优雅陷阱的文法/语义反例以及第 4 节的 CAP/FLP 与 Rice 理论边界均属于可静态核验的结构与形式化裁决；而 6 项三方帕雷托化简在真实大规模团队中的人类编码速度提升比例、商用 LLM `pass@1` 实测增益与 LSP 实际补全命中率属于经验指标，须在后续 `Gift-Eval-50` 及交互式基准中实证校准，不得以理论推导替代实测数据。
-2. **现行同步状态与后续闭环**：本裁决在 Layer 1（`docs/adr/`）完成规范冻结与索引登记；Layer 0 机读契约（[`grammar.ebnf`](../archive/README.md#v01-corpus-disposition)、[`tokens.json`](../archive/README.md#v01-corpus-disposition)、[`stdlib.sig`](../archive/README.md#v01-corpus-disposition)）、编译器前端（`P1CanonicalFrontend`）、LSP 补全引擎及本地 `cargo`/`lake` 实机验证将在对应工程实现波次中按单主干纪律逐步同步闭合。
+2. **现行同步状态与后续闭环**：本裁决在 Layer 1（`docs/adr/`）完成规范冻结与索引登记；Layer 0 机读契约（[`grammar.ebnf`](../archive/README.md#v01-corpus-disposition)、[`tokens.json`](../archive/README.md#v01-corpus-disposition)、[`stdlib.sig`](../archive/README.md#v01-corpus-disposition)）、编译器前端（`P1CanonicalFrontend`）、LSP 补全引擎及本地 `cargo`/`lake` 实机验证将在后续单主干工程实现计划中逐步同步闭合。
 
 ## 6. 知识图谱关联边（Knowledge Graph Edges）
 
@@ -170,3 +170,10 @@ $$\mathbf{J}_{\text{tri}}(L) = \big( J_{\text{human}}(L),\ J_{\text{AI}}(L),\ J_
 - `[governs]` $\to$ [`docs/architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../archive/README.md#v01-corpus-disposition)
 - `[governs]` $\to$ [`docs/architecture/WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md`](../archive/README.md#v01-corpus-disposition)
 - `[verified_by]` $\to$ [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)
+## 7. MECE Reconciliation Note (Current Clean Spec v1.0 Authority)
+
+This historical decision record is preserved verbatim above for provenance. Under the current Gift Core v1.0 normative specifications, the following boundaries reconcile and supersede legacy v0.1 references:
+
+- **Frozen 21-Word Surface & Literal/Operator Closure**: The historical 22-keyword (`16 + 4 + 2`) surface and archived `M1`–`M5` specifications are superseded by the frozen **21-word** LL(1) grammar (`17` global + `2` contextual `in`/`by` + `2` loop-only `break`/`continue`), 7-class literal closure, 18 Pratt precedence levels, and 10-token ASI continuation set in [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) and [`RFC-005`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md).
+- **Human/AI/LSP Tripartite Observability & Causal Quadruple**: Tripartite human/AI/LSP observability, dual-track visibility regulation, and `GFTSPAN1` bidirectional traceability are governed by [`spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md`](../../spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md).
+- **Air-Gapped Wall 2 TCB & Wire Formats**: The historical `{syn, sha2}` Wall 2 reference and `GFC1`/`GFI1` names are superseded by the zero-external-dependency `#![no_std]` Wall 2 TCB (`gift-tcb-core`, 12 microkernels, `gift-verdict-mux`) and the frozen `GFC3-v1 Raw` / `GFI2-GUA` / `GFABI1` contracts in [`spec/06_VERIFICATION_AND_WALL2_TCB.md`](../../spec/06_VERIFICATION_AND_WALL2_TCB.md) and [`spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md`](../../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md).

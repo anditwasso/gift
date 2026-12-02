@@ -2,7 +2,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Gift v0.2.0 Star-11 (giftc, gift-verifier & gift-ops) one-line installer for Windows x86_64.
+    Gift v0.2.0 (giftc, gift-verifier & gift-ops) one-line installer for Windows x86_64.
 .DESCRIPTION
     Downloads and verifies the Windows x86_64 Gift release with authenticated GitHub CLI.
     Checks SHA-256 before installing giftc.exe, gift-verifier.exe, and gift-ops.exe.

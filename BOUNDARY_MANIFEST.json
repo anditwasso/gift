@@ -26,13 +26,13 @@
     "verify_script": "scripts/verify_v02_world_standard.py",
     "docs_sync_command": "just docs-sync",
     "docs_check_command": "just docs-check",
-    "sync_command": "just wave0-gate"
+    "sync_command": "just gates"
   },
   "active_compiler_workspace": {
     "workspace_entry": "Cargo.toml",
     "lockfile": "Cargo.lock",
     "status": "ACTIVE_SINGLE_SOURCE_OF_TRUTH",
-    "topology": "Star-11",
+    "topology": "Dual-Wall Acyclic Workspace",
     "rust_edition": "2024",
     "msrv": "1.100",
     "crate_count": 27,

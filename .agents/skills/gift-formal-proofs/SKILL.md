@@ -41,7 +41,7 @@ When running N concurrent refactoring tracks (e.g., 10-way parallel waves) on lo
   ```
 - Report static registry checks and live Lean kernel verification separately.
 
-## 5. World-Standard Documentation & Commenting Rules
+## 5. Engineering Documentation & Commenting Rules
 - **Google "Why, not What" (Timeless & Architectural)**: Explain invariants, design rationale, and non-obvious edge cases rather than narrating syntax or self-evident code. Keep comments timeless—never embed historical wave logs, milestone numbers, or changelog prose in source comments or docstrings.
 - **Rust (RFC 1574)**: Use `//!` for crate/module headers and `///` for public items; document fallible or panicking APIs with `# Errors` / `# Panics`; justify every `unsafe` block with `// SAFETY:`; and enforce zero-warning compliance via `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet`.
 - **Lean 4 (Mathlib Convention)**: Use `/-! ... -/` for module overviews and section headers, and `/-- ... -/` for public `def`, `structure`, `inductive`, `theorem`, and `lemma` declarations stating semantic meaning, hypotheses, and invariants; reserve inline `--` comments for non-obvious proof-state reasons.

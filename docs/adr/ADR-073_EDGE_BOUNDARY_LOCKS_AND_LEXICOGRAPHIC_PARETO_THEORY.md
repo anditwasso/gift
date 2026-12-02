@@ -185,3 +185,11 @@ $$L_{\text{life}}(G, \mathcal{C}) = \underbrace{L(G) + L_{\text{adapter}}(G, P_{
 - `[governs]` $\to$ [`docs/architecture/ARCHITECTURE_STANDARD.md`](../archive/README.md#v01-corpus-disposition)
 - `[governs]` $\to$ [`llms.txt`](../../llms.txt)
 - `[verified_by]` $\to$ [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)
+
+## 8. MECE Reconciliation Note (Gift Core v1.0 Alignment)
+
+This historical decision record is preserved verbatim for provenance. Its lexicographic Pareto boundary locks (`EB-1` native zero-overload syntax, `EB-2` three-zone hybrid self-hosting, and `EB-3` phased cutlines) are reconciled with the current normative **Gift Core v1.0** baseline as follows:
+
+- **Frozen 21-Word LL(1) Surface Grammar**: `EB-1`'s zero-mechanical-bloat lock converges on the active **21-word** frozen grammar (`17` global + `2` contextual `in`/`by` + `2` loop-only `break`/`continue`) specified in [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md), preserving the amortized $O(1)$ `llms.txt` + `llms-spec.txt` context boundary and zero-keyword-bloat discipline.
+- **Ten-Industry Zero-Keyword Closure**: [`RFC-004`](../rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) and [`docs/domains/README.md`](../domains/README.md) confirm that the `14+3+2` / 21-word Pareto knee closes all ten modern computing industries (`D01`–`D10`) with **`+0` global keywords** and **`+0` Wall 2 TCB SLOC**, delegating domain abstractions (`Bitemporal<T>`, `HoldLease<Q>`, `Phi<T, Purpose>`, `Tensor<T, Shape>`, `Crdt<S>`, `PageLease<4096>`, `std.search`/`std.analytics`/`std.cdc`) to pure library layers.
+- **Active Cutline & MECE Boundary Authority**: Live engineering cutlines and open verification gaps (`GAP-V3-01` through `GAP-V1-02`) are tracked in [`OPEN_GAPS.md`](../../OPEN_GAPS.md) under the Dual-Axis MECE Constitution in [`RFC-005`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md).

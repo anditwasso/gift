@@ -19,8 +19,8 @@ use gift_ir::module::{
 use gift_ir::repr_synth::{ReprSynthError, WireFieldSpec, synthesize_wire_tags};
 use gift_ir::span::DebugSpan;
 use gift_ir::upq::{
-    BlockId, MultGrade, NodeFlags, NodeId, NodeMeta, OpCode, OperandEnc, TypeId, UnwindTier,
-    UpqFunctionArena, UpqNode, ZoneTag,
+    BlockId, MultGrade, NodeFlags, NodeId, NodeMeta, OpCode, OperandEnc, ProofObl, TypeId,
+    UnwindTier, UpqFunctionArena, UpqNode, ZoneTag,
 };
 
 use crate::cst::{CstElement, CstNode, CstToken, SyntaxKind, TextRange};
@@ -81,23 +81,36 @@ const FLAGS_TERM: NodeFlags =
 const BUILTIN_TYPES: &[(&str, TypeId)] = &[
     ("Unit", TY_UNIT),
     ("Bool", TY_BOOL),
+    ("bool", TY_BOOL),
     ("Int", TY_I64),
     ("I64", TY_I64),
-    ("I32", TY_I64),
-    ("I16", TY_I64),
-    ("I8", TY_I64),
+    ("i64", TY_I64),
     ("ISize", TY_I64),
     ("U64", TY_U64),
-    ("U32", TY_U64),
-    ("U16", TY_U64),
-    ("U8", TY_U64),
+    ("u64", TY_U64),
     ("USize", TY_U64),
     ("Float", TY_F64),
     ("F64", TY_F64),
-    ("F32", TY_F64),
+    ("f64", TY_F64),
     ("Decimal", TY_F64),
     ("Str", TY_STR),
+    ("str", TY_STR),
     ("String", TY_STR),
+];
+
+/// Extended fixed-width scalar descriptors `(canonical_name, lower_alias, size_bytes, align_bytes)`
+/// interned on demand so multi-width scalars preserve distinct [`TypeId`]s and layouts rather than
+/// collapsing to `I64` / `U64` / `F64`.
+const SCALAR_EXT_SPECS: &[(&str, &str, u32, u32)] = &[
+    ("I8", "i8", 1, 1),
+    ("I16", "i16", 2, 2),
+    ("I32", "i32", 4, 4),
+    ("I128", "i128", 16, 16),
+    ("U8", "u8", 1, 1),
+    ("U16", "u16", 2, 2),
+    ("U32", "u32", 4, 4),
+    ("U128", "u128", 16, 16),
+    ("F32", "f32", 4, 4),
 ];
 
 const INT_RADIX_PREFIXES: &[(&str, u32)] = &[
@@ -519,19 +532,79 @@ impl<'a> ModuleLowerer<'a> {
         id
     }
 
-    fn resolve_type_node(&mut self, node: &CstNode) -> TypeId {
-        let name = extract_type_name(node, self.src);
+    fn resolve_type_name(&mut self, name: &str) -> TypeId {
         if name.is_empty() {
             return TY_UNIT;
         }
-        if let Some(&id) = self.type_by_name.get(&name) {
+        if let Some(&id) = self.type_by_name.get(name) {
             return id;
         }
-        self.intern_named_type(&name, false, name == "Secret", 0, 8, 8)
+        if let Some(&(canon, lower, size, align)) = SCALAR_EXT_SPECS
+            .iter()
+            .find(|&&(c, l, _, _)| name == c || name == l)
+        {
+            let id = self.intern_named_type(canon, true, false, 0, size, align);
+            self.type_by_name.insert(lower.to_string(), id);
+            return id;
+        }
+        self.intern_named_type(name, false, name == "Secret", 0, 8, 8)
+    }
+
+    fn resolve_type_node(&mut self, node: &CstNode) -> TypeId {
+        let name = extract_type_name(node, self.src);
+        self.resolve_type_name(&name)
+    }
+
+    fn is_float_type(&self, ty: TypeId) -> bool {
+        ty == TY_F64
+            || self
+                .module
+                .types
+                .iter()
+                .any(|t| t.id == ty && t.name == "F32")
+    }
+
+    fn is_unsigned_int_type(&self, ty: TypeId) -> bool {
+        ty == TY_U64
+            || self
+                .module
+                .types
+                .iter()
+                .any(|t| t.id == ty && matches!(t.name.as_str(), "U8" | "U16" | "U32" | "U128"))
+    }
+
+    fn is_copy_scalar_type(&self, ty: TypeId) -> bool {
+        matches!(ty, TY_I64 | TY_U64 | TY_F64 | TY_BOOL | TY_UNIT)
+            || self
+                .module
+                .types
+                .iter()
+                .any(|t| t.id == ty && t.is_copy && t.field_count == 0)
     }
 
     fn resolve_type_opt(&mut self, node: &CstNode, default: TypeId) -> TypeId {
         first_type_child(node).map_or(default, |t| self.resolve_type_node(t))
+    }
+
+    fn is_linear_type(&self, ty: TypeId) -> bool {
+        if self.module.port_type_ids.contains(&ty.raw()) {
+            return true;
+        }
+        self.module
+            .types
+            .iter()
+            .any(|t| t.id == ty && (t.is_linear || t.is_secret || has_linear_keyword(&t.name)))
+    }
+
+    fn infer_binding_mult(&self, name: &str, ty: TypeId, is_mutable_slot: bool) -> MultGrade {
+        let is_copy_scalar = self.is_copy_scalar_type(ty);
+        if self.is_linear_type(ty) || (!is_copy_scalar && has_linear_keyword(name)) {
+            MultGrade::Linear
+        } else if is_mutable_slot {
+            MultGrade::Affine
+        } else {
+            MultGrade::Unrestricted
+        }
     }
 
     fn collect_params(
@@ -790,7 +863,15 @@ impl<'a> ModuleLowerer<'a> {
             }
         }
 
-        let zone = if declared_effects.is_empty() {
+        let calls_host_io_builtin = name == "main" && {
+            let tr = node.text_range();
+            let body_src = self
+                .src
+                .get(usize::try_from(tr.start).unwrap_or(0)..usize::try_from(tr.end).unwrap_or(0))
+                .unwrap_or("");
+            body_src.contains("print_i64(") || body_src.contains("write_stdout(")
+        };
+        let zone = if declared_effects.is_empty() && !calls_host_io_builtin {
             ZoneTag::ZoneA
         } else {
             ZoneTag::ZoneB
@@ -828,8 +909,14 @@ impl<'a> ModuleLowerer<'a> {
 
         let fn_span = to_debug_span(pending.node.text_range());
         for (idx, (pname, pty)) in pending.params.iter().enumerate() {
-            let node_id = fn_lower.emit_pure(
+            let param_mult = fn_lower
+                .module_lowerer
+                .infer_binding_mult(pname, *pty, false);
+            let node_id = fn_lower.emit_inline(
                 OpCode::Param,
+                UnwindTier::NoUnwind,
+                param_mult,
+                FLAGS_PURE,
                 [u32::try_from(idx).unwrap_or(u32::MAX), 0, 0],
                 *pty,
                 fn_span,
@@ -848,8 +935,39 @@ impl<'a> ModuleLowerer<'a> {
         }
 
         let raw_local_names = fn_lower.local_names;
+        let pending_mult_upgrades = fn_lower.pending_mult_upgrades;
+        let decide_holes = fn_lower.decide_holes;
         let (mut arena, node_map) = fn_lower.cfg.finish_with_node_map(pending.fn_def_id, 1);
         remap_arena_node_ids(&mut arena, &node_map);
+        for (raw_id, mult) in pending_mult_upgrades {
+            let nid = NodeId(remap_node_raw(raw_id.raw(), &node_map));
+            if let Some(node) = arena.node_mut(nid) {
+                let meta = NodeMeta(node.meta);
+                if meta.mult_grade() == MultGrade::Unrestricted {
+                    node.meta =
+                        NodeMeta::pack(meta.zone(), meta.unwind_tier(), mult, meta.operand_enc()).0;
+                }
+            }
+        }
+        for (raw_id, hole_span, reason) in decide_holes {
+            let nid = NodeId(remap_node_raw(raw_id.raw(), &node_map));
+            let formula_hash = hash_decide_hole(&pending.name, hole_span, &reason);
+            let _ = arena.attach_proof_obl(ProofObl {
+                node: nid,
+                obl_kind: 0xDEC1,
+                zone: pending.zone as u16,
+                formula_hash,
+                rlimit_budget: 0,
+            });
+            self.module.contracts.push(ContractDef {
+                kind: String::from("decide_hole"),
+                name: Some(format!(
+                    "{}@{}..{}",
+                    pending.name, hole_span.start, hole_span.end
+                )),
+                expr_src: reason,
+            });
+        }
         if !raw_local_names.is_empty() {
             let mut remapped = BTreeMap::new();
             for (raw_id, name) in raw_local_names {
@@ -872,7 +990,7 @@ impl<'a> ModuleLowerer<'a> {
 #[derive(Debug, Clone, Copy)]
 enum VarBinding {
     Value(NodeId, TypeId),
-    Slot(NodeId, TypeId),
+    Slot(NodeId, TypeId, MultGrade),
 }
 
 #[derive(Debug, Clone)]
@@ -892,6 +1010,8 @@ struct FnLowerer<'m, 's> {
     loops: Vec<LoopContext>,
     next_slot_idx: u32,
     local_names: BTreeMap<u32, String>,
+    pending_mult_upgrades: Vec<(NodeId, MultGrade)>,
+    decide_holes: Vec<(NodeId, DebugSpan, String)>,
 }
 
 impl<'m, 's> FnLowerer<'m, 's> {
@@ -911,6 +1031,8 @@ impl<'m, 's> FnLowerer<'m, 's> {
             loops: Vec::new(),
             next_slot_idx: 0,
             local_names: BTreeMap::new(),
+            pending_mult_upgrades: Vec::new(),
+            decide_holes: Vec::new(),
         }
     }
 
@@ -938,22 +1060,29 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 .entry(init_val.raw())
                 .or_insert_with(|| name.clone());
         }
-        if self.assigned_vars.contains(&name) {
-            let slot = self.alloc_stack_slot(ty, span);
+        let is_assigned = self.assigned_vars.contains(&name);
+        let mult = self
+            .module_lowerer
+            .infer_binding_mult(&name, ty, is_assigned);
+        if is_assigned {
+            let slot = self.alloc_stack_slot(ty, mult, span);
             self.emit_store(slot, init_val, span);
-            self.define_var(name, VarBinding::Slot(slot, ty));
+            self.define_var(name, VarBinding::Slot(slot, ty, mult));
         } else {
+            if mult != MultGrade::Unrestricted && init_val.is_some() {
+                self.pending_mult_upgrades.push((init_val, mult));
+            }
             self.define_var(name, VarBinding::Value(init_val, ty));
         }
     }
 
-    fn alloc_stack_slot(&mut self, ty: TypeId, span: DebugSpan) -> NodeId {
+    fn alloc_stack_slot(&mut self, ty: TypeId, mult: MultGrade, span: DebugSpan) -> NodeId {
         let slot_idx = self.next_slot_idx;
         self.next_slot_idx = self.next_slot_idx.saturating_add(1);
         self.emit_inline(
             OpCode::StackSlot,
             UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
+            mult,
             NodeFlags::EMPTY,
             [slot_idx, 8, 8],
             ty,
@@ -969,7 +1098,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 found = true;
                 match *binding {
                     VarBinding::Value(_, _) => *binding = VarBinding::Value(new_val, ty),
-                    VarBinding::Slot(slot, _) => target_slot = Some(slot),
+                    VarBinding::Slot(slot, _, _) => target_slot = Some(slot),
                 }
                 break;
             }
@@ -1045,11 +1174,11 @@ impl<'m, 's> FnLowerer<'m, 's> {
         (self.emit_ext(op, FLAGS_PURE, [off, len, 0], ty, span), ty)
     }
 
-    fn emit_load(&mut self, slot: NodeId, ty: TypeId, span: DebugSpan) -> NodeId {
+    fn emit_load(&mut self, slot: NodeId, ty: TypeId, mult: MultGrade, span: DebugSpan) -> NodeId {
         self.emit_inline(
             OpCode::Load,
             UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
+            mult,
             NodeFlags::EMPTY,
             [slot.raw(), 0, 0],
             ty,
@@ -1185,10 +1314,10 @@ impl<'m, 's> FnLowerer<'m, 's> {
         span: DebugSpan,
     ) -> (NodeId, TypeId) {
         let &(_, _, s_op, u_op, f_op, unwind, flags) = row;
-        let (op, ty) = if lhs_ty == TY_F64 {
-            f_op.map_or((s_op, lhs_ty), |f| (f, TY_F64))
-        } else if lhs_ty == TY_U64 {
-            (u_op, TY_U64)
+        let (op, ty) = if self.module_lowerer.is_float_type(lhs_ty) {
+            f_op.map_or((s_op, lhs_ty), |f| (f, lhs_ty))
+        } else if self.module_lowerer.is_unsigned_int_type(lhs_ty) {
+            (u_op, lhs_ty)
         } else {
             (s_op, lhs_ty)
         };
@@ -1432,8 +1561,12 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 let fn_def_id = self.module_lowerer.lower_lambda_expr(node, self.zone);
                 (self.emit_const_int(fn_def_id as i64, span), TY_I64)
             }
-            SyntaxKind::DecideExpr => (
-                self.emit_inline(
+            SyntaxKind::DecideExpr => {
+                let reason = first_direct_token(node, SyntaxKind::StringLit)
+                    .map(|tok| unquote_decide_reason(tok.text()))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| String::from("unspecified"));
+                let trap_id = self.emit_inline(
                     OpCode::Trap,
                     UnwindTier::BoundedAbort,
                     MultGrade::Zero,
@@ -1441,9 +1574,10 @@ impl<'m, 's> FnLowerer<'m, 's> {
                     [0, 0, 0],
                     TY_UNIT,
                     span,
-                ),
-                TY_UNIT,
-            ),
+                );
+                self.decide_holes.push((trap_id, span, reason));
+                (trap_id, TY_UNIT)
+            }
             _ => (self.emit_const_unit(span), TY_UNIT),
         }
     }
@@ -1460,7 +1594,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
         if let Some(binding) = self.scopes.iter().rev().find_map(|s| s.get(name).copied()) {
             return Some(match binding {
                 VarBinding::Value(id, ty) => (id, ty),
-                VarBinding::Slot(slot, ty) => (self.emit_load(slot, ty, span), ty),
+                VarBinding::Slot(slot, ty, mult) => (self.emit_load(slot, ty, mult, span), ty),
             });
         }
         if let Some(&(annot_ty, const_expr)) = self.module_lowerer.module_consts.get(name) {
@@ -1577,7 +1711,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let (operand, ty) = self.lower_expr(operand_node);
         match op_kind {
             Some(SyntaxKind::Minus) => {
-                let op = if ty == TY_F64 {
+                let op = if self.module_lowerer.is_float_type(ty) {
                     OpCode::FNeg
                 } else {
                     OpCode::INeg
@@ -1622,8 +1756,12 @@ impl<'m, 's> FnLowerer<'m, 's> {
             return self.emit_binop_row(row, lhs, lhs_ty, rhs, span);
         }
         if let Some(&(_, s_pred, u_pred)) = CMP_TABLE.iter().find(|&&(k, _, _)| k == kind) {
-            let pred = if lhs_ty == TY_U64 { u_pred } else { s_pred };
-            let op = if lhs_ty == TY_F64 {
+            let pred = if self.module_lowerer.is_unsigned_int_type(lhs_ty) {
+                u_pred
+            } else {
+                s_pred
+            };
+            let op = if self.module_lowerer.is_float_type(lhs_ty) {
                 OpCode::FCmp
             } else {
                 OpCode::ICmp
@@ -1865,7 +2003,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
             ),
         };
 
-        let slot = self.alloc_stack_slot(TY_I64, span);
+        let slot = self.alloc_stack_slot(TY_I64, MultGrade::Unrestricted, span);
         self.emit_store(slot, start_val, span);
 
         let (header_blk, body_blk, latch_blk, exit_blk) = (
@@ -1877,7 +2015,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
         self.emit_jump(header_blk, span);
 
         self.cfg.switch_to_block(header_blk);
-        let idx_val = self.emit_load(slot, TY_I64, span);
+        let idx_val = self.emit_load(slot, TY_I64, MultGrade::Unrestricted, span);
         let pred = if inclusive {
             CmpPred::LeS
         } else {
@@ -1915,7 +2053,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
         }
 
         self.cfg.switch_to_block(latch_blk);
-        let cur_idx = self.emit_load(slot, TY_I64, span);
+        let cur_idx = self.emit_load(slot, TY_I64, MultGrade::Unrestricted, span);
         let one = self.emit_const_int(1, span);
         let next_idx = self.emit_pure(OpCode::IAdd, [cur_idx.raw(), one.raw(), 0], TY_I64, span);
         self.emit_store(slot, next_idx, span);
@@ -2143,7 +2281,9 @@ impl<'m, 's> FnLowerer<'m, 's> {
             }
             SyntaxKind::LiteralPat => {
                 let (lit_val, lit_ty) = self.lower_pattern_literal(pat, span);
-                let op = if scrut_ty == TY_F64 || lit_ty == TY_F64 {
+                let op = if self.module_lowerer.is_float_type(scrut_ty)
+                    || self.module_lowerer.is_float_type(lit_ty)
+                {
                     OpCode::FCmp
                 } else {
                     OpCode::ICmp
@@ -2318,298 +2458,47 @@ fn remap_arena_node_ids(arena: &mut UpqFunctionArena, node_map: &[NodeId]) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::parser::{ParseResult, parse};
+fn has_linear_keyword(ident: &str) -> bool {
+    let lower = ident.to_ascii_lowercase();
+    lower.contains("linear")
+        || lower.contains("lease")
+        || lower.contains("cap")
+        || lower.contains("handle")
+        || lower.contains("oneshot")
+        || lower.contains("one_shot")
+        || lower.contains("secret")
+}
 
-    fn parse_lower_ok(name: &str, src: &str) -> (ParseResult, LowerResult) {
-        let parsed = parse(src);
-        assert!(
-            parsed.is_ok(),
-            "parse errors: {:?} {:?}",
-            parsed.diagnostics,
-            parsed.lex_errors
-        );
-        let lowered = lower_source_file(name, &parsed.cst, src);
-        assert!(
-            lowered.is_ok(),
-            "lowering diagnostics: {:?}",
-            lowered.diagnostics
-        );
-        (parsed, lowered)
-    }
-
-    fn has_op(arena: &UpqFunctionArena, op: OpCode) -> bool {
-        arena.nodes.iter().any(|n| n.opcode() == Some(op))
-    }
-
-    #[test]
-    fn lowers_multi_function_arithmetic_when_else_and_contracts() {
-        let src = concat!(
-            "type Point { x: Int, y: Int }\n",
-            "type Status = {\n  | #1 Ok\n  | #2 Err(Int)\n}\n",
-            "port Console {\n  fn write(v: Int)\n}\n",
-            "always global_ok: 1 < 2\n",
-            "fn clamp_pos(x: Int) -> Int {\n",
-            "  keep non_neg: x >= -1000\n",
-            "  never overflow_guard: x > 1000000\n",
-            "  when x < 0 { -x } else when x == 0 { 1 } else { x * 2 + 1 }\n",
-            "}\n",
-            "fn add(a: Int, b: Int) -> Int = a + b\n",
-            "fn main() -> Int {\n",
-            "  bind v = add(clamp_pos(-5), 10)\n",
-            "  bind flag = v > 10 && !false || false\n",
-            "  bind res = when flag { v - 3 } else { 0 }\n",
-            "  print_i64(res)\n  res\n}\n",
-        );
-        let (_, lowered) = parse_lower_ok("demo", src);
-        let m = &lowered.module;
-        assert_eq!(m.name, "demo");
-        for (name, fc) in [("Point", 2), ("Status", 2)] {
-            assert!(
-                m.types
-                    .iter()
-                    .any(|t| t.name == name && t.field_count == fc)
-            );
-        }
-        assert!(m.effect_names.iter().any(|e| e == "Console"));
-
-        assert_eq!(m.contracts.len(), 3);
-        assert_eq!(m.contracts[0].kind, "always");
-        assert_eq!(m.contracts[0].name.as_deref(), Some("global_ok"));
-        assert_eq!(m.contracts[1].kind, "keep");
-        assert_eq!(m.contracts[2].kind, "never");
-
-        assert_eq!(m.functions.len(), 3);
-        assert!(m.find_sig_by_name("__gift_print_i64").is_some());
-        assert!(m.entry_fn_id.is_some());
-        for arena in &m.functions {
-            assert!(
-                arena.validate(),
-                "fn_def_id={} failed validation",
-                arena.fn_def_id
-            );
-        }
-
-        let clamp_arena = m.find_fn_by_name("clamp_pos").expect("clamp_pos present");
-        assert!(clamp_arena.block_count() >= 5);
-        for op in [OpCode::Branch, OpCode::Phi, OpCode::Assert, OpCode::Return] {
-            assert!(has_op(clamp_arena, op));
-        }
-
-        let add_arena = m.find_fn_by_name("add").expect("add present");
-        assert!(has_op(add_arena, OpCode::IAdd) && has_op(add_arena, OpCode::Return));
-
-        let main_arena = m.find_fn_by_name("main").expect("main present");
-        let call_count = main_arena
-            .nodes
-            .iter()
-            .filter(|n| n.opcode() == Some(OpCode::Call))
-            .count();
-        assert_eq!(call_count, 3, "expected calls to clamp_pos, add, print_i64");
-    }
-
-    #[test]
-    fn lowers_for_loop_and_is_resilient_on_partial_syntax() {
-        let src =
-            "fn sum_to(n: Int) -> Int {\n  bind acc = 0\n  for i in 0..n { acc += i }\n  acc\n}\n";
-        let (_, lowered) = parse_lower_ok("loops", src);
-        let arena = lowered.module.find_fn_by_name("sum_to").expect("sum_to");
-        assert!(arena.validate() && arena.block_count() >= 5);
-        for op in [OpCode::StackSlot, OpCode::Branch, OpCode::Jump] {
-            assert!(has_op(arena, op));
-        }
-
-        let broken = "fn broken(a: Int) -> Int {\n  bind x =\n  when a < {\n}\n";
-        let parsed_broken = parse(broken);
-        let lowered_broken = lower_source_file("broken", &parsed_broken.cst, broken);
-        for f in &lowered_broken.module.functions {
-            assert!(f.validate());
-        }
-    }
-
-    #[test]
-    fn preserves_fn_param_names_for_fib_and_transfer() {
-        let src = concat!(
-            "type Ledger { from_bal: I64, to_bal: I64 }\n",
-            "fn fib(n: I64) -> I64 { when n <= 1 { n } else { fib(n - 1) + fib(n - 2) } }\n",
-            "fn transfer(ledger: Ledger, amount: I64) -> I64 { amount }\n",
-        );
-        let (_, lowered) = parse_lower_ok("param_names", src);
-        let m = &lowered.module;
-
-        let fib_id = m.find_sig_by_name("fib").expect("fib present").fn_def_id;
-        assert_eq!(
-            m.fn_param_names.get(&fib_id),
-            Some(&vec![String::from("n")])
-        );
-        assert_eq!(m.param_name(fib_id, 0), Some("n"));
-        assert_eq!(m.param_name(fib_id, 1), None);
-
-        let transfer_id = m
-            .find_sig_by_name("transfer")
-            .expect("transfer present")
-            .fn_def_id;
-        assert_eq!(
-            m.fn_param_names.get(&transfer_id),
-            Some(&vec![String::from("ledger"), String::from("amount")])
-        );
-        assert_eq!(m.param_name(transfer_id, 0), Some("ledger"));
-        assert_eq!(m.param_name(transfer_id, 1), Some("amount"));
-        assert_eq!(m.param_name(transfer_id, 2), None);
-    }
-
-    #[test]
-    fn lowers_untagged_record_fields_with_deterministic_wire_tags() {
-        let src = concat!(
-            "type Point { x: I64, y: I64 }\n",
-            "type Ledger { from_bal: I64, to_bal: I64 }\n",
-            "type Mixed { #2 second: I64, first: I64, third: I64 }\n",
-        );
-        let (parsed, lowered) = parse_lower_ok("records", src);
-        let m = &lowered.module;
-        for (name, fields) in [("Point", 2), ("Ledger", 2), ("Mixed", 3)] {
-            assert!(
-                m.types
-                    .iter()
-                    .any(|t| t.name == name && t.field_count == fields)
-            );
-        }
-
-        let bodies: Vec<&CstNode> = children_of_kind(&parsed.cst, SyntaxKind::TypeDecl)
-            .filter_map(|td| child_of_kind(td, SyntaxKind::RecordBody))
-            .collect();
-        let expected: &[(&[(&str, u32)], usize)] = &[
-            (&[("x", 1), ("y", 2)], 2),
-            (&[("from_bal", 1), ("to_bal", 2)], 2),
-            (&[("second", 2), ("first", 1), ("third", 3)], 3),
-        ];
-        for (body, &(pairs, exp_count)) in bodies.into_iter().zip(expected) {
-            let (count, tags) = synthesize_record_wire_tags(body).expect("wire tags");
-            assert_eq!(count, exp_count);
-            for &(field, tag) in pairs {
-                assert_eq!(tags.get(field), Some(&tag));
-            }
-        }
-    }
-
-    #[test]
-    fn lowers_match_expr_with_variants_guards_bindings_and_phi() {
-        let src = concat!(
-            "type Color = { | Red | Green | Blue }\n",
-            "fn color_code(c: Color) -> Int {\n",
-            "  match c {\n",
-            "    Red -> 10\n",
-            "    Green -> 20\n",
-            "    Blue -> 30\n",
-            "    other when other == 99 -> other + 1\n",
-            "    _ -> 0\n",
-            "  }\n",
-            "}\n",
-            "fn pick_blue() -> Color { Blue }\n",
-        );
-        let (_, lowered) = parse_lower_ok("match_test", src);
-        let cc = lowered
-            .module
-            .find_fn_by_name("color_code")
-            .expect("color_code");
-        assert!(cc.validate());
-        assert!(has_op(cc, OpCode::Branch));
-        assert!(has_op(cc, OpCode::Phi));
-        assert!(cc.block_count() >= 6);
-
-        let pb = lowered
-            .module
-            .find_fn_by_name("pick_blue")
-            .expect("pick_blue");
-        assert!(pb.validate());
-        assert!(
-            pb.nodes
-                .iter()
-                .any(|n| n.opcode() == Some(OpCode::ConstInt) && n.imm64() == Some(2))
-        );
-    }
-
-    #[test]
-    fn lowers_all_compound_assign_ops_float_and_undeclared_diag() {
-        let src = concat!(
-            "fn ops(a: Int, f: F64) -> Int {\n",
-            "  bind x = a\n",
-            "  x += 1\n  x -= 2\n  x *= 3\n  x /= 2\n  x %= 5\n",
-            "  x &= 7\n  x |= 8\n  x ^= 1\n  x <<= 2\n  x >>= 1\n",
-            "  bind y: F64 = f\n",
-            "  y += 1.5\n  y -= 0.5\n  y *= 2.0\n  y /= 4.0\n",
-            "  x\n",
-            "}\n",
-        );
-        let (_, lowered) = parse_lower_ok("compound_ops", src);
-        let arena = lowered.module.find_fn_by_name("ops").expect("ops");
-        assert!(arena.validate());
-        for op in [
-            OpCode::IAdd,
-            OpCode::ISub,
-            OpCode::IMul,
-            OpCode::IDivS,
-            OpCode::IRemS,
-            OpCode::BitAnd,
-            OpCode::BitOr,
-            OpCode::BitXor,
-            OpCode::Shl,
-            OpCode::ShrS,
-            OpCode::FAdd,
-            OpCode::FSub,
-            OpCode::FMul,
-            OpCode::FDiv,
-        ] {
-            assert!(has_op(arena, op), "missing expected opcode {op:?}");
-        }
-
-        let bad = "fn bad() -> Unit { undeclared += 1 }\n";
-        let parsed = parse(bad);
-        let lowered_bad = lower_source_file("bad_assign", &parsed.cst, bad);
-        assert!(lowered_bad.has_errors());
-    }
-
-    #[test]
-    fn lowers_struct_shorthand_top_bind_for_break_and_extended_exprs() {
-        let src = concat!(
-            "bind std.io\n",
-            "bind LIMIT: Int = 42\n",
-            "type Point { x: Int, y: Int }\n",
-            "fn id(v: Int) -> Int = v\n",
-            "fn demo(x: Int, y: Int) -> Int {\n",
-            "  bind pt = Point { x, y }\n",
-            "  bind r = 0..10\n",
-            "  bind f = |z: Int| z + 1\n",
-            "  bind c = x ?? LIMIT\n",
-            "  bind t = id.<Int>(c)?\n",
-            "  bind found = for i in 0..LIMIT {\n",
-            "    i += 1\n",
-            "    when i == 5 { break i }\n",
-            "  }\n",
-            "  pt.x + found + t\n",
-            "}\n",
-        );
-        let (_, lowered) = parse_lower_ok("extended", src);
-        for arena in &lowered.module.functions {
-            assert!(
-                arena.validate(),
-                "fn_def_id={} failed validate",
-                arena.fn_def_id
-            );
-        }
-        let demo = lowered.module.find_fn_by_name("demo").expect("demo");
-        assert!(has_op(demo, OpCode::StructNew));
-        assert!(has_op(demo, OpCode::TupleNew));
-        assert!(has_op(demo, OpCode::Phi));
-        assert!(!demo.ext_operands.contains(&NodeId::NONE.raw()));
-        assert!(
-            lowered
-                .module
-                .fn_sigs
-                .iter()
-                .any(|s| s.name.starts_with("__lambda_"))
-        );
+fn unquote_decide_reason(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        trimmed[1..trimmed.len() - 1].to_string()
+    } else {
+        trimmed.to_string()
     }
 }
+
+fn hash_decide_hole(fn_name: &str, span: DebugSpan, reason: &str) -> u64 {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for b in fn_name
+        .as_bytes()
+        .iter()
+        .chain(&span.start.to_le_bytes())
+        .chain(&span.end.to_le_bytes())
+        .chain(reason.as_bytes())
+    {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    h
+}
+
+#[cfg(test)]
+#[path = "lower_p1_tests.rs"]
+mod lower_p1_tests;
+#[cfg(test)]
+#[path = "lower_p2_tests.rs"]
+mod lower_p2_tests;
+#[cfg(test)]
+#[path = "lower_p3_tests.rs"]
+mod lower_p3_tests;

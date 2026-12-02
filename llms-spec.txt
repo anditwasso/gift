@@ -1,0 +1,326 @@
+# Gift Core v1.0 — LLM Specification & AI Interaction Contract (`llms-spec.txt`)
+# SSOT: Clean Spec v1.0 | Frozen 21-Word Strict LL(1) Surface | 0-rustc Direct-IR
+# Rule 0: Emit ONLY valid Gift Core v1.0 syntax. Never emit `@`, `;`, `/* */`, `?.`,
+# `unsafe`, macros, `*` wildcard imports, `usize`/`isize`, `let`/`mut`/`var`, `if`, or `async`/`await`.
+
+## 1. Lexical Constitution & 21-Word Frozen Vocabulary
+
+- Encoding: UTF-8 only; U+0000 forbidden. Bidi control chars (U+061C, U+200E..U+200F, U+202A..U+202E, U+2066..U+2069) rejected everywhere (`E-LEX-BIDI`).
+- Line endings: LF (`\n`); CRLF normalized; bare CR is `E-LEX-CR`. Max file size: 4 GiB (`u32::MAX`, `GFTSPAN1`).
+- Comments (single-line only; `/* */` is `E-LEX-NO-BLOCK-COMMENT`): `//!` inner module doc, `///` outer item doc, `//` line comment. Lint suppression: `// gift-lint: allow(<lint_id>, reason = "<non-empty>")`.
+- Frozen 21-word keywords (`17 global + 2 contextual + 2 loop-only`; supersedes earlier `14+3+2` / `16+4+2` drafts by promoting `within` to global for 0-conflict LL(1)):
+  - Global (17, never valid as identifiers): `type` `fn` `port` `unit` `bind` `always` `keep` `never` `when` `else` `check` `match` `for` `decide` `true` `false` `within`
+  - Contextual (2): `in` (`for Pat in Expr`), `by` (`by Path(...)` / `by Eff`)
+  - Loop-only (2, inside `for` only, never across `fn`/lambda/`check`): `break` `continue` (`E-SYN-LOOP-CTRL-OUTSIDE`)
+- Case-split namespaces & zero-keyword visibility:
+  - `UpperIdent`: `[A-Z][A-Za-z0-9_]*` or `_[A-Z][A-Za-z0-9_]*` -> `TypeNS` (types, ctors, ports, units, type params).
+  - `LowerIdent`: `[a-z][A-Za-z0-9_]*` or `_[a-z0-9][A-Za-z0-9_]*` -> `ValueNS ⊎ ModNS` (`ModNS ∩ ValueNS = ∅`, `E-RES-MOD-VAL-COLLISION`).
+  - `__*` double underscore is forbidden (`E-LEX-DOUBLE-UNDERSCORE`). `_` is wildcard / discard / `#k: _` tombstone.
+  - 4-tier visibility lattice: `private(_)` (`_`-prefixed) ⊏ `pkg` (default) ⊏ `workspace` (`workspace.gift`) ⊏ `public` (`lib.gift`); `_`-prefixed sum variants and `port` methods are forbidden.
+- Literals (7 classes): `IntLit` (`42`, `0xFF`, `0b1010`, `0o755`; `0..10` and `0.abs()` lex `0` as `IntLit`), `DecLit` (`3.14`), `FloatLit` (`1.5e-3`), `UnitLit` (`50ms`, `100usd`), `StringLit` (`"..."`), `InterpString` (`"\{Expr}"`), `BoolLit` (`true`/`false`).
+- Zero-Surface-Debt bans: `@` (`E-LEX-NO-AT`), `;` (`E-LEX-NO-SEMI`), `/* */` (`E-LEX-NO-BLOCK-COMMENT`), `?.` (`E-LEX-NO-OPT-CHAIN`), `unsafe` (`E-SYN-NO-UNSAFE`), macros (`E-SYN-NO-MACRO`), `bind a.*` (`E-SYN-WILDCARD-IMPORT`).
+
+## 2. Complete Strict LL(1) EBNF Grammar (0 Conflicts)
+
+`VS` is zero-width `VirtualSemi` from the ASI Mealy machine (Section 3). Expressions use the 18-level Pratt parser.
+
+```ebnf
+SourceFile           ::= InnerDoc* TopItemList? EOF ;
+TopItemList          ::= TopItem TopItemTail ;
+TopItemTail          ::= VS TopItemList? | ;
+TopItem              ::= OuterDoc* ( TopBindDecl | TypeDecl | FnDecl | PortDecl | UnitDecl
+                         | AlwaysDecl | KeepDecl | NeverDecl | CheckDecl ) ;
+
+TopBindDecl          ::= 'bind' ( LowerIdent TopBindIdentTail | UpperIdent TopBindBareUpperTail
+                         | '_' TypeAnnotOpt '=' Expr | Literal TypeAnnotOpt '=' Expr
+                         | '(' PatternList? ')' TypeAnnotOpt '=' Expr ) ;
+TypeAnnotOpt         ::= ':' TypeExpr | ;
+TopBindIdentTail     ::= ':' TypeExpr '=' Expr | '=' Expr | '.' TopBindPathTail ;
+TopBindPathTail      ::= LowerIdent TopBindSubTail? | UpperIdent TopBindPathUpperTail? | '{' ImportItemList '}' ;
+TopBindSubTail       ::= '.' TopBindPathTail | ':' LowerIdent ;
+TopBindBareUpperTail ::= ( '.' UpperIdent )* CtorPatTail? TypeAnnotOpt '=' Expr ;
+TopBindPathUpperTail ::= '.' UpperIdent ( '.' UpperIdent )* CtorPatTail? TypeAnnotOpt '=' Expr
+                       | CtorPatTail TypeAnnotOpt '=' Expr | '=' Expr | ':' TypeExpr ( '=' Expr )? ;
+ImportItemList       ::= ImportItem ImportItemTail ;
+ImportItemTail       ::= ',' ImportItemList? | ;
+ImportItem           ::= LowerIdent ( ':' LowerIdent )? | UpperIdent ( ':' UpperIdent )? ;
+
+TypeDecl             ::= 'type' UpperIdent TypeParamList? ( '=' TypeBody | RecordBody ) DeriveClause? ;
+TypeParamList        ::= '<' TypeParamListInner '>' ;
+TypeParamListInner   ::= TypeParam TypeParamTail ;
+TypeParamTail        ::= ',' TypeParamListInner? | ;
+TypeParam            ::= UpperIdent TypeParamBound? ( '=' TypeArg )? ;
+TypeParamBound       ::= ':' TypeExpr | 'by' TypePath TypeParamBoundMore* ;
+TypeParamBoundMore   ::= '+' TypePath ;
+TypeBody             ::= '|' VariantItem ( '|' VariantItem )* | '{' SumBody '}' | TypeExpr ;
+SumBody              ::= VS? '|' VariantItem SumBodyTail ;
+SumBodyTail          ::= '|' VariantItem SumBodyTail | VS SumAfterVS | ;
+SumAfterVS           ::= '|' VariantItem SumBodyTail | ;
+RecordBody           ::= '{' FieldList? '}' ;
+FieldList            ::= FieldOrTombstone FieldListTail ;
+FieldListTail        ::= VS FieldList? | ;
+FieldOrTombstone     ::= OuterDoc* ( WireTag FieldAfterTag | LowerIdent ':' TypeExpr ( '=' Expr )? ) ;
+FieldAfterTag        ::= ':' '_' | LowerIdent ':' TypeExpr ( '=' Expr )? ;
+VariantItem          ::= OuterDoc* ( WireTag VariantAfterTag | VariantPayload ) ;
+VariantAfterTag      ::= ':' '_' | VariantPayload ;
+VariantPayload       ::= UpperIdent ( '(' TypeExprList ')' | RecordBody )? ;
+WireTag              ::= '#' IntLit ;
+DeriveClause         ::= 'by' DeriveItem ( ',' DeriveItem )* ;
+DeriveItem           ::= TypePath ( '(' ArgList? ')' )? ;
+TypePath             ::= ( LowerIdent '.' )* UpperIdent ;
+
+FnDecl               ::= 'fn' LowerIdent TypeParamList? '(' ParamList? ')' ( '->' TypeExpr )?
+                         EffectClause? ( Block | '=' Expr ) ;
+ParamList            ::= Param ParamListTail ;
+ParamListTail        ::= ',' ParamList? | ;
+Param                ::= LowerIdent ':' TypeExpr ( '=' Expr )? ;
+EffectClause         ::= 'by' TypePath ( ',' TypePath )* ;
+PortDecl             ::= 'port' UpperIdent TypeParamList? '{' PortMemberList? '}' ;
+PortMemberList       ::= PortMember PortMemberTail ;
+PortMemberTail       ::= VS PortMemberList? | ;
+PortMember           ::= OuterDoc* 'fn' LowerIdent TypeParamList? '(' ParamList? ')' ( '->' TypeExpr )? EffectClause? ;
+UnitDecl             ::= 'unit' UpperIdent ( '=' TypeExpr )? DeriveClause? ;
+AlwaysDecl           ::= 'always' LowerIdent? ':' Expr ;
+KeepDecl             ::= 'keep'   LowerIdent? ':' Expr ;
+NeverDecl            ::= 'never'  LowerIdent? ':' Expr ;
+CheckDecl            ::= 'check'  LowerIdent? ( Block | ':' Expr ) ;
+
+Block                ::= '{' BlockItemList? '}' ;
+BlockItemList        ::= BlockItem BlockItemTail ;
+BlockItemTail        ::= VS BlockItemList? | ;
+BlockItem            ::= LocalBindStmt | FnDecl | AlwaysDecl | KeepDecl | NeverDecl | CheckDecl | Expr ;
+LocalBindStmt        ::= 'bind' Pattern TypeAnnotOpt '=' Expr ;
+Pattern              ::= LowerIdent PatternIdentTail? | UpperIdent ( '.' UpperIdent )* CtorPatTail?
+                       | '_' | Literal | '(' PatternList? ')' ;
+PatternIdentTail     ::= '.' ( LowerIdent '.' )* UpperIdent ( '.' UpperIdent )* CtorPatTail? ;
+PatternList          ::= Pattern PatternListTail ;
+PatternListTail      ::= ',' PatternList? | ;
+CtorPatTail          ::= '(' PatternList? ')' | '{' FieldPatList? '}' ;
+FieldPatList         ::= FieldPat FieldPatListTail ;
+FieldPatListTail     ::= ',' FieldPatList? | ;
+FieldPat             ::= LowerIdent ( ':' Pattern )? ;
+Literal              ::= IntLit | DecLit | FloatLit | UnitLit | StringLit | 'true' | 'false' ;
+
+PrimaryExpr          ::= Literal | LowerIdent | UpperIdent | Block | WhenExpr | MatchExpr | ForExpr
+                       | WithinExpr | DecideExpr | ContinueExpr | '(' ExprList? ')' | '[' ExprList? ']' ;
+ExprList             ::= Expr ExprListTail ;
+ExprListTail         ::= ',' ExprList? | ;
+LambdaExpr           ::= '||' Expr | '|' LambdaParamList? '|' Expr ;
+LambdaParamList      ::= LambdaParam LambdaParamTail ;
+LambdaParamTail      ::= ',' LambdaParamList? | ;
+LambdaParam          ::= LowerIdent ( ':' TypeExpr )? ;
+WhenExpr             ::= 'when' ExprNoStruct Block ( 'else' ( WhenExpr | Block ) )? ;
+MatchExpr            ::= 'match' ExprNoStruct '{' MatchArmList? '}' ;
+MatchArmList         ::= MatchArm MatchArmTail ;
+MatchArmTail         ::= VS MatchArmList? | ;
+MatchArm             ::= Pattern ( VS? 'when' Expr )? '->' Expr ;
+ForExpr              ::= 'for' Pattern 'in' ExprNoStruct Block ;
+WithinExpr           ::= 'within' ExprNoStruct Block ;
+DecideExpr           ::= 'decide' StringLit? ;
+BreakExpr            ::= 'break' Expr? ;
+BreakNoBlock         ::= 'break' ExprNoBlock? ;
+ContinueExpr         ::= 'continue' ;
+
+TypeExpr             ::= TypePath ( '<' TypeArgList '>' )? '?'? | '[' TypeExpr ']' '?'? | '(' TypeExprList? ')' TypeParenTail ;
+TypeParenTail        ::= '->' ( '{' TypePathList '}' )? TypeExpr | '?'? ;
+TypeExprList         ::= TypeExpr TypeExprListTail ;
+TypeExprListTail     ::= ',' TypeExprList? | ;
+TypePathList         ::= TypePath TypePathListTail ;
+TypePathListTail     ::= ',' TypePathList? | ;
+TypeArgList          ::= TypeArg TypeArgListTail ;
+TypeArgListTail      ::= ',' TypeArgList? | ;
+TypeArg              ::= TypeExpr | IntLit ;
+PostfixOp            ::= '.' ( '<' TypeArgList '>' | LowerIdent | UpperIdent | IntLit ) | '(' ArgList? ')' | '[' Expr ']' | '?' ;
+ArgList              ::= Arg ArgListTail ;
+ArgListTail          ::= ',' ArgList? | ;
+Arg                  ::= LowerIdent ArgIdentTail? | NonIdentExpr ;
+ArgIdentTail         ::= ':' Expr | ExprContAfterIdent ;
+```
+
+Nested generics split `>>`, `>>=`, `>=` logically (`Array<Array<U8, 4>, 8>`). Fixed arrays: `Array<T, N>`; slices: `[T]`; optionals: `T?`.
+
+## 3. 18-Level Pratt Precedence & Newline ASI Mealy Machine
+
+Precedence (1 = lowest, 18 = highest):
+1. Lambda `(_,1)` prefix right: `|| Expr`, `|x, y: T| Expr`
+2. Assign `(2,2)` non-assoc: `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=` (chained `a = b = c` => `E-SYN-CHAIN-ASSIGN`)
+3. Coalesce `(6,5)` right: `??` (`a |> f ?? fb` == `(a |> f) ?? fb`)
+4. Spec implication `(8,7)` right: `==>`, `<==>` (contracts)
+5. Logical OR `(9,10)` left: `||`
+6. Logical AND `(11,12)` left: `&&`
+7. Equality `(13,13)` non-assoc: `==`, `!=`
+8. Ordering `(15,15)` non-assoc: `<`, `<=`, `>`, `>=`
+9. Pipe `(17,18)` left: `|>` (higher than `==`; trailing `?` auto-lifts: `e |> f?` === `(e |> f)?`, `e |> f(a)?` === `f(e, a)?`)
+10. Range `(19,19)` non-assoc: `..`, `..=` (`0..10 |> sum`)
+11. Bitwise OR `(21,22)` left: `|`
+12. Bitwise XOR `(23,24)` left: `^`
+13. Bitwise AND `(25,26)` left: `&`
+14. Shift `(27,28)` left: `<<`, `>>` (RHS is always `U32`)
+15. Add/Sub `(29,30)` left: `+`, `-`
+16. Mul/Div/Rem `(31,32)` left: `*`, `/`, `%`
+17. Prefix unary `(_,33)` right: `-`, `!`, `~` (`-a.b()?` == `-(a.b()?)`)
+18. Postfix `(35,_)` left: `.field`, `.Variant`, `.0`, `.<T>`, `(args)`, `[idx]`, `?`
+
+ASI Mealy Machine:
+- State `(Start | CanTerm, DelimStack)` where `DelimStack` holds `Paren | Bracket | Brace`.
+- `T_end` (enters `CanTerm`): `LowerIdent`, `UpperIdent`, `_`, literals, `true`, `false`, `break`, `continue`, `decide`, `)`, `]`, `}`, `?`, closing `>`.
+- `T_cont` (line-leading continuation tokens suppressing `VS`): `.`, `|>`, `??`, `else`, `by`, `->`, `||`, `&&`, `==>`, `<==>`.
+- On `Newline` in `CanTerm`: if `DelimStack.top() ∉ {Paren, Bracket}` and next non-trivia token `∉ T_cont`, emit `VS` and go to `Start`. `(` and `[` are NOT in `T_cont`.
+
+## 4. Type System, Memory (MVS-2A), `CapVec5`, & Dual Taint Lattice
+
+- `JPI_5` Rank-1 principal inference (zero proof tax): infers `(type, multiplicity, effect_row, octagon_refinement, cap_vec)` under deterministic `type_ops` budget (`E-TYP-BUDGET-EXCEEDED`). Explicit annotations are mandatory only at `lib.gift`/`workspace.gift` exports, polymorphic recursion (`E-TYP-POLY-RECURSION`), unresolved `by` dispatch (`E-TYP-AMBIGUOUS`), and non-default `Decimal<P, S>` scales. No user Rank-N or specialization (`E-COH-OVERLAP`, `E-COH-ORPHAN`). Dot-generics: `parse.<Order>(raw)`.
+- Closed `GiftTy` universe: fixed-width ints `U8..U128`, `I8..I128` (no `usize`/`isize`; Zone C `PtrInt` has `!Codec`, `!DetHash`, `!Persisted`, `!ZoneA`); profile-gated floats (`F32`/`F64` forbidden in Zone A/B under default `profile-core`, permitted as IEEE 754-2019 RNE + Canonical qNaN + `CORE-MATH` under `profile-compute`); 4-tier fixed-point (`Q26_6`, `ScaledI64<S>`, `Decimal<P, S>` with `1<=P<=38, 0<=S<=min(P,18)` and 6 rounding modes `HalfEven`/`HalfAwayFromZero`/`HalfUp`/`Floor`/`Ceil`/`Trunc`, `Q63_64`); unified SI/currency unit group `Qty<B, u>`; distinct `Option<T>` vs `Outcome4<T, E>`; UTF-8 `Str` (`.len()` is `E-API-AMBIGUOUS-STR-LEN`, use `.byte_len()`/`.char_count()`; raw slicing is `E-STR-RAW-SLICE`).
+- Multiplicity semiring `Q_4 = {0, 1, a, ω}` (`0 || 1`, `0 ⊔ 1 = a`): separates strict linear `1` (exact-once, zero implicit drop; split/drop -> `E-MEM-LINEAR-SPLIT-STATE` / `E-MEM-LINEAR-EARLY-EXIT`) from affine `a` (at-most-once / mutable slot) and unrestricted `ω`. Linear capture in multi-shot handlers -> `E-EFF-LINEAR-MULTISHOT`.
+- MVS-2A + Perceus: value semantics, zero lifetime syntax, 5-state `InitState` (`Uninit|Moved|PartialInit|Live|Frozen`), `PlaceTrie` with 64-loan cap (`E-MEM-LOAN-LIMIT`). Unique values (`rc==1`) mutate in-place (`DropReuse`); shared values trigger `CowFallback` unless blocked by `never: CowClone` or `within CowClone(0) { ... }`; `rc==RC_SATURATED` saturates permanently. Bare `ZstLinear` cannot cross `GFABI1` (`E-ABI-LINEAR-ZST-FORBIDDEN`).
+- Two orthogonal 5-bit lattices:
+  - `TypeCap5` (`k(T) ∈ L_26 ⊂ B^5`): `(Copy, Send, Codec, Persisted, PureFrozen)` satisfying `Persisted(T) => Codec(T) && Send(T)`. CPS yields require `Persisted` (`E-CAP-NOT-PERSISTED`); Fork-Join requires `Send` + `PureFrozen`/`FrozenView<T>` (`E-CAP-NOT-SEND`, `E-MEM-PUREFROZEN-VIOLATION`).
+  - `ExecAuth5` (`(IO, Alloc, Panic, NonDet, ZoneC)`): zone execution authority (`Zone A = 00000`, `Zone B = explicit by Eff`, `Zone C = 11111`).
+- Dual Taint Lattice (`Clean`, `Untrusted`, `PrivacyPhi`, `CryptoSecret`):
+  - **Integrity (`Clean ⊏ Untrusted`)**: Zone C ingress arrives as `Untrusted<T>` and MUST pass total validation before Zone A policy or `std.sql`.
+  - **Privacy (`PrivacyPhi` / `Phi<T, Purpose>`)**: Regulated PII/PHI via `by ConsentPort, AuditPort`, redaction & DEK shredding; omits raw `Codec`/`Debug` (`E-CAP-NO-CODEC`, `E-OBS-SECRET-LEAK`), decoupled from `G_CT` so non-CT branching is permitted.
+  - **Cryptographic Secrecy (`CryptoSecret` / `Secret<T>`)**: Mandatory `.text.gift_ct` (`gift-mk-crypto-ct` `G-CT-1..4`, `E-CT-INDIRECT-CALL`, `E-CT-NO-HW-DIT`), Rank-2 `!CPS` `.expose_scoped` (`E-SEC-EXPOSE-CPS`), bans `Debug`/`Eq`/`Hash`/`Codec` (`E-SEC-FORBIDDEN-IMPL`) & FFI export (`E-ABI-SECRET-EXPORT`); `pc_ct=true` bans `GSP2`/`GFTREC01`/I/O/`CowFallback` (`E-SEC-PC-PERSIST`, `E-OBS-SECRET-LEAK`). Never downgrades to `PrivacyPhi`.
+
+## 5. Three-Zone Selective Control (`Zone A`, `Zone B`, `Zone C-Safe`, `Zone C-UnsafeFFI`) & `S1–S4` Seams
+
+Monotone call law: `Zone A <: Zone B <: Zone C-Safe <: Zone C-UnsafeFFI`. `PolyZone` pure generic utilities instantiate into the caller's zone without escalating authority (`E-ZONE-BOUNDARY`, `E-ZONE-CAPTURE-VIOLATION`).
+
+| Property | Zone A (`core_domain`) | Zone B (`app_workflow`) | Zone C-Safe (`host_runtime`) | Zone C-UnsafeFFI (`host_ffi_quarantine`) |
+| :--- | :--- | :--- | :--- | :--- |
+| Rust-0 Header | `#![no_std]` + `#![forbid(unsafe_code)]`, 0 deps | `#![forbid(unsafe_code)]`, sole dep `core_domain` | `#![forbid(unsafe_code)]`, audited host crates | `#![deny(unsafe_code)]`, `// SAFETY:` proofs |
+| Termination / Stack | Total, well-founded rank, `<= 16 KiB` stack | Bounded / `PersistedCPS` (`GSP2` `<= 256 KiB`) | Watchdog, `SIGTERM` drain, `OsIoHost` cap bits | Wasm-Det (default) / MPK / CHERI / OS sandbox |
+| Allocation / Concurrency | Zero heap, `never: CowClone`, Disjoint Fork-Join | MVS-2A + `port Atomic` (no `Relaxed`), CALM | Panic Firewall, `SecretArena`, host drivers | C/Zig FFI, `asm!`, CUDA, `PtrInt`, `MXCSR`/`FPCR` |
+| Default Evidence | `Proven` (`--strict` closed) | `Proven` or gated `Dst` | `Trust` | `Trust` |
+
+Canonical Cross-Zone Seams (`S1–S4`):
+- **`S1` Ingress (`C -> B`)**: Wraps external inputs in `Untrusted<T>`, bounds decoding, traps host panics to `Outcome4.HALT`.
+- **`S2` Validation (`B -> A`)**: Strips `Untrusted<T>` via total recognizers, passes pure values to Zone A, enforces evidence meet.
+- **`S3` Dispatch (`B -> C-Safe`)**: Typed `port` calls gated by `OsRuntime` caps (`Allow{Net,Fs,Clock,Env,Subproc,Ffi,Ai}`), `within`, `TenantCap`.
+- **`S4` Quarantine (`C-Safe -> C-UnsafeFFI`)**: `GFABI1`/`GFPORT1`, bans `ZstLinear` (`E-ABI-LINEAR-ZST-FORBIDDEN`) & `Secret<T>` (`E-ABI-SECRET-EXPORT`), isolates `PtrInt`.
+
+## 6. Zero-Keyword Ten-Industry Domain Closure (`D01–D10`)
+
+All ten computing industries close with **`+0` new global keywords** and **`+0` new Wall 2 crates**, reusing the frozen 21-word grammar, 58 shipped `std.*` modules, and Tier-1 library contracts (`docs/domains/README.md`, `RFC-004`):
+- **`D01` Finance**: `std.decimal`, `unit`, conservation, `std.tx`, `std.outbox`, `std.reconcile`, `Bitemporal<T>`.
+- **`D02` Cloud/SaaS**: `std.auth` (`TenantCap`/`ZedToken`), `std.cron`, `std.ratelimit`, `std.flags`, `PersistedCPS`, `StaleView<T>`.
+- **`D03` Security/PQC**: `std.crypto` (`.text.gift_ct`), `std.secret` (`SecretArena`), LangSec parsers, PQC ports, 6-way DDC, PITR.
+- **`D04` Embedded/RT**: `std.unit` (Z^7), `std.mmio` (SVD), `std.ring`, `std.bounded`, `gift-mk-rtic-srp`, `<= 16 KiB` stack.
+- **`D05` Commerce/ERP**: Linear `HoldLease<Q>`, `Bitemporal<T>`, `std.decimal`, CALM escrow, `std.outbox`.
+- **`D06` Sci/AI**: `profile-compute` `F64`, `Tensor<T, Shape>`, `std.ai` (`Untrusted<AgentProposal>`), SPIR-V.
+- **`D07` Games/DSP**: `never: CowClone`, arenas, `GSP2`/`GFTREC01` rollback, `BufLease`, `port Atomic`, Wasm-Det/SPIR-V.
+- **`D08` Healthcare**: `Phi<T, Purpose>` (non-CT), `by ConsentPort, AuditPort`, `std.unit` dosing, `std.mmio`.
+- **`D09` Net/Storage**: `PageLease<4096>`, `OrphanDmaTable`, `std.bytes`/`std.slice`, `gift-mk-mpk-x86`, Raft/Jepsen DST.
+- **`D10` UI/Edge/Dev**: `Crdt<S>`, `std.ui` (`< 16 KiB` Wasm-Det), `PersistedCPS`, `GFI2-GUA`, LSP 3.17 / MCP 2.0.
+
+## 7. Proof Tiers (`T0–T3`), Evidence Ratchet, `Outcome4` Recovery & `decide`
+
+- Contracts: `always name: expr`, `keep name: expr`, `never name: expr`, `check name: expr | { ... }`, `within budget { ... }`.
+- Proof-Assurance Tiers (`T0–T3`): `T0` wire-constant/schema parity; `T1` Lean 4 abstract model proofs (3 standard axioms only: `propext`, `Classical.choice`, `Quot.sound`, `0 sorry`); `T2` independent Wall 2 `gift-verifier` (`GFC3-v1` + 12 microkernels) & DST; `T3` certified Rust-to-Lean compiler refinement (planned; never conflated with `T1`/`T2`).
+- Evidence Ratchet (`Trust ⊑ Dst ⊑ Proven`): monotone infimum `ev(A o B) = min(ev(A), ev(B))`. `Proven` requires `AntiTautologyWitness` (`E-GFC3-MISSING-ANTI-TAUT`); upgrading without a Wall 2 receipt is rejected (`E-VER-LAUNDER`, `E-VER-EVIDENCE-LAUNDERING`).
+- `Outcome4` Recovery Algebra (`OK(0) ⊑ FAIL(1) ⊑ CANCEL(2) ⊑ HALT(3)`, 24B `GFABI1`, orthogonal to codegen `UnwindTier`):
+  - `FAIL(1)`: recoverable (`T?` via `?`/`??`); sole outcome where bounded retry is permitted.
+  - `CANCEL(2)`: structured-concurrency cancellation; executes LIFO compensation without retry.
+  - `HALT(3)`: deterministic trap, Zone C panic, or `AMBIGUOUS_HALT` (never UB); freezes fail-closed for supervisor/operator resolution. Frozen `ArithFault` codes: `0x0010` Overflow, `0x0011` DivByZero, `0x0012` RemByZero, `0x0013` SignedMinOverflow, `0x0014` ShiftOutOfRange, `0x0015` BoundsFault.
+- First-class `decide` (`decide` / `decide "hint"`): lowers to `OpCode::DecideHole` (0x65). 4 solver states: `Unique` (`MachineApplicable` patch), `Ambiguous` (`E-DECIDE-AMBIGUOUS` in Zone A/strict, else `W-DECIDE-AMBIGUOUS`), `Unsat` (`E-DECIDE-UNSAT` + MARCO MUS/MCS), `FuelExhausted` (`E-DECIDE-FUEL-EXHAUSTED`). Production builds fail-closed on any unresolved `decide`.
+- Zero-`@` testing: `<stem>_test.gift` or `tests/`/`fuzz/`/`benches/` + `by Test`/`Sim`/`Prop`/`Fuzz`/`Bench` (`TestOnly !ZoneA`, `E-TEST-DOMAIN-LEAK`).
+
+## 8. Canonical Idiomatic Example
+
+```gift
+//! Ledger settlement core (Zone A).
+bind std.decimal.{Decimal}
+bind std.result.{Outcome4}
+
+unit Usd = Decimal<2> by Eq, Ord, Codec
+
+type OrderState = {
+  | #1 Pending
+  | #2 Paid(Usd)
+  | #3: _
+} by Eq, Debug, Codec
+
+type Transfer {
+  #1 amount: Usd
+  #2 _audit_tag: U64
+  #3: _
+} by Eq, Codec
+
+port Ledger {
+  fn commit(s: OrderState) -> Outcome4
+}
+
+fn settle(s: OrderState, tx: Transfer, cap: Ledger) -> Outcome4 by Ledger {
+  always non_empty: s != OrderState.Pending
+  keep positive_amt: tx.amount > 0usd
+  within GasBudget(1000) {
+    match s {
+      OrderState.Paid(v) when v >= tx.amount -> cap.commit(s)
+      _ -> Outcome4.FAIL
+    }
+  }
+}
+
+fn safe_ratio(a: I64, b: I64) -> I64? {
+  bind q = a.checked_div(b)?
+  q |> normalize?
+}
+```
+
+## 9. Common LLM Hallucination Traps & Exact Fixes
+
+| Wrong (Hallucinated) | Error / Cause | Correct Gift Core v1.0 |
+| :--- | :--- | :--- |
+| `let x = 1;`, `mut x = 1` | `E-LEX-NO-SEMI` / bad kw | `bind x = 1` (newline ends stmt) |
+| `if x > 0 { ... }` | `if` not a keyword | `when x > 0 { ... } else { ... }` |
+| `use a::b::*;`, `import a` | `E-SYN-WILDCARD-IMPORT` | `bind a.b.{Item, helper}` |
+| `pub fn foo()` | No `pub`/`export` kw | `fn foo()` + re-export in `lib.gift` |
+| `@derive(Eq)` / `#[derive]` | `E-LEX-NO-AT` | `type T { ... } by Eq, Codec` |
+| `/* comment */` | `E-LEX-NO-BLOCK-COMMENT` | `// comment` (or `///`, `//!`) |
+| `user?.profile?.name` | `E-LEX-NO-OPT-CHAIN` | `user?` / `match` / `??` / `\|> f?` |
+| `fn f(n: usize) -> isize` | Abolished | `fn f(n: U64) -> I64` |
+| `s.len()` or `s[0..4]` | `E-API-AMBIGUOUS-STR-LEN` | `s.byte_len()` / `s.char_count()` |
+| `foo::<U64>(x)` | Turbofish invalid | `foo.<U64>(x)` |
+| `a = b = 0`, `0 <= x < 10` | Non-associative | Separate assigns; `0 <= x && x < 10` |
+| `async fn f() { await g() }` | No async coloring | `fn f() -> T by Net { g() }` |
+| `while cond { ... }` | `while` not a keyword | `for _ in range { when !cond { break } }` |
+| `unsafe { ... }` | `E-SYN-NO-UNSAFE` | `port` in Zone C + `Untrusted<T>` |
+| `bind __tmp = 1` | `E-LEX-DOUBLE-UNDERSCORE` | `bind _tmp = 1` |
+| `// allow(dead_code)` | `E-LINT-INVALID-DIRECTIVE` | `// gift-lint: allow(dead_code, reason = "...")` |
+| `match x { A => 1 }` | Arms use `->`, not `=>` | `match x { A -> 1 }` |
+
+## 10. AI-Native Interaction Contract (`--llm-compact`, `gift.causal_quadruple.v1` & MCP 2.0)
+
+Every compiler diagnostic, hidden optimization projection (Perceus reuse/`CowFallback`, bitwidth narrowing, struct packing, cold outlining), counterexample witness, MARCO MUS/MCS, and `decide` resolution projects from one canonical **`gift.causal_quadruple.v1`** record:
+`(ArtifactSpan [GFTSPAN1], ConstraintSet [MUS/MCS], EvidenceVerdict [Proven|Dst|Trust], MachinePatch [MachineApplicable|MaybeIncorrect])`.
+
+CLI `--llm-compact` (`giftc check --llm-compact`, `giftc verify --llm-compact`, `giftc lint|inspect|build --llm-compact`, `--format <human|json|sarif|llm-compact>`):
+- Pipe-delimited (`|`) lines to `stdout` (`|`/`\n` escaped as `\|`/`\n`). Exit codes: `0` clean, `1` diagnostics failed, `2` internal/IO error. 70–85% fewer tokens than verbose/SARIF output.
+- Record prefixes:
+  - `OK|<cmd>|<path>|fn=<N>|ty=<N>|node=<N>|err=0|warn=<W>`
+  - `E|<path>:<L1>:<C1>-<L2>:<C2>|b<start>..<end>|<CODE>|<message>`
+  - `W|<k>=<v>[,<k>=<v>...]` (counterexample witness)
+  - `M|mus=[<cid>:<L1>:<C1>..<L2>:<C2>,...]|mcs=[[<cid>]]` (MARCO MUS / MCS)
+  - `P|b<start>..<end>|<MachineApplicable|MaybeIncorrect>|<single-line replacement>`
+
+```text
+E|src/ledger.gift:12:4-12:10|b210..216|E-DECIDE-UNSAT|decide obligation unsatisfiable
+M|mus=[0:8:2..8:18,2:12:4..12:10]|mcs=[[2]]
+W|amount=-1
+P|b210..216|MachineApplicable|0
+```
+
+Offline causal export (`gift.causal_quadruple.v1`, `spec/causal_quadruple.schema.json`):
+- `giftc inspect <file.gift> --export-causal-quadruple <path|-> --with-proofs --strict-span-audit`
+  Emits canonical `gift.causal_quadruple.v1` JSONL with `quadruple_id` (`sha256:...`).
+
+MCP 2.0 JSON-RPC tools (`gift-lsp` stdio bridge — 8 tools):
+1. `gift.check_document(uri, text?, include_verify?)` -> `diagnostics[]` (code, range, byte_span, message, notes, witness, marco_mus, machine_applicable_patches), `revision`, 64-hex `gfi2_gua_sha256`.
+2. `gift.gfi2_summary(uri)` -> 64-hex `gfi2_gua_sha256`, `gfi2_priv_sha256`, `revision`, `early_cutoff_hits`, `dependencies[]`.
+3. `gift.hover_symbol(uri, position)` -> full type signature, effects, Zone tag, `GFTSPAN1` range.
+4. `gift.goto_definition(uri, position)` -> target `uri`, UTF-16 `range`, `byte_span`, `span_id`.
+5. `gift.solve_decide_hole(uri, hole_id | position)` -> `Unique` + `TextEdit` / `Ambiguous` + 2 witnesses / `Unsat` + MARCO MUS & MCS / `FuelExhausted`.
+6. `gift.inlay_hints(uri, range?, categories?)` -> Perceus, bitwidth/layout, cold outlining, `decide`/Zone projections.
+7. `gift.export_causal_quadruple(uri, symbol?)` -> `gift.causal_quadruple.v1` JSON array.
+8. `gift.apply_patch_preview(uri, patches)` -> zero-disk-mutation diagnostic delta (`before_errors -> after_errors`).
+
+Agent repair loop: edit `.gift` -> `giftc check --llm-compact` / `giftc verify --llm-compact` (or `gift.check_document`) -> `gift.solve_decide_hole` -> verify via `gift.apply_patch_preview` -> commit. Never weaken `always`/`keep`/`never`/`check` contracts (`SpecImmutableGuard`).

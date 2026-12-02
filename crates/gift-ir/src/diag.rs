@@ -2,7 +2,7 @@
 //! `Diagnostic`, `DiagnosticBag`), legacy 231-to-98 crosswalk, and pure-Rust
 //! OASIS SARIF 2.1.0 serializer.
 //!
-//! All 98 diagnostic codes, subsystems, severities, and summaries strictly match
+//! All 126 diagnostic codes, subsystems, severities, and summaries strictly match
 //! `spec/machine/diagnostics_v1.json`, and the legacy crosswalk matches
 //! `spec/machine/repo_fused/repo_diagnostics_crosswalk.json`.
 
@@ -47,17 +47,17 @@ struct DiagMeta {
 
 macro_rules! define_diag_codes {
     ($(($variant:ident, $code:literal, $cat:literal, $summary:literal)),* $(,)?) => {
-        /// Canonical Gift Core v1.0 diagnostic codes (exact 98 codes from `diagnostics_v1.json`).
+        /// Canonical Gift Core v1.0 diagnostic codes (exact 126 codes from `diagnostics_v1.json`).
         #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
         pub enum DiagCode {
             $($variant,)*
         }
 
         impl DiagCode {
-            /// All 98 canonical Gift Core v1.0 diagnostic codes in sorted order.
-            pub const ALL: [Self; 98] = [$(Self::$variant,)*];
+            /// All 126 canonical Gift Core v1.0 diagnostic codes in sorted order.
+            pub const ALL: [Self; 126] = [$(Self::$variant,)*];
 
-            const META: [DiagMeta; 98] = [
+            const META: [DiagMeta; 126] = [
                 $(DiagMeta { code: $code, category: $cat, summary: $summary },)*
             ];
 
@@ -83,8 +83,13 @@ macro_rules! define_diag_codes {
             #[must_use]
             pub const fn default_severity(self) -> DiagSeverity {
                 match self {
-                    Self::WDecideAmbiguous
+                    Self::WDeadCode
+                    | Self::WDecideAmbiguous
+                    | Self::WLiftFloatToDecimal
                     | Self::WMemFalseSharing
+                    | Self::WMonoQuota
+                    | Self::WOwnLayoutWidened
+                    | Self::WPatRedundant
                     | Self::WSecTerminationChannel => DiagSeverity::Warning,
                     _ => DiagSeverity::Error,
                 }
@@ -112,6 +117,7 @@ define_diag_codes! {
     (EAbiLinearZstForbidden, "E-ABI-LINEAR-ZST-FORBIDDEN", "02_abi", "Zero-sized linear type (`Linear + Size==0`) forbidden across ABI."),
     (EAbiSecretExport, "E-ABI-SECRET-EXPORT", "02_abi", "`Secret<T>` cannot cross public/FFI ABI boundary."),
     (EApiAmbiguousStrLen, "E-API-AMBIGUOUS-STR-LEN", "02_types", "Ambiguous `.len()` on string; must specify `.byte_len()` or `.char_count()`."),
+    (ECapBudgetExceeded, "E-CAP-BUDGET-EXCEEDED", "02_types", "Type or operation exceeded declared capability budget."),
     (ECapNoCodec, "E-CAP-NO-CODEC", "02_types", "Type requires `Codec` capability for wire/persistence boundary."),
     (ECapNotPersisted, "E-CAP-NOT-PERSISTED", "02_types", "Type lacks persistence capability (`NotPersisted`)."),
     (ECapNotSend, "E-CAP-NOT-SEND", "02_types", "Type lacks `Send` capability across concurrency boundary."),
@@ -125,8 +131,12 @@ define_diag_codes! {
     (EDecideAmbiguous, "E-DECIDE-AMBIGUOUS", "04_decide", "Strict `decide` failed due to ambiguous witness."),
     (EDecideFuelExhausted, "E-DECIDE-FUEL-EXHAUSTED", "04_decide", "`decide` solver exhausted deterministic fuel budget."),
     (EDecideUnsat, "E-DECIDE-UNSAT", "04_decide", "`decide` obligation is unsatisfiable."),
+    (EDistCalmViolation, "E-DIST-CALM-VIOLATION", "07_distributed", "Non-monotonic operation violates CALM distributed consistency barrier."),
+    (EEffCpsInNoncps, "E-EFF-CPS-IN-NONCPS", "02_effects", "CPS/resumable effect invoked outside CPS-capable context."),
     (EEffLinearMultishot, "E-EFF-LINEAR-MULTISHOT", "02_effects", "Linear resource captured in multi-shot or resumable handler."),
     (EEffNonterm, "E-EFF-NONTERM", "02_effects", "Zone A function failed structural termination check."),
+    (EEffRowMismatch, "E-EFF-ROW-MISMATCH", "02_effects", "Function or handler effect row does not match declared effect signature."),
+    (EEffUndeclared, "E-EFF-UNDECLARED", "02_effects", "Effect performed without declaration in function signature or enclosing handler."),
     (EGfc3BadHeader, "E-GFC3-BAD-HEADER", "06_gfc3", "Malformed GFC3-v1 Raw certificate header."),
     (EGfc3FarkasSign, "E-GFC3-FARKAS-SIGN", "06_gfc3", "Invalid Farkas multiplier sign in GFC3 certificate."),
     (EGfc3MissingAntiTaut, "E-GFC3-MISSING-ANTI-TAUT", "06_gfc3", "Missing required anti-tautology bit (`REQ_ANTI_TAUT`) in GFC3 header."),
@@ -138,6 +148,8 @@ define_diag_codes! {
     (ELexBidi, "E-LEX-BIDI", "01_lexer", "Prohibited Unicode bidirectional control character in source."),
     (ELexCr, "E-LEX-CR", "01_lexer", "Bare carriage return (CR) prohibited; LF-only line endings required."),
     (ELexDoubleUnderscore, "E-LEX-DOUBLE-UNDERSCORE", "01_lexer", "Double underscore (`__*`) identifiers reserved/prohibited in user code."),
+    (ELexInvalidIdent, "E-LEX-INVALID-IDENT", "01_lexer", "Identifier violates ASCII/NFC lexical rules or reserved bitwidth syntax."),
+    (ELexInvalidLiteral, "E-LEX-INVALID-LITERAL", "01_lexer", "Malformed numeric, radix, exponent, or string literal."),
     (ELexNoAt, "E-LEX-NO-AT", "01_lexer", "`@` attribute token prohibited in Gift Core v1.0."),
     (ELexNoBlockComment, "E-LEX-NO-BLOCK-COMMENT", "01_lexer", "`/* ... */` block comments prohibited; use `//`."),
     (ELexNoOptChain, "E-LEX-NO-OPT-CHAIN", "01_lexer", "`?.` optional chaining operator prohibited; use `?` or `match`."),
@@ -166,8 +178,10 @@ define_diag_codes! {
     (EMonoLimitExceeded, "E-MONO-LIMIT-EXCEEDED", "02_mono", "Monomorphization depth/count budget exceeded."),
     (EMuxExtMask, "E-MUX-EXT-MASK", "06_tcb", "VerdictMux `invoked_ext_mask` bit set without verified extension or mismatched bit."),
     (EObsSecretLeak, "E-OBS-SECRET-LEAK", "05_ct", "Secret value flows into observable timing, memory-access, or I/O sink."),
+    (EObsUnboundedCardinality, "E-OBS-UNBOUNDED-CARDINALITY", "05_obs", "Observability metric/label has unbounded cardinality."),
     (EPkgCapEscape, "E-PKG-CAP-ESCAPE", "08_pkg", "Higher-order closure/callback attempts to escape package capability boundary."),
     (EPkgCapExceeded, "E-PKG-CAP-EXCEEDED", "08_pkg", "Package requests capability outside declared `gift.toml` manifest."),
+    (EPkgDiamondConflict, "E-PKG-DIAMOND-CONFLICT", "08_pkg", "Incompatible diamond dependency versions in package graph."),
     (EPkgEffectMismatch, "E-PKG-EFFECT-MISMATCH", "08_pkg", "Package dependency effect signature mismatch."),
     (EPkgKeyCollision, "E-PKG-KEY-COLLISION", "08_pkg", "Package key or namespace collision."),
     (EPortNotObjSafe, "E-PORT-NOT-OBJ-SAFE", "02_ports", "`port` interface is not object-safe."),
@@ -176,12 +190,17 @@ define_diag_codes! {
     (ESecExposeCps, "E-SEC-EXPOSE-CPS", "02_secret", "`Secret<T>` cannot escape via CPS/closure/effect suspension."),
     (ESecForbiddenImpl, "E-SEC-FORBIDDEN-IMPL", "02_secret", "Forbidden trait/capability impl on `Secret<T>` (e.g., `PureFrozen`, `Display`, `Eq`)."),
     (ESecPcPersist, "E-SEC-PC-PERSIST", "02_secret", "Secret-dependent program counter / branch cannot persist."),
+    (ESecSecretLeakage, "E-SEC-SECRET-LEAKAGE", "02_secret", "Secret value leaked into non-secret sink, interpolation, or log."),
+    (ESecTaintUnvalidatedIngress, "E-SEC-TAINT-UNVALIDATED-INGRESS", "02_secret", "Unvalidated external ingress data reached privileged sink."),
     (EStar11Coupling, "E-STAR11-COUPLING", "09_star11", "Forbidden cross-crate dependency violating Star-11 DAG."),
     (EStrRawSlice, "E-STR-RAW-SLICE", "02_types", "Raw byte slicing on UTF-8 `Str` prohibited."),
     (ESynChainAssign, "E-SYN-CHAIN-ASSIGN", "01_syntax", "Chained assignment (`a = b = c`) prohibited."),
+    (ESynExpectedItem, "E-SYN-EXPECTED-ITEM", "01_syntax", "Expected top-level declaration or structural syntax item."),
     (ESynLoopCtrlOutside, "E-SYN-LOOP-CTRL-OUTSIDE", "01_syntax", "`break`/`continue` used outside enclosing `while` loop."),
+    (ESynMaxDepth, "E-SYN-MAX-DEPTH", "01_syntax", "Parser AST/expression nesting exceeded deterministic recursion limit."),
     (ESynNoMacro, "E-SYN-NO-MACRO", "01_syntax", "Procedural/syntactic macros prohibited."),
     (ESynNoUnsafe, "E-SYN-NO-UNSAFE", "01_syntax", "`unsafe` keyword prohibited in Gift Core."),
+    (ESynUnexpectedToken, "E-SYN-UNEXPECTED-TOKEN", "01_syntax", "Unexpected token encountered during LL(1) parsing."),
     (ESynWildcardImport, "E-SYN-WILDCARD-IMPORT", "01_syntax", "Wildcard `use ...::*` import prohibited."),
     (ETcbOutDegree, "E-TCB-OUT-DEGREE", "06_tcb", "Wall-2 TCB module exceeds allowed dependency out-degree."),
     (ETcbSelfCert, "E-TCB-SELF-CERT", "06_tcb", "Untrusted Zone B/C component attempted self-certification."),
@@ -190,10 +209,19 @@ define_diag_codes! {
     (ETestOrphanWhitebox, "E-TEST-ORPHAN-WHITEBOX", "08_testing", "Whitebox `*_test.gift` file has nonzero incoming dependency degree or missing target."),
     (ETimeWallInDeadline, "E-TIME-WALL-IN-DEADLINE", "05_runtime", "Wall-clock time used in deterministic deadline context."),
     (ETypAmbiguous, "E-TYP-AMBIGUOUS", "02_types", "Ambiguous type inference requires explicit annotation."),
+    (ETypArityMismatch, "E-TYP-ARITY-MISMATCH", "02_types", "Call or type constructor argument count does not match declaration."),
     (ETypBreakMix, "E-TYP-BREAK-MIX", "02_types", "Inconsistent `break` value types in loop."),
+    (ETypMismatch, "E-TYP-MISMATCH", "02_types", "Expression type does not match expected type."),
+    (ETypMissingField, "E-TYP-MISSING-FIELD", "02_types", "Required record/struct field missing in initializer or pattern."),
+    (ETypNonExhaustive, "E-TYP-NON-EXHAUSTIVE", "02_types", "Pattern match does not cover all reachable variants."),
     (ETypPolyRecursion, "E-TYP-POLY-RECURSION", "02_types", "Polymorphic recursion without explicit rank annotation."),
+    (ETypUnknownIdent, "E-TYP-UNKNOWN-IDENT", "02_types", "Unresolved identifier, method, or type name in scope."),
     (EUpgIdempotencyEpoch, "E-UPG-IDEMPOTENCY-EPOCH", "05_runtime", "Idempotency key epoch mismatch during replay/upgrade."),
+    (EVerCounterexample, "E-VER-COUNTEREXAMPLE", "06_tcb", "Verifier produced a concrete counterexample refuting obligation."),
+    (EVerIndexUnproved, "E-VER-INDEX-UNPROVED", "06_tcb", "Slice/array index or nonlinear invariant could not be proved in bounds."),
     (EVerLaunder, "E-VER-LAUNDER", "06_tcb", "Attempted proof/verdict laundering across Zone boundary."),
+    (EVerLoopBound, "E-VER-LOOP-BOUND", "06_tcb", "Loop termination measure or iteration bound could not be proved."),
+    (EVerTimeout, "E-VER-TIMEOUT", "06_tcb", "Verification solver exceeded deterministic time/fuel budget."),
     (EVerWallclockBanned, "E-VER-WALLCLOCK-BANNED", "06_tcb", "Wall-clock syscall banned in Wall-2 verifier."),
     (EVisExportCollision, "E-VIS-EXPORT-COLLISION", "02_visibility", "Duplicate or colliding public export symbol in package facade."),
     (EVisFacadeNonExport, "E-VIS-FACADE-NON-EXPORT", "02_visibility", "`lib.gift`/`workspace.gift` facade re-exports non-public item."),
@@ -204,8 +232,13 @@ define_diag_codes! {
     (EZoneBoundary, "E-ZONE-BOUNDARY", "02_zones", "Illegal cross-zone call or effect escalation (Zone A/B/C)."),
     (EZoneCaptureViolation, "E-ZONE-CAPTURE-VIOLATION", "02_zones", "Zone A closure/region captures disallowed Zone B/C handle."),
     (EZonePtrintForbidden, "E-ZONE-PTRINT-FORBIDDEN", "02_zones", "Pointer-to-integer cast (`ptr2int`) forbidden outside Zone C."),
+    (WDeadCode, "W-DEAD-CODE", "02_types", "Unreachable or dead code detected after control-flow termination."),
     (WDecideAmbiguous, "W-DECIDE-AMBIGUOUS", "04_decide", "Non-strict `decide` encountered ambiguous solution."),
+    (WLiftFloatToDecimal, "W-LIFT-FLOAT-TO-DECIMAL", "02_types", "Floating-point literal implicitly lifted to exact Decimal representation."),
     (WMemFalseSharing, "W-MEM-FALSE-SHARING", "03_memory", "Adjacent atomic/mutable fields may suffer cache-line false sharing."),
+    (WMonoQuota, "W-MONO-QUOTA", "02_mono", "Monomorphization specialization count approaching configured quota."),
+    (WOwnLayoutWidened, "W-OWN-LAYOUT-WIDENED", "03_memory", "Struct or enum memory layout widened due to alignment or ownership padding."),
+    (WPatRedundant, "W-PAT-REDUNDANT", "02_types", "Match arm or pattern is unreachable/redundant."),
     (WSecTerminationChannel, "W-SEC-TERMINATION-CHANNEL", "05_ct", "Potential secret-dependent termination channel."),
 }
 
@@ -250,66 +283,61 @@ fn normalize_code_prefix(raw: &str) -> String {
 }
 
 const LEGACY_GROUPS: &[(DiagCode, &[&str])] = &[
-    (DiagCode::ECapNoCodec, &["E-CAP-BUDGET-EXCEEDED"]),
-    (
-        DiagCode::EEffLinearMultishot,
-        &[
-            "E-EFF-CAPABILITY-MISSING",
-            "E-EFF-CLOSURE-ESCAPE",
-            "E-EFF-CORE-M0-IMPURE",
-            "E-EFF-CPS-IN-NONCPS",
-            "E-EFF-LEASE-ESCAPE",
-            "E-EFF-ROW-MISMATCH",
-            "E-EFF-UNDECLARED",
-            "E-EFF-UNHANDLED-EFFECT",
-        ],
-    ),
+    // 01_lexer: exact lexical error routing (0 collapse into syntax)
     (
         DiagCode::ELexBidi,
+        &["E-LEX-BIDI-CONTROL", "E-SYN-BIDI-TROJAN"],
+    ),
+    (DiagCode::ELexNoAt, &["E-LEX-FORBIDDEN-AT"]),
+    (
+        DiagCode::ELexNoBlockComment,
+        &["E-SYN-FORBIDDEN-BLOCK-COMMENT"],
+    ),
+    (DiagCode::ELexNoOptChain, &["E-SYN-FORBIDDEN-OPT-CHAIN"]),
+    (
+        DiagCode::ELexNoSemi,
+        &["E-SYN-FORBIDDEN-SEMICOLON", "E-SYN-NO-SEMICOLON"],
+    ),
+    (
+        DiagCode::ELexInvalidIdent,
         &[
-            "E-LEX-BIDI-CONTROL",
-            "E-LEX-DEDENT-UNDERFLOW",
-            "E-LEX-FORBIDDEN-AT",
-            "E-LEX-INPUT-TOO-LARGE",
-            "E-LEX-INVALID-EXPONENT",
             "E-LEX-INVALID-IDENT",
-            "E-LEX-INVALID-RADIX-LIT",
             "E-LEX-NO-FN-KW",
             "E-LEX-NO-MANUAL-BITWIDTH",
             "E-LEX-NO-MODULE-KW",
             "E-LEX-NON-ASCII-IDENT",
         ],
     ),
-    (DiagCode::EMemAtomicZone, &["E-MEM-STACK-OVERFLOW"]),
     (
-        DiagCode::EVisLeak,
-        &["E-MOD-WILDCARD-IMPORT-FORBIDDEN", "E-VIS-ESCAPE"],
-    ),
-    (DiagCode::EObsSecretLeak, &["E-OBS-UNBOUNDED-CARDINALITY"]),
-    (
-        DiagCode::EPkgCapEscape,
-        &["E-PKG-CYCLIC-DEPENDENCY", "E-PKG-DIAMOND-CONFLICT"],
-    ),
-    (
-        DiagCode::ESecExposeCps,
+        DiagCode::ELexInvalidLiteral,
         &[
-            "E-SEC-FIREWALL-AUDIT-MISSING",
-            "E-SEC-SECRET-IN-INTERP",
-            "E-SEC-SECRET-LEAKAGE",
-            "E-SEC-TAINT-UNVALIDATED-INGRESS",
-            "E-SEC-ZONE-C-DEADLINE-EXCEEDED",
-            "E-SEC-ZONE-C-FFI-IN-ZONE-A",
-            "E-SEC-ZONE-C-FUEL-EXHAUSTED",
-            "E-SEC-ZONE-C-PANIC-CONTAINED",
+            "E-LEX-DEDENT-UNDERFLOW",
+            "E-LEX-INPUT-TOO-LARGE",
+            "E-LEX-INVALID-EXPONENT",
+            "E-LEX-INVALID-RADIX-LIT",
+            "E-SYN-LEX-INVALID-ESCAPE",
+            "E-SYN-LEX-UNEXPECTED-CHAR",
+            "E-SYN-LEX-UNTERMINATED-COMMENT",
+            "E-SYN-LEX-UNTERMINATED-STRING",
         ],
     ),
+    // 01_syntax: orthogonal parser/syntax categories
     (
-        DiagCode::ESynChainAssign,
+        DiagCode::ESynLoopCtrlOutside,
+        &["E-SYN-LOOP-CTRL-OUTSIDE-LOOP"],
+    ),
+    (
+        DiagCode::ESynWildcardImport,
+        &["E-MOD-WILDCARD-IMPORT-FORBIDDEN"],
+    ),
+    (
+        DiagCode::ESynMaxDepth,
+        &["E-SYN-MAX-DEPTH", "E-SYN-STREAM-SAFE-OVERFLOW"],
+    ),
+    (
+        DiagCode::ESynExpectedItem,
         &[
-            "E-SYN-BIDI-TROJAN",
             "E-SYN-BLOCK-BRACE-ONLY",
-            "E-SYN-BOM",
-            "E-SYN-CHAINED-COMPARISON",
             "E-SYN-CTOR-REQUIRES-PARENS",
             "E-SYN-DUP-FIELD",
             "E-SYN-EXPECTED-EXPR",
@@ -318,33 +346,41 @@ const LEGACY_GROUPS: &[(DiagCode, &[&str])] = &[
             "E-SYN-EXPECTED-PATTERN",
             "E-SYN-EXPECTED-TYPE",
             "E-SYN-FOR-IN",
-            "E-SYN-FORBIDDEN-BLOCK-COMMENT",
-            "E-SYN-FORBIDDEN-OPT-CHAIN",
-            "E-SYN-FORBIDDEN-SEMICOLON",
-            "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
             "E-SYN-INVALID-NAMED-ARG",
-            "E-SYN-INVALID-UTF8",
-            "E-SYN-LEX-INVALID-ESCAPE",
-            "E-SYN-LEX-UNEXPECTED-CHAR",
-            "E-SYN-LEX-UNTERMINATED-COMMENT",
-            "E-SYN-LEX-UNTERMINATED-STRING",
-            "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
-            "E-SYN-MAX-DEPTH",
             "E-SYN-MIXED-BLOCK-MODE",
-            "E-SYN-MULTI-PLACEHOLDER",
-            "E-SYN-NO-SEMICOLON",
-            "E-SYN-NON-NFC",
-            "E-SYN-STREAM-SAFE-OVERFLOW",
-            "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
-            "E-SYN-UNEXPECTED-TOKEN",
             "E-SYN-UNIT-BODY",
         ],
     ),
     (
+        DiagCode::ESynUnexpectedToken,
+        &[
+            "E-SYN-BOM",
+            "E-SYN-CHAINED-COMPARISON",
+            "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
+            "E-SYN-INVALID-UTF8",
+            "E-SYN-MULTI-PLACEHOLDER",
+            "E-SYN-NON-NFC",
+            "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
+            "E-SYN-UNEXPECTED-TOKEN",
+        ],
+    ),
+    // 02_types / 02_visibility / 02_zones
+    (DiagCode::ECapBudgetExceeded, &["E-CAP-BUDGET-EXCEEDED"]),
+    (
         DiagCode::ETypAmbiguous,
         &[
             "E-TYP-AMBIGUOUS-DOT-VARIANT",
-            "E-TYP-ARG-ARITY",
+            "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+            "E-TYP-UNSUPPORTED-DECL-FEATURE",
+        ],
+    ),
+    (
+        DiagCode::ETypArityMismatch,
+        &["E-TYP-ARG-ARITY", "E-TYP-MISSING-UNIT"],
+    ),
+    (
+        DiagCode::ETypMismatch,
+        &[
             "E-TYP-ARG-MISMATCH",
             "E-TYP-CHECK-ELSE-NOT-NEVER",
             "E-TYP-COND-NOT-BOOL",
@@ -352,76 +388,189 @@ const LEGACY_GROUPS: &[(DiagCode, &[&str])] = &[
             "E-TYP-GUARD-NOT-BOOL",
             "E-TYP-LET-MISMATCH",
             "E-TYP-MATCH-ARM-MISMATCH",
-            "E-TYP-MISSING-FIELD",
-            "E-TYP-MISSING-UNIT",
-            "E-TYP-NO-RUNTIME-TYPE-INSPECT",
-            "E-TYP-NON-EXHAUSTIVE",
-            "E-TYP-NON-EXHAUSTIVE-MATCH",
             "E-TYP-OR-PAT-BINDING-MISMATCH",
-            "E-TYP-REDUNDANT-ARM",
             "E-TYP-RET-MISMATCH",
             "E-TYP-SLOT-ASSIGN-MISMATCH",
             "E-TYP-SLOT-INIT-MISMATCH",
             "E-TYP-SLOT-NON-NUMERIC",
             "E-TYP-SLOT-OP-MISMATCH",
             "E-TYP-STALE-AFTER-SUSPEND",
-            "E-TYP-UNKNOWN-IDENT",
-            "E-TYP-UNKNOWN-METHOD",
-            "E-TYP-UNSUPPORTED-DECL-FEATURE",
             "E-TYP-WHEN-BRANCH-MISMATCH",
             "E-TYP-WHEN-MISSING-ELSE",
+        ],
+    ),
+    (DiagCode::ETypMissingField, &["E-TYP-MISSING-FIELD"]),
+    (
+        DiagCode::ETypNonExhaustive,
+        &["E-TYP-NON-EXHAUSTIVE", "E-TYP-NON-EXHAUSTIVE-MATCH"],
+    ),
+    (
+        DiagCode::ETypUnknownIdent,
+        &["E-TYP-UNKNOWN-IDENT", "E-TYP-UNKNOWN-METHOD"],
+    ),
+    (
+        DiagCode::WPatRedundant,
+        &["E-TYP-REDUNDANT-ARM", "W-PAT-REDUNDANT"],
+    ),
+    (
+        DiagCode::EZoneBoundary,
+        &[
             "E-TYP-ZONE-A-FLOAT",
+            "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+            "E-SEC-ZONE-C-PANIC-CONTAINED",
         ],
     ),
     (
-        DiagCode::EVerLaunder,
+        DiagCode::ETimeWallInDeadline,
+        &["E-SEC-ZONE-C-DEADLINE-EXCEEDED"],
+    ),
+    (DiagCode::EVisLeak, &["E-VIS-ESCAPE"]),
+    // 02_effects
+    (
+        DiagCode::EEffUndeclared,
         &[
-            "E-VER-COUNTEREXAMPLE-FOUND",
+            "E-EFF-CAPABILITY-MISSING",
+            "E-EFF-UNDECLARED",
+            "E-EFF-UNHANDLED-EFFECT",
+        ],
+    ),
+    (
+        DiagCode::EEffCpsInNoncps,
+        &[
+            "E-EFF-CLOSURE-ESCAPE",
+            "E-EFF-CPS-IN-NONCPS",
+            "E-EFF-LEASE-ESCAPE",
+        ],
+    ),
+    (
+        DiagCode::EEffRowMismatch,
+        &["E-EFF-CORE-M0-IMPURE", "E-EFF-ROW-MISMATCH"],
+    ),
+    // 02_secret / 05_obs
+    (
+        DiagCode::EObsUnboundedCardinality,
+        &["E-OBS-UNBOUNDED-CARDINALITY"],
+    ),
+    (
+        DiagCode::ESecSecretLeakage,
+        &[
+            "E-SEC-FIREWALL-AUDIT-MISSING",
+            "E-SEC-SECRET-IN-INTERP",
+            "E-SEC-SECRET-LEAKAGE",
+        ],
+    ),
+    (
+        DiagCode::ESecTaintUnvalidatedIngress,
+        &["E-SEC-TAINT-UNVALIDATED-INGRESS"],
+    ),
+    // 03_memory
+    (DiagCode::EMemStackBound, &["E-MEM-STACK-OVERFLOW"]),
+    (DiagCode::WOwnLayoutWidened, &["W-OWN-LAYOUT-WIDENED"]),
+    // 06_tcb (verification)
+    (
+        DiagCode::EDecideFuelExhausted,
+        &["E-SEC-ZONE-C-FUEL-EXHAUSTED"],
+    ),
+    (
+        DiagCode::EVerCounterexample,
+        &["E-VER-COUNTEREXAMPLE-FOUND"],
+    ),
+    (
+        DiagCode::EVerIndexUnproved,
+        &[
             "E-VER-INDEX-UNPROVED",
             "E-VER-INVARIANT-BROKEN-AT-CALL",
+            "E-VER-NONLINEAR-UNPROVED",
+        ],
+    ),
+    (
+        DiagCode::EVerLoopBound,
+        &[
             "E-VER-LOOP-BOUND-EXCEEDED",
             "E-VER-LOOP-NON-TERMINATING",
             "E-VER-MEASURE-NOT-DECREASING",
-            "E-VER-NONLINEAR-UNPROVED",
-            "E-VER-PROOF-LAUNDERING",
-            "E-VER-PROOF-TIMEOUT",
             "E-VER-UNBOUNDED-FOR",
-            "E-VER-WALL2-REJECTED",
         ],
     ),
+    (DiagCode::EVerTimeout, &["E-VER-PROOF-TIMEOUT"]),
     (
-        DiagCode::WDecideAmbiguous,
-        &[
-            "W-DEAD-CODE",
-            "W-LIFT-FLOAT-TO-DECIMAL",
-            "W-MONO-QUOTA-FN",
-            "W-MONO-QUOTA-TOTAL",
-            "W-OWN-LAYOUT-WIDENED",
-            "W-PAT-REDUNDANT",
-        ],
+        DiagCode::EVerLaunder,
+        &["E-VER-PROOF-LAUNDERING", "E-VER-WALL2-REJECTED"],
+    ),
+    // 08_pkg / 02_modules
+    (DiagCode::EModPkgCycle, &["E-PKG-CYCLIC-DEPENDENCY"]),
+    (DiagCode::EPkgDiamondConflict, &["E-PKG-DIAMOND-CONFLICT"]),
+    // Warnings
+    (DiagCode::WDeadCode, &["W-DEAD-CODE"]),
+    (DiagCode::WLiftFloatToDecimal, &["W-LIFT-FLOAT-TO-DECIMAL"]),
+    (
+        DiagCode::WMonoQuota,
+        &["W-MONO-QUOTA-FN", "W-MONO-QUOTA-TOTAL"],
     ),
 ];
 
-fn lookup_mapped_legacy(code: &str) -> Option<DiagCode> {
-    LEGACY_GROUPS
-        .iter()
-        .find_map(|&(target, codes)| codes.contains(&code).then_some(target))
+/// Lossless result of mapping a legacy or canonical diagnostic code string.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct CrosswalkMapping {
+    /// Target canonical Gift Core v1.0 [`DiagCode`].
+    pub canonical: DiagCode,
+    /// Original normalized code string preserved for SARIF `properties.legacySubcode`.
+    pub legacy_subcode: &'static str,
+    /// `true` when `legacy_subcode` is an exact canonical match (1:1).
+    pub exact: bool,
+}
+
+fn lookup_mapped_legacy_entry(code: &str) -> Option<(DiagCode, &'static str)> {
+    LEGACY_GROUPS.iter().find_map(|&(target, codes)| {
+        codes
+            .iter()
+            .find(|&&entry| entry == code)
+            .map(|&entry| (target, entry))
+    })
+}
+
+/// Lossless legacy diagnostic crosswalk returning both the canonical [`DiagCode`] and
+/// the preserved legacy subcode for SARIF / `--llm-compact` reporting.
+#[must_use]
+pub fn legacy_crosswalk_detailed(legacy_code: &str) -> Option<CrosswalkMapping> {
+    if let Some(canonical) = DiagCode::from_code_str(legacy_code) {
+        return Some(CrosswalkMapping {
+            canonical,
+            legacy_subcode: canonical.code_str(),
+            exact: true,
+        });
+    }
+    if let Some((canonical, sub)) = lookup_mapped_legacy_entry(legacy_code) {
+        return Some(CrosswalkMapping {
+            canonical,
+            legacy_subcode: sub,
+            exact: canonical.code_str() == sub,
+        });
+    }
+    let normalized = normalize_code_prefix(legacy_code);
+    if let Some(canonical) = DiagCode::from_code_str(&normalized) {
+        return Some(CrosswalkMapping {
+            canonical,
+            legacy_subcode: canonical.code_str(),
+            exact: true,
+        });
+    }
+    lookup_mapped_legacy_entry(&normalized).map(|(canonical, sub)| CrosswalkMapping {
+        canonical,
+        legacy_subcode: sub,
+        exact: canonical.code_str() == sub,
+    })
 }
 
 /// Maps a legacy (231-code) or prefix-normalized diagnostic code to its canonical
 /// Gift Core v1.0 [`DiagCode`] per `repo_diagnostics_crosswalk.json`.
 ///
-/// - Canonical v1 codes (including the 3 `DIRECT_MATCH` codes) resolve directly.
-/// - All 111 `MAPPED_TO_V1` legacy codes resolve to their target v1 [`DiagCode`].
+/// - Canonical v1 codes resolve directly (`1:1`).
+/// - All `MAPPED_TO_V1` legacy codes resolve to their orthogonal v1 [`DiagCode`].
 /// - Retired legacy codes (`RETIRED_LEGACY`) and unknown codes return `None`.
 #[must_use]
 pub fn legacy_crosswalk(legacy_code: &str) -> Option<DiagCode> {
-    DiagCode::from_code_str(legacy_code)
-        .or_else(|| lookup_mapped_legacy(legacy_code))
-        .or_else(|| {
-            let normalized = normalize_code_prefix(legacy_code);
-            DiagCode::from_code_str(&normalized).or_else(|| lookup_mapped_legacy(&normalized))
-        })
+    legacy_crosswalk_detailed(legacy_code).map(|m| m.canonical)
 }
 
 /// Structured compiler/verifier diagnostic anchored to a file-qualified [`Span`].
@@ -746,170 +895,5 @@ pub fn to_sarif_json(diagnostics: &[Diagnostic], line_index: &LineIndex) -> Stri
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::*;
-    use crate::span::{DebugSpan, FileId};
-
-    #[test]
-    fn exact_98_codes_unique_and_roundtrip() {
-        assert_eq!(DiagCode::ALL.len(), 98);
-
-        let mut seen = HashSet::new();
-        let mut errors = 0usize;
-        let mut warnings = 0usize;
-
-        for &code in &DiagCode::ALL {
-            let s = code.code_str();
-            assert!(!s.is_empty());
-            assert_eq!(code.as_str(), s);
-            assert!(seen.insert(s), "duplicate code string: {s}");
-            assert_eq!(DiagCode::from_code_str(s), Some(code));
-            assert!(!code.category().is_empty());
-            assert!(!code.summary().is_empty());
-            match code.default_severity() {
-                DiagSeverity::Error => errors += 1,
-                DiagSeverity::Warning => warnings += 1,
-                DiagSeverity::Note => panic!("unexpected Note default severity"),
-            }
-        }
-
-        assert_eq!(seen.len(), 98);
-        assert_eq!(errors, 95);
-        assert_eq!(warnings, 3);
-        assert_eq!(DiagCode::from_code_str("E-DOES-NOT-EXIST"), None);
-    }
-
-    #[test]
-    fn legacy_crosswalk_and_prefix_normalization() {
-        const CASES: &[(&str, Option<DiagCode>)] = &[
-            // Direct matches (3)
-            ("E-LEX-BIDI", Some(DiagCode::ELexBidi)),
-            ("E-LEX-NO-BLOCK-COMMENT", Some(DiagCode::ELexNoBlockComment)),
-            ("E-TYP-POLY-RECURSION", Some(DiagCode::ETypPolyRecursion)),
-            // MAPPED_TO_V1 spot checks across subsystems
-            ("E-CAP-BUDGET-EXCEEDED", Some(DiagCode::ECapNoCodec)),
-            ("E-EFF-ROW-MISMATCH", Some(DiagCode::EEffLinearMultishot)),
-            ("E-MEM-STACK-OVERFLOW", Some(DiagCode::EMemAtomicZone)),
-            ("E-MOD-WILDCARD-IMPORT-FORBIDDEN", Some(DiagCode::EVisLeak)),
-            ("E-PKG-DIAMOND-CONFLICT", Some(DiagCode::EPkgCapEscape)),
-            ("E-SEC-ZONE-C-FFI-IN-ZONE-A", Some(DiagCode::ESecExposeCps)),
-            ("E-SYN-FORBIDDEN-SEMICOLON", Some(DiagCode::ESynChainAssign)),
-            ("E-TYP-NON-EXHAUSTIVE-MATCH", Some(DiagCode::ETypAmbiguous)),
-            ("E-VER-PROOF-LAUNDERING", Some(DiagCode::EVerLaunder)),
-            ("E-VIS-ESCAPE", Some(DiagCode::EVisLeak)),
-            ("W-DEAD-CODE", Some(DiagCode::WDecideAmbiguous)),
-            // Prefix & case/underscore normalization
-            ("  gift-e_lex_bidi  ", Some(DiagCode::ELexBidi)),
-            ("ERR-ZONE-BOUNDARY", Some(DiagCode::EZoneBoundary)),
-            ("WARN-MEM-FALSE-SHARING", Some(DiagCode::WMemFalseSharing)),
-            ("E-TYPE-AMBIGUOUS", Some(DiagCode::ETypAmbiguous)),
-            ("E-ZON-BOUNDARY", Some(DiagCode::EZoneBoundary)),
-            ("GIFT-E-CAP-BUDGET-EXCEEDED", Some(DiagCode::ECapNoCodec)),
-            // Retired legacy codes return None
-            ("E-CHK-TYPE-MISMATCH", None),
-            ("E-SSOT-LEAN-001", None),
-            ("E-UNKNOWN-CODE", None),
-        ];
-        for &(input, expected) in CASES {
-            assert_eq!(legacy_crosswalk(input), expected, "input: {input}");
-        }
-    }
-
-    #[test]
-    fn diagnostic_bag_operations_and_sorting() {
-        let mut bag = DiagnosticBag::new();
-        assert!(bag.is_empty());
-        assert!(!bag.has_errors());
-
-        let s1 = Span::new(FileId(1), 20, 25).expect("valid span");
-        let s0 = DebugSpan::new(0, 8).expect("valid span");
-
-        bag.push(
-            Diagnostic::new(DiagCode::WMemFalseSharing, s1, "possible false sharing")
-                .with_note("align fields to 64B cache line")
-                .with_fix_hint("insert padding field"),
-        );
-        assert!(!bag.has_errors());
-        assert_eq!(bag.warning_count(), 1);
-        assert_eq!(bag.error_count(), 0);
-
-        bag.emit(
-            DiagCode::ELexDoubleUnderscore,
-            s0,
-            "double underscore identifier is reserved",
-        );
-        assert!(bag.has_errors());
-        assert_eq!(bag.len(), 2);
-        assert_eq!(bag.error_count(), 1);
-        assert_eq!(bag.warning_count(), 1);
-
-        bag.sort_deterministic();
-        assert_eq!(bag.as_slice()[0].code, DiagCode::ELexDoubleUnderscore);
-        assert_eq!(bag.as_slice()[1].code, DiagCode::WMemFalseSharing);
-    }
-
-    #[test]
-    fn sarif_2_1_0_serialization_escaping_and_determinism() {
-        let src = "let a = \"hi\"\nlet 😀 = __bad\n";
-        let line_index = LineIndex::with_uri(src, "src/example.gift");
-
-        // "__bad" on line 1 starts after "let 😀 = " (4 + 4 + 3 = 11 bytes from line 1 start 13 => 24..29)
-        let bad_start = src.find("__bad").expect("found __bad") as u32;
-        let bad_end = bad_start + 5;
-        let span1 = Span::new(FileId(0), bad_start, bad_end).expect("valid span");
-        let span2 = Span::new(FileId(0), 0, 3).expect("valid span");
-
-        let d1 = Diagnostic::new(
-            DiagCode::ELexDoubleUnderscore,
-            span1,
-            "reserved \"__bad\" path\\name\nwith\ttab\u{07}bell",
-        )
-        .with_note("note 1: avoid `__*`")
-        .with_fix_hint("rename to `bad`");
-        let d2 = Diagnostic::warning(DiagCode::WMemFalseSharing, span2, "cache-line sharing");
-        let d3 = Diagnostic::new(DiagCode::ELexDoubleUnderscore, span1, "duplicate rule id");
-
-        let sarif_a = to_sarif_json(&[d1.clone(), d2.clone(), d3.clone()], &line_index);
-        let sarif_b = to_sarif_json(&[d1, d2, d3], &line_index);
-
-        assert_eq!(sarif_a, sarif_b);
-
-        const EXPECTED_SUBSTRINGS: &[&str] = &[
-            "\"version\":\"2.1.0\"",
-            "\"$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\"",
-            "\"uri\":\"src/example.gift\"",
-            "reserved \\\"__bad\\\" path\\\\name\\nwith\\ttab\\u0007bell",
-            // 1-based line 2, UTF-16 column: "let " (4) + "😀" (2) + " = " (3) = 9 -> 1-based col 10
-            "\"startLine\":2,\"startColumn\":10,\"endLine\":2,\"endColumn\":15",
-            "\"notes\":[\"note 1: avoid `__*`\"]",
-            "\"fixHint\":\"rename to `bad`\"",
-        ];
-        for &needle in EXPECTED_SUBSTRINGS {
-            assert!(
-                sarif_a.contains(needle),
-                "missing SARIF substring: {needle}"
-            );
-        }
-
-        // Deduplicated rules: E-LEX-DOUBLE-UNDERSCORE appears once in rules (id field)
-        assert_eq!(
-            sarif_a
-                .matches("\"id\":\"E-LEX-DOUBLE-UNDERSCORE\"")
-                .count(),
-            1
-        );
-        assert_eq!(sarif_a.matches("\"id\":\"W-MEM-FALSE-SHARING\"").count(), 1);
-        assert_eq!(
-            sarif_a
-                .matches("\"ruleId\":\"E-LEX-DOUBLE-UNDERSCORE\"")
-                .count(),
-            2
-        );
-
-        let empty = to_sarif_json(&[], &line_index);
-        assert!(empty.contains("\"rules\":[]"));
-        assert!(empty.contains("\"results\":[]"));
-    }
-}
+#[path = "diag_tests.rs"]
+mod tests;

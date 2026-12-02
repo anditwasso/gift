@@ -44,11 +44,13 @@ pub enum FrameKind {
 }
 
 impl FrameKind {
+    /// Returns the canonical `u16` wire discriminant for `self`.
     #[must_use]
     pub const fn to_u16(self) -> u16 {
         self as u16
     }
 
+    /// Decodes a `FrameKind` from its raw `u16` wire discriminant.
     #[must_use]
     pub const fn from_u16(raw: u16) -> Option<Self> {
         match raw {
@@ -179,8 +181,61 @@ fn compute_frame_checksum(header_and_payload: &[u8]) -> [u8; 32] {
     sha256(&preimage)
 }
 
-/// Encode a single `FlightRecordFrame` into its canonical `GFTREC01` binary representation,
+fn read_u16_le(bytes: &[u8], start: usize) -> Result<u16, FlightRecordError> {
+    let slice = bytes
+        .get(start..start + 2)
+        .ok_or(FlightRecordError::TruncatedHeader {
+            expected: GFTREC01_HEADER_LEN,
+            actual: bytes.len(),
+        })?;
+    let arr: [u8; 2] = slice
+        .try_into()
+        .map_err(|_| FlightRecordError::TruncatedHeader {
+            expected: GFTREC01_HEADER_LEN,
+            actual: bytes.len(),
+        })?;
+    Ok(u16::from_le_bytes(arr))
+}
+
+fn read_u32_le(bytes: &[u8], start: usize) -> Result<u32, FlightRecordError> {
+    let slice = bytes
+        .get(start..start + 4)
+        .ok_or(FlightRecordError::TruncatedHeader {
+            expected: GFTREC01_HEADER_LEN,
+            actual: bytes.len(),
+        })?;
+    let arr: [u8; 4] = slice
+        .try_into()
+        .map_err(|_| FlightRecordError::TruncatedHeader {
+            expected: GFTREC01_HEADER_LEN,
+            actual: bytes.len(),
+        })?;
+    Ok(u32::from_le_bytes(arr))
+}
+
+fn read_u64_le(bytes: &[u8], start: usize) -> Result<u64, FlightRecordError> {
+    let slice = bytes
+        .get(start..start + 8)
+        .ok_or(FlightRecordError::TruncatedHeader {
+            expected: GFTREC01_HEADER_LEN,
+            actual: bytes.len(),
+        })?;
+    let arr: [u8; 8] = slice
+        .try_into()
+        .map_err(|_| FlightRecordError::TruncatedHeader {
+            expected: GFTREC01_HEADER_LEN,
+            actual: bytes.len(),
+        })?;
+    Ok(u64::from_le_bytes(arr))
+}
+
+/// Encodes a single `FlightRecordFrame` into its canonical `GFTREC01` binary representation,
 /// returning `(encoded_bytes, checksum)`.
+///
+/// # Errors
+///
+/// Returns [`FlightRecordError::PayloadTooLarge`] if `frame.payload.len()` exceeds
+/// [`MAX_FRAME_PAYLOAD_BYTES`] or `u32::MAX`.
 pub fn encode_frame(frame: &FlightRecordFrame) -> Result<(Vec<u8>, [u8; 32]), FlightRecordError> {
     if frame.payload.len() > MAX_FRAME_PAYLOAD_BYTES {
         return Err(FlightRecordError::PayloadTooLarge {
@@ -219,27 +274,42 @@ fn decode_prefix_frame(bytes: &[u8]) -> Result<(DecodedFlightFrame, usize), Flig
     }
 
     let mut magic = [0u8; 8];
-    magic.copy_from_slice(&bytes[0..8]);
+    let magic_slice = bytes.get(0..8).ok_or(FlightRecordError::TruncatedHeader {
+        expected: GFTREC01_HEADER_LEN,
+        actual: bytes.len(),
+    })?;
+    magic.copy_from_slice(magic_slice);
     if magic != GFTREC01_MAGIC {
         return Err(FlightRecordError::InvalidMagic(magic));
     }
 
-    let version = u16::from_le_bytes([bytes[8], bytes[9]]);
+    let version = read_u16_le(bytes, 8)?;
     if version != GFTREC01_VERSION {
         return Err(FlightRecordError::UnsupportedVersion(version));
     }
 
-    let raw_kind = u16::from_le_bytes([bytes[10], bytes[11]]);
+    let raw_kind = read_u16_le(bytes, 10)?;
     let kind =
         FrameKind::from_u16(raw_kind).ok_or(FlightRecordError::UnknownFrameKind(raw_kind))?;
 
-    let seq = u64::from_le_bytes(bytes[12..20].try_into().expect("8-byte slice"));
-    let logical_tick = u64::from_le_bytes(bytes[20..28].try_into().expect("8-byte slice"));
-    let fuel_remaining = u64::from_le_bytes(bytes[28..36].try_into().expect("8-byte slice"));
+    let seq = read_u64_le(bytes, 12)?;
+    let logical_tick = read_u64_le(bytes, 20)?;
+    let fuel_remaining = read_u64_le(bytes, 28)?;
     let mut prev_frame_hash = [0u8; 32];
-    prev_frame_hash.copy_from_slice(&bytes[36..68]);
+    let prev_slice = bytes
+        .get(36..68)
+        .ok_or(FlightRecordError::TruncatedHeader {
+            expected: GFTREC01_HEADER_LEN,
+            actual: bytes.len(),
+        })?;
+    prev_frame_hash.copy_from_slice(prev_slice);
 
-    let payload_len = u32::from_le_bytes([bytes[68], bytes[69], bytes[70], bytes[71]]) as usize;
+    let payload_len_u32 = read_u32_le(bytes, 68)?;
+    let payload_len =
+        usize::try_from(payload_len_u32).map_err(|_| FlightRecordError::PayloadTooLarge {
+            len: usize::MAX,
+            max: MAX_FRAME_PAYLOAD_BYTES,
+        })?;
     if payload_len > MAX_FRAME_PAYLOAD_BYTES {
         return Err(FlightRecordError::PayloadTooLarge {
             len: payload_len,
@@ -261,16 +331,22 @@ fn decode_prefix_frame(bytes: &[u8]) -> Result<(DecodedFlightFrame, usize), Flig
         },
     )?;
 
-    if bytes.len() < total_len {
-        return Err(FlightRecordError::TruncatedFrame {
+    let body_and_header = bytes
+        .get(..payload_end)
+        .ok_or(FlightRecordError::TruncatedFrame {
             expected_total: total_len,
             actual: bytes.len(),
-        });
-    }
-
+        })?;
+    let checksum_slice =
+        bytes
+            .get(payload_end..total_len)
+            .ok_or(FlightRecordError::TruncatedFrame {
+                expected_total: total_len,
+                actual: bytes.len(),
+            })?;
     let mut stored_checksum = [0u8; 32];
-    stored_checksum.copy_from_slice(&bytes[payload_end..total_len]);
-    let computed_checksum = compute_frame_checksum(&bytes[..payload_end]);
+    stored_checksum.copy_from_slice(checksum_slice);
+    let computed_checksum = compute_frame_checksum(body_and_header);
     if stored_checksum != computed_checksum {
         return Err(FlightRecordError::ChecksumMismatch {
             expected: computed_checksum,
@@ -278,13 +354,21 @@ fn decode_prefix_frame(bytes: &[u8]) -> Result<(DecodedFlightFrame, usize), Flig
         });
     }
 
+    let payload = bytes
+        .get(GFTREC01_HEADER_LEN..payload_end)
+        .ok_or(FlightRecordError::TruncatedFrame {
+            expected_total: total_len,
+            actual: bytes.len(),
+        })?
+        .to_vec();
+
     let frame = FlightRecordFrame {
         seq,
         logical_tick,
         fuel_remaining,
         kind,
         prev_frame_hash,
-        payload: bytes[GFTREC01_HEADER_LEN..payload_end].to_vec(),
+        payload,
     };
     Ok((
         DecodedFlightFrame {
@@ -295,7 +379,14 @@ fn decode_prefix_frame(bytes: &[u8]) -> Result<(DecodedFlightFrame, usize), Flig
     ))
 }
 
-/// Decode and verify a single `GFTREC01` frame. Rejects truncated, corrupted, or trailing bytes fail-closed.
+/// Decodes and verifies a single `GFTREC01` frame, rejecting truncated, corrupted,
+/// or trailing bytes fail-closed.
+///
+/// # Errors
+///
+/// Returns [`FlightRecordError`] if the header is truncated, magic/version/kind is
+/// invalid, payload exceeds [`MAX_FRAME_PAYLOAD_BYTES`], checksum verification fails,
+/// or unparsed trailing bytes remain after the frame.
 pub fn decode_frame(bytes: &[u8]) -> Result<DecodedFlightFrame, FlightRecordError> {
     let (decoded, consumed) = decode_prefix_frame(bytes)?;
     if consumed != bytes.len() {
@@ -307,8 +398,15 @@ pub fn decode_frame(bytes: &[u8]) -> Result<DecodedFlightFrame, FlightRecordErro
     Ok(decoded)
 }
 
-/// Encode a causally chained stream of `GFTREC01` frames, returning `(stream_bytes, tip_checksum)`.
-/// Automatically enforces monotonic sequence numbers (`0, 1, 2, ...`) and exact `prev_frame_hash` linkage.
+/// Encodes a causally chained stream of `GFTREC01` frames, returning `(stream_bytes, tip_checksum)`.
+///
+/// Enforces monotonic sequence numbers (`0, 1, 2, ...`) and exact `prev_frame_hash` linkage.
+///
+/// # Errors
+///
+/// Returns [`FlightRecordError::NonMonotonicSeq`] if a frame sequence number is out of order,
+/// [`FlightRecordError::ChainBroken`] if `prev_frame_hash` does not match the prior frame's
+/// checksum, or [`FlightRecordError::PayloadTooLarge`] if any frame exceeds [`MAX_FRAME_PAYLOAD_BYTES`].
 pub fn encode_stream(
     frames: &[FlightRecordFrame],
 ) -> Result<(Vec<u8>, [u8; 32]), FlightRecordError> {
@@ -336,16 +434,24 @@ pub fn encode_stream(
     Ok((out, prev_hash))
 }
 
-/// Decode and verify an entire `GFTREC01` stream, checking every frame's checksum,
+/// Decodes and verifies an entire `GFTREC01` stream, checking every frame's checksum,
 /// monotonic sequence numbers, and causal `prev_frame_hash` chain fail-closed.
+///
+/// # Errors
+///
+/// Returns [`FlightRecordError`] if any frame fails header/checksum decoding, sequence
+/// numbers are non-monotonic, or `prev_frame_hash` fails to match the preceding frame.
 pub fn decode_stream(bytes: &[u8]) -> Result<Vec<DecodedFlightFrame>, FlightRecordError> {
     let mut frames = Vec::new();
     let mut offset = 0usize;
     let mut expected_prev = [0u8; 32];
     let mut expected_seq = 0u64;
 
-    while offset < bytes.len() {
-        let (decoded, consumed) = decode_prefix_frame(&bytes[offset..])?;
+    while let Some(rest) = bytes.get(offset..) {
+        if rest.is_empty() {
+            break;
+        }
+        let (decoded, consumed) = decode_prefix_frame(rest)?;
         if decoded.frame.seq != expected_seq {
             return Err(FlightRecordError::NonMonotonicSeq {
                 expected: expected_seq,
@@ -361,7 +467,7 @@ pub fn decode_stream(bytes: &[u8]) -> Result<Vec<DecodedFlightFrame>, FlightReco
         }
         expected_prev = decoded.checksum;
         expected_seq = expected_seq.saturating_add(1);
-        offset += consumed;
+        offset = offset.checked_add(consumed).unwrap_or(bytes.len());
         frames.push(decoded);
     }
 
@@ -376,12 +482,18 @@ pub struct FlightRecorderBuilder {
 }
 
 impl FlightRecorderBuilder {
+    /// Creates an empty [`FlightRecorderBuilder`] initialized at the genesis hash.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Append a new frame linked to the previous frame's SHA-256 checksum.
+    /// Appends a new frame linked to the previous frame's SHA-256 checksum.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FlightRecordError::PayloadTooLarge`] if `payload.len()` exceeds
+    /// [`MAX_FRAME_PAYLOAD_BYTES`].
     pub fn push(
         &mut self,
         kind: FrameKind,
@@ -403,161 +515,22 @@ impl FlightRecorderBuilder {
         Ok(checksum)
     }
 
+    /// Returns the SHA-256 checksum of the most recently appended frame (zeroes if empty).
     #[must_use]
     pub fn tip_hash(&self) -> [u8; 32] {
         self.tip_hash
     }
 
-    /// Finalize into the canonical concatenated `GFTREC01` stream bytes and tip hash.
+    /// Finalizes the recorded frames into canonical `GFTREC01` stream bytes and tip hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FlightRecordError`] if stream serialization or chain validation fails.
     pub fn finish(&self) -> Result<(Vec<u8>, [u8; 32]), FlightRecordError> {
         encode_stream(&self.frames)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_frame() -> FlightRecordFrame {
-        FlightRecordFrame {
-            seq: 0,
-            logical_tick: 42,
-            fuel_remaining: 99_500,
-            kind: FrameKind::Step,
-            prev_frame_hash: [0u8; 32],
-            payload: b"step:op=ADD,dst=r1".to_vec(),
-        }
-    }
-
-    #[test]
-    fn gftrec01_single_frame_encode_decode_is_deterministic() {
-        let frame = sample_frame();
-        let (bytes1, hash1) = encode_frame(&frame).expect("encode succeeds");
-        let (bytes2, hash2) = encode_frame(&frame).expect("encode is deterministic");
-        assert_eq!(bytes1, bytes2);
-        assert_eq!(hash1, hash2);
-        assert_eq!(&bytes1[0..8], &GFTREC01_MAGIC);
-
-        let decoded = decode_frame(&bytes1).expect("decode succeeds");
-        assert_eq!(decoded.frame, frame);
-        assert_eq!(decoded.checksum, hash1);
-    }
-
-    #[test]
-    fn gftrec01_rejects_corrupted_payload_header_checksum_and_truncation() {
-        let (encoded, _) = encode_frame(&sample_frame()).expect("encode");
-
-        // Flip 1 bit in payload
-        let mut tampered_payload = encoded.clone();
-        tampered_payload[GFTREC01_HEADER_LEN] ^= 0x01;
-        assert!(matches!(
-            decode_frame(&tampered_payload),
-            Err(FlightRecordError::ChecksumMismatch { .. })
-        ));
-
-        // Flip 1 bit in fuel_remaining header field
-        let mut tampered_header = encoded.clone();
-        tampered_header[28] ^= 0x80;
-        assert!(matches!(
-            decode_frame(&tampered_header),
-            Err(FlightRecordError::ChecksumMismatch { .. })
-        ));
-
-        // Flip 1 bit in trailing checksum
-        let mut tampered_checksum = encoded.clone();
-        let last = tampered_checksum.len() - 1;
-        tampered_checksum[last] ^= 0xFF;
-        assert!(matches!(
-            decode_frame(&tampered_checksum),
-            Err(FlightRecordError::ChecksumMismatch { .. })
-        ));
-
-        // Truncated header
-        assert!(matches!(
-            decode_frame(&encoded[..16]),
-            Err(FlightRecordError::TruncatedHeader { .. })
-        ));
-
-        // Truncated payload/checksum
-        assert!(matches!(
-            decode_frame(&encoded[..encoded.len() - 5]),
-            Err(FlightRecordError::TruncatedFrame { .. })
-        ));
-
-        // Trailing garbage bytes
-        let mut with_trailing = encoded.clone();
-        with_trailing.push(0xAA);
-        assert!(matches!(
-            decode_frame(&with_trailing),
-            Err(FlightRecordError::TrailingBytes { .. })
-        ));
-
-        // Bad magic
-        let mut bad_magic = encoded.clone();
-        bad_magic[0] = b'X';
-        assert!(matches!(
-            decode_frame(&bad_magic),
-            Err(FlightRecordError::InvalidMagic(_))
-        ));
-
-        // Unsupported version
-        let mut bad_ver = encoded.clone();
-        bad_ver[8] = 99;
-        assert!(matches!(
-            decode_frame(&bad_ver),
-            Err(FlightRecordError::UnsupportedVersion(99))
-        ));
-
-        // Unknown frame kind
-        let mut bad_kind = encoded;
-        bad_kind[10] = 77;
-        assert!(matches!(
-            decode_frame(&bad_kind),
-            Err(FlightRecordError::UnknownFrameKind(77))
-        ));
-    }
-
-    #[test]
-    fn gftrec01_chained_stream_verifies_causal_links_and_rejects_reordering() {
-        let mut builder = FlightRecorderBuilder::new();
-        let h0 = builder
-            .push(FrameKind::Step, 1, 1000, b"init".to_vec())
-            .unwrap();
-        let h1 = builder
-            .push(FrameKind::Effect, 2, 950, b"db.query".to_vec())
-            .unwrap();
-        let h2 = builder
-            .push(FrameKind::Checkpoint, 3, 900, b"snap".to_vec())
-            .unwrap();
-        assert_eq!(builder.tip_hash(), h2);
-
-        let (stream, tip) = builder.finish().unwrap();
-        assert_eq!(tip, h2);
-
-        let decoded = decode_stream(&stream).expect("valid stream");
-        assert_eq!(decoded.len(), 3);
-        assert_eq!(decoded[0].checksum, h0);
-        assert_eq!(decoded[1].frame.prev_frame_hash, h0);
-        assert_eq!(decoded[1].checksum, h1);
-        assert_eq!(decoded[2].frame.prev_frame_hash, h1);
-        assert_eq!(decoded[2].checksum, h2);
-
-        // Truncated stream tail fails closed
-        assert!(matches!(
-            decode_stream(&stream[..stream.len() - 1]),
-            Err(FlightRecordError::TruncatedFrame { .. })
-        ));
-
-        // Broken causal chain fails closed
-        let mut bad_frame1 = decoded[1].frame.clone();
-        bad_frame1.prev_frame_hash = [0xEE; 32];
-        let (f0_bytes, _) = encode_frame(&decoded[0].frame).unwrap();
-        let (f1_bad_bytes, _) = encode_frame(&bad_frame1).unwrap();
-        let mut bad_stream = f0_bytes;
-        bad_stream.extend_from_slice(&f1_bad_bytes);
-        assert!(matches!(
-            decode_stream(&bad_stream),
-            Err(FlightRecordError::ChainBroken { seq: 1, .. })
-        ));
-    }
-}
+#[path = "flight_recorder_tests.rs"]
+mod tests;

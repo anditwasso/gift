@@ -1,0 +1,49 @@
+%% Source: README.md + docs/README.md + spec/00_CONSTITUTION_AND_BOUNDARIES.md + docs/domains/README.md
+flowchart TB
+    ROOT["Repository Entry: README.md &amp; docs/README.md<br/>10-Second Mental Model + Diataxis Navigation"]
+
+    subgraph LEARNING["Diataxis Q1 &amp; Q2: Learning &amp; Task-Oriented Planes"]
+        direction LR
+        TUT["Q1 Tutorials (docs/tutorials/)<br/>QUICKSTART.md · 7 Runnable Showcases<br/>Hands-On First 5 Minutes"]
+        HOW["Q2 How-To Guides (docs/guides/ &amp; docs/how-to/)<br/>Authoring · Codegen &amp; Targets · Testing<br/>Polyglot Migration · Security Ops"]
+    end
+
+    subgraph UNDERSTAND["Diataxis Q3 &amp; Q4: Reference &amp; Explanation Planes"]
+        direction LR
+        REF["Q3 Reference (docs/reference/ &amp; docs/adr/)<br/>CLI Flags · Diagnostics · Glossary (T0-T3)<br/>Toolchain · Threat Model · ADRs"]
+        CON["Q4 Explanations (docs/concepts/ &amp; docs/architecture/)<br/>Selective Control · Verification Matrix<br/>Dual-Wall &amp; Compiler Algebra"]
+    end
+
+    subgraph SPECS["Normative Specifications, RFCs &amp; 10-Industry Domain Atlas"]
+        direction LR
+        SPEC14["14 Normative Specs (spec/)<br/>spec/00..09 Clean Spec Core<br/>+ 4 POPL Formal Semantics Specs"]
+        RFCS["Architecture RFCs (docs/rfcs/ &amp; rfcs/)<br/>RFC-001..RFC-003 Core · RFC-004 &amp; RFC-005<br/>4-Gate Public RFC Process"]
+        DOM["10-Industry Domain Atlas (docs/domains/D01..D10)<br/>Finance · Cloud · Crypto · Embedded · ERP<br/>AI/Sci · Games/DSP · Med · Net/DB · UI/Edge<br/>(+0 Global Keywords · +0 Wall 2 SLOC)"]
+    end
+
+    subgraph SSOT["Machine-Readable Single Sources of Truth (Zero-Drift CI)"]
+        direction LR
+        CARGO["Cargo.toml &amp; BOUNDARY_MANIFEST.json<br/>27-Crate Topology &amp; 15/15 Wall 2 SLOC"]
+        PROOFS["proofs/lean4/ (96 Modules · 1,775 Theorems)<br/>THEOREM_INDEX.md &amp; AxiomCheck (0 sorry)"]
+        DIAG["docs/diagrams/mmd/ (G01-G28)<br/>Automated Syntax &amp; Dual-Theme SVG Gate"]
+    end
+
+    ROOT --> TUT
+    ROOT --> HOW
+    ROOT --> REF
+    ROOT --> CON
+    REF --> SPEC14
+    REF --> RFCS
+    CON --> DOM
+    SPEC14 --> DOM
+    CARGO -. "Verified By CI" .-> SPEC14
+    PROOFS -. "Verified By CI" .-> CON
+    DIAG -. "Embedded Across All Planes" .-> ROOT
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:1.5px
+
+    class ROOT,DIAG,DOM zoneA
+    class TUT,HOW,REF,CON,SPEC14,RFCS zoneB
+    class CARGO,PROOFS zoneC

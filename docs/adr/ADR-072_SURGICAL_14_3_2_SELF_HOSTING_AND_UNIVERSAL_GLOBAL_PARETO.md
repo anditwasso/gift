@@ -158,3 +158,11 @@ $$\forall L : \text{UniversalDesign},\quad \text{Feasible}(L) \longrightarrow \n
 - `[refines]` $\to$ [`docs/MASTER_STATUS_TABLE.md`](../archive/README.md#v01-corpus-disposition)
 - `[verified_by]` $\to$ [`scripts/check_ssot.py`](https://github.com/sec-platform/gift/blob/4867f6f134e48e906ce32a5ea55dd2839e148ad7/scripts/check_ssot.py)
 - `[verified_by]` $\to$ [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)
+
+## 9. MECE Reconciliation Note (Gift Core v1.0 Alignment)
+
+This historical decision record is preserved verbatim for provenance. Its zero-keyword Pareto lock (`14+3+2` baseline refined to `16+4+2`) is reconciled with the current normative **Gift Core v1.0** baseline as follows:
+
+- **Frozen 21-Word LL(1) Surface Grammar**: The active normative surface in [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) locks **21 keywords** (`17` global + `2` contextual `in`/`by` + `2` loop-only `break`/`continue`), promoting `within` into the global reserved set and folding decimal rounding modes into `std.decimal` library types rather than a contextual `round` keyword.
+- **Ten-Industry Zero-Keyword Closure**: [`RFC-004`](../rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md) and [`docs/domains/README.md`](../domains/README.md) demonstrate that all ten MECE computing industries (`D01`–`D10`, spanning finance, cloud/SaaS, cryptography/LangSec, safety-critical embedded, e-commerce/ERP, scientific/AI tensors, games/DSP, healthcare/PHI, telecom/storage, and local-first UI/DevTools) close cleanly with **`+0` global keywords** and **`+0` Wall 2 TCB SLOC**.
+- **MECE Concept Boundary & Honest Proof Tiers**: [`RFC-005`](../rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md) and [`spec/06_VERIFICATION_AND_WALL2_TCB.md`](../../spec/06_VERIFICATION_AND_WALL2_TCB.md) unify the five-plane trust boundary, the `T0..T3` proof-tier ladder (`T1` abstract Lean models distinct from open `T2.5`/`T3` extraction), and the 5-level bounded evidence lattice.

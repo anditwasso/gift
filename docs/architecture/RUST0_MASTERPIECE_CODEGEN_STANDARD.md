@@ -1,10 +1,10 @@
-# Gift 终态 Rust-0 零开销代码生成与 3-Zone 可弹射标准（`RUST0_MASTERPIECE_CODEGEN_STANDARD`）
+# Gift 终态 Rust-0 零开销代码生成与 3-Zone 可弹射标准（Rust-0 Codegen Standard）
 
-> **Normative Plane 3 Architecture Specification** (`GIFT-ARCH-RUST0-CODEGEN-STD-2026` · `v0.2.0` Star-11 · ISO 42010 / RFC 2119) — Specifies `crates/gift-codegen/src/rust0_masterpiece.rs` 9-pass Rust-0 lowering, `'a`-free borrow elimination, the **`R01`–`R16` `10,000 bps` audit contract**, and 3-zone acyclic workspace ejection (`giftc eject`). Paired with [Clean Spec §05](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md), [`MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md`](MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md), [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md), [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md), [`Gift65`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean), and [`range_cert.rs`](../../crates/gift-verify/src/range_cert.rs).
+> **Normative Plane 3 Architecture Specification** (`GIFT-ARCH-RUST0-CODEGEN-STD-2026` · `v0.2.0` 27-Crate Workspace · ISO 42010 / RFC 2119) — Specifies `crates/gift-codegen/src/rust0_masterpiece.rs` 9-pass Rust-0 lowering, `'a`-free borrow elimination, the **`R01`–`R16` `10,000 bps` audit contract**, and 3-zone acyclic workspace ejection (`giftc eject`). Paired with [Clean Spec §05](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md), [`MULTI_TARGET_CODEGEN_STANDARD.md`](MULTI_TARGET_CODEGEN_STANDARD.md), [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md), [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md), [`docs/domains/README.md`](../domains/README.md), [`Gift65`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean), and [`range_cert.rs`](../../crates/gift-verify/src/range_cert.rs).
 
 ## 1. 设计原则与四条不可妥协红线
 
-Gift Clean Spec v1.0（21 词表面语法）经 `gift-syntax` → `gift-ir`（128-bit `UpqModule` + 优化管线）→ `gift-typeck` / `gift-mem` / `gift-effect` / `gift-verify` 后，经 `emit_single_crate_rust0`（`--target rust0`）或 `emit_masterpiece_rust0`（`giftc eject`）发射为人类可读且可直接用原生 `rustc` 编译的 Rust 2024 代码：
+Gift Clean Spec v1.0（21 词表面语法，覆盖 [`D01`–`D10` 全部 10 大行业域](../domains/README.md) 且 `+0` 全局关键词）经 `gift-syntax` → `gift-ir`（128-bit `UpqModule` + 优化管线）→ `gift-typeck` / `gift-mem` / `gift-effect` / `gift-verify` 后，经 `emit_single_crate_rust0`（`--target rust0`）或 `emit_masterpiece_rust0`（`giftc eject`）发射为人类可读且可直接用原生 `rustc` 编译的 Rust 2024 代码：
 
 1. **安全子集零妥协**：所有生成模块与工作区根目录 **MUST** 声明 `#![forbid(unsafe_code)]`，禁止 `unsafe`、裸指针强转或 `core::mem::transmute`。
 2. **零告警与零抑制属性**：生成的 Rust 2024 代码 **MUST NOT** 插入 `#[allow(...)]` 或 `#![allow(...)]` 告警豁免，在 `rustc --edition 2024 -C opt-level=3 -D warnings` 下原生通过。
@@ -42,10 +42,10 @@ Gift 表层不暴露 `'a` 生命周期参数（由 MVS-2A 值/仿射语义承接
 
 ### 2.3 `giftc eject` 三区无环工作区拓扑 & 意图红线
 
-执行 `giftc eject <file.gift> [-o <dir>] [--sota-wheels]` 时，编译器生成三区 Cargo 工作区。以下描述其依赖设计，检查边界见[当前入口与证据](#rust0-evidence-boundary)。
+执行 `giftc eject <file.gift> [-o <dir>]`（含可选 Tier 3 Zone C 轮子注入开关）时，编译器生成三区 Cargo 工作区。以下描述其依赖设计，检查边界见[当前入口与证据](#rust0-evidence-boundary)。
 - **`core_domain/`（Zone A）**：`#![no_std]` + `#![forbid(unsafe_code)]`，零外部依赖，承接纯领域类型、不变量与算术核；
 - **`app_workflow/`（Zone B）**：单向依赖 `core_domain`，承接 `Outcome4` 状态编排与托管工作流；
-- **`host_runtime/`（Zone C）**：单向依赖 `app_workflow` / `core_domain`，隔离宿主 I/O、FFI 与按效应裁剪的可选外部依赖（传递 `--sota-wheels` 时经 [`crates/gift-codegen/src/sota_wheels_synth.rs`](../../crates/gift-codegen/src/sota_wheels_synth.rs) 从 [21/21 Zone C 轮子权威矩阵](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md#3-%E7%94%9F%E6%80%81%E8%BD%AE%E5%AD%90%E5%8F%8C%E5%B1%82%E8%BE%B9%E7%95%8C%E4%B8%8E-zone-c-2121-%E5%BC%B9%E5%B0%84%E7%9F%A9%E9%98%B5) 按效应写入 `host_runtime/Cargo.toml`）。
+- **`host_runtime/`（Zone C）**：单向依赖 `app_workflow` / `core_domain`，接入 6 层运行时隔离边界（[`SECURITY_AND_THREAT_MODEL.md`](../reference/SECURITY_AND_THREAT_MODEL.md)）并隔离宿主 I/O、FFI 与按效应裁剪的 Tier 3 外部依赖（启用 Zone C 轮子注入时经 [`crates/gift-codegen/src/sota_wheels_synth.rs`](../../crates/gift-codegen/src/sota_wheels_synth.rs) 从 [21/21 Zone C 轮子权威矩阵](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) 按效应写入 `host_runtime/Cargo.toml`）。
 
 所有 9 遍变换强制受 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) 确立的三级机械化分诊与九条人类意图红线（`HIR-01`–`HIR-09`）约束：严禁盲目 `align(64)` 膨胀（`HIR-06`）、严禁吞并可观测失败点（`HIR-07`）、严禁静默提升公开导出函数为 `pub const fn`（`HIR-08`）。
 
@@ -74,18 +74,18 @@ Gift 表层不暴露 `'a` 生命周期参数（由 MVS-2A 值/仿射语义承接
 | **`R15`** | `E-CGN-P1-PEDANTIC-ATTR` | 纯函数 / `Result` 函数 **MUST** 标注 `#[must_use]`，`pub const fn new()` **MUST** 配对 `impl Default`。 |
 | **`R16`** | `E-CGN-P1-UNBALANCED-RUST` | 检查传入源码的定界符平衡和尾部空白。生成清单的发布配置由工作区发射测试单独检查。 |
 
-## 4. 验证闭环与实机复核边界
+## 4. 验证闭环与统一 `T0`–`T3` 实机复核边界
 
 <a id="rust0-evidence-boundary"></a>
 
-| 路径 | 当前证据与限制 |
+| 路径 | 当前证据与限制（`T0`–`T3` 边界） |
 | --- | --- |
-| 区间分析与发射 | [CLI](../../bin/giftc/src/main.rs) 从 Wall 1 的 `derive_verified_ranges` 取区间记录。发射器用这些记录决定算术路径。当前调用链没有独立接收并验证最终产物的 Wall 2 步骤。 |
-| `giftc build --target rust0` | 走单文件发射入口。`R01`–`R16` 由相关源码测试覆盖。CLI 此路径直接发射。 |
+| 区间分析与发射 | [CLI](../../bin/giftc/src/main.rs)（`giftc`，Wall 1）从 `derive_verified_ranges` 取区间记录。发射器用这些记录决定算术路径。当前调用链没有独立接收并验证最终产物的 Wall 2 步骤。 |
+| `giftc build --target rust0` | 走单文件发射入口。`R01`–`R16` 由相关源码测试覆盖（`T2` 静态门禁）。CLI 此路径直接发射。 |
 | `giftc eject` | 写入前审计 `core_domain/src/lib.rs`。三区依赖拓扑和生成清单的 `lto` 由 [codegen 测试](../../crates/gift-codegen/src/rust0_masterpiece.rs) 单独核对。 |
-| 独立验真 | [信任边界](../../TRUST_BOUNDARY.md) 定义独立证书入口。真实构建产物的绑定及完整 Gates 2–4 管线见 [GAP-V3-01](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)。 |
+| 独立验真（`gift-verifier`） | [信任边界](../../TRUST_BOUNDARY.md) 定义独立 Wall 2 证书入口（`T0`/`T2`）。真实构建产物的绑定、完整 Gates 2–4 管线与 `T3` 认证提取见 [GAP-V3-01](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)。 |
 
-生成源码中的 `proof_cert` 注释记录发射器使用的区间记录标识。独立 Wall 2 结论由验证器校验的证书和对应输入绑定产生。
+生成源码中的 `proof_cert` 注释记录发射器使用的区间记录标识。独立 Wall 2 结论由 `gift-verifier` 校验的证书和对应输入绑定产生。
 
 可弹射验收应由独立 Rust 消费工作区使用产物，固定目标、工具链、优化配置和输入，对照 Gift 的成功、拒绝及可见效果。区间、借用与复用的成本结论应写明具体假设，例如所有权与别名条件、元素与分配模型、目标 ABI 与栈限制。按所声明的成本模型取得静态证据或实测，并把资源预算与行为等价分别验收。[目标实机验收](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)
 

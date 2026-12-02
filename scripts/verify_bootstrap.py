@@ -8,7 +8,7 @@ Verifies:
   2. Stage-1 compilation of `compiler/bootstrap_driver.gift` to:
        - Native Linux x86-64 `elf64` (0-rustc)
        - `wasm` (Wasm32 1.0)
-       - `rust0` (Masterpiece Rust-0 compiled with `rustc --edition 2024 -C opt-level=3 -D warnings`)
+       - `rust0` (ejected Rust-0 compiled with `rustc --edition 2024 -C opt-level=3 -D warnings`)
        - Wall 2 `gfc3` proof certificate verified by `gift-verifier`
   3. Live cross-target execution parity across:
        - Stage-1 native `elf64`

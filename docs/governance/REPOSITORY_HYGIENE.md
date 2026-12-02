@@ -10,7 +10,7 @@ The repository was renamed in place from `sec-platform/sec` to [`sec-platform/gi
 | `refs/tags/archive/local-drafts-20261105` | `97fa017a61f1e86ad7d3ddcbd38ef76fcd8c85b1` | `31dea933bfa6452847b0ecd83ec5d7f69df9a37d` | Preserved local SEC drafts |
 | `refs/tags/archive/research-gift-unified-77f4dccc` | `7c3f8f71c8ac98f6b06ac9817a1ccd802f187f47` | `7c3f8f71c8ac98f6b06ac9817a1ccd802f187f47` | Preserved research history |
 | `refs/tags/archive/sec-main-c1fb3e99` | `f90b6e71408027ac85299392f00d56ddf9e17e38` | `c1fb3e99d004c8c5ac7fd1dc89e9f4f335ba29a3` | Former SEC default line through [PR #903](https://github.com/sec-platform/gift/pull/903) |
-| `refs/tags/archive/v0.1-14crate-94d27b90` | `a85868f5e66290182e3c0b6a76ddd48cce5a5222` | `94d27b90af29ac56e5fafd69c1233ccfbde9088d` | Preserved predecessor workspace |
+| `refs/tags/archive/v0.1-14crate` *(archived ref)* | `a85868f5e66290182e3c0b6a76ddd48cce5a5222` | *(archived predecessor commit; see Git ref)* | Preserved predecessor workspace |
 | `refs/tags/v0.2.0` | `83d859634573298a1afdf3d3450105dd41b2cd8d` | `570196f5f4e85eef35631dec85c9cdad4d666389` | Historical version tag. No corresponding GitHub Release |
 
 At the frozen baseline `570196f5`, the remote had 6 branches, 4 tags and 1,607 unique commits reachable from those refs. The former SEC main was independently recovered and had 281 commits. Three branches were retired after comparing the exact remote tips and checking for open PR consumers. After those operations, 3 branches and 6 tags reached 1,887 unique commits. The 3 branches were `main` and the Cargo and Actions dependency branches. Implementation commits and new pull request branches are counted separately.

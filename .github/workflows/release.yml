@@ -40,9 +40,9 @@ jobs:
           GIFT_RELEASE_ALLOWED_SIGNERS: ${{ vars.GIFT_RELEASE_ALLOWED_SIGNERS }}
         run: python3 -B scripts/gift_release.py source
 
-  star11-gates:
+  workspace-gates:
     needs: source
-    name: Release Gate — Star-11 DAG, TCB SLOC & Clean Spec
+    name: Release Gate — Dual-Wall DAG, TCB SLOC & Clean Spec
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -59,7 +59,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Check Star-11 27-crate DAG and TCB isolation
+      - name: Check dual-wall 27-crate DAG and TCB isolation
         run: python3 scripts/check_star11_dag.py
 
       - name: Check TCB SLOC hard budgets
@@ -105,7 +105,7 @@ jobs:
 
   build:
     name: Build giftc, gift-verifier & gift-ops (${{ matrix.target }})
-    needs: [source, star11-gates]
+    needs: [source, workspace-gates]
     env:
       RELEASE_VERSION: ${{ needs.source.outputs.version }}
     runs-on: ${{ matrix.os }}
@@ -242,7 +242,7 @@ jobs:
 
   bundle:
     name: Package verified release inputs
-    needs: [source, star11-gates, lean4-proofs, build]
+    needs: [source, workspace-gates, lean4-proofs, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

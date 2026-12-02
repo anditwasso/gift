@@ -66,15 +66,22 @@ impl TaskOutcome {
         }
     }
 
+    /// Returns `true` if the outcome is [`TaskOutcome::Ok`].
     pub const fn is_ok(&self) -> bool {
         matches!(self, Self::Ok(_))
     }
+
+    /// Returns `true` if the outcome is [`TaskOutcome::Fail`].
     pub const fn is_fail(&self) -> bool {
         matches!(self, Self::Fail(_))
     }
+
+    /// Returns `true` if the outcome is [`TaskOutcome::Cancel`].
     pub const fn is_cancel(&self) -> bool {
         matches!(self, Self::Cancel(_))
     }
+
+    /// Returns `true` if the outcome is [`TaskOutcome::Halt`].
     pub const fn is_halt(&self) -> bool {
         matches!(self, Self::Halt(_))
     }
@@ -155,6 +162,7 @@ pub struct TaskSpec {
 }
 
 impl TaskSpec {
+    /// Creates a new [`TaskSpec`] with default priority (`0`), fuel budget, and no deadline.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -164,16 +172,19 @@ impl TaskSpec {
         }
     }
 
+    /// Sets the deterministic polling priority (`0..=255`, higher values are polled first).
     pub const fn with_priority(mut self, priority: u8) -> Self {
         self.priority = priority;
         self
     }
 
+    /// Overrides the scheduler's default cooperative fuel budget for this task.
     pub const fn with_fuel(mut self, fuel_budget: u64) -> Self {
         self.fuel_budget = Some(fuel_budget);
         self
     }
 
+    /// Sets an explicit virtual-time deadline in nanoseconds (`virtual_now_ns >= deadline_ns`).
     pub const fn with_deadline(mut self, deadline_ns: u64) -> Self {
         self.deadline_ns = Some(deadline_ns);
         self
@@ -485,40 +496,57 @@ impl StructuredScheduler {
         }
     }
 
+    /// Returns the current deterministic virtual clock timestamp in nanoseconds.
     pub const fn virtual_now_ns(&self) -> u64 {
         self.virtual_now_ns
     }
 
+    /// Advances the deterministic virtual clock by `delta_ns` (saturating on overflow).
     pub fn advance_time(&mut self, delta_ns: u64) {
         self.virtual_now_ns = self.virtual_now_ns.saturating_add(delta_ns);
     }
 
+    /// Returns the number of currently active (non-completed) tasks across all nurseries.
     pub const fn active_task_count(&self) -> usize {
         self.active_tasks
     }
+
+    /// Returns the number of tasks currently queued for polling.
     pub fn ready_queue_len(&self) -> usize {
         self.ready_queue.len()
     }
+
+    /// Returns the [`NurseryScope`] metadata for `id`, or `None` if unknown.
     pub fn nursery(&self, id: NurseryId) -> Option<&NurseryScope> {
         self.nurseries.get(&id)
     }
 
+    /// Returns the terminal [`TaskOutcome`] for `id`, or `None` if unknown or still active.
     pub fn task_outcome(&self, id: TaskId) -> Option<&TaskOutcome> {
         self.tasks.get(&id).and_then(|t| t.outcome.as_ref())
     }
 
+    /// Returns the registered name of task `id`, or `None` if unknown.
     pub fn task_name(&self, id: TaskId) -> Option<&str> {
         self.tasks.get(&id).map(|t| t.name.as_str())
     }
 
+    /// Returns the ordered deterministic execution trace recorded by this scheduler.
     pub fn trace(&self) -> &[SchedEvent] {
         &self.trace
     }
+
+    /// Returns the running FNV-1a digest over the deterministic execution trace.
     pub const fn trace_digest(&self) -> u64 {
         self.state_acc
     }
 
-    /// Verify that a recorded execution trace matches this scheduler's trace bit-for-bit.
+    /// Verifies that a recorded execution trace matches this scheduler's trace bit-for-bit.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err("structured scheduler trace replay divergence detected")` if `recorded`
+    /// differs from [`Self::trace`].
     pub fn verify_trace_parity(&self, recorded: &[SchedEvent]) -> Result<(), &'static str> {
         if self.trace == recorded {
             Ok(())
@@ -539,8 +567,14 @@ impl StructuredScheduler {
         }
     }
 
-    /// Open a new [`NurseryScope`], optionally nested inside `parent`.
+    /// Opens a new [`NurseryScope`], optionally nested inside `parent`.
+    ///
     /// Inherits the tighter of `parent.deadline_ns` and `deadline_ns`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SchedError::UnknownNursery`], [`SchedError::NurseryClosed`], or
+    /// [`SchedError::NurseryCancelled`] if `parent` does not exist or is not open.
     pub fn open_nursery(
         &mut self,
         parent: Option<NurseryId>,
@@ -587,8 +621,17 @@ impl StructuredScheduler {
         Ok(id)
     }
 
-    /// Spawn a cooperative task inside `nursery_id`.
-    /// Enforces bounded queue capacity (`max_tasks`) and rejects spawns into closed/cancelling scopes.
+    /// Spawns a cooperative task inside `nursery_id`.
+    ///
+    /// Enforces bounded queue capacity (`max_tasks`) and rejects spawns into closed or
+    /// cancelling scopes.
+    ///
+    /// # Errors
+    ///
+    /// Returns:
+    /// - [`SchedError::UnknownNursery`], [`SchedError::NurseryClosed`], or
+    ///   [`SchedError::NurseryCancelled`] if `nursery_id` does not exist or is not open;
+    /// - [`SchedError::QueueFull`] if `active_tasks >= config.max_tasks`.
     pub fn spawn_task<F>(
         &mut self,
         nursery_id: NurseryId,
@@ -653,8 +696,12 @@ impl StructuredScheduler {
         Ok(task_id)
     }
 
-    /// Deterministically cascade cancellation to `nursery_id` and all active descendant
-    /// nurseries and tasks. Returns the number of active tasks marked for cancellation.
+    /// Deterministically cascades cancellation to `nursery_id` and all active descendant
+    /// nurseries and tasks, returning the number of active tasks marked for cancellation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SchedError::UnknownNursery`] if `nursery_id` does not exist.
     pub fn cancel_nursery(
         &mut self,
         nursery_id: NurseryId,
@@ -878,16 +925,24 @@ impl StructuredScheduler {
         self.seal_nursery_tree(nursery_id)
     }
 
-    /// Run until `nursery_id` and all its descendant scopes have zero active tasks,
-    /// then close `nursery_id` and its descendants (guaranteeing zero orphan tasks)
-    /// and return its lattice-joined [`TaskOutcome`].
+    /// Runs until `nursery_id` and all its descendant scopes have zero active tasks,
+    /// then closes `nursery_id` and its descendants (guaranteeing zero orphan tasks)
+    /// and returns its lattice-joined [`TaskOutcome`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SchedError::UnknownNursery`] if `nursery_id` does not exist.
     pub fn join_nursery(&mut self, nursery_id: NurseryId) -> Result<TaskOutcome, SchedError> {
         self.drain_and_seal(nursery_id, false)
     }
 
-    /// Structured scope exit: if any descendants of `nursery_id` are still active,
+    /// Closes `nursery_id` as a structured scope exit: if any descendants are still active,
     /// deterministically cascades cancellation and drains them to terminal state before
     /// closing the nursery tree so zero orphan tasks can escape scope exit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SchedError::UnknownNursery`] if `nursery_id` does not exist.
     pub fn close_nursery(&mut self, nursery_id: NurseryId) -> Result<TaskOutcome, SchedError> {
         self.drain_and_seal(nursery_id, true)
     }
@@ -1077,471 +1132,11 @@ impl StructuredScheduler {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn mk_sched(max_tasks: usize, fuel: u64, mode: SchedulingMode) -> StructuredScheduler {
-        StructuredScheduler::new(SchedulerConfig {
-            max_tasks,
-            default_fuel_budget: fuel,
-            scheduling_mode: mode,
-        })
-    }
-
-    fn yield_step(fuel_used: u64, elapsed_ns: u64) -> StepResult {
-        StepResult::Yield {
-            fuel_used,
-            elapsed_ns,
-        }
-    }
-
-    fn done_step(outcome: TaskOutcome, fuel_used: u64, elapsed_ns: u64) -> StepResult {
-        StepResult::Complete {
-            outcome,
-            fuel_used,
-            elapsed_ns,
-        }
-    }
-
-    fn yield_then_complete(
-        yields: u64,
-        outcome: TaskOutcome,
-        fuel: u64,
-        elapsed: u64,
-    ) -> impl FnMut(&TaskContext) -> StepResult + 'static {
-        move |ctx| {
-            if ctx.step_index < yields {
-                yield_step(fuel, elapsed)
-            } else {
-                done_step(outcome.clone(), fuel, elapsed)
-            }
-        }
-    }
-
-    fn polled_ids(sched: &StructuredScheduler) -> Vec<TaskId> {
-        sched
-            .trace()
-            .iter()
-            .filter_map(|e| match e.kind {
-                SchedEventKind::TaskPolled { task_id, .. } => Some(task_id),
-                _ => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn multi_task_cooperative_completion_fifo_and_priority() {
-        // FIFO mode: tasks interleave strictly in spawn/re-enqueue order.
-        let mut fifo = mk_sched(8, 100, SchedulingMode::Fifo);
-        let root = fifo
-            .open_nursery(None, "root", NurseryPolicy::FailFast, None)
-            .unwrap();
-
-        let t1 = fifo
-            .spawn_task(
-                root,
-                TaskSpec::new("t1").with_priority(1),
-                yield_then_complete(2, TaskOutcome::Ok(11), 10, 5),
-            )
-            .unwrap();
-        let t2 = fifo
-            .spawn_task(
-                root,
-                TaskSpec::new("t2").with_priority(10),
-                yield_then_complete(1, TaskOutcome::Ok(22), 10, 5),
-            )
-            .unwrap();
-
-        assert_eq!(fifo.join_nursery(root).unwrap(), TaskOutcome::Ok(22));
-        assert_eq!(fifo.task_outcome(t1), Some(&TaskOutcome::Ok(11)));
-        assert_eq!(fifo.task_outcome(t2), Some(&TaskOutcome::Ok(22)));
-        assert_eq!(fifo.active_task_count(), 0);
-        assert_eq!(polled_ids(&fifo), vec![t1, t2, t1, t2, t1]);
-
-        // PriorityFifo mode: higher priority task completes before lower priority task runs.
-        let mut prio = mk_sched(8, 100, SchedulingMode::PriorityFifo);
-        let root_p = prio
-            .open_nursery(None, "root_p", NurseryPolicy::FailFast, None)
-            .unwrap();
-        let low = prio
-            .spawn_task(root_p, TaskSpec::new("low").with_priority(1), |_| {
-                done_step(TaskOutcome::Ok(1), 5, 2)
-            })
-            .unwrap();
-        let high = prio
-            .spawn_task(
-                root_p,
-                TaskSpec::new("high").with_priority(20),
-                yield_then_complete(1, TaskOutcome::Ok(2), 5, 2),
-            )
-            .unwrap();
-        assert!(prio.join_nursery(root_p).unwrap().is_ok());
-        assert_eq!(polled_ids(&prio), vec![high, high, low]);
-    }
-
-    #[test]
-    fn nested_nursery_cascading_cancellation_prevents_orphans() {
-        let mut sched = StructuredScheduler::new(SchedulerConfig::default());
-        let root = sched
-            .open_nursery(None, "root", NurseryPolicy::FailFast, None)
-            .unwrap();
-        let child = sched
-            .open_nursery(Some(root), "child", NurseryPolicy::FailFast, None)
-            .unwrap();
-        let grandchild = sched
-            .open_nursery(Some(child), "grandchild", NurseryPolicy::FailFast, None)
-            .unwrap();
-
-        let t_root = sched
-            .spawn_task(root, TaskSpec::new("root_worker"), |_| yield_step(1, 10))
-            .unwrap();
-        let t_child = sched
-            .spawn_task(child, TaskSpec::new("child_worker"), |_| yield_step(1, 10))
-            .unwrap();
-        let t_grand = sched
-            .spawn_task(grandchild, TaskSpec::new("grand_worker"), |_| {
-                yield_step(1, 10)
-            })
-            .unwrap();
-
-        // Step once, then close the root scope early.
-        assert_eq!(sched.step(), Some(t_root));
-        let expected = TaskOutcome::Cancel(CancelReason::NurseryCancelled(root));
-        assert_eq!(sched.close_nursery(root).unwrap(), expected);
-        assert_eq!(sched.active_task_count(), 0);
-        assert!(!sched.has_active_descendants(root));
-
-        for tid in [t_root, t_child, t_grand] {
-            assert_eq!(sched.task_outcome(tid), Some(&expected));
-        }
-        for nid in [root, child, grandchild] {
-            assert_eq!(sched.nursery(nid).unwrap().state, NurseryState::Closed);
-        }
-
-        // Spawning into any closed nursery is rejected.
-        assert_eq!(
-            sched.spawn_task(grandchild, TaskSpec::new("orphan"), |_| done_step(
-                TaskOutcome::Ok(0),
-                1,
-                1
-            )),
-            Err(SchedError::NurseryClosed(grandchild))
-        );
-    }
-
-    #[test]
-    fn fail_fast_sibling_abort_and_collect_all_isolation() {
-        // FailFast: sibling Fail aborts sibling task immediately.
-        let mut ff = mk_sched(16, 100, SchedulingMode::Fifo);
-        let root = ff
-            .open_nursery(None, "ff_root", NurseryPolicy::FailFast, None)
-            .unwrap();
-        let failing = ff
-            .spawn_task(root, TaskSpec::new("failing"), |_| {
-                done_step(TaskOutcome::Fail(404), 5, 10)
-            })
-            .unwrap();
-        let sibling = ff
-            .spawn_task(root, TaskSpec::new("sibling"), |_| yield_step(5, 10))
-            .unwrap();
-
-        // Outcome4 lattice: Cancel (2) > Fail (1).
-        assert!(ff.join_nursery(root).unwrap().is_cancel());
-        assert_eq!(ff.task_outcome(failing), Some(&TaskOutcome::Fail(404)));
-        assert_eq!(
-            ff.task_outcome(sibling),
-            Some(&TaskOutcome::Cancel(CancelReason::SiblingFailed {
-                nursery: root,
-                source: failing
-            }))
-        );
-
-        // Halt cascades even under CollectAll, while Fail does not.
-        let mut ca = mk_sched(16, 100, SchedulingMode::Fifo);
-        let ca_root = ca
-            .open_nursery(None, "ca_root", NurseryPolicy::CollectAll, None)
-            .unwrap();
-        let ca_fail = ca
-            .spawn_task(ca_root, TaskSpec::new("ca_fail"), |_| {
-                done_step(TaskOutcome::Fail(7), 5, 10)
-            })
-            .unwrap();
-        let ca_ok = ca
-            .spawn_task(
-                ca_root,
-                TaskSpec::new("ca_ok"),
-                yield_then_complete(1, TaskOutcome::Ok(99), 5, 10),
-            )
-            .unwrap();
-
-        assert_eq!(ca.join_nursery(ca_root).unwrap(), TaskOutcome::Fail(7));
-        assert_eq!(ca.task_outcome(ca_fail), Some(&TaskOutcome::Fail(7)));
-        assert_eq!(ca.task_outcome(ca_ok), Some(&TaskOutcome::Ok(99)));
-
-        // Halt always cascades cancellation to siblings and dominates Outcome4 lattice.
-        let halt_nursery = ca
-            .open_nursery(None, "halt_scope", NurseryPolicy::CollectAll, None)
-            .unwrap();
-        let halter = ca
-            .spawn_task(halt_nursery, TaskSpec::new("halter"), |_| {
-                done_step(TaskOutcome::Halt("invariant_violation".into()), 2, 1)
-            })
-            .unwrap();
-        let bystander = ca
-            .spawn_task(halt_nursery, TaskSpec::new("bystander"), |_| {
-                yield_step(2, 1)
-            })
-            .unwrap();
-
-        assert_eq!(
-            ca.join_nursery(halt_nursery).unwrap(),
-            TaskOutcome::Halt("invariant_violation".into())
-        );
-        assert_eq!(
-            ca.task_outcome(bystander),
-            Some(&TaskOutcome::Cancel(CancelReason::SiblingHalted {
-                nursery: halt_nursery,
-                source: halter
-            }))
-        );
-    }
-
-    #[test]
-    fn fuel_budget_preemption_enforced() {
-        let mut sched = StructuredScheduler::new(SchedulerConfig::default());
-        let root = sched
-            .open_nursery(None, "fuel_root", NurseryPolicy::CollectAll, None)
-            .unwrap();
-
-        // Task 1 exhausts fuel incrementally across yields (budget=25, 10 per yield).
-        let t_yield_exhaust = sched
-            .spawn_task(root, TaskSpec::new("spin").with_fuel(25), |_| {
-                yield_step(10, 1)
-            })
-            .unwrap();
-        // Task 2 explicitly signals StepResult::FuelExhausted.
-        let t_explicit = sched
-            .spawn_task(root, TaskSpec::new("explicit_fuel").with_fuel(50), |_| {
-                StepResult::FuelExhausted {
-                    fuel_used: 50,
-                    elapsed_ns: 2,
-                }
-            })
-            .unwrap();
-        // Task 3 completes within budget.
-        let t_ok = sched
-            .spawn_task(root, TaskSpec::new("within_budget").with_fuel(20), |_| {
-                done_step(TaskOutcome::Ok(42), 20, 1)
-            })
-            .unwrap();
-
-        sched.join_nursery(root).unwrap();
-        assert_eq!(
-            sched.task_outcome(t_yield_exhaust),
-            Some(&TaskOutcome::Cancel(CancelReason::FuelExhausted {
-                budget: 25
-            }))
-        );
-        assert_eq!(
-            sched.task_outcome(t_explicit),
-            Some(&TaskOutcome::Cancel(CancelReason::FuelExhausted {
-                budget: 50
-            }))
-        );
-        assert_eq!(sched.task_outcome(t_ok), Some(&TaskOutcome::Ok(42)));
-
-        let preempt_count = sched
-            .trace()
-            .iter()
-            .filter(|e| matches!(e.kind, SchedEventKind::FuelPreempted { .. }))
-            .count();
-        assert_eq!(preempt_count, 2);
-    }
-
-    #[test]
-    fn logical_deadline_expiration_and_inheritance() {
-        let mut sched = mk_sched(16, 1_000, SchedulingMode::Fifo);
-        // Parent nursery enforces a 50ns deadline inherited by children.
-        let parent = sched
-            .open_nursery(None, "parent", NurseryPolicy::CollectAll, Some(50))
-            .unwrap();
-        let child = sched
-            .open_nursery(Some(parent), "child", NurseryPolicy::CollectAll, Some(100))
-            .unwrap();
-
-        let fast = sched
-            .spawn_task(child, TaskSpec::new("fast"), |_| {
-                done_step(TaskOutcome::Ok(1), 5, 20)
-            })
-            .unwrap();
-        let slow = sched
-            .spawn_task(child, TaskSpec::new("slow"), |_| yield_step(5, 20))
-            .unwrap();
-
-        sched.join_nursery(parent).unwrap();
-        assert_eq!(sched.task_outcome(fast), Some(&TaskOutcome::Ok(1)));
-        assert!(matches!(
-            sched.task_outcome(slow),
-            Some(TaskOutcome::Cancel(CancelReason::DeadlineExceeded { deadline_ns: 50, now_ns }))
-                if *now_ns >= 50
-        ));
-        assert!(sched.trace().iter().any(|e| {
-            matches!(e.kind, SchedEventKind::DeadlineExpired { task_id, deadline_ns: 50, .. } if task_id == slow)
-        }));
-    }
-
-    #[test]
-    fn bounded_queue_backpressure_rejection_and_reclamation() {
-        let mut sched = mk_sched(2, 100, SchedulingMode::Fifo);
-        let root = sched
-            .open_nursery(None, "bounded", NurseryPolicy::FailFast, None)
-            .unwrap();
-
-        let t1 = sched
-            .spawn_task(root, TaskSpec::new("t1"), |_| {
-                done_step(TaskOutcome::Ok(1), 1, 1)
-            })
-            .unwrap();
-        let _t2 = sched
-            .spawn_task(root, TaskSpec::new("t2"), |_| {
-                done_step(TaskOutcome::Ok(2), 1, 1)
-            })
-            .unwrap();
-
-        // Third concurrent task must be rejected with QueueFull.
-        let rejected = sched.spawn_task(root, TaskSpec::new("t3"), |_| {
-            done_step(TaskOutcome::Ok(3), 1, 1)
-        });
-        assert_eq!(
-            rejected,
-            Err(SchedError::QueueFull {
-                max_tasks: 2,
-                active_tasks: 2
-            })
-        );
-
-        // Complete one task; slot is reclaimed and spawning succeeds again.
-        assert_eq!(sched.step(), Some(t1));
-        assert_eq!(sched.active_task_count(), 1);
-
-        let t3 = sched
-            .spawn_task(root, TaskSpec::new("t3_retry"), |_| {
-                done_step(TaskOutcome::Ok(3), 1, 1)
-            })
-            .unwrap();
-        sched.join_nursery(root).unwrap();
-        assert_eq!(sched.task_outcome(t3), Some(&TaskOutcome::Ok(3)));
-        assert!(
-            sched
-                .trace()
-                .iter()
-                .any(|e| matches!(e.kind, SchedEventKind::SpawnRejected { max_tasks: 2, .. }))
-        );
-    }
-
-    #[test]
-    fn deterministic_trace_replay_across_runs() {
-        let run_scenario = |extra_elapsed: u64| {
-            let mut sched = mk_sched(8, 50, SchedulingMode::PriorityFifo);
-            let root = sched
-                .open_nursery(None, "replay_root", NurseryPolicy::CollectAll, Some(200))
-                .unwrap();
-            let sub = sched
-                .open_nursery(Some(root), "replay_sub", NurseryPolicy::FailFast, None)
-                .unwrap();
-
-            sched
-                .spawn_task(root, TaskSpec::new("a").with_priority(5), move |ctx| {
-                    if ctx.step_index < 2 {
-                        yield_step(10, 15 + extra_elapsed)
-                    } else {
-                        done_step(TaskOutcome::Ok(100), 10, 10)
-                    }
-                })
-                .unwrap();
-            sched
-                .spawn_task(
-                    sub,
-                    TaskSpec::new("b").with_priority(10).with_fuel(25),
-                    |_| yield_step(15, 10),
-                )
-                .unwrap();
-            sched
-                .spawn_task(sub, TaskSpec::new("c").with_priority(3), |_| {
-                    done_step(TaskOutcome::Fail(9), 5, 5)
-                })
-                .unwrap();
-
-            sched.join_nursery(root).unwrap();
-            sched
-        };
-
-        let (r1, r2, r3) = (run_scenario(0), run_scenario(0), run_scenario(1));
-        assert_eq!(r1.trace(), r2.trace());
-        assert_eq!(r1.trace_digest(), r2.trace_digest());
-        assert!(r2.verify_trace_parity(r1.trace()).is_ok());
-        assert!(r3.verify_trace_parity(r1.trace()).is_err());
-        assert_ne!(r1.trace_digest(), r3.trace_digest());
-    }
-
-    #[test]
-    fn outcome4_lattice_join_monotonicity() {
-        let ok = TaskOutcome::Ok(1);
-        let fail = TaskOutcome::Fail(2);
-        let cancel = TaskOutcome::Cancel(CancelReason::Manual);
-        let halt = TaskOutcome::Halt("boom".into());
-
-        assert_eq!(ok.clone().join(fail.clone()), fail);
-        assert_eq!(fail.clone().join(cancel.clone()), cancel);
-        assert_eq!(cancel.clone().join(halt.clone()), halt);
-        assert_eq!(halt.clone().join(ok), halt);
-    }
-
-    #[test]
-    fn nested_fail_fast_propagates_to_fail_fast_parent_but_stops_at_collect_all() {
-        let mut sched = mk_sched(16, 100, SchedulingMode::Fifo);
-        let grand = sched
-            .open_nursery(None, "grand_collect", NurseryPolicy::CollectAll, None)
-            .unwrap();
-        let parent = sched
-            .open_nursery(Some(grand), "parent_ff", NurseryPolicy::FailFast, None)
-            .unwrap();
-        let child = sched
-            .open_nursery(Some(parent), "child_ff", NurseryPolicy::FailFast, None)
-            .unwrap();
-
-        let grand_survivor = sched
-            .spawn_task(
-                grand,
-                TaskSpec::new("grand_survivor"),
-                yield_then_complete(1, TaskOutcome::Ok(77), 5, 5),
-            )
-            .unwrap();
-        let parent_sibling = sched
-            .spawn_task(parent, TaskSpec::new("parent_sibling"), |_| {
-                yield_step(5, 5)
-            })
-            .unwrap();
-        let child_fail = sched
-            .spawn_task(child, TaskSpec::new("child_fail"), |_| {
-                done_step(TaskOutcome::Fail(55), 5, 5)
-            })
-            .unwrap();
-
-        assert_eq!(sched.task_name(child_fail), Some("child_fail"));
-        sched.join_nursery(grand).unwrap();
-        assert_eq!(sched.task_outcome(child_fail), Some(&TaskOutcome::Fail(55)));
-        assert_eq!(
-            sched.task_outcome(parent_sibling),
-            Some(&TaskOutcome::Cancel(CancelReason::SiblingFailed {
-                nursery: child,
-                source: child_fail
-            }))
-        );
-        assert_eq!(
-            sched.task_outcome(grand_survivor),
-            Some(&TaskOutcome::Ok(77))
-        );
-        assert_eq!(sched.active_task_count(), 0);
-    }
-}
+#[path = "async_sched_p1_tests.rs"]
+mod tests_p1;
+#[cfg(test)]
+#[path = "async_sched_p2_tests.rs"]
+mod tests_p2;
+#[cfg(test)]
+#[path = "async_sched_p3_tests.rs"]
+mod tests_p3;

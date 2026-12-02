@@ -18,14 +18,62 @@ use crate::row_effects::{
     is_cps_effect, subeffect_check,
 };
 
+/// Symmetric per-function inferred effect-row summary for LSP/CLI projection.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct FunctionEffectSummary {
+    pub fn_def_id: u64,
+    pub fn_name: String,
+    pub zone: ZoneTag,
+    pub declared_effects: Vec<String>,
+    pub inferred_effects: Vec<String>,
+    pub discharged_effects: Vec<String>,
+    pub has_open_tail: bool,
+    pub observability_summary: String,
+}
+
+impl FunctionEffectSummary {
+    /// Formats a symmetric LSP hover / CLI signature line for the inferred effect row.
+    #[must_use]
+    pub fn to_lsp_hover(&self) -> String {
+        self.observability_summary.clone()
+    }
+
+    /// Formats a compact JSON representation for MCP/CLI tooling.
+    #[must_use]
+    pub fn to_json_summary(&self) -> String {
+        let fmt_list = |items: &[String]| -> String {
+            let inner: Vec<String> = items
+                .iter()
+                .map(|s| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")))
+                .collect();
+            format!("[{}]", inner.join(","))
+        };
+        format!(
+            "{{\"fn_def_id\":{},\"fn_name\":\"{}\",\"zone\":\"{:?}\",\"declared_effects\":{},\"inferred_effects\":{},\"discharged_effects\":{},\"has_open_tail\":{},\"observability_summary\":\"{}\"}}",
+            self.fn_def_id,
+            self.fn_name.replace('\\', "\\\\").replace('"', "\\\""),
+            self.zone,
+            fmt_list(&self.declared_effects),
+            fmt_list(&self.inferred_effects),
+            fmt_list(&self.discharged_effects),
+            self.has_open_tail,
+            self.observability_summary
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"")
+        )
+    }
+}
+
 /// Result of running effect and Zone-A purity checks over a UPQ function or module.
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
 pub struct EffectCheckReport {
     pub inferred_effects: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,
+    pub function_summaries: Vec<FunctionEffectSummary>,
 }
 
 impl EffectCheckReport {
+    /// Returns `true` if the report contains no error-severity diagnostics.
     #[must_use]
     pub fn is_ok(&self) -> bool {
         !self
@@ -95,7 +143,8 @@ pub fn check_upq_function_effects(
 pub fn check_upq_module_effects(module: &UpqModule) -> EffectCheckReport {
     let sig_by_id: BTreeMap<u64, &IrFnSig> =
         module.fn_sigs.iter().map(|s| (s.fn_def_id, s)).collect();
-    let (mut all_inferred, mut diagnostics) = (BTreeSet::new(), Vec::new());
+    let (mut all_inferred, mut diagnostics, mut function_summaries) =
+        (BTreeSet::new(), Vec::new(), Vec::new());
 
     for arena in &module.functions {
         if let Some(&sig) = sig_by_id.get(&arena.fn_def_id) {
@@ -103,12 +152,14 @@ pub fn check_upq_module_effects(module: &UpqModule) -> EffectCheckReport {
                 check_function_effects_inner(arena, sig, &module.effect_names, Some(&sig_by_id));
             all_inferred.extend(report.inferred_effects);
             diagnostics.extend(report.diagnostics);
+            function_summaries.extend(report.function_summaries);
         }
     }
 
     EffectCheckReport {
         inferred_effects: all_inferred.into_iter().collect(),
         diagnostics,
+        function_summaries,
     }
 }
 
@@ -308,410 +359,54 @@ fn check_function_effects_inner(
         }
     }
 
+    let inferred_effects: Vec<String> = residual_row.effects.into_iter().collect();
+    let discharged_effects: Vec<String> = active_handlers.into_iter().collect();
+    let declared_effects: Vec<String> = declared_row.effects.into_iter().collect();
+    let has_open_tail = declared_row.tail.is_some();
+    let row_display = if inferred_effects.is_empty() {
+        "Pure".to_string()
+    } else {
+        inferred_effects.join(" + ")
+    };
+    let observability_summary = format!(
+        "fn `{}` ({:?}) ! {row_display} [declared: {}, discharged: {}]",
+        sig.name,
+        sig.zone,
+        if declared_effects.is_empty() {
+            "Pure".to_string()
+        } else {
+            declared_effects.join(" + ")
+        },
+        if discharged_effects.is_empty() {
+            "none".to_string()
+        } else {
+            discharged_effects.join(" + ")
+        }
+    );
+    let summary = FunctionEffectSummary {
+        fn_def_id: sig.fn_def_id,
+        fn_name: sig.name.clone(),
+        zone: sig.zone,
+        declared_effects,
+        inferred_effects: inferred_effects.clone(),
+        discharged_effects,
+        has_open_tail,
+        observability_summary,
+    };
+
     EffectCheckReport {
-        inferred_effects: residual_row.effects.into_iter().collect(),
+        inferred_effects,
         diagnostics,
+        function_summaries: vec![summary],
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use gift_ir::module::{TY_I64, TY_UNIT};
-    use gift_ir::span::{DebugSpan, FileId};
-    use gift_ir::upq::{MultGrade, NodeMeta, OperandEnc, UnwindTier, UpqNode};
-
-    use super::*;
-
-    fn make_sig_with_id(
-        fn_def_id: u64,
-        name: &str,
-        zone: ZoneTag,
-        declared_effects: Vec<u32>,
-    ) -> IrFnSig {
-        IrFnSig {
-            fn_def_id,
-            name: name.to_owned(),
-            param_count: 0,
-            param_types: Vec::new(),
-            ret_type: TY_I64,
-            zone,
-            forbid_cow_clone: zone == ZoneTag::ZoneA,
-            declared_effects,
-            unwind_tier: UnwindTier::NoUnwind,
-        }
-    }
-
-    fn make_sig(name: &str, zone: ZoneTag, declared_effects: Vec<u32>) -> IrFnSig {
-        make_sig_with_id(1, name, zone, declared_effects)
-    }
-
-    fn push_op(
-        arena: &mut UpqFunctionArena,
-        op: OpCode,
-        zone: ZoneTag,
-        flags: NodeFlags,
-        a: u32,
-        b: u32,
-        ty: gift_ir::upq::TypeId,
-        span: (u32, u32),
-    ) -> NodeId {
-        let meta = NodeMeta::pack(
-            zone,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::Inline3,
-        );
-        arena.push_node(
-            UpqNode::new(op, meta, flags, a, b, 0),
-            ty,
-            DebugSpan::new(span.0, span.1).expect("span"),
-        )
-    }
-
-    fn push_const(arena: &mut UpqFunctionArena, val: i64, span: (u32, u32)) -> NodeId {
-        arena.push_node(
-            UpqNode::with_imm64(
-                OpCode::ConstInt,
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                val as u64,
-                0,
-            ),
-            TY_I64,
-            DebugSpan::new(span.0, span.1).expect("span"),
-        )
-    }
-
-    #[test]
-    fn pure_zone_a_function_passes() {
-        let mut arena = UpqFunctionArena::new(1, 1);
-        let c1 = push_const(&mut arena, 10, (0, 2));
-        let c2 = push_const(&mut arena, 32, (5, 7));
-        let sum = push_op(
-            &mut arena,
-            OpCode::IAdd,
-            ZoneTag::ZoneA,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            c1.raw(),
-            c2.raw(),
-            TY_I64,
-            (0, 7),
-        );
-        push_op(
-            &mut arena,
-            OpCode::Return,
-            ZoneTag::ZoneA,
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR),
-            sum.raw(),
-            0,
-            TY_UNIT,
-            (8, 14),
-        );
-
-        let report = check_upq_function_effects(
-            &arena,
-            &make_sig("pure_add", ZoneTag::ZoneA, Vec::new()),
-            &[],
-        );
-        assert!(
-            report.is_ok() && report.inferred_effects.is_empty() && report.diagnostics.is_empty()
-        );
-    }
-
-    #[test]
-    fn unhandled_effect_is_rejected_with_diagnostic() {
-        let mut arena = UpqFunctionArena::new(2, 1);
-        let eff_names = vec!["Log".to_owned(), "Db".to_owned()];
-        push_op(
-            &mut arena,
-            OpCode::EffPerform,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (10, 20),
-        );
-        push_op(
-            &mut arena,
-            OpCode::EffPerform,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            1,
-            0,
-            TY_UNIT,
-            (25, 40),
-        );
-        push_op(
-            &mut arena,
-            OpCode::Return,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR),
-            0,
-            0,
-            TY_UNIT,
-            (41, 47),
-        );
-
-        let report = check_upq_function_effects(
-            &arena,
-            &make_sig("service_step", ZoneTag::ZoneB, vec![0]),
-            &eff_names,
-        );
-        assert!(!report.is_ok());
-        assert_eq!(
-            report.inferred_effects,
-            vec!["Db".to_owned(), "Log".to_owned()]
-        );
-        assert_eq!(report.diagnostics.len(), 1);
-        assert_eq!(report.diagnostics[0].code, DiagCode::EEffLinearMultishot);
-        assert_eq!(
-            report.diagnostics[0].span,
-            Span::new(FileId::DUMMY, 25, 40).expect("valid span")
-        );
-        assert!(report.diagnostics[0].message.contains("Db"));
-    }
-
-    #[test]
-    fn zone_a_cps_effect_is_rejected() {
-        let mut arena = UpqFunctionArena::new(3, 1);
-        let eff_names = vec!["Suspend".to_owned()];
-        push_op(
-            &mut arena,
-            OpCode::EffPerform,
-            ZoneTag::ZoneA,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (12, 28),
-        );
-        push_op(
-            &mut arena,
-            OpCode::Return,
-            ZoneTag::ZoneA,
-            NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR),
-            0,
-            0,
-            TY_UNIT,
-            (29, 35),
-        );
-
-        let report = check_upq_function_effects(
-            &arena,
-            &make_sig("zone_a_bad_cps", ZoneTag::ZoneA, vec![0]),
-            &eff_names,
-        );
-        assert!(!report.is_ok());
-        assert_eq!(report.inferred_effects, vec!["Suspend".to_owned()]);
-        assert_eq!(report.diagnostics.len(), 1);
-        assert_eq!(report.diagnostics[0].code, DiagCode::EZoneBoundary);
-        assert!(report.diagnostics[0].message.contains(E_EFF_CPS_IN_NONCPS));
-        assert!(report.diagnostics[0].message.contains("Suspend"));
-    }
-
-    /// Updated from the old order-insensitive test: `EffHandle` must be installed *before*
-    /// `EffPerform` in straight-line code to discharge that effect.
-    #[test]
-    fn locally_handled_effect_is_discharged() {
-        let mut arena = UpqFunctionArena::new(4, 1);
-        let eff_names = vec!["Db".to_owned()];
-        push_op(
-            &mut arena,
-            OpCode::EffHandle,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (0, 10),
-        );
-        push_op(
-            &mut arena,
-            OpCode::EffPerform,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (11, 20),
-        );
-
-        let report = check_upq_function_effects(
-            &arena,
-            &make_sig("handled_db", ZoneTag::ZoneB, Vec::new()),
-            &eff_names,
-        );
-        assert!(
-            report.is_ok() && report.inferred_effects.is_empty() && report.diagnostics.is_empty()
-        );
-    }
-
-    #[test]
-    fn eff_handle_after_perform_does_not_retroactively_discharge() {
-        let mut arena = UpqFunctionArena::new(6, 1);
-        let eff_names = vec!["Db".to_owned()];
-        push_op(
-            &mut arena,
-            OpCode::EffPerform,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (0, 10),
-        );
-        push_op(
-            &mut arena,
-            OpCode::EffHandle,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (11, 20),
-        );
-
-        let report = check_upq_function_effects(
-            &arena,
-            &make_sig("late_handler", ZoneTag::ZoneB, Vec::new()),
-            &eff_names,
-        );
-        assert!(
-            !report.is_ok(),
-            "late EffHandle must not retroactively discharge earlier EffPerform"
-        );
-        assert_eq!(report.inferred_effects, vec!["Db".to_owned()]);
-        assert!(report.diagnostics.iter().any(|d| d.message.contains("Db")));
-    }
-
-    #[test]
-    fn zone_bridge_in_zone_a_is_rejected() {
-        let mut arena = UpqFunctionArena::new(5, 1);
-        push_op(
-            &mut arena,
-            OpCode::ZoneBridge,
-            ZoneTag::ZoneA,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (4, 18),
-        );
-
-        let report = check_upq_function_effects(
-            &arena,
-            &make_sig("zone_a_bridge", ZoneTag::ZoneA, Vec::new()),
-            &[],
-        );
-        assert!(!report.is_ok());
-        assert_eq!(report.diagnostics.len(), 1);
-        assert_eq!(report.diagnostics[0].code, DiagCode::EZoneBoundary);
-        assert!(report.diagnostics[0].message.contains("ZoneBridge"));
-    }
-
-    #[test]
-    fn module_effects_propagates_callee_effects_and_respects_handlers_and_zone_b_builtins() {
-        let mut module = UpqModule::new("interproc_eff_mod");
-        module.effect_names = vec!["Db".to_owned()];
-        module
-            .fn_sigs
-            .push(make_sig_with_id(1, "db_write", ZoneTag::ZoneB, vec![0]));
-        module.fn_sigs.push(make_sig_with_id(
-            2,
-            "bad_caller",
-            ZoneTag::ZoneB,
-            Vec::new(),
-        ));
-        module.fn_sigs.push(make_sig_with_id(
-            3,
-            "handled_caller",
-            ZoneTag::ZoneB,
-            Vec::new(),
-        ));
-        module
-            .fn_sigs
-            .push(make_sig_with_id(4, "print_i64", ZoneTag::ZoneB, Vec::new()));
-        module.fn_sigs.push(make_sig_with_id(
-            5,
-            "zone_b_printer",
-            ZoneTag::ZoneB,
-            Vec::new(),
-        ));
-
-        let mut a1 = UpqFunctionArena::new(1, 1);
-        push_op(
-            &mut a1,
-            OpCode::EffPerform,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (0, 5),
-        );
-        module.functions.push(a1);
-
-        let mut a2 = UpqFunctionArena::new(2, 1);
-        push_op(
-            &mut a2,
-            OpCode::Call,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            1,
-            NodeId::NONE.raw(),
-            TY_I64,
-            (10, 20),
-        );
-        module.functions.push(a2);
-
-        let mut a3 = UpqFunctionArena::new(3, 1);
-        push_op(
-            &mut a3,
-            OpCode::EffHandle,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            0,
-            0,
-            TY_UNIT,
-            (0, 5),
-        );
-        push_op(
-            &mut a3,
-            OpCode::Call,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            1,
-            NodeId::NONE.raw(),
-            TY_I64,
-            (6, 15),
-        );
-        module.functions.push(a3);
-
-        let mut a5 = UpqFunctionArena::new(5, 1);
-        push_op(
-            &mut a5,
-            OpCode::Call,
-            ZoneTag::ZoneB,
-            NodeFlags::EMPTY,
-            4,
-            NodeId::NONE.raw(),
-            TY_UNIT,
-            (0, 8),
-        );
-        module.functions.push(a5);
-
-        let report = check_upq_module_effects(&module);
-        assert!(!report.is_ok());
-        assert_eq!(
-            report.diagnostics.len(),
-            1,
-            "only bad_caller should fail, got {:?}",
-            report.diagnostics
-        );
-        assert!(report.diagnostics[0].message.contains("bad_caller"));
-        assert!(report.diagnostics[0].message.contains("Db"));
-    }
-}
+#[path = "driver_p1_tests.rs"]
+mod driver_p1_tests;
+#[cfg(test)]
+#[path = "driver_p2_tests.rs"]
+mod driver_p2_tests;
+#[cfg(test)]
+#[path = "driver_p3_tests.rs"]
+mod driver_p3_tests;

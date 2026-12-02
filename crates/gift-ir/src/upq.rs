@@ -19,12 +19,16 @@ macro_rules! define_u32_id {
             impl $name {
                 /// Sentinel value denoting absence.
                 pub const NONE: Self = Self(u32::MAX);
+                /// Returns `true` if this handle is the `NONE` sentinel.
                 #[must_use]
                 pub const fn is_none(self) -> bool { self.0 == u32::MAX }
+                /// Returns `true` if this handle refers to a valid slot.
                 #[must_use]
                 pub const fn is_some(self) -> bool { self.0 != u32::MAX }
+                /// Returns the raw `u32` handle value.
                 #[must_use]
                 pub const fn raw(self) -> u32 { self.0 }
+                /// Returns the handle index as a `usize`.
                 #[must_use]
                 pub const fn index(self) -> usize { self.0 as usize }
             }
@@ -306,30 +310,37 @@ impl NodeMeta {
         Self((zone as u8) | ((unwind as u8) << 2) | ((mult as u8) << 4) | ((enc as u8) << 6))
     }
 
+    /// Constructs a [`NodeMeta`] from a raw packed byte.
     #[must_use]
     pub const fn from_raw(raw: u8) -> Self {
         Self(raw)
     }
+    /// Returns the raw packed `u8` representation.
     #[must_use]
     pub const fn raw(self) -> u8 {
         self.0
     }
+    /// Extracts the [`ZoneTag`] field from the packed metadata.
     #[must_use]
     pub const fn zone(self) -> ZoneTag {
         ZoneTag::from_bits(self.0 & Self::ZONE_MASK)
     }
+    /// Extracts the [`UnwindTier`] field from the packed metadata.
     #[must_use]
     pub const fn unwind_tier(self) -> UnwindTier {
         UnwindTier::from_bits((self.0 & Self::UNWIND_MASK) >> 2)
     }
+    /// Extracts the [`MultGrade`] field from the packed metadata.
     #[must_use]
     pub const fn mult_grade(self) -> MultGrade {
         MultGrade::from_bits((self.0 & Self::MULT_MASK) >> 4)
     }
+    /// Extracts the [`OperandEnc`] field from the packed metadata.
     #[must_use]
     pub const fn operand_enc(self) -> OperandEnc {
         OperandEnc::from_bits((self.0 & Self::OPERAND_ENC_MASK) >> 6)
     }
+    /// Unpacks all four metadata fields as `(ZoneTag, UnwindTier, MultGrade, OperandEnc)`.
     #[must_use]
     pub const fn unpack(self) -> (ZoneTag, UnwindTier, MultGrade, OperandEnc) {
         (
@@ -368,6 +379,7 @@ impl NodeFlags {
     /// Bitmask of all 15 defined non-reserved flags (`0x7FFF`).
     pub const VALID_MASK: u16 = 0x7FFF;
 
+    /// Constructs [`NodeFlags`] from a raw `u16` if no reserved bits are set.
     #[must_use]
     pub const fn from_raw(raw: u16) -> Option<Self> {
         if (raw & Self::RESERVED_ZERO) != 0 {
@@ -376,26 +388,32 @@ impl NodeFlags {
             Some(Self(raw))
         }
     }
+    /// Returns the raw `u16` bitmask.
     #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
     }
+    /// Returns `true` if no reserved flag bits are set.
     #[must_use]
     pub const fn is_valid(self) -> bool {
         (self.0 & Self::RESERVED_ZERO) == 0
     }
+    /// Returns `true` if all bits in `mask` are set.
     #[must_use]
     pub const fn contains(self, mask: u16) -> bool {
         (self.0 & mask) == mask
     }
+    /// Returns a copy with the valid bits in `mask` set.
     #[must_use]
     pub const fn with(self, mask: u16) -> Self {
         Self((self.0 | mask) & Self::VALID_MASK)
     }
+    /// Returns a copy with the bits in `mask` cleared.
     #[must_use]
     pub const fn without(self, mask: u16) -> Self {
         Self(self.0 & !mask)
     }
+    /// Returns the bitwise union of `self` and `other`.
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self((self.0 | other.0) & Self::VALID_MASK)
@@ -455,18 +473,22 @@ impl UpqNode {
         }
     }
 
+    /// Decodes the node's [`OpCode`], returning `None` if unknown.
     #[must_use]
     pub const fn opcode(self) -> Option<OpCode> {
         OpCode::from_u8(self.op)
     }
+    /// Returns the decoded [`NodeMeta`] for this node.
     #[must_use]
     pub const fn meta_decoded(self) -> NodeMeta {
         NodeMeta::from_raw(self.meta)
     }
+    /// Returns validated [`NodeFlags`], or `None` if reserved bits are set.
     #[must_use]
     pub const fn flags_checked(self) -> Option<NodeFlags> {
         NodeFlags::from_raw(self.flags)
     }
+    /// Returns `true` if both opcode and flag bits are valid.
     #[must_use]
     pub const fn is_valid_header(self) -> bool {
         self.op <= UPQ_OP_MAX_VALID && (self.flags & NodeFlags::RESERVED_ZERO) == 0
@@ -518,38 +540,47 @@ impl VecDesc {
         ))
     }
 
+    /// Constructs a [`VecDesc`] from a raw packed `u32`.
     #[must_use]
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
+    /// Returns the raw packed `u32` descriptor.
     #[must_use]
     pub const fn raw(self) -> u32 {
         self.0
     }
+    /// Extracts the element type nibble.
     #[must_use]
     pub const fn elem(self) -> u8 {
         (self.0 & Self::ELEM_MASK) as u8
     }
+    /// Extracts the vector lane-width nibble.
     #[must_use]
     pub const fn width(self) -> u8 {
         ((self.0 & Self::WIDTH_MASK) >> 4) as u8
     }
+    /// Extracts the vector mode nibble.
     #[must_use]
     pub const fn mode(self) -> u8 {
         ((self.0 & Self::MODE_MASK) >> 6) as u8
     }
+    /// Extracts the base-2 logarithm of the tile size.
     #[must_use]
     pub const fn tile_log2(self) -> u8 {
         ((self.0 & Self::TILE_LOG2_MASK) >> 10) as u8
     }
+    /// Extracts the 15-bit mask delta.
     #[must_use]
     pub const fn mask_delta(self) -> u16 {
         ((self.0 & Self::MASK_DELTA_MASK) >> 16) as u16
     }
+    /// Returns `true` if the mask delta overflows into an extension table.
     #[must_use]
     pub const fn has_mask_overflow(self) -> bool {
         self.mask_delta() == Self::MASK_DELTA_OVERFLOW
     }
+    /// Unpacks `(elem, width, mode, tile_log2, mask_delta)` from the descriptor.
     #[must_use]
     pub const fn unpack(self) -> (u8, u8, u8, u8, u16) {
         (
@@ -581,6 +612,7 @@ pub struct BlockSpan {
 }
 
 impl BlockSpan {
+    /// Constructs a [`BlockSpan`] covering `[node_start, node_start + node_len)`.
     #[must_use]
     pub const fn new(node_start: u32, node_len: u32) -> Self {
         Self {
@@ -594,10 +626,12 @@ impl BlockSpan {
             loop_depth_and_flags: 0,
         }
     }
+    /// Returns the loop nesting depth of this block.
     #[must_use]
     pub const fn loop_depth(self) -> u16 {
         (self.loop_depth_and_flags & 0xFFFF) as u16
     }
+    /// Returns the raw block flags.
     #[must_use]
     pub const fn block_flags(self) -> u16 {
         (self.loop_depth_and_flags >> 16) as u16
@@ -685,6 +719,7 @@ const fn range_in_bounds(start: u32, len: u32, cap: usize) -> bool {
 macro_rules! sparse_table_accessors {
     ($($attach:ident, $get:ident, $field:ident, $ty:ty, $flag:ident);* $(;)?) => {
         $(
+            /// Attaches or updates a sparse side-table entry on its target node.
             pub fn $attach(&mut self, item: $ty) -> bool {
                 let Some(node) = self.node_mut(item.node) else { return false };
                 node.flags = (node.flags | NodeFlags::$flag) & NodeFlags::VALID_MASK;
@@ -696,6 +731,7 @@ macro_rules! sparse_table_accessors {
                 true
             }
 
+            /// Looks up the sparse side-table entry for `id`, if present.
             #[must_use]
             pub fn $get(&self, id: NodeId) -> Option<&$ty> {
                 let node = self.node(id)?;
@@ -707,6 +743,7 @@ macro_rules! sparse_table_accessors {
 }
 
 impl UpqFunctionArena {
+    /// Creates an empty [`UpqFunctionArena`] for the given function and epoch.
     #[must_use]
     pub fn new(fn_def_id: u64, spine_epoch: u64) -> Self {
         Self {
@@ -716,6 +753,7 @@ impl UpqFunctionArena {
         }
     }
 
+    /// Appends a node with its type and source span, returning its [`NodeId`].
     pub fn push_node(&mut self, node: UpqNode, ty: TypeId, span: DebugSpan) -> NodeId {
         let idx = u32::try_from(self.nodes.len()).expect("UpqFunctionArena node count overflow");
         self.nodes.push(node);
@@ -724,6 +762,7 @@ impl UpqFunctionArena {
         NodeId(idx)
     }
 
+    /// Appends extended operand words and returns `(offset, len)`.
     pub fn push_ext_operands(&mut self, operands: &[u32]) -> (u32, u32) {
         let offset =
             u32::try_from(self.ext_operands.len()).expect("UpqFunctionArena ext_operands overflow");
@@ -732,6 +771,7 @@ impl UpqFunctionArena {
         (offset, len)
     }
 
+    /// Returns the extended operand slice at `(offset, len)`, or `None` if out of bounds.
     #[must_use]
     pub fn ext_slice(&self, offset: u32, len: u32) -> Option<&[u32]> {
         let start = offset as usize;
@@ -739,20 +779,24 @@ impl UpqFunctionArena {
             .get(start..start.checked_add(len as usize)?)
     }
 
+    /// Appends a basic block span and returns its [`BlockId`].
     pub fn push_block(&mut self, block: BlockSpan) -> BlockId {
         let idx = u32::try_from(self.block_spans.len()).expect("UpqFunctionArena block overflow");
         self.block_spans.push(block);
         BlockId(idx)
     }
 
+    /// Returns the number of nodes in the arena.
     #[must_use]
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
+    /// Returns the number of basic blocks in the arena.
     #[must_use]
     pub fn block_count(&self) -> usize {
         self.block_spans.len()
     }
+    /// Returns an immutable reference to the node for `id`.
     #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&UpqNode> {
         if id.is_none() {
@@ -761,6 +805,7 @@ impl UpqFunctionArena {
             self.nodes.get(id.index())
         }
     }
+    /// Returns a mutable reference to the node for `id`.
     #[must_use]
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut UpqNode> {
         if id.is_none() {
@@ -769,6 +814,7 @@ impl UpqFunctionArena {
             self.nodes.get_mut(id.index())
         }
     }
+    /// Returns the [`TypeId`] associated with `id`.
     #[must_use]
     pub fn node_type(&self, id: NodeId) -> Option<TypeId> {
         if id.is_none() {
@@ -777,6 +823,7 @@ impl UpqFunctionArena {
             self.types.get(id.index()).copied()
         }
     }
+    /// Returns the [`DebugSpan`] associated with `id`.
     #[must_use]
     pub fn node_span(&self, id: NodeId) -> Option<DebugSpan> {
         if id.is_none() {
@@ -785,6 +832,7 @@ impl UpqFunctionArena {
             self.debug_spans.get(id.index()).copied()
         }
     }
+    /// Returns the [`DebugSpan`] for `id`, if within bounds.
     #[must_use]
     pub fn span_by_id(&self, id: SpanId) -> Option<DebugSpan> {
         if id.is_none() {
@@ -793,6 +841,38 @@ impl UpqFunctionArena {
             self.debug_spans.get(id.index()).copied()
         }
     }
+
+    /// Resolves a `GFTSPAN1` source span for `node` for reverse traceability.
+    #[must_use]
+    pub fn node_trace_span(&self, node: NodeId) -> Option<DebugSpan> {
+        self.node_span(node)
+    }
+
+    /// Collects all `GFTSPAN1` [`DebugSpan`] entries in node-index order.
+    #[must_use]
+    pub fn collect_gftspan1_spans(&self) -> Vec<DebugSpan> {
+        self.debug_spans
+            .iter()
+            .map(|&s| {
+                if s.start <= s.end {
+                    s
+                } else {
+                    DebugSpan::new(s.start, s.start).unwrap_or(DebugSpan::DUMMY)
+                }
+            })
+            .collect()
+    }
+
+    /// Encodes this arena's `debug_spans` as contiguous 8-byte little-endian `GFTSPAN1` records.
+    #[must_use]
+    pub fn encode_debug_spans_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.debug_spans.len() * 8);
+        for span in self.collect_gftspan1_spans() {
+            out.extend_from_slice(&span.to_le_bytes());
+        }
+        out
+    }
+    /// Returns an immutable reference to the [`BlockSpan`] for `id`.
     #[must_use]
     pub fn block(&self, id: BlockId) -> Option<&BlockSpan> {
         if id.is_none() {
@@ -801,6 +881,7 @@ impl UpqFunctionArena {
             self.block_spans.get(id.index())
         }
     }
+    /// Returns the slice of [`UpqNode`] items belonging to block `id`.
     #[must_use]
     pub fn block_nodes(&self, id: BlockId) -> Option<&[UpqNode]> {
         let span = self.block(id)?;
@@ -817,6 +898,7 @@ impl UpqFunctionArena {
         attach_cov_hook,     cov_hook,     cov_hooks,     CovHook,     HAS_COV_HOOK;
     }
 
+    /// Returns the byte size of the hot working set (`nodes` + `ext_operands` + `blocks`).
     #[must_use]
     pub fn hot_working_set_bytes(&self) -> usize {
         self.nodes.len() * size_of::<UpqNode>()
@@ -849,6 +931,7 @@ pub struct UpqSliceRef {
 }
 
 impl UpqSliceRef {
+    /// Returns an empty [`UpqSliceRef`] with the given element stride.
     #[must_use]
     pub const fn empty(elem_stride: u32) -> Self {
         Self {
@@ -888,6 +971,7 @@ impl UpqViewV1 {
     pub const VERSION: u16 = 1;
     pub const STRUCT_SIZE: u32 = 208;
 
+    /// Returns an empty [`UpqViewV1`] for the given epoch and function ID.
     #[must_use]
     pub const fn empty(spine_epoch: u64, fn_def_id: u64) -> Self {
         Self {
@@ -975,284 +1059,9 @@ const _: () = {
 };
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "upq_p1_tests.rs"]
+mod p1_tests;
 
-    #[test]
-    fn all_101_opcodes_roundtrip_names_and_properties() {
-        let mut count = 0usize;
-        for raw in 0u8..=UPQ_OP_MAX_VALID {
-            let op = OpCode::from_u8(raw).expect("frozen opcode must decode");
-            assert_eq!(op.as_u8(), raw);
-            assert!(!op.name().is_empty());
-            assert!(!op.family_name().is_empty());
-            if op.is_terminator() {
-                assert!(
-                    !op.is_pure(),
-                    "terminator opcode {} must not be pure",
-                    op.name()
-                );
-            }
-            count += 1;
-        }
-        assert_eq!(count, OpCode::COUNT);
-        assert_eq!(count, 101);
-        for raw in (UPQ_OP_MAX_VALID + 1)..=u8::MAX {
-            assert!(
-                OpCode::from_u8(raw).is_none(),
-                "reserved opcode {raw:#04x} must fail closed"
-            );
-        }
-
-        assert_eq!(OpCode::Nop.name(), "Nop");
-        assert_eq!(OpCode::VecShuffle.name(), "VecShuffle");
-        assert_eq!(OpCode::VecShuffle.as_u8(), 0x64);
-
-        for op in [
-            OpCode::Jump,
-            OpCode::Branch,
-            OpCode::Switch,
-            OpCode::Return,
-            OpCode::TailCall,
-            OpCode::Trap,
-            OpCode::Unreachable,
-            OpCode::EffAbort,
-        ] {
-            assert!(op.is_terminator());
-        }
-        for op in [OpCode::Call, OpCode::IAdd] {
-            assert!(!op.is_terminator());
-        }
-        for op in [
-            OpCode::IAdd,
-            OpCode::ConstInt,
-            OpCode::Select,
-            OpCode::VecBinOp,
-        ] {
-            assert!(op.is_pure());
-        }
-        for op in [
-            OpCode::IDivS,
-            OpCode::Store,
-            OpCode::Load,
-            OpCode::EffPerform,
-            OpCode::Assert,
-        ] {
-            assert!(!op.is_pure());
-        }
-    }
-
-    #[test]
-    fn node_meta_full_256_bijection() {
-        for raw in 0u8..=u8::MAX {
-            let (zone, unwind, mult, enc) = NodeMeta::from_raw(raw).unpack();
-            assert_eq!(
-                NodeMeta::pack(zone, unwind, mult, enc).raw(),
-                raw,
-                "meta bijection failed at {raw:#04x}"
-            );
-        }
-    }
-
-    #[test]
-    fn node_flags_masks_and_reserved_zero() {
-        let all_15 = NodeFlags::IS_PURE
-            | NodeFlags::IS_COMMUTATIVE
-            | NodeFlags::IS_ASSOCIATIVE
-            | NodeFlags::IS_TERMINATOR
-            | NodeFlags::IS_CFG_PINNED
-            | NodeFlags::IS_CT_SECRET
-            | NodeFlags::IS_REUSE_CANDIDATE
-            | NodeFlags::IS_ZERO_ALLOC
-            | NodeFlags::IS_LOOP_INVARIANT
-            | NodeFlags::IS_DEAD_OR_ERASED
-            | NodeFlags::HAS_PROOF_OBL
-            | NodeFlags::HAS_QUANT_WEIGHT
-            | NodeFlags::HAS_RES_CONS
-            | NodeFlags::HAS_UNWIND_EDGE
-            | NodeFlags::HAS_COV_HOOK;
-        assert_eq!(all_15, NodeFlags::VALID_MASK);
-        assert_eq!(all_15 & NodeFlags::RESERVED_ZERO, 0);
-        assert_eq!(all_15 | NodeFlags::RESERVED_ZERO, u16::MAX);
-        assert!(NodeFlags::from_raw(NodeFlags::IS_CFG_PINNED).is_some());
-        assert!(NodeFlags::from_raw(NodeFlags::VALID_MASK).is_some());
-        assert!(NodeFlags::from_raw(NodeFlags::RESERVED_ZERO).is_none());
-        assert!(NodeFlags::from_raw(NodeFlags::IS_PURE | NodeFlags::RESERVED_ZERO).is_none());
-    }
-
-    #[test]
-    fn vec_desc_pack_unpack_bijection_and_overflow() {
-        for (e, w, m, t, d) in [
-            (0u8, 0u8, 0u8, 0u8, 0u16),
-            (15, 3, 15, 63, 0xFFFF),
-            (7, 2, 9, 42, 0x1234),
-            (1, 1, 0, 5, 0x00FF),
-        ] {
-            let desc = VecDesc::pack(e, w, m, t, d).expect("in-range VecDesc fields must pack");
-            assert_eq!(desc.unpack(), (e, w, m, t, d));
-            assert_eq!(desc.has_mask_overflow(), d == VecDesc::MASK_DELTA_OVERFLOW);
-        }
-        for (e, w, m, t) in [(16, 0, 0, 0), (0, 4, 0, 0), (0, 0, 16, 0), (0, 0, 0, 64)] {
-            assert!(VecDesc::pack(e, w, m, t, 0).is_none());
-        }
-    }
-
-    #[test]
-    fn upq_node_16b_and_imm64_roundtrip() {
-        assert_eq!(size_of::<UpqNode>(), 16);
-        assert_eq!(align_of::<UpqNode>(), 16);
-        assert_eq!(size_of::<UpqSliceRef>(), 16);
-        assert_eq!(size_of::<UpqViewV1>(), 208);
-
-        let node = UpqNode::with_imm64(
-            UpqOp::ConstInt,
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-            0x0123_4567_89AB_CDEF,
-            7,
-        );
-        assert!(node.is_valid_header());
-        assert_eq!(node.opcode(), Some(OpCode::ConstInt));
-        assert_eq!(node.imm64(), Some(0x0123_4567_89AB_CDEF));
-        assert_eq!(node.c, 7);
-
-        let mut view = UpqViewV1::empty(1, 42);
-        assert!(view.validate_header());
-        view.reserved_ext[15] = 1;
-        assert!(!view.validate_header());
-    }
-
-    #[test]
-    fn arena_soa_construction_and_roundtrip_lookups() {
-        let mut arena = UpqFunctionArena::new(1001, 7);
-        let mk = |op, mult, flags, a, b| {
-            UpqNode::new(
-                op,
-                NodeMeta::pack(
-                    ZoneTag::ZoneA,
-                    UnwindTier::NoUnwind,
-                    mult,
-                    OperandEnc::Inline3,
-                ),
-                NodeFlags::EMPTY.with(flags),
-                a,
-                b,
-                0,
-            )
-        };
-        let sp = |a, b| DebugSpan::new(a, b).expect("valid span");
-
-        let p0 = arena.push_node(
-            mk(OpCode::Param, MultGrade::Linear, NodeFlags::IS_PURE, 0, 0),
-            TypeId(1),
-            sp(0, 5),
-        );
-        let c0 = arena.push_node(
-            UpqNode::with_imm64(
-                OpCode::ConstInt,
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                42,
-                0,
-            ),
-            TypeId(1),
-            sp(6, 8),
-        );
-        let add = arena.push_node(
-            mk(
-                OpCode::IAdd,
-                MultGrade::Affine,
-                NodeFlags::IS_PURE | NodeFlags::IS_COMMUTATIVE | NodeFlags::IS_ASSOCIATIVE,
-                p0.raw(),
-                c0.raw(),
-            ),
-            TypeId(1),
-            sp(9, 15),
-        );
-        let (ext_off, ext_len) = arena.push_ext_operands(&[p0.raw(), c0.raw(), add.raw()]);
-        assert_eq!(arena.ext_slice(ext_off, ext_len), Some(&[0, 1, 2][..]));
-
-        let ret = arena.push_node(
-            mk(
-                OpCode::Return,
-                MultGrade::Zero,
-                NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED,
-                add.raw(),
-                0,
-            ),
-            TypeId::UNIT,
-            sp(16, 24),
-        );
-
-        let b0 = arena.push_block(BlockSpan::new(0, 4));
-        assert_eq!(b0, BlockId(0));
-        assert_eq!(arena.block_nodes(b0).map(<[UpqNode]>::len), Some(4));
-        assert_eq!(arena.node_type(add), Some(TypeId(1)));
-        assert_eq!(arena.node_span(ret), DebugSpan::new(16, 24));
-        assert_eq!(arena.span_by_id(SpanId(3)), DebugSpan::new(16, 24));
-
-        assert!(arena.quant_weight(add).is_none());
-        assert!(arena.res_cons(add).is_none());
-        assert!(arena.proof_obl(add).is_none());
-        assert!(arena.unwind_edge(ret).is_none());
-        assert!(arena.cov_hook(ret).is_none());
-
-        assert!(arena.attach_quant_weight(QuantWeight {
-            node: add,
-            latency_cycles: 1,
-            code_size: 4,
-            alloc_delta: 0
-        }));
-        assert!(arena.attach_res_cons(ResCons {
-            node: add,
-            frac_num: 1,
-            frac_den: 2,
-            potential_degree: 1,
-            mult_budget: 1,
-            cost_coeff: 3,
-            flags: 0
-        }));
-        assert!(arena.attach_proof_obl(ProofObl {
-            node: add,
-            obl_kind: 2,
-            zone: ZoneTag::ZoneA as u16,
-            formula_hash: 0xDEAD_BEEF_CAFE_BABE,
-            rlimit_budget: 10_000
-        }));
-        assert!(arena.attach_unwind_edge(UnwindEdge {
-            node: ret,
-            target_block: b0,
-            handler_node: NodeId::NONE,
-            tier_and_flags: UnwindTier::TypedErr as u32
-        }));
-        assert!(arena.attach_cov_hook(CovHook {
-            node: ret,
-            counter_id: 99,
-            span_id: SpanId(3)
-        }));
-
-        assert_eq!(arena.quant_weight(add).map(|w| w.latency_cycles), Some(1));
-        assert_eq!(
-            arena.res_cons(add).map(|r| (r.frac_num, r.frac_den)),
-            Some((1, 2))
-        );
-        assert_eq!(
-            arena.proof_obl(add).map(|p| p.formula_hash),
-            Some(0xDEAD_BEEF_CAFE_BABE)
-        );
-        assert_eq!(arena.unwind_edge(ret).map(|u| u.target_block), Some(b0));
-        assert_eq!(arena.cov_hook(ret).map(|c| c.counter_id), Some(99));
-
-        assert!(!arena.attach_quant_weight(QuantWeight {
-            node: NodeId::NONE,
-            ..QuantWeight::default()
-        }));
-        assert!(arena.node(NodeId::NONE).is_none());
-        assert!(arena.validate());
-        assert_eq!(arena.hot_working_set_bytes(), 124);
-    }
-}
+#[cfg(test)]
+#[path = "upq_p2_tests.rs"]
+mod p2_tests;

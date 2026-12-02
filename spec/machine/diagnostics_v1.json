@@ -1,7 +1,7 @@
 {
   "schema_version": "gift-diagnostics-v1",
-  "total_codes": 98,
-  "error_count": 95,
+  "total_codes": 112,
+  "error_count": 109,
   "warning_count": 3,
   "diagnostics": {
     "E-ABI-LINEAR-ZST-FORBIDDEN": {
@@ -54,6 +54,11 @@
       "subsystem": "02_const",
       "summary": "Cyclic compile-time constant evaluation."
     },
+    "E-COST-BOUND-UNPROVABLE": {
+      "severity": "error",
+      "subsystem": "02_cost",
+      "summary": "Declared AARA/Calf cost bound cannot be discharged within budget."
+    },
     "E-CT-INDIRECT-CALL": {
       "severity": "error",
       "subsystem": "05_ct",
@@ -88,6 +93,11 @@
       "severity": "error",
       "subsystem": "02_effects",
       "summary": "Linear resource captured in multi-shot or resumable handler."
+    },
+    "E-EFF-NON-REENTRANT": {
+      "severity": "error",
+      "subsystem": "02_effects",
+      "summary": "Non-reentrant effect handler invoked recursively across an active frame."
     },
     "E-EFF-NONTERM": {
       "severity": "error",
@@ -148,6 +158,11 @@
       "severity": "error",
       "subsystem": "01_lexer",
       "summary": "Double underscore (`__*`) identifiers reserved/prohibited in user code."
+    },
+    "E-LEX-FORBIDDEN-AT": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Legacy `@` attribute sigil is forbidden in Gift v1.0 surface syntax."
     },
     "E-LEX-NO-AT": {
       "severity": "error",
@@ -264,6 +279,11 @@
       "subsystem": "03_memory",
       "summary": "Static stack frame bound exceeded."
     },
+    "E-MEM-STACK-OVERFLOW": {
+      "severity": "error",
+      "subsystem": "03_memory",
+      "summary": "Function static stack frame exceeds Zone A 16 KiB stack ceiling."
+    },
     "E-MEM-VIEW-ESCAPE": {
       "severity": "error",
       "subsystem": "03_memory",
@@ -273,6 +293,11 @@
       "severity": "error",
       "subsystem": "02_modules",
       "summary": "Cyclic package dependency graph."
+    },
+    "E-MOD-WILDCARD-IMPORT-FORBIDDEN": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "Wildcard imports (`*`) are forbidden; list imported symbols explicitly."
     },
     "E-MONO-LIMIT-EXCEEDED": {
       "severity": "error",
@@ -298,6 +323,11 @@
       "severity": "error",
       "subsystem": "08_pkg",
       "summary": "Package requests capability outside declared `gift.toml` manifest."
+    },
+    "E-PKG-CYCLIC-DEPENDENCY": {
+      "severity": "error",
+      "subsystem": "08_pkg",
+      "summary": "Cyclic package or module dependency detected in workspace graph."
     },
     "E-PKG-EFFECT-MISMATCH": {
       "severity": "error",
@@ -342,27 +372,57 @@
     "E-STAR11-COUPLING": {
       "severity": "error",
       "subsystem": "09_star11",
-      "summary": "Forbidden cross-crate dependency violating Star-11 DAG."
+      "summary": "Forbidden cross-crate dependency violating the dual-wall workspace DAG."
     },
     "E-STR-RAW-SLICE": {
       "severity": "error",
       "subsystem": "02_types",
       "summary": "Raw byte slicing on UTF-8 `Str` prohibited."
     },
+    "E-SYN-BIDI-TROJAN": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Unicode bidirectional override control character rejected (Trojan Source)."
+    },
     "E-SYN-CHAIN-ASSIGN": {
       "severity": "error",
       "subsystem": "01_syntax",
       "summary": "Chained assignment (`a = b = c`) prohibited."
     },
+    "E-SYN-FORBIDDEN-BLOCK-COMMENT": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Block comments (`/* ... */`) are forbidden; use `//` line comments."
+    },
+    "E-SYN-FORBIDDEN-OPT-CHAIN": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "Optional chaining (`?.`) is forbidden; match explicitly or use `?`."
+    },
+    "E-SYN-FORBIDDEN-SEMICOLON": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Explicit semicolons (`;`) are forbidden; newlines terminate statements."
+    },
     "E-SYN-LOOP-CTRL-OUTSIDE": {
       "severity": "error",
       "subsystem": "01_syntax",
-      "summary": "`break`/`continue` used outside enclosing `while` loop."
+      "summary": "`break`/`continue` used outside enclosing `for` loop."
+    },
+    "E-SYN-LOOP-CTRL-OUTSIDE-LOOP": {
+      "severity": "error",
+      "subsystem": "01_syntax",
+      "summary": "`break` or `continue` used outside an enclosing `for` loop."
     },
     "E-SYN-NO-MACRO": {
       "severity": "error",
       "subsystem": "01_syntax",
       "summary": "Procedural/syntactic macros prohibited."
+    },
+    "E-SYN-NO-SEMICOLON": {
+      "severity": "error",
+      "subsystem": "01_lexer",
+      "summary": "Explicit semicolons (`;`) are forbidden in canonical Gift syntax."
     },
     "E-SYN-NO-UNSAFE": {
       "severity": "error",
@@ -372,7 +432,7 @@
     "E-SYN-WILDCARD-IMPORT": {
       "severity": "error",
       "subsystem": "01_syntax",
-      "summary": "Wildcard `use ...::*` import prohibited."
+      "summary": "Wildcard `bind ...*` import prohibited."
     },
     "E-TCB-OUT-DEGREE": {
       "severity": "error",
@@ -414,6 +474,11 @@
       "subsystem": "02_types",
       "summary": "Inconsistent `break` value types in loop."
     },
+    "E-TYP-BUDGET-EXCEEDED": {
+      "severity": "error",
+      "subsystem": "02_types",
+      "summary": "Type inference or monomorphization exceeded deterministic complexity budget."
+    },
     "E-TYP-POLY-RECURSION": {
       "severity": "error",
       "subsystem": "02_types",
@@ -423,6 +488,11 @@
       "severity": "error",
       "subsystem": "05_runtime",
       "summary": "Idempotency key epoch mismatch during replay/upgrade."
+    },
+    "E-VER-EVIDENCE-LAUNDERING": {
+      "severity": "error",
+      "subsystem": "06_verify",
+      "summary": "Attempted to upgrade Unproved/Runtime evidence to Proven without Wall 2 receipt."
     },
     "E-VER-LAUNDER": {
       "severity": "error",

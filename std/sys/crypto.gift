@@ -33,10 +33,17 @@ port CryptoPort {
 }
 
 /// Branchless constant-time 64-bit word equality: returns 1 iff a == b, 0 otherwise.
+/// Uses pure 6-step bit-folding reduction (zero subtraction on diff, zero signed overflow
+/// across all 2^64 I64 inputs including i64::MIN).
 fn ct_word_eq(a: I64, b: I64) -> I64 {
   bind diff = a ^ b
-  bind folded = (diff | (0 - diff)) >> 63
-  bind res = 1 + folded
+  bind d32 = diff | (diff >> 32)
+  bind d16 = d32 | (d32 >> 16)
+  bind d8 = d16 | (d16 >> 8)
+  bind d4 = d8 | (d8 >> 4)
+  bind d2 = d4 | (d4 >> 2)
+  bind d1 = (d2 | (d2 >> 1)) & 1
+  bind res = 1 - d1
   keep binary_lo: res >= 0
   keep binary_hi: res <= 1
   res
@@ -62,10 +69,17 @@ fn ct_tag_diff(expected: Word256, actual: Word256) -> I64 {
 }
 
 /// Branchless constant-time 256-bit tag equality: returns 1 iff all four words match, 0 otherwise.
+/// Uses pure 6-step bit-folding reduction (zero subtraction on diff, zero signed overflow
+/// across all 2^64 accumulated word states including i64::MIN).
 fn ct_tag_eq(expected: Word256, actual: Word256) -> I64 {
   bind diff = ct_tag_diff(expected, actual)
-  bind folded = (diff | (0 - diff)) >> 63
-  bind res = 1 + folded
+  bind d32 = diff | (diff >> 32)
+  bind d16 = d32 | (d32 >> 16)
+  bind d8 = d16 | (d16 >> 8)
+  bind d4 = d8 | (d8 >> 4)
+  bind d2 = d4 | (d4 >> 2)
+  bind d1 = (d2 | (d2 >> 1)) & 1
+  bind res = 1 - d1
   keep binary_lo: res >= 0
   keep binary_hi: res <= 1
   res

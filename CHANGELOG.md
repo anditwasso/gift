@@ -4,7 +4,7 @@ All notable changes to Gift are documented in this file.
 
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/). Version entries record changes at the time. See [project status](PROJECT_STATUS.md) for the current checkout and the [release procedure](docs/governance/REPOSITORY_HYGIENE.md#release-procedure) for publication status.
 
-## [Unreleased] - Wave 24–25 Production Closure
+## [Unreleased] - v0.2.0 Production Closure
 
 ### Added
 
@@ -30,13 +30,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   5. **Zero-Proof-Tax Principal Inference** (`crates/gift-typeck/src/jpi5.rs`: `Multiplicity::{Zero, One, Omega}`, `PrincipalJudgment`, `infer_zero_tax_principal`).
 - **Shared `gift-ir::unified_kernel` (`crates/gift-ir/src/unified_kernel.rs`, `501` LOC)**:
   - Unified `UnionFind`, `MonotoneLattice` (`Lattice` + `solve_monotone_fixed_point` / `FixedPointOutcome`), `ClosedInterval`, and `node_operand_ids` across `egraph`, `sccp_gvn_licm`, `alias_escape_sroa`, `liveness_layout`, `structurizer`, `sea_of_nodes_gcm`, `loop_opt`, `ipo_inliner`, `polyhedral_vec`, `persisted_cps_emit`, `jpi5`, and `congruence_euf_arith` (plus `isel_sched` and `range_cert`).
-- **Star-11 Clean Spec v1.0 Overhaul Across 27 Crates**:
+- **Dual-Wall Clean Spec v1.0 Overhaul Across 27 Crates**:
   - Re-architected the workspace into 27 Rust 2024 crates (`MSRV 1.100`, `resolver = "3"`, `#![forbid(unsafe_code)]`, deterministic `BTreeMap`/`BTreeSet` data structures with zero `HashMap`/`RandomState`), pairing a strict zero-external-dep Wall 2 TCB (`15` crates) with Wall 1 (`12` crates, supporting both `--no-default-features` self-contained builds and feature-gated Cranelift/Wasm/CLI libraries in `Cargo.lock`):
     - **11 Core Crates (`crates/`)**: `gift-tcb-core`, `gift-ir`, `gift-syntax`, `gift-typeck`, `gift-mem`, `gift-effect`, `gift-verify`, `gift-codegen`, `gift-runtime`, `gift-lsp`, and `gift-ops-core`.
     - **13 Wall 2 TCB Crates (`tcb/`)**: 12 `#![no_std]` microkernels (`gift-mk-src-za`, `gift-mk-memir`, `gift-mk-mach-rv64`, `gift-mk-mach-a64`, `gift-mk-mach-x86`, `gift-mk-mach-wasm`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mmio-svd`, `gift-mk-rtic-srp`, `gift-mk-mpk-x86`, `gift-mk-crypto-ct`) plus `gift-verdict-mux`.
     - **3 CLI Binaries (`bin/`)**: `giftc`, `gift-verifier`, and `gift-ops`.
   - Locked the 21-word Clean Spec v1.0 (`202` expanded BNF rules, `0` LL(1) conflicts, `128-bit` `UpqNode` IR with `101` opcodes, `17` byte-exact wire structs, `98` diagnostics, and `64/64` adversarial Red-Team vectors in `tests/redteam/manifest_check.rs`), verified by [spec/machine/check_clean_spec.py](spec/machine/check_clean_spec.py) and [scripts/verify_v02_world_standard.py](scripts/verify_v02_world_standard.py).
-  - Published architectural standards [docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md](docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md), [docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md](docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md), [docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md](docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md), and [docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md](docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md).
+  - Published architectural standards [docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md](docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md), [docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md](docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md), [docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md](docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md), and [docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md](docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md).
 - **0-`rustc` 8-Target Native, Wasm32, SPIR-V & Handcrafted Rust-0 Backends (`crates/gift-codegen`)**:
   - Direct machine-code, bytecode, and Rust-0 emission from `UpqModule` without invoking `rustc` (measured on `examples/v1_showcase/02_fib_compute.gift`):
     - **Linux x86-64 ELF64** (`--target elf64`, `4,513 B`, `crates/gift-codegen/src/elf64.rs` + `x86_64.rs`)
@@ -57,7 +57,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - Added `--verify-diff` on `giftc build` to cross-check semantic equivalence of compiled outputs against the deterministic `UpqVm` oracle (`crates/gift-runtime/src/diff_oracle.rs`).
 - **Wall 2 Zero-Dependency TCB (`L2`) & 93 Lean 4.36.0 Proof Modules (`L1`)**:
   - Delivered `crates/gift-tcb-core` (`1,695 / 2,000 SLOC`, `#![no_std]`, out-degree `0`, `GFC3-v1` proof-certificate verifier + SHA-256 kernel), `tcb/gift-verdict-mux` (`158 / 220 SLOC`), `bin/gift-verifier` (`315 / 400 SLOC`), and all 12 `#![no_std]` `tcb/gift-mk-*` microkernels (`182–349 / 450 SLOC` each), mechanically enforced by [scripts/check_tcb_sloc.py](scripts/check_tcb_sloc.py) and [scripts/check_star11_dag.py](scripts/check_star11_dag.py).
-  - Expanded the Lean 4.36.0 formal proof library under `proofs/lean4/` to **93 modules / 1,736 public theorems / `0 sorry` / `0 admit` / `0 custom axiom`** (`L1` abstract-model proofs; expanded in Wave 25 to 95 modules / 1,820 theorems with L2 Wire/IR Refinement).
+  - Expanded the Lean 4.36.0 formal proof library under `proofs/lean4/` to **93 modules / 1,736 public theorems / `0 sorry` / `0 admit` / `0 custom axiom`** (`L1` abstract-model proofs; expanded to 95 modules / 1,820 theorems with L2 Wire/IR Refinement).
 - **Deterministic `UpqVm`, `58` `std.*` Modules, `9` Bootstrap Sources & `4` Showcase Programs**:
   - Added deterministic `UpqVm` execution, `SimRuntime` (`GFTREC01`), and deny-by-default `CapabilityGate` flags (`--allow-net`, `--allow-fs`, `--allow-clock`, `--allow-env`, `--allow-ai`) in `crates/gift-runtime`.
   - Populated `58` standard library modules under `std/`, `9` 3-zone bootstrap compiler files under `compiler/` (`zone_a`, `zone_b`, `zone_c`), and `4` showcase programs under `examples/v1_showcase/` (`01_payment_ledger.gift`, `02_fib_compute.gift`, `03_outcome4_async.gift`, `04_ct_mac.gift`).
@@ -65,11 +65,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Changed
 
-- **Cumulative Waves 14–18 Net Code Reduction (`121,597 -> 81,962` LOC across `crates+bin`, `-39,635` net LOC, `-32.6%`)**:
+- **Cumulative Net Code Reduction (`121,597 -> 81,962` LOC across `crates+bin`, `-39,635` net LOC, `-32.6%`)**:
   - Unified duplicate lattice, union-find, interval, and operand-extraction paths onto `gift-ir::unified_kernel`, compressed `opt.rs` (`1,396 -> 344` LOC), `regalloc.rs` (`924 -> 249` LOC), and `wasm_spirv.rs` (`610 -> 159` LOC) into thin compatibility facades, deduplicated `rust0_masterpiece.rs` (`5,106 -> 3,654` LOC), and applied table-driven ISA/frontend compression while keeping Wall 2 `tcb/` untouched.
 - Isolated Wall 2 (`crates/gift-tcb-core`, `tcb/*`, `bin/gift-verifier`) with `0` external Cargo dependencies while enabling feature-gated third-party libraries (Cranelift, Wasm encoder/parser, `egg`, `blake3`, `clap`, `miette`, `lsp-types`, `serde`, `toml`) on Wall 1 (`Cargo.toml`, `Cargo.lock`).
 - Consolidated repository documentation under the [five-plane documentation architecture](docs/governance/DOCS_ARCHITECTURE.md), with deterministic projections and [Git provenance for retired material](docs/archive/README.md).
-- Consolidated preflight enforcement under [scripts/verify_v02_world_standard.py](scripts/verify_v02_world_standard.py) and [justfile](justfile) (`just wave0-gate`).
+- Consolidated preflight enforcement under [scripts/verify_v02_world_standard.py](scripts/verify_v02_world_standard.py) and [justfile](justfile).
 
 ### Removed / Archived
 

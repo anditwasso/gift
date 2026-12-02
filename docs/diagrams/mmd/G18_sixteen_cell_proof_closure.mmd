@@ -1,0 +1,37 @@
+%% Source: docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md + proofs/THEOREM_INDEX.md + TRUST_BOUNDARY.md
+flowchart LR
+    subgraph HOPS["Four Deterministic Compilation Hops (I -&gt; S -&gt; T -&gt; C -&gt; M)"]
+        direction TB
+        H1["Hop 1 (f1): Intent I -&gt; Surface S<br/>21-Word LL(1) Unambiguous Grammar<br/>Zero Macro · Zero Implicit Coercion"]
+        H2["Hop 2 (f2): Surface S -&gt; Typed IR T<br/>JPI5 Inference · 16B UpqNode · ZoneA/B/C/PolyZone<br/>MVS-2A Ownership · S1-S4 Seams &amp; Outcome4"]
+        H3["Hop 3 (f3): Typed IR T -&gt; Certified C<br/>Wall 1 Solver &amp; GFC3-v1 Raw Certificate<br/>Wall 2 Independent Check (12 Microkernels · mk_mask=0x1fff)"]
+        H4["Hop 4 (f4): Certified C -&gt; Machine M<br/>Direct / Cranelift / Wasm / Rust-0<br/>GFTSPAN1 Bidirectional Provenance"]
+        H1 --> H2 --> H3 --> H4
+    end
+
+    subgraph AXIOMS["Four Formal Closure Axioms (4 x 4 = 16 Cells · T1 Model)"]
+        direction TB
+        AX1["Axiom 1: Uniqueness &amp; Determinism<br/>Canonical Parse · BTreeMap IR · Reproducible Hash"]
+        AX2["Axiom 2: Semantic Soundness<br/>Preservation, Progress &amp; Wall 2 Linear Verification"]
+        AX3["Axiom 3: Principal Completeness<br/>Decidable Fragment Closure + Explicit decide Boundary"]
+        AX4["Axiom 4: Pareto Optimality<br/>Minimal Human Intent Entropy vs Machine Efficiency"]
+    end
+
+    MASTER["Grand 16-Cell &amp; Pareto Master Theorem (T1)<br/>Mechanized in proofs/lean4/Gift/Integration/<br/>Verified with 0 sorry &amp; 0 Custom Axioms"]
+
+    H1 --> AX1
+    H2 --> AX2
+    H3 --> AX3
+    H4 --> AX4
+    AX1 --> MASTER
+    AX2 --> MASTER
+    AX3 --> MASTER
+    AX4 --> MASTER
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:1.5px
+    classDef openGap fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C,stroke-width:1.5px
+
+    class H1,H2,H3,H4 zoneB
+    class AX1,AX2,AX3,AX4 openGap
+    class MASTER zoneA

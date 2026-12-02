@@ -70,10 +70,12 @@ pub struct SccpStats {
 }
 
 impl SccpStats {
+    /// Returns the total number of SCCP/GVN simplifications applied.
     #[must_use]
     pub const fn total_changes(self) -> usize {
         self.folded_constants + self.folded_phis + self.branches_simplified
     }
+    /// Accumulates pass statistics from `other` into `self`.
     pub fn merge(&mut self, other: Self) {
         self.folded_constants += other.folded_constants;
         self.folded_phis += other.folded_phis;
@@ -188,10 +190,12 @@ pub struct GvnStats {
 }
 
 impl GvnStats {
+    /// Returns the total number of SCCP/GVN simplifications applied.
     #[must_use]
     pub const fn total_changes(self) -> usize {
         self.eliminated_expressions
     }
+    /// Accumulates pass statistics from `other` into `self`.
     pub fn merge(&mut self, other: Self) {
         self.eliminated_expressions += other.eliminated_expressions;
         self.rewritten_uses += other.rewritten_uses;
@@ -208,10 +212,12 @@ pub struct SccpGvnStats {
 }
 
 impl SccpGvnStats {
+    /// Returns the total number of SCCP/GVN simplifications applied.
     #[must_use]
     pub const fn total_changes(self) -> usize {
         self.sccp.total_changes() + self.gvn.total_changes()
     }
+    /// Accumulates pass statistics from `other` into `self`.
     pub fn merge(&mut self, other: Self) {
         self.sccp.merge(other.sccp);
         self.gvn.merge(other.gvn);
@@ -242,10 +248,12 @@ impl Interval {
         }
     }
 
+    /// Returns the singleton interval `[val, val]`.
     #[must_use]
     pub const fn singleton(val: i128) -> Self {
         Self::from_closed(ClosedInterval::singleton(val))
     }
+    /// Returns the closed interval `[lo, hi]`, or `Bottom` if `lo > hi`.
     #[must_use]
     pub const fn range(lo: i128, hi: i128) -> Self {
         Self::from_closed(ClosedInterval::range(lo, hi))
@@ -295,22 +303,27 @@ impl Interval {
         }
     }
 
+    /// Computes checked interval addition, saturating to `Top` on overflow.
     #[must_use]
     pub const fn add(self, other: Self) -> Self {
         Self::from_closed(self.to_closed().add(other.to_closed()))
     }
+    /// Computes checked interval subtraction, saturating to `Top` on overflow.
     #[must_use]
     pub const fn sub(self, other: Self) -> Self {
         Self::from_closed(self.to_closed().sub(other.to_closed()))
     }
+    /// Computes checked interval multiplication, saturating to `Top` on overflow.
     #[must_use]
     pub const fn mul(self, other: Self) -> Self {
         Self::from_closed(self.to_closed().mul(other.to_closed()))
     }
+    /// Computes checked interval negation, saturating to `Top` on overflow.
     #[must_use]
     pub const fn neg(self) -> Self {
         Self::from_closed(ClosedInterval::singleton(0).sub(self.to_closed()))
     }
+    /// Returns `true` if this interval is bounded within `i64::MIN..=i64::MAX`.
     #[must_use]
     pub const fn fits_i64(self) -> bool {
         matches!(self, Self::Range { lo, hi } if lo >= i64::MIN as i128 && hi <= i64::MAX as i128)
@@ -1728,557 +1741,13 @@ fn rewrite_all_operands(arena: &mut UpqFunctionArena, aliases: &[u32]) -> usize 
 // ============================================================================
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::module::{CfgBuilder, TY_I64, TY_UNIT};
-    use crate::span::DebugSpan;
-    use crate::upq::ZoneTag;
+#[path = "sccp_gvn_licm_p1_tests.rs"]
+mod p1_tests;
 
-    struct IrB(CfgBuilder);
+#[cfg(test)]
+#[path = "sccp_gvn_licm_p2_tests.rs"]
+mod p2_tests;
 
-    impl IrB {
-        fn new() -> Self {
-            Self(CfgBuilder::new())
-        }
-        fn blk(&mut self) -> BlockId {
-            self.0.new_block()
-        }
-        fn switch(&mut self, b: BlockId) {
-            self.0.switch_to_block(b);
-        }
-        fn edges(&mut self, es: &[(BlockId, BlockId)]) {
-            for &(u, v) in es {
-                self.0.add_edge(u, v);
-            }
-        }
-        fn finish(self, id: u32, arity: u16) -> UpqFunctionArena {
-            self.0.finish(u64::from(id), u64::from(arity))
-        }
-        fn emit_pure(
-            &mut self,
-            op: OpCode,
-            enc: OperandEnc,
-            a: u32,
-            b: u32,
-            c: u32,
-            ty: TypeId,
-        ) -> NodeId {
-            let meta = NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                enc,
-            );
-            self.0.emit(
-                UpqNode::new(op, meta, NodeFlags::EMPTY.with(NodeFlags::IS_PURE), a, b, c),
-                ty,
-                DebugSpan::DUMMY,
-            )
-        }
-        fn emit_term(&mut self, op: OpCode, a: u32, b: u32, c: u32) -> NodeId {
-            let meta = NodeMeta::pack(
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Zero,
-                OperandEnc::Inline3,
-            );
-            let flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-            self.0.emit(
-                UpqNode::new(op, meta, flags, a, b, c),
-                TY_UNIT,
-                DebugSpan::DUMMY,
-            )
-        }
-        fn ci(&mut self, v: i64) -> NodeId {
-            let n = UpqNode::with_imm64(
-                OpCode::ConstInt,
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                NodeFlags::EMPTY.with(NodeFlags::IS_PURE),
-                v as u64,
-                0,
-            );
-            self.0.emit(n, TY_I64, DebugSpan::DUMMY)
-        }
-        fn cb(&mut self, v: bool) -> NodeId {
-            self.emit_pure(
-                OpCode::ConstBool,
-                OperandEnc::Inline3,
-                u32::from(v),
-                0,
-                0,
-                TY_BOOL,
-            )
-        }
-        fn sel(&mut self, c: NodeId, t: NodeId, f: NodeId, ty: TypeId) -> NodeId {
-            self.emit_pure(
-                OpCode::Select,
-                OperandEnc::Inline3,
-                c.raw(),
-                t.raw(),
-                f.raw(),
-                ty,
-            )
-        }
-        fn param(&mut self, idx: u32) -> NodeId {
-            self.emit_pure(OpCode::Param, OperandEnc::Inline3, idx, 0, 0, TY_I64)
-        }
-        fn bin(&mut self, op: OpCode, l: NodeId, r: NodeId) -> NodeId {
-            self.emit_pure(op, OperandEnc::Inline3, l.raw(), r.raw(), 0, TY_I64)
-        }
-        fn un(&mut self, op: OpCode, s: NodeId) -> NodeId {
-            self.emit_pure(op, OperandEnc::Inline3, s.raw(), 0, 0, TY_I64)
-        }
-        fn icmp(&mut self, p: CmpPred, l: NodeId, r: NodeId) -> NodeId {
-            self.emit_pure(
-                OpCode::ICmp,
-                OperandEnc::Inline3,
-                l.raw(),
-                r.raw(),
-                p.as_u32(),
-                TY_BOOL,
-            )
-        }
-        fn br(&mut self, c: NodeId, t: BlockId, f: BlockId) -> NodeId {
-            self.emit_term(OpCode::Branch, c.raw(), t.raw(), f.raw())
-        }
-        fn jmp(&mut self, t: BlockId) -> NodeId {
-            self.emit_term(OpCode::Jump, t.raw(), 0, 0)
-        }
-        fn ret(&mut self, v: NodeId) -> NodeId {
-            self.emit_term(OpCode::Return, v.raw(), 0, 0)
-        }
-        fn phi(&mut self, pairs: &[(BlockId, NodeId)]) -> NodeId {
-            let raw: Vec<u32> = pairs
-                .iter()
-                .flat_map(|&(b, n)| [b.raw(), n.raw()])
-                .collect();
-            let (off, len) = self.0.push_ext_operands(&raw);
-            self.emit_pure(OpCode::Phi, OperandEnc::ExtSlice, off, len, 0, TY_I64)
-        }
-    }
-
-    fn op_of(arena: &UpqFunctionArena, id: NodeId) -> Option<OpCode> {
-        arena.node(id).and_then(|n| n.opcode())
-    }
-
-    #[test]
-    fn sccp_eliminates_dead_branch_and_folds_phi_across_executable_edge() {
-        let mut b = IrB::new();
-        let (b0, b1, b2, b3) = (b.blk(), b.blk(), b.blk(), b.blk());
-        b.switch(b0);
-        let (c5_a, c5_b) = (b.ci(5), b.ci(5));
-        let cond = b.icmp(CmpPred::Eq, c5_a, c5_b);
-        let br = b.br(cond, b1, b2);
-        b.switch(b1);
-        let c10 = b.ci(10);
-        let v1 = b.bin(OpCode::IAdd, c5_a, c10);
-        b.jmp(b3);
-        b.switch(b2);
-        let v2 = b.ci(999);
-        b.jmp(b3);
-        b.switch(b3);
-        let phi = b.phi(&[(b1, v1), (b2, v2)]);
-        let c2 = b.ci(2);
-        let mul = b.bin(OpCode::IMul, phi, c2);
-        b.ret(mul);
-        b.edges(&[(b0, b1), (b0, b2), (b1, b3), (b2, b3)]);
-
-        let mut arena = b.finish(1, 1);
-        assert!(arena.validate());
-        let stats = run_sccp(&mut arena);
-        assert!(arena.validate());
-        assert_eq!(
-            (
-                stats.branches_simplified,
-                stats.unreachable_blocks,
-                stats.folded_phis
-            ),
-            (1, 1, 1)
-        );
-        assert!(stats.folded_constants >= 3);
-        let br_node = arena.node(br).expect("branch node");
-        assert_eq!(
-            (br_node.opcode(), br_node.a),
-            (Some(OpCode::Jump), b1.raw())
-        );
-        assert_eq!(
-            const_int_value(arena.node(phi).expect("phi node")),
-            Some(15)
-        );
-        assert_eq!(
-            const_int_value(arena.node(mul).expect("mul node")),
-            Some(30)
-        );
-    }
-
-    #[test]
-    fn sccp_fail_closed_on_overflow_div_zero_and_bad_shift() {
-        let mut b = IrB::new();
-        let b0 = b.blk();
-        b.switch(b0);
-        let (max, min, one, zero, s64) =
-            (b.ci(i64::MAX), b.ci(i64::MIN), b.ci(1), b.ci(0), b.ci(64));
-        let ovf_add = b.bin(OpCode::IAdd, max, one);
-        let ovf_neg = b.un(OpCode::INeg, min);
-        let div_zero = b.bin(OpCode::IDivS, max, zero);
-        let bad_shl = b.bin(OpCode::Shl, one, s64);
-        let safe_add = b.bin(OpCode::IAdd, one, one);
-        b.ret(safe_add);
-
-        let mut arena = b.finish(2, 1);
-        let stats = run_sccp(&mut arena);
-        assert!(arena.validate());
-        assert_eq!(stats.folded_constants, 1);
-        for (id, expected) in [
-            (ovf_add, OpCode::IAdd),
-            (ovf_neg, OpCode::INeg),
-            (div_zero, OpCode::IDivS),
-            (bad_shl, OpCode::Shl),
-        ] {
-            assert_eq!(op_of(&arena, id), Some(expected));
-        }
-        assert_eq!(arena.node(safe_add).and_then(const_int_value), Some(2));
-    }
-
-    #[test]
-    fn gvn_deduplicates_commutative_dominated_exprs_and_respects_dom_scope() {
-        let mut b = IrB::new();
-        let (b0, b1, b2) = (b.blk(), b.blk(), b.blk());
-        b.switch(b0);
-        let (x, y) = (b.param(0), b.param(1));
-        let cond = b.icmp(CmpPred::LtS, x, y);
-        let e1 = b.bin(OpCode::IAdd, x, y);
-        b.br(cond, b1, b2);
-        b.switch(b1);
-        let e2 = b.bin(OpCode::IAdd, y, x);
-        let e3 = b.bin(OpCode::IMul, x, y);
-        let sum1 = b.bin(OpCode::IAdd, e2, e3);
-        b.ret(sum1);
-        b.switch(b2);
-        let e4 = b.bin(OpCode::IMul, y, x);
-        b.ret(e4);
-        b.edges(&[(b0, b1), (b0, b2)]);
-
-        let mut arena = b.finish(3, 1);
-        let stats = run_gvn(&mut arena);
-        assert!(arena.validate());
-        assert_eq!(
-            (
-                stats.blocks_visited,
-                stats.eliminated_expressions,
-                stats.rewritten_uses
-            ),
-            (3, 1, 1)
-        );
-        assert_eq!(op_of(&arena, e2), Some(OpCode::Nop));
-        assert_eq!(arena.node(sum1).map(|n| n.a), Some(e1.raw()));
-        assert_eq!(op_of(&arena, e4), Some(OpCode::IMul));
-    }
-
-    #[test]
-    fn interval_widening_converges_and_licm_identifies_loop_invariant_nodes() {
-        let mut b = IrB::new();
-        let (entry, header, exit) = (b.blk(), b.blk(), b.blk());
-        b.switch(entry);
-        let (k, init, c7, c1, limit) = (b.param(0), b.ci(0), b.ci(7), b.ci(1), b.ci(10));
-        b.jmp(header);
-        b.switch(header);
-        let expected_next = NodeId(8);
-        let phi = b.phi(&[(entry, init), (header, expected_next)]);
-        let inv = b.bin(OpCode::IAdd, k, c7);
-        let next = b.bin(OpCode::IAdd, phi, c1);
-        assert_eq!(next, expected_next);
-        let cmp = b.icmp(CmpPred::LtS, next, limit);
-        b.br(cmp, header, exit);
-        b.switch(exit);
-        let res = b.bin(OpCode::IAdd, phi, inv);
-        b.ret(res);
-        b.edges(&[(entry, header), (header, header), (header, exit)]);
-
-        let arena = b.finish(4, 1);
-        assert!(arena.validate());
-        let report = analyze_intervals_and_licm(&arena);
-        assert!(report.converged && report.widening_steps > 0);
-        assert_eq!(report.loop_count, 1);
-        assert_eq!(report.intervals.get(&init.raw()), Some(&(0, 0)));
-        assert_eq!(report.intervals.get(&c7.raw()), Some(&(7, 7)));
-        assert!(report.hoist_candidates.contains(&LicmCandidate {
-            node: inv,
-            block: header,
-            loop_header: header
-        }));
-        assert!(!report.hoist_candidates.iter().any(|c| c.node == next));
-    }
-
-    #[test]
-    fn interval_arithmetic_handles_bounds_and_fail_closed_i128_overflow() {
-        let (a, b) = (Interval::range(-3, 5), Interval::range(2, 4));
-        assert_eq!(a.add(b), Interval::range(-1, 9));
-        assert_eq!(a.sub(b), Interval::range(-7, 3));
-        assert_eq!(a.mul(b), Interval::range(-12, 20));
-        assert_eq!(a.neg(), Interval::range(-5, 3));
-        assert!(a.fits_i64());
-
-        let max_iv = Interval::singleton(i128::MAX);
-        assert_eq!(max_iv.add(Interval::singleton(1)), Interval::Top);
-        assert_eq!(max_iv.mul(Interval::singleton(2)), Interval::Top);
-        assert_eq!(Interval::singleton(i128::MIN).neg(), Interval::Top);
-
-        let w1 = Interval::singleton(0).widen(Interval::range(0, 1));
-        assert_eq!(w1, Interval::range(0, i128::from(i64::MAX)));
-        assert_eq!(
-            w1.widen(Interval::range(0, i128::from(i64::MAX) + 1)),
-            Interval::Top
-        );
-    }
-
-    #[test]
-    fn optimize_module_sccp_gvn_combines_both_passes() {
-        let mut b = IrB::new();
-        let b0 = b.blk();
-        b.switch(b0);
-        let (x, c3, c4) = (b.param(0), b.ci(3), b.ci(4));
-        let k = b.bin(OpCode::IAdd, c3, c4);
-        let a1 = b.bin(OpCode::IAdd, x, k);
-        let a2 = b.bin(OpCode::IAdd, k, x);
-        let sum = b.bin(OpCode::IAdd, a1, a2);
-        b.ret(sum);
-
-        let mut module = UpqModule::new("sccp_gvn_demo");
-        module.intern_default_types();
-        module.functions.push(b.finish(10, 1));
-        let stats = optimize_module_sccp_gvn(&mut module);
-        assert_eq!(
-            (
-                stats.sccp.folded_constants,
-                stats.gvn.eliminated_expressions
-            ),
-            (1, 1)
-        );
-        assert!(module.functions[0].validate());
-    }
-
-    #[test]
-    fn gvn_canonicalizes_all_commutative_ops_and_icmp_predicates() {
-        let mut b = IrB::new();
-        let b0 = b.blk();
-        b.switch(b0);
-        let (x, y) = (b.param(0), b.param(1));
-        let ops = [
-            OpCode::IAdd,
-            OpCode::IMul,
-            OpCode::BitAnd,
-            OpCode::BitOr,
-            OpCode::BitXor,
-        ];
-        let [a1, m1, and1, or1, xor1] = ops.map(|op| b.bin(op, x, y));
-        let [a2, m2, and2, or2, xor2] = ops.map(|op| b.bin(op, y, x));
-        let [eq1, ne1, lt1] = [CmpPred::Eq, CmpPred::Ne, CmpPred::LtS].map(|p| b.icmp(p, x, y));
-        let [eq2, ne2, gt2] = [CmpPred::Eq, CmpPred::Ne, CmpPred::GtS].map(|p| b.icmp(p, y, x));
-        let u1 = b.bin(OpCode::IAdd, a2, m2);
-        let u2 = b.bin(OpCode::BitOr, and2, or2);
-        let u3 = b.bin(OpCode::IAdd, u1, xor2);
-        let s1 = b.sel(eq2, u2, u3, TY_I64);
-        let s2 = b.sel(ne2, s1, u3, TY_I64);
-        let s3 = b.sel(gt2, s2, u1, TY_I64);
-        b.ret(s3);
-
-        let mut arena = b.finish(11, 2);
-        let id_aliases: Vec<u32> = (0..arena.nodes.len() as u32).collect();
-        let ka1 = GvnKey::from_node(arena.node(a1).expect("a1"), TY_I64, &id_aliases).expect("ka1");
-        let ka2 = GvnKey::from_node(arena.node(a2).expect("a2"), TY_I64, &id_aliases).expect("ka2");
-        assert_eq!(ka1, ka2);
-        assert!(ka1.a <= ka1.b);
-        assert_eq!(
-            GvnKey::from_node(arena.node(eq1).expect("eq1"), TY_BOOL, &id_aliases),
-            GvnKey::from_node(arena.node(eq2).expect("eq2"), TY_BOOL, &id_aliases),
-        );
-
-        let stats = run_gvn(&mut arena);
-        assert!(arena.validate());
-        assert_eq!((stats.eliminated_expressions, stats.rewritten_uses), (8, 8));
-        for dup in [a2, m2, and2, or2, xor2, eq2, ne2, gt2] {
-            assert_eq!(op_of(&arena, dup), Some(OpCode::Nop));
-        }
-        assert_eq!(
-            arena.node(u1).map(|n| (n.a, n.b)),
-            Some((a1.raw(), m1.raw()))
-        );
-        assert_eq!(
-            arena.node(u2).map(|n| (n.a, n.b)),
-            Some((and1.raw(), or1.raw()))
-        );
-        assert_eq!(arena.node(u3).map(|n| n.b), Some(xor1.raw()));
-        for (sel, expected) in [(s1, eq1), (s2, ne1), (s3, lt1)] {
-            assert_eq!(arena.node(sel).map(|n| n.a), Some(expected.raw()));
-        }
-    }
-
-    #[test]
-    fn sccp_and_gvn_fold_algebraic_identities_and_select() {
-        let build = || {
-            let mut b = IrB::new();
-            let b0 = b.blk();
-            b.switch(b0);
-            let (x, y) = (b.param(0), b.param(1));
-            let (c0, c1, ct, cf) = (b.ci(0), b.ci(1), b.cb(true), b.cb(false));
-            let add0 = b.bin(OpCode::IAdd, x, c0);
-            let sub0 = b.bin(OpCode::ISub, x, c0);
-            let mul1 = b.bin(OpCode::IMul, x, c1);
-            let mul0 = b.bin(OpCode::IMul, x, c0);
-            let sub_self = b.bin(OpCode::ISub, x, x);
-            let and0 = b.bin(OpCode::BitAnd, x, c0);
-            let or0 = b.bin(OpCode::BitOr, x, c0);
-            let xor_self = b.bin(OpCode::BitXor, x, x);
-            let sel_t = b.sel(ct, x, y, TY_I64);
-            let sel_f = b.sel(cf, x, y, TY_I64);
-            let use_id = b.bin(OpCode::IAdd, add0, or0);
-            let use_sel = b.bin(OpCode::ISub, sel_t, sel_f);
-            b.ret(use_sel);
-            (
-                b.finish(12, 2),
-                [
-                    x, y, add0, sub0, mul1, mul0, sub_self, and0, or0, xor_self, sel_t, sel_f,
-                    use_id, use_sel,
-                ],
-            )
-        };
-
-        let (mut sccp_arena, ids) = build();
-        assert_eq!(run_sccp(&mut sccp_arena).folded_constants, 10);
-        assert!(sccp_arena.validate());
-
-        let (mut gvn_arena, _) = build();
-        assert_eq!(run_gvn(&mut gvn_arena).eliminated_expressions, 10);
-        assert!(gvn_arena.validate());
-
-        let [
-            x,
-            y,
-            add0,
-            sub0,
-            mul1,
-            mul0,
-            sub_self,
-            and0,
-            or0,
-            xor_self,
-            sel_t,
-            sel_f,
-            use_id,
-            use_sel,
-        ] = ids;
-        for arena in [&sccp_arena, &gvn_arena] {
-            for zeroed in [mul0, sub_self, and0, xor_self] {
-                assert_eq!(arena.node(zeroed).and_then(const_int_value), Some(0));
-            }
-            for erased in [add0, sub0, mul1, or0, sel_t, sel_f] {
-                assert_eq!(op_of(arena, erased), Some(OpCode::Nop));
-            }
-            assert_eq!(
-                arena.node(use_id).map(|n| (n.a, n.b)),
-                Some((x.raw(), x.raw()))
-            );
-            assert_eq!(
-                arena.node(use_sel).map(|n| (n.a, n.b)),
-                Some((x.raw(), y.raw()))
-            );
-        }
-    }
-
-    #[test]
-    fn sccp_prunes_constant_branches_from_icmp_and_select_and_folds_non_const_phi() {
-        let mut b = IrB::new();
-        let (b0, b1, b2, b3) = (b.blk(), b.blk(), b.blk(), b.blk());
-        b.switch(b0);
-        let (x, c0, c3, c10, cf) = (b.param(0), b.ci(0), b.ci(3), b.ci(10), b.cb(false));
-        let cmp_const = b.icmp(CmpPred::LtS, c3, c10);
-        let cmp_refl = b.icmp(CmpPred::Eq, x, x);
-        let sel_cond = b.sel(cmp_const, cmp_refl, cf, TY_BOOL);
-        let br = b.br(sel_cond, b1, b2);
-        b.switch(b1);
-        let v1 = b.bin(OpCode::IAdd, x, c0);
-        b.jmp(b3);
-        b.switch(b2);
-        let v2 = b.bin(OpCode::IAdd, x, c10);
-        b.jmp(b3);
-        b.switch(b3);
-        let phi = b.phi(&[(b1, v1), (b2, v2)]);
-        let ret = b.ret(phi);
-        b.edges(&[(b0, b1), (b0, b2), (b1, b3), (b2, b3)]);
-
-        let mut arena = b.finish(13, 1);
-        assert!(arena.validate());
-        let stats = run_sccp(&mut arena);
-        assert!(arena.validate());
-        assert_eq!(
-            (
-                stats.branches_simplified,
-                stats.unreachable_blocks,
-                stats.folded_phis
-            ),
-            (1, 1, 1)
-        );
-        for n in [cmp_const, cmp_refl, sel_cond] {
-            assert_eq!(arena.node(n).and_then(const_bool_value), Some(true));
-        }
-        let br_node = arena.node(br).expect("branch node");
-        assert_eq!(
-            (br_node.opcode(), br_node.a),
-            (Some(OpCode::Jump), b1.raw())
-        );
-        assert_eq!(op_of(&arena, v1), Some(OpCode::Nop));
-        assert_eq!(op_of(&arena, phi), Some(OpCode::Nop));
-        assert_eq!(arena.node(ret).map(|n| n.a), Some(x.raw()));
-    }
-
-    #[test]
-    fn sccp_removes_dead_phi_incoming_edge_on_branch_simplification() {
-        let mut b = IrB::new();
-        let (b0, b1, b2, b3, b4) = (b.blk(), b.blk(), b.blk(), b.blk(), b.blk());
-        b.switch(b0);
-        let (cond, x, y, z) = (b.param(0), b.param(1), b.param(2), b.param(3));
-        b.br(cond, b1, b2);
-
-        // b1 has a constant-true branch: jumps to b4, never to b3 (untaken).
-        b.switch(b1);
-        let ct = b.cb(true);
-        b.br(ct, b4, b3);
-
-        // b2 and b4 both jump to b3 (live), so b3's Phi keeps 2 live edges.
-        b.switch(b2);
-        b.jmp(b3);
-        b.switch(b4);
-        b.jmp(b3);
-        b.switch(b3);
-        let phi = b.phi(&[(b1, x), (b2, y), (b4, z)]);
-        b.ret(phi);
-        b.edges(&[(b0, b1), (b0, b2), (b1, b4), (b1, b3), (b2, b3), (b4, b3)]);
-
-        let mut arena = b.finish(14, 1);
-        assert!(arena.validate());
-        let stats = run_sccp(&mut arena);
-        assert!(arena.validate());
-        assert_eq!(stats.branches_simplified, 1);
-
-        // b3's predecessor list must no longer contain b1.
-        let b3_span = arena.block_spans[b3.index()];
-        let preds = arena
-            .ext_slice(b3_span.pred_start, b3_span.pred_len)
-            .expect("b3 preds");
-        assert!(!preds.contains(&b1.raw()));
-        assert_eq!(preds.len(), 2);
-
-        // b3's Phi must no longer contain the dead (b1, x) incoming pair.
-        let phi_node = block_range(b3_span, arena.nodes.len())
-            .map(|i| arena.nodes[i])
-            .find(|node| node.opcode() == Some(OpCode::Phi))
-            .expect("phi node in b3");
-        let pairs = arena
-            .ext_slice(phi_node.a, phi_node.b)
-            .expect("phi ext slice");
-        assert_eq!(pairs, &[b2.raw(), y.raw(), b4.raw(), z.raw()]);
-    }
-}
+#[cfg(test)]
+#[path = "sccp_gvn_licm_p3_tests.rs"]
+mod p3_tests;

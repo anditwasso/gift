@@ -1,39 +1,39 @@
-/// std.option — Optional value representation without null
+/// std.option — Parameterized null-free optional value representation
 /// Zone: ZoneA | Capability: None
 /// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
 
-/// Null-free optional I64 representation: has_value 1 = Some, 0 = None.
-type OptionI64 {
+/// Parameterized null-free optional value: has_value 1 = Some, 0 = None.
+type Option<T> {
   #1 has_value: I64
-  #2 value: I64
+  #2 value: T
 }
 
-/// Constructs a present OptionI64 carrying `val`.
-fn some_i64(val: I64) -> OptionI64 {
-  bind res = OptionI64 { has_value: 1, value: val }
+/// Constructs a present Option<T> carrying `val`.
+fn some<T>(val: T) -> Option<T> {
+  bind res = Option { has_value: 1, value: val }
   keep is_present: res.has_value == 1
   res
 }
 
-/// Constructs an empty OptionI64 (None).
-fn none_i64() -> OptionI64 {
-  bind res = OptionI64 { has_value: 0, value: 0 }
+/// Constructs an empty Option<T> (None) backed by a caller-supplied sentinel value.
+fn none<T>(zero: T) -> Option<T> {
+  bind res = Option { has_value: 0, value: zero }
   keep is_absent: res.has_value == 0
   res
 }
 
 /// Returns true iff the option contains a value.
-fn is_some(opt: OptionI64) -> Bool {
+fn is_some<T>(opt: Option<T>) -> Bool {
   opt.has_value == 1
 }
 
 /// Returns true iff the option is empty (None).
-fn is_none(opt: OptionI64) -> Bool {
+fn is_none<T>(opt: Option<T>) -> Bool {
   opt.has_value == 0
 }
 
 /// Returns the contained value if Some, otherwise returns `fallback`.
-fn unwrap_or(opt: OptionI64, fallback: I64) -> I64 {
+fn unwrap_or<T>(opt: Option<T>, fallback: T) -> T {
   always valid_flag_lo: opt.has_value >= 0
   never invalid_flag_hi: opt.has_value > 1
   when opt.has_value == 1 {
@@ -43,22 +43,22 @@ fn unwrap_or(opt: OptionI64, fallback: I64) -> I64 {
   }
 }
 
-/// Keeps the value only when present and non-negative; otherwise returns None.
-fn filter_non_neg(opt: OptionI64) -> OptionI64 {
+/// Keeps the value only when present and non-negative, otherwise returns None.
+fn filter_non_neg(opt: Option<I64>) -> Option<I64> {
   always valid_flag_lo: opt.has_value >= 0
   never invalid_flag_hi: opt.has_value > 1
   when opt.has_value == 1 {
     when opt.value >= 0 {
       opt
     } else {
-      none_i64()
+      none(0)
     }
   } else {
-    none_i64()
+    none(0)
   }
 }
 
 /// Returns `a` if Some, otherwise returns `b`.
-fn or_option(a: OptionI64, b: OptionI64) -> OptionI64 {
+fn or_option<T>(a: Option<T>, b: Option<T>) -> Option<T> {
   when a.has_value == 1 { a } else { b }
 }

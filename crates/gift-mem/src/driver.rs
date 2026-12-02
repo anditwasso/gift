@@ -23,6 +23,110 @@ use crate::nll::{
 use crate::perceus::{CowClonePolicy, Uniqueness};
 use crate::place_trie::{Place, PlaceError, PlaceTrie};
 
+/// Perceus mutation/reuse strategy selected at a source span.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PerceusReuseKind {
+    /// Uniquely owned allocation reused in-place with zero heap allocation.
+    InPlaceReuse,
+    /// Shared or borrowed allocation requiring copy-on-write / allocation fallback.
+    CowFallback,
+}
+
+impl PerceusReuseKind {
+    /// Returns the canonical string label for this reuse decision.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InPlaceReuse => "InPlaceReuse",
+            Self::CowFallback => "CowFallback",
+        }
+    }
+}
+
+/// Structured Perceus reuse decision record for symmetric LSP/CLI observability.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PerceusReuseDecision {
+    pub node_id: u32,
+    pub target_slot: u32,
+    pub span: Span,
+    pub kind: PerceusReuseKind,
+    pub reason: String,
+}
+
+/// Stack-slot interval and allocation-bound record for a UPQ-SSA function.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct StackIntervalBound {
+    pub slot_id: u32,
+    pub span: Span,
+    pub byte_size_estimate: u32,
+    pub zero_alloc: bool,
+    pub zone: ZoneTag,
+}
+
+/// Symmetric compiler observability projection exported by `gift-mem` for LSP/CLI.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ObservabilityProjection {
+    pub fn_name: String,
+    pub zone: ZoneTag,
+    pub total_stack_bytes_estimate: u32,
+    pub reuse_decisions: Vec<PerceusReuseDecision>,
+    pub stack_bounds: Vec<StackIntervalBound>,
+}
+
+impl ObservabilityProjection {
+    /// Formats a human-readable LSP/CLI summary line ("what the compiler hides, LSP/CLI projects").
+    #[must_use]
+    pub fn to_summary_line(&self) -> String {
+        let in_place = self
+            .reuse_decisions
+            .iter()
+            .filter(|d| d.kind == PerceusReuseKind::InPlaceReuse)
+            .count();
+        let cow = self
+            .reuse_decisions
+            .iter()
+            .filter(|d| d.kind == PerceusReuseKind::CowFallback)
+            .count();
+        format!(
+            "fn `{}` ({:?}): stack={}B ({} slots), perceus=[InPlaceReuse:{}, CowFallback:{}]",
+            self.fn_name,
+            self.zone,
+            self.total_stack_bytes_estimate,
+            self.stack_bounds.len(),
+            in_place,
+            cow
+        )
+    }
+
+    /// Formats a deterministic compact JSON projection for MCP/CLI consumption.
+    #[must_use]
+    pub fn to_json_summary(&self) -> String {
+        let mut decisions = String::from("[");
+        for (i, d) in self.reuse_decisions.iter().enumerate() {
+            if i > 0 {
+                decisions.push(',');
+            }
+            decisions.push_str(&format!(
+                "{{\"node_id\":{},\"target_slot\":{},\"span\":[{},{}],\"kind\":\"{}\",\"reason\":\"{}\"}}",
+                d.node_id,
+                d.target_slot,
+                d.span.start,
+                d.span.end,
+                d.kind.as_str(),
+                d.reason.replace('\\', "\\\\").replace('"', "\\\"")
+            ));
+        }
+        decisions.push(']');
+        format!(
+            "{{\"fn_name\":\"{}\",\"zone\":\"{:?}\",\"total_stack_bytes_estimate\":{},\"slot_count\":{},\"reuse_decisions\":{decisions}}}",
+            self.fn_name.replace('\\', "\\\\").replace('"', "\\\""),
+            self.zone,
+            self.total_stack_bytes_estimate,
+            self.stack_bounds.len()
+        )
+    }
+}
+
 /// Result of checking a single UPQ-SSA function for memory and ownership safety.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MemCheckReport {
@@ -32,6 +136,8 @@ pub struct MemCheckReport {
     pub lifo_drop_slots: usize,
     /// Canonical `gift-ir` diagnostics emitted for detected memory safety violations.
     pub diagnostics: Vec<Diagnostic>,
+    /// Symmetric Perceus reuse & stack-bound observability projection for LSP/CLI.
+    pub observability: ObservabilityProjection,
 }
 
 impl MemCheckReport {
@@ -137,6 +243,7 @@ struct MemDriver<'a> {
     point_to_node: BTreeMap<Point, usize>,
     diagnostics: Vec<Diagnostic>,
     emitted: BTreeSet<(u32, u32, u32, DiagCode)>,
+    observability: ObservabilityProjection,
 }
 
 impl<'a> MemDriver<'a> {
@@ -155,6 +262,13 @@ impl<'a> MemDriver<'a> {
             point_to_node: BTreeMap::new(),
             diagnostics: Vec::new(),
             emitted: BTreeSet::new(),
+            observability: ObservabilityProjection {
+                fn_name: sig.name.clone(),
+                zone: sig.zone,
+                total_stack_bytes_estimate: 0,
+                reuse_decisions: Vec::new(),
+                stack_bounds: Vec::new(),
+            },
         }
     }
 
@@ -185,6 +299,20 @@ impl<'a> MemDriver<'a> {
                                 self.lookup_type(ty)
                             })
                             .map_or(0, |info| info.field_count);
+                        let span = self.span_for_node(node_idx);
+                        let byte_size_estimate = fields.max(1).saturating_mul(8);
+                        self.observability.total_stack_bytes_estimate = self
+                            .observability
+                            .total_stack_bytes_estimate
+                            .saturating_add(byte_size_estimate);
+                        self.observability.stack_bounds.push(StackIntervalBound {
+                            slot_id: node_id,
+                            span,
+                            byte_size_estimate,
+                            zero_alloc: (node.flags & NodeFlags::IS_ZERO_ALLOC) != 0
+                                || node.meta_decoded().zone() == ZoneTag::ZoneA,
+                            zone: node.meta_decoded().zone(),
+                        });
                         if fields > 0 {
                             init_trie.declare_local_with_fields(node_id, fields);
                             borrow_cfg.declare_local_with_fields(node_id, fields);
@@ -424,14 +552,50 @@ impl<'a> MemDriver<'a> {
                             if let Err(err) = trie.mark_init(&place) {
                                 self.emit_place_error(span, &err);
                             }
-                            Stmt::Assign { place }
+                            Stmt::Assign {
+                                place: place.clone(),
+                            }
                         } else {
                             if let Err(err) = trie.mark_moved(&place) {
                                 self.emit_place_error(span, &err);
                             }
-                            Stmt::Move { place }
+                            Stmt::Move {
+                                place: place.clone(),
+                            }
                         };
                         self.record_stmt(blk.id, node_idx, &mut stmts, stmt);
+                    }
+                    if op == OpCode::DropReuse {
+                        let target_u = self
+                            .uniqueness
+                            .get(&place.root)
+                            .copied()
+                            .unwrap_or(Uniqueness::Unique);
+                        let has_conflict = active_loans
+                            .values()
+                            .any(|loan| places_conflict(&loan.place, &place));
+                        let (kind, reason) = if target_u == Uniqueness::Unique && !has_conflict {
+                            (
+                                PerceusReuseKind::InPlaceReuse,
+                                "DropReuse confirmed unique owner with zero active conflicting loans"
+                                    .to_string(),
+                            )
+                        } else {
+                            (
+                                PerceusReuseKind::CowFallback,
+                                "DropReuse fell back to CowFallback due to shared ownership or active loan"
+                                    .to_string(),
+                            )
+                        };
+                        self.observability
+                            .reuse_decisions
+                            .push(PerceusReuseDecision {
+                                node_id,
+                                target_slot: place.root,
+                                span,
+                                kind,
+                                reason,
+                            });
                     }
                 }
                 OpCode::Load => {
@@ -450,7 +614,9 @@ impl<'a> MemDriver<'a> {
                             .load_moves_place(node.meta_decoded().mult_grade(), place.root)
                         {
                             let _ = trie.mark_moved(&place);
-                            Stmt::Move { place }
+                            Stmt::Move {
+                                place: place.clone(),
+                            }
                         } else {
                             Stmt::Read { place }
                         };
@@ -531,12 +697,38 @@ impl<'a> MemDriver<'a> {
                             .copied()
                             .unwrap_or(Uniqueness::Shared)
                     };
-                    if let Err(err) =
-                        (CowClonePolicy { forbid_cow_clone }).check_static_mutation(target_u)
+                    let (kind, reason) = match (CowClonePolicy { forbid_cow_clone })
+                        .check_static_mutation(target_u)
                     {
-                        let code = err.diag_code().unwrap_or(DiagCode::EMemPromoteForbidden);
-                        self.push_diag(code, span, format!("forbid_cow_clone violation in `{}` at node {node_id} on target {}: {err}", self.sig.name, node.a));
-                    }
+                        Ok(crate::perceus::MutationStrategy::InPlace) => (
+                            PerceusReuseKind::InPlaceReuse,
+                            "CowCheck confirmed Unique ownership for in-place mutation".to_string(),
+                        ),
+                        Ok(crate::perceus::MutationStrategy::CowClone) => (
+                            PerceusReuseKind::CowFallback,
+                            "CowCheck selected CowCloneFallback on shared value".to_string(),
+                        ),
+                        Err(err) => {
+                            let code = err.diag_code().unwrap_or(DiagCode::EMemPromoteForbidden);
+                            self.push_diag(code, span, format!("forbid_cow_clone violation in `{}` at node {node_id} on target {}: {err}", self.sig.name, node.a));
+                            (
+                                PerceusReuseKind::CowFallback,
+                                format!(
+                                    "CowCheck rejected shared mutation under forbid_cow_clone ({})",
+                                    code.as_str()
+                                ),
+                            )
+                        }
+                    };
+                    self.observability
+                        .reuse_decisions
+                        .push(PerceusReuseDecision {
+                            node_id,
+                            target_slot: node.a,
+                            span,
+                            kind,
+                            reason,
+                        });
                 }
                 _ => {}
             }
@@ -783,6 +975,7 @@ pub fn check_upq_function_mem(
         checked_nodes,
         lifo_drop_slots,
         diagnostics: driver.diagnostics,
+        observability: driver.observability,
     }
 }
 
@@ -828,343 +1021,8 @@ fn index_to_u32(idx: usize) -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use gift_ir::module::{CfgBuilder, TY_I64, TY_UNIT, UpqModule};
-    use gift_ir::span::DebugSpan;
-    use gift_ir::upq::{BlockSpan, NodeMeta, OperandEnc, UnwindTier, UpqNode};
-
-    use super::*;
-
-    struct TestFn {
-        arena: UpqFunctionArena,
-        sig: IrFnSig,
-        zone: ZoneTag,
-        next_span: u32,
-    }
-
-    impl TestFn {
-        fn new(id: u64, name: &str, zone: ZoneTag, forbid_cow_clone: bool) -> Self {
-            Self {
-                arena: UpqFunctionArena::new(id, 1),
-                sig: IrFnSig {
-                    fn_def_id: id,
-                    name: String::from(name),
-                    param_count: 0,
-                    param_types: Vec::new(),
-                    ret_type: TY_UNIT,
-                    zone,
-                    forbid_cow_clone,
-                    declared_effects: Vec::new(),
-                    unwind_tier: UnwindTier::NoUnwind,
-                },
-                zone,
-                next_span: 0,
-            }
-        }
-
-        fn op(&mut self, op: OpCode, args: (u32, u32, u32), ty: TypeId) -> u32 {
-            let meta = NodeMeta::pack(
-                self.zone,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                OperandEnc::Inline3,
-            );
-            let node = UpqNode::new(op, meta, NodeFlags::EMPTY, args.0, args.1, args.2);
-            let span = DebugSpan::new(self.next_span * 5, self.next_span * 5 + 4)
-                .unwrap_or(DebugSpan::DUMMY);
-            self.next_span += 1;
-            self.arena.push_node(node, ty, span).raw()
-        }
-
-        fn check(mut self) -> MemCheckReport {
-            let mut module = UpqModule::new("test_mod");
-            module.intern_default_types();
-            self.arena.push_block(BlockSpan::new(0, self.next_span));
-            check_upq_function_mem(&self.arena, &self.sig, &module.types)
-        }
-    }
-
-    fn linear_lease_type() -> IrTypeInfo {
-        IrTypeInfo {
-            id: TypeId(6),
-            name: String::from("BufLease"),
-            is_copy: false,
-            is_linear: true,
-            is_secret: false,
-            field_count: 0,
-            size_bytes: 8,
-            align_bytes: 8,
-        }
-    }
-
-    #[test]
-    fn clean_function_passes_and_computes_lifo_drops() {
-        let mut f = TestFn::new(1, "clean_fn", ZoneTag::ZoneA, true);
-        let slot = f.op(OpCode::StackSlot, (0, 0, 0), TY_I64);
-        let val = f.op(OpCode::ConstInt, (42, 0, 0), TY_I64);
-        f.op(OpCode::Store, (slot, val, 0), TY_UNIT);
-        let loan = f.op(OpCode::BorrowShared, (slot, 0, 0), TY_I64);
-        f.op(OpCode::Load, (slot, 0, 0), TY_I64);
-        f.op(OpCode::EndLoan, (loan, 0, 0), TY_UNIT);
-        f.op(OpCode::CowCheck, (slot, 1, 0), TY_UNIT);
-
-        let report = f.check();
-        assert!(
-            report.is_ok(),
-            "unexpected diagnostics: {:?}",
-            report.diagnostics
-        );
-        assert_eq!(report.checked_nodes, 7);
-        assert_eq!(report.lifo_drop_slots, 1);
-    }
-
-    #[test]
-    fn use_before_init_emits_diagnostic() {
-        let mut f = TestFn::new(2, "uninit_fn", ZoneTag::ZoneA, true);
-        let slot = f.op(OpCode::StackSlot, (0, 0, 0), TY_I64);
-        f.op(OpCode::Load, (slot, 0, 0), TY_I64);
-
-        let report = f.check();
-        assert!(!report.is_ok());
-        assert_eq!(report.checked_nodes, 2);
-        assert_eq!(report.lifo_drop_slots, 0);
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EMemLinearSplitState
-                    && d.message.contains("use before initialization")),
-            "expected use-before-init diagnostic, got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn forbid_cow_clone_rejects_shared_cow_check() {
-        let mut f = TestFn::new(3, "forbid_cow_fn", ZoneTag::ZoneB, true);
-        let buf = f.op(OpCode::Alloc, (0, 0, 0), TY_I64);
-        f.op(OpCode::Dup, (buf, 0, 0), TY_I64);
-        f.op(OpCode::CowCheck, (buf, 0, 0), TY_UNIT);
-
-        let report = f.check();
-        assert!(!report.is_ok());
-        assert_eq!(report.checked_nodes, 3);
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EMemPromoteForbidden),
-            "expected E-MEM-PROMOTE-FORBIDDEN diagnostic, got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn borrow_conflict_and_store_while_borrowed_emit_diagnostics() {
-        let mut f = TestFn::new(4, "borrow_conflict_fn", ZoneTag::ZoneB, false);
-        let slot = f.op(OpCode::StackSlot, (0, 0, 0), TY_I64);
-        let val = f.op(OpCode::ConstInt, (7, 0, 0), TY_I64);
-        f.op(OpCode::Store, (slot, val, 0), TY_UNIT);
-        f.op(OpCode::BorrowMut, (slot, 0, 0), TY_I64);
-        f.op(OpCode::Store, (slot, val, 0), TY_UNIT);
-
-        let report = f.check();
-        assert!(!report.is_ok());
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EMemMoveWhileBorrowed),
-            "expected E-MEM-MOVE-WHILE-BORROWED diagnostic, got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn cross_block_loan_holder_use_catches_mutation_while_borrowed() {
-        let mut b = CfgBuilder::new();
-        let b0 = b.new_block();
-        let b1 = b.new_block();
-        let meta = NodeMeta::pack(
-            ZoneTag::ZoneB,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            OperandEnc::Inline3,
-        );
-        let term_meta = NodeMeta::pack(
-            ZoneTag::ZoneB,
-            UnwindTier::NoUnwind,
-            MultGrade::Zero,
-            OperandEnc::Inline3,
-        );
-        let term_flags = NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-
-        b.switch_to_block(b0);
-        let slot = b.emit(
-            UpqNode::new(OpCode::StackSlot, meta, NodeFlags::EMPTY, 0, 0, 0),
-            TY_I64,
-            DebugSpan::new(0, 4).unwrap(),
-        );
-        let val = b.emit(
-            UpqNode::new(OpCode::ConstInt, meta, NodeFlags::EMPTY, 1, 0, 0),
-            TY_I64,
-            DebugSpan::new(5, 9).unwrap(),
-        );
-        b.emit(
-            UpqNode::new(
-                OpCode::Store,
-                meta,
-                NodeFlags::EMPTY,
-                slot.raw(),
-                val.raw(),
-                0,
-            ),
-            TY_UNIT,
-            DebugSpan::new(10, 14).unwrap(),
-        );
-        let loan = b.emit(
-            UpqNode::new(OpCode::BorrowMut, meta, NodeFlags::EMPTY, slot.raw(), 0, 0),
-            TY_I64,
-            DebugSpan::new(15, 19).unwrap(),
-        );
-        b.emit(
-            UpqNode::new(OpCode::Jump, term_meta, term_flags, b1.raw(), 0, 0),
-            TY_UNIT,
-            DebugSpan::new(20, 24).unwrap(),
-        );
-        b.add_edge(b0, b1);
-
-        b.switch_to_block(b1);
-        b.emit(
-            UpqNode::new(
-                OpCode::Store,
-                meta,
-                NodeFlags::EMPTY,
-                slot.raw(),
-                val.raw(),
-                0,
-            ),
-            TY_UNIT,
-            DebugSpan::new(25, 29).unwrap(),
-        );
-        b.emit(
-            UpqNode::new(OpCode::Load, meta, NodeFlags::EMPTY, loan.raw(), 0, 0),
-            TY_I64,
-            DebugSpan::new(30, 34).unwrap(),
-        );
-
-        let arena = b.finish(10, 1);
-        let sig = IrFnSig {
-            fn_def_id: 10,
-            name: String::from("cross_block_borrow"),
-            param_count: 0,
-            param_types: Vec::new(),
-            ret_type: TY_UNIT,
-            zone: ZoneTag::ZoneB,
-            forbid_cow_clone: false,
-            declared_effects: Vec::new(),
-            unwind_tier: UnwindTier::NoUnwind,
-        };
-        let mut module = UpqModule::new("nll_mod");
-        module.intern_default_types();
-        let report = check_upq_function_mem(&arena, &sig, &module.types);
-        assert!(!report.is_ok(), "expected cross-block NLL borrow error");
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EMemMoveWhileBorrowed
-                    && d.message.contains("while loan")),
-            "expected NLL cross-block MutWhileBorrowed diagnostic, got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn store_overwrite_on_live_linear_slot_and_double_drop_emit_diagnostics() {
-        let mut module = UpqModule::new("linear_slot_mod");
-        module.intern_default_types();
-        let lease_ty = linear_lease_type();
-        let lease_id = lease_ty.id;
-        module.types.push(lease_ty);
-
-        let mut f = TestFn::new(
-            11,
-            "linear_overwrite_and_double_drop",
-            ZoneTag::ZoneB,
-            false,
-        );
-        let slot = f.op(OpCode::StackSlot, (0, 0, 0), lease_id);
-        let v1 = f.op(OpCode::Alloc, (0, 0, 0), lease_id);
-        let v2 = f.op(OpCode::Alloc, (0, 0, 0), lease_id);
-        f.op(OpCode::Store, (slot, v1, 0), TY_UNIT);
-        f.op(OpCode::Store, (slot, v2, 0), TY_UNIT);
-        f.op(OpCode::Drop, (slot, 0, 0), TY_UNIT);
-        f.op(OpCode::Drop, (slot, 0, 0), TY_UNIT);
-
-        f.arena.push_block(BlockSpan::new(0, f.next_span));
-        let report = check_upq_function_mem(&f.arena, &f.sig, &module.types);
-        assert!(!report.is_ok());
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EMemLinearEarlyExit
-                    && d.message
-                        .contains("cannot overwrite live unconsumed linear")),
-            "expected linear overwrite diagnostic, got {:?}",
-            report.diagnostics
-        );
-        assert!(
-            report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EMemLinearSplitState
-                    && d.message.contains("use after move")),
-            "expected double-drop use-after-move diagnostic, got {:?}",
-            report.diagnostics
-        );
-    }
-
-    #[test]
-    fn linear_param_must_be_consumed_before_return() {
-        let mut module = UpqModule::new("linear_param_mod");
-        module.intern_default_types();
-        let lease_ty = linear_lease_type();
-        let lease_id = lease_ty.id;
-        module.types.push(lease_ty);
-
-        let mut f_bad = TestFn::new(12, "leak_param", ZoneTag::ZoneB, false);
-        f_bad.sig.param_count = 1;
-        f_bad.sig.param_types = vec![lease_id];
-        let _p = f_bad.op(OpCode::Param, (0, 0, 0), lease_id);
-        let c = f_bad.op(OpCode::ConstInt, (0, 0, 0), TY_I64);
-        f_bad.op(OpCode::Return, (c, 0, 0), TY_UNIT);
-        f_bad.arena.push_block(BlockSpan::new(0, f_bad.next_span));
-        let bad_report = check_upq_function_mem(&f_bad.arena, &f_bad.sig, &module.types);
-        assert!(!bad_report.is_ok());
-        assert!(
-            bad_report
-                .diagnostics
-                .iter()
-                .any(|d| d.code == DiagCode::EMemLinearEarlyExit
-                    && d.message.contains("linear parameter")),
-            "expected unconsumed linear param diagnostic, got {:?}",
-            bad_report.diagnostics
-        );
-
-        let mut f_ok = TestFn::new(13, "consume_param", ZoneTag::ZoneB, false);
-        f_ok.sig.param_count = 1;
-        f_ok.sig.param_types = vec![lease_id];
-        f_ok.sig.ret_type = lease_id;
-        let p = f_ok.op(OpCode::Param, (0, 0, 0), lease_id);
-        f_ok.op(OpCode::Return, (p, 0, 0), TY_UNIT);
-        f_ok.arena.push_block(BlockSpan::new(0, f_ok.next_span));
-        let ok_report = check_upq_function_mem(&f_ok.arena, &f_ok.sig, &module.types);
-        assert!(
-            ok_report.is_ok(),
-            "unexpected diagnostics: {:?}",
-            ok_report.diagnostics
-        );
-    }
-}
+#[path = "driver_p1_tests.rs"]
+mod driver_p1_tests;
+#[cfg(test)]
+#[path = "driver_p2_tests.rs"]
+mod driver_p2_tests;

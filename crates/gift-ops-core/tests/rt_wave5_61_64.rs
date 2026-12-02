@@ -1,4 +1,4 @@
-//! Wave 5 Red-Team Integration Tests: RT-61 .. RT-64 (MVS Supply-Chain, 6-Way DDC, PITR, L2.5).
+//! Red-Team Integration Tests: RT-61 .. RT-64 (MVS Supply-Chain, 6-Way DDC, PITR, T0).
 
 use std::collections::BTreeSet;
 

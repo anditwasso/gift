@@ -1,6 +1,6 @@
 # Gift Verified Footprints & Reproducible Benchmarks (`v0.2.0`)
 
-This document records **reproducible `v0.2.0` binary size footprints, Wave 24–25 cross-target verification results, and timing commands** for the Star-11 workspace. To avoid split conflicting tables:
+This document records **reproducible `v0.2.0` binary size footprints, baseline cross-target verification results, and timing commands** for the Gift Workspace. To avoid split conflicting tables:
 - **Live Crate Topology, External Dependencies & Wall 2 TCB SLOC**: generated automatically in [`SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md#workspace-topology).
 - **12-Pass Mid-End Pipeline & Target Comparison**: maintained canonically in [`docs/architecture/README.md`](docs/architecture/README.md) and [`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md#3-unified-single-entry-passmanager--middle-end-wheels-gift-ir).
 
@@ -20,7 +20,7 @@ These are historical footprints from before Wall 1 enabled industrial features b
 
 ---
 
-## 2. Verified Wave 24–25 Live Execution & Determinism Matrix
+## 2. Verified Baseline Live Execution & Determinism Matrix
 
 - **Cross-Target Showcase (`scripts/verify_cross_target_live.py`)**: **6/6** `examples/v1_showcase/*.gift` (`01_payment_ledger`, `02_fib_compute`, `03_outcome4_async`, `04_ct_mac`, `05_multifile_stdlib_app` linking `std.core.{math,num}` with `9/17` tree-shaking, `06_crypto_ledger_e2e`) achieve **61/61 live cross-target checks PASS** across:
   - Live native Linux x86-64 ELF64 execution, live Node Wasm32 `WebAssembly.instantiate`, and live `rustc -O3 -D warnings` Rust-0 execution;
@@ -50,6 +50,6 @@ python3 -B scripts/verify_cross_target_live.py
 python3 -B scripts/verify_bootstrap.py
 ```
 
-For cross-target machine verification gates (`--verify-diff`, `audit_rust0_masterpiece == 10_000`, `validate_wasm_binary`), see [`MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md §8`](docs/architecture/MULTI_TARGET_GOD_TIER_CODEGEN_STANDARD.md#8-unified-mechanical-verification-gate-matrix) and [`scripts/README.md`](scripts/README.md).
+For cross-target machine verification gates (`--verify-diff`, `audit_rust0_masterpiece == 10_000`, `validate_wasm_binary`), see [`MULTI_TARGET_CODEGEN_STANDARD.md §8`](docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md#8-unified-mechanical-verification-gate-matrix) and [`scripts/README.md`](scripts/README.md).
 
 For a performance comparison, pin the revisions, machine and target, compiler and options, workload, warmup, samples, and statistic. Verify final values and separately record observable effects before comparing speed. Declare whether allocation, stack and artifact size are measured, derived or fixture inputs, with units and method. Handwritten comparisons can isolate a design choice. A compiler claim needs the emitted artifact and equivalent execution on the claimed target. [Rust-0 evidence boundary](docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary)

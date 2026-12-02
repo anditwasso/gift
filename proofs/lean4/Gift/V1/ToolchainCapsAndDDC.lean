@@ -1,4 +1,4 @@
--- Gift Core v1.0 L1: Diamond capability attenuation, TestOnly isolation, Wheeler DDC, Star-11 DAG.
+-- Gift Core v1.0 L1: Diamond capability attenuation, TestOnly isolation, Wheeler DDC, Dual-Wall DAG.
 set_option autoImplicit false
 
 namespace Gift.V1.ToolchainCapsAndDDC
@@ -143,7 +143,7 @@ theorem six_way_host_ddc_soundness {Src Bin In Out Hash : Type}
     ∀ (h : Fin 3) (isPathB : Bool), Faithful S (stage2 h isPathB) s_c := by
   intro h isPathB; rw [hCR _ _ (hAllMatch h isPathB)]; exact hAnchorClean
 
-/-! ## 4. `Star-11` + 12 Microkernels + 3 Binaries DAG Acyclicity & TCB Isolation (`09` §2) -/
+/-! ## 4. Dual-Wall Workspace (12 Microkernels + 3 Binaries) DAG Acyclicity & TCB Isolation (`09` §2) -/
 
 inductive WorkspaceUnit where
   | tcbCore | ir | syntax | typeck | mem | effect | verify

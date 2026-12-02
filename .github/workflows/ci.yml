@@ -1,4 +1,4 @@
-name: Gift Star-11 CI (v0.2.0)
+name: Gift Dual-Wall CI (v0.2.0)
 
 on:
   push:
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gift-star11-ci-${{ github.ref }}
+  group: gift-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -28,8 +28,8 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  star11-gates:
-    name: Star-11 DAG, TCB SLOC & Clean Spec Gates
+  workspace-gates:
+    name: Dual-Wall DAG, TCB SLOC & Clean Spec Gates
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -52,7 +52,7 @@ jobs:
       - name: Check the release contract
         run: python3 -B scripts/test_gift_release.py
 
-      - name: Check Star-11 27-crate DAG and TCB isolation
+      - name: Check dual-wall 27-crate DAG and TCB isolation
         run: python3 scripts/check_star11_dag.py
 
       - name: Check TCB SLOC hard budgets
@@ -66,6 +66,9 @@ jobs:
           python3 -B scripts/test_check_documentation.py
           python3 -B scripts/check_documentation.py
           python3 -B scripts/verify_v02_world_standard.py
+
+      - name: Run static preflight gates
+        run: python3 -B scripts/preflight.py --warn-hygiene --with-sync-docs
 
   rust-workspace:
     if: github.event_name != 'schedule'
@@ -94,7 +97,7 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: star11-ci-${{ matrix.os }}
+          key: gift-ci-${{ matrix.os }}
 
       - name: Run Clippy across all 27 workspace crates (-D warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -110,7 +113,7 @@ jobs:
           fi
           cargo test --locked --workspace "${features[@]}"
 
-      - name: Build Star-11 release binaries (giftc, gift-verifier, gift-ops)
+      - name: Build release binaries (giftc, gift-verifier, gift-ops)
         run: cargo build --release -p giftc -p gift-verifier -p gift-ops
 
   lean4-proofs:

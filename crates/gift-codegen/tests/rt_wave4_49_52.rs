@@ -1,4 +1,4 @@
-//! Wave 4 Red-Team Integration Tests: RT-49 .. RT-52 (6-Lane Direct-IR, NaN, CT, GFABI1).
+//! Red-Team Integration Tests: RT-49 .. RT-52 (6-Lane Direct-IR, NaN, CT, GFABI1).
 
 #![forbid(unsafe_code)]
 

@@ -22,9 +22,13 @@ PROOF_REG_SPEC = ROOT / "machine" / "proof_registry_v1.json"
 def check_files_exist(errors: list[str]) -> None:
     expected = [
         "00_CONSTITUTION_AND_BOUNDARIES.md",
+        "01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md",
         "01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
+        "02_OPERATIONAL_AND_COST_SEMANTICS.md",
         "02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md",
+        "03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md",
         "03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md",
+        "04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md",
         "04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md",
         "05_DIRECT_IR_BACKENDS_AND_ABI.md",
         "06_VERIFICATION_AND_WALL2_TCB.md",

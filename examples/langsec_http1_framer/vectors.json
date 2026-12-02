@@ -1,0 +1,134 @@
+{
+  "schema_version": "1.0.0",
+  "target_spec": "examples/langsec_http1_framer/http1_framer_spec.gift",
+  "rfc_reference": "RFC 9110 / RFC 9112",
+  "valid_vectors": [
+    {
+      "id": "V01_get_minimal",
+      "description": "Minimal RFC 9112 GET request with no body",
+      "wire": "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n",
+      "expected_verdict": "ACCEPT",
+      "expected_framing": "NoBody"
+    },
+    {
+      "id": "V02_post_content_length",
+      "description": "Valid POST request with exact Content-Length framing",
+      "wire": "POST /submit HTTP/1.1\r\nHost: api.example.com\r\nContent-Length: 11\r\n\r\nhello=world",
+      "expected_verdict": "ACCEPT",
+      "expected_framing": "ContentLength(11)"
+    },
+    {
+      "id": "V03_post_zero_content_length",
+      "description": "Valid POST request with zero Content-Length",
+      "wire": "POST /empty HTTP/1.1\r\nHost: api.example.com\r\nContent-Length: 0\r\n\r\n",
+      "expected_verdict": "ACCEPT",
+      "expected_framing": "ContentLength(0)"
+    },
+    {
+      "id": "V04_post_chunked_single",
+      "description": "Valid POST request with Transfer-Encoding: chunked and CRLF terminator",
+      "wire": "POST /upload HTTP/1.1\r\nHost: api.example.com\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "expected_verdict": "ACCEPT",
+      "expected_framing": "Chunked"
+    },
+    {
+      "id": "V05_case_insensitive_ows_cl",
+      "description": "Valid case-insensitive Content-Length header with OWS trimming",
+      "wire": "PUT /item HTTP/1.1\r\nHost: example.com\r\ncOnTeNt-LeNgTh: \t4 \r\n\r\ndata",
+      "expected_verdict": "ACCEPT",
+      "expected_framing": "ContentLength(4)"
+    }
+  ],
+  "adversarial_cve_vectors": [
+    {
+      "id": "A01_cl_te_coexistence",
+      "cve": "CVE-2022-32213",
+      "category": "CL.TE",
+      "description": "Content-Length followed by Transfer-Encoding: chunked (CL.TE request smuggling)",
+      "wire": "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+      "expected_verdict": "REJECT",
+      "expected_error": "ClTeCoexistence"
+    },
+    {
+      "id": "A02_te_cl_coexistence",
+      "cve": "CVE-2022-32213",
+      "category": "TE.CL",
+      "description": "Transfer-Encoding: chunked followed by Content-Length (TE.CL request smuggling)",
+      "wire": "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nContent-Length: 6\r\n\r\n0\r\n\r\nX",
+      "expected_verdict": "REJECT",
+      "expected_error": "ClTeCoexistence"
+    },
+    {
+      "id": "A03_bare_cr_line_split",
+      "cve": "CVE-2023-30589",
+      "category": "BareCrOrLf",
+      "description": "Bare CR without LF used to split header line",
+      "wire": "GET / HTTP/1.1\r\nHost: a\rX-Smuggled: 1\r\n\r\n",
+      "expected_verdict": "REJECT",
+      "expected_error": "BareCrOrLf"
+    },
+    {
+      "id": "A04_bare_lf_line_split",
+      "cve": "CVE-2023-30589",
+      "category": "BareCrOrLf",
+      "description": "Bare LF without preceding CR used as line terminator",
+      "wire": "GET / HTTP/1.1\nHost: a\n\n",
+      "expected_verdict": "REJECT",
+      "expected_error": "BareCrOrLf"
+    },
+    {
+      "id": "A05_obs_fold_sp",
+      "cve": "CVE-2022-32214",
+      "category": "ObsFold",
+      "description": "Multi-line obs-fold header continuation using leading SP",
+      "wire": "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:\r\n chunked\r\n\r\n0\r\n\r\n",
+      "expected_verdict": "REJECT",
+      "expected_error": "ObsFoldHeader"
+    },
+    {
+      "id": "A06_obs_fold_htab",
+      "cve": "CVE-2022-32215",
+      "category": "ObsFold",
+      "description": "Multi-line obs-fold header continuation using leading HTAB",
+      "wire": "POST / HTTP/1.1\r\nHost: a\r\nX-Header: foo\r\n\tbar\r\n\r\n",
+      "expected_verdict": "REJECT",
+      "expected_error": "ObsFoldHeader"
+    },
+    {
+      "id": "A07_content_length_u64_overflow",
+      "cve": "CVE-2021-40346",
+      "category": "ContentLengthOverflow",
+      "description": "Content-Length exceeding 64-bit / MAX_BODY_BYTES ceiling",
+      "wire": "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 18446744073709551620\r\n\r\n",
+      "expected_verdict": "REJECT",
+      "expected_error": "LengthOverflow"
+    },
+    {
+      "id": "A08_conflicting_duplicate_cl",
+      "cve": "CVE-2021-40346",
+      "category": "ContentLengthOverflow",
+      "description": "Conflicting duplicate Content-Length headers",
+      "wire": "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nContent-Length: 10\r\n\r\nhello",
+      "expected_verdict": "REJECT",
+      "expected_error": "ConflictingContentLength"
+    },
+    {
+      "id": "A09_empty_header_name",
+      "cve": "CVE-2023-25725",
+      "category": "HeaderSyntax",
+      "description": "Empty header field-name before colon",
+      "wire": "GET / HTTP/1.1\r\nHost: a\r\n: smuggled-header\r\n\r\n",
+      "expected_verdict": "REJECT",
+      "expected_error": "EmptyHeaderName"
+    },
+    {
+      "id": "A10_duplicate_te",
+      "cve": "CVE-2020-8287",
+      "category": "TE.TE",
+      "description": "Duplicate Transfer-Encoding headers (TE.TE ambiguity)",
+      "wire": "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n0\r\n\r\n",
+      "expected_verdict": "REJECT",
+      "expected_error": "DuplicateOrInvalidTe"
+    }
+  ]
+}

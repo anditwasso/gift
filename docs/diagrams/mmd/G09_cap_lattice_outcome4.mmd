@@ -1,0 +1,37 @@
+%% Source: spec/01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md
+flowchart LR
+    subgraph CAP["5-Axis Zone Execution Authority Lattice (ExecAuth5; orthogonal to TypeCap5 L_26)"]
+        direction TB
+        C_FULL["Host Authority (Zone C-Safe / Zone C-UnsafeFFI)<br/>IO | Alloc | Panic | NonDet | ZoneC"]
+        C_MID["Managed Workflow (Zone B)<br/>!Panic & !ZoneC<br/>Explicit Effect Rows (by Eff)"]
+        C_PURE["Pure Kernel (Zone A)<br/>!IO & !Alloc & !Panic & !NonDet & !ZoneC<br/>Zero Ambient Authority"]
+
+        C_FULL -->|"Capability Pruning (Meet)"| C_MID
+        C_MID -->|"Total Purity Lock"| C_PURE
+    end
+
+    subgraph OUT4["Outcome4 Recovery Semilattice (Ok(0) <= Fail(1) <= Cancel(2) <= Halt(3); orthogonal to UnwindTier)"]
+        direction TB
+        O_OK["Ok(T)<br/>Normal Completion"]
+        O_FAIL["Fail(E)<br/>Domain Error · ONLY Auto-Retryable State"]
+        O_CANCEL["Cancel<br/>Structured Cancellation · LIFO Compensation<br/>Zero Automatic Retry"]
+        O_HALT["Halt<br/>ArithFault / Zone C Panic / Ambiguous Halt<br/>Fail-Closed Termination"]
+
+        O_OK -->|"Join (lub)"| O_FAIL
+        O_FAIL -->|"Join (lub)"| O_CANCEL
+        O_CANCEL -->|"Join (lub)"| O_HALT
+        O_FAIL -. "Bounded Retry / Backoff" .-> O_OK
+    end
+
+    C_MID -. "EffectRow + Outcome4 Composition" .-> O_FAIL
+    C_PURE -. "Total Termination (No Cancel/Halt)" .-> O_OK
+
+    classDef zoneA fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20,stroke-width:2px
+    classDef zoneB fill:#E3F2FD,stroke:#1565C0,color:#0D47A1,stroke-width:2px
+    classDef zoneC fill:#FFF3E0,stroke:#E65100,color:#BF360C,stroke-width:2px
+    classDef redline fill:#FFEBEE,stroke:#C62828,color:#B71C1C,stroke-width:2px
+
+    class C_PURE,O_OK zoneA
+    class C_MID,O_FAIL zoneB
+    class C_FULL,O_CANCEL zoneC
+    class O_HALT redline

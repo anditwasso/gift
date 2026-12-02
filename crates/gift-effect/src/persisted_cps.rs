@@ -260,6 +260,7 @@ pub struct PersistedFrame {
 }
 
 impl PersistedFrame {
+    /// Creates a new [`PersistedFrame`] for a single CPS suspension point.
     #[must_use]
     pub const fn new(
         epoch_id: u64,
@@ -299,6 +300,11 @@ impl PersistedFrame {
 
     /// Encodes the tagged field payload deterministically in strictly ascending tag order:
     /// `field_count: u32` followed by `(tag: u32, value_len: u32, value_bytes)` entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PersistedCpsError::TooManyFields`], [`PersistedCpsError::DuplicateFieldTag`], or
+    /// [`PersistedCpsError::PayloadTooLarge`] if field count, tag uniqueness, or byte limits fail.
     pub fn encode_payload(&self) -> Result<Vec<u8>, PersistedCpsError> {
         check_limits(self.fields.len(), MAX_PERSISTED_FIELDS, true)?;
         let mut canonical: Vec<(u32, &[u8])> = self
@@ -335,6 +341,11 @@ impl PersistedFrame {
 
     /// Decodes a canonical tagged field payload, rejecting duplicates, unsorted tags,
     /// truncated buffers, and trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PersistedCpsError`] if `payload` exceeds size/field caps, contains duplicate or
+    /// unsorted tags, is truncated, or has trailing bytes.
     pub fn decode_payload(payload: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, PersistedCpsError> {
         check_limits(payload.len(), MAX_PERSISTED_PAYLOAD_BYTES, false)?;
         let mut offset = 0usize;
@@ -369,6 +380,10 @@ impl PersistedFrame {
     }
 
     /// Deterministically encodes this frame into `64B Gsp2Header || canonical_payload`.
+    ///
+    /// # Errors
+    ///
+    /// Propagates any [`PersistedCpsError`] returned by [`PersistedFrame::encode_payload`].
     pub fn encode(&self) -> Result<Vec<u8>, PersistedCpsError> {
         let payload = self.encode_payload()?;
         let mut out = Vec::with_capacity(GSP2_HEADER_BYTES + payload.len());
@@ -378,6 +393,11 @@ impl PersistedFrame {
     }
 
     /// Deterministically decodes `64B Gsp2Header || canonical_payload` into a [`PersistedFrame`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PersistedCpsError::Wire`] on malformed/truncated/trailing `GSP2` headers,
+    /// [`PersistedCpsError::PayloadTooLarge`] on length overflow, or payload decode errors.
     pub fn decode(input: &[u8]) -> Result<Self, PersistedCpsError> {
         if input.len() < GSP2_HEADER_BYTES {
             return Err(PersistedCpsError::Wire(WireError::Truncated {
@@ -410,6 +430,10 @@ impl PersistedFrame {
     }
 
     /// Wraps this frame into a [`Gsp2Snapshot`] using the caller-supplied 32-byte MAC.
+    ///
+    /// # Errors
+    ///
+    /// Propagates any [`PersistedCpsError`] returned by [`PersistedFrame::encode_payload`].
     pub fn to_gsp2_snapshot(
         &self,
         mac_blake3: [u8; 32],
@@ -423,6 +447,10 @@ impl PersistedFrame {
     }
 
     /// Reconstructs a [`PersistedFrame`] from a verified [`Gsp2Snapshot`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates any [`PersistedCpsError`] returned by [`PersistedFrame::decode_payload`].
     pub fn from_gsp2_snapshot(snapshot: &Gsp2Snapshot) -> Result<Self, PersistedCpsError> {
         Ok(Self::from_header(
             &snapshot.header,
@@ -431,6 +459,11 @@ impl PersistedFrame {
     }
 
     /// Validates that `next` strictly advances `fence_token` and never regresses `epoch_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PersistedCpsError::EpochRegression`] if `next.epoch_id < self.epoch_id`, or
+    /// [`PersistedCpsError::StaleFenceToken`] if `next.fence_token <= self.fence_token`.
     pub const fn validate_advance(&self, next: &Self) -> Result<(), PersistedCpsError> {
         check_epoch_and_fence(
             self.epoch_id,
@@ -449,6 +482,7 @@ pub struct FenceTokenAuthority {
 }
 
 impl FenceTokenAuthority {
+    /// Creates a [`FenceTokenAuthority`] initialized at `(epoch_id, fence_token)`.
     #[must_use]
     pub const fn new(epoch_id: u64, fence_token: u64) -> Self {
         Self {
@@ -456,16 +490,23 @@ impl FenceTokenAuthority {
             current_fence: fence_token,
         }
     }
+    /// Returns the currently committed `epoch_id`.
     #[must_use]
     pub const fn current_epoch(&self) -> u64 {
         self.current_epoch
     }
+    /// Returns the currently committed monotonic `fence_token`.
     #[must_use]
     pub const fn current_fence(&self) -> u64 {
         self.current_fence
     }
 
-    /// Atomic CAS commit verifying `(expected_epoch, expected_fence)` and monotonic advance.
+    /// Atomically commits `next` after verifying `(expected_epoch, expected_fence)` and monotonic advance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PersistedCpsError::CasMismatch`], [`PersistedCpsError::EpochRegression`], or
+    /// [`PersistedCpsError::StaleFenceToken`] if preconditions or monotonicity fail.
     pub fn commit_cas(
         &mut self,
         expected_epoch: u64,
@@ -514,6 +555,7 @@ pub struct IdempotencyKeyComponent {
 }
 
 impl IdempotencyKeyComponent {
+    /// Creates an untainted [`IdempotencyKeyComponent`] with the given `name` and `kind`.
     #[must_use]
     pub fn new(name: impl Into<String>, kind: IdempotencyComponentKind) -> Self {
         Self {
@@ -522,6 +564,7 @@ impl IdempotencyKeyComponent {
             tainted_by_code_epoch: false,
         }
     }
+    /// Marks whether this component's dataflow is tainted by `code_epoch`.
     #[must_use]
     pub const fn with_epoch_taint(mut self, tainted: bool) -> Self {
         self.tainted_by_code_epoch = tainted;
@@ -536,6 +579,7 @@ pub struct IdempotencyKeySchema {
 }
 
 impl IdempotencyKeySchema {
+    /// Creates an [`IdempotencyKeySchema`] from ordered key components.
     #[must_use]
     pub const fn new(components: Vec<IdempotencyKeyComponent>) -> Self {
         Self { components }
@@ -551,6 +595,11 @@ pub struct IdempotencyKey {
 
 impl IdempotencyKey {
     /// Validates an [`IdempotencyKeySchema`] against the constitutional epoch-hygiene rule.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PersistedCpsError::EmptyIdempotencySchema`] if `schema.components` is empty, or
+    /// [`PersistedCpsError::IdempotencyKeyEmbedsEpoch`] if any component embeds epoch/build tokens.
     pub fn validate_schema(schema: &IdempotencyKeySchema) -> Result<(), PersistedCpsError> {
         if schema.components.is_empty() {
             return Err(PersistedCpsError::EmptyIdempotencySchema);
@@ -591,6 +640,11 @@ impl IdempotencyKey {
     }
 
     /// Validates a schema and materializes a canonical [`IdempotencyKey`] from ordered values.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PersistedCpsError`] if [`IdempotencyKey::validate_schema`] fails or if
+    /// `values.len()` does not match `schema.components.len()`.
     pub fn build(
         schema: &IdempotencyKeySchema,
         values: &[&str],
@@ -617,6 +671,7 @@ impl IdempotencyKey {
         })
     }
 
+    /// Returns the canonical colon-delimited key representation.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.canonical_key
@@ -641,6 +696,7 @@ pub struct FieldSchema {
 }
 
 impl FieldSchema {
+    /// Creates a required [`FieldSchema`] without default bytes.
     #[must_use]
     pub fn required(
         tag: u32,
@@ -654,6 +710,7 @@ impl FieldSchema {
             default_bytes: None,
         }
     }
+    /// Creates an optional/additive [`FieldSchema`] carrying canonical `default_bytes`.
     #[must_use]
     pub fn with_default(
         tag: u32,
@@ -680,6 +737,7 @@ pub struct StateSchema {
 }
 
 impl StateSchema {
+    /// Creates a [`StateSchema`] with the given tag, name, and field definitions.
     #[must_use]
     pub fn new(state_tag: u32, name: impl Into<String>, fields: Vec<FieldSchema>) -> Self {
         Self {
@@ -689,6 +747,7 @@ impl StateSchema {
             tombstoned_tags: BTreeSet::new(),
         }
     }
+    /// Records a permanently retired field `tag` tombstone on this state.
     #[must_use]
     pub fn with_tombstone(mut self, tag: u32) -> Self {
         self.tombstoned_tags.insert(tag);
@@ -713,6 +772,7 @@ fn hash_u32_set(hasher: &mut Sha256, set: &BTreeSet<u32>) {
 }
 
 impl StateMachineSchema {
+    /// Creates a [`StateMachineSchema`] for `name` and `epoch_id` from state definitions.
     #[must_use]
     pub fn new(name: impl Into<String>, epoch_id: u64, states: Vec<StateSchema>) -> Self {
         Self {
@@ -722,6 +782,7 @@ impl StateMachineSchema {
             tombstoned_states: BTreeSet::new(),
         }
     }
+    /// Records a permanently retired `state_tag` tombstone on this state machine.
     #[must_use]
     pub fn with_tombstoned_state(mut self, state_tag: u32) -> Self {
         self.tombstoned_states.insert(state_tag);
@@ -878,6 +939,7 @@ impl EpochCompatClassifier {
         }
     }
 
+    /// Selects the runtime [`UpgradeStrategy`] for `class` and `has_verified_lens`.
     #[must_use]
     pub const fn select_strategy(
         class: &EpochCompatClass,
@@ -912,6 +974,7 @@ pub enum CalmRttTier {
 }
 
 impl CalmRttTier {
+    /// Returns the minimum round-trip count (`0` or `1`) required by this tier.
     #[must_use]
     pub const fn min_rtt(self) -> u8 {
         match self {
@@ -919,10 +982,12 @@ impl CalmRttTier {
             Self::CoordinationBarrier => 1,
         }
     }
+    /// Returns `true` iff this tier requires a `>= 1 RTT` coordination barrier.
     #[must_use]
     pub const fn requires_coordination(self) -> bool {
         matches!(self, Self::CoordinationBarrier)
     }
+    /// Returns `true` iff this tier operates via bounded local escrow quotas.
     #[must_use]
     pub const fn uses_escrow(self) -> bool {
         matches!(self, Self::ZeroRttEscrow)
@@ -955,6 +1020,7 @@ pub struct DistributedOp {
 }
 
 impl DistributedOp {
+    /// Constructs a `0 RTT` monotone CRDT operation descriptor.
     #[must_use]
     pub fn monotone(name: impl Into<String>) -> Self {
         Self {
@@ -962,6 +1028,7 @@ impl DistributedOp {
             kind: DistributedOpKind::MonotoneCrdt,
         }
     }
+    /// Constructs a bounded local-escrow operation descriptor.
     #[must_use]
     pub fn escrow(name: impl Into<String>, local_budget: u64, debit: u64) -> Self {
         Self {
@@ -972,6 +1039,7 @@ impl DistributedOp {
             },
         }
     }
+    /// Constructs a `>= 1 RTT` non-monotone coordination barrier descriptor.
     #[must_use]
     pub fn barrier(name: impl Into<String>) -> Self {
         Self {
@@ -979,6 +1047,7 @@ impl DistributedOp {
             kind: DistributedOpKind::NonMonotoneBarrier,
         }
     }
+    /// Constructs an operation descriptor from an effect-row label string.
     #[must_use]
     pub fn from_effect_label(label: impl Into<String>) -> Self {
         let s = label.into();
@@ -988,6 +1057,7 @@ impl DistributedOp {
         }
     }
 
+    /// Classifies this distributed operation into its exact [`CalmRttTier`].
     #[must_use]
     pub fn classify(&self) -> CalmRttTier {
         match &self.kind {
@@ -1126,361 +1196,8 @@ pub fn synthesize_calm_rtt_tier(ops: &[DistributedOp]) -> CalmSynthesisVerdict {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_v1_schema() -> StateMachineSchema {
-        let s0 = StateSchema::new(
-            0,
-            "AwaitPayment",
-            vec![
-                FieldSchema::required(1, "order_id", "U64"),
-                FieldSchema::required(2, "amount_cents", "U64"),
-            ],
-        )
-        .with_tombstone(99);
-        let s1 = StateSchema::new(
-            1,
-            "Settled",
-            vec![FieldSchema::required(1, "receipt_id", "Bytes")],
-        );
-        StateMachineSchema::new("PaymentFlow", 1, vec![s0, s1]).with_tombstoned_state(9)
-    }
-
-    fn frame(e: u64, f: u64, h: [u8; 32], t: u32, fields: Vec<(u32, Vec<u8>)>) -> PersistedFrame {
-        PersistedFrame::new(e, f, h, t, fields)
-    }
-
-    fn assert_epoch_err(schema: &IdempotencyKeySchema, label: &str) {
-        assert_eq!(
-            IdempotencyKey::validate_schema(schema)
-                .unwrap_err()
-                .diag_code(),
-            Some(DiagCode::EUpgIdempotencyEpoch),
-            "expected rejection for `{label}`"
-        );
-    }
-
-    #[test]
-    fn persisted_frame_roundtrip_and_validation() {
-        let hash = sample_v1_schema().fingerprint();
-        let unsorted = frame(
-            1,
-            10,
-            hash,
-            0,
-            vec![(20, vec![0xAA, 0xBB]), (2, vec![1, 2, 3, 4]), (7, vec![])],
-        );
-        let sorted = frame(
-            1,
-            10,
-            hash,
-            0,
-            vec![(2, vec![1, 2, 3, 4]), (7, vec![]), (20, vec![0xAA, 0xBB])],
-        );
-        let enc = unsorted.encode().expect("encode unsorted");
-        assert_eq!(enc, sorted.encode().expect("encode sorted"));
-        assert_eq!(PersistedFrame::decode(&enc).expect("decode"), sorted);
-        let snap = sorted.to_gsp2_snapshot([0x42; 32]).expect("to snapshot");
-        assert_eq!(
-            PersistedFrame::from_gsp2_snapshot(&snap).expect("from snapshot"),
-            sorted
-        );
-
-        assert_eq!(
-            frame(1, 1, [0x11; 32], 0, vec![(3, vec![1]), (3, vec![2])]).encode(),
-            Err(PersistedCpsError::DuplicateFieldTag { tag: 3 })
-        );
-        let mut raw = Vec::new();
-        for w in [2u32, 5, 1] {
-            raw.extend_from_slice(&w.to_le_bytes());
-        }
-        raw.push(0xFF);
-        for w in [2u32, 1] {
-            raw.extend_from_slice(&w.to_le_bytes());
-        }
-        raw.push(0x00);
-        assert_eq!(
-            PersistedFrame::decode_payload(&raw),
-            Err(PersistedCpsError::NonCanonicalFieldOrder {
-                prev_tag: 5,
-                tag: 2
-            })
-        );
-
-        let mut trailing = frame(1, 1, [0x11; 32], 0, vec![(1, vec![9])])
-            .encode()
-            .expect("encode");
-        trailing.push(0x00);
-        assert!(matches!(
-            PersistedFrame::decode(&trailing),
-            Err(PersistedCpsError::Wire(WireError::TrailingBytes { .. }))
-        ));
-    }
-
-    #[test]
-    fn fence_token_monotonicity_and_cas_commits() {
-        let hash = [0x22; 32];
-        let (f1, f2, f3) = (
-            frame(1, 100, hash, 0, vec![]),
-            frame(1, 101, hash, 1, vec![]),
-            frame(2, 102, hash, 1, vec![]),
-        );
-        assert!(f1.validate_advance(&f2).is_ok());
-        assert_eq!(
-            f1.validate_advance(&frame(1, 100, hash, 1, vec![])),
-            Err(PersistedCpsError::StaleFenceToken {
-                previous: 100,
-                observed: 100
-            })
-        );
-        assert_eq!(
-            f1.validate_advance(&frame(1, 99, hash, 1, vec![])),
-            Err(PersistedCpsError::StaleFenceToken {
-                previous: 100,
-                observed: 99
-            })
-        );
-        assert_eq!(
-            f1.validate_advance(&frame(0, 102, hash, 1, vec![])),
-            Err(PersistedCpsError::EpochRegression {
-                previous: 1,
-                observed: 0
-            })
-        );
-
-        let mut auth = FenceTokenAuthority::new(1, 100);
-        assert!(auth.commit_cas(1, 100, &f2).is_ok());
-        assert!(matches!(
-            auth.commit_cas(1, 100, &f3),
-            Err(PersistedCpsError::CasMismatch { .. })
-        ));
-        assert!(auth.commit_cas(1, 101, &f3).is_ok());
-        assert_eq!((auth.current_epoch(), auth.current_fence()), (2, 102));
-    }
-
-    #[test]
-    fn idempotency_key_hygiene_rejects_epoch_and_build_version() {
-        let valid = IdempotencyKeySchema::new(vec![
-            IdempotencyKeyComponent::new("tenant_id", IdempotencyComponentKind::TenantId),
-            IdempotencyKeyComponent::new("order_id", IdempotencyComponentKind::DomainEntityId),
-            IdempotencyKeyComponent::new("client_nonce", IdempotencyComponentKind::ClientNonce),
-        ]);
-        assert_eq!(
-            IdempotencyKey::build(&valid, &["t1", "ord-42", "n-99"])
-                .expect("valid")
-                .as_str(),
-            "tenant_id=t1:order_id=ord-42:client_nonce=n-99"
-        );
-        for (label, comp) in [
-            (
-                "CodeEpoch",
-                IdempotencyKeyComponent::new("v", IdempotencyComponentKind::CodeEpoch),
-            ),
-            (
-                "BuildVersion",
-                IdempotencyKeyComponent::new("ver", IdempotencyComponentKind::BuildVersion),
-            ),
-            (
-                "tainted",
-                IdempotencyKeyComponent::new("order_id", IdempotencyComponentKind::DomainEntityId)
-                    .with_epoch_taint(true),
-            ),
-        ] {
-            assert_epoch_err(&IdempotencyKeySchema::new(vec![comp]), label);
-        }
-        for bad in ["code_epoch", "build-version", "release_version", "git_sha"] {
-            assert_epoch_err(
-                &IdempotencyKeySchema::new(vec![IdempotencyKeyComponent::new(
-                    bad,
-                    IdempotencyComponentKind::Custom("tag".to_owned()),
-                )]),
-                bad,
-            );
-        }
-    }
-
-    #[test]
-    fn epoch_compat_classifier_all_three_classes() {
-        let v1 = sample_v1_schema();
-        let mut v2_eq = v1.clone();
-        v2_eq.epoch_id = 2;
-        let c_eq = EpochCompatClassifier::classify(&v1, &v2_eq);
-        assert_eq!(
-            (&c_eq, EpochCompatClassifier::select_strategy(&c_eq, false)),
-            (
-                &EpochCompatClass::LayoutEquivalent,
-                UpgradeStrategy::DirectNative
-            )
-        );
-
-        let mut v2_add = v1.clone();
-        v2_add.epoch_id = 2;
-        v2_add.states.get_mut(&0).expect("s0").fields.insert(
-            3,
-            FieldSchema::with_default(3, "currency", "Str", b"USD".to_vec()),
-        );
-        v2_add
-            .states
-            .insert(2, StateSchema::new(2, "Refunded", vec![]));
-        let c_add = EpochCompatClassifier::classify(&v1, &v2_add);
-        assert_eq!(
-            (
-                &c_add,
-                EpochCompatClassifier::select_strategy(&c_add, false)
-            ),
-            (
-                &EpochCompatClass::AdditiveDefault,
-                UpgradeStrategy::AdditiveDefaultLoad
-            )
-        );
-
-        let mut v2_brk = v1.clone();
-        let s0 = v2_brk.states.get_mut(&0).expect("s0");
-        s0.fields.get_mut(&2).expect("f2").type_fingerprint = "Decimal<2>".to_owned();
-        s0.fields
-            .insert(4, FieldSchema::required(4, "risk_score", "U32"));
-        s0.fields
-            .insert(99, FieldSchema::with_default(99, "reused", "U8", vec![0]));
-        let c_brk = EpochCompatClassifier::classify(&v1, &v2_brk);
-        match &c_brk {
-            EpochCompatClass::RequiresEpochLens { reasons } => {
-                assert!(reasons.contains(&EpochIncompatReason::FieldTypeChanged {
-                    state_tag: 0,
-                    field_tag: 2,
-                    v1_type: "U64".to_owned(),
-                    v2_type: "Decimal<2>".to_owned()
-                }));
-                assert!(
-                    reasons.contains(&EpochIncompatReason::AddedFieldMissingDefault {
-                        state_tag: 0,
-                        field_tag: 4
-                    })
-                );
-                assert!(
-                    reasons.contains(&EpochIncompatReason::TombstonedFieldTagReused {
-                        state_tag: 0,
-                        field_tag: 99
-                    })
-                );
-            }
-            other => panic!("expected RequiresEpochLens, got {other:?}"),
-        }
-        assert_eq!(
-            EpochCompatClassifier::select_strategy(&c_brk, true),
-            UpgradeStrategy::VerifiedEpochLens
-        );
-        assert_eq!(
-            EpochCompatClassifier::select_strategy(&c_brk, false),
-            UpgradeStrategy::WasmDetBlueGreenDrain
-        );
-
-        let mut v2_rm = v1.clone();
-        v2_rm.states.remove(&1);
-        v2_rm
-            .states
-            .insert(9, StateSchema::new(9, "Resurrected", vec![]));
-        match EpochCompatClassifier::classify(&v1, &v2_rm) {
-            EpochCompatClass::RequiresEpochLens { reasons } => {
-                assert!(reasons.contains(&EpochIncompatReason::StateRemoved { state_tag: 1 }));
-                assert!(
-                    reasons.contains(&EpochIncompatReason::TombstonedStateReused { state_tag: 9 })
-                );
-            }
-            other => panic!("expected RequiresEpochLens, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn calm_3tier_rtt_synthesis_all_three_tiers() {
-        let empty = synthesize_calm_rtt_tier(&[]);
-        assert_eq!(
-            (empty.tier, empty.min_rtt),
-            (CalmRttTier::ZeroRttMonotone, 0)
-        );
-
-        let t0 = synthesize_calm_rtt_tier(&[
-            DistributedOp::monotone("g_counter_inc"),
-            DistributedOp::from_effect_label("or-set.add"),
-            DistributedOp::from_effect_label("outbox_enqueue"),
-        ]);
-        assert_eq!(
-            (t0.tier, t0.min_rtt, t0.monotone_ops.len()),
-            (CalmRttTier::ZeroRttMonotone, 0, 3)
-        );
-        assert!(!t0.tier.requires_coordination() && !t0.tier.uses_escrow());
-
-        let t1 = synthesize_calm_rtt_tier(&[
-            DistributedOp::monotone("append_audit"),
-            DistributedOp::escrow("inventory_reserve", 100, 25),
-            DistributedOp::from_effect_label("rate_limit_debit"),
-        ]);
-        assert_eq!((t1.tier, t1.min_rtt), (CalmRttTier::ZeroRttEscrow, 0));
-        assert!(t1.tier.uses_escrow() && !t1.tier.requires_coordination());
-        assert_eq!(t1.escrow_ops, vec!["inventory_reserve", "rate_limit_debit"]);
-
-        let t2_exhausted =
-            synthesize_calm_rtt_tier(&[DistributedOp::escrow("inventory_reserve", 10, 25)]);
-        assert_eq!(
-            (t2_exhausted.tier, t2_exhausted.min_rtt),
-            (CalmRttTier::CoordinationBarrier, 1)
-        );
-        assert!(t2_exhausted.tier.requires_coordination());
-
-        let t2 = synthesize_calm_rtt_tier(&[
-            DistributedOp::barrier("dist_mutex"),
-            DistributedOp::from_effect_label("global_read"),
-            DistributedOp::from_effect_label("..r"),
-            DistributedOp::from_effect_label("unknown_opaque_effect"),
-        ]);
-        assert_eq!(
-            (t2.tier, t2.min_rtt, t2.barrier_ops.len()),
-            (CalmRttTier::CoordinationBarrier, 1, 4)
-        );
-    }
-
-    #[test]
-    fn calm_3tier_composition_monotonicity_and_lattice_laws() {
-        let tiers = [
-            CalmRttTier::ZeroRttMonotone,
-            CalmRttTier::ZeroRttEscrow,
-            CalmRttTier::CoordinationBarrier,
-        ];
-        for &a in &tiers {
-            assert_eq!(a.join(a), a);
-            assert_eq!(a.join(CalmRttTier::ZeroRttMonotone), a);
-            assert_eq!(
-                a.join(CalmRttTier::CoordinationBarrier),
-                CalmRttTier::CoordinationBarrier
-            );
-            for &b in &tiers {
-                assert_eq!(a.join(b), b.join(a));
-                assert!(a.join(b) >= a && a.join(b) >= b);
-                for &c in &tiers {
-                    assert_eq!(a.join(b).join(c), a.join(b.join(c)));
-                }
-            }
-        }
-        let ops_a = vec![DistributedOp::monotone("crdt_put")];
-        let ops_b = vec![DistributedOp::escrow("quota_debit", 50, 10)];
-        let ops_c = vec![DistributedOp::barrier("linearizable_cas")];
-        let (va, vb, vc) = (
-            synthesize_calm_rtt_tier(&ops_a),
-            synthesize_calm_rtt_tier(&ops_b),
-            synthesize_calm_rtt_tier(&ops_c),
-        );
-        let v_ab = va.compose(&vb);
-        assert_eq!(v_ab.tier, CalmRttTier::ZeroRttEscrow);
-        assert!(v_ab.tier >= va.tier && v_ab.tier >= vb.tier);
-
-        let v_abc = v_ab.compose(&vc);
-        assert_eq!(
-            (v_abc.tier, v_abc.min_rtt),
-            (CalmRttTier::CoordinationBarrier, 1)
-        );
-        assert!(v_abc.tier >= v_ab.tier && v_abc.min_rtt >= v_ab.min_rtt);
-
-        let concat = [ops_a, ops_b, ops_c].concat();
-        assert_eq!(v_abc, synthesize_calm_rtt_tier(&concat));
-    }
-}
+#[path = "persisted_cps_p1_tests.rs"]
+mod persisted_cps_p1_tests;
+#[cfg(test)]
+#[path = "persisted_cps_p2_tests.rs"]
+mod persisted_cps_p2_tests;

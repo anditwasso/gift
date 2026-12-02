@@ -173,7 +173,7 @@ fn format_wrapping_arith(op: ArithOp, lhs: &str, rhs: &str, cert_id: &str) -> St
 }
 
 // ============================================================================
-// 2. Full 9-Pass Ejectable Masterpiece Rust-0 & 3-Zone Workspace Emitter
+// 2. Full 9-Pass Ejectable Rust-0 & 3-Zone Workspace Emitter
 // ============================================================================
 
 /// Deterministic 3-Zone Acyclic Rust 2024 Workspace produced by [`emit_masterpiece_rust0`].
@@ -199,17 +199,17 @@ struct BorrowElidedSig {
     is_const_candidate: bool,
 }
 
-/// Executes the full 9-pass Rust-0 Masterpiece pipeline and emits a complete,
+/// Executes the full 9-pass Rust-0 codegen pipeline and emits a complete,
 /// compilable 3-Zone Acyclic Rust 2024 Workspace.
 #[must_use]
 pub fn emit_masterpiece_rust0(module: &UpqModule, certs: &[VerifiedRangeCert]) -> EjectedWorkspace {
     let (core_lib, primary_design) = emit_single_crate_with_design_name(module, certs, true);
-    let _core_audit = audit_rust0_masterpiece(&core_lib);
-    pass9_crate_emitter(
-        core_lib,
-        emit_zone_b_app_workflow(module, &primary_design),
-        emit_zone_c_host_runtime(module),
-    )
+    let app_lib = emit_zone_b_app_workflow(module, &primary_design);
+    let host_main = emit_zone_c_host_runtime(module);
+    debug_assert!(audit_rust0_for_zone(&core_lib, RustZoneProfile::ZoneA).is_masterpiece());
+    debug_assert!(audit_rust0_for_zone(&app_lib, RustZoneProfile::ZoneB).is_masterpiece());
+    debug_assert!(audit_rust0_for_zone(&host_main, RustZoneProfile::ZoneC).is_masterpiece());
+    pass9_crate_emitter(core_lib, app_lib, host_main)
 }
 
 /// Emits a standalone, `#![no_std]` + `#![forbid(unsafe_code)]` Rust 2024 Zone A
@@ -618,7 +618,7 @@ fn pass9_crate_emitter(core_lib: String, app_lib: String, host_main: String) -> 
         }
         s
     };
-    let root = "[workspace]\nresolver = \"3\"\nmembers = [\"core_domain\", \"app_workflow\", \"host_runtime\"]\n\n[profile.release]\nopt-level = 3\nlto = \"fat\"\ncodegen-units = 1\n";
+    let root = "[workspace]\nresolver = \"3\"\nmembers = [\"core_domain\", \"app_workflow\", \"host_runtime\"]\n\n[profile.release]\nopt-level = 3\nlto = \"fat\"\ncodegen-units = 1\npanic = \"unwind\"\n";
     EjectedWorkspace {
         files: BTreeMap::from([
             (String::from("Cargo.toml"), String::from(root)),
@@ -665,8 +665,13 @@ fn emit_zone_c_host_runtime(module: &UpqModule) -> String {
         "sanitized host panic",
     )];
     let mod_display = module_display_name(module);
+    let header = emit_zone_c_header(
+        mod_display,
+        ZoneCSafetyClass::Safe,
+        PanicIsolationMode::InProcessUnwindFirewall,
+    );
     let mut src = format!(
-        "#![forbid(unsafe_code)]\n//! Zone C host runtime with ingress taint sanitization and panic firewall for `{mod_display}`.\n\n\
+        "{header}\n\
          use app_workflow::Outcome4;\nuse core_domain::DomainError;\nuse std::panic::{{AssertUnwindSafe, catch_unwind}};\nuse std::process::ExitCode;\n\n"
     );
     emit_repr_u8_error_enum(
@@ -679,7 +684,7 @@ fn emit_zone_c_host_runtime(module: &UpqModule) -> String {
         src,
         "/// Zone C ingress taint wrapper enforcing explicit validation before Zone A/B entry.\n#[repr(transparent)]\n{DERIVE_COPY_EQ}\npub struct Untrusted<T>(T);\n\n\
          impl<T> Untrusted<T> {{\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn new(raw: T) -> Self {{ Self(raw) }}\n\n    #[inline]\n    {MUST_USE_ATTR}\n    pub fn validate<F, E>(self, validator: F) -> Result<T, E>\n    where F: FnOnce(T) -> Result<T, E> {{ validator(self.0) }}\n}}\n\n\
-         {MUST_USE_ATTR}\npub fn run_panic_firewall<T, F>(f: F) -> Result<T, HostPanicErr>\nwhere F: FnOnce() -> T {{\n    catch_unwind(AssertUnwindSafe(f)).map_err(|_| HostPanicErr::sanitized())\n}}\n\n\
+         /// Zone C unwind firewall (`InProcessUnwindFirewall`: requires `panic = \"unwind\"`; forbidden under `panic = \"abort\"`).\n{MUST_USE_ATTR}\npub fn run_panic_firewall<T, F>(f: F) -> Result<T, HostPanicErr>\nwhere F: FnOnce() -> T {{\n    catch_unwind(AssertUnwindSafe(f)).map_err(|_| HostPanicErr::sanitized())\n}}\n\n\
          fn main() -> ExitCode {{\n    if Untrusted::new(0i64).validate(|v| -> Result<i64, DomainError> {{ Ok(v) }}).is_err() {{ return ExitCode::FAILURE; }}\n    match run_panic_firewall(core_domain::main_entry) {{\n        Ok(res) => match Outcome4::from_domain_result(res) {{\n            Outcome4::Ok(_) => ExitCode::SUCCESS,\n            Outcome4::TypedErr(_) | Outcome4::BoundedAbort(_) | Outcome4::HostPanic(_) => ExitCode::FAILURE,\n        }},\n        Err(_panic_err) => ExitCode::FAILURE,\n    }}\n}}\n"
     );
     normalize_whitespace(&src)
@@ -2069,10 +2074,114 @@ fn emit_main_entry(out: &mut String, entry_sig: Option<&BorrowElidedSig>, design
 }
 
 // ============================================================================
-// 5. Table-Driven 16-Rule (R01-R16) 10,000 bps Masterpiece Static Auditor
+// 5. Table-Driven 16-Rule (R01-R16) 10,000 bps Rust-0 Static Auditor
 // ============================================================================
 
-/// A single hard-invariant violation detected by [`audit_rust0_masterpiece`].
+/// Rust 2024 three-zone isolation profile (`spec/rust2024_zone_abc_matrix.json`).
+#[repr(u8)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum RustZoneProfile {
+    /// Zone A (`core_domain`): strict `#![no_std]`, zero `std::`, zero `catch_unwind`, zero `unsafe`.
+    ZoneA = 0,
+    /// Zone B (`app_workflow`): deterministic workflow orchestration, `#![forbid(unsafe_code)]`, zero `catch_unwind`.
+    ZoneB = 1,
+    /// Zone C (`host_runtime`): host composition root with `#![forbid(unsafe_code)]` and explicit unwind firewall policy.
+    ZoneC = 2,
+}
+
+/// Zone C panic containment strategy (`P0-1`).
+#[repr(u8)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum PanicIsolationMode {
+    /// In-process `std::panic::catch_unwind` firewall; requires `panic = \"unwind\"`
+    /// and is strictly forbidden under `panic = \"abort\"`.
+    InProcessUnwindFirewall = 0,
+    /// Out-of-process / Wasm-Det / OS sandbox isolation; compatible with `panic = \"abort\"`
+    /// and must not depend on in-process `catch_unwind`.
+    OutOfProcessSandbox = 1,
+}
+
+impl PanicIsolationMode {
+    /// Returns the required Cargo `[profile.*]` panic strategy string for this mode.
+    #[must_use]
+    pub const fn required_cargo_panic_strategy(self) -> &'static str {
+        match self {
+            Self::InProcessUnwindFirewall => "unwind",
+            Self::OutOfProcessSandbox => "abort",
+        }
+    }
+}
+
+/// Zone C safety sub-partition (`P0-3` / `RFC-005` Pillar 3).
+#[repr(u8)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum ZoneCSafetyClass {
+    /// `ZoneC-Safe`: `#![forbid(unsafe_code)]` Rust host adapters implementing `port` contracts.
+    Safe = 0,
+    /// `ZoneC-UnsafeFFI`: quarantined foreign C/C++/OS/MMIO boundary confined behind
+    /// `GFABI1`/`GFPORT1` and explicit panic isolation.
+    UnsafeFfi = 1,
+}
+
+/// Emits a canonical `ZoneC-Safe` or `ZoneC-UnsafeFFI` crate header documenting
+/// the active [`PanicIsolationMode`] (`P0-3`).
+#[must_use]
+pub fn emit_zone_c_header(
+    module_name: &str,
+    safety: ZoneCSafetyClass,
+    isolation: PanicIsolationMode,
+) -> String {
+    let mod_clean = match module_name.trim() {
+        "" => "gift_domain",
+        t => t,
+    };
+    let policy_note = match isolation {
+        PanicIsolationMode::InProcessUnwindFirewall => {
+            "`InProcessUnwindFirewall`, requires `panic = \"unwind\"`"
+        }
+        PanicIsolationMode::OutOfProcessSandbox => {
+            "`OutOfProcessSandbox`, compatible with `panic = \"abort\"`"
+        }
+    };
+    match safety {
+        ZoneCSafetyClass::Safe => format!(
+            "#![forbid(unsafe_code)]
+//! Zone C-Safe host runtime ({policy_note}) with ingress taint sanitization and panic firewall for `{mod_clean}`.
+"
+        ),
+        ZoneCSafetyClass::UnsafeFfi => format!(
+            "#![deny(unsafe_op_in_unsafe_fn)]
+//! Zone C-UnsafeFFI quarantined foreign boundary ({policy_note}) behind `GFABI1`/`GFPORT1` for `{mod_clean}`.
+"
+        ),
+    }
+}
+
+/// Default audited Tier 2 Zone C host adapter crates permitted in `host_runtime/Cargo.toml` (`P0-7`).
+pub const DEFAULT_AUDITED_HOST_CRATES: &[&str] = &[
+    "axum",
+    "blake3",
+    "bytes",
+    "clap",
+    "duckdb",
+    "governor",
+    "jiff",
+    "moka",
+    "prost",
+    "rdkafka",
+    "reqwest",
+    "rustls",
+    "serde",
+    "serde_json",
+    "sqlx",
+    "tantivy",
+    "tokio",
+    "tonic",
+    "tracing",
+    "wasmtime",
+];
+
+/// A single hard-invariant violation detected by [`audit_rust0_masterpiece`] or [`audit_rust0_for_zone`].
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct AuditViolation {
     pub rule_id: &'static str,
@@ -2080,7 +2189,7 @@ pub struct AuditViolation {
     pub message: String,
 }
 
-/// Deterministic `10,000 bps` audit report across all 16 Rust-0 Masterpiece rules.
+/// Deterministic `10,000 bps` audit report across Rust-0 quality and zone rules.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct MasterpieceAuditReport {
     pub score_bps: u32,
@@ -2090,23 +2199,30 @@ pub struct MasterpieceAuditReport {
 }
 
 impl MasterpieceAuditReport {
-    /// Returns `true` iff all 16 rules pass with a perfect `10_000 bps` score.
+    /// Returns `true` iff all evaluated rules pass with a perfect `10_000 bps` score.
     #[must_use]
     pub const fn is_masterpiece(&self) -> bool {
         self.score_bps == MASTERPIECE_MAX_BPS && self.violations.is_empty()
     }
 }
 
-enum AuditCheck {
-    Missing(&'static str),
-    AnySubstr(&'static [&'static str]),
-    AnyWord(&'static [&'static str]),
-    Custom(fn(&str, &str) -> Option<String>),
+#[derive(Debug, Clone, Eq, PartialEq)]
+enum LexToken {
+    Ident(String),
+    Lifetime(String),
+    ColonColon,
+    Arrow,
+    Punct(char),
+    Literal,
 }
+
+enum AuditCheck {
+    Custom(fn(&str, &str, &[LexToken]) -> Option<String>),
+}
+
 struct AuditRule {
     id: &'static str,
     diag: &'static str,
-    msg: &'static str,
     check: AuditCheck,
 }
 
@@ -2114,121 +2230,140 @@ const AUDIT_RULES: &[AuditRule] = &[
     AuditRule {
         id: "R01",
         diag: "E-CGN-P1-UNSAFE",
-        msg: "missing crate-level `#![forbid(unsafe_code)]` header",
-        check: AuditCheck::Missing("#![forbid(unsafe_code)]"),
+        check: AuditCheck::Custom(check_r01_forbid_unsafe_header),
     },
     AuditRule {
         id: "R02",
         diag: "E-CGN-P1-UNSAFE-BLOCK",
-        msg: "forbidden `unsafe` token found in generated Rust-0 code",
-        check: AuditCheck::AnyWord(&["unsafe"]),
+        check: AuditCheck::Custom(check_r02_unsafe_or_raw_ptr),
     },
     AuditRule {
         id: "R03",
         diag: "E-CGN-P1-SUPPRESSED-WARNING",
-        msg: "forbidden `#[allow(...)]` or `#![allow(...)]` attribute found",
-        check: AuditCheck::AnySubstr(&["#[allow(", "#![allow("]),
+        check: AuditCheck::Custom(check_r03_suppression_attrs),
     },
     AuditRule {
         id: "R04",
         diag: "E-CGN-P1-UNWRAP-PANIC",
-        msg: "forbidden `.unwrap()` or `.expect()` call found",
-        check: AuditCheck::AnySubstr(&[".unwrap(", ".expect("]),
+        check: AuditCheck::Custom(check_r04_unwrap_expect),
     },
     AuditRule {
         id: "R05",
         diag: "E-CGN-P1-INCOMPLETE-STUB",
-        msg: "forbidden `todo!`/`unimplemented!`/`panic!`/`unreachable!` macro found",
-        check: AuditCheck::AnySubstr(&["todo!(", "unimplemented!(", "panic!(", "unreachable!("]),
+        check: AuditCheck::Custom(check_r05_panic_stub_macros),
     },
     AuditRule {
         id: "R06",
         diag: "E-CGN-P1-TRANSMUTE",
-        msg: "forbidden `transmute` or `dyn` dynamic dispatch token found",
-        check: AuditCheck::AnyWord(&["transmute", "dyn"]),
+        check: AuditCheck::Custom(check_r06_transmute_dyn_forget),
     },
     AuditRule {
         id: "R07",
         diag: "E-CGN-P1-NONDET-HASH",
-        msg: "forbidden non-deterministic `HashMap`/`HashSet`/`RandomState` found",
-        check: AuditCheck::AnyWord(&["HashMap", "HashSet", "RandomState"]),
+        check: AuditCheck::Custom(check_r07_nondet_hash),
     },
     AuditRule {
         id: "R08",
         diag: "E-CGN-P1-INTERMEDIATE-VEC",
-        msg: "forbidden intermediate `.collect::<Vec<_>>` allocation found",
-        check: AuditCheck::AnySubstr(&[".collect::<Vec<"]),
+        check: AuditCheck::Custom(check_r08_intermediate_vec),
     },
     AuditRule {
         id: "R09",
         diag: "E-CGN-P1-LINEAR-SCAN",
-        msg: "forbidden `.iter().find(` linear scan found",
-        check: AuditCheck::AnySubstr(&[".iter().find("]),
+        check: AuditCheck::Custom(check_r09_linear_scan),
     },
     AuditRule {
         id: "R10",
         diag: "E-CGN-P1-REDUNDANT-CLONE",
-        msg: "forbidden redundant `.iter().cloned()` found",
-        check: AuditCheck::AnySubstr(&[".iter().cloned()"]),
+        check: AuditCheck::Custom(check_r10_redundant_clone),
     },
     AuditRule {
         id: "R11",
         diag: "E-CGN-P1-ENUM-REPR",
-        msg: "",
         check: AuditCheck::Custom(check_r11_enum_repr),
     },
     AuditRule {
         id: "R12",
         diag: "E-CGN-P1-LAYOUT-CONTRACT",
-        msg: "",
         check: AuditCheck::Custom(check_r12_layout_contract),
     },
     AuditRule {
         id: "R13",
         diag: "E-CGN-P1-CONST-FN-MISSED",
-        msg: "",
         check: AuditCheck::Custom(check_r13_const_new),
     },
     AuditRule {
         id: "R14",
         diag: "E-CGN-P1-ERROR-NOSTD",
-        msg: "",
         check: AuditCheck::Custom(check_r14_error_nostd),
     },
     AuditRule {
         id: "R15",
         diag: "E-CGN-P1-PEDANTIC-ATTR",
-        msg: "",
         check: AuditCheck::Custom(check_r15_pedantic_attrs),
     },
     AuditRule {
         id: "R16",
         diag: "E-CGN-P1-UNBALANCED-RUST",
-        msg: "",
         check: AuditCheck::Custom(check_r16_delimiters_and_hygiene),
     },
 ];
 
-/// Audits generated Rust-0 source code against all 16 hard Clippy Pedantic and
-/// Rust-0 Masterpiece invariants (`R01`–`R16`), returning a deterministic score
-/// out of `10,000 bps`.
-#[must_use]
-pub fn audit_rust0_masterpiece(src: &str) -> MasterpieceAuditReport {
+const ZONE_A_RULES: &[AuditRule] = &[
+    AuditRule {
+        id: "ZA01",
+        diag: "E-W2-NOSTD-REQUIRED",
+        check: AuditCheck::Custom(check_za01_nostd_header),
+    },
+    AuditRule {
+        id: "ZA02",
+        diag: "E-W2-STD-FORBIDDEN",
+        check: AuditCheck::Custom(check_za02_no_std_or_alloc),
+    },
+    AuditRule {
+        id: "ZA03",
+        diag: "E-W2-UNWIND-FORBIDDEN",
+        check: AuditCheck::Custom(check_no_catch_unwind),
+    },
+];
+
+const ZONE_B_RULES: &[AuditRule] = &[
+    AuditRule {
+        id: "ZB01",
+        diag: "E-W2-UNWIND-FORBIDDEN",
+        check: AuditCheck::Custom(check_no_catch_unwind),
+    },
+    AuditRule {
+        id: "ZB02",
+        diag: "E-W2-STD-IO-FORBIDDEN",
+        check: AuditCheck::Custom(check_zb02_no_host_std_io),
+    },
+];
+
+const ZONE_C_RULES: &[AuditRule] = &[
+    AuditRule {
+        id: "ZC01",
+        diag: "E-CGN-ZONEC-UNWIND-POLICY",
+        check: AuditCheck::Custom(check_zc01_unwind_firewall_policy),
+    },
+    AuditRule {
+        id: "ZC02",
+        diag: "E-CGN-ZONEC-TAINT-BOUNDARY",
+        check: AuditCheck::Custom(check_zc02_taint_boundary),
+    },
+];
+
+fn run_audit_rules(src: &str, extra_rules: &[AuditRule]) -> MasterpieceAuditReport {
     let stripped = strip_comments_and_literals(src);
+    let tokens = tokenize_rust_code(src);
+    let total_rules =
+        MASTERPIECE_RULE_COUNT.saturating_add(u32::try_from(extra_rules.len()).unwrap_or(0));
     let violations: Vec<AuditViolation> = AUDIT_RULES
         .iter()
+        .chain(extra_rules.iter())
         .filter_map(|rule| {
             let message = match rule.check {
-                AuditCheck::Missing(n) => (!stripped.contains(n)).then(|| String::from(rule.msg)),
-                AuditCheck::AnySubstr(ns) => ns
-                    .iter()
-                    .any(|n| stripped.contains(n))
-                    .then(|| String::from(rule.msg)),
-                AuditCheck::AnyWord(ws) => ws
-                    .iter()
-                    .any(|w| has_word(&stripped, w))
-                    .then(|| String::from(rule.msg)),
-                AuditCheck::Custom(f) => f(src, &stripped),
+                AuditCheck::Custom(f) => f(src, &stripped, &tokens),
             }?;
             Some(AuditViolation {
                 rule_id: rule.id,
@@ -2237,19 +2372,130 @@ pub fn audit_rust0_masterpiece(src: &str) -> MasterpieceAuditReport {
             })
         })
         .collect();
-    let passed = MASTERPIECE_RULE_COUNT
-        .saturating_sub(u32::try_from(violations.len()).unwrap_or(MASTERPIECE_RULE_COUNT));
+    let passed = total_rules.saturating_sub(u32::try_from(violations.len()).unwrap_or(total_rules));
     MasterpieceAuditReport {
-        score_bps: (passed * MASTERPIECE_MAX_BPS) / MASTERPIECE_RULE_COUNT,
+        score_bps: (passed * MASTERPIECE_MAX_BPS) / total_rules,
         rules_passed: passed,
-        total_rules: MASTERPIECE_RULE_COUNT,
+        total_rules,
         violations,
     }
 }
 
-/// Verifies the 3-Zone Acyclic Workspace dependency DAG.
+/// Audits generated Rust-0 source code against all 16 hard Clippy Pedantic and
+/// Rust-0 quality invariants (`R01`–`R16`) using token- and identifier-boundary-aware
+/// scanning, returning a deterministic score out of `10,000 bps`.
 #[must_use]
-pub fn verify_three_zone_acyclic_deps(workspace: &EjectedWorkspace) -> bool {
+pub fn audit_rust0_masterpiece(src: &str) -> MasterpieceAuditReport {
+    run_audit_rules(src, &[])
+}
+
+/// Audits generated Rust-0 source code against all 16 base invariants plus
+/// zone-specific rules for [`RustZoneProfile::ZoneA`], [`RustZoneProfile::ZoneB`],
+/// or [`RustZoneProfile::ZoneC`].
+#[must_use]
+pub fn audit_rust0_for_zone(src: &str, zone: RustZoneProfile) -> MasterpieceAuditReport {
+    let zone_rules = match zone {
+        RustZoneProfile::ZoneA => ZONE_A_RULES,
+        RustZoneProfile::ZoneB => ZONE_B_RULES,
+        RustZoneProfile::ZoneC => ZONE_C_RULES,
+    };
+    run_audit_rules(src, zone_rules)
+}
+
+#[must_use]
+fn toml_declares_panic_strategy(toml_src: &str, strategy: &str) -> bool {
+    for raw in toml_src.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if let Some((k, v)) = line.split_once('=')
+            && k.trim() == "panic"
+        {
+            let val = v.trim().trim_matches('"');
+            if val == strategy {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Validates that `Cargo.toml` panic strategy and Zone C host source obey the
+/// chosen [`PanicIsolationMode`], strictly rejecting `panic = \"abort\"` + `catch_unwind`
+/// coexistence (`P0-1`).
+///
+/// # Errors
+/// Returns an error if `panic = \"abort\"` coexists with `catch_unwind`, or if `cargo_toml`
+/// and `host_src` violate the invariants of `mode`.
+pub fn check_panic_isolation_contract(
+    cargo_toml: &str,
+    host_src: &str,
+    mode: PanicIsolationMode,
+) -> Result<(), String> {
+    let has_abort = toml_declares_panic_strategy(cargo_toml, "abort");
+    let has_unwind = toml_declares_panic_strategy(cargo_toml, "unwind");
+    let tokens = tokenize_rust_code(host_src);
+    let uses_catch_unwind = has_ident(&tokens, "catch_unwind");
+    if has_abort && uses_catch_unwind {
+        return Err(String::from(
+            "Cargo `panic = \"abort\"` cannot coexist with Zone C `catch_unwind` (P0-1)",
+        ));
+    }
+    match mode {
+        PanicIsolationMode::InProcessUnwindFirewall => {
+            if has_abort {
+                return Err(String::from(
+                    "`InProcessUnwindFirewall` forbids `panic = \"abort\"` (P0-1)",
+                ));
+            }
+            if !uses_catch_unwind {
+                return Err(String::from(
+                    "`InProcessUnwindFirewall` requires a Zone C `catch_unwind` boundary (P0-1)",
+                ));
+            }
+            if !has_unwind {
+                return Err(String::from(
+                    "`InProcessUnwindFirewall` requires explicit `panic = \"unwind\"` in Cargo.toml (P0-1)",
+                ));
+            }
+        }
+        PanicIsolationMode::OutOfProcessSandbox => {
+            if uses_catch_unwind {
+                return Err(String::from(
+                    "`OutOfProcessSandbox` must not rely on in-process `catch_unwind` (P0-1)",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Validates [`PanicIsolationMode`] across an emitted [`EjectedWorkspace`] (`P0-1`).
+///
+/// # Errors
+/// Returns an error if `Cargo.toml` or `host_runtime/src/main.rs` is missing from `workspace`,
+/// or if [`check_panic_isolation_contract`] rejects the workspace.
+pub fn verify_panic_isolation_mode(
+    workspace: &EjectedWorkspace,
+    mode: PanicIsolationMode,
+) -> Result<(), String> {
+    let cargo_toml = workspace
+        .files
+        .get("Cargo.toml")
+        .ok_or_else(|| String::from("workspace missing root `Cargo.toml`"))?;
+    let host_src = workspace
+        .files
+        .get("host_runtime/src/main.rs")
+        .ok_or_else(|| String::from("workspace missing `host_runtime/src/main.rs`"))?;
+    check_panic_isolation_contract(cargo_toml, host_src, mode)
+}
+
+/// Verifies the 3-Zone Acyclic Workspace dependency DAG using an explicit
+/// allowlist of audited Tier 2 Zone C host crates (`P0-7`) and checks that
+/// `panic = \"abort\"` never coexists with `catch_unwind` (`P0-1`).
+#[must_use]
+pub fn verify_three_zone_acyclic_deps_with_host_allowlist(
+    workspace: &EjectedWorkspace,
+    allowed_host_crates: &[&str],
+) -> bool {
     let (Some(c), Some(a), Some(h)) = (
         workspace.files.get("core_domain/Cargo.toml"),
         workspace.files.get("app_workflow/Cargo.toml"),
@@ -2262,12 +2508,37 @@ pub fn verify_three_zone_acyclic_deps(workspace: &EjectedWorkspace) -> bool {
         parse_toml_dependency_keys(a),
         parse_toml_dependency_keys(h),
     );
+    let host_deps_ok = host.contains("core_domain")
+        && host.contains("app_workflow")
+        && !host.contains("host_runtime")
+        && host.iter().all(|dep| {
+            dep == "core_domain"
+                || dep == "app_workflow"
+                || allowed_host_crates.contains(&dep.as_str())
+        });
+    let panic_pair_ok = match (
+        workspace.files.get("Cargo.toml"),
+        workspace.files.get("host_runtime/src/main.rs"),
+    ) {
+        (Some(root_toml), Some(host_src)) => {
+            let tokens = tokenize_rust_code(host_src);
+            !(toml_declares_panic_strategy(root_toml, "abort")
+                && has_ident(&tokens, "catch_unwind"))
+        }
+        _ => true,
+    };
     core.is_empty()
         && app.len() == 1
         && app.contains("core_domain")
-        && host.len() == 2
-        && host.contains("core_domain")
-        && host.contains("app_workflow")
+        && host_deps_ok
+        && panic_pair_ok
+}
+
+/// Verifies the 3-Zone Acyclic Workspace dependency DAG (`P0-7`), permitting
+/// audited Tier 2 Zone C host crates in [`DEFAULT_AUDITED_HOST_CRATES`].
+#[must_use]
+pub fn verify_three_zone_acyclic_deps(workspace: &EjectedWorkspace) -> bool {
+    verify_three_zone_acyclic_deps_with_host_allowlist(workspace, DEFAULT_AUDITED_HOST_CRATES)
 }
 
 // ============================================================================
@@ -2320,12 +2591,233 @@ fn find_line_violation(
         .find_map(|(i, l)| check(&lines, i, l.trim()))
 }
 
-fn check_r11_enum_repr(_raw: &str, stripped: &str) -> Option<String> {
+fn is_ident(tok: &LexToken, name: &str) -> bool {
+    matches!(tok, LexToken::Ident(s) if s == name)
+}
+
+fn has_ident(tokens: &[LexToken], name: &str) -> bool {
+    tokens.iter().any(|t| is_ident(t, name))
+}
+
+fn has_path(tokens: &[LexToken], segments: &[&str]) -> bool {
+    if segments.is_empty() {
+        return false;
+    }
+    let width = segments.len() * 2 - 1;
+    tokens.windows(width).any(|w| {
+        for (idx, seg) in segments.iter().enumerate() {
+            if !w.get(idx * 2).is_some_and(|t| is_ident(t, seg)) {
+                return false;
+            }
+            if idx + 1 < segments.len() && w.get(idx * 2 + 1) != Some(&LexToken::ColonColon) {
+                return false;
+            }
+        }
+        true
+    })
+}
+
+fn has_method_call(tokens: &[LexToken], method: &str) -> bool {
+    tokens.windows(3).any(|w| {
+        w.first() == Some(&LexToken::Punct('.'))
+            && w.get(1).is_some_and(|t| is_ident(t, method))
+            && w.get(2) == Some(&LexToken::Punct('('))
+    })
+}
+
+fn has_macro_call(tokens: &[LexToken], macro_name: &str) -> bool {
+    tokens.windows(2).any(|w| {
+        w.first().is_some_and(|t| is_ident(t, macro_name))
+            && w.get(1) == Some(&LexToken::Punct('!'))
+    })
+}
+
+fn has_inner_attr_ident(tokens: &[LexToken], attr_name: &str) -> bool {
+    tokens.windows(5).any(|w| {
+        w.first() == Some(&LexToken::Punct('#'))
+            && w.get(1) == Some(&LexToken::Punct('!'))
+            && w.get(2) == Some(&LexToken::Punct('['))
+            && w.get(3).is_some_and(|t| is_ident(t, attr_name))
+            && w.get(4) == Some(&LexToken::Punct(']'))
+    })
+}
+
+fn has_inner_attr_call(tokens: &[LexToken], attr_name: &str, arg_ident: &str) -> bool {
+    tokens.windows(8).any(|w| {
+        w.first() == Some(&LexToken::Punct('#'))
+            && w.get(1) == Some(&LexToken::Punct('!'))
+            && w.get(2) == Some(&LexToken::Punct('['))
+            && w.get(3).is_some_and(|t| is_ident(t, attr_name))
+            && w.get(4) == Some(&LexToken::Punct('('))
+            && w.get(5).is_some_and(|t| is_ident(t, arg_ident))
+            && w.get(6) == Some(&LexToken::Punct(')'))
+            && w.get(7) == Some(&LexToken::Punct(']'))
+    })
+}
+
+fn check_r01_forbid_unsafe_header(
+    _raw: &str,
+    _stripped: &str,
+    tokens: &[LexToken],
+) -> Option<String> {
+    (!has_inner_attr_call(tokens, "forbid", "unsafe_code"))
+        .then(|| String::from("missing crate-level `#![forbid(unsafe_code)]` header"))
+}
+
+fn check_r02_unsafe_or_raw_ptr(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    if has_ident(tokens, "unsafe") {
+        return Some(String::from(
+            "forbidden `unsafe` token found in generated Rust-0 code",
+        ));
+    }
+    if has_path(tokens, &["std", "ptr"]) || has_path(tokens, &["core", "ptr"]) {
+        return Some(String::from(
+            "forbidden raw pointer module path (`std::ptr`/`core::ptr`) found",
+        ));
+    }
+    None
+}
+
+fn check_r03_suppression_attrs(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if tokens.get(i) == Some(&LexToken::Punct('#')) {
+            let mut j = i + 1;
+            if tokens.get(j) == Some(&LexToken::Punct('!')) {
+                j += 1;
+            }
+            if tokens.get(j) == Some(&LexToken::Punct('[')) {
+                let attr_start = j + 1;
+                let mut depth = 1usize;
+                let mut k = attr_start;
+                while k < tokens.len() && depth > 0 {
+                    match tokens.get(k) {
+                        Some(LexToken::Punct('[')) => depth += 1,
+                        Some(LexToken::Punct(']')) => depth -= 1,
+                        _ => {}
+                    }
+                    k += 1;
+                }
+                let attr_end = k.saturating_sub(1);
+                if let Some(body) = tokens.get(attr_start..attr_end)
+                    && let Some(first) = body.first()
+                {
+                    if is_ident(first, "allow") || is_ident(first, "expect") {
+                        return Some(String::from(
+                            "forbidden `#[allow(...)]`/`#[expect(...)]` suppression attribute found",
+                        ));
+                    }
+                    if is_ident(first, "cfg_attr")
+                        && body.windows(2).any(|w| {
+                            w.first()
+                                .is_some_and(|t| is_ident(t, "allow") || is_ident(t, "expect"))
+                                && w.get(1) == Some(&LexToken::Punct('('))
+                        })
+                    {
+                        return Some(String::from(
+                            "forbidden `#[cfg_attr(..., allow/expect(...))]` suppression attribute found",
+                        ));
+                    }
+                }
+                i = k;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn check_r04_unwrap_expect(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    (has_method_call(tokens, "unwrap") || has_method_call(tokens, "expect"))
+        .then(|| String::from("forbidden `.unwrap()` or `.expect()` call found"))
+}
+
+fn check_r05_panic_stub_macros(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    const MACROS: &[&str] = &["todo", "unimplemented", "panic", "unreachable"];
+    MACROS.iter().any(|m| has_macro_call(tokens, m)).then(|| {
+        String::from("forbidden `todo!`/`unimplemented!`/`panic!`/`unreachable!` macro found")
+    })
+}
+
+fn check_r06_transmute_dyn_forget(
+    _raw: &str,
+    _stripped: &str,
+    tokens: &[LexToken],
+) -> Option<String> {
+    if has_ident(tokens, "transmute") || has_ident(tokens, "dyn") {
+        return Some(String::from(
+            "forbidden `transmute` or `dyn` dynamic dispatch token found",
+        ));
+    }
+    if has_path(tokens, &["mem", "forget"]) {
+        return Some(String::from("forbidden `mem::forget` leak primitive found"));
+    }
+    None
+}
+
+fn check_r07_nondet_hash(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    const FORBIDDEN: &[&str] = &["HashMap", "HashSet", "RandomState", "DefaultHasher"];
+    FORBIDDEN.iter().any(|w| has_ident(tokens, w)).then(|| {
+        String::from(
+            "forbidden non-deterministic `HashMap`/`HashSet`/`RandomState`/`DefaultHasher` found",
+        )
+    })
+}
+
+fn check_r08_intermediate_vec(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    tokens
+        .windows(6)
+        .any(|w| {
+            w.first() == Some(&LexToken::Punct('.'))
+                && w.get(1).is_some_and(|t| is_ident(t, "collect"))
+                && w.get(2) == Some(&LexToken::ColonColon)
+                && w.get(3) == Some(&LexToken::Punct('<'))
+                && w.get(4).is_some_and(|t| is_ident(t, "Vec"))
+                && w.get(5) == Some(&LexToken::Punct('<'))
+        })
+        .then(|| String::from("forbidden intermediate `.collect::<Vec<_>>` allocation found"))
+}
+
+fn check_r09_linear_scan(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    tokens
+        .windows(7)
+        .any(|w| {
+            w.first() == Some(&LexToken::Punct('.'))
+                && w.get(1).is_some_and(|t| is_ident(t, "iter"))
+                && w.get(2) == Some(&LexToken::Punct('('))
+                && w.get(3) == Some(&LexToken::Punct(')'))
+                && w.get(4) == Some(&LexToken::Punct('.'))
+                && w.get(5).is_some_and(|t| is_ident(t, "find"))
+                && w.get(6) == Some(&LexToken::Punct('('))
+        })
+        .then(|| String::from("forbidden `.iter().find(` linear scan found"))
+}
+
+fn check_r10_redundant_clone(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    tokens
+        .windows(8)
+        .any(|w| {
+            w.first() == Some(&LexToken::Punct('.'))
+                && w.get(1).is_some_and(|t| is_ident(t, "iter"))
+                && w.get(2) == Some(&LexToken::Punct('('))
+                && w.get(3) == Some(&LexToken::Punct(')'))
+                && w.get(4) == Some(&LexToken::Punct('.'))
+                && w.get(5).is_some_and(|t| is_ident(t, "cloned"))
+                && w.get(6) == Some(&LexToken::Punct('('))
+                && w.get(7) == Some(&LexToken::Punct(')'))
+        })
+        .then(|| String::from("forbidden redundant `.iter().cloned()` found"))
+}
+
+fn check_r11_enum_repr(_raw: &str, stripped: &str, _tokens: &[LexToken]) -> Option<String> {
     find_line_violation(stripped, |lines, idx, t| {
         if !t.starts_with("pub enum ") {
             return None;
         }
-        let fieldless = lines[idx + 1..]
+        let fieldless = lines
+            .get(idx + 1..)
+            .unwrap_or(&[])
             .iter()
             .map(|l| l.trim())
             .take_while(|b| !b.starts_with('}'))
@@ -2335,7 +2827,7 @@ fn check_r11_enum_repr(_raw: &str, stripped: &str) -> Option<String> {
     })
 }
 
-fn check_r12_layout_contract(_raw: &str, stripped: &str) -> Option<String> {
+fn check_r12_layout_contract(_raw: &str, stripped: &str, _tokens: &[LexToken]) -> Option<String> {
     find_line_violation(stripped, |lines, idx, t| {
         if !t.starts_with("pub struct ") {
             return None;
@@ -2357,19 +2849,22 @@ fn check_r12_layout_contract(_raw: &str, stripped: &str) -> Option<String> {
     })
 }
 
-fn check_r13_const_new(_raw: &str, stripped: &str) -> Option<String> {
-    (stripped.contains("pub fn new(") && !stripped.contains("pub const fn new(")).then(|| {
-        String::from("pure constructor `pub fn new(...)` should be `pub const fn new(...)`")
-    })
+fn check_r13_const_new(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    tokens
+        .windows(4)
+        .any(|w| {
+            w.first().is_some_and(|t| is_ident(t, "pub"))
+                && w.get(1).is_some_and(|t| is_ident(t, "fn"))
+                && w.get(2).is_some_and(|t| is_ident(t, "new"))
+                && w.get(3) == Some(&LexToken::Punct('('))
+        })
+        .then(|| {
+            String::from("pure constructor `pub fn new(...)` should be `pub const fn new(...)`")
+        })
 }
 
-fn check_r14_error_nostd(_raw: &str, stripped: &str) -> Option<String> {
+fn check_r14_error_nostd(_raw: &str, stripped: &str, tokens: &[LexToken]) -> Option<String> {
     const CHECKS: &[(&str, bool, &str)] = &[
-        (
-            "std::error::Error",
-            true,
-            "error enum must implement `core::error::Error`, not `std::error::Error`",
-        ),
         (
             "impl core::error::Error for ",
             false,
@@ -2392,13 +2887,18 @@ fn check_r14_error_nostd(_raw: &str, stripped: &str) -> Option<String> {
     {
         return None;
     }
+    if has_path(tokens, &["std", "error", "Error"]) {
+        return Some(String::from(
+            "error enum must implement `core::error::Error`, not `std::error::Error`",
+        ));
+    }
     CHECKS
         .iter()
         .find(|&&(n, forbid, _)| stripped.contains(n) == forbid)
         .map(|&(_, _, m)| String::from(m))
 }
 
-fn check_r15_pedantic_attrs(_raw: &str, stripped: &str) -> Option<String> {
+fn check_r15_pedantic_attrs(_raw: &str, stripped: &str, _tokens: &[LexToken]) -> Option<String> {
     if let Some(v) = find_line_violation(stripped, |lines, idx, t| {
         ((t.starts_with("pub fn ") || t.starts_with("pub const fn "))
             && t.contains("->")
@@ -2411,7 +2911,11 @@ fn check_r15_pedantic_attrs(_raw: &str, stripped: &str) -> Option<String> {
         .then(|| String::from("type with zero-arg `pub const fn new()` is missing `impl Default`"))
 }
 
-fn check_r16_delimiters_and_hygiene(raw: &str, stripped: &str) -> Option<String> {
+fn check_r16_delimiters_and_hygiene(
+    raw: &str,
+    _stripped: &str,
+    tokens: &[LexToken],
+) -> Option<String> {
     const PAIRS: [(char, char); 3] = [(')', '('), (']', '['), ('}', '{')];
     if let Some((no, _)) = raw
         .lines()
@@ -2421,16 +2925,329 @@ fn check_r16_delimiters_and_hygiene(raw: &str, stripped: &str) -> Option<String>
         return Some(format!("trailing whitespace detected on line {}", no + 1));
     }
     let mut stack = Vec::new();
-    for ch in stripped.chars() {
-        if matches!(ch, '(' | '[' | '{') {
-            stack.push(ch);
-        } else if let Some(&(_, open)) = PAIRS.iter().find(|&&(c, _)| c == ch)
-            && stack.pop() != Some(open)
-        {
-            return Some(format!("unbalanced `{ch}` delimiter"));
+    for tok in tokens {
+        if let LexToken::Punct(ch) = *tok {
+            if matches!(ch, '(' | '[' | '{') {
+                stack.push(ch);
+            } else if let Some(&(_, open)) = PAIRS.iter().find(|&&(c, _)| c == ch)
+                && stack.pop() != Some(open)
+            {
+                return Some(format!("unbalanced `{ch}` delimiter"));
+            }
         }
     }
     stack.pop().map(|u| format!("unclosed `{u}` delimiter"))
+}
+
+fn check_za01_nostd_header(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    (!has_inner_attr_ident(tokens, "no_std"))
+        .then(|| String::from("Zone A crate is missing mandatory `#![no_std]` header"))
+}
+
+fn check_za02_no_std_or_alloc(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    let has_std_prefix = tokens.windows(2).any(|w| {
+        w.first().is_some_and(|t| is_ident(t, "std")) && w.get(1) == Some(&LexToken::ColonColon)
+    });
+    let has_extern_std_or_alloc = tokens.windows(3).any(|w| {
+        w.first().is_some_and(|t| is_ident(t, "extern"))
+            && w.get(1).is_some_and(|t| is_ident(t, "crate"))
+            && w.get(2)
+                .is_some_and(|t| is_ident(t, "std") || is_ident(t, "alloc"))
+    });
+    (has_std_prefix || has_extern_std_or_alloc).then(|| {
+        String::from("Zone A crate must not reference `std::` or `extern crate std/alloc`")
+    })
+}
+
+fn check_no_catch_unwind(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    (has_ident(tokens, "catch_unwind") || has_ident(tokens, "AssertUnwindSafe"))
+        .then(|| String::from("`catch_unwind`/`AssertUnwindSafe` is forbidden outside Zone C"))
+}
+
+fn check_zb02_no_host_std_io(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    const HOST_MODS: &[&str] = &["process", "fs", "net", "env"];
+    HOST_MODS
+        .iter()
+        .any(|m| has_path(tokens, &["std", m]))
+        .then(|| String::from("Zone B crate must not invoke `std::{process,fs,net,env}` directly"))
+}
+
+fn check_zc01_unwind_firewall_policy(
+    raw: &str,
+    _stripped: &str,
+    tokens: &[LexToken],
+) -> Option<String> {
+    if !has_ident(tokens, "catch_unwind") {
+        return None;
+    }
+    if raw.contains("panic = \"abort\"") && !raw.contains("forbidden under `panic = \"abort\"`") {
+        return Some(String::from(
+            "Zone C `catch_unwind` cannot coexist with `panic = \"abort\"` (G16-05)",
+        ));
+    }
+    if !has_ident(tokens, "run_panic_firewall") {
+        return Some(String::from(
+            "Zone C `catch_unwind` must be confined to `run_panic_firewall` (G16-05)",
+        ));
+    }
+    if !raw.contains("InProcessUnwindFirewall") && !raw.contains("panic = \"unwind\"") {
+        return Some(String::from(
+            "Zone C `catch_unwind` must explicitly document `InProcessUnwindFirewall` / `panic = \"unwind\"` policy (G16-05)",
+        ));
+    }
+    None
+}
+
+fn check_zc02_taint_boundary(_raw: &str, _stripped: &str, tokens: &[LexToken]) -> Option<String> {
+    let has_main = tokens.windows(2).any(|w| {
+        w.first().is_some_and(|t| is_ident(t, "fn"))
+            && w.get(1).is_some_and(|t| is_ident(t, "main"))
+    });
+    (has_main && !has_ident(tokens, "Untrusted")).then(|| {
+        String::from("Zone C host entrypoint must declare `Untrusted<T>` ingress boundary")
+    })
+}
+
+fn is_ident_continue_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn is_ident_start_byte(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+
+fn try_scan_raw_string(bytes: &[u8], start: usize) -> Option<usize> {
+    let len = bytes.len();
+    let prev_ok = start == 0
+        || !bytes
+            .get(start - 1)
+            .is_some_and(|&b| is_ident_continue_byte(b));
+    if !prev_ok {
+        return None;
+    }
+    let prefix_len = match (bytes.get(start).copied(), bytes.get(start + 1).copied()) {
+        (Some(b'r'), _) => 1usize,
+        (Some(b'b' | b'c'), Some(b'r')) => 2usize,
+        _ => return None,
+    };
+    let mut j = start + prefix_len;
+    let mut hashes = 0usize;
+    while j < len && bytes.get(j) == Some(&b'#') {
+        hashes += 1;
+        j += 1;
+    }
+    if bytes.get(j) != Some(&b'"') {
+        return None;
+    }
+    j += 1;
+    while j < len {
+        if bytes.get(j) == Some(&b'"') {
+            let mut matched = 0usize;
+            while matched < hashes && bytes.get(j + 1 + matched) == Some(&b'#') {
+                matched += 1;
+            }
+            if matched == hashes {
+                return Some(j + 1 + hashes);
+            }
+        }
+        j += 1;
+    }
+    Some(len)
+}
+
+fn try_scan_char_literal(src: &str, start: usize) -> Option<usize> {
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let quote_pos = match (bytes.get(start).copied(), bytes.get(start + 1).copied()) {
+        (Some(b'\''), _) => start,
+        (Some(b'b'), Some(b'\''))
+            if start == 0
+                || !bytes
+                    .get(start - 1)
+                    .is_some_and(|&b| is_ident_continue_byte(b)) =>
+        {
+            start + 1
+        }
+        _ => return None,
+    };
+    let mut j = quote_pos + 1;
+    if bytes.get(j) == Some(&b'\\') {
+        j += 1;
+        while j < len && bytes.get(j) != Some(&b'\'') && bytes.get(j) != Some(&b'\n') {
+            if bytes.get(j) == Some(&b'\\') {
+                j += 2;
+            } else {
+                j += 1;
+            }
+        }
+        return (bytes.get(j) == Some(&b'\'')).then_some(j + 1);
+    }
+    let ch = src.get(j..)?.chars().next()?;
+    if ch == '\n' || ch == '\'' {
+        return None;
+    }
+    let after_ch = j + ch.len_utf8();
+    (bytes.get(after_ch) == Some(&b'\'')).then_some(after_ch + 1)
+}
+
+#[must_use]
+fn tokenize_rust_code(src: &str) -> Vec<LexToken> {
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut tokens = Vec::with_capacity(len / 4);
+    let mut i = 0usize;
+
+    while i < len {
+        let Some(&b) = bytes.get(i) else {
+            break;
+        };
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        // Line comment
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            i += 2;
+            while i < len && bytes.get(i) != Some(&b'\n') {
+                i += 1;
+            }
+            continue;
+        }
+        // Nested block comment
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            let mut depth = 1usize;
+            i += 2;
+            while i < len && depth > 0 {
+                match (bytes.get(i).copied(), bytes.get(i + 1).copied()) {
+                    (Some(b'/'), Some(b'*')) => {
+                        depth += 1;
+                        i += 2;
+                    }
+                    (Some(b'*'), Some(b'/')) => {
+                        depth -= 1;
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+            continue;
+        }
+        // Raw string literal: r"...", r#"..."#, br#"..."#, cr#"..."#
+        if let Some(end) = try_scan_raw_string(bytes, i) {
+            tokens.push(LexToken::Literal);
+            i = end;
+            continue;
+        }
+        // Normal / byte / C string literal
+        let str_start = match (b, bytes.get(i + 1).copied()) {
+            (b'"', _) => Some(i + 1),
+            (b'b' | b'c', Some(b'"'))
+                if i == 0
+                    || !bytes
+                        .get(i - 1)
+                        .is_some_and(|&prev| is_ident_continue_byte(prev)) =>
+            {
+                Some(i + 2)
+            }
+            _ => None,
+        };
+        if let Some(mut j) = str_start {
+            while j < len {
+                if bytes.get(j) == Some(&b'\\') && j + 1 < len {
+                    j += 2;
+                    continue;
+                }
+                if bytes.get(j) == Some(&b'"') {
+                    j += 1;
+                    break;
+                }
+                j += 1;
+            }
+            tokens.push(LexToken::Literal);
+            i = j;
+            continue;
+        }
+        // Char or byte-char literal
+        if let Some(end) = try_scan_char_literal(src, i) {
+            tokens.push(LexToken::Literal);
+            i = end;
+            continue;
+        }
+        // Lifetime: 'a, 'static, '_
+        if b == b'\'' && bytes.get(i + 1).is_some_and(|&c| is_ident_start_byte(c)) {
+            let start = i + 1;
+            let mut j = start;
+            while j < len && bytes.get(j).is_some_and(|&c| is_ident_continue_byte(c)) {
+                j += 1;
+            }
+            if let Some(name) = src.get(start..j) {
+                tokens.push(LexToken::Lifetime(String::from(name)));
+            }
+            i = j;
+            continue;
+        }
+        // Raw identifier: r#ident
+        if b == b'r'
+            && bytes.get(i + 1) == Some(&b'#')
+            && bytes.get(i + 2).is_some_and(|&c| is_ident_start_byte(c))
+        {
+            let mut j = i + 2;
+            while j < len && bytes.get(j).is_some_and(|&c| is_ident_continue_byte(c)) {
+                j += 1;
+            }
+            if let Some(raw_id) = src.get(i..j) {
+                tokens.push(LexToken::Ident(String::from(raw_id)));
+            }
+            i = j;
+            continue;
+        }
+        // Identifier or keyword
+        if is_ident_start_byte(b) {
+            let start = i;
+            let mut j = i + 1;
+            while j < len && bytes.get(j).is_some_and(|&c| is_ident_continue_byte(c)) {
+                j += 1;
+            }
+            if let Some(ident) = src.get(start..j) {
+                tokens.push(LexToken::Ident(String::from(ident)));
+            }
+            i = j;
+            continue;
+        }
+        // Numeric literal
+        if b.is_ascii_digit() {
+            let mut j = i + 1;
+            while j < len && bytes.get(j).is_some_and(|&c| is_ident_continue_byte(c)) {
+                j += 1;
+            }
+            tokens.push(LexToken::Literal);
+            i = j;
+            continue;
+        }
+        // Multi-char punctuation
+        if b == b':' && bytes.get(i + 1) == Some(&b':') {
+            tokens.push(LexToken::ColonColon);
+            i += 2;
+            continue;
+        }
+        if b == b'-' && bytes.get(i + 1) == Some(&b'>') {
+            tokens.push(LexToken::Arrow);
+            i += 2;
+            continue;
+        }
+        if b.is_ascii_punctuation() {
+            tokens.push(LexToken::Punct(char::from(b)));
+            i += 1;
+            continue;
+        }
+        let step = src
+            .get(i..)
+            .and_then(|s| s.chars().next())
+            .map_or(1, char::len_utf8);
+        i += step;
+    }
+
+    tokens
 }
 
 #[must_use]
@@ -2442,26 +3259,41 @@ fn strip_comments_and_literals(src: &str) -> String {
         0usize,
     );
     while i < len {
-        match (bytes[i], bytes.get(i + 1).copied()) {
-            (b'/', Some(b'/')) => {
+        if let Some(end) = try_scan_raw_string(bytes, i) {
+            out.push(' ');
+            for &b in bytes.get(i..end).unwrap_or(&[]) {
+                if b == b'\n' {
+                    out.push('\n');
+                }
+            }
+            i = end;
+            continue;
+        }
+        if let Some(end) = try_scan_char_literal(src, i) {
+            out.push(' ');
+            i = end;
+            continue;
+        }
+        match (bytes.get(i).copied(), bytes.get(i + 1).copied()) {
+            (Some(b'/'), Some(b'/')) => {
                 i += 2;
-                while i < len && bytes[i] != b'\n' {
+                while i < len && bytes.get(i) != Some(&b'\n') {
                     i += 1;
                 }
             }
-            (b'/', Some(b'*')) => {
+            (Some(b'/'), Some(b'*')) => {
                 let (mut depth, mut p) = (1usize, i + 2);
                 while p < len && depth > 0 {
-                    match (bytes[p], bytes.get(p + 1).copied()) {
-                        (b'/', Some(b'*')) => {
+                    match (bytes.get(p).copied(), bytes.get(p + 1).copied()) {
+                        (Some(b'/'), Some(b'*')) => {
                             depth += 1;
                             p += 2;
                         }
-                        (b'*', Some(b'/')) => {
+                        (Some(b'*'), Some(b'/')) => {
                             depth -= 1;
                             p += 2;
                         }
-                        (b'\n', _) => {
+                        (Some(b'\n'), _) => {
                             out.push('\n');
                             p += 1;
                         }
@@ -2470,51 +3302,32 @@ fn strip_comments_and_literals(src: &str) -> String {
                 }
                 i = p;
             }
-            (b'"', _) => {
+            (Some(b'"'), _) => {
                 out.push(' ');
                 i += 1;
                 while i < len {
-                    if bytes[i] == b'\\' && i + 1 < len {
+                    if bytes.get(i) == Some(&b'\\') && i + 1 < len {
                         i += 2;
                         continue;
                     }
-                    if bytes[i] == b'"' {
+                    if bytes.get(i) == Some(&b'"') {
                         i += 1;
                         break;
                     }
-                    if bytes[i] == b'\n' {
+                    if bytes.get(i) == Some(&b'\n') {
                         out.push('\n');
                     }
                     i += 1;
                 }
             }
             _ => {
-                let ch = src[i..].chars().next().unwrap_or(' ');
+                let ch = src.get(i..).and_then(|s| s.chars().next()).unwrap_or(' ');
                 out.push(ch);
                 i += ch.len_utf8();
             }
         }
     }
     out
-}
-
-#[must_use]
-fn has_word(haystack: &str, word: &str) -> bool {
-    if word.is_empty() {
-        return false;
-    }
-    let (bytes, is_id) = (haystack.as_bytes(), |b: u8| {
-        b.is_ascii_alphanumeric() || b == b'_'
-    });
-    let mut off = 0usize;
-    while let Some(pos) = haystack[off..].find(word) {
-        let (abs, right) = (off + pos, off + pos + word.len());
-        if (abs == 0 || !is_id(bytes[abs - 1])) && (right >= bytes.len() || !is_id(bytes[right])) {
-            return true;
-        }
-        off = abs + 1;
-    }
-    false
 }
 
 #[must_use]
@@ -3368,712 +4181,5 @@ fn sanitize_local_ident(raw: &str) -> String {
 // ============================================================================
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gift_ir::module::CfgBuilder;
-    use gift_ir::span::DebugSpan;
-    use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
-
-    const PURE: NodeFlags = NodeFlags::EMPTY.with(NodeFlags::IS_PURE);
-    const TERM: NodeFlags =
-        NodeFlags::EMPTY.with(NodeFlags::IS_TERMINATOR | NodeFlags::IS_CFG_PINNED);
-
-    fn new_module(name: &str) -> UpqModule {
-        let mut m = UpqModule::new(name);
-        m.intern_default_types();
-        m
-    }
-    fn meta(enc: OperandEnc) -> NodeMeta {
-        NodeMeta::pack(
-            ZoneTag::ZoneA,
-            UnwindTier::NoUnwind,
-            MultGrade::Unrestricted,
-            enc,
-        )
-    }
-    fn emit_i64(b: &mut CfgBuilder, v: u64) -> NodeId {
-        b.emit(
-            UpqNode::with_imm64(
-                OpCode::ConstInt,
-                ZoneTag::ZoneA,
-                UnwindTier::NoUnwind,
-                MultGrade::Unrestricted,
-                PURE,
-                v,
-                0,
-            ),
-            TY_I64,
-            DebugSpan::DUMMY,
-        )
-    }
-    fn emit_inline(
-        b: &mut CfgBuilder,
-        op: OpCode,
-        flags: NodeFlags,
-        a: u32,
-        x: u32,
-        c: u32,
-        ty: TypeId,
-    ) -> NodeId {
-        b.emit(
-            UpqNode::new(op, meta(OperandEnc::Inline3), flags, a, x, c),
-            ty,
-            DebugSpan::DUMMY,
-        )
-    }
-    fn emit_ext(
-        b: &mut CfgBuilder,
-        op: OpCode,
-        flags: NodeFlags,
-        a: u32,
-        elems: &[u32],
-        ty: TypeId,
-    ) -> NodeId {
-        let (off, len) = b.push_ext_operands(elems);
-        b.emit(
-            UpqNode::new(op, meta(OperandEnc::ExtSlice), flags, a, off, len),
-            ty,
-            DebugSpan::DUMMY,
-        )
-    }
-    fn cert(id: NodeId, min: i128, max: i128, tag: &str) -> VerifiedRangeCert {
-        VerifiedRangeCert {
-            node_id: id.raw(),
-            min,
-            max,
-            proof_cert_id: String::from(tag),
-        }
-    }
-    fn assert_has(src: &str, needles: &[&str]) {
-        for n in needles {
-            assert!(src.contains(n), "missing: {n}");
-        }
-    }
-    fn assert_lacks(src: &str, needles: &[&str]) {
-        for n in needles {
-            assert!(!src.contains(n), "unexpected: {n}");
-        }
-    }
-
-    fn assert_masterpiece(src: &str) {
-        let r = audit_rust0_masterpiece(src);
-        assert!(r.violations.is_empty(), "{:?}", r.violations);
-        assert_eq!(
-            (r.rules_passed, r.score_bps),
-            (MASTERPIECE_RULE_COUNT, MASTERPIECE_MAX_BPS)
-        );
-        assert!(r.is_masterpiece());
-    }
-
-    fn assert_ws_masterpiece(ws: &EjectedWorkspace) {
-        assert!(verify_three_zone_acyclic_deps(ws));
-        for rs in [
-            "core_domain/src/lib.rs",
-            "app_workflow/src/lib.rs",
-            "host_runtime/src/main.rs",
-        ] {
-            assert_masterpiece(&ws.files[rs]);
-        }
-    }
-
-    fn push_i64_fn(module: &mut UpqModule, name: &str, param_count: u16, arena: UpqFunctionArena) {
-        assert!(arena.validate());
-        module.fn_sigs.push(IrFnSig {
-            fn_def_id: 1,
-            name: String::from(name),
-            param_count: u32::from(param_count),
-            param_types: vec![TY_I64; usize::from(param_count)],
-            ret_type: TY_I64,
-            zone: ZoneTag::ZoneA,
-            forbid_cow_clone: true,
-            declared_effects: Vec::new(),
-            unwind_tier: UnwindTier::NoUnwind,
-        });
-        module.functions.push(arena);
-        module.entry_fn_id = Some(1);
-    }
-
-    fn sample_module_with_add() -> (UpqModule, Vec<VerifiedRangeCert>) {
-        let mut module = new_module("clearing_ledger");
-        for (id, name, field_count, size_bytes, align_bytes) in [
-            (10, "CentsUnit", 1, 8, 8),
-            (11, "LedgerEntry", 4, 24, 8),
-            (12, "LedgerDesign", 2, 64, 64),
-        ] {
-            module.types.push(IrTypeInfo {
-                id: TypeId(id),
-                name: String::from(name),
-                is_copy: true,
-                is_linear: false,
-                is_secret: false,
-                field_count,
-                size_bytes,
-                align_bytes,
-            });
-        }
-        let mut b = CfgBuilder::new();
-        let entry = b.new_block();
-        b.switch_to_block(entry);
-        let (c0, c1) = (emit_i64(&mut b, 100), emit_i64(&mut b, 250));
-        let sum = emit_inline(&mut b, OpCode::IAdd, PURE, c0.raw(), c1.raw(), 0, TY_I64);
-        b.emit(
-            UpqNode::new(
-                OpCode::Return,
-                NodeMeta::pack(
-                    ZoneTag::ZoneA,
-                    UnwindTier::NoUnwind,
-                    MultGrade::Zero,
-                    OperandEnc::Inline3,
-                ),
-                TERM,
-                sum.raw(),
-                0,
-                0,
-            ),
-            TY_UNIT,
-            DebugSpan::DUMMY,
-        );
-        push_i64_fn(&mut module, "settle_pair", 0, b.finish(1, 1));
-        (
-            module,
-            vec![
-                cert(c0, 0, 1_000_000, "W2-ADD-001"),
-                cert(c1, 0, 1_000_000, "W2-ADD-001"),
-            ],
-        )
-    }
-
-    fn build_fib_module(
-        mod_name: &str,
-        cmp_pred: CmpPred,
-        cmp_imm: u64,
-        ext_second_call: bool,
-        param_name: Option<&str>,
-    ) -> (UpqModule, [NodeId; 3]) {
-        let (mut module, mut b) = (new_module(mod_name), CfgBuilder::new());
-        let (bb_entry, bb_base, bb_rec, bb_merge) =
-            (b.new_block(), b.new_block(), b.new_block(), b.new_block());
-
-        b.switch_to_block(bb_entry);
-        let (n_param, cmp_c) = (
-            emit_inline(&mut b, OpCode::Param, PURE, 0, 0, 0, TY_I64),
-            emit_i64(&mut b, cmp_imm),
-        );
-        let cond = emit_inline(
-            &mut b,
-            OpCode::ICmp,
-            PURE,
-            n_param.raw(),
-            cmp_c.raw(),
-            cmp_pred.as_u32(),
-            TY_BOOL,
-        );
-        emit_inline(
-            &mut b,
-            OpCode::Branch,
-            TERM,
-            cond.raw(),
-            bb_base.raw(),
-            bb_rec.raw(),
-            TY_UNIT,
-        );
-        b.add_edge(bb_entry, bb_base);
-        b.add_edge(bb_entry, bb_rec);
-
-        b.switch_to_block(bb_base);
-        emit_inline(&mut b, OpCode::Jump, TERM, bb_merge.raw(), 0, 0, TY_UNIT);
-        b.add_edge(bb_base, bb_merge);
-
-        b.switch_to_block(bb_rec);
-        let (one, two) = (emit_i64(&mut b, 1), emit_i64(&mut b, 2));
-        let n_minus_1 = emit_inline(
-            &mut b,
-            OpCode::ISub,
-            PURE,
-            n_param.raw(),
-            one.raw(),
-            0,
-            TY_I64,
-        );
-        let call_1 = emit_inline(
-            &mut b,
-            OpCode::Call,
-            NodeFlags::EMPTY,
-            1,
-            n_minus_1.raw(),
-            NodeId::NONE.raw(),
-            TY_I64,
-        );
-        let n_minus_2 = emit_inline(
-            &mut b,
-            OpCode::ISub,
-            PURE,
-            n_param.raw(),
-            two.raw(),
-            0,
-            TY_I64,
-        );
-        let call_2 = if ext_second_call {
-            emit_ext(
-                &mut b,
-                OpCode::Call,
-                NodeFlags::EMPTY,
-                1,
-                &[n_minus_2.raw()],
-                TY_I64,
-            )
-        } else {
-            emit_inline(
-                &mut b,
-                OpCode::Call,
-                NodeFlags::EMPTY,
-                1,
-                n_minus_2.raw(),
-                NodeId::NONE.raw(),
-                TY_I64,
-            )
-        };
-        let rec_sum = emit_inline(
-            &mut b,
-            OpCode::IAdd,
-            PURE,
-            call_1.raw(),
-            call_2.raw(),
-            0,
-            TY_I64,
-        );
-        emit_inline(&mut b, OpCode::Jump, TERM, bb_merge.raw(), 0, 0, TY_UNIT);
-        b.add_edge(bb_rec, bb_merge);
-
-        b.switch_to_block(bb_merge);
-        let (off, len) =
-            b.push_ext_operands(&[bb_base.raw(), n_param.raw(), bb_rec.raw(), rec_sum.raw()]);
-        let phi_res = b.emit(
-            UpqNode::new(OpCode::Phi, meta(OperandEnc::ExtSlice), PURE, off, len, 0),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        emit_inline(&mut b, OpCode::Return, TERM, phi_res.raw(), 0, 0, TY_UNIT);
-
-        push_i64_fn(&mut module, "fib", 1, b.finish(1, 1));
-        if let Some(p) = param_name {
-            module.fn_param_names.insert(1, vec![String::from(p)]);
-        }
-        (module, [n_minus_1, n_minus_2, rec_sum])
-    }
-
-    #[test]
-    fn proof_erasure_i128_boundary_cases_are_sound_and_fail_closed() {
-        let (min, max) = (I64_MIN_128, I64_MAX_128);
-        for (op, lhs, rhs, expected) in [
-            (ArithOp::Add, (0, max - 1), (0, 1), true),
-            (ArithOp::Add, (0, max), (0, 1), false),
-            (ArithOp::Add, (min + 1, 0), (-1, 0), true),
-            (ArithOp::Add, (min, 0), (-1, 0), false),
-            (ArithOp::Sub, (min + 1, max), (0, 1), true),
-            (ArithOp::Sub, (min, 0), (1, 1), false),
-            (ArithOp::Sub, (0, max), (-1, 0), false),
-            (ArithOp::Mul, (-1_000, 1_000), (-1_000, 1_000), true),
-            (ArithOp::Mul, (min, min), (-1, -1), false),
-            (ArithOp::Mul, (max, max), (2, 2), false),
-            (ArithOp::Div, (-1_000, 1_000), (1, 100), true),
-            (ArithOp::Div, (-1_000, 1_000), (-1, 1), false),
-            (ArithOp::Div, (min, min), (-1, -1), false),
-            (ArithOp::Rem, (min, max), (2, 100), true),
-            (ArithOp::Rem, (min, max), (-2, 2), false),
-            (ArithOp::Rem, (min, min), (-1, -1), false),
-            (ArithOp::Add, (10, 5), (0, 1), false),
-            (ArithOp::Add, (i128::MAX, i128::MAX), (1, 1), false),
-            (ArithOp::Mul, (i128::MAX, i128::MAX), (2, 2), false),
-        ] {
-            assert_eq!(can_erase_overflow(op, lhs, rhs), expected);
-        }
-    }
-
-    #[test]
-    fn emitted_single_crate_passes_10000_bps_audit_and_proof_erasure() {
-        let (module, certs) = sample_module_with_add();
-        let erased = emit_single_crate_rust0(&module, &certs);
-        assert_has(
-            &erased,
-            &[
-                "Ok(100i64.wrapping_add(250) /* proof_cert: W2-ADD-001 */)",
-                "#![no_std]",
-                "#![forbid(unsafe_code)]",
-                "#[repr(transparent)]",
-                "#[repr(C, align(64))]",
-                "impl core::error::Error for DomainError {}",
-            ],
-        );
-        assert_lacks(
-            &erased,
-            &[
-                "let v0: i64 = 100i64;",
-                "let v2: i64 =",
-                "fused_checked_sum",
-            ],
-        );
-        assert_masterpiece(&erased);
-
-        let checked = emit_single_crate_rust0(&module, &[]);
-        assert_has(
-            &checked,
-            &["100i64.checked_add(250).ok_or(DomainError::ArithmeticOverflow)"],
-        );
-        assert_lacks(&checked, &["Ok(100i64.checked_add", "let v2: i64 ="]);
-        assert_masterpiece(&checked);
-    }
-
-    #[test]
-    fn ejected_three_zone_workspace_is_acyclic_and_passes_audit() {
-        let (module, certs) = sample_module_with_add();
-        let ws = emit_masterpiece_rust0(&module, &certs);
-        for path in [
-            "Cargo.toml",
-            "core_domain/Cargo.toml",
-            "core_domain/src/lib.rs",
-            "app_workflow/Cargo.toml",
-            "app_workflow/src/lib.rs",
-            "host_runtime/Cargo.toml",
-            "host_runtime/src/main.rs",
-        ] {
-            assert!(ws.files.contains_key(path), "missing file: {path}");
-        }
-        assert_has(
-            &ws.files["Cargo.toml"],
-            &[
-                "[profile.release]",
-                "opt-level = 3",
-                "lto = \"fat\"",
-                "codegen-units = 1",
-            ],
-        );
-        assert_has(
-            &ws.files["app_workflow/src/lib.rs"],
-            &["use core_domain::{LedgerDesign, DomainError};"],
-        );
-        assert_has(
-            &ws.files["host_runtime/src/main.rs"],
-            &[
-                "Untrusted<T>",
-                "pub fn validate<F, E>",
-                "catch_unwind",
-                "HostPanicErr",
-                "core_domain::main_entry",
-            ],
-        );
-        assert_ws_masterpiece(&ws);
-    }
-
-    #[test]
-    fn auditor_rejects_forbidden_patterns_and_reduces_bps() {
-        let bad = "pub fn bad(x: Option<i64>) -> i64 {\n    #[allow(dead_code)]\n    let _map: HashMap<i64, i64> = HashMap::new();\n    unsafe { x.unwrap() }\n}\n";
-        let report = audit_rust0_masterpiece(bad);
-        assert!(!report.is_masterpiece() && report.score_bps < MASTERPIECE_MAX_BPS);
-        let ids: BTreeSet<&str> = report.violations.iter().map(|v| v.rule_id).collect();
-        for rule in ["R01", "R02", "R03", "R04", "R07", "R15"] {
-            assert!(ids.contains(rule));
-        }
-    }
-
-    #[test]
-    fn multiblock_cfg_with_icmp_branch_phi_and_recursive_call_passes_10000_bps_audit() {
-        let (module, _) = build_fib_module("fib_recursive", CmpPred::LtS, 2, true, None);
-        let src = emit_single_crate_rust0(&module, &[]);
-        assert_masterpiece(&src);
-        assert_has(
-            &src,
-            &[
-                "if p0 < 2 {",
-                "return Ok(p0);",
-                "fib(p0.checked_sub(1).ok_or(DomainError::ArithmeticOverflow)?)?",
-                "fib(p0.checked_sub(2).ok_or(DomainError::ArithmeticOverflow)?)?",
-                ".checked_add(",
-            ],
-        );
-        assert_lacks(
-            &src,
-            &[
-                "match __pc",
-                "let v0 = p0;",
-                ": i64 =",
-                "DomainDesignState",
-                "fused_checked_sum",
-            ],
-        );
-
-        let ws = emit_masterpiece_rust0(&module, &[]);
-        assert_ws_masterpiece(&ws);
-        assert_has(
-            &ws.files["core_domain/src/lib.rs"],
-            &[
-                "pub struct DomainDesignState",
-                "pub fn main_entry()",
-                "if p0 < 2 {",
-            ],
-        );
-        assert_lacks(
-            &ws.files["core_domain/src/lib.rs"],
-            &["match __pc", "fused_checked_sum"],
-        );
-    }
-
-    #[test]
-    fn cyclic_loop_cfg_falls_back_to_deterministic_state_machine_and_passes_audit() {
-        let (mut module, mut b) = (new_module("countdown_loop"), CfgBuilder::new());
-        let (bb_entry, bb_loop, bb_exit) = (b.new_block(), b.new_block(), b.new_block());
-
-        b.switch_to_block(bb_entry);
-        let n_param = emit_inline(&mut b, OpCode::Param, PURE, 0, 0, 0, TY_I64);
-        emit_inline(&mut b, OpCode::Jump, TERM, bb_loop.raw(), 0, 0, TY_UNIT);
-        b.add_edge(bb_entry, bb_loop);
-
-        b.switch_to_block(bb_loop);
-        let phi_ph = b.emit(
-            UpqNode::new(OpCode::Phi, meta(OperandEnc::ExtSlice), PURE, 0, 0, 0),
-            TY_I64,
-            DebugSpan::DUMMY,
-        );
-        let (zero, one) = (emit_i64(&mut b, 0), emit_i64(&mut b, 1));
-        let cond = emit_inline(
-            &mut b,
-            OpCode::ICmp,
-            PURE,
-            phi_ph.raw(),
-            zero.raw(),
-            CmpPred::GtS.as_u32(),
-            TY_BOOL,
-        );
-        let dec = emit_inline(
-            &mut b,
-            OpCode::ISub,
-            PURE,
-            phi_ph.raw(),
-            one.raw(),
-            0,
-            TY_I64,
-        );
-        let (off, len) =
-            b.push_ext_operands(&[bb_entry.raw(), n_param.raw(), bb_loop.raw(), dec.raw()]);
-        emit_inline(
-            &mut b,
-            OpCode::Branch,
-            TERM,
-            cond.raw(),
-            bb_loop.raw(),
-            bb_exit.raw(),
-            TY_UNIT,
-        );
-        b.add_edge(bb_loop, bb_loop);
-        b.add_edge(bb_loop, bb_exit);
-
-        b.switch_to_block(bb_exit);
-        emit_inline(&mut b, OpCode::Return, TERM, phi_ph.raw(), 0, 0, TY_UNIT);
-
-        let mut arena = b.finish(1, 1);
-        (
-            arena.nodes[phi_ph.raw() as usize].a,
-            arena.nodes[phi_ph.raw() as usize].b,
-        ) = (off, len);
-        push_i64_fn(&mut module, "countdown", 1, arena);
-
-        let src = emit_single_crate_rust0(&module, &[]);
-        assert_masterpiece(&src);
-        assert_has(
-            &src,
-            &[
-                "loop {\n        match __pc {",
-                "match __prev_bb { 0u32 => p0,",
-                ".checked_sub(1).ok_or(DomainError::ArithmeticOverflow)?",
-            ],
-        );
-        assert_lacks(&src, &["let v0 = p0;"]);
-    }
-
-    #[test]
-    fn structured_if_else_uses_human_param_names_and_proof_erased_wrapping_sub() {
-        let (module, [n_minus_1, n_minus_2, rec_sum]) =
-            build_fib_module("fib_proof_erased", CmpPred::LeS, 1, false, Some("n"));
-        let certs = vec![
-            cert(n_minus_1, 0, 91, "W2-FIB-SUB1"),
-            cert(n_minus_2, 0, 90, "W2-FIB-SUB2"),
-            cert(rec_sum, 0, 7_540_113_804_746_346_429, "W2-FIB-ADD"),
-        ];
-
-        let erased = emit_single_crate_rust0(&module, &certs);
-        assert_has(
-            &erased,
-            &[
-                "pub fn fib(n: i64) -> Result<i64, DomainError> {",
-                "if n <= 1 {",
-                "return Ok(n);",
-                "fib(n.wrapping_sub(1) /* proof_cert: W2-FIB-SUB1 */)?",
-                "fib(n.wrapping_sub(2) /* proof_cert: W2-FIB-SUB2 */)?",
-                "fib_val",
-                ".wrapping_add(",
-                "/* proof_cert: W2-FIB-ADD */)",
-            ],
-        );
-        assert_lacks(
-            &erased,
-            &[
-                "checked_sub",
-                "checked_add",
-                "p0",
-                "match __pc",
-                ": i64 =",
-                "1i64",
-                "2i64",
-            ],
-        );
-        assert_masterpiece(&erased);
-
-        let checked = emit_single_crate_rust0(&module, &[]);
-        assert_has(
-            &checked,
-            &[
-                "pub fn fib(n: i64) -> Result<i64, DomainError> {",
-                "fib(n.checked_sub(1).ok_or(DomainError::ArithmeticOverflow)?)?",
-                "fib(n.checked_sub(2).ok_or(DomainError::ArithmeticOverflow)?)?",
-            ],
-        );
-        assert_lacks(&checked, &["p0", ": i64 =", "1i64", "2i64"]);
-        assert_masterpiece(&checked);
-
-        for kw in [
-            "type", "match", "loop", "ref", "mut", "fn", "in", "mod", "self", "Self",
-        ] {
-            let s = sanitize_param_ident(kw, 0);
-            assert!(!RUST_2024_KEYWORDS.contains(&s.as_str()) && s.ends_with("_param"));
-        }
-        assert_eq!(
-            (
-                sanitize_param_ident("maxCount", 0).as_str(),
-                sanitize_param_ident("", 2).as_str()
-            ),
-            ("max_count", "p2")
-        );
-    }
-
-    #[test]
-    fn demand_driven_fused_checked_sum_emitted_only_for_slice_array_summation() {
-        let (mut module, mut b) = (new_module("slice_sum_mod"), CfgBuilder::new());
-        let entry = b.new_block();
-        b.switch_to_block(entry);
-        let arr = emit_inline(&mut b, OpCode::ArrayNew, PURE, 0, 0, 0, TY_I64);
-        let elem = emit_inline(
-            &mut b,
-            OpCode::SliceGet,
-            NodeFlags::EMPTY,
-            arr.raw(),
-            0,
-            0,
-            TY_I64,
-        );
-        let one = emit_i64(&mut b, 1);
-        let sum = emit_inline(&mut b, OpCode::IAdd, PURE, elem.raw(), one.raw(), 0, TY_I64);
-        emit_inline(&mut b, OpCode::Return, TERM, sum.raw(), 0, 0, TY_UNIT);
-        push_i64_fn(&mut module, "sum_head", 0, b.finish(1, 1));
-
-        let single = emit_single_crate_rust0(&module, &[]);
-        assert_has(
-            &single,
-            &["pub fn fused_checked_sum(values: &[i64])", "try_fold(0i64,"],
-        );
-        assert_masterpiece(&single);
-
-        let ws = emit_masterpiece_rust0(&module, &[]);
-        assert_has(
-            &ws.files["core_domain/src/lib.rs"],
-            &["pub fn fused_checked_sum(values: &[i64])"],
-        );
-        assert_ws_masterpiece(&ws);
-    }
-
-    #[test]
-    fn domain_design_state_omitted_in_standalone_and_struct_assert_passes_audit() {
-        let (mut module, mut b) = (new_module("payment_ledger"), CfgBuilder::new());
-        let ledger_ty = TypeId(20);
-        module.types.push(IrTypeInfo {
-            id: ledger_ty,
-            name: String::from("Ledger"),
-            is_copy: true,
-            is_linear: false,
-            is_secret: false,
-            field_count: 2,
-            size_bytes: 16,
-            align_bytes: 8,
-        });
-        module.type_fields.insert(
-            ledger_ty.raw(),
-            vec![
-                (String::from("from_bal"), TY_I64),
-                (String::from("to_bal"), TY_I64),
-            ],
-        );
-
-        let entry = b.new_block();
-        b.switch_to_block(entry);
-        let (c100, c25, zero) = (
-            emit_i64(&mut b, 100),
-            emit_i64(&mut b, 25),
-            emit_i64(&mut b, 0),
-        );
-        let ok_cond = emit_inline(
-            &mut b,
-            OpCode::ICmp,
-            PURE,
-            c25.raw(),
-            zero.raw(),
-            CmpPred::GeS.as_u32(),
-            TY_BOOL,
-        );
-        emit_inline(
-            &mut b,
-            OpCode::Assert,
-            NodeFlags::EMPTY,
-            ok_cond.raw(),
-            0,
-            0,
-            TY_UNIT,
-        );
-        let (off, len) = b.push_ext_operands(&[c100.raw(), c25.raw()]);
-        let rec = b.emit(
-            UpqNode::new(
-                OpCode::StructNew,
-                meta(OperandEnc::ExtSlice),
-                PURE,
-                off,
-                len,
-                0,
-            ),
-            ledger_ty,
-            DebugSpan::DUMMY,
-        );
-        let proj = emit_inline(&mut b, OpCode::StructProj, PURE, rec.raw(), 1, 0, TY_I64);
-        emit_inline(&mut b, OpCode::Return, TERM, proj.raw(), 0, 0, TY_UNIT);
-        push_i64_fn(&mut module, "main", 0, b.finish(1, 1));
-        module
-            .fn_local_names
-            .insert(1, BTreeMap::from([(rec.raw(), String::from("initial"))]));
-
-        let single = emit_single_crate_rust0(&module, &[]);
-        assert_masterpiece(&single);
-        assert_has(
-            &single,
-            &[
-                "pub struct Ledger {",
-                "let initial = Ledger { from_bal: 100, to_bal: 25 };",
-                "Ok(initial.to_bal)",
-            ],
-        );
-        assert_lacks(&single, &["DomainDesignState"]);
-
-        let ws = emit_masterpiece_rust0(&module, &[]);
-        assert_has(
-            &ws.files["core_domain/src/lib.rs"],
-            &["pub struct DomainDesignState"],
-        );
-        assert_ws_masterpiece(&ws);
-    }
-}
+#[path = "rust0_masterpiece_tests.rs"]
+mod tests;

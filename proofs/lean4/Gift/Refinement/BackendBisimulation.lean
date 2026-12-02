@@ -1,6 +1,26 @@
 -- SPDX-License-Identifier: MPL-2.0
--- Gift Core v1.0 L2 IR/Backend Refinement: UPQ SSA trace LTS, forward simulation,
--- branchless CT, multi-target equivalence.
+/-!
+# Abstract Parametric LTS Forward Simulation (`UpqLts`)
+
+[Evidence: T1 Abstract Model]
+
+This module is an **L1/L2 Abstract Parametric LTS Simulation** over abstract
+labeled transition systems (`UpqLts`), parameterized by caller-supplied
+`ForwardSim` and `DeterministicLts` hypotheses (`MultiTargetBundle`). It proves
+that any abstract `ForwardSim` into a `DeterministicLts` preserves termination,
+exit codes, and observable `ObsEvent` traces, and includes an abstract
+branchless `CtInstr` trace-shape model.
+
+## Non-Goals
+
+* This module is **NOT** an end-to-end bisimulation of concrete machine-code
+  emitters (`elf64X86_64`, `wasm32`, `rust0`); no concrete compiler pass or
+  target-semantics `ForwardSim` instance is constructed here (see
+  `docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md` and
+  `docs/reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md`).
+* The abstract `CtInstr` model verifies trace-shape independence only and does
+  not model `BitVec` semantics or physical hardware microarchitectural leakage.
+-/
 set_option autoImplicit false
 
 namespace Gift.Refinement.BackendBisimulation

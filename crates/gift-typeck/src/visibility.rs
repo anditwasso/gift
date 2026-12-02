@@ -35,6 +35,7 @@ pub enum FacadeKind {
 }
 
 impl FacadeKind {
+    /// Returns the manifest filename associated with this export facade tier.
     #[must_use]
     pub const fn file_name(self) -> &'static str {
         match self {
@@ -60,11 +61,13 @@ pub enum Namespace {
     ModNs,
 }
 
+/// Returns `true` if `ident` uses the leading `_` file-private prefix.
 #[must_use]
 pub fn is_file_private_ident(ident: &str) -> bool {
     ident.starts_with('_')
 }
 
+/// Classifies `ident` into `UpperIdent`, `LowerIdent`, or `Invalid`.
 #[must_use]
 pub fn classify_ident_case(ident: &str) -> IdentCase {
     match ident.strip_prefix('_').unwrap_or(ident).as_bytes().first() {
@@ -75,11 +78,13 @@ pub fn classify_ident_case(ident: &str) -> IdentCase {
 }
 
 impl Visibility {
+    /// Returns the numeric privilege rank (`0..=3`) of this visibility tier.
     #[must_use]
     pub const fn rank(self) -> u8 {
         self as u8
     }
 
+    /// Infers default visibility (`Private` for leading `_`, else `Package`).
     #[must_use]
     pub fn from_ident(ident: &str) -> Self {
         if is_file_private_ident(ident) {
@@ -89,6 +94,7 @@ impl Visibility {
         }
     }
 
+    /// Returns `true` if a declaration with `self` visibility is accessible across `boundary`.
     #[must_use]
     pub const fn can_access(self, boundary: AccessBoundary) -> bool {
         self.rank()
@@ -100,6 +106,9 @@ impl Visibility {
     }
 
     /// Checks `E-VIS-LEAK`: every referenced type/port must satisfy `self <= ref_vis`.
+    ///
+    /// # Errors
+    /// Returns `VisibilityError` if a private/narrower type leaks.
     pub fn check_signature_leak(
         self,
         decl_name: &str,
@@ -131,6 +140,7 @@ pub struct FacadeBind {
 }
 
 impl FacadeBind {
+    /// Constructs a path re-export entry with optional alias.
     #[must_use]
     pub fn path_reexport(
         facade: FacadeKind,
@@ -148,6 +158,7 @@ impl FacadeBind {
         }
     }
 
+    /// Returns the public symbol name exposed by this re-export.
     #[must_use]
     pub fn exported_name(&self) -> &str {
         self.export_alias.as_deref().unwrap_or(&self.source_ident)
@@ -163,6 +174,7 @@ pub struct ExportManifest {
 }
 
 impl ExportManifest {
+    /// Computes the deterministic SHA-256 digest of the export manifest.
     #[must_use]
     pub fn compute_digest(
         facade: FacadeKind,
@@ -180,6 +192,10 @@ impl ExportManifest {
         h.finalize()
     }
 
+    /// Verifies that the computed manifest digest matches `expected_digest`.
+    ///
+    /// # Errors
+    /// Returns [`VisibilityError::ManifestDrift`] if the digests differ.
     pub fn verify_no_drift(&self, expected_digest: &[u8; 32]) -> Result<(), VisibilityError> {
         if &self.digest == expected_digest {
             Ok(())
@@ -224,11 +240,16 @@ fn private_item_err(from: &str, target: &str, ident: &str) -> VisibilityError {
 }
 
 impl VisibilityTable {
+    /// Creates an empty `VisibilityChecker`.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Registers a declaration in `module` with its visibility and namespace.
+    ///
+    /// # Errors
+    /// Returns [`VisibilityError`] on namespace collision or invalid identifier.
     pub fn register_decl(
         &mut self,
         module: impl Into<String>,
@@ -251,12 +272,16 @@ impl VisibilityTable {
         Ok(visibility)
     }
 
+    /// Looks up the registered visibility metadata for `module::ident`.
     #[must_use]
     pub fn get(&self, module: &str, ident: &str) -> Option<&DeclVisibility> {
         self.decls.get(&(module.to_owned(), ident.to_owned()))
     }
 
     /// Applies `bind` re-export declarations from `lib.gift` or `workspace.gift`.
+    ///
+    /// # Errors
+    /// Returns [`VisibilityError`] on non-exportable items, missing targets, or collisions.
     pub fn apply_facade_binds(
         &mut self,
         facade: FacadeKind,
@@ -318,6 +343,9 @@ impl VisibilityTable {
     }
 
     /// Checks whether `from_module` may access `target_module.ident` under `same_package`.
+    ///
+    /// # Errors
+    /// Returns `VisibilityError` if access is denied.
     pub fn check_item_access(
         &self,
         from_module: &str,
@@ -346,6 +374,9 @@ impl VisibilityTable {
     }
 
     /// Checks struct field visibility (`_field` is file-private and forbidden across modules).
+    ///
+    /// # Errors
+    /// Returns `VisibilityError` if a `_`-prefixed field is accessed externally.
     pub fn check_field_access(
         from_module: &str,
         owner_module: &str,
@@ -378,6 +409,9 @@ pub struct ImportBind {
 }
 
 /// Rejects `bind mod.*` wildcard imports with canonical `E-SYN-WILDCARD-IMPORT`.
+///
+/// # Errors
+/// Returns [`VisibilityError::WildcardImportForbidden`] if `bind.is_wildcard` is `true`.
 pub fn check_import_bind(bind: &ImportBind) -> Result<(), VisibilityError> {
     match &bind.target {
         ImportTarget::Wildcard => Err(VisibilityError::WildcardImportForbidden {
@@ -388,6 +422,9 @@ pub fn check_import_bind(bind: &ImportBind) -> Result<(), VisibilityError> {
 }
 
 /// Validates that `ident`'s lexical case matches `namespace`.
+///
+/// # Errors
+/// Returns [`VisibilityError::InvalidIdentCase`] if casing violates `namespace` rules.
 pub fn validate_ident_namespace(ident: &str, namespace: Namespace) -> Result<(), VisibilityError> {
     let found = classify_ident_case(ident);
     let ok = matches!(
@@ -415,11 +452,16 @@ pub struct NamespaceScope {
 }
 
 impl NamespaceScope {
+    /// Creates an empty `ScopeBindings` table.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Inserts `name` into `namespace` within this scope, checking for collisions.
+    ///
+    /// # Errors
+    /// Returns `VisibilityError` if `name` collides across `ModNS` and `ValueNS`.
     pub fn insert(
         &mut self,
         namespace: Namespace,
@@ -447,6 +489,10 @@ impl NamespaceScope {
         Ok(())
     }
 
+    /// Applies an explicit import binding into the current lexical scope.
+    ///
+    /// # Errors
+    /// Returns [`VisibilityError`] on wildcard imports or `ModNS`/`ValueNS` collisions.
     pub fn apply_import(
         &mut self,
         bind: &ImportBind,
@@ -459,6 +505,10 @@ impl NamespaceScope {
         self.insert(namespace, bind.alias.as_deref().unwrap_or(name.as_str()))
     }
 
+    /// Verifies that `ModNS` and `ValueNS` are pairwise disjoint in this scope.
+    ///
+    /// # Errors
+    /// Returns `VisibilityError` if any identifier appears in both namespaces.
     pub fn check_disjoint(&self) -> Result<(), VisibilityError> {
         if let Some(name) = self.mod_ns.intersection(&self.value_ns).next() {
             return Err(VisibilityError::ModValueCollision { name: name.clone() });
@@ -466,6 +516,7 @@ impl NamespaceScope {
         Ok(())
     }
 
+    /// Returns `true` if `name` is bound in `namespace`.
     #[must_use]
     pub fn contains(&self, namespace: Namespace, name: &str) -> bool {
         match namespace {
@@ -521,6 +572,7 @@ pub enum VisibilityError {
 }
 
 impl VisibilityError {
+    /// Returns the canonical `DiagCode` for this visibility error.
     #[must_use]
     pub const fn diag_code(&self) -> DiagCode {
         match self {
@@ -537,6 +589,7 @@ impl VisibilityError {
         }
     }
 
+    /// Returns the canonical `E-*` diagnostic code string for this visibility error.
     #[must_use]
     pub const fn code_str(&self) -> &'static str {
         self.diag_code().as_str()
@@ -617,179 +670,5 @@ impl fmt::Display for VisibilityError {
 impl std::error::Error for VisibilityError {}
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn reexport(facade: FacadeKind, m: &str, id: &str, alias: Option<&str>) -> FacadeBind {
-        FacadeBind::path_reexport(facade, m, id, alias.map(str::to_owned))
-    }
-
-    #[test]
-    fn cross_file_underscore_foo_is_rejected_with_canonical_error() {
-        let mut t = VisibilityTable::new();
-        assert_eq!(
-            t.register_decl("mod_a", "_Foo", Namespace::TypeNs),
-            Ok(Visibility::FilePrivate)
-        );
-        assert_eq!(
-            t.register_decl("mod_a", "_helper", Namespace::ValueNs),
-            Ok(Visibility::FilePrivate)
-        );
-        assert_eq!(
-            t.register_decl("mod_a", "PublicInPkg", Namespace::TypeNs),
-            Ok(Visibility::PackageInternal)
-        );
-        assert_eq!(
-            t.check_item_access("mod_a", "mod_a", "_Foo", true),
-            Ok(Visibility::FilePrivate)
-        );
-
-        let err = t
-            .check_item_access("mod_b", "mod_a", "_Foo", true)
-            .unwrap_err();
-        assert_eq!(
-            (err.diag_code(), err.code_str()),
-            (DiagCode::EVisPrivateItem, "E-VIS-PRIVATE-ITEM")
-        );
-        assert_eq!(
-            t.check_item_access("mod_b", "mod_a", "_helper", true)
-                .unwrap_err()
-                .diag_code(),
-            DiagCode::EVisPrivateItem
-        );
-        assert_eq!(
-            VisibilityTable::check_field_access("mod_b", "mod_a", "_secret_field")
-                .unwrap_err()
-                .diag_code(),
-            DiagCode::EVisPrivateField
-        );
-        assert!(VisibilityTable::check_field_access("mod_a", "mod_a", "_secret_field").is_ok());
-    }
-
-    #[test]
-    fn lib_gift_and_workspace_gift_facade_reexport_promotes_to_public_export() {
-        let mut t = VisibilityTable::new();
-        for (id, ns) in [
-            ("Vec3", Namespace::TypeNs),
-            ("dot", Namespace::ValueNs),
-            ("_Internal", Namespace::TypeNs),
-        ] {
-            t.register_decl("math", id, ns).unwrap();
-        }
-        assert_eq!(
-            t.check_item_access("caller", "math", "Vec3", true),
-            Ok(Visibility::PackageInternal)
-        );
-        assert_eq!(
-            t.check_item_access("ext_pkg", "math", "Vec3", false)
-                .unwrap_err()
-                .diag_code(),
-            DiagCode::EVisPrivateItem
-        );
-
-        let lib_m = t
-            .apply_facade_binds(
-                FacadeKind::LibGift,
-                &[reexport(FacadeKind::LibGift, "math", "Vec3", None)],
-            )
-            .unwrap();
-        assert_eq!(
-            t.get("math", "Vec3").unwrap().visibility,
-            Visibility::PublicExport
-        );
-        assert_eq!(
-            t.check_item_access("ext_pkg", "math", "Vec3", false),
-            Ok(Visibility::PublicExport)
-        );
-        assert!(lib_m.verify_no_drift(&lib_m.digest).is_ok());
-
-        let ws_m = t
-            .apply_facade_binds(
-                FacadeKind::WorkspaceGift,
-                &[reexport(
-                    FacadeKind::WorkspaceGift,
-                    "math",
-                    "dot",
-                    Some("vec_dot"),
-                )],
-            )
-            .unwrap();
-        assert_eq!(
-            t.get("math", "dot").unwrap().visibility,
-            Visibility::PublicExport
-        );
-        assert_eq!(
-            ws_m.exports.get("vec_dot"),
-            Some(&("math".to_owned(), "dot".to_owned()))
-        );
-
-        assert_eq!(
-            t.apply_facade_binds(
-                FacadeKind::LibGift,
-                &[reexport(FacadeKind::LibGift, "math", "_Internal", None)]
-            )
-            .unwrap_err()
-            .diag_code(),
-            DiagCode::EVisFacadeNonExport
-        );
-        assert_eq!(
-            t.apply_facade_binds(
-                FacadeKind::LibGift,
-                &[
-                    reexport(FacadeKind::LibGift, "math", "Vec3", Some("Item")),
-                    reexport(FacadeKind::LibGift, "math", "dot", Some("Item"))
-                ]
-            )
-            .unwrap_err()
-            .diag_code(),
-            DiagCode::EVisExportCollision
-        );
-        assert_eq!(
-            Visibility::PublicExport
-                .check_signature_leak("Vec3", &[("Helper", Visibility::PackageInternal)])
-                .unwrap_err()
-                .diag_code(),
-            DiagCode::EVisLeak
-        );
-    }
-
-    #[test]
-    fn mod_ns_and_value_ns_collision_and_wildcard_import_are_rejected() {
-        let mut s = NamespaceScope::new();
-        assert!(s.insert(Namespace::TypeNs, "Math").is_ok());
-        assert!(s.insert(Namespace::ModNs, "math").is_ok());
-        assert!(s.insert(Namespace::ValueNs, "compute").is_ok());
-        assert!(s.check_disjoint().is_ok());
-
-        let e1 = s.insert(Namespace::ValueNs, "math").unwrap_err();
-        assert_eq!(
-            (e1.diag_code(), e1.code_str()),
-            (DiagCode::EResModValCollision, "E-RES-MOD-VAL-COLLISION")
-        );
-        assert_eq!(
-            s.insert(Namespace::ModNs, "compute")
-                .unwrap_err()
-                .diag_code(),
-            DiagCode::EResModValCollision
-        );
-
-        let wc = ImportBind {
-            module_path: "math".to_owned(),
-            target: ImportTarget::Wildcard,
-            alias: None,
-        };
-        let wc_err = s.apply_import(&wc, Namespace::ValueNs).unwrap_err();
-        assert_eq!(
-            (wc_err.diag_code(), wc_err.code_str()),
-            (DiagCode::ESynWildcardImport, "E-SYN-WILDCARD-IMPORT")
-        );
-
-        let named = ImportBind {
-            module_path: "math".to_owned(),
-            target: ImportTarget::Named("Vec3".to_owned()),
-            alias: None,
-        };
-        assert!(s.apply_import(&named, Namespace::TypeNs).is_ok());
-        assert!(s.contains(Namespace::TypeNs, "Vec3"));
-    }
-}
+#[path = "visibility_tests.rs"]
+mod tests;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! Wave 2 Red-Team integration test suite for `gift-mem` (`RT-25` through `RT-28`).
+//! Red-Team integration test suite for `gift-mem` (`RT-25` through `RT-28`).
 //!
 //! Directly exercises `gift_mem` public APIs (`bounded`, `perceus`, `place_trie`, `nll`,
 //! `PerceusHeader`, `InitState`, `drop_plan`) against `spec/machine/redteam_64_manifest.json`

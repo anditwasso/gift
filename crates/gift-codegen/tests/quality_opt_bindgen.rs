@@ -1,4 +1,4 @@
-//! Wave 8 integration tests for GPQ-SSA optimization (`gift_ir::opt`),
+//! Integration tests for GPQ-SSA optimization (`gift_ir::opt`),
 //! linear-scan register allocation (`gift_codegen::regalloc`), and Rust 2024
 //! `GFABI1` host-interop bindgen (`gift_codegen::rust_bindgen`).
 

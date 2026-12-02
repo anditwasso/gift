@@ -1,13 +1,25 @@
 -- SPDX-License-Identifier: MPL-2.0
 /-!
-Gift Core v1.0 L2.5 Translation-Validation / Rust-to-Lean TCB Cross-Equivalence Bridge.
+# L2 Wire-Constant Alignment Model (`GFC3-v1` & `VerdictMux`)
 
-Formalizes the exact wire constants, opcodes, bitmasks, and domain-separation tags from:
+[Evidence: T0 Constant Parity]
+
+This module is an **L2 Wire-Constant Alignment Model** (28 wire/algorithm constants,
+opcodes, bitmasks, and domain-separation tags) mirroring:
 - `crates/gift-tcb-core/src/gfc3.rs`
 - `tcb/gift-verdict-mux/src/lib.rs`
 
-Cross-language constant identity is mechanically checked by
-`scripts/verify_l25_tcb_equivalence.py`.
+Cross-language literal constant parity is checked by
+`scripts/verify_l25_tcb_equivalence.py`, alongside structural algebraic properties
+of `verdictMuxAccept` and `gfc3CertPreimage`.
+
+## Non-Goals
+
+* This module is **NOT** L3 or L2.5 Charon/Aeneas mechanical Rust-to-Lean full-source
+  extraction (see `docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md` and
+  `docs/reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md`).
+* Constant parity does **not** prove semantic refinement, memory safety, or functional
+  correctness of any Rust function body.
 -/
 set_option autoImplicit false
 set_option relaxedAutoImplicit false

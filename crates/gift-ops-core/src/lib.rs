@@ -1,9 +1,12 @@
 #![forbid(unsafe_code)]
-//! Gift Day-2 Operations Core: MVS + `GFCAS2-Pkg` lockfile, 6-way DDC, GDPR PITR,
-//! L2.5 extraction, SBOM generation, sysroot manifests, publish receipts, chaos,
-//! telemetry export, latency calibration, Prometheus `/metrics` + Kubernetes
-//! `/livez`/`/readyz` probes, `GFTREC01` tamper-evident flight recorder, and
-//! `gift-ops doctor` self-diagnostics.
+//! Gift Day-2 Operations Core (`gift-ops-core`, `#![forbid(unsafe_code)]`).
+//!
+//! Provides MVS + `GFCAS2-Pkg` lockfile resolution ([`mvs_pkg`]), 6-way DDC audit and
+//! T0 constant-parity obligation extraction ([`ddc_audit`]), GDPR PITR tombstones,
+//! SBOM (`CycloneDX`/`SPDX`) generation, sysroot manifests, publish receipts ([`sre_ops`]),
+//! Prometheus `/metrics` + Kubernetes `/livez`/`/readyz` probes ([`health_metrics`]),
+//! `GFTREC01` tamper-evident flight recorder ([`flight_recorder`]), and `gift-ops doctor`
+//! self-diagnostics ([`doctor`]). Failures surface via [`PkgError`] and [`FlightRecordError`].
 
 pub mod ddc_audit;
 pub mod doctor;

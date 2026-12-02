@@ -347,6 +347,7 @@ pub struct Gfc3Emitter {
 }
 
 impl Gfc3Emitter {
+    /// Creates a new `GFC3-v1 Raw` certificate emitter with optional `REQ_ANTI_TAUT` enforcement.
     #[must_use]
     pub fn new(require_anti_taut: bool) -> Self {
         Self {
@@ -355,6 +356,12 @@ impl Gfc3Emitter {
         }
     }
 
+    /// Interns a Section 1 [`DagTerm`] node in topological order, returning its `term_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmitError::VarintOverflow`] if the DAG exceeds `PREFIX_VARINT4_MAX`, or
+    /// [`EmitError::TermCycleOrOob`] if any child index is not strictly smaller than the new node ID.
     pub fn intern_term(&mut self, term: DagTerm) -> Result<u32, EmitError> {
         if let Some(&id) = self.intern.get(&term) {
             return Ok(id);
@@ -369,6 +376,12 @@ impl Gfc3Emitter {
         Ok(next_id)
     }
 
+    /// Appends a Section 2 input CNF clause and returns its 1-based `clause_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmitError::LiteralTermOob`] if any literal references an unknown `term_id`, or
+    /// [`EmitError::VarintOverflow`] if the clause count exceeds `u32::MAX`.
     pub fn add_input_clause(&mut self, is_premise: bool, lits: Vec<u32>) -> Result<u32, EmitError> {
         lits.iter()
             .try_for_each(|&lit| check_lit(lit, self.terms.len()))?;
@@ -376,10 +389,31 @@ impl Gfc3Emitter {
         len_u32(self.clauses.len())
     }
 
+    /// Appends a Section 3 [`ProofStep`] to the certificate stream.
     pub fn push_step(&mut self, step: ProofStep) {
         self.steps.push(step);
     }
 
+    /// Appends a dual-witness `OP_ANTI_TAUT` pair (`w_sat` for premise satisfiability and `w_viol`
+    /// for non-tautological goal refutability) byte-compatible with `gift_tcb_core::gfc3::verify_gfc3`.
+    pub fn push_dual_anti_taut_witness(
+        &mut self,
+        w_sat: Vec<WitnessAssign>,
+        w_viol: Vec<WitnessAssign>,
+    ) {
+        self.steps.push(ProofStep::AntiTaut { assigns: w_sat });
+        self.steps.push(ProofStep::AntiTaut { assigns: w_viol });
+    }
+
+    /// Encodes all three sections, binds `vc_sha256` and `target_sha256` to `artifact_sha256`,
+    /// and returns the finalized [`Gfc3Certificate`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmitError`] if any section fails encoding validation, the proof stream fails to
+    /// derive the empty clause ([`EmitError::EmptyClauseNotDerived`]), `REQ_ANTI_TAUT` is enabled
+    /// without an `OP_ANTI_TAUT` step ([`EmitError::MissingAntiTaut`]), or the payload size is zero
+    /// or exceeds [`GFC3_MAX_PAYLOAD_LEN`] ([`EmitError::InvalidPayloadSize`]).
     pub fn finish(&self, artifact_sha256: &[u8; 32]) -> Result<Gfc3Certificate, EmitError> {
         let (mut sec1, mut sec2, mut sec3) = (Vec::new(), Vec::new(), Vec::new());
         encode_section1(&self.terms, &mut sec1)?;
@@ -434,6 +468,11 @@ impl Gfc3Emitter {
 }
 
 /// Lowers an [`AletheTrace`] directly into a verified-format [`Gfc3Certificate`].
+///
+/// # Errors
+///
+/// Returns [`EmitError`] if any term child index is out of topological order, any clause or proof
+/// step reference is invalid, or [`Gfc3Emitter::finish`] rejects the resulting certificate.
 pub fn lower_alethe_trace(
     trace: &AletheTrace,
     artifact_sha256: &[u8; 32],
@@ -867,6 +906,7 @@ pub enum ContractPredicate {
 }
 
 impl ContractPredicate {
+    /// Returns the logical negation of this atomic contract predicate.
     #[must_use]
     pub fn negate(&self) -> Self {
         match self {
@@ -901,6 +941,7 @@ pub struct ContractClause {
 }
 
 impl ContractClause {
+    /// Creates a named [`ContractClause`] binding `id` to `predicate`.
     #[must_use]
     pub fn new(id: impl Into<String>, predicate: ContractPredicate) -> Self {
         Self {
@@ -921,6 +962,7 @@ pub struct ContractBundle {
 }
 
 impl ContractBundle {
+    /// Creates an empty [`ContractBundle`] for `module_name`.
     #[must_use]
     pub fn new(module_name: impl Into<String>) -> Self {
         Self {
@@ -928,12 +970,18 @@ impl ContractBundle {
             ..Self::default()
         }
     }
+
+    /// Adds an `always` invariant clause to the bundle.
     pub fn add_always(&mut self, id: impl Into<String>, predicate: ContractPredicate) {
         self.always.push(ContractClause::new(id, predicate));
     }
+
+    /// Adds a `keep` precondition/conservation clause to the bundle.
     pub fn add_keep(&mut self, id: impl Into<String>, predicate: ContractPredicate) {
         self.keep.push(ContractClause::new(id, predicate));
     }
+
+    /// Adds a `never` forbidden-state clause to the bundle.
     pub fn add_never(&mut self, id: impl Into<String>, predicate: ContractPredicate) {
         self.never.push(ContractClause::new(id, predicate));
     }
@@ -968,6 +1016,7 @@ pub struct CompositionReport {
 }
 
 impl CompositionReport {
+    /// Returns `true` iff every obligation in the composition report was discharged.
     #[must_use]
     pub fn is_sound(&self) -> bool {
         self.checks
@@ -975,6 +1024,7 @@ impl CompositionReport {
             .all(|c| matches!(c.verdict, ObligationVerdict::Discharged))
     }
 
+    /// Returns all undischarged or violated [`ObligationCheck`] entries from the report.
     #[must_use]
     pub fn failed_checks(&self) -> Vec<&ObligationCheck> {
         self.checks
@@ -1085,6 +1135,8 @@ impl GuaranteeEnv {
 pub struct AssumeGuaranteeComposer;
 
 impl AssumeGuaranteeComposer {
+    /// Checks whether `caller`'s guarantees discharge `callee`'s `keep`, `never`, and `always`
+    /// clauses without vacuous caller contradictions.
     #[must_use]
     pub fn check_call(caller: &ContractBundle, callee: &ContractBundle) -> CompositionReport {
         let mut env = GuaranteeEnv::default();
@@ -1187,6 +1239,13 @@ impl AssumeGuaranteeComposer {
         }
     }
 
+    /// Composes `caller` and `callee` into a single [`ContractBundle`] when all call obligations
+    /// discharge soundly.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failing [`CompositionReport`] if the caller environment is contradictory or any
+    /// callee obligation is violated or unproven.
     pub fn compose(
         caller: &ContractBundle,
         callee: &ContractBundle,
@@ -1364,12 +1423,23 @@ fn add_refutation_pair(emitter: &mut Gfc3Emitter, var_id: u32) -> Result<(u32, u
 /// signatures/bodies into distinct per-contract proof obligations, and emits a
 /// verifiable `GFC3-v1 Raw` binary proof certificate committed to `artifact_sha256`.
 ///
-/// Returns `Ok((obligations_verified, gfc3_bytes))` on success, or `Err(reason)`
-/// if any contract is statically falsified or certificate emission fails.
+/// Returns `Ok((obligations_verified, gfc3_bytes))` on success.
+///
+/// # Errors
+///
+/// Returns an explanatory `Err(String)` if any contract is statically falsified, fails linear
+/// verification, or if `GFC3-v1 Raw` certificate emission fails.
 pub fn verify_module_contracts_and_emit_gfc3(
     module: &UpqModule,
     artifact_sha256: [u8; 32],
 ) -> Result<(usize, Vec<u8>), String> {
+    if !module.contracts.is_empty() {
+        let mut budget = crate::VerifyBudget::tier1_default();
+        let report =
+            crate::vc_gen::verify_module_vc_pipeline(module, artifact_sha256, None, &mut budget)
+                .map_err(|e| e.to_string())?;
+        return Ok((report.obligations_compiled, report.gfc3_bytes));
+    }
     let mut emitter = Gfc3Emitter::new(false);
     let mut obligations_verified = 0usize;
     let mut refutation_pair: Option<(u32, u32)> = None;
@@ -1483,285 +1553,8 @@ pub fn verify_module_contracts_and_emit_gfc3(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn var(sort: TermSort, sym_id: u32) -> DagTerm {
-        DagTerm::Var { sort, sym_id }
-    }
-    fn ctor(type_id: u32, ctor_tag: u32) -> DagTerm {
-        DagTerm::AdtCtor {
-            type_id,
-            ctor_tag,
-            fields: vec![],
-        }
-    }
-    fn wa(var_term_id: u32, value: WitnessValue) -> WitnessAssign {
-        WitnessAssign { var_term_id, value }
-    }
-    fn ge(var: &str, bound: i64) -> ContractPredicate {
-        ContractPredicate::Ge {
-            var: var.into(),
-            bound,
-        }
-    }
-    fn le(var: &str, bound: i64) -> ContractPredicate {
-        ContractPredicate::Le {
-            var: var.into(),
-            bound,
-        }
-    }
-    fn atom(name: &str) -> ContractPredicate {
-        ContractPredicate::Atom(name.into())
-    }
-    fn cdef(kind: &str, name: &str, expr_src: &str) -> gift_ir::module::ContractDef {
-        gift_ir::module::ContractDef {
-            kind: kind.into(),
-            name: Some(name.into()),
-            expr_src: expr_src.into(),
-        }
-    }
-
-    #[test]
-    fn emit_rup_del_and_anti_taut_certificate() {
-        let mut emitter = Gfc3Emitter::new(true);
-        let p = emitter.intern_term(var(TermSort::Bool, 0)).expect("term p");
-        let q = emitter.intern_term(var(TermSort::Bool, 1)).expect("term q");
-
-        let c1 = emitter
-            .add_input_clause(true, vec![encode_lit(p, false)])
-            .expect("c1");
-        let c2 = emitter
-            .add_input_clause(false, vec![encode_lit(p, true), encode_lit(q, false)])
-            .expect("c2");
-        let c3 = emitter
-            .add_input_clause(false, vec![encode_lit(q, true)])
-            .expect("c3");
-        assert_eq!((c1, c2, c3), (1, 2, 3));
-
-        emitter.push_step(ProofStep::AntiTaut {
-            assigns: vec![wa(p, WitnessValue::Bool(true))],
-        });
-        emitter.push_step(ProofStep::RupAdd {
-            lits: vec![encode_lit(q, false)],
-            hints: vec![c1, c2],
-        });
-        emitter.push_step(ProofStep::Del {
-            clause_ids: vec![c2],
-        });
-        emitter.push_step(ProofStep::RupAdd {
-            lits: vec![],
-            hints: vec![4, c3],
-        });
-
-        let cert = emitter.finish(&[0x11u8; 32]).expect("valid cert");
-        assert_eq!(&cert.bytes[0..8], &GFC3_MAGIC);
-        assert_eq!(
-            u16::from_le_bytes([cert.bytes[8], cert.bytes[9]]),
-            GFC3_VERSION
-        );
-        assert_eq!(
-            u16::from_le_bytes([cert.bytes[10], cert.bytes[11]]),
-            GFC3_FLAG_REQ_ANTI_TAUT
-        );
-        assert_eq!(
-            u32::from_le_bytes([
-                cert.bytes[12],
-                cert.bytes[13],
-                cert.bytes[14],
-                cert.bytes[15]
-            ]),
-            cert.payload_len
-        );
-        assert_eq!(&cert.bytes[16..48], &cert.target_sha256);
-        assert_eq!(
-            cert.bytes.len(),
-            GFC3_HEADER_LEN + cert.payload_len as usize
-        );
-        assert_eq!(cert.quota(), 16u64 * (48u64 + u64::from(cert.payload_len)));
-    }
-
-    #[test]
-    fn lower_alethe_trace_all_eight_opcodes() {
-        let trace = AletheTrace {
-            require_anti_taut: true,
-            terms: vec![
-                var(TermSort::Int, 0),
-                var(TermSort::Int, 1),
-                DagTerm::I64Const(0),
-                DagTerm::Le(0, 1),
-                DagTerm::Le(1, 0),
-                DagTerm::Eq(0, 1),
-                ctor(1, 0),
-                ctor(1, 1),
-                DagTerm::Eq(6, 7),
-            ],
-            steps: vec![
-                AletheStep::Assume {
-                    is_premise: true,
-                    lits: vec![encode_lit(3, false)],
-                },
-                AletheStep::Assume {
-                    is_premise: false,
-                    lits: vec![encode_lit(5, false)],
-                },
-                AletheStep::AntiTautWitness {
-                    assigns: vec![
-                        wa(0, WitnessValue::Int(i256_from_i64(1))),
-                        wa(1, WitnessValue::Int(i256_from_i64(2))),
-                    ],
-                },
-                AletheStep::Trans {
-                    target_eq_term: 5,
-                    hops: vec![2],
-                },
-                AletheStep::AdtDisjoint {
-                    lhs_term: 6,
-                    rhs_term: 7,
-                },
-                AletheStep::ResCons {
-                    mask_3b: 0x01,
-                    in_terms: vec![],
-                    out_terms: vec![],
-                    budget_term: 2,
-                    proof_clause_id: 1,
-                },
-                AletheStep::ExtCall {
-                    slot_id: 0,
-                    args: vec![0xAA],
-                    out_lits: vec![encode_lit(4, false)],
-                },
-                AletheStep::Delete {
-                    clause_ids: vec![4],
-                },
-                AletheStep::LaGeneric {
-                    pairs: vec![(1, i256_from_i64(1))],
-                    out_le_term: Some(3),
-                },
-                AletheStep::Resolution {
-                    lits: vec![],
-                    hints: vec![1, 6],
-                },
-            ],
-        };
-        let cert = lower_alethe_trace(&trace, &[0x42u8; 32]).expect("8-opcode trace emits");
-        assert_eq!(
-            (cert.term_count, cert.input_clause_count, cert.step_count),
-            (9, 2, 8)
-        );
-    }
-
-    #[test]
-    fn emitter_rejects_missing_anti_taut_and_bad_cycles() {
-        let mut emitter = Gfc3Emitter::new(true);
-        assert_eq!(
-            emitter.intern_term(DagTerm::Not(0)),
-            Err(EmitError::TermCycleOrOob {
-                node_id: 0,
-                child_id: 0
-            })
-        );
-        let p = emitter
-            .intern_term(DagTerm::BoolConst(true))
-            .expect("bool const");
-        let _ = emitter.add_input_clause(true, vec![encode_lit(p, false)]);
-        emitter.push_step(ProofStep::RupAdd {
-            lits: vec![],
-            hints: vec![1],
-        });
-        assert_eq!(emitter.finish(&[0u8; 32]), Err(EmitError::MissingAntiTaut));
-    }
-
-    #[test]
-    fn assume_guarantee_composer_discharges_and_catches_violations() {
-        let mut caller = ContractBundle::new("ledger_caller");
-        caller.add_always("bal_nonneg", ge("balance", 100));
-        caller.add_always("auth_ok", atom("authenticated"));
-        caller.add_never("frozen", atom("account_frozen"));
-        caller.add_always("fee_tight", le("fee", 5));
-
-        let mut callee = ContractBundle::new("debit_service");
-        callee.add_keep("min_balance", ge("balance", 50));
-        callee.add_keep("must_auth", atom("authenticated"));
-        callee.add_never("no_frozen", atom("account_frozen"));
-        callee.add_always("fee_bounded", le("fee", 10));
-
-        let composed = AssumeGuaranteeComposer::compose(&caller, &callee)
-            .expect("caller guarantees discharge callee obligations");
-        assert_eq!(composed.module_name, "ledger_caller::debit_service");
-        assert_eq!(composed.always.len(), 4);
-
-        let mut stricter = callee.clone();
-        stricter.add_keep("high_balance", ge("balance", 500));
-        let report = AssumeGuaranteeComposer::check_call(&caller, &stricter);
-        assert!(!report.is_sound());
-        assert_eq!(report.failed_checks().len(), 1);
-        assert_eq!(report.failed_checks()[0].clause_id, "high_balance");
-        assert!(matches!(
-            report.failed_checks()[0].verdict,
-            ObligationVerdict::Unproven { .. }
-        ));
-    }
-
-    #[test]
-    fn assume_guarantee_requires_entailment_for_callee_always_and_rejects_contradictory_caller() {
-        let mut caller = ContractBundle::new("weak_caller");
-        caller.add_always("bal_ok", ge("balance", 100));
-        let mut callee = ContractBundle::new("strict_callee");
-        callee.add_always("fee_bounded", le("fee", 10));
-
-        let report = AssumeGuaranteeComposer::check_call(&caller, &callee);
-        assert!(
-            !report.is_sound(),
-            "unentailed callee.always must not be discharged"
-        );
-        assert_eq!(report.failed_checks().len(), 1);
-        assert!(matches!(
-            report.failed_checks()[0].verdict,
-            ObligationVerdict::Unproven { .. }
-        ));
-
-        let mut bad_caller = ContractBundle::new("contradictory_caller");
-        bad_caller.add_always("lo", ge("x", 10));
-        bad_caller.add_always("hi", le("x", 5));
-        let contra_report = AssumeGuaranteeComposer::check_call(&bad_caller, &callee);
-        assert!(
-            !contra_report.is_sound(),
-            "contradictory caller env must be flagged"
-        );
-        assert!(
-            contra_report
-                .failed_checks()
-                .iter()
-                .any(|c| matches!(c.verdict, ObligationVerdict::Violated { .. })),
-            "expected Violated check for contradictory caller, got {:?}",
-            contra_report.checks
-        );
-    }
-
-    #[test]
-    fn verify_module_contracts_emits_distinct_gfc3_and_rejects_falsified_contract() {
-        let mut m1 = UpqModule::new("payment_ledger");
-        m1.contracts
-            .push(cdef("always", "positive_amount", "amount >= 0"));
-        m1.contracts
-            .push(cdef("never", "negative_source", "from_bal - amount < 0"));
-
-        let mut m2 = UpqModule::new("other_ledger");
-        m2.contracts
-            .push(cdef("keep", "conservation", "a + b == total"));
-
-        let artifact = [0x33u8; 32];
-        let (n1, bytes1) = verify_module_contracts_and_emit_gfc3(&m1, artifact).expect("m1 emits");
-        let (n2, bytes2) = verify_module_contracts_and_emit_gfc3(&m2, artifact).expect("m2 emits");
-        assert_eq!((n1, n2), (2, 1));
-        assert_eq!(&bytes1[0..8], &GFC3_MAGIC);
-        assert_eq!(&bytes2[0..8], &GFC3_MAGIC);
-        // Distinct contracts/modules must produce distinct vc_sha256 -> distinct target_sha256 in header[16..48]
-        assert_ne!(&bytes1[16..48], &bytes2[16..48]);
-
-        let mut bad = UpqModule::new("bad_contract");
-        bad.contracts.push(cdef("always", "impossible", "1 < 0"));
-        assert!(verify_module_contracts_and_emit_gfc3(&bad, artifact).is_err());
-    }
-}
+#[path = "gfc3_emit_p1_tests.rs"]
+mod gfc3_emit_p1_tests;
+#[cfg(test)]
+#[path = "gfc3_emit_p2_tests.rs"]
+mod gfc3_emit_p2_tests;
