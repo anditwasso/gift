@@ -24,10 +24,10 @@ env:
   PYTHONDONTWRITEBYTECODE: 1
 
 jobs:
-  release-hygiene-python-gates:
-    name: Diagrams, Zone Matrix, Hygiene & SSOT Sync Gates
+  release-hygiene-preflight:
+    name: Diagrams, Zone Matrix, Hygiene & Release Preflight Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -36,7 +36,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
@@ -51,23 +51,6 @@ jobs:
 
       - name: Verify deterministic documentation projection sync
         run: python3 scripts/sync_docs.py --check
-
-  release-hygiene-preflight:
-    name: Unified Release Preflight Gate
-    needs: release-hygiene-python-gates
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.11"
 
       - name: Run unified release preflight gate
         run: python3 scripts/verify_v02_world_standard.py

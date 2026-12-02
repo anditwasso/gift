@@ -25,6 +25,8 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
   CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_LTO: thin
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 4
 
 jobs:
   linux-x86_64-and-qemu:
@@ -124,7 +126,7 @@ jobs:
 
   macos-arm64-native:
     name: macOS ARM64 Native Mach-O64 Execution & codesign Verification
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -250,34 +252,3 @@ jobs:
           } finally {
             Remove-Item -Recurse -Force $outDir -ErrorAction SilentlyContinue
           }
-
-  lean4-kernel-and-axiom-audit:
-    name: Lean 4 Kernel Build (Abort on Panic) & Axiom Audit
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned Lean toolchain
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/install_ci_lean.sh
-
-      - name: Cache Lean 4 .lake/build artifacts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: proofs/lean4/.lake/build
-          key: ${{ runner.os }}-lean4-live-${{ hashFiles('proofs/lean4/lean-toolchain', 'proofs/lean4/lakefile.toml', 'proofs/lean4/lake-manifest.json') }}
-          restore-keys: |
-            ${{ runner.os }}-lean4-live-
-
-      - name: Build Lean 4 proof suite with LEAN_ABORT_ON_PANIC=1 and run axiom-check
-        shell: bash
-        run: |
-          set -euo pipefail
-          lean --version
-          cd proofs/lean4
-          LEAN_ABORT_ON_PANIC=1 lake build && lake exe axiom-check

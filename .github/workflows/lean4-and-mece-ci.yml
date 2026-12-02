@@ -57,12 +57,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-lean4-v4.36.0-
 
-      - name: Build Lean 4 proof suite and run axiom-check
+      - name: Build Lean 4 proof suite with LEAN_ABORT_ON_PANIC=1 and run axiom-check
         shell: bash
         run: |
           set -euo pipefail
           lean --version
-          cd proofs/lean4 && lake build && lake exe axiom-check
+          cd proofs/lean4 && LEAN_ABORT_ON_PANIC=1 lake build && lake exe axiom-check
 
       - name: Verify L2.5/L3 Aeneas bridge & zero-blocker kernel
         run: python3 -B scripts/verify_l3_aeneas_bridge.py
@@ -91,44 +91,6 @@ jobs:
 
       - name: Level 3 — Semantic MECE (101 OpCodes, Diagnostics, Atomicity)
         run: python3 -B scripts/check_semantic_mece.py
-
-      - name: Wall 2 TCB security invariants & Clean Spec manifests
-        run: |
-          python3 -B scripts/check_tcb_sloc.py
-          python3 -B spec/machine/check_clean_spec.py
-          python3 -B scripts/check_i18n_sync.py --check
-          python3 -B scripts/check_license_headers.py
-          python3 -B scripts/verify_v02_world_standard.py
-
-  rust-mece-workspace:
-    name: Rust 27-Crate Formatting, Clippy & Workspace Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-
-      - name: Install Rust 1.100.0 toolchain
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
-        with:
-          toolchain: "1.100.0"
-          components: clippy, rustfmt
-
-      - name: Cache Cargo registry and target
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: gift-mece-ci-${{ runner.os }}
-
-      - name: Check canonical Rust formatting
-        run: cargo fmt --all -- --check
-
-      - name: Run Clippy across all 27 workspace crates (-D warnings)
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Run locked workspace test suite
-        run: cargo test --locked --workspace
 
   l25-aeneas-extraction:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
