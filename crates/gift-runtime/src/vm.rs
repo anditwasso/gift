@@ -456,12 +456,47 @@ impl Default for UpqVm {
     }
 }
 
+/// Active algebraic effect handler frame installed by [`OpCode::EffHandle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EffectHandlerFrame {
+    effect_tag: u32,
+    handler_fn_id: u32,
+    abort_block: u32,
+    frame_depth: usize,
+    handle_node_idx: usize,
+}
+
+/// Pending structured unwind state installed by [`OpCode::EffAbort`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PendingAbort {
+    target_depth: usize,
+    handle_node_idx: usize,
+    abort_block: u32,
+    value: i64,
+}
+
 /// Mutable execution accumulator threaded across frames during a single run.
 #[derive(Default)]
 struct ExecState {
     stdout: String,
     steps: u64,
     aggregates: Vec<Vec<i64>>,
+    vectors: Vec<[i64; 4]>,
+    effect_handlers: Vec<EffectHandlerFrame>,
+    pending_abort: Option<PendingAbort>,
+    last_resume: Option<i64>,
+}
+
+impl ExecState {
+    fn pop_handlers_for_depth(&mut self, depth: usize) {
+        while self
+            .effect_handlers
+            .last()
+            .is_some_and(|frame| frame.frame_depth >= depth)
+        {
+            self.effect_handlers.pop();
+        }
+    }
 }
 
 impl ExecState {
@@ -985,6 +1020,26 @@ impl UpqVm {
                                 state,
                                 host.as_deref_mut(),
                             )?;
+                            if let Some(ab) = state.pending_abort {
+                                if ab.target_depth == depth {
+                                    state.pending_abort = None;
+                                    if ab.abort_block != 0
+                                        && ab.abort_block != NodeId::NONE.raw()
+                                        && cur_arena.block(BlockId(ab.abort_block)).is_some()
+                                    {
+                                        if let Some(slot) = values.get_mut(ab.handle_node_idx) {
+                                            *slot = ab.value;
+                                        }
+                                        (prev_block, cur_block, branched) =
+                                            (cur_block, BlockId(ab.abort_block), true);
+                                        break;
+                                    }
+                                    state.pop_handlers_for_depth(depth);
+                                    return Ok(ab.value);
+                                }
+                                state.pop_handlers_for_depth(depth);
+                                return Ok(ab.value);
+                            }
                         }
                         OpCode::TailCall => {
                             let call_args = decode_operands(
@@ -1015,6 +1070,7 @@ impl UpqVm {
                             continue 'frame;
                         }
                         OpCode::Return => {
+                            state.pop_handlers_for_depth(depth);
                             return if node.a == NodeId::NONE.raw() {
                                 Ok(0)
                             } else {
@@ -1056,24 +1112,217 @@ impl UpqVm {
                         OpCode::Fence => {
                             return Err(VmError::UnsupportedOp(op.as_u8()));
                         }
-                        // Explicitly unsupported algebraic effect & evidence continuation ops.
-                        OpCode::EffPerform
-                        | OpCode::EffHandle
-                        | OpCode::EffResume
-                        | OpCode::EffAbort
-                        | OpCode::EvidenceGet
-                        | OpCode::EvidencePush
-                        | OpCode::EvidencePop => {
+                        OpCode::EffHandle => {
+                            state.effect_handlers.push(EffectHandlerFrame {
+                                effect_tag: node.a,
+                                handler_fn_id: node.b,
+                                abort_block: node.c,
+                                frame_depth: depth,
+                                handle_node_idx: idx,
+                            });
+                            values[idx] = i64::from(node.a);
+                        }
+                        OpCode::EffPerform => {
+                            let tag = node.a;
+                            let frame = state
+                                .effect_handlers
+                                .iter()
+                                .rev()
+                                .find(|f| f.effect_tag == tag)
+                                .copied()
+                                .ok_or_else(|| {
+                                    let code = if tag == 0 {
+                                        0xEF01
+                                    } else {
+                                        (tag & 0xFFFF) as u16
+                                    };
+                                    VmError::Trap(code)
+                                })?;
+                            let payload = if node.b == NodeId::NONE.raw() {
+                                0
+                            } else {
+                                read_val(&values, node.b)?
+                            };
+                            if frame.handler_fn_id != 0
+                                && frame.handler_fn_id != NodeId::NONE.raw()
+                                && module
+                                    .find_fn_by_id(u64::from(frame.handler_fn_id))
+                                    .is_some()
+                            {
+                                values[idx] = self.dispatch_call(
+                                    module,
+                                    u64::from(frame.handler_fn_id),
+                                    &[payload],
+                                    depth,
+                                    state,
+                                    host.as_deref_mut(),
+                                )?;
+                                if let Some(ab) = state.pending_abort {
+                                    if ab.target_depth == depth {
+                                        state.pending_abort = None;
+                                        if ab.abort_block != 0
+                                            && ab.abort_block != NodeId::NONE.raw()
+                                            && cur_arena.block(BlockId(ab.abort_block)).is_some()
+                                        {
+                                            if let Some(slot) = values.get_mut(ab.handle_node_idx) {
+                                                *slot = ab.value;
+                                            }
+                                            (prev_block, cur_block, branched) =
+                                                (cur_block, BlockId(ab.abort_block), true);
+                                            break;
+                                        }
+                                        state.pop_handlers_for_depth(depth);
+                                        return Ok(ab.value);
+                                    }
+                                    state.pop_handlers_for_depth(depth);
+                                    return Ok(ab.value);
+                                }
+                            } else {
+                                values[idx] = state.last_resume.take().unwrap_or(payload);
+                            }
+                        }
+                        OpCode::EffResume => {
+                            let resumed = read_val(&values, node.a)?;
+                            state.last_resume = Some(resumed);
+                            values[idx] = resumed;
+                        }
+                        OpCode::EffAbort => {
+                            let abort_val = read_val(&values, node.a)?;
+                            let match_idx = if node.b != 0 && node.b != NodeId::NONE.raw() {
+                                state
+                                    .effect_handlers
+                                    .iter()
+                                    .rposition(|f| f.effect_tag == node.b)
+                            } else {
+                                state.effect_handlers.len().checked_sub(1)
+                            };
+                            let Some(h_idx) = match_idx else {
+                                return Err(VmError::Trap(0xEF02));
+                            };
+                            let frame = state.effect_handlers[h_idx];
+                            state.effect_handlers.truncate(h_idx);
+                            if frame.frame_depth == depth {
+                                if frame.abort_block != 0
+                                    && frame.abort_block != NodeId::NONE.raw()
+                                    && cur_arena.block(BlockId(frame.abort_block)).is_some()
+                                {
+                                    if let Some(slot) = values.get_mut(frame.handle_node_idx) {
+                                        *slot = abort_val;
+                                    }
+                                    (prev_block, cur_block, branched) =
+                                        (cur_block, BlockId(frame.abort_block), true);
+                                    break;
+                                }
+                                state.pop_handlers_for_depth(depth);
+                                return Ok(abort_val);
+                            }
+                            state.pending_abort = Some(PendingAbort {
+                                target_depth: frame.frame_depth,
+                                handle_node_idx: frame.handle_node_idx,
+                                abort_block: frame.abort_block,
+                                value: abort_val,
+                            });
+                            state.pop_handlers_for_depth(depth);
+                            return Ok(abort_val);
+                        }
+                        // Explicitly unsupported evidence continuation ops.
+                        OpCode::EvidenceGet | OpCode::EvidencePush | OpCode::EvidencePop => {
                             return Err(VmError::UnsupportedOp(op.as_u8()));
                         }
-                        // Explicitly unsupported hardware SIMD / vector ops.
-                        OpCode::VecSplat
-                        | OpCode::VecLoad
-                        | OpCode::VecStore
-                        | OpCode::VecBinOp
-                        | OpCode::VecReduce
-                        | OpCode::VecShuffle => {
-                            return Err(VmError::UnsupportedOp(op.as_u8()));
+                        OpCode::VecSplat => {
+                            let v = read_val(&values, node.a)?;
+                            let h = i64::try_from(state.vectors.len())
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            state.vectors.push([v, v, v, v]);
+                            values[idx] = h;
+                        }
+                        OpCode::VecLoad => {
+                            let base = u32::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            if !slots.contains_key(&base) {
+                                return Err(VmError::Trap(u16::MAX));
+                            }
+                            let mut lanes = [0i64; 4];
+                            for (lane_i, slot_out) in lanes.iter_mut().enumerate() {
+                                let off =
+                                    u32::try_from(lane_i).map_err(|_| VmError::Trap(u16::MAX))?;
+                                let addr = base.checked_add(off).ok_or(VmError::Trap(u16::MAX))?;
+                                *slot_out = slots.get(&addr).copied().unwrap_or(0);
+                            }
+                            let h = i64::try_from(state.vectors.len())
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            state.vectors.push(lanes);
+                            values[idx] = h;
+                        }
+                        OpCode::VecStore => {
+                            let base = u32::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            let vh = usize::try_from(read_val(&values, node.b)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            let lanes = *state.vectors.get(vh).ok_or(VmError::Trap(u16::MAX))?;
+                            for (lane_i, lane_val) in lanes.into_iter().enumerate() {
+                                let off =
+                                    u32::try_from(lane_i).map_err(|_| VmError::Trap(u16::MAX))?;
+                                let addr = base.checked_add(off).ok_or(VmError::Trap(u16::MAX))?;
+                                slots.insert(addr, lane_val);
+                            }
+                            values[idx] = 0;
+                        }
+                        OpCode::VecBinOp => {
+                            let lh = usize::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            let rh = usize::try_from(read_val(&values, node.b)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            let lhs = *state.vectors.get(lh).ok_or(VmError::Trap(u16::MAX))?;
+                            let rhs = *state.vectors.get(rh).ok_or(VmError::Trap(u16::MAX))?;
+                            let mut out = [0i64; 4];
+                            for i in 0..4 {
+                                out[i] = match node.c {
+                                    0 => lhs[i].checked_add(rhs[i]).ok_or(VmError::IntOverflow)?,
+                                    1 => lhs[i].checked_sub(rhs[i]).ok_or(VmError::IntOverflow)?,
+                                    2 => lhs[i].checked_mul(rhs[i]).ok_or(VmError::IntOverflow)?,
+                                    3 => lhs[i] & rhs[i],
+                                    4 => lhs[i] | rhs[i],
+                                    5 => lhs[i] ^ rhs[i],
+                                    _ => return Err(VmError::UnsupportedOp(op.as_u8())),
+                                };
+                            }
+                            let h = i64::try_from(state.vectors.len())
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            state.vectors.push(out);
+                            values[idx] = h;
+                        }
+                        OpCode::VecReduce => {
+                            let vh = usize::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            let v = *state.vectors.get(vh).ok_or(VmError::Trap(u16::MAX))?;
+                            values[idx] = match node.c {
+                                0 => v[0]
+                                    .checked_add(v[1])
+                                    .and_then(|s| s.checked_add(v[2]))
+                                    .and_then(|s| s.checked_add(v[3]))
+                                    .ok_or(VmError::IntOverflow)?,
+                                1 => v[0].min(v[1]).min(v[2]).min(v[3]),
+                                2 => v[0].max(v[1]).max(v[2]).max(v[3]),
+                                3 => v[0] ^ v[1] ^ v[2] ^ v[3],
+                                _ => return Err(VmError::UnsupportedOp(op.as_u8())),
+                            };
+                        }
+                        OpCode::VecShuffle => {
+                            let vh = usize::try_from(read_val(&values, node.a)?)
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            let v = *state.vectors.get(vh).ok_or(VmError::Trap(u16::MAX))?;
+                            let mask = node.c;
+                            let out = [
+                                v[(mask & 0b11) as usize],
+                                v[((mask >> 2) & 0b11) as usize],
+                                v[((mask >> 4) & 0b11) as usize],
+                                v[((mask >> 6) & 0b11) as usize],
+                            ];
+                            let h = i64::try_from(state.vectors.len())
+                                .map_err(|_| VmError::Trap(u16::MAX))?;
+                            state.vectors.push(out);
+                            values[idx] = h;
                         }
                         // Explicitly unsupported low-level memory/slice/closure/indirect-call ops.
                         OpCode::CallIndirect
@@ -1097,6 +1346,7 @@ impl UpqVm {
 
                 if !branched {
                     // Fallthrough without explicit terminator returns the last computed value.
+                    state.pop_handlers_for_depth(depth);
                     return Ok(node_end
                         .checked_sub(1)
                         .and_then(|i| values.get(i).copied())

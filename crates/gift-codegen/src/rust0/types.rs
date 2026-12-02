@@ -61,10 +61,14 @@ pub(super) fn pass5_zero_heap_types(
                 format!("{b}{}_{n}", info.id.raw())
             }
         });
-        if matches!(
-            classify_type_layout(info),
-            TypeLayoutKind::Record | TypeLayoutKind::DesignState
-        ) && is_discriminant_enum_type(module, info.id)
+        let has_registered_variants = module
+            .enum_variants_of(info.id)
+            .is_some_and(|v| !v.is_empty());
+        if has_registered_variants
+            || (matches!(
+                classify_type_layout(info),
+                TypeLayoutKind::Record | TypeLayoutKind::DesignState
+            ) && is_discriminant_enum_type(module, info.id))
         {
             discriminant_aliases.insert(info.id.raw(), name);
             type_names.insert(info.id.raw(), String::from("i64"));
@@ -77,10 +81,16 @@ pub(super) fn pass5_zero_heap_types(
             continue;
         }
         if let Some(alias) = discriminant_aliases.get(&info.id.raw()) {
-            let _ = writeln!(
-                out,
-                "/// Discriminant-represented sum type `{alias}` (lowered to canonical `i64` tag).\npub type {alias} = i64;\n"
-            );
+            if let Some(variants) = module.enum_variants_of(info.id)
+                && !variants.is_empty()
+            {
+                emit_repr_i64_enum(out, alias, variants);
+            } else {
+                let _ = writeln!(
+                    out,
+                    "/// Discriminant-represented sum type `{alias}`.\npub type {alias} = i64;\n"
+                );
+            }
             continue;
         }
         let Some(name) = type_names.get(&info.id.raw()).cloned() else {
@@ -124,6 +134,45 @@ pub(super) fn pass5_zero_heap_types(
         primary_design = Some(fallback);
     }
     (primary_design, type_names)
+}
+
+fn emit_repr_i64_enum(out: &mut String, name: &str, variants: &[String]) {
+    let mut used_variants = BTreeSet::new();
+    let sanitized: Vec<String> = variants
+        .iter()
+        .enumerate()
+        .map(|(idx, raw)| {
+            let base = sanitize_type_ident(raw);
+            alloc_unique_name(&mut used_variants, base, |b, n| {
+                if n == 0 {
+                    format!("{b}{idx}")
+                } else {
+                    format!("{b}{idx}_{n}")
+                }
+            })
+        })
+        .collect();
+    let _ = writeln!(
+        out,
+        "/// Source-faithful `#[repr(i64)]` discriminant enum `{name}`.\n#[repr(i64)]\n#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]\npub enum {name} {{"
+    );
+    for (idx, var) in sanitized.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "    /// Variant `{var}` (discriminant `{idx}`).\n    {var} = {idx},"
+        );
+    }
+    let _ = writeln!(
+        out,
+        "}}\n\nimpl {name} {{\n    /// Converts a canonical `i64` discriminant tag into `{name}`, returning `None` if out of range.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn from_discriminant(tag: i64) -> Option<Self> {{\n        match tag {{"
+    );
+    for (idx, var) in sanitized.iter().enumerate() {
+        let _ = writeln!(out, "            {idx} => Some(Self::{var}),");
+    }
+    let _ = writeln!(
+        out,
+        "            _ => None,\n        }}\n    }}\n\n    /// Returns the canonical `i64` discriminant tag for this `{name}` variant.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn as_i64(self) -> i64 {{\n        self as i64\n    }}\n}}\n"
+    );
 }
 
 fn emit_repr_c_record(

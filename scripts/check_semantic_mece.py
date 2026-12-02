@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Full-Information Fractal MECE & Algorithm Lower-Bound Verifier.
 
-Mechanically verifies six semantic and structural invariants across the Gift
+Mechanically verifies seven semantic and structural invariants across the Gift
 repository using only the Python 3 standard library:
   - Check A: 101-OpCode algebraic completeness (`OpCodeFamily`, `ALL_OPCODES`)
     and 100% explicit variant handling across all 7 core IR consumers.
@@ -19,6 +19,9 @@ repository using only the Python 3 standard library:
     `MK_VALID_MASK == 0x1FFF`, `ALL_GATES_MASK == 0xF`).
   - Check F: `SyntaxKind` CST coverage (`parser.rs`, `fmt.rs`, `lower.rs`) and
     Algorithm Lower-Bound Ledger Homomorphic Fusion Axioms (`F1..F4`).
+  - Check G: Unified 6-Plane Full-Information Fractal MECE Summary (`17` wire
+    structs, `64` red-team vectors, `30` Mermaid diagrams `G01..G30`,
+    non-empty Diátaxis 4 quadrants, and `gift-syntax/src/parser/` submodules).
 """
 
 from __future__ import annotations
@@ -104,6 +107,26 @@ SYNTAX_CONSUMERS: Tuple[Tuple[str, str], ...] = (
 )
 ALGORITHM_LEDGER_PATH = "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md"
 REQUIRED_FUSION_AXIOMS: Tuple[str, ...] = ("F1", "F2", "F3", "F4")
+
+WIRE_PROTOCOLS_PATH = "spec/machine/wire_protocols_v1.json"
+EXPECTED_WIRE_STRUCT_COUNT = 17
+REDTEAM_MANIFEST_PATH = "spec/machine/redteam_64_manifest.json"
+EXPECTED_REDTEAM_VECTOR_COUNT = 64
+MERMAID_DIAGRAMS_DIR = "docs/diagrams/mmd"
+EXPECTED_MERMAID_DIAGRAM_COUNT = 30
+MERMAID_DIAGRAM_RE = re.compile(r"^G(?:0[1-9]|[12][0-9]|30)_.*\.mmd$")
+DIATAXIS_QUADRANTS: Tuple[str, ...] = (
+    "docs/tutorials",
+    "docs/how-to",
+    "docs/reference",
+    "docs/architecture",
+)
+PARSER_DIR_PATH = "crates/gift-syntax/src/parser"
+PARSER_REQUIRED_SUBMODULES: Tuple[str, ...] = (
+    "items.rs",
+    "expr.rs",
+    "types_pats.rs",
+)
 
 
 def parse_frozen_opcodes(upq_path: Path) -> Tuple[List[str], bool, bool]:
@@ -420,9 +443,69 @@ def check_f_syntax_and_algorithm_ledger(root: Path) -> Dict[str, object]:
     }
 
 
+def check_g_unified_6plane_summary(root: Path) -> Dict[str, object]:
+    """Check G: Unified 6-Plane Full-Information Fractal MECE Summary."""
+    wire_fp = root / WIRE_PROTOCOLS_PATH
+    wire_structs = 0
+    if wire_fp.is_file():
+        wire_data = json.loads(wire_fp.read_text(encoding="utf-8"))
+        structs = wire_data.get("structs", {})
+        wire_structs = len(structs) if isinstance(structs, (dict, list)) else 0
+
+    rt_fp = root / REDTEAM_MANIFEST_PATH
+    redteam_vectors = 0
+    if rt_fp.is_file():
+        rt_data = json.loads(rt_fp.read_text(encoding="utf-8"))
+        vectors = rt_data.get("vectors", [])
+        redteam_vectors = len(vectors) if isinstance(vectors, (list, dict)) else 0
+
+    mmd_dir = root / MERMAID_DIAGRAMS_DIR
+    mermaid_files = (
+        sorted(p.name for p in mmd_dir.iterdir() if p.is_file() and MERMAID_DIAGRAM_RE.match(p.name))
+        if mmd_dir.is_dir()
+        else []
+    )
+
+    diataxis_counts: Dict[str, int] = {}
+    empty_quadrants: List[str] = []
+    for rel in DIATAXIS_QUADRANTS:
+        qdir = root / rel
+        count = sum(1 for f in qdir.rglob("*") if f.is_file()) if qdir.is_dir() else 0
+        diataxis_counts[rel] = count
+        if count == 0:
+            empty_quadrants.append(rel)
+
+    parser_dir = root / PARSER_DIR_PATH
+    missing_parser_submodules = [
+        name for name in PARSER_REQUIRED_SUBMODULES if not (parser_dir / name).is_file()
+    ]
+
+    ok = (
+        wire_structs == EXPECTED_WIRE_STRUCT_COUNT
+        and redteam_vectors == EXPECTED_REDTEAM_VECTOR_COUNT
+        and len(mermaid_files) == EXPECTED_MERMAID_DIAGRAM_COUNT
+        and len(empty_quadrants) == 0
+        and len(missing_parser_submodules) == 0
+    )
+    return {
+        "ok": ok,
+        "wire_structs": wire_structs,
+        "expected_wire_structs": EXPECTED_WIRE_STRUCT_COUNT,
+        "redteam_vectors": redteam_vectors,
+        "expected_redteam_vectors": EXPECTED_REDTEAM_VECTOR_COUNT,
+        "mermaid_diagrams": len(mermaid_files),
+        "expected_mermaid_diagrams": EXPECTED_MERMAID_DIAGRAM_COUNT,
+        "diataxis_quadrants": diataxis_counts,
+        "empty_diataxis_quadrants": empty_quadrants,
+        "parser_submodules_present": len(PARSER_REQUIRED_SUBMODULES) - len(missing_parser_submodules),
+        "parser_submodules_expected": len(PARSER_REQUIRED_SUBMODULES),
+        "missing_parser_submodules": missing_parser_submodules,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Full-Information Fractal MECE & Algorithm Lower-Bound Verifier (Checks A-F)."
+        description="Full-Information Fractal MECE & Algorithm Lower-Bound Verifier (Checks A-G)."
     )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
     args = parser.parse_args()
@@ -433,6 +516,7 @@ def main() -> int:
     res_d = check_d_monolith_and_ci(ROOT)
     res_e = check_e_wall2_bitmask_bijection(ROOT)
     res_f = check_f_syntax_and_algorithm_ledger(ROOT)
+    res_g = check_g_unified_6plane_summary(ROOT)
     passed = bool(
         res_a["ok"]
         and res_b["ok"]
@@ -440,6 +524,7 @@ def main() -> int:
         and res_d["ok"]
         and res_e["ok"]
         and res_f["ok"]
+        and res_g["ok"]
     )
 
     if args.json:
@@ -453,13 +538,14 @@ def main() -> int:
                     "check_d_monolith_and_ci": res_d,
                     "check_e_wall2_bitmask_bijection": res_e,
                     "check_f_syntax_and_algorithm_ledger": res_f,
+                    "check_g_unified_6plane_summary": res_g,
                 },
                 indent=2,
             )
         )
         return 0 if passed else 1
 
-    print("=== Full-Information Fractal MECE Verification (Checks A-F) ===")
+    print("=== Full-Information Fractal MECE Verification (Checks A-G) ===")
     print(
         f"[Check A] Frozen OpCodes: {res_a['opcode_count']}/{res_a['expected_opcode_count']} "
         f"(OpCodeFamily={res_a['has_opcode_family']}, ALL_OPCODES={res_a['has_all_opcodes']})"
@@ -500,8 +586,16 @@ def main() -> int:
         f"(covered={res_f['combined_covered']}, consumers={res_f['consumer_hits']}), "
         f"ledger={res_f['ledger_exists']}, missing_axioms={res_f['missing_fusion_axioms']}"
     )
+    print(
+        f"[Check G] Unified 6-Plane Summary: wire_structs={res_g['wire_structs']}/{res_g['expected_wire_structs']}, "
+        f"redteam_vectors={res_g['redteam_vectors']}/{res_g['expected_redteam_vectors']}, "
+        f"diagrams={res_g['mermaid_diagrams']}/{res_g['expected_mermaid_diagrams']}, "
+        f"diataxis_empty={res_g['empty_diataxis_quadrants']}, "
+        f"parser={res_g['parser_submodules_present']}/{res_g['parser_submodules_expected']}"
+        + (f" missing={res_g['missing_parser_submodules']}" if res_g["missing_parser_submodules"] else "")
+    )
     if passed:
-        print("PASS: Full-Information Fractal MECE verified (Checks A-F all green)")
+        print("PASS: Full-Information Fractal MECE verified (Checks A-G all green)")
         return 0
 
     print("FAIL: Full-Information Fractal MECE gate detected violations")

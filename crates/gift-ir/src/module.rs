@@ -329,6 +329,8 @@ pub struct UpqModule {
     pub type_fields: BTreeMap<u32, Vec<(String, TypeId)>>,
     /// Type IDs declared via `port` (capability interfaces rather than value structs).
     pub port_type_ids: BTreeSet<u32>,
+    /// Ordered variant names for nominal sum/enum types keyed by `TypeId::raw()`.
+    pub enum_variants: BTreeMap<u32, Vec<String>>,
 }
 
 impl UpqModule {
@@ -460,6 +462,17 @@ impl UpqModule {
     #[must_use]
     pub fn is_port_type(&self, id: TypeId) -> bool {
         self.port_type_ids.contains(&id.raw())
+    }
+
+    /// Registers the ordered variant names for a nominal enum [`TypeId`].
+    pub fn register_enum_variants(&mut self, ty: TypeId, variants: Vec<String>) {
+        self.enum_variants.insert(ty.raw(), variants);
+    }
+
+    /// Returns the ordered variant names for a nominal enum [`TypeId`], if registered.
+    #[must_use]
+    pub fn enum_variants_of(&self, ty: TypeId) -> Option<&[String]> {
+        self.enum_variants.get(&ty.raw()).map(Vec::as_slice)
     }
 }
 

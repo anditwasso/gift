@@ -632,8 +632,11 @@ fn check_r11_enum_repr(_raw: &str, stripped: &str, _tokens: &[LexToken]) -> Opti
             .map(|l| l.trim())
             .take_while(|b| !b.starts_with('}'))
             .all(|b| !b.contains('(') && !b.contains('{'));
-        (fieldless && !has_prev_attr(lines, idx, 4, |p| p.contains("#[repr(u8)]")))
-            .then(|| format!("fieldless enum `{t}` is missing `#[repr(u8)]`"))
+        (fieldless
+            && !has_prev_attr(lines, idx, 4, |p| {
+                p.contains("#[repr(u8)]") || p.contains("#[repr(i64)]")
+            }))
+        .then(|| format!("fieldless enum `{t}` is missing `#[repr(u8)]`"))
     })
 }
 
