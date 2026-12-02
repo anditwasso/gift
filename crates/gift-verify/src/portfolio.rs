@@ -1,21 +1,34 @@
 //! Multi-engine SMT solver portfolio (`SolverPortfolio`) closing `GAP-P0-1`.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::env;
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{ErrorKind, Read, Write as _};
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
+#[cfg(not(target_arch = "wasm32"))]
 use std::process::{Command, Stdio};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
-use crate::smtlib::{
-    BuiltinDecisionEngine, CheckSatResult, EvalValue, Model, ProofTrace, SmtScript, Term, emit_smt2,
-};
+#[cfg(all(target_arch = "wasm32", test))]
+use crate::smtlib::emit_smt2;
+use crate::smtlib::{BuiltinDecisionEngine, CheckSatResult, ProofTrace, SmtScript, Term};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::smtlib::{EvalValue, Model, emit_smt2};
 use crate::{SolverBackend, UnknownReason, VerifyBudget, VerifyOutcome};
 
+#[cfg(not(target_arch = "wasm32"))]
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+#[cfg(not(target_arch = "wasm32"))]
 const MIN_EXTERNAL_TIMEOUT_MS: u64 = 1;
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_EXTERNAL_TIMEOUT_MS: u64 = 300_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -271,6 +284,16 @@ impl SolverPortfolio {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn try_external_backends(
+        &self,
+        _script: &SmtScript,
+        _budget: &mut VerifyBudget,
+    ) -> Option<PortfolioVerdict> {
+        None
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn try_external_backends(
         &self,
         script: &SmtScript,
@@ -289,6 +312,7 @@ impl SolverPortfolio {
         last
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     const fn bounded_timeout_ms(&self) -> u64 {
         let ms = self.config.external_timeout_ms;
         if ms < MIN_EXTERNAL_TIMEOUT_MS {
@@ -300,6 +324,7 @@ impl SolverPortfolio {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn run_external(
         &self,
         backend: SolverBackend,
@@ -318,6 +343,7 @@ impl SolverPortfolio {
         self.interpret_external_run(backend, script, run, budget)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn run_cvc5(&self, script: &SmtScript, budget: &mut VerifyBudget) -> Option<PortfolioVerdict> {
         let mut smt_text = emit_smt2(script);
         let emit_alethe_proof = self.config.strict || self.config.require_carcara_proof;
@@ -345,6 +371,7 @@ impl SolverPortfolio {
         )
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn run_z3(&self, script: &SmtScript, budget: &mut VerifyBudget) -> Option<PortfolioVerdict> {
         let mut smt_text = emit_smt2(script);
         if script.produce_models {
@@ -373,6 +400,7 @@ impl SolverPortfolio {
         )
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn interpret_external_run(
         &self,
         backend: SolverBackend,
@@ -506,6 +534,7 @@ impl SolverPortfolio {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn verify_with_carcara(&self, script: &SmtScript, proof_text: &str) -> Result<(), String> {
         let (id, pid, base) = (
             TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed),
@@ -552,10 +581,12 @@ impl SolverPortfolio {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct TempFileGuard {
     paths: Vec<PathBuf>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for TempFileGuard {
     fn drop(&mut self) {
         for path in &self.paths {
@@ -564,18 +595,21 @@ impl Drop for TempFileGuard {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct SubprocessOutput {
     exit_code: Option<i32>,
     stdout: String,
     stderr: String,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 enum ExternalRunError {
     BinaryNotFound,
     Timeout,
     IoError(String),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn spawn_pipe_reader<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<String> {
     thread::spawn(move || {
         let mut buf = String::new();
@@ -586,6 +620,7 @@ fn spawn_pipe_reader<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinH
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn run_subprocess_with_timeout(
     binary: &str,
     args: &[&str],
@@ -654,6 +689,7 @@ fn run_subprocess_with_timeout(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn term_is_model_evaluable(term: &Term) -> bool {
     match term {
         Term::ConstBool(_) | Term::ConstInt(_) | Term::Var(_) => true,
@@ -672,6 +708,7 @@ fn term_is_model_evaluable(term: &Term) -> bool {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn tokenize_smt2_model(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let bytes = text.as_bytes();
@@ -712,6 +749,7 @@ fn tokenize_smt2_model(text: &str) -> Vec<String> {
     tokens
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn parse_smt2_model(text: &str) -> Option<Model> {
     let tokens = tokenize_smt2_model(text);
     let mut model = Model::default();

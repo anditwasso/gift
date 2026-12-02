@@ -43,6 +43,7 @@ use gift_syntax::lower::lower_source_file;
 use gift_syntax::parse;
 use gift_tcb_core::gfc3::verify_gfc3;
 use gift_tcb_core::sha256::Sha256;
+use gift_verify::e2e_bridge::verify_module_contracts_and_emit_gfc3;
 
 /// Current proof-tier honesty label emitted by the G1 WASM client.
 pub const PROOF_TIER_LABEL: &str = "L2-VC-GFC3";
@@ -331,13 +332,24 @@ fn encode_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn handle_check_or_verify_run(raw_cmd: &str, source: &str) -> String {
+fn classify_verify_diag_code(err_msg: &str) -> &'static str {
+    let lower = err_msg.to_ascii_lowercase();
+    if lower.contains("budget") || lower.contains("timeout") {
+        "E-VER-TIMEOUT"
+    } else if lower.contains("wall2") || lower.contains("gfc3") {
+        "E-VER-WALL2-REJECTED"
+    } else {
+        "E-VER-CONTRADICTION"
+    }
+}
+
+fn handle_check_or_verify_run(cmd: PlaygroundCmd, raw_cmd: &str, source: &str) -> String {
     let lex_out = lex(source);
     let token_count = lex_out.tokens.len();
     let parsed = parse(source);
     let lowered = lower_source_file("playground", &parsed.cst, source);
 
-    let ok = !parsed.has_errors() && !lowered.has_errors();
+    let mut ok = !parsed.has_errors() && !lowered.has_errors();
     let fn_count = lowered.module.functions.len();
     let type_count = lowered.module.types.len();
     let node_count: usize = lowered.module.functions.iter().map(|f| f.nodes.len()).sum();
@@ -368,13 +380,43 @@ fn handle_check_or_verify_run(raw_cmd: &str, source: &str) -> String {
         diags.push(format_diag_json(&code, &severity, line, col, &diag.message));
     }
 
+    let mut obligations_proved: usize = 0;
+    let mut wall2_verdict = "NONE";
+    let mut wall2_attestation = String::new();
+
+    if cmd == PlaygroundCmd::VerifyRun && ok && !lowered.module.contracts.is_empty() {
+        let artifact_sha256 = Sha256::digest(source.as_bytes());
+        match verify_module_contracts_and_emit_gfc3(&lowered.module, artifact_sha256) {
+            Ok((proved, cert_bytes)) => match verify_gfc3(&cert_bytes, &artifact_sha256) {
+                Ok(verdict) => {
+                    obligations_proved = proved;
+                    wall2_verdict = "ACCEPTED";
+                    wall2_attestation = encode_hex(&verdict.vc_sha256);
+                }
+                Err(err) => {
+                    ok = false;
+                    wall2_verdict = "REJECTED";
+                    let msg = format!("Wall-2 GFC3 verification rejected certificate: {err:?}");
+                    diags.push(format_diag_json("E-GFC3-VERIFY", "error", 1, 1, &msg));
+                }
+            },
+            Err(err_msg) => {
+                ok = false;
+                wall2_verdict = "REJECTED";
+                let code = classify_verify_diag_code(&err_msg);
+                diags.push(format_diag_json(code, "error", 1, 1, &err_msg));
+            }
+        }
+    }
+
     let diags_json = diags.join(",");
     format!(
         "{{\"ok\":{ok},\"proofTier\":\"{PROOF_TIER_LABEL}\",\"elapsedMs\":0,\
          \"fuelCap\":{DEFAULT_WASM_FUEL_CAP},\"maxPages\":{WASM_PLAYGROUND_MAX_PAGES},\
          \"cmd\":\"{}\",\"sourceBytes\":{},\"tokenCount\":{token_count},\
          \"fnCount\":{fn_count},\"typeCount\":{type_count},\"nodeCount\":{node_count},\
-         \"diagnostics\":[{diags_json}]}}",
+         \"obligationsProved\":{obligations_proved},\"verdict\":\"{wall2_verdict}\",\
+         \"attestation\":\"{wall2_attestation}\",\"diagnostics\":[{diags_json}]}}",
         json_escape(raw_cmd),
         source.len()
     )
@@ -513,7 +555,7 @@ pub fn check_and_compile_json(request_json: &str) -> String {
 
     match cmd {
         PlaygroundCmd::Check | PlaygroundCmd::VerifyRun => {
-            handle_check_or_verify_run(raw_cmd, &source)
+            handle_check_or_verify_run(cmd, raw_cmd, &source)
         }
         PlaygroundCmd::EmitRust0 | PlaygroundCmd::Format => {
             handle_format_or_emit_rust0(raw_cmd, &source)

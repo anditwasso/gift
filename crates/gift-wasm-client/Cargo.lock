@@ -151,11 +151,19 @@ name = "gift-tcb-core"
 version = "0.2.0"
 
 [[package]]
+name = "gift-verify"
+version = "0.2.0"
+dependencies = [
+ "gift-ir",
+]
+
+[[package]]
 name = "gift-wasm-client"
 version = "0.2.0"
 dependencies = [
  "gift-syntax",
  "gift-tcb-core",
+ "gift-verify",
 ]
 
 [[package]]

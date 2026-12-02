@@ -83,6 +83,18 @@ fn emits_native_repr_i64_enum_with_discriminant_helpers_and_passes_audit() {
         "missing from_discriminant"
     );
     assert!(
+        rust_src.contains("pub const fn new() -> Self"),
+        "missing pub const fn new()"
+    );
+    assert!(
+        rust_src.contains("Self::En"),
+        "new() should construct first variant Self::En"
+    );
+    assert!(
+        rust_src.contains("impl Default for Locale"),
+        "missing impl Default for Locale"
+    );
+    assert!(
         rust_src.contains("pub const fn as_i64(self) -> i64"),
         "missing as_i64"
     );
@@ -92,6 +104,7 @@ fn emits_native_repr_i64_enum_with_discriminant_helpers_and_passes_audit() {
     );
 
     let report = audit_rust0_masterpiece(&rust_src);
+    assert_eq!(report.score_bps, 10_000);
     assert!(
         report.is_masterpiece(),
         "audit_rust0_masterpiece failed: {:?}",

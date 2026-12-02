@@ -25,7 +25,7 @@ This file is generated from manifests and source. Run `just docs-sync` to refres
 | `gift-ops` | `bin/gift-ops` | Wall 1 (`std`) | `gift-ir`, `gift-ops-core` | **0** | 2 files · 1,157 SLOC |
 | `gift-verifier` | `bin/gift-verifier` | Wall 2 (TCB) (`std CLI`) | `gift-mk-crypto-ct`, `gift-mk-epoch-lens`, `gift-mk-gpu-spirv`, `gift-mk-mach-a64`, `gift-mk-mach-rv64`, `gift-mk-mach-wasm`, `gift-mk-mach-x86`, `gift-mk-memir`, `gift-mk-mmio-svd`, `gift-mk-mpk-x86`, `gift-mk-rtic-srp`, `gift-mk-src-za`, `gift-tcb-core`, `gift-verdict-mux` | **0** | 1 files · **345** SLOC |
 | `giftc` | `bin/giftc` | Wall 1 (`std`) | `gift-codegen`, `gift-effect`, `gift-ir`, `gift-lsp`, `gift-mem`, `gift-runtime`, `gift-syntax`, `gift-typeck`, `gift-verify` | `clap (opt)`, `miette (opt)` (default: `industrial-cli`; opt: `cranelift-cross`) | 10 files · 3,222 SLOC |
-| `gift-codegen` | `crates/gift-codegen` | Wall 1 (`std`) | `gift-ir` | `cranelift-codegen (opt)`, `cranelift-frontend (opt)`, `cranelift-module (opt)`, `cranelift-object (opt)`, `object (opt)`, `target-lexicon (opt)`, `wasm-encoder (opt)`, `wasmparser (opt)` (default: `cranelift-backend`, `wasm-wheels`; opt: `cranelift-cross`) | 75 files · 31,835 SLOC |
+| `gift-codegen` | `crates/gift-codegen` | Wall 1 (`std`) | `gift-ir` | `cranelift-codegen (opt)`, `cranelift-frontend (opt)`, `cranelift-module (opt)`, `cranelift-object (opt)`, `object (opt)`, `target-lexicon (opt)`, `wasm-encoder (opt)`, `wasmparser (opt)` (default: `cranelift-backend`, `wasm-wheels`; opt: `cranelift-cross`) | 75 files · 31,845 SLOC |
 | `gift-effect` | `crates/gift-effect` | Wall 1 (`std`) | `gift-ir` | **0** | 18 files · 5,623 SLOC |
 | `gift-ir` | `crates/gift-ir` | Wall 1 (`std`) | *(none)* | `blake3 (opt)`, `egg (opt)` (default: `industrial-wheels`) | 67 files · 25,423 SLOC |
 | `gift-lsp` | `crates/gift-lsp` | Wall 1 (`std`) | `gift-ir`, `gift-syntax` | `lsp-types (opt)`, `serde (opt)`, `serde_json (opt)` (default: `industrial-lsp`) | 15 files · 3,917 SLOC |
@@ -35,7 +35,7 @@ This file is generated from manifests and source. Run `just docs-sync` to refres
 | `gift-syntax` | `crates/gift-syntax` | Wall 1 (`std`) | `gift-ir` | **0** | 32 files · 12,356 SLOC |
 | `gift-tcb-core` | `crates/gift-tcb-core` | Wall 2 (TCB) (`no_std`) | *(none)* | **0** | 5 files · **2,138** SLOC |
 | `gift-typeck` | `crates/gift-typeck` | Wall 1 (`std`) | `gift-ir`, `gift-syntax` | **0** | 18 files · 7,792 SLOC |
-| `gift-verify` | `crates/gift-verify` | Wall 1 (`std`) | `gift-ir` | **0** | 25 files · 11,118 SLOC |
+| `gift-verify` | `crates/gift-verify` | Wall 1 (`std`) | `gift-ir` | **0** | 25 files · 11,528 SLOC |
 | `gift-mk-crypto-ct` | `tcb/gift-mk-crypto-ct` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **450** SLOC |
 | `gift-mk-epoch-lens` | `tcb/gift-mk-epoch-lens` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **262** SLOC |
 | `gift-mk-gpu-spirv` | `tcb/gift-mk-gpu-spirv` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **463** SLOC |
@@ -49,9 +49,9 @@ This file is generated from manifests and source. Run `just docs-sync` to refres
 | `gift-mk-rtic-srp` | `tcb/gift-mk-rtic-srp` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **411** SLOC |
 | `gift-mk-src-za` | `tcb/gift-mk-src-za` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **644** SLOC |
 | `gift-verdict-mux` | `tcb/gift-verdict-mux` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **373** SLOC |
-| **Subtotal — Wall 1 (12 crates)** | `crates/*` (excl. `tcb-core`), `bin/giftc`, `bin/gift-ops` | Compiler / CLI / Runtime | Directed DAG | `92` transitive lock pkgs | 327 files · **120,614** SLOC |
+| **Subtotal — Wall 1 (12 crates)** | `crates/*` (excl. `tcb-core`), `bin/giftc`, `bin/gift-ops` | Compiler / CLI / Runtime | Directed DAG | `92` transitive lock pkgs | 327 files · **121,034** SLOC |
 | **Subtotal — Wall 2 TCB (15 crates)** | `crates/gift-tcb-core`, `tcb/*`, `bin/gift-verifier` | Air-gapped `#![forbid(unsafe_code)]` | `0` Wall 1 edges | **0** external crates | 19 files · **7,308** SLOC |
-| **Workspace Total (27 crates)** | `Cargo.toml` (`v0.2.0`) | Rust `2024` | Topological Workspace | `119` lock pkgs | 346 files · **127,922** SLOC |
+| **Workspace Total (27 crates)** | `Cargo.toml` (`v0.2.0`) | Rust `2024` | Topological Workspace | `119` lock pkgs | 346 files · **128,342** SLOC |
 
 <a id="cli-inventory"></a>
 

@@ -162,9 +162,16 @@ fn emit_repr_i64_enum(out: &mut String, name: &str, variants: &[String]) {
             "    /// Variant `{var}` (discriminant `{idx}`).\n    {var} = {idx},"
         );
     }
+    let _ = writeln!(out, "}}\n\nimpl {name} {{");
+    if let Some(first) = sanitized.first() {
+        let _ = writeln!(
+            out,
+            "    /// Constructs the default `{name}` variant (`{first}`).\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn new() -> Self {{\n        Self::{first}\n    }}\n"
+        );
+    }
     let _ = writeln!(
         out,
-        "}}\n\nimpl {name} {{\n    /// Converts a canonical `i64` discriminant tag into `{name}`, returning `None` if out of range.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn from_discriminant(tag: i64) -> Option<Self> {{\n        match tag {{"
+        "    /// Converts a canonical `i64` discriminant tag into `{name}`, returning `None` if out of range.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn from_discriminant(tag: i64) -> Option<Self> {{\n        match tag {{"
     );
     for (idx, var) in sanitized.iter().enumerate() {
         let _ = writeln!(out, "            {idx} => Some(Self::{var}),");
@@ -173,6 +180,9 @@ fn emit_repr_i64_enum(out: &mut String, name: &str, variants: &[String]) {
         out,
         "            _ => None,\n        }}\n    }}\n\n    /// Returns the canonical `i64` discriminant tag for this `{name}` variant.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn as_i64(self) -> i64 {{\n        self as i64\n    }}\n}}\n"
     );
+    if !sanitized.is_empty() {
+        emit_default_impl(out, name, "Self::new()");
+    }
 }
 
 fn emit_repr_c_record(

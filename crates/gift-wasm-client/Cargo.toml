@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 gift-syntax = { path = "../gift-syntax" }
 gift-tcb-core = { path = "../gift-tcb-core" }
+gift-verify = { path = "../gift-verify" }
 
 [profile.release]
 opt-level = "z"

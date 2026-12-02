@@ -8,9 +8,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read as _, Write as _};
+#[cfg(not(target_arch = "wasm32"))]
 use std::process::{Command, Stdio};
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
 use gift_ir::hash::{HashDomain, domain_hash_fields};
@@ -1033,6 +1037,7 @@ fn collect_term_consts(term: &Term, out: &mut BTreeSet<i64>) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn term_has_nonlinear_mul(term: &Term) -> bool {
     match term {
         Term::ConstBool(_) | Term::ConstInt(_) | Term::Var(_) => false,
@@ -1213,10 +1218,391 @@ fn run_bounded_domain_pass(
     }
 }
 
+const MAX_LINEAR_MODEL_VARS: usize = 64;
+const MAX_LINEAR_PROPAGATION_ROUNDS: usize = 64;
+
+fn collect_normalized_literals<'a>(
+    term: &'a Term,
+    polarity: bool,
+    out: &mut Vec<(bool, &'a Term)>,
+) {
+    match (polarity, term) {
+        (true, Term::And(xs)) => {
+            for x in xs {
+                collect_normalized_literals(x, true, out);
+            }
+        }
+        (false, Term::Or(xs)) => {
+            for x in xs {
+                collect_normalized_literals(x, false, out);
+            }
+        }
+        (false, Term::Implies(a, b)) => {
+            collect_normalized_literals(a, true, out);
+            collect_normalized_literals(b, false, out);
+        }
+        (_, Term::Not(inner)) => collect_normalized_literals(inner, !polarity, out),
+        _ => out.push((polarity, term)),
+    }
+}
+
+fn eval_int_val(model: &Model, term: &Term) -> Option<i128> {
+    match model.eval_term(term)? {
+        EvalValue::Int(n) => Some(n),
+        EvalValue::Bool(_) => None,
+    }
+}
+
+fn tighten_lower(bounds: &mut BTreeMap<String, i64>, var: &str, bound: i64) {
+    bounds
+        .entry(var.to_owned())
+        .and_modify(|cur| {
+            if bound > *cur {
+                *cur = bound;
+            }
+        })
+        .or_insert(bound);
+}
+
+fn tighten_upper(bounds: &mut BTreeMap<String, i64>, var: &str, bound: i64) {
+    bounds
+        .entry(var.to_owned())
+        .and_modify(|cur| {
+            if bound < *cur {
+                *cur = bound;
+            }
+        })
+        .or_insert(bound);
+}
+
+fn in_bounds(
+    var: &str,
+    val: i64,
+    lower: &BTreeMap<String, i64>,
+    upper: &BTreeMap<String, i64>,
+) -> bool {
+    lower.get(var).is_none_or(|&lo| val >= lo) && upper.get(var).is_none_or(|&hi| val <= hi)
+}
+
+fn collect_linear_coeffs(term: &Term, scale: i128, coeffs: &mut BTreeMap<String, i128>) -> bool {
+    match term {
+        Term::ConstInt(_) => true,
+        Term::Var(name) => {
+            let entry = coeffs.entry(name.clone()).or_insert(0);
+            let Some(next) = entry.checked_add(scale) else {
+                return false;
+            };
+            *entry = next;
+            true
+        }
+        Term::Add(xs) => xs.iter().all(|x| collect_linear_coeffs(x, scale, coeffs)),
+        Term::Sub(a, b) => {
+            let Some(neg) = scale.checked_neg() else {
+                return false;
+            };
+            collect_linear_coeffs(a, scale, coeffs) && collect_linear_coeffs(b, neg, coeffs)
+        }
+        Term::Mul(a, b) => match (a.as_ref(), b.as_ref()) {
+            (Term::ConstInt(k), other) | (other, Term::ConstInt(k)) => {
+                let Some(next) = scale.checked_mul(i128::from(*k)) else {
+                    return false;
+                };
+                collect_linear_coeffs(other, next, coeffs)
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn extract_ineq(polarity: bool, lit: &Term) -> Option<(bool, &Term, &Term)> {
+    match (polarity, lit) {
+        (true, Term::Lt(a, b)) => Some((true, a.as_ref(), b.as_ref())),
+        (true, Term::Le(a, b)) => Some((false, a.as_ref(), b.as_ref())),
+        (false, Term::Lt(a, b)) => Some((false, b.as_ref(), a.as_ref())),
+        (false, Term::Le(a, b)) => Some((true, b.as_ref(), a.as_ref())),
+        _ => None,
+    }
+}
+
+fn propagate_and_solve_linear_model(
+    script: &SmtScript,
+    derived: &[(String, Sort, Term)],
+    derived_names: &BTreeSet<&str>,
+    budget: &mut VerifyBudget,
+) -> Option<Model> {
+    if script.decls.len() > MAX_LINEAR_MODEL_VARS {
+        return None;
+    }
+
+    let mut literals = Vec::new();
+    for assertion in &script.assertions {
+        collect_normalized_literals(assertion, true, &mut literals);
+    }
+
+    let mut model = Model::default();
+    for (name, sort) in &script.decls {
+        match sort {
+            Sort::Bool => {
+                model.bools.insert(name.clone(), false);
+            }
+            Sort::Int => {
+                model.ints.insert(name.clone(), 0);
+            }
+            _ => {}
+        }
+    }
+
+    let mut lower: BTreeMap<String, i64> = BTreeMap::new();
+    let mut upper: BTreeMap<String, i64> = BTreeMap::new();
+    let mut fixed_bools: BTreeMap<String, bool> = BTreeMap::new();
+
+    for &(pol, lit) in &literals {
+        match (pol, lit) {
+            (p, Term::Var(v)) if script.decls.get(v) == Some(&Sort::Bool) => {
+                fixed_bools.insert(v.clone(), p);
+                model.bools.insert(v.clone(), p);
+            }
+            (p, Term::Eq(a, b)) => match (a.as_ref(), b.as_ref()) {
+                (Term::Var(v), Term::ConstBool(val)) | (Term::ConstBool(val), Term::Var(v))
+                    if script.decls.get(v) == Some(&Sort::Bool) =>
+                {
+                    let target = if p { *val } else { !*val };
+                    fixed_bools.insert(v.clone(), target);
+                    model.bools.insert(v.clone(), target);
+                }
+                (Term::Var(v), Term::ConstInt(c)) | (Term::ConstInt(c), Term::Var(v))
+                    if p && script.decls.get(v) == Some(&Sort::Int) =>
+                {
+                    tighten_lower(&mut lower, v, *c);
+                    tighten_upper(&mut upper, v, *c);
+                }
+                _ => {}
+            },
+            _ => {
+                if let Some((strict, lhs, rhs)) = extract_ineq(pol, lit) {
+                    match (lhs, rhs) {
+                        (Term::ConstInt(c), Term::Var(v))
+                            if script.decls.get(v) == Some(&Sort::Int) =>
+                        {
+                            let lo = if strict { c.saturating_add(1) } else { *c };
+                            tighten_lower(&mut lower, v, lo);
+                        }
+                        (Term::Var(v), Term::ConstInt(c))
+                            if script.decls.get(v) == Some(&Sort::Int) =>
+                        {
+                            let hi = if strict { c.saturating_sub(1) } else { *c };
+                            tighten_upper(&mut upper, v, hi);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    for (name, sort) in &script.decls {
+        if *sort != Sort::Int || derived_names.contains(name.as_str()) {
+            continue;
+        }
+        let init_val = match (lower.get(name), upper.get(name)) {
+            (Some(&lo), Some(&hi)) if lo <= hi => lo,
+            (Some(&lo), _) => lo,
+            (None, Some(&hi)) => hi,
+            (None, None) => 0,
+        };
+        model.ints.insert(name.clone(), init_val);
+    }
+
+    if apply_derived_and_verify(&mut model, derived, &script.assertions) {
+        return Some(model);
+    }
+
+    for _round in 0..MAX_LINEAR_PROPAGATION_ROUNDS {
+        if budget.charge_ops(1).is_err() {
+            return None;
+        }
+        let mut changed = false;
+
+        for &(pol, lit) in &literals {
+            if let Some((strict, lhs, rhs)) = extract_ineq(pol, lit) {
+                if let (Some(lv), Some(rv)) = (eval_int_val(&model, lhs), eval_int_val(&model, rhs))
+                {
+                    let need = if strict { 1i128 } else { 0i128 };
+                    if lv + need > rv {
+                        let delta = lv + need - rv;
+                        let mut coeffs = BTreeMap::new();
+                        if collect_linear_coeffs(rhs, 1, &mut coeffs)
+                            && collect_linear_coeffs(lhs, -1, &mut coeffs)
+                        {
+                            for (var, &coeff) in &coeffs {
+                                if coeff == 0 || derived_names.contains(var.as_str()) {
+                                    continue;
+                                }
+                                let Some(&cur) = model.ints.get(var) else {
+                                    continue;
+                                };
+                                let next_val = if coeff > 0 {
+                                    let step = (delta + coeff - 1) / coeff;
+                                    i128::from(cur)
+                                        .checked_add(step)
+                                        .and_then(|v| i64::try_from(v).ok())
+                                } else {
+                                    let step = (delta + (-coeff) - 1) / (-coeff);
+                                    i128::from(cur)
+                                        .checked_sub(step)
+                                        .and_then(|v| i64::try_from(v).ok())
+                                };
+                                if let Some(cand) = next_val
+                                    && cand != cur
+                                    && in_bounds(var, cand, &lower, &upper)
+                                {
+                                    model.ints.insert(var.clone(), cand);
+                                    changed = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if let (true, Term::Eq(lhs, rhs)) = (pol, lit) {
+                if let (Some(lv), Some(rv)) = (eval_int_val(&model, lhs), eval_int_val(&model, rhs))
+                {
+                    if lv != rv {
+                        let diff = rv - lv;
+                        let mut coeffs = BTreeMap::new();
+                        if collect_linear_coeffs(lhs, 1, &mut coeffs)
+                            && collect_linear_coeffs(rhs, -1, &mut coeffs)
+                        {
+                            let mut adjusted = false;
+                            for (var, &coeff) in &coeffs {
+                                if coeff == 0
+                                    || diff % coeff != 0
+                                    || derived_names.contains(var.as_str())
+                                {
+                                    continue;
+                                }
+                                let Some(&cur) = model.ints.get(var) else {
+                                    continue;
+                                };
+                                let step = diff / coeff;
+                                if let Some(cand) = i128::from(cur)
+                                    .checked_add(step)
+                                    .and_then(|v| i64::try_from(v).ok())
+                                    && cand != cur
+                                    && in_bounds(var, cand, &lower, &upper)
+                                {
+                                    model.ints.insert(var.clone(), cand);
+                                    changed = true;
+                                    adjusted = true;
+                                    break;
+                                }
+                            }
+                            if !adjusted {
+                                for (var, &coeff) in &coeffs {
+                                    if coeff == 0 || derived_names.contains(var.as_str()) {
+                                        continue;
+                                    }
+                                    let Some(&cur) = model.ints.get(var) else {
+                                        continue;
+                                    };
+                                    let step = if (diff > 0) == (coeff > 0) {
+                                        1i64
+                                    } else {
+                                        -1i64
+                                    };
+                                    if let Some(cand) = cur.checked_add(step)
+                                        && in_bounds(var, cand, &lower, &upper)
+                                    {
+                                        model.ints.insert(var.clone(), cand);
+                                        changed = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if let (Term::Var(a), Term::Var(b)) = (lhs.as_ref(), rhs.as_ref())
+                    && script.decls.get(a) == Some(&Sort::Bool)
+                    && script.decls.get(b) == Some(&Sort::Bool)
+                {
+                    let va = model.bools.get(a).copied().unwrap_or(false);
+                    let vb = model.bools.get(b).copied().unwrap_or(false);
+                    if va != vb {
+                        if !fixed_bools.contains_key(b) && !derived_names.contains(b.as_str()) {
+                            model.bools.insert(b.clone(), va);
+                            changed = true;
+                        } else if !fixed_bools.contains_key(a)
+                            && !derived_names.contains(a.as_str())
+                        {
+                            model.bools.insert(a.clone(), vb);
+                            changed = true;
+                        }
+                    }
+                }
+            } else if let (false, Term::Eq(lhs, rhs)) = (pol, lit)
+                && model.eval_term(lhs).is_some()
+                && model.eval_term(lhs) == model.eval_term(rhs)
+            {
+                let mut vars = BTreeSet::new();
+                collect_term_vars(lhs, &mut vars);
+                collect_term_vars(rhs, &mut vars);
+                for var in vars {
+                    if derived_names.contains(var.as_str()) {
+                        continue;
+                    }
+                    if let Some(&cur) = model.ints.get(&var) {
+                        let mut nudged = false;
+                        for step in [1i64, -1] {
+                            if let Some(cand) = cur.checked_add(step)
+                                && in_bounds(&var, cand, &lower, &upper)
+                            {
+                                model.ints.insert(var.clone(), cand);
+                                if model.eval_term(lhs) != model.eval_term(rhs) {
+                                    changed = true;
+                                    nudged = true;
+                                    break;
+                                }
+                                model.ints.insert(var.clone(), cur);
+                            }
+                        }
+                        if nudged {
+                            break;
+                        }
+                    } else if let Some(&cur) = model.bools.get(&var)
+                        && !fixed_bools.contains_key(&var)
+                    {
+                        model.bools.insert(var.clone(), !cur);
+                        if model.eval_term(lhs) != model.eval_term(rhs) {
+                            changed = true;
+                            break;
+                        }
+                        model.bools.insert(var.clone(), cur);
+                    }
+                }
+            }
+        }
+
+        if apply_derived_and_verify(&mut model, derived, &script.assertions) {
+            return Some(model);
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    None
+}
+
 fn search_bounded_model(script: &SmtScript, budget: &mut VerifyBudget) -> Option<Model> {
     const BASE_INTS: [i64; 4] = [0, 1, 2, -1];
     let derived = extract_derived_vars(script);
     let derived_names: BTreeSet<&str> = derived.iter().map(|(n, _, _)| n.as_str()).collect();
+
+    if let Some(model) = propagate_and_solve_linear_model(script, &derived, &derived_names, budget)
+    {
+        return Some(model);
+    }
 
     let free_vars: Vec<(String, Sort)> = script
         .decls
@@ -1274,6 +1660,7 @@ fn search_bounded_model(script: &SmtScript, budget: &mut VerifyBudget) -> Option
     None
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, PartialEq, Eq)]
 enum SexpTok {
     LParen,
@@ -1281,6 +1668,7 @@ enum SexpTok {
     Atom(String),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn tokenize_sexp(src: &str) -> Vec<SexpTok> {
     let bytes = src.as_bytes();
     let mut i = 0usize;
@@ -1335,6 +1723,7 @@ fn tokenize_sexp(src: &str) -> Vec<SexpTok> {
     toks
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn try_z3_fallback(script: &SmtScript) -> Option<Model> {
     let mut smt_script = script.clone();
     smt_script.produce_proofs = false;
@@ -1449,6 +1838,11 @@ fn try_z3_fallback(script: &SmtScript) -> Option<Model> {
     }
 
     model.verifies_all(&script.assertions).then_some(model)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn try_z3_fallback(_script: &SmtScript) -> Option<Model> {
+    None
 }
 
 fn solve_sat_with_fallback(
