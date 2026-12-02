@@ -2,7 +2,7 @@
 
 # 领域架构规范：嵌入式、实时系统、汽车电子、航空航天与机器人（安全关键）
 
-> **状态**：规范性领域架构蓝图（`Gift Core v1.0` / 工作区 `v0.2.0`）
+> **状态**：规范性领域架构蓝图（`Gift Core v1.0` / 设计基线 `v0.2.0`）
 > **表层预算**：`+0` 全局关键字（严格处于 [`llms-spec.txt`](../../../../../llms-spec.txt) 冻结的 21 词 LL(1) 文法内）
 > **Wall 2 TCB 预算**：`+0` 新 Wall 2 crate 与 `+0` SLOC 膨胀（复用 `tcb/` 中现有的 `#![no_std]` `#![forbid(unsafe_code)]` 微内核）
 > **保证诚实原则**：明确区分 Level 1 Lean 4 抽象模型、Level 2 Wall 2 产物检查（`GFC3-v1`）以及尚未规划的 Level 3 经认证机器码精化（[`TRUST_BOUNDARY.md`](../../../../../TRUST_BOUNDARY.md)）
@@ -347,7 +347,7 @@ fn run_control_cycle(
 
 每项安全关键危害均由气隙隔离、零依赖、`#![no_std]` `#![forbid(unsafe_code)]` 的 Wall 2 微内核把关，并由 `gift-verdict-mux` 进行失效封闭聚合。
 
-| 危害类别 | Gift 原语 / 遍 | Wall 2 微内核（`MkId` / 上限） | 失效封闭拒绝条件 | 证据层级（`v0.2.0`） | 目标标准映射 |
+| 危害类别 | Gift 原语 / 遍 | Wall 2 微内核（`MkId` / 上限） | 失效封闭拒绝条件 | `v0.2.0` 的证据层级 | 目标标准映射 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **堆分配、Panic、`unsafe`、未受检除法、无界循环** | Zone A 纯度 + 良基终止 | `gift-mk-src-za`（Bit 1，`<= 450` SLOC） | `ForbiddenHeapAlloc`、`ForbiddenUnsafe`、`ForbiddenPanickingOrUnguardedDiv`、`ForbiddenIoOrNetEffect`、`UnboundedLoopWithoutMeasure`、`NonDecreasingMeasure` | **L2**（独立原始源码扫描 + SHA-256 承诺） | ISO 26262-6 Table 1/6；DO-178C 6.3.4；IEC 61508-3 Table A.3 |
 | **栈溢出、DMA 别名、线性租约泄漏、隐式 `CowClone`** | MVS-2A `BufLease`（`q = 1`）、`never: CowClone`、16 KiB 栈帧上限 | `gift-mk-memir`（Bit 2，`<= 450` SLOC） | `StackFrameExceedsBound`、`TamperedStackFrameBound`、`RecursiveCallCycle`、`LinearResourceLeak`、`LinearResourceDoubleUse`、`MutableAliasing`、`ReuseTokenMismatch`、`ForbiddenCowFallback` | **L2**（独立调用图栈重算 + 线性路径检查） | ISO 26262-6 Clause 8/9（内存与 FFI）；DO-178C 6.3.4f（资源使用） |
@@ -364,7 +364,7 @@ fn run_control_cycle(
    - *边界*：软件证明假定 ISA 忠实执行且内存比特稳定。无论 Zone A 证明如何完备，α 粒子、中子、电磁干扰（EMI）、电压跌落与 Rowhammer 仍可能翻转 SRAM、Flash 或 CPU 流水线寄存器。
    - *必需系统缓解*：在 DAL-A/ASIL-D 系统中部署带 ECC 保护的 SRAM/Flash、双核锁步 MCU（如 ARM Cortex-R52、Infineon AURIX TriCore）或三模冗余（TMR）、独立外部电压/时钟监控器，以及由独立 WWDG 触发的硬件锁存失效安全继电器。
 2. **编译器、链接器与汇编器资格认证（DO-330 / ISO 26262-8 Clause 11）**：
-   - *边界*：Wall 1（`giftc`、Cranelift，或使用 `--target rust0` / `giftc eject` 时的 `rustc`/LLVM）不具备 TQL-1 代码生成信任学分。从 `.gift` 源语义到目标机器指令的 Level 3 机械化翻译验证**在 `v0.2.0` 中不予宣称**（[`TRUST_BOUNDARY.md`](../../../../../TRUST_BOUNDARY.md)）。
+   - *边界*：Wall 1（`giftc`、Cranelift，或使用 `--target rust0` / `giftc eject` 时的 `rustc`/LLVM）不具备 TQL-1 代码生成信任学分。从 `.gift` 源语义到目标机器指令的 Level 3 机械化翻译验证**仍为 `GAP-V3-01` 的开放项**（[`TRUST_BOUNDARY.md`](../../../../../TRUST_BOUNDARY.md)）。
    - *必需系统缓解*：Wall 2（`gift-verifier` + 微内核）被设计为小型可审计验证工具（DO-330 TQL-5 / ISO 26262 TCL2–TCL3 缓解措施），用于独立检查源码、MemIR、SVD 与 SRP 性质。对于 DAL-A/ASIL-D 目标码，需将 Wall 2 检查与可复现构建（`--verify-repro`）、`UpqVm` 差分测试（`--verify-diff`）、在环目标（HIL/PIL）结构覆盖率（MC/DC）或经认证的下游 C/Rust 编译器工具链结合使用。
 3. **微架构 WCET 与流水线时序异常**：
    - *边界*：AARA/Calf `within CycleBudget(N)` 约束的是抽象 IR 操作与循环迭代次数；它不对多主控 SoC 上的分支预测器、乱序流水线、缓存驱逐冲突或总线争用建模。

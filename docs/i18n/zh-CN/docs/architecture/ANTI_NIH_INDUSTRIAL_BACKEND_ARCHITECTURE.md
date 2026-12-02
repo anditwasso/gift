@@ -4,7 +4,7 @@
 
 > 本文档记录跨三二进制工具链（`giftc`、`gift-verifier`、`gift-ops`）的 4 层轮子隔离（4-Tier Wheel Quarantine）与双轨反重复造轮子（Anti-NIH）后端设计。当前 Feature 解析状态见[编译器清单](../../../../../bin/giftc/Cargo.toml)与[代码生成清单](../../../../../crates/gift-codegen/Cargo.toml)。禁用某个包的默认 Feature 不会自动禁用其依赖边的默认 Feature，除非对应依赖边显式关闭。证书与差分校验覆盖范围见[信任边界](../../TRUST_BOUNDARY.md)。
 
-- **文档编号**：`GIFT-ARCH-DUAL-LANE-ANTI-NIH-2026` · **版本**：`v0.2.0`（4 层轮子隔离与双轨后端）
+- **文档编号**：`GIFT-ARCH-DUAL-LANE-ANTI-NIH-2026` · **设计基线**：`v0.2.0`（4 层轮子隔离与双轨后端）
 - **架构层级**：工程架构规范（`docs/architecture/`）
 - **规范性词汇**：RFC 2119 / RFC 8174（`MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY`）
 - **权威交叉引用**：

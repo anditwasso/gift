@@ -392,11 +392,11 @@ fn execute_infusion_order(
 
 ## 6. 诚实剩余风险边界
 
-依据 Gift 的证明层级诚实规则（[TRUST_BOUNDARY.md](../../TRUST_BOUNDARY.md)）与活跃工程缺口台账（[OPEN_GAPS.md](../../OPEN_GAPS.md)），域 D08 明确区分 Gift 今日已证明的能力、尚在进行中的工作以及任何编程语言或形式化验证器都无法消除的极限。
+本节记录基线验证结果、开放工程事项以及软件语言和核验器共有的限制。当前保证范围和验收条件见[信任边界](../../../../../TRUST_BOUNDARY.md)与[开放工程缺口](../../../../../OPEN_GAPS.md)。
 
-### 6.1 当前工具链与验证成熟度（`v0.2.0`）
+### 6.1 `v0.2.0` 的工具链与验证成熟度
 
-1. **完整源码到 Wall-2 VC 降级与 L3/T3 提取（`GAP-V3-01`）**：目前 Lean 4 形式化建立了 **Level 1 / T1** 抽象模型一致性与 **Level 2 / T0** 线常量一致性（`GFC3-v1`、`BackendBisimulation.lean`），`gift-verifier` 在展示程序上核验 `GFC3-v1` 头/摘要/步完整性。将任意临床 `always`/`keep`/`never` 契约全自动降级过 Gate 2–4 机器核验证书，以及编译器与验证器 Crate 的机械化 Rust-to-Lean 提取（**Level 3 / T3**），仍为开放工程交付项。
+1. **完整源码到 Wall-2 VC 降级与 L3/T3 提取（`GAP-V3-01`）**：该基线的 Lean 4 形式化建立了 **Level 1 / T1** 抽象模型一致性与 **Level 2 / T0** 线常量一致性（`GFC3-v1`、`BackendBisimulation.lean`），`gift-verifier` 在展示程序上核验 `GFC3-v1` 头/摘要/步完整性。将任意临床 `always`/`keep`/`never` 契约全自动降级过 Gate 2–4 机器核验证书，以及编译器与验证器 Crate 的机械化 Rust-to-Lean 提取（**Level 3 / T3**），仍为开放工程交付项。
 2. **硬件在环（HIL）与嵌入式目标执行（`GAP-V3-03`、`GAP-V1-01`）**：ARM64 与 RISC-V 64 发射器已在 Linux x86-64 宿主上完成结构核验；在 Class C 生产部署前，仍需在医疗级 Cortex-M / RISC-V / ARM64 目标上完成带实测最坏执行时间（WCET）与栈高水位的持续原生 HIL 执行。
 3. **生产审计持久化（`GAP-V3-04`）**：`GFTREC01` 定义了密码学帧格式与链校验，但耐久 WORM（一次写入多次读取）存储、基于 HSM 的 `GSP2` 快照密钥轮换以及实时 SIEM/OTLP 采集器尚需生产 Zone C 集成与运行确认（OQ）。
 

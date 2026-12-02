@@ -392,11 +392,11 @@ The matrix below maps high-severity clinical, privacy, interoperability, firmwar
 
 ## 6. Honest Residual Risk Boundary
 
-In accordance with Gift's proof-tier honesty rules ([TRUST_BOUNDARY.md](../../TRUST_BOUNDARY.md)) and active engineering ledger ([OPEN_GAPS.md](../../OPEN_GAPS.md)), Domain D08 explicitly distinguishes between what Gift proves today, what remains in progress, and what no programming language or formal verifier can eliminate.
+This section records baseline verification, open engineering work, and limits shared by software languages and verifiers. The [trust boundary](../../TRUST_BOUNDARY.md) and [open engineering gaps](../../OPEN_GAPS.md) describe current assurance and acceptance criteria.
 
-### 6.1 Current Toolchain and Verification Maturity (`v0.2.0`)
+### 6.1 Toolchain and Verification Maturity in `v0.2.0`
 
-1. **Full Source-to-Wall-2 VC Lowering and L3/T3 Extraction (`GAP-V3-01`)**: Today, Lean 4 formalizations establish **Level 1 / T1** abstract model consistency and **Level 2 / T0** wire-constant parity (`GFC3-v1`, `BackendBisimulation.lean`), and `gift-verifier` verifies `GFC3-v1` header/digest/step integrity across showcase programs. Full automated lowering of arbitrary clinical `always`/`keep`/`never` contracts through Gates 2–4 and mechanical Rust-to-Lean extraction (**Level 3 / T3**) of the compiler and verifier crates remain open engineering deliverables.
+1. **Full Source-to-Wall-2 VC Lowering and L3/T3 Extraction (`GAP-V3-01`)**: In this baseline, Lean 4 formalizations establish **Level 1 / T1** abstract model consistency and **Level 2 / T0** wire-constant parity (`GFC3-v1`, `BackendBisimulation.lean`), and `gift-verifier` verifies `GFC3-v1` header/digest/step integrity across showcase programs. Full automated lowering of arbitrary clinical `always`/`keep`/`never` contracts through Gates 2–4 and mechanical Rust-to-Lean extraction (**Level 3 / T3**) of the compiler and verifier crates remain open engineering deliverables.
 2. **Hardware-in-the-Loop (HIL) and Embedded Target Execution (`GAP-V3-03`, `GAP-V1-01`)**: ARM64 and RISC-V 64 emitters are verified structurally on Linux x86-64 hosts; continuous native HIL execution on medical-grade Cortex-M / RISC-V / ARM64 targets with measured worst-case execution time (WCET) and stack watermarks is required prior to Class C production deployment.
 3. **Production Audit Persistence (`GAP-V3-04`)**: While `GFTREC01` defines the cryptographic frame format and chain verification, durable WORM (Write-Once-Read-Many) storage, HSM-backed key rotation for `GSP2` snapshots, and live SIEM/OTLP collectors require production Zone C integration and operational qualification (OQ).
 

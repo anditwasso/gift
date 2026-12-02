@@ -133,7 +133,7 @@ Track the assurance tier accurately in release manifests (see [`TRUST_BOUNDARY.m
 | **`T0_UNPROVED`** | Unverified or trust-annotated code (e.g., `ZoneC-UnsafeFFI` adapters). |
 | **`T1_RUNTIME_CHECKED`** | Exercised via unit/property/simulation tests and runtime assertions (`core_domain` checked arithmetic). |
 | **`T2_WALL2_CERTIFIED`** | Independently attested by `gift-verifier` (`GFC3-v1` + Wall 2 micro-kernels) with hash-bound artifact receipts. |
-| **`T3_LEAN4_EXTRACTED`** | Mechanized end-to-end Lean 4 extraction/refinement from source to emitted code (planned; not claimed in `v0.2.0`). |
+| **`T3_LEAN4_EXTRACTED`** | Mechanized end-to-end Lean 4 extraction/refinement from source to emitted code (open work under [`GAP-V3-01`](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)). |
 
 Because `giftc` orders symbols deterministically (`BTreeMap`/`BTreeSet`) and embeds no timestamps in generated Rust-0 files, `diff -ru` is byte-for-byte stable across machines.
 

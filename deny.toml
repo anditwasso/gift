@@ -27,6 +27,8 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Local path dependencies are fixed by the release commit. Registry dependencies require a version bound.
+allow-wildcard-paths = true
 highlight = "all"
 
 [sources]

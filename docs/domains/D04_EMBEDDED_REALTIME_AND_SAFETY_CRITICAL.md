@@ -2,7 +2,7 @@
 
 # Domain Architecture Specification: Embedded, Real-Time, Automotive, Aerospace, and Robotics (Safety-Critical)
 
-> **Status**: Normative Domain Architecture Blueprint (`Gift Core v1.0` / Workspace `v0.2.0`)
+> **Status**: Normative Domain Architecture Blueprint (`Gift Core v1.0` / Design baseline `v0.2.0`)
 > **Surface Budget**: `+0` global keywords (strictly within the frozen 21-word LL(1) grammar in [`llms-spec.txt`](../../llms-spec.txt))
 > **Wall 2 TCB Budget**: `+0` new Wall 2 crates and `+0` SLOC bloat (reuses existing `#![no_std]` `#![forbid(unsafe_code)]` micro-kernels in `tcb/`)
 > **Assurance Honesty**: Distinguishes explicitly between Level 1 Lean 4 abstract models, Level 2 Wall 2 artifact checks (`GFC3-v1`), and unplanned Level 3 certified machine-code refinement ([`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md))
@@ -347,7 +347,7 @@ fn run_control_cycle(
 
 Every safety-critical hazard is gated by an air-gapped, zero-dependency, `#![no_std]` `#![forbid(unsafe_code)]` Wall 2 micro-kernel and aggregated fail-closed by `gift-verdict-mux`.
 
-| Hazard Class | Gift Primitive / Pass | Wall 2 Micro-Kernel (`MkId` / Ceiling) | Fail-Closed Rejection Conditions | Evidence Level (`v0.2.0`) | Target Standard Mapping |
+| Hazard Class | Gift Primitive / Pass | Wall 2 Micro-Kernel (`MkId` / Ceiling) | Fail-Closed Rejection Conditions | Evidence Level in `v0.2.0` | Target Standard Mapping |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Heap Alloc, Panic, `unsafe`, Unguarded Div, Unbounded Loop** | Zone A purity + well-founded termination | `gift-mk-src-za` (Bit 1, `<= 450` SLOC) | `ForbiddenHeapAlloc`, `ForbiddenUnsafe`, `ForbiddenPanickingOrUnguardedDiv`, `ForbiddenIoOrNetEffect`, `UnboundedLoopWithoutMeasure`, `NonDecreasingMeasure` | **L2** (independent raw-source scan + SHA-256 commit) | ISO 26262-6 Table 1/6; DO-178C 6.3.4; IEC 61508-3 Table A.3 |
 | **Stack Overflow, DMA Aliasing, Linear Lease Leak, Hidden `CowClone`** | MVS-2A `BufLease` (`q = 1`), `never: CowClone`, 16 KiB frame cap | `gift-mk-memir` (Bit 2, `<= 450` SLOC) | `StackFrameExceedsBound`, `TamperedStackFrameBound`, `RecursiveCallCycle`, `LinearResourceLeak`, `LinearResourceDoubleUse`, `MutableAliasing`, `ReuseTokenMismatch`, `ForbiddenCowFallback` | **L2** (independent call-graph stack recomputation + linear path check) | ISO 26262-6 Clause 8/9 (Memory & FFI); DO-178C 6.3.4f (Resource usage) |
@@ -364,7 +364,7 @@ Formal verification and Wall 2 micro-kernels eliminate entire classes of softwar
    - *Boundary*: Software proofs assume faithful ISA execution and bit-stable memory. Alpha particles, neutrons, EMI, voltage brownouts, and Rowhammer can flip SRAM, Flash, or CPU pipeline registers regardless of Zone A proofs.
    - *Required System Mitigation*: Deploy ECC-protected SRAM/Flash, dual-core lockstep MCUs (e.g., ARM Cortex-R52, Infineon AURIX TriCore) or Triple Modular Redundancy (TMR) for DAL-A/ASIL-D, independent external voltage/clock supervisors, and hardware-latched fail-safe relays triggered by an independent WWDG.
 2. **Compiler, Linker, and Assembler Qualification (DO-330 / ISO 26262-8 Clause 11)**:
-   - *Boundary*: Wall 1 (`giftc`, Cranelift, or `rustc`/LLVM when using `--target rust0` / `giftc eject`) is untrusted for TQL-1 code-generation credit. Level 3 mechanical translation validation from `.gift` source semantics to target machine instructions is **not claimed in `v0.2.0`** ([`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md)).
+   - *Boundary*: Wall 1 (`giftc`, Cranelift, or `rustc`/LLVM when using `--target rust0` / `giftc eject`) is untrusted for TQL-1 code-generation credit. Level 3 mechanical translation validation from `.gift` source semantics to target machine instructions is **open under `GAP-V3-01`** ([`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md)).
    - *Required System Mitigation*: Wall 2 (`gift-verifier` + micro-kernels) is structured as a small, auditable verification tool (DO-330 TQL-5 / ISO 26262 TCL2–TCL3 mitigation) to independently check source, MemIR, SVD, and SRP properties. For DAL-A/ASIL-D object code, combine Wall 2 checks with reproducible builds (`--verify-repro`), `UpqVm` differential testing (`--verify-diff`), target-in-the-loop (HIL/PIL) structural coverage (MC/DC), or a qualified downstream C/Rust compiler toolchain.
 3. **Microarchitectural WCET and Pipeline Timing Anomalies**:
    - *Boundary*: AARA/Calf `within CycleBudget(N)` bounds abstract IR operations and loop iterations; it does not model branch predictors, out-of-order pipelines, cache eviction conflicts, or bus contention on multi-master SoCs.

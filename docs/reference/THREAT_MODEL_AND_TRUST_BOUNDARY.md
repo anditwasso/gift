@@ -102,7 +102,7 @@ flowchart TB
    - `gift-mk-mpk-x86` **MUST** scan `.text` for rogue `SYSCALL (0F 05)`, `SYSENTER (0F 34)`, `INT (CD xx)`, and `WRMSR (0F 30)`, and enforce an exact 26-byte `ENDBR64 .. WRPKRU .. RDPKRU .. CMP(imm != 0) .. JNE -> UD2` trampoline (paired with host `seccomp-bpf` blocking `pkey_mprotect`/`rt_sigreturn` PKRU tampering).
    - `gift-mk-mach-wasm` **MUST** reject unbounded linear memories (`maximum: None`), reject non-deterministic `f32`/`f64` opcodes when `forbid_floats = true`, and validate control-stack depth (`<= 64`) and operand-stack balance (`<= 256`).
    - `gift-mk-crypto-ct` **MUST** decode real `.text.gift_ct` machine bytes into a basic-block CFG, track both register and stack-slot taint bitmaps via worklist fixpoint iteration, and enforce interprocedural `secret_param_mask` contracts.
-4. **Honest Assurance Disclosure**: In `v0.2.0`, `gift-verifier --verify-gfc3` executes Gate 1 against `GFC3-v1` certificates; full end-to-end wiring of Gates 2–4 from `giftc` and `L2.5`/`L3` mechanical Rust extraction remain explicitly tracked in `OPEN_GAPS.md` and are never overstated.
+4. **Honest Assurance Disclosure**: `gift-verifier --verify-gfc3` executes Gate 1 against `GFC3-v1` certificates; full end-to-end wiring of Gates 2–4 from `giftc` and `L2.5`/`L3` mechanical Rust extraction remain explicitly tracked in `OPEN_GAPS.md` and are never overstated.
 
 ---
 
@@ -142,7 +142,7 @@ To maintain audit honesty, Gift explicitly declares the following threat classes
 1. **Physical & Microarchitectural Side Channels**: Power analysis (SPA/DPA), electromagnetic emanations, fault injection (voltage/clock glitching, Rowhammer), and microarchitectural transient execution (Spectre v1/v2/v4, Meltdown, MDS, LVI) are not mitigated by Gift's software constant-time model.
 2. **Compromised Host OS Kernel or Hypervisor**: If the host OS kernel, root user, or hypervisor is compromised, `mlock`, `MADV_DONTDUMP`, `openat2`, `seccomp-bpf`, and `PR_SET_DUMPABLE` cannot protect process memory or capability isolation.
 3. **Unchecked Zone C Foreign Code**: Bugs, memory corruption, or data races occurring *inside* external C/C++/Rust libraries invoked across Zone C FFI cannot be prevented by Gift's type system; Gift confines its guarantee to the `gift-ffi-bridge` boundary (authorization, secret-slot isolation, and panic containment).
-4. **End-to-End Certified Compilation (`T3` / `L3`) in `v0.2.0`**: Gift does not currently claim machine-checked semantic refinement from `.gift` source through `rustc`/Cranelift/LLVM to target machine code.
+4. **End-to-End Certified Compilation (`T3` / `L3`)**: Gift does not currently claim machine-checked semantic refinement from `.gift` source through `rustc`/Cranelift/LLVM to target machine code.
 5. **Maliciously Accepted Capability Grants**: If an operator explicitly grants a package broad filesystem or network capabilities in `gift.toml` or runs `install.sh --insecure-skip-verify`, Gift enforces the granted policy faithfully and does not second-guess operator intent.
 
 ---

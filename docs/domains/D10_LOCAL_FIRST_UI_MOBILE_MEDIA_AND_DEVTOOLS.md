@@ -5,7 +5,7 @@
 | Metadata | Specification Value |
 | :--- | :--- |
 | **Document ID** | `GIFT-DOMAIN-D10-2026` |
-| **Language Alignment** | Gift Core v1.0 (Frozen 21-Keyword LL(1) Surface, `v0.2.0` 27-Crate Workspace) |
+| **Language Alignment** | Gift Core v1.0 (Frozen 21-Keyword LL(1) Surface) |
 | **Status** | Normative Domain Architecture Specification |
 | **Surface & TCB Budget** | `+0` Global Keywords · `+0` Wall 2 TCB SLOC (reuses `gift-tcb-core`, `gift-mk-mach-wasm`, `gift-mk-epoch-lens`, `gift-mk-memir`, `gift-mk-src-za`) |
 | **Normative Conventions** | `MUST`, `MUST NOT`, `SHALL`, `SHOULD`, `MAY` per RFC 2119 and RFC 8174 |
@@ -356,7 +356,7 @@ All budgets below align with existing compiler constants (`crates/gift-codegen/s
 
 In strict compliance with Gift's proof-tier honesty policy (`TRUST_BOUNDARY.md` and `OPEN_GAPS.md`), Domain D10 separates currently verified mechanisms, active engineering gaps, and irreducible mathematical or physical limits.
 
-### 6.1 Active Engineering Boundaries (`v0.2.0` to `v1.0`)
+### 6.1 Open Engineering Work Before `v1.0`
 
 - **Full Contract VC Lowering and Level 3 Extraction (`GAP-V3-01`)**: Wall 2 (`gift-tcb-core`, 12 `tcb/gift-mk-*` microkernels, `gift-verdict-mux`) and `gift-verifier` are operational with zero external dependencies and automated T0 wire-constant parity against Lean 4, but lowering arbitrary `.gift` `always`/`keep`/`never` CRDT and viewport contracts into full Gate 2–4 machine-checked certificates—and mechanical Level 3 Rust-to-Lean extraction—remains in progress.
 - **Native Mobile, Desktop, and Live Browser Execution (`GAP-V3-03`, `GAP-V1-01`)**: `wasm_emit.rs`, `aarch64-macho64`, `aarch64-elf64`, and `pe64` codegen lanes are structurally verified on Linux x86-64 hosts, whereas continuous native execution on macOS ARM64, Windows x86-64, iOS/Android hardware, and live browser engines (real DOM/WIT round-trip acceptance) remains open prior to `v1.0`.

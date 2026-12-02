@@ -142,7 +142,7 @@ The eight pairs below illustrate concrete upgrades from legacy patterns to norma
 
 **After:**
 ```markdown
-## Architecture & Verification Scope (`v0.2.0`)
+## Architecture & Verification Scope
 
 - **Formal Assurance Boundary** (counts synchronized via `docs/generated/SYSTEM_SNAPSHOT.md`):
   - **T1 (Abstract Mechanized Models)**: Lean 4.36.0 modules verified by `lake exe axiom-check`

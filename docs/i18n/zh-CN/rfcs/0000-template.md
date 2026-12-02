@@ -35,7 +35,7 @@
 
 > **强制门禁 1** — 参考：[`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../spec/00_CONSTITUTION_AND_BOUNDARIES.md)、[`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md)、[`spec/machine/grammar_21word.ebnf`](../../../../spec/machine/grammar_21word.ebnf)。
 
-| 指标 | 当前基线（`v0.2.0`） | 拟议增量 | 变更后总计 |
+| 指标 | 基线（注明修订版本） | 拟议增量 | 变更后总计 |
 | :--- | :--- | :--- | :--- |
 | 全局保留关键字 | `17` | `+0` | `17` |
 | 上下文关键字 | `2`（`in`、`by`） | `+0` | `2` |

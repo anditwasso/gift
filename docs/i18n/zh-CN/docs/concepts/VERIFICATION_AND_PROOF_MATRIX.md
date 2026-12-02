@@ -25,7 +25,7 @@ Gift 在四个互斥的证据层级之间执行严格隔离（[`PROFESSIONALISM_
 | **`T0`** | **常量 / 模式一致性** | 自动逐字节交叉检查 Rust TCB crate 与 Lean/JSON 之间的线协议常量、操作码、位掩码与域分离标签。 | 不证明可执行验证器逻辑的语义精化或翻译验证。 |
 | **`T1`** | **抽象机械化模型** | 针对抽象语言、IR、区域（`ZoneA`/`ZoneB`/`ZoneC`/`PolyZone`）与协议模型的机器校验 Lean 4 证明（`0 sorry`、`0` 自定义公理）。 | 仅确立抽象设计一致性，不证明 Rust 实现无缺陷。 |
 | **`T2`** | **独立证书校验** | 每次编译导出的 `GFC3-v1` 证书由气隙隔离的 Wall 2（`gift-verifier`）独立验证，辅以 `UpqVm` 差分预言机与 `PCT-d` 确定性仿真测试。 | 可靠性以 Wall 2 内核实现及显式威胁模型边界为前提。 |
-| **`T3`** | **经认证的实现精化** | 机械化 Rust-to-Lean 提取（如 Charon/Aeneas）或将可执行 Rust/机器码链接到源语义的机器校验端到端精化。 | **`v0.2.0` 中不宣称**；作为未决工作追踪于 [`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md)。 |
+| **`T3`** | **经认证的实现精化** | 机械化 Rust-to-Lean 提取（如 Charon/Aeneas）或将可执行 Rust/机器码链接到源语义的机器校验端到端精化。 | **未决工作**，追踪于 [`OPEN_GAPS.md`](../../../../../OPEN_GAPS.md)。 |
 
 **双调节器可观测性保证**：生产源码隐藏机械降级细节（Perceus 复用、位宽收窄、CPS 栈帧、CALM 屏障），而审计与训练管线在不削弱 `Secret<T>`（`CryptoSecret`）或 `PrivacyPhi` 机密性边界的前提下，消费以 `GFTSPAN1` 锚定的确定性 `gift.causal_quadruple.v1` 导出（`giftc inspect --export-causal-quadruple`）及 LSP/MCP 投影。
 

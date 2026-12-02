@@ -327,9 +327,9 @@ fn apply_zset_delta(current_sum: I64, d: ZSetDelta) -> I64? {
 
 ## 6. Verification and Reproducibility Matrix
 
-In accordance with `TRUST_BOUNDARY.md` and `OPEN_GAPS.md`, Gift separates what is mechanically verified in the current `v0.2.0` repository from planned `v0.3 -> v1.0` deliverables and distinguishes formal proof tiers (L1/T1 abstract Lean 4 models, L2/T0 wire/artifact checkers and constant parity, L3/T3 planned mechanical Rust-to-Lean extraction).
+This table records the `v0.2.0` baseline, including the formal proof tiers used at that revision (L1/T1 abstract Lean 4 models, L2/T0 wire/artifact checkers and constant parity, L3/T3 planned mechanical Rust-to-Lean extraction). For current evidence and delivery status, see the [trust boundary](../../TRUST_BOUNDARY.md) and [open engineering gaps](../../OPEN_GAPS.md).
 
-| Sub-Domain Capability | Verification Mechanism | Evidence Level | Current `v0.2.0` Repo Status | Reproducibility Guarantee |
+| Sub-Domain Capability | Verification Mechanism | Evidence Level | Recorded `v0.2.0` Repository Status | Reproducibility Guarantee |
 | :--- | :--- | :---: | :--- | :--- |
 | **SI Dimensional Algebra (`std.unit`)** | `always`/`keep` linear exponent checks (`SiDim`, `Quantity`) | `Proven` (Zone A) | Implemented in `std/core/unit.gift`; full VC lowering tracked under `GAP-V3-01` | Bit-exact across all targets (integer $\mathbb{Z}^7$ exponents) |
 | **Deterministic Float (`TotalF64` / `CORE-MATH`)** | IEEE 754-2019 RNE + Canonical qNaN + `gift-libm` ($\le 0.5\text{ ULP}$) | `Proven` (spec) / `Dst` (cross-target) | Specified in `spec/02`; scalar/non-`I64` backend parity tracked in `OPEN_GAPS.md` | Bit-exact across x86-64, AArch64, RV64, Wasm32 in Zone A |

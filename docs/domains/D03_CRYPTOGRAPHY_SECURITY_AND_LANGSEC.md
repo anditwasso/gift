@@ -2,7 +2,7 @@
 
 # Domain D03: Cryptography, Security, LangSec, Post-Quantum & Privacy Compliance
 
-> **Normative Domain Architecture Specification** — Reconciled against Gift `v0.2.0` (`Clean Spec v1.0`), the frozen **21-keyword** LL(1) surface grammar (`crates/gift-syntax`), the **Gift Workspace Dual-Wall** topology (`ARCHITECTURE.md`, `TRUST_BOUNDARY.md`), the isolated **Wall 2 TCB** micro-kernels (`tcb/gift-mk-crypto-ct`, `tcb/gift-mk-mpk-x86`, `tcb/gift-mk-memir`, `tcb/gift-mk-src-za`, `tcb/gift-verdict-mux`), the runtime (`crates/gift-runtime`), and operations core (`crates/gift-ops-core`). This specification introduces **zero new global keywords** and **zero new Wall 2 crates or external dependencies**.
+> **Normative Domain Architecture Specification.** The design baseline is Gift `v0.2.0` (`Clean Spec v1.0`). It uses the frozen **21-keyword** LL(1) surface grammar (`crates/gift-syntax`), the **Gift Workspace Dual-Wall** topology (`ARCHITECTURE.md`, `TRUST_BOUNDARY.md`), the isolated **Wall 2 TCB** micro-kernels (`tcb/gift-mk-crypto-ct`, `tcb/gift-mk-mpk-x86`, `tcb/gift-mk-memir`, `tcb/gift-mk-src-za`, `tcb/gift-verdict-mux`), the runtime (`crates/gift-runtime`), and operations core (`crates/gift-ops-core`). This specification introduces **zero new global keywords** and **zero new Wall 2 crates or external dependencies**.
 
 ## 1. Domain Scope & MECE Sub-Domain Decomposition
 
@@ -308,7 +308,7 @@ fn apply_shred_tombstone(state: SubjectKeyState) -> SubjectKeyState {
 
 Every threat class in Domain D03 maps to a concrete enforcement boundary, fail-closed rejection code, and honest assurance tier (`L1/T1` Lean abstract model, `L2/T0` Wall 2 verifier / wire parity, or `L3/T3` planned mechanical Rust extraction).
 
-| Threat Class | Concrete Attack Vector | Enforcing Component (Wall / Zone) | Fail-Closed Rejection / Diagnostic | Evidence Tier (`v0.2.0`) |
+| Threat Class | Concrete Attack Vector | Enforcing Component (Wall / Zone) | Fail-Closed Rejection / Diagnostic | Evidence Tier in `v0.2.0` |
 | :--- | :--- | :--- | :--- | :--- |
 | **Timing & Cache Side Channel (PC Model)** | Secret-dependent `when` branch, lookup-table index, or `Div`/`Rem`/`Fdiv` on secret word | Wall 2 `gift-mk-crypto-ct` (`MK_ID = 12`, `G-CT-2`) + Gate 0 `ct_abi_taint_sha256` | `SecretTaintedBranch`, `SecretTaintedMemAddr`, `SecretVarLatencyOp` | `L2/T0` micro-kernel + `BINSEC/Rel` CI gate |
 | **CT Callee Escape / Indirect Dispatch** | Calling a non-CT helper, dynamic dispatch, or host `port` from `.text.gift_ct` | Wall 2 `gift-mk-crypto-ct` (`G-CT-4`) | `NonCtCallee`, `SecretArgMismatch`, `IndirectOrPortDispatch` | `L2/T0` micro-kernel |
@@ -325,9 +325,9 @@ Every threat class in Domain D03 maps to a concrete enforcement boundary, fail-c
 
 ## 6. Honest Residual Risk Boundary
 
-In accordance with Gift's proof-tier honesty discipline (`TRUST_BOUNDARY.md`, `OPEN_GAPS.md`), Domain D03 explicitly separates what is verified today, what remains in active engineering, and what is impossible for any software language or verifier to guarantee.
+This section records baseline verification, open engineering work, and limits shared by software languages and verifiers. The [trust boundary](../../TRUST_BOUNDARY.md) and [open engineering gaps](../../OPEN_GAPS.md) describe current assurance and acceptance criteria.
 
-### 6.1 Verified Today (`v0.2.0`)
+### 6.1 Verified in the `v0.2.0` Baseline
 
 1. **Isolated Wall 2 Micro-Kernels**: `gift-mk-crypto-ct`, `gift-mk-mpk-x86`, `gift-mk-memir`, `gift-mk-src-za`, `gift-tcb-core`, and `gift-verdict-mux` compile cleanly as `#![no_std]`, `#![forbid(unsafe_code)]`, zero-external-dependency crates with unit tests and automated **T0** wire-constant parity against Lean 4 (`0 sorry`, `0` custom axioms).
 2. **Runtime Isolation Primitives**: `SecretArena` (anti-DSE zeroization + CT-reader quiesce barrier), `OsIoHost` (5-bit fail-closed `OsCapabilities`, SSRF `NetHostPolicy`, canonical symlink-safe filesystem sandboxing), and `gift-ops-core` (6-way DDC checker, GDPR PITR tombstone verifier, CycloneDX/SPDX SBOM generators) are implemented under `#![forbid(unsafe_code)]`.

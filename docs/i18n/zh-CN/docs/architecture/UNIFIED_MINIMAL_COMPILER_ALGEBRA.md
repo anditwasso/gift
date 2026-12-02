@@ -31,7 +31,7 @@
    - **`T1`（抽象模型）**：抽象 IR/演算模型上的机械化 Lean 4 证明（实时数量与 `0 sorry` 状态见 [`THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）。
    - **`T2`（核验器 / 差分预言机）**：独立 Wall-2 证书核验与 `--verify-diff` 验证；范围与当前证据追踪于[信任边界](../../../../../TRUST_BOUNDARY.md)。
    - **`T2.5`（交叉提取 TCB 等价性）**：机械化 Lean 到 Rust 的 TCB 常量与谓词对应（`TcbRustEquivalence.lean`）。
-   - **`T3`（认证编译器端到端双模拟）**：从源码 AST 到输出机器字节的机检端到端等价性（CompCert/CakeML 标准）——**`v0.2.0` 中尚未宣称**。
+   - **`T3`（认证编译器端到端双模拟）**：从源码 AST 到输出机器字节的机检端到端等价性（CompCert/CakeML 标准）——**在当前保证模型中仍为开放项**。[开放工程缺口](../../../../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)。
    - **宪章铁律**：严禁将 `T1` 抽象模型或 `T2` 差分检查包装为 `T3` 认证编译器双模拟。
 
 ## 1. 实现的代数视图

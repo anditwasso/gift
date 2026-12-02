@@ -1,8 +1,8 @@
 > **语言**: [English](../../../../architecture/MULTI_TARGET_CODEGEN_STANDARD.md) | **简体中文**
 
-# Gift v0.2.0 多目标代码生成质量规范（`MULTI_TARGET_CODEGEN_STANDARD`）
+# Gift 多目标代码生成质量规范（`MULTI_TARGET_CODEGEN_STANDARD`）
 
-- **文档编号**：`GIFT-ARCH-MULTI-TARGET-CODEGEN-STD-2026` · **版本 `v0.2.0`**
+- **文档编号**：`GIFT-ARCH-MULTI-TARGET-CODEGEN-STD-2026` · **设计基线**：`v0.2.0`
 - **架构范围**：面向[当前工作区](../generated/SYSTEM_SNAPSHOT.md#workspace-topology)中三二进制工具链（`giftc`、`gift-verifier`、`gift-ops`）与四层轮子隔离体系（[`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](../../../../architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md)）的多目标代码生成设计。[工具链配置文件](../../../../reference/TOOLCHAIN.md)定义包特性，[信任边界](../../../../../TRUST_BOUNDARY.md)定义输出产物的统一 `T0`–`T3` 保证层级，[`SECURITY_AND_THREAT_MODEL.md`](../../../../reference/SECURITY_AND_THREAT_MODEL.md) 定义 6 层运行时纵深防御栈，[`docs/domains/README.md`](../../../../domains/README.md) 在零新增全局关键字的前提下将全部十大计算行业（`D01`–`D10`）映射至上述目标。
 - **规范用语**：遵循 RFC 2119 / RFC 8174（`MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY`）。
 - **范围与诚实轴**：下文列出的每一处 crate 路径、类型名称、常量、算法及 Wall-2 独立可信计算基（TCB）微内核均锚定于当前 27-crate 活体工作区树（规划中的扩展均在行内明确标注；不虚构运行时基准数据）。

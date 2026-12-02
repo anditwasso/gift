@@ -5,7 +5,7 @@
 | 元数据 | 规范值 |
 | :--- | :--- |
 | **文档编号** | `GIFT-DOMAIN-D10-2026` |
-| **语言对齐** | Gift Core v1.0（冻结 21 关键字 LL(1) 表层、`v0.2.0` 27-Crate 工作区） |
+| **语言对齐** | Gift Core v1.0（冻结 21 关键字 LL(1) 表层） |
 | **状态** | 规范性域架构说明书 |
 | **表层与 TCB 预算** | `+0` 全局关键字 · `+0` Wall-2 TCB SLOC（复用 `gift-tcb-core`、`gift-mk-mach-wasm`、`gift-mk-epoch-lens`、`gift-mk-memir`、`gift-mk-src-za`） |
 | **规范性约定** | `MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY` 依 RFC 2119 与 RFC 8174 解释 |
@@ -356,7 +356,7 @@ fn sync_and_checkpoint_frame(
 
 严格遵循 Gift 的证明层级诚实策略（`TRUST_BOUNDARY.md` 与 `OPEN_GAPS.md`），域 D10 清晰区分当前已核验机制、活跃工程缺口以及不可约的数学或物理极限。
 
-### 6.1 活跃工程边界（`v0.2.0` 至 `v1.0`）
+### 6.1 `v1.0` 前的开放工程事项
 
 - **完整契约 VC 降级与 Level 3 提取（`GAP-V3-01`）**：Wall-2（`gift-tcb-core`、12 个 `tcb/gift-mk-*` 微内核、`gift-verdict-mux`）与 `gift-verifier` 已零外部依赖运行且与 Lean 4 保持自动化 T0 线常量一致，但将任意 `.gift` `always`/`keep`/`never` CRDT 与视口契约降级为完整 Gate 2–4 机器核验证书以及机械化 Level 3 Rust-to-Lean 提取仍在推进中。
 - **原生移动、桌面与活体浏览器执行（`GAP-V3-03`、`GAP-V1-01`）**：`wasm_emit.rs`、`aarch64-macho64`、`aarch64-elf64` 与 `pe64` 代码生成通道已在 Linux x86-64 宿主上完成结构核验，而在 macOS ARM64、Windows x86-64、iOS/Android 硬件及真实浏览器引擎上的持续原生执行（真实 DOM/WIT 往返验收）仍须在 `v1.0` 前闭合。

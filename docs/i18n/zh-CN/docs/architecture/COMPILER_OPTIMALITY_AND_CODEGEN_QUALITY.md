@@ -31,7 +31,7 @@ The [Rust-0 evidence boundary](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evide
 
 ## 3. 4 层生态轮子隔离边界与 Zone C 21/21 弹射矩阵
 
-> **Critical Distinction (`v0.2.0`)**: 必须严格区分以下四层隔离面——
+> **隔离层级**: 必须严格区分以下四层隔离面——
 > 1. **Tier 0（Wall 2 TCB）**：严格 `0` 外部依赖、`#![no_std]` 库、`#![forbid(unsafe_code)]`、`0` 内联 `src/` 测试（[信任边界](../../TRUST_BOUNDARY.md)）。
 > 2. **Tier 1 / Tier 2（Wall 1 编译器与工具链）**：Direct-IR 无外部依赖引导通道（Tier 1）与默认启用的工业级编译/LSP/Ops 轮子（Tier 2），依赖闭包见[工具链配置](../reference/TOOLCHAIN.md)。
 > 3. **Tier 3（弹射目标工程的 Zone C 生态，`giftc eject` 效应裁剪轮子注入）**：[`crates/gift-codegen/src/sota_wheels_synth.rs`](../../../../../crates/gift-codegen/src/sota_wheels_synth.rs) 在生成用户的三区 Rust 工作区 `host_runtime/Cargo.toml` 时，按源码实际使用到的效应类别从下表 `21/21` 矩阵按需裁剪注入外部轮子（绝不会泄露到 `core_domain` Zone A 或 Gift 的 Wall 2 TCB）。

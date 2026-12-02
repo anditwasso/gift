@@ -454,7 +454,7 @@ fn commit_and_dispatch_fx(
 
 Gift 在 Wall 1（非可信编译器与确定性求解器）与 Wall 2（跨 `gift-tcb-core`、`gift-verdict-mux`、`gift-verifier` 与 `12` 个领域微内核的隔离验证器，强制执行 Wall-2 硬安全不变量：`0` 外部依赖、全部 14 个库 crate 为 `#![no_std]`、`#![forbid(unsafe_code)]`、`0` 内联测试、零任意 LOC/SLOC 上限）之间保持严格隔离。本规范中的所有金融不变量均归约至既有 Wall 2 数学原语（`0b011 FARKAS_I256`、`0b111 RES_CONS`、`0b100 ANTI_TAUT`、`0b001 EQ_CHAIN`、`0b010 ADT_RULE`），**零**新增 Wall 2 crate 或 SLOC。
 
-| 金融属性 | 分区 | Wall 1 求解器层级 | Wall 2 微内核 / 原语 | 当前 `v0.2.0` 保障 | 目标 `v1.0` 保障 |
+| 金融属性 | 分区 | Wall 1 求解器层级 | Wall 2 微内核 / 原语 | `v0.2.0` 已记录的保障 | 目标 `v1.0` 保障 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
 | **复式零和守恒**（`base_zero_sum`、`quote_zero_sum`） | Zone A | Tier 1 进程内（`QF_IDL` / Octagon $W_{\max}=16$） | `gift-tcb-core`（`FARKAS_I256`、`RES_CONS`、`ANTI_TAUT`）+ `gift-mk-src-za` | **Level 1 / T1** Lean 抽象模型 + **Gate 1** `GFC3-v1` 承诺校验（`GAP-V3-01` 追踪完整 VC 降级） | **Level 2** 完整 SMT-to-`GFC3-v1` 消解（`Proven`）+ **Level 3 / T3** 提取验证器 |
 | **非负余额与 CALM 分片配额守恒** | Zone A | Tier 1 进程内（`QF_IDL` / Octagon） | `gift-tcb-core`（`FARKAS_I256`、`RES_CONS`）+ `gift-mk-memir`（零 `CowClone`） | **Level 1 / T1** Lean 模型 + `UpqVm` 差分检查 | **Level 2**（`Proven`）覆盖 Gates 0–3 |
@@ -477,8 +477,8 @@ Gift 在 Wall 1（非可信编译器与确定性求解器）与 Wall 2（跨 `gi
    - 在网络分区下，强一致（`Serializable`）账本提交与跨分片托管再平衡会牺牲可用性以保全守恒（CAP）。反之，CALM 本地分片预留仅在各分片预分配的 `local_quota_minor` 范围内于分区期间保持可用。对于归类为 `OpaqueFailClosed` 的外部支付通道，在途网络超时无法仅靠软件消解（两军问题），**必须**停机进入 `AmbiguousHalt` 隔离区，直至银行对账单对账或人工确认裁定投递状态。
 4. **硬件、存储引擎与供应链 TCB（`Law 4` / `HB-03`、`HB-06`、`HB-08`）**：
    - Wall 2 保证不延伸至 DRAM 比特翻转、PostgreSQL 或 TigerBeetle 内部静默存储损坏、被攻破的 HSM 固件、OS 内核缺陷，或超出 `.text.gift_ct` 程序计数器模型的微架构瞬态执行侧信道（如 Spectre）。生产部署**必须**将 Gift 的 `GFCBOR1` 校验和与可复现构建同 ECC 内存、经认证的数据库复制、硬件安全模块（HSM）以及 CPU 数据无关定时指令（`FEAT_DIT` / `DOITM` / `Zkt`）结合使用。
-5. **当前 `v0.2.0` 实现边界**：
-   - 如 `OPEN_GAPS.md` 所追踪，跨 Gates 2–4 的完整源码契约 VC 降级（`GAP-V3-01`）、`gift-ops` 的实时持久化后端（`GAP-V3-04`），以及可执行编译器与验证器 crate 的机械化 Level 3 / T3 Rust-to-Lean 提取均属于正在推进的工程里程碑，而非当前 `v0.2.0` 已完成的保证。在 `GAP-V3-01` 闭合前，基于 `v0.2.0` 的生产金融部署**必须**将 Wall 2 Gate 1 校验视为承诺验证，并与 `UpqVm` 差分测试及 `Dst` 仿真配合使用。
+5. **`v0.2.0` 基线的实现边界**：
+   - 如 `OPEN_GAPS.md` 所追踪，跨 Gates 2–4 的完整源码契约 VC 降级（`GAP-V3-01`）、`gift-ops` 的实时持久化后端（`GAP-V3-04`），以及可执行编译器与验证器 crate 的机械化 Level 3 / T3 Rust-to-Lean 提取均属于正在推进的工程里程碑，而非`v0.2.0` 已完成的保证。在 `GAP-V3-01` 闭合前，基于 `v0.2.0` 的生产金融部署**必须**将 Wall 2 Gate 1 校验视为承诺验证，并与 `UpqVm` 差分测试及 `Dst` 仿真配合使用。当前签出版本的范围见[信任边界](../../../../../TRUST_BOUNDARY.md)和[开放工程缺口](../../../../../OPEN_GAPS.md)。
 
 ## 交叉引用与架构锚点
 

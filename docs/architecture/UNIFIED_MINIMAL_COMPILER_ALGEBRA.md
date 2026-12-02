@@ -31,7 +31,7 @@ The following model separates resources, numerical constraints, effects, epochs,
    - **`T1` (Abstract Model):** Mechanized Lean 4 proofs over abstract IR/calculus models (live counts and `0 sorry` status in [`THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)).
    - **`T2` (Checker / Differential Oracle):** Independent Wall 2 certificate checking and `--verify-diff` verification; scope and current evidence are tracked at the [trust boundary](../../TRUST_BOUNDARY.md).
    - **`T2.5` (Cross-Extracted TCB Equivalence):** Mechanical Lean-to-Rust TCB constant and predicate correspondence (`TcbRustEquivalence.lean`).
-   - **`T3` (Certified Compiler End-to-End Bisimulation):** Machine-checked end-to-end equivalence from source AST to emitted machine bytes (CompCert/CakeML bar) — **not yet claimed in `v0.2.0`**.
+   - **`T3` (Certified Compiler End-to-End Bisimulation):** Machine-checked end-to-end equivalence from source AST to emitted machine bytes (CompCert/CakeML bar) — **open in the current assurance model**. [Open engineering gaps](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
    - **Constitutional Rule:** NEVER package `T1` abstract models or `T2` differential checks as `T3` certified-compiler bisimulation.
 
 ## 1. Algebraic views of the implementation

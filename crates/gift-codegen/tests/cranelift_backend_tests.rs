@@ -25,6 +25,19 @@ fn pure_meta(enc: OperandEnc) -> NodeMeta {
     )
 }
 
+#[cfg(feature = "cranelift-backend")]
+fn c_symbol_spelling(object_bytes: &[u8], name: &str) -> String {
+    use object::{BinaryFormat, Object};
+
+    let object = object::File::parse(object_bytes).expect("parse native object");
+    // Mach-O records an underscore before external C symbols.
+    if object.format() == BinaryFormat::MachO {
+        format!("_{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
 fn term_meta() -> NodeMeta {
     NodeMeta::pack(
         ZoneTag::ZoneA,
@@ -415,7 +428,7 @@ fn cranelift_compiles_and_executes_struct_return_and_ct_select() {
     assert!(
         summary
             .exported_symbols
-            .contains(&String::from("test_entry"))
+            .contains(&c_symbol_spelling(&res.object_bytes, "test_entry"))
     );
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -487,16 +500,16 @@ fn cranelift_executable_obj_exports_gift_entry_main_without_clashing() {
     let obj = gift_codegen::cranelift_backend::compile_module_cranelift_executable_obj(&module)
         .expect("Cranelift executable object compilation should succeed");
     let summary = inspect_cranelift_object(&obj).expect("inspect executable object");
+    let entry = c_symbol_spelling(&obj, CRANELIFT_ENTRY_SYMBOL);
     assert!(
-        summary.exported_symbols.contains(&String::from(
-            gift_codegen::cranelift_backend::CRANELIFT_ENTRY_SYMBOL
-        )),
-        "expected `{}` in exported symbols, got {:?}",
-        gift_codegen::cranelift_backend::CRANELIFT_ENTRY_SYMBOL,
+        summary.exported_symbols.contains(&entry),
+        "expected `{entry}` in exported symbols, got {:?}",
         summary.exported_symbols
     );
     assert!(
-        !summary.exported_symbols.contains(&String::from("main")),
+        !summary
+            .exported_symbols
+            .contains(&c_symbol_spelling(&obj, "main")),
         "executable object must not export `main` directly (would clash with C shim)"
     );
 }

@@ -5,7 +5,7 @@
 | Metadata | Normative Value |
 | :--- | :--- |
 | **Document ID** | `GIFT-ARCH-PURE-INTENT-REPR-2026` |
-| **Version** | `Gift v0.2.0` (27-Crate Workspace / Clean Spec v1.0) |
+| **Design baseline** | `Gift v0.2.0` (27-Crate Workspace / Clean Spec v1.0) |
 | **Status** | Architecture explanation and design evidence |
 | **Conventions** | `MUST`, `MUST NOT`, `SHALL`, `SHOULD`, `MAY` are interpreted per [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) and [RFC 8174](https://datatracker.ietf.org/doc/html/rfc8174) |
 | **SSOT Cross-References** | [`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) · [`spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md`](../../spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md) · [`LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`](../concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [`SECURITY_AND_THREAT_MODEL.md`](../reference/SECURITY_AND_THREAT_MODEL.md) · [`docs/domains/README.md`](../domains/README.md) · [Rust-0 Codegen Standard](RUST0_MASTERPIECE_CODEGEN_STANDARD.md) · [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) |
@@ -36,7 +36,7 @@ Even fixed-width machine types (`I64`, `U32`, `U8`), however, remain **machine r
 
 ### 3.2 The Three-Stage Intent-to-Machine Lowering Pipeline
 
-Gift v0.2.0 decouples domain semantics from machine bit-width selection through a deterministic, proof-carrying three-stage pipeline:
+The Gift lowering design decouples domain semantics from machine bit-width selection through a deterministic, proof-carrying three-stage pipeline:
 
 $$\text{Intent-Level Type + } \texttt{always}/\texttt{keep}/\texttt{never} \;\xrightarrow{\text{Stage 1–2 (}\texttt{range\_cert.rs}\text{)}}\; \texttt{VerifiedRange } [\text{min}, \text{max}] \;\xrightarrow{\text{Stage 3 (}\texttt{repr\_synth.rs}\text{)}}\; \text{Minimal Machine Width + Zero-Check Lowering}$$
 
@@ -81,7 +81,7 @@ Consuming the certified `[min, max]` interval from Stage 2, `crates/gift-ir/src/
 
 ### 3.3 The Exact Bidirectional Inference Boundary (`crates/gift-typeck/src/jpi5.rs` & 3-Tier `GFI2`)
 
-Making machine types invisible inside logic does **not** mean abandoning explicit contracts everywhere. Gift v0.2.0 draws a razor-sharp architectural boundary between **private implementation internals** and **public module/ABI boundaries**:
+Making machine types invisible inside logic does **not** mean abandoning explicit contracts everywhere. Gift's design draws a razor-sharp architectural boundary between **private implementation internals** and **public module/ABI boundaries**:
 
 | Scope | Type & Contract Annotation Rule | Compiler Engine & Algorithmic Reason |
 | :--- | :--- | :--- |
@@ -99,7 +99,7 @@ This section is the downstream client design (detailed for local-first and react
 
 ## 4. Reading independent design axes
 
-The following ledger summarizes every core representation and compilation trade-off in Gift v0.2.0 (27-crate workspace), pinpointing where human intent ends, where deterministic compiler synthesis takes over, and how Observability Symmetry is enforced.
+The following ledger summarizes every core representation and compilation trade-off in Gift's representation design, pinpointing where human intent ends, where deterministic compiler synthesis takes over, and how Observability Symmetry is enforced.
 
 | Design axis | Author-owned boundary | Design direction | Local implementation | Evidence to inspect |
 | :--- | :--- | :--- | :--- | :--- |

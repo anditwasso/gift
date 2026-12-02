@@ -1,8 +1,8 @@
 > **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md)
 
-# Gift v0.2.0 Multi-Target Code Generation Quality Standard (`MULTI_TARGET_CODEGEN_STANDARD`)
+# Gift Multi-Target Code Generation Quality Standard (`MULTI_TARGET_CODEGEN_STANDARD`)
 
-- **Document ID**: `GIFT-ARCH-MULTI-TARGET-CODEGEN-STD-2026` · **Version `v0.2.0`**
+- **Document ID**: `GIFT-ARCH-MULTI-TARGET-CODEGEN-STD-2026` · **Design baseline**: `v0.2.0`
 - **Architecture scope.** Design for the [current workspace](../generated/SYSTEM_SNAPSHOT.md#workspace-topology) across the 3-binary toolchain (`giftc`, `gift-verifier`, `gift-ops`) and 4-tier wheel quarantine ([`ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md`](ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md)). [Toolchain profiles](../reference/TOOLCHAIN.md) define package features, the [trust boundary](../../TRUST_BOUNDARY.md) defines unified `T0`–`T3` assurance for emitted artifacts, [`SECURITY_AND_THREAT_MODEL.md`](../reference/SECURITY_AND_THREAT_MODEL.md) defines the 6-layer runtime defense-in-depth stack, and [`docs/domains/README.md`](../domains/README.md) maps all ten computing industries (`D01`–`D10`) onto these targets with zero new global keywords.
 - **Normative Language**: RFC 2119 / RFC 8174 (`MUST`, `MUST NOT`, `SHALL`, `SHOULD`, `MAY`).
 - **Scope & Honesty Axis**: Every crate path, type name, constant, algorithm, and Wall 2 TCB microkernel below is grounded in the live 27-crate workspace tree (planned extensions remain flagged inline; no fabricated runtime benchmarks).

@@ -102,7 +102,7 @@ flowchart TB
    - `gift-mk-mpk-x86` **MUST** 扫描 `.text` 中的流氓 `SYSCALL (0F 05)`、`SYSENTER (0F 34)`、`INT (CD xx)` 与 `WRMSR (0F 30)`，并强制精确 26 字节 `ENDBR64 .. WRPKRU .. RDPKRU .. CMP(imm != 0) .. JNE -> UD2` 跳板（配合宿主 `seccomp-bpf` 阻断 `pkey_mprotect`/`rt_sigreturn` PKRU 篡改）。
    - `gift-mk-mach-wasm` **MUST** 拒绝无界线性内存（`maximum: None`）、在 `forbid_floats = true` 时拒绝非确定性 `f32`/`f64` 操作码，并校验控制栈深度（`<= 64`）与操作数栈平衡（`<= 256`）。
    - `gift-mk-crypto-ct` **MUST** 将真实 `.text.gift_ct` 机器字节解码为基本块 CFG，通过工作列表不动点迭代追踪寄存器与栈槽污点位图，并强制跨过程 `secret_param_mask` 契约。
-4. **诚实保证披露**：在 `v0.2.0` 中，`gift-verifier --verify-gfc3` 针对 `GFC3-v1` 证书执行 Gate 1；从 `giftc` 完整端到端接入 Gates 2–4 以及 `L2.5`/`L3` 机械化 Rust 提取均显式追踪于 `OPEN_GAPS.md` 中，绝不夸大。
+4. **诚实保证披露**：`gift-verifier --verify-gfc3` 针对 `GFC3-v1` 证书执行 Gate 1；从 `giftc` 完整端到端接入 Gates 2–4 以及 `L2.5`/`L3` 机械化 Rust 提取均显式追踪于 `OPEN_GAPS.md` 中，绝不夸大。
 
 ---
 
@@ -142,7 +142,7 @@ flowchart TB
 1. **物理与微架构侧信道**：功耗分析（SPA/DPA）、电磁辐射、故障注入（电压/时钟毛刺、Rowhammer）以及微架构瞬态执行（Spectre v1/v2/v4、Meltdown、MDS、LVI）不由 Gift 的软件恒定时间模型缓解。
 2. **被攻破的宿主 OS 内核或 Hypervisor**：若宿主 OS 内核、root 用户或 hypervisor 被攻破，`mlock`、`MADV_DONTDUMP`、`openat2`、`seccomp-bpf` 与 `PR_SET_DUMPABLE` 无法保护进程内存或能力隔离。
 3. **未经检查的 Zone C 外部代码**：跨越 Zone C FFI 调用的外部 C/C++/Rust 库*内部*发生的缺陷、内存破坏或数据竞争无法由 Gift 类型系统阻止；Gift 将其保证限定于 `gift-ffi-bridge` 边界（鉴权、秘密槽隔离与 panic 遏制）。
-4. **`v0.2.0` 中的端到端认证编译（`T3` / `L3`）**：Gift 当前不主张从 `.gift` 源码经由 `rustc`/Cranelift/LLVM 到目标机器码的机检语义精化。
+4. **端到端认证编译（`T3` / `L3`）**：Gift 当前不主张从 `.gift` 源码经由 `rustc`/Cranelift/LLVM 到目标机器码的机检语义精化。
 5. **恶意接受的能力授权**：若运维人员在 `gift.toml` 中显式授予某个包过宽的文件系统或网络能力，或运行 `install.sh --insecure-skip-verify`，Gift 将忠实执行所授予的策略而不越俎代庖质疑运维意图。
 
 ---

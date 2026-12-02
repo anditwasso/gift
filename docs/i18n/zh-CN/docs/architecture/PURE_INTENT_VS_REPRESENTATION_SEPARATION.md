@@ -5,7 +5,7 @@
 | 元数据 | 规范值 |
 | :--- | :--- |
 | **文档编号** | `GIFT-ARCH-PURE-INTENT-REPR-2026` |
-| **版本** | `Gift v0.2.0`（27-Crate 工作区 / Clean Spec v1.0） |
+| **设计基线** | `Gift v0.2.0`（27-Crate 工作区 / Clean Spec v1.0） |
 | **状态** | 架构阐述与设计证据 |
 | **规范用语** | `MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY` 依 [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) 与 [RFC 8174](https://datatracker.ietf.org/doc/html/rfc8174) 解释 |
 | **SSOT 交叉引用** | [`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../../spec/00_CONSTITUTION_AND_BOUNDARIES.md) · [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../../../../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md) · [`spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md`](../../spec/02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md) · [`LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`](../../../../concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) · [`SECURITY_AND_THREAT_MODEL.md`](../../../../reference/SECURITY_AND_THREAT_MODEL.md) · [`docs/domains/README.md`](../../../../domains/README.md) · [Rust-0 代码生成标准](RUST0_MASTERPIECE_CODEGEN_STANDARD.md) · [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) |
@@ -36,7 +36,7 @@
 
 ### 3.2 三阶段“意图到机器”降级管线
 
-Gift v0.2.0 通过一条确定性的携证（Proof-Carrying）三阶段管线将领域语义与机器位宽选择彻底解耦：
+Gift 的降级设计通过一条确定性的携证（Proof-Carrying）三阶段管线将领域语义与机器位宽选择彻底解耦：
 
 $$\text{Intent-Level Type + } \texttt{always}/\texttt{keep}/\texttt{never} \;\xrightarrow{\text{Stage 1–2 (}\texttt{range\_cert.rs}\text{)}}\; \texttt{VerifiedRange } [\text{min}, \text{max}] \;\xrightarrow{\text{Stage 3 (}\texttt{repr\_synth.rs}\text{)}}\; \text{Minimal Machine Width + Zero-Check Lowering}$$
 
@@ -81,7 +81,7 @@ type DiscountPct {
 
 ### 3.3 精确的双向类型推导边界（`crates/gift-typeck/src/jpi5.rs` 与三层 `GFI2`）
 
-在逻辑内部隐藏机器类型，并**不**意味着处处放弃显式契约。Gift v0.2.0 在**私有实现内部**与**公共模块/ABI 边界**之间划定清晰界线：
+在逻辑内部隐藏机器类型，并**不**意味着处处放弃显式契约。Gift 的设计在**私有实现内部**与**公共模块/ABI 边界**之间划定清晰界线：
 
 | 作用域 | 类型与契约标注规则 | 编译器引擎与算法依据 |
 | :--- | :--- | :--- |
@@ -99,7 +99,7 @@ type DiscountPct {
 
 ## 4. 独立设计轴权衡台账
 
-下表汇总 Gift v0.2.0（27-crate 工作区）中每一项核心表示与编译权衡，标明人类意图的边界、确定性编译器合成的接管点以及可观测性对称性的强制方式。
+下表汇总 Gift 表示设计中每一项核心表示与编译权衡，标明人类意图的边界、确定性编译器合成的接管点以及可观测性对称性的强制方式。
 
 | 设计轴 | 作者掌控边界 | 设计方向 | 本地实现 | 核验依据 |
 | :--- | :--- | :--- | :--- | :--- |

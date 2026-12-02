@@ -327,9 +327,9 @@ fn apply_zset_delta(current_sum: I64, d: ZSetDelta) -> I64? {
 
 ## 6. 验证与可复现性矩阵
 
-依据 `TRUST_BOUNDARY.md` 与 `OPEN_GAPS.md`，Gift 将当前 `v0.2.0` 仓库中已机械验证的能力与规划中的 `v0.3 -> v1.0` 交付物区分开来，并严格区分形式化证明层级（L1/T1 抽象 Lean 4 模型、L2/T0 线格式/制品检查器与常量一致性、L3/T3 规划中的机械式 Rust 到 Lean 提取）。
+下表记录 `v0.2.0` 基线及该修订当时使用的形式化证明层级（L1/T1 抽象 Lean 4 模型、L2/T0 线格式/制品检查器与常量一致性、L3/T3 规划中的机械式 Rust 到 Lean 提取）。当前证据和交付状态见[信任边界](../../../../../TRUST_BOUNDARY.md)与[开放工程缺口](../../../../../OPEN_GAPS.md)。
 
-| 子域能力 | 验证机制 | 证据等级 | 当前 `v0.2.0` 仓库状态 | 可复现性保证 |
+| 子域能力 | 验证机制 | 证据等级 | `v0.2.0` 已记录的仓库状态 | 可复现性保证 |
 | :--- | :--- | :---: | :--- | :--- |
 | **SI 量纲代数（`std.unit`）** | `always`/`keep` 线性指数检查（`SiDim`、`Quantity`） | `Proven`（Zone A） | 已在 `std/core/unit.gift` 实现；完整 VC 降级追踪于 `GAP-V3-01` | 跨全部目标逐比特一致（整数 $\mathbb{Z}^7$ 指数） |
 | **确定性浮点（`TotalF64` / `CORE-MATH`）** | IEEE 754-2019 RNE + 规范 qNaN + `gift-libm`（$\le 0.5\text{ ULP}$） | `Proven`（规范）/ `Dst`（跨目标） | 已在 `spec/02` 规范化；标量/非 `I64` 后端一致性追踪于 `OPEN_GAPS.md` | Zone A 中跨 x86-64、AArch64、RV64、Wasm32 逐比特一致 |

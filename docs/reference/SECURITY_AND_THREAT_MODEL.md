@@ -5,7 +5,7 @@
 | Metadata | Normative Value |
 | :--- | :--- |
 | **Document ID** | `GIFT-REF-SECURITY-THREAT-MODEL-2026` |
-| **Status** | Authoritative Security Reference (`Gift Core v1.0` / `v0.2.0` Workspace Alignment) |
+| **Status** | Authoritative Security Reference (`Gift Core v1.0` and the Gift workspace) |
 | **Design Benchmarks** | seL4 (minimal unbypassable TCB & monotonic CSpace revocation), Wasmtime / `cap-std` (handle-locked filesystem sandboxing & bounded deterministic execution), NIST FIPS 203 / 204 (post-quantum cryptography), SLSA v1.0 Level 4 + Sigstore (hermetic reproducible builds) |
 | **Normative Conventions** | `MUST`, `MUST NOT`, `REQUIRED`, `SHALL`, `SHOULD`, `MAY` per RFC 2119 and RFC 8174 |
 | **Authoritative Cross-References** | [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) · [`OPEN_GAPS.md`](../../OPEN_GAPS.md) · [`ARCHITECTURE.md`](../../ARCHITECTURE.md) · [`D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md`](../domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md) · [`D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md`](../domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md) · [`spec/06_VERIFICATION_AND_WALL2_TCB.md`](../../spec/06_VERIFICATION_AND_WALL2_TCB.md) · [`spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md`](../../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md) |
@@ -174,7 +174,7 @@ Gift adopts NIST-standardized post-quantum schemes exclusively through audited Z
 
 In accordance with [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) and [`OPEN_GAPS.md`](../../OPEN_GAPS.md), Gift separates verified controls, open engineering gaps, and irreducible mathematical or physical limits.
 
-### 7.1 Open Engineering Boundaries (`v0.2.0` to `v1.0`)
+### 7.1 Open Engineering Boundaries
 
 - **Full Contract VC Lowering & Level 3 Extraction (`GAP-V3-01`, `GAP-V3-03`)**: Wall 2 (`gift-tcb-core`, 12 `tcb/gift-mk-*` microkernels, `gift-verdict-mux`) and `gift-verifier` are operational with zero external dependencies and automated T0 wire-constant parity against Lean 4 (`0 sorry`, `0` custom axioms). Full automated lowering of arbitrary `.gift` contracts through Gates 2–4 and mechanical Level 3 Rust-to-Lean extraction of compiler and verifier crates remain open engineering deliverables.
 - **L0 Quarantined Crates & Live Production Ops (`GAP-V3-04`, `GAP-V1-01`, `GAP-V1-02`)**: Extracting `gift-secret-mem` and `gift-ffi-bridge`, wiring `cap-std` dirfd sandboxing and `signal-hook` into `gift-runtime`, connecting `gift-ops` (`pitr`, `ddc`, `sbom`, `publish`) to live KMS/HSM/persistent stores, and executing native macOS ARM64 / Windows x86-64 / bare-metal `dudect` runners remain tracked for `v0.3`–`v1.0`.

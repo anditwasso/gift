@@ -2,7 +2,7 @@
 
 # 领域 D03：密码学、安全、语言安全（LangSec）、后量子密码与隐私合规
 
-> **规范性领域架构规范** — 已与 Gift `v0.2.0`（`Clean Spec v1.0`）、冻结的 **21 关键字** LL(1) 表层文法（`crates/gift-syntax`）、**Gift 工作区双墙（Dual-Wall）** 拓扑（`ARCHITECTURE.md`、`TRUST_BOUNDARY.md`）、隔离的 **Wall 2 独立可信计算基（TCB）** 微内核（`tcb/gift-mk-crypto-ct`、`tcb/gift-mk-mpk-x86`、`tcb/gift-mk-memir`、`tcb/gift-mk-src-za`、`tcb/gift-verdict-mux`）、运行时（`crates/gift-runtime`）以及运维核心（`crates/gift-ops-core`）对齐。本规范引入 **零个新全局关键字**，且引入 **零个新 Wall 2 crate 或外部依赖**。
+> **规范性领域架构规范** — 以 Gift `v0.2.0`（`Clean Spec v1.0`）为设计基线，并与冻结的 **21 关键字** LL(1) 表层文法（`crates/gift-syntax`）、**Gift 工作区双墙（Dual-Wall）** 拓扑（`ARCHITECTURE.md`、`TRUST_BOUNDARY.md`）、隔离的 **Wall 2 独立可信计算基（TCB）** 微内核（`tcb/gift-mk-crypto-ct`、`tcb/gift-mk-mpk-x86`、`tcb/gift-mk-memir`、`tcb/gift-mk-src-za`、`tcb/gift-verdict-mux`）、运行时（`crates/gift-runtime`）以及运维核心（`crates/gift-ops-core`）对齐。本规范引入 **零个新全局关键字**，且引入 **零个新 Wall 2 crate 或外部依赖**。
 
 ## 1. 领域作用域与 MECE 子域划分
 
@@ -308,7 +308,7 @@ fn apply_shred_tombstone(state: SubjectKeyState) -> SubjectKeyState {
 
 领域 D03 中的每一类威胁均映射到具体的强制执行边界、失效封闭拒绝码以及诚实保证层级（`L1/T1` Lean 抽象模型、`L2/T0` Wall 2 验证器/线协议一致性，或计划中的 `L3/T3` 机械化 Rust 提取）。
 
-| 威胁类别 | 具体攻击向量 | 强制执行组件（墙 / 区） | 失效封闭拒绝 / 诊断 | 证据层级（`v0.2.0`） |
+| 威胁类别 | 具体攻击向量 | 强制执行组件（墙 / 区） | 失效封闭拒绝 / 诊断 | `v0.2.0` 的证据层级 |
 | :--- | :--- | :--- | :--- | :--- |
 | **时序与缓存侧信道（PC 模型）** | 依赖机密的 `when` 分支、查找表索引，或对机密字执行 `Div`/`Rem`/`Fdiv` | Wall 2 `gift-mk-crypto-ct`（`MK_ID = 12`，`G-CT-2`）+ Gate 0 `ct_abi_taint_sha256` | `SecretTaintedBranch`、`SecretTaintedMemAddr`、`SecretVarLatencyOp` | `L2/T0` 微内核 + `BINSEC/Rel` CI 门控 |
 | **CT 被调函数逃逸 / 间接分派** | 从 `.text.gift_ct` 调用非 CT 辅助函数、动态分派或宿主 `port` | Wall 2 `gift-mk-crypto-ct`（`G-CT-4`） | `NonCtCallee`、`SecretArgMismatch`、`IndirectOrPortDispatch` | `L2/T0` 微内核 |
@@ -325,9 +325,9 @@ fn apply_shred_tombstone(state: SubjectKeyState) -> SubjectKeyState {
 
 ## 6. 诚实的残余风险边界
 
-遵循 Gift 的证明层级诚实原则（`TRUST_BOUNDARY.md`、`OPEN_GAPS.md`），领域 D03 明确区分当前已验证内容、仍在积极工程建设中的内容，以及任何软件语言或验证器都无法保证的物理/数学极限。
+本节记录基线验证结果、开放工程事项以及软件语言和核验器共有的限制。当前保证范围和验收条件见[信任边界](../../../../../TRUST_BOUNDARY.md)与[开放工程缺口](../../../../../OPEN_GAPS.md)。
 
-### 6.1 当前已验证（`v0.2.0`）
+### 6.1 `v0.2.0` 基线的验证记录
 
 1. **隔离的 Wall 2 微内核**：`gift-mk-crypto-ct`、`gift-mk-mpk-x86`、`gift-mk-memir`、`gift-mk-src-za`、`gift-tcb-core` 与 `gift-verdict-mux` 均作为 `#![no_std]`、`#![forbid(unsafe_code)]`、零外部依赖的 crate 干净编译，配有单元测试并与 Lean 4（`0 sorry`、`0` 自定义公理）保持自动化 **T0** 线协议常量一致性。
 2. **运行时隔离原语**：`SecretArena`（防 DSE 清零 + CT 读取器静默屏障）、`OsIoHost`（5 比特失效封闭 `OsCapabilities`、SSRF `NetHostPolicy`、规范符号链接安全文件系统沙箱）以及 `gift-ops-core`（6 路 DDC 检查器、GDPR PITR 墓碑验证器、CycloneDX/SPDX SBOM 生成器）均在 `#![forbid(unsafe_code)]` 下实现。

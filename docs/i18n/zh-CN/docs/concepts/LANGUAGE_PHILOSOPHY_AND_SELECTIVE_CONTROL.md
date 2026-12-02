@@ -1,6 +1,6 @@
 > **语言**: [English](../../../../concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md) | **简体中文**
 
-# Gift 语言哲学、认识论与选择性控制（`v0.2.0`）
+# Gift 语言哲学、认识论与选择性控制
 
 > **Diátaxis 概念阐释** — 整合 Gift 的哲学基础、选择性控制三区制（Zone A / B / C）架构（`ZoneA`/`ZoneB`/`ZoneC-Safe`/`ZoneC-UnsafeFFI` + `PolyZone`）、双调节器可观测性（Dual-Regulator Observability）、双污点格（`CryptoSecret` 与 `PrivacyPhi`）、十行业零新增关键字覆盖，以及[纯意图与表示分离](../../../../architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md)，并与 [Clean Spec v1.0](../../../../../spec/README.md)（`21` 个冻结关键字）和机械化 Lean 4 核心（`Gift16`、`Gift37`、`Gift59`、`Gift60`、`Gift68`）对齐。归档溯源见 [`docs/archive/README.md`](../../../../archive/README.md)。
 

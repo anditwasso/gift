@@ -4,7 +4,7 @@
 
 > This record describes the 4-tier wheel quarantine and dual-lane Anti-NIH backend design across the 3-binary toolchain (`giftc`, `gift-verifier`, `gift-ops`). For current feature resolution, see the [compiler manifest](../../bin/giftc/Cargo.toml) and [codegen manifest](../../crates/gift-codegen/Cargo.toml). Disabling a package's default features leaves dependency defaults in effect unless those edges disable them. Certificate and differential coverage are described in the [trust boundary](../../TRUST_BOUNDARY.md).
 
-- **Document ID**: `GIFT-ARCH-DUAL-LANE-ANTI-NIH-2026` · **Version**: `v0.2.0` (4-Tier Wheel Quarantine & Dual-Lane Backend)
+- **Document ID**: `GIFT-ARCH-DUAL-LANE-ANTI-NIH-2026` · **Design baseline**: `v0.2.0` (4-Tier Wheel Quarantine & Dual-Lane Backend)
 - **Architecture Layer**: Engineering Architecture Specification (`docs/architecture/`)
 - **Normative Vocabulary**: RFC 2119 / RFC 8174 (`MUST`, `MUST NOT`, `SHALL`, `SHOULD`, `MAY`)
 - **Authoritative Cross-References**:

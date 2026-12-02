@@ -133,7 +133,7 @@ gift-verifier --verify-gfc3 target/ledger.gfc3 --artifact ledger.gift
 | **`T0_UNPROVED`** | 未验证或标注为信任边界的代码（例如 `ZoneC-UnsafeFFI` 适配器）。 |
 | **`T1_RUNTIME_CHECKED`** | 经由单元测试、属性测试、确定性仿真测试（DST）与运行时断言（`core_domain` 受检算术）检验。 |
 | **`T2_WALL2_CERTIFIED`** | 由 `gift-verifier`（`GFC3-v1` + Wall 2 微内核）独立见证，并附带哈希绑定的产物回执。 |
-| **`T3_LEAN4_EXTRACTED`** | 从源码到生成代码的端到端 Lean 4 机械化提取与精化证明（规划中；`v0.2.0` 不作此声称）。 |
+| **`T3_LEAN4_EXTRACTED`** | 从源码到生成代码的端到端 Lean 4 机械化提取与精化证明（开放工作，见 [`GAP-V3-01`](../../../../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)）。 |
 
 由于 `giftc` 确定性地排序符号（`BTreeMap`/`BTreeSet`）且不在生成的 Rust-0 文件中嵌入时间戳，`diff -ru` 在不同机器间保持逐字节稳定。
 

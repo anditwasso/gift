@@ -31,7 +31,7 @@ The [Rust-0 evidence boundary](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evide
 
 ## 3. 4-Tier Ecosystem Wheel Quarantine Boundary & Zone C 21/21 Ejection Matrix
 
-> **Critical Distinction (`v0.2.0`)**: The four quarantine tiers MUST remain strictly separated:
+> **Quarantine tiers**: The four quarantine tiers MUST remain strictly separated:
 > 1. **Tier 0 (Wall-2 TCB)**: Strictly `0` external dependencies, `#![no_std]` libraries, `#![forbid(unsafe_code)]`, and `0` inline `src/` tests ([Trust Boundary](../../TRUST_BOUNDARY.md)).
 > 2. **Tier 1 / Tier 2 (Wall-1 Compiler & Toolchain)**: Zero-external-dependency Direct-IR bootstrap lane (Tier 1) and default-enabled industrial compiler/LSP/Ops libraries (Tier 2); see [Toolchain Configuration](../reference/TOOLCHAIN.md) for exact dependency closures.
 > 3. **Tier 3 (Ejected Target Project Zone C Ecosystem, `giftc eject` Effect-Pruned Wheel Injection)**: When generating a user's Three-Zone Rust workspace `host_runtime/Cargo.toml`, [`crates/gift-codegen/src/sota_wheels_synth.rs`](../../crates/gift-codegen/src/sota_wheels_synth.rs) prunes and injects only the external libraries from the `21/21` matrix below whose effect categories appear in the source (never leaking into `core_domain` Zone A or Gift's Wall-2 TCB).

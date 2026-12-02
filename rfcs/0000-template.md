@@ -35,7 +35,7 @@ Explain the proposal clearly with minimal valid Gift examples showing before-and
 
 > **Mandatory Gate 1** — Reference: [`spec/00_CONSTITUTION_AND_BOUNDARIES.md`](../spec/00_CONSTITUTION_AND_BOUNDARIES.md), [`spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md`](../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md), [`spec/machine/grammar_21word.ebnf`](../spec/machine/grammar_21word.ebnf).
 
-| Metric | Current Baseline (`v0.2.0`) | Proposed Delta | Resulting Total |
+| Metric | Baseline (cite revision) | Proposed Delta | Resulting Total |
 | :--- | :--- | :--- | :--- |
 | Global reserved keywords | `17` | `+0` | `17` |
 | Contextual keywords | `2` (`in`, `by`) | `+0` | `2` |

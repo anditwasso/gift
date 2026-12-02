@@ -286,8 +286,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md"
     },
     "docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md": {
-      "mirror_sha256": "f36190af3e5f98698575e6e7cb668ef41a62aae617ceee1214b6695ac1bbca9f",
-      "source_sha256": "7c61a544d57248e0ba4dd6a9fe0a436405fc58f5601855bc53b12ec41c5843a5",
+      "mirror_sha256": "e1307057aa56c0ce9f8181ed1771ad3845ca2960db202f877ee83d5eeae7a266",
+      "source_sha256": "30c0f797c35735b91962d765cab2ee8396bde97f54487cf69bcc06f40caa0db4",
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md"
     },
     "docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md": {
@@ -296,8 +296,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md"
     },
     "docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md": {
-      "mirror_sha256": "d172dd9e7b817eab3e578e8da3f2f430ca38458f29a79a7deed630940cbc044e",
-      "source_sha256": "bb0d32252602b6623c846983fece9dfa23c2d5d25774e84ce5a59ed9a4ee3310",
+      "mirror_sha256": "a1b6573bea5de93a0e5cb6cb81708896985355a322bb6134391ab22985ed1e4a",
+      "source_sha256": "d292dee088a462671372089be04267fbe32a048f730ccc88d3097962dd731e54",
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md"
     },
     "docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md": {
@@ -311,13 +311,13 @@
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md"
     },
     "docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md": {
-      "mirror_sha256": "8d1b28d217758a378723e0baa0ad7a4d82ed686329500f450771ca0c9dc161b4",
-      "source_sha256": "7636981fa1131a509283f37d8517dcec3314cc1a6fcfcec660e735f83886407d",
+      "mirror_sha256": "a5c518c052f500e608e22afc7168355390983ce1c26e742330526a1d0f8b406d",
+      "source_sha256": "3b8a1769921f8690d5757c02362769e9273319d5908504d3f28a400147561a74",
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md"
     },
     "docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md": {
-      "mirror_sha256": "3a95e04dda9ef00583967f6a425af43bb95f304d4ee6c84c359c064aa8ebc2f5",
-      "source_sha256": "086979c93f78df0c28595cb0d7e616ce6abfe90e27f6c4620e716b02635009dc",
+      "mirror_sha256": "6bb78ab53f39a117e84a5121730dfb4a050bbbbc35cef457ccffcc6adde7ce42",
+      "source_sha256": "a51d261a16f6ffda6196656f1fefcfc24259a871f3aa3d807ef830b01f4dd579",
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md"
     },
     "docs/architecture/README.md": {
@@ -336,8 +336,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md"
     },
     "docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md": {
-      "mirror_sha256": "5307134f42ff2d477443366aa222500eeab62870efdf698bab93c931d7ca2d2e",
-      "source_sha256": "f9300f850b7d9097a93853c0127c459da5541db765d9020ddb49de94ff8228c4",
+      "mirror_sha256": "f15d956929997f7407f0cb1b0cfee0e5f7f59257ae927ef7d3ba6daa4ef096be",
+      "source_sha256": "bfb1cbc01bce4ba96d73a3beb11528bb3c3108d9c185904db5de4a3c0a9ad130",
       "zh_CN": "docs/i18n/zh-CN/docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md"
     },
     "docs/architecture/WASM_PLAYGROUND_G1_SPEC.md": {
@@ -356,13 +356,13 @@
       "zh_CN": "docs/i18n/zh-CN/docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md"
     },
     "docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md": {
-      "mirror_sha256": "891cbe9e6aef01a1185eaeb2da896f3df145683c69431622372a409640b7f740",
-      "source_sha256": "8bb37db324587f0333d50a055a0d77f62537d9847179a73b3e4517e2e62448f1",
+      "mirror_sha256": "93619a09d29cf0d4ffb0a53593bcb5fe4b31886400b110060eee5d2be00db267",
+      "source_sha256": "9245707a6a63f475294c6bcd86d346984d881349d1cd39a7e10bd16ce8385f44",
       "zh_CN": "docs/i18n/zh-CN/docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md"
     },
     "docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md": {
-      "mirror_sha256": "495ebbea138ebfadf905b762e5408443606f93f1646197d7889974c350a7dd98",
-      "source_sha256": "b5ce4ea30cc88e34a6f874b9a8860caa2278debed7406b65a5849b6e4958251c",
+      "mirror_sha256": "7ea594518f5b05f387ee65ca98a65905b1b83a73bea096c0996cd229f6c52752",
+      "source_sha256": "998e679061342dc4abf1b6f47f055e16ca352f72de6f3432b50ad6eaabd00eb4",
       "zh_CN": "docs/i18n/zh-CN/docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md"
     },
     "docs/concepts/WHEN_NOT_TO_USE_GIFT.md": {
@@ -371,8 +371,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/concepts/WHEN_NOT_TO_USE_GIFT.md"
     },
     "docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md": {
-      "mirror_sha256": "9696984b831bd05f23e4fdb74ec303e10041333153313d268f5005b558d626a1",
-      "source_sha256": "85af7c3d51fc876f415f56f2ab6ea1b81b40bd3d36c2aa1047a63aa522252111",
+      "mirror_sha256": "1fd8327adc245b5f01567976f0a03c5c9b05b11056f5d6cea37dd3b26efbbd64",
+      "source_sha256": "da0e3ad5da4fb0027b529c6d5013d5c82ac199ce38745067a94694e72876447a",
       "zh_CN": "docs/i18n/zh-CN/docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md"
     },
     "docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md": {
@@ -391,8 +391,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/diagrams/README.md"
     },
     "docs/domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md": {
-      "mirror_sha256": "494340965d51d365ca54f5a90425435291d4d56f5d886d53b7bd55f228ba99d3",
-      "source_sha256": "61b5bdc5c04dd635ff026fbc47b1078e5a0eefeff0f25e36a1aef0e6e5452d6c",
+      "mirror_sha256": "c7fa594b559bab61e849e0d7957871c1d3c16787c96c47ec8e199f43f64d4ef8",
+      "source_sha256": "a76c27be4cb07f6edbb93f0a6b9c26d50ab8473b8f088eaf2f21d17762cf9921",
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md"
     },
     "docs/domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md": {
@@ -401,13 +401,13 @@
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md"
     },
     "docs/domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md": {
-      "mirror_sha256": "16091ff402e23027c3043e886dfbfb724de9351c0f36450dda94fc4498a3d8e0",
-      "source_sha256": "63e1436b78e67f634a4920c236570a7894e57da960bda74f9d6c49bd522de7fd",
+      "mirror_sha256": "a9586c8c6ffb32abbf456a816a2088c8c0b0b9947205f511ed1a23c9e132de3c",
+      "source_sha256": "6337db7280a5cb65e53873d01640ed18088cc7d567d9e3703c2f239995886eeb",
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md"
     },
     "docs/domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md": {
-      "mirror_sha256": "cc56dca0344cc7f38c88b685783fbeb8fcbd99971fe0441c80c28a649b705933",
-      "source_sha256": "720ffdcff7ccf3ab99ae7b4e206e02e33159c9e91a34b46d07da2bfdc88878d5",
+      "mirror_sha256": "16276e37f114b60af824050682a4d482db44bd2b6db656a0730344a674801ae8",
+      "source_sha256": "594a56f629511d2668b392bfec33b0377e6a6eec80f8135a368fb3fb6f51cae6",
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md"
     },
     "docs/domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md": {
@@ -416,8 +416,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md"
     },
     "docs/domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md": {
-      "mirror_sha256": "eb55511d3b3f9ff7c265facb62f812ca4f7887ae15f2a5b952beb882b6ff13d7",
-      "source_sha256": "ef90204875cf327e9970f249cf6f2d419073104c62739a4c8b67a93e32b7b51c",
+      "mirror_sha256": "c66064b8de396a8b494c42f19b6c82a4282339fd9dc1ed029419ff721a379ae3",
+      "source_sha256": "527a5d3387bb619d1a4da1a050d3c7f81ef320581419aaad453610f296c5d78f",
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md"
     },
     "docs/domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md": {
@@ -426,8 +426,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md"
     },
     "docs/domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md": {
-      "mirror_sha256": "70ca4479441f58df2df5aa2960895271e566e7d06870e5977c9aa5aa8f70177e",
-      "source_sha256": "6feedaef94e975b0ea4b6361425ac8700e567f2d6c1698a4936b56f9093766d9",
+      "mirror_sha256": "7de28fcc00f724a3bf8268f6555d698cd095ed62875a95e1350b3d393dbf6f8b",
+      "source_sha256": "325bf07a649478198e25449db0a382d2b6bc3e766e237726f85d5d5e692fbca2",
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md"
     },
     "docs/domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md": {
@@ -436,8 +436,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md"
     },
     "docs/domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md": {
-      "mirror_sha256": "db9985870c28f36e9c4977736e5a62418b855cb7fdbc1c4479ef52f78024be91",
-      "source_sha256": "02a7d5d679007517f411eeb9fc26baf12a88f44856fe84dc95a1e0dec162cc55",
+      "mirror_sha256": "7e9fb106e6c40a29f55d0aac25a642430dde004eaddd8da4b41a0a64b1eb77f2",
+      "source_sha256": "e6d093fad064faf2615b439bdbf50cac24a936e2cd850068924f0ea6e6633628",
       "zh_CN": "docs/i18n/zh-CN/docs/domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md"
     },
     "docs/domains/README.md": {
@@ -501,8 +501,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/guides/TESTING_AND_DIAGNOSTICS.md"
     },
     "docs/how-to/embed_gift_in_rust_cargo.md": {
-      "mirror_sha256": "50ceb862c6c7dd70ec0f9e29219eb7eb13a46a50f3b2f576cf657da04be0ba63",
-      "source_sha256": "c59748ae71d35b6481b7478e2b5d62b9526604a8154b998289a458056f452bd2",
+      "mirror_sha256": "7e1c1c5df59c735f6e9c4fcda900cbb018169f07b5cec8aae118a19fe54b0116",
+      "source_sha256": "15ce0fcfe95574e63d648e3ab99f89cad30d720ac389648570f8149699fcf912",
       "zh_CN": "docs/i18n/zh-CN/docs/how-to/embed_gift_in_rust_cargo.md"
     },
     "docs/reference/CLI_REFERENCE.md": {
@@ -526,8 +526,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/reference/RUST_2024_ZONE_PARTITION.md"
     },
     "docs/reference/SECURITY_AND_THREAT_MODEL.md": {
-      "mirror_sha256": "f5f2204505b80059eb5f9b9975ac54f780308b66ceebe8d4f7f832425e92fb2e",
-      "source_sha256": "d9799077c286b44fad8fc3f9a3c7b1a6d48fb86187bd0aa29404abb1daef0a86",
+      "mirror_sha256": "11dd75825a42431fca489cbc8479bae49319bc5df5cd09bdd1ccc78b6cf8da9e",
+      "source_sha256": "732c1fa8012ead62feb8ea31306564f25f0c04dfb388861cac4663fce6d3e964",
       "zh_CN": "docs/i18n/zh-CN/docs/reference/SECURITY_AND_THREAT_MODEL.md"
     },
     "docs/reference/STDLIB_CATALOG.md": {
@@ -536,8 +536,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/reference/STDLIB_CATALOG.md"
     },
     "docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md": {
-      "mirror_sha256": "9d48c8d3803085b6d046ec4b6f7335677d939e5c9d60c46636523d474486e09f",
-      "source_sha256": "8ac23bbc86edbeccf26c264030228bd159ca51e582e83811edffe72262643eaa",
+      "mirror_sha256": "59ee0ce0220f0eb0c0ba0c2bb0b1511d1fc142c317451ee58667cf7fd8bdac9f",
+      "source_sha256": "c25bb1994e29dfc90192fdea83a32303367c31e81c7e115ddfa0e08182b900af",
       "zh_CN": "docs/i18n/zh-CN/docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md"
     },
     "docs/reference/TOOLCHAIN.md": {
@@ -626,8 +626,8 @@
       "zh_CN": "docs/i18n/zh-CN/proofs/lean4/README.md"
     },
     "rfcs/0000-template.md": {
-      "mirror_sha256": "7df2bcf491c570c9a6c7e6d8490f9ed114a55d9b64385758d3d8ff5a476ccd47",
-      "source_sha256": "328328c9894a573fb34f77158f52e00b1b5b895d0774101b32d21007c1f3cd9c",
+      "mirror_sha256": "0d7b0303531ae2b5a30a8fb196275f55ee525284cfd8af2659d62c27239ad745",
+      "source_sha256": "1100b82ef6a98d316aac44e441ee743ddb6e52945ef59bef0c00e0b98cbb5810",
       "zh_CN": "docs/i18n/zh-CN/rfcs/0000-template.md"
     },
     "rfcs/README.md": {

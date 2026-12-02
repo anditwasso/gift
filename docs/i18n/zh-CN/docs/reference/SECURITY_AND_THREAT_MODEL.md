@@ -5,7 +5,7 @@
 | 元数据 | 规范性取值 |
 | :--- | :--- |
 | **文档编号** | `GIFT-REF-SECURITY-THREAT-MODEL-2026` |
-| **状态** | 权威安全参考（`Gift Core v1.0` / `v0.2.0` 工作区对齐） |
+| **状态** | 权威安全参考（`Gift Core v1.0` 与 Gift 工作区） |
 | **设计基准** | seL4（极小不可绕过 TCB 与单调 CSpace 撤销）、Wasmtime / `cap-std`（句柄锁定文件系统沙箱与有界确定性执行）、NIST FIPS 203 / 204（后量子密码学）、SLSA v1.0 Level 4 + Sigstore（密闭可复现构建） |
 | **规范性约定** | `MUST`、`MUST NOT`、`REQUIRED`、`SHALL`、`SHOULD`、`MAY` 按 RFC 2119 与 RFC 8174 解释 |
 | **权威交叉引用** | [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) · [`OPEN_GAPS.md`](../../OPEN_GAPS.md) · [`ARCHITECTURE.md`](../../ARCHITECTURE.md) · [`D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md`](../domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md) · [`D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md`](../domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md) · [`spec/06_VERIFICATION_AND_WALL2_TCB.md`](../../spec/06_VERIFICATION_AND_WALL2_TCB.md) · [`spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md`](../../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md) |
@@ -174,7 +174,7 @@ Gift 仅通过经审计的 Zone C 密码学轮子（`aws-lc-rs` / 经 FIPS 认�
 
 依据 [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md) 与 [`OPEN_GAPS.md`](../../OPEN_GAPS.md)，Gift 明确区分已验证控制、未闭合工程缺口以及不可约减的数学或物理限制。
 
-### 7.1 未闭合工程边界（`v0.2.0` 至 `v1.0`）
+### 7.1 未闭合工程边界
 
 - **完整契约 VC 降级与 Level 3 提取（`GAP-V3-01`、`GAP-V3-03`）**：Wall 2（`gift-tcb-core`、12 个 `tcb/gift-mk-*` 微内核、`gift-verdict-mux`）与 `gift-verifier` 已具备零外部依赖且可运行，并与 Lean 4 保持自动化 T0 线缆常量一致（`0 sorry`、`0` 自定义公理）。将任意 `.gift` 契约完整自动化降级经由 Gates 2–4，以及编译器与验证器 crate 的机械化 Level 3 Rust-to-Lean 提取，仍为待完成工程交付物。
 - **L0 隔离 Crate 与实时生产运维（`GAP-V3-04`、`GAP-V1-01`、`GAP-V1-02`）**：提取 `gift-secret-mem` 与 `gift-ffi-bridge`、将 `cap-std` dirfd 沙箱与 `signal-hook` 接入 `gift-runtime`、将 `gift-ops`（`pitr`、`ddc`、`sbom`、`publish`）连接至真实 KMS/HSM/持久化存储，以及运行原生 macOS ARM64 / Windows x86-64 / 裸机 `dudect` 运行器，均列入 `v0.3`–`v1.0` 追踪范围。
