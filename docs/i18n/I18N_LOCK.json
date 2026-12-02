@@ -466,8 +466,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md"
     },
     "docs/governance/REPOSITORY_HYGIENE.md": {
-      "mirror_sha256": "948a40507b66cf5675bb8d940a9145a0ae215108d4f533537f8aa4f3e56cc1fa",
-      "source_sha256": "019e1c9b12d5c30ccc0c31b1593431db68cbe86ef4ad9bd6cbb2518e2bce4850",
+      "mirror_sha256": "881c9a720ff33e2a62af35c19c54e7ed17b6853df171350be63e49fe2df77110",
+      "source_sha256": "568f58a8cf0cc1ea184ef0e03354642ef79122738111c8620832a7a68baceebb",
       "zh_CN": "docs/i18n/zh-CN/docs/governance/REPOSITORY_HYGIENE.md"
     },
     "docs/governance/WORLD_STANDARD_ENGINEERING_RULES.md": {
