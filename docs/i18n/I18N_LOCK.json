@@ -255,20 +255,10 @@
       "source_sha256": "47f851abca226702daa33ad72305243c54135a24d2f95a9772ef77843fed3f42",
       "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md"
     },
-    "docs/adr/ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md": {
-      "mirror_sha256": "f6287c1f6aaa1b31fd907c7eadb40d4c84de036ba37bb44be1f7c432b6775cf9",
-      "source_sha256": "3372588f8c4fa7639530e236cf6b8885aa4c7c11841b36f63832738557c604aa",
-      "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md"
-    },
-    "docs/adr/ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md": {
-      "mirror_sha256": "70c252b4071b97ec05805647e7275c1987a176caacb40d981fa230967e454e57",
-      "source_sha256": "9e5e0b607c39f6c134dbd26243e1c0435f9f1d05b1380638f519c73437e0ee90",
-      "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md"
-    },
-    "docs/adr/ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md": {
-      "mirror_sha256": "09291d5ff6d4f6f2a2cd18bf3aa03857ca7d6243a962435be96bff98150385cf",
-      "source_sha256": "f763885386f457e68a2a3ec5dd178f7b4256726b7b8cfce5ce7ec6fb2babe1ef",
-      "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md"
+    "docs/adr/ADR-080_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md": {
+      "mirror_sha256": "ed5d62f2300bbb4dc36167f3bfdee1b24f427e35a82c7aef26ee7cae90b71e27",
+      "source_sha256": "478f09e0997502fe0d2c752f2a11298d83685c2e0007603dbedce6aacf9f7cca",
+      "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR-080_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md"
     },
     "docs/adr/ADR_LINEAGE_MASTER.md": {
       "mirror_sha256": "fd82b692435780d76bbae3e61d87df8c8624499f3beab5d1737aba81ca38561f",
@@ -276,8 +266,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/adr/ADR_LINEAGE_MASTER.md"
     },
     "docs/adr/README.md": {
-      "mirror_sha256": "2502b1075a5f519d2d14162ee764c648f3227530b246da61733c79776b323342",
-      "source_sha256": "92ee49ada40bd76592e61947d028288e0636ea077a36037583e5b4c6d0efc1ec",
+      "mirror_sha256": "e0696e5f875022b8d5c42967e4dd772a3d919e3df935a0d74f78c242dfaa50f0",
+      "source_sha256": "684b1c922ff14252f8dce60dc3ce896662230b68decfa210f5dd548b9f007dd6",
       "zh_CN": "docs/i18n/zh-CN/docs/adr/README.md"
     },
     "docs/adr/superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md": {
@@ -750,5 +740,5 @@
   "normative_locale": "en",
   "schema": "gift.i18n-lock/1",
   "target_locale": "zh-CN",
-  "total_pairs": 149
+  "total_pairs": 147
 }

@@ -1,8 +1,8 @@
-> **语言**: [English](../../../../../docs/adr/ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md) | **简体中文**
+> **语言**: [English](../../../../../docs/adr/ADR-080_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md) | **简体中文**
 
-# ADR-081：多后端整合与分层发射器职责裁决
+# ADR-080：多后端整合与分层发射器职责裁决
 
-- **ADR 编号**：`ADR-081`
+- **ADR 编号**：`ADR-080`
 - **状态**：已接受（`规范性架构决策`）
 - **日期**：`2026-12-03`
 - **作用域**：`crates/gift-codegen/`、`crates/gift-runtime/`、`crates/gift-ir/`、`bin/giftc/`

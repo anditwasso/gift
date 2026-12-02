@@ -33,9 +33,7 @@ This index tracks Gift's retained Architecture Decision Records, their lifecycle
 | `ADR-077` | `accepted` | [`ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md`](ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md) · Five-plane orthogonal SSOT, Diátaxis, and ISO 42010 documentation architecture | Gen 7 (`v0.2.0`) | — |
 | `ADR-078` | `accepted` | [`ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md`](ADR-078_PERMANENT_RUST_COMPILER_AND_NON_SELF_HOSTING.md) · Permanent Rust compiler and non-self-hosting architecture | Gen 8 (`v0.3.0`) | — |
 | `ADR-079` | `accepted` | [`ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md`](ADR-079_LAYERED_MECE_OPEN_SOURCE_LICENSING_AND_CLA.md) · Layered MECE open-source licensing and CLA governance | Gen 8 (`v0.3.0`) | — |
-| `ADR-080` | `accepted` | [`ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md`](ADR-080_ZERO_DRIFT_BILINGUAL_DOCS_AND_HOSTED_SITE.md) · Zero-drift bilingual documentation and hosted docs site | Gen 8 (`v0.3.0`) | — |
-| `ADR-081` | `accepted` | [`ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md`](ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md) · Backend consolidation and tiered emitter roles | Gen 8 (`v0.3.0`) | — |
-| `ADR-082` | `accepted` | [`ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md`](ADR-082_PROOF_TIER_HONESTY_AND_EPISTEMIC_BOUNDARIES.md) · Proof-tier honesty and epistemic boundaries | Gen 8 (`v0.3.0`) | — |
+| `ADR-080` | `accepted` | [`ADR-080_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md`](ADR-080_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md) · Backend consolidation and tiered emitter roles | Gen 8 (`v0.3.0`) | — |
 
 ## 2. Normative RFCs and Domain Architecture Cross-References
 

@@ -1,8 +1,8 @@
-> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-081_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md)
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-080_BACKEND_CONSOLIDATION_AND_TIERED_EMITTER_ROLES.md)
 
-# ADR-081: Backend Consolidation and Tiered Emitter Roles
+# ADR-080: Backend Consolidation and Tiered Emitter Roles
 
-- **ADR ID**: `ADR-081`
+- **ADR ID**: `ADR-080`
 - **Status**: Accepted (`Normative Architectural Decision`)
 - **Date**: `2026-12-03`
 - **Scope**: `crates/gift-codegen/`, `crates/gift-runtime/`, `crates/gift-ir/`, `bin/giftc/`
