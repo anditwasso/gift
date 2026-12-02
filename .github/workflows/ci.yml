@@ -120,6 +120,37 @@ jobs:
           fi
           cargo test --locked --workspace "${features[@]}"
 
+      - name: Verify Mach-O64 codesign & native execution (macOS ARM64)
+        if: matrix.os == 'macos-15'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin giftc
+          GIFTC="./target/debug/giftc"
+          OUT_DIR="$(mktemp -d)"
+          trap 'rm -rf "$OUT_DIR"' EXIT
+          for pair in \
+            "examples/v1_showcase/01_payment_ledger.gift:400" \
+            "examples/v1_showcase/02_fib_compute.gift:42" \
+            "examples/v1_showcase/03_outcome4_async.gift:64" \
+            "examples/v1_showcase/04_ct_mac.gift:1" \
+            "examples/v1_showcase/05_multifile_stdlib_app.gift:57" \
+            "examples/v1_showcase/06_crypto_ledger_e2e.gift:998" \
+            "examples/v1_showcase/07_full_stack_runtime_app.gift:215"; do
+            src="${pair%%:*}"
+            exp="${pair##*:}"
+            exp_posix=$(( exp % 256 ))
+            bin="$OUT_DIR/$(basename "${src%.gift}").macho64"
+            "$GIFTC" build "$src" --target aarch64-macho64 -o "$bin"
+            chmod +x "$bin"
+            codesign --verify --strict "$bin"
+            set +e
+            "$bin"
+            rc=$?
+            set -e
+            test "$rc" -eq "$exp_posix"
+          done
+
   supply-chain-audit:
     name: Supply-Chain Security Audit (cargo-deny & cargo-audit)
     runs-on: ubuntu-latest
@@ -135,10 +166,16 @@ jobs:
         with:
           toolchain: "1.100.0"
 
-      - name: Install prebuilt cargo-deny and cargo-audit
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a
+      - name: Cache Cargo registry and audit tools
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          tool: cargo-deny,cargo-audit
+          key: gift-supply-chain-audit
+
+      - name: Install cargo-deny and cargo-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install --locked cargo-deny cargo-audit
 
       - name: Run cargo-deny (licenses, advisories, bans, sources)
         run: cargo deny check

@@ -125,6 +125,7 @@ jobs:
           done
 
   macos-arm64-native:
+    if: github.event_name != 'pull_request'
     name: macOS ARM64 Native Mach-O64 Execution & codesign Verification
     runs-on: macos-15
     timeout-minutes: 45
