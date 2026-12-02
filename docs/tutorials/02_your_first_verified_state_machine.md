@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/tutorials/02_your_first_verified_state_machine.md)
+
 # Your First Verified State Machine
 
 In this tutorial, you will build a panic-free escrow settlement state machine in Gift with value-conservation invariants and four-way `Outcome4` status codes. You will run the full verification loop (`giftc check`, `giftc check --llm-compact`, `giftc run`, `giftc verify`, and `gift-verifier`), deliberately inject a double-credit bug to see how contract checks catch illegal state transitions, fix it, and inspect the generated `#![no_std]` Rust-0 kernel.

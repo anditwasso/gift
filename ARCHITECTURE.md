@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/ARCHITECTURE.md)
+
 # Gift System Architecture
 
 This document defines the compiler, runtime, verification, and domain architecture of the Gift workspace ([`Cargo.toml`](Cargo.toml)). Live per-crate dependencies, lockfile package totals, and Wall 2 SLOC counts are projected deterministically in [`docs/generated/SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md) rather than duplicated here.

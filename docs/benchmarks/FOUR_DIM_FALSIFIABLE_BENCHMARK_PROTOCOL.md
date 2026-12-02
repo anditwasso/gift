@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md)
+
 # Four-Dimension Falsifiable Benchmark Protocol, Tier-2 Statistical Evaluation, and Video-as-Code Specification
 
 - **Document ID**: `GIFT-BENCH-G2-G3-V1`

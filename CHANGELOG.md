@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/CHANGELOG.md)
+
 # Changelog
 
 All notable changes to Gift are documented in this file.
@@ -15,7 +17,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **Stage-1/Stage-2 Self-Hosting Bootstrap (`10/10` `compiler/**/*.gift`)**:
   - Added `compiler/bootstrap_driver.gift` and [`scripts/verify_bootstrap.py`](scripts/verify_bootstrap.py): all **10/10** `compiler/**/*.gift` modules pass `giftc check`, producing identical 4-target deterministic verdict `108` and bit-exact Pass 1 == Pass 2 SHA-256 across `elf64`, `wasm`, `gfc3`, and `rust0` (full compiler self-compilation replacing Rust `giftc` remains open in `GAP-V3-02`).
 - **Runtime, Stdlib, Wall 2 TCB, SRE Ops, LSP & Editor Closure**:
-  - Delivered **58/58** real `std/*/*.gift` domain modules, **Wall 2 TCB** with 15/15 SLOC budgets, `0` external deps, and 12 real micro-kernels wired in `gift-verifier --self-test`.
+  - Delivered **58/58** real `std/*/*.gift` domain modules, **Wall 2 TCB** enforcing hard security invariants (`0` external deps, `#![no_std]`, `#![forbid(unsafe_code)]`, `0` inline tests; zero arbitrary LOC/SLOC caps), and 12 real micro-kernels wired in `gift-verifier --self-test`.
   - Added `gift-runtime` production primitives (`GenerationalArena`, `OsIoHost`, `StructuredScheduler`), **Day-2 SRE `gift-ops`** (`GFTREC01`, `/metrics`, `/livez`/`/readyz`, `doctor`), **polyglot `Secret` redaction**, full **LSP 3.17** IDE suite, and **VS Code extension v1.0**.
 
 ## [0.2.0] - 2026-11-30

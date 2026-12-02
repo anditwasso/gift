@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md)
+
 # Gift Professionalism, Formal Rigor, and Documentation Style Guide
 
 - **Status**: Normative (RFC-2119)

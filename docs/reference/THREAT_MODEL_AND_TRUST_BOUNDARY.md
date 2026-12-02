@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/reference/THREAT_MODEL_AND_TRUST_BOUNDARY.md)
+
 # Gift Threat Model & Trust Boundary Specification
 
 > **Normative Status**: Authoritative Security Reference  
@@ -34,15 +36,15 @@ This threat model evaluates defenses against five explicit adversary classes (ca
 
 Every security claim in Gift rests explicitly on the following roots of trust. No hidden trust assumptions are permitted outside this list:
 
-1. **Wall 2 Verification TCB (15 Rust Crates, Hard SLOC Ceiling `<= 8,020` post-`rustfmt`)**:
-   - `crates/gift-tcb-core` (`<= 2,000` SLOC, `#![no_std]`, `#![forbid(unsafe_code)]`, `0` dependencies): `GFC3-v1 Raw` parser, Hinted-RUP, `EQ_CHAIN`, `FARKAS_I256`, `ANTI_TAUT`, `RES_CONS`, SHA-256, and `I256`.
-   - `tcb/gift-verdict-mux` (`<= 220` SLOC, `#![no_std]`, `#![forbid(unsafe_code)]`): 4-gate fail-closed verdict aggregator with sealed receipts bound to a single `artifact_sha256`.
-   - `tcb/gift-mk-*` (12 domain microkernels, `<= 450` SLOC each / `<= 5,400` combined, `#![no_std]`, `#![forbid(unsafe_code)]`): `src-za`, `memir`, `mach-{x86,a64,rv64,wasm}`, `mpk-x86`, `crypto-ct`, `epoch-lens`, `gpu-spirv`, `mmio-svd`, `rtic-srp`.
-   - `bin/gift-verifier` (`<= 400` SLOC, `std` CLI only, `#![forbid(unsafe_code)]`): Standalone verifier entrypoint.
+1. **Wall 2 Verification TCB (15 Rust Crates, Hard Security Invariants; Zero Arbitrary LOC/SLOC Caps)**:
+   - `crates/gift-tcb-core` (`#![no_std]`, `#![forbid(unsafe_code)]`, `0` external deps, `0` inline tests): `GFC3-v1 Raw` parser, Hinted-RUP, `EQ_CHAIN`, `FARKAS_I256`, `ANTI_TAUT`, `RES_CONS`, SHA-256, and `I256`.
+   - `tcb/gift-verdict-mux` (`#![no_std]`, `#![forbid(unsafe_code)]`, `0` external deps, `0` inline tests): 4-gate fail-closed verdict aggregator with sealed receipts bound to a single `artifact_sha256`.
+   - `tcb/gift-mk-*` (12 domain microkernels, `#![no_std]`, `#![forbid(unsafe_code)]`, `0` external deps, `0` inline tests): `src-za`, `memir`, `mach-{x86,a64,rv64,wasm}`, `mpk-x86`, `crypto-ct`, `epoch-lens`, `gpu-spirv`, `mmio-svd`, `rtic-srp`.
+   - `bin/gift-verifier` (`std` CLI only, `#![forbid(unsafe_code)]`, `0` external deps, `0` inline tests): Standalone verifier entrypoint.
    - **TCB Panic-Freedom Gate**: All Wall 2 crates **MUST** enforce `#![deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]`, using zero-copy `SafeSliceCursor` bounds-checked decoding and strongly typed `#[repr(u8)]` enums instead of `const panic!`.
 2. **Minimal Audited Zone C Unsafe Adapters (Quarantined Outside Wall 2)**:
    - `crates/gift-secret-mem`: Isolated OS memory-protection wrapper (`mmap`, `mprotect(PROT_NONE)` guard pages, `mlock`, `MADV_DONTDUMP`/`MADV_NOCORE`, `PR_SET_DUMPABLE=0`, `zeroize` volatile scrub + `SeqCst` compiler fence).
-   - `crates/gift-ffi-bridge` (`<= 350` LOC target): Isolated `extern "C" fn gift_host_call` boundary with pointer/length validation, `CapHandle` CSpace lookup, `std::panic::catch_unwind`, and sticky `poisoned` latch.
+   - `crates/gift-ffi-bridge`: Isolated `extern "C" fn gift_host_call` boundary with pointer/length validation, `CapHandle` CSpace lookup, `std::panic::catch_unwind`, and sticky `poisoned` latch.
 3. **Host OS Kernel & Hardware**: Correct enforcement of virtual memory isolation, `openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)`, `mlock`, `seccomp-bpf`, OS CSPRNG (`getrandom`), and CPU Data-Independent Timing (`DIT`/`DOITM`) where required by CT policy.
 4. **Build Toolchain & Proof Kernel**: The Rust compiler (`rustc`/LLVM) building Wall 2 binaries (mitigated against trusting-trust attacks via Diverse Double-Compiling, `E-DDC-HASH-MISMATCH`) and the Lean 4 kernel (`propext`, `Classical.choice`, `Quot.sound`) auditing `T1` abstract models.
 

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/ROADMAP.md)
+
 # Gift Roadmap
 
 This roadmap governs forward release cutlines beyond the live checkout baseline in [`PROJECT_STATUS.md`](PROJECT_STATUS.md), [`docs/generated/SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md), and [`CHANGELOG.md`](CHANGELOG.md). Every release gate maps deterministically to acceptance criteria in [`OPEN_GAPS.md`](OPEN_GAPS.md), the normative architecture RFCs (`RFC-001` through `RFC-005`), the 3-level Fractal MECE (`S1`–`S6`) Master Blueprint ([`docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md`](docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md)), and compatibility freeze policies in [`STABILITY.md`](STABILITY.md).

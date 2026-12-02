@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/CONTRIBUTING.md)
+
 # Contributing to Gift
 
 Thank you for contributing to Gift (`v0.2.0`). Before opening a pull request, read [GOVERNANCE.md](GOVERNANCE.md), [STABILITY.md](STABILITY.md), [`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md), and the engineering and style constitutions under `docs/contributing/`:

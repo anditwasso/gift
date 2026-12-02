@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](i18n/zh-CN/docs/README.md)
+
 # Gift Documentation & Engineering Navigation Hub
 
 Navigate Gift documentation by your role, by task type using the [Diátaxis](https://diataxis.fr/) four-quadrant model, or directly through the normative specifications, ten-domain architecture atlas, 28-diagram visual system, and active RFCs.

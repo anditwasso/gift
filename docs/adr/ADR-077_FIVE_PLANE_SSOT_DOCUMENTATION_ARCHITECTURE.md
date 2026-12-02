@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md)
+
 # ADR-077: Five-Plane Orthogonal SSOT, Causal Spine Unification, and Diátaxis Documentation Architecture
 
 - **Status**: `accepted` (`v0.2.0` baseline)
@@ -9,9 +11,9 @@
 
 Earlier iterations of the repository documentation suffered from three structural defects:
 
-1. **Cross-Generation Drift and Duplicated Facts**: Draft `v0.1` notes (22-keyword / 14-crate prototypes), legacy design manifestos, and `v0.2.0` 27-crate workspace inventories coexisted without clear authority, causing identical facts (crate counts, external dependencies, Wall 2 SLOC caps, CLI targets, wheel inventories, and diagnostic registries) to be hand-maintained across more than a dozen files.
+1. **Cross-Generation Drift and Duplicated Facts**: Draft `v0.1` notes (22-keyword / 14-crate prototypes), legacy design manifestos, and `v0.2.0` 27-crate workspace inventories coexisted without clear authority, causing identical facts (crate counts, external dependencies, Wall 2 security invariants, CLI targets, wheel inventories, and diagnostic registries) to be hand-maintained across more than a dozen files.
 2. **Collapse Anti-Patterns**: Collapsing root guides and subsystem READMEs into one-line redirect stubs pointing at a single catch-all index—or dumping uncurated historical drafts into static archive folders—degraded navigation and buried essential design rationale.
-3. **Horizontal Table Fragmentation**: Entities bound by strict one-to-many or causal relationships were split across disconnected flat tables (for example, separating crate dependency matrices from Wall 2 SLOC budgets, fragmenting verification command tables across four files, or scattering status, gap, and benchmark tracking without a single unidirectional ledger).
+3. **Horizontal Table Fragmentation**: Entities bound by strict one-to-many or causal relationships were split across disconnected flat tables (for example, separating crate dependency matrices from Wall 2 security-invariant checks, fragmenting verification command tables across four files, or scattering status, gap, and benchmark tracking without a single unidirectional ledger).
 
 ## 2. Core Architectural Decision
 

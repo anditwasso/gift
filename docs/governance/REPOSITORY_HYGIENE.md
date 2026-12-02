@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/governance/REPOSITORY_HYGIENE.md)
+
 # Repository hygiene closeout
 
 The repository was renamed in place from `sec-platform/sec` to [`sec-platform/gift`](https://github.com/sec-platform/gift). Its GitHub ID is `1216913442`, its default branch is `main`, and its visibility is private. [GOVERNANCE.md](../../GOVERNANCE.md) owns the policies applied in this record.

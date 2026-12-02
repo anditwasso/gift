@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/compiler/README.md)
+
 # Gift Self-Hosted Bootstrap Architecture (`compiler/`)
 
 This directory holds the Gift-language bootstrap modules partitioned cleanly into Zones A, B, and C (`3 + 3 + 3 = 9` modules). Normative surface rules live in [`spec/machine/grammar_21word.ebnf`](../spec/machine/grammar_21word.ebnf); Stage-2 self-hosted binary compilation remains tracked under [`GAP-V3-02`](../OPEN_GAPS.md).

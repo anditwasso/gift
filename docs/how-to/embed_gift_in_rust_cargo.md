@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/how-to/embed_gift_in_rust_cargo.md)
+
 # How-To: Embed a Gift Kernel in an Existing Rust Cargo Project
 
 This guide shows how to adopt Gift incrementally inside an existing Rust application with **zero runtime lock-in**. You author a pure domain kernel in `.gift`, check contracts and resolve any `decide` holes, eject it to a `#![no_std]`, `#![forbid(unsafe_code)]`, zero-dependency Rust 2024 crate, and import that crate into your existing Cargo workspace like any normal library.

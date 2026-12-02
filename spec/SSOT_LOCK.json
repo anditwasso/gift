@@ -3,7 +3,7 @@
   "source_root": "spec",
   "generated_at_utc": "2026-12-01T16:34:40Z",
   "total_files": 32,
-  "total_bytes": 891746,
+  "total_bytes": 919978,
   "bundle_sha256": "45cfc9b6fc5243e6a229dcbeb377a890f247d4532701e69709bb395b93b31679",
   "adaptations": [
     {
@@ -14,93 +14,93 @@
   "files": [
     {
       "path": "00_CONSTITUTION_AND_BOUNDARIES.md",
-      "bytes": 34957,
-      "sha256": "8d4749e17e8f4f48bc80f56bee39ae51c48c34a7f63e68f76ba9d79675681024"
+      "bytes": 39163,
+      "sha256": "03eeeeffbee520853b914db5b2d1442caadd4133adc37759086f2899bce87d36"
     },
     {
       "path": "01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md",
-      "bytes": 51696,
-      "sha256": "26c0343a8eb9f313e715f557bafdf3fdfb09b6c4a94ca7fbaabef28c1c44c168"
+      "bytes": 51803,
+      "sha256": "5aae169a028731757dabc093d85e5f5d947be8163d5a57565d726194bff90f99"
     },
     {
       "path": "01_LEXER_GRAMMAR_21WORD_AND_FMT.md",
-      "bytes": 37451,
-      "sha256": "55ac57eca17c81a3b9c93ad4df1151092e52d3064180d86891c80587560f81f8"
+      "bytes": 37557,
+      "sha256": "0fc504b1fdeda90a4fc8c3618e54005122671fe13f86e67db4afb167a63c1f6d"
     },
     {
       "path": "02_OPERATIONAL_AND_COST_SEMANTICS.md",
-      "bytes": 27345,
-      "sha256": "d30b97c23f8836251b32cf46ae11f7029fcc91b3d727d2fbdba8b8c9e9519b51"
+      "bytes": 27453,
+      "sha256": "035a3896cd4409d53518f691218901b97b5ba35eae4919396a5c70b2b4c9b125"
     },
     {
       "path": "02_TYPE_SYSTEM_EFFECTS_AND_SEMANTICS.md",
-      "bytes": 28507,
-      "sha256": "ce3b1861d58ab0cccd7a61d264cda618853cb2fccfed48f67885d6d2e6c7f191"
+      "bytes": 31989,
+      "sha256": "79f10fc1d7d8e4623766404449d5be065956493cf0e06a04238c697eb1cba991"
     },
     {
       "path": "03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md",
-      "bytes": 35898,
-      "sha256": "9d4db6f5a63eecc0b67a38aa228fc5ef3dfd383588354f854a27863f59e3f34e"
+      "bytes": 36008,
+      "sha256": "94bd237e298f825e51e8a2f09b77e97a7f57190de235f94740dd981fe3574144"
     },
     {
       "path": "03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md",
-      "bytes": 28180,
-      "sha256": "47604ed15666837c5a748bbbb66e486fd62c7777c7efa1c36a28576e77e8f946"
+      "bytes": 30905,
+      "sha256": "649428ff01f18926073b151072fef9786fab4bbb4aa321949b638faf5b680e32"
     },
     {
       "path": "04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md",
-      "bytes": 36312,
-      "sha256": "6fad5f268c5dce1e7d352e9935f379228f139845710bbd54fae9d43af26cca2e"
+      "bytes": 36426,
+      "sha256": "aff73f3a0d75455513d25900f4e6bdf5eb113362190994539a8c7e2c459b0ea8"
     },
     {
       "path": "04_GPQ_SSA_IR_AND_CORE_ALGORITHMS.md",
-      "bytes": 24168,
-      "sha256": "f4d9d5e8b522465f2c4ac4f3c274ea83ea5e8e70c52bd621edc4744793cb4128"
+      "bytes": 26717,
+      "sha256": "67c14c059e05c2dd18b0111cbf6fa3328232966aee805986cf935333c27d1535"
     },
     {
       "path": "05_DIRECT_IR_BACKENDS_AND_ABI.md",
-      "bytes": 30446,
-      "sha256": "d56ca723e3af8b960ed29e32217e00e556479eedeca3568bbd8e22bbe945a4f5"
+      "bytes": 33625,
+      "sha256": "874ffef1497f3f3a864a7d5d67cc1bc987706dbed96c39a82c019682a6df605d"
     },
     {
       "path": "06_VERIFICATION_AND_WALL2_TCB.md",
-      "bytes": 26914,
-      "sha256": "01294b3c2ecae247da36ea0e6914edbb056ce11660c2dc158b9c0a1d7d94a4af"
+      "bytes": 30054,
+      "sha256": "dced924fcf03cfd8ea6df85ba6185154eb08b72ade278b2dcf99b829e0e76075"
     },
     {
       "path": "07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md",
-      "bytes": 29222,
-      "sha256": "b1412beffbee8b68a63d608bf0fd6029941e986c46326f3ab79ae83ea10f24e0"
+      "bytes": 30633,
+      "sha256": "5248a4e781c1b68029b7d372a763bc92641ea379a155a37d5037e711c6c279cd"
     },
     {
       "path": "08_TOOLCHAIN_TESTING_LSP_AND_PKG.md",
-      "bytes": 19960,
-      "sha256": "024cf90bb5a35cd069cc34bcc49c7b5e096d32b5074458278a3d283a697bf34d"
+      "bytes": 21585,
+      "sha256": "d81224a2382a51a95cd58dd0e7f3de8fddd633c6350418ed31a1fb85ff6d0804"
     },
     {
       "path": "09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md",
-      "bytes": 15087,
-      "sha256": "952518c754a0e67422baa237e1d235753b88263a249d204ecdd69854b6609b6f"
+      "bytes": 16441,
+      "sha256": "af61daab2e186b5439ac52f0f24abd2bdf1dd665bdc35513c6d18f987cf9457e"
     },
     {
       "path": "README.md",
-      "bytes": 9920,
-      "sha256": "9beca1b8430771e1b3d140197cb20636975d0fcb50c9383306bd7acd878c3934"
+      "bytes": 10001,
+      "sha256": "b23fce9126b4fe1ce6e328263966c0ce18d1cd066408f10108eed8217c94f55e"
     },
     {
       "path": "appendices/A_REDTEAM_64_VECTORS_AND_BENCHMARKS.md",
-      "bytes": 18651,
-      "sha256": "002ac2ccc9e10a837abe30f4b60e638bc2e13fd2d9b6962f39e6998461b869b4"
+      "bytes": 20668,
+      "sha256": "0797a24088d9e12737e1c04c2947f3acfcbd8335d74dd92288064358dd79618a"
     },
     {
       "path": "appendices/B_EXTENSION_24_ALGORITHMS_AND_DECIDE.md",
-      "bytes": 7601,
-      "sha256": "0b2c0251cac07c15fa6c4cbdf46b1a12ad51066a800da2faa3b390187eb8a3b6"
+      "bytes": 8787,
+      "sha256": "a8d41c09324a94392406ddb03b5a13fbe9009f16cea8dace1eb02c81deeab6f3"
     },
     {
       "path": "appendices/C_REPO_REALITY_DELTA_94D27B90.md",
-      "bytes": 6264,
-      "sha256": "e7b369993bd262214256e67f4f859a4139dcbe564a667d8c468094a74749f359"
+      "bytes": 6996,
+      "sha256": "cd64c94cda2c58063a065d6d17022a54ecab58f4d485af948a7bd29b17303af4"
     },
     {
       "path": "causal_quadruple.schema.json",

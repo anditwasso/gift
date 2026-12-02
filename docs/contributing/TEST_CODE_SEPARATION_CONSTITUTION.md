@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/contributing/TEST_CODE_SEPARATION_CONSTITUTION.md)
+
 # Gift Test & Production Code Physical Separation Constitution
 
 - **Status**: Normative (RFC-2119)

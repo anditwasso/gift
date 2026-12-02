@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/WASM_PLAYGROUND_G1_SPEC.md)
+
 # Zero-Install Browser WASM Playground — Architecture Specification
 
 - **Document ID**: `GIFT-ARCH-WASM-PLAYGROUND-V1`

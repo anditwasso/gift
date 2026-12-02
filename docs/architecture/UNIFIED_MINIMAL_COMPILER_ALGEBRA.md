@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/UNIFIED_MINIMAL_COMPILER_ALGEBRA.md)
+
 # Unified Minimal Compiler Algebra: Five-Kernel Consolidation Architecture
 
 This page describes algebraic design views over the [current compiler paths](README.md), the [algorithm catalog](COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md), and the [10-industry zero-keyword domain atlas](../domains/README.md). [Clean Spec](../../spec/README.md) owns normative contracts, and the source determines which operators a path currently invokes.

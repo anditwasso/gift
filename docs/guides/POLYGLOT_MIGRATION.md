@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/guides/POLYGLOT_MIGRATION.md)
+
 # Polyglot Migration & Incremental Interop Guide (`v0.2.0`)
 
 > **Distilled Active Guide** — Consolidates semantic/architectural equivalence across external ecosystems (`ROSETTA_STONE_MIGRATION_GUIDE`), Strangler Fig adoption (`EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK`), and honest semantic-lifting limits (`SEMANTIC_LIFTER_BOUNDARY_SPEC`). For the 21-word lexical syntax & rejected tokens table, see [`AUTHORING_IDIOMATIC_GIFT.md`](AUTHORING_IDIOMATIC_GIFT.md).

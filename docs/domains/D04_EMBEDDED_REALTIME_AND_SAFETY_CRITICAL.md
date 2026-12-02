@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D04_EMBEDDED_REALTIME_AND_SAFETY_CRITICAL.md)
+
 # Domain Architecture Specification: Embedded, Real-Time, Automotive, Aerospace, and Robotics (Safety-Critical)
 
 > **Status**: Normative Domain Architecture Blueprint (`Gift Core v1.0` / Workspace `v0.2.0`)

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../../docs/i18n/zh-CN/.agents/skills/gift-polyglot-migration/SKILL.md)
+
 ---
 name: gift-polyglot-migration
 description: Plan or verify a staged migration from an existing external repository to Gift, including boundary contracts, supported binding generation, and differential acceptance.

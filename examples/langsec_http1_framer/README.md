@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../docs/i18n/zh-CN/examples/langsec_http1_framer/README.md)
+
 # LangSec HTTP/1.1 Request Framer Specification (`examples/langsec_http1_framer/`)
 
 [`http1_framer_spec.gift`](http1_framer_spec.gift) is Gift's flagship Language-Theoretic Security (LangSec) specification target (Release Gate G2). It specifies a **Zone A** (pure, total, zero-heap, zero-syscall), zero-copy, Sans-I/O HTTP/1.1 request framing and anti-smuggling state machine aligned with RFC 9110 and RFC 9112.

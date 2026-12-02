@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/spec/04_DUAL_REGULATOR_CAUSAL_QUADRUPLE_SPEC.md)
+
 # 04 · Dual-Track Regulator, Causal Quadruple Protocol, and AI-Native Observability Specification
 
 | Metadata | Normative Value |

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/governance/WORLD_STANDARD_ENGINEERING_RULES.md)
+
 # Gift Engineering Rules & Verification Standards (Unified SSOT)
 
 This document is the single repository-level constitution consolidating mandatory formatting, code-commenting, subtractive-compression, formal-verification honesty, wheel-first dependency governance, MECE boundary discipline (`RFC-004` / `RFC-005`), and CI-gate standards for the Gift monorepo.

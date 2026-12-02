@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/reference/RUST_2024_ZONE_PARTITION.md)
+
 # Rust 2024 Edition Zone A / B / C Partition Reference
 
 | Metadata | Value |

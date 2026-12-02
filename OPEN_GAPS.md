@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/OPEN_GAPS.md)
+
 # Open Gaps & Honest `v0.3 -> v1.0` Acceptance Ledger
 
 This document is the single authoritative ledger of **unfinished engineering and verification gaps** in `v0.2.0`, **recently closed architectural gaps**, and their mechanical closure criteria. For delivered subsystem status, see [`PROJECT_STATUS.md`](PROJECT_STATUS.md); for milestone cutlines, see [`ROADMAP.md`](ROADMAP.md); for static trust limits, see [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md).

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/contracts/README.md)
+
 # Gift Cross-Language Contracts
 
 Use the [Clean Spec wire and ABI chapter](../spec/07_WIRE_PROTOCOLS_AND_ABI_SEAMS.md) for normative layouts and the [stability policy](../STABILITY.md) for versioning. To integrate or migrate a real slice, generate declarations from its current Gift source and verify the consumer across the seam. [Migration workflow](../docs/guides/POLYGLOT_MIGRATION.md)

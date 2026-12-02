@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/README.md)
+
 # Architecture Decision Records (ADR-056 .. ADR-077)
 
 This index tracks Gift's retained Architecture Decision Records, their lifecycle status, and explicit supersession targets. Historical records capture the engineering constraints at decision time; current normative behavior is governed by [Clean Spec v1.0](../../spec/README.md) and the live codebase. See also [ADR Lineage Master](ADR_LINEAGE_MASTER.md), [ADR Template](ADR-000_TEMPLATE.md), and the [RFC Process](../../rfcs/README.md).

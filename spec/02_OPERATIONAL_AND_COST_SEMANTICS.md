@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/spec/02_OPERATIONAL_AND_COST_SEMANTICS.md)
+
 # Gift Core v1.0 — Operational, Cost, and Reuse Bisimulation Semantics
 
 | Field | Value |

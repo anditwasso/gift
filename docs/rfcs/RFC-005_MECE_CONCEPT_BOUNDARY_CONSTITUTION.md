@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)
+
 # RFC-005: Dual-Axis MECE Concept Boundary Constitution
 
 | Metadata | Value |

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/scripts/README.md)
+
 # Gift Verification, Documentation & Release Tooling (`scripts/`)
 
 Run these commands from the repository root. This page is the **single authoritative repository gate matrix** unifying all recipes from [`justfile`](../justfile) and [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) by **change scope -> executable command -> enforced invariant**.

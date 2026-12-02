@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)
+
 ---
 id: ADR-057
 status: frozen

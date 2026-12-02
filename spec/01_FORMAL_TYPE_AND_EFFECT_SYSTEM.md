@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/spec/01_FORMAL_TYPE_AND_EFFECT_SYSTEM.md)
+
 # Gift Core v1.0 — Formal Type and Effect System ($\lambda_{\text{GUA}}$)
 
 | Field | Value |

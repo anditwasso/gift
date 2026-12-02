@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/benchmarks/README.md)
+
 # Gift 4D Falsifiable Benchmark Suite (`benchmarks/`)
 
 This directory provides a non-toy, four-dimensional falsifiable evaluation harness and Tier-2 paired statistical significance suite for Gift programs and verification pipelines. Normative protocol rules, hardware pinning, and release gates (`G1`–`G3`) live in [`docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md`](../docs/benchmarks/FOUR_DIM_FALSIFIABLE_BENCHMARK_PROTOCOL.md); industry domain mappings (`D01`–`D10`) live in [`docs/domains/README.md`](../docs/domains/README.md).

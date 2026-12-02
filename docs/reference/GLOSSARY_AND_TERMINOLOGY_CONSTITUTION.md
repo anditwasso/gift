@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/reference/GLOSSARY_AND_TERMINOLOGY_CONSTITUTION.md)
+
 # Gift Glossary & Terminology Constitution
 
 > **Normative Status**: Single Authoritative Terminology Standard  

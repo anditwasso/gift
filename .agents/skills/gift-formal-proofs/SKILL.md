@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../../docs/i18n/zh-CN/.agents/skills/gift-formal-proofs/SKILL.md)
+
 ---
 name: gift-formal-proofs
 description: Author, refactor, compress, or audit mechanized Lean 4 proofs in the Gift repository using GRH-grade proof engineering (statement immutability, flatten-simplify-refold, zero-cheat axiom discipline, and zero-contention multi-track verification).

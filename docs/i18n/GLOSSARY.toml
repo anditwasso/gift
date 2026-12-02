@@ -1,0 +1,63 @@
+# Gift Canonical Bilingual Terminology Constitution (EN <-> zh-CN)
+# Single Normative Authority: English (EN) is canonical; zh-CN is an isomorphic mirror.
+# Enforced mechanically by scripts/check_i18n_sync.py.
+
+schema = "gift.i18n-glossary/1"
+source_locale = "en"
+target_locales = ["zh-CN"]
+normative_source = "en"
+
+[untranslatable]
+# NEVER translate these tokens; keep them verbatim in both EN and zh-CN documents.
+keywords = [
+  "module", "use", "type", "effect", "fn", "handle", "spec", "design",
+  "let", "if", "else", "match", "for", "while", "return", "decide",
+  "requires", "ensures", "invariant", "when", "with", "pub", "mut",
+]
+wire_formats = [
+  "GFC1", "GFC3", "GFI1", "GFTSPAN1", "GFTREC01", "GFCBOR1", "GSP2",
+]
+proof_tiers = ["T0", "L1", "L2", "L2.5", "L3"]
+diagnostic_prefixes = [
+  "E-LEX-", "E-PAR-", "E-TYP-", "E-EFF-", "E-MEM-", "E-VER-",
+  "E-CG-", "E-TCB-", "E-ABI-", "E-LSP-", "E-PKG-",
+]
+crates = [
+  "gift-syntax", "gift-ir", "gift-types", "gift-effect", "gift-mem",
+  "gift-verify", "gift-codegen", "gift-runtime", "gift-lsp", "gift-tcb",
+  "gift-wasm-client", "giftc", "gift-verifier", "gift-ops",
+]
+
+[terms]
+# Canonical Gift architecture & formal verification vocabulary
+"Selective Control" = "选择性控制"
+"Three-Zone" = "三区制（Zone A / B / C）"
+"Zone A" = "Zone A（硬实时/零分配核区）"
+"Zone B" = "Zone B（常规应用托管区）"
+"Zone C" = "Zone C（显式不安全/FFI 边界区）"
+"Wall-2 TCB" = "Wall-2 独立可信计算基（TCB）"
+"Trusted Computing Base" = "可信计算基（TCB）"
+"GPQ-SSA" = "GPQ-SSA 中间表示"
+"UpqVm" = "UpqVm 确定性虚拟机"
+"Outcome4" = "Outcome4 四态结果模型"
+"MVS-2a" = "MVS-2a 可变值语义内存模型"
+"Linear Unwind" = "线性回滚（Linear Unwind）"
+"Algebraic Effects" = "代数效应（Algebraic Effects）"
+"Causal Quadruple" = "跨层因果四元组（Causal Quadruple）"
+"Homomorphic Fusion" = "同态融合（Homomorphic Fusion）"
+"Single-Spine" = "单一主干（Single-Spine）"
+"Zero-Circular-Trust" = "零循环信任（Zero-Circular-Trust）"
+"Commutative Semantics" = "语义可交换性（Commutative Semantics）"
+"Anti-NIH" = "反重复造轮子（Anti-NIH）"
+"Full-Information Fractal MECE" = "全信息分形 MECE"
+"Proof-Carrying Code" = "携证代码（Proof-Carrying Code）"
+"Proof-Tier Honesty" = "证明层级诚实原则"
+"Deterministic Simulation Testing" = "确定性仿真测试（DST）"
+"Self-Hosting" = "自举（Self-Hosting）"
+"Fixed Point" = "不动点（Fixed Point）"
+"Rust-0" = "Rust-0 极简可审计子集"
+"Semantic Outlining" = "语义外提（Semantic Outlining）"
+"Information-Flow Control" = "信息流控制（IFC）"
+"LangSec" = "语言安全（LangSec）"
+"Non-Normative Reference Translation" = "非规范性中文参考译本"
+"Normative Specification" = "规范性英文原件"

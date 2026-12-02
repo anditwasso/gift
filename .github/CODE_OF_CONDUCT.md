@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/.github/CODE_OF_CONDUCT.md)
+
 # Code of Conduct
 
 ## Our standard

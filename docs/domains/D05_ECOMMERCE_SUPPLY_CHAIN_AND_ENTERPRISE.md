@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D05_ECOMMERCE_SUPPLY_CHAIN_AND_ENTERPRISE.md)
+
 # Domain D05: E-Commerce, Supply Chain, Logistics, Travel/Booking, ERP & Bitemporal Enterprise
 
 > **Normative Domain Architecture Specification** — Defines the mutually exclusive, collectively exhaustive (MECE) sub-domain decomposition, 3-Zone Gift Core v1.0 primitive mapping, zero-keyword formal stress-tests, idiomatic code blueprint, verification matrix, and honest residual risk boundaries for enterprise commerce, fulfillment, travel reservation, and bitemporal ERP systems. Reconciled against [Clean Spec v1.0](../../spec/README.md), [Architecture](../../ARCHITECTURE.md), [Trust Boundary](../../TRUST_BOUNDARY.md), [Standard Library Manifest](../../std/MANIFEST.json), and the [Verification & Proof Matrix](../concepts/VERIFICATION_AND_PROOF_MATRIX.md).

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md)
+
 # 01 · Frozen 21-Word Lexer, LL(1) Grammar & Lossless Formatting Toolchain
 
 | Metadata | Normative Value |

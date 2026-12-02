@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/PROJECT_STATUS.md)
+
 # Gift Project Status (`v0.2.0`)
 
 This document summarizes the verified engineering baseline in `v0.2.0`, separates live executed evidence from static registries and open items, and links directly to each authoritative owner. Acceptance criteria for unfinished items live in [`OPEN_GAPS.md`](OPEN_GAPS.md), release cutlines live in [`ROADMAP.md`](ROADMAP.md), trust limits live in [`TRUST_BOUNDARY.md`](TRUST_BOUNDARY.md), the 3-level Fractal MECE (`S1`–`S6`) architecture lock lives in [`docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md`](docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md), and generated crate/SLOC inventories live in [`docs/generated/SYSTEM_SNAPSHOT.md`](docs/generated/SYSTEM_SNAPSHOT.md).

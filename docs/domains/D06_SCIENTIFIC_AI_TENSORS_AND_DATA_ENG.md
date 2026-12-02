@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D06_SCIENTIFIC_AI_TENSORS_AND_DATA_ENG.md)
+
 # Domain D06: Scientific Computing, AI/ML Tensor Systems, and Streaming Data Engineering
 
 | Metadata | Specification Value |

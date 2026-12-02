@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/TRUST_BOUNDARY.md)
+
 # Gift Trust Boundary & Security Audit Manual
 
 Gift separates **untrusted compiler and runtime convenience (Wall 1)** from **independent cryptographic and semantic verification (Wall 2)**. Wall 1 (`12` workspace crates; external transitive packages pinned in [Cargo.lock](Cargo.lock)) MAY use audited third-party dependencies behind feature gates. Wall 2 (`15` workspace crates) MUST remain air-gapped from Wall 1, dependency-free (`0` external crates), `#![no_std]` on library crates, `#![forbid(unsafe_code)]`, panic-free, and free of inline `#[cfg(test)]` blocks in `src/` ([Clean Spec §6](spec/06_VERIFICATION_AND_WALL2_TCB.md)). For the full six-layer runtime defense stack, STRIDE matrix, and post-quantum cryptography posture, see [Security & Threat Model Reference](docs/reference/SECURITY_AND_THREAT_MODEL.md) and [RFC-005: MECE Concept Boundary Constitution](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md).

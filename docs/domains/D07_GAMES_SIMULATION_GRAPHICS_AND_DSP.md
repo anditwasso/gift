@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D07_GAMES_SIMULATION_GRAPHICS_AND_DSP.md)
+
 # Domain D07: Game Engines, Real-Time Simulation, Spatial/CAD 3D & Audio/Video DSP
 
 | Metadata | Normative Value |

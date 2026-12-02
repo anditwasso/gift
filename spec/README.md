@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/spec/README.md)
+
 # Gift Core v1.0 — Normative Specification Navigator
 
 This directory is the single authoritative home for the **Gift Core v1.0** normative language, semantics, IR, verification, wire-protocol, and toolchain specifications. Every document below occupies a mutually exclusive, collectively exhaustive (MECE) ownership boundary.

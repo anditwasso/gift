@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md)
+
 # RFC-001: Escaping the `I64` Scalar Universe and Consolidating Native Code Generation
 
 - **RFC ID**: RFC-001

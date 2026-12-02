@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/rfcs/RFC-002_TRUE_GFC3_INDEPENDENT_WALL2_AND_AENEAS_L3.md)
+
 # RFC-002: True GFC3 Contract Lowering, Physically Independent Wall 2 Verification, and Charon/Aeneas T2.5/T3 Extraction
 
 - **RFC ID**: RFC-002

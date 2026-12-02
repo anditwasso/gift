@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-066_TRUTH_ALIGNMENT_AND_CONFLICT_RESOLUTION.md)
+
 ---
 id: ADR-066
 status: frozen

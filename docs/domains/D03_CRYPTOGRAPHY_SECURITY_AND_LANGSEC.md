@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D03_CRYPTOGRAPHY_SECURITY_AND_LANGSEC.md)
+
 # Domain D03: Cryptography, Security, LangSec, Post-Quantum & Privacy Compliance
 
 > **Normative Domain Architecture Specification** — Reconciled against Gift `v0.2.0` (`Clean Spec v1.0`), the frozen **21-keyword** LL(1) surface grammar (`crates/gift-syntax`), the **Gift Workspace Dual-Wall** topology (`ARCHITECTURE.md`, `TRUST_BOUNDARY.md`), the isolated **Wall 2 TCB** micro-kernels (`tcb/gift-mk-crypto-ct`, `tcb/gift-mk-mpk-x86`, `tcb/gift-mk-memir`, `tcb/gift-mk-src-za`, `tcb/gift-verdict-mux`), the runtime (`crates/gift-runtime`), and operations core (`crates/gift-ops-core`). This specification introduces **zero new global keywords** and **zero new Wall 2 crates or external dependencies**.

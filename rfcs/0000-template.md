@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/rfcs/0000-template.md)
+
 # RFC 0000: <Concise, Descriptive Title>
 
 - **Feature Name**: `<short_snake_case_identifier>`

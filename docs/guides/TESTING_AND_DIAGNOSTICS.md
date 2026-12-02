@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/guides/TESTING_AND_DIAGNOSTICS.md)
+
 # Testing, Diagnostics, Simulation & IDE Workflow Guide
 
 This guide covers developer validation workflows, Clean Spec v1.0 diagnostic family repairs (`98` codes across `spec/machine/diagnostics_v1.json`), deterministic `GFTREC01` simulation replay, `giftc inspect` analysis, and editor/agent integration (`lsp` / `mcp`).

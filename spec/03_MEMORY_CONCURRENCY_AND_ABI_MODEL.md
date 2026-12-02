@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/spec/03_MEMORY_CONCURRENCY_AND_ABI_MODEL.md)
+
 # Gift Core v1.0 — Memory, Concurrency, Zone Isolation, and ABI Model
 
 | Field | Value |

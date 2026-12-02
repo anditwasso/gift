@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md)
+
 # RFC-004: Ten-Domain Industrial Closure, Dual Taint Lattice, and Zero-Keyword Library Extensions
 
 - **RFC ID**: RFC-004
@@ -17,7 +19,7 @@ This RFC locks Gift Core v1.0's architectural closure across all ten mutually ex
 
 Every requirement in this RFC obeys two permanent constitutional ceilings:
 1. **Zero Surface Keyword Expansion (`+0` Keywords)**: All ten domains and all six library extensions MUST express their invariants strictly using Gift Core v1.0's frozen 21-word LL(1) grammar (`17` global, `2` contextual, `2` loop-only) with zero `@` attributes, zero `;` separators, zero `/* */` comments, and zero macros.
-2. **Zero Wall 2 TCB Bloat (`+0` Crates, `+0` SLOC, `0` External Dependencies)**: No domain-specific verifier logic MAY be added to Wall 2 (`gift-tcb-core <= 2,000 SLOC`, `gift-verdict-mux <= 220 SLOC`, `gift-verifier <= 400 SLOC`, and `12` domain microkernels `<= 450 SLOC` each). All domain invariants MUST reduce to existing Wall 2 primitives (`FARKAS_I256`, `RES_CONS`, `ANTI_TAUT`, `EQ_CHAIN`, `ADT_RULE`, `gift-mk-src-za`, `gift-mk-memir`, `gift-mk-epoch-lens`, `gift-mk-crypto-ct`, `gift-mk-mmio-svd`, `gift-mk-rtic-srp`, `gift-mk-gpu-spirv`, `gift-mk-mpk-x86`, and `gift-mk-mach-*`).
+2. **Zero Wall 2 TCB Bloat (`+0` Crates, `+0` SLOC, `0` External Dependencies)**: No domain-specific verifier logic MAY be added to Wall 2 (`gift-tcb-core`, `gift-verdict-mux`, `gift-verifier`, and `12` domain microkernels enforcing Wall-2 hard security invariants: `0` external deps, `#![no_std]` across all 14 library crates, `#![forbid(unsafe_code)]`, and `0` inline tests; zero arbitrary LOC/SLOC caps). All domain invariants MUST reduce to existing Wall 2 primitives (`FARKAS_I256`, `RES_CONS`, `ANTI_TAUT`, `EQ_CHAIN`, `ADT_RULE`, `gift-mk-src-za`, `gift-mk-memir`, `gift-mk-epoch-lens`, `gift-mk-crypto-ct`, `gift-mk-mmio-svd`, `gift-mk-rtic-srp`, `gift-mk-gpu-spirv`, `gift-mk-mpk-x86`, and `gift-mk-mach-*`).
 
 ## 2. MECE Ten-Industry Coverage Closure (`D01`–`D10`)
 

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/concepts/VERIFICATION_AND_PROOF_MATRIX.md)
+
 # Verification Architecture, Decidability Laws & 16-Cell Proof Matrix
 
 > **Diátaxis Explanation** — Unifies Gift's computability limits (`Law 1`–`Law 5`), Honest Boundaries (`HB-01`–`HB-08`), `T0`–`T3` evidence-tier honesty, Dual-Regulator Observability, Dual Taint Lattice (`CryptoSecret` vs. `PrivacyPhi`), algebraic lattices, 30 foundational CS engineering constraints, and the 4-Hop × 4-Axiom 16-Cell proof closure (`G-01`–`G-20`) along one end-to-end causal verification spine (paired with [`LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`](LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md), [`TRUST_BOUNDARY.md`](../../TRUST_BOUNDARY.md), and [`THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)). Compiler-side mechanization triage and the canonical `HIR-01`–`HIR-09` table live in [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md).

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/MULTI_TARGET_CODEGEN_STANDARD.md)
+
 # Gift v0.2.0 Multi-Target Code Generation Quality Standard (`MULTI_TARGET_CODEGEN_STANDARD`)
 
 - **Document ID**: `GIFT-ARCH-MULTI-TARGET-CODEGEN-STD-2026` · **Version `v0.2.0`**
@@ -12,7 +14,7 @@ All six Gift compilation targets consume the same canonical SSA intermediate rep
 1. **0-`rustc` Primary Path (`crates/gift-codegen/src/lanes.rs`)**: All six `BackendLane` values (`CraneliftDev`, `LlvmRelease`, `WasmDet`, `Rv64Native`, `A64Native`, `SpirvGpu`) set `uses_rustc = false`. Rust 2024 ejection (Target 2) is an explicit opt-in target (`giftc build --target rust0`), never a hidden dependency of native, Wasm, or SPIR-V builds.
 2. **Bit-Exact Determinism**: Every IR pass, code emitter, bindgen emitter, and TCB microkernel **MUST** use deterministic ordered collections (`BTreeMap`, `BTreeSet`, dense `u32` arenas) and **MUST NOT** depend on `HashMap`, `HashSet`, `RandomState`, or wall-clock time.
 3. **Cross-Target Semantic Laws (`R-01..R-03` in `crates/gift-codegen/src/lanes.rs`)**:
-   - **R-01 (`OverflowPolicy`)**: The design distinguishes trapped overflow, saturation and explicit wrapping. The [Rust-0 evidence boundary](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#rust0-evidence-boundary) explains where the current compiler uses range information.
+   - **R-01 (`OverflowPolicy`)**: The design distinguishes trapped overflow, saturation and explicit wrapping. The [Rust-0 evidence boundary](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#3-16-clippy-pedantic--rustc--d-warnings-output-contract-rules) explains where the current compiler uses range information.
    - **R-02 (Deterministic NaN Canonicalization)**: Observable IEEE-754 bit boundaries **MUST** canonicalize any NaN to `CANONICAL_F64_NAN_BITS = 0x7FF8_0000_0000_0000` (`canonicalize_f64_bits`) and `CANONICAL_F32_NAN_BITS = 0x7FC0_0000` (`canonicalize_f32_bits`).
    - **R-03 (`TrapCode`)**: Canonical trap codes `0x0010..=0x0015` (`IntOverflow = 0x0010`, `DivByZero = 0x0011`, `NullOrUninit = 0x0012`, `StackOverflow = 0x0013`, `ContractViolation = 0x0014`, `BoundsFault = 0x0015`).
 4. **Independent Validation (`T0`–`T3` Proof Tiers)**: Target artifacts have designated Wall 2 microkernel checks (`T2`). The current standalone `gift-verifier` CLI executes Gate 1; full Gate 2–4 binding and `T3` mechanical extraction are tracked under [GAP-V3-01](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10).
@@ -138,7 +140,7 @@ Target 2 (`giftc build --target rust0`, `crates/gift-codegen/src/rust0_masterpie
 
 ### 2.3 The `10,000 bps` `R01–R16` Rust-0 Audit Gate (`audit_rust0_masterpiece`)
 
-Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rules passed)** in `crates/gift-codegen/src/rust0_masterpiece.rs::audit_rust0_masterpiece` (comment- and string-literal-stripped scan). The canonical rule-by-rule specification for **`R01`–`R16`** (`E-CGN-P1-UNSAFE` through `E-CGN-P1-UNBALANCED-RUST`) is maintained in a single place: [Rust-0 Codegen Standard §3](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#3-16-%E6%9D%A1-clippy-pedantic-%E4%B8%8E-rustc--d-warnings-%E7%BB%88%E6%80%81%E8%BE%93%E5%87%BA%E5%A5%91%E7%BA%A6).
+Every ejected Rust-0 crate **MUST** score **`10,000 / 10,000 bps` (`16 / 16` rules passed)** in `crates/gift-codegen/src/rust0_masterpiece.rs::audit_rust0_masterpiece` (comment- and string-literal-stripped scan). The canonical rule-by-rule specification for **`R01`–`R16`** (`E-CGN-P1-UNSAFE` through `E-CGN-P1-UNBALANCED-RUST`) is maintained in a single place: [Rust-0 Codegen Standard §3](RUST0_MASTERPIECE_CODEGEN_STANDARD.md#3-16-clippy-pedantic--rustc--d-warnings-output-contract-rules).
 
 ### 2.4 Rust-0 Mechanical Verification Gates
 1. `audit_rust0_masterpiece(src).score_bps == 10_000` (`16/16` rules, `violations.is_empty()`).

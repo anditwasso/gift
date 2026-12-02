@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/examples/README.md)
+
 # Gift Examples (`examples/`)
 
 Positive showcase programs and LangSec specification targets written against [Clean Spec v1.0](../spec/README.md). Negative regressions and adversarial fixtures belong in `tests/`, strictly separate from positive examples.

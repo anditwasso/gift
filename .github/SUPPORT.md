@@ -1,30 +1,32 @@
-# 支持与反馈政策
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/.github/SUPPORT.md)
 
-感谢关注并使用 **Gift**（仓库地址：`https://github.com/sec-platform/gift`）。为确保问题能够得到清晰、高效的响应，请根据问题类型选择对应的沟通渠道。
+# Support & Feedback Policy
 
-## 1. 安全漏洞报告
+Thank you for your interest in and use of **Gift** (repository: `https://github.com/sec-platform/gift`). To ensure clear and timely responses, please choose the appropriate channel for your question or report.
 
-**请勿**在公开的 GitHub Issue、Pull Request 或 Discussion 中披露任何潜在的安全漏洞。
+## 1. Security Vulnerability Reports
 
-如发现编译器、运行时、验证器或构建链中的安全缺陷，请遵循 [SECURITY.md](../SECURITY.md) 中的流程进行私密报告。
+**Do not** disclose potential security vulnerabilities in public GitHub Issues, Pull Requests, or Discussions.
 
-## 2. 查阅文档与规范
+If you discover a security flaw in the compiler, runtime, verifier, or build chain, please follow the private disclosure process in [SECURITY.md](../SECURITY.md).
 
-在提交新问题之前，建议优先查阅仓库内的现有资料：
+## 2. Documentation & Specifications
 
-- 语言与工具链规范：[Clean Spec v1.0](../spec/README.md)
-- 工程知识与文档枢纽：[`docs/README.md`](../docs/README.md)
-- 架构决策记录：[`docs/adr/`](../docs/adr/README.md)
-- 形式化证明模块：[`proofs/`](../proofs/README.md)
+Before opening a new issue, please review the existing repository documentation:
 
-## 3. 使用咨询与技术讨论
+- Language and toolchain specification: [Clean Spec v1.0](../spec/README.md)
+- Engineering knowledge and documentation hub: [`docs/README.md`](../docs/README.md)
+- Architecture decision records: [`docs/adr/`](../docs/adr/README.md)
+- Formal proof modules: [`proofs/`](../proofs/README.md)
 
-如有语法语义、类型系统、形式化建模或构建环境配置相关疑问，请前往仓库的 **GitHub Discussions** 交流。
+## 3. Usage Questions & Technical Discussions
 
-## 4. 缺陷报告与功能请求
+For questions about syntax, semantics, the type system, formal modeling, or build environment setup, please use **GitHub Discussions** in this repository.
 
-如确认遇到可复现的程序缺陷，或有明确的功能改进建议，请在 **GitHub Issues** 提交工单，并附带最小可复现示例、操作系统及工具链版本（`rustc --version`、`lean --version`）与完整错误输出。
+## 4. Bug Reports & Feature Requests
 
-## 5. 支持范围说明
+For reproducible defects or concrete improvement proposals, please open a **GitHub Issue** with a minimal reproducible example, your OS and toolchain versions (`rustc --version`, `lean --version`), and the complete error output.
 
-Gift 为开源开发预览项目，维护者基于社区协作模式在合理范围内提供支持，不承诺商业级服务等级协议（SLA）。
+## 5. Support Scope
+
+Gift is an open-source development preview project. Maintainers provide best-effort community support and do not offer commercial service-level agreements (SLAs).

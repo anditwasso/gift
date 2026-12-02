@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)
+
 ---
 id: ADR-062
 status: frozen
@@ -6,30 +8,30 @@ discipline: Toolchain/Information-Org
 axis: Zero-Drift-Projection
 ---
 
-# ADR-062：Obsidian 知识图谱、纯 Rust BLAKE3 `docs-sync` 与双正交完备尺子
+# ADR-062: Obsidian Knowledge Graph, Pure-Rust BLAKE3 `docs-sync`, and Dual Orthogonal Completeness Rulers
 
-- **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M5](../archive/README.md#v01-corpus-disposition) · [宪法总纲](../archive/README.md#v01-corpus-disposition)
+- **Status**: Accepted & Locked
+- **Refines**: [SPEC-M5](../archive/README.md#v01-corpus-disposition) · [Core Constitution](../archive/README.md#v01-corpus-disposition)
 
-## 背景与核心冲突
-大块单一巨型规约文件会导致一处改动全身标黄和海量 Token 浪费；历史归档混入活跃检索目录会毒化 AI 上下文；手写状态总表几乎在提交瞬间即与代码及 Lean 证明脱节；引入 Python/Node 构建脚本又违反单引擎零重型运行时铁律。
+## Context & Core Conflict
+Monolithic specification files cause single-line edits to invalidate the entire document and waste massive token budgets; mixing historical archives into active retrieval directories poisons AI context; hand-maintained status tables drift from code and Lean proofs almost immediately upon commit; and introducing Python/Node build scripts violates the single-engine, zero-heavy-runtime rule.
 
-## 裁决方案
-1. **单主题小文件 + 历史物理隔离**：活跃规约拆为 100–300 行 `docs/spec/*.md`（顶部 3–5 行 YAML Frontmatter）与 `docs/adr/`，136 份 `Vol0`–`Vol9` 历史文档物理隔离于 `docs/archive/`。
-2. **纯 Rust BLAKE3 三方失步守卫（`docs/.sync_lock.json`）**：
-   - 在 `docs_publisher.rs` 中直接采用纯 `#![forbid(unsafe_code)]` Rust 世界轮子 `blake3`、`sha2` 与 `serde_yaml_ng`（绝不手写密码与 YAML 解析轮子，同时彻底避免 Python/Node/Go/.NET 外部运行时）；
-   - 自动扫描 YAML Frontmatter 与 `.lean`/`.rs` `@spec(ID)` 锚点，对三方哈希建锁，任一方改而未同步则标黄 `OUT_OF_SYNC` 并在 `--verify-ssot` 下非零拦截。
-3. **Layer 0 自动投影总表与导航**：
-   - 生成 `< 800` Token `llms.txt`（含领域同义词检索提示与 1 行 `docs/archive/` 禁止当现行规范提醒）；
-   - 生成只读 `docs/MASTER_STATUS_TABLE.md`：投影 **20 格外部完备性矩阵（$I_5 \times O_4 \times 4$）** + **6 学科 $\times$ 7 轴 + 2 现实维理论矩阵** + 全量实测数字表。
+## Decision
+1. **Single-Topic Small Files + Physical Archive Isolation**: Split active specifications into 100–300 line `docs/spec/*.md` files (with 3–5 line YAML frontmatter) and `docs/adr/`, while physically isolating 136 historical `Vol0`–`Vol9` documents inside `docs/archive/`.
+2. **Pure-Rust BLAKE3 Three-Way Drift Guard (`docs/.sync_lock.json`)**:
+   - In `docs_publisher.rs`, directly adopt pure `#![forbid(unsafe_code)]` Rust ecosystem crates `blake3`, `sha2`, and `serde_yaml_ng` (never hand-rolling cryptography or YAML parsers, while completely eliminating Python/Node/Go/.NET external runtimes);
+   - Automatically scan YAML frontmatter and `.lean`/`.rs` `@spec(ID)` anchors to lock three-way hashes; if any side changes without synchronization, flag `OUT_OF_SYNC` and fail with a non-zero exit code under `--verify-ssot`.
+3. **Layer 0 Automated Projection Tables & Navigation**:
+   - Generate a `< 800`-token `llms.txt` (including domain synonym retrieval hints and a 1-line warning prohibiting treating `docs/archive/` as active normative specifications);
+   - Generate read-only `docs/MASTER_STATUS_TABLE.md`: projecting the **20-cell external completeness matrix ($I_5 \times O_4 \times 4$)** + the **6 disciplines $\times$ 7 axes + 2 reality dimensions theory matrix** + full measured metrics tables.
 
-## 被否决方案与最小反例
-- **否决方案 A（继续使用 Python 脚本同步文档或手写 `PROJECT_STATUS.md`）**：无法脱离外部解释器，且手写定理数/通过率极易残留过期幻觉数字。
+## Rejected Alternatives & Minimal Counterexample
+- **Rejected Option A (Continuing to use Python scripts for doc sync or hand-writing `PROJECT_STATUS.md`)**: Cannot eliminate external interpreter dependencies, and hand-edited theorem counts or pass rates easily retain stale hallucinated numbers.
 
-## 帕累托最优理由与诚实边界
-零外部运行时、密码学级 Spec-Lean-Rust 三方对齐、Obsidian 原生可视化图谱及诚实反映真机 `lean` 工具链在位情况。
+## Pareto-Optimality Rationale & Honesty Boundary
+Zero external runtime dependencies, cryptographic-grade Spec–Lean–Rust three-way alignment, native Obsidian knowledge-graph visualization, and honest reporting of live local `lean` toolchain availability.
 
-## 知识图谱关联边（Knowledge Graph Edges）
+## Knowledge Graph Edges
 - `[refines]` $\to$ [SPEC-M5](../archive/README.md#v01-corpus-disposition)
 - `[refines]` $\to$ `crates/gift-cli/src/docs_publisher.rs`
 

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/governance/DOCS_ARCHITECTURE.md)
+
 # Gift Documentation Architecture
 
 [ADR-077](../adr/ADR-077_FIVE_PLANE_SSOT_DOCUMENTATION_ARCHITECTURE.md) records why Gift adopted five documentation planes. [ARCHITECTURE.toml](../ARCHITECTURE.toml) is the registry for page placement, current topic owners, and cross-cutting relations. The [documentation portal](../README.md) routes readers by intent.

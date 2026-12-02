@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D01_FINANCE_PAYMENTS_AND_CLEARING.md)
+
 # Domain Architecture Specification: Finance, Payments, Clearing, Treasury, and Double-Entry Ledgers
 
 | Metadata | Value |
@@ -450,7 +452,7 @@ fn commit_and_dispatch_fx(
 
 ## 5. Verification Strategy and Wall 2 Proof-Tier Matrix
 
-Gift maintains strict separation between Wall 1 (untrusted compiler and deterministic solvers) and Wall 2 (isolated, zero-dependency, `#![no_std]`, `#![forbid(unsafe_code)]` verifier bounded by hard SLOC ceilings: `gift-tcb-core <= 2,000`, `gift-verdict-mux <= 220`, `gift-verifier <= 400`, and `12` domain microkernels `<= 450` SLOC each). All financial invariants in this specification reduce to existing Wall 2 mathematical primitives (`0b011 FARKAS_I256`, `0b111 RES_CONS`, `0b100 ANTI_TAUT`, `0b001 EQ_CHAIN`, `0b010 ADT_RULE`) with **zero** new Wall 2 crates or SLOC additions.
+Gift maintains strict separation between Wall 1 (untrusted compiler and deterministic solvers) and Wall 2 (isolated verifier across `gift-tcb-core`, `gift-verdict-mux`, `gift-verifier`, and `12` domain microkernels enforcing Wall-2 hard security invariants: `0` external deps, `#![no_std]` across all 14 library crates, `#![forbid(unsafe_code)]`, and `0` inline tests; zero arbitrary LOC/SLOC caps). All financial invariants in this specification reduce to existing Wall 2 mathematical primitives (`0b011 FARKAS_I256`, `0b111 RES_CONS`, `0b100 ANTI_TAUT`, `0b001 EQ_CHAIN`, `0b010 ADT_RULE`) with **zero** new Wall 2 crates or SLOC additions.
 
 | Financial Property | Zone | Wall 1 Solver Tier | Wall 2 Microkernel / Primitive | Current `v0.2.0` Assurance | Target `v1.0` Assurance |
 | :--- | :---: | :--- | :--- | :--- | :--- |

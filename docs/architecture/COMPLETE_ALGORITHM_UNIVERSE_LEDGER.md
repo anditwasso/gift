@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/COMPLETE_ALGORITHM_UNIVERSE_LEDGER.md)
+
 # Gift Algorithm and Implementation Catalog
 
 This curated catalog preserves the IDs used by the architecture and Lean references. Entries can represent an algorithm, a library capability, or a driver. The owning code determines integration and evidence. [Compiler paths](README.md) · [Algebraic views](UNIFIED_MINIMAL_COMPILER_ALGEBRA.md) · [10-Industry Domain Atlas](../domains/README.md) · [Security & 6-Layer Runtime Reference](../reference/SECURITY_AND_THREAT_MODEL.md)

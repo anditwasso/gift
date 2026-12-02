@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](README.zh-CN.md)
+
 # Gift
 
 Gift is a statically checked systems programming language with a frozen **21-keyword** LL(1) grammar, inline specification contracts (`always`, `keep`, `never`), deterministic execution, and an independent zero-dependency certificate verifier (**Wall 2**). You state domain invariants directly inside your functions; the compiler verifies them, emits native executables, WebAssembly, or standalone `#![no_std]` `#![forbid(unsafe_code)]` Rust 2024 code, and produces a verifiable `GFC3-v1` certificate.

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/diagrams/README.md)
+
 # Gift Architecture Diagrams (G01–G30)
 
 This directory contains the curated, source-controlled visual architecture system for Gift. All 30 diagrams are authored as plain-text, pure-English Mermaid (v10/v11) sources under [`mmd/`](mmd/) and validated by [`scripts/render_and_verify_diagrams.py`](../../scripts/render_and_verify_diagrams.py).

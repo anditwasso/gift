@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/proofs/README.md)
+
 # Gift Formal Proofs (`proofs/`)
 
 The [`lean4/`](lean4/README.md) project houses all mechanized **Level 1 (L1) abstract formal models** under [`proofs/lean4/Gift/`](lean4/Gift.lean). The live generated catalog of every `.lean` module, theorem count, line count, and pinned axiom audit baseline lives in [THEOREM_INDEX.md](THEOREM_INDEX.md) (regenerated via `just docs-sync` / `python -B scripts/sync_docs.py`).

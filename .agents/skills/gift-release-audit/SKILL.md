@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../../docs/i18n/zh-CN/.agents/skills/gift-release-audit/SKILL.md)
+
 ---
 name: gift-release-audit
 description: Audit Gift release sources, artifact provenance, checksums, and the private GitHub release contract when a task involves release verification or publication.

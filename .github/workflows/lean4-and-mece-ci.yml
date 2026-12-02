@@ -91,6 +91,7 @@ jobs:
         run: |
           python3 -B scripts/check_tcb_sloc.py
           python3 -B spec/machine/check_clean_spec.py
+          python3 -B scripts/check_i18n_sync.py --check
           python3 -B scripts/verify_v02_world_standard.py
 
   rust-mece-workspace:

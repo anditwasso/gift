@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../docs/i18n/zh-CN/editors/vscode-gift/README.md)
+
 # Gift Language Support for Visual Studio Code (`editors/vscode-gift/`)
 
 Provides [TextMate syntax highlighting](syntaxes/gift.tmLanguage.json) for Gift Core v1.0's frozen 21-keyword grammar, [bracket/comment editing rules](language-configuration.json), snippets, problem matchers, and a stdio LSP client implemented in [`extension.js`](extension.js).

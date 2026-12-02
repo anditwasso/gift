@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/TRADEMARK.md)
+
 # Gift Trademark and Brand Usage Policy
 
 This policy governs the use of the **Gift** name, marks, and logos associated with the Gift programming language and compiler toolchain (`https://github.com/sec-platform/gift`).

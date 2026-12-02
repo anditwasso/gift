@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D09_TELECOM_NETWORKING_AND_STORAGE_ENGINES.md)
+
 # Domain D09: Telecom, 5G/NFV, High-Speed Networking, OS/eBPF & Storage Engines
 
 | Metadata | Normative Value |

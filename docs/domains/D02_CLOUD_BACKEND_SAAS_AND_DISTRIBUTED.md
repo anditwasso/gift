@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D02_CLOUD_BACKEND_SAAS_AND_DISTRIBUTED.md)
+
 # Domain D02: Cloud Backend, SaaS, Distributed Microservices, Search, OLAP & CDC
 
 > **Normative Domain Architecture Specification** — Defines the mutually exclusive, collectively exhaustive (MECE) architecture for multi-tenant cloud backends, distributed SaaS microservices, event-driven workflows, search, columnar analytics, and change data capture (CDC) in Gift Core v1.0. All capabilities in this domain are expressed strictly within the frozen **21-word LL(1) grammar** (`+0` global keywords) and add **`+0` SLOC** to the isolated Wall 2 Trusted Computing Base (`gift-tcb-core`, `gift-mk-*`, `gift-verdict-mux`, `gift-verifier`).

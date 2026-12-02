@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/reference/SECURITY_AND_THREAT_MODEL.md)
+
 # Gift Security Architecture & Threat Model Reference
 
 | Metadata | Normative Value |

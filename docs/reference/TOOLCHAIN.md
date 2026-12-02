@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/reference/TOOLCHAIN.md)
+
 # Gift Toolchain & Build Configuration Reference (`v0.2.0`)
 
 This reference documents pinned compiler/proof toolchains, Cargo feature lanes, and VS Code integration. Exact CLI flags live in [CLI_REFERENCE.md](CLI_REFERENCE.md); the complete change-scope gate & verification matrix lives in [`scripts/README.md`](../../scripts/README.md#verification-commands).
@@ -36,7 +38,7 @@ The [workspace snapshot](../generated/SYSTEM_SNAPSHOT.md#workspace-topology) lis
 
 Use `cargo tree --locked -p <package> --no-default-features` to verify the resolved dependency closure for a selection.
 
-<a id="构建目标"></a>
+<a id="build-targets"></a>
 
 Build targets emitted by `giftc build` are cataloged in [CLI_REFERENCE.md#build-targets](CLI_REFERENCE.md#build-targets).
 

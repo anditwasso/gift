@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../../docs/i18n/zh-CN/.agents/skills/gift-author/SKILL.md)
+
 ---
 name: gift-author
 description: Author, refactor, and validate Gift source, standard-library modules, showcase programs, and diagnostic fixtures against the current Clean Spec and checkout.

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/AGENTS.md)
+
 # Gift Monorepo Agent Operating Index
 
 Start from [docs/README.md](docs/README.md) (Diátaxis and 5-Plane hub), [docs/ARCHITECTURE.toml](docs/ARCHITECTURE.toml) (single-owner registry), [llms.txt](llms.txt) (machine index), and [llms-spec.txt](llms-spec.txt) (authoritative Gift Core v1.0 LLM syntax and interaction contract). Normative semantics live in [Clean Spec v1.0](spec/README.md); live metrics and theorem indices are generated in [SYSTEM_SNAPSHOT.md](docs/generated/SYSTEM_SNAPSHOT.md) and [THEOREM_INDEX.md](proofs/THEOREM_INDEX.md). Never guess volatile counts from prose or duplicate facts across planes.

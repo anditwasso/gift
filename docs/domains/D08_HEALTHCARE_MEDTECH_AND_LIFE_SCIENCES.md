@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D08_HEALTHCARE_MEDTECH_AND_LIFE_SCIENCES.md)
+
 # Domain Architecture D08: Healthcare, MedTech, Clinical Safety, and Life Sciences
 
 | Metadata | Specification |

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/STABILITY.md)
+
 # Stability Policy
 
 This document defines the stability guarantees and edition evolution contract for Gift (`v0.2.0`). For current implementation status see [PROJECT_STATUS.md](PROJECT_STATUS.md); for open gaps see [OPEN_GAPS.md](OPEN_GAPS.md); for forward cutlines see [ROADMAP.md](ROADMAP.md).

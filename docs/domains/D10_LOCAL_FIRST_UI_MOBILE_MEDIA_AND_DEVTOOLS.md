@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/D10_LOCAL_FIRST_UI_MOBILE_MEDIA_AND_DEVTOOLS.md)
+
 # D10: Local-First Collaborative Apps, Reactive UI/WebAssembly, Mobile/Edge, Media Pipelines, and Developer Tooling
 
 | Metadata | Specification Value |

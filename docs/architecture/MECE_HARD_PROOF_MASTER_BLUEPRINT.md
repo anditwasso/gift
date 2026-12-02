@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/MECE_HARD_PROOF_MASTER_BLUEPRINT.md)
+
 # Proof-Grade 6-Plane Full-Information Fractal MECE Architecture Blueprint
 
 - **Status**: Normative Architecture Lock — mechanically verified by [`scripts/check_mece_blueprint.py`](../../scripts/check_mece_blueprint.py), [`scripts/check_star11_dag.py`](../../scripts/check_star11_dag.py), [`scripts/check_semantic_mece.py`](../../scripts/check_semantic_mece.py), and [`.github/workflows/lean4-and-mece-ci.yml`](../../.github/workflows/lean4-and-mece-ci.yml).
@@ -116,7 +118,7 @@ Every core IR consumer MUST handle all **101** `OpCode` variants explicitly (imp
 | :---: | :--- | :--- |
 | **Check A** | 101-`OpCode` Algebra | `OpCodeFamily` + `ALL_OPCODES` cover all `101` opcodes and all `7` core IR consumers explicitly cover `101/101` |
 | **Check B** | Diagnostic Bijection | Every `E-*` code in `crates/gift-ir/src/diag.rs` (`define_diag_codes!`) is registered in [`spec/machine/diagnostics_v1.json`](../../spec/machine/diagnostics_v1.json) (`0` unregistered) |
-| **Check C** | Atomicity & Zero SLOC Caps | `ADVISORY_PROD_BUDGETS` / `ADVISORY_MK_BUDGET` absent from governance scripts; all `27` Cargo crates map atomically to `S1..S6` |
+| **Check C** | Atomicity & Zero Arbitrary SLOC Caps | Zero arbitrary LOC/SLOC cap tables in governance scripts (Wall-2 hard security invariants only: `0` external deps, `#![no_std]`, `#![forbid(unsafe_code)]`, `0` inline tests); all `27` Cargo crates map atomically to `S1..S6` |
 | **Check D** | Monolith & External CI Guard | `rust0/` retains all `6` cohesive submodules + thin `rust0_masterpiece.rs` facade ($\le 50$ lines); `.github/workflows/lean4-and-mece-ci.yml` pins `leanprover/lean4:v4.36.0` and invokes `check_semantic_mece.py` |
 | **Check E** | Cross-Plane Determinism & Safety | Enforces zero non-deterministic `HashMap`/`HashSet` regressions and `#![forbid(unsafe_code)]` discipline across verified analysis/verification crates |
 | **Check F** | Full-Information Fusion & SSOT Parity | Verifies cross-plane blueprint, algorithm ledger (`F1`–`F4`), and machine-registry alignment without silent drift |

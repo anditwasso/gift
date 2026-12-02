@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/tutorials/01_five_minute_quickstart.md)
+
 # 5-Minute Quickstart
 
 By the end of this tutorial, you will build the Gift toolchain, complete a 60-second Time-to-First-Proof pass on the bundled showcase programs, write a verified `.gift` program from scratch using canonical 21-word syntax, verify a `GFC3-v1` certificate with the isolated Wall 2 verifier, and compile the program to native machine code, WebAssembly, and standalone Rust 2024 source.

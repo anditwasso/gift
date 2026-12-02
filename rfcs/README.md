@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/rfcs/README.md)
+
 # Gift Language and Architecture RFC Process
 
 The Request for Comments (RFC) process provides a structured path for proposing, reviewing, and reaching consensus on substantial changes to the Gift language, compiler architecture, isolated Wall 2 Trusted Computing Base (TCB), formal proof obligations, wire formats, domain closure libraries, and governance.

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/BENCHMARKS.md)
+
 # Gift Verified Footprints & Reproducible Benchmarks (`v0.2.0`)
 
 This document records **reproducible `v0.2.0` binary size footprints, baseline cross-target verification results, and timing commands** for the Gift Workspace. To avoid split conflicting tables:

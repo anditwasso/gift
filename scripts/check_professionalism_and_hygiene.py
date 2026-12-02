@@ -84,10 +84,12 @@ BINARY_EXTENSIONS: Set[str] = {
 # Files exempt from PROF-JARGON (historical changelogs, archives, lockfiles, and this script).
 JARGON_EXEMPT_PREFIXES: Tuple[str, ...] = (
     "docs/archive/",
+    "docs/i18n/zh-CN/docs/archive/",
     "docs/adr/superseded/",
 )
 JARGON_EXEMPT_FILES: Set[str] = {
     "CHANGELOG.md",
+    "docs/i18n/zh-CN/CHANGELOG.md",
     "Cargo.lock",
     "scripts/check_professionalism_and_hygiene.py",
     "docs/contributing/PROFESSIONALISM_AND_DOC_STYLE_GUIDE.md",

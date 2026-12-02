@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/GOVERNANCE.md)
+
 # Gift Project Governance
 
 This charter is the sole authoritative governance document for Gift. The project's private repository is [sec-platform/gift](https://github.com/sec-platform/gift). It governs project stewardship, decision-making, maintainer lifecycle, and repository ownership. The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are used as defined in RFC 2119 and RFC 8174.
@@ -27,7 +29,7 @@ Governance decisions MUST uphold the project's foundational engineering invarian
 
 1. **Deterministic Verification Sovereignty**: Language legality, type/effect soundness, and safety guarantees are decided exclusively by deterministic static analysis, independent verification, and explicit human review. Non-deterministic heuristics or external LLM inference MUST NOT enter the compiler hot path or Trusted Computing Base (TCB).
 2. **Minimal Orthogonal Surface (`Clean Spec v1.0`)**: The user-facing language surface remains anchored at the frozen zero-overload **21-keyword** LL(1) grammar (`17` global + `2` contextual + `2` loop-domain keywords; zero `@`, `;`, `/* */`, `?.`, `usize`, `unsafe`, or `rustc` on the primary compilation path).
-3. **Zero-Dependency Independent TCB (`tcb_island`)**: The independent TCB (`crates/gift-tcb-core/` `<= 2,000 SLOC`, `tcb/gift-verdict-mux/` `<= 220 SLOC`, `bin/gift-verifier/` `<= 400 SLOC`, and 12 `#![no_std]` microkernels in `tcb/gift-mk-*` `<= 450 SLOC` each) MUST maintain **zero external crate dependencies**, `#![forbid(unsafe_code)]`, **zero** inline `#[cfg(test)]` code in `src/`, and complete reachability isolation from all 12 non-TCB compiler/runtime crates.
+3. **Zero-Dependency Independent TCB (`tcb_island`)**: The independent TCB (`crates/gift-tcb-core/`, `tcb/gift-verdict-mux/`, `bin/gift-verifier/`, and 12 `#![no_std]` microkernels in `tcb/gift-mk-*`) MUST enforce Wall-2 hard security invariants (**zero** external crate dependencies, `#![no_std]` across all 14 library crates, `#![forbid(unsafe_code)]`, **zero** inline `#[cfg(test)]` code in `src/`, and complete reachability isolation from all 12 non-TCB compiler/runtime crates; zero arbitrary LOC/SLOC caps).
 4. **Mechanized Formal Soundness**: Formal proofs in [`proofs/README.md`](proofs/README.md) MUST maintain `0 sorry`, `0 admit`, `0 custom axiom`, and acyclic domain structure as audited by [`proofs/lean4/Audit/AxiomCheck.lean`](proofs/lean4/Audit/AxiomCheck.lean).
 5. **Dual-Axis MECE & Engineering Honesty**: Specifications and code MUST preserve pairwise-disjoint ownership and fail-closed internal boundaries ([`RFC-005`](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)), and public claims MUST distinguish verified implementations, frozen specifications, unified `T0`–`T3` proof tiers, decidability limits, and open gaps ([`OPEN_GAPS.md`](OPEN_GAPS.md), [`PROJECT_STATUS.md`](PROJECT_STATUS.md)).
 
@@ -84,7 +86,7 @@ Changes that alter the 21-keyword grammar, modify `tcb_island` bounds or `BOUNDA
 Routine pull requests and standard lazy consensus MUST NOT:
 
 - Bypass or remove `#![forbid(unsafe_code)]` in active workspace crates.
-- Introduce external crate dependencies or inline `#[cfg(test)]` code into **Wall 2** `src/` (`crates/gift-tcb-core`, `tcb/`, `bin/gift-verifier`), introduce unreviewed external crates into Wall 1 outside explicit Cargo feature gates in `Cargo.toml`, or violate `tcb_island` DAG isolation (`scripts/check_star11_dag.py`) or SLOC ceilings (`scripts/check_tcb_sloc.py`).
+- Introduce external crate dependencies or inline `#[cfg(test)]` code into **Wall 2** `src/` (`crates/gift-tcb-core`, `tcb/`, `bin/gift-verifier`), introduce unreviewed external crates into Wall 1 outside explicit Cargo feature gates in `Cargo.toml`, or violate `tcb_island` DAG isolation (`scripts/check_star11_dag.py`) or Wall-2 hard security invariants (`scripts/check_tcb_sloc.py`: `0` external deps, `#![no_std]`, `#![forbid(unsafe_code)]`, `0` inline tests; zero arbitrary LOC/SLOC caps).
 - Introduce `sorry`, `admit`, or custom axioms in `proofs/lean4/`.
 - Weaken the three-tier evidence lattice (`Trust ⊑ Dst ⊑ Proven` in `crates/gift-tcb-core` & Clean Spec `06`) or permit proof laundering.
 - Collapse Zone A/B/C isolation, Dual-Axis MECE concept boundaries ([`RFC-005`](docs/rfcs/RFC-005_MECE_CONCEPT_BOUNDARY_CONSTITUTION.md)), or independent `GFC3-v1` verification (`crates/gift-tcb-core/`, `tcb/gift-mk-*`, `bin/gift-verifier/`).

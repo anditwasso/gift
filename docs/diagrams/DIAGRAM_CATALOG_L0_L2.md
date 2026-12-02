@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/diagrams/DIAGRAM_CATALOG_L0_L2.md)
+
 # Gift Open-Source Visual Architecture Catalog (L0–L2: G01–G14, G29–G30)
 
 > **Scope**: Complete L0 (First-Impression Mental Model & Global Domain Closure), L1 (Language & Algebra), and L2 (Compiler, TCB & MECE Constitution) Mermaid diagram catalog (`G01`–`G14`, `G29`–`G30`).

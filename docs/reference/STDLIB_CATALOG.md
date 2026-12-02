@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/reference/STDLIB_CATALOG.md)
+
 # Gift Standard Library Catalog (`docs/reference/STDLIB_CATALOG.md`)
 
 | Metadata | Normative Value |

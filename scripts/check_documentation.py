@@ -375,6 +375,7 @@ def _extract_keyed_lists(lines):
 
 def _find_entity_overlaps(doc_sets, *, min_shared, label):
     """Detect pairwise entity overlaps across distinct documents without duplicating loop logic."""
+    doc_sets = [(d, s) for d, s in doc_sets if d != "README.zh-CN.md" and not d.startswith("docs/i18n/")]
     errors = []
     seen = []
     for doc, entity_set in doc_sets:
@@ -422,7 +423,7 @@ def _check_ownership_and_automation_mece(root, layout, files, graph):
         agent_index = ownership.get("agent_index", "AGENTS.md")
         if agent_index in files:
             for path in sorted(files - graph[agent_index]):
-                if PurePosixPath(path).match(".agents/skills/*/SKILL.md"):
+                if not path.startswith("docs/i18n/") and PurePosixPath(path).match(".agents/skills/*/SKILL.md"):
                     errors.append(f"{agent_index}: missing skill entrypoint `{PurePosixPath(path).parent.name}`")
 
         # justfile recipe completeness in verification_tooling (scripts/README.md)
@@ -555,6 +556,8 @@ def check_layout(root, layout, documents, files, graph, *, check_sync=False, rea
             declared_exact.add(entry)
 
     archive_prefixes = tuple(planes["plane5_archive_prefixes"])
+    i18n_prefixes = tuple(planes.get("i18n_mirror_prefixes", []))
+    i18n_roots = set(planes.get("i18n_root_mirrors", []))
     for name in sorted(declared_exact):
         if name.startswith(archive_prefixes):
             errors.append(f"{LAYOUT}: file registered in both an active plane and Plane 5: {name}")
@@ -563,11 +566,13 @@ def check_layout(root, layout, documents, files, graph, *, check_sync=False, rea
     for name in sorted(declared_exact - documents):
         errors.append(f"{LAYOUT}: declared document missing on disk: {name}")
 
-    # Every repository .md + llms.txt must belong to declared_exact or an explicit historical prefix
+    # Every repository .md + llms.txt must belong to declared_exact, an i18n mirror, or Plane 5 archive
     for name in sorted(documents):
         if name in declared_exact:
             continue
         if name.startswith(archive_prefixes):
+            continue
+        if name in i18n_roots or (i18n_prefixes and name.startswith(i18n_prefixes)):
             continue
         errors.append(f"{name}: unregistered document (must be registered in {LAYOUT})")
 

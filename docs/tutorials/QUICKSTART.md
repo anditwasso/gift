@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/tutorials/QUICKSTART.md)
+
 # 60-Second Time-to-First-Proof Quickstart
 
 This quickstart takes you from a clean checkout to your first independently verified `GFC3-v1` certificate in 60 seconds. You will build the compiler (`giftc`) and isolated Wall 2 verifier (`gift-verifier`), run the real showcase suite (`01_payment_ledger.gift`, `02_fib_compute.gift`, and `05_multifile_stdlib_app.gift`), inspect compact machine-readable diagnostics (`--llm-compact`), and verify cryptographic certificate binding fail-closed.

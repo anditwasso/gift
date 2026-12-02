@@ -1,19 +1,21 @@
-## 问题与变更后行为
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/.github/PULL_REQUEST_TEMPLATE.md)
 
-<!-- 说明触发背景或需求、改造前行为以及本次变更后的精确行为。 -->
+## Problem & Resulting Behavior
 
-## 作用范围与所有权
+<!-- Describe the triggering context or requirement, behavior before the change, and exact behavior after this change. -->
 
-<!-- 写明负责模块或规范文档及任何仍保持开放的边界；若替代其他 PR，请关联前驱并说明延续内容。 -->
+## Scope & Ownership
 
-## 验证证据
+<!-- State the owning module(s) or specification document(s) and any boundaries that remain open; if superseding another PR, link the predecessor and note what carries forward. -->
 
-<!-- 列出实际执行的检查命令、覆盖修订、实测计数与结果；明确区分失败、阻塞与未执行项。 -->
+## Verification Evidence
 
-## 提交前核对清单
+<!-- List the exact check commands executed, covered revision, measured counts, and outcomes; clearly distinguish failures, blockers, and unexecuted checks. -->
 
-- [ ] 本次改动未混入无关代码或他人未提交工作。
-- [ ] 涉及稳定行为或架构边界的改动已同步更新唯一规范或关系脊梁（`docs/ARCHITECTURE.toml` `[ownership]`/`[spines]`），严禁拆表/重复粘贴易变统计，并通过 `just docs-sync` 与 `just docs-check` 核验。
-- [ ] 新增、合并、替代或退役涉及的一切仍作为标准工程文档的有用信息均已直接重构写入现行 Plane 1–3 权威正文或可执行规则，未残留于 Git 历史中。按[知识变更规则](../docs/governance/DOCS_ARCHITECTURE.md#knowledge-changes)双向核对原件、语义、适用条件、边界和实际验收证据。
-- [ ] 未提交任何密钥、个人隐私数据、凭证缓存或构建机本机绝对路径。
-- [ ] 新增代码与文档符合 `REUSE.toml` 与 `LICENSES/` 许可要求。
+## Pre-Submission Checklist
+
+- [ ] This change does not mix in unrelated code or someone else's uncommitted work.
+- [ ] Changes affecting stable behavior or architectural boundaries update the single authoritative spec or relationship spine (`docs/ARCHITECTURE.toml` `[ownership]`/`[spines]`), avoid splitting tables or duplicating volatile counts, and pass `just docs-sync` and `just docs-check`.
+- [ ] All useful engineering knowledge from added, merged, superseded, or retired content is written directly into active Plane 1–3 authoritative text or executable rules rather than left only in Git history; verified bidirectionally per the [Knowledge Change Rules](../docs/governance/DOCS_ARCHITECTURE.md#knowledge-changes) for source fidelity, semantics, applicability, boundaries, and actual acceptance evidence.
+- [ ] No secrets, personal privacy data, credential caches, or local build-machine absolute paths are committed.
+- [ ] New code and documentation comply with `REUSE.toml` and `LICENSES/` licensing requirements.

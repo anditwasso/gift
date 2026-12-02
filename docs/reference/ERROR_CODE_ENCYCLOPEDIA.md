@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/reference/ERROR_CODE_ENCYCLOPEDIA.md)
+
 # Gift Diagnostic and Error Code Encyclopedia
 
 > **Normative Status**: Authoritative Reference (`spec/machine/diagnostics_v1.json`, schema `gift-diagnostics-v1`, **112** registered codes: **109** errors `E-*` and **3** warnings `W-*`)

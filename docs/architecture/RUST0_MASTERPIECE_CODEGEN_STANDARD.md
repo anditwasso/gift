@@ -1,21 +1,23 @@
-# Gift 终态 Rust-0 零开销代码生成与 3-Zone 可弹射标准（Rust-0 Codegen Standard）
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md)
 
-> **Normative Plane 3 Architecture Specification** (`GIFT-ARCH-RUST0-CODEGEN-STD-2026` · `v0.2.0` 27-Crate Workspace · ISO 42010 / RFC 2119) — Specifies `crates/gift-codegen/src/rust0_masterpiece.rs` 9-pass Rust-0 lowering, `'a`-free borrow elimination, the **`R01`–`R16` + `ZA01`–`ZC02` `10,000 bps` audit contract**, and 3-zone acyclic workspace ejection (`giftc eject`). Paired with [Clean Spec §05](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md), [`MULTI_TARGET_CODEGEN_STANDARD.md`](MULTI_TARGET_CODEGEN_STANDARD.md), [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md), [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md), [`docs/domains/README.md`](../domains/README.md), [`Gift65`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean), and [`range_cert.rs`](../../crates/gift-verify/src/range_cert.rs).
+# Gift Zero-Overhead Rust-0 Code Generation & Three-Zone Ejection Standard (Rust-0 Codegen Standard)
 
-## 1. 设计原则与四条不可妥协红线
+> **Normative Plane 3 Architecture Specification** (`GIFT-ARCH-RUST0-CODEGEN-STD-2026` · `v0.2.0` 27-Crate Workspace · ISO 42010 / RFC 2119) — Specifies `crates/gift-codegen/src/rust0_masterpiece.rs` 9-pass Rust-0 lowering, `'a`-free borrow elimination, the **`R01`–`R16` + `ZA01`–`ZC02` `10,000 bps` audit contract**, and Three-Zone acyclic workspace ejection (`giftc eject`). Paired with [Clean Spec §05](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md), [`MULTI_TARGET_CODEGEN_STANDARD.md`](MULTI_TARGET_CODEGEN_STANDARD.md), [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md), [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md), [`docs/domains/README.md`](../domains/README.md), [`Gift65`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean), and [`range_cert.rs`](../../crates/gift-verify/src/range_cert.rs).
 
-Gift Clean Spec v1.0（21 词表面语法，覆盖 [`D01`–`D10` 全部 10 大行业域](../domains/README.md) 且 `+0` 全局关键词）经 `gift-syntax` → `gift-ir`（128-bit `UpqModule` + 优化管线）→ `gift-typeck` / `gift-mem` / `gift-effect` / `gift-verify` 后，经 `emit_single_crate_rust0`（`--target rust0`）或 `emit_masterpiece_rust0`（`giftc eject`）发射为人类可读且可直接用原生 `rustc` 编译的 Rust 2024 代码：
+## 1. Design Principles & Four Non-Negotiable Redlines
 
-1. **安全子集零妥协**：所有生成模块与工作区根目录 **MUST** 声明 `#![forbid(unsafe_code)]`，禁止 `unsafe`、裸指针强转或 `core::mem::transmute`。
-2. **零告警与零抑制属性**：生成的 Rust 2024 代码 **MUST NOT** 插入 `#[allow(...)]` 或 `#![allow(...)]` 告警豁免，在 `rustc --edition 2024 -C opt-level=3 -D warnings` 下原生通过。
-3. **逐字节确定性**：代码生成器与审计器 **MUST NOT** 使用 `HashMap`/`HashSet`/`RandomState` 或墙钟时间；所有符号映射与文件树按 `BTreeMap` / `BTreeSet` 字典序输出。
-4. **失效封闭（Fail-Closed）算术擦除**：仅当 [`crates/gift-verify/src/range_cert.rs`](../../crates/gift-verify/src/range_cert.rs) 提供的 `VerifiedRange` 经无损 `i128` 区间算术静态证成不溢出时，才可省略检查路径；欠约束时 **MUST** 回退至安全受检算术。
+Gift Clean Spec v1.0 (21-word surface syntax covering [all 10 industry domains `D01`–`D10`](../domains/README.md) with `+0` global keywords) flows through `gift-syntax` -> `gift-ir` (128-bit `UpqModule` + optimization pipeline) -> `gift-typeck` / `gift-mem` / `gift-effect` / `gift-verify`, and is emitted via `emit_single_crate_rust0` (`--target rust0`) or `emit_masterpiece_rust0` (`giftc eject`) as human-readable Rust 2024 source compilable directly by native `rustc`:
 
-## 2. 终态 9 遍 Rust-0 代码生成与 `'a`-Free 消除
+1. **Zero Compromise on the Safe Subset**: Every generated module and workspace root **MUST** declare `#![forbid(unsafe_code)]`, forbidding `unsafe`, raw-pointer casts, and `core::mem::transmute`.
+2. **Zero Warnings & Zero Suppression Attributes**: Generated Rust 2024 code **MUST NOT** insert `#[allow(...)]` or `#![allow(...)]` warning exemptions and MUST compile cleanly under `rustc --edition 2024 -C opt-level=3 -D warnings`.
+3. **Byte-Exact Determinism**: The code generator and auditor **MUST NOT** use `HashMap`/`HashSet`/`RandomState` or wall-clock time; all symbol maps and emitted file trees are ordered lexicographically via `BTreeMap` / `BTreeSet`.
+4. **Fail-Closed Arithmetic Erasure**: Overflow checks may be omitted ONLY when a `VerifiedRange` from [`crates/gift-verify/src/range_cert.rs`](../../crates/gift-verify/src/range_cert.rs) statically proves non-overflow via lossless `i128` interval arithmetic; under-constrained operations **MUST** fall back to safe checked arithmetic.
 
-### 2.1 9 遍发射与审计管线（`rust0_masterpiece.rs` + 上游 `gift-ir` / `gift-verify`）
+## 2. 9-Pass Rust-0 Code Generation & `'a`-Free Borrow Elimination
 
-下图是发射设计中的职责分解。各项能力的实际调用、质量审计和独立验真范围见[当前入口与证据](#rust0-evidence-boundary)。
+### 2.1 9-Pass Emission & Audit Pipeline (`rust0_masterpiece.rs` + Upstream `gift-ir` / `gift-verify`)
+
+The diagram below shows the responsibility decomposition of the emitter design. For live call sites, audit coverage, and independent verification scope, see [Current Entrypoints & Evidence](#rust0-evidence-boundary).
 
 ```text
 [UpqModule + optimizer + compiler-derived range records]
@@ -31,72 +33,72 @@ Gift Clean Spec v1.0（21 词表面语法，覆盖 [`D01`–`D10` 全部 10 大�
         +--> Pass 9: Deterministic 3-Zone Workspace Emission (core_domain / app_workflow / host_runtime + Cargo.toml)
 ```
 
-### 2.2 五类底层借用陷阱的自动消除与零 `'a` 哲学
+### 2.2 Automatic Elimination of Five Low-Level Borrow Traps & Zero-`'a` Philosophy
 
-Gift 表层不暴露 `'a` 生命周期参数（由 MVS-2A 值/仿射语义承接），同时通过结构化发射消除直接翻译到 Rust 时常见的五类借用陷阱：
-- **多输入返回消歧**：对需返回局部视图的辅助模式收敛为值语义、切片视图或静态句柄，保证核心领域与持久化边界零 `'a` 泄漏；
-- **ANF 求值序提升**：避免同一路径的读写借用重叠（先求值只读子表达式，再进入可变接收者）；
-- **不交字段投影**：静态不交字段采用显式模式拆借而非整结构体独占可变借用；
-- **零自引用结构**：使用索引句柄或相对偏移视图代替同一聚合根内的自引用指针，保持结构自由可移动（`Unpin`）；
-- **`PersistedCps` `'static` 边界**：跨挂起状态帧严格保持拥有值字段，确保状态帧可确定性持久化与恢复。
+Gift does not expose `'a` lifetime parameters at the surface level (delegating ownership to MVS-2a value/affine semantics) while eliminating five classic borrow-checker traps during structured Rust emission:
+- **Multi-Input Return Disambiguation**: Helper patterns that would return local borrows converge to value semantics, slice views, or static handles, guaranteeing zero `'a` leakage across core domain and persistence boundaries;
+- **ANF Evaluation-Order Hoisting**: Eliminates simultaneous read/write borrow overlap on the same path by evaluating read-only subexpressions before entering a mutable receiver;
+- **Disjoint Field Projection**: Statically disjoint fields use explicit pattern destructuring instead of whole-struct exclusive mutable borrows;
+- **Zero Self-Referential Structs**: Uses index handles or relative offset views instead of self-referential pointers within an aggregate root, keeping structs freely movable (`Unpin`);
+- **`PersistedCps` `'static` Boundary**: State frames spanning suspension points strictly hold owned fields so frames can be deterministically persisted and restored.
 
-### 2.3 `giftc eject` 三区无环工作区拓扑 & 意图红线
+### 2.3 `giftc eject` Three-Zone Acyclic Workspace Topology & Intent Redlines
 
-执行 `giftc eject <file.gift> [-o <dir>]`（含可选 Tier 3 Zone C 轮子注入开关）时，编译器生成三区 Cargo 工作区。以下描述其依赖设计，检查边界见[当前入口与证据](#rust0-evidence-boundary)。
-- **`core_domain/`（Zone A）**：`#![no_std]` + `#![forbid(unsafe_code)]`，零外部依赖，承接纯领域类型、不变量与算术核；
-- **`app_workflow/`（Zone B）**：单向依赖 `core_domain`，承接 `Outcome4` 状态编排与托管工作流；
-- **`host_runtime/`（Zone C）**：单向依赖 `app_workflow` / `core_domain`，接入 6 层运行时隔离边界（[`SECURITY_AND_THREAT_MODEL.md`](../reference/SECURITY_AND_THREAT_MODEL.md)）并隔离宿主 I/O、FFI 与按效应裁剪的 Tier 3 外部依赖（启用 Zone C 轮子注入时经 [`crates/gift-codegen/src/sota_wheels_synth.rs`](../../crates/gift-codegen/src/sota_wheels_synth.rs) 从 [21/21 Zone C 轮子权威矩阵](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) 按效应写入 `host_runtime/Cargo.toml`）。
+Running `giftc eject <file.gift> [-o <dir>]` (with optional Tier 3 Zone C wheel injection) emits a Three-Zone Cargo workspace. Its dependency architecture is described below; see [Current Entrypoints & Evidence](#rust0-evidence-boundary) for current check boundaries:
+- **`core_domain/` (Zone A)**: `#![no_std]` + `#![forbid(unsafe_code)]`, zero external dependencies, housing pure domain types, invariants, and arithmetic kernels;
+- **`app_workflow/` (Zone B)**: Depends unidirectionally on `core_domain`, housing `Outcome4` state orchestration and managed workflows;
+- **`host_runtime/` (Zone C)**: Depends unidirectionally on `app_workflow` / `core_domain`, attaching to the 6-layer runtime isolation boundary ([`SECURITY_AND_THREAT_MODEL.md`](../reference/SECURITY_AND_THREAT_MODEL.md)) and isolating host I/O, FFI, and effect-pruned Tier 3 dependencies (when Zone C wheel injection is enabled, [`crates/gift-codegen/src/sota_wheels_synth.rs`](../../crates/gift-codegen/src/sota_wheels_synth.rs) writes only triggered crates from the [21/21 Zone C Wheel Matrix](COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) into `host_runtime/Cargo.toml`).
 
-所有 9 遍变换强制受 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) 确立的三级机械化分诊与九条人类意图红线（`HIR-01`–`HIR-09`）约束：严禁盲目 `align(64)` 膨胀（`HIR-06`）、严禁吞并可观测失败点（`HIR-07`）、严禁静默提升公开导出函数为 `pub const fn`（`HIR-08`）。
+All 9 passes are strictly bounded by the three-tier mechanization triage and nine Human-Intent Redlines (`HIR-01`–`HIR-09`) established in [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md): forbidding blind `align(64)` bloat (`HIR-06`), forbidding swallowed observable failure points (`HIR-07`), and forbidding silent promotion of public exported functions to `pub const fn` (`HIR-08`).
 
-## 3. 16 条 Clippy Pedantic 与 `rustc -D warnings` 终态输出契约
+## 3. 16 Clippy Pedantic & `rustc -D warnings` Output Contract Rules
 
-`audit_rust0_masterpiece` 对传入的 Rust 源码执行 [`AUDIT_RULES`](../../crates/gift-codegen/src/rust0_masterpiece.rs)（`R01`–`R16`），`audit_rust0_for_zone` 在其基础上按三区隔离档案追加 `ZONE_A_RULES`（`ZA01`–`ZA03`）、`ZONE_B_RULES`（`ZB01`–`ZB02`）或 `ZONE_C_RULES`（`ZC01`–`ZC02`）并报告规则违规。入口决定传入哪些文件。
+`audit_rust0_masterpiece` runs [`AUDIT_RULES`](../../crates/gift-codegen/src/rust0_masterpiece.rs) (`R01`–`R16`) over supplied Rust source, and `audit_rust0_for_zone` appends `ZONE_A_RULES` (`ZA01`–`ZA03`), `ZONE_B_RULES` (`ZB01`–`ZB02`), or `ZONE_C_RULES` (`ZC01`–`ZC02`) per Three-Zone profile and reports all rule violations. The invoking entrypoint determines which files are audited.
 
 <a id="rust0-audit-rules"></a>
 
-| 规则编号 | 诊断码（`rust0_masterpiece.rs`） | 契约维度与 RFC 2119 强制要求 |
+| Rule ID | Diagnostic Code (`rust0_masterpiece.rs`) | Contract Dimension & RFC 2119 Normative Requirement |
 | :-: | :--- | :--- |
-| **`R01`** | `E-CGN-P1-UNSAFE` | 生成模块与 Crate 根 **MUST** 声明 `#![forbid(unsafe_code)]`。 |
-| **`R02`** | `E-CGN-P1-UNSAFE-BLOCK` | 输出代码 **MUST NOT** 包含任何 `unsafe` 词元。 |
-| **`R03`** | `E-CGN-P1-SUPPRESSED-WARNING` | 输出代码 **MUST NOT** 包含 `#[allow(...)]` 或 `#![allow(...)]`。 |
-| **`R04`** | `E-CGN-P1-UNWRAP-PANIC` | 输出代码 **MUST NOT** 包含 `.unwrap(` 或 `.expect(`。 |
-| **`R05`** | `E-CGN-P1-INCOMPLETE-STUB` | 输出代码 **MUST NOT** 包含 `todo!(`、`unimplemented!(`、`panic!(` 或 `unreachable!(`。 |
-| **`R06`** | `E-CGN-P1-TRANSMUTE` | 输出代码 **MUST NOT** 包含 `transmute` 或动态分发 `dyn` 词元。 |
-| **`R07`** | `E-CGN-P1-NONDET-HASH` | 输出代码 **MUST NOT** 引用 `HashMap`、`HashSet` 或 `RandomState`。 |
-| **`R08`** | `E-CGN-P1-INTERMEDIATE-VEC` | 迭代器管道 **MUST NOT** 残留 `.collect::<Vec<` 中间堆分配。 |
-| **`R09`** | `E-CGN-P1-LINEAR-SCAN` | 热路径 **MUST NOT** 残留 `.iter().find(` 无界线性扫描。 |
-| **`R10`** | `E-CGN-P1-REDUNDANT-CLONE` | 只读参数优先借用，**MUST NOT** 生成 `.iter().cloned()`。 |
-| **`R11`** | `E-CGN-P1-ENUM-REPR` | 无载荷枚举 **MUST** 携带 `#[repr(u8)]` 表示（可配合 `NonZero*` 空位压缩）。 |
-| **`R12`** | `E-CGN-P1-LAYOUT-CONTRACT` | `unit` 新类型 **MUST** 标 `#[repr(transparent)]`；`design` 状态根 **MUST** 标 `#[repr(C, align(64))]`（私有记录自然对齐降序零填充）。 |
-| **`R13`** | `E-CGN-P1-CONST-FN-MISSED` | 纯零参构造 `pub fn new(`（守 `HIR-08`）**MUST** 提升为 `pub const fn new(`。 |
-| **`R14`** | `E-CGN-P1-ERROR-NOSTD` | 错误枚举 **MUST** 实现 `core::error::Error` + `core::fmt::Display` 并标注 `#[cold]` 拒绝路径。 |
-| **`R15`** | `E-CGN-P1-PEDANTIC-ATTR` | 纯函数 / `Result` 函数 **MUST** 标注 `#[must_use]`，`pub const fn new()` **MUST** 配对 `impl Default`。 |
-| **`R16`** | `E-CGN-P1-UNBALANCED-RUST` | 检查传入源码的定界符平衡和尾部空白。生成清单的发布配置由工作区发射测试单独检查。 |
-| **`ZA01`** | `E-W2-NOSTD-REQUIRED` | Zone A（`core_domain`）Crate 根 **MUST** 声明 `#![no_std]`。 |
-| **`ZA02`** | `E-W2-STD-FORBIDDEN` | Zone A（`core_domain`）源码 **MUST NOT** 引用 `std::` 或 `extern crate std` / `extern crate alloc`。 |
-| **`ZA03`** | `E-W2-UNWIND-FORBIDDEN` | Zone A（`core_domain`）源码 **MUST NOT** 使用 `catch_unwind` 或 `AssertUnwindSafe`。 |
-| **`ZB01`** | `E-W2-UNWIND-FORBIDDEN` | Zone B（`app_workflow`）源码 **MUST NOT** 使用 `catch_unwind` 或 `AssertUnwindSafe`。 |
-| **`ZB02`** | `E-W2-STD-IO-FORBIDDEN` | Zone B（`app_workflow`）源码 **MUST NOT** 直接调用 `std::{process, fs, net, env}`。 |
-| **`ZC01`** | `E-CGN-ZONEC-UNWIND-POLICY` | Zone C（`host_runtime`）若使用 `catch_unwind`，**MUST** 封装于 `run_panic_firewall`、显式声明 `InProcessUnwindFirewall` / `panic = "unwind"` 策略，且 **MUST NOT** 与 `panic = "abort"` 共存。 |
-| **`ZC02`** | `E-CGN-ZONEC-TAINT-BOUNDARY` | Zone C（`host_runtime`）包含 `fn main` 入口时，**MUST** 声明 `Untrusted<T>` 入口污点隔离边界。 |
+| **`R01`** | `E-CGN-P1-UNSAFE` | Generated modules and crate roots **MUST** declare `#![forbid(unsafe_code)]`. |
+| **`R02`** | `E-CGN-P1-UNSAFE-BLOCK` | Emitted code **MUST NOT** contain any `unsafe` token. |
+| **`R03`** | `E-CGN-P1-SUPPRESSED-WARNING` | Emitted code **MUST NOT** contain `#[allow(...)]` or `#![allow(...)]`. |
+| **`R04`** | `E-CGN-P1-UNWRAP-PANIC` | Emitted code **MUST NOT** contain `.unwrap(` or `.expect(`. |
+| **`R05`** | `E-CGN-P1-INCOMPLETE-STUB` | Emitted code **MUST NOT** contain `todo!(`, `unimplemented!(`, `panic!(`, or `unreachable!(`. |
+| **`R06`** | `E-CGN-P1-TRANSMUTE` | Emitted code **MUST NOT** contain `transmute` or dynamic-dispatch `dyn` tokens. |
+| **`R07`** | `E-CGN-P1-NONDET-HASH` | Emitted code **MUST NOT** reference `HashMap`, `HashSet`, or `RandomState`. |
+| **`R08`** | `E-CGN-P1-INTERMEDIATE-VEC` | Iterator pipelines **MUST NOT** retain intermediate `.collect::<Vec<` heap allocations. |
+| **`R09`** | `E-CGN-P1-LINEAR-SCAN` | Hot paths **MUST NOT** retain unbounded `.iter().find(` linear scans. |
+| **`R10`** | `E-CGN-P1-REDUNDANT-CLONE` | Read-only parameters prefer borrows and **MUST NOT** emit `.iter().cloned()`. |
+| **`R11`** | `E-CGN-P1-ENUM-REPR` | Fieldless enums **MUST** carry `#[repr(u8)]` (compatible with `NonZero*` niche compression). |
+| **`R12`** | `E-CGN-P1-LAYOUT-CONTRACT` | `unit` newtypes **MUST** carry `#[repr(transparent)]`; `design` state roots **MUST** carry `#[repr(C, align(64))]` (private records use descending natural alignment with zero padding). |
+| **`R13`** | `E-CGN-P1-CONST-FN-MISSED` | Pure zero-argument constructors `pub fn new(` (respecting `HIR-08`) **MUST** promote to `pub const fn new(`. |
+| **`R14`** | `E-CGN-P1-ERROR-NOSTD` | Error enums **MUST** implement `core::error::Error` + `core::fmt::Display` and mark rejection paths `#[cold]`. |
+| **`R15`** | `E-CGN-P1-PEDANTIC-ATTR` | Pure / `Result`-returning functions **MUST** carry `#[must_use]`, and `pub const fn new()` **MUST** pair with `impl Default`. |
+| **`R16`** | `E-CGN-P1-UNBALANCED-RUST` | Verifies delimiter balance and absence of trailing whitespace in emitted source; release manifest profiles are verified separately by workspace emission tests. |
+| **`ZA01`** | `E-W2-NOSTD-REQUIRED` | Zone A (`core_domain`) crate roots **MUST** declare `#![no_std]`. |
+| **`ZA02`** | `E-W2-STD-FORBIDDEN` | Zone A (`core_domain`) source **MUST NOT** reference `std::`, `extern crate std`, or `extern crate alloc`. |
+| **`ZA03`** | `E-W2-UNWIND-FORBIDDEN` | Zone A (`core_domain`) source **MUST NOT** use `catch_unwind` or `AssertUnwindSafe`. |
+| **`ZB01`** | `E-W2-UNWIND-FORBIDDEN` | Zone B (`app_workflow`) source **MUST NOT** use `catch_unwind` or `AssertUnwindSafe`. |
+| **`ZB02`** | `E-W2-STD-IO-FORBIDDEN` | Zone B (`app_workflow`) source **MUST NOT** directly invoke `std::{process, fs, net, env}`. |
+| **`ZC01`** | `E-CGN-ZONEC-UNWIND-POLICY` | If Zone C (`host_runtime`) uses `catch_unwind`, it **MUST** wrap calls in `run_panic_firewall`, explicitly declare `InProcessUnwindFirewall` / `panic = "unwind"`, and **MUST NOT** combine with `panic = "abort"`. |
+| **`ZC02`** | `E-CGN-ZONEC-TAINT-BOUNDARY` | When Zone C (`host_runtime`) contains `fn main`, it **MUST** declare an `Untrusted<T>` ingress taint-isolation boundary. |
 
-## 4. 验证闭环与统一 `T0`–`T3` 实机复核边界
+## 4. Verification Closure & Unified `T0`–`T3` Live Evidence Boundary
 
 <a id="rust0-evidence-boundary"></a>
 
-| 路径 | 当前证据与限制（`T0`–`T3` 边界） |
+| Path | Current Evidence & Limitations (`T0`–`T3` Boundary) |
 | --- | --- |
-| 区间分析与发射 | [CLI](../../bin/giftc/src/main.rs)（`giftc`，Wall 1）从 `derive_verified_ranges` 取区间记录。发射器用这些记录决定算术路径。当前调用链没有独立接收并验证最终产物的 Wall 2 步骤。 |
-| `giftc build --target rust0` | 走单文件发射入口。`R01`–`R16` 由相关源码测试覆盖（`T2` 静态门禁）。CLI 此路径直接发射。 |
-| `giftc eject` | 写入前审计 `core_domain/src/lib.rs`。三区依赖拓扑和生成清单的 `lto` 由 [codegen 测试](../../crates/gift-codegen/src/rust0_masterpiece.rs) 单独核对。 |
-| 独立验真（`gift-verifier`） | [信任边界](../../TRUST_BOUNDARY.md) 定义独立 Wall 2 证书入口（`T0`/`T2`）。真实构建产物的绑定、完整 Gates 2–4 管线与 `T3` 认证提取见 [GAP-V3-01](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)。 |
+| Range Analysis & Emission | [CLI](../../bin/giftc/src/main.rs) (`giftc`, Wall 1) obtains interval records from `derive_verified_ranges` to select arithmetic paths; the current call chain does not yet run an independent Wall-2 step over the final emitted Rust artifact. |
+| `giftc build --target rust0` | Uses the single-file emission entrypoint. `R01`–`R16` are covered by source-level unit tests (`T2` static gate); this CLI path emits directly. |
+| `giftc eject` | Audits `core_domain/src/lib.rs` before writing. Three-Zone dependency topology and manifest `lto` settings are verified separately by [codegen tests](../../crates/gift-codegen/src/rust0_masterpiece.rs). |
+| Independent Verification (`gift-verifier`) | [Trust Boundary](../../TRUST_BOUNDARY.md) defines the independent Wall-2 certificate entrypoint (`T0`/`T2`). Full binding to real build artifacts, end-to-end Gates 2–4, and `T3` certified extraction are tracked in [GAP-V3-01](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10). |
 
-生成源码中的 `proof_cert` 注释记录发射器使用的区间记录标识。独立 Wall 2 结论由 `gift-verifier` 校验的证书和对应输入绑定产生。
+`proof_cert` comments in emitted source record the range-certificate identifier used by the emitter. Independent Wall-2 verdicts come strictly from certificates verified by `gift-verifier` against the bound input digest.
 
-可弹射验收应由独立 Rust 消费工作区使用产物，固定目标、工具链、优化配置和输入，对照 Gift 的成功、拒绝及可见效果。区间、借用与复用的成本结论应写明具体假设，例如所有权与别名条件、元素与分配模型、目标 ABI 与栈限制。按所声明的成本模型取得静态证据或实测，并把资源预算与行为等价分别验收。[目标实机验收](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)
+Ejection acceptance should consume emitted artifacts from an independent Rust workspace with pinned target, toolchain, optimization profile, and inputs, comparing Gift's accept, reject, and observable-effect outcomes. Cost claims for intervals, borrows, and reuse must state explicit assumptions (ownership/aliasing conditions, element/allocation model, target ABI, and stack limits), gather static or empirical evidence under that cost model, and accept resource budgets and behavioral equivalence independently. [Target execution acceptance](../../OPEN_GAPS.md#1-active-engineering-gaps-v03---v10)
 
-本地验证入口。
+Local verification commands:
 
 ```sh
 cargo test --locked -p gift-codegen

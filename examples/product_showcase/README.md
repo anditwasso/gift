@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../docs/i18n/zh-CN/examples/product_showcase/README.md)
+
 # Gift Product Showcase Examples
 
 Self-contained, verifiable Gift programs modeling 10 production backend business domains with pure intent types (`Int`, algebraic enums, untagged records) and inline `always`/`keep`/`never` contracts (136 total verified obligations).

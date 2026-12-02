@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR-076_CLEAN_SPEC_STAR11_AND_ANTI_NIH_DUAL_LANE.md)
+
 # ADR-076: Clean Spec v1.0 21-Word Closure, 27-Crate Dual-Wall Topology, and Dual-Lane Anti-NIH Architecture
 
 - **Status**: `accepted` (`v0.2.0` baseline)
@@ -17,7 +19,7 @@ Early `v0.1` prototypes used an exploratory 11/14-crate layout and a 22-keyword 
    - Consolidate all normative specifications and machine-readable manifests under [`spec/`](../../spec/README.md) and [`spec/machine/`](../../spec/machine/).
 2. **27-Crate Dual-Wall Topology (`Wall 1 ⊥ Wall 2`) and 3-Binary Split**:
    - **Wall 1 (`12` Crates)**: `crates/gift-{ir,syntax,typeck,mem,effect,verify,codegen,runtime,lsp,ops-core}` and `bin/{giftc,gift-ops}`. Industrial dependencies (Cranelift, `wasm-encoder`/`wasmparser`, `egg`, `blake3`, `clap`, `miette`, `lsp-types`, `serde`, `toml`) are gated behind explicit Cargo features under the 4-tier Anti-NIH wheel quarantine, while preserving a `--no-default-features` zero-third-party bootstrap path.
-   - **Wall 2 (`15` Crates, strictly `0` external dependencies)**: `crates/gift-tcb-core` (out-degree `0`, `<= 2,000 SLOC`), `12` domain microkernels `tcb/gift-mk-*` (each `<= 450 SLOC`), `tcb/gift-verdict-mux` (`<= 220 SLOC`), and `bin/gift-verifier` (`<= 400 SLOC`). All Wall 2 library crates enforce `#![no_std]`, and all 27 crate roots enforce `#![forbid(unsafe_code)]`.
+   - **Wall 2 (`15` Crates, Wall-2 hard security invariants)**: `crates/gift-tcb-core` (out-degree `0`), `12` domain microkernels `tcb/gift-mk-*`, `tcb/gift-verdict-mux`, and `bin/gift-verifier` enforce strictly `0` external dependencies, `#![no_std]` across all 14 Wall 2 library crates, `#![forbid(unsafe_code)]` across all 27 crate roots, and `0` inline tests in `src/` (zero arbitrary LOC/SLOC caps).
    - **3-Binary Responsibility Split**: `giftc` (compile, check, format, LSP/MCP), `gift-verifier` (physically independent Wall 2 certificate and differential checker), and `gift-ops` (deployment, compliance, and operational tooling), mechanically enforced by the [workspace DAG checker](../../scripts/check_star11_dag.py) (`just dag`) and [`scripts/check_tcb_sloc.py`](../../scripts/check_tcb_sloc.py) (`just sloc`).
 3. **Zero-Keyword 10-Industry Domain Closure**:
    - All ten vertical industry architectures (`D01`–`D10`) compose directly over the frozen 21-word core, `std.*` modules, and Zone A/B/C boundaries without adding global keywords or expanding Wall 2 TCB surface, cataloged in the [Domain Atlas](../domains/README.md) and [`RFC-004`](../rfcs/RFC-004_WORLD_INDUSTRY_TEN_DOMAIN_CLOSURE.md).

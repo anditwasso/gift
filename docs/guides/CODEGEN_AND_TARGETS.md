@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/guides/CODEGEN_AND_TARGETS.md)
+
 # Code Generation, Ejection & Cross-Language Bindings Guide
 
 This guide explains how to choose Cargo features, emit native/Wasm/SPIR-V/Rust-0/Cranelift artifacts, eject standalone 3-Zone Rust 2024 workspaces, generate polyglot bindings, and cross-check optimizer behavior with `UpqVm`. Normative lowering rules live in [Clean Spec §05](../../spec/05_DIRECT_IR_BACKENDS_AND_ABI.md); exact target IDs and aliases live in [CLI_REFERENCE.md](../reference/CLI_REFERENCE.md#build-targets).

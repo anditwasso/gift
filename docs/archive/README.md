@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/archive/README.md)
+
 # Gift Historical Provenance
 
 Historical drafts, inventories and retired generated views are accessed through the Git revisions below. **Constraint (No Residual Standards in History)**: all enduring standard engineering rules, constraints, thresholds, workflows, and failure-handling contracts from retired paths have been extracted and organized directly into their owning active Plane 1–3 documents ([`DOCS_ARCHITECTURE.md`](../governance/DOCS_ARCHITECTURE.md#knowledge-changes)). For current behavior start with the [Clean Spec](../../spec/README.md) and the [documentation portal](../README.md); for unverified or still applicable acceptance work see the [gap ledger](../../OPEN_GAPS.md).

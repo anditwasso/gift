@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/guides/AUTHORING_IDIOMATIC_GIFT.md)
+
 # Writing Idiomatic Clean Spec v1.0 Gift (`v0.2.0`)
 
 > **Distilled Active Guide** — Complete authoring handbook reconciled against [`spec/01`](../../spec/01_LEXER_GRAMMAR_21WORD_AND_FMT.md)–[`03`](../../spec/03_MEMORY_MVS2A_LINEAR_AND_CONCURRENCY.md), [`crates/gift-syntax/src/{token,asi}.rs`](../../crates/gift-syntax/src/asi.rs), and [`examples/v1_showcase/`](../../examples/README.md). For cross-language migration (`Rust`/`Go`/`TS`/`Python` -> Gift), see [`POLYGLOT_MIGRATION.md`](POLYGLOT_MIGRATION.md); why these surface choices eliminate $\Omega(N)$ entropy lives in [`LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md`](../concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md).

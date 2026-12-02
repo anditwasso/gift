@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/adr/ADR_LINEAGE_MASTER.md)
+
 # Architecture Decision Lineage Master (ADR-056 .. ADR-077)
 
 This document records the historical numbering namespaces and evolutionary lineage of Gift's retained Architecture Decision Records. Look up individual record status in the [ADR Catalog](README.md#adr-catalog) and current normative language rules in [Clean Spec v1.0](../../spec/README.md).

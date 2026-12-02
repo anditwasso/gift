@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/BOOTSTRAP_AND_TRUST_BOUNDARY_STRATEGY.md)
+
 # Gift Self-Hosting, Fuel-Bounded Termination, and Trust-Boundary Strategy
 
 > This architectural specification codifies Gift's first-principles position on non-Turing-complete Zone A compilation, fuel-bounded termination, why full Wall 1 (`giftc`) self-hosting is rejected, how the 3-binary toolchain and 6-layer runtime stack maintain strict privilege separation, and how Wall 1 (Rust + Anti-NIH industrial wheels) and Wall 2 (zero-dependency Rust TCB) evolve across unified `T0`–`T3` proof tiers. For live SLOC and binary footprints, see [`SYSTEM_SNAPSHOT.md`](../generated/SYSTEM_SNAPSHOT.md#workspace-topology) and [`BENCHMARKS.md`](../../BENCHMARKS.md).

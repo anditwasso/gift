@@ -10,6 +10,9 @@ root_entrypoint = "README.md"
 archive_portal = "docs/archive/README.md"
 projection_portal = "docs/generated/README.md"
 sync_script = "scripts/sync_docs.py"
+i18n_sync_script = "scripts/check_i18n_sync.py"
+i18n_glossary = "docs/i18n/GLOSSARY.toml"
+i18n_lock = "docs/i18n/I18N_LOCK.json"
 enforce_mece = true
 forbid_archive_landfill = true
 strict_plane4_purity = true
@@ -295,10 +298,15 @@ plane3_adr_history = [
 # Plane 4: Live Machine-Generated Projections (`just docs-sync`)
 plane4_generated = [
   "docs/generated/SYSTEM_SNAPSHOT.md",
+  "docs/i18n/zh-CN/docs/generated/SYSTEM_SNAPSHOT.md",
+  "docs/i18n/zh-CN/proofs/THEOREM_INDEX.md",
   "proofs/THEOREM_INDEX.md",
 ]
 
 # Plane 5 & Historical/Superseded Subtrees
+i18n_mirror_prefixes = ["docs/i18n/"]
+i18n_root_mirrors = ["README.zh-CN.md"]
+
 plane5_archive_prefixes = [
   "docs/archive/",
   "docs/adr/superseded/",

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/domains/README.md)
+
 # Gift Core v1.0 Domain Architecture Atlas (`D01`–`D10`)
 
 | Metadata | Specification |

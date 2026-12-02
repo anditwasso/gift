@@ -1,97 +1,99 @@
-# 09 · 11-Crate 无环核心工作区拓扑、性能预算与分阶段工程落地蓝图
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/spec/09_STAR11_WORKSPACE_AND_EXECUTION_PLAN.md)
 
-| 元数据项 | 规范值 |
+# 09 · 11-Crate Acyclic Core Workspace Topology, Performance Budgets, and Phased Execution Plan
+
+| Metadata | Normative Value |
 | :--- | :--- |
-| **文档编号** | `GIFT-CLEAN-SPEC-09` |
-| **规范版本** | `Gift Core v1.0`（Clean Spec v1.0 SSOT） |
-| **规范状态** | `Normative` |
-| **前置依赖** | `00`–`08` 号规范（21 词文法、$\mathbf{JPI}_5$、MVS-2A、16B `GPQ-SSA`、0-`rustc` 6 后端、四层微核 Wall 2、`GFI2-GUA`/`GFC3-v1 Raw`/`GFABI1`） |
-| **规范用语** | 本文档中的 `MUST`、`MUST NOT`、`REQUIRED`、`SHALL`、`SHOULD`、`MAY` 按 [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) 解释 |
+| **Document ID** | `GIFT-CLEAN-SPEC-09` |
+| **Specification Version** | `Gift Core v1.0` (Clean Spec v1.0 SSOT) |
+| **Status** | `Normative` |
+| **Prerequisites** | Specifications `00`–`08` (21-word grammar, $\mathbf{JPI}_5$, MVS-2A, 16B `GPQ-SSA`, 0-`rustc` 6 backends, 4-gate microkernel Wall 2, `GFI2-GUA`/`GFC3-v1 Raw`/`GFABI1`) |
+| **Normative Language** | `MUST`, `MUST NOT`, `REQUIRED`, `SHALL`, `SHOULD`, and `MAY` in this document are to be interpreted as described in [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) |
 
-## 1. 架构硬不变量
+## 1. Hard Architectural Invariants
 
-1. **零 `rustc` 主编译路径**：`giftc` `MUST NOT` 将源码转译为 Rust 再调用 `rustc`；本地机器码生成 `MUST` 经由 0-`rustc` Direct-IR 路径完成。
-2. **TCB 零出度与物理隔离**：`gift-tcb-core` 的依赖出度 `MUST` 为零。`tcb/` 的 12 个微内核和裁决汇聚器只能单向依赖该核心。Wall 2 不得引入第三方 crate，Wall 2 库须声明 `#![no_std]` 和 `#![forbid(unsafe_code)]`。
-3. **Wall 1 与 Wall 2 测试-代码物理分离**：Wall 2 全部 15 个 crate 的 `src/` 生产源码树内 `MUST NOT` 包含任何内联 `#[cfg(test)]` 块或测试辅助代码（0 测试行，测试一律置于独立 `tests/` 目录）；Wall 1 crate 中零私有符号依赖的黑盒/公开 API 测试亦 `MUST` 置于 `<crate>/tests/`，禁止滞留 `src/*_tests.rs`。
-4. **证明层级诚实性**：明确区分 `L1`、`L2`、`L2.5`（Aeneas/Lean 4 机械源码提取）与 `L3`（目标码翻译验证），严禁越级宣称。
+1. **Zero `rustc` Primary Compilation Path**: `giftc` `MUST NOT` transpile source into Rust and shell out to `rustc` on its primary compilation path; native machine-code emission `MUST` flow through the 0-`rustc` Direct-IR pipeline.
+2. **Zero-Out-Degree TCB & Physical Isolation**: `gift-tcb-core` `MUST` maintain zero outgoing crate dependencies. The 12 microkernels under `tcb/` and `gift-verdict-mux` may depend only unidirectionally on `gift-tcb-core`. Wall-2 crates `MUST NOT` depend on third-party crates, and all Wall-2 library crates `MUST` declare `#![no_std]` and `#![forbid(unsafe_code)]`. Wall-2 governance enforces these hard structural invariants rather than arbitrary SLOC caps.
+3. **Physical Test-Code Separation (Wall 1 & Wall 2)**: Production `src/` trees across all 15 Wall-2 crates `MUST NOT` contain any inline `#[cfg(test)]` modules or test helpers (`0` test lines; all tests reside in standalone `tests/` directories). Wall-1 black-box/public-API tests with zero private-symbol dependencies `MUST` likewise reside in `<crate>/tests/`.
+4. **Proof-Tier Honesty**: Strictly distinguish `T0` (wire/constant parity), `L1` (abstract Lean 4 metatheory), `L2` (live SMT portfolio + Wall-2 `GFC3-v1` checking), `L2.5` (Charon/Aeneas mechanical Rust-to-Lean TCB extraction), and `L3` (certified backend translation validation), forbidding any tier inflation.
 
-## 2. 11-Crate 无环核心工作区拓扑与 3-Binary 切分
+## 2. 11-Crate Acyclic Core Workspace Topology and 3-Binary Split
 
-### 2.1 11 个 Core Crate 与 TCB 孤岛边界
+### 2.1 Eleven Core Crates and the Air-Gapped TCB Island
 
-Core 编译器与运维工作区严格划分为 **11 个无环 Crate（`crates/*`）**，其中 `gift-tcb-core` 为物理零出度孤岛（`tcb/gift-mk-*` 的 12 个独立领域微核与 `gift-verdict-mux` 仅单向依赖 `gift-tcb-core`，且仅由独立二进制 `gift-verifier` 链接）；核心工作区之外的 L0 受审计 `unsafe` 隔离原语（`gift-secret-mem`、`gift-ffi-bridge`）仅可由运行时 L1/L4 适配器单向调用，严禁反向依赖编译器或 Wall 2：
+The core compiler and operations workspace partitions into **11 acyclic crates (`crates/*`)**, with `gift-tcb-core` isolated as a physical zero-out-degree island (the 12 domain microkernels `tcb/gift-mk-*` and `gift-verdict-mux` depend strictly one-way on `gift-tcb-core` and link exclusively into `gift-verifier`). Audited L0 `unsafe` isolation primitives outside the core compiler (`gift-secret-mem`, `gift-ffi-bridge`) may be called only one-way by L1/L4 runtime adapters and never depend on the compiler or Wall 2:
 
-| 编号 | Crate 名称 | 层级 | 核心职责 | 允许内部依赖 | 严禁依赖（CI 硬拦截） |
+| # | Crate Name | Layer | Core Responsibility | Permitted Internal Deps | Forbidden Deps (CI Hard Gate) |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 01 | `gift-tcb-core` | Layer 0 | Tier 0 独立验真核（`~1,480 SLOC <= 2,000`，`GFC3-v1 Raw`、3 原语、内联 SHA-256） | **无（出度 = 0）** | **其余 10 个 `gift-*` Crate 及全部外部 Crate** |
-| 02 | `gift-ir` | Layer 0 | 16B `UpqNode` / `GPQ-SSA`、`GFTSPAN1`/`GFTDEC01`/`GFI2-GUA`/`GFI2-PRIV`/`GFC3-v1 Raw` 线结构、静态因果四元组与诊断模型 | **无（出度 = 0）** | `gift-tcb-core` 及 Layer 1–4 |
-| 03 | `gift-syntax` | Layer 1 | 21 词 SWAR 词法、ASI Mealy、LL(1)+Pratt、`UpqSink`/`RowanSink`、`fmt`/`doc`/`lint` | `gift-ir` | `gift-tcb-core`、`gift-typeck`、Layer 2–4 |
-| 04 | `gift-typeck` | Layer 1 | $\mathbf{JPI}_5$ 主推断、7 子图、`GFI2-GUA`/`GFI2-PRIV` 接口切分、相干性、5 轴负能力格与 6 门禁 | `gift-ir`, `gift-syntax` | `gift-tcb-core`、Layer 2–4 |
-| 05 | `gift-mem` | Layer 2 | MVS-2A、三态 `rc_word`、Place Trie × 64-Loan NLL、Perceus-2、Octagon Fork-Join | `gift-ir` | `gift-tcb-core`、Layer 1、`gift-effect`/`gift-verify`、Layer 3–4 |
-| 06 | `gift-effect` | Layer 2 | 持久续体 CPS、`CausalFrame-M64`、`GFCBOR1`/`GFTREC01`/`GSP2`、`BufLease`、`EpochLens` 兼容性 | `gift-ir` | `gift-tcb-core`、Layer 1、`gift-mem`/`gift-verify`、Layer 3–4 |
-| 07 | `gift-verify` | Layer 2 | Wall 1 Tier 1 求解器、Z3/cvc5+`carcara` 池、MARCO MUS 与 `GFC3-v1 Raw` 导出 | `gift-ir` | `gift-tcb-core`、Layer 1、`gift-mem`/`gift-effect`、Layer 3–4 |
-| 08 | `gift-codegen` | Layer 3 | 0-`rustc` 6 后端 Direct-IR、`cranelift-object`、`gimli`、`GpqCovPass`、链接驱动（调用目标端 `sysroot/gift-libm`） | `gift-ir`, `gift-mem`, `gift-effect` | `gift-tcb-core`、`gift-syntax`/`typeck`/`verify`/`runtime`/`lsp`/`ops-core` |
-| 09 | `gift-runtime` | Layer 3 | 6 层无环运行时栈（L1 资源核 + L2 统一 13-bit 能力与 OS 沙箱 + L3 `std.*` 服务桥 + L4 `UpqVm`/`NativeHostRuntime` + L5 DST/Jepsen/差分预言机） | `gift-ir` | `gift-tcb-core`、Layer 1–2、`gift-codegen`/`lsp`/`ops-core` |
-| 10 | `gift-lsp` | Layer 3 | Salsa 2022 增量库、`fst` + 64B `IdentBloom`、LSP 3.17 重构、8 工具 MCP 2.0 桥与不动点 `giftc fix` | `gift-ir`, `gift-syntax`, `gift-typeck`, `gift-mem`, `gift-effect`, `gift-verify` | `gift-tcb-core`、`gift-codegen`/`runtime`/`ops-core` |
-| 11 | `gift-ops-core` | Layer 4 | 6 模块正交运维核：`mvs_pkg`（MVS/`MajorCompat`/`GFCAS2-Pkg`）、`ddc_audit`（6 路 DDC）、`pitr_gdpr`（GDPR PITR 粉碎）、`sbom_supply_chain`（SPDX 2.3/CycloneDX）、`health_probes`（无非法状态 FSM）、`flight_recorder`（统一 `GFTREC01` `0x0001..0x000C`） | `gift-ir`, `gift-syntax`, `gift-typeck` | `gift-tcb-core`、Layer 2–3（`gift-mem`/`effect`/`verify`/`codegen`/`runtime`/`lsp`） |
+| 01 | `gift-tcb-core` | Layer 0 | Tier 0 independent verification core (`#![no_std]`, `#![forbid(unsafe_code)]`, `0` external deps, `GFC3-v1 Raw`, 3 primitives, inline FIPS 180-4 SHA-256; zero arbitrary SLOC caps) | **None (out-degree = 0)** | **All other 10 `gift-*` crates and all external crates** |
+| 02 | `gift-ir` | Layer 0 | 16B `UpqNode` / `GPQ-SSA`, `GFTSPAN1`/`GFTDEC01`/`GFI2-GUA`/`GFI2-PRIV`/`GFC3-v1 Raw` wire structures, static Causal Quadruple, and diagnostic model | **None (out-degree = 0)** | `gift-tcb-core` and Layers 1–4 |
+| 03 | `gift-syntax` | Layer 1 | 21-word SWAR lexer, ASI Mealy machine, LL(1)+Pratt parser, `UpqSink`/`RowanSink`, `fmt`/`doc`/`lint` | `gift-ir` | `gift-tcb-core`, `gift-typeck`, Layers 2–4 |
+| 04 | `gift-typeck` | Layer 1 | $\mathbf{JPI}_5$ principal inference, 7 subgraphs, `GFI2-GUA`/`GFI2-PRIV` interface split, coherence, 5-axis negative capability lattice, and 6 boundary gates | `gift-ir`, `gift-syntax` | `gift-tcb-core`, Layers 2–4 |
+| 05 | `gift-mem` | Layer 2 | MVS-2A, 3-state `rc_word`, Place Trie × 64-Loan NLL, Perceus-2, Octagon Fork-Join | `gift-ir` | `gift-tcb-core`, Layer 1, `gift-effect`/`gift-verify`, Layers 3–4 |
+| 06 | `gift-effect` | Layer 2 | `PersistedCps`, `CausalFrame-M64`, `GFCBOR1`/`GFTREC01`/`GSP2`, `BufLease`, `EpochLens` compatibility | `gift-ir` | `gift-tcb-core`, Layer 1, `gift-mem`/`gift-verify`, Layers 3–4 |
+| 07 | `gift-verify` | Layer 2 | Wall-1 Tier 1 solver, Z3/cvc5 + `carcara` portfolio, MARCO MUS, and `GFC3-v1 Raw` emitter | `gift-ir` | `gift-tcb-core`, Layer 1, `gift-mem`/`gift-effect`, Layers 3–4 |
+| 08 | `gift-codegen` | Layer 3 | 0-`rustc` 6-backend Direct-IR, `cranelift-object`, `gimli`, `GpqCovPass`, linker driver (linking target `sysroot/gift-libm`), and modular `rust0/` three-zone emitter | `gift-ir`, `gift-mem`, `gift-effect` | `gift-tcb-core`, `gift-syntax`/`typeck`/`verify`/`runtime`/`lsp`/`ops-core` |
+| 09 | `gift-runtime` | Layer 3 | 6-layer acyclic runtime stack (L1 resource kernel + L2 unified 13-bit capabilities & OS sandbox + L3 `std.*` bridge + L4 `UpqVm`/`NativeHostRuntime` + L5 DST/Jepsen/diff oracle) | `gift-ir` | `gift-tcb-core`, Layers 1–2, `gift-codegen`/`lsp`/`ops-core` |
+| 10 | `gift-lsp` | Layer 3 | Salsa 2022 incremental DB, `fst` + 64B `IdentBloom`, LSP 3.17 refactorings, MCP 2.0 bridge, and fixed-point `giftc fix` | `gift-ir`, `gift-syntax`, `gift-typeck`, `gift-mem`, `gift-effect`, `gift-verify` | `gift-tcb-core`, `gift-codegen`/`runtime`/`ops-core` |
+| 11 | `gift-ops-core` | Layer 4 | 6-module orthogonal ops core: `mvs_pkg` (MVS/`MajorCompat`/`GFCAS2-Pkg`), `ddc_audit` (6-way DDC), `pitr_gdpr` (GDPR PITR shredding), `sbom_supply_chain` (SPDX 2.3/CycloneDX), `health_probes` (illegal-state-free FSM), `flight_recorder` (unified `GFTREC01` `0x0001..0x000C`) | `gift-ir`, `gift-syntax`, `gift-typeck` | `gift-tcb-core`, Layers 2–3 (`gift-mem`/`effect`/`verify`/`codegen`/`runtime`/`lsp`) |
 
-- **机械门禁与物理目录边界**：上述 11 个核心 crate 对应 `crates/` 中的核心工作区拓扑。当前依赖边以 [Cargo 清单](../Cargo.toml) 及各成员清单为准。[工作区 DAG 门禁脚本](../scripts/check_star11_dag.py) 读取 `cargo metadata --no-deps` 的结果，验证无环、核心零出度、层间隔离与 Wall 2 零第三方依赖。上表保留规范依赖边界。
+- **Mechanical Gate & Physical Directory Boundaries**: These 11 core crates define the canonical `crates/` workspace topology. Active dependency edges are governed by [Cargo.toml](../Cargo.toml) and member manifests. The [Workspace DAG Gate](../scripts/check_star11_dag.py) inspects `cargo metadata --no-deps` to enforce acyclicity, zero out-degree on `gift-tcb-core`, layer isolation, and zero third-party dependencies in Wall 2.
 
-### 2.2 3-Binary 独立发布切分（严格互斥职责）
+### 2.2 Orthogonal 3-Binary Distribution Split
 
-1. **`giftc`**（`bin/giftc`，Wall 1）：独占开发、检查、构建、本地运行、测试、格式化、不动点修复、文档、因果四元组导出、跨语言绑定、LSP 3.17、MCP 2.0、编译器子系统 `doctor` 与本地 `pkg`（委托 `gift-ops-core::mvs_pkg`）；统一遵循 3 路退出码（`0`/`1`/`2`）与 `--format <human|json|sarif|llm-compact>`。当前核验入口与执行范围见 [信任边界](../TRUST_BOUNDARY.md)。
-2. **`gift-verifier`**（`bin/gift-verifier`，Wall 2）：独立离线/CI 4-Gate 终审器，外壳 `<= 400 SLOC`、`#![forbid(unsafe_code)]`、字面 0 外部第三方依赖，静态链接 `gift-tcb-core` + `tcb/gift-mk-*`（12 微核）+ `gift-verdict-mux`（传递 `&[MkEntry; 12]` 与 `S3 &[ExtCheckerFn]`），按 16-bit Profile 掩码运行期派发，并向外部真实产物开放全部 4 层门禁入口（`verify-gfc3`、`verify-gate2`、`verify-gate3`、`verify-gate4`、`gates`、`self-test`）。
-3. **`gift-ops`**（`bin/gift-ops`，Wall 1 运维控制面）：独占密封 Sysroot、6 路跨架构 DDC、SPDX 2.3/CycloneDX SBOM、发布签收、GDPR PITR 粉碎审计、混沌/标定、Kubernetes 探针与指标（`probe` 独占 `/startupz`/`/livez`/`/readyz`/`/metrics`）、OTLP 遥测导出（`telemetry` 仅 OTLP 推送）、生产 `GFTREC01` 回放（`replay`）与运维控制面自检（`doctor`，使用 `ops_hardening_posture` 与 Wall 2 TCB 严格区分）；链接 `gift-ops-core` 与 `gift-ir`/`gift-syntax`/`gift-typeck`（共享单一前端消除解析器差异）。
+1. **`giftc`** (`bin/giftc`, Wall 1): Exclusively owns authoring, checking, building, local execution, testing, formatting, fixed-point fixing, docs, Causal Quadruple export, cross-language bindgen, LSP 3.17, MCP 2.0, compiler-subsystem `doctor`, and local `pkg` (delegating to `gift-ops-core::mvs_pkg`), obeying the 3-way exit code contract (`0`/`1`/`2`) and `--format <human|json|sarif|llm-compact>`. Current verification entrypoints and boundaries live in [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md).
+2. **`gift-verifier`** (`bin/gift-verifier`, Wall 2): Standalone offline/CI 4-Gate final-approval verifier with a thin fail-closed CLI shell, `#![forbid(unsafe_code)]`, literally `0` external third-party dependencies, and zero inline tests, statically linking `gift-tcb-core` + 12 `tcb/gift-mk-*` microkernels + `gift-verdict-mux` (passing `&[MkEntry; 12]` and `S3 &[ExtCheckerFn]`), dispatching by 16-bit profile mask across all four gates (`verify-gfc3`, `verify-gate2`, `verify-gate3`, `verify-gate4`, `gates`, `self-test`).
+3. **`gift-ops`** (`bin/gift-ops`, Wall 1 Ops Control Plane): Exclusively owns hermetic sysroots, 6-way cross-architecture DDC, SPDX 2.3/CycloneDX SBOMs, release signing, GDPR PITR shredding audits, chaos/calibration, Kubernetes probes & metrics (`probe` exclusively serving `/startupz`, `/livez`, `/readyz`, `/metrics`), OTLP telemetry export (`telemetry` push only), production `GFTREC01` replay (`replay`), and ops control-plane health (`doctor` reporting `ops_hardening_posture`, strictly distinct from Wall-2 TCB), linking `gift-ops-core`, `gift-ir`, `gift-syntax`, and `gift-typeck`.
 
-## 3. 1K / 100K / 1M LOC 性能与内存预算模型（0-`rustc` 路径）
+## 3. 1K / 100K / 1M LOC Performance and Memory Budget Model (0-`rustc` Path)
 
-| 工作负载模式 | 1K LOC | 100K LOC | 1M LOC 基线 | 性质与 CI 策略 |
+| Workload Mode | 1K LOC | 100K LOC | 1M LOC Baseline | Classification & CI Policy |
 | :--- | :--- | :--- | :--- | :--- |
-| **Dev 冷启构建**（`giftc build`） | `~18–35 ms` / `~38 MiB` | `~0.42–0.55 s` / `~210 MiB` | **`~3.8–4.8 s` / `~1.20 GiB` RSS** | 工程预算（P2-1 实测标定） |
-| **LSP 热编辑**（单函数体 P50） | `~0.8–1.2 ms` / `~42 MiB` | `~2.0–2.5 ms` / `~95 MiB` | **`~3–5 ms` / `~200–250 MiB` RSS** | 工程预算（P99 目标 `<= 15 ms`） |
-| **`--strict` 全量严格构建** | `~120–200 ms` / `~65 MiB` | `~4.0–5.2 s` / `~520 MiB` | **`~38–48 s` / `~2.85 GiB` RSS** | 工程预算（P2-3 实测标定） |
-| **4-Gate TCB 独立验证**（`gift-verifier`） | `< 5 ms` / `< 8 MiB` | `< 110 ms` / `< 32 MiB` | **`< 1.0 s`（参考机 CI SLO） / `< 128 MiB` RSS** | **语义 Fail-Closed 仅依 `16 * bytes` 步数与内存配额（禁墙钟裁决）；`< 1.0 s` 仅作参考硬件 CI 性能回归门禁** |
+| **Dev Cold Build** (`giftc build`) | `~18–35 ms` / `~38 MiB` | `~0.42–0.55 s` / `~210 MiB` | **`~3.8–4.8 s` / `~1.20 GiB` RSS** | Engineering budget (calibrated in P2-1) |
+| **LSP Hot Edit** (single-fn P50) | `~0.8–1.2 ms` / `~42 MiB` | `~2.0–2.5 ms` / `~95 MiB` | **`~3–5 ms` / `~200–250 MiB` RSS** | Engineering budget (P99 target `<= 15 ms`) |
+| **`--strict` Full Build** | `~120–200 ms` / `~65 MiB` | `~4.0–5.2 s` / `~520 MiB` | **`~38–48 s` / `~2.85 GiB` RSS** | Engineering budget (calibrated in P2-3) |
+| **4-Gate TCB Independent Verify** (`gift-verifier`) | `< 5 ms` / `< 8 MiB` | `< 110 ms` / `< 32 MiB` | **`< 1.0 s` (reference CI SLO) / `< 128 MiB` RSS** | **Semantic fail-closed relies strictly on `16 * bytes` step & memory quotas (zero wall-clock verdicts); `< 1.0 s` is a reference-hardware CI regression SLO only** |
 
-> **诚实性声明**：4-Gate TCB `< 1.0 s` 属于参考硬件 CI 性能回归 SLO（非语义墙钟截止）；100K/1M LOC 指标为解析工程预算，须经第 6 节 P2 实测标定回填后方可宣称为实测基准。
+> **Honesty Statement**: The `< 1.0 s` 4-Gate TCB target is a reference-hardware CI performance regression SLO (never a semantic wall-clock timeout); 100K/1M LOC figures are analytical engineering budgets until empirically calibrated and backfilled under Section 6 P2 benchmarks.
 
-## 4. 两阶段商用免费落地路线
+## 4. Two-Phase Commercially Permissive Delivery Roadmap
 
-1. **阶段一（v0.1–v0.5，`< 3,000 LOC` 胶水硬预算）**：
-   - `cranelift-object`（`<= 1,400 LOC`）+ `compiler-builtins` 与自 v0.1 统一的 [`CORE-MATH`](https://gitlab.inria.fr/core-math/core-math)（`<= 450 LOC`）+ `lld`/宿主链接器（`<= 550 LOC`）+ `gimli` `.debug_line`（`<= 550 LOC`）；总计 `< 3,000 LOC`（硬上限 `2,950 LOC`）。
-2. **阶段二（v1.0）**：
-   - 全密封 Hermetic `lld` + `musl` / `libSystem.tbd` / Win32 `.def` 零宿主 SDK Sysroot，配合确定性 SPDX 2.3（含 `SOURCE_DATE_EPOCH` `created` 与完整许可字段）及 CycloneDX 1.5 SBOM 签发与 GDPR PITR 粉碎验证；
-   - `gift-tcb-core` 经 Charon/Aeneas 机械提取为无 `sorry` Lean 4 模型完成 `L2.5` 认证并推进 `L3` 翻译验证；
-   - **6 路交叉验证 DDC CI 门禁**：同时覆盖（a）6 条独立代码生成/执行通道（`DirectX86_64`、`DirectAArch64`、`DirectRiscv64`、`CraneliftX86_64`、`WasmDet`、`ReferenceVm`）语义等价核验，与（b）2 条异构引导路径（`Path A` 锁死版本 `rustc`+LLVM+`lld` vs `Path B` `rustc_codegen_cranelift` / GNU Guix 异构自举链，哈希钉死于 `bootstrap.lock`）× 3 个异构构建宿主（`x86_64-linux-musl` / `aarch64-linux-musl` / `darwin`）交叉编译同一目标三元组（覆盖 `gift-verifier`/`giftc`/`gift-ops`/`sysroot/gift-libm`），强制 `SOURCE_DATE_EPOCH=0`、`LC_ALL=C`、`TZ=UTC`、`--remap-path-prefix=/gift-src` 及平台剥离参数（ELF `--build-id=none` / Mach-O `-no_uuid` / PE `/Brepro`），要求 6 份产物 SHA-256 逐 bit 全等（差异即报 `E-DDC-HASH-MISMATCH`）。
+1. **Phase 1 (v0.1–v0.5 — Minimal Direct-IR Integration Boundary)**:
+   - Integrates `cranelift-object`, `compiler-builtins`, unified [`CORE-MATH`](https://gitlab.inria.fr/core-math/core-math), `lld`/host linker, and `gimli` `.debug_line` through a minimal, auditable Direct-IR adapter boundary with zero `rustc` dependency on the primary path and zero arbitrary line-count caps.
+2. **Phase 2 (v1.0)**:
+   - Fully hermetic `lld` + `musl` / `libSystem.tbd` / Win32 `.def` zero-host-SDK sysroot, deterministic SPDX 2.3 (with `SOURCE_DATE_EPOCH` `created` and complete license metadata) & CycloneDX 1.5 SBOMs, and GDPR PITR cryptographic shredding;
+   - Mechanical Charon/Aeneas extraction of `gift-tcb-core` into a zero-`sorry` Lean 4 model closing `L2.5` certification and advancing `L3` translation validation;
+   - **6-Way Cross-Verified DDC CI Gate**: Verifies both (a) semantic equivalence across all 6 independent codegen/execution lanes (`DirectX86_64`, `DirectAArch64`, `DirectRiscv64`, `CraneliftX86_64`, `WasmDet`, `ReferenceVm`) and (b) 2 heterogeneous bootstrap paths (`Path A` pinned `rustc`+LLVM+`lld` vs. `Path B` `rustc_codegen_cranelift` / GNU Guix, pinned in `bootstrap.lock`) × 3 heterogeneous build hosts (`x86_64-linux-musl` / `aarch64-linux-musl` / `darwin`) cross-compiling the same target triple (`gift-verifier`, `giftc`, `gift-ops`, `sysroot/gift-libm`) under `SOURCE_DATE_EPOCH=0`, `LC_ALL=C`, `TZ=UTC`, `--remap-path-prefix=/gift-src`, and deterministic strip flags (ELF `--build-id=none`, Mach-O `-no_uuid`, PE `/Brepro`), requiring bit-identical SHA-256 across all 6 artifacts (`E-DDC-HASH-MISMATCH` on any 1-bit delta).
 
-## 5. 可机械验收的 64 向量红队一致性测试矩阵概要
+## 5. Mechanically Verifiable 64-Vector Red-Team Conformance Matrix
 
-64 项对抗向量（`RT-01`–`RT-64`，8 域 × 8 向量）位于 `tests/redteam/`，v1.0 发布要求 **`64/64 PASS`**：
-- **D1（`RT-01..08`）**：11-Crate 核心工作区拓扑环路拦截（`E-STAR11-COUPLING`）、`gift-tcb-core` 零出度与 `unsafe` 拦截、`GFC3-v1 Raw` 篡改/OOM/域标签攻击。 <!-- lint-ignore: PROF-JARGON -->
-- **D2（`RT-09..16`）**：21 词 LL(1) 边界、深度嵌套抗栈溢出、`GFTSPAN1`/`GFTDEC01` 越界、`giftc fmt` 三重门禁与可观测投影校验。
-- **D3（`RT-17..24`）**：3-Zone 越权、证据洗白、5 轴负能力格与 6 门禁（含 `.expose_scoped` `!CPS`、`pc_secret`）、`GFI2-GUA` 槽不兼容。
-- **D4（`RT-25..32`）**：静态栈界、`never: CowClone`、`PureFrozen`/`FrozenView` 碰撞、`ZstLinear` 晚期擦除、Place Trie 部分移动与 `perceus_free_shell`。
-- **D5（`RT-33..40`）**：`BufLease` 早取消 `OrphanDmaTable`、Octagon 不相交、Zone A 禁裸原子、`IdempotencyKey` 禁 `code_epoch`、`SIGTERM` 双环保护。
-- **D6（`RT-41..48`）**：`AntiTautologyWitness` 防空真、`rlimit` 禁墙钟超时、`GFC3-v1 Raw` 缓存防重放、并发求解顺序确定性。
-- **D7（`RT-49..56`）**：`R-01..04` 6 端语义等价（`INT_MIN/-1`、128-bit `k==0`、`CORE-MATH`、`Outcome4` 24B、`ChaCha12`）、剥离前后 `.text` 全等、`<3,000 LOC` 胶水门禁。
-- **D8（`RT-57..64`）**：6 路跨架构 DDC 1-bit 差异拦截、`GFCAS2-Pkg` 投毒与零执行 `EffectManifest`、4-Gate `<1.0 s`、Lean 4 零 `sorry`、SPDX 商用白名单门禁。
+64 adversarial vectors (`RT-01`–`RT-64`, 8 domains × 8 vectors) live under `tests/redteam/`, requiring **`64/64 PASS`** for v1.0 release:
+- **D1 (`RT-01..08`)**: 11-crate core topology cycle rejection (`E-STAR11-COUPLING`), `gift-tcb-core` zero-out-degree and `#![forbid(unsafe_code)]` enforcement, and `GFC3-v1 Raw` tamper/OOM/domain-tag attacks. <!-- lint-ignore: PROF-JARGON -->
+- **D2 (`RT-09..16`)**: 21-word LL(1) boundaries, deep-nesting stack-overflow resistance, `GFTSPAN1`/`GFTDEC01` bounds, `giftc fmt` triple gate, and observability projection checks.
+- **D3 (`RT-17..24`)**: Three-Zone privilege escalation, evidence laundering, 5-axis negative capability lattice & 6 gates (including `.expose_scoped` `!CPS`, `pc_secret`), and `GFI2-GUA` slot incompatibilities.
+- **D4 (`RT-25..32`)**: Static stack bounds, `never: CowClone`, `PureFrozen`/`FrozenView` collisions, `ZstLinear` late erasure, Place Trie partial moves, and `perceus_free_shell`.
+- **D5 (`RT-33..40`)**: `BufLease` early-cancellation `OrphanDmaTable`, Octagon disjointness, Zone A raw-atomic prohibition, `IdempotencyKey` `code_epoch` prohibition, and `SIGTERM` dual-ring protection.
+- **D6 (`RT-41..48`)**: `AntiTautologyWitness` anti-vacuity, `rlimit` deterministic bounds (no wall-clock timeouts), `GFC3-v1 Raw` replay resistance, and concurrent solver determinism.
+- **D7 (`RT-49..56`)**: `R-01..04` 6-target semantic equivalence (`INT_MIN/-1`, 128-bit `k==0`, `CORE-MATH`, 24B `Outcome4`, `ChaCha12`), pre/post-strip `.text` identity, and Direct-IR adapter boundary integrity.
+- **D8 (`RT-57..64`)**: 6-way cross-architecture DDC 1-bit divergence detection, `GFCAS2-Pkg` poisoning & zero-execution `EffectManifest`, 4-Gate `< 1.0 s` SLO, Lean 4 zero-`sorry` audit, and SPDX permissive-license gate.
 
-## 6. 4 项 P2 实测标定清单
+## 6. Four Empirical P2 Calibration Benchmarks
 
-| 标定项 | 实测目标与方法 | 触发修正动作 |
+| Calibration Item | Measurement Target & Method | Corrective Trigger |
 | :--- | :--- | :--- |
-| **P2-1 · 100K+ LOC 缓存拐点** | 在 100K / 500K / 1M LOC 合成与真实语料上实测 `UpqSpine` L1d 命中率、`RevDepCSR` 内存与 Dev 冷启 RSS | 若 1M LOC RSS 偏离 `1.20 GiB` 超 `+15%`，调整 `PackedSlab` 分片粒度 |
-| **P2-2 · 静态分析误报率** | 统计 Zone A `never: CowClone`、打包 Octagon ($W_{\max}=16$) 与 64-Loan NLL 在真实算法语料上的误报率 | 误报率 `> 5%` 时补充局部改写建议或调优打包启发式 |
-| **P2-3 · 求解器 P99 尾延迟** | 在 100K+ LOC `--strict` 下统计 Tier 1 `Op-Count` 升级率与 Tier 2 `carcara` P99 耗时 | P99 超预算时拆分大 VC 或收紧 `Op-Count` 分层阈值 |
-| **P2-4 · 真实 MDL 摩擦** | 在端到端系统项目（存储/协议/金融账本）上实测开发者在 21 词、零 `@`、零 `usize` 下的编写摩擦与首遍通过率 | 仅允许以 Tier 1 标准库 API 或诊断修复建议优化，严禁突破 21 词预算 |
+| **P2-1 · 100K+ LOC Cache Inflection** | Measure `UpqSpine` L1d hit rate, `RevDepCSR` memory, and Dev cold-build RSS across 100K / 500K / 1M LOC synthetic and real corpora | If 1M LOC RSS exceeds `1.20 GiB` by `> +15%`, tune `PackedSlab` shard granularity |
+| **P2-2 · Static Analysis False-Positive Rate** | Measure Zone A `never: CowClone`, packed Octagon ($W_{\max}=16$), and 64-Loan NLL false-positive rates on real algorithm corpora | If false-positive rate `> 5%`, add local rewrite suggestions or tune packing heuristics |
+| **P2-3 · Solver P99 Tail Latency** | Measure Tier 1 `Op-Count` escalation rate and Tier 2 `carcara` P99 latency under 100K+ LOC `--strict` | If P99 exceeds budget, split large VCs or tighten `Op-Count` tier thresholds |
+| **P2-4 · Real-World MDL Authoring Friction** | Measure authoring friction and first-pass acceptance rate on end-to-end systems projects (storage/protocols/financial ledgers) under 21 words, zero `@`, and zero `usize` | Optimize solely via Tier 1 stdlib APIs or diagnostic fixes; never exceed the 21-word budget |
 
-## 7. 外科手术式代码落地序列（S1–S6 / Commit 1–5）
+## 7. Surgical Implementation Sequence (S1–S6 / Commit Clusters 1–5)
 
-结合 `appendices/C_REPO_REALITY_DELTA_94D27B90.md` 锚定的现役代码仓 8 项 P0 实盘差距，按严格最小变更面分 6 个外科阶段（对应 5 个原子可验证 Commit 簇）推进（阶段一 `<3,000 LOC` 仅统计 Core 后端/链接胶水，阶段二 Hermetic Sysroot 配置归属 `gift-ops-core`）：
-- **S1（Commit 1 · 骨架、TCB 孤岛与测试分离）**：确立 11-Crate 无环核心工作区 DAG 与 CI 门禁；剥离 `gift-tcb-core` 全部外部依赖并清空 Wall 2 `src/` 内联测试，内联 FIPS 180-4 SHA-256 并锁定 `<= 2,000 SLOC`；通过 `RT-01..08`。
-- **S2（Commit 2 · 21 词前端与类型确定性）**：冻结 21 词（`within` 升格全局）+ `UpqSink`/`RowanSink`；废除 `usize`/`isize`，统一 `ArithFault 0x0010..0x0015`、5 轴负能力格与三层 `GFI2-GUA`/`GFI2-PRIV`/`GFI2-SRC`；通过 `RT-09..24`。
-- **S3（Commit 3 · MVS-2A、线性展开与 Wall 1/2 闭环）**：落地 16B `UpqNode`、三态 `rc_word`/`FrozenView`、Place Trie × 64-Loan NLL、`BufLease` + `OrphanDmaTable`、Wall 1 确定性 `Op-Count` 与 `GFC3-v1 Raw` 端到端闭环；通过 `RT-25..48`。
-- **S4（Commit 4 · 0-`rustc` 后端与 6 层运行时闭环）**：切断 `rustc` 主路径（`Rust-0` 降级 `--rust-ffi`），落地 `cranelift-object` + `CORE-MATH` + `gimli` + `R-01..04` + 剥离前后 `.text` 全等门禁（`<3,000 LOC` 胶水）及 6 层无环运行时栈；通过 `RT-49..56`。
-- **S5（Commit 5 · 1M LOC LSP/MCP、包安全与 6 路 DDC）**：落地 Salsa 2022 + `fst` + 64B `IdentBloom` + 8 工具 MCP 2.0、`GFCAS2-Pkg` 零执行 `EffectManifest`、Hermetic Sysroot、`gift-tcb-core` Aeneas/Lean 4 `L2.5` 提取、GDPR PITR 与 6 路 DDC；通过 `RT-57..64`。
-- **S6（P2 实测标定与 v1.0 冻结发布）**：完成 P2-1..P2-4 真实语料标定回填，签发 `Gift Core v1.0` 正式版本与 3-Binary 校验清单。
+Anchored to the repository reality delta in `appendices/C_REPO_REALITY_DELTA_94D27B90.md`, execution advances through six minimal-surface stages (five atomic verifiable commit clusters):
+- **S1 (Commit 1 · Workspace Skeleton, TCB Island & Test Separation)**: Lock the 11-crate acyclic core DAG and CI gates; strip all external dependencies and inline tests from `gift-tcb-core` and Wall-2 `src/`, inline FIPS 180-4 SHA-256 with `#![no_std]` and `#![forbid(unsafe_code)]`; pass `RT-01..08`.
+- **S2 (Commit 2 · 21-Word Frontend & Type Determinism)**: Freeze the 21-word vocabulary (`within` promoted to global) + `UpqSink`/`RowanSink`; abolish `usize`/`isize`, unify `ArithFault 0x0010..0x0015`, 5-axis negative capability lattice, and three-tier `GFI2-GUA`/`GFI2-PRIV`/`GFI2-SRC`; pass `RT-09..24`.
+- **S3 (Commit 3 · MVS-2A, Linear Unwind & Wall 1/2 Closure)**: Land 16B `UpqNode`, 3-state `rc_word`/`FrozenView`, Place Trie × 64-Loan NLL, `BufLease` + `OrphanDmaTable`, deterministic Wall-1 `Op-Count`, and end-to-end `GFC3-v1 Raw` verification; pass `RT-25..48`.
+- **S4 (Commit 4 · 0-`rustc` Backends & 6-Layer Runtime Closure)**: Cut `rustc` from the primary path (`Rust-0` reserved for `--rust-ffi` / three-zone ejection), land `cranelift-object` + `CORE-MATH` + `gimli` + `R-01..04` + pre/post-strip `.text` identity and the 6-layer acyclic runtime stack; pass `RT-49..56`.
+- **S5 (Commit 5 · 1M-LOC LSP/MCP, Package Security & 6-Way DDC)**: Land Salsa 2022 + `fst` + 64B `IdentBloom` + MCP 2.0, zero-execution `GFCAS2-Pkg` `EffectManifest`, hermetic sysroot, `gift-tcb-core` Aeneas/Lean 4 `L2.5` extraction, GDPR PITR, and 6-way DDC; pass `RT-57..64`.
+- **S6 (P2 Empirical Calibration & v1.0 Freeze)**: Complete P2-1..P2-4 real-corpus calibration backfill and sign the `Gift Core v1.0` release with its 3-binary verification manifest.
 
-> **自举坩埚与现实缺口锚点**：原仓 9 份自举源码 `compiler/zone_*/*.gift`、`self_host_crucible_manifest.json` 及 `GAP-P0-1`（`subprocess.rs`）/`GAP-P0-2`（`det_collections.rs`）精确哈希锚点见 `machine/repo_fused/repo_extra_anchors.json` 与 `appendices/C_REPO_REALITY_DELTA_94D27B90.md`。
+> **Bootstrap Crucible & Reality-Gap Anchors**: Exact digests for the self-hosting `compiler/zone_*/*.gift` sources, `self_host_crucible_manifest.json`, and `GAP-P0-1` (`subprocess.rs`) / `GAP-P0-2` (`det_collections.rs`) are anchored in `machine/repo_fused/repo_extra_anchors.json` and `appendices/C_REPO_REALITY_DELTA_94D27B90.md`.

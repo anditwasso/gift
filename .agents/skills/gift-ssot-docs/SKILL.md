@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../../../docs/i18n/zh-CN/.agents/skills/gift-ssot-docs/SKILL.md)
+
 ---
 name: gift-ssot-docs
 description: Maintain Gift documentation, 5-Plane SSOT architecture registry, [spines] relational uniqueness, Clean Spec and Diataxis knowledge base, ADRs, and deterministic projections.

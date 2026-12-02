@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/concepts/LANGUAGE_PHILOSOPHY_AND_SELECTIVE_CONTROL.md)
+
 # Gift Language Philosophy, Epistemology & Selective Control (`v0.2.0`)
 
 > **Diátaxis Explanation** — Consolidates Gift's philosophical foundation, Selective Control 3-Zone architecture (`ZoneA`/`ZoneB`/`ZoneC-Safe`/`ZoneC-UnsafeFFI` + `PolyZone`), Dual-Regulator Observability, Dual Taint Lattice (`CryptoSecret` vs `PrivacyPhi`), 10-industry zero-keyword coverage, and [Pure Intent vs. Representation Separation](../architecture/PURE_INTENT_VS_REPRESENTATION_SEPARATION.md) against [Clean Spec v1.0](../../spec/README.md) (`21` frozen keywords) and the mechanized Lean 4 core (`Gift16`, `Gift37`, `Gift59`, `Gift60`, `Gift68`). Archive provenance lives in [`docs/archive/README.md`](../archive/README.md).

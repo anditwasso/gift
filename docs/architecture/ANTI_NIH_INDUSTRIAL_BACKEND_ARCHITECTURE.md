@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../i18n/zh-CN/docs/architecture/ANTI_NIH_INDUSTRIAL_BACKEND_ARCHITECTURE.md)
+
 # Gift Dual-Lane Anti-NIH Industrial Backend Architecture
 
 > This record describes the 4-tier wheel quarantine and dual-lane Anti-NIH backend design across the 3-binary toolchain (`giftc`, `gift-verifier`, `gift-ops`). For current feature resolution, see the [compiler manifest](../../bin/giftc/Cargo.toml) and [codegen manifest](../../crates/gift-codegen/Cargo.toml). Disabling a package's default features leaves dependency defaults in effect unless those edges disable them. Certificate and differential coverage are described in the [trust boundary](../../TRUST_BOUNDARY.md).

@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](docs/i18n/zh-CN/MAINTAINERS.md)
+
 # Maintainers
 
 This document describes subsystem ownership, review responsibilities, and escalation for Gift. [`.github/CODEOWNERS`](.github/CODEOWNERS) records the active code owner; [GOVERNANCE.md](GOVERNANCE.md) defines review policy.

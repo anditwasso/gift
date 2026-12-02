@@ -1,3 +1,5 @@
+> **Language**: **English** | [简体中文](../docs/i18n/zh-CN/std/README.md)
+
 # Gift Standard Library (`std/`)
 
 [MANIFEST.json](MANIFEST.json) is the single source of truth for all embedded `std.*` modules, their disk paths, Three-Zone tier (`ZoneA` / `ZoneB` / `ZoneC`), capability requirements, and descriptions. See [SYSTEM_SNAPSHOT.md](../docs/generated/SYSTEM_SNAPSHOT.md) for the live module count.
