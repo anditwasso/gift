@@ -616,8 +616,8 @@
       "zh_CN": "docs/i18n/zh-CN/proofs/README.md"
     },
     "proofs/THEOREM_INDEX.md": {
-      "mirror_sha256": "a3d077d189e05cce9dcd3f64c2bf3e49e003d2230db62215a2e046267e4fa47c",
-      "source_sha256": "ee3acc4fa5890779399bef5c729ee5d381b42f9dae7ea44c5ff262fe971b4929",
+      "mirror_sha256": "ac929bf150f2324b6df90b1a5a13ae6d67ad730003e8cf0391a06e7cb28151f1",
+      "source_sha256": "95c96e370c2a8100f97a3cc4d439292bad8bc62d8f477aa25df7e5ac9c49f85e",
       "zh_CN": "docs/i18n/zh-CN/proofs/THEOREM_INDEX.md"
     },
     "proofs/lean4/README.md": {

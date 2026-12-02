@@ -233,16 +233,20 @@ theorem i256_checked_mul_sound (a b res : I256Limbs)
   unfold i256CheckedMul at h
   simp only [] at h
   by_cases hBounds : -pow2_255 ≤ a.toInt * b.toInt ∧ a.toInt * b.toInt < pow2_255
-  · simp only [hBounds, ↓reduceIte, Option.some.injEq] at h
+  · simp only [hBounds, and_self, ↓reduceIte, Option.some.injEq] at h
     subst h
     refine ⟨?_, (i256_toInt_bounds _).1, (i256_toInt_bounds _).2⟩
+    have hToInt (x : I256Limbs) :
+        x.toInt = if x.isNeg then (x.toNat : Int) - pow2_256 else (x.toNat : Int) := rfl
     by_cases hNeg : a.toInt * b.toInt < 0
     · simp only [hNeg, ↓reduceIte]
       have hUge : 2 ^ 255 ≤ (a.toInt * b.toInt + pow2_256).toNat := by
-        unfold pow2_255 pow2_256 at hBounds ⊢
+        unfold pow2_255 at hBounds
+        unfold pow2_256
         omega
       have hUlt : (a.toInt * b.toInt + pow2_256).toNat < 2 ^ 256 := by
-        unfold pow2_255 pow2_256 at hBounds ⊢
+        unfold pow2_255 at hBounds
+        unfold pow2_256
         omega
       have hNat :
           (ofNatMod256 (a.toInt * b.toInt + pow2_256).toNat).toNat =
@@ -252,10 +256,10 @@ theorem i256_checked_mul_sound (a b res : I256Limbs)
       have hIsNeg : (ofNatMod256 (a.toInt * b.toInt + pow2_256).toNat).isNeg = true := by
         rw [limbs_isNeg_iff, hNat]
         exact hUge
-      unfold I256Limbs.toInt
-      rw [hIsNeg, hNat]
+      rw [hToInt (ofNatMod256 _), hIsNeg, hNat]
       simp only [↓reduceIte]
-      unfold pow2_255 pow2_256 at hBounds ⊢
+      unfold pow2_255 at hBounds
+      unfold pow2_256
       omega
     · simp only [hNeg, ↓reduceIte]
       have hUlt255 : (a.toInt * b.toInt).toNat < 2 ^ 255 := by
@@ -272,8 +276,7 @@ theorem i256_checked_mul_sound (a b res : I256Limbs)
         · have hGe := (limbs_isNeg_iff _).mp hIs
           rw [hNat] at hGe
           omega
-      unfold I256Limbs.toInt
-      rw [hNotNeg, hNat]
+      rw [hToInt (ofNatMod256 _), hNotNeg, hNat]
       simp only [Bool.false_eq_true, ↓reduceIte]
       omega
   · simp [hBounds] at h

@@ -3,7 +3,7 @@
 
 # Gift Lean 4 形式化定理总索引
 
-本索引由 `proofs/lean4/` 与 [`spec/machine/proof_registry_v1.json`](../../../../spec/machine/proof_registry_v1.json) 确定性自动生成。总计收录：**97 个 `.lean` 文件**、**1,789 条公开 `theorem` 声明**、**33,166 行 Lean 源码**、**0 处 `sorry`/`admit`**（工具链 `leanprover/lean4:v4.36.0`）。
+本索引由 `proofs/lean4/` 与 [`spec/machine/proof_registry_v1.json`](../../../../spec/machine/proof_registry_v1.json) 确定性自动生成。总计收录：**97 个 `.lean` 文件**、**1,789 条公开 `theorem` 声明**、**33,169 行 Lean 源码**、**0 处 `sorry`/`admit`**（工具链 `leanprover/lean4:v4.36.0`）。
 
 - **锁定的公理审计基线**：`PASS` — 覆盖 **88** 个模块中的 **28,601** 条声明（`allowed_axioms = ['propext', 'Classical.choice', 'Quot.sound']`）。运行 `just proofs` 可在 Lean 内核上重新验证。
 - **证明层级范围**：这些 Lean 4 模块验证的是 **Level 1 (L1) 抽象形式化模型**。关于 L1 抽象模型、L2 单产物验证与 L3 原生精化的边界，请参阅 [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md) 与 [OPEN_GAPS.md](../OPEN_GAPS.md)。
@@ -22,7 +22,7 @@
 | `V1` | Clean Spec v1.0 提纯内核 | 冻结 21 词文法、`lambda_GUA` 纯化核心、伴随效应演算、纪元迁移 L1、Wall 2 与常量时间 | 11 | 191 | 2,895 |
 | `Audit` | 机械 TCB 公理审计门禁 | 标准 Lean 内核公理审计（`AxiomCheck`：仅允许 `propext`、`Classical.choice`、`Quot.sound`）+ 黄金向量 | 2 | 35 | 1,148 |
 | `Root` | 域总索引模块 | 顶层域聚合导入（`Gift.Core`、`Gift.Wall2`、…、`Gift`） | 9 | 0 | 112 |
-| **总计** | **全部 10 个 Lean 域（`0 sorry`）** | **完整 L1 抽象模型套件** | **97** | **1,789** | **33,166** |
+| **总计** | **全部 10 个 Lean 域（`0 sorry`）** | **完整 L1 抽象模型套件** | **97** | **1,789** | **33,169** |
 
 ## 2. 全部 97 个 Lean 4 模块清单
 
@@ -122,6 +122,6 @@
 | `Root` | [`Gift/V1.lean`](../../../../proofs/lean4/Gift/V1.lean) | 0 | 12 | `clean_spec_v1` |
 | `Root` | [`Gift/Wall2.lean`](../../../../proofs/lean4/Gift/Wall2.lean) | 0 | 10 | `repo_94d27b90` |
 | `Refinement` | [`Gift/Refinement/BackendBisimulation.lean`](../../../../proofs/lean4/Gift/Refinement/BackendBisimulation.lean) | 14 | 1,052 | `v03_l3_refinement` |
-| `Refinement` | [`Gift/Refinement/Gfc3L3Refinement.lean`](../../../../proofs/lean4/Gift/Refinement/Gfc3L3Refinement.lean) | 9 | 561 | `v03_l3_refinement` |
+| `Refinement` | [`Gift/Refinement/Gfc3L3Refinement.lean`](../../../../proofs/lean4/Gift/Refinement/Gfc3L3Refinement.lean) | 9 | 564 | `v03_l3_refinement` |
 | `Refinement` | [`Gift/Refinement/Gfc3WireRefinement.lean`](../../../../proofs/lean4/Gift/Refinement/Gfc3WireRefinement.lean) | 16 | 369 | `wave25_l2_refinement` |
 | `Refinement` | [`Gift/Refinement/TcbRustEquivalence.lean`](../../../../proofs/lean4/Gift/Refinement/TcbRustEquivalence.lean) | 8 | 256 | `wave26_l25_tcb_equivalence` |

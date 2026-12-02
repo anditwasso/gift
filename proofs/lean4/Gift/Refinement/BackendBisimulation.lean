@@ -985,7 +985,7 @@ private theorem stepCtWordInstr_taintSafe_sound
     (stepCtWordInstr pc rf₁ ins).2 = (stepCtWordInstr pc rf₂ ins).2 := by
   cases ins with
   | ctSelect dst c t f =>
-    simp only [stepCtWordInstr]
+    dsimp only [stepCtWordInstr]
     refine ⟨?_, rfl⟩
     cases hSafe with
     | inl hSec => exact wordRegFile_set_secret_preserves_low isSecret rf₁ rf₂ hLow dst hSec _ _
@@ -994,7 +994,7 @@ private theorem stepCtWordInstr_taintSafe_sound
       rw [hLow c hc, hLow t ht, hLow f hf]
       exact wordRegFile_set_same_preserves_low isSecret rf₁ rf₂ hLow dst _
   | ctXor dst a b =>
-    simp only [stepCtWordInstr]
+    dsimp only [stepCtWordInstr]
     refine ⟨?_, rfl⟩
     cases hSafe with
     | inl hSec => exact wordRegFile_set_secret_preserves_low isSecret rf₁ rf₂ hLow dst hSec _ _
@@ -1003,7 +1003,7 @@ private theorem stepCtWordInstr_taintSafe_sound
       rw [hLow a ha, hLow b hb]
       exact wordRegFile_set_same_preserves_low isSecret rf₁ rf₂ hLow dst _
   | ctOr dst a b =>
-    simp only [stepCtWordInstr]
+    dsimp only [stepCtWordInstr]
     refine ⟨?_, rfl⟩
     cases hSafe with
     | inl hSec => exact wordRegFile_set_secret_preserves_low isSecret rf₁ rf₂ hLow dst hSec _ _
@@ -1012,7 +1012,7 @@ private theorem stepCtWordInstr_taintSafe_sound
       rw [hLow a ha, hLow b hb]
       exact wordRegFile_set_same_preserves_low isSecret rf₁ rf₂ hLow dst _
   | ctSub dst a b =>
-    simp only [stepCtWordInstr]
+    dsimp only [stepCtWordInstr]
     refine ⟨?_, rfl⟩
     cases hSafe with
     | inl hSec => exact wordRegFile_set_secret_preserves_low isSecret rf₁ rf₂ hLow dst hSec _ _

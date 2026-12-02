@@ -3,7 +3,7 @@
 
 # Gift Lean 4 Formal Theorem Index
 
-Deterministically generated from `proofs/lean4/` and [`spec/machine/proof_registry_v1.json`](../spec/machine/proof_registry_v1.json). Total indexed: **97 `.lean` files**, **1,789 public `theorem` declarations**, **33,166 lines**, **0 `sorry`/`admit` hits** (toolchain `leanprover/lean4:v4.36.0`).
+Deterministically generated from `proofs/lean4/` and [`spec/machine/proof_registry_v1.json`](../spec/machine/proof_registry_v1.json). Total indexed: **97 `.lean` files**, **1,789 public `theorem` declarations**, **33,169 lines**, **0 `sorry`/`admit` hits** (toolchain `leanprover/lean4:v4.36.0`).
 
 - **Pinned Axiom Audit Baseline**: `PASS` — **28,601** declarations across **88** modules (`allowed_axioms = ['propext', 'Classical.choice', 'Quot.sound']`). Run `just proofs` to re-verify on the Lean kernel.
 - **Proof-Tier Scope**: These Lean 4 modules verify **Level 1 (L1) abstract formal models**. See [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md) and [OPEN_GAPS.md](../OPEN_GAPS.md) for the boundary between L1 abstract models, L2 per-artifact verification, and L3 native refinement.
@@ -22,7 +22,7 @@ Deterministically generated from `proofs/lean4/` and [`spec/machine/proof_regist
 | `V1` | Clean Spec v1.0 Distilled Core | Frozen 21-word grammar, `lambda_GUA` purified core, adjoint effect calculus, epoch migration L1, Wall 2 & CT | 11 | 191 | 2,895 |
 | `Audit` | Mechanical TCB Audit Gate | Standard Lean kernel axiom audit (`AxiomCheck`: `propext`, `Classical.choice`, `Quot.sound` only) + golden vectors | 2 | 35 | 1,148 |
 | `Root` | Domain Index Modules | Top-level domain barrel imports (`Gift.Core`, `Gift.Wall2`, ..., `Gift`) | 9 | 0 | 112 |
-| **Total** | **All 10 Lean Domains (`0 sorry`)** | **Full L1 Abstract Model Suite** | **97** | **1,789** | **33,166** |
+| **Total** | **All 10 Lean Domains (`0 sorry`)** | **Full L1 Abstract Model Suite** | **97** | **1,789** | **33,169** |
 
 ## 2. All 97 Lean 4 Modules
 
@@ -122,6 +122,6 @@ Deterministically generated from `proofs/lean4/` and [`spec/machine/proof_regist
 | `Root` | [`Gift/V1.lean`](lean4/Gift/V1.lean) | 0 | 12 | `clean_spec_v1` |
 | `Root` | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 0 | 10 | `repo_94d27b90` |
 | `Refinement` | [`Gift/Refinement/BackendBisimulation.lean`](lean4/Gift/Refinement/BackendBisimulation.lean) | 14 | 1,052 | `v03_l3_refinement` |
-| `Refinement` | [`Gift/Refinement/Gfc3L3Refinement.lean`](lean4/Gift/Refinement/Gfc3L3Refinement.lean) | 9 | 561 | `v03_l3_refinement` |
+| `Refinement` | [`Gift/Refinement/Gfc3L3Refinement.lean`](lean4/Gift/Refinement/Gfc3L3Refinement.lean) | 9 | 564 | `v03_l3_refinement` |
 | `Refinement` | [`Gift/Refinement/Gfc3WireRefinement.lean`](lean4/Gift/Refinement/Gfc3WireRefinement.lean) | 16 | 369 | `wave25_l2_refinement` |
 | `Refinement` | [`Gift/Refinement/TcbRustEquivalence.lean`](lean4/Gift/Refinement/TcbRustEquivalence.lean) | 8 | 256 | `wave26_l25_tcb_equivalence` |
