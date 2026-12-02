@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "gift-wasm-client"
+version = "0.2.0"
+edition = "2024"
+license = "MPL-2.0"
+description = "Zero-dependency, safe-Rust browser WebWorker WASM bridge for the Gift Release Gate G1 Playground."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

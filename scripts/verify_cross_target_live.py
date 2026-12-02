@@ -8,8 +8,8 @@ Tests every `examples/v1_showcase/*.gift` program across all 10 target/verificat
   3. Rust-0          : `giftc build --target rust0` + `rustc -C opt-level=3 -D warnings` + live native execution
   4. Cranelift Obj   : `giftc build --target cranelift` + ELF64 relocatable object header verification
   5. Cranelift AOT   : `giftc build --target cranelift-exe` + ELF64 executable header check + live native execution
-  6. AArch64 ELF64   : `giftc build --target aarch64-elf64` + ELF64 EM_AARCH64 header verification
-  7. RISC-V 64 ELF64 : `giftc build --target riscv64-elf64` + ELF64 EM_RISCV header verification
+  6. AArch64 ELF64   : `giftc build --target aarch64-elf64` + ELF64 EM_AARCH64 header verification + live `qemu-aarch64` execution (when available)
+  7. RISC-V 64 ELF64 : `giftc build --target riscv64-elf64` + ELF64 EM_RISCV header verification + live `qemu-riscv64` execution (when available)
   8. Mach-O 64       : `giftc build --target macho64` + MH_MAGIC_64 / ARM64 header verification
   9. PE64            : `giftc build --target pe64` + MZ / PE\0\0 / AMD64 / PE32+ header verification
  10. Wall 2 GFC3     : `giftc verify --emit-gfc3` + `gift-verifier --verify-gfc3` + exhaustive 1-bit tamper rejection
@@ -366,6 +366,9 @@ def check_object_target(
     ext: str,
     verifier_fn,
     tmpdir: Path,
+    *,
+    qemu_bin_name: Optional[str] = None,
+    expected: Optional[int] = None,
 ) -> CheckResult:
     t0 = time.monotonic()
     out_path = tmpdir / f"{example.stem}.{ext}"
@@ -373,7 +376,22 @@ def check_object_target(
     if res.returncode != 0:
         return CheckResult(check_name, False, f"build failed: {res.stderr.strip() or res.stdout.strip()}", (time.monotonic() - t0) * 1000)
     ok, msg = verifier_fn(out_path.read_bytes())
-    return CheckResult(check_name, ok, msg, (time.monotonic() - t0) * 1000)
+    if not ok:
+        return CheckResult(check_name, False, msg, (time.monotonic() - t0) * 1000)
+    if qemu_bin_name is not None and expected is not None:
+        qemu_path = shutil.which(qemu_bin_name)
+        if qemu_path:
+            exec_res = run_cmd([qemu_path, str(out_path)])
+            want_rc = expected % 256
+            if exec_res.returncode != want_rc:
+                return CheckResult(
+                    check_name,
+                    False,
+                    f"{msg}; {qemu_bin_name} live exec exit mismatch: got {exec_res.returncode}, expected {want_rc} (raw={expected})",
+                    (time.monotonic() - t0) * 1000,
+                )
+            msg = f"{msg}; {qemu_bin_name} live exec exit={exec_res.returncode} (matches {expected} mod 256)"
+    return CheckResult(check_name, True, msg, (time.monotonic() - t0) * 1000)
 
 
 def check_wall2_gfc3_and_tamper(
@@ -521,12 +539,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 check_object_target(
                     giftc, ex, "aarch64-elf64", "aarch64_elf64", "aarch64.elf",
                     lambda b: verify_elf64_header(b, 0xB7, expected_type=2), tmpdir,
+                    qemu_bin_name="qemu-aarch64", expected=expected,
                 )
             )
             ex_rep.checks.append(
                 check_object_target(
                     giftc, ex, "riscv64-elf64", "riscv64_elf64", "riscv64.elf",
                     lambda b: verify_elf64_header(b, 0xF3, expected_type=2), tmpdir,
+                    qemu_bin_name="qemu-riscv64", expected=expected,
                 )
             )
             ex_rep.checks.append(

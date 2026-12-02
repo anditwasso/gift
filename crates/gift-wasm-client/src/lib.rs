@@ -2,19 +2,24 @@
 
 //! Browser WebWorker WASM bridge for the Gift Release Gate G1 Playground.
 //!
-//! Exposes a zero-OS, JSON/UTF-8 boundary (`check_and_compile_json`) intended for
-//! `wasm32-unknown-unknown` (`wasm-pack` / `wasm-bindgen`) inside a dedicated
-//! Web Worker (`connect-src 'none'`, `64 MiB` linear memory ceiling).
+//! Exposes a zero-OS, JSON/UTF-8 boundary (`check_and_compile_json`) and ABI
+//! version query (`wasm_abi_version`) intended for `wasm32-unknown-unknown`
+//! inside a dedicated Web Worker (`connect-src 'none'`, `64 MiB` linear memory
+//! ceiling).
+//!
+//! ## Safe Exported ABI Note (Rust 2024)
+//! Because this crate enforces `#![forbid(unsafe_code)]`, Rust 2024's
+//! `#[unsafe(no_mangle)]` attribute is intentionally omitted. All public
+//! entrypoints (`check_and_compile_json` and `wasm_abi_version`) are pure safe
+//! Rust exports that compile cleanly to `wasm32-unknown-unknown` (`cdylib` and
+//! `rlib`) with zero external dependencies; host JS/WASM bindings can wrap
+//! these safe entrypoints in a dedicated thin adapter crate when required.
 //!
 //! ## WebWorker RPC Contract (`docs/architecture/WASM_PLAYGROUND_G1_SPEC.md`)
 //! - Input JSON:
 //!   `{"cmd":"check"|"verify_run"|"emit_rust0"|"verify_gfc3_raw","source":"...","fuelCap":100000}`
 //! - Output JSON:
 //!   `{"ok":bool,"proofTier":"L2-VC-GFC3","elapsedMs":number,"diagnostics":[...],"wall2Verdict":{...},"rust0Output":{...}}`
-//!
-//! When compiled with `--features wasm-bindgen` and linked against `gift-syntax`,
-//! `gift-typeck`, `gift-verify`, `gift-codegen` (`rust0-only`), and `gift-tcb-core`,
-//! `check_and_compile_json` routes directly through the real compiler and Wall 2 TCB.
 
 /// Current proof-tier honesty label emitted by the G1 WASM client.
 pub const PROOF_TIER_LABEL: &str = "L2-VC-GFC3";
@@ -25,12 +30,19 @@ pub const DEFAULT_WASM_FUEL_CAP: u32 = 100_000;
 /// Browser linear-memory ceiling in 64 KiB Wasm pages (`1,024` pages = `64 MiB`).
 pub const WASM_PLAYGROUND_MAX_PAGES: u32 = 1_024;
 
+/// Wire ABI version for the Playground WebWorker JSON bridge.
+pub const WASM_ABI_VERSION: u32 = 1;
+
 /// Supported Playground WebWorker RPC commands.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum PlaygroundCmd {
+    /// Parse, type-check, and return diagnostics without executing.
     Check,
+    /// Verify and execute the program under the deterministic fuel cap.
     VerifyRun,
+    /// Lower verified Gift source into Rust-0 output.
     EmitRust0,
+    /// Verify a raw GFC3 certificate payload without requiring Gift source.
     VerifyGfc3Raw,
 }
 
@@ -46,6 +58,12 @@ impl PlaygroundCmd {
             _ => None,
         }
     }
+}
+
+/// Returns the numeric ABI version of the `gift-wasm-client` WebWorker bridge.
+#[must_use]
+pub fn wasm_abi_version() -> u32 {
+    WASM_ABI_VERSION
 }
 
 fn json_escape(input: &str) -> String {
@@ -95,9 +113,9 @@ fn extract_json_string_field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
 /// Accepts a JSON-encoded `WorkerRequest` (`cmd`, `source`, optional `certBytesHex`)
 /// and returns a deterministic JSON-encoded `WorkerResponse`.
 ///
-/// Note: In the standalone skeleton crate (prior to workspace `wasm32-unknown-unknown`
-/// feature wiring), this function validates the RPC envelope fail-closed without
-/// simulating Wall 2 verification verdicts.
+/// Note: In the standalone zero-dependency crate (prior to linking the full
+/// compiler and Wall 2 TCB crates), this function validates the RPC envelope
+/// fail-closed without simulating Wall 2 verification verdicts.
 #[must_use]
 pub fn check_and_compile_json(request_json: &str) -> String {
     let raw_cmd = extract_json_string_field(request_json, "cmd").unwrap_or("verify_run");
@@ -130,15 +148,4 @@ pub fn check_and_compile_json(request_json: &str) -> String {
         json_escape(raw_cmd),
         source.len()
     )
-}
-
-#[cfg(feature = "wasm-bindgen")]
-mod wasm_exports {
-    use wasm_bindgen::prelude::*;
-
-    /// `wasm-bindgen` export consumed by `playground/app.js` WebWorker.
-    #[wasm_bindgen]
-    pub fn check_and_compile_json(request_json: &str) -> String {
-        super::check_and_compile_json(request_json)
-    }
 }

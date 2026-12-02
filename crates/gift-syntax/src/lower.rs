@@ -1626,7 +1626,10 @@ impl<'m, 's> FnLowerer<'m, 's> {
         }
         if tok.kind() == SyntaxKind::UpperIdent {
             if let Some(&(tag, sum_ty)) = self.module_lowerer.variant_tags.get(name) {
-                return (self.emit_const_int(i64::from(tag), span), sum_ty);
+                return (
+                    self.emit_imm64(OpCode::ConstInt, i64::from(tag) as u64, sum_ty, span),
+                    sum_ty,
+                );
             }
             let ty = self
                 .module_lowerer
@@ -2117,7 +2120,10 @@ impl<'m, 's> FnLowerer<'m, 's> {
             && let Some(vname) = field_tok
             && let Some(&(tag, sum_ty)) = self.module_lowerer.variant_tags.get(vname)
         {
-            return (self.emit_const_int(i64::from(tag), span), sum_ty);
+            return (
+                self.emit_imm64(OpCode::ConstInt, i64::from(tag) as u64, sum_ty, span),
+                sum_ty,
+            );
         }
         let (base, base_ty) = self.lower_expr(base_node);
         let fields = self.module_lowerer.module.fields_of(base_ty);

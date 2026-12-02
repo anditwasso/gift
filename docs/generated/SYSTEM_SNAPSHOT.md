@@ -32,7 +32,7 @@ This file is generated from manifests and source. Run `just docs-sync` to refres
 | `gift-mem` | `crates/gift-mem` | Wall 1 (`std`) | `gift-ir` | **0** | 13 files · 4,006 SLOC |
 | `gift-ops-core` | `crates/gift-ops-core` | Wall 1 (`std`) | `gift-ir` | `serde (opt)`, `toml (opt)` (default: `industrial-ops`) | 13 files · 2,555 SLOC |
 | `gift-runtime` | `crates/gift-runtime` | Wall 1 (`std`) | `gift-ir` | **0** | 39 files · 10,724 SLOC |
-| `gift-syntax` | `crates/gift-syntax` | Wall 1 (`std`) | `gift-ir` | **0** | 26 files · 11,861 SLOC |
+| `gift-syntax` | `crates/gift-syntax` | Wall 1 (`std`) | `gift-ir` | **0** | 26 files · 11,867 SLOC |
 | `gift-tcb-core` | `crates/gift-tcb-core` | Wall 2 (TCB) (`no_std`) | *(none)* | **0** | 5 files · **2,090 / 2,000** (-90 left) |
 | `gift-typeck` | `crates/gift-typeck` | Wall 1 (`std`) | `gift-ir`, `gift-syntax` | **0** | 18 files · 7,270 SLOC |
 | `gift-verify` | `crates/gift-verify` | Wall 1 (`std`) | `gift-ir` | **0** | 25 files · 10,840 SLOC |
@@ -49,9 +49,9 @@ This file is generated from manifests and source. Run `just docs-sync` to refres
 | `gift-mk-rtic-srp` | `tcb/gift-mk-rtic-srp` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **411 / 450** (39 left) |
 | `gift-mk-src-za` | `tcb/gift-mk-src-za` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **644 / 450** (-194 left) |
 | `gift-verdict-mux` | `tcb/gift-verdict-mux` | Wall 2 (TCB) (`no_std`) | `gift-tcb-core` | **0** | 1 files · **362 / 220** (-142 left) |
-| **Subtotal — Wall 1 (12 crates)** | `crates/*` (excl. `tcb-core`), `bin/giftc`, `bin/gift-ops` | Compiler / CLI / Runtime | Directed DAG | `92` transitive lock pkgs | 306 files · **114,385** SLOC |
+| **Subtotal — Wall 1 (12 crates)** | `crates/*` (excl. `tcb-core`), `bin/giftc`, `bin/gift-ops` | Compiler / CLI / Runtime | Directed DAG | `92` transitive lock pkgs | 306 files · **114,391** SLOC |
 | **Subtotal — Wall 2 TCB (15 crates)** | `crates/gift-tcb-core`, `tcb/*`, `bin/gift-verifier` | Air-gapped `#![forbid(unsafe_code)]` | `0` Wall 1 edges | **0** external crates | 19 files · **7,380 / 8,020** (640 left) |
-| **Workspace Total (27 crates)** | `Cargo.toml` (`v0.2.0`) | Rust `2024` | Topological Workspace | `119` lock pkgs | 325 files · **121,765** SLOC |
+| **Workspace Total (27 crates)** | `Cargo.toml` (`v0.2.0`) | Rust `2024` | Topological Workspace | `119` lock pkgs | 325 files · **121,771** SLOC |
 
 <a id="cli-inventory"></a>
 
