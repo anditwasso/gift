@@ -546,8 +546,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/reference/TOOLCHAIN.md"
     },
     "docs/releases/v0.3.0.md": {
-      "mirror_sha256": "97d1ad22bad845818e8aac96150189378dd0249f5e9a6488417ac1784c1f4c8a",
-      "source_sha256": "a3cfbbd101164a53a270614aa45931ad27e49022ac12397d46b51058db7d921f",
+      "mirror_sha256": "f78b1d18b97659a435fced3bad11b708490691723fdb47dc6df0861deb2765a8",
+      "source_sha256": "3b8fc737182297f2d717e9f6a0a11c7773a17f6e8de2c9360765e3edcd3d456e",
       "zh_CN": "docs/i18n/zh-CN/docs/releases/v0.3.0.md"
     },
     "docs/rfcs/RFC-001_ESCAPE_I64_AND_BACKEND_CONSOLIDATION.md": {
