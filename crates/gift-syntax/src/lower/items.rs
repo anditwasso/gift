@@ -6,12 +6,13 @@
 use super::*;
 
 impl<'a> ModuleLowerer<'a> {
-    pub(super) fn collect_params(
+    pub(super) fn collect_params_with_subst(
         &mut self,
         node: &CstNode,
         list_kind: SyntaxKind,
         item_kind: SyntaxKind,
         prefix: &str,
+        subst: &BTreeMap<String, TypeId>,
     ) -> (Vec<(String, TypeId)>, Vec<TypeId>) {
         let (mut params, mut param_types) = (Vec::new(), Vec::new());
         if let Some(list) = child_of_kind(node, list_kind) {
@@ -20,12 +21,22 @@ impl<'a> ModuleLowerer<'a> {
                     || format!("{prefix}{}", params.len()),
                     |t| t.text().to_string(),
                 );
-                let pty = self.resolve_type_opt(param, TY_I64);
+                let pty = self.resolve_type_opt_with_subst(param, TY_I64, subst);
                 params.push((pname, pty));
                 param_types.push(pty);
             }
         }
         (params, param_types)
+    }
+
+    pub(super) fn collect_params(
+        &mut self,
+        node: &CstNode,
+        list_kind: SyntaxKind,
+        item_kind: SyntaxKind,
+        prefix: &str,
+    ) -> (Vec<(String, TypeId)>, Vec<TypeId>) {
+        self.collect_params_with_subst(node, list_kind, item_kind, prefix, &BTreeMap::new())
     }
 
     pub(super) fn register_fn_sig(
@@ -125,6 +136,15 @@ impl<'a> ModuleLowerer<'a> {
             let arena = self.lower_fn_body(&pending);
             self.module.functions.push(arena);
         }
+        while !self.mono_fn_queue.is_empty() {
+            let batch = core::mem::take(&mut self.mono_fn_queue);
+            for pending in batch {
+                self.mono_depth += 1;
+                let arena = self.lower_fn_body(&pending);
+                self.mono_depth -= 1;
+                self.module.functions.push(arena);
+            }
+        }
     }
 
     pub(super) fn register_top_bind_decl(&mut self, node: &'a CstNode) {
@@ -171,6 +191,7 @@ impl<'a> ModuleLowerer<'a> {
             has_explicit_ret: false,
             zone,
             node,
+            type_subst: BTreeMap::new(),
         };
         let arena = self.lower_fn_body(&pending);
         self.module.functions.push(arena);
@@ -195,10 +216,29 @@ impl<'a> ModuleLowerer<'a> {
 
     pub(super) fn register_fn_decl(&mut self, node: &'a CstNode) -> Option<PendingFn<'a>> {
         let name = first_lower_ident_token(node)?.text().to_string();
-        let (params, param_types) =
-            self.collect_params(node, SyntaxKind::ParamList, SyntaxKind::Param, "_p");
+        let type_params = types::extract_type_param_names(node);
+        if !type_params.is_empty() {
+            self.generic_fn_decls.insert(name, (node, type_params));
+            return None;
+        }
+        self.prepare_concrete_fn_decl(name, node, BTreeMap::new())
+    }
+
+    pub(super) fn prepare_concrete_fn_decl(
+        &mut self,
+        name: String,
+        node: &'a CstNode,
+        type_subst: BTreeMap<String, TypeId>,
+    ) -> Option<PendingFn<'a>> {
+        let (params, param_types) = self.collect_params_with_subst(
+            node,
+            SyntaxKind::ParamList,
+            SyntaxKind::Param,
+            "_p",
+            &type_subst,
+        );
         let has_explicit_ret = first_type_child(node).is_some();
-        let ret_type = self.resolve_type_opt(node, TY_UNIT);
+        let ret_type = self.resolve_type_opt_with_subst(node, TY_UNIT, &type_subst);
 
         let mut declared_effects = Vec::new();
         if let Some(eff_clause) = child_of_kind(node, SyntaxKind::EffectClause) {
@@ -242,14 +282,148 @@ impl<'a> ModuleLowerer<'a> {
             has_explicit_ret,
             zone,
             node,
+            type_subst,
         })
+    }
+
+    pub(super) fn instantiate_generic_fn(
+        &mut self,
+        base_name: &str,
+        explicit_args: &[types::MonoTypeArg],
+        arg_tys: &[TypeId],
+        span: DebugSpan,
+    ) -> Option<(u64, TypeId)> {
+        let &(decl_node, ref param_names) = self.generic_fn_decls.get(base_name)?;
+        let pnames = param_names.clone();
+        let mut subst: BTreeMap<String, TypeId> = BTreeMap::new();
+        for (pname, earg) in pnames.iter().zip(explicit_args.iter()) {
+            if let types::MonoTypeArg::Ty(t) = earg {
+                subst.insert(pname.clone(), *t);
+            }
+        }
+        if let Some(plist) = child_of_kind(decl_node, SyntaxKind::ParamList) {
+            for (idx, param) in children_of_kind(plist, SyntaxKind::Param).enumerate() {
+                if let (Some(pt_node), Some(&actual_ty)) =
+                    (first_type_child(param), arg_tys.get(idx))
+                {
+                    self.unify_formal_type_with_actual(pt_node, actual_ty, &pnames, &mut subst);
+                }
+            }
+        }
+        let mut concrete_args = Vec::with_capacity(pnames.len());
+        for (idx, pname) in pnames.iter().enumerate() {
+            let ty = *subst
+                .entry(pname.clone())
+                .or_insert_with(|| arg_tys.get(idx).copied().unwrap_or(TY_I64));
+            concrete_args.push(types::MonoTypeArg::Ty(ty));
+        }
+        let mangled = self.mangle_generic_name(base_name, &concrete_args);
+        if let Some(&cached) = self.mono_fn_cache.get(&mangled) {
+            return Some(cached);
+        }
+        if self.mono_depth >= MAX_MONO_DEPTH {
+            self.push_code_diag(
+                DiagCode::ETypPolyRecursion,
+                span,
+                format!(
+                    "generic function monomorphization recursion limit exceeded for `{mangled}`"
+                ),
+            );
+            return None;
+        }
+        let pending = self.prepare_concrete_fn_decl(mangled.clone(), decl_node, subst)?;
+        let res = (pending.fn_def_id, pending.ret_type);
+        self.mono_fn_cache.insert(mangled, res);
+        self.mono_fn_queue.push(pending);
+        Some(res)
+    }
+
+    pub(super) fn unify_formal_type_with_actual(
+        &self,
+        formal_node: &CstNode,
+        actual_ty: TypeId,
+        pnames: &[String],
+        subst: &mut BTreeMap<String, TypeId>,
+    ) {
+        match formal_node.kind() {
+            SyntaxKind::SliceType => {
+                if let Some(inner) = first_type_child(formal_node)
+                    && let Some(elem_ty) = self.module.slice_or_array_elem_of(actual_ty)
+                {
+                    self.unify_formal_type_with_actual(inner, elem_ty, pnames, subst);
+                }
+            }
+            SyntaxKind::OptionalType => {
+                if let Some(inner) = first_type_child(formal_node)
+                    && let Some(actual_name) =
+                        self.module.type_by_id(actual_ty).map(|t| t.name.as_str())
+                    && let Some(inner_str) = actual_name
+                        .strip_prefix("Option<")
+                        .and_then(|s| s.strip_suffix('>'))
+                    && let Some(&inner_ty) = self.type_by_name.get(inner_str.trim())
+                {
+                    self.unify_formal_type_with_actual(inner, inner_ty, pnames, subst);
+                }
+            }
+            SyntaxKind::TupleType => {
+                if let Some(fields) = self.module.fields_of(actual_ty) {
+                    for (fnode, &(_, aty)) in formal_node
+                        .child_nodes()
+                        .filter(|c| c.kind().is_type())
+                        .zip(fields.iter())
+                    {
+                        self.unify_formal_type_with_actual(fnode, aty, pnames, subst);
+                    }
+                }
+            }
+            SyntaxKind::TypeExpr => {
+                let formal_base = child_of_kind(formal_node, SyntaxKind::TypePath).map_or_else(
+                    || extract_type_name(formal_node, self.src),
+                    |tp| extract_type_name(tp, self.src),
+                );
+                if let Some(arg_list) = child_of_kind(formal_node, SyntaxKind::TypeArgList) {
+                    if let Some(actual_name) =
+                        self.module.type_by_id(actual_ty).map(|t| t.name.as_str())
+                        && let Some(actual_inner) = actual_name
+                            .strip_prefix(&formal_base)
+                            .and_then(|s| s.strip_prefix('<'))
+                            .and_then(|s| s.strip_suffix('>'))
+                    {
+                        let actual_args = split_top_level_generic_args(actual_inner);
+                        let formal_nodes: Vec<&CstNode> = arg_list
+                            .child_nodes()
+                            .filter(|c| c.kind().is_type())
+                            .collect();
+                        for (fnode, astr) in formal_nodes.into_iter().zip(actual_args) {
+                            if let Some(&aty) = self.type_by_name.get(astr.trim()) {
+                                self.unify_formal_type_with_actual(fnode, aty, pnames, subst);
+                            }
+                        }
+                    }
+                } else if pnames.contains(&formal_base) {
+                    subst.entry(formal_base).or_insert(actual_ty);
+                }
+            }
+            _ => {
+                let fname = extract_type_name(formal_node, self.src);
+                if pnames.contains(&fname) {
+                    subst.entry(fname).or_insert(actual_ty);
+                }
+            }
+        }
     }
 
     pub(super) fn lower_fn_body(&mut self, pending: &PendingFn<'_>) -> UpqFunctionArena {
         let mut assigned_vars = BTreeSet::new();
         collect_assigned_vars(pending.node, &mut assigned_vars);
 
-        let mut fn_lower = FnLowerer::new(self, pending.name.as_str(), pending.zone, assigned_vars);
+        let mut fn_lower = FnLowerer::new(
+            self,
+            pending.name.as_str(),
+            pending.zone,
+            assigned_vars,
+            pending.type_subst.clone(),
+        );
         let entry = fn_lower.cfg.new_block();
         fn_lower.cfg.switch_to_block(entry);
 
@@ -355,4 +529,25 @@ impl<'a> ModuleLowerer<'a> {
         }
         arena
     }
+}
+
+fn split_top_level_generic_args(inner: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (idx, ch) in inner.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(&inner[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < inner.len() {
+        parts.push(&inner[start..]);
+    }
+    parts
 }

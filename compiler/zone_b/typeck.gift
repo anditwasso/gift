@@ -67,3 +67,16 @@ fn unify_types(s: Jpi5State, lhs: TypeEntry, rhs: TypeEntry) -> Jpi5State {
   keep monotonic_rev: next.revision == s.revision + 1
   next
 }
+
+/// Parameterized generic type scheme verified during Stage-1 JPI-5 monomorphization.
+type TypeScheme<T> {
+  sample_val: T
+  arity: I64
+  zone_rank: I64
+  is_linear: Bool
+}
+
+/// Validates parameterized scheme arity and zone stratification bounds.
+fn check_scheme_arity<T>(s: TypeScheme<T>) -> Bool {
+  s.arity >= 0 && s.zone_rank >= 0 && s.zone_rank <= 2
+}

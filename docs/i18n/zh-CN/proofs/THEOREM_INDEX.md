@@ -3,16 +3,16 @@
 
 # Gift Lean 4 形式化定理总索引
 
-本索引由 `proofs/lean4/` 与 [`spec/machine/proof_registry_v1.json`](../../../../spec/machine/proof_registry_v1.json) 确定性自动生成。总计收录：**96 个 `.lean` 文件**、**1,775 条公开 `theorem` 声明**、**31,768 行 Lean 源码**、**0 处 `sorry`/`admit`**（工具链 `leanprover/lean4:v4.36.0`）。
+本索引由 `proofs/lean4/` 与 [`spec/machine/proof_registry_v1.json`](../../../../spec/machine/proof_registry_v1.json) 确定性自动生成。总计收录：**97 个 `.lean` 文件**、**1,789 条公开 `theorem` 声明**、**33,039 行 Lean 源码**、**0 处 `sorry`/`admit`**（工具链 `leanprover/lean4:v4.36.0`）。
 
-- **锁定的公理审计基线**：`PASS` — 覆盖 **83** 个模块中的 **26,731** 条声明（`allowed_axioms = ['propext', 'Classical.choice', 'Quot.sound']`）。运行 `just proofs` 可在 Lean 内核上重新验证。
+- **锁定的公理审计基线**：`PASS` — 覆盖 **88** 个模块中的 **28,601** 条声明（`allowed_axioms = ['propext', 'Classical.choice', 'Quot.sound']`）。运行 `just proofs` 可在 Lean 内核上重新验证。
 - **证明层级范围**：这些 Lean 4 模块验证的是 **Level 1 (L1) 抽象形式化模型**。关于 L1 抽象模型、L2 单产物验证与 L3 原生精化的边界，请参阅 [TRUST_BOUNDARY.md](../TRUST_BOUNDARY.md) 与 [OPEN_GAPS.md](../OPEN_GAPS.md)。
 
 ## 1. 统一形式化域与定理定律矩阵
 
 | 域 | 核心定律 / 证明义务 | 已验证语义与定理范围 | `.lean` 文件数 | 公开定理数 | Lean 代码行数 |
 | :--- | :--- | :--- | ---: | ---: | ---: |
-| `Core` | 第一定律（停机/莱斯不可判定）与所有权 | 核心类型可靠度、停机/莱斯下界（`Gift41`）、MVS-2A 与 Perceus 复用、型变、分离逻辑 | 14 | 331 | 5,272 |
+| `Core` | 第一定律（停机/莱斯不可判定）与所有权 | 核心类型可靠度、停机/莱斯下界（`Gift41`）、MVS-2A 与 Perceus 复用、型变、分离逻辑 | 14 | 331 | 5,273 |
 | `Frontend` | 44 产生式 LL(1) 与香农下界 | 21 关键字 LL(1) / 44 产生式文法、香农下界证明（`Gift56`）、Maranget 模式矩阵可靠度、双向 JPI_5 合一 | 10 | 261 | 4,721 |
 | `Semantics` | 公理 A2 与编译遍模拟 | 效应行处理器、`PersistedCps` 崩溃双模拟、`Decimal<S>`/量纲、IR 遍模拟、Salsa 缓存 | 13 | 238 | 4,558 |
 | `Distributed` | 第五定律（CAP / BFT）与 CALM | CALM 三层 RTT 单调性、MPST 锁、结构化取消/DST、Escrow CRDT、Quorum/Raft、CAP/BFT `3f+1`（`Gift42`） | 9 | 211 | 3,370 |
@@ -20,16 +20,16 @@
 | `Wall2` | L2 Wall 2 与独立证明检查器 | Wall 2 `GFC1/GFC3` 证明核验、区间/多面体锥证书、MARCO MUS、CHC、Hop-4 Rust-0 与 LSP | 8 | 174 | 2,633 |
 | `Integration` | 16 格融合（`G-01..20`） | 跨特性闭环、四轨合一、16 格融合、V3 闭环、速度帕累托 | 9 | 180 | 4,317 |
 | `V1` | Clean Spec v1.0 提纯内核 | 冻结 21 词文法、`lambda_GUA` 纯化核心、伴随效应演算、纪元迁移 L1、Wall 2 与常量时间 | 11 | 191 | 2,895 |
-| `Audit` | 机械 TCB 公理审计门禁 | 标准 Lean 内核公理审计（`AxiomCheck`：仅允许 `propext`、`Classical.choice`、`Quot.sound`）+ 黄金向量 | 2 | 35 | 1,139 |
-| `Root` | 域总索引模块 | 顶层域聚合导入（`Gift.Core`、`Gift.Wall2`、…、`Gift`） | 9 | 0 | 111 |
-| **总计** | **全部 10 个 Lean 域（`0 sorry`）** | **完整 L1 抽象模型套件** | **96** | **1,775** | **31,768** |
+| `Audit` | 机械 TCB 公理审计门禁 | 标准 Lean 内核公理审计（`AxiomCheck`：仅允许 `propext`、`Classical.choice`、`Quot.sound`）+ 黄金向量 | 2 | 35 | 1,148 |
+| `Root` | 域总索引模块 | 顶层域聚合导入（`Gift.Core`、`Gift.Wall2`、…、`Gift`） | 9 | 0 | 112 |
+| **总计** | **全部 10 个 Lean 域（`0 sorry`）** | **完整 L1 抽象模型套件** | **97** | **1,789** | **33,039** |
 
-## 2. 全部 96 个 Lean 4 模块清单
+## 2. 全部 97 个 Lean 4 模块清单
 
 | 域 | 模块路径 | 定理数 | 代码行数 | 来源 |
 | :--- | :--- | ---: | ---: | :--- |
 | `Core` | [`Gift/Core/Gift01_CoreSoundness.lean`](../../../../proofs/lean4/Gift/Core/Gift01_CoreSoundness.lean) | 34 | 1,006 | `repo_94d27b90` |
-| `Core` | [`Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean`](../../../../proofs/lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean) | 31 | 527 | `repo_94d27b90` |
+| `Core` | [`Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean`](../../../../proofs/lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean) | 31 | 528 | `repo_94d27b90` |
 | `Core` | [`Gift/Core/Gift11_CoherenceOrphanRuleAndWire.lean`](../../../../proofs/lean4/Gift/Core/Gift11_CoherenceOrphanRuleAndWire.lean) | 19 | 497 | `repo_94d27b90` |
 | `Core` | [`Gift/Core/Gift16_ErgonomicsAndLanguagePitfallFixes.lean`](../../../../proofs/lean4/Gift/Core/Gift16_ErgonomicsAndLanguagePitfallFixes.lean) | 36 | 446 | `repo_94d27b90` |
 | `Core` | [`Gift/Core/Gift36_CoreM0DoubleBufferAndBumpArena.lean`](../../../../proofs/lean4/Gift/Core/Gift36_CoreM0DoubleBufferAndBumpArena.lean) | 6 | 107 | `repo_94d27b90` |
@@ -110,9 +110,9 @@
 | `V1` | [`Gift/V1/ToolchainCapsAndDDC.lean`](../../../../proofs/lean4/Gift/V1/ToolchainCapsAndDDC.lean) | 17 | 216 | `clean_spec_v1` |
 | `V1` | [`Gift/V1/UpqSpineAndWireABI.lean`](../../../../proofs/lean4/Gift/V1/UpqSpineAndWireABI.lean) | 30 | 444 | `clean_spec_v1` |
 | `V1` | [`Gift/V1/Wall2TCBAndCTSignal.lean`](../../../../proofs/lean4/Gift/V1/Wall2TCBAndCTSignal.lean) | 19 | 382 | `clean_spec_v1` |
-| `Audit` | [`Audit/AxiomCheck.lean`](../../../../proofs/lean4/Audit/AxiomCheck.lean) | 0 | 221 | `repo_94d27b90 (patched on fusion)` |
+| `Audit` | [`Audit/AxiomCheck.lean`](../../../../proofs/lean4/Audit/AxiomCheck.lean) | 0 | 230 | `repo_94d27b90 (patched on fusion)` |
 | `Audit` | [`Audit/GoldenVectors.lean`](../../../../proofs/lean4/Audit/GoldenVectors.lean) | 35 | 918 | `repo_94d27b90 (patched on fusion)` |
-| `Root` | [`Gift.lean`](../../../../proofs/lean4/Gift.lean) | 0 | 14 | `repo_94d27b90 (patched on fusion)` |
+| `Root` | [`Gift.lean`](../../../../proofs/lean4/Gift.lean) | 0 | 15 | `repo_94d27b90 (patched on fusion)` |
 | `Root` | [`Gift/Core.lean`](../../../../proofs/lean4/Gift/Core.lean) | 0 | 16 | `repo_94d27b90` |
 | `Root` | [`Gift/Distributed.lean`](../../../../proofs/lean4/Gift/Distributed.lean) | 0 | 11 | `repo_94d27b90` |
 | `Root` | [`Gift/Frontend.lean`](../../../../proofs/lean4/Gift/Frontend.lean) | 0 | 12 | `repo_94d27b90` |
@@ -121,6 +121,7 @@
 | `Root` | [`Gift/Semantics.lean`](../../../../proofs/lean4/Gift/Semantics.lean) | 0 | 15 | `repo_94d27b90` |
 | `Root` | [`Gift/V1.lean`](../../../../proofs/lean4/Gift/V1.lean) | 0 | 12 | `clean_spec_v1` |
 | `Root` | [`Gift/Wall2.lean`](../../../../proofs/lean4/Gift/Wall2.lean) | 0 | 10 | `repo_94d27b90` |
-| `Refinement` | [`Gift/Refinement/BackendBisimulation.lean`](../../../../proofs/lean4/Gift/Refinement/BackendBisimulation.lean) | 9 | 226 | `wave25_l2_refinement` |
+| `Refinement` | [`Gift/Refinement/BackendBisimulation.lean`](../../../../proofs/lean4/Gift/Refinement/BackendBisimulation.lean) | 14 | 1,001 | `v03_l3_refinement` |
+| `Refinement` | [`Gift/Refinement/Gfc3L3Refinement.lean`](../../../../proofs/lean4/Gift/Refinement/Gfc3L3Refinement.lean) | 9 | 485 | `v03_l3_refinement` |
 | `Refinement` | [`Gift/Refinement/Gfc3WireRefinement.lean`](../../../../proofs/lean4/Gift/Refinement/Gfc3WireRefinement.lean) | 16 | 369 | `wave25_l2_refinement` |
 | `Refinement` | [`Gift/Refinement/TcbRustEquivalence.lean`](../../../../proofs/lean4/Gift/Refinement/TcbRustEquivalence.lean) | 8 | 256 | `wave26_l25_tcb_equivalence` |

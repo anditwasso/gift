@@ -934,34 +934,6 @@ fn phi_pairs(arena: &UpqFunctionArena, node: UpqNode) -> &[[u32; 2]] {
     }
 }
 
-fn aggregate_fields(
-    arena: &UpqFunctionArena,
-    node: UpqNode,
-    node_idx: usize,
-) -> Result<Vec<u32>, A64Error> {
-    if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice) {
-        return arena
-            .ext_slice(node.a, node.b)
-            .map(|s| s.to_vec())
-            .ok_or_else(|| {
-                A64Error::OutOfBounds(format!(
-                    "aggregate ext_operands slice ({}, {}) out of bounds at node {node_idx}",
-                    node.a, node.b
-                ))
-            });
-    }
-    let mut fields = Vec::new();
-    if node.b != 0 || node.c != 0 {
-        if node.b != NodeId::NONE.raw() {
-            fields.push(node.b);
-        }
-        if node.c != 0 && node.c != NodeId::NONE.raw() {
-            fields.push(node.c);
-        }
-    }
-    Ok(fields)
-}
-
 fn call_args(
     arena: &UpqFunctionArena,
     module: &UpqModule,
@@ -1057,13 +1029,22 @@ impl FusionPlan {
                 | OpCode::Dup
                 | OpCode::StructProj
                 | OpCode::TupleProj
+                | OpCode::FieldAddr
+                | OpCode::EnumTag
+                | OpCode::EnumPayload
+                | OpCode::SliceLen
                 | OpCode::Assert => mark(&mut needs_slot, &[node.a]),
-                OpCode::StructNew | OpCode::TupleNew => {
-                    if let Ok(fields) = aggregate_fields(arena, node, idx) {
+                OpCode::IndexAddr | OpCode::SliceNew | OpCode::SliceGet | OpCode::MemCopy => {
+                    mark(&mut needs_slot, &[node.a, node.b]);
+                }
+                OpCode::StructNew | OpCode::TupleNew | OpCode::ArrayNew | OpCode::EnumNew => {
+                    if let Ok(fields) =
+                        crate::backend_common::decode_agg_or_enum_operands(arena, node, op)
+                    {
                         mark(&mut needs_slot, &fields);
                     }
                 }
-                OpCode::Select | OpCode::CtSelect => {
+                OpCode::Select | OpCode::CtSelect | OpCode::SliceSet => {
                     mark(&mut needs_slot, &[node.a, node.b, node.c])
                 }
                 OpCode::Branch => {
@@ -1683,7 +1664,17 @@ impl<'a> LowerCtx<'a> {
             }
 
             OpCode::Load | OpCode::BitCast | OpCode::Dup => {
+                let is_slot = op != OpCode::Load
+                    || self
+                        .arena
+                        .nodes
+                        .get(node.a as usize)
+                        .and_then(|n| n.opcode())
+                        == Some(OpCode::StackSlot);
                 self.load_operand(node.a, R::X9)?;
+                if !is_slot {
+                    self.asm.ldr_uoff(R::X9, R::X9, 0);
+                }
                 self.store_result(node_idx, R::X9)?;
             }
 
@@ -1735,12 +1726,22 @@ impl<'a> LowerCtx<'a> {
                         "Store target slot {target_slot} out of bounds"
                     )));
                 }
-                self.load_operand(node.b, R::X9)?;
-                self.asm.str_fp_slot(R::X9, slot_disp(target_slot)?);
+                let is_stack_slot = self.arena.nodes.get(target_slot).and_then(|n| n.opcode())
+                    == Some(OpCode::StackSlot);
+                if is_stack_slot {
+                    self.load_operand(node.b, R::X9)?;
+                    self.asm.str_fp_slot(R::X9, slot_disp(target_slot)?);
+                } else {
+                    self.load_operand(node.a, R::X10)?;
+                    self.load_operand(node.b, R::X9)?;
+                    self.asm.str_uoff(R::X9, R::X10, 0);
+                }
             }
 
             OpCode::StructNew | OpCode::TupleNew => {
-                let field_ids = aggregate_fields(self.arena, node, node_idx)?;
+                let field_ids =
+                    crate::backend_common::decode_agg_or_enum_operands(self.arena, node, op)
+                        .map_err(A64Error::OutOfBounds)?;
                 let alloc_bytes = (field_ids.len().max(1) as u64).saturating_mul(8);
                 self.asm.adrp_bss(R::X11);
                 self.asm.ldr_uoff(R::X12, R::X11, 0);
@@ -1764,6 +1765,197 @@ impl<'a> LowerCtx<'a> {
                 self.load_operand(node.a, R::X9)?;
                 self.asm.ldr_uoff(R::X9, R::X9, byte_off);
                 self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::FieldAddr => {
+                let byte_off = u64::from(node.b).saturating_mul(8);
+                self.load_operand(node.a, R::X9)?;
+                self.asm.mov_imm64(R::X10, byte_off);
+                self.asm.add(R::X9, R::X9, R::X10);
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::Alloc => {
+                let alloc_bytes = u64::from(node.a.max(1)).saturating_mul(8);
+                self.asm.adrp_bss(R::X11);
+                self.asm.ldr_uoff(R::X12, R::X11, 0);
+                self.asm.mov_imm64(R::X10, alloc_bytes);
+                self.asm.add(R::X10, R::X12, R::X10);
+                self.asm.str_uoff(R::X10, R::X11, 0);
+                self.asm.add_imm(R::X11, R::X11, 8);
+                self.asm.add(R::X11, R::X11, R::X12);
+                self.store_result(node_idx, R::X11)?;
+            }
+
+            OpCode::EnumNew => {
+                let payload = crate::backend_common::decode_agg_or_enum_operands(
+                    self.arena,
+                    node,
+                    OpCode::EnumNew,
+                )
+                .map_err(A64Error::OutOfBounds)?;
+                let alloc_bytes = (payload.len().saturating_add(1) as u64).saturating_mul(8);
+                self.asm.adrp_bss(R::X11);
+                self.asm.ldr_uoff(R::X12, R::X11, 0);
+                self.asm.mov_imm64(R::X10, alloc_bytes);
+                self.asm.add(R::X10, R::X12, R::X10);
+                self.asm.str_uoff(R::X10, R::X11, 0);
+                self.asm.add_imm(R::X11, R::X11, 8);
+                self.asm.add(R::X11, R::X11, R::X12);
+                self.asm.mov_imm64(R::X9, u64::from(node.a));
+                self.asm.str_uoff(R::X9, R::X11, 0);
+                for (i, field_id) in payload.into_iter().enumerate() {
+                    self.load_operand(field_id, R::X9)?;
+                    let byte_off = u32::try_from((i + 1).saturating_mul(8))
+                        .map_err(|_| A64Error::FrameTooLarge((i + 1).saturating_mul(8)))?;
+                    self.asm.str_uoff(R::X9, R::X11, byte_off);
+                }
+                self.store_result(node_idx, R::X11)?;
+            }
+
+            OpCode::EnumTag => {
+                self.load_operand(node.a, R::X9)?;
+                self.asm.ldr_uoff(R::X9, R::X9, 0);
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::EnumPayload => {
+                let byte_off = u32::try_from((node.b as usize).saturating_add(1).saturating_mul(8))
+                    .map_err(|_| {
+                        A64Error::FrameTooLarge(
+                            (node.b as usize).saturating_add(1).saturating_mul(8),
+                        )
+                    })?;
+                self.load_operand(node.a, R::X9)?;
+                self.asm.ldr_uoff(R::X9, R::X9, byte_off);
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::ArrayNew => {
+                let elems = crate::backend_common::decode_agg_or_enum_operands(
+                    self.arena,
+                    node,
+                    OpCode::ArrayNew,
+                )
+                .map_err(A64Error::OutOfBounds)?;
+                let alloc_bytes = ((2 + elems.len()) as u64).saturating_mul(8);
+                self.asm.adrp_bss(R::X11);
+                self.asm.ldr_uoff(R::X12, R::X11, 0);
+                self.asm.mov_imm64(R::X10, alloc_bytes);
+                self.asm.add(R::X10, R::X12, R::X10);
+                self.asm.str_uoff(R::X10, R::X11, 0);
+                self.asm.add_imm(R::X11, R::X11, 8);
+                self.asm.add(R::X11, R::X11, R::X12);
+                self.asm.add_imm(R::X9, R::X11, 16);
+                self.asm.str_uoff(R::X9, R::X11, 0);
+                self.asm.mov_imm64(R::X9, elems.len() as u64);
+                self.asm.str_uoff(R::X9, R::X11, 8);
+                for (i, elem_id) in elems.into_iter().enumerate() {
+                    self.load_operand(elem_id, R::X9)?;
+                    let byte_off = u32::try_from((i + 2).saturating_mul(8))
+                        .map_err(|_| A64Error::FrameTooLarge((i + 2).saturating_mul(8)))?;
+                    self.asm.str_uoff(R::X9, R::X11, byte_off);
+                }
+                self.store_result(node_idx, R::X11)?;
+            }
+
+            OpCode::IndexAddr => {
+                self.load_operand(node.a, R::X9)?;
+                self.load_operand(node.b, R::X10)?;
+                self.asm.ldr_uoff(R::X11, R::X9, 8);
+                self.asm.cmp(R::X10, R::X11);
+                self.asm.b_cond(A64Cond::Hi, self.trap_label);
+                self.asm.ldr_uoff(R::X9, R::X9, 0);
+                self.asm.mov_imm64(R::X12, 3);
+                self.asm.lslv(R::X10, R::X10, R::X12);
+                self.asm.add(R::X9, R::X9, R::X10);
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::SliceNew => {
+                self.asm.adrp_bss(R::X11);
+                self.asm.ldr_uoff(R::X12, R::X11, 0);
+                self.asm.mov_imm64(R::X10, 16);
+                self.asm.add(R::X10, R::X12, R::X10);
+                self.asm.str_uoff(R::X10, R::X11, 0);
+                self.asm.add_imm(R::X11, R::X11, 8);
+                self.asm.add(R::X11, R::X11, R::X12);
+                self.load_operand(node.a, R::X9)?;
+                self.asm.str_uoff(R::X9, R::X11, 0);
+                self.load_operand(node.b, R::X9)?;
+                self.asm.str_uoff(R::X9, R::X11, 8);
+                self.store_result(node_idx, R::X11)?;
+            }
+
+            OpCode::SliceLen => {
+                self.load_operand(node.a, R::X9)?;
+                self.asm.ldr_uoff(R::X9, R::X9, 8);
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::SliceGet => {
+                self.load_operand(node.a, R::X9)?;
+                self.load_operand(node.b, R::X10)?;
+                self.asm.ldr_uoff(R::X11, R::X9, 8);
+                self.asm.cmp(R::X10, R::X11);
+                self.asm.b_cond(A64Cond::Cs, self.trap_label);
+                self.asm.ldr_uoff(R::X9, R::X9, 0);
+                self.asm.mov_imm64(R::X12, 3);
+                self.asm.lslv(R::X10, R::X10, R::X12);
+                self.asm.add(R::X9, R::X9, R::X10);
+                self.asm.ldr_uoff(R::X9, R::X9, 0);
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::SliceSet => {
+                self.load_operand(node.a, R::X9)?;
+                self.load_operand(node.b, R::X10)?;
+                self.asm.ldr_uoff(R::X11, R::X9, 8);
+                self.asm.cmp(R::X10, R::X11);
+                self.asm.b_cond(A64Cond::Cs, self.trap_label);
+                self.asm.ldr_uoff(R::X9, R::X9, 0);
+                self.asm.mov_imm64(R::X12, 3);
+                self.asm.lslv(R::X10, R::X10, R::X12);
+                self.asm.add(R::X10, R::X9, R::X10);
+                self.load_operand(node.c, R::X9)?;
+                self.asm.str_uoff(R::X9, R::X10, 0);
+                self.asm.movz(R::X9, 0, 0);
+                self.store_result(node_idx, R::X9)?;
+            }
+
+            OpCode::ConstSym => {
+                if let Some(s) = (node.b == 0)
+                    .then(|| self.module.resolve_str_lit(node.a))
+                    .flatten()
+                {
+                    let bytes = s.as_bytes();
+                    let alloc_bytes = ((2 + bytes.len()) as u64).saturating_mul(8);
+                    self.asm.adrp_bss(R::X11);
+                    self.asm.ldr_uoff(R::X12, R::X11, 0);
+                    self.asm.mov_imm64(R::X10, alloc_bytes);
+                    self.asm.add(R::X10, R::X12, R::X10);
+                    self.asm.str_uoff(R::X10, R::X11, 0);
+                    self.asm.add_imm(R::X11, R::X11, 8);
+                    self.asm.add(R::X11, R::X11, R::X12);
+                    self.asm.add_imm(R::X9, R::X11, 16);
+                    self.asm.str_uoff(R::X9, R::X11, 0);
+                    self.asm.mov_imm64(R::X9, bytes.len() as u64);
+                    self.asm.str_uoff(R::X9, R::X11, 8);
+                    for (i, &b) in bytes.iter().enumerate() {
+                        self.asm.mov_imm64(R::X9, u64::from(b));
+                        let byte_off = u32::try_from((i + 2).saturating_mul(8)).unwrap_or(16);
+                        self.asm.str_uoff(R::X9, R::X11, byte_off);
+                    }
+                    self.store_result(node_idx, R::X11)?;
+                } else {
+                    let val = if node.b == 0 {
+                        u64::from(node.a)
+                    } else {
+                        (u64::from(node.b) << 32) | u64::from(node.a)
+                    };
+                    self.asm.mov_imm64(R::X9, val);
+                    self.store_result(node_idx, R::X9)?;
+                }
             }
 
             OpCode::Jump => {
@@ -1848,7 +2040,6 @@ impl<'a> LowerCtx<'a> {
             OpCode::Switch
             | OpCode::CallIndirect
             | OpCode::ConstFloat
-            | OpCode::ConstSym
             | OpCode::IntToFloat
             | OpCode::FloatToInt
             | OpCode::FAdd
@@ -1858,23 +2049,12 @@ impl<'a> LowerCtx<'a> {
             | OpCode::FNeg
             | OpCode::FRem
             | OpCode::FCmp
-            | OpCode::FieldAddr
-            | OpCode::IndexAddr
             | OpCode::BorrowShared
             | OpCode::BorrowMut
-            | OpCode::Alloc
             | OpCode::DropReuse
             | OpCode::ReuseConstruct
             | OpCode::CowCheck
             | OpCode::MemCopy
-            | OpCode::EnumNew
-            | OpCode::EnumTag
-            | OpCode::EnumPayload
-            | OpCode::ArrayNew
-            | OpCode::SliceNew
-            | OpCode::SliceLen
-            | OpCode::SliceGet
-            | OpCode::SliceSet
             | OpCode::EffPerform
             | OpCode::EffHandle
             | OpCode::EffResume

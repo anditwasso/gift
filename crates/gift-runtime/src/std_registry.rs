@@ -415,8 +415,8 @@ macro_rules! std_catalog {
     (@det $det:expr) => { $det };
 }
 
-/// Complete 58-module `std.*` catalog aligned with `std/MANIFEST.json`.
-pub const STD_MODULES: [StdModuleSpec; 58] = std_catalog![
+/// Complete 63-module `std.*` catalog aligned with `std/MANIFEST.json`.
+pub const STD_MODULES: [StdModuleSpec; 63] = std_catalog![
     // std/core/ (15)
     (core, core, ZoneA, None),
     (core, option, ZoneA, None),
@@ -479,12 +479,29 @@ pub const STD_MODULES: [StdModuleSpec; 58] = std_catalog![
     (dist, ai, ZoneC, AllowAi),
     (dist, ui, ZoneB, None),
     (dist, test, ZoneB, None),
+    // Phase A cross-domain modules (5)
+    (data, bitemporal, ZoneA, None),
+    (data, hold, ZoneA, None),
+    (sys, privacy, ZoneA, None),
+    (math, tensor, ZoneA, None),
+    (data, crdt, ZoneA, None),
 ];
 
-/// Looks up a shipped standard-library module specification by its `std.*` name.
+/// Looks up a shipped standard-library module specification by its `std.*` name
+/// (accepting both `std.<module>` and category-qualified `std.<cat>.<module>`).
 #[must_use]
 pub fn lookup_std_module(name: &str) -> Option<&'static StdModuleSpec> {
-    STD_MODULES.iter().find(|m| m.name == name)
+    if let Some(found) = STD_MODULES.iter().find(|m| m.name == name) {
+        return Some(found);
+    }
+    let rest = name.strip_prefix("std.")?;
+    let (cat, mod_short) = rest.split_once('.')?;
+    STD_MODULES.iter().find(|m| {
+        m.path.strip_prefix("std/").is_some_and(|p| {
+            p.strip_prefix(cat)
+                .is_some_and(|after| after.starts_with('/'))
+        }) && m.name.strip_prefix("std.") == Some(mod_short)
+    })
 }
 
 /// Fail-closed Deno-style runtime capability gate.

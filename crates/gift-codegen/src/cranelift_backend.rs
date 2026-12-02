@@ -291,17 +291,13 @@ pub mod imp {
         let mut obj_module = ObjectModule::new(obj_builder);
 
         let declared = declare_all_functions(module, &mut obj_module, entry_symbol_alias)?;
-        let uses_agg = module.functions.iter().any(|f| {
-            f.nodes
-                .iter()
-                .any(|n| matches!(n.opcode(), Some(OpCode::StructNew | OpCode::TupleNew)))
-        });
+        let uses_agg = crate::backend_common::module_uses_agg_arena(module);
         let agg_arena_id: Option<DataId> = if uses_agg {
             let id = obj_module
                 .declare_data("__gift_agg_arena", Linkage::Local, true, false)
                 .map_err(|e| format!("failed to declare aggregate BSS arena: {e}"))?;
             let mut desc = DataDescription::new();
-            desc.define_zeroinit(65_536);
+            desc.define_zeroinit(1_048_576);
             obj_module
                 .define_data(id, &desc)
                 .map_err(|e| format!("failed to define aggregate BSS arena: {e}"))?;
@@ -754,6 +750,23 @@ pub mod imp {
         }
     }
 
+    fn clif_bump_alloc(
+        obj_module: &mut ObjectModule,
+        builder: &mut FunctionBuilder<'_>,
+        data_id: DataId,
+        alloc_bytes: i64,
+    ) -> Value {
+        let gv = obj_module.declare_data_in_func(data_id, builder.func);
+        let base_ptr = builder.ins().global_value(types::I64, gv);
+        let cursor = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
+        let next_cursor = builder.ins().iadd_imm(cursor, alloc_bytes);
+        builder
+            .ins()
+            .store(MemFlags::new(), next_cursor, base_ptr, 0);
+        let data_start = builder.ins().iadd_imm(base_ptr, 8);
+        builder.ins().iadd(data_start, cursor)
+    }
+
     fn lower_function(
         module: &UpqModule,
         arena: &UpqFunctionArena,
@@ -1055,14 +1068,30 @@ pub mod imp {
                     OpCode::Load | OpCode::Dup => {
                         let src_var = node_var(arena, node_idx, node.a)?;
                         let src = builder.use_var(src_var);
-                        builder.def_var(dst_var, src);
+                        let is_stack_slot = op == OpCode::Dup
+                            || arena.nodes.get(node.a as usize).and_then(|n| n.opcode())
+                                == Some(OpCode::StackSlot);
+                        let val = if is_stack_slot {
+                            src
+                        } else {
+                            builder.ins().load(types::I64, MemFlags::new(), src, 0)
+                        };
+                        builder.def_var(dst_var, val);
                     }
 
                     OpCode::Store => {
                         let target_var = node_var(arena, node_idx, node.a)?;
                         let val_var = node_var(arena, node_idx, node.b)?;
                         let val = builder.use_var(val_var);
-                        builder.def_var(target_var, val);
+                        let is_stack_slot =
+                            arena.nodes.get(node.a as usize).and_then(|n| n.opcode())
+                                == Some(OpCode::StackSlot);
+                        if is_stack_slot {
+                            builder.def_var(target_var, val);
+                        } else {
+                            let ptr = builder.use_var(target_var);
+                            builder.ins().store(MemFlags::new(), val, ptr, 0);
+                        }
                     }
 
                     OpCode::ICmp => {
@@ -1105,41 +1134,12 @@ pub mod imp {
                         let data_id = agg_arena_id.ok_or_else(|| {
                             format!("missing aggregate BSS arena in `{}`", decl.name)
                         })?;
-                        let field_ids: Vec<u32> = match node.meta_decoded().operand_enc() {
-                            OperandEnc::ExtSlice => arena
-                                .ext_slice(node.a, node.b)
-                                .ok_or_else(|| {
-                                    format!(
-                                        "invalid aggregate ext_operands slice ({}, {}) in `{}`",
-                                        node.a, node.b, decl.name
-                                    )
-                                })?
-                                .to_vec(),
-                            _ => {
-                                let mut inline = Vec::new();
-                                if node.b != 0 || node.c != 0 {
-                                    if node.b != NodeId::NONE.raw() {
-                                        inline.push(node.b);
-                                    }
-                                    if node.c != 0 && node.c != NodeId::NONE.raw() {
-                                        inline.push(node.c);
-                                    }
-                                }
-                                inline
-                            }
-                        };
-                        let gv = obj_module.declare_data_in_func(data_id, builder.func);
-                        let base_ptr = builder.ins().global_value(types::I64, gv);
-                        let cursor = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
+                        let field_ids =
+                            crate::backend_common::decode_agg_or_enum_operands(arena, node, op)?;
                         let alloc_bytes =
                             i64::try_from(field_ids.len().max(1).saturating_mul(8))
                                 .map_err(|_| format!("aggregate too large in `{}`", decl.name))?;
-                        let next_cursor = builder.ins().iadd_imm(cursor, alloc_bytes);
-                        builder
-                            .ins()
-                            .store(MemFlags::new(), next_cursor, base_ptr, 0);
-                        let data_start = builder.ins().iadd_imm(base_ptr, 8);
-                        let ptr = builder.ins().iadd(data_start, cursor);
+                        let ptr = clif_bump_alloc(obj_module, &mut builder, data_id, alloc_bytes);
                         for (i, field_id) in field_ids.into_iter().enumerate() {
                             let fvar = node_var(arena, node_idx, field_id)?;
                             let fval = builder.use_var(fvar);
@@ -1161,6 +1161,243 @@ pub mod imp {
                             .ins()
                             .load(types::I64, MemFlags::new(), base_ptr, off);
                         builder.def_var(dst_var, val);
+                    }
+
+                    OpCode::FieldAddr => {
+                        let base_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let off = i64::from(node.b).saturating_mul(8);
+                        let addr = builder.ins().iadd_imm(base_ptr, off);
+                        builder.def_var(dst_var, addr);
+                    }
+
+                    OpCode::Alloc => {
+                        let data_id = agg_arena_id.ok_or_else(|| {
+                            format!("missing aggregate BSS arena in `{}`", decl.name)
+                        })?;
+                        let words = i64::from(node.a.max(1));
+                        let ptr = clif_bump_alloc(obj_module, &mut builder, data_id, words * 8);
+                        builder.def_var(dst_var, ptr);
+                    }
+
+                    OpCode::EnumNew => {
+                        let data_id = agg_arena_id.ok_or_else(|| {
+                            format!("missing aggregate BSS arena in `{}`", decl.name)
+                        })?;
+                        let payload_ids = crate::backend_common::decode_agg_or_enum_operands(
+                            arena,
+                            node,
+                            OpCode::EnumNew,
+                        )?;
+                        let alloc_bytes =
+                            i64::try_from(payload_ids.len().saturating_add(1).saturating_mul(8))
+                                .map_err(|_| format!("enum too large in `{}`", decl.name))?;
+                        let ptr = clif_bump_alloc(obj_module, &mut builder, data_id, alloc_bytes);
+                        let tag_val = builder.ins().iconst(types::I64, i64::from(node.a));
+                        builder.ins().store(MemFlags::new(), tag_val, ptr, 0);
+                        for (i, field_id) in payload_ids.into_iter().enumerate() {
+                            let fvar = node_var(arena, node_idx, field_id)?;
+                            let fval = builder.use_var(fvar);
+                            let off = i32::try_from((i + 1).saturating_mul(8))
+                                .map_err(|_| format!("enum offset overflow in `{}`", decl.name))?;
+                            builder.ins().store(MemFlags::new(), fval, ptr, off);
+                        }
+                        builder.def_var(dst_var, ptr);
+                    }
+
+                    OpCode::EnumTag => {
+                        let base_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let tag = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
+                        builder.def_var(dst_var, tag);
+                    }
+
+                    OpCode::EnumPayload => {
+                        let base_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let off =
+                            i32::try_from((node.b as usize).saturating_add(1).saturating_mul(8))
+                                .map_err(|_| {
+                                    format!("EnumPayload offset overflow in `{}`", decl.name)
+                                })?;
+                        let val = builder
+                            .ins()
+                            .load(types::I64, MemFlags::new(), base_ptr, off);
+                        builder.def_var(dst_var, val);
+                    }
+
+                    OpCode::ArrayNew => {
+                        let data_id = agg_arena_id.ok_or_else(|| {
+                            format!("missing aggregate BSS arena in `{}`", decl.name)
+                        })?;
+                        let elem_ids = crate::backend_common::decode_agg_or_enum_operands(
+                            arena,
+                            node,
+                            OpCode::ArrayNew,
+                        )?;
+                        let len_i64 = i64::try_from(elem_ids.len())
+                            .map_err(|_| format!("array too large in `{}`", decl.name))?;
+                        let alloc_bytes = (2 + len_i64).saturating_mul(8);
+                        let ptr = clif_bump_alloc(obj_module, &mut builder, data_id, alloc_bytes);
+                        let data_ptr = builder.ins().iadd_imm(ptr, 16);
+                        let len_val = builder.ins().iconst(types::I64, len_i64);
+                        builder.ins().store(MemFlags::new(), data_ptr, ptr, 0);
+                        builder.ins().store(MemFlags::new(), len_val, ptr, 8);
+                        for (i, eid) in elem_ids.into_iter().enumerate() {
+                            let evar = node_var(arena, node_idx, eid)?;
+                            let eval = builder.use_var(evar);
+                            let off = i32::try_from((i + 2).saturating_mul(8))
+                                .map_err(|_| format!("array offset overflow in `{}`", decl.name))?;
+                            builder.ins().store(MemFlags::new(), eval, ptr, off);
+                        }
+                        builder.def_var(dst_var, ptr);
+                    }
+
+                    OpCode::IndexAddr => {
+                        let base_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let idx_val = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let slice_len =
+                            builder.ins().load(types::I64, MemFlags::new(), base_ptr, 8);
+                        let oob =
+                            builder
+                                .ins()
+                                .icmp(IntCC::UnsignedGreaterThan, idx_val, slice_len);
+                        builder.ins().trapnz(oob, TrapCode::unwrap_user(0x15));
+                        let data_ptr = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
+                        let byte_off = builder.ins().ishl_imm(idx_val, 3);
+                        let addr = builder.ins().iadd(data_ptr, byte_off);
+                        builder.def_var(dst_var, addr);
+                    }
+
+                    OpCode::SliceNew => {
+                        let data_id = agg_arena_id.ok_or_else(|| {
+                            format!("missing aggregate BSS arena in `{}`", decl.name)
+                        })?;
+                        let data_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let new_len = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let ptr = clif_bump_alloc(obj_module, &mut builder, data_id, 16);
+                        builder.ins().store(MemFlags::new(), data_ptr, ptr, 0);
+                        builder.ins().store(MemFlags::new(), new_len, ptr, 8);
+                        builder.def_var(dst_var, ptr);
+                    }
+
+                    OpCode::SliceLen => {
+                        let base_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let len_val = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 8);
+                        builder.def_var(dst_var, len_val);
+                    }
+
+                    OpCode::SliceGet => {
+                        let base_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let idx_val = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let slice_len =
+                            builder.ins().load(types::I64, MemFlags::new(), base_ptr, 8);
+                        let oob = builder.ins().icmp(
+                            IntCC::UnsignedGreaterThanOrEqual,
+                            idx_val,
+                            slice_len,
+                        );
+                        builder.ins().trapnz(oob, TrapCode::unwrap_user(0x15));
+                        let data_ptr = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
+                        let byte_off = builder.ins().ishl_imm(idx_val, 3);
+                        let elem_addr = builder.ins().iadd(data_ptr, byte_off);
+                        let val = builder
+                            .ins()
+                            .load(types::I64, MemFlags::new(), elem_addr, 0);
+                        builder.def_var(dst_var, val);
+                    }
+
+                    OpCode::SliceSet => {
+                        let base_ptr = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let idx_val = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let new_val = builder.use_var(node_var(arena, node_idx, node.c)?);
+                        let slice_len =
+                            builder.ins().load(types::I64, MemFlags::new(), base_ptr, 8);
+                        let oob = builder.ins().icmp(
+                            IntCC::UnsignedGreaterThanOrEqual,
+                            idx_val,
+                            slice_len,
+                        );
+                        builder.ins().trapnz(oob, TrapCode::unwrap_user(0x15));
+                        let data_ptr = builder.ins().load(types::I64, MemFlags::new(), base_ptr, 0);
+                        let byte_off = builder.ins().ishl_imm(idx_val, 3);
+                        let elem_addr = builder.ins().iadd(data_ptr, byte_off);
+                        builder.ins().store(MemFlags::new(), new_val, elem_addr, 0);
+                        let zero = builder.ins().iconst(types::I64, 0);
+                        builder.def_var(dst_var, zero);
+                    }
+
+                    OpCode::ConstSym => {
+                        if let Some(s) = (node.b == 0)
+                            .then(|| module.resolve_str_lit(node.a))
+                            .flatten()
+                        {
+                            let data_id = agg_arena_id.ok_or_else(|| {
+                                format!("missing aggregate BSS arena in `{}`", decl.name)
+                            })?;
+                            let bytes = s.as_bytes();
+                            let len_i64 = i64::try_from(bytes.len()).unwrap_or(0);
+                            let ptr = clif_bump_alloc(
+                                obj_module,
+                                &mut builder,
+                                data_id,
+                                (2 + len_i64).saturating_mul(8),
+                            );
+                            let data_ptr = builder.ins().iadd_imm(ptr, 16);
+                            let len_val = builder.ins().iconst(types::I64, len_i64);
+                            builder.ins().store(MemFlags::new(), data_ptr, ptr, 0);
+                            builder.ins().store(MemFlags::new(), len_val, ptr, 8);
+                            for (i, &b) in bytes.iter().enumerate() {
+                                let bval = builder.ins().iconst(types::I64, i64::from(b));
+                                let off = i32::try_from((i + 2).saturating_mul(8)).unwrap_or(16);
+                                builder.ins().store(MemFlags::new(), bval, ptr, off);
+                            }
+                            builder.def_var(dst_var, ptr);
+                        } else {
+                            let val = if node.b == 0 {
+                                i64::from(node.a)
+                            } else {
+                                ((u64::from(node.b) << 32) | u64::from(node.a)) as i64
+                            };
+                            let c = builder.ins().iconst(types::I64, val);
+                            builder.def_var(dst_var, c);
+                        }
+                    }
+
+                    OpCode::MemCopy => {
+                        let dst = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let src = builder.use_var(node_var(arena, node_idx, node.b)?);
+                        let src_ptr = builder.ins().load(types::I64, MemFlags::new(), src, 0);
+                        let dst_ptr = builder.ins().load(types::I64, MemFlags::new(), dst, 0);
+                        let src_len = builder.ins().load(types::I64, MemFlags::new(), src, 8);
+                        let bytes = builder.ins().ishl_imm(src_len, 3);
+                        builder.call_memmove(obj_module.target_config(), dst_ptr, src_ptr, bytes);
+                        let zero = builder.ins().iconst(types::I64, 0);
+                        builder.def_var(dst_var, zero);
+                    }
+
+                    OpCode::Switch => {
+                        let scrut = builder.use_var(node_var(arena, node_idx, node.a)?);
+                        let table = arena.ext_slice(node.b, node.c).ok_or_else(|| {
+                            format!("Switch ExtSlice out of bounds in `{}`", decl.name)
+                        })?;
+                        let (default_idx, pairs) = if table.len() % 2 == 1 {
+                            (table[0] as usize, &table[1..])
+                        } else {
+                            (0usize, table)
+                        };
+                        let default_blk =
+                            resolve_block(&clif_blocks, default_idx, &decl.name, "Switch default")?;
+                        let mut sw = cranelift_frontend::Switch::new();
+                        for pair in pairs.as_chunks::<2>().0 {
+                            let val = i64::from(pair[0] as i32) as u128;
+                            let target_blk = resolve_block(
+                                &clif_blocks,
+                                pair[1] as usize,
+                                &decl.name,
+                                "Switch arm",
+                            )?;
+                            sw.set_entry(val, target_blk);
+                        }
+                        sw.emit(&mut builder, scrut, default_blk);
+                        terminated = true;
                     }
 
                     OpCode::Jump => {
@@ -1318,27 +1555,13 @@ pub mod imp {
                         terminated = true;
                     }
 
-                    OpCode::Switch
-                    | OpCode::CallIndirect
-                    | OpCode::ConstSym
+                    OpCode::CallIndirect
                     | OpCode::FRem
-                    | OpCode::FieldAddr
-                    | OpCode::IndexAddr
                     | OpCode::BorrowShared
                     | OpCode::BorrowMut
-                    | OpCode::Alloc
                     | OpCode::DropReuse
                     | OpCode::ReuseConstruct
                     | OpCode::CowCheck
-                    | OpCode::MemCopy
-                    | OpCode::EnumNew
-                    | OpCode::EnumTag
-                    | OpCode::EnumPayload
-                    | OpCode::ArrayNew
-                    | OpCode::SliceNew
-                    | OpCode::SliceLen
-                    | OpCode::SliceGet
-                    | OpCode::SliceSet
                     | OpCode::EffPerform
                     | OpCode::EffHandle
                     | OpCode::EffResume

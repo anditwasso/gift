@@ -510,6 +510,9 @@ pub(super) const fn is_root_op(op: OpCode) -> bool {
                 | OpCode::TailCall
                 | OpCode::Assert
                 | OpCode::Store
+                | OpCode::SliceSet
+                | OpCode::MemCopy
+                | OpCode::Trap
                 | OpCode::EffAbort
         )
 }
@@ -912,16 +915,16 @@ pub(super) fn push_node_operands(
                 out.push(node.b);
             }
         }
-        OpCode::StructNew
-        | OpCode::TupleNew
-        | OpCode::EnumNew
-        | OpCode::ArrayNew
-        | OpCode::ClosureNew
-        | OpCode::ReuseConstruct => {
+        OpCode::StructNew | OpCode::TupleNew | OpCode::ClosureNew | OpCode::ReuseConstruct => {
             if matches!(node.meta_decoded().operand_enc(), OperandEnc::ExtSlice)
                 && let Some(raw) = arena.ext_slice(node.a, node.b)
             {
                 out.extend(raw.iter().copied().filter(|&id| id != NodeId::NONE.raw()));
+            }
+        }
+        OpCode::ArrayNew | OpCode::EnumNew => {
+            if let Ok(ops) = crate::backend_common::decode_agg_or_enum_operands(arena, node, op) {
+                out.extend(ops);
             }
         }
         OpCode::Return => {

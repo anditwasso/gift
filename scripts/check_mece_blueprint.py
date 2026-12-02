@@ -41,12 +41,12 @@ DOMAIN_TITLES: List[Tuple[str, str]] = [
 
 # (corpus_label, path_prefix, file_suffix, expected_count)
 CORPUS_EXPECTATIONS: List[Tuple[str, str, str, int]] = [
-    ("std/", "std/", ".gift", 58),
+    ("std/", "std/", ".gift", 63),
     ("examples/v1_showcase/", "examples/v1_showcase/", ".gift", 7),
     ("examples/product_showcase/", "examples/product_showcase/", ".gift", 10),
     ("examples/langsec_http1_framer/", "examples/langsec_http1_framer/", ".gift", 1),
     ("compiler/", "compiler/", ".gift", 10),
-    ("proofs/lean4/", "proofs/lean4/", ".lean", 96),
+    ("proofs/lean4/", "proofs/lean4/", ".lean", 97),
     ("docs/diagrams/mmd/", "docs/diagrams/mmd/", ".mmd", 30),
 ]
 

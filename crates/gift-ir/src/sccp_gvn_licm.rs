@@ -1729,12 +1729,16 @@ fn rewrite_all_operands(arena: &mut UpqFunctionArena, aliases: &[u32]) -> usize 
                 remap_ext_slice(ext_operands, node.a, node.b, true, aliases, &mut rewritten);
                 0
             }
-            O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew | O::EnumNew if is_ext => {
+            O::EnumNew if is_ext => {
+                remap_ext_slice(ext_operands, node.b, node.c, false, aliases, &mut rewritten);
+                0
+            }
+            O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew if is_ext => {
                 remap_ext_slice(ext_operands, node.a, node.b, false, aliases, &mut rewritten);
                 0
             }
             O::Phi | O::TupleNew | O::StructNew | O::ArrayNew | O::ClosureNew => 0b111,
-            O::EnumNew => 0b010,
+            O::EnumNew => 0b110,
         };
         if (mask & 0b001) != 0 {
             node.a = remap_raw(node.a, aliases, &mut rewritten);

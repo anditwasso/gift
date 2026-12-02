@@ -5,6 +5,7 @@ use core::fmt::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use gift_ir::module::{IrTypeInfo, TY_BOOL, TY_F64, TY_I64, TY_STR, TY_U64, TY_UNIT, UpqModule};
+use gift_ir::types::IrCompoundLayout;
 use gift_ir::upq::TypeId;
 
 use super::{
@@ -46,6 +47,8 @@ pub(super) fn pass5_zero_heap_types(
     );
     let mut builtin_scalar_ids = BTreeSet::new();
     let mut discriminant_aliases: BTreeMap<u32, String> = BTreeMap::new();
+    let mut payload_enum_ids: BTreeMap<u32, String> = BTreeMap::new();
+    let mut slice_array_elems: BTreeMap<u32, TypeId> = BTreeMap::new();
     for info in &module.types {
         if is_primitive_type(info) || module.is_port_type(info.id) {
             continue;
@@ -55,6 +58,12 @@ pub(super) fn pass5_zero_heap_types(
             builtin_scalar_ids.insert(info.id.raw());
             continue;
         }
+        if let Some(IrCompoundLayout::Array { elem, .. } | IrCompoundLayout::Slice { elem, .. }) =
+            module.compound_layout_of(info.id)
+        {
+            slice_array_elems.insert(info.id.raw(), elem);
+            continue;
+        }
         let name = alloc_unique_name(&mut used_types, sanitize_type_ident(&info.name), |b, n| {
             if n == 0 {
                 format!("{b}{}", info.id.raw())
@@ -62,6 +71,14 @@ pub(super) fn pass5_zero_heap_types(
                 format!("{b}{}_{n}", info.id.raw())
             }
         });
+        if let Some(IrCompoundLayout::Enum { variants, .. }) = module.compound_layout_of(info.id) {
+            let has_payload = variants.iter().any(|v| !v.payload_fields.is_empty());
+            if has_payload {
+                payload_enum_ids.insert(info.id.raw(), name.clone());
+                type_names.insert(info.id.raw(), name);
+                continue;
+            }
+        }
         let has_registered_variants = module
             .enum_variants_of(info.id)
             .is_some_and(|v| !v.is_empty());
@@ -77,8 +94,24 @@ pub(super) fn pass5_zero_heap_types(
         }
         type_names.insert(info.id.raw(), name);
     }
+    for (tid, elem) in &slice_array_elems {
+        let elem_ty = map_rust_type_named(&type_names, *elem, false);
+        type_names.insert(*tid, format!("GiftSlice<{elem_ty}>"));
+    }
+    if !slice_array_elems.is_empty() {
+        emit_gift_slice_helper(out, module);
+    }
     for info in &module.types {
-        if builtin_scalar_ids.contains(&info.id.raw()) {
+        if builtin_scalar_ids.contains(&info.id.raw())
+            || slice_array_elems.contains_key(&info.id.raw())
+        {
+            continue;
+        }
+        if let Some(enum_name) = payload_enum_ids.get(&info.id.raw())
+            && let Some(IrCompoundLayout::Enum { variants, .. }) =
+                module.compound_layout_of(info.id)
+        {
+            emit_payload_enum(out, enum_name, &variants, &type_names);
             continue;
         }
         if let Some(alias) = discriminant_aliases.get(&info.id.raw()) {
@@ -137,6 +170,181 @@ pub(super) fn pass5_zero_heap_types(
     (primary_design, type_names)
 }
 
+fn emit_gift_slice_helper(out: &mut String, module: &UpqModule) {
+    let mut cap = 64usize;
+    for info in &module.types {
+        if let Some(IrCompoundLayout::Array { len: Some(n), .. }) =
+            module.compound_layout_of(info.id)
+        {
+            cap = cap.max(n as usize);
+        }
+    }
+    let _ = writeln!(
+        out,
+        "/// Fixed-capacity zero-heap `#![no_std]` array/slice value buffer.\n\
+#[repr(C)]\n\
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]\n\
+pub struct GiftSlice<T> {{\n\
+    data: [Option<T>; {cap}],\n\
+    len: usize,\n\
+}}\n\n\
+impl<T: Copy> GiftSlice<T> {{\n\
+    /// Constructs an empty zero-heap slice.\n\
+    #[inline]\n\
+    {MUST_USE_ATTR}\n\
+    pub const fn new() -> Self {{\n\
+        Self {{ data: [const {{ None }}; {cap}], len: 0 }}\n\
+    }}\n\n\
+    /// Constructs a slice from a fixed compile-time slice literal.\n\
+    #[inline]\n\
+    {MUST_USE_ATTR}\n\
+    pub const fn from_items(items: &[T]) -> Self {{\n\
+        let mut data = [const {{ None }}; {cap}];\n\
+        let n = if items.len() < {cap} {{ items.len() }} else {{ {cap} }};\n\
+        let mut i = 0usize;\n\
+        while i < n {{\n\
+            data[i] = Some(items[i]);\n\
+            i += 1;\n\
+        }}\n\
+        Self {{ data, len: n }}\n\
+    }}\n\n\
+    /// Returns the runtime element count as signed `i64`.\n\
+    #[inline]\n\
+    {MUST_USE_ATTR}\n\
+    pub const fn len_i64(&self) -> i64 {{\n\
+        self.len as i64\n\
+    }}\n\n\
+    /// Returns a copy of the element at `idx`, or `None` if out of bounds.\n\
+    #[inline]\n\
+    {MUST_USE_ATTR}\n\
+    pub const fn get_copy(&self, idx: usize) -> Option<T> {{\n\
+        if idx < self.len {{ self.data[idx] }} else {{ None }}\n\
+    }}\n\n\
+    /// Returns a bounded subslice `[offset .. offset + count]`.\n\
+    #[inline]\n\
+    {MUST_USE_ATTR}\n\
+    pub fn subslice(&self, offset: usize, count: usize) -> Option<Self> {{\n\
+        let end = offset.checked_add(count)?;\n\
+        if end > self.len || count > {cap} {{ return None; }}\n\
+        let mut slice_out = Self::new();\n\
+        let mut i = 0usize;\n\
+        while i < count {{\n\
+            slice_out.data[i] = self.data[offset + i];\n\
+            i += 1;\n\
+        }}\n\
+        slice_out.len = count;\n\
+        Some(slice_out)\n\
+    }}\n\n\
+    /// Returns the suffix slice starting at `offset`.\n\
+    #[inline]\n\
+    {MUST_USE_ATTR}\n\
+    pub fn tail_from(&self, offset: usize) -> Option<Self> {{\n\
+        if offset > self.len {{ return None; }}\n\
+        self.subslice(offset, self.len - offset)\n\
+    }}\n\n\
+    /// Updates element `idx` in place, returning `false` when out of bounds.\n\
+    #[inline]\n\
+    {MUST_USE_ATTR}\n\
+    pub fn set_at(&mut self, idx: usize, val: T) -> bool {{\n\
+        if idx < self.len {{\n\
+            self.data[idx] = Some(val);\n\
+            true\n\
+        }} else {{\n\
+            false\n\
+        }}\n\
+    }}\n\
+}}\n\n\
+impl<T: Copy> Default for GiftSlice<T> {{\n\
+    #[inline]\n\
+    fn default() -> Self {{\n\
+        Self::new()\n\
+    }}\n\
+}}\n"
+    );
+}
+
+fn emit_payload_enum(
+    out: &mut String,
+    name: &str,
+    variants: &[gift_ir::types::IrEnumVariantLayout],
+    type_names: &BTreeMap<u32, String>,
+) {
+    let mut used_variants = BTreeSet::new();
+    let mut sanitized_variants = Vec::with_capacity(variants.len());
+    for (idx, var) in variants.iter().enumerate() {
+        let base = sanitize_type_ident(&var.name);
+        let vname = if used_variants.insert(base.clone()) {
+            base
+        } else {
+            let unique = format!("{base}_{idx}");
+            used_variants.insert(unique.clone());
+            unique
+        };
+        let ptypes: Vec<String> = var
+            .payload_fields
+            .iter()
+            .map(|f| map_rust_type_named(type_names, f.ty, false))
+            .collect();
+        sanitized_variants.push((vname, var.tag, ptypes));
+    }
+    let all_copy = sanitized_variants
+        .iter()
+        .all(|(_, _, pts)| pts.iter().all(|ty| !ty.contains("String") && ty != "f64"));
+    let derive_attr = if all_copy {
+        DERIVE_COPY_EQ
+    } else {
+        "#[derive(Debug, Clone, PartialEq)]"
+    };
+    let _ = writeln!(
+        out,
+        "/// Payload-carrying discriminated sum type `{name}`.\n{derive_attr}\npub enum {name} {{"
+    );
+    for (vname, tag, ptypes) in &sanitized_variants {
+        if ptypes.is_empty() {
+            let _ = writeln!(
+                out,
+                "    /// Variant `{vname}` (tag `{tag}`).\n    {vname},"
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "    /// Variant `{vname}` (tag `{tag}`).\n    {vname}({}),",
+                ptypes.join(", ")
+            );
+        }
+    }
+    let _ = writeln!(
+        out,
+        "}}\n\nimpl {name} {{\n    /// Constructs the default `{name}` variant.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn new() -> Self {{"
+    );
+    if let Some((first_name, _, first_ptypes)) = sanitized_variants.first() {
+        if first_ptypes.is_empty() {
+            let _ = writeln!(out, "        Self::{first_name}");
+        } else {
+            let inits: Vec<String> = first_ptypes
+                .iter()
+                .map(|ty| default_value_for_rust_ty(ty))
+                .collect();
+            let _ = writeln!(out, "        Self::{first_name}({})", inits.join(", "));
+        }
+    }
+    let _ = writeln!(
+        out,
+        "    }}\n\n    /// Returns the canonical `i64` discriminant tag for this `{name}` value.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub fn discriminant_i64(&self) -> i64 {{\n        match self {{"
+    );
+    for (vname, tag, ptypes) in &sanitized_variants {
+        if ptypes.is_empty() {
+            let _ = writeln!(out, "            Self::{vname} => {tag},");
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(..) => {tag},");
+        }
+    }
+    let _ = writeln!(out, "        }}\n    }}\n}}\n");
+    if !sanitized_variants.is_empty() {
+        emit_default_impl(out, name, "Self::new()");
+    }
+}
+
 fn emit_repr_i64_enum(out: &mut String, name: &str, variants: &[String]) {
     let mut used_variants = BTreeSet::new();
     let sanitized: Vec<String> = variants
@@ -192,16 +400,25 @@ fn emit_repr_c_record(
     name: &str,
     fields: &[(String, String, String, String)],
 ) {
+    let all_copy = fields
+        .iter()
+        .all(|(_, ty, _, _)| !ty.contains("String") && ty != "f64");
+    let derive_attr = if all_copy {
+        DERIVE_COPY_EQ
+    } else {
+        "#[derive(Debug, Clone, PartialEq, Eq)]"
+    };
+    let const_kw = "const ";
     let _ = writeln!(
         out,
-        "/// {doc}\n#[repr(C)]\n{DERIVE_COPY_EQ}\npub struct {name} {{"
+        "/// {doc}\n#[repr(C)]\n{derive_attr}\npub struct {name} {{"
     );
     for (fname, fty, fdoc, _) in fields {
         let _ = writeln!(out, "    /// {fdoc}\n    pub {fname}: {fty},");
     }
     let _ = writeln!(
         out,
-        "}}\n\nimpl {name} {{\n    /// Constructs a zero-initialized `{name}`.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub const fn new() -> Self {{\n        Self {{"
+        "}}\n\nimpl {name} {{\n    /// Constructs a zero-initialized `{name}`.\n    #[inline]\n    {MUST_USE_ATTR}\n    pub {const_kw}fn new() -> Self {{\n        Self {{"
     );
     for (fname, _, _, init) in fields {
         let _ = writeln!(out, "            {fname}: {init},");
@@ -403,6 +620,9 @@ pub(super) fn map_rust_type_named(
 
 #[must_use]
 pub(super) fn default_value_for_rust_ty(rust_ty: &str) -> String {
+    if rust_ty.starts_with("GiftSlice<") {
+        return String::from("GiftSlice::new()");
+    }
     const DEFAULTS: &[(&str, &str)] = &[
         ("()", "()"),
         ("bool", "false"),

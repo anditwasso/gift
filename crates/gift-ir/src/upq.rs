@@ -1160,15 +1160,23 @@ impl UpqFunctionArena {
                 .copied()
                 .ok_or_else(|| format!("node {idx}: missing TypeId"))?;
 
-            if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice
-                && self.ext_slice(node.a, node.b).is_none()
-            {
-                return Err(format!(
-                    "node {idx} ({}): ExtSlice ({}, {}) out of bounds",
-                    op.name(),
-                    node.a,
-                    node.b
-                ));
+            if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice {
+                let (ext_off, ext_len) = match op {
+                    OpCode::Call
+                    | OpCode::TailCall
+                    | OpCode::CallIndirect
+                    | OpCode::EnumNew
+                    | OpCode::ReuseConstruct
+                    | OpCode::EffPerform
+                    | OpCode::Switch => (node.b, node.c),
+                    _ => (node.a, node.b),
+                };
+                if self.ext_slice(ext_off, ext_len).is_none() {
+                    return Err(format!(
+                        "node {idx} ({}): ExtSlice ({ext_off}, {ext_len}) out of bounds",
+                        op.name()
+                    ));
+                }
             }
 
             let op_ty = |id: u32| -> Option<TypeId> { self.types.get(id as usize).copied() };

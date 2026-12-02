@@ -22,7 +22,7 @@ use crate::parser::parse;
 pub const GIFT_STD_DIR_ENV: &str = "GIFT_STD_DIR";
 
 /// Known subdirectories under `std/` searched when resolving two-segment `std.<mod>` imports.
-const STD_CATEGORIES: [&str; 4] = ["core", "data", "dist", "sys"];
+const STD_CATEGORIES: [&str; 5] = ["core", "data", "dist", "math", "sys"];
 
 /// Reachability-based dead-function tree-shaking statistics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -339,6 +339,10 @@ impl UpqModule {
     /// without altering `UpqModule`'s public struct fields.
     const STR_LIT_POOL_KEY: u64 = u64::MAX;
 
+    /// Reserved key in `fn_local_names` storing encoded [`crate::types::IrCompoundLayout`]
+    /// metadata keyed by `TypeId::raw()`.
+    const COMPOUND_LAYOUT_POOL_KEY: u64 = u64::MAX - 1;
+
     /// Creates an empty [`UpqModule`] with the given module `name`.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
@@ -416,7 +420,7 @@ impl UpqModule {
     /// Returns the source-level local binding name for `(fn_def_id, node_id)`, if recorded.
     #[must_use]
     pub fn local_name(&self, fn_def_id: u64, node_id: u32) -> Option<&str> {
-        if fn_def_id == Self::STR_LIT_POOL_KEY {
+        if fn_def_id == Self::STR_LIT_POOL_KEY || fn_def_id == Self::COMPOUND_LAYOUT_POOL_KEY {
             return None;
         }
         self.fn_local_names
@@ -474,6 +478,62 @@ impl UpqModule {
     #[must_use]
     pub fn enum_variants_of(&self, ty: TypeId) -> Option<&[String]> {
         self.enum_variants.get(&ty.raw()).map(Vec::as_slice)
+    }
+
+    /// Registers serialized non-scalar compound layout metadata for [`TypeId`].
+    pub fn register_compound_layout(
+        &mut self,
+        ty: TypeId,
+        layout: &crate::types::IrCompoundLayout,
+    ) {
+        self.fn_local_names
+            .entry(Self::COMPOUND_LAYOUT_POOL_KEY)
+            .or_default()
+            .insert(ty.raw(), layout.encode());
+    }
+
+    /// Resolves non-scalar compound layout metadata for [`TypeId`], if registered.
+    #[must_use]
+    pub fn compound_layout_of(&self, ty: TypeId) -> Option<crate::types::IrCompoundLayout> {
+        let raw = self
+            .fn_local_names
+            .get(&Self::COMPOUND_LAYOUT_POOL_KEY)?
+            .get(&ty.raw())?;
+        crate::types::IrCompoundLayout::decode(raw)
+    }
+
+    /// Returns field count for struct [`TypeId`], falling back to `fields_of`.
+    #[must_use]
+    pub fn struct_field_count(&self, ty: TypeId) -> Option<usize> {
+        if let Some(crate::types::IrCompoundLayout::Struct { fields, .. }) =
+            self.compound_layout_of(ty)
+        {
+            return Some(fields.len());
+        }
+        self.fields_of(ty).map(<[(String, TypeId)]>::len)
+    }
+
+    /// Returns payload field types for `(ty, tag)` when `ty` is a registered payload enum.
+    #[must_use]
+    pub fn enum_variant_payloads_of(&self, ty: TypeId, tag: u32) -> Option<Vec<TypeId>> {
+        let crate::types::IrCompoundLayout::Enum { variants, .. } = self.compound_layout_of(ty)?
+        else {
+            return None;
+        };
+        variants
+            .into_iter()
+            .find(|v| v.tag == tag)
+            .map(|v| v.payload_fields.into_iter().map(|f| f.ty).collect())
+    }
+
+    /// Returns element [`TypeId`] when `ty` is a registered slice or fixed-length array.
+    #[must_use]
+    pub fn slice_or_array_elem_of(&self, ty: TypeId) -> Option<TypeId> {
+        match self.compound_layout_of(ty)? {
+            crate::types::IrCompoundLayout::Array { elem, .. }
+            | crate::types::IrCompoundLayout::Slice { elem, .. } => Some(elem),
+            _ => None,
+        }
     }
 }
 

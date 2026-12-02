@@ -148,18 +148,19 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
     pub(super) fn lower_local_bind(&mut self, stmt: &CstNode) {
         let span = to_debug_span(stmt.text_range());
-        let annot_ty = first_type_child(stmt).map(|t| self.module_lowerer.resolve_type_node(t));
+        let annot_ty = first_type_child(stmt).map(|t| {
+            self.module_lowerer
+                .resolve_type_node_with_subst(t, &self.type_subst)
+        });
         let Some(rhs_node) = first_expr_child(stmt) else {
             return;
         };
         let (val_id, inferred_ty) = self.lower_expr(rhs_node);
+        let eff_ty = annot_ty.unwrap_or(inferred_ty);
         if let Some(ident) = ident_pat_name(stmt) {
-            self.bind_local(
-                ident.to_string(),
-                val_id,
-                annot_ty.unwrap_or(inferred_ty),
-                span,
-            );
+            self.bind_local(ident.to_string(), val_id, eff_ty, span);
+        } else if let Some(pat) = stmt.child_nodes().find(|c| c.kind().is_pattern()) {
+            let _ = self.lower_pattern_test(pat, val_id, eff_ty, span);
         }
     }
 
@@ -281,10 +282,27 @@ impl<'m, 's> FnLowerer<'m, 's> {
         }
         if is_leading_dot || tok.kind() == SyntaxKind::UpperIdent {
             if let Some(&(tag, sum_ty)) = self.module_lowerer.variant_tags.get(name) {
-                return (
-                    self.emit_imm64(OpCode::ConstInt, i64::from(tag) as u64, sum_ty, span),
-                    sum_ty,
+                return self.emit_unit_enum_variant(sum_ty, tag, span);
+            }
+            if let Some(owners) = self
+                .module_lowerer
+                .generic_variant_owners
+                .get(name)
+                .cloned()
+                && let Some(owner) = owners.first()
+            {
+                let sum_ty = self.module_lowerer.instantiate_generic_type(
+                    owner,
+                    &[types::MonoTypeArg::Ty(TY_I64)],
+                    span,
                 );
+                if let Some(&tag) = self
+                    .module_lowerer
+                    .qualified_variant_tags
+                    .get(&(sum_ty, name.to_string()))
+                {
+                    return self.emit_unit_enum_variant(sum_ty, tag, span);
+                }
             }
             let ty = self
                 .module_lowerer
@@ -297,44 +315,170 @@ impl<'m, 's> FnLowerer<'m, 's> {
         self.emit_unresolved_ident(name, span)
     }
 
+    pub(super) fn emit_unit_enum_variant(
+        &mut self,
+        sum_ty: TypeId,
+        tag: u32,
+        span: DebugSpan,
+    ) -> (NodeId, TypeId) {
+        if self.module_lowerer.payload_enum_types.contains(&sum_ty) {
+            let none = NodeId::NONE.raw();
+            return (
+                self.emit_pure(OpCode::EnumNew, [tag, none, none], sum_ty, span),
+                sum_ty,
+            );
+        }
+        (
+            self.emit_imm64(OpCode::ConstInt, i64::from(tag) as u64, sum_ty, span),
+            sum_ty,
+        )
+    }
+
+    pub(super) fn emit_payload_enum_variant(
+        &mut self,
+        sum_ty: TypeId,
+        tag: u32,
+        args: &[NodeId],
+        span: DebugSpan,
+    ) -> (NodeId, TypeId) {
+        if args.len() <= 2 {
+            let none = NodeId::NONE.raw();
+            let a1 = args.first().map_or(none, |n| n.raw());
+            let a2 = args.get(1).map_or(none, |n| n.raw());
+            (
+                self.emit_pure(OpCode::EnumNew, [tag, a1, a2], sum_ty, span),
+                sum_ty,
+            )
+        } else {
+            let raw: Vec<u32> = args.iter().map(|n| n.raw()).collect();
+            let (off, len) = self.cfg.push_ext_operands(&raw);
+            (
+                self.emit_ext(OpCode::EnumNew, FLAGS_PURE, [tag, off, len], sum_ty, span),
+                sum_ty,
+            )
+        }
+    }
+
     pub(super) fn lower_tuple_or_array(
         &mut self,
         node: &CstNode,
         is_tuple: bool,
     ) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let elems: Vec<u32> = expr_children(node)
-            .map(|c| self.lower_expr(c).0.raw())
-            .collect();
+        let mut elems = Vec::with_capacity(4);
+        let mut elem_tys = Vec::with_capacity(4);
+        for c in expr_children(node) {
+            let (id, ty) = self.lower_expr(c);
+            elems.push(id.raw());
+            elem_tys.push(ty);
+        }
         if is_tuple && elems.is_empty() {
             return (self.emit_const_unit(span), TY_UNIT);
         }
-        let (op, ty) = if is_tuple {
-            (OpCode::TupleNew, TY_UNIT)
+        if is_tuple {
+            let tname = format!(
+                "Tuple<{}>",
+                elem_tys
+                    .iter()
+                    .map(|&t| self.module_lowerer.type_display_name(t))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            let tuple_ty = if let Some(&id) = self.module_lowerer.type_by_name.get(&tname) {
+                id
+            } else {
+                let mut field_pairs = Vec::with_capacity(elem_tys.len());
+                let mut field_layouts = Vec::with_capacity(elem_tys.len());
+                let mut offset = 0u32;
+                for (i, &fty) in elem_tys.iter().enumerate() {
+                    let fname = format!("_{i}");
+                    field_pairs.push((fname.clone(), fty));
+                    field_layouts.push(gift_ir::types::IrFieldLayout {
+                        name: fname,
+                        ty: fty,
+                        byte_offset: offset,
+                        byte_size: 8,
+                        align_bytes: 8,
+                    });
+                    offset = offset.saturating_add(8);
+                }
+                let id = self.module_lowerer.intern_named_type(
+                    &tname,
+                    true,
+                    false,
+                    false,
+                    u32::try_from(elem_tys.len()).unwrap_or(u32::MAX),
+                    offset,
+                    8,
+                );
+                self.module_lowerer
+                    .module
+                    .type_fields
+                    .insert(id.raw(), field_pairs);
+                self.module_lowerer.module.register_compound_layout(
+                    id,
+                    &gift_ir::types::IrCompoundLayout::Struct {
+                        fields: field_layouts,
+                        size_bytes: offset,
+                        align_bytes: 8,
+                    },
+                );
+                id
+            };
+            self.emit_ext_agg(OpCode::TupleNew, &elems, tuple_ty, span)
         } else {
-            (OpCode::ArrayNew, TY_I64)
-        };
-        self.emit_ext_agg(op, &elems, ty, span)
+            let elem_ty = elem_tys.first().copied().unwrap_or(TY_I64);
+            let len_u32 = u32::try_from(elems.len()).unwrap_or(u32::MAX);
+            let aname = format!(
+                "Array<{}, {len_u32}>",
+                self.module_lowerer.type_display_name(elem_ty)
+            );
+            let arr_ty = if let Some(&id) = self.module_lowerer.type_by_name.get(&aname) {
+                id
+            } else {
+                let id = self
+                    .module_lowerer
+                    .intern_named_type(&aname, false, false, false, 2, 16, 8);
+                self.module_lowerer.module.register_compound_layout(
+                    id,
+                    &gift_ir::types::IrCompoundLayout::Array {
+                        elem: elem_ty,
+                        elem_size_bytes: 8,
+                        len: Some(len_u32),
+                    },
+                );
+                id
+            };
+            self.emit_ext_agg(OpCode::ArrayNew, &elems, arr_ty, span)
+        }
     }
 
     pub(super) fn lower_struct_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {
         let span = to_debug_span(node.text_range());
-        let struct_name = node
-            .children()
-            .iter()
-            .take_while(
-                |elem| !matches!(elem, CstElement::Token(t) if t.kind() == SyntaxKind::LBrace),
-            )
-            .find_map(|elem| match elem {
-                CstElement::Token(t) if t.kind() == SyntaxKind::UpperIdent => Some(t.text()),
-                CstElement::Node(c) => {
-                    first_direct_token(c, SyntaxKind::UpperIdent).map(CstToken::text)
+        let mut prefix_uppers: Vec<&str> = Vec::new();
+        for elem in node.children().iter().take_while(
+            |elem| !matches!(elem, CstElement::Token(t) if t.kind() == SyntaxKind::LBrace),
+        ) {
+            match elem {
+                CstElement::Token(t) if t.kind() == SyntaxKind::UpperIdent => {
+                    prefix_uppers.push(t.text());
                 }
-                _ => None,
-            });
-        let mut struct_ty = struct_name
-            .and_then(|n| self.module_lowerer.type_by_name.get(n).copied())
-            .unwrap_or(TY_UNIT);
+                CstElement::Node(c) => {
+                    for t in direct_tokens(c).filter(|t| t.kind() == SyntaxKind::UpperIdent) {
+                        prefix_uppers.push(t.text());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let struct_name = prefix_uppers.last().copied();
+        let mut struct_ty = if prefix_uppers.len() == 1 {
+            struct_name
+                .and_then(|n| self.module_lowerer.type_by_name.get(n).copied())
+                .unwrap_or(TY_UNIT)
+        } else {
+            TY_UNIT
+        };
 
         // Detect `{ ..base, field: val }` spread syntax: a `DotDot` token followed by a base expr.
         let mut spread_base_node: Option<&CstNode> = None;
@@ -358,21 +502,119 @@ impl<'m, 's> FnLowerer<'m, 's> {
             struct_ty = base_ty;
         }
 
-        let mut named_vals: Vec<(Option<String>, u32)> = Vec::new();
+        let mut named_vals: Vec<(Option<String>, u32, TypeId)> = Vec::new();
         for finit in children_of_kind(node, SyntaxKind::StructFieldInit) {
             let fname_tok = first_lower_ident_token(finit);
             let fname = fname_tok.map(|t| t.text().to_string());
             let val = if let Some(expr) = first_expr_child(finit) {
-                Some(self.lower_expr(expr).0.raw())
+                let (nid, ty) = self.lower_expr(expr);
+                Some((nid.raw(), ty))
             } else {
                 fname_tok.map(|tok| {
-                    self.lookup_var_or_diag(tok.text(), to_debug_span(finit.text_range()))
-                        .0
-                        .raw()
+                    let (nid, ty) =
+                        self.lookup_var_or_diag(tok.text(), to_debug_span(finit.text_range()));
+                    (nid.raw(), ty)
                 })
             };
-            if let Some(v) = val {
-                named_vals.push((fname, v));
+            if let Some((v, vty)) = val {
+                named_vals.push((fname, v, vty));
+            }
+        }
+        if struct_ty == TY_UNIT
+            && let Some(sname) = struct_name
+            && let Some((decl_node, pnames)) = self
+                .module_lowerer
+                .generic_type_decls
+                .get(sname)
+                .map(|&(d, ref p)| (d, p.clone()))
+        {
+            let mut inferred = BTreeMap::new();
+            if let Some(rb) = child_of_kind(decl_node, SyntaxKind::RecordBody) {
+                for (fidx, fchild) in children_of_kind(rb, SyntaxKind::FieldDecl).enumerate() {
+                    if let Some(ft_node) = first_type_child(fchild) {
+                        let fname = first_lower_ident_token(fchild).map(|t| t.text());
+                        let actual_ty = fname
+                            .and_then(|fn_s| {
+                                named_vals
+                                    .iter()
+                                    .find(|(n, _, _)| n.as_deref() == Some(fn_s))
+                                    .map(|&(_, _, ty)| ty)
+                            })
+                            .or_else(|| named_vals.get(fidx).map(|&(_, _, ty)| ty));
+                        if let Some(aty) = actual_ty {
+                            self.module_lowerer.unify_formal_type_with_actual(
+                                ft_node,
+                                aty,
+                                &pnames,
+                                &mut inferred,
+                            );
+                        }
+                    }
+                }
+            }
+            let args: Vec<types::MonoTypeArg> = pnames
+                .iter()
+                .enumerate()
+                .map(|(i, pname)| {
+                    let ty = inferred
+                        .get(pname)
+                        .copied()
+                        .or_else(|| named_vals.get(i).map(|&(_, _, t)| t))
+                        .unwrap_or(TY_I64);
+                    types::MonoTypeArg::Ty(ty)
+                })
+                .collect();
+            struct_ty = self
+                .module_lowerer
+                .instantiate_generic_type(sname, &args, span);
+        }
+        if let Some(vname) = struct_name
+            && struct_ty == TY_UNIT
+        {
+            let enum_match = if prefix_uppers.len() >= 2 {
+                let enum_name = prefix_uppers[prefix_uppers.len() - 2];
+                self.module_lowerer
+                    .type_by_name
+                    .get(enum_name)
+                    .copied()
+                    .and_then(|ety| {
+                        self.module_lowerer
+                            .qualified_variant_tags
+                            .get(&(ety, vname.to_string()))
+                            .map(|&tag| (tag, ety))
+                    })
+            } else {
+                self.module_lowerer.variant_tags.get(vname).copied()
+            };
+            if let Some((tag, enum_ty)) = enum_match {
+                let ordered_payload = self
+                    .module_lowerer
+                    .variant_payloads
+                    .get(&(enum_ty, vname.to_string()))
+                    .map(|(_, ps)| ps.clone())
+                    .unwrap_or_default();
+                let payload_nodes: Vec<NodeId> = if ordered_payload.is_empty() {
+                    named_vals.iter().map(|&(_, v, _)| NodeId(v)).collect()
+                } else {
+                    ordered_payload
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, (fname, _))| {
+                            let raw = fname
+                                .as_deref()
+                                .and_then(|fn_s| {
+                                    named_vals
+                                        .iter()
+                                        .find(|(n, _, _)| n.as_deref() == Some(fn_s))
+                                        .map(|&(_, v, _)| v)
+                                })
+                                .or_else(|| named_vals.get(idx).map(|&(_, v, _)| v))
+                                .unwrap_or(NodeId::NONE.raw());
+                            NodeId(raw)
+                        })
+                        .collect()
+                };
+                return self.emit_payload_enum_variant(enum_ty, tag, &payload_nodes, span);
             }
         }
         let decl_fields: Option<Vec<(String, TypeId)>> = self
@@ -385,9 +627,9 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 .iter()
                 .enumerate()
                 .map(|(idx, (dname, fty))| {
-                    if let Some(&(_, v)) = named_vals
+                    if let Some(&(_, v, _)) = named_vals
                         .iter()
-                        .find(|(n, _)| n.as_deref() == Some(dname.as_str()))
+                        .find(|(n, _, _)| n.as_deref() == Some(dname.as_str()))
                     {
                         v
                     } else if let Some((base_id, _)) = spread_base {
@@ -399,12 +641,14 @@ impl<'m, 's> FnLowerer<'m, 's> {
                         )
                         .raw()
                     } else {
-                        named_vals.get(idx).map_or(NodeId::NONE.raw(), |&(_, v)| v)
+                        named_vals
+                            .get(idx)
+                            .map_or(NodeId::NONE.raw(), |&(_, v, _)| v)
                     }
                 })
                 .collect()
         } else {
-            named_vals.into_iter().map(|(_, v)| v).collect()
+            named_vals.into_iter().map(|(_, v, _)| v).collect()
         };
         self.emit_ext_agg(OpCode::StructNew, &field_vals, struct_ty, span)
     }
@@ -545,6 +789,20 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 self.fn_name
             );
             self.module_lowerer.push_diag(span, msg);
+        } else if lhs_node.kind() == SyntaxKind::IndexExpr
+            && let (Some(base_node), Some(idx_node)) = expr_pair(lhs_node)
+        {
+            let (base, _) = self.lower_expr(base_node);
+            let (idx, _) = self.lower_expr(idx_node);
+            let _ = self.emit_inline(
+                OpCode::SliceSet,
+                UnwindTier::BoundedAbort,
+                MultGrade::Zero,
+                FLAGS_PINNED,
+                [base.raw(), idx.raw(), new_val.raw()],
+                TY_UNIT,
+                span,
+            );
         }
         (self.emit_const_unit(span), TY_UNIT)
     }
@@ -590,6 +848,14 @@ impl<'m, 's> FnLowerer<'m, 's> {
             }
         }
         let src = self.module_lowerer.src;
+        let explicit_type_args = callee_node
+            .filter(|c| c.kind() == SyntaxKind::TypeAppExpr)
+            .and_then(|c| child_of_kind(c, SyntaxKind::TypeArgList))
+            .map(|list| {
+                let subst = self.type_subst.clone();
+                self.module_lowerer.parse_mono_type_args(list, &subst)
+            })
+            .unwrap_or_default();
         let base_callee = callee_node.map(|c| {
             if c.kind() == SyntaxKind::TypeAppExpr {
                 first_expr_child(c).unwrap_or(c)
@@ -597,12 +863,103 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 c
             }
         });
-        self.emit_named_call(
+        if let Some(cnode) = base_callee
+            && let Some(enum_res) =
+                self.try_lower_enum_ctor_call(cnode, &explicit_type_args, &args, &arg_tys, span)
+        {
+            return enum_res;
+        }
+        self.emit_named_call_with_type_args(
             base_callee.map_or("", |c| slice_node(c, src)),
+            &explicit_type_args,
             &args,
             &arg_tys,
             span,
         )
+    }
+
+    pub(super) fn try_lower_enum_ctor_call(
+        &mut self,
+        callee: &CstNode,
+        explicit_type_args: &[types::MonoTypeArg],
+        args: &[NodeId],
+        arg_tys: &[TypeId],
+        span: DebugSpan,
+    ) -> Option<(NodeId, TypeId)> {
+        let upper_toks: Vec<&CstToken> = if callee.kind() == SyntaxKind::FieldExpr {
+            let mut toks = Vec::new();
+            if let Some(base) = first_expr_child(callee) {
+                toks.extend(direct_tokens(base).filter(|t| t.kind() == SyntaxKind::UpperIdent));
+            }
+            toks.extend(direct_tokens(callee).filter(|t| t.kind() == SyntaxKind::UpperIdent));
+            toks
+        } else if callee.kind() == SyntaxKind::PathExpr {
+            direct_tokens(callee)
+                .filter(|t| t.kind() == SyntaxKind::UpperIdent)
+                .collect()
+        } else {
+            return None;
+        };
+        let vtok = upper_toks.last()?;
+        let vname = vtok.text();
+        let explicit_enum_name =
+            (upper_toks.len() >= 2).then(|| upper_toks[upper_toks.len() - 2].text());
+        let resolved_direct = explicit_enum_name
+            .and_then(|en| {
+                self.module_lowerer
+                    .type_by_name
+                    .get(en)
+                    .copied()
+                    .and_then(|ety| {
+                        self.module_lowerer
+                            .qualified_variant_tags
+                            .get(&(ety, vname.to_string()))
+                            .map(|&tag| (tag, ety))
+                    })
+            })
+            .or_else(|| {
+                (explicit_enum_name.is_none())
+                    .then(|| self.module_lowerer.variant_tags.get(vname).copied())
+                    .flatten()
+            });
+        if let Some((tag, sum_ty)) = resolved_direct {
+            return Some(self.emit_payload_enum_variant(sum_ty, tag, args, span));
+        }
+        let gen_enum_name = explicit_enum_name
+            .filter(|en| self.module_lowerer.generic_type_decls.contains_key(*en))
+            .map(str::to_string)
+            .or_else(|| {
+                self.module_lowerer
+                    .generic_variant_owners
+                    .get(vname)
+                    .and_then(|owners| owners.first().cloned())
+            })?;
+        let mono_args: Vec<types::MonoTypeArg> = if !explicit_type_args.is_empty() {
+            explicit_type_args.to_vec()
+        } else if !arg_tys.is_empty() {
+            let arity = self
+                .module_lowerer
+                .generic_type_decls
+                .get(&gen_enum_name)
+                .map_or(1, |(_, ps)| ps.len());
+            arg_tys
+                .iter()
+                .take(arity)
+                .copied()
+                .map(types::MonoTypeArg::Ty)
+                .collect()
+        } else {
+            vec![types::MonoTypeArg::Ty(TY_I64)]
+        };
+        let sum_ty = self
+            .module_lowerer
+            .instantiate_generic_type(&gen_enum_name, &mono_args, span);
+        let tag = self
+            .module_lowerer
+            .qualified_variant_tags
+            .get(&(sum_ty, vname.to_string()))
+            .copied()?;
+        Some(self.emit_payload_enum_variant(sum_ty, tag, args, span))
     }
 
     pub(super) fn emit_named_call(
@@ -612,6 +969,85 @@ impl<'m, 's> FnLowerer<'m, 's> {
         arg_tys: &[TypeId],
         span: DebugSpan,
     ) -> (NodeId, TypeId) {
+        self.emit_named_call_with_type_args(callee_name, &[], args, arg_tys, span)
+    }
+
+    pub(super) fn emit_named_call_with_type_args(
+        &mut self,
+        callee_name: &str,
+        explicit_type_args: &[types::MonoTypeArg],
+        args: &[NodeId],
+        arg_tys: &[TypeId],
+        span: DebugSpan,
+    ) -> (NodeId, TypeId) {
+        if callee_name == "len"
+            && !self.module_lowerer.fn_by_name.contains_key("len")
+            && args.len() == 1
+        {
+            return (
+                self.emit_inline(
+                    OpCode::SliceLen,
+                    UnwindTier::NoUnwind,
+                    MultGrade::Unrestricted,
+                    FLAGS_PURE,
+                    [args[0].raw(), 0, 0],
+                    TY_I64,
+                    span,
+                ),
+                TY_I64,
+            );
+        }
+        if callee_name == "slice"
+            && !self.module_lowerer.fn_by_name.contains_key("slice")
+            && args.len() == 3
+        {
+            let arr_id = args[0];
+            let start_id = args[1];
+            let end_id = args[2];
+            let elem_ty = arg_tys
+                .first()
+                .copied()
+                .and_then(|t| self.module_lowerer.module.slice_or_array_elem_of(t))
+                .unwrap_or(TY_I64);
+            let sname = format!("Slice<{}>", self.module_lowerer.type_display_name(elem_ty));
+            let slice_ty = if let Some(&id) = self.module_lowerer.type_by_name.get(&sname) {
+                id
+            } else {
+                let id = self
+                    .module_lowerer
+                    .intern_named_type(&sname, false, false, false, 2, 16, 8);
+                self.module_lowerer.module.register_compound_layout(
+                    id,
+                    &gift_ir::types::IrCompoundLayout::Slice {
+                        elem: elem_ty,
+                        elem_size_bytes: 8,
+                    },
+                );
+                id
+            };
+            let base_ptr = self.emit_pure(
+                OpCode::IndexAddr,
+                [arr_id.raw(), start_id.raw(), 0],
+                TY_I64,
+                span,
+            );
+            let new_len = self.emit_pure(
+                OpCode::ISub,
+                [end_id.raw(), start_id.raw(), 0],
+                TY_I64,
+                span,
+            );
+            let slice_node = self.emit_inline(
+                OpCode::SliceNew,
+                UnwindTier::BoundedAbort,
+                MultGrade::Unrestricted,
+                FLAGS_PURE,
+                [base_ptr.raw(), new_len.raw(), 0],
+                slice_ty,
+                span,
+            );
+            return (slice_node, slice_ty);
+        }
         // Polymorphic `print(x)` dispatches `TY_STR` to `WriteStdout` and
         // numeric/scalar values to `PrintI64` unless shadowed by a user `fn print`.
         let effective_name =
@@ -632,6 +1068,14 @@ impl<'m, 's> FnLowerer<'m, 's> {
             .fn_by_name
             .get(effective_name)
             .copied()
+            .or_else(|| {
+                self.module_lowerer.instantiate_generic_fn(
+                    effective_name,
+                    explicit_type_args,
+                    arg_tys,
+                    span,
+                )
+            })
             .or_else(|| {
                 self.module_lowerer
                     .resolve_or_register_intrinsic(effective_name)
@@ -869,10 +1313,7 @@ impl<'m, 's> FnLowerer<'m, 's> {
             if let Some((tag, sum_ty)) =
                 qualified.or_else(|| self.module_lowerer.variant_tags.get(vname).copied())
             {
-                return (
-                    self.emit_imm64(OpCode::ConstInt, i64::from(tag) as u64, sum_ty, span),
-                    sum_ty,
-                );
+                return self.emit_unit_enum_variant(sum_ty, tag, span);
             }
         }
         let (base, base_ty) = self.lower_expr(base_node);
@@ -912,9 +1353,25 @@ impl<'m, 's> FnLowerer<'m, 's> {
         let Some(idx_node) = idx_opt else {
             return self.lower_expr(base_node);
         };
-        let (base, _) = self.lower_expr(base_node);
+        let (base, base_ty) = self.lower_expr(base_node);
+        let elem_ty = self
+            .module_lowerer
+            .module
+            .slice_or_array_elem_of(base_ty)
+            .unwrap_or(TY_I64);
         let (idx, _) = self.lower_expr(idx_node);
-        (self.emit_slice_get(base, idx, span), TY_I64)
+        (
+            self.emit_inline(
+                OpCode::SliceGet,
+                UnwindTier::BoundedAbort,
+                MultGrade::Unrestricted,
+                NodeFlags::EMPTY,
+                [base.raw(), idx.raw(), 0],
+                elem_ty,
+                span,
+            ),
+            elem_ty,
+        )
     }
 
     pub(super) fn lower_range_expr(&mut self, node: &CstNode) -> (NodeId, TypeId) {
@@ -995,21 +1452,77 @@ impl<'m, 's> FnLowerer<'m, 's> {
         &mut self,
         pat: &CstNode,
         scrut_val: NodeId,
+        scrut_ty: TypeId,
+        is_enum_payload: bool,
+        variant_name: Option<&str>,
+        fail_blk: Option<BlockId>,
         mut acc: Option<NodeId>,
         span: DebugSpan,
     ) -> Option<NodeId> {
+        let enum_fields: Option<Vec<(Option<String>, TypeId)>> = if is_enum_payload {
+            variant_name.and_then(|vn| {
+                self.module_lowerer
+                    .variant_payloads
+                    .get(&(scrut_ty, vn.to_string()))
+                    .map(|(_, fs)| fs.clone())
+            })
+        } else {
+            None
+        };
+        let struct_fields = (!is_enum_payload)
+            .then(|| {
+                self.module_lowerer
+                    .module
+                    .fields_of(scrut_ty)
+                    .map(<[(String, TypeId)]>::to_vec)
+            })
+            .flatten();
         for (idx, sub_pat) in pat
             .child_nodes()
             .filter(|c| c.kind().is_pattern())
             .enumerate()
         {
+            let mut slot_idx = idx;
+            if sub_pat.kind() == SyntaxKind::FieldPat
+                && let Some(fname) = first_lower_ident_token(sub_pat).map(CstToken::text)
+            {
+                if let Some(ref efs) = enum_fields
+                    && let Some(pos) = efs
+                        .iter()
+                        .position(|(opt_n, _)| opt_n.as_deref() == Some(fname))
+                {
+                    slot_idx = pos;
+                } else if let Some(ref sfs) = struct_fields
+                    && let Some(pos) = sfs.iter().position(|(n, _)| n == fname)
+                {
+                    slot_idx = pos;
+                }
+            }
+            let sub_ty = if is_enum_payload {
+                enum_fields
+                    .as_ref()
+                    .and_then(|fs| fs.get(slot_idx))
+                    .map_or(TY_I64, |&(_, t)| t)
+            } else {
+                struct_fields
+                    .as_ref()
+                    .and_then(|fs| fs.get(slot_idx))
+                    .map_or(TY_I64, |&(_, t)| t)
+            };
+            let proj_op = if is_enum_payload {
+                OpCode::EnumPayload
+            } else {
+                OpCode::StructProj
+            };
             let sub_val = self.emit_pure(
-                OpCode::StructProj,
-                [scrut_val.raw(), u32::try_from(idx).unwrap_or(0), 0],
-                TY_I64,
+                proj_op,
+                [scrut_val.raw(), u32::try_from(slot_idx).unwrap_or(0), 0],
+                sub_ty,
                 span,
             );
-            if let Some(sub_cond) = self.lower_pattern_test(sub_pat, sub_val, TY_I64, span) {
+            if let Some(sub_cond) =
+                self.lower_pattern_test_with_fail(sub_pat, sub_val, sub_ty, fail_blk, span)
+            {
                 acc = Some(match acc {
                     Some(prev) => self.emit_pure(
                         OpCode::BitAnd,
@@ -1029,6 +1542,17 @@ impl<'m, 's> FnLowerer<'m, 's> {
         pat: &CstNode,
         scrut_val: NodeId,
         scrut_ty: TypeId,
+        span: DebugSpan,
+    ) -> Option<NodeId> {
+        self.lower_pattern_test_with_fail(pat, scrut_val, scrut_ty, None, span)
+    }
+
+    pub(super) fn lower_pattern_test_with_fail(
+        &mut self,
+        pat: &CstNode,
+        scrut_val: NodeId,
+        scrut_ty: TypeId,
+        fail_blk: Option<BlockId>,
         span: DebugSpan,
     ) -> Option<NodeId> {
         match pat.kind() {
@@ -1054,10 +1578,13 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 let upper_toks: Vec<&CstToken> = direct_tokens(pat)
                     .filter(|t| t.kind() == SyntaxKind::UpperIdent)
                     .collect();
+                let mut resolved_sum_ty = (scrut_ty != TY_UNIT).then_some(scrut_ty);
+                let mut resolved_vname: Option<String> = None;
                 let tag = upper_toks
                     .last()
                     .and_then(|vtok| {
                         let vname = vtok.text();
+                        resolved_vname = Some(vname.to_string());
                         let explicit_ty = if upper_toks.len() >= 2 {
                             self.module_lowerer
                                 .type_by_name
@@ -1066,27 +1593,78 @@ impl<'m, 's> FnLowerer<'m, 's> {
                         } else {
                             None
                         };
-                        let target_ty = explicit_ty.or((scrut_ty != TY_UNIT).then_some(scrut_ty));
-                        target_ty
-                            .and_then(|ety| {
-                                self.module_lowerer
-                                    .qualified_variant_tags
-                                    .get(&(ety, vname.to_string()))
-                                    .copied()
-                            })
-                            .or_else(|| {
-                                self.module_lowerer.variant_tags.get(vname).map(|&(t, _)| t)
-                            })
+                        let target_ty = explicit_ty.or(resolved_sum_ty);
+                        if let Some(ety) = target_ty
+                            && let Some(&t) = self
+                                .module_lowerer
+                                .qualified_variant_tags
+                                .get(&(ety, vname.to_string()))
+                        {
+                            resolved_sum_ty = Some(ety);
+                            Some(t)
+                        } else if let Some(&(t, ety)) = self.module_lowerer.variant_tags.get(vname)
+                        {
+                            resolved_sum_ty = Some(ety);
+                            Some(t)
+                        } else {
+                            None
+                        }
                     })
                     .unwrap_or(0);
+                let has_subpats = pat.child_nodes().any(|c| c.kind().is_pattern());
+                let eff_enum_ty = resolved_sum_ty.unwrap_or(scrut_ty);
+                let is_payload_enum = self
+                    .module_lowerer
+                    .payload_enum_types
+                    .contains(&eff_enum_ty)
+                    || self
+                        .module_lowerer
+                        .module
+                        .enum_variant_payloads_of(eff_enum_ty, tag)
+                        .is_some_and(|fs| !fs.is_empty())
+                    || has_subpats;
+                let cmp_lhs = if is_payload_enum {
+                    self.emit_pure(OpCode::EnumTag, [scrut_val.raw(), 0, 0], TY_I64, span)
+                } else {
+                    scrut_val
+                };
                 let tag_const = self.emit_const_int(i64::from(tag), span);
-                let cond = self.emit_cmp(OpCode::ICmp, scrut_val, tag_const, CmpPred::Eq, span);
-                self.lower_sub_patterns(pat, scrut_val, Some(cond), span)
+                let cond = self.emit_cmp(OpCode::ICmp, cmp_lhs, tag_const, CmpPred::Eq, span);
+                if !has_subpats {
+                    return Some(cond);
+                }
+                if let Some(fblk) = fail_blk {
+                    let matched_blk = self.cfg.new_block();
+                    self.emit_branch(cond, matched_blk, fblk, span);
+                    self.cfg.switch_to_block(matched_blk);
+                    return self.lower_sub_patterns(
+                        pat,
+                        scrut_val,
+                        eff_enum_ty,
+                        is_payload_enum,
+                        resolved_vname.as_deref(),
+                        fail_blk,
+                        None,
+                        span,
+                    );
+                }
+                self.lower_sub_patterns(
+                    pat,
+                    scrut_val,
+                    eff_enum_ty,
+                    is_payload_enum,
+                    resolved_vname.as_deref(),
+                    fail_blk,
+                    Some(cond),
+                    span,
+                )
             }
-            SyntaxKind::TuplePat => self.lower_sub_patterns(pat, scrut_val, None, span),
+            SyntaxKind::TuplePat => {
+                self.lower_sub_patterns(pat, scrut_val, scrut_ty, false, None, fail_blk, None, span)
+            }
             SyntaxKind::FieldPat => {
                 if let Some(sub_pat) = pat.child_nodes().find(|c| c.kind().is_pattern()) {
-                    self.lower_pattern_test(sub_pat, scrut_val, scrut_ty, span)
+                    self.lower_pattern_test_with_fail(sub_pat, scrut_val, scrut_ty, fail_blk, span)
                 } else {
                     if let Some(tok) = first_lower_ident_token(pat) {
                         self.bind_local(tok.text().to_string(), scrut_val, scrut_ty, span);
@@ -1120,10 +1698,29 @@ impl<'m, 's> FnLowerer<'m, 's> {
                 (None, arm_exprs.last().copied())
             };
 
+            let arm_pats: Vec<&CstNode> = arm
+                .child_nodes()
+                .filter(|c| c.kind().is_pattern())
+                .collect();
+            let pre_fail_blk = arm_pats
+                .iter()
+                .any(|p| {
+                    p.kind() == SyntaxKind::CtorPat
+                        && p.child_nodes().any(|c| c.kind().is_pattern())
+                })
+                .then(|| self.cfg.new_block());
+
             self.scopes.push(BTreeMap::new());
             let mut pat_cond: Option<NodeId> = None;
-            for pat in arm.child_nodes().filter(|c| c.kind().is_pattern()) {
-                match self.lower_pattern_test(pat, scrut_val, scrut_ty, arm_span) {
+            let pass_fail = if arm_pats.len() == 1 {
+                pre_fail_blk
+            } else {
+                None
+            };
+            for pat in arm_pats {
+                match self
+                    .lower_pattern_test_with_fail(pat, scrut_val, scrut_ty, pass_fail, arm_span)
+                {
                     None => {
                         pat_cond = None;
                         break;
@@ -1145,9 +1742,9 @@ impl<'m, 's> FnLowerer<'m, 's> {
 
             let next_test_blk = if pat_cond.is_none() && guard_node.is_none() {
                 self.emit_jump(arm_body_blk, arm_span);
-                None
+                pre_fail_blk
             } else {
-                let next_blk = self.cfg.new_block();
+                let next_blk = pre_fail_blk.unwrap_or_else(|| self.cfg.new_block());
                 if let Some(pcond) = pat_cond {
                     let pass_blk = if guard_node.is_some() {
                         self.cfg.new_block()

@@ -1,0 +1,119 @@
+/// std.data.hold — Linear HoldLease<Q> scarcity conservation and reservation pool
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+/// Linear reservation lease tying allocated quantity `Q` to `pool_id` until `expires_ms`.
+type HoldLease<Q> {
+  lease_id: Int
+  quantity: Q
+  units: Int
+  pool_id: Int
+  expires_ms: Int
+  committed: Bool
+} by Linear
+
+/// Double-entry scarcity reservation pool conserving `available + reserved + committed_total`.
+type ScarcityPool {
+  pool_id: Int
+  available: Int
+  reserved: Int
+  committed_total: Int
+  epoch: Int
+}
+
+/// Scarcity reservation and settlement outcome bundling updated pool state and lease token.
+type HoldAcquisition<Q> {
+  pool: ScarcityPool
+  lease: HoldLease<Q>
+}
+
+/// Capability port for atomic hold allocation, commit, and release transitions.
+port HoldPort<Q> {
+  /// Port operation `pool_total`.
+  fn pool_total(pool: ScarcityPool) -> Int
+  /// Port operation `hold_is_active`.
+  fn hold_is_active(lease: HoldLease<Q>, now_ms: Int) -> Bool
+}
+
+/// Initializes a scarcity pool with zero reserved/committed units and verified positive stock.
+fn pool_new(pool_id: Int, initial_available: Int) -> ScarcityPool {
+  always pos_pool_id: pool_id > 0
+  always non_neg_avail: initial_available >= 0
+  bind pool = ScarcityPool {
+    pool_id: pool_id,
+    available: initial_available,
+    reserved: 0,
+    committed_total: 0,
+    epoch: 1
+  }
+  keep zero_reserved: pool.reserved == 0
+  pool
+}
+
+/// Returns total conserved units across available, reserved, and committed buckets.
+fn pool_total(pool: ScarcityPool) -> Int {
+  pool.available + pool.reserved + pool.committed_total
+}
+
+/// Returns true iff `lease` is uncommitted and strictly prior to `expires_ms`.
+fn hold_is_active<Q>(lease: HoldLease<Q>, now_ms: Int) -> Bool {
+  !lease.committed && now_ms < lease.expires_ms
+}
+
+/// Reserves `units` from `pool.available` into a linear `HoldLease<Q>`, preserving total stock.
+fn acquire_hold<Q>(pool: ScarcityPool, lease_id: Int, quantity: Q, units: Int, expires_ms: Int) -> HoldAcquisition<Q> {
+  always positive_units: units > 0
+  always enough_stock: pool.available >= units
+  bind next_pool = ScarcityPool {
+    pool_id: pool.pool_id,
+    available: pool.available - units,
+    reserved: pool.reserved + units,
+    committed_total: pool.committed_total,
+    epoch: pool.epoch + 1
+  }
+  bind lease = HoldLease {
+    lease_id: lease_id,
+    quantity: quantity,
+    units: units,
+    pool_id: pool.pool_id,
+    expires_ms: expires_ms,
+    committed: false
+  }
+  keep stock_conserved: pool_total(next_pool) == pool_total(pool)
+  HoldAcquisition {
+    pool: next_pool,
+    lease: lease
+  }
+}
+
+/// Settles an active `HoldLease<Q>` from `reserved` into `committed_total`.
+fn commit_hold<Q>(pool: ScarcityPool, lease: HoldLease<Q>) -> ScarcityPool {
+  always same_pool: lease.pool_id == pool.pool_id
+  always sufficient_reserved: pool.reserved >= lease.units
+  never already_committed: lease.committed
+  bind next_pool = ScarcityPool {
+    pool_id: pool.pool_id,
+    available: pool.available,
+    reserved: pool.reserved - lease.units,
+    committed_total: pool.committed_total + lease.units,
+    epoch: pool.epoch + 1
+  }
+  keep commit_conserved: pool_total(next_pool) == pool_total(pool)
+  next_pool
+}
+
+/// Releases an uncommitted `HoldLease<Q>` from `reserved` back into `available`.
+fn release_hold<Q>(pool: ScarcityPool, lease: HoldLease<Q>) -> ScarcityPool {
+  always same_pool: lease.pool_id == pool.pool_id
+  always sufficient_reserved: pool.reserved >= lease.units
+  never commit_then_release: lease.committed
+  bind next_pool = ScarcityPool {
+    pool_id: pool.pool_id,
+    available: pool.available + lease.units,
+    reserved: pool.reserved - lease.units,
+    committed_total: pool.committed_total,
+    epoch: pool.epoch + 1
+  }
+  keep release_conserved: pool_total(next_pool) == pool_total(pool)
+  next_pool
+}

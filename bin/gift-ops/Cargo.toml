@@ -9,6 +9,10 @@ description = "Gift operations, packaging, supply-chain, and resilience CLI"
 [dependencies]
 gift-ir = { path = "../../crates/gift-ir" }
 gift-ops-core = { path = "../../crates/gift-ops-core" }
+gift-syntax = { path = "../../crates/gift-syntax" }
+gift-typeck = { path = "../../crates/gift-typeck" }
+gift-codegen = { path = "../../crates/gift-codegen" }
+gift-runtime = { path = "../../crates/gift-runtime" }
 
 [lints]
 workspace = true

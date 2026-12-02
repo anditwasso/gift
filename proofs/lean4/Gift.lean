@@ -10,5 +10,6 @@ import Gift.Integration
 import Gift.Security.Gift69_CapabilityAndTimeTravel
 import Gift.V1
 import Gift.Refinement.BackendBisimulation
+import Gift.Refinement.Gfc3L3Refinement
 import Gift.Refinement.Gfc3WireRefinement
 import Gift.Refinement.TcbRustEquivalence

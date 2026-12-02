@@ -80,9 +80,9 @@ EXPECTED_ASSET_COUNTS: Tuple[Tuple[str, Optional[str], int], ...] = (
     ("examples/v1_showcase", ".gift", 7),
     ("examples/product_showcase", ".gift", 10),
     ("examples/langsec_http1_framer", ".gift", 1),
-    ("std", ".gift", 58),
+    ("std", ".gift", 63),
     ("compiler", ".gift", 10),
-    ("proofs/lean4", ".lean", 96),
+    ("proofs/lean4", ".lean", 97),
 )
 
 REQUIRED_ASSET_FILES: Tuple[str, ...] = (

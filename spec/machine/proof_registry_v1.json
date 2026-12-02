@@ -4,9 +4,9 @@
   "machine_verified_lake_build": true,
   "machine_verified_axiom_check": {
     "status": "PASS",
-    "audited_declarations": 26731,
-    "audited_modules": 83,
-    "audited_gift_modules": 82,
+    "audited_declarations": 28601,
+    "audited_modules": 88,
+    "audited_gift_modules": 87,
     "audited_extra_modules": [
       "Audit.GoldenVectors"
     ],
@@ -35,20 +35,20 @@
     "sorry": 0
   },
   "l2_refinement_summary": {
-    "modules": 3,
-    "theorems": 33,
+    "modules": 4,
+    "theorems": 47,
     "sorry": 0
   },
-  "total_modules_indexed": 96,
-  "total_theorems_indexed": 1775,
+  "total_modules_indexed": 97,
+  "total_theorems_indexed": 1789,
   "modules": [
     {
       "path": "Audit/AxiomCheck.lean",
       "origin": "repo_94d27b90",
-      "lines": 221,
+      "lines": 230,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "c402797e7040c66438f47cca37c5fd05308d700045347d3838d76410c20a6043",
+      "sha256": "22fbf41162b2334e212de362e58032a9732e360346db92efe49c96d39f6a7518",
       "patched_on_fusion": true,
       "fusion_patch_note": "Tightened minCheckedDeclarations=24500, minGiftModules=83, added requiredV1Modules (11 Gift.V1.*), audited Audit.GoldenVectors, updated #print axioms."
     },
@@ -65,10 +65,10 @@
     {
       "path": "Gift.lean",
       "origin": "repo_94d27b90",
-      "lines": 11,
+      "lines": 15,
       "theorems": 0,
       "sorry": 0,
-      "sha256": "2ad10b937f7441c596a08e03a35e6d6fcd3a577323ddbcd89dfd3ab7768254d0",
+      "sha256": "534547d39b5a27767515a094a38cc0a13226ef5b5383719c39f44e0c3635a5c2",
       "patched_on_fusion": true,
       "fusion_patch_note": "Added `import Gift.V1` to unify Clean Spec v1.0 formalizations into the root library."
     },
@@ -444,11 +444,19 @@
     },
     {
       "path": "Gift/Refinement/BackendBisimulation.lean",
-      "origin": "wave25_l2_refinement",
-      "lines": 248,
+      "origin": "v03_l3_refinement",
+      "lines": 1001,
+      "theorems": 14,
+      "sorry": 0,
+      "sha256": "c0b1f36a6902a211298e25b34232d757c3692095f054f752bc415ea2956eaa08"
+    },
+    {
+      "path": "Gift/Refinement/Gfc3L3Refinement.lean",
+      "origin": "v03_l3_refinement",
+      "lines": 485,
       "theorems": 9,
       "sorry": 0,
-      "sha256": "a74bce08e95f9bc52171f73630690c9bd1fad5c836c474d5d9e3fca100856e0f"
+      "sha256": "415f729f553cf8449cf008ccfff9304d8716fdf3e73a90ae411708adea6e07f6"
     },
     {
       "path": "Gift/Refinement/Gfc3WireRefinement.lean",

@@ -1184,11 +1184,21 @@ fn visit_operands(arena: &UpqFunctionArena, node: &UpqNode, mut visit: impl FnMu
         }
         TupleNew | StructNew | ArrayNew | ClosureNew | EnumNew => {
             if enc == OperandEnc::ExtSlice {
-                for &slot in arena.ext_slice(node.a, node.b).into_iter().flatten() {
+                let slice = if op == EnumNew {
+                    arena.ext_slice(node.b, node.c)
+                } else {
+                    arena.ext_slice(node.a, node.b)
+                };
+                for &slot in slice.into_iter().flatten() {
                     emit(slot);
                 }
             } else if op == EnumNew {
                 emit(node.b);
+                emit(node.c);
+            } else if op == ArrayNew {
+                emit(node.a);
+                emit(node.b);
+                emit(node.c);
             } else {
                 if node.b != 0 || node.c != 0 {
                     emit(node.b);

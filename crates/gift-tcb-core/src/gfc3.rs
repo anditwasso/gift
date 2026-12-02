@@ -1663,7 +1663,11 @@ impl State {
 /// Returns a [`Gfc3Error`] if header parsing, digest commitment, fuel quota, term/clause
 /// well-formedness, step verification, empty-clause derivation, or anti-tautology checks fail.
 pub fn verify_gfc3(input: &[u8], artifact_sha256: &[u8; 32]) -> Result<Gfc3Verdict, Gfc3Error> {
-    verify_gfc3_with_ext(input, artifact_sha256, &[])
+    crate::gfc3_kernel::verify_gfc3_core(
+        input,
+        artifact_sha256,
+        crate::gfc3_kernel::ExtSlotDispatch::DenyAll,
+    )
 }
 
 /// Verifies a `GFC3-v1 Raw` proof with optional `ABI-S3` extension checkers injected.

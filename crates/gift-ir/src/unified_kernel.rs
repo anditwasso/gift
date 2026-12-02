@@ -464,13 +464,14 @@ pub fn node_operand_ids(arena: &UpqFunctionArena, node: &UpqNode, out: &mut Vec<
 
         O::EnumNew => {
             if enc == OperandEnc::ExtSlice {
-                if let Some(slice) = arena.ext_slice(node.a, node.b) {
+                if let Some(slice) = arena.ext_slice(node.b, node.c) {
                     for &slot in slice {
                         push_valid_operand(out, slot);
                     }
                 }
             } else {
                 push_valid_operand(out, node.b);
+                push_valid_operand(out, node.c);
             }
         }
     }

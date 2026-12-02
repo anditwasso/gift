@@ -252,8 +252,12 @@ const REMAP_INLINE1_OPS: &[OpCode] = &[
     OpCode::Assert,
     OpCode::Assume,
     OpCode::Load,
+    OpCode::FieldAddr,
+    OpCode::EnumTag,
+    OpCode::EnumPayload,
     OpCode::SliceLen,
     OpCode::StructProj,
+    OpCode::TupleProj,
 ];
 
 const REMAP_INLINE2_OPS: &[OpCode] = &[
@@ -278,6 +282,8 @@ const REMAP_INLINE2_OPS: &[OpCode] = &[
     OpCode::ICmp,
     OpCode::FCmp,
     OpCode::Store,
+    OpCode::IndexAddr,
+    OpCode::SliceNew,
     OpCode::SliceGet,
 ];
 
@@ -446,7 +452,10 @@ struct PendingFn<'a> {
     has_explicit_ret: bool,
     zone: ZoneTag,
     node: &'a CstNode,
+    type_subst: BTreeMap<String, TypeId>,
 }
+
+const MAX_MONO_DEPTH: usize = 16;
 
 struct ModuleLowerer<'a> {
     src: &'a str,
@@ -455,6 +464,15 @@ struct ModuleLowerer<'a> {
     type_by_name: BTreeMap<String, TypeId>,
     variant_tags: BTreeMap<String, (u32, TypeId)>,
     qualified_variant_tags: BTreeMap<(TypeId, String), u32>,
+    payload_enum_types: BTreeSet<TypeId>,
+    variant_payloads: BTreeMap<(TypeId, String), (u32, Vec<(Option<String>, TypeId)>)>,
+    generic_type_decls: BTreeMap<String, (&'a CstNode, Vec<String>)>,
+    generic_variant_owners: BTreeMap<String, Vec<String>>,
+    mono_type_cache: BTreeMap<String, TypeId>,
+    generic_fn_decls: BTreeMap<String, (&'a CstNode, Vec<String>)>,
+    mono_fn_cache: BTreeMap<String, (u64, TypeId)>,
+    mono_fn_queue: Vec<PendingFn<'a>>,
+    mono_depth: usize,
     module_consts: BTreeMap<String, (Option<TypeId>, &'a CstNode)>,
     module_imports: Vec<String>,
     effect_by_name: BTreeMap<String, u32>,
@@ -477,6 +495,15 @@ impl<'a> ModuleLowerer<'a> {
                 .collect(),
             variant_tags: BTreeMap::new(),
             qualified_variant_tags: BTreeMap::new(),
+            payload_enum_types: BTreeSet::new(),
+            variant_payloads: BTreeMap::new(),
+            generic_type_decls: BTreeMap::new(),
+            generic_variant_owners: BTreeMap::new(),
+            mono_type_cache: BTreeMap::new(),
+            generic_fn_decls: BTreeMap::new(),
+            mono_fn_cache: BTreeMap::new(),
+            mono_fn_queue: Vec::new(),
+            mono_depth: 0,
             module_consts: BTreeMap::new(),
             module_imports: Vec::new(),
             effect_by_name: BTreeMap::new(),
@@ -489,6 +516,10 @@ impl<'a> ModuleLowerer<'a> {
     fn push_diag(&mut self, span: DebugSpan, msg: String) {
         self.diagnostics
             .push(Diagnostic::new(DiagCode::ETypAmbiguous, span, msg));
+    }
+
+    fn push_code_diag(&mut self, code: DiagCode, span: DebugSpan, msg: String) {
+        self.diagnostics.push(Diagnostic::new(code, span, msg));
     }
 
     fn intern_effect(&mut self, name: &str) -> u32 {
@@ -523,6 +554,7 @@ struct FnLowerer<'m, 's> {
     module_lowerer: &'m mut ModuleLowerer<'s>,
     fn_name: String,
     zone: ZoneTag,
+    type_subst: BTreeMap<String, TypeId>,
     cfg: CfgBuilder,
     scopes: Vec<BTreeMap<String, VarBinding>>,
     assigned_vars: BTreeSet<String>,
@@ -539,11 +571,13 @@ impl<'m, 's> FnLowerer<'m, 's> {
         fn_name: &str,
         zone: ZoneTag,
         assigned_vars: BTreeSet<String>,
+        type_subst: BTreeMap<String, TypeId>,
     ) -> Self {
         Self {
             module_lowerer,
             fn_name: fn_name.to_string(),
             zone,
+            type_subst,
             cfg: CfgBuilder::new(),
             scopes: vec![BTreeMap::new()],
             assigned_vars,
@@ -885,9 +919,10 @@ impl<'m, 's> FnLowerer<'m, 's> {
             SyntaxKind::KwTrue => (self.emit_const_bool(true, span), TY_BOOL),
             SyntaxKind::KwFalse => (self.emit_const_bool(false, span), TY_BOOL),
             SyntaxKind::StringLit => {
-                let r = tok.text_range();
+                let s = unescape_gift_string(tok.text());
+                let sym_id = self.module_lowerer.module.intern_str_lit(&s);
                 (
-                    self.emit_pure(OpCode::ConstSym, [r.start, r.len(), 0], TY_STR, span),
+                    self.emit_pure(OpCode::ConstSym, [sym_id, 0, 0], TY_STR, span),
                     TY_STR,
                 )
             }
@@ -931,10 +966,17 @@ fn remap_arena_node_ids(arena: &mut UpqFunctionArena, node_map: &[NodeId]) {
         } else if REMAP_INLINE2_OPS.contains(&op) {
             node.a = remap_node_raw(node.a, node_map);
             node.b = remap_node_raw(node.b, node_map);
-        } else if op == OpCode::Select {
+        } else if matches!(op, OpCode::Select | OpCode::CtSelect | OpCode::SliceSet) {
             node.a = remap_node_raw(node.a, node_map);
             node.b = remap_node_raw(node.b, node_map);
             node.c = remap_node_raw(node.c, node_map);
+        } else if op == OpCode::EnumNew {
+            if node.meta_decoded().operand_enc() == OperandEnc::ExtSlice && node.c > 0 {
+                ext_ranges.push((node.b, node.c, false));
+            } else {
+                node.b = remap_node_raw(node.b, node_map);
+                node.c = remap_node_raw(node.c, node_map);
+            }
         } else if op == OpCode::Call && node.c > 0 {
             ext_ranges.push((node.b, node.c, false));
         } else if REMAP_EXT_AGG_OPS.contains(&op) && node.b > 0 {
@@ -961,6 +1003,37 @@ fn remap_arena_node_ids(arena: &mut UpqFunctionArena, node_map: &[NodeId]) {
             }
         }
     }
+}
+
+fn unescape_gift_string(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let inner = if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    };
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('\\') => out.push('\\'),
+                Some('"') => out.push('"'),
+                Some('0') => out.push('\0'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn has_linear_keyword(ident: &str) -> bool {

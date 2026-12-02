@@ -48,3 +48,18 @@ fn parse_item(s: ParserState, tok_kind: I64) -> ParserState {
   keep monotonic_rev: next.revision == s.revision + 1
   next
 }
+
+/// Payload-carrying expression AST node for the Stage-1 LL(1) parser.
+type AstNode =
+  | AstLit(I64)
+  | AstBin { op: I64, lhs: I64, rhs: I64 }
+  | AstErr(I64)
+
+/// Evaluates or validates a Stage-1 parsed expression AST node.
+fn ast_eval_tag(n: AstNode) -> I64 {
+  match n {
+    AstNode.AstLit(v) -> v
+    AstNode.AstBin { op: o, lhs: l, rhs: r } -> when o == 1 { l + r } else { l * r }
+    AstNode.AstErr(c) -> -c
+  }
+}

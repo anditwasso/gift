@@ -1,0 +1,90 @@
+/// std.data.bitemporal — Parameterized Bitemporal<T> valid-time and transaction-time records
+/// Zone: ZoneA | Capability: None
+/// Clean Spec v1.0 (21-word surface, 0 legacy tokens)
+
+/// Bitemporal interval envelope tracking both valid-time `[valid_from_ms, valid_to_ms)`
+/// and immutable transaction-time `[tx_from_ms, tx_to_ms)`.
+type Bitemporal<T> {
+  payload: T
+  valid_from_ms: Int
+  valid_to_ms: Int
+  tx_from_ms: Int
+  tx_to_ms: Int
+  version: Int
+  active: Bool
+}
+
+/// Canonical split produced by restating an existing bitemporal interval at `restate_at_ms`.
+type BitemporalSplit<T> {
+  historical: Bitemporal<T>
+  current: Bitemporal<T>
+  restate_at_ms: Int
+}
+
+/// Storage and query port for bitemporal entities.
+port BitemporalPort<T> {
+  /// Port operation `bitemporal_visible`.
+  fn bitemporal_visible(rec: Bitemporal<T>, as_of_valid_ms: Int, as_of_tx_ms: Int) -> Bool
+  /// Port operation `bitemporal_is_valid`.
+  fn bitemporal_is_valid(rec: Bitemporal<T>) -> Bool
+}
+
+/// Constructs an active bitemporal record with monotonically ordered time intervals.
+fn bitemporal_new<T>(payload: T, valid_from_ms: Int, valid_to_ms: Int, tx_from_ms: Int, version: Int) -> Bitemporal<T> {
+  always ordered_valid: valid_from_ms <= valid_to_ms
+  always non_neg_tx: tx_from_ms >= 0
+  always pos_version: version >= 1
+  bind rec = Bitemporal {
+    payload: payload,
+    valid_from_ms: valid_from_ms,
+    valid_to_ms: valid_to_ms,
+    tx_from_ms: tx_from_ms,
+    tx_to_ms: 9223372036854775807,
+    version: version,
+    active: true
+  }
+  keep valid_window: rec.valid_from_ms <= rec.valid_to_ms
+  keep open_tx_window: rec.tx_from_ms <= rec.tx_to_ms
+  rec
+}
+
+/// Returns true iff both valid-time and transaction-time windows are well-formed.
+fn bitemporal_is_valid<T>(rec: Bitemporal<T>) -> Bool {
+  rec.valid_from_ms <= rec.valid_to_ms && rec.tx_from_ms <= rec.tx_to_ms && rec.version >= 1
+}
+
+/// Evaluates bitemporal point-in-time visibility at `(as_of_valid_ms, as_of_tx_ms)`.
+fn bitemporal_visible<T>(rec: Bitemporal<T>, as_of_valid_ms: Int, as_of_tx_ms: Int) -> Bool {
+  when rec.active {
+    as_of_valid_ms >= rec.valid_from_ms
+      && as_of_valid_ms < rec.valid_to_ms
+      && as_of_tx_ms >= rec.tx_from_ms
+      && as_of_tx_ms < rec.tx_to_ms
+  } else {
+    false
+  }
+}
+
+/// Closes an open bitemporal interval at `restate_at_ms` and opens successor version `next_payload`.
+fn bitemporal_restate<T>(prev: Bitemporal<T>, next_payload: T, restate_at_ms: Int) -> BitemporalSplit<T> {
+  always valid_cut: restate_at_ms >= prev.tx_from_ms
+  bind closed = Bitemporal {
+    ..prev,
+    tx_to_ms: restate_at_ms,
+    active: false
+  }
+  bind opened = Bitemporal {
+    payload: next_payload,
+    valid_from_ms: prev.valid_from_ms,
+    valid_to_ms: prev.valid_to_ms,
+    tx_from_ms: restate_at_ms,
+    tx_to_ms: 9223372036854775807,
+    version: prev.version + 1,
+    active: true
+  }
+  BitemporalSplit {
+    historical: closed,
+    current: opened,
+    restate_at_ms: restate_at_ms
+  }
+}

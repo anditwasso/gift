@@ -35,7 +35,21 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 
-NODE_BIN = "/usr/bin/node"
+def resolve_node_bin() -> str:
+    found = shutil.which("node")
+    if found:
+        return found
+    if Path("/usr/bin/node").is_file():
+        return "/usr/bin/node"
+    raise RuntimeError("Could not locate Node.js executable (`node`) on PATH or at /usr/bin/node")
+
+
+def exe_name(stem: str) -> str:
+    return f"{stem}.exe" if os.name == "nt" else stem
+
+
+def native_host_target() -> str:
+    return "pe64" if os.name == "nt" else "elf64"
 
 RUST0_RUNNER_SRC = """\
 fn main() {
@@ -106,23 +120,32 @@ def resolve_or_build_binaries(
     repo_root: Path,
     giftc_arg: Optional[str],
     verifier_arg: Optional[str],
+    ops_arg: Optional[str],
     target_dir: Path,
-) -> Tuple[Path, Path]:
+) -> Tuple[Path, Path, Path]:
     giftc = Path(giftc_arg) if giftc_arg else None
     verifier = Path(verifier_arg) if verifier_arg else None
+    gift_ops = Path(ops_arg) if ops_arg else None
 
     if giftc is None:
         for profile in ("debug", "release"):
-            cand = target_dir / profile / "giftc"
+            cand = target_dir / profile / exe_name("giftc")
             if cand.is_file() and os.access(cand, os.X_OK):
                 giftc = cand
                 break
 
     if verifier is None:
         for profile in ("debug", "release"):
-            cand = target_dir / profile / "gift-verifier"
+            cand = target_dir / profile / exe_name("gift-verifier")
             if cand.is_file() and os.access(cand, os.X_OK):
                 verifier = cand
+                break
+
+    if gift_ops is None:
+        for profile in ("debug", "release"):
+            cand = target_dir / profile / exe_name("gift-ops")
+            if cand.is_file() and os.access(cand, os.X_OK):
+                gift_ops = cand
                 break
 
     need_build = (
@@ -130,25 +153,30 @@ def resolve_or_build_binaries(
         or not giftc.is_file()
         or verifier is None
         or not verifier.is_file()
+        or gift_ops is None
+        or not gift_ops.is_file()
     )
     if need_build:
         env = os.environ.copy()
         env["CARGO_BUILD_JOBS"] = "1"
         env["CARGO_TARGET_DIR"] = str(target_dir)
         run_cmd(
-            ["cargo", "build", "--bin", "giftc", "--bin", "gift-verifier"],
+            ["cargo", "build", "--bin", "giftc", "--bin", "gift-verifier", "--bin", "gift-ops"],
             cwd=repo_root,
             env=env,
             check=True,
         )
         if giftc is None:
-            giftc = target_dir / "debug" / "giftc"
+            giftc = target_dir / "debug" / exe_name("giftc")
         if verifier is None:
-            verifier = target_dir / "debug" / "gift-verifier"
+            verifier = target_dir / "debug" / exe_name("gift-verifier")
+        if gift_ops is None:
+            gift_ops = target_dir / "debug" / exe_name("gift-ops")
 
     assert giftc is not None and giftc.is_file(), f"giftc not found: {giftc}"
     assert verifier is not None and verifier.is_file(), f"gift-verifier not found: {verifier}"
-    return giftc.resolve(), verifier.resolve()
+    assert gift_ops is not None and gift_ops.is_file(), f"gift-ops not found: {gift_ops}"
+    return giftc.resolve(), verifier.resolve(), gift_ops.resolve()
 
 
 def collect_compiler_gift_files(repo_root: Path) -> List[Path]:
@@ -176,6 +204,7 @@ def compile_pass(
     pass_dir.mkdir(parents=True, exist_ok=True)
 
     elf_path = pass_dir / "bootstrap_driver.elf64"
+    native_path = pass_dir / ("bootstrap_driver.exe" if native_host_target() == "pe64" else "bootstrap_driver.elf64")
     wasm_path = pass_dir / "bootstrap_driver.wasm"
     rust0_rs_path = pass_dir / "bootstrap_driver.rs"
     gfc3_path = pass_dir / "bootstrap_driver.gfc3"
@@ -205,12 +234,17 @@ def compile_pass(
     if "ACCEPTED" not in ver.stdout:
         raise RuntimeError(f"gift-verifier did not report ACCEPTED: {ver.stdout}")
 
-    # 2. Native ELF64
+    # 2. Native ELF64 (+ host PE64 on Windows)
     run_cmd(
         [str(giftc), "build", str(driver_src), "--target", "elf64", "-o", str(elf_path)],
         cwd=repo_root,
     )
     os.chmod(elf_path, 0o755)
+    if native_path != elf_path:
+        run_cmd(
+            [str(giftc), "build", str(driver_src), "--target", native_host_target(), "-o", str(native_path)],
+            cwd=repo_root,
+        )
 
     # 3. Wasm32
     run_cmd(
@@ -228,7 +262,7 @@ def compile_pass(
     if compile_rust0_bin:
         rlib_path = pass_dir / "libbootstrap_driver.rlib"
         runner_rs_path = pass_dir / "runner.rs"
-        rust0_bin_path = pass_dir / "bootstrap_driver_rust0"
+        rust0_bin_path = pass_dir / exe_name("bootstrap_driver_rust0")
         runner_rs_path.write_text(RUST0_RUNNER_SRC, encoding="utf-8")
 
         run_cmd(
@@ -271,18 +305,21 @@ def compile_pass(
 
     return {
         "elf64_path": str(elf_path),
+        "native_path": str(native_path),
         "wasm_path": str(wasm_path),
         "rust0_rs_path": str(rust0_rs_path),
         "rust0_bin_path": str(rust0_bin_path) if rust0_bin_path else None,
         "gfc3_path": str(gfc3_path),
         "sha256": {
             "elf64": sha256_file(elf_path),
+            native_host_target(): sha256_file(native_path),
             "wasm": sha256_file(wasm_path),
             "gfc3": sha256_file(gfc3_path),
             "rust0": sha256_file(rust0_rs_path),
         },
         "bytes": {
             "elf64": elf_path.stat().st_size,
+            native_host_target(): native_path.stat().st_size,
             "wasm": wasm_path.stat().st_size,
             "gfc3": gfc3_path.stat().st_size,
             "rust0": rust0_rs_path.stat().st_size,
@@ -297,13 +334,14 @@ def execute_targets(
     repo_root: Path,
     giftc: Path,
     driver_src: Path,
-    elf_path: Path,
+    native_path: Path,
     wasm_path: Path,
     rust0_bin_path: Path,
 ) -> Dict[str, int]:
-    # 1. Native ELF64
-    elf_proc = run_cmd([str(elf_path)], cwd=repo_root, check=False)
-    elf_exit = elf_proc.returncode
+    node_bin = resolve_node_bin()
+    # 1. Host native binary (PE64 on Windows, ELF64 on Linux)
+    native_proc = run_cmd([str(native_path)], cwd=repo_root, check=False)
+    native_exit = native_proc.returncode
 
     # 2. Rust-0 native binary
     rust0_proc = run_cmd([str(rust0_bin_path)], cwd=repo_root, check=False)
@@ -314,9 +352,9 @@ def execute_targets(
             f"Rust-0 stdout ({rust0_stdout_val}) != exit code ({rust0_exit})"
         )
 
-    # 3. Wasm32 via /usr/bin/node WebAssembly.instantiate
+    # 3. Wasm32 via Node.js WebAssembly.instantiate
     wasm_proc = run_cmd(
-        [NODE_BIN, "-e", WASM_RUNNER_JS, str(wasm_path)],
+        [node_bin, "-e", WASM_RUNNER_JS, str(wasm_path)],
         cwd=repo_root,
         check=True,
     )
@@ -330,7 +368,7 @@ def execute_targets(
     vm_val = int(m.group(1))
 
     return {
-        "elf64": elf_exit,
+        native_host_target(): native_exit,
         "rust0": rust0_exit,
         "wasm": wasm_val,
         "upqvm": vm_val,
@@ -345,6 +383,7 @@ def main() -> int:
     )
     parser.add_argument("--giftc", default=None, help="Path to giftc binary")
     parser.add_argument("--verifier", default=None, help="Path to gift-verifier binary")
+    parser.add_argument("--ops", default=None, help="Path to gift-ops binary")
     parser.add_argument(
         "--target-dir",
         default=default_target_dir,
@@ -362,8 +401,8 @@ def main() -> int:
     work_dir = Path(args.work_dir) if args.work_dir else (target_dir / "bootstrap_verify")
     driver_src = repo_root / "compiler" / "bootstrap_driver.gift"
 
-    giftc, verifier = resolve_or_build_binaries(
-        repo_root, args.giftc, args.verifier, target_dir
+    giftc, verifier, gift_ops = resolve_or_build_binaries(
+        repo_root, args.giftc, args.verifier, args.ops, target_dir
     )
 
     # Step 1: giftc check on all 10 compiler/**/*.gift files
@@ -390,12 +429,12 @@ def main() -> int:
         compile_rust0_bin=True,
     )
 
-    # Step 3: Stage-1 live execution across elf64, rust0, wasm, and UpqVm
+    # Step 3: Stage-1 live execution across native host binary, rust0, wasm, and UpqVm
     stage1_exec = execute_targets(
         repo_root=repo_root,
         giftc=giftc,
         driver_src=driver_src,
-        elf_path=Path(str(pass1["elf64_path"])),
+        native_path=Path(str(pass1["native_path"])),
         wasm_path=Path(str(pass1["wasm_path"])),
         rust0_bin_path=Path(str(pass1["rust0_bin_path"])),
     )
@@ -420,7 +459,8 @@ def main() -> int:
     p1_sha: Dict[str, str] = pass1["sha256"]  # type: ignore[assignment]
     p2_sha: Dict[str, str] = pass2["sha256"]  # type: ignore[assignment]
     repro_parity: Dict[str, bool] = {}
-    for artifact in ("elf64", "wasm", "gfc3", "rust0"):
+    artifacts = ("elf64", "wasm", "gfc3", "rust0") if native_host_target() == "elf64" else ("elf64", "pe64", "wasm", "gfc3", "rust0")
+    for artifact in artifacts:
         matched = p1_sha[artifact] == p2_sha[artifact]
         repro_parity[artifact] = matched
         if not matched:
@@ -430,33 +470,47 @@ def main() -> int:
                 f"  Pass 2: {p2_sha[artifact]}"
             )
 
-    # Also live-verify Pass 2 ELF64 and Wasm execution matches Stage-1 verdict
-    p2_elf_exit = run_cmd([str(pass2["elf64_path"])], cwd=repo_root, check=False).returncode
+    # Also live-verify Pass 2 native binary and Wasm execution matches Stage-1 verdict
+    node_bin = resolve_node_bin()
+    p2_native_exit = run_cmd([str(pass2["native_path"])], cwd=repo_root, check=False).returncode
     p2_wasm_val = int(
         run_cmd(
-            [NODE_BIN, "-e", WASM_RUNNER_JS, str(pass2["wasm_path"])],
+            [node_bin, "-e", WASM_RUNNER_JS, str(pass2["wasm_path"])],
             cwd=repo_root,
             check=True,
         ).stdout.strip()
     )
-    if p2_elf_exit != verdict or p2_wasm_val != verdict:
+    if p2_native_exit != verdict or p2_wasm_val != verdict:
         raise RuntimeError(
-            f"Stage-2 execution mismatch: elf64={p2_elf_exit}, wasm={p2_wasm_val}, expected={verdict}"
+            f"Stage-2 execution mismatch: {native_host_target()}={p2_native_exit}, wasm={p2_wasm_val}, expected={verdict}"
         )
+
+    # Step 5: Stage-2 -> Stage-3 6-Way Diverse Double-Compiling fixed point via `gift-ops ddc`
+    ddc_proc = run_cmd([str(gift_ops), "ddc"], cwd=repo_root, check=True)
+    if (
+        "BIT_EXACT_AGREEMENT" not in ddc_proc.stdout
+        or "stage2_stage3_fixed_point: true" not in ddc_proc.stdout
+    ):
+        raise RuntimeError(f"Stage-2 -> Stage-3 6-way DDC fixed-point check failed:\n{ddc_proc.stdout}")
+    m_vm = re.search(r"vm_exit:\s*(\d+)", ddc_proc.stdout)
+    if not m_vm or int(m_vm.group(1)) != verdict:
+        raise RuntimeError(f"gift-ops ddc vm_exit mismatch vs Stage-1 verdict {verdict}: {ddc_proc.stdout}")
 
     report = {
         "status": "PASS",
         "giftc": str(giftc),
         "verifier": str(verifier),
+        "gift_ops": str(gift_ops),
         "compiler_files_checked": len(check_results),
         "check_results": check_results,
         "stage1_verdict": verdict,
         "stage1_execution": stage1_exec,
-        "stage2_execution": {"elf64": p2_elf_exit, "wasm": p2_wasm_val},
+        "stage2_execution": {native_host_target(): p2_native_exit, "wasm": p2_wasm_val},
         "pass1_sha256": p1_sha,
         "pass2_sha256": p2_sha,
         "artifact_bytes": pass1["bytes"],
         "stage1_stage2_bit_exact": repro_parity,
+        "stage2_stage3_ddc_fixed_point": True,
         "gfc3_verifier": pass1["verifier_stdout"],
     }
 
@@ -464,26 +518,30 @@ def main() -> int:
         print(json.dumps(report, indent=2))
         return 0
 
-    print("=== Gift 3-Zone Self-Hosting Bootstrap Verification (Stage-1 / Stage-2) ===")
+    print("=== Gift 3-Zone Self-Hosting Bootstrap Verification (Stage-1 / Stage-2 / Stage-3 DDC) ===")
     print(f"giftc    : {giftc}")
     print(f"verifier : {verifier}")
-    print(f"\n[1/4] Frontend Check ({len(check_results)}/10 compiler/**/*.gift files):")
+    print(f"gift-ops : {gift_ops}")
+    print(f"\n[1/5] Frontend Check ({len(check_results)}/10 compiler/**/*.gift files):")
     for item in check_results:
         print(f"  PASS (exit={item['exit_code']}) {item['file']}")
-    print(f"\n[2/4] Wall 2 GFC3 Verification:")
+    print(f"\n[2/5] Wall 2 GFC3 Verification:")
     print(f"  {pass1['giftc_verify_stdout']}")
     print(f"  {pass1['verifier_stdout']}")
-    print(f"\n[3/4] Stage-1 Live Cross-Target Parity (verdict={verdict}):")
+    print(f"\n[3/5] Stage-1 Live Cross-Target Parity (verdict={verdict}):")
     for target, code in stage1_exec.items():
         print(f"  {target:<6} : exit/result = {code}")
-    print("  Parity : 100% IDENTICAL across elf64, rust0, wasm, and UpqVm")
-    print(f"\n[4/4] Stage-2 Deterministic Reproducibility (Pass 1 vs Pass 2 SHA-256):")
+    print(f"  Parity : 100% IDENTICAL across {native_host_target()}, rust0, wasm, and UpqVm")
+    print(f"\n[4/5] Stage-2 Deterministic Reproducibility (Pass 1 vs Pass 2 SHA-256):")
     p1_bytes: Dict[str, int] = pass1["bytes"]  # type: ignore[assignment]
-    for artifact in ("elf64", "wasm", "gfc3", "rust0"):
+    for artifact in artifacts:
         print(
             f"  {artifact:<6} ({p1_bytes[artifact]:>5} bytes) : {p1_sha[artifact]} [BIT-EXACT]"
         )
-    print(f"  Stage-2 live exec : elf64={p2_elf_exit}, wasm={p2_wasm_val} [MATCH]")
+    print(f"  Stage-2 live exec : {native_host_target()}={p2_native_exit}, wasm={p2_wasm_val} [MATCH]")
+    print(f"\n[5/5] Stage-2 -> Stage-3 6-Way Diverse Double-Compiling (`gift-ops ddc`):")
+    for line in ddc_proc.stdout.strip().splitlines():
+        print(f"  {line}")
     print("\nBOOTSTRAP VERIFICATION: 100% PASS")
     return 0
 
