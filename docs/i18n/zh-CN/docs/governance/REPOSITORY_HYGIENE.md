@@ -2,7 +2,7 @@
 
 # 仓库卫生收尾记录
 
-仓库从 `sec-platform/sec` 原地重命名为 [`sec-platform/gift`](https://github.com/sec-platform/gift)，保留 GitHub ID `1216913442`。收尾时仓库为私有，默认分支为 `main`。[GOVERNANCE.md](../../../../../GOVERNANCE.md) 定义本记录所适用的政策。
+仓库最初从 `sec-platform/sec` 原地重命名为 `sec-platform/gift`，随后通过组织改名迁移至 [`anditwasso/gift`](https://github.com/anditwasso/gift)，保留 GitHub ID `1216913442`。仓库现为公开状态，默认分支为 `main`，并配置了 `programming-language`、`systems-programming`、`compiler`、`formal-verification`、`design-by-contract`、`code-generation`、`webassembly`、`rust` Topics 与 `good first issue` 标签。[GOVERNANCE.md](../../../../../GOVERNANCE.md) 定义本记录所适用的政策。
 
 ## 保留的 Git 引用
 

@@ -2,7 +2,7 @@
 
 # Gift 商标与品牌使用策略
 
-本策略规范与 Gift 编程语言及编译器工具链（`https://github.com/sec-platform/gift`）相关的 **Gift** 名称、标识与徽标的使用。
+本策略规范与 Gift 编程语言及编译器工具链（`https://github.com/anditwasso/gift`）相关的 **Gift** 名称、标识与徽标的使用。
 
 ## 1. 目的及与著作权许可的分离
 
@@ -16,7 +16,7 @@ Gift 项目依据 Mozilla Public License, v. 2.0（[`LICENSE`](../../../LICENSE)
 
 - 与编程语言、编译器、验真器、形式化规范或软件开发工具链关联使用的文字商标 **“Gift”**。
 - 工具链标识符 **`giftc`** 以及包/组织命名空间 **`gift-lang`**。
-- 官方仓库（`https://github.com/sec-platform/gift`）发布的任何官方 Gift 徽标、文字徽标、图标或合规性徽章。
+- 官方仓库（`https://github.com/anditwasso/gift`）发布的任何官方 Gift 徽标、文字徽标、图标或合规性徽章。
 
 ## 3. 允许的使用方式（无需事先书面许可）
 
@@ -47,7 +47,7 @@ Gift 项目依据 Mozilla Public License, v. 2.0（[`LICENSE`](../../../LICENSE)
 
 ## 6. 许可申请、咨询与滥用举报
 
-如果你不确定某项拟议使用是否被允许、希望申请书面许可，或需要举报疑似滥用 Gift 标识的行为，请通过官方仓库（`https://github.com/sec-platform/gift`），经 [`MAINTAINERS.md`](MAINTAINERS.md) 与 [`.github/SUPPORT.md`](.github/SUPPORT.md) 列出的治理与支持渠道联系项目托管人。
+如果你不确定某项拟议使用是否被允许、希望申请书面许可，或需要举报疑似滥用 Gift 标识的行为，请通过官方仓库（`https://github.com/anditwasso/gift`），经 [`MAINTAINERS.md`](MAINTAINERS.md) 与 [`.github/SUPPORT.md`](.github/SUPPORT.md) 列出的治理与支持渠道联系项目托管人。
 
 ## 7. 策略更新
 

@@ -4,8 +4,8 @@
 
 - **Feature Name**: `<short_snake_case_identifier>`
 - **Start Date**: `YYYY-MM-DD`
-- **RFC PR**: `https://github.com/sec-platform/gift/pull/0000`
-- **Tracking Issue**: `https://github.com/sec-platform/gift/issues/0000`
+- **RFC PR**: `https://github.com/anditwasso/gift/pull/0000`
+- **Tracking Issue**: `https://github.com/anditwasso/gift/issues/0000`
 - **Status**: `Draft` (`Draft` | `FCP` | `Accepted` | `Implemented` | `Postponed` | `Rejected` | `Superseded`)
 - **Affected Surface(s)**: `<Clean Spec Grammar | Compiler IR | Wall 2 TCB | Lean 4 Proofs | CLI / LSP | Wire ABI | Governance>`
 - **Stability Tier**: `<Frozen | Experimental>` (per [`STABILITY.md`](../STABILITY.md))

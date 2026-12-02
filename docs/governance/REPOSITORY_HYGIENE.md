@@ -2,7 +2,7 @@
 
 # Repository hygiene closeout
 
-The repository was renamed in place from `sec-platform/sec` to [`sec-platform/gift`](https://github.com/sec-platform/gift) and retained GitHub ID `1216913442`. At that closeout, the repository was private and used `main` as its default branch. [GOVERNANCE.md](../../GOVERNANCE.md) owns the policies applied in this record.
+The repository was renamed in place from `sec-platform/sec` to `sec-platform/gift` and later moved via organization rename to [`anditwasso/gift`](https://github.com/anditwasso/gift), retaining GitHub ID `1216913442`. It is public, uses `main` as its default branch, and carries the `programming-language`, `systems-programming`, `compiler`, `formal-verification`, `design-by-contract`, `code-generation`, `webassembly`, and `rust` topics plus `good first issue`. [GOVERNANCE.md](../../GOVERNANCE.md) owns the policies applied in this record.
 
 ## Retained Git references
 

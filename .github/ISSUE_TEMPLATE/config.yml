@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Private vulnerability report
-    url: https://github.com/sec-platform/gift/security/advisories/new
+    url: https://github.com/anditwasso/gift/security/advisories/new
     about: Report a suspected vulnerability without disclosing it publicly.

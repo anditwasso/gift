@@ -6,7 +6,7 @@
 #
 # Environment overrides:
 #   GIFT_VERSION      Release tag (required for a prerelease or mirror; defaults to the latest GitHub release)
-#   GIFT_REPO         GitHub owner/repo (default: sec-platform/gift)
+#   GIFT_REPO         GitHub owner/repo (default: anditwasso/gift)
 #   GIFT_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
 #   GIFT_RELEASE_URL  Optional HTTPS base URL overriding GitHub Releases download path
 
@@ -28,7 +28,7 @@ cleanup() {
 }
 
 main() {
-    repo="${GIFT_REPO:-sec-platform/gift}"
+    repo="${GIFT_REPO:-anditwasso/gift}"
     validate_repo "$repo"
 
     version="${GIFT_VERSION:-}"

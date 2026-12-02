@@ -2,7 +2,7 @@
 
 # Gift Contributor License Agreement (ICLA & CCLA)
 
-Thank you for your interest in contributing to the **Gift** project ("Project", hosted at `https://github.com/sec-platform/gift`) maintained by **Jy Yang** and designated Project Maintainers ("Maintainer" or "We").
+Thank you for your interest in contributing to the **Gift** project ("Project", hosted at `https://github.com/anditwasso/gift`) maintained by **Jy Yang** and designated Project Maintainers ("Maintainer" or "We").
 
 To clarify the intellectual property rights granted with Contributions from any individual or entity—and to preserve clean compliance across Gift's layered MECE licensing architecture (`MPL-2.0`, `Apache-2.0 WITH LLVM-exception`, `Apache-2.0`, and `CC-BY-4.0` / `MIT-0`), safety-critical qualification kits, and optional commercial dual-licensing—every Contributor MUST accept either the **Individual Contributor License Agreement (ICLA)** (Section A) or, when contributing on behalf of an employer or organization, the **Corporate Contributor License Agreement (CCLA)** (Section B).
 

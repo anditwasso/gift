@@ -1,7 +1,7 @@
 Gift
 Copyright 2026 Jy Yang.
 
-This repository (https://github.com/sec-platform/gift) contains the Gift
+This repository (https://github.com/anditwasso/gift) contains the Gift
 compiler toolchain, Wall-2 independent verifier TCB, standard library,
 deterministic runtime, formal Lean 4 proof suite, normative specifications,
 and associated documentation.

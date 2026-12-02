@@ -41,8 +41,8 @@
       "zh_CN": "docs/i18n/zh-CN/.github/PULL_REQUEST_TEMPLATE.md"
     },
     ".github/SUPPORT.md": {
-      "mirror_sha256": "313090d927285df4fe6010bc8f0003e2e39f0ed45129c43d1410f723d91600da",
-      "source_sha256": "34ce56cfc60b66e76fa8ad2339577f83457c49c793c8ace271b05004606e764a",
+      "mirror_sha256": "2a95b06d16e1cc913a8ecf645a61562515efa7cf82cc5436ab939de683bb7eee",
+      "source_sha256": "da22ddfd68b327375ce031c2f40267138ccd9fc7967d9cad94b342b568ac4037",
       "zh_CN": "docs/i18n/zh-CN/.github/SUPPORT.md"
     },
     "AGENTS.md": {
@@ -66,8 +66,8 @@
       "zh_CN": "docs/i18n/zh-CN/CHANGELOG.md"
     },
     "CLA.md": {
-      "mirror_sha256": "d29315f36322ce12b91aeb064d231104865d50c14bd88108527822a83d546656",
-      "source_sha256": "0d00d3065442f74a20321d3bc91fe573825330dfd3f1019539118472e66d423f",
+      "mirror_sha256": "0c7cec49e31ff91c56d26fd8566bed983f8b086006b4c9f0835f003117d64af8",
+      "source_sha256": "9fe43aa91cd508ccec110bcdcee19fdf70a713625a43ba43d555d65312ca229f",
       "zh_CN": "docs/i18n/zh-CN/CLA.md"
     },
     "CONTRIBUTING.md": {
@@ -76,8 +76,8 @@
       "zh_CN": "docs/i18n/zh-CN/CONTRIBUTING.md"
     },
     "GOVERNANCE.md": {
-      "mirror_sha256": "79371439240ac6252efa08e79f343bafa068a127d26168034d8d9269a0178866",
-      "source_sha256": "45cc103aed80aafd9881981de5520995ae1d3f639be78de922717f3286d93b66",
+      "mirror_sha256": "52c09a041aabb03b7fc5763885cf7871ac502304b78a327d22736131ee5eb6e8",
+      "source_sha256": "b98d4681f76ecc9144cb48df5f96ab2cce73cf8610f6d3df0716993d7b3b67c4",
       "zh_CN": "docs/i18n/zh-CN/GOVERNANCE.md"
     },
     "MAINTAINERS.md": {
@@ -116,8 +116,8 @@
       "zh_CN": "docs/i18n/zh-CN/STABILITY.md"
     },
     "TRADEMARK.md": {
-      "mirror_sha256": "f71f80f152bb0a3688e3555e7c99ba0034f692594de6991da85d9e8cb0690ce9",
-      "source_sha256": "39f0ced4731d7cafc6fe8c7467f32d79fbc638a1442034c9ffd025f947235862",
+      "mirror_sha256": "24628a3bc51cbd72b262d1fe4c27d190e4f61ffb32f8e1c87808d1b44d03fe26",
+      "source_sha256": "e004ed763cad36d71037ed5e31a49e59708f6c187b5fa474d7646d862bd4c658",
       "zh_CN": "docs/i18n/zh-CN/TRADEMARK.md"
     },
     "TRUST_BOUNDARY.md": {
@@ -466,8 +466,8 @@
       "zh_CN": "docs/i18n/zh-CN/docs/governance/EXTRACTED_PRINCIPLES_AND_STANDARDS_SSOT.md"
     },
     "docs/governance/REPOSITORY_HYGIENE.md": {
-      "mirror_sha256": "881c9a720ff33e2a62af35c19c54e7ed17b6853df171350be63e49fe2df77110",
-      "source_sha256": "568f58a8cf0cc1ea184ef0e03354642ef79122738111c8620832a7a68baceebb",
+      "mirror_sha256": "ac16ef4d97cae31691ba18a0e40badc03bf0b094641cdf45b293768415a43237",
+      "source_sha256": "338d413e901066582bb9561dd303a29b90b8204a3e023e419cdae7fc29cce4e3",
       "zh_CN": "docs/i18n/zh-CN/docs/governance/REPOSITORY_HYGIENE.md"
     },
     "docs/governance/WORLD_STANDARD_ENGINEERING_RULES.md": {
@@ -626,8 +626,8 @@
       "zh_CN": "docs/i18n/zh-CN/proofs/lean4/README.md"
     },
     "rfcs/0000-template.md": {
-      "mirror_sha256": "0d7b0303531ae2b5a30a8fb196275f55ee525284cfd8af2659d62c27239ad745",
-      "source_sha256": "1100b82ef6a98d316aac44e441ee743ddb6e52945ef59bef0c00e0b98cbb5810",
+      "mirror_sha256": "f280c6f44e530c96c6676969cdd21883e93858cbe81f05d3bce5272d45a54c30",
+      "source_sha256": "f49342807d4a5ada6ab95dc84cdf7b2100294aec008e2636b00f26eac2b961c2",
       "zh_CN": "docs/i18n/zh-CN/rfcs/0000-template.md"
     },
     "rfcs/README.md": {

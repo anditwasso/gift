@@ -40,8 +40,9 @@ def verify(repo):
                 errors.append(f"{workflow.name}: action lacks a full SHA: {action}")
     stale = subprocess.run(
         ["git", "grep", "-l", "-F", "-e", "github.com/gift-lang/gift", "-e",
-         "@gift-lang/maintainers", "--", "GOVERNANCE.md", "MAINTAINERS.md",
-         "CONTRIBUTING.md", "NOTICE", "TRADEMARK.md", "CITATION.cff",
+         "github.com/sec-platform/gift", "-e", "@gift-lang/maintainers", "--",
+         "GOVERNANCE.md", "MAINTAINERS.md", "CONTRIBUTING.md", "CLA.md",
+         "NOTICE", "TRADEMARK.md", "CITATION.cff",
          ".github", "editors", "rfcs", "scripts/install.sh", "scripts/install.ps1",
          "docs/README.md", "docs/tutorials", "docs/guides", "docs/reference", "docs/concepts"],
         cwd=ROOT, text=True, capture_output=True,

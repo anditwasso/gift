@@ -2,7 +2,7 @@
 
 # Support & Feedback Policy
 
-Thank you for your interest in and use of **Gift** (repository: `https://github.com/sec-platform/gift`). To ensure clear and timely responses, please choose the appropriate channel for your question or report.
+Thank you for your interest in and use of **Gift** (repository: `https://github.com/anditwasso/gift`). To ensure clear and timely responses, please choose the appropriate channel for your question or report.
 
 ## 1. Security Vulnerability Reports
 

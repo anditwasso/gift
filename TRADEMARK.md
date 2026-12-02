@@ -2,7 +2,7 @@
 
 # Gift Trademark and Brand Usage Policy
 
-This policy governs the use of the **Gift** name, marks, and logos associated with the Gift programming language and compiler toolchain (`https://github.com/sec-platform/gift`).
+This policy governs the use of the **Gift** name, marks, and logos associated with the Gift programming language and compiler toolchain (`https://github.com/anditwasso/gift`).
 
 ## 1. Purpose and Separation from Copyright Licenses
 
@@ -16,7 +16,7 @@ This policy applies to the following marks ("Gift Marks"), whether registered or
 
 - The word mark **"Gift"** when used in connection with programming languages, compilers, verifiers, formal specifications, or software development toolchains.
 - The toolchain identifier **`giftc`** and the package/organization namespace **`gift-lang`**.
-- Any official Gift logos, wordmarks, icons, or conformance badges published in the official repository (`https://github.com/sec-platform/gift`).
+- Any official Gift logos, wordmarks, icons, or conformance badges published in the official repository (`https://github.com/anditwasso/gift`).
 
 ## 3. Permitted Uses (No Prior Written Permission Required)
 
@@ -47,7 +47,7 @@ Because Gift centers on deterministic compilation, frozen Clean Spec syntax, `#!
 
 ## 6. Permissions, Questions, and Reporting Misuse
 
-If you are unsure whether an intended use is permitted, wish to request written permission, or need to report suspected misuse of the Gift Marks, contact the project stewards via the official repository (`https://github.com/sec-platform/gift`) using the governance and support channels listed in [`MAINTAINERS.md`](./MAINTAINERS.md) and [`.github/SUPPORT.md`](./.github/SUPPORT.md).
+If you are unsure whether an intended use is permitted, wish to request written permission, or need to report suspected misuse of the Gift Marks, contact the project stewards via the official repository (`https://github.com/anditwasso/gift`) using the governance and support channels listed in [`MAINTAINERS.md`](./MAINTAINERS.md) and [`.github/SUPPORT.md`](./.github/SUPPORT.md).
 
 ## 7. Policy Updates
 

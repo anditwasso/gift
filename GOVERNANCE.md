@@ -2,7 +2,7 @@
 
 # Gift Project Governance
 
-This charter is the sole authoritative governance document for Gift. The project's private repository is [sec-platform/gift](https://github.com/sec-platform/gift). It governs project stewardship, decision-making, maintainer lifecycle, and repository ownership. The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are used as defined in RFC 2119 and RFC 8174.
+This charter is the sole authoritative governance document for Gift. The project's public repository is [anditwasso/gift](https://github.com/anditwasso/gift). It governs project stewardship, decision-making, maintainer lifecycle, and repository ownership. The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are used as defined in RFC 2119 and RFC 8174.
 
 ## 1. Scope and Unified Governance Authority
 
@@ -136,7 +136,7 @@ All repository knowledge is anchored to the **Dual-Core Executable Truth** (the 
 - `main` is the sole long-lived branch. Each remote topic branch MUST have a maintainer or an active pull request. Merge via pull request with exact-head CI evidence and resolve active review threads before merging. GitHub deletes merged topic branches automatically. Read the remote tip and all open PR head and base refs before deleting any other branch.
 - Published version tags MUST retain their original object IDs. An `archive/*` tag MUST identify a preserved source tip and its reason for retention. Re-read the tag from the remote and check its target before deleting a branch that uniquely reaches that history. The [repository closeout record](docs/governance/REPOSITORY_HYGIENE.md) records the retained references.
 - Use the [release procedure](docs/governance/REPOSITORY_HYGIENE.md#release-procedure) for canonical release tags and assets. Keep an existing tag and its publication status distinct. GitHub must confirm immutability before publishing a draft.
-- Keep the repository private. Account permissions, enabled workflows, and the active code scanning rule come from GitHub. The current plan limits mandatory branch protection and private scanning/attestation services. Report unavailable provider controls as unavailable and retain the evidence from repository checks.
+- Host the canonical repository under [anditwasso/gift](https://github.com/anditwasso/gift). Account permissions, enabled workflows, and the active code scanning rule come from GitHub. Report unavailable provider controls as unavailable and retain the evidence from repository checks.
 
 ### 6.2 Issues, reviews, and discussion
 

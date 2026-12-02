@@ -11,7 +11,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = $env:GIFT_VERSION,
-    [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'sec-platform/gift' }),
+    [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'anditwasso/gift' }),
     [string]$InstallDir = $(if ($env:GIFT_INSTALL_DIR) { $env:GIFT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'gift\bin' }),
     [string]$ReleaseUrl = $env:GIFT_RELEASE_URL
 )

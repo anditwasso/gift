@@ -2,7 +2,7 @@
 
 # Gift 项目治理宪章
 
-本宪章是 Gift 唯一权威的治理文档。项目私有仓库位于 [sec-platform/gift](https://github.com/sec-platform/gift)。本文档规范项目托管、决策机制、维护者生命周期与仓库归属权。文中关键字 **MUST**、**MUST NOT**、**SHOULD** 与 **MAY** 均按 RFC 2119 与 RFC 8174 解释。
+本宪章是 Gift 唯一权威的治理文档。项目公开仓库位于 [anditwasso/gift](https://github.com/anditwasso/gift)。本文档规范项目托管、决策机制、维护者生命周期与仓库归属权。文中关键字 **MUST**、**MUST NOT**、**SHOULD** 与 **MAY** 均按 RFC 2119 与 RFC 8174 解释。
 
 ## 1. 适用范围与统一治理权威
 
@@ -136,7 +136,7 @@ Gift 采用借鉴 Rust 与 CNCF 项目治理的分层共识寻求模型：
 - `main` 是唯一长期分支。每个远程主题分支 MUST 对应一名维护者或一个活跃 Pull Request。通过附带精确提交头（exact-head）CI 证据的 Pull Request 合入，并在合入前解决全部活跃评审讨论串。GitHub 会自动删除已合入的主题分支。删除其他任何分支前，须先读取远端尖端及所有未关闭 PR 的 head/base 引用。
 - 已发布的版本标签 MUST 保留原始对象 ID。`archive/*` 标签 MUST 标明保留的源提交尖端及保留理由。在删除唯一可达该历史的分支前，须重新从远端读取该标签并核对其目标。[仓库收尾记录](../../governance/REPOSITORY_HYGIENE.md) 记录所有保留引用。
 - 规范发布标签与资产须遵循[发布流程](../../governance/REPOSITORY_HYGIENE.md#release-procedure)。明确区分已存在标签与其发布状态；发布草稿前须由 GitHub 确认不可变性。
-- 保持仓库私有。账户权限、启用的工作流与生效的代码扫描规则由 GitHub 控制。当前方案对强制分支保护与私有扫描/鉴证服务存在限制；对不可用的平台控制项应如实报告为不可用，并保留仓库自身检查的证据。
+- 规范仓库托管于 [anditwasso/gift](https://github.com/anditwasso/gift)。账户权限、启用的工作流与生效的代码扫描规则由 GitHub 控制；对不可用的平台控制项应如实报告为不可用，并保留仓库自身检查的证据。
 
 ### 6.2 Issue、评审与讨论
 
