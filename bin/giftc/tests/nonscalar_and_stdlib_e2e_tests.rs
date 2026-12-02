@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
 // SPDX-License-Identifier: MPL-2.0
 
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use gift_codegen::aarch64::{A64TargetOs, compile_module_aarch64};
 use gift_codegen::cranelift_backend::{CraneliftTarget, compile_module_cranelift};
@@ -15,6 +16,9 @@ use gift_runtime::vm::UpqVm;
 use gift_syntax::lower::lower_source_file;
 use gift_syntax::{ModuleLoader, parse};
 use gift_typeck::driver::check_upq_module;
+
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 
 fn compile_gift_source(name: &str, src: &str) -> gift_ir::module::UpqModule {
     let parsed = parse(src);
@@ -43,17 +47,30 @@ fn compile_gift_source(name: &str, src: &str) -> gift_ir::module::UpqModule {
     lowered.module
 }
 
-fn run_wasm_via_node(tag: &str, wasm: &[u8]) -> Option<i64> {
-    let tmp =
-        std::env::temp_dir().join(format!("gift_test_wasm_{tag}_{}.wasm", std::process::id()));
-    std::fs::write(&tmp, wasm).ok()?;
-    let script = format!(
-        "const fs=require('fs');(async()=>{{const m=await WebAssembly.instantiate(fs.readFileSync({:?}));console.log(m.instance.exports.main().toString());}})().catch(e=>{{console.error(e);process.exit(1);}});",
-        tmp.to_string_lossy()
-    );
-    let out = Command::new("node").arg("-e").arg(script).output();
-    let _ = std::fs::remove_file(&tmp);
-    let out = out.ok()?;
+fn run_wasm_via_node(wasm: &[u8]) -> Option<i64> {
+    const SCRIPT: &str = r#"
+const fs = require("node:fs");
+WebAssembly.instantiate(fs.readFileSync(0)).then(({ instance }) => {
+    console.log(instance.exports.main().toString());
+}).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});
+"#;
+    let mut child = Command::new("node")
+        .args(["-e", SCRIPT])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    child
+        .stdin
+        .take()
+        .expect("Node stdin")
+        .write_all(wasm)
+        .expect("write Wasm fixture to Node");
+    let out = child.wait_with_output().expect("wait for Node");
     if !out.status.success() {
         panic!(
             "node wasm execution failed: {}",
@@ -112,7 +129,7 @@ fn main() -> Int {
 
     // 2. Wasm32 + live execution in Node
     let wasm = compile_module_wasm32(&module).expect("wasm32 compile");
-    if let Some(wasm_exit) = run_wasm_via_node("nonscalar", &wasm) {
+    if let Some(wasm_exit) = run_wasm_via_node(&wasm) {
         assert_eq!(wasm_exit, 38, "Wasm32 parity mismatch");
     }
 
@@ -135,11 +152,10 @@ fn main() -> Int {
     assert!(pe64.starts_with(b"MZ"));
     #[cfg(target_os = "windows")]
     {
-        let exe_path =
-            std::env::temp_dir().join(format!("gift_pe64_nonscalar_{}.exe", std::process::id()));
+        let dir = scratch::ScratchDir::new("nonscalar-pe64").expect("create PE64 test directory");
+        let exe_path = dir.join("nonscalar.exe");
         std::fs::write(&exe_path, &pe64).expect("write pe64");
         let status = Command::new(&exe_path).status().expect("run pe64 exe");
-        let _ = std::fs::remove_file(&exe_path);
         assert_eq!(
             status.code(),
             Some(38),
@@ -163,7 +179,7 @@ fn phase_a_five_stdlib_modules_compile_load_and_execute() {
         .parent()
         .and_then(Path::parent)
         .expect("repo root");
-    let loader = ModuleLoader::new();
+    let loader = ModuleLoader::new().with_std_dir(repo_root.join("std"));
 
     for mod_path in [
         "std/data/bitemporal.gift",
@@ -183,7 +199,8 @@ fn phase_a_five_stdlib_modules_compile_load_and_execute() {
     }
 
     // End-to-end executable driver importing all 5 Phase A stdlib modules!
-    let driver_path = repo_root.join("target/tmp_phase_a_driver.gift");
+    let dir = scratch::ScratchDir::new("phase-a").expect("create Phase A test directory");
+    let driver_path = dir.join("driver.gift");
     let driver_src = r#"
 bind std.data.bitemporal
 bind std.data.hold
@@ -222,13 +239,10 @@ fn main() -> Int {
     vis_score + pool_score + priv_score + t_off + merged.state
 }
 "#;
-    // Wait: let's test both single-module and ModuleLoader multi-file compilation cleanly!
-    let _ = std::fs::create_dir_all(driver_path.parent().expect("parent"));
     std::fs::write(&driver_path, driver_src).expect("write temp phase_a driver");
-    let loaded = loader.load_file(&driver_path);
-    let _ = std::fs::remove_file(&driver_path);
-    let program =
-        loaded.expect("ModuleLoader should resolve std.data.*, std.sys.privacy, std.math.tensor");
+    let program = loader
+        .load_file(&driver_path)
+        .expect("ModuleLoader should resolve std.data.*, std.sys.privacy, std.math.tensor");
     assert!(program.module_order.len() >= 6);
     let merged_mod = compile_gift_source("phase_a_merged", &program.merged_source);
     let expected = 10 + 15 + 42 + 9 + 8; // 84
@@ -240,17 +254,15 @@ fn main() -> Int {
         expected
     );
     let wasm = compile_module_wasm32(&merged_mod).expect("wasm32 phase_a");
-    if let Some(w) = run_wasm_via_node("phase_a", &wasm) {
+    if let Some(w) = run_wasm_via_node(&wasm) {
         assert_eq!(w, expected, "Wasm32 phase_a parity mismatch");
     }
     #[cfg(target_os = "windows")]
     {
         let pe64 = compile_upq_to_windows_pe64(&merged_mod).expect("PE64 phase_a");
-        let exe_path =
-            std::env::temp_dir().join(format!("gift_pe64_phase_a_{}.exe", std::process::id()));
+        let exe_path = dir.join("phase-a.exe");
         std::fs::write(&exe_path, &pe64).expect("write pe64");
         let status = Command::new(&exe_path).status().expect("run pe64");
-        let _ = std::fs::remove_file(&exe_path);
         assert_eq!(status.code(), Some(84), "PE64 phase_a parity mismatch");
     }
 }

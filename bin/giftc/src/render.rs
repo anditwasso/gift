@@ -4,10 +4,32 @@
 #![forbid(unsafe_code)]
 
 use gift_ir::diag::{DiagSeverity, Diagnostic};
+use std::borrow::Cow;
 
 use crate::FrontendOutput;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub(crate) fn escape_terminal_controls(text: &str) -> Cow<'_, str> {
+    if !text
+        .chars()
+        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+    {
+        return Cow::Borrowed(text);
+    }
+
+    let mut escaped = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' | '\t' => escaped.push(ch),
+            _ if ch.is_control() => escaped.extend(ch.escape_debug()),
+            _ => escaped.push(ch),
+        }
+    }
+    Cow::Owned(escaped)
+}
 
 #[cfg(not(feature = "industrial-cli"))]
 const HELP_TEXT: &str = "\

@@ -4,10 +4,11 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 
 const SMOKE_42: &str = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn giftc_bin() -> &'static str {
     env!("CARGO_BIN_EXE_giftc")
@@ -28,12 +29,8 @@ fn stderr_str(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-fn temp_dir(tag: &str) -> PathBuf {
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("giftc_cli_test_{tag}_{}_{seq}", std::process::id()));
-    fs::create_dir_all(&dir).expect("create temp test dir");
-    dir
+fn temp_dir(tag: &str) -> scratch::ScratchDir {
+    scratch::ScratchDir::new(tag).expect("create CLI test directory")
 }
 
 #[test]
@@ -105,7 +102,6 @@ fn build_target_validation_lists_all_supported_targets() {
     let src = dir.join("smoke.gift");
     fs::write(&src, SMOKE_42).expect("write smoke.gift");
     let out = run_giftc(&["build", src.to_str().unwrap(), "--target", "mips"]);
-    let _ = fs::remove_dir_all(&dir);
 
     assert!(!out.status.success());
     let err = stderr_str(&out);
@@ -154,8 +150,6 @@ fn run_executes_smoke_program_and_respects_capability_flags() {
         stderr_str(&out_caps)
     );
     assert!(stdout_str(&out_caps).contains("exit=42"));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -194,8 +188,6 @@ fn bindgen_parses_languages_and_emits_rust_2024() {
 
     let bad_lang = run_giftc(&["bindgen", "--lang", "cobol", src_str]);
     assert!(!bad_lang.status.success());
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -231,8 +223,6 @@ fn inspect_reports_pipeline_metrics_and_exports_causal_quadruple() {
     assert!(stdout_str(&exp).contains("exported"));
     let jsonl_text = fs::read_to_string(&jsonl).expect("read causal jsonl");
     assert!(jsonl_text.contains("gift.causal_quadruple.v1"));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -263,8 +253,6 @@ fn verify_produces_distinct_certificates_for_distinct_programs() {
     let bytes_a = fs::read(&cert_a).expect("read alpha.gfc3");
     let bytes_b = fs::read(&cert_b).expect("read beta.gfc3");
     assert_ne!(bytes_a, bytes_b);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -275,7 +263,7 @@ fn build_targets_emit_pe64_macho64_wasm_gftspan1_and_cranelift_exe() {
     let macho_out = dir.join("smoke.macho64");
     let wasm_out = dir.join("smoke.wasm");
     let span_out = dir.join("smoke.gftspan1");
-    let clif_out = dir.join(format!("smoke.cranelift{}", std::env::consts::EXE_SUFFIX));
+    let clif_out = dir.join(format!("smoke λ.cranelift{}", std::env::consts::EXE_SUFFIX));
     fs::write(&src, SMOKE_42).expect("write smoke.gift");
     let src_str = src.to_str().unwrap();
 
@@ -318,6 +306,7 @@ fn build_targets_emit_pe64_macho64_wasm_gftspan1_and_cranelift_exe() {
     let span_bytes = fs::read(&span_out).expect("read GFTSPAN1");
     assert!(span_bytes.starts_with(b"GFTSPAN1"));
 
+    fs::write(&clif_out, b"previous output").expect("write previous executable path");
     let clif = run_giftc(&[
         "build",
         src_str,
@@ -335,8 +324,6 @@ fn build_targets_emit_pe64_macho64_wasm_gftspan1_and_cranelift_exe() {
         .status()
         .expect("run the linked host executable");
     assert_eq!(clif_status.code(), Some(42));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -361,8 +348,6 @@ fn check_and_verify_support_llm_compact() {
         stderr_str(&verify_out)
     );
     assert!(stdout_str(&verify_out).starts_with("OK|verify|"));
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

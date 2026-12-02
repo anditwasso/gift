@@ -41,6 +41,8 @@ use gift_syntax::parse;
 use gift_typeck::driver::check_upq_module;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+// Default DDC and the sample publish receipt use the same source from the build checkout.
+const BOOTSTRAP_DRIVER_SOURCE: &str = include_str!("../../../compiler/bootstrap_driver.gift");
 
 const HELP_TEXT: &str = "\
 gift-ops - Gift operations, supply-chain, and resilience CLI
@@ -439,20 +441,6 @@ fn compile_checked_source(
     Ok(lowered.module)
 }
 
-fn locate_bootstrap_driver() -> Option<std::path::PathBuf> {
-    let mut cur = env::current_dir().ok()?;
-    loop {
-        let cand = cur.join("compiler").join("bootstrap_driver.gift");
-        if cand.is_file() {
-            return Some(cand);
-        }
-        if !cur.pop() {
-            break;
-        }
-    }
-    None
-}
-
 fn run_live_six_way_ddc_source(module_name: &str, src: &str) -> Result<LiveDdcReport, String> {
     // Stage-2 & Stage-3 independent clean-state compilations + reference VM evaluations.
     let m_stage2 = compile_checked_source(module_name, src)?;
@@ -569,16 +557,6 @@ fn run_six_way_ddc_with_digest(digest: [u8; 32]) -> DdcVerdict {
         output_digest: digest,
     });
     verify_six_way_ddc(&obs)
-}
-
-fn run_six_way_ddc_check() -> DdcVerdict {
-    if let Some(driver) = locate_bootstrap_driver()
-        && let Ok(src) = fs::read_to_string(&driver)
-        && let Ok(rep) = run_live_six_way_ddc_source("bootstrap_driver", &src)
-    {
-        return rep.verdict;
-    }
-    run_six_way_ddc_with_digest(sha256(b"gift-ddc-canonical-artifact-v0.3.0"))
 }
 
 const fn splitmix64(state: &mut u64) -> u64 {
@@ -755,29 +733,20 @@ fn run_ddc(rest: &[String]) -> Result<String, String> {
             });
         }
         verify_six_way_ddc(&obs)
-    } else if let Some(path) = file_arg {
-        if path.ends_with(".gift") {
-            let src =
-                fs::read_to_string(&path).map_err(|e| format!("failed to read `{path}`: {e}"))?;
-            let rep = run_live_six_way_ddc_source(&path, &src)?;
-            let _ = writeln!(
-                extra_details,
-                "stage2_stage3_fixed_point: {}\nvm_exit: {}",
-                rep.stage_fixed_point, rep.vm_exit
-            );
-            for (name, (d2, _)) in &rep.lane_digests {
-                let _ = writeln!(extra_details, "lane_{name}_sha256: {}", to_hex(d2));
-            }
-            rep.verdict
-        } else {
-            let bytes =
-                fs::read(&path).map_err(|e| format!("failed to read DDC file `{path}`: {e}"))?;
-            run_six_way_ddc_with_digest(sha256(&bytes))
-        }
-    } else if let Some(driver) = locate_bootstrap_driver() {
-        let src = fs::read_to_string(&driver)
-            .map_err(|e| format!("failed to read `{}`: {e}", driver.display()))?;
-        let rep = run_live_six_way_ddc_source("bootstrap_driver", &src)?;
+    } else if let Some(path) = file_arg.as_deref().filter(|path| !path.ends_with(".gift")) {
+        let bytes = fs::read(path).map_err(|e| format!("failed to read DDC file `{path}`: {e}"))?;
+        run_six_way_ddc_with_digest(sha256(&bytes))
+    } else {
+        let source = file_arg
+            .as_deref()
+            .map(|path| {
+                fs::read_to_string(path).map_err(|e| format!("failed to read `{path}`: {e}"))
+            })
+            .transpose()?;
+        let rep = run_live_six_way_ddc_source(
+            file_arg.as_deref().unwrap_or("bootstrap_driver"),
+            source.as_deref().unwrap_or(BOOTSTRAP_DRIVER_SOURCE),
+        )?;
         let _ = writeln!(
             extra_details,
             "stage2_stage3_fixed_point: {}\nvm_exit: {}",
@@ -787,8 +756,6 @@ fn run_ddc(rest: &[String]) -> Result<String, String> {
             let _ = writeln!(extra_details, "lane_{name}_sha256: {}", to_hex(d2));
         }
         rep.verdict
-    } else {
-        run_six_way_ddc_check()
     };
 
     match verdict {
@@ -820,10 +787,9 @@ fn run_publish(rest: &[String]) -> Result<String, String> {
     let resolved = resolve_default_workspace()?;
     let lock_digest = compute_gfcas2_lock_digest(&resolved);
     let sbom_digest = sha256(generate_spdx_json(&pkg_name, &resolved).as_bytes());
-    let ddc_ok = matches!(
-        run_six_way_ddc_check(),
-        DdcVerdict::BitExactAgreement { paths: 6, .. }
-    );
+    let ddc = run_live_six_way_ddc_source("bootstrap_driver", BOOTSTRAP_DRIVER_SOURCE)
+        .map(|report| report.verdict);
+    let ddc_ok = matches!(ddc, Ok(DdcVerdict::BitExactAgreement { paths: 6, .. }));
     let r = build_publish_receipt(
         &pkg_name,
         parse_semver(VERSION),

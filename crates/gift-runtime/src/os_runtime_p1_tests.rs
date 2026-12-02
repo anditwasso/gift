@@ -2,32 +2,17 @@
 //! Unit tests for `os_runtime` (part 1).
 
 use super::*;
+use crate::scratch;
 
-pub(super) struct TempSandbox {
-    dir: PathBuf,
-}
+pub(super) struct TempSandbox(scratch::ScratchDir);
 
 impl TempSandbox {
     pub(super) fn new(label: &str) -> Self {
-        let id = TMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "gift_os_runtime_{}_{}_{}",
-            label,
-            std::process::id(),
-            id
-        ));
-        fs::create_dir_all(&dir).expect("create temp sandbox dir");
-        Self { dir }
+        Self(scratch::ScratchDir::new(label).expect("create OS runtime test sandbox"))
     }
 
     pub(super) fn path(&self) -> &Path {
-        &self.dir
-    }
-}
-
-impl Drop for TempSandbox {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
+        self.0.path()
     }
 }
 

@@ -2,23 +2,13 @@
 //! Unit tests for `vm` (part 1).
 
 use super::*;
+use crate::scratch;
 use gift_ir::module::{CfgBuilder, IrFnSig, TY_BOOL, TY_I64, TY_UNIT};
 use gift_ir::span::DebugSpan;
 use gift_ir::upq::{MultGrade, NodeFlags, NodeMeta, UnwindTier, ZoneTag};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SANDBOX_TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-pub(super) fn temp_sandbox_dir(tag: &str) -> PathBuf {
-    let id = SANDBOX_TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "gift_runtime_host_test_{}_{}_{}",
-        tag,
-        std::process::id(),
-        id
-    ));
-    std::fs::create_dir_all(&dir).expect("create temp sandbox dir");
-    dir
+pub(super) fn temp_sandbox_dir(label: &str) -> scratch::ScratchDir {
+    scratch::ScratchDir::new(label).expect("create VM test sandbox")
 }
 
 fn meta(enc: OperandEnc) -> NodeMeta {

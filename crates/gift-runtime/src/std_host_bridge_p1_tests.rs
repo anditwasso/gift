@@ -2,37 +2,21 @@
 //! Unit tests for `std_host_bridge`.
 
 use super::*;
-use std::fs;
 use std::io::Write;
 use std::thread;
 
 use crate::os_runtime::{AuditDecision, OsEffectKind};
+use crate::scratch;
 
-static SANDBOX_SEQ: AtomicU64 = AtomicU64::new(1);
-
-pub(super) struct TempSandbox {
-    dir: PathBuf,
-}
+pub(super) struct TempSandbox(scratch::ScratchDir);
 
 impl TempSandbox {
     pub(super) fn new(label: &str) -> Self {
-        let seq = SANDBOX_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "gift_std_host_bridge_{label}_{}_{seq}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&dir).expect("create temp sandbox dir");
-        Self { dir }
+        Self(scratch::ScratchDir::new(label).expect("create host bridge test sandbox"))
     }
 
     pub(super) fn path(&self) -> &Path {
-        &self.dir
-    }
-}
-
-impl Drop for TempSandbox {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
+        self.0.path()
     }
 }
 

@@ -2,37 +2,18 @@
 //! Unit tests for `c_abi` (part 1).
 
 use super::*;
-use std::fs;
+use crate::scratch;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static TEST_SANDBOX_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-pub(super) struct TempSandbox {
-    dir: PathBuf,
-}
+pub(super) struct TempSandbox(scratch::ScratchDir);
 
 impl TempSandbox {
     pub(super) fn new(label: &str) -> Self {
-        let seq = TEST_SANDBOX_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "gift_c_abi_{}_{}_{}",
-            label,
-            std::process::id(),
-            seq
-        ));
-        fs::create_dir_all(&dir).expect("create temp sandbox dir");
-        Self { dir }
+        Self(scratch::ScratchDir::new(label).expect("create C ABI test sandbox"))
     }
 
     pub(super) fn path(&self) -> &Path {
-        &self.dir
-    }
-}
-
-impl Drop for TempSandbox {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
+        self.0.path()
     }
 }
 

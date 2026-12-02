@@ -28,6 +28,7 @@ use gift_verify::e2e_bridge::verify_module_contracts_and_emit_gfc3;
 use gift_verify::gfc3_emit::Gfc3Certificate;
 use std::env;
 use std::fs;
+use std::io::{self, IsTerminal};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -36,7 +37,7 @@ use crate::commands::{
     run_bindgen, run_check_or_verify, run_compat_check, run_debug, run_doc, run_doctor, run_exec,
     run_fmt_or_fix, run_lsp, run_mcp, run_pkg, run_test,
 };
-use crate::render::{VERSION, format_diagnostics, render_help};
+use crate::render::{VERSION, escape_terminal_controls, format_diagnostics, render_help};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Subcommand {
@@ -410,19 +411,34 @@ fn dispatch(action: CliAction) -> Result<String, String> {
     }
 }
 
+fn print_cli_output(text: &str) {
+    if io::stdout().is_terminal() {
+        println!("{}", escape_terminal_controls(text));
+    } else {
+        println!("{text}");
+    }
+}
+
 pub(crate) fn main() -> ExitCode {
     match parse_args(env::args().skip(1)).and_then(dispatch) {
         Ok(out) => {
             if !out.is_empty() {
-                println!("{out}");
+                print_cli_output(&out);
             }
             ExitCode::SUCCESS
         }
         Err(err) => {
             if err.starts_with("E|") {
-                println!("{err}");
+                println!("{}", escape_terminal_controls(&err));
             } else {
-                eprintln!("error: {err}");
+                let mut lines = err.lines();
+                eprintln!(
+                    "error: {}",
+                    escape_terminal_controls(lines.next().unwrap_or_default())
+                );
+                for line in lines {
+                    eprintln!("  {}", escape_terminal_controls(line));
+                }
             }
             ExitCode::FAILURE
         }

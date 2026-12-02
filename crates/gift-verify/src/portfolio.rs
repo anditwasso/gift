@@ -4,9 +4,11 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::env;
 #[cfg(not(target_arch = "wasm32"))]
+use std::ffi::OsStr;
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 #[cfg(not(target_arch = "wasm32"))]
-use std::io::{ErrorKind, Read, Write as _};
+use std::io::{self, ErrorKind, Read, Write as _};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,7 +28,7 @@ use crate::smtlib::{EvalValue, Model, emit_smt2};
 use crate::{SolverBackend, UnknownReason, VerifyBudget, VerifyOutcome};
 
 #[cfg(not(target_arch = "wasm32"))]
-static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+static CARCARA_SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 #[cfg(not(target_arch = "wasm32"))]
 const MIN_EXTERNAL_TIMEOUT_MS: u64 = 1;
 #[cfg(not(target_arch = "wasm32"))]
@@ -537,29 +539,22 @@ impl SolverPortfolio {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn verify_with_carcara(&self, script: &SmtScript, proof_text: &str) -> Result<(), String> {
-        let (id, pid, base) = (
-            TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed),
-            std::process::id(),
-            env::temp_dir(),
-        );
-        let problem_path = base.join(format!("gift_verify_{pid}_{id}.smt2"));
-        let proof_path = base.join(format!("gift_verify_{pid}_{id}.alethe"));
-        let _cleanup = TempFileGuard {
-            paths: vec![problem_path.clone(), proof_path.clone()],
-        };
-
-        fs::write(&problem_path, emit_smt2(script))
+        let mut scratch = CarcaraScratch::create()
+            .map_err(|err| format!("failed to create carcara scratch directory: {err}"))?;
+        let problem_path = scratch
+            .write_input("problem.smt2", emit_smt2(script).as_bytes())
             .map_err(|err| format!("failed to write carcara problem file: {err}"))?;
-        fs::write(&proof_path, proof_text)
+        let proof_path = scratch
+            .write_input("proof.alethe", proof_text.as_bytes())
             .map_err(|err| format!("failed to write carcara proof file: {err}"))?;
 
-        let (proof_str, problem_str) = (
-            proof_path.to_string_lossy().into_owned(),
-            problem_path.to_string_lossy().into_owned(),
-        );
         match run_subprocess_with_timeout(
             &self.config.carcara_binary,
-            &["check", proof_str.as_str(), problem_str.as_str()],
+            &[
+                OsStr::new("check"),
+                proof_path.as_os_str(),
+                problem_path.as_os_str(),
+            ],
             "",
             Duration::from_millis(self.bounded_timeout_ms()),
         ) {
@@ -583,16 +578,63 @@ impl SolverPortfolio {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-struct TempFileGuard {
-    paths: Vec<PathBuf>,
+struct CarcaraScratch {
+    directory: PathBuf,
+    inputs: Vec<PathBuf>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl Drop for TempFileGuard {
+impl CarcaraScratch {
+    fn create() -> io::Result<Self> {
+        let base = fs::canonicalize(env::temp_dir())?;
+        let builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt as _;
+
+            let mut builder = builder;
+            builder.mode(0o700);
+            builder
+        };
+        let pid = std::process::id();
+        // Existing names may belong to another process or an abandoned invocation.
+        // Acquire the directory atomically and never open or remove a collision.
+        for _ in 0..128 {
+            let id = CARCARA_SCRATCH_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let directory = base.join(format!("gift_verify_{pid}_{id}"));
+            match builder.create(&directory) {
+                Ok(()) => {
+                    return Ok(Self {
+                        directory,
+                        inputs: Vec::new(),
+                    });
+                }
+                Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        Err(io::Error::new(
+            ErrorKind::AlreadyExists,
+            "no free carcara scratch directory name",
+        ))
+    }
+
+    fn write_input(&mut self, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+        let path = self.directory.join(name);
+        let mut file = fs::File::create_new(&path)?;
+        self.inputs.push(path.clone());
+        file.write_all(bytes)?;
+        Ok(path)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for CarcaraScratch {
     fn drop(&mut self) {
-        for path in &self.paths {
+        for path in &self.inputs {
             let _ = fs::remove_file(path);
         }
+        let _ = fs::remove_dir(&self.directory);
     }
 }
 
@@ -624,7 +666,7 @@ fn spawn_pipe_reader<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinH
 #[cfg(not(target_arch = "wasm32"))]
 fn run_subprocess_with_timeout(
     binary: &str,
-    args: &[&str],
+    args: &[impl AsRef<OsStr>],
     stdin_payload: &str,
     timeout: Duration,
 ) -> Result<SubprocessOutput, ExternalRunError> {

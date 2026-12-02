@@ -42,3 +42,7 @@ pub use vm::{RuntimeHost, UpqVm, VmError, VmRunResult};
 pub mod c_abi;
 
 pub mod std_host_bridge;
+
+#[cfg(test)]
+#[path = "../../../tests/support/scratch.rs"]
+pub(crate) mod scratch;

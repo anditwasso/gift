@@ -7,7 +7,6 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
 use std::thread;
 
 use gift_runtime::arena::AllocKind;
@@ -19,33 +18,12 @@ use gift_runtime::c_abi::{
 use gift_runtime::dst_runtime::{GFTREC01_MAGIC, SimFault, SimRuntime};
 use gift_runtime::os_runtime::OsCapabilities;
 
-/// RAII temporary directory under `std::env::temp_dir()` cleaned up on drop.
-struct TempSandboxDir {
-    path: PathBuf,
-}
-
-impl TempSandboxDir {
-    fn create(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("gift_w5_t07_{tag}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create temp sandbox dir");
-        Self { path: dir }
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempSandboxDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 
 #[test]
 fn real_os_fs_write_read_roundtrip_and_capability_gate_via_c_abi() {
-    let sandbox = TempSandboxDir::create("fs_e2e");
+    let sandbox = scratch::ScratchDir::new("fs_e2e").expect("create filesystem test sandbox");
     let rel_path = "ledger_snapshot.txt";
     let body = b"tx=42;amount=150;conserved=true";
 
@@ -115,7 +93,7 @@ fn real_os_fs_write_read_roundtrip_and_capability_gate_via_c_abi() {
 
 #[test]
 fn real_os_loopback_tcp_roundtrip_gated_by_allow_net_and_secret_isolation() {
-    let sandbox = TempSandboxDir::create("tcp_e2e");
+    let sandbox = scratch::ScratchDir::new("tcp_e2e").expect("create loopback test sandbox");
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback ephemeral port");
     let port = listener.local_addr().expect("local_addr").port();
 

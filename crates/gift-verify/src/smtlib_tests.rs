@@ -17,19 +17,23 @@ fn int_script(vars: &[&str], assertions: Vec<Term>) -> SmtScript {
 #[test]
 fn aara_linear_d1_verifies_exact_bound() {
     let pot = AaraBinomialPotential::new(vec![2, 3]);
-    let cert = verify_aara_binomial_cost_bound(
+    let bound_result = verify_aara_binomial_cost_bound(
         &pot,
         &[
             AaraCostConstraint::base("exit", 2),
             AaraCostConstraint::step("loop_step", 1, 1, 3),
         ],
     );
-    assert!(cert.verified, "expected verified, got {:?}", cert.violation);
+    assert!(
+        bound_result.verified,
+        "expected verified, got {:?}",
+        bound_result.violation
+    );
     assert_eq!(
         (
-            cert.degree,
-            &cert.constraint_slacks[0].1,
-            &cert.constraint_slacks[1].1
+            bound_result.degree,
+            &bound_result.constraint_slacks[0].1,
+            &bound_result.constraint_slacks[1].1
         ),
         (1, &vec![0, 3], &vec![0, 0])
     );
@@ -41,16 +45,20 @@ fn aara_linear_d1_verifies_exact_bound() {
 #[test]
 fn aara_quadratic_d2_verifies_nested_loop_bound() {
     let pot = AaraBinomialPotential::new(vec![1, 1, 2]);
-    let cert = verify_aara_binomial_cost_bound(
+    let bound_result = verify_aara_binomial_cost_bound(
         &pot,
         &[
             AaraCostConstraint::base("exit", 1),
             AaraCostConstraint::poly_step("outer_step", 1, 1, 1, vec![0, 2]),
         ],
     );
-    assert!(cert.verified, "expected verified, got {:?}", cert.violation);
+    assert!(
+        bound_result.verified,
+        "expected verified, got {:?}",
+        bound_result.violation
+    );
     assert_eq!(
-        (cert.degree, &cert.constraint_slacks[1].1),
+        (bound_result.degree, &bound_result.constraint_slacks[1].1),
         (2, &vec![0, 0, 0])
     );
     for n in 1..=15 {
