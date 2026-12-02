@@ -1,6 +1,11 @@
 //! Unit tests for `ide_features` (hover, completions, semantic tokens, and code actions).
 
 use super::*;
+use crate::ide::actions_tokens::{
+    TOK_COMMENT, TOK_FUNCTION, TOK_KEYWORD, TOK_NUMBER, TOK_OPERATOR, TOK_PARAMETER, TOK_TYPE,
+};
+use crate::workspace_index::{LspPosition, WorkspaceIndex};
+use lsp_types::{CompletionItemKind, CompletionResponse};
 
 #[test]
 fn completion_handles_bind_std_prefix_and_filtering() {

@@ -20,10 +20,6 @@ use gift_syntax::token::{Token, TokenKind};
 use gift_syntax::{IdentClass, classify_ident};
 use lsp_types::{Position, Range, Uri};
 
-#[cfg(test)]
-pub(crate) use actions_tokens::{
-    TOK_COMMENT, TOK_FUNCTION, TOK_KEYWORD, TOK_NUMBER, TOK_OPERATOR, TOK_PARAMETER, TOK_TYPE,
-};
 pub use actions_tokens::{code_actions, semantic_tokens_full, semantic_tokens_legend};
 pub use completion::{STD_MODULES, completion};
 pub use navigation::{ERR_INVALID_PARAMS, prepare_rename, references, rename};

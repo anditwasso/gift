@@ -429,18 +429,6 @@ pub(crate) fn main() -> ExitCode {
 }
 
 #[cfg(test)]
-// Test-only re-exports for whitebox CLI test modules.
-#[cfg(test)]
-use crate::build_targets::{
-    BuildTarget, emit_target_bytes, inspect_module, link_cranelift_executable, parse_build_target,
-    run_supreme_opt_pipeline,
-};
-#[cfg(test)]
-use crate::commands::{build_capability_gate, parse_bindgen_lang};
-#[cfg(all(test, feature = "industrial-cli"))]
-use crate::render::{GiftcClapMeta, render_clap_help, render_miette_diagnostic};
-
-#[cfg(test)]
 #[path = "cli_p1_tests.rs"]
 mod cli_p1_tests;
 #[cfg(test)]

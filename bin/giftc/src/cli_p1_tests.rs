@@ -1,9 +1,8 @@
 //! Unit tests (part 1) for `giftc` CLI argument parsing, routing, and target parsing.
 
-use super::{
-    BuildTarget, CliAction, Subcommand, build_capability_gate, compile_frontend, dispatch,
-    parse_args, parse_bindgen_lang, parse_build_target, run_doctor,
-};
+use super::{CliAction, Subcommand, compile_frontend, dispatch, parse_args, run_doctor};
+use crate::build_targets::{BuildTarget, parse_build_target};
+use crate::commands::{build_capability_gate, parse_bindgen_lang};
 use gift_codegen::rust_bindgen::emit_rust_2024_interop;
 use gift_runtime::UpqVm;
 

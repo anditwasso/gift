@@ -1,6 +1,9 @@
 //! Unit tests (part 3) for `giftc` CLI target emission, multifile stdlib, and build sidecars.
 
-use super::{BuildTarget, compile_frontend, parse_build_target};
+use super::compile_frontend;
+use crate::build_targets::{
+    BuildTarget, emit_target_bytes, link_cranelift_executable, parse_build_target,
+};
 use gift_runtime::UpqVm;
 
 const SMOKE_42: &str = "fn main() -> I64 {\n  bind x = 20 + 22\n  x\n}\n";
@@ -20,13 +23,13 @@ fn build_target_pe64_and_macho64_dispatch_and_emit() {
         Ok(BuildTarget::Aarch64Macho64)
     );
     let front = compile_frontend("target_smoke.gift", SMOKE_42).expect("frontend succeeds");
-    let pe = super::emit_target_bytes(BuildTarget::Pe64, &front.module).expect("pe64 emit");
+    let pe = emit_target_bytes(BuildTarget::Pe64, &front.module).expect("pe64 emit");
     assert!(
         pe.len() >= 64 && &pe[0..2] == b"MZ",
         "expected PE64 MZ header"
     );
     let macho =
-        super::emit_target_bytes(BuildTarget::Aarch64Macho64, &front.module).expect("macho64 emit");
+        emit_target_bytes(BuildTarget::Aarch64Macho64, &front.module).expect("macho64 emit");
     assert!(
         macho.len() >= 32 && macho[0..4] == [0xCF, 0xFA, 0xED, 0xFE],
         "expected Mach-O64 magic"
@@ -75,7 +78,7 @@ fn build_target_cranelift_exe_parses_and_links_native_binary() {
         "a.cranelift.out"
     );
     let front = compile_frontend("clif_exe_smoke.gift", SMOKE_42).expect("frontend succeeds");
-    let obj = super::emit_target_bytes(BuildTarget::CraneliftExe, &front.module)
+    let obj = emit_target_bytes(BuildTarget::CraneliftExe, &front.module)
         .expect("cranelift-exe object emit succeeds");
     assert!(
         obj.starts_with(b"\x7fELF"),
@@ -87,8 +90,8 @@ fn build_target_cranelift_exe_parses_and_links_native_binary() {
         let bin_path =
             std::env::temp_dir().join(format!("giftc_clif_exe_test_{}.out", std::process::id()));
         let bin_str = bin_path.to_str().expect("utf8 temp path");
-        let linked_size = super::link_cranelift_executable(&obj, bin_str)
-            .expect("cc links cranelift-exe native binary");
+        let linked_size =
+            link_cranelift_executable(&obj, bin_str).expect("cc links cranelift-exe native binary");
         assert!(linked_size > 0, "linked native binary must be non-empty");
         let status = std::process::Command::new(&bin_path)
             .status()

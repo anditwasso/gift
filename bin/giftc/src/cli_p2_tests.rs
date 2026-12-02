@@ -1,9 +1,10 @@
 //! Unit tests (part 2) for `giftc` CLI optimizer, inspect, diagnostics, and verification.
 
-use super::{
-    CliAction, Subcommand, compile_frontend, dispatch, inspect_module, parse_args,
-    run_supreme_opt_pipeline, verify_module,
-};
+use super::{CliAction, Subcommand, compile_frontend, dispatch, parse_args, verify_module};
+use crate::build_targets::inspect_module;
+use crate::build_targets::run_supreme_opt_pipeline;
+#[cfg(feature = "industrial-cli")]
+use crate::render::{GiftcClapMeta, render_clap_help, render_miette_diagnostic};
 use gift_ir::opt::optimize_module;
 use gift_runtime::UpqVm;
 
@@ -76,7 +77,7 @@ fn inspect_subcommand_parses_routes_and_reports() {
 #[cfg(feature = "industrial-cli")]
 #[test]
 fn clap_command_factory_builds_valid_cli_schema() {
-    use super::{GiftcClapMeta, SUBCOMMANDS, VERSION, render_clap_help};
+    use super::{SUBCOMMANDS, VERSION};
     use clap::CommandFactory as _;
 
     let mut cmd = GiftcClapMeta::command();
@@ -103,7 +104,7 @@ fn clap_command_factory_builds_valid_cli_schema() {
 #[cfg(feature = "industrial-cli")]
 #[test]
 fn miette_renders_graphical_source_span_diagnostic() {
-    use super::render_miette_diagnostic;
+    use render_miette_diagnostic;
 
     let src = "fn main() -> I64 {\n  bind x = unknown_var\n  x\n}\n";
     let start = src.find("unknown_var").expect("span anchor present");
